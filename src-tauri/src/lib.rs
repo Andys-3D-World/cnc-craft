@@ -85,6 +85,7 @@ mod modbus;
 mod netscan;
 mod portscan;
 mod recent;
+mod reimport;
 mod camfetch;
 mod linkedcopies;
 mod rotary3d;
@@ -1566,6 +1567,13 @@ fn link_check(job: serde_json::Value) -> Result<serde_json::Value, String> {
     linkedcopies::run(&job)
 }
 
+/// ZEICHNUNG NEU EINLESEN (reimport.rs): Plan (gleich, geändert, neu, weg …) und Herkunfts-Notizen. Das Fenster vergleicht
+/// die Antwort mit reimportMatch.ts (reimportPanel.ts); verwendet wird weiter der Plan des Fensters.
+#[tauri::command(async)]
+fn reimport_check(job: serde_json::Value) -> Result<serde_json::Value, String> {
+    reimport::run(&job)
+}
+
 /// DREHBANK (lathe.rs): Bahnen und G-Code aus dem Auftrag des Fensters (latheRust.ts). Das Fenster vergleicht die Antwort
 /// mit dem Ergebnis aus turn.ts (checkPost in camPost.ts).
 #[tauri::command(async)]
@@ -1792,6 +1800,7 @@ pub fn run() {
             rotary_sim_check,
             shape_check,
             link_check,
+            reimport_check,
             lathe_generate,
             gamepad_read,
             list_ports,

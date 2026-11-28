@@ -20,6 +20,7 @@ import { fmtLenShort, fmtLenU, unitName } from "../units";
 import { candidates, cleanImp, countKinds, planReimport, type Item, type Plan } from "../reimportMatch";
 import { applyPlan, defaultChoices, placedShape, type Choices } from "../reimportApply";
 import { reimportWithDialog, REIMPORT_EXTENSIONS } from "../importers/importManager";
+import { checkImport, importInApp } from "../importers/importRust";
 import { openToolPanel, type ToolPanel } from "./toolPanel";
 import { icon } from "./icons";
 
@@ -126,7 +127,11 @@ function compute(keep: boolean) {
   const clusterKey = (p: Plan, l: SheetList[], i: number) => { const c = p.clusters[i], x = c && l[c.list]; return x ? [x.bed, x.side, ...c.ids].join("|") : ""; };
   sheets = sheetLists();
   sig = signature(sheets);
-  plan = planReimport(sheets, inp!.shapes, { source: inp!.source, unit, ...(inp!.mesh ? { tol: MESH_TOL } : {}) });
+  const opt = { source: inp!.source, unit, ...(inp!.mesh ? { tol: MESH_TOL } : {}) };
+  // Rust macht denselben Plan (reimport.rs) – nur Vergleich, nicht bei sehr großen Zeichnungen
+  const job = importInApp() ? JSON.stringify({ kind: "plan", lists: sheets.map(l => ({ shapes: l.shapes })), file: inp!.shapes, ...opt }) : "";
+  plan = planReimport(sheets, inp!.shapes, opt);
+  if (job && job.length <= 4_000_000) checkImport("reimport_check", { job: JSON.parse(job) }, JSON.parse(JSON.stringify(plan)));
   ch = defaultChoices(plan);
   if (keep && oldPlan && oldCh) {
     // what the user chose stays as far as it still exists

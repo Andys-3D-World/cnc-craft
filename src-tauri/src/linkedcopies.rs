@@ -38,7 +38,7 @@ fn json_opt(v: Option<&Value>) -> Option<String> {
     v.map(js_json)
 }
 /// String(v) in JavaScript (undefined = fehlt)
-fn js_str(v: Option<&Value>) -> String {
+pub(crate) fn js_str(v: Option<&Value>) -> String {
     match v {
         None => "undefined".into(),
         Some(Value::String(s)) => s.clone(),
@@ -50,7 +50,7 @@ fn js_str(v: Option<&Value>) -> String {
     }
 }
 /// Schlüssel einer Map in JavaScript (gleicher Wert = gleicher Schlüssel): Typ und Inhalt
-fn map_key(v: Option<&Value>) -> String {
+pub(crate) fn map_key(v: Option<&Value>) -> String {
     match v {
         None => "u".into(),
         Some(v) => format!("{}:{}", if v.is_string() { "s" } else { "j" }, js_json(v)),
