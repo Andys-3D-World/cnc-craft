@@ -15,9 +15,10 @@ import { getMachineMode } from "../machineMode";
 import { t } from "../i18n/i18n";
 import { Box3DView } from "./box3d";
 import { panelsPreview, panelsToBed } from "./boxGen";
-import { shapeBox, shapeOutline, sizedArea, packArea, unpackArea, shapeLabelKey, SHAPE_GROUPS, SHAPE_KINDS, WALL_KINDS, type ShapeBoxResult, type ShapeKind, type WallKind } from "../shapeBox";
+import { shapeBox, shapeOutline, sizedArea, packArea, unpackArea, shapeLabelKey, SHAPE_GROUPS, SHAPE_KINDS, WALL_KINDS, type ShapeBoxOptions, type ShapeBoxResult, type ShapeKind, type WallKind } from "../shapeBox";
 import type { XY } from "../joints";
 import { asLength } from "../units";
+import { checkImport, importInApp } from "../importers/importRust";
 
 const KEY = "cnc_craft_shape_box";
 const VIEW_KEY = "cnc_craft_box_view";
@@ -139,7 +140,7 @@ export function openShapeBoxDialog(log: (s: string) => void, done: () => void) {
     return rings.length === 1 ? [rings[0]] : polygonClipping.xor(rings[0], ...rings.slice(1));
   }
 
-  let last: ShapeBoxResult | null = null, lastOpts: Opts = o, token = 0;
+  let last: ShapeBoxResult | null = null, lastOpts: Opts = o, lastJob: ShapeBoxOptions | null = null, token = 0;
   async function preview() {
     const b = read(), my = ++token;
     ov.querySelectorAll<HTMLElement>(".fbx-x").forEach(el => { el.style.display = el.dataset.for === b.kind ? "" : "none"; });
@@ -157,7 +158,7 @@ export function openShapeBoxDialog(log: (s: string) => void, done: () => void) {
     const opt = { h: b.h, t: b.t, kerf: b.kerf, finger: b.finger, wall: b.wall as WallKind, lid: b.lid, rim: b.rim, bend: b.bend, tool: b.wall === "flex" ? 0 : b.tool };
     const area = raw.length ? sizedArea(raw, b.w, b.keep ? 0 : b.d) : [];
     const r = shapeBox({ ...opt, area });
-    last = r; lastOpts = b;
+    last = r; lastOpts = b; lastJob = { ...opt, area };
     okBtn.disabled = !!r.error;
     if (r.error) { svg.innerHTML = ""; view3d.setPanels([], b.t, 0); info.textContent = t(r.error, { t: b.t }); return; }
     panelsPreview(svg, r.panels, Math.max(r.W, r.D) * 2.4);
@@ -190,6 +191,8 @@ export function openShapeBoxDialog(log: (s: string) => void, done: () => void) {
   $<HTMLElement>("fbx-ok").onclick = () => {
     const r = last, b = lastOpts;
     if (!r || r.error) return;
+    // Rust baut dieselbe Kiste im Hintergrund nach und vergleicht (shapebox.rs); eingefügt wird dieses Ergebnis
+    if (importInApp() && lastJob) checkImport("shape_box_check", { job: structuredClone({ o: lastJob }), want: structuredClone(r) }, null);
     saveSettings(KEY, b);
     close();
     panelsToBed(r.panels, t("fbx.title"));

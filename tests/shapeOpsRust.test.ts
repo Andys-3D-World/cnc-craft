@@ -82,6 +82,7 @@ test("shape operations: pinned result for Rust (shapeops-cases.json.gz)", () => 
   add("tiles through a corner", "tiles", [rect(0, 0, 200, 200), line(0, 0, 200, 200), polyB([[100, 0], [100, 100], [200, 100]], false)], { w: 100, h: 100 });
   add("tiles arc", "tiles", [rect(0, 0, 200, 120), arc(100, 0, 0, 0, { cx: 100, cy: 60, r: 55, start: 0, sweep: Math.PI * 1.5 })], { w: 90, h: 90 });
   add("tiles with image", "tiles", [{ id: id(), type: "image", x: -100, y: -100, w: 400, h: 300, rotation: 0 }, rect(0, 0, 120, 120)], { w: 100, h: 100 });
+  add("tiles with a small image", "tiles", [{ id: id(), type: "image", x: 10, y: 10, w: 50, h: 40, rotation: 0 }, rect(0, 0, 150, 90)], { w: 100, h: 100 });
   add("tiles nothing", "tiles", [], { w: 100, h: 100 });
   add("tiles zero size", "tiles", [rect(0, 0, 100, 100)], { w: 0, h: 100 });
   add("tiles too many", "tiles", [rect(0, 0, 2100, 2100)], { w: 100, h: 100 });
