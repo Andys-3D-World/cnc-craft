@@ -109,6 +109,7 @@ mod wordtiles;
 mod polyclip;
 mod puzzle;
 mod rotarysim;
+mod seamsplit;
 mod seasonshapes;
 mod shadowbox;
 mod shapebox;
@@ -1744,6 +1745,18 @@ fn shadow_box_check(job: shadowbox::Job, want: serde_json::Value) -> Result<serd
         .map_err(|_| "shadow box stopped".to_string())
 }
 
+/// FUGEN AUSLEGEN (seamsplit.rs): das Teil (mm), die Fugen, Fräser-Ø bzw. Schnittspalt, Art und Verschiebung der Kante wie
+/// beim Teilen im Fenster. Das Fenster vergleicht die Fugen und ihre Meldungen (splitJob.ts); erzeugt werden weiter seine Stücke.
+#[tauri::command(async)]
+fn seam_layout_check(job: seamsplit::Job) -> Result<serde_json::Value, String> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || seamsplit::seam_layouts(&job).or_else(|e| Ok(serde_json::json!({ "err": e }))))
+        .map_err(|e| e.to_string())?
+        .join()
+        .map_err(|_| "seam layout stopped".to_string())?
+}
+
 /// FLÄCHENMUSTER (deco.rs): Konturen (mm) und Einstellungen wie im Fenster. Das Fenster vergleicht Linien und Punkte
 /// (decoDialogs.ts); eingefügt wird weiter sein Ergebnis.
 #[tauri::command(async)]
@@ -2114,6 +2127,7 @@ pub fn run() {
             birdhouse_check,
             texture_check,
             ridge_check,
+            seam_layout_check,
             lathe_generate,
             gamepad_read,
             list_ports,

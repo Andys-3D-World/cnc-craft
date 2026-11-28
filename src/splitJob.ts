@@ -19,6 +19,10 @@ import { activeBed, applyPieces, bedPiece, bedShapes, bedSplit, pieceBeds, setBe
 import { MM_TO_PIXEL } from "./shapeTransform";
 import { getMachineMode } from "./machineMode";
 import { rotary } from "./rotary";
+import { checkImport, importInApp } from "./importers/importRust";
+
+/** Meldungen, die zu den Fugen selbst gehören (die rechnet Rust nach, seamsplit.rs) */
+const SEAM_CODES = new Set(["kerf0", "outside", "knobSmall", "fingerSmall", "fingerShallow", "clearBig", "close", "shortSpan", "noRoom", "plain", "hole"]);
 
 /** Wirksamer Schneid-Radius einer Bearbeitung (wie cam.ts: ohne Werkzeug 3 mm Fräser) */
 function radiusOf(v: { mode: string; toolId?: string; depth: number }): number {
@@ -87,6 +91,9 @@ async function cropImages(r: SplitResult): Promise<void> {
 
 /** Stücke des aktiven Bettes (Original) erzeugen bzw. erneuern. Jedes Stück liegt danach an der Ecke seines Bettes */
 export async function makePieces(setup: SplitSetup, shapes: any[], r: SplitResult): Promise<number> {
+  // Rust legt dieselben Fugen im Hintergrund noch einmal aus und vergleicht (seamsplit.rs); erzeugt werden diese Stücke
+  if (importInApp()) checkImport("seam_layout_check", { job: structuredClone({ part: r.part, seams: setup.seams, toolDia: r.toolDia, kind: r.kind, shift: r.kerfShift }) },
+    structuredClone({ seams: r.seams, issues: r.issues.filter(i => SEAM_CODES.has(i.code)) }));
   const bed = bedSizeMm();
   // an die Bett-Ecke: der Platzbedarf (mit Fräserbahn bzw. Anfahrbahn) beginnt bei 0 – ist noch Luft, 1 mm Abstand
   for (const p of r.pieces) placeAtCorner(p, bed);
