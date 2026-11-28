@@ -66,6 +66,7 @@ mod trim;
 mod generators;
 mod photovcarve;
 mod relief;
+mod birthletter;
 mod boxgen;
 mod rotarywrap;
 mod controller;
@@ -1740,6 +1741,13 @@ fn shadow_box_check(job: shadowbox::Job, want: serde_json::Value) -> Result<serd
         .map_err(|_| "shadow box stopped".to_string())
 }
 
+/// GEBURTSBUCHSTABE (birthletter.rs): dieselbe Eingabe wie layoutBirth im Fenster (Buchstabe, Seitenverhältnisse, Größen).
+/// Das Fenster vergleicht die Aufteilung (birthLetterGen.ts); eingefügt wird weiter sein Ergebnis.
+#[tauri::command(async)]
+fn birth_layout_check(inp: birthletter::LayoutInput) -> serde_json::Value {
+    birthletter::layout_birth(&inp)
+}
+
 /// FAMILIEN-DEKO (familydeco.rs): Einstellungen, fertig gelesene Namen und das Ergebnis des Fensters. Rust rechnet selbst
 /// und vergleicht (Punkt für Punkt, sonst Teile, Ringe, Flächen und Linien); Antwort null = gleich, sonst die Stelle.
 #[tauri::command(async)]
@@ -2056,6 +2064,7 @@ pub fn run() {
             shape_ops_check,
             shape_box_check,
             family_deco_check,
+            birth_layout_check,
             lathe_generate,
             gamepad_read,
             list_ports,

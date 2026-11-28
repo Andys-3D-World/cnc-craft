@@ -20,7 +20,8 @@ import { createImageShape } from "../raster/imageShape";
 import { getLayers } from "../laserLayers";
 import { t, currentLanguage } from "../i18n/i18n";
 import { offsetArea } from "../joints";
-import { layoutBirth, iconLines, fitLines, dividerLines, MOTIF_KINDS, type Box, type Line, type XY, type IconKind, type MotifKind, type Layout } from "../birthLetter";
+import { layoutBirth, iconLines, fitLines, dividerLines, MOTIF_KINDS, type Box, type Line, type XY, type IconKind, type MotifKind, type Layout, type LayoutInput } from "../birthLetter";
+import { checkImport, importInApp } from "../importers/importRust";
 
 const KEY = "cnc_craft_birth";
 interface Opts {
@@ -52,6 +53,7 @@ interface Pic { name: string; bytes: Uint8Array; ratio: number; src: string }
 interface Built {
   letter: MultiPolygon; nameArea: MultiPolygon; lines: Line[]; images: { pic: Pic; box: Box }[];
   layout: Layout; w: number; h: number;
+  input: LayoutInput; // was layoutBirth bekam (Rust rechnet damit nach)
 }
 
 const f = (v: number, n = 1) => String(Number(v.toFixed(n)));
@@ -131,13 +133,14 @@ async function build(o: Opts, pics: Pic[]): Promise<Built | null> {
     const tw = tx ? textH * tx.w / Math.max(1e-6, tx.h) : 0;
     return { w: Math.max(iconH, tw), h: iconH + (tx ? textH * 1.4 : 0) };
   });
-  const layout = layoutBirth({
+  const input: LayoutInput = {
     letter, height: H, margin: o.margin,
     nameRatio: name ? name.w / Math.max(1e-6, name.h) : 0, nameSize: o.nameSize,
     dateRatio: date ? date.w / Math.max(1e-6, date.h) : 0, dateSize: o.infoSize * 1.1,
     infos: infoSizes, images: pics.map(p => p.ratio), imageMax: 42,
     motifs: o.motifs.length ? o.motifCount : 0, motifSize: o.motifSize
-  });
+  };
+  const layout = layoutBirth(input);
   const lines: Line[] = [];
   let nameArea: MultiPolygon = [];
   if (name && layout.name) {
@@ -158,7 +161,7 @@ async function build(o: Opts, pics: Pic[]): Promise<Built | null> {
   layout.motifs.forEach((b, i) => lines.push(...fitLines(iconLines(o.motifs[i % o.motifs.length]), b)));
   const images = layout.images.map((box, i) => box ? { pic: pics[i], box } : null).filter(Boolean) as { pic: Pic; box: Box }[];
   const lb = mpBounds(letter);
-  return { letter, nameArea, lines, images, layout, w: lb.x1, h: lb.y1 };
+  return { letter, nameArea, lines, images, layout, w: lb.x1, h: lb.y1, input };
 }
 
 function previewSvg(b: Built): string {
@@ -303,6 +306,8 @@ export function openBirthLetterDialog(log: (s: string) => void, done: () => void
     await update();
     const b = last;
     if (!b) return;
+    // Rust teilt denselben Buchstaben im Hintergrund auf und vergleicht (birthletter.rs); eingefügt wird dieses Ergebnis
+    if (importInApp()) checkImport("birth_layout_check", { inp: structuredClone(b.input) }, structuredClone(b.layout));
     const o = read();
     saveSettings(KEY, o);
     close();
