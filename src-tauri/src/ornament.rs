@@ -123,7 +123,7 @@ fn smooth(p: &[XY], n: usize) -> Vec<XY> {
 }
 
 /// Streifen mit runden Enden von a nach b, Breite w
-fn capsule(a: XY, b: XY, w: f64) -> Multi {
+pub(crate) fn capsule(a: XY, b: XY, w: f64) -> Multi {
     let dir = jsmath::atan2(b[1] - a[1], b[0] - a[0]);
     let r = w / 2.0;
     let n = 12;
@@ -480,7 +480,7 @@ fn ring0_area(p: &[Vec<XY>]) -> f64 {
 }
 
 /// cut.reduce: größtes Teil (nach dem Außenring)
-fn biggest(cut: &Multi) -> Multi {
+pub(crate) fn biggest(cut: &Multi) -> Multi {
     let mut a = &cut[0];
     for p in &cut[1..] {
         if ring0_area(p) > ring0_area(a) {
@@ -490,7 +490,7 @@ fn biggest(cut: &Multi) -> Multi {
     vec![a.clone()]
 }
 
-fn round_rect(x0: f64, y0: f64, x1: f64, y1: f64, r: f64) -> Multi {
+pub(crate) fn round_rect(x0: f64, y0: f64, x1: f64, y1: f64, r: f64) -> Multi {
     let r = mx(0.0, mn(mn(r, (x1 - x0) / 2.0), (y1 - y0) / 2.0));
     let mut pts: Vec<XY> = Vec::new();
     for (cx, cy, a0) in [(x1 - r, y0 + r, -90.0), (x1 - r, y1 - r, 0.0), (x0 + r, y1 - r, 90.0), (x0 + r, y0 + r, 180.0)] {
@@ -995,7 +995,7 @@ pub fn slot_ornament(o: &SlotOptions) -> Result<Value, String> {
 }
 
 /// Fläche einer Fläche-Liste (Außenringe minus Löcher)
-fn area_of(m: &Value) -> f64 {
+pub(crate) fn area_of(m: &Value) -> f64 {
     let mut a = 0.0;
     for p in m.as_array().into_iter().flatten() {
         for (k, r) in p.as_array().into_iter().flatten().enumerate() {
@@ -1008,7 +1008,7 @@ fn area_of(m: &Value) -> f64 {
 }
 
 /// Erste Stelle, an der zwei Zahlenbäume mehr als 1e-9 auseinander liegen
-fn exact_diff(a: &Value, b: &Value, at: &str) -> Option<String> {
+pub(crate) fn exact_diff(a: &Value, b: &Value, at: &str) -> Option<String> {
     match (a, b) {
         (Value::Number(x), Value::Number(y)) => {
             let (x, y) = (x.as_f64().unwrap_or(f64::NAN), y.as_f64().unwrap_or(f64::NAN));

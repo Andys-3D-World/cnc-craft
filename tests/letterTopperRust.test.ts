@@ -1,0 +1,48 @@
+// Letter toppers: TypeScript (src/letterTopper.ts) and Rust (src-tauri/src/lettertopper.rs) must give the same toppers –
+// every frame shape and edge (plain, scallop, beads, double), stick, hole or garland, the sign sized to reach into the
+// ring, thickened, from a filled font or a single-line font, loose parts dropped. Square and hexagon frames point for
+// point; round frames (oval, circle, heart) by parts, size and area (see compare in lettertopper.rs).
+// Pinned in fixtures/lettertopper-cases.json.gz.
+// After a wanted change:  UPDATE_FIXTURES=1 npm test  then  cd src-tauri && cargo test letter_toppers
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, writeFileSync } from "node:fs";
+import { gunzipSync, gzipSync } from "node:zlib";
+import { topperFrame, topper, TOPPER_SHAPES, TOPPER_EDGES, TOPPER_MOUNTS, type TopperOptions } from "../src/letterTopper.ts";
+import type { OrnamentText } from "../src/ornament.ts";
+import type { XY } from "../src/nameConnect.ts";
+
+const file = new URL("./fixtures/lettertopper-cases.json.gz", import.meta.url);
+const rect = (x0: number, y0: number, x1: number, y1: number): XY[] => [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]];
+const ring = (cx: number, cy: number, r: number, n = 20, rx = r): XY[] => { const p = Array.from({ length: n }, (_, i) => [cx + rx * Math.cos(2 * Math.PI * i / n), cy + r * Math.sin(2 * Math.PI * i / n)] as XY); return [...p, p[0]]; };
+// letters: A with its hole, 8 with two holes, i with a dot, and a single-line "Z"
+const A: OrnamentText = { area: [[[[0, 0], [3, 0], [4, 3], [8, 3], [9, 0], [12, 0], [7.5, 16], [4.5, 16], [0, 0]], [[5, 6], [7, 6], [6, 11], [5, 6]]]], lines: [] };
+const eight: OrnamentText = { area: [[ring(5, 12, 5, 24, 4), ring(5, 12, 2.5, 16, 2).reverse(), ring(5, 4, 4.5, 16, 3).reverse()]], lines: [] };
+const eightFixed: OrnamentText = { area: [[ring(5, 4, 5, 24, 4.5), ring(5, 4, 2.5, 16, 2.4).reverse()], [ring(5, 13.5, 4.2, 24, 3.8), ring(5, 13.5, 2, 16, 1.8).reverse()]], lines: [] };
+const i: OrnamentText = { area: [[rect(0, 0, 2, 10)], [ring(1, 13, 1.2, 12)]], lines: [] };
+const Z: OrnamentText = { area: [], lines: [{ pts: [[0, 10], [8, 10], [0, 0], [8, 0]], closed: false }] };
+const base: TopperOptions = { shape: "oval", edge: "plain", w: 70, h: 90, ring: 4, mount: "stick", stickW: 6, stickL: 60, holeD: 4, thicken: 0 };
+
+test("letter topper: pinned result for Rust (lettertopper-cases.json.gz)", () => {
+  const cases: { name: string; job: { o: TopperOptions; texts: OrnamentText[] }; want: unknown }[] = [];
+  const add = (name: string, more: Partial<TopperOptions>, texts: OrnamentText[] = [A]) => {
+    const o = { ...base, ...more };
+    let want: unknown;
+    try { const f = topperFrame(o); want = JSON.parse(JSON.stringify(texts.map(tx => topper(f, o, tx)))); } catch (e) { want = { err: e instanceof TypeError ? "TypeError" : String((e as Error).message) }; }
+    cases.push({ name, job: { o, texts }, want });
+  };
+  for (const shape of TOPPER_SHAPES) for (const edge of TOPPER_EDGES) add(`${shape} ${edge}`, { shape, edge });
+  for (const mount of TOPPER_MOUNTS) add(`square mount ${mount}`, { shape: "square", mount, edge: "beads" });
+  for (const mount of TOPPER_MOUNTS) add(`hexagon mount ${mount}`, { shape: "hexagon", mount });
+  add("square several letters", { shape: "square" }, [A, eight, eightFixed, i, Z]);
+  add("hexagon thickened", { shape: "hexagon", thicken: 0.8 }, [A, i]);
+  add("square single line", { shape: "square", edge: "double" }, [Z]);
+  add("oval letters", { edge: "scallop", mount: "garland" }, [A, eight, i, Z]);
+  add("heart thick", { shape: "heart", thicken: 1, edge: "beads", mount: "hole" }, [eightFixed]);
+  add("square narrow ring", { shape: "square", ring: 1, w: 40, h: 40 }, [A]);
+  add("hexagon no letter", { shape: "hexagon" }, [{ area: [], lines: [] }]);
+  assert.ok(cases.length >= 25);
+  const out = JSON.stringify(cases) + "\n";
+  if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(out, { level: 9 }));
+  assert.equal(gunzipSync(readFileSync(file)).toString(), out, "fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change");
+});

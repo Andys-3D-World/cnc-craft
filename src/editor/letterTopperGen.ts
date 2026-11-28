@@ -14,6 +14,7 @@ import { traceTextWithFont } from "./textTool";
 import { createFontPicker } from "./fontPicker";
 import { getLayers } from "../laserLayers";
 import { t } from "../i18n/i18n";
+import { checkImport, importInApp } from "../importers/importRust";
 import { bounds, type ScoreLine, type XY } from "../nameConnect";
 import type { OrnamentText } from "../ornament";
 import { topper, topperFrame, TOPPER_SHAPES, TOPPER_EDGES, TOPPER_MOUNTS, type TopperOptions, type TopperResult,
@@ -142,7 +143,7 @@ export function openLetterTopperDialog(log: (s: string) => void, done: () => voi
     };
   };
 
-  let last: { o: Opts; list: TopperResult[]; chars: string[] } | null = null, run = 0, timer = 0;
+  let last: { o: Opts; list: TopperResult[]; chars: string[]; texts: OrnamentText[] } | null = null, run = 0, timer = 0;
   const update = async () => {
     const o = read(), my = ++run;
     const show = (cls: string, on: boolean) => ov.querySelectorAll<HTMLElement>("." + cls).forEach(el => { el.style.display = on ? "" : "none"; });
@@ -154,7 +155,7 @@ export function openLetterTopperDialog(log: (s: string) => void, done: () => voi
     for (const c of chars) { texts.push(await trace(c, o)); if (my !== run) return; } // inzwischen neu eingegeben
     const f = topperFrame(o);
     const list = texts.map(tx => topper(f, o, tx));
-    last = { o, list, chars };
+    last = { o, list, chars, texts };
     $<HTMLElement>("lt-svg").innerHTML = previewSvg(list);
     const r = list[0];
     $<HTMLElement>("lt-info").textContent = r ? t("lt.info", { n: list.length, w: r.w.toFixed(1), h: r.h.toFixed(1) }) : t("lt.empty");
@@ -178,6 +179,8 @@ export function openLetterTopperDialog(log: (s: string) => void, done: () => voi
     if (!last || !last.list.length) return;
     saveSettings(KEY, last.o);
     close();
+    // Rust rechnet dieselben Stecker im Hintergrund nach und vergleicht (lettertopper.rs; Antwort null = gleich)
+    if (importInApp()) checkImport("letter_topper_check", { job: structuredClone({ o: last.o, texts: last.texts }), want: structuredClone(last.list) }, null);
     placeToppers(last.list, last.chars);
     log(t("lt.done", { n: last.list.length }));
     done();

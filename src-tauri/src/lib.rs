@@ -93,6 +93,7 @@ mod rotary3d;
 mod geargen;
 mod joints;
 mod landscape;
+mod lettertopper;
 mod nameconnect;
 mod ornament;
 mod slotparts;
@@ -1674,6 +1675,18 @@ fn slot_ornament_check(o: ornament::SlotOptions) -> Result<serde_json::Value, St
         .map_err(|_| "slot ornament stopped".to_string())?
 }
 
+/// BUCHSTABEN-STECKER (lettertopper.rs): Einstellungen, fertig gelesene Zeichen und das Ergebnis des Fensters. Rust
+/// rechnet selbst und vergleicht (runde Rahmen mit Toleranz); Antwort null = gleich, sonst die Stelle.
+#[tauri::command(async)]
+fn letter_topper_check(job: lettertopper::Job, want: serde_json::Value) -> Result<serde_json::Value, String> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || lettertopper::check(&job, &want))
+        .map_err(|e| e.to_string())?
+        .join()
+        .map_err(|_| "letter topper stopped".to_string())
+}
+
 /// POLYGONE VERKNÜPFEN (polyclip.rs): eine Stichprobe der Aufrufe von polygon-clipping als Rohdaten (polyClipRust.ts).
 /// Das Fenster vergleicht mit dem Ergebnis der Bibliothek (polyClipCheck.ts); die Generatoren rechnen weiter im Fenster.
 #[tauri::command]
@@ -1944,6 +1957,7 @@ pub fn run() {
             stencil_check,
             ornament_check,
             slot_ornament_check,
+            letter_topper_check,
             lathe_generate,
             gamepad_read,
             list_ports,
