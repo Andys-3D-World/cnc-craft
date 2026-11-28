@@ -55,6 +55,9 @@ const shapes: any[] = [
   { id: "u1", type: "path", x: 1, y: 1, w: -4, h: 9 },
   { id: "n1", type: "polyline", points: [P(0, 0), P(NaN, 4), P(8, 8)], closed: true },
   { id: "m1", type: "circle", x: 1, y: 2 },                                            // no radius
+  { id: "z0", type: "polyline", points: [P(0, 0), P(9, 0), P(9, 4)], closed: 0, x: 0, y: 0, w: 9, h: 4 },   // closed as number 0
+  { id: "a6", type: "arc", x: 0, y: 0, w: 20, h: 0, midX: 10, midY: 0.002 },          // nearly straight (d between 0.01 and 0.1)
+  { id: "p6", type: "polyline", points: [P(0, 0), P(6, 2)], closed: false, x: 0, y: 0, w: 6, h: 2, bez: [{ x: 0, y: 0, smooth: 1 }, { x: 6, y: 2, smooth: 0, hi: P(5, 1) }] },
 ];
 for (let k = 0; k < 14; k++) {
   const n = 2 + Math.floor(rnd() * 12), pts: Pt[] = [];
@@ -72,7 +75,7 @@ const ops: any[] = [
   { kind: "scale", ox: 3, oy: -4, sx: 1.5, sy: 0.5 }, { kind: "scale", ox: 0, oy: 0, sx: -2, sy: -2 }, { kind: "scale", ox: 1, oy: 1, sx: 1, sy: 1 + 1e-10 },
   { kind: "rotate", cx: 10, cy: 5, angle: Math.PI / 2 }, { kind: "rotate", cx: 10, cy: 5, angle: -Math.PI / 2 }, { kind: "rotate", cx: -3, cy: 8, angle: 0.3 },
   { kind: "rotate", cx: 0, cy: 0, angle: Math.PI },
-  { kind: "shear", cx: 0, cy: 0, shx: 0.25, shy: 0 }, { kind: "shear", cx: 5, cy: 5, shx: 2, shy: 1 }, { kind: "polyline" },
+  { kind: "shear", cx: 0, cy: 0, shx: 0.25, shy: 0 }, { kind: "shear", cx: 5, cy: 5, shx: 2, shy: 1 }, { kind: "shear", cx: 3, cy: -7, shx: 0.1, shy: 0.4 }, { kind: "polyline" },
 ];
 
 test("shape basics: pinned result for Rust (shapes-cases.json.gz)", () => {
