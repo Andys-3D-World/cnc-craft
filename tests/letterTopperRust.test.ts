@@ -40,6 +40,10 @@ test("letter topper: pinned result for Rust (lettertopper-cases.json.gz)", () =>
   add("oval letters", { edge: "scallop", mount: "garland" }, [A, eight, i, Z]);
   add("heart thick", { shape: "heart", thicken: 1, edge: "beads", mount: "hole" }, [eightFixed]);
   add("square narrow ring", { shape: "square", ring: 1, w: 40, h: 40 }, [A]);
+  add("hexagon wide ring", { shape: "hexagon", ring: 25, h: 90 });
+  add("square tiny beads", { shape: "square", w: 10, h: 10, edge: "beads", ring: 3 }, [i]);
+  add("heart garland", { shape: "heart", mount: "garland", edge: "beads" }, [A]);
+  add("square garland", { shape: "square", mount: "garland", edge: "scallop" }, [A]);
   add("hexagon no letter", { shape: "hexagon" }, [{ area: [], lines: [] }]);
   assert.ok(cases.length >= 25);
   const out = JSON.stringify(cases) + "\n";

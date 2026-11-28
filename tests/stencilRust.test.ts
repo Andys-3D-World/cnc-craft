@@ -46,6 +46,10 @@ test("stencil bridges: pinned result for Rust (stencil-cases.json.gz)", () => {
   add("clockwise contours", [rect(0, 0, 100, 100).reverse(), rect(20, 20, 80, 80).reverse(), rect(40, 40, 60, 60)]);
   add("odd count and angle", [sheet, hole, mid], { count: 2.6, angle: 47.5, width: 2.5 });
   add("count zero", [sheet, hole, mid], { count: 0 });
+  const two = [rect(0, 0, 200, 100), rect(10, 10, 190, 90), rect(30, 40, 50, 60), rect(80, 40, 100, 60), ring(150, 50, 12)];
+  for (const angle of [0, 180, 90]) add(`islands in a row at ${angle}°`, two, { angle, width: 3 });
+  add("islands in a row both ways", two, { angle: 0, count: 2, width: 3 });
+  add("island inside an island's way", [rect(0, 0, 100, 60), rect(5, 5, 95, 55), rect(20, 25, 30, 35), rect(40, 20, 60, 40)], { angle: 0, width: 2 });
   add("tiny letter", [rect(0, 0, 10, 10), ring(5, 5, 4), ring(5, 5, 2)], { width: 0.5 });
   assert.ok(cases.length >= 20 && cases.some(c => (c.want as { loose: number }).loose > 0));
   const text = JSON.stringify(cases) + "\n";
