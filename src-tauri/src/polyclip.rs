@@ -2062,8 +2062,17 @@ mod tests {
         flate2::read::GzDecoder::new(std::fs::File::open(dir.join("polyclip-cases.json.gz")).unwrap()).read_to_string(&mut text).unwrap();
         let cases: Vec<Value> = serde_json::from_str(&text).unwrap();
         assert!(cases.len() >= 100);
-        let (mut calls, mut errs) = (0, 0);
+        let (mut calls, mut errs, mut orients) = (0, 0, 0);
         for c in &cases {
+            if let Some(list) = c.get("orient") {
+                // orient2d allein: Werte aus robust-predicates (node), auch die genaue Rechnung bei fast geraden Linien
+                for v in list.as_array().unwrap() {
+                    let a: Vec<f64> = v.as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect();
+                    assert_eq!(orient2d(a[0], a[1], a[2], a[3], a[4], a[5]), a[6], "orient2d {a:?}");
+                    orients += 1;
+                }
+                continue;
+            }
             let got = run_body(&base64(c["body"].as_str().unwrap())).unwrap();
             same(&got, &c["want"], &format!("{}", c["name"]));
             for r in got.as_array().unwrap() {
@@ -2071,6 +2080,7 @@ mod tests {
                 errs += usize::from(r.get("err").is_some());
             }
         }
-        println!("{} cases, {calls} operations ({errs} with an error) the same as polygon-clipping", cases.len());
+        assert!(orients >= 400);
+        println!("{} cases, {calls} operations ({errs} with an error) and {orients} orient2d the same as polygon-clipping", cases.len());
     }
 }

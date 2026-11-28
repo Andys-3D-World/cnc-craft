@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
 import polygonClipping from "polygon-clipping";
+import { orient2d } from "robust-predicates";
 import { clipPoints, clipResult, polyClipBody, type ClipCall, type ClipOp } from "../src/polyClipRust.ts";
 import { gear, type GearOptions } from "../src/gear.ts";
 import { joint, type JointOptions } from "../src/joints.ts";
@@ -96,6 +97,18 @@ test("polygon clipping: pinned result for Rust (polyclip-cases.json.gz)", () => 
     const turned = base.map(([x, y]) => [x * Math.cos(1e-9 * i) - y * Math.sin(1e-9 * i), x * Math.sin(1e-9 * i) + y * Math.cos(1e-9 * i)] as XY);
     add(`nearly the same ${i}`, all([[base], [near], ...(i % 2 ? [[turned]] : [])]));
   }
+  for (let i = 0; i < 30; i++) {
+    // straight edges off the grid crossing slanted ones (the shortcut for vertical and horizontal lines)
+    const x0 = r() * 10 - 5, y0 = r() * 10 - 5, w = 2 + r() * 8, h = 2 + r() * 8;
+    add(`boxes and stars ${i}`, all([[star(r, 0, 0, 5 + Math.floor(r() * 12), 4, 9)], [rect(x0, y0, x0 + w, y0 + h)], ...(i % 3 ? [] : [[rect(x0 + w / 3, y0 - 1, x0 + w / 2, y0 + h + 1)]])]));
+  }
+  // vertical edges that start or end on another edge (T-junctions)
+  const tri = [[0, 0], [10, 10], [20, 0]];
+  add("vertical edges standing on slanted ones", all([[tri], [[[5, 5], [8, 5], [8, 12], [5, 12]]], [[[15, 5], [15, 12], [12, 12], [12, 8]]]]));
+  add("vertical edges hanging from slanted ones", all([[tri], [[[3, 3], [3, -5], [6, -5], [6, 6]]], [[[14, 6], [17, 3], [17, -2], [14, -2]]]]));
+  add("vertical edge on a vertical edge", all([[rect(0, 0, 10, 10)], [[[10, 2], [10, 8], [15, 5]]], [[[10, 4], [12, 12], [10, 12]]]]));
+  add("square standing on a square", all([[sq], [rect(3, 10, 7, 20)], [rect(-2, 4, 3, 6)]]));
+  add("vertical edges through a fan", all([[[[0, 0], [10, 1], [10, 2], [0, 3], [10, 4], [10, 5], [0, 6]]], [rect(2.5, -1, 7.5, 7)], [[[5, -2], [5, 8], [6, 8]]]]));
   // the real calls of generators
   const record = (name: string, make: () => unknown) => {
     const calls: ClipCall[] = [];
@@ -124,9 +137,28 @@ test("polygon clipping: pinned result for Rust (polyclip-cases.json.gz)", () => 
   const sheet = rect(0, 0, 100, 100).slice(0, 4), hole = rect(20, 20, 80, 80).slice(0, 4), mid = rect(40, 40, 60, 60).slice(0, 4);
   record("stencil bridges", () => { bridgeIslands([sheet, hole, mid], { width: 4, count: 1, angle: 90, outerIsPart: true }); bridgeIslands([sheet, hole, mid], { width: 3, count: 3, angle: 30, outerIsPart: true }); });
 
+  // orient2d by itself: points nearly on one line at every scale, where the exact (adaptive) part decides
+  const r2 = rng(11), orient: number[][] = [];
+  for (let i = 0; i < 400; i++) {
+    const s = 10 ** Math.floor(r2() * 14 - 4);
+    const ax = (r2() - 0.5) * s, ay = (r2() - 0.5) * s, dx = (r2() - 0.5) * s, dy = (r2() - 0.5) * s;
+    const t1 = r2() * 3, t2 = r2() * 3;
+    const bx = ax + dx * t1, by = ay + dy * t1;
+    let cx = ax + dx * t2, cy = ay + dy * t2;
+    if (i % 4 === 1) cy += Number.EPSILON * Math.abs(cy) * (r2() - 0.5) * 4;
+    if (i % 4 === 2) cx += Number.EPSILON * Math.abs(cx) * (r2() - 0.5) * 64;
+    if (i % 4 === 3) { cx = Math.fround(cx); cy = Math.fround(cy); }
+    orient.push([ax, ay, bx, by, cx, cy, orient2d(ax, ay, bx, by, cx, cy)]);
+    // exactly on one line (whole numbers), and one step off
+    const [px, py, qx, qy] = [Math.round(ax), Math.round(ay), Math.round(dx), Math.round(dy)];
+    if (i % 8 === 0) orient.push([px, py, px + qx, py + qy, px + 2 * qx, py + 2 * qy, orient2d(px, py, px + qx, py + qy, px + 2 * qx, py + 2 * qy)]);
+    if (i % 8 === 4) { const cy2 = py + 2 * qy + Math.max(1, Math.abs(py + 2 * qy)) * Number.EPSILON; orient.push([px, py, px + qx, py + qy, px + 2 * qx, cy2, orient2d(px, py, px + qx, py + qy, px + 2 * qx, cy2)]); }
+  }
+  assert.ok(orient.filter(o => o[6] === 0).length >= 40 && orient.filter(o => o[6] !== 0).length > 400);
+
   const want = cases.flatMap(c => c.want as { ok?: unknown; err?: string }[]);
   assert.ok(cases.length >= 100 && want.some(w => w.err) && want.filter(w => w.ok).length > 500);
-  const text = JSON.stringify(cases) + "\n";
+  const text = JSON.stringify([...cases, { name: "orient2d", orient }]) + "\n";
   if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(text, { level: 9 }));
   assert.equal(gunzipSync(readFileSync(file)).toString(), text, "fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change");
 });
