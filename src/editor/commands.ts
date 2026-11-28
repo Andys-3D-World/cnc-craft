@@ -38,7 +38,7 @@ import { selectedShapes, selectionBounds } from "./selection";
 import { setTool, onToolKey, live, updateCursor, pick } from "./tools";
 import { offsetOpenPath, sideOf } from "./offsetOpen";
 import { checkImport, importInApp } from "../importers/importRust";
-import { opSummary } from "./shapeOpsRust";
+import { opSummary, tileSummary } from "./shapeOpsRust";
 import { shapeInfo } from "./shapeRust";
 import { explodePath, joinOpen } from "./joinExplode";
 import { runCommand } from "./cmdLine";
@@ -892,12 +892,17 @@ function runCombine(op: BoolOp) {
   applyOp(checkedOp(op, sel, shapes => combine(op, shapes)), "ops." + op + "Done");
 }
 
-/** Kombinieren/Zerschneiden rechnen; Rust rechnet dieselbe Auswahl im Hintergrund nach (shapeops.rs) und vergleicht */
-function checkedOp(op: BoolOp | "split", sel: any[], run: (shapes: any[]) => OpResult): OpResult {
-  const job = importInApp() ? { op, shapes: structuredClone(sel) } : null;
+/** Kombinieren/Zerschneiden/Verbinden rechnen; Rust rechnet dieselbe Auswahl im Hintergrund nach (shapeops.rs) und vergleicht */
+function checkedOp(op: BoolOp | "split" | "weld", sel: any[], run: (shapes: any[]) => OpResult, more: Record<string, unknown> = {}): OpResult {
+  const job = importInApp() ? { op, shapes: forRust(sel), ...structuredClone(more) } : null;
   const r = run(sel);
   if (job) checkImport("shape_ops_check", { job }, structuredClone(opSummary(r)));
   return r;
+}
+
+/** Auswahl für Rust: Bilder nur mit Kennung, Gruppe und Maßen (die Bilddaten braucht der Zwilling nicht) */
+function forRust(sel: any[]): any[] {
+  return sel.map((s: any) => s.type === "image" ? { id: s.id, type: s.type, groupId: s.groupId, x: s.x, y: s.y, w: s.w, h: s.h } : structuredClone(s));
 }
 
 /** Ergebnis übernehmen: alte Formen raus, neue rein und auswählen */
@@ -963,7 +968,8 @@ async function imageSplit() {
 function weldScore() {
   const sel = selectedShapes();
   const mark = getLayers().filter(l => l.mode === "line").sort((a, b) => a.power - b.power)[0];
-  const r = weldAndScore(sel, { ...(mark ? { laserLayerId: mark.id } : {}), millingDepth: -0.3 });
+  const extra = { ...(mark ? { laserLayerId: mark.id } : {}), millingDepth: -0.3 };
+  const r = checkedOp("weld", sel, shapes => weldAndScore(shapes, extra), { scoreExtra: extra });
   if (r.error) { log(t(r.error)); return; }
   applyOp(r, "weld.done");
   log(t("weld.scores", { n: r.scores || 0 }));
@@ -1041,7 +1047,10 @@ function openTileDialog() {
 
 async function runTiles(sel: any[], o: TileOptions) {
   const W = o.w * MM_TO_PIXEL, H = o.h * MM_TO_PIXEL;
+  // Rust teilt dieselbe Auswahl im Hintergrund nach (shapeops.rs) und vergleicht – bevor die Bilder dazukommen
+  const job = importInApp() ? { op: "tiles", shapes: forRust(sel), w: W, h: H } : null;
   const r = tileShapes(sel, W, H);
+  if (job) checkImport("shape_ops_check", { job }, structuredClone(tileSummary(r, sel)));
   if (r.error) { log(t(r.error)); return; }
   const tiles = r.tiles;
   const tileAt = (x: number, y: number): Tile | undefined =>
