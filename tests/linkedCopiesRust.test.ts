@@ -108,6 +108,10 @@ test("linked copies: pinned result for Rust (linkedcopies-cases.json.gz)", () =>
     shapes = step(shapes, others, l => { const c = l.find(s => s.link && s.type === "polyline"); if (c) c.points[0] = { x: c.points[0].x, y: c.points[0].y + 3 }; });
     shapes = step(shapes, others, l => { const o = l.find(s => s.id === A[0].id); o.millingDepth = -9; l.filter(s => s.link?.of === A[0].id).forEach(c => { c.millingDepth = -9; }); });
     shapes = step(shapes, others, l => { const g = l.find(s => s.link)?.groupId; l.filter(s => s.groupId === g).forEach(s => scaleShape(s, 0, 0, -1, 1)); });
+    // a copy part stretched in y only (x stays): no rigid move
+    shapes = step(shapes, others, l => { l.filter(s => s.groupId === "tc1").forEach(s => scaleShape(s, 0, 30 * 2, 1, 1.5)); });
+    // in the mixed part only the copies of A move: for A a free move, B stays
+    shapes = step(shapes, others, l => { l.filter(s => s.groupId === "tmix" && A.some(a => a.id === s.link?.of)).forEach(s => translateShape(s, 15, 0)); });
     // a list refreshed on its own (not in the index) that holds its own original
     const lone = [...part("lone")];
     lone.push(...copiesOf(lone.slice(0, 3), "lc", c => translateShape(c, 90, 0)));

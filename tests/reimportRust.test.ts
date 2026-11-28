@@ -122,13 +122,41 @@ test("re-import: pinned plans for Rust (reimport-cases.json.gz)", () => {
     const ch = clone(pair); ch[1].c = [32, 18, 3];
     record([l], drawing(ch, "cf2", true));
   }
+  // borderline cases
+  {
+    const fine = (v: number) => +v.toFixed(5);
+    const es: E[] = [{ g: "A", k: "1", p: [[0, 0], [fine(80.123456), 0], [fine(80.123456), fine(40.987654)], [fine(17.33333), fine(40.987654)], [0, fine(23.45678)]] },
+      { g: "A", k: "2", c: [fine(20.111111), fine(15.777777), 3] }, { g: "A", k: "3", c: [fine(60.31415), fine(25.27182), 2] },
+      { g: "A", k: "4", p: [[5, 30], [15, 35], [25, 31]], open: true }];
+    for (const rec of [true, false]) {
+      const l = drawing(es, "fine", rec);
+      l.forEach(s => { rotateShape(s, 0, 0, 0.3); translateShape(s, 50.12345, 20.6789); });
+      record([l], drawing(es, "fine2", true));
+      const m1 = clone(es); m1[1].c = [m1[1].c![0] + 0.3, m1[1].c![1], 3]; record([l], drawing(m1, "fine3", true));      // moved 0.3 mm
+      const m2 = clone(es); m2[2].c = [m2[2].c![0], m2[2].c![1], 2.025]; record([l], drawing(m2, "fine4", true));         // radius +0.025 mm
+      const m3 = clone(es); m3.forEach(e => { if (e.c) e.c = [e.c[0] + 2, e.c[1], e.c[2]]; if (e.p) e.p = e.p.map(([x, y], i) => [x + (i % 2), y]); }); record([l], drawing(m3, "fine5", true)); // everything changed
+      const m4 = clone(es); m4[3].p = [[5, 30], [15, 36], [25, 31]]; record([l], drawing(m4, "fine6", true));            // open line bent
+    }
+    // several handles per shape, half of them shared
+    const keyed = (keys: string[][]) => drawing(es, "keys", true).map((s, i) => { s.imp.k = keys[i % keys.length]; return s; });
+    const l = keyed([["a", "b", "c"], ["d", "e"], ["f"], ["g", "h"]]);
+    record([l], keyed([["a", "x", "y"], ["d", "e"], ["f", "z"], ["q"]]));
+    record([l], keyed([["a", "b", "x"], ["d"], ["f"], ["g", "h", "i", "j"]]));
+    // generator shapes and tiny shapes do not take part / are stamped with one point
+    const withGen = drawing(es, "gen", true); withGen.push({ ...clone(withGen[1]), id: nid(), gen: { kind: "box" } });
+    withGen.push(...drawing([{ p: [[90, 90], [90.2, 90.1], [90.1, 90.3]] }], "tiny", true));
+    record([withGen], drawing(es, "gen2", true));
+    // one shape alone in project and file, file in inches: no unit change from a single shape
+    const one: E[] = [{ c: [10, 10, 5] }];
+    record([drawing(one, "one", true)], drawing(one, "one2", true).map(s => { scaleShape(s, 0, 0, 1 / 25.4, 1 / 25.4); stampImport(s, null, { f: "u" }); return s; }));
+  }
   // nothing in common, empty file, empty project
   record([drawing(plate(), "x", true)], drawing([{ p: [[0, 0], [5, 0], [5, 5]] }], "y", true));
   record([drawing(plate(), "x", false)], []);
   record([[]], drawing(plate(), "z", true));
 
   // origin records: stamps through a transform, and cleaning untrusted ones
-  const stamps = [...drawing(plate(), "s", false), Object.assign(createPolyline([{ x: 0, y: 0 }, { x: 0, y: 0 }], false, "on-line"), { id: "deg" }), { id: "t", type: "text", x: 1 }].map(s => {
+  const stamps = [...drawing(plate(), "s", false), ...drawing([{ p: [[0, 0], [0.4, 0.1], [0.2, 0.3]] }, { p: [[0, 0], [0.2, 0.2], [0.4, 0.4], [3, 3]] }], "s2", false), Object.assign(createPolyline([{ x: 0, y: 0 }, { x: 0, y: 0 }], false, "on-line"), { id: "deg" }), { id: "t", type: "text", x: 1 }].map(s => {
     const c = clone(s), m = [0, 1, -1, 0, 30, 40];
     stampImport(c, m as any, { f: "run", k: ["b", "a", "b", "x".repeat(70)], l: "Ebene äö", d: -2, m: { v: "top", h: 1, p: 2 } });
     const c2 = clone(s);
@@ -137,7 +165,7 @@ test("re-import: pinned plans for Rust (reimport-cases.json.gz)", () => {
   });
   const imps = [{ f: "a", r: [1, 2], i: [0], n: 3, len: 4, area: 5 }, { f: "a", r: [1, 2, 3, 4], i: [0, 2], n: 5, len: 1, area: 0, k: ["z", "y", "z", ""], l: 7, d: 2, m: { v: "left", h: "2", p: 1, holes: false, feat: true } },
     { f: "", r: [1, 2], i: [0], n: 1, len: 1, area: 1 }, { f: "a", r: [1], i: [0], n: 1, len: 1, area: 1 }, { f: "a", r: [1, 2], i: [0.5], n: 1, len: 1, area: 1 },
-    { f: "a", r: [1, 2], i: [0], n: -1, len: 1, area: 1 }, { f: "x".repeat(41), r: [1, 2], i: [0], n: 1, len: 1, area: 1 }, null, "imp", { f: "a", r: [1, 2], i: [0], n: 1, len: 1, area: 1, m: { v: "up", h: 1, p: 1 } }];
+    { f: "a", r: [1, 2], i: [0], n: -1, len: 1, area: 1 }, { f: "a", r: [1, 2, 3, 4, 5, 6, 7, 8], i: [0, 1, 2, 3], n: 5, len: 1, area: 1 }, { f: "x".repeat(41), r: [1, 2], i: [0], n: 1, len: 1, area: 1 }, null, "imp", { f: "a", r: [1, 2], i: [0], n: 1, len: 1, area: 1, m: { v: "up", h: 1, p: 1 } }];
   assert.ok(plans.length >= 50);
   const text = JSON.stringify({ plans, stamps, imps: imps.map(v => ({ v, want: cleanImp(v) })) }) + "\n";
   if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(text, { level: 9 }));
