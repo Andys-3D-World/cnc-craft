@@ -88,6 +88,7 @@ mod portscan;
 mod recent;
 mod reimport;
 mod camfetch;
+mod candyholder;
 mod lathesim;
 mod linkedcopies;
 mod rotary3d;
@@ -1741,6 +1742,18 @@ fn shadow_box_check(job: shadowbox::Job, want: serde_json::Value) -> Result<serd
         .map_err(|_| "shadow box stopped".to_string())
 }
 
+/// PRALINEN-HALTER (candyholder.rs): Einstellungen, fertig gelesener Text und das Ergebnis des Fensters. Rust rechnet
+/// selbst und vergleicht; Antwort null = gleich, sonst die Stelle. Eingefügt wird weiter das Ergebnis des Fensters.
+#[tauri::command(async)]
+fn candy_holder_check(job: candyholder::Job, want: serde_json::Value) -> Result<serde_json::Value, String> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || candyholder::check(&job, &want))
+        .map_err(|e| e.to_string())?
+        .join()
+        .map_err(|_| "candy holder stopped".to_string())
+}
+
 /// GEBURTSBUCHSTABE (birthletter.rs): dieselbe Eingabe wie layoutBirth im Fenster (Buchstabe, Seitenverhältnisse, Größen).
 /// Das Fenster vergleicht die Aufteilung (birthLetterGen.ts); eingefügt wird weiter sein Ergebnis.
 #[tauri::command(async)]
@@ -2065,6 +2078,7 @@ pub fn run() {
             shape_box_check,
             family_deco_check,
             birth_layout_check,
+            candy_holder_check,
             lathe_generate,
             gamepad_read,
             list_ports,

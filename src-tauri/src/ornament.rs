@@ -640,7 +640,7 @@ fn deco_size(o: &OrnamentOptions) -> (f64, f64) {
 }
 
 /// Motive im freien Platz verteilen (versetztes Raster, spiegelgleich)
-fn decorate(o: &OrnamentOptions, shape: &Multi, keep: Option<Bx>, edge: f64, hole: Option<(XY, f64)>) -> Vec<Multi> {
+pub(crate) fn decorate(o: &OrnamentOptions, shape: &Multi, keep: Option<Bx>, edge: f64, hole: Option<(XY, f64)>) -> Vec<Multi> {
     if o.deco == "none" {
         return Vec::new();
     }
