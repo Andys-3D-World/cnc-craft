@@ -29,6 +29,7 @@ test("season shapes and landscapes: pinned result for Rust (season-cases.json.gz
   const base: SceneOptions = { x0: -40, x1: 40, bottom: -30, base: -15, hill: 4, item: 14, kind: "village", seed: 3 };
   for (const kind of SCENE_KINDS) for (const seed of [3, 11]) add(`scene ${kind} ${seed}`, "scene", { o: { ...base, kind, seed } }, () => scene({ ...base, kind, seed }));
   add("scene wide village many houses", "scene", { o: { ...base, x0: -90, x1: 90, houses: 0.9, seed: 5 } }, () => scene({ ...base, x0: -90, x1: 90, houses: 0.9, seed: 5 }));
+  for (const seed of [21, 22, 23, 24, 25, 26]) add(`scene wide village ${seed}`, "scene", { o: { ...base, x0: -120, x1: 120, houses: 0.8, seed } }, () => scene({ ...base, x0: -120, x1: 120, houses: 0.8, seed }));
   add("scene village no houses", "scene", { o: { ...base, houses: 0, seed: 8 } }, () => scene({ ...base, houses: 0, seed: 8 }));
   add("scene small items", "scene", { o: { ...base, kind: "gifts", item: 6, seed: 2 } }, () => scene({ ...base, kind: "gifts", item: 6, seed: 2 }));
   add("scene big hills", "scene", { o: { ...base, kind: "easter", hill: 12, item: 20, seed: 4 } }, () => scene({ ...base, kind: "easter", hill: 12, item: 20, seed: 4 }));

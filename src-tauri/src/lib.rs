@@ -99,6 +99,7 @@ mod ornament;
 mod slotparts;
 mod smallparts;
 mod stencilbridge;
+mod wordtiles;
 mod polyclip;
 mod puzzle;
 mod rotarysim;
@@ -1703,6 +1704,18 @@ fn puzzle_check(o: puzzle::PuzzleOptions) -> serde_json::Value {
     puzzle::puzzle(&o)
 }
 
+/// WORTPLÄTTCHEN (wordtiles.rs): Einstellungen, Startwert und das Ergebnis des Fensters (Anordnung und Platten). Rust
+/// rechnet selbst und vergleicht; Antwort null = gleich, sonst die Stelle.
+#[tauri::command(async)]
+fn word_tiles_check(job: wordtiles::Job, want: serde_json::Value) -> Result<serde_json::Value, String> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || wordtiles::check(&job, &want))
+        .map_err(|e| e.to_string())?
+        .join()
+        .map_err(|_| "word tiles stopped".to_string())
+}
+
 /// POLYGONE VERKNÜPFEN (polyclip.rs): eine Stichprobe der Aufrufe von polygon-clipping als Rohdaten (polyClipRust.ts).
 /// Das Fenster vergleicht mit dem Ergebnis der Bibliothek (polyClipCheck.ts); die Generatoren rechnen weiter im Fenster.
 #[tauri::command]
@@ -1976,6 +1989,7 @@ pub fn run() {
             letter_topper_check,
             small_parts_check,
             puzzle_check,
+            word_tiles_check,
             lathe_generate,
             gamepad_read,
             list_ports,

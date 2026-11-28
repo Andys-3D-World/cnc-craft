@@ -14,6 +14,7 @@ import { traceTextWithFont } from "./textTool";
 import { createFontPicker } from "./fontPicker";
 import { getLayers } from "../laserLayers";
 import { t } from "../i18n/i18n";
+import { checkImport, importInApp } from "../importers/importRust";
 import { bounds, union, type ScoreLine, type XY } from "../nameConnect";
 import { fitText, motif, type OrnamentText } from "../ornament";
 import { parseWords, bestLayout, layoutWords, roomAspect, wordTileOrnament, tileOutline, POINTS, HEART,
@@ -204,6 +205,12 @@ export function openWordTilesDialog(log: (s: string) => void, done: () => void) 
     if (!last || !last.bt.r.tiles.length) return;
     saveSettings(KEY, { ...last.o, seed });
     close();
+    // Rust rechnet Anordnung und Platten im Hintergrund nach und vergleicht (wordtiles.rs; Antwort null = gleich)
+    if (importInApp()) {
+      const { r, lay } = last.bt;
+      const want = { r, lay: { cells: [...lay.cells].map(([k, ch]) => [...k.split(",").map(Number), ch]), placed: lay.placed, unplaced: lay.unplaced, x0: lay.x0, y0: lay.y0, x1: lay.x1, y1: lay.y1 } };
+      checkImport("word_tiles_check", { job: { o: structuredClone(last.o), seed }, want: structuredClone(want) }, null);
+    }
     const n = place(last.bt, last.o);
     log(t(last.o.separate ? "wt.done" : "wt.doneEng", { n }));
     done();
