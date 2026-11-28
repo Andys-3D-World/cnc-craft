@@ -97,6 +97,7 @@ mod lettertopper;
 mod nameconnect;
 mod ornament;
 mod slotparts;
+mod smallparts;
 mod stencilbridge;
 mod polyclip;
 mod rotarysim;
@@ -1687,6 +1688,13 @@ fn letter_topper_check(job: lettertopper::Job, want: serde_json::Value) -> Resul
         .map_err(|_| "letter topper stopped".to_string())
 }
 
+/// KLEINE TEILE (smallparts.rs): Etikett, Schlüsselanhänger, Fotorahmen aus den Einstellungen des Fensters. Das Fenster
+/// vergleicht beim Einfügen (smallPartsGen.ts); eingefügt wird weiter sein Ergebnis.
+#[tauri::command(async)]
+fn small_parts_check(job: smallparts::Job) -> Result<serde_json::Value, String> {
+    smallparts::build(&job).or_else(|e| Ok(serde_json::json!({ "err": e })))
+}
+
 /// POLYGONE VERKNÜPFEN (polyclip.rs): eine Stichprobe der Aufrufe von polygon-clipping als Rohdaten (polyClipRust.ts).
 /// Das Fenster vergleicht mit dem Ergebnis der Bibliothek (polyClipCheck.ts); die Generatoren rechnen weiter im Fenster.
 #[tauri::command]
@@ -1958,6 +1966,7 @@ pub fn run() {
             ornament_check,
             slot_ornament_check,
             letter_topper_check,
+            small_parts_check,
             lathe_generate,
             gamepad_read,
             list_ports,

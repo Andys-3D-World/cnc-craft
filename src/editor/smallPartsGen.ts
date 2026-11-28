@@ -13,6 +13,7 @@ import { traceTextWithFont } from "./textTool";
 import { createFontPicker } from "./fontPicker";
 import { getLayers } from "../laserLayers";
 import { t } from "../i18n/i18n";
+import { checkImport, importInApp } from "../importers/importRust";
 import { bounds, type XY } from "../nameConnect";
 import { fitText, type OrnamentText } from "../ornament";
 import { labelPart, keychainPart, framePart, rowLayout, KEY_SHAPES, FRAME_STYLES, type SmallResult, type LabelOptions, type KeychainOptions, type FrameOptions } from "../smallParts";
@@ -139,13 +140,13 @@ function openPart(kind: Kind, log: (s: string) => void, done: () => void) {
     }
     return v;
   };
-  let last: SmallResult | null = null, lastEngrave: OrnamentText[] = [], run = 0;
+  let last: SmallResult | null = null, lastEngrave: OrnamentText[] = [], lastV: Record<string, any> = {}, run = 0;
   const update = async () => {
     const mine = ++run, v = read(), r = build(kind, v);
     const txt = hasText ? await traceFor($("sp-text").value, font) : { area: [], lines: [] };
     if (mine !== run) return;
     const eng = r.parts.map(p => (p.textBox && (txt.area.length || txt.lines.length) ? fitText(txt, p.textBox) : { area: [], lines: [] }));
-    last = r; lastEngrave = eng;
+    last = r; lastEngrave = eng; lastV = v;
     $<HTMLElement>("sp-svg").innerHTML = preview(r, eng.map(e => e.area));
     const bs = r.parts.map(p => bounds(p.cut));
     $<HTMLElement>("sp-info").textContent = t("part.info", { n: r.parts.length, w: f1(Math.max(...bs.map(b => b.x1 - b.x0))), h: f1(Math.max(...bs.map(b => b.y1 - b.y0))) });
@@ -163,6 +164,8 @@ function openPart(kind: Kind, log: (s: string) => void, done: () => void) {
     saveSettings(KEY, { ...read(), ...(hasText ? { text: $("sp-text").value, font } : {}) });
     const r = last, eng = lastEngrave;
     close();
+    // Rust rechnet dieselben Teile im Hintergrund nach (smallparts.rs); eingefügt wird, was hier gerechnet wurde
+    if (importInApp()) checkImport("small_parts_check", { job: { kind, v: structuredClone(lastV) } }, structuredClone(r));
     place(r, eng, t("part." + kind + ".title"));
     log(t("part.done", { n: r.parts.length }));
     done();
