@@ -91,6 +91,7 @@ mod lathesim;
 mod linkedcopies;
 mod rotary3d;
 mod geargen;
+mod joints;
 mod polyclip;
 mod rotarysim;
 mod rotarystock;
@@ -1597,6 +1598,18 @@ fn gear_check(o: geargen::Opts) -> Result<serde_json::Value, String> {
         .map_err(|_| "gear stopped".to_string())?
 }
 
+/// HOLZVERBINDUNGEN (joints.rs): Fingerzinken und Schwalbenschwanz aus den Einstellungen des Fensters. Das Fenster
+/// vergleicht beide Teile, Zahlen und Warnungen beim Einfügen (jointGen.ts); eingefügt wird weiter sein Ergebnis.
+#[tauri::command(async)]
+fn joint_check(o: joints::JointOptions) -> Result<serde_json::Value, String> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || joints::joint(&o).or_else(|e| Ok(serde_json::json!({ "err": e }))))
+        .map_err(|e| e.to_string())?
+        .join()
+        .map_err(|_| "joint stopped".to_string())?
+}
+
 /// POLYGONE VERKNÜPFEN (polyclip.rs): eine Stichprobe der Aufrufe von polygon-clipping als Rohdaten (polyClipRust.ts).
 /// Das Fenster vergleicht mit dem Ergebnis der Bibliothek (polyClipCheck.ts); die Generatoren rechnen weiter im Fenster.
 #[tauri::command]
@@ -1861,6 +1874,7 @@ pub fn run() {
             live_carve_check,
             polyclip_check,
             gear_check,
+            joint_check,
             lathe_generate,
             gamepad_read,
             list_ports,

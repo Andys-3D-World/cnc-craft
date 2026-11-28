@@ -13,6 +13,7 @@ import { getLayers } from "../laserLayers";
 import { getMachineMode } from "../machineMode";
 import { toolForShape } from "../toolLibrary";
 import { t } from "../i18n/i18n";
+import { checkImport, importInApp } from "../importers/importRust";
 import { joint, JOINT_KINDS, RELIEFS, type JointOptions, type JointResult, type JointKind, type Relief } from "../joints";
 
 const KEY = "cnc_craft_joint";
@@ -138,6 +139,8 @@ export function openJointDialog(log: (s: string) => void, done: () => void) {
     const o = read();
     saveSettings(KEY, o);
     close();
+    // Rust rechnet dieselbe Verbindung im Hintergrund nach (joints.rs); eingefügt wird, was hier gerechnet wurde
+    if (importInApp()) checkImport("joint_check", { o }, structuredClone(r));
     placeJoint(r, t("joint.kind." + o.kind));
     log(t("joint.done", { what: t("joint.kind." + o.kind) }));
     done();
