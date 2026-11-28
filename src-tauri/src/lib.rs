@@ -66,6 +66,7 @@ mod trim;
 mod generators;
 mod photovcarve;
 mod relief;
+mod birdhouse;
 mod birthletter;
 mod boxgen;
 mod rotarywrap;
@@ -1742,6 +1743,18 @@ fn shadow_box_check(job: shadowbox::Job, want: serde_json::Value) -> Result<serd
         .map_err(|_| "shadow box stopped".to_string())
 }
 
+/// VOGELHAUS (birdhouse.rs): dieselben Einstellungen wie im Fenster. Das Fenster vergleicht Platten, Größe, Problem und
+/// die Höhe des Einfluglochs (birdhouseGen.ts); eingefügt wird weiter sein Ergebnis.
+#[tauri::command(async)]
+fn birdhouse_check(o: birdhouse::BirdhouseOptions) -> Result<serde_json::Value, String> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || birdhouse::birdhouse(&o).or_else(|e| Ok(serde_json::json!({ "err": e }))))
+        .map_err(|e| e.to_string())?
+        .join()
+        .map_err(|_| "birdhouse stopped".to_string())?
+}
+
 /// PRALINEN-HALTER (candyholder.rs): Einstellungen, fertig gelesener Text und das Ergebnis des Fensters. Rust rechnet
 /// selbst und vergleicht; Antwort null = gleich, sonst die Stelle. Eingefügt wird weiter das Ergebnis des Fensters.
 #[tauri::command(async)]
@@ -2079,6 +2092,7 @@ pub fn run() {
             family_deco_check,
             birth_layout_check,
             candy_holder_check,
+            birdhouse_check,
             lathe_generate,
             gamepad_read,
             list_ports,

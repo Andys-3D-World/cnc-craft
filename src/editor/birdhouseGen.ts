@@ -11,6 +11,7 @@ import { t } from "../i18n/i18n";
 import { birdhousePanels, birdProblem, birdhouseSize, holeFloor, HOLE_SIZES, HANGERS, ENTRANCES, BASES, ROOF_EDGES, type BirdhouseOptions, type BirdKind } from "../birdhouse";
 import { Box3DView } from "./box3d";
 import { layout } from "./boxGen";
+import { checkImport, importInApp } from "../importers/importRust";
 
 const KEY = "cnc_craft_birdhouse";
 const VIEW_KEY = "cnc_craft_box_view"; // dieselbe Wahl wie beim Box-Generator: "2d" oder "3d"
@@ -204,6 +205,8 @@ export function openBirdhouseDialog(log: (s: string) => void, done: () => void) 
     saveSettings(KEY, store);
     close();
     const ps = birdhousePanels(b);
+    // Rust baut dasselbe Vogelhaus im Hintergrund nach und vergleicht (birdhouse.rs); eingefügt wird dieses Ergebnis
+    if (importInApp()) checkImport("birdhouse_check", { o: structuredClone(b) }, structuredClone({ problem: birdProblem(b), panels: ps, size: birdhouseSize(b), floor: holeFloor(b) }));
     const bed = bedSizeMm();
     const pos = layout(ps, 5, Math.max(bed.w - 20, Math.max(...ps.map(p => p.w))));
     const toW = (i: number, pts: { x: number; y: number }[]) => pts.map(q => ({ x: (10 + pos[i].x + q.x) * MM_TO_PIXEL, y: (10 + pos[i].y + q.y) * MM_TO_PIXEL }));

@@ -104,13 +104,13 @@ fn panel(name: &str, w: f64, h: f64, pts: Vec<Pt2>) -> Panel {
 const EX: V3 = [1.0, 0.0, 0.0];
 const EY: V3 = [0.0, 1.0, 0.0];
 const EZ: V3 = [0.0, 0.0, 1.0];
-fn flat(x: f64, y: f64, z: f64) -> Place {
+pub(crate) fn flat(x: f64, y: f64, z: f64) -> Place {
     Place { o: [x, y, z], u: EX, v: EY, n: EZ }
 }
-fn across(x: f64, y: f64, z: f64) -> Place {
+pub(crate) fn across(x: f64, y: f64, z: f64) -> Place {
     Place { o: [x, y, z], u: EX, v: EZ, n: EY }
 }
-fn along(x: f64, y: f64, z: f64) -> Place {
+pub(crate) fn along(x: f64, y: f64, z: f64) -> Place {
     Place { o: [x, y, z], u: EY, v: EZ, n: EX }
 }
 fn move_place(pl: &Place, m: &dyn Fn(V3) -> V3, t: V3) -> Place {
