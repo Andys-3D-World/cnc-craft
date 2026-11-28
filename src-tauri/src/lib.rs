@@ -1769,6 +1769,18 @@ fn texture_check(loops: Vec<Vec<deco::Pt>>, o: deco::TextureOpts) -> Result<serd
         .map_err(|_| "texture stopped".to_string())?
 }
 
+/// PROFILLEISTE (deco.rs): Bahnen, Querschnitt, Fräser und Vorschübe wie im Fenster. Das Fenster vergleicht die G-Code-Zeilen
+/// und Längen (decoDialogs.ts); geladen oder gespeichert wird weiter sein G-Code.
+#[tauri::command(async)]
+fn mould_check(job: deco::MouldJob) -> Result<serde_json::Value, String> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || deco::mould_lines(&job))
+        .map_err(|e| e.to_string())?
+        .join()
+        .map_err(|_| "moulding stopped".to_string())
+}
+
 /// ERHABENE SCHRIFT MIT GRAT (deco.rs): Verschachtelung, größter Innenabstand und Tiefenplan zum Vergleich im Fenster
 #[tauri::command(async)]
 fn ridge_check(loops: Vec<Vec<deco::Pt>>, o: deco::RidgeOpts) -> serde_json::Value {
@@ -2127,6 +2139,7 @@ pub fn run() {
             birdhouse_check,
             texture_check,
             ridge_check,
+            mould_check,
             seam_layout_check,
             lathe_generate,
             gamepad_read,

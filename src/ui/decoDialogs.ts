@@ -268,11 +268,15 @@ export function openMoulding(log: (s: string) => void) {
   const opts = (): MouldOpts => { const x = tool(); return { kind: o.kind as MouldKind, width: o.width, height: o.height, R: cutDiameter(x) / 2, shape: profile(x), roughOver: o.rough, finishOver: o.over, stepDown: o.down, allowance: o.allow }; };
   const build = () => {
     const x = tool(), feed = x.feedrate || 800, plunge = x.plungeFeed ?? DEFAULT_PLUNGE, rpm = Math.round(x.rpm || 12000);
-    const r = mouldLines({ paths, side: o.side === "-1" ? -1 : 1, opts: opts(), feed, plunge, safeZ: SAFE_Z });
+    const side: 1 | -1 = o.side === "-1" ? -1 : 1, op = opts();
+    const r = mouldLines({ paths, side, opts: op, feed, plunge, safeZ: SAFE_Z });
+    // für den Vergleich mit Rust (deco.rs): dieselbe Aufgabe ohne die Fräserform-Funktion, dafür der Fräser selbst
+    const { shape: _shape, ...plain } = op;
+    const job = { paths, side, opts: plain, tool: { type: x.type, diameter: x.diameter, angle: x.angle, tipDia: x.tipDia, cornerR: x.cornerR }, feed, plunge, safeZ: SAFE_Z };
     const c = (k: string, v?: Record<string, string | number>) => `(${ascii(tMm(k, v))})`;
     const gcode = [c("deco.gcMould", { w: o.width, h: o.height }), c("gc.tool", { name: x.name, d: x.diameter.toFixed(1) }), `G21 ${c("gc.unitMm")}`, `G90 ${c("gc.absolute")}`, "G17", `G0 Z${SAFE_Z.toFixed(2)} ${c("gc.safeZ")}`,
       `${spindleCode("M3")} S${rpm} ${c("gc.spindleOn", { rpm })}`, `G4 P3 ${c("gc.spinUp")}`, ...r.lines, `M5 ${c("gc.spindleOff")}`, `G0 X0 Y0 ${c("gc.park")}`, `M30 ${c("gc.end")}`].join("\n") + "\n";
-    return { gcode, ...r, minutes: r.cut / feed + r.air / 3000 };
+    return { gcode, ...r, minutes: r.cut / feed + r.air / 3000, job };
   };
   let cuts = 0;
   const refresh = () => {
@@ -292,9 +296,18 @@ export function openMoulding(log: (s: string) => void) {
     d.$<HTMLElement>("deco-warn").textContent = warn.map(x => "⚠ " + x).join("\n");
     for (const id of ["md-load", "md-save"]) d.$<HTMLButtonElement>(id).disabled = !(b.cut > 0) || b.lines.length > 500_000;
   };
-  d.$<HTMLButtonElement>("md-load").onclick = () => { if (cuts && loadGcodeFromText(build().gcode, t("deco.moulding"), log)) { log(t("deco.mouldLoaded")); d.close(); } };
+  /** Rust rechnet dieselbe Profilleiste im Hintergrund nach und vergleicht (deco.rs); geladen/gespeichert wird dieser G-Code */
+  const checkMould = (b: ReturnType<typeof build>) => {
+    if (importInApp()) checkImport("mould_check", { job: structuredClone(b.job) }, structuredClone({ lines: b.lines, cut: b.cut, air: b.air, lost: b.lost }));
+  };
+  d.$<HTMLButtonElement>("md-load").onclick = () => {
+    if (!cuts) return;
+    const b = build();
+    checkMould(b);
+    if (loadGcodeFromText(b.gcode, t("deco.moulding"), log)) { log(t("deco.mouldLoaded")); d.close(); }
+  };
   d.$<HTMLButtonElement>("md-save").onclick = async () => {
-    const text = postedText(withPost(() => build().gcode), log);
+    const text = postedText(withPost(() => { const b = build(); checkMould(b); return b.gcode; }), log);
     if (text === null) return;
     try {
       const p = await save({ title: t("rp.saveGcode"), defaultPath: postFileName("moulding.gcode"), filters: [{ name: t("stream.dlgFilter"), extensions: postExtensions() }] });

@@ -1,7 +1,8 @@
 // Decoration milling: TypeScript (src/deco/texture.ts, src/deco/ridge.ts) and Rust (src-tauri/src/deco.rs) must give the
 // same textures – lines, cross, diamond, waves, zigzag, brick, hex, scales, basket, rays, rings, dots and hammer, at several
-// angles and spacings, with inset, in areas with holes, too fine – and the same raised-letter plan: nesting of the
-// contours, the widest inner distance, the depth plan (cone limit, flat top) and the heights at the edge.
+// angles and spacings, with inset, in areas with holes, too fine – the same raised-letter plan: nesting of the
+// contours, the widest inner distance, the depth plan (cone limit, flat top) and the heights at the edge – and the same
+// moulding G-code along closed and open paths for every section and cutter shape.
 // Pinned in fixtures/deco-cases.json.gz.
 // After a wanted change:  UPDATE_FIXTURES=1 npm test  then  cd src-tauri && cargo test same_deco
 import { test } from "node:test";
@@ -10,6 +11,8 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { makeTexture, TEXTURE_KINDS, type Pt, type TextureOpts } from "../src/deco/texture.ts";
 import { nesting, inradius, ridgeDepth, ridgeHeight, type RidgeOpts } from "../src/deco/ridge.ts";
+import { mouldLines, profileZ, MOULD_KINDS, type MouldKind } from "../src/deco/moulding.ts";
+import { profile } from "../src/view3d/carveSim.ts";
 
 const file = new URL("./fixtures/deco-cases.json.gz", import.meta.url);
 const rect = (x0: number, y0: number, x1: number, y1: number): Pt[] => [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }];
@@ -56,7 +59,28 @@ test("decoration milling: pinned result for Rust (deco-cases.json.gz)", () => {
   addR("tall narrow", [rect(0, 0, 3, 120)], {});
   addR("two letters", [...letterL, ...letterO.map(l => l.map(q => ({ x: q.x + 40, y: q.y })))], { angle: 120 });
   addR("no loops", [], {});
-  const out = JSON.stringify({ textures, ridges }) + "\n";
+  const moulds: { name: string; job: unknown; want: unknown }[] = [];
+  const tools = { ball: { type: "ball", diameter: 6 }, end: { type: "endmill", diameter: 6 }, bull: { type: "bullnose", diameter: 8, cornerR: 1.5 }, taper: { type: "taper", diameter: 3.175, angle: 10, tipDia: 1 }, vbit: { type: "vbit", diameter: 12, angle: 90, tipDia: 0.2 } };
+  const addM = (name: string, paths: { pts: Pt[]; closed: boolean }[], kind: MouldKind, tool: keyof typeof tools, more: Record<string, number> = {}, side: 1 | -1 = 1) => {
+    const tl = tools[tool];
+    const opts = { kind, width: 12, height: 6, R: tl.diameter / 2, roughOver: 2, finishOver: 0.6, stepDown: 2, allowance: 0.3, ...more };
+    const r = mouldLines({ paths, side, opts: { ...opts, shape: profile(tl as never) }, feed: 900, plunge: 300, safeZ: 5 });
+    moulds.push({ name, job: { paths, side, opts, tool: tl, feed: 900, plunge: 300, safeZ: 5 }, want: JSON.parse(JSON.stringify(r)) });
+  };
+  const square = [{ pts: rect(0, 0, 80, 50), closed: true }];
+  const open: { pts: Pt[]; closed: boolean }[] = [{ pts: [{ x: 0, y: 0 }, { x: 60, y: 0 }, { x: 60, y: 40 }, { x: 100, y: 40 }], closed: false }];
+  for (const kind of MOULD_KINDS) addM(`${kind} square ball`, square, kind, "ball");
+  for (const tool of Object.keys(tools) as (keyof typeof tools)[]) addM(`ogee square ${tool}`, square, "ogee", tool);
+  addM("cove inside", square, "cove", "ball", {}, -1);
+  addM("chamfer open left", open, "chamfer", "end");
+  addM("round open right", open, "round", "ball", {}, -1);
+  addM("bead circle", [{ pts: ring(0, 0, 30, 64), closed: true }], "bead", "ball", { width: 8, height: 3 });
+  addM("groove tight corner", [{ pts: [{ x: 0, y: 0 }, { x: 40, y: 0 }, { x: 2, y: 6 }], closed: false }], "groove", "ball");
+  addM("steps no allowance", square, "steps", "end", { allowance: 0, stepDown: 1.5 });
+  addM("fine finish", square, "ogee", "ball", { finishOver: 0.2, roughOver: 1 });
+  addM("two paths", [...square, ...open], "double", "bull");
+  const profiles = MOULD_KINDS.map(kind => ({ kind, want: Array.from({ length: 41 }, (_, k) => profileZ(kind, -2 + k * 0.5, 15, 8)) }));
+  const out = JSON.stringify({ textures, ridges, moulds, profiles }) + "\n";
   if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(out, { level: 9 }));
   assert.equal(gunzipSync(readFileSync(file)).toString(), out, "fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change");
 });

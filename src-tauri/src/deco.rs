@@ -2,13 +2,17 @@
 //! `src/deco/ridge.ts` (erhabene Schrift mit Grat: Verschachtelung, größter Innenabstand, Tiefenplan, Höhe am Rand).
 //!
 //! Flächen über polyclip.rs (xor) und joints.rs (Versatz). Folgt dem TypeScript Zeile für Zeile.
-//! Nur Vergleich: was eingefügt wird, bestimmt weiter das Fenster (ui/decoDialogs.ts). Die Profilleiste (moulding.ts)
-//! braucht die Form des Fräsers als Funktion und schreibt G-Code – sie ist hier noch nicht dabei.
+//! Dazu `src/deco/moulding.ts` (Profilleiste entlang einer Bahn: Querschnitt, Bahnen mit Tiefe, Versatz offener Linien,
+//! die G-Code-Zeilen). Die Form des Fräsers kommt aus carvesim.rs (wie profile in view3d/carveSim.ts).
+//! Nur Vergleich: was eingefügt oder geladen wird, bestimmt weiter das Fenster (ui/decoDialogs.ts).
 //! Gemeinsame Fälle: `tests/fixtures/deco-cases.json.gz`.
 
+use crate::carvesim::{profile as cutter_profile, Tool};
 use crate::gcodesim::{hypot2, mn, mx};
 use crate::joints::offset_area;
-use crate::jsmath::{self, js_round};
+use crate::jsmath::{self, js_num, js_round, to_fixed};
+use crate::polyoffset::offset_polygon;
+use std::collections::HashMap;
 use crate::polyclip::{self, Multi, Op};
 use crate::polyoffset::point_in_poly;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -542,6 +546,369 @@ pub fn ridge_plan(loops: &[Vec<Pt>], o: &RidgeOpts) -> Value {
     json!({ "nest": nesting(loops), "inr": inr, "plan": ridge_depth(inr, o) })
 }
 
+// ---------- Profilleiste entlang einer Bahn ----------
+
+const STANDING: [&str; 2] = ["groove", "bead"];
+
+/// Höhe des Querschnitts bei u (0…W)
+pub fn profile_z(kind: &str, u: f64, w: f64, h: f64) -> f64 {
+    if u < 0.0 {
+        return 0.0;
+    }
+    if u > w {
+        return if STANDING.contains(&kind) { 0.0 } else { -h };
+    }
+    let q = |x: f64| mx(0.0, 1.0 - x * x).sqrt();
+    let t = u / w;
+    match kind {
+        "chamfer" => -h * t,
+        "cove" => -h * q(1.0 - t),
+        "round" => -h + h * q(t),
+        "ogee" => {
+            if t < 0.5 {
+                -h / 2.0 * (1.0 - q(2.0 * t))
+            } else {
+                -h / 2.0 - h / 2.0 * q(1.0 - (2.0 * t - 1.0))
+            }
+        }
+        "steps" => {
+            if t < 0.5 {
+                -h / 2.0
+            } else {
+                -h
+            }
+        }
+        "double" => {
+            if t < 0.5 {
+                -h / 2.0 * (1.0 - q(2.0 * t))
+            } else {
+                -h / 2.0 - h / 2.0 * (1.0 - q(2.0 * t - 1.0))
+            }
+        }
+        "groove" => -h * q(2.0 * t - 1.0),
+        "bead" => -h * (1.0 - q(2.0 * t - 1.0)),
+        _ => f64::NAN,
+    }
+}
+
+#[derive(Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct MouldOpts {
+    pub kind: String,
+    #[serde(deserialize_with = "nan_num")]
+    pub width: f64,
+    #[serde(deserialize_with = "nan_num")]
+    pub height: f64,
+    #[serde(rename = "R", deserialize_with = "nan_num")]
+    pub r: f64,
+    #[serde(deserialize_with = "nan_num")]
+    pub rough_over: f64,
+    #[serde(deserialize_with = "nan_num")]
+    pub finish_over: f64,
+    #[serde(deserialize_with = "nan_num")]
+    pub step_down: f64,
+    #[serde(deserialize_with = "nan_num")]
+    pub allowance: f64,
+}
+
+#[derive(Deserialize, Clone, Debug)]
+pub struct MouldPath {
+    pub pts: Vec<Pt>,
+    pub closed: bool,
+}
+
+#[derive(Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct MouldJob {
+    pub paths: Vec<MouldPath>,
+    pub side: f64,
+    pub opts: MouldOpts,
+    /// der Fräser (Form der Schneide), wie profile() in view3d/carveSim.ts ihn liest
+    pub tool: Option<Tool>,
+    #[serde(deserialize_with = "nan_num")]
+    pub feed: f64,
+    #[serde(deserialize_with = "nan_num")]
+    pub plunge: f64,
+    #[serde(deserialize_with = "nan_num")]
+    pub safe_z: f64,
+}
+
+/// Tiefste erlaubte Spitze, wenn die Fräsermitte bei u steht
+fn cutter_z(u: f64, o: &MouldOpts, shape: &dyn Fn(f64) -> f64) -> f64 {
+    let n = mx(60.0, mn(1200.0, (2.0 * o.r / 0.01).ceil()));
+    let mut z = f64::NEG_INFINITY;
+    let mut test = |r: f64| {
+        let h = shape(mn(o.r, r.abs()));
+        if h.is_finite() {
+            z = mx(z, profile_z(&o.kind, u + r, o.width, o.height) - h);
+        }
+    };
+    let mut k = 0.0;
+    while k <= n {
+        test(-o.r + 2.0 * o.r * k / n);
+        k += 1.0;
+    }
+    // an Stufen genau auf der Kante prüfen
+    for e in [0.0, o.width / 2.0, o.width] {
+        for sg in [-1e-6, 1e-6] {
+            let r = e + sg - u;
+            if r.abs() <= o.r + 2e-6 {
+                test(r);
+            }
+        }
+    }
+    mn(0.0, z)
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Lane {
+    u: f64,
+    z: f64,
+    from: f64,
+    finish: bool,
+}
+
+fn lanes(o: &MouldOpts, shape: &dyn Fn(f64) -> f64) -> Vec<Lane> {
+    let (u0, u1) = (-o.r, o.width + o.r);
+    let grid = |step: f64| -> Vec<f64> {
+        let n = mx(1.0, ((u1 - u0) / mx(0.02, step)).ceil());
+        let mut v = vec![];
+        let mut k = 0.0;
+        while k <= n {
+            v.push(u0 + (u1 - u0) * k / n);
+            k += 1.0;
+        }
+        v
+    };
+    let mut out: Vec<Lane> = vec![];
+    let rough: Vec<(f64, f64)> = grid(o.rough_over).into_iter().map(|u| (u, cutter_z(u, o, shape))).collect();
+    let down = mx(0.05, o.step_down);
+    let floor = rough.iter().fold(f64::INFINITY, |a, r| mn(a, r.1));
+    // schruppen: Ebene für Ebene, nur wo noch etwas zu holen ist
+    let (mut lv, mut prev) = (-down, 0.0);
+    loop {
+        let level = mx(lv, floor + o.allowance);
+        for &(u, rz) in &rough {
+            let z = mx(level, rz + o.allowance);
+            if z < prev - 1e-6 && z < -1e-6 {
+                out.push(Lane { u, z, from: prev, finish: false });
+            }
+        }
+        if level <= floor + o.allowance + 1e-9 {
+            break;
+        }
+        prev = level;
+        if out.len() > 20000 {
+            break;
+        }
+        lv -= down;
+    }
+    for u in grid(o.finish_over) {
+        let z = cutter_z(u, o, shape);
+        if z < -1e-4 {
+            out.push(Lane { u, z, from: 0.0, finish: true });
+        }
+    }
+    out
+}
+
+/// Schnitt der Geraden a–b und c–d, wenn er gleich bei ihren Enden liegt
+fn cross_near(a: Pt, b: Pt, c: Pt, d: Pt) -> Option<Pt> {
+    let (dx, dy, ex, ey) = (b.x - a.x, b.y - a.y, d.x - c.x, d.y - c.y);
+    let den = dx * ey - dy * ex;
+    if den.abs() < 1e-12 {
+        return None;
+    }
+    let t = ((c.x - a.x) * ey - (c.y - a.y) * ex) / den;
+    let q = p(a.x + dx * t, a.y + dy * t);
+    if hypot2(q.x - b.x, q.y - b.y) < 0.5 {
+        Some(q)
+    } else {
+        None
+    }
+}
+fn thin(v: &[Pt]) -> Vec<Pt> {
+    let mut out: Vec<Pt> = vec![];
+    for i in 0..v.len() {
+        let b = v[i];
+        if let (Some(&a), Some(&c)) = (out.last(), v.get(i + 1)) {
+            let l = hypot2(c.x - a.x, c.y - a.y);
+            if l > 1e-9 && ((c.x - a.x) * (a.y - b.y) - (a.x - b.x) * (c.y - a.y)).abs() / l < 0.002 {
+                continue;
+            }
+        }
+        out.push(b);
+    }
+    out
+}
+
+/// Linie um d nach links (d > 0) versetzen; in engen Stellen fallen Stücke weg
+pub fn offset_open(pts: &[Pt], d: f64) -> Vec<Vec<Pt>> {
+    let pv: Vec<Pt> = (0..pts.len()).filter(|&i| i == 0 || hypot2(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y) > 1e-9).map(|i| pts[i]).collect();
+    if pv.len() < 2 {
+        return vec![];
+    }
+    if d.abs() < 1e-9 {
+        return vec![pv];
+    }
+    let step = 0.15;
+    let mut raw: Vec<Pt> = vec![];
+    for i in 0..pv.len() - 1 {
+        let (a, b) = (pv[i], pv[i + 1]);
+        let l = hypot2(b.x - a.x, b.y - a.y);
+        let nx = -(b.y - a.y) / l * d;
+        let ny = (b.x - a.x) / l * d;
+        if i > 0 {
+            // Außenecke: Bogen um die Ecke
+            let o = pv[i - 1];
+            let l0 = hypot2(a.x - o.x, a.y - o.y);
+            let a0 = jsmath::atan2((a.x - o.x) / l0 * d, -(a.y - o.y) / l0 * d);
+            let a1 = jsmath::atan2(ny, nx);
+            let mut sw = a1 - a0;
+            while sw > PI {
+                sw -= 2.0 * PI;
+            }
+            while sw < -PI {
+                sw += 2.0 * PI;
+            }
+            let n = (sw.abs() * d.abs() / step).ceil();
+            let mut k = 1.0;
+            while k < n {
+                raw.push(p(a.x + d.abs() * jsmath::cos(a0 + sw * k / n), a.y + d.abs() * jsmath::sin(a0 + sw * k / n)));
+                k += 1.0;
+            }
+        }
+        let n = mx(1.0, (l / step).ceil());
+        let mut k = 0.0;
+        while k <= n {
+            raw.push(p(a.x + (b.x - a.x) * k / n + nx, a.y + (b.y - a.y) * k / n + ny));
+            k += 1.0;
+        }
+    }
+    let near = |q: Pt| -> f64 {
+        let mut m = f64::INFINITY;
+        for i in 0..pv.len() - 1 {
+            let (a, b) = (pv[i], pv[i + 1]);
+            let (dx, dy) = (b.x - a.x, b.y - a.y);
+            let t = mx(0.0, mn(1.0, ((q.x - a.x) * dx + (q.y - a.y) * dy) / (dx * dx + dy * dy)));
+            m = mn(m, hypot2(q.x - a.x - t * dx, q.y - a.y - t * dy));
+        }
+        m
+    };
+    let mut runs: Vec<Vec<Pt>> = vec![];
+    let mut cur: Vec<Pt> = vec![];
+    for &q in &raw {
+        if near(q) >= d.abs() - 1e-4 {
+            cur.push(q);
+        } else {
+            if cur.len() > 1 {
+                runs.push(std::mem::take(&mut cur));
+            }
+            cur.clear();
+        }
+    }
+    if cur.len() > 1 {
+        runs.push(cur);
+    }
+    // benachbarte Stücke an der Innenecke verbinden: dort, wo sich ihre Enden kreuzen
+    let mut out: Vec<Vec<Pt>> = vec![];
+    for r in runs {
+        if let Some(last) = out.last_mut() {
+            let (e, s0) = (last[last.len() - 1], r[0]);
+            if hypot2(e.x - s0.x, e.y - s0.y) < step * 3.0 {
+                let (a, b) = (last[last.len() - 2], r[1]);
+                if let Some(x) = cross_near(a, e, s0, b) {
+                    last.push(x);
+                }
+                last.extend_from_slice(&r);
+                continue;
+            }
+        }
+        out.push(r);
+    }
+    out.iter().map(|r| thin(r)).filter(|r| r.len() > 1).collect()
+}
+
+/// Bahnen einer Kontur im Abstand u. side: +1 außen/links, −1 innen/rechts
+fn lane_at(pts: &[Pt], closed: bool, side: f64, u: f64) -> Vec<(Vec<Pt>, bool)> {
+    if !closed {
+        return offset_open(pts, side * u).into_iter().map(|q| (q, false)).collect();
+    }
+    let xy: Vec<[f64; 2]> = pts.iter().map(|q| [q.x, q.y]).collect();
+    offset_polygon(&xy, side * u, 0.01).into_iter().map(|l| (l.iter().map(|&[x, y]| p(x, y)).collect(), true)).collect()
+}
+
+/// G-Code-Zeilen (ohne Kopf); lost = Bahnen, die in engen Stellen wegfallen
+pub fn mould_lines(j: &MouldJob) -> Value {
+    let prof = cutter_profile(j.tool.as_ref());
+    let shape = |r: f64| prof.at(r);
+    let f = |v: f64| to_fixed(v, 3);
+    let mut lines: Vec<String> = vec![];
+    let (mut cut, mut air, mut lost, mut lx, mut ly) = (0.0, 0.0, 0usize, 0.0, 0.0);
+    let all = lanes(&j.opts, &shape);
+    let tan = jsmath::tan(3.0 * PI / 180.0);
+    let mut cache: HashMap<String, Vec<(Vec<Pt>, bool)>> = HashMap::new();
+    let done_out = |lines: Vec<String>, cut: f64, air: f64, lost: usize| json!({ "lines": lines, "cut": cut, "air": air, "lost": lost });
+    for (pi, path) in j.paths.iter().enumerate() {
+        for ln in &all {
+            let key = format!("{pi}|{}", to_fixed(ln.u, 4));
+            let loops = cache.entry(key).or_insert_with(|| lane_at(&path.pts, path.closed, j.side, ln.u)).clone();
+            if loops.is_empty() {
+                lost += 1;
+            }
+            for (pts, closed) in &loops {
+                let s = pts[0];
+                let mut seq = pts.clone();
+                if *closed {
+                    seq.push(s);
+                }
+                lines.push(format!("G0 X{} Y{}", f(s.x), f(s.y)));
+                air += hypot2(s.x - lx, s.y - ly);
+                let top = mn(0.0, if ln.finish { mn(0.0, ln.z + j.opts.allowance) } else { ln.from });
+                let drop = top - ln.z;
+                let mut done = 0.0;
+                let total = (1..seq.len()).fold(0.0, |a, i| a + hypot2(seq[i].x - seq[i - 1].x, seq[i].y - seq[i - 1].y));
+                let ramp = drop / tan;
+                lines.push(format!("G1 Z{} F{}", f(top), js_num(j.plunge)));
+                if *closed && drop > 0.05 && total > 1.0 {
+                    // geschlossen: schräg entlang der Bahn eintauchen (höchstens eine Runde), danach eine volle Runde
+                    let l = mn(ramp, total);
+                    for i in 1..seq.len() {
+                        let (a, b) = (seq[i - 1], seq[i]);
+                        let d = hypot2(b.x - a.x, b.y - a.y);
+                        let feed = if i == 1 { format!(" F{}", js_num(j.feed)) } else { String::new() };
+                        if done < l - 1e-9 && done + d > l + 1e-9 {
+                            let t = (l - done) / d;
+                            lines.push(format!("G1 X{} Y{} Z{}{feed}", f(a.x + (b.x - a.x) * t), f(a.y + (b.y - a.y) * t), f(ln.z)));
+                            lines.push(format!("G1 X{} Y{}", f(b.x), f(b.y)));
+                        } else if done < l - 1e-9 {
+                            lines.push(format!("G1 X{} Y{} Z{}{feed}", f(b.x), f(b.y), f(top - drop * mn(1.0, (done + d) / l))));
+                        } else {
+                            lines.push(format!("G1 X{} Y{}", f(b.x), f(b.y)));
+                        }
+                        done += d;
+                    }
+                    cut += total;
+                } else {
+                    lines.push(format!("G1 Z{} F{}", f(ln.z), js_num(j.plunge)));
+                }
+                for (i, q) in seq[1..].iter().enumerate() {
+                    lines.push(format!("G1 X{} Y{}{}", f(q.x), f(q.y), if i == 0 { format!(" F{}", js_num(j.feed)) } else { String::new() }));
+                }
+                cut += total;
+                let e = seq[seq.len() - 1];
+                lx = e.x;
+                ly = e.y;
+                lines.push(format!("G0 Z{}", f(j.safe_z)));
+            }
+            if lines.len() > 600_000 {
+                return done_out(lines, cut, air, lost);
+            }
+        }
+    }
+    done_out(lines, cut, air, lost)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -571,6 +938,16 @@ mod tests {
             let heights: Vec<f64> = (0..=10).map(|k| ridge_height(k as f64 * 0.7, depth, o.angle, o.tip_dia)).collect();
             assert_eq!(exact_diff(&json!(heights), &c["heights"], ""), None, "heights {}", c["name"]);
         }
-        println!("{} textures and {} ridges the same as deco/texture.ts and deco/ridge.ts", tex.len(), ridges.len());
+        let moulds = all["moulds"].as_array().unwrap();
+        assert!(moulds.len() >= 15);
+        for c in moulds {
+            let job: MouldJob = serde_json::from_value(c["job"].clone()).unwrap();
+            assert_eq!(exact_diff(&mould_lines(&job), &c["want"], ""), None, "{}", c["name"]);
+        }
+        for c in all["profiles"].as_array().unwrap() {
+            let got: Vec<f64> = (0..=40).map(|k| profile_z(c["kind"].as_str().unwrap(), -2.0 + k as f64 * 0.5, 15.0, 8.0)).collect();
+            assert_eq!(exact_diff(&json!(got), &c["want"], ""), None, "profile {}", c["kind"]);
+        }
+        println!("{} textures, {} ridges and {} mouldings the same as deco/*.ts", tex.len(), ridges.len(), moulds.len());
     }
 }
