@@ -14,6 +14,7 @@ import { traceTextWithFont, TracedText } from "./textTool";
 import { createFontPicker } from "./fontPicker";
 import { getLayers } from "../laserLayers";
 import { t } from "../i18n/i18n";
+import { checkImport, importInApp } from "../importers/importRust";
 import { bounds, union, type ScoreLine, type XY } from "../nameConnect";
 import { SCENE_KINDS, type SceneKind } from "../landscape";
 import { themeList, type Theme } from "../themes";
@@ -182,6 +183,7 @@ export function openOrnamentDialog(log: (s: string) => void, done: () => void) {
   };
 
   let last: OrnamentResult | null = null, run = 0, timer = 0;
+  let lastJob: { o: unknown; text: OrnamentText } | null = null; // für den Vergleich mit Rust
   const update = async () => {
     if ($<HTMLSelectElement>("orn-shape").value === "custom" && !custom.length && fromSel.length) custom = packArea(sizedArea(fromSel, 100));
     const o = read(), my = ++run;
@@ -197,6 +199,7 @@ export function openOrnamentDialog(log: (s: string) => void, done: () => void) {
     if (my !== run) return; // inzwischen neu eingegeben
     const r = ornament(o, text);
     last = r;
+    lastJob = { o, text };
     $<HTMLElement>("orn-svg").innerHTML = previewSvg(r);
     $<HTMLElement>("orn-info").textContent = t("orn.info", { w: r.w.toFixed(1), h: r.h.toFixed(1) });
     $<HTMLElement>("orn-warn").textContent = text.lines.length && o.inner !== "score" ? t("orn.openFont") : r.pieces > 1 ? t("orn.pieces", { n: r.pieces })
@@ -220,6 +223,8 @@ export function openOrnamentDialog(log: (s: string) => void, done: () => void) {
     const { customArea: _area, ...o } = read();
     saveSettings(KEY, o);
     close();
+    // Rust rechnet denselben Anhänger im Hintergrund nach und vergleicht (ornament.rs; Antwort null = gleich)
+    if (importInApp() && lastJob) checkImport("ornament_check", { job: structuredClone(lastJob), want: structuredClone(r) }, null);
     placeOrnament(r, o.text.trim() || t("orn.title"));
     log(t(r.back.length ? "orn.doneTwo" : r.top.length ? "orn.doneLayer" : "orn.done", { w: r.w.toFixed(1), h: r.h.toFixed(1) }));
     done();
