@@ -48,6 +48,14 @@ test("lathe simulation: pinned result for Rust (lathesim-cases.json.gz)", () => 
     ["G21", "G90", "G0 X10 Z1", "G1 Z-10 F50"],
   ];
   foreign.forEach((lines, i) => add(`foreign ${i}`, movesFromProgram(parseGcodeProgram(lines), 1, T, MOVE_RAPID), { R: 15, front: 1, stickOut: 40 }, 1));
+  // edge cases: a move far left of the stock, drill rapids just outside the surface and off the axis, more than 100 warnings,
+  // rapids that only graze the part
+  add("far left", movesFromProgram(parseGcodeProgram(["G21", "G90", "T1", "G0 X20 Z5", "G0 Z-40", "G1 X12 F50", "G1 Z-30", "G0 X20"]), 1, T, MOVE_RAPID), { R: 15, front: 1, stickOut: 10 }, 1);
+  add("drill near surface", movesFromProgram(parseGcodeProgram(["G21", "G90", "T4", "G0 X20 Z5", "G0 X16", "G0 Z-20", "G0 X2 Z5", "G1 Z-10 F30", "G0 Z5", "G0 X0", "G1 Z-8"]), 1, T, MOVE_RAPID), STOCK, 1);
+  const many = ["G21", "G90", "T1", "G0 X20 Z5"];
+  for (let i = 0; i < 130; i++) many.push(`G0 X${14 - (i % 5)} Z${-2 - i * 0.3}`, "G0 X20");
+  add("over 100 warnings", movesFromProgram(parseGcodeProgram(many), 1, T, MOVE_RAPID), STOCK, 1);
+  add("grazing rapids", movesFromProgram(parseGcodeProgram(["G21", "G90", "T1", "G0 X20 Z5", "G0 X15.3 Z1.2", "G0 X14.6 Z0.6", "G0 X20 Z5", "G0 X16 Z-10", "G0 X15.2 Z-10.4", "G0 X20"]), 1, T, MOVE_RAPID), STOCK, 1);
   add("empty", [], STOCK, 1);
   add("thin stock", movesFromProgram(parseGcodeProgram(foreign[1]), 1, T, MOVE_RAPID), { R: 4, front: 0, stickOut: 10 }, -1);
   assert.ok(cases.length >= 20 && (cases as any[]).some(c => c.want.warnings.length));

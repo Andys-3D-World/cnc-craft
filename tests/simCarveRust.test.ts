@@ -52,6 +52,21 @@ test("live carve: pinned result for Rust (simcarve-cases.json.gz)", () => {
   add("deep end6", deep, { tools: [TOOLS.end6], thickness: 20 });
   add("two tools", twoTools, { tools: [TOOLS.end3, TOOLS.v60, TOOLS.ball], thickness: 5 });
   add("nothing below zero", ["G21", "G0 X0 Y0 Z5", "G1 X10 F100"], { tools: [TOOLS.end3], thickness: 5 });
+  // edge cases: a tool without diameter, a necked tool, cutting below the material, slow laser passes over the same line,
+  // laser timing with acceleration, power scale below 1
+  add("no diameter", pocket, { tools: [tool("endmill", 0)], thickness: 6 });
+  add("necked tool deep", deep, { tools: [tool("endmill", 6, { shankDia: 4, fluteLen: 5, length: 30 })], thickness: 20 });
+  add("through the bottom", deep, { tools: [TOOLS.end3], thickness: 5 });
+  add("laser slow passes", ["G21", "G90", "M4", "G0 X0 Y0", "G1 X10 S1000 F10", "G1 X0", "G1 X10", "G1 X0 F3", "M5"], { kind: "laser", tools: [], thickness: 3 });
+  add("laser sMax 0.5", laser, { kind: "laser", tools: [], thickness: 3, sMax: 0.5 });
+  {
+    const motion = { accel: [500, 500, 200], maxRate: [6000, 6000, 1000], junctionDev: 0.01, lookahead: 16 };
+    const p = parseGcodeProgram(laser, { motion });
+    const o = { kind: "laser" as const, tools: [], thickness: 3 };
+    const c = LiveCarve.create(p, o)!;
+    c.setTarget(p.n, 0); while (c.busy) c.advance(1e9);
+    cases.push({ name: "laser with acceleration", body: Buffer.from(liveCarveBody(p, o, [p.n, 0])!).toString("base64"), want: liveCarveSummary(c, o) });
+  }
   for (const sMax of [1000, 255]) add(`laser sMax ${sMax}`, laser, { kind: "laser", tools: [], thickness: 3, sMax, beam: 0.2 }, [[4, 0.5]]);
   add("laser thin beam", laser, { kind: "laser", tools: [], thickness: 1, beam: 0.05 });
   add("plasma", plasma, { kind: "plasma", tools: [], thickness: 4, kerf: 1.6 }, [[5, 0.3]]);
@@ -61,7 +76,8 @@ test("live carve: pinned result for Rust (simcarve-cases.json.gz)", () => {
   const wrapLines = ["G21", "G90", "M3", "G0 X5 Y0 Z1", "G1 Z-1 F200", `G1 Y${C / 2} F600`, "G1 X25", "G1 Y0", "G0 Z3"];
   add("rotary round surface", wrapLines, { tools: [TOOLS.end3], thickness: 15 }, [], { R: refRadius(round), mode: "surface", stock: round });
   add("rotary round along y", wrapLines, { tools: [TOOLS.ball], thickness: 15 }, [], { R: refRadius(round), mode: "surface", stock: round, along: "y" });
-  const aLines = ["G21", "G90", "M3", "G0 X0 Y0 Z1 A0", "G1 Z-1 F200", "G1 X20 A90 F600", "G0 Z2", "G0 A180", "G1 Z-0.5", "G1 X40", "G0 Z3"];
+  const aLines = ["G21", "G90", "M3", "G0 X0 Y0 Z1 A0", "G1 Z-1 F200", "G1 X20 A90 F600", "G0 Z2", "G0 A180", "G1 Z-0.5", "G1 X40", "G0 Z3",
+    "G0 X10 Y13", "G1 Z-0.5", "G1 X30 Y14", "G1 A230 Z-0.4", "G0 Z3", "G0 X45 A0", "G1 Z0.5", "G1 X48", "G0 Z3"];   // near a face edge, cutting while turning, just above 0
   for (const st of [round, { ...round, shape: "rect", width: 30, height: 20 } as RotaryStock, { ...round, shape: "poly", sides: 6, flats: 26 } as RotaryStock, { ...round, shape: "cone", d0: 30, d1: 20, coneLen: 50 } as RotaryStock])
     add(`rotary ${st.shape} A`, aLines, { tools: [TOOLS.end3], thickness: 15 }, [], { R: refRadius(st), mode: "a", stock: st });
   add("rotary cone surface", wrapLines, { tools: [TOOLS.v60], thickness: 15 }, [], { R: 15, mode: "surface", stock: { ...round, shape: "cone", d0: 30, d1: 20, coneLen: 50 } });
