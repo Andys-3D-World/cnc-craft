@@ -650,7 +650,7 @@ fn cmp_xy(a: XY, b: XY) -> i32 {
 }
 
 /// Array.prototype.sort in V8 für kurze Listen (unter 64): erst ein Lauf, dann binäres Einsortieren
-fn v8_sort<T: Copy>(v: &mut [T], mut cmp: impl FnMut(T, T) -> i32) {
+pub(crate) fn v8_sort<T: Copy>(v: &mut [T], mut cmp: impl FnMut(T, T) -> i32) {
     let n = v.len();
     if n < 2 {
         return;

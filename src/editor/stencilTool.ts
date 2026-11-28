@@ -12,6 +12,7 @@ import { livePreview } from "./livePreview";
 import { createPolyline, MM_TO_PIXEL, shapeToPaths, Pt } from "../shapeTransform";
 import { openToolPanel, rowCss, checkCss, ToolPanel } from "../ui/toolPanel";
 import { bridgeIslands, findIslands, guessOuterIsPart, type XY } from "../stencilBridge";
+import { checkImport, importInApp } from "../importers/importRust";
 import { t } from "../i18n/i18n";
 
 const KEY = "cnc_craft_stencil";
@@ -40,7 +41,8 @@ export function openStencilDialog(log: (s: string) => void, redraw: () => void, 
   });
   const calc = (p: ToolPanel) => {
     const v = read(p);
-    return { v, res: bridgeIslands(loops, { width: v.width, count: v.count, angle: v.auto ? null : v.angle, outerIsPart: v.outerIsPart }) };
+    const bo = { width: v.width, count: v.count, angle: v.auto ? null : v.angle, outerIsPart: v.outerIsPart };
+    return { v, bo, res: bridgeIslands(loops, bo) };
   };
 
   openToolPanel({
@@ -67,8 +69,10 @@ export function openStencilDialog(log: (s: string) => void, redraw: () => void, 
       else p.info(t("stb.info", { n: islands.length, b: res.bridges.length }));
     },
     onOk: p => {
-      const { v, res } = calc(p);
+      const { v, bo, res } = calc(p);
       if (!res.cutouts.length) return false;
+      // Rust rechnet die Stege im Hintergrund nach (stencilbridge.rs); übernommen wird, was hier gerechnet wurde
+      if (importInApp()) checkImport("stencil_check", { job: { loops, o: bo } }, structuredClone(res));
       try { localStorage.setItem(KEY, JSON.stringify({ width: v.width, count: v.count, auto: v.auto, angle: v.angle })); } catch { /* egal */ }
       const gone = new Set<string>(), made: any[] = [];
       for (const c of res.cutouts) {

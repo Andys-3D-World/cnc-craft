@@ -93,6 +93,7 @@ mod rotary3d;
 mod geargen;
 mod joints;
 mod slotparts;
+mod stencilbridge;
 mod polyclip;
 mod rotarysim;
 mod rotarystock;
@@ -1633,6 +1634,18 @@ fn divider_check(o: slotparts::DividerOptions) -> Result<serde_json::Value, Stri
         .map_err(|_| "divider stopped".to_string())?
 }
 
+/// SCHABLONEN-STEGE (stencilbridge.rs): Konturen und Einstellungen des Fensters. Das Fenster vergleicht Stege und neue
+/// Ausschnitte beim Übernehmen (stencilTool.ts); übernommen wird weiter sein Ergebnis.
+#[tauri::command(async)]
+fn stencil_check(job: stencilbridge::Job) -> Result<serde_json::Value, String> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || stencilbridge::bridge_islands(&job.loops, &job.o))
+        .map_err(|e| e.to_string())?
+        .join()
+        .map_err(|_| "stencil stopped".to_string())
+}
+
 /// POLYGONE VERKNÜPFEN (polyclip.rs): eine Stichprobe der Aufrufe von polygon-clipping als Rohdaten (polyClipRust.ts).
 /// Das Fenster vergleicht mit dem Ergebnis der Bibliothek (polyClipCheck.ts); die Generatoren rechnen weiter im Fenster.
 #[tauri::command]
@@ -1900,6 +1913,7 @@ pub fn run() {
             joint_check,
             shelf_check,
             divider_check,
+            stencil_check,
             lathe_generate,
             gamepad_read,
             list_ports,
