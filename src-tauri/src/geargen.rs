@@ -1,0 +1,543 @@
+//! ZAHNRAD-GENERATOR – Zwilling von `src/gear.ts` (Stirnrad mit Evolvente, Bohrung rund / Passfedernut / D-Welle,
+//! Erleichterungslöcher, Gegenrad) und `src/drives.ts` (Zahnstange mit Ritzel, Zahnriemenscheibe mit Bordscheiben,
+//! Kettenrad), so zusammengesetzt wie `build` in `src/editor/gearGen.ts`: die Teile (Fläche und Lage) und die kleinste
+//! Zahnlücke für die Fräser-Warnung. Flächen verknüpft `polyclip.rs` (Zwilling von polygon-clipping).
+//!
+//! Nur Vergleich beim Einfügen; eingefügt wird weiter, was das Fenster gerechnet hat. Sinus und Kosinus können in der
+//! letzten Stelle abweichen (siehe jsmath.rs), deshalb wird mit kleiner Toleranz verglichen.
+//! Fälle: `tests/fixtures/gear-cases.json.gz`.
+
+use crate::gcodesim::{hypot2, mn, mx};
+use crate::jsmath::{self, js_round};
+use crate::polyclip::{self, Multi, Op, Ring};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::f64::consts::PI;
+
+type XY = [f64; 2];
+const TYPE_ERROR: &str = "TypeError";
+
+fn sin(x: f64) -> f64 {
+    jsmath::sin(x)
+}
+fn cos(x: f64) -> f64 {
+    jsmath::cos(x)
+}
+fn tan(x: f64) -> f64 {
+    jsmath::tan(x)
+}
+
+fn clip(op: Op, geoms: &[Multi]) -> Result<Multi, String> {
+    polyclip::run(op, geoms)
+}
+
+/// Einstellungen des Fensters (Opts in gearGen.ts)
+#[derive(Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Opts {
+    pub kind: String,
+    pub teeth: f64,
+    pub module: f64,
+    pub pressure_angle: f64,
+    pub backlash: f64,
+    pub shift: f64,
+    pub bore: String,
+    pub bore_d: f64,
+    pub key_auto: bool,
+    pub key_w: f64,
+    pub key_depth: f64,
+    pub flat: f64,
+    pub holes: f64,
+    pub pair: bool,
+    pub teeth2: f64,
+    pub rack_back: f64,
+    pub belt: String,
+    pub flanges: bool,
+    pub chain: String,
+}
+
+// ---------- Passfeder (DIN 6885-1) ----------
+
+#[derive(Clone, Copy, Debug)]
+struct KeySize {
+    d_min: f64,
+    d_max: f64,
+    b: f64,
+    t2: f64,
+}
+
+const DIN6885: [(f64, f64, f64, f64); 15] = [
+    (6.0, 8.0, 2.0, 1.0),
+    (8.0, 10.0, 3.0, 1.4),
+    (10.0, 12.0, 4.0, 1.8),
+    (12.0, 17.0, 5.0, 2.3),
+    (17.0, 22.0, 6.0, 2.8),
+    (22.0, 30.0, 8.0, 3.3),
+    (30.0, 38.0, 10.0, 3.3),
+    (38.0, 44.0, 12.0, 3.3),
+    (44.0, 50.0, 14.0, 3.8),
+    (50.0, 58.0, 16.0, 4.3),
+    (58.0, 65.0, 18.0, 4.4),
+    (65.0, 75.0, 20.0, 4.9),
+    (75.0, 85.0, 22.0, 5.4),
+    (85.0, 95.0, 25.0, 5.4),
+    (95.0, 110.0, 28.0, 6.4),
+];
+
+fn key_for(d: f64) -> Option<KeySize> {
+    if d < DIN6885[0].0 {
+        return None;
+    }
+    DIN6885.iter().find(|k| d <= k.1).map(|&(d_min, d_max, b, t2)| KeySize { d_min, d_max, b, t2 })
+}
+
+// ---------- Stirnrad (gear.ts) ----------
+
+fn inv(a: f64) -> f64 {
+    tan(a) - a
+}
+fn rad(deg: f64) -> f64 {
+    deg * PI / 180.0
+}
+
+struct Dims {
+    db: f64,
+    da: f64,
+    df: f64,
+}
+
+fn gear_dims(z: f64, m: f64, alpha: f64, x: f64) -> Dims {
+    let d = m * z;
+    Dims { db: d * cos(rad(alpha)), da: d + 2.0 * m * (1.0 + x), df: d - 2.0 * m * (1.25 - x) }
+}
+
+fn tooth_half_angle(z: f64, m: f64, alpha: f64, backlash: f64, x: f64, r_at: f64) -> f64 {
+    let a = rad(alpha);
+    let r = m * z / 2.0;
+    let rb = r * cos(a);
+    let s = PI * m / 2.0 + 2.0 * x * m * tan(a) - backlash / 2.0;
+    let phi = jsmath::acos(mn(1.0, rb / mx(r_at, rb)));
+    s / (2.0 * r) + inv(a) - inv(phi)
+}
+
+struct Outline {
+    pts: Ring,
+    root_gap: f64,
+}
+
+fn pol(r: f64, ang: f64) -> XY {
+    [r * cos(ang), r * sin(ang)]
+}
+
+fn gear_outline(z: f64, m: f64, alpha: f64, backlash: f64, x: f64, rot: f64) -> Result<Outline, String> {
+    let dm = gear_dims(z, m, alpha, x);
+    let (rb, rf) = (dm.db / 2.0, dm.df / 2.0);
+    let mut ra = dm.da / 2.0;
+    let half = |r: f64| tooth_half_angle(z, m, alpha, backlash, x, r);
+    let min_tip = 0.02 * m;
+    if half(ra) * ra < min_tip {
+        let (mut lo, mut hi) = (mx(rb, rf), ra);
+        for _ in 0..60 {
+            let mid = (lo + hi) / 2.0;
+            if half(mid) * mid < min_tip {
+                hi = mid;
+            } else {
+                lo = mid;
+            }
+        }
+        ra = lo;
+    }
+    let r0 = mx(rb, rf);
+    let th0 = half(r0);
+    let pitch = 2.0 * PI / z;
+    let gap = mx(0.0, pitch - 2.0 * th0);
+    let root_gap = 2.0 * rf * sin(gap / 2.0);
+    let u0 = mx(0.0, jsmath::pow(r0 / rb, 2.0) - 1.0).sqrt();
+    let u1 = mx(0.0, jsmath::pow(ra / rb, 2.0) - 1.0).sqrt();
+    let n = 14.0;
+    let mut flank: Vec<(f64, f64)> = Vec::new();
+    if rf < rb {
+        flank.push((rf, half(rb)));
+    }
+    for i in 0..=14 {
+        let u = u0 + (u1 - u0) * i as f64 / n;
+        let r = rb * (1.0 + u * u).sqrt();
+        flank.push((r, half(r)));
+    }
+    let arc = |r: f64, a0: f64, a1: f64, out: &mut Ring| {
+        let n = mx(1.0, ((a1 - a0).abs() * r / mx(0.15, m * 0.15)).ceil());
+        let mut i = 1.0;
+        while i < n {
+            out.push(pol(r, a0 + (a1 - a0) * i / n));
+            i += 1.0;
+        }
+    };
+    let mut pts: Ring = Vec::new();
+    let mut k = 0.0;
+    while k < z {
+        let c = rot + k * pitch;
+        for &(r, th) in &flank {
+            pts.push(pol(r, c - th));
+        }
+        let tip = half(ra);
+        arc(ra, c - tip, c + tip, &mut pts);
+        for &(r, th) in flank.iter().rev() {
+            pts.push(pol(r, c + th));
+        }
+        if gap > 0.0 {
+            arc(rf, c + th0, c + pitch - th0, &mut pts);
+        }
+        k += 1.0;
+    }
+    let first = *pts.first().ok_or(TYPE_ERROR)?;
+    pts.push(first);
+    Ok(Outline { pts, root_gap })
+}
+
+fn circle(cx: f64, cy: f64, r: f64) -> Result<Ring, String> {
+    let n = 4.0 * (mx(48.0, mn(360.0, 2.0 * PI * r / 0.3)) / 4.0).ceil();
+    let mut out: Ring = Vec::new();
+    let mut i = 0.0;
+    while i < n {
+        out.push([cx + r * cos(2.0 * PI * i / n), cy + r * sin(2.0 * PI * i / n)]);
+        i += 1.0;
+    }
+    let first = *out.first().ok_or(TYPE_ERROR)?;
+    out.push(first);
+    Ok(out)
+}
+
+/// Bohrungs-Fläche und wie weit sie höchstens von der Mitte reicht
+fn bore_area(o: &Opts) -> Result<(Multi, f64), String> {
+    let r = o.bore_d / 2.0;
+    if o.bore == "none" || !(r > 0.0) {
+        return Ok((Vec::new(), 0.0));
+    }
+    let c = vec![circle(0.0, 0.0, r)?];
+    if o.bore == "round" {
+        return Ok((vec![c], r));
+    }
+    if o.bore == "dflat" {
+        let top = mn(r * 0.98, mx(-r * 0.5, o.flat - r));
+        let rect = vec![vec![[-r - 1.0, -r - 1.0], [r + 1.0, -r - 1.0], [r + 1.0, top], [-r - 1.0, top], [-r - 1.0, -r - 1.0]]];
+        return Ok((clip(Op::Intersection, &[vec![c], vec![rect]])?, r));
+    }
+    let din = key_for(o.bore_d);
+    let key = match din {
+        Some(k) if o.key_auto => k,
+        _ => KeySize { d_min: 0.0, d_max: 0.0, b: o.key_w, t2: o.key_depth },
+    };
+    let _ = (key.d_min, key.d_max);
+    let b = mn(key.b, o.bore_d * 0.9);
+    let top = r + mx(0.0, key.t2);
+    if !(b > 0.0) || top <= r {
+        return Ok((vec![c], r));
+    }
+    let slot = vec![vec![[-b / 2.0, 0.0], [b / 2.0, 0.0], [b / 2.0, top], [-b / 2.0, top], [-b / 2.0, 0.0]]];
+    Ok((clip(Op::Union, &[vec![c], vec![slot]])?, hypot2(b / 2.0, top)))
+}
+
+/// Erleichterungslöcher zwischen Nabe und Kranz
+fn lighten_holes(area: Multi, rim0: f64, reach: f64, count: f64, m: f64) -> Result<(Multi, f64), String> {
+    let n = js_round(count);
+    if n < 3.0 {
+        return Ok((area, 0.0));
+    }
+    let rim = rim0 - mx(2.0 * m, 2.5);
+    let hub = mx(reach, 0.0) + mx(2.0 * m, 3.0);
+    let web = mx(2.0 * m, 2.5);
+    let mid = (rim + hub) / 2.0;
+    let hr = mn((rim - hub) / 2.0, mid * sin(PI / n) - web / 2.0);
+    if hr < 1.0 {
+        return Ok((area, 0.0));
+    }
+    let mut geoms = vec![area];
+    let mut i = 0.0;
+    while i < n {
+        let a = PI / 2.0 + PI / n + 2.0 * PI * i / n;
+        geoms.push(vec![vec![circle(mid * cos(a), mid * sin(a), hr)?]]);
+        i += 1.0;
+    }
+    Ok((clip(Op::Difference, &geoms)?, n))
+}
+
+struct Part {
+    area: Multi,
+    root_gap: f64,
+}
+
+fn one_part(z: f64, x: f64, rot: f64, o: &Opts, bore: &Multi, reach: f64) -> Result<Part, String> {
+    let dims = gear_dims(z, o.module, o.pressure_angle, x);
+    let ol = gear_outline(z, o.module, o.pressure_angle, o.backlash, x, rot)?;
+    let mut area: Multi = vec![vec![ol.pts]];
+    if !bore.is_empty() {
+        area = clip(Op::Difference, &[area, bore.clone()])?;
+    }
+    let (area, _) = lighten_holes(area, dims.df / 2.0, reach, o.holes, o.module)?;
+    Ok(Part { area, root_gap: ol.root_gap })
+}
+
+/// gear(o): ein oder zwei Räder mit ihrer Lage im Eingriff
+fn gear(o: &Opts) -> Result<(Vec<Part>, Vec<XY>), String> {
+    let z1 = js_round(o.teeth);
+    let z2 = js_round(o.teeth2);
+    let (bore, reach) = bore_area(o)?;
+    let mut gears = vec![one_part(z1, o.shift, 0.0, o, &bore, reach)?];
+    let mut mesh = vec![[0.0, 0.0]];
+    if o.pair && z2 >= 6.0 {
+        let center = o.module * (z1 + z2) / 2.0;
+        gears.push(one_part(z2, -o.shift, PI + PI / z2, o, &bore, reach)?);
+        mesh.push([center, 0.0]);
+    }
+    Ok((gears, mesh))
+}
+
+// ---------- Zahnstange, Riemenscheibe, Kettenrad (drives.ts) ----------
+
+struct Rack {
+    pts: Ring,
+    root_gap: f64,
+}
+
+fn rack_outline(module: f64, pressure_angle: f64, backlash: f64, teeth: f64, back: f64) -> Rack {
+    let m = module;
+    let p = PI * m;
+    let ta = tan(pressure_angle * PI / 180.0);
+    let s = p / 2.0 - backlash / 2.0;
+    let n = mx(1.0, js_round(teeth));
+    let (ha, hf) = (m, 1.25 * m);
+    let tip_half = mx(0.01 * m, s / 2.0 - ha * ta);
+    let root_half = s / 2.0 + hf * ta;
+    let bottom = -hf - mx(0.5, back);
+    let x0 = -p / 2.0;
+    let x1 = (n - 1.0) * p + p / 2.0;
+    let mut pts: Ring = vec![[x0, bottom], [x1, bottom], [x1, -hf]];
+    let mut k = n - 1.0;
+    while k >= 0.0 {
+        let c = k * p;
+        pts.extend_from_slice(&[[c + root_half, -hf], [c + tip_half, ha], [c - tip_half, ha], [c - root_half, -hf]]);
+        k -= 1.0;
+    }
+    pts.extend_from_slice(&[[x0, -hf], [x0, bottom]]);
+    Rack { pts, root_gap: p - 2.0 * root_half }
+}
+
+/// Teilung, 2u, Rillentiefe, halbe Breite oben/unten, Rundung im Grund
+struct Belt {
+    pitch: f64,
+    pld2: f64,
+    depth: f64,
+    w_top: f64,
+    w_bot: f64,
+    r: f64,
+}
+
+fn belt(profile: &str) -> Option<Belt> {
+    let (pitch, pld2, depth, w_top, w_bot, r) = match profile {
+        "gt2" => (2.0, 0.508, 0.76, 0.68, 0.555, 0.555),
+        "htd3m" => (3.0, 0.762, 1.2, 1.0, 0.86, 0.86),
+        "htd5m" => (5.0, 1.143, 2.1, 1.7, 1.5, 1.5),
+        "t5" => (5.0, 0.85, 1.25, 1.45, 1.0, 0.3),
+        _ => return None,
+    };
+    Some(Belt { pitch, pld2, depth, w_top, w_bot, r })
+}
+
+fn pulley_od(b: &Belt, z: f64) -> f64 {
+    z * b.pitch / PI - b.pld2
+}
+
+fn groove(r_out: f64, b: &Belt, ang: f64) -> Ring {
+    let mut loc: Vec<XY> = Vec::new();
+    let cr = r_out - b.depth + b.r;
+    let ct = mx(0.0, b.w_bot - b.r);
+    loc.push([r_out + 1.0, -b.w_top]);
+    loc.push([r_out, -b.w_top]);
+    for i in 0..=6 {
+        let f = i as f64 / 6.0 * PI / 2.0;
+        loc.push([cr - b.r * sin(f), -ct - b.r * cos(f)]);
+    }
+    for i in 0..=6 {
+        let f = i as f64 / 6.0 * PI / 2.0;
+        loc.push([cr - b.r * cos(f), ct + b.r * sin(f)]);
+    }
+    loc.push([r_out, b.w_top]);
+    loc.push([r_out + 1.0, b.w_top]);
+    let (c, s) = (cos(ang), sin(ang));
+    let mut out: Ring = loc.iter().map(|&[r, t]| [r * c - t * s, r * s + t * c]).collect();
+    out.push(out[0]);
+    out
+}
+
+fn pulley_area(b: &Belt, z: f64) -> Result<Multi, String> {
+    let r = pulley_od(b, z) / 2.0;
+    let mut geoms: Vec<Multi> = vec![vec![vec![circle(0.0, 0.0, r)?]]];
+    let mut k = 0.0;
+    while k < z {
+        geoms.push(vec![vec![groove(r, b, 2.0 * PI * k / z)]]);
+        k += 1.0;
+    }
+    clip(Op::Difference, &geoms)
+}
+
+const CHAINS: [(&str, f64, f64); 10] = [
+    ("04C", 6.35, 3.3),
+    ("05B", 8.0, 5.0),
+    ("06C", 9.525, 5.08),
+    ("06B", 9.525, 6.35),
+    ("08A", 12.7, 7.92),
+    ("08B", 12.7, 8.51),
+    ("bike", 12.7, 7.75),
+    ("10A", 15.875, 10.16),
+    ("10B", 15.875, 10.16),
+    ("12B", 19.05, 12.07),
+];
+
+struct Sprocket {
+    ri: f64,
+    d: f64,
+    da: f64,
+    df: f64,
+}
+
+fn sprocket_dims(p: f64, d1: f64, z: f64) -> Sprocket {
+    let ri = 0.505 * d1 + 0.069 * libm::cbrt(d1);
+    let d = p / sin(PI / z);
+    let da = p * (0.6 + 1.0 / tan(PI / z));
+    Sprocket { ri, d, da, df: d - 2.0 * ri }
+}
+
+fn sprocket_area(p: f64, d1: f64, z: f64) -> Result<Multi, String> {
+    let sd = sprocket_dims(p, d1, z);
+    let pk = |k: f64| -> XY { [sd.d / 2.0 * cos(2.0 * PI * k / z), sd.d / 2.0 * sin(2.0 * PI * k / z)] };
+    let tip_disc = vec![circle(0.0, 0.0, sd.da / 2.0)?];
+    let mut body_in: Vec<Multi> = vec![vec![vec![circle(0.0, 0.0, sd.d / 2.0)?]]];
+    let mut k = 0.0;
+    while k < z {
+        let (a, b) = (pk(k), pk(k + 1.0));
+        let tooth = clip(
+            Op::Intersection,
+            &[vec![tip_disc.clone()], vec![vec![circle(a[0], a[1], p - sd.ri)?]], vec![vec![circle(b[0], b[1], p - sd.ri)?]]],
+        )?;
+        body_in.push(tooth);
+        k += 1.0;
+    }
+    let body = clip(Op::Union, &body_in)?;
+    let mut geoms = vec![body];
+    let mut k = 0.0;
+    while k < z {
+        let c = pk(k);
+        geoms.push(vec![vec![circle(c[0], c[1], sd.ri)?]]);
+        k += 1.0;
+    }
+    clip(Op::Difference, &geoms)
+}
+
+fn finish_wheel(area: Multi, bore: &Multi, reach: f64, rim: f64, holes: f64, unit: f64) -> Result<Multi, String> {
+    let a = if bore.is_empty() { area } else { clip(Op::Difference, &[area, bore.clone()])? };
+    Ok(lighten_holes(a, rim, reach, holes, unit)?.0)
+}
+
+// ---------- build in gearGen.ts ----------
+
+fn part_json(area: &Multi, at: XY) -> Value {
+    json!({ "area": area, "at": at })
+}
+
+/// Teile (Fläche + Lage) und kleinste Zahnlücke, wie `build` im Fenster sie liefert
+pub fn build(o: &Opts) -> Result<Value, String> {
+    if o.kind == "spur" {
+        let (gears, mesh) = gear(o)?;
+        let parts: Vec<Value> = gears.iter().zip(&mesh).map(|(g, &at)| part_json(&g.area, at)).collect();
+        let min_gap = gears.iter().map(|g| g.root_gap).fold(f64::INFINITY, mn);
+        return Ok(json!({ "parts": parts, "minGap": min_gap }));
+    }
+    let (bore, reach) = bore_area(o)?;
+    let z = mx(if o.kind == "pulley" { 8.0 } else { 6.0 }, js_round(o.teeth));
+    if o.kind == "rack" {
+        let r = rack_outline(o.module, o.pressure_angle, o.backlash, z, o.rack_back);
+        let mut parts = vec![part_json(&vec![vec![r.pts]], [0.0, 0.0])];
+        let mut min_gap = r.root_gap;
+        if o.pair && o.teeth2 >= 6.0 {
+            let z2 = js_round(o.teeth2);
+            // rackPinion
+            let n = mx(1.0, js_round(z));
+            let ol = gear_outline(z2, o.module, o.pressure_angle, o.backlash, 0.0, -PI / 2.0 + PI / z2)?;
+            let at = [((n - 1.0) / 2.0).floor() * PI * o.module, o.module * z2 / 2.0];
+            let w = finish_wheel(vec![vec![ol.pts]], &bore, reach, o.module * z2 / 2.0 - 1.25 * o.module, o.holes, o.module)?;
+            parts.push(part_json(&w, at));
+            // gearRootGapGuess: Stirnrad mit den Grundwerten des Fensters (20°, Spiel 0,1, ohne Verschiebung)
+            let guess = gear_outline(js_round(z2), o.module, 20.0, 0.1, 0.0, 0.0)?.root_gap;
+            min_gap = mn(min_gap, guess);
+        }
+        return Ok(json!({ "parts": parts, "minGap": min_gap }));
+    }
+    if o.kind == "pulley" {
+        let b = belt(&o.belt).ok_or(TYPE_ERROR)?;
+        let od = pulley_od(&b, z);
+        let rim = od / 2.0 - b.depth;
+        let w = finish_wheel(pulley_area(&b, z)?, &bore, reach, rim, o.holes, 1.0)?;
+        let mut parts = vec![part_json(&w, [0.0, 0.0])];
+        if o.flanges {
+            for i in 0..2 {
+                let disc = vec![vec![circle(0.0, 0.0, od / 2.0 + 2.0)?]];
+                let a = finish_wheel(disc, &bore, reach, 0.0, 0.0, 1.0)?;
+                parts.push(part_json(&a, [od + 8.0 + i as f64 * (od + 8.0), 0.0]));
+            }
+        }
+        return Ok(json!({ "parts": parts, "minGap": 2.0 * b.w_bot }));
+    }
+    let ch = CHAINS.iter().find(|c| c.0 == o.chain).unwrap_or(&CHAINS[0]);
+    let d = sprocket_dims(ch.1, ch.2, z);
+    let w = finish_wheel(sprocket_area(ch.1, ch.2, z)?, &bore, reach, d.df / 2.0, o.holes, ch.1 / 4.0)?;
+    Ok(json!({ "parts": [part_json(&w, [0.0, 0.0])], "minGap": 2.0 * d.ri }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Read;
+
+    fn same(a: &Value, b: &Value, at: &str) {
+        match (a, b) {
+            (Value::Number(x), Value::Number(y)) => {
+                let (x, y) = (x.as_f64().unwrap(), y.as_f64().unwrap());
+                assert!((x - y).abs() <= 1e-9 * (1.0 + x.abs()), "{at}: {x} vs {y}");
+            }
+            (Value::Array(x), Value::Array(y)) => {
+                assert_eq!(x.len(), y.len(), "{at}: length");
+                for (k, (p, q)) in x.iter().zip(y).enumerate() {
+                    same(p, q, &format!("{at}[{k}]"));
+                }
+            }
+            (Value::Object(x), Value::Object(y)) => {
+                let (mut kx, mut ky): (Vec<_>, Vec<_>) = (x.keys().collect(), y.keys().collect());
+                kx.sort();
+                ky.sort();
+                assert_eq!(kx, ky, "{at}: keys");
+                for (k, p) in x {
+                    same(p, &y[k], &format!("{at}.{k}"));
+                }
+            }
+            _ => assert_eq!(a, b, "{at}"),
+        }
+    }
+
+    #[test]
+    fn same_gears_as_typescript() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures");
+        let mut text = String::new();
+        flate2::read::GzDecoder::new(std::fs::File::open(dir.join("gear-cases.json.gz")).unwrap()).read_to_string(&mut text).unwrap();
+        let cases: Vec<Value> = serde_json::from_str(&text).unwrap();
+        assert!(cases.len() >= 40);
+        for c in &cases {
+            let o: Opts = serde_json::from_value(c["o"].clone()).unwrap();
+            let got = match build(&o) {
+                Ok(v) => v,
+                Err(e) => json!({ "err": e }),
+            };
+            same(&got, &c["want"], &format!("{}", c["name"]));
+        }
+        println!("{} gear generator results the same as gearGen.ts", cases.len());
+    }
+}

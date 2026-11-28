@@ -16,6 +16,7 @@ import { getLayers } from "../laserLayers";
 import { getMachineMode } from "../machineMode";
 import { toolForShape } from "../toolLibrary";
 import { t } from "../i18n/i18n";
+import { checkImport, importInApp } from "../importers/importRust";
 import { gear, keyFor, boreArea, circle, BORE_KINDS, type GearOptions, type BoreKind, type XY } from "../gear";
 import { rackOutline, rackPinion, pulleyOD, pulleyArea, sprocketDims, sprocketArea, finishWheel, BELTS, BELT_PROFILES, CHAINS,
   type BeltProfile } from "../drives";
@@ -267,6 +268,8 @@ export function openGearDialog(log: (s: string) => void, done: () => void) {
     const o = read();
     saveSettings(KEY, o);
     close();
+    // Rust rechnet dieselben Teile im Hintergrund nach (geargen.rs); eingefügt wird, was hier gerechnet wurde
+    if (importInApp()) checkImport("gear_check", { o }, structuredClone({ parts: b.parts.map(p => ({ area: p.area, at: p.at })), minGap: b.minGap }));
     placeParts(b.parts);
     log(t("gear.placed", { n: b.parts.length, what: t("gear.kind." + o.kind) }));
     done();

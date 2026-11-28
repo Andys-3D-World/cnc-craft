@@ -90,6 +90,7 @@ mod camfetch;
 mod lathesim;
 mod linkedcopies;
 mod rotary3d;
+mod geargen;
 mod polyclip;
 mod rotarysim;
 mod rotarystock;
@@ -1584,6 +1585,18 @@ fn lathe_sim_check(job: lathesim::Job) -> serde_json::Value {
     lathesim::run(&job)
 }
 
+/// ZAHNRAD-GENERATOR (geargen.rs): Stirnrad, Zahnstange, Riemenscheibe, Kettenrad aus den Einstellungen des Fensters.
+/// Das Fenster vergleicht Teile und kleinste Zahnlücke beim Einfügen (gearGen.ts); eingefügt wird weiter sein Ergebnis.
+#[tauri::command(async)]
+fn gear_check(o: geargen::Opts) -> Result<serde_json::Value, String> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || geargen::build(&o).or_else(|e| Ok(serde_json::json!({ "err": e }))))
+        .map_err(|e| e.to_string())?
+        .join()
+        .map_err(|_| "gear stopped".to_string())?
+}
+
 /// POLYGONE VERKNÜPFEN (polyclip.rs): eine Stichprobe der Aufrufe von polygon-clipping als Rohdaten (polyClipRust.ts).
 /// Das Fenster vergleicht mit dem Ergebnis der Bibliothek (polyClipCheck.ts); die Generatoren rechnen weiter im Fenster.
 #[tauri::command]
@@ -1847,6 +1860,7 @@ pub fn run() {
             lathe_sim_check,
             live_carve_check,
             polyclip_check,
+            gear_check,
             lathe_generate,
             gamepad_read,
             list_ports,
