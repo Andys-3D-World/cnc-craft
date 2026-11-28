@@ -92,6 +92,7 @@ mod linkedcopies;
 mod rotary3d;
 mod geargen;
 mod joints;
+mod slotparts;
 mod polyclip;
 mod rotarysim;
 mod rotarystock;
@@ -1610,6 +1611,28 @@ fn joint_check(o: joints::JointOptions) -> Result<serde_json::Value, String> {
         .map_err(|_| "joint stopped".to_string())?
 }
 
+/// STECKREGAL und FACHTEILER (slotparts.rs) aus den Einstellungen des Fensters. Das Fenster vergleicht das ganze
+/// Ergebnis beim Einfügen (shelfGen.ts, dividerGen.ts); eingefügt wird weiter sein Ergebnis.
+#[tauri::command(async)]
+fn shelf_check(o: slotparts::ShelfOptions) -> Result<serde_json::Value, String> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || slotparts::shelf(&o).or_else(|e| Ok(serde_json::json!({ "err": e }))))
+        .map_err(|e| e.to_string())?
+        .join()
+        .map_err(|_| "shelf stopped".to_string())?
+}
+
+#[tauri::command(async)]
+fn divider_check(o: slotparts::DividerOptions) -> Result<serde_json::Value, String> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || slotparts::divider(&o).or_else(|e| Ok(serde_json::json!({ "err": e }))))
+        .map_err(|e| e.to_string())?
+        .join()
+        .map_err(|_| "divider stopped".to_string())?
+}
+
 /// POLYGONE VERKNÜPFEN (polyclip.rs): eine Stichprobe der Aufrufe von polygon-clipping als Rohdaten (polyClipRust.ts).
 /// Das Fenster vergleicht mit dem Ergebnis der Bibliothek (polyClipCheck.ts); die Generatoren rechnen weiter im Fenster.
 #[tauri::command]
@@ -1875,6 +1898,8 @@ pub fn run() {
             polyclip_check,
             gear_check,
             joint_check,
+            shelf_check,
+            divider_check,
             lathe_generate,
             gamepad_read,
             list_ports,

@@ -13,6 +13,7 @@ import { getLayers } from "../laserLayers";
 import { getMachineMode } from "../machineMode";
 import { toolForShape } from "../toolLibrary";
 import { t } from "../i18n/i18n";
+import { checkImport, importInApp } from "../importers/importRust";
 import { shelf, layoutParts, type ShelfOptions, type ShelfResult } from "../shelf";
 import { RELIEFS, type Relief, type XY } from "../joints";
 
@@ -132,6 +133,8 @@ export function openShelfDialog(log: (s: string) => void, done: () => void) {
     const o = read();
     saveSettings(KEY, o);
     close();
+    // Rust rechnet das Regal im Hintergrund nach (slotparts.rs); eingefügt wird, was hier gerechnet wurde
+    if (importInApp()) checkImport("shelf_check", { o }, structuredClone(r));
     placeShelf(r);
     log(t("shelf.done", { n: r.parts.length }));
     done();

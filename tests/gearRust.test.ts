@@ -68,6 +68,7 @@ test("gear generator: pinned result for Rust (gear-cases.json.gz)", () => {
   add("key own sizes", { bore: "key", keyAuto: false, keyW: 2.5, keyDepth: 1.1, boreD: 10 });
   add("key outside DIN", { bore: "key", boreD: 4 });
   add("key too narrow", { bore: "key", keyAuto: false, keyW: 0, boreD: 10 });
+  add("key wider than the bore", { bore: "key", keyAuto: false, keyW: 9, keyDepth: 2, boreD: 10 });
   add("D shaft deep flat", { bore: "dflat", boreD: 5, flat: 1 });
   add("D shaft no flat", { bore: "dflat", boreD: 5, flat: 9 });
   add("pair", { pair: true, teeth2: 31, holes: 6, boreD: 10 });
@@ -83,6 +84,8 @@ test("gear generator: pinned result for Rust (gear-cases.json.gz)", () => {
   add("rack with pinion", { kind: "rack", teeth: 12, pair: true, teeth2: 15, holes: 5, bore: "key", boreD: 8 });
   add("rack odd pinion", { kind: "rack", teeth: 7, pair: true, teeth2: 23, module: 1.25, bore: "dflat", boreD: 5 });
   add("rack few teeth", { kind: "rack", teeth: 2 });
+  add("rack thin back", { kind: "rack", teeth: 6, rackBack: 0.7 });
+  add("rack pinion other angle", { kind: "rack", teeth: 8, pair: true, teeth2: 8, pressureAngle: 14.5, backlash: 0.3, module: 1 });
   for (const belt of BELT_PROFILES) add(`pulley ${belt}`, { kind: "pulley", belt, teeth: 20, bore: "round", boreD: 5 });
   add("pulley flanges and holes", { kind: "pulley", belt: "htd5m", teeth: 40, flanges: true, holes: 5, boreD: 8, bore: "key" });
   add("pulley small", { kind: "pulley", belt: "gt2", teeth: 5, flanges: true });

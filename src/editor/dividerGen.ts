@@ -12,6 +12,7 @@ import { getLayers } from "../laserLayers";
 import { getMachineMode } from "../machineMode";
 import { toolForShape } from "../toolLibrary";
 import { t } from "../i18n/i18n";
+import { checkImport, importInApp } from "../importers/importRust";
 import { divider, fromBox, DIVIDER_OUTERS, type DividerOptions, type DividerOuter, type DividerResult, type DividerMsg } from "../divider";
 import { layoutParts } from "../shelf";
 import { RELIEFS, type Relief, type XY } from "../joints";
@@ -210,6 +211,8 @@ export function openDividerDialog(log: (s: string) => void, done: () => void) {
     const o = read();
     saveSettings(KEY, o);
     close();
+    // Rust rechnet den Fachteiler im Hintergrund nach (slotparts.rs); eingefügt wird, was hier gerechnet wurde
+    if (importInApp()) checkImport("divider_check", { o }, structuredClone(r));
     placeParts(r, o);
     log(t("div.done", { n: r.parts.length }));
     done();
