@@ -51,7 +51,18 @@ test("stencil bridges: pinned result for Rust (stencil-cases.json.gz)", () => {
   add("islands in a row both ways", two, { angle: 0, count: 2, width: 3 });
   add("island inside an island's way", [rect(0, 0, 100, 60), rect(5, 5, 95, 55), rect(20, 25, 30, 35), rect(40, 20, 60, 40)], { angle: 0, width: 2 });
   add("tiny letter", [rect(0, 0, 10, 10), ring(5, 5, 4), ring(5, 5, 2)], { width: 0.5 });
+  // a ray exactly through a corner of the piece or of the cut-out
+  const diamond = (cx: number, cy: number, r: number): XY[] => [[cx - r, cy], [cx, cy - r], [cx + r, cy], [cx, cy + r]];
+  add("ray through a piece corner", [sheet, hole, diamond(50, 50, 20)], { angle: 0 });
+  add("ray through a cut-out corner", [sheet, diamond(50, 50, 40), mid], { angle: 0 });
+  // a piece touching the edge of its cut-out
+  add("piece touching the edge", [sheet, hole, rect(40, 40, 80, 60)], { angle: 0 });
+  // a V-shaped piece the bridge misses (its middle lies outside it): it stays loose next to a bridged one
+  const vee = (x: number, y: number): XY[] => [[x, y], [x + 20, y + 20], [x + 40, y], [x + 40, y + 6], [x + 20, y + 26], [x, y + 6]];
+  add("piece the bridge misses", [rect(0, 0, 200, 100), rect(10, 10, 190, 90), rect(30, 40, 50, 60), vee(100, 30)], { angle: 270 });
+  add("two pieces the bridge misses", [rect(0, 0, 260, 100), rect(10, 10, 250, 90), rect(30, 40, 50, 60), vee(80, 30), vee(160, 30)], { angle: 270, width: 2 });
   assert.ok(cases.length >= 20 && cases.some(c => (c.want as { loose: number }).loose > 0));
+  assert.ok(cases.some(c => { const w = c.want as { loose: number; bridged: number }; return w.loose > 0 && w.bridged > 0; }));
   const text = JSON.stringify(cases) + "\n";
   if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(text, { level: 9 }));
   assert.equal(gunzipSync(readFileSync(file)).toString(), text, "fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change");

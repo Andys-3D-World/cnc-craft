@@ -36,6 +36,12 @@ test("fold box: pinned result for Rust (foldbox-cases.json.gz)", () => {
   add("flap too short", { flap: 2 });
   add("narrow seam", { width: 15, depth: 15, height: 40, lock: true, flap: 30 });
   add("odd sizes", { width: 73.3, depth: 41.7, height: 97.1, thickness: 0.4, clearance: 0.15, flap: 13.3, windowW: 21.5, windowH: 33.3, hangD: 4.5 });
+  add("thin warning", { thickness: 1.8, width: 100, depth: 70, height: 130 });
+  add("loose fit", { clearance: 0.5, lock: true });
+  add("loose fit tray", { style: "tray", clearance: 0.5, lock: true });
+  add("seam just below two locks", { height: 39, lock: true });
+  add("seam just above two locks", { height: 45, lock: true });
+  add("seam with two locks", { height: 52, lock: true });
   assert.ok(cases.length >= 25);
   const out = JSON.stringify(cases) + "\n";
   if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(out, { level: 9 }));
