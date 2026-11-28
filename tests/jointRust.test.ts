@@ -7,14 +7,15 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { joint, type JointOptions } from "../src/joints.ts";
+import { joint, offsetArea, addBones, concaveCorners, type JointOptions, type XY } from "../src/joints.ts";
+import type { MultiPolygon } from "polygon-clipping";
 
 const file = new URL("./fixtures/joint-cases.json.gz", import.meta.url);
 const base: JointOptions = { kind: "finger", width: 100, thickness: 12, count: 5, lengthA: 80, lengthB: 80, tool: 6, clearance: 0.1,
   relief: "dogbone", angle: 10, depth: 15 };
 
 test("wood joints: pinned result for Rust (joint-cases.json.gz)", () => {
-  const cases: { name: string; o: JointOptions; want: unknown }[] = [];
+  const cases: { name: string; what?: string; o?: JointOptions; job?: unknown; want: unknown }[] = [];
   const add = (name: string, more: Partial<JointOptions>) => {
     const o = { ...base, ...more };
     let want: unknown;
@@ -40,6 +41,20 @@ test("wood joints: pinned result for Rust (joint-cases.json.gz)", () => {
   add("dovetail big clearance", { kind: "dovetail", clearance: 1, tool: 8, count: 4 });
   add("dovetail short B", { kind: "dovetail", lengthB: 5, lengthA: 10 });
   add("dovetail wide", { kind: "dovetail", width: 600, count: 9, depth: 40, tool: 6.35 });
+  add("finger tool just fits", { tool: 19.8, clearance: 0.5 });
+  // the helpers by themselves: areas with holes, corners of holes, flat and sharp corners
+  const run = (f: () => unknown) => { try { return JSON.parse(JSON.stringify(f())); } catch (e) { return { err: e instanceof TypeError ? "TypeError" : String((e as Error).message) }; } };
+  const sq = (x0: number, y0: number, x1: number, y1: number, cw = false): XY[] => { const r: XY[] = [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]; return cw ? r.reverse() : r; };
+  const star = (n: number, r0: number, r1: number): XY[] => { const r: XY[] = Array.from({ length: 2 * n }, (_, i) => { const a = Math.PI * i / n, d = i % 2 ? r0 : r1; return [d * Math.cos(a), d * Math.sin(a)] as XY; }); return [...r, r[0]]; };
+  const lShape: XY[] = [[0, 0], [60, 0], [60, 20], [20, 20], [20, 60], [0, 60], [0, 0]];
+  const framed: MultiPolygon = [[sq(0, 0, 100, 80), sq(20, 20, 80, 60, true)], [lShape.map(([x, y]) => [x + 120, y] as XY)]];
+  const flat: XY[] = [[0, 0], [50, 0], [50, 10], [40, 10.5], [30, 12], [25, 30], [0, 30], [0, 0]];
+  for (const d of [3, -2, 0.05, -0.05]) cases.push({ name: `offset frame ${d}`, what: "offset", job: { m: framed, d }, want: run(() => offsetArea(framed, d)) });
+  cases.push({ name: "offset star", what: "offset", job: { m: [[star(7, 10, 25)]], d: -1.5 }, want: run(() => offsetArea([[star(7, 10, 25)]], -1.5)) });
+  for (const kind of ["dogbone", "tbone"] as const) for (const m of [framed, [[flat]] as MultiPolygon, [[star(5, 8, 20)]] as MultiPolygon])
+    cases.push({ name: `bones ${kind} ${m.length}/${m[0][0].length}`, what: "bones", job: { m, r: 2, kind }, want: run(() => addBones(m, 2, kind)) });
+  for (const [ring, hole] of [[lShape, false], [sq(20, 20, 80, 60, true), true], [sq(20, 20, 80, 60), true], [flat, false], [star(6, 9, 20), false]] as [XY[], boolean][])
+    for (const minTurn of [0, 10, 30, 80]) cases.push({ name: `corners ${ring.length} hole ${hole} ${minTurn}°`, what: "corners", job: { ring, hole, minTurn }, want: run(() => concaveCorners(ring, hole, minTurn)) });
   assert.ok(cases.length >= 30 && cases.some(c => (c.want as { warnings?: string[] }).warnings?.length));
   const text = JSON.stringify(cases) + "\n";
   if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(text, { level: 9 }));

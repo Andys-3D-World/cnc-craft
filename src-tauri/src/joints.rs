@@ -297,11 +297,25 @@ mod tests {
         flate2::read::GzDecoder::new(std::fs::File::open(dir.join("joint-cases.json.gz")).unwrap()).read_to_string(&mut text).unwrap();
         let cases: Vec<Value> = serde_json::from_str(&text).unwrap();
         assert!(cases.len() >= 30);
+        let mut helpers = 0;
         for c in &cases {
-            let o: JointOptions = serde_json::from_value(c["o"].clone()).unwrap();
-            let got = joint(&o).unwrap_or_else(|e| json!({ "err": e }));
-            same(&got, &c["want"], &format!("{}", c["name"]));
+            let j = &c["job"];
+            let m = || -> Multi { serde_json::from_value(j["m"].clone()).unwrap() };
+            let f = |k: &str| j[k].as_f64().unwrap();
+            let got = match c["what"].as_str() {
+                Some("offset") => offset_area(&m(), f("d")).map(|a| json!(a)),
+                Some("bones") => add_bones(m(), f("r"), j["kind"].as_str().unwrap()).map(|(area, n)| json!({ "area": area, "n": n })),
+                Some("corners") => {
+                    let ring: Vec<XY> = serde_json::from_value(j["ring"].clone()).unwrap();
+                    let list = concave_corners(&ring, j["hole"].as_bool().unwrap(), f("minTurn"));
+                    Ok(json!(list.iter().map(|(p, e1, e2)| json!({ "p": p, "e1": e1, "e2": e2 })).collect::<Vec<_>>()))
+                }
+                _ => joint(&serde_json::from_value(c["o"].clone()).unwrap()),
+            };
+            helpers += usize::from(c["what"].is_string());
+            same(&got.unwrap_or_else(|e| json!({ "err": e })), &c["want"], &format!("{}", c["name"]));
         }
+        assert!(helpers >= 30);
         println!("{} joints the same as joints.ts", cases.len());
     }
 }
