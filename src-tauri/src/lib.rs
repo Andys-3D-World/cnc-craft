@@ -50,6 +50,7 @@ mod imagetrace;
 mod stlslice;
 mod meshimport;
 mod cutplan;
+mod deco;
 mod pcbiso;
 mod pcbparse;
 mod postproc;
@@ -1743,6 +1744,24 @@ fn shadow_box_check(job: shadowbox::Job, want: serde_json::Value) -> Result<serd
         .map_err(|_| "shadow box stopped".to_string())
 }
 
+/// FLÄCHENMUSTER (deco.rs): Konturen (mm) und Einstellungen wie im Fenster. Das Fenster vergleicht Linien und Punkte
+/// (decoDialogs.ts); eingefügt wird weiter sein Ergebnis.
+#[tauri::command(async)]
+fn texture_check(loops: Vec<Vec<deco::Pt>>, o: deco::TextureOpts) -> Result<serde_json::Value, String> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || deco::make_texture(&loops, &o).map(|t| serde_json::json!(t)).or_else(|e| Ok(serde_json::json!({ "err": e }))))
+        .map_err(|e| e.to_string())?
+        .join()
+        .map_err(|_| "texture stopped".to_string())?
+}
+
+/// ERHABENE SCHRIFT MIT GRAT (deco.rs): Verschachtelung, größter Innenabstand und Tiefenplan zum Vergleich im Fenster
+#[tauri::command(async)]
+fn ridge_check(loops: Vec<Vec<deco::Pt>>, o: deco::RidgeOpts) -> serde_json::Value {
+    deco::ridge_plan(&loops, &o)
+}
+
 /// VOGELHAUS (birdhouse.rs): dieselben Einstellungen wie im Fenster. Das Fenster vergleicht Platten, Größe, Problem und
 /// die Höhe des Einfluglochs (birdhouseGen.ts); eingefügt wird weiter sein Ergebnis.
 #[tauri::command(async)]
@@ -2093,6 +2112,8 @@ pub fn run() {
             birth_layout_check,
             candy_holder_check,
             birdhouse_check,
+            texture_check,
+            ridge_check,
             lathe_generate,
             gamepad_read,
             list_ports,

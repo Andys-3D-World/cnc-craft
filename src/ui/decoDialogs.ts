@@ -17,6 +17,7 @@ import { withPost, postedText, postFileName, postExtensions } from "../post/post
 import { profile } from "../view3d/carveSim";
 import { cutWidth } from "../pcb/field";
 import { makeTexture, TEXTURE_KINDS, TextureKind, Texture } from "../deco/texture";
+import { checkImport, importInApp } from "../importers/importRust";
 import { inradius, nesting, ridgeDepth, ridgeHeight } from "../deco/ridge";
 import { leftover, MOULD_KINDS, MouldKind, mouldLines, MouldOpts, profileZ } from "../deco/moulding";
 
@@ -143,6 +144,8 @@ export function openTexture(log: (s: string) => void, redraw: () => void) {
   d.$<HTMLButtonElement>("tx-ok").onclick = () => {
     refresh();
     if (tex.tooMany) return;
+    // Rust füllt dieselbe Fläche im Hintergrund nach und vergleicht (deco.rs); eingefügt wird dieses Ergebnis
+    if (importInApp()) checkImport("texture_check", { loops: structuredClone(loops), o: { kind: o.kind, spacing: o.spacing, angle: o.angle, inset: o.inset, seed: o.seed } }, structuredClone(tex));
     const group = "tex-" + newId(), tl = tool(), px = (p: Pt) => ({ x: p.x * MM_TO_PIXEL, y: p.y * MM_TO_PIXEL });
     const shapes = [
       ...tex.lines.map(l => createPolyline(l.pts.map(px), l.closed, "on-line")),
@@ -205,6 +208,11 @@ export function openRidge(log: (s: string) => void, redraw: () => void) {
   };
   d.$<HTMLButtonElement>("rg-ok").onclick = () => {
     const p = plan(), z = -+p.depth.toFixed(3);
+    // Rust rechnet Verschachtelung, Innenabstand und Tiefe im Hintergrund nach und vergleicht (deco.rs)
+    if (importInApp()) {
+      const v = getTool(o.v)!;
+      checkImport("ridge_check", { loops: structuredClone(loops), o: { angle: v.angle, tipDia: v.tipDia, toolDia: v.diameter, maxDepth: o.max } }, structuredClone({ nest, inr, plan: p }));
+    }
     items.forEach((it, i) => {
       const s = it.shape;
       s.millingMode = "on-line"; s.millingDepth = z; s.toolId = o.v;
