@@ -12,6 +12,7 @@ import { selectedShapes, selectionBounds } from "./selection";
 import { getLayers } from "../laserLayers";
 import { createImageShape, toImageUV } from "../raster/imageShape";
 import { t } from "../i18n/i18n";
+import { checkImport, importInApp } from "../importers/importRust";
 import { puzzle, PUZZLE_SHAPES, type PuzzleOptions, type PuzzleShape } from "../puzzle";
 import type { XY } from "../nameConnect";
 
@@ -157,6 +158,8 @@ export function openPuzzleDialog(log: (s: string) => void, done: () => void) {
     saveSettings(KEY, { ...p, w: p.over && sel ? o.w : p.w, h: p.over && sel ? o.h : p.h });
     close();
     const r = puzzle(p);
+    // Rust rechnet dasselbe Puzzle im Hintergrund nach (puzzle.rs); eingefügt wird, was hier gerechnet wurde
+    if (importInApp()) checkImport("puzzle_check", { o: structuredClone(p) }, structuredClone(r));
     const bed = bedSizeMm();
     const x0 = p.over && sel ? sel.x : (bed.w - p.w) / 2, y0 = p.over && sel ? sel.y : (bed.h - p.h) / 2;
     const toW = (pts: XY[]) => pts.map(([x, y]) => ({ x: (x0 + x) * MM_TO_PIXEL, y: (y0 + y) * MM_TO_PIXEL }));

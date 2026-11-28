@@ -42,6 +42,8 @@ test("nameConnect building blocks: pinned result for Rust (nameconnect-cases.jso
     add(`grow name ${d} ${keepHoles}`, "grow", { m: union(name), d, keepHoles }, () => grow(union(name), d, keepHoles));
   }
   add("grow heart", "grow", { m: heart, d: 2.2, keepHoles: false }, () => grow(heart, 2.2, false));
+  const ring29: MultiPolygon = [[ring(10, 10, 10, 29)]];
+  add("grow ring at the simplify limit", "grow", { m: ring29, d: 0.4, keepHoles: true }, () => grow(ring29, 0.4, true));
   for (const margin of [0, 0.3, 1]) add(`overlap scores ${margin}`, "overlapScores", { parts: name, margin, minLen: 0.8 }, () => overlapScores(name, margin, 0.8));
   add("overlap scores apart", "overlapScores", { parts: [O, [[rect(50, 50, 60, 60)]]], margin: 0.3, minLen: 0.8 }, () => overlapScores([O, [[rect(50, 50, 60, 60)]]], 0.3, 0.8));
   add("overlap scores one", "overlapScores", { parts: [O], margin: 0.3, minLen: 0.8 }, () => overlapScores([O], 0.3, 0.8));

@@ -100,6 +100,7 @@ mod slotparts;
 mod smallparts;
 mod stencilbridge;
 mod polyclip;
+mod puzzle;
 mod rotarysim;
 mod seasonshapes;
 mod rotarystock;
@@ -1695,6 +1696,13 @@ fn small_parts_check(job: smallparts::Job) -> Result<serde_json::Value, String> 
     smallparts::build(&job).or_else(|e| Ok(serde_json::json!({ "err": e })))
 }
 
+/// PUZZLE (puzzle.rs): Umriss und Schnittlinien aus den Einstellungen des Fensters. Das Fenster vergleicht beim Einfügen
+/// (puzzleGen.ts); eingefügt wird weiter sein Ergebnis.
+#[tauri::command(async)]
+fn puzzle_check(o: puzzle::PuzzleOptions) -> serde_json::Value {
+    puzzle::puzzle(&o)
+}
+
 /// POLYGONE VERKNÜPFEN (polyclip.rs): eine Stichprobe der Aufrufe von polygon-clipping als Rohdaten (polyClipRust.ts).
 /// Das Fenster vergleicht mit dem Ergebnis der Bibliothek (polyClipCheck.ts); die Generatoren rechnen weiter im Fenster.
 #[tauri::command]
@@ -1967,6 +1975,7 @@ pub fn run() {
             slot_ornament_check,
             letter_topper_check,
             small_parts_check,
+            puzzle_check,
             lathe_generate,
             gamepad_read,
             list_ports,
