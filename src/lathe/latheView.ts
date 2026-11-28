@@ -4,6 +4,8 @@ import { rustCutter } from "../toolRust";
 import { chuckMeshes, drillSpec, LatheReplay, partMeshes, pathLines, tailMesh, toolMeshes, type Tri, type TurnMove, type TurnStock } from "./latheSim";
 import type { LatheSettings } from "./latheJob";
 import type { LatheTool } from "./turn";
+import { latheSimJob, latheSimSummary } from "./latheSimRust";
+import { checkImport, importInApp } from "../importers/importRust";
 
 export interface LatheScene { moves: TurnMove[]; stock: TurnStock; tail: { z: number; d: number } | null; side: -1 | 1; dir: 1 | -1; color: [number, number, number] }
 const EMPTY: Tri = { data: new Float32Array(0), index: new Uint32Array(0) };
@@ -24,6 +26,8 @@ export class LatheView {
     this.scene = s; this.tool = null;
     if (!s) { this.replay = null; this.v.setMeshes([], true); return; }
     this.replay = new LatheReplay(s.moves, s.stock);
+    // Rust simuliert dasselbe (lathesim.rs) – nur Vergleich; die Zusammenfassung ändert den Stand nicht
+    if (importInApp() && s.moves.length <= 100_000) checkImport("lathe_sim_check", { job: latheSimJob(s.moves, s.stock, s.side) }, latheSimSummary(this.replay, s.moves, s.stock, s.side));
     const m = (t: Tri, color: [number, number, number], ghost = false): Mesh => ({ pos: [], nrm: [], data: t.data.length ? t.data : DOT.data, index: t.index.length ? t.index : DOT.index, color, ghost });
     const ch = chuckMeshes(-s.stock.stickOut, s.stock.R), p = pathLines(s.moves, s.side), line = (a: number[], color: [number, number, number]): Mesh => ({ pos: a.length ? a : [0, 0, 0, 0, 0, 0], nrm: new Array(Math.max(6, a.length)).fill(0), color, lines: true, ghost: true });
     const shade = (f: number): [number, number, number] => [s.color[0] * f, s.color[1] * f, s.color[2] * f];

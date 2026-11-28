@@ -10,7 +10,7 @@ use crate::jsmath::{js_num, js_round, to_fixed};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-type Arr = Vec<f64>;
+pub(crate) type Arr = Vec<f64>;
 
 /// Das Format, das diese Datei versteht (gleiche Zahl wie LATHE_JOB_VERSION in latheRust.ts)
 pub const JOB_VERSION: u32 = 1;
@@ -130,12 +130,12 @@ pub struct Output {
 
 // ---------------- Raster ----------------
 #[derive(Clone, Copy, Debug)]
-struct Grid {
-    z0: f64,
-    h: f64,
-    n: usize,
+pub(crate) struct Grid {
+    pub(crate) z0: f64,
+    pub(crate) h: f64,
+    pub(crate) n: usize,
 }
-fn make_grid(z_min: f64, z_max: f64, h: f64) -> Grid {
+pub(crate) fn make_grid(z_min: f64, z_max: f64, h: f64) -> Grid {
     let z0 = (z_min / h).floor() * h;
     Grid { z0, h, n: (((z_max - z0) / h).ceil() + 1.0).max(0.0) as usize }
 }
@@ -187,7 +187,7 @@ fn height_line(lines: &[Vec<Pt>], g: &Grid, left: f64) -> Arr {
 
 // ---------------- Werkzeugform ----------------
 #[derive(Clone, Copy, Debug)]
-struct Shape {
+pub(crate) struct Shape {
     flat: f64,
     nose: f64,
     a_l: f64,
@@ -196,7 +196,7 @@ struct Shape {
     t_l: [f64; 3],
     t_r: [f64; 3],
 }
-fn shape_of(t: &Tool) -> Shape {
+pub(crate) fn shape_of(t: &Tool) -> Shape {
     let flat = match t.kind.as_str() {
         "groove" => t.width / 2.0,
         "drill" => t.dia / 2.0,
@@ -209,7 +209,7 @@ fn mirror(s: &Shape) -> Shape {
     Shape { a_l: s.a_r, a_r: s.a_l, t_l: s.t_r, t_r: s.t_l, ..*s }
 }
 /// Abstand der programmierten Spitze von der Mitte des Schneidenradius
-fn ref_dz(t: &Tool) -> f64 {
+pub(crate) fn ref_dz(t: &Tool) -> f64 {
     match t.kind.as_str() {
         "groove" => -t.width / 2.0,
         "drill" => 0.0,
@@ -248,7 +248,7 @@ fn tool_edge(s: &Shape, dz: f64) -> f64 {
 }
 
 /// F[c] = max über i von p[i] − t(z_i − z_c): so tief darf der tiefste Punkt der Schneide an der Stelle c
-fn dilate(p: &[f64], g: &Grid, s: &Shape) -> Arr {
+pub(crate) fn dilate(p: &[f64], g: &Grid, s: &Shape) -> Arr {
     let (n, h) = (g.n, g.h);
     let mut f = vec![-HUGE; n];
     let kl = (or(s.flat, s.nose * s.t_l[0]) / h + 1e-6).floor() as i64;
@@ -295,7 +295,7 @@ fn dilate(p: &[f64], g: &Grid, s: &Shape) -> Arr {
 
 /// Restmaterial nach einer geraden Fahrt des tiefsten Punkts von (z1, r1) nach (z2, r2)
 #[allow(clippy::too_many_arguments)]
-fn sweep(s_arr: &mut Arr, g: &Grid, s: &Shape, z1: f64, r1: f64, z2: f64, r2: f64) {
+pub(crate) fn sweep(s_arr: &mut Arr, g: &Grid, s: &Shape, z1: f64, r1: f64, z2: f64, r2: f64) {
     let mut a_arr = vec![-HUGE; g.n];
     let (a, b) = (mn(z1, z2), mx(z1, z2));
     let i0 = mx(0.0, ((a - g.z0) / g.h - 1e-6).ceil());

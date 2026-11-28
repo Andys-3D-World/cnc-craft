@@ -87,6 +87,7 @@ mod portscan;
 mod recent;
 mod reimport;
 mod camfetch;
+mod lathesim;
 mod linkedcopies;
 mod rotary3d;
 mod rotarysim;
@@ -1574,6 +1575,13 @@ fn reimport_check(job: serde_json::Value) -> Result<serde_json::Value, String> {
     reimport::run(&job)
 }
 
+/// DREHEN SIMULIEREN (lathesim.rs): Bewegungen, Werkzeuge und Rohteil der Dreh-Ansicht. Das Fenster vergleicht die
+/// Zusammenfassung mit latheSim.ts (latheView.ts); angezeigt wird weiter die Simulation des Fensters.
+#[tauri::command(async)]
+fn lathe_sim_check(job: lathesim::Job) -> serde_json::Value {
+    lathesim::run(&job)
+}
+
 /// DREHBANK (lathe.rs): Bahnen und G-Code aus dem Auftrag des Fensters (latheRust.ts). Das Fenster vergleicht die Antwort
 /// mit dem Ergebnis aus turn.ts (checkPost in camPost.ts).
 #[tauri::command(async)]
@@ -1801,6 +1809,7 @@ pub fn run() {
             shape_check,
             link_check,
             reimport_check,
+            lathe_sim_check,
             lathe_generate,
             gamepad_read,
             list_ports,
