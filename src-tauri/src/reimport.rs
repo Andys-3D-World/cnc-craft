@@ -1689,6 +1689,14 @@ mod tests {
         for (i, c) in all["imps"].as_array().unwrap().iter().enumerate() {
             same(&got[i], &c["want"], &format!("cleanImp {i}"));
         }
-        println!("{} re-import plans the same as reimportMatch.ts", plans.len());
+        // die Pläne aus tests/reimport.test.ts (dort gibt es zu jedem Fall auch eine Prüfung, was herauskommen soll)
+        let mut text = String::new();
+        flate2::read::GzDecoder::new(std::fs::File::open(dir.join("reimport-tests.json.gz")).unwrap()).read_to_string(&mut text).unwrap();
+        let more: Vec<Value> = serde_json::from_str(&text).unwrap();
+        assert!(more.len() >= 30);
+        for (i, c) in more.iter().enumerate() {
+            same(&run(&c["job"]).unwrap(), &c["want"], &format!("reimport.test.ts plan {i}"));
+        }
+        println!("{} + {} re-import plans the same as reimportMatch.ts", plans.len(), more.len());
     }
 }

@@ -1,5 +1,7 @@
 // Tests for "re-import a drawing" (matching and applying) – run with `npm test`
 import { test } from "node:test";
+import { readFileSync, writeFileSync } from "node:fs";
+import { gunzipSync, gzipSync } from "node:zlib";
 import assert from "node:assert/strict";
 import { planReimport, countKinds, stampImport, cleanImp, candidates, fitSimilar, type Plan } from "../src/reimportMatch.ts";
 import { applyPlan, defaultChoices, type Choices } from "../src/reimportApply.ts";
@@ -8,6 +10,11 @@ import { createPolyline, createCircle, cloneShape, translateShape, rotateShape, 
 import { joinPaths } from "../src/importers/common.ts";
 
 const near = (a: number, b: number, tol = 1e-3, what = "") => assert.ok(Math.abs(a - b) <= tol, `${what} ${a} ≠ ${b}`);
+// Every plan of these tests is also pinned for the Rust twin (src-tauri/src/reimport.rs, fixture reimport-tests.json.gz).
+// Fixed "random" ids (newId), so the pinned plans are the same on every run
+let seedR = 12345;
+Math.random = () => (seedR = (seedR * 16807) % 2147483647) / 2147483647;
+const pinned: unknown[] = [];
 
 // ---------------------------------------------------------------- small "CAD program"
 interface E { k?: string; l?: string; g?: string; c?: [number, number, number]; p?: [number, number][]; open?: boolean; d?: number; mode?: string }
@@ -43,8 +50,13 @@ const plate = (): E[] => [
   { g: "A", k: "13", c: [90, 50, 2.5] }, { g: "A", k: "14", c: [30, 50, 2.5] }
 ];
 const settings = { millingMode: "inside", millingDepth: -6.5, toolId: "t7", tabMode: "auto", tabN: 4, tabLen: 5, tabH: 1, ops: [{ mode: "chamfer", depth: -0.5 }], laserLayerId: "L3", cutData: { feed: 900 } };
-const plan = (lists: any[][], es: E[] | any[], o: any = {}): Plan =>
-  planReimport(lists.map(shapes => ({ shapes })), es.length && (es[0] as any).type ? es : file(es as E[]), { source: "plate.dxf", ...o });
+const plan = (lists: any[][], es: E[] | any[], o: any = {}): Plan => {
+  const fileShapes = es.length && (es[0] as any).type ? es : file(es as E[]);
+  const job = lists.reduce((n, l) => n + l.length, 0) + fileShapes.length <= 300 ? JSON.stringify({ kind: "plan", lists: lists.map(shapes => ({ shapes })), file: fileShapes, source: "plate.dxf", ...o }) : "";
+  const p = planReimport(lists.map(shapes => ({ shapes })), fileShapes, { source: "plate.dxf", ...o });
+  if (job) pinned.push({ job: JSON.parse(job), want: JSON.parse(JSON.stringify(p)) });
+  return p;
+};
 const run = (lists: any[][], p: Plan, c: Partial<Choices> = {}) => applyPlan(lists, p, { ...defaultChoices(p), ...c }, "plate.dxf");
 const holes = (l: any[]) => l.filter(s => s.type === "circle").map(s => [s.x / PX, s.y / PX, s.w / PX].map(v => Math.round(v * 100) / 100));
 const strip = (s: any) => { const { imp, ...r } = s; return r; };
@@ -470,4 +482,13 @@ test("joining lines keeps handles and layer, geometry as before", () => {
   assert.deepEqual([...tagged[0].keys!].sort(), ["E0", "E1", "E2", "E3"]);
   assert.equal(tagged[0].layer, "CUT");
   assert.equal(plain[0].keys, undefined);
+});
+
+// runs last: the plans of all tests above, for the Rust twin
+test("all plans above pinned for Rust (reimport-tests.json.gz)", () => {
+  const f = new URL("./fixtures/reimport-tests.json.gz", import.meta.url);
+  assert.ok(pinned.length >= 30);
+  const text = JSON.stringify(pinned) + "\n";
+  if (process.env.UPDATE_FIXTURES) writeFileSync(f, gzipSync(text, { level: 9 }));
+  assert.equal(gunzipSync(readFileSync(f)).toString(), text, "fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change");
 });
