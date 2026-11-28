@@ -25,7 +25,7 @@ const px = (pts: [number, number][]) => pts.map(([x, y]) => ({ x: x * PX, y: y *
 function part(gid: string): any[] {
   const w = R(20, 60), h = R(10, 40);
   return [
-    withId(createPolyline(px([[0, 0], [w, 0], [w, h], [0, h]]), true, "outside", { millingDepth: -6, toolId: "t1" }), gid),
+    withId(createPolyline(px([[0, 0], [w, 0], [w, h], [0, h]]), true, "outside", { millingDepth: -6, toolId: "t1", cutDir: "cw" }), gid),
     withId(createCircle(w / 3 * PX, h / 2 * PX, 2 * PX, "inside"), gid),
     withId(createArc(0, h * PX, w * PX, h * PX, w / 2 * PX, (h + 5) * PX), gid),
   ];
@@ -96,13 +96,34 @@ test("linked copies: pinned result for Rust (linkedcopies-cases.json.gz)", () =>
     refresh(stale, 0, true); refresh(stale, 1, true);
   }
 
+  // targeted cases
+  {
+    const A = part("tA"), B = part("tB");
+    let shapes: any[] = [...A, ...B, ...copiesOf(A, "tc1", c => translateShape(c, 200, 0)), ...copiesOf([...A, ...B], "tmix", c => translateShape(c, 0, 300))];
+    const chain = clone(shapes[6]); chain.id = nid(); chain.link = { of: shapes[6].id }; translateShape(chain, 0, -200); shapes.push(chain);   // copy of a copy
+    const odd = clone(A[0]); odd.id = nid(); odd.link = { of: 5 }; shapes.push(odd);                                                     // link to a number
+    const others: any[][] = [[]];
+    shapes = step(shapes, others, () => {});
+    shapes = step(shapes, others, l => { l.filter(s => s.groupId === A[0].groupId).forEach(s => translateShape(s, 0.0005, 0)); });   // original moved a hair
+    shapes = step(shapes, others, l => { const c = l.find(s => s.link && s.type === "polyline"); if (c) c.points[0] = { x: c.points[0].x, y: c.points[0].y + 3 }; });
+    shapes = step(shapes, others, l => { const o = l.find(s => s.id === A[0].id); o.millingDepth = -9; l.filter(s => s.link?.of === A[0].id).forEach(c => { c.millingDepth = -9; }); });
+    shapes = step(shapes, others, l => { const g = l.find(s => s.link)?.groupId; l.filter(s => s.groupId === g).forEach(s => scaleShape(s, 0, 0, -1, 1)); });
+    // a list refreshed on its own (not in the index) that holds its own original
+    const lone = [...part("lone")];
+    lone.push(...copiesOf(lone.slice(0, 3), "lc", c => translateShape(c, 90, 0)));
+    for (const c of lone) if (c.link) c.link.h = "old";
+    refresh([lone, []], 0, false);
+    refresh([lone, []], 0, true);
+  }
+
   // generator ran again: same parts (new ids) and a different number of parts
   for (const n of [3, 2, 4]) {
     const oldParts = [0, 1, 2].map(i => { const s = withId(createPolyline(px([[i * 10, 0], [i * 10 + 5, 0], [i * 10 + 5, 5]]), true, "outside"), "gg"); s.gen = { i }; return s; });
     const made = Array.from({ length: n }, (_, i) => { const s = withId(createPolyline(px([[i * 10, 0], [i * 10 + 6, 0], [i * 10 + 6, 6]]), true, "outside"), "gn"); s.gen = { i }; return s; });
     const cps = copiesOf(oldParts, "gc", c => translateShape(c, 100, 0));
     const cps2 = copiesOf(oldParts, "gd", c => { rotateShape(c, 0, 0, 1); translateShape(c, 0, 200); });
-    const lists = [[...oldParts, ...cps, ...cps2], [...copiesOf(oldParts, "ge", c => translateShape(c, -50, 0))], []];
+    const tail = withId(createPolyline(px([[0, 0], [1, 0], [1, 1]]), true, "outside"));    // an unrelated shape after the copies
+    const lists = [[...oldParts, ...cps, tail, ...cps2], [...copiesOf(oldParts, "ge", c => translateShape(c, -50, 0)), clone(tail)], []];
     const ids: string[] = [];
     const job = { kind: "relink", lists: clone(lists), oldParts: clone(oldParts), made: clone(made) };
     const work = clone(lists);
@@ -112,10 +133,10 @@ test("linked copies: pinned result for Rust (linkedcopies-cases.json.gz)", () =>
 
   const dirty = [{ id: "a", link: { of: "b", m: [1, 0, 0, 1, 2, 3], h: "x", extra: 1 } }, { id: "b", link: { of: "b" } }, { id: "c", link: { of: "" } }, { id: "d", link: null },
     { id: "e", link: { of: "x".repeat(61) } }, { id: "f", link: { of: "z", m: [2, 0, 0, 1, 0, 0], h: "y".repeat(41) } }, { id: "g", linkFrame: [0, 1, -1, 0, 5, 5] }, { id: "h", linkFrame: [1, 1, 1, 1, 0, 0] },
-    { id: "i", link: { of: "z", m: [0, 1, -1, 0, 1e8, 0] } }, { id: "j", link: 5 }, null, 7, { id: "k", link: { of: 9 } }];
+    { id: "i", link: { of: "z", m: [0, 1, -1, 0, 1e8, 0] } }, { id: "j", link: 5 }, null, 7, { id: "k", link: { of: 9 } }, { id: "l", link: { of: "z", m: [1, 0, 1, 0, 0, 0] } }];
   const cleanCase = { job: { kind: "clean", list: dirty }, want: (() => { const l = clone(dirty); cleanLinks(l); return l; })() };
   const stampShapes = [...part("st"), { id: "u", type: "text", x: 3, textData: { text: "Äö 😀" }, millingDepth: 1e-7, zeta: [1, null, "q"], alpha: { b: 2, a: 1 } },
-    { id: "v", type: "circle", x: 1, y: 2, w: "3" }, { id: "w", type: "rect", x: 0, y: 0, w: 10, h: 5, linkFrame: [0, 1, -1, 0, 4, 2], closed: true }];
+    { id: "v", type: "circle", x: 1, y: 2, w: "3" }, { id: "v2", type: "circle", x: 1, y: 2, w: -3 }, { id: "w", type: "rect", x: 0, y: 0, w: 10, h: 5, linkFrame: [0, 1, -1, 0, 4, 2], closed: true }];
   const stamps = { job: { kind: "stamp", shapes: stampShapes }, want: stampShapes.map(s => ({ stamp: sourceStamp(s), key: settingsKey(s), cp: controlPoints(s).map(p => ({ x: p.x, y: p.y })) })) };
 
   assert.ok(syncs.length >= 80 && (syncs as any[]).some(c => c.want.res.blocked) && (syncs as any[]).some(c => c.want.res.orphaned));
