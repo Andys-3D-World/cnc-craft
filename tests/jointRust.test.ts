@@ -49,6 +49,11 @@ test("wood joints: pinned result for Rust (joint-cases.json.gz)", () => {
   const lShape: XY[] = [[0, 0], [60, 0], [60, 20], [20, 20], [20, 60], [0, 60], [0, 0]];
   const framed: MultiPolygon = [[sq(0, 0, 100, 80), sq(20, 20, 80, 60, true)], [lShape.map(([x, y]) => [x + 120, y] as XY)]];
   const flat: XY[] = [[0, 0], [50, 0], [50, 10], [40, 10.5], [30, 12], [25, 30], [0, 30], [0, 0]];
+  const notch40: XY[] = [[0, 0], [40, 0], [40, 30], [20, 30 - 20 * Math.tan(Math.PI / 9)], [0, 30], [0, 0]];
+  const vNotch: XY[] = [[0, 0], [20, 0], [20, 20], [12, 20], [10, 5], [8, 20], [0, 20], [0, 0]];
+  for (const kind of ["dogbone", "tbone"] as const) for (const [nm, rg] of [["notch40", notch40], ["vNotch", vNotch]] as [string, XY[]][])
+    cases.push({ name: `bones ${kind} ${nm}`, what: "bones", job: { m: [[rg]], r: 1.5, kind }, want: run(() => addBones([[rg]], 1.5, kind)) });
+  for (const minTurn of [30, 80]) cases.push({ name: `corners vNotch ${minTurn}°`, what: "corners", job: { ring: vNotch, hole: false, minTurn }, want: run(() => concaveCorners(vNotch, false, minTurn)) });
   for (const d of [3, -2, 0.05, -0.05]) cases.push({ name: `offset frame ${d}`, what: "offset", job: { m: framed, d }, want: run(() => offsetArea(framed, d)) });
   cases.push({ name: "offset star", what: "offset", job: { m: [[star(7, 10, 25)]], d: -1.5 }, want: run(() => offsetArea([[star(7, 10, 25)]], -1.5)) });
   for (const kind of ["dogbone", "tbone"] as const) for (const m of [framed, [[flat]] as MultiPolygon, [[star(5, 8, 20)]] as MultiPolygon])

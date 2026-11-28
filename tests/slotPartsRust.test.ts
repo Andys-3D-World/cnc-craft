@@ -32,6 +32,10 @@ test("shelf and divider: pinned result for Rust (slotparts-cases.json.gz)", () =
   sh("shelf negative overhang", { overhang: -5 });
   sh("shelf thin plywood", { thickness: 4, clearance: 0.1, width: 200, depth: 120, height: 300, bottom: 20, top: 15, tool: 3.175 });
   sh("shelf tool too big", { tool: 25 });
+  sh("shelf small feet", { depth: 100, feet: true, bottom: 60 });
+  sh("shelf close boards", { shelves: 22 });
+  sh("shelf top board near the edge", { top: 10 });
+  sh("shelf narrow", { width: 85 });
   sh("shelf odd sizes", { width: 537.4, height: 811.2, depth: 233.3, shelves: 5, thickness: 17.6, overhang: 13.7, tool: 6.35, feet: true });
   dv("divider default", {});
   for (const outer of ["none", "frame", "tray"] as const) for (const tool of [0, 3]) dv(`divider ${outer} tool ${tool}`, { outer, tool });
@@ -58,6 +62,9 @@ test("shelf and divider: pinned result for Rust (slotparts-cases.json.gz)", () =
   dv("divider big kerf", { kerf: 2 });
   dv("divider tool too big", { tool: 5 });
   dv("divider slot wider than strip", { width: 4, depth: 4, cols: 2, rows: 2, gap: 0.5 });
+  dv("divider nearly exact widths", { colSizes: "50;50;50;40.995" });
+  dv("divider stretched odd", { colSizes: "40.27 40" });
+  dv("divider thin compartments", { cols: 35 });
   dv("divider odd sizes", { width: 187.3, depth: 133.7, height: 47.9, thickness: 2.9, cols: 5, rows: 4, clearance: 0.13, tool: 2.5, outer: "frame" });
   assert.ok(cases.length >= 40);
   const text = JSON.stringify(cases) + "\n";
