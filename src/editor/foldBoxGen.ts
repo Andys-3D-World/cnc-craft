@@ -12,6 +12,7 @@ import { MM_TO_PIXEL, createPolyline, newId } from "../shapeTransform";
 import { addLayer, ensureLayerBefore, getLayer, getLayers, type LaserLayer } from "../laserLayers";
 import { getMachineMode } from "../machineMode";
 import { t } from "../i18n/i18n";
+import { checkImport, importInApp } from "../importers/importRust";
 import { esc } from "../setupSheet";
 import { foldBox, FOLD_OUTPUTS, FOLD_STYLES, type FoldBoxOptions, type FoldBoxResult, type FoldMsg, type XY } from "../foldBox";
 
@@ -162,6 +163,8 @@ export function openFoldBoxDialog(log: (s: string) => void, done: () => void) {
     const o = read();
     saveSettings(KEY, o);
     close();
+    // Rust rechnet dieselbe Schachtel im Hintergrund nach (foldbox.rs); eingefügt wird, was hier gerechnet wurde
+    if (importInApp()) checkImport("fold_box_check", { o: structuredClone(o) }, structuredClone(r));
     place(r, o);
     log(t("fold.done", { w: f(r.w, 0), h: f(r.h, 0) }));
     done();

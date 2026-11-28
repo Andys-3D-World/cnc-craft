@@ -1,0 +1,43 @@
+// Fold boxes: TypeScript (src/foldBox.ts) and Rust (src-tauri/src/foldbox.rs) must give the same box – outline, slots,
+// window and hole, fold lines and perforation, panels, flaps and locks, sizes, errors and warnings – for both styles,
+// inner and outer sizes, with and without locks, flaps too long, too thick or too small material.
+// Pinned in fixtures/foldbox-cases.json.gz.
+// After a wanted change:  UPDATE_FIXTURES=1 npm test  then  cd src-tauri && cargo test fold_boxes
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, writeFileSync } from "node:fs";
+import { gunzipSync, gzipSync } from "node:zlib";
+import { foldBox, type FoldBoxOptions } from "../src/foldBox.ts";
+
+const file = new URL("./fixtures/foldbox-cases.json.gz", import.meta.url);
+const base: FoldBoxOptions = { style: "tuck", width: 80, depth: 50, height: 120, outside: false, thickness: 0.5, flap: 15, clearance: 0.2, lock: true,
+  windowW: 0, windowH: 0, hangD: 0, foldOut: "score" };
+
+test("fold box: pinned result for Rust (foldbox-cases.json.gz)", () => {
+  const cases: { name: string; o: FoldBoxOptions; want: unknown }[] = [];
+  const add = (name: string, more: Partial<FoldBoxOptions>) => { const o = { ...base, ...more }; cases.push({ name, o, want: JSON.parse(JSON.stringify(foldBox(o))) }); };
+  for (const style of ["tuck", "tray"] as const) for (const lock of [true, false]) for (const outside of [false, true]) add(`${style} lock ${lock} outside ${outside}`, { style, lock, outside });
+  for (const style of ["tuck", "tray"] as const) {
+    add(`${style} window`, { style, windowW: 30, windowH: 40 });
+    add(`${style} window too big`, { style, windowW: 300, windowH: 400 });
+    add(`${style} half window`, { style, windowW: 30 });
+    add(`${style} hang hole`, { style, hangD: 6 });
+    add(`${style} hang hole too big`, { style, hangD: 90 });
+    add(`${style} long flap`, { style, flap: 80 });
+    add(`${style} short flap`, { style, flap: 5 });
+    add(`${style} thick`, { style, thickness: 2, width: 120, depth: 90, height: 150 });
+    add(`${style} small and short`, { style, width: 20, depth: 20, height: 25, flap: 4 });
+    add(`${style} low`, { style, height: 30, depth: 120 });
+  }
+  add("too thick", { thickness: 4 });
+  add("no thickness", { thickness: 0 });
+  add("too small", { width: 10 });
+  add("thick for size", { thickness: 2.5, width: 20, depth: 20, height: 20 });
+  add("flap too short", { flap: 2 });
+  add("narrow seam", { width: 15, depth: 15, height: 40, lock: true, flap: 30 });
+  add("odd sizes", { width: 73.3, depth: 41.7, height: 97.1, thickness: 0.4, clearance: 0.15, flap: 13.3, windowW: 21.5, windowH: 33.3, hangD: 4.5 });
+  assert.ok(cases.length >= 25);
+  const out = JSON.stringify(cases) + "\n";
+  if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(out, { level: 9 }));
+  assert.equal(gunzipSync(readFileSync(file)).toString(), out, "fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change");
+});

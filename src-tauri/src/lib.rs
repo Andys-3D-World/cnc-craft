@@ -90,6 +90,7 @@ mod camfetch;
 mod lathesim;
 mod linkedcopies;
 mod rotary3d;
+mod foldbox;
 mod geargen;
 mod joints;
 mod landscape;
@@ -1716,6 +1717,13 @@ fn word_tiles_check(job: wordtiles::Job, want: serde_json::Value) -> Result<serd
         .map_err(|_| "word tiles stopped".to_string())
 }
 
+/// FALTSCHACHTEL (foldbox.rs) aus den Einstellungen des Fensters. Das Fenster vergleicht beim Einfügen (foldBoxGen.ts);
+/// eingefügt wird weiter sein Ergebnis.
+#[tauri::command(async)]
+fn fold_box_check(o: foldbox::FoldBoxOptions) -> Result<serde_json::Value, String> {
+    foldbox::fold_box(&o).or_else(|e| Ok(serde_json::json!({ "err": e })))
+}
+
 /// POLYGONE VERKNÜPFEN (polyclip.rs): eine Stichprobe der Aufrufe von polygon-clipping als Rohdaten (polyClipRust.ts).
 /// Das Fenster vergleicht mit dem Ergebnis der Bibliothek (polyClipCheck.ts); die Generatoren rechnen weiter im Fenster.
 #[tauri::command]
@@ -1990,6 +1998,7 @@ pub fn run() {
             small_parts_check,
             puzzle_check,
             word_tiles_check,
+            fold_box_check,
             lathe_generate,
             gamepad_read,
             list_ports,
