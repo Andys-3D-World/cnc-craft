@@ -16,6 +16,7 @@ import type { OrnamentText } from "../ornament";
 import { toShapes } from "./shapeOps";
 import { getLayers } from "../laserLayers";
 import { t } from "../i18n/i18n";
+import { checkImport, importInApp } from "../importers/importRust";
 import { bounds, union, type ScoreLine, type XY } from "../nameConnect";
 import { SCENE_KINDS, type SceneKind } from "../landscape";
 import { themeList, type Theme } from "../themes";
@@ -180,8 +181,11 @@ export function openShadowBoxDialog(log: (s: string) => void, done: () => void) 
   $<HTMLElement>("sb-ok").onclick = async () => {
     const p = read();
     saveSettings(KEY, p);
-    const r = await build(p);
+    const text = await traceText(p);
+    const r = shadowBox(p, text);
     close();
+    // Rust rechnet dieselbe Schattenbox im Hintergrund nach und vergleicht (shadowbox.rs; Antwort null = gleich)
+    if (importInApp()) checkImport("shadow_box_check", { job: structuredClone({ o: p, text }), want: structuredClone(r) }, null);
     const { n, over } = place(r);
     log(t("sb.done", { n }));
     if (over) log(t("sb.bigger"));

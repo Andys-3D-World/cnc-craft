@@ -105,6 +105,7 @@ mod polyclip;
 mod puzzle;
 mod rotarysim;
 mod seasonshapes;
+mod shadowbox;
 mod rotarystock;
 mod ruida;
 mod serial;
@@ -1724,6 +1725,18 @@ fn fold_box_check(o: foldbox::FoldBoxOptions) -> Result<serde_json::Value, Strin
     foldbox::fold_box(&o).or_else(|e| Ok(serde_json::json!({ "err": e })))
 }
 
+/// SCHATTENBOX (shadowbox.rs): Einstellungen, fertig gelesene Schrift und das Ergebnis des Fensters. Rust rechnet
+/// selbst und vergleicht (Flächen nach Teilen, Ringen und Fläche); Antwort null = gleich, sonst die Stelle.
+#[tauri::command(async)]
+fn shadow_box_check(job: shadowbox::Job, want: serde_json::Value) -> Result<serde_json::Value, String> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || shadowbox::check(&job, &want))
+        .map_err(|e| e.to_string())?
+        .join()
+        .map_err(|_| "shadow box stopped".to_string())
+}
+
 /// POLYGONE VERKNÜPFEN (polyclip.rs): eine Stichprobe der Aufrufe von polygon-clipping als Rohdaten (polyClipRust.ts).
 /// Das Fenster vergleicht mit dem Ergebnis der Bibliothek (polyClipCheck.ts); die Generatoren rechnen weiter im Fenster.
 #[tauri::command]
@@ -1999,6 +2012,7 @@ pub fn run() {
             puzzle_check,
             word_tiles_check,
             fold_box_check,
+            shadow_box_check,
             lathe_generate,
             gamepad_read,
             list_ports,

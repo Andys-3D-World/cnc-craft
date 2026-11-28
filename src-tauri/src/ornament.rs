@@ -364,15 +364,15 @@ fn hole_margin(r: f64) -> f64 {
     mx(1.5, r * 0.8)
 }
 
-struct Body {
-    body: Multi,
-    hole: Multi,
-    text_box: Bx,
-    hole_at: Option<XY>,
-    hole_r: f64,
+pub(crate) struct Body {
+    pub(crate) body: Multi,
+    pub(crate) hole: Multi,
+    pub(crate) text_box: Bx,
+    pub(crate) hole_at: Option<XY>,
+    pub(crate) hole_r: f64,
 }
 
-fn ornament_body(o: &OrnamentOptions) -> Result<Body, String> {
+pub(crate) fn ornament_body(o: &OrnamentOptions) -> Result<Body, String> {
     let (raw, raw_box) = raw_shape(o)?;
     let b = bounds(&raw);
     let k = mx(10.0, o.size) / (b.y1 - b.y0);
@@ -434,7 +434,7 @@ fn border_inset(o: &OrnamentOptions) -> f64 {
     mx(1.5, o.size * 0.035)
 }
 
-fn fit_text(text: &OrnamentText, b: Bx, pct: f64) -> OrnamentText {
+pub(crate) fn fit_text(text: &OrnamentText, b: Bx, pct: f64) -> OrnamentText {
     let mut lb = bounds(&text.area);
     for l in &text.lines {
         for &[x, y] in &l.pts {
@@ -531,7 +531,7 @@ fn baseline_of(m: &Multi) -> f64 {
 }
 
 /// Grundlinien je Textzeile
-fn line_baselines(m: &Multi, count: f64) -> Vec<f64> {
+pub(crate) fn line_baselines(m: &Multi, count: f64) -> Vec<f64> {
     struct It {
         c: f64,
         h: f64,
@@ -609,7 +609,7 @@ fn line_baselines(m: &Multi, count: f64) -> Vec<f64> {
 }
 
 /// kleines Motiv zum Ausschneiden, Mitte (cx, cy), passt in einen Kreis mit Ø s
-fn motif(kind: &str, cx: f64, cy: f64, s: f64) -> Multi {
+pub(crate) fn motif(kind: &str, cx: f64, cy: f64, s: f64) -> Multi {
     if SEASON_MOTIFS.contains(&kind) {
         let m: Multi = season_motif(kind).unwrap().iter().map(|p| vec![p[0].clone()]).collect();
         return map_area(&m, &|[x, y]| [cx + x * s, cy + y * s]);
