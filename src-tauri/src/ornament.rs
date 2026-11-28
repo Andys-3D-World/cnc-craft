@@ -360,7 +360,7 @@ fn auto_box(body: &Multi, aspect: f64) -> Bx {
     bx(-w, best_cy - h, w, best_cy + h)
 }
 
-fn hole_margin(r: f64) -> f64 {
+pub(crate) fn hole_margin(r: f64) -> f64 {
     mx(1.5, r * 0.8)
 }
 

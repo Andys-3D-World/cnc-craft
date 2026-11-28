@@ -14,6 +14,7 @@ import { t } from "../i18n/i18n";
 import { bounds, union, type ScoreLine, type XY } from "../nameConnect";
 import { traceName } from "./ornamentGen";
 import type { OrnamentText } from "../ornament";
+import { checkImport, importInApp } from "../importers/importRust";
 import { familyDeco, motifKey, FAMILY_BARS, FAMILY_INNERS, FAMILY_LAYOUTS, FAMILY_MOTIFS, MAX_FAMILY_NAMES, type FamilyOptions, type FamilyResult } from "../familyDeco";
 
 const KEY = "cnc_craft_family";
@@ -131,7 +132,7 @@ export function openFamilyDialog(log: (s: string) => void, done: () => void) {
     return r;
   };
 
-  let last: FamilyResult | null = null, lastOpts = o, token = 0;
+  let last: FamilyResult | null = null, lastOpts = o, lastJob: { o: FamilyOptions; family: OrnamentText; names: OrnamentText[] } | null = null, token = 0;
   async function update() {
     const b = read(), my = ++token;
     ov.querySelectorAll<HTMLElement>(".fam-bar-only").forEach(el => { el.style.display = b.layout === "tree" ? "none" : ""; });
@@ -139,8 +140,9 @@ export function openFamilyDialog(log: (s: string) => void, done: () => void) {
     const list = nameList(b.names);
     const [family, names] = await Promise.all([trace(b.family, b), Promise.all(list.slice(0, MAX_FAMILY_NAMES).map(x => trace(x, b)))]);
     if (my !== token) return;
-    const r = familyDeco({ layout: b.layout, motif: b.motif, bar: b.bar, size: b.size, holeD: b.holeD, inner: b.inner } as FamilyOptions, family, names);
-    last = r; lastOpts = b;
+    const fo = { layout: b.layout, motif: b.motif, bar: b.bar, size: b.size, holeD: b.holeD, inner: b.inner } as FamilyOptions;
+    const r = familyDeco(fo, family, names);
+    last = r; lastOpts = b; lastJob = { o: fo, family, names };
     $<HTMLButtonElement>("fam-ok").disabled = !!r.error;
     const info = $<HTMLElement>("fam-info");
     if (r.error) { $<HTMLElement>("fam-svg").innerHTML = ""; info.textContent = t(r.error); return; }
@@ -165,6 +167,8 @@ export function openFamilyDialog(log: (s: string) => void, done: () => void) {
     await update();
     const r = last;
     if (!r || r.error) return;
+    // Rust baut dieselbe Deko im Hintergrund nach und vergleicht (familydeco.rs); eingefügt wird dieses Ergebnis
+    if (importInApp() && lastJob) checkImport("family_deco_check", { job: structuredClone(lastJob), want: structuredClone(r) }, null);
     const b = lastOpts;
     saveSettings(KEY, b);
     close();

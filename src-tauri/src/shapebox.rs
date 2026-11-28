@@ -136,8 +136,7 @@ fn own_shape(kind: &str) -> Result<Multi, String> {
     })
 }
 
-/// Rohform (beliebiger Maßstab). letter und custom kommen von außen
-#[cfg_attr(not(test), allow(dead_code))]
+/// Rohform (beliebiger Maßstab). letter und custom kommen von außen (die Familien-Deko braucht Fäustling, Socke, Schneemann)
 pub fn shape_outline(kind: &str, points: f64) -> Result<Multi, String> {
     Ok(match kind {
         "circle" => poly(&ellipse(0.0, 0.0, 1.0, 1.0, 0.0, 96)),

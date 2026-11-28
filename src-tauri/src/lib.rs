@@ -90,6 +90,7 @@ mod camfetch;
 mod lathesim;
 mod linkedcopies;
 mod rotary3d;
+mod familydeco;
 mod foldbox;
 mod geargen;
 mod joints;
@@ -1739,6 +1740,18 @@ fn shadow_box_check(job: shadowbox::Job, want: serde_json::Value) -> Result<serd
         .map_err(|_| "shadow box stopped".to_string())
 }
 
+/// FAMILIEN-DEKO (familydeco.rs): Einstellungen, fertig gelesene Namen und das Ergebnis des Fensters. Rust rechnet selbst
+/// und vergleicht (Punkt für Punkt, sonst Teile, Ringe, Flächen und Linien); Antwort null = gleich, sonst die Stelle.
+#[tauri::command(async)]
+fn family_deco_check(job: familydeco::Job, want: serde_json::Value) -> Result<serde_json::Value, String> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || familydeco::check(&job, &want))
+        .map_err(|e| e.to_string())?
+        .join()
+        .map_err(|_| "family decoration stopped".to_string())
+}
+
 /// FORMBOX (shapebox.rs): dieselben Einstellungen und dieselbe Form wie im Fenster und dessen Ergebnis. Rust rechnet
 /// selbst und vergleicht (Platten, Wände, Maße, Meldungen; locker, wo Sinus/Kosinus die Wandlinie verschieben);
 /// Antwort null = gleich, sonst die Stelle. Eingefügt wird weiter das Ergebnis des Fensters (shapeBoxGen.ts).
@@ -2042,6 +2055,7 @@ pub fn run() {
             shadow_box_check,
             shape_ops_check,
             shape_box_check,
+            family_deco_check,
             lathe_generate,
             gamepad_read,
             list_ports,
