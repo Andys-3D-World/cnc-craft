@@ -1140,6 +1140,10 @@ mod tests {
         println!("{} slot ornaments the same as slotOrnament.ts", cases.len());
     }
 
+    /// Zwei-Schicht-Anhänger, die nur locker gleich sind (siehe compare)
+    const LOOSE: [&str; 10] = ["two layers none", "two layers village", "two layers trees", "two layers halloween", "two layers engraved name", "two layers lines",
+        "two layers two lines", "frame only", "frame only single line", "two layers two lines without count"];
+
     #[test]
     fn same_ornaments_as_typescript() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures");
@@ -1152,14 +1156,18 @@ mod tests {
             let job: Job = serde_json::from_value(c["job"].clone()).unwrap();
             let got = ornament(&job.o, &job.text).unwrap_or_else(|e| json!({ "err": e }));
             let name = format!("{}", c["name"]);
-            if job.o.layers == Some(2.0) || job.o.layers == Some(3.0) {
+            // Punkt für Punkt – außer den gemessenen Fällen, deren Vereinfachung durch die letzte Stelle von Sinus/Kosinus
+            // andere Punkte behält (node und libm rechnen auf jedem Rechner gleich, die Liste bleibt stabil). Sonst
+            // verdeckte der lockere Vergleich echte Fehler.
+            if LOOSE.contains(&c["name"].as_str().unwrap_or("")) {
                 loose += 1;
+                assert!(exact_diff(&got, &c["want"], "").is_some(), "{name} is point for point now – take it off LOOSE");
             } else {
                 same(&got, &c["want"], &name);
             }
             assert_eq!(compare(&job.o, &got, &c["want"]), None, "{name}");
         }
-        assert!(loose >= 8);
-        println!("{} ornaments the same as ornament.ts ({loose} with two layers by parts, size and area)", cases.len());
+        assert_eq!(loose, LOOSE.len());
+        println!("{} ornaments the same as ornament.ts ({loose} with two layers only by parts, size and area)", cases.len());
     }
 }

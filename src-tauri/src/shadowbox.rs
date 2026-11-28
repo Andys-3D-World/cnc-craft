@@ -479,14 +479,14 @@ mod tests {
         flate2::read::GzDecoder::new(std::fs::File::open(dir.join("shadowbox-cases.json.gz")).unwrap()).read_to_string(&mut text).unwrap();
         let cases: Vec<Value> = serde_json::from_str(&text).unwrap();
         assert!(cases.len() >= 20);
-        let mut exact = 0;
         for c in &cases {
             let job: Job = serde_json::from_value(c["job"].clone()).unwrap();
             let got = shadow_box(&job.o, &job.text).unwrap_or_else(|e| json!({ "err": e }));
             let name = format!("{}", c["name"]);
-            exact += usize::from(exact_diff(&got, &c["want"], "").is_none());
+            // im Test alle Punkt für Punkt (der lockere Vergleich ist für das Fenster, dessen Sinus anders rechnen kann)
+            assert_eq!(exact_diff(&got, &c["want"], ""), None, "{name}");
             assert_eq!(compare(&got, &c["want"]), None, "{name}");
         }
-        println!("{} shadow boxes the same as shadowBox.ts ({exact} of them point for point)", cases.len());
+        println!("{} shadow boxes the same as shadowBox.ts, all point for point", cases.len());
     }
 }

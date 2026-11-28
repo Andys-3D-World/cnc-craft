@@ -392,19 +392,14 @@ mod tests {
         flate2::read::GzDecoder::new(std::fs::File::open(dir.join("lettertopper-cases.json.gz")).unwrap()).read_to_string(&mut text).unwrap();
         let cases: Vec<Value> = serde_json::from_str(&text).unwrap();
         assert!(cases.len() >= 25);
-        let (mut exact, mut loose) = (0, 0);
         for c in &cases {
             let job: Job = serde_json::from_value(c["job"].clone()).unwrap();
             let got = run(&job).unwrap_or_else(|e| json!({ "err": e }));
             let name = format!("{}", c["name"]);
-            if matches!(job.o.shape.as_str(), "oval" | "circle" | "heart") {
-                loose += 1;
-            } else {
-                exact += 1;
-                assert_eq!(exact_diff(&got, &c["want"], ""), None, "{name}");
-            }
+            // im Test alle Punkt für Punkt (der lockere Vergleich für runde Rahmen ist für das Fenster, dessen Sinus anders rechnen kann)
+            assert_eq!(exact_diff(&got, &c["want"], ""), None, "{name}");
             assert_eq!(compare(&job.o, &got, &c["want"]), None, "{name}");
         }
-        println!("{} letter toppers the same as letterTopper.ts ({exact} point for point, {loose} round ones by parts, size and area)", cases.len());
+        println!("{} letter toppers the same as letterTopper.ts, all point for point", cases.len());
     }
 }
