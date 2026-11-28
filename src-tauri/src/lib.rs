@@ -90,6 +90,7 @@ mod camfetch;
 mod lathesim;
 mod linkedcopies;
 mod rotary3d;
+mod polyclip;
 mod rotarysim;
 mod rotarystock;
 mod ruida;
@@ -1583,6 +1584,25 @@ fn lathe_sim_check(job: lathesim::Job) -> serde_json::Value {
     lathesim::run(&job)
 }
 
+/// POLYGONE VERKNÜPFEN (polyclip.rs): eine Stichprobe der Aufrufe von polygon-clipping als Rohdaten (polyClipRust.ts).
+/// Das Fenster vergleicht mit dem Ergebnis der Bibliothek (polyClipCheck.ts); die Generatoren rechnen weiter im Fenster.
+#[tauri::command]
+async fn polyclip_check(request: tauri::ipc::Request<'_>) -> Result<serde_json::Value, String> {
+    let tauri::ipc::InvokeBody::Raw(body) = request.body() else { return Err("expected the shapes as raw data".into()) };
+    let body = body.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        // eigener Faden mit großem Stapel: die Suche nach dem umschließenden Ring geht wie in JavaScript in die Tiefe
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn(move || polyclip::run_body(&body))
+            .map_err(|e| e.to_string())?
+            .join()
+            .map_err(|_| "polyclip stopped".to_string())?
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// MATERIALABTRAG LIVE (simcarve.rs): das gelesene Programm als Rohdaten (simCarveRust.ts). Das Fenster vergleicht die
 /// Zusammenfassung mit simCarve.ts (simulation.ts), wenn es von vorn bis zum Ende durchgerechnet hat.
 #[tauri::command]
@@ -1826,6 +1846,7 @@ pub fn run() {
             reimport_check,
             lathe_sim_check,
             live_carve_check,
+            polyclip_check,
             lathe_generate,
             gamepad_read,
             list_ports,
