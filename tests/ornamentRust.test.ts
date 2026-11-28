@@ -59,6 +59,9 @@ test("ornament: pinned result for Rust (ornament-cases.json.gz)", () => {
   add("frame only single line", { layers: 3 }, single);
   add("own shape", { customArea: [[rect(-30, 0, 30, 50)], [ring(0, 60, 15)]], shape: "ball" });
   add("small", { size: 8, holeD: 1 });
+  add("very small name", { textSize: 10 });
+  add("big hole in a small star", { shape: "star", size: 20, holeD: 8 });
+  add("two layers two lines without count", { layers: 2, inner: "cut" }, twoLines);
   assert.ok(cases.length >= 40);
   const out = JSON.stringify(cases) + "\n";
   if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(out, { level: 9 }));
