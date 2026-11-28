@@ -925,6 +925,75 @@ fn two_layers(o: &OrnamentOptions, text: &OrnamentText) -> Result<Value, String>
     Ok(v)
 }
 
+// ---------- 3D-Steckanhänger (slotOrnament.ts) ----------
+
+#[derive(Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SlotOptions {
+    pub shape: String,
+    pub size: f64,
+    pub points: f64,
+    pub t: f64,
+    pub clear: f64,
+    pub hanger: String,
+    pub hole_d: f64,
+    pub deco: String,
+    pub border: bool,
+}
+
+fn rect_area(x0: f64, y0: f64, x1: f64, y1: f64) -> Multi {
+    vec![vec![vec![[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]]]
+}
+
+/// zwei gleiche Teile, über Kreuz gesteckt: A mit Schlitz von oben, B von unten (mit Aufhänger)
+pub fn slot_ornament(o: &SlotOptions) -> Result<Value, String> {
+    let base = OrnamentOptions {
+        shape: o.shape.clone(),
+        size: mx(20.0, o.size),
+        points: o.points,
+        hanger: "none".into(),
+        hole_d: o.hole_d,
+        inner: "engrave".into(),
+        text_size: 100.0,
+        border: false,
+        deco: o.deco.clone(),
+        ..Default::default()
+    };
+    let plain = ornament_body(&base)?;
+    let with_hang = ornament_body(&OrnamentOptions { hanger: o.hanger.clone(), ..base.clone() })?;
+    let b = bounds(&plain.body);
+    let mid = (b.y0 + b.y1) / 2.0;
+    let slot_w = mx(0.5, o.t) + mx(0.0, o.clear);
+    let web = deco_size(&base).1;
+    let band = bx(-slot_w / 2.0 - web, b.y0 - 1000.0, slot_w / 2.0 + web, b.y1 + 1000.0);
+    let edge = web + if o.border { border_inset(&base) } else { 0.0 };
+    let hole = match with_hang.hole_at {
+        Some(at) if with_hang.hole_r != 0.0 && !with_hang.hole_r.is_nan() => Some((at, with_hang.hole_r)),
+        _ => None,
+    };
+    let motifs = decorate(&base, &with_hang.body, Some(band), edge, hole);
+    let cut_motifs = |m: Multi| -> Result<Multi, String> {
+        if motifs.is_empty() {
+            return Ok(m);
+        }
+        let mut g = vec![m];
+        g.extend(motifs.iter().cloned());
+        polyclip::run(Op::Difference, &g)
+    };
+    let a = cut_motifs(diff(plain.body.clone(), &rect_area(-slot_w / 2.0, mid, slot_w / 2.0, b.y1 + 5.0))?)?;
+    let bb = cut_motifs(diff(diff(with_hang.body.clone(), &with_hang.hole)?, &rect_area(-slot_w / 2.0, b.y0 - 5.0, slot_w / 2.0, mid))?)?;
+    let line = |piece: &Multi, body: &Multi| -> Result<Vec<ScoreLine>, String> {
+        if o.border {
+            Ok(clip_lines(&outline_lines(&inset_area(body, border_inset(&base))?), piece, 0.3))
+        } else {
+            Ok(Vec::new())
+        }
+    };
+    let (la, lb) = (line(&a, &plain.body)?, line(&bb, &with_hang.body)?);
+    let all = bounds(&with_hang.body);
+    Ok(json!({ "a": { "cut": a, "lines": la }, "b": { "cut": bb, "lines": lb }, "mid": mid, "slotW": slot_w, "w": all.x1 - all.x0, "h": all.y1 - all.y0 }))
+}
+
 /// Fläche einer Fläche-Liste (Außenringe minus Löcher)
 fn area_of(m: &Value) -> f64 {
     let mut a = 0.0;
@@ -1054,6 +1123,21 @@ mod tests {
             }
             _ => assert_eq!(a, b, "{at}"),
         }
+    }
+
+    #[test]
+    fn same_slot_ornaments_as_typescript() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures");
+        let mut text = String::new();
+        flate2::read::GzDecoder::new(std::fs::File::open(dir.join("slotornament-cases.json.gz")).unwrap()).read_to_string(&mut text).unwrap();
+        let cases: Vec<Value> = serde_json::from_str(&text).unwrap();
+        assert!(cases.len() >= 20);
+        for c in &cases {
+            let o: SlotOptions = serde_json::from_value(c["o"].clone()).unwrap();
+            let got = slot_ornament(&o).unwrap_or_else(|e| json!({ "err": e }));
+            same(&got, &c["want"], &format!("{}", c["name"]));
+        }
+        println!("{} slot ornaments the same as slotOrnament.ts", cases.len());
     }
 
     #[test]

@@ -10,6 +10,7 @@ import { MM_TO_PIXEL, newId, createPolyline } from "../shapeTransform";
 import { toShapes } from "./shapeOps";
 import { getLayers } from "../laserLayers";
 import { t } from "../i18n/i18n";
+import { checkImport, importInApp } from "../importers/importRust";
 import { bounds, type ScoreLine } from "../nameConnect";
 import { ORNAMENT_DECOS, type OrnamentDeco, type OrnamentHanger } from "../ornament";
 import { themeList, type Theme } from "../themes";
@@ -125,7 +126,10 @@ export function openSlotOrnamentDialog(log: (s: string) => void, done: () => voi
     const p = read();
     saveSettings(KEY, p);
     close();
-    place(slotOrnament(p));
+    const r = slotOrnament(p);
+    // Rust rechnet beide Teile im Hintergrund nach (ornament.rs); eingefügt wird, was hier gerechnet wurde
+    if (importInApp()) checkImport("slot_ornament_check", { o: p }, structuredClone(r));
+    place(r);
     log(t("so.done"));
     done();
   };

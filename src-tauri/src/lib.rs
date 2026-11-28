@@ -1662,6 +1662,18 @@ fn ornament_check(job: ornament::Job, want: serde_json::Value) -> Result<serde_j
         .map_err(|_| "ornament stopped".to_string())?
 }
 
+/// 3D-STECKANHÄNGER (slot_ornament in ornament.rs): beide Teile aus den Einstellungen des Fensters. Das Fenster
+/// vergleicht beim Einfügen (slotOrnamentGen.ts); eingefügt wird weiter sein Ergebnis.
+#[tauri::command(async)]
+fn slot_ornament_check(o: ornament::SlotOptions) -> Result<serde_json::Value, String> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || ornament::slot_ornament(&o).or_else(|e| Ok(serde_json::json!({ "err": e }))))
+        .map_err(|e| e.to_string())?
+        .join()
+        .map_err(|_| "slot ornament stopped".to_string())?
+}
+
 /// POLYGONE VERKNÜPFEN (polyclip.rs): eine Stichprobe der Aufrufe von polygon-clipping als Rohdaten (polyClipRust.ts).
 /// Das Fenster vergleicht mit dem Ergebnis der Bibliothek (polyClipCheck.ts); die Generatoren rechnen weiter im Fenster.
 #[tauri::command]
@@ -1931,6 +1943,7 @@ pub fn run() {
             divider_check,
             stencil_check,
             ornament_check,
+            slot_ornament_check,
             lathe_generate,
             gamepad_read,
             list_ports,
