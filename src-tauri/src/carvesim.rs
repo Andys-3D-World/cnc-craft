@@ -55,7 +55,7 @@ pub struct CarveResult {
 }
 
 /// Form der Schneide: Höhe über der Spitze im Abstand r von der Mitte (Unendlich = außerhalb)
-enum Profile {
+pub(crate) enum Profile {
     Flat { r: f64 },
     Ball { r: f64 },
     Bull { r: f64, cr: f64, flat: f64 },
@@ -81,7 +81,7 @@ fn taper_height(dia: f64, tip_dia: f64, angle: f64, r: f64) -> f64 {
     }
 }
 
-fn profile(tool: Option<&Tool>) -> Profile {
+pub(crate) fn profile(tool: Option<&Tool>) -> Profile {
     let pi = std::f64::consts::PI;
     let r = radius(tool);
     let kind = tool.and_then(|t| t.kind.as_deref()).unwrap_or("endmill");
@@ -108,7 +108,7 @@ fn profile(tool: Option<&Tool>) -> Profile {
 }
 
 impl Profile {
-    fn at(&self, d: f64) -> f64 {
+    pub(crate) fn at(&self, d: f64) -> f64 {
         let inf = f64::INFINITY;
         match *self {
             Profile::Flat { r } => {
@@ -187,7 +187,7 @@ fn exact_kernel(tool: Option<&Tool>, c: f64) -> Kernel {
 }
 
 /// Werkzeugwechsel-Zeile?  /^\s*M0?[016]\b/i  nach dem Entfernen geschlossener Klammern  /\([^)]*\)/g
-fn is_tool_change(line: &str, buf: &mut Vec<char>) -> bool {
+pub(crate) fn is_tool_change(line: &str, buf: &mut Vec<char>) -> bool {
     buf.clear();
     let chars: Vec<char> = line.chars().collect();
     let mut i = 0;

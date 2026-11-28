@@ -95,6 +95,7 @@ mod rotarystock;
 mod ruida;
 mod serial;
 mod shapes;
+mod simcarve;
 mod snapgeom;
 mod store;
 mod testcard;
@@ -1582,6 +1583,20 @@ fn lathe_sim_check(job: lathesim::Job) -> serde_json::Value {
     lathesim::run(&job)
 }
 
+/// MATERIALABTRAG LIVE (simcarve.rs): das gelesene Programm als Rohdaten (simCarveRust.ts). Das Fenster vergleicht die
+/// Zusammenfassung mit simCarve.ts (simulation.ts), wenn es von vorn bis zum Ende durchgerechnet hat.
+#[tauri::command]
+async fn live_carve_check(request: tauri::ipc::Request<'_>) -> Result<serde_json::Value, String> {
+    let tauri::ipc::InvokeBody::Raw(body) = request.body() else { return Err("expected the program as raw data".into()) };
+    let body = body.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let (head, p) = simcarve::split_body(&body)?;
+        Ok(simcarve::run(&head, &p))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// DREHBANK (lathe.rs): Bahnen und G-Code aus dem Auftrag des Fensters (latheRust.ts). Das Fenster vergleicht die Antwort
 /// mit dem Ergebnis aus turn.ts (checkPost in camPost.ts).
 #[tauri::command(async)]
@@ -1810,6 +1825,7 @@ pub fn run() {
             link_check,
             reimport_check,
             lathe_sim_check,
+            live_carve_check,
             lathe_generate,
             gamepad_read,
             list_ports,

@@ -1,0 +1,920 @@
+//! MATERIALABTRAG LIVE IN DER SIMULATION – Zwilling von `src/sim/simCarve.ts` (LiveCarve vorwärts bis zu einer Stelle,
+//! holderFor, toolSections, linePower, rasterMoves): Fräsen ins Höhenraster (genauer Abdruck, Kegel), Laser-Dosis,
+//! Plasma, Drehachse (rund, eckig mit Flächen, Kegel), Warnungen (Eilgang/Spindel aus im Material, Schaft, Halter).
+//!
+//! Gerechnet wird wie im Fenster in Stücken (300 Zellen je Stück); das Stück hängt nicht von der Zeit ab. Zwischenstände
+//! (16 Bit) braucht es hier nicht: verglichen wird nur, wenn das Fenster von vorn bis zum Ziel durchgerechnet hat.
+//! Nur Anzeige – nichts geht an die Maschine. Fälle: `tests/fixtures/simcarve-cases.json.gz`.
+
+use crate::carvesim::{is_tool_change, profile, Profile, Tool as CTool};
+use crate::gcodesim::{hypot2, hypot3, mn, mx};
+use crate::jsmath::{self, js_round};
+use crate::rotarystock::{cone_radius, corner_radius, faces, is_prism, perimeter, RotaryStock};
+use serde::{Deserialize, Deserializer};
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::f64::consts::PI;
+
+const MAX_CELLS: f64 = 3_000_000.0;
+const MAX_SIDE: f64 = 4096.0;
+const TOUCH: f64 = 0.05;
+const DOSE_MAX: f64 = 150.0;
+const PLASMA_CUT: f64 = 100.0;
+const PLASMA_HEAT: f64 = 0.6;
+const MOVE_RAPID: u8 = 0;
+const MOVE_CUT: u8 = 1;
+
+fn opt_num<'de, D: Deserializer<'de>>(d: D) -> Result<Option<f64>, D::Error> {
+    Ok(Option::<f64>::deserialize(d)?)
+}
+
+/// Fräser des Fensters (ToolGeom): Form und Maße für Schaft und Halter
+#[derive(Deserialize, Clone, Debug, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct ToolGeom {
+    #[serde(rename = "type", default)]
+    pub kind: Option<String>,
+    #[serde(default, deserialize_with = "opt_num")]
+    pub diameter: Option<f64>,
+    #[serde(default, deserialize_with = "opt_num")]
+    pub angle: Option<f64>,
+    #[serde(default, deserialize_with = "opt_num")]
+    pub tip_dia: Option<f64>,
+    #[serde(default, deserialize_with = "opt_num")]
+    pub corner_r: Option<f64>,
+    #[serde(default, deserialize_with = "opt_num")]
+    pub shank_dia: Option<f64>,
+    #[serde(default, deserialize_with = "opt_num")]
+    pub flute_len: Option<f64>,
+    #[serde(default, deserialize_with = "opt_num")]
+    pub length: Option<f64>,
+}
+impl ToolGeom {
+    fn ctool(&self) -> CTool {
+        CTool { kind: self.kind.clone(), diameter: self.diameter, angle: self.angle, tip_dia: self.tip_dia, corner_r: self.corner_r }
+    }
+}
+/// a || b (0, NaN und fehlend zählen als nicht angegeben)
+fn or(a: Option<f64>, b: f64) -> f64 {
+    a.filter(|v| *v != 0.0 && !v.is_nan()).unwrap_or(b)
+}
+fn prof(t: Option<&ToolGeom>) -> Profile {
+    let c = t.map(|t| t.ctool());
+    profile(c.as_ref())
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Holder {
+    pub r: f64,
+    pub shank_r: f64,
+    pub flute_len: f64,
+    pub stickout: f64,
+    pub holder_r: f64,
+}
+/// Fräser mit Schaft und Spannzange (holderFor)
+pub fn holder_for(t: Option<&ToolGeom>) -> Holder {
+    let r = mx(0.05, or(t.and_then(|t| t.diameter), 3.0) / 2.0);
+    let cone = prof(t).at(r);
+    let shank_r = mx(0.5, or(t.and_then(|t| t.shank_dia), or(t.and_then(|t| t.diameter), 3.0)) / 2.0);
+    let flute_len = mx(mx(0.5, or(t.and_then(|t| t.flute_len), 4.0 * r)), if cone.is_finite() { cone } else { 0.0 });
+    let length = mx(flute_len + 5.0, or(t.and_then(|t| t.length), 38.0));
+    let stickout = mx(flute_len + 3.0, length * 0.6);
+    let holder_r = if shank_r <= 3.6 { 9.5 } else if shank_r <= 5.1 { 14.0 } else { 17.5 };
+    Holder { r, shank_r, flute_len, stickout, holder_r }
+}
+
+/// Abschnitt (Werkzeug) je Zeile: nach jedem M0/M1/M6 kommt der nächste Fräser
+pub fn tool_sections(lines: &[String]) -> Vec<i32> {
+    let mut out = vec![0i32; lines.len() + 1];
+    let mut k = 0;
+    let mut buf = vec![];
+    for (i, l) in lines.iter().enumerate() {
+        out[i] = k;
+        if is_tool_change(l, &mut buf) {
+            k += 1;
+        }
+    }
+    out[lines.len()] = k;
+    out
+}
+
+/// Laserleistung je Zeile (S modal, 0…1); ohne S überall 1
+pub fn line_power(lines: &[String], s_max: f64) -> Vec<f32> {
+    let max = mx(1.0, s_max);
+    let mut s = -1.0;
+    lines
+        .iter()
+        .map(|l| {
+            // Kommentare weg: (…) geschlossen, ; bis zum Ende
+            let c: Vec<char> = l.chars().collect();
+            let mut t: Vec<char> = vec![];
+            let mut i = 0;
+            while i < c.len() {
+                if c[i] == '(' {
+                    if let Some(k) = c[i + 1..].iter().position(|&x| x == ')') {
+                        i += k + 2;
+                        continue;
+                    }
+                }
+                if c[i] == ';' {
+                    break;
+                }
+                t.push(c[i]);
+                i += 1;
+            }
+            if let Some(v) = s_word(&t) {
+                s = v;
+            }
+            (if s < 0.0 { 1.0 } else { mn(1.0, s / max) }) as f32
+        })
+        .collect()
+}
+/// /S\s*(\d*\.?\d+)/i: erste Stelle, an der es passt
+fn s_word(t: &[char]) -> Option<f64> {
+    for k in 0..t.len() {
+        if t[k] != 'S' && t[k] != 's' {
+            continue;
+        }
+        let mut i = k + 1;
+        while i < t.len() && crate::gcodesim::js_space(t[i]) {
+            i += 1;
+        }
+        let a0 = i;
+        while i < t.len() && t[i].is_ascii_digit() {
+            i += 1;
+        }
+        let a = &t[a0..i];
+        if i < t.len() && t[i] == '.' && i + 1 < t.len() && t[i + 1].is_ascii_digit() {
+            let mut j = i + 1;
+            while j < t.len() && t[j].is_ascii_digit() {
+                j += 1;
+            }
+            let txt: String = t[a0..j].iter().collect();
+            return crate::importdxf::parse_float(&txt).into();
+        }
+        if !a.is_empty() {
+            let txt: String = a.iter().collect();
+            return Some(crate::importdxf::parse_float(&txt));
+        }
+    }
+    None
+}
+
+// ---------------------------------------------------------------------
+// Zellen um den Fräser
+// ---------------------------------------------------------------------
+
+struct Kernel {
+    di: Vec<i32>,
+    dj: Vec<i32>,
+    dz: Vec<f32>,
+    dist: Vec<f32>,
+    r: f64,
+}
+/// kernel() in carveSim.ts: Zellen bis Radius + halbe Zelle, nach Abstand sortiert, mit Höhe der Schneide
+fn kernel(t: Option<&ToolGeom>, c: f64) -> Kernel {
+    let r = mx(0.05, t.and_then(|t| t.diameter).unwrap_or(3.0) / 2.0);
+    let f = prof(t);
+    let n = (r / c).ceil();
+    let n = if n.is_finite() { n as i64 } else { 0 };
+    let mut list: Vec<(i32, i32, f64, f64)> = vec![];
+    for j in -n..=n {
+        for i in -n..=n {
+            let d = hypot2(i as f64, j as f64) * c;
+            if d <= r + c * 0.5 {
+                list.push((i as i32, j as i32, f.at(mn(d, r)), d));
+            }
+        }
+    }
+    list.sort_by(|a, b| a.3.partial_cmp(&b.3).unwrap_or(std::cmp::Ordering::Equal));
+    Kernel { di: list.iter().map(|q| q.0).collect(), dj: list.iter().map(|q| q.1).collect(), dz: list.iter().map(|q| q.2 as f32).collect(), dist: list.iter().map(|q| q.3 as f32).collect(), r }
+}
+fn endmill(d: f64) -> ToolGeom {
+    ToolGeom { kind: Some("endmill".into()), diameter: Some(d), ..Default::default() }
+}
+/// exactKernel(): etwas größer als der Fräser (die Mitte liegt nicht auf einer Zellmitte), R = echter Radius
+fn exact_kernel(t: Option<&ToolGeom>, c: f64) -> Kernel {
+    let dia = t.and_then(|t| t.diameter).unwrap_or(3.0);
+    let mut k = kernel(Some(&endmill(dia + 2.0 * c)), c);
+    k.r = mx(0.05, dia / 2.0);
+    k
+}
+
+// ---------------------------------------------------------------------
+// Programm und Auftrag
+// ---------------------------------------------------------------------
+
+pub struct Prog {
+    pub n: usize,
+    pub x0: Vec<f32>,
+    pub y0: Vec<f32>,
+    pub z0: Vec<f32>,
+    pub x1: Vec<f32>,
+    pub y1: Vec<f32>,
+    pub z1: Vec<f32>,
+    pub kind: Vec<u8>,
+    pub line: Vec<u32>,
+    pub dur: Vec<f32>,
+    pub dur_plain: Option<Vec<f32>>,
+    pub lines: Vec<String>,
+    pub rotary: Option<Rot>,
+}
+pub struct Rot {
+    pub r: f64,
+    pub along_y: bool,
+    pub stock: RotaryStock,
+    /// nicht rund: Bewegungen schon im Raster-System, Fläche je Bewegung (eckig)
+    pub raster: Option<[Vec<f32>; 6]>,
+    pub face: Option<Vec<i16>>,
+}
+
+#[derive(Deserialize, Clone, Debug, Default)]
+pub struct PlateStock {
+    #[serde(default)]
+    pub x: Option<f64>,
+    #[serde(default)]
+    pub y: Option<f64>,
+    pub w: f64,
+    pub h: f64,
+}
+
+#[derive(Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Opts {
+    #[serde(default)]
+    pub kind: Option<String>,
+    #[serde(default)]
+    pub tools: Vec<Option<ToolGeom>>,
+    pub thickness: f64,
+    #[serde(default)]
+    pub s_max: Option<f64>,
+    #[serde(default)]
+    pub beam: Option<f64>,
+    #[serde(default)]
+    pub kerf: Option<f64>,
+    #[serde(default)]
+    pub stock: Option<PlateStock>,
+}
+
+struct Moves {
+    x0: Vec<f32>,
+    y0: Vec<f32>,
+    z0: Vec<f32>,
+    x1: Vec<f32>,
+    y1: Vec<f32>,
+    z1: Vec<f32>,
+}
+
+/// Bewegungen im Raster-System (rasterMoves)
+fn raster_moves(p: &Prog) -> Moves {
+    let Some(rot) = &p.rotary else {
+        return Moves { x0: p.x0.clone(), y0: p.y0.clone(), z0: p.z0.clone(), x1: p.x1.clone(), y1: p.y1.clone(), z1: p.z1.clone() };
+    };
+    if let Some(q) = &rot.raster {
+        return Moves { x0: q[0].clone(), y0: q[1].clone(), z0: q[2].clone(), x1: q[3].clone(), y1: q[4].clone(), z1: q[5].clone() };
+    }
+    let (r, ay, n) = (rot.r, rot.along_y, p.n);
+    let mut mv = Moves { x0: vec![0.0; n], y0: vec![0.0; n], z0: vec![0.0; n], x1: vec![0.0; n], y1: vec![0.0; n], z1: vec![0.0; n] };
+    let pp = PI * r;
+    for m in 0..n {
+        for end in [false, true] {
+            let (x, y, z) = if end { (p.x1[m] as f64, p.y1[m] as f64, p.z1[m] as f64) } else { (p.x0[m] as f64, p.y0[m] as f64, p.z0[m] as f64) };
+            let (along, q) = if ay { (y, -x) } else { (x, y) };
+            let v = jsmath::atan2(q, z + r) * r;
+            let d = hypot2(q, z + r) - r;
+            if end {
+                let mut w = v;
+                while w - mv.y0[m] as f64 > pp {
+                    w -= 2.0 * pp;
+                }
+                while w - (mv.y0[m] as f64) < -pp {
+                    w += 2.0 * pp;
+                }
+                mv.x1[m] = along as f32;
+                mv.y1[m] = w as f32;
+                mv.z1[m] = d as f32;
+            } else {
+                mv.x0[m] = along as f32;
+                mv.y0[m] = v as f32;
+                mv.z0[m] = d as f32;
+            }
+        }
+    }
+    mv
+}
+
+#[derive(PartialEq, Clone, Copy)]
+enum Kind {
+    Mill,
+    Laser,
+    Plasma,
+}
+
+pub struct Live<'a> {
+    p: &'a Prog,
+    g: Moves,
+    kind: Kind,
+    pub nx: usize,
+    pub ny: usize,
+    pub x0: f64,
+    pub y0: f64,
+    pub cell: f64,
+    pub t: f64,
+    pub cut_dose: f64,
+    pub h: Vec<f32>,
+    pub warnings: Vec<(f64, &'static str)>,
+    warned: Vec<String>,
+    tools: Vec<Option<ToolGeom>>,
+    sect: Vec<i32>,
+    spot: f64,
+    pow: Option<Vec<f32>>,
+    pub touched: Option<Vec<i32>>,
+    kernels: HashMap<usize, Kernel>,
+    discs: HashMap<i64, Kernel>,
+    holders: HashMap<usize, Holder>,
+    cyl: bool,
+    face_of: Option<Vec<i16>>,
+    face_rows: Vec<(f64, f64)>,
+    j_lo: f64,
+    j_hi: f64,
+    cone: Option<RotaryStock>,
+    at: (usize, f64),
+}
+
+fn before(a: (usize, f64), b: (usize, f64)) -> bool {
+    a.0 < b.0 || (a.0 == b.0 && a.1 < b.1 - 1e-9)
+}
+
+impl<'a> Live<'a> {
+    /// LiveCarve.create: None = nichts zu fräsen
+    pub fn create(p: &'a Prog, o: &Opts) -> Option<Live<'a>> {
+        let kind = match o.kind.as_deref() {
+            Some("laser") => Kind::Laser,
+            Some("plasma") => Kind::Plasma,
+            _ => Kind::Mill,
+        };
+        let sect = tool_sections(&p.lines);
+        let tools: Vec<Option<ToolGeom>> = if o.tools.is_empty() { vec![None] } else { o.tools.clone() };
+        let tool_idx = |m: usize| -> usize {
+            let s = sect.get(p.line[m] as usize).copied().unwrap_or(0) as usize;
+            s.min(tools.len() - 1)
+        };
+        let spot = if kind == Kind::Laser { mx(0.02, o.beam.unwrap_or(0.15) / 2.0) } else { mx(0.1, o.kerf.unwrap_or(1.5) / 2.0) };
+        let g = raster_moves(p);
+        let (mut x0, mut y0, mut x1, mut y1) = (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
+        for m in 0..p.n {
+            let skip = if kind == Kind::Mill { mn(g.z0[m] as f64, g.z1[m] as f64) >= 0.0 } else { p.kind[m] != MOVE_CUT };
+            if skip {
+                continue;
+            }
+            let r = if kind == Kind::Mill { mx(0.05, or(tools[tool_idx(m)].as_ref().and_then(|t| t.diameter), 3.0) / 2.0) } else { spot * if kind == Kind::Plasma { 2.0 } else { 1.0 } };
+            let (a, b, c, d) = (g.x0[m] as f64, g.x1[m] as f64, g.y0[m] as f64, g.y1[m] as f64);
+            x0 = mn(mn(x0, a - r), b - r);
+            x1 = mx(mx(x1, a + r), b + r);
+            y0 = mn(mn(y0, c - r), d - r);
+            y1 = mx(mx(y1, c + r), d + r);
+        }
+        if !(x1 > x0) {
+            return None;
+        }
+        let margin = mx(4.0, 0.06 * mx(x1 - x0, y1 - y0));
+        let mut a = (x0 - margin, y0 - margin, x1 + margin, y1 + margin);
+        if let Some(rot) = &p.rotary {
+            let st = &rot.stock;
+            let pp = perimeter(st);
+            a = if is_prism(st) { (a.0, 0.0, a.2, pp) } else { (a.0, -pp / 2.0, a.2, pp / 2.0) };
+            if st.shape == "cone" {
+                a.0 = mn(a.0, 0.0);
+                a.2 = mx(a.2, st.cone_len);
+            }
+        }
+        let plate = if p.rotary.is_some() { None } else { o.stock.as_ref() };
+        if let Some(s) = plate {
+            if s.w > 0.0 && s.h > 0.0 {
+                let (sx, sy) = (s.x.unwrap_or(0.0), s.y.unwrap_or(0.0));
+                let (sx1, sy1) = (sx + s.w, sy + s.h);
+                if s.w * s.h <= 4.0 * (a.2 - a.0) * (a.3 - a.1) {
+                    a = (mn(sx, x0), mn(sy, y0), mx(sx1, x1), mx(sy1, y1));
+                } else {
+                    let c = (mx(a.0, mn(sx, x0)), mx(a.1, mn(sy, y0)), mn(a.2, mx(sx1, x1)), mn(a.3, mx(sy1, y1)));
+                    if c.2 > c.0 && c.3 > c.1 {
+                        a = c;
+                    }
+                }
+            }
+        }
+        // Konstruktor
+        let (w, hh) = (a.2 - a.0, a.3 - a.1);
+        let r_min = if kind == Kind::Mill { tools.iter().map(|x| mx(0.05, or(x.as_ref().and_then(|t| t.diameter), 3.0) / 2.0)).fold(f64::INFINITY, mn) } else { 0.1 };
+        let mut c = mx(mn(0.08, mx(0.03, r_min / 4.0)), ((w * hh) / MAX_CELLS).sqrt());
+        c = mx(mx(c, w / MAX_SIDE), hh / MAX_SIDE);
+        if p.rotary.is_some() {
+            c = hh / mx(8.0, js_round(hh / c));
+        }
+        let nx = mx(2.0, (w / c).ceil()) as usize;
+        let ny = mx(2.0, if p.rotary.is_some() { js_round(hh / c) } else { (hh / c).ceil() }) as usize;
+        let rot = p.rotary.as_ref();
+        let t = if rot.is_some() && kind == Kind::Mill { corner_radius(&rot.unwrap().stock) } else { mx(0.2, mn(160.0, o.thickness)) };
+        let face_of = rot.and_then(|r| r.face.clone());
+        let face_rows: Vec<(f64, f64)> = match (rot, &face_of) {
+            (Some(r), Some(_)) => faces(&r.stock).iter().map(|f| ((f.start / c).floor(), (f.end / c).ceil())).collect(),
+            _ => vec![],
+        };
+        let cone = rot.filter(|r| r.stock.shape == "cone").map(|r| r.stock.clone());
+        Some(Live {
+            p,
+            g,
+            kind,
+            nx,
+            ny,
+            x0: a.0,
+            y0: a.1,
+            cell: c,
+            t,
+            cut_dose: 0.5 * mx(0.2, o.thickness),
+            h: vec![0.0; nx * ny],
+            warnings: vec![],
+            warned: vec![],
+            tools,
+            sect,
+            spot,
+            pow: if kind == Kind::Laser { Some(line_power(&p.lines, o.s_max.unwrap_or(1000.0))) } else { None },
+            touched: if kind == Kind::Mill { None } else { Some(vec![-1; nx * ny]) },
+            kernels: HashMap::new(),
+            discs: HashMap::new(),
+            holders: HashMap::new(),
+            cyl: p.rotary.is_some(),
+            face_of,
+            face_rows,
+            j_lo: 0.0,
+            j_hi: f64::INFINITY,
+            cone,
+            at: (0, 0.0),
+        })
+    }
+
+    fn tool_idx(&self, m: usize) -> usize {
+        let p = self.p;
+        if p.n == 0 {
+            return 0;
+        }
+        let line = p.line[m.min(p.n - 1)] as usize;
+        (self.sect.get(line).copied().unwrap_or(0) as usize).min(self.tools.len() - 1)
+    }
+
+    /// vorwärts bis Bewegung i zum Anteil u (i = n: alles)
+    pub fn run_to(&mut self, i: usize, u: f64) {
+        let n = self.p.n;
+        let target = (i.min(n), if i >= n { 0.0 } else { mx(0.0, mn(1.0, u)) });
+        while before(self.at, target) {
+            let m = self.at.0;
+            if m >= n {
+                break;
+            }
+            let ub = if m == target.0 { target.1 } else { 1.0 };
+            let g = &self.g;
+            let len = hypot3((g.x1[m] - g.x0[m]) as f64, (g.y1[m] - g.y0[m]) as f64, (g.z1[m] - g.z0[m]) as f64);
+            let piece = if len > 1e-9 { (300.0 * mx(self.cell, 0.05)) / len } else { 1.0 };
+            let ue = mn(ub, self.at.1 + piece);
+            self.carve_span(m, self.at.1, ue);
+            self.at = if ue >= 1.0 - 1e-9 { (m + 1, 0.0) } else { (m, ue) };
+        }
+    }
+
+    fn carve_span(&mut self, m: usize, ua: f64, ub: f64) -> bool {
+        if self.kind != Kind::Mill {
+            return self.burn_span(m, ua, ub);
+        }
+        let g = &self.g;
+        let (ax, ay, az) = (g.x0[m] as f64, g.y0[m] as f64, g.z0[m] as f64);
+        let (dx, dy, dz) = (g.x1[m] as f64 - ax, g.y1[m] as f64 - ay, g.z1[m] as f64 - az);
+        let (za, zb) = (az + dz * ua, az + dz * ub);
+        if mn(za, zb) >= (if self.cone.is_some() { 50.0 } else { 0.0 }) || ub <= ua {
+            return false;
+        }
+        let ti = self.tool_idx(m);
+        let c = self.cell;
+        if !self.kernels.contains_key(&ti) {
+            let tl = self.tools[ti].as_ref();
+            let k = if self.cone.is_some() { kernel(tl, c) } else { exact_kernel(tl, c) };
+            self.kernels.insert(ti, k);
+        }
+        let f = prof(self.tools[ti].as_ref());
+        let kr = self.kernels[&ti].r;
+        let zmin = mn(za, zb);
+        let mut reach = kr;
+        if f.at(kr) > -zmin {
+            let (mut lo, mut hi) = (0.0, kr);
+            for _ in 0..20 {
+                let mid = (lo + hi) / 2.0;
+                if f.at(mid) <= -zmin {
+                    lo = mid;
+                } else {
+                    hi = mid;
+                }
+            }
+            reach = lo + c;
+        }
+        let len = hypot3(dx, dy, dz) * (ub - ua);
+        let step = mx(c * 0.7, mn(reach / 4.0, c * 3.0));
+        let n = mx(1.0, (len / step).ceil());
+        let hd = *self.holders.entry(ti).or_insert_with(|| holder_for(self.tools[ti].as_ref()));
+        let mk = self.p.kind[m];
+        if let Some(fo) = &self.face_of {
+            let fk = fo[m];
+            if fk < 0 {
+                return false;
+            }
+            let (a, b) = self.face_rows[fk as usize];
+            self.j_lo = a;
+            self.j_hi = b;
+        }
+        let (mut removed, mut shank, mut holder) = (0.0f64, false, false);
+        let mut s = 0.0;
+        while s <= n {
+            let u = ua + ((ub - ua) * s) / n;
+            let z = az + dz * u;
+            let (x, y) = (ax + dx * u, ay + dy * u);
+            s += 1.0;
+            let lim = match &self.cone {
+                Some(cn) => (cn.d1 - cn.d0).abs() / 2.0 / cn.cone_len * kr,
+                None => 0.0,
+            };
+            if z >= lim {
+                continue;
+            }
+            removed = mx(removed, self.stamp(ti, &f, x, y, z, reach));
+            if !shank && z + hd.flute_len < -TOUCH && hd.shank_r > reach && self.touches(hd.shank_r, x, y, z + hd.flute_len) {
+                shank = true;
+            }
+            if !holder && z + hd.stickout < -TOUCH && self.touches(hd.holder_r, x, y, z + hd.stickout) {
+                holder = true;
+            }
+        }
+        let line = self.p.line[m] as f64;
+        if removed > TOUCH && mk != MOVE_CUT {
+            self.warn(line, if mk == MOVE_RAPID { "rapid" } else { "spindleOff" });
+        }
+        if shank {
+            self.warn(line, "shank");
+        }
+        if holder {
+            self.warn(line, "holder");
+        }
+        removed > 0.0
+    }
+
+    fn stamp(&mut self, ti: usize, f: &Profile, x: f64, y: f64, z: f64, reach: f64) -> f64 {
+        let (nx, ny, x0, y0, c) = (self.nx as i64, self.ny as i64, self.x0, self.y0, self.cell);
+        let ci = ((x - x0) / c).floor() as i64;
+        let cj0f = ((y - y0) / c).floor();
+        let cj0 = cj0f as i64;
+        let r = (reach / c).ceil() as i64 + 1;
+        let wrap = self.cyl;
+        let cj = if wrap { ((cj0 % ny) + ny) % ny } else { cj0 };
+        if ci + r < 0 || ci - r >= nx || (!wrap && (cj + r < 0 || cj - r >= ny)) {
+            return 0.0;
+        }
+        let k = &self.kernels[&ti];
+        let floor = -self.t - 1.0;
+        let mut most = 0.0;
+        if let Some(cone) = &self.cone {
+            let rr = cone_radius(cone, x);
+            let k_y = (perimeter(cone) / (2.0 * PI)) / rr;
+            let inside = x > 0.0 && x < cone.cone_len;
+            let slope = if inside { (cone.d1 - cone.d0) / 2.0 / cone.cone_len } else { 0.0 };
+            for q in 0..k.di.len() {
+                if k.dist[q] as f64 > reach {
+                    break;
+                }
+                let i = ci + k.di[q] as i64;
+                if i < 0 || i >= nx {
+                    continue;
+                }
+                let v = mx(floor, z + k.dz[q] as f64 - slope * k.di[q] as f64 * c);
+                let ja = ((k.dj[q] as f64 - 0.5) * k_y).ceil() as i64;
+                let jb = ((k.dj[q] as f64 + 0.5) * k_y).ceil() as i64 - 1;
+                let mut jj = ja;
+                while jj <= jb {
+                    let j = ((cj + jj) % ny + ny) % ny;
+                    let id = (j * nx + i) as usize;
+                    let d = self.h[id] as f64 - v;
+                    if d > 0.0 {
+                        self.h[id] = v as f32;
+                        if d > most {
+                            most = d;
+                        }
+                    }
+                    jj += 1;
+                }
+            }
+            return most;
+        }
+        let fx = (x - x0) / c - ((x - x0) / c).floor() - 0.5;
+        let fy = (y - y0) / c - cj0f - 0.5;
+        let limit = reach + c;
+        for q in 0..k.di.len() {
+            if k.dist[q] as f64 > limit {
+                break;
+            }
+            let i = ci + k.di[q] as i64;
+            let mut j = cj + k.dj[q] as i64;
+            if wrap {
+                j = if j < 0 { j + ny } else if j >= ny { j - ny } else { j };
+            }
+            if i < 0 || j < 0 || i >= nx || j >= ny {
+                continue;
+            }
+            if (j as f64) < self.j_lo || (j as f64) >= self.j_hi {
+                continue;
+            }
+            let (ex, ey) = (k.di[q] as f64 - fx, k.dj[q] as f64 - fy);
+            let r2 = (ex * ex + ey * ey).sqrt() * c;
+            if r2 > reach {
+                continue;
+            }
+            let v = mx(floor, z + f.at(r2));
+            let id = (j * nx + i) as usize;
+            let d = self.h[id] as f64 - v;
+            if d > 0.0 {
+                self.h[id] = v as f32;
+                if d > most {
+                    most = d;
+                }
+            }
+        }
+        most
+    }
+
+    fn burn_span(&mut self, m: usize, ua: f64, ub: f64) -> bool {
+        let p = self.p;
+        if p.kind[m] != MOVE_CUT || ub <= ua {
+            return false;
+        }
+        let g = &self.g;
+        let (ax, ay) = (g.x0[m] as f64, g.y0[m] as f64);
+        let (dx, dy) = (g.x1[m] as f64 - ax, g.y1[m] as f64 - ay);
+        let dzz = g.z1[m] as f64 - g.z0[m] as f64;
+        let c = self.cell;
+        let plasma = self.kind == Kind::Plasma;
+        let mut dose = PLASMA_CUT;
+        if !plasma {
+            let len3 = hypot3(dx, dy, dzz);
+            let d = p.dur_plain.as_ref().unwrap_or(&p.dur)[m] as f64;
+            let feed = if d > 1e-9 { mx(10.0, (len3 / d) * 60.0) } else { 1000.0 };
+            let pw = self.pow.as_ref().map_or(1.0, |pw| pw.get(p.line[m] as usize).map_or(f64::NAN, |v| *v as f64));
+            dose = pw * (1000.0 / feed);
+            if len3 < 1e-6 {
+                dose = pw * mx(0.2, d) * 5.0;
+            }
+            if dose <= 0.0 {
+                return false;
+            }
+        }
+        let outer = if plasma { self.spot * 2.0 } else { self.spot };
+        let reach = mx(outer, c * 0.55);
+        let key = -js_round(reach * 1000.0) as i64 - 1;
+        self.discs.entry(key).or_insert_with(|| kernel(Some(&endmill(2.0 * mx(0.005, reach - c * 0.5))), c));
+        let inner = mx(self.spot, c * 0.55);
+        let len = hypot2(dx, dy) * (ub - ua);
+        let n = mx(1.0, (len / mx(c * 0.6, mn(reach, c * 2.0))).ceil());
+        let (nx, ny, x0, y0, wrap) = (self.nx as i64, self.ny as i64, self.x0, self.y0, self.cyl);
+        let k = &self.discs[&key];
+        let touched = self.touched.as_mut().unwrap();
+        let mut any = false;
+        let mut s = 0.0;
+        while s <= n {
+            let u = ua + ((ub - ua) * s) / n;
+            s += 1.0;
+            let ci = ((ax + dx * u - x0) / c).floor() as i64;
+            let cj0 = ((ay + dy * u - y0) / c).floor() as i64;
+            let cj = if wrap { ((cj0 % ny) + ny) % ny } else { cj0 };
+            let mut hit = false;
+            for q in 0..k.di.len() {
+                let i = ci + k.di[q] as i64;
+                let mut j = cj + k.dj[q] as i64;
+                if wrap {
+                    j = if j < 0 { j + ny } else if j >= ny { j - ny } else { j };
+                }
+                if i < 0 || j < 0 || i >= nx || j >= ny {
+                    continue;
+                }
+                let id = (j * nx + i) as usize;
+                if plasma {
+                    let v = if k.dist[q] as f64 <= inner { PLASMA_CUT } else { PLASMA_HEAT };
+                    if (self.h[id] as f64) < v {
+                        self.h[id] = v as f32;
+                        hit = true;
+                    }
+                } else if touched[id] != m as i32 {
+                    touched[id] = m as i32;
+                    self.h[id] = mn(DOSE_MAX, self.h[id] as f64 + dose) as f32;
+                    hit = true;
+                }
+            }
+            if hit {
+                any = true;
+            }
+        }
+        any
+    }
+
+    fn touches(&mut self, r: f64, x: f64, y: f64, z: f64) -> bool {
+        let key = js_round(r * 100.0) as i64;
+        let c = self.cell;
+        self.discs.entry(key).or_insert_with(|| kernel(Some(&endmill(2.0 * r)), c));
+        let d = &self.discs[&key];
+        let (nx, ny, x0, y0) = (self.nx as i64, self.ny as i64, self.x0, self.y0);
+        let ci = ((x - x0) / c).floor() as i64;
+        let cj0 = ((y - y0) / c).floor() as i64;
+        let cj = if self.cyl { ((cj0 % ny) + ny) % ny } else { cj0 };
+        let lim = z + TOUCH;
+        for q in 0..d.di.len() {
+            let i = ci + d.di[q] as i64;
+            let mut j = cj + d.dj[q] as i64;
+            if self.cyl {
+                j = if j < 0 { j + ny } else if j >= ny { j - ny } else { j };
+            }
+            if i < 0 || j < 0 || i >= nx || j >= ny {
+                continue;
+            }
+            if (j as f64) < self.j_lo || (j as f64) >= self.j_hi {
+                continue;
+            }
+            if self.h[(j * nx + i) as usize] as f64 > lim {
+                return true;
+            }
+        }
+        false
+    }
+
+    fn warn(&mut self, line: f64, kind: &'static str) {
+        let key = format!("{line}:{kind}");
+        if self.warned.contains(&key) {
+            return;
+        }
+        self.warned.push(key);
+        let mut k = self.warnings.len();
+        while k > 0 && self.warnings[k - 1].0 > line {
+            k -= 1;
+        }
+        self.warnings.insert(k, (line, kind));
+    }
+}
+
+// ---------------------------------------------------------------------
+// Rohdaten und Zusammenfassung
+// ---------------------------------------------------------------------
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Head {
+    pub o: Opts,
+    pub n: usize,
+    pub lines: Vec<String>,
+    #[serde(default)]
+    pub has_plain: bool,
+    #[serde(default)]
+    pub rotary: Option<RotHead>,
+    /// Ziel: Bewegung und Anteil (n = alles)
+    pub target: (usize, f64),
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RotHead {
+    #[serde(rename = "R")]
+    pub r: f64,
+    #[serde(default)]
+    pub along: Option<String>,
+    pub stock: RotaryStock,
+    #[serde(default)]
+    pub raster: bool,
+    #[serde(default)]
+    pub face: bool,
+}
+
+/// Rohdaten: 4 Byte Länge, Kopf (JSON), dann f32: x0 y0 z0 x1 y1 z1 type line dur [durPlain] [raster x0…z1] [face]
+pub fn split_body(body: &[u8]) -> Result<(Head, Prog), String> {
+    let hl = u32::from_le_bytes(body.get(..4).ok_or("short body")?.try_into().map_err(|_| "short body")?) as usize;
+    let head: Head = serde_json::from_slice(body.get(4..4 + hl).ok_or("short body")?).map_err(|e| e.to_string())?;
+    let n = head.n;
+    let (raster, face) = head.rotary.as_ref().map_or((false, false), |r| (r.raster, r.face));
+    let lists = 9 + usize::from(head.has_plain) + if raster { 6 } else { 0 } + usize::from(face);
+    let need = 4 + hl + n.checked_mul(lists * 4).ok_or("too big")?;
+    if body.len() != need {
+        return Err(format!("expected {need} bytes, got {}", body.len()));
+    }
+    let mut at = 4 + hl;
+    let mut f32s = || {
+        let v: Vec<f32> = body[at..at + n * 4].chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
+        at += n * 4;
+        v
+    };
+    let (x0, y0, z0, x1, y1, z1) = (f32s(), f32s(), f32s(), f32s(), f32s(), f32s());
+    let kind: Vec<u8> = f32s().into_iter().map(|v| v as u8).collect();
+    let line: Vec<u32> = f32s().into_iter().map(|v| v as u32).collect();
+    let dur = f32s();
+    let dur_plain = if head.has_plain { Some(f32s()) } else { None };
+    let rast = if raster { Some([f32s(), f32s(), f32s(), f32s(), f32s(), f32s()]) } else { None };
+    let fc = if face { Some(f32s().into_iter().map(|v| v as i16).collect()) } else { None };
+    let rotary = head.rotary.as_ref().map(|r| Rot { r: r.r, along_y: r.along.as_deref() == Some("y"), stock: r.stock.clone(), raster: rast, face: fc });
+    let lines = head.lines.clone();
+    Ok((head, Prog { n, x0, y0, z0, x1, y1, z1, kind, line, dur, dur_plain, lines, rotary }))
+}
+
+fn fnv(bytes: impl Iterator<Item = u8>) -> u64 {
+    let mut h: u32 = 0x811c9dc5;
+    for b in bytes {
+        h = (h ^ b as u32).wrapping_mul(0x01000193);
+    }
+    h as u64
+}
+
+/// Zusammenfassung wie liveCarveSummary in src/sim/simCarveRust.ts
+pub fn run(head: &Head, p: &Prog) -> Value {
+    let Some(mut live) = Live::create(p, &head.o) else { return Value::Null };
+    live.run_to(head.target.0, head.target.1);
+    json!({
+        "nx": live.nx, "ny": live.ny, "x0": live.x0, "y0": live.y0, "cell": live.cell, "T": live.t, "cutDose": live.cut_dose,
+        "h": fnv(live.h.iter().flat_map(|v| (v + 0.0).to_bits().to_le_bytes())),
+        "touched": live.touched.as_ref().map(|t| fnv(t.iter().flat_map(|v| v.to_le_bytes()))),
+        "warnings": live.warnings.iter().map(|(l, k)| json!({ "line": l, "kind": k })).collect::<Vec<_>>(),
+        "holders": live.tools.iter().map(|t| holder_json(t.as_ref())).collect::<Vec<_>>(),
+    })
+}
+
+/// holderFor als JSON
+pub fn holder_json(t: Option<&ToolGeom>) -> Value {
+    let h = holder_for(t);
+    json!({ "R": h.r, "shankR": h.shank_r, "fluteLen": h.flute_len, "stickout": h.stickout, "holderR": h.holder_r })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::Read;
+
+    fn b64(s: &str) -> Vec<u8> {
+        let val = |c: u8| match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'+' => 62,
+            _ => 63,
+        } as u32;
+        let chars: Vec<u8> = s.bytes().filter(|&c| c != b'=').collect();
+        let mut out = vec![];
+        for ch in chars.chunks(4) {
+            let n = ch.iter().enumerate().fold(0u32, |a, (i, &c)| a | (val(c) << (18 - 6 * i)));
+            out.push((n >> 16) as u8);
+            if ch.len() > 2 {
+                out.push((n >> 8) as u8);
+            }
+            if ch.len() > 3 {
+                out.push(n as u8);
+            }
+        }
+        out
+    }
+    /// Zahlen auf 1e-9, der Rest genau
+    fn same(a: &Value, b: &Value, at: &str) {
+        match (a, b) {
+            (Value::Number(x), Value::Number(y)) => {
+                let (x, y) = (x.as_f64().unwrap(), y.as_f64().unwrap());
+                assert!((x - y).abs() <= 1e-9 * (1.0 + x.abs()), "{at}: {x} vs {y}");
+            }
+            (Value::Array(x), Value::Array(y)) => {
+                assert_eq!(x.len(), y.len(), "{at}: length {a} vs {b}");
+                for (k, (p, q)) in x.iter().zip(y).enumerate() {
+                    same(p, q, &format!("{at}[{k}]"));
+                }
+            }
+            (Value::Object(x), Value::Object(y)) => {
+                let (mut kx, mut ky): (Vec<_>, Vec<_>) = (x.keys().collect(), y.keys().collect());
+                kx.sort();
+                ky.sort();
+                assert_eq!(kx, ky, "{at}: keys");
+                for (k, p) in x {
+                    same(p, &y[k], &format!("{at}.{k}"));
+                }
+            }
+            _ => assert_eq!(a, b, "{at}"),
+        }
+    }
+
+    #[test]
+    fn same_carve_as_typescript() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures");
+        let mut text = String::new();
+        flate2::read::GzDecoder::new(std::fs::File::open(dir.join("simcarve-cases.json.gz")).unwrap()).read_to_string(&mut text).unwrap();
+        let cases: Vec<Value> = serde_json::from_str(&text).unwrap();
+        assert!(cases.len() >= 30);
+        for c in &cases {
+            let (head, p) = split_body(&b64(c["body"].as_str().unwrap())).unwrap();
+            same(&run(&head, &p), &c["want"], &format!("{}", c["name"]));
+        }
+        let lines: Vec<String> = ["S100", "G1 X1", "s 50 (S9)", "S.5", "S12.", "M3 S", "S-5 S7", "(S3) ; S4", "S1e3", "x", "S 2000 F10"].iter().map(|s| s.to_string()).collect();
+        assert_eq!(line_power(&lines, 1000.0), vec![0.1, 0.1, 0.05, 0.0005, 0.012, 0.012, 0.007, 0.007, 0.001, 0.001, 1.0]);
+        println!("{} live carves the same as simCarve.ts", cases.len());
+    }
+}

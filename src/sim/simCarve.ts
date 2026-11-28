@@ -146,6 +146,10 @@ export class LiveCarve {
   private snapEvery = 3e6;
   private work = 0;           // Rechenschritte seit dem letzten Zwischenstand
   private startI = 0;         // für die Fortschrittsanzeige
+  /** das Raster kommt aus einem gerundeten Zwischenstand (16 Bit) – dann vergleicht Rust nicht (simcarve.rs) */
+  restored = false;
+  /** einmal aufgerufen, sobald von vorn bis zum Ende durchgerechnet ist (ohne gerundeten Zwischenstand) */
+  onDone: (() => void) | null = null;
 
   /** null = nichts zu fräsen (keine Bewegung unter Z = 0) */
   static create(p: SimProgram, o: LiveCarveOptions): LiveCarve | null {
@@ -266,6 +270,7 @@ export class LiveCarve {
     if (before(this.target, this.at) || bi > this.at.i) {
       if (best) { const d = best.d, h = this.h; for (let k = 0; k < h.length; k++) h[k] = d[k] * Q; }
       else this.h.fill(0);
+      this.restored = !!best;
       this.touched?.fill(-1);
       this.at = { i: bi, u: 0 };
       this.dirty = [0, 0, this.nx, this.ny]; this.allTouched = true;
@@ -288,6 +293,7 @@ export class LiveCarve {
       } else this.at = { i: m, u: ue };
       if (performance.now() - t0 > ms) break;
     }
+    if (this.onDone && !this.busy && this.at.i >= p.n && !this.restored) { const f = this.onDone; this.onDone = null; f(); }
     return changed;
   }
 

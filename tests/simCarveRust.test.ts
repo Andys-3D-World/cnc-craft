@@ -1,0 +1,73 @@
+// Live material removal in the simulation: TypeScript (src/sim/simCarve.ts) and Rust (src-tauri/src/simcarve.rs) must
+// give the same height raster (bit for bit), the same laser/plasma doses and the same warnings (rapid or spindle off in
+// the material, shank, holder) when the program is carved from the start up to a point – mill with every tool shape,
+// laser with power and speed, plasma, rotary round, square, polygon and cone. Body and summary as in the app
+// (src/sim/simCarveRust.ts). Pinned in fixtures/simcarve-cases.json.gz.
+// After a wanted change:  UPDATE_FIXTURES=1 npm test  then  cd src-tauri && cargo test simcarve
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, writeFileSync } from "node:fs";
+import { gunzipSync, gzipSync } from "node:zlib";
+import { parseGcodeProgram } from "../src/sim/gcodeParser.ts";
+import { LiveCarve, type LiveCarveOptions } from "../src/sim/simCarve.ts";
+import { wrapSimProgram } from "../src/sim/rotarySim.ts";
+import { liveCarveBody, liveCarveSummary } from "../src/sim/simCarveRust.ts";
+import { refRadius, type RotaryStock } from "../src/rotaryStock.ts";
+
+const file = new URL("./fixtures/simcarve-cases.json.gz", import.meta.url);
+const tool = (type: string, diameter: number, more: any = {}) => ({ type, diameter, shankDia: diameter, fluteLen: 3 * diameter, length: 38, flutes: 2, helix: "up", angle: 0, tipDia: 0, cornerR: 0, ...more });
+const TOOLS: Record<string, any> = {
+  end3: tool("endmill", 3), end6: tool("endmill", 6, { shankDia: 8, fluteLen: 6 }), ball: tool("ball", 4), v60: tool("vbit", 6, { angle: 60, tipDia: 0.2 }),
+  bull: tool("bullnose", 6, { cornerR: 1 }), drill: tool("drill", 2.5, { angle: 118 }), taper: tool("taper", 3.175, { angle: 10, tipDia: 0.5 }), tiny: tool("endmill", 0.4, { fluteLen: 0.8 }),
+};
+
+const pocket = ["G21", "G90", "M3 S12000", "G0 Z3", "G0 X0 Y0", "G1 Z-1.5 F300", "G1 X20 F800", "G1 Y12", "G1 X0", "G1 Y0", "G1 Z-3", "G2 X10 Y6 I5 J3", "G0 Z3", "M5"];
+const rapidIn = ["G21", "G90", "M3 S10000", "G0 X0 Y0 Z2", "G1 Z-2 F200", "G1 X15 F600", "G0 X30 Y5", "G0 Z-1", "G0 X40", "M5", "G1 X50 Y5", "G0 Z5"];
+const deep = ["G21", "G90", "M3", "G0 X0 Y0 Z1", "G1 Z-14 F100", "G1 X20 F300", "G1 Y20", "G0 Z5"];
+const twoTools = ["G21", "G90", "M3", "G0 X0 Y0 Z1", "G1 Z-2 F200", "G1 X25 F600", "G0 Z5", "M6 T2 (V-bit)", "M3", "G0 X5 Y5", "G1 Z-1 F200", "G1 X20 Y10", "G0 Z5", "M0", "G0 X0 Y15", "G1 Z-0.5 F300", "G1 X30", "G0 Z5"];
+const laser = ["G21", "G90", "M4 S0", "G0 X0 Y0", "G1 X20 S800 F1500", "G1 Y10 S400", "G1 X0 S1000 F600", "G1 Y0 S0", "G0 X5 Y5", "G1 X15 Y5 S600 F3000", "G1 X15 Y5 S600 F3000", "(S999 comment) G1 X5 Y8", "G1 X5 Y2 ; S1 tail", "M5"];
+const plasma = ["G21", "G90", "G0 X0 Y0", "M3", "G1 X40 F1500", "G1 Y20", "G1 X0", "G1 Y0", "M5", "G0 X10 Y5", "M3", "G2 X20 Y5 I5 J0 F1200", "M5"];
+
+const cases: unknown[] = [];
+function add(name: string, lines: string[], o: LiveCarveOptions, targets: [number, number][] = [], wrap?: { R: number; mode: "surface" | "a"; stock: RotaryStock; along?: "x" | "y" }) {
+  let p = parseGcodeProgram(lines);
+  if (wrap) p = wrapSimProgram(p, wrap.R, wrap.mode, { stock: wrap.stock, along: wrap.along });
+  for (const t of [...targets, [p.n, 0] as [number, number]]) {
+    const c = LiveCarve.create(p, o);
+    const body = liveCarveBody(p, o, t);
+    assert.ok(body, name);
+    let want: unknown = null;
+    if (c) { c.setTarget(t[0], t[1]); while (c.busy) c.advance(1e9); want = liveCarveSummary(c, o); }
+    cases.push({ name: `${name} → ${t[0]}/${t[1]}`, body: Buffer.from(body!).toString("base64"), want });
+  }
+}
+
+test("live carve: pinned result for Rust (simcarve-cases.json.gz)", () => {
+  for (const k of ["end3", "end6", "ball", "v60", "bull", "drill", "taper", "tiny"]) add(`pocket ${k}`, pocket, { tools: [TOOLS[k]], thickness: 6 }, k === "end3" ? [[3, 0.5], [6, 0], [8, 0.25]] : []);
+  add("pocket no tool", pocket, { tools: [], thickness: 6 });
+  add("pocket on a plate", pocket, { tools: [TOOLS.end3], thickness: 6, stock: { x: -5, y: -5, w: 40, h: 30 } });
+  add("pocket on a big plate", pocket, { tools: [TOOLS.end3], thickness: 6, stock: { w: 2000, h: 1500 } });
+  add("rapids in material", rapidIn, { tools: [TOOLS.end3], thickness: 10 });
+  add("deep: shank and holder", deep, { tools: [TOOLS.tiny], thickness: 20 });
+  add("deep end6", deep, { tools: [TOOLS.end6], thickness: 20 });
+  add("two tools", twoTools, { tools: [TOOLS.end3, TOOLS.v60, TOOLS.ball], thickness: 5 });
+  add("nothing below zero", ["G21", "G0 X0 Y0 Z5", "G1 X10 F100"], { tools: [TOOLS.end3], thickness: 5 });
+  for (const sMax of [1000, 255]) add(`laser sMax ${sMax}`, laser, { kind: "laser", tools: [], thickness: 3, sMax, beam: 0.2 }, [[4, 0.5]]);
+  add("laser thin beam", laser, { kind: "laser", tools: [], thickness: 1, beam: 0.05 });
+  add("plasma", plasma, { kind: "plasma", tools: [], thickness: 4, kerf: 1.6 }, [[5, 0.3]]);
+  // rotary: drawing on the surface and programs with A
+  const round: RotaryStock = { shape: "round", diameter: 30, width: 0, height: 0, sides: 4, flats: 0, d0: 0, d1: 0, coneLen: 1 };
+  const C = Math.PI * 30;
+  const wrapLines = ["G21", "G90", "M3", "G0 X5 Y0 Z1", "G1 Z-1 F200", `G1 Y${C / 2} F600`, "G1 X25", "G1 Y0", "G0 Z3"];
+  add("rotary round surface", wrapLines, { tools: [TOOLS.end3], thickness: 15 }, [], { R: refRadius(round), mode: "surface", stock: round });
+  add("rotary round along y", wrapLines, { tools: [TOOLS.ball], thickness: 15 }, [], { R: refRadius(round), mode: "surface", stock: round, along: "y" });
+  const aLines = ["G21", "G90", "M3", "G0 X0 Y0 Z1 A0", "G1 Z-1 F200", "G1 X20 A90 F600", "G0 Z2", "G0 A180", "G1 Z-0.5", "G1 X40", "G0 Z3"];
+  for (const st of [round, { ...round, shape: "rect", width: 30, height: 20 } as RotaryStock, { ...round, shape: "poly", sides: 6, flats: 26 } as RotaryStock, { ...round, shape: "cone", d0: 30, d1: 20, coneLen: 50 } as RotaryStock])
+    add(`rotary ${st.shape} A`, aLines, { tools: [TOOLS.end3], thickness: 15 }, [], { R: refRadius(st), mode: "a", stock: st });
+  add("rotary cone surface", wrapLines, { tools: [TOOLS.v60], thickness: 15 }, [], { R: 15, mode: "surface", stock: { ...round, shape: "cone", d0: 30, d1: 20, coneLen: 50 } });
+  add("rotary laser", wrapLines.map(l => l.replace("M3", "M4 S700")), { kind: "laser", tools: [], thickness: 2 }, [], { R: 15, mode: "surface", stock: round });
+  assert.ok(cases.length >= 30 && (cases as any[]).some(c => c.want?.warnings?.length));
+  const text = JSON.stringify(cases) + "\n";
+  if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(text, { level: 9 }));
+  assert.equal(gunzipSync(readFileSync(file)).toString(), text, "fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change");
+});

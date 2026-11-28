@@ -42,7 +42,8 @@ import { rotarySimBody, rotarySimSummary } from "./rotarySimRust";
 import { checkImport, importInApp } from "../importers/importRust";
 import { rotary } from "../rotary";
 import { refRadius } from "../rotaryStock";
-import { LiveCarve, toolSections, type WarnKind, type CarveKind } from "./simCarve";
+import { LiveCarve, toolSections, type WarnKind, type CarveKind, type LiveCarveOptions } from "./simCarve";
+import { liveCarveBody, liveCarveSummary } from "./simCarveRust";
 import { activeLayer, laserSettings } from "../laserLayers";
 import { activeCut } from "../plasmaCuts";
 import { getStock } from "../stock";
@@ -969,10 +970,14 @@ function rebuildCarve(sync = true) {
       else if (!prog.rotary) { const sk = skinInfo(prog.lines); if (sk) auto = Math.max(auto, sk.stock); }
     } else if (kind === "laser") auto = st.thick || activeLayer?.thickness || 3;
     else auto = st.thick || activeCut?.thickness || 2;
-    c = LiveCarve.create(prog, {
+    const o: LiveCarveOptions = {
       kind, tools, thickness: thickOverride || auto, stock: { x: st.x, y: st.y, w: st.w, h: st.h },
       sMax: laserSettings.sMax, kerf: activeCut?.kerf || 1.5
-    });
+    };
+    c = LiveCarve.create(prog, o);
+    // einmal ganz durchgerechnet: Rust rechnet dasselbe nach (simcarve.rs) – nur Vergleich
+    const live = c, p0 = prog;
+    if (live && importInApp()) live.onDone = () => { const body = liveCarveBody(p0, o, [p0.n, 0]); if (body) checkImport("live_carve_check", body, liveCarveSummary(live, o)); };
     const inp = $<HTMLInputElement>("sim-thick");
     inp.placeholder = String(auto);
     if (!thickOverride) inp.value = "";
