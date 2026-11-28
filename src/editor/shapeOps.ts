@@ -15,8 +15,8 @@
  *   verbinden + anritzen  überlappende Teile (z. B. Schreibschrift) werden zu einer Schnittkontur vereint;
  *                sichtbare Übergänge (Kanten eines oberen Teils über einem unteren) bleiben als Ritzlinien
  */
-import polygonClipping, { MultiPolygon, Polygon, Ring } from "polygon-clipping";
-import { createPolyline, shapeToPaths, convertToPolyline, updatePolylineBounds, MM_TO_PIXEL, Pt, cloneShape, newId, translateShape, groupBounds } from "../shapeTransform";
+import polygonClipping, { type MultiPolygon, type Polygon, type Ring } from "polygon-clipping";
+import { createPolyline, shapeToPaths, convertToPolyline, updatePolylineBounds, MM_TO_PIXEL, type Pt, cloneShape, newId, translateShape, groupBounds } from "../shapeTransform.ts";
 
 export type BoolOp = "union" | "subtract" | "intersect";
 

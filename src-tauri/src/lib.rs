@@ -106,6 +106,7 @@ mod puzzle;
 mod rotarysim;
 mod seasonshapes;
 mod shadowbox;
+mod shapeops;
 mod rotarystock;
 mod ruida;
 mod serial;
@@ -1737,6 +1738,18 @@ fn shadow_box_check(job: shadowbox::Job, want: serde_json::Value) -> Result<serd
         .map_err(|_| "shadow box stopped".to_string())
 }
 
+/// FORMEN KOMBINIEREN / ZERSCHNEIDEN (shapeops.rs): Auswahl und Art aus dem Editor. Das Fenster vergleicht, was entsteht
+/// (commands.ts); übernommen wird weiter sein Ergebnis.
+#[tauri::command(async)]
+fn shape_ops_check(job: shapeops::Job) -> Result<serde_json::Value, String> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || shapeops::run(&job).or_else(|e| Ok(serde_json::json!({ "err": e }))))
+        .map_err(|e| e.to_string())?
+        .join()
+        .map_err(|_| "shape ops stopped".to_string())?
+}
+
 /// POLYGONE VERKNÜPFEN (polyclip.rs): eine Stichprobe der Aufrufe von polygon-clipping als Rohdaten (polyClipRust.ts).
 /// Das Fenster vergleicht mit dem Ergebnis der Bibliothek (polyClipCheck.ts); die Generatoren rechnen weiter im Fenster.
 #[tauri::command]
@@ -2013,6 +2026,7 @@ pub fn run() {
             word_tiles_check,
             fold_box_check,
             shadow_box_check,
+            shape_ops_check,
             lathe_generate,
             gamepad_read,
             list_ports,

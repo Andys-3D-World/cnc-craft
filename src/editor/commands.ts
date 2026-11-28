@@ -38,6 +38,7 @@ import { selectedShapes, selectionBounds } from "./selection";
 import { setTool, onToolKey, live, updateCursor, pick } from "./tools";
 import { offsetOpenPath, sideOf } from "./offsetOpen";
 import { checkImport, importInApp } from "../importers/importRust";
+import { opSummary } from "./shapeOpsRust";
 import { shapeInfo } from "./shapeRust";
 import { explodePath, joinOpen } from "./joinExplode";
 import { runCommand } from "./cmdLine";
@@ -238,7 +239,7 @@ export const commands: Record<string, () => void> = {
   boolUnion: () => runCombine("union"),
   boolSubtract: () => runCombine("subtract"),
   boolIntersect: () => runCombine("intersect"),
-  splitByLine: () => applyOp(splitByLines(selectedShapes()), "ops.splitDone"),
+  splitByLine: () => applyOp(checkedOp("split", selectedShapes(), splitByLines), "ops.splitDone"),
   fillet: () => openFilletDialog(),
   imageMask: () => imageMask(),
   imageSplit: () => { imageSplit(); },
@@ -888,7 +889,15 @@ function openNestDialog() {
 function runCombine(op: BoolOp) {
   const sel = selectedShapes();
   if (sel.length < 2) { log(t("ops.needTwo")); return; }
-  applyOp(combine(op, sel), "ops." + op + "Done");
+  applyOp(checkedOp(op, sel, shapes => combine(op, shapes)), "ops." + op + "Done");
+}
+
+/** Kombinieren/Zerschneiden rechnen; Rust rechnet dieselbe Auswahl im Hintergrund nach (shapeops.rs) und vergleicht */
+function checkedOp(op: BoolOp | "split", sel: any[], run: (shapes: any[]) => OpResult): OpResult {
+  const job = importInApp() ? { op, shapes: structuredClone(sel) } : null;
+  const r = run(sel);
+  if (job) checkImport("shape_ops_check", { job }, structuredClone(opSummary(r)));
+  return r;
 }
 
 /** Ergebnis übernehmen: alte Formen raus, neue rein und auswählen */
