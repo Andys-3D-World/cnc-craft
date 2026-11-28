@@ -92,6 +92,7 @@ mod linkedcopies;
 mod rotary3d;
 mod geargen;
 mod joints;
+mod nameconnect;
 mod slotparts;
 mod stencilbridge;
 mod polyclip;
