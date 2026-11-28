@@ -54,6 +54,11 @@ test("family decorations: pinned result for Rust (familydeco-cases.json.gz)", ()
   add("single-line font", {}, single, [single, name("Ai")]);
   add("tree single-line", { layout: "tree", size: 120 }, single, [single, single]);
   add("one name", { motif: "bell" }, family, [name("AlA")]);
+  add("one single line", {}, { area: [], lines: [{ pts: [[0, 0], [9, 10]], closed: false }] }, [{ area: [], lines: [{ pts: [[0, 10], [6, 0], [12, 10]], closed: false }] }]);
+  add("one name small", { motif: "heart", size: 20, holeD: 2 }, family, [name("i")]);
+  add("just big enough", { size: 22 });
+  add("tree just under 60", { layout: "tree", size: 59 }, family, [name("Ai")]);
+  for (const n of [5, 6, 7, 8, 10, 11, 12]) add(`tree 80 with ${n} names`, { layout: "tree", size: 80 }, family, Array.from({ length: n }, (_, k) => name(["Ai", "lOl", "AiA", "O"][k % 4])));
   add("thirteen names", { motif: "star", size: 30 }, family, Array.from({ length: 13 }, (_, k) => name(k % 2 ? "Ai" : "lOl")));
   add("empty names skipped", {}, family, [none, name("Ai"), none]);
   add("no names", {}, family, [none, none]);

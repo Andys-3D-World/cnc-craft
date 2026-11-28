@@ -60,6 +60,16 @@ test("shape boxes: pinned result for Rust (shapebox-cases.json.gz)", () => {
   const ring = polygonClipping.difference(shapeOutline("circle"), sizedArea(shapeOutline("circle"), 1).map(p => p.map(q => q.map(([x, y]) => [x - 0.5, y - 0.5] as [number, number]))));
   for (const wall of ["flex", "segments"] as const) add(`ring with a hole ${wall}`, { ...base, wall, area: sizedArea(ring, 120) });
   add("two parts", { ...base, wall: "flex", area: [...sizedArea(shapeOutline("circle"), 90), ...sizedArea(shapeOutline("circle"), 8).map(p => p.map(q => q.map(([x, y]) => [x + 100, y] as [number, number])))] });
+  // near the limits: flex height, router size, few tabs, many lock knobs, thin material, tight bends, sharp spikes
+  box("circle flex just too low", "circle", "flex", { h: 24 });
+  box("circle tool just too thick", "circle", "segments", { tool: 2.2 });
+  box("circle flex three tabs", "circle", "flex", {}, 34);
+  box("circle flex tall", "circle", "flex", { h: 100 }, 60);
+  box("circle flex thin", "circle", "flex", { t: 1.5, finger: 6 }, 70);
+  box("snowman flex thin", "snowman", "flex", { t: 1.5, finger: 6, bend: 5 }, 70);
+  box("star flex tight bend", "star", "flex", { bend: 4 }, 100);
+  for (const wall of ["flex", "segments"] as const) add(`sharp spike ${wall}`, { ...base, wall, area: [[[[0, 0], [60, 0], [30, 190], [0, 0]]]] });
+  add("two parts small extra", { ...base, wall: "segments", area: [...sizedArea(shapeOutline("hexagon"), 90), ...sizedArea(shapeOutline("circle"), 16).map(p => p.map(q => q.map(([x, y]) => [x + 100, y] as [number, number])))] });
   add("letter L", { ...base, wall: "segments", area: [[[[0, 0], [60, 0], [60, 25], [25, 25], [25, 100], [0, 100], [0, 0]]]] });
   add("odd numbers", { h: 37.3, t: 2.7, kerf: 0.13, finger: 8.8, lid: true, rim: 2.2, bend: 11.5, tool: 0, wall: "flex", area: sizedArea(shapeOutline("heart"), 93.3, 77.7) });
   assert.ok(boxes.length >= 30 && boxes.filter(b => !(b.want as { error: string }).error).length >= 20);
