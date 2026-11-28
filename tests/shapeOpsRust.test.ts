@@ -1,18 +1,20 @@
-// Combining, splitting, welding and tiling shapes: TypeScript (combine, splitByLines, weldAndScore and tileShapes in
+// Combining, splitting, welding, tiling, rounding and pattern-filling shapes: TypeScript (combine, splitByLines,
+// weldAndScore, tileShapes, roundCorners and patternFill in
 // src/editor/shapeOps.ts) and Rust (src-tauri/src/shapeops.rs) must give the same result – removed shapes, new contours
 // point for point, outside/inside, open/closed, grouped, score lines, properties taken over – for union, subtract and
 // intersect of rectangles, circles, polylines, groups with holes, for splitting with lines, arcs and polylines, for
 // welding stacked parts with the score lines where one lies over another, and for tiles: parts copied whole into a tile,
 // areas and open lines cut at the tile borders, also when nothing overlaps, a line does not cut through or a line runs
-// along a border.
+// along a border; rounded and chamfered corners (radius cut down on short edges, round outlines left alone, tabs and
+// curves reset) and pattern fills (copies in a grid, brick rows, clipped at the edge, groups as motif, every error).
 // Pinned in fixtures/shapeops-cases.json.gz.
 // After a wanted change:  UPDATE_FIXTURES=1 npm test  then  cd src-tauri && cargo test shape_ops
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { combine, splitByLines, weldAndScore, tileShapes, type BoolOp } from "../src/editor/shapeOps.ts";
-import { opSummary, tileSummary } from "../src/editor/shapeOpsRust.ts";
+import { combine, splitByLines, weldAndScore, tileShapes, roundCorners, patternFill, type BoolOp, type PatternOptions } from "../src/editor/shapeOps.ts";
+import { opSummary, tileSummary, filletSummary, patternSummary } from "../src/editor/shapeOpsRust.ts";
 import { updatePolylineBounds } from "../src/shapeTransform.ts";
 
 const file = new URL("./fixtures/shapeops-cases.json.gz", import.meta.url);
@@ -28,15 +30,18 @@ const polyB = (pts: [number, number][], closed = true, more: Record<string, unkn
 
 test("shape operations: pinned result for Rust (shapeops-cases.json.gz)", () => {
   const cases: { name: string; job: { op: string; shapes: unknown[] }; want: unknown }[] = [];
-  type More = { w?: number; h?: number; scoreExtra?: Record<string, unknown> };
-  const add = (name: string, op: BoolOp | "split" | "weld" | "tiles", shapes: any[], more: More = {}) => {
+  type More = { w?: number; h?: number; scoreExtra?: Record<string, unknown>; r?: number; chamfer?: boolean; o?: PatternOptions };
+  const add = (name: string, op: BoolOp | "split" | "weld" | "tiles" | "fillet" | "pattern", shapes: any[], more: More = {}) => {
+    const job = JSON.parse(JSON.stringify({ op, shapes, ...more }));  // before: rounding corners changes the shapes
     let want: unknown;
     try {
       const r = op === "split" ? opSummary(splitByLines(shapes)) : op === "weld" ? opSummary(weldAndScore(shapes, more.scoreExtra ?? {}))
-        : op === "tiles" ? tileSummary(tileShapes(shapes, more.w ?? 0, more.h ?? 0), shapes) : opSummary(combine(op, shapes));
+        : op === "tiles" ? tileSummary(tileShapes(shapes, more.w ?? 0, more.h ?? 0), shapes)
+        : op === "fillet" ? filletSummary(shapes, shapes.map(s => roundCorners(s, more.r ?? 0, !!more.chamfer)))
+        : op === "pattern" ? patternSummary(patternFill(shapes, more.o!)) : opSummary(combine(op, shapes));
       want = JSON.parse(JSON.stringify(r));
     } catch (e) { want = { err: String((e as Error).message) }; }
-    cases.push({ name, job: JSON.parse(JSON.stringify({ op, shapes, ...more })), want });
+    cases.push({ name, job, want });
   };
   for (const op of ["union", "subtract", "intersect"] as BoolOp[]) {
     add(`${op} two rects`, op, [rect(0, 0, 100, 60, { toolId: "t1", millingDepth: -3 }), rect(50, 30, 100, 60, { laserLayerId: "L2" })]);
@@ -88,7 +93,33 @@ test("shape operations: pinned result for Rust (shapeops-cases.json.gz)", () => 
   add("tiles too many", "tiles", [rect(0, 0, 2100, 2100)], { w: 100, h: 100 });
   add("tiles star", "tiles", [polyB([[0, 0], [180, 30], [90, 190], [40, 120]]), polyB([[60, 40], [120, 50], [90, 110]])], { w: 70, h: 70 });
   add("tiles rotated rect", "tiles", [rect(20, 20, 160, 60, { rotation: 40 })], { w: 80, h: 80 });
-  assert.ok(cases.length >= 50);
+  // rounding and chamfering corners (radius in world pixels)
+  const tri = () => polyB([[0, 0], [100, 0], [40, 80]]);
+  const starPts = (): [number, number][] => Array.from({ length: 10 }, (_, k) => { const a = Math.PI / 2 + k * Math.PI / 5, rr = k % 2 ? 20 : 50; return [rr * Math.cos(a), rr * Math.sin(a)] as [number, number]; });
+  add("fillet rect", "fillet", [rect(0, 0, 100, 60)], { r: 10 });
+  add("chamfer rect", "fillet", [rect(0, 0, 100, 60)], { r: 10, chamfer: true });
+  add("fillet triangle and star", "fillet", [tri(), polyB(starPts())], { r: 6 });
+  add("chamfer star", "fillet", [polyB(starPts())], { r: 4, chamfer: true });
+  add("fillet big radius on short edges", "fillet", [rect(0, 0, 10, 8), polyB([[0, 0], [30, 0], [30, 4], [0, 4]])], { r: 40 });
+  add("fillet round outline unchanged", "fillet", [polyB(Array.from({ length: 36 }, (_, k) => [50 * Math.cos(k * Math.PI / 18), 50 * Math.sin(k * Math.PI / 18)] as [number, number]))], { r: 5 });
+  add("fillet open line unchanged", "fillet", [polyB([[0, 0], [50, 0], [50, 50]], false)], { r: 5 });
+  add("fillet tabs and curves reset", "fillet", [polyB([[0, 0], [80, 0], [80, 80], [0, 80]], true, { tabMode: "manual", tabPts: [{ x: 40, y: 0 }], bez: [{ x: 0, y: 0 }] })], { r: 8 });
+  add("fillet double point", "fillet", [polyB([[0, 0], [60, 0], [60, 0], [60, 40], [0, 40]])], { r: 5 });
+  add("fillet tiny radius", "fillet", [rect(0, 0, 50, 50)], { r: 0.000001 });
+  // pattern fill: biggest closed part is the area, the rest the motif
+  const pat = (gapX: number, gapY: number, brick = false, clip = false): PatternOptions => ({ gapX, gapY, brick, clip });
+  add("pattern circles", "pattern", [rect(0, 0, 200, 100, { toolId: "t3" }), circle(500, 500, 10, { millingMode: "pocket" })], { o: pat(5, 5) });
+  add("pattern circles brick", "pattern", [rect(0, 0, 200, 100), circle(500, 500, 10)], { o: pat(5, 5, true) });
+  add("pattern circles clipped", "pattern", [rect(0, 0, 200, 100), circle(500, 500, 10)], { o: pat(3, 3, true, true) });
+  add("pattern group motif", "pattern", [circle(100, 100, 90), rect(300, 300, 20, 10, { groupId: "m1" }), circle(310, 305, 3, { groupId: "m1" })], { o: pat(4, 4, false, true) });
+  add("pattern star in a ring", "pattern", [circle(0, 0, 120, { groupId: "a1" }), circle(0, 0, 50, { groupId: "a1" }), polyB(starPts().map(([x, y]) => [x * 0.3 + 400, y * 0.3]))], { o: pat(2, 2, true, true) });
+  add("pattern line motif", "pattern", [rect(0, 0, 120, 120), line(300, 300, 20, 0)], { o: pat(5, 5) });
+  add("pattern motif too big", "pattern", [rect(0, 0, 50, 50), rect(200, 200, 300, 300)], { o: pat(1, 1) });
+  add("pattern too many", "pattern", [rect(0, 0, 400, 400), circle(1000, 1000, 1)], { o: pat(0, 0) });
+  add("pattern too small", "pattern", [rect(0, 0, 100, 100), circle(1000, 1000, 0.1)], { o: pat(0, 0) });
+  add("pattern only one part", "pattern", [rect(0, 0, 100, 100)], { o: pat(5, 5) });
+  add("pattern only lines", "pattern", [line(0, 0, 10, 10), line(50, 50, 10, 0)], { o: pat(5, 5) });
+  assert.ok(cases.length >= 70);
   assert.ok(cases.some(c => (c.want as { scores?: number }).scores! > 1));
   assert.ok(cases.some(c => JSON.stringify(c.want).includes('"copy"')) && cases.some(c => JSON.stringify(c.want).includes('"grouped":true}')));
   const out = JSON.stringify(cases) + "\n";

@@ -38,7 +38,7 @@ import { selectedShapes, selectionBounds } from "./selection";
 import { setTool, onToolKey, live, updateCursor, pick } from "./tools";
 import { offsetOpenPath, sideOf } from "./offsetOpen";
 import { checkImport, importInApp } from "../importers/importRust";
-import { opSummary, tileSummary } from "./shapeOpsRust";
+import { opSummary, tileSummary, filletSummary, patternSummary } from "./shapeOpsRust";
 import { shapeInfo } from "./shapeRust";
 import { explodePath, joinOpen } from "./joinExplode";
 import { runCommand } from "./cmdLine";
@@ -1146,7 +1146,10 @@ function openPatternDialog() {
     const opts: PatternOptions = { gapX: num("pat-gx"), gapY: num("pat-gy"), brick: $("pat-brick").checked, clip: $("pat-clip").checked };
     try { localStorage.setItem(PATTERN_KEY, JSON.stringify(opts)); } catch { /* egal */ }
     close();
+    // Rust füllt dieselbe Auswahl im Hintergrund nach (shapeops.rs) und vergleicht
+    const job = importInApp() ? { op: "pattern", shapes: forRust(sel), o: opts } : null;
     const r = patternFill(sel, opts);
+    if (job) checkImport("shape_ops_check", { job }, structuredClone(patternSummary(r)));
     if (r.error) { log(t(r.error)); return; }
     const st = app();
     st.shapes = [...st.shapes, ...r.add];
@@ -1196,8 +1199,11 @@ function openFilletDialog() {
     close();
     if (!(r > 0)) return;
     try { localStorage.setItem(FILLET_KEY, JSON.stringify({ r, chamfer })); } catch { /* egal */ }
-    let corners = 0;
-    for (const s of sel) corners += roundCorners(s, r * MM_TO_PIXEL, chamfer);
+    // Rust rundet eine Kopie derselben Formen im Hintergrund ab (shapeops.rs) und vergleicht
+    const job = importInApp() ? { op: "fillet", shapes: forRust(sel), r: r * MM_TO_PIXEL, chamfer } : null;
+    const counts = sel.map((s: any) => roundCorners(s, r * MM_TO_PIXEL, chamfer));
+    if (job) checkImport("shape_ops_check", { job }, structuredClone(filletSummary(sel, counts)));
+    const corners = counts.reduce((a: number, b: number) => a + b, 0);
     log(corners ? t("ops.filletDone", { n: corners, r }) : t("ops.filletNone"));
     done();
     checkpoint();

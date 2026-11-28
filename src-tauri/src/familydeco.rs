@@ -384,13 +384,11 @@ mod tests {
         for c in &cases {
             let job: Job = serde_json::from_value(c["job"].clone()).unwrap();
             let got = family_deco(&job.o, &job.family, &job.names).unwrap_or_else(|e| json!({ "err": e }));
-            match exact_diff(&got, &c["want"], "") {
-                None => exact += 1,
-                Some(d) => println!("{}: not point for point ({d})", c["name"]),
-            }
+            // im Test Punkt für Punkt (der lockere Vergleich ist für das Fenster, dessen Sinus anders rechnen kann)
+            assert_eq!(exact_diff(&got, &c["want"], ""), None, "{}", c["name"]);
             assert_eq!(compare(&got, &c["want"]), None, "{}", c["name"]);
+            exact += 1;
         }
-        assert!(exact * 10 >= cases.len() * 9, "only {exact} of {} point for point", cases.len());
         println!("{} family decorations the same as familyDeco.ts ({exact} point for point)", cases.len());
     }
 }

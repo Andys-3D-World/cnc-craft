@@ -3,12 +3,15 @@
 //! (vom größten Teil), Schnittmenge, zerschneiden mit offenen Linien (Streifen 0,01 mm breit). Formen liest shapes.rs,
 //! Flächen verknüpft polyclip.rs. Verglichen wird, was entsteht: entfernte Formen (Kennungen), neue Konturen mit
 //! Punkten, außen/innen, gruppiert, Vorlage – ohne die zufälligen Kennungen der neuen Formen.
+//! Dazu: verbinden und anritzen, in Kacheln teilen, Ecken abrunden/abschrägen, Musterfüllung.
 //! Nur Vergleich (commands.ts); übernommen wird weiter, was das Fenster gerechnet hat. Fälle: `tests/fixtures/shapeops-cases.json.gz`.
 
-use crate::gcodesim::{hypot2, mx};
+use crate::gcodesim::{hypot2, mn, mx};
+use crate::jsmath;
 use crate::polyclip::{self, Multi, Op, Ring};
 use crate::nameconnect::in_region;
-use crate::shapes::{group_bounds, shape_to_paths, truthy, Pt};
+use crate::shapes::{convert_to_polyline, group_bounds, shape_to_paths, translate_shape, truthy, update_polyline_bounds, Pt};
+use std::f64::consts::PI;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -26,6 +29,23 @@ pub struct Job {
     pub h: Option<f64>,
     #[serde(default)]
     pub score_extra: Value,
+    /// Ecken abrunden: Radius (Welt-Pixel), Fase statt Bogen
+    #[serde(default)]
+    pub r: Option<f64>,
+    #[serde(default)]
+    pub chamfer: bool,
+    /// Musterfüllung
+    #[serde(default)]
+    pub o: Option<PatternOptions>,
+}
+
+#[derive(Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct PatternOptions {
+    pub gap_x: f64,
+    pub gap_y: f64,
+    pub brick: bool,
+    pub clip: bool,
 }
 
 fn key_of(s: &Value) -> String {
@@ -488,11 +508,220 @@ pub fn tile_shapes(sel: &[Value], w: f64, h: f64) -> Result<Value, String> {
     Ok(json!({ "tiles": tiles }))
 }
 
+// ---------- Ecken abrunden / abschrägen ----------
+
+fn xy_of(v: &Value) -> Pt {
+    Pt { x: v["x"].as_f64().unwrap_or(f64::NAN), y: v["y"].as_f64().unwrap_or(f64::NAN) }
+}
+
+/// Jede echte Ecke (Knick über 12°) einer geschlossenen Polylinie bekommt einen Bogen mit Radius r (bzw. eine Fase)
+pub fn round_corners(s: &mut Value, r: f64, chamfer: bool) -> usize {
+    if s["type"] == "rect" {
+        convert_to_polyline(s);
+    }
+    let pts: Vec<Pt> = s["points"].as_array().map(|a| a.iter().map(xy_of).collect()).unwrap_or_default();
+    if s["type"] != "polyline" || !truthy(s.get("closed")) || pts.len() < 3 {
+        return 0;
+    }
+    let n = pts.len();
+    let mut out: Vec<Pt> = Vec::new();
+    let mut changed = 0;
+    for i in 0..n {
+        let (a, b, c) = (pts[(i + n - 1) % n], pts[i], pts[(i + 1) % n]);
+        let (l1, l2) = (hypot2(a.x - b.x, a.y - b.y), hypot2(c.x - b.x, c.y - b.y));
+        if l1 < 1e-9 || l2 < 1e-9 {
+            out.push(b);
+            continue;
+        }
+        let u1 = Pt { x: (a.x - b.x) / l1, y: (a.y - b.y) / l1 };
+        let u2 = Pt { x: (c.x - b.x) / l2, y: (c.y - b.y) / l2 };
+        let inner = jsmath::acos(mx(-1.0, mn(1.0, u1.x * u2.x + u1.y * u2.y)));
+        if PI - inner < (12.0 * PI) / 180.0 {
+            out.push(b);
+            continue;
+        }
+        let half = inner / 2.0;
+        // Abstand der Berührpunkte von der Ecke
+        let d = mn(mn(if chamfer { r } else { r / jsmath::tan(half) }, l1 / 2.0), l2 / 2.0);
+        if d < 1e-6 {
+            out.push(b);
+            continue;
+        }
+        let t1 = Pt { x: b.x + u1.x * d, y: b.y + u1.y * d };
+        let t2 = Pt { x: b.x + u2.x * d, y: b.y + u2.y * d };
+        changed += 1;
+        if chamfer {
+            out.push(t1);
+            out.push(t2);
+            continue;
+        }
+        let rr = d * jsmath::tan(half);
+        let bis = Pt { x: u1.x + u2.x, y: u1.y + u2.y };
+        let bl = hypot2(bis.x, bis.y);
+        let bl = if bl == 0.0 || bl.is_nan() { 1.0 } else { bl };
+        let cx = b.x + (bis.x / bl) * (rr / jsmath::sin(half));
+        let cy = b.y + (bis.y / bl) * (rr / jsmath::sin(half));
+        let (a0, a1) = (jsmath::atan2(t1.y - cy, t1.x - cx), jsmath::atan2(t2.y - cy, t2.x - cx));
+        let mut sweep = a1 - a0;
+        while sweep > PI {
+            sweep -= 2.0 * PI;
+        }
+        while sweep < -PI {
+            sweep += 2.0 * PI;
+        }
+        let tol = 0.01 * MM_TO_PIXEL;
+        let steps = mx(3.0, (sweep.abs() / (2.0 * jsmath::acos(mx(-1.0, 1.0 - tol / mx(rr, tol))))).ceil());
+        let mut k = 0.0;
+        while k <= steps {
+            let t = a0 + (sweep * k) / steps;
+            out.push(Pt { x: cx + rr * jsmath::cos(t), y: cy + rr * jsmath::sin(t) });
+            k += 1.0;
+        }
+    }
+    if changed == 0 {
+        return 0;
+    }
+    if let Some(m) = s.as_object_mut() {
+        m.insert("points".into(), json!(out.iter().map(|p| json!({ "x": p.x, "y": p.y })).collect::<Vec<_>>()));
+        m.shift_remove("bez");
+        m.shift_remove("tabPts");
+        if m.get("tabMode").and_then(|v| v.as_str()) == Some("manual") {
+            m.insert("tabMode".into(), json!("auto"));
+        }
+    }
+    update_polyline_bounds(s);
+    changed
+}
+
+/// Was nach dem Abrunden in der Auswahl steht (fillet in shapeOpsRust.ts)
+fn fillet(shapes: &[Value], r: f64, chamfer: bool) -> Value {
+    let rows: Vec<Value> = shapes
+        .iter()
+        .map(|s0| {
+            let mut s = s0.clone();
+            let n = round_corners(&mut s, r, chamfer);
+            let g = |k: &str| s.get(k).cloned().unwrap_or(Value::Null);
+            let pts = s["points"].as_array().map(|a| json!(a.iter().map(|p| [p["x"].clone(), p["y"].clone()]).collect::<Vec<_>>())).unwrap_or(Value::Null);
+            json!({ "id": g("id"), "n": n, "type": g("type"), "closed": truthy(s.get("closed")), "pts": pts, "box": [g("x"), g("y"), g("w"), g("h")],
+                "bez": s.get("bez").is_some(), "tabPts": s.get("tabPts").is_some(), "tabMode": g("tabMode") })
+        })
+        .collect();
+    json!(rows)
+}
+
+// ---------- Musterfüllung ----------
+
+/// eine neue Form im Muster: Art, Pfade, Fräsart, gruppiert, übernommene Eigenschaften
+fn pattern_entry(s: &Value) -> Value {
+    let paths: Vec<Value> = shape_to_paths(s).iter().map(|p| json!({ "pts": p.pts.iter().map(|q| [q.x, q.y]).collect::<Vec<_>>(), "closed": p.closed })).collect();
+    let mut keep = serde_json::Map::new();
+    for k in ["toolId", "laserLayerId", "plasmaCutId", "millingDepth", "source"] {
+        if let Some(v) = s.get(k) {
+            keep.insert(k.into(), v.clone());
+        }
+    }
+    json!({ "type": s["type"].clone(), "paths": paths, "mode": s.get("millingMode").cloned().unwrap_or(Value::Null), "grouped": truthy(s.get("groupId")), "keep": keep })
+}
+
+/// to_shapes-Eintrag als neue Polylinie (wie createPolyline): Pfad = die Punkte, geschlossen
+fn pattern_poly(e: &Value) -> Value {
+    json!({ "type": "polyline", "paths": [{ "pts": e["pts"].clone(), "closed": true }], "mode": e["mode"].clone(), "grouped": e["grouped"].clone(), "keep": e["keep"].clone() })
+}
+
+fn pat_err(key: &str) -> Value {
+    json!({ "error": key, "add": [] })
+}
+
+/// Die größte geschlossene Form (mit ihrer Gruppe) ist die Fläche, der Rest ist das Motiv; Kopien im Raster
+pub fn pattern_fill(sel: &[Value], o: &PatternOptions) -> Result<Value, String> {
+    let mut us: Vec<(Vec<usize>, Option<Multi>)> = Vec::new();
+    for u in units(sel) {
+        let r = region(sel, &u)?;
+        us.push((u, r));
+    }
+    let closed: Vec<usize> = (0..us.len()).filter(|&i| us[i].1.as_ref().is_some_and(|r| !r.is_empty())).collect();
+    if us.len() < 2 || closed.is_empty() {
+        return Ok(pat_err("pat.select"));
+    }
+    let mut area = closed[0];
+    for &i in &closed[1..] {
+        if mp_area(us[i].1.as_ref().unwrap()) > mp_area(us[area].1.as_ref().unwrap()) {
+            area = i;
+        }
+    }
+    let motif: Vec<usize> = (0..us.len()).filter(|&i| i != area).flat_map(|i| us[i].0.clone()).collect();
+    let motif_shapes: Vec<Value> = motif.iter().map(|&i| sel[i].clone()).collect();
+    let area_shapes: Vec<Value> = us[area].0.iter().map(|&i| sel[i].clone()).collect();
+    let (Some(mb), Some(ab)) = (group_bounds(&motif_shapes), group_bounds(&area_shapes)) else { return Ok(pat_err("pat.select")) };
+    let area_r = us[area].1.clone().unwrap();
+    let (mw, mh) = (mb.max_x - mb.min_x, mb.max_y - mb.min_y);
+    let sx = mw + mx(0.0, o.gap_x) * MM_TO_PIXEL;
+    let sy = mh + mx(0.0, o.gap_y) * MM_TO_PIXEL;
+    if sx < 0.5 || sy < 0.5 {
+        return Ok(pat_err("pat.tooSmall"));
+    }
+    let (aw, ah) = (ab.max_x - ab.min_x, ab.max_y - ab.min_y);
+    let cols = (aw / sx).ceil() + 2.0;
+    let rows = (ah / sy).ceil() + 2.0;
+    if cols * rows > 5000.0 {
+        return Ok(pat_err("pat.tooMany"));
+    }
+    // Raster mittig über der Fläche
+    let x0 = (ab.min_x + ab.max_x) / 2.0 - (cols * sx) / 2.0 + (sx - mw) / 2.0;
+    let y0 = (ab.min_y + ab.max_y) / 2.0 - (rows * sy) / 2.0 + (sy - mh) / 2.0;
+    let motif_region = region(sel, &motif)?;
+    let motif_pts: Vec<Pt> = motif_shapes.iter().flat_map(|m| shape_to_paths(m).into_iter().flat_map(|p| p.pts)).collect();
+    let mut add: Vec<Value> = Vec::new();
+    let mut r = 0.0;
+    while r < rows {
+        let mut c = 0.0;
+        while c < cols {
+            let odd = (r % 2.0) != 0.0;
+            let dx = x0 + c * sx + (if o.brick && odd { sx / 2.0 } else { 0.0 }) - mb.min_x;
+            let dy = y0 + r * sy - mb.min_y;
+            c += 1.0;
+            let inside = |q: &Pt| in_region(&area_r, q.x + dx, q.y + dy);
+            let all_in = motif_pts.iter().all(inside);
+            let any_in = all_in || motif_pts.iter().any(inside);
+            if all_in {
+                // ganze Kopie: alle Teile einer Kopie in eine Gruppe
+                for m in &motif_shapes {
+                    let mut k = m.clone();
+                    if let Some(obj) = k.as_object_mut() {
+                        obj.insert("groupId".into(), json!("pat"));
+                        obj.shift_remove("gen");
+                    }
+                    translate_shape(&mut k, dx, dy);
+                    add.push(pattern_entry(&k));
+                }
+            } else if o.clip && any_in {
+                if let Some(mr) = &motif_region {
+                    let moved: Multi = mr.iter().map(|p| p.iter().map(|rg| rg.iter().map(|&[x, y]| [x + dx, y + dy]).collect()).collect()).collect();
+                    let cut = polyclip::run(Op::Intersection, &[moved, area_r.clone()])?;
+                    if !cut.is_empty() {
+                        add.extend(to_shapes(&cut, &motif_shapes[0]).iter().map(pattern_poly));
+                    }
+                }
+            }
+        }
+        r += 1.0;
+    }
+    if add.is_empty() {
+        return Ok(pat_err("pat.none"));
+    }
+    Ok(json!({ "add": add }))
+}
+
 pub fn run(job: &Job) -> Result<Value, String> {
     match job.op.as_str() {
         "split" => split_by_lines(&job.shapes),
         "weld" => weld_and_score(&job.shapes, &job.score_extra),
         "tiles" => tile_shapes(&job.shapes, job.w.unwrap_or(f64::NAN), job.h.unwrap_or(f64::NAN)),
+        "fillet" => Ok(fillet(&job.shapes, job.r.unwrap_or(f64::NAN), job.chamfer)),
+        "pattern" => match &job.o {
+            Some(o) => pattern_fill(&job.shapes, o),
+            None => Err("pattern options missing".into()),
+        },
         _ => combine(&job.op, &job.shapes),
     }
 }

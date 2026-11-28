@@ -7,6 +7,7 @@
  * Benutzt vom Test (tests/shapeOpsRust.test.ts) und beim Übernehmen (commands.ts), wo Rust dieselbe Auswahl nachrechnet.
  */
 import type { OpResult, Tile } from "./shapeOps.ts";
+import { shapeToPaths } from "../shapeTransform.ts";
 
 const KEEP = ["toolId", "laserLayerId", "plasmaCutId", "millingDepth", "source"];
 
@@ -32,4 +33,18 @@ export function tileSummary(r: { tiles: Tile[]; error?: string }, sel: any[]): u
       shapes: t.shapes.map(s => orig.has(s.id) ? { copy: s.id, grouped: s.groupId !== orig.get(s.id).groupId } : shapeSummary(s)),
     })),
   };
+}
+
+/** Nach dem Abrunden: je Form Kennung, Zahl der geänderten Ecken, Punkte, Maße und was dabei gelöscht/umgestellt wird */
+export function filletSummary(sel: any[], counts: number[]): unknown {
+  return sel.map((s, i) => ({ id: s.id ?? null, n: counts[i], type: s.type ?? null, closed: !!s.closed,
+    pts: Array.isArray(s.points) ? s.points.map((p: { x: number; y: number }) => [p.x, p.y]) : null,
+    box: [s.x ?? null, s.y ?? null, s.w ?? null, s.h ?? null], bez: s.bez !== undefined, tabPts: s.tabPts !== undefined, tabMode: s.tabMode ?? null }));
+}
+
+/** Musterfüllung: je neue Form Art, Pfade, Fräsart, gruppiert, übernommene Eigenschaften (Kennungen sind zufällig) */
+export function patternSummary(r: OpResult): unknown {
+  if (r.error) return { error: r.error, add: [] };
+  return { add: r.add.map(s => ({ type: s.type, paths: shapeToPaths(s).map(p => ({ pts: p.pts.map(q => [q.x, q.y]), closed: p.closed })),
+    mode: s.millingMode ?? null, grouped: !!s.groupId, keep: Object.fromEntries(KEEP.filter(k => s[k] !== undefined).map(k => [k, s[k]])) })) };
 }

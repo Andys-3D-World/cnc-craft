@@ -867,6 +867,9 @@ mod tests {
     use crate::ornament::exact_diff;
     use std::io::Read;
 
+    /// Kisten, die nur locker gleich sind (siehe compare)
+    const LOOSE: [&str; 1] = ["pumpkin flex big bend"];
+
     #[test]
     fn same_shape_boxes_as_typescript() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures");
@@ -889,14 +892,17 @@ mod tests {
                 assert_eq!(exact_diff(&json!(area), &c["job"]["o"]["area"], ""), None, "sized area {}", c["name"]);
             }
             let got = shape_box(&job.o);
-            match exact_diff(&got, &c["want"], "") {
-                None => exact += 1,
-                Some(d) => println!("{}: not point for point ({d})", c["name"]),
+            // Punkt für Punkt – außer bei Kisten, deren Wandlinie durch die letzte Stelle von Sinus/Kosinus anders
+            // vereinfacht wird (gemessen; node und libm rechnen auf jedem Rechner gleich, die Liste bleibt also stabil).
+            // Sonst verdeckte der lockere Vergleich echte Fehler (eine fehlende Verschlussnase ändert die Fläche kaum).
+            if LOOSE.contains(&c["name"].as_str().unwrap_or("")) {
+                assert_eq!(compare(&got, &c["want"]), None, "{}", c["name"]);
+                assert!(exact_diff(&got, &c["want"], "").is_some(), "{} is point for point now – take it off LOOSE", c["name"]);
+            } else {
+                assert_eq!(exact_diff(&got, &c["want"], ""), None, "{}", c["name"]);
+                exact += 1;
             }
-            assert_eq!(compare(&got, &c["want"]), None, "{}", c["name"]);
         }
-        // fast alle Punkt für Punkt; die übrigen nur durch die letzte Stelle von Sinus/Kosinus anders
-        assert!(exact * 10 >= boxes.len() * 9, "only {exact} of {} point for point", boxes.len());
         println!("{} outlines and {} shape boxes the same as shapeBox.ts ({exact} point for point)", outlines.len(), boxes.len());
     }
 }
