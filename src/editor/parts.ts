@@ -7,7 +7,7 @@
  *
  * Texte (Text-Werkzeug oder Texte aus DXF) bleiben immer als ganzer Text zusammen.
  */
-import { newId, shapeToPaths, isClosedShape, pathArea, pointInPath, shapeBounds, Pt } from "../shapeTransform";
+import { newId, shapeToPaths, isClosedShape, pathArea, pointInPath, shapeBounds, type Pt } from "../shapeTransform.ts";
 
 interface Info {
   shape: any;

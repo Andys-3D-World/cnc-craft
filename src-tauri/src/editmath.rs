@@ -3,12 +3,14 @@
 //!   `src/editor/distribute.ts`  gleichmäßig verteilen (gleiche Lücken)
 //!   `src/editor/printCut.ts`    Print & Cut und schiefe Platte: Drehung und Verschiebung aus zwei gemessenen Punkten
 //!   `src/editor/lineDim.ts`     Linie bemaßen: gerades Stück finden, seine Länge ändern, Seite der Maßlinie
+//!   `src/editor/parts.ts`       Teile erkennen: Außenkontur + Löcher + Gravur darauf werden eine Gruppe
 //!
 //! Folgt dem TypeScript Zeile für Zeile. Nur Vergleich: was in die Zeichnung kommt, bestimmt weiter das Fenster
-//! (bezier.ts, commands.ts, editTools.ts, dims.ts). Gemeinsame Fälle: `tests/fixtures/editmath-cases.json.gz`.
+//! (bezier.ts, commands.ts, editTools.ts, dims.ts, importManager.ts). Gemeinsame Fälle: `tests/fixtures/editmath-cases.json.gz`.
 
 use crate::gcodesim::{hypot2, mn, mx};
 use crate::jsmath;
+use crate::shapes;
 use crate::trim::Pt;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -347,6 +349,121 @@ pub fn dim_side(pts: &[Pt], closed: bool) -> f64 {
 }
 
 // =====================================================================
+// TEILE ERKENNEN (parts.ts)
+// =====================================================================
+
+struct PartInfo {
+    k: usize,
+    pts: Vec<shapes::Pt>,
+    area: f64,
+    bx: shapes::Bounds,
+}
+
+/// Gruppe je Form wie `assignPartGroups`: Some(n) = neue Gruppe n (in Reihenfolge des Anlegens), None = Gruppe entfernt,
+/// "same" = unverändert (Text, keine brauchbare Kontur, offene Linie ohne Teil und ohne Gruppe). Dazu die Zahl der Teile.
+pub fn part_groups(list: &[Value]) -> (Vec<Value>, usize) {
+    let mut out: Vec<Value> = vec![json!("same"); list.len()];
+    let mut closed: Vec<PartInfo> = Vec::new();
+    let mut open: Vec<usize> = Vec::new();
+    for (k, s) in list.iter().enumerate() {
+        if shapes::truthy(s.get("textData")) || shapes::truthy(s.get("isText")) {
+            continue;
+        }
+        let b = shapes::shape_bounds(s);
+        let paths = shapes::shape_to_paths(s);
+        let (Some(b), Some(path)) = (b, paths.first()) else { continue };
+        if path.pts.len() < 2 {
+            continue;
+        }
+        if shapes::is_closed_shape(s) && path.pts.len() >= 3 {
+            closed.push(PartInfo { k, pts: path.pts.clone(), area: shapes::path_area(&path.pts).abs(), bx: b });
+        } else {
+            open.push(k);
+        }
+    }
+    // Größte zuerst (stabil wie im TypeScript)
+    closed.sort_by(|a, b| b.area.partial_cmp(&a.area).unwrap_or(Ordering::Equal));
+    let containing = |p: shapes::Pt, min_area: f64, skip: Option<usize>| -> Option<usize> {
+        let mut best: Option<usize> = None;
+        for (ci, c) in closed.iter().enumerate() {
+            if Some(ci) == skip || c.area <= min_area {
+                continue;
+            }
+            if let Some(bi) = best {
+                if c.area >= closed[bi].area {
+                    continue;
+                }
+            }
+            if p.x < c.bx.min_x || p.x > c.bx.max_x || p.y < c.bx.min_y || p.y > c.bx.max_y {
+                continue;
+            }
+            if shapes::point_in_path(p.x, p.y, &c.pts) {
+                best = Some(ci);
+            }
+        }
+        best
+    };
+    let mut parent: Vec<Option<usize>> = vec![None; closed.len()];
+    let mut depth: Vec<usize> = vec![0; closed.len()];
+    for ci in 0..closed.len() {
+        let par = containing(closed[ci].pts[0], closed[ci].area, Some(ci));
+        parent[ci] = par;
+        depth[ci] = par.map(|p| depth[p] + 1).unwrap_or(0);
+    }
+    let root_of = |ci: usize| if depth[ci] % 2 == 0 { ci } else { parent[ci].unwrap_or(ci) };
+    let mut group_for: Vec<Option<usize>> = vec![None; closed.len()];
+    let (mut parts, mut groups) = (0usize, 0usize);
+    let mut gid = |root: usize, parts: &mut usize| -> usize {
+        if let Some(g) = group_for[root] {
+            return g;
+        }
+        let g = groups;
+        groups += 1;
+        group_for[root] = Some(g);
+        *parts += 1;
+        g
+    };
+    for ci in 0..closed.len() {
+        let g = gid(root_of(ci), &mut parts);
+        out[closed[ci].k] = json!(g);
+    }
+    // Offene Linien gehören zu dem Teil, auf dem sie liegen
+    for &k in &open {
+        let p = shapes::shape_to_paths(&list[k])[0].pts[0];
+        match containing(p, 0.0, None) {
+            Some(host) => {
+                let g = gid(root_of(host), &mut parts);
+                out[k] = json!(g);
+            }
+            None => {
+                if list[k].get("groupId").is_some() {
+                    out[k] = Value::Null;
+                }
+                parts += 1;
+            }
+        }
+    }
+    (out, parts)
+}
+
+/// Gruppen-Nummern nach erstem Auftreten in der Liste (so sind beide Seiten vergleichbar)
+fn renumber(groups: &mut [Value]) {
+    let mut map: Vec<(u64, usize)> = Vec::new();
+    for g in groups.iter_mut() {
+        if let Some(n) = g.as_u64() {
+            let idx = match map.iter().find(|(a, _)| *a == n) {
+                Some(&(_, i)) => i,
+                None => {
+                    map.push((n, map.len()));
+                    map.len() - 1
+                }
+            };
+            *g = json!(idx);
+        }
+    }
+}
+
+// =====================================================================
 // AUFTRAG VOM FENSTER
 // =====================================================================
 
@@ -373,6 +490,9 @@ pub enum Job {
     /// Linie bemaßen: neue Länge des Stücks
     #[serde(rename = "lineDimSet")]
     LineDimSet { pts: Vec<Pt>, closed: bool, i: usize, j: usize, moves: usize, length: f64 },
+    /// Teile erkennen: die Formen, wie sie vor dem Gruppieren waren
+    #[serde(rename = "partGroups")]
+    PartGroups { shapes: Vec<Value> },
     /// Schiefe Platte: Ecke und Punkt auf der Kante
     #[serde(rename = "plate")]
     Plate {
@@ -401,6 +521,11 @@ pub fn run(job: &Job) -> Value {
             "side": dim_side(pts, *closed),
         }),
         Job::LineDimSet { pts, closed, i, j, moves, length } => json!(set_segment_length(pts, *closed, *i, *j, *moves, *length)),
+        Job::PartGroups { shapes } => {
+            let (mut groups, parts) = part_groups(shapes);
+            renumber(&mut groups);
+            json!({ "groups": groups, "parts": parts })
+        }
         Job::Plate { c, e, units_per_mm, probe } => {
             let f = plate_fit(*c, *e);
             json!({ "fit": fit_json(&f), "problem": plate_problem(&f, *units_per_mm), "moved": probe.iter().map(|&q| apply_fit(&f, q)).collect::<Vec<_>>() })

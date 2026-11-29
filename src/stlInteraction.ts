@@ -16,6 +16,7 @@ import { applyPt, type Mat } from "./linkedCopies";
 import { stampImport, type MeshCut } from "./reimportMatch";
 import { updateDimensionInputs } from "./uiInputs";
 import { assignPartGroups } from "./editor/parts";
+import { checkedPartGroups } from "./editor/editMathRust";
 import { parse3mf, parseObj, parseStep, MODEL_EXTENSIONS } from "./importers/meshImport";
 import { t } from "./i18n/i18n";
 import { recognizeFeatures, FeatureResult } from "./meshFeatures";
@@ -407,7 +408,7 @@ function sliceToShapes(slice: SliceResult, factor: number, withHoles: boolean, f
     shapes.push(s);
   }
   // Jedes Teil (Außenkontur + Löcher) als eigene Gruppe
-  assignPartGroups(shapes);
+  checkedPartGroups(shapes, assignPartGroups); // also done by Rust (editmath.rs) to compare
   return shapes;
 }
 
@@ -425,7 +426,7 @@ function featuresToShapes(f: FeatureResult, factor: number, fileName: string, ru
     stampImport(s, raw ? null : toFile, { f: run, m: cut, d: s.millingDepth });
     return s;
   });
-  assignPartGroups(shapes);
+  checkedPartGroups(shapes, assignPartGroups); // also done by Rust (editmath.rs) to compare
   return shapes;
 }
 

@@ -10,7 +10,9 @@ import { flatten, type BezNode } from "../src/editor/bezierCore.ts";
 import { distributeDeltas, type Extent } from "../src/editor/distribute.ts";
 import { nodesForRust, plateSummary, pointsSummary, printCutSummary } from "../src/editor/editMathRust.ts";
 import { dimSide, pickSegment, setSegmentLength } from "../src/editor/lineDim.ts";
-import { MM_TO_PIXEL as PX } from "../src/shapeTransform.ts";
+import { MM_TO_PIXEL as PX, createCircle, createPolyline } from "../src/shapeTransform.ts";
+import { assignPartGroups } from "../src/editor/parts.ts";
+import { partSummary } from "../src/editor/editMathRust.ts";
 
 const file = new URL("./fixtures/editmath-cases.json.gz", import.meta.url);
 const copy = <T>(v: T): T => JSON.parse(JSON.stringify(v));
@@ -81,6 +83,24 @@ test("bezier and distribute: pinned result for Rust (editmath-cases.json.gz)", (
   ld("zero length piece", [Q(5, 5), Q(5, 5)], false, Q(5, 5), 10 * PX);
   ld("all points on one line, closed", [Q(0, 0), Q(10, 0), Q(20, 0)], true, Q(5, 0), 30 * PX);
   ld("shorter", box, true, Q(39, 10), 5 * PX);
+
+  let id = 0;
+  const poly = (l: [number, number][], closed = true, more: Record<string, unknown> = {}) => ({ ...createPolyline(l.map(([x, y]) => Q(x, y)), closed, closed ? "outside" : "on-line", more), id: "s" + ++id });
+  const circ = (x: number, y: number, r: number, more: Record<string, unknown> = {}) => ({ ...createCircle(x * PX, y * PX, r * PX, "inside"), ...more, id: "s" + ++id });
+  const pg = (name: string, list: any[]) => {
+    const before = list.map(s => s.groupId), job = { op: "partGroups", shapes: JSON.parse(JSON.stringify(list)) };
+    const parts = assignPartGroups(list);
+    add("partGroups: " + name, job, { groups: partSummary(before, list.map(s => s.groupId)), parts });
+  };
+  const plate = (x: number, y: number) => poly([[x, y], [x + 100, y], [x + 100, y + 60], [x, y + 60]]);
+  pg("plate with holes", [plate(0, 0), circ(20, 20, 5), circ(70, 30, 8), poly([[40, 40], [50, 40], [50, 50], [40, 50]])]);
+  pg("two plates side by side", [plate(0, 0), plate(120, 0), circ(20, 20, 5), circ(140, 20, 5)]);
+  pg("island in a hole", [plate(0, 0), poly([[10, 10], [90, 10], [90, 50], [10, 50]]), poly([[30, 20], [60, 20], [60, 40], [30, 40]]), circ(45, 30, 3)]);
+  pg("engraving on a plate and a loose line", [plate(0, 0), poly([[10, 10], [50, 30]], false), poly([[200, 10], [250, 30]], false, { groupId: "old" }), poly([[300, 10], [310, 30]], false)]);
+  pg("text stays as it is", [plate(0, 0), poly([[10, 10], [20, 10], [20, 20]], true, { textData: { text: "A" }, groupId: "text-1" }), poly([[30, 10], [40, 10], [40, 20]], true, { isText: true })]);
+  pg("only a point and a two-point loop", [poly([[5, 5], [5, 5]], false), poly([[0, 0], [10, 0]], true)]);
+  pg("same size twice", [poly([[0, 0], [10, 0], [10, 10], [0, 10]]), poly([[0, 0], [10, 0], [10, 10], [0, 10]]), poly([[20, 0], [30, 0], [30, 10], [20, 10]])]);
+  pg("nothing", []);
 
   const out = JSON.stringify(cases) + "\n";
   if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(out, { level: 9 }));

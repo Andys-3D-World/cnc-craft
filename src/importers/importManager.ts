@@ -35,6 +35,7 @@ import { createPolyline, createCircle, newId, MM_TO_PIXEL, pathArea, pointInPath
 import { updateDimensionInputs } from "../uiInputs";
 import { bedSizeMm } from "../editor/editorState";
 import { assignPartGroups } from "../editor/parts";
+import { checkedPartGroups } from "../editor/editMathRust";
 import { checkpoint } from "../editor/history";
 import { t } from "../i18n/i18n";
 import { toolsUsedBy, mergeProjectTools } from "../toolLibrary";
@@ -341,7 +342,7 @@ function buildShapes(res: ImportResult, name: string, autoModes: boolean, place:
     shapes.push(s);
   });
   // Jedes Teil (Außenkontur + Löcher) wird eine eigene Gruppe -> einzeln verschiebbar
-  const parts = assignPartGroups(shapes);
+  const parts = checkedPartGroups(shapes, assignPartGroups); // also done by Rust (editmath.rs) to compare
   const textGroups = new Map<number, string>();
   textPaths.forEach(p => {
     if (!textGroups.has(p.textIdx)) textGroups.set(p.textIdx, "text-" + newId());

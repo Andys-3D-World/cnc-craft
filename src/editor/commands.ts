@@ -40,7 +40,7 @@ import { offsetOpenPath, sideOf } from "./offsetOpen";
 import { checkImport, importInApp } from "../importers/importRust";
 import { opSummary, tileSummary, filletSummary, patternSummary } from "./shapeOpsRust";
 import { checkPathOp, joinOpenSummary, path as rustPath, pts as rustPts } from "./pathOpsRust";
-import { checkEditMath } from "./editMathRust";
+import { checkEditMath, checkedPartGroups } from "./editMathRust";
 import { shapeInfo } from "./shapeRust";
 import { explodePath, joinOpen } from "./joinExplode";
 import { runCommand } from "./cmdLine";
@@ -217,7 +217,7 @@ export const commands: Record<string, () => void> = {
     const sel = selectedShapes();
     const list = sel.length ? sel : st.shapes;
     if (!list.length) return;
-    const n = assignPartGroups(list);
+    const n = checkedPartGroups(list, assignPartGroups); // also done by Rust (editmath.rs) to compare
     log(t("edit.splitParts", { n }));
     st.selectedShapeIds = [];
     done();

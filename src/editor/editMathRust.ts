@@ -27,6 +27,29 @@ export function plateSummary(c: XY, e: XY, unitsPerMm: number, probe: XY[]) {
   return { fit: fitSummary(f), problem: plateProblem(f, unitsPerMm), moved: probe.map(q => xy(applyFit(f, q))) };
 }
 
+/**
+ * Teile erkennen (parts.ts) und dabei mit Rust vergleichen: vorher eine Kopie der Formen (lange Texte wie Bilddaten
+ * weggelassen), nachher je Form die neue Gruppe (Nummer nach erstem Auftreten), null = Gruppe entfernt, "same" = unverändert.
+ */
+export function checkedPartGroups(list: any[], run: (l: any[]) => number): number {
+  if (!importInApp()) return run(list);
+  const before = list.map(s => s.groupId);
+  const snap = list.map(s => Object.fromEntries(Object.entries(s).filter(([, v]) => !(typeof v === "string" && v.length > 10000))));
+  const job = { op: "partGroups", shapes: JSON.parse(JSON.stringify(snap)) };
+  const parts = run(list);
+  checkEditMath(job, { groups: partSummary(before, list.map(s => s.groupId)), parts });
+  return parts;
+}
+export function partSummary(before: unknown[], after: unknown[]): (number | null | "same")[] {
+  const seen = new Map<unknown, number>();
+  return after.map((g, k) => {
+    if (g === before[k]) return "same";
+    if (g === undefined) return null;
+    if (!seen.has(g)) seen.set(g, seen.size);
+    return seen.get(g)!;
+  });
+}
+
 /** Auftrag wie `editmath::Job` in Rust; `want` = Zusammenfassung des TypeScript-Ergebnisses */
 export function checkEditMath(job: Record<string, unknown> & { op: string }, want: unknown) {
   if (importInApp()) checkImport("edit_math_check", { job }, want);
