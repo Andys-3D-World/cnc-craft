@@ -45,6 +45,12 @@ function add(name: string, lines: string[], o: LiveCarveOptions, targets: [numbe
 test("live carve: pinned result for Rust (simcarve-cases.json.gz)", () => {
   for (const k of ["end3", "end6", "ball", "v60", "bull", "drill", "taper", "tiny"]) add(`pocket ${k}`, pocket, { tools: [TOOLS[k]], thickness: 6 }, k === "end3" ? [[3, 0.5], [6, 0], [8, 0.25]] : []);
   add("pocket no tool", pocket, { tools: [], thickness: 6 });
+  // lange Bahnen werden in Stücken gerechnet: die Länge muss genau wie im Fenster sein (Fund aus Andreas' Log – Rust
+  // zog die 32-Bit-Werte voneinander ab und erst dann genauer, die Stücke begannen leicht anders)
+  const longCut = ["G21", "G90", "M3", "G0 Z5", "G0 X38.520 Y78.652", "G1 Z-1.500 F300", "G1 X107.024 Y78.652", "G1 X107.024 Y80.232", "G1 X38.520 Y80.232",
+    "G1 X38.520 Y141.873 Z-1.731", "G1 X97.113 Y141.873", "G0 Z5", "M5"];
+  add("long cuts with a V-bit", longCut, { tools: [tool("vbit", 10, { angle: 90, tipDia: 0.2, shankDia: 6, fluteLen: 0, length: 40 })], thickness: 12, stock: { w: 205, h: 280 } }, [[6, 0.5], [7, 0]]);
+  add("long cuts with an end mill", longCut, { tools: [TOOLS.end3], thickness: 12 });
   add("pocket on a plate", pocket, { tools: [TOOLS.end3], thickness: 6, stock: { x: -5, y: -5, w: 40, h: 30 } });
   add("pocket on a big plate", pocket, { tools: [TOOLS.end3], thickness: 6, stock: { w: 2000, h: 1500 } });
   add("rapids in material", rapidIn, { tools: [TOOLS.end3], thickness: 10 });

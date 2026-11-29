@@ -473,7 +473,9 @@ impl<'a> Live<'a> {
             }
             let ub = if m == target.0 { target.1 } else { 1.0 };
             let g = &self.g;
-            let len = hypot3((g.x1[m] - g.x0[m]) as f64, (g.y1[m] - g.y0[m]) as f64, (g.z1[m] - g.z0[m]) as f64);
+            // erst genau machen, dann abziehen – wie das Fenster (Math.hypot über die gelesenen Werte); sonst ist die Länge in
+            // der letzten Stelle anders und lange Bahnen werden an anderen Stellen geteilt
+            let len = hypot3(g.x1[m] as f64 - g.x0[m] as f64, g.y1[m] as f64 - g.y0[m] as f64, g.z1[m] as f64 - g.z0[m] as f64);
             let piece = if len > 1e-9 { (300.0 * mx(self.cell, 0.05)) / len } else { 1.0 };
             let ue = mn(ub, self.at.1 + piece);
             self.carve_span(m, self.at.1, ue);
