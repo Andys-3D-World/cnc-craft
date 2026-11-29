@@ -36,6 +36,16 @@ test("3D body: pinned result for Rust (body3d-cases.json.gz)", () => {
   add("downwards step", [join(plate, 0, -5)]);
   add("nothing", []);
   add("zero height and empty region", [join(plate, 3, 3), join([], 0, 5)]);
+  // limit cases (found with a fault check on body3d.rs)
+  add("two equal plates stacked", [join(plate, 0, 5), join(plate, 5, 10)]);
+  add("pocket with a through hole in it", [join(plate, 0, 10), cut(rect(10, 5, 50, 35), 6, 10), cut(ring(30, 20, 4, 16), 0, 10)]);
+  add("first step above the bottom", [join(ring(30, 20, 8, 24), 4, 8), join(plate, 0, 4)]);
+  add("plate with a hole, chamfer on top", [join(withHole(plate, rect(25, 15, 35, 25)), 0, 5, { kind: "chamfer", size: 1 })]);
+  add("chamfered hole reaching over the surface", [join(plate, 0, 10), join(rect(20, 10, 40, 30), 10, 14), cut(ring(8, 20, 3, 16), 4, 14, { kind: "chamfer", size: 1 })]);
+  add("chamfered hole near the edge", [join(plate, 0, 6), cut(ring(3.5, 20, 2.5, 16), 0, 6, { kind: "chamfer", size: 1 })]);
+  add("chamfer almost as tall as the plate", [join(plate, 0, 6, { kind: "chamfer", size: 5.5 })]);
+  add("triangle plate", [join([[[[0, 0], [40, 0], [20, 30], [0, 0]]]], 0, 4)]);
+  add("round in a hole", [join(plate, 0, 6), cut(ring(30, 20, 6, 20), 0, 6, { kind: "round", size: 1.5 })]);
 
   const out = JSON.stringify(cases) + "\n";
   if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(out, { level: 9 }));
