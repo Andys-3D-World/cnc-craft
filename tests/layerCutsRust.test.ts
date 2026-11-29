@@ -90,8 +90,9 @@ test("laser layers and plasma cuts: pinned result for Rust (layercuts-cases.json
   eff("override is a number", "L1", 5);
   eff("override is text", "L1", "fast");
   eff("unknown layer uses the first", "nope", { power: 10 });
-  ll.addLayer({ name: "Füllen+Linie", mode: "fill+line", power: 60, speed: 900, interval: 0.15 });
-  const fl = ll.getLayers().find(l => l.mode === "fill+line")!;
+  // addLayer vergibt eine zufällige Kennung und einen Zeitstempel – hier fest, damit die Datei gleich bleibt
+  const fl = ll.addLayer({ name: "Füllen+Linie", mode: "fill+line", power: 60, speed: 900, interval: 0.15 });
+  Object.assign(fl, { id: "L9", updated: 0, device: "" });
   eff("fill and line layer", fl.id, { power: 55.5, speed: 1234.5, interval: 0.07 });
 
   assert.ok(cases.length >= 25, "cases: " + cases.length);
