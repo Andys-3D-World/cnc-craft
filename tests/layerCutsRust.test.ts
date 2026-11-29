@@ -55,7 +55,7 @@ test("laser layers and plasma cuts: pinned result for Rust (layercuts-cases.json
     { id: "b", power: "40", speed: "x", passes: 0, interval: "0.25", angle: -400, air: 0, zStep: "0.123", material: 5, notes: "n".repeat(600) },
     { id: "c", power: null, speed: true, passes: 200, zStep: -1, mode: "FILL", fillPower: 120, fillSpeed: -5, material: "m".repeat(80) },
     { id: "d", zStep: null, fillPower: "a", updated: 1700000000000.4, device: "pc-1 ä!" },
-    { id: "e", color: "#abc" }, { id: "f", color: ["#00ff00"] }, { id: "g", color: 123456 }, { id: "h", color: "#12345g" }, { id: "i", color: "#ABCDEF\n" }
+    { id: "e", color: "#abc" }, { id: "f", color: ["#00ff00"] }, { id: "g", color: 123456 }, { id: "h", color: "#12345g" }, { id: "i", color: "#ABCDEF\n" }, { id: "j", color: "#ABCDEF0" }
   ]);
   laser("ids and entries", [{ id: "" }, { id: "a b/c" }, { id: "ä😀" }, { id: "x".repeat(70) }, { id: 5 }, null, "L", { id: "ok_.-" }, { name: "no id" }]);
   laser("not a list", { id: "L1" });
@@ -92,7 +92,7 @@ test("laser layers and plasma cuts: pinned result for Rust (layercuts-cases.json
   eff("unknown layer uses the first", "nope", { power: 10 });
   // addLayer vergibt eine zufällige Kennung und einen Zeitstempel – hier fest, damit die Datei gleich bleibt
   const fl = ll.addLayer({ name: "Füllen+Linie", mode: "fill+line", power: 60, speed: 900, interval: 0.15 });
-  Object.assign(fl, { id: "L9", updated: 0, device: "" });
+  Object.assign(fl, { id: "L9", updated: 0, device: "", zStep: 0.5 });
   eff("fill and line layer", fl.id, { power: 55.5, speed: 1234.5, interval: 0.07 });
 
   assert.ok(cases.length >= 25, "cases: " + cases.length);

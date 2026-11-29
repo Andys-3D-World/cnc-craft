@@ -28,13 +28,19 @@ test("re-import apply: pinned result for Rust (reimportapply-cases.json.gz)", ()
     cases.push({ name, job: { lists: copy(lists), plan: copy(plan), choices: choicesForRust(ch), source, ids }, want: copy(r) });
   };
   plans.forEach(({ job }, k) => {
-    if (k % 2) return; // jeder zweite Plan reicht (die Datei bleibt klein)
-    const lists = job.lists.map(l => l.shapes);
+    const lists = job.lists.map(l => copy(l.shapes));
+    // Stege, Startpunkt und Maß-Bindungen an der Außenkontur: wandern mit der Geometrie, Bindungen werden gelockert
+    const outer = lists[0].find((x: any) => x.type === "polyline" && x.closed);
+    if (outer && k % 3 === 1) { outer.tabPts = [0.7, "0.1", 0, 0.35]; outer.cutStart = 0.42; outer.cons = [{ force: true, lastRef: 5, d: 10 }, 7, { k: 1 }]; }
     const plan = planReimport(copy(job.lists), copy(job.file), { source: job.source, tol: job.tol, unit: job.unit });
     const name = `plan ${k}`;
     run(`${name}: default choices`, lists, plan, defaultChoices(plan), job.source);
     const all: Choices = { changed: true, added: true, gone: true, skip: new Set(), off: new Set(), unclear: new Map(), openNew: true };
-    plan.items.filter(i => i.kind === "unclear").forEach((i, q) => { if (q % 2 === 0 && i.cands?.length) all.unclear.set(i.id, i.cands[0]); else all.unclear.set(i.id, "gone"); });
+    plan.items.filter(i => i.kind === "unclear").forEach((i, q) => {
+      // jede dritte Wahl ist keine der Möglichkeiten (wird übergangen)
+      if (q % 3 === 2) all.unclear.set(i.id, Math.max(-1, ...(i.cands ?? [])) + 1);
+      else if (q % 2 === 0 && i.cands?.length) all.unclear.set(i.id, i.cands[0]); else all.unclear.set(i.id, "gone");
+    });
     run(`${name}: everything`, lists, plan, all, job.source);
     if (k % 4 === 0) {
       const some: Choices = { ...all, skip: new Set(plan.clusters.length > 1 ? [1] : []), off: new Set(plan.items.slice(0, 2).map(i => i.id)), openNew: false, gone: false };
@@ -48,14 +54,32 @@ test("re-import apply: pinned result for Rust (reimportapply-cases.json.gz)", ()
     const src = lists[0].filter((x: any) => x.groupId === "A" && !x.link);
     if (!src.length) return;
     const clones = src.map((x: any, i: number) => { const c = copy(x); c.id = `c${k}_${i}`; c.groupId = "A2"; delete c.imp; translateShape(c, 500, 40); return c; });
+    const clones2 = src.map((x: any, i: number) => { const c = copy(x); c.id = `d${k}_${i}`; c.groupId = "A3"; delete c.imp; translateShape(c, 500, 200); return c; });
     linkClones(src, clones);
-    const list = [...lists[0], ...clones];
+    linkClones(src, clones2);
+    // die Originale tragen den Rahmen, in dem die Kopien gelegt wurden
+    if (k % 2 === 0) src.forEach((x: any) => { x.linkFrame = [1, 0, 0, 1, 3, 4]; });
+    const list = [...lists[0], ...clones, ...clones2];
     refreshLinks(list, shapeIndex([list]));
     lists[0] = list;
     const plan = planReimport(lists.map(shapes => ({ shapes: copy(shapes) })), copy(job.file), { source: job.source, tol: job.tol, unit: job.unit });
     const all: Choices = { changed: true, added: true, gone: true, skip: new Set(), off: new Set(), unclear: new Map(), openNew: true };
     run(`plan ${k} with copies: everything`, lists, plan, all, job.source);
     run(`plan ${k} with copies: default`, lists, plan, defaultChoices(plan), job.source);
+  });
+
+  // ---- ein ganz neues Teil in der Datei (eigene Gruppe) und neue Formen in einem Teil mit gemischten Gruppen ----
+  plans.forEach(({ job }, k) => {
+    if (k % 5) return;
+    const file = copy(job.file);
+    const like = file.find((x: any) => x.type === "circle") ?? file[0];
+    if (!like) return;
+    const extra = [0, 1].map(i => { const c = copy(like); c.id = `new${k}_${i}`; c.groupId = "NEWPART"; translateShape(c, 900 + i * 30, 900); delete c.imp; return c; });
+    const lists = job.lists.map(l => copy(l.shapes));
+    lists[0].forEach((x: any, i: number) => { if (x.groupId === "A" && i % 2) x.groupId = "A_alt"; });
+    const plan = planReimport(lists.map(shapes => ({ shapes: copy(shapes) })), [...file, ...extra], { source: job.source, tol: job.tol, unit: job.unit });
+    const all: Choices = { changed: true, added: true, gone: true, skip: new Set(), off: new Set(), unclear: new Map(), openNew: true };
+    run(`plan ${k}: new part`, lists, plan, all, job.source);
   });
 
   assert.ok(cases.length >= 60, "cases: " + cases.length);
