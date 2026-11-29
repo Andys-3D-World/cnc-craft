@@ -157,6 +157,8 @@ export function carveInRust(c: LiveCarve, p: SimProgram, o: LiveCarveOptions): v
         return;
       }
       c.setRemote(new RustCarve(r.id, opening.target));
+      // beim Entwickeln im Terminal sichtbar: ab jetzt rechnet Rust (kein Vergleich mehr mit dem TypeScript)
+      if ((import.meta as any).env?.DEV) void invoke("dev_log", { text: `live carve: material removal computed in Rust (${f.nx} × ${f.ny} cells), the window only draws` }).catch(() => {});
     } catch (e) {
       console.warn("live carve: Rust not available – the window carves itself", e);
       if (c.remote === opening) c.setRemote(null);
