@@ -74,6 +74,8 @@ mod rotarywrap;
 mod controller;
 mod cycles;
 mod editops;
+mod pathops;
+mod layoutops;
 mod elfimg;
 mod flash;
 mod fonts;
@@ -1779,6 +1781,21 @@ fn thickness_check(src: Vec<serde_json::Value>, o: editops::ThickOptions) -> ser
     serde_json::json!({ "result": editops::adjust_thickness(&src, &o), "guess": editops::guess_thickness(&src) })
 }
 
+/// PFAD-WERKZEUGE (pathops.rs): Doppelte entfernen, Vereinfachen, Perforieren, Verteilen auf einer Strecke, Verbinden,
+/// Auflösen, Strecken, Vektoren schließen. Das Fenster vergleicht die Antwort (editor/pathOpsRust.ts); was in die
+/// Zeichnung kommt, bestimmt weiter das Fenster.
+#[tauri::command(async)]
+fn path_op_check(job: pathops::Job) -> serde_json::Value {
+    pathops::run(&job)
+}
+
+/// PLATZIEREN (layoutops.rs): Text auf Pfad, Anordnen im Raster und im Kreis. Das Fenster vergleicht die Antwort
+/// (editor/layoutOpsRust.ts); was in die Zeichnung kommt, bestimmt weiter das Fenster.
+#[tauri::command(async)]
+fn layout_check(job: layoutops::Job) -> serde_json::Value {
+    layoutops::run(&job)
+}
+
 /// FUGEN AUSLEGEN (seamsplit.rs): das Teil (mm), die Fugen, Fräser-Ø bzw. Schnittspalt, Art und Verschiebung der Kante wie
 /// beim Teilen im Fenster. Das Fenster vergleicht die Fugen und ihre Meldungen (splitJob.ts); erzeugt werden weiter seine Stücke.
 #[tauri::command(async)]
@@ -2177,6 +2194,8 @@ pub fn run() {
             seam_layout_check,
             dogbone_check,
             thickness_check,
+            path_op_check,
+            layout_check,
             stock_mark_check,
             free_spot_check,
             lathe_generate,

@@ -10,6 +10,7 @@ import { checkpoint } from "./history";
 import { selectedShapes } from "./selection";
 import { livePreview } from "./livePreview";
 import { Glyph, OnPathOptions, OnPathResult, P, layoutOnPath, orientPath } from "./textOnPath";
+import { checkLayout, glyphsForRust, onPathSummary } from "./layoutOpsRust";
 import { TEXT_DEFAULTS, TextParams, TracedText, traceGlyphsWithFont } from "./textTool";
 import { traceSingleLine } from "./singleLine";
 import { FALLBACK_FONT, resolveFont } from "./fonts";
@@ -140,13 +141,17 @@ function showPanel(initial: TextParams, data: Omit<TextPathData, "anchor"> & { a
     anchor: p.$<HTMLSelectElement>("#tp-anchor").value as TextPathData["anchor"],
     flip: p.check("#tp-flip")
   });
-  const lay = (p: ToolPanel, tr: Traced): OnPathResult => {
+  const optionsOf = (p: ToolPanel, tr: Traced): OnPathOptions => {
     const d = readData(p), text = read(p);
     const o: OnPathOptions = {
       offset: d.offsetMm * MM_TO_PIXEL, spacing: d.spacingMm * MM_TO_PIXEL, distance: d.distanceMm * MM_TO_PIXEL,
       side: d.side, anchor: d.anchor, capHeight: text.heightMm * MM_TO_PIXEL, baseline: tr.baseline
     };
-    return layoutOnPath(tr.glyphs, orientPath(d.pts, d.closed, d.flip), d.closed, o);
+    return o;
+  };
+  const lay = (p: ToolPanel, tr: Traced): OnPathResult => {
+    const d = readData(p);
+    return layoutOnPath(tr.glyphs, orientPath(d.pts, d.closed, d.flip), d.closed, optionsOf(p, tr));
   };
   const show = (p: ToolPanel) => {
     if (!traced) return;
@@ -185,6 +190,8 @@ function showPanel(initial: TextParams, data: Omit<TextPathData, "anchor"> & { a
       await ensure(p);
       if (!traced) return false;
       const r = lay(p, traced);
+      // the same in Rust (layoutops.rs), in the background; the letters come from the TypeScript result
+      { const d = readData(p); checkLayout({ op: "textOnPath", glyphs: glyphsForRust(traced.glyphs), path: d.pts.map(q => ({ x: q.x, y: q.y })), closed: d.closed, flip: d.flip, o: optionsOf(p, traced) }, onPathSummary(r)); }
       if (!r.loops.length) { p.info(t("topath.empty"), true); return false; }
       const text = read(p), d = readData(p);
       const like = oldMembers[0] ?? curve;

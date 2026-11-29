@@ -16,6 +16,7 @@ import { t } from "../i18n/i18n";
 import { isInch, fmtLenU } from "../units";
 import { MM_TO_PIXEL, Pt, convertToPolyline, createCircle, makeRectPoints, rotateShape, scaleShape, shapeBounds, translateShape, updatePolylineBounds } from "../shapeTransform";
 import { inBox, refFactor, stretchPoints, type Box } from "./joinExplode";
+import { checkPathOp, pts as rustPts } from "./pathOpsRust";
 import { syncPoints } from "./bezier";
 import { app, options, saveOptions, ToolName } from "./editorState";
 import { addShapes, cancelCurrent, currentTool, drawingBase, finishLine, live, pick, placePoint, setTool } from "./tools";
@@ -458,6 +459,7 @@ function doScale(c: Pt, f: number) {
 /** Strecken: alle Punkte im Rechteck wandern um (dx, dy); Kreise, Texte, Bilder nur ganz, wenn ihre Mitte drin liegt */
 function doStretch(box: Box, dx: number, dy: number) {
   let n = 0;
+  const forRust: Pt[][] = [], want: (Pt[] | null)[] = [];
   for (const s of app().shapes as any[]) {
     if (s.type === "rect") { const c = makeRectPoints(s.x, s.y, s.x + s.w, s.y + s.h); if (c.some(p => inBox(p, box))) convertToPolyline(s); else continue; }
     if (s.type === "polyline" && s.bez?.length) {
@@ -468,7 +470,9 @@ function doStretch(box: Box, dx: number, dy: number) {
       continue;
     }
     if (s.type === "polyline") {
+      forRust.push(rustPts(s.points));
       const r = stretchPoints(s.points, box, dx, dy);
+      want.push(r ? rustPts(r) : null);
       if (r) { s.points = r; delete s.tabPts; updatePolylineBounds(s); n++; }
       continue;
     }
@@ -485,6 +489,8 @@ function doStretch(box: Box, dx: number, dy: number) {
     const b = shapeBounds(s);
     if (b && inBox({ x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2 }, box)) { translateShape(s, dx, dy); n++; }
   }
+  // the same in Rust (pathops.rs), in the background; the drawing keeps the TypeScript result
+  if (forRust.length) checkPathOp({ op: "stretch", list: forRust, box, dx, dy }, want);
   app().shapes = [...app().shapes];
   say(t("cl.stretched", { n }));
   endCommand();

@@ -6,6 +6,7 @@
 import { t } from "../i18n/i18n";
 import { state } from "../main";
 import { joinChains } from "../joinPaths";
+import { chainsSummary, checkPathOp, pts as rustPts } from "../editor/pathOpsRust";
 import { replaceWithJoined } from "../offsetModes";
 import { isClosedShape, shapeToPaths, MM_TO_PIXEL } from "../shapeTransform";
 import { fmtLenU } from "../units";
@@ -67,7 +68,10 @@ export function openHealDialog(log: (s: string) => void, onChange: () => void) {
     const res = q("heal-result");
     if (!(tol >= MIN_TOL && tol <= MAX_TOL)) { res.textContent = t("heal.badTol", { min: MIN_TOL, max: MAX_TOL }); return; }
     try { localStorage.setItem(KEY, String(tol)); } catch { /* nur Komfort */ }
-    const r = joinChains(open.map((s: any) => ({ ref: s, pts: shapeToPaths(s)[0]?.pts || [] })), tol * MM_TO_PIXEL, true);
+    const items = open.map((s: any) => ({ ref: s, pts: shapeToPaths(s)[0]?.pts || [] }));
+    const r = joinChains(items, tol * MM_TO_PIXEL, true);
+    // the same in Rust (pathops.rs), in the background; what is joined stays the TypeScript result
+    checkPathOp({ op: "joinChains", items: items.map((i: any) => rustPts(i.pts)), tol: tol * MM_TO_PIXEL, keepGaps: true }, chainsSummary(open, r));
     const made = r.closed.length ? replaceWithJoined(state, r.closed) : [];
     const from = r.closed.reduce((n, c) => n + c.from.length, 0);
     const leftShapes = r.left.flatMap(l => l.from);

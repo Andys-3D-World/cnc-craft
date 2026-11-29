@@ -15,6 +15,8 @@ import { gridOffsets, gridStep, polarPlacements } from "./arrayGeom";
 import { simplifyPath } from "./simplify";
 import { findDuplicates } from "./dedupe";
 import { normalizePath, piecesFromSpans } from "./trim";
+import { checkPathOp, dedupeSummary, path as rustPath, pts as rustPts, spotsSummary } from "./pathOpsRust";
+import { checkLayout, gridSummary, polarSummary } from "./layoutOpsRust";
 import { machineKind } from "./overlay";
 import { createImageShape } from "../raster/imageShape";
 import { NO_ADJUST, presetSettings } from "../raster/dither";
@@ -97,7 +99,7 @@ function loadArrayOptions(): ArrayOptions {
 type Placement = (s: any) => void;
 
 /** Eine Anordnung: Liste der Kopien (je eine Funktion, die eine geklonte Form an ihren Platz bringt) */
-function arrayPlacements(p: ToolPanel, sel: any[]): { list: Placement[]; opts: ArrayOptions; center: Pt | null } {
+function arrayPlacements(p: ToolPanel, sel: any[]): { list: Placement[]; opts: ArrayOptions; center: Pt | null; check: () => void } {
   const b = groupBounds(sel)!;
   const kind = p.$<HTMLSelectElement>("#arr-kind").value as "grid" | "polar";
   const old = loadArrayOptions();
@@ -106,16 +108,20 @@ function arrayPlacements(p: ToolPanel, sel: any[]): { list: Placement[]; opts: A
     const spacing = p.$<HTMLSelectElement>("#arr-spacing").value as "gap" | "pitch";
     const gapX = p.num("#arr-gapx"), gapY = p.num("#arr-gapy");
     const stepX = gridStep(spacing, b.maxX - b.minX, gapX * MM_TO_PIXEL), stepY = gridStep(spacing, b.maxY - b.minY, gapY * MM_TO_PIXEL);
-    const list = gridOffsets(cols, rows, stepX, stepY).map(o => (s: any) => translateShape(s, o.dx, o.dy));
-    return { list, center: null, opts: { ...old, kind, cols, rows, spacing, gapX, gapY, linked: p.check("#arr-linked") } };
+    const offs = gridOffsets(cols, rows, stepX, stepY);
+    const list = offs.map(o => (s: any) => translateShape(s, o.dx, o.dy));
+    // the same in Rust (layoutops.rs), only when the copies are made; the copies come from the TypeScript result
+    const check = () => checkLayout({ op: "grid", spacing, sizeX: b.maxX - b.minX, sizeY: b.maxY - b.minY, gapX: gapX * MM_TO_PIXEL, gapY: gapY * MM_TO_PIXEL, cols, rows }, gridSummary(offs));
+    return { list, center: null, check, opts: { ...old, kind, cols, rows, spacing, gapX, gapY, linked: p.check("#arr-linked") } };
   }
   const count = Math.max(1, Math.round(p.num("#arr-count", 1)));
   const total = p.num("#arr-total", 360), rotate = p.check("#arr-rotate");
   const center = { x: p.num("#arr-cx") * MM_TO_PIXEL, y: p.num("#arr-cy") * MM_TO_PIXEL };
   const from = { x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2 };
-  const list = polarPlacements(count, center.x, center.y, from, (total * Math.PI) / 180)
-    .map(q => (s: any) => { if (rotate) rotateShape(s, center.x, center.y, q.angle); else translateShape(s, q.dx, q.dy); });
-  return { list, center, opts: { ...old, kind, count, total, rotate, linked: p.check("#arr-linked") } };
+  const places = polarPlacements(count, center.x, center.y, from, (total * Math.PI) / 180);
+  const list = places.map(q => (s: any) => { if (rotate) rotateShape(s, center.x, center.y, q.angle); else translateShape(s, q.dx, q.dy); });
+  const check = () => checkLayout({ op: "polar", count, cx: center.x, cy: center.y, from, totalRad: (total * Math.PI) / 180 }, polarSummary(places));
+  return { list, center, check, opts: { ...old, kind, count, total, rotate, linked: p.check("#arr-linked") } };
 }
 
 export function openArrayDialog() {
@@ -186,8 +192,9 @@ export function openArrayDialog() {
       p.info(off ? t("array.offBed", { n: list.length }) : t("array.info", { n: list.length }), off);
     },
     onOk: p => {
-      const { list, opts } = arrayPlacements(p, sel);
+      const { list, opts, check } = arrayPlacements(p, sel);
       if (list.length + 1 > MAX_SETS) return false;
+      check();
       if (!list.length) { log(t("array.nothing")); return; }
       try { localStorage.setItem(ARRAY_KEY, JSON.stringify(opts)); } catch { /* egal */ }
       const st = app();
@@ -249,7 +256,8 @@ export function openCopiesOnPathDialog() {
   const from = { x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2 };
   let o = { count: 8, rotate: true, remove: true };
   try { o = { ...o, ...JSON.parse(localStorage.getItem(PATHCOPY_KEY) || "{}") }; } catch { /* egal */ }
-  const spots = (p: ToolPanel) => spotsOnPath(q.pts, q.closed, Math.max(1, Math.min(MAX_SETS, Math.round(p.num("#pc-count", 1)))));
+  const countOf = (p: ToolPanel) => Math.max(1, Math.min(MAX_SETS, Math.round(p.num("#pc-count", 1))));
+  const spots = (p: ToolPanel) => spotsOnPath(q.pts, q.closed, countOf(p));
   const placeFor = (spot: PathSpot, first: number, rotate: boolean): Placement => s => {
     translateShape(s, spot.x - from.x, spot.y - from.y);
     if (rotate) rotateShape(s, spot.x, spot.y, spot.angle - first);
@@ -274,6 +282,8 @@ export function openCopiesOnPathDialog() {
     },
     onOk: p => {
       const list = spots(p), rotate = p.check("#pc-rotate"), remove = p.check("#pc-remove");
+      // the same in Rust (pathops.rs), in the background; the copies are placed by the TypeScript result
+      checkPathOp({ op: "spots", path: rustPath(q), count: countOf(p) }, spotsSummary(list));
       if (!list.length) return false;
       try { localStorage.setItem(PATHCOPY_KEY, JSON.stringify({ count: list.length, rotate, remove })); } catch { /* egal */ }
       const st = app(), copies: any[] = [];
@@ -292,8 +302,9 @@ export function openPerforateDialog() {
   if (!sel.length) { log(t("perf.selectFirst")); return; }
   let o = { cut: 5, gap: 1 };
   try { o = { ...o, ...JSON.parse(localStorage.getItem(PERF_KEY) || "{}") }; } catch { /* egal */ }
+  const sizes = (p: ToolPanel) => ({ cut: Math.max(0.1, p.num("#pf-cut", 5)) * MM_TO_PIXEL, gap: Math.max(0.05, p.num("#pf-gap", 1)) * MM_TO_PIXEL });
   const pieces = (p: ToolPanel) => {
-    const cut = Math.max(0.1, p.num("#pf-cut", 5)) * MM_TO_PIXEL, gap = Math.max(0.05, p.num("#pf-gap", 1)) * MM_TO_PIXEL;
+    const { cut, gap } = sizes(p);
     return sel.map((s: any) => ({ s, parts: shapeToPaths(s).flatMap(q => perforate(q.pts, q.closed, cut, gap)) }));
   };
   openToolPanel({
@@ -311,6 +322,7 @@ export function openPerforateDialog() {
     onOk: p => {
       const all = pieces(p);
       if (all.reduce((c, k) => c + k.parts.length, 0) > MAX_PIECES) return false;
+      checkPathOp({ op: "perforate", list: sel.flatMap((s: any) => shapeToPaths(s)).map(rustPath), ...sizes(p) }, all.flatMap(k => k.parts.map(rustPts)));
       try { localStorage.setItem(PERF_KEY, JSON.stringify({ cut: p.num("#pf-cut", 5), gap: p.num("#pf-gap", 1) })); } catch { /* egal */ }
       const st = app(), made: any[] = [];
       for (const { s, parts } of all) {
@@ -368,6 +380,8 @@ export function openSimplifyDialog() {
     onOk: p => {
       const res = result(p);
       const tolMm = Math.max(0.001, p.num("#sim-tol", start));
+      // before the points change: Rust gets copies
+      checkPathOp({ op: "simplify", list: list.map((s: any) => rustPath({ pts: s.points, closed: s.closed })), tol: tolMm * MM_TO_PIXEL }, res.map(rustPts));
       try { localStorage.setItem(SIMPLIFY_KEY, String(tolMm)); } catch { /* egal */ }
       const after = res.reduce((n, q) => n + q.length, 0);
       list.forEach((s: any, i: number) => {
@@ -788,6 +802,7 @@ export function openDedupeDialog() {
     },
     onOk: p => {
       const r = calc(p);
+      checkPathOp({ op: "dedupe", paths: items.map(i => rustPath(i.path)), tol: Math.max(0.001, p.num("#dd-tol", start)) * MM_TO_PIXEL }, dedupeSummary(items, r));
       if (!r.removeWhole.length && !r.trims.length) { log(t("dedupe.none")); return; }
       try { localStorage.setItem(DEDUPE_KEY, String(Math.max(0.001, p.num("#dd-tol", start)))); } catch { /* egal */ }
       const st = app();

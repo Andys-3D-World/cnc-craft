@@ -39,6 +39,7 @@ import { setTool, onToolKey, live, updateCursor, pick } from "./tools";
 import { offsetOpenPath, sideOf } from "./offsetOpen";
 import { checkImport, importInApp } from "../importers/importRust";
 import { opSummary, tileSummary, filletSummary, patternSummary } from "./shapeOpsRust";
+import { checkPathOp, joinOpenSummary, path as rustPath, pts as rustPts } from "./pathOpsRust";
 import { shapeInfo } from "./shapeRust";
 import { explodePath, joinOpen } from "./joinExplode";
 import { runCommand } from "./cmdLine";
@@ -526,7 +527,10 @@ function joinLines() {
   const st = app();
   const sel = selectedShapes().filter(isOpenLine);
   if (sel.length < 2) { log(t("join.select")); return; }
-  const chains = joinOpen(sel.map(s => ({ ref: s, pts: shapeToPaths(s)[0]?.pts || [] })), 0.05 * MM_TO_PIXEL);
+  const items = sel.map(s => ({ ref: s, pts: shapeToPaths(s)[0]?.pts || [] }));
+  const chains = joinOpen(items, 0.05 * MM_TO_PIXEL);
+  // the same in Rust (pathops.rs), in the background; what is joined stays the TypeScript result
+  checkPathOp({ op: "joinOpen", items: items.map(i => rustPts(i.pts)), tol: 0.05 * MM_TO_PIXEL }, joinOpenSummary(sel, chains));
   const made: any[] = [];
   let shapes = [...st.shapes], joined = 0;
   for (const ch of chains) {
@@ -555,6 +559,7 @@ function explodeShapes() {
   if (!sel.length) { log(t("explode.select")); return; }
   let shapes = [...st.shapes], pieces = 0, ungrouped = 0, skipped = 0;
   const made: any[] = [];
+  const forRust: { pts: Pt[]; closed: boolean }[] = [], want: unknown[] = [];
   for (const s of sel) {
     if (s.groupId) { delete s.groupId; ungrouped++; }
     if (s.type !== "polyline" && s.type !== "rect") continue;
@@ -562,6 +567,8 @@ function explodeShapes() {
     const p = shapeToPaths(s)[0];
     if (!p || p.pts.length < 3) continue;
     const segs = explodePath(p.pts, p.closed);
+    forRust.push(rustPath(p));
+    want.push(segs.map(s => rustPts(s)));
     if (segs.length < 2) continue;
     const parts = segs.map(([a, b]) => asPolyline(s, [a, b], false));
     const at = shapes.indexOf(s);
@@ -569,6 +576,7 @@ function explodeShapes() {
     made.push(...parts);
     pieces += parts.length;
   }
+  if (forRust.length) checkPathOp({ op: "explode", list: forRust }, want);
   if (!pieces && !ungrouped) { log(t(skipped ? "explode.tooMany" : "explode.none")); return; }
   st.shapes = shapes;
   if (made.length) st.selectedShapeIds = made.map(s => s.id);
