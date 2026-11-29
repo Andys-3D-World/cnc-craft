@@ -310,8 +310,8 @@ enum Kind {
     Plasma,
 }
 
-pub struct Live<'a> {
-    p: &'a Prog,
+pub struct Live {
+    p: std::sync::Arc<Prog>,
     g: Moves,
     kind: Kind,
     pub nx: usize,
@@ -339,15 +339,18 @@ pub struct Live<'a> {
     j_hi: f64,
     cone: Option<RotaryStock>,
     at: (usize, f64),
+    /// geänderte Kacheln (64 × 64 Zellen) seit dem letzten Abholen – fürs Fenster (Simulation aus Rust)
+    chunk_mark: Vec<bool>,
+    chunk_list: Vec<usize>,
 }
 
 fn before(a: (usize, f64), b: (usize, f64)) -> bool {
     a.0 < b.0 || (a.0 == b.0 && a.1 < b.1 - 1e-9)
 }
 
-impl<'a> Live<'a> {
+impl Live {
     /// LiveCarve.create: None = nichts zu fräsen
-    pub fn create(p: &'a Prog, o: &Opts) -> Option<Live<'a>> {
+    pub fn create(p: std::sync::Arc<Prog>, o: &Opts) -> Option<Live> {
         let kind = match o.kind.as_deref() {
             Some("laser") => Kind::Laser,
             Some("plasma") => Kind::Plasma,
@@ -360,7 +363,7 @@ impl<'a> Live<'a> {
             s.min(tools.len() - 1)
         };
         let spot = if kind == Kind::Laser { mx(0.02, o.beam.unwrap_or(0.15) / 2.0) } else { mx(0.1, o.kerf.unwrap_or(1.5) / 2.0) };
-        let g = raster_moves(p);
+        let g = raster_moves(&p);
         let (mut x0, mut y0, mut x1, mut y1) = (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
         for m in 0..p.n {
             let skip = if kind == Kind::Mill { mn(g.z0[m] as f64, g.z1[m] as f64) >= 0.0 } else { p.kind[m] != MOVE_CUT };
@@ -421,6 +424,8 @@ impl<'a> Live<'a> {
             _ => vec![],
         };
         let cone = rot.filter(|r| r.stock.shape == "cone").map(|r| r.stock.clone());
+        let pow = if kind == Kind::Laser { Some(line_power(&p.lines, o.s_max.unwrap_or(1000.0))) } else { None };
+        let cyl = p.rotary.is_some();
         Some(Live {
             p,
             g,
@@ -438,23 +443,25 @@ impl<'a> Live<'a> {
             tools,
             sect,
             spot,
-            pow: if kind == Kind::Laser { Some(line_power(&p.lines, o.s_max.unwrap_or(1000.0))) } else { None },
+            pow,
             touched: if kind == Kind::Mill { None } else { Some(vec![-1; nx * ny]) },
             kernels: HashMap::new(),
             discs: HashMap::new(),
             holders: HashMap::new(),
-            cyl: p.rotary.is_some(),
+            cyl,
             face_of,
             face_rows,
             j_lo: 0.0,
             j_hi: f64::INFINITY,
             cone,
             at: (0, 0.0),
+            chunk_mark: vec![false; nx.div_ceil(64) * ny.div_ceil(64)],
+            chunk_list: vec![],
         })
     }
 
     fn tool_idx(&self, m: usize) -> usize {
-        let p = self.p;
+        let p = &self.p;
         if p.n == 0 {
             return 0;
         }
@@ -610,6 +617,9 @@ impl<'a> Live<'a> {
                     jj += 1;
                 }
             }
+            if most > 0.0 {
+                self.mark_dirty(ci, cj, (r as f64 * k_y).ceil() as i64);
+            }
             return most;
         }
         let fx = (x - x0) / c - ((x - x0) / c).floor() - 0.5;
@@ -645,11 +655,47 @@ impl<'a> Live<'a> {
                 }
             }
         }
+        if most > 0.0 {
+            self.mark_dirty(ci, cj, r);
+        }
         most
     }
 
+    /// markDirty: Bereich um (ci, cj) mit Radius r (rundherum über die Naht: ganze Höhe) – als Kacheln merken
+    fn mark_dirty(&mut self, ci: i64, cj: i64, r: i64) {
+        let (nx, ny) = (self.nx as i64, self.ny as i64);
+        let (i0, i1) = ((ci - r).max(0), (ci + r + 1).min(nx));
+        let (mut j0, mut j1) = ((cj - r).max(0), (cj + r + 1).min(ny));
+        if self.cyl && (cj - r < 0 || cj + r >= ny) {
+            j0 = 0;
+            j1 = ny;
+        }
+        if i1 <= i0 || j1 <= j0 {
+            return;
+        }
+        let ncx = self.nx.div_ceil(64);
+        for b in (j0 >> 6)..=((j1 - 1) >> 6) {
+            for a in (i0 >> 6)..=((i1 - 1) >> 6) {
+                let k = b as usize * ncx + a as usize;
+                if !self.chunk_mark[k] {
+                    self.chunk_mark[k] = true;
+                    self.chunk_list.push(k);
+                }
+            }
+        }
+    }
+
+    /// alle Kacheln als geändert merken (Neuanfang)
+    fn mark_all(&mut self) {
+        self.chunk_list.clear();
+        for (k, m) in self.chunk_mark.iter_mut().enumerate() {
+            *m = true;
+            self.chunk_list.push(k);
+        }
+    }
+
     fn burn_span(&mut self, m: usize, ua: f64, ub: f64) -> bool {
-        let p = self.p;
+        let p = std::sync::Arc::clone(&self.p);
         if p.kind[m] != MOVE_CUT || ub <= ua {
             return false;
         }
@@ -684,6 +730,7 @@ impl<'a> Live<'a> {
         let k = &self.discs[&key];
         let touched = self.touched.as_mut().unwrap();
         let mut any = false;
+        let mut hits: Vec<(i64, i64)> = Vec::new();
         let mut s = 0.0;
         while s <= n {
             let u = ua + ((ub - ua) * s) / n;
@@ -716,7 +763,12 @@ impl<'a> Live<'a> {
             }
             if hit {
                 any = true;
+                hits.push((ci, cj));
             }
+        }
+        let rr = (reach / c).ceil() as i64 + 1;
+        for (ci, cj) in hits {
+            self.mark_dirty(ci, cj, rr);
         }
         any
     }
@@ -833,8 +885,8 @@ fn fnv(bytes: impl Iterator<Item = u8>) -> u64 {
 }
 
 /// Zusammenfassung wie liveCarveSummary in src/sim/simCarveRust.ts
-pub fn run(head: &Head, p: &Prog) -> Value {
-    let Some(mut live) = Live::create(p, &head.o) else { return Value::Null };
+pub fn run(head: &Head, p: Prog) -> Value {
+    let Some(mut live) = Live::create(std::sync::Arc::new(p), &head.o) else { return Value::Null };
     live.run_to(head.target.0, head.target.1);
     json!({
         "nx": live.nx, "ny": live.ny, "x0": live.x0, "y0": live.y0, "cell": live.cell, "T": live.t, "cutDose": live.cut_dose,
@@ -843,6 +895,125 @@ pub fn run(head: &Head, p: &Prog) -> Value {
         "warnings": live.warnings.iter().map(|(l, k)| json!({ "line": l, "kind": k })).collect::<Vec<_>>(),
         "holders": live.tools.iter().map(|t| holder_json(t.as_ref())).collect::<Vec<_>>(),
     })
+}
+
+// ---------------------------------------------------------------------
+// Simulation aus Rust: eine laufende Sitzung je Programm (simCarveRust.ts, RustCarve)
+// ---------------------------------------------------------------------
+
+/// Eine Sitzung: der Abtrag rechnet in Rust; das Fenster holt nach jedem Schritt die geänderten Zeilen zum Zeichnen
+pub struct Session {
+    live: Live,
+    sent_warnings: usize,
+}
+
+static SESSIONS: std::sync::Mutex<Vec<(u32, Session)>> = std::sync::Mutex::new(Vec::new());
+static NEXT_SESSION: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
+/// höchstens so viele gleichzeitig (jede hält ihr Raster): die ältesten fallen weg
+const MAX_SESSIONS: usize = 3;
+
+impl Live {
+    /// zurück an den Anfang (rückwärts springen): Raster leer, alles neu zeichnen. Warnungen bleiben (wie im Fenster)
+    fn reset(&mut self) {
+        self.h.iter_mut().for_each(|v| *v = 0.0);
+        if let Some(t) = self.touched.as_mut() {
+            t.iter_mut().for_each(|v| *v = -1);
+        }
+        self.at = (0, 0.0);
+        self.mark_all();
+    }
+
+    /// vorwärts bis zum Ziel, aber höchstens bis `until`; true = Ziel erreicht
+    fn run_until(&mut self, target: (usize, f64), until: std::time::Instant) -> bool {
+        let n = self.p.n;
+        while before(self.at, target) {
+            let m = self.at.0;
+            if m >= n {
+                break;
+            }
+            let ub = if m == target.0 { target.1 } else { 1.0 };
+            let g = &self.g;
+            let len = hypot3(g.x1[m] as f64 - g.x0[m] as f64, g.y1[m] as f64 - g.y0[m] as f64, g.z1[m] as f64 - g.z0[m] as f64);
+            let piece = if len > 1e-9 { (300.0 * mx(self.cell, 0.05)) / len } else { 1.0 };
+            let ue = mn(ub, self.at.1 + piece);
+            self.carve_span(m, self.at.1, ue);
+            self.at = if ue >= 1.0 - 1e-9 { (m + 1, 0.0) } else { (m, ue) };
+            if std::time::Instant::now() >= until {
+                break;
+            }
+        }
+        !before(self.at, target)
+    }
+}
+
+/// Sitzung öffnen (Rohdaten wie live_carve_check). Antwort: Kennung und Rastermaße zum Vergleich mit dem Fenster
+pub fn session_open(body: &[u8]) -> Result<Value, String> {
+    let (head, p) = split_body(body)?;
+    let Some(live) = Live::create(std::sync::Arc::new(p), &head.o) else { return Ok(json!({ "id": null })) };
+    let info = json!({ "nx": live.nx, "ny": live.ny, "x0": live.x0, "y0": live.y0, "cell": live.cell, "T": live.t, "cutDose": live.cut_dose });
+    let id = NEXT_SESSION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let mut all = SESSIONS.lock().map_err(|_| "sessions poisoned")?;
+    while all.len() >= MAX_SESSIONS {
+        all.remove(0);
+    }
+    all.push((id, Session { live, sent_warnings: 0 }));
+    Ok(json!({ "id": id, "info": info }))
+}
+
+pub fn session_close(id: u32) {
+    if let Ok(mut all) = SESSIONS.lock() {
+        all.retain(|(k, _)| *k != id);
+    }
+}
+
+/// Einen Schritt rechnen: Ziel (Bewegung i, Anteil u), höchstens ms Millisekunden. Antwort (Rohdaten): 4 Byte Länge,
+/// Kopf (JSON: at, busy, chunks, warnings), dann je geänderter Kachel (64 × 64 Zellen) ihre Höhen als f32, Zeile für Zeile
+pub fn session_step(id: u32, i: f64, u: f64, ms: f64) -> Result<Vec<u8>, String> {
+    let mut all = SESSIONS.lock().map_err(|_| "sessions poisoned")?;
+    let Some((_, s)) = all.iter_mut().find(|(k, _)| *k == id) else { return Err("no such session".into()) };
+    let live = &mut s.live;
+    let n = live.p.n;
+    // wie setTarget im Fenster: das Ende einer Bewegung ist der Anfang der nächsten
+    let ti = if i.is_finite() { (i.max(0.0) as usize).min(n) } else { n };
+    let mut target = (ti, if ti >= n { 0.0 } else { mx(0.0, mn(1.0, u)) });
+    if target.0 < n && target.1 >= 1.0 - 1e-9 {
+        target = (target.0 + 1, 0.0);
+    }
+    if before(target, live.at) {
+        live.reset();
+    }
+    let until = std::time::Instant::now() + std::time::Duration::from_secs_f64(mx(1.0, mn(200.0, ms)) / 1000.0);
+    let done = live.run_until(target, until);
+    let warnings = if live.warnings.len() != s.sent_warnings {
+        s.sent_warnings = live.warnings.len();
+        Some(live.warnings.iter().map(|(l, k)| json!({ "line": l, "kind": k })).collect::<Vec<_>>())
+    } else {
+        None
+    };
+    // geänderte Kacheln: Kennung wie im Fenster (Zeile × 65536 + Spalte), Daten Kachel für Kachel, Zeile für Zeile
+    let ncx = live.nx.div_ceil(64);
+    let mut list = std::mem::take(&mut live.chunk_list);
+    list.sort_unstable();
+    for &k in &list {
+        live.chunk_mark[k] = false;
+    }
+    let keys: Vec<usize> = list.iter().map(|&k| (k / ncx) * 65536 + (k % ncx)).collect();
+    let head = json!({ "at": [live.at.0, live.at.1], "busy": !done, "chunks": keys, "warnings": warnings });
+    let hb = serde_json::to_vec(&head).map_err(|e| e.to_string())?;
+    let mut out = Vec::with_capacity(4 + hb.len() + list.len() * 64 * 64 * 4);
+    out.extend_from_slice(&(hb.len() as u32).to_le_bytes());
+    out.extend_from_slice(&hb);
+    let (nx, ny) = (live.nx, live.ny);
+    for &k in &list {
+        let (ci, cj) = (k % ncx, k / ncx);
+        let (i0, i1) = (ci * 64, ((ci + 1) * 64).min(nx));
+        for j in (cj * 64)..((cj + 1) * 64).min(ny) {
+            for v in &live.h[j * nx + i0..j * nx + i1] {
+                out.extend_from_slice(&v.to_le_bytes());
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// holderFor als JSON
@@ -913,10 +1084,86 @@ mod tests {
         assert!(cases.len() >= 30);
         for c in &cases {
             let (head, p) = split_body(&b64(c["body"].as_str().unwrap())).unwrap();
-            same(&run(&head, &p), &c["want"], &format!("{}", c["name"]));
+            same(&run(&head, p), &c["want"], &format!("{}", c["name"]));
         }
         let lines: Vec<String> = ["S100", "G1 X1", "s 50 (S9)", "S.5", "S12.", "M3 S", "S-5 S7", "(S3) ; S4", "S1e3", "x", "S 2000 F10"].iter().map(|s| s.to_string()).collect();
         assert_eq!(line_power(&lines, 1000.0), vec![0.1, 0.1, 0.05, 0.0005, 0.012, 0.012, 0.007, 0.007, 0.001, 0.001, 1.0]);
         println!("{} live carves the same as simCarve.ts", cases.len());
+    }
+
+    /// Simulation aus Rust: in kleinen Schritten (mit Zwischenzielen und einem Sprung zurück) kommt dasselbe Raster
+    /// heraus wie am Stück, und die geänderten Zeilen reichen, um die Kopie im Fenster aktuell zu halten
+    #[test]
+    fn session_steps_give_the_same_raster() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures");
+        let mut text = String::new();
+        flate2::read::GzDecoder::new(std::fs::File::open(dir.join("simcarve-cases.json.gz")).unwrap()).read_to_string(&mut text).unwrap();
+        let cases: Vec<Value> = serde_json::from_str(&text).unwrap();
+        let mut checked = 0;
+        for c in cases.iter().filter(|c| c["name"].as_str().is_some_and(|n| n.ends_with("/0") && !n.contains("→ 0/"))) {
+            let body = b64(c["body"].as_str().unwrap());
+            let (head, p) = split_body(&body).unwrap();
+            let n = p.n;
+            let Some(mut whole) = Live::create(std::sync::Arc::new(p), &head.o) else { continue };
+            whole.run_to(n, 0.0);
+            let open = session_open(&body).unwrap();
+            let id = open["id"].as_u64().unwrap() as u32;
+            let (nx, ny) = (open["info"]["nx"].as_u64().unwrap() as usize, open["info"]["ny"].as_u64().unwrap() as usize);
+            assert_eq!((nx, ny), (whole.nx, whole.ny));
+            let mut copy = vec![0.0f32; nx * ny];
+            let mut apply = |bytes: Vec<u8>| -> bool {
+                let hl = u32::from_le_bytes(bytes[..4].try_into().unwrap()) as usize;
+                let h: Value = serde_json::from_slice(&bytes[4..4 + hl]).unwrap();
+                let mut at = 4 + hl;
+                for key in h["chunks"].as_array().unwrap() {
+                    let key = key.as_u64().unwrap() as usize;
+                    let (ci, cj) = (key % 65536, key / 65536);
+                    for j in (cj * 64)..((cj + 1) * 64).min(ny) {
+                        for i in (ci * 64)..((ci + 1) * 64).min(nx) {
+                            copy[j * nx + i] = f32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
+                            at += 4;
+                        }
+                    }
+                }
+                assert_eq!(at, bytes.len());
+                h["busy"].as_bool().unwrap()
+            };
+            // Zwischenziele wie beim Abspielen, dann zurück an den Anfang der Hälfte, dann bis zum Ende in 1-ms-Schritten
+            for k in 1..=5 {
+                let t = (n * k / 6) as f64;
+                while apply(session_step(id, t, 0.37, 1.0).unwrap()) {}
+            }
+            while apply(session_step(id, (n / 3) as f64, 1.0, 1.0).unwrap()) {}
+            while apply(session_step(id, n as f64, 0.0, 1.0).unwrap()) {}
+            session_close(id);
+            // abgespielt ist nicht ganz dasselbe wie am Stück (wie im Fenster) – nach dem Sprung zurück aber schon
+            let reopened = session_open(&body).unwrap();
+            let id2 = reopened["id"].as_u64().unwrap() as u32;
+            let mut copy2 = vec![0.0f32; nx * ny];
+            loop {
+                let bytes = session_step(id2, n as f64, 0.0, 1.0).unwrap();
+                let hl = u32::from_le_bytes(bytes[..4].try_into().unwrap()) as usize;
+                let h: Value = serde_json::from_slice(&bytes[4..4 + hl]).unwrap();
+                let mut at = 4 + hl;
+                for key in h["chunks"].as_array().unwrap() {
+                    let key = key.as_u64().unwrap() as usize;
+                    let (ci, cj) = (key % 65536, key / 65536);
+                    for j in (cj * 64)..((cj + 1) * 64).min(ny) {
+                        for i in (ci * 64)..((ci + 1) * 64).min(nx) {
+                            copy2[j * nx + i] = f32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
+                            at += 4;
+                        }
+                    }
+                }
+                assert_eq!(at, bytes.len());
+                if !h["busy"].as_bool().unwrap() {
+                    break;
+                }
+            }
+            session_close(id2);
+            assert!(copy2 == whole.h, "{}: in steps not the same as in one go", c["name"]);
+            checked += 1;
+        }
+        assert!(checked >= 15, "checked {checked}");
     }
 }

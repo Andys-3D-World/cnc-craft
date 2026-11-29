@@ -44,6 +44,7 @@ import { rotary } from "../rotary";
 import { refRadius } from "../rotaryStock";
 import { LiveCarve, toolSections, type WarnKind, type CarveKind, type LiveCarveOptions } from "./simCarve";
 import { liveCarveBody, liveCarveSummary } from "./simCarveRust";
+import { carveInRust } from "./simCarveRemote";
 import { activeLayer, laserSettings } from "../laserLayers";
 import { activeCut } from "../plasmaCuts";
 import { getStock } from "../stock";
@@ -977,13 +978,18 @@ function rebuildCarve(sync = true) {
       sMax: laserSettings.sMax, kerf: activeCut?.kerf || 1.5
     };
     c = LiveCarve.create(prog, o);
-    // einmal ganz durchgerechnet: Rust rechnet dasselbe nach (simcarve.rs) – nur Vergleich
+    // App: Rust rechnet den Materialabtrag (simcarve.rs), das Fenster zeichnet nur noch. Geht das nicht, rechnet es selbst
+    // und lässt Rust nach einem Lauf am Stück zum Vergleich nachrechnen
     const live = c, p0 = prog;
-    if (live && importInApp()) live.onDone = () => { const body = liveCarveBody(p0, o, [p0.n, 0]); if (body) checkImport("live_carve_check", body, liveCarveSummary(live, o)); };
+    if (live && importInApp()) {
+      live.onDone = () => { const body = liveCarveBody(p0, o, [p0.n, 0]); if (body) checkImport("live_carve_check", body, liveCarveSummary(live, o)); };
+      carveInRust(live, p0, o);
+    }
     const inp = $<HTMLInputElement>("sim-thick");
     inp.placeholder = String(auto);
     if (!thickOverride) inp.value = "";
   }
+  if (view.material && view.material !== c) view.material.setRemote(null); // alte Rust-Sitzung schließen
   view.material = c;
   view.rollerDia = prog?.rotary && isLaser() && rotary.kind === "roller" ? rotary.rollerDia : null;
   view.materialFailed = false;

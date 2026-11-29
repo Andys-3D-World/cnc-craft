@@ -101,6 +101,19 @@ export interface LiveCarveOptions {
   stock?: { x?: number; y?: number; w: number; h: number } | null;
 }
 
+/**
+ * Rechnung außerhalb des Fensters (App: Rust, simCarveRust.ts). Ist sie gesetzt, rechnet LiveCarve nicht selbst: Ziel,
+ * Fortschritt und Rechnen gehen an sie, sie schreibt die geänderten Zeilen in h und meldet dirty/chunkTouched/warnings.
+ */
+export interface RemoteCarve {
+  setTarget(i: number, u: number): void;
+  /** Ergebnisse einarbeiten und den nächsten Schritt anstoßen; true = Raster geändert */
+  pump(c: LiveCarve): boolean;
+  readonly busy: boolean;
+  readonly progress: number;
+  close(): void;
+}
+
 export class LiveCarve {
   readonly nx: number; readonly ny: number;
   readonly x0: number; readonly y0: number;
@@ -155,6 +168,8 @@ export class LiveCarve {
   straight = true;
   /** einmal aufgerufen, sobald von vorn bis zum Ende am Stück durchgerechnet ist (ohne gerundeten Zwischenstand) */
   onDone: (() => void) | null = null;
+  /** gesetzt = Rust rechnet (App); null = das Fenster selbst (Vorschau im Browser, Tests, Rust nicht da) */
+  remote: RemoteCarve | null = null;
 
   /** null = nichts zu fräsen (keine Bewegung unter Z = 0) */
   static create(p: SimProgram, o: LiveCarveOptions): LiveCarve | null {
@@ -255,19 +270,29 @@ export class LiveCarve {
     if (t.i === this.target.i && Math.abs(t.u - this.target.u) < 1e-9) return;
     this.target = t;
     this.startI = this.at.i;
+    this.remote?.setTarget(t.i, t.u);
+  }
+
+  /** Rechnung von außen übernehmen (oder zurückgeben): ab jetzt rechnet nur noch sie */
+  setRemote(r: RemoteCarve | null) {
+    this.remote?.close();
+    this.remote = r;
+    r?.setTarget(this.target.i, this.target.u);
   }
 
   /** noch nicht am Ziel */
-  get busy(): boolean { return before(this.at, this.target) || before(this.target, this.at); }
+  get busy(): boolean { return this.remote ? this.remote.busy : before(this.at, this.target) || before(this.target, this.at); }
 
   /** Fortschritt eines großen Sprungs (0…1) */
   get progress(): number {
+    if (this.remote) return this.remote.progress;
     const span = this.target.i - this.startI;
     return span > 0 ? Math.max(0, Math.min(1, (this.at.i - this.startI) / span)) : 1;
   }
 
   /** höchstens ms Millisekunden weiterrechnen; true = Raster geändert */
   advance(ms: number): boolean {
+    if (this.remote) return this.remote.pump(this);
     if (!this.busy) return false;
     const t0 = performance.now();
     let changed = false;

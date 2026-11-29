@@ -2179,10 +2179,31 @@ async fn live_carve_check(request: tauri::ipc::Request<'_>) -> Result<serde_json
     let body = body.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let (head, p) = simcarve::split_body(&body)?;
-        Ok(simcarve::run(&head, &p))
+        Ok(simcarve::run(&head, p))
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// SIMULATION AUS RUST (simcarve.rs): Sitzung öffnen – das Programm als Rohdaten wie bei live_carve_check. Danach rechnet
+/// der Materialabtrag in Rust; das Fenster holt je Bild einen Schritt (live_carve_step) und zeichnet nur noch
+#[tauri::command]
+async fn live_carve_open(request: tauri::ipc::Request<'_>) -> Result<serde_json::Value, String> {
+    let tauri::ipc::InvokeBody::Raw(body) = request.body() else { return Err("expected the program as raw data".into()) };
+    let body = body.clone();
+    tauri::async_runtime::spawn_blocking(move || simcarve::session_open(&body)).await.map_err(|e| e.to_string())?
+}
+
+/// Einen Schritt der Simulation rechnen (höchstens ms Millisekunden); Antwort: Kopf und die geänderten Zeilen (Rohdaten)
+#[tauri::command]
+async fn live_carve_step(id: u32, i: f64, u: f64, ms: f64) -> Result<tauri::ipc::Response, String> {
+    let out = tauri::async_runtime::spawn_blocking(move || simcarve::session_step(id, i, u, ms)).await.map_err(|e| e.to_string())??;
+    Ok(tauri::ipc::Response::new(out))
+}
+
+#[tauri::command]
+fn live_carve_close(id: u32) {
+    simcarve::session_close(id);
 }
 
 /// DREHBANK (lathe.rs): Bahnen und G-Code aus dem Auftrag des Fensters (latheRust.ts). Das Fenster vergleicht die Antwort
@@ -2414,6 +2435,9 @@ pub fn run() {
             reimport_check,
             lathe_sim_check,
             live_carve_check,
+            live_carve_open,
+            live_carve_step,
+            live_carve_close,
             polyclip_check,
             gear_check,
             joint_check,
