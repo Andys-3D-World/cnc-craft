@@ -8,12 +8,20 @@ import { loadSettings, saveSettings } from "./genRun";
 import { app, bedSizeMm } from "./editorState";
 import { createPolyline, MM_TO_PIXEL } from "../shapeTransform";
 import { t } from "../i18n/i18n";
-import { birdhousePanels, birdProblem, birdhouseSize, holeFloor, HOLE_SIZES, HANGERS, ENTRANCES, BASES, ROOF_EDGES, type BirdhouseOptions, type BirdKind } from "../birdhouse";
+import { birdhousePanels, birdProblem, birdhouseSize, holeFloor, HOLE_SIZES, HANGERS, ENTRANCES, BASES, ROOF_EDGES, type BirdhouseOptions, type BirdKind, type BirdProblem } from "../birdhouse";
 import { Box3DView } from "./box3d";
 import { layout } from "./boxGen";
-import { checkImport, importInApp } from "../importers/importRust";
+import { dialogCalc } from "../dialogCalc";
 
 const KEY = "cnc_craft_birdhouse";
+/** alles zu einem Vogelhaus auf einmal – wie birdhouse() in birdhouse.rs; mit Problem keine Platten (wie früher die Vorschau) */
+type BirdAll = { problem: BirdProblem; panels: ReturnType<typeof birdhousePanels>; size: { W: number; D: number; H: number }; floor: number };
+function birdAll(b: BirdhouseOptions): BirdAll {
+  const problem = birdProblem(b);
+  if (problem) return { problem, panels: [], size: { W: 0, D: 0, H: 0 }, floor: 0 };
+  return { problem, panels: birdhousePanels(b), size: birdhouseSize(b), floor: holeFloor(b) };
+}
+
 const VIEW_KEY = "cnc_craft_box_view"; // dieselbe Wahl wie beim Box-Generator: "2d" oder "3d"
 const KINDS: BirdKind[] = ["nest", "ornament"];
 const DEF: Record<BirdKind, BirdhouseOptions> = {
@@ -143,25 +151,34 @@ export function openBirdhouseDialog(log: (s: string) => void, done: () => void) 
       base: $<HTMLSelectElement>("bh-base").value as BirdhouseOptions["base"], frame: $("bh-frame").checked, baseMargin: n("bh-bm", d.baseMargin ?? 5, 0, 100),
       roofTabs: $("bh-tabs").checked, roofEdge: $<HTMLSelectElement>("bh-edge").value as BirdhouseOptions["roofEdge"], edgeCount: Math.round(n("bh-ec", 0, 0, 200)) };
   };
+  // in der App rechnet Rust das ganze Vogelhaus (birdhouse.rs) – auch die Platten ohne Schnittbreite für die 3D-Ansicht –, sonst birdhouse.ts
+  const calc = dialogCalc<BirdhouseOptions, BirdAll>("birdhouse_check", b => ({ o: b }), birdAll, (r, b) => showResult(r, b));
+  const calc3d = dialogCalc<BirdhouseOptions, BirdAll>("birdhouse_check", b => ({ o: b }), birdAll, (r, b) => {
+    if (mode === "3d" && !r.problem) view3d.setPanels(r.panels, b.t, parseFloat($("bh-explode").value) || 0);
+  });
   const preview = () => {
     const b = read();
     ov.querySelectorAll<HTMLElement>(".box-x").forEach(el => { el.style.display = (el.dataset.for || "").split(" ").includes(kind) ? "" : "none"; });
     $<HTMLElement>("bh-kdesc").textContent = t("bh.kdesc." + kind);
     const svg = $<HTMLElement>("bh-svg") as unknown as SVGSVGElement;
-    const info = $<HTMLElement>("bh-info");
     ov.querySelectorAll<HTMLElement>("[data-view]").forEach(el => el.classList.toggle("active", el.dataset.view === mode));
     svg.style.display = mode === "2d" ? "" : "none";
     ov.querySelectorAll<HTMLElement>(".box-3d, .box-3d-only").forEach(el => { el.style.display = mode === "3d" ? "" : "none"; });
     $<HTMLElement>("bh-hint").textContent = t(kind === "ornament" ? "bh.hintOrn" : b.door ? "bh.hintDoor" : "bh.hint") + (b.roofTabs ? " " + t("bh.hintTabs") : "");
-    const problem = birdProblem(b);
+    calc.request(b);
+    if (mode === "3d") calc3d.request({ ...b, kerf: 0 });
+  };
+  const showResult = (all: BirdAll, b: BirdhouseOptions) => {
+    const svg = $<HTMLElement>("bh-svg") as unknown as SVGSVGElement;
+    const info = $<HTMLElement>("bh-info");
+    const problem = all.problem;
     if (problem) {
       svg.innerHTML = ""; view3d.setPanels([], b.t, 0);
       info.textContent = t("bh.problem." + problem);
       $<HTMLButtonElement>("bh-ok").disabled = true; return;
     }
     $<HTMLButtonElement>("bh-ok").disabled = false;
-    const ps = birdhousePanels(b);
-    if (mode === "3d") view3d.setPanels(birdhousePanels({ ...b, kerf: 0 }), b.t, parseFloat($("bh-explode").value) || 0);
+    const ps = all.panels;
     const pos = layout(ps, kind === "ornament" ? 2 : 4, Math.max(b.w, b.d) * 5);
     let W = 0, H = 0;
     ps.forEach((p, i) => { W = Math.max(W, pos[i].x + p.w); H = Math.max(H, pos[i].y + p.h); });
@@ -173,9 +190,9 @@ export function openBirdhouseDialog(log: (s: string) => void, done: () => void) 
       const lbl = Math.min(p.w, p.h) > 12 ? `<text x="${pos[i].x + p.w / 2}" y="${pos[i].y + p.h / 2}" class="box-lbl" style="font-size:${Math.max(2.5, Math.min(p.w, p.h) / 7)}px">${t("bh.p." + p.name)}</text>` : "";
       return `<path d="${d}" fill-rule="evenodd" class="box-panel"/>${lbl}`;
     }).join("");
-    const sz = birdhouseSize(b);
+    const sz = all.size;
     info.textContent = t("bh.info", { n: ps.length, w: sz.W.toFixed(0), d: sz.D.toFixed(0), h: sz.H.toFixed(0) }) +
-      (kind === "ornament" && b.entrance === "none" ? "" : " · " + t("bh.holeInfo", { d: b.hole, h: Math.round(holeFloor(b)) }));
+      (kind === "ornament" && b.entrance === "none" ? "" : " · " + t("bh.holeInfo", { d: b.hole, h: Math.round(all.floor) }));
   };
   fill(store[kind]);
   $<HTMLSelectElement>("bh-kind").value = kind;
@@ -194,19 +211,21 @@ export function openBirdhouseDialog(log: (s: string) => void, done: () => void) 
   }));
   preview();
 
-  const close = () => ov.remove();
+  const close = () => { calc.close(); calc3d.close(); ov.remove(); };
   ov.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") close(); if (e.key === "Enter") $<HTMLElement>("bh-ok").click(); });
   ov.addEventListener("mousedown", e => { if (e.target === ov) close(); });
   $<HTMLElement>("bh-cancel").onclick = close;
-  $<HTMLElement>("bh-ok").onclick = () => {
-    const b = read();
-    if (birdProblem(b)) return;
+  let inserting = false;
+  $<HTMLElement>("bh-ok").onclick = async () => {
+    if (inserting) return;
+    preview();
+    inserting = true;
+    const got = await calc.settle().finally(() => { inserting = false; });
+    if (!got || !ov.isConnected || got.r.problem) return;
+    const b = got.o, ps = got.r.panels;
     store[kind] = b; store.kind = kind;
     saveSettings(KEY, store);
     close();
-    const ps = birdhousePanels(b);
-    // Rust baut dasselbe Vogelhaus im Hintergrund nach und vergleicht (birdhouse.rs); eingefügt wird dieses Ergebnis
-    if (importInApp()) checkImport("birdhouse_check", { o: structuredClone(b) }, structuredClone({ problem: birdProblem(b), panels: ps, size: birdhouseSize(b), floor: holeFloor(b) }));
     const bed = bedSizeMm();
     const pos = layout(ps, 5, Math.max(bed.w - 20, Math.max(...ps.map(p => p.w))));
     const toW = (i: number, pts: { x: number; y: number }[]) => pts.map(q => ({ x: (10 + pos[i].x + q.x) * MM_TO_PIXEL, y: (10 + pos[i].y + q.y) * MM_TO_PIXEL }));

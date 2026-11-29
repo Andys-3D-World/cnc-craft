@@ -13,7 +13,7 @@ import { getLayers } from "../laserLayers";
 import { getMachineMode } from "../machineMode";
 import { toolForShape } from "../toolLibrary";
 import { t } from "../i18n/i18n";
-import { checkImport, importInApp } from "../importers/importRust";
+import { dialogCalc } from "../dialogCalc";
 import { shelf, layoutParts, type ShelfOptions, type ShelfResult } from "../shelf";
 import { RELIEFS, type Relief, type XY } from "../joints";
 
@@ -106,11 +106,13 @@ export function openShelfDialog(log: (s: string) => void, done: () => void) {
     };
   };
 
-  let last: ShelfResult | null = null;
+  // in der App rechnet Rust (slotparts.rs), sonst shelf.ts
+  const calc = dialogCalc<ShelfOptions, ShelfResult>("shelf_check", o => ({ o }), shelf, (r, o) => showResult(r, o));
   const update = () => {
     const o = read();
-    const r = shelf(o);
-    last = r;
+    calc.request(o);
+  };
+  const showResult = (r: ShelfResult, o: ShelfOptions) => {
     const bed = bedSizeMm();
     $<HTMLElement>("sh-svg").innerHTML = previewSvg(r, o, bed.w);
     const L = layoutParts(r.parts, bed.w);
@@ -122,19 +124,20 @@ export function openShelfDialog(log: (s: string) => void, done: () => void) {
   ov.querySelectorAll("input, select").forEach(i => i.addEventListener(i.tagName === "SELECT" || (i as HTMLInputElement).type === "checkbox" ? "change" : "input", update));
   update();
 
-  const close = () => ov.remove();
+  const close = () => { calc.close(); ov.remove(); };
   ov.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") close(); });
   ov.addEventListener("mousedown", e => { if (e.target === ov) close(); });
   $<HTMLElement>("sh-cancel").onclick = close;
-  $<HTMLElement>("sh-ok").onclick = () => {
+  let inserting = false;
+  $<HTMLElement>("sh-ok").onclick = async () => {
+    if (inserting) return;
     update();
-    const r = last;
-    if (!r) return;
-    const o = read();
+    inserting = true;
+    const got = await calc.settle().finally(() => { inserting = false; });
+    if (!got || !ov.isConnected) return;
+    const { r, o } = got;
     saveSettings(KEY, o);
     close();
-    // Rust rechnet das Regal im Hintergrund nach (slotparts.rs); eingefügt wird, was hier gerechnet wurde
-    if (importInApp()) checkImport("shelf_check", { o }, structuredClone(r));
     placeShelf(r);
     log(t("shelf.done", { n: r.parts.length }));
     done();

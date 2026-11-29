@@ -11,7 +11,7 @@ import { getMachineMode } from "../machineMode";
 import { toolForShape } from "../toolLibrary";
 import { t } from "../i18n/i18n";
 import { livingHinge, suggestForThickness, HINGE_PATTERNS, type HingeOptions, type HingeResult, type HingePattern, type XY } from "../livingHinge";
-import { checkImport, importInApp } from "../importers/importRust";
+import { dialogCalc } from "../dialogCalc";
 
 const KEY = "cnc_craft_hinge";
 const DEF: HingeOptions = { pattern: "lines", width: 200, height: 100, panel: true, length: 60, spacing: 1.8, cut: 18, bridge: 3,
@@ -96,13 +96,15 @@ export function openHingeDialog(log: (s: string) => void, done: () => void) {
     };
   };
 
-  let last: HingeResult | null = null;
+  // in der App rechnet Rust (generators.rs), sonst livingHinge.ts
+  const calc = dialogCalc<HingeOptions, HingeResult>("gen_check", o => ({ job: { kind: "hinge", hinge: o } }), livingHinge, (r, o) => show(r, o));
   const update = () => {
     const o = read();
     ov.querySelectorAll<HTMLElement>(".hg-only-wave").forEach(el => { el.style.display = o.pattern === "wave" ? "" : "none"; });
     ov.querySelectorAll<HTMLElement>(".hg-only-slots").forEach(el => { el.style.display = o.pattern === "slots" ? "" : "none"; });
-    const r = livingHinge(o);
-    last = r;
+    calc.request(o);
+  };
+  const show = (r: HingeResult, o: HingeOptions) => {
     $<HTMLElement>("hg-svg").innerHTML = previewSvg(r, o);
     $<HTMLElement>("hg-info").innerHTML = [
       t("hinge.info", { n: r.columns, cuts: r.lines.length, len: f(r.cutLength / 1000, 2) }),
@@ -126,17 +128,18 @@ export function openHingeDialog(log: (s: string) => void, done: () => void) {
   };
   update();
 
-  const close = () => ov.remove();
+  const close = () => { calc.close(); ov.remove(); };
   ov.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") close(); });
   ov.addEventListener("mousedown", e => { if (e.target === ov) close(); });
   $<HTMLElement>("hg-cancel").onclick = close;
-  $<HTMLElement>("hg-ok").onclick = () => {
+  let inserting = false;
+  $<HTMLElement>("hg-ok").onclick = async () => {
+    if (inserting) return;
     update();
-    const r = last;
-    if (!r || !r.lines.length) return;
-    const o = read();
-    // the same in Rust (generators.rs), in the background; what is inserted stays the TypeScript result
-    if (importInApp()) checkImport("gen_check", { job: { kind: "hinge", hinge: o } }, r);
+    inserting = true;
+    const got = await calc.settle().finally(() => { inserting = false; });
+    if (!got || !ov.isConnected || !got.r.lines.length) return;
+    const { r, o } = got;
     saveSettings(KEY, o);
     close();
     placeHinge(r, o);

@@ -12,7 +12,7 @@ import { MM_TO_PIXEL, createPolyline, newId } from "../shapeTransform";
 import { addLayer, ensureLayerBefore, getLayer, getLayers, type LaserLayer } from "../laserLayers";
 import { getMachineMode } from "../machineMode";
 import { t } from "../i18n/i18n";
-import { checkImport, importInApp } from "../importers/importRust";
+import { dialogCalc } from "../dialogCalc";
 import { esc } from "../setupSheet";
 import { foldBox, FOLD_OUTPUTS, FOLD_STYLES, type FoldBoxOptions, type FoldBoxResult, type FoldMsg, type XY } from "../foldBox";
 
@@ -115,11 +115,13 @@ export function openFoldBoxDialog(log: (s: string) => void, done: () => void) {
     };
   };
 
-  let last: FoldBoxResult | null = null;
+  // in der App rechnet Rust (foldbox.rs), sonst foldBox.ts
+  const calc = dialogCalc<FoldBoxOptions, FoldBoxResult>("fold_box_check", o => ({ o }), foldBox, (r, o) => showResult(r, o));
   const update = () => {
     const o = read();
-    const r = foldBox(o);
-    last = r;
+    calc.request(o);
+  };
+  const showResult = (r: FoldBoxResult, o: FoldBoxOptions) => {
     const svg = $<HTMLElement>("fb-svg"), info = $<HTMLElement>("fb-info"), warnEl = $<HTMLElement>("fb-warn");
     const blocked = r.errors.length > 0 || mode === "plasma";
     $<HTMLButtonElement>("fb-ok").disabled = blocked;
@@ -152,19 +154,21 @@ export function openFoldBoxDialog(log: (s: string) => void, done: () => void) {
   };
   ov.querySelectorAll("input, select").forEach(i => i.addEventListener(i.tagName === "SELECT" ? "change" : "input", update));
   update();
-  const close = () => ov.remove();
+  const close = () => { calc.close(); ov.remove(); };
   ov.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") close(); });
   ov.addEventListener("mousedown", e => { if (e.target === ov) close(); });
   $<HTMLElement>("fb-cancel").onclick = close;
-  $<HTMLElement>("fb-ok").onclick = () => {
+  let inserting = false;
+  $<HTMLElement>("fb-ok").onclick = async () => {
+    if (inserting) return;
     update();
-    const r = last;
-    if (!r || r.errors.length || mode === "plasma") return;
-    const o = read();
+    inserting = true;
+    const got = await calc.settle().finally(() => { inserting = false; });
+    if (!got || !ov.isConnected) return;
+    const { r, o } = got;
+    if (r.errors.length || mode === "plasma") return;
     saveSettings(KEY, o);
     close();
-    // Rust rechnet dieselbe Schachtel im Hintergrund nach (foldbox.rs); eingefügt wird, was hier gerechnet wurde
-    if (importInApp()) checkImport("fold_box_check", { o: structuredClone(o) }, structuredClone(r));
     place(r, o);
     log(t("fold.done", { w: f(r.w, 0), h: f(r.h, 0) }));
     done();

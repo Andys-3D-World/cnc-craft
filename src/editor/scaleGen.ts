@@ -12,7 +12,7 @@ import { traceSingleLine } from "./singleLine";
 import { getLayers } from "../laserLayers";
 import { t } from "../i18n/i18n";
 import { scale, SCALE_KINDS, NUMERALS, type ScaleOptions, type ScaleResult, type ScaleKind, type Numerals, type XY } from "../scales";
-import { checkImport, importInApp } from "../importers/importRust";
+import { dialogCalc } from "../dialogCalc";
 
 const KEY = "cnc_craft_scale";
 const DEF: ScaleOptions = { kind: "ruler", unit: "mm", length: 150, width: 25, holeD: 6, radius: 60, diameter: 200, numerals: "arabic",
@@ -112,13 +112,15 @@ export function openScaleDialog(log: (s: string) => void, done: () => void) {
     };
   };
 
-  let last: ScaleResult | null = null;
+  // in der App rechnet Rust (generators.rs), sonst scale.ts
+  const calc = dialogCalc<ScaleOptions, ScaleResult>("gen_check", o => ({ job: { kind: "scale", scale: o } }), scale, r => show(r));
   const update = () => {
     const o = read();
     for (const k of SCALE_KINDS) ov.querySelectorAll<HTMLElement>(".sc-k-" + k).forEach(el => { el.style.display = k === o.kind ? "" : "none"; });
     $<HTMLElement>("sc-len-unit").textContent = o.unit === "inch" ? "in" : "mm";
-    const r = scale(o);
-    last = r;
+    calc.request(o);
+  };
+  const show = (r: ScaleResult) => {
     $<HTMLElement>("sc-svg").innerHTML = previewSvg(r);
     $<HTMLElement>("sc-info").textContent = t("scale.info", { w: f(r.w), h: f(r.h), n: r.ticks.length });
     $<HTMLElement>("sc-warn").innerHTML = r.warnings.map(w => `<div>${t(w)}</div>`).join("");
@@ -126,17 +128,18 @@ export function openScaleDialog(log: (s: string) => void, done: () => void) {
   ov.querySelectorAll("input, select").forEach(i => i.addEventListener(i.tagName === "SELECT" ? "change" : "input", update));
   update();
 
-  const close = () => ov.remove();
+  const close = () => { calc.close(); ov.remove(); };
   ov.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") close(); });
   ov.addEventListener("mousedown", e => { if (e.target === ov) close(); });
   $<HTMLElement>("sc-cancel").onclick = close;
+  let inserting = false;
   $<HTMLElement>("sc-ok").onclick = async () => {
+    if (inserting) return;
     update();
-    const r = last;
-    if (!r) return;
-    const o = read();
-    // the same in Rust (generators.rs), in the background; what is inserted stays the TypeScript result
-    if (importInApp()) checkImport("gen_check", { job: { kind: "scale", scale: o } }, r);
+    inserting = true;
+    const got = await calc.settle().finally(() => { inserting = false; });
+    if (!got || !ov.isConnected) return;
+    const { r, o } = got;
     saveSettings(KEY, o);
     close();
     await placeScale(r, t("scale.kind." + o.kind));

@@ -12,7 +12,7 @@ import { getMachineMode } from "../machineMode";
 import { toolForShape } from "../toolLibrary";
 import { t } from "../i18n/i18n";
 import { vent, VENT_SHAPES, VENT_PATTERNS, type VentOptions, type VentResult, type VentShape, type VentPattern, type XY } from "../vent";
-import { checkImport, importInApp } from "../importers/importRust";
+import { dialogCalc } from "../dialogCalc";
 
 const KEY = "cnc_craft_vent";
 const DEF: VentOptions = { shape: "rect", width: 120, height: 80, radius: 6, margin: 6, pattern: "hex", size: 6, web: 1.5, slotLength: 20,
@@ -101,14 +101,16 @@ export function openVentDialog(log: (s: string) => void, done: () => void) {
     };
   };
 
-  let last: VentResult | null = null;
+  // in der App rechnet Rust (generators.rs), sonst vent.ts
+  const calc = dialogCalc<VentOptions, VentResult>("gen_check", o => ({ job: { kind: "vent", vent: o } }), vent, (r, o) => show(r, o));
   const update = () => {
     const o = read();
     ov.querySelectorAll<HTMLElement>(".vt-rect").forEach(el => { el.style.display = o.shape === "rect" ? "" : "none"; });
     ov.querySelectorAll<HTMLElement>(".vt-slot").forEach(el => { el.style.display = o.pattern === "slot" ? "" : "none"; });
     ov.querySelectorAll<HTMLElement>(".vt-mount").forEach(el => { el.style.display = o.mountD > 0 ? "" : "none"; });
-    const r = vent(o);
-    last = r;
+    calc.request(o);
+  };
+  const show = (r: VentResult, o: VentOptions) => {
     $<HTMLElement>("vt-svg").innerHTML = previewSvg(r, o);
     $<HTMLElement>("vt-info").textContent = t("vent.info", { n: r.holes.length, p: f(r.openArea, 0) });
     const warn = r.warnings.map(w => t(w));
@@ -122,17 +124,18 @@ export function openVentDialog(log: (s: string) => void, done: () => void) {
   ov.querySelectorAll("input, select").forEach(i => i.addEventListener(i.tagName === "SELECT" || (i as HTMLInputElement).type === "checkbox" ? "change" : "input", update));
   update();
 
-  const close = () => ov.remove();
+  const close = () => { calc.close(); ov.remove(); };
   ov.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") close(); });
   ov.addEventListener("mousedown", e => { if (e.target === ov) close(); });
   $<HTMLElement>("vt-cancel").onclick = close;
-  $<HTMLElement>("vt-ok").onclick = () => {
+  let inserting = false;
+  $<HTMLElement>("vt-ok").onclick = async () => {
+    if (inserting) return;
     update();
-    const r = last;
-    if (!r) return;
-    const o = read();
-    // the same in Rust (generators.rs), in the background; what is inserted stays the TypeScript result
-    if (importInApp()) checkImport("gen_check", { job: { kind: "vent", vent: o } }, r);
+    inserting = true;
+    const got = await calc.settle().finally(() => { inserting = false; });
+    if (!got || !ov.isConnected) return;
+    const { r, o } = got;
     saveSettings(KEY, o);
     close();
     placeVent(r);

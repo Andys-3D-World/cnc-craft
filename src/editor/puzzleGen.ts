@@ -12,7 +12,7 @@ import { selectedShapes, selectionBounds } from "./selection";
 import { getLayers } from "../laserLayers";
 import { createImageShape, toImageUV } from "../raster/imageShape";
 import { t } from "../i18n/i18n";
-import { checkImport, importInApp } from "../importers/importRust";
+import { dialogCalc } from "../dialogCalc";
 import { puzzle, PUZZLE_SHAPES, type PuzzleOptions, type PuzzleShape } from "../puzzle";
 import type { XY } from "../nameConnect";
 
@@ -93,6 +93,8 @@ export function openPuzzleDialog(log: (s: string) => void, done: () => void) {
       shape: $<HTMLSelectElement>("pz-shape").value as PuzzleShape, tab: n("pz-tab", o.tab, 60, 140), jitter: n("pz-jit", o.jitter, 0, 100),
       seed: o.seed, over: !loaded && $("pz-over").checked, clip: $("pz-clip").checked };
   };
+  // in der App rechnet Rust (puzzle.rs), sonst puzzle.ts
+  const calc = dialogCalc<Opts, ReturnType<typeof puzzle>>("puzzle_check", p => ({ o: p }), puzzle, (r, p) => showResult(r, p));
   const preview = () => {
     const p = read();
     // „über die Auswahl“: Größe kommt von der Auswahl; geladenes Bild: Höhe folgt der Breite
@@ -102,7 +104,9 @@ export function openPuzzleDialog(log: (s: string) => void, done: () => void) {
     if (loaded) { p.h = Math.round(p.w * loaded.ratio * 10) / 10; $("pz-h").value = String(p.h); }
     ov.querySelectorAll<HTMLElement>(".pz-only-sel").forEach(el => { el.style.display = loaded ? "none" : ""; });
     ov.querySelectorAll<HTMLElement>(".pz-only-img").forEach(el => { el.style.display = loaded || (selImg && p.over) ? "" : "none"; });
-    const r = puzzle(p);
+    calc.request(p);
+  };
+  const showResult = (r: ReturnType<typeof puzzle>, p: Opts) => {
     const svg = $<HTMLElement>("pz-svg") as unknown as SVGSVGElement;
     const d = (pts: XY[], close: boolean) => pts.map((q, k) => `${k ? "L" : "M"}${q[0].toFixed(2)},${(p.h - q[1]).toFixed(2)}`).join("") + (close ? "Z" : "");
     svg.setAttribute("viewBox", `-2 -2 ${p.w + 4} ${p.h + 4}`);
@@ -147,19 +151,23 @@ export function openPuzzleDialog(log: (s: string) => void, done: () => void) {
   $<HTMLElement>("pz-dice").onclick = () => { o.seed = 1 + Math.floor(Math.random() * 99999); preview(); };
   preview();
 
-  const close = () => ov.remove();
+  const close = () => { calc.close(); ov.remove(); };
   ov.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") close(); if (e.key === "Enter") $<HTMLElement>("pz-ok").click(); });
   ov.addEventListener("mousedown", e => { if (e.target === ov) close(); });
   $<HTMLElement>("pz-cancel").onclick = close;
+  let inserting = false;
   $<HTMLElement>("pz-ok").onclick = async () => {
+    if (inserting) return;
     const p = read();
     if (p.over && sel) { p.w = sel.w; p.h = sel.h; }
     if (loaded) p.h = p.w * loaded.ratio;
+    inserting = true;
+    calc.request(p);
+    const got = await calc.settle().finally(() => { inserting = false; });
+    if (!got || !ov.isConnected) return;
+    const r = got.r;
     saveSettings(KEY, { ...p, w: p.over && sel ? o.w : p.w, h: p.over && sel ? o.h : p.h });
     close();
-    const r = puzzle(p);
-    // Rust rechnet dasselbe Puzzle im Hintergrund nach (puzzle.rs); eingefügt wird, was hier gerechnet wurde
-    if (importInApp()) checkImport("puzzle_check", { o: structuredClone(p) }, structuredClone(r));
     const bed = bedSizeMm();
     const x0 = p.over && sel ? sel.x : (bed.w - p.w) / 2, y0 = p.over && sel ? sel.y : (bed.h - p.h) / 2;
     const toW = (pts: XY[]) => pts.map(([x, y]) => ({ x: (x0 + x) * MM_TO_PIXEL, y: (y0 + y) * MM_TO_PIXEL }));

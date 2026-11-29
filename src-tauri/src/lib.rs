@@ -1545,8 +1545,8 @@ fn trim_check(path: trim::Path, cutters: Vec<trim::Path>, at: trim::Pt) -> serde
     trim::check(&path, &cutters, at)
 }
 
-/// KLEINE GENERATOREN (generators.rs): Biegescharnier, Lüftungsgitter, Skalen, Mandala. Das Fenster vergleicht die
-/// Antwort mit dem TypeScript beim Einfügen; eingefügt wird weiter das Ergebnis des Fensters.
+/// KLEINE GENERATOREN (generators.rs): Biegescharnier, Lüftungsgitter, Skalen, Mandala. Der Dialog zeigt und fügt ein,
+/// was Rust rechnet (dialogCalc.ts); das TypeScript rechnet nur, wenn Rust fehlt oder scheitert.
 #[tauri::command(async)]
 fn gen_check(job: generators::Job) -> Result<serde_json::Value, String> {
     generators::run(&job)
@@ -1676,8 +1676,8 @@ fn gear_check(o: geargen::Opts) -> Result<serde_json::Value, String> {
         .map_err(|_| "gear stopped".to_string())?
 }
 
-/// HOLZVERBINDUNGEN (joints.rs): Fingerzinken und Schwalbenschwanz aus den Einstellungen des Fensters. Das Fenster
-/// vergleicht beide Teile, Zahlen und Warnungen beim Einfügen (jointGen.ts); eingefügt wird weiter sein Ergebnis.
+/// HOLZVERBINDUNGEN (joints.rs): Fingerzinken und Schwalbenschwanz aus den Einstellungen des Fensters. Der Dialog zeigt
+/// und fügt ein, was Rust rechnet (jointGen.ts, dialogCalc.ts); { err } = gescheitert, dann rechnet das Fenster.
 #[tauri::command(async)]
 fn joint_check(o: joints::JointOptions) -> Result<serde_json::Value, String> {
     std::thread::Builder::new()
@@ -1688,8 +1688,8 @@ fn joint_check(o: joints::JointOptions) -> Result<serde_json::Value, String> {
         .map_err(|_| "joint stopped".to_string())?
 }
 
-/// STECKREGAL und FACHTEILER (slotparts.rs) aus den Einstellungen des Fensters. Das Fenster vergleicht das ganze
-/// Ergebnis beim Einfügen (shelfGen.ts, dividerGen.ts); eingefügt wird weiter sein Ergebnis.
+/// STECKREGAL und FACHTEILER (slotparts.rs) aus den Einstellungen des Fensters. Der Dialog zeigt und fügt ein, was Rust
+/// rechnet (shelfGen.ts, dividerGen.ts, dialogCalc.ts); { err } = gescheitert, dann rechnet das Fenster.
 #[tauri::command(async)]
 fn shelf_check(o: slotparts::ShelfOptions) -> Result<serde_json::Value, String> {
     std::thread::Builder::new()
@@ -1734,8 +1734,8 @@ fn ornament_check(job: ornament::Job, want: serde_json::Value) -> Result<serde_j
         .map_err(|_| "ornament stopped".to_string())?
 }
 
-/// 3D-STECKANHÄNGER (slot_ornament in ornament.rs): beide Teile aus den Einstellungen des Fensters. Das Fenster
-/// vergleicht beim Einfügen (slotOrnamentGen.ts); eingefügt wird weiter sein Ergebnis.
+/// 3D-STECKANHÄNGER (slot_ornament in ornament.rs): beide Teile aus den Einstellungen des Fensters. Der Dialog zeigt und
+/// fügt ein, was Rust rechnet (slotOrnamentGen.ts, dialogCalc.ts); { err } = gescheitert, dann rechnet das Fenster.
 #[tauri::command(async)]
 fn slot_ornament_check(o: ornament::SlotOptions) -> Result<serde_json::Value, String> {
     std::thread::Builder::new()
@@ -1758,15 +1758,15 @@ fn letter_topper_check(job: lettertopper::Job, want: serde_json::Value) -> Resul
         .map_err(|_| "letter topper stopped".to_string())
 }
 
-/// KLEINE TEILE (smallparts.rs): Etikett, Schlüsselanhänger, Fotorahmen aus den Einstellungen des Fensters. Das Fenster
-/// vergleicht beim Einfügen (smallPartsGen.ts); eingefügt wird weiter sein Ergebnis.
+/// KLEINE TEILE (smallparts.rs): Etikett, Schlüsselanhänger, Fotorahmen aus den Einstellungen des Fensters. Der Dialog
+/// zeigt und fügt ein, was Rust rechnet (smallPartsGen.ts, dialogCalc.ts); die Schrift liest das Fenster.
 #[tauri::command(async)]
 fn small_parts_check(job: smallparts::Job) -> Result<serde_json::Value, String> {
     smallparts::build(&job).or_else(|e| Ok(serde_json::json!({ "err": e })))
 }
 
-/// PUZZLE (puzzle.rs): Umriss und Schnittlinien aus den Einstellungen des Fensters. Das Fenster vergleicht beim Einfügen
-/// (puzzleGen.ts); eingefügt wird weiter sein Ergebnis.
+/// PUZZLE (puzzle.rs): Umriss und Schnittlinien aus den Einstellungen des Fensters. Der Dialog zeigt und fügt ein, was
+/// Rust rechnet (puzzleGen.ts, dialogCalc.ts).
 #[tauri::command(async)]
 fn puzzle_check(o: puzzle::PuzzleOptions) -> serde_json::Value {
     puzzle::puzzle(&o)
@@ -1784,8 +1784,8 @@ fn word_tiles_check(job: wordtiles::Job, want: serde_json::Value) -> Result<serd
         .map_err(|_| "word tiles stopped".to_string())
 }
 
-/// FALTSCHACHTEL (foldbox.rs) aus den Einstellungen des Fensters. Das Fenster vergleicht beim Einfügen (foldBoxGen.ts);
-/// eingefügt wird weiter sein Ergebnis.
+/// FALTSCHACHTEL (foldbox.rs) aus den Einstellungen des Fensters. Der Dialog zeigt und fügt ein, was Rust rechnet
+/// (foldBoxGen.ts, dialogCalc.ts); { err } = gescheitert, dann rechnet das Fenster.
 #[tauri::command(async)]
 fn fold_box_check(o: foldbox::FoldBoxOptions) -> Result<serde_json::Value, String> {
     foldbox::fold_box(&o).or_else(|e| Ok(serde_json::json!({ "err": e })))
@@ -2095,8 +2095,8 @@ fn ridge_check(loops: Vec<Vec<deco::Pt>>, o: deco::RidgeOpts) -> serde_json::Val
     deco::ridge_plan(&loops, &o)
 }
 
-/// VOGELHAUS (birdhouse.rs): dieselben Einstellungen wie im Fenster. Das Fenster vergleicht Platten, Größe, Problem und
-/// die Höhe des Einfluglochs (birdhouseGen.ts); eingefügt wird weiter sein Ergebnis.
+/// VOGELHAUS (birdhouse.rs): dieselben Einstellungen wie im Fenster. Der Dialog zeigt (auch in 3D) und fügt ein, was Rust
+/// rechnet: Platten, Größe, Problem und die Höhe des Einfluglochs (birdhouseGen.ts, dialogCalc.ts).
 #[tauri::command(async)]
 fn birdhouse_check(o: birdhouse::BirdhouseOptions) -> Result<serde_json::Value, String> {
     std::thread::Builder::new()

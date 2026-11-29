@@ -13,7 +13,7 @@ import { getLayers } from "../laserLayers";
 import { getMachineMode } from "../machineMode";
 import { toolForShape } from "../toolLibrary";
 import { t } from "../i18n/i18n";
-import { checkImport, importInApp } from "../importers/importRust";
+import { dialogCalc } from "../dialogCalc";
 import { joint, JOINT_KINDS, RELIEFS, type JointOptions, type JointResult, type JointKind, type Relief } from "../joints";
 
 const KEY = "cnc_craft_joint";
@@ -111,12 +111,14 @@ export function openJointDialog(log: (s: string) => void, done: () => void) {
     };
   };
 
-  let last: JointResult | null = null;
+  // in der App rechnet Rust (joints.rs), sonst joints.ts
+  const calc = dialogCalc<JointOptions, JointResult>("joint_check", o => ({ o }), joint, (r, o) => showResult(r, o));
   const update = () => {
     const o = read();
     for (const k of JOINT_KINDS) ov.querySelectorAll<HTMLElement>(".jt-k-" + k).forEach(el => { el.style.display = k === o.kind ? "" : "none"; });
-    const r = joint(o);
-    last = r;
+    calc.request(o);
+  };
+  const showResult = (r: JointResult, o: JointOptions) => {
     $<HTMLElement>("jt-svg").innerHTML = previewSvg(r);
     const info = o.kind === "finger"
       ? t("joint.infoFinger", { n: r.segments, s: f(o.width / r.segments), b: r.bones })
@@ -128,19 +130,21 @@ export function openJointDialog(log: (s: string) => void, done: () => void) {
   ov.querySelectorAll("input, select").forEach(i => i.addEventListener(i.tagName === "SELECT" ? "change" : "input", update));
   update();
 
-  const close = () => ov.remove();
+  const close = () => { calc.close(); ov.remove(); };
   ov.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") close(); });
   ov.addEventListener("mousedown", e => { if (e.target === ov) close(); });
   $<HTMLElement>("jt-cancel").onclick = close;
-  $<HTMLElement>("jt-ok").onclick = () => {
+  let inserting = false;
+  $<HTMLElement>("jt-ok").onclick = async () => {
+    if (inserting) return;
     update();
-    const r = last;
-    if (!r || !r.a.length || !r.b.length) return;
-    const o = read();
+    inserting = true;
+    const got = await calc.settle().finally(() => { inserting = false; });
+    if (!got || !ov.isConnected) return;
+    const { r, o } = got;
+    if (!r.a.length || !r.b.length) return;
     saveSettings(KEY, o);
     close();
-    // Rust rechnet dieselbe Verbindung im Hintergrund nach (joints.rs); eingefügt wird, was hier gerechnet wurde
-    if (importInApp()) checkImport("joint_check", { o }, structuredClone(r));
     placeJoint(r, t("joint.kind." + o.kind));
     log(t("joint.done", { what: t("joint.kind." + o.kind) }));
     done();

@@ -12,7 +12,7 @@ import { getLayers } from "../laserLayers";
 import { getMachineMode } from "../machineMode";
 import { toolForShape } from "../toolLibrary";
 import { t } from "../i18n/i18n";
-import { checkImport, importInApp } from "../importers/importRust";
+import { dialogCalc } from "../dialogCalc";
 import { divider, fromBox, DIVIDER_OUTERS, type DividerOptions, type DividerOuter, type DividerResult, type DividerMsg } from "../divider";
 import { layoutParts } from "../shelf";
 import { RELIEFS, type Relief, type XY } from "../joints";
@@ -156,7 +156,8 @@ export function openDividerDialog(log: (s: string) => void, done: () => void) {
   };
   const show = (sel: string, on: boolean) => ov.querySelectorAll<HTMLElement>(sel).forEach(el => { el.style.display = on ? "" : "none"; });
 
-  let last: DividerResult | null = null;
+  // in der App rechnet Rust (slotparts.rs), sonst divider.ts
+  const calc = dialogCalc<DividerOptions, DividerResult>("divider_check", o => ({ o }), divider, (r, o) => showResult(r, o));
   const update = () => {
     const o = read();
     show(".dv-wall-row", o.outside && o.outer === "none");
@@ -166,8 +167,9 @@ export function openDividerDialog(log: (s: string) => void, done: () => void) {
     show(".dv-mill", milling);
     $("dv-c").disabled = o.colSizes.trim() !== "";
     $("dv-r").disabled = o.rowSizes.trim() !== "";
-    const r = divider(o);
-    last = r;
+    calc.request(o);
+  };
+  const showResult = (r: DividerResult, o: DividerOptions) => {
     const bed = bedSizeMm();
     const blocked = r.errors.length > 0;
     $<HTMLButtonElement>("dv-ok").disabled = blocked;
@@ -200,19 +202,21 @@ export function openDividerDialog(log: (s: string) => void, done: () => void) {
   };
   update();
 
-  const close = () => ov.remove();
+  const close = () => { calc.close(); ov.remove(); };
   ov.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") close(); });
   ov.addEventListener("mousedown", e => { if (e.target === ov) close(); });
   $<HTMLElement>("dv-cancel").onclick = close;
-  $<HTMLElement>("dv-ok").onclick = () => {
+  let inserting = false;
+  $<HTMLElement>("dv-ok").onclick = async () => {
+    if (inserting) return;
     update();
-    const r = last;
-    if (!r || r.errors.length) return;
-    const o = read();
+    inserting = true;
+    const got = await calc.settle().finally(() => { inserting = false; });
+    if (!got || !ov.isConnected) return;
+    const { r, o } = got;
+    if (r.errors.length) return;
     saveSettings(KEY, o);
     close();
-    // Rust rechnet den Fachteiler im Hintergrund nach (slotparts.rs); eingefügt wird, was hier gerechnet wurde
-    if (importInApp()) checkImport("divider_check", { o }, structuredClone(r));
     placeParts(r, o);
     log(t("div.done", { n: r.parts.length }));
     done();

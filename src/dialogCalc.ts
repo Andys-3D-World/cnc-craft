@@ -1,0 +1,91 @@
+/**
+ * RECHNUNG EINES DIALOGS MIT VORSCHAU – in der App in Rust („nur Rust“), sonst im Fenster
+ *
+ * Ein Generator-Dialog ruft bei jeder Änderung request(o). In der App rechnet Rust (Befehl cmd, Auftrag args(o)) und
+ * sein Ergebnis wird gezeigt (show) und eingefügt; das TypeScript (ts) rechnet nicht mehr mit. Dass beide gleich rechnen,
+ * zeigen die Zwillings-Tests (tests/*Rust.test.ts und `cargo test`).
+ * Immer nur eine Rechnung auf einmal: ändert sich während einer Rechnung etwas, kommt danach nur die neueste dran.
+ * settle() wartet, bis das Ergebnis zu den letzten Einstellungen passt (für OK).
+ * Das Fenster rechnet selbst, wenn es Rust nicht gibt (Vorschau im Browser, Tests), Rust einen Fehler meldet (ab dann
+ * für diesen Dialog) oder in der Antwort eine Zahl fehlt (null – das TypeScript hat dort NaN, und so soll es bleiben).
+ */
+import { hasNull, importInApp } from "./importers/importRust";
+
+export interface DialogCalc<O, R> {
+  /** neue Einstellungen: rechnen (sind sie dieselben wie beim letzten Ergebnis, wird es nur neu gezeigt) */
+  request(o: O): void;
+  /** warten, bis das Ergebnis zu den letzten Einstellungen passt – null: keins (die Rechnung ist gescheitert) */
+  settle(): Promise<{ r: R; o: O } | null>;
+  /** letztes fertiges Ergebnis (null: noch keins) */
+  readonly last: R | null;
+  /** Dialog zu: späte Antworten werden nicht mehr gezeigt */
+  close(): void;
+}
+
+/** Antwort { err: "…" } – so melden die _check-Befehle, dass die Rechnung gescheitert ist */
+const isErr = (r: unknown) => !!r && typeof r === "object" && !Array.isArray(r) && Object.keys(r).length === 1 && "err" in r;
+
+export function dialogCalc<O, R>(cmd: string, args: (o: O) => Record<string, unknown>, ts: (o: O) => R, show: (r: R, o: O) => void): DialogCalc<O, R> {
+  let inRust = importInApp();
+  const dev = !!(import.meta as any).env?.DEV;
+  let told = false, closed = false;
+  let want: { o: O; key: string } | null = null;
+  let have: { r: R; o: O; key: string } | null = null;
+  let failedKey: string | null = null;
+  let busy: Promise<void> | null = null;
+
+  const compute = async (o: O): Promise<R> => {
+    if (!inRust) return ts(o);
+    const { invoke } = await import("@tauri-apps/api/core");
+    let r: R;
+    try { r = await invoke<R>(cmd, args(o)); }
+    catch (e) { console.warn(`${cmd}: failed in Rust, the window calculates from now on –`, e); inRust = false; return ts(o); }
+    // { err } = Rust ist an der Stelle gescheitert, an der das TypeScript eine Ausnahme wirft: das Fenster rechnet (und wirft)
+    if (isErr(r)) return ts(o);
+    if (hasNull(r)) { console.warn(`${cmd}: a number is missing in Rust's answer, the window calculates this one`); return ts(o); }
+    // beim Entwickeln einmal je Dialog im Terminal: ab jetzt rechnet Rust
+    if (dev && !told) { told = true; void invoke("dev_log", { text: `${cmd}: calculated in Rust, the TypeScript did not run` }).catch(() => {}); }
+    return r;
+  };
+
+  const run = (): Promise<void> => {
+    busy ??= (async () => {
+      await null; // erst nach dem Merken in busy weiter
+      try {
+        while (!closed && want && want.key !== have?.key && want.key !== failedKey) {
+          const w = want;
+          try {
+            const r = await compute(w.o);
+            if (closed) return;
+            have = { r, o: w.o, key: w.key };
+            failedKey = null;
+          } catch (e) {
+            // wie früher ein Fehler im Fenster: nichts Neues zu zeigen – und kein altes Ergebnis zum Einfügen
+            console.error(`${cmd}:`, e);
+            have = null;
+            failedKey = w.key;
+            continue;
+          }
+          if (want.key === w.key) show(have.r, w.o); // Zwischenstände nicht zeigen
+        }
+      } finally { busy = null; }
+    })();
+    return busy;
+  };
+
+  return {
+    request(o) {
+      if (closed) return;
+      const key = JSON.stringify(o);
+      want = { o, key };
+      if (!busy && have && have.key === key) { show(have.r, o); return; }
+      void run();
+    },
+    async settle() {
+      while (!closed && (busy || (want && want.key !== have?.key && want.key !== failedKey))) await run();
+      return want && have && want.key === have.key ? { r: have.r, o: have.o } : null;
+    },
+    get last() { return have?.r ?? null; },
+    close() { closed = true; }
+  };
+}

@@ -10,7 +10,7 @@ import { MM_TO_PIXEL, newId, createPolyline } from "../shapeTransform";
 import { toShapes } from "./shapeOps";
 import { getLayers } from "../laserLayers";
 import { t } from "../i18n/i18n";
-import { checkImport, importInApp } from "../importers/importRust";
+import { dialogCalc } from "../dialogCalc";
 import { bounds, type ScoreLine } from "../nameConnect";
 import { ORNAMENT_DECOS, type OrnamentDeco, type OrnamentHanger } from "../ornament";
 import { themeList, type Theme } from "../themes";
@@ -106,10 +106,14 @@ export function openSlotOrnamentDialog(log: (s: string) => void, done: () => voi
       holeD: n("so-hd", o.holeD, 1, 20), deco: $<HTMLSelectElement>("so-deco").value as OrnamentDeco, border: $("so-border").checked };
   };
   let timer = 0;
+  // in der App rechnet Rust (ornament.rs), sonst slotOrnament.ts
+  const calc = dialogCalc<Opts, ReturnType<typeof slotOrnament>>("slot_ornament_check", o => ({ o }), slotOrnament, r => showResult(r));
   const preview = () => {
     const p = read();
     ov.querySelectorAll<HTMLElement>(".so-only-star").forEach(el => { el.style.display = p.shape === "star" ? "" : "none"; });
-    const r = slotOrnament(p);
+    calc.request(p);
+  };
+  const showResult = (r: ReturnType<typeof slotOrnament>) => {
     $<HTMLElement>("so-svg").innerHTML = previewSvg(r);
     $<HTMLElement>("so-info").textContent = t("so.info", { w: r.w.toFixed(1), h: r.h.toFixed(1), s: r.slotW.toFixed(2) });
     $<HTMLButtonElement>("so-ok").disabled = r.a.cut.length !== 1 || r.b.cut.length !== 1;
@@ -118,17 +122,22 @@ export function openSlotOrnamentDialog(log: (s: string) => void, done: () => voi
   ov.querySelectorAll("input, select").forEach(i => i.addEventListener(i.tagName === "SELECT" || (i as HTMLInputElement).type === "checkbox" ? "change" : "input", schedule));
   preview();
 
-  const close = () => { clearTimeout(timer); ov.remove(); };
+  const close = () => { clearTimeout(timer); calc.close(); ov.remove(); };
   ov.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") close(); if (e.key === "Enter") $<HTMLElement>("so-ok").click(); });
   ov.addEventListener("mousedown", e => { if (e.target === ov) close(); });
   $<HTMLElement>("so-cancel").onclick = close;
-  $<HTMLElement>("so-ok").onclick = () => {
-    const p = read();
+  let inserting = false;
+  $<HTMLElement>("so-ok").onclick = async () => {
+    if (inserting) return;
+    clearTimeout(timer);
+    preview();
+    inserting = true;
+    const got = await calc.settle().finally(() => { inserting = false; });
+    if (!got || !ov.isConnected) return;
+    const { r, o: p } = got;
+    if (r.a.cut.length !== 1 || r.b.cut.length !== 1) return;
     saveSettings(KEY, p);
     close();
-    const r = slotOrnament(p);
-    // Rust rechnet beide Teile im Hintergrund nach (ornament.rs); eingefügt wird, was hier gerechnet wurde
-    if (importInApp()) checkImport("slot_ornament_check", { o: p }, structuredClone(r));
     place(r);
     log(t("so.done"));
     done();

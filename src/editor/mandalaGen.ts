@@ -9,7 +9,7 @@ import { app, bedSizeMm } from "./editorState";
 import { createPolyline, MM_TO_PIXEL } from "../shapeTransform";
 import { t } from "../i18n/i18n";
 import { mandala, MandalaOptions, MandalaEdge, MandalaCenter, Motif, Pt, MOTIFS, MANDALA_EDGES, MANDALA_CENTERS } from "../mandala";
-import { checkImport, importInApp } from "../importers/importRust";
+import { dialogCalc } from "../dialogCalc";
 
 const KEY = "cnc_craft_mandala";
 const EDGES = MANDALA_EDGES, CENTERS = MANDALA_CENTERS;
@@ -80,8 +80,11 @@ export function openMandalaDialog(log: (s: string) => void, done: () => void) {
       motif: $<HTMLSelectElement>("mand-motif").value as Motif | "mixed",
     };
   };
-  const preview = () => {
-    const m = read(), res = mandala(m), R = m.d / 2;
+  // in der App rechnet Rust (generators.rs), sonst mandala.ts
+  const calc = dialogCalc<Opts, ReturnType<typeof mandala>>("gen_check", m => ({ job: { kind: "mandala", mandala: m } }), mandala, (r, m) => show(r, m));
+  const preview = () => calc.request(read());
+  const show = (res: ReturnType<typeof mandala>, m: Opts) => {
+    const R = m.d / 2;
     const ring = (pts: Pt[]) => pts.map((q, k) => `${k ? "L" : "M"}${q.x.toFixed(2)},${(-q.y).toFixed(2)}`).join("") + "Z";
     const svg = $<HTMLElement>("mand-svg") as unknown as SVGSVGElement;
     svg.setAttribute("viewBox", `${-R - 2} ${-R - 2} ${m.d + 4} ${m.d + 4}`);
@@ -94,17 +97,20 @@ export function openMandalaDialog(log: (s: string) => void, done: () => void) {
   $<HTMLElement>("mand-dice").onclick = () => { o.seed = 1 + Math.floor(Math.random() * 99999); preview(); };
   preview();
 
-  const close = () => ov.remove();
+  const close = () => { calc.close(); ov.remove(); };
   ov.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") close(); if (e.key === "Enter") $<HTMLElement>("mand-ok").click(); });
   ov.addEventListener("mousedown", e => { if (e.target === ov) close(); });
   $<HTMLElement>("mand-cancel").onclick = close;
-  $<HTMLElement>("mand-ok").onclick = () => {
-    const m = read();
+  let inserting = false;
+  $<HTMLElement>("mand-ok").onclick = async () => {
+    if (inserting) return;
+    preview();
+    inserting = true;
+    const got = await calc.settle().finally(() => { inserting = false; });
+    if (!got || !ov.isConnected) return;
+    const { r: res, o: m } = got;
     saveSettings(KEY, m);
     close();
-    const res = mandala(m);
-    // the same in Rust (generators.rs), in the background; what is inserted stays the TypeScript result
-    if (importInApp()) checkImport("gen_check", { job: { kind: "mandala", mandala: m } }, res);
     // links unten aufs Bett (10 mm Rand) wie beim Box-Generator; größer als das Bett: Hinweis
     const bed = bedSizeMm(), R = m.d / 2;
     const cx = 10 + R, cy = 10 + R;
