@@ -80,6 +80,7 @@ mod calcops;
 mod cameramath;
 mod editmath;
 mod gcodelint;
+mod barcode;
 mod elfimg;
 mod flash;
 mod fonts;
@@ -1828,6 +1829,12 @@ fn gcode_lint_check(job: gcodelint::Job) -> serde_json::Value {
     gcodelint::run(&job)
 }
 
+/// BARCODES (barcode.rs): Code 128 und EAN-13. Das Fenster vergleicht die Striche (qrTool.ts); eingefügt wird sein Ergebnis.
+#[tauri::command(async)]
+fn barcode_check(job: barcode::Job) -> serde_json::Value {
+    barcode::run(&job)
+}
+
 /// FUGEN AUSLEGEN (seamsplit.rs): das Teil (mm), die Fugen, Fräser-Ø bzw. Schnittspalt, Art und Verschiebung der Kante wie
 /// beim Teilen im Fenster. Das Fenster vergleicht die Fugen und ihre Meldungen (splitJob.ts); erzeugt werden weiter seine Stücke.
 #[tauri::command(async)]
@@ -2232,6 +2239,7 @@ pub fn run() {
             camera_check,
             edit_math_check,
             gcode_lint_check,
+            barcode_check,
             stock_mark_check,
             free_spot_check,
             lathe_generate,

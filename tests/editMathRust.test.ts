@@ -9,6 +9,7 @@ import { gunzipSync, gzipSync } from "node:zlib";
 import { flatten, type BezNode } from "../src/editor/bezierCore.ts";
 import { distributeDeltas, type Extent } from "../src/editor/distribute.ts";
 import { nodesForRust, plateSummary, pointsSummary, printCutSummary } from "../src/editor/editMathRust.ts";
+import { dimSide, pickSegment, setSegmentLength } from "../src/editor/lineDim.ts";
 import { MM_TO_PIXEL as PX } from "../src/shapeTransform.ts";
 
 const file = new URL("./fixtures/editmath-cases.json.gz", import.meta.url);
@@ -61,6 +62,25 @@ test("bezier and distribute: pinned result for Rust (editmath-cases.json.gz)", (
   pl("plate turned too much", Q(0, 0), Q(100, 50));
   pl("points too close", Q(0, 0), Q(4, 0.1));
   pl("edge to the left", Q(200, 10), Q(20, 12));
+
+  const ld = (name: string, pts: XY[], closed: boolean, at: XY, newLen: number) => {
+    const seg = pickSegment(pts, closed, at);
+    add("lineDim pick: " + name, { op: "lineDimPick", pts, closed, at }, { seg, side: dimSide(pts, closed) });
+    if (seg) add("lineDim set: " + name, { op: "lineDimSet", pts, closed, i: seg.i, j: seg.j, moves: seg.moves, length: newLen }, pointsSummary(setSegmentLength(pts, closed, seg, newLen)));
+  };
+  const box = [Q(0, 0), Q(40, 0), Q(40, 20), Q(0, 20)];
+  ld("rect bottom, near the right end", box, true, Q(35, -1), 60 * PX);
+  ld("rect left, near the top", box, true, Q(-1, 18), 30 * PX);
+  ld("rect drawn clockwise", [...box].reverse(), true, Q(10, 21), 55 * PX);
+  ld("rect with a point on an edge", [Q(0, 0), Q(20, 0), Q(40, 0), Q(40, 20), Q(0, 20)], true, Q(30, 0.5), 50 * PX);
+  ld("rect across the seam", [Q(20, 0), Q(40, 0), Q(40, 20), Q(0, 20), Q(0, 0)], true, Q(5, -0.5), 70 * PX);
+  ld("open line, end moves", [Q(0, 0), Q(30, 0), Q(30, 10), Q(50, 10)], false, Q(28, 1), 45 * PX);
+  ld("open line, start moves", [Q(0, 0), Q(30, 0), Q(30, 10), Q(50, 10)], false, Q(2, -1), 10 * PX);
+  ld("open straight line with points", [Q(0, 0), Q(10, 0), Q(20, 0), Q(35, 0)], false, Q(33, 0), 20 * PX);
+  ld("nearly straight bend", [Q(0, 0), Q(20, 0), Q(40, 0.01), Q(40, 30)], false, Q(1, 0), 30 * PX);
+  ld("zero length piece", [Q(5, 5), Q(5, 5)], false, Q(5, 5), 10 * PX);
+  ld("all points on one line, closed", [Q(0, 0), Q(10, 0), Q(20, 0)], true, Q(5, 0), 30 * PX);
+  ld("shorter", box, true, Q(39, 10), 5 * PX);
 
   const out = JSON.stringify(cases) + "\n";
   if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(out, { level: 9 }));

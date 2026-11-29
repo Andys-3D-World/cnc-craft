@@ -42,6 +42,8 @@ export function qrShapes(d: QrData, x0: number, y0: number, extra: Record<string
   const groupId = extra.groupId || "qr-" + newId();
   if (d.kind === "code128" || d.kind === "ean13") {
     const b = barsOf(d);
+    // the same in Rust (barcode.rs), in the background; what is inserted stays the TypeScript result
+    if (importInApp()) checkImport("barcode_check", { job: { kind: d.kind, text: d.text } }, b ? JSON.parse(JSON.stringify(b)) : null);
     if (!b) return null;
     const m = (d.size / b.width) * MM_TO_PIXEL, h = Math.max(1, d.height || DEF.height) * MM_TO_PIXEL;
     return b.bars.map(k => createPolyline(

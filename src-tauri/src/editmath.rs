@@ -2,9 +2,10 @@
 //!   `src/editor/bezierCore.ts`  Bézier-Knoten → Punkte (Kurve zeichnen, Punkte bearbeiten)
 //!   `src/editor/distribute.ts`  gleichmäßig verteilen (gleiche Lücken)
 //!   `src/editor/printCut.ts`    Print & Cut und schiefe Platte: Drehung und Verschiebung aus zwei gemessenen Punkten
+//!   `src/editor/lineDim.ts`     Linie bemaßen: gerades Stück finden, seine Länge ändern, Seite der Maßlinie
 //!
 //! Folgt dem TypeScript Zeile für Zeile. Nur Vergleich: was in die Zeichnung kommt, bestimmt weiter das Fenster
-//! (bezier.ts, commands.ts, editTools.ts). Gemeinsame Fälle: `tests/fixtures/editmath-cases.json.gz`.
+//! (bezier.ts, commands.ts, editTools.ts, dims.ts). Gemeinsame Fälle: `tests/fixtures/editmath-cases.json.gz`.
 
 use crate::gcodesim::{hypot2, mn, mx};
 use crate::jsmath;
@@ -214,6 +215,138 @@ fn fit_json(f: &Fit) -> Value {
 }
 
 // =====================================================================
+// LINIE BEMASSEN (lineDim.ts)
+// =====================================================================
+
+/// Abweichung (Sinus des Winkels), bis zu der zwei Strecken als eine Gerade gelten
+const COLLINEAR: f64 = 1e-3;
+
+fn collinear(a: Pt, b: Pt, c: Pt) -> bool {
+    let (ux, uy, vx, vy) = (b.x - a.x, b.y - a.y, c.x - b.x, c.y - b.y);
+    let (lu, lv) = (hypot2(ux, uy), hypot2(vx, vy));
+    if lu < 1e-9 || lv < 1e-9 {
+        return true;
+    }
+    (ux * vy - uy * vx).abs() / (lu * lv) < COLLINEAR && ux * vx + uy * vy > 0.0
+}
+
+/// Gerades Stück der Kontur am nächsten zum Punkt: (i, j, moves, length); None bei weniger als 2 Punkten oder Länge 0
+pub fn pick_segment(pts: &[Pt], closed: bool, at: Pt) -> Option<(usize, usize, usize, f64)> {
+    let n = pts.len();
+    if n < 2 {
+        return None;
+    }
+    let edges = if closed { n } else { n - 1 };
+    let (mut best, mut best_d) = (0usize, f64::INFINITY);
+    let mut found = false;
+    for e in 0..edges {
+        let (a, b) = (pts[e], pts[(e + 1) % n]);
+        let (dx, dy) = (b.x - a.x, b.y - a.y);
+        let l2 = dx * dx + dy * dy;
+        let u = if l2 > 0.0 { mx(0.0, mn(1.0, ((at.x - a.x) * dx + (at.y - a.y) * dy) / l2)) } else { 0.0 };
+        let d = hypot2(a.x + u * dx - at.x, a.y + u * dy - at.y);
+        if d < best_d {
+            best_d = d;
+            best = e;
+            found = true;
+        }
+    }
+    // ohne Treffer (nur NaN) ist best im TypeScript -1: pts[-1] fehlt, das gibt dort NaN
+    if !found {
+        return None;
+    }
+    let (mut i, mut j, mut steps) = (best, (best + 1) % n, 0usize);
+    while steps < n && (closed || i > 0) && collinear(pts[(i + n - 1) % n], pts[i], pts[j]) {
+        i = (i + n - 1) % n;
+        steps += 1;
+    }
+    while steps < n && (closed || j < n - 1) && collinear(pts[i], pts[j], pts[(j + 1) % n]) {
+        j = (j + 1) % n;
+        steps += 1;
+    }
+    let length = hypot2(pts[j].x - pts[i].x, pts[j].y - pts[i].y);
+    if length < 1e-9 {
+        return None;
+    }
+    let moves = if hypot2(pts[i].x - at.x, pts[i].y - at.y) < hypot2(pts[j].x - at.x, pts[j].y - at.y) { i } else { j };
+    Some((i, j, moves, length))
+}
+
+/// Neue Punktliste mit neuer Länge des Stücks
+pub fn set_segment_length(pts: &[Pt], closed: bool, si: usize, sj: usize, moves: usize, length: f64) -> Vec<Pt> {
+    let n = pts.len();
+    let fixed_idx = if moves == si { sj } else { si };
+    let (fixed, moved) = (pts[fixed_idx], pts[moves]);
+    let old = hypot2(moved.x - fixed.x, moved.y - fixed.y);
+    if old < 1e-9 || !(length > 0.0) {
+        return pts.to_vec();
+    }
+    let (ux, uy) = ((moved.x - fixed.x) / old, (moved.y - fixed.y) / old);
+    let d = length - old;
+    let mut out = pts.to_vec();
+    let shift = |out: &mut Vec<Pt>, k: usize, by: f64| {
+        out[k].x += ux * by;
+        out[k].y += uy * by;
+    };
+    // Indizes von i bis j in Zeichenrichtung (auch über die Naht)
+    let mut inside = vec![si];
+    let mut k = si;
+    while k != sj {
+        k = (k + 1) % n;
+        inside.push(k);
+    }
+    for &k in &inside {
+        if k == fixed_idx || k == moves {
+            continue;
+        }
+        let at = (pts[k].x - fixed.x) * ux + (pts[k].y - fixed.y) * uy;
+        shift(&mut out, k, (at / old) * d);
+    }
+    shift(&mut out, moves, d);
+    if closed {
+        for k in 0..n {
+            if inside.contains(&k) {
+                continue;
+            }
+            let at = (pts[k].x - fixed.x) * ux + (pts[k].y - fixed.y) * uy;
+            if at >= old - 1e-6 {
+                shift(&mut out, k, d);
+            }
+        }
+    } else if moves == sj {
+        for k in sj + 1..n {
+            shift(&mut out, k, d);
+        }
+    } else {
+        for k in 0..si {
+            shift(&mut out, k, d);
+        }
+    }
+    out
+}
+
+/// Seite der Maßlinie: außerhalb der Form
+pub fn dim_side(pts: &[Pt], closed: bool) -> f64 {
+    if !closed {
+        return 1.0;
+    }
+    let mut area = 0.0;
+    let n = pts.len();
+    if n > 0 {
+        let mut m = n - 1;
+        for k in 0..n {
+            area += pts[m].x * pts[k].y - pts[k].x * pts[m].y;
+            m = k;
+        }
+    }
+    if area > 0.0 {
+        -1.0
+    } else {
+        1.0
+    }
+}
+
+// =====================================================================
 // AUFTRAG VOM FENSTER
 // =====================================================================
 
@@ -234,6 +367,12 @@ pub enum Job {
         units_per_mm: f64,
         probe: Vec<Pt>,
     },
+    /// Linie bemaßen: Stück am Klickpunkt und Seite der Maßlinie
+    #[serde(rename = "lineDimPick")]
+    LineDimPick { pts: Vec<Pt>, closed: bool, at: Pt },
+    /// Linie bemaßen: neue Länge des Stücks
+    #[serde(rename = "lineDimSet")]
+    LineDimSet { pts: Vec<Pt>, closed: bool, i: usize, j: usize, moves: usize, length: f64 },
     /// Schiefe Platte: Ecke und Punkt auf der Kante
     #[serde(rename = "plate")]
     Plate {
@@ -257,6 +396,11 @@ pub fn run(job: &Job) -> Value {
             let f = two_point_fit(marks[order[0]], marks[order[1]], *b1, *b2);
             json!({ "order": order, "fit": fit_json(&f), "problem": fit_problem(&f, *units_per_mm), "moved": probe.iter().map(|&q| apply_fit(&f, q)).collect::<Vec<_>>() })
         }
+        Job::LineDimPick { pts, closed, at } => json!({
+            "seg": pick_segment(pts, *closed, *at).map(|(i, j, moves, length)| json!({ "i": i, "j": j, "moves": moves, "length": length })),
+            "side": dim_side(pts, *closed),
+        }),
+        Job::LineDimSet { pts, closed, i, j, moves, length } => json!(set_segment_length(pts, *closed, *i, *j, *moves, *length)),
         Job::Plate { c, e, units_per_mm, probe } => {
             let f = plate_fit(*c, *e);
             json!({ "fit": fit_json(&f), "problem": plate_problem(&f, *units_per_mm), "moved": probe.iter().map(|&q| apply_fit(&f, q)).collect::<Vec<_>>() })
