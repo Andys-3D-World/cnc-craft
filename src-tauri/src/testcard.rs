@@ -9,6 +9,7 @@ use crate::gcodesim::{mn, mx};
 use crate::generators::{living_hinge, suggest_for_thickness, HingeOptions};
 use crate::jsmath::{self, js_num, js_round, to_fixed};
 use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
 use std::collections::HashMap;
 
 pub const PANEL_IDS: [&str; 13] = ["engrave", "cut", "interval", "wedge", "threshold", "scan", "kerf", "text", "hinge", "air", "repeat", "ruler", "focus"];
@@ -228,6 +229,85 @@ fn layout_test(o: &MatOpts) -> (Vec<GridCell>, Vec<GridLabel>, f64, f64) {
     let t = if o.fill && o.row_speed { format!("% {}mm", js_num(o.interval)) } else if o.row_speed { "%".into() } else { format!("% {}mm/min", js_num(o.speed)) };
     labels.push(GridLabel { text: t, x: 0.0, y: h + o.text_h * 2.2 + if o.cell < o.text_h * 2.6 { o.text_h * 1.5 } else { 0.0 }, align: "left", rot: None });
     (cells, labels, w, h)
+}
+
+/// Einstellungen des Material-Testrasters (MaterialTestOptions in materialGrid.ts)
+#[derive(Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct MaterialTestOptions {
+    pub mode: String,
+    pub row_var: String,
+    pub cols: f64,
+    pub p_min: f64,
+    pub p_max: f64,
+    pub rows: f64,
+    pub r_min: f64,
+    pub r_max: f64,
+    pub speed: f64,
+    pub interval: f64,
+    pub cell: f64,
+    pub gap: f64,
+    pub labels: bool,
+    pub text_h: f64,
+}
+
+/// testShapes in materialTest.ts: Felder (mit ihren Werten) und Beschriftungs-Linien (Einzellinien-Schrift) in Welt-Pixeln
+pub fn material_test(o: &MaterialTestOptions) -> Value {
+    let (cells, labels, _, _) = layout_test(&MatOpts {
+        fill: o.mode == "fill",
+        row_speed: o.row_var == "speed",
+        cols: o.cols,
+        pmin: o.p_min,
+        pmax: o.p_max,
+        rows: o.rows,
+        rmin: o.r_min,
+        rmax: o.r_max,
+        speed: o.speed,
+        interval: o.interval,
+        cell: o.cell,
+        gap: o.gap,
+        text_h: o.text_h,
+    });
+    // Platz links für die Beschriftung
+    let ox = 10.0 + if o.labels { o.text_h * 4.5 } else { 0.0 };
+    let oy = 10.0;
+    let to_w = |pts: &[(f64, f64)]| json!(pts.iter().map(|&(x, y)| json!({ "x": (ox + x) * 2.0, "y": (oy + y) * 2.0 })).collect::<Vec<_>>());
+    let cells: Vec<Value> = cells
+        .iter()
+        .map(|c| {
+            let pts = [(c.x, c.y), (c.x + o.cell, c.y), (c.x + o.cell, c.y + o.cell), (c.x, c.y + o.cell)];
+            json!({ "pts": to_w(&pts), "power": c.power, "speed": c.speed, "interval": c.interval })
+        })
+        .collect();
+    let mut out_labels: Vec<Value> = Vec::new();
+    if o.labels {
+        for lb in &labels {
+            let tr = crate::singleline::trace(&crate::singleline::TextParams {
+                text: lb.text.clone(),
+                height_mm: o.text_h,
+                italic: false,
+                align: "left".into(),
+                line_spacing: 170.0,
+                letter_spacing: 0.0,
+            });
+            if tr.loops.is_empty() {
+                continue;
+            }
+            // labelLoops: senkrecht (rot) = 90° gedreht, von unten nach oben lesbar
+            let rot = lb.rot == Some(true);
+            let w = if rot { tr.height } else { tr.width };
+            let x0 = match lb.align {
+                "right" => lb.x - w,
+                "center" => lb.x - w / 2.0,
+                _ => lb.x,
+            };
+            for (i, lp) in tr.loops.iter().enumerate() {
+                let pts: Vec<(f64, f64)> = lp.iter().map(|q| if rot { (x0 + tr.height - q[1], lb.y + q[0]) } else { (x0 + q[0], lb.y + q[1]) }).collect();
+                out_labels.push(json!({ "pts": to_w(&pts), "closed": tr.closed.get(i).copied().unwrap_or(false) }));
+            }
+        }
+    }
+    json!({ "cells": cells, "labels": out_labels })
 }
 
 /// Text in Zeilen dieser Breite umbrechen
@@ -719,6 +799,30 @@ pub fn build_card(o: &CardOptions, tr: &HashMap<String, String>) -> CardResult {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn same_material_test_as_typescript() {
+        use flate2::read::GzDecoder;
+        use std::io::Read;
+        #[derive(serde::Deserialize)]
+        struct Case {
+            name: String,
+            o: MaterialTestOptions,
+            want: serde_json::Value,
+        }
+        let f = std::fs::File::open(concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/fixtures/materialtest-cases.json.gz")).unwrap();
+        let mut s = String::new();
+        GzDecoder::new(f).read_to_string(&mut s).unwrap();
+        let cases: Vec<Case> = serde_json::from_str(&s).unwrap();
+        assert!(cases.len() >= 10, "too few cases: {}", cases.len());
+        let mut bad = Vec::new();
+        for c in &cases {
+            if let Some(d) = crate::ornament::exact_diff(&material_test(&c.o), &c.want, "") {
+                bad.push(format!("{}: {d}", c.name));
+            }
+        }
+        assert!(bad.is_empty(), "{} of {} differ:\n{}", bad.len(), cases.len(), bad.join("\n"));
+    }
+
     use super::*;
     use serde_json::{json, Value};
     use std::io::Read;

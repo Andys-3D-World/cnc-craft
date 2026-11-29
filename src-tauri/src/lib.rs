@@ -1948,6 +1948,13 @@ fn layer_cuts_check(job: layercuts::Job) -> serde_json::Value {
     layercuts::run(&job)
 }
 
+/// MATERIAL-TESTRASTER (testcard.rs, singleline.rs): Felder und Beschriftung wie testShapes in materialTest.ts. Das Fenster
+/// vergleicht; eingefügt wird sein Raster.
+#[tauri::command(async)]
+fn material_test_check(o: testcard::MaterialTestOptions) -> serde_json::Value {
+    testcard::material_test(&o)
+}
+
 /// FUGEN AUSLEGEN (seamsplit.rs): das Teil (mm), die Fugen, Fräser-Ø bzw. Schnittspalt, Art und Verschiebung der Kante wie
 /// beim Teilen im Fenster. Das Fenster vergleicht die Fugen und ihre Meldungen (splitJob.ts); erzeugt werden weiter seine Stücke.
 #[tauri::command(async)]
@@ -2366,6 +2373,7 @@ pub fn run() {
             hal_info_check,
             cut_data_check,
             layer_cuts_check,
+            material_test_check,
             stock_mark_check,
             free_spot_check,
             lathe_generate,

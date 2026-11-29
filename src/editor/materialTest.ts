@@ -14,6 +14,7 @@ import { traceSingleLine } from "./singleLine";
 import { isLaser } from "../machineMode";
 import { t } from "../i18n/i18n";
 import { layoutTest, labelLoops, step, type MaterialTestOptions } from "../materialGrid";
+import { checkImport, importInApp } from "../importers/importRust.ts";
 
 export { layoutTest, step, type MaterialTestOptions, type RowVar } from "../materialGrid";
 
@@ -35,6 +36,11 @@ function valid(o: MaterialTestOptions): boolean {
       : ok(o.rMin, 0.01, 10) && ok(o.rMax, 0.01, 10) && ok(o.speed, 1, 100000));
 }
 
+/** Rust rechnet dasselbe Raster (src-tauri/src/testcard.rs, material_test) – nur Vergleich */
+function checkMaterialTest(o: MaterialTestOptions, T: Awaited<ReturnType<typeof testShapes>>) {
+  if (importInApp()) checkImport("material_test_check", { o }, JSON.parse(JSON.stringify(T)));
+}
+
 /** Ebene mit diesem Namen holen oder anlegen und auf die Werte setzen */
 export function ensureLayer(name: string, data: Partial<LaserLayer>): LaserLayer {
   const ex = getLayers().find(l => l.name === name);
@@ -42,37 +48,51 @@ export function ensureLayer(name: string, data: Partial<LaserLayer>): LaserLayer
   return addLayer({ name, ...data });
 }
 
-async function insertTest(o: MaterialTestOptions): Promise<number> {
+/** Felder (mit ihren Werten) und Beschriftungs-Linien in Welt-Pixeln – die reine Rechnung, auch für den Vergleich mit Rust */
+export async function testShapes(o: MaterialTestOptions): Promise<{
+  cells: { pts: Pt[]; power: number; speed: number; interval: number }[]; labels: { pts: Pt[]; closed: boolean }[];
+}> {
   const L = layoutTest(o);
   // Platz links für die Beschriftung
   const ox = 10 + (o.labels ? o.textH * 4.5 : 0), oy = 10;
   const toW = (pts: Pt[]) => pts.map(q => ({ x: (ox + q.x) * MM_TO_PIXEL, y: (oy + q.y) * MM_TO_PIXEL }));
+  const cells = L.cells.map(c => ({
+    pts: toW([{ x: c.x, y: c.y }, { x: c.x + o.cell, y: c.y }, { x: c.x + o.cell, y: c.y + o.cell }, { x: c.x, y: c.y + o.cell }]),
+    power: c.power, speed: c.speed, interval: c.interval
+  }));
+  const labels: { pts: Pt[]; closed: boolean }[] = [];
+  if (o.labels) {
+    for (const lb of L.labels) {
+      const tr = await traceSingleLine({ text: lb.text, font: "", heightMm: o.textH, bold: false, italic: false, align: "left", lineSpacing: 170, letterSpacing: 0 });
+      if (!tr.loops.length) continue;
+      labelLoops(lb, tr).forEach((pts, i) => labels.push({ pts: toW(pts), closed: tr.closed?.[i] ?? false }));
+    }
+  }
+  return { cells, labels };
+}
+
+async function insertTest(o: MaterialTestOptions): Promise<number> {
+  const T = await testShapes(o);
+  checkMaterialTest(o, T); // Rust rechnet dasselbe Raster nach (nur Vergleich)
   const mode: LaserMode = o.mode;
   const testLayer = ensureLayer(t("mt.layer." + mode), { mode, passes: o.passes, interval: o.interval, speed: o.speed, power: o.pMax });
   const gid = "mtest-" + newId();
   const src = t("mt.title");
   const made: any[] = [];
-  for (const c of L.cells) {
-    const pts = [{ x: c.x, y: c.y }, { x: c.x + o.cell, y: c.y }, { x: c.x + o.cell, y: c.y + o.cell }, { x: c.x, y: c.y + o.cell }];
-    made.push(createPolyline(toW(pts), true, "on-line", {
+  for (const c of T.cells) {
+    made.push(createPolyline(c.pts, true, "on-line", {
       groupId: gid, source: src, laserLayerId: testLayer.id,
       laserOverride: { power: c.power, speed: c.speed, interval: c.interval }
     }));
   }
   if (o.labels) {
     const labLayer = ensureLayer(t("mt.labelLayer"), { mode: "line", power: o.labelPower, speed: o.labelSpeed, passes: 1 });
-    for (const lb of L.labels) {
-      const tr = await traceSingleLine({ text: lb.text, font: "", heightMm: o.textH, bold: false, italic: false, align: "left", lineSpacing: 170, letterSpacing: 0 });
-      if (!tr.loops.length) continue;
-      labelLoops(lb, tr).forEach((pts, i) => {
-        made.push(createPolyline(toW(pts), tr.closed?.[i] ?? false, "on-line", { groupId: gid, source: src, laserLayerId: labLayer.id }));
-      });
-    }
+    for (const lb of T.labels) made.push(createPolyline(lb.pts, lb.closed, "on-line", { groupId: gid, source: src, laserLayerId: labLayer.id }));
   }
   const st = app();
   st.shapes = [...st.shapes, ...made];
   st.selectedShapeIds = made.map(s => s.id);
-  return L.cells.length;
+  return T.cells.length;
 }
 
 export function openMaterialTestDialog(log: (s: string) => void, done: () => void) {
