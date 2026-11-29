@@ -23,6 +23,7 @@
 import {
   getUnit, onUnitChange, mmToField, fieldToMm, mmText, inchStep, unitLabel, labelKind, MM_PER_IN, UNIT_KINDS, type UnitKind
 } from "./units";
+import { checkUnits } from "./unitsRust";
 
 const ROW = "label, .prop-row, .dlg-row, .te-row, .dlg-num";
 const SKIP_TEXT = new Set(["SELECT", "OPTION", "TEXTAREA", "SCRIPT", "STYLE", "INPUT", "BUTTON"]);
@@ -172,6 +173,7 @@ function bind(el: HTMLInputElement, kind: UnitKind) {
       const raw = rawGet(el);
       if (raw === st.lastShown) return st.lastMm;
       const typed = fieldToMm(raw, "in");
+      checkUnits([["fieldToMm", raw, "in"]], [typed]); // Rust rechnet nach (nur Vergleich)
       if (typed !== "") { st.userMm = Number(typed); st.userShown = raw; }
       return typed;
     },

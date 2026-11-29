@@ -95,6 +95,7 @@ mod halinfo;
 mod cutdata;
 mod layercuts;
 mod reimportapply;
+mod units;
 mod elfimg;
 mod flash;
 mod fonts;
@@ -1963,6 +1964,12 @@ fn reimport_apply_check(job: reimportapply::Job) -> serde_json::Value {
     reimportapply::apply_plan(&job)
 }
 
+/// LÄNGEN UND EINHEITEN (units.rs): Aufrufe [Name, Argumente …] wie in units.ts. Das Fenster vergleicht (Zoll-Felder).
+#[tauri::command(async)]
+fn units_check(calls: Vec<Vec<serde_json::Value>>) -> Vec<serde_json::Value> {
+    calls.iter().map(|c| units::call(c)).collect()
+}
+
 /// FUGEN AUSLEGEN (seamsplit.rs): das Teil (mm), die Fugen, Fräser-Ø bzw. Schnittspalt, Art und Verschiebung der Kante wie
 /// beim Teilen im Fenster. Das Fenster vergleicht die Fugen und ihre Meldungen (splitJob.ts); erzeugt werden weiter seine Stücke.
 #[tauri::command(async)]
@@ -2383,6 +2390,7 @@ pub fn run() {
             layer_cuts_check,
             material_test_check,
             reimport_apply_check,
+            units_check,
             stock_mark_check,
             free_spot_check,
             lathe_generate,
