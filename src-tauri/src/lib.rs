@@ -76,6 +76,7 @@ mod cycles;
 mod editops;
 mod pathops;
 mod layoutops;
+mod calcops;
 mod elfimg;
 mod flash;
 mod fonts;
@@ -1796,6 +1797,13 @@ fn layout_check(job: layoutops::Job) -> serde_json::Value {
     layoutops::run(&job)
 }
 
+/// KLEINE RECHNUNGEN (calcops.rs): passt der Fräser in die Schrift, Belastung des Fräsers, Kosten eines Auftrags.
+/// Das Fenster vergleicht die Antwort (calcOpsRust.ts); angezeigt wird weiter sein Ergebnis.
+#[tauri::command(async)]
+fn calc_check(job: calcops::Job) -> serde_json::Value {
+    calcops::run(&job)
+}
+
 /// FUGEN AUSLEGEN (seamsplit.rs): das Teil (mm), die Fugen, Fräser-Ø bzw. Schnittspalt, Art und Verschiebung der Kante wie
 /// beim Teilen im Fenster. Das Fenster vergleicht die Fugen und ihre Meldungen (splitJob.ts); erzeugt werden weiter seine Stücke.
 #[tauri::command(async)]
@@ -2196,6 +2204,7 @@ pub fn run() {
             thickness_check,
             path_op_check,
             layout_check,
+            calc_check,
             stock_mark_check,
             free_spot_check,
             lathe_generate,

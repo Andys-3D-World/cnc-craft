@@ -24,6 +24,7 @@ import {
 import { COATINGS, COATING_LABEL } from "../toolCoating";
 import { openMaterialDb } from "./materialDbDialog";
 import { cutLoad } from "../cutLoad";
+import { checkCalc } from "../calcOpsRust";
 import { toolSideSvg, toolEndSvg, toolIconSvg, coneHeight } from "../toolGraphics";
 import { fmtDia, fmtFeed, isInch } from "../units";
 
@@ -273,6 +274,10 @@ function mountEditor(root: HTMLElement, p: string, tool: MillingTool | null, h: 
     if ((CONE_TYPES.includes(type) || type === "threadmill") && !(val("angle") >= 10 && val("angle") <= 170)) { q("angle").focus(); q("angle").classList.add("dlg-invalid"); return; }
     if (type === "taper" && !(val("angle") >= 1 && val("angle") <= 60)) { q("angle").focus(); q("angle").classList.add("dlg-invalid"); return; }
     if (type === "threadmill" && !(val("pitch") >= 0.2 && val("pitch") <= 10)) { q("pitch").focus(); q("pitch").classList.add("dlg-invalid"); return; }
+    // the load shown for this tool, the same in Rust (calcops.rs) in the background; the display stays the TypeScript one
+    { const mat = q<HTMLSelectElement>("mat").value, rec = calcCutData(g, mat);
+      checkCalc({ op: "cutLoad", tool: { type: g.type, diameter: g.diameter, flutes: g.flutes, fluteLen: g.fluteLen, rpm: g.rpm, feedrate: g.feedrate, stepZ: g.stepZ },
+        material: mat, rec: { fz: rec.fz, stepZ: rec.stepZ }, spindleW: toolSettings.spindleW, maxRpm: toolSettings.maxRpm }, cutLoad(g, mat, rec, toolSettings.spindleW, toolSettings.maxRpm)); }
     const data: Partial<MillingTool> = { ...g, name };
     delete (data as any).id;
     h.onSave(data);

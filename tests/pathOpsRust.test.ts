@@ -72,6 +72,25 @@ test("path tools: pinned result for Rust (pathops-cases.json.gz)", () => {
     dd("random grid lines", segs);
     dd("random grid lines, wide tolerance", segs, 0.5);
   }
+  // limit cases (found with a fault check on pathops.rs)
+  dd("line just across a grid cell edge", [C(rect(0, 5, 40, 20)), O(P([[5, 5 - 0.002], [30, 5 - 0.002]]))]);
+  dd("two rects with a tiny gap, line along both", [C(rect(0, 0, 10, 5)), C(rect(10.005, 0, 10, 5)), O(P([[0, 0], [20.005, 0]]))], 0.02);
+  dd("two rects with a small gap, line along both", [C(rect(0, 0, 10, 5)), C(rect(10.03, 0, 10, 5)), O(P([[0, 0], [20.03, 0]]))]);
+  dd("line just past the end of an edge", [C(rect(0, 0, 40, 20)), O(P([[0, 0], [40.02, 0]]))]);
+  dd("line overlapping only 3 tolerances", [C(rect(0, 0, 40, 20)), O(P([[-10, 0], [0.03, 0]]))]);
+  dd("shorter line on the kept part of a trimmed one", [C(rect(0, 0, 40, 20)), O(P([[20, 0], [70, 0]])), O(P([[50, 0], [60, 0]]))]);
+  {
+    // the same rect, but its edges drawn as a fine zigzag inside the tolerance: longer, still the same shape
+    const zig: [number, number][] = [];
+    const corners: [number, number][] = [[0, 0], [40, 0], [40, 20], [0, 20]];
+    for (let e = 0; e < 4; e++) {
+      const [ax, ay] = corners[e], [bx, by] = corners[(e + 1) % 4], n = Math.round(Math.hypot(bx - ax, by - ay) / 0.25);
+      const nx = -(by - ay) / Math.hypot(bx - ax, by - ay), ny = (bx - ax) / Math.hypot(bx - ax, by - ay);
+      for (let k = 0; k < n; k++) { const u = k / n, off = k === 0 ? 0 : (k % 2 ? 0.009 : -0.009); zig.push([ax + (bx - ax) * u + nx * off, ay + (by - ay) * u + ny * off]); }
+    }
+    dd("rect drawn as a fine zigzag", [C(rect(0, 0, 40, 20)), C(P(zig))]);
+  }
+  dd("rect with one corner cut by 0.02 mm", [C(rect(0, 0, 40, 20)), C(P([[0, 0], [40, 0], [40, 20], [0.02, 20], [0, 19.98]]))]);
 
   // ---- simplify ----
   const sp = (name: string, q: XY[], closed: boolean, tolMm: number) =>
@@ -95,6 +114,18 @@ test("path tools: pinned result for Rust (pathops-cases.json.gz)", () => {
   sp("open two points", P([[0, 0], [10, 0]]), false, 0.05);
   sp("open with a spike back", P([[0, 0], [10, 0], [5, 0], [5, 5]]), false, 0.05);
   sp("short edges are not corners", P([[0, 0], [10, 0], [10.01, 0.01], [10.02, 0], [20, 0]]), false, 0.05);
+  sp("bend of 35° is a corner", P([[0, 0], [10, 0], [10 + 10 * Math.cos(35 * Math.PI / 180), 10 * Math.sin(35 * Math.PI / 180)]]), false, 5);
+  sp("point exactly at the tolerance", P([[0, 0], [5, 1], [10, 0]]), false, 1);
+  {
+    // a rect in 1 mm steps with a tolerance over 1 mm: no corners, two farthest points at the same distance
+    const r: [number, number][] = [];
+    for (let y = 0; y > -5; y--) r.push([0, y]);
+    for (let x = 0; x < 20; x++) r.push([x, -5]);
+    for (let y = -5; y < 5; y++) r.push([20, y]);
+    for (let x = 20; x > 0; x--) r.push([x, 5]);
+    for (let y = 5; y > 0; y--) r.push([0, y]);
+    sp("stepped rect without corners", P(r), true, 1.5);
+  }
 
   // ---- perforate ----
   const pf = (name: string, q: XY[], closed: boolean, cutMm: number, gapMm: number) =>
@@ -109,6 +140,12 @@ test("path tools: pinned result for Rust (pathops-cases.json.gz)", () => {
   pf("closed with two points", P([[0, 0], [10, 0]]), true, 3, 1);
   pf("no cut", P([[0, 0], [10, 0]]), false, 0, 1);
   pf("no length", P([[2, 2], [2, 2]]), false, 3, 1);
+  pf("open line, exactly two cuts", P([[0, 0], [10, 0]]), false, 5, 0.05);
+  {
+    // a point just after the start of the second cut (within 1e-9): it is not added twice
+    const total = 100 * PX, cut = 5 * PX, gap = 1 * PX, n = Math.max(1, Math.round((total + gap) / (cut + gap))), g = (total - n * cut) / (n - 1);
+    pf("point just after a cut starts", [{ x: 0, y: 0 }, { x: cut + g + 5e-10, y: 0 }, { x: total, y: 0 }], false, 5, 1);
+  }
 
   // ---- spots on a path ----
   const so = (name: string, q: XY[], closed: boolean, count: number) =>
@@ -142,6 +179,8 @@ test("path tools: pinned result for Rust (pathops-cases.json.gz)", () => {
   jc("already closed path", [P([[0, 0], [10, 0], [10, 10], [0, 0]])], 0.05, false);
   jc("one point in between", [P([[5, 5]]), ...square], 0.05, false);
   jc("two shapes", [...square, P([[100, 0], [120, 0]]), P([[120, 0], [110, 15]]), P([[110, 15], [100, 0]])], 0.05, false);
+  jc("thin sliver is no shape", [P([[0, 0], [10, 0]]), P([[10, 0], [5, 0.0005]]), P([[5, 0.0005], [0, 0]])], 0.05, false);
+  jc("triangle joined at the start", [P([[0, 0], [10, 0]]), P([[0, 0], [5, 8]]), P([[10, 0], [5, 8]])], 0.05, false);
 
   // ---- join, explode, stretch (joinExplode.ts) ----
   const jo = (name: string, items: XY[][], tolMm: number) => {
@@ -155,6 +194,7 @@ test("path tools: pinned result for Rust (pathops-cases.json.gz)", () => {
   jo("three meet in one point", [P([[0, 0], [10, 0]]), P([[10, 0], [10, 10]]), P([[10, 0], [20, -5]])], 0.05);
   jo("gap too big", [P([[0, 0], [10, 0]]), P([[10.1, 0], [20, 0]])], 0.05);
   jo("single point and line", [P([[3, 3]]), P([[0, 0], [10, 0]])], 0.05);
+  jo("tiny line first", [P([[0, 0], [0.01, 0]]), P([[0.01, 0], [10, 0]])], 0.05);
   const ex = (name: string, list: { pts: XY[]; closed: boolean }[]) =>
     add("explode: " + name, { op: "explode", list: list.map(path) }, list.map(q => explodePath(q.pts, q.closed).map(s => pts(s))));
   ex("open polyline", [O(P([[0, 0], [10, 0], [10, 10], [0, 30]]))]);
@@ -167,6 +207,7 @@ test("path tools: pinned result for Rust (pathops-cases.json.gz)", () => {
   st("box drawn the other way", [rect(0, 0, 40, 20)], { x0: 45 * PX, y0: 25 * PX, x1: 35 * PX, y1: 15 * PX }, -3 * PX, 4 * PX);
   st("nothing in the box", [rect(0, 0, 40, 20)], { x0: 100 * PX, y0: 100 * PX, x1: 110 * PX, y1: 110 * PX }, 5, 5);
   st("point on the box edge", [P([[0, 0], [10, 0]])], { x0: 10 * PX, y0: 0, x1: 20 * PX, y1: 5 * PX }, 2 * PX, 0);
+  st("point on the top edge of the box", [P([[0, 5], [10, 5], [10, 0]])], { x0: 5 * PX, y0: -1 * PX, x1: 20 * PX, y1: 5 * PX }, 0, 3 * PX);
 
   const out = JSON.stringify(cases) + "\n";
   if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(out, { level: 9 }));

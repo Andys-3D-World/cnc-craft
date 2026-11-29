@@ -23,32 +23,9 @@ import { parseGcodeProgram } from "../sim/gcodeParser";
 import { motionLimits } from "../sim/motionLimits";
 import { groupBounds, MM_TO_PIXEL } from "../shapeTransform";
 import { getStock } from "../stock";
-
-export interface CostOptions {
-  machineRate: number;  // €/h Maschine (Strom, Verschleiß, Fräser/Röhre)
-  matPrice: number;     // €/m² Material
-  matArea: "parts" | "sheet";
-  waste: number;        // % Verschnitt auf die Materialfläche
-  setupMin: number;     // Minuten Einrichten pro Auftrag
-  pieceMin: number;     // Minuten Nacharbeit pro Stück (schleifen, verpacken)
-  laborRate: number;    // €/h eigene Arbeit
-  extra: number;        // € pro Stück (Kleinteile, Verpackung)
-  qty: number;          // Stückzahl
-  markup: number;       // % Aufschlag
-  currency: string;
-  prices: { name: string; price: number }[];  // Material-Preisliste (€/m²)
-  matName: string;      // gewählter Eintrag der Preisliste ("" = Preis von Hand)
-  tiersOn: boolean;     // Mengenrabatt an
-  tiers: { qty: number; markup: number }[];   // ab qty Stück gilt dieser Aufschlag
-}
-
-export interface CostResult {
-  timeS: number;          // Maschinenzeit für ein Stück (s)
-  areaM2: number;         // Materialfläche für ein Stück (m², mit Verschnitt)
-  machine: number; material: number; labor: number; extras: number;  // gesamt für alle Stück
-  total: number; perPiece: number; pricePiece: number; priceTotal: number;
-  markup: number; tier: boolean;   // benutzter Aufschlag, aus einer Mengenrabatt-Staffel?
-}
+import { calcCost, type CostOptions } from "../costCore";
+import { checkCalc } from "../calcOpsRust";
+export { calcCost, markupFor, type CostOptions, type CostResult } from "../costCore";
 
 const KEY = "cnc_craft_cost";
 const DEF: CostOptions = {
@@ -82,29 +59,6 @@ function load(): CostOptions {
 
 function esc(s: string): string {
   return s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c] as string));
-}
-
-/** Aufschlag für die Stückzahl: größte Staffel, deren „ab“ erreicht ist (0 Stück = Staffel aus) */
-export function markupFor(o: Pick<CostOptions, "qty" | "markup" | "tiersOn" | "tiers">): { markup: number; tier: boolean } {
-  if (!o.tiersOn) return { markup: o.markup, tier: false };
-  let best: { qty: number; markup: number } | null = null;
-  for (const x of o.tiers) if (x.qty > 1 && o.qty >= x.qty && (!best || x.qty > best.qty)) best = x;
-  return best ? { markup: best.markup, tier: true } : { markup: o.markup, tier: false };
-}
-
-/** Kosten aus Laufzeit (s) und Fläche (m² ohne Verschnitt) für ein Stück */
-export function calcCost(timeS: number, rawAreaM2: number, o: CostOptions): CostResult {
-  const qty = Math.max(1, Math.round(o.qty));
-  const areaM2 = rawAreaM2 * (1 + o.waste / 100);
-  const machine = timeS / 3600 * o.machineRate * qty;
-  const material = areaM2 * o.matPrice * qty;
-  const labor = (o.setupMin + o.pieceMin * qty) / 60 * o.laborRate;
-  const extras = o.extra * qty;
-  const total = machine + material + labor + extras;
-  const perPiece = total / qty;
-  const m = markupFor(o);
-  const pricePiece = perPiece * (1 + m.markup / 100);
-  return { timeS, areaM2, machine, material, labor, extras, total, perPiece, pricePiece, priceTotal: pricePiece * qty, markup: m.markup, tier: m.tier };
 }
 
 function hms(s: number): string {
@@ -255,6 +209,8 @@ export async function openCostDialog(shapes: any[], log: (s: string) => void) {
   };
 
   let text = "";
+  // last calculation shown: checked by Rust (calcops.rs) when the window closes
+  let last: { job: Record<string, unknown> & { op: string }; want: unknown } | null = null;
   let csvRows: [string, number | string, string][] = [];
   const render = () => {
     const o = read();
@@ -263,6 +219,7 @@ export async function openCostDialog(shapes: any[], log: (s: string) => void) {
     ov.querySelectorAll<HTMLElement>("em[data-cur]").forEach(e => { e.textContent = o.currency + (e.dataset.cur || ""); });
     (ov.querySelector("#co-tierrows") as HTMLElement).style.display = o.tiersOn ? "" : "none";
     const r = calcCost(timeS, o.matArea === "sheet" ? sheetM2 : partsM2, o);
+    last = { job: { op: "cost", timeS, areaM2: o.matArea === "sheet" ? sheetM2 : partsM2, o: JSON.parse(JSON.stringify(o)) }, want: { ...r } };
     const c = (v: number) => `${fmt(v)} ${o.currency}`;
     const row = (k: string, v: string, strong = false) =>
       `<div style="display:flex;justify-content:space-between;gap:10px;padding:3px 0;${strong ? "font-weight:700;" : ""}"><span>${esc(k)}</span><span>${esc(v)}</span></div>`;
@@ -309,7 +266,7 @@ export async function openCostDialog(shapes: any[], log: (s: string) => void) {
   };
   ov.querySelectorAll("input, select").forEach(i => { i.addEventListener("input", render); i.addEventListener("change", render); });
   render();
-  const close = () => ov.remove();
+  const close = () => { if (last) checkCalc(last.job, last.want); last = null; ov.remove(); };
   ov.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") close(); });
   ov.addEventListener("mousedown", e => { if (e.target === ov) close(); });
   $("co-close").onclick = close;

@@ -9,8 +9,13 @@ import { icon } from "./icons";
 import { t } from "../i18n/i18n";
 import { addFontFiles, BUNDLED, customFontNames, fontFavs, FontCat, loadUserFont, previewFamily, removeUserFont, resolveFont, SINGLE_LINE_FONT, systemFonts, toggleFontFav, userFontList, userFontsReady } from "../editor/fonts";
 import { largestTool, minHeight } from "../editor/fontFit";
+import { checkCalc, maskRuns } from "../calcOpsRust";
 import { setNextTextFont } from "../editor/textTool";
 import { getTools } from "../toolLibrary";
+
+/** so many font measurements per run are also done by Rust to compare (calcops.rs) */
+const FIT_CHECKS = 3;
+let fitChecks = 0;
 
 const KEY = "cnc_craft_font_test";
 type Source = "bundled" | "system" | "custom";
@@ -40,6 +45,8 @@ async function measure(family: string, text: string): Promise<{ tool: number; ca
       const d = ctx.getImageData(0, 0, w, h).data, mask = new Uint8Array(w * h);
       for (let i = 0; i < mask.length; i++) mask[i] = d[i * 4 + 3] > 127 ? 1 : 0;
       const tool = largestTool(mask, w, h), cap = ctx.measureText("H").actualBoundingBoxAscent;
+      // the same in Rust (calcops.rs), in the background – only for the first few fonts, a long list would keep it busy
+      if (fitChecks++ < FIT_CHECKS) checkCalc({ op: "largestTool", w, h, runs: maskRuns(mask), share: 0.93 }, tool);
       if (tool > 0 && cap > 0) r = { tool, cap };
     }
   } catch { /* nicht messbar */ }
