@@ -1,17 +1,16 @@
 /**
- * PDF- UND AI-IMPORT: Meldungen zum Ergebnis von pdfParse.ts. Rust liest dieselbe Datei im Hintergrund noch einmal und
- * vergleicht (importRust.ts).
+ * PDF- UND AI-IMPORT: Meldungen zum Ergebnis des Lesers. In der App liest Rust (src-tauri/src/importpdf.rs), sonst
+ * pdfParse.ts – beide lesen gleich (importRust.ts, readInRust).
  */
 import { ImportResult, emptyResult } from "./common";
 import { pdfParse } from "./pdfParse";
-import { checkImport } from "./importRust";
+import { readInRust } from "./importRust";
 import { t } from "../i18n/i18n";
 
 export async function parsePdf(bytes: Uint8Array): Promise<ImportResult> {
-  const p = await pdfParse(bytes);
+  const p = await readInRust<Awaited<ReturnType<typeof pdfParse>>>("import_pdf", bytes, () => pdfParse(bytes));
   if (p.kind === "postscript") throw new Error(t("pdf.errPostscript"));
   if (p.kind === "notpdf") throw new Error(t("pdf.errNotPdf"));
-  checkImport("import_pdf", bytes, p);
   if (!p.contents) throw new Error(t("pdf.errNoVectors"));
   const res: ImportResult = { ...emptyResult(), paths: p.paths };
   if (p.textBlocks) res.warnings.push(t("pdf.textSkipped"));

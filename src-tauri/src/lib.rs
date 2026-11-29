@@ -1250,8 +1250,8 @@ fn plasma_generate(job: plasmagcode::Job) -> Result<plasmagcode::Output, String>
     Ok(out)
 }
 
-/// HPGL/PLT- UND G-CODE-IMPORT (importplt.rs): liest den Text der Datei. Das Fenster vergleicht die Antwort mit dem,
-/// was plotParse.ts gelesen hat (importRust.ts); eingefügt wird weiter das Ergebnis aus dem TypeScript.
+/// HPGL/PLT- UND G-CODE-IMPORT (importplt.rs): liest den Text der Datei. Eingefügt wird, was Rust gelesen hat; plotParse.ts
+/// liest nur, wenn Rust fehlt oder scheitert (importRust.ts, readInRust).
 #[tauri::command(async)]
 fn import_plt(kind: String, text: String) -> importplt::Parsed {
     let start = std::time::Instant::now();
@@ -1263,8 +1263,8 @@ fn import_plt(kind: String, text: String) -> importplt::Parsed {
     out
 }
 
-/// DXF-IMPORT (importdxf.rs): liest den Text der Datei. Das Fenster vergleicht die Antwort mit dem, was dxfParse.ts
-/// gelesen hat (importRust.ts); eingefügt wird weiter das Ergebnis aus dem TypeScript.
+/// DXF-IMPORT (importdxf.rs): liest den Text der Datei. Eingefügt wird, was Rust gelesen hat; dxfParse.ts liest nur,
+/// wenn Rust fehlt oder scheitert (importRust.ts, readInRust).
 #[tauri::command(async)]
 fn import_dxf(text: String) -> Result<importdxf::Parsed, String> {
     let start = std::time::Instant::now();
@@ -1290,8 +1290,8 @@ fn import_svg(paths: Vec<(String, f64)>, transforms: Vec<String>) -> importsvg::
     out
 }
 
-/// PDF/AI-IMPORT (importpdf.rs): liest die Datei (als Rohdaten). Das Fenster vergleicht die Antwort mit dem, was
-/// pdfParse.ts gelesen hat (importRust.ts); eingefügt wird weiter das Ergebnis aus dem TypeScript.
+/// PDF/AI-IMPORT (importpdf.rs): liest die Datei (als Rohdaten). Eingefügt wird, was Rust gelesen hat; pdfParse.ts liest
+/// nur, wenn Rust fehlt oder scheitert (importRust.ts, readInRust).
 #[tauri::command]
 async fn import_pdf(request: tauri::ipc::Request<'_>) -> Result<importpdf::Parsed, String> {
     let tauri::ipc::InvokeBody::Raw(body) = request.body() else { return Err("expected the file as raw data".into()) };
@@ -1309,24 +1309,35 @@ async fn import_pdf(request: tauri::ipc::Request<'_>) -> Result<importpdf::Parse
     .map_err(|e| e.to_string())
 }
 
-/// BILD NACHZEICHNEN (imagetrace.rs): Graustufenbild und Einstellungen als Rohdaten (traceBody in traceCalc.ts). Das
-/// Fenster vergleicht die Antwort mit dem, was der Dialog eingefügt hat (importRust.ts); eingefügt wird weiter das TypeScript.
+/// BILD NACHZEICHNEN (imagetrace.rs): Der Dialog schickt das Graustufenbild einmal als Rohdaten (traceBody in traceCalc.ts)
+/// und bekommt eine Kennung; je Änderung der Regler rechnet trace_run mit den neuen Einstellungen. Eingefügt wird, was Rust
+/// gerechnet hat; traceCalc.ts rechnet nur, wenn Rust fehlt oder scheitert (traceRust.ts).
 #[tauri::command]
-async fn import_trace(request: tauri::ipc::Request<'_>) -> Result<imagetrace::Output, String> {
+async fn trace_open(request: tauri::ipc::Request<'_>) -> Result<u32, String> {
     let tauri::ipc::InvokeBody::Raw(body) = request.body() else { return Err("expected the image as raw data".into()) };
     let body = body.clone();
+    tauri::async_runtime::spawn_blocking(move || imagetrace::session_open(&body)).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn trace_run(id: u32, opts: imagetrace::Opts) -> Result<imagetrace::Output, String> {
+    let img = imagetrace::session_image(id).ok_or("trace: no such image (dialog closed?)")?;
     tauri::async_runtime::spawn_blocking(move || {
-        let (o, gray) = imagetrace::split_body(&body)?;
         let start = std::time::Instant::now();
-        let out = imagetrace::run(&gray, &o);
+        let out = imagetrace::session_run(&img, &opts)?;
         if cfg!(debug_assertions) {
             let pts: usize = out.paths.iter().map(|p| p.pts.len()).sum();
-            eprintln!("imagetrace: {} x {} px, {} path(s), {pts} point(s) ({:.1} ms)", o.w, o.h, out.paths.len(), start.elapsed().as_secs_f64() * 1000.0);
+            eprintln!("imagetrace: {} x {} px, {} path(s), {pts} point(s) ({:.1} ms)", opts.w, opts.h, out.paths.len(), start.elapsed().as_secs_f64() * 1000.0);
         }
         Ok(out)
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn trace_close(id: u32) {
+    imagetrace::session_close(id);
 }
 
 /// STL EINLESEN UND SCHNEIDEN (stlslice.rs): Datei bzw. Dreiecksliste, Ansicht und Höhe als Rohdaten (stlBody in
@@ -2400,7 +2411,9 @@ pub fn run() {
             import_dxf,
             import_svg,
             import_pdf,
-            import_trace,
+            trace_open,
+            trace_run,
+            trace_close,
             import_stl,
             import_mesh,
             plan_check,

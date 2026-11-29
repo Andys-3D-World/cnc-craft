@@ -1,16 +1,15 @@
 /**
- * DXF-IMPORT: Texte (Einheit, Hinweise, Info) zum Ergebnis von dxfParse.ts. Rust liest dieselbe Datei im Hintergrund
- * noch einmal und vergleicht (importRust.ts).
+ * DXF-IMPORT: Texte (Einheit, Hinweise, Info) zum Ergebnis des Lesers. In der App liest Rust (src-tauri/src/importdxf.rs),
+ * sonst dxfParse.ts – beide lesen gleich (importRust.ts, readInRust).
  */
 import { ImportResult, emptyResult } from "./common";
-import { dxfParse, UNITS_TO_MM } from "./dxfParse";
-import { checkImport } from "./importRust";
+import { dxfParse, UNITS_TO_MM, type DxfParsed } from "./dxfParse";
+import { readInRust } from "./importRust";
 import { t } from "../i18n/i18n";
 
-export function parseDxf(text: string): ImportResult {
-  const p = dxfParse(text);
+export async function parseDxf(text: string): Promise<ImportResult> {
+  const p = await readInRust<DxfParsed>("import_dxf", { text }, () => dxfParse(text));
   if (p.binary) throw new Error(t("dxf.errBinary"));
-  checkImport("import_dxf", { text }, p);
   const res: ImportResult = { ...emptyResult(), paths: p.paths, circles: p.circles, texts: p.texts };
   const unitKey = (UNITS_TO_MM[p.units] || [1, "dxf.unit.none"])[1];
   const unitName = unitKey.startsWith("dxf.") ? t(unitKey) : unitKey;

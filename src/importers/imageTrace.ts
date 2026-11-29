@@ -8,8 +8,8 @@
  */
 import { ImportResult, emptyResult } from "./common";
 import { t } from "../i18n/i18n";
-import { otsu, traceAll, traceBody, type TraceOpts, type TracePath } from "./traceCalc";
-import { checkImport } from "./importRust";
+import { otsu, type TraceOpts, type TracePath } from "./traceCalc";
+import { makeTracer } from "./traceRust";
 
 const MAX_SIDE = 2000;
 
@@ -81,8 +81,36 @@ export async function openImageTraceDialog(fileName: string, bytes: Uint8Array):
       center: $<HTMLInputElement>("trc-center").checked
     });
 
+    // in der App rechnet Rust (das Bild liegt dort, je Änderung gehen nur die Einstellungen hin), sonst traceAll
+    const tracer = makeTracer(gray, W, H);
     let loops: TracePath[] = [];
-    let used: TraceOpts | null = null; // womit loops gerechnet wurde (für den Vergleich mit Rust)
+    let loopsKey: string | null = null; // Einstellungen, mit denen loops gerechnet wurde (die Breite zählt nicht)
+    const keyOf = (o: TraceOpts) => JSON.stringify([o.threshold, o.invert, o.blur, o.smooth, o.minArea, o.center]);
+    let closed = false;
+    let busy: Promise<void> | null = null;
+    const show = (o: TraceOpts) => {
+      drawPreview($<HTMLCanvasElement>("trc-preview"), img, W, H, loops, !o.center);
+      const pts = loops.reduce((n, l) => n + l.pts.length, 0);
+      const hMm = (o.widthMm * H) / W;
+      $("trc-info").textContent = t("trace.stats", { n: loops.length, pts, w: o.widthMm.toFixed(1), h: hMm.toFixed(1) });
+    };
+    /** rechnen, bis loops zu den Einstellungen im Dialog passen – immer nur eine Rechnung auf einmal; was sich dabei ändert, kommt danach dran */
+    const refresh = (): Promise<void> => {
+      busy ??= (async () => {
+        await null; // erst nach dem Merken in busy weiter (sonst bliebe busy nach einem Durchlauf ohne Warten stehen)
+        try {
+          for (;;) {
+            const o = read();
+            if (keyOf(o) === loopsKey) { show(o); return; }
+            const got = await tracer.run(o);
+            if (closed) return;
+            loops = got;
+            loopsKey = keyOf(o);
+          }
+        } finally { busy = null; }
+      })();
+      return busy;
+    };
     let timer = 0;
     const update = () => {
       const o = read();
@@ -90,27 +118,34 @@ export async function openImageTraceDialog(fileName: string, bytes: Uint8Array):
       $("trc-blur-val").textContent = String(o.blur);
       $("trc-smooth-val").textContent = o.smooth.toFixed(1);
       $("trc-min-val").textContent = String(o.minArea);
-      loops = traceAll(gray, W, H, o);
-      used = o;
-      drawPreview($<HTMLCanvasElement>("trc-preview"), img, W, H, loops, !o.center);
-      const pts = loops.reduce((n, l) => n + l.pts.length, 0);
-      const hMm = (o.widthMm * H) / W;
-      $("trc-info").textContent = t("trace.stats", { n: loops.length, pts, w: o.widthMm.toFixed(1), h: hMm.toFixed(1) });
+      void refresh();
     };
     const later = () => { clearTimeout(timer); timer = window.setTimeout(update, 60); };
     ov.querySelectorAll("input").forEach(el => el.addEventListener("input", later));
 
-    const finish = (r: ImportResult | null) => { ov.remove(); resolve(r); };
+    const finish = (r: ImportResult | null) => {
+      if (closed) return;
+      closed = true;
+      clearTimeout(timer);
+      tracer.close();
+      ov.remove();
+      resolve(r);
+    };
     $("trc-cancel").addEventListener("click", () => finish(null));
     ov.addEventListener("mousedown", e => { if (e.target === ov) finish(null); });
     ov.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") finish(null); });
-    $("trc-ok").addEventListener("click", () => {
+    $<HTMLButtonElement>("trc-ok").addEventListener("click", async () => {
+      // erst fertig rechnen, falls gerade ein Regler bewegt wurde
+      clearTimeout(timer);
+      const ok = $<HTMLButtonElement>("trc-ok");
+      ok.disabled = true;
+      try { await refresh(); } catch (e) { console.warn("trace failed", e); ok.disabled = false; return; }
+      if (closed) return;
       const o = read();
       const s = o.widthMm / W;
       const res = emptyResult();
       res.paths = loops.map(l => ({ pts: l.pts.map(q => ({ x: q.x * s, y: (H - q.y) * s })), closed: l.closed }));
       res.info = t("trace.info", { n: loops.length, w: o.widthMm.toFixed(1) });
-      if (used) checkImport("import_trace", traceBody(gray, W, H, used), { otsu: auto, paths: loops });
       finish(res);
     });
     update();

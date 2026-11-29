@@ -1,11 +1,12 @@
 /**
- * IMPORT IN RUST, MIT DEM TYPESCRIPT GEPRÜFT
+ * IMPORT IN RUST
  *
  * Zu einem Leser in src/importers gibt es einen Zwilling in Rust (HPGL/G-Code: plotParse.ts ↔ src-tauri/src/importplt.rs).
- * Eingefügt wird weiter, was das TypeScript gelesen hat. In der App rechnet Rust danach im Hintergrund dasselbe, und das
- * Ergebnis wird verglichen: Anzahlen genau, Punkte auf 1e-9 mm (Bögen gehen über Sinus/Kosinus, deren letzte Stelle
- * abweichen darf). Eine Abweichung steht nur in der Konsole des Fensters und beim Entwickeln im Terminal.
- * Vorschau im Browser und Tests: ohne Rust, nichts wird geprüft.
+ * DXF, PDF/AI, HPGL und G-Code liest in der App nur noch Rust (readInRust). Bei allem anderen wird weiter eingefügt, was
+ * das TypeScript gerechnet hat; Rust rechnet danach im Hintergrund dasselbe, und das Ergebnis wird verglichen (checkImport):
+ * Anzahlen genau, Punkte auf 1e-9 mm (Bögen gehen über Sinus/Kosinus, deren letzte Stelle abweichen darf). Eine
+ * Abweichung steht nur in der Konsole des Fensters und beim Entwickeln im Terminal.
+ * Vorschau im Browser und Tests: ohne Rust – dort liest und rechnet das TypeScript, nichts wird geprüft.
  */
 const IN_TAURI = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 const TOL = 1e-9;
@@ -30,6 +31,34 @@ export function importDiff(a: unknown, b: unknown, at = ""): string {
     return "";
   }
   return a === b ? "" : `${at}: ${String(a)} vs ${String(b)}`;
+}
+
+/** Steht irgendwo null? (So kommt aus Rust eine Zahl an, die keine ist: NaN, ±Unendlich) */
+export function hasNull(v: unknown): boolean {
+  if (v === null) return true;
+  if (Array.isArray(v)) return v.some(hasNull);
+  if (v && typeof v === "object") return Object.values(v).some(hasNull);
+  return false;
+}
+
+/**
+ * NUR RUST: In der App liest Rust die Datei, und sein Ergebnis wird genommen – das TypeScript rechnet nicht mehr mit
+ * (dass beide gleich lesen, zeigen die Zwillings-Tests: tests/import*Rust.test.ts und `cargo test import`).
+ * Das Fenster liest selbst (ts), wenn es Rust nicht gibt (Vorschau im Browser, Tests), Rust einen Fehler meldet oder in
+ * der Antwort eine Zahl fehlt (null – das TypeScript hat dort NaN oder ±Unendlich, und so soll es weitergehen).
+ */
+export async function readInRust<T>(cmd: string, args: Record<string, unknown> | Uint8Array, ts: () => T | Promise<T>, headers?: Record<string, string>): Promise<T> {
+  if (!IN_TAURI) return ts();
+  const { invoke } = await import("@tauri-apps/api/core");
+  const dev = !!(import.meta as any).env?.DEV;
+  const log = (text: string) => { if (dev) void invoke("dev_log", { text: `import ${cmd}: ${text}` }).catch(() => {}); };
+  const t0 = performance.now();
+  let rust: T;
+  try { rust = await invoke<T>(cmd, args, headers ? { headers } : undefined); }
+  catch (e) { console.warn(`import ${cmd} failed in Rust, the window reads it:`, e); log(`failed in Rust (${String(e)}), the TypeScript reads it`); return ts(); }
+  if (hasNull(rust)) { log("a number is missing in Rust's answer (no number in the file), the TypeScript reads it"); return ts(); }
+  log(`read in Rust (${Math.round(performance.now() - t0)} ms), the TypeScript did not run`);
+  return rust;
 }
 
 /** Rust denselben Text lesen lassen und mit dem vergleichen, was das TypeScript gelesen hat (wartet nicht) */

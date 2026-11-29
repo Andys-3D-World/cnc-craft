@@ -93,7 +93,7 @@ export function traceAll(gray: Float32Array, W: number, H: number, o: TraceOpts)
   return o.center ? traceCenter(gray, W, H, o) : trace(gray, W, H, o).map(l => ({ pts: l, closed: true }));
 }
 
-/** Auftrag für Rust (import_trace): 4 Bytes Länge (little-endian), JSON mit Größe und Einstellungen, dann die Graustufen als f32 */
+/** Bild für Rust (trace_open, traceRust.ts): 4 Bytes Länge (little-endian), JSON mit Größe und Einstellungen, dann die Graustufen als f32 */
 export function traceBody(gray: Float32Array, W: number, H: number, o: TraceOpts): Uint8Array {
   const head = new TextEncoder().encode(JSON.stringify({ w: W, h: H, threshold: o.threshold, invert: o.invert, blur: o.blur, smooth: o.smooth, minArea: o.minArea, center: o.center }));
   const out = new Uint8Array(4 + head.length + gray.length * 4);

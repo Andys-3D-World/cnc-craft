@@ -134,7 +134,7 @@ export async function importBytes(name: string, bytes: Uint8Array, fullPath?: st
     if (IMPORT_EXTENSIONS.vector.includes(ext)) res = await parseVector(ext, bytes);
     // manche Platinen-Programme nennen ihre Bohrdatei .nc oder .tap
     else if (IMPORT_EXTENSIONS.gcode.includes(ext) && surelyExcellon(decodeText(bytes.subarray(0, 4000))) && isMill()) { await openPcb(name, bytes, log, ctx.redraw); return; }
-    else if (IMPORT_EXTENSIONS.gcode.includes(ext)) res = parseGcode(decodeText(bytes));
+    else if (IMPORT_EXTENSIONS.gcode.includes(ext)) res = await parseGcode(decodeText(bytes));
     else if (IMPORT_EXTENSIONS.image.includes(ext)) {
       // Bild: gravieren (Bild-Form) oder nachzeichnen (Konturen)
       const how = await chooseImageUse(name);

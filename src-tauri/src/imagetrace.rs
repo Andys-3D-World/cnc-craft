@@ -625,6 +625,54 @@ fn centerlines(mask: &[u8], w: usize, h: usize, min_len: f64, tol: f64) -> Vec<T
         .collect()
 }
 
+// ---- Sitzungen des Dialogs (trace_open / trace_run / trace_close in lib.rs) ----
+// Das Graustufenbild kommt einmal beim Öffnen des Dialogs (bis 2000 × 2000 Pixel = 16 MB); danach schickt das Fenster je
+// Regler-Bewegung nur die Einstellungen.
+
+/// ein Bild im Dialog
+pub struct Image {
+    pub w: usize,
+    pub h: usize,
+    pub gray: Vec<f32>,
+}
+/// höchstens so viele Bilder auf einmal (ein Dialog ist offen; eine vergessene Sitzung fällt beim Öffnen der nächsten weg)
+const MAX_SESSIONS: usize = 2;
+static SESSIONS: std::sync::Mutex<Vec<(u32, std::sync::Arc<Image>)>> = std::sync::Mutex::new(Vec::new());
+static NEXT_SESSION: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
+
+fn sessions() -> std::sync::MutexGuard<'static, Vec<(u32, std::sync::Arc<Image>)>> {
+    SESSIONS.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Bild aus traceBody() merken (die Einstellungen darin zählen nicht) – gibt die Kennung der Sitzung
+pub fn session_open(body: &[u8]) -> Result<u32, String> {
+    let (o, gray) = split_body(body)?;
+    let id = NEXT_SESSION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let mut s = sessions();
+    while s.len() >= MAX_SESSIONS {
+        s.remove(0);
+    }
+    s.push((id, std::sync::Arc::new(Image { w: o.w, h: o.h, gray })));
+    Ok(id)
+}
+
+/// das Bild einer Sitzung (None: unbekannt oder schon geschlossen)
+pub fn session_image(id: u32) -> Option<std::sync::Arc<Image>> {
+    sessions().iter().find(|(k, _)| *k == id).map(|(_, img)| img.clone())
+}
+
+/// nachzeichnen mit dem Bild der Sitzung; Breite und Höhe in den Einstellungen müssen zum Bild passen
+pub fn session_run(img: &Image, o: &Opts) -> Result<Output, String> {
+    if o.w != img.w || o.h != img.h {
+        return Err(format!("settings for {} x {} px, the image has {} x {}", o.w, o.h, img.w, img.h));
+    }
+    Ok(run(&img.gray, o))
+}
+
+pub fn session_close(id: u32) {
+    sessions().retain(|(k, _)| *k != id);
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -685,5 +733,41 @@ mod tests {
             points += got["paths"].as_array().unwrap().iter().map(|p| p["pts"].as_array().unwrap().len()).sum::<usize>();
         }
         println!("{} trace cases, {points} points the same as traceCalc.ts", cases.len());
+    }
+
+    /// Bild einmal in eine Sitzung, dann nur Einstellungen: dasselbe Ergebnis wie mit dem ganzen Auftrag
+    #[test]
+    fn session_gives_the_same_trace() {
+        let (w, h) = (12usize, 9usize);
+        let gray: Vec<f32> = (0..w * h).map(|i| if (3..8).contains(&(i % w)) && (2..7).contains(&(i / w)) { 10.0 } else { 240.0 }).collect();
+        let body = |o: &str| {
+            let head = format!("{{\"w\":{w},\"h\":{h},{o}}}");
+            let mut b = (head.len() as u32).to_le_bytes().to_vec();
+            b.extend_from_slice(head.as_bytes());
+            for g in &gray {
+                b.extend_from_slice(&g.to_le_bytes());
+            }
+            b
+        };
+        let opts = "\"threshold\":128,\"invert\":false,\"blur\":0,\"smooth\":1,\"minArea\":1,\"center\":false";
+        let id = session_open(&body(opts)).unwrap();
+        let img = session_image(id).unwrap();
+        for center in [false, true] {
+            for blur in [0, 1, 2] {
+                let o: Opts = serde_json::from_str(&format!("{{\"w\":{w},\"h\":{h},\"threshold\":128,\"invert\":false,\"blur\":{blur},\"smooth\":1,\"minArea\":1,\"center\":{center}}}")).unwrap();
+                let a = serde_json::to_value(session_run(&img, &o).unwrap()).unwrap();
+                let b = serde_json::to_value(run(&gray, &o)).unwrap();
+                assert_eq!(a, b, "blur {blur}, center {center}");
+            }
+        }
+        // wrong size is refused; closed sessions are gone; at most MAX_SESSIONS stay
+        let bad: Opts = serde_json::from_str(&format!("{{\"w\":{},\"h\":{h},{opts}}}", w + 1)).unwrap();
+        assert!(session_run(&img, &bad).is_err());
+        session_close(id);
+        assert!(session_image(id).is_none());
+        let ids: Vec<u32> = (0..MAX_SESSIONS + 2).map(|_| session_open(&body(opts)).unwrap()).collect();
+        assert!(session_image(ids[0]).is_none() && session_image(*ids.last().unwrap()).is_some());
+        assert!(session_open(&body(opts)[..10]).is_err());
+        ids.iter().for_each(|&i| session_close(i));
     }
 }
