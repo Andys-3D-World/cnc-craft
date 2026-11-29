@@ -67,7 +67,12 @@ class RustCarve implements RemoteCarve {
       return true;
     }
     let changed = false;
-    if (this.ready) { changed = this.apply(c, this.ready); this.ready = null; }
+    if (this.ready) {
+      const buf = this.ready;
+      this.ready = null;
+      // eine Antwort, die nicht passt, darf die Zeichen-Schleife nicht anhalten: dann rechnet das Fenster selbst
+      try { changed = this.apply(c, buf); } catch (e) { console.warn("live carve: answer from Rust not readable, the window carves again", e); this.failed = true; return false; }
+    }
     if (!this.inFlight && !this.closed && (this.lastBusy || !this.asked || !same(this.asked, this.target))) this.ask();
     return changed;
   }

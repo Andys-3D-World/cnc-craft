@@ -137,4 +137,15 @@ test("carving in Rust: when Rust is missing or stops, the window carves itself",
   await frames(b);
   assert.equal(b.remote, null);
   assert.deepEqual(Array.from(b.h), Array.from(whole.h));
+
+  // an answer that cannot be read (wrong length): the drawing loop goes on, the window carves itself
+  const good = fakeRust();
+  let n = 0;
+  handler = async (cmd, args) => { const r: any = await good(cmd, args); return cmd === "live_carve_step" && ++n === 2 ? r.slice(0, 7) : r; };
+  const d = LiveCarve.create(p, o)!;
+  carveInRust(d, p, o);
+  d.setTarget(p.n, 0);
+  await frames(d);
+  assert.equal(d.remote, null);
+  assert.deepEqual(Array.from(d.h), Array.from(whole.h));
 });
