@@ -6,6 +6,7 @@
  * Regeln, die unabhängig vom Programm stimmen. Wer etwas ergänzt: eine Regel darf bei richtigem G-Code nie anschlagen.
  */
 import { lintGcode, type LintIssue, type LintOptions } from "./gcodeLint.ts";
+import { checkLint } from "./gcodeLintRust.ts";
 
 /** Regeln, die auch für fremden G-Code gelten */
 export const FILE_RULES = new Set(["broken-value", "bad-comment", "cut-without-feed", "s-out-of-range", "rapid-torch-on", "end-tool-on"]);
@@ -14,7 +15,9 @@ const bare = (l: string) => l.replace(/\([^)]*(?:\)|$)/g, "").replace(/;.*$/, ""
 
 /** Auffälliges in den Zeilen des geladenen Jobs (line = 1-basiert wie in der Anzeige) */
 export function checkFileLines(lines: string[], o: LintOptions): LintIssue[] {
-  return lintGcode(lines.join("\n"), o).filter(i => {
+  const code = lines.join("\n"), all = lintGcode(code, o);
+  checkLint(code, o, all); // the same in Rust (gcodelint.rs), in the background; the list shown is this one
+  return all.filter(i => {
     if (!FILE_RULES.has(i.rule)) return false;
     // M2/M30 schaltet Spindel und Laser aus: nur ein Programm ganz ohne M5 und ohne Ende lässt sie wirklich an
     if (i.rule === "end-tool-on") return i.text.startsWith("(tool still on");

@@ -79,6 +79,7 @@ mod layoutops;
 mod calcops;
 mod cameramath;
 mod editmath;
+mod gcodelint;
 mod elfimg;
 mod flash;
 mod fonts;
@@ -1820,6 +1821,13 @@ fn edit_math_check(job: editmath::Job) -> serde_json::Value {
     editmath::run(&job)
 }
 
+/// G-CODE-PRÜFER (gcodelint.rs): derselbe G-Code und dieselben Einstellungen wie im Fenster. Das Fenster vergleicht die
+/// Meldungen (gcodeLintRust.ts); gewarnt wird weiter mit seinem Ergebnis.
+#[tauri::command(async)]
+fn gcode_lint_check(job: gcodelint::Job) -> serde_json::Value {
+    gcodelint::run(&job)
+}
+
 /// FUGEN AUSLEGEN (seamsplit.rs): das Teil (mm), die Fugen, Fräser-Ø bzw. Schnittspalt, Art und Verschiebung der Kante wie
 /// beim Teilen im Fenster. Das Fenster vergleicht die Fugen und ihre Meldungen (splitJob.ts); erzeugt werden weiter seine Stücke.
 #[tauri::command(async)]
@@ -2223,6 +2231,7 @@ pub fn run() {
             calc_check,
             camera_check,
             edit_math_check,
+            gcode_lint_check,
             stock_mark_check,
             free_spot_check,
             lathe_generate,

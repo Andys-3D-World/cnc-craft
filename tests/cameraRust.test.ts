@@ -27,6 +27,10 @@ test("camera math: pinned result for Rust (cameramath-cases.json.gz)", () => {
   ho("tiny quad", bed, [[0, 0], [0.0005, 0], [0.0005, 0.0005], [0, 0.0005]]);
   ho("big bed, odd numbers", [[123.4, 77.7], [1650.2, 81.3], [1648.9, 1020.6], [119.8, 1018.1]], [[-1.32, 0.91], [1.27, 0.88], [1.3, -0.95], [-1.35, -0.92]]);
   ho("too few points", bed.slice(0, 3), [[0, 0], [1, 0], [1, 1]]);
+  // limit cases (found with a fault check on cameramath.rs)
+  ho("clicks almost on a line (pivot 1e-14)", bed, [[0, 0], [1, 1e-14], [2, 2.00000000000001e-14], [3, 3e-14]]);
+  ho("clicks 1e-15 apart", bed, [[0, 0], [1e-15, 0], [1e-15, 1e-15], [0, 1e-15]]);
+  ho("huge numbers overflow", [[1e200, 1e200], [3e200, 1e200], [3e200, 2e200], [1e200, 2e200]], [[-1e200, 1e200], [1e200, 1e200], [1e200, -1e200], [-1e200, -1e200]]);
 
   const mk = (name: string, bedW: number, bedH: number, power: number, speed: number, size: number, sMax: number, dynamic: boolean) => {
     const points = marksSummary(bedW, bedH, [], 0, 0, 0, 0, false).points as P2[];
@@ -38,6 +42,7 @@ test("camera math: pinned result for Rust (cameramath-cases.json.gz)", () => {
   mk("power over 100 %", 300, 300, 250, 800, 5, 1000, true);
   mk("tiny S max", 500, 500, 3, 3000, 12, 10, false);
   mk("halves on the bed", 101, 99, 50, 999.5, 0.0005, 1000, true);
+  mk("cross size with a third decimal", 400, 300, 8, 1500, 7.345, 1000, true);
 
   const le = (name: string, ar: number, k1: number) => {
     const pts: P2[] = [[0.5, 0.5], [0, 0], [1, 1], [0.25, 0.8], [0.93, 0.07], [0.6, 0.41]];

@@ -66,6 +66,9 @@ test("text on a path and arrays: pinned result for Rust (layoutops-cases.json.gz
   {
     const o = (x0: number): Glyph => ({ loops: [ring(x0 + 3, 3.5, 3, 60), ring(x0 + 3, 3.5, 1.8, 48, false)] });
     tp("round letters", [o(0), o(7), bar(14), o(16)], ring(50, 50, 30, 90), true, false, { spacing: 0.4 * PX });
+    // the same letters, but each loop starts at its left end and runs in small steps to the right
+    const left = (g: Glyph): Glyph => ({ loops: g.loops.map(l => [...l.slice(l.length / 2), ...l.slice(0, l.length / 2)]) });
+    tp("round letters starting left", [left(o(0)), left(o(7)), bar(14), left(o(16))], line, false, false);
   }
   tp("above with a baseline", word(), line, false, false, { distance: 1.5 * PX, baseline: 0.7 * PX });
   tp("letter as long as a closed square", [{ loops: [P([[0, 0], [40, 0], [40, 3], [0, 3]])] }], P([[0, 0], [10, 0], [10, 10], [0, 10]]), true, false);

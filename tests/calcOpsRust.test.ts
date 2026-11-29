@@ -48,6 +48,8 @@ test("small calculations: pinned result for Rust (calcops-cases.json.gz)", () =>
     return o || bar || top;
   });
   lt("whole area needed", 50, 30, (x, y) => x >= 5 && x < 45 && y >= 5 && y < 25, 1);
+  lt("bar 10 px, whole area", 60, 30, (x, y) => x >= 5 && x < 55 && y >= 10 && y < 20, 1);
+  lt("bar 11 px, whole area", 60, 31, (x, y) => x >= 5 && x < 55 && y >= 10 && y < 21, 1);
 
   // ---- load on the cutter ----
   const cl = (name: string, tool: Partial<LoadTool>, material: string, rec: { fz: number; stepZ: number }, spindleW = 0, maxRpm = 0) => {
@@ -67,6 +69,13 @@ test("small calculations: pinned result for Rust (calcops-cases.json.gz)", () =>
   cl("no rpm", { rpm: 0 }, "alu", { fz: 0.03, stepZ: 1 });
   cl("unknown material", { type: "bullnose" }, "toString", { fz: 0.03, stepZ: 1 });
   cl("no flute length, no spindle given", { fluteLen: undefined as any, stepZ: 30 }, "alu", { fz: 0.03, stepZ: 1 }, undefined, undefined);
+  // limit cases (found with a fault check on calcops.rs): just over and under each warning
+  cl("feed 0.35 of the advice: rubbing", { feedrate: 0.35 * 0.03 * 18000 * 2 }, "alu", { fz: 0.03, stepZ: 1 });
+  cl("feed 2.5 times the advice: too fast", { feedrate: 2.5 * 0.03 * 18000 * 2 }, "alu", { fz: 0.03, stepZ: 1 });
+  cl("depth 2.5 times the advice: too deep", { stepZ: 2.5 }, "alu", { fz: 0.03, stepZ: 1 });
+  cl("no flute length, deep cut", { fluteLen: 0, stepZ: 5 }, "alu", { fz: 0.03, stepZ: 3 });
+  cl("power between low and high value", {}, "alu", { fz: 0.03, stepZ: 1 }, 400, 0);
+  cl("faster than the spindle's top speed", { rpm: 30000 }, "steel", { fz: 0.02, stepZ: 1 }, 2000, 24000);
 
   // ---- cost of a job ----
   const co = (name: string, timeS: number, areaM2: number, more: Partial<CostOptions> = {}) => {
