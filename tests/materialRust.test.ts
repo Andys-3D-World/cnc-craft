@@ -56,6 +56,26 @@ test("material detection: pinned result for Rust (materialdetect-cases.json.gz)"
   add("nothing on the bed", bed, bed, 2);
   add("plate reaching the edge", paint(W, H, { plate: { ...plywood, a: 60, b: 40 } }), bed, 2);
   add("reference of another size", paint(W, H, { plate: plywood }), paint(W - 1, H, {}), 2);
+  // limit cases (found with a fault check on materialdetect.rs)
+  const rnd = (seed: number) => () => { seed = (seed * 1103515245 + 12345) & 0x7fffffff; return seed / 0x7fffffff; };
+  const noisy = (img: Img, amount: number, seed: number) => { const r = rnd(seed), d = img.data.slice(); for (let i = 0; i < d.length; i++) if (i % 4 !== 3) d[i] = Math.max(0, Math.min(255, d[i] + Math.round((r() - 0.5) * amount))); return { ...img, data: d }; };
+  add("noisy plate, no reference", noisy(paint(W, H, { plate: plywood }), 120, 1), null, 2);
+  add("noisy plate and noisy reference", noisy(paint(W, H, { plate: { ...plywood, rgb: [150, 140, 120] } }), 90, 2), noisy(bed, 90, 3), 2);
+  add("plate at the right edge", noisy(paint(W, H, { plate: { ...plywood, cx: 75 } }), 40, 4), bed, 2);
+  add("reference with a transparent border", paint(W, H, { plate: plywood }), paint(W, H, { clear: 8 }), 2);
+  add("sensitivity over the limit", paint(W, H, { plate: { ...plywood, rgb: [125, 126, 118] } }), bed, 2, 80);
+  add("sensitivity under the limit", paint(W, H, { plate: { ...plywood, rgb: [125, 126, 118] } }), bed, 2, -80);
+  {
+    // left half bright, right half dark: exactly half of the edge is bright
+    const d = new Uint8Array(W * H * 4);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = (y * W + x) * 4, v = x < W / 2 ? 220 : 40; d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255; }
+    add("half bright, half dark, no reference", { w: W, h: H, data: d }, null, 2);
+  }
+  add("two plates of the same size", paint(W, H, { plate: { ...plywood, cx: 22, a: 14, b: 12 } }).data.map((v, i) => {
+    const two = paint(W, H, { plate: { ...plywood, cx: 66, a: 14, b: 12 } }).data[i];
+    return i % 4 === 3 ? v : Math.max(v, two);
+  }).reduce((img, _v, _i, arr) => img ?? { w: W, h: H, data: Uint8Array.from(arr) }, null as Img | null)!, bed, 2);
+  add("big hole below the minimum: becomes plate", paint(W, H, { plate: plywood, holes: [[45, 32, 5]] }), bed, 2, 0, 1000);
 
   const out = JSON.stringify(cases) + "\n";
   if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(out, { level: 9 }));

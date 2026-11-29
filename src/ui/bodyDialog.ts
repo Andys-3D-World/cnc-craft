@@ -17,6 +17,7 @@ import { MM_TO_PIXEL, createPolyline, isClosedShape, newId } from "../shapeTrans
 import { Viewer3D } from "../view3d/viewer3d";
 import { regionOf, shellBounds, shellMeshes, stlBinary, type Shell } from "../view3d/solid";
 import { bodyShells, millPlan, topOf, volume, zRange, type EvalFeat, type Feature, type FeatOp } from "../editor/body3d";
+import { checkBody } from "../editor/body3dRust";
 import { isMill } from "../machineMode";
 import { getTools, CONE_TYPES } from "../toolLibrary";
 import { getStock } from "../stock";
@@ -215,7 +216,9 @@ function makeMillShapes(log: (s: string) => void): boolean {
   const st = app();
   const entries = allFeatures().filter(e => !e.f.off);
   const byId = new Map<string, any>(st.shapes.map((s: any) => [s.id, s]));
-  const plan = millPlan(entries.map(e => evalFeat(e.f, byId)));
+  const feats = entries.map(e => evalFeat(e.f, byId));
+  const plan = millPlan(feats);
+  checkBody(feats); // the same in Rust (body3d.rs), in the background; the milling shapes come from this plan
   if (!plan.ops.length) { log(t("body.millNone")); return false; }
   const gid = "grp-3d-" + newId();
   // Fasen: V-Fräser aus der Bibliothek (der erste passende), sonst Hinweis

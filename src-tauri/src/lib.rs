@@ -82,6 +82,7 @@ mod editmath;
 mod gcodelint;
 mod barcode;
 mod materialdetect;
+mod body3d;
 mod elfimg;
 mod flash;
 mod fonts;
@@ -1860,6 +1861,13 @@ async fn material_detect_check(request: tauri::ipc::Request<'_>) -> Result<serde
     tauri::async_runtime::spawn_blocking(move || materialdetect::run(&data, &job)).await.map_err(|e| e.to_string())
 }
 
+/// 3D-KÖRPER (body3d.rs): die Schritte des Körpers wie im Fenster. Das Fenster vergleicht Scheiben, Rauminhalt, Oberkante
+/// und Fräsplan (editor/body3dRust.ts); angezeigt und gefräst wird weiter sein Ergebnis.
+#[tauri::command(async)]
+fn body3d_check(job: body3d::Job) -> serde_json::Value {
+    body3d::run(&job)
+}
+
 /// FUGEN AUSLEGEN (seamsplit.rs): das Teil (mm), die Fugen, Fräser-Ø bzw. Schnittspalt, Art und Verschiebung der Kante wie
 /// beim Teilen im Fenster. Das Fenster vergleicht die Fugen und ihre Meldungen (splitJob.ts); erzeugt werden weiter seine Stücke.
 #[tauri::command(async)]
@@ -2267,6 +2275,7 @@ pub fn run() {
             barcode_check,
             material_detect_check,
             import_stl_features,
+            body3d_check,
             stock_mark_check,
             free_spot_check,
             lathe_generate,
