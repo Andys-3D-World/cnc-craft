@@ -57,6 +57,18 @@ test("text on a path and arrays: pinned result for Rust (layoutops-cases.json.gz
   tp("one letter", [bar(3)], line, false, false, { anchor: "center", offset: 10 * PX });
   tp("leading space", [space, ...word()], line, false, false, { spacing: 2 * PX });
   tp("negative spacing", word(), ring(0, 0, 25, 72), true, false, { spacing: -0.8 * PX, anchor: "end", offset: 30 * PX });
+  // limit cases (found with a fault check on layoutops.rs)
+  rect(0, 0, 80, 30).forEach((_, k, r) => tp(`rectangle starting at corner ${k + 1}`, word(), [...r.slice(k), ...r.slice(0, k)], true, false));
+  tp("vertical line, a hair to the left", word(), [{ x: 10 * PX, y: 0 }, { x: 10 * PX - 5e-10, y: 50 * PX }], false, false);
+  tp("runs over the end of a bent line", word(), P([[0, 0], [8, 0], [12, 4]]), false, false, { offset: 2 * PX });
+  tp("double point at the start, text before it", word(), P([[0, 0], [0, 0], [30, 0], [40, 10]]), false, false, { offset: -6 * PX });
+  tp("double point at the end, text past it", word(), P([[0, 0], [10, 0], [15, 5], [15, 5]]), false, false, { offset: 4 * PX });
+  {
+    const o = (x0: number): Glyph => ({ loops: [ring(x0 + 3, 3.5, 3, 60), ring(x0 + 3, 3.5, 1.8, 48, false)] });
+    tp("round letters", [o(0), o(7), bar(14), o(16)], ring(50, 50, 30, 90), true, false, { spacing: 0.4 * PX });
+  }
+  tp("above with a baseline", word(), line, false, false, { distance: 1.5 * PX, baseline: 0.7 * PX });
+  tp("letter as long as a closed square", [{ loops: [P([[0, 0], [40, 0], [40, 3], [0, 3]])] }], P([[0, 0], [10, 0], [10, 10], [0, 10]]), true, false);
 
   const gr = (name: string, spacing: "gap" | "pitch", sizeX: number, sizeY: number, gapX: number, gapY: number, cols: number, rows: number) =>
     add("grid: " + name, { op: "grid", spacing, sizeX, sizeY, gapX, gapY, cols, rows }, gridSummary(gridOffsets(cols, rows, gridStep(spacing, sizeX, gapX), gridStep(spacing, sizeY, gapY))));
@@ -74,6 +86,7 @@ test("text on a path and arrays: pinned result for Rust (layoutops-cases.json.gz
   po("one only", 1, 0, 0, { x: 10, y: 10 }, 360);
   po("two on 90", 2, 1, 2, { x: 3, y: 4 }, 90);
   po("many", 72, 100 * PX, 100 * PX, { x: 100 * PX, y: 160 * PX }, 360);
+  po("clockwise full circle", 6, 0, 0, { x: 20 * PX, y: 0 }, -360);
 
   const out = JSON.stringify(cases) + "\n";
   if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(out, { level: 9 }));

@@ -15,6 +15,7 @@
 import { t } from "../i18n/i18n";
 import { homography, toNorm, fromNorm, goodQuad, markPositions, markGcode, applyH } from "./cameraMath";
 import { Warper } from "./cameraWarp";
+import { checkCamera, homographySummary, marksSummary } from "./cameraRust";
 import type { CamCalib, Frame } from "./camera";
 import { machine } from "../machine";
 import { getMachineMode } from "../machineMode";
@@ -321,6 +322,9 @@ export function openAlignWizard(o: AlignOptions) {
         try { localStorage.setItem(KEY_MARK, JSON.stringify(mark)); } catch { /* egal */ }
         if (!window.confirm(t("camw.burnConfirm", { p: mark.power }))) return;
         const code = markGcode(laserPts, mark.power, mark.speed, mark.size, laserSettings.sMax, laserSettings.dynamic);
+        // the same in Rust (cameramath.rs), in the background; what is burnt is this G-code
+        checkCamera({ op: "marks", bedW: o.bed.w, bedH: o.bed.h, points: laserPts, ...mark, sMax: laserSettings.sMax, dynamic: laserSettings.dynamic },
+          marksSummary(o.bed.w, o.bed.h, laserPts, mark.power, mark.speed, mark.size, laserSettings.sMax, laserSettings.dynamic));
         if (!loadGcodeFromText(code, t("camw.jobName"), o.log)) return;
         await startStreaming(() => machine.connected, o.log);
         o.log(t("camw.burnStarted"));
@@ -356,6 +360,8 @@ export function openAlignWizard(o: AlignOptions) {
     }));
     if (!(err < 1e-3)) { window.alert(t("camw.badPoints")); return; }
     const pts = bedPts();
+    // the same in Rust (cameramath.rs), in the background; what is saved is this H
+    checkCamera({ op: "homography", src: pts, dst: clicks }, homographySummary(pts, clicks as [number, number][]));
     o.onSave({
       k1, H, srcW: frame.w, srcH: frame.h, date: new Date().toISOString(),
       pts: clicks.map((c, i) => ({ nx: c![0], ny: c![1], x: pts[i][0], y: pts[i][1] }))

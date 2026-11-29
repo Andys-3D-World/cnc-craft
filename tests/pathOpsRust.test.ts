@@ -126,6 +126,13 @@ test("path tools: pinned result for Rust (pathops-cases.json.gz)", () => {
     for (let y = 5; y > 0; y--) r.push([0, y]);
     sp("stepped rect without corners", P(r), true, 1.5);
   }
+  {
+    // odd circle with exactly mirrored points: two points are the farthest from the first one
+    const n = 21, half: [number, number][] = [];
+    for (let k = 0; k <= (n - 1) / 2; k++) half.push([20 * Math.cos((2 * Math.PI * k) / n), 20 * Math.sin((2 * Math.PI * k) / n)]);
+    const all = [...half, ...half.slice(1).reverse().map(([x, y]) => [x, -y] as [number, number])];
+    sp("odd circle with mirrored points, coarse", P(all), true, 3);
+  }
 
   // ---- perforate ----
   const pf = (name: string, q: XY[], closed: boolean, cutMm: number, gapMm: number) =>
