@@ -1,15 +1,18 @@
 //! BEARBEITEN-RECHNUNGEN – Zwilling von
 //!   `src/editor/bezierCore.ts`  Bézier-Knoten → Punkte (Kurve zeichnen, Punkte bearbeiten)
 //!   `src/editor/distribute.ts`  gleichmäßig verteilen (gleiche Lücken)
+//!   `src/editor/printCut.ts`    Print & Cut und schiefe Platte: Drehung und Verschiebung aus zwei gemessenen Punkten
 //!
 //! Folgt dem TypeScript Zeile für Zeile. Nur Vergleich: was in die Zeichnung kommt, bestimmt weiter das Fenster
-//! (bezier.ts, commands.ts). Gemeinsame Fälle: `tests/fixtures/editmath-cases.json.gz`.
+//! (bezier.ts, commands.ts, editTools.ts). Gemeinsame Fälle: `tests/fixtures/editmath-cases.json.gz`.
 
 use crate::gcodesim::{hypot2, mn, mx};
+use crate::jsmath;
 use crate::trim::Pt;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::cmp::Ordering;
+use std::f64::consts::PI;
 
 const MM_TO_PIXEL: f64 = 2.0;
 
@@ -120,6 +123,97 @@ pub fn distribute_deltas(items: &[Extent]) -> Option<(Vec<f64>, f64)> {
 }
 
 // =====================================================================
+// PRINT & CUT, SCHIEFE PLATTE (printCut.ts)
+// =====================================================================
+
+/// mm – so weit müssen die Marken auseinander liegen
+const MIN_MARK_DISTANCE_MM: f64 = 10.0;
+/// weicht der Abstand mehr ab, wurde vermutlich die falsche Marke angefahren
+const MAX_LENGTH_ERROR_RATIO: f64 = 0.05;
+
+#[derive(Clone, Copy)]
+pub struct Fit {
+    angle: f64,
+    center: Pt,
+    dx: f64,
+    dy: f64,
+    length_a: f64,
+    length_b: f64,
+    length_error: f64,
+}
+
+pub fn two_point_fit(a1: Pt, a2: Pt, b1: Pt, b2: Pt) -> Fit {
+    let (ax, ay, bx, by) = (a2.x - a1.x, a2.y - a1.y, b2.x - b1.x, b2.y - b1.y);
+    let center = Pt { x: (a1.x + a2.x) / 2.0, y: (a1.y + a2.y) / 2.0 };
+    let (length_a, length_b) = (hypot2(ax, ay), hypot2(bx, by));
+    let mut angle = jsmath::atan2(by, bx) - jsmath::atan2(ay, ax);
+    while angle > PI {
+        angle -= 2.0 * PI;
+    }
+    while angle < -PI {
+        angle += 2.0 * PI;
+    }
+    Fit {
+        angle,
+        center,
+        length_a,
+        length_b,
+        length_error: length_b - length_a,
+        dx: (b1.x + b2.x) / 2.0 - center.x,
+        dy: (b1.y + b2.y) / 2.0 - center.y,
+    }
+}
+
+/// Punkt der Zeichnung → Lage nach dem Ausrichten
+pub fn apply_fit(f: &Fit, p: Pt) -> Pt {
+    let (c, s) = (jsmath::cos(f.angle), jsmath::sin(f.angle));
+    let (x, y) = (p.x - f.center.x, p.y - f.center.y);
+    Pt { x: f.center.x + x * c - y * s + f.dx, y: f.center.y + x * s + y * c + f.dy }
+}
+
+pub fn plate_fit(c: Pt, e: Pt) -> Fit {
+    two_point_fit(Pt { x: 0.0, y: 0.0 }, Pt { x: hypot2(e.x - c.x, e.y - c.y), y: 0.0 }, c, e)
+}
+
+fn plate_problem(f: &Fit, units_per_mm: f64) -> &'static str {
+    if f.length_b < MIN_MARK_DISTANCE_MM * units_per_mm {
+        return "tooClose";
+    }
+    if f.angle.abs() > (20.0 * PI) / 180.0 {
+        "angle"
+    } else {
+        ""
+    }
+}
+
+fn fit_problem(f: &Fit, units_per_mm: f64) -> &'static str {
+    let min = MIN_MARK_DISTANCE_MM * units_per_mm;
+    if f.length_a < min || f.length_b < min {
+        return "tooClose";
+    }
+    if f.length_error.abs() > f.length_a * MAX_LENGTH_ERROR_RATIO {
+        return "lengthOff";
+    }
+    ""
+}
+
+/// Reihenfolge der Marken: links vor rechts, bei gleicher Spalte unten vor oben (Stellen 0 und 1)
+fn order_marks(a: Pt, b: Pt) -> [usize; 2] {
+    if (a.x - b.x).abs() > 1e-6 {
+        return if a.x < b.x { [0, 1] } else { [1, 0] };
+    }
+    if a.y <= b.y {
+        [0, 1]
+    } else {
+        [1, 0]
+    }
+}
+
+fn fit_json(f: &Fit) -> Value {
+    json!({ "angle": f.angle, "center": f.center, "dx": f.dx, "dy": f.dy, "lengthA": f.length_a, "lengthB": f.length_b, "lengthError": f.length_error })
+}
+
+// =====================================================================
 // AUFTRAG VOM FENSTER
 // =====================================================================
 
@@ -130,6 +224,25 @@ pub enum Job {
     Flatten { nodes: Vec<BezNode>, closed: bool },
     #[serde(rename = "distribute")]
     Distribute { items: Vec<Extent> },
+    /// Print & Cut: die zwei Marken (Mitte, in der Reihenfolge der Auswahl), ihre gemessene Lage, Punkte zum Umrechnen
+    #[serde(rename = "printCut")]
+    PrintCut {
+        marks: [Pt; 2],
+        b1: Pt,
+        b2: Pt,
+        #[serde(rename = "unitsPerMm")]
+        units_per_mm: f64,
+        probe: Vec<Pt>,
+    },
+    /// Schiefe Platte: Ecke und Punkt auf der Kante
+    #[serde(rename = "plate")]
+    Plate {
+        c: Pt,
+        e: Pt,
+        #[serde(rename = "unitsPerMm")]
+        units_per_mm: f64,
+        probe: Vec<Pt>,
+    },
 }
 
 pub fn run(job: &Job) -> Value {
@@ -139,6 +252,15 @@ pub fn run(job: &Job) -> Value {
             Some((deltas, gap)) => json!({ "deltas": deltas, "gap": gap }),
             None => Value::Null,
         },
+        Job::PrintCut { marks, b1, b2, units_per_mm, probe } => {
+            let order = order_marks(marks[0], marks[1]);
+            let f = two_point_fit(marks[order[0]], marks[order[1]], *b1, *b2);
+            json!({ "order": order, "fit": fit_json(&f), "problem": fit_problem(&f, *units_per_mm), "moved": probe.iter().map(|&q| apply_fit(&f, q)).collect::<Vec<_>>() })
+        }
+        Job::Plate { c, e, units_per_mm, probe } => {
+            let f = plate_fit(*c, *e);
+            json!({ "fit": fit_json(&f), "problem": plate_problem(&f, *units_per_mm), "moved": probe.iter().map(|&q| apply_fit(&f, q)).collect::<Vec<_>>() })
+        }
     }
 }
 

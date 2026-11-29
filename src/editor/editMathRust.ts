@@ -1,18 +1,31 @@
 /**
  * BEARBEITEN-RECHNUNGEN GEGEN RUST PRÜFEN (src-tauri/src/editmath.rs)
  *
- * Bézier-Knoten → Punkte (nach dem Zeichnen einer Kurve und nach dem Ziehen eines Knotens) und gleichmäßig Verteilen
- * rechnet Rust im Hintergrund ein zweites Mal; das Fenster vergleicht. Was in die Zeichnung kommt, bestimmt weiter das
+ * Bézier-Knoten → Punkte (nach dem Zeichnen einer Kurve und nach dem Ziehen eines Knotens), gleichmäßig Verteilen, Print & Cut
+ * und schiefe Platte ausrichten rechnet Rust im Hintergrund ein zweites Mal; das Fenster vergleicht. Was in die Zeichnung kommt, bestimmt weiter das
  * TypeScript. Die Zusammenfassungen hier nutzt auch der Test (tests/editMathRust.test.ts).
  */
 import { checkImport, importInApp } from "../importers/importRust.ts";
 import type { BezNode } from "./bezierCore.ts";
+import { applyFit, fitProblem, orderMarks, plateFit, plateProblem, twoPointFit, type TwoPointFit } from "./printCut.ts";
 
 interface XY { x: number; y: number }
 const xy = (p: XY) => ({ x: p.x, y: p.y });
 
 export const nodesForRust = (n: BezNode[]) => n.map(k => ({ x: k.x, y: k.y, ...(k.hi ? { hi: xy(k.hi) } : {}), ...(k.ho ? { ho: xy(k.ho) } : {}) }));
 export const pointsSummary = (pts: XY[]) => pts.map(xy);
+
+const fitSummary = (f: TwoPointFit) => ({ angle: f.angle, center: xy(f.center), dx: f.dx, dy: f.dy, lengthA: f.lengthA, lengthB: f.lengthB, lengthError: f.lengthError });
+/** Print & Cut wie im Fenster: Marken ordnen, ausrichten, prüfen, Probepunkte umrechnen */
+export function printCutSummary(marks: [XY, XY], b1: XY, b2: XY, unitsPerMm: number, probe: XY[]) {
+  const [m1, m2] = orderMarks({ ...xy(marks[0]), k: 0 }, { ...xy(marks[1]), k: 1 });
+  const f = twoPointFit(m1, m2, b1, b2);
+  return { order: [m1.k, m2.k], fit: fitSummary(f), problem: fitProblem(f, unitsPerMm), moved: probe.map(q => xy(applyFit(f, q))) };
+}
+export function plateSummary(c: XY, e: XY, unitsPerMm: number, probe: XY[]) {
+  const f = plateFit(c, e);
+  return { fit: fitSummary(f), problem: plateProblem(f, unitsPerMm), moved: probe.map(q => xy(applyFit(f, q))) };
+}
 
 /** Auftrag wie `editmath::Job` in Rust; `want` = Zusammenfassung des TypeScript-Ergebnisses */
 export function checkEditMath(job: Record<string, unknown> & { op: string }, want: unknown) {

@@ -17,6 +17,7 @@ import { findDuplicates } from "./dedupe";
 import { normalizePath, piecesFromSpans } from "./trim";
 import { checkPathOp, dedupeSummary, path as rustPath, pts as rustPts, spotsSummary } from "./pathOpsRust";
 import { checkLayout, gridSummary, polarSummary } from "./layoutOpsRust";
+import { checkEditMath, plateSummary, printCutSummary } from "./editMathRust";
 import { machineKind } from "./overlay";
 import { createImageShape } from "../raster/imageShape";
 import { NO_ADJUST, presetSettings } from "../raster/dither";
@@ -698,6 +699,12 @@ export function openPrintCutDialog() {
       const f = read(p);
       if (!f) { p.info(t("pc.waiting"), true); return false; }
       if (fitProblem(f, MM_TO_PIXEL)) return false;
+      { // the same in Rust (editmath.rs), in the background; the drawing moves by the TypeScript result
+        const val = (id: string) => parseFloat(p.$(id).value) * MM_TO_PIXEL;
+        const a: [Pt, Pt] = [centerOf(marks[0]), centerOf(marks[1])], b1 = { x: val("#pc-x1"), y: val("#pc-y1") }, b2 = { x: val("#pc-x2"), y: val("#pc-y2") };
+        const probe = [a[0], a[1], { x: 0, y: 0 }];
+        checkEditMath({ op: "printCut", marks: a, b1, b2, unitsPerMm: MM_TO_PIXEL, probe }, printCutSummary(a, b1, b2, MM_TO_PIXEL, probe));
+      }
       const st = app();
       const gone = new Set(p.check("#pc-del") ? [m1.shape, m2.shape] : []);
       st.shapes = st.shapes.filter((s: any) => !gone.has(s));
@@ -762,6 +769,11 @@ function openPlateAlignDialog() {
       const f = read(p);
       if (!f) { p.info(t("plate.waiting"), true); return false; }
       if (plateProblem(f, MM_TO_PIXEL)) return false;
+      { // the same in Rust (editmath.rs), in the background; the drawing moves by the TypeScript result
+        const val = (id: string) => parseFloat(p.$(id).value) * MM_TO_PIXEL;
+        const c = { x: val("#pc-x1"), y: val("#pc-y1") }, e = { x: val("#pc-x2"), y: val("#pc-y2") }, probe = [{ x: 0, y: 0 }, c, e];
+        checkEditMath({ op: "plate", c, e, unitsPerMm: MM_TO_PIXEL, probe }, plateSummary(c, e, MM_TO_PIXEL, probe));
+      }
       const st = app();
       st.shapes.forEach((s: any) => { rotateShape(s, f.center.x, f.center.y, f.angle); translateShape(s, f.dx, f.dy); });
       log(t("plate.done", { deg: ((f.angle * 180) / Math.PI).toFixed(2) }));
