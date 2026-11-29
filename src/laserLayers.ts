@@ -15,6 +15,7 @@ import { t } from "./i18n/i18n";
 import { syncFields, stamp, noteRemoved, noteOrder, sortByOrder } from "./syncStamp";
 import { cleanScanPoints, type ScanPoint } from "./scanOffset";
 import { cleanZStep } from "./zPerPass";
+import { checkLayerCuts, listForRust } from "./layerCutsRust";
 
 export type LaserMode = "line" | "fill" | "fill+line";
 /** Füllen: Linien in eine Richtung, über Kreuz (zweites Mal um 90° gedreht) oder Ringe entlang der Kontur (ringFill.ts) */
@@ -82,7 +83,11 @@ export const laserSettings: LaserSettings = { sMax: 1000, dynamic: true, avoidCu
 export function initLaserLayers() {
   try {
     const raw = localStorage.getItem(KEY_LAYERS);
-    if (raw) layers = sanitizeList(JSON.parse(raw));
+    if (raw) {
+      const list = JSON.parse(raw);
+      layers = sanitizeList(list);
+      checkLayerCuts({ op: "laser", raw: list }, listForRust(list, layers)); // Rust prüft dieselbe Liste (nur Vergleich)
+    }
   } catch { layers = []; }
   if (layers.length === 0) {
     // Reihenfolge = Laser-Reihenfolge: erst gravieren, zuletzt ausschneiden
@@ -110,7 +115,7 @@ export function initLaserLayers() {
   } catch { /* Standardwerte */ }
 }
 
-function sanitizeList(list: any): LaserLayer[] {
+export function sanitizeList(list: any): LaserLayer[] {
   if (!Array.isArray(list)) return [];
   return list.filter(x => x && typeof x.id === "string").map(sanitize);
 }
@@ -202,12 +207,14 @@ export function effectiveLayer(shape: any): LaserLayer | null {
   if (Number.isFinite(o.stage)) { extra.cardStage = num(o.stage, 0, 0, 99); tail += `_st${extra.cardStage}`; }
   if (Number.isFinite(o.scanMm)) { extra.scanMm = num(o.scanMm, 0, -2, 2); tail += `_sc${extra.scanMm}`; }
   if (Number.isFinite(o.zOff) && o.zOff > 0) { extra.zOff = num(o.zOff, 0, 0, 5); tail += `_z${extra.zOff}`; }
-  return {
+  const r: LaserLayer = {
     // Testfelder fahren nie von selbst tiefer
     ...l, power, speed, fillPower: power, fillSpeed: speed, interval, zStep: 0, ...extra,
     id: `${l.id}~${power}_${speed}_${interval}${tail}`,
     name: layerHasFill(l) ? `${l.name} ${interval} mm` : l.name
   };
+  checkLayerCuts({ op: "effective", layer: l, override: o }, r); // Rust rechnet nach (nur Vergleich)
+  return r;
 }
 
 export function setActiveLayer(id: string) {

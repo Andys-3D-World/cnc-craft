@@ -16,6 +16,7 @@ import { t } from "./i18n/i18n";
 import { LAYER_COLORS } from "./laserLayers";
 import { syncFields, stamp, noteRemoved, noteOrder, sortByOrder } from "./syncStamp";
 import { SPOT_MS_MIN, SPOT_MS_MAX } from "./plasmaSpot";
+import { checkLayerCuts, listForRust } from "./layerCutsRust";
 
 export interface PlasmaCut {
   id: string;
@@ -80,7 +81,11 @@ export const plasmaSettings: PlasmaSettings = {
 export function initPlasmaCuts() {
   try {
     const raw = localStorage.getItem(KEY_CUTS);
-    if (raw) cuts = sanitizeList(JSON.parse(raw));
+    if (raw) {
+      const list = JSON.parse(raw);
+      cuts = sanitizeList(list);
+      checkLayerCuts({ op: "plasma", raw: list }, listForRust(list, cuts)); // Rust prüft dieselbe Liste (nur Vergleich)
+    }
   } catch { cuts = []; }
   if (cuts.length === 0) {
     // Richtwerte für ein 40-A-Gerät, Baustahl – bitte an Gerät/Tabelle anpassen
@@ -100,7 +105,7 @@ export function initPlasmaCuts() {
   } catch { /* Standardwerte */ }
 }
 
-function sanitizeList(list: any): PlasmaCut[] {
+export function sanitizeList(list: any): PlasmaCut[] {
   if (!Array.isArray(list)) return [];
   return list.filter(x => x && typeof x.id === "string").map(sanitize);
 }

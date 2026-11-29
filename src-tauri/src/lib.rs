@@ -93,6 +93,7 @@ mod places;
 mod fusiontools;
 mod halinfo;
 mod cutdata;
+mod layercuts;
 mod elfimg;
 mod flash;
 mod fonts;
@@ -1940,6 +1941,13 @@ fn cut_data_check(job: cutdata::Job) -> serde_json::Value {
     cutdata::run(&job)
 }
 
+/// LASER-EBENEN UND PLASMA-SCHNITTE (layercuts.rs): Listen prüfen und effectiveLayer wie laserLayers.ts/plasmaCuts.ts.
+/// Das Fenster vergleicht; benutzt wird sein Ergebnis.
+#[tauri::command(async)]
+fn layer_cuts_check(job: layercuts::Job) -> serde_json::Value {
+    layercuts::run(&job)
+}
+
 /// FUGEN AUSLEGEN (seamsplit.rs): das Teil (mm), die Fugen, Fräser-Ø bzw. Schnittspalt, Art und Verschiebung der Kante wie
 /// beim Teilen im Fenster. Das Fenster vergleicht die Fugen und ihre Meldungen (splitJob.ts); erzeugt werden weiter seine Stücke.
 #[tauri::command(async)]
@@ -2357,6 +2365,7 @@ pub fn run() {
             fusion_tools_check,
             hal_info_check,
             cut_data_check,
+            layer_cuts_check,
             stock_mark_check,
             free_spot_check,
             lathe_generate,
