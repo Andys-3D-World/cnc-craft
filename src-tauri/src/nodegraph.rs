@@ -1,17 +1,21 @@
 //! KNOTENGRAPH – Zwilling von `evaluate` in `src/nodes/graph.ts` und der Form- und Zahlen-Knoten aus `nodeDefs.ts` und
 //! `moreNodes.ts`: Reihenfolge, Eingänge, Zahlen-Eingänge statt Einstellungen, und je Knoten dieselbe Rechnung.
 //!
-//! Knoten, die Rust noch nicht rechnet (Bilder, Text, Bibliothek, Verschachteln, Generatoren …), bringt der Auftrag als
+//! Knoten, die Rust noch nicht rechnet (Bilder, Text, Bibliothek, Verschachteln, Zahnrad, Dogbones), bringt der Auftrag als
 //! fertiges Ergebnis des Fensters mit (`given`). Verglichen wird das Ergebnis jedes Knotens, den Rust selbst rechnet:
 //! Bahnen der Formen, Art, Tiefe, Ebene, Werkzeug, Gruppen (nach erstem Auftreten), Hinweise. Nur Vergleich: aufs Bett kommt weiter
 //! das Ergebnis des Fensters (nodeEditor.ts). Fälle: `tests/fixtures/nodegraph-cases.json.gz`.
 
 use crate::gcodesim::{mn, mx};
+use crate::generators::{living_hinge, mandala, suggest_for_thickness, vent, HingeOptions, MandalaOptions, VentOptions};
 use crate::jsmath::{self, js_round};
 use crate::layoutops::polar_placements;
 use crate::pathops::{perforate, simplify_path, spots_on_path};
+use crate::polyclip::{self, Multi, Op};
 use crate::polyoffset::offset_polygon;
-use crate::shapeops::round_corners;
+use crate::puzzle::{puzzle, PuzzleOptions};
+use crate::nameconnect::in_region;
+use crate::shapeops::{clip_open, mp_area, region, round_corners, units};
 use crate::shapes::{self, group_bounds, make_ellipse_points, make_polygon_points, make_rect_points, path_area, point_in_path, rotate_shape, scale_shape, shape_to_paths, translate_shape, update_polyline_bounds, Pt};
 use crate::trim;
 use crate::twosided::js_to_number;
@@ -19,15 +23,31 @@ use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use std::collections::{HashMap, HashSet};
 use std::f64::consts::PI;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 const PX: f64 = 2.0;
 const MAX_OUT: f64 = 20000.0;
 
 /// Knoten, die hier gerechnet werden (die übrigen kommen fertig vom Fenster)
-pub const RUST_NODES: [&str; 20] = [
+pub const RUST_NODES: [&str; 28] = [
     "rect", "circle", "polygon", "star", "number", "math", "transform", "place", "offset", "fillet", "array", "merge", "layer", "polar", "onPath", "perforate",
-    "simplify", "frame", "filter", "measure",
+    "simplify", "frame", "filter", "measure", "mandala", "puzzle", "vent", "hinge", "boolean", "tiles", "pattern", "output",
 ];
+/// Auswahllisten der Generatoren (MANDALA_EDGES, MANDALA_CENTERS, MOTIFS, PUZZLE_SHAPES, VENT_PATTERNS, HINGE_PATTERNS)
+const MANDALA_EDGES: [&str; 5] = ["round", "wavy", "petals", "zigzag", "lace"];
+const MANDALA_CENTERS: [&str; 5] = ["hole", "flower", "none", "star", "dots"];
+const MOTIFS: [&str; 10] = ["petal", "drop", "circle", "diamond", "arch", "spike", "onion", "hourglass", "capsule", "fan"];
+const PUZZLE_SHAPES: [&str; 4] = ["rect", "rounded", "oval", "heart"];
+const VENT_PATTERNS: [&str; 4] = ["hex", "round", "square", "slot"];
+const HINGE_PATTERNS: [&str; 3] = ["lines", "wave", "slots"];
+/// Eigenschaften, die neue Flächen von der Vorlage übernehmen (KEEP in shapeOps.ts)
+const KEEP: [&str; 5] = ["toolId", "laserLayerId", "plasmaCutId", "millingDepth", "source"];
+
+/// newId(): jede neue Form eine eigene Kennung (Teile werden über groupId oder id gebildet)
+static NEXT_ID: AtomicU64 = AtomicU64::new(1);
+fn new_id(prefix: &str) -> String {
+    format!("{prefix}{}", NEXT_ID.fetch_add(1, Ordering::Relaxed))
+}
 
 #[derive(Deserialize)]
 struct GNode {
@@ -96,6 +116,13 @@ fn clamp(v: f64, a: f64, b: f64) -> f64 {
 fn s_eq(p: &Map<String, Value>, k: &str, v: &str) -> bool {
     p.get(k).and_then(|x| x.as_str()) == Some(v)
 }
+/// `LIST.includes(p[k]) ? p[k] : d`
+fn pick(p: &Map<String, Value>, k: &str, list: &[&str], d: &str) -> String {
+    match p.get(k).and_then(|x| x.as_str()) {
+        Some(v) if list.contains(&v) => v.to_string(),
+        _ => d.to_string(),
+    }
+}
 
 struct Ctx {
     calls: usize,
@@ -110,7 +137,7 @@ impl Ctx {
             .map(|s| {
                 let mut c = s.clone();
                 if let Some(o) = c.as_object_mut() {
-                    o.insert("id".into(), json!(format!("r{call}")));
+                    o.insert("id".into(), json!(new_id("r")));
                     o.remove("gen");
                     o.remove("link");
                     o.remove("linkFrame");
@@ -131,7 +158,7 @@ impl Ctx {
 
 fn create_polyline(pts: &[Pt], closed: bool, mode: &str, extra: Map<String, Value>) -> Value {
     let mut s = json!({
-        "id": "new", "type": "polyline", "points": pts.iter().map(|p| json!({ "x": p.x, "y": p.y })).collect::<Vec<_>>(), "closed": closed,
+        "id": new_id("p"), "type": "polyline", "points": pts.iter().map(|p| json!({ "x": p.x, "y": p.y })).collect::<Vec<_>>(), "closed": closed,
         "x": 0, "y": 0, "w": 0, "h": 0, "rotation": 0, "millingMode": mode, "millingDepth": -2.0,
     });
     for (k, v) in extra {
@@ -141,7 +168,7 @@ fn create_polyline(pts: &[Pt], closed: bool, mode: &str, extra: Map<String, Valu
     s
 }
 fn create_circle(cx: f64, cy: f64, r: f64) -> Value {
-    json!({ "id": "new", "type": "circle", "x": cx, "y": cy, "w": r, "h": r, "rotation": 0, "millingMode": "outside", "millingDepth": -2.0 })
+    json!({ "id": new_id("c"), "type": "circle", "x": cx, "y": cy, "w": r, "h": r, "rotation": 0, "millingMode": "outside", "millingDepth": -2.0 })
 }
 fn to_origin(list: &mut [Value]) {
     if let Some(b) = group_bounds(list) {
@@ -149,6 +176,211 @@ fn to_origin(list: &mut [Value]) {
             translate_shape(s, -b.min_x, -b.min_y);
         }
     }
+}
+fn group_extra(gid: &str) -> Map<String, Value> {
+    let mut m = Map::new();
+    m.insert("groupId".into(), json!(gid));
+    m
+}
+/// mmShape: Linienzug in mm als Form (geschlossen: doppelter Endpunkt fällt weg)
+fn mm_shape(pts: &[[f64; 2]], closed: bool, mode: &str, extra: Map<String, Value>) -> Value {
+    let n = pts.len();
+    let cut = if closed && n > 1 && pts[0][0] == pts[n - 1][0] && pts[0][1] == pts[n - 1][1] { &pts[..n - 1] } else { pts };
+    create_polyline(&cut.iter().map(|q| pt(q[0] * PX, q[1] * PX)).collect::<Vec<_>>(), closed, mode, extra)
+}
+/// Punkte [[x, y], …] aus einer JSON-Antwort
+fn xy_list(v: &Value) -> Vec<[f64; 2]> {
+    let f = |q: &Value, k: usize| q.get(k).and_then(|x| x.as_f64()).unwrap_or(f64::NAN);
+    v.as_array().map(|a| a.iter().map(|q| [f(q, 0), f(q, 1)]).collect()).unwrap_or_default()
+}
+/// toShapes: Flächen als Formen, Löcher innen, eine Fläche mit Löchern als Gruppe; Eigenschaften von `like`
+fn to_shapes(m: &Multi, like: Option<&Value>) -> Vec<Value> {
+    let mut extra = Map::new();
+    if let Some(l) = like {
+        for k in KEEP {
+            if let Some(v) = l.get(k) {
+                extra.insert(k.into(), v.clone());
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for poly in m {
+        let gid = if poly.len() > 1 { Some(new_id("grp-")) } else { None };
+        for (i, r) in poly.iter().enumerate() {
+            let closed_twice = r.len() > 1 && r[0][0] == r[r.len() - 1][0] && r[0][1] == r[r.len() - 1][1];
+            let pts = if closed_twice { &r[..r.len() - 1] } else { &r[..] };
+            if pts.len() < 3 {
+                continue;
+            }
+            let mut e = extra.clone();
+            if let Some(g) = &gid {
+                e.insert("groupId".into(), json!(g));
+            }
+            out.push(create_polyline(&pts.iter().map(|q| pt(q[0], q[1])).collect::<Vec<_>>(), true, if i == 0 { "outside" } else { "inside" }, e));
+        }
+    }
+    out
+}
+/// tileShapes: Kacheln (Spalte, Zeile, Rahmen) mit ihren Formen – ganze Teile als Kopie (Kennung bleibt), sonst zerschnitten
+#[allow(clippy::type_complexity)]
+fn tile_shapes(sel: &[Value], w: f64, h: f64) -> Result<Result<Vec<(f64, f64, [f64; 4], Vec<Value>)>, &'static str>, String> {
+    let vec: Vec<Value> = sel.iter().filter(|s| s["type"] != "image").cloned().collect();
+    let Some(b) = group_bounds(sel) else { return Ok(Err("tile.select")) };
+    if !(w > 0.0) || !(h > 0.0) {
+        return Ok(Err("tile.select"));
+    }
+    let cols = mx(1.0, ((b.max_x - b.min_x) / w - 1e-6).ceil());
+    let rows = mx(1.0, ((b.max_y - b.min_y) / h - 1e-6).ceil());
+    if cols * rows > 400.0 {
+        return Ok(Err("tile.tooMany"));
+    }
+    let mut tiles: Vec<(f64, f64, [f64; 4], Vec<Value>)> = Vec::new();
+    let mut r = 0.0;
+    while r < rows {
+        let mut c = 0.0;
+        while c < cols {
+            tiles.push((c, r, [b.min_x + c * w, b.min_y + r * h, b.min_x + (c + 1.0) * w, b.min_y + (r + 1.0) * h], Vec::new()));
+            c += 1.0;
+        }
+        r += 1.0;
+    }
+    for u in units(&vec) {
+        let members: Vec<Value> = u.iter().map(|&i| vec[i].clone()).collect();
+        let Some(ub) = group_bounds(&members) else { continue };
+        if let Some(t) = tiles.iter_mut().find(|t| ub.min_x >= t.2[0] - 1e-6 && ub.max_x <= t.2[2] + 1e-6 && ub.min_y >= t.2[1] - 1e-6 && ub.max_y <= t.2[3] + 1e-6) {
+            let gid = if members.len() > 1 { Some(new_id("t")) } else { None };
+            for m in &members {
+                let mut c = m.clone();
+                if let Some(o) = c.as_object_mut() {
+                    if let Some(g) = &gid {
+                        o.insert("groupId".into(), json!(g));
+                    }
+                    o.remove("gen");
+                }
+                t.3.push(c);
+            }
+            continue;
+        }
+        let reg = region(&vec, &u)?;
+        let like = &members[0];
+        let mut extra = Map::new();
+        for k in KEEP {
+            if let Some(v) = like.get(k) {
+                extra.insert(k.into(), v.clone());
+            }
+        }
+        for t in tiles.iter_mut() {
+            let [x0, y0, x1, y1] = t.2;
+            if ub.max_x < x0 || ub.min_x > x1 || ub.max_y < y0 || ub.min_y > y1 {
+                continue;
+            }
+            if let Some(rg) = &reg {
+                if !rg.is_empty() {
+                    let bx: Multi = vec![vec![vec![[x0, y0], [x1, y0], [x1, y1], [x0, y1]]]];
+                    let part = polyclip::run(Op::Intersection, &[rg.clone(), bx])?;
+                    if !part.is_empty() {
+                        t.3.extend(to_shapes(&part, Some(like)));
+                    }
+                }
+            }
+            for s in &members {
+                for q in shape_to_paths(s) {
+                    if q.closed || q.pts.len() < 2 {
+                        continue;
+                    }
+                    for seg in clip_open(&q.pts, x0, y0, x1, y1) {
+                        let mut n = create_polyline(&seg, false, "on-line", extra.clone());
+                        if truthy(s.get("millingMode")) {
+                            n["millingMode"] = s["millingMode"].clone();
+                        }
+                        t.3.push(n);
+                    }
+                }
+            }
+        }
+    }
+    Ok(Ok(tiles))
+}
+/// patternFill: die größte geschlossene Fläche (mit ihrer Gruppe) ist die Fläche, der Rest das Motiv; Kopien im Raster.
+/// Antwort: neue Formen oder der Hinweis
+fn pattern_fill(sel: &[Value], gap_x: f64, gap_y: f64, brick: bool, clip: bool) -> Result<Result<Vec<Value>, &'static str>, String> {
+    let mut us: Vec<(Vec<usize>, Option<Multi>)> = Vec::new();
+    for u in units(sel) {
+        let r = region(sel, &u)?;
+        us.push((u, r));
+    }
+    let closed: Vec<usize> = (0..us.len()).filter(|&i| us[i].1.as_ref().is_some_and(|r| !r.is_empty())).collect();
+    if us.len() < 2 || closed.is_empty() {
+        return Ok(Err("pat.select"));
+    }
+    let mut area = closed[0];
+    for &i in &closed[1..] {
+        if mp_area(us[i].1.as_ref().unwrap()) > mp_area(us[area].1.as_ref().unwrap()) {
+            area = i;
+        }
+    }
+    let motif: Vec<usize> = (0..us.len()).filter(|&i| i != area).flat_map(|i| us[i].0.clone()).collect();
+    let motif_shapes: Vec<Value> = motif.iter().map(|&i| sel[i].clone()).collect();
+    let area_shapes: Vec<Value> = us[area].0.iter().map(|&i| sel[i].clone()).collect();
+    let (Some(mb), Some(ab)) = (group_bounds(&motif_shapes), group_bounds(&area_shapes)) else { return Ok(Err("pat.select")) };
+    let area_r = us[area].1.clone().unwrap();
+    let (mw, mh) = (mb.max_x - mb.min_x, mb.max_y - mb.min_y);
+    let sx = mw + mx(0.0, gap_x) * PX;
+    let sy = mh + mx(0.0, gap_y) * PX;
+    if sx < 0.5 || sy < 0.5 {
+        return Ok(Err("pat.tooSmall"));
+    }
+    let (aw, ah) = (ab.max_x - ab.min_x, ab.max_y - ab.min_y);
+    let cols = (aw / sx).ceil() + 2.0;
+    let rows = (ah / sy).ceil() + 2.0;
+    if cols * rows > 5000.0 {
+        return Ok(Err("pat.tooMany"));
+    }
+    let x0 = (ab.min_x + ab.max_x) / 2.0 - (cols * sx) / 2.0 + (sx - mw) / 2.0;
+    let y0 = (ab.min_y + ab.max_y) / 2.0 - (rows * sy) / 2.0 + (sy - mh) / 2.0;
+    let motif_region = region(sel, &motif)?;
+    let motif_pts: Vec<Pt> = motif_shapes.iter().flat_map(|m| shape_to_paths(m).into_iter().flat_map(|q| q.pts)).collect();
+    let mut add: Vec<Value> = Vec::new();
+    let mut r = 0.0;
+    while r < rows {
+        let mut c = 0.0;
+        while c < cols {
+            let odd = (r % 2.0) != 0.0;
+            let dx = x0 + c * sx + (if brick && odd { sx / 2.0 } else { 0.0 }) - mb.min_x;
+            let dy = y0 + r * sy - mb.min_y;
+            c += 1.0;
+            let inside = |q: &Pt| in_region(&area_r, q.x + dx, q.y + dy);
+            let all_in = motif_pts.iter().all(inside);
+            let any_in = all_in || motif_pts.iter().any(inside);
+            if all_in {
+                // ganze Kopie: neue Kennungen, alle Teile einer Kopie in eine Gruppe
+                let gid = new_id("pat-");
+                for m in &motif_shapes {
+                    let mut k = m.clone();
+                    if let Some(o) = k.as_object_mut() {
+                        o.insert("id".into(), json!(new_id("k")));
+                        o.insert("groupId".into(), json!(gid));
+                        o.remove("gen");
+                    }
+                    translate_shape(&mut k, dx, dy);
+                    add.push(k);
+                }
+            } else if clip && any_in {
+                if let Some(mr) = &motif_region {
+                    let moved: Multi = mr.iter().map(|p| p.iter().map(|rg| rg.iter().map(|&[x, y]| [x + dx, y + dy]).collect()).collect()).collect();
+                    let cut = polyclip::run(Op::Intersection, &[moved, area_r.clone()])?;
+                    if !cut.is_empty() {
+                        add.extend(to_shapes(&cut, motif_shapes.first()));
+                    }
+                }
+            }
+        }
+        r += 1.0;
+    }
+    if add.is_empty() {
+        return Ok(Err("pat.none"));
+    }
+    Ok(Ok(add))
 }
 fn arr(v: &Value) -> Vec<Value> {
     v.as_array().cloned().unwrap_or_default()
@@ -497,6 +729,216 @@ fn run_node(kind: &str, i: &Map<String, Value>, p: &Map<String, Value>, layers: 
             m.insert("height".into(), json!(b.map(|b| (b.max_y - b.min_y) / PX).unwrap_or(0.0)));
             m
         }
+        "mandala" => {
+            let m = mandala(&MandalaOptions {
+                d: mx(20.0, num(p.get("d"), 150.0)),
+                n: num(p.get("sym"), 12.0),
+                rings: num(p.get("rings"), 4.0),
+                web: mx(0.3, num(p.get("web"), 2.0)),
+                edge: pick(p, "edge", &MANDALA_EDGES, "petals"),
+                center: pick(p, "center", &MANDALA_CENTERS, "flower"),
+                seed: mx(1.0, js_round(num(p.get("seed"), 1.0))),
+                motif: Some(pick(p, "motif", &MOTIFS, "mixed")),
+            });
+            let gid = new_id("grp-");
+            let px = |l: &[crate::generators::Pt]| l.iter().map(|q| pt(q.x * PX, q.y * PX)).collect::<Vec<_>>();
+            let mut list: Vec<Value> = m.holes.iter().map(|h| create_polyline(&px(h), true, "inside", group_extra(&gid))).collect();
+            list.push(create_polyline(&px(&m.outer), true, "outside", group_extra(&gid)));
+            to_origin(&mut list);
+            one("shapes", json!(list))
+        }
+        "puzzle" => {
+            let r = puzzle(&PuzzleOptions {
+                w: mx(20.0, num(p.get("w"), 200.0)),
+                h: mx(20.0, num(p.get("h"), 150.0)),
+                cols: js_round(clamp(num(p.get("cols"), 6.0), 1.0, 40.0)),
+                rows: js_round(clamp(num(p.get("rows"), 4.0), 1.0, 40.0)),
+                shape: pick(p, "outline", &PUZZLE_SHAPES, "rect"),
+                tab: 100.0,
+                jitter: 50.0,
+                seed: mx(1.0, js_round(num(p.get("seed"), 1.0))),
+            });
+            let gid = new_id("grp-");
+            // erst die Linien, dann der Umriss – alles auf der Linie
+            let mut list: Vec<Value> = r["lines"].as_array().map(|a| a.iter().map(|l| mm_shape(&xy_list(&l["pts"]), false, "on-line", group_extra(&gid))).collect()).unwrap_or_default();
+            list.push(mm_shape(&xy_list(&r["outline"]), true, "on-line", group_extra(&gid)));
+            to_origin(&mut list);
+            one("shapes", json!(list))
+        }
+        "vent" => {
+            let r = vent(&VentOptions {
+                shape: "rect".into(),
+                width: mx(10.0, num(p.get("w"), 120.0)),
+                height: mx(10.0, num(p.get("h"), 80.0)),
+                radius: 6.0,
+                margin: mx(0.0, num(p.get("margin"), 6.0)),
+                pattern: pick(p, "holePattern", &VENT_PATTERNS, "hex"),
+                size: mx(0.5, num(p.get("hole"), 6.0)),
+                web: mx(0.3, num(p.get("web"), 1.5)),
+                slot_length: 20.0,
+                plate: truthy(p.get("plate")),
+                mount_d: 0.0,
+                mount_inset: 6.0,
+            });
+            if r.holes.len() as f64 > MAX_OUT {
+                cx.warn = Some("ng.w.tooMany".into());
+                return Ok(one("shapes", json!([])));
+            }
+            if let Some(w) = r.warnings.first() {
+                cx.warn = Some(w.clone());
+            }
+            let gid = new_id("grp-");
+            let mut list: Vec<Value> = r.holes.iter().map(|h| mm_shape(h, true, "inside", group_extra(&gid))).collect();
+            if let Some(o) = &r.outline {
+                list.push(mm_shape(o, true, "outside", group_extra(&gid)));
+            }
+            to_origin(&mut list);
+            one("shapes", json!(list))
+        }
+        "hinge" => {
+            let thick = mx(0.5, num(p.get("thick"), 3.0));
+            let sg = suggest_for_thickness(thick);
+            let f = |k: &str| sg[k].as_f64().unwrap_or(f64::NAN);
+            let r = living_hinge(&HingeOptions {
+                pattern: pick(p, "cuts", &HINGE_PATTERNS, "lines"),
+                width: mx(10.0, num(p.get("w"), 200.0)),
+                height: mx(10.0, num(p.get("h"), 100.0)),
+                panel: truthy(p.get("plate")),
+                length: mx(5.0, num(p.get("zone"), 60.0)),
+                spacing: f("spacing"),
+                cut: f("cut"),
+                bridge: f("bridge"),
+                amplitude: f("amplitude"),
+                slot_width: f("slotWidth"),
+                thickness: thick,
+            });
+            if r.lines.len() as f64 > MAX_OUT {
+                cx.warn = Some("ng.w.tooMany".into());
+                return Ok(one("shapes", json!([])));
+            }
+            if let Some(w) = r.warnings.first() {
+                cx.warn = Some(w.clone());
+            }
+            let gid = new_id("grp-");
+            let mut list: Vec<Value> = r.lines.iter().map(|l| mm_shape(&l.pts, l.closed, if l.closed { "inside" } else { "on-line" }, group_extra(&gid))).collect();
+            if let Some(o) = &r.outline {
+                list.push(mm_shape(o, true, "outside", group_extra(&gid)));
+            }
+            to_origin(&mut list);
+            one("shapes", json!(list))
+        }
+        "boolean" => {
+            let (a, b) = (shapes_in("a"), shapes_in("b"));
+            if s_eq(p, "op", "union") && b.is_empty() {
+                // nur ein Eingang: alles darin miteinander verbinden (combine "union")
+                let mut list: Vec<(Vec<usize>, Multi)> = Vec::new();
+                for u in units(&a) {
+                    if let Some(r) = region(&a, &u)? {
+                        if !r.is_empty() {
+                            list.push((u, r));
+                        }
+                    }
+                }
+                let res = if list.len() < 2 { None } else { Some(polyclip::run(Op::Union, &list.iter().map(|x| x.1.clone()).collect::<Vec<_>>())?) };
+                return Ok(match res {
+                    Some(r) if !r.is_empty() => one("shapes", json!(to_shapes(&r, Some(&a[list[0].0[0]])))),
+                    _ => {
+                        if !a.is_empty() {
+                            cx.warn = Some(if list.len() < 2 { "ops.needTwo" } else { "ops.empty" }.into());
+                        }
+                        one("shapes", json!(cx.fresh(&a)))
+                    }
+                });
+            }
+            let regions = |list: &[Value]| -> Result<Vec<Multi>, String> {
+                let mut out = Vec::new();
+                for u in units(list) {
+                    if let Some(r) = region(list, &u)? {
+                        if !r.is_empty() {
+                            out.push(r);
+                        }
+                    }
+                }
+                Ok(out)
+            };
+            let (ra, rb) = (regions(&a)?, regions(&b)?);
+            if ra.is_empty() || rb.is_empty() {
+                cx.warn = Some("ops.needTwo".into());
+                return Ok(one("shapes", json!(cx.fresh(&a))));
+            }
+            let ua = if ra.len() > 1 { polyclip::run(Op::Union, &ra)? } else { ra[0].clone() };
+            let ub = if rb.len() > 1 { polyclip::run(Op::Union, &rb)? } else { rb[0].clone() };
+            let op = match p.get("op").and_then(|x| x.as_str()) {
+                Some("subtract") => Op::Difference,
+                Some("intersect") => Op::Intersection,
+                Some("xor") => Op::Xor,
+                _ => Op::Union,
+            };
+            let res = polyclip::run(op, &[ua, ub])?;
+            if res.is_empty() {
+                cx.warn = Some(if s_eq(p, "op", "intersect") { "ops.noOverlap" } else { "ops.empty" }.into());
+            }
+            one("shapes", json!(to_shapes(&res, a.first())))
+        }
+        "tiles" => {
+            let src = shapes_in("shapes");
+            if src.iter().any(|s| s["type"] == "image") {
+                cx.warn = Some("ng.w.tileImage".into());
+            }
+            let tiles = match tile_shapes(&src, mx(1.0, num(p.get("w"), 0.0)) * PX, mx(1.0, num(p.get("h"), 0.0)) * PX)? {
+                Ok(t) => t,
+                Err(e) => {
+                    if !src.is_empty() {
+                        cx.warn = Some(e.into());
+                    }
+                    return Ok(one("shapes", json!([])));
+                }
+            };
+            let gap = 8.0 * PX;
+            let mut out = Vec::new();
+            for (k, (col, row, bx, shapes)) in tiles.into_iter().filter(|t| !t.3.is_empty()).enumerate() {
+                for mut s in shapes {
+                    translate_shape(&mut s, col * gap, row * gap);
+                    if truthy(p.get("toBeds")) {
+                        s["ngBed"] = json!(k);
+                        s["ngShift"] = json!([bx[0] + col * gap, bx[1] + row * gap]);
+                    }
+                    out.push(s);
+                }
+            }
+            one("shapes", json!(out))
+        }
+        "pattern" => {
+            let mut area = cx.fresh(&shapes_in("area"));
+            let mut motif = cx.fresh(&shapes_in("motif"));
+            let back = |a: Vec<Value>, m: Vec<Value>| one("shapes", json!(a.into_iter().chain(m).collect::<Vec<_>>()));
+            if area.is_empty() || motif.is_empty() {
+                cx.warn = Some("pat.select".into());
+                return Ok(back(area, motif));
+            }
+            // Fläche und Motiv als je eine Gruppe, damit die Musterfüllung sie auseinanderhält
+            let (ga, gm) = (new_id("grp-"), new_id("grp-"));
+            for s in area.iter_mut() {
+                s["groupId"] = json!(ga);
+            }
+            for s in motif.iter_mut() {
+                s["groupId"] = json!(gm);
+            }
+            let all: Vec<Value> = area.iter().chain(motif.iter()).cloned().collect();
+            match pattern_fill(&all, mx(0.0, num(p.get("gapX"), 0.0)), mx(0.0, num(p.get("gapY"), 0.0)), truthy(p.get("brick")), truthy(p.get("clip")))? {
+                Ok(add) => one("shapes", json!(all.into_iter().chain(add).collect::<Vec<_>>())),
+                Err(e) => {
+                    cx.warn = Some(e.into());
+                    back(area, motif)
+                }
+            }
+        }
+        "output" => {
+            let mut m = Map::new();
+            m.insert("shapes".into(), i.get("shapes").cloned().unwrap_or(Value::Null));
+            m.insert("image".into(), i.get("image").cloned().unwrap_or(Value::Null));
+            m
+        }
         _ => return Err(format!("node {kind} is not done in Rust")),
     })
 }
@@ -599,8 +1041,8 @@ pub fn evaluate(job: &Job) -> Value {
         if RUST_NODES.contains(&n.kind.as_str()) {
             cx.warn = None;
             // eine Zahl an einem Formen-Eingang (Leitung aus einer fremden Datei): im Fenster bricht der Knoten ab
-            // (`fresh(3)`, `for (const s of 3)` …)
-            let r = if d.inputs.iter().any(|p| p.kind == "shapes" && !inp.get(&p.name).is_some_and(|v| v.is_array())) {
+            // (`fresh(3)`, `for (const s of 3)` …); die Ausgabe reicht nur weiter
+            let r = if n.kind != "output" && d.inputs.iter().any(|p| p.kind == "shapes" && !inp.get(&p.name).is_some_and(|v| v.is_array())) {
                 Err("shapes input is not a list".to_string())
             } else {
                 run_node(&n.kind, &inp, &params, &job.layers, &mut cx)

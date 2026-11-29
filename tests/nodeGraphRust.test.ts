@@ -90,12 +90,14 @@ test("node graph: pinned result for Rust (nodegraph-cases.json.gz)", async () =>
   await one("rect round", "rect", { w: 40, h: 20, r: 4 });
   await one("rect radius too big, tiny", "rect", { w: 0, h: -5, r: 900 });
   await one("rect infinite text", "rect", { w: "Infinity", h: "-Infinity", r: "1e999" });
+  await one("rect radius limited by the height", "rect", { w: 40, h: 10, r: 8 });
   await one("rect from text values", "rect", { w: "30", h: " 12 ", r: "x" });
   await one("circle", "circle", { d: 33 });
   await one("circle zero", "circle", { d: 0 });
   await one("polygon 3", "polygon", { sides: 3, d: 20 });
   await one("polygon 7.5 rounds", "polygon", { sides: 7.5, d: 40 });
   await one("polygon many", "polygon", { sides: 200, d: 40 });
+  await one("polygon sides not a number", "polygon", { sides: "x", d: 40 });
   await one("polygon sides missing", "polygon", { sides: null, d: 40 });
   await one("star", "star");
   await one("star 3 sharp", "star", { points: 3, inner: 5, d: 30 });
@@ -128,6 +130,7 @@ test("node graph: pinned result for Rust (nodegraph-cases.json.gz)", async () =>
   await one("offset out", "offset", { dist: 2 }, nested());
   await one("offset in", "offset", { dist: 1.5, dir: "in" }, nested());
   await one("offset both, keep", "offset", { dist: 1, dir: "both", keep: true }, nested());
+  await one("offset two of the same size overlapping", "offset", { dist: 1 }, [rect(0, 0, 20, 20), rect(5, 5, 25, 25)]);
   await one("offset too far in", "offset", { dist: 30, dir: "in" }, [rect(0, 0, 20, 20)]);
   await one("offset only open lines", "offset", { dist: 2 }, [wave(10)]);
   await one("offset nothing", "offset", { dist: 2 }, []);
@@ -147,12 +150,15 @@ test("node graph: pinned result for Rust (nodegraph-cases.json.gz)", async () =>
   await one("polar turn", "polar", { count: 6, radius: 30 }, [rect(0, 0, 10, 4)]);
   await one("polar move only, half", "polar", { count: 5, radius: 20, total: 180, turn: false }, two());
   await one("polar around itself", "polar", { count: 4, radius: 0, total: -720 }, [poly([[0, 0], [20, 0], [0, 5]])]);
+  await one("polar negative radius", "polar", { count: 3, radius: -10 }, [rect(0, 0, 10, 4)]);
   await one("polar one", "polar", { count: 0 }, [rect(0, 0, 10, 4)]);
   await one("polar too many", "polar", { count: 360 }, Array.from({ length: 60 }, (_, i) => rect(i * 2, 0, i * 2 + 1, 1)));
   await add("on path", graph([["s", "source", src([rect(0, 0, 4, 2)])], ["p", "source", src([wave(30)])], ["o", "onPath", { count: 7 }]],
     [["s", "shapes", "o", "shapes"], ["p", "shapes", "o", "path"]]));
   await add("on closed path, keep it, no turn", graph([["s", "source", src([circle(0, 0, 1)])], ["p", "source", src([circle(50, 50, 20), rect(0, 0, 30, 10)])],
     ["o", "onPath", { count: 5, turn: false, keepPath: true }]], [["s", "shapes", "o", "shapes"], ["p", "shapes", "o", "path"]]));
+  await add("on a straight line of two points", graph([["s", "source", src([rect(0, 0, 4, 2)])], ["p", "source", src([poly([[0, 0], [50, 0]], false)])], ["o", "onPath", { count: 4 }]],
+    [["s", "shapes", "o", "shapes"], ["p", "shapes", "o", "path"]]));
   await add("on path without path", graph([["s", "source", src([rect(0, 0, 4, 2)])], ["o", "onPath"]], [["s", "shapes", "o", "shapes"]]));
   await add("on path too many", graph([["s", "source", src(Array.from({ length: 30 }, (_, i) => rect(i, 0, i + 0.5, 1)))], ["p", "source", src([wave(30)])],
     ["o", "onPath", { count: 1000 }]], [["s", "shapes", "o", "shapes"], ["p", "shapes", "o", "path"]]));
@@ -162,6 +168,7 @@ test("node graph: pinned result for Rust (nodegraph-cases.json.gz)", async () =>
   await one("perforate tiny parts", "perforate", { cut: 0, bridge: 0 }, [rect(0, 0, 3, 3)]);
   await one("perforate too many", "perforate", { cut: 0.1, bridge: 0.05 }, [rect(0, 0, 1000, 1000)]);
   await one("simplify", "simplify", { tolerance: 0.5 }, [wave(60), poly(Array.from({ length: 40 }, (_, i) => [20 * Math.cos(i / 6.4), 20 * Math.sin(i / 6.4)] as [number, number])), circle(5, 5, 3)]);
+  await one("simplify three points", "simplify", { tolerance: 0.5 }, [poly([[0, 0], [10, 0.01], [20, 0]], false), poly([[0, 10], [10, 10.01], [20, 10]], true)]);
   await one("simplify tolerance limits", "simplify", { tolerance: 99 }, [wave(30)]);
   await one("frame", "frame", {}, two());
   await one("frame oval, nothing inside", "frame", { frameShape: "oval", keepIn: false, margin: 3 }, two());
@@ -176,13 +183,84 @@ test("node graph: pinned result for Rust (nodegraph-cases.json.gz)", async () =>
   await one("filter nothing left", "filter", { pick: "all", minSize: 500 }, mixed());
   await one("filter pick missing", "filter", { pick: null }, mixed());
 
+  // ---- Generatoren ----
+  await one("mandala", "mandala", { d: 80, sym: 8, rings: 2, seed: 3 });
+  for (const [edge, center, motif] of [["round", "hole", "petal"], ["wavy", "none", "drop"], ["zigzag", "star", "fan"], ["lace", "dots", "onion"], ["bogus", "bogus", "bogus"]]) {
+    await one(`mandala ${edge} ${center} ${motif}`, "mandala", { d: 60, sym: 6, rings: 1, edge, center, motif, web: 0 });
+  }
+  await one("mandala seed text, tiny", "mandala", { d: 5, sym: "10", seed: "2.6", rings: 9 });
+  await one("puzzle", "puzzle", { w: 60, h: 40, cols: 3, rows: 2 });
+  for (const outline of ["rounded", "oval", "heart", "bogus"]) await one("puzzle " + outline, "puzzle", { w: 50, h: 50, cols: 2, rows: 2, outline, seed: 4 });
+  await one("puzzle one piece, limits", "puzzle", { w: 1, h: 999, cols: 0.4, rows: 99, seed: 0 });
+  await one("vent", "vent", { w: 60, h: 40, hole: 5 });
+  for (const holePattern of ["round", "square", "slot", "bogus"]) await one("vent " + holePattern, "vent", { w: 50, h: 30, holePattern, hole: 4, plate: false });
+  await one("vent hole too big", "vent", { w: 20, h: 20, hole: 30, margin: 0 });
+  await one("vent too many holes", "vent", { w: 160, h: 160, hole: 0.5, web: 0.3, margin: 0 });
+  await one("hinge", "hinge", { w: 80, h: 40, zone: 30 });
+  for (const cuts of ["wave", "slots", "bogus"]) await one("hinge " + cuts, "hinge", { w: 60, h: 30, zone: 20, cuts, plate: false, thick: 1 });
+  await one("hinge zone wider than the panel", "hinge", { w: 20, h: 20, zone: 90, thick: 6 });
+  await one("hinge very thin", "hinge", { w: 40, h: 30, zone: 20, thick: 0.1 });
+  await one("hinge too many lines", "hinge", { w: 5000, h: 100, zone: 5000, thick: 0.5 });
+
+  // ---- Verbinden / Abziehen ----
+  const lapping = () => [rect(0, 0, 30, 20, { toolId: "t1", laserLayerId: "L2" }), circle(30, 10, 8), rect(50, 0, 60, 10)];
+  await one("boolean union in one input", "boolean", { op: "union" }, lapping(), "a");
+  await one("boolean union of a single part", "boolean", { op: "union" }, [rect(0, 0, 10, 10)], "a");
+  await one("boolean union, only open lines", "boolean", { op: "union" }, [wave(10), wave(5)], "a");
+  await one("boolean union of a group with a hole", "boolean", { op: "union" }, [rect(0, 0, 40, 40, { groupId: "g" }), rect(10, 10, 30, 30, { groupId: "g" }), rect(35, 35, 60, 60)], "a");
+  const ab = (name: string, op: string, A: any[], B: any[]) => add("boolean " + name, graph([["a", "source", src(A)], ["b", "source", src(B)], ["x", "boolean", { op }]],
+    [["a", "shapes", "x", "a"], ["b", "shapes", "x", "b"]]));
+  await ab("subtract", "subtract", [rect(0, 0, 40, 30, { millingDepth: -6 })], [circle(20, 15, 6), rect(35, 0, 45, 10)]);
+  await ab("subtract makes a hole", "subtract", [rect(0, 0, 40, 30)], [rect(10, 10, 20, 20)]);
+  await ab("subtract everything", "subtract", [rect(0, 0, 10, 10)], [rect(-5, -5, 20, 20)]);
+  await ab("intersect", "intersect", [rect(0, 0, 30, 30), rect(40, 0, 50, 10)], [circle(30, 15, 12)]);
+  await ab("intersect no overlap", "intersect", [rect(0, 0, 10, 10)], [rect(20, 20, 30, 30)]);
+  await ab("xor", "xor", [rect(0, 0, 20, 20)], [rect(10, 10, 30, 30)]);
+  await ab("union of both inputs", "union", [rect(0, 0, 20, 20)], [rect(10, 10, 30, 30), circle(40, 40, 5)]);
+  await ab("other operation name", "bogus", [rect(0, 0, 20, 20)], [rect(10, 10, 30, 30)]);
+  await ab("second input only lines", "subtract", [rect(0, 0, 20, 20)], [wave(8)]);
+  await ab("first input empty", "subtract", [], [rect(0, 0, 20, 20)]);
+  await add("boolean after array and before offset", graph([["r", "rect", { w: 10, h: 10 }], ["a", "array", { cols: 3, rows: 1, gapX: -2 }], ["u", "boolean", { op: "union" }],
+    ["o", "offset", { dist: 1 }]], [["r", "shapes", "a", "shapes"], ["a", "shapes", "u", "a"], ["u", "shapes", "o", "shapes"]]));
+
+  // ---- Kacheln ----
+  const big = () => [rect(0, 0, 250, 120, { toolId: "t2", millingDepth: -4 }), rect(20, 20, 60, 60, { groupId: "h" }), circle(40, 40, 8, { groupId: "h" }),
+    poly([[0, 130], [240, 140]], false, { millingMode: "inside" }), circle(200, 60, 30), rect(150, 10, 160, 20)];
+  await one("tiles on beds", "tiles", { w: 100, h: 100 }, big());
+  await one("tiles without beds", "tiles", { w: 120, h: 80, toBeds: false }, big());
+  await one("tiles bigger than everything", "tiles", { w: 1000, h: 1000 }, big());
+  await one("tiles too many", "tiles", { w: 1, h: 1 }, big());
+  await one("tiles size missing", "tiles", { w: null, h: "x" }, [rect(0, 0, 3, 3)]);
+  await one("tiles nothing", "tiles", {}, []);
+  await one("tiles with an empty tile between", "tiles", { w: 100, h: 100 }, [rect(0, 0, 10, 10), rect(250, 0, 260, 10)]);
+  await one("tiles open line only", "tiles", { w: 50, h: 50 }, [wave(60)]);
+
+  // ---- Musterfüllung ----
+  const pat = (name: string, params: Record<string, any>, A: any[], M: any[]) => add("pattern " + name, graph([["a", "source", src(A)], ["m", "source", src(M)],
+    ["x", "pattern", params]], [["a", "shapes", "x", "area"], ["m", "shapes", "x", "motif"]]));
+  await pat("plain", { gapX: 2, gapY: 2 }, [rect(0, 0, 60, 40)], [circle(0, 0, 3)]);
+  await pat("brick and clip", { gapX: 1, gapY: 1, brick: true, clip: true }, [circle(30, 30, 30)], [rect(0, 0, 6, 4, { laserLayerId: "L3" })]);
+  await pat("clip with a hole in the area", { gapX: 3, gapY: 3, clip: true }, [rect(0, 0, 50, 50, { groupId: "a" }), rect(15, 15, 35, 35, { groupId: "a" })], [circle(0, 0, 4), rect(10, 0, 12, 2)]);
+  await pat("motif of two parts and an open line", { gapX: 4, gapY: 4 }, [rect(0, 0, 80, 40)], [rect(0, 0, 4, 4), circle(8, 2, 2), wave(3)]);
+  await pat("motif bigger than the area", { gapX: 1, gapY: 1 }, [rect(0, 0, 10, 10)], [rect(0, 0, 50, 50)]);
+  await pat("too small", { gapX: 0, gapY: 0 }, [rect(0, 0, 10, 10)], [poly([[0, 0], [0.1, 0], [0.1, 0.1]])]);
+  await pat("too small in height", { gapX: 0, gapY: 0 }, [rect(0, 0, 10, 10)], [poly([[0, 0], [5, 0], [5, 0.1]])]);
+  await pat("negative gap", { gapX: -2, gapY: -1 }, [rect(0, 0, 30, 20)], [rect(0, 0, 4, 4)]);
+  await pat("too many", { gapX: 0, gapY: 0 }, [rect(0, 0, 400, 400)], [rect(0, 0, 2, 2)]);
+  await pat("none fits", { gapX: 1, gapY: 1 }, [rect(0, 0, 5, 5)], [rect(0, 0, 4.9, 4.9)]);
+  await pat("area only lines", { gapX: 1, gapY: 1 }, [wave(10)], [rect(0, 0, 2, 2)]);
+  await add("pattern without motif", graph([["a", "rect"], ["x", "pattern"]], [["a", "shapes", "x", "area"]]));
+
   // ---- Mit Knoten, die Rust noch nicht rechnet (das Fenster liefert ihr Ergebnis mit) ----
+  await add("text into a frame", graph([["t", "text", { text: "Ab" }], ["f", "frame", { margin: 2 }]], [["t", "shapes", "f", "shapes"]]));
   await add("boolean then offset and output", graph([["a", "rect", { w: 40, h: 20 }], ["b", "circle", { d: 30 }], ["u", "boolean", { op: "union" }],
     ["o", "offset", { dist: 2 }], ["out", "output"]], [["a", "shapes", "u", "a"], ["b", "shapes", "u", "b"], ["u", "shapes", "o", "shapes"], ["o", "shapes", "out", "shapes"]]));
   await add("tiles then layer (beds pass through)", graph([["s", "source", src([rect(0, 0, 500, 200), circle(450, 100, 30)])], ["t", "tiles", { w: 300, h: 300 }],
     ["l", "layer", { mode: "inside" }]], [["s", "shapes", "t", "shapes"], ["t", "shapes", "l", "shapes"]]));
   await add("gear then fillet and polar", graph([["g", "gear", { teeth: 12, module: 2, bore: 5 }], ["f", "fillet", { r: 0.3 }], ["p", "polar", { count: 3, radius: 40 }]],
     [["g", "shapes", "f", "shapes"], ["f", "shapes", "p", "shapes"]]));
+  await add("tiles keep ids for boolean", graph([["s", "source", src([rect(0, 0, 100, 40), rect(120, 0, 150, 40)])], ["t", "tiles", { w: 100, h: 100 }], ["u", "boolean", { op: "union" }]],
+    [["s", "shapes", "t", "shapes"], ["t", "shapes", "u", "a"]]));
   await add("pattern then filter", graph([["a", "rect", { w: 60, h: 40 }], ["m", "circle", { d: 6 }], ["pt", "pattern", { gapX: 3, gapY: 3, clip: true }], ["f", "filter", { pick: "closed", minSize: 5 }]],
     [["a", "shapes", "pt", "area"], ["m", "shapes", "pt", "motif"], ["pt", "shapes", "f", "shapes"]]));
   await add("node without a list gives empty input", graph([["z", "nullTest"], ["x", "transform", { dx: 3 }]], [["z", "shapes", "x", "shapes"]]));
@@ -194,12 +272,13 @@ test("node graph: pinned result for Rust (nodegraph-cases.json.gz)", async () =>
     [["a", "shapes", "b", "shapes"], ["b", "shapes", "a", "shapes"], ["c", "shapes", "a", "shapes"]], true));
   await add("links to missing nodes and ports", graph([["a", "rect"], ["b", "offset", { dist: 1 }]],
     [["ghost", "shapes", "b", "shapes"], ["a", "shapes", "b", "shapes"], ["a", "nothing", "b", "dist"], ["a", "shapes", "zzz", "shapes"]], true));
+  await add("number link into the output", graph([["v", "number", { value: 3 }], ["o", "output"]], [["v", "value", "o", "shapes"]], true));
   await add("number link into a shapes input", graph([["v", "number", { value: 3 }], ["b", "fillet"]], [["v", "value", "b", "shapes"]], true));
   await add("shapes link into a number port", graph([["a", "rect"], ["b", "rect", { w: 15 }]], [["a", "shapes", "b", "w"]], true));
   await add("order follows links, not the list", graph([["d", "array", { cols: 2 }], ["c", "fillet", { r: 1 }], ["b", "place", { x: 5 }], ["a", "rect"]],
     [["a", "shapes", "b", "shapes"], ["b", "shapes", "c", "shapes"], ["c", "shapes", "d", "shapes"]]));
 
-  assert.ok(cases.length >= 80, "cases: " + cases.length);
+  assert.ok(cases.length >= 145, "cases: " + cases.length);
   // jeder Rust-Knoten kommt mindestens einmal vor
   const seen = new Set(cases.flatMap(c => (c.job as any).nodes.map((x: any) => x.type)));
   for (const k of RUST_NODES) assert.ok(seen.has(k), "no case for " + k);

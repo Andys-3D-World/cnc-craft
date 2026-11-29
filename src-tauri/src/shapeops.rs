@@ -65,7 +65,7 @@ fn key_of(s: &Value) -> String {
 }
 
 /// Auswahl in Teile (Reihenfolge des ersten Auftretens wie eine Map)
-fn units(shapes: &[Value]) -> Vec<Vec<usize>> {
+pub(crate) fn units(shapes: &[Value]) -> Vec<Vec<usize>> {
     let mut keys: Vec<String> = Vec::new();
     let mut out: Vec<Vec<usize>> = Vec::new();
     for (i, s) in shapes.iter().enumerate() {
@@ -86,7 +86,7 @@ fn ring_of(pts: &[Pt]) -> Ring {
 }
 
 /// Fläche eines Teils: geschlossene Konturen nach Gerade/Ungerade
-fn region(shapes: &[Value], members: &[usize]) -> Result<Option<Multi>, String> {
+pub(crate) fn region(shapes: &[Value], members: &[usize]) -> Result<Option<Multi>, String> {
     let mut rings: Vec<Multi> = Vec::new();
     for &i in members {
         for p in shape_to_paths(&shapes[i]) {
@@ -115,7 +115,7 @@ fn ring_area(r: &[[f64; 2]]) -> f64 {
     a / 2.0
 }
 
-fn mp_area(m: &Multi) -> f64 {
+pub(crate) fn mp_area(m: &Multi) -> f64 {
     m.iter().fold(0.0, |s, poly| s + poly.iter().enumerate().fold(0.0, |t, (i, r)| t + (if i > 0 { -1.0 } else { 1.0 }) * ring_area(r).abs()))
 }
 
@@ -380,7 +380,7 @@ pub fn weld_and_score(shapes: &[Value], score_extra: &Value) -> Result<Value, St
 // ---------- in Kacheln teilen ----------
 
 /// offene Linie auf ein Rechteck zuschneiden (Liang–Barsky je Abschnitt)
-fn clip_open(pts: &[Pt], x0: f64, y0: f64, x1: f64, y1: f64) -> Vec<Vec<Pt>> {
+pub(crate) fn clip_open(pts: &[Pt], x0: f64, y0: f64, x1: f64, y1: f64) -> Vec<Vec<Pt>> {
     let mut out: Vec<Vec<Pt>> = Vec::new();
     let mut cur: Vec<Pt> = Vec::new();
     fn close(cur: &mut Vec<Pt>, out: &mut Vec<Vec<Pt>>) {

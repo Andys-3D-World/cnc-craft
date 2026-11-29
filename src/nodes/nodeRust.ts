@@ -2,8 +2,8 @@
  * KNOTENGRAPH GEGEN RUST PRÜFEN (src-tauri/src/nodegraph.rs)
  *
  * Bei „Aufs Bett“ rechnet Rust den Graphen im Hintergrund ein zweites Mal: Reihenfolge, Eingänge, Zahlen-Eingänge statt
- * Einstellungen und die Form- und Zahlen-Knoten in RUST_NODES. Was Rust noch nicht rechnet (Bilder, Text, Bibliothek,
- * Generatoren, Verbinden, Muster, Verschachteln, Kacheln …), geht als fertiges Ergebnis des Fensters mit. Das Fenster
+ * Einstellungen und die Knoten in RUST_NODES. Was Rust noch nicht rechnet (Bilder, Text, Bibliothek, Zahnrad,
+ * Verschachteln, Dogbones), geht als fertiges Ergebnis des Fensters mit. Das Fenster
  * vergleicht; aufs Bett kommt weiter das Ergebnis des Fensters.
  *
  * Verglichen werden je Knoten: Fehler ja/nein, Hinweis, und je Ausgang die Bahnen der Formen mit Art, Tiefe, Ebene, Werkzeug,
@@ -16,16 +16,20 @@ import { shapeToPaths } from "../shapeTransform.ts";
 /** Knoten, die Rust selbst rechnet (wie RUST_NODES in nodegraph.rs) */
 export const RUST_NODES = new Set([
   "rect", "circle", "polygon", "star", "number", "math", "transform", "place", "offset", "fillet", "array", "merge", "layer", "polar", "onPath", "perforate",
-  "simplify", "frame", "filter", "measure"
+  "simplify", "frame", "filter", "measure", "mandala", "puzzle", "vent", "hinge", "boolean", "tiles", "pattern", "output"
 ]);
 
 /** höchstens so viele Formen in allen Ergebnissen zusammen, sonst kein Vergleich (würde zu lange dauern) */
 export const NODE_CHECK_MAX = 5000;
 
-/** Formen für Rust: ohne Kennungen und Bilddaten; Gruppen-Kennungen für den ganzen Auftrag durchgezählt */
-function leanShapes(list: any[], groups: Map<string, string>): any[] {
+/** Formen für Rust: ohne Bilddaten; Kennungen und Gruppen-Kennungen für den ganzen Auftrag durchgezählt
+ * (gleiche bleiben gleich – Teile werden über groupId oder id gebildet) */
+function leanShapes(list: any[], groups: Map<string, string>, ids: Map<string, string>): any[] {
   return list.map(s => {
-    const c: any = { ...s, id: "s" };
+    const c: any = { ...s };
+    const ik = JSON.stringify(s.id ?? null);
+    if (!ids.has(ik)) ids.set(ik, "s" + ids.size);
+    c.id = ids.get(ik);
     if (c.type === "image" && c.img) c.img = { ...c.img, src: "" };
     if (c.groupId != null) {
       const k = JSON.stringify(c.groupId);
@@ -43,14 +47,14 @@ export function nodeGraphJob(g: Graph, res: Map<string, NodeResult>, layers: str
     const d = nodeDef(n.type);
     if (d && !defs[n.type]) defs[n.type] = { inputs: nodeInputs(d).map(p => ({ name: p.name, type: p.type })), ports: d.params.filter(p => p.port).map(p => p.key) };
   }
-  const groups = new Map<string, string>();
+  const groups = new Map<string, string>(), ids = new Map<string, string>();
   const given: Record<string, { error: boolean; out: Record<string, unknown> } | null> = {};
   for (const n of g.nodes) {
     if (RUST_NODES.has(n.type)) continue;
     const r = res.get(n.id);
     if (!r) { given[n.id] = null; continue; }
     const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(r.out || {})) out[k] = Array.isArray(v) ? leanShapes(v, groups) : typeof v === "number" ? v : null;
+    for (const [k, v] of Object.entries(r.out || {})) out[k] = Array.isArray(v) ? leanShapes(v, groups, ids) : typeof v === "number" ? v : null;
     given[n.id] = { error: !!r.error, out };
   }
   return JSON.parse(JSON.stringify({
