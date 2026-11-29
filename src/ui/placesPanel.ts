@@ -27,6 +27,7 @@ import {
   type Corner, type Place, type XY,
 } from "../places";
 import { activePlace, dropPlace, machineKey, places, PLACES_CHANGED, putPlace, setActivePlace } from "../placesStore";
+import { checkPlacesCalc } from "../placesRust";
 import { askChoice } from "./unsavedDialog";
 
 let log: (s: string) => void = () => {};
@@ -57,13 +58,14 @@ const num = (k: string) => parseFloat(machine.settings.get(k) ?? "");
 const homed = () => ((num("$22") | 0) & 1) === 1 && machine.homeState !== "lost" && machine.homeState !== "pending";
 const currentZero = (): XY => ({ x: machine.status.mpos[0] - machine.status.wpos[0], y: machine.status.mpos[1] - machine.status.wpos[1] });
 
-function blocked() {
+function blockInput() {
   const back = !!activeSetup() && (streamState.loadedLines.length ? loadedJobSide() : viewSide()) === "back";
-  return zeroBlocked({
+  return {
     connected: machine.connected, grbl: wcsAvailable(), rotary: rotary.on && !isPlasma(), back,
     locked: busy || wcsLocked(), homed: homed(), inches: reportsInches(machine.settings.get("$13"))
-  });
+  };
 }
+const blocked = () => zeroBlocked(blockInput());
 /** $$ holen, falls noch unbekannt – ohne $22 wüssten wir nicht, ob die Maschine referenziert */
 async function needSettings() {
   if (machine.settings.has("$22") || wcsLocked()) return;
@@ -88,6 +90,8 @@ export function initPlacesPanel(redrawFn: () => void, logFn: (s: string) => void
   const refresh = () => {
     const a = activePlace(), s = getStock(), b = blocked();
     const lines: string[] = [];
+    // Rust rechnet die Anzeige nach (nur Vergleich, wartet auf nichts)
+    if (a) checkPlacesCalc(a, s, currentZero(), { x: machine.status.mpos[0], y: machine.status.mpos[1] }, blockInput());
     if (a) {
       lines.push(esc(t("place.info", { corner: t("place.c." + a.corner), x: fmtLenU(a.x), y: fmtLenU(a.y), w: fmtLenU(s.w), h: fmtLenU(s.h) })));
       if (machine.connected && wcsAvailable() && homed() && (!a.wcs || a.wcs === machine.wcs)) {

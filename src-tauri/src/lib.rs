@@ -89,6 +89,7 @@ mod earcut;
 mod solid;
 mod nodegraph;
 mod singleline;
+mod places;
 mod elfimg;
 mod flash;
 mod fonts;
@@ -1908,6 +1909,13 @@ fn single_line_check(p: singleline::TextParams) -> serde_json::Value {
     singleline::traced_json(&singleline::trace(&p))
 }
 
+/// SPANNPLÄTZE (places.rs): gespeicherte Liste prüfen bzw. Nullpunkt, G10-Text, Backen und Sperrgrund rechnen wie
+/// places.ts. Das Fenster vergleicht (placesRust.ts); gesendet wird nur, was das Fenster schreibt.
+#[tauri::command(async)]
+fn places_check(job: places::Job) -> serde_json::Value {
+    places::run(&job)
+}
+
 /// FUGEN AUSLEGEN (seamsplit.rs): das Teil (mm), die Fugen, Fräser-Ø bzw. Schnittspalt, Art und Verschiebung der Kante wie
 /// beim Teilen im Fenster. Das Fenster vergleicht die Fugen und ihre Meldungen (splitJob.ts); erzeugt werden weiter seine Stücke.
 #[tauri::command(async)]
@@ -2321,6 +2329,7 @@ pub fn run() {
             solid_check,
             node_graph_check,
             single_line_check,
+            places_check,
             stock_mark_check,
             free_spot_check,
             lathe_generate,

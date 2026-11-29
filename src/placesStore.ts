@@ -2,13 +2,20 @@
 import { getMachineMode } from "./machineMode";
 import { currentMachine } from "./ui/machineWizard";
 import { cleanPlaces, type Place } from "./places";
+import { checkPlacesClean } from "./placesRust";
 
 const KEY = "cnc_craft_places", KEY_ACTIVE = "cnc_craft_place_active_";
 export const PLACES_CHANGED = "cnc-places-changed";
 
 let list: Place[] | null = null;
 function all(): Place[] {
-  if (!list) { try { list = cleanPlaces(JSON.parse(localStorage.getItem(KEY) || "[]")); } catch { list = []; } }
+  if (!list) {
+    try {
+      const raw = JSON.parse(localStorage.getItem(KEY) || "[]");
+      list = cleanPlaces(raw);
+      checkPlacesClean(raw); // Rust prüft dieselben Einträge (nur Vergleich)
+    } catch { list = []; }
+  }
   return list;
 }
 const changed = () => {
@@ -17,6 +24,7 @@ const changed = () => {
 };
 function write(next: Place[]): boolean {
   const clean = cleanPlaces(next);
+  checkPlacesClean(next);
   if (clean.length !== next.length) return false; // Liste voll oder Eintrag unbrauchbar
   try { localStorage.setItem(KEY, JSON.stringify(clean)); } catch { return false; }
   list = clean;
