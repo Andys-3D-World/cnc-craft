@@ -67,6 +67,21 @@ test("split into pieces: pinned result for Rust (splitpieces-cases.json.gz)", ()
     poly([[20, 75], [280, 80]], false, "on-line", { laserLayerId: "eng" }), rect(100, 40, 200, 110, "outside", { laserLayerId: "fill" }),
     img([[120, 10], [180, 10], [180, 30], [120, 30]]), img([[130, 120], [175, 112], [180, 140], [135, 146]]), rect(10, 10, 30, 30, "outside", { laserLayerId: "off" })], [sx(150, {}, "laser")], "laser");
   add("laser without kerf", [rect(0, 0, 300, 150, "outside", { laserLayerId: "cut" })], [sx(150, {}, "laser")], "laser", { w: 250, h: 200 }, 6, 0);
+  // limit cases (found with a fault check on splitpieces.rs)
+  const butt = (pos: number) => sx(pos, { joint: "butt" });
+  add("contour a little less deep than the part", [rect(0, 0, 300, 120, "outside", { millingDepth: -12 }), rect(100, 30, 200, 90, "inside", { millingDepth: -11.7 })], [sx(150)]);
+  add("3 x 3 grid, middle piece without original corners", [rect(130, 130, 170, 170, "inside", { millingDepth: -10, tabN: 2 }), rect(0, 0, 300, 300, "outside", { millingDepth: -10, tabN: 4 })], [sx(100), sx(200), sy(100), sy(200)], "mill", { w: 300, h: 300 });
+  add("counterbore next to the seam", [rect(0, 0, 300, 120, "outside", { millingDepth: -10 }), circle(146, 60, 2, "drill", { millingDepth: -10, ops: [{ kind: "cbore", depth: -2, cboreD: 10 }] })], [butt(150)]);
+  add("drill just next to the seam", [rect(0, 0, 300, 120, "outside", { millingDepth: -10 }), circle(146.8, 60, 3, "drill", { millingDepth: -10 }), circle(153.4, 30, 3, "drill", { millingDepth: -10 })], [butt(150)]);
+  add("pocket 0.01 mm over the seam", [rect(0, 0, 300, 120, "outside", { millingDepth: -10 }), rect(100, 50, 150.01, 60, "pocket", { millingDepth: -3 })], [butt(150)]);
+  add("line between the knobs", [rect(0, 0, 400, 200, "outside", { millingDepth: -10 }), poly([[197, 10], [197, 190]], false, "on-line", { millingDepth: -1 })], [sx(200)]);
+  add("hole far from the seam", [rect(0, 0, 300, 120, "outside", { millingDepth: -10 }), rect(30, 30, 60, 60, "inside", { millingDepth: -10 }), circle(250, 60, 10, "inside", { millingDepth: -10 })], [sx(150)]);
+  add("shallow inside contour over the seam", [rect(0, 0, 300, 120, "outside", { millingDepth: -10 }), rect(100, 30, 200, 90, "inside", { millingDepth: -3 })], [butt(150)]);
+  add("pocket only near a piece", [rect(0, 0, 300, 120, "outside", { millingDepth: -10 }), rect(100, 20, 149, 100, "pocket", { millingDepth: -3 }), poly([[100, 110], [200, 110]], false, "on-line", { millingDepth: -1 })], [butt(150)]);
+  add("piece inside an island", [rect(0, 0, 400, 200, "outside", { millingDepth: -10 }), rect(40, 40, 360, 160, "pocket", { millingDepth: -4 }), rect(150, 20, 250, 180, "outside", { millingDepth: -4 })], [butt(190), butt(210)], "mill", { w: 300, h: 250 });
+  add("line running along the seam", [rect(0, 0, 300, 160, "outside", { millingDepth: -10 }), poly([[110, 30], [170, 30], [170, 40], [149, 40], [149, 150]], false, "on-line", { millingDepth: -8 })], [butt(150)]);
+  add("laser: skewed image, image just over the seam, ccw", [rect(0, 0, 300, 150, "outside", { laserLayerId: "cut", cutDir: "ccw" }),
+    img([[120, 10], [180, 15], [180, 35], [120, 30]]), img([[100, 60], [150.1, 60], [150.1, 80], [100, 80]])], [sx(150, { joint: "butt" }, "laser")], "laser");
   add("plasma: outline and a line", [rect(0, 0, 300, 150, "outside"), rect(120, 50, 180, 100, "inside"), poly([[10, 140], [290, 140]], false, "on-line")], [sx(150, {}, "plasma")], "plasma");
 
   const out = JSON.stringify(cases) + "\n";
