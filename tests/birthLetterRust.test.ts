@@ -53,6 +53,9 @@ test("birth letters: pinned result for Rust (birthletter-cases.json.gz)", () => 
   add("L no motifs", L, { motifs: 0 });
   add("two parts tall picture", two, { images: [3] });
   add("A odd numbers", A, { height: 173.3, margin: 3.7, nameRatio: 5.31, nameSize: 19.5, dateRatio: 7.7, dateSize: 5.5, motifs: 3.5, motifSize: 8.3, imageMax: 33 });
+  for (const dateRatio of [7, 8, 9, 10, 11]) add(`A date ratio ${dateRatio}`, A, { dateRatio, dateSize: 7 });
+  for (const dateRatio of [7, 9]) add(`O date ratio ${dateRatio}`, O, { dateRatio, dateSize: 8 });
+  for (const s of [40, 45, 50, 55]) add(`A one big info ${s}`, A, { infos: [{ w: s, h: s * 0.9 }], images: [] });
   add("empty letter", [], {});
   assert.ok(layouts.length >= 20);
   const out = JSON.stringify({ icons, dividers, fits, layouts }) + "\n";

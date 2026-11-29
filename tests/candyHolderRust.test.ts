@@ -52,6 +52,17 @@ test("candy holders: pinned result for Rust (candyholder-cases.json.gz)", () => 
   add("flex short bend", { build: "flex", bandLen: 4 });
   add("flex long bend", { build: "flex", bandLen: 40, size: 120 });
   add("flex thick", { build: "flex", thickness: 6, size: 140 });
+  // near the limits and with text on other shapes (the text decides between the pocket places)
+  add("rect fill loose clearance", { build: "layers", fill: "rect", fillW: 30, fillH: 16, clearance: 1 });
+  add("bar exactly as tall", { build: "layers", bar: true, barH: 30.5 });
+  add("layers nine middle", { build: "layers", depth: 26 });
+  for (const shape of ["heart", "bell", "egg", "star", "tree"] as const) add(`layers ${shape} with text`, { build: "layers", shape, size: 120 }, word);
+  add("layers 2 with text", { build: "layers", count: 2, diameter: 22, size: 140 }, word);
+  add("layers 4 with text", { build: "layers", count: 4, diameter: 18, size: 160, fill: "rect", fillW: 20, fillH: 14 }, word);
+  for (const deco of ["hearts", "dots", "mixed", "flakes"]) add(`layers deco ${deco}`, { build: "layers", deco, size: 130, count: 2, diameter: 20 } as Partial<CandyOptions>);
+  add("flex deco with text", { build: "flex", deco: "hearts", size: 130 } as Partial<CandyOptions>, word);
+  add("flex tiny praline", { build: "flex", diameter: 4 });
+  for (const size of [34, 38, 42, 46, 50]) add(`flex deep floor ${size}`, { build: "flex", fill: "rect", fillW: 15, fillH: 15, depth: 40, size });
   add("odd numbers", { build: "layers", size: 97.3, thickness: 2.7, diameter: 27.7, clearance: 0.37, holeD: 3.3, depth: 7.7 });
   const sizes: { name: string; o: CandyOptions; want: unknown }[] = [];
   for (const [name, more] of [["layers big pralines", { build: "layers", diameter: 60, size: 60 }], ["flex big pralines", { build: "flex", diameter: 60, size: 60 }],

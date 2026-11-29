@@ -41,6 +41,12 @@ test("birdhouses: pinned result for Rust (birdhouse-cases.json.gz)", () => {
   add("nest too small", nest, { w: 20 });
   add("nest hole too wide", nest, { hole: 120 });
   add("nest hole too low", nest, { h: 50, hole: 45 });
+  add("nest thin door", nest, { t: 3, finger: 8, w: 90, d: 90, h: 140, hole: 28, door: true, roofEdge: "scallops" });
+  add("nest thin scallops", nest, { t: 3, finger: 8, w: 90, d: 90, h: 140, hole: 28, roofEdge: "scallops" });
+  add("nest just too low", nest, { h: 40 });
+  add("nest hole just too wide", nest, { hole: 101.5 });
+  add("nest overhang 10", nest, { overhang: 10 });
+  add("nest low vents", nest, { h: 33 });
   add("nest odd numbers", nest, { w: 113.3, d: 97.7, h: 173.1, t: 5.5, finger: 17.7, overhang: 21.3, pitch: 37.5, hole: 34, kerf: 0.13 });
   for (const hanger of HANGERS) add(`ornament hanger ${hanger}`, orn, { hanger });
   for (const entrance of ENTRANCES) add(`ornament entrance ${entrance}`, orn, { entrance });

@@ -43,6 +43,11 @@ test("decoration milling: pinned result for Rust (deco-cases.json.gz)", () => {
   add("inset eats all", [rect(0, 0, 4, 4)], { inset: 3 });
   add("no loops", [], {});
   add("odd numbers", letterO, { kind: "basket", spacing: 1.7, angle: -17.5, inset: 0.37 });
+  add("tiny inset", plate, { inset: 0.0005 });
+  add("lines on the edges", plate, { spacing: 4, inset: 0 });
+  add("cross on the edges", plate, { kind: "cross", spacing: 4, inset: 0 });
+  add("lines very fine on a big plate", [rect(0, 0, 400, 400)], { spacing: 0.08, inset: 0 });
+  add("rays small plate", [rect(0, 0, 10, 10)], { kind: "rays", spacing: 3, inset: 0 });
   const ridges: { name: string; loops: Pt[][]; o: RidgeOpts; want: unknown; heights: number[] }[] = [];
   const addR = (name: string, loops: Pt[][], o: Partial<RidgeOpts>) => {
     const opts: RidgeOpts = { angle: 60, tipDia: 0.2, toolDia: 6, maxDepth: 3, ...o };
@@ -58,6 +63,7 @@ test("decoration milling: pinned result for Rust (deco-cases.json.gz)", () => {
   addR("wide tip", letterO, { tipDia: 3, angle: 30 });
   addR("tall narrow", [rect(0, 0, 3, 120)], {});
   addR("two letters", [...letterL, ...letterO.map(l => l.map(q => ({ x: q.x + 40, y: q.y })))], { angle: 120 });
+  addR("very wide angle", letterO, { angle: 165 });
   addR("no loops", [], {});
   const moulds: { name: string; job: unknown; want: unknown }[] = [];
   const tools = { ball: { type: "ball", diameter: 6 }, end: { type: "endmill", diameter: 6 }, bull: { type: "bullnose", diameter: 8, cornerR: 1.5 }, taper: { type: "taper", diameter: 3.175, angle: 10, tipDia: 1 }, vbit: { type: "vbit", diameter: 12, angle: 90, tipDia: 0.2 } };
