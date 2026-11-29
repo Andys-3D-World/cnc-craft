@@ -56,6 +56,8 @@ test("birth letters: pinned result for Rust (birthletter-cases.json.gz)", () => 
   for (const dateRatio of [7, 8, 9, 10, 11]) add(`A date ratio ${dateRatio}`, A, { dateRatio, dateSize: 7 });
   for (const dateRatio of [7, 9]) add(`O date ratio ${dateRatio}`, O, { dateRatio, dateSize: 8 });
   for (const s of [40, 45, 50, 55]) add(`A one big info ${s}`, A, { infos: [{ w: s, h: s * 0.9 }], images: [] });
+  add("round date only at 70 %", round, { dateRatio: 11.5, dateSize: 10 });
+  add("A big info only at 60 %", A, { infos: [{ w: 62.5, h: 56.25 }], images: [], motifs: 0 });
   add("empty letter", [], {});
   assert.ok(layouts.length >= 20);
   const out = JSON.stringify({ icons, dividers, fits, layouts }) + "\n";
