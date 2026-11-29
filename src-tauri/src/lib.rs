@@ -1458,8 +1458,8 @@ fn soft_limits(text: String, start: softlimits::ScanStart, env: softlimits::Limi
     serde_json::json!({ "ext": ext, "res": res })
 }
 
-/// QR-CODE (qrencode.rs): Text und Fehlerkorrektur. Das Fenster vergleicht die Antwort mit qrcode.ts (qrTool.ts);
-/// eingefügt wird weiter das TypeScript.
+/// QR-CODE (qrencode.rs): Text und Fehlerkorrektur. Der Dialog und die Seriennummern nehmen den Code aus Rust (qrTool.ts);
+/// null = Text zu lang.
 #[tauri::command(async)]
 fn qr_encode(text: String, ecc: String) -> serde_json::Value {
     match qrencode::encode_qr(&text, &ecc) {
@@ -1710,8 +1710,8 @@ fn divider_check(o: slotparts::DividerOptions) -> Result<serde_json::Value, Stri
         .map_err(|_| "divider stopped".to_string())?
 }
 
-/// SCHABLONEN-STEGE (stencilbridge.rs): Konturen und Einstellungen des Fensters. Das Fenster vergleicht Stege und neue
-/// Ausschnitte beim Übernehmen (stencilTool.ts); übernommen wird weiter sein Ergebnis.
+/// SCHABLONEN-STEGE (stencilbridge.rs): Konturen und Einstellungen des Fensters. Vorschau und Übernehmen nehmen Stege und
+/// neue Ausschnitte aus Rust (stencilTool.ts, dialogCalc.ts).
 #[tauri::command(async)]
 fn stencil_check(job: stencilbridge::Job) -> Result<serde_json::Value, String> {
     std::thread::Builder::new()
@@ -1772,13 +1772,17 @@ fn puzzle_check(o: puzzle::PuzzleOptions) -> serde_json::Value {
     puzzle::puzzle(&o)
 }
 
-/// WORTPLÄTTCHEN (wordtiles.rs): Einstellungen, Startwert und das Ergebnis des Fensters (Anordnung und Platten). Rust
-/// rechnet selbst und vergleicht; Antwort null = gleich, sonst die Stelle.
+/// WORTPLÄTTCHEN (wordtiles.rs): Einstellungen und Startwert. Ohne want: Anordnung und Platten (der Dialog nimmt sie,
+/// wordTilesGen.ts; { err } = gescheitert). Mit want (Ergebnis des Fensters): Rust rechnet selbst und vergleicht; Antwort
+/// null = gleich, sonst die Stelle.
 #[tauri::command(async)]
-fn word_tiles_check(job: wordtiles::Job, want: serde_json::Value) -> Result<serde_json::Value, String> {
+fn word_tiles_check(job: wordtiles::Job, want: Option<serde_json::Value>) -> Result<serde_json::Value, String> {
     std::thread::Builder::new()
         .stack_size(64 << 20)
-        .spawn(move || wordtiles::check(&job, &want))
+        .spawn(move || match want {
+            Some(w) => wordtiles::check(&job, &w),
+            None => wordtiles::run(&job).unwrap_or_else(|e| serde_json::json!({ "err": e })),
+        })
         .map_err(|e| e.to_string())?
         .join()
         .map_err(|_| "word tiles stopped".to_string())
@@ -1878,7 +1882,7 @@ fn gcode_lint_check(job: gcodelint::Job) -> serde_json::Value {
     gcodelint::run(&job)
 }
 
-/// BARCODES (barcode.rs): Code 128 und EAN-13. Das Fenster vergleicht die Striche (qrTool.ts); eingefügt wird sein Ergebnis.
+/// BARCODES (barcode.rs): Code 128 und EAN-13. Der Dialog und die Seriennummern nehmen die Striche aus Rust (qrTool.ts).
 #[tauri::command(async)]
 fn barcode_check(job: barcode::Job) -> serde_json::Value {
     barcode::run(&job)
@@ -2107,13 +2111,17 @@ fn birdhouse_check(o: birdhouse::BirdhouseOptions) -> Result<serde_json::Value, 
         .map_err(|_| "birdhouse stopped".to_string())?
 }
 
-/// PRALINEN-HALTER (candyholder.rs): Einstellungen, fertig gelesener Text und das Ergebnis des Fensters. Rust rechnet
-/// selbst und vergleicht; Antwort null = gleich, sonst die Stelle. Eingefügt wird weiter das Ergebnis des Fensters.
+/// PRALINEN-HALTER (candyholder.rs): Einstellungen und fertig gelesener Text. Ohne want: das Ergebnis (der Dialog zeigt
+/// und fügt es ein, candyHolderGen.ts; { err } = gescheitert). Mit want (Ergebnis des Fensters): Rust rechnet selbst und
+/// vergleicht; Antwort null = gleich, sonst die Stelle.
 #[tauri::command(async)]
-fn candy_holder_check(job: candyholder::Job, want: serde_json::Value) -> Result<serde_json::Value, String> {
+fn candy_holder_check(job: candyholder::Job, want: Option<serde_json::Value>) -> Result<serde_json::Value, String> {
     std::thread::Builder::new()
         .stack_size(64 << 20)
-        .spawn(move || candyholder::check(&job, &want))
+        .spawn(move || match want {
+            Some(w) => candyholder::check(&job, &w),
+            None => candyholder::candy_holder(&job.o, &job.text).unwrap_or_else(|e| serde_json::json!({ "err": e })),
+        })
         .map_err(|e| e.to_string())?
         .join()
         .map_err(|_| "candy holder stopped".to_string())

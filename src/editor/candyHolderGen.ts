@@ -21,7 +21,7 @@ import { themeList, type Theme } from "../themes";
 import { themeSelectHtml, fillSelect } from "./themePicker";
 import type { OrnamentText } from "../ornament";
 import { candyHolder, candySettings, suggestSize, CANDY_BUILDS, CANDY_HANGERS, CANDY_INNERS, CANDY_MAX_COUNT, type CandyPart, type CandyResult, type CandySettings } from "../candyHolder";
-import { checkImport, importInApp } from "../importers/importRust";
+import { hasNull, readInRust } from "../importers/importRust";
 
 const KEY = "cnc_craft_candy_holder";
 
@@ -195,7 +195,7 @@ export function openCandyHolderDialog(log: (s: string) => void, done: () => void
   };
   const show = (cls: string, on: boolean) => ov.querySelectorAll<HTMLElement>(cls).forEach(el => { el.style.display = on ? "" : "none"; });
 
-  let last: CandyResult | null = null, lastJob: { o: CandySettings; text: OrnamentText } | null = null, run = 0, timer = 0;
+  let last: CandyResult | null = null, run = 0, timer = 0;
   const update = async () => {
     const o = read(), my = ++run;
     const flex = o.build === "flex";
@@ -211,8 +211,12 @@ export function openCandyHolderDialog(log: (s: string) => void, done: () => void
     show(".ch-only-text", !!(o.text + o.line2).trim());
     const text = await traceText(o);
     if (my !== run) return; // inzwischen neu eingegeben
-    const r = candyHolder(o, text);
-    last = r; lastJob = { o, text };
+    // in der App rechnet Rust den Halter (candyholder.rs), sonst candyHolder.ts; die Schrift liest das Fenster.
+    // layout.textBox ist ohne Text null – sonst darf nichts null sein
+    const r = await readInRust<CandyResult>("candy_holder_check", { job: { o, text } }, () => candyHolder(o, text),
+      { usable: x => !hasNull({ ...x, layout: { ...x.layout, textBox: 0 } }) });
+    if (my !== run) return;
+    last = r;
     $<HTMLElement>("ch-svg").innerHTML = flex ? previewFlexSvg(r) : previewSvg(r);
     $<HTMLElement>("ch-info").textContent = flex
       ? (r.flex ? t("ch.flex.info", { n: r.parts.length, w: r.flex.width.toFixed(0), l: r.flex.length.toFixed(0), f: r.flex.floor.toFixed(1), h: r.flex.height.toFixed(0) }) : "")
@@ -242,8 +246,6 @@ export function openCandyHolderDialog(log: (s: string) => void, done: () => void
     await update();
     const r = last;
     if (!r || !r.ok) return;
-    // Rust baut denselben Halter im Hintergrund nach und vergleicht (candyholder.rs); eingefügt wird dieses Ergebnis
-    if (importInApp() && lastJob) checkImport("candy_holder_check", { job: structuredClone(lastJob), want: structuredClone(r) }, null);
     const o = read();
     saveSettings(KEY, o);
     close();

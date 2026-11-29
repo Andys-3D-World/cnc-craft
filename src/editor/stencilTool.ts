@@ -12,7 +12,7 @@ import { livePreview } from "./livePreview";
 import { createPolyline, MM_TO_PIXEL, shapeToPaths, Pt } from "../shapeTransform";
 import { openToolPanel, rowCss, checkCss, ToolPanel } from "../ui/toolPanel";
 import { bridgeIslands, findIslands, guessOuterIsPart, type XY } from "../stencilBridge";
-import { checkImport, importInApp } from "../importers/importRust";
+import { dialogCalc } from "../dialogCalc";
 import { t } from "../i18n/i18n";
 
 const KEY = "cnc_craft_stencil";
@@ -39,11 +39,26 @@ export function openStencilDialog(log: (s: string) => void, redraw: () => void, 
     width: Math.max(0.1, p.num("#stb-width", 2)), count: Math.max(1, Math.min(4, Math.round(p.num("#stb-count", 1)))),
     auto: p.check("#stb-auto"), angle: p.num("#stb-angle", 90), outerIsPart: p.$<HTMLSelectElement>("#stb-outer").value === "part"
   });
-  const calc = (p: ToolPanel) => {
-    const v = read(p);
-    const bo = { width: v.width, count: v.count, angle: v.auto ? null : v.angle, outerIsPart: v.outerIsPart };
-    return { v, bo, res: bridgeIslands(loops, bo) };
+  const boOf = (v: ReturnType<typeof read>) => ({ width: v.width, count: v.count, angle: v.auto ? null : v.angle, outerIsPart: v.outerIsPart });
+  type Bo = ReturnType<typeof boOf>;
+  type Res = ReturnType<typeof bridgeIslands>;
+  let panel: ToolPanel | null = null, panelClosed = false;
+  const showRes = (res: Res, bo: Bo) => {
+    const p = panel;
+    if (!p || panelClosed) return;
+    const islands = findIslands(loops, bo.outerIsPart);
+    livePreview.paths = res.cutouts.flatMap(c => c.rings.map(r => ({ pts: px(r), closed: true })));
+    livePreview.ghost = res.bridges.map(b => ({ pts: px(b), closed: true }));
+    // Punkt auf jedem Mittelstück, das herausfallen würde
+    livePreview.dots = islands.map(i => { const l = loops[i.loop]; return { x: l.reduce((s, q) => s + q[0], 0) / l.length * MM_TO_PIXEL, y: l.reduce((s, q) => s + q[1], 0) / l.length * MM_TO_PIXEL }; });
+    if (!islands.length) p.info(t("stb.none"));
+    else if (res.loose) p.info(t("stb.infoLoose", { n: islands.length, loose: res.loose }), true);
+    else p.info(t("stb.info", { n: islands.length, b: res.bridges.length }));
+    redraw();
   };
+  // in der App rechnet Rust die Stege (stencilbridge.rs), sonst stencilBridge.ts
+  const calc = dialogCalc<Bo, Res>("stencil_check", bo => ({ job: { loops, o: bo } }), bo => bridgeIslands(loops, bo), showRes);
+  let applying = false;
 
   openToolPanel({
     id: "stencil-panel", ico: "stencilBridge", title: t("stb.title"), ok: "✔ " + t("stb.run"), redraw,
@@ -57,22 +72,21 @@ export function openStencilDialog(log: (s: string) => void, redraw: () => void, 
       <label style="${checkCss}"><input id="stb-auto" type="checkbox" ${o.auto ? "checked" : ""}> ${t("stb.auto")}</label>
       <label style="${rowCss}">${t("stb.angle")}<input id="stb-angle" type="number" value="${Number(o.angle) || 0}" step="15" style="width:90px;"></label>`,
     onChange: p => {
+      panel = p;
       p.$("#stb-angle").disabled = p.check("#stb-auto");
-      const { v, res } = calc(p);
-      const islands = findIslands(loops, v.outerIsPart);
-      livePreview.paths = res.cutouts.flatMap(c => c.rings.map(r => ({ pts: px(r), closed: true })));
-      livePreview.ghost = res.bridges.map(b => ({ pts: px(b), closed: true }));
-      // Punkt auf jedem Mittelstück, das herausfallen würde
-      livePreview.dots = islands.map(i => { const l = loops[i.loop]; return { x: l.reduce((s, q) => s + q[0], 0) / l.length * MM_TO_PIXEL, y: l.reduce((s, q) => s + q[1], 0) / l.length * MM_TO_PIXEL }; });
-      if (!islands.length) p.info(t("stb.none"));
-      else if (res.loose) p.info(t("stb.infoLoose", { n: islands.length, loose: res.loose }), true);
-      else p.info(t("stb.info", { n: islands.length, b: res.bridges.length }));
+      calc.request(boOf(read(p)));
     },
-    onOk: p => {
-      const { v, bo, res } = calc(p);
-      if (!res.cutouts.length) return false;
-      // Rust rechnet die Stege im Hintergrund nach (stencilbridge.rs); übernommen wird, was hier gerechnet wurde
-      if (importInApp()) checkImport("stencil_check", { job: { loops, o: bo } }, structuredClone(res));
+    onClose: () => { panelClosed = true; calc.close(); },
+    onOk: async p => {
+      if (applying) return false;
+      const v = read(p);
+      calc.request(boOf(v));
+      applying = true;
+      const got = await calc.settle().finally(() => { applying = false; });
+      // inzwischen abgebrochen: nichts ändern
+      if (panelClosed) return;
+      if (!got || !got.r.cutouts.length) return false;
+      const res = got.r;
       try { localStorage.setItem(KEY, JSON.stringify({ width: v.width, count: v.count, auto: v.auto, angle: v.angle })); } catch { /* egal */ }
       const gone = new Set<string>(), made: any[] = [];
       for (const c of res.cutouts) {

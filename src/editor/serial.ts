@@ -117,7 +117,7 @@ async function makeCopies(sel: any[], o: SerialOptions, csv: Csv | null, n: numb
     for (const m of u.qrs) {
       const qb = groupBounds(m)!;
       const d: QrData = { ...m[0].qrData, text: fillIn(m[0].qrData.text, vars) };
-      const shapes = qrShapes(d, qb.minX, qb.minY, { ...keepProps(m[0]), groupId: gid(m[0].groupId) });
+      const shapes = await qrShapes(d, qb.minX, qb.minY, { ...keepProps(m[0]), groupId: gid(m[0].groupId) });
       if (!shapes) throw new Error(t("qr.tooLong"));
       made.push(...shapes);
     }

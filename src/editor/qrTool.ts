@@ -10,10 +10,11 @@ import { icon } from "../ui/icons";
 import { matchDefaults } from "./genRun";
 import { app } from "./editorState";
 import { createPolyline, groupBounds, newId, MM_TO_PIXEL } from "../shapeTransform";
-import { encodeQr, qrOutlines, QrEcc } from "./qrcode";
+import { encodeQr, qrOutlines, QrEcc, type QrCode } from "./qrcode";
 import { code128, ean13, type Bars } from "./barcode";
 import { t } from "../i18n/i18n";
-import { checkImport, importInApp } from "../importers/importRust";
+import { readInRust } from "../importers/importRust";
+import { dialogCalc } from "../dialogCalc";
 
 export type CodeKind = "qr" | "code128" | "ean13";
 const KINDS: CodeKind[] = ["qr", "code128", "ean13"];
@@ -37,13 +38,28 @@ function load(): QrData {
   try { return clean(JSON.parse(localStorage.getItem(KEY) || "{}")); } catch { return { ...DEF }; }
 }
 
-/** Formen des QR-Codes, linke untere Ecke bei (x0, y0) in Welt-Pixeln. null = Text zu lang. */
-export function qrShapes(d: QrData, x0: number, y0: number, extra: Record<string, any> = {}): any[] | null {
+/** fertiger Code: Striche (Code 128, EAN-13) oder QR-Code mit Umrissen; null = Text passt nicht */
+type Code = Bars | (QrCode & { outlines: { x: number; y: number }[][] }) | null;
+const isBars = (d: QrData) => d.kind === "code128" || d.kind === "ean13";
+
+/** Code ausrechnen im Fenster – wie barcode.rs bzw. qrencode.rs */
+function codeOf(d: QrData): Code {
+  if (isBars(d)) return barsOf(d);
+  const qr = encodeQr(d.text, d.ecc);
+  return qr ? { ...qr, outlines: qrOutlines(qr.modules) } : null;
+}
+const codeCmd = (d: QrData) => (isBars(d) ? "barcode_check" : "qr_encode");
+const codeArgs = (d: QrData) => (isBars(d) ? { job: { kind: d.kind, text: d.text } } : { text: d.text, ecc: d.ecc });
+
+/** Formen des QR-Codes, linke untere Ecke bei (x0, y0) in Welt-Pixeln. null = Text zu lang. In der App rechnet Rust den Code. */
+export async function qrShapes(d: QrData, x0: number, y0: number, extra: Record<string, any> = {}): Promise<any[] | null> {
+  return codeShapes(d, await readInRust<Code>(codeCmd(d), codeArgs(d), () => codeOf(d)), x0, y0, extra);
+}
+
+function codeShapes(d: QrData, code: Code, x0: number, y0: number, extra: Record<string, any>): any[] | null {
   const groupId = extra.groupId || "qr-" + newId();
-  if (d.kind === "code128" || d.kind === "ean13") {
-    const b = barsOf(d);
-    // the same in Rust (barcode.rs), in the background; what is inserted stays the TypeScript result
-    if (importInApp()) checkImport("barcode_check", { job: { kind: d.kind, text: d.text } }, b ? JSON.parse(JSON.stringify(b)) : null);
+  if (isBars(d)) {
+    const b = code as Bars | null;
     if (!b) return null;
     const m = (d.size / b.width) * MM_TO_PIXEL, h = Math.max(1, d.height || DEF.height) * MM_TO_PIXEL;
     return b.bars.map(k => createPolyline(
@@ -51,10 +67,8 @@ export function qrShapes(d: QrData, x0: number, y0: number, extra: Record<string
       { ...extra, groupId, qrData: { ...d }, source: "Barcode" }
     ));
   }
-  const qr = encodeQr(d.text, d.ecc);
-  const loops = qr ? qrOutlines(qr.modules) : null;
-  // the same in Rust (qrencode.rs), in the background; what is inserted stays the TypeScript result
-  if (importInApp()) checkImport("qr_encode", { text: d.text, ecc: d.ecc }, qr ? { ...qr, outlines: loops } : null);
+  const qr = code as Exclude<Code, Bars>;
+  const loops = qr ? qr.outlines : null;
   if (!qr || !loops) return null;
   const mod = (d.size / qr.size) * MM_TO_PIXEL;
   return loops.map(loop => createPolyline(
@@ -112,15 +126,23 @@ export function openQrDialog(log: (s: string) => void, done: () => void, edit?: 
     kind: $<HTMLSelectElement>("qr-kind").value as CodeKind,
     height: Math.max(3, parseFloat($("qr-height").value) || DEF.height)
   });
+  // in der App rechnet Rust den Code (barcode.rs, qrencode.rs), sonst barcode.ts / qrcode.ts
+  const calc = dialogCalc<QrData, Code>(codeCmd, codeArgs, codeOf, (c, d) => showResult(c, d));
   const preview = () => {
     const d = read(), bar = d.kind !== "qr";
-    const svg = $<HTMLElement>("qr-svg") as unknown as SVGSVGElement;
     $<HTMLElement>("qr-height-row").style.display = bar ? "" : "none";
     $<HTMLElement>("qr-ecc-row").style.display = bar ? "none" : "";
     $<HTMLElement>("qr-size-label").textContent = t(bar ? "qr.width" : "qr.size");
     $<HTMLElement>("qr-hint").textContent = t(bar ? "qr.barHint" : "qr.hint");
+    // ohne Text kein QR-Code (die Vorschau zeigt nichts)
+    if (!bar && !d.text) { calc.drop(); showResult(null, d); return; }
+    calc.request(d);
+  };
+  const showResult = (code: Code, d: QrData) => {
+    const bar = d.kind !== "qr";
+    const svg = $<HTMLElement>("qr-svg") as unknown as SVGSVGElement;
     if (bar) {
-      const b = barsOf(d);
+      const b = code as Bars | null;
       $<HTMLButtonElement>("qr-ok").disabled = !b;
       const h = b ? (d.height / d.size) * b.width : 0;
       svg.setAttribute("viewBox", b ? `-10 -10 ${b.width + 20} ${h + 20}` : "0 0 10 10");
@@ -130,7 +152,7 @@ export function openQrDialog(log: (s: string) => void, done: () => void, edit?: 
       $<HTMLElement>("qr-warn").textContent = b && mm < 0.25 ? t("qr.barSmall") : "";
       return;
     }
-    const qr = d.text ? encodeQr(d.text, d.ecc) : null;
+    const qr = code as Exclude<Code, Bars>;
     $<HTMLButtonElement>("qr-ok").disabled = !qr;
     if (!qr) {
       svg.innerHTML = "";
@@ -139,7 +161,7 @@ export function openQrDialog(log: (s: string) => void, done: () => void, edit?: 
       return;
     }
     svg.setAttribute("viewBox", `-4 -4 ${qr.size + 8} ${qr.size + 8}`);
-    const path = qrOutlines(qr.modules).map(l => l.map((q, i) => `${i ? "L" : "M"}${q.x},${q.y}`).join("") + "Z").join("");
+    const path = qr.outlines.map(l => l.map((q, i) => `${i ? "L" : "M"}${q.x},${q.y}`).join("") + "Z").join("");
     svg.innerHTML = `<path d="${path}" fill="#000" fill-rule="evenodd"/>`;
     const mm = d.size / qr.size;
     $<HTMLElement>("qr-info").textContent = t("qr.info", { v: qr.version, n: qr.size, mm: mm.toFixed(2) });
@@ -147,17 +169,24 @@ export function openQrDialog(log: (s: string) => void, done: () => void, edit?: 
   };
   ov.querySelectorAll("input, select, textarea").forEach(i => i.addEventListener("input", preview));
   preview();
-  const close = () => ov.remove();
+  const close = () => { calc.close(); ov.remove(); };
   ov.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") close(); });
   ov.addEventListener("mousedown", e => { if (e.target === ov) close(); });
   $<HTMLElement>("qr-cancel").onclick = close;
-  $<HTMLElement>("qr-ok").onclick = () => {
-    const d = read();
+  let inserting = false;
+  $<HTMLElement>("qr-ok").onclick = async () => {
+    if (inserting) return;
+    preview();
+    inserting = true;
+    const got = await calc.settle().finally(() => { inserting = false; });
+    if (!got || !ov.isConnected) return;
+    const d = got.o;
+    if (d.kind === "qr" && !d.text) return;
     const b = members.length ? groupBounds(members) : null;
     // Ebene/Werkzeug des alten Codes behalten
     const keep: Record<string, any> = {};
     if (members[0]) for (const k of ["laserLayerId", "toolId", "plasmaCutId", "millingDepth"]) if (members[0][k] !== undefined) keep[k] = members[0][k];
-    const made = qrShapes(d, b ? b.minX : 10 * MM_TO_PIXEL, b ? b.minY : 10 * MM_TO_PIXEL, { ...keep, ...(members[0] ? { groupId: members[0].groupId } : {}) });
+    const made = codeShapes(d, got.r, b ? b.minX : 10 * MM_TO_PIXEL, b ? b.minY : 10 * MM_TO_PIXEL, { ...keep, ...(members[0] ? { groupId: members[0].groupId } : {}) });
     if (!made) return;
     try { localStorage.setItem(KEY, JSON.stringify(d)); } catch { /* egal */ }
     close();

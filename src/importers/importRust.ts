@@ -41,25 +41,32 @@ export function hasNull(v: unknown): boolean {
   return false;
 }
 
-/**
- * NUR RUST: In der App liest Rust die Datei, und sein Ergebnis wird genommen – das TypeScript rechnet nicht mehr mit
- * (dass beide gleich lesen, zeigen die Zwillings-Tests: tests/import*Rust.test.ts und `cargo test import`).
- * Das Fenster liest selbst (ts), wenn es Rust nicht gibt (Vorschau im Browser, Tests), Rust einen Fehler meldet oder in
- * der Antwort eine Zahl fehlt (null – das TypeScript hat dort NaN oder ±Unendlich, und so soll es weitergehen).
- */
+/** Antwort { err: "…" } – so melden manche Rust-Befehle, dass die Rechnung gescheitert ist (dort wirft das TypeScript) */
+export const isErr = (r: unknown) => !!r && typeof r === "object" && !Array.isArray(r) && Object.keys(r).length === 1 && "err" in r;
+
 /** Befehle, die beim Entwickeln schon „in Rust“ gemeldet haben (je Befehl einmal – Dialoge fragen bei jeder Änderung) */
 const told = new Set<string>();
 
-export async function readInRust<T>(cmd: string, args: Record<string, unknown> | Uint8Array, ts: () => T | Promise<T>, headers?: Record<string, string>): Promise<T> {
+/**
+ * NUR RUST: In der App rechnet bzw. liest Rust, und sein Ergebnis wird genommen – das TypeScript rechnet nicht mehr mit
+ * (dass beide gleich rechnen, zeigen die Zwillings-Tests: tests/*Rust.test.ts und `cargo test`).
+ * Das Fenster rechnet selbst (ts), wenn es Rust nicht gibt (Vorschau im Browser, Tests), Rust einen Fehler meldet
+ * (auch als { err }), gar nicht antwortet (null) oder in der Antwort eine Zahl fehlt (null – das TypeScript hat dort NaN
+ * oder ±Unendlich, und so soll es weitergehen). usable ersetzt die Suche nach null, wo null gewollt sein kann.
+ */
+export async function readInRust<T>(cmd: string, args: Record<string, unknown> | Uint8Array, ts: () => T | Promise<T>,
+  opts: { headers?: Record<string, string>; usable?: (r: T) => boolean } = {}): Promise<T> {
   if (!IN_TAURI) return ts();
   const { invoke } = await import("@tauri-apps/api/core");
   const dev = !!(import.meta as any).env?.DEV;
   const log = (text: string) => { if (dev) void invoke("dev_log", { text: `${cmd}: ${text}` }).catch(() => {}); };
   const t0 = performance.now();
   let rust: T;
-  try { rust = await invoke<T>(cmd, args, headers ? { headers } : undefined); }
-  catch (e) { console.warn(`import ${cmd} failed in Rust, the window reads it:`, e); log(`failed in Rust (${String(e)}), the TypeScript reads it`); return ts(); }
-  if (hasNull(rust)) { log("a number is missing in Rust's answer (no number in the file), the TypeScript reads it"); return ts(); }
+  try { rust = await invoke<T>(cmd, args, opts.headers ? { headers: opts.headers } : undefined); }
+  catch (e) { console.warn(`${cmd} failed in Rust, the window does it:`, e); log(`failed in Rust (${String(e)}), the TypeScript does it`); return ts(); }
+  // gar keine Antwort (null): bei manchen Befehlen gewollt (z. B. Text zu lang für einen QR-Code) – das Fenster sagt, was es heißt
+  if (rust === null || isErr(rust)) return ts();
+  if (opts.usable ? !opts.usable(rust) : hasNull(rust)) { log("a number is missing in Rust's answer, the TypeScript does it"); return ts(); }
   if (!told.has(cmd)) { told.add(cmd); log(`done in Rust (${Math.round(performance.now() - t0)} ms), the TypeScript did not run`); }
   return rust;
 }

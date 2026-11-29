@@ -14,7 +14,7 @@ import { traceTextWithFont } from "./textTool";
 import { createFontPicker } from "./fontPicker";
 import { getLayers } from "../laserLayers";
 import { t } from "../i18n/i18n";
-import { checkImport, importInApp } from "../importers/importRust";
+import { readInRust } from "../importers/importRust";
 import { bounds, union, type ScoreLine, type XY } from "../nameConnect";
 import { fitText, motif, type OrnamentText } from "../ornament";
 import { parseWords, bestLayout, layoutWords, roomAspect, wordTileOrnament, tileOutline, POINTS, HEART,
@@ -66,10 +66,19 @@ interface Built {
   foot: OrnamentText;          // Familienname + Jahr
 }
 
-async function build(o: Opts, seed: number): Promise<Built> {
+/** Anordnung und Platten wie run() in wordtiles.rs – die Zellen als Liste [x, y, Zeichen] */
+type Wire = { r: ReturnType<typeof wordTileOrnament>; lay: Omit<TileLayout, "cells"> & { cells: [number, number, string][] } };
+function tilesInWindow(o: Opts, seed: number): Wire {
   const words = parseWords(o.words), aspect = roomAspect(o);
   const lay = seed ? layoutWords(words, seed, aspect) : bestLayout(words, aspect);
   const r = wordTileOrnament(o, lay);
+  return { r, lay: { ...lay, cells: [...lay.cells].map(([k, ch]) => [...k.split(",").map(Number), ch] as [number, number, string]) } };
+}
+
+async function build(o: Opts, seed: number): Promise<Built> {
+  // in der App rechnet Rust Anordnung und Platten (wordtiles.rs), sonst wordTiles.ts; die Schrift liest das Fenster
+  const w = await readInRust<Wire>("word_tiles_check", { job: { o, seed } }, () => tilesInWindow(o, seed));
+  const r = w.r, lay: TileLayout = { ...w.lay, cells: new Map(w.lay.cells.map(([x, y, ch]) => [`${x},${y}`, ch])) };
   const table = o.points === "none" ? null : POINTS[o.points];
   const tileMarks: OrnamentText[] = [];
   for (const tl of r.tiles) {
@@ -205,12 +214,6 @@ export function openWordTilesDialog(log: (s: string) => void, done: () => void) 
     if (!last || !last.bt.r.tiles.length) return;
     saveSettings(KEY, { ...last.o, seed });
     close();
-    // Rust rechnet Anordnung und Platten im Hintergrund nach und vergleicht (wordtiles.rs; Antwort null = gleich)
-    if (importInApp()) {
-      const { r, lay } = last.bt;
-      const want = { r, lay: { cells: [...lay.cells].map(([k, ch]) => [...k.split(",").map(Number), ch]), placed: lay.placed, unplaced: lay.unplaced, x0: lay.x0, y0: lay.y0, x1: lay.x1, y1: lay.y1 } };
-      checkImport("word_tiles_check", { job: { o: structuredClone(last.o), seed }, want: structuredClone(want) }, null);
-    }
     const n = place(last.bt, last.o);
     log(t(last.o.separate ? "wt.done" : "wt.doneEng", { n }));
     done();
