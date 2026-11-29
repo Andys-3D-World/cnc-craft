@@ -91,6 +91,7 @@ mod nodegraph;
 mod singleline;
 mod places;
 mod fusiontools;
+mod halinfo;
 mod elfimg;
 mod flash;
 mod fonts;
@@ -1924,6 +1925,13 @@ fn fusion_tools_check(job: fusiontools::Job) -> serde_json::Value {
     fusiontools::run(&job)
 }
 
+/// grblHAL-EINSTELLUNGEN (halinfo.rs): dieselben Antwortzeilen von $EG/$ES/$ESG lesen wie grblhalInfo.ts. Das Fenster
+/// vergleicht; benutzt wird, was das Fenster gelesen hat.
+#[tauri::command(async)]
+fn hal_info_check(job: halinfo::Job) -> serde_json::Value {
+    halinfo::run(&job)
+}
+
 /// FUGEN AUSLEGEN (seamsplit.rs): das Teil (mm), die Fugen, Fräser-Ø bzw. Schnittspalt, Art und Verschiebung der Kante wie
 /// beim Teilen im Fenster. Das Fenster vergleicht die Fugen und ihre Meldungen (splitJob.ts); erzeugt werden weiter seine Stücke.
 #[tauri::command(async)]
@@ -2339,6 +2347,7 @@ pub fn run() {
             single_line_check,
             places_check,
             fusion_tools_check,
+            hal_info_check,
             stock_mark_check,
             free_spot_check,
             lathe_generate,

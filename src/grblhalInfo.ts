@@ -69,6 +69,7 @@ export function swapHal(from: string | undefined, to: string) {
 
 export function resetHal() {
   pending = null;
+  record = null;
   hal.loaded = false;
   hal.settings.clear();
   hal.groups.clear();
@@ -76,10 +77,25 @@ export function resetHal() {
 
 const MAX_SETTINGS = 2000; // Schutz vor endlosen Antworten
 
+/** Mitschrift für den Vergleich mit Rust (halinfoRust.ts): jede Zeile mit dem, was parseHalLine geantwortet hat */
+let record: [string, boolean][] | null = null;
+const MAX_RECORD = 20000;
+export function startHalRecord() { record = []; }
+export function takeHalRecord(): [string, boolean][] | null { const r = record; record = null; return r; }
+
 /**
  * Antwortzeile von $EG / $ES / $ESG einlesen. true = war eine solche Zeile (nicht in der Konsole zeigen)
  */
 export function parseHalLine(raw: string): boolean {
+  const r = parseLine(raw);
+  if (record) {
+    if (record.length < MAX_RECORD) record.push([raw, r]);
+    else record = null; // zu lang: kein Vergleich
+  }
+  return r;
+}
+
+function parseLine(raw: string): boolean {
   const line = raw.trim();
   // Fortsetzung einer mehrzeiligen Beschreibung: bis eine Zeile mit "," bzw. " endet
   if (pending && !/^\[|^"\d+","/.test(line)) {

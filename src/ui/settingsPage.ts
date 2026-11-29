@@ -14,7 +14,8 @@ import { save, open } from "@tauri-apps/plugin-dialog";
 import { writeFile, readTextFile } from "@tauri-apps/plugin-fs";
 import { t, T, tip } from "../i18n/i18n";
 import { machine, MACHINE_EVENT, sendAndWait, send, errorText, canCommand, fmtBuildDate, activeMachineId } from "../machine";
-import { hal, resetHal, flushHal, swapHal, HalSetting } from "../grblhalInfo";
+import { hal, resetHal, flushHal, swapHal, startHalRecord, takeHalRecord, HalSetting } from "../grblhalInfo";
+import { checkHalInfo } from "../halinfoRust";
 
 type Kind = "int" | "float" | "bool" | "mask" | "enum" | "text" | "bits" | "radio" | "password";
 interface Def { n: number; kind: Kind; unit?: string; group: string; opts?: number[] }
@@ -355,11 +356,13 @@ function halSectionsHtml(keys: string[]): string {
 /** grblHAL nach seinen Einstellungen fragen (Gruppen, Arten, Beschreibungen) */
 async function loadHalDetails() {
   resetHal();
+  startHalRecord();
   for (const cmd of ["$EG", "$ES", "$ESG"]) {
     const r = await sendAndWait(cmd, 10000, true);
     if (!r.ok && cmd === "$ES" && hal.settings.size === 0) break; // ältere grblHAL-Version ohne $ES
   }
   flushHal();
+  checkHalInfo(takeHalRecord()); // Rust liest dieselben Zeilen (nur Vergleich)
   hal.loaded = hal.settings.size > 0;
   log(hal.loaded ? t("sp.hal.loaded", { n: hal.settings.size }) : t("sp.hal.failed"));
 }
