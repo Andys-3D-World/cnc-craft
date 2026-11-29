@@ -57,6 +57,8 @@ test("single-line font: pinned result for Rust (singleline-cases.json.gz)", asyn
   await add("italic", { text: "Italic 123", italic: true });
   await add("letter spacing", { text: "Spaced", letterSpacing: 2 });
   await add("negative letter spacing", { text: "Tight", letterSpacing: -1.5 });
+  await add("spaces with letter spacing", { text: "a b  c", letterSpacing: 2 });
+  await add("centred with letter spacing", { text: "Top\nlong line", align: "center", letterSpacing: 1.2 });
   await add("small", { text: "small text", heightMm: 2.5 });
   await add("large", { text: "XL", heightMm: 300 });
   await add("accents and signs", { text: "Äöüß ÆØÅ ñ ç € & % ? ! @ # ( ) [ ] { } / \\ \" ' < >" });
