@@ -12,6 +12,7 @@
  */
 import { placeAtCorner, splitDrawing, splitFingerprint, splitJobForRust, splitSummary, type SplitKind, type SplitOptions, type SplitResult, type SplitSetup } from "./seamSplit";
 import { beamFingerprint, laserSplitOptions, plasmaSplitOptions } from "./splitBeam";
+import { checkBeams } from "./splitBeamRust";
 import { cropImage } from "./raster/imageShape";
 import { activeTool, cutDiameter, getTool, getTools, CONE_TYPES } from "./toolLibrary";
 import { bedSizeMm } from "./editor/editorState";
@@ -66,7 +67,9 @@ export function splitBlocked(): string | null {
 }
 
 export function computeSplit(shapes: any[], setup: SplitSetup): SplitResult {
-  return splitDrawing(shapes, setup, splitOptions(shapes, setup));
+  const r = splitDrawing(shapes, setup, splitOptions(shapes, setup));
+  checkBeams(splitKind(), shapes, setup); // Rust rechnet die Laser-/Plasma-Werte nach (Vergleich, höchstens alle 2 s)
+  return r;
 }
 
 /**

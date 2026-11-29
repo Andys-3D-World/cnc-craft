@@ -104,6 +104,7 @@ mod cameraoffset;
 mod jogrules;
 mod rules;
 mod nest;
+mod splitbeam;
 mod elfimg;
 mod flash;
 mod fonts;
@@ -2034,6 +2035,13 @@ fn nest_check(job: nest::Job) -> serde_json::Value {
     nest::run(&job)
 }
 
+/// TEILEN FÜR LASER UND PLASMA (splitbeam.rs): Schneid-Ebenen, Werte je Form und Fingerabdruck wie splitBeam.ts.
+/// Nur Vergleich (splitBeamRust.ts).
+#[tauri::command(async)]
+fn split_beam_check(job: splitbeam::Job) -> serde_json::Value {
+    splitbeam::run(&job)
+}
+
 /// FUGEN AUSLEGEN (seamsplit.rs): das Teil (mm), die Fugen, Fräser-Ø bzw. Schnittspalt, Art und Verschiebung der Kante wie
 /// beim Teilen im Fenster. Das Fenster vergleicht die Fugen und ihre Meldungen (splitJob.ts); erzeugt werden weiter seine Stücke.
 #[tauri::command(async)]
@@ -2463,6 +2471,7 @@ pub fn run() {
             jog_rules_check,
             rules_check,
             nest_check,
+            split_beam_check,
             stock_mark_check,
             free_spot_check,
             lathe_generate,
