@@ -121,6 +121,7 @@ mod serial;
 mod shapes;
 mod simcarve;
 mod snapgeom;
+mod stockgrid;
 mod store;
 mod testcard;
 mod update;
@@ -1746,6 +1747,25 @@ fn shadow_box_check(job: shadowbox::Job, want: serde_json::Value) -> Result<serd
         .map_err(|_| "shadow box stopped".to_string())
 }
 
+/// MATERIAL-PLATTE (stockgrid.rs): Raster vorher, G-Code, Schnittbreite wie beim Markieren im Fenster. Das Fenster
+/// vergleicht das Raster danach (stock.ts); gespeichert wird weiter seins.
+#[tauri::command(async)]
+fn stock_mark_check(job: stockgrid::MarkJob) -> Result<serde_json::Value, String> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || stockgrid::mark(&job))
+        .map_err(|e| e.to_string())?
+        .join()
+        .map_err(|_| "plate mark stopped".to_string())
+}
+
+/// FREIE STELLE AUF DER PLATTE (stockgrid.rs): Raster, Auswahl und andere Formen mit ihrem Rand. Das Fenster vergleicht
+/// die Verschiebung (stock.ts); verschoben wird weiter nach seinem Ergebnis.
+#[tauri::command(async)]
+fn free_spot_check(job: stockgrid::SpotJob) -> serde_json::Value {
+    stockgrid::spot(&job)
+}
+
 /// DOGBONES (editops.rs): dieselben Formen und Einstellungen wie im Fenster. Das Fenster vergleicht Pfade, Kreise und
 /// Zählungen (editor/dogbone.ts); übernommen wird weiter sein Ergebnis.
 #[tauri::command(async)]
@@ -2157,6 +2177,8 @@ pub fn run() {
             seam_layout_check,
             dogbone_check,
             thickness_check,
+            stock_mark_check,
+            free_spot_check,
             lathe_generate,
             gamepad_read,
             list_ports,

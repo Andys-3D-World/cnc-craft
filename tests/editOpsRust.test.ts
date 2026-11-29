@@ -47,6 +47,15 @@ test("dogbones and thickness: pinned result for Rust (editops-cases.json.gz)", (
   addB("split edges", [poly([[0, 0], [20, 0], [40, 0], [40, 20], [40, 30], [0, 30], [0, 29.999]], "inside")]);
   addB("curves dropped", [poly([[0, 0], [50, 0], [50, 30], [0, 30]], "inside", true, { bez: [{ x: 0, y: 0 }] })]);
   addB("odd numbers", box(), { radius: 1.27, extra: 0.03, maxAngle: 95.5, minEdge: 0.7 });
+  // near the limits (from fault checks)
+  const plate = () => poly([[-20, -20], [140, -20], [140, 100], [-20, 100]]);
+  addB("tiny cutter", box(), { radius: 0.02, extra: 0 });
+  addB("almost straight corner", [poly([[0, 0], [40, 0], [80, 1.75], [80, 40], [0, 40]], "inside")], { maxAngle: 179 });
+  addB("tiny steps", [poly([[0, 0], [30, 0], [30, 0.05], [30.05, 0.05], [30.05, 20], [0, 20]], "inside")], { minEdge: 0, radius: 0.5, extra: 0 });
+  addB("spike back along an edge", [poly([[0, 0], [40, 0], [40, 20], [20, 20], [30, 20], [0, 20.0001]], "inside")]);
+  addB("narrow slot hole", [plate(), poly([[10, 10], [20, 10], [20, 14.15], [10, 14.15]], "inside")]);
+  addB("inside-mode island in a pocket", [plate(), poly([[0, 0], [100, 0], [100, 60], [0, 60]], "pocket"), poly([[30, 20], [60, 20], [60, 40], [30, 40]], "inside")]);
+  addB("nearly double points", [poly([[0, 0], [30, 0], [30.007, 0], [30.007, 20], [15, 20.007], [0, 20]], "inside")]);
   const thick: { name: string; src: unknown[]; o: ThickOptions; want: unknown; guess: unknown }[] = [];
   const addT = (name: string, src: any[], more: Partial<ThickOptions> = {}) => {
     const o: ThickOptions = { from: 3, to: 3.6, tol: 0.25, slots: true, tabs: true, holes: true, scale: 100, kerf: 0, ...more };
@@ -70,6 +79,12 @@ test("dogbones and thickness: pinned result for Rust (editops-cases.json.gz)", (
   addT("clockwise panel", [poly([[0, 0], [0, 60], [20, 60], [20, 52], [23, 52], [23, 60], [100, 60], [100, 0]])], { to: 4 });
   addT("panel as hole", [poly([[-10, -10], [120, -10], [120, 80], [-10, 80]]), panel()], { to: 3.5 });
   addT("slots too close to widen", [poly([[0, 0], [60, 0], [60, 30], [28, 30], [28, 22], [25, 22], [25, 30], [23, 30], [23, 22], [20, 22], [20, 30], [0, 30]])], { to: 8 });
+  const tilt = Math.tan(5 * Math.PI / 180) * 8;
+  addT("slanted slot walls", [poly([[0, 0], [60, 0], [60, 30], [33, 30], [33 - tilt, 22], [30 + tilt, 22], [30, 30], [0, 30]])]);
+  addT("shallow slot", [poly([[0, 0], [60, 0], [60, 30], [33, 30], [33, 29.5], [30, 29.5], [30, 30], [0, 30]])]);
+  addT("slot next to a corner", [poly([[0, 0], [60, 0], [60, 30], [60 - 0.33 - 3, 30], [60 - 0.33 - 3, 22], [60 - 0.33, 22], [60 - 0.33, 30]].reverse().concat([[0, 30]]) as [number, number][])]);
+  addT("wide slot", [poly([[0, 0], [60, 0], [60, 30], [41, 30], [41, 20], [30, 20], [30, 30], [0, 30]])], { from: 11, to: 12 });
+  addT("drawn for 3.1", [panel(3.1)], { from: 3.1, to: 3.6 });
   addT("only circles", [circle(10, 10, 5, "inside")]);
   addT("odd numbers", model(), { from: 3.05, to: 3.47, tol: 0.17, scale: 97.5, kerf: 0.07 });
   const out = JSON.stringify({ bones, thick }) + "\n";
