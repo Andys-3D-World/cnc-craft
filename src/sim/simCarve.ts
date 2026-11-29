@@ -249,6 +249,9 @@ export class LiveCarve {
   /** bis hierher fräsen: Bewegung i zum Anteil u (i = n: alles) */
   setTarget(i: number, u: number) {
     const t = { i: Math.max(0, Math.min(this.p.n, i)), u: i >= this.p.n ? 0 : Math.max(0, Math.min(1, u)) };
+    // Ende einer Bewegung = Anfang der nächsten: dort steht die Rechnung danach. Sonst gälte sie als „zu weit“, finge
+    // vom Zwischenstand neu an und käme nie zur Ruhe (am Ende der Simulation blieb „Material wird berechnet … 0 %“ stehen)
+    if (t.i < this.p.n && t.u >= 1 - 1e-9) { t.i++; t.u = 0; }
     if (t.i === this.target.i && Math.abs(t.u - this.target.u) < 1e-9) return;
     this.target = t;
     this.startI = this.at.i;

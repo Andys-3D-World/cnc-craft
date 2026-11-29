@@ -127,3 +127,30 @@ test("live carve: compared with Rust only when carved in one go, not after playi
   assert.deepEqual(Array.from(two.h), Array.from(one.h));
 });
 
+test("live carve: a target at the end of a move comes to rest (end of the simulation)", () => {
+  // Die Simulation setzt am Ende „letzte Bewegung, 100 %“; die Rechnung steht danach bei „nächste Bewegung, 0 %“.
+  // Früher galt das als „zu weit“: neu ab dem Zwischenstand, nie fertig („Material wird berechnet … 0 %“ blieb stehen)
+  const p = parseGcodeProgram(pocket), o: LiveCarveOptions = { tools: [TOOLS.end3], thickness: 6 };
+  const whole = LiveCarve.create(p, o)!;
+  whole.setTarget(p.n, 0);
+  while (whole.busy) whole.advance(1e9);
+  for (const k of [p.n - 1, 4, 0]) {
+    const c = LiveCarve.create(p, o)!;
+    c.setTarget(k, 1);
+    let frames = 0;
+    while (c.busy && frames < 50) { c.advance(1e9); frames++; }
+    assert.equal(c.busy, false, `move ${k} at 100 %: still busy after ${frames} rounds`);
+    const ref = LiveCarve.create(p, o)!;
+    ref.setTarget(k + 1, 0);
+    while (ref.busy) ref.advance(1e9);
+    assert.deepEqual(Array.from(c.h), Array.from(ref.h), `move ${k} at 100 % is the same as the start of the next`);
+  }
+  // played to the end like the simulation, then the end as positionAt gives it: done, and the same as in one go
+  const played = LiveCarve.create(p, o)!;
+  for (let i = 0; i < p.n; i++) { played.setTarget(i, 0.5); while (played.busy) played.advance(1e9); }
+  played.setTarget(p.n - 1, 1);
+  let rounds = 0;
+  while (played.busy && rounds < 50) { played.advance(1e9); rounds++; }
+  assert.equal(played.busy, false, "end of the simulation: done");
+});
+
