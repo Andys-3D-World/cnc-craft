@@ -81,7 +81,8 @@ export interface ApplyResult {
   done: { changed: number; added: number; removed: number; copies: number };
 }
 
-export function applyPlan(lists: any[][], plan: Plan, ch: Choices, source: string): ApplyResult {
+/** makeId: neue Kennungen (newId; der Vergleich mit Rust gibt einen Erzeuger mit, der sie sich merkt) */
+export function applyPlan(lists: any[][], plan: Plan, ch: Choices, source: string, makeId: () => string = newId): ApplyResult {
   const out = lists.map(l => [...l]);
   const done = { changed: 0, added: 0, removed: 0, copies: 0 };
   const touched: string[] = [];
@@ -112,7 +113,7 @@ export function applyPlan(lists: any[][], plan: Plan, ch: Choices, source: strin
   const runName = new Map<string, string>();
   function recordMeta(f: ImpData | null, was: ImpData | null, ids: string[]) {
     const key = ids.join();
-    if (!was && !runName.has(key)) runName.set(key, newId());
+    if (!was && !runName.has(key)) runName.set(key, makeId());
     return { f: was?.f ?? runName.get(key)!, k: f?.k, l: f?.l, d: f?.d ?? was?.d, m: f?.m ?? was?.m };
   }
 
@@ -148,7 +149,7 @@ export function applyPlan(lists: any[][], plan: Plan, ch: Choices, source: strin
   const newGroups = new Map<string, string>();
   for (const a of adds) {
     const s = placedShape(plan, a.cluster, a.nu);
-    s.id = newId();
+    s.id = makeId();
     s.source = source;
     delete s.groupId;
     const list = out[a.list];
@@ -161,14 +162,14 @@ export function applyPlan(lists: any[][], plan: Plan, ch: Choices, source: strin
     if (g) s.groupId = g;
     else if (!mates.length && plan.fresh[a.nu].groupId) {
       const key = a.cluster + "|" + plan.fresh[a.nu].groupId;
-      if (!newGroups.has(key)) newGroups.set(key, "part-" + newId());
+      if (!newGroups.has(key)) newGroups.set(key, "part-" + makeId());
       s.groupId = newGroups.get(key);
     }
     const mate = mates.find(m => m.groupId === s.groupId) ?? mates[0];
     if (mate?.linkFrame) s.linkFrame = cloneShape(mate.linkFrame);
     const meta = cleanImp(mate?.imp), f = cleanImp(plan.fresh[a.nu].imp);
     const any = plan.clusters[a.cluster].ids.map(id => cleanImp(list.find(x => x.id === id)?.imp)).find(Boolean);
-    stampImport(s, invert(placeMat(plan, a.cluster)), { f: (meta ?? any)?.f ?? newId(), k: f?.k, l: f?.l, d: f?.d, m: f?.m });
+    stampImport(s, invert(placeMat(plan, a.cluster)), { f: (meta ?? any)?.f ?? makeId(), k: f?.k, l: f?.l, d: f?.d, m: f?.m });
     // same place in the order as in the file: before the next shape of the file that is already there
     let pos = -1;
     for (let j = a.nu + 1; j < plan.fresh.length && pos < 0; j++) { const id = pairOf.get(a.cluster + "|" + j); if (id) pos = list.findIndex(x => x.id === id); }
@@ -178,7 +179,7 @@ export function applyPlan(lists: any[][], plan: Plan, ch: Choices, source: strin
     done.added++;
     touched.push(s.id);
     // the part has linked copies: they get the new shape too (one per placed copy)
-    if (mate) done.copies += copyInto(out, mate, s);
+    if (mate) done.copies += copyInto(out, mate, s, makeId);
   }
 
   // ---- linked copies follow ----
@@ -194,10 +195,10 @@ export function applyPlan(lists: any[][], plan: Plan, ch: Choices, source: strin
 }
 
 /** New shape `s` belongs to the part of `mate`: add it to every linked copy of that part */
-function copyInto(out: any[][], mate: any, s: any): number {
+function copyInto(out: any[][], mate: any, s: any, makeId: () => string): number {
   let n = 0;
   for (const l of out) for (const c of l.filter(x => isLinked(x) && x.link.of === mate.id && Array.isArray(x.link.m))) {
-    const k: any = { id: newId(), ...(c.groupId ? { groupId: c.groupId } : {}) };
+    const k: any = { id: makeId(), ...(c.groupId ? { groupId: c.groupId } : {}) };
     l.splice(l.indexOf(c) + 1, 0, materialize(s, k, c.link.m));
     n++;
   }

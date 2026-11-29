@@ -94,6 +94,7 @@ mod fusiontools;
 mod halinfo;
 mod cutdata;
 mod layercuts;
+mod reimportapply;
 mod elfimg;
 mod flash;
 mod fonts;
@@ -1955,6 +1956,13 @@ fn material_test_check(o: testcard::MaterialTestOptions) -> serde_json::Value {
     testcard::material_test(&o)
 }
 
+/// NEU EINLESEN ANWENDEN (reimportapply.rs): den Plan ausführen wie applyPlan in reimportApply.ts, mit den Kennungen, die
+/// das Fenster benutzt hat. Das Fenster vergleicht; übernommen wird sein Ergebnis.
+#[tauri::command(async)]
+fn reimport_apply_check(job: reimportapply::Job) -> serde_json::Value {
+    reimportapply::apply_plan(&job)
+}
+
 /// FUGEN AUSLEGEN (seamsplit.rs): das Teil (mm), die Fugen, Fräser-Ø bzw. Schnittspalt, Art und Verschiebung der Kante wie
 /// beim Teilen im Fenster. Das Fenster vergleicht die Fugen und ihre Meldungen (splitJob.ts); erzeugt werden weiter seine Stücke.
 #[tauri::command(async)]
@@ -2374,6 +2382,7 @@ pub fn run() {
             cut_data_check,
             layer_cuts_check,
             material_test_check,
+            reimport_apply_check,
             stock_mark_check,
             free_spot_check,
             lathe_generate,

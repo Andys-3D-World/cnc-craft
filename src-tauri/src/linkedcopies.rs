@@ -56,7 +56,7 @@ pub(crate) fn map_key(v: Option<&Value>) -> String {
         Some(v) => format!("{}:{}", if v.is_string() { "s" } else { "j" }, js_json(v)),
     }
 }
-fn id_of(s: &Value) -> Option<&str> {
+pub(crate) fn id_of(s: &Value) -> Option<&str> {
     s.get("id").and_then(|v| v.as_str())
 }
 
@@ -90,7 +90,7 @@ pub fn apply_pt(m: &Mat, p: Pt) -> Pt {
 pub fn is_ident(m: &Mat) -> bool {
     m.iter().zip(IDENT.iter()).all(|(v, i)| (v - i).abs() < 1e-12)
 }
-fn mat_json(m: &Mat) -> Value {
+pub(crate) fn mat_json(m: &Mat) -> Value {
     json!(m.to_vec())
 }
 
@@ -123,7 +123,7 @@ pub fn frame_of(s: &Value) -> Mat {
 pub fn is_linked(s: &Value) -> bool {
     s.is_object() && truthy(s.get("link")) && s["link"].get("of").is_some_and(|v| v.is_string())
 }
-fn link_of(s: &Value) -> &str {
+pub(crate) fn link_of(s: &Value) -> &str {
     s["link"]["of"].as_str().unwrap_or("")
 }
 
@@ -471,7 +471,7 @@ pub fn sync_links(shapes: &mut [Value], before: &[Value], others: &[Vec<Value>])
 }
 
 /// Vergleichbarer Text: Schlüssel sortiert, Zahlen auf 1e-6 gerundet
-fn canon(v: &Value) -> String {
+pub(crate) fn canon(v: &Value) -> String {
     match v {
         Value::Number(n) => js_num(js_round(n.as_f64().unwrap_or(f64::NAN) * 1e6) / 1e6),
         Value::Array(a) => format!("[{}]", a.iter().map(canon).collect::<Vec<_>>().join(",")),
@@ -483,7 +483,7 @@ fn canon(v: &Value) -> String {
         _ => js_json(v),
     }
 }
-fn without_link(v: &Value) -> Value {
+pub(crate) fn without_link(v: &Value) -> Value {
     let mut c = v.clone();
     if let Some(o) = c.as_object_mut() {
         o.shift_remove("link");

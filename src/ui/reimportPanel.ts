@@ -18,7 +18,8 @@ import { updateDimensionInputs } from "../uiInputs";
 import { isLinked } from "../linkedCopies";
 import { fmtLenShort, fmtLenU, unitName } from "../units";
 import { candidates, cleanImp, countKinds, planReimport, type Item, type Plan } from "../reimportMatch";
-import { applyPlan, defaultChoices, placedShape, type Choices } from "../reimportApply";
+import { defaultChoices, placedShape, type Choices } from "../reimportApply";
+import { applyChecked } from "../reimportApplyRust";
 import { reimportWithDialog, REIMPORT_EXTENSIONS } from "../importers/importManager";
 import { checkImport, importInApp } from "../importers/importRust";
 import { openToolPanel, type ToolPanel } from "./toolPanel";
@@ -385,7 +386,7 @@ function apply(): boolean {
   const { log, source } = inp;
   if (plan.different && !window.confirm(t("reimp.differentConfirm"))) return false;
   const lists = sheets.map(l => l.shapes);
-  const r = applyPlan(lists, plan, ch, source);
+  const r = applyChecked(lists, plan, ch, source); // Rust führt denselben Plan aus (nur Vergleich)
   if (!r.changed.some(Boolean)) { log(t("reimp.doneNone")); return true; }
   const any = r.done.changed + r.done.added + r.done.removed > 0; // otherwise only the origin records are written
   const split = sheets.filter((l, k) => r.changed[k] && any && !!bedSplit(l.bed) && pieceBeds(bedSplit(l.bed)!.id).length > 0).map(l => bedName(l.bed));

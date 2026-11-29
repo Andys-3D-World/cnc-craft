@@ -115,6 +115,7 @@ test("cutting values: pinned result for Rust (cutdata-cases.json.gz)", () => {
   ]);
   profiles("too many", Array.from({ length: 450 }, (_, i) => ({ id: "p" + (i % 260), feedrate: 100 + i, rpm: 10000, stepZ: 1 })));
   profiles("not a list", { id: "p1" });
+  profiles("valid ones only after 400 broken", [...Array.from({ length: 400 }, () => ({ id: "bad" })), ...Array.from({ length: 10 }, (_, i) => ({ id: "late" + i, feedrate: 500, rpm: 9000, stepZ: 1 }))]);
 
   // ---- Anwenden, Auflösen ----
   const tool = { id: "t2", type: "endmill", diameter: 6, fluteLen: 8, plungeFeed: 250, feedrate: 1500, rpm: 12000, stepZ: 2 };
@@ -123,6 +124,7 @@ test("cutting values: pinned result for Rust (cutdata-cases.json.gz)", () => {
   make("over the limits", tool, { feedrate: 9000, rpm: 40000, stepZ: 20, plungeFeed: 5000 }, "Fast", "m:softwood", normal);
   make("under min rpm", tool, { feedrate: 100, rpm: 100, stepZ: 0.01 }, "Slow", "m:steel", { ...normal, minRpm: 6000, maxFeed: 0 });
   make("drill share", { ...tool, type: "drill", plungeFeed: 0 }, { feedrate: 333, rpm: 5000, stepZ: 1 }, "x".repeat(80), "s".repeat(100), normal);
+  make("plunge share under 10", { ...tool, plungeFeed: 0 }, { feedrate: 10, rpm: 15000, stepZ: 1 }, "Slow", "m:x", normal);
   make("vbit keeps step", { ...tool, type: "vbit", fluteLen: 1 }, { feedrate: 1000, rpm: 15000, stepZ: 3 }, 5, undefined, normal);
   const resolve = (name: string, raw: any, tl2: any, st: any) => add("resolve: " + name, { op: "resolve", raw, tool: tl2, st }, mp.resolveCut(raw, tl2, st));
   const cd = { toolId: "t2", d: 6, feedrate: 900, rpm: 16000, stepZ: 1.5, label: "Alu", src: "p:p1" };
