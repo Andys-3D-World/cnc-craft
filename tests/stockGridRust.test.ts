@@ -14,7 +14,10 @@ import { createPolyline, createCircle, MM_TO_PIXEL as PX } from "../src/shapeTra
 const file = new URL("./fixtures/stockgrid-cases.json.gz", import.meta.url);
 const grid = (w: number, h: number, cell: number, x = 0, y = 0): Grid => ({ cols: Math.max(1, Math.ceil(w / cell)), rows: Math.max(1, Math.ceil(h / cell)), cell, x, y });
 const rectG = (x0: number, y0: number, x1: number, y1: number, z = -3) => [`G0 X${x0} Y${y0}`, `G1 Z${z} F300`, `G1 X${x1} Y${y0} F800`, `G1 X${x1} Y${y1}`, `G1 X${x0} Y${y1}`, `G1 X${x0} Y${y0}`, "G0 Z5"];
-const poly = (pts: [number, number][], closed = true) => createPolyline(pts.map(([x, y]) => ({ x: x * PX, y: y * PX })), closed, "outside");
+// fixed ids (createPolyline/createCircle give random ones – the pinned file must not change from run to run)
+let n = 0;
+const poly = (pts: [number, number][], closed = true) => ({ ...createPolyline(pts.map(([x, y]) => ({ x: x * PX, y: y * PX })), closed, "outside"), id: "s" + ++n });
+const circ = (x: number, y: number, r: number, mode: string) => ({ ...createCircle(x * PX, y * PX, r * PX, mode), id: "s" + ++n });
 const rect = (x0: number, y0: number, x1: number, y1: number) => poly([[x0, y0], [x1, y0], [x1, y1], [x0, y1]]);
 
 test("material plate: pinned result for Rust (stockgrid-cases.json.gz)", () => {
@@ -51,11 +54,11 @@ test("material plate: pinned result for Rust (stockgrid-cases.json.gz)", () => {
   addS("next to used area", g2, used2, [{ shape: rect(10, 10, 60, 40), R: 8 }], []);
   addS("between other shapes", g2, empty, [{ shape: rect(0, 0, 40, 30), R: 6 }], [{ shape: rect(0, 0, 80, 200), R: 6 }, { shape: rect(120, 0, 300, 120), R: 6 }]);
   addS("L-shaped part into a corner", g2, used2, [{ shape: poly([[0, 0], [100, 0], [100, 20], [20, 20], [20, 100], [0, 100]]), R: 4 }], []);
-  addS("circle", g2, used2, [{ shape: createCircle(50 * PX, 50 * PX, 20 * PX, "outside"), R: 5 }], []);
+  addS("circle", g2, used2, [{ shape: circ(50, 50, 20, "outside"), R: 5 }], []);
   addS("two selected", g2, used2, [{ shape: rect(0, 0, 20, 20), R: 4 }, { shape: rect(30, 0, 50, 20), R: 4 }], []);
   addS("no room", g2, used2, [{ shape: rect(0, 0, 250, 150), R: 8 }], []);
   addS("too big for the plate", g2, empty, [{ shape: rect(0, 0, 400, 50), R: 2 }], []);
-  addS("open line", g2, used2, [{ shape: poly([[0, 0], [60, 30]], false), R: 3 }], [{ shape: createCircle(200 * PX, 160 * PX, 15 * PX, "inside"), R: 3 }]);
+  addS("open line", g2, used2, [{ shape: poly([[0, 0], [60, 30]], false), R: 3 }], [{ shape: circ(200, 160, 15, "inside"), R: 3 }]);
   addS("nothing selected", g2, used2, [], []);
   const codes = [["0", 10], ["3,4,3", 10], ["0,5,5", 10], ["2,3", 4], ["", 3], ["1,x,2", 6]].map(([text, len]) => ({ text, len, back: encode(decode(text as string, len as number)) }));
   assert.ok(marks.length >= 10 && spots.length >= 8);
