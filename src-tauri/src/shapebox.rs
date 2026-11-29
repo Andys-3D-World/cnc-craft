@@ -902,6 +902,8 @@ mod tests {
                 assert_eq!(exact_diff(&got, &c["want"], ""), None, "{}", c["name"]);
                 exact += 1;
             }
+            // das Fenster übernimmt das Ergebnis aus Rust: dieselben Felder wie im Fenster
+            assert_eq!(crate::ornament::same_keys(&got, &c["want"], ""), None, "{}: fields", c["name"]);
         }
         println!("{} outlines and {} shape boxes the same as shapeBox.ts ({exact} point for point)", outlines.len(), boxes.len());
     }

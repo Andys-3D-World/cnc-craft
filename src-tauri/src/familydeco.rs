@@ -387,6 +387,8 @@ mod tests {
             // im Test Punkt für Punkt (der lockere Vergleich ist für das Fenster, dessen Sinus anders rechnen kann)
             assert_eq!(exact_diff(&got, &c["want"], ""), None, "{}", c["name"]);
             assert_eq!(compare(&got, &c["want"]), None, "{}", c["name"]);
+            // das Fenster übernimmt das Ergebnis aus Rust: dieselben Felder wie im Fenster
+            assert_eq!(crate::ornament::same_keys(&got, &c["want"], ""), None, "{}: fields", c["name"]);
             exact += 1;
         }
         println!("{} family decorations the same as familyDeco.ts ({exact} point for point)", cases.len());

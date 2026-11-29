@@ -14,7 +14,7 @@ import { traceTextWithFont } from "./textTool";
 import { createFontPicker } from "./fontPicker";
 import { getLayers } from "../laserLayers";
 import { t } from "../i18n/i18n";
-import { checkImport, importInApp } from "../importers/importRust";
+import { readInRust } from "../importers/importRust";
 import { bounds, type ScoreLine, type XY } from "../nameConnect";
 import type { OrnamentText } from "../ornament";
 import { topper, topperFrame, TOPPER_SHAPES, TOPPER_EDGES, TOPPER_MOUNTS, type TopperOptions, type TopperResult,
@@ -153,8 +153,9 @@ export function openLetterTopperDialog(log: (s: string) => void, done: () => voi
     const chars = items(o);
     const texts: OrnamentText[] = [];
     for (const c of chars) { texts.push(await trace(c, o)); if (my !== run) return; } // inzwischen neu eingegeben
-    const f = topperFrame(o);
-    const list = texts.map(tx => topper(f, o, tx));
+    // in der App rechnet Rust die Stecker (lettertopper.rs), sonst letterTopper.ts; die Schrift liest das Fenster
+    const list = await readInRust<TopperResult[]>("letter_topper_check", { job: { o, texts } }, () => { const f = topperFrame(o); return texts.map(tx => topper(f, o, tx)); });
+    if (my !== run) return;
     last = { o, list, chars, texts };
     $<HTMLElement>("lt-svg").innerHTML = previewSvg(list);
     const r = list[0];
@@ -179,8 +180,6 @@ export function openLetterTopperDialog(log: (s: string) => void, done: () => voi
     if (!last || !last.list.length) return;
     saveSettings(KEY, last.o);
     close();
-    // Rust rechnet dieselben Stecker im Hintergrund nach und vergleicht (lettertopper.rs; Antwort null = gleich)
-    if (importInApp()) checkImport("letter_topper_check", { job: structuredClone({ o: last.o, texts: last.texts }), want: structuredClone(last.list) }, null);
     placeToppers(last.list, last.chars);
     log(t("lt.done", { n: last.list.length }));
     done();

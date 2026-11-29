@@ -16,7 +16,7 @@ import type { OrnamentText } from "../ornament";
 import { toShapes } from "./shapeOps";
 import { getLayers } from "../laserLayers";
 import { t } from "../i18n/i18n";
-import { checkImport, importInApp } from "../importers/importRust";
+import { readInRust } from "../importers/importRust";
 import { bounds, union, type ScoreLine, type XY } from "../nameConnect";
 import { SCENE_KINDS, type SceneKind } from "../landscape";
 import { themeList, type Theme } from "../themes";
@@ -157,7 +157,11 @@ export function openShadowBoxDialog(log: (s: string) => void, done: () => void) 
   };
   let timer = 0, run = 0;
   /** Schattenbox mit Text rechnen (Schrift nachzeichnen ist asynchron) */
-  const build = async (p: Opts) => shadowBox(p, await traceText(p));
+  // in der App rechnet Rust die Schattenbox (shadowbox.rs), sonst shadowBox.ts; die Schrift liest das Fenster
+  const build = async (p: Opts) => {
+    const text = await traceText(p);
+    return readInRust<ReturnType<typeof shadowBox>>("shadow_box_check", { job: { o: p, text } }, () => shadowBox(p, text));
+  };
   const preview = async () => {
     const p = read(), my = ++run;
     ov.querySelectorAll<HTMLElement>(".sb-only-stand").forEach(el => { el.style.display = p.stand ? "" : "none"; });
@@ -181,11 +185,9 @@ export function openShadowBoxDialog(log: (s: string) => void, done: () => void) 
   $<HTMLElement>("sb-ok").onclick = async () => {
     const p = read();
     saveSettings(KEY, p);
-    const text = await traceText(p);
-    const r = shadowBox(p, text);
+    const r = await build(p);
+    if (!ov.isConnected) return; // inzwischen abgebrochen
     close();
-    // Rust rechnet dieselbe Schattenbox im Hintergrund nach und vergleicht (shadowbox.rs; Antwort null = gleich)
-    if (importInApp()) checkImport("shadow_box_check", { job: structuredClone({ o: p, text }), want: structuredClone(r) }, null);
     const { n, over } = place(r);
     log(t("sb.done", { n }));
     if (over) log(t("sb.bigger"));

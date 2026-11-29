@@ -1722,13 +1722,17 @@ fn stencil_check(job: stencilbridge::Job) -> Result<serde_json::Value, String> {
         .map_err(|_| "stencil stopped".to_string())
 }
 
-/// ANHÄNGER (ornament.rs): Einstellungen, die fertig gelesene Schrift und das Ergebnis des Fensters. Rust rechnet selbst
-/// und vergleicht (zwei Schichten mit Toleranz, siehe ornament::compare); Antwort null = gleich, sonst die Stelle.
+/// ANHÄNGER (ornament.rs): Einstellungen und die fertig gelesene Schrift. Ohne want: das Ergebnis (der Dialog zeigt und
+/// fügt es ein, ornamentGen.ts; { err } = gescheitert). Mit want (Ergebnis des Fensters): Rust rechnet selbst und
+/// vergleicht (zwei Schichten mit Toleranz, siehe ornament::compare); Antwort null = gleich, sonst die Stelle.
 #[tauri::command(async)]
-fn ornament_check(job: ornament::Job, want: serde_json::Value) -> Result<serde_json::Value, String> {
+fn ornament_check(job: ornament::Job, want: Option<serde_json::Value>) -> Result<serde_json::Value, String> {
     std::thread::Builder::new()
         .stack_size(64 << 20)
-        .spawn(move || Ok(ornament::check(&job, &want)))
+        .spawn(move || Ok(match want {
+            Some(w) => ornament::check(&job, &w),
+            None => ornament::ornament(&job.o, &job.text).unwrap_or_else(|e| serde_json::json!({ "err": e })),
+        }))
         .map_err(|e| e.to_string())?
         .join()
         .map_err(|_| "ornament stopped".to_string())?
@@ -1746,13 +1750,17 @@ fn slot_ornament_check(o: ornament::SlotOptions) -> Result<serde_json::Value, St
         .map_err(|_| "slot ornament stopped".to_string())?
 }
 
-/// BUCHSTABEN-STECKER (lettertopper.rs): Einstellungen, fertig gelesene Zeichen und das Ergebnis des Fensters. Rust
-/// rechnet selbst und vergleicht (runde Rahmen mit Toleranz); Antwort null = gleich, sonst die Stelle.
+/// BUCHSTABEN-STECKER (lettertopper.rs): Einstellungen und fertig gelesene Zeichen. Ohne want: das Ergebnis (der Dialog
+/// zeigt und fügt es ein, letterTopperGen.ts; { err } = gescheitert). Mit want (Ergebnis des Fensters): Rust rechnet
+/// selbst und vergleicht (runde Rahmen mit Toleranz); Antwort null = gleich, sonst die Stelle.
 #[tauri::command(async)]
-fn letter_topper_check(job: lettertopper::Job, want: serde_json::Value) -> Result<serde_json::Value, String> {
+fn letter_topper_check(job: lettertopper::Job, want: Option<serde_json::Value>) -> Result<serde_json::Value, String> {
     std::thread::Builder::new()
         .stack_size(64 << 20)
-        .spawn(move || lettertopper::check(&job, &want))
+        .spawn(move || match want {
+            Some(w) => lettertopper::check(&job, &w),
+            None => lettertopper::run(&job).unwrap_or_else(|e| serde_json::json!({ "err": e })),
+        })
         .map_err(|e| e.to_string())?
         .join()
         .map_err(|_| "letter topper stopped".to_string())
@@ -1795,13 +1803,17 @@ fn fold_box_check(o: foldbox::FoldBoxOptions) -> Result<serde_json::Value, Strin
     foldbox::fold_box(&o).or_else(|e| Ok(serde_json::json!({ "err": e })))
 }
 
-/// SCHATTENBOX (shadowbox.rs): Einstellungen, fertig gelesene Schrift und das Ergebnis des Fensters. Rust rechnet
-/// selbst und vergleicht (Flächen nach Teilen, Ringen und Fläche); Antwort null = gleich, sonst die Stelle.
+/// SCHATTENBOX (shadowbox.rs): Einstellungen und fertig gelesene Schrift. Ohne want: das Ergebnis (der Dialog zeigt und
+/// fügt es ein, shadowBoxGen.ts; { err } = gescheitert). Mit want (Ergebnis des Fensters): Rust rechnet selbst und
+/// vergleicht (Flächen nach Teilen, Ringen und Fläche); Antwort null = gleich, sonst die Stelle.
 #[tauri::command(async)]
-fn shadow_box_check(job: shadowbox::Job, want: serde_json::Value) -> Result<serde_json::Value, String> {
+fn shadow_box_check(job: shadowbox::Job, want: Option<serde_json::Value>) -> Result<serde_json::Value, String> {
     std::thread::Builder::new()
         .stack_size(64 << 20)
-        .spawn(move || shadowbox::check(&job, &want))
+        .spawn(move || match want {
+            Some(w) => shadowbox::check(&job, &w),
+            None => shadowbox::shadow_box(&job.o, &job.text).unwrap_or_else(|e| serde_json::json!({ "err": e })),
+        })
         .map_err(|e| e.to_string())?
         .join()
         .map_err(|_| "shadow box stopped".to_string())
@@ -2134,26 +2146,33 @@ fn birth_layout_check(inp: birthletter::LayoutInput) -> serde_json::Value {
     birthletter::layout_birth(&inp)
 }
 
-/// FAMILIEN-DEKO (familydeco.rs): Einstellungen, fertig gelesene Namen und das Ergebnis des Fensters. Rust rechnet selbst
-/// und vergleicht (Punkt für Punkt, sonst Teile, Ringe, Flächen und Linien); Antwort null = gleich, sonst die Stelle.
+/// FAMILIEN-DEKO (familydeco.rs): Einstellungen und fertig gelesene Namen. Ohne want: das Ergebnis (der Dialog zeigt und
+/// fügt es ein, familyGen.ts; { err } = gescheitert). Mit want (Ergebnis des Fensters): Rust rechnet selbst und vergleicht
+/// (Punkt für Punkt, sonst Teile, Ringe, Flächen und Linien); Antwort null = gleich, sonst die Stelle.
 #[tauri::command(async)]
-fn family_deco_check(job: familydeco::Job, want: serde_json::Value) -> Result<serde_json::Value, String> {
+fn family_deco_check(job: familydeco::Job, want: Option<serde_json::Value>) -> Result<serde_json::Value, String> {
     std::thread::Builder::new()
         .stack_size(64 << 20)
-        .spawn(move || familydeco::check(&job, &want))
+        .spawn(move || match want {
+            Some(w) => familydeco::check(&job, &w),
+            None => familydeco::family_deco(&job.o, &job.family, &job.names).unwrap_or_else(|e| serde_json::json!({ "err": e })),
+        })
         .map_err(|e| e.to_string())?
         .join()
         .map_err(|_| "family decoration stopped".to_string())
 }
 
-/// FORMBOX (shapebox.rs): dieselben Einstellungen und dieselbe Form wie im Fenster und dessen Ergebnis. Rust rechnet
-/// selbst und vergleicht (Platten, Wände, Maße, Meldungen; locker, wo Sinus/Kosinus die Wandlinie verschieben);
-/// Antwort null = gleich, sonst die Stelle. Eingefügt wird weiter das Ergebnis des Fensters (shapeBoxGen.ts).
+/// FORMBOX (shapebox.rs): dieselben Einstellungen und dieselbe Form wie im Fenster. Ohne want: das Ergebnis (der Dialog
+/// zeigt und fügt es ein, shapeBoxGen.ts). Mit want (Ergebnis des Fensters): Rust rechnet selbst und vergleicht (Platten,
+/// Wände, Maße, Meldungen; locker, wo Sinus/Kosinus die Wandlinie verschieben); Antwort null = gleich, sonst die Stelle.
 #[tauri::command(async)]
-fn shape_box_check(job: shapebox::Job, want: serde_json::Value) -> Result<serde_json::Value, String> {
+fn shape_box_check(job: shapebox::Job, want: Option<serde_json::Value>) -> Result<serde_json::Value, String> {
     std::thread::Builder::new()
         .stack_size(64 << 20)
-        .spawn(move || shapebox::check(&job, &want))
+        .spawn(move || match want {
+            Some(w) => shapebox::check(&job, &w),
+            None => shapebox::shape_box(&job.o),
+        })
         .map_err(|e| e.to_string())?
         .join()
         .map_err(|_| "shape box stopped".to_string())

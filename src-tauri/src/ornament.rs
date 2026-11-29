@@ -1007,6 +1007,27 @@ pub(crate) fn area_of(m: &Value) -> f64 {
     a
 }
 
+/// Gleicher Aufbau? Dieselben Felder in jedem Objekt (auch kein null, wo das Fenster nichts hat) und dieselbe Art je Wert
+/// (Zahl, Text, Liste …); Zahlen und die Länge von Listen zählen nicht – die vergleicht exact_diff bzw. compare. Für
+/// Ergebnisse, die das Fenster aus Rust übernimmt (Generatoren mit lockerem Vergleich). None = gleich
+#[cfg(test)]
+pub(crate) fn same_keys(a: &Value, b: &Value, at: &str) -> Option<String> {
+    match (a, b) {
+        (Value::Object(x), Value::Object(y)) => {
+            let (mut kx, mut ky): (Vec<&String>, Vec<&String>) = (x.keys().collect(), y.keys().collect());
+            kx.sort();
+            ky.sort();
+            if kx != ky {
+                return Some(format!("{at}: fields {kx:?} vs {ky:?}"));
+            }
+            x.iter().find_map(|(k, v)| same_keys(v, &y[k], &format!("{at}.{k}")))
+        }
+        (Value::Array(x), Value::Array(y)) => x.iter().zip(y).enumerate().find_map(|(i, (p, q))| same_keys(p, q, &format!("{at}[{i}]"))),
+        (Value::Number(_), Value::Number(_)) | (Value::String(_), Value::String(_)) | (Value::Bool(_), Value::Bool(_)) | (Value::Null, Value::Null) => None,
+        _ => Some(format!("{at}: {a} vs {b}")),
+    }
+}
+
 /// Erste Stelle, an der zwei Zahlenbäume mehr als 1e-9 auseinander liegen
 pub(crate) fn exact_diff(a: &Value, b: &Value, at: &str) -> Option<String> {
     match (a, b) {
@@ -1140,6 +1161,15 @@ mod tests {
         println!("{} slot ornaments the same as slotOrnament.ts", cases.len());
     }
 
+    #[test]
+    fn same_keys_finds_other_fields() {
+        assert_eq!(same_keys(&json!({ "a": [1, { "b": "x" }] }), &json!({ "a": [2, { "b": "y" }, 3] }), ""), None);
+        assert!(same_keys(&json!({ "a": 1 }), &json!({ "a": 1, "b": null }), "").is_some());
+        assert!(same_keys(&json!({ "a": [{ "b": 1 }] }), &json!({ "a": [{ "c": 1 }] }), "").is_some());
+        assert!(same_keys(&json!({ "a": null }), &json!({ "a": 0 }), "").is_some());
+        assert!(same_keys(&json!([[1, 2]]), &json!([{ "x": 1 }]), "").is_some());
+    }
+
     /// Zwei-Schicht-Anhänger, die nur locker gleich sind (siehe compare)
     const LOOSE: [&str; 10] = ["two layers none", "two layers village", "two layers trees", "two layers halloween", "two layers engraved name", "two layers lines",
         "two layers two lines", "frame only", "frame only single line", "two layers two lines without count"];
@@ -1166,6 +1196,8 @@ mod tests {
                 same(&got, &c["want"], &name);
             }
             assert_eq!(compare(&job.o, &got, &c["want"]), None, "{name}");
+            // das Fenster übernimmt das Ergebnis aus Rust: dieselben Felder wie im Fenster
+            assert_eq!(same_keys(&got, &c["want"], ""), None, "{name}: fields");
         }
         assert_eq!(loose, LOOSE.len());
         println!("{} ornaments the same as ornament.ts ({loose} with two layers only by parts, size and area)", cases.len());

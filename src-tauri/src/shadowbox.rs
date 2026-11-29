@@ -486,6 +486,8 @@ mod tests {
             // im Test alle Punkt für Punkt (der lockere Vergleich ist für das Fenster, dessen Sinus anders rechnen kann)
             assert_eq!(exact_diff(&got, &c["want"], ""), None, "{name}");
             assert_eq!(compare(&got, &c["want"]), None, "{name}");
+            // das Fenster übernimmt das Ergebnis aus Rust: dieselben Felder wie im Fenster
+            assert_eq!(crate::ornament::same_keys(&got, &c["want"], ""), None, "{name}: fields");
         }
         println!("{} shadow boxes the same as shadowBox.ts, all point for point", cases.len());
     }

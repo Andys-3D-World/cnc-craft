@@ -399,6 +399,8 @@ mod tests {
             // im Test alle Punkt für Punkt (der lockere Vergleich für runde Rahmen ist für das Fenster, dessen Sinus anders rechnen kann)
             assert_eq!(exact_diff(&got, &c["want"], ""), None, "{name}");
             assert_eq!(compare(&job.o, &got, &c["want"]), None, "{name}");
+            // das Fenster übernimmt das Ergebnis aus Rust: dieselben Felder wie im Fenster
+            assert_eq!(crate::ornament::same_keys(&got, &c["want"], ""), None, "{name}: fields");
         }
         println!("{} letter toppers the same as letterTopper.ts, all point for point", cases.len());
     }
