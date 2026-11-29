@@ -8,6 +8,7 @@
 import { t, tip } from "../i18n/i18n";
 import { MATERIALS, materialName, calcCutData, toolForShape, toolSettings, TOOLS_CHANGED, getTool, activeTool } from "../toolLibrary";
 import { getMillProfiles, makeCutData, cleanCutData, cutDataFits, profileFitsDiameter, MILL_PROFILES_CHANGED } from "../millProfiles";
+import { checkCutData } from "../cutDataRust";
 import { extraOps } from "../ops";
 import { openMaterialDb } from "./materialDbDialog";
 import { fmtDia } from "../units";
@@ -64,9 +65,12 @@ function applyChoice(value: string, redraw: () => void) {
   shapes.forEach(s => {
     const tool = toolForShape(s);
     if (!tool) return;
-    const cd = profile
-      ? makeCutData(tool, profile, profile.name, value, toolSettings)
-      : makeCutData(tool, calcCutData(tool, matId, toolSettings), materialName(matId), value, toolSettings);
+    const v = profile ? profile : calcCutData(tool, matId, toolSettings);
+    const label = profile ? profile.name : materialName(matId);
+    const cd = makeCutData(tool, v, label, value, toolSettings);
+    // Rust rechnet nach (nur Vergleich)
+    if (!profile) checkCutData({ op: "calc", tool, materials: MATERIALS, material: matId, st: toolSettings }, v);
+    checkCutData({ op: "make", tool, v, label, src: value, st: toolSettings }, cd);
     const { limited, ...data } = cd;
     if (limited) limitedFor = selectionKey(shapes);
     s.cutData = data;

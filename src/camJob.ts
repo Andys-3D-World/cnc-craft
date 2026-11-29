@@ -12,6 +12,7 @@
  */
 import { toolForShape, cutDiameter, routerDial, toolSettings, CONE_TYPES, DEFAULT_PLUNGE, type MillingTool } from "./toolLibrary";
 import { resolveCut, cleanCutData } from "./millProfiles";
+import { checkCutData } from "./cutDataRust";
 import en from "./i18n/lang/en.json";
 import { tabSettings } from "./tabs";
 import { expandOps } from "./ops";
@@ -122,6 +123,7 @@ export function millJob(shapes: any[], fallbackDepth: number, pocketStrategy: st
       passes: Number(s.threadPasses) || 1, spring: !!s.threadSpring
     } : null;
     const cut = resolveCut(s.cutData, tool, toolSettings);
+    if (s.cutData) checkCutData({ op: "resolve", raw: s.cutData, tool, st: toolSettings }, cut); // Rust rechnet nach
     // Material-Profil, das für ein anderes Werkzeug angewendet wurde: cam.ts nimmt die Werkzeug-Werte und sagt es
     const cutOff = !cut && !s.opOf ? cleanCutData(s.cutData)?.label ?? null : null;
     // Gewinde in ein Loch, das nur als Kontur „Innen“ gefräst wird: Werkzeug jener Kontur (Hinweis gcw.threadCore)

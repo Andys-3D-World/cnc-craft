@@ -22,6 +22,7 @@ import { Coating, COATINGS } from "./toolCoating";
 import { syncFields, stamp, noteRemoved, noteOrder, sortByOrder } from "./syncStamp";
 import { fmtDia } from "./units";
 import { dialFor, dialTable, RIGIDITIES, rigidK, ROUTER_MODELS, type DialPos, type Rigidity, type RouterModel } from "./routerDial";
+import { checkCutData } from "./cutDataRust";
 
 export type { ToolType, Helix } from "./toolGraphics";
 export type ToolMat = "carbide" | "hss";
@@ -129,9 +130,15 @@ function cleanValues(x: any, d: MaterialValues): MaterialValues {
   return { vc: n(x?.vc, d.vc, 5, 3000), fzK: n(x?.fzK, d.fzK, 0.0005, 0.2), fzMax: n(x?.fzMax, d.fzMax, 0.002, 1), ap: n(x?.ap, d.ap, 0.02, 3) };
 }
 
-function loadMaterials(): Material[] {
+function readMaterialsData(): any {
   let data: any = {};
   try { data = JSON.parse(localStorage.getItem(KEY_MATERIALS) || "{}") || {}; } catch { /* egal */ }
+  return data;
+}
+
+/** Material-Liste aus dem gespeicherten Stand { edits, custom } (eingebaute mit Änderungen, eigene dazu) */
+export function materialsFrom(data: any): Material[] {
+  data = data || {};
   const edits = data.edits && typeof data.edits === "object" ? data.edits : {};
   const list: Material[] = BUILTIN_MATERIALS.map(m => ({ ...m, ...(edits[m.id] ? cleanValues(edits[m.id], m) : {}) }));
   if (Array.isArray(data.custom)) {
@@ -145,7 +152,9 @@ function loadMaterials(): Material[] {
 }
 
 /** Alle Materialien (eingebaut + eigene) – wird an Ort und Stelle geändert, Importe bleiben gültig */
-export const MATERIALS: Material[] = loadMaterials();
+export const MATERIALS: Material[] = materialsFrom(readMaterialsData());
+// Rust liest denselben Stand (nur Vergleich)
+checkCutData({ op: "materials", data: readMaterialsData() }, MATERIALS);
 
 function saveMaterials() {
   const edits: Record<string, MaterialValues> = {};
@@ -272,7 +281,11 @@ export function initToolLibrary() {
   } catch { /* Standardwerte */ }
   try {
     const saved = localStorage.getItem(KEY_TOOLS);
-    if (saved) tools = sanitizeList(JSON.parse(saved));
+    if (saved) {
+      const raw = JSON.parse(saved);
+      tools = sanitizeList(raw);
+      checkCutData({ op: "tools", raw }, toolsForRust(raw, tools));
+    }
   } catch { tools = []; }
 
   if (tools.length === 0) {
@@ -288,7 +301,13 @@ export function initToolLibrary() {
   activeTool = tools.find(x => x.id === savedActiveId) || tools[0];
 }
 
-function sanitizeList(list: any): MillingTool[] {
+/** Ergebnis für den Vergleich: eine leere Kennung bekommt hier eine aus der Uhrzeit – Rust schreibt dafür "x?" */
+export function toolsForRust(raw: any, list: MillingTool[]): MillingTool[] {
+  const kept = Array.isArray(raw) ? raw.filter((x: any) => x && typeof x.id === "string") : [];
+  return list.map((t, i) => (String(kept[i]?.id).replace(/[^A-Za-z0-9_.-]/g, "_").slice(0, 64) ? t : { ...t, id: "x?" }));
+}
+
+export function sanitizeList(list: any): MillingTool[] {
   if (!Array.isArray(list)) return [];
   return list.filter(x => x && typeof x.id === "string").map(sanitize);
 }

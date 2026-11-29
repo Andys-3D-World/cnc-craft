@@ -21,6 +21,7 @@ import {
   duplicateTool, swapTools, activeTool, setActiveTool, toolNumber, toolColor, toolTypeName, fmt,
   sanitize, DEFAULT_PLUNGE, DEFAULT_RAMP, TOOLS_CHANGED
 } from "../toolLibrary";
+import { checkCutData } from "../cutDataRust";
 import { COATINGS, COATING_LABEL } from "../toolCoating";
 import { openMaterialDb } from "./materialDbDialog";
 import { cutLoad } from "../cutLoad";
@@ -255,6 +256,7 @@ function mountEditor(root: HTMLElement, p: string, tool: MillingTool | null, h: 
   q<HTMLButtonElement>("calc").addEventListener("click", () => {
     const mat = q<HTMLSelectElement>("mat").value;
     const r = calcCutData(read(), mat);
+    checkCutData({ op: "calc", tool: read(), materials: MATERIALS, material: mat, st: toolSettings }, r); // Rust rechnet nach
     q("rpm").value = String(r.rpm); q("feed").value = String(r.feedrate);
     q("plunge").value = String(r.plungeFeed); q("stepz").value = String(r.stepZ);
     q<HTMLElement>("calcres").textContent = t("tl.calcRes", { fz: r.fz, z: read().flutes, mat: materialName(mat) })

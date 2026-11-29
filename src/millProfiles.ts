@@ -15,6 +15,8 @@
  * Reine Logik ohne Oberfläche – Tests: tests/millProfiles.test.ts
  */
 
+import { checkCutData } from "./cutDataRust.ts";
+
 export const MILL_PROFILES_CHANGED = "cnc-mill-profiles-changed";
 const KEY = "cnc_craft_mill_profiles";
 const MAX_PROFILES = 200;
@@ -172,6 +174,7 @@ export function getMillProfiles(): MillProfile[] {
   let list: unknown = [];
   try { list = JSON.parse(localStorage.getItem(KEY) || "[]"); } catch { /* leer lassen */ }
   cache = sanitizeProfiles(list);
+  checkCutData({ op: "profiles", raw: list }, cache); // Rust prüft dieselbe Liste (nur Vergleich)
   return cache;
 }
 
@@ -232,6 +235,7 @@ function sameValues(a: MillProfile, b: MillProfile) {
 export function importMillProfiles(data: unknown, replace: boolean): number {
   if (!Array.isArray(data)) return 0;
   const incoming = sanitizeProfiles(data);
+  checkCutData({ op: "profiles", raw: data }, incoming);
   const list = getMillProfiles();
   if (replace) {
     list.splice(0, list.length, ...incoming);
