@@ -17,7 +17,8 @@ import { MM_TO_PIXEL, createPolyline, isClosedShape, newId } from "../shapeTrans
 import { Viewer3D } from "../view3d/viewer3d";
 import { regionOf, shellBounds, shellMeshes, stlBinary, type Shell } from "../view3d/solid";
 import { bodyShells, millPlan, topOf, volume, zRange, type EvalFeat, type Feature, type FeatOp } from "../editor/body3d";
-import { checkBody } from "../editor/body3dRust";
+import { checkBody, featsForRust } from "../editor/body3dRust";
+import { checkSolid } from "../view3d/solidRust";
 import { isMill } from "../machineMode";
 import { getTools, CONE_TYPES } from "../toolLibrary";
 import { getStock } from "../stock";
@@ -172,6 +173,10 @@ export function openBodyDialog(log: (s: string) => void, addSelection: boolean, 
     try {
       const p = await save({ title: t("body.saveTitle"), defaultPath: "cnc-craft-body.stl", filters: [{ name: "STL", extensions: ["stl"] }] });
       if (!p) return;
+      { // the same triangles in Rust (solid.rs), in the background; the file holds these
+        const byId = new Map<string, any>(app().shapes.map((s: any) => [s.id, s]));
+        checkSolid({ op: "body", feats: featsForRust(allFeatures().filter(e => !e.f.off).map(e => evalFeat(e.f, byId))) }, shells);
+      }
       const data = stlBinary(shells);
       await writeFile(String(p), data);
       log(t("stl.saved", { n: (data.length - 84) / 50, p: String(p) }));

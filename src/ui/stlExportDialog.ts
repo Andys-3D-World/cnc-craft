@@ -16,7 +16,8 @@ import { isClosedShape } from "../shapeTransform";
 import { layerForShape } from "../laserLayers";
 import { isLaser, isPlasma } from "../machineMode";
 import { Viewer3D } from "../view3d/viewer3d";
-import { buildSolid, shellMeshes, stlBinary, shellBounds, Shell, SolidKind } from "../view3d/solid";
+import { buildSolid, shellMeshes, stlBinary, shellBounds, Shell, SolidKind, type SolidPart } from "../view3d/solid";
+import { checkSolid, partsForRust } from "../view3d/solidRust";
 
 type Kind = SolidKind | "skip";
 interface Group { key: string; name: string; color: string; kind: Kind; value: number; shapes: any[] }
@@ -107,6 +108,7 @@ export function openStlExport(log: (s: string) => void) {
   groups.forEach((g, i) => { kinds[i].value = g.kind; vals[i].value = String(g.value); });
 
   let shells: Shell[] = [];
+  let lastParts: SolidPart[] = [];
   let first = true;
   const build = () => {
     groups.forEach((g, i) => {
@@ -115,7 +117,8 @@ export function openStlExport(log: (s: string) => void) {
       g.value = Number.isFinite(v) && v >= 0 ? v : DEF_VALUE[g.kind];
       vals[i].disabled = g.kind === "skip";
     });
-    shells = buildSolid(groups.filter(g => g.kind !== "skip").map(g => ({ kind: g.kind as SolidKind, value: g.value, shapes: g.shapes })));
+    lastParts = groups.filter(g => g.kind !== "skip").map(g => ({ kind: g.kind as SolidKind, value: g.value, shapes: g.shapes }));
+    shells = buildSolid(lastParts);
     if (viewer.ok) viewer.setMeshes(shellMeshes(shells), !first);
     first = false;
     const b = shellBounds(shells);
@@ -149,6 +152,8 @@ export function openStlExport(log: (s: string) => void) {
     try {
       const p = await save({ title: t("stl.saveTitle"), defaultPath: "cnc-craft.stl", filters: [{ name: "STL", extensions: ["stl"] }] });
       if (!p) return;
+      // the same triangles in Rust (solid.rs), in the background; the file holds these
+      checkSolid({ op: "solid", parts: partsForRust(lastParts) }, shells);
       const data = stlBinary(shells);
       await writeFile(String(p), data);
       log(t("stl.saved", { n: (data.length - 84) / 50, p: String(p) }));

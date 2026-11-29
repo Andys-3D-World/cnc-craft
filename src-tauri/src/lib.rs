@@ -85,6 +85,8 @@ mod materialdetect;
 mod body3d;
 mod inputs;
 mod splitpieces;
+mod earcut;
+mod solid;
 mod elfimg;
 mod flash;
 mod fonts;
@@ -1884,6 +1886,13 @@ fn split_pieces_check(job: splitpieces::Job) -> serde_json::Value {
     splitpieces::split(&job)
 }
 
+/// KÖRPER FÜR DEN 3D-DRUCK (solid.rs, earcut.rs): Gruppen von Formen bzw. die Schritte des 3D-Körpers. Das Fenster
+/// vergleicht die Dreiecke (view3d/solidRust.ts); exportiert wird weiter sein Ergebnis.
+#[tauri::command(async)]
+fn solid_check(job: solid::Job) -> serde_json::Value {
+    solid::run(&job)
+}
+
 /// FUGEN AUSLEGEN (seamsplit.rs): das Teil (mm), die Fugen, Fräser-Ø bzw. Schnittspalt, Art und Verschiebung der Kante wie
 /// beim Teilen im Fenster. Das Fenster vergleicht die Fugen und ihre Meldungen (splitJob.ts); erzeugt werden weiter seine Stücke.
 #[tauri::command(async)]
@@ -2294,6 +2303,7 @@ pub fn run() {
             body3d_check,
             inputs_check,
             split_pieces_check,
+            solid_check,
             stock_mark_check,
             free_spot_check,
             lathe_generate,

@@ -34,10 +34,10 @@ pub struct Feat {
 }
 
 #[derive(Clone, Debug)]
-struct Slab {
-    z0: f64,
-    z1: f64,
-    region: Multi,
+pub(crate) struct Slab {
+    pub(crate) z0: f64,
+    pub(crate) z1: f64,
+    pub(crate) region: Multi,
 }
 
 type R<T> = Result<T, String>;
@@ -184,7 +184,7 @@ fn rim_top(plain: &[Slab], region: &Multi, d: f64) -> R<f64> {
 }
 
 /// Scheiben des Körpers (von unten nach oben), leere weggelassen
-fn slabs(feats0: &[Feat]) -> R<Vec<Slab>> {
+pub(crate) fn slabs(feats0: &[Feat]) -> R<Vec<Slab>> {
     let plain_feats: Vec<Feat> = feats0.iter().map(|f| Feat { edge: None, ..f.clone() }).collect();
     let expanded;
     let feats: &[Feat] = if feats0.iter().any(|f| f.edge.is_some()) {
@@ -333,7 +333,7 @@ fn mill_plan(feats: &[Feat], eps: f64) -> R<Value> {
 
 #[derive(Deserialize)]
 pub struct Job {
-    feats: Vec<Feat>,
+    pub(crate) feats: Vec<Feat>,
 }
 
 /// Scheiben (mit Kanten), Rauminhalt, Oberkante und Fräsplan – wie `bodySummary` in src/editor/body3dRust.ts
