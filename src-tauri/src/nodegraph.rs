@@ -1,9 +1,10 @@
 //! KNOTENGRAPH – Zwilling von `evaluate` in `src/nodes/graph.ts` und der Form- und Zahlen-Knoten aus `nodeDefs.ts` und
 //! `moreNodes.ts`: Reihenfolge, Eingänge, Zahlen-Eingänge statt Einstellungen, und je Knoten dieselbe Rechnung.
 //!
-//! Knoten, die Rust noch nicht rechnet (Bilder, Text, Bibliothek, Verschachteln, Zahnrad, Dogbones), bringt der Auftrag als
-//! fertiges Ergebnis des Fensters mit (`given`). Verglichen wird das Ergebnis jedes Knotens, den Rust selbst rechnet:
-//! Bahnen der Formen, Art, Tiefe, Ebene, Werkzeug, Gruppen (nach erstem Auftreten), Hinweise. Nur Vergleich: aufs Bett kommt weiter
+//! Knoten, die Rust noch nicht rechnet (Text, Bibliothek, Verschachteln, Zahnrad, Dogbones, „Vom Bett“ mit „live“), bringt
+//! der Auftrag als fertiges Ergebnis des Fensters mit (`given`). Verglichen wird das Ergebnis jedes Knotens, den Rust selbst
+//! rechnet: Bahnen der Formen, Art, Tiefe, Ebene, Werkzeug, Gruppen (nach erstem Auftreten), Hinweise; bei Bildern die
+//! Ecken und alle Bild-Einstellungen außer den Bilddaten. Nur Vergleich: aufs Bett kommt weiter
 //! das Ergebnis des Fensters (nodeEditor.ts). Fälle: `tests/fixtures/nodegraph-cases.json.gz`.
 
 use crate::gcodesim::{mn, mx};
@@ -29,10 +30,13 @@ const PX: f64 = 2.0;
 const MAX_OUT: f64 = 20000.0;
 
 /// Knoten, die hier gerechnet werden (die übrigen kommen fertig vom Fenster)
-pub const RUST_NODES: [&str; 28] = [
+pub const RUST_NODES: [&str; 35] = [
     "rect", "circle", "polygon", "star", "number", "math", "transform", "place", "offset", "fillet", "array", "merge", "layer", "polar", "onPath", "perforate",
-    "simplify", "frame", "filter", "measure", "mandala", "puzzle", "vent", "hinge", "boolean", "tiles", "pattern", "output",
+    "simplify", "frame", "filter", "measure", "mandala", "puzzle", "vent", "hinge", "boolean", "tiles", "pattern", "output", "source", "bgRemove", "curve", "adjust", "engrave", "imgSize", "mask",
 ];
+/// Gravurverfahren (RASTER_METHODS in raster/dither.ts)
+const RASTER_METHODS: [&str; 14] =
+    ["jarvis", "floyd", "stucki", "atkinson", "sierra", "bayer", "halftone", "lines", "threshold", "gray", "stipple", "spiral", "waves", "crosshatch"];
 /// Auswahllisten der Generatoren (MANDALA_EDGES, MANDALA_CENTERS, MOTIFS, PUZZLE_SHAPES, VENT_PATTERNS, HINGE_PATTERNS)
 const MANDALA_EDGES: [&str; 5] = ["round", "wavy", "petals", "zigzag", "lace"];
 const MANDALA_CENTERS: [&str; 5] = ["hole", "flower", "none", "star", "dots"];
@@ -382,6 +386,39 @@ fn pattern_fill(sel: &[Value], gap_x: f64, gap_y: f64, brick: bool, clip: bool) 
     }
     Ok(Ok(add))
 }
+/// imageFor: Kopie des Bilds für diesen Knoten (Kennung „…~Knoten“, alle Bild-Werte da, Voreinstellung „custom“)
+fn image_for(s: &Value, node_id: &str) -> Result<Value, String> {
+    let mut c = s.clone();
+    let base = match &s["id"] {
+        Value::String(x) => x.split('~').next().unwrap_or("").to_string(),
+        // die Kennung kommt nicht in den Vergleich
+        other => other.to_string(),
+    };
+    // cloneImage: `img: { ...s.img, src: "" }` – ein fehlendes img wird ein leeres
+    if !c.get("img").is_some_and(|v| v.is_object()) {
+        c["img"] = json!({});
+    }
+    let img = c["img"].as_object_mut().unwrap();
+    if !img.contains_key("src") {
+        img.insert("src".into(), json!(""));
+    }
+    let mut adjust = json!({ "black": 0, "white": 1, "gamma": 1, "brightness": 0, "contrast": 0, "sharpen": 0, "denoise": 0, "invert": false });
+    if let Some(Value::Object(a)) = img.get("adjust") {
+        for (k, v) in a {
+            adjust[k] = v.clone();
+        }
+    }
+    img.insert("adjust".into(), adjust);
+    img.insert("preset".into(), json!("custom"));
+    c["id"] = json!(format!("{base}~{node_id}"));
+    Ok(c)
+}
+/// die Ecken 0, 1 und 3 eines Bilds (fehlt Ecke 3, bricht das Fenster ab)
+fn image_corners(im: &Value) -> Result<[Pt; 3], String> {
+    let pts = im["points"].as_array().filter(|a| a.len() >= 4).ok_or("image without corners")?;
+    let g = |k: usize| pt(shapes::num(&pts[k], "x"), shapes::num(&pts[k], "y"));
+    Ok([g(0), g(1), g(3)])
+}
 fn arr(v: &Value) -> Vec<Value> {
     v.as_array().cloned().unwrap_or_default()
 }
@@ -400,7 +437,14 @@ fn one(k: &str, v: Value) -> Out {
 }
 
 /// Einen Knoten rechnen wie sein `run` im Fenster
-fn run_node(kind: &str, i: &Map<String, Value>, p: &Map<String, Value>, layers: &[String], cx: &mut Ctx) -> Result<Out, String> {
+fn run_node(kind: &str, node_id: &str, i: &Map<String, Value>, p: &Map<String, Value>, layers: &[String], cx: &mut Ctx) -> Result<Out, String> {
+    // Bild-Knoten: ohne Bild am Eingang kommt kein Bild heraus
+    let image_in = || -> Result<Option<Value>, String> {
+        match i.get("image") {
+            Some(v) if truthy(Some(v)) => Ok(Some(image_for(v, node_id)?)),
+            _ => Ok(None),
+        }
+    };
     let shapes_in = |k: &str| arr(i.get(k).unwrap_or(&Value::Null));
     Ok(match kind {
         "rect" => {
@@ -939,6 +983,90 @@ fn run_node(kind: &str, i: &Map<String, Value>, p: &Map<String, Value>, layers: 
             m.insert("image".into(), i.get("image").cloned().unwrap_or(Value::Null));
             m
         }
+        "source" => {
+            let all = arr(p.get("shapes").unwrap_or(&Value::Null));
+            if all.is_empty() {
+                cx.warn = Some("ng.w.takeFirst".into());
+            }
+            let img = all.iter().find(|s| s["type"] == "image");
+            let mut m = Map::new();
+            m.insert("shapes".into(), json!(all.iter().filter(|s| s["type"] != "image").cloned().collect::<Vec<_>>()));
+            m.insert("image".into(), match img {
+                Some(v) => image_for(v, node_id)?,
+                None => Value::Null,
+            });
+            m
+        }
+        "bgRemove" => {
+            let Some(mut im) = image_in()? else { return Ok(one("image", Value::Null)) };
+            im["img"]["bg"] = json!({ "on": true, "tol": mn(100.0, mx(0.0, num(p.get("tol"), 25.0))) });
+            one("image", im)
+        }
+        "curve" => {
+            let Some(mut im) = image_in()? else { return Ok(one("image", Value::Null)) };
+            let c = |k: &str| mn(50.0, mx(-50.0, num(p.get(k), 0.0))) / 200.0;
+            let y = |base: f64, k: &str| mn(1.0, mx(0.0, base + c(k)));
+            im["img"]["adjust"]["curve"] = json!([[0, 0], [0.25, y(0.25, "shadows")], [0.5, y(0.5, "mids")], [0.75, y(0.75, "lights")], [1, 1]]);
+            one("image", im)
+        }
+        "adjust" => {
+            let Some(mut im) = image_in()? else { return Ok(one("image", Value::Null)) };
+            let cl = |k: &str, a: f64, b: f64, d: f64| mn(b, mx(a, num(p.get(k), d)));
+            let a = &mut im["img"]["adjust"];
+            a["brightness"] = json!(cl("brightness", -100.0, 100.0, 0.0));
+            a["contrast"] = json!(cl("contrast", -100.0, 100.0, 0.0));
+            a["gamma"] = json!(cl("gamma", 0.3, 3.0, 1.0));
+            a["sharpen"] = json!(cl("sharpen", 0.0, 100.0, 0.0));
+            a["invert"] = json!(truthy(p.get("invert")));
+            one("image", im)
+        }
+        "engrave" => {
+            let Some(mut im) = image_in()? else { return Ok(one("image", Value::Null)) };
+            let method = pick(p, "method", &RASTER_METHODS, "jarvis");
+            im["img"]["raster"] = json!({
+                "method": method,
+                "threshold": mn(1.0, mx(0.0, num(p.get("threshold"), 50.0) / 100.0)),
+                "cell": mn(40.0, mx(2.0, num(p.get("cell"), 6.0))),
+                "angle": num(p.get("angle"), 0.0),
+            });
+            im["img"]["interval"] = json!(mn(2.0, mx(0.02, num(p.get("interval"), 0.1))));
+            one("image", im)
+        }
+        "imgSize" => {
+            let Some(mut im) = image_in()? else { return Ok(one("image", Value::Null)) };
+            let [p0, p1, p3] = image_corners(&im)?;
+            let cur_w = crate::gcodesim::hypot2(p1.x - p0.x, p1.y - p0.y) / PX;
+            let _cur_h = crate::gcodesim::hypot2(p3.x - p0.x, p3.y - p0.y) / PX;
+            let k = mx(1.0, num(p.get("w"), 100.0)) / mx(0.01, cur_w);
+            scale_shape(&mut im, p0.x, p0.y, k, k);
+            let q0 = image_corners(&im)?[0];
+            translate_shape(&mut im, num(p.get("x"), 0.0) * PX - q0.x, num(p.get("y"), 0.0) * PX - q0.y);
+            one("image", im)
+        }
+        "mask" => {
+            let Some(mut im) = image_in()? else { return Ok(one("image", Value::Null)) };
+            let Some(list) = i.get("shapes").and_then(|v| v.as_array()) else { return Err("shapes input is not a list".into()) };
+            let rings: Vec<Vec<Pt>> = list.iter().flat_map(|s| shape_to_paths(s).into_iter().filter(|q| q.closed && q.pts.len() >= 3).map(|q| q.pts)).collect();
+            if !rings.is_empty() {
+                let [p0, p1, p3] = image_corners(&im)?;
+                let (ax, ay, bx, by) = (p1.x - p0.x, p1.y - p0.y, p3.x - p0.x, p3.y - p0.y);
+                let d = ax * by - ay * bx;
+                let det = if d == 0.0 || d.is_nan() { 1e-12 } else { d };
+                let uv = |q: &Pt| {
+                    let (dx, dy) = (q.x - p0.x, q.y - p0.y);
+                    json!({ "u": (dx * by - dy * bx) / det, "v": (ax * dy - ay * dx) / det })
+                };
+                im["img"]["mask"] = json!(rings.iter().map(|r| r.iter().map(uv).collect::<Vec<_>>()).collect::<Vec<_>>());
+            } else {
+                if let Some(o) = im["img"].as_object_mut() {
+                    o.remove("mask");
+                }
+                if !list.is_empty() {
+                    cx.warn = Some("mask.needContour".into());
+                }
+            }
+            one("image", im)
+        }
         _ => return Err(format!("node {kind} is not done in Rust")),
     })
 }
@@ -966,6 +1094,15 @@ fn summarize(list: &[Value]) -> Value {
         })
         .collect::<Vec<_>>())
 }
+/// Bild zum Vergleichen: Art, Ecken (als Pfad) und alle Bild-Einstellungen außer den Bilddaten
+fn image_summary(v: &Value) -> Value {
+    let paths: Vec<Value> = shape_to_paths(v).iter().map(|q| json!({ "pts": q.pts.iter().map(|p| [p.x, p.y]).collect::<Vec<_>>(), "closed": q.closed })).collect();
+    let mut img = v.get("img").cloned().unwrap_or(Value::Null);
+    if let Some(o) = img.as_object_mut() {
+        o.remove("src");
+    }
+    json!({ "type": v.get("type").cloned().unwrap_or(Value::Null), "paths": paths, "img": img })
+}
 fn summarize_out(out: &Out) -> Value {
     let mut m = Map::new();
     for (k, v) in out {
@@ -974,6 +1111,7 @@ fn summarize_out(out: &Out) -> Value {
             match v {
                 Value::Array(a) => summarize(a),
                 Value::Number(_) => v.clone(),
+                Value::Object(_) => image_summary(v),
                 _ => Value::Null,
             },
         );
@@ -1038,14 +1176,21 @@ pub fn evaluate(job: &Job) -> Value {
                 }
             }
         }
+        // fertiges Ergebnis des Fensters (Knoten, die Rust nicht rechnet, und „Vom Bett“ mit „live“)
+        if let Some(g) = job.given.get(&n.id) {
+            if let Some(g) = g {
+                res.insert(n.id.clone(), Res { out: g.out.clone(), error: g.error, warn: None, own: false });
+            }
+            continue;
+        }
         if RUST_NODES.contains(&n.kind.as_str()) {
             cx.warn = None;
             // eine Zahl an einem Formen-Eingang (Leitung aus einer fremden Datei): im Fenster bricht der Knoten ab
-            // (`fresh(3)`, `for (const s of 3)` …); die Ausgabe reicht nur weiter
-            let r = if n.kind != "output" && d.inputs.iter().any(|p| p.kind == "shapes" && !inp.get(&p.name).is_some_and(|v| v.is_array())) {
+            // (`fresh(3)`, `for (const s of 3)` …); die Ausgabe reicht nur weiter, die Maske prüft erst das Bild
+            let r = if n.kind != "output" && n.kind != "mask" && d.inputs.iter().any(|p| p.kind == "shapes" && !inp.get(&p.name).is_some_and(|v| v.is_array())) {
                 Err("shapes input is not a list".to_string())
             } else {
-                run_node(&n.kind, &inp, &params, &job.layers, &mut cx)
+                run_node(&n.kind, &n.id, &inp, &params, &job.layers, &mut cx)
             };
             let warn = cx.warn.take();
             // im Fenster geht der Hinweis bei einem Fehler verloren
@@ -1053,8 +1198,6 @@ pub fn evaluate(job: &Job) -> Value {
                 Ok(out) => Res { out, error: false, warn, own: true },
                 Err(_) => Res { out: Map::new(), error: true, warn: None, own: true },
             });
-        } else if let Some(Some(g)) = job.given.get(&n.id) {
-            res.insert(n.id.clone(), Res { out: g.out.clone(), error: g.error, warn: None, own: false });
         }
     }
     let mut out = Map::new();

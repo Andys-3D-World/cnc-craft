@@ -43,7 +43,7 @@ const gr = await import("../src/nodes/graph.ts");
 const { registerAllNodes } = await import("../src/nodes/nodeDefs.ts");
 const { nodeGraphJob, nodeGraphSummary, RUST_NODES } = await import("../src/nodes/nodeRust.ts");
 const { getLayers } = await import("../src/laserLayers.ts");
-const { createPolyline, createCircle, MM_TO_PIXEL: PX } = await import("../src/shapeTransform.ts");
+const { createPolyline, createCircle, updatePolylineBounds, MM_TO_PIXEL: PX } = await import("../src/shapeTransform.ts");
 registerAllNodes();
 // Knoten, der immer scheitert: was dahinter hängt, bekommt leere Eingänge
 gr.registerNode({ type: "nullTest", cat: "shape", icon: "?", inputs: [], outputs: [{ name: "shapes", type: "shapes" }], params: [], run: () => ({ shapes: null }) });
@@ -57,6 +57,15 @@ const P = (l: [number, number][]) => l.map(([x, y]) => ({ x: x * PX, y: y * PX }
 const poly = (l: [number, number][], closed = true, extra: Record<string, any> = {}) => ({ ...createPolyline(P(l), closed, closed ? "outside" : "on-line", extra), id: "s" + ++n });
 const rect = (x0: number, y0: number, x1: number, y1: number, extra: Record<string, any> = {}) => poly([[x0, y0], [x1, y0], [x1, y1], [x0, y1]], true, extra);
 const circle = (x: number, y: number, r: number, extra: Record<string, any> = {}) => ({ ...createCircle(x * PX, y * PX, r * PX, "outside"), id: "s" + ++n, ...extra });
+/** kleines Bild (die Bilddaten sind nur ein Platzhalter – gerechnet wird mit den Ecken und Einstellungen) */
+const image = (corners: [number, number][], img: Record<string, any> = {}) => {
+  const s: any = { id: "img" + ++n, type: "image", points: P(corners), x: 0, y: 0, w: 0, h: 0, rotation: 0, millingMode: "on-line", millingDepth: -0.1,
+    img: { src: "data:image/png;base64,iVBORw0KGgo=", pw: 10, ph: 8, preset: "photo", raster: { method: "jarvis", threshold: 0.5, cell: 6, angle: 0 },
+      adjust: { sharpen: 35 }, interval: 0.1, minPower: 0, overscan: 2, ...img } };
+  updatePolylineBounds(s);
+  return s;
+};
+const pic = () => image([[10, 10], [60, 10], [60, 50], [10, 50]]);
 const wave = (k: number) => poly(Array.from({ length: k }, (_, i) => [i * 2, 10 + 6 * Math.sin(i / 3)] as [number, number]), false);
 
 type Spec = [id: string, type: string, params?: Record<string, any>];
@@ -251,6 +260,44 @@ test("node graph: pinned result for Rust (nodegraph-cases.json.gz)", async () =>
   await pat("area only lines", { gapX: 1, gapY: 1 }, [wave(10)], [rect(0, 0, 2, 2)]);
   await add("pattern without motif", graph([["a", "rect"], ["x", "pattern"]], [["a", "shapes", "x", "area"]]));
 
+  // ---- Bilder ----
+  const im = (name: string, type: string, params: Record<string, any>, picture: any = pic(), shapes?: any[]) => add("image " + name, graph(
+    [["s", "source", src([picture, ...(shapes || [])])], ["x", type, params], ["o", "output"]],
+    [["s", "image", "x", "image"], ["x", "image", "o", "image"], ...(shapes ? [["s", "shapes", "x", "shapes"] as Link] : [])]));
+  await add("source with image and shapes", graph([["s", "source", src([rect(0, 0, 5, 5), pic(), circle(9, 9, 2)])], ["o", "output"]],
+    [["s", "shapes", "o", "shapes"], ["s", "image", "o", "image"]]));
+  await one("source empty", "source", src([]));
+  await one("source data missing", "source", { live: false, shapes: null });
+  await add("source live goes along as the window's result", graph([["s", "source", { live: true, shapes: [rect(0, 0, 5, 5)] }], ["t", "transform", { dx: 2 }]],
+    [["s", "shapes", "t", "shapes"]]));
+  await one("source image without settings", "source", src([{ ...pic(), img: undefined }]));
+  await im("remove background", "bgRemove", { tol: 40 });
+  await im("remove background limits", "bgRemove", { tol: 200 });
+  await im("remove background text", "bgRemove", { tol: "x" });
+  await im("curve", "curve", { shadows: 30, mids: -80, lights: 10 });
+  await im("curve keeps own adjust", "curve", { shadows: -10 }, image([[0, 0], [20, 0], [20, 10], [0, 10]], { adjust: { contrast: 15, gamma: 1.4 } }));
+  await im("adjust", "adjust", { brightness: 150, contrast: -20, gamma: 0.1, sharpen: 50, invert: true });
+  await im("adjust defaults", "adjust", { brightness: null, contrast: "a", gamma: "b", sharpen: undefined, invert: 0 });
+  await im("engrave halftone", "engrave", { method: "halftone", cell: 1, angle: 30, threshold: 70, interval: 5 });
+  await im("engrave unknown method", "engrave", { method: "bogus", cell: 90, threshold: -5, interval: 0 });
+  await im("size", "imgSize", { w: 50, x: 5, y: 7 });
+  await im("size tiny", "imgSize", { w: 0, x: -3, y: 0 });
+  await im("size of a turned image", "imgSize", { w: 30, x: 0, y: 0 }, image([[10, 0], [40, 20], [30, 35], [0, 15]]));
+  await im("size of a flat image", "imgSize", { w: 30 }, image([[10, 10], [10, 10], [10, 10], [10, 10]]));
+  await im("size with three corners", "imgSize", { w: 30 }, { ...pic(), points: P([[0, 0], [10, 0], [10, 10]]) });
+  await im("mask", "mask", {}, pic(), [rect(20, 20, 40, 40), circle(30, 30, 5)]);
+  await im("mask on a turned image", "mask", {}, image([[10, 0], [40, 20], [30, 35], [0, 15]]), [rect(15, 10, 25, 20)]);
+  await im("mask from open lines", "mask", {}, image([[0, 0], [20, 0], [20, 10], [0, 10]], { mask: [[{ u: 0, v: 0 }, { u: 1, v: 0 }, { u: 1, v: 1 }]] }), [wave(5)]);
+  await im("mask on a flat image", "mask", {}, image([[5, 5], [5, 5], [5, 5], [5, 5]]), [rect(0, 0, 9, 9)]);
+  await add("image nodes without image", graph([["a", "bgRemove"], ["b", "curve"], ["c", "adjust"], ["d", "engrave"], ["e", "imgSize"], ["f", "mask"]], []));
+  await add("image chain", graph([["s", "source", src([pic(), rect(15, 15, 30, 30)])], ["a", "adjust", { contrast: 30 }], ["b", "engrave", { method: "lines" }],
+    ["c", "imgSize", { w: 80 }], ["d", "mask"], ["o", "output"]],
+    [["s", "image", "a", "image"], ["a", "image", "b", "image"], ["b", "image", "c", "image"], ["c", "image", "d", "image"], ["s", "shapes", "d", "shapes"],
+      ["d", "image", "o", "image"], ["s", "shapes", "o", "shapes"]]));
+  await add("mask with a number on shapes, no image", graph([["v", "number"], ["m", "mask"]], [["v", "value", "m", "shapes"]], true));
+  await add("mask with a number on shapes and an image", graph([["s", "source", src([pic()])], ["v", "number"], ["m", "mask"]],
+    [["s", "image", "m", "image"], ["v", "value", "m", "shapes"]], true));
+
   // ---- Mit Knoten, die Rust noch nicht rechnet (das Fenster liefert ihr Ergebnis mit) ----
   await add("text into a frame", graph([["t", "text", { text: "Ab" }], ["f", "frame", { margin: 2 }]], [["t", "shapes", "f", "shapes"]]));
   await add("boolean then offset and output", graph([["a", "rect", { w: 40, h: 20 }], ["b", "circle", { d: 30 }], ["u", "boolean", { op: "union" }],
@@ -278,7 +325,7 @@ test("node graph: pinned result for Rust (nodegraph-cases.json.gz)", async () =>
   await add("order follows links, not the list", graph([["d", "array", { cols: 2 }], ["c", "fillet", { r: 1 }], ["b", "place", { x: 5 }], ["a", "rect"]],
     [["a", "shapes", "b", "shapes"], ["b", "shapes", "c", "shapes"], ["c", "shapes", "d", "shapes"]]));
 
-  assert.ok(cases.length >= 145, "cases: " + cases.length);
+  assert.ok(cases.length >= 185, "cases: " + cases.length);
   // jeder Rust-Knoten kommt mindestens einmal vor
   const seen = new Set(cases.flatMap(c => (c.job as any).nodes.map((x: any) => x.type)));
   for (const k of RUST_NODES) assert.ok(seen.has(k), "no case for " + k);

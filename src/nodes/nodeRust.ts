@@ -2,12 +2,13 @@
  * KNOTENGRAPH GEGEN RUST PRÜFEN (src-tauri/src/nodegraph.rs)
  *
  * Bei „Aufs Bett“ rechnet Rust den Graphen im Hintergrund ein zweites Mal: Reihenfolge, Eingänge, Zahlen-Eingänge statt
- * Einstellungen und die Knoten in RUST_NODES. Was Rust noch nicht rechnet (Bilder, Text, Bibliothek, Zahnrad,
- * Verschachteln, Dogbones), geht als fertiges Ergebnis des Fensters mit. Das Fenster
+ * Einstellungen und die Knoten in RUST_NODES. Was Rust noch nicht rechnet (Text, Bibliothek, Zahnrad, Verschachteln,
+ * Dogbones, „Vom Bett“ mit „live“), geht als fertiges Ergebnis des Fensters mit. Das Fenster
  * vergleicht; aufs Bett kommt weiter das Ergebnis des Fensters.
  *
  * Verglichen werden je Knoten: Fehler ja/nein, Hinweis, und je Ausgang die Bahnen der Formen mit Art, Tiefe, Ebene, Werkzeug,
- * Bett-Nummer und Gruppen (nach erstem Auftreten gezählt, die Kennungen sind Zufall). Bilddaten gehen nicht mit.
+ * Bett-Nummer und Gruppen (nach erstem Auftreten gezählt, die Kennungen sind Zufall); bei Bildern die Ecken und alle
+ * Bild-Einstellungen. Bilddaten gehen nicht mit.
  */
 import { checkImport, importInApp } from "../importers/importRust.ts";
 import { nodeDef, nodeInputs, type Graph, type NodeResult } from "./graph.ts";
@@ -16,8 +17,11 @@ import { shapeToPaths } from "../shapeTransform.ts";
 /** Knoten, die Rust selbst rechnet (wie RUST_NODES in nodegraph.rs) */
 export const RUST_NODES = new Set([
   "rect", "circle", "polygon", "star", "number", "math", "transform", "place", "offset", "fillet", "array", "merge", "layer", "polar", "onPath", "perforate",
-  "simplify", "frame", "filter", "measure", "mandala", "puzzle", "vent", "hinge", "boolean", "tiles", "pattern", "output"
+  "simplify", "frame", "filter", "measure", "mandala", "puzzle", "vent", "hinge", "boolean", "tiles", "pattern", "output", "source", "bgRemove", "curve", "adjust", "engrave", "imgSize", "mask"
 ]);
+
+/** Rechnet Rust diesen Knoten? („Vom Bett“ mit „live“ hängt an den Formen auf dem Bett – die kennt nur das Fenster) */
+export const rustDoes = (n: { type: string; params: Record<string, any> }) => RUST_NODES.has(n.type) && !(n.type === "source" && n.params?.live);
 
 /** höchstens so viele Formen in allen Ergebnissen zusammen, sonst kein Vergleich (würde zu lange dauern) */
 export const NODE_CHECK_MAX = 5000;
@@ -26,6 +30,7 @@ export const NODE_CHECK_MAX = 5000;
  * (gleiche bleiben gleich – Teile werden über groupId oder id gebildet) */
 function leanShapes(list: any[], groups: Map<string, string>, ids: Map<string, string>): any[] {
   return list.map(s => {
+    if (!s || typeof s !== "object") return s;
     const c: any = { ...s };
     const ik = JSON.stringify(s.id ?? null);
     if (!ids.has(ik)) ids.set(ik, "s" + ids.size);
@@ -50,15 +55,18 @@ export function nodeGraphJob(g: Graph, res: Map<string, NodeResult>, layers: str
   const groups = new Map<string, string>(), ids = new Map<string, string>();
   const given: Record<string, { error: boolean; out: Record<string, unknown> } | null> = {};
   for (const n of g.nodes) {
-    if (RUST_NODES.has(n.type)) continue;
+    if (rustDoes(n)) continue;
     const r = res.get(n.id);
     if (!r) { given[n.id] = null; continue; }
     const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(r.out || {})) out[k] = Array.isArray(v) ? leanShapes(v, groups, ids) : typeof v === "number" ? v : null;
+    for (const [k, v] of Object.entries(r.out || {})) {
+      out[k] = Array.isArray(v) ? leanShapes(v, groups, ids) : typeof v === "number" ? v : v && typeof v === "object" ? leanShapes([v], groups, ids)[0] : null;
+    }
     given[n.id] = { error: !!r.error, out };
   }
   return JSON.parse(JSON.stringify({
-    nodes: g.nodes.map(n => ({ id: n.id, type: n.type, params: RUST_NODES.has(n.type) ? n.params : {} })),
+    nodes: g.nodes.map(n => ({ id: n.id, type: n.type, params: !rustDoes(n) ? {} : n.type === "source"
+      ? { ...n.params, shapes: Array.isArray(n.params.shapes) ? leanShapes(n.params.shapes, groups, ids) : n.params.shapes } : n.params })),
     links: g.links.map(l => ({ from: l.from, out: l.out, to: l.to, inp: l.inp })),
     defs, given, layers
   }));
@@ -82,14 +90,22 @@ export function shapesSummary(list: any[]) {
   });
 }
 
+/** Bild zum Vergleichen (wie `image_summary` in nodegraph.rs): Art, Ecken, Bild-Einstellungen ohne Bilddaten */
+export function imageSummary(v: any) {
+  const img = v.img && typeof v.img === "object" && !Array.isArray(v.img) ? { ...v.img, src: undefined } : v.img ?? null;
+  return { type: v.type ?? null, paths: shapeToPaths(v).map(q => ({ pts: q.pts.map(p => [p.x, p.y]), closed: q.closed })), img };
+}
+
 /** Ergebnis der Knoten, die Rust selbst rechnet: { Knoten-ID: { error, warn, out } } */
 export function nodeGraphSummary(g: Graph, res: Map<string, NodeResult>) {
   const out: Record<string, unknown> = {};
   for (const n of g.nodes) {
     const r = res.get(n.id);
-    if (!r || !RUST_NODES.has(n.type) || !nodeDef(n.type)) continue;
+    if (!r || !rustDoes(n) || !nodeDef(n.type)) continue;
     const o: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(r.out || {})) if (v !== undefined) o[k] = Array.isArray(v) ? shapesSummary(v) : typeof v === "number" ? v : null;
+    for (const [k, v] of Object.entries(r.out || {})) {
+      if (v !== undefined) o[k] = Array.isArray(v) ? shapesSummary(v) : typeof v === "number" ? v : v && typeof v === "object" ? imageSummary(v) : null;
+    }
     out[n.id] = { error: !!r.error, warn: r.warn?.key ?? null, out: o };
   }
   return JSON.parse(JSON.stringify(out));
@@ -97,7 +113,7 @@ export function nodeGraphSummary(g: Graph, res: Map<string, NodeResult>) {
 
 /** Rust denselben Graphen rechnen lassen und vergleichen (wartet nicht); zu große Ergebnisse werden ausgelassen */
 export function checkNodeGraph(g: Graph, res: Map<string, NodeResult>, layers: string[]) {
-  if (!importInApp() || !g.nodes.some(n => RUST_NODES.has(n.type))) return;
+  if (!importInApp() || !g.nodes.some(rustDoes)) return;
   let count = 0;
   for (const r of res.values()) for (const v of Object.values(r.out || {})) if (Array.isArray(v)) count += v.length;
   if (count > NODE_CHECK_MAX) return;
