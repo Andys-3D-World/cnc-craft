@@ -263,6 +263,18 @@ fn cutter_inside(s: &Value, is_hole: bool, in_pocket: bool) -> bool {
 
 /// Dogbones auf Kopien der Formen
 pub fn add_dogbones(src: &[Value], o: &BoneOptions) -> Value {
+    let (shapes, res) = dogbone_shapes(src, o);
+    json!({ "shapes": shapes.iter().map(shape_summary).collect::<Vec<_>>(), "marks": res.marks.iter().map(|(c, r)| json!({ "c": { "x": c.x, "y": c.y }, "r": r })).collect::<Vec<_>>(),
+        "corners": res.corners, "tight": res.tight })
+}
+
+/// Die geänderten Kopien selbst (für den Knoten „Dogbones“) mit Anzahl Ecken und zu kurzer Kanten
+pub(crate) fn dogbones_for_node(src: &[Value], o: &BoneOptions) -> (Vec<Value>, usize, usize) {
+    let (shapes, res) = dogbone_shapes(src, o);
+    (shapes, res.corners, res.tight)
+}
+
+fn dogbone_shapes(src: &[Value], o: &BoneOptions) -> (Vec<Value>, BoneCount) {
     let mut shapes: Vec<Value> = src.to_vec();
     let mut res = BoneCount { marks: vec![], corners: 0, tight: 0 };
     let big_r = (mx(0.0, o.radius) + mx(0.0, o.extra)) * MM_TO_PIXEL;
@@ -290,8 +302,7 @@ pub fn add_dogbones(src: &[Value], o: &BoneOptions) -> Value {
             set_points(&mut shapes[i], &out);
         }
     }
-    json!({ "shapes": shapes.iter().map(shape_summary).collect::<Vec<_>>(), "marks": res.marks.iter().map(|(c, r)| json!({ "c": { "x": c.x, "y": c.y }, "r": r })).collect::<Vec<_>>(),
-        "corners": res.corners, "tight": res.tight })
+    (shapes, res)
 }
 
 // ---------- Materialstärke ----------

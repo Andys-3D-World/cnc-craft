@@ -1,13 +1,15 @@
 //! KNOTENGRAPH – Zwilling von `evaluate` in `src/nodes/graph.ts` und der Form- und Zahlen-Knoten aus `nodeDefs.ts` und
 //! `moreNodes.ts`: Reihenfolge, Eingänge, Zahlen-Eingänge statt Einstellungen, und je Knoten dieselbe Rechnung.
 //!
-//! Knoten, die Rust noch nicht rechnet (Text, Bibliothek, Verschachteln, Zahnrad, Dogbones, „Vom Bett“ mit „live“), bringt
+//! Knoten, die Rust noch nicht rechnet (Text, Verschachteln, Zahnrad, „Vom Bett“ mit „live“), bringt
 //! der Auftrag als fertiges Ergebnis des Fensters mit (`given`). Verglichen wird das Ergebnis jedes Knotens, den Rust selbst
 //! rechnet: Bahnen der Formen, Art, Tiefe, Ebene, Werkzeug, Gruppen (nach erstem Auftreten), Hinweise; bei Bildern die
 //! Ecken und alle Bild-Einstellungen außer den Bilddaten. Nur Vergleich: aufs Bett kommt weiter
 //! das Ergebnis des Fensters (nodeEditor.ts). Fälle: `tests/fixtures/nodegraph-cases.json.gz`.
 
 use crate::gcodesim::{mn, mx};
+use crate::editops::{dogbones_for_node, BoneOptions};
+use crate::importsvg::parse_path_data;
 use crate::generators::{living_hinge, mandala, suggest_for_thickness, vent, HingeOptions, MandalaOptions, VentOptions};
 use crate::jsmath::{self, js_round};
 use crate::layoutops::polar_placements;
@@ -30,9 +32,9 @@ const PX: f64 = 2.0;
 const MAX_OUT: f64 = 20000.0;
 
 /// Knoten, die hier gerechnet werden (die übrigen kommen fertig vom Fenster)
-pub const RUST_NODES: [&str; 35] = [
+pub const RUST_NODES: [&str; 37] = [
     "rect", "circle", "polygon", "star", "number", "math", "transform", "place", "offset", "fillet", "array", "merge", "layer", "polar", "onPath", "perforate",
-    "simplify", "frame", "filter", "measure", "mandala", "puzzle", "vent", "hinge", "boolean", "tiles", "pattern", "output", "source", "bgRemove", "curve", "adjust", "engrave", "imgSize", "mask",
+    "simplify", "frame", "filter", "measure", "mandala", "puzzle", "vent", "hinge", "boolean", "tiles", "pattern", "output", "source", "bgRemove", "curve", "adjust", "engrave", "imgSize", "mask", "dogbone", "libShape",
 ];
 /// Gravurverfahren (RASTER_METHODS in raster/dither.ts)
 const RASTER_METHODS: [&str; 14] =
@@ -1066,6 +1068,48 @@ fn run_node(kind: &str, node_id: &str, i: &Map<String, Value>, p: &Map<String, V
                 }
             }
             one("image", im)
+        }
+        "dogbone" => {
+            let src = shapes_in("shapes");
+            if src.is_empty() {
+                return Ok(one("shapes", json!([])));
+            }
+            let o = BoneOptions {
+                kind: if s_eq(p, "bone", "tbone") { "tbone" } else { "dogbone" }.into(),
+                tside: "long".into(),
+                radius: mx(0.05, num(p.get("tool"), 3.0) / 2.0),
+                extra: 0.05,
+                max_angle: 100.0,
+                min_edge: 0.5,
+            };
+            let (shapes, corners, tight) = dogbones_for_node(&src, &o);
+            if corners == 0 {
+                cx.warn = Some(if tight > 0 { "ng.w.boneTight" } else { "bone.found0" }.into());
+            }
+            one("shapes", json!(cx.fresh(&shapes)))
+        }
+        "libShape" => {
+            // die Pfad-Daten der gewählten Vorlage schickt das Fenster mit (`libD`, die Bibliothek ist eine Liste von Texten)
+            let Some(d) = p.get("libD").and_then(|x| x.as_str()) else {
+                cx.warn = Some("ng.w.noShape".into());
+                return Ok(one("shapes", json!([])));
+            };
+            // Vorlagen stehen in einem Feld von 100 × 100 Einheiten, Y nach unten
+            let k = (mx(1.0, num(p.get("size"), 50.0)) / 100.0) * PX;
+            let loops: Vec<Vec<Pt>> = parse_path_data(d, 0.05).into_iter().filter(|q| q.pts.len() >= 3).map(|q| q.pts.iter().map(|c| pt(c.x * k, (100.0 - c.y) * k)).collect()).collect();
+            // Löcher erkennen: eine Kontur, die in ungerade vielen größeren liegt, wird innen geschnitten
+            let areas: Vec<f64> = loops.iter().map(|l| path_area(l).abs()).collect();
+            let gid = if loops.len() > 1 { Some(new_id("grp-")) } else { None };
+            let mut list: Vec<Value> = loops
+                .iter()
+                .enumerate()
+                .map(|(a, l)| {
+                    let depth = loops.iter().enumerate().filter(|(b, o)| *b != a && areas[*b] > areas[a] && point_in_path(l[0].x, l[0].y, o)).count();
+                    create_polyline(l, true, if depth % 2 == 1 { "inside" } else { "outside" }, gid.as_deref().map(group_extra).unwrap_or_default())
+                })
+                .collect();
+            to_origin(&mut list);
+            one("shapes", json!(list))
         }
         _ => return Err(format!("node {kind} is not done in Rust")),
     })

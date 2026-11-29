@@ -43,6 +43,9 @@ const gr = await import("../src/nodes/graph.ts");
 const { registerAllNodes } = await import("../src/nodes/nodeDefs.ts");
 const { nodeGraphJob, nodeGraphSummary, RUST_NODES } = await import("../src/nodes/nodeRust.ts");
 const { getLayers } = await import("../src/laserLayers.ts");
+const { SHAPES } = await import("../src/editor/shapeLibrary.ts");
+const { preloadNodeData } = await import("../src/nodes/moreNodes.ts");
+await preloadNodeData();
 const { createPolyline, createCircle, updatePolylineBounds, MM_TO_PIXEL: PX } = await import("../src/shapeTransform.ts");
 registerAllNodes();
 // Knoten, der immer scheitert: was dahinter hängt, bekommt leere Eingänge
@@ -89,7 +92,7 @@ test("node graph: pinned result for Rust (nodegraph-cases.json.gz)", async () =>
   const cases: { name: string; job: unknown; want: unknown }[] = [];
   const add = async (name: string, g: any) => {
     const res = await gr.evaluate(g, new Map());
-    cases.push({ name, job: nodeGraphJob(g, res, layers), want: nodeGraphSummary(g, res) });
+    cases.push({ name, job: nodeGraphJob(g, res, layers, id => SHAPES.find((x: any) => x.id === id)?.d ?? null), want: nodeGraphSummary(g, res) });
   };
   const one = (name: string, type: string, params: Record<string, any> = {}, input?: any[], inp = "shapes") =>
     add(name, graph(input ? [["s", "source", src(input)], ["x", type, params]] : [["x", type, params]], input ? [["s", "shapes", "x", inp]] : []));
@@ -298,6 +301,19 @@ test("node graph: pinned result for Rust (nodegraph-cases.json.gz)", async () =>
   await add("mask with a number on shapes and an image", graph([["s", "source", src([pic()])], ["v", "number"], ["m", "mask"]],
     [["s", "image", "m", "image"], ["v", "value", "m", "shapes"]], true));
 
+  // ---- Formen-Bibliothek und Dogbones ----
+  for (const sh of SHAPES) await one("library " + sh.id, "libShape", { shape: sh.id, size: 40 });
+  await one("library unknown shape", "libShape", { shape: "nope" });
+  await one("library shape not a text", "libShape", { shape: 5, size: 0 });
+  const pocketWithIsland = () => [rect(0, 0, 60, 40, { millingMode: "pocket" }), rect(20, 10, 40, 30, { millingMode: "outside" }), rect(70, 0, 100, 30, { millingMode: "inside" })];
+  await one("dogbones", "dogbone", { tool: 6 }, [rect(0, 0, 40, 30), rect(10, 10, 20, 20), poly([[50, 0], [80, 0], [80, 20], [65, 20], [65, 30], [50, 30]])]);
+  await one("t-bones", "dogbone", { tool: 4, bone: "tbone" }, [rect(0, 0, 40, 30), rect(10, 10, 30, 14, { millingMode: "inside" })]);
+  await one("dogbones pocket with island", "dogbone", { tool: 3 }, pocketWithIsland());
+  await one("dogbones edges too short", "dogbone", { tool: 20 }, [rect(0, 0, 8, 8), rect(2, 2, 4, 4, { millingMode: "inside" })]);
+  await one("dogbones no corners", "dogbone", { tool: 3 }, [circle(10, 10, 5), wave(8)]);
+  await one("dogbones nothing", "dogbone", { tool: 3 }, []);
+  await one("dogbones tiny tool", "dogbone", { tool: 0 }, [rect(0, 0, 20, 20), rect(5, 5, 15, 15, { millingMode: "inside" })]);
+
   // ---- Mit Knoten, die Rust noch nicht rechnet (das Fenster liefert ihr Ergebnis mit) ----
   await add("text into a frame", graph([["t", "text", { text: "Ab" }], ["f", "frame", { margin: 2 }]], [["t", "shapes", "f", "shapes"]]));
   await add("boolean then offset and output", graph([["a", "rect", { w: 40, h: 20 }], ["b", "circle", { d: 30 }], ["u", "boolean", { op: "union" }],
@@ -325,7 +341,7 @@ test("node graph: pinned result for Rust (nodegraph-cases.json.gz)", async () =>
   await add("order follows links, not the list", graph([["d", "array", { cols: 2 }], ["c", "fillet", { r: 1 }], ["b", "place", { x: 5 }], ["a", "rect"]],
     [["a", "shapes", "b", "shapes"], ["b", "shapes", "c", "shapes"], ["c", "shapes", "d", "shapes"]]));
 
-  assert.ok(cases.length >= 185, "cases: " + cases.length);
+  assert.ok(cases.length >= 200, "cases: " + cases.length);
   // jeder Rust-Knoten kommt mindestens einmal vor
   const seen = new Set(cases.flatMap(c => (c.job as any).nodes.map((x: any) => x.type)));
   for (const k of RUST_NODES) assert.ok(seen.has(k), "no case for " + k);

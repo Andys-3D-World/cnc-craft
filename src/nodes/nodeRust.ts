@@ -2,8 +2,9 @@
  * KNOTENGRAPH GEGEN RUST PRÜFEN (src-tauri/src/nodegraph.rs)
  *
  * Bei „Aufs Bett“ rechnet Rust den Graphen im Hintergrund ein zweites Mal: Reihenfolge, Eingänge, Zahlen-Eingänge statt
- * Einstellungen und die Knoten in RUST_NODES. Was Rust noch nicht rechnet (Text, Bibliothek, Zahnrad, Verschachteln,
- * Dogbones, „Vom Bett“ mit „live“), geht als fertiges Ergebnis des Fensters mit. Das Fenster
+ * Einstellungen und die Knoten in RUST_NODES. Was Rust noch nicht rechnet (Text, Zahnrad, Verschachteln, „Vom Bett“ mit
+ * „live“), geht als fertiges Ergebnis des Fensters mit. Für die Formen-Bibliothek gehen die Pfad-Daten der gewählten Vorlage
+ * mit (`libD`). Das Fenster
  * vergleicht; aufs Bett kommt weiter das Ergebnis des Fensters.
  *
  * Verglichen werden je Knoten: Fehler ja/nein, Hinweis, und je Ausgang die Bahnen der Formen mit Art, Tiefe, Ebene, Werkzeug,
@@ -17,7 +18,7 @@ import { shapeToPaths } from "../shapeTransform.ts";
 /** Knoten, die Rust selbst rechnet (wie RUST_NODES in nodegraph.rs) */
 export const RUST_NODES = new Set([
   "rect", "circle", "polygon", "star", "number", "math", "transform", "place", "offset", "fillet", "array", "merge", "layer", "polar", "onPath", "perforate",
-  "simplify", "frame", "filter", "measure", "mandala", "puzzle", "vent", "hinge", "boolean", "tiles", "pattern", "output", "source", "bgRemove", "curve", "adjust", "engrave", "imgSize", "mask"
+  "simplify", "frame", "filter", "measure", "mandala", "puzzle", "vent", "hinge", "boolean", "tiles", "pattern", "output", "source", "bgRemove", "curve", "adjust", "engrave", "imgSize", "mask", "dogbone", "libShape"
 ]);
 
 /** Rechnet Rust diesen Knoten? („Vom Bett“ mit „live“ hängt an den Formen auf dem Bett – die kennt nur das Fenster) */
@@ -45,8 +46,9 @@ function leanShapes(list: any[], groups: Map<string, string>, ids: Map<string, s
   });
 }
 
-/** Auftrag wie `nodegraph::Job` in Rust; `layers` = Kennungen der Laser-Ebenen */
-export function nodeGraphJob(g: Graph, res: Map<string, NodeResult>, layers: string[]) {
+/** Auftrag wie `nodegraph::Job` in Rust; `layers` = Kennungen der Laser-Ebenen, `libD` = Pfad-Daten einer Vorlage der
+ * Formen-Bibliothek (null = gibt es nicht) */
+export function nodeGraphJob(g: Graph, res: Map<string, NodeResult>, layers: string[], libD: (id: string) => string | null = () => null) {
   const defs: Record<string, { inputs: { name: string; type: string }[]; ports: string[] }> = {};
   for (const n of g.nodes) {
     const d = nodeDef(n.type);
@@ -66,7 +68,8 @@ export function nodeGraphJob(g: Graph, res: Map<string, NodeResult>, layers: str
   }
   return JSON.parse(JSON.stringify({
     nodes: g.nodes.map(n => ({ id: n.id, type: n.type, params: !rustDoes(n) ? {} : n.type === "source"
-      ? { ...n.params, shapes: Array.isArray(n.params.shapes) ? leanShapes(n.params.shapes, groups, ids) : n.params.shapes } : n.params })),
+      ? { ...n.params, shapes: Array.isArray(n.params.shapes) ? leanShapes(n.params.shapes, groups, ids) : n.params.shapes }
+      : n.type === "libShape" ? { ...n.params, libD: typeof n.params.shape === "string" ? libD(n.params.shape) : null } : n.params })),
     links: g.links.map(l => ({ from: l.from, out: l.out, to: l.to, inp: l.inp })),
     defs, given, layers
   }));
@@ -117,9 +120,10 @@ export function checkNodeGraph(g: Graph, res: Map<string, NodeResult>, layers: s
   let count = 0;
   for (const r of res.values()) for (const v of Object.values(r.out || {})) if (Array.isArray(v)) count += v.length;
   if (count > NODE_CHECK_MAX) return;
-  try {
-    checkImport("node_graph_check", { job: nodeGraphJob(g, res, layers) }, nodeGraphSummary(g, res));
-  } catch (e) {
-    console.warn("node graph check skipped:", e);
-  }
+  const want = nodeGraphSummary(g, res);
+  void (async () => {
+    // die Bibliothek wird erst geladen, wenn ein Knoten sie braucht (wie im Knoten selbst)
+    const lib = g.nodes.some(n => n.type === "libShape") ? (await import("../editor/shapeLibrary.ts")).SHAPES : [];
+    checkImport("node_graph_check", { job: nodeGraphJob(g, res, layers, id => lib.find(x => x.id === id)?.d ?? null) }, want);
+  })().catch(e => console.warn("node graph check skipped:", e));
 }
