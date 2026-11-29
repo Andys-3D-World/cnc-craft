@@ -58,7 +58,8 @@ test("cutting values: pinned result for Rust (cutdata-cases.json.gz)", () => {
     { id: "e", type: "threadmill", diameter: 6, pitch: 20, threadSingle: false, neckDia: 9 },
     { id: "f", type: "threadmill", pitch: 0.1, threadSingle: "yes", neckDia: 0 },
     { id: "g", type: "endmill", diameter: 6, wearOffset: "abc", updated: 1700000000000.6, device: "dev-1!ä" },
-    { id: "h", updated: -5, device: 7 }
+    { id: "h", updated: -5, device: 7 },
+    { id: "i", type: "endmill", diameter: 1, wearOffset: 0.8 }
   ]);
   tools("ids", [{ id: "" }, { id: "a b/c" }, { id: "ä😀" }, { id: "x".repeat(80) }, { id: 5 }, null, "t", { id: "ok_.-" }]);
   tools("not a list", { id: "t1" });
@@ -94,6 +95,13 @@ test("cutting values: pinned result for Rust (cutdata-cases.json.gz)", () => {
   calc("thread mill multi", { ...tl.typeGeom("threadmill"), threadSingle: false, pitch: 0 }, "alu", normal);
   calc("drill shallow material", { ...tl.typeGeom("drill"), diameter: 8 }, "steel", normal);
   calc("reamer with min rpm", tl.typeGeom("reamer"), "alu", { ...normal, minRpm: 5000 });
+  calc("vbit with a wide tip", { ...tl.typeGeom("vbit"), diameter: 2, tipDia: 1.5 }, "mdf", normal);
+  calc("thinner than 0.2 mm", { ...tl.typeGeom("endmill"), diameter: 0.15 }, "pcb", normal);
+  calc("hss steel weak tiny", { ...tl.typeGeom("endmill"), diameter: 1, toolMat: "hss" }, "steel", { ...normal, rigid: "weak" });
+  calc("flutes missing", (({ flutes, ...rest }) => rest)(tl.typeGeom("endmill") as any), "softwood", normal);
+  calc("reamer with high min rpm", tl.typeGeom("reamer"), "alu", { ...normal, minRpm: 10000 });
+  calc("vbit with short flutes", { ...tl.typeGeom("vbit"), fluteLen: 0.5 }, "foam", normal);
+  calc("feed under 10", { ...tl.typeGeom("endmill"), diameter: 1, toolMat: "hss" }, "steel", { ...normal, maxRpm: 100, rigid: "weak" });
   calc("short flutes", { ...tl.typeGeom("endmill"), diameter: 10, fluteLen: 2 }, "foam", normal);
 
   // ---- Profile ----

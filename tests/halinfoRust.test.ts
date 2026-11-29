@@ -68,6 +68,8 @@ test("grblHAL settings info: pinned result for Rust (halinfo-cases.json.gz)", ()
   add("description first, setting later", ['"40","Early","mm","comes before",', "[SETTING:40|1|Late|mm|5|||1]"]);
   add("backslash n and long text", ['"41","Long","","' + "Word \\n".repeat(400) + '",']);
   add("non-ASCII", ["[SETTINGGROUP:6|0|Größe ÄÖÜ]", "[SETTING:42|6|Geschwindigkeit ß|mm/min|6||0|5000|0]", '"42","Geschwindigkeit ß","mm/min","Beschreibung mit Umlauten: äöü – und einem Emoji 🙂",']);
+  add("labels only for kinds 1 to 3", ["[SETTING:2|1|Step pulse invert|axes|4|X,Y,Z|||0|0]", "[SETTING:3|1|Choice|x|3| A , B |||0|0]"]);
+  add("line breaks inside a line", ['"50","Name","","desc with \u2028 inside",', "[SETTING:51|1|Bad\rname|x|5]", '"52","Ok","","fine",', "[SETTINGGROUP:7|0|Group\u2029x]"]);
   add("nothing of it", ["ok", "error:3", "[MSG:Hello]", "[GC:G0 G54 G17 G21 G90 G94 M5 M9 T0 F0 S0]", "", "   "]);
   add("more than 2000 settings", Array.from({ length: 2010 }, (_, i) => `[SETTING:${i}|1|S${i}|||5]`).concat(['"2005","late","","no room",', '"3","early","","fits",']));
 
