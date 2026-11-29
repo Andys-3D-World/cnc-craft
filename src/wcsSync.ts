@@ -13,6 +13,7 @@ import { lineResetsWcs, wcsInLine, type Wcs } from "./wcs";
 import { toolChangeBusy } from "./toolChange";
 import { probeRunning } from "./probe";
 import { macroRunning } from "./macroRun";
+import { noteRule } from "./ruleCheckRust";
 
 let log: (s: string) => void = () => {};
 let busy = false;
@@ -83,6 +84,9 @@ export function noteManualLine(line: string): void {
   const w = wcsInLine(line);
   if (w) { machine.wcsWanted = w; machine.wcs = ""; }
   else if (lineResetsWcs(line)) machine.wcs = "";
+  // Vergleich mit Rust später (merkt nur, wartet nicht)
+  noteRule(["wcsInLine", line], w, () => machine.job.active);
+  noteRule(["lineResetsWcs", line], lineResetsWcs(line), () => machine.job.active);
 }
 
 /** Falls unbekannt: beim nächsten Stillstand lesen (Verbindung, Reset, Jobende, nach dem Entsperren) */

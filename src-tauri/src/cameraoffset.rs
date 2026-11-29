@@ -237,6 +237,10 @@ pub fn call(c: &[Value]) -> Value {
         "measureIsPlausible" => json!(measure_is_plausible(field(1, "x"), field(1, "y"))),
         "drivePlan" => drive_plan(field(1, "x"), field(1, "y"), &arr(2), &arr(3), n(4), opt(5), field(6, "w"), field(6, "h"), n(7)),
         "hasArrived" => json!(has_arrived(&arr(1), &arr(2))),
+        "clampJog" => {
+            let (delta, clamped) = clamp_jog(&arr(1), &arr(2), field(3, "w"), field(3, "h"));
+            json!({ "delta": delta, "clamped": clamped })
+        }
         "topZFromSettings" => {
             let s = c.get(1).cloned().unwrap_or(Value::Null);
             let get = move |k: &str| s.get(k).and_then(|v| v.as_str()).map(str::to_string);

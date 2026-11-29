@@ -102,6 +102,7 @@ mod heightmap;
 mod jobresume;
 mod cameraoffset;
 mod jogrules;
+mod rules;
 mod elfimg;
 mod flash;
 mod fonts;
@@ -2018,6 +2019,13 @@ fn jog_rules_check(calls: Vec<Vec<serde_json::Value>>) -> Vec<serde_json::Value>
     calls.iter().map(|c| jogrules::call(c)).collect()
 }
 
+/// KLEINE REGELN (rules.rs): Stopp ohne Job, M3/M4-Tausch, „Auftrag hier starten“, Halt in der Simulation, Ähnliches
+/// auswählen, Plasma-Zündungen. Nur Vergleich, erst nach der Handlung (ruleCheckRust.ts). Schickt nichts.
+#[tauri::command(async)]
+fn rules_check(calls: Vec<Vec<serde_json::Value>>) -> Vec<serde_json::Value> {
+    calls.iter().map(|c| rules::call(c)).collect()
+}
+
 /// FUGEN AUSLEGEN (seamsplit.rs): das Teil (mm), die Fugen, Fräser-Ø bzw. Schnittspalt, Art und Verschiebung der Kante wie
 /// beim Teilen im Fenster. Das Fenster vergleicht die Fugen und ihre Meldungen (splitJob.ts); erzeugt werden weiter seine Stücke.
 #[tauri::command(async)]
@@ -2445,6 +2453,7 @@ pub fn run() {
             job_resume_check,
             camera_offset_check,
             jog_rules_check,
+            rules_check,
             stock_mark_check,
             free_spot_check,
             lathe_generate,

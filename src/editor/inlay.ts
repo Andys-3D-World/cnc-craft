@@ -9,6 +9,7 @@
 import { t } from "../i18n/i18n";
 import { isClosedShape, cloneShape, groupBounds, newId, MM_TO_PIXEL, updatePolylineBounds } from "../shapeTransform";
 import { mirrorX } from "../vcarve";
+import { noteRule } from "../ruleCheckRust";
 
 const KEY = "cnc_craft_inlay";
 
@@ -54,25 +55,38 @@ export function openInlayDialog(state: any, redraw: () => void, log: (s: string)
     try { localStorage.setItem(KEY, JSON.stringify(v)); } catch { /* egal */ }
     close();
     const start = Math.max(0, v.depth - v.gap);
-    const b = groupBounds(sel);
-    if (!b) return;
-    // Stecker rechts daneben, an der Mitte des Bereichs gespiegelt, mit 15 mm Abstand
-    const mid = (b.minX + b.maxX) / 2, shift = (b.maxX - b.minX) + 15 * MM_TO_PIXEL;
-    const plugs = sel.map((s: any) => {
-      const c = cloneShape(s);
-      c.id = newId();
-      delete c.gen; // Stecker ist kein Generator-Teil
-
-      if (c.type === "circle") c.x = 2 * mid - c.x + shift;
-      else { c.points = mirrorX(c.points, mid).map((p: any) => ({ ...p, x: p.x + shift })); updatePolylineBounds(c); }
-      c.millingMode = "vplug"; c.vStart = start; c.millingDepth = -(start + v.depth);
-      delete c.groupId; delete c.parentChainId; delete c.tabs;
-      return c;
-    });
-    for (const s of sel) { s.millingMode = "vcarve"; s.millingDepth = -v.depth; delete s.vStart; }
+    const before = cloneShape(sel), ids: string[] = [];
+    const plugs = inlayParts(sel, v, () => { const id = newId(); ids.push(id); return id; });
+    if (!plugs) return;
+    noteRule(["inlayParts", before, v, ids], { plugs, sel }); // Rust rechnet es später nach (Vergleich)
     state.shapes = [...state.shapes, ...plugs];
     state.selectedShapeIds = plugs.map((p: any) => p.id);
     log(t("inlay.done", { n: sel.length, p: v.depth.toFixed(1), s: start.toFixed(1) }));
     redraw();
   };
+}
+
+/**
+ * Tasche + Stecker aus den gewählten Formen (Rechnung ohne Oberfläche; Zwilling in src-tauri/src/rules.rs).
+ * Die Originale werden zur V-Carve-Tasche; zurück kommen die Stecker (gespiegelt rechts daneben). null = keine Größe
+ */
+export function inlayParts(sel: any[], v: { depth: number; gap: number }, makeId: () => string = newId): any[] | null {
+  const start = Math.max(0, v.depth - v.gap);
+  const b = groupBounds(sel);
+  if (!b) return null;
+  // Stecker rechts daneben, an der Mitte des Bereichs gespiegelt, mit 15 mm Abstand
+  const mid = (b.minX + b.maxX) / 2, shift = (b.maxX - b.minX) + 15 * MM_TO_PIXEL;
+  const plugs = sel.map((s: any) => {
+    const c = cloneShape(s);
+    c.id = makeId();
+    delete c.gen; // Stecker ist kein Generator-Teil
+
+    if (c.type === "circle") c.x = 2 * mid - c.x + shift;
+    else { c.points = mirrorX(c.points, mid).map((p: any) => ({ ...p, x: p.x + shift })); updatePolylineBounds(c); }
+    c.millingMode = "vplug"; c.vStart = start; c.millingDepth = -(start + v.depth);
+    delete c.groupId; delete c.parentChainId; delete c.tabs;
+    return c;
+  });
+  for (const s of sel) { s.millingMode = "vcarve"; s.millingDepth = -v.depth; delete s.vStart; }
+  return plugs;
 }

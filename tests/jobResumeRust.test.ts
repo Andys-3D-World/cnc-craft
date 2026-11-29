@@ -93,6 +93,7 @@ test("job resume: pinned result for Rust (jobresume-cases.json.gz)", () => {
   build("plane G19", ["G19", "G0 X1 Y1 Z1", "G1 X2 F100"], 2, "mill");
   build("G21 after G20", ["G20", "G21", "G0 X1 Y1 Z1", "G1 X2 F100"], 3, "mill");
   build("G94 after G93", ["G93", "G94", "G1 X1 Y1 Z1 F100", "G1 X2"], 3, "mill");
+  build("start line with only the A axis", ["G0 X0 Y0 Z1 A0", "G1 X1 F100", "A45"], 2, "mill");
   build("safe height after a Z without number", ["G21 G90", "G0 X1 Y1", "G0 ZZ12", "G1 X5 Z-1 F100", "G1 X6"], 4, "mill");
 
   // Sprungmarken

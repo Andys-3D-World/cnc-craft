@@ -18,6 +18,7 @@ import { getMachineMode, MODE_CHANGED } from "../machineMode";
 import { PLASMA_OPS, plasmaOpOf, SPOT_MS_MIN, SPOT_MS_MAX } from "../plasmaSpot";
 import { checkpoint } from "../editor/history";
 import { addPierces, countPierces, loadPierces, resetPierces, setPierceLimit, PIERCES_CHANGED } from "../pierceCount";
+import { noteRule } from "../ruleCheckRust";
 
 function state(): any { return (window as any).cncState; }
 function selectedShapes(): any[] {
@@ -234,7 +235,9 @@ export function initPlasmaPanel(redraw: () => void, log: (s: string) => void = (
   window.addEventListener("cnc-job-done", (e: Event) => {
     const d = (e as CustomEvent).detail || {};
     if (d.simulated || d.mode !== "plasma" || !Array.isArray(d.lines)) return;
-    const n = countPierces(d.lines, d.from || 0, d.aborted ? d.line : d.lines.length);
+    const from = d.from || 0, to = d.aborted ? d.line : d.lines.length;
+    const n = countPierces(d.lines, from, to);
+    if (d.lines.length <= 20000) noteRule(["countPierces", d.lines, from, to], n); // Vergleich mit Rust später
     const reached = addPierces(n);
     if (n) log(t("pierce.job", { n, total: loadPierces().count }));
     if (reached) log(t("pierce.reached", { n: loadPierces().limit }));

@@ -57,6 +57,7 @@ import type { SimNote } from "./simNotes";
 import { lineHtml } from "../gcodeRef";
 import { openGcodeRef, refTip } from "../ui/gcodeRefDialog";
 import { haltLines, nextStop, scaledTime, stepLine, type Stop } from "./simStops";
+import { noteRule } from "../ruleCheckRust";
 import { EXAMPLES, SNIPPETS } from "./examples";
 
 type Source = "design" | "job" | "example" | "none";
@@ -631,6 +632,7 @@ function updateFeed() {
 function newStops(p: SimProgram) {
   breaks.clear();
   halts = haltLines(p.lines);
+  if (p.lines.length <= 20000) noteRule(["haltLines", p.lines], halts); // Vergleich mit Rust später
   showStop(null);
   updateFeed();
 }

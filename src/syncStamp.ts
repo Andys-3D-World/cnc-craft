@@ -11,6 +11,8 @@
  * Gespeichert unter cnc_craft_sync_device und cnc_craft_sync_meta.
  */
 
+import { noteRule } from "./ruleCheckRust";
+
 export type SyncKind = "tools" | "laser" | "plasma";
 
 const KEY_DEVICE = "cnc_craft_sync_device";
@@ -38,20 +40,29 @@ function emptyKind(): KindMeta { return { tombstones: [], order: { updated: 0, d
 
 export function getMeta(): SyncMeta {
   if (meta) return meta;
-  meta = { tools: emptyKind(), laser: emptyKind(), plasma: emptyKind(), lastSync: 0 };
+  let text: string | null = null;
+  try { text = localStorage.getItem(KEY_META); } catch { /* gesperrt */ }
+  meta = parseMeta(text);
+  noteRule(["syncMeta", text], meta); // Vergleich mit Rust später
+  return meta;
+}
+
+/** Gespeicherte Sync-Daten gesäubert (Zwilling in src-tauri/src/rules.rs); kaputt = Standardwerte */
+export function parseMeta(text: string | null): SyncMeta {
+  const out: SyncMeta = { tools: emptyKind(), laser: emptyKind(), plasma: emptyKind(), lastSync: 0 };
   try {
-    const m = JSON.parse(localStorage.getItem(KEY_META) || "{}");
+    const m = JSON.parse(text || "{}");
     for (const k of ["tools", "laser", "plasma"] as SyncKind[]) {
       const x = m?.[k];
       if (!x || typeof x !== "object") continue;
-      meta[k].tombstones = (Array.isArray(x.tombstones) ? x.tombstones : [])
+      out[k].tombstones = (Array.isArray(x.tombstones) ? x.tombstones : [])
         .filter((t: any) => t && typeof t.id === "string")
         .map((t: any) => ({ id: cleanId(t.id), deleted: true as const, updated: stampNum(t.updated), device: cleanDevice(t.device) }));
-      meta[k].order = { updated: stampNum(x.order?.updated), device: cleanDevice(x.order?.device) };
+      out[k].order = { updated: stampNum(x.order?.updated), device: cleanDevice(x.order?.device) };
     }
-    meta.lastSync = stampNum(m?.lastSync);
+    out.lastSync = stampNum(m?.lastSync);
   } catch { /* Standardwerte */ }
-  return meta;
+  return out;
 }
 
 export function saveMeta() {
@@ -101,6 +112,12 @@ export function noteOrder(kind: SyncKind) {
 
 /** Liste nach der gemeinsamen Reihenfolge sortieren (doppelte IDs fallen weg, Unbekannte hinten dran) */
 export function sortByOrder<T extends { id: string }>(list: T[], order: string[]): T[] {
+  const out = sortByOrderCore(list, order);
+  noteRule(["sortByOrder", list, order], out); // Vergleich mit Rust später
+  return out;
+}
+
+function sortByOrderCore<T extends { id: string }>(list: T[], order: string[]): T[] {
   const pos = new Map(order.map((id, i) => [id, i]));
   const seen = new Set<string>();
   return list

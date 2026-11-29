@@ -54,6 +54,7 @@ import { setupUiInputs } from "./uiInputs";
 import { initTabsEngine } from "./tabsEngine";
 import { buildJob, designLabel, okToBuild, okToStart, splitOk } from "./jobFlow";
 import { stopPlanFor, holdSettled } from "./stopPlan";
+import { noteRule } from "./ruleCheckRust";
 import { abortProbe, probeRunning } from "./probe";
 import { tcAbort, toolChangeBusy } from "./toolChange";
 import { initHoldJog, holdJogStop } from "./holdJog";
@@ -263,8 +264,10 @@ window.addEventListener("DOMContentLoaded", async () => {
       // Antasten: den ganzen Ablauf beenden, nicht nur die eine Fahrt (sonst ginge es mit dem nächsten Schritt weiter)
       if (toolChangeBusy()) tcAbort(t("tc.why.user"), false);
       else if (probeRunning()) abortProbe(true);
-      const plan = stopPlanFor(machine.status.state);
-      if (plan === "none") return;
+      const state = machine.status.state, plan = stopPlanFor(state);
+      // Vergleich mit Rust erst NACH dem Anhalten (merkt nur, sendet nichts, wartet nicht)
+      const noteStop = () => noteRule(["stopPlanFor", state], plan, () => streamState.isRunning);
+      if (plan === "none") { noteStop(); return; }
       appendToConsole(t("m.stopNoJob"));
       try {
         if (plan === "jog-cancel") { await realtime(RT.jogCancel); return; }
@@ -275,6 +278,7 @@ window.addEventListener("DOMContentLoaded", async () => {
         }
         await realtime(RT.reset);
       } catch (e) { appendToConsole(`${t("log.error")} ${e}`); }
+      finally { noteStop(); }
     });
 
     // Dateien einfach aufs Fenster ziehen

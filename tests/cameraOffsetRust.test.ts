@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
 import * as co from "../src/camera/cameraOffset.ts";
+import { clampJog } from "../src/jogLimit.ts";
 
 const file = new URL("./fixtures/cameraoffset-cases.json.gz", import.meta.url);
 const json = (v: unknown) => JSON.parse(JSON.stringify(v === undefined ? null : v));
@@ -27,6 +28,7 @@ test("camera offset: pinned result for Rust (cameraoffset-cases.json.gz)", () =>
     run("measureOffset", m, c);
   for (const [x, y] of [[0.03, 0.04], [0.049, 0], [0.05, 0], [2000, 0], [2000.001, 0], [0, -2001], [0, 0], [-40, 10]]) run("measureIsPlausible", { x, y });
 
+  const bed0 = { w: 300, h: 200 };
   // Fahrt zum Fadenkreuz: Offsets × Lagen × oberste Höhe × Bett
   const offs = [[40, -10], [0, 0], [-30, 25.5], [0.0004, 0], [300, 0], [-300, 0], [12.34567, -0.0006]];
   const places: [number[], number[]][] = [
@@ -42,9 +44,17 @@ test("camera offset: pinned result for Rust (cameraoffset-cases.json.gz)", () =>
   for (const feed of [1499.5, 2.5, -2.5, 0, 0.4]) run("drivePlan", { x: 40, y: -10 }, [-100, -50, -20], [10, 20, -1], 5, null, { w: 300, h: 200 }, feed);
   for (const safe of [0, -3, 100]) run("drivePlan", { x: 40, y: -10 }, [-100, -50, -20], [10, 20, -1], safe, -2, { w: 300, h: 200 }, 1500);
 
+  // Grenzfälle aus einer Fehlerprüfung: Ziel 0,5 mm über dem Bett, genau 0,02 mm daneben, $22 = 2, die Kürzung selbst
+  run("drivePlan", { x: 5.5, y: 0 }, [-5, -190, -1], [295, 10, 2], 5, null, bed0, 1500);
+  run("drivePlan", { x: 0, y: -10.5 }, [-5, -190, -1], [20, 10, 2], 5, null, bed0, 1500);
+  run("hasArrived", [0.02, 0], [0, 0]);
+  run("hasArrived", [0, -0.02], [0, 0]);
+  for (const [pos, d] of [[[295, 10, 0], [10, 0, 0]], [[310, 10, 0], [5, 0, 0]], [[310, 10, 0], [-15, 0, 0]], [[5, 3, 0], [-10, -10, 1]], [[-5, -2, 0], [-3, 4, 0]],
+    [[100, 100, 0], [0, 0, 5]], [[299.9999, 199.9999, 0], [0.0002, 0.0002, 0]], [[10, 10], [1e-4, -20]], [[1], [5, 5]]])
+    for (const b of [bed0, { w: 0, h: 0 }]) add(["clampJog", pos, d, b], clampJog(pos, d, b));
   for (const [m, tg] of [[[10.02, 5], [10, 5]], [[10.021, 5], [10, 5]], [[10, 4.98], [10, 5]], [[10, 4.979], [10, 5]], [[1], [1, 2]], [[0, 0, 9], [0, 0]]])
     run("hasArrived", m, tg);
-  for (const s of [{}, { $22: "1" }, { $22: "1", $27: "3" }, { $22: "1", $23: "4" }, { $22: "3", $23: "1", $27: "0.5" }, { $22: "0" }, { $22: "1", $27: "abc" },
+  for (const s of [{}, { $22: "2" }, { $22: "3" }, { $22: "1" }, { $22: "1", $27: "3" }, { $22: "1", $23: "4" }, { $22: "3", $23: "1", $27: "0.5" }, { $22: "0" }, { $22: "1", $27: "abc" },
     { $22: "1.9", $23: "5" }, { $22: "x" }, { $22: "1", $27: "-5" }, { $22: "4294967297" }, { $22: "1", $27: "1e400" }, { $22: " 1 ", $23: "3", $27: "2.5mm" }])
     add(["topZFromSettings", s], co.topZFromSettings({ get: (k: string) => (s as Record<string, string>)[k] }));
   for (const connected of [true, false]) for (const protocol of ["grbl", "marlin"]) for (const jobActive of [false, true])
