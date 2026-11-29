@@ -45,6 +45,7 @@ test("bezier and distribute: pinned result for Rust (editmath-cases.json.gz)", (
   di("overlapping (negative gap)", [{ min: 0, max: 50 }, { min: 10, max: 60 }, { min: 20, max: 70 }]);
   di("all the same", [{ min: 5, max: 10 }, { min: 5, max: 10 }, { min: 5, max: 10 }]);
   di("only two", [{ min: 0, max: 1 }, { min: 5, max: 6 }]);
+  di("two reach equally far", [{ min: 0, max: 10 }, { min: 20, max: 100 }, { min: 30, max: 100 }, { min: 50, max: 60 }]);
   di("odd numbers", [{ min: 3.3, max: 7.71 }, { min: 19.07, max: 22.2 }, { min: -4.4, max: -1.9 }, { min: 33.33, max: 44.44 }, { min: 10.1, max: 10.2 }]);
 
   type XY = { x: number; y: number };

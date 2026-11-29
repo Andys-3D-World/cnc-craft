@@ -81,6 +81,7 @@ mod cameramath;
 mod editmath;
 mod gcodelint;
 mod barcode;
+mod materialdetect;
 mod elfimg;
 mod flash;
 mod fonts;
@@ -1835,6 +1836,16 @@ fn barcode_check(job: barcode::Job) -> serde_json::Value {
     barcode::run(&job)
 }
 
+/// MATERIAL ERKENNEN (materialdetect.rs): rohe RGBA-Bytes (Bild mit Material, dann das leere Bett), Auftrag im Kopf
+/// „job“. Das Fenster vergleicht Platte, Löcher, Ecken und Schwelle (camera/materialRust.ts); übernommen wird sein Ergebnis.
+#[tauri::command]
+async fn material_detect_check(request: tauri::ipc::Request<'_>) -> Result<serde_json::Value, String> {
+    let tauri::ipc::InvokeBody::Raw(data) = request.body() else { return Err("expected image data".into()) };
+    let job: materialdetect::Job = serde_json::from_slice(request.headers().get("job").ok_or("no job")?.as_bytes()).map_err(|e| e.to_string())?;
+    let data = data.clone();
+    tauri::async_runtime::spawn_blocking(move || materialdetect::run(&data, &job)).await.map_err(|e| e.to_string())
+}
+
 /// FUGEN AUSLEGEN (seamsplit.rs): das Teil (mm), die Fugen, Fräser-Ø bzw. Schnittspalt, Art und Verschiebung der Kante wie
 /// beim Teilen im Fenster. Das Fenster vergleicht die Fugen und ihre Meldungen (splitJob.ts); erzeugt werden weiter seine Stücke.
 #[tauri::command(async)]
@@ -2240,6 +2251,7 @@ pub fn run() {
             edit_math_check,
             gcode_lint_check,
             barcode_check,
+            material_detect_check,
             stock_mark_check,
             free_spot_check,
             lathe_generate,

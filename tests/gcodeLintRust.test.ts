@@ -61,6 +61,21 @@ test("G-code check: pinned result for Rust (gcodelint-cases.json.gz)", () => {
     ["plasma rapid with torch", "G21\nG0 X1\nM3\nG1 X2 F100\nG0 X50\nG0 X50\nM5\nM30", { kind: "plasma" as LintKind }],
     ["windows line ends", "G21\r\nM3\r\nG1 Z-1 F100\r\nM5\r\nM30\r\n"],
     ["empty", ""],
+    // limit cases (found with a fault check on gcodelint.rs)
+    ["line exactly at the limit", "G21\nG1 X12 F10\nM30", { maxLine: 10 }],
+    ["line of 85 characters, default limit", "G21\nG1 X1.0000000 Y2.0000000 Z3.0000000 F1000.0000 S1000.0000000 A0 B0 C0 I0 J0 K0 R0 P0 Q0\nM30"],
+    ["second X ignored", "G21\nG0 X50 X500\nM30", { bedW: 100 }],
+    ["G28 with coordinates", "G21\nG0 X1 Y1\nG28 X10 Y10\nM30", { bedW: 5, bedH: 5 }],
+    ["laser Z step inside a straight line", "G21\nM4\nG0 X0 Y0\nG1 X10 S500 F1000\nG1 X20 Z1 S0\nG1 X30 S500\nM5\nM30", { kind: "laser" as LintKind }],
+    ["laser line with a point 0.05 off", "G21\nM4\nG0 X0 Y0\nG1 X5 S500 F1000\nG1 X6 Y0.05 S0\nG1 X10 Y0 S500\nM5\nM30", { kind: "laser" as LintKind }],
+    ["rapid sideways a hair below the surface", "G21\nM3\nG0 X0 Y0\nG1 Z-0.0005 F100\nG0 X10\nM5\nM30", { kind: "mill" as LintKind }],
+    ["rapid down a hair deeper than cut", "G21\nM3\nG0 X5 Y5\nG1 Z-2 F100\nG0 Z1\nG0 Z-2.0005\nM5\nM30", { kind: "mill" as LintKind }],
+    ["just off the bed edge", "G21\nG0 X-0.05 Y-0.005\nG0 X100.02 Y50.005\nM30", { bedW: 100, bedH: 50 }],
+    ["shallow pass after a deep one", "G21\nM3\nG0 X5 Y5\nG1 Z-3 F100\nG1 Z-1\nG0 Z1\nG0 Z-2.5\nM5\nM30", { kind: "mill" as LintKind }],
+    ["late laser reports sorted by line", "G21\nM4\nG0 X0 Y0\nG1 X5 S0 F1000\nG1 X5 Y5 S500\nG1 X0 Y5 S600 F0\nM5\nM30", { kind: "laser" as LintKind }],
+    ["byte order mark and odd spaces", "G21\n\uFEFF%\nG1 X5 F100\nM30\n\u0085\n\u00a0\u2003"],
+    ["long s and sharp s", "G21\nM4 S100\nG1 X5 F100 \u017f2000\n(\u00df)\nG1 X1 \u00df\u00df\u00df\u00df\u00df\u00df\u00df\u00df\nM5\nM30", { kind: "laser" as LintKind, sMax: 1000, maxLine: 20 }],
+    ["exponent without digits", "G21\nG0 X5E Y1e+\nG0 X.5E-1\nM30", { bedW: 3, bedH: 3 }],
   ];
   for (const [name, code, more] of hand) for (const k of more?.kind ? [more.kind] : kinds) add(`by hand: ${name}, ${k}`, code, { kind: k, ...(more || {}), ...(more?.kind ? {} : { kind: k }) });
   {

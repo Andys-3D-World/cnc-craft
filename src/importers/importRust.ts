@@ -33,14 +33,14 @@ export function importDiff(a: unknown, b: unknown, at = ""): string {
 }
 
 /** Rust denselben Text lesen lassen und mit dem vergleichen, was das TypeScript gelesen hat (wartet nicht) */
-export function checkImport(cmd: string, args: Record<string, unknown> | Uint8Array, ts: unknown) {
+export function checkImport(cmd: string, args: Record<string, unknown> | Uint8Array, ts: unknown, headers?: Record<string, string>) {
   if (!IN_TAURI) return;
   void (async () => {
     const { invoke } = await import("@tauri-apps/api/core");
     const dev = !!(import.meta as any).env?.DEV;
     const t0 = performance.now();
     let rust: unknown;
-    try { rust = await invoke(cmd, args); } catch (e) { console.warn(`import ${cmd} failed in Rust:`, e); return; }
+    try { rust = await invoke(cmd, args, headers ? { headers } : undefined); } catch (e) { console.warn(`import ${cmd} failed in Rust:`, e); return; }
     const d = importDiff(ts, rust);
     if (d) console.warn(`import ${cmd}: Rust reads it differently – ${d}`);
     if (dev) void invoke("dev_log", { text: `import ${cmd}: ${d ? `DIFFERENT from the TypeScript – ${d}` : "same as the TypeScript"} (${Math.round(performance.now() - t0)} ms with the comparison)` }).catch(() => {});
