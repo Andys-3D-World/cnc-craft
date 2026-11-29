@@ -681,8 +681,10 @@ export function splitDrawing(shapes: any[], setup: SplitSetup, o: SplitOptions):
   const wholeRings: { box: Box; area: number }[][] = cells.map(() => []);
   const crossing: Info[] = [];
   const idMap = cells.map(() => new Map<string, string>());
+  const listIndex = new Map<any, number>(list.map((s, k) => [s, k]));
   const copy = (s: any, ci: number) => {
     const k = cloneShape(s);
+    copyOrigin.set(k, listIndex.get(s) ?? -1); // nur für den Vergleich mit Rust (splitSummary)
     k.id = newId();
     delete k.gen; delete k.parentChainId;
     if (k.groupId) { const m = idMap[ci]; if (!m.has(k.groupId)) m.set(k.groupId, "grp-" + newId()); k.groupId = m.get(k.groupId); }
@@ -969,4 +971,72 @@ export function splitFingerprint(shapes: any[], setup: SplitSetup, toolInfo = ""
     h2 = Math.imul(h2 + c, 0x85ebca6b) ^ (h2 >>> 13);
   }
   return (h1 >>> 0).toString(36) + (h2 >>> 0).toString(36) + text.length.toString(36);
+}
+
+// =====================================================================
+// VERGLEICH MIT RUST (src-tauri/src/splitpieces.rs)
+// =====================================================================
+
+/** Kopien in den Stücken → Stelle der Original-Form in der Liste ohne Sperrzonen (nur für splitSummary) */
+const copyOrigin = new WeakMap<object, number>();
+
+/**
+ * Auftrag für Rust: die Formen (ohne lange Texte wie Bilddaten) mit dem, was das Fenster dazu weiß – Bahn, Rahmen,
+ * Bearbeitungen, Laser/Plasma-Angaben, Flöte – und eine Tabelle der Schneid-Radien. Rust teilt damit selbst.
+ */
+export function splitJobForRust(shapes: any[], setup: SplitSetup, o: SplitOptions) {
+  const fallback = o.fallbackDepth ?? -2;
+  const kind: SplitKind = o.kind ?? "mill", beam = kind !== "mill";
+  const beamOf = (s: any): BeamInfo | null => (beam && o.beam ? o.beam(s) : null);
+  const list = shapes.filter(s => s && !s.keepOut);
+  const radius = new Map<string, { mode: string; toolId: string | null; depth: number; r: number }>();
+  const addR = (mode: string, toolId: any, depth: number) => {
+    const k = JSON.stringify([mode, toolId ?? null, depth]);
+    if (!radius.has(k)) radius.set(k, { mode, toolId: typeof toolId === "string" ? toolId : null, depth, r: o.radiusOf({ mode, toolId, depth }) });
+  };
+  const BEAM_MODES = ["outside", "inside", "on-line", "fill", "face", "pocket", "vcarve", "engrave"];
+  const entries = list.map(s => {
+    let path: { pts: { x: number; y: number }[]; closed: boolean } | undefined;
+    try { path = shapeToPaths(s)[0]; } catch { /* ohne Bahn */ }
+    let bounds: Box | null = null;
+    try { bounds = shapeBounds(s); } catch { /* ohne Maße */ }
+    const ring = path && path.pts.length >= 2 ? mmRing(path.pts) : null;
+    const closed = !!path?.closed && !!ring && ring.length >= 3;
+    const bi = beamOf(s);
+    const virts: Virt[] = beam
+      ? [{ src: s, op: -1, mode: closed && bi?.cut ? "outside" : closed && bi?.fill ? "fill" : "on-line", out: s.millingMode || "outside", toolId: s.toolId, depth: typeof s.millingDepth === "number" && Number.isFinite(s.millingDepth) ? s.millingDepth : fallback }]
+      : virtuals(s, fallback);
+    addR(s.millingMode || "outside", s.toolId, Number(s.millingDepth) || 0);
+    for (const v of virts) {
+      addR(v.mode, v.toolId, v.depth);
+      const t = typeof v.toolId === "string" ? v.toolId : undefined;
+      for (const m of new Set([v.out ?? v.mode, v.mode, "outside", "inside", "face", "on-line"])) addR(m, t, Number(v.depth) || 0);
+    }
+    const lean = Object.fromEntries(Object.entries(s).filter(([, x]) => !(typeof x === "string" && x.length > 10000)));
+    const probe = (m: string) => beamOf({ type: "polyline", millingMode: m, closed: true, points: [], laserLayerId: s.laserLayerId, plasmaCutId: s.plasmaCutId, laserOverride: s.laserOverride, source: s.source });
+    return {
+      s: lean, ring, closed, bounds, beam: bi, flute: fluteFits(s) ? fluteSettings(s) : null,
+      virts: virts.map(({ src: _src, ...v }) => v),
+      beamAs: beam ? Object.fromEntries([...new Set([...BEAM_MODES, ...virts.map(v => v.out ?? v.mode)])].map(m => [m, probe(m)])) : null,
+    };
+  });
+  return JSON.parse(JSON.stringify({ shapes: entries, seams: setup.seams, bed: o.bed, kind, radius: [...radius.values()] }));
+}
+
+/** Ergebnis so, dass es mit Rust vergleichbar ist: Kopien als Stelle des Originals, Gruppen nach erstem Auftreten */
+export function splitSummary(r: SplitResult) {
+  const groups = new Map<unknown, number>();
+  const g = (id: unknown) => (id === undefined || id === null ? null : (groups.has(id) ? groups.get(id)! : (groups.set(id, groups.size), groups.size - 1)));
+  return JSON.parse(JSON.stringify({
+    pieces: r.pieces.map(p => ({
+      name: p.name, col: p.col, row: p.row, region: p.region, extent: p.extent, fits: p.fits,
+      shapes: p.shapes.map(s => {
+        const k = copyOrigin.get(s);
+        if (k !== undefined) return { copy: k, group: g(s.groupId), ...(s.cropMm ? { cropMm: s.cropMm } : {}) };
+        const { id: _id, type: _type, points, closed, x: _x, y: _y, w: _w, h: _h, rotation: _rot, millingMode, groupId, ...props } = s;
+        return { pts: (points || []).map((q: any) => [q.x, q.y]), closed, mode: millingMode, group: g(groupId), props };
+      }),
+    })),
+    issues: r.issues, part: r.part, bounds: r.bounds, toolDia: r.toolDia, kind: r.kind, kerfShift: r.kerfShift, ok: r.ok, cols: r.cols, rows: r.rows,
+  }));
 }

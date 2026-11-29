@@ -42,7 +42,7 @@ pub struct Job {
     pub shift: f64,
 }
 
-fn issue(code: &str, level: &str, seam: Option<usize>, fields: &[(&str, f64)]) -> Value {
+pub(crate) fn issue(code: &str, level: &str, seam: Option<usize>, fields: &[(&str, f64)]) -> Value {
     let mut m = Map::new();
     m.insert("code".into(), json!(code));
     m.insert("level".into(), json!(level));
@@ -69,18 +69,18 @@ pub fn min_curve_radius(tool_dia: f64, kind: &str) -> f64 {
 
 #[derive(Clone, Debug)]
 pub struct Profile {
-    joint: String,
-    c: f64,
-    rho: f64,
-    r: f64,
-    w: f64,
-    h: f64,
-    half_w: f64,
-    f: f64,
-    d: f64,
-    reach: f64,
-    min_pitch: f64,
-    errors: Vec<Value>,
+    pub(crate) joint: String,
+    pub(crate) c: f64,
+    pub(crate) rho: f64,
+    pub(crate) r: f64,
+    pub(crate) w: f64,
+    pub(crate) h: f64,
+    pub(crate) half_w: f64,
+    pub(crate) f: f64,
+    pub(crate) d: f64,
+    pub(crate) reach: f64,
+    pub(crate) min_pitch: f64,
+    pub(crate) errors: Vec<Value>,
 }
 fn profile_json(p: &Profile) -> Value {
     json!({ "joint": p.joint, "c": p.c, "rho": p.rho, "R": p.r, "w": p.w, "h": p.h, "halfW": p.half_w, "F": p.f, "D": p.d, "reach": p.reach,
@@ -221,7 +221,7 @@ pub fn seam_path(p: &Profile, feats: &[Feature], d: f64, u0: f64, u1: f64) -> Ve
     pts
 }
 
-fn to_world(seam: &Seam, u: f64, v: f64) -> XY {
+pub(crate) fn to_world(seam: &Seam, u: f64, v: f64) -> XY {
     if seam.axis == "x" {
         [seam.pos + v, u]
     } else {
@@ -229,7 +229,7 @@ fn to_world(seam: &Seam, u: f64, v: f64) -> XY {
     }
 }
 
-fn ring_area(r: &[XY]) -> f64 {
+pub(crate) fn ring_area(r: &[XY]) -> f64 {
     let n = r.len();
     let mut a = 0.0;
     let mut j = n.wrapping_sub(1);
@@ -239,18 +239,18 @@ fn ring_area(r: &[XY]) -> f64 {
     }
     a / 2.0
 }
-fn area_of(m: &Multi) -> f64 {
+pub(crate) fn area_of(m: &Multi) -> f64 {
     m.iter().fold(0.0, |s, poly| s + poly.iter().enumerate().fold(0.0, |t, (i, r)| t + (if i > 0 { -1.0 } else { 1.0 }) * ring_area(r).abs()))
 }
 
 #[derive(Clone, Copy)]
-struct Bx {
-    min_x: f64,
-    min_y: f64,
-    max_x: f64,
-    max_y: f64,
+pub(crate) struct Bx {
+    pub(crate) min_x: f64,
+    pub(crate) min_y: f64,
+    pub(crate) max_x: f64,
+    pub(crate) max_y: f64,
 }
-fn box_of_ring(r: &[XY]) -> Bx {
+pub(crate) fn box_of_ring(r: &[XY]) -> Bx {
     let mut b = Bx { min_x: f64::INFINITY, min_y: f64::INFINITY, max_x: f64::NEG_INFINITY, max_y: f64::NEG_INFINITY };
     for &[x, y] in r {
         if x < b.min_x {
@@ -268,7 +268,7 @@ fn box_of_ring(r: &[XY]) -> Bx {
     }
     b
 }
-fn box_of(m: &Multi) -> Option<Bx> {
+pub(crate) fn box_of(m: &Multi) -> Option<Bx> {
     let mut b: Option<Bx> = None;
     for poly in m {
         let o = box_of_ring(&poly[0]);
@@ -280,7 +280,7 @@ fn box_of(m: &Multi) -> Option<Bx> {
     b
 }
 
-fn rect(x0: f64, y0: f64, x1: f64, y1: f64) -> Multi {
+pub(crate) fn rect(x0: f64, y0: f64, x1: f64, y1: f64) -> Multi {
     vec![vec![vec![[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]]]
 }
 
@@ -318,7 +318,7 @@ fn material_spans(m: &Multi, seam: &Seam) -> Vec<[f64; 2]> {
     out
 }
 
-fn layout_seam(seam: &Seam, index: usize, prof: &Profile, m: &Multi, crossing: &[(f64, f64)], tool_dia: f64, issues: &mut Vec<Value>) -> Vec<Feature> {
+pub(crate) fn layout_seam(seam: &Seam, index: usize, prof: &Profile, m: &Multi, crossing: &[(f64, f64)], tool_dia: f64, issues: &mut Vec<Value>) -> Vec<Feature> {
     if prof.joint == "butt" || !prof.errors.is_empty() {
         return vec![];
     }

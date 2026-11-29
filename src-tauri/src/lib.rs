@@ -84,6 +84,7 @@ mod barcode;
 mod materialdetect;
 mod body3d;
 mod inputs;
+mod splitpieces;
 mod elfimg;
 mod flash;
 mod fonts;
@@ -1876,6 +1877,13 @@ fn inputs_check(job: inputs::Job) -> serde_json::Value {
     inputs::run(&job)
 }
 
+/// STÜCKE (splitpieces.rs): die Zeichnung an den Fugen teilen wie das Fenster. Das Fenster vergleicht Stücke, Formen,
+/// Meldungen (splitJob.ts); erzeugt werden weiter seine Stücke.
+#[tauri::command(async)]
+fn split_pieces_check(job: splitpieces::Job) -> serde_json::Value {
+    splitpieces::split(&job)
+}
+
 /// FUGEN AUSLEGEN (seamsplit.rs): das Teil (mm), die Fugen, Fräser-Ø bzw. Schnittspalt, Art und Verschiebung der Kante wie
 /// beim Teilen im Fenster. Das Fenster vergleicht die Fugen und ihre Meldungen (splitJob.ts); erzeugt werden weiter seine Stücke.
 #[tauri::command(async)]
@@ -2285,6 +2293,7 @@ pub fn run() {
             import_stl_features,
             body3d_check,
             inputs_check,
+            split_pieces_check,
             stock_mark_check,
             free_spot_check,
             lathe_generate,

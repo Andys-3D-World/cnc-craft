@@ -10,7 +10,7 @@
  * Es gilt immer die Maschinen-Art, die gerade gewählt ist – Stücke, die für eine andere Art erzeugt wurden, gelten
  * als veraltet.
  */
-import { placeAtCorner, splitDrawing, splitFingerprint, type SplitKind, type SplitOptions, type SplitResult, type SplitSetup } from "./seamSplit";
+import { placeAtCorner, splitDrawing, splitFingerprint, splitJobForRust, splitSummary, type SplitKind, type SplitOptions, type SplitResult, type SplitSetup } from "./seamSplit";
 import { beamFingerprint, laserSplitOptions, plasmaSplitOptions } from "./splitBeam";
 import { cropImage } from "./raster/imageShape";
 import { activeTool, cutDiameter, getTool, getTools, CONE_TYPES } from "./toolLibrary";
@@ -94,6 +94,8 @@ export async function makePieces(setup: SplitSetup, shapes: any[], r: SplitResul
   // Rust legt dieselben Fugen im Hintergrund noch einmal aus und vergleicht (seamsplit.rs); erzeugt werden diese Stücke
   if (importInApp()) checkImport("seam_layout_check", { job: structuredClone({ part: r.part, seams: setup.seams, toolDia: r.toolDia, kind: r.kind, shift: r.kerfShift }) },
     structuredClone({ seams: r.seams, issues: r.issues.filter(i => SEAM_CODES.has(i.code)) }));
+  // … und teilt die ganze Zeichnung noch einmal (splitpieces.rs) – vor dem Verschieben an die Bett-Ecke
+  if (importInApp()) checkImport("split_pieces_check", { job: splitJobForRust(shapes, setup, splitOptions(shapes, setup)) }, splitSummary(r));
   const bed = bedSizeMm();
   // an die Bett-Ecke: der Platzbedarf (mit Fräserbahn bzw. Anfahrbahn) beginnt bei 0 – ist noch Luft, 1 mm Abstand
   for (const p of r.pieces) placeAtCorner(p, bed);
