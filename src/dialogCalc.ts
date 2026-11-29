@@ -18,6 +18,8 @@ export interface DialogCalc<O, R> {
   settle(): Promise<{ r: R; o: O } | null>;
   /** letztes fertiges Ergebnis (null: noch keins) */
   readonly last: R | null;
+  /** Einstellungen ungültig (der Dialog zeigt das selbst): nichts rechnen, späte Antworten nicht zeigen, settle() gibt null */
+  drop(): void;
   /** Dialog zu: späte Antworten werden nicht mehr gezeigt */
   close(): void;
 }
@@ -66,7 +68,7 @@ export function dialogCalc<O, R>(cmd: string, args: (o: O) => Record<string, unk
             failedKey = w.key;
             continue;
           }
-          if (want.key === w.key) show(have.r, w.o); // Zwischenstände nicht zeigen
+          if (want?.key === w.key) show(have.r, w.o); // Zwischenstände nicht zeigen
         }
       } finally { busy = null; }
     })();
@@ -86,6 +88,7 @@ export function dialogCalc<O, R>(cmd: string, args: (o: O) => Record<string, unk
       return want && have && want.key === have.key ? { r: have.r, o: have.o } : null;
     },
     get last() { return have?.r ?? null; },
+    drop() { want = null; },
     close() { closed = true; }
   };
 }

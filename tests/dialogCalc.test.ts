@@ -73,6 +73,21 @@ test("dialog in Rust: one calculation at a time, only the newest is shown, OK wa
   assert.equal(await c.settle(), null);
 });
 
+test("dialog in Rust: invalid settings (drop) – a late answer is not shown and OK gets nothing", async () => {
+  handler = async (_cmd, args) => { await wait(5); return { v: args.o.n, by: "rust" }; };
+  const shown: number[] = [];
+  const c = dialogCalc<O, { v: number; by: string }>("x_check", o => ({ o }), tsCalc, r => shown.push(r.v));
+  c.request({ n: 1 });
+  await wait(1);
+  c.drop();
+  assert.equal(await c.settle(), null);
+  await wait(10);
+  assert.deepEqual(shown, [], "the answer for the old settings came after drop – not shown");
+  c.request({ n: 2 });
+  assert.equal((await c.settle())?.r.v, 2);
+  assert.deepEqual(shown, [2]);
+});
+
 test("dialog in Rust: when Rust fails or a number is missing, the window calculates", async () => {
   handler = async () => { throw new Error("no Rust"); };
   const shown: string[] = [];

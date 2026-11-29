@@ -7,12 +7,21 @@ import { app, bedSizeMm } from "./editorState";
 import { createPolyline, MM_TO_PIXEL } from "../shapeTransform";
 import { t } from "../i18n/i18n";
 import { boxPanels, outerSize, diceMinHeight, diceAngle, BOX_TYPES, BOX_GROUPS, LIDDED, isFlex, type BoxOptions, type BoxType, type Panel } from "../box";
-import { checkImport, importInApp } from "../importers/importRust";
+import { dialogCalc } from "../dialogCalc";
 import { Box3DView } from "./box3d";
 import { asLength } from "../units";
 
-/** Vieleck-Kiste: Wände brauchen Platz für mindestens einen Zapfen (3 t breit) */
-const hexWallTooSmall = (b: BoxOptions) => !boxPanels(b).some(p => p.name === "hexWall" && p.w >= 3 * b.t && p.h > 3 * b.t);
+type Panels = ReturnType<typeof boxPanels>;
+
+/** Prüfungen mit den fertigen Platten (die Maße prüft validSizes im Dialog vorher) */
+function validPanels(b: BoxOptions, ps: Panels): boolean {
+  if ((b.type === "hingetop" || b.type === "hingeduo" || b.type === "jewel") && !ps.some(p => p.name === "hingeLid")) return false;
+  // Vieleck-Kiste: Wände brauchen Platz für mindestens einen Zapfen (3 t breit)
+  if (b.type === "hex" && !ps.some(p => p.name === "hexWall" && p.w >= 3 * b.t && p.h > 3 * b.t)) return false;
+  if (b.type === "dice" && ps.filter(p => p.name === "ramp").length < 2) return false; // mindestens zwei Rampen
+  if ((b.type === "cabinet" || b.type === "slidebook") && !ps.some(p => p.name === "drPlate")) return false;      // Fächer zu niedrig
+  return true;
+}
 
 const KEY = "cnc_craft_box";
 const VIEW_KEY = "cnc_craft_box_view"; // Vorschau: "2d" (Platten) oder "3d" (fertige Kiste)
@@ -137,7 +146,8 @@ export function openBoxDialog(log: (s: string) => void, done: () => void) {
       sides: Math.max(3, Math.min(12, Math.round(n("box-sides", o.sides ?? 6)))),
       tool: isFlex(type) || type === "money" ? 0 : n("box-tool", o.tool ?? 0) };
   };
-  const valid = (b: BoxOptions) => {
+  /** Prüfungen der Maße – ohne Platten (die prüft validPanels mit dem Ergebnis) */
+  const validSizes = (b: BoxOptions) => {
     if (!(b.t > 0)) return false;
     if (b.type === "money") return !b.inner ? Math.min(b.w, b.h) > 12 * Math.max(b.t, 3) : Math.min(b.w, b.h) > 20;
     if (Math.min(b.w, b.d, b.h) <= (b.inner ? 0 : 3 * b.t)) return false;
@@ -145,13 +155,22 @@ export function openBoxDialog(log: (s: string) => void, done: () => void) {
     if ((b.tool ?? 0) > 0.67 * b.t) return false;
     if ((b.type === "hingetop" || b.type === "hingeduo") && H < 6 * b.t) return false;
     if (b.type === "jewel" && H < 9 * b.t + 3) return false;         // Trennwände unter dem schwenkenden Deckel
-    if ((b.type === "hingetop" || b.type === "hingeduo" || b.type === "jewel") && !boxPanels(b).some(p => p.name === "hingeLid")) return false;
     if (b.type === "slide" && H < 6 * b.t + 2) return false;         // Platz für Futter + Deckel + Leiste
-    if (b.type === "hex" && hexWallTooSmall(b)) return false;
-    if (b.type === "dice" && boxPanels(b).filter(p => p.name === "ramp").length < 2) return false; // mindestens zwei Rampen
-    if ((b.type === "cabinet" || b.type === "slidebook") && !boxPanels(b).some(p => p.name === "drPlate")) return false;      // Fächer zu niedrig
     if (isFlex(b.type) && H < 6 * Math.max(2, b.t) + 8) return false;   // Aussparungen oben/unten + Biegescharnier + Verschluss
     return true;
+  };
+  // in der App rechnet Rust die Platten (boxgen.rs) – auch ohne Schnittspalt für die 3D-Ansicht –, sonst box.ts
+  const calc = dialogCalc<BoxOptions, Panels>("box_check", b => ({ o: b }), boxPanels, (ps, b) => showResult(ps, b));
+  const calc3d = dialogCalc<BoxOptions, Panels>("box_check", b => ({ o: b }), boxPanels, (ps, b) => {
+    if (mode === "3d") view3d.setPanels(ps, b.t, parseFloat($("box-explode").value) || 0);
+  });
+  const showInvalid = (b: BoxOptions) => {
+    calc3d.drop();
+    ($<HTMLElement>("box-svg") as unknown as SVGSVGElement).innerHTML = ""; view3d.setPanels([], b.t, 0);
+    // Würfelturm: meist fehlt nur Höhe – sagen, wie viel (bei Innenmaßen ohne den Boden)
+    const need = b.type === "dice" ? diceMinHeight(b) - (b.inner ? b.t : 0) : 0;
+    $<HTMLElement>("box-info").textContent = need > b.h ? t("box.dice.minH", { h: need }) : (b.tool ?? 0) > 0.67 * b.t ? t("fbx.err.toolThick") : t("box.tooSmall");
+    $<HTMLButtonElement>("box-ok").disabled = true;
   };
   const preview = () => {
     const b = read();
@@ -162,21 +181,19 @@ export function openBoxDialog(log: (s: string) => void, done: () => void) {
     });
     $<HTMLElement>("box-tdesc").textContent = t("box.tdesc." + b.type);
     const svg = $<HTMLElement>("box-svg") as unknown as SVGSVGElement;
-    const info = $<HTMLElement>("box-info");
     ov.querySelectorAll<HTMLElement>("[data-view]").forEach(el => el.classList.toggle("active", el.dataset.view === mode));
     svg.style.display = mode === "2d" ? "" : "none";
     ov.querySelectorAll<HTMLElement>(".box-3d, .box-3d-only").forEach(el => { el.style.display = mode === "3d" ? "" : "none"; });
-    if (!valid(b)) {
-      svg.innerHTML = ""; view3d.setPanels([], b.t, 0);
-      // Würfelturm: meist fehlt nur Höhe – sagen, wie viel (bei Innenmaßen ohne den Boden)
-      const need = b.type === "dice" ? diceMinHeight(b) - (b.inner ? b.t : 0) : 0;
-      info.textContent = need > b.h ? t("box.dice.minH", { h: need }) : (b.tool ?? 0) > 0.67 * b.t ? t("fbx.err.toolThick") : t("box.tooSmall");
-      $<HTMLButtonElement>("box-ok").disabled = true; return;
-    }
+    if (!validSizes(b)) { calc.drop(); showInvalid(b); return; }
+    calc.request(b);
+  };
+  const showResult = (ps: Panels, b: BoxOptions) => {
+    if (!validPanels(b, ps)) { showInvalid(b); return; }
+    const svg = $<HTMLElement>("box-svg") as unknown as SVGSVGElement;
+    const info = $<HTMLElement>("box-info");
     $<HTMLButtonElement>("box-ok").disabled = false;
-    const ps = boxPanels(b);
     // 2D: Platten nebeneinander; 3D: fertige Kiste (ohne Schnittspalt, der ist zu klein zum Sehen)
-    if (mode === "3d") view3d.setPanels(boxPanels({ ...b, kerf: 0 }), b.t, parseFloat($("box-explode").value) || 0);
+    if (mode === "3d") calc3d.request({ ...b, kerf: 0 });
     panelsPreview(svg, ps, Math.max(b.w, b.d) * 2.4);
     const os = outerSize(b);
     info.textContent = t("box.info", { n: ps.length, w: os.W.toFixed(1), d: os.D.toFixed(1), h: os.H.toFixed(1) });
@@ -190,18 +207,20 @@ export function openBoxDialog(log: (s: string) => void, done: () => void) {
     preview();
   }));
   preview();
-  const close = () => ov.remove();
+  const close = () => { calc.close(); calc3d.close(); ov.remove(); };
   ov.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") close(); if (e.key === "Enter") $<HTMLElement>("box-ok").click(); });
   ov.addEventListener("mousedown", e => { if (e.target === ov) close(); });
   $<HTMLElement>("box-cancel").onclick = close;
-  $<HTMLElement>("box-ok").onclick = () => {
-    const b = read();
-    if (!valid(b)) return;
+  let inserting = false;
+  $<HTMLElement>("box-ok").onclick = async () => {
+    if (inserting || !validSizes(read())) return;
+    preview();
+    inserting = true;
+    const got = await calc.settle().finally(() => { inserting = false; });
+    if (!got || !ov.isConnected || !validPanels(got.o, got.r)) return;
+    const b = got.o, ps = got.r;
     saveSettings(KEY, b);
     close();
-    const ps = boxPanels(b);
-    // the same in Rust (boxgen.rs), in the background; the panels inserted stay the TypeScript ones
-    if (importInApp()) checkImport("box_check", { o: b }, structuredClone(ps));
     panelsToBed(ps, t("box.title"));
     log(t("box.done", { n: ps.length }));
     done();

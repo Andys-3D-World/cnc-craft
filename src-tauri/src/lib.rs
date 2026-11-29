@@ -1580,8 +1580,8 @@ async fn relief_check(request: tauri::ipc::Request<'_>) -> Result<Option<relief:
     .map_err(|e| e.to_string())?
 }
 
-/// BOX-GENERATOR (boxgen.rs): Einstellungen des Dialogs. Das Fenster vergleicht die Antwort mit box.ts (boxGen.ts);
-/// eingefügt werden weiter die Platten des Fensters.
+/// BOX-GENERATOR (boxgen.rs): Einstellungen des Dialogs. Der Dialog zeigt (auch in 3D) und fügt die Platten ein, die Rust
+/// rechnet (boxGen.ts, dialogCalc.ts).
 #[tauri::command(async)]
 fn box_check(o: boxgen::BoxOptions) -> Vec<boxgen::Panel> {
     boxgen::box_panels(&o)
@@ -2120,7 +2120,7 @@ fn candy_holder_check(job: candyholder::Job, want: serde_json::Value) -> Result<
 }
 
 /// GEBURTSBUCHSTABE (birthletter.rs): dieselbe Eingabe wie layoutBirth im Fenster (Buchstabe, Seitenverhältnisse, Größen).
-/// Das Fenster vergleicht die Aufteilung (birthLetterGen.ts); eingefügt wird weiter sein Ergebnis.
+/// Der Dialog nimmt die Aufteilung aus Rust (birthLetterGen.ts, readInRust); die Schrift liest weiter das Fenster.
 #[tauri::command(async)]
 fn birth_layout_check(inp: birthletter::LayoutInput) -> serde_json::Value {
     birthletter::layout_birth(&inp)

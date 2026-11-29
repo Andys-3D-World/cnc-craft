@@ -47,17 +47,20 @@ export function hasNull(v: unknown): boolean {
  * Das Fenster liest selbst (ts), wenn es Rust nicht gibt (Vorschau im Browser, Tests), Rust einen Fehler meldet oder in
  * der Antwort eine Zahl fehlt (null – das TypeScript hat dort NaN oder ±Unendlich, und so soll es weitergehen).
  */
+/** Befehle, die beim Entwickeln schon „in Rust“ gemeldet haben (je Befehl einmal – Dialoge fragen bei jeder Änderung) */
+const told = new Set<string>();
+
 export async function readInRust<T>(cmd: string, args: Record<string, unknown> | Uint8Array, ts: () => T | Promise<T>, headers?: Record<string, string>): Promise<T> {
   if (!IN_TAURI) return ts();
   const { invoke } = await import("@tauri-apps/api/core");
   const dev = !!(import.meta as any).env?.DEV;
-  const log = (text: string) => { if (dev) void invoke("dev_log", { text: `import ${cmd}: ${text}` }).catch(() => {}); };
+  const log = (text: string) => { if (dev) void invoke("dev_log", { text: `${cmd}: ${text}` }).catch(() => {}); };
   const t0 = performance.now();
   let rust: T;
   try { rust = await invoke<T>(cmd, args, headers ? { headers } : undefined); }
   catch (e) { console.warn(`import ${cmd} failed in Rust, the window reads it:`, e); log(`failed in Rust (${String(e)}), the TypeScript reads it`); return ts(); }
   if (hasNull(rust)) { log("a number is missing in Rust's answer (no number in the file), the TypeScript reads it"); return ts(); }
-  log(`read in Rust (${Math.round(performance.now() - t0)} ms), the TypeScript did not run`);
+  if (!told.has(cmd)) { told.add(cmd); log(`done in Rust (${Math.round(performance.now() - t0)} ms), the TypeScript did not run`); }
   return rust;
 }
 

@@ -21,7 +21,7 @@ import { getLayers } from "../laserLayers";
 import { t, currentLanguage } from "../i18n/i18n";
 import { offsetArea } from "../joints";
 import { layoutBirth, iconLines, fitLines, dividerLines, MOTIF_KINDS, type Box, type Line, type XY, type IconKind, type MotifKind, type Layout, type LayoutInput } from "../birthLetter";
-import { checkImport, importInApp } from "../importers/importRust";
+import { readInRust } from "../importers/importRust";
 
 const KEY = "cnc_craft_birth";
 interface Opts {
@@ -53,7 +53,7 @@ interface Pic { name: string; bytes: Uint8Array; ratio: number; src: string }
 interface Built {
   letter: MultiPolygon; nameArea: MultiPolygon; lines: Line[]; images: { pic: Pic; box: Box }[];
   layout: Layout; w: number; h: number;
-  input: LayoutInput; // was layoutBirth bekam (Rust rechnet damit nach)
+  input: LayoutInput; // was layoutBirth bekam
 }
 
 const f = (v: number, n = 1) => String(Number(v.toFixed(n)));
@@ -140,7 +140,8 @@ async function build(o: Opts, pics: Pic[]): Promise<Built | null> {
     infos: infoSizes, images: pics.map(p => p.ratio), imageMax: 42,
     motifs: o.motifs.length ? o.motifCount : 0, motifSize: o.motifSize
   };
-  const layout = layoutBirth(input);
+  // in der App teilt Rust den Buchstaben auf (birthletter.rs), sonst birthLetter.ts
+  const layout = await readInRust<Layout>("birth_layout_check", { inp: input }, () => layoutBirth(input));
   const lines: Line[] = [];
   let nameArea: MultiPolygon = [];
   if (name && layout.name) {
@@ -306,8 +307,6 @@ export function openBirthLetterDialog(log: (s: string) => void, done: () => void
     await update();
     const b = last;
     if (!b) return;
-    // Rust teilt denselben Buchstaben im Hintergrund auf und vergleicht (birthletter.rs); eingefügt wird dieses Ergebnis
-    if (importInApp()) checkImport("birth_layout_check", { inp: structuredClone(b.input) }, structuredClone(b.layout));
     const o = read();
     saveSettings(KEY, o);
     close();
