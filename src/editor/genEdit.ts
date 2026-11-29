@@ -16,6 +16,8 @@ import { polishGenDialog } from "../ui/genDialog";
 import { carrySettings, checkRun, imageOfShape, readGen, replaceRun, roleOf, tagRun, takeSettings, withSettings, type EditImage, type GenInfo, type RunCheck } from "./genRun";
 import { openBoxDialog } from "./boxGen";
 import { relinkGenerated } from "./linked";
+import { checkGenRun, copy, tooBig } from "./genRunRust";
+import { importInApp } from "../importers/importRust";
 import { openMandalaDialog } from "./mandalaGen";
 import { openBirdhouseDialog } from "./birdhouseGen";
 import { openOrnamentDialog } from "./ornamentGen";
@@ -83,7 +85,11 @@ export function openGenerator(type: string, log: Log, finish: () => void) {
     const settings = takeSettings();
     const made = newShapes(before);
     checkMade(made, log);
-    if (settings) tagRun(made, type, settings);
+    if (settings) {
+      const job = importInApp() && !tooBig(made) ? { op: "tag", made: copy(made), type, settings: copy(settings) } : null;
+      const id = tagRun(made, type, settings);
+      if (job) checkGenRun({ ...job, id }, { id, made: copy(made) }); // Rust kennzeichnet nach (nur Vergleich)
+    }
     finish();
   });
   polishGenDialog();
@@ -114,6 +120,7 @@ export function editRun(gen: GenInfo, log: Log, finish: () => void) {
   const parts = partsNow();
   if (!parts.length || !knownType(gen.type)) return;
   const check = checkRun(parts);
+  if (importInApp() && !tooBig(parts)) checkGenRun({ op: "check", parts: copy(parts) }, check); // Rust prüft nach
   let elsewhere = 0;
   for (let i = 0; i < bedCount(); i++) if (i !== activeBed()) elsewhere += bedShapes(i).filter((s: any) => s.gen?.id === gen.id).length;
   const warn = warning(check, Math.min(elsewhere, check.missing));
@@ -132,9 +139,12 @@ export function editRun(gen: GenInfo, log: Log, finish: () => void) {
     const old = partsNow();
     if (made.length && old.length) {
       const roles = made.map(roleOf);
+      const job = importInApp() && !tooBig(st.shapes)
+        ? { op: "edit", old: copy(old), made: copy(made), all: copy(st.shapes), angle: check.angle, type: gen.type, settings: copy(settings ?? null), roles } : null;
       carrySettings(old, made);
       st.shapes = replaceRun(st.shapes, idsOf(old), made, check.angle);
-      if (settings) tagRun(made, gen.type, settings, roles);
+      const id = settings ? tagRun(made, gen.type, settings, roles) : null;
+      if (job) checkGenRun({ ...job, id }, { list: copy(st.shapes), made: copy(made), id }); // Rust rechnet nach (nur Vergleich)
       relinkGenerated(old, made); // linked copies of the old parts show the new ones
       st.selectedShapeIds = made.map((s: any) => s.id);
       log(t("gen.replaced", { old: old.length, n: made.length }));

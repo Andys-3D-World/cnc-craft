@@ -96,6 +96,7 @@ mod cutdata;
 mod layercuts;
 mod reimportapply;
 mod units;
+mod genrun;
 mod elfimg;
 mod flash;
 mod fonts;
@@ -1970,6 +1971,13 @@ fn units_check(calls: Vec<Vec<serde_json::Value>>) -> Vec<serde_json::Value> {
     calls.iter().map(|c| units::call(c)).collect()
 }
 
+/// GENERATOR NOCHMAL BEARBEITEN (genrun.rs): kennzeichnen, prüfen, übertragen und ersetzen wie genRun.ts. Das Fenster
+/// vergleicht; benutzt wird sein Ergebnis.
+#[tauri::command(async)]
+fn gen_run_check(job: genrun::Job) -> serde_json::Value {
+    genrun::run(&job)
+}
+
 /// FUGEN AUSLEGEN (seamsplit.rs): das Teil (mm), die Fugen, Fräser-Ø bzw. Schnittspalt, Art und Verschiebung der Kante wie
 /// beim Teilen im Fenster. Das Fenster vergleicht die Fugen und ihre Meldungen (splitJob.ts); erzeugt werden weiter seine Stücke.
 #[tauri::command(async)]
@@ -2391,6 +2399,7 @@ pub fn run() {
             material_test_check,
             reimport_apply_check,
             units_check,
+            gen_run_check,
             stock_mark_check,
             free_spot_check,
             lathe_generate,
