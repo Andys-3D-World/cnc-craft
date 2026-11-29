@@ -22,6 +22,7 @@ import { app, options, saveOptions, ToolName } from "./editorState";
 import { addShapes, cancelCurrent, currentTool, drawingBase, finishLine, live, pick, placePoint, setTool } from "./tools";
 import { selectedShapes } from "./selection";
 import { aliasesOf, CmdName, parseCommand, parseConKind, parsePoint } from "./cmdParse";
+import { checkInputs, cmdLineSummary } from "./inputsRust";
 import { calc, typedAngle, typedLen } from "./typedValues";
 import { commands, makeCopies } from "./commands";
 
@@ -223,6 +224,8 @@ function readPoint(v: string, base: Pt | null): Pt | null {
   const w = live.world;
   const dir = base && (w.x !== base.x || w.y !== base.y) ? Math.atan2(w.y - base.y, w.x - base.x) : base ? 0 : null;
   const p = parsePoint(v, b, dir, isInch());
+  // the same in Rust (inputs.rs), in the background; the point used is this one
+  checkInputs({ op: "cmdLine", text: v, last: b, mouseDir: dir, inch: isInch() }, cmdLineSummary(v, b, dir, isInch()));
   return p ? toPx(p) : null;
 }
 
@@ -240,6 +243,7 @@ function run(v: string) {
 
   switch (mode.k) {
     case "none": {
+      checkInputs({ op: "cmdLine", text: v, last: null, mouseDir: null, inch: isInch() }, cmdLineSummary(v, null, null, isInch()));
       const cmd = parseCommand(v);
       if (!cmd) {
         const ck = parseConKind(v);

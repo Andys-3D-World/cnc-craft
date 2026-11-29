@@ -37,11 +37,11 @@ struct Issue {
 // ---- JavaScript nachbilden ----
 
 /// Zeilenende im Sinn von `.` in regulären Ausdrücken (ohne Schalter s): \n \r
-fn is_line_term(c: char) -> bool {
+pub(crate) fn is_line_term(c: char) -> bool {
     matches!(c, '\n' | '\r' | '\u{2028}' | '\u{2029}')
 }
 /// Leerraum wie `\s` und `trim()` in JavaScript
-fn js_space(c: char) -> bool {
+pub(crate) fn js_space(c: char) -> bool {
     matches!(c, '\t' | '\n' | '\u{0B}' | '\u{0C}' | '\r' | ' ' | '\u{A0}' | '\u{1680}' | '\u{2000}'..='\u{200A}' | '\u{2028}' | '\u{2029}' | '\u{202F}' | '\u{205F}' | '\u{3000}' | '\u{FEFF}')
 }
 /// `s.replace(/\([^)]*\)/g, "")`
@@ -62,7 +62,7 @@ fn strip_parens(s: &str) -> String {
     out
 }
 /// `s.replace(/;.*$/, "")`: das erste `;`, hinter dem bis zum Ende kein Zeilenende mehr kommt
-fn strip_semicolon(s: &str) -> String {
+pub(crate) fn strip_semicolon(s: &str) -> String {
     let c: Vec<char> = s.chars().collect();
     // ab dem letzten Zeilenende kann `.*$` bis zum Schluss laufen
     let from = c.iter().rposition(|&ch| is_line_term(ch)).map(|p| p + 1).unwrap_or(0);
@@ -71,10 +71,10 @@ fn strip_semicolon(s: &str) -> String {
         None => s.to_string(),
     }
 }
-fn js_trim(s: &str) -> &str {
+pub(crate) fn js_trim(s: &str) -> &str {
     s.trim_matches(js_space)
 }
-fn utf16_len(s: &str) -> usize {
+pub(crate) fn utf16_len(s: &str) -> usize {
     s.encode_utf16().count()
 }
 /// `text.slice(0, 80)` (UTF-16-Einheiten; ein halbes Zeichen am Schnitt wird zu U+FFFD)

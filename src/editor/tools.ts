@@ -43,6 +43,7 @@ import { toolLog, trimClick, trimMouseMove } from "./trimTool";
 import { cornerClick, cornerHover, cornerMove, extendClick, extendMove } from "./cornerTool";
 import { conAfterMove, conAfterNodeMove, conAt, conClick, conDeleteSelected, conEdit, conMove, conPrompt, conReset, conSnapshot, conTool, valueInput } from "./constrainTool";
 import { centerArc, CenterArc, ringInner, slotPoints, starPoints } from "./drawShapes";
+import { checkInputs } from "./inputsRust";
 import { fieldsFor, lockPoint } from "./typedValues";
 import { orthoPoint } from "./joinExplode";
 import { closeTypedBox, openTypedBox, typedLock, typedOpen } from "./typedBox";
@@ -665,17 +666,22 @@ export function dragRect(): { x0: number; y0: number; x1: number; y1: number } {
 }
 
 /** Stern-Vorschau/-Erzeugung: wie beim Polygon zeigt die erste Spitze zur Maus */
-export function dragStarPoints(): Pt[] {
+export function dragStarPoints(check = false): Pt[] {
   const c = live.dragStart!, w = live.world;
   const r = Math.hypot(w.x - c.x, w.y - c.y);
   let a = Math.atan2(w.y - c.y, w.x - c.x);
   if (live.shift) { const step = Math.PI / 12; a = Math.round(a / step) * step; }
-  return starPoints(c.x, c.y, r, options.starTips, options.starInner / 100, a);
+  const pts = starPoints(c.x, c.y, r, options.starTips, options.starInner / 100, a);
+  // when the star is made: the same in Rust (inputs.rs), in the background
+  if (check) checkInputs({ op: "star", cx: c.x, cy: c.y, r, n: options.starTips, inner: options.starInner / 100, a }, pts);
+  return pts;
 }
 
-export function dragSlotPoints(): Pt[] {
+export function dragSlotPoints(check = false): Pt[] {
   const r = dragRect();
-  return slotPoints(r.x0, r.y0, r.x1, r.y1);
+  const pts = slotPoints(r.x0, r.y0, r.x1, r.y1);
+  if (check) checkInputs({ op: "slot", x0: r.x0, y0: r.y0, x1: r.x1, y1: r.y1 }, pts);
+  return pts;
 }
 
 /** Bogen mit Mittelpunkt: nach Mitte und Start gesetzt, das Ende folgt der Maus. Strg/Alt = andere Richtung, Shift = 15°-Schritte */
@@ -838,6 +844,7 @@ function handleCenterArcClick() {
     return;
   }
   const a = previewCenterArc();
+  checkInputs({ op: "centerArc", c: live.points[0], start: live.points[1], mouse: live.world, ccw: !(live.ctrl || live.alt), snapRad: live.shift ? Math.PI / 12 : 0 }, a);
   if (!a) return;
   live.points = [];
   live.label = "";
@@ -932,12 +939,13 @@ function finishDragDraw(tool: ToolName) {
   } else if (tool === "polygon") {
     addShapes([createPolyline(dragPolygonPoints(), true, "outside")]);
   } else if (tool === "star") {
-    addShapes([createPolyline(dragStarPoints(), true, "outside")]);
+    addShapes([createPolyline(dragStarPoints(true), true, "outside")]);
   } else if (tool === "slot") {
     const r = dragRect();
-    if (Math.abs(r.x1 - r.x0) > 0 && Math.abs(r.y1 - r.y0) > 0) addShapes([createPolyline(dragSlotPoints(), true, "outside")]);
+    if (Math.abs(r.x1 - r.x0) > 0 && Math.abs(r.y1 - r.y0) > 0) addShapes([createPolyline(dragSlotPoints(true), true, "outside")]);
   } else if (tool === "ring") {
     const inner = ringInner(size, options.ringWall * MM_TO_PIXEL);
+    checkInputs({ op: "ring", outer: size, wall: options.ringWall * MM_TO_PIXEL }, inner);
     if (inner === null) toolLog(t("ring.tooThickLog"));
     else {
       // Außen und Loch gehören zusammen und bleiben echte Kreise (G2)

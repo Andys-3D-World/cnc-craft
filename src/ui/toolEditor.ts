@@ -25,6 +25,7 @@ import { COATINGS, COATING_LABEL } from "../toolCoating";
 import { openMaterialDb } from "./materialDbDialog";
 import { cutLoad } from "../cutLoad";
 import { checkCalc } from "../calcOpsRust";
+import { checkInputs } from "../editor/inputsRust";
 import { toolSideSvg, toolEndSvg, toolIconSvg, coneHeight } from "../toolGraphics";
 import { fmtDia, fmtFeed, isInch } from "../units";
 
@@ -278,6 +279,7 @@ function mountEditor(root: HTMLElement, p: string, tool: MillingTool | null, h: 
     { const mat = q<HTMLSelectElement>("mat").value, rec = calcCutData(g, mat);
       checkCalc({ op: "cutLoad", tool: { type: g.type, diameter: g.diameter, flutes: g.flutes, fluteLen: g.fluteLen, rpm: g.rpm, feedrate: g.feedrate, stepZ: g.stepZ },
         material: mat, rec: { fz: rec.fz, stepZ: rec.stepZ }, spindleW: toolSettings.spindleW, maxRpm: toolSettings.maxRpm }, cutLoad(g, mat, rec, toolSettings.spindleW, toolSettings.maxRpm)); }
+    checkInputs({ op: "dial", model: String(toolSettings.router ?? ""), own: String(toolSettings.dial ?? ""), rpm: g.rpm }, routerDial(g.rpm));
     const data: Partial<MillingTool> = { ...g, name };
     delete (data as any).id;
     h.onSave(data);

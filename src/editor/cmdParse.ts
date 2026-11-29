@@ -51,7 +51,8 @@ const ALIASES: Record<string, CmdName> = {
 /** Befehlswort -> Befehl (null = unbekannt). Ein vorangestellter Unterstrich ist erlaubt (_LINE) */
 export function parseCommand(word: string): CmdName | null {
   const w = String(word ?? "").trim().toLowerCase().replace(/^_/, "");
-  return ALIASES[w] ?? null;
+  // nur eigene Einträge: sonst fände „constructor“ oder „toString“ eine eingebaute JavaScript-Funktion
+  return Object.prototype.hasOwnProperty.call(ALIASES, w) ? ALIASES[w] : null;
 }
 
 /** Bedingungen (Werkzeug „Bedingung“): Wort -> Art, null = kein Bedingungs-Wort */
@@ -63,7 +64,7 @@ export function parseConKind(word: string): ConWord | null {
     eq: "eq", equal: "eq", len: "len", length: "len", coin: "coin", coincident: "coin",
     ang: "ang", angle: "ang", on: "on", fix: "fix", tan: "tan", tangent: "tan", conc: "conc", concentric: "conc"
   };
-  return map[w] ?? null;
+  return Object.prototype.hasOwnProperty.call(map, w) ? map[w] : null;
 }
 
 /** Alle Kurzformen eines Befehls (für die Hilfe) */

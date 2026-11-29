@@ -83,6 +83,7 @@ mod gcodelint;
 mod barcode;
 mod materialdetect;
 mod body3d;
+mod inputs;
 mod elfimg;
 mod flash;
 mod fonts;
@@ -1868,6 +1869,13 @@ fn body3d_check(job: body3d::Job) -> serde_json::Value {
     body3d::run(&job)
 }
 
+/// EINGABEN UND KLEINE FORMEN (inputs.rs): Befehlszeile, getippte Maße, Stern/Langloch/Ring/Bogen, Rohteil, Bildgröße,
+/// Wählrad. Das Fenster vergleicht die Antwort (inputsRust.ts); was gilt, rechnet weiter das Fenster.
+#[tauri::command(async)]
+fn inputs_check(job: inputs::Job) -> serde_json::Value {
+    inputs::run(&job)
+}
+
 /// FUGEN AUSLEGEN (seamsplit.rs): das Teil (mm), die Fugen, Fräser-Ø bzw. Schnittspalt, Art und Verschiebung der Kante wie
 /// beim Teilen im Fenster. Das Fenster vergleicht die Fugen und ihre Meldungen (splitJob.ts); erzeugt werden weiter seine Stücke.
 #[tauri::command(async)]
@@ -2276,6 +2284,7 @@ pub fn run() {
             material_detect_check,
             import_stl_features,
             body3d_check,
+            inputs_check,
             stock_mark_check,
             free_spot_check,
             lathe_generate,

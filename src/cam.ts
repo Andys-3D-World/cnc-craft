@@ -24,6 +24,8 @@ import { rotary, applyRotary, outsideBand, circumference, rotaryCheck, stockShap
 import { minRadius } from "./rotaryStock";
 import { stockWarnings, stockOptions, hasUsedArea, shapeOnUsedArea, ownStock } from "./stock";
 import { countOutside, deepestZ } from "./stockFit";
+import { checkInputs } from "./editor/inputsRust";
+import { importInApp } from "./importers/importRust";
 import { groupBounds } from "./shapeTransform";
 import { adaptFeed, feedAdapt } from "./feedAdapt";
 import { threadPath, ThreadInfo } from "./threadMill";
@@ -332,6 +334,8 @@ function fitWarnings(g: string, used: any[]): string[] {
   const boxes = used.map((sh: any) => groupBounds([sh])).filter((b): b is NonNullable<typeof b> => !!b)
     .map(b => ({ x0: b.minX / MM_TO_PIXEL, y0: b.minY / MM_TO_PIXEL, x1: b.maxX / MM_TO_PIXEL, y1: b.maxY / MM_TO_PIXEL }));
   const n = countOutside(boxes, s);
+  // the same in Rust (inputs.rs), in the background – not for very big programs (the text would have to go over)
+  if (importInApp() && g.length <= 2_000_000) checkInputs({ op: "stockFit", boxes, stock: { x: s.x, y: s.y, w: s.w, h: s.h }, gcode: g }, { outside: n, deepest: deepestZ(g) });
   if (n) out.push(t("stock.outside", { n, w: mm(s.w), h: mm(s.h) }));
   if (isMill() && s.thick > 0) {
     const deep = -deepestZ(g);
