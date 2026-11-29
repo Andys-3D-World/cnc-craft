@@ -148,7 +148,12 @@ export class LiveCarve {
   private startI = 0;         // für die Fortschrittsanzeige
   /** das Raster kommt aus einem gerundeten Zwischenstand (16 Bit) – dann vergleicht Rust nicht (simcarve.rs) */
   restored = false;
-  /** einmal aufgerufen, sobald von vorn bis zum Ende durchgerechnet ist (ohne gerundeten Zwischenstand) */
+  /**
+   * am Stück gerechnet: nie mitten in einer Bewegung am Ziel angehalten. Beim Abspielen hält es an der Werkzeugstelle an
+   * und drückt dort zusätzlich ab – dann hängt das Raster vom Abspiel-Weg ab, Rust rechnet aber am Stück (kein Vergleich)
+   */
+  straight = true;
+  /** einmal aufgerufen, sobald von vorn bis zum Ende am Stück durchgerechnet ist (ohne gerundeten Zwischenstand) */
   onDone: (() => void) | null = null;
 
   /** null = nichts zu fräsen (keine Bewegung unter Z = 0) */
@@ -271,6 +276,7 @@ export class LiveCarve {
       if (best) { const d = best.d, h = this.h; for (let k = 0; k < h.length; k++) h[k] = d[k] * Q; }
       else this.h.fill(0);
       this.restored = !!best;
+      this.straight = true;
       this.touched?.fill(-1);
       this.at = { i: bi, u: 0 };
       this.dirty = [0, 0, this.nx, this.ny]; this.allTouched = true;
@@ -285,7 +291,9 @@ export class LiveCarve {
       // lange Bewegungen in Stücken, damit ein Bild nie zu lange dauert
       const len = Math.hypot(this.X1[m] - this.X0[m], this.Y1[m] - this.Y0[m], this.Z1[m] - this.Z0[m]);
       const piece = len > 1e-9 ? (300 * Math.max(this.cell, 0.05)) / len : 1;
-      const ue = Math.min(ub, this.at.u + piece);
+      const lim = this.at.u + piece, ue = Math.min(ub, lim);
+      // vor dem Stückende mitten in der Bewegung am Ziel angehalten (Abspielen): ab hier nicht mehr am Stück
+      if (ub < lim && ub < 1 - 1e-9) this.straight = false;
       if (this.carveSpan(m, this.at.u, ue)) changed = true;
       if (ue >= 1 - 1e-9) {
         this.at = { i: m + 1, u: 0 };
@@ -293,7 +301,7 @@ export class LiveCarve {
       } else this.at = { i: m, u: ue };
       if (performance.now() - t0 > ms) break;
     }
-    if (this.onDone && !this.busy && this.at.i >= p.n && !this.restored) { const f = this.onDone; this.onDone = null; f(); }
+    if (this.onDone && !this.busy && this.at.i >= p.n && !this.restored && this.straight) { const f = this.onDone; this.onDone = null; f(); }
     return changed;
   }
 

@@ -87,3 +87,37 @@ test("live carve: pinned result for Rust (simcarve-cases.json.gz)", () => {
   if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(text, { level: 9 }));
   assert.equal(gunzipSync(readFileSync(file)).toString(), text, "fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change");
 });
+
+test("live carve: compared with Rust only when carved in one go, not after playing", () => {
+  // Beim Abspielen hält die Rechnung an der Werkzeugstelle an und drückt dort zusätzlich ab – das Raster hängt dann vom
+  // Weg ab. Rust rechnet am Stück: verglichen wird nur, wenn auch das Fenster am Stück gerechnet hat.
+  const p = parseGcodeProgram(pocket), o: LiveCarveOptions = { tools: [TOOLS.v60], thickness: 6 };
+  let done = 0;
+  const one = LiveCarve.create(p, o)!;
+  one.onDone = () => done++;
+  one.setTarget(p.n, 0);
+  while (one.busy) one.advance(1e9);
+  assert.equal(done, 1, "in one go: compared");
+  assert.ok(one.straight);
+
+  let played = 0;
+  const two = LiveCarve.create(p, o)!;
+  two.onDone = () => played++;
+  for (let i = 0; i < p.n; i++) for (const u of [0.25, 0.6]) { two.setTarget(i, u); while (two.busy) two.advance(1e9); }
+  two.setTarget(p.n, 0);
+  while (two.busy) two.advance(1e9);
+  assert.equal(played, 0, "after playing: not compared");
+  assert.equal(two.straight, false);
+  // the raster really depends on the way – that is why it is not compared
+  assert.notDeepEqual(Array.from(two.h), Array.from(one.h));
+
+  // back to the start (no in-between state): in one go again, compared
+  two.onDone = () => played++;
+  two.setTarget(0, 0);
+  while (two.busy) two.advance(1e9);
+  two.setTarget(p.n, 0);
+  while (two.busy) two.advance(1e9);
+  assert.equal(played, 1, "after going back to the start and carving in one go: compared");
+  assert.deepEqual(Array.from(two.h), Array.from(one.h));
+});
+

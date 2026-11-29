@@ -116,6 +116,9 @@ test("small rules: pinned result for Rust (rules-cases.json.gz)", () => {
     "m3 s20", "M 3 S 7", "M3 S0.0", "M3 S00", "M003 S1", "M3S0", "G1 X5 M3 S10 F100", "M3 (S0", "M4 SS5", "M3 S12.5.5", "M5 M3 S0 S5", "M03"];
   for (const [from, to] of [[0, PL.length], [5, 12], [-3, 4], [10, 999], [8, 8], [12, 3]]) add(["countPierces", PL, from, to], pc.countPierces(PL, from, to));
   add(["countPierces", PL], pc.countPierces(PL));
+  // Grenzfälle aus einer Fehlerprüfung: erst ein S ohne Zahl, dann S0; Start vor der ersten Zeile mit einer Zündung
+  const PL2 = ["M3 SX S0", "M3 S10", "M4 S.0", "M3 S 0 S5"];
+  for (const [from, to] of [[-2, 2], [0, 4], [-1, 1]]) add(["countPierces", PL2, from, to], pc.countPierces(PL2, from, to));
   add(["countPierces", []], pc.countPierces([]));
 
   // ---- Laser-Vorlagen: jede Vorlage, jede Laserart, viele Leistungen ----
