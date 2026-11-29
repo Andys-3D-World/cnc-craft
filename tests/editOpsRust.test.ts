@@ -1,0 +1,78 @@
+// Dogbones and material thickness: TypeScript (src/editor/dogboneCore.ts, thicknessCore.ts) and Rust
+// (src-tauri/src/editops.rs) must change the same corners and slots – dogbones and T-bones (longer or shorter edge) in
+// holes, pockets, outlines and islands, corner angle and edge length limits, radii too big for the edge; slots, tabs and
+// rectangular holes widened or narrowed, the model scaled, kerf added, too little room – and suggest the same drawn
+// thickness. Compared: the paths of every shape afterwards, the marks and the counts.
+// Pinned in fixtures/editops-cases.json.gz.
+// After a wanted change:  UPDATE_FIXTURES=1 npm test  then  cd src-tauri && cargo test same_edit_ops
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync, writeFileSync } from "node:fs";
+import { gunzipSync, gzipSync } from "node:zlib";
+import { addDogbones, type BoneOptions } from "../src/editor/dogboneCore.ts";
+import { adjustThickness, guessThickness, type ThickOptions } from "../src/editor/thicknessCore.ts";
+import { boneSummary, thickSummary } from "../src/editor/editOpsRust.ts";
+import { createPolyline, createCircle, MM_TO_PIXEL as PX } from "../src/shapeTransform.ts";
+
+const file = new URL("./fixtures/editops-cases.json.gz", import.meta.url);
+let n = 0;
+const poly = (pts: [number, number][], mode = "outside", closed = true, more: Record<string, unknown> = {}) => ({ ...createPolyline(pts.map(([x, y]) => ({ x: x * PX, y: y * PX })), closed, mode, more), id: "p" + ++n });
+const rect = (x: number, y: number, w: number, h: number, mode: string) => ({ id: "r" + ++n, type: "rect", x: x * PX, y: y * PX, w: w * PX, h: h * PX, rotation: 0, millingMode: mode, millingDepth: -3 });
+const circle = (x: number, y: number, r: number, mode: string) => ({ ...createCircle(x * PX, y * PX, r * PX, mode), id: "c" + ++n });
+/** panel 100 × 60 mm with three slots (3 mm wide, 8 deep) in the top edge and two tabs (3 mm) on the right */
+const panel = (w = 3) => poly([[0, 0], [100, 0], [100, 20], [100 + 6, 20], [100 + 6, 20 + w], [100, 20 + w], [100, 40], [100 + 6, 40], [100 + 6, 40 + w], [100, 40 + w], [100, 60],
+  [80 + w, 60], [80 + w, 52], [80, 52], [80, 60], [50 + w, 60], [50 + w, 52], [50, 52], [50, 60], [20 + w, 60], [20 + w, 52], [20, 52], [20, 60], [0, 60]]);
+
+test("dogbones and thickness: pinned result for Rust (editops-cases.json.gz)", () => {
+  const bones: { name: string; src: unknown[]; o: BoneOptions; want: unknown }[] = [];
+  const addB = (name: string, src: any[], more: Partial<BoneOptions> = {}) => {
+    const o: BoneOptions = { kind: "dogbone", tside: "long", radius: 1.5, extra: 0.05, maxAngle: 100, minEdge: 0.5, ...more };
+    const s = JSON.parse(JSON.stringify(src));
+    bones.push({ name, src: s, o, want: JSON.parse(JSON.stringify(boneSummary(addDogbones(s, o)))) });
+  };
+  const box = () => [panel(), rect(10, 10, 20, 15, "inside"), rect(40, 10, 30, 30, "pocket"), rect(50, 20, 8, 8, "outside"), circle(85, 15, 5, "inside")];
+  addB("panel with holes", box());
+  addB("panel T-bone long", box(), { kind: "tbone", tside: "long" });
+  addB("panel T-bone short", box(), { kind: "tbone", tside: "short" });
+  addB("only right angles", box(), { maxAngle: 80 });
+  addB("long edges only", box(), { minEdge: 10 });
+  addB("big cutter", box(), { radius: 3 });
+  addB("too big for the slots", box(), { radius: 6, extra: 0 });
+  addB("no radius", box(), { radius: 0, extra: 0 });
+  addB("triangle hole", [poly([[0, 0], [60, 0], [60, 40], [0, 40]]), poly([[10, 10], [40, 12], [20, 30]], "inside")], { maxAngle: 170 });
+  addB("star pocket", [poly(Array.from({ length: 10 }, (_, k) => { const a = Math.PI / 2 + k * Math.PI / 5, r = k % 2 ? 12 : 30; return [40 + r * Math.cos(a), 40 + r * Math.sin(a)] as [number, number]; }), "pocket")], { maxAngle: 150 });
+  addB("on-line contour", [poly([[0, 0], [30, 0], [30, 20], [0, 20]], "on-line"), poly([[5, 5], [10, 5], [10, 10], [5, 10]], "on-line")]);
+  addB("open and round shapes", [poly([[0, 0], [30, 0], [30, 20]], "on-line", false), circle(50, 50, 10, "inside")]);
+  addB("clockwise outline", [poly([[0, 0], [0, 40], [60, 40], [60, 25], [30, 25], [30, 15], [60, 15], [60, 0]])]);
+  addB("split edges", [poly([[0, 0], [20, 0], [40, 0], [40, 20], [40, 30], [0, 30], [0, 29.999]], "inside")]);
+  addB("curves dropped", [poly([[0, 0], [50, 0], [50, 30], [0, 30]], "inside", true, { bez: [{ x: 0, y: 0 }] })]);
+  addB("odd numbers", box(), { radius: 1.27, extra: 0.03, maxAngle: 95.5, minEdge: 0.7 });
+  const thick: { name: string; src: unknown[]; o: ThickOptions; want: unknown; guess: unknown }[] = [];
+  const addT = (name: string, src: any[], more: Partial<ThickOptions> = {}) => {
+    const o: ThickOptions = { from: 3, to: 3.6, tol: 0.25, slots: true, tabs: true, holes: true, scale: 100, kerf: 0, ...more };
+    const s = JSON.parse(JSON.stringify(src));
+    const guess = guessThickness(s);
+    thick.push({ name, src: s, o, want: JSON.parse(JSON.stringify(thickSummary(adjustThickness(s, o)))), guess });
+  };
+  const model = () => [panel(), rect(30, 20, 3, 20, "inside"), rect(60, 20, 20, 3, "inside"), rect(10, 30, 5, 5, "inside"), circle(90, 10, 4, "inside")];
+  addT("3 to 3.6", model());
+  addT("3 to 2.4", model(), { to: 2.4 });
+  addT("slots only", model(), { tabs: false, holes: false });
+  addT("tabs only", model(), { slots: false, holes: false });
+  addT("holes only", model(), { slots: false, tabs: false });
+  addT("tight tolerance", model(), { tol: 0.01 });
+  addT("drawn for 3.2", [panel(3.2), rect(30, 20, 3.2, 20, "inside")], { from: 3, to: 4 });
+  addT("much thicker", model(), { to: 8 });
+  addT("scaled", model(), { scale: 110 });
+  addT("kerf", model(), { kerf: 0.15 });
+  addT("kerf only", model(), { to: 3, kerf: 0.2 });
+  addT("nothing matches", model(), { from: 5 });
+  addT("clockwise panel", [poly([[0, 0], [0, 60], [20, 60], [20, 52], [23, 52], [23, 60], [100, 60], [100, 0]])], { to: 4 });
+  addT("panel as hole", [poly([[-10, -10], [120, -10], [120, 80], [-10, 80]]), panel()], { to: 3.5 });
+  addT("slots too close to widen", [poly([[0, 0], [60, 0], [60, 30], [28, 30], [28, 22], [25, 22], [25, 30], [23, 30], [23, 22], [20, 22], [20, 30], [0, 30]])], { to: 8 });
+  addT("only circles", [circle(10, 10, 5, "inside")]);
+  addT("odd numbers", model(), { from: 3.05, to: 3.47, tol: 0.17, scale: 97.5, kerf: 0.07 });
+  const out = JSON.stringify({ bones, thick }) + "\n";
+  if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(out, { level: 9 }));
+  assert.equal(gunzipSync(readFileSync(file)).toString(), out, "fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change");
+});

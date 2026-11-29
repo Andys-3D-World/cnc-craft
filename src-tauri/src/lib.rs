@@ -73,6 +73,7 @@ mod boxgen;
 mod rotarywrap;
 mod controller;
 mod cycles;
+mod editops;
 mod elfimg;
 mod flash;
 mod fonts;
@@ -1745,6 +1746,19 @@ fn shadow_box_check(job: shadowbox::Job, want: serde_json::Value) -> Result<serd
         .map_err(|_| "shadow box stopped".to_string())
 }
 
+/// DOGBONES (editops.rs): dieselben Formen und Einstellungen wie im Fenster. Das Fenster vergleicht Pfade, Kreise und
+/// Zählungen (editor/dogbone.ts); übernommen wird weiter sein Ergebnis.
+#[tauri::command(async)]
+fn dogbone_check(src: Vec<serde_json::Value>, o: editops::BoneOptions) -> serde_json::Value {
+    editops::add_dogbones(&src, &o)
+}
+
+/// MATERIALSTÄRKE ANPASSEN (editops.rs): wie dogbone_check, dazu der Vorschlag für die gezeichnete Stärke
+#[tauri::command(async)]
+fn thickness_check(src: Vec<serde_json::Value>, o: editops::ThickOptions) -> serde_json::Value {
+    serde_json::json!({ "result": editops::adjust_thickness(&src, &o), "guess": editops::guess_thickness(&src) })
+}
+
 /// FUGEN AUSLEGEN (seamsplit.rs): das Teil (mm), die Fugen, Fräser-Ø bzw. Schnittspalt, Art und Verschiebung der Kante wie
 /// beim Teilen im Fenster. Das Fenster vergleicht die Fugen und ihre Meldungen (splitJob.ts); erzeugt werden weiter seine Stücke.
 #[tauri::command(async)]
@@ -2141,6 +2155,8 @@ pub fn run() {
             ridge_check,
             mould_check,
             seam_layout_check,
+            dogbone_check,
+            thickness_check,
             lathe_generate,
             gamepad_read,
             list_ports,
