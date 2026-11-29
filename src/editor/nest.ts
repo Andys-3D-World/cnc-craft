@@ -15,6 +15,8 @@ import { getStock, hasUsedArea, stockFreeAt, stockClearance } from "../stock";
 import {
   MM_TO_PIXEL, Bounds, Pt, groupBounds, translateShape, rotateShape, shapeToPaths, shapeBounds, pointInPath, pathArea
 } from "../shapeTransform";
+import { importInApp } from "../importers/importRust";
+import { checkNest, type NestRecord } from "./nestRust";
 
 export interface NestOptions {
   gapMm: number;       // Abstand zwischen den Teilen
@@ -298,6 +300,18 @@ class Bed {
   }
 }
 
+/** belegte Zellen als Läufe [Anfang, Länge] über das ganze Raster (für den Vergleich mit Rust) */
+function runsOf(m: Uint8Array): [number, number][] {
+  const out: [number, number][] = [];
+  for (let i = 0; i < m.length; i++) {
+    if (!m[i]) continue;
+    const a = i;
+    while (i + 1 < m.length && m[i + 1]) i++;
+    out.push([a, i - a + 1]);
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------------
 // Hauptfunktion
 // ---------------------------------------------------------------------
@@ -308,7 +322,7 @@ class Bed {
  * sets: mehrere Sätze (z. B. Original + Kopien, die noch übereinander liegen) – Teile werden je Satz gebildet,
  * sonst würde ein Loch aus Kopie 5 dem Teil aus Kopie 1 zugeordnet.
  */
-export function nestShapes(opts: NestOptions, only?: any[], sets?: any[][]): NestResult {
+export function nestShapes(opts: NestOptions, only?: any[], sets?: any[][], onRecord?: (r: NestRecord) => void): NestResult {
   const st = app();
   const selIds = new Set<string>(st.selectedShapeIds);
   const list = only || (selIds.size ? st.shapes.filter((s: any) => selIds.has(s.id)) : st.shapes);
@@ -352,6 +366,17 @@ export function nestShapes(opts: NestOptions, only?: any[], sets?: any[][]): Nes
   // Die Maske ist schon um den halben Abstand dicker → Rand entsprechend kleiner
   const lo = Math.max(0, Math.ceil((Math.max(0, opts.marginMm) * MM_TO_PIXEL - half) / cell));
   const hiX = grid.cols - lo, hiY = grid.rows - lo;
+  // Vergleich mit Rust (nestRust.ts): was die Platzsuche bekommt und was sie findet. Das Raster zeichnet nur das Fenster
+  const rec: NestRecord | null = onRecord || importInApp() ? {
+    cols: grid.cols, rows: grid.rows, lo, hiX, hiY, cell, tr, mx, my, cx: tr ? centerY : centerX, cy: tr ? centerX : centerY,
+    masks: [], obstacles: [], stock: null, outline: null, units: []
+  } : null;
+  const maskIds = new Map<object, number>();
+  const maskId = (m: Mask) => {
+    let id = maskIds.get(m.hint);
+    if (id === undefined) { id = maskIds.size; maskIds.set(m.hint, id); rec!.masks.push({ cols: m.cols, rows: m.rows, runs: m.runs, cells: m.cells }); }
+    return id;
+  };
 
   // Formen, die liegen bleiben, sind Hindernisse (die Umrandung selbst nicht – sie wird unten als „außen“ gesperrt)
   const moving = new Set(units.flatMap(u => u.members.map(s => s.id)));
@@ -363,6 +388,7 @@ export function nestShapes(opts: NestOptions, only?: any[], sets?: any[][]): Nes
     // liegt nicht genau auf dem Raster → auf beiden Nachbarzellen eintragen (lieber etwas zu viel Abstand)
     const gx = Math.floor(m.ox / cell), gy = Math.floor(m.oy / cell);
     for (const [ax, ay] of [[0, 0], [1, 0], [0, 1], [1, 1]]) { grid.mark(m, gx + ax, gy + ay); obst.mark(m, gx + ax, gy + ay); }
+    rec?.obstacles.push({ mask: maskId(m), x: gx, y: gy });
   }
 
   // Material-Platte: verbrauchte Fläche (Jobs, Kamera-Erkennung) und alles außerhalb der Platte meiden
@@ -379,6 +405,7 @@ export function nestShapes(opts: NestOptions, only?: any[], sets?: any[][]): Nes
     // Abstand wie bei der Material-Platte einhalten (die Teile sind schon um den halben Abstand dicker)
     const clear = stockClearance(units.flatMap(u => u.members)); // Werkzeug + Sicherheitsabstand
     const grow = Math.ceil((clear * MM_TO_PIXEL - half) / cell);
+    if (rec) rec.stock = { cells: runsOf(used), grow };
     if (grow > 0) used = dilate(used, grid.cols, grid.rows, grow);
     for (let i = 0; i < used.length; i++) if (used[i]) { grid.occ[i] = 1; obst.occ[i] = 1; }
     grid.rebuildAll(); obst.rebuildAll();
@@ -394,6 +421,7 @@ export function nestShapes(opts: NestOptions, only?: any[], sets?: any[][]): Nes
       if (!pointInPath(mx ? BW - px : px, my ? BH - py : py, outline)) out[r * grid.cols + c] = 1;
     }
     const grow = Math.ceil((Math.max(0, opts.marginMm) * MM_TO_PIXEL - half) / cell);
+    if (rec) rec.outline = { cells: runsOf(out), grow };
     if (grow > 0) out = dilate(out, grid.cols, grid.rows, grow);
     for (let i = 0; i < out.length; i++) if (out[i]) { grid.occ[i] = 1; obst.occ[i] = 1; }
     grid.rebuildAll(); obst.rebuildAll();
@@ -437,12 +465,15 @@ export function nestShapes(opts: NestOptions, only?: any[], sets?: any[][]): Nes
     }
     cache.set(key, { b, masks });
     return { u, cx, cy, masks, size: masks[0]?.m.cells || 0 };
-  }).sort((a, b) => b.size - a.size); // größte Teile zuerst
+  });
+  if (rec) rec.units = prepared.map(p => ({ size: p.size, masks: p.masks.map(({ a, m }) => ({ a, mask: maskId(m), ox: m.ox, oy: m.oy })) }));
+  const order = prepared.map((p, i) => ({ p, i })).sort((a, b) => b.p.size - a.p.size); // größte Teile zuerst
 
   const failedIds: string[] = [];
   let failed = 0;
   const done: { members: any[]; m: Mask; x: number; y: number }[] = [];
-  for (const p of prepared) {
+  const placedRec: unknown[] = [];
+  for (const { p, i: unitIndex } of order) {
     let best: { a: number; m: Mask; x: number; y: number } | null = null;
     for (const { a, m } of p.masks) {
       const pos = grid.find(m, lo, hiX, hiY);
@@ -451,10 +482,11 @@ export function nestShapes(opts: NestOptions, only?: any[], sets?: any[][]): Nes
       const top = pos.y + m.rows, bestTop = best ? best.y + best.m.rows : Infinity;
       if (top < bestTop || (best && top === bestTop && pos.x + m.cols < best.x + best.m.cols)) best = { a, m, ...pos };
     }
-    if (!best) { failed++; failedIds.push(...p.u.members.map(s => s.id)); continue; }
+    if (!best) { failed++; failedIds.push(...p.u.members.map(s => s.id)); placedRec.push({ unit: unitIndex, placed: false }); continue; }
     const { a, m, x, y } = best;
     if (a) p.u.members.forEach(s => rotateShape(s, p.cx, p.cy, a));
     const d = back(x * cell - m.ox, y * cell - m.oy);
+    placedRec.push({ unit: unitIndex, placed: true, a, x, y, dx: d.x, dy: d.y });
     p.u.members.forEach(s => translateShape(s, d.x, d.y));
     grid.mark(m, x, y);
     done.push({ members: p.u.members, m, x, y });
@@ -462,15 +494,23 @@ export function nestShapes(opts: NestOptions, only?: any[], sets?: any[][]): Nes
 
   // Startpunkt „Mitte“: fertigen Block mittig schieben – aber nur, wenn er dabei nirgends aneckt
   const cx = tr ? centerY : centerX, cy = tr ? centerX : centerY; // Achsen im gedachten Bett
+  let centre: unknown = null;
   if (done.length && (cx || cy)) {
     let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
     for (const q of done) { x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x + q.m.cols); y0 = Math.min(y0, q.y); y1 = Math.max(y1, q.y + q.m.rows); }
     const sx = cx ? Math.round((lo + hiX - x0 - x1) / 2) : 0;
     const sy = cy ? Math.round((lo + hiY - y0 - y1) / 2) : 0;
+    centre = { sx, sy, moved: false };
     if ((sx || sy) && !done.some(q => obst.hits(q.m, q.x + sx, q.y + sy))) {
       const d = back(sx * cell, sy * cell);
       done.forEach(q => q.members.forEach(s => translateShape(s, d.x, d.y)));
+      centre = { sx, sy, moved: true, dx: d.x, dy: d.y };
     }
+  }
+  if (rec) {
+    const result = { placed: placedRec, centre };
+    onRecord?.({ ...rec, result });
+    checkNest(rec, result);
   }
   return { placed: done.length, failed, total: units.length, failedIds };
 }

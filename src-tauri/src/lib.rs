@@ -103,6 +103,7 @@ mod jobresume;
 mod cameraoffset;
 mod jogrules;
 mod rules;
+mod nest;
 mod elfimg;
 mod flash;
 mod fonts;
@@ -2026,6 +2027,13 @@ fn rules_check(calls: Vec<Vec<serde_json::Value>>) -> Vec<serde_json::Value> {
     calls.iter().map(|c| rules::call(c)).collect()
 }
 
+/// VERSCHACHTELN (nest.rs): die Platzsuche auf den Rastern, die das Fenster gezeichnet hat (nestRust.ts). Nur Vergleich;
+/// benutzt wird, was das Fenster gefunden hat.
+#[tauri::command(async)]
+fn nest_check(job: nest::Job) -> serde_json::Value {
+    nest::run(&job)
+}
+
 /// FUGEN AUSLEGEN (seamsplit.rs): das Teil (mm), die Fugen, Fräser-Ø bzw. Schnittspalt, Art und Verschiebung der Kante wie
 /// beim Teilen im Fenster. Das Fenster vergleicht die Fugen und ihre Meldungen (splitJob.ts); erzeugt werden weiter seine Stücke.
 #[tauri::command(async)]
@@ -2454,6 +2462,7 @@ pub fn run() {
             camera_offset_check,
             jog_rules_check,
             rules_check,
+            nest_check,
             stock_mark_check,
             free_spot_check,
             lathe_generate,
