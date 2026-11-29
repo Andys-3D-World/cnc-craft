@@ -17,8 +17,8 @@ import { addDogbones, type BoneOptions, type BoneResult } from "./dogboneCore";
 export * from "./dogboneCore";
 import { toolForShape } from "../toolLibrary";
 import { t } from "../i18n/i18n";
-import { checkImport, importInApp } from "../importers/importRust";
-import { boneSummary } from "./editOpsRust";
+import { hasNull } from "../importers/importRust";
+import { dialogCalc } from "../dialogCalc";
 
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c] as string));
 
@@ -104,12 +104,17 @@ export function openDogboneDialog(log: (s: string) => void, done: () => void) {
       radius: n("bn-radius", radius), extra: n("bn-extra", DEF.extra), maxAngle: n("bn-angle", DEF.maxAngle), minEdge: n("bn-edge", DEF.minEdge)
     };
   };
-  let last: BoneResult | null = null, lastO: BoneOptions | null = null;
+  // in der App setzt Rust die Dogbones (editops.rs) und gibt die ganzen geänderten Formen zurück, sonst dogboneCore.ts.
+  // Felder der Formen aus der Zeichnung dürfen null sein – nur die neuen Punkte und Markierungen nicht
+  const calc = dialogCalc<BoneOptions, BoneResult>("dogbone_check", o => ({ src, o, full: true }), o => addDogbones(src, o), (r, o) => showResult(r, o),
+    { usable: r => !hasNull(r.marks) && r.shapes.every((s: any) => !Array.isArray(s.points) || !hasNull(s.points)) });
   const preview = () => {
     const o = read();
     (ov.querySelector("#bn-tside-row") as HTMLElement).style.display = o.kind === "tbone" ? "" : "none";
-    last = o.radius > 0 ? addDogbones(src, o) : null;
-    lastO = o;
+    if (o.radius > 0) calc.request(o);
+    else { calc.drop(); showResult(null, o); }
+  };
+  const showResult = (last: BoneResult | null, _o: BoneOptions) => {
     const box = ov.querySelector("#bn-svg") as HTMLElement;
     box.innerHTML = last ? previewSvg(last) : "";
     box.querySelector("svg")?.setAttribute("style", "width:100%;height:230px;");
@@ -120,15 +125,18 @@ export function openDogboneDialog(log: (s: string) => void, done: () => void) {
   };
   ov.querySelectorAll("input, select").forEach(i => { i.addEventListener("input", preview); i.addEventListener("change", preview); });
   preview();
-  const close = () => ov.remove();
+  const close = () => { calc.close(); ov.remove(); };
   ov.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") close(); if (e.key === "Enter") $("bn-ok").click(); });
   ov.addEventListener("mousedown", e => { if (e.target === ov) close(); });
   $("bn-cancel").onclick = close;
-  $("bn-ok").onclick = () => {
-    if (!last || $("bn-ok").disabled) return;
-    // Rust setzt dieselben Dogbones im Hintergrund noch einmal und vergleicht (editops.rs); übernommen wird dieses Ergebnis
-    if (importInApp() && lastO) checkImport("dogbone_check", { src: structuredClone(src), o: lastO }, structuredClone(boneSummary(last)));
-    const o = read();
+  let applying = false;
+  $("bn-ok").onclick = async () => {
+    if (applying || $("bn-ok").disabled || !(read().radius > 0)) return;
+    preview();
+    applying = true;
+    const got = await calc.settle().finally(() => { applying = false; });
+    if (!got || !ov.isConnected || !got.r.corners) return;
+    const last = got.r, o = got.o;
     try { localStorage.setItem(KEY, JSON.stringify({ kind: o.kind, tside: o.tside, extra: o.extra, maxAngle: o.maxAngle, minEdge: o.minEdge })); } catch { /* egal */ }
     close();
     const byId = new Map(last.shapes.map(s => [s.id, s]));

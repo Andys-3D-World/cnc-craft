@@ -17,8 +17,8 @@ import { Pt, Bounds, shapeToPaths, groupBounds } from "../shapeTransform";
 import { adjustThickness, guessThickness, type ThickOptions, type ThickResult, type MarkKind } from "./thicknessCore";
 export * from "./thicknessCore";
 import { t } from "../i18n/i18n";
-import { checkImport, importInApp } from "../importers/importRust";
-import { thickSummary } from "./editOpsRust";
+import { hasNull } from "../importers/importRust";
+import { dialogCalc } from "../dialogCalc";
 
 // =====================================================================
 // FENSTER
@@ -100,11 +100,18 @@ export function openThicknessDialog(log: (s: string) => void, done: () => void) 
       slots: $("th-slots").checked, tabs: $("th-tabs").checked, holes: $("th-holes").checked
     };
   };
-  let last: ThickResult | null = null, lastO: ThickOptions | null = null;
+  // in der App rechnet Rust (editops.rs) und gibt die ganzen geänderten Formen zurück, sonst thicknessCore.ts.
+  // Felder der Formen aus der Zeichnung dürfen null sein – nur die neuen Punkte und Markierungen nicht; guess bleibt aus dem Fenster
+  type Got = { result: ThickResult; guess: number | null };
+  const calc = dialogCalc<ThickOptions, Got>("thickness_check", o => ({ src, o, full: true }), o => ({ result: adjustThickness(src, o), guess }), (r, o) => showResult(r.result, o),
+    { usable: r => !hasNull(r.result.marks) && r.result.shapes.every((s: any) => !Array.isArray(s.points) || !hasNull(s.points)) });
+  const valid = (o: ThickOptions) => o.from > 0 && o.to > 0;
   const preview = () => {
     const o = read();
-    last = o.from > 0 && o.to > 0 ? adjustThickness(src, o) : null;
-    lastO = o;
+    if (valid(o)) calc.request(o);
+    else { calc.drop(); showResult(null, o); }
+  };
+  const showResult = (last: ThickResult | null, o: ThickOptions) => {
     const box = ov.querySelector("#th-svg") as HTMLElement;
     box.innerHTML = last ? previewSvg(last) : "";
     box.querySelector("svg")?.setAttribute("style", "width:100%;height:230px;");
@@ -119,20 +126,26 @@ export function openThicknessDialog(log: (s: string) => void, done: () => void) 
   const gb = ov.querySelector("#th-guess") as HTMLElement | null;
   if (gb) gb.onclick = () => { $("th-from").value = String(guess); preview(); };
   preview();
-  const close = () => ov.remove();
+  const close = () => { calc.close(); ov.remove(); };
   ov.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") close(); if (e.key === "Enter") $("th-ok").click(); });
   ov.addEventListener("mousedown", e => { if (e.target === ov) close(); });
   $("th-cancel").onclick = close;
-  $("th-ok").onclick = () => {
-    if (!last || $("th-ok").disabled) return;
-    // Rust rechnet dieselben Schlitze im Hintergrund noch einmal und vergleicht (editops.rs); übernommen wird dieses Ergebnis
-    if (importInApp() && lastO) checkImport("thickness_check", { src: structuredClone(src), o: lastO }, structuredClone({ result: thickSummary(last), guess }));
-    try { localStorage.setItem(KEY, JSON.stringify(read())); } catch { /* egal */ }
+  let applying = false;
+  $("th-ok").onclick = async () => {
+    if (applying || $("th-ok").disabled || !valid(read())) return;
+    preview();
+    applying = true;
+    const got = await calc.settle().finally(() => { applying = false; });
+    if (!got || !ov.isConnected) return;
+    const last = got.r.result, o = got.o;
+    const total = last.slots + last.tabs + last.holes;
+    if (!total && !(o.kerf > 0) && Math.abs(o.scale - 100) < 1e-9) return;
+    try { localStorage.setItem(KEY, JSON.stringify(o)); } catch { /* egal */ }
     close();
     const byId = new Map(last.shapes.map(s => [s.id, s]));
     st.shapes = st.shapes.map((s: any) => byId.get(s.id) || s);
     st.selectedShapeIds = last.shapes.map(s => s.id);
-    log(t("thick.done", { s: last.slots, t: last.tabs, h: last.holes, v: read().to }));
+    log(t("thick.done", { s: last.slots, t: last.tabs, h: last.holes, v: o.to }));
     done();
   };
   setTimeout(() => $("th-to").select(), 0);

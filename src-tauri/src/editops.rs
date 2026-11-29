@@ -262,9 +262,19 @@ fn cutter_inside(s: &Value, is_hole: bool, in_pocket: bool) -> bool {
 }
 
 /// Dogbones auf Kopien der Formen
-pub fn add_dogbones(src: &[Value], o: &BoneOptions) -> Value {
+/// Formen fürs Ergebnis: ganz (das Fenster übernimmt sie) oder nur die Zusammenfassung (Vergleich)
+fn shapes_out(shapes: &[Value], full: bool) -> Vec<Value> {
+    if full {
+        shapes.to_vec()
+    } else {
+        shapes.iter().map(shape_summary).collect()
+    }
+}
+
+/// Dogbones auf Kopien der Formen: full = die ganzen Formen (wie addDogbones im Fenster), sonst ihre Zusammenfassung
+pub fn add_dogbones(src: &[Value], o: &BoneOptions, full: bool) -> Value {
     let (shapes, res) = dogbone_shapes(src, o);
-    json!({ "shapes": shapes.iter().map(shape_summary).collect::<Vec<_>>(), "marks": res.marks.iter().map(|(c, r)| json!({ "c": { "x": c.x, "y": c.y }, "r": r })).collect::<Vec<_>>(),
+    json!({ "shapes": shapes_out(&shapes, full), "marks": res.marks.iter().map(|(c, r)| json!({ "c": { "x": c.x, "y": c.y }, "r": r })).collect::<Vec<_>>(),
         "corners": res.corners, "tight": res.tight })
 }
 
@@ -435,8 +445,8 @@ fn adjust_rect_hole(pts: &mut [Pt], w0: f64, w1: f64, tol: f64, res: &mut ThickC
     hit
 }
 
-/// Umrechnen auf Kopien der Formen
-pub fn adjust_thickness(src: &[Value], o: &ThickOptions) -> Value {
+/// Umrechnen auf Kopien der Formen: full = die ganzen Formen (wie adjustThickness im Fenster), sonst ihre Zusammenfassung
+pub fn adjust_thickness(src: &[Value], o: &ThickOptions, full: bool) -> Value {
     let mut shapes: Vec<Value> = src.to_vec();
     let mut res = ThickCount { slots: 0, tabs: 0, holes: 0, tight: 0 };
     let mut marks: Vec<Value> = vec![];
@@ -484,7 +494,7 @@ pub fn adjust_thickness(src: &[Value], o: &ThickOptions) -> Value {
         }
         set_points(&mut shapes[i], &pts);
     }
-    json!({ "shapes": shapes.iter().map(shape_summary).collect::<Vec<_>>(), "marks": marks, "slots": res.slots, "tabs": res.tabs, "holes": res.holes, "tight": res.tight })
+    json!({ "shapes": shapes_out(&shapes, full), "marks": marks, "slots": res.slots, "tabs": res.tabs, "holes": res.holes, "tight": res.tight })
 }
 
 /// Häufigste Breite schmaler U-Formen (1–12 mm) als Vorschlag für die gezeichnete Stärke
@@ -542,13 +552,20 @@ mod tests {
         for c in bones {
             let src: Vec<Value> = serde_json::from_value(c["src"].clone()).unwrap();
             let o: BoneOptions = serde_json::from_value(c["o"].clone()).unwrap();
-            assert_eq!(exact_diff(&add_dogbones(&src, &o), &c["want"], ""), None, "{}", c["name"]);
+            assert_eq!(exact_diff(&add_dogbones(&src, &o, false), &c["want"], ""), None, "{}", c["name"]);
+            // die ganzen Formen (die übernimmt das Fenster in der App): jedes Feld gleich
+            let full = add_dogbones(&src, &o, true);
+            assert_eq!(exact_diff(&full, &c["full"], ""), None, "{} (whole shapes)", c["name"]);
+            assert_eq!(crate::ornament::same_keys(&full, &c["full"], ""), None, "{} (fields)", c["name"]);
         }
         let thick = all["thick"].as_array().unwrap();
         for c in thick {
             let src: Vec<Value> = serde_json::from_value(c["src"].clone()).unwrap();
             let o: ThickOptions = serde_json::from_value(c["o"].clone()).unwrap();
-            assert_eq!(exact_diff(&adjust_thickness(&src, &o), &c["want"], ""), None, "{}", c["name"]);
+            assert_eq!(exact_diff(&adjust_thickness(&src, &o, false), &c["want"], ""), None, "{}", c["name"]);
+            let full = adjust_thickness(&src, &o, true);
+            assert_eq!(exact_diff(&full, &c["full"], ""), None, "{} (whole shapes)", c["name"]);
+            assert_eq!(crate::ornament::same_keys(&full, &c["full"], ""), None, "{} (fields)", c["name"]);
             assert_eq!(exact_diff(&json!(guess_thickness(&src)), &c["guess"], ""), None, "guess {}", c["name"]);
         }
         assert!(bones.len() >= 15 && thick.len() >= 15);

@@ -107,6 +107,20 @@ test("dialog in Rust: when Rust fails or a number is missing, the window calcula
   assert.deepEqual((await d.settle())?.r, { v: 50, by: "ts" });
 });
 
+test("dialog in Rust: usable decides which nulls are allowed (fields of drawn shapes may be null)", async () => {
+  handler = async () => ({ v: 1, by: "rust", shape: { layer: null } });
+  type R = { v: number; by: string; shape?: { layer: string | null } };
+  const strict = dialogCalc<O, R>("x_check", o => ({ o }), tsCalc, () => {});
+  strict.request({ n: 2 });
+  assert.equal((await strict.settle())?.r.by, "ts", "without usable any null means: the window calculates");
+  const loose = dialogCalc<O, R>("x_check", o => ({ o }), tsCalc, () => {}, { usable: r => typeof r.v === "number" });
+  loose.request({ n: 2 });
+  assert.equal((await loose.settle())?.r.by, "rust");
+  handler = async () => ({ v: null, by: "rust" });
+  loose.request({ n: 3 });
+  assert.equal((await loose.settle())?.r.by, "ts", "usable says no: the window calculates");
+});
+
 test("dialog in Rust: a calculation that throws leaves nothing to insert, the next change works again", async () => {
   handler = async (_cmd, args) => { if (args.o.n < 0) throw new Error("bad"); return { v: args.o.n, by: "rust" }; };
   const bad = (o: O) => { if (o.n < 0) throw new Error("bad in the window too"); return { v: o.n, by: "ts" }; };

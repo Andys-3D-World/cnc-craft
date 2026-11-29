@@ -24,7 +24,8 @@ export interface DialogCalc<O, R> {
   close(): void;
 }
 
-export function dialogCalc<O, R>(cmdOf: string | ((o: O) => string), args: (o: O) => Record<string, unknown>, ts: (o: O) => R, show: (r: R, o: O) => void): DialogCalc<O, R> {
+export function dialogCalc<O, R>(cmdOf: string | ((o: O) => string), args: (o: O) => Record<string, unknown>, ts: (o: O) => R, show: (r: R, o: O) => void,
+  opts: { usable?: (r: R) => boolean } = {}): DialogCalc<O, R> {
   let inRust = importInApp();
   const dev = !!(import.meta as any).env?.DEV;
   let told = false, closed = false;
@@ -44,7 +45,8 @@ export function dialogCalc<O, R>(cmdOf: string | ((o: O) => string), args: (o: O
     if (isErr(r)) return ts(o);
     // gar keine Antwort (null): bei manchen Befehlen gewollt („passt nicht“) – das Fenster sagt, was es heißt
     if (r === null) return ts(o);
-    if (hasNull(r)) { console.warn(`${cmd}: a number is missing in Rust's answer, the window calculates this one`); return ts(o); }
+    // usable ersetzt die Suche nach null, wo null gewollt sein kann (z. B. Felder der Formen aus der Zeichnung)
+    if (opts.usable ? !opts.usable(r) : hasNull(r)) { console.warn(`${cmd}: a number is missing in Rust's answer, the window calculates this one`); return ts(o); }
     // beim Entwickeln einmal je Dialog im Terminal: ab jetzt rechnet Rust
     if (dev && !told) { told = true; void invoke("dev_log", { text: `${cmd}: calculated in Rust, the TypeScript did not run` }).catch(() => {}); }
     return r;

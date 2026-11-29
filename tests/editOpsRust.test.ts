@@ -24,11 +24,12 @@ const panel = (w = 3) => poly([[0, 0], [100, 0], [100, 20], [100 + 6, 20], [100 
   [80 + w, 60], [80 + w, 52], [80, 52], [80, 60], [50 + w, 60], [50 + w, 52], [50, 52], [50, 60], [20 + w, 60], [20 + w, 52], [20, 52], [20, 60], [0, 60]]);
 
 test("dogbones and thickness: pinned result for Rust (editops-cases.json.gz)", () => {
-  const bones: { name: string; src: unknown[]; o: BoneOptions; want: unknown }[] = [];
+  const bones: { name: string; src: unknown[]; o: BoneOptions; want: unknown; full: unknown }[] = [];
   const addB = (name: string, src: any[], more: Partial<BoneOptions> = {}) => {
     const o: BoneOptions = { kind: "dogbone", tside: "long", radius: 1.5, extra: 0.05, maxAngle: 100, minEdge: 0.5, ...more };
     const s = JSON.parse(JSON.stringify(src));
-    bones.push({ name, src: s, o, want: JSON.parse(JSON.stringify(boneSummary(addDogbones(s, o)))) });
+    // full: the whole shapes afterwards – in the app the dialog takes them from Rust, so every field must be the same
+    bones.push({ name, src: s, o, want: JSON.parse(JSON.stringify(boneSummary(addDogbones(s, o)))), full: JSON.parse(JSON.stringify(addDogbones(s, o))) });
   };
   const box = () => [panel(), rect(10, 10, 20, 15, "inside"), rect(40, 10, 30, 30, "pocket"), rect(50, 20, 8, 8, "outside"), circle(85, 15, 5, "inside")];
   addB("panel with holes", box());
@@ -56,12 +57,24 @@ test("dogbones and thickness: pinned result for Rust (editops-cases.json.gz)", (
   addB("narrow slot hole", [plate(), poly([[10, 10], [20, 10], [20, 14.15], [10, 14.15]], "inside")]);
   addB("inside-mode island in a pocket", [plate(), poly([[0, 0], [100, 0], [100, 60], [0, 60]], "pocket"), poly([[30, 20], [60, 20], [60, 40], [30, 40]], "inside")]);
   addB("nearly double points", [poly([[0, 0], [30, 0], [30.007, 0], [30.007, 20], [15, 20.007], [0, 20]], "inside")]);
-  const thick: { name: string; src: unknown[]; o: ThickOptions; want: unknown; guess: unknown }[] = [];
+  // shapes as they come from the app (more fields, curves, other kinds): the whole shapes must stay the same field for field
+  const appShapes = () => [
+    poly([[0, 0], [90, 0], [90, 50], [0, 50]], "outside", true, { laserLayerId: "L2", toolId: "t3", groupId: "g-1", millingDepth: -6, cutDir: "cw", gen: { kind: "box", run: 3, o: { w: 90 } }, source: "Box" }),
+    { ...rect(10, 10, 20, 12, "inside"), rotation: 30, toolId: "t1", plasmaCutId: "pc1", tabs: { count: 2, w: 3 } },
+    poly([[50, 10], [80, 10], [80, 40], [50, 40]], "pocket", true, { bez: [{ x: 50 * PX, y: 10 * PX, ho: { x: 60 * PX, y: 10 * PX } }, { x: 80 * PX, y: 40 * PX, hi: { x: 80 * PX, y: 30 * PX }, smooth: true }],
+      textPath: { pts: [{ x: 50 * PX, y: 10 * PX }, { x: 80 * PX, y: 40 * PX }], text: "Hi" }, laserOverride: { power: 40, speed: 900 } }),
+    { id: "a" + ++n, type: "arc", x: 5 * PX, y: 45 * PX, w: 20 * PX, h: 0, midX: 15 * PX, midY: 48 * PX, millingMode: "on-line" },
+    { id: "l" + ++n, type: "line", x: 60 * PX, y: 45 * PX, w: 25 * PX, h: 2 * PX, millingMode: "on-line", laserLayerId: "L1" },
+    circle(85, 5, 2, "inside"),
+  ];
+  addB("shapes from the app", appShapes());
+  addB("shapes from the app, T-bones", appShapes(), { kind: "tbone", tside: "short", radius: 2 });
+  const thick: { name: string; src: unknown[]; o: ThickOptions; want: unknown; full: unknown; guess: unknown }[] = [];
   const addT = (name: string, src: any[], more: Partial<ThickOptions> = {}) => {
     const o: ThickOptions = { from: 3, to: 3.6, tol: 0.25, slots: true, tabs: true, holes: true, scale: 100, kerf: 0, ...more };
     const s = JSON.parse(JSON.stringify(src));
     const guess = guessThickness(s);
-    thick.push({ name, src: s, o, want: JSON.parse(JSON.stringify(thickSummary(adjustThickness(s, o)))), guess });
+    thick.push({ name, src: s, o, want: JSON.parse(JSON.stringify(thickSummary(adjustThickness(s, o)))), full: JSON.parse(JSON.stringify(adjustThickness(s, o))), guess });
   };
   const model = () => [panel(), rect(30, 20, 3, 20, "inside"), rect(60, 20, 20, 3, "inside"), rect(10, 30, 5, 5, "inside"), circle(90, 10, 4, "inside")];
   addT("3 to 3.6", model());
@@ -97,6 +110,9 @@ test("dogbones and thickness: pinned result for Rust (editops-cases.json.gz)", (
   const nearCorner = (room: number) => [poly([[0, 0], [60, 0], [60, 30], [60 - room, 30], [60 - room, 22], [57 - room, 22], [57 - room, 30], [0, 30]])];
   addT("room 0.32 mm by the corner", nearCorner(0.32));
   addT("room 0.4 mm by the corner", nearCorner(0.4));
+  addT("shapes from the app, scaled", appShapes(), { scale: 120 });
+  addT("shapes from the app, scaled down with kerf", appShapes(), { scale: 85, kerf: 0.1, to: 2.5 });
+  addT("shapes from the app", appShapes(), { from: 12, to: 14, tol: 0.5 });
   const out = JSON.stringify({ bones, thick }) + "\n";
   if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(out, { level: 9 }));
   assert.equal(gunzipSync(readFileSync(file)).toString(), out, "fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change");

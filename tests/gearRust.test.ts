@@ -1,5 +1,6 @@
-// Gear generator: TypeScript (src/gear.ts, src/drives.ts, put together like `build` in src/editor/gearGen.ts) and Rust
-// (src-tauri/src/geargen.rs) must give the same parts – area and place – and the same smallest tooth gap: spur gears
+// Gear generator: TypeScript (gearFacts in src/gearFacts.ts, from src/gear.ts and src/drives.ts) and Rust
+// (build in src-tauri/src/geargen.rs) must give the same numbers – parts (area and place), smallest tooth gap and every
+// size, key, warning and flag the window turns into its texts (in the app the dialog takes them from Rust): spur gears
 // with every bore (round, key after DIN 6885 or own sizes, D shaft), lightening holes, profile shift, pointed teeth and a
 // mating gear; racks with pinion; belt pulleys in four profiles with flanges; chain sprockets for ten chains.
 // Pinned in fixtures/gear-cases.json.gz.
@@ -8,59 +9,20 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
-import type { MultiPolygon } from "polygon-clipping";
-import { gear, boreArea, circle, type GearOptions, type XY } from "../src/gear.ts";
-import { rackOutline, rackPinion, pulleyOD, pulleyArea, sprocketDims, sprocketArea, finishWheel, BELTS, CHAINS, BELT_PROFILES, type BeltProfile } from "../src/drives.ts";
+import { CHAINS, BELT_PROFILES, BELTS, pulleyOD, sprocketDims, type BeltProfile } from "../src/drives.ts";
+import { gearFacts, type GearGenOptions } from "../src/gearFacts.ts";
 
 const file = new URL("./fixtures/gear-cases.json.gz", import.meta.url);
-type Kind = "spur" | "rack" | "pulley" | "sprocket";
-interface Opts extends GearOptions { kind: Kind; rackBack: number; belt: BeltProfile; flanges: boolean; chain: string }
+type Opts = GearGenOptions;
 const DEF: Opts = { kind: "spur", teeth: 20, module: 2, pressureAngle: 20, backlash: 0.1, shift: 0, bore: "round", boreD: 8,
   keyAuto: true, keyW: 3, keyDepth: 1.4, flat: 4.5, holes: 0, pair: false, teeth2: 40, rackBack: 6, belt: "gt2", flanges: false, chain: "08B" };
-
-/** the geometry of build() in gearGen.ts (without the texts): what the window compares with Rust on placing */
-function parts(o: Opts): { parts: { area: MultiPolygon; at: XY }[]; minGap: number } {
-  if (o.kind === "spur") {
-    const r = gear(o);
-    return { parts: r.gears.map((g, i) => ({ area: g.area, at: r.mesh[i] })), minGap: Math.min(...r.gears.map(g => g.rootGap)) };
-  }
-  const { area: bore, reach } = boreArea(o);
-  const z = Math.max(o.kind === "pulley" ? 8 : 6, Math.round(o.teeth));
-  if (o.kind === "rack") {
-    const ro = { module: o.module, pressureAngle: o.pressureAngle, backlash: o.backlash, teeth: z, back: o.rackBack };
-    const r = rackOutline(ro);
-    const ps: { area: MultiPolygon; at: XY }[] = [{ area: [[r.pts]], at: [0, 0] }];
-    let minGap = r.rootGap;
-    if (o.pair && o.teeth2 >= 6) {
-      const z2 = Math.round(o.teeth2), pin = rackPinion(ro, z2);
-      const w = finishWheel([[pin.pts]], bore, reach, o.module * z2 / 2 - 1.25 * o.module, o.holes, o.module);
-      ps.push({ area: w.area, at: pin.at });
-      minGap = Math.min(minGap, gear({ ...DEF, teeth: z2, module: o.module, pair: false, bore: "none", holes: 0 }).gears[0].rootGap);
-    }
-    return { parts: ps, minGap };
-  }
-  if (o.kind === "pulley") {
-    const b = BELTS[o.belt], od = pulleyOD(o.belt, z), rim = od / 2 - b.depth;
-    const w = finishWheel(pulleyArea(o.belt, z), bore, reach, rim, o.holes, 1);
-    const ps: { area: MultiPolygon; at: XY }[] = [{ area: w.area, at: [0, 0] }];
-    if (o.flanges) for (let i = 0; i < 2; i++) {
-      const disc: MultiPolygon = [[circle(0, 0, od / 2 + 2)]];
-      ps.push({ area: finishWheel(disc, bore, reach, 0, 0, 1).area, at: [od + 8 + i * (od + 8), 0] });
-    }
-    return { parts: ps, minGap: 2 * b.wBot };
-  }
-  const ch = CHAINS.find(c => c.id === o.chain) ?? CHAINS[0];
-  const d = sprocketDims(ch.p, ch.d1, z);
-  const w = finishWheel(sprocketArea(ch.p, ch.d1, z), bore, reach, d.df / 2, o.holes, ch.p / 4);
-  return { parts: [{ area: w.area, at: [0, 0] }], minGap: 2 * d.ri };
-}
 
 test("gear generator: pinned result for Rust (gear-cases.json.gz)", () => {
   const cases: { name: string; o: Opts; want: unknown }[] = [];
   const add = (name: string, more: Partial<Opts>) => {
     const o = { ...DEF, ...more };
     let want: unknown;
-    try { want = JSON.parse(JSON.stringify(parts(o))); } catch (e) { want = { err: e instanceof TypeError ? "TypeError" : String((e as Error).message) }; }
+    try { want = JSON.parse(JSON.stringify(gearFacts(o))); } catch (e) { want = { err: e instanceof TypeError ? "TypeError" : String((e as Error).message) }; }
     cases.push({ name, o, want });
   };
   add("default spur", {});
@@ -94,7 +56,38 @@ test("gear generator: pinned result for Rust (gear-cases.json.gz)", () => {
   add("sprocket big with holes", { kind: "sprocket", chain: "08B", teeth: 36, holes: 6, boreD: 15, bore: "key" });
   add("sprocket unknown chain", { kind: "sprocket", chain: "99X", teeth: 9 });
   add("sprocket D shaft", { kind: "sprocket", chain: "06B", teeth: 11, bore: "dflat", boreD: 6, flat: 5 });
+  // what the texts are made of: key info, bore too close, no room for holes, small pinion
+  add("spur pair with key", { pair: true, teeth2: 25, bore: "key", boreD: 12 });
+  add("spur key own sizes no DIN", { bore: "key", keyAuto: true, boreD: 300, teeth: 200, module: 2 });
+  add("rack pinion bore too close", { kind: "rack", teeth: 8, pair: true, teeth2: 9, bore: "round", boreD: 14 });
+  add("rack pinion no room for holes", { kind: "rack", teeth: 8, pair: true, teeth2: 10, holes: 6, boreD: 6 });
+  add("rack pinion key outside DIN", { kind: "rack", teeth: 8, pair: true, teeth2: 20, bore: "key", boreD: 200 });
+  add("pulley bore too close", { kind: "pulley", belt: "gt2", teeth: 12, bore: "round", boreD: 7 });
+  add("pulley key and holes", { kind: "pulley", belt: "htd3m", teeth: 60, bore: "key", boreD: 10, holes: 4 });
+  add("pulley holes no room", { kind: "pulley", belt: "gt2", teeth: 16, holes: 5, boreD: 5 });
+  add("sprocket bore too close", { kind: "sprocket", chain: "08B", teeth: 9, bore: "round", boreD: 30 });
+  add("sprocket holes no room", { kind: "sprocket", chain: "06B", teeth: 10, holes: 6 });
+  add("sprocket key", { kind: "sprocket", chain: "10B", teeth: 21, bore: "key", boreD: 20 });
+  // limit cases (from fault checks): the bore just inside the 1 mm margin, no bore on a tiny pinion, exactly 3 holes
+  // without room, a pinion big enough for holes
+  add("rack pinion bore just too close", { kind: "rack", teeth: 8, pair: true, teeth2: 10, bore: "round", boreD: 14 });
+  add("rack pinion bore just fine", { kind: "rack", teeth: 8, pair: true, teeth2: 10, bore: "round", boreD: 12.9 });
+  add("tiny rack pinion without bore", { kind: "rack", teeth: 8, pair: true, teeth2: 6, module: 0.5, bore: "none" });
+  const pulleyRim = (belt: BeltProfile, z: number) => pulleyOD(belt, z) / 2 - BELTS[belt].depth;
+  add("pulley bore just too close", { kind: "pulley", belt: "gt2", teeth: 30, bore: "round", boreD: 2 * (pulleyRim("gt2", 30) - 0.5) });
+  add("pulley bore just fine", { kind: "pulley", belt: "gt2", teeth: 30, bore: "round", boreD: 2 * (pulleyRim("gt2", 30) - 1.2) });
+  const ch = CHAINS.find(c => c.id === "08B")!;
+  add("sprocket bore just too close", { kind: "sprocket", chain: "08B", teeth: 15, bore: "round", boreD: sprocketDims(ch.p, ch.d1, 15).df - 1 });
+  add("sprocket three holes no room", { kind: "sprocket", chain: "06B", teeth: 9, holes: 3 });
+  add("pulley three holes no room", { kind: "pulley", belt: "gt2", teeth: 14, holes: 3 });
+  add("rack big pinion with holes", { kind: "rack", teeth: 20, pair: true, teeth2: 40, holes: 5, boreD: 8 });
   assert.ok(cases.length >= 40 && cases.some(c => (c.want as { err?: string }).err));
+  // every flag and every kind of number is covered at least once
+  const has = (f: (w: any) => boolean) => cases.some(c => !(c.want as any).err && f(c.want));
+  for (const [what, f] of [["key", (w: any) => !!w.key], ["bore too close", (w: any) => w.boreTooClose], ["holes missing", (w: any) => w.holesMissing],
+    ["spur pair", (w: any) => w.spur?.dims.length === 2], ["spur warnings", (w: any) => w.spur?.warnings.length > 0], ["rack without pinion", (w: any) => w.rack && !w.rack.pinion],
+    ["pinion under 17", (w: any) => w.rack?.pinion?.z < 17], ["bore just inside the margin", (w: any) => w.boreTooClose && w.pulley], ["pulley", (w: any) => !!w.pulley], ["sprocket", (w: any) => !!w.sprocket]] as const)
+    assert.ok(has(f), what);
   const text = JSON.stringify(cases) + "\n";
   if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(text, { level: 9 }));
   assert.equal(gunzipSync(readFileSync(file)).toString(), text, "fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change");

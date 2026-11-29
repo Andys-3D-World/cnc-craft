@@ -1665,7 +1665,8 @@ fn lathe_sim_check(job: lathesim::Job) -> serde_json::Value {
 }
 
 /// ZAHNRAD-GENERATOR (geargen.rs): Stirnrad, Zahnstange, Riemenscheibe, Kettenrad aus den Einstellungen des Fensters.
-/// Das Fenster vergleicht Teile und kleinste Zahnlücke beim Einfügen (gearGen.ts); eingefügt wird weiter sein Ergebnis.
+/// Antwort: alle Zahlen eines Laufs wie gearFacts.ts (Teile, kleinste Zahnlücke, Maße, Nut, Hinweise, Merker); der Dialog
+/// zeigt und fügt sie ein und macht daraus die Texte (gearGen.ts, dialogCalc.ts). { err } = gescheitert.
 #[tauri::command(async)]
 fn gear_check(o: geargen::Opts) -> Result<serde_json::Value, String> {
     std::thread::Builder::new()
@@ -1838,17 +1839,17 @@ fn free_spot_check(job: stockgrid::SpotJob) -> serde_json::Value {
     stockgrid::spot(&job)
 }
 
-/// DOGBONES (editops.rs): dieselben Formen und Einstellungen wie im Fenster. Das Fenster vergleicht Pfade, Kreise und
-/// Zählungen (editor/dogbone.ts); übernommen wird weiter sein Ergebnis.
+/// DOGBONES (editops.rs): dieselben Formen und Einstellungen wie im Fenster. full = die ganzen geänderten Formen (der
+/// Dialog zeigt und übernimmt sie, editor/dogbone.ts); sonst je Form nur Pfade und Kennung (für Vergleiche).
 #[tauri::command(async)]
-fn dogbone_check(src: Vec<serde_json::Value>, o: editops::BoneOptions) -> serde_json::Value {
-    editops::add_dogbones(&src, &o)
+fn dogbone_check(src: Vec<serde_json::Value>, o: editops::BoneOptions, full: Option<bool>) -> serde_json::Value {
+    editops::add_dogbones(&src, &o, full.unwrap_or(false))
 }
 
 /// MATERIALSTÄRKE ANPASSEN (editops.rs): wie dogbone_check, dazu der Vorschlag für die gezeichnete Stärke
 #[tauri::command(async)]
-fn thickness_check(src: Vec<serde_json::Value>, o: editops::ThickOptions) -> serde_json::Value {
-    serde_json::json!({ "result": editops::adjust_thickness(&src, &o), "guess": editops::guess_thickness(&src) })
+fn thickness_check(src: Vec<serde_json::Value>, o: editops::ThickOptions, full: Option<bool>) -> serde_json::Value {
+    serde_json::json!({ "result": editops::adjust_thickness(&src, &o, full.unwrap_or(false)), "guess": editops::guess_thickness(&src) })
 }
 
 /// PFAD-WERKZEUGE (pathops.rs): Doppelte entfernen, Vereinfachen, Perforieren, Verteilen auf einer Strecke, Verbinden,

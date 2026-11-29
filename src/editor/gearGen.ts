@@ -16,14 +16,14 @@ import { getLayers } from "../laserLayers";
 import { getMachineMode } from "../machineMode";
 import { toolForShape } from "../toolLibrary";
 import { t } from "../i18n/i18n";
-import { checkImport, importInApp } from "../importers/importRust";
-import { gear, keyFor, boreArea, circle, BORE_KINDS, type GearOptions, type BoreKind, type XY } from "../gear";
-import { rackOutline, rackPinion, pulleyOD, pulleyArea, sprocketDims, sprocketArea, finishWheel, BELTS, BELT_PROFILES, CHAINS,
-  type BeltProfile } from "../drives";
+import { dialogCalc } from "../dialogCalc";
+import { gearFacts, type GearFacts, type GearGenOptions, type GearKind } from "../gearFacts";
+import { keyFor, BORE_KINDS, type BoreKind, type XY } from "../gear";
+import { BELTS, BELT_PROFILES, CHAINS, type BeltProfile } from "../drives";
 
-type Kind = "spur" | "rack" | "pulley" | "sprocket";
+type Kind = GearKind;
 const KINDS: Kind[] = ["spur", "rack", "pulley", "sprocket"];
-interface Opts extends GearOptions { kind: Kind; rackBack: number; belt: BeltProfile; flanges: boolean; chain: string }
+type Opts = GearGenOptions;
 
 const KEY = "cnc_craft_gear";
 const DEF: Opts = { kind: "spur", teeth: 20, module: 2, pressureAngle: 20, backlash: 0.1, shift: 0, bore: "round", boreD: 8,
@@ -56,73 +56,47 @@ const bbox = (m: MultiPolygon, at: XY = [0, 0]) => {
   return { x0, y0, x1, y1 };
 };
 
-function build(o: Opts): Built {
+/** Texte zu den Zahlen eines Laufs (Info, Hinweise, Teilenamen) – die Zahlen rechnet gearFacts bzw. in der App Rust */
+function withTexts(o: Opts, fx: GearFacts): Built {
   const din = o.bore === "key" && o.keyAuto ? keyFor(o.boreD) : null;
-  const info: string[] = [], warn: string[] = [];
-  if (o.kind === "spur") {
-    const r = gear(o);
-    const g1 = r.gears[0].dims;
+  const info: string[] = [], warn: string[] = [], labels: string[] = [];
+  const keyInfo = () => { if (fx.key) info.push(t("gear.keyInfo", { b: f(fx.key.b), t2: f(fx.key.t2) }) + (din ? " " + t("gear.keyNote", { h: f(din.h) }) : "")); };
+  /** Nut, Bohrung zu nah am Fuß, keine Erleichterungslöcher – bei Ritzel, Riemenscheibe und Kettenrad */
+  const wheelNotes = () => { keyInfo(); if (fx.boreTooClose) warn.push(t("gear.warnBore")); if (fx.holesMissing) warn.push(t("gear.warnHoles")); };
+  if (fx.spur) {
+    const s = fx.spur, g1 = s.dims[0];
     info.push(t("gear.info", { d: f(g1.d), da: f(g1.da), df: f(g1.df), p: f(g1.p) }));
-    if (r.gears[1]) { const g2 = r.gears[1].dims; info.push(t("gear.info2", { z: g2.z, d: f(g2.d), a: f(r.centerDist), i: f(g2.z / g1.z, 3) })); }
-    if (r.key) info.push(t("gear.keyInfo", { b: f(r.key.b), t2: f(r.key.t2) }) + (din ? " " + t("gear.keyNote", { h: f(din.h) }) : ""));
-    warn.push(...r.warnings.map(w => t(w, { x: f(Math.max(0, r.undercutX), 2) })));
-    return { parts: r.gears.map((g, i) => ({ area: g.area, at: r.mesh[i], label: `z${g.dims.z} m${f(g.dims.m)}` })), info, warn,
-      minGap: Math.min(...r.gears.map(g => g.rootGap)), din };
-  }
-  const { area: bore, reach, key } = boreArea(o);
-  const keyInfo = () => { if (key) info.push(t("gear.keyInfo", { b: f(key.b), t2: f(key.t2) }) + (din ? " " + t("gear.keyNote", { h: f(din.h) }) : "")); };
-  const boreWarn = (rim: number) => { if (reach > 0 && reach > rim - 1) warn.push(t("gear.warnBore")); };
-  if (o.bore === "key" && o.keyAuto && !din) warn.push(t("gear.warnNoDin"));
-  const z = Math.max(o.kind === "pulley" ? 8 : 6, Math.round(o.teeth));
-  if (o.kind === "rack") {
-    const ro = { module: o.module, pressureAngle: o.pressureAngle, backlash: o.backlash, teeth: z, back: o.rackBack };
-    const r = rackOutline(ro);
-    const parts: Part[] = [{ area: [[r.pts]], at: [0, 0], label: `rack m${f(o.module)}` }];
-    info.push(t("gear.rackInfo", { l: f(r.length, 1), h: f(r.height, 1), p: f(Math.PI * o.module) }));
-    let minGap = r.rootGap;
-    if (o.pair && o.teeth2 >= 6) {
-      const z2 = Math.round(o.teeth2), pin = rackPinion(ro, z2);
-      const w = finishWheel([[pin.pts]], bore, reach, o.module * z2 / 2 - 1.25 * o.module, o.holes, o.module);
-      parts.push({ area: w.area, at: pin.at, label: `z${z2} m${f(o.module)}` });
-      info.push(t("gear.pinionInfo", { z: z2, d: f(o.module * z2), h: f(pin.at[1]) }));
-      keyInfo(); boreWarn(o.module * z2 / 2 - 1.25 * o.module);
-      if (Math.round(o.holes) >= 3 && !w.holes) warn.push(t("gear.warnHoles"));
-      if (z2 < 17) warn.push(t("gear.warnUndercutPinion"));
-      minGap = Math.min(minGap, gearRootGapGuess(o.module, z2));
-    }
-    return { parts, info, warn, minGap, din };
-  }
-  if (o.kind === "pulley") {
-    const b = BELTS[o.belt], od = pulleyOD(o.belt, z), rim = od / 2 - b.depth;
-    const w = finishWheel(pulleyArea(o.belt, z), bore, reach, rim, o.holes, 1);
-    const parts: Part[] = [{ area: w.area, at: [0, 0], label: `${t("gear.belt." + o.belt)} z${z}` }];
-    info.push(t("gear.pulleyInfo", { od: f(od), d: f(z * b.pitch / Math.PI), p: f(b.pitch) }));
-    if (o.flanges) {
-      // zwei Bordscheiben (2 mm über den Rillen), gleiche Bohrung, ohne Löcher
-      for (let i = 0; i < 2; i++) {
-        const disc: MultiPolygon = [[circle(0, 0, od / 2 + 2)]];
-        parts.push({ area: finishWheel(disc, bore, reach, 0, 0, 1).area, at: [od + 8 + i * (od + 8), 0], label: t("gear.flange") });
+    if (s.dims[1]) { const g2 = s.dims[1]; info.push(t("gear.info2", { z: g2.z, d: f(g2.d), a: f(s.centerDist), i: f(g2.z / g1.z, 3) })); }
+    keyInfo();
+    warn.push(...s.warnings.map(w => t(w, { x: f(Math.max(0, s.undercutX), 2) })));
+    labels.push(...s.dims.map(g => `z${g.z} m${f(g.m)}`));
+  } else {
+    if (o.bore === "key" && o.keyAuto && !din) warn.push(t("gear.warnNoDin"));
+    if (fx.rack) {
+      info.push(t("gear.rackInfo", { l: f(fx.rack.length, 1), h: f(fx.rack.height, 1), p: f(Math.PI * o.module) }));
+      labels.push(`rack m${f(o.module)}`);
+      const pin = fx.rack.pinion;
+      if (pin) {
+        labels.push(`z${pin.z} m${f(o.module)}`);
+        info.push(t("gear.pinionInfo", { z: pin.z, d: f(o.module * pin.z), h: f(pin.h) }));
+        wheelNotes();
+        if (pin.z < 17) warn.push(t("gear.warnUndercutPinion"));
       }
-      info.push(t("gear.flangeInfo", { d: f(od + 4) }));
+    } else if (fx.pulley) {
+      const p = fx.pulley;
+      labels.push(`${t("gear.belt." + o.belt)} z${p.z}`);
+      info.push(t("gear.pulleyInfo", { od: f(p.od), d: f(p.d), p: f(BELTS[o.belt].pitch) }));
+      if (o.flanges) { labels.push(t("gear.flange"), t("gear.flange")); info.push(t("gear.flangeInfo", { d: f(p.od + 4) })); }
+      wheelNotes();
+      info.push(t("gear.pulleyNote"));
+    } else if (fx.sprocket) {
+      const ch = CHAINS.find(c => c.id === o.chain) ?? CHAINS[0], sp = fx.sprocket;
+      labels.push(`${ch.id} z${sp.z}`);
+      info.push(t("gear.sprocketInfo", { d: f(sp.D), da: f(sp.da), df: f(sp.df), p: f(ch.p, 3), d1: f(ch.d1) }));
+      wheelNotes();
     }
-    keyInfo(); boreWarn(rim);
-    if (Math.round(o.holes) >= 3 && !w.holes) warn.push(t("gear.warnHoles"));
-    info.push(t("gear.pulleyNote"));
-    return { parts, info, warn, minGap: 2 * b.wBot, din };
   }
-  // Kettenrad
-  const ch = CHAINS.find(c => c.id === o.chain) ?? CHAINS[0];
-  const d = sprocketDims(ch.p, ch.d1, z);
-  const w = finishWheel(sprocketArea(ch.p, ch.d1, z), bore, reach, d.df / 2, o.holes, ch.p / 4);
-  info.push(t("gear.sprocketInfo", { d: f(d.D), da: f(d.da), df: f(d.df), p: f(ch.p, 3), d1: f(ch.d1) }));
-  keyInfo(); boreWarn(d.df / 2);
-  if (Math.round(o.holes) >= 3 && !w.holes) warn.push(t("gear.warnHoles"));
-  return { parts: [{ area: w.area, at: [0, 0], label: `${ch.id} z${z}` }], info, warn, minGap: 2 * d.ri, din };
-}
-
-/** Breite der Zahnlücke am Fuß eines Stirnrads (für die Fräser-Warnung beim Ritzel) */
-function gearRootGapGuess(m: number, z: number): number {
-  return gear({ ...DEF, teeth: z, module: m, pair: false, bore: "none", holes: 0 }).gears[0].rootGap;
+  return { parts: fx.parts.map((p, i) => ({ ...p, label: labels[i] ?? "" })), info, warn, minGap: fx.minGap, din };
 }
 
 function previewSvg(parts: Part[]): string {
@@ -225,7 +199,8 @@ export function openGearDialog(log: (s: string) => void, done: () => void) {
     };
   };
 
-  let last: Built | null = null;
+  // in der App rechnet Rust die Zahlen (geargen.rs), sonst gearFacts.ts; die Texte macht das Fenster
+  const calc = dialogCalc<Opts, GearFacts>("gear_check", o => ({ o }), gearFacts, (fx, o) => showResult(withTexts(o, fx), o));
   const update = () => {
     const o = read();
     const show = (sel: string, on: boolean) => ov.querySelectorAll<HTMLElement>(sel).forEach(el => { el.style.display = on ? "" : "none"; });
@@ -241,8 +216,10 @@ export function openGearDialog(log: (s: string) => void, done: () => void) {
     const din = o.bore === "key" && o.keyAuto ? keyFor(o.boreD) : null;
     $("gr-kw").disabled = $("gr-kt").disabled = !!din;
     if (din) { $("gr-kw").value = String(din.b); $("gr-kt").value = String(din.t2); }
-    const b = build(o);
-    last = b;
+    calc.request(o);
+  };
+  const showResult = (b: Built, o: Opts) => {
+    const wheel = o.kind !== "rack" || o.pair;
     $<HTMLElement>("gr-svg").innerHTML = previewSvg(b.parts);
     $<HTMLElement>("gr-info").innerHTML = b.info.map(s => `<div>${s}</div>`).join("");
     const warn = [...b.warn];
@@ -257,19 +234,21 @@ export function openGearDialog(log: (s: string) => void, done: () => void) {
   ov.querySelectorAll("input, select").forEach(i => i.addEventListener(i.tagName === "SELECT" || (i as HTMLInputElement).type === "checkbox" ? "change" : "input", update));
   update();
 
-  const close = () => ov.remove();
+  const close = () => { calc.close(); ov.remove(); };
   ov.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") close(); });
   ov.addEventListener("mousedown", e => { if (e.target === ov) close(); });
   $<HTMLElement>("gr-cancel").onclick = close;
-  $<HTMLElement>("gr-ok").onclick = () => {
+  let inserting = false;
+  $<HTMLElement>("gr-ok").onclick = async () => {
+    if (inserting) return;
     update();
-    const b = last;
-    if (!b || !b.parts[0]?.area.length) return;
-    const o = read();
+    inserting = true;
+    const got = await calc.settle().finally(() => { inserting = false; });
+    if (!got || !ov.isConnected) return;
+    const o = got.o, b = withTexts(o, got.r);
+    if (!b.parts[0]?.area.length) return;
     saveSettings(KEY, o);
     close();
-    // Rust rechnet dieselben Teile im Hintergrund nach (geargen.rs); eingefügt wird, was hier gerechnet wurde
-    if (importInApp()) checkImport("gear_check", { o }, structuredClone({ parts: b.parts.map(p => ({ area: p.area, at: p.at })), minGap: b.minGap }));
     placeParts(b.parts);
     log(t("gear.placed", { n: b.parts.length, what: t("gear.kind." + o.kind) }));
     done();

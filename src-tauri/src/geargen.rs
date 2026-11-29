@@ -241,6 +241,24 @@ fn bore_area(o: &Opts) -> Result<(Multi, f64), String> {
     Ok((clip(Op::Union, &[vec![c], vec![slot]])?, hypot2(b / 2.0, top)))
 }
 
+/// Nutmaße wie `key` von boreArea im Fenster: Breite (höchstens 0,9 × Bohrung) und Nabentiefe t2; None ohne Nut
+fn bore_key(o: &Opts) -> Option<(f64, f64)> {
+    let r = o.bore_d / 2.0;
+    if o.bore != "key" || !(r > 0.0) {
+        return None;
+    }
+    let key = match key_for(o.bore_d) {
+        Some(k) if o.key_auto => k,
+        _ => KeySize { d_min: 0.0, d_max: 0.0, b: o.key_w, t2: o.key_depth },
+    };
+    let b = mn(key.b, o.bore_d * 0.9);
+    let top = r + mx(0.0, key.t2);
+    if !(b > 0.0) || top <= r {
+        return None;
+    }
+    Some((b, key.t2))
+}
+
 /// Erleichterungslöcher zwischen Nabe und Kranz
 fn lighten_holes(area: Multi, rim0: f64, reach: f64, count: f64, m: f64) -> Result<(Multi, f64), String> {
     let n = js_round(count);
@@ -271,6 +289,8 @@ struct Part {
     pointed: bool,
     /// wirklich gesetzte Erleichterungslöcher
     holes: f64,
+    z: f64,
+    da: f64,
     df: f64,
 }
 
@@ -282,7 +302,7 @@ fn one_part(z: f64, x: f64, rot: f64, o: &Opts, bore: &Multi, reach: f64) -> Res
         area = clip(Op::Difference, &[area, bore.clone()])?;
     }
     let (area, holes) = lighten_holes(area, dims.df / 2.0, reach, o.holes, o.module)?;
-    Ok(Part { area, root_gap: ol.root_gap, pointed: ol.pointed, holes, df: dims.df })
+    Ok(Part { area, root_gap: ol.root_gap, pointed: ol.pointed, holes, z, da: dims.da, df: dims.df })
 }
 
 /// gear(o): ein oder zwei Räder mit ihrer Lage im Eingriff
@@ -307,13 +327,16 @@ fn no_undercut_shift(z: f64, alpha_deg: f64) -> f64 {
 
 /// gear() wie in gear.ts für den Knoten „Zahnrad“: Fläche des ersten Rads (mm) und die Hinweise (Übersetzungs-Schlüssel)
 pub(crate) fn gear_with_warnings(o: &Opts) -> Result<(Multi, Vec<String>), String> {
+    let (mut gears, _) = gear(o)?;
+    let w = spur_warnings(o, &gears)?;
+    Ok((gears.swap_remove(0).area, w))
+}
+
+/// Hinweise wie `warnings` von gear() im Fenster (Übersetzungs-Schlüssel)
+fn spur_warnings(o: &Opts, gears: &[Part]) -> Result<Vec<String>, String> {
     let z1 = js_round(o.teeth);
     let z2 = js_round(o.teeth2);
-    let (bore, reach) = bore_area(o)?;
-    let mut gears = vec![one_part(z1, o.shift, 0.0, o, &bore, reach)?];
-    if o.pair && z2 >= 6.0 {
-        gears.push(one_part(z2, -o.shift, PI + PI / z2, o, &bore, reach)?);
-    }
+    let (_, reach) = bore_area(o)?;
     let mut w: Vec<String> = Vec::new();
     if o.shift < no_undercut_shift(z1, o.pressure_angle) - 1e-9 {
         w.push("gear.warnUndercut".into());
@@ -333,7 +356,7 @@ pub(crate) fn gear_with_warnings(o: &Opts) -> Result<(Multi, Vec<String>), Strin
     if js_round(o.holes) >= 3.0 && gears.iter().any(|g| g.holes == 0.0) {
         w.push("gear.warnHoles".into());
     }
-    Ok((gears.swap_remove(0).area, w))
+    Ok(w)
 }
 
 // ---------- Zahnstange, Riemenscheibe, Kettenrad (drives.ts) ----------
@@ -341,6 +364,8 @@ pub(crate) fn gear_with_warnings(o: &Opts) -> Result<(Multi, Vec<String>), Strin
 struct Rack {
     pts: Ring,
     root_gap: f64,
+    length: f64,
+    height: f64,
 }
 
 fn rack_outline(module: f64, pressure_angle: f64, backlash: f64, teeth: f64, back: f64) -> Rack {
@@ -363,7 +388,7 @@ fn rack_outline(module: f64, pressure_angle: f64, backlash: f64, teeth: f64, bac
         k -= 1.0;
     }
     pts.extend_from_slice(&[[x0, -hf], [x0, bottom]]);
-    Rack { pts, root_gap: p - 2.0 * root_half }
+    Rack { pts, root_gap: p - 2.0 * root_half, length: x1 - x0, height: ha - bottom }
 }
 
 /// Teilung, 2u, Rillentiefe, halbe Breite oben/unten, Rundung im Grund
@@ -477,9 +502,10 @@ fn sprocket_area(p: f64, d1: f64, z: f64) -> Result<Multi, String> {
     clip(Op::Difference, &geoms)
 }
 
-fn finish_wheel(area: Multi, bore: &Multi, reach: f64, rim: f64, holes: f64, unit: f64) -> Result<Multi, String> {
+/// Bohrung abziehen, Erleichterungslöcher setzen – mit der Zahl der wirklich gesetzten Löcher
+fn finish_wheel(area: Multi, bore: &Multi, reach: f64, rim: f64, holes: f64, unit: f64) -> Result<(Multi, f64), String> {
     let a = if bore.is_empty() { area } else { clip(Op::Difference, &[area, bore.clone()])? };
-    Ok(lighten_holes(a, rim, reach, holes, unit)?.0)
+    lighten_holes(a, rim, reach, holes, unit)
 }
 
 // ---------- build in gearGen.ts ----------
@@ -488,53 +514,98 @@ fn part_json(area: &Multi, at: XY) -> Value {
     json!({ "area": area, "at": at })
 }
 
-/// Teile (Fläche + Lage) und kleinste Zahnlücke, wie `build` im Fenster sie liefert
+/// Alle Zahlen eines Laufs wie gearFacts() im Fenster (src/gearFacts.ts): Teile (Fläche + Lage), kleinste Zahnlücke und
+/// die Maße, Nut, Hinweise und Merker, aus denen das Fenster Info, Hinweise und Teilenamen macht
 pub fn build(o: &Opts) -> Result<Value, String> {
+    let key_json = |k: Option<(f64, f64)>, out: &mut serde_json::Map<String, Value>| {
+        if let Some((b, t2)) = k {
+            out.insert("key".into(), json!({ "b": b, "t2": t2 }));
+        }
+    };
     if o.kind == "spur" {
         let (gears, mesh) = gear(o)?;
         let parts: Vec<Value> = gears.iter().zip(&mesh).map(|(g, &at)| part_json(&g.area, at)).collect();
         let min_gap = gears.iter().map(|g| g.root_gap).fold(f64::INFINITY, mn);
-        return Ok(json!({ "parts": parts, "minGap": min_gap }));
+        let center = if gears.len() > 1 { mesh[1][0] } else { 0.0 };
+        let dims: Vec<Value> = gears
+            .iter()
+            .map(|g| json!({ "z": g.z, "m": o.module, "d": o.module * g.z, "da": g.da, "df": g.df, "p": PI * o.module }))
+            .collect();
+        let mut out = serde_json::Map::new();
+        out.insert("parts".into(), json!(parts));
+        out.insert("minGap".into(), json!(min_gap));
+        key_json(bore_key(o), &mut out);
+        out.insert("boreTooClose".into(), json!(false));
+        out.insert("holesMissing".into(), json!(false));
+        out.insert("spur".into(), json!({ "dims": dims, "centerDist": center, "warnings": spur_warnings(o, &gears)?,
+            "undercutX": no_undercut_shift(js_round(o.teeth), o.pressure_angle) }));
+        return Ok(Value::Object(out));
     }
     let (bore, reach) = bore_area(o)?;
+    let too_close = |rim: f64| reach > 0.0 && reach > rim - 1.0;
+    let missing = |holes: f64| js_round(o.holes) >= 3.0 && holes == 0.0;
     let z = mx(if o.kind == "pulley" { 8.0 } else { 6.0 }, js_round(o.teeth));
+    let mut out = serde_json::Map::new();
     if o.kind == "rack" {
         let r = rack_outline(o.module, o.pressure_angle, o.backlash, z, o.rack_back);
         let mut parts = vec![part_json(&vec![vec![r.pts]], [0.0, 0.0])];
-        let mut min_gap = r.root_gap;
-        if o.pair && o.teeth2 >= 6.0 {
-            let z2 = js_round(o.teeth2);
-            // rackPinion
-            let n = mx(1.0, js_round(z));
-            let ol = gear_outline(z2, o.module, o.pressure_angle, o.backlash, 0.0, -PI / 2.0 + PI / z2)?;
-            let at = [((n - 1.0) / 2.0).floor() * PI * o.module, o.module * z2 / 2.0];
-            let w = finish_wheel(vec![vec![ol.pts]], &bore, reach, o.module * z2 / 2.0 - 1.25 * o.module, o.holes, o.module)?;
-            parts.push(part_json(&w, at));
-            // gearRootGapGuess: Stirnrad mit den Grundwerten des Fensters (20°, Spiel 0,1, ohne Verschiebung)
-            let guess = gear_outline(js_round(z2), o.module, 20.0, 0.1, 0.0, 0.0)?.root_gap;
-            min_gap = mn(min_gap, guess);
+        if !(o.pair && o.teeth2 >= 6.0) {
+            out.insert("parts".into(), json!(parts));
+            out.insert("minGap".into(), json!(r.root_gap));
+            out.insert("boreTooClose".into(), json!(false));
+            out.insert("holesMissing".into(), json!(false));
+            out.insert("rack".into(), json!({ "length": r.length, "height": r.height }));
+            return Ok(Value::Object(out));
         }
-        return Ok(json!({ "parts": parts, "minGap": min_gap }));
+        let z2 = js_round(o.teeth2);
+        // rackPinion
+        let n = mx(1.0, js_round(z));
+        let ol = gear_outline(z2, o.module, o.pressure_angle, o.backlash, 0.0, -PI / 2.0 + PI / z2)?;
+        let at = [((n - 1.0) / 2.0).floor() * PI * o.module, o.module * z2 / 2.0];
+        let rim = o.module * z2 / 2.0 - 1.25 * o.module;
+        let (w, holes) = finish_wheel(vec![vec![ol.pts]], &bore, reach, rim, o.holes, o.module)?;
+        parts.push(part_json(&w, at));
+        // Lücke eines Stirnrads mit den Grundwerten des Fensters (20°, Spiel 0,1, ohne Verschiebung)
+        let guess = gear_outline(js_round(z2), o.module, 20.0, 0.1, 0.0, 0.0)?.root_gap;
+        out.insert("parts".into(), json!(parts));
+        out.insert("minGap".into(), json!(mn(r.root_gap, guess)));
+        key_json(bore_key(o), &mut out);
+        out.insert("boreTooClose".into(), json!(too_close(rim)));
+        out.insert("holesMissing".into(), json!(missing(holes)));
+        out.insert("rack".into(), json!({ "length": r.length, "height": r.height, "pinion": { "z": z2, "h": at[1] } }));
+        return Ok(Value::Object(out));
     }
     if o.kind == "pulley" {
         let b = belt(&o.belt).ok_or(TYPE_ERROR)?;
         let od = pulley_od(&b, z);
         let rim = od / 2.0 - b.depth;
-        let w = finish_wheel(pulley_area(&b, z)?, &bore, reach, rim, o.holes, 1.0)?;
+        let (w, holes) = finish_wheel(pulley_area(&b, z)?, &bore, reach, rim, o.holes, 1.0)?;
         let mut parts = vec![part_json(&w, [0.0, 0.0])];
         if o.flanges {
             for i in 0..2 {
                 let disc = vec![vec![circle(0.0, 0.0, od / 2.0 + 2.0)?]];
-                let a = finish_wheel(disc, &bore, reach, 0.0, 0.0, 1.0)?;
+                let (a, _) = finish_wheel(disc, &bore, reach, 0.0, 0.0, 1.0)?;
                 parts.push(part_json(&a, [od + 8.0 + i as f64 * (od + 8.0), 0.0]));
             }
         }
-        return Ok(json!({ "parts": parts, "minGap": 2.0 * b.w_bot }));
+        out.insert("parts".into(), json!(parts));
+        out.insert("minGap".into(), json!(2.0 * b.w_bot));
+        key_json(bore_key(o), &mut out);
+        out.insert("boreTooClose".into(), json!(too_close(rim)));
+        out.insert("holesMissing".into(), json!(missing(holes)));
+        out.insert("pulley".into(), json!({ "od": od, "d": z * b.pitch / PI, "z": z }));
+        return Ok(Value::Object(out));
     }
     let ch = CHAINS.iter().find(|c| c.0 == o.chain).unwrap_or(&CHAINS[0]);
     let d = sprocket_dims(ch.1, ch.2, z);
-    let w = finish_wheel(sprocket_area(ch.1, ch.2, z)?, &bore, reach, d.df / 2.0, o.holes, ch.1 / 4.0)?;
-    Ok(json!({ "parts": [part_json(&w, [0.0, 0.0])], "minGap": 2.0 * d.ri }))
+    let (w, holes) = finish_wheel(sprocket_area(ch.1, ch.2, z)?, &bore, reach, d.df / 2.0, o.holes, ch.1 / 4.0)?;
+    out.insert("parts".into(), json!([part_json(&w, [0.0, 0.0])]));
+    out.insert("minGap".into(), json!(2.0 * d.ri));
+    key_json(bore_key(o), &mut out);
+    out.insert("boreTooClose".into(), json!(too_close(d.df / 2.0)));
+    out.insert("holesMissing".into(), json!(missing(holes)));
+    out.insert("sprocket".into(), json!({ "D": d.d, "da": d.da, "df": d.df, "z": z }));
+    Ok(Value::Object(out))
 }
 
 #[cfg(test)]
