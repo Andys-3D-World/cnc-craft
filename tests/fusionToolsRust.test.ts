@@ -79,6 +79,14 @@ test("Fusion tools: pinned result for Rust (fusiontools-cases.json.gz)", () => {
   add("only holders", { data: [endmill({ type: "holder" }), endmill({ type: "probe" })] });
   add("type not a text but a geometry", { data: [{ type: 5, geometry: { DC: 3 } }, endmill()] });
   add("plain list", [endmill()]);
+  add("no geometry anywhere", { data: [{ type: "flat end mill" }, { type: "drill", geometry: null }] });
+  add("limit cases", { data: [
+    endmill({ guid: "1", type: "drill bit" }),
+    endmill({ guid: "2", type: "thread mill" }, { TP: 1 }),
+    endmill({ guid: "3", type: "thread mill", shaft: { segments: [{ "lower-diameter": 8 }] } }, { DC: 6, NT: 1 }),
+    endmill({ guid: "4", "product-id": [] }),
+    endmill({ guid: "5", "start-values": { presets: [{ name: "Holz", n: 15000, v_f: 1500 }, { name: "FR-4 Platte", n: 30000, v_f: 300 }] } })
+  ] }, "pcb");
 
   // "constructor" & Co. sind keine Werkzeugarten (früher fand die Liste eine eingebaute Funktion)
   assert.equal(fusionToTools({ data: [endmill({ type: "constructor" })] }).skipped, 1);

@@ -33,7 +33,8 @@ test("fixed places: pinned result for Rust (places-cases.json.gz)", () => {
   clean("machine, wcs, kind, clamp", [ok({ id: "a", machine: "m".repeat(250) }), ok({ id: "b", machine: 5 }), ok({ id: "c", wcs: "G59" }), ok({ id: "d", wcs: "G53" }),
     ok({ id: "e", wcs: "g55" }), ok({ id: "f", kind: "vise" }), ok({ id: "g", kind: "VISE" }), ok({ id: "h", clamp: "x" }), ok({ id: "i", clamp: "z" })]);
   clean("jaw values", [ok({ id: "a", jawW: 1, jawD: 500, jawOff: -1000, jawZ: 500 }), ok({ id: "b", jawW: 0.5, jawD: 501, jawOff: 1000.5, jawZ: -501 }),
-    ok({ id: "c", jawW: "50", jawD: null, jawOff: true, jawZ: undefined }), ok({ id: "d", jawW: 2000, jawD: 1, jawOff: 0, jawZ: -500 })]);
+    ok({ id: "c", jawW: "50", jawD: null, jawOff: true, jawZ: undefined }), ok({ id: "d", jawW: 2000, jawD: 1, jawOff: 0, jawZ: -500 }),
+    ok({ id: "e", jawW: 2000.5, jawD: 0.75 })]);
   clean("doubles: the first wins", [ok({ id: "same", name: "first" }), ok({ id: "same", name: "second" }), ok({ id: "other" })]);
   clean("more than 40", Array.from({ length: 50 }, (_, i) => ok({ id: "p" + i, name: "Platz " + i })));
   clean("40 good after bad ones", [...Array.from({ length: 5 }, () => ({ id: "bad" })), ...Array.from({ length: 45 }, (_, i) => ok({ id: "q" + i }))]);
@@ -51,6 +52,7 @@ test("fixed places: pinned result for Rust (places-cases.json.gz)", () => {
   }
   calc("zero matches", P({}), stock, { x: 12.5, y: -300 }, { x: 0, y: 0 });
   calc("zero 0.02 off", P({}), stock, { x: 12.52, y: -300 }, { x: 1, y: 1 });
+  calc("zero exactly 0.02 off", P({ x: 10, y: 10 }), { x: 10, y: 10, w: 50, h: 50 }, { x: 0.02, y: -0.02 }, { x: 1, y: 1 });
   calc("zero 0.021 off", P({}), stock, { x: 12.5, y: -300.021 }, { x: 1, y: 1 });
   calc("command near zero", P({}), stock, { x: 0, y: 0 }, { x: 12.5004, y: -300.0004 });
   calc("command rounding", P({}), stock, { x: 0, y: 0 }, { x: 13.5005, y: -299.0005 });
