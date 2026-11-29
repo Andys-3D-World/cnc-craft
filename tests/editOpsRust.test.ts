@@ -87,6 +87,16 @@ test("dogbones and thickness: pinned result for Rust (editops-cases.json.gz)", (
   addT("drawn for 3.1", [panel(3.1)], { from: 3.1, to: 3.6 });
   addT("only circles", [circle(10, 10, 5, "inside")]);
   addT("odd numbers", model(), { from: 3.05, to: 3.47, tol: 0.17, scale: 97.5, kerf: 0.07 });
+  // limit cases: walls leaning just over / under the 4° the walls may be off, room just under / over the 0.05 mm extra
+  const lean = (deg: number) => {
+    const t = Math.tan(deg * Math.PI / 180) * 8;
+    return [poly([[0, 0], [60, 0], [60, 30], [33 + t, 30], [33, 22], [30, 22], [30 + t, 30], [0, 30]])];
+  };
+  addT("leaning slot 5°", lean(5));
+  addT("leaning slot 3.5°", lean(3.5));
+  const nearCorner = (room: number) => [poly([[0, 0], [60, 0], [60, 30], [60 - room, 30], [60 - room, 22], [57 - room, 22], [57 - room, 30], [0, 30]])];
+  addT("room 0.32 mm by the corner", nearCorner(0.32));
+  addT("room 0.4 mm by the corner", nearCorner(0.4));
   const out = JSON.stringify({ bones, thick }) + "\n";
   if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(out, { level: 9 }));
   assert.equal(gunzipSync(readFileSync(file)).toString(), out, "fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change");
