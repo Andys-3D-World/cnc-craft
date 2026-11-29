@@ -123,6 +123,8 @@ fn tooth_half_angle(z: f64, m: f64, alpha: f64, backlash: f64, x: f64, r_at: f64
 struct Outline {
     pts: Ring,
     root_gap: f64,
+    /// Zähne wären spitz → Kopfkreis gekürzt
+    pointed: bool,
 }
 
 fn pol(r: f64, ang: f64) -> XY {
@@ -135,7 +137,9 @@ fn gear_outline(z: f64, m: f64, alpha: f64, backlash: f64, x: f64, rot: f64) -> 
     let mut ra = dm.da / 2.0;
     let half = |r: f64| tooth_half_angle(z, m, alpha, backlash, x, r);
     let min_tip = 0.02 * m;
+    let mut pointed = false;
     if half(ra) * ra < min_tip {
+        pointed = true;
         let (mut lo, mut hi) = (mx(rb, rf), ra);
         for _ in 0..60 {
             let mid = (lo + hi) / 2.0;
@@ -191,7 +195,7 @@ fn gear_outline(z: f64, m: f64, alpha: f64, backlash: f64, x: f64, rot: f64) -> 
     }
     let first = *pts.first().ok_or(TYPE_ERROR)?;
     pts.push(first);
-    Ok(Outline { pts, root_gap })
+    Ok(Outline { pts, root_gap, pointed })
 }
 
 fn circle(cx: f64, cy: f64, r: f64) -> Result<Ring, String> {
@@ -264,6 +268,10 @@ fn lighten_holes(area: Multi, rim0: f64, reach: f64, count: f64, m: f64) -> Resu
 struct Part {
     area: Multi,
     root_gap: f64,
+    pointed: bool,
+    /// wirklich gesetzte Erleichterungslöcher
+    holes: f64,
+    df: f64,
 }
 
 fn one_part(z: f64, x: f64, rot: f64, o: &Opts, bore: &Multi, reach: f64) -> Result<Part, String> {
@@ -273,8 +281,8 @@ fn one_part(z: f64, x: f64, rot: f64, o: &Opts, bore: &Multi, reach: f64) -> Res
     if !bore.is_empty() {
         area = clip(Op::Difference, &[area, bore.clone()])?;
     }
-    let (area, _) = lighten_holes(area, dims.df / 2.0, reach, o.holes, o.module)?;
-    Ok(Part { area, root_gap: ol.root_gap })
+    let (area, holes) = lighten_holes(area, dims.df / 2.0, reach, o.holes, o.module)?;
+    Ok(Part { area, root_gap: ol.root_gap, pointed: ol.pointed, holes, df: dims.df })
 }
 
 /// gear(o): ein oder zwei Räder mit ihrer Lage im Eingriff
@@ -290,6 +298,42 @@ fn gear(o: &Opts) -> Result<(Vec<Part>, Vec<XY>), String> {
         mesh.push([center, 0.0]);
     }
     Ok((gears, mesh))
+}
+
+/// noUndercutShift: Profilverschiebung, ab der kein Unterschnitt mehr entsteht
+fn no_undercut_shift(z: f64, alpha_deg: f64) -> f64 {
+    1.0 - z * jsmath::pow(sin(rad(alpha_deg)), 2.0) / 2.0
+}
+
+/// gear() wie in gear.ts für den Knoten „Zahnrad“: Fläche des ersten Rads (mm) und die Hinweise (Übersetzungs-Schlüssel)
+pub(crate) fn gear_with_warnings(o: &Opts) -> Result<(Multi, Vec<String>), String> {
+    let z1 = js_round(o.teeth);
+    let z2 = js_round(o.teeth2);
+    let (bore, reach) = bore_area(o)?;
+    let mut gears = vec![one_part(z1, o.shift, 0.0, o, &bore, reach)?];
+    if o.pair && z2 >= 6.0 {
+        gears.push(one_part(z2, -o.shift, PI + PI / z2, o, &bore, reach)?);
+    }
+    let mut w: Vec<String> = Vec::new();
+    if o.shift < no_undercut_shift(z1, o.pressure_angle) - 1e-9 {
+        w.push("gear.warnUndercut".into());
+    }
+    if gears.iter().any(|g| g.pointed) {
+        w.push("gear.warnPointed".into());
+    }
+    if o.pair && gears.len() > 1 && -o.shift < no_undercut_shift(z2, o.pressure_angle) - 1e-9 {
+        w.push("gear.warnUndercut2".into());
+    }
+    if reach > 0.0 && reach > gears[0].df / 2.0 - o.module {
+        w.push("gear.warnBore".into());
+    }
+    if o.bore == "key" && o.key_auto && key_for(o.bore_d).is_none() {
+        w.push("gear.warnNoDin".into());
+    }
+    if js_round(o.holes) >= 3.0 && gears.iter().any(|g| g.holes == 0.0) {
+        w.push("gear.warnHoles".into());
+    }
+    Ok((gears.swap_remove(0).area, w))
 }
 
 // ---------- Zahnstange, Riemenscheibe, Kettenrad (drives.ts) ----------

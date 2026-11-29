@@ -1,7 +1,7 @@
 //! KNOTENGRAPH – Zwilling von `evaluate` in `src/nodes/graph.ts` und der Form- und Zahlen-Knoten aus `nodeDefs.ts` und
 //! `moreNodes.ts`: Reihenfolge, Eingänge, Zahlen-Eingänge statt Einstellungen, und je Knoten dieselbe Rechnung.
 //!
-//! Knoten, die Rust noch nicht rechnet (Text, Verschachteln, Zahnrad, „Vom Bett“ mit „live“), bringt
+//! Knoten, die Rust noch nicht rechnet (Text, Verschachteln, „Vom Bett“ mit „live“), bringt
 //! der Auftrag als fertiges Ergebnis des Fensters mit (`given`). Verglichen wird das Ergebnis jedes Knotens, den Rust selbst
 //! rechnet: Bahnen der Formen, Art, Tiefe, Ebene, Werkzeug, Gruppen (nach erstem Auftreten), Hinweise; bei Bildern die
 //! Ecken und alle Bild-Einstellungen außer den Bilddaten. Nur Vergleich: aufs Bett kommt weiter
@@ -9,6 +9,7 @@
 
 use crate::gcodesim::{mn, mx};
 use crate::editops::{dogbones_for_node, BoneOptions};
+use crate::geargen::{gear_with_warnings, Opts as GearOpts};
 use crate::importsvg::parse_path_data;
 use crate::generators::{living_hinge, mandala, suggest_for_thickness, vent, HingeOptions, MandalaOptions, VentOptions};
 use crate::jsmath::{self, js_round};
@@ -32,9 +33,9 @@ const PX: f64 = 2.0;
 const MAX_OUT: f64 = 20000.0;
 
 /// Knoten, die hier gerechnet werden (die übrigen kommen fertig vom Fenster)
-pub const RUST_NODES: [&str; 37] = [
+pub const RUST_NODES: [&str; 38] = [
     "rect", "circle", "polygon", "star", "number", "math", "transform", "place", "offset", "fillet", "array", "merge", "layer", "polar", "onPath", "perforate",
-    "simplify", "frame", "filter", "measure", "mandala", "puzzle", "vent", "hinge", "boolean", "tiles", "pattern", "output", "source", "bgRemove", "curve", "adjust", "engrave", "imgSize", "mask", "dogbone", "libShape",
+    "simplify", "frame", "filter", "measure", "mandala", "puzzle", "vent", "hinge", "boolean", "tiles", "pattern", "output", "source", "bgRemove", "curve", "adjust", "engrave", "imgSize", "mask", "dogbone", "libShape", "gear",
 ];
 /// Gravurverfahren (RASTER_METHODS in raster/dither.ts)
 const RASTER_METHODS: [&str; 14] =
@@ -1108,6 +1109,38 @@ fn run_node(kind: &str, node_id: &str, i: &Map<String, Value>, p: &Map<String, V
                     create_polyline(l, true, if depth % 2 == 1 { "inside" } else { "outside" }, gid.as_deref().map(group_extra).unwrap_or_default())
                 })
                 .collect();
+            to_origin(&mut list);
+            one("shapes", json!(list))
+        }
+        "gear" => {
+            let bore = mx(0.0, num(p.get("bore"), 0.0));
+            let o = GearOpts {
+                kind: "spur".into(),
+                teeth: js_round(clamp(num(p.get("teeth"), 20.0), 6.0, 300.0)),
+                module: clamp(num(p.get("module"), 2.0), 0.2, 20.0),
+                pressure_angle: 20.0,
+                backlash: 0.1,
+                shift: 0.0,
+                bore: if bore > 0.0 { "round" } else { "none" }.into(),
+                bore_d: bore,
+                key_auto: true,
+                key_w: 3.0,
+                key_depth: 1.4,
+                flat: 4.5,
+                holes: js_round(clamp(num(p.get("holes"), 0.0), 0.0, 12.0)),
+                pair: false,
+                teeth2: 40.0,
+                rack_back: 0.0,
+                belt: String::new(),
+                flanges: false,
+                chain: String::new(),
+            };
+            let (area, warnings) = gear_with_warnings(&o)?;
+            if let Some(w) = warnings.first() {
+                cx.warn = Some(w.clone());
+            }
+            let area: Multi = area.iter().map(|poly| poly.iter().map(|ring| ring.iter().map(|&[x, y]| [x * PX, y * PX]).collect()).collect()).collect();
+            let mut list = to_shapes(&area, None);
             to_origin(&mut list);
             one("shapes", json!(list))
         }

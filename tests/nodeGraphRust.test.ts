@@ -301,6 +301,17 @@ test("node graph: pinned result for Rust (nodegraph-cases.json.gz)", async () =>
   await add("mask with a number on shapes and an image", graph([["s", "source", src([pic()])], ["v", "number"], ["m", "mask"]],
     [["s", "image", "m", "image"], ["v", "value", "m", "shapes"]], true));
 
+  // ---- Zahnrad ----
+  await one("gear", "gear", {});
+  await one("gear small (undercut) with bore", "gear", { teeth: 8, module: 1.5, bore: 4 });
+  await one("gear with holes", "gear", { teeth: 60, module: 2, bore: 10, holes: 5 });
+  await one("gear holes without room", "gear", { teeth: 14, module: 1, bore: 6, holes: 6 });
+  await one("gear holes without room, no undercut", "gear", { teeth: 20, module: 0.5, bore: 4, holes: 6 });
+  await one("gear bore too big", "gear", { teeth: 20, module: 1, bore: 30 });
+  await one("gear limits", "gear", { teeth: 2, module: 50, bore: -3, holes: 40 });
+  await one("gear big module, many teeth", "gear", { teeth: 120, module: 0.1, bore: 0 });
+  await one("gear values as text", "gear", { teeth: "17", module: "1.25", bore: "x" });
+
   // ---- Formen-Bibliothek und Dogbones ----
   for (const sh of SHAPES) await one("library " + sh.id, "libShape", { shape: sh.id, size: 40 });
   await one("library unknown shape", "libShape", { shape: "nope" });

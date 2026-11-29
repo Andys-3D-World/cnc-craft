@@ -2,7 +2,7 @@
  * KNOTENGRAPH GEGEN RUST PRÜFEN (src-tauri/src/nodegraph.rs)
  *
  * Bei „Aufs Bett“ rechnet Rust den Graphen im Hintergrund ein zweites Mal: Reihenfolge, Eingänge, Zahlen-Eingänge statt
- * Einstellungen und die Knoten in RUST_NODES. Was Rust noch nicht rechnet (Text, Zahnrad, Verschachteln, „Vom Bett“ mit
+ * Einstellungen und die Knoten in RUST_NODES. Was Rust noch nicht rechnet (Text, Verschachteln, „Vom Bett“ mit
  * „live“), geht als fertiges Ergebnis des Fensters mit. Für die Formen-Bibliothek gehen die Pfad-Daten der gewählten Vorlage
  * mit (`libD`). Das Fenster
  * vergleicht; aufs Bett kommt weiter das Ergebnis des Fensters.
@@ -18,7 +18,7 @@ import { shapeToPaths } from "../shapeTransform.ts";
 /** Knoten, die Rust selbst rechnet (wie RUST_NODES in nodegraph.rs) */
 export const RUST_NODES = new Set([
   "rect", "circle", "polygon", "star", "number", "math", "transform", "place", "offset", "fillet", "array", "merge", "layer", "polar", "onPath", "perforate",
-  "simplify", "frame", "filter", "measure", "mandala", "puzzle", "vent", "hinge", "boolean", "tiles", "pattern", "output", "source", "bgRemove", "curve", "adjust", "engrave", "imgSize", "mask", "dogbone", "libShape"
+  "simplify", "frame", "filter", "measure", "mandala", "puzzle", "vent", "hinge", "boolean", "tiles", "pattern", "output", "source", "bgRemove", "curve", "adjust", "engrave", "imgSize", "mask", "dogbone", "libShape", "gear"
 ]);
 
 /** Rechnet Rust diesen Knoten? („Vom Bett“ mit „live“ hängt an den Formen auf dem Bett – die kennt nur das Fenster) */
