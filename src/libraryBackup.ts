@@ -25,6 +25,7 @@ import { writeFile, readTextFile, readFile } from "@tauri-apps/plugin-fs";
 import { t } from "./i18n/i18n";
 import { exportToolLibrary, importToolLibrary, getTools, toolSettings } from "./toolLibrary";
 import { isFusionLibrary, fusionToTools, unzipJson } from "./fusionTools";
+import { checkFusionTools } from "./fusionToolsRust";
 import { exportLaserLibrary, importLaserLibrary, getLayers } from "./laserLayers";
 import { exportPlasmaLibrary, importPlasmaLibrary, getCuts } from "./plasmaCuts";
 import { exportLatheLibrary, importLatheLibrary, latheTools } from "./lathe/latheJob";
@@ -84,6 +85,7 @@ export function parseLibFile(text: string): LibFile {
     else if ("diameter" in first || "feedrate" in first) f.tools = { tools: data };
   } else if (isFusionLibrary(data)) {
     const r = fusionToTools(data, toolSettings.material);
+    checkFusionTools(data, toolSettings.material); // Rust liest dieselbe Liste (nur Vergleich)
     f.app = "Fusion 360";
     f.tools = { tools: r.tools };
     f.fusionSkipped = r.skipped;

@@ -63,7 +63,9 @@ export function fusionToTools(data: any, material = "softwood"): FusionImport {
   const out: any[] = [];
   let skipped = 0;
   for (const x of Array.isArray(data?.data) ? data.data : []) {
-    const type = TYPE_MAP[String(x?.type || "").toLowerCase()];
+    // nur eigene Einträge (sonst fände "constructor" oder "toString" eine eingebaute Funktion)
+    const key = String(x?.type || "").toLowerCase();
+    const type = Object.prototype.hasOwnProperty.call(TYPE_MAP, key) ? TYPE_MAP[key] : undefined;
     const g = x?.geometry;
     if (!type || !g || typeof g !== "object" || !(num(g.DC)! > 0)) { skipped++; continue; }
     const k = String(x.unit || "").toLowerCase().startsWith("inch") ? 25.4 : 1; // Längen in mm

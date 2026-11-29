@@ -90,6 +90,7 @@ mod solid;
 mod nodegraph;
 mod singleline;
 mod places;
+mod fusiontools;
 mod elfimg;
 mod flash;
 mod fonts;
@@ -1916,6 +1917,13 @@ fn places_check(job: places::Job) -> serde_json::Value {
     places::run(&job)
 }
 
+/// FUSION-360-WERKZEUGE (fusiontools.rs): dieselbe Liste lesen wie fusionTools.ts. Das Fenster vergleicht; übernommen
+/// werden seine Werkzeuge.
+#[tauri::command(async)]
+fn fusion_tools_check(job: fusiontools::Job) -> serde_json::Value {
+    fusiontools::run(&job)
+}
+
 /// FUGEN AUSLEGEN (seamsplit.rs): das Teil (mm), die Fugen, Fräser-Ø bzw. Schnittspalt, Art und Verschiebung der Kante wie
 /// beim Teilen im Fenster. Das Fenster vergleicht die Fugen und ihre Meldungen (splitJob.ts); erzeugt werden weiter seine Stücke.
 #[tauri::command(async)]
@@ -2330,6 +2338,7 @@ pub fn run() {
             node_graph_check,
             single_line_check,
             places_check,
+            fusion_tools_check,
             stock_mark_check,
             free_spot_check,
             lathe_generate,
