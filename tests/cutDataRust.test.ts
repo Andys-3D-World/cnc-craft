@@ -97,6 +97,7 @@ test("cutting values: pinned result for Rust (cutdata-cases.json.gz)", () => {
   calc("reamer with min rpm", tl.typeGeom("reamer"), "alu", { ...normal, minRpm: 5000 });
   calc("vbit with a wide tip", { ...tl.typeGeom("vbit"), diameter: 2, tipDia: 1.5 }, "mdf", normal);
   calc("thinner than 0.2 mm", { ...tl.typeGeom("endmill"), diameter: 0.15 }, "pcb", normal);
+  calc("thinner than 0.2 mm in foam", { ...tl.typeGeom("endmill"), diameter: 0.15 }, "foam", normal);
   calc("hss steel weak tiny", { ...tl.typeGeom("endmill"), diameter: 1, toolMat: "hss" }, "steel", { ...normal, rigid: "weak" });
   calc("flutes missing", (({ flutes, ...rest }) => rest)(tl.typeGeom("endmill") as any), "softwood", normal);
   calc("reamer with high min rpm", tl.typeGeom("reamer"), "alu", { ...normal, minRpm: 10000 });
