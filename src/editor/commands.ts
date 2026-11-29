@@ -40,6 +40,7 @@ import { offsetOpenPath, sideOf } from "./offsetOpen";
 import { checkImport, importInApp } from "../importers/importRust";
 import { opSummary, tileSummary, filletSummary, patternSummary } from "./shapeOpsRust";
 import { checkPathOp, joinOpenSummary, path as rustPath, pts as rustPts } from "./pathOpsRust";
+import { checkEditMath } from "./editMathRust";
 import { shapeInfo } from "./shapeRust";
 import { explodePath, joinOpen } from "./joinExplode";
 import { runCommand } from "./cmdLine";
@@ -463,10 +464,13 @@ function distribute(axis: "x" | "y") {
     units.get(key)!.push(s);
   });
   const list = [...units.values()];
-  const r = distributeDeltas(list.map(m => {
+  const items = list.map(m => {
     const b = groupBounds(m)!;
     return axis === "x" ? { min: b.minX, max: b.maxX } : { min: b.minY, max: b.maxY };
-  }));
+  });
+  const r = distributeDeltas(items);
+  // the same in Rust (editmath.rs), in the background; the shapes move by the TypeScript result
+  checkEditMath({ op: "distribute", items }, r ? { deltas: [...r.deltas], gap: r.gap } : null);
   if (!r) { log(t("dist.needThree")); return; }
   list.forEach((m, i) => m.forEach(s => translateShape(s, axis === "x" ? r.deltas[i] : 0, axis === "y" ? r.deltas[i] : 0)));
   log(t(r.gap < 0 ? "dist.overlap" : "dist.done", { n: list.length, gap: (r.gap / MM_TO_PIXEL).toFixed(2) }));

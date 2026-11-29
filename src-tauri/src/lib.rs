@@ -78,6 +78,7 @@ mod pathops;
 mod layoutops;
 mod calcops;
 mod cameramath;
+mod editmath;
 mod elfimg;
 mod flash;
 mod fonts;
@@ -1812,6 +1813,13 @@ fn camera_check(job: cameramath::Job) -> serde_json::Value {
     cameramath::run(&job)
 }
 
+/// BEARBEITEN-RECHNUNGEN (editmath.rs): Bézier-Knoten → Punkte, gleichmäßig verteilen. Das Fenster vergleicht die
+/// Antwort (editor/editMathRust.ts); was in die Zeichnung kommt, bestimmt weiter das Fenster.
+#[tauri::command(async)]
+fn edit_math_check(job: editmath::Job) -> serde_json::Value {
+    editmath::run(&job)
+}
+
 /// FUGEN AUSLEGEN (seamsplit.rs): das Teil (mm), die Fugen, Fräser-Ø bzw. Schnittspalt, Art und Verschiebung der Kante wie
 /// beim Teilen im Fenster. Das Fenster vergleicht die Fugen und ihre Meldungen (splitJob.ts); erzeugt werden weiter seine Stücke.
 #[tauri::command(async)]
@@ -2214,6 +2222,7 @@ pub fn run() {
             layout_check,
             calc_check,
             camera_check,
+            edit_math_check,
             stock_mark_check,
             free_spot_check,
             lathe_generate,

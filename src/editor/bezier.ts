@@ -18,43 +18,14 @@
  */
 import { app, toScreen, screenDist } from "./editorState";
 import { guardLinked } from "./linked";
-import { Pt, MM_TO_PIXEL, createPolyline, convertToPolyline, updatePolylineBounds } from "../shapeTransform";
-
-export interface BezNode { x: number; y: number; hi?: Pt; ho?: Pt; smooth?: boolean }
+import { Pt, createPolyline, convertToPolyline, updatePolylineBounds } from "../shapeTransform";
+import { cubic, flatten, isStraight, segCount, segment, type BezNode } from "./bezierCore";
+export { flatten, type BezNode } from "./bezierCore";
+import { checkEditMath, nodesForRust, pointsSummary } from "./editMathRust";
 
 // ---------------------------------------------------------------------
 // Rechnen
 // ---------------------------------------------------------------------
-
-const cubic = (a: Pt, b: Pt, c: Pt, d: Pt, t: number): Pt => {
-  const u = 1 - t;
-  return { x: u * u * u * a.x + 3 * u * u * t * b.x + 3 * u * t * t * c.x + t * t * t * d.x, y: u * u * u * a.y + 3 * u * u * t * b.y + 3 * u * t * t * c.y + t * t * t * d.y };
-};
-
-/** Kontrollpunkte des Abschnitts i → i+1 */
-function segment(n: BezNode[], i: number): [Pt, Pt, Pt, Pt] {
-  const a = n[i], b = n[(i + 1) % n.length];
-  return [a, a.ho || a, b.hi || b, b];
-}
-const segCount = (n: BezNode[], closed: boolean) => (closed ? n.length : n.length - 1);
-const isStraight = (n: BezNode[], i: number) => !n[i].ho && !n[(i + 1) % n.length].hi;
-
-/** Knoten → Punkte (gerade Abschnitte = 1 Strecke, Kurven fein genug für ~0,02 mm) */
-export function flatten(n: BezNode[], closed: boolean): Pt[] {
-  const out: Pt[] = [{ x: n[0].x, y: n[0].y }];
-  const tol = 0.02 * MM_TO_PIXEL;
-  for (let i = 0; i < segCount(n, closed); i++) {
-    const [a, b, c, d] = segment(n, i);
-    let steps = 1;
-    if (!isStraight(n, i)) {
-      const len = Math.hypot(b.x - a.x, b.y - a.y) + Math.hypot(c.x - b.x, c.y - b.y) + Math.hypot(d.x - c.x, d.y - c.y);
-      steps = Math.max(6, Math.min(400, Math.ceil(Math.sqrt(len / tol) * 1.5)));
-    }
-    for (let k = 1; k <= steps; k++) out.push(cubic(a, b, c, d, k / steps));
-  }
-  if (closed) out.pop(); // letzter = erster Punkt
-  return out;
-}
 
 /** Punkte aus den Knoten neu berechnen */
 export function syncPoints(s: any) {
@@ -204,7 +175,14 @@ export function nodeMove(world: Pt, alt: boolean): boolean {
   return true;
 }
 
-export function nodeUp() { nodeEdit.grab = null; }
+export function nodeUp() {
+  // after a drag: the same curve in Rust (editmath.rs), in the background; the drawing keeps these points
+  if (nodeEdit.grab) {
+    const s = nodeTarget();
+    if (s?.bez?.length) checkEditMath({ op: "flatten", nodes: nodesForRust(s.bez), closed: !!s.closed }, pointsSummary(s.points));
+  }
+  nodeEdit.grab = null;
+}
 
 /** Doppelklick: auf Knoten = Ecke ↔ rund, auf Linie = Knoten einfügen */
 export function nodeDblClick(world: Pt, sx: number, sy: number): boolean {
@@ -288,6 +266,7 @@ export function penFinish(close: boolean): any | null {
   if (n.length < 2 || (close && n.length < 3)) return null;
   const s = createPolyline(flatten(n, close), close, close ? "outside" : "on-line");
   s.bez = n;
+  checkEditMath({ op: "flatten", nodes: nodesForRust(n), closed: close }, pointsSummary(s.points));
   return s;
 }
 
