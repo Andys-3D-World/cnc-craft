@@ -14,6 +14,7 @@
  * Rust liest auch ohne Fokus: Stopp und Pause gehen dann weiter, alles andere sperrt die Fokus-Regel.
  */
 import { isLathe } from "./machineMode";
+import { noteJog } from "./jogRulesRust";
 import { invoke } from "@tauri-apps/api/core";
 import { t } from "./i18n/i18n";
 import { zeroCommand } from "./wcs";
@@ -71,6 +72,7 @@ export function gamepadConfig(): GamepadConfig { return cfg; }
 
 export function setGamepadConfig(next: GamepadConfig) {
   cfg = normalizeConfig(next);
+  noteJog(["normalizeConfig", next], cfg); // Vergleich mit Rust später (nie während der Fahrt)
   try { localStorage.setItem(KEY, JSON.stringify(cfg)); } catch { /* egal */ }
   if (!cfg.enabled) stopDrive();
 }
@@ -167,7 +169,8 @@ function drive(stick: number[], now: number) {
     edgeSeen = new Set();
     cancelRetries = 5;
   }
-  const v = limitToMachine(velocity(stick, cfg, level), [setting("$110"), setting("$111"), setting("$112")]);
+  const vel = velocity(stick, cfg, level), caps = [setting("$110"), setting("$111"), setting("$112")];
+  const v = limitToMachine(vel, caps);
   const feed = Math.hypot(v[0], v[1], v[2]);
   const moving = [0, 1, 2].filter(i => v[i]);
   const accels = moving.map(i => setting("$12" + i));
@@ -177,7 +180,8 @@ function drive(stick: number[], now: number) {
   // höchstens 3 Schritte je Durchgang, damit nach einer Pause des Fensters nichts auf einmal losgeschickt wird
   for (let n = 0; n < 3 && queuedUntil - now < ahead && inflight < MAX_INFLIGHT; n++) {
     const bed = bedSizeMm();
-    const step = planStep(v, jogEnd, bed);
+    const from = jogEnd;
+    const step = planStep(v, from, bed);
     for (const i of step.clamped) {
       if (edgeSeen.has(i)) continue;
       edgeSeen.add(i);
@@ -198,6 +202,11 @@ function drive(stick: number[], now: number) {
         log(t("gp.jogFailed"));
       }
     });
+    // erst nach dem Senden merken (höchstens alle 2 s; verglichen wird, wenn nicht mehr gefahren wird)
+    const busy = () => driving;
+    noteJog(["velocity", stick, { maxFeed: cfg.maxFeed, maxFeedZ: cfg.maxFeedZ }, level], vel, busy);
+    noteJog(["limitToMachine", vel, caps], v, busy);
+    noteJog(["planStep", v, from, bed], step, busy);
   }
 }
 
@@ -309,7 +318,11 @@ function tick() {
 
 export function initGamepad(logFn: (s: string) => void) {
   log = logFn;
-  try { cfg = normalizeConfig(JSON.parse(localStorage.getItem(KEY) || "null")); } catch { cfg = normalizeConfig(null); }
+  try {
+    const raw = JSON.parse(localStorage.getItem(KEY) || "null");
+    cfg = normalizeConfig(raw);
+    noteJog(["normalizeConfig", raw], cfg);
+  } catch { cfg = normalizeConfig(null); }
 
   const stopAndDisarm = () => { stopDrive(); armed = [false, false, false]; prevButtons = null; };
   window.addEventListener("blur", stopAndDisarm);

@@ -33,12 +33,14 @@ const SPIN_UP = 3;    // Sekunden Hochlaufzeit der Spindel
 const strip = (l: string) => l.replace(/\([^)]*\)/g, " ").replace(/;.*$/, "").toUpperCase();
 const wordsOf = (code: string) => [...code.matchAll(/([A-Z])\s*([-+]?(?:\d+\.?\d*|\.\d+))/g)].map(w => [w[1], parseFloat(w[2])] as [string, number]);
 const n3 = (v: number) => String(+v.toFixed(3));
+/** Fehler mit übersetztem Text; key/n für den Vergleich mit Rust (jobResumeRust.ts) */
+const fail = (key: string, n?: number) => Object.assign(new Error(t(key, n === undefined ? undefined : { n })), { key, n: n ?? null });
 
 /**
  * Vorspann + restlicher Job ab Zeile "from" (0-basiert). Wirft Error mit übersetztem Text, wenn es nicht sicher geht.
  */
 export function buildResume(lines: string[], from: number, mode: MachineMode, activeWcs = ""): ResumePlan {
-  if (from < 0 || from >= lines.length) throw new Error(t("res.errRange", { n: lines.length }));
+  if (from < 0 || from >= lines.length) throw fail("res.errRange", lines.length);
   let abs = true, inch = false, plane = 17, wcs: number | null = null, feedMode = 94, motion = 0;
   let f: number | null = null, s: number | null = null, spindle = "M5", toolNote = "";
   const cool = new Set<number>();
@@ -50,7 +52,7 @@ export function buildResume(lines: string[], from: number, mode: MachineMode, ac
     const w = wordsOf(code);
     const gs = w.filter(q => q[0] === "G").map(q => q[1]);
     const ms = w.filter(q => q[0] === "M").map(q => q[1]);
-    if (gs.some(g => g === 92 || g === 10)) throw new Error(t("res.errOffset", { n: i + 1 }));
+    if (gs.some(g => g === 92 || g === 10)) throw fail("res.errOffset", i + 1);
     for (const g of gs) {
       if (g >= 0 && g <= 3 && Number.isInteger(g)) motion = g;
       else if (g === 17 || g === 18 || g === 19) plane = g;
@@ -82,8 +84,8 @@ export function buildResume(lines: string[], from: number, mode: MachineMode, ac
       if (Z !== undefined && z !== null) z += Z; if (A !== undefined && a !== null) a += A;
     }
   }
-  if (!abs) throw new Error(t("res.errRelative"));
-  if (mode === "plasma" && spindle !== "M5") throw new Error(t("res.errPlasma"));
+  if (!abs) throw fail("res.errRelative");
+  if (mode === "plasma" && spindle !== "M5") throw fail("res.errPlasma");
 
   // sichere Höhe: höchstes Z im ganzen Job (meist die Sicherheitshöhe der Leerfahrten), mindestens 1 mm
   let safe = 1;

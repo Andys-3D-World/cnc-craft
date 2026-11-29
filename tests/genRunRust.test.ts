@@ -47,6 +47,9 @@ test("generator runs: pinned result for Rust (genrun-cases.json.gz)", () => {
   tag("odd settings", part(30, 20, 1), { n: NaN, inf: Infinity, s: "x".repeat(5000), deep: { a: { b: { c: { d: { e: { f: 1 } } } } } }, list: Array.from({ length: 1200 }, (_, i) => i), constructor: 5, prototype: 1, u: undefined, z: null });
   tag("too big settings", part(30, 20, 1), { big: "y".repeat(3990), more: Array.from({ length: 10 }, () => "z".repeat(3990)) });
   tag("settings not an object", part(30, 20, 1), [1, 2]);
+  // Grenzfälle aus einer Fehlerprüfung: knapp über (36 000 Zeichen) und knapp unter der Grenze von 32 000 Zeichen
+  tag("settings just over the limit", part(30, 20, 1), Object.fromEntries(Array.from({ length: 9 }, (_, i) => ["k" + i, "y".repeat(3990)])));
+  tag("settings just under the limit", part(30, 20, 1), Object.fromEntries(Array.from({ length: 7 }, (_, i) => ["k" + i, "y".repeat(3990)])));
   tag("nothing made", [], SETTINGS);
   tag("image and turned shapes", [{ id: "img1", type: "image", points: P([[0, 0], [20, 0], [20, 10], [0, 10]]), x: 0, y: 0, w: 40, h: 20, rotation: 0, img: { src: "" } }, rect(30, 0, 50, 10, { rotation: 0.3 })], SETTINGS);
   tag("image without points", [{ id: "img2", type: "image", x: 0, y: 0, w: 40, h: 20 }], SETTINGS);
@@ -65,6 +68,11 @@ test("generator runs: pinned result for Rust (genrun-cases.json.gz)", () => {
   check("broken gen", (() => { const r = base(); r[0].gen.i = 1.5; r[1].gen.id = ""; r[2].gen = "x"; r[3].gen.n = 0; return r; })());
   check("nothing", []);
   check("tiny turn", (() => { const r = base(); r.forEach((s: any) => rotateShape(s, 0, 0, 0.0005)); return r; })());
+  // Grenzfälle aus einer Fehlerprüfung
+  check("small run turned", (() => { const r = tagged(part(10, 6, 0)); r.forEach((s: any) => rotateShape(s, 5, 5, 0.5)); return r; })());
+  check("one part moved a little", (() => { const r = base(); translateShape(r[1], 1, 0); return r; })());
+  check("a point nudged", (() => { const r = base(); r[0].points[1].x += 0.3; return r; })());
+  check("an anchor point edited", (() => { const r = base(); r[0].points[0].x += 20; return r; })());
   check("image without points", [{ id: "i9", type: "image", gen: { id: "RUNX", type: "plate", i: 0, n: 1, s: {}, r: "", f: [4, 1], p: [0, 0] } }]);
 
   // ---- bearbeiten: übertragen, ersetzen, kennzeichnen ----
@@ -101,6 +109,12 @@ test("generator runs: pinned result for Rust (genrun-cases.json.gz)", () => {
     const old = tagged(part(80, 40, 3, 100));
     old.forEach((s: any) => rotateShape(s, 140, 20, 0.4));
     edit("turned run", old, part(70, 40, 3), [...old], 0.4, SETTINGS);
+  }
+  {
+    // Grenzfall: die erste alte Form hat einen anderen Wert als die neuen Formen (sonst sieht man nicht, ob übertragen wurde)
+    const old = tagged(part(80, 40, 3, 100));
+    old[1].millingDepth = -5; old[2].millingDepth = -4; old[1].toolId = "t5";
+    edit("roles disagree, first differs", old, part(80, 40, 2), [...old], 0, SETTINGS);
   }
   {
     const old = tagged(part(60, 30, 2, 50));

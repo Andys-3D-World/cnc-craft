@@ -10,6 +10,7 @@
 import { t } from "../i18n/i18n";
 import { streamState, startStreaming } from "../machineStream";
 import { buildResume } from "../jobResume";
+import { checkResume } from "../jobResumeRust";
 import { isLathe, getMachineMode } from "../machineMode";
 import { machine } from "../machine";
 
@@ -63,8 +64,10 @@ export function openResumeDialog(log: (s: string) => void, startLine?: number) {
     $("res-line").value = String(line + 1);
     sel.value = st.marks.some(m => m.line === line) ? String(line) : "";
     const pre = $<HTMLElement>("res-pre"), warn = $<HTMLElement>("res-warn"), ok = $<HTMLButtonElement>("res-ok");
+    const mode = getMachineMode(), wcs = machine.protocol === "grbl" ? machine.wcs : "";
     try {
-      const p = buildResume(st.loadedLines, line, getMachineMode(), machine.protocol === "grbl" ? machine.wcs : "");
+      const p = buildResume(st.loadedLines, line, mode, wcs);
+      checkResume(st.loadedLines, line, mode, wcs, p); // Rust baut den Vorspann zum Vergleich nach (später, sendet nichts)
       pre.textContent = [...p.pre, `→ ${p.rest[0]}`, ...p.rest.slice(1, 3), "…"].join("\n");
       const w: string[] = [];
       if (p.toolNote) w.push(t("res.toolNote", { note: p.toolNote }));
@@ -72,6 +75,7 @@ export function openResumeDialog(log: (s: string) => void, startLine?: number) {
       warn.textContent = w.join(" ");
       ok.disabled = false;
     } catch (e) {
+      checkResume(st.loadedLines, line, mode, wcs, e);
       pre.textContent = "";
       warn.textContent = (e as Error).message || String(e);
       ok.disabled = true;

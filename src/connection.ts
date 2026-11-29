@@ -22,6 +22,7 @@ import { clampJog } from "./jogLimit";
 import { abortProbe, probeRunning } from "./probe";
 import { holdPress, holdRelease, holdJogStop } from "./holdJog";
 import { normalizePrefs, setLevelFeed, holdSupported, dirFromCmd, JogPrefs, SpeedLevel } from "./holdJogLogic";
+import { noteJog } from "./jogRulesRust";
 import { bedSizeMm } from "./editor/editorState";
 import { t } from "./i18n/i18n";
 import {
@@ -673,7 +674,11 @@ export function initConnection(appendToConsole: (text: string) => void) {
   // Tempo-Stufen und „fahren, solange gedrückt“ – werden gemerkt (holdJogLogic.ts prüft die Werte)
   const PREFS_KEY = "cnc_craft_jog";
   let prefs: JogPrefs = normalizePrefs(null);
-  try { prefs = normalizePrefs(JSON.parse(get(PREFS_KEY) || "null")); } catch { /* Standard */ }
+  try {
+    const raw = JSON.parse(get(PREFS_KEY) || "null");
+    prefs = normalizePrefs(raw);
+    noteJog(["normalizePrefs", raw], prefs); // Vergleich mit Rust später (nie während der Fahrt)
+  } catch { /* Standard */ }
   const savePrefs = () => { try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch { /* egal */ } };
   const showPrefs = () => {
     if (feedSlider) feedSlider.value = String(prefs.feeds[prefs.level]);
@@ -692,7 +697,9 @@ export function initConnection(appendToConsole: (text: string) => void) {
   window.addEventListener(MACHINE_EVENT, syncHoldNote);
   feedSlider?.addEventListener("input", () => {
     if (feedDisplay) feedDisplay.textContent = fmtFeed(Number(feedSlider.value));
-    prefs = setLevelFeed(prefs, parseInt(feedSlider.value, 10));
+    const before = prefs, f = parseInt(feedSlider.value, 10);
+    prefs = setLevelFeed(before, f);
+    noteJog(["setLevelFeed", before, f], prefs);
     savePrefs();
   });
   levelButtons.forEach(b => b.addEventListener("click", () => {

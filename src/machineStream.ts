@@ -21,6 +21,8 @@ import { machine, MACHINE_EVENT, jobStart, jobPause, jobResume, jobStop, jobPatc
 import { isLathe, getMachineMode, MachineMode } from "./machineMode";
 import { stockBed } from "./stock";
 import { compensate, getHeightMap, heightMapEnabled, heightRange } from "./heightMap";
+import { checkCompensate } from "./heightMapRust";
+import { checkMarks } from "./jobResumeRust";
 import { buildResume, resumeMarks, ResumeMark } from "./jobResume";
 import { ensureWcsForJob } from "./wcsSync";
 import { macroRunning } from "./macroRun";
@@ -93,7 +95,9 @@ export function loadGcodeFromText(content: string, label: string, appendToConsol
   streamState.currentLine = 0;
   streamState.sentOrigin = null;
   streamState.compensated = false;
-  streamState.marks = resumeMarks(content).filter(m => m.line < streamState.totalLines);
+  const marks = resumeMarks(content);
+  checkMarks(content, marks); // Rust liest die Sprungmarken zum Vergleich nach (wartet nicht, sendet nichts)
+  streamState.marks = marks.filter(m => m.line < streamState.totalLines);
   streamState.abortLine = -1;
   streamState.label = label;
   streamState.bed = stockBed();
@@ -327,6 +331,7 @@ export async function startStreaming(_isConnected: () => boolean, appendToConsol
     if (heightMapEnabled() && hm && getMachineMode() === "mill" && machine.protocol === "grbl") {
       try {
         const c = compensate(base, hm);
+        checkCompensate(base, hm, c, () => streamState.isRunning); // Rust rechnet erst nach dem Job nach
         send = c.lines;
         streamState.compensated = true;
         streamState.sentOrigin = baseOrigin ? c.origin.map(i => baseOrigin![i]) : c.origin;
@@ -334,6 +339,8 @@ export async function startStreaming(_isConnected: () => boolean, appendToConsol
         appendToConsole(t("hm.applied", { min: r.min.toFixed(2), max: r.max.toFixed(2), n: c.lines.length }));
         if (c.outside) appendToConsole(t("hm.outside", { n: c.outside }));
       } catch (e) {
+        const k = (e as { key?: unknown })?.key, line = (e as { line?: unknown })?.line;
+        if (typeof k === "string" && typeof line === "number") checkCompensate(base, hm, { error: k, line }, () => streamState.isRunning);
         appendToConsole(t("hm.refused", { e: (e as Error).message || String(e) }));
         return;
       }

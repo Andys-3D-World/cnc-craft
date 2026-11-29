@@ -6,6 +6,7 @@
 import { t, T, tip } from "../i18n/i18n";
 import { GamepadView, gamepadConfig, setGamepadConfig, setGamepadListener, initGamepad } from "../gamepad";
 import { ACTIONS, GamepadAction, BUTTON_COUNT, SPEED_LEVELS, assignButton, buttonLabel } from "../gamepadLogic";
+import { noteJog } from "../jogRulesRust";
 
 function options(withNone: boolean): string {
   let s = withNone ? `<option value="-1">—</option>` : "";
@@ -65,9 +66,16 @@ export function initGamepadPanel(logFn: (s: string) => void) {
   fill();
 
   enabled.addEventListener("change", () => setGamepadConfig({ ...gamepadConfig(), enabled: enabled.checked }));
-  deadman.addEventListener("change", () => { setGamepadConfig(assignButton(gamepadConfig(), "deadman", parseInt(deadman.value, 10))); fill(); });
+  // belegen; Rust prüft die Belegung später nach (noteJog, nie während der Fahrt)
+  const assign = (target: GamepadAction | "deadman", btn: number) => {
+    const before = gamepadConfig(), next = assignButton(before, target, btn);
+    noteJog(["assignButton", before, target, btn], next);
+    setGamepadConfig(next);
+    fill();
+  };
+  deadman.addEventListener("change", () => assign("deadman", parseInt(deadman.value, 10)));
   for (const s of actionSelects) {
-    s.addEventListener("change", () => { setGamepadConfig(assignButton(gamepadConfig(), s.dataset.gpAction as GamepadAction, parseInt(s.value, 10))); fill(); });
+    s.addEventListener("change", () => assign(s.dataset.gpAction as GamepadAction, parseInt(s.value, 10)));
   }
   const numbers = () => {
     setGamepadConfig({ ...gamepadConfig(), maxFeed: parseFloat(maxFeed.value), maxFeedZ: parseFloat(maxFeedZ.value), deadzone: parseFloat(zone.value) / 100 });

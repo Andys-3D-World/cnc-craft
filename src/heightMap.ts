@@ -96,7 +96,8 @@ export function compensate(src: string[], m: HeightMap): Compensated {
   let abs = true, plane = 17, motion = -1;
   let x: number | null = null, y: number | null = null, z: number | null = null;
   const f = (v: number) => (Math.abs(v) < 5e-4 ? "0" : v.toFixed(3));
-  const fail = (key: string, n: number) => { throw new Error(t(key, { n: n + 1 })); };
+  // key/line: für den Vergleich mit Rust (heightMapRust.ts); angezeigt wird nur der übersetzte Text
+  const fail = (key: string, n: number) => { throw Object.assign(new Error(t(key, { n: n + 1 })), { key, line: n }); };
 
   src.forEach((raw, li) => {
     const code = raw.replace(/\([^)]*\)/g, " ").replace(/;.*$/, "").toUpperCase();

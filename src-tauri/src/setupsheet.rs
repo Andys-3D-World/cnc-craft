@@ -15,7 +15,7 @@ fn terminator(c: char) -> bool {
 }
 
 /// `/^\(-{2,}\s*(.*?)\s*-*\)$/` → Name der Bearbeitung
-fn mark(t: &str) -> Option<String> {
+pub(crate) fn mark(t: &str) -> Option<String> {
     let body = t.strip_prefix('(')?.strip_suffix(')')?;
     let dashes = body.chars().take_while(|&c| c == '-').count();
     if dashes < 2 {

@@ -98,6 +98,10 @@ mod reimportapply;
 mod units;
 mod genrun;
 mod setupsheet;
+mod heightmap;
+mod jobresume;
+mod cameraoffset;
+mod jogrules;
 mod elfimg;
 mod flash;
 mod fonts;
@@ -1986,6 +1990,34 @@ fn setup_sheet_check(job: setupsheet::Job) -> serde_json::Value {
     setupsheet::run(&job)
 }
 
+/// HÖHENKARTE (heightmap.rs): Z an die gemessene Oberfläche anpassen wie compensate in heightMap.ts. Nur Vergleich, und erst
+/// nach dem Job (heightMapRust.ts); gesendet wird, was das Fenster umgerechnet hat. Schickt nichts an die Maschine.
+#[tauri::command(async)]
+fn height_map_check(job: heightmap::Job) -> serde_json::Value {
+    heightmap::run(&job)
+}
+
+/// JOB FORTSETZEN (jobresume.rs): Vorspann und Sprungmarken wie buildResume/resumeMarks in jobResume.ts. Nur Vergleich,
+/// wenn kein Job läuft (Fortsetzen-Fenster, Laden); gestartet wird mit dem Vorspann des Fensters. Schickt nichts.
+#[tauri::command(async)]
+fn job_resume_check(job: jobresume::Job) -> serde_json::Value {
+    jobresume::run(&job)
+}
+
+/// KAMERA-OFFSET (cameraoffset.rs): Aufrufe [Name, Argumente …] wie cameraOffset.ts (Fahrt-Plan zum Fadenkreuz, Nullpunkt,
+/// Ankunft, Fadenkreuz im Bild). Nur Vergleich; gefahren wird nach dem Plan des Fensters. Schickt nichts.
+#[tauri::command(async)]
+fn camera_offset_check(calls: Vec<Vec<serde_json::Value>>) -> Vec<serde_json::Value> {
+    calls.iter().map(|c| cameraoffset::call(c)).collect()
+}
+
+/// GAMEPAD UND GEDRÜCKT HALTEN (jogrules.rs): Aufrufe [Name, Argumente …] wie gamepadLogic.ts/holdJogLogic.ts. Nur
+/// Vergleich, erst wenn nicht mehr gefahren wird (jogRulesRust.ts); gefahren wird mit den Schritten des Fensters.
+#[tauri::command(async)]
+fn jog_rules_check(calls: Vec<Vec<serde_json::Value>>) -> Vec<serde_json::Value> {
+    calls.iter().map(|c| jogrules::call(c)).collect()
+}
+
 /// FUGEN AUSLEGEN (seamsplit.rs): das Teil (mm), die Fugen, Fräser-Ø bzw. Schnittspalt, Art und Verschiebung der Kante wie
 /// beim Teilen im Fenster. Das Fenster vergleicht die Fugen und ihre Meldungen (splitJob.ts); erzeugt werden weiter seine Stücke.
 #[tauri::command(async)]
@@ -2409,6 +2441,10 @@ pub fn run() {
             units_check,
             gen_run_check,
             setup_sheet_check,
+            height_map_check,
+            job_resume_check,
+            camera_offset_check,
+            jog_rules_check,
             stock_mark_check,
             free_spot_check,
             lathe_generate,

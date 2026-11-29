@@ -13,6 +13,7 @@ import { macroRunning } from "../macroRun";
 import { freshStatus, probeRunning } from "../probe";
 import { toolChangeBusy } from "../toolChange";
 import { cam, saveCam, setStatus } from "./camera";
+import { checkCamera, topZSettings } from "./cameraOffsetRust";
 import {
   crosshairToPixel, drivePlan, hasArrived, measureIsPlausible, measureOffset, offsetProblem, parseOffsetValue, pixelToCrosshair,
   topZFromSettings, zeroAtCrosshairCommand, zeroBlockReason, type Offset
@@ -276,6 +277,7 @@ async function wizNext() {
     wiz.step = 2;
   } else {
     const r = measureOffset(wiz.mark, pos);
+    checkCamera([["measureOffset", wiz.mark, pos], r], [["measureIsPlausible", r], measureIsPlausible(r)]);
     if (!measureIsPlausible(r)) { setStatus(t("camz.wTooSmall"), true); return; }
     wiz.result = r;
     wiz.step = 3;
@@ -296,7 +298,11 @@ function openZeroDialog() {
   const off = currentOffset();
   const problem = offsetProblem(cam.offX, cam.offY);
   const st = machine.status;
-  const plan = off ? drivePlan(off, st.mpos, st.wpos, SAFE_Z, topZFromSettings(machine.settings), bedSize(), DRIVE_FEED) : null;
+  const topZ = topZFromSettings(machine.settings), bed = bedSize();
+  const plan = off ? drivePlan(off, st.mpos, st.wpos, SAFE_Z, topZ, bed, DRIVE_FEED) : null;
+  // Rust rechnet danach im Hintergrund nach (wartet nicht, sendet nichts)
+  if (off && plan) checkCamera([["drivePlan", off, st.mpos, st.wpos, SAFE_Z, topZ, bed, DRIVE_FEED], plan],
+    [["zeroAtCrosshairCommand", off], zeroAtCrosshairCommand(off)], [["topZFromSettings", topZSettings(machine.settings)], topZ]);
   const canDrive = !!plan && plan.dist > 0 && !plan.outside.length;
 
   const ov = document.createElement("div");
@@ -405,7 +411,9 @@ async function setZeroDriving(off: Offset, conn: string) {
   try {
     await freshStatus();
     const st = machine.status;
-    const plan = drivePlan(off, st.mpos, st.wpos, SAFE_Z, topZFromSettings(machine.settings), bedSize(), DRIVE_FEED);
+    const topZ = topZFromSettings(machine.settings), bed = bedSize();
+    const plan = drivePlan(off, st.mpos, st.wpos, SAFE_Z, topZ, bed, DRIVE_FEED);
+    checkCamera([["drivePlan", off, st.mpos, st.wpos, SAFE_Z, topZ, bed, DRIVE_FEED], plan]); // Vergleich, wartet nicht
     if (plan.outside.length) { fail(t("camz.dlg.outside")); return; }
     if (plan.liftCmd) {
       if (!(await sendAndWait(plan.liftCmd, 10000)).ok) { fail(t("camz.log.failed", { cmd: plan.liftCmd })); return; }

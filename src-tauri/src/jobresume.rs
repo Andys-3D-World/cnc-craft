@@ -1,0 +1,351 @@
+//! JOB FORTSETZEN – Zwilling von `buildResume` und `resumeMarks` in `src/jobResume.ts`: den G-Code vor der Startzeile nur
+//! lesen (Einheiten, G90/G91, Ebene, Koordinatensystem, Vorschub, Spindel/Laser, Kühlung, Lage) und daraus den Vorspann
+//! bauen, der diesen Zustand sicher herstellt; dazu die Sprungmarken „(--- Name ---)“. Die regulären Ausdrücke sind von
+//! Hand nachgebaut.
+//!
+//! SICHERHEIT: nur Vergleich, wenn kein Job läuft (Fortsetzen-Fenster, Laden eines Jobs). Gestartet wird immer mit dem
+//! Vorspann, den das Fenster gebaut hat; Rust schickt nichts an die Maschine. Fälle: `tests/fixtures/jobresume-cases.json.gz`.
+
+use crate::gcodelint::js_trim;
+use crate::heightmap::{fixed, number_after, parens_to_space, strip_semicolon, words};
+use crate::jsmath::js_num;
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+const PLUNGE: f64 = 300.0;
+const SPIN_UP: f64 = 3.0;
+
+fn strip(l: &str) -> String {
+    strip_semicolon(&parens_to_space(l)).to_uppercase()
+}
+/// `String(+v.toFixed(3))`
+fn n3(v: f64) -> String {
+    js_num(fixed(v, 3).parse::<f64>().unwrap_or(f64::NAN))
+}
+/// erste `(…)` einer Zeile (Inhalt), sonst None
+fn first_paren(raw: &str) -> Option<&str> {
+    let a = raw.find('(')?;
+    let b = raw[a + 1..].find(')')?;
+    Some(&raw[a + 1..a + 1 + b])
+}
+/// erstes `Z\s*Zahl` irgendwo im Text (wie `.match(/Z\s*([-+]?(?:\d+\.?\d*|\.\d+))/)`)
+fn first_z(code: &str) -> Option<f64> {
+    let c: Vec<char> = code.chars().collect();
+    (0..c.len()).filter(|&i| c[i] == 'Z').find_map(|i| number_after(&c, i + 1)).map(|(v, _)| v)
+}
+
+pub struct Plan {
+    pub pre: Vec<String>,
+    pub rest: Vec<String>,
+    pub pos: (Option<f64>, Option<f64>, Option<f64>),
+    pub spindle: String,
+    pub s: Option<f64>,
+    pub f: Option<f64>,
+    pub tool_note: String,
+}
+
+/// buildResume: Err((Schlüssel, Zahl {n} im Text))
+pub fn build_resume(lines: &[String], from: f64, mode: &str, active_wcs: &str) -> Result<Plan, (&'static str, Option<f64>)> {
+    let len = lines.len() as f64;
+    if from < 0.0 || from >= len {
+        return Err(("res.errRange", Some(len)));
+    }
+    let (mut abs, mut inch, mut plane, mut wcs, mut feed_mode, mut motion) = (true, false, 17.0, None::<f64>, 94.0, 0.0);
+    let (mut f, mut s, mut spindle, mut tool_note) = (None::<f64>, None::<f64>, "M5".to_string(), String::new());
+    let (mut cool7, mut cool8) = (false, false);
+    let (mut x, mut y, mut z, mut a): (Option<f64>, Option<f64>, Option<f64>, Option<f64>) = (None, None, None, None);
+    let upto = if from.is_nan() { 0 } else { from.ceil() as usize };
+    for (i, raw) in lines.iter().enumerate().take(upto) {
+        let code = strip(raw);
+        let w = words(&code);
+        let gs: Vec<f64> = w.iter().filter(|q| q.0 == 'G').map(|q| q.1).collect();
+        let ms: Vec<f64> = w.iter().filter(|q| q.0 == 'M').map(|q| q.1).collect();
+        if gs.iter().any(|&g| g == 92.0 || g == 10.0) {
+            return Err(("res.errOffset", Some(i as f64 + 1.0)));
+        }
+        for &g in &gs {
+            let int = g.fract() == 0.0;
+            if (0.0..=3.0).contains(&g) && int {
+                motion = g;
+            } else if g == 17.0 || g == 18.0 || g == 19.0 {
+                plane = g;
+            } else if g == 20.0 {
+                inch = true;
+            } else if g == 21.0 {
+                inch = false;
+            } else if g == 90.0 {
+                abs = true;
+            } else if g == 91.0 {
+                abs = false;
+            } else if (54.0..=59.0).contains(&g) && int {
+                wcs = Some(g);
+            } else if g == 93.0 || g == 94.0 {
+                feed_mode = g;
+            } else if g == 80.0 {
+                motion = -1.0;
+            }
+        }
+        for &m in &ms {
+            if m == 3.0 || m == 4.0 {
+                spindle = format!("M{}", js_num(m));
+            } else if m == 5.0 {
+                spindle = "M5".into();
+            } else if m == 7.0 {
+                cool7 = true;
+            } else if m == 8.0 {
+                cool8 = true;
+            } else if m == 9.0 {
+                cool7 = false;
+                cool8 = false;
+            } else if m == 0.0 || m == 1.0 || m == 6.0 {
+                tool_note = match first_paren(raw) {
+                    Some(n) if !n.is_empty() => n.to_string(),
+                    _ => js_trim(raw).to_string(),
+                };
+            }
+        }
+        let get = |l: char| w.iter().find(|q| q.0 == l).map(|q| q.1);
+        if let Some(v) = get('F') {
+            f = Some(v);
+        }
+        if let Some(v) = get('S') {
+            s = Some(v);
+        }
+        if gs.iter().any(|&g| g == 53.0 || g == 28.0 || g == 30.0) {
+            x = None;
+            y = None;
+            z = None;
+            a = None;
+            continue;
+        }
+        let (gx, gy, gz, ga) = (get('X'), get('Y'), get('Z'), get('A'));
+        if abs {
+            x = gx.or(x);
+            y = gy.or(y);
+            z = gz.or(z);
+            a = ga.or(a);
+        } else {
+            let add = |p: Option<f64>, d: Option<f64>| match (p, d) {
+                (Some(p), Some(d)) => Some(p + d),
+                _ => p,
+            };
+            x = add(x, gx);
+            y = add(y, gy);
+            z = add(z, gz);
+            a = add(a, ga);
+        }
+    }
+    if !abs {
+        return Err(("res.errRelative", None));
+    }
+    if mode == "plasma" && spindle != "M5" {
+        return Err(("res.errPlasma", None));
+    }
+
+    // sichere Höhe: höchstes Z im ganzen Job, mindestens 1 mm
+    let mut safe: f64 = 1.0;
+    for l in lines {
+        if let Some(v) = first_z(&strip(l)) {
+            safe = crate::gcodesim::mx(safe, v);
+        }
+    }
+
+    let mut pre: Vec<String> = Vec::new();
+    // resumeWcs: das Koordinatensystem aus dem Job, sonst das gerade aktive
+    let sys = match wcs {
+        Some(g) => format!("G{}", js_num(g)),
+        None => active_wcs.to_string(),
+    };
+    pre.push(format!("{} G90 G{}{} G{}", if inch { "G20" } else { "G21" }, js_num(plane), if sys.is_empty() { String::new() } else { format!(" {sys}") }, js_num(feed_mode)));
+    let xy = match (x, y) {
+        (Some(px), Some(py)) => format!("X{} Y{}{}", n3(px), n3(py), a.map(|q| format!(" A{}", n3(q))).unwrap_or_default()),
+        _ => String::new(),
+    };
+    let cool = || {
+        let mut c = Vec::new();
+        if cool7 {
+            c.push("M7");
+        }
+        if cool8 {
+            c.push("M8");
+        }
+        c.join(" ")
+    };
+    if mode == "laser" {
+        pre.push(if spindle == "M5" { "M5 S0".into() } else { format!("{spindle} S0") });
+        if cool7 || cool8 {
+            pre.push(cool());
+        }
+        if !xy.is_empty() {
+            pre.push(format!("G0 {xy}"));
+        }
+    } else {
+        if z.is_some() || mode == "mill" {
+            pre.push(format!("G0 Z{}", n3(safe)));
+        }
+        if spindle != "M5" {
+            pre.push(format!("{spindle}{}", s.map(|q| format!(" S{}", n3(q))).unwrap_or_default()));
+            pre.push(format!("G4 P{}", js_num(SPIN_UP)));
+        }
+        if cool7 || cool8 {
+            pre.push(cool());
+        }
+        if !xy.is_empty() {
+            pre.push(format!("G0 {xy}"));
+        }
+        if let Some(zz) = z {
+            if zz < safe {
+                pre.push(if mode == "mill" {
+                    format!("G1 Z{} F{}", n3(zz), n3(crate::gcodesim::mn(f.unwrap_or(PLUNGE), PLUNGE)))
+                } else {
+                    format!("G0 Z{}", n3(zz))
+                });
+            }
+        }
+    }
+    if let Some(fv) = f {
+        pre.push(format!("G1 F{}", n3(fv)));
+    }
+
+    // erste Zeile: fehlt die Bewegungsart (modal), ergänzen; Laser: Leistung ergänzen
+    let start = if from.is_nan() { 0 } else { from.trunc() as usize };
+    let mut rest: Vec<String> = lines[start..].to_vec();
+    let fw = words(&strip(&rest[0]));
+    let has_axis = fw.iter().any(|q| "XYZA".contains(q.0));
+    let has_motion = fw.iter().any(|q| q.0 == 'G' && q.1 >= 0.0 && q.1 <= 3.0);
+    let mut line0 = rest[0].clone();
+    if has_axis && !has_motion && motion >= 0.0 {
+        line0 = format!("G{} {line0}", js_num(motion));
+    }
+    if mode == "laser" && spindle != "M5" && has_axis && !fw.iter().any(|q| q.0 == 'S') && motion != 0.0 {
+        if let Some(sv) = s {
+            line0 += &format!(" S{}", n3(sv));
+        }
+    }
+    rest[0] = line0;
+    Ok(Plan { pre, rest, pos: (x, y, z), spindle, s, f, tool_note })
+}
+
+/// hasCommand in jobLines.ts: steht in der Zeile ein Befehl (nicht nur Kommentar)?
+pub fn has_command(line: &str) -> bool {
+    let l = js_trim(line);
+    if l.is_empty() || l.starts_with('%') || l.starts_with(';') {
+        return false;
+    }
+    if !l.starts_with('(') {
+        return true;
+    }
+    // `/\([^)]*(?:\)|$)/g`: Klammern weg, eine offene bis zum Ende
+    let mut out = String::new();
+    let mut rest = l;
+    while let Some(p) = rest.find('(') {
+        out.push_str(&rest[..p]);
+        match rest[p + 1..].find(')') {
+            Some(b) => rest = &rest[p + 1 + b + 1..],
+            None => {
+                rest = "";
+                break;
+            }
+        }
+    }
+    out.push_str(rest);
+    let t = strip_semicolon(&out).replace('%', "");
+    !js_trim(&t).is_empty()
+}
+
+/// `s.slice(0, n)` in UTF-16-Einheiten (ein Zeichen über der Grenze fällt ganz weg)
+fn slice16(s: &str, n: usize) -> String {
+    let mut out = String::new();
+    let mut len = 0;
+    for c in s.chars() {
+        len += c.len_utf16();
+        if len > n {
+            break;
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// resumeMarks: Kommentarzeilen „(--- Name ---)“ als Sprungziele (Zeilennummern ohne Kommentarzeilen)
+pub fn resume_marks(content: &str) -> Value {
+    let mut marks = Vec::new();
+    let mut n = 0;
+    for part in content.split('\n') {
+        let raw = part.strip_suffix('\r').unwrap_or(part);
+        let l = js_trim(raw);
+        if l.is_empty() || l.starts_with('%') || l.starts_with(';') {
+            continue;
+        }
+        if !has_command(l) {
+            if let Some(label) = crate::setupsheet::mark(l) {
+                if !label.is_empty() {
+                    marks.push(json!({ "line": n, "label": slice16(&label, 80) }));
+                }
+            }
+            continue;
+        }
+        n += 1;
+    }
+    Value::Array(marks)
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "op")]
+pub enum Job {
+    #[serde(rename = "build")]
+    Build {
+        lines: Vec<String>,
+        from: f64,
+        mode: String,
+        #[serde(default, rename = "activeWcs")]
+        active_wcs: String,
+    },
+    #[serde(rename = "marks")]
+    Marks { content: String },
+}
+
+pub fn run(job: &Job) -> Value {
+    match job {
+        Job::Build { lines, from, mode, active_wcs } => match build_resume(lines, *from, mode, active_wcs) {
+            Ok(p) => json!({
+                "pre": p.pre, "rest": p.rest, "pos": { "x": p.pos.0, "y": p.pos.1, "z": p.pos.2 },
+                "spindle": p.spindle, "s": p.s, "f": p.f, "toolNote": p.tool_note
+            }),
+            Err((key, n)) => json!({ "error": key, "n": n }),
+        },
+        Job::Marks { content } => resume_marks(content),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ornament::exact_diff;
+    use flate2::read::GzDecoder;
+    use std::io::Read;
+
+    #[derive(Deserialize)]
+    struct Case {
+        name: String,
+        job: Value,
+        want: Value,
+    }
+
+    #[test]
+    fn same_job_resume_as_typescript() {
+        let f = std::fs::File::open(concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/fixtures/jobresume-cases.json.gz")).unwrap();
+        let mut s = String::new();
+        GzDecoder::new(f).read_to_string(&mut s).unwrap();
+        let cases: Vec<Case> = serde_json::from_str(&s).unwrap();
+        assert!(cases.len() >= 30, "too few cases: {}", cases.len());
+        let mut bad = Vec::new();
+        for c in &cases {
+            let job: Job = serde_json::from_value(c.job.clone()).unwrap_or_else(|e| panic!("{}: {e}", c.name));
+            if let Some(d) = exact_diff(&run(&job), &c.want, "") {
+                bad.push(format!("{}: {d}", c.name));
+            }
+        }
+        assert!(bad.is_empty(), "{} of {} differ:\n{}", bad.len(), cases.len(), bad.join("\n"));
+    }
+}
