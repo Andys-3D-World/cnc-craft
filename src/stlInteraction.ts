@@ -337,6 +337,8 @@ function showStlDialog(
   insertBtn.addEventListener("click", () => {
     if (featCheck.checked) {
       const f = features();
+      // the same in Rust (stlslice.rs, recognize_features), in the background; what is inserted stays the TypeScript result
+      if (rust) checkImport("import_stl_features", stlBody(rust.source, rust.data, view, 0), JSON.parse(JSON.stringify(f)));
       if (!f.features.length) return;
       const pct = parseFloat(scaleInput.value) || 100;
       const cut: MeshCut = { v: view, h: 0, p: pct, holes: true, feat: true };

@@ -7,6 +7,9 @@
 //! dem größten Umriss suchen. Folgt dem TypeScript Zeile für Zeile; die Zahlen kommen ohne Winkelrechnung aus, der
 //! Test vergleicht trotzdem auf 1e-9. Gemeinsame Fälle: `tests/fixtures/stlslice-cases.json.gz`
 //! (festgehalten von `tests/stlSliceRust.test.ts`). Der Auftrag kommt aus stlBody() in stlMesh.ts.
+//!
+//! Dazu `recognize_features`: Zwilling von `src/meshFeatures.ts` (Außenkontur, durchgehende Löcher, Taschen bis zu
+//! einem Boden). Fälle: `tests/fixtures/meshfeatures-cases.json.gz` (`tests/meshFeaturesRust.test.ts`).
 
 use crate::gcodesim::{hypot2, mn, mx};
 use crate::importdxf::parse_float;
@@ -690,6 +693,200 @@ fn classify_and_orient(loops: &mut [Loop]) {
             lp.points.reverse();
             lp.area = -lp.area;
         }
+    }
+}
+
+// =====================================================================
+// ERKENNEN: AUSSENKONTUR, LÖCHER, TASCHEN (meshFeatures.ts)
+// =====================================================================
+
+fn in_loop(p: Pt, pts: &[Pt]) -> bool {
+    let mut inside = false;
+    let n = pts.len();
+    if n == 0 {
+        return false;
+    }
+    let mut j = n - 1;
+    for i in 0..n {
+        let (a, b) = (pts[i], pts[j]);
+        if (a.v > p.v) != (b.v > p.v) && p.u < (b.u - a.u) * (p.v - a.v) / (b.v - a.v) + a.u {
+            inside = !inside;
+        }
+        j = i;
+    }
+    inside
+}
+
+/// Material an dieser Stelle des Schnitts? (in ungerade vielen geschlossenen Konturen)
+fn material(s: &Slice, p: Pt) -> bool {
+    s.loops.iter().filter(|l| l.closed && in_loop(p, &l.points)).count() % 2 == 1
+}
+
+/// Punkte im Inneren einer Kontur (Raster 16 × 16 über die Umgebung)
+fn samples(l: &Loop) -> Vec<Pt> {
+    let n = 16.0;
+    let (mut u0, mut u1, mut v0, mut v1) = (f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY);
+    for p in &l.points {
+        u0 = mn(u0, p.u);
+        u1 = mx(u1, p.u);
+        v0 = mn(v0, p.v);
+        v1 = mx(v1, p.v);
+    }
+    let mut out = Vec::new();
+    for i in 0..16 {
+        for j in 0..16 {
+            let p = Pt { u: u0 + (u1 - u0) * (i as f64 + 0.5) / n, v: v0 + (v1 - v0) * (j as f64 + 0.5) / n };
+            if in_loop(p, &l.points) {
+                out.push(p);
+            }
+        }
+    }
+    out
+}
+
+/// Höhen der Böden: waagerechte Dreiecke, die nach oben (zum Betrachter) zeigen
+pub fn floor_levels(m: &Welded, vc: &View) -> Vec<f64> {
+    let (u, v, w) = (&vc.u, &vc.v, &vc.w);
+    let t_span = vc.max_w - vc.min_w;
+    let tol = mx(1e-4, t_span * 1e-5);
+    let gap = mx(0.02, t_span * 0.002);
+    // Schlüssel in der Reihenfolge des ersten Auftretens (wie die Map im TypeScript)
+    let mut keys: Vec<f64> = Vec::new();
+    for t in 0..m.tris.len() / 3 {
+        let (a, b, c) = (m.tris[3 * t] as usize, m.tris[3 * t + 1] as usize, m.tris[3 * t + 2] as usize);
+        let (wmin, wmax) = (min3(w[a], w[b], w[c]), max3(w[a], w[b], w[c]));
+        if wmax - wmin > tol {
+            continue;
+        }
+        let nz = (u[b] - u[a]) * (v[c] - v[a]) - (v[b] - v[a]) * (u[c] - u[a]);
+        if nz <= 1e-9 {
+            continue;
+        }
+        let h = crate::jsmath::js_round(((wmin + wmax) / 2.0) / tol) * tol;
+        if !keys.contains(&h) {
+            keys.push(h);
+        }
+    }
+    let mut lv: Vec<f64> = keys.into_iter().filter(|&h| h > vc.min_w + gap && h < vc.max_w - gap).collect();
+    lv.sort_by(|x, y| y.partial_cmp(x).unwrap_or(std::cmp::Ordering::Equal));
+    let mut out: Vec<f64> = Vec::new();
+    for h in lv {
+        if out.last().is_none_or(|&l| l - h > gap) {
+            out.push(h);
+        }
+    }
+    out
+}
+
+/// Formen aus dem Modell: Außenkontur, Löcher (durchgehend), Taschen (bis zu einem Boden) – wie `recognizeFeatures`
+pub fn recognize_features(m: &Welded, vc: &View, slab: &Slab) -> serde_json::Value {
+    let (top, bot) = (vc.max_w, vc.min_w);
+    let t = top - bot;
+    let d = mn(0.1, mx(0.005, t / 100.0));
+    let mut features: Vec<serde_json::Value> = Vec::new();
+    let (mut steps, mut from_below, mut open) = (0usize, 0usize, 0usize);
+    let (mut min_u, mut min_v, mut max_u, mut max_v) = (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
+    let mut pts_all: Vec<Pt> = Vec::new();
+    if t > 0.0 {
+        let s_bot = slice_mesh(m, vc, slab, bot + d);
+        let s_top = slice_mesh(m, vc, slab, top - d);
+        open = s_bot.open_count;
+        let outer_area = |s: &Slice| s.loops.iter().fold(0.0, |a, l| a + if l.closed && !l.is_hole { l.area.abs() } else { 0.0 });
+        for l in &s_bot.loops {
+            if !l.closed {
+                continue;
+            }
+            if !l.is_hole {
+                features.push(serde_json::json!({ "kind": "outside", "depth": t, "points": l.points }));
+                pts_all.extend_from_slice(&l.points);
+                continue;
+            }
+            let sm = samples(l);
+            if !sm.is_empty() && sm.iter().any(|&p| !material(&s_top, p)) {
+                features.push(serde_json::json!({ "kind": "inside", "depth": t, "points": l.points }));
+                pts_all.extend_from_slice(&l.points);
+            } else {
+                from_below += 1;
+            }
+        }
+        for lvl in floor_levels(m, vc) {
+            let above = slice_mesh(m, vc, slab, lvl + d);
+            let below = slice_mesh(m, vc, slab, lvl - d);
+            for l in &above.loops {
+                if !l.closed || !l.is_hole {
+                    continue;
+                }
+                let sm = samples(l);
+                if sm.iter().any(|&p| material(&below, p)) && sm.iter().any(|&p| !material(&s_top, p)) {
+                    features.push(serde_json::json!({ "kind": "pocket", "depth": top - lvl, "points": l.points }));
+                    pts_all.extend_from_slice(&l.points);
+                }
+            }
+            if outer_area(&above) < outer_area(&below) * 0.995 {
+                steps += 1;
+            }
+        }
+        for p in &pts_all {
+            min_u = mn(min_u, p.u);
+            max_u = mx(max_u, p.u);
+            min_v = mn(min_v, p.v);
+            max_v = mx(max_v, p.v);
+        }
+    }
+    serde_json::json!({ "features": features, "thickness": t, "steps": steps, "fromBelow": from_below, "open": open,
+        "minU": min_u, "minV": min_v, "maxU": max_u, "maxV": max_v })
+}
+
+/// Auftrag wie `run` (Körper aus stlBody), aber nur die Erkennung
+pub fn run_features(head: &Head, data: &[u8]) -> Result<serde_json::Value, String> {
+    let mesh = if head.source == "stl" {
+        read_stl(data)?
+    } else {
+        if data.len() % 4 != 0 {
+            return Err("positions are not f32".into());
+        }
+        finish_mesh(data.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect())
+    };
+    let welded = weld_mesh(&mesh);
+    let vc = view_coords(&welded, &head.view)?;
+    let slab = slab_index(&welded, &vc);
+    Ok(recognize_features(&welded, &vc, &slab))
+}
+
+#[cfg(test)]
+mod feature_tests {
+    use super::*;
+    use crate::ornament::exact_diff;
+    use std::io::Read;
+
+    #[derive(serde::Deserialize)]
+    struct Case {
+        name: String,
+        job: Head,
+        positions: Vec<f32>,
+        want: serde_json::Value,
+    }
+
+    #[test]
+    fn same_mesh_features_as_typescript() {
+        let f = std::fs::File::open(concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/fixtures/meshfeatures-cases.json.gz")).unwrap();
+        let mut s = String::new();
+        flate2::read::GzDecoder::new(f).read_to_string(&mut s).unwrap();
+        let cases: Vec<Case> = serde_json::from_str(&s).unwrap();
+        assert!(cases.len() >= 8, "too few cases: {}", cases.len());
+        let mut bad = Vec::new();
+        for c in &cases {
+            let data: Vec<u8> = c.positions.iter().flat_map(|v| v.to_le_bytes()).collect();
+            match run_features(&c.job, &data) {
+                Ok(v) => {
+                    if let Some(d) = exact_diff(&v, &c.want, "") {
+                        bad.push(format!("{}: {d}", c.name));
+                    }
+                }
+                Err(e) => bad.push(format!("{}: {e}", c.name)),
+            }
+        }
+        assert!(bad.is_empty(), "{} of {} differ:\n{}", bad.len(), cases.len(), bad.join("\n"));
     }
 }
 

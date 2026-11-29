@@ -12,7 +12,7 @@
  *  3. Knapp über der Unterseite schneiden: Außenkonturen = Umriss, Löcher = Durchgangslöcher
  * Nicht erkannt: Schrägen/Rundungen (Fasen, Radien), Stufen am Außenrand, Hinterschnitte.
  */
-import { WeldedMesh, ViewCoords, SliceResult, SliceLoop, Pt, sliceMesh } from "./stlLoader";
+import { sliceMesh, type WeldedMesh, type ViewCoords, type SliceResult, type SliceLoop, type Pt } from "./stlMesh.ts";
 
 export type FeatureKind = "outside" | "inside" | "pocket";
 export interface MeshFeature { kind: FeatureKind; depth: number; points: Pt[] }

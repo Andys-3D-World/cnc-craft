@@ -1308,6 +1308,20 @@ async fn import_trace(request: tauri::ipc::Request<'_>) -> Result<imagetrace::Ou
 
 /// STL EINLESEN UND SCHNEIDEN (stlslice.rs): Datei bzw. Dreiecksliste, Ansicht und Höhe als Rohdaten (stlBody in
 /// stlMesh.ts). Das Fenster vergleicht die Antwort mit seinem Schnitt (importRust.ts); eingefügt wird weiter das TypeScript.
+/// STL-ERKENNUNG (stlslice.rs, recognize_features): derselbe Körper wie bei import_stl; Rust erkennt Außenkontur, Löcher
+/// und Taschen. Das Fenster vergleicht (stlInteraction.ts); eingefügt wird sein Ergebnis.
+#[tauri::command]
+async fn import_stl_features(request: tauri::ipc::Request<'_>) -> Result<serde_json::Value, String> {
+    let tauri::ipc::InvokeBody::Raw(body) = request.body() else { return Err("expected the model as raw data".into()) };
+    let body = body.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let (head, data) = stlslice::split_body(&body)?;
+        stlslice::run_features(&head, data)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 async fn import_stl(request: tauri::ipc::Request<'_>) -> Result<stlslice::Output, String> {
     let tauri::ipc::InvokeBody::Raw(body) = request.body() else { return Err("expected the model as raw data".into()) };
@@ -2252,6 +2266,7 @@ pub fn run() {
             gcode_lint_check,
             barcode_check,
             material_detect_check,
+            import_stl_features,
             stock_mark_check,
             free_spot_check,
             lathe_generate,
