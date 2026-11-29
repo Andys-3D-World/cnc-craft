@@ -3,6 +3,7 @@
  * Bewusst kein eigenes Fenster/iframe (CSP: frame-src none): die Seite liegt über der App, beim Drucken wird nur sie
  * ausgegeben (styles.css @media print). Die gespeicherte Datei geht in jedem Browser, falls Drucken hier nicht klappt.
  */
+import { checkImport, importInApp } from "../importers/importRust";
 import { save } from "@tauri-apps/plugin-dialog";
 import { writeFile } from "@tauri-apps/plugin-fs";
 import { t, currentLanguage } from "../i18n/i18n";
@@ -85,6 +86,8 @@ function programInfo(lines: string[], zones: { pts: { x: number; y: number }[] }
   }
   const has = minX !== Infinity;
   const { ops, changes } = summarizeJob(lines);
+  // Rust liest dieselben Zeilen (nur Vergleich, bis 200 000 Zeilen)
+  if (importInApp() && lines.length <= 200000) checkImport("setup_sheet_check", { job: { op: "summarize", lines } }, JSON.parse(JSON.stringify({ ops, changes })));
   // Zwiebelhaut (onionSkin.ts): steht im Programm – bleibt sie stehen, hängen die Teile nach dem Job noch daran
   const sk = skinInfo(lines);
   const h = sk ? (sk.hMax - sk.hMin > 0.005 ? `${sk.hMin.toFixed(2)}–${sk.hMax.toFixed(2)}` : sk.hMax.toFixed(2)) : "";
@@ -199,6 +202,7 @@ export async function openSetupSheet(log: (s: string) => void) {
   const deep = Math.max(0, -prog.cutMinZ, info.skinStock);
   if (!two) warnings.push(...limitReport(lines));
   const zero = has ? zeroPosition({ minX, minY, maxX, maxY }) : "other";
+  if (has && importInApp()) checkImport("setup_sheet_check", { job: { op: "zero", minX, minY, maxX, maxY } }, zero);
   const zeroText = zero === "other" && has
     ? t("sheet.zero.other", { x: minX.toFixed(1), y: minY.toFixed(1) })
     : t("sheet.zero." + zero);

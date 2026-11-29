@@ -97,6 +97,7 @@ mod layercuts;
 mod reimportapply;
 mod units;
 mod genrun;
+mod setupsheet;
 mod elfimg;
 mod flash;
 mod fonts;
@@ -1978,6 +1979,13 @@ fn gen_run_check(job: genrun::Job) -> serde_json::Value {
     genrun::run(&job)
 }
 
+/// EINRICHTEBLATT (setupsheet.rs): Bearbeitungen/Werkzeugwechsel aus dem G-Code und Lage des Nullpunkts wie setupSheet.ts.
+/// Das Fenster vergleicht; das Blatt macht das Fenster.
+#[tauri::command(async)]
+fn setup_sheet_check(job: setupsheet::Job) -> serde_json::Value {
+    setupsheet::run(&job)
+}
+
 /// FUGEN AUSLEGEN (seamsplit.rs): das Teil (mm), die Fugen, Fräser-Ø bzw. Schnittspalt, Art und Verschiebung der Kante wie
 /// beim Teilen im Fenster. Das Fenster vergleicht die Fugen und ihre Meldungen (splitJob.ts); erzeugt werden weiter seine Stücke.
 #[tauri::command(async)]
@@ -2400,6 +2408,7 @@ pub fn run() {
             reimport_apply_check,
             units_check,
             gen_run_check,
+            setup_sheet_check,
             stock_mark_check,
             free_spot_check,
             lathe_generate,
