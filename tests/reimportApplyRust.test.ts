@@ -82,6 +82,60 @@ test("re-import apply: pinned result for Rust (reimportapply-cases.json.gz)", ()
     run(`plan ${k}: new part`, lists, plan, all, job.source);
   });
 
+  // ---- Grenzfälle aus einer Fehlerprüfung ----
+  const everything = (): Choices => ({ changed: true, added: true, gone: true, skip: new Set(), off: new Set(), unclear: new Map(), openNew: true });
+  plans.forEach(({ job }, k) => {
+    if (k % 2) return;
+    const lists = job.lists.map(l => copy(l.shapes));
+    // offene Linie mit Startpunkt: der Startpunkt gilt nur an geschlossenen Formen und wandert hier nicht mit
+    lists[0].filter((x: any) => x.type === "polyline" && !x.closed).forEach((x: any) => { x.cutStart = 0.3; });
+    const plan: any = copy(planReimport(copy(job.lists), copy(job.file), { source: job.source, tol: job.tol, unit: job.unit }));
+    // Tiefe aus der Datei; „nur die Tiefe geändert“ an einer Form mit anderer Geometrie: die Geometrie bleibt
+    plan.items.filter((i: any) => i.kind === "same" || i.kind === "changed").forEach((i: any, q: number) => { if (q % 2 === 0) i.depth = [-1, -2.5 - q]; });
+    const one = plan.items.find((i: any) => i.kind === "changed");
+    if (one) one.depthOnly = true;
+    // unklare Formen: eine Datei-Form, die nicht zur Wahl stand (wird übergangen)
+    const ch = everything();
+    plan.items.filter((i: any) => i.kind === "unclear").forEach((i: any) => {
+      const j = plan.fresh.findIndex((_: unknown, j: number) => !(i.cands ?? []).includes(j));
+      if (j >= 0) ch.unclear.set(i.id, j);
+    });
+    run(`plan ${k}: depth from the file, depth only, a choice not offered, open line with start`, lists, plan, ch, job.source);
+  });
+  plans.forEach(({ job }, k) => {
+    // neue Form in einem Teil, dessen Formen in zwei Gruppen liegen: sie kommt in die größere, nicht in die erste
+    const lists = job.lists.map(l => copy(l.shapes));
+    const plan: any = planReimport(copy(job.lists), copy(job.file), { source: job.source, tol: job.tol, unit: job.unit });
+    const neu = plan.items.find((i: any) => i.kind === "new" && plan.fresh[i.nu]?.groupId);
+    if (!neu) return;
+    const part = plan.fresh[neu.nu].groupId;
+    const mates = plan.items.filter((i: any) => (i.kind === "same" || i.kind === "changed") && i.cluster === neu.cluster && plan.fresh[i.nu]?.groupId === part)
+      .sort((a: any, b: any) => a.nu - b.nu);
+    if (mates.length < 3) return;
+    const first = lists[mates[0].list]?.find((x: any) => x.id === mates[0].oldId);
+    if (!first) return;
+    first.groupId = "LONELY";
+    run(`plan ${k}: new shape next to a part in two groups`, lists, plan, everything(), job.source);
+  });
+  plans.forEach(({ job }, k) => {
+    // verknüpfte Kopien mit altem Stempel, aber unverändertem Original: ihre eigenen Zahlen bleiben (nur Rundungs-Rauschen)
+    if (k % 3) return;
+    const lists = job.lists.map(l => copy(l.shapes));
+    const src = lists[0].filter((x: any) => x.groupId === "A" && !x.link);
+    if (!src.length) return;
+    const clones = src.map((x: any, i: number) => { const c = copy(x); c.id = `e${k}_${i}`; c.groupId = "A4"; delete c.imp; translateShape(c, 300, 70); return c; });
+    linkClones(src, clones);
+    const list = [...lists[0], ...clones];
+    refreshLinks(list, shapeIndex([list]));
+    clones.forEach((c: any) => {
+      c.link.h = "stale";
+      if (Array.isArray(c.points) && c.points[0]) c.points[0].x += 1e-9; else if (typeof c.x === "number") c.x += 1e-9;
+    });
+    lists[0] = list;
+    const plan = planReimport(lists.map(shapes => ({ shapes: copy(shapes) })), copy(job.file), { source: job.source, tol: job.tol, unit: job.unit });
+    run(`plan ${k} with stale copies: default`, lists, plan, defaultChoices(plan), job.source);
+  });
+
   assert.ok(cases.length >= 60, "cases: " + cases.length);
   const out = JSON.stringify(cases) + "\n";
   if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(out, { level: 9 }));

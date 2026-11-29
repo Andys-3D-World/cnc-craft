@@ -87,6 +87,13 @@ test("job resume: pinned result for Rust (jobresume-cases.json.gz)", () => {
   build("no Z anywhere", ["G21 G90", "G0 X1 Y1", "M3 S100", "G1 X5 F100", "G1 X6"], 4, "mill");
   build("Z above 1 deep only", ["G0 Z0.5", "G1 X1 Z-1 F50", "G1 X2"], 2, "mill");
   build("fractional start line", ["G21 G90", "G0 X1 Y1 Z5", "G1 Z-1 F100", "G1 X5"], 1.5, "mill");
+  // Grenzfälle aus einer Fehlerprüfung
+  build("offset G10 before the start", ["G21", "G10 L20 P1 X0", "G1 X1", "G1 X2"], 2, "mill");
+  build("G2.5 is no motion", ["G0 X0 Y0 Z1", "G1 X1 F100", "G2.5 X3", "X4 Y4"], 3, "mill");
+  build("plane G19", ["G19", "G0 X1 Y1 Z1", "G1 X2 F100"], 2, "mill");
+  build("G21 after G20", ["G20", "G21", "G0 X1 Y1 Z1", "G1 X2 F100"], 3, "mill");
+  build("G94 after G93", ["G93", "G94", "G1 X1 Y1 Z1 F100", "G1 X2"], 3, "mill");
+  build("safe height after a Z without number", ["G21 G90", "G0 X1 Y1", "G0 ZZ12", "G1 X5 Z-1 F100", "G1 X6"], 4, "mill");
 
   // Sprungmarken
   const marks = (name: string, content: string) => cases.push({ name: "marks: " + name, job: { op: "marks", content }, want: jr.resumeMarks(content) });
