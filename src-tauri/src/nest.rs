@@ -46,6 +46,9 @@ pub struct Unit {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Job {
+    /// die Formen, die verschachtelt werden (je Satz eine Liste) – daraus bildet Rust die Teile wie buildUnits
+    #[serde(default)]
+    pub sets: Vec<Vec<Value>>,
     pub cols: i64,
     pub rows: i64,
     pub lo: i64,
@@ -225,6 +228,88 @@ fn dilate(m: &[u8], cols: usize, rows: usize, r: f64) -> Vec<u8> {
     out
 }
 
+// ---------------- Teile bilden (buildUnits) ----------------
+
+const ROTATABLE: [&str; 5] = ["polyline", "circle", "arc", "line", "rect"];
+
+fn closed_paths(members: &[Value]) -> Vec<Vec<crate::shapes::Pt>> {
+    let mut out = Vec::new();
+    for s in members {
+        for p in crate::shapes::shape_to_paths(s) {
+            if p.closed && p.pts.len() >= 3 {
+                out.push(p.pts);
+            }
+        }
+    }
+    out
+}
+
+/// Gruppen bleiben zusammen; ein kleines Teil ganz in einer geschlossenen Kontur eines größeren gehört dazu
+pub fn build_units(list: &[Value]) -> Vec<(Vec<Value>, bool)> {
+    use crate::shapes::{group_bounds, path_area, point_in_path, Bounds};
+    let key = |s: &Value| -> Value {
+        match s.get("groupId") {
+            Some(g) if crate::rules::is_truthy(Some(g)) => g.clone(),
+            _ => s.get("id").cloned().unwrap_or(Value::Null),
+        }
+    };
+    let mut keys: Vec<Value> = Vec::new();
+    let mut groups: Vec<Vec<Value>> = Vec::new();
+    for s in list {
+        let k = key(s);
+        match keys.iter().position(|x| *x == k) {
+            Some(i) => groups[i].push(s.clone()),
+            None => {
+                keys.push(k);
+                groups.push(vec![s.clone()]);
+            }
+        }
+    }
+    let mut units: Vec<(Vec<Value>, Bounds, f64)> = Vec::new();
+    for members in groups {
+        if let Some(b) = group_bounds(&members) {
+            let area = (b.max_x - b.min_x) * (b.max_y - b.min_y);
+            units.push((members, b, area));
+        }
+    }
+    units.sort_by(|a, b| a.2.partial_cmp(&b.2).unwrap_or(std::cmp::Ordering::Equal));
+    let inside = |a: &Bounds, b: &Bounds| a.min_x >= b.min_x && a.max_x <= b.max_x && a.min_y >= b.min_y && a.max_y <= b.max_y;
+    let mut merged = vec![false; units.len()];
+    for i in 0..units.len() {
+        let probe = crate::shapes::shape_to_paths(&units[i].0[0])
+            .first()
+            .and_then(|p| p.pts.first().map(|q| (q.x, q.y)))
+            .unwrap_or((units[i].1.min_x, units[i].1.min_y));
+        for j in i + 1..units.len() {
+            let (ua, ub) = (units[i].2, units[i].1);
+            let (va, vb) = (units[j].2, units[j].1);
+            if merged[j] || ua >= va * 0.999 || !inside(&ub, &vb) {
+                continue;
+            }
+            let closed = closed_paths(&units[j].0);
+            let max_area = closed.iter().fold(0.0, |m: f64, pts| crate::gcodesim::mx(m, path_area(pts).abs()));
+            if max_area <= 0.0 {
+                continue;
+            }
+            if closed.iter().any(|pts| point_in_path(probe.0, probe.1, pts)) {
+                let add = units[i].0.clone();
+                units[j].0.extend(add);
+                merged[i] = true;
+                break;
+            }
+        }
+    }
+    units
+        .into_iter()
+        .enumerate()
+        .filter(|(i, _)| !merged[*i])
+        .map(|(_, (members, _, _))| {
+            let rot = members.iter().all(|s| s.get("type").and_then(|t| t.as_str()).is_some_and(|t| ROTATABLE.contains(&t)));
+            (members, rot)
+        })
+        .collect()
+}
+
 pub fn run(job: &Job) -> Value {
     let mut grid = Bed::new(job.cols, job.rows);
     let mut obst = Bed::new(job.cols, job.rows);
@@ -318,7 +403,13 @@ pub fn run(job: &Job) -> Value {
             centre = json!({ "sx": sx, "sy": sy, "moved": true, "dx": dx, "dy": dy });
         }
     }
-    json!({ "placed": placed, "centre": centre })
+    let units: Vec<Value> = job
+        .sets
+        .iter()
+        .flat_map(|set| build_units(set))
+        .map(|(members, rot)| json!({ "ids": members.iter().map(|s| s.get("id").cloned().unwrap_or(Value::Null)).collect::<Vec<_>>(), "canRotate": rot }))
+        .collect();
+    json!({ "placed": placed, "centre": centre, "units": units })
 }
 
 #[cfg(test)]

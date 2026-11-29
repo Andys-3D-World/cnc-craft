@@ -327,6 +327,8 @@ export function nestShapes(opts: NestOptions, only?: any[], sets?: any[][], onRe
   const selIds = new Set<string>(st.selectedShapeIds);
   const list = only || (selIds.size ? st.shapes.filter((s: any) => selIds.has(s.id)) : st.shapes);
   const units = sets ? sets.flatMap(buildUnits) : buildUnits(list);
+  // für den Vergleich mit Rust: die Formen, aus denen die Teile entstehen (ohne Bilddaten)
+  const setsIn = onRecord || importInApp() ? (sets ?? [list]).map(l => l.map((s: any) => { const { img, ...rest } = s; return JSON.parse(JSON.stringify(rest)); })) : [];
   if (!units.length) return { placed: 0, failed: 0, total: 0, failedIds: [] };
 
   const bed = bedSizeMm();
@@ -368,7 +370,7 @@ export function nestShapes(opts: NestOptions, only?: any[], sets?: any[][], onRe
   const hiX = grid.cols - lo, hiY = grid.rows - lo;
   // Vergleich mit Rust (nestRust.ts): was die Platzsuche bekommt und was sie findet. Das Raster zeichnet nur das Fenster
   const rec: NestRecord | null = onRecord || importInApp() ? {
-    cols: grid.cols, rows: grid.rows, lo, hiX, hiY, cell, tr, mx, my, cx: tr ? centerY : centerX, cy: tr ? centerX : centerY,
+    sets: setsIn, cols: grid.cols, rows: grid.rows, lo, hiX, hiY, cell, tr, mx, my, cx: tr ? centerY : centerX, cy: tr ? centerX : centerY,
     masks: [], obstacles: [], stock: null, outline: null, units: []
   } : null;
   const maskIds = new Map<object, number>();
@@ -508,7 +510,7 @@ export function nestShapes(opts: NestOptions, only?: any[], sets?: any[][], onRe
     }
   }
   if (rec) {
-    const result = { placed: placedRec, centre };
+    const result = { placed: placedRec, centre, units: units.map(u => ({ ids: u.members.map(s => s.id), canRotate: u.canRotate })) };
     onRecord?.({ ...rec, result });
     checkNest(rec, result);
   }

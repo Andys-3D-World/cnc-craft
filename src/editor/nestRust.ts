@@ -10,6 +10,8 @@
 import { checkImport, importInApp } from "../importers/importRust";
 
 export interface NestRecord {
+  /** die Formen, aus denen die Teile gebildet werden (je Satz eine Liste, ohne Bilddaten) */
+  sets: any[][];
   cols: number; rows: number; lo: number; hiX: number; hiY: number; cell: number;
   tr: boolean; mx: boolean; my: boolean; cx: boolean; cy: boolean;
   /** Raster je Maske (gleiche Teile teilen sich eine Maske und damit die letzte Fundstelle) */
@@ -32,6 +34,7 @@ export function checkNest(rec: NestRecord, result: unknown) {
   let n = rec.cols * rec.rows > 2_000_000 ? Infinity : 0;
   for (const m of rec.masks) for (const r of m.runs) n += r.length + 1;
   n += (rec.stock?.cells.length ?? 0) + (rec.outline?.cells.length ?? 0);
+  for (const l of rec.sets) for (const s of l) n += Array.isArray(s.points) ? s.points.length : 1;
   if (n > MAX_ENTRIES) return;
   const job = { ...rec };
   delete job.result;

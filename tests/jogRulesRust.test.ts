@@ -44,7 +44,7 @@ test("jog rules: pinned result for Rust (jogrules-cases.json.gz)", () => {
   for (const stick of [[1, 0, 0], [1, 1, 0], [0.5, -0.5, 1], [0, 0, -1], [0.2, 0.1], [-1, 1, 0.3]]) for (const level of [0, 1, 2, 3, 4, -1, 1.5])
     run("velocity", stick, { maxFeed: 2000, maxFeedZ: 500 }, level);
   for (const [v, caps] of [[[3000, 0, 0], [2500, 2500, 400]], [[1000, 1000, 600], [800, 1200, 400]], [[100, 0, 0], [null, null, null]], [[0, -5000, 0], [0, 1000]],
-    [[-2000, 2000, -900], [1000, 1000, 300]], [[50, 50, 50], [-1, 0, 10]], [[], [100]]]) run("limitToMachine", v, caps);
+    [[-2000, 2000, -900], [1000, 1000, 300]], [[50, 50, 50], [-1, 0, 10]], [[], [100]], [[3000, 1500, 0], [1000, 1000, 1000]], [[1500, 3000, 900], [1000, 1000, 800]]]) run("limitToMachine", v, caps);
   for (const [feed, acc] of [[2000, 500], [2000, null], [2000, 0], [2000, -5], [60000, 100], [10, 2000], [500, 1e-3], [0, 300]]) run("lookahead", feed, acc);
   const bed = { w: 300, h: 200 };
   for (const [v, from] of [[[2000, 0, 0], [10, 10, 0]], [[-2000, -1000, 0], [1, 1, -2]], [[2000, 1000, 0], [299.9, 199.9, 0]], [[0, 0, 300], [5, 5, -1]], [[0.001, 0, 0], [0, 0, 0]],
@@ -57,7 +57,7 @@ test("jog rules: pinned result for Rust (jogrules-cases.json.gz)", () => {
   const ctx = { connected: true, protocol: "grbl", state: "Idle", jobActive: false, jobPaused: false, jobLoaded: true, busy: false, dialog: false, focused: true };
   const ctxs = [ctx, { ...ctx, connected: false }, { ...ctx, protocol: "marlin" }, { ...ctx, state: "Alarm" }, { ...ctx, jobActive: true }, { ...ctx, jobActive: true, jobPaused: true },
     { ...ctx, busy: true }, { ...ctx, dialog: true }, { ...ctx, focused: false }, { ...ctx, state: "Jog" }, { ...ctx, state: "Hold" }, { ...ctx, state: "Run" }, { ...ctx, jobLoaded: false },
-    { ...ctx, state: "Hold", busy: true }, { ...ctx, jobActive: true, jobPaused: true, dialog: true }];
+    { ...ctx, state: "Hold", busy: true }, { ...ctx, jobActive: true, jobPaused: true, dialog: true }, { ...ctx, state: "Alarm", jobActive: true }];
   for (const c of ctxs) {
     run("blockReason", c);
     for (const dm of [true, false]) {
@@ -85,7 +85,7 @@ test("jog rules: pinned result for Rust (jogrules-cases.json.gz)", () => {
     { ...hc, jobActive: true }, { ...hc, busy: true }, { ...hc, dialog: true }, { ...hc, focused: false }, { ...hc, state: "" }, { ...hc, state: "Idle:x" }, { ...hc, state: "Door:1", jobActive: true }])
     run("holdBlock", c);
   for (const held of [true, false]) for (const block of [null, "focus"]) for (const driving of [true, false])
-    for (const [state, now, at] of [["Idle", 1000, 800], ["Idle", 1000, 900], ["Jog", 1000, 0]]) run("holdAction", held, block, driving, state, now, at);
+    for (const [state, now, at] of [["Idle", 1000, 800], ["Idle", 1000, 900], ["Idle", 1000, 850], ["Jog", 1000, 0]]) run("holdAction", held, block, driving, state, now, at);
   const rc = { driving: false, connected: true, state: "Jog", retries: 1, now: 1300, lastSent: 1000, cancelAt: 1000 };
   for (const o of [rc, { ...rc, driving: true }, { ...rc, connected: false }, { ...rc, retries: 5 }, { ...rc, retries: 4 }, { ...rc, now: 2001 }, { ...rc, now: 2000 }, { ...rc, lastSent: 1101 },
     { ...rc, lastSent: 1100 }, { ...rc, state: "Jog:1" }, { ...rc, state: "Idle" }, { ...rc, state: "Run" }])
@@ -104,7 +104,8 @@ test("jog rules: pinned result for Rust (jogrules-cases.json.gz)", () => {
     run("travelBox", e);
   const boxes = hj.travelBox(env);
   for (const [v, from] of [[[3000, 0, 0], [295, 10, 0]], [[0, 0, 600], [10, 10, 14.5]], [[0, 0, -600], [10, 10, -69.5]], [[-3000, -3000, 0], [0.5, 0.5, 0]], [[1000, 0, 0], [10, 10, 0]],
-    [[0, 3000, 0], [10, 199.95, 0]], [[0, 0, 600], [10, 10, 30]], [[1000, 1000, 1000], [1, 1, 1]], [[0, 0, 0], [5, 5, 5]], [[3000, 0, 0], [301, 10, 0]]])
+    [[0, 3000, 0], [10, 199.95, 0]], [[0, 0, 600], [10, 10, 30]], [[1000, 1000, 1000], [1, 1, 1]], [[0, 0, 0], [5, 5, 5]], [[3000, 0, 0], [301, 10, 0]],
+    [[1000, -700, 300], [10.12345, 3.33333, 0.0004]]])
     for (const bx of [boxes, [null, null, null], [[0, 100], null, [-5, 5]], []]) run("planHoldStep", v, from, bed, bx);
   run("planHoldStep", [3000, 0, 0], [295, 10, 0], bed, boxes, 0.3);
   for (const cmd of ["X1", "X-1", "X1 Y-1", "Z-1", "Y+1", "X01", "X2", "X1.5", "x1", "  Y1   Z-1  ", "", "X1 X-1", "Q1 X1", "Z-01abc", "X 1", "X 1", "Y-"]) run("dirFromCmd", cmd);

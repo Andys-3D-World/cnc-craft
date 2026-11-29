@@ -151,6 +151,10 @@ test("nesting: pinned placement for Rust (nest-cases.json.gz)", () => {
   run("too many parts", Array.from({ length: 30 }, (_, i) => rect(0, i * 5, 90, 60)), {});
   run("part in a hole", [...frame(), rect(230, 200, 20, 20)], { holes: true });
   run("no holes", [...frame(), rect(230, 200, 20, 20)], { holes: false });
+  // Teile bilden: eine lose Form im Loch gehört zum Teil drumherum, gleich große Kopien übereinander nicht
+  run("loose hole joins its part", [rect(20, 20, 100, 60), circle(50, 50, 8), rect(60, 30, 10, 10), rect(200, 200, 10, 10), circle(240, 240, 3)], { holes: true });
+  run("copies on top of each other", [rect(20, 20, 50, 30), rect(20, 20, 50, 30), rect(20.01, 20, 49.99, 30)], {});
+  run("open outline holds nothing", [{ ...st.createPolyline([{ x: 0, y: 0 }, { x: 200, y: 0 }, { x: 200, y: 200 }, { x: 0, y: 200 }], false, "on-line"), id: "open1" }, rect(50, 50, 20, 20)], {});
   run("obstacles stay", parts(), {}, l => l.slice(0, 3));
   run("obstacles ignored", parts(), { ignoreBed: true }, l => l.slice(0, 3));
   run("in a remnant", parts().slice(0, 4), { marginMm: 2 }, l => l, poly([[0, 0], [200, 0], [200, 120], [120, 160], [0, 160]], { id: "box" }));

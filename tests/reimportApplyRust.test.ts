@@ -95,6 +95,13 @@ test("re-import apply: pinned result for Rust (reimportapply-cases.json.gz)", ()
     const one = plan.items.find((i: any) => i.kind === "changed");
     if (one) one.depthOnly = true;
     // unklare Formen: eine Datei-Form, die nicht zur Wahl stand (wird übergangen)
+    // eine offene Linie mit Startpunkt, deren Geometrie sich wirklich ändert (Startpunkt gilt nur an geschlossenen Formen)
+    const openItem = plan.items.find((i: any) => (i.kind === "same" || i.kind === "changed") && lists[i.list]?.some((x: any) => x.id === i.oldId && x.type === "polyline" && !x.closed && x.points?.length >= 2));
+    if (openItem) {
+      const old = lists[openItem.list].find((x: any) => x.id === openItem.oldId);
+      old.points[0].x += 10; old.points[0].y += 4; old.cutStart = 0.3;
+      openItem.kind = "changed"; delete openItem.depthOnly;
+    }
     const ch = everything();
     plan.items.filter((i: any) => i.kind === "unclear").forEach((i: any) => {
       const j = plan.fresh.findIndex((_: unknown, j: number) => !(i.cands ?? []).includes(j));
@@ -129,7 +136,8 @@ test("re-import apply: pinned result for Rust (reimportapply-cases.json.gz)", ()
     refreshLinks(list, shapeIndex([list]));
     clones.forEach((c: any) => {
       c.link.h = "stale";
-      if (Array.isArray(c.points) && c.points[0]) c.points[0].x += 1e-9; else if (typeof c.x === "number") c.x += 1e-9;
+      // Rauschen unter der Rundung (1e-6) des Vergleichs, aber über der Toleranz des Rust-Vergleichs (1e-9 relativ)
+      if (Array.isArray(c.points) && c.points[0]) { c.points[0].x += 3e-7; c.points[0].y -= 3e-7; } else if (typeof c.x === "number") c.x += 3e-7;
     });
     lists[0] = list;
     const plan = planReimport(lists.map(shapes => ({ shapes: copy(shapes) })), copy(job.file), { source: job.source, tol: job.tol, unit: job.unit });

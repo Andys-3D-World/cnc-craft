@@ -271,6 +271,9 @@ pub fn scaled_time(p: &Prog, factor: f64) -> f64 {
 
 // ---------------- Ähnliches auswählen ----------------
 
+pub(crate) fn is_truthy(v: Option<&Value>) -> bool {
+    truthy(v)
+}
 fn truthy(v: Option<&Value>) -> bool {
     match v {
         None | Some(Value::Null) => false,
