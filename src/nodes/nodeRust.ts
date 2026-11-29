@@ -2,7 +2,7 @@
  * KNOTENGRAPH GEGEN RUST PRÜFEN (src-tauri/src/nodegraph.rs)
  *
  * Bei „Aufs Bett“ rechnet Rust den Graphen im Hintergrund ein zweites Mal: Reihenfolge, Eingänge, Zahlen-Eingänge statt
- * Einstellungen und die Knoten in RUST_NODES. Was Rust noch nicht rechnet (Text, Verschachteln, „Vom Bett“ mit
+ * Einstellungen und die Knoten in RUST_NODES. Was Rust noch nicht rechnet (Text in Umriss-Schriften, Verschachteln, „Vom Bett“ mit
  * „live“), geht als fertiges Ergebnis des Fensters mit. Für die Formen-Bibliothek gehen die Pfad-Daten der gewählten Vorlage
  * mit (`libD`). Das Fenster
  * vergleicht; aufs Bett kommt weiter das Ergebnis des Fensters.
@@ -18,11 +18,15 @@ import { shapeToPaths } from "../shapeTransform.ts";
 /** Knoten, die Rust selbst rechnet (wie RUST_NODES in nodegraph.rs) */
 export const RUST_NODES = new Set([
   "rect", "circle", "polygon", "star", "number", "math", "transform", "place", "offset", "fillet", "array", "merge", "layer", "polar", "onPath", "perforate",
-  "simplify", "frame", "filter", "measure", "mandala", "puzzle", "vent", "hinge", "boolean", "tiles", "pattern", "output", "source", "bgRemove", "curve", "adjust", "engrave", "imgSize", "mask", "dogbone", "libShape", "gear"
+  "simplify", "frame", "filter", "measure", "mandala", "puzzle", "vent", "hinge", "boolean", "tiles", "pattern", "output", "source", "bgRemove", "curve", "adjust", "engrave", "imgSize", "mask", "dogbone", "libShape", "gear", "text"
 ]);
+/** die Einzellinien-Schrift (SINGLE_LINE_FONT in editor/fonts.ts) rechnet Rust selbst, Umriss-Schriften malt das Fenster */
+const SINGLE_LINE = "Relief SingleLine";
 
-/** Rechnet Rust diesen Knoten? („Vom Bett“ mit „live“ hängt an den Formen auf dem Bett – die kennt nur das Fenster) */
-export const rustDoes = (n: { type: string; params: Record<string, any> }) => RUST_NODES.has(n.type) && !(n.type === "source" && n.params?.live);
+/** Rechnet Rust diesen Knoten? („Vom Bett“ mit „live“ hängt an den Formen auf dem Bett – die kennt nur das Fenster; Text nur
+ * in der Einzellinien-Schrift) */
+export const rustDoes = (n: { type: string; params: Record<string, any> }) => RUST_NODES.has(n.type) && !(n.type === "source" && n.params?.live)
+  && !(n.type === "text" && n.params?.font !== SINGLE_LINE);
 
 /** höchstens so viele Formen in allen Ergebnissen zusammen, sonst kein Vergleich (würde zu lange dauern) */
 export const NODE_CHECK_MAX = 5000;

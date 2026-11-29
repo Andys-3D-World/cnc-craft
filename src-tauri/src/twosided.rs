@@ -118,7 +118,7 @@ fn string_to_number(s: &str) -> f64 {
 }
 
 /// String(v) für die Teile eines Felds (Array.prototype.join)
-fn js_string(v: &Value) -> String {
+pub(crate) fn js_string(v: &Value) -> String {
     match v {
         Value::Null => String::new(),
         Value::Bool(b) => b.to_string(),

@@ -8,6 +8,7 @@
  */
 import { parsePathData } from "../importers/svgImport";
 import type { TextParams, TracedText } from "./textTool";
+import { checkSingleLine } from "./singleLineRust";
 
 interface Glyph { name: string; adv: number; paths: { pts: { x: number; y: number }[]; closed: boolean }[]; }
 interface SvgFont { glyphs: Map<string, Glyph>; kern: Map<string, number>; defAdv: number; capHeight: number; }
@@ -104,7 +105,7 @@ export async function traceSingleLine(p: TextParams): Promise<TracedText> {
     if (q.x < minX) minX = q.x; if (q.x > maxX) maxX = q.x;
     if (q.y < minY) minY = q.y; if (q.y > maxY) maxY = q.y;
   }
-  return {
+  const traced: TracedText = {
     loops: loops.map(l => l.map(q => ({ x: q.x - minX, y: q.y - minY }))),
     holes: loops.map(() => false),
     closed,
@@ -113,4 +114,7 @@ export async function traceSingleLine(p: TextParams): Promise<TracedText> {
     width: maxX - minX,
     height: maxY - minY
   };
+  // Rust rechnet denselben Text nach (nur Vergleich)
+  checkSingleLine(p, traced);
+  return traced;
 }

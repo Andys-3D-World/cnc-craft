@@ -1,7 +1,7 @@
 //! KNOTENGRAPH – Zwilling von `evaluate` in `src/nodes/graph.ts` und der Form- und Zahlen-Knoten aus `nodeDefs.ts` und
 //! `moreNodes.ts`: Reihenfolge, Eingänge, Zahlen-Eingänge statt Einstellungen, und je Knoten dieselbe Rechnung.
 //!
-//! Knoten, die Rust noch nicht rechnet (Text, Verschachteln, „Vom Bett“ mit „live“), bringt
+//! Knoten, die Rust noch nicht rechnet (Text in Umriss-Schriften, Verschachteln, „Vom Bett“ mit „live“), bringt
 //! der Auftrag als fertiges Ergebnis des Fensters mit (`given`). Verglichen wird das Ergebnis jedes Knotens, den Rust selbst
 //! rechnet: Bahnen der Formen, Art, Tiefe, Ebene, Werkzeug, Gruppen (nach erstem Auftreten), Hinweise; bei Bildern die
 //! Ecken und alle Bild-Einstellungen außer den Bilddaten. Nur Vergleich: aufs Bett kommt weiter
@@ -11,6 +11,7 @@ use crate::gcodesim::{mn, mx};
 use crate::editops::{dogbones_for_node, BoneOptions};
 use crate::geargen::{gear_with_warnings, Opts as GearOpts};
 use crate::importsvg::parse_path_data;
+use crate::singleline::{self, SINGLE_LINE_FONT};
 use crate::generators::{living_hinge, mandala, suggest_for_thickness, vent, HingeOptions, MandalaOptions, VentOptions};
 use crate::jsmath::{self, js_round};
 use crate::layoutops::polar_placements;
@@ -33,9 +34,9 @@ const PX: f64 = 2.0;
 const MAX_OUT: f64 = 20000.0;
 
 /// Knoten, die hier gerechnet werden (die übrigen kommen fertig vom Fenster)
-pub const RUST_NODES: [&str; 38] = [
+pub const RUST_NODES: [&str; 39] = [
     "rect", "circle", "polygon", "star", "number", "math", "transform", "place", "offset", "fillet", "array", "merge", "layer", "polar", "onPath", "perforate",
-    "simplify", "frame", "filter", "measure", "mandala", "puzzle", "vent", "hinge", "boolean", "tiles", "pattern", "output", "source", "bgRemove", "curve", "adjust", "engrave", "imgSize", "mask", "dogbone", "libShape", "gear",
+    "simplify", "frame", "filter", "measure", "mandala", "puzzle", "vent", "hinge", "boolean", "tiles", "pattern", "output", "source", "bgRemove", "curve", "adjust", "engrave", "imgSize", "mask", "dogbone", "libShape", "gear", "text",
 ];
 /// Gravurverfahren (RASTER_METHODS in raster/dither.ts)
 const RASTER_METHODS: [&str; 14] =
@@ -1141,6 +1142,37 @@ fn run_node(kind: &str, node_id: &str, i: &Map<String, Value>, p: &Map<String, V
             }
             let area: Multi = area.iter().map(|poly| poly.iter().map(|ring| ring.iter().map(|&[x, y]| [x * PX, y * PX]).collect()).collect()).collect();
             let mut list = to_shapes(&area, None);
+            to_origin(&mut list);
+            one("shapes", json!(list))
+        }
+        "text" => {
+            let text = match p.get("text") {
+                None | Some(Value::Null) => String::new(),
+                Some(v) => crate::twosided::js_string(v),
+            };
+            if crate::gcodelint::js_trim(&text).is_empty() {
+                cx.warn = Some("ng.w.noText".into());
+                return Ok(one("shapes", json!([])));
+            }
+            // Umriss-Schriften malt das Fenster auf eine Zeichenfläche – die bleiben im Fenster (kommen als `given`)
+            if p.get("font").and_then(|x| x.as_str()) != Some(SINGLE_LINE_FONT) {
+                return Err("only the single-line font is worked out in Rust".into());
+            }
+            let t = singleline::trace(&singleline::TextParams {
+                text,
+                height_mm: mx(0.5, num(p.get("size"), 20.0)),
+                italic: false,
+                align: "left".into(),
+                line_spacing: 170.0,
+                letter_spacing: num(p.get("spacing"), 0.0),
+            });
+            let gid = new_id("text-");
+            let mut list: Vec<Value> = t
+                .loops
+                .iter()
+                .enumerate()
+                .map(|(i, l)| create_polyline(&l.iter().map(|q| pt(q[0] * PX, q[1] * PX)).collect::<Vec<_>>(), t.closed.get(i).copied().unwrap_or(true), "on-line", group_extra(&gid)))
+                .collect();
             to_origin(&mut list);
             one("shapes", json!(list))
         }

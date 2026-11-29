@@ -39,6 +39,7 @@ G.window.cncState ??= { shapes: [] };
 G.CustomEvent ??= class { type: string; constructor(type: string) { this.type = type; } };
 G.Event ??= class { type: string; constructor(type: string) { this.type = type; } };
 
+await import("./svgFontShim.ts");
 const gr = await import("../src/nodes/graph.ts");
 const { registerAllNodes } = await import("../src/nodes/nodeDefs.ts");
 const { nodeGraphJob, nodeGraphSummary, RUST_NODES } = await import("../src/nodes/nodeRust.ts");
@@ -201,6 +202,7 @@ test("node graph: pinned result for Rust (nodegraph-cases.json.gz)", async () =>
     await one(`mandala ${edge} ${center} ${motif}`, "mandala", { d: 60, sym: 6, rings: 1, edge, center, motif, web: 0 });
   }
   await one("mandala seed text, tiny", "mandala", { d: 5, sym: "10", seed: "2.6", rings: 9 });
+  await one("mandala seed with a fraction", "mandala", { d: 80, sym: 8, rings: 2, seed: 2.6 });
   await one("puzzle", "puzzle", { w: 60, h: 40, cols: 3, rows: 2 });
   for (const outline of ["rounded", "oval", "heart", "bogus"]) await one("puzzle " + outline, "puzzle", { w: 50, h: 50, cols: 2, rows: 2, outline, seed: 4 });
   await one("puzzle one piece, limits", "puzzle", { w: 1, h: 999, cols: 0.4, rows: 99, seed: 0 });
@@ -326,6 +328,12 @@ test("node graph: pinned result for Rust (nodegraph-cases.json.gz)", async () =>
   await one("dogbones tiny tool", "dogbone", { tool: 0 }, [rect(0, 0, 20, 20), rect(5, 5, 15, 15, { millingMode: "inside" })]);
 
   // ---- Mit Knoten, die Rust noch nicht rechnet (das Fenster liefert ihr Ergebnis mit) ----
+  await one("single-line text", "text", { text: "Hallo Welt", font: "Relief SingleLine", size: 12 });
+  await one("single-line text, two lines, spacing", "text", { text: "AT\nVW", font: "Relief SingleLine", size: 0, spacing: 1.5 });
+  await one("single-line text, only spaces", "text", { text: "  \t ", font: "Relief SingleLine" });
+  await one("single-line text from a number", "text", { text: 42, font: "Relief SingleLine", size: "8" });
+  await add("single-line text into offset and frame", graph([["t", "text", { text: "OK", font: "Relief SingleLine", size: 20 }], ["f", "frame", { margin: 3 }],
+    ["o", "offset", { dist: 1 }]], [["t", "shapes", "f", "shapes"], ["f", "shapes", "o", "shapes"]]));
   await add("text into a frame", graph([["t", "text", { text: "Ab" }], ["f", "frame", { margin: 2 }]], [["t", "shapes", "f", "shapes"]]));
   await add("boolean then offset and output", graph([["a", "rect", { w: 40, h: 20 }], ["b", "circle", { d: 30 }], ["u", "boolean", { op: "union" }],
     ["o", "offset", { dist: 2 }], ["out", "output"]], [["a", "shapes", "u", "a"], ["b", "shapes", "u", "b"], ["u", "shapes", "o", "shapes"], ["o", "shapes", "out", "shapes"]]));

@@ -32,7 +32,7 @@ test("inputs: pinned result for Rust (inputs-cases.json.gz)", () => {
     "L", "_rec", "REC", "c", "constructor", "toString", "__proto__", "tan", "HOR", "İ", "?", "help",
     "100,50", "100;50", "12,5;7,5", "100 50", "@30,0", "@100<45", "100<45", "@", "80", "@ 5", "1,2,3", "a,b", "10mm,2cm", "@-5<-90deg", "1;2;3", "   ",
     // Grenzfälle aus einer Fehler-Probe
-    "2X3", "1+".repeat(100) + "1", "1+".repeat(99) + "1", "1e308*10", "1;2;3,4", "1,2,3 4"];
+    "2X3", "1+".repeat(100) + "1", "1+".repeat(99) + "1", "1e308*10", "1;2;3,4", "1,2,3 4", "1,5 2,5"];
   const last = { x: 10, y: 20 };
   for (const t of texts) {
     add(`cmdLine ${JSON.stringify(t)}`, { op: "cmdLine", text: t, last, mouseDir: 0.7, inch: false }, cmdLineSummary(t, last, 0.7, false));
