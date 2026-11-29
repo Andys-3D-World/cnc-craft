@@ -28,7 +28,8 @@ import { checkpoint } from "../editor/history";
 import { activeBed, addBed, bedCount, bedShapes, moveToBed } from "../editor/beds";
 import { MM_TO_PIXEL, groupBounds, shapeToPaths, translateShape } from "../shapeTransform";
 import { drawImageShape, imageSizeMm } from "../raster/imageShape";
-import { layerForShape } from "../laserLayers";
+import { getLayers, layerForShape } from "../laserLayers";
+import { checkNodeGraph } from "./nodeRust";
 import { updateDimensionInputs } from "../uiInputs";
 import { fmtLen, unitName } from "../units";
 
@@ -342,6 +343,8 @@ export function openNodeEditor(log: (s: string) => void) {
     if (!outs.length) { log(t("ng.noOutput")); return; }
     clearTimeout(evalTimer);
     results = await evaluate(g, cache);
+    // Rust rechnet denselben Graphen im Hintergrund nach (nur Vergleich, aufs Bett kommt dieses Ergebnis)
+    checkNodeGraph(g, results, getLayers().map(l => l.id));
     refreshResults();
     const st = app();
     let placed = 0;

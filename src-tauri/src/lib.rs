@@ -87,6 +87,7 @@ mod inputs;
 mod splitpieces;
 mod earcut;
 mod solid;
+mod nodegraph;
 mod elfimg;
 mod flash;
 mod fonts;
@@ -1893,6 +1894,13 @@ fn solid_check(job: solid::Job) -> serde_json::Value {
     solid::run(&job)
 }
 
+/// KNOTENGRAPH (nodegraph.rs): Knoten, Leitungen und die fertigen Ergebnisse der Knoten, die Rust noch nicht rechnet. Das
+/// Fenster vergleicht die Ergebnisse der übrigen Knoten (nodes/nodeRust.ts); aufs Bett kommt weiter sein Ergebnis.
+#[tauri::command(async)]
+fn node_graph_check(job: nodegraph::Job) -> serde_json::Value {
+    nodegraph::evaluate(&job)
+}
+
 /// FUGEN AUSLEGEN (seamsplit.rs): das Teil (mm), die Fugen, Fräser-Ø bzw. Schnittspalt, Art und Verschiebung der Kante wie
 /// beim Teilen im Fenster. Das Fenster vergleicht die Fugen und ihre Meldungen (splitJob.ts); erzeugt werden weiter seine Stücke.
 #[tauri::command(async)]
@@ -2304,6 +2312,7 @@ pub fn run() {
             inputs_check,
             split_pieces_check,
             solid_check,
+            node_graph_check,
             stock_mark_check,
             free_spot_check,
             lathe_generate,
