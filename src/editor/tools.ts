@@ -274,7 +274,7 @@ export function onMouseDown(e: MouseEvent, sx: number, sy: number) {
       void extendClick(live.raw).then(ok => { if (ok) finishChange(); });
       break;
     case "constrain":
-      if (conClick(live.raw, openValue)) finishChange();
+      void conClick(live.raw, openValue).then(ok => { if (ok) finishChange(); });
       break;
     case "lineDim":
       lineDimClick(live.raw);
@@ -729,13 +729,16 @@ export function onMouseUp(e: MouseEvent, sx: number, sy: number) {
     case "moving":
     case "scaling":
     case "rotating":
-      if (live.mode === "moving") conAfterMove(selectedShapes().map(s => s.id)); // verbundene Formen folgen
+    {
+      // verbundene Formen folgen (in der App rechnet Rust; der Rückgängig-Schritt kommt danach)
+      const follow = live.mode === "moving" ? conAfterMove(selectedShapes().map(s => s.id)) : null;
       live.mode = "idle";
       live.originals.clear();
       live.label = "";
       live.snap = null;
-      finishChange();
+      if (follow) void follow.then(() => finishChange()); else finishChange();
       return;
+    }
     case "boxselect": {
       live.mode = "idle";
       const dragged = Math.hypot(sx - live.boxStart.x, sy - live.boxStart.y) > 4;

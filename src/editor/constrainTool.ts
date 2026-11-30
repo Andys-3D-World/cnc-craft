@@ -25,7 +25,7 @@
 import { app, options, screenDist, toScreen } from "./editorState";
 import { MM_TO_PIXEL, Pt, arcGeometry, convertToPolyline, makeRectPoints, shapeBounds, updatePolylineBounds } from "../shapeTransform";
 import { CirRef, GCon, PtRef, SegRef, Shapes, circumcircle, freedom, idsOf, satisfied, solve } from "./sketchSolve";
-import { checkImport, importInApp } from "../importers/importRust";
+import { checkImport, importInApp, readInRust } from "../importers/importRust";
 import { syncPoints } from "./bezier";
 import { toolLog } from "./trimTool";
 import { t } from "../i18n/i18n";
@@ -157,7 +157,35 @@ function component(ids: string[], extra: Stored[] = []): { cons: Stored[]; shape
   return { cons: [...cons], shapes };
 }
 
-/** Lösen und (wenn es geht) in die Zeichnung schreiben. weight(id, i): wie schwer ein Punkt zu bewegen ist */
+/**
+ * Lösen beim Abschließen (Klick, Eingabe, Loslassen): in der App rechnet Rust (sketchsolve.rs, sketch_solve), sonst das
+ * Fenster; dann wie solveAndApply in die Zeichnung schreiben. Beim Ziehen eines Punkts löst weiter das Fenster (sofort).
+ */
+async function solveAndApplyRust(ids: string[], extra: Stored[], weight: (id: string, i: number) => number): Promise<boolean> {
+  const map = byId();
+  const comp = component(ids, extra);
+  if (!comp.cons.length) return true;
+  const shapes: Shapes = new Map([...comp.shapes].map(id => [id, vec(map.get(id))]));
+  const wt = (id: string, i: number) => weight(id, i) * (i === 1 && isCircle(map.get(id)) ? 1e4 : 1);
+  const weights = Object.fromEntries([...shapes].map(([id, pts]) => [id, pts.map((_, i) => wt(id, i))]));
+  type Ans = { ok: boolean; shapes: [string, Pt[]][] };
+  const ts = (): Ans => { const r = solve(shapes, comp.cons, wt); return { ok: r.ok, shapes: [...r.shapes] }; };
+  const r = await readInRust<Ans>("sketch_solve", { shapes: [...shapes], cons: comp.cons, weights }, ts, {
+    usable: x => typeof x?.ok === "boolean" && (!x.ok || (Array.isArray(x.shapes) && x.shapes.every(([id, pts]) =>
+      shapes.has(id) && Array.isArray(pts) && pts.length === shapes.get(id)!.length && pts.every(q => Number.isFinite(q.x) && Number.isFinite(q.y)))))
+  });
+  if (!r.ok) return false;
+  const now = byId();
+  for (const [id, pts] of r.shapes) {
+    const before = shapes.get(id)!, s = now.get(id);
+    if (!s || pts.every((p, i) => p.x === before[i].x && p.y === before[i].y)) continue;
+    writeBack(s, pts);
+  }
+  app().shapes = [...app().shapes];
+  return true;
+}
+
+/** Lösen und (wenn es geht) in die Zeichnung schreiben – sofort, im Fenster (beim Ziehen). weight(id, i): wie schwer ein Punkt zu bewegen ist */
 function solveAndApply(ids: string[], extra: Stored[], weight: (id: string, i: number) => number): boolean {
   const map = byId();
   const comp = component(ids, extra);
@@ -166,11 +194,6 @@ function solveAndApply(ids: string[], extra: Stored[], weight: (id: string, i: n
   // Kreise verschieben sich lieber, als ihre Größe zu ändern
   const wt = (id: string, i: number) => weight(id, i) * (i === 1 && isCircle(map.get(id)) ? 1e4 : 1);
   const r = solve(shapes, comp.cons, wt);
-  // the same in Rust (sketchsolve.rs), in the background; what is written into the drawing stays the TypeScript result
-  if (importInApp()) {
-    const weights = Object.fromEntries([...shapes].map(([id, pts]) => [id, pts.map((_, i) => wt(id, i))]));
-    checkImport("sketch_solve", { shapes: [...shapes], cons: comp.cons, weights }, { ok: r.ok, shapes: [...r.shapes], iterations: r.iterations });
-  }
   if (!r.ok) return false;
   for (const [id, pts] of r.shapes) {
     const before = shapes.get(id)!;
@@ -237,7 +260,7 @@ export function conMove(world: Pt) {
 const samePick = (a: Pick, b: Pick) => a.t === b.t && a.ref.id === b.ref.id && (a.t === "cir" || (a.ref as any).i === (b.ref as any).i);
 
 /** Klick mit dem Werkzeug: true = Zeichnung geändert. ask: Wert-Eingabe an der Maus (Text, null = abgebrochen) */
-export function conClick(world: Pt, ask: (initial: string, done: (text: string | null) => void) => void): boolean {
+export async function conClick(world: Pt, ask: (initial: string, done: (text: string | null) => void) => void): Promise<boolean> {
   const k = kind(), step = STEPS[k][conTool.picks.length];
   const f = findAt(world, step);
   if (!f) { toolLog(t(step.length === 1 && step[0] === "pt" ? "con.pickPoint" : step.includes("seg") ? "con.pickSeg" : "con.pickCircle")); return false; }
@@ -269,7 +292,7 @@ export function conClick(world: Pt, ask: (initial: string, done: (text: string |
   }
   const c = build(k, picks, map);
   if (typeof c === "string") { toolLog(t(c)); return false; }
-  return addCon(c, [first]);
+  return await addCon(c, [first]);
 }
 
 const numText = (mm: number) => String(+(isInch() ? mm / 25.4 : mm).toFixed(isInch() ? 4 : 3));
@@ -315,7 +338,7 @@ function build(k: ConKind, p: Pick[], map: Map<string, any>): GCon | string {
 }
 
 /** Bedingung setzen und lösen. heavyIds: diese Formen bleiben eher stehen (die zuerst angeklickte) */
-export function addCon(c: GCon, heavyIds: string[]): boolean {
+export async function addCon(c: GCon, heavyIds: string[]): Promise<boolean> {
   prune();
   const map = byId();
   const ids = idsOf(c);
@@ -323,7 +346,7 @@ export function addCon(c: GCon, heavyIds: string[]): boolean {
   for (const id of ids) ns[id] = nsOf(map.get(id));
   const stored: Stored = { ...c, ns } as Stored;
   const heavy = ids.length > 1 ? new Set(heavyIds) : new Set<string>();
-  if (!solveAndApply(ids, [stored], id => (heavy.has(id) ? 20 : 1))) { toolLog(t("con.conflict")); return false; }
+  if (!(await solveAndApplyRust(ids, [stored], id => (heavy.has(id) ? 20 : 1)))) { toolLog(t("con.conflict")); return false; }
   const owner = map.get(ids[0]);
   owner.gcons = [...(owner.gcons || []), stored];
   toolLog(t("con.added", { k: t("con.k." + uiKind(c)) }));
@@ -355,10 +378,10 @@ export function conAfterNodeMove(id: string, idx: number, prev: Pt[]) {
 }
 
 /** Nach dem Verschieben mit der Auswahl: verbundene Formen folgen (die verschobenen bleiben, wo sie hingelegt wurden) */
-export function conAfterMove(ids: string[]) {
+export function conAfterMove(ids: string[]): Promise<void> | null {
   const moved = new Set(ids.filter(hasCons));
-  if (!moved.size) return;
-  if (!solveAndApply([...moved], [], id => (moved.has(id) ? 1e4 : 1))) toolLog(t("con.brokenByMove"));
+  if (!moved.size) return null;
+  return solveAndApplyRust([...moved], [], id => (moved.has(id) ? 1e4 : 1)).then(ok => { if (!ok) toolLog(t("con.brokenByMove")); });
 }
 
 // ---------------------------------------------------------------------
@@ -539,9 +562,9 @@ export function conEdit(ref: { owner: string; idx: number }, ask: (initial: stri
   const c: Stored | undefined = s?.gcons?.[ref.idx];
   if (!c) return;
   const ids = Object.keys(c.ns);
-  const change = (apply: () => void, undo: () => void, msg: string) => {
+  const change = async (apply: () => void, undo: () => void, msg: string) => {
     apply();
-    if (!solveAndApply(ids, [], () => 1)) { undo(); toolLog(t("con.conflict")); } else toolLog(msg);
+    if (!(await solveAndApplyRust(ids, [], () => 1))) { undo(); toolLog(t("con.conflict")); } else toolLog(msg);
     done();
   };
   if (c.k === "len" || c.k === "rad" || c.k === "ang") {
@@ -551,18 +574,17 @@ export function conEdit(ref: { owner: string; idx: number }, ask: (initial: stri
       if (txt === null) return;
       if (c.k === "ang") {
         const v = typedAngle(txt);
-        if (Number.isFinite(v)) change(() => { c.v = v; }, () => { c.v = old; }, t("con.angSet", { v: +v.toFixed(3) }));
+        if (Number.isFinite(v)) void change(() => { c.v = v; }, () => { c.v = old; }, t("con.angSet", { v: +v.toFixed(3) }));
         return;
       }
       const mm = typedLen(txt.replace(/^[øØ⌀]\s*/, ""), isInch());
       if (!(mm > 0)) return;
       const v = c.k === "rad" ? (mm / 2) * MM_TO_PIXEL : mm * MM_TO_PIXEL;
-      change(() => { c.v = v; }, () => { c.v = old; }, t("con.lenSet", { v: fmtLenU(mm) }));
+      void change(() => { c.v = v; }, () => { c.v = old; }, t("con.lenSet", { v: fmtLenU(mm) }));
     });
     return;
   }
-  if (solveAndApply(ids, [], () => 1)) toolLog(t("con.restored")); else toolLog(t("con.conflict"));
-  done();
+  void solveAndApplyRust(ids, [], () => 1).then(ok => { toolLog(t(ok ? "con.restored" : "con.conflict")); done(); });
 }
 
 /** kleines Eingabefeld an der Maus (Bildschirm-Koordinaten); done(null) = abgebrochen */
