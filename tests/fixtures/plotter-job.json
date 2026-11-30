@@ -1,0 +1,94 @@
+{
+ "version": 1,
+ "paths": [
+  {
+   "pts": [
+    [
+     10,
+     10
+    ],
+    [
+     50,
+     10
+    ],
+    [
+     50,
+     40
+    ],
+    [
+     10,
+     40
+    ]
+   ],
+   "closed": true,
+   "pen": 1
+  },
+  {
+   "pts": [
+    [
+     20,
+     20
+    ],
+    [
+     30,
+     20
+    ],
+    [
+     30,
+     30
+    ],
+    [
+     20,
+     30
+    ]
+   ],
+   "closed": true,
+   "pen": 2
+  },
+  {
+   "pts": [
+    [
+     60,
+     10
+    ],
+    [
+     80,
+     10
+    ]
+   ],
+   "closed": false,
+   "pen": 1
+  }
+ ],
+ "settings": {
+  "kind": "cut",
+  "format": "hpgl",
+  "speed": 0,
+  "travelSpeed": 0,
+  "knifeOffset": 0,
+  "overcut": 0,
+  "swivelAngle": 30,
+  "innerFirst": true,
+  "optimize": true,
+  "join": true,
+  "mirror": false,
+  "swapXy": false,
+  "toOrigin": false,
+  "penMode": "z",
+  "zUp": 5,
+  "zDown": 0,
+  "zFeed": 300,
+  "upCmd": "",
+  "downCmd": "",
+  "dwell": 0
+ },
+ "bed": [
+  600,
+  1000
+ ],
+ "texts": {
+  "header": "H",
+  "pen": "P {n}",
+  "end": "E"
+ }
+}

@@ -16,7 +16,7 @@ import { cleanMillDir, orientLoop, circleCmd, arcNeedsReverse } from "./millDir"
 import { arcFit, fitArcs } from "./arcFit";
 import { leadOptions, leadAtPoint, planLead, planLeadAtStart, distToPath, LeadMove, LeadOpts, LeadPlan } from "./millLead";
 import { t, ascii, tMm } from "./i18n/i18n";
-import { isLaser, isLathe, isMill, isPlasma } from "./machineMode";
+import { isLaser, isLathe, isMill, isPlasma, isPlotter } from "./machineMode";
 import { generatePlasmaGcode } from "./plasmaCam";
 import { generateLaserGcode } from "./laserCam";
 import { latheGcodeFromDesign } from "./lathe/latheJob";
@@ -205,6 +205,8 @@ export const RUST_DIFF_EVENT = "cnc-rust-diff";
  * Hinweis über das Ereignis RUST_DIFF_EVENT in die Konsole. Was an die Maschine oder in eine Datei geht, wartet weiter.
  */
 export async function generateGcodeFull(allShapes: any, opts: { flat?: boolean; side?: Side; preview?: boolean } = {}): Promise<GcodeResult> {
+  // PLOTTER: G-code (pen or knife on a G-code machine) from Rust; HPGL is saved in the Plotter section
+  if (isPlotter()) return plotterGcode(allShapes);
   const result = (gcode: string | null): GcodeResult => ({
     gcode, warnings: lastGcodeWarnings.slice(), notes: lastGcodeNotes.slice(), threads: lastThreads.slice(),
     sectionTools: lastSectionTools.slice(), none: gcode ? "" : noGcodeMessage()
@@ -307,6 +309,11 @@ function gcodeRun(allShapes: any, opts: { flat?: boolean; side?: Side }): { done
  */
 function gcodePrep(allShapes: any, opts: { flat?: boolean; side?: Side }): { done: string | null } | { forInner: any[]; finish: (g: string | null) => string | null } {
   // DREHBANK: ganz eigenes Programm (X/Z), nichts von den Fräs-Schritten unten gilt dort
+  // PLOTTER: only Rust writes it (plotter.rs) and that needs waiting – generateGcodeFull() asks it, this quick path has none
+  if (isPlotter()) {
+    lastGcodeWarnings = [t("plt.noQuick")]; lastGcodeNotes = []; lastThreads = []; lastSectionTools = []; allSkipped = false;
+    return { done: null };
+  }
   if (isLathe()) {
     const res = latheGcodeFromDesign(allShapes);
     lastGcodeWarnings = res.warnings; lastGcodeNotes = res.notes; lastThreads = []; lastSectionTools = []; allSkipped = false;
@@ -1742,4 +1749,19 @@ export async function exportGcodeToFile(shapes: any, appendToConsole: (t: string
   } catch (err) {
     appendToConsole(t("gcw.saveError", { e: String(err) }));
   }
+}
+
+/** Plotter in the G-code path (simulation, „To machine“, „Save G-code“): Rust's G-code when the format is G-code */
+async function plotterGcode(allShapes: any): Promise<GcodeResult> {
+  const { plotterJob, askPlotter, plotterWarnTexts, plotterSettings } = await import("./plotterJob");
+  const none = (msg: string, warnings: string[] = []): GcodeResult => ({ gcode: null, warnings, notes: [], threads: [], sectionTools: [], none: msg });
+  if (plotterSettings.format !== "gcode") return none(t("plt.hpglHere"));
+  const { job, images } = plotterJob(allShapes);
+  const res = await askPlotter(job);
+  if (!res.ok) return none(res.no);
+  const warnings = plotterWarnTexts(res.r);
+  if (images) warnings.unshift(t("plt.w.images", { n: images }));
+  if (!res.r.text) return none(warnings[0] || t("gcw.noObjects"), warnings);
+  lastGcodeSource = "plotter.rs";
+  return { gcode: res.r.text, warnings, notes: [], threads: [], sectionTools: [], none: "" };
 }

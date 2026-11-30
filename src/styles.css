@@ -836,7 +836,9 @@ input:not([type]) {
 body:not(.mode-mill) .only-mill { display: none !important; }
 body:not(.mode-laser) .only-laser { display: none !important; }
 body:not(.mode-plasma) .only-plasma { display: none !important; }
-body.mode-laser .mill-plasma, body.mode-lathe .mill-plasma { display: none !important; }
+body.mode-laser .mill-plasma, body.mode-lathe .mill-plasma, body.mode-plotter .mill-plasma { display: none !important; }
+body:not(.mode-plotter) .only-plotter { display: none !important; }
+body.mode-plotter .not-plotter { display: none !important; }
 body:not(.mode-lathe) .only-lathe { display: none !important; }
 body.mode-lathe .not-lathe { display: none !important; }
 body:not(.mode-mill):not(.mode-lathe) .mill-lathe { display: none !important; }

@@ -29,7 +29,7 @@ function esc(s: string): string {
   return s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c] as string));
 }
 
-const KIND_OF: Record<MachineMode, LibKind> = { mill: "tools", laser: "laser", plasma: "plasma", lathe: "lathe" };
+const KIND_OF: Record<MachineMode, LibKind> = { mill: "tools", laser: "laser", plasma: "plasma", lathe: "lathe", plotter: "tools" };
 const MODE_OF: Record<LibKind, MachineMode> = { tools: "mill", laser: "laser", plasma: "plasma", lathe: "lathe" };
 const ICON: Record<LibKind, string> = { tools: "🛠️", laser: "🔦", plasma: "🔥", lathe: "🔩" };
 

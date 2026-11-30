@@ -12,7 +12,7 @@ import { canvasColors, isLight } from "./theme";
 import { arcGeometry, shapeBounds } from "./shapeTransform";
 import { options } from "./editor/editorState";
 import { drawToolBands, drawToolBadges, drawLaserTabs } from "./toolView";
-import { isLaser, isLathe, isPlasma } from "./machineMode";
+import { isLaser, isLathe, isPlasma, isPlotter } from "./machineMode";
 import { cutForShape } from "./plasmaCuts";
 import { drawPlasmaLeads } from "./plasmaCam";
 import { drawStock, shapeOnUsedArea, hasUsedArea } from "./stock";
@@ -161,7 +161,7 @@ export function drawEverything(
       return c ? { diameter: Math.max(c.kerf, 0.3), color: c.color } : null;
     });
   }
-  else if (options.showTools && !lathe) drawToolBands(ctx, shapes.filter((s: any) => !s.noMill), sx, sy, scale);
+  else if (options.showTools && !lathe && !isPlotter()) drawToolBands(ctx, shapes.filter((s: any) => !s.noMill), sx, sy, scale);
 
   // 6. Formen
   const selected = new Set(selectedShapeIds);

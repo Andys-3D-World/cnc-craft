@@ -42,6 +42,8 @@ mod keepout;
 mod lasergcode;
 mod lathe;
 mod plasmagcode;
+mod plotter;
+mod plotsend;
 mod importplt;
 mod importdxf;
 mod importsvg;
@@ -281,6 +283,8 @@ fn close_current() {
 
 /// Alle Verbindungen trennen (Programm wird geschlossen / startet nach einem Update neu)
 pub(crate) fn close_all() {
+    // a plotter being sent to: stop after the current piece and lift the knife (plotsend.rs)
+    plotsend::stop_and_wait(std::time::Duration::from_secs(3));
     let taken: Vec<Slot> = MACHINES.lock().map(|mut g| g.drain(..).collect()).unwrap_or_default();
     close_slots(taken);
 }
@@ -292,6 +296,8 @@ fn prepare_slot(id: &str, target: &str) -> Result<(), String> {
     let others: Vec<String> = MACHINES.lock().map_err(|_| "lock".to_string())?
         .iter().filter(|s| s.conn.is_alive()).map(|s| s.target.clone()).collect();
     if others.iter().any(|t| t == target) { return Err("already-connected".into()); }
+    // the port is busy sending a file to a plotter
+    if plotsend::busy_port().as_deref() == Some(target) { return Err("already-connected".into()); }
     // Netzwerk: dieselbe Maschine unter anderem Namen (cnc-fraese.local vs. IP) erkennen
     let mine = tcp_addrs(target);
     if !mine.is_empty() && others.iter().any(|t| tcp_addrs(t).iter().any(|a| mine.contains(a))) {
@@ -405,7 +411,9 @@ async fn port_scan(app: AppHandle, bauds: Vec<u32>) -> Result<Vec<portscan::Foun
         let total = ports.len();
         for (i, p) in ports.into_iter().enumerate() {
             if CANCEL.load(Ordering::SeqCst) { break; }
-            let taken = MACHINES.lock().map(|g| g.iter().any(|s| s.target == p.name)).unwrap_or(true);
+            // also skip the port a plotter file is being sent to (plotsend.rs): GRBL questions would land in the cut
+            let taken = MACHINES.lock().map(|g| g.iter().any(|s| s.target == p.name)).unwrap_or(true)
+                || plotsend::busy_port().as_deref() == Some(p.name.as_str());
             let _ = app.emit("port-scan", serde_json::json!({ "port": p.name, "index": i, "total": total, "skipped": taken }));
             if taken { continue; }
             for (k, &baud) in bauds.iter().enumerate() {
@@ -999,8 +1007,10 @@ async fn flash_firmware(app: AppHandle, port: String, path: String, kind: String
     .map_err(|e| e.to_string())?
 }
 
-/// Verbindung(en) auf genau diesem Port trennen (Flashen braucht den Port; andere Maschinen bleiben verbunden)
+/// Verbindung(en) auf genau diesem Port trennen (Flashen braucht den Port; andere Maschinen bleiben verbunden).
+/// A plotter file being sent on this port is stopped first (knife up), so flashing never writes into a running cut.
 fn close_port(port: &str) {
+    if plotsend::busy_port().as_deref() == Some(port) { plotsend::stop_and_wait(std::time::Duration::from_secs(3)); }
     let ids: Vec<String> = MACHINES.lock().map(|g| g.iter().filter(|s| s.target == port).map(|s| s.id.clone()).collect()).unwrap_or_default();
     for id in ids { close_id(&id); }
 }
@@ -1252,6 +1262,76 @@ fn plasma_generate(job: plasmagcode::Job) -> Result<plasmagcode::Output, String>
         eprintln!("plasmagcode: {} cut setting(s), {} lines, {} warning(s) ({:.1} ms)", job.cuts.len(), out.gcode.as_ref().map_or(0, |g| g.split('\n').count()), out.warnings.len(), start.elapsed().as_secs_f64() * 1000.0);
     }
     Ok(out)
+}
+
+/// PLOTTER (plotter.rs): pen and cutting plotters – order, drag-knife offset, overcut, HPGL or G-code. Only in the app,
+/// the window has no twin (plotterJob.ts, ui/plotterPanel.ts).
+#[tauri::command(async)]
+fn plotter_generate(job: plotter::Job) -> Result<plotter::Output, String> {
+    let start = std::time::Instant::now();
+    let out = plotter::generate(&job)?;
+    if cfg!(debug_assertions) {
+        eprintln!("plotter: {} path(s) in, {} out, {} warning(s) ({:.1} ms)", job.paths.len(), out.stats.paths, out.warnings.len(), start.elapsed().as_secs_f64() * 1000.0);
+    }
+    Ok(out)
+}
+
+/// PLOTTER SENDING (plotsend.rs): our own HPGL file to a cutting plotter on a serial port. Returns when the port is
+/// open; sending runs in the background with events "plotter-send" ({sent,total,waiting}, at the end {done} / {stopped,
+/// penUp} / {error}). Never on a port a machine connection uses. NOT tried on a real plotter yet.
+#[tauri::command]
+async fn plotter_send(app: AppHandle, port: String, baud: u32, flow: String, text: String) -> Result<(), String> {
+    plotsend::check_hpgl(&text)?;
+    let flow = plotsend::Flow::parse(&flow)?;
+    if !(1200..=921_600).contains(&baud) {
+        return Err(format!("baud rate {baud}"));
+    }
+    let used = MACHINES.lock().map(|g| g.iter().any(|s| s.target == port && s.conn.is_alive())).unwrap_or(false);
+    if used {
+        return Err("already-connected".into());
+    }
+    plotsend::begin(&port)?;
+    let mut dev = match tauri::async_runtime::spawn_blocking({
+        let port = port.clone();
+        move || plotsend::SerialPlot::open(&port, baud)
+    })
+    .await
+    {
+        Ok(Ok(d)) => d,
+        Ok(Err(e)) => { plotsend::end(); return Err(e); }
+        Err(e) => { plotsend::end(); return Err(e.to_string()); }
+    };
+    std::thread::spawn(move || {
+        let mut last = std::time::Instant::now();
+        let mut was_waiting = false;
+        let app2 = app.clone();
+        let mut report = |p: plotsend::Progress| {
+            // at most every 150 ms, but always when waiting starts or ends
+            if p.waiting != was_waiting || last.elapsed() >= std::time::Duration::from_millis(150) || p.sent == p.total {
+                was_waiting = p.waiting;
+                last = std::time::Instant::now();
+                let _ = app2.emit("plotter-send", serde_json::json!({ "sent": p.sent, "total": p.total, "waiting": p.waiting }));
+            }
+        };
+        let r = plotsend::send(&mut dev, &text, flow, plotsend::stop_flag(), std::time::Duration::from_millis(10), &mut report);
+        drop(dev);
+        plotsend::end();
+        let msg = match r {
+            Ok(plotsend::Outcome::Done) => serde_json::json!({ "done": true }),
+            Ok(plotsend::Outcome::Stopped { pen_up }) => serde_json::json!({ "stopped": true, "penUp": pen_up }),
+            Err(e) => serde_json::json!({ "error": e.to_string() }),
+        };
+        let _ = app.emit("plotter-send", msg);
+    });
+    Ok(())
+}
+
+/// Stop sending to the plotter (after the current piece, then `PU;`)
+#[tauri::command]
+fn plotter_send_stop() -> bool {
+    let busy = plotsend::busy();
+    plotsend::request_stop();
+    busy
 }
 
 /// HPGL/PLT- UND G-CODE-IMPORT (importplt.rs): liest den Text der Datei. Eingefügt wird, was Rust gelesen hat; plotParse.ts
@@ -2454,6 +2534,9 @@ pub fn run() {
             post_arcfit,
             laser_generate,
             plasma_generate,
+            plotter_generate,
+            plotter_send,
+            plotter_send_stop,
             import_plt,
             import_dxf,
             import_svg,

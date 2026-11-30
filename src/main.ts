@@ -29,6 +29,8 @@ import { initPlasmaCuts } from "./plasmaCuts";
 import { initLathePanel } from "./ui/lathePanel";
 import { openLatheDialog } from "./ui/latheDialog";
 import { initPlasmaPanel, refreshPlasmaPanel } from "./ui/plasmaPanel";
+import { initPlotterPanel, refreshPlotterPanel, drawPlotterPreview } from "./ui/plotterPanel";
+import { stopSend } from "./plotterSend";
 import { initStock } from "./stock";
 import { initStockPanel } from "./ui/stockPanel";
 import { initPlacesPanel } from "./ui/placesPanel";
@@ -207,6 +209,7 @@ window.addEventListener("DOMContentLoaded", async () => {
         drawTwoSided(ctx);    // Zweiseitig fräsen: Rohteil, Wendelinie, Stifte, andere Seite blass
         drawSplit(ctx);       // Großes Teil teilen: Fugen und Stück-Namen
         drawReimport(ctx);    // Zeichnung neu einlesen: was sich ändern würde
+        drawPlotterPreview(ctx); // Plotter: computed knife/pen path (plotter.rs)
         drawOverlay(ctx, canvas);
         }
         refreshToolPicker(); // Werkzeug-Auswahl an die aktuelle Auswahl anpassen
@@ -214,6 +217,7 @@ window.addEventListener("DOMContentLoaded", async () => {
         refreshOps();        // Bearbeitungen der Auswahl
         refreshLaserPanel(); // Laser-Ebenen ebenso
         refreshPlasmaPanel(); // und Plasma-Schnitte
+        refreshPlotterPanel(); // plotter: pen of the selection
         refreshBeds();        // Reiter der Betten (Anzahl Teile)
         refreshTwoSided();    // Abschnitt „Zweiseitig fräsen“
         // Reiter „Objekt“: ohne Auswahl nur Ebenen + Hinweis
@@ -256,6 +260,7 @@ window.addEventListener("DOMContentLoaded", async () => {
     if (jobPauseBtn) jobPauseBtn.addEventListener("click", () => pauseStreaming(appendToConsole));
     if (jobStopBtn) jobStopBtn.addEventListener("click", async () => {
       holdJogStop(); // fährt gerade ein gedrückter Pfeil: sofort anhalten (0x85), egal was sonst noch läuft
+      stopSend();    // plotter: stop sending the file (plotsend.rs) – nothing happens when nothing is sent
       if (streamState.isRunning) { stopStreaming(); return; }
       if (machine.job.active) { await jobStop().catch(e => appendToConsole(`${t("log.error")} ${e}`)); return; }
       // kein Job, aber die Maschine fährt (Nullpunkt, Referenzfahrt, Makro …): auch das muss der Knopf anhalten
@@ -380,6 +385,7 @@ window.addEventListener("DOMContentLoaded", async () => {
     initLaserPanel(redraw);
     initRotaryPanel(redraw);           // Drehachse (Reiter Lasern) + 3D-Vorschau
     initPlasmaPanel(redraw, appendToConsole);
+    initPlotterPanel(redraw, appendToConsole);
     initLathePanel(appendToConsole, redraw);
     initLibSync(appendToConsole);      // Werkstatt-Sync: Bibliotheken über einen gemeinsamen Ordner abgleichen
     initStockPanel(redraw, appendToConsole);

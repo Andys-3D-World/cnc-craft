@@ -18,6 +18,7 @@ import { opsPanelHtml } from "./opsPanel";
 import { modeSwitchHtml, laserLayersHtml, laserSettingsHtml } from "./laserPanel";
 import { rotarySectionHtml } from "./rotaryPanel";
 import { plasmaCutsHtml, plasmaSettingsHtml } from "./plasmaPanel";
+import { plotterPenHtml, plotterSettingsHtml } from "./plotterPanel";
 import { lathePanelHtml, latheZeroHtml } from "./lathePanel";
 import { stockSectionHtml } from "./stockPanel";
 import { placesSectionHtml } from "./placesPanel";
@@ -77,6 +78,7 @@ export function renderRightPanel(container: HTMLElement) {
         ${laserLayersHtml()}
         ${plasmaCutsHtml()}
         ${lathePanelHtml()}
+        ${plotterPenHtml()}
         <div class="rp-nosel">${T("rp.noSel")}</div>
         <div class="menu-section-unified needs-sel">
           <h3 class="menu-trigger">${T("rp.properties")}</h3>
@@ -162,7 +164,7 @@ export function renderRightPanel(container: HTMLElement) {
         </div>
 
         <!-- Haltestege: Fräse (mit Höhe), Laser und Plasma (Werkzeug über dem Steg aus) -->
-        <div class="menu-section-unified not-lathe needs-sel">
+        <div class="menu-section-unified not-lathe not-plotter needs-sel">
           <h3 class="menu-trigger">${T("rp.tabsTitle")}</h3>
           <div class="menu-body rp-box">
             <div class="prop-row" ${tip("rp.tabsModeTip")}>${T("rp.tabsMode")}
@@ -190,6 +192,7 @@ export function renderRightPanel(container: HTMLElement) {
 
       <!-- ================= REITER: FRÄSEN ================= -->
       <div id="rp-cam" class="rp-page">
+        ${plotterSettingsHtml()}
         <div class="menu-section-unified">
           <h3 class="menu-trigger">${T("rp.gcode")}</h3>
           <div class="menu-body" style="display: flex; flex-direction: column; gap: 6px;">

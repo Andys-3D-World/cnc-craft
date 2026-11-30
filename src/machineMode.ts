@@ -1,5 +1,5 @@
 /**
- * MASCHINENART: Fräse, Laser, Plasma oder Drehbank
+ * MASCHINENART: Fräse, Laser, Plasma, Drehbank oder Plotter (Stift-/Schneideplotter, Rechnung in plotter.rs)
  *
  * Die Art bestimmt:
  *  - welche Abschnitte rechts sichtbar sind (Fräswerkzeuge / Laser-Ebenen / Plasma-Schnitte)
@@ -9,8 +9,8 @@
  * Gespeichert in localStorage und in der Projektdatei. Bei Änderung: Ereignis
  * "cnc-machine-mode-changed" und die CSS-Klasse "mode-mill" / "mode-laser" / "mode-plasma" am <body>.
  */
-export type MachineMode = "mill" | "laser" | "plasma" | "lathe";
-const MODES: MachineMode[] = ["mill", "laser", "plasma", "lathe"];
+export type MachineMode = "mill" | "laser" | "plasma" | "lathe" | "plotter";
+const MODES: MachineMode[] = ["mill", "laser", "plasma", "lathe", "plotter"];
 
 export const MODE_CHANGED = "cnc-machine-mode-changed";
 const KEY = "cnc_craft_machine_mode";
@@ -39,6 +39,11 @@ export function isPlasma(): boolean {
 
 export function isLathe(): boolean {
   return mode === "lathe";
+}
+
+/** Plotter: pen plotter or cutting (vinyl) plotter – output comes from Rust (plotter.rs, ui/plotterPanel.ts) */
+export function isPlotter(): boolean {
+  return mode === "plotter";
 }
 
 /** Nur Fräse: alles, was Fräsbahnen erzeugt oder Z als Tiefe versteht */

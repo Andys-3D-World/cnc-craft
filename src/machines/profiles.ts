@@ -84,6 +84,10 @@ export const PROFILES: MachineProfile[] = [
   { id: "custom-laser", brand: "custom", modelKey: "mw.m.customLaser", kind: "laser", w: 400, h: 400, ...L, support: "ok", grbl: true, notes: ["mw.note.custom"] },
   { id: "custom-mill", brand: "custom", modelKey: "mw.m.customMill", kind: "mill", w: 300, h: 300, z: 50, ...M, support: "ok", grbl: true, notes: ["mw.note.custom"] },
   { id: "custom-plasma", brand: "custom", modelKey: "mw.m.customPlasma", kind: "plasma", w: 1250, h: 1250, z: 80, ...M, support: "ok", grbl: true, notes: ["mw.note.plasma", "mw.note.custom"] },
+  // Plotter (plotter.rs): cutting plotter = HPGL file (.plt), sent over USB (plotsend.rs) or with the plotter's own program; pen plotter = G-code (GRBL).
+  // NOT tried on a real plotter yet
+  { id: "custom-cutter", brand: "custom", modelKey: "mw.m.customCutter", kind: "plotter", w: 600, h: 1000, ...M, baud: 9600, support: "check", grbl: false, notes: ["mw.note.cutter", "mw.note.custom"] },
+  { id: "custom-penplotter", brand: "custom", modelKey: "mw.m.customPenPlotter", kind: "plotter", w: 300, h: 200, z: 10, ...M, support: "check", grbl: true, notes: ["mw.note.penPlotter", "mw.note.custom"] },
   { id: "custom-lathe", brand: "custom", modelKey: "mw.m.customLathe", kind: "lathe", w: 300, h: 100, ...M, sMax: 3000, support: "ok", grbl: true, notes: ["mw.note.lathe", "mw.note.custom"] },
   { id: "mks-dlc32", brand: "custom", modelKey: "mw.m.dlc32", kind: "laser", w: 400, h: 400, ...L, support: "ok", grbl: true, notes: ["mw.note.dlc32", "mw.note.custom"] },
   // BTT Rodent (router board, FluidNC): settings live in config.yaml, so CNC Craft writes no $$ values (grbl: false).

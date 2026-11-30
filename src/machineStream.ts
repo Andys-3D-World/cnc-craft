@@ -31,7 +31,7 @@ import { limitsAllowStart } from "./ui/limitGuard";
 import { magazineAllowsStart } from "./ui/magazineStart";
 import { checkFileLines } from "./fileCheck";
 import { jobLines } from "./jobLines";
-import type { LintIssue } from "./gcodeLint";
+import { lintKindOf, type LintIssue } from "./gcodeLint";
 import { laserSettings } from "./laserLayers";
 
 // Zustand des aktuellen Jobs
@@ -103,7 +103,7 @@ export function loadGcodeFromText(content: string, label: string, appendToConsol
   streamState.bed = stockBed();
   streamState.firstTool = "";
   streamState.fromFile = fromFile;
-  streamState.fileIssues = fromFile ? checkFileLines(streamState.loadedLines, { kind: getMachineMode(), sMax: laserSettings.sMax }) : [];
+  streamState.fileIssues = fromFile ? checkFileLines(streamState.loadedLines, { kind: lintKindOf(getMachineMode()), sMax: laserSettings.sMax }) : [];
   appendToConsole(t("stream.loaded", { n: streamState.totalLines }));
   const first = streamState.fileIssues[0];
   if (first) appendToConsole(t("stream.fileWarn", { n: streamState.fileIssues.length, line: first.line, text: first.text, why: t("fcheck." + first.rule) }));

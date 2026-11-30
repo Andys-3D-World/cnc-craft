@@ -15,6 +15,11 @@
  * abschaltet – nur die Form zählt, also auch bei G-Code aus anderen Programmen.
  */
 export type LintKind = "mill" | "laser" | "plasma" | "lathe";
+/** Which rules fit the machine type. Plotter: no spindle/laser/torch to switch on – like the lathe rules (no tool
+ *  checks; feed, end and bed checks stay). Keeps the Rust twin (gcodelint.rs) unchanged. */
+export function lintKindOf(mode: "mill" | "laser" | "plasma" | "lathe" | "plotter"): LintKind {
+  return mode === "plotter" ? "lathe" : mode;
+}
 export interface LintOptions { kind: LintKind; bedW?: number; bedH?: number; sMax?: number; maxLine?: number }
 export interface LintIssue { rule: string; line: number; text: string }
 

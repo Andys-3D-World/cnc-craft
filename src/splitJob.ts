@@ -38,7 +38,7 @@ function radiusOf(v: { mode: string; toolId?: string; depth: number }): number {
 }
 
 /** Womit gerade geschnitten wird */
-export function splitKind(): SplitKind { const m = getMachineMode(); return m === "lathe" ? "mill" : m; }
+export function splitKind(): SplitKind { const m = getMachineMode(); return m === "lathe" ? "mill" : m === "plotter" ? "laser" : m; }
 
 /** Einstellungen fürs Teilen – je nach Maschinen-Art (shapes und setup braucht nur der Laser: Schneid-Ebenen) */
 export function splitOptions(shapes: any[], setup: Pick<SplitSetup, "cutLayers"> | null): SplitOptions {
