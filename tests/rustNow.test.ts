@@ -96,6 +96,16 @@ test("Rust in WebAssembly: the pinned twin cases give the same answers", { skip:
     n += pairs.length - 1;
     check(f, f === "rules" ? "rules_check" : "jog_rules_check", { calls: pairs.map(p => p[0]) }, pairs.map(p => p[1]));
   }
+  // X/Y probing (replayed with the recorded machine answers), camera offset, height map
+  const xy = load("xyprobe-cases.json.gz");
+  for (const c of xy.cases) check("xy probe " + c.name, "xy_probe_check", { job: c.job, log: c.log }, c.want);
+  for (const c of xy.cleans) check("xy clean " + n, "xy_probe_check", { job: { kind: "clean", o: c.o } }, c.want);
+  for (const c of xy.sides) check("xy sides " + n, "xy_probe_check", { job: { kind: "sides", s: c.s } }, c.want);
+  for (const c of xy.zeros) if (c.want !== null) check("xy zero " + n, "xy_probe_check", { job: { kind: "zero", pos: c.pos, found: c.found, val: c.val } }, c.want);
+  const cams = load("cameraoffset-cases.json.gz") as [unknown[], unknown][];
+  n += cams.length - 1;
+  check("camera offset", "camera_offset_check", { calls: cams.map(p => p[0]) }, cams.map(p => p[1]));
+  for (const c of load("heightmap-cases.json.gz")) check("height map " + c.name, "height_map_check", { job: c.job }, c.want);
   assert.ok(n > 900, "cases: " + n);
   assert.deepEqual(bad.slice(0, 10), [], `${bad.length} of ${n} differ`);
 });
@@ -183,4 +193,22 @@ test("jog checks: Rust's pinned answers pass, tampered ones fail", async () => {
   assert.ok(j.cfgOk(cfg));
   assert.ok(!j.cfgOk({ ...cfg, buttons: { ...cfg.buttons, stop: cfg.deadman } }), "deadman button used twice");
   assert.ok(!j.prefsOk({ hold: false, level: "fast", feeds: { slow: 200, medium: 1000, fast: 99999 } }));
+});
+
+// sureNow: Rust's answer only when it is exactly the window's; otherwise the window's (machine commands, plans)
+test("sureNow: Rust only when equal, else the window", { skip: !existsSync(file) && "public/wasm/cnc_core.wasm not built" }, async () => {
+  assert.ok(await loadRustNow(readFileSync(file)));
+  const { sureNow, sameJson } = await import("../src/wasm/rustNow.ts");
+  const job = { job: { kind: "zero", pos: { x: 94, y: 44 }, found: { x: 100, y: 50 }, val: { x: 0, y: 0 } } };
+  assert.equal(sureNow("xy_probe_check", job, () => "G10 L20 P0 X-6.000 Y-6.000"), "G10 L20 P0 X-6.000 Y-6.000");
+  const warn = console.warn;
+  let warned = 0;
+  console.warn = () => { warned++; };
+  try {
+    assert.equal(sureNow("xy_probe_check", job, () => "G10 L20 P0 X0.000 Y0.000", "zero test"), "G10 L20 P0 X0.000 Y0.000", "the window wins");
+    assert.equal(sureNow("no_such_command", {}, () => 5), 5, "no Rust answer: the window");
+  } finally { console.warn = warn; }
+  assert.ok(warned >= 1);
+  assert.ok(sameJson({ a: 1, b: [1, undefined] }, { b: [1, null], a: 1, c: undefined }));
+  assert.ok(!sameJson({ a: 1 }, { a: 2 }));
 });

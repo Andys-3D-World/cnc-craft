@@ -62,6 +62,49 @@ export function nowOr<T>(cmd: string, args: unknown, ts: () => T, ok: (r: any) =
   return r !== null && ok(r) ? r : ts();
 }
 
+/** Gleicher Inhalt wie über JSON (Reihenfolge der Schlüssel egal, undefined fällt weg wie bei JSON) */
+export function sameJson(a: unknown, b: unknown): boolean {
+  const canon = (v: unknown): unknown => {
+    if (Array.isArray(v)) return v.map(x => (x === undefined ? null : canon(x)));
+    if (!v || typeof v !== "object") return v === undefined ? null : v;
+    const o: Record<string, unknown> = {};
+    for (const k of Object.keys(v).sort()) { const x = (v as Record<string, unknown>)[k]; if (x !== undefined) o[k] = canon(x); }
+    return o;
+  };
+  try { return JSON.stringify(canon(a)) === JSON.stringify(canon(b)); } catch { return false; }
+}
+
+const warned = new Set<string>();
+/** Abweichung zwischen Rust und Fenster in die Konsole (einmal je Rechnung) */
+export function warnDiffers(name: string, data: unknown) {
+  if (warned.has(name)) return;
+  warned.add(name);
+  console.warn(`${name}: Rust (WebAssembly) differs from the window`, data);
+}
+
+/**
+ * Beide rechnen; Rusts Antwort gilt nur, wenn sie genau gleich ist – sonst die des Fensters (und die Konsole sagt es).
+ * Für Werte, die die Maschine verstellen oder fahren lassen (Nullpunkt-Befehle, Versatz, Fahrpläne).
+ * pick: aus Rusts Antwort das Ergebnis holen (z. B. das erste einer Liste); label: Name für die Konsole.
+ */
+export function sureNow<T>(cmd: string, args: unknown, ts: () => T, label = cmd, pick: (r: any) => unknown = r => r): T {
+  const w = ts(), r = rustNow<unknown>(cmd, args);
+  if (r === null) return w;
+  let x: unknown;
+  try { x = pick(r); } catch { return w; }
+  if (sameJson(x, w)) return x as T;
+  warnDiffers(label, { args, window: w, rust: x });
+  return w;
+}
+
+/** Nach einer Rechnung des Fensters gleich in Rust nachrechnen (nur Konsole). false = WebAssembly nicht bereit */
+export function checkAfterNow(cmd: string, args: unknown, want: unknown, label = cmd): boolean {
+  if (!ex) return false;
+  const r = rustNow<unknown>(cmd, args);
+  if (r !== null && !sameJson(r, want)) warnDiffers(label, { args, window: want, rust: r });
+  return true;
+}
+
 /** wie rustNow, der Auftrag als Rohdaten (z. B. Koordinaten bitgenau für polyclip) */
 export function rustNowRaw<T>(cmd: string, data: Uint8Array): T | null {
   return call<T>(cmd, data, true);

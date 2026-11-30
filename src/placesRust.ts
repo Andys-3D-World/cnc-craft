@@ -1,11 +1,10 @@
 /**
- * SPANNPLÄTZE GEGEN RUST PRÜFEN (src-tauri/src/places.rs)
+ * SPANNPLÄTZE IN RUST (src-tauri/src/places.rs, im Fenster als WebAssembly)
  *
- * Beim Laden und Speichern der Liste prüft Rust die Einträge ein zweites Mal; beim Anzeigen im Spannplatz-Fenster rechnet
- * es Ecken, Nullpunkt, den Text des G10-Befehls, die Abweichung, die Backen und den Sperrgrund nach. Das Fenster
- * vergleicht. Benutzt und gesendet wird weiter, was das Fenster rechnet; der Vergleich wartet auf nichts.
+ * Beim Speichern der Liste und beim Anzeigen und Setzen im Spannplatz-Bereich rechnen Rust und das Fenster beide; Rusts
+ * Antwort gilt nur, wenn sie gleich ist (sureNow). Ohne WebAssembly rechnet das Fenster allein.
  */
-import { checkImport, importInApp } from "./importers/importRust.ts";
+import { sureNow } from "./wasm/rustNow.ts";
 import { CORNERS, cleanPlaces, cornerPoint, jaws, placeFromZero, zeroBlocked, zeroCommandFor, zeroFor, zeroOffset, type Place, type Rect, type XY } from "./places.ts";
 
 type BlockIn = Parameters<typeof zeroBlocked>[0];
@@ -19,18 +18,16 @@ export function placesCalc(place: Place, stock: Rect, current: XY, mpos: XY, blo
   }));
 }
 
-/** Liste aus dem Speicher (raw) und was cleanPlaces daraus gemacht hat */
-export function checkPlacesClean(raw: unknown) {
-  if (!importInApp()) return;
-  try { checkImport("places_check", { job: { op: "clean", raw } }, JSON.parse(JSON.stringify(cleanPlaces(raw)))); } catch { /* nicht als JSON darstellbar */ }
+/** Liste sauber machen: Rust und Fenster beide, Rusts Liste gilt nur, wenn sie gleich ist */
+export function cleanNow(raw: unknown): Place[] {
+  try { return sureNow("places_check", { job: { op: "clean", raw } }, () => cleanPlaces(raw), "cleanPlaces"); }
+  catch { return cleanPlaces(raw); } // nicht als JSON darstellbar
 }
 
-let last = 0;
-/** Rechnung für den gewählten Platz (höchstens alle 2 Sekunden) */
-export function checkPlacesCalc(place: Place, stock: Rect, current: XY, mpos: XY, block: BlockIn) {
-  if (!importInApp()) return;
-  const now = Date.now();
-  if (now - last < 2000) return;
-  last = now;
-  checkImport("places_check", { job: { op: "calc", place, stock, current, mpos, block } }, placesCalc(place, stock, current, mpos, block));
+/**
+ * Alles für den gewählten Platz auf einmal (Ecken, Nullpunkt, G10-Befehl, Abweichung, Backen, Sperrgrund):
+ * Rust und Fenster rechnen beide, Rusts Antwort gilt nur, wenn sie gleich ist – der G10-Befehl verstellt den Nullpunkt.
+ */
+export function placesNow(place: Place, stock: Rect, current: XY, mpos: XY, block: BlockIn): ReturnType<typeof placesCalc> {
+  return sureNow("places_check", { job: { op: "calc", place, stock, current, mpos, block } }, () => placesCalc(place, stock, current, mpos, block), "places");
 }

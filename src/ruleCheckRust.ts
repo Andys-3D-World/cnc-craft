@@ -8,7 +8,8 @@
  * checkNow(): nur der Stopp-Knopf. Er entscheidet im Fenster und sendet sofort; Rust rechnet erst danach nach.
  * Rust schickt nichts an die Maschine. Eine Abweichung steht in der Konsole (einmal je Rechnung).
  */
-import { rustNow } from "./wasm/rustNow.ts";
+import { rustNow, sameJson, warnDiffers } from "./wasm/rustNow.ts";
+export { sameJson };
 
 /** nur endliche Zahlen: NaN/±Unendlich kämen über JSON als null an */
 function finite(v: unknown, depth = 0): boolean {
@@ -25,18 +26,6 @@ export function callNow(cmd: "rules_check" | "jog_rules_check", call: unknown[])
   if (!finite(call)) return undefined;
   const r = rustNow<unknown[]>(cmd, { calls: [call] });
   return Array.isArray(r) && r.length === 1 ? r[0] : undefined;
-}
-
-/** Gleicher Inhalt wie über JSON (Reihenfolge der Schlüssel egal, undefined fällt weg wie bei JSON) */
-export function sameJson(a: unknown, b: unknown): boolean {
-  const canon = (v: unknown): unknown => {
-    if (Array.isArray(v)) return v.map(x => (x === undefined ? null : canon(x)));
-    if (!v || typeof v !== "object") return v === undefined ? null : v;
-    const o: Record<string, unknown> = {};
-    for (const k of Object.keys(v).sort()) { const x = (v as Record<string, unknown>)[k]; if (x !== undefined) o[k] = canon(x); }
-    return o;
-  };
-  try { return JSON.stringify(canon(a)) === JSON.stringify(canon(b)); } catch { return false; }
 }
 
 /** Rust rechnet; nur eine Antwort, die ok() besteht, gilt – sonst rechnet das Fenster (ts) */
@@ -57,13 +46,7 @@ export function ruleSure<T>(call: unknown[], ts: () => T): T {
   return w;
 }
 
-const warned = new Set<string>();
-function differs(call: unknown[], w: unknown, x: unknown) {
-  const name = String(call[0]);
-  if (warned.has(name)) return;
-  warned.add(name);
-  console.warn(`${name}: Rust (WebAssembly) differs from the window`, { call, window: w, rust: x });
-}
+const differs = (call: unknown[], w: unknown, x: unknown) => warnDiffers(String(call[0]), { call, window: w, rust: x });
 
 /**
  * Für den Stopp-Knopf: Er entscheidet im Fenster und sendet SOFORT (nichts darf ihn aufhalten, auch kein Rust).

@@ -23,11 +23,11 @@ import { selectWcs, wcsAvailable, wcsLocked } from "../wcsSync";
 import { streamState } from "../machineStream";
 import { loadedJobSide } from "../jobFlow";
 import {
-  CORNERS, JAW_DEFAULTS, MAX_PLACE_NAME, jaws, placeFromZero, zeroBlocked, zeroCommandFor, zeroFor, zeroOffset,
+  CORNERS, JAW_DEFAULTS, MAX_PLACE_NAME, placeFromZero, zeroBlocked,
   type Corner, type Place, type XY,
 } from "../places";
 import { activePlace, dropPlace, machineKey, places, PLACES_CHANGED, putPlace, setActivePlace } from "../placesStore";
-import { checkPlacesCalc } from "../placesRust";
+import { placesNow } from "../placesRust";
 import { askChoice } from "./unsavedDialog";
 
 let log: (s: string) => void = () => {};
@@ -66,6 +66,9 @@ function blockInput() {
   };
 }
 const blocked = () => zeroBlocked(blockInput());
+const mposXY = () => ({ x: machine.status.mpos[0], y: machine.status.mpos[1] });
+/** Rechnung für einen Platz: Rust und Fenster beide, Rusts Werte nur, wenn sie gleich sind (placesRust.ts) */
+const calc = (p: Place, s = getStock()) => placesNow(p, s, currentZero(), mposXY(), blockInput());
 /** $$ holen, falls noch unbekannt – ohne $22 wüssten wir nicht, ob die Maschine referenziert */
 async function needSettings() {
   if (machine.settings.has("$22") || wcsLocked()) return;
@@ -88,14 +91,12 @@ export function initPlacesPanel(redrawFn: () => void, logFn: (s: string) => void
     refresh();
   };
   const refresh = () => {
-    const a = activePlace(), s = getStock(), b = blocked();
+    const a = activePlace(), s = getStock(), c = a ? calc(a, s) : null, b: string = c ? c.blocked : blocked();
     const lines: string[] = [];
-    // Rust rechnet die Anzeige nach (nur Vergleich, wartet auf nichts)
-    if (a) checkPlacesCalc(a, s, currentZero(), { x: machine.status.mpos[0], y: machine.status.mpos[1] }, blockInput());
-    if (a) {
+    if (a && c) {
       lines.push(esc(t("place.info", { corner: t("place.c." + a.corner), x: fmtLenU(a.x), y: fmtLenU(a.y), w: fmtLenU(s.w), h: fmtLenU(s.h) })));
       if (machine.connected && wcsAvailable() && homed() && (!a.wcs || a.wcs === machine.wcs)) {
-        const o = zeroOffset(currentZero(), zeroFor(a, s));
+        const o = c.offset;
         lines.push(o.ok ? `<span style="color:var(--color-success,#34d17b);">✔ ${esc(t("place.match"))}</span>`
           : `<span style="color:var(--color-warning);">⚠ ${esc(t("place.differs", { dx: fmtLenU(o.dx), dy: fmtLenU(o.dy) }))}</span>`);
       }
@@ -133,14 +134,14 @@ async function zeroHere() {
   await needSettings();
   let why = blocked();
   if (why) { log(t("place.why." + why)); return; }
-  const s = getStock(), z = zeroFor(p, s), conn = machine.port;
+  const s = getStock(), z: XY = calc(p, s).zero, conn = machine.port;
   const go = await askChoice(t("place.zero"), t("place.ask", {
     name: p.name, corner: t("place.c." + p.corner), w: fmtLenU(s.w), h: fmtLenU(s.h), x: fmtLenU(z.x), y: fmtLenU(z.y),
     wcs: p.wcs || machine.wcs || "G54"
   }), [{ key: "yes", label: t("place.askYes"), primary: true }, { key: "no", label: t("ko.cancel"), cancel: true }]);
   if (go !== "yes") return;
   // während des Fensters kann sich alles geändert haben (andere Maschine, Job, Alarm, Rohteil)
-  const q = activePlace(), z2 = q && zeroFor(q, getStock());
+  const q = activePlace(), z2: XY | null = q && calc(q).zero;
   if (!q || !z2 || q.id !== p.id || machine.port !== conn || z2.x !== z.x || z2.y !== z.y) { log(t("place.changed")); return; }
   why = blocked();
   if (why) { log(t("place.why." + why)); return; }
@@ -152,7 +153,8 @@ async function zeroHere() {
   if (why || machine.port !== conn) { log(t("place.why." + (why || "connect"))); return; }
   busy = true;
   try {
-    const a = await sendAndWait(zeroCommandFor({ x: machine.status.mpos[0], y: machine.status.mpos[1] }, z), 4000, true);
+    // G10-Befehl aus der Lage von jetzt; das Rohteil ist dasselbe wie oben geprüft (z2 = z)
+    const a = await sendAndWait(calc(p).command, 4000, true);
     log(a.ok ? t("place.done", { name: p.name }) : t("place.failed"));
   } catch { log(t("place.failed")); }
   finally { busy = false; }
@@ -161,7 +163,7 @@ async function zeroHere() {
 /** Backen als Sperrzonen in die Zeichnung: Eilfahrten darüber werden angehoben. Früher eingefügte Backen werden ersetzt */
 function insertJaws() {
   const p = activePlace();
-  const j = p && jaws(p, getStock());
+  const j = p && calc(p).jaws;
   if (!p || !j) return;
   const made = [j.fixed, j.moving].map(r => {
     const sh: any = createPolyline(makeRectPoints(r.x * MM_TO_PIXEL, r.y * MM_TO_PIXEL, (r.x + r.w) * MM_TO_PIXEL, (r.y + r.h) * MM_TO_PIXEL), true, "outside");

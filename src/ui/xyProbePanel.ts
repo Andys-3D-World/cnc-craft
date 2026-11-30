@@ -13,20 +13,25 @@ import {
 } from "../xyProbe";
 import { recordXY } from "../xyProbeRec";
 import { checkImport, importInApp } from "../importers/importRust";
+import { checkAfterNow, sureNow } from "../wasm/rustNow";
 
 /**
  * Antasten mit Aufzeichnung: jeder Aufruf geht unverändert an die Maschine. Danach spielt Rust den Ablauf mit den
- * Antworten nach (xyprobe.rs) und vergleicht Fahrten und Ergebnis – nur Vergleich, Rust fährt nichts
+ * Antworten nach (xyprobe.rs) und vergleicht Fahrten und Ergebnis – nur Vergleich, Rust fährt nichts. Der Ablauf selbst
+ * bleibt im Fenster: er wartet auf jede Antwort der Maschine und muss jederzeit vom Stopp abgebrochen werden können.
+ * Rust im Fenster (WebAssembly) rechnet sofort danach nach; ohne WebAssembly in der App später über die Brücke.
  */
+function checkRun(args: Record<string, unknown>, want: unknown) {
+  if (!checkAfterNow("xy_probe_check", args, want, "xyProbe") && importInApp()) checkImport("xy_probe_check", args, want);
+}
 async function checked<T>(job: Record<string, unknown>, run: (io: XYIO) => Promise<T>): Promise<T> {
-  if (!importInApp()) return run(xyIO);
   const rec = recordXY(xyIO);
   try {
     const r = await run(rec.io);
-    checkImport("xy_probe_check", { job, log: rec.log }, { ok: r });
+    checkRun({ job, log: rec.log }, { ok: r });
     return r;
   } catch (e) {
-    checkImport("xy_probe_check", { job, log: rec.log }, { err: e instanceof XYFail ? e.code : "error" });
+    checkRun({ job, log: rec.log }, { err: e instanceof XYFail ? e.code : "error" });
     throw e;
   }
 }
@@ -39,8 +44,7 @@ const ICON: Record<Kind, string> = { outer: "◳", inner: "◱", edge: "┃", ho
 const o: XYOpts & { kind: Kind; corner: Corner; dir: XYDir; vx: number; vy: number } = { ...cleanXY({}), kind: "outer", corner: { cx: -1, cy: -1 }, dir: "xp", vx: 0, vy: 0 };
 try {
   const s = JSON.parse(localStorage.getItem(KEY) || "{}");
-  Object.assign(o, cleanXY(s));
-  if (importInApp()) checkImport("xy_probe_check", { job: { kind: "clean", o: s ?? null } }, cleanXY(s));
+  Object.assign(o, sureNow("xy_probe_check", { job: { kind: "clean", o: s ?? null } }, () => cleanXY(s), "cleanXY"));
   if (KINDS.includes(s.kind)) o.kind = s.kind;
   for (const k of ["vx", "vy"] as const) if (Number.isFinite(s[k]) && Math.abs(s[k]) < 10000) o[k] = s[k];
 } catch { /* Standard */ }
@@ -163,8 +167,8 @@ export function initXyProbe(h: XYHost): () => void {
     if (!await settled()) return false;
     await freshStatus();
     const pos = { x: machine.status.mpos[0], y: machine.status.mpos[1] };
-    const line = zeroLine(pos, found, val);
-    if (importInApp()) checkImport("xy_probe_check", { job: { kind: "zero", pos, found, val } }, line);
+    // Nullpunkt-Befehl: Rust und Fenster bauen ihn beide, Rusts Zeile gilt nur, wenn sie gleich ist
+    const line = sureNow("xy_probe_check", { job: { kind: "zero", pos, found, val } }, () => zeroLine(pos, found, val), "zeroLine");
     return !!line && await step("G21") && await step(line);
   };
 
@@ -192,8 +196,7 @@ export function initXyProbe(h: XYHost): () => void {
         if (homeAt !== machine.homeState) sides = {};
         homeAt = machine.homeState;
         sides[SIDE_OF[o.dir]] = e;
-        const c = sidesCentre(sides);
-        if (importInApp()) checkImport("xy_probe_check", { job: { kind: "sides", s: { ...sides } } }, c);
+        const c = sureNow("xy_probe_check", { job: { kind: "sides", s: { ...sides } } }, () => sidesCentre(sides), "sidesCentre");
         // sobald zwei gegenüberliegende Seiten da sind, ist diese Achse fertig
         const done = isX ? c.x : c.y;
         if (done !== undefined && !await setZero(isX ? { x: c.x } : { y: c.y }, val)) return false;

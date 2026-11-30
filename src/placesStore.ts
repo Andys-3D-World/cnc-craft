@@ -3,7 +3,7 @@ import { getMachineMode } from "./machineMode";
 import { nowOr } from "./wasm/rustNow";
 import { currentMachine } from "./ui/machineWizard";
 import { cleanPlaces, type Place } from "./places";
-import { checkPlacesClean } from "./placesRust";
+import { cleanNow } from "./placesRust";
 
 const KEY = "cnc_craft_places", KEY_ACTIVE = "cnc_craft_place_active_";
 export const PLACES_CHANGED = "cnc-places-changed";
@@ -24,8 +24,7 @@ const changed = () => {
   window.dispatchEvent(new Event("cnc-redraw"));
 };
 function write(next: Place[]): boolean {
-  const clean = cleanPlaces(next);
-  checkPlacesClean(next);
+  const clean = cleanNow(next); // Rust und Fenster beide, Rusts Liste nur, wenn sie gleich ist
   if (clean.length !== next.length) return false; // Liste voll oder Eintrag unbrauchbar
   try { localStorage.setItem(KEY, JSON.stringify(clean)); } catch { return false; }
   list = clean;
