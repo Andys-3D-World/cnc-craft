@@ -9,7 +9,7 @@ import {
   parseStl, weldMesh, viewCoords, sliceMesh, findBestHeight, stlBody, meshBody, meshSummary,
   StlView, StlMesh, WeldedMesh, ViewCoords, SliceResult
 } from "./stlLoader";
-import { checkImport, importInApp } from "./importers/importRust";
+import { checkImport, importInApp, readInRust } from "./importers/importRust";
 import { Mesh3DPreview, render2D } from "./stlPreview";
 import { createPolyline, MM_TO_PIXEL, newId } from "./shapeTransform";
 import { applyPt, type Mat } from "./linkedCopies";
@@ -334,11 +334,15 @@ function showStlDialog(
     openCam3D(fileName, pos, appendToConsole);
   });
 
-  insertBtn.addEventListener("click", () => {
+  let inserting = false;
+  insertBtn.addEventListener("click", async () => {
+    if (inserting) return;
     if (featCheck.checked) {
-      const f = features();
-      // the same in Rust (stlslice.rs, recognize_features), in the background; what is inserted stays the TypeScript result
-      if (rust) checkImport("import_stl_features", stlBody(rust.source, rust.data, view, 0), JSON.parse(JSON.stringify(f)));
+      // in the app Rust recognises the features (stlslice.rs, recognize_features), without Rust the window does
+      inserting = true;
+      const f = rust ? await readInRust<ReturnType<typeof features>>("import_stl_features", stlBody(rust.source, rust.data, view, 0), () => features(),
+        { usable: x => Array.isArray(x?.features) }).finally(() => { inserting = false; }) : features();
+      if (!overlay.isConnected) return;
       if (!f.features.length) return;
       const pct = parseFloat(scaleInput.value) || 100;
       const cut: MeshCut = { v: view, h: 0, p: pct, holes: true, feat: true };
@@ -354,20 +358,27 @@ function showStlDialog(
       return;
     }
     if (!slice || slice.loops.length === 0) return;
+    // in the app the slice that is inserted comes from Rust (stlslice.rs, import_stl) at the same height; the live preview
+    // while moving the height stays the window's
+    let sl = slice;
     if (rust) {
-      const m = rust.mesh;
-      checkImport("import_stl", stlBody(rust.source, rust.data, view, slice.height),
-        { triangles: m.triangleCount, min: m.min, max: m.max, vertices: mesh.vertexCount, best, slice: structuredClone(slice) });
+      inserting = true;
+      const at = slice;
+      const r = await readInRust<{ slice: typeof at }>("import_stl", stlBody(rust.source, rust.data, view, at.height), () => ({ slice: at }),
+        { usable: x => !!x?.slice && Array.isArray(x.slice.loops) && Number.isFinite(x.slice.height) }).finally(() => { inserting = false; });
+      if (!overlay.isConnected) return;
+      sl = r.slice;
+      if (sl.loops.length === 0) return;
     }
     const pct = parseFloat(scaleInput.value) || 100;
-    const cut: MeshCut = { v: view, h: slice.height - vc.minW, p: pct, holes: holesCheck.checked, feat: false };
-    if (re) { close(); re.take(sliceToShapes(slice, pct / 100, holesCheck.checked, fileName, "file", cut, true)); return; }
-    const shapes = sliceToShapes(slice, pct / 100, holesCheck.checked, fileName, newId(), cut);
+    const cut: MeshCut = { v: view, h: sl.height - vc.minW, p: pct, holes: holesCheck.checked, feat: false };
+    if (re) { close(); re.take(sliceToShapes(sl, pct / 100, holesCheck.checked, fileName, "file", cut, true)); return; }
+    const shapes = sliceToShapes(sl, pct / 100, holesCheck.checked, fileName, newId(), cut);
     state.shapes = [...state.shapes, ...shapes];
     state.selectedShapeIds = shapes.map((s: any) => s.id);
     appendToConsole(
-      t("stl.inserted", { view: VIEW_LABELS(view), h: (slice.height - vc.minW).toFixed(2), pct, outer: slice.outerCount, holes: holesCheck.checked ? slice.holeCount : 0 }) +
-      (slice.openCount ? " " + t("stl.insertedOpen", { n: slice.openCount }) : "")
+      t("stl.inserted", { view: VIEW_LABELS(view), h: (sl.height - vc.minW).toFixed(2), pct, outer: sl.outerCount, holes: holesCheck.checked ? sl.holeCount : 0 }) +
+      (sl.openCount ? " " + t("stl.insertedOpen", { n: sl.openCount }) : "")
     );
     close();
     updateDimensionInputs(null);
