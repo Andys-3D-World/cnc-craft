@@ -14,7 +14,7 @@ import { loadImage, toGray } from "../importers/imageTrace";
 import { resampleGray } from "../relief/imageRelief.ts";
 import { withPost, postedText, postFileName, postExtensions } from "../post/postExport";
 import { coneDepth, photoLines, photoPlan, PhotoOpts, PhotoPlan, tooMuch, widthAtDepth } from "../photoVcarve.ts";
-import { checkImport, importInApp } from "../importers/importRust";
+import { dialogCalc } from "../dialogCalc";
 
 const KEY = "cnc_craft_photo_vcarve";
 const SAFE_Z = 5.0; // wie cam.ts
@@ -24,11 +24,19 @@ function esc(s: string): string {
 }
 
 /** G-Code aus dem Plan */
-function photoGcode(plan: PhotoPlan, o: PhotoOpts, tool: MillingTool): { gcode: string; minutes: number } {
+/** Bahnen und Plan eines Fotos – in der App von Rust (photovcarve.rs, photo_check), sonst von photoVcarve.ts */
+interface PhotoOut { plan: PhotoPlan; lines: string[]; cut: number; air: number; width: number }
+
+/** grob: Schneiden im Vorschub, Wege oben mit 3000 mm/min, je Stück ein Eintauchen */
+function photoMinutes(r: PhotoOut, tool: MillingTool): number {
+  const feed = tool.feedrate || 800, plunge = tool.plungeFeed ?? DEFAULT_PLUNGE;
+  return r.cut / feed + r.air / 3000 + r.plan.segs.length * 2 / plunge;
+}
+
+function photoGcode(r: PhotoOut, o: PhotoOpts, tool: MillingTool): string {
   const c = (key: string, v?: Record<string, string | number>) => `(${ascii(tMm(key, v))})`;
-  const feed = tool.feedrate || 800, plunge = tool.plungeFeed ?? DEFAULT_PLUNGE, rpm = Math.round(tool.rpm || 12000);
-  const r = photoLines(plan, o, feed, plunge, SAFE_Z);
-  const gcode = [
+  const rpm = Math.round(tool.rpm || 12000);
+  return [
     c("pvc.gcHead", { w: o.w, h: o.h, s: o.spacing }),
     c("gc.tool", { name: tool.name, d: tool.diameter.toFixed(1) }),
     `G21 ${c("gc.unitMm")}`, `G90 ${c("gc.absolute")}`, "G17",
@@ -40,8 +48,6 @@ function photoGcode(plan: PhotoPlan, o: PhotoOpts, tool: MillingTool): { gcode: 
     `G0 X0 Y0 ${c("gc.park")}`,
     `M30 ${c("gc.end")}`
   ].join("\n") + "\n";
-  // grob: Schneiden im Vorschub, Wege oben mit 3000 mm/min, je Stück ein Eintauchen
-  return { gcode, minutes: r.cut / feed + r.air / 3000 + plan.segs.length * 2 / plunge };
 }
 
 export async function openPhotoVcarve(name: string, bytes: Uint8Array, log: (s: string) => void) {
@@ -113,51 +119,69 @@ export async function openPhotoVcarve(name: string, bytes: Uint8Array, log: (s: 
     return { x0: o.x0, y0: o.y0, w: o.w, h: o.h, spacing: o.spacing, angle: tl.angle, tipDia: tl.tipDia, toolDia: tl.diameter, maxDepth: o.maxDepth, stepDown: o.stepDown, lines: o.lines };
   };
 
-  let plan: PhotoPlan | null = null, grid: { g: Float32Array; nx: number; ny: number } | null = null;
-  /** the same in Rust (photovcarve.rs), in the background; the G-code used stays the TypeScript one */
-  const rustCheck = (pl: PhotoPlan, p: PhotoOpts) => {
-    if (!importInApp() || !grid) return;
-    const tl = tool(), feed = tl.feedrate || 800, plunge = tl.plungeFeed ?? DEFAULT_PLUNGE;
-    const head = new TextEncoder().encode(JSON.stringify({ opts: p, nx: grid.nx, ny: grid.ny, feed, plunge, safeZ: SAFE_Z }));
-    const body = new Uint8Array(4 + head.length + grid.g.length * 4);
-    new DataView(body.buffer).setUint32(0, head.length, true);
-    body.set(head, 4);
-    body.set(new Uint8Array(grid.g.buffer, grid.g.byteOffset, grid.g.length * 4), 4 + head.length);
-    const r = photoLines(pl, p, feed, plunge, SAFE_Z);
-    checkImport("photo_check", body, { plan: pl, lines: r.lines, cut: r.cut, air: r.air, width: widthAtDepth(pl.deepest, p) });
+  let plan: PhotoPlan | null = null;
+  /** das aufbereitete Bild zur neuesten Anfrage (zu groß für den Vergleichs-Schlüssel der Anfrage) */
+  let cur: { g: Float32Array; nx: number; ny: number; at: (u: number, v: number) => number } | null = null;
+  type PvIn = { p: PhotoOpts; feed: number; plunge: number; look: string };
+  const body = (x: PvIn) => {
+    const grid = cur!;
+    const head = new TextEncoder().encode(JSON.stringify({ opts: x.p, nx: grid.nx, ny: grid.ny, feed: x.feed, plunge: x.plunge, safeZ: SAFE_Z }));
+    const b = new Uint8Array(4 + head.length + grid.g.length * 4);
+    new DataView(b.buffer).setUint32(0, head.length, true);
+    b.set(head, 4);
+    b.set(new Uint8Array(grid.g.buffer, grid.g.byteOffset, grid.g.length * 4), 4 + head.length);
+    return b;
   };
+  const calc = dialogCalc<PvIn, PhotoOut>("photo_check", x => body(x) as unknown as Record<string, unknown>, x => {
+    const pl = photoPlan(cur!.at, x.p), r = photoLines(pl, x.p, x.feed, x.plunge, SAFE_Z);
+    return { plan: pl, lines: r.lines, cut: r.cut, air: r.air, width: widthAtDepth(pl.deepest, x.p) };
+  }, (r, x) => shown(r, x), { usable: r => !!r.plan && Array.isArray(r.plan.segs) && Array.isArray(r.lines) && [r.cut, r.air, r.width, r.plan.deepest, r.plan.clipped].every(Number.isFinite) });
   const compute = () => {
     const p = opts();
-    plan = null;
-    if (tooMuch(p)) { $<HTMLElement>("pvc-warn").textContent = t("pvc.tooMuch"); $<HTMLElement>("pvc-info").textContent = ""; enable(); return; }
+    if (tooMuch(p)) { plan = null; calc.drop(); $<HTMLElement>("pvc-warn").textContent = t("pvc.tooMuch"); $<HTMLElement>("pvc-info").textContent = ""; enable(); return; }
     // Bild auf das Raster der Linien bringen (feiner sieht man nicht), dann Kontrast und Helligkeit
     const cell = Math.max(0.1, o.spacing / 2);
     const nx = Math.max(2, Math.min(1500, Math.round(o.w / cell))), ny = Math.max(2, Math.min(1500, Math.round(o.h / cell)));
-    const g = resampleGray(gray, W, H, nx, ny);
-    for (let i = 0; i < g.length; i++) {
-      let v = 1 - g[i] / 255;
-      if (o.invert) v = 1 - v;
-      v = Math.max(0, Math.min(1, (v - 0.5) * o.contrast + 0.5));
-      g[i] = Math.pow(v, o.gamma);
+    const look = JSON.stringify([nx, ny, o.invert, o.contrast, o.gamma, o.w, o.h]);
+    if (!cur || (cur as any).look !== look) {
+      const g = resampleGray(gray, W, H, nx, ny);
+      for (let i = 0; i < g.length; i++) {
+        let v = 1 - g[i] / 255;
+        if (o.invert) v = 1 - v;
+        v = Math.max(0, Math.min(1, (v - 0.5) * o.contrast + 0.5));
+        g[i] = Math.pow(v, o.gamma);
+      }
+      const W0 = o.w, H0 = o.h;
+      const at = (u: number, v: number) => {
+        const fx = Math.max(0, Math.min(nx - 1, u / W0 * (nx - 1))), fy = Math.max(0, Math.min(ny - 1, (1 - v / H0) * (ny - 1)));
+        const i = Math.min(nx - 2, Math.floor(fx)), j = Math.min(ny - 2, Math.floor(fy)), a = fx - i, b = fy - j;
+        return (g[j * nx + i] * (1 - a) + g[j * nx + i + 1] * a) * (1 - b) + (g[(j + 1) * nx + i] * (1 - a) + g[(j + 1) * nx + i + 1] * a) * b;
+      };
+      cur = Object.assign({ g, nx, ny, at }, { look });
     }
-    const at = (u: number, v: number) => {
-      const fx = Math.max(0, Math.min(nx - 1, u / o.w * (nx - 1))), fy = Math.max(0, Math.min(ny - 1, (1 - v / o.h) * (ny - 1)));
-      const i = Math.min(nx - 2, Math.floor(fx)), j = Math.min(ny - 2, Math.floor(fy)), a = fx - i, b = fy - j;
-      return (g[j * nx + i] * (1 - a) + g[j * nx + i + 1] * a) * (1 - b) + (g[(j + 1) * nx + i] * (1 - a) + g[(j + 1) * nx + i + 1] * a) * b;
-    };
-    plan = photoPlan(at, p);
-    grid = { g, nx, ny };
+    const tl = tool();
+    calc.request({ p, feed: tl.feedrate || 800, plunge: tl.plungeFeed ?? DEFAULT_PLUNGE, look });
+  };
+  const shown = (r: PhotoOut, x: PvIn) => {
+    if (!ov.isConnected) return;
+    const p = x.p;
+    plan = r.plan;
     draw(p, plan);
-    const est = plan.segs.length ? photoGcode(plan, p, tool()) : null;
-    $<HTMLElement>("pvc-info").textContent = est
-      ? t("pvc.info", { n: plan.lines, d: plan.deepest.toFixed(2), b: widthAtDepth(plan.deepest, p).toFixed(2), m: Math.max(1, Math.round(est.minutes)) })
+    $<HTMLElement>("pvc-info").textContent = plan.segs.length
+      ? t("pvc.info", { n: plan.lines, d: plan.deepest.toFixed(2), b: r.width.toFixed(2), m: Math.max(1, Math.round(photoMinutes(r, tool()))) })
       : t("pvc.empty");
     const warn: string[] = [];
-    if (plan.clipped > 0.02) warn.push(t("pvc.warnClip", { p: Math.round(plan.clipped * 100), d: Math.min(o.maxDepth, coneDepth(p)).toFixed(2) }));
-    if (tool().tipDia > o.spacing / 2) warn.push(t("pvc.warnTip", { d: tool().tipDia }));
-    if (o.x0 < -1e-6 || o.y0 < -1e-6 || o.x0 + o.w > bed.w + 1e-6 || o.y0 + o.h > bed.h + 1e-6) warn.push(t("pvc.warnBed", { w: bed.w, h: bed.h }));
+    if (plan.clipped > 0.02) warn.push(t("pvc.warnClip", { p: Math.round(plan.clipped * 100), d: Math.min(p.maxDepth, coneDepth(p)).toFixed(2) }));
+    if (tool().tipDia > p.spacing / 2) warn.push(t("pvc.warnTip", { d: tool().tipDia }));
+    if (p.x0 < -1e-6 || p.y0 < -1e-6 || p.x0 + p.w > bed.w + 1e-6 || p.y0 + p.h > bed.h + 1e-6) warn.push(t("pvc.warnBed", { w: bed.w, h: bed.h }));
     $<HTMLElement>("pvc-warn").textContent = warn.join(" ");
     enable();
+  };
+  /** Ergebnis zu den aktuellen Einstellungen (null: nichts zu fräsen) */
+  const ready = async () => {
+    compute();
+    const got = await calc.settle();
+    return ov.isConnected && got && got.r.plan.segs.length ? got : null;
   };
   const enable = () => { for (const id of ["pvc-load", "pvc-save"]) $<HTMLButtonElement>(id).disabled = !plan?.segs.length; };
 
@@ -202,23 +226,20 @@ export async function openPhotoVcarve(name: string, bytes: Uint8Array, log: (s: 
   $<HTMLSelectElement>("pvc-lines").addEventListener("change", e => { o.lines = +(e.target as HTMLSelectElement).value; later(); });
   $("pvc-invert").addEventListener("change", () => { o.invert = $("pvc-invert").checked; later(); });
   const keep = () => { try { localStorage.setItem(KEY, JSON.stringify({ toolId: o.toolId, w: o.w, spacing: o.spacing, maxDepth: o.maxDepth, lines: o.lines, contrast: o.contrast, gamma: o.gamma, invert: o.invert })); } catch { /* egal */ } };
-  const close = () => { clearTimeout(timer); ov.remove(); };
+  const close = () => { clearTimeout(timer); calc.close(); ov.remove(); };
   ov.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") close(); });
   $<HTMLButtonElement>("pvc-close").onclick = close;
-  $<HTMLButtonElement>("pvc-load").onclick = () => {
-    compute();
-    if (!plan?.segs.length) return;
+  $<HTMLButtonElement>("pvc-load").onclick = async () => {
+    const got = await ready();
+    if (!got) return;
     keep();
-    rustCheck(plan, opts());
-    if (loadGcodeFromText(photoGcode(plan, opts(), tool()).gcode, t("pvc.jobName", { name }), log)) { log(t("pvc.loaded")); close(); }
+    if (loadGcodeFromText(photoGcode(got.r, got.o.p, tool()), t("pvc.jobName", { name }), log)) { log(t("pvc.loaded")); close(); }
   };
   $<HTMLButtonElement>("pvc-save").onclick = async () => {
-    compute();
-    const pl = plan;
-    if (!pl?.segs.length) return;
+    const got = await ready();
+    if (!got) return;
     keep();
-    rustCheck(pl, opts());
-    const text = postedText(withPost(() => photoGcode(pl, opts(), tool()).gcode), log);
+    const text = postedText(withPost(() => photoGcode(got.r, got.o.p, tool())), log);
     if (text === null) return;
     try {
       const filePath = await save({ title: t("rp.saveGcode"), defaultPath: postFileName(name.replace(/\.[^.]+$/, "") + "-v.gcode"), filters: [{ name: t("stream.dlgFilter"), extensions: postExtensions() }] });
