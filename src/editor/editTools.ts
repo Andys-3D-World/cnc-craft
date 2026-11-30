@@ -3,7 +3,7 @@
  * Die Rechnung liegt jeweils in einem eigenen Modul mit Tests; hier nur Oberfläche und Übernahme in die Zeichnung.
  * Vorschau über livePreview (nicht in app().shapes), daher ergibt jede Übernahme genau einen Rückgängig-Schritt.
  */
-import { perforate, spotsOnPath, type PathSpot } from "./perforate";
+import { perforate, spotsOnPath } from "./perforate";
 import { app, bedSizeMm, screenDist, toWorld } from "./editorState";
 import { checkpoint } from "./history";
 import { selectedShapes } from "./selection";
@@ -15,7 +15,8 @@ import { gridOffsets, gridStep, polarPlacements } from "./arrayGeom";
 import { simplifyPath } from "./simplify";
 import { findDuplicates } from "./dedupe";
 import { normalizePath, piecesFromSpans } from "./trim";
-import { checkPathOp, dedupeSummary, path as rustPath, pts as rustPts, spotsSummary } from "./pathOpsRust";
+import { checkPathOp, dedupeSummary, path as rustPath, pts as rustPts } from "./pathOpsRust";
+import { dialogCalc } from "../dialogCalc";
 import { checkLayout, gridSummary, polarSummary } from "./layoutOpsRust";
 import { checkEditMath, plateSummary, printCutSummary } from "./editMathRust";
 import { checkInputs } from "./inputsRust";
@@ -259,8 +260,13 @@ export function openCopiesOnPathDialog() {
   let o = { count: 8, rotate: true, remove: true };
   try { o = { ...o, ...JSON.parse(localStorage.getItem(PATHCOPY_KEY) || "{}") }; } catch { /* egal */ }
   const countOf = (p: ToolPanel) => Math.max(1, Math.min(MAX_SETS, Math.round(p.num("#pc-count", 1))));
-  const spots = (p: ToolPanel) => spotsOnPath(q.pts, q.closed, countOf(p));
-  const placeFor = (spot: PathSpot, first: number, rotate: boolean): Placement => s => {
+  // in der App rechnet Rust die Stellen auf dem Pfad (pathops.rs, op "spots"), sonst perforate.ts
+  type Spot = { x: number; y: number; angle: number };
+  const rustQ = rustPath(q);
+  let panel: ToolPanel | null = null, panelClosed = false, applying = false;
+  const calc = dialogCalc<number, Spot[]>("path_op_check", count => ({ job: { op: "spots", path: rustQ, count } }),
+    count => spotsOnPath(q.pts, q.closed, count).map(sp => ({ x: sp.x, y: sp.y, angle: sp.angle })), list => showSpots(list));
+  const placeFor = (spot: { x: number; y: number; angle: number }, first: number, rotate: boolean): Placement => s => {
     translateShape(s, spot.x - from.x, spot.y - from.y);
     if (rotate) rotateShape(s, spot.x, spot.y, spot.angle - first);
   };
@@ -271,21 +277,16 @@ export function openCopiesOnPathDialog() {
       <label style="${rowCss}">${t("array.count")}<input id="pc-count" type="number" value="${o.count}" min="1" max="${MAX_SETS}" step="1" style="width:90px;"></label>
       <label style="${checkCss}"><input id="pc-rotate" type="checkbox" ${o.rotate ? "checked" : ""}> ${t("pathcopy.rotate")}</label>
       <label style="${checkCss}"><input id="pc-remove" type="checkbox" ${o.remove ? "checked" : ""}> ${t("pathcopy.remove")}</label>`,
-    onChange: p => {
-      const list = spots(p), rotate = p.check("#pc-rotate"), base = pick.parts.flatMap(outlineOf), out: Path[] = [];
-      const carrier = { type: "polyline", points: [] as Pt[], closed: false, x: 0, y: 0, w: 0, h: 0 };
-      if (base.reduce((n, k) => n + k.pts.length, 0) * list.length <= MAX_PREVIEW_POINTS) for (const spot of list) for (const k of base) {
-        carrier.points = k.pts.map(c => ({ ...c }));
-        placeFor(spot, list[0]?.angle ?? 0, rotate)(carrier);
-        out.push({ pts: carrier.points, closed: k.closed });
-      }
-      livePreview.paths = out;
-      p.info(t("pathcopy.info", { n: list.length, l: (pathLength(q) / MM_TO_PIXEL).toFixed(0) }));
-    },
-    onOk: p => {
-      const list = spots(p), rotate = p.check("#pc-rotate"), remove = p.check("#pc-remove");
-      // the same in Rust (pathops.rs), in the background; the copies are placed by the TypeScript result
-      checkPathOp({ op: "spots", path: rustPath(q), count: countOf(p) }, spotsSummary(list));
+    onChange: p => { panel = p; calc.request(countOf(p)); },
+    onClose: () => { panelClosed = true; calc.close(); },
+    onOk: async p => {
+      if (applying) return false;
+      calc.request(countOf(p));
+      applying = true;
+      const got = await calc.settle().finally(() => { applying = false; });
+      if (panelClosed) return;
+      if (!got) return false;
+      const list = got.r, rotate = p.check("#pc-rotate"), remove = p.check("#pc-remove");
       if (!list.length) return false;
       try { localStorage.setItem(PATHCOPY_KEY, JSON.stringify({ count: list.length, rotate, remove })); } catch { /* egal */ }
       const st = app(), copies: any[] = [];
@@ -297,6 +298,20 @@ export function openCopiesOnPathDialog() {
       commit();
     }
   });
+  const showSpots = (list: Spot[]) => {
+      const p = panel;
+      if (!p || panelClosed) return;
+      const rotate = p.check("#pc-rotate"), base = pick.parts.flatMap(outlineOf), out: Path[] = [];
+      const carrier = { type: "polyline", points: [] as Pt[], closed: false, x: 0, y: 0, w: 0, h: 0 };
+      if (base.reduce((n, k) => n + k.pts.length, 0) * list.length <= MAX_PREVIEW_POINTS) for (const spot of list) for (const k of base) {
+        carrier.points = k.pts.map(c => ({ ...c }));
+        placeFor(spot, list[0]?.angle ?? 0, rotate)(carrier);
+        out.push({ pts: carrier.points, closed: k.closed });
+      }
+      livePreview.paths = out;
+      p.info(t("pathcopy.info", { n: list.length, l: (pathLength(q) / MM_TO_PIXEL).toFixed(0) }));
+      redrawFn();
+  };
 }
 
 export function openPerforateDialog() {
@@ -360,9 +375,21 @@ export function openSimplifyDialog() {
   let start = 0.05;
   try { start = Number(localStorage.getItem(SIMPLIFY_KEY)) || start; } catch { /* egal */ }
   const before = list.reduce((n: number, s: any) => n + s.points.length, 0);
-  const result = (p: ToolPanel) => {
-    const tol = Math.max(0.001, p.num("#sim-tol", start)) * MM_TO_PIXEL;
-    return list.map((s: any) => simplifyPath(s.points, !!s.closed, tol));
+  const tolOf = (p: ToolPanel) => Math.max(0.001, p.num("#sim-tol", start)) * MM_TO_PIXEL;
+  // in der App vereinfacht Rust (pathops.rs, op "simplify"), sonst simplify.ts; Rust bekommt Kopien der Punkte
+  const rustList = list.map((s: any) => rustPath({ pts: s.points, closed: s.closed }));
+  let tp: ToolPanel | null = null, panelClosed = false, applying = false;
+  const calc = dialogCalc<number, Pt[][]>("path_op_check", tol => ({ job: { op: "simplify", list: rustList, tol } }),
+    tol => list.map((s: any) => simplifyPath(s.points, !!s.closed, tol)), res => showRes(res));
+  const showRes = (res: Pt[][]) => {
+    const p = tp;
+    if (!p || panelClosed) return;
+    const after = res.reduce((n, q) => n + q.length, 0);
+    livePreview.ghost = list.map((s: any) => ({ pts: s.points, closed: !!s.closed }));
+    livePreview.paths = res.map((pts, i) => ({ pts, closed: !!list[i].closed }));
+    livePreview.dots = after <= MAX_PREVIEW_DOTS ? res.flat() : [];
+    p.info(t("simplify.info", { before, after, pct: before ? Math.round((1 - after / before) * 100) : 0 }));
+    redrawFn();
   };
   openToolPanel({
     id: "simplify-panel", ico: "simplify", title: t("simplify.title"), ok: "✔ " + t("simplify.run"), redraw: redrawFn,
@@ -371,19 +398,17 @@ export function openSimplifyDialog() {
       <label style="${rowCss}">${t("simplify.tol")}<input id="sim-tol" type="number" value="${start}" min="0.001" step="0.01" style="width:90px;"></label>
       <input id="sim-range" type="range" min="-3" max="0.7" step="0.01" value="${Math.log10(start)}">
       <div style="font-size:0.78rem;color:var(--text-muted);">${t("simplify.hint")}</div>`,
-    onChange: p => {
-      const res = result(p);
-      const after = res.reduce((n, q) => n + q.length, 0);
-      livePreview.ghost = list.map((s: any) => ({ pts: s.points, closed: !!s.closed }));
-      livePreview.paths = res.map((pts, i) => ({ pts, closed: !!list[i].closed }));
-      livePreview.dots = after <= MAX_PREVIEW_DOTS ? res.flat() : [];
-      p.info(t("simplify.info", { before, after, pct: before ? Math.round((1 - after / before) * 100) : 0 }));
-    },
-    onOk: p => {
-      const res = result(p);
+    onChange: p => { tp = p; calc.request(tolOf(p)); },
+    onClose: () => { panelClosed = true; calc.close(); },
+    onOk: async p => {
+      if (applying) return false;
+      calc.request(tolOf(p));
+      applying = true;
+      const got = await calc.settle().finally(() => { applying = false; });
+      if (panelClosed) return;
+      if (!got) return false;
+      const res = got.r;
       const tolMm = Math.max(0.001, p.num("#sim-tol", start));
-      // before the points change: Rust gets copies
-      checkPathOp({ op: "simplify", list: list.map((s: any) => rustPath({ pts: s.points, closed: s.closed })), tol: tolMm * MM_TO_PIXEL }, res.map(rustPts));
       try { localStorage.setItem(SIMPLIFY_KEY, String(tolMm)); } catch { /* egal */ }
       const after = res.reduce((n, q) => n + q.length, 0);
       list.forEach((s: any, i: number) => {
