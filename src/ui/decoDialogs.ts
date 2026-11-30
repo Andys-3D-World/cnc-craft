@@ -17,7 +17,8 @@ import { withPost, postedText, postFileName, postExtensions } from "../post/post
 import { profile } from "../view3d/carveSim";
 import { cutWidth } from "../pcb/field";
 import { makeTexture, TEXTURE_KINDS, TextureKind, Texture } from "../deco/texture";
-import { checkImport, importInApp } from "../importers/importRust";
+import { readInRust } from "../importers/importRust";
+import { dialogCalc } from "../dialogCalc";
 import { inradius, nesting, ridgeDepth, ridgeHeight } from "../deco/ridge";
 import { leftover, MOULD_KINDS, MouldKind, mouldLines, MouldOpts, profileZ } from "../deco/moulding";
 
@@ -121,11 +122,20 @@ export function openTexture(log: (s: string) => void, redraw: () => void) {
   if (mill && !tools.some(x => x.id === o.tool)) o.tool = tools[0].id;
   const tool = () => getTool(o.tool);
   const width = () => { const x = tool(); return mill && x ? (x.type === "ball" ? 2 * Math.sqrt(Math.max(0, o.depth * (x.diameter - Math.min(o.depth, x.diameter / 2)))) : x.type === "taper" ? Math.max(0.1, x.tipDia) : cutWidth(x, o.depth)) : 0.3; };
+  // in der App füllt Rust die Fläche (deco.rs, texture_check), sonst texture.ts; gezeigt und eingefügt wird dieses Ergebnis
+  type TexIn = { kind: string; spacing: number; angle: number; inset: number; seed: number };
+  const texIn = (): TexIn => ({ kind: o.kind, spacing: o.spacing, angle: o.angle, inset: o.inset, seed: o.seed });
+  const calc = dialogCalc<TexIn, Texture>("texture_check", x => ({ loops: structuredClone(loops), o: x }),
+    x => makeTexture(loops, { ...x, kind: x.kind as TextureKind }), r => { tex = r; draw(); });
   const refresh = () => {
-    tex = makeTexture(loops, { kind: o.kind as TextureKind, spacing: o.spacing, angle: o.angle, inset: o.inset, seed: o.seed });
     d.$<HTMLElement>("tx-seed").style.display = o.kind === "hammer" ? "" : "none";
     const soft = d.ov.querySelector("#tx-soft-row") as HTMLElement | null;
     if (soft) soft.style.display = isDots() || o.kind === "rings" ? "none" : "";
+    calc.request(texIn());
+    draw();
+  };
+  const draw = () => {
+    if (!d.ov.isConnected) return;
     const cv = d.$<HTMLCanvasElement>("deco-cv"), ctx = cv.getContext("2d")!, f = fitter(cv, loops.flat()), w = width();
     ctx.clearRect(0, 0, cv.width, cv.height);
     ctx.beginPath(); for (const l of loops) path(ctx, f, l, true); ctx.fillStyle = "#e6d2b0"; ctx.fill("evenodd");
@@ -141,11 +151,12 @@ export function openTexture(log: (s: string) => void, redraw: () => void) {
     d.$<HTMLButtonElement>("tx-ok").disabled = !(tex.lines.length + tex.dots.length) || tex.tooMany;
   };
   d.$<HTMLButtonElement>("tx-seed").onclick = () => { o.seed = 1 + Math.floor(Math.random() * 1e6); refresh(); };
-  d.$<HTMLButtonElement>("tx-ok").onclick = () => {
+  d.$<HTMLButtonElement>("tx-ok").onclick = async () => {
     refresh();
-    if (tex.tooMany) return;
-    // Rust füllt dieselbe Fläche im Hintergrund nach und vergleicht (deco.rs); eingefügt wird dieses Ergebnis
-    if (importInApp()) checkImport("texture_check", { loops: structuredClone(loops), o: { kind: o.kind, spacing: o.spacing, angle: o.angle, inset: o.inset, seed: o.seed } }, structuredClone(tex));
+    const got = await calc.settle();
+    if (!d.ov.isConnected || !got) return;
+    tex = got.r;
+    if (tex.tooMany || !(tex.lines.length + tex.dots.length)) return;
     const group = "tex-" + newId(), tl = tool(), px = (p: Pt) => ({ x: p.x * MM_TO_PIXEL, y: p.y * MM_TO_PIXEL });
     const shapes = [
       ...tex.lines.map(l => createPolyline(l.pts.map(px), l.closed, "on-line")),
@@ -160,6 +171,7 @@ export function openTexture(log: (s: string) => void, redraw: () => void) {
     }
     insert(shapes, redraw);
     log(t("deco.txDone", { n: shapes.length }));
+    calc.close();
     d.close();
   };
   d.fill(); refresh();
@@ -206,20 +218,22 @@ export function openRidge(log: (s: string) => void, redraw: () => void) {
     d.$<HTMLElement>("deco-warn").textContent = warn.map(x => "⚠ " + x).join("\n");
     d.$<HTMLButtonElement>("rg-ok").disabled = !(p.depth > 0.05);
   };
-  d.$<HTMLButtonElement>("rg-ok").onclick = () => {
-    const p = plan(), z = -+p.depth.toFixed(3);
-    // Rust rechnet Verschachtelung, Innenabstand und Tiefe im Hintergrund nach und vergleicht (deco.rs)
-    if (importInApp()) {
-      const v = getTool(o.v)!;
-      checkImport("ridge_check", { loops: structuredClone(loops), o: { angle: v.angle, tipDia: v.tipDia, toolDia: v.diameter, maxDepth: o.max } }, structuredClone({ nest, inr, plan: p }));
-    }
+  d.$<HTMLButtonElement>("rg-ok").onclick = async () => {
+    // in der App rechnet Rust Verschachtelung, Innenabstand und Tiefe (deco.rs, ridge_check); ohne Rust das Fenster (ridge.ts)
+    const v = getTool(o.v)!;
+    const got = await readInRust<{ nest: number[]; inr: number; plan: ReturnType<typeof plan> }>("ridge_check",
+      { loops: structuredClone(loops), o: { angle: v.angle, tipDia: v.tipDia, toolDia: v.diameter, maxDepth: o.max } },
+      () => ({ nest, inr, plan: plan() }), { usable: r => Array.isArray(r.nest) && r.nest.length === loops.length && Number.isFinite(r.plan?.depth) });
+    if (!d.ov.isConnected) return;
+    const p = got.plan, z = -+p.depth.toFixed(3);
+    if (!(p.depth > 0.05)) return;
     items.forEach((it, i) => {
       const s = it.shape;
       s.millingMode = "on-line"; s.millingDepth = z; s.toolId = o.v;
       delete s.flute; delete s.tro;
       // Loch im Buchstaben (o, e, a …): auch dort muss der Grund geräumt werden
       const rest = (Array.isArray(s.ops) ? s.ops : []).filter((x: any) => x?.ridge !== true);
-      if (o.ground && nest[i] % 2 === 1) s.ops = [...rest, { kind: "pocket", toolId: o.e, depth: z, ridge: true }]; else if (rest.length) s.ops = rest; else delete s.ops;
+      if (o.ground && got.nest[i] % 2 === 1) s.ops = [...rest, { kind: "pocket", toolId: o.e, depth: z, ridge: true }]; else if (rest.length) s.ops = rest; else delete s.ops;
     });
     const added: any[] = [];
     if (o.ground) {
@@ -266,19 +280,40 @@ export function openMoulding(log: (s: string) => void) {
   if (!(o.over > 0) || !(o.rough > 0) || !(o.down > 0)) defaults();
   d.$<HTMLSelectElement>("md-tool").addEventListener("change", () => { defaults(); d.fill(); });
   const opts = (): MouldOpts => { const x = tool(); return { kind: o.kind as MouldKind, width: o.width, height: o.height, R: cutDiameter(x) / 2, shape: profile(x), roughOver: o.rough, finishOver: o.over, stepDown: o.down, allowance: o.allow }; };
-  const build = () => {
-    const x = tool(), feed = x.feedrate || 800, plunge = x.plungeFeed ?? DEFAULT_PLUNGE, rpm = Math.round(x.rpm || 12000);
-    const side: 1 | -1 = o.side === "-1" ? -1 : 1, op = opts();
-    const r = mouldLines({ paths, side, opts: op, feed, plunge, safeZ: SAFE_Z });
-    // für den Vergleich mit Rust (deco.rs): dieselbe Aufgabe ohne die Fräserform-Funktion, dafür der Fräser selbst
-    const { shape: _shape, ...plain } = op;
-    const job = { paths, side, opts: plain, tool: { type: x.type, diameter: x.diameter, angle: x.angle, tipDia: x.tipDia, cornerR: x.cornerR }, feed, plunge, safeZ: SAFE_Z };
+  // in der App rechnet Rust die Bahnen (deco.rs, mould_check), sonst moulding.ts; gezeigt, geladen und gespeichert wird dieses Ergebnis
+  type MouldRes = { lines: string[]; cut: number; air: number; lost: number };
+  type MouldIn = { job: Record<string, unknown>; toolId: string };
+  const mouldIn = (): MouldIn => {
+    const x = tool(), feed = x.feedrate || 800, plunge = x.plungeFeed ?? DEFAULT_PLUNGE;
+    const side: 1 | -1 = o.side === "-1" ? -1 : 1;
+    // für Rust: dieselbe Aufgabe ohne die Fräserform-Funktion, dafür der Fräser selbst
+    const { shape: _shape, ...plain } = opts();
+    return { toolId: x.id, job: { paths, side, opts: plain, tool: { type: x.type, diameter: x.diameter, angle: x.angle, tipDia: x.tipDia, cornerR: x.cornerR }, feed, plunge, safeZ: SAFE_Z } };
+  };
+  const calc = dialogCalc<MouldIn, MouldRes>("mould_check", m => ({ job: m.job }), m => {
+    const j = m.job as any, x = getTool(m.toolId)!;
+    const r = mouldLines({ paths: j.paths, side: j.side, opts: { ...j.opts, shape: profile(x) }, feed: j.feed, plunge: j.plunge, safeZ: j.safeZ });
+    return { lines: r.lines, cut: r.cut, air: r.air, lost: r.lost };
+  }, (r, m) => showMould(r, m), { usable: r => Array.isArray(r.lines) && Number.isFinite(r.cut) && Number.isFinite(r.air) && Number.isFinite(r.lost) });
+  /** G-Code-Text aus den Bahnen */
+  const gcodeOf = (r: MouldRes, m: MouldIn) => {
+    const x = getTool(m.toolId)!, rpm = Math.round(x.rpm || 12000), j = m.job as any;
     const c = (k: string, v?: Record<string, string | number>) => `(${ascii(tMm(k, v))})`;
-    const gcode = [c("deco.gcMould", { w: o.width, h: o.height }), c("gc.tool", { name: x.name, d: x.diameter.toFixed(1) }), `G21 ${c("gc.unitMm")}`, `G90 ${c("gc.absolute")}`, "G17", `G0 Z${SAFE_Z.toFixed(2)} ${c("gc.safeZ")}`,
+    return [c("deco.gcMould", { w: j.opts.width, h: j.opts.height }), c("gc.tool", { name: x.name, d: x.diameter.toFixed(1) }), `G21 ${c("gc.unitMm")}`, `G90 ${c("gc.absolute")}`, "G17", `G0 Z${SAFE_Z.toFixed(2)} ${c("gc.safeZ")}`,
       `${spindleCode("M3")} S${rpm} ${c("gc.spindleOn", { rpm })}`, `G4 P3 ${c("gc.spinUp")}`, ...r.lines, `M5 ${c("gc.spindleOff")}`, `G0 X0 Y0 ${c("gc.park")}`, `M30 ${c("gc.end")}`].join("\n") + "\n";
-    return { gcode, ...r, minutes: r.cut / feed + r.air / 3000, job };
   };
   let cuts = 0;
+  const showMould = (r: MouldRes, m: MouldIn) => {
+    if (!d.ov.isConnected) return;
+    const x = getTool(m.toolId)!, feed = (m.job as any).feed as number, warn: string[] = [];
+    cuts = r.lines.length;
+    if (x.fluteLen > 0 && (m.job as any).opts.height > x.fluteLen) warn.push(t("deco.warnFlute", { l: x.fluteLen }));
+    if (r.lost) warn.push(t("deco.warnLost", { n: r.lost }));
+    if (r.lines.length > 500_000) warn.push(t("deco.tooMany"));
+    d.$<HTMLElement>("deco-info").textContent = r.cut > 0 ? t("deco.mouldInfo", { l: (r.cut / 1000).toFixed(1), m: Math.max(1, Math.round(r.cut / feed + r.air / 3000)) }) : t("deco.empty");
+    d.$<HTMLElement>("deco-warn").textContent = warn.map(w => "⚠ " + w).join("\n");
+    for (const id of ["md-load", "md-save"]) d.$<HTMLButtonElement>(id).disabled = !(r.cut > 0) || r.lines.length > 500_000;
+  };
   const refresh = () => {
     const op = opts(), cv = d.$<HTMLCanvasElement>("deco-cv"), ctx = cv.getContext("2d")!;
     ctx.clearRect(0, 0, cv.width, cv.height);
@@ -287,27 +322,25 @@ export function openMoulding(log: (s: string) => void) {
     area(left, "#d0643c");                                              // bleibt stehen (der Fräser kommt nicht hin)
     area(u => Math.min(left(u), profileZ(op.kind, u, o.width, o.height)), "#c9a36a"); // gewünschtes Profil
     ctx.setLineDash([6, 5]); ctx.strokeStyle = "#ffd23c"; ctx.beginPath(); ctx.moveTo(X(0), Z(3)); ctx.lineTo(X(0), Z(-o.height - 5)); ctx.stroke(); ctx.setLineDash([]);
-    const b = build(), warn: string[] = [];
-    cuts = b.lines.length;
-    if (tool().fluteLen > 0 && o.height > tool().fluteLen) warn.push(t("deco.warnFlute", { l: tool().fluteLen }));
-    if (b.lost) warn.push(t("deco.warnLost", { n: b.lost }));
-    if (b.lines.length > 500_000) warn.push(t("deco.tooMany"));
-    d.$<HTMLElement>("deco-info").textContent = b.cut > 0 ? t("deco.mouldInfo", { l: (b.cut / 1000).toFixed(1), m: Math.max(1, Math.round(b.minutes)) }) : t("deco.empty");
-    d.$<HTMLElement>("deco-warn").textContent = warn.map(x => "⚠ " + x).join("\n");
-    for (const id of ["md-load", "md-save"]) d.$<HTMLButtonElement>(id).disabled = !(b.cut > 0) || b.lines.length > 500_000;
+    calc.request(mouldIn());
   };
-  /** Rust rechnet dieselbe Profilleiste im Hintergrund nach und vergleicht (deco.rs); geladen/gespeichert wird dieser G-Code */
-  const checkMould = (b: ReturnType<typeof build>) => {
-    if (importInApp()) checkImport("mould_check", { job: structuredClone(b.job) }, structuredClone({ lines: b.lines, cut: b.cut, air: b.air, lost: b.lost }));
+  /** die Bahnen zu den aktuellen Einstellungen (null: keine oder zu viele) */
+  const ready = async () => {
+    calc.request(mouldIn());
+    const got = await calc.settle();
+    if (!d.ov.isConnected || !got || !(got.r.cut > 0) || got.r.lines.length > 500_000) return null;
+    return got;
   };
-  d.$<HTMLButtonElement>("md-load").onclick = () => {
+  d.$<HTMLButtonElement>("md-load").onclick = async () => {
     if (!cuts) return;
-    const b = build();
-    checkMould(b);
-    if (loadGcodeFromText(b.gcode, t("deco.moulding"), log)) { log(t("deco.mouldLoaded")); d.close(); }
+    const got = await ready();
+    if (!got) return;
+    if (loadGcodeFromText(gcodeOf(got.r, got.o), t("deco.moulding"), log)) { log(t("deco.mouldLoaded")); calc.close(); d.close(); }
   };
   d.$<HTMLButtonElement>("md-save").onclick = async () => {
-    const text = postedText(withPost(() => { const b = build(); checkMould(b); return b.gcode; }), log);
+    const got = await ready();
+    if (!got) return;
+    const text = postedText(withPost(() => gcodeOf(got.r, got.o)), log);
     if (text === null) return;
     try {
       const p = await save({ title: t("rp.saveGcode"), defaultPath: postFileName("moulding.gcode"), filters: [{ name: t("stream.dlgFilter"), extensions: postExtensions() }] });
