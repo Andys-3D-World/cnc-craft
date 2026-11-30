@@ -174,3 +174,7 @@ export const ean13 = (text: string) => rust<{ code: Bars | null }>("barcode_part
 export const code128Values = (text: string) => rust<{ values: number[] | null }>("barcode_parts", { op: "values", text }).values;
 export const eanCheck = (d12: string) => rust<number>("barcode_parts", { op: "eanCheck", d12 });
 export const CODE128 = rust<string[]>("barcode_parts", { op: "table" });
+
+/** cuts of one hinge column (generators.rs) */
+export const columnSegments = (height: number, cut: number, bridge: number, shifted: boolean, margin: number) =>
+  rust<[number, number][]>("gen_parts", { op: "columns", height, cut, bridge, shifted, margin });

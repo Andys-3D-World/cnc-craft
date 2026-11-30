@@ -144,6 +144,8 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
                 None => ornament::ornament(&job.o, &job.text).unwrap_or_else(|e| json!({ "err": e })),
             }
         }
+        "candy_suggest" => candyholder::suggest_json(&parse(a, "o")?),
+        "gen_parts" => generators::parts(a)?,
         "candy_holder_check" => {
             let job: candyholder::Job = parse(a, "job")?;
             match want_of(a) {

@@ -1022,6 +1022,12 @@ fn flex_holder(o: &CandyOptions, text: &OrnamentText) -> Result<Value, String> {
 }
 
 /// Gleich? Punkt für Punkt (letzte Stellen von Sinus/Kosinus mit 1e-9 Spielraum). None = gleich
+/// Für das Fenster (WebAssembly): kleinste passende Höhe, verpackt ({ size: Zahl oder null = auch sehr groß nicht })
+#[allow(dead_code)] // die App braucht es nicht (WebAssembly, Tests)
+pub fn suggest_json(o: &CandyOptions) -> Value {
+    suggest_size(o).map(|s| json!({ "size": s })).unwrap_or_else(|e| json!({ "err": e }))
+}
+
 pub fn compare(got: &Value, want: &Value) -> Option<String> {
     exact_diff(got, want, "")
 }

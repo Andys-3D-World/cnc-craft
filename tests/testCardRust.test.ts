@@ -4,6 +4,7 @@
 // go along as a key → text map, like the dialog sends them. Pinned in fixtures/testcard-cases.json.gz: each card as hashes
 // of 8 parts at a time (numbers rounded to 6 decimals, keys sorted, UTF-8), so a difference shows where it is.
 // After a wanted change:  UPDATE_FIXTURES=1 npm test  then  cd src-tauri && cargo test testcard
+import "./rustGen.ts"; // loads the WebAssembly (the hinge on the card is calculated in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";

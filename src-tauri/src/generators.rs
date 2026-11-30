@@ -829,6 +829,18 @@ pub struct Job {
     pub mandala: Option<MandalaOptions>,
 }
 
+/// Einzelteile für das Fenster (WebAssembly) und die Tests: op "suggest" (Scharnier-Werte zur Materialdicke t),
+/// "columns" (Schnitte einer Scharnier-Spalte)
+#[allow(dead_code)] // die App braucht es nicht (WebAssembly, Tests)
+pub fn parts(a: &serde_json::Value) -> Result<serde_json::Value, String> {
+    let f = |k: &str| a.get(k).and_then(|v| v.as_f64()).ok_or_else(|| k.to_string());
+    match a.get("op").and_then(|v| v.as_str()) {
+        Some("suggest") => Ok(suggest_for_thickness(f("t")?)),
+        Some("columns") => Ok(serde_json::json!(column_segments(f("height")?, f("cut")?, f("bridge")?, a.get("shifted").and_then(|v| v.as_bool()).unwrap_or(false), f("margin")?))),
+        _ => Err("op".into()),
+    }
+}
+
 /// Einer der vier Generatoren, wie das Fenster ihn beim Einfügen gerechnet hat
 pub fn run(job: &Job) -> Result<serde_json::Value, String> {
     let v = match job.kind.as_str() {
@@ -914,6 +926,11 @@ mod tests {
         }
     }
 
+    #[test]
+    fn parts_give_suggestion_and_columns() {
+        assert_eq!(parts(&serde_json::json!({ "op": "suggest", "t": 3 })).unwrap()["spacing"], serde_json::json!(1.8));
+        assert!(!parts(&serde_json::json!({ "op": "columns", "height": 100, "cut": 20, "bridge": 3, "margin": 3 })).unwrap().as_array().unwrap().is_empty());
+    }
     #[test]
     fn same_result_as_typescript() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures");

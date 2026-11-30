@@ -1,6 +1,6 @@
 /**
  * FLEX-SCHARNIER – Fenster (Generatoren): Muster, Platte, Scharnier-Zone, Abstand/Schnitt/Steg, Vorschlag aus der
- * Materialdicke. „Aufs Bett“ legt Platte und Schnitte als eine Gruppe in die Bettmitte. Geometrie: livingHinge.ts.
+ * Materialdicke. „Aufs Bett“ legt Platte und Schnitte als eine Gruppe in die Bettmitte. Geometrie: nur Rust (generators.rs).
  */
 import { icon } from "../ui/icons";
 import { loadSettings, saveSettings } from "./genRun";
@@ -96,8 +96,9 @@ export function openHingeDialog(log: (s: string) => void, done: () => void) {
     };
   };
 
-  // in der App rechnet Rust (generators.rs), sonst livingHinge.ts
-  const calc = dialogCalc<HingeOptions, HingeResult>("gen_check", o => ({ job: { kind: "hinge", hinge: o } }), livingHinge, (r, o) => show(r, o));
+  // nur Rust (generators.rs); outline ist ohne Platte mit Absicht null
+  const calc = dialogCalc<HingeOptions, HingeResult>("gen_check", o => ({ job: { kind: "hinge", hinge: o } }), livingHinge, (r, o) => show(r, o),
+    { usable: r => !!r && Array.isArray(r.lines) && Array.isArray(r.warnings) });
   const update = () => {
     const o = read();
     ov.querySelectorAll<HTMLElement>(".hg-only-wave").forEach(el => { el.style.display = o.pattern === "wave" ? "" : "none"; });

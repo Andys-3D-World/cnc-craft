@@ -1,4 +1,5 @@
 // Tests für die Laser-Testkarte und den Versatz hin/zurück – laufen mit `npm test`
+import "./rustGen.ts"; // loads the WebAssembly (the hinge on the card is calculated in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
