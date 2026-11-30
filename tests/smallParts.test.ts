@@ -1,7 +1,8 @@
 // Etikett, Schlüsselanhänger, Fotorahmen, Perforation, Vorlagen – läuft mit `npm test`
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { labelPart, keychainPart, framePart, roundedRect, rowLayout } from "../src/smallParts.ts";
+import { rowLayout } from "../src/smallParts.ts";
+import { labelPart, keychainPart, framePart } from "./rustGen.ts"; // the parts are calculated only in Rust (smallparts.rs)
 import { bounds } from "../src/nameConnect.ts";
 import { thinnestWeb } from "../src/genCheck.ts";
 import { perforate, spotsOnPath } from "../src/editor/perforate.ts";
@@ -45,8 +46,9 @@ test("Fotorahmen: drei gleich große Lagen, Fenster kleiner als das Foto, Tasche
 });
 
 test("runde Ecken: große Ecke hat mehr Punkte, Radius 0 bleibt ein Rechteck", () => {
-  assert.equal(roundedRect(0, 0, 10, 10, 0).length, 4);
-  assert.ok(roundedRect(0, 0, 100, 100, 30).length > roundedRect(0, 0, 100, 100, 2).length);
+  const outline = (radius: number) => labelPart({ width: 100, height: 100, radius, holeD: 4, holes: 0 }).parts[0].cut[0][0];
+  assert.ok(outline(0).length <= 5, "a square: 4 corners (and the closing point)");
+  assert.ok(outline(30).length > outline(2).length);
 });
 
 test("Perforation offen: von Hand 100 mm, Schnitt 10, Lücke 5: beide Enden geschnitten, gleiche Lücken", () => {

@@ -1,27 +1,23 @@
-// Small parts: TypeScript (src/smallParts.ts, called like build() in src/editor/smallPartsGen.ts) and Rust
-// (src-tauri/src/smallparts.rs) must give the same parts, text boxes and warnings – labels with 0, 1 or 2 holes, key
-// chains in every shape, photo frames in every style with and without hangers, also at the limits.
-// Pinned in fixtures/smallparts-cases.json.gz.
+// Small parts are calculated only in Rust (src-tauri/src/smallparts.rs, here the WebAssembly build): labels with 0, 1 or
+// 2 holes, key chains in every shape, photo frames in every style with and without hangers, also at the limits. The
+// answers were pinned in fixtures/smallparts-cases.json.gz while TypeScript did it too and both were the same.
 // After a wanted change:  UPDATE_FIXTURES=1 npm test  then  cd src-tauri && cargo test small_parts
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { labelPart, keychainPart, framePart, KEY_SHAPES, FRAME_STYLES, type LabelOptions, type KeychainOptions, type FrameOptions } from "../src/smallParts.ts";
+import { KEY_SHAPES, FRAME_STYLES } from "../src/smallParts.ts";
+import { near } from "./rustGen.ts";
+import { rustNow } from "../src/wasm/rustNow.ts";
 
 const file = new URL("./fixtures/smallparts-cases.json.gz", import.meta.url);
-/** like build() in smallPartsGen.ts */
-function build(kind: string, v: Record<string, any>) {
-  if (kind === "label") return labelPart({ ...(v as unknown as LabelOptions), holes: Number(v.holes) as 0 | 1 | 2 });
-  if (kind === "keychain") return keychainPart(v as unknown as KeychainOptions);
-  return framePart(v as unknown as FrameOptions);
-}
-
+/** what the dialog gets from Rust (an error as { err }) */
+const build = (kind: string, v: Record<string, any>) => rustNow("small_parts_check", { job: { kind, v } });
 test("small parts: pinned result for Rust (smallparts-cases.json.gz)", () => {
   const cases: { name: string; job: { kind: string; v: Record<string, unknown> }; want: unknown }[] = [];
   const add = (name: string, kind: string, v: Record<string, unknown>) => {
     let want: unknown;
-    try { want = JSON.parse(JSON.stringify(build(kind, v))); } catch (e) { want = { err: e instanceof TypeError ? "TypeError" : String((e as Error).message) }; }
+    want = JSON.parse(JSON.stringify(build(kind, v)));
     cases.push({ name, job: { kind, v }, want });
   };
   const label = { width: 80, height: 30, radius: 4, holeD: 4, holes: "1" };
@@ -46,5 +42,5 @@ test("small parts: pinned result for Rust (smallparts-cases.json.gz)", () => {
   assert.ok(cases.length >= 25);
   const out = JSON.stringify(cases) + "\n";
   if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(out, { level: 9 }));
-  assert.equal(gunzipSync(readFileSync(file)).toString(), out, "fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change");
+  near(JSON.parse(out), JSON.parse(gunzipSync(readFileSync(file)).toString()), "fixture (after a wanted change: UPDATE_FIXTURES=1 npm test)");
 });

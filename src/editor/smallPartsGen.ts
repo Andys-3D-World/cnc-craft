@@ -1,6 +1,6 @@
 /**
  * ETIKETT, SCHLÜSSELANHÄNGER, FOTORAHMEN: ein gemeinsames Fenster, die Felder kommen je Teil aus einer Liste.
- * Geometrie: smallParts.ts. Text wird wie bei den anderen Generatoren nachgezeichnet und graviert.
+ * Geometrie: nur Rust (smallparts.rs). Text wird wie bei den anderen Generatoren nachgezeichnet und graviert.
  */
 import polygonClipping from "polygon-clipping";
 import type { MultiPolygon, Polygon } from "polygon-clipping";
@@ -13,10 +13,10 @@ import { traceTextWithFont } from "./textTool";
 import { createFontPicker } from "./fontPicker";
 import { getLayers } from "../laserLayers";
 import { t } from "../i18n/i18n";
-import { dialogCalc } from "../dialogCalc";
+import { dialogCalc, rustOnly } from "../dialogCalc";
 import { bounds, type XY } from "../nameConnect";
 import { fitText, type OrnamentText } from "../ornament";
-import { labelPart, keychainPart, framePart, rowLayout, KEY_SHAPES, FRAME_STYLES, type SmallResult, type LabelOptions, type KeychainOptions, type FrameOptions } from "../smallParts";
+import { rowLayout, KEY_SHAPES, FRAME_STYLES, type SmallResult } from "../smallParts";
 
 type Kind = "label" | "keychain" | "frame";
 type Field = { id: string; key: string; type: "num" | "sel" | "check"; def: number | string | boolean; min?: number; max?: number; step?: string; opts?: [string, string][] };
@@ -48,12 +48,6 @@ const FIELDS: Record<Kind, Field[]> = {
 };
 
 const f1 = (v: number) => String(Number(v.toFixed(1)));
-
-function build(kind: Kind, v: Record<string, any>): SmallResult {
-  if (kind === "label") return labelPart({ ...(v as unknown as LabelOptions), holes: Number(v.holes) as 0 | 1 | 2 });
-  if (kind === "keychain") return keychainPart(v as unknown as KeychainOptions);
-  return framePart(v as unknown as FrameOptions);
-}
 
 const dPath = (m: MultiPolygon, dx: number) => m.map(p => p.map(r => r.map(([x, y], i) => `${i ? "L" : "M"}${(x + dx).toFixed(2)},${(-y).toFixed(2)}`).join("") + "Z").join("")).join("");
 
@@ -141,8 +135,10 @@ function openPart(kind: Kind, log: (s: string) => void, done: () => void) {
     return v;
   };
   let last: SmallResult | null = null, lastEngrave: OrnamentText[] = [], run = 0;
-  // in der App rechnet Rust die Teile (smallparts.rs), sonst smallParts.ts; die Schrift liest weiter das Fenster
-  const calc = dialogCalc<Record<string, any>, SmallResult>("small_parts_check", v => ({ job: { kind, v } }), v => build(kind, v), () => {});
+  // die Teile rechnet nur Rust (smallparts.rs – in der App über die Brücke, sonst die WebAssembly-Datei); die Schrift liest das Fenster
+  const calc = dialogCalc<Record<string, any>, SmallResult>("small_parts_check", v => ({ job: { kind, v } }), rustOnly("small_parts_check"), () => {},
+    // textBox ist bei Teilen ohne Textfeld (Rahmen-Rückwand, Stütze) mit Absicht null
+    { usable: r => !!r && Array.isArray(r.parts) && Array.isArray(r.warnings) && r.parts.every(p => Array.isArray(p.cut) && typeof p.key === "string") });
   const update = async () => {
     const mine = ++run, v = read();
     calc.request(v);
