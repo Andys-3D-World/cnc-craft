@@ -34,6 +34,19 @@ export const joinOpenSummary = <T>(refs: T[], r: Chain<T>[]) => {
 };
 export const spotsSummary = (r: PathSpot[]) => r.map(s => ({ x: s.x, y: s.y, angle: s.angle }));
 
+/**
+ * Rusts Antwort auf joinChains taugt: jede Form höchstens einmal und nur Stellen aus der Liste, Punkte endlich.
+ * n = Länge der Liste
+ */
+export function chainsOk(x: any, n: number): boolean {
+  if (!x || !Array.isArray(x.closed) || !Array.isArray(x.left)) return false;
+  const seen = new Set<number>();
+  const idx = (i: unknown) => Number.isInteger(i) && (i as number) >= 0 && (i as number) < n && !seen.has(i as number) && !!seen.add(i as number);
+  const fin = (v: unknown) => typeof v === "number" && Number.isFinite(v);
+  return x.closed.every((c: any) => c && Array.isArray(c.from) && c.from.length && c.from.every(idx) && Array.isArray(c.pts) && c.pts.length >= 3 && c.pts.every((p: any) => p && fin(p.x) && fin(p.y)))
+    && x.left.every((l: any) => l && Array.isArray(l.from) && l.from.length && l.from.every(idx) && fin(l.gap));
+}
+
 /** Auftrag wie `pathops::Job` in Rust; `want` = Zusammenfassung des TypeScript-Ergebnisses */
 export function checkPathOp(job: Record<string, unknown> & { op: string }, want: unknown) {
   if (importInApp()) checkImport("path_op_check", { job }, want);

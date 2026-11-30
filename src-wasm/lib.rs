@@ -37,6 +37,9 @@
 #[path = "../src-tauri/src/rules.rs"] pub mod rules;
 #[path = "../src-tauri/src/calcops.rs"] pub mod calcops;
 #[path = "../src-tauri/src/cutplan.rs"] pub mod cutplan;
+#[path = "../src-tauri/src/pathops.rs"] pub mod pathops;
+#[path = "../src-tauri/src/setupsheet.rs"] pub mod setupsheet;
+#[path = "../src-tauri/src/jobresume.rs"] pub mod jobresume;
 
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -74,6 +77,8 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
         "hal_info_check" => halinfo::run(&parse(a, "job")?),
         "calc_check" => calcops::run(&parse(a, "job")?),
         "plan_check" => json!(cutplan::run(&parse(a, "job")?)),
+        "path_op_check" => pathops::run(&parse(a, "job")?),
+        "job_resume_check" => jobresume::run(&parse(a, "job")?),
         "places_check" => places::run(&parse(a, "job")?),
         "two_sided_clean" => json!(twosided::clean_setup(a.get("raw").unwrap_or(&Value::Null))),
         "magazine_clean" => json!(magazine::clean_magazine(a.get("raw").unwrap_or(&Value::Null))),

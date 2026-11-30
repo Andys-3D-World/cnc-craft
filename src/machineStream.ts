@@ -24,8 +24,8 @@ import { getHeightMap, heightMapEnabled, heightRange } from "./heightMap";
 import { importInApp } from "./importers/importRust";
 import { stopCount } from "./stopSignal";
 import { checkCompensate, compensateInRust } from "./heightMapRust";
-import { checkMarks, resumeInRust } from "./jobResumeRust";
-import { resumeMarks, ResumeMark } from "./jobResume";
+import { marksNow, resumeInRust } from "./jobResumeRust";
+import { ResumeMark } from "./jobResume";
 import { ensureWcsForJob } from "./wcsSync";
 import { macroRunning } from "./macroRun";
 import { toolChangeBusy, tcAbort } from "./toolChange";
@@ -97,8 +97,7 @@ export function loadGcodeFromText(content: string, label: string, appendToConsol
   streamState.currentLine = 0;
   streamState.sentOrigin = null;
   streamState.compensated = false;
-  const marks = resumeMarks(content);
-  checkMarks(content, marks); // Rust liest die Sprungmarken zum Vergleich nach (wartet nicht, sendet nichts)
+  const marks = marksNow(content); // Rust und das Fenster lesen die Sprungmarken (jobResumeRust.ts)
   streamState.marks = marks.filter(m => m.line < streamState.totalLines);
   streamState.abortLine = -1;
   streamState.label = label;

@@ -107,6 +107,8 @@ test("Rust in WebAssembly: the pinned twin cases give the same answers", { skip:
   check("camera offset", "camera_offset_check", { calls: cams.map(p => p[0]) }, cams.map(p => p[1]));
   for (const c of load("heightmap-cases.json.gz")) check("height map " + c.name, "height_map_check", { job: c.job }, c.want);
   for (const c of load("calcops-cases.json.gz")) check("calc " + c.name, "calc_check", { job: c.job }, c.want);
+  for (const c of load("pathops-cases.json.gz")) check("path op " + c.name, "path_op_check", { job: c.job }, c.want);
+  for (const c of load("jobresume-cases.json.gz")) check("job resume " + c.name, "job_resume_check", { job: c.job }, c.want);
   assert.ok(n > 900, "cases: " + n);
   assert.deepEqual(bad.slice(0, 10), [], `${bad.length} of ${n} differ`);
 });
@@ -239,4 +241,22 @@ test("halInfoNow: Rust's reading of the settings replaces the window's", { skip:
     n++;
   }
   assert.ok(n >= 5, "cases " + n);
+});
+
+// joinChains from Rust: every pinned answer passes chainsOk, a shape used twice or an unknown one does not
+test("chainsOk: Rust's joinChains answers pass, broken ones fail", async () => {
+  const { gunzipSync } = await import("node:zlib");
+  const { chainsOk } = await import("../src/editor/pathOpsRust.ts");
+  const cases = JSON.parse(gunzipSync(readFileSync(new URL("./fixtures/pathops-cases.json.gz", import.meta.url))).toString());
+  let n = 0;
+  for (const c of cases) {
+    if (c.job.op !== "joinChains") continue;
+    n++;
+    assert.ok(chainsOk(c.want, c.job.items.length), c.name);
+    const used = c.want.closed[0]?.from[0] ?? c.want.left[0]?.from[0];
+    if (used === undefined) continue;
+    assert.ok(!chainsOk({ ...c.want, left: [...c.want.left, { from: [used], gap: 1 }] }, c.job.items.length), "twice " + c.name);
+    assert.ok(!chainsOk({ ...c.want, left: [...c.want.left, { from: [c.job.items.length], gap: 1 }] }, c.job.items.length), "unknown " + c.name);
+  }
+  assert.ok(n >= 3, "joinChains cases " + n);
 });

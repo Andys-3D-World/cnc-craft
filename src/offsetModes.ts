@@ -12,7 +12,8 @@ import { isClosedShape, shapeToPaths, pathArea, pointInPath, createPolyline, clo
 import { t } from "./i18n/i18n";
 import { openInlayDialog } from "./editor/inlay";
 import { joinChains } from "./joinPaths";
-import { chainsSummary, checkPathOp, pts as rustPts } from "./editor/pathOpsRust";
+import { chainsOk, chainsSummary, pts as rustPts } from "./editor/pathOpsRust";
+import { nowOr } from "./wasm/rustNow";
 
 /** Enden gelten als verbunden, wenn sie höchstens so weit auseinander liegen (0,05 mm) */
 const JOIN_TOL = 0.05 * MM_TO_PIXEL;
@@ -20,10 +21,11 @@ const JOIN_TOL = 0.05 * MM_TO_PIXEL;
 /** Verbindet offene Formen (Linien, Bögen, offene Polylinien), deren Enden sich treffen (siehe joinPaths.ts) */
 function joinOpenShapes(open: any[]): { closed: { pts: Pt[]; from: any[] }[]; left: any[] } {
   const items = open.map(s => ({ ref: s, pts: shapeToPaths(s)[0]?.pts || [] }));
-  const r = joinChains(items, JOIN_TOL);
-  // the same in Rust (pathops.rs), in the background; what is joined stays the TypeScript result
-  checkPathOp({ op: "joinChains", items: items.map(i => rustPts(i.pts)), tol: JOIN_TOL, keepGaps: false }, chainsSummary(open, r));
-  return { closed: r.closed, left: r.left.flatMap(l => l.from) };
+  // Rust (pathops.rs, im Fenster als WebAssembly) verbindet; es nennt die Formen mit ihrer Stelle in der Liste.
+  // Ohne WebAssembly oder mit unbrauchbarer Antwort verbindet das Fenster
+  const sum = nowOr("path_op_check", { job: { op: "joinChains", items: items.map(i => rustPts(i.pts)), tol: JOIN_TOL, keepGaps: false } },
+    () => chainsSummary(open, joinChains(items, JOIN_TOL)), x => chainsOk(x, open.length));
+  return { closed: sum.closed.map(c => ({ pts: c.pts, from: c.from.map(i => open[i]) })), left: sum.left.flatMap(l => l.from.map(i => open[i])) };
 }
 
 /**
