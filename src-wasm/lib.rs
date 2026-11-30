@@ -76,6 +76,7 @@
 #[path = "../src-tauri/src/seasonshapes.rs"] pub mod seasonshapes;
 #[path = "../src-tauri/src/nodegraph.rs"] pub mod nodegraph;
 #[path = "../src-tauri/src/nest.rs"] pub mod nest;
+#[path = "../src-tauri/src/keepout.rs"] pub mod keepout;
 #[path = "../src-tauri/src/materialdetect.rs"] pub mod materialdetect;
 #[path = "../src-tauri/src/imagetrace.rs"] pub mod imagetrace;
 #[path = "../src-tauri/src/body3d.rs"] pub mod body3d;
@@ -252,6 +253,11 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
         "setup_sheet_check" => setupsheet::run(&parse(a, "job")?),
         "body3d_check" => body3d::run(&parse(a, "job")?),
         "solid_check" => solid::run(&parse(a, "job")?),
+        // Sperrzonen über den fertigen G-Code (gleiche Argumente wie der App-Befehl post_keepouts)
+        "post_keepouts" => {
+            let zones: Vec<keepout::Zone> = parse(a, "zones")?;
+            json!(keepout::apply_keep_outs(&parse::<String>(a, "gcode")?, &zones, parse(a, "radius")?, &parse::<String>(a, "note")?))
+        }
         "nest_check" => {
             let job: nest::Job = parse(a, "job")?;
             nest::run(&job)

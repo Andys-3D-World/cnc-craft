@@ -1,7 +1,8 @@
 // Sperrzonen für Spannpratzen
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { applyKeepOuts, isKeepOut, keepValues, segHitsZone, pointInPoly } from "../src/keepOut.ts";
+import { applyKeepOuts, isKeepOut, keepValues } from "../src/keepOut.ts";
+import "./rustGen.ts"; // loads the WebAssembly (keep-out zones are applied only in Rust)
 
 const rect = (x0: number, y0: number, x1: number, y1: number, height = 10, margin = 5) =>
   ({ pts: [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }], height, margin });
@@ -96,11 +97,6 @@ test("Mehrere Zonen: die höchste im Weg zählt; ohne Zonen unverändert", () =>
 });
 
 test("Hilfen: Innen, Treffer, Datei-Werte", () => {
-  const z = rect(0, 0, 10, 10);
-  assert.ok(pointInPoly({ x: 5, y: 5 }, z.pts));
-  assert.ok(!pointInPoly({ x: 15, y: 5 }, z.pts));
-  assert.ok(segHitsZone({ x: -5, y: 5 }, { x: 15, y: 5 }, z, 0));
-  assert.ok(!segHitsZone({ x: -5, y: 15 }, { x: 15, y: 15 }, z, 1));
   assert.equal(isKeepOut({ keepOut: {} }), true);
   assert.equal(isKeepOut({}), false);
   assert.deepEqual(keepValues({ keepOut: { height: "abc", margin: -1 } }), { height: 15, margin: 5 });

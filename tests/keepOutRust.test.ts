@@ -1,9 +1,10 @@
-// Keep-out zones for clamps (applyKeepOuts): TypeScript (src/keepOut.ts) and Rust (src-tauri/src/keepout.rs) must give
+// Keep-out zones for clamps (applyKeepOuts) are applied only in Rust now (src/keepOut.ts asks the WebAssembly; pinned while TypeScript did it too) – (src/keepOut.ts) and Rust (src-tauri/src/keepout.rs) must give
 // the same program, the same number of lifts and the same reports. Both sides read the same cases
 // (fixtures/keepout-cases.json, written by fixtures/keepout-make.py). This test pins what the TypeScript gives
 // (fixtures/keepout-expected.json); `cargo test keepout` compares the Rust result with it, line by line and exactly:
 // this is text that goes to the machine.
 // After a wanted change:  UPDATE_FIXTURES=1 npm test   then   cd src-tauri && cargo test keepout
+import "./rustGen.ts"; // loads the WebAssembly (keep-out zones are applied only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
