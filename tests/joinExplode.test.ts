@@ -1,4 +1,5 @@
 // Verbinden, Auflösen, Strecken, Ortho, Bezugsmaß – laufen mit `npm test`
+import "./rustGen.ts"; // loads the WebAssembly (joining is calculated only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { explodePath, joinOpen, orthoPoint, refFactor, stretchPoints } from "../src/editor/joinExplode.ts";

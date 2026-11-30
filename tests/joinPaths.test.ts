@@ -1,4 +1,5 @@
 // Offene Pfade zu geschlossenen verbinden
+import "./rustGen.ts"; // loads the WebAssembly (joining is calculated only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { joinChains } from "../src/joinPaths.ts";
