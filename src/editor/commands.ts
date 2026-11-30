@@ -683,8 +683,8 @@ async function makeOpenOffsets(open: any[], d: number, at: Pt | null, deleteOrig
     const sides = at ? [sideOf(pts, at)] : [1, -1];
     for (const k of sides) {
       const tol = 0.01 * MM_TO_PIXEL;
-      const { lines } = await readInRust<{ lines: Pt[][] }>("offset_open", { pts: pts.map(q => ({ x: q.x, y: q.y })), d: d * k, tol, at: null },
-        () => ({ lines: offsetOpenPath(pts, d * k, tol) }));
+      // nur Rust (offsetopen.rs, sofort als WebAssembly)
+      const lines = offsetOpenPath(pts, d * k, tol);
       for (const line of lines) created.push(createPolyline(line, false, "on-line", { groupId: gid }));
     }
   }

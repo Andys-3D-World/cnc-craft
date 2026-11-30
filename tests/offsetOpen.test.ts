@@ -1,4 +1,5 @@
 // Versatz für offene Linien – laufen mit `npm test`
+import "./rustGen.ts"; // loads the WebAssembly (the offset of open lines is calculated only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { offsetOpenPath, sideOf } from "../src/editor/offsetOpen.ts";

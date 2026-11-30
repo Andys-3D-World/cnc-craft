@@ -1,6 +1,7 @@
-// Offset of open lines: TypeScript (src/editor/offsetOpen.ts) and Rust (src-tauri/src/offsetopen.rs) must give the same
-// lines (numbers to 1e-9) and the same side. Pinned in fixtures/offsetopen-cases.json.gz; `cargo test offsetopen` compares.
+// Offset of open lines is calculated only in Rust (src-tauri/src/offsetopen.rs; src/editor/offsetOpen.ts asks the
+// WebAssembly): lines (numbers to 1e-9) and side. Pinned in fixtures/offsetopen-cases.json.gz while TypeScript did it too.
 // After a wanted change:  UPDATE_FIXTURES=1 npm test  then  cd src-tauri && cargo test offsetopen
+import { near } from "./rustGen.ts"; // loads the WebAssembly (the offset of open lines is calculated only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -32,5 +33,5 @@ test("offset of open lines: pinned result for Rust (offsetopen-cases.json.gz)", 
   assert.ok(cases.some(c => c.want.lines.length > 1) && cases.some(c => c.want.lines.length === 0));
   const text = JSON.stringify(cases) + "\n";
   if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(text, { level: 9 }));
-  assert.equal(gunzipSync(readFileSync(file)).toString(), text, "fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change");
+  near(JSON.parse(text), JSON.parse(gunzipSync(readFileSync(file)).toString()), "fixture (after a wanted change: UPDATE_FIXTURES=1 npm test)");
 });
