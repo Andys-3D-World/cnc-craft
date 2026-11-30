@@ -76,6 +76,7 @@
 #[path = "../src-tauri/src/seasonshapes.rs"] pub mod seasonshapes;
 #[path = "../src-tauri/src/nodegraph.rs"] pub mod nodegraph;
 #[path = "../src-tauri/src/nest.rs"] pub mod nest;
+#[path = "../src-tauri/src/stlslice.rs"] pub mod stlslice;
 #[path = "../src-tauri/src/relief.rs"] pub mod relief;
 #[path = "../src-tauri/src/fusiontools.rs"] pub mod fusiontools;
 #[path = "../src-tauri/src/photovcarve.rs"] pub mod photovcarve;
@@ -292,6 +293,7 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
         "long_board_parts" => longboard::parts(a)?,
         "fusion_tools_check" => fusiontools::run(&parse(a, "job")?),
         "relief_parts" => relief::parts(a)?,
+        "stl_run" => stl_run(a)?,
         "nest_check" => {
             let job: nest::Job = parse(a, "job")?;
             nest::run(&job)
@@ -395,9 +397,61 @@ pub unsafe extern "C" fn wasm_call(cmd_ptr: *const u8, cmd_len: usize, arg_ptr: 
 }
 
 /// Befehle mit Rohdaten statt JSON (Zahlen bitgenau): polyclip = derselbe Aufbau wie polyclip_check in der App
+// ---- STL-Sitzung: das geschweißte Netz bleibt hier, Schnitte beim Schieben des Reglers brauchen es nicht neu ----
+struct StlSession {
+    mesh: stlslice::Welded,
+    views: HashMap<String, (stlslice::View, stlslice::Slab)>,
+}
+thread_local! {
+    static STL: std::cell::RefCell<Option<StlSession>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Rohdaten: u32 Punkte, u32 Dreiecke, dann x, y, z (f64) und die Ecken (u32, 3 je Dreieck)
+fn stl_open(data: &[u8]) -> Result<Value, String> {
+    let u32_at = |i: usize| -> Result<u32, String> { Ok(u32::from_le_bytes(data.get(i..i + 4).ok_or("stl_open: short")?.try_into().map_err(|_| "stl_open: short")?)) };
+    let (nv, nt) = (u32_at(0)? as usize, u32_at(4)? as usize);
+    if data.len() != 8 + nv * 24 + nt * 12 {
+        return Err("stl_open: size".into());
+    }
+    let f64s = |at: usize| -> Vec<f64> { data[at..at + nv * 8].chunks_exact(8).map(|c| f64::from_le_bytes(c.try_into().unwrap())).collect() };
+    let x = f64s(8);
+    let y = f64s(8 + nv * 8);
+    let z = f64s(8 + nv * 16);
+    let tris: Vec<u32> = data[8 + nv * 24..].chunks_exact(4).map(|c| u32::from_le_bytes(c.try_into().unwrap())).collect();
+    if tris.iter().any(|&t| t as usize >= nv) {
+        return Err("stl_open: corner out of range".into());
+    }
+    STL.with(|s| *s.borrow_mut() = Some(StlSession { mesh: stlslice::Welded { x, y, z, tris }, views: HashMap::new() }));
+    Ok(json!({ "ok": true }))
+}
+
+/// Auftrag an die offene Sitzung: op "slice" (Höhe), "best" (automatische Höhe), "features", "levels"
+fn stl_run(a: &Value) -> Result<Value, String> {
+    let view: String = parse(a, "view")?;
+    STL.with(|s| {
+        let mut g = s.borrow_mut();
+        let ses = g.as_mut().ok_or("stl: no mesh open")?;
+        if !ses.views.contains_key(&view) {
+            let vc = stlslice::view_coords(&ses.mesh, &view)?;
+            let slab = stlslice::slab_index(&ses.mesh, &vc);
+            ses.views.insert(view.clone(), (vc, slab));
+        }
+        let (vc, slab) = &ses.views[&view];
+        let m = &ses.mesh;
+        match a.get("op").and_then(|v| v.as_str()) {
+            Some("slice") => Ok(json!(stlslice::slice_mesh(m, vc, slab, parse(a, "height")?))),
+            Some("best") => Ok(json!(stlslice::find_best_height(m, vc, slab, a.get("samples").and_then(|v| v.as_u64()).unwrap_or(40) as usize))),
+            Some("features") => Ok(stlslice::recognize_features(m, vc, slab)),
+            Some("levels") => Ok(json!(stlslice::floor_levels(m, vc))),
+            _ => Err("stl: op".into()),
+        }
+    })
+}
+
 fn dispatch_raw(cmd: &str, data: &[u8]) -> Result<Value, String> {
     match cmd {
         "polyclip" => polyclip::run_body(data),
+        "stl_open" => stl_open(data),
         // PDF sofort im Fenster lesen (Rohdaten hin, { ok: … } zurück)
         // Bild nachzeichnen sofort im Fenster: Auftrag wie traceBody() (Kopf + Graustufen), Antwort { otsu, paths }
         "trace_now" => {

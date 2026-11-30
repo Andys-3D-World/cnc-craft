@@ -3,6 +3,7 @@
 // This test builds models, pins what the TypeScript gives in fixtures/stlslice-cases.json.gz;
 // `cargo test stlslice` compares the Rust result (numbers to 1e-9, the rest exactly).
 // After a wanted change:  UPDATE_FIXTURES=1 npm test   then   cd src-tauri && cargo test stlslice
+import "./rustGen.ts"; // loads the WebAssembly (STL slices are cut only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";

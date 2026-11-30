@@ -2,6 +2,7 @@
 // (it runs in the preview, because parse3mf needs the browser's DOMParser). `cargo test meshimport` checks that
 // src-tauri/src/meshimport.rs reads the same. Here, on every test run, the OBJ cases are read again with
 // src/importers/objParse.ts – so a change there that is not in the fixture shows up at once.
+import "./rustGen.ts"; // loads the WebAssembly (STL slices are cut only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";

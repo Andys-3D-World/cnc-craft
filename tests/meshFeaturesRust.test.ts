@@ -2,6 +2,7 @@
 // must find the same outlines, holes and pockets. This test builds models, pins what the TypeScript finds in
 // tests/fixtures/meshfeatures-cases.json.gz; `cargo test same_mesh_features` runs the same triangles in Rust.
 // After a wanted change: UPDATE_FIXTURES=1 node --test tests/meshFeaturesRust.test.ts
+import "./rustGen.ts"; // loads the WebAssembly (STL slices are cut only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";

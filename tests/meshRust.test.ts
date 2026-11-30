@@ -1,5 +1,6 @@
 // 3MF/OBJ from Rust (import_mesh_data in src-tauri/src/meshimport.rs): the raw answer becomes triangles only when it is
 // whole (9 values per triangle) and every number is finite; otherwise the window reads the file itself.
+import "./rustGen.ts"; // loads the WebAssembly (STL slices are cut only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { positionsFromRaw, meshFromPositions } from "../src/stlMesh.ts";
