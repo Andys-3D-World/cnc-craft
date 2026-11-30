@@ -221,8 +221,6 @@ export async function generateGcodeFull(allShapes: any, opts: { flat?: boolean; 
     if (diff) { console.warn("post step: Rust differs from the TypeScript, the TypeScript result is used –", diff); res.notes.push(t("gcw.rustDiff")); }
     return res;
   };
-  setChecking(true);
-  // schon der G-Code der Formen kann einen geprüften Schritt haben (Laser): ab hier merken
   let pre: PostStep[] = [];
   // NUR RUST (App, nicht Drehbank): der G-Code der Formen kommt aus Rust; kann Rust ihn nicht, rechnet das Fenster wie bisher
   if (gcodeInApp() && !isLathe()) {
@@ -239,6 +237,8 @@ export async function generateGcodeFull(allShapes: any, opts: { flat?: boolean; 
       gcodeLog(`gcode: Rust could not make it (${asked.no}) – the window makes the G-code`);
     }
   }
+  setChecking(true);
+  // schon der G-Code der Formen kann einen geprüften Schritt haben (Laser): ab hier merken
   recordPost();
   let run: ReturnType<typeof gcodeRun>;
   try { run = gcodeRun(allShapes, opts); } finally { setChecking(false); pre = takePost(); }
@@ -297,8 +297,6 @@ async function backgroundCheck(mill: ReturnType<typeof rustChecked> | null, step
  * { done } = schon fertig (Drehbank).
  */
 function gcodeRun(allShapes: any, opts: { flat?: boolean; side?: Side }): { done: string | null } | { inner: string | null; finish: (g: string | null) => string | null } {
-  // DREHBANK: ganz eigenes Programm (X/Z), nichts von den Fräs-Schritten unten gilt dort
-  if (isLathe()) {
   const p = gcodePrep(allShapes, opts);
   return "done" in p ? p : { inner: generateGcodeInner(p.forInner), finish: p.finish };
 }
@@ -308,6 +306,8 @@ function gcodeRun(allShapes: any, opts: { flat?: boolean; side?: Side }): { done
  * generateGcodeInner, App: Rust – innerInRust), finish = alles danach. { done } = Drehbank/Plotter (schon fertig).
  */
 function gcodePrep(allShapes: any, opts: { flat?: boolean; side?: Side }): { done: string | null } | { forInner: any[]; finish: (g: string | null) => string | null } {
+  // DREHBANK: ganz eigenes Programm (X/Z), nichts von den Fräs-Schritten unten gilt dort
+  if (isLathe()) {
     const res = latheGcodeFromDesign(allShapes);
     lastGcodeWarnings = res.warnings; lastGcodeNotes = res.notes; lastThreads = []; lastSectionTools = []; allSkipped = false;
     return { done: res.gcode };
