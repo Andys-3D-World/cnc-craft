@@ -34,3 +34,45 @@ test("Rust in WebAssembly: snap points like snapGeom.ts", { skip: !existsSync(fi
   assert.equal(rustNow("snap_check", { job: { kind: "snap", prims: "x" } }), null);
   assert.ok(rustNow("snap_check", { job: { kind: "snap", prims: [] } }));
 });
+
+// The pinned twin cases (the ones `cargo test` runs in the app's Rust) also run in the WebAssembly build: the same answers
+// within 1e-9 (like exact_diff in ornament.rs). Missing fields count as null, as in Rust.
+const near = (a: unknown, b: unknown, at = ""): string | null => {
+  if (typeof a === "number" && typeof b === "number") return Math.abs(a - b) <= 1e-9 * (1 + Math.abs(a)) ? null : `${at}: ${a} vs ${b}`;
+  if (Array.isArray(a) && Array.isArray(b)) {
+    if (a.length !== b.length) return `${at}: ${a.length} vs ${b.length} entries`;
+    for (let i = 0; i < a.length; i++) { const d = near(a[i], b[i], `${at}[${i}]`); if (d) return d; }
+    return null;
+  }
+  if (a && b && typeof a === "object" && typeof b === "object" && !Array.isArray(a) && !Array.isArray(b)) {
+    for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) { const d = near((a as any)[k] ?? null, (b as any)[k] ?? null, `${at}.${k}`); if (d) return d; }
+    return null;
+  }
+  return JSON.stringify(a) === JSON.stringify(b) ? null : `${at}: ${JSON.stringify(a)} vs ${JSON.stringify(b)}`;
+};
+
+test("Rust in WebAssembly: the pinned twin cases give the same answers", { skip: !existsSync(file) && "public/wasm/cnc_core.wasm not built" }, async () => {
+  const { gunzipSync } = await import("node:zlib");
+  assert.ok(await loadRustNow(readFileSync(file)));
+  const load = (n: string) => JSON.parse(gunzipSync(readFileSync(new URL(`./fixtures/${n}`, import.meta.url))).toString());
+  const bad: string[] = [];
+  let n = 0;
+  const check = (name: string, cmd: string, args: unknown, want: unknown) => {
+    n++;
+    const got = rustNow(cmd, args);
+    const d = got === null && want !== null ? "no answer" : near(got, want);
+    if (d) bad.push(`${name}: ${d}`);
+  };
+  for (const c of load("snapgeom-cases.json.gz")) check("snap " + n, "snap_check", { job: c.job }, c.want);
+  for (const c of load("inputs-cases.json.gz")) check("inputs " + c.name, "inputs_check", { job: c.job }, c.want);
+  for (const c of load("editmath-cases.json.gz")) check("editmath " + c.name, "edit_math_check", { job: c.job }, c.want);
+  const units = load("units-cases.json.gz") as [unknown[], unknown][];
+  check("units", "units_check", { calls: units.map(u => u[0]) }, units.map(u => u[1]));
+  for (const c of load("singleline-cases.json.gz")) check("single line " + c.name, "single_line_check", { p: c.p }, c.want);
+  for (const c of load("sketchsolve-cases.json.gz")) {
+    check("sketch " + c.name, "sketch_solve", { shapes: c.shapes, cons: c.cons, weights: c.weights }, { ok: c.want.ok, shapes: c.want.shapes, iterations: c.want.iterations });
+    check("sketch freedom " + c.name, "sketch_freedom", { shapes: c.shapes, cons: c.cons, circles: c.circles }, c.want.free);
+  }
+  assert.ok(n > 900, "cases: " + n);
+  assert.deepEqual(bad.slice(0, 10), [], `${bad.length} of ${n} differ`);
+});

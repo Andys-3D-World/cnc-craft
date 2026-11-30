@@ -7,6 +7,20 @@
  */
 import { checkImport, importInApp, readInRust } from "../importers/importRust.ts";
 import { newId } from "../shapeTransform.ts";
+import { rustNow } from "../wasm/rustNow.ts";
+import { flatten as flattenTs } from "./bezierCore.ts";
+
+/** Sofort in Rust (editmath.rs als WebAssembly); ohne Rust oder bei unbrauchbarer Antwort rechnet das Fenster (ts) */
+export function editMathNow<T>(job: Record<string, unknown> & { op: string }, ts: () => T, ok: (r: any) => boolean): T {
+  const r = rustNow<T>("edit_math_check", { job });
+  return r !== null && ok(r) ? r : ts();
+}
+export const okXY = (v: unknown) => Array.isArray(v) && v.every(q => q && Number.isFinite(q.x) && Number.isFinite(q.y));
+
+/** Bézier-Knoten → Punkte: sofort in Rust, sonst bezierCore.ts */
+export function flattenNow(nodes: BezNode[], closed: boolean) {
+  return editMathNow({ op: "flatten", nodes: nodesForRust(nodes), closed }, () => flattenTs(nodes, closed), okXY);
+}
 import type { BezNode } from "./bezierCore.ts";
 import { applyFit, fitProblem, orderMarks, plateFit, plateProblem, twoPointFit, type TwoPointFit } from "./printCut.ts";
 

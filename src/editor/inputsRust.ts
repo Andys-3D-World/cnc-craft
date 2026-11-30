@@ -6,6 +6,7 @@
  * Die Zusammenfassungen hier nutzt auch der Test (tests/inputsRust.test.ts).
  */
 import { checkImport, importInApp } from "../importers/importRust.ts";
+import { rustNow } from "../wasm/rustNow.ts";
 import { calc, typedAngle, typedLen } from "./typedValues.ts";
 import { parseCommand, parseConKind, parsePoint, type XY } from "./cmdParse.ts";
 
@@ -17,6 +18,13 @@ export function cmdLineSummary(text: string, last: XY | null, mouseDir: number |
   return { command: parseCommand(text), con: parseConKind(text), len: num(typedLen(text, inch)), angle: num(typedAngle(text)), calc: num(calc(text)),
     point: p ? { x: p.x, y: p.y } : null };
 }
+
+/** Sofort in Rust (inputs.rs als WebAssembly); ohne Rust oder bei unbrauchbarer Antwort rechnet das Fenster (ts) */
+export function inputsNow<T>(job: Record<string, unknown> & { op: string }, ts: () => T, ok: (r: any) => boolean): T {
+  const r = rustNow<T>("inputs_check", { job });
+  return r !== null && ok(r) ? r : ts();
+}
+export const okPts = (v: unknown) => Array.isArray(v) && v.every(q => q && Number.isFinite(q.x) && Number.isFinite(q.y));
 
 /** Auftrag wie `inputs::Job` in Rust; `want` = das TypeScript-Ergebnis */
 export function checkInputs(job: Record<string, unknown> & { op: string }, want: unknown) {

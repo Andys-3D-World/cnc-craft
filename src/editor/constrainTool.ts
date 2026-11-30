@@ -25,7 +25,8 @@
 import { app, options, screenDist, toScreen } from "./editorState";
 import { MM_TO_PIXEL, Pt, arcGeometry, convertToPolyline, makeRectPoints, shapeBounds, updatePolylineBounds } from "../shapeTransform";
 import { CirRef, GCon, PtRef, SegRef, Shapes, circumcircle, freedom, idsOf, satisfied, solve } from "./sketchSolve";
-import { checkImport, importInApp, readInRust } from "../importers/importRust";
+import { readInRust } from "../importers/importRust";
+import { rustNow } from "../wasm/rustNow";
 import { syncPoints } from "./bezier";
 import { toolLog } from "./trimTool";
 import { t } from "../i18n/i18n";
@@ -185,7 +186,10 @@ async function solveAndApplyRust(ids: string[], extra: Stored[], weight: (id: st
   return true;
 }
 
-/** Lösen und (wenn es geht) in die Zeichnung schreiben – sofort, im Fenster (beim Ziehen). weight(id, i): wie schwer ein Punkt zu bewegen ist */
+/**
+ * Lösen und (wenn es geht) in die Zeichnung schreiben – sofort (beim Ziehen eines Punkts): Rust als WebAssembly
+ * (sketchsolve.rs, wasm/rustNow.ts), sonst das Fenster. weight(id, i): wie schwer ein Punkt zu bewegen ist
+ */
 function solveAndApply(ids: string[], extra: Stored[], weight: (id: string, i: number) => number): boolean {
   const map = byId();
   const comp = component(ids, extra);
@@ -193,7 +197,11 @@ function solveAndApply(ids: string[], extra: Stored[], weight: (id: string, i: n
   const shapes: Shapes = new Map([...comp.shapes].map(id => [id, vec(map.get(id))]));
   // Kreise verschieben sich lieber, als ihre Größe zu ändern
   const wt = (id: string, i: number) => weight(id, i) * (i === 1 && isCircle(map.get(id)) ? 1e4 : 1);
-  const r = solve(shapes, comp.cons, wt);
+  const weights = Object.fromEntries([...shapes].map(([id, pts]) => [id, pts.map((_, i) => wt(id, i))]));
+  const now = rustNow<{ ok: boolean; shapes: [string, Pt[]][] }>("sketch_solve", { shapes: [...shapes], cons: comp.cons, weights });
+  const good = now && typeof now.ok === "boolean" && (!now.ok || (Array.isArray(now.shapes) && now.shapes.every(([id, pts]) =>
+    shapes.has(id) && Array.isArray(pts) && pts.length === shapes.get(id)!.length && pts.every(q => Number.isFinite(q.x) && Number.isFinite(q.y)))));
+  const r = good ? { ok: now!.ok, shapes: new Map(now!.shapes) } : solve(shapes, comp.cons, wt);
   if (!r.ok) return false;
   for (const [id, pts] of r.shapes) {
     const before = shapes.get(id)!;
@@ -514,8 +522,9 @@ function drawFreedom(ctx: CanvasRenderingContext2D, list: { owner: any; idx: num
     sig += JSON.stringify(g.cons.map(c => [c.k, (c as any).v ?? 0]));
     let free = freeCache.get(sig);
     if (free === undefined) {
-      free = freedom(shapes, g.cons, circles);
-      if (importInApp()) checkImport("sketch_freedom", { shapes: [...shapes], cons: g.cons, circles: [...circles] }, free);
+      // sofort in Rust (sketchsolve.rs als WebAssembly), sonst im Fenster
+      const fr = rustNow<number>("sketch_freedom", { shapes: [...shapes], cons: g.cons, circles: [...circles] });
+      free = typeof fr === "number" && Number.isInteger(fr) ? fr : freedom(shapes, g.cons, circles);
       if (freeCache.size > 200) freeCache.clear();
       freeCache.set(sig, free);
     }

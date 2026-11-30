@@ -22,8 +22,8 @@ import { syncPoints } from "./bezier";
 import { app, options, saveOptions, ToolName } from "./editorState";
 import { addShapes, cancelCurrent, currentTool, drawingBase, finishLine, live, pick, placePoint, setTool } from "./tools";
 import { selectedShapes } from "./selection";
-import { aliasesOf, CmdName, parseCommand, parseConKind, parsePoint } from "./cmdParse";
-import { checkInputs, cmdLineSummary } from "./inputsRust";
+import { aliasesOf, CmdName, parseCommand } from "./cmdParse";
+import { cmdLineSummary, inputsNow } from "./inputsRust";
 import { calc, typedAngle, typedLen } from "./typedValues";
 import { commands, makeCopies } from "./commands";
 
@@ -224,10 +224,10 @@ function readPoint(v: string, base: Pt | null): Pt | null {
   const b = base ? toMm(base) : null;
   const w = live.world;
   const dir = base && (w.x !== base.x || w.y !== base.y) ? Math.atan2(w.y - base.y, w.x - base.x) : base ? 0 : null;
-  const p = parsePoint(v, b, dir, isInch());
-  // the same in Rust (inputs.rs), in the background; the point used is this one
-  checkInputs({ op: "cmdLine", text: v, last: b, mouseDir: dir, inch: isInch() }, cmdLineSummary(v, b, dir, isInch()));
-  return p ? toPx(p) : null;
+  // at once in Rust (inputs.rs as WebAssembly), else in the window
+  const s = inputsNow({ op: "cmdLine", text: v, last: b, mouseDir: dir, inch: isInch() }, () => cmdLineSummary(v, b, dir, isInch()),
+    x => !!x && "point" in x && (x.point === null || (Number.isFinite(x.point.x) && Number.isFinite(x.point.y))));
+  return s.point ? toPx(s.point) : null;
 }
 
 function run(v: string) {
@@ -244,10 +244,12 @@ function run(v: string) {
 
   switch (mode.k) {
     case "none": {
-      checkInputs({ op: "cmdLine", text: v, last: null, mouseDir: null, inch: isInch() }, cmdLineSummary(v, null, null, isInch()));
-      const cmd = parseCommand(v);
+      // at once in Rust (inputs.rs as WebAssembly), else in the window
+      const sum = inputsNow({ op: "cmdLine", text: v, last: null, mouseDir: null, inch: isInch() }, () => cmdLineSummary(v, null, null, isInch()),
+        x => !!x && "command" in x && "con" in x);
+      const cmd = sum.command;
       if (!cmd) {
-        const ck = parseConKind(v);
+        const ck = sum.con;
         if (ck) { // Bedingung: Werkzeug mit dieser Art einschalten
           options.conKind = ck;
           saveOptions();

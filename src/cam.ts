@@ -24,8 +24,7 @@ import { rotary, rotaryGen, outsideBand, circumference, rotaryCheck, stockShapeW
 import { minRadius } from "./rotaryStock";
 import { stockWarnings, stockOptions, hasUsedArea, shapeOnUsedArea, ownStock } from "./stock";
 import { countOutside, deepestZ } from "./stockFit";
-import { checkInputs } from "./editor/inputsRust";
-import { importInApp } from "./importers/importRust";
+import { inputsNow } from "./editor/inputsRust";
 import { groupBounds } from "./shapeTransform";
 import { adaptFeed, feedAdapt } from "./feedAdapt";
 import { threadPath, ThreadInfo } from "./threadMill";
@@ -434,12 +433,15 @@ function fitWarnings(g: string, used: any[]): string[] {
   const out: string[] = [], mm = (v: number) => +v.toFixed(2);
   const boxes = used.map((sh: any) => groupBounds([sh])).filter((b): b is NonNullable<typeof b> => !!b)
     .map(b => ({ x0: b.minX / MM_TO_PIXEL, y0: b.minY / MM_TO_PIXEL, x1: b.maxX / MM_TO_PIXEL, y1: b.maxY / MM_TO_PIXEL }));
-  const n = countOutside(boxes, s);
-  // the same in Rust (inputs.rs), in the background – not for very big programs (the text would have to go over)
-  if (importInApp() && g.length <= 2_000_000) checkInputs({ op: "stockFit", boxes, stock: { x: s.x, y: s.y, w: s.w, h: s.h }, gcode: g }, { outside: n, deepest: deepestZ(g) });
+  // at once in Rust (inputs.rs as WebAssembly) – not for very big programs (the text would have to go over); else the window
+  const fit = g.length <= 2_000_000
+    ? inputsNow({ op: "stockFit", boxes, stock: { x: s.x, y: s.y, w: s.w, h: s.h }, gcode: g }, () => ({ outside: countOutside(boxes, s), deepest: deepestZ(g) }),
+      x => Number.isInteger(x?.outside) && Number.isFinite(x.deepest))
+    : { outside: countOutside(boxes, s), deepest: deepestZ(g) };
+  const n = fit.outside;
   if (n) out.push(t("stock.outside", { n, w: mm(s.w), h: mm(s.h) }));
   if (isMill() && s.thick > 0) {
-    const deep = -deepestZ(g);
+    const deep = -fit.deepest;
     // bis 1 mm in die Opferplatte ist beim Durchfräsen üblich
     if (deep > s.thick + 1) out.push(t("stock.tooDeep", { z: mm(deep), t: mm(s.thick), d: mm(deep - s.thick) }));
   }

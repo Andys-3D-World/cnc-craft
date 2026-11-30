@@ -19,7 +19,7 @@ import { app, toScreen } from "./editorState";
 import { Pt, Bounds, MM_TO_PIXEL, shapeBounds, translateShape, scaleShape, shapeToPaths, pointInPath, pathArea, convertToPolyline, updatePolylineBounds } from "../shapeTransform";
 import { dimSide, pickSegment, Segment, setSegmentLength } from "./lineDim";
 import { intersections } from "./trim";
-import { checkEditMath, pointsSummary } from "./editMathRust";
+import { editMathNow, okXY, pointsSummary } from "./editMathRust";
 import { fmtLenShort, unitName } from "../units";
 
 type KX = "l" | "c" | "r";
@@ -276,9 +276,10 @@ export function setDimValue(ref: DimRef, mm: number): boolean {
     const closed = !!s.closed;
     const crossedBefore = intersections({ pts: s.points, closed }, []).length > 0;
     const before = pointsSummary(s.points);
-    s.points = setSegmentLength(s.points, closed, d, mm * MM_TO_PIXEL);
-    // the same in Rust (editmath.rs), in the background; the shape keeps the TypeScript points
-    checkEditMath({ op: "lineDimSet", pts: before, closed, i: d.i, j: d.j, moves: d.moves, length: mm * MM_TO_PIXEL }, pointsSummary(s.points));
+    // at once in Rust (editmath.rs as WebAssembly), else in the window
+    const old = s.points;
+    s.points = editMathNow({ op: "lineDimSet", pts: before, closed, i: d.i, j: d.j, moves: d.moves, length: mm * MM_TO_PIXEL },
+      () => setSegmentLength(old, closed, d, mm * MM_TO_PIXEL), x => okXY(x) && x.length === old.length);
     delete s.bez;
     updatePolylineBounds(s);
     lastLineDimCrossed = !crossedBefore && intersections({ pts: s.points, closed }, []).length > 0;
@@ -328,9 +329,11 @@ export function lineDimPick(s: any, at: Pt): LineDimPick | null {
 export function addLineDim(s: any, at: Pt, offPx: number): DimRef | null {
   if (s.type === "line" || s.type === "rect") convertToPolyline(s);
   if (s.type !== "polyline") return null;
-  const seg = pickSegment(s.points, !!s.closed, at);
-  checkEditMath({ op: "lineDimPick", pts: pointsSummary(s.points), closed: !!s.closed, at: { x: at.x, y: at.y } },
-    { seg: seg ? { i: seg.i, j: seg.j, moves: seg.moves, length: seg.length } : null, side: dimSide(s.points, !!s.closed) });
+  // at once in Rust (editmath.rs as WebAssembly), else in the window
+  const picked = editMathNow({ op: "lineDimPick", pts: pointsSummary(s.points), closed: !!s.closed, at: { x: at.x, y: at.y } },
+    () => { const g = pickSegment(s.points, !!s.closed, at); return { seg: g ? { i: g.i, j: g.j, moves: g.moves, length: g.length } : null }; },
+    x => !!x && (x.seg === null || [x.seg.i, x.seg.j, x.seg.moves].every(Number.isInteger)));
+  const seg = picked.seg;
   if (!seg) return null;
   s.lineDims = (s.lineDims || []).filter((d: LineDim) => lineDimValid(s, d));
   const found = s.lineDims.findIndex((d: LineDim) => d.i === seg.i && d.j === seg.j);

@@ -21,7 +21,7 @@ import { guardLinked } from "./linked";
 import { Pt, createPolyline, convertToPolyline, updatePolylineBounds } from "../shapeTransform";
 import { cubic, flatten, isStraight, segCount, segment, type BezNode } from "./bezierCore";
 export { flatten, type BezNode } from "./bezierCore";
-import { checkEditMath, nodesForRust, pointsSummary } from "./editMathRust";
+import { flattenNow } from "./editMathRust";
 
 // ---------------------------------------------------------------------
 // Rechnen
@@ -30,7 +30,7 @@ import { checkEditMath, nodesForRust, pointsSummary } from "./editMathRust";
 /** Punkte aus den Knoten neu berechnen */
 export function syncPoints(s: any) {
   if (!s.bez?.length) return;
-  s.points = flatten(s.bez, !!s.closed);
+  s.points = flattenNow(s.bez, !!s.closed); // sofort in Rust (editmath.rs als WebAssembly), sonst im Fenster
   updatePolylineBounds(s);
 }
 
@@ -176,11 +176,6 @@ export function nodeMove(world: Pt, alt: boolean): boolean {
 }
 
 export function nodeUp() {
-  // after a drag: the same curve in Rust (editmath.rs), in the background; the drawing keeps these points
-  if (nodeEdit.grab) {
-    const s = nodeTarget();
-    if (s?.bez?.length) checkEditMath({ op: "flatten", nodes: nodesForRust(s.bez), closed: !!s.closed }, pointsSummary(s.points));
-  }
   nodeEdit.grab = null;
 }
 
@@ -264,9 +259,8 @@ export function penFinish(close: boolean): any | null {
   pen.nodes = [];
   pen.dragging = false;
   if (n.length < 2 || (close && n.length < 3)) return null;
-  const s = createPolyline(flatten(n, close), close, close ? "outside" : "on-line");
+  const s = createPolyline(flattenNow(n, close), close, close ? "outside" : "on-line");
   s.bez = n;
-  checkEditMath({ op: "flatten", nodes: nodesForRust(n), closed: close }, pointsSummary(s.points));
   return s;
 }
 
