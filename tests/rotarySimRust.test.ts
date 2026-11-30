@@ -1,16 +1,17 @@
-// Simulation with the rotary axis: TypeScript (src/sim/rotarySim.ts + src/rotaryStock.ts) and Rust (src-tauri/src/rotarysim.rs
-// + rotarystock.rs) must wrap the same moves around the part – pieces of at most 2°, positions, depth, the raster for
+// Simulation with the rotary axis: Rust (src-tauri/src/rotarysim.rs + rotarystock.rs; the TypeScript copy is deleted, the
+// window takes Rust's lists through src/sim/rotarySimRust.ts) must keep wrapping the moves around the part as pinned – pieces of at most 2°, positions, depth, the raster for
 // material removal, faces of square and polygon stock, the cone, axis along Y, reversed direction, roller scale – Float32,
 // Uint32 and Int16 bit for bit. Programs come from the simulation's own G-code reader; body and summary as in the app
 // (src/sim/rotarySimRust.ts). Pinned in fixtures/rotarysim-cases.json.gz, with the stock helpers.
 // After a wanted change:  UPDATE_FIXTURES=1 npm test  then  cargo test rotarysim
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { parseGcodeProgram } from "../src/sim/gcodeParser.ts";
-import { wrapSimProgram, radialDepth, type WrapSimOpts } from "../src/sim/rotarySim.ts";
-import { rotarySimBody, rotarySimSummary, wrapFromRust } from "../src/sim/rotarySimRust.ts";
+import { radialDepth, type WrapSimOpts } from "../src/sim/rotarySim.ts";
+import { wrapSimProgram } from "./rustWrap.ts";
+import { rotarySimBody, rotarySimSummary } from "../src/sim/rotarySimRust.ts";
 import { coneCenter, coneRadius, cornerRadius, faceAt, faces, minRadius, perimeter, refRadius, sectionAt, surfaceRadius, type RotaryStock } from "../src/rotaryStock.ts";
 
 const file = new URL("./fixtures/rotarysim-cases.json.gz", import.meta.url);
@@ -71,35 +72,12 @@ test("rotary simulation: pinned result for Rust (rotarysim-cases.json.gz)", () =
   }));
   const radial = [[0, 0, 10], [3, -2, 10], [-4, 5, 12.5], [0, -10, 10]].map(([q, z, R]) => ({ q, z, R, d: radialDepth(q, z, R) }));
   assert.ok(cases.length >= 60);
+  // only Rust wraps now: its colour range (cutMinZ/cutMaxZ) may differ from the pinned one in the last bit (cargo test: 1e-9)
+  const old = JSON.parse(gunzipSync(readFileSync(file)).toString()).cases as { want: Record<string, number> }[];
+  (cases as { want: Record<string, number> }[]).forEach((c, i) => {
+    for (const k of ["cutMinZ", "cutMaxZ"]) { const o = old[i]?.want?.[k]; if (typeof o === "number" && Math.abs(c.want[k] - o) <= 1e-9 * (1 + Math.abs(o))) c.want[k] = o; }
+  });
   const text = JSON.stringify({ cases, helpers, radial }) + "\n";
   if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(text, { level: 9 }));
   assert.equal(gunzipSync(readFileSync(file)).toString(), text, "fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change");
-});
-
-// The simulation takes the wrapped program from Rust (rotarysim.rs in WebAssembly, "rotary_wrap"): every list must be the
-// window's bit for bit (the same summary as the pinned one), the other fields too.
-const wasm = new URL("../public/wasm/cnc_core.wasm", import.meta.url);
-test("rotary simulation in the window from Rust: the very same program", { skip: !existsSync(wasm) && "public/wasm/cnc_core.wasm not built" }, async () => {
-  const { loadRustNow } = await import("../src/wasm/rustNow.ts");
-  assert.ok(await loadRustNow(readFileSync(wasm)));
-  let n = 0, fromRust = 0;
-  for (const pr of programs) {
-    const p = parseGcodeProgram(pr.lines, pr.motion ? { motion } : {});
-    for (const st of stocks) for (const { o } of optsList) for (const mode of (p.a0 ? ["a", "surface"] : ["surface"]) as ("a" | "surface")[]) {
-      const R = refRadius(st), opts: WrapSimOpts = { ...o, stock: st };
-      const w = wrapSimProgram(p, R, mode, opts), r = wrapFromRust(p, R, mode, opts);
-      n++;
-      if (!r) { assert.ok(!w.n || !Number.isFinite(w.bounds.minX), `only empty programs go to the window: ${pr.name}`); continue; }
-      fromRust++;
-      // the colour range (cutMinZ/cutMaxZ) may differ in the last bit (as in `cargo test rotarysim`: 1e-9); everything else exactly
-      const sr = rotarySimSummary(r), sw = rotarySimSummary(w);
-      for (const k of ["cutMinZ", "cutMaxZ"] as const) { assert.ok(Math.abs(sr[k] - sw[k]) <= 1e-9 * (1 + Math.abs(sw[k])), `${k} ${pr.name}`); sr[k] = sw[k]; }
-      assert.deepEqual(sr, sw, `${pr.name} / ${st.shape} / ${mode}`);
-      const keys = (x: object) => Object.keys(x).filter(k => (x as any)[k] !== undefined).sort();
-      assert.deepEqual(keys(r), keys(w), "fields " + pr.name);
-      assert.deepEqual(keys(r.rotary!), keys(w.rotary!), "rotary fields " + pr.name);
-      assert.deepEqual(r.rotary!.stock, w.rotary!.stock);
-    }
-  }
-  assert.ok(fromRust >= 50, `${fromRust} of ${n} from Rust`);
 });

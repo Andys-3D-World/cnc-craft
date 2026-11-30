@@ -10,7 +10,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { parseGcodeProgram } from "../src/sim/gcodeParser.ts";
 import { LiveCarve, type LiveCarveOptions } from "../src/sim/simCarve.ts";
-import { wrapSimProgram } from "../src/sim/rotarySim.ts";
+import { wrapSimProgram } from "./rustWrap.ts";
 import { liveCarveBody, liveCarveSummary } from "../src/sim/simCarveRust.ts";
 import { refRadius, type RotaryStock } from "../src/rotaryStock.ts";
 

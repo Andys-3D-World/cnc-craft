@@ -2,7 +2,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { parseGcodeProgram } from "../src/sim/gcodeParser.ts";
-import { wrapSimProgram, radialDepth } from "../src/sim/rotarySim.ts";
+import { radialDepth } from "../src/sim/rotarySim.ts";
+import { wrapSimProgram } from "./rustWrap.ts";
 import { refRadius } from "../src/rotaryStock.ts";
 
 const near = (a: number, b: number, e = 1e-3) => assert.ok(Math.abs(a - b) < e, `${a} ≠ ${b}`);

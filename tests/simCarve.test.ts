@@ -87,7 +87,7 @@ test("plasma: kerf is cut through, heat tint next to it", () => {
 });
 
 test("rotary: grid is the unrolled surface and wraps around", async () => {
-  const { wrapSimProgram } = await import("../src/sim/rotarySim.ts");
+  const { wrapSimProgram } = await import("./rustWrap.ts");
   const flat = parseGcodeProgram(["G21 G90", "M3 S10000", "G0 X10 Y0 Z2", "G1 Z-1 F300", "G1 Y94.25 F1000", "G0 Z5"]);
   const p = wrapSimProgram(flat, 15, "surface");   // Y 0 … 94,25 mm = einmal rundherum (Ø 30)
   const c = LiveCarve.create(p, { tools: [mill(3)], thickness: 5 })!;
@@ -101,7 +101,7 @@ test("rotary: grid is the unrolled surface and wraps around", async () => {
 
 // ---- Andere Rohteile ----
 test("eckig: Abtrag liegt auf der richtigen Fläche, nicht über die Kante hinaus", async () => {
-  const { wrapSimProgram } = await import("../src/sim/rotarySim.ts");
+  const { wrapSimProgram } = await import("./rustWrap.ts");
   const stock = { shape: "rect", diameter: 0, width: 20, height: 40, sides: 6, flats: 30, d0: 40, d1: 20, coneLen: 100 } as const;
   // Fläche 2 (A 90): im Band 20 … 60, Mitte 40; 10 näher an der Achse → Z −11 = 1 mm tief; Y 25 = weit über die Kante
   const flat = parseGcodeProgram(["G21 G90", "M3 S10000", "G0 Z25 A0", "G0 A90", "G0 X10 Y0 Z-5", "G1 Z-11 F300", "G1 X30 F1000", "G1 Y25", "G0 Z25"]);
@@ -120,7 +120,7 @@ test("eckig: Abtrag liegt auf der richtigen Fläche, nicht über die Kante hinau
 });
 
 test("Kegel: Tiefe unter der Schräge, Bahn am dünnen Ende so breit wie der Fräser", async () => {
-  const { wrapSimProgram } = await import("../src/sim/rotarySim.ts");
+  const { wrapSimProgram } = await import("./rustWrap.ts");
   const stock = { shape: "cone", diameter: 0, width: 20, height: 40, sides: 6, flats: 30, d0: 40, d1: 20, coneLen: 100 } as const;
   const yc = Math.PI * 20;
   // Zeichnung: entlang der Achse auf der Mittellinie, 1 mm tief

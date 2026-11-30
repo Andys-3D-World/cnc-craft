@@ -33,7 +33,7 @@ export function rotarySimSummary(w: SimProgram) {
 }
 
 /** Rohdaten für rotary_sim_check; null = zu groß für den Vergleich (Zeilennummern ab 2^24 passen nicht in f32) */
-export function rotarySimBody(p: SimProgram, R: number, mode: "surface" | "a", o: WrapSimOpts, maxMoves = 300_000): Uint8Array | null {
+export function rotarySimBody(p: SimProgram, R: number, mode: "surface" | "a", o: WrapSimOpts, maxMoves = Infinity): Uint8Array | null {
   const n = p.n;
   if (n > maxMoves) return null;
   for (let i = 0; i < n; i++) if (p.line[i] >= 1 << 24) return null;
@@ -58,7 +58,7 @@ const fin = (v: unknown) => typeof v === "number" && Number.isFinite(v);
  * Listen. null = nicht verfügbar, zu groß oder die Antwort passt nicht (dann wickelt das Fenster).
  */
 export function wrapFromRust(p: SimProgram, R: number, mode: "surface" | "a", o: WrapSimOpts): SimProgram | null {
-  const body = rotarySimBody(p, R, mode, o, 2_000_000);
+  const body = rotarySimBody(p, R, mode, o);
   const r = body && rustNowBin("rotary_wrap", body);
   if (!r) return null;
   const h = r.head, n = h?.n, b = h?.bounds;
