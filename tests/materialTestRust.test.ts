@@ -37,6 +37,9 @@ G.CustomEvent ??= class { type: string; constructor(type: string) { this.type = 
 G.Event ??= class { type: string; constructor(type: string) { this.type = type; } };
 
 await import("./svgFontShim.ts");
+// the single-line font is only laid out by Rust (WebAssembly) – npm test builds the file first
+const rnSL = await import("../src/wasm/rustNow.ts");
+assert.ok(await rnSL.loadRustNow(readFileSync(new URL("../public/wasm/cnc_core.wasm", import.meta.url))), "public/wasm/cnc_core.wasm");
 const { testShapes } = await import("../src/editor/materialTest.ts");
 const file = new URL("./fixtures/materialtest-cases.json.gz", import.meta.url);
 

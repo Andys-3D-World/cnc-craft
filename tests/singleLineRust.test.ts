@@ -38,6 +38,9 @@ const store = new Map<string, string>();
 G.localStorage ??= { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v), removeItem: (k: string) => store.delete(k) };
 G.window ??= { dispatchEvent() {}, addEventListener() {} };
 await import("./svgFontShim.ts");
+// the single-line font is only laid out by Rust (WebAssembly) – npm test builds the file first
+const rnSL = await import("../src/wasm/rustNow.ts");
+assert.ok(await rnSL.loadRustNow(readFileSync(new URL("../public/wasm/cnc_core.wasm", import.meta.url))), "public/wasm/cnc_core.wasm");
 
 const { traceSingleLine } = await import("../src/editor/singleLine.ts");
 const { singleLineParams, singleLineSummary } = await import("../src/editor/singleLineRust.ts");
@@ -73,6 +76,8 @@ test("single-line font: pinned result for Rust (singleline-cases.json.gz)", asyn
   await add("all printable ASCII", { text: Array.from({ length: 95 }, (_, i) => String.fromCharCode(32 + i)).join("") });
   await add("line spacing small", { text: "1\n2\n3", lineSpacing: 20 });
   const out = JSON.stringify(cases) + "\n";
-  if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(out, { level: 9 }));
-  assert.equal(gunzipSync(readFileSync(file)).toString(), out, "fixture differs – run UPDATE_FIXTURES=1 node --test tests/singleLineRust.test.ts after a wanted change");
+  // the text comes from Rust now (own field order): the content is compared (numbers to 1e-9)
+  if (process.env.UPDATE_FIXTURES) { writeFileSync(file, gzipSync(out, { level: 9 })); return; }
+  const { near } = await import("./rustGen.ts");
+  near(JSON.parse(out), JSON.parse(gunzipSync(readFileSync(file)).toString()), "fixture");
 });
