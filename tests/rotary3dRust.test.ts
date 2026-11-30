@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { chainRotary, fieldPreview, finishRotary, meshForRotary, roughRotary, rotateX, thin3, type RField } from "../src/rotary3d.ts";
-import { meshSummary, pathSummary, previewSummary } from "../src/rotary3dRust.ts";
+import { meshSummary, pathSummary, previewSummary, unpack, pathsFromRaw, turnedFromRaw } from "../src/rotary3dRust.ts";
 import { f32Hash } from "../src/relief/reliefRust.ts";
 
 const file = new URL("./fixtures/rotary3d-cases.json.gz", import.meta.url);
@@ -102,4 +102,25 @@ test("rotary 3D: pinned result for Rust (rotary3d-cases.json.gz)", () => {
   const text = JSON.stringify({ meshes, rotates, wraps, previews, thins }) + "\n";
   if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(text, { level: 9 }));
   assert.equal(gunzipSync(readFileSync(file)).toString(), text, "fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change");
+});
+
+// The raw answers of rotary3d_run (rotary3d.rs run_raw: u32 head length, JSON head padded to 4, then f32 values) read back by
+// the window: paths and turned sides come back exactly; a broken answer is an error (then the window calculates).
+test("rotary 3D: raw answers are read back exactly", () => {
+  const pack = (head: unknown, data: number[]) => {
+    const h = new TextEncoder().encode(JSON.stringify(head)), pad = (4 - h.length % 4) % 4, n = h.length + pad;
+    const buf = new ArrayBuffer(4 + n + 4 * data.length);
+    new DataView(buf).setUint32(0, n, true);
+    new Uint8Array(buf, 4, n).set([...h, ...Array(pad).fill(32)]);
+    new Float32Array(buf, 4 + n).set(data);
+    return buf;
+  };
+  const paths = [{ kind: 0, layer: 1, top: -0.30000000000000004, pts: new Float32Array([1, 2, 3, 4, 5, 6]) }, { kind: 1, layer: 0, top: 0, pts: new Float32Array([7, 8, 9]) }];
+  const back = pathsFromRaw(unpack(pack({ paths: paths.map(p => ({ kind: p.kind, layer: p.layer, top: p.top, n: p.pts.length })) }, [...paths[0].pts, ...paths[1].pts])));
+  assert.deepEqual(pathSummary(back), pathSummary(paths));
+  const sides = turnedFromRaw(unpack(pack({ each: 3, count: 2 }, [1, 2, 3, 4, 5, 6])));
+  assert.deepEqual(sides.map(x => [...x]), [[1, 2, 3], [4, 5, 6]]);
+  assert.deepEqual(turnedFromRaw(unpack(pack({ each: 0, count: 3 }, []))).length, 3);
+  assert.throws(() => pathsFromRaw(unpack(pack({ paths: [{ kind: 0, layer: 0, top: 0, n: 9 }] }, [1, 2, 3]))));
+  assert.throws(() => unpack(new ArrayBuffer(6)));
 });

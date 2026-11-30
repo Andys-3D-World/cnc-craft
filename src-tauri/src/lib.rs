@@ -1714,6 +1714,21 @@ async fn rotary3d_check(request: tauri::ipc::Request<'_>) -> Result<serde_json::
     .map_err(|e| e.to_string())?
 }
 
+/// DREHACHSE + 3D-MODELL FÜR DAS FENSTER (rotary3d.rs): derselbe Auftrag wie rotary3d_check, die Antwort mit den ganzen
+/// Ergebnissen als Rohdaten (Kopf + f32) – das Fenster übernimmt Modell, gedrehte Seiten, Bahnen und Vorschau (rotary3dRust.ts)
+#[tauri::command(async)]
+async fn rotary3d_run(request: tauri::ipc::Request<'_>) -> Result<tauri::ipc::Response, String> {
+    let tauri::ipc::InvokeBody::Raw(body) = request.body() else { return Err("expected the job as raw data".into()) };
+    let body = body.clone();
+    let bytes = tauri::async_runtime::spawn_blocking(move || {
+        let (head, data) = rotary3d::split_body(&body)?;
+        rotary3d::run_raw(&head, &data)
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
 /// X/Y ANTASTEN (xyprobe.rs): Ablauf und aufgezeichnete Aufrufe an die Maschine (xyProbeRec.ts). Rust fährt nichts, es spielt
 /// den Ablauf mit den Antworten nach; das Fenster vergleicht (xyProbePanel.ts).
 #[tauri::command(async)]
@@ -2612,6 +2627,7 @@ pub fn run() {
             shadow_box_check,
             shape_ops_check,
             relief_build,
+            rotary3d_run,
             shape_box_check,
             family_deco_check,
             birth_layout_check,

@@ -364,6 +364,23 @@ fn field<'a>(h: &FieldHead, data: &'a [f32], from: usize) -> Result<RField<'a>, 
     Ok(RField { x0: h.x0, dx: h.dx, nx: h.nx, nt: h.nt, h: d })
 }
 
+/// Rundum: Bahnen aus den Höhenfeldern (erst Schruppen, dann Schlichten), aneinandergehängt
+fn wrap_paths(r: f64, rough: &Option<RoughHead>, finish: &Option<FinishHead>, data: &[f32]) -> Result<Vec<Path3D>, String> {
+    let mut out = vec![];
+    let mut at = 0;
+    if let Some(o) = rough {
+        let f = field(&o.field, data, at)?;
+        at += f.h.len();
+        out.extend(rough_rotary(&f, r, o.step_down, o.core, o.tol));
+    }
+    if let Some(o) = finish {
+        let f = field(&o.field, data, at)?;
+        out.extend(finish_rotary(&f, r, o.dir == "x", o.step_over, o.tol, o.level_step));
+    }
+    chain_rotary(&mut out, r);
+    Ok(out)
+}
+
 pub fn run(head: &Head, data: &[f32]) -> Result<serde_json::Value, String> {
     use serde_json::json;
     Ok(match head {
@@ -372,22 +389,59 @@ pub fn run(head: &Head, data: &[f32]) -> Result<serde_json::Value, String> {
             json!({ "tris": f32_hash(&tris), "n": tris.len(), "maxR": max_r, "scale": scale })
         }
         Head::Rotate { degs } => json!(degs.iter().map(|d| f32_hash(&rotate_x(data, *d))).collect::<Vec<_>>()),
-        Head::Wrap { r, rough, finish } => {
-            let mut out = vec![];
-            let mut at = 0;
-            if let Some(o) = rough {
-                let f = field(&o.field, data, at)?;
-                at += f.h.len();
-                out.extend(rough_rotary(&f, *r, o.step_down, o.core, o.tol));
-            }
-            if let Some(o) = finish {
-                let f = field(&o.field, data, at)?;
-                out.extend(finish_rotary(&f, *r, o.dir == "x", o.step_over, o.tol, o.level_step));
-            }
-            chain_rotary(&mut out, *r);
-            json!(summary(&out))
-        }
+        Head::Wrap { r, rough, finish } => json!(summary(&wrap_paths(*r, rough, finish, data)?)),
         Head::Preview { r, field: fh } => json!(field_preview(&field(fh, data, 0)?, *r).0),
+    })
+}
+
+/// Kopf als JSON (auf ein Vielfaches von 4 mit Leerzeichen aufgefüllt, davor u32 Länge), dann die f32-Werte, little-endian
+fn pack(head: serde_json::Value, data: &[f32]) -> Vec<u8> {
+    let mut json = head.to_string().into_bytes();
+    while json.len() % 4 != 0 {
+        json.push(b' ');
+    }
+    let mut out = Vec::with_capacity(4 + json.len() + 4 * data.len());
+    out.extend_from_slice(&(json.len() as u32).to_le_bytes());
+    out.extend_from_slice(&json);
+    for v in data {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+    out
+}
+
+/// Dasselbe wie run, aber mit den ganzen Ergebnissen für das Fenster (rotary3d_run, rotary3dRust.ts rotaryFromRaw):
+/// Modell auf der Achse `{ maxR, scale }` + Dreiecke · gedrehte Modelle `{ each, count }` + alle hintereinander ·
+/// Bahnen `{ paths: [{ kind, layer, top, n }] }` + alle Punkte · Vorschau (Preview) + Höhenraster
+pub fn run_raw(head: &Head, data: &[f32]) -> Result<Vec<u8>, String> {
+    use serde_json::json;
+    Ok(match head {
+        Head::Mesh { axis, length } => {
+            let (tris, max_r, scale) = mesh_for_rotary(data, *axis, *length);
+            pack(json!({ "maxR": max_r, "scale": scale }), &tris)
+        }
+        Head::Rotate { degs } => {
+            let mut all = Vec::with_capacity(data.len() * degs.len());
+            for d in degs {
+                all.extend(rotate_x(data, *d));
+            }
+            pack(json!({ "each": data.len(), "count": degs.len() }), &all)
+        }
+        Head::Wrap { r, rough, finish } => {
+            let out = wrap_paths(*r, rough, finish, data)?;
+            let mut all = vec![];
+            let list: Vec<serde_json::Value> = out
+                .iter()
+                .map(|p| {
+                    all.extend_from_slice(&p.pts);
+                    json!({ "kind": p.kind, "layer": p.layer, "top": p.top, "n": p.pts.len() })
+                })
+                .collect();
+            pack(json!({ "paths": list }), &all)
+        }
+        Head::Preview { r, field: fh } => {
+            let (p, h) = field_preview(&field(fh, data, 0)?, *r);
+            pack(serde_json::to_value(&p).map_err(|e| e.to_string())?, &h)
+        }
     })
 }
 
@@ -445,6 +499,38 @@ mod tests {
         }
     }
 
+    /// die Rohdaten-Antwort wieder zur Zusammenfassung von run (so wie das Fenster sie liest)
+    fn raw_summary(head: &Head, raw: &[u8]) -> Value {
+        let n = u32::from_le_bytes(raw[..4].try_into().unwrap()) as usize;
+        assert_eq!(n % 4, 0, "head padded");
+        let h: Value = serde_json::from_slice(&raw[4..4 + n]).unwrap();
+        let d: Vec<f32> = raw[4 + n..].chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();
+        match head {
+            Head::Mesh { .. } => serde_json::json!({ "tris": f32_hash(&d), "n": d.len(), "maxR": h["maxR"], "scale": h["scale"] }),
+            Head::Rotate { .. } => {
+                let (each, count) = (h["each"].as_u64().unwrap() as usize, h["count"].as_u64().unwrap() as usize);
+                assert_eq!(d.len(), each * count, "all sides");
+                serde_json::json!((0..count).map(|k| f32_hash(&d[k * each..(k + 1) * each])).collect::<Vec<_>>())
+            }
+            Head::Wrap { .. } => {
+                let mut at = 0;
+                let list: Vec<Value> = h["paths"].as_array().unwrap().iter().map(|p| {
+                    let k = p["n"].as_u64().unwrap() as usize;
+                    let v = serde_json::json!({ "kind": p["kind"], "layer": p["layer"], "top": p["top"], "n": k, "h": f32_hash(&d[at..at + k]) });
+                    at += k;
+                    v
+                }).collect();
+                assert_eq!(at, d.len(), "all points used");
+                serde_json::json!(list)
+            }
+            Head::Preview { .. } => {
+                let mut p = h.clone();
+                p["h"] = serde_json::json!(f32_hash(&d));
+                p
+            }
+        }
+    }
+
     #[test]
     fn same_paths_as_typescript() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures");
@@ -454,10 +540,12 @@ mod tests {
         for (i, c) in all["meshes"].as_array().unwrap().iter().enumerate() {
             let head: Head = serde_json::from_value(serde_json::json!({ "kind": "mesh", "axis": c["axis"], "length": c["length"] })).unwrap();
             same(&run(&head, &b64(c["pos"].as_str().unwrap())).unwrap(), &c["want"], &format!("mesh {i} ({})", c["name"]));
+            same(&raw_summary(&head, &run_raw(&head, &b64(c["pos"].as_str().unwrap())).unwrap()), &c["want"], &format!("raw mesh {i}"));
         }
         for (i, c) in all["rotates"].as_array().unwrap().iter().enumerate() {
             let head: Head = serde_json::from_value(serde_json::json!({ "kind": "rotate", "degs": c["degs"] })).unwrap();
             same(&run(&head, &b64(c["pos"].as_str().unwrap())).unwrap(), &c["want"], &format!("rotate {i} ({})", c["name"]));
+            same(&raw_summary(&head, &run_raw(&head, &b64(c["pos"].as_str().unwrap())).unwrap()), &c["want"], &format!("raw rotate {i}"));
         }
         let wraps = all["wraps"].as_array().unwrap();
         assert!(wraps.len() >= 30);
@@ -471,10 +559,12 @@ mod tests {
                 }
             }
             same(&run(&head, &data).unwrap(), &c["want"], &format!("wrap {i} ({})", c["name"]));
+            same(&raw_summary(&head, &run_raw(&head, &data).unwrap()), &c["want"], &format!("raw wrap {i}"));
         }
         for (i, c) in all["previews"].as_array().unwrap().iter().enumerate() {
             let head: Head = serde_json::from_value(c["head"].clone()).unwrap();
             same(&run(&head, &b64(c["h"].as_str().unwrap())).unwrap(), &c["want"], &format!("preview {i} ({})", c["name"]));
+            same(&raw_summary(&head, &run_raw(&head, &b64(c["h"].as_str().unwrap())).unwrap()), &c["want"], &format!("raw preview {i}"));
         }
         for (i, c) in all["thins"].as_array().unwrap().iter().enumerate() {
             let pts: Vec<[f64; 3]> = serde_json::from_value(c["pts"].clone()).unwrap();
