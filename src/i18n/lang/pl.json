@@ -8004,5 +8004,6 @@
   "plt.send.usbAccess": "Brak dostępu do plotera USB. Linux: potrzebna jest reguła udev. Windows: ploter potrzebuje sterownika WinUSB (przez Zadig), jak K40.",
   "plt.send.usbBusy": "Ploter USB jest używany przez inny program (np. kolejkę wydruku lub oprogramowanie plotera). Zamknij go i spróbuj ponownie.",
   "plt.send.usbNoPrinter": "To urządzenie USB nie ma interfejsu drukarki.",
-  "plt.send.usbStuck": "Ploter nie przyjmuje już danych (pauza?). Wysyłanie przerwane."
+  "plt.send.usbStuck": "Ploter nie przyjmuje już danych (pauza?). Wysyłanie przerwane.",
+  "rust.missing": "Nie udało się wczytać modułów obliczeniowych (Rust/WebAssembly). Bez nich CNC Craft nie może liczyć. Uruchom program ponownie lub zainstaluj go ponownie."
 }

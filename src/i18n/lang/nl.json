@@ -8004,5 +8004,6 @@
   "plt.send.usbAccess": "Geen toegang tot de USB-plotter. Linux: er is een udev-regel nodig. Windows: de plotter heeft het WinUSB-stuurprogramma nodig (met Zadig), net als de K40.",
   "plt.send.usbBusy": "De USB-plotter wordt door een ander programma gebruikt (bijv. een afdrukwachtrij of de plottersoftware). Sluit dat en probeer opnieuw.",
   "plt.send.usbNoPrinter": "Dit USB-apparaat heeft geen printeraansluiting.",
-  "plt.send.usbStuck": "De plotter neemt geen gegevens meer aan (pauze?). Verzenden afgebroken."
+  "plt.send.usbStuck": "De plotter neemt geen gegevens meer aan (pauze?). Verzenden afgebroken.",
+  "rust.missing": "De rekenmodules (Rust/WebAssembly) konden niet worden geladen. Zonder deze kan CNC Craft niet rekenen. Start het programma opnieuw of installeer het opnieuw."
 }

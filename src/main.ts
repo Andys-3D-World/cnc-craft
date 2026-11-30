@@ -158,6 +158,16 @@ function appendToConsole(text: string) {
   console.log(text);
 }
 
+/** Rust (WebAssembly) fehlt: deutlich sagen, statt still falsch zu rechnen (nur eigener, übersetzter Text) */
+function showRustMissing() {
+  const d = document.createElement("div");
+  d.id = "rust-missing";
+  d.setAttribute("role", "alert");
+  d.style.cssText = "position:fixed;left:0;right:0;top:0;z-index:99999;padding:10px 14px;background:#b3261e;color:#fff;font-weight:600";
+  d.textContent = "⚠ " + t("rust.missing");
+  document.body.appendChild(d);
+}
+
 window.addEventListener("DOMContentLoaded", async () => {
   installPolyClipCheck(); // Polygon-Rechnung in Rust (polyclip.rs als WebAssembly), sonst polygon-clipping
   // Zuerst: Einstellungen aus der Datei im App-Datenordner zurückholen, falls sie im Speicher
@@ -165,7 +175,8 @@ window.addEventListener("DOMContentLoaded", async () => {
   const restored = await restoreSettings();
   startSettingsMirror();
   initI18n();
-  void loadRustNow(); // Rechen-Module als WebAssembly – sofortige Rust-Rechnungen im Fenster (wasm/rustNow.ts), lädt nebenher
+  // Rechen-Module als WebAssembly (wasm/rustNow.ts): ohne sie rechnet das Programm nicht mehr – erst laden, dann weiter
+  if (!await loadRustNow()) showRustMissing();
   initUnits();         // mm oder Zoll (nur Anzeige und Eingabe – innen bleibt alles mm)
   initMachineMode();   // Fräse oder Laser (setzt die CSS-Klasse am <body>)
   initLaserLayers();

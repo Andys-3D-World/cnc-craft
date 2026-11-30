@@ -9,7 +9,7 @@
     "build": "node scripts/buildWasm.mjs --strict && tsc && vite build",
     "build:wasm": "node scripts/buildWasm.mjs",
     "preview": "vite preview",
-    "test": "node --test tests/",
+    "test": "node scripts/buildWasm.mjs --strict && node --test tests/",
     "tauri": "tauri"
   },
   "dependencies": {

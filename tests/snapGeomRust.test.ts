@@ -3,11 +3,13 @@
 // reason), extend a line to the same point and give the same quadrant, intersection, perpendicular and tangent points.
 // The jobs look like the ones the window sends (cornerTool.ts, snap.ts). Pinned in fixtures/snapgeom-cases.json.gz;
 // `cargo test snapgeom` compares (numbers to 1e-9). After a wanted change:  UPDATE_FIXTURES=1 npm test  then  cargo test snapgeom
+// The snap points (quadrant, intersection, perpendicular, tangent) are only in Rust now: their pinned answers stay as they
+// are (the job list is still checked here), tests/rustNow.test.ts replays them in the WebAssembly build.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { allIntersections, perpFeet, quadrants, tangentPts, type Prim } from "../src/editor/snapGeom.ts";
+import type { Prim } from "../src/editor/snapGeom.ts";
 import { extendTo, filletCorner, nearestCorner, type P } from "../src/editor/cornerOps.ts";
 
 const file = new URL("./fixtures/snapgeom-cases.json.gz", import.meta.url);
@@ -23,7 +25,8 @@ type Corner = { kind: "corner"; pts: P[]; closed: boolean; at: P; tol: number; r
 type Extend = { kind: "extend"; pts: P[]; end: "start" | "end"; targets: Prim[]; maxLen: number };
 type Snap = { kind: "snap"; prims: Prim[]; from?: P };
 type Job = Corner | Extend | Snap;
-function run(j: Job): unknown {
+const pinned: { job: Job; want: unknown }[] = JSON.parse(gunzipSync(readFileSync(new URL("./fixtures/snapgeom-cases.json.gz", import.meta.url))).toString());
+function run(j: Job, i: number): unknown {
   if (j.kind === "corner") {
     const i = nearestCorner(j.pts, j.closed, j.at, j.tol);
     if (i < 0) return { i };
@@ -31,8 +34,9 @@ function run(j: Job): unknown {
     return { i, res: { ...res, pts: xy(res.pts), ...(res.arc ? { arc: xy(res.arc) } : {}) } };
   }
   if (j.kind === "extend") return extendTo(j.pts, j.end, j.targets, j.maxLen);
-  const quads = j.prims.flatMap(p => p.k === "circ" && p.sweep !== undefined ? quadrants(p) : []);
-  return { quads, ints: allIntersections(j.prims), perp: j.from ? perpFeet(j.prims, j.from) : [], tan: j.from ? tangentPts(j.prims, j.from) : [] };
+  // snap: the pinned answer (only Rust computes it now) – the job itself must still be the pinned one
+  assert.equal(JSON.stringify(pinned[i]?.job), JSON.stringify(j), "snap job " + i);
+  return pinned[i].want;
 }
 
 const jobs: Job[] = [];
@@ -125,7 +129,7 @@ many.push(seg(P(-5, 0), P(500, 0), "h"));
 jobs.push({ kind: "snap", prims: many, from: P(3, 30) });
 
 test("snap geometry and corners: pinned result for Rust (snapgeom-cases.json.gz)", () => {
-  const cases = jobs.map(job => ({ job, want: run(job) }));
+  const cases = jobs.map((job, i) => ({ job, want: run(job, i) }));
   const has = (f: (w: any) => boolean) => cases.some(c => f(c.want));
   assert.ok(has(w => w?.res?.error === "tooBig") && has(w => w?.res?.error === "straight") && has(w => w?.res?.error === "none") && has(w => w?.res?.arc?.length > 50));
   assert.ok(has(w => w === null) && has(w => w?.x !== undefined) && has(w => w?.ints?.length > 3) && has(w => w?.tan?.length > 0) && has(w => w?.quads?.length > 0));

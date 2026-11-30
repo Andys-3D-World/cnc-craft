@@ -1,8 +1,24 @@
-// Fang: Schnitt-, Lot-, Tangenten- und Viertelpunkte – laufen mit `npm test`
+// Fang: Schnitt-, Lot-, Tangenten- und Viertelpunkte – laufen mit `npm test`. Schnitt-, Lot-, Tangenten- und
+// Viertelpunkte rechnet nur noch Rust (snapgeom.rs als WebAssembly, wie snap.ts es ruft); npm test baut die Datei vorher.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { allIntersections, intersect, onCirc, perpFeet, primsNear, quadrants, tangentPts, type Circ, type Seg } from "../src/editor/snapGeom.ts";
+import { readFileSync } from "node:fs";
+import { intersect, onCirc, primXY, primsNear, type Circ, type Prim, type Seg } from "../src/editor/snapGeom.ts";
 import { createArc, createCircle, createPolyline } from "../src/shapeTransform.ts";
+import { loadRustNow, rustNow } from "../src/wasm/rustNow.ts";
+
+assert.ok(await loadRustNow(readFileSync(new URL("../public/wasm/cnc_core.wasm", import.meta.url))), "public/wasm/cnc_core.wasm – npm test builds it");
+type Pt2 = { x: number; y: number };
+const snap = (prims: Prim[], from?: Pt2) => {
+  const r = rustNow<{ quads: Pt2[]; ints: Pt2[]; perp: Pt2[]; tan: Pt2[] }>("snap_check", { job: { kind: "snap", prims: prims.map(primXY), ...(from ? { from } : {}) } });
+  assert.ok(r, "Rust answers");
+  return r!;
+};
+const allIntersections = (prims: Prim[]) => snap(prims).ints;
+const perpFeet = (prims: Prim[], from: Pt2) => snap(prims, from).perp;
+const tangentPts = (prims: Prim[], from: Pt2) => snap(prims, from).tan;
+/** Rust gibt Viertelpunkte für Bögen (ein voller Kreis hat sie in snap.ts schon als eigene Punkte) */
+const quadrants = (c: Circ) => snap([c]).quads;
 
 const P = (x: number, y: number) => ({ x, y });
 const near = (a: number, b: number, e = 1e-6) => assert.ok(Math.abs(a - b) < e, `${a} ≠ ${b}`);
@@ -93,8 +109,8 @@ test("Tangente von außen an einen Kreis: zwei Punkte, rechter Winkel zum Radius
   assert.equal(tangentPts([circ(0, 0, 10)], P(3, 0)).length, 0); // von innen: keine
 });
 
-test("Viertelpunkte: Kreis vier, Halbbogen nur die auf dem Bogen", () => {
-  assert.equal(quadrants(circ(0, 0, 5)).length, 4);
+test("Viertelpunkte: ganzer Bogen vier, Halbbogen nur die auf dem Bogen", () => {
+  assert.equal(quadrants(circ(0, 0, 5, "full", 0.3, 2 * Math.PI)).length, 4);
   const q = quadrants(circ(0, 0, 5, "a", 0.1, Math.PI - 0.2));
   assert.equal(q.length, 1); nearPt(q[0], 0, 5);
 });

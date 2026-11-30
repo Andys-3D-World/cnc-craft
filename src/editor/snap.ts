@@ -1,12 +1,12 @@
 /**
  * FANG (EINRASTEN): Die Maus springt auf Endpunkte, Mittelpunkte, Kreismitten, Viertelpunkte, Schnittpunkte,
  * Lot- und Tangentenpunkte (die beiden nur beim Zeichnen vom letzten Punkt aus) oder auf das Raster.
- * Die Rechnung für Schnitt-, Lot-, Tangenten- und Viertelpunkte steht in snapGeom.ts.
+ * Die Rechnung für Schnitt-, Lot-, Tangenten- und Viertelpunkte macht Rust (snapgeom.rs als WebAssembly).
  * Bei gleichem Abstand gewinnt, was zuerst geprüft wird: Punkt, Mitte, Kreismitte, Viertelpunkt, Schnittpunkt, Lot, Tangente.
  */
 import { app, options, screenDist } from "./editorState";
 import { MM_TO_PIXEL, Pt, shapeBounds, arcGeometry } from "../shapeTransform";
-import { allIntersections, perpFeet, primXY, primsNear, quadrants, tangentPts, type Prim } from "./snapGeom";
+import { primXY, primsNear, type Prim } from "./snapGeom";
 import { rustNow } from "../wasm/rustNow";
 
 export type SnapKind = "none" | "point" | "mid" | "center" | "quad" | "int" | "perp" | "tan" | "grid";
@@ -70,11 +70,9 @@ export function snapPoint(wx: number, wy: number, exclude?: Set<string>, extra: 
 
     // Viertelpunkte von Bögen, Schnittpunkte, Lot und Tangente: nur Bausteine nahe der Maus
     const prims = primsNear(app().shapes, { x: wx, y: wy }, radius, exclude, MAX_POINTS_PER_SHAPE);
-    // sofort in Rust (snapgeom.rs als WebAssembly, wasm/rustNow.ts), sonst im Fenster (snapGeom.ts)
+    // in Rust (snapgeom.rs als WebAssembly, wasm/rustNow.ts); ohne Antwort gibt es diese Fangpunkte nicht
     const g = prims.length ? snapPointsRust(prims, from) : null;
-    const quads = g ? g.quads : prims.flatMap(p => p.k === "circ" && p.sweep !== undefined ? quadrants(p) : []);
-    const ints = g ? g.ints : allIntersections(prims);
-    const perp = g ? g.perp : from ? perpFeet(prims, from) : [], tan = g ? g.tan : from ? tangentPts(prims, from) : [];
+    const quads = g?.quads ?? [], ints = g?.ints ?? [], perp = g?.perp ?? [], tan = g?.tan ?? [];
     for (const q of quads) consider(q.x, q.y, "quad");
     for (const q of ints) consider(q.x, q.y, "int");
     for (const q of perp) consider(q.x, q.y, "perp");

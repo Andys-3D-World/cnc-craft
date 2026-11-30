@@ -8004,5 +8004,6 @@
   "plt.send.usbAccess": "Sin acceso al plóter USB. Linux: hace falta una regla udev. Windows: el plóter necesita el controlador WinUSB (con Zadig), como el K40.",
   "plt.send.usbBusy": "Otro programa usa el plóter USB (p. ej. una cola de impresión o el software del plóter). Ciérrelo e inténtelo de nuevo.",
   "plt.send.usbNoPrinter": "Este dispositivo USB no tiene interfaz de impresora.",
-  "plt.send.usbStuck": "El plóter ya no acepta datos (¿en pausa?). Envío cancelado."
+  "plt.send.usbStuck": "El plóter ya no acepta datos (¿en pausa?). Envío cancelado.",
+  "rust.missing": "No se pudieron cargar los módulos de cálculo (Rust/WebAssembly). Sin ellos, CNC Craft no puede calcular. Reinicie o reinstale el programa."
 }

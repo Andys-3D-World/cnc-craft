@@ -8004,5 +8004,6 @@
   "plt.send.usbAccess": "Pas d'accès au traceur USB. Linux : une règle udev est nécessaire. Windows : le traceur a besoin du pilote WinUSB (avec Zadig), comme le K40.",
   "plt.send.usbBusy": "Le traceur USB est utilisé par un autre programme (p. ex. une file d'impression ou le logiciel du traceur). Fermez-le et réessayez.",
   "plt.send.usbNoPrinter": "Cet appareil USB n'a pas d'interface imprimante.",
-  "plt.send.usbStuck": "Le traceur n'accepte plus de données (en pause ?). Envoi annulé."
+  "plt.send.usbStuck": "Le traceur n'accepte plus de données (en pause ?). Envoi annulé.",
+  "rust.missing": "Les modules de calcul (Rust/WebAssembly) n'ont pas pu être chargés. Sans eux, CNC Craft ne peut pas calculer. Veuillez redémarrer ou réinstaller le programme."
 }

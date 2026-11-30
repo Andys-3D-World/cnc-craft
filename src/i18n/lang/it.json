@@ -8004,5 +8004,6 @@
   "plt.send.usbAccess": "Nessun accesso al plotter USB. Linux: serve una regola udev. Windows: il plotter ha bisogno del driver WinUSB (con Zadig), come il K40.",
   "plt.send.usbBusy": "Il plotter USB è usato da un altro programma (ad es. una coda di stampa o il software del plotter). Chiudilo e riprova.",
   "plt.send.usbNoPrinter": "Questo dispositivo USB non ha un'interfaccia stampante.",
-  "plt.send.usbStuck": "Il plotter non accetta più dati (in pausa?). Invio annullato."
+  "plt.send.usbStuck": "Il plotter non accetta più dati (in pausa?). Invio annullato.",
+  "rust.missing": "Non è stato possibile caricare i moduli di calcolo (Rust/WebAssembly). Senza di essi CNC Craft non può calcolare. Riavviare o reinstallare il programma."
 }
