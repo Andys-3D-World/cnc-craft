@@ -9,8 +9,7 @@
  */
 import { t } from "../i18n/i18n";
 import { streamState, startStreaming } from "../machineStream";
-import { buildResume } from "../jobResume";
-import { checkResume } from "../jobResumeRust";
+import { resumeInRust } from "../jobResumeRust";
 import { isLathe, getMachineMode } from "../machineMode";
 import { machine } from "../machine";
 
@@ -60,14 +59,18 @@ export function openResumeDialog(log: (s: string) => void, startLine?: number) {
   });
   if (sel.options.length <= 1) $<HTMLElement>("res-mark-row").style.display = "none";
 
-  const update = () => {
+  let run = 0;
+  const update = async () => {
     $("res-line").value = String(line + 1);
     sel.value = st.marks.some(m => m.line === line) ? String(line) : "";
     const pre = $<HTMLElement>("res-pre"), warn = $<HTMLElement>("res-warn"), ok = $<HTMLButtonElement>("res-ok");
     const mode = getMachineMode(), wcs = machine.protocol === "grbl" ? machine.wcs : "";
+    const my = ++run, at = line;
+    ok.disabled = true; // erst wenn der Vorspann zur gewählten Zeile da ist
     try {
-      const p = buildResume(st.loadedLines, line, mode, wcs);
-      checkResume(st.loadedLines, line, mode, wcs, p); // Rust baut den Vorspann zum Vergleich nach (später, sendet nichts)
+      // in der App baut Rust den Vorspann (jobresume.rs), sonst das Fenster – derselbe wie beim Start
+      const p = await resumeInRust(st.loadedLines, at, mode, wcs);
+      if (my !== run || !ov.isConnected) return;
       pre.textContent = [...p.pre, `→ ${p.rest[0]}`, ...p.rest.slice(1, 3), "…"].join("\n");
       const w: string[] = [];
       if (p.toolNote) w.push(t("res.toolNote", { note: p.toolNote }));
@@ -75,7 +78,7 @@ export function openResumeDialog(log: (s: string) => void, startLine?: number) {
       warn.textContent = w.join(" ");
       ok.disabled = false;
     } catch (e) {
-      checkResume(st.loadedLines, line, mode, wcs, e);
+      if (my !== run || !ov.isConnected) return;
       pre.textContent = "";
       warn.textContent = (e as Error).message || String(e);
       ok.disabled = true;

@@ -8,8 +8,8 @@ import { generateGcodeChecked, generateGcodeFull } from "./cam";
 import { loadGcodeFromText, streamState } from "./machineStream";
 import { t } from "./i18n/i18n";
 import { askChoice } from "./ui/unsavedDialog";
-import { lintGcode, lintKindOf } from "./gcodeLint";
-import { checkLint } from "./gcodeLintRust";
+import { lintKindOf } from "./gcodeLint";
+import { lintInRust } from "./gcodeLintRust";
 import { getMachineMode } from "./machineMode";
 import { laserSettings } from "./laserLayers";
 import { rotary } from "./rotary";
@@ -60,11 +60,10 @@ window.addEventListener("cnc-job-done", (e: Event) => {
 });
 
 /** Sicherheitsnetz: fertigen G-Code noch einmal lesen. Nur Hinweis, gestartet wird weiter nur von Hand */
-function warnIfSuspicious(gcode: string, log: Log) {
+async function warnIfSuspicious(gcode: string, log: Log) {
   if (rotary.on) return; // Drehachse: Z und Bahnen bedeuten dort etwas anderes
   const opts = { kind: lintKindOf(getMachineMode()), sMax: laserSettings.sMax };
-  const list = lintGcode(gcode, opts);
-  checkLint(gcode, opts, list); // the same in Rust (gcodelint.rs), in the background; the warning comes from this list
+  const list = await lintInRust(gcode, opts); // in the app Rust checks (gcodelint.rs), else the window
   if (list.length) log(t("job.lintWarn", { n: list.length, line: list[0].line, text: list[0].text, rule: list[0].rule }));
 }
 
@@ -89,7 +88,7 @@ export async function buildJob(shapes: any, log: Log): Promise<boolean> {
   if (!gcode) { log(res.none); return false; }
   res.warnings.forEach(w => log(`${t("log.warning")} ${w}`));
   res.notes.forEach(n => log(n));
-  warnIfSuspicious(gcode, log);
+  await warnIfSuspicious(gcode, log);
   building = true;
   const ok = loadGcodeFromText(gcode, designLabel(), log);
   building = false;

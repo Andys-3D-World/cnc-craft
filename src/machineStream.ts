@@ -20,10 +20,11 @@ import { t } from "./i18n/i18n";
 import { machine, MACHINE_EVENT, jobStart, jobPause, jobResume, jobStop, jobPatch } from "./machine";
 import { isLathe, getMachineMode, MachineMode } from "./machineMode";
 import { stockBed } from "./stock";
-import { compensate, getHeightMap, heightMapEnabled, heightRange } from "./heightMap";
-import { checkCompensate } from "./heightMapRust";
-import { checkMarks } from "./jobResumeRust";
-import { buildResume, resumeMarks, ResumeMark } from "./jobResume";
+import { getHeightMap, heightMapEnabled, heightRange } from "./heightMap";
+import { importInApp } from "./importers/importRust";
+import { checkCompensate, compensateInRust } from "./heightMapRust";
+import { checkMarks, resumeInRust } from "./jobResumeRust";
+import { resumeMarks, ResumeMark } from "./jobResume";
 import { ensureWcsForJob } from "./wcsSync";
 import { macroRunning } from "./macroRun";
 import { toolChangeBusy, tcAbort } from "./toolChange";
@@ -254,8 +255,16 @@ export function initStreamEvents(appendToConsole: (t: string) => void) {
 /**
  * Startet den Job: an der Maschine (wenn verbunden) oder als Demo.
  */
+/**
+ * Stopp zwischen dem Klick auf Start und dem eigentlichen Start (Bohrzyklen umwandeln, Koordinatensystem lesen,
+ * Höhenkarte, Fragen zu Magazin und Grenzen): der Startvorgang wird abgebrochen, der Job startet dann nicht mehr.
+ */
+let startEpoch = 0;
+export function cancelPendingStart() { startEpoch++; }
+
 export async function startStreaming(_isConnected: () => boolean, appendToConsole: (t: string) => void, resumeFrom = -1) {
   logFn = appendToConsole;
+  const epoch = startEpoch;
   if (streamState.isRunning) { appendToConsole(t("stream.alreadyRunning")); return; }
   if (probeRunning()) { appendToConsole(t("pr.running")); return; }
   if (streamState.loadedLines.length === 0) { appendToConsole(t("stream.noGcode")); return; }
@@ -303,7 +312,8 @@ export async function startStreaming(_isConnected: () => boolean, appendToConsol
     try {
       // umgewandelte Bohrzyklen: ab der ersten neuen Zeile, die zur gewählten Original-Zeile gehört
       const from = srcOrigin ? Math.max(0, srcOrigin.findIndex(o => o >= resumeFrom)) : resumeFrom;
-      const plan = buildResume(src, from, getMachineMode(), machine.protocol === "grbl" ? machine.wcs : "");
+      // in der App baut Rust den Vorspann (jobresume.rs), sonst das Fenster
+      const plan = await resumeInRust(src, from, getMachineMode(), machine.protocol === "grbl" ? machine.wcs : "");
       base = [...plan.pre, ...plan.rest];
       baseOrigin = [...plan.pre.map(() => from), ...plan.rest.map((_, i) => from + i)];
       if (srcOrigin) baseOrigin = baseOrigin.map(i => srcOrigin![i]);
@@ -330,8 +340,9 @@ export async function startStreaming(_isConnected: () => boolean, appendToConsol
     const hm = getHeightMap();
     if (heightMapEnabled() && hm && getMachineMode() === "mill" && machine.protocol === "grbl") {
       try {
-        const c = compensate(base, hm);
-        checkCompensate(base, hm, c, () => streamState.isRunning); // Rust rechnet erst nach dem Job nach
+        // in der App rechnet Rust (heightmap.rs), sonst das Fenster; gesendet wird erst nach den Prüfungen unten
+        const c = await compensateInRust(base, hm);
+        if (c.via === "window") checkCompensate(base, hm, c, () => streamState.isRunning); // Rust rechnet erst nach dem Job nach
         send = c.lines;
         streamState.compensated = true;
         streamState.sentOrigin = baseOrigin ? c.origin.map(i => baseOrigin![i]) : c.origin;
@@ -340,7 +351,7 @@ export async function startStreaming(_isConnected: () => boolean, appendToConsol
         if (c.outside) appendToConsole(t("hm.outside", { n: c.outside }));
       } catch (e) {
         const k = (e as { key?: unknown })?.key, line = (e as { line?: unknown })?.line;
-        if (typeof k === "string" && typeof line === "number") checkCompensate(base, hm, { error: k, line }, () => streamState.isRunning);
+        if (typeof k === "string" && typeof line === "number" && !importInApp()) checkCompensate(base, hm, { error: k, line }, () => streamState.isRunning);
         appendToConsole(t("hm.refused", { e: (e as Error).message || String(e) }));
         return;
       }
@@ -350,6 +361,7 @@ export async function startStreaming(_isConnected: () => boolean, appendToConsol
     if (!await magazineAllowsStart(send, streamState.firstTool, resumeFrom > 0, appendToConsole)) return;
     if (!await limitsAllowStart(send, appendToConsole)) return;
     if (streamState.isRunning || !machine.connected || machine.status.state === "Alarm") return; // während der Frage geändert
+    if (epoch !== startEpoch) return; // inzwischen Stopp gedrückt: nicht mehr starten
     try {
       streamState.currentLine = Math.max(0, resumeFrom);
       streamState.isRunning = true;
@@ -368,6 +380,7 @@ export async function startStreaming(_isConnected: () => boolean, appendToConsol
   }
 
   // ---- DEMO ohne Maschine ----
+  if (epoch !== startEpoch || streamState.isRunning) return; // inzwischen Stopp gedrückt bzw. schon gestartet
   appendToConsole(t("stream.simulated"));
   if (resumeFrom > 0) streamState.currentLine = resumeFrom;
   streamState.isRunning = true;
