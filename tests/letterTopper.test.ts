@@ -2,7 +2,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { MultiPolygon } from "polygon-clipping";
-import { topper, topperFrame, holeWeb, TOPPER_SHAPES, TOPPER_EDGES, TOPPER_MOUNTS, type TopperOptions } from "../src/letterTopper.ts";
+import { holeWeb, TOPPER_SHAPES, TOPPER_EDGES, TOPPER_MOUNTS, type TopperOptions } from "../src/letterTopper.ts";
+import { topper, topperFrame } from "./rustGen.ts";
 import { inRegion, bounds } from "../src/nameConnect.ts";
 
 type XY = [number, number];

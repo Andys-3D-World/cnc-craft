@@ -14,8 +14,8 @@ import { t } from "../i18n/i18n";
 import { bounds, union, type ScoreLine, type XY } from "../nameConnect";
 import { traceName } from "./ornamentGen";
 import type { OrnamentText } from "../ornament";
-import { readInRust } from "../importers/importRust";
-import { familyDeco, motifKey, FAMILY_BARS, FAMILY_INNERS, FAMILY_LAYOUTS, FAMILY_MOTIFS, MAX_FAMILY_NAMES, type FamilyOptions, type FamilyResult } from "../familyDeco";
+import { noWindowCopy, readInRust } from "../importers/importRust";
+import { motifKey, FAMILY_BARS, FAMILY_INNERS, FAMILY_LAYOUTS, FAMILY_MOTIFS, MAX_FAMILY_NAMES, type FamilyOptions, type FamilyResult } from "../familyDeco";
 
 const KEY = "cnc_craft_family";
 const DEF = { layout: "branch", motif: "ball", bar: "branch", size: 50, holeD: 4, inner: "engrave", family: "", names: "", font: "Pacifico", bold: false };
@@ -142,7 +142,7 @@ export function openFamilyDialog(log: (s: string) => void, done: () => void) {
     if (my !== token) return;
     const fo = { layout: b.layout, motif: b.motif, bar: b.bar, size: b.size, holeD: b.holeD, inner: b.inner } as FamilyOptions;
     // in der App rechnet Rust die Deko (familydeco.rs), sonst familyDeco.ts; die Schrift liest das Fenster
-    const r = await readInRust<FamilyResult>("family_deco_check", { job: { o: fo, family, names } }, () => familyDeco(fo, family, names));
+    const r = await readInRust<FamilyResult>("family_deco_check", { job: { o: fo, family, names } }, noWindowCopy("family_deco_check")); // nur noch Rust (familydeco.rs)
     if (my !== token) return;
     last = r; lastOpts = b;
     $<HTMLButtonElement>("fam-ok").disabled = !!r.error;

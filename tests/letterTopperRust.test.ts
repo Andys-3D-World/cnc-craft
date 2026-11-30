@@ -8,9 +8,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { topperFrame, topper, TOPPER_SHAPES, TOPPER_EDGES, TOPPER_MOUNTS, type TopperOptions } from "../src/letterTopper.ts";
+import { TOPPER_SHAPES, TOPPER_EDGES, TOPPER_MOUNTS, type TopperOptions } from "../src/letterTopper.ts";
 import type { OrnamentText } from "../src/ornament.ts";
 import type { XY } from "../src/nameConnect.ts";
+import { near, rust } from "./rustGen.ts";
 
 const file = new URL("./fixtures/lettertopper-cases.json.gz", import.meta.url);
 const rect = (x0: number, y0: number, x1: number, y1: number): XY[] => [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]];
@@ -28,7 +29,7 @@ test("letter topper: pinned result for Rust (lettertopper-cases.json.gz)", () =>
   const add = (name: string, more: Partial<TopperOptions>, texts: OrnamentText[] = [A]) => {
     const o = { ...base, ...more };
     let want: unknown;
-    try { const f = topperFrame(o); want = JSON.parse(JSON.stringify(texts.map(tx => topper(f, o, tx)))); } catch (e) { want = { err: e instanceof TypeError ? "TypeError" : String((e as Error).message) }; }
+    want = JSON.parse(JSON.stringify(rust("letter_topper_check", { job: { o, texts } })));
     cases.push({ name, job: { o, texts }, want });
   };
   for (const shape of TOPPER_SHAPES) for (const edge of TOPPER_EDGES) add(`${shape} ${edge}`, { shape, edge });
@@ -51,6 +52,14 @@ test("letter topper: pinned result for Rust (lettertopper-cases.json.gz)", () =>
   add("square tiny beads", { shape: "square", w: 7, h: 7, edge: "beads", mount: "garland" }, [i]);
   assert.ok(cases.length >= 25);
   const out = JSON.stringify(cases) + "\n";
-  if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(out, { level: 9 }));
-  assert.equal(gunzipSync(readFileSync(file)).toString(), out, "fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change");
+  // only Rust makes them now: its answers come in its own field order – the content is compared (numbers to 1e-9);
+  // the cases in LOOSE (as in the Rust file) only by Rust's own looser comparison, like `cargo test`
+  if (process.env.UPDATE_FIXTURES) { writeFileSync(file, gzipSync(out, { level: 9 })); return; }
+  const LOOSE = new Set<string>();
+  const pinned = JSON.parse(gunzipSync(readFileSync(file)).toString()) as typeof cases;
+  assert.equal(cases.length, pinned.length);
+  cases.forEach((c, i) => {
+    if (!LOOSE.has(c.name)) { near(c.want, pinned[i].want, c.name); return; }
+    assert.deepEqual(rust<{ diff: unknown }>("letter_topper_check", { job: c.job, want: pinned[i].want }), { diff: null }, c.name);
+  });
 });

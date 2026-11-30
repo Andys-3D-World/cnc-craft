@@ -5,11 +5,12 @@
 // Pinned in fixtures/birthletter-cases.json.gz.
 // After a wanted change:  UPDATE_FIXTURES=1 npm test  then  cd src-tauri && cargo test birth_letters
 import { test } from "node:test";
+import { layoutBirth, near } from "./rustGen.ts";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
 import type { MultiPolygon } from "polygon-clipping";
-import { layoutBirth, iconLines, dividerLines, fitLines, ICON_KINDS, MOTIF_KINDS, type LayoutInput, type XY } from "../src/birthLetter.ts";
+import { iconLines, dividerLines, fitLines, ICON_KINDS, MOTIF_KINDS, type LayoutInput, type XY } from "../src/birthLetter.ts";
 
 const file = new URL("./fixtures/birthletter-cases.json.gz", import.meta.url);
 const ring = (cx: number, cy: number, r: number, n = 48, rx = r): XY[] => { const p = Array.from({ length: n }, (_, i) => [cx + rx * Math.cos(2 * Math.PI * i / n), cy + r * Math.sin(2 * Math.PI * i / n)] as XY); return [...p, p[0]]; };
@@ -61,6 +62,7 @@ test("birth letters: pinned result for Rust (birthletter-cases.json.gz)", () => 
   add("empty letter", [], {});
   assert.ok(layouts.length >= 20);
   const out = JSON.stringify({ icons, dividers, fits, layouts }) + "\n";
-  if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(out, { level: 9 }));
-  assert.equal(gunzipSync(readFileSync(file)).toString(), out, "fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change");
+  // the layout is only made by Rust now: its answers come in its own field order – the content is compared (numbers to 1e-9)
+  if (process.env.UPDATE_FIXTURES) { writeFileSync(file, gzipSync(out, { level: 9 })); return; }
+  near(JSON.parse(out), JSON.parse(gunzipSync(readFileSync(file)).toString()), "fixture");
 });

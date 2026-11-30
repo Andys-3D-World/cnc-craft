@@ -12,6 +12,8 @@ import type { FoldBoxOptions, FoldBoxResult } from "../src/foldBox.ts";
 import type { CandyOptions, CandyResult } from "../src/candyHolder.ts";
 import type { OrnamentText } from "../src/ornament.ts";
 import type { ShapeBoxOptions, ShapeBoxResult } from "../src/shapeBox.ts";
+import type { OrnamentOptions, OrnamentResult } from "../src/ornament.ts";
+import { topperFrame as realTopperFrame, type TopperOptions, type TopperResult } from "../src/letterTopper.ts";
 
 assert.ok(await loadRustNow(readFileSync(new URL("../public/wasm/cnc_core.wasm", import.meta.url))), "public/wasm/cnc_core.wasm – npm test builds it");
 
@@ -44,6 +46,18 @@ export const foldBox = (o: FoldBoxOptions): FoldBoxResult => rust<FoldBoxResult>
 /** candy holder (candyholder.rs, with the text the window read) and shape box (shapebox.rs) */
 export const candyHolder = (o: CandyOptions, text: OrnamentText = { area: [], lines: [] }): CandyResult => rust<CandyResult>("candy_holder_check", { job: { o, text } });
 export const shapeBox = (o: ShapeBoxOptions): ShapeBoxResult => rust<ShapeBoxResult>("shape_box_check", { job: { o } });
+
+/** ornament (ornament.rs), family decoration (familydeco.rs), birth letter layout (birthletter.rs) */
+export const ornament = (o: OrnamentOptions, text: OrnamentText): OrnamentResult => rust<OrnamentResult>("ornament_check", { job: { o, text } });
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export const familyDeco = (o: any, family: OrnamentText, names: OrnamentText[]): any => rust("family_deco_check", { job: { o, family, names } });
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export const layoutBirth = (inp: any): any => rust("birth_layout_check", { inp });
+/** letter topper (lettertopper.rs): the frame stays in TypeScript (letterTopper.ts); Rust makes the topper from the
+ *  options the frame was made with – one letter per call */
+export const topperFrame = (o: TopperOptions) => ({ ...realTopperFrame(o), madeWith: o });
+export const topper = (frame: { madeWith: TopperOptions }, _o: TopperOptions, text: OrnamentText): TopperResult =>
+  rust<TopperResult[]>("letter_topper_check", { job: { o: frame.madeWith, texts: [text] } })[0];
 
 /** pinned answer vs Rust's: same keys (any order), numbers to 1e-9 relative (as `cargo test`), the rest exactly */
 export function near(a: unknown, b: unknown, at = ""): void {

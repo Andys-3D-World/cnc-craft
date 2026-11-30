@@ -2,7 +2,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { MultiPolygon } from "polygon-clipping";
-import { makeGrid, boxFits, placeBox, widestBand, layoutBirth, iconLines, fitLines, dividerLines, ICON_KINDS, MOTIF_KINDS, type Box, type XY } from "../src/birthLetter.ts";
+import { makeGrid, boxFits, placeBox, widestBand, iconLines, fitLines, dividerLines, ICON_KINDS, MOTIF_KINDS, type Box, type XY } from "../src/birthLetter.ts";
+import { layoutBirth } from "./rustGen.ts";
 
 /** Buchstabe L: Stamm 60 breit, Fuß 140 × 60, Höhe 200 */
 const L: MultiPolygon = [[[[0, 0], [140, 0], [140, 60], [60, 60], [60, 200], [0, 200], [0, 0]]]];

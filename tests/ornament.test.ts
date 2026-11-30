@@ -2,7 +2,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { MultiPolygon } from "polygon-clipping";
-import { ornament, ornamentBody, lineBaselines, ORNAMENT_TOPPERS, fitText, holeMargin, decoSize, ORNAMENT_SHAPES, ORNAMENT_DECOS, type OrnamentOptions } from "../src/ornament.ts";
+import { ornamentBody, lineBaselines, ORNAMENT_TOPPERS, fitText, holeMargin, decoSize, ORNAMENT_SHAPES, ORNAMENT_DECOS, type OrnamentOptions } from "../src/ornament.ts";
+import { ornament } from "./rustGen.ts";
 import { inRegion, bounds } from "../src/nameConnect.ts";
 
 type XY = [number, number];

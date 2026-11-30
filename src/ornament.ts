@@ -14,8 +14,8 @@
  */
 import polygonClipping from "polygon-clipping";
 import type { MultiPolygon } from "polygon-clipping";
-import { bounds, union, unionMany, grow, inRegion, clipLines, outlineLines, type ScoreLine, type XY } from "./nameConnect.ts";
-import { scene, type SceneKind } from "./landscape.ts";
+import { bounds, union, unionMany, grow, inRegion, type ScoreLine, type XY } from "./nameConnect.ts";
+import { type SceneKind } from "./landscape.ts";
 import { seasonOutline, seasonMotif, seasonTopper, SEASON_SHAPES, SEASON_MOTIFS, SEASON_TOPPERS, type SeasonShape, type SeasonMotif, type SeasonTopper } from "./seasonShapes.ts";
 
 export type OrnamentShape = "ball" | "star" | "tree" | "bell" | "heart" | "snowflake" | "arch" | SeasonShape;
@@ -302,11 +302,6 @@ export function fitText(text: OrnamentText, box: Box, pct = 100): OrnamentText {
   return { area: mapArea(text.area, f), lines: text.lines.map(l => ({ closed: l.closed, pts: l.pts.map(f) })) };
 }
 
-/** nur Außenkonturen (Innenräume gefüllt) */
-const solid = (m: MultiPolygon): MultiPolygon => union(m.filter(p => p[0]).map(p => [[p[0]]] as MultiPolygon));
-const countPieces = (m: MultiPolygon) => m.filter(p => p[0] && p[0].length >= 3).length;
-const ringArea = (r: XY[] | [number, number][]) => { let a = 0; for (let i = 0, j = r.length - 1; i < r.length; j = i++) a += r[j][0] * r[i][1] - r[i][0] * r[j][1]; return Math.abs(a / 2); };
-
 /** Rechteck mit runden Ecken */
 export function roundRect(x0: number, y0: number, x1: number, y1: number, r: number): MultiPolygon {
   r = Math.max(0, Math.min(r, (x1 - x0) / 2, (y1 - y0) / 2));
@@ -314,12 +309,6 @@ export function roundRect(x0: number, y0: number, x1: number, y1: number, r: num
   for (const [cx, cy, a0] of [[x1 - r, y0 + r, -90], [x1 - r, y1 - r, 0], [x0 + r, y1 - r, 90], [x0 + r, y0 + r, 180]] as const)
     for (let k = 0; k <= 6; k++) { const a = ((a0 + k * 15) * Math.PI) / 180; pts.push([cx + r * Math.cos(a), cy + r * Math.sin(a)]); }
   return poly(pts);
-}
-
-/** Grundlinie der Schrift: Median der Unterkanten der Teile (Unterlängen wie g, y zählen kaum) */
-function baselineOf(m: MultiPolygon): number {
-  const ys = m.map(p => Math.min(...(p[0] || []).map(q => q[1]))).filter(Number.isFinite).sort((a, b) => a - b);
-  return ys.length ? ys[Math.floor(ys.length / 2)] : 0;
 }
 
 /**
@@ -399,143 +388,9 @@ export function decorate(o: OrnamentOptions, shape: MultiPolygon, keep: Box | nu
   return out;
 }
 
-/** Fertiger Anhänger: Form, Aufhänger, Zierlinie, Verzierung und Name */
-export function ornament(o: OrnamentOptions, text: OrnamentText): OrnamentResult {
-  if (o.vertical) {
-    // senkrecht: um 90° gegen den Uhrzeigersinn drehen (von unten nach oben zu lesen)
-    const rot = ([x, y]: XY): XY => [-y, x];
-    text = { area: mapArea(text.area, rot), lines: text.lines.map(l => ({ closed: l.closed, pts: l.pts.map(rot) })) };
-  }
-  if (o.layers === 2 || o.layers === 3) return twoLayers(o, text);
-  const ob = ornamentBody(o);
-  const shape = diff(ob.body, ob.hole);
-  const box = { ...ob.textBox };
-  let lines: ScoreLine[] = [], inset = 0;
-  if (o.border) {
-    // Zierlinie: Form (mit Loch) um d nach innen – die Ränder wachsen von beiden Seiten in die Form hinein
-    // (Umgebung = Rahmen minus Form, mit Rand wachsen lassen und von der Form abziehen)
-    const d = borderInset(o), b = bounds(shape);
-    const around = diff(poly([[b.x0 - 5, b.y0 - 5], [b.x1 + 5, b.y0 - 5], [b.x1 + 5, b.y1 + 5], [b.x0 - 5, b.y1 + 5]]), shape);
-    lines = outlineLines(diff(shape, grow(around, d, true)));
-    box.x0 += d; box.x1 -= d; box.y0 += d; box.y1 -= d;
-    inset = d;
-  }
-  // Band: um die Schrift bleibt Platz für das Fenster
-  const pad = o.inner === "band" ? Math.max(1.2, (box.y1 - box.y0) * 0.13) : 0;
-  const tx = fitText(text, { x0: box.x0 + pad, y0: box.y0 + pad, x1: box.x1 - pad, y1: box.y1 - pad }, o.textSize);
-  // Einzellinien-Schrift: immer als Linie gravieren
-  const open = tx.lines.length > 0;
-  let cut = shape, engrave: MultiPolygon = [], top: MultiPolygon = [], textLines: ScoreLine[] = [], dropped = 0;
-  let keep: Box | null = null;
-  if (open) {
-    textLines = tx.lines;
-    keep = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
-    for (const l of tx.lines) for (const [x, y] of l.pts) { keep.x0 = Math.min(keep.x0, x); keep.x1 = Math.max(keep.x1, x); keep.y0 = Math.min(keep.y0, y); keep.y1 = Math.max(keep.y1, y); }
-  } else if (tx.area.length) {
-    keep = bounds(tx.area);
-    if (o.inner === "engrave") engrave = tx.area;
-    else if (o.inner === "score") textLines = outlineLines(tx.area);
-    else if (o.inner === "layer") top = tx.area;
-    else if (o.inner === "band") {
-      // Fenster ausschneiden, Buchstaben und Steg auf der Grundlinie bleiben stehen
-      const tb = keep, th = tb.y1 - tb.y0, bar = Math.max(1.2, th * 0.08), base = baselineOf(tx.area);
-      const win = roundRect(tb.x0 - pad, tb.y0 - pad, tb.x1 + pad, tb.y1 + pad, pad * 0.8);
-      const steg: MultiPolygon = poly([[tb.x0 - pad, base - bar * 0.6], [tb.x1 + pad, base - bar * 0.6], [tb.x1 + pad, base + bar * 0.4], [tb.x0 - pad, base + bar * 0.4]]);
-      cut = diff(shape, diff(win, union([tx.area, steg])));
-      // lose Teilchen (i-Punkte, Innenteil vom o ohne Steg) würden herausfallen – nur das größte Teil bleibt
-      if (cut.length > 1) {
-        const big = cut.reduce((a, p) => (ringArea(p[0]) > ringArea(a[0]) ? p : a));
-        dropped = cut.length - 1;
-        cut = [big];
-      }
-      keep = { x0: tb.x0 - pad, y0: tb.y0 - pad, x1: tb.x1 + pad, y1: tb.y1 + pad };
-    }
-    else cut = diff(shape, solid(tx.area)); // wie eine Schablone: Innenräume von o, a … fallen mit heraus
-  }
-  const motifs = decorate(o, shape, keep, decoSize(o).web + inset, ob.holeAt && ob.holeR ? { at: ob.holeAt, r: ob.holeR } : undefined);
-  if (motifs.length) cut = polygonClipping.difference(cut, ...motifs);
-  lines = [...clipLines(lines, cut, 0.2), ...clipLines(textLines, cut, 0.2)];
-  const all = bounds(union([cut, top]));
-  return { cut, engrave, top, lines, pieces: countPieces(cut), w: all.x1 - all.x0, h: all.y1 - all.y0, dropped, back: [], backEngrave: [], backLines: [] };
-}
-
-/** Breite des Rahmens bei zwei Schichten */
-export const frameWidth = (o: OrnamentOptions) => Math.max(2.5, o.size * 0.06);
-
 /** Fläche um d nach innen (Umgebung wachsen lassen und abziehen) */
 export function insetArea(m: MultiPolygon, d: number): MultiPolygon {
   const b = bounds(m);
   const around = diff(poly([[b.x0 - 5, b.y0 - 5], [b.x1 + 5, b.y0 - 5], [b.x1 + 5, b.y1 + 5], [b.x0 - 5, b.y1 + 5]]), m);
   return diff(m, grow(around, d, true));
-}
-
-/**
- * Zwei Schichten: vorn ein Rahmen (Ring) mit Landschaft unten und dem Namen, der auf einem Steg von Rand zu Rand
- * steht (ausschneiden/Band) – dahinter die volle Grundplatte zum Bemalen/Beizen. Gravieren/als Linie: der Name kommt
- * auf die Grundplatte (durchs Fenster zu sehen), ebenso die Verzierung.
- */
-function twoLayers(o: OrnamentOptions, text: OrnamentText): OrnamentResult {
-  const ob = ornamentBody(o), H = Math.max(10, o.size), fw = frameWidth(o), frameOnly = o.layers === 3;
-  const back = diff(ob.body, ob.hole);
-  // Fenster: Form um die Rahmenbreite nach innen, mit Abstand zum Aufhänge-Loch
-  let win = insetArea(ornamentBody({ ...o, hanger: "none", topper: "none" }).body, fw);
-  if (ob.holeAt) win = diff(win, disk(ob.holeAt[0], ob.holeAt[1], ob.holeR + holeMargin(ob.holeR) + fw * 0.5));
-  const wb = bounds(win);
-  // Steg und Landschaft reichen bis in die Mitte des Rahmens – nur an der Kante anliegend hielten sie nicht sicher
-  const reach = insetArea(ornamentBody({ ...o, hanger: "none", topper: "none" }).body, fw / 2);
-  // Landschaft unten im Fenster
-  const kind = o.scene || "none";
-  const land = kind === "none" ? [] : scene({ x0: wb.x0 - 1, x1: wb.x1 + 1, bottom: wb.y0 - fw, base: wb.y0 + (wb.y1 - wb.y0) * 0.17, hill: H * 0.035,
-    item: H * 0.17, kind, seed: o.seed || 1, houses: 0.35 }).area;
-  const landIn = land.length ? polygonClipping.intersection(land, reach) : [];
-  // Textfeld: im freien Fenster über der Landschaft – so breit, wie das Fenster in dieser Höhe ist
-  const box = { ...ob.textBox };
-  if (landIn.length) {
-    const m = H * 0.025, y0 = bounds(landIn).y1 + m, room = wb.y1 - m - y0;
-    const y1 = y0 + Math.min(room, Math.max(H * 0.12, room * (o.vertical ? 0.9 : 0.55)));
-    // halbe Breite des Fensters in Höhe y (von der Mitte nach außen abtasten)
-    const half = (y: number) => { let w = 0; while (w < wb.x1 && inRegion(win, w + 0.5, y) && inRegion(win, -w - 0.5, y)) w += 0.5; return w; };
-    const hw = Math.min(half(y0), half((y0 + y1) / 2), half(y1)) * 0.88;
-    if (room > H * 0.06 && hw > 2) { box.x0 = -hw; box.x1 = hw; box.y0 = y0; box.y1 = y1; }
-  } else { box.x0 = Math.max(box.x0, wb.x0 + fw * 0.3); box.x1 = Math.min(box.x1, wb.x1 - fw * 0.3); }
-  const tx = fitText(text, box, o.textSize);
-  // nur Rahmen: der Name steht immer auf dem Steg (es gibt keine Grundplatte zum Gravieren)
-  const stand = (frameOnly || o.inner === "cut" || o.inner === "band") && !tx.lines.length && tx.area.length;
-  let backEngrave: MultiPolygon = [], backLines: ScoreLine[] = [], top: MultiPolygon = [];
-  const parts: MultiPolygon[] = [diff(back, win), landIn];
-  let keep: Box | null = null;
-  if (tx.area.length || tx.lines.length) {
-    const tb = tx.area.length ? bounds(tx.area) : box;
-    keep = tb;
-    if (stand) {
-      // Name steht auf einem Steg von Rand zu Rand (senkrechter Name: Steg senkrecht in der Mitte)
-      const th = o.vertical ? tb.x1 - tb.x0 : tb.y1 - tb.y0, bar = Math.max(1.2, th * 0.09);
-      const steg: MultiPolygon = o.vertical
-        ? poly([[tb.x1 - bar * 0.4, wb.y0 - 1], [tb.x1 + bar * 0.6, wb.y0 - 1], [tb.x1 + bar * 0.6, wb.y1 + 1], [tb.x1 - bar * 0.4, wb.y1 + 1]])
-        // je Textzeile ein eigener Steg auf ihrer Grundlinie
-        : union(lineBaselines(tx.area, o.textLines || 0).map(base => poly([[wb.x0 - 1, base - bar * 0.6], [wb.x1 + 1, base - bar * 0.6], [wb.x1 + 1, base + bar * 0.4], [wb.x0 - 1, base + bar * 0.4]])));
-      parts.push(union([polygonClipping.intersection(tx.area, win), polygonClipping.intersection(steg, reach)]));
-    } else if (o.inner === "layer") top = tx.area;
-    else if (o.inner === "score" || tx.lines.length) backLines = [...outlineLines(tx.area), ...tx.lines];
-    else backEngrave = tx.area;
-  }
-  let cut = diff(unionMany(parts.filter(m => m.length)), ob.hole);
-  let dropped = 0;
-  if (cut.length > 1) {
-    const big = cut.reduce((a, p) => (ringArea(p[0]) > ringArea(a[0]) ? p : a));
-    dropped = cut.length - 1;
-    cut = [big];
-  }
-  // Verzierung: durchs Fenster sichtbar auf die Grundplatte graviert (nicht unter Rahmen, Landschaft oder Name)
-  if (o.deco !== "none" && !frameOnly) {
-    const free = diff(win, union([landIn, ...(keep ? [poly([[keep.x0, keep.y0], [keep.x1, keep.y0], [keep.x1, keep.y1], [keep.x0, keep.y1]])] : [])]));
-    const motifs = decorate(o, free, null, decoSize(o).web * 0.5);
-    if (motifs.length) backEngrave = union([backEngrave, ...motifs]);
-  }
-  // Zierlinie: mitten im Ring
-  const lines = o.border ? clipLines(outlineLines(insetArea(ornamentBody({ ...o, hanger: "none", topper: "none" }).body, fw / 2)), cut, 0.2) : [];
-  const all = bounds(union([back, top]));
-  if (frameOnly) return { cut, engrave: [], top, lines, pieces: countPieces(cut), w: all.x1 - all.x0, h: all.y1 - all.y0, dropped, back: [], backEngrave: [], backLines: [] };
-  return { cut, engrave: [], top, lines, pieces: countPieces(cut), w: all.x1 - all.x0, h: all.y1 - all.y0, dropped,
-    back, backEngrave, backLines: clipLines(backLines, back, 0.2) };
 }

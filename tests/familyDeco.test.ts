@@ -2,7 +2,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { MultiPolygon } from "polygon-clipping";
-import { familyDeco, FAMILY_MOTIFS, type FamilyOptions } from "../src/familyDeco.ts";
+import { FAMILY_MOTIFS, type FamilyOptions } from "../src/familyDeco.ts";
+import { familyDeco } from "./rustGen.ts";
 import { bounds, inRegion } from "../src/nameConnect.ts";
 
 const rect = (x0: number, y0: number, x1: number, y1: number): MultiPolygon => [[[[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]]];

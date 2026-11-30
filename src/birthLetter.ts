@@ -153,69 +153,6 @@ export interface Layout {
   warnings: string[];
 }
 
-export function layoutBirth(inp: LayoutInput): Layout {
-  const H = inp.height, warnings: string[] = [];
-  const g = makeGrid(inp.letter, Math.max(0.4, H / 160));
-  const occ: Box[] = [];
-  const gap = H * 0.015;
-  let name: Box | null = null, date: Box | null = null, divider: Box | null = null;
-  if (inp.nameRatio > 0) {
-    // Platz für Datum + Trenner unter dem Namen gleich mit reservieren: Streifen etwas höher suchen
-    name = widestBand(g, inp.nameRatio, H * inp.nameSize / 100, inp.margin, g.y0 + g.ny * g.cell * 0.55);
-    if (name) occ.push(name);
-    if (!name || name.h < 5) warnings.push("birth.warnName"); // unter 5 mm Schrifthöhe kaum lesbar
-  }
-  if (inp.dateRatio > 0) {
-    const dh = H * inp.dateSize / 100, dw = dh * inp.dateRatio;
-    if (name) {
-      // unter dem Namen: erst mittig, dann seitlich verschoben, dann etwas kleiner (bis 70 %)
-      search: for (let k = 1; k >= 0.69; k -= 0.1) {
-        const w = dw * k, h = dh * k;
-        for (let step = 0; step <= 12; step++) for (const sgn of step ? [1, -1] : [1]) {
-          const b = { x: name.x + name.w / 2 - w / 2 + sgn * step * w / 24, y: name.y - gap - h, w, h };
-          if (boxFits(g, b, inp.margin * 0.5)) { date = b; break search; }
-        }
-      }
-    }
-    if (!date) date = placeBox(g, occ, dw, dh, inp.margin, gap);
-    if (date) {
-      occ.push(date);
-      const vh = dh * 0.9, vw = Math.min(dw * 1.2, dh * 7);
-      const v = { x: date.x + date.w / 2 - vw / 2, y: date.y - gap * 0.6 - vh, w: vw, h: vh };
-      if (boxFits(g, v, inp.margin * 0.5) && !occ.some(o => boxDist(o, v) < 1e-9 && o !== date)) { divider = v; occ.push(v); }
-    } else warnings.push("birth.warnDate");
-  }
-  const images: (Box | null)[] = inp.images.map(ratio => {
-    for (let s = H * inp.imageMax / 100; s >= Math.max(H * 0.1, 8); s *= 0.9) { // kleiner als 8 mm lohnt kein Bild
-      const w = ratio > 1 ? s / ratio : s, h = ratio > 1 ? s : s * ratio;
-      const b = placeBox(g, occ, w, h, inp.margin, gap);
-      if (b) { occ.push(b); return b; }
-    }
-    warnings.push("birth.warnImage");
-    return null;
-  });
-  const infos: (Box | null)[] = inp.infos.map(s => {
-    // passt es nicht, etwas kleiner versuchen (bis 60 %)
-    for (let k = 1; k >= 0.6; k -= 0.1) {
-      const b = placeBox(g, occ, s.w * k, s.h * k, inp.margin, gap);
-      if (b) { occ.push(b); return b; }
-    }
-    warnings.push("birth.warnInfo");
-    return null;
-  });
-  const motifs: Box[] = [];
-  for (let n = 0; n < inp.motifs; n++) {
-    const b = placeBox(g, occ, inp.motifSize, inp.motifSize, inp.margin * 0.6, Math.max(gap, inp.motifSize * 0.6));
-    if (!b) break;
-    occ.push(b); motifs.push(b);
-  }
-  return { name, date, divider, infos, images, motifs, warnings };
-}
-
-// ---------------------------------------------------------------------------------------------------
-// Symbole und Motive – im Feld 0 … 1 (Y nach oben), Linien zum Gravieren
-// ---------------------------------------------------------------------------------------------------
-
 const arc = (cx: number, cy: number, rx: number, ry: number, a0: number, a1: number, n = 24): XY[] =>
   Array.from({ length: n + 1 }, (_, i) => { const a = a0 + (a1 - a0) * i / n; return [cx + rx * Math.cos(a), cy + ry * Math.sin(a)] as XY; });
 const ring = (cx: number, cy: number, rx: number, ry: number, n = 32): Line => ({ pts: arc(cx, cy, rx, ry, 0, 2 * Math.PI, n), closed: true });

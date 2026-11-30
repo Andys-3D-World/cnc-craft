@@ -51,6 +51,10 @@
 #[path = "../src-tauri/src/birdhouse.rs"] pub mod birdhouse;
 #[path = "../src-tauri/src/foldbox.rs"] pub mod foldbox;
 #[path = "../src-tauri/src/shapebox.rs"] pub mod shapebox;
+#[path = "../src-tauri/src/birthletter.rs"] pub mod birthletter;
+#[path = "../src-tauri/src/wordtiles.rs"] pub mod wordtiles;
+#[path = "../src-tauri/src/lettertopper.rs"] pub mod lettertopper;
+#[path = "../src-tauri/src/familydeco.rs"] pub mod familydeco;
 #[path = "../src-tauri/src/candyholder.rs"] pub mod candyholder;
 // Knotengraph „Aufs Bett“ (nodegraph.rs) mit allem, was seine Knoten rechnen
 #[path = "../src-tauri/src/editops.rs"] pub mod editops;
@@ -74,6 +78,11 @@ fn parse<T: serde::de::DeserializeOwned>(v: &Value, key: &str) -> Result<T, Stri
 }
 
 /// Dieselben Befehle wie in der App (lib.rs), gleiche Namen und Argumente
+/// „want“ im Auftrag (nicht null): dann soll Rust rechnen und vergleichen
+fn want_of(a: &Value) -> Option<&Value> {
+    a.get("want").filter(|w| !w.is_null())
+}
+
 fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
     Ok(match cmd {
         "snap_check" => snapgeom::run(&parse(a, "job")?),
@@ -115,13 +124,42 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
         "joint_check" => joints::joint(&parse(a, "o")?).unwrap_or_else(|e| json!({ "err": e })),
         "gear_check" => geargen::build(&parse(a, "o")?).unwrap_or_else(|e| json!({ "err": e })),
         "fold_box_check" => foldbox::fold_box(&parse(a, "o")?).unwrap_or_else(|e| json!({ "err": e })),
+        // Generatoren mit want: Rust rechnet und vergleicht wie cargo test ({"diff": null} = gleich), sonst das Ergebnis
         "ornament_check" => {
             let job: ornament::Job = parse(a, "job")?;
-            ornament::ornament(&job.o, &job.text).unwrap_or_else(|e| json!({ "err": e }))
+            match want_of(a) {
+                Some(w) => json!({ "diff": ornament::check(&job, w) }),
+                None => ornament::ornament(&job.o, &job.text).unwrap_or_else(|e| json!({ "err": e })),
+            }
         }
         "candy_holder_check" => {
             let job: candyholder::Job = parse(a, "job")?;
-            candyholder::candy_holder(&job.o, &job.text).unwrap_or_else(|e| json!({ "err": e }))
+            match want_of(a) {
+                Some(w) => json!({ "diff": candyholder::check(&job, w) }),
+                None => candyholder::candy_holder(&job.o, &job.text).unwrap_or_else(|e| json!({ "err": e })),
+            }
+        }
+        "family_deco_check" => {
+            let job: familydeco::Job = parse(a, "job")?;
+            match want_of(a) {
+                Some(w) => json!({ "diff": familydeco::check(&job, w) }),
+                None => familydeco::family_deco(&job.o, &job.family, &job.names).unwrap_or_else(|e| json!({ "err": e })),
+            }
+        }
+        "letter_topper_check" => {
+            let job: lettertopper::Job = parse(a, "job")?;
+            match want_of(a) {
+                Some(w) => json!({ "diff": lettertopper::check(&job, w) }),
+                None => lettertopper::run(&job).unwrap_or_else(|e| json!({ "err": e })),
+            }
+        }
+        "birth_layout_check" => birthletter::layout_birth(&parse(a, "inp")?),
+        "word_tiles_check" => {
+            let job: wordtiles::Job = parse(a, "job")?;
+            match want_of(a) {
+                Some(w) => json!({ "diff": wordtiles::check(&job, w) }),
+                None => wordtiles::run(&job).unwrap_or_else(|e| json!({ "err": e })),
+            }
         }
         "shape_box_check" => {
             let job: shapebox::Job = parse(a, "job")?;

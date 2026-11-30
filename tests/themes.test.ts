@@ -2,7 +2,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { THEMES, THEME_SETS, themeList, themeSky } from "../src/themes.ts";
-import { ORNAMENT_SHAPES, ORNAMENT_DECOS, ORNAMENT_TOPPERS, ornament } from "../src/ornament.ts";
+import { ORNAMENT_SHAPES, ORNAMENT_DECOS, ORNAMENT_TOPPERS } from "../src/ornament.ts";
+import { ornament } from "./rustGen.ts";
 import { SCENE_KINDS, scene } from "../src/landscape.ts";
 import { shadowBox, BOX_SHAPES } from "../src/shadowBox.ts";
 

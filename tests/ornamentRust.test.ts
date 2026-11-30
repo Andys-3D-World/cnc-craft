@@ -9,8 +9,9 @@ import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
 import type { MultiPolygon } from "polygon-clipping";
-import { ornament, ORNAMENT_SHAPES, ORNAMENT_TOPPERS, ORNAMENT_DECOS, type OrnamentOptions, type OrnamentText } from "../src/ornament.ts";
+import { ORNAMENT_SHAPES, ORNAMENT_TOPPERS, ORNAMENT_DECOS, type OrnamentOptions, type OrnamentText } from "../src/ornament.ts";
 import type { XY } from "../src/nameConnect.ts";
+import { ornament, near, rust } from "./rustGen.ts";
 
 const file = new URL("./fixtures/ornament-cases.json.gz", import.meta.url);
 const rect = (x0: number, y0: number, x1: number, y1: number): XY[] => [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]];
@@ -33,7 +34,7 @@ test("ornament: pinned result for Rust (ornament-cases.json.gz)", () => {
   const add = (name: string, more: Partial<OrnamentOptions>, t: OrnamentText = text) => {
     const o = { ...base, ...more };
     let want: unknown;
-    try { want = JSON.parse(JSON.stringify(ornament(o, t))); } catch (e) { want = { err: e instanceof TypeError ? "TypeError" : String((e as Error).message) }; }
+    want = JSON.parse(JSON.stringify(ornament(o, t)));
     cases.push({ name, job: { o, text: t }, want });
   };
   for (const shape of ORNAMENT_SHAPES) add(`shape ${shape}`, { shape, size: 60 });
@@ -64,6 +65,14 @@ test("ornament: pinned result for Rust (ornament-cases.json.gz)", () => {
   add("two layers two lines without count", { layers: 2, inner: "cut" }, twoLines);
   assert.ok(cases.length >= 40);
   const out = JSON.stringify(cases) + "\n";
-  if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(out, { level: 9 }));
-  assert.equal(gunzipSync(readFileSync(file)).toString(), out, "fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change");
+  // only Rust makes them now: its answers come in its own field order – the content is compared (numbers to 1e-9);
+  // the cases in LOOSE (as in the Rust file) only by Rust's own looser comparison, like `cargo test`
+  if (process.env.UPDATE_FIXTURES) { writeFileSync(file, gzipSync(out, { level: 9 })); return; }
+  const LOOSE = new Set<string>(["two layers none", "two layers village", "two layers trees", "two layers halloween", "two layers engraved name", "two layers lines", "two layers two lines", "frame only", "frame only single line", "two layers two lines without count"]);
+  const pinned = JSON.parse(gunzipSync(readFileSync(file)).toString()) as typeof cases;
+  assert.equal(cases.length, pinned.length);
+  cases.forEach((c, i) => {
+    if (!LOOSE.has(c.name)) { near(c.want, pinned[i].want, c.name); return; }
+    assert.deepEqual(rust<{ diff: unknown }>("ornament_check", { job: c.job, want: pinned[i].want }), { diff: null }, c.name);
+  });
 });

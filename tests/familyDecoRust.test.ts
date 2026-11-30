@@ -9,9 +9,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { familyDeco, FAMILY_MOTIFS, FAMILY_LAYOUTS, type FamilyOptions } from "../src/familyDeco.ts";
+import { FAMILY_MOTIFS, FAMILY_LAYOUTS, type FamilyOptions } from "../src/familyDeco.ts";
 import type { OrnamentText } from "../src/ornament.ts";
 import type { XY } from "../src/nameConnect.ts";
+import { familyDeco, near, rust } from "./rustGen.ts";
 
 const file = new URL("./fixtures/familydeco-cases.json.gz", import.meta.url);
 const rect = (x0: number, y0: number, x1: number, y1: number): XY[] => [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]];
@@ -40,7 +41,7 @@ test("family decorations: pinned result for Rust (familydeco-cases.json.gz)", ()
   const add = (nm: string, more: Partial<FamilyOptions>, fam = family, list = names) => {
     const o = { ...base, ...more };
     let want: unknown;
-    try { want = JSON.parse(JSON.stringify(familyDeco(o, fam, list))); } catch (e) { want = { err: e instanceof TypeError ? "TypeError" : String((e as Error).message) }; }
+    want = JSON.parse(JSON.stringify(familyDeco(o, fam, list)));
     cases.push({ name: nm, job: JSON.parse(JSON.stringify({ o, family: fam, names: list })), want });
   };
   for (const motif of FAMILY_MOTIFS) add(`branch ${motif}`, { motif });
@@ -70,6 +71,14 @@ test("family decorations: pinned result for Rust (familydeco-cases.json.gz)", ()
   add("odd numbers", { motif: "flower", size: 47.3, holeD: 3.3, bar: "branch" });
   assert.ok(cases.length >= 35 && cases.filter(c => !(c.want as { error?: string }).error).length >= 25);
   const out = JSON.stringify(cases) + "\n";
-  if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(out, { level: 9 }));
-  assert.equal(gunzipSync(readFileSync(file)).toString(), out, "fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change");
+  // only Rust makes them now: its answers come in its own field order – the content is compared (numbers to 1e-9);
+  // the cases in LOOSE (as in the Rust file) only by Rust's own looser comparison, like `cargo test`
+  if (process.env.UPDATE_FIXTURES) { writeFileSync(file, gzipSync(out, { level: 9 })); return; }
+  const LOOSE = new Set<string>();
+  const pinned = JSON.parse(gunzipSync(readFileSync(file)).toString()) as typeof cases;
+  assert.equal(cases.length, pinned.length);
+  cases.forEach((c, i) => {
+    if (!LOOSE.has(c.name)) { near(c.want, pinned[i].want, c.name); return; }
+    assert.deepEqual(rust<{ diff: unknown }>("family_deco_check", { job: c.job, want: pinned[i].want }), { diff: null }, c.name);
+  });
 });

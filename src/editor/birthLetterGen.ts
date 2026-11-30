@@ -20,8 +20,8 @@ import { createImageShape } from "../raster/imageShape";
 import { getLayers } from "../laserLayers";
 import { t, currentLanguage } from "../i18n/i18n";
 import { offsetArea } from "../joints";
-import { layoutBirth, iconLines, fitLines, dividerLines, MOTIF_KINDS, type Box, type Line, type XY, type IconKind, type MotifKind, type Layout, type LayoutInput } from "../birthLetter";
-import { readInRust } from "../importers/importRust";
+import { iconLines, fitLines, dividerLines, MOTIF_KINDS, type Box, type Line, type XY, type IconKind, type MotifKind, type Layout, type LayoutInput } from "../birthLetter";
+import { noWindowCopy, readInRust } from "../importers/importRust";
 
 const KEY = "cnc_craft_birth";
 interface Opts {
@@ -140,8 +140,9 @@ async function build(o: Opts, pics: Pic[]): Promise<Built | null> {
     infos: infoSizes, images: pics.map(p => p.ratio), imageMax: 42,
     motifs: o.motifs.length ? o.motifCount : 0, motifSize: o.motifSize
   };
-  // in der App teilt Rust den Buchstaben auf (birthletter.rs), sonst birthLetter.ts
-  const layout = await readInRust<Layout>("birth_layout_check", { inp: input }, () => layoutBirth(input));
+  // den Buchstaben teilt nur noch Rust auf (birthletter.rs); null ist dort gewollt (kein Name, kein Datum, kein Trennstrich)
+  const layout = await readInRust<Layout>("birth_layout_check", { inp: input }, noWindowCopy("birth_layout_check"),
+    { usable: x => !!x && Array.isArray(x.warnings) && Array.isArray(x.infos) && Array.isArray(x.images) && Array.isArray(x.motifs) });
   const lines: Line[] = [];
   let nameArea: MultiPolygon = [];
   if (name && layout.name) {

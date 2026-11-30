@@ -14,15 +14,14 @@ import { traceTextWithFont, TracedText } from "./textTool";
 import { createFontPicker } from "./fontPicker";
 import { getLayers } from "../laserLayers";
 import { t } from "../i18n/i18n";
-import { readInRust } from "../importers/importRust";
+import { noWindowCopy, readInRust } from "../importers/importRust";
 import { bounds, union, type ScoreLine, type XY } from "../nameConnect";
 import { SCENE_KINDS, type SceneKind } from "../landscape";
 import { themeList, type Theme } from "../themes";
 import { themeSelectHtml, fillSelect, isTheme } from "./themePicker";
 import { selectionArea } from "./shapeBoxGen";
 import { packArea, sizedArea, unpackArea } from "../shapeBox";
-import { ornament, ORNAMENT_SHAPES, ORNAMENT_DECOS, ORNAMENT_TOPPERS, type OrnamentTopper, type OrnamentOptions, type OrnamentResult, type OrnamentText, type OrnamentShape,
-  type OrnamentHanger, type OrnamentInner, type OrnamentDeco } from "../ornament";
+import { ORNAMENT_SHAPES, ORNAMENT_DECOS, ORNAMENT_TOPPERS, type OrnamentTopper, type OrnamentOptions, type OrnamentResult, type OrnamentText, type OrnamentShape, type OrnamentHanger, type OrnamentInner, type OrnamentDeco } from "../ornament";
 
 const KEY = "cnc_craft_ornament";
 interface Opts extends OrnamentOptions { text: string; line2: string; font: string; bold: boolean; theme: Theme; custom?: number[][][] }
@@ -197,7 +196,7 @@ export function openOrnamentDialog(log: (s: string) => void, done: () => void) {
     const text = await traceName(o);
     if (my !== run) return; // inzwischen neu eingegeben
     // in der App rechnet Rust den Anhänger (ornament.rs), sonst ornament.ts; die Schrift liest das Fenster
-    const r = await readInRust<OrnamentResult>("ornament_check", { job: { o, text } }, () => ornament(o, text));
+    const r = await readInRust<OrnamentResult>("ornament_check", { job: { o, text } }, noWindowCopy("ornament_check")); // nur noch Rust (ornament.rs)
     if (my !== run) return;
     last = r;
     $<HTMLElement>("orn-svg").innerHTML = previewSvg(r);

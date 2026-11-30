@@ -12,8 +12,8 @@
  */
 import polygonClipping from "polygon-clipping";
 import type { MultiPolygon } from "polygon-clipping";
-import { bounds, union, unionMany, grow, inRegion, outlineLines, clipLines, type ScoreLine, type XY } from "./nameConnect.ts";
-import { capsule, roundRect, type OrnamentText } from "./ornament.ts";
+import { bounds, union, unionMany, grow, outlineLines, type ScoreLine, type XY } from "./nameConnect.ts";
+import { roundRect } from "./ornament.ts";
 
 export type TopperShape = "oval" | "circle" | "square" | "hexagon" | "heart";
 export const TOPPER_SHAPES: TopperShape[] = ["oval", "circle", "square", "hexagon", "heart"];
@@ -52,8 +52,6 @@ const circle = (cx: number, cy: number, r: number, n = 72): XY[] =>
   Array.from({ length: n }, (_, i) => [cx + r * Math.cos((i / n) * Math.PI * 2), cy + r * Math.sin((i / n) * Math.PI * 2)] as XY);
 const disk = (cx: number, cy: number, r: number, n = 48): MultiPolygon => poly(circle(cx, cy, r, n));
 const diff = (a: MultiPolygon, b: MultiPolygon): MultiPolygon => (a.length && b.length ? polygonClipping.difference(a, b) : a);
-const ringArea = (r: [number, number][]) => { let a = 0; for (let i = 0, j = r.length - 1; i < r.length; j = i++) a += r[j][0] * r[i][1] - r[i][0] * r[j][1]; return Math.abs(a / 2); };
-
 /** Fläche um d nach innen (Umgebung wachsen lassen und abziehen) */
 function inset(m: MultiPolygon, d: number): MultiPolygon {
   if (!(d > 0)) return m;
@@ -150,75 +148,4 @@ export function topperFrame(o: TopperOptions): TopperFrame {
   const ring = unionMany(parts);
   const ob = bounds(opening);
   return { ring, holes: union(holes), reach: inset(outer, ringW * 0.55), open: ob, lines, holeAt, holeR };
-}
-
-/** Linien (Einzellinien-Schrift) zu Stegen mit runden Enden verdicken */
-function strokes(lines: ScoreLine[], w: number): MultiPolygon {
-  const parts: MultiPolygon[] = [];
-  for (const l of lines) for (let i = 1; i < l.pts.length + (l.closed ? 1 : 0); i++) {
-    const a = l.pts[i - 1], b = l.pts[i % l.pts.length];
-    if (Math.hypot(b[0] - a[0], b[1] - a[1]) > 1e-6) parts.push(capsule(a, b, w));
-  }
-  return unionMany(parts);
-}
-
-/**
- * Ein Stecker: Rahmen + Zeichen (Schrift beliebig groß/gelegen – wird eingepasst).
- * Größe: so groß, dass das Zeichen gerade noch ganz in „reach“ liegt – dann berührt es den Ring und ragt dort ein
- * Stück hinein. Hängt so noch ein Teil lose (i: nur der Punkt berührt), wird es schrittweise größer, bis alles hält
- * (überstehende Teile werden am Ring abgeschnitten).
- */
-export function topper(f: TopperFrame, o: TopperOptions, text: OrnamentText): TopperResult {
-  const ringW = Math.max(1.5, Math.min(o.ring, o.h / 4)), ov = ringW * 0.45;
-  const lb = bounds(text.area);
-  for (const l of text.lines) for (const [x, y] of l.pts) { lb.x0 = Math.min(lb.x0, x); lb.x1 = Math.max(lb.x1, x); lb.y0 = Math.min(lb.y0, y); lb.y1 = Math.max(lb.y1, y); }
-  const mx = (f.open.x0 + f.open.x1) / 2, my = (f.open.y0 + f.open.y1) / 2, lx = (lb.x0 + lb.x1) / 2, ly = (lb.y0 + lb.y1) / 2;
-  const tf = (k: number) => ([x, y]: [number, number] | XY): XY => [mx + (x - lx) * k, my + (y - ly) * k];
-  const sw = Math.max(1.5, o.h * 0.045); // Strichbreite bei Einzellinien-Schrift
-
-  const build = (k: number) => {
-    let letter: MultiPolygon = [];
-    if (k > 0) {
-      letter = text.area.map(p => p.map(r => r.map(tf(k))));
-      if (text.lines.length) letter = union([letter, strokes(text.lines.map(l => ({ closed: l.closed, pts: l.pts.map(tf(k)) })), sw)]);
-      if (o.thicken > 0) letter = grow(letter, o.thicken, true);
-      // nicht über den Ring hinaus
-      letter = letter.length ? polygonClipping.intersection(letter, f.reach) : [];
-    }
-    let cut = diff(union([f.ring, letter]), f.holes);
-    let dropped = 0;
-    if (cut.length > 1) {
-      // lose Teile würden herausfallen – nur das größte bleibt
-      const big = cut.reduce((a, p) => (ringArea(p[0]) > ringArea(a[0]) ? p : a));
-      dropped = cut.length - 1;
-      cut = [big];
-    }
-    return { cut, dropped, letter };
-  };
-
-  let best = build(0);
-  if (lb.x1 > lb.x0 || lb.y1 > lb.y0) {
-    // höchstens: Umriss-Rechteck reicht oben/unten bzw. links/rechts um ov in den Ring
-    const ow = f.open.x1 - f.open.x0 + 2 * ov, oh = f.open.y1 - f.open.y0 + 2 * ov;
-    const kMax = Math.min(lb.y1 > lb.y0 ? oh / (lb.y1 - lb.y0) : Infinity, lb.x1 > lb.x0 ? ow / (lb.x1 - lb.x0) : Infinity);
-    // größtes k, bei dem alle Punkte (plus Fettung/halber Strich) in reach liegen
-    const pad = o.thicken + (text.lines.length ? sw / 2 : 0);
-    const pts: [number, number][] = [...text.area.flatMap(p => p.flat()), ...text.lines.flatMap(l => l.pts)] as [number, number][];
-    const step = Math.max(1, Math.floor(pts.length / 400)), sample = pts.filter((_, i) => i % step === 0);
-    const fits = (k: number) => sample.every(q => {
-      const [x, y] = tf(k)(q);
-      return pad ? [[0, 0], [pad, 0], [-pad, 0], [0, pad], [0, -pad]].every(([a, b]) => inRegion(f.reach, x + a, y + b)) : inRegion(f.reach, x, y);
-    });
-    let lo = 0, hi = kMax;
-    if (fits(hi)) lo = hi;
-    else for (let i = 0; i < 24; i++) { const m = (lo + hi) / 2; if (fits(m)) lo = m; else hi = m; }
-    best = build(lo * 1.02 || kMax);
-    for (let k = lo * 1.08; best.dropped && k < kMax; k *= 1.06) best = build(k);
-    if (best.dropped) { const r = build(kMax); if (r.dropped <= best.dropped) best = r; }
-  }
-  const { cut, dropped, letter } = best;
-  // doppelter Rand: Linie nur, wo kein Zeichen darüber liegt
-  const lines = f.lines.length ? clipLines(f.lines, diff(cut, grow(letter, 0.6)), 0.2) : [];
-  const b = bounds(cut);
-  return { cut, lines, pieces: cut.length, dropped, w: b.x1 - b.x0, h: b.y1 - b.y0 };
 }
