@@ -2938,6 +2938,7 @@
   "hm.errRelative": "Linia {n}: ruchy względne (G91) nie są obsługiwane.",
   "hm.errPlane": "Linia {n}: łuki tylko w płaszczyźnie XY (G17).",
   "hm.errArc": "Linia {n}: łuk z nieprawidłowym promieniem.",
+  "hm.errTooLong": "Linia {n}: ten ruch jest o wiele za długi dla mapy wysokości (za dużo odcinków – może błędna, ogromna współrzędna). Zadanie nie zostało uruchomione.",
   "pr.grblOnly": "Bazowanie działa tylko z GRBL/grblHAL.",
   "pr.alreadyTriggered": "Sonda już jest wyzwolona (lampka „Sonda/czujnik” czerwona) – sprawdź krokodylek/kabel i spróbuj ponownie.",
   "pr.failed": "[Bazowanie] Przerwano przy „{cmd}”: {e}",

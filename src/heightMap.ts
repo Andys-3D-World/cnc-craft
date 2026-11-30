@@ -88,6 +88,10 @@ export interface Compensated {
  * G-Code mit der Höhenkarte umrechnen. Wirft einen Fehler (übersetzter Text), wenn der Code nicht sicher
  * umgerechnet werden kann.
  */
+/** Grenzen beim Zerlegen: so viele Stücke für eine Bewegung, so viele Zeilen insgesamt – mehr ist kein sinnvoller Job
+ *  (z. B. eine riesige Koordinate) und würde das Fenster endlos rechnen lassen; der Start wird dann verweigert */
+export const HM_MAX_PIECES = 200_000, HM_MAX_LINES = 5_000_000;
+
 export function compensate(src: string[], m: HeightMap): Compensated {
   const seg = Math.min(5, Math.max(0.5, Math.min(m.dx, m.dy) / 3)); // Stücklänge
   const out: string[] = [];
@@ -159,6 +163,7 @@ export function compensate(src: string[], m: HeightMap): Compensated {
       if (motion === 2) { if (sweep >= -1e-9) sweep -= 2 * Math.PI; } // im Uhrzeigersinn
       else if (sweep <= 1e-9) sweep += 2 * Math.PI;
       const n = Math.max(4, Math.ceil((Math.abs(sweep) * rad) / Math.min(seg, 1)));
+      if (!(n <= HM_MAX_PIECES) || out.length + n > HM_MAX_LINES) fail("hm.errTooLong", li);
       for (let k = 1; k <= n; k++) {
         const u = k / n, an = a0 + sweep * u;
         const px = k === n ? tx : cx + rad * Math.cos(an), py = k === n ? ty : cy + rad * Math.sin(an);
@@ -169,6 +174,7 @@ export function compensate(src: string[], m: HeightMap): Compensated {
     } else {
       const len = Math.hypot(tx - x, ty - y);
       const n = Math.max(1, Math.ceil(len / seg));
+      if (!(n <= HM_MAX_PIECES) || out.length + n > HM_MAX_LINES) fail("hm.errTooLong", li);
       for (let k = 1; k <= n; k++) {
         const u = k / n;
         emit(1, x + (tx - x) * u, y + (ty - y) * u, z + (tz - z) * u, k === 1);

@@ -2938,6 +2938,7 @@
   "hm.errRelative": "Riga {n}: i movimenti relativi (G91) non sono supportati.",
   "hm.errPlane": "Riga {n}: archi solo nel piano XY (G17).",
   "hm.errArc": "Riga {n}: arco con raggio non valido.",
+  "hm.errTooLong": "Riga {n}: questo movimento è troppo lungo per la mappa delle altezze (troppi tratti – forse una coordinata enorme sbagliata). Lavoro non avviato.",
   "pr.grblOnly": "La tastatura funziona solo con GRBL/grblHAL.",
   "pr.alreadyTriggered": "La sonda è già attiva (spia «Sonda/sensore» rossa) – controlla pinza/cavo e riprova.",
   "pr.failed": "[Tastatura] Interrotta a «{cmd}»: {e}",

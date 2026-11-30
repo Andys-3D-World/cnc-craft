@@ -3113,6 +3113,7 @@
   "hm.errRelative": "Zeile {n}: relative Fahrten (G91) werden nicht unterstützt.",
   "hm.errPlane": "Zeile {n}: Bögen nur in der XY-Ebene (G17).",
   "hm.errArc": "Zeile {n}: Bogen mit ungültigem Radius.",
+  "hm.errTooLong": "Zeile {n}: Diese Bewegung ist für die Höhenkarte viel zu lang (zu viele Teilstücke – vielleicht eine falsche, riesige Koordinate). Job nicht gestartet.",
   "pr.grblOnly": "Antasten geht nur mit GRBL/grblHAL.",
   "pr.alreadyTriggered": "Der Taster ist schon ausgelöst (Lämpchen „Taster/WLS“ rot) – Klemme/Kabel prüfen, dann nochmal.",
   "pr.failed": "[Antasten] Abgebrochen bei „{cmd}“: {e}",

@@ -153,6 +153,11 @@ pub struct Compensated {
     pub outside: usize,
 }
 
+/// Grenzen beim Zerlegen (wie HM_MAX_PIECES/HM_MAX_LINES in heightMap.ts): mehr Stücke für eine Bewegung bzw. Zeilen
+/// insgesamt ist kein sinnvoller Job (z. B. eine riesige Koordinate) – ohne Grenze liefe die Schleife endlos
+pub const MAX_PIECES: f64 = 200_000.0;
+pub const MAX_LINES: usize = 5_000_000;
+
 /// compensate: Err((Übersetzungs-Schlüssel, Zeile 0-basiert)), wenn nicht sicher umzurechnen
 pub fn compensate(src: &[String], m: &HeightMap) -> Result<Compensated, (&'static str, usize)> {
     let seg = mn(5.0, mx(0.5, mn(m.dx, m.dy) / 3.0));
@@ -289,6 +294,9 @@ pub fn compensate(src: &[String], m: &HeightMap) -> Result<Compensated, (&'stati
                 sweep += 2.0 * PI;
             }
             let n = mx(4.0, ((sweep.abs() * rad) / mn(seg, 1.0)).ceil());
+            if !(n <= MAX_PIECES) || out.len() as f64 + n > MAX_LINES as f64 {
+                return Err(("hm.errTooLong", li));
+            }
             let mut k = 1.0;
             while k <= n {
                 let u = k / n;
@@ -303,6 +311,9 @@ pub fn compensate(src: &[String], m: &HeightMap) -> Result<Compensated, (&'stati
             let (px0, py0, pz0) = (x.unwrap(), y.unwrap(), z.unwrap());
             let len = hypot2(tx - px0, ty - py0);
             let n = mx(1.0, (len / seg).ceil());
+            if !(n <= MAX_PIECES) || out.len() as f64 + n > MAX_LINES as f64 {
+                return Err(("hm.errTooLong", li));
+            }
             let mut k = 1.0;
             while k <= n {
                 let u = k / n;

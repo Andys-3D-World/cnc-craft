@@ -2938,6 +2938,7 @@
   "hm.errRelative": "Ligne {n} : les déplacements relatifs (G91) ne sont pas pris en charge.",
   "hm.errPlane": "Ligne {n} : arcs uniquement dans le plan XY (G17).",
   "hm.errArc": "Ligne {n} : arc avec un rayon invalide.",
+  "hm.errTooLong": "Ligne {n} : ce déplacement est bien trop long pour la carte des hauteurs (trop de segments – peut-être une coordonnée énorme erronée). Travail non démarré.",
   "pr.grblOnly": "Le palpage ne fonctionne qu’avec GRBL/grblHAL.",
   "pr.alreadyTriggered": "La sonde est déjà déclenchée (voyant « Sonde/capteur » rouge) – vérifier pince/câble puis recommencer.",
   "pr.failed": "[Palpage] Interrompu à « {cmd} » : {e}",

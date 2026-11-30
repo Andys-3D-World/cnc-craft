@@ -2938,6 +2938,7 @@
   "hm.errRelative": "Regel {n}: relatieve bewegingen (G91) worden niet ondersteund.",
   "hm.errPlane": "Regel {n}: bogen alleen in het XY-vlak (G17).",
   "hm.errArc": "Regel {n}: boog met ongeldige straal.",
+  "hm.errTooLong": "Regel {n}: deze beweging is veel te lang voor de hoogtekaart (te veel stukken – misschien een verkeerde, enorme coördinaat). Taak niet gestart.",
   "pr.grblOnly": "Tasten werkt alleen met GRBL/grblHAL.",
   "pr.alreadyTriggered": "De taster is al geschakeld (lampje „Taster/sensor” rood) – klem/kabel controleren en opnieuw.",
   "pr.failed": "[Tasten] Afgebroken bij „{cmd}”: {e}",

@@ -2938,6 +2938,7 @@
   "hm.errRelative": "Línea {n}: los movimientos relativos (G91) no son compatibles.",
   "hm.errPlane": "Línea {n}: arcos solo en el plano XY (G17).",
   "hm.errArc": "Línea {n}: arco con radio no válido.",
+  "hm.errTooLong": "Línea {n}: este movimiento es demasiado largo para el mapa de alturas (demasiados tramos; quizá una coordenada enorme errónea). Trabajo no iniciado.",
   "pr.grblOnly": "El palpado solo funciona con GRBL/grblHAL.",
   "pr.alreadyTriggered": "La sonda ya está activada (luz «Sonda/sensor» roja) – revisa pinza/cable y vuelve a intentarlo.",
   "pr.failed": "[Palpado] Cancelado en «{cmd}»: {e}",

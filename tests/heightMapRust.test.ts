@@ -112,6 +112,10 @@ const PROGRAMS: [string, string[]][] = [
   ["long line", ["G0 X0 Y0 Z0", "G1 X120 Y95 Z-3 F500", "G1 X0 Y0 Z0"]],
   // nur Eilgänge (ein Stück): ein G1 nach X1e23 teilt das TypeScript in unendlich viele Stücke (Fenster hängt)
   ["huge and endless numbers", ["G0 X0 Y0 Z1", "G0 X99999999999999999999999 Y5", "G0 X1 Y1", "G0 X" + "9".repeat(400) + " Y2", "G1 X" + "9".repeat(400) + " Y3 F100", "G28", "G0 X1 Y1 Z1", "G1 X2 F" + "9".repeat(30)]],
+  // a move into a huge coordinate would make endless pieces (the window hung at job start): refused instead
+  ["huge line refused", ["G0 X0 Y0 Z1", "G1 Z-1 F100", "G1 X99999999999999999999999 Y5"]],
+  ["huge arc refused", ["G0 X0 Y0 Z1", "G1 Z-1 F100", "G2 X0 Y0 I99999999999 J0"]],
+  ["long but allowed", ["G0 X0 Y0 Z1", "G1 Z-1 F100", "G1 X20000 Y0", "G1 X0 Y0"]],
   ["inch refused", ["G0 X0 Y0 Z1", "G20", "G1 X1"]],
   ["inch in a comment is fine", ["G0 X0 Y0 Z1", "(G20)", "G1 X1 F100"]],
   ["offset G92 refused", ["G0 X0 Y0 Z1", "G92 X0 Y0"]],
@@ -153,7 +157,7 @@ test("height map: pinned result for Rust (heightmap-cases.json.gz)", () => {
     for (const mk of maps) cases.push({ name: `${name} on ${mk}`, job: { lines, map: MAPS[mk] }, want: run(lines, MAPS[mk]) });
   }
   const errors = new Set(cases.map(c => (c.want as any).error).filter(Boolean));
-  for (const k of ["hm.errInch", "hm.errOffset", "hm.errProbe", "hm.errCycle", "hm.errRotary", "hm.errRelative", "hm.errPlane", "hm.errArc"]) assert.ok(errors.has(k), "no case for " + k);
+  for (const k of ["hm.errInch", "hm.errOffset", "hm.errProbe", "hm.errCycle", "hm.errRotary", "hm.errRelative", "hm.errPlane", "hm.errArc", "hm.errTooLong"]) assert.ok(errors.has(k), "no case for " + k);
   assert.ok(cases.length >= 100, "cases: " + cases.length);
   const out = JSON.stringify(cases) + "\n";
   if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(out, { level: 9 }));

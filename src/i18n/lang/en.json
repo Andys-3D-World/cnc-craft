@@ -3113,6 +3113,7 @@
   "hm.errRelative": "Line {n}: relative moves (G91) are not supported.",
   "hm.errPlane": "Line {n}: arcs only in the XY plane (G17).",
   "hm.errArc": "Line {n}: arc with an invalid radius.",
+  "hm.errTooLong": "Line {n}: this move is far too long for the height map (too many pieces – perhaps a wrong, huge coordinate). Job not started.",
   "pr.grblOnly": "Probing only works with GRBL/grblHAL.",
   "pr.alreadyTriggered": "The probe is already triggered (“Probe/TLS” light red) – check clip/cable, then try again.",
   "pr.failed": "[Probe] Aborted at “{cmd}”: {e}",
