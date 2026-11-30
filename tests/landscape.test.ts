@@ -1,8 +1,8 @@
 // Tests für die Landschaft (Hügel, Tannen, Häuschen) – laufen mit `npm test`
-import "./rustGen.ts"; // loads the WebAssembly (area building blocks are only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { scene, SCENE_KINDS, type SceneOptions } from "../src/landscape.ts";
+import { SCENE_KINDS, type SceneOptions } from "../src/landscape.ts";
+import { scene } from "./rustGen.ts";
 import { bounds, inRegion } from "../src/nameConnect.ts";
 
 const base: SceneOptions = { x0: -40, x1: 40, bottom: -30, base: -15, hill: 4, item: 14, kind: "village", seed: 3 };

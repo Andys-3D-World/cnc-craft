@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import { THEMES, THEME_SETS, themeList, themeSky } from "../src/themes.ts";
 import { ORNAMENT_SHAPES, ORNAMENT_DECOS, ORNAMENT_TOPPERS } from "../src/ornament.ts";
 import { ornament } from "./rustGen.ts";
-import { SCENE_KINDS, scene } from "../src/landscape.ts";
+import { SCENE_KINDS } from "../src/landscape.ts";
+import { scene } from "./rustGen.ts";
 import { BOX_SHAPES } from "../src/shadowBox.ts";
 import { shadowBox } from "./rustGen.ts";
 

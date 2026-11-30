@@ -1,4 +1,4 @@
-// Shape boxes: TypeScript (src/shapeBox.ts) and Rust (src-tauri/src/shapebox.rs) must give the same boxes – every
+// Shape boxes: Rust (src-tauri/src/shapebox.rs) must give the pinned boxes (made with the former TypeScript copy) – every
 // outline of the shape list, and for flex and segment walls the bottom, ring and lid plates with their slots, the flex
 // strip with its living hinge, puzzle lock and tabs, the straight wall pieces, the wall info, sizes, dropped parts and
 // every error (no shape, too small, too low, router with flex, tool too thick, too narrow, too tight).
@@ -23,7 +23,7 @@ test("shape boxes: pinned result for Rust (shapebox-cases.json.gz)", () => {
 
   const boxes: { name: string; kind?: string; points?: number; w?: number; d?: number; job: { o: ShapeBoxOptions }; want: unknown }[] = [];
   const add = (name: string, o: ShapeBoxOptions, from?: { kind: ShapeKind; points?: number; w: number; d: number }) => {
-    boxes.push({ name, ...(from ? { kind: from.kind, points: from.points ?? 5, w: from.w, d: from.d } : {}), job: { o }, want: JSON.parse(JSON.stringify(shapeBox(o))) });
+    boxes.push({ name, ...(from ? { kind: from.kind, points: from.points ?? 5, w: from.w, d: from.d } : {}), job: { o }, want: null });
   };
   const of = (kind: ShapeKind, w: number, d = 0, points = 5) => ({ area: sizedArea(shapeOutline(kind, points), w, d), from: { kind, points, w, d } });
   const box = (name: string, kind: ShapeKind, wall: "flex" | "segments", more: Partial<ShapeBoxOptions> = {}, w = 85, d = 0, points = 5) => {
@@ -73,6 +73,7 @@ test("shape boxes: pinned result for Rust (shapebox-cases.json.gz)", () => {
   add("two parts small extra", { ...base, wall: "segments", area: [...sizedArea(shapeOutline("hexagon"), 90), ...sizedArea(shapeOutline("circle"), 16).map(p => p.map(q => q.map(([x, y]) => [x + 100, y] as [number, number])))] });
   add("letter L", { ...base, wall: "segments", area: [[[[0, 0], [60, 0], [60, 25], [25, 25], [25, 100], [0, 100], [0, 0]]]] });
   add("odd numbers", { h: 37.3, t: 2.7, kerf: 0.13, finger: 8.8, lid: true, rim: 2.2, bend: 11.5, tool: 0, wall: "flex", area: sizedArea(shapeOutline("heart"), 93.3, 77.7) });
+  for (const b of boxes) b.want = JSON.parse(JSON.stringify(shapeBox(b.job.o)));
   assert.ok(boxes.length >= 30 && boxes.filter(b => !(b.want as { error: string }).error).length >= 20);
   const out = JSON.stringify({ outlines, boxes }) + "\n";
   // only Rust makes them now: its answers come in its own field order – the content is compared (numbers to 1e-9);
@@ -82,8 +83,13 @@ test("shape boxes: pinned result for Rust (shapebox-cases.json.gz)", () => {
   const got = JSON.parse(out), pinned = JSON.parse(gunzipSync(readFileSync(file)).toString());
   near(got.outlines, pinned.outlines, "outlines");
   assert.equal(got.boxes.length, pinned.boxes.length);
-  got.boxes.forEach((b: { name: string; job: unknown; want: unknown }, i: number) => {
-    if (!LOOSE.has(b.name)) { near(b.want, pinned.boxes[i].want, b.name); return; }
-    assert.deepEqual(rust<{ diff: unknown }>("shape_box_check", { job: b.job, want: pinned.boxes[i].want }), { diff: null }, b.name);
+  // the boxes are made from the pinned input: the outlines (sin/cos in WebAssembly) may differ in the last digit, and a
+  // flex strip would carry that on; the outlines themselves are compared above
+  got.boxes.forEach((b: { name: string; job: { o: ShapeBoxOptions } }, i: number) => {
+    const p = pinned.boxes[i];
+    assert.equal(b.name, p.name);
+    near(b.job.o.area, p.job.o.area, `${b.name} input`);
+    if (!LOOSE.has(b.name)) { near(JSON.parse(JSON.stringify(shapeBox(p.job.o))), p.want, b.name); return; }
+    assert.deepEqual(rust<{ diff: unknown }>("shape_box_check", { job: p.job, want: p.want }), { diff: null }, b.name);
   });
 });

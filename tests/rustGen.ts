@@ -203,3 +203,21 @@ export const holeGap = (cells: CandyCell[], at: [number, number] | undefined, r:
 export const foldAngle = (floor: number, band: number, panel: number) => candy<{ a: number | null }>("foldAngle", { floor, band, panel }).a;
 export const foldProfile = (floor: number, band: number, panel: number, angle: number) => candy<[number, number][]>("foldProfile", { floor, band, panel, angle });
 export const tentGap = (profile: [number, number][], thickness: number, pts: [number, number][]) => candy<number>("tentGap", { profile, thickness, pts });
+
+// ---- season shapes and landscapes (seasonshapes.rs, landscape.rs) and ornament helpers (ornament.rs) ----
+import type { SceneOptions } from "../src/landscape.ts";
+import type { SeasonShape, SeasonMotif, SeasonTopper, Item } from "../src/seasonShapes.ts";
+import type { MultiPolygon } from "polygon-clipping";
+const season = <T>(fn: string, a: object): T => {
+  const r = rust<any>("season_parts", { fn, ...a });
+  if (r && typeof r === "object" && !Array.isArray(r) && typeof r.err === "string") throw new Error(r.err);
+  return r as T;
+};
+export const scene = (o: SceneOptions) => season<{ area: MultiPolygon; lights: MultiPolygon }>("scene", { o });
+/** the first n random numbers of the landscape's generator with this seed */
+export const rngFirst = (seed: number, n = 5) => season<number[]>("rng", { seed, n });
+export const seasonOutline = (kind: SeasonShape) => season<MultiPolygon>("outline", { kind });
+export const seasonMotif = (kind: SeasonMotif) => season<MultiPolygon>("motif", { kind });
+export const seasonTopper = (kind: SeasonTopper, top: number, S: number) => season<MultiPolygon>("topper", { kind, top, S });
+export const seasonItem = (kind: string, x: number, y: number, h: number) => season<Item>("item", { kind, x, y, h });
+export const smoothHalf = (right: [number, number, boolean?][], seg = 10) => season<[number, number][]>("smoothHalf", { right, seg });

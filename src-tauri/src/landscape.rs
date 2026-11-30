@@ -291,6 +291,16 @@ pub fn parts(a: &serde_json::Value) -> Result<serde_json::Value, String> {
                 _ => jack_lantern(x, y, h),
             })
         }
+        // glatte Hälfte einer spiegelgleichen Form: right = [[x, y, Ecke?] …]
+        "smoothHalf" => {
+            let right: Vec<crate::seasonshapes::Ctrl> = a["right"]
+                .as_array()
+                .ok_or("right: no list")?
+                .iter()
+                .map(|c| (c[0].as_f64().unwrap_or(f64::NAN), c[1].as_f64().unwrap_or(f64::NAN), c[2].as_bool().unwrap_or(false)))
+                .collect();
+            json!(crate::seasonshapes::smooth_half(&right, a["seg"].as_u64().unwrap_or(10).min(1000) as usize))
+        }
         "rng" => {
             let mut r = Rng::new(f("seed")?);
             let n = a["n"].as_u64().unwrap_or(5).min(100_000) as usize;
