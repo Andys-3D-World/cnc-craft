@@ -1283,7 +1283,10 @@ fn plotter_generate(job: plotter::Job) -> Result<plotter::Output, String> {
 async fn plotter_send(app: AppHandle, port: String, baud: u32, flow: String, text: String) -> Result<(), String> {
     plotsend::check_hpgl(&text)?;
     let flow = plotsend::Flow::parse(&flow)?;
-    if !(1200..=921_600).contains(&baud) {
+    let usb = plotsend::is_usb_id(&port);
+    // a USB printer has no baud rate and USB itself makes us wait (no XON/XOFF, no CTS)
+    let flow = if usb { plotsend::Flow::None } else { flow };
+    if !usb && !(1200..=921_600).contains(&baud) {
         return Err(format!("baud rate {baud}"));
     }
     let used = MACHINES.lock().map(|g| g.iter().any(|s| s.target == port && s.conn.is_alive())).unwrap_or(false);
@@ -1293,7 +1296,13 @@ async fn plotter_send(app: AppHandle, port: String, baud: u32, flow: String, tex
     plotsend::begin(&port)?;
     let mut dev = match tauri::async_runtime::spawn_blocking({
         let port = port.clone();
-        move || plotsend::SerialPlot::open(&port, baud)
+        move || -> Result<Box<dyn plotsend::PlotPort + Send>, String> {
+            if usb {
+                Ok(Box::new(plotsend::UsbPlot::open(&port, plotsend::stop_flag())?))
+            } else {
+                Ok(Box::new(plotsend::SerialPlot::open(&port, baud)?))
+            }
+        }
     })
     .await
     {
@@ -1313,7 +1322,7 @@ async fn plotter_send(app: AppHandle, port: String, baud: u32, flow: String, tex
                 let _ = app2.emit("plotter-send", serde_json::json!({ "sent": p.sent, "total": p.total, "waiting": p.waiting }));
             }
         };
-        let r = plotsend::send(&mut dev, &text, flow, plotsend::stop_flag(), std::time::Duration::from_millis(10), &mut report);
+        let r = plotsend::send(&mut *dev, &text, flow, plotsend::stop_flag(), std::time::Duration::from_millis(10), &mut report);
         drop(dev);
         plotsend::end();
         let msg = match r {
@@ -1324,6 +1333,12 @@ async fn plotter_send(app: AppHandle, port: String, baud: u32, flow: String, tex
         let _ = app.emit("plotter-send", msg);
     });
     Ok(())
+}
+
+/// Plotters that show up as a USB printer (no serial port, e.g. the VEVOR cutter); ids "usb:VVVV:PPPP:bus-address"
+#[tauri::command(async)]
+fn plotter_usb_list() -> Vec<plotsend::UsbPrinter> {
+    plotsend::usb_printers()
 }
 
 /// Stop sending to the plotter (after the current piece, then `PU;`)
@@ -2567,6 +2582,7 @@ pub fn run() {
             plotter_generate,
             plotter_send,
             plotter_send_stop,
+            plotter_usb_list,
             import_plt,
             import_dxf,
             import_svg,

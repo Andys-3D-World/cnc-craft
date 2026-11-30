@@ -26,6 +26,8 @@ export interface PlotterSettings {
   mirror: boolean;
   swapXy: boolean;
   toOrigin: boolean;
+  /** cutting plotter + HPGL (roll cutter): lay the drawing on the foil as on the screen (plotter.rs `turn`) */
+  turn: boolean;
   penMode: "z" | "cmd";
   zUp: number;
   zDown: number;
@@ -39,7 +41,7 @@ export const PLOTTER_DEFAULTS: PlotterSettings = {
   kind: "cut", format: "hpgl", speed: 0, travelSpeed: 0,
   // typical for a 45° drag knife; many holders say the value. 0 when the plotter does it itself
   knifeOffset: 0.25, overcut: 1, swivelAngle: 30,
-  innerFirst: true, optimize: true, join: true, mirror: false, swapXy: false, toOrigin: true,
+  innerFirst: true, optimize: true, join: true, mirror: false, swapXy: false, toOrigin: true, turn: true,
   penMode: "z", zUp: 5, zDown: 0, zFeed: 300, upCmd: "", downCmd: "", dwell: 0
 };
 

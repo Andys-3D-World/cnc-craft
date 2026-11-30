@@ -40,6 +40,8 @@ export interface MachineProfile {
   board?: string;         // K40: Board-Typ für die Geschwindigkeits-Codes (M2, M3, B2 …)
   notes?: string[];       // Übersetzungs-Schlüssel
   src?: string;           // Quelle der Maße
+  /** plotter only: what the plotter section is set to when this profile is chosen (cutter = HPGL, pen plotter = G-code) */
+  plotter?: { kind: "cut" | "pen"; format: "hpgl" | "gcode" };
 }
 
 export interface Brand { id: string; name?: string; nameKey?: string; icon: string }
@@ -60,6 +62,9 @@ export const BRANDS: Brand[] = [
   { id: "china", nameKey: "mw.brand.china", icon: "🛠️" },
   { id: "proxxon", nameKey: "mw.brand.proxxon", icon: "🛠️" },
   { id: "estlcam", nameKey: "mw.brand.estlcam", icon: "🔁" },
+  { id: "vevor", name: "VEVOR", icon: "✂️" },
+  { id: "uscutter", name: "USCutter", icon: "✂️" },
+  { id: "graphtec", name: "Graphtec", icon: "✂️" },
   // (Plasma: bisher nur „Eigene“ – fertige Tische mit offenem Protokoll kommen dazu, sobald es welche gibt)
 ];
 
@@ -71,7 +76,12 @@ const MA = { baud: 115200, sMax: 255, dynamic: false, origin: "bottom-left" as O
 // K40 Original-Board: Nullpunkt oben links, Leistung am Poti (S wird nicht benutzt)
 const K = { baud: 115200, sMax: 1000, dynamic: false, origin: "top-left" as Origin };
 const M = { baud: 115200, sMax: 1000, dynamic: false, origin: "bottom-left" as Origin };
+// cutting plotter: HPGL file, sent over USB (serial or USB printer) – plotter.rs / plotsend.rs
+const CUT = { kind: "cut" as const, format: "hpgl" as const };
 
+const SRC_VEVOR = "https://eur.vevor.com/vinyl-cutter-c_11151/";
+const SRC_MH = "https://www.uscutter.com/14-inch-MH-Craft-Vinyl-Cutter";
+const SRC_CE7000 = "https://cdn.shopify.com/s/files/1/2636/4748/files/CE7000-SpecSheet.pdf";
 const SRC_XTOOL_D1 = "https://www.atomm.com/blog/2535-what-is-xtool-d1";
 const SRC_XTOOL_F1 = "https://forum.lightburnsoftware.com/t/xtool-f1-usb-connection-waiting-for-connection-port-8780-refused-detailed-diagnostics-included/189713";
 const SRC_XTOOL_S1 = "https://uk.xtool.com/products/xtool-s1-laser-cutter";
@@ -86,8 +96,8 @@ export const PROFILES: MachineProfile[] = [
   { id: "custom-plasma", brand: "custom", modelKey: "mw.m.customPlasma", kind: "plasma", w: 1250, h: 1250, z: 80, ...M, support: "ok", grbl: true, notes: ["mw.note.plasma", "mw.note.custom"] },
   // Plotter (plotter.rs): cutting plotter = HPGL file (.plt), sent over USB (plotsend.rs) or with the plotter's own program; pen plotter = G-code (GRBL).
   // NOT tried on a real plotter yet
-  { id: "custom-cutter", brand: "custom", modelKey: "mw.m.customCutter", kind: "plotter", w: 600, h: 1000, ...M, baud: 9600, support: "check", grbl: false, notes: ["mw.note.cutter", "mw.note.custom"] },
-  { id: "custom-penplotter", brand: "custom", modelKey: "mw.m.customPenPlotter", kind: "plotter", w: 300, h: 200, z: 10, ...M, support: "check", grbl: true, notes: ["mw.note.penPlotter", "mw.note.custom"] },
+  { id: "custom-cutter", brand: "custom", modelKey: "mw.m.customCutter", kind: "plotter", w: 600, h: 1000, ...M, baud: 9600, support: "check", grbl: false, notes: ["mw.note.cutter", "mw.note.custom"], plotter: CUT },
+  { id: "custom-penplotter", brand: "custom", modelKey: "mw.m.customPenPlotter", kind: "plotter", w: 300, h: 200, z: 10, ...M, support: "check", grbl: true, notes: ["mw.note.penPlotter", "mw.note.custom"], plotter: { kind: "pen", format: "gcode" } },
   { id: "custom-lathe", brand: "custom", modelKey: "mw.m.customLathe", kind: "lathe", w: 300, h: 100, ...M, sMax: 3000, support: "ok", grbl: true, notes: ["mw.note.lathe", "mw.note.custom"] },
   { id: "mks-dlc32", brand: "custom", modelKey: "mw.m.dlc32", kind: "laser", w: 400, h: 400, ...L, support: "ok", grbl: true, notes: ["mw.note.dlc32", "mw.note.custom"] },
   // BTT Rodent (router board, FluidNC): settings live in config.yaml, so CNC Craft writes no $$ values (grbl: false).
@@ -103,6 +113,30 @@ export const PROFILES: MachineProfile[] = [
     notes: ["mw.note.bb4x", "mw.note.custom"], src: "https://github.com/OpenBuilds/OpenBuilds-CONTROL" },
   { id: "sienci-slb", brand: "custom", modelKey: "mw.m.slb", kind: "mill", w: 300, h: 300, z: 50, ...M, support: "check", grbl: true,
     notes: ["mw.note.slb", "mw.note.custom"], src: "https://resources.sienci.com/view/slb-manual/" },
+
+  // ---------------- Cutting plotters (HPGL) ----------------
+  // w = largest cutting width the maker states (smaller than the foil width the model is named after), h = length of the
+  // drawing area: roll media, no maker value -> 1000 mm like "own cutting plotter". Baud 9600 = only a start value (the
+  // makers state none; it is set on the plotter's display; a USB printer connection needs none). NOT tried except one
+  // VEVOR of unknown size (Andreas: shows up as USB printer 0483:5750, cuts our HPGL) -> "check".
+  { id: "vevor-14", brand: "vevor", model: "14\" / 375 mm (KI-375A)", kind: "plotter", w: 285, h: 1000, ...M, baud: 9600, support: "check", grbl: false,
+    notes: ["mw.note.vevorCut", "mw.note.cutter"], plotter: CUT, src: SRC_VEVOR + "vevor-14in-vinyl-cutter-machine-vinyl-plotter-lcd-display-with-signcut-software-p_010287667313" },
+  { id: "vevor-28", brand: "vevor", model: "28\" / 720 mm", kind: "plotter", w: 630, h: 1000, ...M, baud: 9600, support: "check", grbl: false,
+    notes: ["mw.note.vevorCut", "mw.note.cutter"], plotter: CUT, src: SRC_VEVOR + "vevor-28in-vinyl-cutter-machine-floor-stand-vinly-plotter-tool-kit-signmaster-p_010711768432" },
+  { id: "vevor-34", brand: "vevor", model: "34\" / 870 mm", kind: "plotter", w: 780, h: 1000, ...M, baud: 9600, support: "check", grbl: false,
+    notes: ["mw.note.vevorCut", "mw.note.cutter"], plotter: CUT, src: SRC_VEVOR + "vevor-34in-vinyl-cutter-machine-floor-stand-vinly-plotter-tool-kit-signmaster-p_010849694283" },
+  { id: "vevor-53", brand: "vevor", model: "53\" / 1350 mm", kind: "plotter", w: 1260, h: 1000, ...M, baud: 9600, support: "check", grbl: false,
+    notes: ["mw.note.vevorCut", "mw.note.cutter"], plotter: CUT,
+    src: "https://www.vevor.ca/vinyl-cutter-c_11151/vinyl-cutter-plotter-53-with-3-blades-and-signmaster-software-for-sign-making-p_010154197541" },
+  // USCutter MH: cut widths 10/24/31/50 in, max length 96 in, USB + RS-232 (USCutter page); HPGL not stated by USCutter
+  { id: "uscutter-mh14", brand: "uscutter", model: "MH 14\"", kind: "plotter", w: 254, h: 1000, ...M, baud: 9600, support: "check", grbl: false, notes: ["mw.note.uscutterMh", "mw.note.cutter"], plotter: CUT, src: SRC_MH },
+  { id: "uscutter-mh721", brand: "uscutter", model: "MH 721 (28\")", kind: "plotter", w: 610, h: 1000, ...M, baud: 9600, support: "check", grbl: false, notes: ["mw.note.uscutterMh", "mw.note.cutter"], plotter: CUT, src: SRC_MH },
+  { id: "uscutter-mh871", brand: "uscutter", model: "MH 871 (34\")", kind: "plotter", w: 787, h: 1000, ...M, baud: 9600, support: "check", grbl: false, notes: ["mw.note.uscutterMh", "mw.note.cutter"], plotter: CUT, src: SRC_MH },
+  { id: "uscutter-mh1351", brand: "uscutter", model: "MH 1351 (53\")", kind: "plotter", w: 1270, h: 1000, ...M, baud: 9600, support: "check", grbl: false, notes: ["mw.note.uscutterMh", "mw.note.cutter"], plotter: CUT, src: SRC_MH },
+  // Graphtec CE7000: HP-GL besides GP-GL (spec sheet), USB 2.0 + Ethernet, no RS-232; cut widths 15/24/50 in
+  { id: "graphtec-ce7000-40", brand: "graphtec", model: "CE7000-40", kind: "plotter", w: 381, h: 1000, ...M, baud: 9600, support: "check", grbl: false, notes: ["mw.note.graphtec", "mw.note.cutter"], plotter: CUT, src: SRC_CE7000 },
+  { id: "graphtec-ce7000-60", brand: "graphtec", model: "CE7000-60", kind: "plotter", w: 610, h: 1000, ...M, baud: 9600, support: "check", grbl: false, notes: ["mw.note.graphtec", "mw.note.cutter"], plotter: CUT, src: SRC_CE7000 },
+  { id: "graphtec-ce7000-130", brand: "graphtec", model: "CE7000-130", kind: "plotter", w: 1270, h: 1000, ...M, baud: 9600, support: "check", grbl: false, notes: ["mw.note.graphtec", "mw.note.cutter"], plotter: CUT, src: SRC_CE7000 },
 
   // ---------------- xTool ----------------
   { id: "xtool-d1", brand: "xtool", model: "D1 (5 W / 10 W)", kind: "laser", w: 432, h: 406, ...L, support: "check", grbl: false, notes: ["mw.note.xtoolUsb"], src: SRC_XTOOL_D1 },

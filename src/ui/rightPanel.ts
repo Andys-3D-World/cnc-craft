@@ -58,11 +58,11 @@ export function renderRightPanel(container: HTMLElement) {
         <div id="job-progress-bar" style="height: 100%; width: 0%; transition: width 0.2s;"></div>
       </div>
       <div class="job-bar-btns">
-        <button id="btn-to-machine" class="btn-primary job-main" ${tip("rp.toMachineTip")}>🚀 ${T("rp.toMachine")}</button>
-        <button id="btn-job-start" class="btn-secondary">▶ ${T("rp.start")}</button>
-        <button id="btn-job-pause" class="btn-secondary job-icon" ${tip("m.pauseTip")}>⏸</button>
+        <button id="btn-to-machine" class="btn-primary job-main not-cut" ${tip("rp.toMachineTip")}>🚀 ${T("rp.toMachine")}</button>
+        <button id="btn-job-start" class="btn-secondary not-cut">▶ ${T("rp.start")}</button>
+        <button id="btn-job-pause" class="btn-secondary job-icon not-cut" ${tip("m.pauseTip")}>⏸</button>
         <button id="btn-job-stop" class="btn-secondary job-stop" ${tip("rp.stopTip")}>⏹ ${T("rp.stop")}</button>
-        <button id="btn-job-resume" class="btn-secondary job-icon not-lathe" ${tip("res.btnTip")}>⏭</button>
+        <button id="btn-job-resume" class="btn-secondary job-icon not-lathe not-cut" ${tip("res.btnTip")}>⏭</button>
       </div>
     </div>
     <div class="rp-tabs">
@@ -193,7 +193,7 @@ export function renderRightPanel(container: HTMLElement) {
       <!-- ================= REITER: FRÄSEN ================= -->
       <div id="rp-cam" class="rp-page">
         ${plotterSettingsHtml()}
-        <div class="menu-section-unified">
+        <div class="menu-section-unified not-cut">
           <h3 class="menu-trigger">${T("rp.gcode")}</h3>
           <div class="menu-body" style="display: flex; flex-direction: column; gap: 6px;">
             <button id="btn-simulate" class="btn-secondary" ${tip("rp.simulateTip")}>🎬 ${T("rp.simulate")}</button>
@@ -233,7 +233,7 @@ export function renderRightPanel(container: HTMLElement) {
           </div>
         </div>
 
-        <div class="menu-section-unified">
+        <div class="menu-section-unified not-cut">
           <h3 class="menu-trigger">${T("rp.origin")}</h3>
           <div class="menu-body">
             <div class="rp-grid2 rp-box" style="font-size: 0.78rem;">
@@ -394,7 +394,7 @@ export function renderRightPanel(container: HTMLElement) {
         <div id="console-log">
           <p class="system-msg">${t("rp.ready")}</p>
         </div>
-        <div class="rp-console-input">
+        <div class="rp-console-input not-cut">
           <input type="text" id="cmd-input" ${ph("rp.cmdPh")}>
           <button id="send-cmd-btn" class="btn-primary">${T("rp.send")}</button>
         </div>

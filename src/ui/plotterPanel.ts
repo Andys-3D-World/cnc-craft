@@ -18,9 +18,10 @@ import {
   PLOTTER_CHANGED, type PlotterOutput, type PlotterSettings
 } from "../plotterJob";
 import { SEND_BAUDS, sendBlock } from "../plotterCore";
-import { sendSettings, setSendSettings, sendState, startSend, stopSend, initPlotterSend, PLOTTER_SEND_EVENT } from "../plotterSend";
+import { sendSettings, setSendSettings, sendState, startSend, stopSend, initPlotterSend, PLOTTER_SEND_EVENT, listUsbPlotters, isUsbPort } from "../plotterSend";
 import { listPorts } from "../machine";
 import { askChoice } from "./unsavedDialog";
+import { PROFILES } from "../machines/profiles";
 
 const K = MM_TO_PIXEL;
 const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
@@ -61,6 +62,7 @@ export function plotterSettingsHtml(): string {
           ${row("plt.knifeOffset", num("plt-knife", "0.05", "0", "5"), "plt.knifeOffsetTip")}
           ${row("plt.overcut", num("plt-overcut", "0.5", "0", "20"), "plt.overcutTip")}
           ${row("plt.swivel", num("plt-swivel", "5", "0", "180", "none"), "plt.swivelTip")}
+          ${check("plt-turn", "plt.turn", "plt.turnTip")}
         </div>
         ${check("plt-inner", "plt.innerFirst", "plt.innerFirstTip")}
         ${check("plt-optimize", "cam.optOrder", "cam.optOrderTip")}
@@ -68,6 +70,7 @@ export function plotterSettingsHtml(): string {
         ${check("plt-mirror", "plt.mirror", "plt.mirrorTip")}
         ${check("plt-swap", "plt.swap", "plt.swapTip")}
         ${check("plt-origin", "plt.origin", "plt.originTip")}
+        ${check("plt-onlysel", "plt.onlySel", "plt.onlySelTip")}
         <div class="plt-gcode">
           ${row("plt.travel", num("plt-travel", "1", "0", "2000"), "plt.travelTip")}
           ${row("plt.penMode", `<select id="plt-penmode" class="prop-input" style="width: 150px;"><option value="z">${T("plt.penMode.z")}</option><option value="cmd">${T("plt.penMode.cmd")}</option></select>`, "plt.penModeTip")}
@@ -113,7 +116,7 @@ function fill() {
   set("plt-kind", s.kind); set("plt-format", s.format); set("plt-speed", s.speed);
   set("plt-knife", s.knifeOffset); set("plt-overcut", s.overcut); set("plt-swivel", s.swivelAngle);
   box("plt-inner", s.innerFirst); box("plt-optimize", s.optimize); box("plt-join", s.join);
-  box("plt-mirror", s.mirror); box("plt-swap", s.swapXy); box("plt-origin", s.toOrigin);
+  box("plt-mirror", s.mirror); box("plt-swap", s.swapXy); box("plt-origin", s.toOrigin); box("plt-turn", s.turn); box("plt-onlysel", onlySel);
   set("plt-travel", s.travelSpeed); set("plt-penmode", s.penMode);
   set("plt-zup", s.zUp); set("plt-zdown", s.zDown); set("plt-zfeed", s.zFeed);
   set("plt-upcmd", s.upCmd); set("plt-downcmd", s.downCmd); set("plt-dwell", s.dwell);
@@ -136,10 +139,14 @@ function read(): Partial<PlotterSettings> {
     kind: v("plt-kind") as PlotterSettings["kind"], format: v("plt-format") as PlotterSettings["format"], speed: n("plt-speed"),
     knifeOffset: n("plt-knife"), overcut: n("plt-overcut"), swivelAngle: n("plt-swivel"),
     innerFirst: b("plt-inner"), optimize: b("plt-optimize"), join: b("plt-join"), mirror: b("plt-mirror"), swapXy: b("plt-swap"),
-    toOrigin: b("plt-origin"), travelSpeed: n("plt-travel"), penMode: v("plt-penmode") as PlotterSettings["penMode"],
+    toOrigin: b("plt-origin"), turn: b("plt-turn"), travelSpeed: n("plt-travel"), penMode: v("plt-penmode") as PlotterSettings["penMode"],
     zUp: n("plt-zup"), zDown: n("plt-zdown"), zFeed: n("plt-zfeed"), upCmd: v("plt-upcmd"), downCmd: v("plt-downcmd"), dwell: n("plt-dwell")
   };
 }
+
+// window-only choice (not part of the job for Rust): cut only the selected shapes
+const ONLY_SEL_KEY = "cnc_craft_plotter_only_sel";
+let onlySel = (() => { try { return localStorage.getItem(ONLY_SEL_KEY) === "1"; } catch { return false; } })();
 
 function selected(): any[] {
   const st = app();
@@ -162,7 +169,9 @@ function showResult(lines: string[], bad = false) {
 
 /** Ask Rust; shows the result line and keeps the preview. Returns the output or null. */
 async function calc(): Promise<PlotterOutput | null> {
-  const { job, images } = plotterJob(app().shapes);
+  const shapes = onlySel ? selected() : app().shapes;
+  if (onlySel && !shapes.length) { shown = null; showResult([t("plt.noSel")], true); redrawFn(); return null; }
+  const { job, images } = plotterJob(shapes);
   const res = await askPlotter(job);
   if (!res.ok) { shown = null; showResult([res.no], true); redrawFn(); return null; }
   const r = res.r;
@@ -204,15 +213,28 @@ async function saveFile() {
 async function fillPorts() {
   const sel = el<HTMLSelectElement>("plt-port");
   if (!sel) return;
-  const ports = plotterInApp() ? await listPorts() : [];
-  const want = sendSettings.port;
+  const [ports, usb] = plotterInApp() ? await Promise.all([listPorts(), listUsbPlotters()]) : [[], []];
+  let want = sendSettings.port;
   sel.textContent = "";
   const add = (value: string, text: string) => { const o = document.createElement("option"); o.value = value; o.textContent = text; sel.appendChild(o); };
   add("", t("plt.send.choosePort"));
+  const hex = (n: number) => n.toString(16).padStart(4, "0");
+  for (const u of usb) add(u.id, t("plt.send.usb", { name: u.product, id: `${hex(u.vid)}:${hex(u.pid)}` }));
   for (const p of ports) add(p.name, p.chip ? `${p.name} (${p.chip})` : p.name);
+  // a USB plotter plugged in again gets a new address: same VID:PID -> take the new id
+  if (isUsbPort(want) && !usb.some(u => u.id === want)) {
+    const same = usb.find(u => want.startsWith(`usb:${hex(u.vid)}:${hex(u.pid)}:`));
+    if (same) { want = same.id; setSendSettings({ port: want }); }
+  }
   // the remembered port, even when it is not plugged in now
-  if (want && !ports.some(p => p.name === want)) add(want, `${want} ${t("plt.send.missing")}`);
+  if (want && !ports.some(p => p.name === want) && !usb.some(u => u.id === want)) add(want, `${want} ${t("plt.send.missing")}`);
   sel.value = want;
+}
+
+/** what the selected port is called in the list */
+function portLabel(): string {
+  const sel = el<HTMLSelectElement>("plt-port");
+  return sel?.selectedOptions[0]?.textContent || sendSettings.port;
 }
 
 function syncSend() {
@@ -223,6 +245,9 @@ function syncSend() {
   const b = el<HTMLSelectElement>("plt-baud"), f = el<HTMLSelectElement>("plt-flow");
   if (b) b.value = String(sendSettings.baud);
   if (f) f.value = sendSettings.flow;
+  // a USB printer has no baud rate and no flow control setting
+  const usb = isUsbPort(sendSettings.port);
+  for (const e of [b, f]) { const r = e?.closest<HTMLElement>(".prop-row"); if (r) r.style.display = usb ? "none" : ""; }
   for (const id of ["plt-port", "plt-baud", "plt-flow", "plt-ports"]) { const e = el<HTMLInputElement>(id); if (e) e.disabled = sendState.sending; }
   if (!st) return;
   if (sendState.sending) {
@@ -236,7 +261,7 @@ async function sendNow() {
   if (!r) return;
   if (!r.text || r.ext !== "plt") { logFn(plotterWarnTexts(r)[0] || t("plt.send.onlyHpgl")); return; }
   // nothing starts by itself: ask first
-  const ok = await askChoice(t("plt.send.askTitle"), t("plt.send.ask", { port: sendSettings.port, w: fmtLenU(r.stats.w, 1), h: fmtLenU(r.stats.h, 1) }), [
+  const ok = await askChoice(t("plt.send.askTitle"), t("plt.send.ask", { port: portLabel(), w: fmtLenU(r.stats.w, 1), h: fmtLenU(r.stats.h, 1) }), [
     { key: "cancel", label: t("dlg.cancel"), cancel: true, primary: true },
     { key: "ok", label: t("plt.send.askOk") }
   ]);
@@ -251,13 +276,35 @@ export function initPlotterPanel(redraw: () => void, log: (s: string) => void) {
   logFn = log;
   fill();
   const ids = ["plt-kind", "plt-format", "plt-speed", "plt-knife", "plt-overcut", "plt-swivel", "plt-inner", "plt-optimize", "plt-join",
-    "plt-mirror", "plt-swap", "plt-origin", "plt-travel", "plt-penmode", "plt-zup", "plt-zdown", "plt-zfeed", "plt-upcmd", "plt-downcmd", "plt-dwell"];
+    "plt-mirror", "plt-swap", "plt-origin", "plt-turn", "plt-travel", "plt-penmode", "plt-zup", "plt-zdown", "plt-zfeed", "plt-upcmd", "plt-downcmd", "plt-dwell"];
   for (const id of ids) el(id)?.addEventListener("change", () => {
     setPlotterSettings(read());
     // an old preview would show the wrong path
     if (shown) { shown = null; showResult([]); redraw(); }
   });
   window.addEventListener(PLOTTER_CHANGED, fill);
+  // cutting plotter (HPGL): hide what only a GRBL machine / G-code uses
+  const syncCut = () => {
+    const cut = isPlotter() && plotterSettings.format === "hpgl";
+    document.body.classList.toggle("plotter-cut", cut);
+    if (!cut) return;
+    // a hidden tab must not stay open
+    if (document.querySelector('.rp-tab.active[data-rp="rp-machine"]')) document.querySelector<HTMLElement>('.rp-tab[data-rp="rp-cam"]')?.click();
+    if (document.querySelector('.tab-navigation .active[data-tab="tab-sim"]')) document.querySelector<HTMLElement>('.tab-navigation [data-tab="tab-cam"]')?.click();
+  };
+  for (const ev of [PLOTTER_CHANGED, MODE_CHANGED]) window.addEventListener(ev, syncCut);
+  syncCut();
+  // a plotter profile from the machine wizard sets cutter (HPGL) or pen plotter (G-code)
+  window.addEventListener("cnc-machine-profile-changed", (e: Event) => {
+    const id = (e as CustomEvent).detail?.id;
+    const p = PROFILES.find(x => x.id === id);
+    if (p?.kind === "plotter" && p.plotter) setPlotterSettings({ kind: p.plotter.kind, format: p.plotter.format });
+  });
+  el("plt-onlysel")?.addEventListener("change", () => {
+    onlySel = !!el<HTMLInputElement>("plt-onlysel")?.checked;
+    try { localStorage.setItem(ONLY_SEL_KEY, onlySel ? "1" : "0"); } catch { /* not saved */ }
+    if (shown) { shown = null; showResult([]); redrawFn(); }
+  });
   el("plt-preview")?.addEventListener("click", () => { void calc(); });
   el("plt-save")?.addEventListener("click", () => { void saveFile(); });
   el("plt-pen")?.addEventListener("change", () => {

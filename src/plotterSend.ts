@@ -58,7 +58,7 @@ async function listenOnce() {
     sendState.waiting = false;
     if (p.done) log(t("plt.send.done"));
     else if (p.stopped) log(t(p.penUp ? "plt.send.stopped" : "plt.send.stoppedNoPu"));
-    else if (p.error) log(t("plt.send.error", { e: String(p.error) }));
+    else if (p.error) log(sendErrorText(p.error));
     changed();
   });
 }
@@ -74,7 +74,26 @@ export function sendErrorText(e: unknown): string {
   const s = String(e);
   if (s.includes("already-connected")) return t("plt.send.portUsed");
   if (s.includes("plotter-busy")) return t("plt.send.busy");
+  if (s.includes("usb-notfound")) return t("plt.send.usbNotFound");
+  if (s.includes("usb-access")) return t("plt.send.usbAccess");
+  if (s.includes("usb-busy")) return t("plt.send.usbBusy");
+  if (s.includes("usb-noprinter")) return t("plt.send.usbNoPrinter");
+  if (s.includes("takes no more data")) return t("plt.send.usbStuck");
   return t("plt.send.error", { e: s });
+}
+
+/** A plotter that shows up as a USB printer (no serial port), e.g. the VEVOR cutter */
+export interface UsbPlotter { id: string; vid: number; pid: number; product: string }
+
+export const isUsbPort = (port: string) => port.startsWith("usb:");
+
+/** USB printers Rust finds (empty outside the app) */
+export async function listUsbPlotters(): Promise<UsbPlotter[]> {
+  if (!inApp()) return [];
+  try {
+    const { invoke } = await import("@tauri-apps/api/core");
+    return await invoke<UsbPlotter[]>("plotter_usb_list");
+  } catch { return []; }
 }
 
 /** Start sending (the caller has asked the user before). Returns an error text or null. */

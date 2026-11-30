@@ -67,6 +67,12 @@ pub struct Settings {
     pub mirror: bool,
     pub swap_xy: bool,
     pub to_origin: bool,
+    /// cutting plotter with HPGL (roll cutter): HPGL X runs along the foil and Y across it, the zero point is at the front
+    /// right. `turn` lays the drawing on the foil as it looks on the screen from the front of the plotter: drawing bottom =
+    /// front edge of the foil (HPGL X = drawing y), drawing right edge of the bed = plotter zero (HPGL Y = bed width − x).
+    /// With to_origin the drawing then only moves to the front edge (no foil fed out before cutting); left/right stays.
+    #[serde(default)]
+    pub turn: bool,
     /// G-code: "z" (pen/knife up and down with the Z axis) or "cmd" (own commands, e.g. a servo)
     pub pen_mode: String,
     pub z_up: f64,
@@ -703,7 +709,16 @@ pub fn generate(job: &Job) -> Result<Output, String> {
     pens.dedup();
     out.stats.pens = pens;
 
-    // machine coordinates: swap, then to the origin
+    // machine coordinates: turn (roll cutter), swap, then to the origin
+    let turn = cut && hp && s.turn;
+    let (bw, bh) = (fin(job.bed[0], 0.0), fin(job.bed[1], 0.0));
+    if turn {
+        for (_, l) in lines.iter_mut() {
+            for q in l.iter_mut() {
+                *q = [q[1], bw - q[0]];
+            }
+        }
+    }
     if s.swap_xy {
         for (_, l) in lines.iter_mut() {
             for q in l.iter_mut() {
@@ -721,25 +736,28 @@ pub fn generate(job: &Job) -> Result<Output, String> {
         }
     }
     if s.to_origin {
+        // turned: only along the foil (to its front edge); across stays where it is on the screen
+        let dy = if turn { 0.0 } else { lo[1] };
         for (_, l) in lines.iter_mut() {
             for q in l.iter_mut() {
                 q[0] -= lo[0];
-                q[1] -= lo[1];
+                q[1] -= dy;
             }
         }
-        hi = [hi[0] - lo[0], hi[1] - lo[1]];
-        lo = [0.0, 0.0];
+        hi = [hi[0] - lo[0], hi[1] - dy];
+        lo = [0.0, lo[1] - dy];
     }
-    out.stats.w = hi[0] - lo[0];
-    out.stats.h = hi[1] - lo[1];
+    let (sw, sh) = (hi[0] - lo[0], hi[1] - lo[1]);
+    (out.stats.w, out.stats.h) = if turn { (sh, sw) } else { (sw, sh) };
     out.stats.min_x = lo[0];
     out.stats.min_y = lo[1];
     if hp && (lo[0] < -0.0125 || lo[1] < -0.0125) {
         out.warnings.push(warn("plt.w.negative", &[]));
     }
-    let (bw, bh) = (fin(job.bed[0], 0.0), fin(job.bed[1], 0.0));
-    if (bw > 0.0 && hi[0] > bw + 0.01) || (bh > 0.0 && hi[1] > bh + 0.01) {
-        out.warnings.push(warn("plt.w.bed", &[("w", n3(hi[0])), ("h", n3(hi[1])), ("bw", n3(bw)), ("bh", n3(bh))]));
+    // in drawing directions (turned: X along the foil = drawing height)
+    let (dw, dh) = if turn { (hi[1], hi[0]) } else { (hi[0], hi[1]) };
+    if (bw > 0.0 && dw > bw + 0.01) || (bh > 0.0 && dh > bh + 0.01) {
+        out.warnings.push(warn("plt.w.bed", &[("w", n3(dw)), ("h", n3(dh)), ("bw", n3(bw)), ("bh", n3(bh))]));
     }
 
     if blocked {
@@ -770,6 +788,7 @@ mod tests {
             mirror: false,
             swap_xy: false,
             to_origin: false,
+            turn: false,
             pen_mode: "z".into(),
             z_up: 5.0,
             z_down: 0.0,
@@ -1111,6 +1130,35 @@ mod tests {
         let o = generate(&j).unwrap();
         assert!(o.warnings.is_empty(), "{:?}", o.warnings);
         assert_eq!(o.text.unwrap(), "IN;SP1;PU800,800;PD1200,800,1200,1200,800,1200,800,800;PU400,400;PD2000,400,2000,1600,400,1600,400,400;PU2400,400;PD3200,400;PU;");
+    }
+
+    /// Roll cutter: drawing bottom = front edge of the foil, bed right edge = plotter zero. Bed 100 × 500, square
+    /// 10..20 × 30..40: HPGL X (along the foil) = y, Y (across) = 100 − x.
+    #[test]
+    fn turn_lays_the_drawing_on_the_foil_as_on_the_screen() {
+        let mut s = settings();
+        s.turn = true;
+        let mut j = job(vec![square(10.0, 30.0, 10.0)], s.clone());
+        j.bed = [100.0, 500.0];
+        let o = generate(&j).unwrap();
+        // X 30..40 mm = 1200..1600, Y 80..90 mm = 3200..3600; starts at the corner nearest to the drawing's 0,0 = (10,30)
+        assert_eq!(o.text.unwrap(), "IN;SP1;PU1200,3600;PD1200,3200,1600,3200,1600,3600,1200,3600;PU;");
+        assert!((o.stats.w - 10.0).abs() < 1e-9 && (o.stats.h - 10.0).abs() < 1e-9);
+        // to the origin: only along the foil (no foil fed out first), left/right stays as on the screen
+        s.to_origin = true;
+        let mut j = job(vec![square(10.0, 30.0, 10.0)], s.clone());
+        j.bed = [100.0, 500.0];
+        assert_eq!(generate(&j).unwrap().text.unwrap(), "IN;SP1;PU0,3600;PD0,3200,400,3200,400,3600,0,3600;PU;");
+        // the left part of the drawing is cut further left (higher Y) than the right part
+        let mut j = job(vec![square(10.0, 0.0, 5.0), square(80.0, 0.0, 5.0)], s.clone());
+        j.bed = [100.0, 500.0];
+        let t = generate(&j).unwrap().text.unwrap();
+        assert!(t.contains("PU0,3600;") && t.contains("PU0,800;"), "{t}");
+        // pen plotters and G-code are not turned
+        s.kind = "pen".into();
+        let mut j = job(vec![square(10.0, 30.0, 10.0)], s.clone());
+        j.bed = [100.0, 500.0];
+        assert_eq!(generate(&j).unwrap().text.unwrap(), "IN;SP1;PU0,0;PD400,0,400,400,0,400,0,0;PU;SP0;");
     }
 
     #[test]

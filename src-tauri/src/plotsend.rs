@@ -265,10 +265,214 @@ impl PlotPort for SerialPlot {
     }
 }
 
+// ---------------------------------------------------------------- plotters that show up as a USB printer
+
+// Many cheap cutters (the VEVOR on Andreas' Mac: 0483:5750, "printer product descriptor") are no serial port at all but a
+// USB printer (interface class 7). Bytes go to its bulk OUT endpoint; USB itself makes us wait while the plotter's memory
+// is full (it answers NAK), so there is no XON/XOFF or CTS here. macOS: no driver needed. Linux: the usblp driver is
+// detached while we send (needs access rights, a udev rule). Windows: the printer driver holds the device – it needs
+// WinUSB (Zadig), as with the K40. NOT tried on a real plotter yet.
+
+/// printer interface class (USB)
+const USB_PRINTER: u8 = 7;
+/// one bulk write may wait this long before we look at the stop flag again
+const USB_LOOK: Duration = Duration::from_millis(250);
+/// after Stop: give up a piece the plotter does not take any more (paused plotter) after this long
+const USB_GIVE_UP: Duration = Duration::from_secs(3);
+
+/// A USB printer as the window lists it. `id` = "usb:VVVV:PPPP:bus-address"
+#[derive(serde::Serialize, Clone, Debug)]
+pub struct UsbPrinter {
+    pub id: String,
+    pub vid: u16,
+    pub pid: u16,
+    pub product: String,
+}
+
+/// "usb:0483:5750:1-4" -> (0x0483, 0x5750, Some((1, 4))); the bus/address part may be missing or old (plugged in again)
+pub fn parse_usb_id(id: &str) -> Option<(u16, u16, Option<(u8, u8)>)> {
+    let rest = id.strip_prefix("usb:")?;
+    let mut it = rest.split(':');
+    let vid = u16::from_str_radix(it.next()?, 16).ok()?;
+    let pid = u16::from_str_radix(it.next()?, 16).ok()?;
+    let at = it.next().and_then(|s| {
+        let (b, a) = s.split_once('-')?;
+        Some((b.parse().ok()?, a.parse().ok()?))
+    });
+    if it.next().is_some() {
+        return None;
+    }
+    Some((vid, pid, at))
+}
+
+pub fn is_usb_id(id: &str) -> bool {
+    id.starts_with("usb:")
+}
+
+fn usb_id(vid: u16, pid: u16, bus: u8, addr: u8) -> String {
+    format!("usb:{vid:04x}:{pid:04x}:{bus}-{addr}")
+}
+
+/// the printer interface of a device: (interface number, alt setting, bulk OUT endpoint, its packet size)
+fn printer_interface(dev: &rusb::Device<rusb::GlobalContext>) -> Option<(u8, u8, u8, u16)> {
+    let cfg = dev.active_config_descriptor().or_else(|_| dev.config_descriptor(0)).ok()?;
+    for iface in cfg.interfaces() {
+        for d in iface.descriptors() {
+            if d.class_code() != USB_PRINTER {
+                continue;
+            }
+            let out = d.endpoint_descriptors().find(|e| e.direction() == rusb::Direction::Out && e.transfer_type() == rusb::TransferType::Bulk);
+            if let Some(e) = out {
+                return Some((d.interface_number(), d.setting_number(), e.address(), e.max_packet_size().max(8)));
+            }
+        }
+    }
+    None
+}
+
+/// All plugged-in USB devices with a printer interface (the K40 board is no printer and does not show up)
+pub fn usb_printers() -> Vec<UsbPrinter> {
+    let Ok(list) = rusb::devices() else { return Vec::new() };
+    let mut out = Vec::new();
+    for dev in list.iter() {
+        let Ok(dd) = dev.device_descriptor() else { continue };
+        if printer_interface(&dev).is_none() {
+            continue;
+        }
+        let product = dev
+            .open()
+            .ok()
+            .and_then(|h| h.read_product_string_ascii(&dd).ok())
+            .unwrap_or_default()
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(60)
+            .collect();
+        out.push(UsbPrinter { id: usb_id(dd.vendor_id(), dd.product_id(), dev.bus_number(), dev.address()), vid: dd.vendor_id(), pid: dd.product_id(), product });
+    }
+    out
+}
+
+/// A plotter on a USB printer interface
+pub struct UsbPlot {
+    h: rusb::DeviceHandle<rusb::GlobalContext>,
+    iface: u8,
+    ep_out: u8,
+    packet: usize,
+    stop: &'static AtomicBool,
+}
+
+fn usb_why(e: rusb::Error) -> String {
+    match e {
+        rusb::Error::Access => "usb-access".into(),
+        rusb::Error::Busy => "usb-busy".into(),
+        rusb::Error::NotFound | rusb::Error::NoDevice => "usb-notfound".into(),
+        other => other.to_string(),
+    }
+}
+
+impl UsbPlot {
+    /// Open by id; when the plotter was plugged in again (new address) the first device with the same VID:PID is taken
+    pub fn open(id: &str, stop: &'static AtomicBool) -> Result<UsbPlot, String> {
+        let (vid, pid, at) = parse_usb_id(id).ok_or_else(|| format!("not a USB id: {id}"))?;
+        let list = rusb::devices().map_err(usb_why)?;
+        let same = |d: &rusb::Device<rusb::GlobalContext>| d.device_descriptor().map(|dd| dd.vendor_id() == vid && dd.product_id() == pid).unwrap_or(false);
+        let dev = list
+            .iter()
+            .find(|d| same(d) && at == Some((d.bus_number(), d.address())))
+            .or_else(|| list.iter().find(|d| same(d)))
+            .ok_or_else(|| "usb-notfound".to_string())?;
+        let (iface, alt, ep_out, packet) = printer_interface(&dev).ok_or_else(|| "usb-noprinter".to_string())?;
+        let h = dev.open().map_err(usb_why)?;
+        let _ = h.set_auto_detach_kernel_driver(true); // Linux (usblp); elsewhere not supported, no harm
+        h.claim_interface(iface).map_err(usb_why)?;
+        if alt != 0 {
+            let _ = h.set_alternate_setting(iface, alt);
+        }
+        Ok(UsbPlot { h, iface, ep_out, packet: packet as usize, stop })
+    }
+}
+
+impl PlotPort for UsbPlot {
+    /// One USB packet at a time: a packet the plotter does not take is not sent (it can be tried again). While the
+    /// plotter is busy we keep trying; only after Stop and USB_GIVE_UP without progress (plotter paused) we give up.
+    fn send(&mut self, b: &[u8]) -> std::io::Result<()> {
+        let mut stuck_since: Option<Instant> = None;
+        for chunk in b.chunks(self.packet) {
+            let mut done = 0;
+            while done < chunk.len() {
+                match self.h.write_bulk(self.ep_out, &chunk[done..], USB_LOOK) {
+                    Ok(n) => {
+                        done += n;
+                        stuck_since = None;
+                    }
+                    Err(rusb::Error::Timeout) => {
+                        if self.stop.load(Ordering::SeqCst) {
+                            let t = *stuck_since.get_or_insert_with(Instant::now);
+                            if t.elapsed() >= USB_GIVE_UP {
+                                return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "plotter takes no more data"));
+                            }
+                        }
+                    }
+                    Err(e) => return Err(std::io::Error::other(usb_why(e))),
+                }
+            }
+        }
+        Ok(())
+    }
+    fn incoming(&mut self, _buf: &mut [u8]) -> usize {
+        0
+    }
+    fn cts(&mut self) -> bool {
+        true
+    }
+}
+
+impl Drop for UsbPlot {
+    fn drop(&mut self) {
+        let _ = self.h.release_interface(self.iface);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::collections::VecDeque;
+
+    /// Only lists (opens nothing for writing): `cargo test --lib plotsend::tests::list_usb_here -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn list_usb_here() {
+        for p in usb_printers() {
+            println!("{} {:04x}:{:04x} {:?}", p.id, p.vid, p.pid, p.product);
+        }
+    }
+
+    /// Opens the first USB printer and lets it go again – sends nothing:
+    /// `cargo test --lib plotsend::tests::open_usb_here -- --ignored --nocapture`
+    #[test]
+    #[ignore]
+    fn open_usb_here() {
+        static NO_STOP: AtomicBool = AtomicBool::new(false);
+        for p in usb_printers() {
+            match UsbPlot::open(&p.id, &NO_STOP) {
+                Ok(u) => println!("{} opened: endpoint {:#04x}, packet {} bytes", p.id, u.ep_out, u.packet),
+                Err(e) => println!("{} not opened: {e}", p.id),
+            }
+        }
+    }
+
+    #[test]
+    fn usb_ids_are_read_back() {
+        assert_eq!(parse_usb_id("usb:0483:5750:1-4"), Some((0x0483, 0x5750, Some((1, 4)))));
+        assert_eq!(parse_usb_id(&usb_id(0x0483, 0x5750, 20, 3)), Some((0x0483, 0x5750, Some((20, 3)))));
+        assert_eq!(parse_usb_id("usb:0483:5750"), Some((0x0483, 0x5750, None)));
+        assert_eq!(parse_usb_id("usb:0483:5750:x"), Some((0x0483, 0x5750, None)));
+        assert_eq!(parse_usb_id("/dev/cu.usbserial-1410"), None);
+        assert_eq!(parse_usb_id("usb:zz:5750:1-4"), None);
+        assert_eq!(parse_usb_id("usb:0483:5750:1-4:9"), None);
+        assert!(is_usb_id("usb:0483:5750:1-4") && !is_usb_id("COM3"));
+    }
 
     /// Fake plotter: records what arrives; `script` gives bytes it sends back before piece n; `cts` per look
     struct Fake {

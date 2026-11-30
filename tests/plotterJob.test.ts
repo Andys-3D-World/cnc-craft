@@ -21,7 +21,7 @@ const shapes = [
 ];
 
 test("plotter job: paths in mm, keep-out/picture/fold line left out, fixed field names", () => {
-  const settings = cleanPlotter({ ...PLOTTER_DEFAULTS, knifeOffset: 0, overcut: 0, toOrigin: false });
+  const settings = cleanPlotter({ ...PLOTTER_DEFAULTS, knifeOffset: 0, overcut: 0, toOrigin: false, turn: false });
   const { job, images } = plotterJob(shapes, { w: 600, h: 1000 }, settings);
   assert.equal(images, 1);
   assert.equal(job.paths.length, 3);

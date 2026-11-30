@@ -839,6 +839,11 @@ body:not(.mode-plasma) .only-plasma { display: none !important; }
 body.mode-laser .mill-plasma, body.mode-lathe .mill-plasma, body.mode-plotter .mill-plasma { display: none !important; }
 body:not(.mode-plotter) .only-plotter { display: none !important; }
 body.mode-plotter .not-plotter { display: none !important; }
+/* cutting plotter (HPGL): no GRBL machine and no G-code – only the plotter section is needed (class set in plotterPanel.ts).
+   The Stop button of the job bar stays: it also stops sending to the plotter. */
+body.plotter-cut .not-cut,
+body.plotter-cut .rp-tab[data-rp="rp-machine"],
+body.plotter-cut .tab-navigation [data-tab="tab-sim"] { display: none !important; }
 body:not(.mode-lathe) .only-lathe { display: none !important; }
 body.mode-lathe .not-lathe { display: none !important; }
 body:not(.mode-mill):not(.mode-lathe) .mill-lathe { display: none !important; }

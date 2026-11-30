@@ -74,6 +74,7 @@
   "mirror": false,
   "swapXy": false,
   "toOrigin": false,
+  "turn": false,
   "penMode": "z",
   "zUp": 5,
   "zDown": 0,

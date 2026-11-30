@@ -36,7 +36,7 @@ let busy = false;
 
 export function placesSectionHtml(): string {
   return `
-    <div class="menu-section-unified not-lathe not-ruida not-k40 not-marlin">
+    <div class="menu-section-unified not-lathe not-ruida not-k40 not-marlin not-cut">
       <h3 class="menu-trigger">${T("place.title")}</h3>
       <div class="menu-body rp-box">
         <div class="tool-scope">${T("place.hint")}</div>
