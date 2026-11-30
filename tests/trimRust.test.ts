@@ -1,6 +1,7 @@
-// Trim: TypeScript (src/editor/trim.ts) and Rust (src-tauri/src/trim.rs) must find the same cut stations, the same piece
-// around a click and the same remaining pieces. Pinned in fixtures/trim-cases.json.gz; `cargo test trim` compares.
+// Trim is calculated only in Rust (src-tauri/src/trim.rs; src/editor/trim.ts asks the WebAssembly): cut stations, the
+// piece around a click and the remaining pieces. Pinned in fixtures/trim-cases.json.gz while TypeScript did it too.
 // After a wanted change:  UPDATE_FIXTURES=1 npm test  then  cd src-tauri && cargo test trim
+import { near } from "./rustGen.ts"; // loads the WebAssembly (trimming is calculated only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -43,5 +44,5 @@ test("trim: pinned result for Rust (trim-cases.json.gz)", () => {
   assert.ok(cases.some(c => c.want.span === null) && cases.some(c => (c.want.pieces?.length ?? 0) === 2));
   const text = JSON.stringify({ cases, norm }) + "\n";
   if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(text, { level: 9 }));
-  assert.equal(gunzipSync(readFileSync(file)).toString(), text, "fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change");
+  near(JSON.parse(text), JSON.parse(gunzipSync(readFileSync(file)).toString()), "fixture (after a wanted change: UPDATE_FIXTURES=1 npm test)");
 });

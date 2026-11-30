@@ -264,6 +264,30 @@ pub fn slice_path(p: &Path, span: Span) -> Vec<Pt> {
 }
 
 /// Ein Klick bei `at`: Schnittpunkte, Station, das wegfallende Stück und was übrig bleibt (wie trimTool.ts)
+/// Einzelschritte für das Fenster (WebAssembly, z. B. beim Darüberfahren) und die Tests: op "normalize", "length",
+/// "intersections", "nearest", "span", "remaining", "slice"
+#[allow(dead_code)] // die App braucht es nicht
+pub fn parts(a: &serde_json::Value) -> Result<serde_json::Value, String> {
+    use serde_json::json;
+    fn get<T: serde::de::DeserializeOwned>(a: &serde_json::Value, k: &str) -> Result<T, String> {
+        serde_json::from_value(a.get(k).cloned().unwrap_or(serde_json::Value::Null)).map_err(|e| format!("{k}: {e}"))
+    }
+    let eps = a.get("eps").and_then(|v| v.as_f64()).unwrap_or(TRIM_EPS);
+    match a.get("op").and_then(|v| v.as_str()) {
+        Some("normalize") => Ok(json!(normalize_path(&get(a, "path")?, eps))),
+        Some("length") => Ok(json!(path_length(&get(a, "path")?))),
+        Some("intersections") => Ok(json!(intersections(&get(a, "path")?, &get::<Vec<Path>>(a, "cutters")?, eps))),
+        Some("nearest") => {
+            let (s, dist) = nearest_station(&get(a, "path")?, get(a, "at")?);
+            Ok(json!({ "s": s, "dist": dist }))
+        }
+        Some("span") => Ok(json!({ "span": trim_span(get(a, "length")?, get(a, "closed")?, &get::<Vec<f64>>(a, "cuts")?, get(a, "s0")?) })),
+        Some("remaining") => Ok(json!(remaining_spans(get(a, "length")?, get(a, "closed")?, get(a, "span")?, eps))),
+        Some("slice") => Ok(json!(slice_path(&get(a, "path")?, get(a, "span")?))),
+        _ => Err("op".into()),
+    }
+}
+
 pub fn check(path: &Path, cutters: &[Path], at: Pt) -> serde_json::Value {
     // das Fenster schickt die Kontur schon so (trimTargetPath); zweimal ändert nichts
     let path = &normalize_path(path, TRIM_EPS);
@@ -312,6 +336,15 @@ mod tests {
         }
     }
 
+    #[test]
+    fn parts_give_the_steps() {
+        use serde_json::json;
+        let sq = json!({ "pts": [{ "x": 0, "y": 0 }, { "x": 10, "y": 0 }, { "x": 10, "y": 10 }, { "x": 0, "y": 10 }], "closed": true });
+        assert_eq!(parts(&json!({ "op": "length", "path": sq })).unwrap(), json!(40.0));
+        assert_eq!(parts(&json!({ "op": "span", "length": 40, "closed": false, "cuts": [], "s0": 5 })).unwrap(), json!({ "span": null }));
+        let cut = json!({ "pts": [{ "x": 5, "y": -5 }, { "x": 5, "y": 15 }], "closed": false });
+        assert_eq!(parts(&json!({ "op": "intersections", "path": sq, "cutters": [cut] })).unwrap().as_array().unwrap().len(), 2);
+    }
     #[test]
     fn same_result_as_typescript() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures");

@@ -1,4 +1,5 @@
 // Trim: Linienstück bis zum nächsten Schnittpunkt entfernen – laufen mit `npm test`
+import "./rustGen.ts"; // loads the WebAssembly (trimming is calculated only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { intersections, nearestStation, normalizePath, pathLength, remainingSpans, slicePath, trimShape, trimSpan } from "../src/editor/trim.ts";

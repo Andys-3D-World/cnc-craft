@@ -76,6 +76,7 @@
 #[path = "../src-tauri/src/seasonshapes.rs"] pub mod seasonshapes;
 #[path = "../src-tauri/src/nodegraph.rs"] pub mod nodegraph;
 #[path = "../src-tauri/src/nest.rs"] pub mod nest;
+#[path = "../src-tauri/src/offsetopen.rs"] pub mod offsetopen;
 #[path = "../src-tauri/src/qrencode.rs"] pub mod qrencode;
 #[path = "../src-tauri/src/barcode.rs"] pub mod barcode;
 #[path = "../src-tauri/src/seamsplit.rs"] pub mod seamsplit;
@@ -190,6 +191,21 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
         }
         "qr_parts" => qrencode::parts(a)?,
         "barcode_parts" => barcode::parts(a)?,
+        // Editor-Werkzeuge (gleiche Namen und Argumente wie die App-Befehle in lib.rs)
+        "trim_parts" => trim::parts(a)?,
+        "trim_check" => trim::check(&parse(a, "path")?, &parse::<Vec<trim::Path>>(a, "cutters")?, parse(a, "at")?),
+        "offset_open" => {
+            let pts: Vec<offsetopen::P> = parse(a, "pts")?;
+            let at: Option<offsetopen::P> = parse(a, "at")?;
+            json!({ "lines": offsetopen::offset_open_path(&pts, parse(a, "d")?, parse(a, "tol")?), "side": at.map(|p| offsetopen::side_of(&pts, p)) })
+        }
+        "dogbone_check" => editops::add_dogbones(&parse::<Vec<Value>>(a, "src")?, &parse(a, "o")?, parse::<Option<bool>>(a, "full")?.unwrap_or(false)),
+        "thickness_check" => {
+            let src: Vec<Value> = parse(a, "src")?;
+            json!({ "result": editops::adjust_thickness(&src, &parse(a, "o")?, parse::<Option<bool>>(a, "full")?.unwrap_or(false)), "guess": editops::guess_thickness(&src) })
+        }
+        "layout_check" => layoutops::run(&parse(a, "job")?),
+        "shape_ops_check" => shapeops::run(&parse(a, "job")?).unwrap_or_else(|e| json!({ "err": e })),
         "nest_check" => {
             let job: nest::Job = parse(a, "job")?;
             nest::run(&job)
