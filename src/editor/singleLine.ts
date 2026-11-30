@@ -8,7 +8,8 @@
  */
 import { parsePathData } from "../importers/svgImport";
 import type { TextParams, TracedText } from "./textTool";
-import { checkSingleLine } from "./singleLineRust";
+import { checkSingleLine, singleLineParams } from "./singleLineRust";
+import { rustNow } from "../wasm/rustNow";
 
 interface Glyph { name: string; adv: number; paths: { pts: { x: number; y: number }[]; closed: boolean }[]; }
 interface SvgFont { glyphs: Map<string, Glyph>; kern: Map<string, number>; defAdv: number; capHeight: number; }
@@ -59,6 +60,11 @@ export function parseSvgFont(text: string): SvgFont {
 
 /** Text als offene Linien (mm, Y nach oben, linke untere Ecke = 0,0) */
 export async function traceSingleLine(p: TextParams): Promise<TracedText> {
+  // sofort in Rust (singleline.rs als WebAssembly, die Schrift ist dort eingebaut); sonst rechnet das Fenster
+  if (typeof p.text === "string" && p.text.length <= 20000) {
+    const r = rustNow<TracedText>("single_line_check", { p: singleLineParams(p) });
+    if (r && Array.isArray(r.loops) && r.loops.every(l => Array.isArray(l) && l.every(q => Number.isFinite(q.x) && Number.isFinite(q.y)))) return r;
+  }
   const font = await loadFont();
   const s = p.heightMm / font.capHeight;          // Schrift-Einheiten -> mm
   const ls = p.letterSpacing / s;                 // mm -> Schrift-Einheiten
