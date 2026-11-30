@@ -76,6 +76,7 @@
 #[path = "../src-tauri/src/seasonshapes.rs"] pub mod seasonshapes;
 #[path = "../src-tauri/src/nodegraph.rs"] pub mod nodegraph;
 #[path = "../src-tauri/src/nest.rs"] pub mod nest;
+#[path = "../src-tauri/src/materialdetect.rs"] pub mod materialdetect;
 #[path = "../src-tauri/src/imagetrace.rs"] pub mod imagetrace;
 #[path = "../src-tauri/src/body3d.rs"] pub mod body3d;
 #[path = "../src-tauri/src/earcut.rs"] pub mod earcut;
@@ -366,6 +367,16 @@ fn dispatch_raw(cmd: &str, data: &[u8]) -> Result<Value, String> {
         "trace_otsu" => {
             let gray: Vec<f32> = data.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
             Ok(json!(imagetrace::otsu(&gray)))
+        }
+        // Material erkennen sofort im Fenster: 4 Bytes Länge, Auftrag (JSON), dann die Bilder (RGBA); Antwort wie material_detect_check
+        "material_now" => {
+            if data.len() < 4 {
+                return Err("material_now: no header".into());
+            }
+            let n = u32::from_le_bytes([data[0], data[1], data[2], data[3]]) as usize;
+            let head = data.get(4..4 + n).ok_or("material_now: header too short")?;
+            let job: materialdetect::Job = serde_json::from_slice(head).map_err(|e| e.to_string())?;
+            Ok(materialdetect::run(&data[4 + n..], &job))
         }
         "import_pdf_now" => Ok(json!({ "ok": importpdf::parse_pdf(data) })),
         _ => Err(format!("unknown raw command {cmd}")),

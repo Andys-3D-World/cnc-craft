@@ -51,7 +51,7 @@ export function detectFromSummary(x: any): DetectResult | null {
   return { w: x.w, h: x.h, plate, holes, corners: x.corners.map((p: any) => ({ x: p.x, y: p.y })), coverage: x.coverage, holeCount: x.holeCount, threshold: x.threshold, usedRef: !!x.usedRef };
 }
 
-/** Material erkennen: in der App rechnet Rust (materialdetect.rs), sonst das Fenster (materialDetect.ts) */
+/** Material erkennen: in der App über die Brücke (materialdetect.rs), sonst dieselbe Rust-Datei als WebAssembly (materialDetect.ts) */
 export async function detectInRust(cur: Img, ref: Img | null, mmPerPx: number, sensitivity: number, minHoleMm2: number): Promise<DetectResult | null> {
   const ts = () => detectMaterial(cur, ref, mmPerPx, sensitivity, minHoleMm2);
   if (!importInApp() || (ref && (ref.w !== cur.w || ref.h !== cur.h))) return ts();

@@ -1,7 +1,8 @@
-// Material detection: TypeScript (src/camera/materialDetect.ts) and Rust (src-tauri/src/materialdetect.rs) must find the
-// same plate, holes and corners. This test pins the TypeScript answers in tests/fixtures/materialdetect-cases.json.gz
+// Material detection is done only in Rust now (src-tauri/src/materialdetect.rs; src/camera/materialDetect.ts asks the
+// WebAssembly). Pinned while TypeScript detected too: the same plate, holes and corners. This test pins the TypeScript answers in tests/fixtures/materialdetect-cases.json.gz
 // (images as run lengths of their bytes); `cargo test same_material_detection` runs the same images in Rust.
 // After a wanted change: UPDATE_FIXTURES=1 node --test tests/materialRust.test.ts
+import "./rustGen.ts"; // loads the WebAssembly (material detection is only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
