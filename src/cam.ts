@@ -19,7 +19,7 @@ import { t, ascii, tMm } from "./i18n/i18n";
 import { isLaser, isLathe, isMill, isPlasma, isPlotter } from "./machineMode";
 import { generatePlasmaGcode } from "./plasmaCam";
 import { generateLaserGcode } from "./laserCam";
-import { latheGcodeFromDesign } from "./lathe/latheJob";
+import { latheGcodeFromDesign, latheGen } from "./lathe/latheJob";
 import { rotary, rotaryGen, outsideBand, circumference, rotaryCheck, stockShapeWarnings } from "./rotary";
 import { minRadius } from "./rotaryStock";
 import { stockWarnings, stockOptions, hasUsedArea, shapeOnUsedArea, ownStock } from "./stock";
@@ -233,6 +233,14 @@ async function generateGcodeFullNow(allShapes: any, opts: { flat?: boolean; side
     return res;
   };
   let pre: PostStep[] = [];
+  // NUR RUST (App) – Drehbank: Bahnen und G-Code aus Rust (lathe.rs); scheitert Rust, rechnet das Fenster (latheGen)
+  if (gcodeInApp() && isLathe()) {
+    const r = await runPostRust(latheGen(allShapes), (cmd, why) => { console.warn(`${cmd}: Rust could not, the window does –`, why); gcodeLog(`${cmd}: Rust could not (${why}) – the window made the lathe G-code`); });
+    lastGcodeWarnings = r.warnings; lastGcodeNotes = r.notes; lastThreads = []; lastSectionTools = []; allSkipped = false;
+    lastGcodeSource = "rust";
+    gcodeLog(`gcode: lathe G-code (${r.gcode ? r.gcode.split("\n").length : 0} lines)`);
+    return result(r.gcode);
+  }
   // NUR RUST (App, nicht Drehbank): der G-Code der Formen kommt aus Rust; kann Rust ihn nicht, rechnet das Fenster wie bisher
   if (gcodeInApp() && !isLathe()) {
     const prep = gcodePrep(allShapes, opts);

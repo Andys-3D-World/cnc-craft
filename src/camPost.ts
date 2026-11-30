@@ -128,7 +128,15 @@ export async function checkPost(steps: PostStep[]): Promise<string | null> {
  * Die Schritte selbst stehen einmal in cam.ts (finishGen, als Generator: `const r = yield req`); wer antwortet,
  * entscheidet der Treiber – so können Fenster- und Rust-Weg nicht auseinanderlaufen.
  */
-export interface PostReq { cmd: string; args: Record<string, unknown>; ts: () => any }
+export interface PostReq {
+  cmd: string;
+  /** Angaben für Rust – oder eine Funktion, die sie baut (nur wenn sie gebraucht werden: Rust oder der Vergleich) */
+  args: Record<string, unknown> | (() => Record<string, unknown>);
+  ts: () => any;
+  /** Rusts Antwort in die Form bringen, die ts() liefert (z. B. Meldungen als Text) */
+  adapt?: (rust: any) => any;
+}
+const argsOf = (q: PostReq) => (typeof q.args === "function" ? q.args() : q.args);
 export type PostGen<T> = Generator<PostReq, T, any>;
 
 /** Fenster: jeder Schritt rechnet im TypeScript und wird für den Vergleich mit Rust gemerkt (checkPost) */
@@ -136,7 +144,7 @@ export function runPostSync<T>(gen: PostGen<T>): T {
   let it = gen.next();
   while (!it.done) {
     const q = it.value, r = q.ts();
-    notePost(q.cmd, q.args, r);
+    if (rec) notePost(q.cmd, argsOf(q), r, q.adapt);
     it = gen.next(r);
   }
   return it.value;
@@ -151,9 +159,11 @@ export async function runPostRust<T>(gen: PostGen<T>, onFallback: (cmd: string, 
   let it = gen.next();
   while (!it.done) {
     const q = it.value;
-    const a = await askRust<any>(q.cmd, q.args, j => j, r => !!r && typeof r === "object");
+    let args: Record<string, unknown> | { no: string };
+    try { args = argsOf(q); } catch (e) { args = { no: "job failed: " + String(e) }; }
+    const a = await askRust<any>(q.cmd, args, j => j, r => !!r && typeof r === "object");
     let r: any;
-    if (a.ok) r = a.r;
+    if (a.ok) r = q.adapt ? q.adapt(a.r) : a.r;
     else { onFallback(q.cmd, a.no); r = q.ts(); }
     it = gen.next(r);
   }

@@ -4,7 +4,7 @@
  */
 import { t, ascii, tMm } from "../i18n/i18n";
 import { MM_TO_PIXEL, shapeToPaths } from "../shapeTransform";
-import { recordingPost, postInApp, notePost } from "../camPost";
+import { runPostSync, type PostGen } from "../camPost";
 import { latheRustJob } from "./latheRust";
 import { DEFAULT_LATHE_TOOLS, latheGcode, planLathe, type LatheJob, type LatheOp, type LatheOut, type LathePlan, type LatheTool, type Pt } from "./turn";
 
@@ -123,20 +123,29 @@ export function gcodeFromPlan(plan: LathePlan, s = latheSettings): string {
   return latheGcode(plan, s.job, s.out, (k, v) => ascii(tMm("lathe.gc." + k, v)));
 }
 export function latheGcodeFromDesign(shapes: any[]): { gcode: string | null; warnings: string[]; notes: string[] } {
-  const plan = planFromDesign(shapes), m = issueTexts(plan);
-  const res = m.hard.length ? { gcode: null, warnings: m.hard, notes: [] }
-    : !plan.runs.length ? { gcode: null, warnings: [t("lathe.nothing")], notes: [] }
-    : { gcode: gcodeFromPlan(plan), warnings: m.soft, notes: [] };
-  // in der App rechnet Rust dieselben Bahnen und denselben G-Code daneben und vergleicht (lathe.rs, camPost.ts)
-  if (recordingPost() && postInApp()) {
-    const s = latheSettings;
-    const job = latheRustJob(s.job, latheTools, profileFromShapes(shapes, s), s.out, k => tMm("lathe.gc." + k), ascii);
-    notePost("lathe_generate", { job }, { gcode: res.gcode, warnings: res.warnings },
-      (r: { gcode: string | null; issues: { code: string; op: number; v?: number | null; hard: boolean }[]; runs: number }) => {
-        const issues = r.issues.map(i => ({ ...i, v: i.v ?? undefined }));
-        const txt = issueTexts({ issues } as unknown as LathePlan, s), hard = issues.some(i => i.hard);
-        return { gcode: r.gcode, warnings: hard ? txt.hard : !r.runs ? [t("lathe.nothing")] : txt.soft };
-      });
-  }
-  return res;
+  return runPostSync(latheGen(shapes));
+}
+
+/**
+ * Drehbank-G-Code als Schritt (camPost.ts): in der App rechnet Rust Bahnen und G-Code (lathe.rs, Auftrag aus
+ * latheRust.ts) und das Fenster macht aus den Meldungen nur die Sätze; sonst turn.ts (und Rust vergleicht).
+ */
+export function* latheGen(shapes: any[]): PostGen<{ gcode: string | null; warnings: string[]; notes: string[] }> {
+  const s = latheSettings;
+  const r: { gcode: string | null; warnings: string[] } = yield {
+    cmd: "lathe_generate",
+    args: () => ({ job: latheRustJob(s.job, latheTools, profileFromShapes(shapes, s), s.out, k => tMm("lathe.gc." + k), ascii) }),
+    ts: () => {
+      const plan = planFromDesign(shapes), m = issueTexts(plan);
+      return m.hard.length ? { gcode: null, warnings: m.hard }
+        : !plan.runs.length ? { gcode: null, warnings: [t("lathe.nothing")] }
+        : { gcode: gcodeFromPlan(plan), warnings: m.soft };
+    },
+    adapt: (rr: { gcode: string | null; issues: { code: string; op: number; v?: number | null; hard: boolean }[]; runs: number }) => {
+      const issues = rr.issues.map(i => ({ ...i, v: i.v ?? undefined }));
+      const txt = issueTexts({ issues } as unknown as LathePlan, s), hard = issues.some(i => i.hard);
+      return { gcode: rr.gcode, warnings: hard ? txt.hard : !rr.runs ? [t("lathe.nothing")] : txt.soft };
+    }
+  };
+  return { ...r, notes: [] };
 }
