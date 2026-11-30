@@ -176,9 +176,16 @@ export class SimView {
   syncMaterial() {
     const m = this.material, p = this.prog;
     if (!m || !p) return;
-    if (this.curIdx < 0) m.setTarget(this.live ? 0 : p.n, 0);
-    else m.setTarget(this.curIdx, this.frac);
+    const [i, u] = this.curIdx < 0 ? [this.live ? 0 : p.n, 0] : [this.curIdx, this.frac];
+    // Während ein Job läuft, folgt die Anzeige der Maschine und schiebt sich dabei oft ein kleines Stück zurück
+    // (geschätzte Position war voraus). Das Material wächst an der Maschine nicht nach: nie rückwärts rechnen – ein
+    // Rückschritt hieße neu rechnen (bei Rust bisher vom Anfang, mehrmals je Sekunde: das Fenster hing, Andreas 30.11.)
+    if (this.live && this.liveFloor && this.liveFloor.m === m && (i < this.liveFloor.i || (i === this.liveFloor.i && u < this.liveFloor.u))) return;
+    this.liveFloor = this.live ? { m, i, u } : null;
+    m.setTarget(i, u);
   }
+  /** letztes Ziel des Materialabtrags während eines Jobs (je Material) – davor wird nicht mehr gerechnet */
+  private liveFloor: { m: LiveCarve; i: number; u: number } | null = null;
 
   /** Material gerade sichtbar? */
   get materialOn(): boolean { return this.showMaterial && !!this.material && !this.materialFailed; }

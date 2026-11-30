@@ -342,6 +342,12 @@ pub struct Live {
     /// geänderte Kacheln (64 × 64 Zellen) seit dem letzten Abholen – fürs Fenster (Simulation aus Rust)
     chunk_mark: Vec<bool>,
     chunk_list: Vec<usize>,
+    /// Zwischenstände (Simulation aus Rust): am Anfang einer Bewegung das ganze Raster und die „berührt“-Liste, genau.
+    /// Ein Schritt zurück fängt beim letzten davor an statt am Anfang – das Ergebnis ist dasselbe, nur schneller
+    snaps: Vec<Snap>,
+    /// Rechenzeit seit dem letzten Zwischenstand und Abstand zwischen zwei Zwischenständen
+    since_snap: std::time::Duration,
+    snap_every: std::time::Duration,
 }
 
 fn before(a: (usize, f64), b: (usize, f64)) -> bool {
@@ -457,6 +463,9 @@ impl Live {
             at: (0, 0.0),
             chunk_mark: vec![false; nx.div_ceil(64) * ny.div_ceil(64)],
             chunk_list: vec![],
+            snaps: vec![],
+            since_snap: std::time::Duration::ZERO,
+            snap_every: SNAP_EVERY,
         })
     }
 
@@ -912,7 +921,54 @@ static NEXT_SESSION: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32
 /// höchstens so viele gleichzeitig (jede hält ihr Raster): die ältesten fallen weg
 const MAX_SESSIONS: usize = 3;
 
+/// ein Zwischenstand: Bewegung, an deren Anfang er gilt, Raster, „berührt“-Liste (Laser/Plasma)
+struct Snap {
+    at: usize,
+    h: Vec<f32>,
+    touched: Option<Vec<i32>>,
+}
+/// erster Abstand zwischen zwei Zwischenständen (Rechenzeit); wird verdoppelt, wenn es zu viele werden
+const SNAP_EVERY: std::time::Duration = std::time::Duration::from_millis(150);
+/// so viel Speicher dürfen die Zwischenstände einer Sitzung höchstens belegen
+const SNAP_BYTES: usize = 160 << 20;
+
 impl Live {
+    /// höchstens so viele Zwischenstände (Speicher), mindestens 2
+    fn max_snaps(&self) -> usize {
+        let per = self.h.len() * 4 + self.touched.as_ref().map_or(0, |t| t.len() * 4);
+        (SNAP_BYTES / per.max(1)).clamp(2, 32)
+    }
+
+    fn snapshot(&mut self) {
+        self.snaps.push(Snap { at: self.at.0, h: self.h.clone(), touched: self.touched.clone() });
+        self.since_snap = std::time::Duration::ZERO;
+        // zu viele: jeden zweiten wegwerfen, ab jetzt halb so oft (wie im Fenster)
+        if self.snaps.len() > self.max_snaps() {
+            let old = std::mem::take(&mut self.snaps);
+            self.snaps = old.into_iter().enumerate().filter(|(k, _)| k % 2 == 1).map(|(_, s)| s).collect();
+            self.snap_every *= 2;
+        }
+    }
+
+    /// zurück vor `target`: letzter Zwischenstand davor, sonst der Anfang. Alles neu zeichnen
+    fn back_to(&mut self, target: (usize, f64)) {
+        match self.snaps.iter().rposition(|s| s.at <= target.0) {
+            Some(k) => {
+                // neuere Zwischenstände liegen hinter dem Ziel und werden wieder neu gerechnet
+                self.snaps.truncate(k + 1);
+                let s = &self.snaps[k];
+                self.h.copy_from_slice(&s.h);
+                if let (Some(t), Some(st)) = (self.touched.as_mut(), s.touched.as_ref()) {
+                    t.copy_from_slice(st);
+                }
+                self.at = (s.at, 0.0);
+                self.since_snap = std::time::Duration::ZERO;
+                self.mark_all();
+            }
+            None => self.reset(),
+        }
+    }
+
     /// zurück an den Anfang (rückwärts springen): Raster leer, alles neu zeichnen. Warnungen bleiben (wie im Fenster)
     fn reset(&mut self) {
         self.h.iter_mut().for_each(|v| *v = 0.0);
@@ -920,6 +976,8 @@ impl Live {
             t.iter_mut().for_each(|v| *v = -1);
         }
         self.at = (0, 0.0);
+        self.snaps.clear();
+        self.since_snap = std::time::Duration::ZERO;
         self.mark_all();
     }
 
@@ -936,8 +994,14 @@ impl Live {
             let len = hypot3(g.x1[m] as f64 - g.x0[m] as f64, g.y1[m] as f64 - g.y0[m] as f64, g.z1[m] as f64 - g.z0[m] as f64);
             let piece = if len > 1e-9 { (300.0 * mx(self.cell, 0.05)) / len } else { 1.0 };
             let ue = mn(ub, self.at.1 + piece);
+            let t0 = std::time::Instant::now();
             self.carve_span(m, self.at.1, ue);
+            self.since_snap += t0.elapsed();
             self.at = if ue >= 1.0 - 1e-9 { (m + 1, 0.0) } else { (m, ue) };
+            // am Anfang einer Bewegung, nach genug Rechenzeit: Zwischenstand merken
+            if self.at.1 == 0.0 && self.since_snap >= self.snap_every {
+                self.snapshot();
+            }
             if std::time::Instant::now() >= until {
                 break;
             }
@@ -980,7 +1044,7 @@ pub fn session_step(id: u32, i: f64, u: f64, ms: f64) -> Result<Vec<u8>, String>
         target = (target.0 + 1, 0.0);
     }
     if before(target, live.at) {
-        live.reset();
+        live.back_to(target);
     }
     let until = std::time::Instant::now() + std::time::Duration::from_secs_f64(mx(1.0, mn(200.0, ms)) / 1000.0);
     let done = live.run_until(target, until);
@@ -1093,6 +1157,51 @@ mod tests {
 
     /// Simulation aus Rust: in kleinen Schritten (mit Zwischenzielen und einem Sprung zurück) kommt dasselbe Raster
     /// heraus wie am Stück, und die geänderten Zeilen reichen, um die Kopie im Fenster aktuell zu halten
+    #[test]
+    fn going_back_starts_at_a_snapshot_and_gives_the_same_raster() {
+        // Rückschritte wie bei der Live-Anzeige eines Jobs: oft ein kleines Stück zurück. Mit Zwischenständen fängt Rust
+        // dort an statt am Anfang – und das Raster am Ende ist genau das vom Lauf am Stück
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures");
+        let mut text = String::new();
+        flate2::read::GzDecoder::new(std::fs::File::open(dir.join("simcarve-cases.json.gz")).unwrap()).read_to_string(&mut text).unwrap();
+        let cases: Vec<Value> = serde_json::from_str(&text).unwrap();
+        let mut checked = 0;
+        for c in cases.iter().filter(|c| c["name"].as_str().is_some_and(|n| n.ends_with("/0") && !n.contains("→ 0/"))) {
+            let body = b64(c["body"].as_str().unwrap());
+            let (head, p) = split_body(&body).unwrap();
+            let n = p.n;
+            if n < 8 {
+                continue;
+            }
+            let p = std::sync::Arc::new(p);
+            let Some(mut whole) = Live::create(p.clone(), &head.o) else { continue };
+            whole.run_to(n, 0.0);
+            let mut live = Live::create(p, &head.o).unwrap();
+            live.snap_every = std::time::Duration::ZERO; // nach jeder Bewegung ein Zwischenstand
+            let far = std::time::Instant::now() + std::time::Duration::from_secs(600);
+            let mut used = 0;
+            let mut k = n / 4;
+            while k < n {
+                live.run_until((k, 0.0), far);
+                // ein Stück zurück, dann weiter
+                let back = (k - k / 8 - 1, 0.0);
+                live.back_to(back);
+                assert!(live.at.0 <= back.0, "{}: behind the target after going back", c["name"]);
+                if live.at.0 > 0 {
+                    used += 1;
+                }
+                k += n / 4 + 1;
+            }
+            live.run_until((n, 0.0), far);
+            assert!(live.h == whole.h, "{}: going back with snapshots is not the same as in one go", c["name"]);
+            assert_eq!(live.touched, whole.touched, "{}: touched", c["name"]);
+            assert!(used > 0, "{}: no snapshot was used", c["name"]);
+            assert!(live.snaps.len() <= live.max_snaps());
+            checked += 1;
+        }
+        assert!(checked >= 10, "checked {checked}");
+    }
+
     #[test]
     fn session_steps_give_the_same_raster() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures");
