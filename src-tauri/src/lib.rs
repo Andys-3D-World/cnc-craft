@@ -2085,10 +2085,17 @@ fn solid_check(job: solid::Job) -> serde_json::Value {
 }
 
 /// KNOTENGRAPH (nodegraph.rs): Knoten, Leitungen und die fertigen Ergebnisse der Knoten, die Rust noch nicht rechnet. Das
-/// Fenster vergleicht die Ergebnisse der übrigen Knoten (nodes/nodeRust.ts); aufs Bett kommt weiter sein Ergebnis.
+/// Antwort: Zusammenfassung je Knoten, den Rust selbst rechnet (zum Vergleichen; „Aufs Bett“ nimmt node_graph_place).
 #[tauri::command(async)]
 fn node_graph_check(job: nodegraph::Job) -> serde_json::Value {
     nodegraph::evaluate(&job)
+}
+
+/// „Aufs Bett“ im Knotengraphen (nodegraph.rs): wie node_graph_check, dazu je Ausgabe-Knoten die fertigen Formen mit den
+/// Kennungen aus `job.ids`. Das Fenster nimmt sie, wenn sie genau seine sind (src/nodes/nodeRust.ts)
+#[tauri::command(async)]
+fn node_graph_place(job: nodegraph::Job) -> serde_json::Value {
+    nodegraph::place(&job)
 }
 
 /// EINZELLINIEN-SCHRIFT (singleline.rs): Text in offene Linien wie singleLine.ts. Das Fenster vergleicht (nur Vergleich).
@@ -2686,6 +2693,7 @@ pub fn run() {
             split_pieces_check,
             solid_check,
             node_graph_check,
+            node_graph_place,
             single_line_check,
             places_check,
             fusion_tools_check,

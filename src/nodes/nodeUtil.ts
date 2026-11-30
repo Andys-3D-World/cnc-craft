@@ -8,16 +8,16 @@ export const PX = MM_TO_PIXEL;
 export const num = (v: any, d = 0) => (Number.isFinite(+v) ? +v : d);
 export const clamp = (v: number, a: number, b: number) => Math.min(b, Math.max(a, v));
 
-/** Kopien mit neuen IDs; Gruppen bleiben zusammen, bekommen aber eigene Kennungen */
-export function fresh(list: any[]): any[] {
+/** Kopien mit neuen IDs; Gruppen bleiben zusammen, bekommen aber eigene Kennungen (makeId: woher die Kennungen kommen) */
+export function fresh(list: any[], makeId: () => string = newId): any[] {
   const gmap = new Map<string, string>();
   return list.map(s => {
     const c = s.type === "image" ? cloneImage(s) : cloneShape(s);
-    c.id = newId();
+    c.id = makeId();
     delete c.gen; // Kopie ist kein Generator-Lauf mehr
     delete c.link; delete c.linkFrame; // und keine verknüpfte Kopie
     if (c.groupId) {
-      if (!gmap.has(c.groupId)) gmap.set(c.groupId, "grp-" + newId());
+      if (!gmap.has(c.groupId)) gmap.set(c.groupId, "grp-" + makeId());
       c.groupId = gmap.get(c.groupId);
     }
     return c;

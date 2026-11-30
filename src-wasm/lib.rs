@@ -45,6 +45,19 @@
 #[path = "../src-tauri/src/rotarystock.rs"] pub mod rotarystock;
 #[path = "../src-tauri/src/rotarysim.rs"] pub mod rotarysim;
 #[path = "../src-tauri/src/genrun.rs"] pub mod genrun;
+// Knotengraph „Aufs Bett“ (nodegraph.rs) mit allem, was seine Knoten rechnen
+#[path = "../src-tauri/src/editops.rs"] pub mod editops;
+#[path = "../src-tauri/src/geargen.rs"] pub mod geargen;
+#[path = "../src-tauri/src/generators.rs"] pub mod generators;
+#[path = "../src-tauri/src/layoutops.rs"] pub mod layoutops;
+#[path = "../src-tauri/src/polyoffset.rs"] pub mod polyoffset;
+#[path = "../src-tauri/src/puzzle.rs"] pub mod puzzle;
+#[path = "../src-tauri/src/nameconnect.rs"] pub mod nameconnect;
+#[path = "../src-tauri/src/shapeops.rs"] pub mod shapeops;
+#[path = "../src-tauri/src/ornament.rs"] pub mod ornament;
+#[path = "../src-tauri/src/landscape.rs"] pub mod landscape;
+#[path = "../src-tauri/src/seasonshapes.rs"] pub mod seasonshapes;
+#[path = "../src-tauri/src/nodegraph.rs"] pub mod nodegraph;
 
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -88,6 +101,8 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
         "places_check" => places::run(&parse(a, "job")?),
         "two_sided" => twosided::run(&parse(a, "job")?),
         "gen_run_check" => genrun::run(&parse(a, "job")?),
+        "node_graph_check" => nodegraph::evaluate(&parse(a, "job")?),
+        "node_graph_place" => nodegraph::place(&parse(a, "job")?),
         "gcode_lint_check" => gcodelint::run(&parse(a, "job")?),
         "two_sided_clean" => json!(twosided::clean_setup(a.get("raw").unwrap_or(&Value::Null))),
         "magazine_clean" => json!(magazine::clean_magazine(a.get("raw").unwrap_or(&Value::Null))),

@@ -4,8 +4,10 @@
 //! Knoten, die Rust noch nicht rechnet (Text in Umriss-Schriften, Verschachteln, „Vom Bett“ mit „live“), bringt
 //! der Auftrag als fertiges Ergebnis des Fensters mit (`given`). Verglichen wird das Ergebnis jedes Knotens, den Rust selbst
 //! rechnet: Bahnen der Formen, Art, Tiefe, Ebene, Werkzeug, Gruppen (nach erstem Auftreten), Hinweise; bei Bildern die
-//! Ecken und alle Bild-Einstellungen außer den Bilddaten. Nur Vergleich: aufs Bett kommt weiter
-//! das Ergebnis des Fensters (nodeEditor.ts). Fälle: `tests/fixtures/nodegraph-cases.json.gz`.
+//! Ecken und alle Bild-Einstellungen außer den Bilddaten. Fälle: `tests/fixtures/nodegraph-cases.json.gz`.
+//!
+//! „Aufs Bett“ (`place`): je Ausgabe-Knoten die fertigen Formen mit den Kennungen, die das Fenster vergeben hat. Das Fenster
+//! nimmt sie, wenn sie genau seine sind (src/nodes/nodeRust.ts). Fälle: `tests/fixtures/nodegraph-place.json.gz`.
 
 use crate::gcodesim::{mn, mx};
 use crate::editops::{dogbones_for_node, BoneOptions};
@@ -96,6 +98,9 @@ pub struct Job {
     given: HashMap<String, Option<Given>>,
     #[serde(default)]
     layers: Vec<String>,
+    /// Kennungen für „Aufs Bett“ (`place`), der Reihe nach vom Fenster vergeben
+    #[serde(default)]
+    ids: Vec<String>,
 }
 
 // ---- JavaScript-Regeln ----
@@ -1158,20 +1163,19 @@ fn run_node(kind: &str, node_id: &str, i: &Map<String, Value>, p: &Map<String, V
             if p.get("font").and_then(|x| x.as_str()) != Some(SINGLE_LINE_FONT) {
                 return Err("only the single-line font is worked out in Rust".into());
             }
-            let t = singleline::trace(&singleline::TextParams {
-                text,
-                height_mm: mx(0.5, num(p.get("size"), 20.0)),
-                italic: false,
-                align: "left".into(),
-                line_spacing: 170.0,
-                letter_spacing: num(p.get("spacing"), 0.0),
-            });
+            let (height_mm, letter_spacing) = (mx(0.5, num(p.get("size"), 20.0)), num(p.get("spacing"), 0.0));
+            // Text-Einstellungen an jeder Form (wie textShapes in textTool.ts mit TEXT_DEFAULTS)
+            let data = json!({ "text": text, "font": SINGLE_LINE_FONT, "heightMm": height_mm, "bold": truthy(p.get("bold")), "italic": false,
+                "align": "left", "lineSpacing": 170, "letterSpacing": letter_spacing });
+            let t = singleline::trace(&singleline::TextParams { text, height_mm, italic: false, align: "left".into(), line_spacing: 170.0, letter_spacing });
             let gid = new_id("text-");
+            let mut extra = group_extra(&gid);
+            extra.insert("textData".into(), data);
             let mut list: Vec<Value> = t
                 .loops
                 .iter()
                 .enumerate()
-                .map(|(i, l)| create_polyline(&l.iter().map(|q| pt(q[0] * PX, q[1] * PX)).collect::<Vec<_>>(), t.closed.get(i).copied().unwrap_or(true), "on-line", group_extra(&gid)))
+                .map(|(i, l)| create_polyline(&l.iter().map(|q| pt(q[0] * PX, q[1] * PX)).collect::<Vec<_>>(), t.closed.get(i).copied().unwrap_or(true), "on-line", extra.clone()))
                 .collect();
             to_origin(&mut list);
             one("shapes", json!(list))
@@ -1255,13 +1259,16 @@ fn order(job: &Job) -> Vec<usize> {
     out
 }
 
-pub fn evaluate(job: &Job) -> Value {
-    struct Res {
-        out: Out,
-        error: bool,
-        warn: Option<String>,
-        own: bool,
-    }
+/// Ergebnis eines Knotens; `own` = Rust hat ihn selbst gerechnet (sonst kam er fertig vom Fenster)
+struct Res {
+    out: Out,
+    error: bool,
+    warn: Option<String>,
+    own: bool,
+}
+
+/// Alle Knoten in der Reihenfolge von `order` rechnen
+fn run(job: &Job) -> HashMap<String, Res> {
     let mut res: HashMap<String, Res> = HashMap::new();
     let mut cx = Ctx { calls: 0, warn: None };
     for k in order(job) {
@@ -1309,6 +1316,11 @@ pub fn evaluate(job: &Job) -> Value {
             });
         }
     }
+    res
+}
+
+/// Zusammenfassung je Knoten, den Rust selbst gerechnet hat (zum Vergleich mit dem Fenster)
+fn summary(job: &Job, res: &HashMap<String, Res>) -> Value {
     let mut out = Map::new();
     for n in &job.nodes {
         if let Some(r) = res.get(&n.id) {
@@ -1318,6 +1330,98 @@ pub fn evaluate(job: &Job) -> Value {
         }
     }
     Value::Object(out)
+}
+
+pub fn evaluate(job: &Job) -> Value {
+    summary(job, &run(job))
+}
+
+/// `x | 0` in JavaScript (ToInt32)
+fn to_int32(x: f64) -> i64 {
+    if !x.is_finite() {
+        return 0;
+    }
+    let m = x.trunc().rem_euclid(4_294_967_296.0);
+    (if m >= 2_147_483_648.0 { m - 4_294_967_296.0 } else { m }) as i64
+}
+
+/// Kennungen aus dem Vorrat des Fensters, der Reihe nach; reicht er nicht, steht „?“ darin (dann gilt das Fenster)
+struct Pool<'a> {
+    ids: std::slice::Iter<'a, String>,
+}
+impl Pool<'_> {
+    fn next(&mut self) -> String {
+        self.ids.next().cloned().unwrap_or_else(|| "?".into())
+    }
+}
+
+/// Zwilling von `placeOutput` in nodeRust.ts (was „Aufs Bett“ mit dem Ergebnis eines Ausgabe-Knotens macht): Bild und Formen
+/// kopieren (neue Kennungen und Gruppen aus dem Vorrat, ohne gen/link/linkFrame), `ngOut` = Knoten, Kacheln um `ngShift`
+/// zurückschieben; `beds` = Bett-Nummer je Form (`ngBed | 0`). None = geht so nicht (dann rechnet das Fenster).
+fn place_output(out: &Out, node_id: &str, pool: &mut Pool) -> Option<Value> {
+    let mut list: Vec<Value> = Vec::new();
+    match out.get("image") {
+        None | Some(Value::Null) => {}
+        Some(v) if truthy(Some(v)) => list.push(v.clone()),
+        Some(_) => {}
+    }
+    match out.get("shapes") {
+        None | Some(Value::Null) => {}
+        Some(Value::Array(a)) => list.extend(a.iter().cloned()),
+        Some(v) if !truthy(Some(v)) => {}
+        Some(_) => return None,
+    }
+    let mut groups: Vec<(String, String)> = Vec::new();
+    let mut shapes = Vec::with_capacity(list.len());
+    let mut beds = Vec::with_capacity(list.len());
+    for mut s in list {
+        let o = s.as_object_mut()?;
+        o.insert("id".into(), json!(pool.next()));
+        o.remove("gen");
+        o.remove("link");
+        o.remove("linkFrame");
+        if let Some(g) = o.get("groupId").filter(|g| truthy(Some(g))) {
+            let k = g.to_string();
+            let id = match groups.iter().find(|(a, _)| *a == k) {
+                Some((_, id)) => id.clone(),
+                None => {
+                    let id = format!("grp-{}", pool.next());
+                    groups.push((k, id.clone()));
+                    id
+                }
+            };
+            o.insert("groupId".into(), json!(id));
+        }
+        o.insert("ngOut".into(), json!(node_id));
+        beds.push(to_int32(js_to_number(o.get("ngBed"))));
+        let shift = match o.get("ngShift") {
+            Some(Value::Array(a)) => Some((-js_to_number(a.first()), -js_to_number(a.get(1)))),
+            _ => None,
+        };
+        o.remove("ngBed");
+        o.remove("ngShift");
+        if let Some((dx, dy)) = shift {
+            translate_shape(&mut s, dx, dy);
+        }
+        shapes.push(s);
+    }
+    Some(json!({ "shapes": shapes, "beds": beds }))
+}
+
+/// „Aufs Bett“: Zusammenfassung wie `evaluate` und je Ausgabe-Knoten ohne Fehler die fertigen Formen (`placed`). Die
+/// Kennungen kommen aus `ids` (Vorrat des Fensters). Bilder tragen keine Bilddaten (die setzt das Fenster wieder ein).
+pub fn place(job: &Job) -> Value {
+    let res = run(job);
+    let mut pool = Pool { ids: job.ids.iter() };
+    let mut placed = Map::new();
+    for n in job.nodes.iter().filter(|n| n.kind == "output") {
+        let Some(r) = res.get(&n.id) else { continue };
+        if r.error {
+            continue;
+        }
+        placed.insert(n.id.clone(), place_output(&r.out, &n.id, &mut pool).unwrap_or(Value::Null));
+    }
+    json!({ "summary": summary(job, &res), "placed": placed })
 }
 
 #[cfg(test)]
@@ -1349,5 +1453,45 @@ mod tests {
             }
         }
         assert!(bad.is_empty(), "{} of {} differ:\n{}", bad.len(), cases.len(), bad.join("\n"));
+    }
+
+    /// „Aufs Bett“: die fertigen Formen je Ausgabe-Knoten (Kennungen aus dem Vorrat) genau wie im Fenster
+    #[test]
+    fn same_placement_as_typescript() {
+        let f = std::fs::File::open(concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/fixtures/nodegraph-place.json.gz")).unwrap();
+        let mut s = String::new();
+        GzDecoder::new(f).read_to_string(&mut s).unwrap();
+        let cases: Vec<Case> = serde_json::from_str(&s).unwrap();
+        assert!(cases.len() >= 150, "too few cases: {}", cases.len());
+        let mut bad = Vec::new();
+        for c in &cases {
+            let job: Job = serde_json::from_value(c.job.clone()).unwrap_or_else(|e| panic!("{}: {e}", c.name));
+            if let Some(d) = exact_diff(&place(&job), &c.want, "") {
+                bad.push(format!("{}: {d}", c.name));
+            }
+        }
+        assert!(bad.is_empty(), "{} of {} differ:\n{}", bad.len(), cases.len(), bad.join("\n"));
+    }
+
+    #[test]
+    fn short_id_pool_marks_the_rest() {
+        let job: Job = serde_json::from_value(json!({
+            "nodes": [{ "id": "r", "type": "rect", "params": { "w": 10, "h": 5, "r": 0 } }, { "id": "o", "type": "output", "params": {} }],
+            "links": [{ "from": "r", "out": "shapes", "to": "o", "inp": "shapes" }],
+            "defs": { "rect": { "inputs": [], "ports": [] }, "output": { "inputs": [{ "name": "shapes", "type": "shapes" }, { "name": "image", "type": "image" }], "ports": [] } },
+            "given": {}, "ids": []
+        }))
+        .unwrap();
+        let r = place(&job);
+        assert_eq!(r["placed"]["o"]["shapes"][0]["id"], "?");
+        assert_eq!(r["placed"]["o"]["beds"], json!([0]));
+        assert_eq!(r["placed"]["o"]["shapes"][0]["ngOut"], "o");
+    }
+
+    #[test]
+    fn to_int32_like_javascript() {
+        for (x, want) in [(0.0, 0), (2.9, 2), (-2.9, -2), (4_294_967_297.0, 1), (2_147_483_648.0, -2_147_483_648), (f64::NAN, 0), (f64::INFINITY, 0)] {
+            assert_eq!(to_int32(x), want, "{x}");
+        }
     }
 }

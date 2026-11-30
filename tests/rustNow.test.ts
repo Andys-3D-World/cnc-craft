@@ -112,6 +112,9 @@ test("Rust in WebAssembly: the pinned twin cases give the same answers", { skip:
   for (const c of load("calcops-cases.json.gz")) check("calc " + c.name, "calc_check", { job: c.job }, c.want);
   for (const c of load("pathops-cases.json.gz")) check("path op " + c.name, "path_op_check", { job: c.job }, c.want);
   for (const c of load("jobresume-cases.json.gz")) check("job resume " + c.name, "job_resume_check", { job: c.job }, c.want);
+  // node graph: the summaries per node and "place on bed" (finished shapes per output node)
+  for (const c of load("nodegraph-cases.json.gz")) check("node graph " + c.name, "node_graph_check", { job: c.job }, c.want);
+  for (const c of load("nodegraph-place.json.gz")) check("node place " + c.name, "node_graph_place", { job: c.job }, c.want);
   {
     const svg = JSON.parse(readFileSync(new URL("./fixtures/importsvg-cases.json", import.meta.url), "utf8"));
     check("svg paths", "import_svg", svg.job, svg.want);

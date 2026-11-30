@@ -42,7 +42,8 @@ G.Event ??= class { type: string; constructor(type: string) { this.type = type; 
 await import("./svgFontShim.ts");
 const gr = await import("../src/nodes/graph.ts");
 const { registerAllNodes } = await import("../src/nodes/nodeDefs.ts");
-const { nodeGraphJob, nodeGraphSummary, RUST_NODES } = await import("../src/nodes/nodeRust.ts");
+const { firstDiff, nodeGraphJob, nodeGraphSummary, pickPlaced, placeOutput, placeOutputs, RUST_NODES } = await import("../src/nodes/nodeRust.ts");
+const { loadRustNow } = await import("../src/wasm/rustNow.ts");
 const { getLayers } = await import("../src/laserLayers.ts");
 const { SHAPES } = await import("../src/editor/shapeLibrary.ts");
 const { preloadNodeData } = await import("../src/nodes/moreNodes.ts");
@@ -54,6 +55,7 @@ gr.registerNode({ type: "nullTest", cat: "shape", icon: "?", inputs: [], outputs
 gr.registerNode({ type: "boomTest", cat: "shape", icon: "!", inputs: [], outputs: [{ name: "shapes", type: "shapes" }], params: [], run: () => { throw new Error("boom"); } });
 
 const file = new URL("./fixtures/nodegraph-cases.json.gz", import.meta.url);
+const placeFile = new URL("./fixtures/nodegraph-place.json.gz", import.meta.url);
 const layers = getLayers().map((l: any) => l.id);
 
 let n = 0;
@@ -89,11 +91,42 @@ function graph(specs: Spec[], links: Link[], raw = false) {
 }
 const src = (shapes: any[]) => ({ live: false, shapes });
 
-test("node graph: pinned result for Rust (nodegraph-cases.json.gz)", async () => {
+/**
+ * „Aufs Bett“ wie in nodeRust.ts `placeOutputs`: Formen je Ausgabe-Knoten mit Kennungen der Reihe nach (n0, n1 …).
+ * Hat der Graph keine Ausgabe, hängt eine an den letzten Knoten mit Formen und den letzten mit Bild.
+ */
+async function placeCase(g: any) {
+  let h = g;
+  if (!g.nodes.some((x: any) => x.type === "output")) {
+    const port = (t: string) => [...g.nodes].reverse().find((x: any) => gr.nodeDef(x.type)?.outputs.some((p: any) => p.name === t && p.type === t));
+    const sh = port("shapes"), im = port("image");
+    if (!sh && !im) return null;
+    const o = gr.createNode("output", 0, 0)!;
+    h = { nodes: [...g.nodes, { ...o, id: "zzOut" }], links: [...g.links] };
+    if (sh) h.links.push({ from: sh.id, out: "shapes", to: "zzOut", inp: "shapes" });
+    if (im) h.links.push({ from: im.id, out: "image", to: "zzOut", inp: "image" });
+  }
+  const res = await gr.evaluate(h, new Map());
+  const ids: string[] = [];
+  const placed: Record<string, unknown> = {};
+  for (const n of h.nodes) {
+    const r = res.get(n.id);
+    if (n.type !== "output" || !r || r.error) continue;
+    try { placed[n.id] = JSON.parse(JSON.stringify(placeOutput(r.out || {}, n.id, () => { const v = "n" + ids.length; ids.push(v); return v; }))); } catch { placed[n.id] = null; }
+  }
+  // Bilder gehen ohne Bilddaten durch Rust
+  for (const p of Object.values(placed) as any[]) for (const s of p?.shapes || []) if (s?.type === "image" && s.img) s.img.src = "";
+  return { job: { ...nodeGraphJob(h, res, layers, id => SHAPES.find((x: any) => x.id === id)?.d ?? null), ids }, want: { summary: nodeGraphSummary(h, res), placed } };
+}
+
+test("node graph: pinned result for Rust (nodegraph-cases.json.gz, nodegraph-place.json.gz)", async () => {
   const cases: { name: string; job: unknown; want: unknown }[] = [];
+  const places: { name: string; job: unknown; want: unknown }[] = [];
   const add = async (name: string, g: any) => {
     const res = await gr.evaluate(g, new Map());
     cases.push({ name, job: nodeGraphJob(g, res, layers, id => SHAPES.find((x: any) => x.id === id)?.d ?? null), want: nodeGraphSummary(g, res) });
+    const p = await placeCase(g);
+    if (p) places.push({ name, ...p });
   };
   const one = (name: string, type: string, params: Record<string, any> = {}, input?: any[], inp = "shapes") =>
     add(name, graph(input ? [["s", "source", src(input)], ["x", type, params]] : [["x", type, params]], input ? [["s", "shapes", "x", inp]] : []));
@@ -367,4 +400,54 @@ test("node graph: pinned result for Rust (nodegraph-cases.json.gz)", async () =>
   const out = JSON.stringify(cases) + "\n";
   if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(out, { level: 9 }));
   assert.equal(gunzipSync(readFileSync(file)).toString(), out, "fixture differs – run UPDATE_FIXTURES=1 node --test tests/nodeGraphRust.test.ts after a wanted change");
+  // „Aufs Bett“: Formen aus Rust (nodegraph.rs `place`) müssen genau diese sein
+  assert.ok(places.length >= 150, "place cases: " + places.length);
+  const placeOut = JSON.stringify(places) + "\n";
+  if (process.env.UPDATE_FIXTURES) writeFileSync(placeFile, gzipSync(placeOut, { level: 9 }));
+  assert.equal(gunzipSync(readFileSync(placeFile)).toString(), placeOut, "place fixture differs – run UPDATE_FIXTURES=1 node --test tests/nodeGraphRust.test.ts after a wanted change");
+});
+
+// „Aufs Bett“ in der Vorschau (WebAssembly): Rusts Formen werden genommen, wenn sie genau die des Fensters sind – mit den
+// Bilddaten des Fensters; weicht etwas ab, bleiben die des Fensters
+const wasm = new URL("../public/wasm/cnc_core.wasm", import.meta.url);
+test("node graph: place on bed takes Rust's shapes when they are the window's", { skip: !existsSync(wasm) && "public/wasm/cnc_core.wasm not built" }, async () => {
+  assert.ok(await loadRustNow(readFileSync(wasm)), "loaded");
+  const { rustNow } = await import("../src/wasm/rustNow.ts");
+  const cases = JSON.parse(gunzipSync(readFileSync(placeFile)).toString());
+  let taken = 0, images = 0, last = 0;
+  for (const c of cases) {
+    const r = rustNow<any>("node_graph_place", { job: c.job });
+    assert.ok(r, "answer " + c.name);
+    for (const [id, want] of Object.entries(c.want.placed) as [string, any][]) {
+      if (!want) continue;
+      // so hat es das Fenster: Bilder mit Bilddaten
+      const win = JSON.parse(JSON.stringify(want));
+      for (const s of win.shapes) if (s.type === "image") { s.img.src = "data:image/png;base64,WIN"; images++; }
+      const got = pickPlaced(win, r.placed[id]);
+      // gleich wie über JSON (-0 und 0 sind dort dasselbe)
+      if (got === r.placed[id]) { assert.equal(firstDiff(got, win), "", c.name); taken++; }
+      else {
+        // WebAssembly rechnet sin/cos mit libm: manchmal eine Stelle anders als das Fenster – dann gilt das Fenster
+        // (in der App rechnet Rust über die Tauri-Brücke bitgenau gleich, siehe cargo test same_placement_as_typescript)
+        assert.equal(got, win, "window " + c.name);
+        assert.match(firstDiff(r.placed[id], { ...want }), /: -?\d+\.\d{12,} vs -?\d+\.\d{12,}$/, "only a last-digit difference " + c.name);
+        last++;
+      }
+      // eine Abweichung: dann die Formen des Fensters
+      if (want.shapes.length) {
+        const bent = JSON.parse(JSON.stringify(r.placed[id]));
+        bent.shapes[0].millingDepth = -99;
+        assert.equal(pickPlaced(win, bent, "test bent"), win, "window on a difference " + c.name);
+      }
+    }
+  }
+  assert.ok(taken >= 200 && last <= 40 && images >= 5, `${taken} taken, ${last} with a last-digit difference, ${images} images`);
+  // ganzer Weg wie im Fenster: Rust bekommt die Kennungen des Fensters
+  const g = graph([["a", "rect", { w: 40, h: 20 }], ["b", "circle", { d: 30 }], ["u", "boolean", { op: "union" }], ["t", "tiles", { w: 25, h: 25, toBeds: true }], ["out", "output"]],
+    [["a", "shapes", "u", "a"], ["b", "shapes", "u", "b"], ["u", "shapes", "t", "shapes"], ["t", "shapes", "out", "shapes"]]);
+  const res = await gr.evaluate(g, new Map());
+  const placed = await placeOutputs(g, res, layers);
+  const p = placed.get("out")!;
+  assert.ok(p.shapes.length > 1 && p.beds.some(b => b > 0), "tiles on several beds");
+  assert.ok(p.shapes.every(s => s.ngOut === "out" && typeof s.id === "string" && s.id !== "?" && s.ngBed === undefined && s.ngShift === undefined));
 });

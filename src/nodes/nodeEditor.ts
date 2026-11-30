@@ -26,10 +26,10 @@ import { app } from "../editor/editorState";
 import { selectedShapes } from "../editor/selection";
 import { checkpoint } from "../editor/history";
 import { activeBed, addBed, bedCount, bedShapes, moveToBed } from "../editor/beds";
-import { MM_TO_PIXEL, groupBounds, shapeToPaths, translateShape } from "../shapeTransform";
+import { MM_TO_PIXEL, groupBounds, shapeToPaths } from "../shapeTransform";
 import { drawImageShape, imageSizeMm } from "../raster/imageShape";
 import { getLayers, layerForShape } from "../laserLayers";
-import { checkNodeGraph } from "./nodeRust";
+import { placeOutputs } from "./nodeRust";
 import { updateDimensionInputs } from "../uiInputs";
 import { fmtLen, unitName } from "../units";
 
@@ -343,14 +343,14 @@ export function openNodeEditor(log: (s: string) => void) {
     if (!outs.length) { log(t("ng.noOutput")); return; }
     clearTimeout(evalTimer);
     results = await evaluate(g, cache);
-    // Rust rechnet denselben Graphen im Hintergrund nach (nur Vergleich, aufs Bett kommt dieses Ergebnis)
-    checkNodeGraph(g, results, getLayers().map(l => l.id));
     refreshResults();
+    // Formen je Ausgabe: Rusts, wenn sie genau die des Fensters sind (nodeRust.ts), sonst die des Fensters
+    const ready = await placeOutputs(g, results, getLayers().map(l => l.id));
     const st = app();
     let placed = 0;
     for (const o of outs) {
-      const r = results.get(o.id);
-      if (!r || r.error) continue;
+      const p = ready.get(o.id);
+      if (!p) continue;
       // vorheriges Ergebnis dieses Ausgabe-Knotens auf allen Betten entfernen
       for (let i = 0; i < bedCount(); i++) {
         if (i === activeBed()) st.shapes = st.shapes.filter((s: any) => s.ngOut !== o.id);
@@ -365,16 +365,13 @@ export function openNodeEditor(log: (s: string) => void) {
         const ids = new Set(g.nodes.filter(n => n.type === "source").flatMap(n => (n.params.shapes || []).map((s: any) => s.id)));
         st.shapes = st.shapes.filter((s: any) => !ids.has(s.id));
       }
-      const add = fresh([...(r.out.image ? [r.out.image] : []), ...(r.out.shapes || [])]);
-      add.forEach(s => { s.ngOut = o.id; });
+      const add = p.shapes;
       const byBed = new Map<number, any[]>();
-      for (const s of add) {
-        const k = s.ngBed | 0;
-        if (Array.isArray(s.ngShift)) translateShape(s, -s.ngShift[0], -s.ngShift[1]);
-        delete s.ngBed; delete s.ngShift;
+      add.forEach((s, i) => {
+        const k = p.beds[i];
         if (!byBed.has(k)) byBed.set(k, []);
         byBed.get(k)!.push(s);
-      }
+      });
       st.shapes = [...st.shapes, ...add];
       const here = activeBed();
       for (const [k, list] of byBed) {
