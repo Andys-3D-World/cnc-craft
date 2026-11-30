@@ -11,7 +11,7 @@
  * Gespeichert unter cnc_craft_sync_device und cnc_craft_sync_meta.
  */
 
-import { noteRule } from "./ruleCheckRust";
+import { ruleNow } from "./ruleCheckRust";
 
 export type SyncKind = "tools" | "laser" | "plasma";
 
@@ -38,12 +38,22 @@ export function deviceId(): string {
 
 function emptyKind(): KindMeta { return { tombstones: [], order: { updated: 0, device: "" } }; }
 
+const stampOk = (n: unknown) => typeof n === "number" && Number.isFinite(n) && n >= 0;
+/** Antwort von Rust: genau der Aufbau von parseMeta, Zeitstempel ≥ 0, Tombstones gelöscht mit Text-ID */
+function metaOk(m: any): boolean {
+  if (!m || typeof m !== "object" || !stampOk(m.lastSync)) return false;
+  return (["tools", "laser", "plasma"] as const).every(k => {
+    const x = m[k];
+    return x && Array.isArray(x.tombstones) && x.order && stampOk(x.order.updated) && typeof x.order.device === "string" &&
+      x.tombstones.every((t: any) => t && typeof t.id === "string" && t.deleted === true && stampOk(t.updated) && typeof t.device === "string");
+  });
+}
+
 export function getMeta(): SyncMeta {
   if (meta) return meta;
   let text: string | null = null;
   try { text = localStorage.getItem(KEY_META); } catch { /* gesperrt */ }
-  meta = parseMeta(text);
-  noteRule(["syncMeta", text], meta); // Vergleich mit Rust später
+  meta = ruleNow(["syncMeta", text], () => parseMeta(text), metaOk); // Rust liest, eine kaputte Antwort gilt nicht
   return meta;
 }
 
@@ -112,9 +122,13 @@ export function noteOrder(kind: SyncKind) {
 
 /** Liste nach der gemeinsamen Reihenfolge sortieren (doppelte IDs fallen weg, Unbekannte hinten dran) */
 export function sortByOrder<T extends { id: string }>(list: T[], order: string[]): T[] {
-  const out = sortByOrderCore(list, order);
-  noteRule(["sortByOrder", list, order], out); // Vergleich mit Rust später
-  return out;
+  // Rust sortiert nur die IDs (die Einträge selbst bleiben hier); jede ID genau einmal, sonst sortiert das Fenster
+  if (list.length > 2000) return sortByOrderCore(list, order);
+  const first = new Map<string, T>();
+  for (const x of list) if (!first.has(x.id)) first.set(x.id, x);
+  const ids = ruleNow<{ id: string }[] | null>(["sortByOrder", list.map(x => ({ id: x.id })), order], () => null,
+    r => Array.isArray(r) && r.length === first.size && new Set(r.map((x: any) => x?.id)).size === r.length && r.every((x: any) => first.has(x?.id)));
+  return ids ? ids.map(x => first.get(x.id)!) : sortByOrderCore(list, order);
 }
 
 function sortByOrderCore<T extends { id: string }>(list: T[], order: string[]): T[] {

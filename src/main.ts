@@ -56,7 +56,7 @@ import { setupUiInputs } from "./uiInputs";
 import { initTabsEngine } from "./tabsEngine";
 import { buildJob, designLabel, okToBuild, okToStart, splitOk } from "./jobFlow";
 import { stopPlanFor, holdSettled } from "./stopPlan";
-import { noteRule } from "./ruleCheckRust";
+import { checkNow } from "./ruleCheckRust";
 import { abortProbe, probeRunning } from "./probe";
 import { tcAbort, toolChangeBusy } from "./toolChange";
 import { initHoldJog, holdJogStop } from "./holdJog";
@@ -274,8 +274,9 @@ window.addEventListener("DOMContentLoaded", async () => {
       if (toolChangeBusy()) tcAbort(t("tc.why.user"), false);
       else if (probeRunning()) abortProbe(true);
       const state = machine.status.state, plan = stopPlanFor(state);
-      // Vergleich mit Rust erst NACH dem Anhalten (merkt nur, sendet nichts, wartet nicht)
-      const noteStop = () => noteRule(["stopPlanFor", state], plan, () => streamState.isRunning);
+      // Der Stopp entscheidet im Fenster und sendet sofort – nichts darf ihn aufhalten. Rust (WebAssembly) rechnet
+      // erst DANACH nach (checkNow, nur eine Meldung in der Konsole bei Abweichung)
+      const noteStop = () => checkNow("rules_check", ["stopPlanFor", state], plan);
       if (plan === "none") { noteStop(); return; }
       appendToConsole(t("m.stopNoJob"));
       try {

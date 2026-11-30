@@ -22,7 +22,7 @@ import { JOB_ANCHORS, JobAnchor, extentFromHead, jobHereCommand } from "../jobOr
 import { activeSetup } from "../twoSidedJob";
 import { loadedJobSide } from "../jobFlow";
 import { viewSide } from "../editor/beds";
-import { noteRule } from "../ruleCheckRust";
+import { ruleSure } from "../ruleCheckRust";
 
 const JOB_ANCHOR_KEY = "cnc_craft_job_anchor";
 
@@ -153,9 +153,9 @@ export async function openJobHereDialog(log: (s: string) => void, redraw: () => 
     onOk: async p => {
       if (!canCommand() || machine.job.active || (machine.status.state && machine.status.state !== "Idle")) { p.info(t("m.jogNotIdle", { s: esc(machine.status.state || "") }), true); return false; }
       try { localStorage.setItem(JOB_ANCHOR_KEY, anchor); } catch { /* egal */ }
-      const cmd = jobHereCommand(b, anchor);
+      // Nullpunkt-Befehl: Rust und Fenster bauen ihn beide, Rusts Zeile gilt nur, wenn sie gleich ist (ruleSure)
+      const cmd = ruleSure(["jobHereCommand", { x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1 }, anchor], () => jobHereCommand(b, anchor));
       const a = await sendAndWait(cmd, 4000, true);
-      noteRule(["jobHereCommand", { x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1 }, anchor], cmd); // Vergleich mit Rust, erst nach dem Senden
       if (!a.ok) { p.info(t("jobhere.failed"), true); return false; }
       log(t(laser ? "jobhere.done" : "jobhere.doneOther"));
     }

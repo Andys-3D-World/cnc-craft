@@ -13,7 +13,7 @@ import { lineResetsWcs, wcsInLine, type Wcs } from "./wcs";
 import { toolChangeBusy } from "./toolChange";
 import { probeRunning } from "./probe";
 import { macroRunning } from "./macroRun";
-import { noteRule } from "./ruleCheckRust";
+import { ruleSure } from "./ruleCheckRust";
 
 let log: (s: string) => void = () => {};
 let busy = false;
@@ -81,12 +81,10 @@ export async function ensureWcsForJob(): Promise<boolean> {
 /** Eine von Hand geschickte Zeile (Konsole, Makro) kann das System ändern */
 export function noteManualLine(line: string): void {
   if (!wcsAvailable()) return;
-  const w = wcsInLine(line);
+  // Rust und Fenster lesen beide; Rusts Antwort gilt nur, wenn sie gleich ist (ruleSure)
+  const w = ruleSure(["wcsInLine", line], () => wcsInLine(line));
   if (w) { machine.wcsWanted = w; machine.wcs = ""; }
-  else if (lineResetsWcs(line)) machine.wcs = "";
-  // Vergleich mit Rust später (merkt nur, wartet nicht)
-  noteRule(["wcsInLine", line], w, () => machine.job.active);
-  noteRule(["lineResetsWcs", line], lineResetsWcs(line), () => machine.job.active);
+  else if (ruleSure(["lineResetsWcs", line], () => lineResetsWcs(line))) machine.wcs = "";
 }
 
 /** Falls unbekannt: beim nächsten Stillstand lesen (Verbindung, Reset, Jobende, nach dem Entsperren) */

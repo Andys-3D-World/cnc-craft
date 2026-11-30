@@ -22,7 +22,7 @@ import { clampJog } from "./jogLimit";
 import { abortProbe, probeRunning } from "./probe";
 import { holdPress, holdRelease, holdJogStop } from "./holdJog";
 import { normalizePrefs, setLevelFeed, holdSupported, dirFromCmd, JogPrefs, SpeedLevel } from "./holdJogLogic";
-import { noteJog } from "./jogRulesRust";
+import { jogNow, prefsOk } from "./jogRulesRust";
 import { bedSizeMm } from "./editor/editorState";
 import { t } from "./i18n/i18n";
 import {
@@ -676,8 +676,7 @@ export function initConnection(appendToConsole: (text: string) => void) {
   let prefs: JogPrefs = normalizePrefs(null);
   try {
     const raw = JSON.parse(get(PREFS_KEY) || "null");
-    prefs = normalizePrefs(raw);
-    noteJog(["normalizePrefs", raw], prefs); // Vergleich mit Rust später (nie während der Fahrt)
+    prefs = jogNow(["normalizePrefs", raw], () => normalizePrefs(raw), prefsOk); // Rust prüft die Werte, sonst das Fenster
   } catch { /* Standard */ }
   const savePrefs = () => { try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch { /* egal */ } };
   const showPrefs = () => {
@@ -698,8 +697,7 @@ export function initConnection(appendToConsole: (text: string) => void) {
   feedSlider?.addEventListener("input", () => {
     if (feedDisplay) feedDisplay.textContent = fmtFeed(Number(feedSlider.value));
     const before = prefs, f = parseInt(feedSlider.value, 10);
-    prefs = setLevelFeed(before, f);
-    noteJog(["setLevelFeed", before, f], prefs);
+    prefs = jogNow(["setLevelFeed", before, f], () => setLevelFeed(before, f), r => prefsOk(r) && r.level === before.level && r.hold === before.hold);
     savePrefs();
   });
   levelButtons.forEach(b => b.addEventListener("click", () => {

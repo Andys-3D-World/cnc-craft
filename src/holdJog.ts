@@ -19,7 +19,7 @@ import { bedSizeMm } from "./editor/editorState";
 import { toolChangeBusy } from "./toolChange";
 import { probeRunning } from "./probe";
 import { macroRunning } from "./macroRun";
-import { noteJog } from "./jogRulesRust";
+import { jogNow, jogSure, holdVelOk, aheadOk, holdStepOk } from "./jogRulesRust";
 import {
   TICK_MS, STEP_S, MAX_INFLIGHT, HoldBlock, HoldContext, holdBlock, holdAction, holdSupported, shouldRetryCancel,
   holdVelocity, aheadMs, travelBox, planHoldStep,
@@ -138,13 +138,15 @@ function tick() {
 
 function drive(h: Held, now: number) {
   const feed = h.feed(), caps = [setting("$110"), setting("$111"), setting("$112")], accels = [setting("$120"), setting("$121"), setting("$122")];
-  const v = holdVelocity(h.dir, feed, caps);
-  const ahead = aheadMs(v, accels);
+  // Rust plant sofort (WebAssembly); jede Antwort wird geprüft, sonst plant das Fenster (jogRulesRust.ts)
+  const v = jogNow(["holdVelocity", h.dir, feed, caps], () => holdVelocity(h.dir, feed, caps), r => holdVelOk(r, h.dir, feed, caps));
+  const ahead = jogNow(["aheadMs", v, accels], () => aheadMs(v, accels), aheadOk);
   // höchstens 3 Schritte je Takt, damit nach einer Pause des Fensters nichts auf einmal losgeschickt wird
   for (let n = 0; n < 3 && queuedUntil - now < ahead && inflight < MAX_INFLIGHT; n++) {
     const bed = bedSizeMm();
-    const env = travelEnv(), box = travelBox(env), from = jogEnd;
-    const step = planHoldStep(v, from, bed, box);
+    // Verfahrweg-Grenzen: Rust und Fenster rechnen beide, Rusts Antwort gilt nur, wenn sie gleich ist
+    const env = travelEnv(), box = jogSure(["travelBox", env], () => travelBox(env)), from = jogEnd;
+    const step = jogNow(["planHoldStep", v, from, bed, box], () => planHoldStep(v, from, bed, box), r => holdStepOk(r, v, from, bed, box));
     for (const e of step.edges) {
       const key = `${e.axis}${e.why}${e.reached}`;
       if (edgeSeen.has(key)) continue;
@@ -164,12 +166,6 @@ function drive(h: Held, now: number) {
       // Fehler (z. B. Softlimit, „nicht im Leerlauf“) oder keine Antwort: anhalten, neu drücken nötig
       if (!ack.ok) endHold("failed");
     });
-    // erst nach dem Senden merken (höchstens alle 2 s; verglichen wird, wenn nicht mehr gefahren wird)
-    const busy = () => driving || held !== null;
-    noteJog(["holdVelocity", h.dir, feed, caps], v, busy);
-    noteJog(["aheadMs", v, accels], ahead, busy);
-    noteJog(["travelBox", env], box, busy);
-    noteJog(["planHoldStep", v, from, bed, box], step, busy);
   }
 }
 

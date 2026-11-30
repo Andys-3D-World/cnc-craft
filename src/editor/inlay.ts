@@ -9,7 +9,7 @@
 import { t } from "../i18n/i18n";
 import { isClosedShape, cloneShape, groupBounds, newId, MM_TO_PIXEL, updatePolylineBounds } from "../shapeTransform";
 import { mirrorX } from "../vcarve";
-import { noteRule } from "../ruleCheckRust";
+import { ruleSure } from "../ruleCheckRust";
 
 const KEY = "cnc_craft_inlay";
 
@@ -55,10 +55,17 @@ export function openInlayDialog(state: any, redraw: () => void, log: (s: string)
     try { localStorage.setItem(KEY, JSON.stringify(v)); } catch { /* egal */ }
     close();
     const start = Math.max(0, v.depth - v.gap);
-    const before = cloneShape(sel), ids: string[] = [];
-    const plugs = inlayParts(sel, v, () => { const id = newId(); ids.push(id); return id; });
-    if (!plugs) return;
-    noteRule(["inlayParts", before, v, ids], { plugs, sel }); // Rust rechnet es später nach (Vergleich)
+    // Frästiefen der Tasche und der Stecker: Rust und Fenster rechnen beide (auf Kopien), Rusts Ergebnis gilt nur,
+    // wenn es gleich ist (ruleSure). Danach bekommen die Originale die Tasche-Werte.
+    const ids = sel.map(() => newId());
+    const r = ruleSure<{ plugs: any[]; sel: any[] } | null>(["inlayParts", cloneShape(sel), v, ids], () => {
+      const c = cloneShape(sel), q = [...ids];
+      const p = inlayParts(c, v, () => q.shift() ?? newId());
+      return p && { plugs: p, sel: c };
+    });
+    if (!r) return;
+    sel.forEach((s: any, i: number) => { s.millingMode = r.sel[i].millingMode; s.millingDepth = r.sel[i].millingDepth; delete s.vStart; });
+    const plugs = r.plugs;
     state.shapes = [...state.shapes, ...plugs];
     state.selectedShapeIds = plugs.map((p: any) => p.id);
     log(t("inlay.done", { n: sel.length, p: v.depth.toFixed(1), s: start.toFixed(1) }));

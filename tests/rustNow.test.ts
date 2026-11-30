@@ -90,6 +90,12 @@ test("Rust in WebAssembly: the pinned twin cases give the same answers", { skip:
     const d = got === null ? "no answer" : near(got, c.want);
     if (d) bad.push(`polyclip ${c.name}: ${d}`);
   }
+  // small rules and jog planning (Stop, spindle, WCS, gamepad, hold to jog) – the same pairs `cargo test` replays
+  for (const f of ["rules", "jogrules"]) {
+    const pairs = load(`${f}-cases.json.gz`) as [unknown[], unknown][];
+    n += pairs.length - 1;
+    check(f, f === "rules" ? "rules_check" : "jog_rules_check", { calls: pairs.map(p => p[0]) }, pairs.map(p => p[1]));
+  }
   assert.ok(n > 900, "cases: " + n);
   assert.deepEqual(bad.slice(0, 10), [], `${bad.length} of ${n} differ`);
 });
@@ -120,4 +126,61 @@ test("Rust in WebAssembly: linked copies taken over in place", { skip: !existsSy
     assert.deepEqual(cp(xa), cp(xb), "refresh list " + n);
     n++;
   }
+});
+
+// Jog planning from Rust only reaches the machine after these checks (src/jogRulesRust.ts). Every pinned answer must
+// pass – otherwise the window would quietly plan everything itself – and a tampered answer must fail.
+test("jog checks: Rust's pinned answers pass, tampered ones fail", async () => {
+  const { gunzipSync } = await import("node:zlib");
+  const j = await import("../src/jogRulesRust.ts");
+  const { ACTIONS } = await import("../src/gamepadLogic.ts");
+  const pairs = JSON.parse(gunzipSync(readFileSync(new URL("./fixtures/jogrules-cases.json.gz", import.meta.url))).toString()) as [any[], any][];
+  const cp = (v: unknown) => JSON.parse(JSON.stringify(v));
+  const okOf: Record<string, (a: any[], r: any) => boolean> = {
+    velocity: (a, r) => j.velOk(r, a[0], a[1]),
+    limitToMachine: (a, r) => j.capOk(r, a[0], a[1]),
+    holdVelocity: (a, r) => j.holdVelOk(r, a[0], a[1], a[2]),
+    aheadMs: (_a, r) => j.aheadOk(r),
+    planStep: (a, r) => j.padStepOk(r, a[0], a[1], a[2]),
+    planHoldStep: (a, r) => j.holdStepOk(r, a[0], a[1], a[2], a[3]),
+    normalizeConfig: (_a, r) => j.cfgOk(r),
+    assignButton: (_a, r) => j.cfgOk(r),
+    normalizePrefs: (_a, r) => j.prefsOk(r),
+    setLevelFeed: (_a, r) => j.prefsOk(r),
+  };
+  let n = 0, steps = 0;
+  for (const [[name, ...args], want] of pairs) {
+    const ok = okOf[name];
+    if (!ok || (name === "planStep" && args.length > 3) || (name === "planHoldStep" && args.length > 4)) continue;
+    // the app always plans with three axes; shorter vectors are edge cases for the twin
+    const v3 = (x: unknown) => Array.isArray(x) && x.length === 3;
+    if (["velocity", "limitToMachine", "holdVelocity", "aheadMs", "planStep", "planHoldStep"].includes(name) &&
+      !(v3(args[0]) && (!name.startsWith("plan") || v3(args[1])))) continue;
+    // NaN in the window's answer (a stick with two values) comes as null: the check rightly sends that to the window
+    if (/null/.test(JSON.stringify(want))) continue;
+    // the panel only assigns known targets on a checked config; odd targets are there for the twin, not the app
+    if (name === "assignButton" && (!j.cfgOk(args[0]) || ![...ACTIONS, "deadman"].includes(args[1]))) continue;
+    if (name === "setLevelFeed" && !j.prefsOk(args[0])) continue;
+    n++;
+    assert.ok(ok(args, cp(want)), `${name} ${JSON.stringify(args)} → ${JSON.stringify(want)} rejected`);
+    if ((name === "planStep" || name === "planHoldStep") && want.line) {
+      steps++;
+      const i = want.delta.findIndex((d: number) => d !== 0);
+      const far = cp(want); far.delta[i] *= 2; far.end[i] += want.delta[i];
+      far.line = far.line.replace(/([XYZ])(-?\d+\.\d{3})/, (_m: string, ax: string, v: string) => ax === "XYZ"[i] ? ax + (2 * +v).toFixed(3) : _m);
+      assert.ok(!ok(args, far), `${name}: twice as far must fail`);
+      const back = cp(want); back.delta[i] = -back.delta[i]; back.end[i] = args[1][i] + back.delta[i];
+      assert.ok(!ok(args, back), `${name}: the other way must fail`);
+      assert.ok(!ok(args, { ...cp(want), line: want.line + "\nG0 X0" }), `${name}: a second line must fail`);
+      assert.ok(!ok(args, { ...cp(want), feed: want.feed * 3, line: want.line.replace(/F\d+$/, "F" + want.feed * 3) }), `${name}: faster must fail`);
+    }
+  }
+  assert.ok(n >= 150 && steps >= 20, `checked ${n}, steps ${steps}`);
+  // speeds over the machine limit, a button used twice, a feed out of range
+  assert.ok(!j.capOk([3000, 0, 0], [3000, 0, 0], [2000, undefined, undefined]));
+  assert.ok(!j.holdVelOk([0, 0, 900], [0, 0, 1], 1000, [undefined, undefined, undefined]), "Z without $112 at most 600");
+  const cfg = cp(pairs.find(p => p[0][0] === "normalizeConfig")![1]);
+  assert.ok(j.cfgOk(cfg));
+  assert.ok(!j.cfgOk({ ...cfg, buttons: { ...cfg.buttons, stop: cfg.deadman } }), "deadman button used twice");
+  assert.ok(!j.prefsOk({ hold: false, level: "fast", feeds: { slow: 200, medium: 1000, fast: 99999 } }));
 });

@@ -14,7 +14,7 @@
  * Rust liest auch ohne Fokus: Stopp und Pause gehen dann weiter, alles andere sperrt die Fokus-Regel.
  */
 import { isLathe } from "./machineMode";
-import { noteJog } from "./jogRulesRust";
+import { jogNow, velOk, capOk, padStepOk, cfgOk } from "./jogRulesRust";
 import { invoke } from "@tauri-apps/api/core";
 import { t } from "./i18n/i18n";
 import { zeroCommand } from "./wcs";
@@ -71,8 +71,7 @@ let lastRetry = 0;
 export function gamepadConfig(): GamepadConfig { return cfg; }
 
 export function setGamepadConfig(next: GamepadConfig) {
-  cfg = normalizeConfig(next);
-  noteJog(["normalizeConfig", next], cfg); // Vergleich mit Rust später (nie während der Fahrt)
+  cfg = jogNow(["normalizeConfig", next], () => normalizeConfig(next), cfgOk); // Rust prüft die Werte, sonst das Fenster
   try { localStorage.setItem(KEY, JSON.stringify(cfg)); } catch { /* egal */ }
   if (!cfg.enabled) stopDrive();
 }
@@ -169,8 +168,10 @@ function drive(stick: number[], now: number) {
     edgeSeen = new Set();
     cancelRetries = 5;
   }
-  const vel = velocity(stick, cfg, level), caps = [setting("$110"), setting("$111"), setting("$112")];
-  const v = limitToMachine(vel, caps);
+  // Rust plant sofort (WebAssembly); jede Antwort wird geprüft, sonst plant das Fenster (jogRulesRust.ts)
+  const fc = { maxFeed: cfg.maxFeed, maxFeedZ: cfg.maxFeedZ }, caps = [setting("$110"), setting("$111"), setting("$112")];
+  const vel = jogNow(["velocity", stick, fc, level], () => velocity(stick, cfg, level), r => velOk(r, stick, fc));
+  const v = jogNow(["limitToMachine", vel, caps], () => limitToMachine(vel, caps), r => capOk(r, vel, caps));
   const feed = Math.hypot(v[0], v[1], v[2]);
   const moving = [0, 1, 2].filter(i => v[i]);
   const accels = moving.map(i => setting("$12" + i));
@@ -181,7 +182,7 @@ function drive(stick: number[], now: number) {
   for (let n = 0; n < 3 && queuedUntil - now < ahead && inflight < MAX_INFLIGHT; n++) {
     const bed = bedSizeMm();
     const from = jogEnd;
-    const step = planStep(v, from, bed);
+    const step = jogNow(["planStep", v, from, bed], () => planStep(v, from, bed), r => padStepOk(r, v, from, bed));
     for (const i of step.clamped) {
       if (edgeSeen.has(i)) continue;
       edgeSeen.add(i);
@@ -202,11 +203,6 @@ function drive(stick: number[], now: number) {
         log(t("gp.jogFailed"));
       }
     });
-    // erst nach dem Senden merken (höchstens alle 2 s; verglichen wird, wenn nicht mehr gefahren wird)
-    const busy = () => driving;
-    noteJog(["velocity", stick, { maxFeed: cfg.maxFeed, maxFeedZ: cfg.maxFeedZ }, level], vel, busy);
-    noteJog(["limitToMachine", vel, caps], v, busy);
-    noteJog(["planStep", v, from, bed], step, busy);
   }
 }
 
@@ -320,8 +316,7 @@ export function initGamepad(logFn: (s: string) => void) {
   log = logFn;
   try {
     const raw = JSON.parse(localStorage.getItem(KEY) || "null");
-    cfg = normalizeConfig(raw);
-    noteJog(["normalizeConfig", raw], cfg);
+    cfg = jogNow(["normalizeConfig", raw], () => normalizeConfig(raw), cfgOk);
   } catch { cfg = normalizeConfig(null); }
 
   const stopAndDisarm = () => { stopDrive(); armed = [false, false, false]; prevButtons = null; };

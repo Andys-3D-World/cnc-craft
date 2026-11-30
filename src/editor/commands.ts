@@ -77,7 +77,7 @@ import { setTrimLog } from "./trimTool";
 import { distributeDeltas } from "./distribute";
 import { esc } from "../setupSheet";
 import { initLinks, markLinked, prepareLinkSources, selectFamily, selectOriginal, unlinkSelection } from "./linked";
-import { noteRule } from "../ruleCheckRust";
+import { ruleNow } from "../ruleCheckRust";
 
 let redrawFn: () => void = () => {};
 let log: (t: string) => void = () => {};
@@ -169,8 +169,10 @@ export const commands: Record<string, () => void> = {
       const b = groupBounds(m);
       return b ? [{ key, w: (b.maxX - b.minX) / MM_TO_PIXEL, h: (b.maxY - b.minY) / MM_TO_PIXEL }] : [];
     });
-    const refs = sel.map(s => s.groupId || s.id), keys = unitsOfSameSize(sizes, new Set(refs), SIZE_TOL_MM);
-    noteRule(["unitsOfSameSize", sizes, [...new Set(refs)], SIZE_TOL_MM], [...keys]); // Vergleich mit Rust später
+    // gleich große Teile: Rust (WebAssembly) sucht; nur bekannte Schlüssel gelten, sonst sucht das Fenster
+    const refs = [...new Set(sel.map(s => s.groupId || s.id))], known = new Set(sizes.map(u => u.key));
+    const keys = new Set(ruleNow(["unitsOfSameSize", sizes, refs, SIZE_TOL_MM], () => [...unitsOfSameSize(sizes, new Set(refs), SIZE_TOL_MM)],
+      r => Array.isArray(r) && r.every((k: unknown) => typeof k === "string" && known.has(k))));
     st.selectedShapeIds = st.shapes.filter((s: any) => keys.has(s.groupId || s.id)).map((s: any) => s.id);
     log(t("selsim.size", { n: keys.size }));
     done();

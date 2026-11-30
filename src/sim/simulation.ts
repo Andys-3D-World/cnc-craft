@@ -58,7 +58,7 @@ import type { SimNote } from "./simNotes";
 import { lineHtml } from "../gcodeRef";
 import { openGcodeRef, refTip } from "../ui/gcodeRefDialog";
 import { haltLines, nextStop, scaledTime, stepLine, type Stop } from "./simStops";
-import { noteRule } from "../ruleCheckRust";
+import { ruleNow } from "../ruleCheckRust";
 import { EXAMPLES, SNIPPETS } from "./examples";
 
 type Source = "design" | "job" | "example" | "none";
@@ -633,8 +633,12 @@ function updateFeed() {
 /** Neues Programm: alte Haltepunkte gehören nicht dazu */
 function newStops(p: SimProgram) {
   breaks.clear();
-  halts = haltLines(p.lines);
-  if (p.lines.length <= 20000) noteRule(["haltLines", p.lines], halts); // Vergleich mit Rust später
+  // M0/M1-Zeilen: Rust (WebAssembly) bis 20 000 Zeilen; nur aufsteigende Zeilennummern im Programm gelten
+  const n = p.lines.length;
+  halts = n <= 20000
+    ? ruleNow(["haltLines", p.lines], () => haltLines(p.lines),
+      r => Array.isArray(r) && r.every((x: unknown, i: number) => Number.isInteger(x) && (x as number) >= 0 && (x as number) < n && (i === 0 || (x as number) > r[i - 1])))
+    : haltLines(p.lines);
   showStop(null);
   updateFeed();
 }

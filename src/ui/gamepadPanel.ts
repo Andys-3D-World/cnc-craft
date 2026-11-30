@@ -6,7 +6,7 @@
 import { t, T, tip } from "../i18n/i18n";
 import { GamepadView, gamepadConfig, setGamepadConfig, setGamepadListener, initGamepad } from "../gamepad";
 import { ACTIONS, GamepadAction, BUTTON_COUNT, SPEED_LEVELS, assignButton, buttonLabel } from "../gamepadLogic";
-import { noteJog } from "../jogRulesRust";
+import { jogNow, cfgOk } from "../jogRulesRust";
 
 function options(withNone: boolean): string {
   let s = withNone ? `<option value="-1">—</option>` : "";
@@ -66,10 +66,11 @@ export function initGamepadPanel(logFn: (s: string) => void) {
   fill();
 
   enabled.addEventListener("change", () => setGamepadConfig({ ...gamepadConfig(), enabled: enabled.checked }));
-  // belegen; Rust prüft die Belegung später nach (noteJog, nie während der Fahrt)
+  // belegen: Rust rechnet sofort (WebAssembly), eine Antwort mit Doppelbelegung o. Ä. gilt nicht – dann das Fenster
   const assign = (target: GamepadAction | "deadman", btn: number) => {
-    const before = gamepadConfig(), next = assignButton(before, target, btn);
-    noteJog(["assignButton", before, target, btn], next);
+    const before = gamepadConfig();
+    const next = jogNow(["assignButton", before, target, btn], () => assignButton(before, target, btn),
+      r => cfgOk(r) && r.enabled === before.enabled && r.maxFeed === before.maxFeed && r.maxFeedZ === before.maxFeedZ);
     setGamepadConfig(next);
     fill();
   };

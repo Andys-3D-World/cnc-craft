@@ -11,7 +11,7 @@ import { addLayer, getLayers, moveLayer } from "../laserLayers";
 import { PRESETS, LaserKind, LaserPreset, presetValues, REF_WATT, LASER_KINDS, LINE_INTERVAL } from "../laserPresets";
 import { mountOwnPresets } from "./ownPresetSection";
 import { fmtFeed } from "../units";
-import { noteRule } from "../ruleCheckRust";
+import { ruleSure } from "../ruleCheckRust";
 
 const KEY = "cnc_craft_laser_presets";
 
@@ -105,8 +105,8 @@ export function openLaserPresetDialog(onAdded: (id: string) => void) {
     const p = PRESETS.find(x => x.id === b.dataset.id);
     if (!p) return;
     const { kind, watt } = read();
-    const v = presetValues(p, kind, watt);
-    noteRule(["presetValues", p, kind, watt], v); // Rust rechnet es später nach (Vergleich)
+    // Laserleistung und Tempo: Rust und Fenster rechnen beide, Rusts Werte gelten nur, wenn sie gleich sind (ruleSure)
+    const v = ruleSure(["presetValues", p, kind, watt], () => presetValues(p, kind, watt));
     if (!v) return;
     try { localStorage.setItem(KEY, JSON.stringify({ kind, watt })); } catch { /* egal */ }
     const engrave = p.op === "engrave";

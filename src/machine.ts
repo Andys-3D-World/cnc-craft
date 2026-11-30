@@ -19,7 +19,7 @@ import { t } from "./i18n/i18n";
 import { getMachineMode, setMachineMode, MachineMode } from "./machineMode";
 import { parseHalLine } from "./grblhalInfo";
 import { reportsInches } from "./units";
-import { noteRule } from "./ruleCheckRust";
+import { ruleSure } from "./ruleCheckRust";
 
 export interface MachineStatus {
   state: string;          // Idle, Run, Hold, Jog, Alarm, Door, Check, Home, Sleep
@@ -539,9 +539,9 @@ export async function initMachine(logFn: (s: string) => void) {
         if (parseHalLine(String(p.text || ""))) { fire("text", p); break; }
         {
           // $G-Antwort: aktives Koordinatensystem merken (die eigenen Abfragen nicht in die Konsole)
-          const wcs = parseActiveWcs(String(p.text || ""));
+          // Rust und Fenster lesen beide; Rusts Antwort gilt nur, wenn sie gleich ist (ruleSure)
+          const text = String(p.text || ""), wcs = ruleSure(["parseActiveWcs", text], () => parseActiveWcs(text));
           if (wcs) {
-            noteRule(["parseActiveWcs", String(p.text || "")], wcs, () => machine.job.active); // Vergleich mit Rust später
             machine.wcs = wcs;
             fire("wcs", wcs);
             if (muteParser > 0) { muteParser--; fire("text", p); break; }

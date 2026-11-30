@@ -29,6 +29,12 @@
 #[path = "../src-tauri/src/halinfo.rs"] pub mod halinfo;
 #[path = "../src-tauri/src/magazine.rs"] pub mod magazine;
 #[path = "../src-tauri/src/places.rs"] pub mod places;
+#[path = "../src-tauri/src/cameraoffset.rs"] pub mod cameraoffset;
+#[path = "../src-tauri/src/heightmap.rs"] pub mod heightmap;
+#[path = "../src-tauri/src/softlimits.rs"] pub mod softlimits;
+#[path = "../src-tauri/src/xyprobe.rs"] pub mod xyprobe;
+#[path = "../src-tauri/src/jogrules.rs"] pub mod jogrules;
+#[path = "../src-tauri/src/rules.rs"] pub mod rules;
 
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -70,6 +76,30 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
         "magazine_forget" => {
             let prev: magazine::Magazine = parse(a, "prev")?;
             json!(magazine::forget_tests(&prev, &magazine::clean_magazine(a.get("raw").unwrap_or(&Value::Null))))
+        }
+        "rules_check" => {
+            let calls: Vec<Vec<Value>> = parse(a, "calls")?;
+            json!(calls.iter().map(|c| rules::call(c)).collect::<Vec<_>>())
+        }
+        "jog_rules_check" => {
+            let calls: Vec<Vec<Value>> = parse(a, "calls")?;
+            json!(calls.iter().map(|c| jogrules::call(c)).collect::<Vec<_>>())
+        }
+        "camera_offset_check" => {
+            let calls: Vec<Vec<Value>> = parse(a, "calls")?;
+            json!(calls.iter().map(|c| cameraoffset::call(c)).collect::<Vec<_>>())
+        }
+        "height_map_check" => heightmap::run(&parse(a, "job")?),
+        "soft_limits" => {
+            let text: String = parse(a, "text")?;
+            let lines: Vec<String> = text.split('\n').map(String::from).collect();
+            let ext = softlimits::scan_job_extents(&lines, &parse(a, "start")?);
+            let res = softlimits::check_limits(&ext, &parse(a, "env")?);
+            json!({ "ext": ext, "res": res })
+        }
+        "xy_probe_check" => {
+            let log: Option<Vec<xyprobe::Call>> = parse(a, "log")?;
+            xyprobe::run(&parse(a, "job")?, &log.unwrap_or_default())
         }
         _ => return Err(format!("unknown command {cmd}")),
     })
