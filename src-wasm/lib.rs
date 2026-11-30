@@ -654,6 +654,24 @@ fn dispatch_bin(cmd: &str, data: &[u8]) -> Result<Vec<u8>, String> {
             out.extend(relief::build_raw(&head, &gray)?);
             Ok(out)
         }
+        // Grauwerte auf nx × ny bringen: 4 × u32 (sw, sh, nx, ny), dann sw·sh f32. Antwort: Kopf "{}" + nx·ny f32
+        "resample_gray" => {
+            let u = |k: usize| -> Result<usize, String> {
+                let b = data.get(k * 4..k * 4 + 4).ok_or("resample_gray: header too short")?;
+                Ok(u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize)
+            };
+            let (sw, sh, nx, ny) = (u(0)?, u(1)?, u(2)?, u(3)?);
+            let body = &data[16..];
+            if sw == 0 || sh == 0 || body.len() != sw * sh * 4 {
+                return Err("resample_gray: wrong size".into());
+            }
+            let gray: Vec<f32> = body.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
+            let mut out = vec![2u8, 0, 0, 0, b'{', b'}'];
+            for v in relief::resample_gray(&gray, sw, sh, nx, ny) {
+                out.extend(v.to_le_bytes());
+            }
+            Ok(out)
+        }
         "sim_parse" => {
             if data.len() < 4 {
                 return Err("sim_parse: no header".into());

@@ -4,6 +4,7 @@
  */
 import { buildRelief } from "./reliefBuild.ts";
 import { type HeightField } from "./heightField.ts";
+import { rustNowBin } from "../wasm/rustNow.ts";
 
 export interface ImageReliefOpts {
   /** Maße in mm und Raster-Knoten */
@@ -27,29 +28,16 @@ export interface ImageReliefOpts {
 
 export const DEFAULT_IMAGE_RELIEF = { depth: 5, invert: false, smooth: 0.3, contrast: 1, gamma: 1, border: 0, fade: 0, fadeTo: "top" as "top" | "bottom" };
 
-/** Grauwerte auf nx × ny Knoten bringen: beim Verkleinern mitteln, sonst weich zwischen den Pixeln. Zeile 0 = oben. */
+/** Grauwerte auf nx × ny Knoten bringen: beim Verkleinern mitteln, sonst weich zwischen den Pixeln. Zeile 0 = oben.
+ *  Rechnet nur Rust (relief.rs resample_gray, sofort als WebAssembly). */
 export function resampleGray(gray: Float32Array, sw: number, sh: number, nx: number, ny: number): Float32Array {
-  const out = new Float32Array(nx * ny);
-  const kx = (sw - 1) / Math.max(1, nx - 1), ky = (sh - 1) / Math.max(1, ny - 1);
-  const rx = kx / 2, ry = ky / 2;
-  for (let j = 0; j < ny; j++) {
-    const v = j * ky;
-    for (let i = 0; i < nx; i++) {
-      const u = i * kx;
-      if (rx >= 1 || ry >= 1) {
-        const x0 = Math.max(0, Math.ceil(u - rx)), x1 = Math.min(sw - 1, Math.floor(u + rx));
-        const y0 = Math.max(0, Math.ceil(v - ry)), y1 = Math.min(sh - 1, Math.floor(v + ry));
-        let s = 0, c = 0;
-        for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { s += gray[y * sw + x]; c++; }
-        if (c) { out[j * nx + i] = s / c; continue; }
-      }
-      const a = Math.min(sw - 1, Math.floor(u)), b = Math.min(sh - 1, Math.floor(v));
-      const a1 = Math.min(sw - 1, a + 1), b1 = Math.min(sh - 1, b + 1), fu = u - a, fv = v - b;
-      out[j * nx + i] = (gray[b * sw + a] * (1 - fu) + gray[b * sw + a1] * fu) * (1 - fv)
-        + (gray[b1 * sw + a] * (1 - fu) + gray[b1 * sw + a1] * fu) * fv;
-    }
-  }
-  return out;
+  const data = new Uint8Array(16 + gray.length * 4);
+  const dv = new DataView(data.buffer);
+  dv.setUint32(0, sw, true); dv.setUint32(4, sh, true); dv.setUint32(8, nx, true); dv.setUint32(12, ny, true);
+  data.set(new Uint8Array(gray.buffer, gray.byteOffset, gray.length * 4), 16);
+  const r = rustNowBin("resample_gray", data);
+  if (!r) throw new Error("resample_gray: Rust (WebAssembly) is not available");
+  return new Float32Array(r.body);
 }
 
 /** Grauwerte → Höhenfeld. flat = im Bild gibt es keine Helligkeits-Unterschiede */
