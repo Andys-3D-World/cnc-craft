@@ -38,7 +38,7 @@ import { selectedShapes, selectionBounds } from "./selection";
 import { setTool, onToolKey, live, updateCursor, pick } from "./tools";
 import { offsetOpenPath, sideOf } from "./offsetOpen";
 import { importInApp, readInRust } from "../importers/importRust";
-import { opSummary, opFromSummary, opSumUsable, type OpSum, tileSummary, tilesFromSummary, tileSumUsable, type TileSum, patternFromPlan, patternPlanUsable, type PatternPlanSum, applyFillet, filletUsable, type FilletRow } from "./shapeOpsRust";
+import { forRust, opFromSummary, opSumUsable, type OpSum, tilesFromSummary, tileSumUsable, type TileSum, patternFromPlan, patternPlanUsable, type PatternPlanSum, applyFillet, filletUsable, type FilletRow } from "./shapeOpsRust";
 import { joinOpenSummary, path as rustPath, pts as rustPts } from "./pathOpsRust";
 import { checkedPartGroups } from "./editMathRust";
 import { explodePath, joinOpen } from "./joinExplode";
@@ -935,15 +935,12 @@ async function runCombine(op: BoolOp) {
  * Beide geben dieselbe Zusammenfassung, aus der die neuen Formen gebaut werden (opFromSummary in shapeOpsRust.ts).
  */
 async function checkedOp(op: BoolOp | "split" | "weld", sel: any[], run: (shapes: any[]) => OpResult, more: Record<string, unknown> = {}): Promise<OpResult> {
-  const job = importInApp() ? { op, shapes: forRust(sel), ...structuredClone(more) } : {};
-  const sum = await readInRust<OpSum>("shape_ops_check", { job }, () => opSummary(run(sel)) as OpSum, { usable: r => opSumUsable(r, sel) });
-  return opFromSummary(sum, sel);
+  // in der App über die Brücke (wartet nicht), sonst sofort in der WebAssembly-Datei (run fragt ebenfalls Rust)
+  const job = { op, shapes: forRust(sel), ...structuredClone(more) };
+  const sum = await readInRust<OpSum | null>("shape_ops_check", { job }, () => null, { usable: r => !!r && opSumUsable(r, sel) });
+  return sum ? opFromSummary(sum, sel) : run(sel);
 }
 
-/** Auswahl für Rust: Bilder nur mit Kennung, Gruppe und Maßen (die Bilddaten braucht der Zwilling nicht) */
-function forRust(sel: any[]): any[] {
-  return sel.map((s: any) => s.type === "image" ? { id: s.id, type: s.type, groupId: s.groupId, x: s.x, y: s.y, w: s.w, h: s.h } : structuredClone(s));
-}
 
 /** Ergebnis übernehmen: alte Formen raus, neue rein und auswählen */
 function applyOp(r: OpResult, doneKey: string) {
@@ -1088,9 +1085,9 @@ function openTileDialog() {
 async function runTiles(sel: any[], o: TileOptions) {
   const W = o.w * MM_TO_PIXEL, H = o.h * MM_TO_PIXEL;
   // in der App teilt Rust (shapeops.rs), sonst das Fenster; beide geben dieselbe Zusammenfassung – bevor die Bilder dazukommen
-  const job = importInApp() ? { op: "tiles", shapes: forRust(sel), w: W, h: H } : {};
-  const sum = await readInRust<TileSum>("shape_ops_check", { job }, () => tileSummary(tileShapes(sel, W, H), sel) as TileSum, { usable: x => tileSumUsable(x, sel) });
-  const r = tilesFromSummary(sum, sel);
+  const sum = await readInRust<TileSum | null>("shape_ops_check", { job: { op: "tiles", shapes: forRust(sel), w: W, h: H } }, () => null,
+    { usable: x => !!x && tileSumUsable(x, sel) });
+  const r = sum ? tilesFromSummary(sum, sel) : tileShapes(sel, W, H);
   if (r.error) { log(t(r.error)); return; }
   const tiles = r.tiles;
   const tileAt = (x: number, y: number): Tile | undefined =>
@@ -1187,7 +1184,7 @@ function openPatternDialog() {
     try { localStorage.setItem(PATTERN_KEY, JSON.stringify(opts)); } catch { /* egal */ }
     close();
     // in der App plant Rust (shapeops.rs, plan) und das Fenster baut die Kopien danach; ohne Rust füllt das Fenster selbst
-    const job = importInApp() ? { op: "pattern", shapes: forRust(sel), o: opts, plan: true } : {};
+    const job = { op: "pattern", shapes: forRust(sel), o: opts, plan: true };
     const plan = await readInRust<PatternPlanSum | null>("shape_ops_check", { job }, () => null, { usable: x => !!x && patternPlanUsable(x, sel) });
     const r = plan ? patternFromPlan(plan, sel) : patternFill(sel, opts);
     if (r.error) { log(t(r.error)); return; }
@@ -1240,7 +1237,7 @@ function openFilletDialog() {
     if (!(r > 0)) return;
     try { localStorage.setItem(FILLET_KEY, JSON.stringify({ r, chamfer })); } catch { /* egal */ }
     // in der App rundet Rust eine Kopie ab (shapeops.rs) und die Formen übernehmen sein Ergebnis; ohne Rust rundet das Fenster
-    const job = importInApp() ? { op: "fillet", shapes: forRust(sel), r: r * MM_TO_PIXEL, chamfer } : {};
+    const job = { op: "fillet", shapes: forRust(sel), r: r * MM_TO_PIXEL, chamfer };
     const rows = await readInRust<FilletRow[] | null>("shape_ops_check", { job }, () => null, { usable: x => !!x && filletUsable(x, sel) });
     const counts = rows ? applyFillet(rows, sel) : sel.map((s: any) => roundCorners(s, r * MM_TO_PIXEL, chamfer));
     const corners = counts.reduce((a: number, b: number) => a + b, 0);

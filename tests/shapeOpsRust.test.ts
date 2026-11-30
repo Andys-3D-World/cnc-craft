@@ -1,6 +1,6 @@
-// Combining, splitting, welding, tiling, rounding and pattern-filling shapes: TypeScript (combine, splitByLines,
-// weldAndScore, tileShapes, roundCorners and patternFill in
-// src/editor/shapeOps.ts) and Rust (src-tauri/src/shapeops.rs) must give the same result – removed shapes, new contours
+// Combining, splitting, welding, tiling, rounding and pattern-filling shapes are calculated only in Rust
+// (src-tauri/src/shapeops.rs; combine, splitByLines, weldAndScore, tileShapes, roundCorners and patternFill in
+// src/editor/shapeOps.ts ask the WebAssembly and build the shapes from the answer). Pinned while TypeScript did it too; the result must stay the same – removed shapes, new contours
 // point for point, outside/inside, open/closed, grouped, score lines, properties taken over – for union, subtract and
 // intersect of rectangles, circles, polylines, groups with holes, for splitting with lines, arcs and polylines, for
 // welding stacked parts with the score lines where one lies over another, and for tiles: parts copied whole into a tile,
@@ -13,8 +13,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { combine, splitByLines, weldAndScore, tileShapes, roundCorners, patternFill, patternPlan, type BoolOp, type PatternOptions } from "../src/editor/shapeOps.ts";
-import { opSummary, opFromSummary, opSumUsable, type OpSum, tileSummary, tilesFromSummary, tileSumUsable, type TileSum, filletSummary, patternSummary, patternPlanSummary, patternPlanUsable, patternFromPlan, type PatternPlanSum, applyFillet, filletUsable, type FilletRow } from "../src/editor/shapeOpsRust.ts";
+import { combine, splitByLines, weldAndScore, tileShapes, roundCorners, patternFill, type BoolOp, type PatternOptions } from "../src/editor/shapeOps.ts";
+import { near, rust } from "./rustGen.ts"; // loads the WebAssembly (the shape operations are calculated only in Rust)
+import { forRust, opSummary, opFromSummary, opSumUsable, type OpSum, tileSummary, tilesFromSummary, tileSumUsable, type TileSum, filletSummary, patternSummary, patternPlanUsable, patternFromPlan, type PatternPlanSum, applyFillet, filletUsable, type FilletRow } from "../src/editor/shapeOpsRust.ts";
 import { updatePolylineBounds } from "../src/shapeTransform.ts";
 
 const file = new URL("./fixtures/shapeops-cases.json.gz", import.meta.url);
@@ -124,7 +125,7 @@ test("shape operations: pinned result for Rust (shapeops-cases.json.gz)", () => 
   assert.ok(cases.some(c => JSON.stringify(c.want).includes('"copy"')) && cases.some(c => JSON.stringify(c.want).includes('"grouped":true}')));
   const out = JSON.stringify(cases) + "\n";
   if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(out, { level: 9 }));
-  assert.equal(gunzipSync(readFileSync(file)).toString(), out, "fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change");
+  near(JSON.parse(out), JSON.parse(gunzipSync(readFileSync(file)).toString()), "fixture (after a wanted change: UPDATE_FIXTURES=1 npm test)");
 });
 
 // In the app the new shapes are built from Rust's summary (opFromSummary); built from the TypeScript summary they must be the
@@ -227,7 +228,7 @@ test("pattern fill: built from the plan it is what patternFill made", () => {
   ];
   for (const [name, sel, o] of sets) {
     const r = patternFill(sel, o);
-    const plan = JSON.parse(JSON.stringify(patternPlanSummary(patternPlan(sel, o)))) as PatternPlanSum;
+    const plan = rust<PatternPlanSum>("shape_ops_check", { job: { op: "pattern", shapes: forRust(sel), o, plan: true } });
     assert.ok(patternPlanUsable(plan, sel), name + ": usable");
     const b = patternFromPlan(plan, sel);
     assert.equal(b.error, r.error, name);

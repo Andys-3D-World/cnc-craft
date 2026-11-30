@@ -12,6 +12,11 @@ import { cloneShape, convertToPolyline, createPolyline, newId, shapeToPaths, tra
 
 const KEEP = ["toolId", "laserLayerId", "plasmaCutId", "millingDepth", "source"];
 
+/** Auswahl für Rust: Bilder nur mit Kennung, Gruppe und Maßen (die Bilddaten braucht Rust nicht) */
+export function forRust(sel: any[]): any[] {
+  return sel.map((s: any) => s.type === "image" ? { id: s.id, type: s.type, groupId: s.groupId, x: s.x, y: s.y, w: s.w, h: s.h } : structuredClone(s));
+}
+
 function shapeSummary(s: any): unknown {
   return {
     pts: s.points.map((p: { x: number; y: number }) => [p.x, p.y]), mode: s.millingMode, closed: !!s.closed, grouped: !!s.groupId,
