@@ -20,7 +20,7 @@ import { postCtx } from "../post/postContext";
 import { loadGcodeFromText } from "../machineStream";
 import { withPost, postedText, postFileName, postExtensions } from "../post/postExport";
 import { Axis, checkLong, cutBounds, holeLines, LongOpts, pinHits, Section, sections, SplitProgram, splitProgram, unsupported } from "../longBoard";
-import { checkImport, importInApp } from "../importers/importRust";
+import { dialogCalc } from "../dialogCalc";
 
 const KEY = "cnc_craft_longboard", SAFE_Z = 5.0;
 const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
@@ -137,15 +137,35 @@ export async function openLongBoard(log: (s: string) => void) {
     return [...out, ...body, ...foot()].join("\n") + "\n";
   };
 
-  let rustChecked = false;
+  // in der App teilt Rust das Programm (longboard.rs, long_board), sonst das Fenster (longBoard.ts); gezeigt, geladen und
+  // gespeichert werden seine Abschnitte. Treffer: Bahnen über Stiften (ab Abschnitt 2) bzw. über den Löchern (vor dem letzten)
+  type LbIn = { L: LongOpts; min: number; max: number; keep: number; hl: { x: number; y: number }[]; depth: number; holeTool: Record<string, unknown> };
+  type LbOut = { errs: string[]; secs: Section[]; parts: SplitProgram[]; hits: { pins: unknown[]; holes: unknown[] }[] };
+  const calc = dialogCalc<LbIn, LbOut>("long_board",
+    x => ({ job: { text: full, opts: x.L, min: x.min, max: x.max, safeZ: SAFE_Z, toolPrefix, keepM6: false, keep: x.keep, holes: x.hl, holeTool: x.holeTool, holeDepth: x.depth } }),
+    x => {
+      const errs = checkLong(x.L, x.min, x.max) as string[];
+      const sc = errs.includes("shift") ? [] : sections(x.L, x.max);
+      const ps = sc.map(sec => splitProgram(lines, x.L.axis, sec, SAFE_Z, toolPrefix));
+      return { errs, secs: sc, parts: ps, hits: ps.map(p => ({ pins: pinHits(p.trace, x.L.pins, x.keep), holes: pinHits(p.trace, x.hl, x.keep) })) };
+    },
+    (r, x) => shown(r, x),
+    { usable: r => Array.isArray(r.errs) && Array.isArray(r.secs) && Array.isArray(r.parts) && r.parts.length === r.secs.length && Array.isArray(r.hits) && r.hits.length === r.parts.length });
   const refresh = () => {
     for (const [id, k] of fields) if (document.activeElement !== $(id)) $(id).value = String(o[k]);
     $<HTMLSelectElement>("lb-axis").value = o.axis;
     $<HTMLSelectElement>("lb-tool").innerHTML = tools.map(x => `<option value="${esc(x.id)}"${x.id === o.tool ? " selected" : ""}${fits(x) ? "" : " disabled"}>${esc(x.name)} · Ø${x.diameter}</option>`).join("");
     const L = long(), min = o.axis === "x" ? bounds.x0 : bounds.y0, max = o.axis === "x" ? bounds.x1 : bounds.y1;
-    const errs = checkLong(L, min, max), warn: string[] = [];
-    secs = errs.includes("shift") ? [] : sections(L, max);
-    parts = secs.map(s => splitProgram(lines, L.axis, s, SAFE_Z, toolPrefix));
+    const x = pinTool(), depth = o.thick + 0.5;
+    const holeTool = { drill: x.type === "drill", diameter: x.diameter, feed: x.feedrate || 800, plunge: x.plungeFeed ?? DEFAULT_PLUNGE, stepZ: x.stepZ || 1 };
+    okAll = false;
+    calc.request({ L, min, max, keep: o.pinD / 2 + maxR + 1, hl: holes(o.shift), depth, holeTool });
+  };
+  const shown = (r: LbOut, x: LbIn) => {
+    if (!ov.isConnected) return;
+    const L = x.L, max = x.max, errs = r.errs, warn: string[] = [];
+    secs = r.secs;
+    parts = r.parts;
     const cross = o.axis === "x" ? [bounds.y0, bounds.y1] : [bounds.x0, bounds.x1];
     const wide = cross[0] < -1e-6 || cross[1] > bedWide() + 1e-6, pinWide = [o.p1, o.p2].some(v => v - o.pinD / 2 < 0 || v + o.pinD / 2 > bedWide());
     if (wide) warn.push(t("long.warnWide", { w: bedWide() }));
@@ -153,20 +173,9 @@ export async function openLongBoard(log: (s: string) => void) {
     for (const e of errs) warn.push(t("long.err." + e, { b: bedLen() }));
     if (!fits(pinTool())) warn.push(t("long.err.tool"));
     let hard = errs.length > 0 || wide || pinWide || !fits(pinTool());
-    const keep = o.pinD / 2 + maxR + 1;
-    // once per dialog: the same in Rust (longboard.rs), in the background; the sections in use stay the TypeScript ones
-    if (!rustChecked && importInApp()) {
-      rustChecked = true;
-      const hl = holes(o.shift), x = pinTool(), depth = o.thick + 0.5;
-      const holeTool = { drill: x.type === "drill", diameter: x.diameter, feed: x.feedrate || 800, plunge: x.plungeFeed ?? DEFAULT_PLUNGE, stepZ: x.stepZ || 1 };
-      checkImport("long_board", { job: { text: full, opts: L, min, max, safeZ: SAFE_Z, toolPrefix, keepM6: false, keep, holes: hl, holeTool, holeDepth: depth } }, {
-        bad, bounds, errs, secs, parts, hits: parts.map(p => ({ pins: pinHits(p.trace, L.pins, keep), holes: pinHits(p.trace, hl, keep) })),
-        holeLines: holeLines(hl, o.pinD, depth, holeTool, SAFE_Z)
-      });
-    }
-    parts.forEach((p, k) => {
-      if (k > 0 && pinHits(p.trace, L.pins, keep).length) { hard = true; warn.push(t("long.hitPin", { k: k + 1 })); }
-      if (k < parts.length - 1 && pinHits(p.trace, holes(o.shift), keep).length) { hard = true; warn.push(t("long.hitHole", { k: k + 1 })); }
+    r.hits.forEach((h, k) => {
+      if (k > 0 && h.pins.length) { hard = true; warn.push(t("long.hitPin", { k: k + 1 })); }
+      if (k < parts.length - 1 && h.holes.length) { hard = true; warn.push(t("long.hitHole", { k: k + 1 })); }
     });
     if (secs.length === 1 && !errs.length) warn.push(t("long.fitsAnyway"));
     if (hadZones) warn.push(t("long.zones"));
@@ -226,7 +235,7 @@ export async function openLongBoard(log: (s: string) => void) {
   }
   $<HTMLSelectElement>("lb-axis").addEventListener("change", () => { o.axis = $<HTMLSelectElement>("lb-axis").value; autoPos(); refresh(); });
   $<HTMLSelectElement>("lb-tool").addEventListener("change", () => { o.tool = $<HTMLSelectElement>("lb-tool").value; keepVals(); refresh(); });
-  const close = () => { clearTimeout(timer); ov.remove(); };
+  const close = () => { clearTimeout(timer); calc.close(); ov.remove(); };
   ov.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") close(); });
   $<HTMLButtonElement>("lb-close").onclick = close;
   refresh();
