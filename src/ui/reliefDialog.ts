@@ -15,8 +15,8 @@ import { HeightField, fieldPreviewTris, fieldRange, gridFor } from "../relief/he
 import { grayToField, resampleGray, DEFAULT_IMAGE_RELIEF } from "../relief/imageRelief.ts";
 import { VPt, loopBounds, loopsToField, ReliefProfile } from "../relief/vectorRelief.ts";
 import { ReliefBuilt, ReliefJob, buildRelief } from "../relief/reliefBuild.ts";
-import { reliefBody, reliefSummary } from "../relief/reliefRust.ts";
-import { checkImport, importInApp } from "../importers/importRust";
+import { reliefBody, reliefFromRaw } from "../relief/reliefRust.ts";
+import { importInApp } from "../importers/importRust";
 
 const KEY = "cnc_craft_relief";
 const PREVIEW_CELLS = 240;
@@ -205,9 +205,16 @@ function openDialog(src: Source, log: (s: string) => void) {
     btn.disabled = true;
     btn.textContent = t("rlf.building");
     try {
-      const job = src.full(o), r = await runFull(job, w => { worker = w; });
-      // the same in Rust (relief.rs), in the background; the relief used stays the TypeScript one
-      if (r && importInApp()) checkImport("relief_check", reliefBody(job), reliefSummary(r));
+      // in the app Rust builds the relief (relief.rs, relief_build), without Rust (or if it fails) the worker does
+      const job = src.full(o);
+      let r: ReliefBuilt | null | undefined;
+      if (importInApp()) {
+        try {
+          const { invoke } = await import("@tauri-apps/api/core");
+          r = reliefFromRaw(await invoke<ArrayBuffer>("relief_build", reliefBody(job)));
+        } catch (e) { console.warn("relief_build failed in Rust, the window builds the relief:", e); r = undefined; }
+      }
+      if (r === undefined) r = await runFull(job, w => { worker = w; });
       if (closed || !r) return;
       const p = src.preview(o);
       const thick = fieldRange(r.field) + o.base;

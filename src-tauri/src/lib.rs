@@ -1664,6 +1664,21 @@ async fn relief_check(request: tauri::ipc::Request<'_>) -> Result<Option<relief:
     .map_err(|e| e.to_string())?
 }
 
+/// RELIEF FÜR DAS FENSTER (relief.rs): derselbe Auftrag wie relief_check, Antwort als Rohdaten (Kopf, Höhenfeld, Netz) –
+/// das Fenster übernimmt das Relief (reliefRust.ts); leer = kein Relief
+#[tauri::command(async)]
+async fn relief_build(request: tauri::ipc::Request<'_>) -> Result<tauri::ipc::Response, String> {
+    let tauri::ipc::InvokeBody::Raw(body) = request.body() else { return Err("expected the job as raw data".into()) };
+    let body = body.clone();
+    let bytes = tauri::async_runtime::spawn_blocking(move || {
+        let (head, gray) = relief::split_body(&body)?;
+        relief::build_raw(&head, &gray)
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
 /// BOX-GENERATOR (boxgen.rs): Einstellungen des Dialogs. Der Dialog zeigt (auch in 3D) und fügt die Platten ein, die Rust
 /// rechnet (boxGen.ts, dialogCalc.ts).
 #[tauri::command(async)]
@@ -2596,6 +2611,7 @@ pub fn run() {
             fold_box_check,
             shadow_box_check,
             shape_ops_check,
+            relief_build,
             shape_box_check,
             family_deco_check,
             birth_layout_check,

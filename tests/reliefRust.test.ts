@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { buildRelief, type ReliefJob } from "../src/relief/reliefBuild.ts";
-import { reliefSummary, f32Hash } from "../src/relief/reliefRust.ts";
+import { reliefSummary, f32Hash, reliefFromRaw } from "../src/relief/reliefRust.ts";
 import { detailLoss, gridFor } from "../src/relief/heightField.ts";
 import { DEFAULT_IMAGE_RELIEF } from "../src/relief/imageRelief.ts";
 import type { VPt } from "../src/relief/vectorRelief.ts";
@@ -56,4 +56,22 @@ test("relief: pinned result for Rust (relief-cases.json.gz)", () => {
   const text = JSON.stringify({ pictures, cases, grids }) + "\n";
   if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(text, { level: 9 }));
   assert.equal(gunzipSync(readFileSync(file)).toString(), text, "fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change");
+});
+
+// The raw answer of relief_build (relief.rs build_raw: u32 head length, JSON head padded to 4, z then mesh as f32) read back by
+// the window gives the relief itself; an empty answer is "no relief", a cut-off one is an error.
+test("relief: the raw answer is read back to the same relief", () => {
+  const sw = 7, sh = 5, gray = new Float32Array(sw * sh).map((_, i) => (i * 37 % 11) / 10);
+  const job: ReliefJob = { kind: "image", gray, sw, sh, opts: { ...DEFAULT_IMAGE_RELIEF, w: 30, h: 20, nx: 13, ny: 9 } } as ReliefJob;
+  const r = buildRelief(job)!;
+  const head = new TextEncoder().encode(JSON.stringify({ nx: r.field.nx, ny: r.field.ny, w: r.field.w, h: r.field.h, x0: r.x0, y0: r.y0, flat: r.flat }));
+  const pad = (4 - head.length % 4) % 4, n = head.length + pad;
+  const buf = new ArrayBuffer(4 + n + 4 * (r.field.z.length + r.pos.length));
+  new DataView(buf).setUint32(0, n, true);
+  new Uint8Array(buf, 4, n).set([...head, ...Array(pad).fill(32)]);
+  new Float32Array(buf, 4 + n).set([...r.field.z, ...r.pos]);
+  const back = reliefFromRaw(buf)!;
+  assert.deepEqual(reliefSummary(back), reliefSummary(r));
+  assert.equal(reliefFromRaw(new ArrayBuffer(0)), null);
+  assert.throws(() => reliefFromRaw(buf.slice(0, buf.byteLength - 4)));
 });

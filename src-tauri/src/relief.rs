@@ -635,6 +635,38 @@ pub fn build(head: &Head, gray: &[f32]) -> Result<Option<Summary>, String> {
     Ok(loops_to_field(head.loops.as_deref().unwrap_or(&[]), o).map(|(f, x0, y0, flat)| summary(&f, x0, y0, flat)))
 }
 
+/// Das fertige Relief für das Fenster als Rohdaten (relief_build): u32 Länge des Kopfs, Kopf als JSON
+/// `{ nx, ny, w, h, x0, y0, flat }` (mit Leerzeichen auf ein Vielfaches von 4 aufgefüllt), dann z (nx·ny f32) und das Netz (f32),
+/// alles little-endian. Kein Relief (keine geschlossene Kontur): leer.
+pub fn build_raw(head: &Head, gray: &[f32]) -> Result<Vec<u8>, String> {
+    let (f, x0, y0, flat) = if head.kind == "image" {
+        let o = head.image.as_ref().ok_or("no image options")?;
+        if gray.len() != head.sw * head.sh {
+            return Err(format!("image has {} values, expected {}", gray.len(), head.sw * head.sh));
+        }
+        let (f, flat) = gray_to_field(gray, head.sw, head.sh, o);
+        (f, 0.0, 0.0, flat)
+    } else {
+        let o = head.vector.as_ref().ok_or("no vector options")?;
+        match loops_to_field(head.loops.as_deref().unwrap_or(&[]), o) {
+            Some(r) => r,
+            None => return Ok(Vec::new()),
+        }
+    };
+    let pos = field_to_mesh(&f);
+    let mut json = serde_json::json!({ "nx": f.nx, "ny": f.ny, "w": f.w, "h": f.h, "x0": x0, "y0": y0, "flat": flat }).to_string().into_bytes();
+    while json.len() % 4 != 0 {
+        json.push(b' ');
+    }
+    let mut out = Vec::with_capacity(4 + json.len() + 4 * (f.z.len() + pos.len()));
+    out.extend_from_slice(&(json.len() as u32).to_le_bytes());
+    out.extend_from_slice(&json);
+    for v in f.z.iter().chain(pos.iter()) {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+    Ok(out)
+}
+
 /// Kopf (JSON) und Grauwerte (f32, little-endian) aus dem Rohdaten-Aufruf
 pub fn split_body(body: &[u8]) -> Result<(Head, Vec<f32>), String> {
     let n = u32::from_le_bytes(body.get(..4).ok_or("short body")?.try_into().map_err(|_| "short body")?) as usize;
@@ -712,6 +744,21 @@ mod tests {
             let gray: Vec<f32> = if pic.is_empty() { vec![] } else { b64(all["pictures"][pic].as_str().unwrap()).chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect() };
             let got = build(&head, &gray).unwrap();
             same(&serde_json::to_value(&got).unwrap(), &c["want"], name);
+            // die Rohdaten für das Fenster tragen genau dieses Relief
+            let raw = build_raw(&head, &gray).unwrap();
+            match &got {
+                None => assert!(raw.is_empty(), "{name}: raw should be empty"),
+                Some(s) => {
+                    let n = u32::from_le_bytes(raw[..4].try_into().unwrap()) as usize;
+                    assert_eq!(n % 4, 0, "{name}: head padded");
+                    let h: Value = serde_json::from_slice(&raw[4..4 + n]).unwrap();
+                    assert_eq!((h["nx"].as_u64().unwrap() as usize, h["ny"].as_u64().unwrap() as usize), (s.nx, s.ny), "{name}");
+                    assert_eq!((h["w"].as_f64().unwrap(), h["h"].as_f64().unwrap(), h["x0"].as_f64().unwrap(), h["y0"].as_f64().unwrap(), h["flat"].as_bool().unwrap()), (s.w, s.h, s.x0, s.y0, s.flat), "{name}");
+                    let vals: Vec<f32> = raw[4 + n..].chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();
+                    let (z, pos) = vals.split_at(s.nx * s.ny);
+                    assert_eq!((f32_hash(z), f32_hash(pos)), (s.z, s.pos), "{name}: field and mesh");
+                }
+            }
             if !c["loss"].is_null() {
                 // das Feld noch einmal, für die Restfläche des Kugelfräsers
                 let f = if head.kind == "image" {
