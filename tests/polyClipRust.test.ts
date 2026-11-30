@@ -16,7 +16,6 @@ import { joint, type JointOptions } from "../src/joints.ts";
 import { shelf, type ShelfOptions } from "../src/shelf.ts";
 import { divider, type DividerOptions } from "../src/divider.ts";
 import { scene, type SceneOptions } from "../src/landscape.ts";
-import { birdhousePanels, type BirdhouseOptions } from "../src/birdhouse.ts";
 import { bridgeIslands } from "../src/stencilBridge.ts";
 
 const file = new URL("./fixtures/polyclip-cases.json.gz", import.meta.url);
@@ -132,8 +131,8 @@ test("polygon clipping: pinned result for Rust (polyclip-cases.json.gz)", () => 
   record("divider", () => { divider(dividerBase); divider({ ...dividerBase, outer: "tray", tool: 3 }); divider({ ...dividerBase, outer: "frame", cols: 2, rows: 1 }); });
   const sceneBase: SceneOptions = { x0: -40, x1: 40, bottom: -30, base: -15, hill: 4, item: 14, kind: "village", seed: 3 };
   record("landscape", () => { scene(sceneBase); scene({ ...sceneBase, kind: "trees", seed: 9 }); scene({ ...sceneBase, kind: "halloween", seed: 1 }); });
-  const birdBase: BirdhouseOptions = { w: 120, d: 120, h: 180, t: 6, finger: 15, kerf: 0, pitch: 40, overhang: 20, hole: 32, perch: true, drain: true, vent: true, hang: true, door: false };
-  record("birdhouse", () => { for (const [hanger, entrance] of [["tree", "clover"], ["crown", "tree"], ["wings", "circle"]] as const) birdhousePanels({ ...birdBase, w: 40, d: 34, h: 32, t: 3, finger: 8, pitch: 45, overhang: 4, hole: 14, drain: false, vent: false, hang: false, kind: "ornament", hanger, entrance, frame: true, base: "rect", baseMargin: 5 }); });
+  // the birdhouse is only in Rust now (birdhouse.rs): its recorded polygon-clipping calls stay as pinned
+  for (const c of JSON.parse(gunzipSync(readFileSync(file)).toString()) as { name?: string }[]) if (/^birdhouse \d+$/.test(c.name ?? "")) cases.push(c as typeof cases[number]);
   const sheet = rect(0, 0, 100, 100).slice(0, 4), hole = rect(20, 20, 80, 80).slice(0, 4), mid = rect(40, 40, 60, 60).slice(0, 4);
   record("stencil bridges", () => { bridgeIslands([sheet, hole, mid], { width: 4, count: 1, angle: 90, outerIsPart: true }); bridgeIslands([sheet, hole, mid], { width: 3, count: 3, angle: 30, outerIsPart: true }); });
 

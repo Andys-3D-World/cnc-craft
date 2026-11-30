@@ -1,7 +1,8 @@
 // Tests für den Vogelhaus-Generator – laufen mit `npm test`
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { birdhousePanels, birdDims, birdProblem, holeSpot, holeFloor, worldPt, birdhouseSize, HOLE_SIZES, HANGERS, ENTRANCES, BASES, ROOF_EDGES, type BirdhouseOptions, type BirdPanel } from "../src/birdhouse.ts";
+import { birdDims, holeSpot, worldPt, HOLE_SIZES, HANGERS, ENTRANCES, BASES, ROOF_EDGES, type BirdhouseOptions, type BirdPanel } from "../src/birdhouse.ts";
+import { birdhousePanels, birdProblem, holeFloor, birdhouseSize } from "./rustGen.ts";
 import type { V3 } from "../src/box.ts";
 
 type Pt = { x: number; y: number };

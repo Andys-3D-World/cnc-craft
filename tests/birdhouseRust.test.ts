@@ -1,4 +1,5 @@
-// Birdhouses: TypeScript (src/birdhouse.ts) and Rust (src-tauri/src/birdhouse.rs) must give the same panels, finished size,
+// Birdhouses: only Rust (src-tauri/src/birdhouse.rs, here in the WebAssembly build) makes them now – the TypeScript copy is
+// deleted and the pinned answers stay the reference. Rust must keep giving the same panels, finished size,
 // problem and entrance height – nest boxes with finger joints, roof tabs, every eave decoration, cleaning door on pins,
 // perch, drain, vents and hanging holes; ornaments with every base plate, ridge hanger, entrance shape and the frame; kerf;
 // and every problem (too small, entrance too wide, too low).
@@ -8,7 +9,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { birdhousePanels, birdhouseSize, birdProblem, holeFloor, HANGERS, ENTRANCES, BASES, ROOF_EDGES, type BirdhouseOptions } from "../src/birdhouse.ts";
+import { HANGERS, ENTRANCES, BASES, ROOF_EDGES, type BirdhouseOptions } from "../src/birdhouse.ts";
+import { birdhouse } from "./rustGen.ts";
 
 const file = new URL("./fixtures/birdhouse-cases.json.gz", import.meta.url);
 const nest: BirdhouseOptions = { w: 120, d: 120, h: 180, t: 6, finger: 20, kerf: 0, pitch: 40, overhang: 25, hole: 32,
@@ -22,8 +24,7 @@ test("birdhouses: pinned result for Rust (birdhouse-cases.json.gz)", () => {
   const add = (name: string, base: BirdhouseOptions, more: Partial<BirdhouseOptions>) => {
     const o = { ...base, ...more };
     let want: unknown;
-    try { want = JSON.parse(JSON.stringify({ problem: birdProblem(o), panels: birdhousePanels(o), size: birdhouseSize(o), floor: holeFloor(o) })); }
-    catch (e) { want = { err: e instanceof TypeError ? "TypeError" : String((e as Error).message) }; }
+    want = JSON.parse(JSON.stringify(birdhouse(o)));
     cases.push({ name, o: JSON.parse(JSON.stringify(o)), want });
   };
   add("nest", nest, {});
@@ -61,7 +62,19 @@ test("birdhouses: pinned result for Rust (birdhouse-cases.json.gz)", () => {
   add("ornament hole too low", orn, { h: 12, hole: 12 });
   add("ornament door ignored", orn, { door: true });
   assert.ok(cases.length >= 60);
-  const out = JSON.stringify(cases) + "\n";
-  if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(out, { level: 9 }));
-  assert.equal(gunzipSync(readFileSync(file)).toString(), out, "fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change");
+  // Rust's answers come in its own field order: the content is compared (numbers to 1e-9, as in cargo test)
+  if (process.env.UPDATE_FIXTURES) { writeFileSync(file, gzipSync(JSON.stringify(cases) + "\n", { level: 9 })); return; }
+  const pinned = JSON.parse(gunzipSync(readFileSync(file)).toString()) as typeof cases;
+  assert.equal(cases.length, pinned.length);
+  const near = (a: unknown, b: unknown, at: string): void => {
+    if (typeof a === "number" && typeof b === "number") { assert.ok(Math.abs(a - b) <= 1e-9 * (1 + Math.abs(b)), `${at}: ${a} vs ${b}`); return; }
+    if (Array.isArray(a) && Array.isArray(b)) { assert.equal(a.length, b.length, at + " length"); a.forEach((x, i) => near(x, b[i], `${at}[${i}]`)); return; }
+    if (a && b && typeof a === "object" && typeof b === "object") {
+      assert.deepEqual(Object.keys(a).sort(), Object.keys(b).sort(), at + " keys");
+      for (const k of Object.keys(a)) near((a as any)[k], (b as any)[k], `${at}.${k}`);
+      return;
+    }
+    assert.deepEqual(a, b, at);
+  };
+  cases.forEach((c, i) => { assert.deepEqual(c.o, pinned[i].o, c.name); near(c.want, pinned[i].want, c.name); });
 });

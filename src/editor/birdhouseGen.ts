@@ -8,19 +8,17 @@ import { loadSettings, saveSettings } from "./genRun";
 import { app, bedSizeMm } from "./editorState";
 import { createPolyline, MM_TO_PIXEL } from "../shapeTransform";
 import { t } from "../i18n/i18n";
-import { birdhousePanels, birdProblem, birdhouseSize, holeFloor, HOLE_SIZES, HANGERS, ENTRANCES, BASES, ROOF_EDGES, type BirdhouseOptions, type BirdKind, type BirdProblem } from "../birdhouse";
+import { HOLE_SIZES, HANGERS, ENTRANCES, BASES, ROOF_EDGES, type BirdhouseOptions, type BirdKind, type BirdProblem } from "../birdhouse";
 import { Box3DView } from "./box3d";
 import { layout } from "./boxGen";
-import { dialogCalc } from "../dialogCalc";
+import { dialogCalc, rustOnly } from "../dialogCalc";
+import type { Panel } from "../box";
 
 const KEY = "cnc_craft_birdhouse";
-/** alles zu einem Vogelhaus auf einmal – wie birdhouse() in birdhouse.rs; mit Problem keine Platten (wie früher die Vorschau) */
-type BirdAll = { problem: BirdProblem; panels: ReturnType<typeof birdhousePanels>; size: { W: number; D: number; H: number }; floor: number };
-function birdAll(b: BirdhouseOptions): BirdAll {
-  const problem = birdProblem(b);
-  if (problem) return { problem, panels: [], size: { W: 0, D: 0, H: 0 }, floor: 0 };
-  return { problem, panels: birdhousePanels(b), size: birdhouseSize(b), floor: holeFloor(b) };
-}
+/** alles zu einem Vogelhaus auf einmal – birdhouse() in birdhouse.rs (nur noch Rust: in der App und als WebAssembly);
+ * mit Problem keine Platten */
+type BirdAll = { problem: BirdProblem; panels: Panel[]; size: { W: number; D: number; H: number }; floor: number };
+const birdAll = rustOnly<BirdhouseOptions, BirdAll>("birdhouse_check");
 
 const VIEW_KEY = "cnc_craft_box_view"; // dieselbe Wahl wie beim Box-Generator: "2d" oder "3d"
 const KINDS: BirdKind[] = ["nest", "ornament"];
