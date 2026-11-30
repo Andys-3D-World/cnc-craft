@@ -265,13 +265,13 @@ export function onMouseDown(e: MouseEvent, sx: number, sy: number) {
       placeTab();
       break;
     case "trim":
-      if (trimClick(live.raw)) finishChange();
+      void trimClick(live.raw).then(ok => { if (ok) finishChange(); });
       break;
     case "corner":
-      if (cornerClick(live.raw)) finishChange();
+      void cornerClick(live.raw).then(ok => { if (ok) finishChange(); });
       break;
     case "extend":
-      if (extendClick(live.raw)) finishChange();
+      void extendClick(live.raw).then(ok => { if (ok) finishChange(); });
       break;
     case "constrain":
       if (conClick(live.raw, openValue)) finishChange();

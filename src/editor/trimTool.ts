@@ -5,8 +5,8 @@
  */
 import { app } from "./editorState";
 import { hitTest } from "./selection";
-import { intersections, nearestStation, pathLength, remainingSpans, slicePath, trimSpan, trimTargetPath, piecesFromSpans } from "./trim";
-import { checkImport, importInApp } from "../importers/importRust";
+import { intersections, nearestStation, pathLength, remainingSpans, slicePath, trimSpan, trimTargetPath, piecesFromSpans, type Span } from "./trim";
+import { readInRust } from "../importers/importRust";
 import { Path, Pt, shapeToPaths } from "../shapeTransform";
 import { t } from "../i18n/i18n";
 
@@ -42,23 +42,21 @@ export function trimMouseMove(world: Pt) {
 }
 
 /** true = es wurde etwas geändert */
-export function trimClick(world: Pt): boolean {
+export async function trimClick(world: Pt): Promise<boolean> {
   const hit = hitTest(world.x, world.y);
   if (!hit) return false;
   if (hit.type === "image") { log(t("trim.noImage")); return false; }
   const c = target(hit);
   if (!c) return false;
-  const len = pathLength(c.path), s0 = nearestStation(c.path, world).s;
-  const span = trimSpan(len, c.path.closed, c.cuts, s0);
-  // the same in Rust (trim.rs), in the background; what is changed in the drawing stays the TypeScript result
-  if (importInApp()) {
-    const rem = span ? remainingSpans(len, c.path.closed, span) : null;
-    checkImport("trim_check", { path: c.path, cutters: c.cutters, at: world }, {
-      cuts: c.cuts, s: s0, span, removed: span ? slicePath(c.path, span) : null, remaining: rem, pieces: rem ? rem.map(sp => slicePath(c.path, sp)) : null
-    });
-  }
-  if (!span) { log(t("trim.noCut")); return false; }
-  const pieces = piecesFromSpans(hit, c.path, remainingSpans(len, c.path.closed, span));
+  // in the app Rust works out which part goes (trim.rs, trim_check), without Rust the window does
+  type Rem = { span: Span | null; remaining: Span[] | null };
+  const r = await readInRust<Rem>("trim_check", { path: c.path, cutters: c.cutters, at: { x: world.x, y: world.y } }, () => {
+    const len = pathLength(c.path), span = trimSpan(len, c.path.closed, c.cuts, nearestStation(c.path, world).s);
+    return { span, remaining: span ? remainingSpans(len, c.path.closed, span) : null };
+  }, { usable: x => x?.remaining === null ? !x.span : Array.isArray(x?.remaining) && x.remaining.every(sp => Number.isFinite(sp?.from) && Number.isFinite(sp?.to)) });
+  if (!r.span || !r.remaining) { log(t("trim.noCut")); return false; }
+  if (app().shapes.indexOf(hit) < 0) return false; // inzwischen gelöscht
+  const pieces = piecesFromSpans(hit, c.path, r.remaining);
   const st = app();
   const at = st.shapes.indexOf(hit);
   const next = [...st.shapes];
