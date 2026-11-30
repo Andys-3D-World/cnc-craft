@@ -8,6 +8,9 @@
  * Zeichen dasselbe ist. cam.ts merkt sich deshalb jeden Schritt (Eingabe, Einstellungen, Ergebnis), und checkPost()
  * lässt Rust dieselben Schritte rechnen. Weicht etwas ab, bleibt es beim Text aus dem TypeScript und ein Hinweis bittet
  * darum, das zu melden. Vorschau im Browser und Tests: ohne Rust, nichts wird geprüft.
+ *
+ * NUR RUST (App): ist der G-Code der Formen aus Rust gekommen (innerInRust in cam.ts), rechnet Rust auch diese Schritte
+ * (runPostRust unten) – dann rechnet das Fenster sie nicht mit und es gibt nichts zu vergleichen.
  */
 
 /** adapt: Rusts Antwort in die Form bringen, in der das TypeScript sein Ergebnis hat (z. B. Hinweise als Text) */
@@ -116,4 +119,43 @@ export async function checkPost(steps: PostStep[]): Promise<string | null> {
   }
   lastPostSource = "rust";
   return null;
+}
+
+// ---- Schritte nach dem G-Code: einmal beschrieben, zwei Treiber ----
+
+/**
+ * Ein Schritt nach dem G-Code fragt „rechne mir das“: Befehl in Rust, seine Angaben, und wie das Fenster ihn rechnet.
+ * Die Schritte selbst stehen einmal in cam.ts (finishGen, als Generator: `const r = yield req`); wer antwortet,
+ * entscheidet der Treiber – so können Fenster- und Rust-Weg nicht auseinanderlaufen.
+ */
+export interface PostReq { cmd: string; args: Record<string, unknown>; ts: () => any }
+export type PostGen<T> = Generator<PostReq, T, any>;
+
+/** Fenster: jeder Schritt rechnet im TypeScript und wird für den Vergleich mit Rust gemerkt (checkPost) */
+export function runPostSync<T>(gen: PostGen<T>): T {
+  let it = gen.next();
+  while (!it.done) {
+    const q = it.value, r = q.ts();
+    notePost(q.cmd, q.args, r);
+    it = gen.next(r);
+  }
+  return it.value;
+}
+
+/**
+ * App („nur Rust“): jeder Schritt rechnet in Rust. Scheitert Rust bei einem Schritt, rechnet das Fenster diesen einen.
+ * onFallback bekommt den Grund (für das Terminal).
+ */
+export async function runPostRust<T>(gen: PostGen<T>, onFallback: (cmd: string, why: string) => void = () => {}): Promise<T> {
+  const { askRust } = await import("./gcodeRust.ts");
+  let it = gen.next();
+  while (!it.done) {
+    const q = it.value;
+    const a = await askRust<any>(q.cmd, q.args, j => j, r => !!r && typeof r === "object");
+    let r: any;
+    if (a.ok) r = a.r;
+    else { onFallback(q.cmd, a.no); r = q.ts(); }
+    it = gen.next(r);
+  }
+  return it.value;
 }

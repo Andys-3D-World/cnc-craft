@@ -30,3 +30,27 @@ test("G-code from Rust: no job, an error, no answer or an unusable answer – th
   handler = async () => ({ gcode: "   " });
   assert.equal((await askRust<{ gcode: string }>("laser_generate", { a: 1 }, j => j, r => r.gcode.trim() !== "")).ok, false);
 });
+
+test("steps after the G-code: written once, answered by the window or by Rust", async () => {
+  const { runPostSync, runPostRust, recordPost, takePost } = await import("../src/camPost.ts");
+  // two steps: the second gets what the first gave
+  function* steps(g: string) {
+    const a: { gcode: string } = yield { cmd: "post_arcfit", args: { gcode: g }, ts: () => ({ gcode: g + "|fit-ts" }) };
+    const b: { gcode: string } = yield { cmd: "post_keepouts", args: { gcode: a.gcode }, ts: () => ({ gcode: a.gcode + "|zones-ts" }) };
+    return b.gcode;
+  }
+  recordPost();
+  assert.equal(runPostSync(steps("G")), "G|fit-ts|zones-ts");
+  assert.deepEqual(takePost().map(s => s.cmd), ["post_arcfit", "post_keepouts"], "the window's steps are kept for the comparison with Rust");
+
+  const asked: string[] = [];
+  handler = async (cmd, args) => { asked.push(cmd); return { gcode: args.gcode + "|" + cmd + "-rust" }; };
+  assert.equal(await runPostRust(steps("G")), "G|post_arcfit-rust|post_keepouts-rust");
+  assert.deepEqual(asked, ["post_arcfit", "post_keepouts"]);
+
+  // Rust fails at one step: the window does that one, Rust the next
+  const fell: string[] = [];
+  handler = async (cmd, args) => { if (cmd === "post_arcfit") throw new Error("gone"); return { gcode: args.gcode + "|" + cmd + "-rust" }; };
+  assert.equal(await runPostRust(steps("G"), cmd => fell.push(cmd)), "G|fit-ts|post_keepouts-rust");
+  assert.deepEqual(fell, ["post_arcfit"]);
+});

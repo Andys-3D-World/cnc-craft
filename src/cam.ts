@@ -20,7 +20,7 @@ import { isLaser, isLathe, isMill, isPlasma, isPlotter } from "./machineMode";
 import { generatePlasmaGcode } from "./plasmaCam";
 import { generateLaserGcode } from "./laserCam";
 import { latheGcodeFromDesign } from "./lathe/latheJob";
-import { rotary, applyRotary, outsideBand, circumference, rotaryCheck, stockShapeWarnings } from "./rotary";
+import { rotary, rotaryGen, outsideBand, circumference, rotaryCheck, stockShapeWarnings } from "./rotary";
 import { minRadius } from "./rotaryStock";
 import { stockWarnings, stockOptions, hasUsedArea, shapeOnUsedArea, ownStock } from "./stock";
 import { countOutside, deepestZ } from "./stockFit";
@@ -47,7 +47,7 @@ import { postCtx } from "./post/postContext";
 import { withPost, postedText, postFileName, postExtensions } from "./post/postExport";
 import { shadowMill, rustChecked, setChecking, millJob, jobTools } from "./camJob";
 import { askRust, gcodeInApp, gcodeLog, type RustWarn } from "./gcodeRust";
-import { recordPost, notePost, takePost, checkPost, recordingPost, postInApp, type PostStep } from "./camPost";
+import { recordPost, notePost, takePost, checkPost, recordingPost, postInApp, runPostSync, runPostRust, type PostStep, type PostGen } from "./camPost";
 import { laserJob, laserBody } from "./laserJob";
 import { plasmaJob } from "./plasmaJob";
 import { isInch } from "./units";
@@ -204,7 +204,16 @@ export const RUST_DIFF_EVENT = "cnc-rust-diff";
  * G-Code aus dem TypeScript; der Vergleich mit Rust läuft danach im Hintergrund. Findet er einen Unterschied, kommt der
  * Hinweis über das Ereignis RUST_DIFF_EVENT in die Konsole. Was an die Maschine oder in eine Datei geht, wartet weiter.
  */
-export async function generateGcodeFull(allShapes: any, opts: { flat?: boolean; side?: Side; preview?: boolean } = {}): Promise<GcodeResult> {
+/** G-Code-Rechnungen nacheinander: Rust und die Schritte danach warten zwischendurch, und Hinweise, Gewinde, Werkzeuge
+ *  liegen in gemeinsamen Listen (lastGcodeWarnings …) – zwei gleichzeitige Rechnungen dürfen sich die nicht vermischen */
+let gcodeQueue: Promise<unknown> = Promise.resolve();
+export function generateGcodeFull(allShapes: any, opts: { flat?: boolean; side?: Side; preview?: boolean } = {}): Promise<GcodeResult> {
+  const run = gcodeQueue.then(() => generateGcodeFullNow(allShapes, opts));
+  gcodeQueue = run.catch(() => {});
+  return run;
+}
+
+async function generateGcodeFullNow(allShapes: any, opts: { flat?: boolean; side?: Side; preview?: boolean } = {}): Promise<GcodeResult> {
   // PLOTTER: G-code (pen or knife on a G-code machine) from Rust; HPGL is saved in the Plotter section
   if (isPlotter()) return plotterGcode(allShapes);
   const result = (gcode: string | null): GcodeResult => ({
@@ -233,7 +242,9 @@ export async function generateGcodeFull(allShapes: any, opts: { flat?: boolean; 
         lastGcodeWarnings = asked.warnings; lastThreads = asked.threads; lastSectionTools = asked.sectionTools; lastGcodeNotes = [];
         lastGcodeSource = "rust";
         gcodeLog(`gcode: ${asked.what} G-code from Rust only (${asked.gcode ? asked.gcode.split("\n").length : 0} lines, ${Math.round(asked.ms)} ms), the window did not make it`);
-        return finished(prep.finish, asked.gcode);
+        // die Schritte danach (Bogen-Glättung, Sperrzonen, Drehachse) ebenfalls in Rust; scheitert einer, rechnet ihn das Fenster
+        const g = await runPostRust(prep.finishGen(asked.gcode), (cmd, why) => { console.warn(`${cmd}: Rust could not, the window does –`, why); gcodeLog(`${cmd}: Rust could not (${why}) – the window did this step`); });
+        return result(g);
       }
       console.warn("G-code: Rust could not make it, the window does –", asked.no);
       gcodeLog(`gcode: Rust could not make it (${asked.no}) – the window makes the G-code`);
@@ -307,7 +318,7 @@ function gcodeRun(allShapes: any, opts: { flat?: boolean; side?: Side }): { done
  * Vorbereitung von gcodeRun ohne den G-Code der Formen: forInner = die Formen, aus denen er entsteht (Fenster:
  * generateGcodeInner, App: Rust – innerInRust), finish = alles danach. { done } = Drehbank/Plotter (schon fertig).
  */
-function gcodePrep(allShapes: any, opts: { flat?: boolean; side?: Side }): { done: string | null } | { forInner: any[]; finish: (g: string | null) => string | null } {
+function gcodePrep(allShapes: any, opts: { flat?: boolean; side?: Side }): { done: string | null } | { forInner: any[]; finish: (g: string | null) => string | null; finishGen: (g: string | null) => PostGen<string | null> } {
   // DREHBANK: ganz eigenes Programm (X/Z), nichts von den Fräs-Schritten unten gilt dort
   // PLOTTER: only Rust writes it (plotter.rs) and that needs waiting – generateGcodeFull() asks it, this quick path has none
   if (isPlotter()) {
@@ -335,27 +346,32 @@ function gcodePrep(allShapes: any, opts: { flat?: boolean; side?: Side }): { don
   lastGcodeNotes = [];
   // Zweiseitig: das Programm der Vorderseite bohrt die Löcher für die Passstifte mit
   const forInner = two && two.pins.length ? [...used, ...two.pins] : used;
-  const finish = (g: string | null): string | null => {
+  /**
+   * Alles nach dem G-Code der Formen, als Schritte (camPost.ts): Bogen-Glättung, Sperrzonen und Drehachse fragen mit
+   * `yield` – das Fenster (runPostSync) oder in der App Rust (runPostRust) antwortet.
+   */
+  function* finishGen(g: string | null): PostGen<string | null> {
   // nach einem await (generateGcodeChecked) können andere Aufrufe diese Werte geändert haben
   flatOnly = !!opts.flat;
   zoneSource = two ? two.shapes : null;
   allSkipped = skipped.size > 0 && skipped.size === shapes.length;
   // Arc Fitting: nach Vorschub-Anpassung und Nachmess-Punkten, nur Fräse, nicht mit Drehachse (arcFit.ts)
   if (g && arcFit.on && isMill() && !rotary.on) {
-    const r = fitArcs(g, arcFit.tol);
-    notePost("post_arcfit", { gcode: g, tol: arcFit.tol }, r);
+    const src: string = g, tol = arcFit.tol;
+    const r: ReturnType<typeof fitArcs> = yield { cmd: "post_arcfit", args: { gcode: src, tol }, ts: () => fitArcs(src, tol) };
     g = r.gcode;
     if (r.arcs) lastGcodeNotes.push(t("arc.result", { before: r.before, after: r.after, arcs: r.arcs, pct: Math.round((1 - r.after / r.before) * 100) }));
   }
-  if (g && isMill()) g = applyZones(g, used);
-  if (g && rotary.on && !flatOnly && !isPlasma() && !isLathe()) g = rotaryGcode(g, used);
+  if (g && isMill()) g = yield* zonesGen(g, used);
+  if (g && rotary.on && !flatOnly && !isPlasma() && !isLathe()) g = yield* rotaryGcodeGen(g, used);
   if (skipped.size && !allSkipped) lastGcodeWarnings.push(t("stock.skipped", { n: skipped.size }));
   else if (g && !two) lastGcodeWarnings.push(...stockWarnings(shapes, n => t("stock.gcodeWarn", { n })));
   if (g && !two) lastGcodeWarnings.push(...fitWarnings(g, used));
   if (g && two) { g = two.header + g; lastGcodeWarnings.push(...two.warnings); }
   return g;
-  };
-  return { forInner, finish };
+  }
+  const finish = (g: string | null): string | null => runPostSync(finishGen(g));
+  return { forInner, finish, finishGen };
 }
 
 type RustInner = { ok: true; gcode: string | null; warnings: string[]; threads: ThreadInfo[]; sectionTools: (MillingTool | null)[]; what: string; ms: number } | { ok: false; no: string };
@@ -423,14 +439,13 @@ function fitWarnings(g: string, used: any[]): string[] {
 }
 
 /** Sperrzonen (keepOut.ts): Eilfahrten anheben, Schnitte hinein melden. Mit Drehachse gibt es keine feste Fläche → nur Hinweis */
-function applyZones(g: string, used: any[]): string {
+function* zonesGen(g: string, used: any[]): PostGen<string> {
   const zones = zonesFromShapes(zoneSource ?? appState.shapes);
   if (!zones.length) return g;
   if (rotary.on) { lastGcodeWarnings.push(t("ko.rotary")); return g; }
   const dia = Math.max(0, ...used.map((s: any) => { const tl = toolForShape(s); return tl ? cutDiameter(tl) : 3; }));
   const note = `(${ascii(tMm("gc.keepOut"))})`;
-  const r = applyKeepOuts(g, zones, { radius: dia / 2, note });
-  notePost("post_keepouts", { gcode: g, zones, radius: dia / 2, note }, r);
+  const r: ReturnType<typeof applyKeepOuts> = yield { cmd: "post_keepouts", args: { gcode: g, zones, radius: dia / 2, note }, ts: () => applyKeepOuts(g, zones, { radius: dia / 2, note }) };
   if (r.raised) lastGcodeNotes.push(t("ko.raised", { n: r.raised }));
   if (r.unsure) lastGcodeWarnings.push(t("ko.unsure"));
   for (const h of r.hits) {
@@ -443,7 +458,7 @@ function applyZones(g: string, used: any[]): string {
  * Drehachse (Laser und Fräse): Y auf den Umfang umrechnen (Y-Anschluss) oder in eine A-Achse (Grad),
  * Bögen in Geraden, Vorschub auf der Oberfläche – siehe rotary.ts / rotaryWrap.ts
  */
-function rotaryGcode(gcode: string, shapes: any[]): string | null {
+function* rotaryGcodeGen(gcode: string, shapes: any[]): PostGen<string | null> {
   const chk = rotaryCheck();
   if (chk.block) { lastGcodeWarnings.unshift(chk.block); return null; }
   if (chk.warn) lastGcodeWarnings.push(chk.warn);
@@ -455,7 +470,7 @@ function rotaryGcode(gcode: string, shapes: any[]): string | null {
     const deep = Math.max(0, ...shapes.map((s: any) => Math.abs(Number(s.millingDepth) || 0)));
     if (deep >= minRadius(rotary)) lastGcodeWarnings.push(t("rot.tooDeep", { d: deep, r: +minRadius(rotary).toFixed(2) }));
   }
-  const r = applyRotary(gcode);
+  const r: { gcode: string } | { error: string } = yield* rotaryGen(gcode);
   if ("error" in r) { lastGcodeWarnings.unshift(r.error); return null; }
   return r.gcode;
 }
