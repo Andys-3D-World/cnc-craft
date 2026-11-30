@@ -1,44 +1,36 @@
 /**
- * POLYGONE VERKNÜPFEN: STICHPROBE FÜR DEN RUST-ZWILLING
+ * POLYGONE VERKNÜPFEN IN RUST (polyclip.rs als WebAssembly)
  *
- * Fast alle Generatoren rechnen mit polygon-clipping (union, intersection, xor, difference). In der App schaut dieses
- * Modul höchstens alle 3 Sekunden einem Aufruf zu (bis 20 000 Punkte): dieselbe Eingabe geht im Hintergrund an Rust
- * (src-tauri/src/polyclip.rs), das Ergebnis wird verglichen. Eine Abweichung steht nur in der Konsole und beim
- * Entwickeln im Terminal. Die Generatoren bekommen immer das Ergebnis von polygon-clipping – unverändert, auch einen
- * Fehler. Dafür werden die vier Funktionen der Bibliothek einmal beim Start umhüllt.
- * Vorschau im Browser und Tests: ohne Rust, nichts wird umhüllt.
+ * Fast alle Generatoren rechnen mit polygon-clipping (union, intersection, xor, difference). Beim Start werden die vier
+ * Funktionen der Bibliothek einmal umhüllt: jeder Aufruf geht sofort an Rust (dieselbe Datei wie in der App, als
+ * WebAssembly – wasm/rustNow.ts), die Koordinaten bitgenau als Rohdaten (polyClipRust.ts). Ohne WebAssembly, bei einer
+ * Eingabe, die Rust nicht lesen kann, oder wenn Rust ablehnt, rechnet polygon-clipping wie bisher – auch derselbe Fehler
+ * kommt dann von dort. Dass beide gleich rechnen, zeigen die Zwillings-Tests (polyclip-Fälle, auch im WebAssembly-Bau).
  */
 import polygonClipping from "polygon-clipping";
-import { checkImport, importInApp } from "./importers/importRust.ts";
-import { clipError, clipPoints, polyClipBody, type ClipOp } from "./polyClipRust.ts";
+import { polyClipBody, type ClipOp, type ClipResult } from "./polyClipRust.ts";
+import { rustNowRaw } from "./wasm/rustNow.ts";
 
-const GAP_MS = 3000;
-const MAX_POINTS = 20000;
 let installed = false;
-let last = -Infinity;
+
+/** Ergebnis von Rust für einen Aufruf, oder undefined (dann rechnet polygon-clipping) */
+export function clipInRust(op: ClipOp, geoms: unknown[]): unknown {
+  const body = polyClipBody([{ op, geoms }]);   // vorher: wer aufruft, darf die Eingabe danach ändern
+  if (!body) return undefined;
+  const r = rustNowRaw<ClipResult[]>("polyclip", body);
+  const one = Array.isArray(r) && r.length === 1 ? r[0] : null;
+  return one && "ok" in one && Array.isArray(one.ok) ? one.ok : undefined;
+}
 
 export function installPolyClipCheck() {
-  if (installed || !importInApp()) return;
+  if (installed) return;
   installed = true;
   const pc = polygonClipping as unknown as Record<ClipOp, (...g: unknown[]) => unknown>;
   for (const op of ["union", "intersection", "xor", "difference"] as ClipOp[]) {
     const orig = pc[op];
     pc[op] = (...geoms: unknown[]) => {
-      const now = performance.now();
-      if (now - last < GAP_MS) return orig(...geoms);
-      const n = clipPoints(geoms);
-      if (n < 0 || n > MAX_POINTS) return orig(...geoms);
-      last = now;
-      const body = polyClipBody([{ op, geoms }]);   // vorher: wer aufruft, darf die Eingabe danach ändern
-      let res: unknown;
-      try {
-        res = orig(...geoms);
-      } catch (e) {
-        if (body) checkImport("polyclip_check", body, [{ err: clipError(e) }]);
-        throw e;
-      }
-      if (body) checkImport("polyclip_check", body, [{ ok: JSON.parse(JSON.stringify(res)) }]);
-      return res;
+      const r = clipInRust(op, geoms);
+      return r !== undefined ? r : orig(...geoms);
     };
   }
 }

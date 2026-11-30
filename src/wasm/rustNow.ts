@@ -11,6 +11,7 @@ type Exports = {
   wasm_alloc(len: number): number;
   wasm_free(ptr: number, len: number): void;
   wasm_call(cmdPtr: number, cmdLen: number, argPtr: number, argLen: number): number;
+  wasm_call_raw(cmdPtr: number, cmdLen: number, dataPtr: number, dataLen: number): number;
   wasm_out_ptr(): number;
 };
 
@@ -52,13 +53,22 @@ function put(x: Exports, bytes: Uint8Array): number {
 
 /** Sofort in Rust rechnen; null = nicht verfügbar oder gescheitert (dann rechnet der Aufrufer selbst) */
 export function rustNow<T>(cmd: string, args: unknown): T | null {
+  return call<T>(cmd, enc.encode(JSON.stringify(args)), false);
+}
+
+/** wie rustNow, der Auftrag als Rohdaten (z. B. Koordinaten bitgenau für polyclip) */
+export function rustNowRaw<T>(cmd: string, data: Uint8Array): T | null {
+  return call<T>(cmd, data, true);
+}
+
+function call<T>(cmd: string, a: Uint8Array, raw: boolean): T | null {
   const x = ex;
   if (!x) return null;
   let cp = 0, ap = 0;
-  const c = enc.encode(cmd), a = enc.encode(JSON.stringify(args));
+  const c = enc.encode(cmd);
   try {
     cp = put(x, c); ap = put(x, a);
-    const n = x.wasm_call(cp, c.length, ap, a.length);
+    const n = raw ? x.wasm_call_raw(cp, c.length, ap, a.length) : x.wasm_call(cp, c.length, ap, a.length);
     const out = JSON.parse(dec.decode(new Uint8Array(x.memory.buffer, x.wasm_out_ptr(), n)));
     x.wasm_free(cp, c.length); x.wasm_free(ap, a.length);
     if ("err" in out) { console.warn(`${cmd}: Rust (WebAssembly) refused – ${out.err}`); return null; }

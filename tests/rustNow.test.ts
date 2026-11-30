@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
-import { loadRustNow, rustNow, rustNowReady } from "../src/wasm/rustNow.ts";
+import { loadRustNow, rustNow, rustNowRaw, rustNowReady } from "../src/wasm/rustNow.ts";
 import { allIntersections, perpFeet, primXY, quadrants, tangentPts, type Prim } from "../src/editor/snapGeom.ts";
 
 const file = new URL("../public/wasm/cnc_core.wasm", import.meta.url);
@@ -72,6 +72,14 @@ test("Rust in WebAssembly: the pinned twin cases give the same answers", { skip:
   for (const c of load("sketchsolve-cases.json.gz")) {
     check("sketch " + c.name, "sketch_solve", { shapes: c.shapes, cons: c.cons, weights: c.weights }, { ok: c.want.ok, shapes: c.want.shapes, iterations: c.want.iterations });
     check("sketch freedom " + c.name, "sketch_freedom", { shapes: c.shapes, cons: c.cons, circles: c.circles }, c.want.free);
+  }
+  // polygon-clipping: the same bytes as the app gets (base64 body), the same answers
+  for (const c of load("polyclip-cases.json.gz")) {
+    if (!c.body) continue; // the orient2d table is not a call
+    n++;
+    const got = rustNowRaw("polyclip", new Uint8Array(Buffer.from(c.body, "base64")));
+    const d = got === null ? "no answer" : near(got, c.want);
+    if (d) bad.push(`polyclip ${c.name}: ${d}`);
   }
   assert.ok(n > 900, "cases: " + n);
   assert.deepEqual(bad.slice(0, 10), [], `${bad.length} of ${n} differ`);

@@ -159,7 +159,7 @@ function appendToConsole(text: string) {
 }
 
 window.addEventListener("DOMContentLoaded", async () => {
-  installPolyClipCheck(); // nur in der App: Stichprobe der Polygon-Rechnung gegen den Rust-Zwilling
+  installPolyClipCheck(); // Polygon-Rechnung in Rust (polyclip.rs als WebAssembly), sonst polygon-clipping
   // Zuerst: Einstellungen aus der Datei im App-Datenordner zurückholen, falls sie im Speicher
   // der Oberfläche fehlen (z. B. nach einem Update) – danach jede Änderung in die Datei spiegeln
   const restored = await restoreSettings();

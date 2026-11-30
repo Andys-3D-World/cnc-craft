@@ -94,6 +94,29 @@ pub unsafe extern "C" fn wasm_call(cmd_ptr: *const u8, cmd_len: usize, arg_ptr: 
     o.len()
 }
 
+/// Befehle mit Rohdaten statt JSON (Zahlen bitgenau): polyclip = derselbe Aufbau wie polyclip_check in der App
+fn dispatch_raw(cmd: &str, data: &[u8]) -> Result<Value, String> {
+    match cmd {
+        "polyclip" => polyclip::run_body(data),
+        _ => Err(format!("unknown raw command {cmd}")),
+    }
+}
+
+/// wie wasm_call, aber der Auftrag sind Rohdaten (Antwort weiter als JSON-Text)
+#[no_mangle]
+pub unsafe extern "C" fn wasm_call_raw(cmd_ptr: *const u8, cmd_len: usize, data_ptr: *const u8, data_len: usize) -> usize {
+    let cmd = std::str::from_utf8(std::slice::from_raw_parts(cmd_ptr, cmd_len)).unwrap_or("");
+    let data = std::slice::from_raw_parts(data_ptr, data_len);
+    let out = match dispatch_raw(cmd, data) {
+        Ok(v) => json!({ "ok": v }),
+        Err(e) => json!({ "err": e }),
+    };
+    let text = serde_json::to_vec(&out).unwrap_or_else(|_| b"{\"err\":\"answer\"}".to_vec());
+    let o = &mut *std::ptr::addr_of_mut!(OUT);
+    *o = text;
+    o.len()
+}
+
 #[no_mangle]
 pub unsafe extern "C" fn wasm_out_ptr() -> *const u8 {
     (*std::ptr::addr_of!(OUT)).as_ptr()
