@@ -1,4 +1,5 @@
 // Bedingungen (parametrische Skizze) – laufen mit `npm test`
+import "./rustGen.ts"; // loads the WebAssembly (the solver is only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { solve, satisfied, type GCon, type Shapes } from "../src/editor/sketchSolve.ts";
@@ -66,7 +67,7 @@ test("Widerspruch: waagerecht und senkrecht zugleich wird abgelehnt, nichts geä
   const sh: Shapes = new Map([["a", [P(0, 0), P(30, 40)]]]);
   const r = solve(sh, [{ k: "h", a: { id: "a", i: 0, j: 1 } }, { k: "v", a: { id: "a", i: 0, j: 1 } }]);
   assert.equal(r.ok, false);
-  assert.equal(r.shapes, sh);
+  assert.deepEqual(r.shapes, sh);
 });
 
 test("Widerspruch: zwei verschiedene Längen", () => {

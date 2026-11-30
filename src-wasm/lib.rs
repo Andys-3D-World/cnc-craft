@@ -113,7 +113,16 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
             let shapes: sketchsolve::Shapes = parse(a, "shapes")?;
             let cons: Vec<sketchsolve::GCon> = parse(a, "cons")?;
             let weights: HashMap<String, Vec<f64>> = parse(a, "weights")?;
-            json!(sketchsolve::solve(&shapes, &cons, &weights, 60))
+            json!(sketchsolve::solve(&shapes, &cons, &weights, a.get("maxIter").and_then(|v| v.as_u64()).unwrap_or(60) as usize))
+        }
+        "sketch_satisfied" => {
+            let shapes: sketchsolve::Shapes = parse(a, "shapes")?;
+            let c: sketchsolve::GCon = parse(a, "c")?;
+            // ungültige Bezüge: Fehler statt Absturz (das Fenster warf dort früher auch einen Fehler)
+            if !sketchsolve::valid(&c, &shapes) {
+                return Err("sketch_satisfied: invalid reference".into());
+            }
+            json!(sketchsolve::satisfied(&c, &shapes, a.get("tol").and_then(|v| v.as_f64()).unwrap_or(1e-3)))
         }
         "sketch_freedom" => {
             let shapes: sketchsolve::Shapes = parse(a, "shapes")?;

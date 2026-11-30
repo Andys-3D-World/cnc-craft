@@ -1,7 +1,9 @@
-// Sketch constraints: TypeScript (src/editor/sketchSolve.ts) and Rust (src-tauri/src/sketchsolve.rs) must solve the same
+// Sketch constraints are solved only in Rust (src-tauri/src/sketchsolve.rs; src/editor/sketchSolve.ts asks the
+// WebAssembly). Pinned while TypeScript solved too; Rust must still solve the same
 // constraint sets to the same points (numbers to 1e-9), report the same success and iteration count, and count the same
 // remaining freedoms. Pinned in fixtures/sketchsolve-cases.json.gz; `cargo test sketchsolve` compares.
 // After a wanted change:  UPDATE_FIXTURES=1 npm test  then  cd src-tauri && cargo test sketchsolve
+import { near } from "./rustGen.ts"; // loads the WebAssembly (the solver is only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -60,5 +62,5 @@ test("sketch constraints: pinned result for Rust (sketchsolve-cases.json.gz)", (
   assert.ok(out.some(c => c.want.ok && c.want.iterations > 2) && out.some(c => !c.want.ok));
   const text = JSON.stringify(out) + "\n";
   if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(text, { level: 9 }));
-  assert.equal(gunzipSync(readFileSync(file)).toString(), text, "fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change");
+  near(JSON.parse(text), JSON.parse(gunzipSync(readFileSync(file)).toString()), "fixture (after a wanted change: UPDATE_FIXTURES=1 npm test)");
 });
