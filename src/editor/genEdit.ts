@@ -16,7 +16,7 @@ import { polishGenDialog } from "../ui/genDialog";
 import { carrySettings, checkRun, imageOfShape, readGen, replaceRun, roleOf, tagRun, takeSettings, withSettings, type EditImage, type GenInfo, type RunCheck } from "./genRun";
 import { openBoxDialog } from "./boxGen";
 import { relinkGenerated } from "./linked";
-import { checkGenRun, copy, tooBig } from "./genRunRust";
+import { checkGenRun, checkRunNow, copy, tagNow, tooBig } from "./genRunRust";
 import { importInApp } from "../importers/importRust";
 import { openMandalaDialog } from "./mandalaGen";
 import { openBirdhouseDialog } from "./birdhouseGen";
@@ -86,9 +86,7 @@ export function openGenerator(type: string, log: Log, finish: () => void) {
     const made = newShapes(before);
     checkMade(made, log);
     if (settings) {
-      const job = importInApp() && !tooBig(made) ? { op: "tag", made: copy(made), type, settings: copy(settings) } : null;
-      const id = tagRun(made, type, settings);
-      if (job) checkGenRun({ ...job, id }, { id, made: copy(made) }); // Rust kennzeichnet nach (nur Vergleich)
+      tagNow(made, type, settings, () => tagRun(made, type, settings)); // Rust kennzeichnet (genRunRust.ts)
     }
     finish();
   });
@@ -119,8 +117,7 @@ export function editRun(gen: GenInfo, log: Log, finish: () => void) {
   const partsNow = () => st.shapes.filter((s: any) => s.gen?.id === gen.id);
   const parts = partsNow();
   if (!parts.length || !knownType(gen.type)) return;
-  const check = checkRun(parts);
-  if (importInApp() && !tooBig(parts)) checkGenRun({ op: "check", parts: copy(parts) }, check); // Rust prüft nach
+  const check = checkRunNow(parts, () => checkRun(parts)); // Rust und Fenster prüfen beide (genRunRust.ts)
   let elsewhere = 0;
   for (let i = 0; i < bedCount(); i++) if (i !== activeBed()) elsewhere += bedShapes(i).filter((s: any) => s.gen?.id === gen.id).length;
   const warn = warning(check, Math.min(elsewhere, check.missing));

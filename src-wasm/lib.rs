@@ -44,6 +44,7 @@
 #[path = "../src-tauri/src/lathesim.rs"] pub mod lathesim;
 #[path = "../src-tauri/src/rotarystock.rs"] pub mod rotarystock;
 #[path = "../src-tauri/src/rotarysim.rs"] pub mod rotarysim;
+#[path = "../src-tauri/src/genrun.rs"] pub mod genrun;
 
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -86,6 +87,7 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
         "import_svg" => json!(importsvg::run(&importsvg::Job { paths: parse(a, "paths")?, transforms: parse(a, "transforms")? })),
         "places_check" => places::run(&parse(a, "job")?),
         "two_sided" => twosided::run(&parse(a, "job")?),
+        "gen_run_check" => genrun::run(&parse(a, "job")?),
         "gcode_lint_check" => gcodelint::run(&parse(a, "job")?),
         "two_sided_clean" => json!(twosided::clean_setup(a.get("raw").unwrap_or(&Value::Null))),
         "magazine_clean" => json!(magazine::clean_magazine(a.get("raw").unwrap_or(&Value::Null))),

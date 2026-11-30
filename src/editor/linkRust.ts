@@ -9,20 +9,7 @@ import { checkImport, importInApp } from "../importers/importRust.ts";
 import { cleanLinks, refreshLinks, relinkRun, shapeIndex, syncLinks, type SyncResult } from "../linkedCopies.ts";
 import { rustNow } from "../wasm/rustNow.ts";
 import { plainData } from "../reimportApplyRust.ts";
-
-/**
- * Rusts neue Fassung einer Liste übernehmen – an Ort und Stelle (dieselben Objekte, nur ihre Felder), damit Verweise
- * darauf gültig bleiben. Nur wenn Rust dieselben Formen in derselben Reihenfolge liefert; sonst false (dann rechnet das Fenster)
- */
-function takeOver(list: any[], got: unknown): boolean {
-  if (!Array.isArray(got) || got.length !== list.length || !got.every((g, i) => g && typeof g === "object" && g.id === list[i]?.id)) return false;
-  list.forEach((s, i) => {
-    const g = got[i] as Record<string, unknown>;
-    for (const k of Object.keys(s)) if (!(k in g)) delete s[k];
-    Object.assign(s, g);
-  });
-  return true;
-}
+import { takeOver } from "../takeOver.ts";
 
 const LIMIT = 4_000_000;
 const copy = (v: unknown) => JSON.parse(JSON.stringify(v));

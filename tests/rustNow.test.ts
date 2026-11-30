@@ -80,6 +80,7 @@ test("Rust in WebAssembly: the pinned twin cases give the same answers", { skip:
   const mag = load("magazine-cases.json.gz");
   for (const c of mag.forget) check("magazine forget " + n, "magazine_forget", { prev: c.prev, raw: c.next }, c.want);
   for (const c of load("twosided-cases.json.gz").clean) if (c.want !== null) check("two-sided clean " + n, "two_sided_clean", { raw: c.raw }, c.want);
+  for (const c of load("genrun-cases.json.gz")) check("generator run " + c.name, "gen_run_check", { job: c.job }, c.want);
   for (const c of load("gcodelint-cases.json.gz")) check("g-code check " + (c.name ?? n), "gcode_lint_check", { job: c.job }, c.want);
   for (const c of load("twosided-cases.json.gz").jobs) check("two-sided " + (c.name ?? n), "two_sided", { job: c.job }, c.want);
   const links = load("linkedcopies-cases.json.gz");
@@ -278,4 +279,33 @@ test("chainsOk: Rust's joinChains answers pass, broken ones fail", async () => {
     assert.ok(!chainsOk({ ...c.want, left: [...c.want.left, { from: [c.job.items.length], gap: 1 }] }, c.job.items.length), "unknown " + c.name);
   }
   assert.ok(n >= 3, "joinChains cases " + n);
+});
+
+// Generators: tagNow writes Rust's tags into the very same shapes; checkRunNow gives the window's check
+test("generator runs: tagged and checked by Rust in place", { skip: !existsSync(file) && "public/wasm/cnc_core.wasm not built" }, async () => {
+  const { gunzipSync } = await import("node:zlib");
+  assert.ok(await loadRustNow(readFileSync(file)));
+  const { tagNow, checkRunNow } = await import("../src/editor/genRunRust.ts");
+  const cases = JSON.parse(gunzipSync(readFileSync(new URL("./fixtures/genrun-cases.json.gz", import.meta.url))).toString());
+  let tags = 0, checks = 0;
+  for (const c of cases) {
+    if (c.job.op === "tag" && c.want.id) {
+      const made = JSON.parse(JSON.stringify(c.job.made)), objs = [...made];
+      let window = false;
+      const id = tagNow(made, c.job.type, c.job.settings, () => { window = true; return null; });
+      assert.ok(!window && typeof id === "string", "from Rust " + c.name);
+      assert.ok(made.every((s: unknown, i: number) => s === objs[i]), "same objects " + c.name);
+      // the same as the pinned tags, with this run's id
+      assert.deepEqual(made, JSON.parse(JSON.stringify(c.want.made).split(JSON.stringify(c.want.id)).join(JSON.stringify(id))), c.name);
+      tags++;
+    }
+    if (c.job.op === "check") {
+      let window = 0;
+      const got = checkRunNow(c.job.parts, () => { window++; return c.want; });
+      assert.deepEqual(got, c.want, c.name);
+      assert.equal(window, 1, "the window checks too " + c.name);
+      checks++;
+    }
+  }
+  assert.ok(tags >= 3 && checks >= 5, `${tags} tags, ${checks} checks`);
 });
