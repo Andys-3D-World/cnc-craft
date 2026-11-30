@@ -1,8 +1,9 @@
-// Image tracing: TypeScript (src/importers/traceCalc.ts with traceUtil.ts and centerline.ts) and Rust
+// Image tracing is done only in Rust now (src/importers/traceCalc.ts asks the WebAssembly; pinned while TypeScript traced too) –
 // (src-tauri/src/imagetrace.rs) must find the same automatic threshold and the same outlines and centre lines.
 // This test draws grey images, pins what the TypeScript gives in fixtures/imagetrace-cases.json.gz;
 // `cargo test imagetrace` compares the Rust result (numbers to 1e-9, the rest exactly).
 // After a wanted change:  UPDATE_FIXTURES=1 npm test   then   cd src-tauri && cargo test imagetrace
+import "./rustGen.ts"; // loads the WebAssembly (tracing is only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";

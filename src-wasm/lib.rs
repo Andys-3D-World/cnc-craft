@@ -76,6 +76,7 @@
 #[path = "../src-tauri/src/seasonshapes.rs"] pub mod seasonshapes;
 #[path = "../src-tauri/src/nodegraph.rs"] pub mod nodegraph;
 #[path = "../src-tauri/src/nest.rs"] pub mod nest;
+#[path = "../src-tauri/src/imagetrace.rs"] pub mod imagetrace;
 #[path = "../src-tauri/src/body3d.rs"] pub mod body3d;
 #[path = "../src-tauri/src/earcut.rs"] pub mod earcut;
 #[path = "../src-tauri/src/solid.rs"] pub mod solid;
@@ -356,6 +357,16 @@ fn dispatch_raw(cmd: &str, data: &[u8]) -> Result<Value, String> {
     match cmd {
         "polyclip" => polyclip::run_body(data),
         // PDF sofort im Fenster lesen (Rohdaten hin, { ok: … } zurück)
+        // Bild nachzeichnen sofort im Fenster: Auftrag wie traceBody() (Kopf + Graustufen), Antwort { otsu, paths }
+        "trace_now" => {
+            let (o, gray) = imagetrace::split_body(data)?;
+            Ok(json!(imagetrace::run(&gray, &o)))
+        }
+        // nur die Schwelle nach Otsu aus Graustufen (f32, little-endian)
+        "trace_otsu" => {
+            let gray: Vec<f32> = data.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
+            Ok(json!(imagetrace::otsu(&gray)))
+        }
         "import_pdf_now" => Ok(json!({ "ok": importpdf::parse_pdf(data) })),
         _ => Err(format!("unknown raw command {cmd}")),
     }

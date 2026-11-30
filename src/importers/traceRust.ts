@@ -4,8 +4,8 @@
  * Der Dialog schickt das Graustufenbild einmal (trace_open) und danach je Änderung nur die Einstellungen (trace_run).
  * Eingefügt wird, was Rust gerechnet hat. Dass Rust gleich rechnet wie traceCalc.ts, zeigen tests/imageTraceRust.test.ts
  * und `cargo test imagetrace`.
- * Das Fenster rechnet selbst (traceAll), wenn es Rust nicht gibt (Vorschau im Browser, Tests), Rust scheitert oder in der
- * Antwort eine Zahl fehlt.
+ * Ohne die App (Vorschau im Browser, Tests), wenn Rust in der App scheitert oder in der Antwort eine Zahl fehlt, rechnet
+ * dieselbe Rust-Datei in der WebAssembly-Datei (traceAll).
  */
 import { traceAll, traceBody, type TraceOpts, type TracePath } from "./traceCalc";
 import { hasNull, importInApp } from "./importRust";

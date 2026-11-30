@@ -4,7 +4,7 @@
  * Ein Foto, Logo oder Scan (PNG, JPG, BMP, GIF, WEBP) wird in Schwarz/Weiß
  * umgewandelt und die Umrisse werden als Konturen eingefügt.
  * Im Dialog: Schwelle, Umkehren, Weichzeichnen, Glätten, kleine Flecken ignorieren, Breite in mm.
- * „Mittellinie“: statt der Umrisse eine einzige Linie in der Mitte jedes Strichs (Handschrift, Skizzen – centerline.ts).
+ * „Mittellinie“: statt der Umrisse eine einzige Linie in der Mitte jedes Strichs (Handschrift, Skizzen – imagetrace.rs).
  */
 import { ImportResult, emptyResult } from "./common";
 import { t } from "../i18n/i18n";
