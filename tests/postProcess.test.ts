@@ -1,5 +1,6 @@
 // Post-Prozessoren (src/post) – läuft mit `npm test`
 // Erwartete Zeilen sind von Hand aus den Handbüchern geschrieben (Quellen: Kopf von src/post/posts.ts).
+import "./rustGen.ts"; // loads the WebAssembly (the G-code check runs only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";

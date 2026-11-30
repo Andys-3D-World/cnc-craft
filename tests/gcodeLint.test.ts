@@ -1,4 +1,5 @@
 // G-Code-Prüfer – läuft mit `npm test`
+import "./rustGen.ts"; // loads the WebAssembly (the G-code check runs only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { lintGcode, lintSummary } from "../src/gcodeLint.ts";

@@ -1,5 +1,6 @@
 // Plotter G-code (src-tauri/src/plotter.rs) through the G-code check – runs with `npm test`.
 // The sample is written by `UPDATE_FIXTURES=1 cargo test plotter` (gcode_sample_is_the_fixture) and checked there too.
+import "./rustGen.ts"; // loads the WebAssembly (the G-code check runs only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";

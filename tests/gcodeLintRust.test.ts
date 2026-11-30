@@ -2,6 +2,7 @@
 // This test pins the TypeScript answers in tests/fixtures/gcodelint-cases.json.gz; `cargo test same_gcode_lint` runs
 // the same programs in Rust and compares rule, line and text of every issue.
 // After a wanted change: UPDATE_FIXTURES=1 node --test tests/gcodeLintRust.test.ts
+import "./rustGen.ts"; // loads the WebAssembly (the G-code check runs only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";

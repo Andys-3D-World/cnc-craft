@@ -1,3 +1,4 @@
+import "./rustGen.ts"; // loads the WebAssembly (the G-code check runs only in Rust)
 import test from "node:test";
 import assert from "node:assert/strict";
 import { fluteFits, fluteFrac, flutePasses, fluteSettings, type FluteOpts } from "../src/fluting.ts";

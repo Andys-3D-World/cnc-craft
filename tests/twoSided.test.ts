@@ -1,4 +1,5 @@
 // Tests for two-sided milling (mirroring, dowel pins, depths of both sides) – run with `npm test`
+import "./rustGen.ts"; // loads the WebAssembly (the G-code check runs only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {

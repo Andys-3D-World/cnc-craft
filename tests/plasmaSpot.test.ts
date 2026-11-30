@@ -1,4 +1,5 @@
 // Tests für Plasma: schneiden / ankörnen / auslassen – laufen mit `npm test`
+import "./rustGen.ts"; // loads the WebAssembly (the G-code check runs only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";

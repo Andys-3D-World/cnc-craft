@@ -1,4 +1,5 @@
 // Tests für G-Code aus anderen Programmen: Ebenen, G92, Hinweise, Datei-Prüfung, Job-Zeilen – laufen mit `npm test`
+import "./rustGen.ts"; // loads the WebAssembly (the G-code check runs only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { parseGcodeProgram } from "../src/sim/gcodeParser.ts";

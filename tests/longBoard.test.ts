@@ -1,3 +1,4 @@
+import "./rustGen.ts"; // loads the WebAssembly (the G-code check runs only in Rust)
 import test from "node:test";
 import assert from "node:assert/strict";
 import { checkLong, cutBounds, holeLines, pinHits, sections, splitProgram, unsupported, type LongOpts } from "../src/longBoard.ts";
