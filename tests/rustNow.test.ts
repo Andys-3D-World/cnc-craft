@@ -80,6 +80,7 @@ test("Rust in WebAssembly: the pinned twin cases give the same answers", { skip:
   const mag = load("magazine-cases.json.gz");
   for (const c of mag.forget) check("magazine forget " + n, "magazine_forget", { prev: c.prev, raw: c.next }, c.want);
   for (const c of load("twosided-cases.json.gz").clean) if (c.want !== null) check("two-sided clean " + n, "two_sided_clean", { raw: c.raw }, c.want);
+  for (const c of load("twosided-cases.json.gz").jobs) check("two-sided " + (c.name ?? n), "two_sided", { job: c.job }, c.want);
   const links = load("linkedcopies-cases.json.gz");
   for (const k of ["syncs", "refreshes", "relinks"]) for (const c of links[k]) check(`links ${k} ${n}`, "link_check", { job: c.job }, c.want);
   // polygon-clipping: the same bytes as the app gets (base64 body), the same answers

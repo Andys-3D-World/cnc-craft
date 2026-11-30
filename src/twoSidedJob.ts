@@ -22,6 +22,7 @@ import {
 } from "./twoSided";
 import { skinPlan, skinRole, skinSettings, type SkinSettings } from "./onionSkin";
 import { checkImport, importInApp } from "./importers/importRust";
+import { rustNowReady, sureNow } from "./wasm/rustNow";
 
 /** Setup of the active bed when two-sided milling applies (router only, no rotary axis) */
 export function activeSetup(): TwoSidedSetup | null {
@@ -134,13 +135,13 @@ export function partBoxes(s: TwoSidedSetup): { minX: number; minY: number; maxX:
 }
 
 /** Warnings about the pins (texts for the panel, the console and the setup sheet) */
-export function pinWarnings(s: TwoSidedSetup): string[] {
+export function pinWarnings(s: TwoSidedSetup, issues?: ReturnType<typeof pinIssues>): string[] {
   const out: string[] = [];
   if (!s.pinsOn) return out;   // lined up some other way (fence, corner): the user's choice
   const tool = pinTool(s), dia = tool ? cutDiameter(tool) : 3;
   if (pinShapes(s).tooBig) out.push(t("two.w.pinTool", { name: tool ? tool.name : "Standard", d: dia, p: s.pinDia }));
   if (tool && tool.fluteLen > 0 && s.thickness + s.pinDepth > tool.fluteLen + 1e-6) out.push(t("two.w.pinReach", { name: tool.name, l: +(s.thickness + s.pinDepth).toFixed(2), r: tool.fluteLen }));
-  for (const i of pinIssues(s, obstaclesOf(sideShapes("front"), sideShapes("back"), s), bedSizeMm())) out.push(t("two.w.pin." + i.code, { n: i.pin }));
+  for (const i of issues ?? pinIssues(s, obstaclesOf(sideShapes("front"), sideShapes("back"), s), bedSizeMm())) out.push(t("two.w.pin." + i.code, { n: i.pin }));
   return out;
 }
 
@@ -151,9 +152,10 @@ export function pinWarnings(s: TwoSidedSetup): string[] {
  */
 const underOf = (c: Cut, all: Removal[], T: number) => Math.max(0, T - otherSideDepth(c.removal, all));
 
-function stockUnder(cuts: Cut[], side: Side, T: number): Map<string, number> {
+/** other[i] = what the other side removes under cut i (checksOf); without it worked out here */
+function stockUnder(cuts: Cut[], side: Side, T: number, other?: number[]): Map<string, number> {
   const all = cuts.map(c => c.removal), out = new Map<string, number>();
-  for (const c of cuts) if (c.skin && c.removal.side === side) out.set(c.id, underOf(c, all, T));
+  cuts.forEach((c, i) => { if (c.skin && c.removal.side === side) out.set(c.id, other ? Math.max(0, T - other[i]) : underOf(c, all, T)); });
   return out;
 }
 
@@ -168,9 +170,9 @@ function withSkin(cuts: Cut[], T: number): Removal[] {
 }
 
 /** Warnings about the depths of both sides together */
-export function depthWarnings(s: TwoSidedSetup, cuts = cutsOf(sideShapes("front"), sideShapes("back"), s)): string[] {
+export function depthWarnings(s: TwoSidedSetup, cuts = cutsOf(sideShapes("front"), sideShapes("back"), s), issues?: ReturnType<typeof depthIssues>): string[] {
   const name = (n: number) => cuts[n - 1]?.label ?? "?";
-  return depthIssues(withSkin(cuts, s.thickness), s.thickness).map(i =>
+  return (issues ?? depthIssues(withSkin(cuts, s.thickness), s.thickness)).map(i =>
     t("two.w.depth." + i.code, { a: name(i.front), b: i.back ? name(i.back) : "", left: i.left.toFixed(2), t: s.thickness }));
 }
 
@@ -203,16 +205,32 @@ export interface TwoSidedJob {
   warnings: string[];
 }
 
-/** The same checks in Rust (twosided.rs), in the background; warnings and depths in use stay the TypeScript ones */
-function rustCheck(s: TwoSidedSetup, cuts: Cut[]) {
+/**
+ * The checks of both sides at once – pin problems, depth problems, what the other side removes under each cut. Rust
+ * (twosided.rs, in the window as WebAssembly) and the window work them out together; Rust's answer is used when it is
+ * exactly the window's (sureNow: these values end in warnings and in the onion skin depth of the G-code). Without
+ * WebAssembly Rust in the app compares afterwards.
+ */
+function checksOf(s: TwoSidedSetup, cuts: Cut[]): TwoChecks {
   const obstacles = obstaclesOf(sideShapes("front"), sideShapes("back"), s), bed = bedSizeMm(), removals = withSkin(cuts, s.thickness), all = cuts.map(c => c.removal);
   const parts = partBoxes(s), tool = pinTool(s), toolDia = tool ? cutDiameter(tool) : 3, toolDrill = tool?.type === "drill";
-  const other = all.map(r => otherSideDepth(r, all));
-  checkImport("two_sided", { job: { setup: s, obstacles, bed, removals, all, parts, toolDia, toolDrill } }, {
-    pins: pinIssues(s, obstacles, bed), depth: depthIssues(removals, s.thickness), other, through: other.map(o => throughDepth(s.thickness, o)),
-    defaults: defaultPins(s, parts), pinCut: pinCut(s.pinDia, toolDia, toolDrill), mirrored: s.pins.map(p => mirrorPoint(p, s))
-  });
+  const ts = (): TwoChecks => {
+    const other = all.map(r => otherSideDepth(r, all));
+    return {
+      pins: pinIssues(s, obstacles, bed), depth: depthIssues(removals, s.thickness), other, through: other.map(o => throughDepth(s.thickness, o)),
+      defaults: defaultPins(s, parts), pinCut: pinCut(s.pinDia, toolDia, toolDrill), mirrored: s.pins.map(p => mirrorPoint(p, s))
+    };
+  };
+  const job = { setup: s, obstacles, bed, removals, all, parts, toolDia, toolDrill };
+  if (rustNowReady()) return sureNow("two_sided", { job }, ts, "twoSided");
+  const w = ts();
+  if (importInApp()) checkImport("two_sided", { job }, w);
+  return w;
 }
+type TwoChecks = {
+  pins: ReturnType<typeof pinIssues>; depth: ReturnType<typeof depthIssues>; other: number[]; through: number[];
+  defaults: ReturnType<typeof defaultPins>; pinCut: ReturnType<typeof pinCut>; mirrored: Pt[];
+};
 
 /** What the program of one side is made of. null = two-sided milling is not in use (G-code as always) */
 export function twoSidedJob(viewShapes: any[], side?: Side): TwoSidedJob | null {
@@ -235,7 +253,6 @@ export function twoSidedJob(viewShapes: any[], side?: Side): TwoSidedJob | null 
     header += c("two.gc.zero");
   }
   header += c(s.zRef === "spoil" ? "two.gc.zSpoil" : "two.gc.zTop", { t: s.thickness });
-  const cuts = cutsOf(sideShapes("front"), sideShapes("back"), s);
-  if (importInApp()) rustCheck(s, cuts);
-  return { side: sd, shapes, stockUnder: stockUnder(cuts, sd, s.thickness), pins, header, warnings: [...pinWarnings(s), ...depthWarnings(s, cuts)] };
+  const cuts = cutsOf(sideShapes("front"), sideShapes("back"), s), k = checksOf(s, cuts);
+  return { side: sd, shapes, stockUnder: stockUnder(cuts, sd, s.thickness, k.other), pins, header, warnings: [...pinWarnings(s, k.pins), ...depthWarnings(s, cuts, k.depth)] };
 }
