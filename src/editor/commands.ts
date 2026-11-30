@@ -38,7 +38,7 @@ import { selectedShapes, selectionBounds } from "./selection";
 import { setTool, onToolKey, live, updateCursor, pick } from "./tools";
 import { offsetOpenPath, sideOf } from "./offsetOpen";
 import { checkImport, importInApp, readInRust } from "../importers/importRust";
-import { opSummary, opFromSummary, opSumUsable, type OpSum, tileSummary, filletSummary, patternSummary } from "./shapeOpsRust";
+import { opSummary, opFromSummary, opSumUsable, type OpSum, tileSummary, tilesFromSummary, tileSumUsable, type TileSum, patternFromPlan, patternPlanUsable, type PatternPlanSum, applyFillet, filletUsable, type FilletRow } from "./shapeOpsRust";
 import { joinOpenSummary, path as rustPath, pts as rustPts } from "./pathOpsRust";
 import { checkEditMath, checkedPartGroups } from "./editMathRust";
 import { shapeInfo } from "./shapeRust";
@@ -1072,10 +1072,10 @@ function openTileDialog() {
 
 async function runTiles(sel: any[], o: TileOptions) {
   const W = o.w * MM_TO_PIXEL, H = o.h * MM_TO_PIXEL;
-  // Rust teilt dieselbe Auswahl im Hintergrund nach (shapeops.rs) und vergleicht – bevor die Bilder dazukommen
-  const job = importInApp() ? { op: "tiles", shapes: forRust(sel), w: W, h: H } : null;
-  const r = tileShapes(sel, W, H);
-  if (job) checkImport("shape_ops_check", { job }, structuredClone(tileSummary(r, sel)));
+  // in der App teilt Rust (shapeops.rs), sonst das Fenster; beide geben dieselbe Zusammenfassung – bevor die Bilder dazukommen
+  const job = importInApp() ? { op: "tiles", shapes: forRust(sel), w: W, h: H } : {};
+  const sum = await readInRust<TileSum>("shape_ops_check", { job }, () => tileSummary(tileShapes(sel, W, H), sel) as TileSum, { usable: x => tileSumUsable(x, sel) });
+  const r = tilesFromSummary(sum, sel);
   if (r.error) { log(t(r.error)); return; }
   const tiles = r.tiles;
   const tileAt = (x: number, y: number): Tile | undefined =>
@@ -1166,15 +1166,15 @@ function openPatternDialog() {
   ov.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") close(); if (e.key === "Enter") $("pat-ok").click(); });
   ov.addEventListener("mousedown", e => { if (e.target === ov) close(); });
   $("pat-cancel").onclick = close;
-  $("pat-ok").onclick = () => {
+  $("pat-ok").onclick = async () => {
     const num = (id: string) => Math.max(0, parseFloat($(id).value) || 0);
     const opts: PatternOptions = { gapX: num("pat-gx"), gapY: num("pat-gy"), brick: $("pat-brick").checked, clip: $("pat-clip").checked };
     try { localStorage.setItem(PATTERN_KEY, JSON.stringify(opts)); } catch { /* egal */ }
     close();
-    // Rust füllt dieselbe Auswahl im Hintergrund nach (shapeops.rs) und vergleicht
-    const job = importInApp() ? { op: "pattern", shapes: forRust(sel), o: opts } : null;
-    const r = patternFill(sel, opts);
-    if (job) checkImport("shape_ops_check", { job }, structuredClone(patternSummary(r)));
+    // in der App plant Rust (shapeops.rs, plan) und das Fenster baut die Kopien danach; ohne Rust füllt das Fenster selbst
+    const job = importInApp() ? { op: "pattern", shapes: forRust(sel), o: opts, plan: true } : {};
+    const plan = await readInRust<PatternPlanSum | null>("shape_ops_check", { job }, () => null, { usable: x => !!x && patternPlanUsable(x, sel) });
+    const r = plan ? patternFromPlan(plan, sel) : patternFill(sel, opts);
     if (r.error) { log(t(r.error)); return; }
     const st = app();
     st.shapes = [...st.shapes, ...r.add];
@@ -1219,15 +1219,15 @@ function openFilletDialog() {
   ov.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") close(); if (e.key === "Enter") (ov.querySelector("#fil-ok") as HTMLElement).click(); });
   ov.addEventListener("mousedown", e => { if (e.target === ov) close(); });
   (ov.querySelector("#fil-cancel") as HTMLElement).onclick = close;
-  (ov.querySelector("#fil-ok") as HTMLElement).onclick = () => {
+  (ov.querySelector("#fil-ok") as HTMLElement).onclick = async () => {
     const r = parseFloat(rIn.value), chamfer = kind.value === "chamfer";
     close();
     if (!(r > 0)) return;
     try { localStorage.setItem(FILLET_KEY, JSON.stringify({ r, chamfer })); } catch { /* egal */ }
-    // Rust rundet eine Kopie derselben Formen im Hintergrund ab (shapeops.rs) und vergleicht
-    const job = importInApp() ? { op: "fillet", shapes: forRust(sel), r: r * MM_TO_PIXEL, chamfer } : null;
-    const counts = sel.map((s: any) => roundCorners(s, r * MM_TO_PIXEL, chamfer));
-    if (job) checkImport("shape_ops_check", { job }, structuredClone(filletSummary(sel, counts)));
+    // in der App rundet Rust eine Kopie ab (shapeops.rs) und die Formen übernehmen sein Ergebnis; ohne Rust rundet das Fenster
+    const job = importInApp() ? { op: "fillet", shapes: forRust(sel), r: r * MM_TO_PIXEL, chamfer } : {};
+    const rows = await readInRust<FilletRow[] | null>("shape_ops_check", { job }, () => null, { usable: x => !!x && filletUsable(x, sel) });
+    const counts = rows ? applyFillet(rows, sel) : sel.map((s: any) => roundCorners(s, r * MM_TO_PIXEL, chamfer));
     const corners = counts.reduce((a: number, b: number) => a + b, 0);
     log(corners ? t("ops.filletDone", { n: corners, r }) : t("ops.filletNone"));
     done();

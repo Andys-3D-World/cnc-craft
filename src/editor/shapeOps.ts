@@ -197,42 +197,56 @@ function inRegion(m: MultiPolygon, x: number, y: number): boolean {
  * Kopien im Raster (Motiv-Größe + Abstand, auf Wunsch jede zweite Reihe um eine halbe Breite versetzt), mittig.
  * clip = false: nur Kopien, die ganz drin liegen; clip = true: geschlossene Motiv-Teile am Rand abschneiden.
  */
+/** Plan einer Musterfüllung: das Motiv, je ganze Kopie die Verschiebung, am Rand die zugeschnittenen Stücke (wie shapeops.rs, plan) */
+export interface PatternPlan { error?: string; motif: any[]; steps: ({ dx: number; dy: number } | { pieces: any[] })[] }
+
 export function patternFill(sel: any[], o: PatternOptions): OpResult {
+  const p = patternPlan(sel, o);
+  if (p.error) return { remove: [], add: [], error: p.error };
+  const add: any[] = [];
+  for (const st of p.steps) {
+    if ("pieces" in st) { add.push(...st.pieces); continue; }
+    // ganze Kopie: neue IDs, alle Teile einer Kopie in eine Gruppe
+    const gid = "pat-" + newId();
+    for (const m of p.motif) { const k = cloneShape(m); k.id = newId(); k.groupId = gid; delete k.gen; translateShape(k, st.dx, st.dy); add.push(k); }
+  }
+  if (!add.length) return { remove: [], add: [], error: "pat.none" };
+  return { remove: [], add };
+}
+
+export function patternPlan(sel: any[], o: PatternOptions): PatternPlan {
+  const fail = (error: string): PatternPlan => ({ error, motif: [], steps: [] });
   const us = units(sel).map(u => ({ u, r: region(u) }));
   const closed = us.filter(x => x.r && x.r.length) as { u: any[]; r: MultiPolygon }[];
-  if (us.length < 2 || !closed.length) return { remove: [], add: [], error: "pat.select" };
+  if (us.length < 2 || !closed.length) return fail("pat.select");
   const area = closed.reduce((a, b) => (mpArea(b.r) > mpArea(a.r) ? b : a));
   const motif = us.filter(x => x !== area).flatMap(x => x.u);
   const mb = groupBounds(motif), ab = groupBounds(area.u);
-  if (!mb || !ab) return { remove: [], add: [], error: "pat.select" };
+  if (!mb || !ab) return fail("pat.select");
   const mw = mb.maxX - mb.minX, mh = mb.maxY - mb.minY;
   const sx = mw + Math.max(0, o.gapX) * MM_TO_PIXEL, sy = mh + Math.max(0, o.gapY) * MM_TO_PIXEL;
-  if (sx < 0.5 || sy < 0.5) return { remove: [], add: [], error: "pat.tooSmall" };
+  if (sx < 0.5 || sy < 0.5) return fail("pat.tooSmall");
   const aw = ab.maxX - ab.minX, ah = ab.maxY - ab.minY;
   const cols = Math.ceil(aw / sx) + 2, rows = Math.ceil(ah / sy) + 2;
-  if (cols * rows > 5000) return { remove: [], add: [], error: "pat.tooMany" };
+  if (cols * rows > 5000) return fail("pat.tooMany");
   // Raster mittig über der Fläche
   const x0 = (ab.minX + ab.maxX) / 2 - (cols * sx) / 2 + (sx - mw) / 2, y0 = (ab.minY + ab.maxY) / 2 - (rows * sy) / 2 + (sy - mh) / 2;
   const motifRegion = region(motif);
-  const add: any[] = [];
+  const steps: PatternPlan["steps"] = [];
   for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
     const dx = x0 + c * sx + (o.brick && r % 2 ? sx / 2 : 0) - mb.minX, dy = y0 + r * sy - mb.minY;
     const pts = motif.flatMap(m => shapeToPaths(m).flatMap(p => p.pts)).map(q => ({ x: q.x + dx, y: q.y + dy }));
     const allIn = pts.every(q => inRegion(area.r, q.x, q.y));
     const anyIn = allIn || pts.some(q => inRegion(area.r, q.x, q.y));
-    if (allIn) {
-      // ganze Kopie: neue IDs, alle Teile einer Kopie in eine Gruppe
-      const gid = "pat-" + newId();
-      for (const m of motif) { const k = cloneShape(m); k.id = newId(); k.groupId = gid; delete k.gen; translateShape(k, dx, dy); add.push(k); }
-    } else if (o.clip && anyIn && motifRegion) {
+    if (allIn) steps.push({ dx, dy });
+    else if (o.clip && anyIn && motifRegion) {
       // am Rand: geschlossene Teile mit der Fläche schneiden
       const moved: MultiPolygon = motifRegion.map(poly => poly.map(rg => rg.map(([x, y]) => [x + dx, y + dy] as [number, number])));
       const cut = polygonClipping.intersection(moved, area.r);
-      if (cut.length) add.push(...toShapes(cut, motif[0]));
+      if (cut.length) steps.push({ pieces: toShapes(cut, motif[0]) });
     }
   }
-  if (!add.length) return { remove: [], add: [], error: "pat.none" };
-  return { remove: [], add };
+  return { motif, steps };
 }
 
 // ---------------------------------------------------------------------

@@ -13,8 +13,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { combine, splitByLines, weldAndScore, tileShapes, roundCorners, patternFill, type BoolOp, type PatternOptions } from "../src/editor/shapeOps.ts";
-import { opSummary, opFromSummary, opSumUsable, type OpSum, tileSummary, filletSummary, patternSummary } from "../src/editor/shapeOpsRust.ts";
+import { combine, splitByLines, weldAndScore, tileShapes, roundCorners, patternFill, patternPlan, type BoolOp, type PatternOptions } from "../src/editor/shapeOps.ts";
+import { opSummary, opFromSummary, opSumUsable, type OpSum, tileSummary, tilesFromSummary, tileSumUsable, type TileSum, filletSummary, patternSummary, patternPlanSummary, patternPlanUsable, patternFromPlan, type PatternPlanSum, applyFillet, filletUsable, type FilletRow } from "../src/editor/shapeOpsRust.ts";
 import { updatePolylineBounds } from "../src/shapeTransform.ts";
 
 const file = new URL("./fixtures/shapeops-cases.json.gz", import.meta.url);
@@ -156,4 +156,82 @@ test("shape operations: shapes rebuilt from the summary are the ones the TypeScr
   check("weld three", stack, weldAndScore(stack, { laserLayerId: "S", millingDepth: -0.3 }));
   // an answer that names a shape outside the selection is not used
   assert.equal(opSumUsable({ remove: ["nope"], add: [] }, stack), false);
+});
+
+// Rounding corners in the app takes over Rust's rows (applyFillet); taken over from the TypeScript rows the shapes must be exactly
+// the ones roundCorners made – rectangles turned into polylines, points, bounds, curves and tabs reset, untouched shapes untouched.
+test("round corners: taking over the rows gives the shapes roundCorners made", () => {
+  const sets: [string, any[], number, boolean][] = [
+    ["rect", [rect(0, 0, 100, 60, { toolId: "t" })], 10, false],
+    ["chamfer rect", [rect(0, 0, 100, 60)], 10, true],
+    ["mixed", [rect(0, 0, 10, 8), polyB([[0, 0], [30, 0], [30, 4], [0, 4]]), circle(0, 0, 20), polyB([[0, 0], [50, 0], [50, 50]], false)], 40, false],
+    ["tabs and curves", [polyB([[0, 0], [80, 0], [80, 80], [0, 80]], true, { tabMode: "manual", tabPts: [{ x: 40, y: 0 }], bez: [{ x: 0, y: 0 }] })], 8, false],
+    ["tiny radius", [rect(0, 0, 50, 50)], 0.000001, false],
+  ];
+  for (const [name, sel, r, chamfer] of sets) {
+    const a = structuredClone(sel), b = structuredClone(sel);
+    const counts = a.map(s => roundCorners(s, r, chamfer));
+    const rows = JSON.parse(JSON.stringify(filletSummary(a, counts))) as FilletRow[];
+    assert.ok(filletUsable(rows, b), name + ": usable");
+    assert.deepEqual(applyFillet(rows, b), counts, name + ": corners");
+    assert.deepEqual(b, a, name + ": shapes");
+  }
+  assert.equal(filletUsable([], [rect(0, 0, 1, 1)]), false);
+});
+
+// Tiles in the app are built from Rust's summary (tilesFromSummary); built from the TypeScript summary they must be the tiles
+// tileShapes made: whole parts copied with their id (a part of several shapes in one new group), cut pieces as new polylines.
+test("tiles: built from the summary they are the tiles tileShapes made", () => {
+  const norm = (list: any[], sel: any[]) => {
+    const g = new Map<string, number>(), ids = new Set(sel.map(x => x.id));
+    return list.map(x => { const { id, groupId, ...rest } = x; return { ...rest, copyId: ids.has(id) ? id : null,
+      group: groupId === undefined ? -1 : (g.has(groupId) ? g.get(groupId) : (g.set(groupId, g.size), g.size - 1)) }; });
+  };
+  const sets: [string, any[], number, number][] = [
+    ["big rect", [rect(0, 0, 300, 200, { toolId: "t2", millingDepth: -4 })], 100, 100],
+    ["whole parts", [rect(5, 5, 30, 30), rect(120, 10, 40, 40, { groupId: "g5" }), circle(140, 70, 10, { groupId: "g5" }), rect(80, 80, 60, 60), circle(150, 150, 50, { groupId: "g6" })], 100, 100],
+    ["group with hole", [rect(0, 0, 200, 200, { groupId: "g7", laserLayerId: "cut" }), circle(100, 100, 50, { groupId: "g7" })], 120, 70],
+    ["open lines", [line(0, 0, 250, 130), polyB([[10, 150], [90, 10], [140, 160], [240, 20]], false, { millingMode: "pocket" })], 100, 100],
+    ["nothing to tile", [rect(0, 0, 10, 10)], 0, 0],
+  ];
+  for (const [name, sel, w, h] of sets) {
+    const r = tileShapes(sel, w, h);
+    const sum = JSON.parse(JSON.stringify(tileSummary(r, sel))) as TileSum;
+    assert.ok(tileSumUsable(sum, sel), name + ": usable");
+    const b = tilesFromSummary(sum, sel);
+    assert.equal(b.error, r.error, name);
+    assert.equal(b.tiles.length, r.tiles.length, name + ": tiles");
+    b.tiles.forEach((tl, i) => {
+      const { shapes: bs, ...bt } = tl, { shapes: rs, ...rt } = r.tiles[i];
+      assert.deepEqual(bt, rt, name + ": tile " + i);
+      assert.deepEqual(norm(bs, sel), JSON.parse(JSON.stringify(norm(rs, sel))), name + ": shapes of tile " + i);
+    });
+  }
+  assert.equal(tileSumUsable({ tiles: [{ col: 0, row: 0, x0: 0, y0: 0, x1: 1, y1: 1, shapes: [{ copy: "nope", grouped: false }] }] }, []), false);
+});
+
+// Pattern fill in the app takes Rust's plan (motif, shift of each whole copy, pieces at the edge – shapeops.rs, plan) and builds the
+// copies (patternFromPlan); built from the window's plan they must be the shapes patternFill made, group for group. That Rust's
+// plan rebuilds to the pinned result is checked by `cargo test pattern_plan`.
+test("pattern fill: built from the plan it is what patternFill made", () => {
+  const opt = (gapX: number, gapY: number, brick = false, clip = false): PatternOptions => ({ gapX, gapY, brick, clip });
+  const norm = (list: any[]) => { const g = new Map<string, number>(); return list.map(x => { const { id: _i, groupId, ...rest } = x;
+    return { ...rest, group: groupId === undefined ? -1 : (g.has(groupId) ? g.get(groupId) : (g.set(groupId, g.size), g.size - 1)) }; }); };
+  const sets: [string, any[], PatternOptions][] = [
+    ["circles", [rect(0, 0, 200, 100, { toolId: "t3" }), circle(500, 500, 10, { millingMode: "pocket" })], opt(5, 5)],
+    ["clipped brick", [rect(0, 0, 200, 100), circle(500, 500, 10)], opt(3, 3, true, true)],
+    ["group motif", [circle(100, 100, 90), rect(300, 300, 20, 10, { groupId: "m1" }), circle(310, 305, 3, { groupId: "m1" })], opt(4, 4, false, true)],
+    ["ring with hole", [circle(0, 0, 120, { groupId: "a1" }), circle(0, 0, 50, { groupId: "a1" }), polyB([[400, 0], [420, 0], [410, 15]])], opt(2, 2, true, true)],
+    ["too big", [rect(0, 0, 50, 50), rect(200, 200, 300, 300)], opt(1, 1)],
+    ["one part", [rect(0, 0, 100, 100)], opt(5, 5)],
+  ];
+  for (const [name, sel, o] of sets) {
+    const r = patternFill(sel, o);
+    const plan = JSON.parse(JSON.stringify(patternPlanSummary(patternPlan(sel, o)))) as PatternPlanSum;
+    assert.ok(patternPlanUsable(plan, sel), name + ": usable");
+    const b = patternFromPlan(plan, sel);
+    assert.equal(b.error, r.error, name);
+    assert.deepEqual(norm(b.add), JSON.parse(JSON.stringify(norm(r.add))), name + ": shapes");
+  }
+  assert.equal(patternPlanUsable({ motif: ["nope"], add: [] }, []), false);
 });

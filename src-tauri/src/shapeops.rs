@@ -37,6 +37,10 @@ pub struct Job {
     /// Musterfüllung
     #[serde(default)]
     pub o: Option<PatternOptions>,
+    /// Musterfüllung als Plan (für das Übernehmen im Fenster): Kennungen des Motivs, je ganze Kopie nur die Verschiebung
+    /// `{ "copy": { dx, dy } }`, die Stücke am Rand als Konturen wie bei combine – statt der Zusammenfassung zum Vergleichen
+    #[serde(default)]
+    pub plan: bool,
 }
 
 #[derive(Deserialize, Clone, Debug)]
@@ -633,7 +637,7 @@ fn pat_err(key: &str) -> Value {
 }
 
 /// Die größte geschlossene Form (mit ihrer Gruppe) ist die Fläche, der Rest ist das Motiv; Kopien im Raster
-pub fn pattern_fill(sel: &[Value], o: &PatternOptions) -> Result<Value, String> {
+pub fn pattern_fill(sel: &[Value], o: &PatternOptions, plan: bool) -> Result<Value, String> {
     let mut us: Vec<(Vec<usize>, Option<Multi>)> = Vec::new();
     for u in units(sel) {
         let r = region(sel, &u)?;
@@ -683,7 +687,9 @@ pub fn pattern_fill(sel: &[Value], o: &PatternOptions) -> Result<Value, String> 
             let inside = |q: &Pt| in_region(&area_r, q.x + dx, q.y + dy);
             let all_in = motif_pts.iter().all(inside);
             let any_in = all_in || motif_pts.iter().any(inside);
-            if all_in {
+            if all_in && plan {
+                add.push(json!({ "copy": { "dx": dx, "dy": dy } }));
+            } else if all_in {
                 // ganze Kopie: alle Teile einer Kopie in eine Gruppe
                 for m in &motif_shapes {
                     let mut k = m.clone();
@@ -698,7 +704,9 @@ pub fn pattern_fill(sel: &[Value], o: &PatternOptions) -> Result<Value, String> 
                 if let Some(mr) = &motif_region {
                     let moved: Multi = mr.iter().map(|p| p.iter().map(|rg| rg.iter().map(|&[x, y]| [x + dx, y + dy]).collect()).collect()).collect();
                     let cut = polyclip::run(Op::Intersection, &[moved, area_r.clone()])?;
-                    if !cut.is_empty() {
+                    if !cut.is_empty() && plan {
+                        add.extend(to_shapes(&cut, &motif_shapes[0]));
+                    } else if !cut.is_empty() {
                         add.extend(to_shapes(&cut, &motif_shapes[0]).iter().map(pattern_poly));
                     }
                 }
@@ -708,6 +716,10 @@ pub fn pattern_fill(sel: &[Value], o: &PatternOptions) -> Result<Value, String> 
     }
     if add.is_empty() {
         return Ok(pat_err("pat.none"));
+    }
+    if plan {
+        let ids: Vec<Value> = motif_shapes.iter().map(|m| m["id"].clone()).collect();
+        return Ok(json!({ "motif": ids, "add": add }));
     }
     Ok(json!({ "add": add }))
 }
@@ -719,7 +731,7 @@ pub fn run(job: &Job) -> Result<Value, String> {
         "tiles" => tile_shapes(&job.shapes, job.w.unwrap_or(f64::NAN), job.h.unwrap_or(f64::NAN)),
         "fillet" => Ok(fillet(&job.shapes, job.r.unwrap_or(f64::NAN), job.chamfer)),
         "pattern" => match &job.o {
-            Some(o) => pattern_fill(&job.shapes, o),
+            Some(o) => pattern_fill(&job.shapes, o, job.plan),
             None => Err("pattern options missing".into()),
         },
         _ => combine(&job.op, &job.shapes),
@@ -745,5 +757,46 @@ mod tests {
             assert_eq!(exact_diff(&got, &c["want"], ""), None, "{}", c["name"]);
         }
         println!("{} shape operations the same as shapeOps.ts", cases.len());
+    }
+
+    /// Der Plan der Musterfüllung (den das Fenster übernimmt) ergibt nachgebaut genau die festgehaltene Zusammenfassung
+    #[test]
+    fn pattern_plan_gives_the_same_pattern() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures");
+        let mut text = String::new();
+        flate2::read::GzDecoder::new(std::fs::File::open(dir.join("shapeops-cases.json.gz")).unwrap()).read_to_string(&mut text).unwrap();
+        let cases: Vec<Value> = serde_json::from_str(&text).unwrap();
+        let mut n = 0;
+        for c in cases.iter().filter(|c| c["job"]["op"] == "pattern") {
+            let mut job: Job = serde_json::from_value(c["job"].clone()).unwrap();
+            job.plan = true;
+            let got = run(&job).unwrap();
+            let rebuilt = if got.get("error").is_some() {
+                got.clone()
+            } else {
+                let motif: Vec<Value> = got["motif"].as_array().unwrap().iter()
+                    .map(|id| job.shapes.iter().find(|s| &s["id"] == id).unwrap().clone()).collect();
+                let mut add = Vec::new();
+                for e in got["add"].as_array().unwrap() {
+                    if let Some(cp) = e.get("copy") {
+                        for m in &motif {
+                            let mut k = m.clone();
+                            if let Some(obj) = k.as_object_mut() {
+                                obj.insert("groupId".into(), json!("pat"));
+                                obj.shift_remove("gen");
+                            }
+                            translate_shape(&mut k, cp["dx"].as_f64().unwrap(), cp["dy"].as_f64().unwrap());
+                            add.push(pattern_entry(&k));
+                        }
+                    } else {
+                        add.push(pattern_poly(e));
+                    }
+                }
+                json!({ "add": add })
+            };
+            assert_eq!(exact_diff(&rebuilt, &c["want"], ""), None, "{}", c["name"]);
+            n += 1;
+        }
+        assert!(n >= 5, "only {n} pattern cases");
     }
 }
