@@ -18,13 +18,13 @@ pub struct XY {
     pub y: f64,
 }
 
-#[derive(Deserialize, Clone, Debug)]
+#[derive(Deserialize, Serialize, Clone, Debug)]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum Shape {
     Path {
         pts: Vec<XY>,
         closed: bool,
-        #[serde(default)]
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         bulges: Option<Vec<Option<f64>>>,
     },
     Circle { cx: f64, cy: f64, r: f64 },
@@ -32,13 +32,13 @@ pub enum Shape {
     Image { corners: [XY; 4], src: String },
 }
 
-#[derive(Deserialize, Clone, Debug)]
+#[derive(Deserialize, Serialize, Clone, Debug)]
 pub struct Item {
     pub layer: String,
     pub color: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub group: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
     #[serde(flatten)]
     pub shape: Shape,
@@ -700,6 +700,33 @@ pub fn to_hpgl(items: &[Item]) -> ExpResult {
 }
 
 /// Wie exportMenu.ts: erst zusammenfassen (curveItems, 0,02 mm), dann schreiben
+/// Einzelschritte für das Fenster (WebAssembly) und die Tests: op "curve" (Kreise/Bögen in Polylinien erkennen),
+/// "write" (Datei aus schon erkannten Einträgen), "bounds", "aci" (DXF-Farbe), "layerName" (DXF-Ebenenname)
+#[allow(dead_code)] // die App braucht es nicht
+pub fn parts(a: &serde_json::Value) -> Result<serde_json::Value, String> {
+    use serde_json::json;
+    let items = || -> Result<Vec<Item>, String> { serde_json::from_value(a.get("items").cloned().unwrap_or_default()).map_err(|e| e.to_string()) };
+    let st = |k: &str| a.get(k).and_then(|v| v.as_str()).map(String::from).ok_or_else(|| k.to_string());
+    match a.get("op").and_then(|v| v.as_str()) {
+        Some("curve") => Ok(json!(curve_items(&items()?, a.get("tol").and_then(|v| v.as_f64()).unwrap_or(0.02)))),
+        Some("write") => {
+            let it = items()?;
+            let r = match st("format")?.as_str() {
+                "svg" => to_svg(&it, 0.1),
+                "dxf" => to_dxf(&it),
+                "pdf" => to_pdf(&it, 0.1),
+                "plt" => to_hpgl(&it),
+                f => return Err(format!("unknown format {f}")),
+            };
+            Ok(json!(r))
+        }
+        Some("bounds") => Ok(json!({ "b": export_bounds(&items()?).map(|b| json!({ "minX": b.min_x, "minY": b.min_y, "maxX": b.max_x, "maxY": b.max_y })) })),
+        Some("aci") => Ok(json!(aci_color(&st("hex")?))),
+        Some("layerName") => Ok(json!(dxf_layer_name(&st("name")?))),
+        _ => Err("op".into()),
+    }
+}
+
 pub fn export(items: &[Item], format: &str) -> Option<ExpResult> {
     let items = curve_items(items, 0.02);
     match format {
@@ -717,6 +744,17 @@ mod tests {
     use serde_json::Value;
     use std::io::Read;
 
+    #[test]
+    fn parts_curve_write_and_names() {
+        use serde_json::json;
+        let item = json!({ "layer": "L", "color": "#ff0000", "kind": "circle", "cx": 0, "cy": 0, "r": 5 });
+        let svg = parts(&json!({ "op": "write", "format": "svg", "items": [item] })).unwrap();
+        assert!(svg["data"].as_str().unwrap().contains("<circle"));
+        assert_eq!(parts(&json!({ "op": "aci", "hex": "#00ff00" })).unwrap(), json!(3));
+        assert_eq!(parts(&json!({ "op": "layerName", "name": "   " })).unwrap(), json!("0"));
+        let curved = parts(&json!({ "op": "curve", "items": [item] })).unwrap();
+        assert_eq!(curved[0]["kind"], json!("circle"));
+    }
     #[test]
     fn small_pieces() {
         assert_eq!((f(1.23456, 4), f(-0.00001, 4), f(2.5, 4), f(100.0, 6)), ("1.2346".into(), "0".into(), "2.5".into(), "100".into()));

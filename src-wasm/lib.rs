@@ -76,6 +76,8 @@
 #[path = "../src-tauri/src/seasonshapes.rs"] pub mod seasonshapes;
 #[path = "../src-tauri/src/nodegraph.rs"] pub mod nodegraph;
 #[path = "../src-tauri/src/nest.rs"] pub mod nest;
+#[path = "../src-tauri/src/arcfit.rs"] pub mod arcfit;
+#[path = "../src-tauri/src/vexport.rs"] pub mod vexport;
 #[path = "../src-tauri/src/importpdf.rs"] pub mod importpdf;
 #[path = "../src-tauri/src/pcbparse.rs"] pub mod pcbparse;
 #[path = "../src-tauri/src/offsetopen.rs"] pub mod offsetopen;
@@ -240,6 +242,7 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
                 Err(e) => json!({ "error": e }),
             }
         }
+        "vexport_parts" => vexport::parts(a)?,
         "nest_check" => {
             let job: nest::Job = parse(a, "job")?;
             nest::run(&job)

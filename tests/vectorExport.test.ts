@@ -1,4 +1,5 @@
 // Tests für den Vektor-Export (SVG, DXF, PDF, PLT) – laufen mit `npm test`
+import "./rustGen.ts"; // loads the WebAssembly (files are written only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { toSvg, toDxf, toPdf, toHpgl, aciColor, dxfLayerName, exportBounds, curveItems, type ExpItem } from "../src/vectorExport.ts";

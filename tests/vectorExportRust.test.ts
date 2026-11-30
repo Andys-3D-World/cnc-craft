@@ -1,8 +1,10 @@
-// Vector export: TypeScript (src/vectorExport.ts) and Rust (src-tauri/src/vexport.rs) must write the same SVG, DXF, PDF
+// Vector export is written only by Rust (src-tauri/src/vexport.rs; src/vectorExport.ts asks the WebAssembly). Pinned
+// while TypeScript wrote too; Rust must still write the same SVG, DXF, PDF
 // and PLT files, character for character, after the same curveItems step (circles and arcs fitted into polylines).
 // This test builds drawings with every kind of element (paths with and without bulges, circles, arcs, images, groups,
 // names and layer names that need escaping or cleaning) and pins the four files in fixtures/vexport-cases.json.gz;
 // `cargo test vexport` compares. After a wanted change:  UPDATE_FIXTURES=1 npm test  then  cd src-tauri && cargo test vexport
+import "./rustGen.ts"; // loads the WebAssembly (files are written only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
