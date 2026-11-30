@@ -12,6 +12,7 @@
  * Änderungen lösen "cnc-laser-layers-changed" aus.
  */
 import { t } from "./i18n/i18n";
+import { nowOr } from "./wasm/rustNow";
 import { syncFields, stamp, noteRemoved, noteOrder, sortByOrder } from "./syncStamp";
 import { cleanScanPoints, type ScanPoint } from "./scanOffset";
 import { cleanZStep } from "./zPerPass";
@@ -207,14 +208,15 @@ export function effectiveLayer(shape: any): LaserLayer | null {
   if (Number.isFinite(o.stage)) { extra.cardStage = num(o.stage, 0, 0, 99); tail += `_st${extra.cardStage}`; }
   if (Number.isFinite(o.scanMm)) { extra.scanMm = num(o.scanMm, 0, -2, 2); tail += `_sc${extra.scanMm}`; }
   if (Number.isFinite(o.zOff) && o.zOff > 0) { extra.zOff = num(o.zOff, 0, 0, 5); tail += `_z${extra.zOff}`; }
-  const r: LaserLayer = {
+  const ts = (): LaserLayer => ({
     // Testfelder fahren nie von selbst tiefer
     ...l, power, speed, fillPower: power, fillSpeed: speed, interval, zStep: 0, ...extra,
     id: `${l.id}~${power}_${speed}_${interval}${tail}`,
     name: layerHasFill(l) ? `${l.name} ${interval} mm` : l.name
-  };
-  checkLayerCuts({ op: "effective", layer: l, override: o }, r); // Rust rechnet nach (nur Vergleich)
-  return r;
+  });
+  // sofort in Rust (layercuts.rs als WebAssembly), sonst im Fenster
+  return nowOr("layer_cuts_check", { job: { op: "effective", layer: l, override: o } }, ts,
+    x => !!x && typeof x.id === "string" && typeof x.name === "string" && [x.power, x.speed, x.interval].every(Number.isFinite));
 }
 
 export function setActiveLayer(id: string) {

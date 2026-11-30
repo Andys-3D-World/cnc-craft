@@ -73,6 +73,13 @@ test("Rust in WebAssembly: the pinned twin cases give the same answers", { skip:
     check("sketch " + c.name, "sketch_solve", { shapes: c.shapes, cons: c.cons, weights: c.weights }, { ok: c.want.ok, shapes: c.want.shapes, iterations: c.want.iterations });
     check("sketch freedom " + c.name, "sketch_freedom", { shapes: c.shapes, cons: c.cons, circles: c.circles }, c.want.free);
   }
+  for (const c of load("layercuts-cases.json.gz")) check("layer cuts " + c.name, "layer_cuts_check", { job: c.job }, c.want);
+  for (const c of load("cutdata-cases.json.gz")) check("cut data " + c.name, "cut_data_check", { job: c.job }, c.want);
+  for (const c of load("places-cases.json.gz")) check("places " + c.name, "places_check", { job: c.job }, c.want);
+  for (const c of load("halinfo-cases.json.gz")) check("hal info " + c.name, "hal_info_check", { job: c.job }, c.want);
+  const mag = load("magazine-cases.json.gz");
+  for (const c of mag.forget) check("magazine forget " + n, "magazine_forget", { prev: c.prev, raw: c.next }, c.want);
+  for (const c of load("twosided-cases.json.gz").clean) if (c.want !== null) check("two-sided clean " + n, "two_sided_clean", { raw: c.raw }, c.want);
   const links = load("linkedcopies-cases.json.gz");
   for (const k of ["syncs", "refreshes", "relinks"]) for (const c of links[k]) check(`links ${k} ${n}`, "link_check", { job: c.job }, c.want);
   // polygon-clipping: the same bytes as the app gets (base64 body), the same answers

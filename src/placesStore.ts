@@ -1,5 +1,6 @@
 /** SPANNPLÄTZE: Speicher (je Maschinenart und Maschinen-Profil) und der gewählte Platz – Rechnung in places.ts */
 import { getMachineMode } from "./machineMode";
+import { nowOr } from "./wasm/rustNow";
 import { currentMachine } from "./ui/machineWizard";
 import { cleanPlaces, type Place } from "./places";
 import { checkPlacesClean } from "./placesRust";
@@ -12,8 +13,8 @@ function all(): Place[] {
   if (!list) {
     try {
       const raw = JSON.parse(localStorage.getItem(KEY) || "[]");
-      list = cleanPlaces(raw);
-      checkPlacesClean(raw); // Rust prüft dieselben Einträge (nur Vergleich)
+      // sofort in Rust (places.rs als WebAssembly), sonst im Fenster
+      list = nowOr("places_check", { job: { op: "clean", raw } }, () => cleanPlaces(raw), Array.isArray);
     } catch { list = []; }
   }
   return list;

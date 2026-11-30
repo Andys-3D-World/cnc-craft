@@ -56,6 +56,12 @@ export function rustNow<T>(cmd: string, args: unknown): T | null {
   return call<T>(cmd, enc.encode(JSON.stringify(args)), false);
 }
 
+/** Sofort in Rust; ohne WebAssembly oder wenn die Antwort nicht passt (ok), rechnet das Fenster (ts) */
+export function nowOr<T>(cmd: string, args: unknown, ts: () => T, ok: (r: any) => boolean): T {
+  const r = rustNow<T>(cmd, args);
+  return r !== null && ok(r) ? r : ts();
+}
+
 /** wie rustNow, der Auftrag als Rohdaten (z. B. Koordinaten bitgenau für polyclip) */
 export function rustNowRaw<T>(cmd: string, data: Uint8Array): T | null {
   return call<T>(cmd, data, true);

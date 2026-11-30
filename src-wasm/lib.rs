@@ -24,6 +24,11 @@
 #[path = "../src-tauri/src/linkedcopies.rs"] pub mod linkedcopies;
 #[path = "../src-tauri/src/singleline.rs"] pub mod singleline;
 #[path = "../src-tauri/src/polyclip.rs"] pub mod polyclip;
+#[path = "../src-tauri/src/layercuts.rs"] pub mod layercuts;
+#[path = "../src-tauri/src/cutdata.rs"] pub mod cutdata;
+#[path = "../src-tauri/src/halinfo.rs"] pub mod halinfo;
+#[path = "../src-tauri/src/magazine.rs"] pub mod magazine;
+#[path = "../src-tauri/src/places.rs"] pub mod places;
 
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -55,6 +60,16 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
             let cons: Vec<sketchsolve::GCon> = parse(a, "cons")?;
             let circles: Vec<String> = parse(a, "circles")?;
             json!(sketchsolve::freedom(&shapes, &cons, &circles))
+        }
+        "layer_cuts_check" => layercuts::run(&parse(a, "job")?),
+        "cut_data_check" => cutdata::run(&parse(a, "job")?),
+        "hal_info_check" => halinfo::run(&parse(a, "job")?),
+        "places_check" => places::run(&parse(a, "job")?),
+        "two_sided_clean" => json!(twosided::clean_setup(a.get("raw").unwrap_or(&Value::Null))),
+        "magazine_clean" => json!(magazine::clean_magazine(a.get("raw").unwrap_or(&Value::Null))),
+        "magazine_forget" => {
+            let prev: magazine::Magazine = parse(a, "prev")?;
+            json!(magazine::forget_tests(&prev, &magazine::clean_magazine(a.get("raw").unwrap_or(&Value::Null))))
         }
         _ => return Err(format!("unknown command {cmd}")),
     })

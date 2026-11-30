@@ -1,7 +1,7 @@
 /** WERKZEUGMAGAZIN: Speicher (je Maschinen-Profil) – Rechnung in magazine.ts */
 import { machineKey } from "./placesStore";
+import { nowOr } from "./wasm/rustNow";
 import { cleanMagazine, slotForTool, type Magazine } from "./magazine";
-import { checkImport, importInApp } from "./importers/importRust";
 import { isMill } from "./machineMode";
 
 const KEY = "cnc_craft_magazine";
@@ -14,9 +14,8 @@ export function magazine(): Magazine {
   const key = machineKey();
   if (cache?.key !== key) {
     const all = readAll(), raw = Object.prototype.hasOwnProperty.call(all, key) ? all[key] : null;
-    cache = { key, m: cleanMagazine(raw) };
-    // the same in Rust (magazine.rs), in the background; the magazine in use stays the TypeScript one
-    if (importInApp()) checkImport("magazine_clean", { raw }, structuredClone(cache.m));
+    // at once in Rust (magazine.rs as WebAssembly), else in the window
+    cache = { key, m: nowOr("magazine_clean", { raw }, () => cleanMagazine(raw), x => !!x && typeof x === "object" && Array.isArray(x.slots)) };
   }
   return cache.m;
 }

@@ -1,11 +1,11 @@
 /** WERKZEUGMAGAZIN – Fenster: welche Werkzeuge liegen wo, und (Reihe) wie gewechselt wird. Rechnung: magazine.ts */
 import { t } from "../i18n/i18n";
+import { nowOr } from "../wasm/rustNow";
 import { machine, MACHINE_EVENT } from "../machine";
 import { getTools, toolLabel } from "../toolLibrary";
 import { insertRackZone } from "../rackView";
 import { drawingZero } from "../drawingZero";
 import { cleanMagazine, cleanOutput, forgetTests, MAX_SLOTS, rackBox, rackProblem, type Magazine } from "../magazine";
-import { checkImport, importInApp } from "../importers/importRust";
 import { magazine, MAGAZINE_CHANGED, saveMagazine } from "../magazineStore";
 import { atcBlocked, atcManual, onToolChange, toolChangeBusy, type AtcJob } from "../toolChange";
 import { confirmSpindle, spindleKnown, spindleText } from "./magazineStart";
@@ -27,9 +27,8 @@ export function openMagazine(log: (s: string) => void) {
   ov.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") close(); });
 
   const put = (next: Magazine) => {
-    const prev = magazine(), r = forgetTests(prev, cleanMagazine(next));
-    // the same in Rust (magazine.rs), in the background; what is saved stays the TypeScript result
-    if (importInApp()) checkImport("magazine_forget", { prev, raw: next }, r);
+    // at once in Rust (magazine.rs as WebAssembly), else in the window
+    const prev = magazine(), r = nowOr("magazine_forget", { prev, raw: next }, () => forgetTests(prev, cleanMagazine(next)), x => !!x && typeof x === "object" && Array.isArray(x.slots));
     saveMagazine(r);
   };
   const row = (label: string, input: string, tipKey = "") => `<label class="dlg-row"${tipKey ? ` title="${esc(t(tipKey))}"` : ""}><span>${esc(label)}</span>${input}</label>`;

@@ -6,9 +6,9 @@
  * Ablauf und Regeln: millProfiles.ts. Eingebaute Materialien werden je Form für ihr Werkzeug gerechnet (calcCutData).
  */
 import { t, tip } from "../i18n/i18n";
+import { nowOr } from "../wasm/rustNow";
 import { MATERIALS, materialName, calcCutData, toolForShape, toolSettings, TOOLS_CHANGED, getTool, activeTool } from "../toolLibrary";
 import { getMillProfiles, makeCutData, cleanCutData, cutDataFits, profileFitsDiameter, MILL_PROFILES_CHANGED } from "../millProfiles";
-import { checkCutData } from "../cutDataRust";
 import { extraOps } from "../ops";
 import { openMaterialDb } from "./materialDbDialog";
 import { fmtDia } from "../units";
@@ -65,12 +65,12 @@ function applyChoice(value: string, redraw: () => void) {
   shapes.forEach(s => {
     const tool = toolForShape(s);
     if (!tool) return;
-    const v = profile ? profile : calcCutData(tool, matId, toolSettings);
+    // sofort in Rust (cutdata.rs als WebAssembly), sonst im Fenster
+    const v = profile ? profile : nowOr("cut_data_check", { job: { op: "calc", tool, materials: MATERIALS, material: matId, st: toolSettings } },
+      () => calcCutData(tool, matId, toolSettings), x => !!x && [x.rpm, x.feedrate, x.plungeFeed, x.stepZ].every(Number.isFinite));
     const label = profile ? profile.name : materialName(matId);
-    const cd = makeCutData(tool, v, label, value, toolSettings);
-    // Rust rechnet nach (nur Vergleich)
-    if (!profile) checkCutData({ op: "calc", tool, materials: MATERIALS, material: matId, st: toolSettings }, v);
-    checkCutData({ op: "make", tool, v, label, src: value, st: toolSettings }, cd);
+    const cd = nowOr("cut_data_check", { job: { op: "make", tool, v, label, src: value, st: toolSettings } }, () => makeCutData(tool, v, label, value, toolSettings),
+      x => !!x && typeof x === "object" && typeof x.label === "string");
     const { limited, ...data } = cd;
     if (limited) limitedFor = selectionKey(shapes);
     s.cutData = data;

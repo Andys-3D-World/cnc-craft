@@ -11,8 +11,8 @@
  * Ergebnis steht im Terminal (`millgcode: … same as cam.ts`) und in der Konsole.
  */
 import { toolForShape, cutDiameter, routerDial, toolSettings, CONE_TYPES, DEFAULT_PLUNGE, type MillingTool } from "./toolLibrary";
+import { nowOr } from "./wasm/rustNow";
 import { resolveCut, cleanCutData } from "./millProfiles";
-import { checkCutData } from "./cutDataRust";
 import en from "./i18n/lang/en.json";
 import { tabSettings } from "./tabs";
 import { expandOps } from "./ops";
@@ -122,8 +122,9 @@ export function millJob(shapes: any[], fallbackDepth: number, pocketStrategy: st
       d: Number(s.threadD) || 0, pitch: Number(s.threadPitch) || 0, left: !!s.threadLeft,
       passes: Number(s.threadPasses) || 1, spring: !!s.threadSpring
     } : null;
-    const cut = resolveCut(s.cutData, tool, toolSettings);
-    if (s.cutData) checkCutData({ op: "resolve", raw: s.cutData, tool, st: toolSettings }, cut); // Rust rechnet nach
+    // sofort in Rust (cutdata.rs als WebAssembly), sonst im Fenster
+    const cut = s.cutData ? nowOr("cut_data_check", { job: { op: "resolve", raw: s.cutData, tool, st: toolSettings } }, () => resolveCut(s.cutData, tool, toolSettings),
+      x => x === null || (typeof x === "object" && Object.values(x).every(v => typeof v !== "number" || Number.isFinite(v)))) : resolveCut(s.cutData, tool, toolSettings);
     // Material-Profil, das für ein anderes Werkzeug angewendet wurde: cam.ts nimmt die Werkzeug-Werte und sagt es
     const cutOff = !cut && !s.opOf ? cleanCutData(s.cutData)?.label ?? null : null;
     // Gewinde in ein Loch, das nur als Kontur „Innen“ gefräst wird: Werkzeug jener Kontur (Hinweis gcw.threadCore)

@@ -16,6 +16,7 @@
  * beds = [{ name, done, n }] – n Formen je Bett in dieser Reihenfolge.
  */
 import { app, bedSizeMm, toWorld } from "./editorState";
+import { nowOr } from "../wasm/rustNow";
 import { isLight } from "../theme";
 import { takeHistory, putHistory, checkpoint, checkpointTagged, setTagHook, type HistoryState } from "./history";
 import { solveConstraints } from "./dims";
@@ -26,7 +27,6 @@ import { tracePath } from "../render";
 import { updateDimensionInputs } from "../uiInputs";
 import { setStockBed, removeStockBed, hasUsedArea, newPlate } from "../stock";
 import { cleanSetup, type Side, type TwoSidedSetup } from "../twoSided";
-import { checkImport, importInApp } from "../importers/importRust";
 import { cleanSplit, type SplitSetup } from "../seamSplit";
 import { stripLinks } from "../linkedCopies";
 import { cleanChecked, refreshChecked } from "./linkRust";
@@ -429,9 +429,9 @@ export function loadBeds(shapes: any[], list?: any, activeIdx?: any) {
       const front = back.length ? part.filter((s: any) => s?.side !== "back") : part;
       for (const s of back) delete s.side;
       const sheet: Sheet = { name: typeof b.name === "string" ? b.name.slice(0, 40) : "", done: b.done === true, shapes: front };
-      const two = cleanSetup(b.twoSided);
-      // the same in Rust (twosided.rs), in the background; the setup in use stays the TypeScript one
-      if (importInApp() && b.twoSided !== undefined) checkImport("two_sided_clean", { raw: b.twoSided }, two ? structuredClone(two) : null);
+      // at once in Rust (twosided.rs as WebAssembly), else in the window
+      const two = b.twoSided === undefined ? cleanSetup(b.twoSided)
+        : nowOr("two_sided_clean", { raw: b.twoSided }, () => cleanSetup(b.twoSided), x => !!x && typeof x === "object" && Array.isArray(x.pins));
       if (two) sheet.two = two;
       if (back.length) sheet.other = back;
       // Großes Teil teilen: Fugen des Originals bzw. zu welcher Aufteilung ein Stück gehört
