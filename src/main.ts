@@ -68,6 +68,7 @@ import { initMouseEngine } from "./mouseEngine";
 import { bindOffsetModes } from "./offsetModes";
 import { loadGcodeFromFile, startStreaming, pauseStreaming, stopStreaming } from "./machineStream";
 import { noteStop as noteStopPressed } from "./stopSignal";
+import { loadRustNow } from "./wasm/rustNow";
 import { openResumeDialog } from "./ui/resumeDialog";
 import { drawOverlay } from "./editor/overlay";
 import { initHistory } from "./editor/history";
@@ -164,6 +165,7 @@ window.addEventListener("DOMContentLoaded", async () => {
   const restored = await restoreSettings();
   startSettingsMirror();
   initI18n();
+  void loadRustNow(); // Rechen-Module als WebAssembly – sofortige Rust-Rechnungen im Fenster (wasm/rustNow.ts), lädt nebenher
   initUnits();         // mm oder Zoll (nur Anzeige und Eingabe – innen bleibt alles mm)
   initMachineMode();   // Fräse oder Laser (setzt die CSS-Klasse am <body>)
   initLaserLayers();

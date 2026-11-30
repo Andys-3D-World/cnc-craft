@@ -1,0 +1,24 @@
+# Dieselben Rechen-Module wie die App (src-tauri/src), als WebAssembly für das Fenster: dort antworten sie sofort
+# (ohne den Weg über die Tauri-Brücke) – für alles, was mitten in einer Mausbewegung oder beim Tippen rechnet, und für
+# die Vorschau im Browser. Keine eigenen Kopien: lib.rs bindet die Dateien aus src-tauri/src ein.
+[package]
+name = "cnc-craft-wasm"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "GPL-3.0-or-later"
+
+[lib]
+crate-type = ["cdylib"]
+path = "lib.rs"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+# dieselben Einstellungen wie in der App (Zahlen genau einlesen, Felder in ihrer Reihenfolge)
+serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
+libm = "0.2"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1

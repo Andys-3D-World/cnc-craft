@@ -5,8 +5,9 @@
   "license": "GPL-3.0-or-later",
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "tsc && vite build",
+    "dev": "node scripts/buildWasm.mjs && vite",
+    "build": "node scripts/buildWasm.mjs --strict && tsc && vite build",
+    "build:wasm": "node scripts/buildWasm.mjs",
     "preview": "vite preview",
     "test": "node --test tests/",
     "tauri": "tauri"

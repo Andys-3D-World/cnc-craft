@@ -37,3 +37,7 @@ promo/
 # Local Claude Code skills (third-party, not part of CNC Craft)
 .claude/skills/
 skills-lock.json
+
+# WebAssembly (scripts/buildWasm.mjs baut es bei npm run dev/build)
+src-wasm/target
+public/wasm/
