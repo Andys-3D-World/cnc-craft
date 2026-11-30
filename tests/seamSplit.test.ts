@@ -1,10 +1,11 @@
 // Tests for splitting an oversized part into pieces with joints (seams) – run with `npm test`
+import { seamProfile, seamPath, minCurveRadius } from "./rustGen.ts"; // splitting and the joint geometry run only in Rust
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import polygonClipping from "polygon-clipping";
 import type { MultiPolygon, Polygon } from "polygon-clipping";
 import {
-  splitDrawing, seamProfile, seamPath, defaultSeam, cleanSplit, pieceName, gridSeams, fitGrid, splitFingerprint, minCurveRadius,
+  splitDrawing, defaultSeam, cleanSplit, pieceName, gridSeams, fitGrid, splitFingerprint,
   clipLine, areaOf, inArea, type Seam, type SplitOptions, type SplitSetup, type Feature, type Piece,
 } from "../src/seamSplit.ts";
 import { offsetArea, type XY } from "../src/joints.ts";

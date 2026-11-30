@@ -1,4 +1,5 @@
 // Tests for "Split a large part" in laser and plasma mode (kerf instead of a cutter radius) – run with `npm test`
+import { seamProfile, minCurveRadius } from "./rustGen.ts"; // splitting and the joint geometry run only in Rust
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
@@ -328,13 +329,13 @@ function plasmaPlate() {
 const plasmaSplit = (shapes: any[], seams: Seam[]) => S.splitDrawing(shapes, { id: "t", seams }, B.plasmaSplitOptions(BED));
 
 test("plasma: curves are at least 2 mm and 1.5 × kerf; the default clearance is larger than for a laser", () => {
-  near(S.minCurveRadius(1.5, "plasma"), 2.25, 1e-12);
-  near(S.minCurveRadius(1, "plasma"), 2, 1e-12);
-  near(S.minCurveRadius(3, "plasma"), 4.5, 1e-12);
-  near(S.minCurveRadius(0.2, "laser"), 0.31, 1e-12);
+  near(minCurveRadius(1.5, "plasma"), 2.25, 1e-12);
+  near(minCurveRadius(1, "plasma"), 2, 1e-12);
+  near(minCurveRadius(3, "plasma"), 4.5, 1e-12);
+  near(minCurveRadius(0.2, "laser"), 0.31, 1e-12);
   assert.equal(S.DEFAULT_CLEARANCE.plasma, 0.3);
   // fingers: rounded with 2.25 mm, so 4 mm fingers are refused with the smallest width 4.5
-  const p = S.seamProfile(seam(200, "plasma", { joint: "finger", size: 4, depth: 12 }), 1.5, 0, "plasma");
+  const p = seamProfile(seam(200, "plasma", { joint: "finger", size: 4, depth: 12 }), 1.5, 0, "plasma");
   near(p.rho, 2.25, 1e-12);
   assert.deepEqual(p.errors.map(e => [e.code, e.v]), [["fingerSmall", 4.5]]);
 });

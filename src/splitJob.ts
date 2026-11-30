@@ -7,6 +7,7 @@
  * passen die Stücke nicht mehr dazu – das merkt pieceState() am Fingerabdruck und warnt vor dem Fräsen.
  *
  * Fräse, Laser und Plasma teilen verschieden (Fräser-Radius bzw. Schnittspalt, siehe seamSplit.ts und splitBeam.ts).
+ * Gerechnet wird das Teilen nur in Rust (splitpieces.rs, seamsplit.rs).
  * Es gilt immer die Maschinen-Art, die gerade gewählt ist – Stücke, die für eine andere Art erzeugt wurden, gelten
  * als veraltet.
  */
@@ -20,10 +21,7 @@ import { activeBed, applyPieces, bedPiece, bedShapes, bedSplit, pieceBeds, setBe
 import { MM_TO_PIXEL } from "./shapeTransform";
 import { getMachineMode } from "./machineMode";
 import { rotary } from "./rotary";
-import { checkImport, importInApp, readInRust } from "./importers/importRust";
-
-/** Meldungen, die zu den Fugen selbst gehören (die rechnet Rust nach, seamsplit.rs) */
-const SEAM_CODES = new Set(["kerf0", "outside", "knobSmall", "fingerSmall", "fingerShallow", "clearBig", "close", "shortSpan", "noRoom", "plain", "hole"]);
+import { importInApp, readInRust } from "./importers/importRust";
 
 /** Wirksamer Schneid-Radius einer Bearbeitung (wie cam.ts: ohne Werkzeug 3 mm Fräser) */
 function radiusOf(v: { mode: string; toolId?: string; depth: number }): number {
@@ -94,11 +92,9 @@ async function cropImages(r: SplitResult): Promise<void> {
 
 /** Stücke des aktiven Bettes (Original) erzeugen bzw. erneuern. Jedes Stück liegt danach an der Ecke seines Bettes */
 export async function makePieces(setup: SplitSetup, shapes: any[], r: SplitResult): Promise<number> {
-  // Rust legt dieselben Fugen im Hintergrund noch einmal aus und vergleicht (seamsplit.rs); erzeugt werden diese Stücke
-  if (importInApp()) checkImport("seam_layout_check", { job: structuredClone({ part: r.part, seams: setup.seams, toolDia: r.toolDia, kind: r.kind, shift: r.kerfShift }) },
-    structuredClone({ seams: r.seams, issues: r.issues.filter(i => SEAM_CODES.has(i.code)) }));
-  // in der App teilt Rust die Zeichnung (splitpieces.rs) und die Stücke werden aus seiner Antwort gebaut – vor dem Verschieben
-  // an die Bett-Ecke; ohne Rust (oder wenn Rust anders entscheidet, ob geteilt werden darf) gelten die Stücke des Fensters
+  // r kommt schon von Rust (WebAssembly, splitDrawing). In der App teilt die Rust-Seite der App die Zeichnung noch einmal
+  // (splitpieces.rs, gleiche Rechnung, sin/cos aufs letzte Bit wie überall in der App) und die Stücke werden aus dieser
+  // Antwort gebaut – vor dem Verschieben an die Bett-Ecke; passt die Antwort nicht, gelten die Stücke aus r
   if (importInApp()) {
     const sum = await readInRust<any>("split_pieces_check", { job: splitJobForRust(shapes, setup, splitOptions(shapes, setup)) }, () => null,
       { usable: x => !!x && Array.isArray(x.pieces) && x.ok === r.ok && x.pieces.length === r.pieces.length });

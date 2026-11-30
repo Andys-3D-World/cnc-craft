@@ -76,6 +76,8 @@
 #[path = "../src-tauri/src/seasonshapes.rs"] pub mod seasonshapes;
 #[path = "../src-tauri/src/nodegraph.rs"] pub mod nodegraph;
 #[path = "../src-tauri/src/nest.rs"] pub mod nest;
+#[path = "../src-tauri/src/seamsplit.rs"] pub mod seamsplit;
+#[path = "../src-tauri/src/splitpieces.rs"] pub mod splitpieces;
 
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -170,6 +172,15 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
         }
         "puzzle_check" => puzzle::puzzle(&parse(a, "o")?),
         "reimport_check" => reimport::run(a.get("job").unwrap_or(&Value::Null))?,
+        "split_pieces_check" => {
+            let job: splitpieces::Job = parse(a, "job")?;
+            splitpieces::split(&job)
+        }
+        "seam_geom" => seamsplit::geom(a)?,
+        "seam_layout_check" => {
+            let job: seamsplit::Job = parse(a, "job")?;
+            seamsplit::seam_layouts(&job).unwrap_or_else(|e| json!({ "err": e }))
+        }
         "nest_check" => {
             let job: nest::Job = parse(a, "job")?;
             nest::run(&job)

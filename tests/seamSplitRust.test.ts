@@ -1,14 +1,14 @@
-// Seam layout: TypeScript (src/seamSplit.ts) and Rust (src-tauri/src/seamsplit.rs) must lay out the same seams – joint
+// Seam layout runs only in Rust (src-tauri/src/seamsplit.rs; pinned when TypeScript did it too and both were the same) and must lay out the same seams – joint
 // profile (knob head, neck, pitch; fingers), the errors for cutter and clearance, where knobs and finger runs fit along
 // the seam (gaps at crossing seams, holes, thin places, both sides alternately), the dividing line, seams outside the
-// part or too close together, seams through cut-outs – for mill, laser and plasma. The pieces themselves are still only
-// cut in the window. Pinned in fixtures/seamsplit-cases.json.gz.
+// part or too close together, seams through cut-outs – for mill, laser and plasma. Pinned in fixtures/seamsplit-cases.json.gz.
 // After a wanted change:  UPDATE_FIXTURES=1 npm test  then  cd src-tauri && cargo test same_seams
+import { near, minCurveRadius } from "./rustGen.ts"; // loads the WebAssembly (splitting runs only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { splitDrawing, defaultSeam, minCurveRadius, type Seam, type SplitOptions, type SplitKind, type BeamInfo } from "../src/seamSplit.ts";
+import { splitDrawing, defaultSeam, type Seam, type SplitOptions, type SplitKind, type BeamInfo } from "../src/seamSplit.ts";
 import { createPolyline, createCircle, MM_TO_PIXEL as PX } from "../src/shapeTransform.ts";
 
 const file = new URL("./fixtures/seamsplit-cases.json.gz", import.meta.url);
@@ -69,5 +69,7 @@ test("seam layout: pinned result for Rust (seamsplit-cases.json.gz)", () => {
   assert.ok(splits.length >= 25);
   const out = JSON.stringify({ radii, splits }) + "\n";
   if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(out, { level: 9 }));
-  assert.equal(gunzipSync(readFileSync(file)).toString(), out, "fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change");
+  // by content (Rust writes the keys in its own order); in WebAssembly sin/cos can differ from native Rust in the last digit,
+  // `cargo test` compares exactly
+  near(JSON.parse(out), JSON.parse(gunzipSync(readFileSync(file)).toString()), "fixture (after a wanted change: UPDATE_FIXTURES=1 npm test)");
 });

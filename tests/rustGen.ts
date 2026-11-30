@@ -97,3 +97,21 @@ export function near(a: unknown, b: unknown, at = ""): void {
   }
   assert.deepEqual(a, b, at);
 }
+
+// ---- seam split (src/seamSplit.ts – the joint geometry is only in Rust, seamsplit.rs) ----
+import type { Seam, SplitKind, Profile, Feature } from "../src/seamSplit.ts";
+const profileArgs = new WeakMap<object, unknown>();
+/** smallest arc of a seam line for this cutter Ø (laser/plasma: kerf) */
+export const minCurveRadius = (toolDia: number, kind: SplitKind = "mill") => rust<number>("seam_geom", { op: "radius", toolDia, kind });
+/** sizes of the joint of a seam */
+export function seamProfile(seam: Seam, toolDia: number, index = 0, kind: SplitKind = "mill"): Profile {
+  const p = rust<Profile>("seam_geom", { op: "profile", seam, toolDia, index, kind });
+  profileArgs.set(p, { seam, toolDia, index, kind });
+  return p;
+}
+/** dividing line of the seam with these joints, moved by d, from u0 to u1 (profile from seamProfile above) */
+export function seamPath(p: Profile, feats: Feature[], d: number, u0: number, u1: number): [number, number][] {
+  const a = profileArgs.get(p);
+  assert.ok(a, "seamPath: profile must come from seamProfile");
+  return rust("seam_geom", { op: "path", ...(a as object), feats, d, u0, u1 });
+}

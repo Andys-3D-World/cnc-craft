@@ -87,6 +87,38 @@ fn profile_json(p: &Profile) -> Value {
         "minPitch": p.min_pitch, "errors": p.errors })
 }
 
+/// Einzelteile einer Fuge (für die Tests und die WebAssembly-Datei): op "radius" (kleinster Bogen), "profile" (Maße der
+/// Verbindung), "path" (Trennlinie zu den Verbindungen feats, um d versetzt, von u0 bis u1)
+#[allow(dead_code)] // die App braucht es nicht (Tests, WebAssembly)
+pub fn geom(a: &Value) -> Result<Value, String> {
+    let f = |k: &str| a.get(k).and_then(|v| v.as_f64());
+    let kind = a.get("kind").and_then(|v| v.as_str()).unwrap_or("mill");
+    let tool = f("toolDia").ok_or("toolDia")?;
+    match a.get("op").and_then(|v| v.as_str()) {
+        Some("radius") => Ok(json!(min_curve_radius(tool, kind))),
+        Some(op @ ("profile" | "path")) => {
+            let seam: Seam = serde_json::from_value(a.get("seam").cloned().unwrap_or(Value::Null)).map_err(|e| e.to_string())?;
+            let p = seam_profile(&seam, tool, f("index").unwrap_or(0.0) as usize, kind);
+            if op == "profile" {
+                return Ok(profile_json(&p));
+            }
+            let feats: Vec<Feature> = a
+                .get("feats")
+                .and_then(|v| v.as_array())
+                .ok_or("feats")?
+                .iter()
+                .map(|x| {
+                    let g = |k: &str| x.get(k).and_then(|v| v.as_f64()).unwrap_or(0.0);
+                    if x.get("kind").and_then(|v| v.as_str()) == Some("run") { Feature::Run { s: g("s"), n: g("n") } } else { Feature::Knob { m: g("m"), dir: g("dir") } }
+                })
+                .collect();
+            let pts = seam_path(&p, &feats, f("d").ok_or("d")?, f("u0").ok_or("u0")?, f("u1").ok_or("u1")?);
+            Ok(json!(pts))
+        }
+        _ => Err("op".into()),
+    }
+}
+
 pub fn seam_profile(seam: &Seam, tool_dia: f64, index: usize, kind: &str) -> Profile {
     let rho_min = min_curve_radius(tool_dia, kind);
     let mut p = Profile { joint: seam.joint.clone(), c: if seam.joint == "butt" { 0.0 } else { mx(0.0, seam.clearance) }, rho: rho_min, r: 0.0, w: 0.0, h: 0.0, half_w: 0.0, f: 0.0, d: 0.0, reach: 0.0, min_pitch: 0.0, errors: vec![] };
@@ -504,6 +536,16 @@ mod tests {
     use crate::ornament::exact_diff;
     use std::io::Read;
 
+    #[test]
+    fn geom_gives_radius_profile_and_path() {
+        assert_eq!(geom(&json!({ "op": "radius", "toolDia": 6.0 })).unwrap(), json!(min_curve_radius(6.0, "mill")));
+        let seam = json!({ "axis": "x", "pos": 0, "joint": "puzzle", "size": 24, "depth": 12, "count": 0, "spacing": 120, "clearance": 0.1, "alternate": true });
+        let p = geom(&json!({ "op": "profile", "seam": seam, "toolDia": 6.0 })).unwrap();
+        assert_eq!(p["R"], json!(12.0));
+        let pts = geom(&json!({ "op": "path", "seam": seam, "toolDia": 6.0, "feats": [{ "kind": "knob", "m": 100, "dir": 1 }], "d": 0, "u0": 0, "u1": 200 })).unwrap();
+        assert!(pts.as_array().unwrap().len() > 10);
+        assert!(geom(&json!({ "op": "x", "toolDia": 1.0 })).is_err());
+    }
     #[test]
     fn same_seams_as_typescript() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures");

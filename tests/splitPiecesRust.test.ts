@@ -1,8 +1,9 @@
-// Splitting a drawing into pieces: TypeScript (splitDrawing in src/seamSplit.ts) and Rust (src-tauri/src/splitpieces.rs)
-// must make the same pieces – outlines, shapes kept whole or cut at a seam (areas, lines, facing), islands of pockets,
+// Splitting a drawing into pieces runs only in Rust (src-tauri/src/splitpieces.rs; splitDrawing in src/seamSplit.ts asks the
+// WebAssembly build). The answers were pinned when TypeScript still split too and both gave the same; Rust must still make the same pieces – outlines, shapes kept whole or cut at a seam (areas, lines, facing), islands of pockets,
 // the room each piece needs and the messages – for mill, laser and plasma. This test pins the TypeScript answers in
 // tests/fixtures/splitpieces-cases.json.gz; `cargo test same_pieces` runs the same jobs in Rust.
 // After a wanted change: UPDATE_FIXTURES=1 node --test tests/splitPiecesRust.test.ts
+import { near } from "./rustGen.ts"; // loads the WebAssembly (splitting runs only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -99,5 +100,7 @@ test("split into pieces: pinned result for Rust (splitpieces-cases.json.gz)", ()
 
   const out = JSON.stringify(cases) + "\n";
   if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(out, { level: 9 }));
-  assert.equal(gunzipSync(readFileSync(file)).toString(), out, "fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change");
+  // by content (Rust writes the keys in its own order); in WebAssembly sin/cos can differ from native Rust in the last digit,
+  // `cargo test` compares exactly
+  near(JSON.parse(out), JSON.parse(gunzipSync(readFileSync(file)).toString()), "fixture (after a wanted change: UPDATE_FIXTURES=1 npm test)");
 });
