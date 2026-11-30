@@ -2399,6 +2399,20 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
+/// FRÄS-G-CODE NUR AUS RUST („nur Rust“, Schritt 3): rechnet den Auftrag (millJob in camJob.ts) ohne Vergleich. Antwort:
+/// G-Code, Hinweise (Schlüssel + Werte), Gewinde, Werkzeug je Abschnitt. Fehler = Rust kann den Auftrag nicht → das
+/// Fenster rechnet selbst (gcodeRust.ts, innerInRust in cam.ts).
+#[tauri::command(async)]
+fn millgcode_make(job: millgcode::Job) -> Result<serde_json::Value, String> {
+    let start = std::time::Instant::now();
+    let full = millgcode::generate_full(&job)?;
+    let ms = start.elapsed().as_secs_f64() * 1000.0;
+    if cfg!(debug_assertions) {
+        eprintln!("millgcode: G-code from Rust only, {} shapes, {} lines, {} warning(s) ({ms:.1} ms)", job.shapes.len(), full.gcode.split('\n').count(), full.warnings.len());
+    }
+    Ok(serde_json::json!({ "gcode": full.gcode, "warnings": full.warnings, "threads": full.threads, "sectionTools": full.section_tools, "ms": ms }))
+}
+
             // Werkstatt: Ergebnisse als Ereignis an die Oberfläche (Konsole) – ohne Adressen/Passwörter
             let handle = app.handle().clone();
             workshop::init(Arc::new(move |d: &workshop::Device, on: bool, why: &str, err: Option<String>| {
@@ -2513,6 +2527,7 @@ pub fn run() {
             layout_check,
             calc_check,
             camera_check,
+            millgcode_make,
             edit_math_check,
             gcode_lint_check,
             barcode_check,

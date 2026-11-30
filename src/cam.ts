@@ -45,7 +45,8 @@ import { helixZ, trochoidPlan, troFits, troSettings } from "./trochoid";
 import { depthPasses, skinFeed, skinPlan, skinRole, skinSettings, type SkinPlan, type SkinSettings } from "./onionSkin";
 import { postCtx } from "./post/postContext";
 import { withPost, postedText, postFileName, postExtensions } from "./post/postExport";
-import { shadowMill, rustChecked, setChecking } from "./camJob";
+import { shadowMill, rustChecked, setChecking, millJob, jobTools } from "./camJob";
+import { askRust, gcodeInApp, gcodeLog, type RustWarn } from "./gcodeRust";
 import { recordPost, notePost, takePost, checkPost, recordingPost, postInApp, type PostStep } from "./camPost";
 import { laserJob, laserBody } from "./laserJob";
 import { plasmaJob } from "./plasmaJob";
@@ -176,10 +177,9 @@ export let lastGcodeSource = "";
 /**
  * Wie generateGcode(), aber mit Warten – für G-Code, der an die Maschine oder in eine Datei geht („Zur Maschine“,
  * „G-Code speichern“) und für alle Vorschauen (Simulation, 3D-Ansicht, Kosten, Einrichteblatt, Rahmen abfahren …).
- * FRÄSE IN DER APP: der G-Code kommt aus Rust (src-tauri/src/millgcode.rs). cam.ts rechnet denselben Auftrag daneben, und
- * Rusts Ergebnis gilt nur, wenn es Zeichen für Zeichen gleich ist (auch Hinweise, Gewinde, Werkzeuge). Weicht etwas ab,
- * bleibt es beim G-Code aus cam.ts, und ein Hinweis bittet darum, das zu melden. Laser, Plasma, Drehbank, die Vorschau im
- * Browser nehmen wie bisher cam.ts.
+ * IN DER APP („nur Rust“): der G-Code der Formen – Fräse, Laser, Plasma – kommt allein aus Rust (innerInRust,
+ * gcodeRust.ts); cam.ts rechnet ihn nicht mit. Kann Rust einen Auftrag nicht, rechnet cam.ts wie bisher (bei der Fräse dann
+ * mit Rust geprüft: rustChecked). Drehbank und die Vorschau im Browser nehmen cam.ts.
  * Danach laufen dieselben Schritte wie immer: Bogen-Glättung, Sperrzonen, Drehachse, Kopf für zweiseitiges Fräsen.
  */
 export async function generateGcodeChecked(allShapes: any, opts: { flat?: boolean; side?: Side } = {}): Promise<string | null> {
@@ -223,8 +223,24 @@ export async function generateGcodeFull(allShapes: any, opts: { flat?: boolean; 
   };
   setChecking(true);
   // schon der G-Code der Formen kann einen geprüften Schritt haben (Laser): ab hier merken
+  let pre: PostStep[] = [];
+  // NUR RUST (App, nicht Drehbank): der G-Code der Formen kommt aus Rust; kann Rust ihn nicht, rechnet das Fenster wie bisher
+  if (gcodeInApp() && !isLathe()) {
+    const prep = gcodePrep(allShapes, opts);
+    if (!("done" in prep)) {
+      const asked = await innerInRust(prep.forInner);
+      if (asked.ok) {
+        lastGcodeWarnings = asked.warnings; lastThreads = asked.threads; lastSectionTools = asked.sectionTools; lastGcodeNotes = [];
+        lastGcodeSource = "rust";
+        gcodeLog(`gcode: ${asked.what} G-code from Rust only (${asked.gcode ? asked.gcode.split("\n").length : 0} lines, ${Math.round(asked.ms)} ms), the window did not make it`);
+        return finished(prep.finish, asked.gcode);
+      }
+      console.warn("G-code: Rust could not make it, the window does –", asked.no);
+      gcodeLog(`gcode: Rust could not make it (${asked.no}) – the window makes the G-code`);
+    }
+  }
   recordPost();
-  let run: ReturnType<typeof gcodeRun>, pre: PostStep[];
+  let run: ReturnType<typeof gcodeRun>;
   try { run = gcodeRun(allShapes, opts); } finally { setChecking(false); pre = takePost(); }
   lastGcodeSource = "cam.ts";
   if ("done" in run) {
@@ -283,6 +299,15 @@ async function backgroundCheck(mill: ReturnType<typeof rustChecked> | null, step
 function gcodeRun(allShapes: any, opts: { flat?: boolean; side?: Side }): { done: string | null } | { inner: string | null; finish: (g: string | null) => string | null } {
   // DREHBANK: ganz eigenes Programm (X/Z), nichts von den Fräs-Schritten unten gilt dort
   if (isLathe()) {
+  const p = gcodePrep(allShapes, opts);
+  return "done" in p ? p : { inner: generateGcodeInner(p.forInner), finish: p.finish };
+}
+
+/**
+ * Vorbereitung von gcodeRun ohne den G-Code der Formen: forInner = die Formen, aus denen er entsteht (Fenster:
+ * generateGcodeInner, App: Rust – innerInRust), finish = alles danach. { done } = Drehbank/Plotter (schon fertig).
+ */
+function gcodePrep(allShapes: any, opts: { flat?: boolean; side?: Side }): { done: string | null } | { forInner: any[]; finish: (g: string | null) => string | null } {
     const res = latheGcodeFromDesign(allShapes);
     lastGcodeWarnings = res.warnings; lastGcodeNotes = res.notes; lastThreads = []; lastSectionTools = []; allSkipped = false;
     return { done: res.gcode };
@@ -302,7 +327,7 @@ function gcodeRun(allShapes: any, opts: { flat?: boolean; side?: Side }): { done
   const used = skipped.size ? shapes.filter((s: any) => !skipped.has(s)) : shapes;
   lastGcodeNotes = [];
   // Zweiseitig: das Programm der Vorderseite bohrt die Löcher für die Passstifte mit
-  const inner = generateGcodeInner(two && two.pins.length ? [...used, ...two.pins] : used);
+  const forInner = two && two.pins.length ? [...used, ...two.pins] : used;
   const finish = (g: string | null): string | null => {
   // nach einem await (generateGcodeChecked) können andere Aufrufe diese Werte geändert haben
   flatOnly = !!opts.flat;
@@ -323,7 +348,52 @@ function gcodeRun(allShapes: any, opts: { flat?: boolean; side?: Side }): { done
   if (g && two) { g = two.header + g; lastGcodeWarnings.push(...two.warnings); }
   return g;
   };
-  return { inner, finish };
+  return { forInner, finish };
+}
+
+type RustInner = { ok: true; gcode: string | null; warnings: string[]; threads: ThreadInfo[]; sectionTools: (MillingTool | null)[]; what: string; ms: number } | { ok: false; no: string };
+
+/**
+ * NUR RUST (App): der G-Code der Formen aus Rust – mit denselben Eingaben wie generateGcodeInner (gcodeRust.ts).
+ * Der Auftrag entsteht sofort (vor dem ersten Warten): spätere Änderungen an der Zeichnung ändern ihn nicht mehr.
+ * { ok: false } = Rust kann es nicht, das Fenster rechnet wie bisher.
+ */
+async function innerInRust(shapes: any[]): Promise<RustInner> {
+  if (shapes.length === 0) return { ok: false, no: "no shapes" };
+  const tr = (ws: RustWarn[]) => ws.map(w => t(w.key, Object.fromEntries(w.p)));
+  const build = <J>(make: () => J): J | { no: string } => { try { return make(); } catch (e) { return { no: "job failed: " + String(e) }; } };
+  const someText = (g: unknown) => typeof g === "string" && g.trim() !== "";
+  if (isLaser()) {
+    const job = build(() => laserJob(shapes));
+    const a = await askRust<{ gcode: string; warnings: RustWarn[] }>("laser_generate", job, j => laserBody(j), r => someText(r.gcode) && Array.isArray(r.warnings));
+    return a.ok ? { ok: true, gcode: a.r.gcode, warnings: tr(a.r.warnings), threads: [], sectionTools: [], what: "laser", ms: a.ms } : a;
+  }
+  // Bilder (Bildgravur) gibt es nur beim Laser – nur Bilder: das Fenster sagt es (img.onlyLaser)
+  const images = shapes.filter((s: any) => s.type === "image").length;
+  const rest = images ? shapes.filter((s: any) => s.type !== "image") : shapes;
+  if (!rest.length) return { ok: false, no: "only images" };
+  if (isPlasma()) {
+    const job = build(() => plasmaJob(rest));
+    const a = await askRust<{ gcode: string | null; warnings: RustWarn[] }>("plasma_generate", job, j => ({ job: j }), r => (r.gcode === null || someText(r.gcode)) && Array.isArray(r.warnings));
+    if (!a.ok) return a;
+    const warnings = tr(a.r.warnings);
+    if (images) warnings.unshift(t("img.onlyLaser", { n: images }));
+    return { ok: true, gcode: a.r.gcode, warnings, threads: [], sectionTools: [], what: "plasma", ms: a.ms };
+  }
+  // Fräse: dieselben Eingaben wie generateGcodeInner (Ersatz-Tiefe und Taschen-Art aus den Feldern, Zwiebelhaut-Material)
+  const depthInput = document.getElementById("dim-depth") as HTMLInputElement;
+  const fallbackDepth = depthInput && Number.isFinite(parseFloat(depthInput.value)) ? parseFloat(depthInput.value) : -2.0;
+  const pocketSel = document.getElementById("dim-pocket-strategy") as HTMLSelectElement | null;
+  const pocketStrategy = pocketSel?.value === "spiral" || pocketSel?.value === "adaptive" ? pocketSel.value : "linear";
+  const job = build(() => millJob(rest, fallbackDepth, pocketStrategy, { images, stockUnder: skinStock }));
+  const tools = "no" in job ? [] : jobTools.get(job) || [];
+  type Reply = { gcode: string; warnings: RustWarn[]; threads: unknown[]; sectionTools: (number | null)[] };
+  const a = await askRust<Reply>("millgcode_make", job, j => ({ job: j }), r => someText(r.gcode) && Array.isArray(r.warnings) && Array.isArray(r.sectionTools));
+  if (!a.ok) return a;
+  return {
+    ok: true, gcode: a.r.gcode, warnings: tr(a.r.warnings), threads: a.r.threads as ThreadInfo[], what: "mill", ms: a.ms,
+    sectionTools: a.r.sectionTools.map(i => (i === null ? null : tools[i] ?? null))
+  };
 }
 
 /** Passt der Auftrag ins eingetragene Rohteil? Nur Hinweise – ohne eingetragene Maße passiert hier nichts */

@@ -1,0 +1,43 @@
+/**
+ * G-CODE DER FORMEN NUR AUS RUST („nur Rust“, Schritt 3) – Fräse, Laser, Plasma
+ *
+ * In der App rechnet Rust den G-Code der Formen allein (millgcode.rs, lasergcode.rs, plasmagcode.rs); das Fenster
+ * rechnet ihn nicht mehr mit. Dass beide gleich rechnen, zeigen die Zwillings-Tests (millgcode-, lasergcode-,
+ * plasmagcode-Fixtures, Zeile für Zeile). Danach laufen in cam.ts dieselben Schritte wie immer (Bogen-Glättung,
+ * Sperrzonen, Drehachse, Hinweise), und vor „Zur Maschine“ prüft gcodeLint den fertigen Text.
+ *
+ * Kann Rust einen Auftrag nicht (Auftrag nicht baubar, Fehler, leere Antwort), sagt askRust den Grund – dann rechnet
+ * das Fenster wie bisher. Vorschau im Browser und Tests: immer das Fenster.
+ */
+const IN_TAURI = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+export const gcodeInApp = () => IN_TAURI;
+
+/** Hinweis aus Rust: Übersetzungs-Schlüssel und Werte */
+export interface RustWarn { key: string; p: [string, string][] }
+
+export type Asked<T> = { ok: true; r: T; ms: number } | { ok: false; no: string };
+
+/**
+ * Rust rechnen lassen. job = Auftrag oder { no: Grund } (der Auftrag ließ sich nicht bauen). good prüft die Antwort
+ * (z. B. kein leerer G-Code) – sagt sie nein, rechnet das Fenster.
+ */
+export async function askRust<T>(cmd: string, job: Record<string, unknown> | { no: string }, args: (job: Record<string, unknown>) => Record<string, unknown> | Uint8Array,
+  good: (r: T) => boolean = () => true): Promise<Asked<T>> {
+  if (!IN_TAURI) return { ok: false, no: "not in the app" };
+  if ("no" in job) return { ok: false, no: String(job.no) };
+  const t0 = performance.now();
+  try {
+    const { invoke } = await import("@tauri-apps/api/core");
+    const r = await invoke<T>(cmd, args(job));
+    if (r === null || r === undefined || !good(r)) return { ok: false, no: `${cmd}: answer not usable` };
+    return { ok: true, r, ms: performance.now() - t0 };
+  } catch (e) {
+    return { ok: false, no: `${cmd}: ${String(e)}` };
+  }
+}
+
+/** beim Entwickeln eine Zeile im Terminal (woher der G-Code kam) */
+export function gcodeLog(text: string) {
+  if (!IN_TAURI || !(import.meta as any).env?.DEV) return;
+  void import("@tauri-apps/api/core").then(({ invoke }) => invoke("dev_log", { text })).catch(() => {});
+}
