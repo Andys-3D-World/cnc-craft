@@ -81,3 +81,20 @@ test("material detection: pinned result for Rust (materialdetect-cases.json.gz)"
   if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(out, { level: 9 }));
   assert.equal(gunzipSync(readFileSync(file)).toString(), out, "fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change");
 });
+
+// In the app Rust's answer (the summary with masks as runs) becomes the result again: from the window's summary it must give
+// back the window's result exactly; runs that do not fit the size are refused.
+test("material detection: the answer is read back to the same result", async () => {
+  const { detectSummary, detectFromSummary, runsToMask } = await import("../src/camera/materialRust.ts");
+  const { detectMaterial } = await import("../src/camera/materialDetect.ts");
+  const w = 40, h = 30, data = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = (y * w + x) * 4, on = x > 6 && x < 34 && y > 5 && y < 25 && !(x > 15 && x < 20 && y > 12 && y < 17);
+    data[i] = data[i + 1] = data[i + 2] = on ? 220 : 30; data[i + 3] = 255;
+  }
+  const res = detectMaterial({ w, h, data } as any, null, 2, 50, 0)!;
+  const back = detectFromSummary(JSON.parse(JSON.stringify(detectSummary(res))))!;
+  assert.deepEqual({ ...back, plate: [...back.plate], holes: [...back.holes] }, { ...res, plate: [...res.plate], holes: [...res.holes] });
+  assert.equal(runsToMask([2, 3], 6), null);
+  assert.deepEqual([...runsToMask([2, 3, 1], 6)!], [0, 0, 1, 1, 1, 0]);
+});

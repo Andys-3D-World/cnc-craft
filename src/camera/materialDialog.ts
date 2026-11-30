@@ -11,8 +11,8 @@
 import { t } from "../i18n/i18n";
 import { cam, grabStill } from "./camera";
 import { Warper } from "./cameraWarp";
-import { detectMaterial, inQuad, DetectResult, Img } from "./materialDetect";
-import { checkMaterial } from "./materialRust";
+import { inQuad, DetectResult, Img } from "./materialDetect";
+import { detectInRust } from "./materialRust";
 import { applyPlateFromCamera, hasUsedArea } from "../stock";
 
 const REF_KEY = "cnc_craft_camera_ref";
@@ -176,8 +176,7 @@ export function openMaterialDialog(log: (s: string) => void) {
     const mmPerPx = b.w / size(b).w;
     const minHole = Math.max(0, parseFloat($<HTMLInputElement>("mat-minhole").value) || 0);
     const refImg = refValid() ? ref!.img : null, sens = +$<HTMLInputElement>("mat-sens").value;
-    res = detectMaterial(shot.img, refImg, mmPerPx, sens, minHole);
-    checkMaterial(shot.img, refImg, mmPerPx, sens, minHole, res); // the same in Rust (materialdetect.rs), in the background
+    res = await detectInRust(shot.img, refImg, mmPerPx, sens, minHole); // in the app Rust (materialdetect.rs), else the window
     corners = res && res.corners.length === 4 ? res.corners.map(p => ({ ...p })) : [];
     draw(); info();
   };
