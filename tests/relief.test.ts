@@ -1,4 +1,5 @@
 // Relief aus Bild und Vektoren, OBJ-Leser, G-Code gegen das Höhenfeld – laufen mit `npm test`
+import "./rustGen.ts"; // loads the WebAssembly (G-code is read for the simulation only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { gridFor, fieldToMesh, fieldPreviewTris, fieldRange, detailLoss, blur, MAX_NODES, type HeightField } from "../src/relief/heightField.ts";

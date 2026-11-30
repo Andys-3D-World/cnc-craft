@@ -1,4 +1,5 @@
 // Laufzeit mit Beschleunigung
+import "./rustGen.ts"; // loads the WebAssembly (G-code is read for the simulation only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { parseGcodeProgram } from "../src/sim/gcodeParser.ts";

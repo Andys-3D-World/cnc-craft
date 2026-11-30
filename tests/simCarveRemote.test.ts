@@ -2,6 +2,7 @@
 // copies the changed 64 × 64 tiles into its raster. Here a stand-in for Rust answers in the same byte format (it carves
 // with the TypeScript LiveCarve itself, which gives the same raster as simcarve.rs – see simCarveRust.test.ts); at the end
 // the window's raster must be exactly the one carved in one go. If Rust does not answer, the window carves itself.
+import "./rustGen.ts"; // loads the WebAssembly (G-code is read for the simulation only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";

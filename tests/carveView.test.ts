@@ -1,4 +1,5 @@
 // Fräsergebnis in der 3D-Ansicht: genauer Abdruck des Fräsers und Netz ohne Sägezähne – laufen mit `npm test`
+import "./rustGen.ts"; // loads the WebAssembly (G-code is read for the simulation only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { carve } from "../src/view3d/carveSim.ts";

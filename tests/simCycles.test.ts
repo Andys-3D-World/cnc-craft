@@ -1,4 +1,5 @@
 // Tests für Bohrzyklen in der Simulation (gleiche Bewegungen wie cycles.rs) – laufen mit `npm test`
+import "./rustGen.ts"; // loads the WebAssembly (G-code is read for the simulation only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { parseGcodeProgram, MOVE_RAPID, MOVE_CUT } from "../src/sim/gcodeParser.ts";

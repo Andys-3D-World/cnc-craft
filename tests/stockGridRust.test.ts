@@ -4,6 +4,7 @@
 // a selection (other shapes and used area as obstacles, a shape that only fits by its outline, no room at all).
 // Pinned in fixtures/stockgrid-cases.json.gz.
 // After a wanted change:  UPDATE_FIXTURES=1 npm test  then  cd src-tauri && cargo test same_plate
+import "./rustGen.ts"; // loads the WebAssembly (G-code is read for the simulation only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";

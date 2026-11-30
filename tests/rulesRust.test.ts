@@ -3,6 +3,7 @@
 // in tests/fixtures/rules-cases.json.gz; `cargo test same_rules` runs the same calls in Rust. The simulation stops get the
 // moves of a program as the window has them (line, start, duration, kind).
 // After a wanted change: UPDATE_FIXTURES=1 node --test tests/rulesRust.test.ts
+import "./rustGen.ts"; // loads the WebAssembly (G-code is read for the simulation only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";

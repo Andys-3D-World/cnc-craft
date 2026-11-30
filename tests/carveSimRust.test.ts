@@ -2,6 +2,7 @@
 // Both sides read the same cases (fixtures/carvesim-cases.json). This test pins what the TypeScript gives
 // (fixtures/carvesim-expected.json, heights as the exact 32-bit numbers, zlib-packed, base64); `cargo test` compares the Rust result with it.
 // After a wanted change:  UPDATE_FIXTURES=1 npm test   then   cd src-tauri && UPDATE_FIXTURES=1 cargo test carvesim
+import "./rustGen.ts"; // loads the WebAssembly (G-code is read for the simulation only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";

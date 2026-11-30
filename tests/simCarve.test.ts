@@ -1,4 +1,5 @@
 // Tests für den Materialabtrag in der Simulation (sim/simCarve.ts) – laufen mit `npm test`
+import "./rustGen.ts"; // loads the WebAssembly (G-code is read for the simulation only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { parseGcodeProgram, positionAt, firstMoveOfLine } from "../src/sim/gcodeParser.ts";

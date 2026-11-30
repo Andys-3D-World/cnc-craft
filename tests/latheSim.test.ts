@@ -1,3 +1,4 @@
+import "./rustGen.ts"; // loads the WebAssembly (G-code is read for the simulation only in Rust)
 import test from "node:test";
 import assert from "node:assert/strict";
 import { chuckMeshes, insertOutline, LatheReplay, movesFromProgram, partMeshes, tailMesh, toolMeshes, type Tri, type TurnMove } from "../src/lathe/latheSim.ts";

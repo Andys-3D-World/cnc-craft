@@ -561,6 +561,19 @@ fn rotary_wrap(data: &[u8]) -> Result<Vec<u8>, String> {
 fn dispatch_bin(cmd: &str, data: &[u8]) -> Result<Vec<u8>, String> {
     match cmd {
         "rotary_wrap" => rotary_wrap(data),
+        // G-Code für die Simulation lesen: 4 Bytes Länge, Einstellungen (JSON), dann der Text. Antwort: Kopf "{}" + gcodesim::encode
+        "sim_parse" => {
+            if data.len() < 4 {
+                return Err("sim_parse: no header".into());
+            }
+            let n = u32::from_le_bytes([data[0], data[1], data[2], data[3]]) as usize;
+            let head = data.get(4..4 + n).ok_or("sim_parse: header too short")?;
+            let opts: gcodesim::Options = if head.is_empty() { Default::default() } else { serde_json::from_slice(head).map_err(|e| e.to_string())? };
+            let prog = gcodesim::parse(&String::from_utf8_lossy(&data[4 + n..]), &opts);
+            let mut out = vec![2u8, 0, 0, 0, b'{', b'}'];
+            out.extend(gcodesim::encode(&prog));
+            Ok(out)
+        }
         _ => Err(format!("unknown binary command {cmd}")),
     }
 }

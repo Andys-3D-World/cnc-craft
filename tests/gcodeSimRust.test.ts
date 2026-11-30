@@ -2,6 +2,7 @@
 // Both sides read the same cases (fixtures/gcodesim-cases.json). This test pins what the TypeScript gives
 // (fixtures/gcodesim-expected.json); `cargo test` compares the Rust result with that file.
 // After a wanted change to the reader:  UPDATE_FIXTURES=1 npm test   then   cd src-tauri && UPDATE_FIXTURES=1 cargo test gcodesim
+import { near } from "./rustGen.ts"; // loads the WebAssembly (G-code is read for the simulation only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
@@ -28,13 +29,15 @@ export function dump(p: SimProgram) {
   }));
 }
 
-test("TypeScript reader gives the pinned result for every shared case", () => {
+// the reader is only in Rust now (gcodesim.rs; parseGcodeProgram asks the WebAssembly). The cases were pinned while TypeScript
+// read too; in WebAssembly sin/cos can differ from native Rust in the last digit, so numbers are compared to 1e-9.
+test("the reader gives the pinned result for every shared case", () => {
   const now: Record<string, unknown> = {};
   for (const c of cases) now[c.name] = dump(parseGcodeProgram(linesOf(c), c.opts));
   assert.equal(Object.keys(now).length, cases.length, "case names must be unique");
   if (process.env.UPDATE_FIXTURES) writeFileSync(new URL("gcodesim-expected.json", dir), JSON.stringify(now) + "\n");
   const pinned = JSON.parse(read("gcodesim-expected.json"));
-  for (const c of cases) assert.deepEqual(now[c.name], pinned[c.name], c.name);
+  for (const c of cases) near(now[c.name], pinned[c.name], c.name);
   assert.deepEqual(Object.keys(pinned), cases.map(c => c.name));
 });
 

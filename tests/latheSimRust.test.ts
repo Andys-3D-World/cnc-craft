@@ -4,6 +4,7 @@
 // lathe planner in every X mode, presets, foreign programs with rapids through the part, drilling. Job and summary as in
 // the app (src/lathe/latheSimRust.ts). Pinned in fixtures/lathesim-cases.json.gz.
 // After a wanted change:  UPDATE_FIXTURES=1 npm test  then  cd src-tauri && cargo test lathesim
+import "./rustGen.ts"; // loads the WebAssembly (G-code is read for the simulation only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";

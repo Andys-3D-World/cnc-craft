@@ -1,10 +1,8 @@
 /**
- * G-CODE LESEN IN RUST (src-tauri/src/gcodesim.rs) – für große Programme in der App
+ * G-CODE LESEN IN RUST (src-tauri/src/gcodesim.rs) – große Programme in der App über die Brücke
  *
- * Rust rechnet dasselbe wie gcodeParser.ts + motionPlan.ts + simNotes.ts und schickt die Zahlenreihen als Bytes zurück.
- * Im Browser (Vorschau) und in den Tests gibt es kein Rust: dort liest weiter das TypeScript (parseAsync.ts).
- * Schlägt ein Aufruf fehl, bleibt es für diese Sitzung beim TypeScript.
- * Dass beide dasselbe liefern, prüfen tests/gcodeSimRust.test.ts und die Tests in gcodesim.rs mit denselben Fällen.
+ * Rust schickt die Zahlenreihen als Bytes zurück (decodeProgram baut daraus das Programm – auch für die WebAssembly-Datei,
+ * gcodeParser.ts). Schlägt ein Aufruf über die Brücke fehl, liest für diese Sitzung die WebAssembly-Datei.
  */
 import type { ParseOptions, SimProgram } from "./gcodeParser";
 import type { SimNote } from "./simNotes";
