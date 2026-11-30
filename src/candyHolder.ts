@@ -16,7 +16,7 @@
  */
 import { rustNow } from "./wasm/rustNow.ts";
 import type { MultiPolygon } from "polygon-clipping";
-import { inRegion, type ScoreLine, type XY } from "./nameConnect.ts";
+import { type ScoreLine, type XY } from "./nameConnect.ts";
 import { ORNAMENT_DECOS, ORNAMENT_SHAPES, ORNAMENT_TOPPERS, type OrnamentDeco, type OrnamentHanger,
   type OrnamentShape, type OrnamentTopper } from "./ornament.ts";
 import { THEMES, type Theme } from "./themes.ts";
@@ -92,79 +92,11 @@ export function candySettings(raw: any): CandySettings {
   return o;
 }
 
-/** Anzahl Mittelschichten: Fülltiefe + Spiel, auf ganze Schichten aufgerundet */
-export function middleLayers(depth: number, clearance: number, thickness: number): number {
-  return Math.max(1, Math.ceil((depth + clearance) / thickness - 1e-9));
-}
-
-/** Mindestwand um die Tasche, damit nichts bricht */
-export const minWall = (thickness: number) => 2 * thickness;
-
-/** Fenstergröße in der Front (Füllung + Spiel) */
-export const windowSize = (o: CandyOptions) => (o.fill === "round"
-  ? { w: o.diameter + o.clearance, h: o.diameter + o.clearance }
-  : { w: o.fillW + o.clearance, h: o.fillH + o.clearance });
-
-/** Größte Eckenrundung, bei der eine eckige Füllung mit diesem Spiel noch ganz hineinpasst */
-export const safeCornerR = (clearance: number) => clearance * (1 + Math.SQRT1_2);
 // ---------- Abstände: eine Öffnung ist ein abgerundetes Rechteck = „Kern“ (Rechteck, auch zu Strecke/Punkt entartet) + Radius ----------
 export interface Cell { cx: number; cy: number; hw: number; hh: number; r: number }
-type Seg = [XY, XY];
-
-/** Abstand zweier Strecken (0, wenn sie sich kreuzen) */
-function segSeg(a: XY, b: XY, c: XY, d: XY): number {
-  const cr = (p: XY, q: XY, s: XY) => (q[0] - p[0]) * (s[1] - p[1]) - (q[1] - p[1]) * (s[0] - p[0]);
-  const d1 = cr(a, b, c), d2 = cr(a, b, d), d3 = cr(c, d, a), d4 = cr(c, d, b);
-  if (((d1 > 0) !== (d2 > 0)) && ((d3 > 0) !== (d4 > 0))) return 0;
-  const pt = (p: XY, q: XY, s: XY) => {
-    const vx = s[0] - q[0], vy = s[1] - q[1], l = vx * vx + vy * vy;
-    const u = l > 0 ? clamp(((p[0] - q[0]) * vx + (p[1] - q[1]) * vy) / l, 0, 1) : 0;
-    return Math.hypot(p[0] - q[0] - u * vx, p[1] - q[1] - u * vy);
-  };
-  return Math.min(pt(a, c, d), pt(b, c, d), pt(c, a, b), pt(d, a, b));
-}
-
-/** Abstand einer Strecke zum Rand einer Öffnung; negativ, wenn sie hineinragt */
-function cellSegGap(cell: Cell, a: XY, b: XY): number {
-  const kx = cell.hw - cell.r, ky = cell.hh - cell.r;
-  const inCore = (p: XY) => Math.abs(p[0] - cell.cx) <= kx && Math.abs(p[1] - cell.cy) <= ky;
-  if (inCore(a) || inCore(b)) return -cell.r;
-  const x0 = cell.cx - kx, x1 = cell.cx + kx, y0 = cell.cy - ky, y1 = cell.cy + ky;
-  return Math.min(segSeg(a, b, [x0, y0], [x1, y0]), segSeg(a, b, [x1, y0], [x1, y1]), segSeg(a, b, [x1, y1], [x0, y1]), segSeg(a, b, [x0, y1], [x0, y0])) - cell.r;
-}
-
-const segments = (m: MultiPolygon): Seg[] => {
-  const out: Seg[] = [];
-  for (const p of m) for (const r of p) for (let i = 0, j = r.length - 1; i < r.length; j = i++)
-    if (r[i][0] !== r[j][0] || r[i][1] !== r[j][1]) out.push([r[j] as XY, r[i] as XY]);
-  return out;
-};
-
-/** Kleinster Abstand der Öffnungen zur Kontur; negativ = ragt hinaus oder liegt außerhalb. Misst an der echten Kontur */
-export function edgeGap(outline: MultiPolygon, cells: Cell[], segs: Seg[] = segments(outline)): number {
-  let best = Infinity;
-  for (const c of cells) {
-    if (!inRegion(outline, c.cx, c.cy)) return -1e6;  // außerhalb ist immer die schlechteste Lage
-    for (const [a, b] of segs) { const d = cellSegGap(c, a, b); if (d < best) best = d; }
-  }
-  return best;
-}
-
-/** Abstand der Öffnungen zum Aufhänge-Loch */
-export function holeGap(cells: Cell[], at: XY | undefined, r: number): number {
-  if (!at) return Infinity;
-  return Math.min(...cells.map(c => cellSegGap(c, at, at) - r));
-}
 
 export interface CandyLayout { cols: number; rows: number; pockets: Cell[]; gap: number; wall: number; textBox: TextBox | null }
 export interface TextBox { x0: number; y0: number; x1: number; y1: number }
-
-/** Fenster der Front zu einer Tasche: oben in der Tasche, darunter bleibt der Steg stehen */
-export function windowOf(pocket: Cell, o: CandyOptions): Cell {
-  const bar = o.bar ? o.barH : 0;
-  const r = o.fill === "round" ? pocket.hw : pocket.r;
-  return { ...pocket, cy: pocket.cy + bar / 2, hh: pocket.hh - bar / 2, r };
-}
 
 // ---------- Ergebnis ----------
 export interface CandyMsg { level: "error" | "warn"; key: string; vars?: Record<string, string | number> }
@@ -194,43 +126,4 @@ export function suggestSize(o: CandyOptions): number | null {
   const r = rustNow<{ size: number | null }>("candy_suggest", { o });
   if (!r || !("size" in r)) throw new Error("candy_suggest: Rust (WebAssembly) is not available");
   return r.size;
-}
-
-/**
- * Faltwinkel: Boden (halbe Länge F/2), dann ein Bogen der Länge B mit dem Drehwinkel β, dann gerade die Seite der Länge L.
- * Die Spitzen treffen sich in der Mitte: F/2 + R·sin β + L·cos β = 0. null = die Seiten sind zu kurz, um sich zu treffen.
- */
-export function foldAngle(floor: number, band: number, panel: number): number | null {
-  const f = (b: number) => floor / 2 + (band / b) * Math.sin(b) + panel * Math.cos(b);
-  let lo = Math.PI / 2, hi = Math.PI * 0.98;
-  if (f(hi) > 0) return null;
-  for (let i = 0; i < 50; i++) { const m = (lo + hi) / 2; if (f(m) > 0) lo = m; else hi = m; }
-  return (lo + hi) / 2;
-}
-
-/** Mittellinie des gefalteten Streifens (rechte Hälfte) */
-export function foldProfile(floor: number, band: number, panel: number, angle: number): XY[] {
-  const R = band / angle, pts: XY[] = [[0, 0], [floor / 2, 0]];
-  for (let i = 1; i <= 16; i++) { const a = (angle * i) / 16; pts.push([floor / 2 + R * Math.sin(a), R * (1 - Math.cos(a))]); }
-  const [x, y] = pts[pts.length - 1];
-  pts.push([x + panel * Math.cos(angle), y + panel * Math.sin(angle)]);
-  return pts;
-}
-
-/** Luft zwischen Punkten (Süßigkeit, Seitensteg) und der Innenseite des Zelts; negativ = stößt an oder liegt außerhalb */
-export function tentGap(profile: XY[], thickness: number, pts: XY[]): number {
-  let best = Infinity;
-  for (const [x, y] of pts) {
-    const ax = Math.abs(x);
-    // ab Stelle 2: Die Füllung liegt auf dem Boden, das zählt nicht als Anstoßen
-    for (let i = 2; i < profile.length; i++) best = Math.min(best, segSeg([ax, y], [ax, y], profile[i - 1], profile[i]) - thickness / 2);
-    // Höhe der Seite an dieser Stelle: darüber (außen) ist kein Innenraum
-    let inside = false;
-    for (let i = 1; i < profile.length; i++) {
-      const p = profile[i - 1], q = profile[i];
-      if ((p[1] > y) !== (q[1] > y) && ax < p[0] + ((y - p[1]) * (q[0] - p[0])) / (q[1] - p[1])) inside = true;
-    }
-    if (!inside) return -1;
-  }
-  return best;
 }

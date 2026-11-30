@@ -188,3 +188,18 @@ export function photoFromFn(dark: (u: number, v: number) => number, o: PhotoOpts
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) g[j * nx + i] = Math.max(0, Math.min(1, dark(i / (nx - 1) * o.w, (1 - j / (ny - 1)) * o.h)));
   return photoRun(g, nx, ny, o, feed, plunge, safeZ);
 }
+
+// ---- candy holder helpers (candyholder.rs) ----
+import type { CandyOptions } from "../src/candyHolder.ts";
+type CandyCell = { cx: number; cy: number; hw: number; hh: number; r: number };
+const candy = <T>(op: string, a: object) => rust<T>("candy_parts", { op, ...a });
+export const middleLayers = (depth: number, clearance: number, thickness: number) => candy<number>("middleLayers", { depth, clearance, thickness });
+export const minWall = (t: number) => candy<number>("minWall", { t });
+export const safeCornerR = (c: number) => candy<number>("safeCornerR", { c });
+export const windowSize = (o: CandyOptions) => candy<{ w: number; h: number }>("windowSize", { o });
+export const windowOf = (p: CandyCell, o: CandyOptions) => candy<CandyCell>("windowOf", { p, o });
+export const edgeGap = (outline: [number, number][][][], cells: CandyCell[]) => candy<number>("edgeGap", { outline, cells });
+export const holeGap = (cells: CandyCell[], at: [number, number] | undefined, r: number) => candy<number>("holeGap", { cells, at: at ?? null, r });
+export const foldAngle = (floor: number, band: number, panel: number) => candy<{ a: number | null }>("foldAngle", { floor, band, panel }).a;
+export const foldProfile = (floor: number, band: number, panel: number, angle: number) => candy<[number, number][]>("foldProfile", { floor, band, panel, angle });
+export const tentGap = (profile: [number, number][], thickness: number, pts: [number, number][]) => candy<number>("tentGap", { profile, thickness, pts });

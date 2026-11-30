@@ -1022,6 +1022,39 @@ fn flex_holder(o: &CandyOptions, text: &OrnamentText) -> Result<Value, String> {
 }
 
 /// Gleich? Punkt für Punkt (letzte Stellen von Sinus/Kosinus mit 1e-9 Spielraum). None = gleich
+/// Einzelschritte für die Tests (WebAssembly): op "middleLayers", "minWall", "safeCornerR", "windowSize", "windowOf",
+/// "edgeGap", "holeGap", "foldAngle" ({ a }), "foldProfile", "tentGap"
+#[allow(dead_code)] // die App braucht es nicht
+pub fn parts(a: &Value) -> Result<Value, String> {
+    let num = |k: &str| a.get(k).and_then(|v| v.as_f64()).ok_or_else(|| k.to_string());
+    let opts = || -> Result<CandyOptions, String> { serde_json::from_value(a.get("o").cloned().unwrap_or(Value::Null)).map_err(|e| e.to_string()) };
+    let cell = |v: &Value| Cell { cx: v["cx"].as_f64().unwrap_or(f64::NAN), cy: v["cy"].as_f64().unwrap_or(f64::NAN), hw: v["hw"].as_f64().unwrap_or(f64::NAN), hh: v["hh"].as_f64().unwrap_or(f64::NAN), r: v["r"].as_f64().unwrap_or(0.0) };
+    let cells = || -> Result<Vec<Cell>, String> { Ok(a.get("cells").and_then(|v| v.as_array()).ok_or("cells")?.iter().map(cell).collect()) };
+    let xys = |k: &str| -> Result<Vec<XY>, String> { serde_json::from_value(a.get(k).cloned().unwrap_or(Value::Null)).map_err(|e| e.to_string()) };
+    match a.get("op").and_then(|v| v.as_str()) {
+        Some("middleLayers") => Ok(json!(middle_layers(num("depth")?, num("clearance")?, num("thickness")?))),
+        Some("minWall") => Ok(json!(min_wall(num("t")?))),
+        Some("safeCornerR") => Ok(json!(safe_corner_r(num("c")?))),
+        Some("windowSize") => {
+            let (w, h) = window_size(&opts()?);
+            Ok(json!({ "w": w, "h": h }))
+        }
+        Some("windowOf") => Ok(cell_json(&window_of(&cell(a.get("p").ok_or("p")?), &opts()?))),
+        Some("edgeGap") => {
+            let outline: Multi = serde_json::from_value(a.get("outline").cloned().unwrap_or(Value::Null)).map_err(|e| e.to_string())?;
+            Ok(json!(edge_gap(&outline, &cells()?, &segments(&outline))))
+        }
+        Some("holeGap") => {
+            let at: Option<XY> = serde_json::from_value(a.get("at").cloned().unwrap_or(Value::Null)).map_err(|e| e.to_string())?;
+            Ok(json!(hole_gap(&cells()?, at, num("r")?)))
+        }
+        Some("foldAngle") => Ok(json!({ "a": fold_angle(num("floor")?, num("band")?, num("panel")?) })),
+        Some("foldProfile") => Ok(json!(fold_profile(num("floor")?, num("band")?, num("panel")?, num("angle")?))),
+        Some("tentGap") => Ok(json!(tent_gap(&xys("profile")?, num("thickness")?, &xys("pts")?))),
+        _ => Err("op".into()),
+    }
+}
+
 /// Für das Fenster (WebAssembly): kleinste passende Höhe, verpackt ({ size: Zahl oder null = auch sehr groß nicht })
 #[allow(dead_code)] // die App braucht es nicht (WebAssembly, Tests)
 pub fn suggest_json(o: &CandyOptions) -> Value {
@@ -1046,6 +1079,12 @@ mod tests {
     use super::*;
     use std::io::Read;
 
+    #[test]
+    fn parts_answer_the_helpers() {
+        assert_eq!(parts(&json!({ "op": "middleLayers", "depth": 9, "clearance": 0, "thickness": 3 })).unwrap(), json!(3.0));
+        assert_eq!(parts(&json!({ "op": "foldAngle", "floor": 100, "band": 5, "panel": 10 })).unwrap(), json!({ "a": null }));
+        assert!(parts(&json!({ "op": "x" })).is_err());
+    }
     #[test]
     fn same_candy_holders_as_typescript() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures");
