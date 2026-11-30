@@ -10,7 +10,7 @@
  * Es gilt immer die Maschinen-Art, die gerade gewählt ist – Stücke, die für eine andere Art erzeugt wurden, gelten
  * als veraltet.
  */
-import { placeAtCorner, splitDrawing, splitFingerprint, splitJobForRust, splitSummary, type SplitKind, type SplitOptions, type SplitResult, type SplitSetup } from "./seamSplit";
+import { piecesFromSummary, placeAtCorner, splitDrawing, splitFingerprint, splitJobForRust, type SplitKind, type SplitOptions, type SplitResult, type SplitSetup } from "./seamSplit";
 import { beamFingerprint, laserSplitOptions, plasmaSplitOptions } from "./splitBeam";
 import { checkBeams } from "./splitBeamRust";
 import { cropImage } from "./raster/imageShape";
@@ -20,7 +20,7 @@ import { activeBed, applyPieces, bedPiece, bedShapes, bedSplit, pieceBeds, setBe
 import { MM_TO_PIXEL } from "./shapeTransform";
 import { getMachineMode } from "./machineMode";
 import { rotary } from "./rotary";
-import { checkImport, importInApp } from "./importers/importRust";
+import { checkImport, importInApp, readInRust } from "./importers/importRust";
 
 /** Meldungen, die zu den Fugen selbst gehören (die rechnet Rust nach, seamsplit.rs) */
 const SEAM_CODES = new Set(["kerf0", "outside", "knobSmall", "fingerSmall", "fingerShallow", "clearBig", "close", "shortSpan", "noRoom", "plain", "hole"]);
@@ -97,8 +97,14 @@ export async function makePieces(setup: SplitSetup, shapes: any[], r: SplitResul
   // Rust legt dieselben Fugen im Hintergrund noch einmal aus und vergleicht (seamsplit.rs); erzeugt werden diese Stücke
   if (importInApp()) checkImport("seam_layout_check", { job: structuredClone({ part: r.part, seams: setup.seams, toolDia: r.toolDia, kind: r.kind, shift: r.kerfShift }) },
     structuredClone({ seams: r.seams, issues: r.issues.filter(i => SEAM_CODES.has(i.code)) }));
-  // … und teilt die ganze Zeichnung noch einmal (splitpieces.rs) – vor dem Verschieben an die Bett-Ecke
-  if (importInApp()) checkImport("split_pieces_check", { job: splitJobForRust(shapes, setup, splitOptions(shapes, setup)) }, splitSummary(r));
+  // in der App teilt Rust die Zeichnung (splitpieces.rs) und die Stücke werden aus seiner Antwort gebaut – vor dem Verschieben
+  // an die Bett-Ecke; ohne Rust (oder wenn Rust anders entscheidet, ob geteilt werden darf) gelten die Stücke des Fensters
+  if (importInApp()) {
+    const sum = await readInRust<any>("split_pieces_check", { job: splitJobForRust(shapes, setup, splitOptions(shapes, setup)) }, () => null,
+      { usable: x => !!x && Array.isArray(x.pieces) && x.ok === r.ok && x.pieces.length === r.pieces.length });
+    const pieces = sum ? piecesFromSummary(sum, shapes) : null;
+    if (pieces) r = { ...r, pieces };
+  }
   const bed = bedSizeMm();
   // an die Bett-Ecke: der Platzbedarf (mit Fräserbahn bzw. Anfahrbahn) beginnt bei 0 – ist noch Luft, 1 mm Abstand
   for (const p of r.pieces) placeAtCorner(p, bed);

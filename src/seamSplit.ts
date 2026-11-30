@@ -1024,6 +1024,42 @@ export function splitJobForRust(shapes: any[], setup: SplitSetup, o: SplitOption
 }
 
 /** Ergebnis so, dass es mit Rust vergleichbar ist: Kopien als Stelle des Originals, Gruppen nach erstem Auftreten */
+/** Stücke aus der Zusammenfassung (Rusts Antwort auf split_pieces_check) – wie splitShapes sie baut: ganze Formen als Kopie
+ *  (neue Kennung, ohne gen/parentChainId), zugeschnittene als neue Polylinien mit allen Eigenschaften; jede Gruppen-Nummer
+ *  wird eine neue Gruppe. shapes = dieselbe Zeichnung wie im Auftrag. null = passt nicht (dann gelten die Stücke des Fensters) */
+export function piecesFromSummary(sum: any, shapes: any[]): Piece[] | null {
+  const list = shapes.filter(s => s && !s.keepOut);
+  if (!sum || !Array.isArray(sum.pieces)) return null;
+  const gids = new Map<number, string>();
+  const gid = (g: unknown) => {
+    if (g === null || g === undefined) return undefined;
+    if (typeof g !== "number") throw new Error("group");
+    if (!gids.has(g)) gids.set(g, "grp-" + newId());
+    return gids.get(g);
+  };
+  try {
+    return sum.pieces.map((p: any) => ({
+      name: p.name, col: p.col, row: p.row, region: p.region, extent: p.extent, fits: p.fits,
+      shapes: (p.shapes as any[]).map(e => {
+        if (e.copy !== undefined) {
+          const o = list[e.copy];
+          if (!o) throw new Error("copy");
+          const k = cloneShape(o);
+          k.id = newId();
+          delete k.gen; delete k.parentChainId; delete k.groupId;
+          const g = gid(e.group);
+          if (g) k.groupId = g;
+          if (e.cropMm) k.cropMm = e.cropMm;
+          return k;
+        }
+        if (!Array.isArray(e.pts) || !e.pts.every((q: any) => Number.isFinite(q[0]) && Number.isFinite(q[1]))) throw new Error("points");
+        const g = gid(e.group);
+        return createPolyline(e.pts.map(([x, y]: [number, number]) => ({ x, y })), !!e.closed, e.mode, { ...e.props, ...(g ? { groupId: g } : {}) });
+      }),
+    }));
+  } catch { return null; }
+}
+
 export function splitSummary(r: SplitResult) {
   const groups = new Map<unknown, number>();
   const g = (id: unknown) => (id === undefined || id === null ? null : (groups.has(id) ? groups.get(id)! : (groups.set(id, groups.size), groups.size - 1)));

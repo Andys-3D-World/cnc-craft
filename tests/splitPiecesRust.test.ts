@@ -7,7 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { splitDrawing, splitJobForRust, splitSummary, defaultSeam, type Seam, type SplitOptions, type SplitKind, type BeamInfo } from "../src/seamSplit.ts";
+import { piecesFromSummary, splitDrawing, splitJobForRust, splitSummary, defaultSeam, type Seam, type SplitOptions, type SplitKind, type BeamInfo } from "../src/seamSplit.ts";
 import { createPolyline, createCircle, MM_TO_PIXEL as PX } from "../src/shapeTransform.ts";
 
 const file = new URL("./fixtures/splitpieces-cases.json.gz", import.meta.url);
@@ -40,7 +40,20 @@ test("split into pieces: pinned result for Rust (splitpieces-cases.json.gz)", ()
     const o: SplitOptions = { bed, radiusOf, kind, fallbackDepth: -3, ...(kind === "laser" ? { beam: laserBeam } : kind === "plasma" ? { beam: plasmaBeam } : {}) };
     const setup = { id: "t", seams };
     const job = splitJobForRust(shapes, setup, o);
-    cases.push({ name, job, want: splitSummary(splitDrawing(shapes, setup, o)) });
+    const r = splitDrawing(shapes, setup, o);
+    cases.push({ name, job, want: splitSummary(r) });
+    // in the app the pieces are built from Rust's answer (piecesFromSummary): built from the window's answer they must be the
+    // pieces splitDrawing made – the same shapes with all their settings, the same groups (new ids)
+    const back = piecesFromSummary(JSON.parse(JSON.stringify(splitSummary(r))), shapes);
+    assert.ok(back, name + ": rebuilt");
+    const norm = (list: any[]) => { const g = new Map<string, number>(); return JSON.parse(JSON.stringify(list.map(x => { const { id: _i, groupId, ...rest } = x;
+      return { ...rest, group: groupId === undefined ? -1 : (g.has(groupId) ? g.get(groupId) : (g.set(groupId, g.size), g.size - 1)) }; }))); };
+    assert.equal(back!.length, r.pieces.length, name + ": pieces");
+    back!.forEach((p, k) => {
+      const { shapes: bs, ...bp } = p, { shapes: rs, ...rp } = r.pieces[k];
+      assert.deepEqual(JSON.parse(JSON.stringify(bp)), JSON.parse(JSON.stringify(rp)), name + ": piece " + k);
+      assert.deepEqual(norm(bs), norm(rs), name + ": shapes of piece " + k);
+    });
   };
   const plate = () => [rect(0, 0, 400, 150, "outside", { millingDepth: -12 }), rect(60, 55, 340, 95, "pocket", { millingDepth: -5 }),
     circle(20, 20, 4, "drill", { millingDepth: -12 }), circle(380, 130, 4, "drill", { millingDepth: -12 })];
