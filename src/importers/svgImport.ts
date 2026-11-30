@@ -15,6 +15,8 @@ import {
 } from "./common";
 import { parseTransform, parsePathData } from "./svgPath";
 import { checkImport, importInApp } from "./importRust";
+import { rustNow } from "../wasm/rustNow";
+import { subsOk } from "./svgSubs";
 import { t } from "../i18n/i18n";
 
 const PX_PER_INCH = 96; // Inkscape / Browser-Standard
@@ -184,8 +186,12 @@ export function parseSvg(text: string): ImportResult {
 
   const addPathData = (d: string, m: Mat) => {
     const tol = CURVE_TOL / matScaleFactor(m);
-    const subs = parsePathData(d, tol);
-    if (rec) { rust.paths.push([d, tol]); got.paths.push(structuredClone(subs)); }
+    // Rust (importsvg.rs, im Fenster als WebAssembly) liest die Pfad-Daten; ohne WebAssembly oder mit unbrauchbarer
+    // Antwort liest das Fenster (dann vergleicht Rust in der App später)
+    const r = d.length <= RUST_PATH_MAX ? rustNow<{ paths: unknown[] }>("import_svg", { paths: [[d, tol]], transforms: [] }) : null;
+    const fromRust = r && Array.isArray(r.paths) && r.paths.length === 1 && subsOk(r.paths[0]) ? r.paths[0] as ReturnType<typeof parsePathData> : null;
+    const subs = fromRust ?? parsePathData(d, tol);
+    if (rec && !fromRust) { rust.paths.push([d, tol]); got.paths.push(structuredClone(subs)); }
     for (const sub of subs) addPoly(sub.pts, sub.closed, m);
   };
 
@@ -216,4 +222,5 @@ function isHidden(el: Element): boolean {
   return false;
 }
 
+const RUST_PATH_MAX = 2_000_000;
 export { parseTransform, parsePathData };

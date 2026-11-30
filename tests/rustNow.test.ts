@@ -109,6 +109,13 @@ test("Rust in WebAssembly: the pinned twin cases give the same answers", { skip:
   for (const c of load("calcops-cases.json.gz")) check("calc " + c.name, "calc_check", { job: c.job }, c.want);
   for (const c of load("pathops-cases.json.gz")) check("path op " + c.name, "path_op_check", { job: c.job }, c.want);
   for (const c of load("jobresume-cases.json.gz")) check("job resume " + c.name, "job_resume_check", { job: c.job }, c.want);
+  {
+    const svg = JSON.parse(readFileSync(new URL("./fixtures/importsvg-cases.json", import.meta.url), "utf8"));
+    check("svg paths", "import_svg", svg.job, svg.want);
+    const { subsOk } = await import("../src/importers/svgSubs.ts");
+    const r = rustNow<any>("import_svg", svg.job);
+    assert.ok(r && r.paths.every(subsOk), "every SVG path answer passes subsOk");
+  }
   assert.ok(n > 900, "cases: " + n);
   assert.deepEqual(bad.slice(0, 10), [], `${bad.length} of ${n} differ`);
 });
