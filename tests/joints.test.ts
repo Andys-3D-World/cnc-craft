@@ -3,7 +3,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import polygonClipping from "polygon-clipping";
 import type { MultiPolygon } from "polygon-clipping";
-import { joint, concaveCorners, type JointOptions, type XY } from "../src/joints.ts";
+import { concaveCorners, type JointOptions, type XY } from "../src/joints.ts";
+import { joint } from "./rustGen.ts";
 
 const area = (m: MultiPolygon) => m.reduce((s, poly) => s + poly.reduce((t, r, i) => {
   let a = 0; for (let k = 0, j = r.length - 1; k < r.length; j = k++) a += r[j][0] * r[k][1] - r[k][0] * r[j][1];

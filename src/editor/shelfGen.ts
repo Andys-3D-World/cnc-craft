@@ -13,8 +13,8 @@ import { getLayers } from "../laserLayers";
 import { getMachineMode } from "../machineMode";
 import { toolForShape } from "../toolLibrary";
 import { t } from "../i18n/i18n";
-import { dialogCalc } from "../dialogCalc";
-import { shelf, layoutParts, type ShelfOptions, type ShelfResult } from "../shelf";
+import { dialogCalc, rustOnly } from "../dialogCalc";
+import { layoutParts, type ShelfOptions, type ShelfResult } from "../shelf";
 import { RELIEFS, type Relief, type XY } from "../joints";
 
 const KEY = "cnc_craft_shelf";
@@ -107,7 +107,7 @@ export function openShelfDialog(log: (s: string) => void, done: () => void) {
   };
 
   // in der App rechnet Rust (slotparts.rs), sonst shelf.ts
-  const calc = dialogCalc<ShelfOptions, ShelfResult>("shelf_check", o => ({ o }), shelf, (r, o) => showResult(r, o));
+  const calc = dialogCalc<ShelfOptions, ShelfResult>("shelf_check", o => ({ o }), rustOnly("shelf_check"), (r, o) => showResult(r, o));
   const update = () => {
     const o = read();
     calc.request(o);

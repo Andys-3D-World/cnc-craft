@@ -49,6 +49,7 @@
 #[path = "../src-tauri/src/joints.rs"] pub mod joints;
 #[path = "../src-tauri/src/slotparts.rs"] pub mod slotparts;
 #[path = "../src-tauri/src/birdhouse.rs"] pub mod birdhouse;
+#[path = "../src-tauri/src/foldbox.rs"] pub mod foldbox;
 // Knotengraph „Aufs Bett“ (nodegraph.rs) mit allem, was seine Knoten rechnen
 #[path = "../src-tauri/src/editops.rs"] pub mod editops;
 #[path = "../src-tauri/src/geargen.rs"] pub mod geargen;
@@ -108,6 +109,10 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
         "box_check" => json!(boxgen::box_panels(&parse(a, "o")?)),
         "divider_check" => slotparts::divider(&parse(a, "o")?).unwrap_or_else(|e| json!({ "err": e })),
         "birdhouse_check" => birdhouse::birdhouse(&parse(a, "o")?).unwrap_or_else(|e| json!({ "err": e })),
+        "shelf_check" => slotparts::shelf(&parse(a, "o")?).unwrap_or_else(|e| json!({ "err": e })),
+        "joint_check" => joints::joint(&parse(a, "o")?).unwrap_or_else(|e| json!({ "err": e })),
+        "gear_check" => geargen::build(&parse(a, "o")?).unwrap_or_else(|e| json!({ "err": e })),
+        "fold_box_check" => foldbox::fold_box(&parse(a, "o")?).unwrap_or_else(|e| json!({ "err": e })),
         "node_graph_check" => nodegraph::evaluate(&parse(a, "job")?),
         "node_graph_place" => nodegraph::place(&parse(a, "job")?),
         "gcode_lint_check" => gcodelint::run(&parse(a, "job")?),

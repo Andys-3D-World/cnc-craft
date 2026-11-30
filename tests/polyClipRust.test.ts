@@ -12,8 +12,6 @@ import polygonClipping from "polygon-clipping";
 import { orient2d } from "robust-predicates";
 import { clipPoints, clipResult, polyClipBody, type ClipCall, type ClipOp } from "../src/polyClipRust.ts";
 import { gear, type GearOptions } from "../src/gear.ts";
-import { joint, type JointOptions } from "../src/joints.ts";
-import { shelf, type ShelfOptions } from "../src/shelf.ts";
 import { scene, type SceneOptions } from "../src/landscape.ts";
 import { bridgeIslands } from "../src/stencilBridge.ts";
 
@@ -122,10 +120,10 @@ test("polygon clipping: pinned result for Rust (polyclip-cases.json.gz)", () => 
   };
   const gearBase: GearOptions = { teeth: 20, module: 2, pressureAngle: 20, backlash: 0.1, shift: 0, bore: "round", boreD: 8, keyAuto: true, keyW: 3, keyDepth: 1.4, flat: 4.5, holes: 0, pair: false, teeth2: 30 };
   record("gear", () => { gear(gearBase); gear({ ...gearBase, teeth: 9, bore: "key", holes: 5, pair: true }); gear({ ...gearBase, bore: "dflat", teeth: 40, module: 1 }); });
-  const jointBase: JointOptions = { kind: "finger", width: 100, thickness: 12, count: 5, lengthA: 80, lengthB: 80, tool: 6, clearance: 0.1, relief: "dogbone", angle: 10, depth: 15 };
-  record("joint", () => { joint(jointBase); joint({ ...jointBase, kind: "dovetail", relief: "tbone" }); joint({ ...jointBase, relief: "none", count: 2 }); });
-  const shelfBase: ShelfOptions = { width: 600, height: 800, depth: 250, shelves: 4, thickness: 18, bottom: 80, top: 30, overhang: 20, clearance: 0.3, tool: 0, relief: "dogbone", feet: false };
-  record("shelf", () => { shelf(shelfBase); shelf({ ...shelfBase, tool: 6, feet: true, shelves: 2 }); });
+  // the joint is only in Rust now: its recorded polygon-clipping calls stay as pinned
+  for (const c of JSON.parse(gunzipSync(readFileSync(file)).toString()) as { name?: string }[]) if (/^joint \d+$/.test(c.name ?? "")) cases.push(c as typeof cases[number]);
+  // the shelf is only in Rust now: its recorded polygon-clipping calls stay as pinned
+  for (const c of JSON.parse(gunzipSync(readFileSync(file)).toString()) as { name?: string }[]) if (/^shelf \d+$/.test(c.name ?? "")) cases.push(c as typeof cases[number]);
   // the divider is only in Rust now (slotparts.rs): its recorded polygon-clipping calls stay as pinned
   for (const c of JSON.parse(gunzipSync(readFileSync(file)).toString()) as { name?: string }[]) if (/^divider \d+$/.test(c.name ?? "")) cases.push(c as typeof cases[number]);
   const sceneBase: SceneOptions = { x0: -40, x1: 40, bottom: -30, base: -15, hill: 4, item: 14, kind: "village", seed: 3 };

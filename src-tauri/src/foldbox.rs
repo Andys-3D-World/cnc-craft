@@ -7,7 +7,12 @@
 use crate::gcodesim::{hypot2, mn, mx};
 use crate::jsmath::{self, js_num, js_round};
 use crate::polyclip::{self, Multi, Op};
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer};
+
+/// Leeres Feld im Fenster (NaN) kommt als null an: als NaN lesen, damit dieselbe Fehlermeldung kommt wie früher im Fenster
+fn nan_num<'de, D: Deserializer<'de>>(d: D) -> Result<f64, D::Error> {
+    Ok(Option::<f64>::deserialize(d)?.unwrap_or(f64::NAN))
+}
 use serde_json::{json, Map, Value};
 use std::f64::consts::PI;
 
@@ -25,16 +30,25 @@ const MIN_FLAP: f64 = 3.0;
 #[serde(rename_all = "camelCase", default)]
 pub struct FoldBoxOptions {
     pub style: String,
+    #[serde(deserialize_with = "nan_num")]
     pub width: f64,
+    #[serde(deserialize_with = "nan_num")]
     pub depth: f64,
+    #[serde(deserialize_with = "nan_num")]
     pub height: f64,
     pub outside: bool,
+    #[serde(deserialize_with = "nan_num")]
     pub thickness: f64,
+    #[serde(deserialize_with = "nan_num")]
     pub flap: f64,
+    #[serde(deserialize_with = "nan_num")]
     pub clearance: f64,
     pub lock: bool,
+    #[serde(deserialize_with = "nan_num")]
     pub window_w: f64,
+    #[serde(deserialize_with = "nan_num")]
     pub window_h: f64,
+    #[serde(deserialize_with = "nan_num")]
     pub hang_d: f64,
     pub fold_out: String,
 }

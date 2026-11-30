@@ -7,7 +7,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { foldBox, type FoldBoxOptions } from "../src/foldBox.ts";
+import type { FoldBoxOptions } from "../src/foldBox.ts";
+import { foldBox, near } from "./rustGen.ts";
 
 const file = new URL("./fixtures/foldbox-cases.json.gz", import.meta.url);
 const base: FoldBoxOptions = { style: "tuck", width: 80, depth: 50, height: 120, outside: false, thickness: 0.5, flap: 15, clearance: 0.2, lock: true,
@@ -43,7 +44,9 @@ test("fold box: pinned result for Rust (foldbox-cases.json.gz)", () => {
   add("seam just above two locks", { height: 45, lock: true });
   add("seam with two locks", { height: 52, lock: true });
   assert.ok(cases.length >= 25);
-  const out = JSON.stringify(cases) + "\n";
-  if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(out, { level: 9 }));
-  assert.equal(gunzipSync(readFileSync(file)).toString(), out, "fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change");
+  // only Rust makes the fold box now: its answers come in its own field order – the content is compared (numbers to 1e-9)
+  if (process.env.UPDATE_FIXTURES) { writeFileSync(file, gzipSync(JSON.stringify(cases) + "\n", { level: 9 })); return; }
+  const pinned = JSON.parse(gunzipSync(readFileSync(file)).toString()) as typeof cases;
+  assert.equal(cases.length, pinned.length);
+  cases.forEach((c, i) => near(c.want, pinned[i].want, c.name));
 });

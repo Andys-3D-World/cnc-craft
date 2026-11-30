@@ -12,9 +12,9 @@ import { MM_TO_PIXEL, createPolyline, newId } from "../shapeTransform";
 import { addLayer, ensureLayerBefore, getLayer, getLayers, type LaserLayer } from "../laserLayers";
 import { getMachineMode } from "../machineMode";
 import { t } from "../i18n/i18n";
-import { dialogCalc } from "../dialogCalc";
+import { dialogCalc, rustOnly } from "../dialogCalc";
 import { esc } from "../setupSheet";
-import { foldBox, FOLD_OUTPUTS, FOLD_STYLES, type FoldBoxOptions, type FoldBoxResult, type FoldMsg, type XY } from "../foldBox";
+import { FOLD_OUTPUTS, FOLD_STYLES, type FoldBoxOptions, type FoldBoxResult, type FoldMsg, type XY } from "../foldBox";
 
 const KEY = "cnc_craft_fold_box";
 const FOLD_LAYER = "FOLD-SCORE", PERF_LAYER = "FOLD-PERF";
@@ -116,7 +116,7 @@ export function openFoldBoxDialog(log: (s: string) => void, done: () => void) {
   };
 
   // in der App rechnet Rust (foldbox.rs), sonst foldBox.ts
-  const calc = dialogCalc<FoldBoxOptions, FoldBoxResult>("fold_box_check", o => ({ o }), foldBox, (r, o) => showResult(r, o));
+  const calc = dialogCalc<FoldBoxOptions, FoldBoxResult>("fold_box_check", o => ({ o }), rustOnly("fold_box_check"), (r, o) => showResult(r, o));
   const update = () => {
     const o = read();
     calc.request(o);

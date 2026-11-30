@@ -13,8 +13,8 @@ import { getLayers } from "../laserLayers";
 import { getMachineMode } from "../machineMode";
 import { toolForShape } from "../toolLibrary";
 import { t } from "../i18n/i18n";
-import { dialogCalc } from "../dialogCalc";
-import { joint, JOINT_KINDS, RELIEFS, type JointOptions, type JointResult, type JointKind, type Relief } from "../joints";
+import { dialogCalc, rustOnly } from "../dialogCalc";
+import { JOINT_KINDS, RELIEFS, type JointOptions, type JointResult, type JointKind, type Relief } from "../joints";
 
 const KEY = "cnc_craft_joint";
 const DEF: JointOptions = { kind: "finger", width: 100, thickness: 12, count: 5, lengthA: 80, lengthB: 80, tool: 6, clearance: 0.1,
@@ -112,7 +112,7 @@ export function openJointDialog(log: (s: string) => void, done: () => void) {
   };
 
   // in der App rechnet Rust (joints.rs), sonst joints.ts
-  const calc = dialogCalc<JointOptions, JointResult>("joint_check", o => ({ o }), joint, (r, o) => showResult(r, o));
+  const calc = dialogCalc<JointOptions, JointResult>("joint_check", o => ({ o }), rustOnly("joint_check"), (r, o) => showResult(r, o));
   const update = () => {
     const o = read();
     for (const k of JOINT_KINDS) ov.querySelectorAll<HTMLElement>(".jt-k-" + k).forEach(el => { el.style.display = k === o.kind ? "" : "none"; });

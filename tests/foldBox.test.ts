@@ -1,7 +1,8 @@
 // Tests für die Faltschachtel – laufen mit `npm test`
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { foldBox, foldLayersFirst, innerSizes, perforate, FOLD_END_GAP, PERF_BRIDGE, type FoldBoxOptions, type FoldBoxResult, type XY } from "../src/foldBox.ts";
+import { foldLayersFirst, innerSizes, perforate, FOLD_END_GAP, PERF_BRIDGE, type FoldBoxOptions, type FoldBoxResult, type XY } from "../src/foldBox.ts";
+import { foldBox } from "./rustGen.ts";
 
 const tuck: FoldBoxOptions = { style: "tuck", width: 80, depth: 40, height: 120, outside: false, thickness: 0.5, flap: 20, clearance: 0.3,
   lock: true, windowW: 0, windowH: 0, hangD: 0, foldOut: "score" };

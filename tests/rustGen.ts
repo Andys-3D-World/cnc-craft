@@ -6,6 +6,9 @@ import { loadRustNow, rustNow } from "../src/wasm/rustNow.ts";
 import type { BoxOptions, Panel } from "../src/box.ts";
 import type { BirdhouseOptions, BirdPanel, BirdProblem } from "../src/birdhouse.ts";
 import type { DividerOptions, DividerResult } from "../src/divider.ts";
+import type { ShelfOptions, ShelfResult } from "../src/shelf.ts";
+import type { JointOptions, JointResult } from "../src/joints.ts";
+import type { FoldBoxOptions, FoldBoxResult } from "../src/foldBox.ts";
 
 assert.ok(await loadRustNow(readFileSync(new URL("../public/wasm/cnc_core.wasm", import.meta.url))), "public/wasm/cnc_core.wasm – npm test builds it");
 
@@ -29,6 +32,11 @@ export const holeFloor = (o: BirdhouseOptions) => birdhouse(o).floor;
 
 /** compartment divider (slotparts.rs); { err } when Rust refuses (as the window's exception used to be) */
 export const divider = (o: DividerOptions): DividerResult => rust<DividerResult>("divider_check", { o });
+
+/** slot-together shelf, wood joint, one-piece folding box (slotparts.rs, joints.rs, foldbox.rs) */
+export const shelf = (o: ShelfOptions): ShelfResult => rust<ShelfResult>("shelf_check", { o });
+export const joint = (o: JointOptions): JointResult => rust<JointResult>("joint_check", { o });
+export const foldBox = (o: FoldBoxOptions): FoldBoxResult => rust<FoldBoxResult>("fold_box_check", { o });
 
 /** pinned answer vs Rust's: same keys (any order), numbers to 1e-9 relative (as `cargo test`), the rest exactly */
 export function near(a: unknown, b: unknown, at = ""): void {

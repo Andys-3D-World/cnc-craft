@@ -8,9 +8,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { shelf, type ShelfOptions } from "../src/shelf.ts";
+import type { ShelfOptions } from "../src/shelf.ts";
 import type { DividerOptions } from "../src/divider.ts";
-import { divider, near } from "./rustGen.ts";
+import { divider, near, shelf } from "./rustGen.ts";
 
 const file = new URL("./fixtures/slotparts-cases.json.gz", import.meta.url);
 const sBase: ShelfOptions = { width: 600, height: 800, depth: 250, shelves: 4, thickness: 18, bottom: 80, top: 30, overhang: 20,

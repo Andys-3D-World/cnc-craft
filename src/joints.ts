@@ -1,6 +1,9 @@
 /**
  * HOLZVERBINDUNGEN für die Fräse (und den Laser): zwei Bretter, die genau ineinanderpassen (Fenster: editor/jointGen.ts)
  *
+ * Die Verbindung selbst rechnet nur noch Rust (src-tauri/src/joints.rs – in der App und als WebAssembly). Hier bleiben
+ * Arten, Freistiche (Dogbones), Ecken und der Versatz von Flächen, die andere Teile noch brauchen.
+ *
  *   finger    Fingerzinken für eine Ecke (90°): Teil A und B haben abwechselnd Finger und Schlitze, Tiefe = Materialdicke.
  *             Innenecken bekommen Dogbones (Kreis mit Fräser-Radius auf der Winkelhalbierenden) oder T-Bones (Kreis
  *             in der Schlitz-Flanke) – sonst bleibt dort der Fräser-Radius stehen und die Finger passen nicht hinein.
@@ -102,52 +105,3 @@ export function addBones(m: MultiPolygon, r: number, kind: Relief): { area: Mult
   return cuts.length ? { area: polygonClipping.difference(m, ...cuts), n: cuts.length } : { area: m, n: 0 };
 }
 
-function fingers(o: JointOptions): JointResult {
-  const warnings: string[] = [];
-  const W = o.width, t = o.thickness;
-  let n = Math.max(3, Math.round(o.count));
-  if (n % 2 === 0) n++; // ungerade: außen hat Teil A Finger
-  const s = W / n;
-  // Teil A: Finger bei geraden Abschnitten bis x = 0, sonst bis −t
-  const a: XY[] = [[-Math.max(o.lengthA, 2 * t), 0]];
-  for (let i = 0; i < n; i++) { const x = i % 2 === 0 ? 0 : -t; a.push([x, i * s], [x, (i + 1) * s]); }
-  a.push([-Math.max(o.lengthA, 2 * t), W]);
-  // Teil B: Finger bei ungeraden Abschnitten bis x = −t (greifen flach in die Schlitze von A), sonst bis 0
-  const b: XY[] = [[Math.max(o.lengthB, t), W]];
-  for (let i = n - 1; i >= 0; i--) { const x = i % 2 === 1 ? -t : 0; b.push([x, (i + 1) * s], [x, i * s]); }
-  b.push([Math.max(o.lengthB, t), 0]);
-  const r = o.tool / 2;
-  // erst Dogbones an den scharfen Ecken, dann das Spiel (sonst wird jede Ecke zu einem Bogen aus vielen Punkten)
-  const ba = addBones([[close(a)]], r + 0.02, o.relief), bb = addBones([[close(b)]], r + 0.02, o.relief);
-  ba.area = offsetArea(ba.area, -o.clearance / 2); bb.area = offsetArea(bb.area, -o.clearance / 2);
-  if (o.tool > 0 && s - o.clearance < o.tool) warnings.push("joint.warnTool");
-  if (o.tool > 0 && o.relief === "none") warnings.push("joint.warnNoRelief");
-  return { a: ba.area, b: bb.area, segments: n, bones: ba.n + bb.n, warnings };
-}
-
-function dovetail(o: JointOptions): JointResult {
-  const warnings: string[] = [];
-  const W = o.width, D = Math.max(1, o.depth), n = Math.max(1, Math.round(o.count));
-  const p = W / n, ta = Math.tan(o.angle * Math.PI / 180);
-  const tip = p * 0.58, base = tip - 2 * D * ta;
-  if (base < Math.max(1, o.tool)) warnings.push("joint.warnNarrow");
-  const tails: Polygon[] = [];
-  for (let i = 0; i < n; i++) {
-    const c = (i + 0.5) * p, hb = Math.max(0.5, base / 2), ht = tip / 2;
-    tails.push([[[-0.01, c - hb], [D, c - ht], [D, c + ht], [-0.01, c + hb], [-0.01, c - hb]]]);
-  }
-  const rectA: Polygon = [[[-o.lengthA, 0], [0, 0], [0, W], [-o.lengthA, W], [-o.lengthA, 0]]];
-  const rectB: Polygon = [[[0, 0], [Math.max(o.lengthB, D + 2), 0], [Math.max(o.lengthB, D + 2), W], [0, W], [0, 0]]];
-  let A = polygonClipping.union(rectA, ...tails);
-  let B = polygonClipping.difference(rectB, ...tails.map(tl => [tl[0].map(([x, y]) => [Math.max(0, x), y] as XY)] as Polygon));
-  // Außenecken runden (Öffnen: erst kleiner, dann wieder größer) – Radius > Fräser-Radius, dann Spiel abziehen
-  const R = o.tool > 0 ? o.tool / 2 + Math.max(0.1, o.clearance) : 0;
-  if (R > 0) { A = offsetArea(offsetArea(A, -R), R); B = offsetArea(offsetArea(B, -R), R); }
-  A = offsetArea(A, -o.clearance / 2); B = offsetArea(B, -o.clearance / 2);
-  if (B.length > 1 || A.length > 1) warnings.push("joint.warnNarrow");
-  return { a: A, b: B, segments: n, bones: 0, warnings };
-}
-
-export function joint(o: JointOptions): JointResult {
-  return o.kind === "finger" ? fingers(o) : dovetail(o);
-}

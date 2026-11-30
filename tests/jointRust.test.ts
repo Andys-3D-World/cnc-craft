@@ -7,7 +7,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { joint, offsetArea, addBones, concaveCorners, type JointOptions, type XY } from "../src/joints.ts";
+import { offsetArea, addBones, concaveCorners, type JointOptions, type XY } from "../src/joints.ts";
+import { joint, near } from "./rustGen.ts";
 import type { MultiPolygon } from "polygon-clipping";
 
 const file = new URL("./fixtures/joint-cases.json.gz", import.meta.url);
@@ -19,7 +20,7 @@ test("wood joints: pinned result for Rust (joint-cases.json.gz)", () => {
   const add = (name: string, more: Partial<JointOptions>) => {
     const o = { ...base, ...more };
     let want: unknown;
-    try { want = JSON.parse(JSON.stringify(joint(o))); } catch (e) { want = { err: e instanceof TypeError ? "TypeError" : String((e as Error).message) }; }
+    want = JSON.parse(JSON.stringify(joint(o)));
     cases.push({ name, o, want });
   };
   for (const relief of ["dogbone", "tbone", "none"] as const) for (const tool of [0, 3, 6]) add(`finger ${relief} tool ${tool}`, { relief, tool });
@@ -61,7 +62,9 @@ test("wood joints: pinned result for Rust (joint-cases.json.gz)", () => {
   for (const [ring, hole] of [[lShape, false], [sq(20, 20, 80, 60, true), true], [sq(20, 20, 80, 60), true], [flat, false], [star(6, 9, 20), false]] as [XY[], boolean][])
     for (const minTurn of [0, 10, 30, 80]) cases.push({ name: `corners ${ring.length} hole ${hole} ${minTurn}°`, what: "corners", job: { ring, hole, minTurn }, want: run(() => concaveCorners(ring, hole, minTurn)) });
   assert.ok(cases.length >= 30 && cases.some(c => (c.want as { warnings?: string[] }).warnings?.length));
-  const text = JSON.stringify(cases) + "\n";
-  if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(text, { level: 9 }));
-  assert.equal(gunzipSync(readFileSync(file)).toString(), text, "fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change");
+  // only Rust makes the joint now: its answers come in its own field order – the content is compared (numbers to 1e-9)
+  if (process.env.UPDATE_FIXTURES) { writeFileSync(file, gzipSync(JSON.stringify(cases) + "\n", { level: 9 })); return; }
+  const pinned = JSON.parse(gunzipSync(readFileSync(file)).toString()) as typeof cases;
+  assert.equal(cases.length, pinned.length);
+  cases.forEach((c, i) => near(c.want, pinned[i].want, c.name));
 });
