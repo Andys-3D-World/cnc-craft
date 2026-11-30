@@ -9,8 +9,9 @@ import { app } from "./editorState";
 import { checkpoint } from "./history";
 import { selectedShapes } from "./selection";
 import { livePreview } from "./livePreview";
-import { Glyph, OnPathOptions, OnPathResult, P, layoutOnPath, orientPath } from "./textOnPath";
-import { checkLayout, glyphsForRust, onPathSummary } from "./layoutOpsRust";
+import { Glyph, OnPathOptions, P, layoutOnPath, orientPath } from "./textOnPath";
+import { glyphsForRust, onPathSummary } from "./layoutOpsRust";
+import { dialogCalc } from "../dialogCalc";
 import { TEXT_DEFAULTS, TextParams, TracedText, traceGlyphsWithFont } from "./textTool";
 import { traceSingleLine } from "./singleLine";
 import { FALLBACK_FONT, resolveFont } from "./fonts";
@@ -149,13 +150,24 @@ function showPanel(initial: TextParams, data: Omit<TextPathData, "anchor"> & { a
     };
     return o;
   };
-  const lay = (p: ToolPanel, tr: Traced): OnPathResult => {
-    const d = readData(p);
-    return layoutOnPath(tr.glyphs, orientPath(d.pts, d.closed, d.flip), d.closed, optionsOf(p, tr));
-  };
+  // in der App setzt Rust die Buchstaben auf den Pfad (layoutops.rs, op "textOnPath"), sonst textOnPath.ts.
+  // key = die nachgezeichnete Schrift (die Buchstaben selbst gehen nur in den Auftrag)
+  type LayIn = { key: string; d: ReturnType<typeof readData>; o: ReturnType<typeof optionsOf> };
+  type Laid = ReturnType<typeof onPathSummary>;
+  let tp: ToolPanel | null = null, closed = false;
+  const calc = dialogCalc<LayIn, Laid>("layout_check",
+    x => ({ job: { op: "textOnPath", glyphs: glyphsForRust(traced!.glyphs), path: x.d.pts.map(q => ({ x: q.x, y: q.y })), closed: x.d.closed, flip: x.d.flip, o: x.o } }),
+    x => onPathSummary(layoutOnPath(traced!.glyphs, orientPath(x.d.pts, x.d.closed, x.d.flip), x.d.closed, x.o)),
+    r => showLaid(r));
+  const layIn = (p: ToolPanel, tr: Traced): LayIn => ({ key: tracedKey, d: readData(p), o: optionsOf(p, tr) });
   const show = (p: ToolPanel) => {
+    tp = p;
     if (!traced) return;
-    const r = lay(p, traced);
+    calc.request(layIn(p, traced));
+  };
+  const showLaid = (r: Laid) => {
+    const p = tp;
+    if (!p || closed || !traced) return;
     livePreview.paths = r.loops;
     const mm = (v: number) => (v / MM_TO_PIXEL).toFixed(1);
     if (traced.missing) p.info(t("text.fontMissing", { font: read(p).font, fallback: FALLBACK_FONT }), true);
@@ -189,9 +201,11 @@ function showPanel(initial: TextParams, data: Omit<TextPathData, "anchor"> & { a
       clearTimeout(timer);
       await ensure(p);
       if (!traced) return false;
-      const r = lay(p, traced);
-      // the same in Rust (layoutops.rs), in the background; the letters come from the TypeScript result
-      { const d = readData(p); checkLayout({ op: "textOnPath", glyphs: glyphsForRust(traced.glyphs), path: d.pts.map(q => ({ x: q.x, y: q.y })), closed: d.closed, flip: d.flip, o: optionsOf(p, traced) }, onPathSummary(r)); }
+      calc.request(layIn(p, traced));
+      const got = await calc.settle();
+      if (closed) return;
+      if (!got) return false;
+      const r = got.r;
       if (!r.loops.length) { p.info(t("topath.empty"), true); return false; }
       const text = read(p), d = readData(p);
       const like = oldMembers[0] ?? curve;
@@ -210,7 +224,7 @@ function showPanel(initial: TextParams, data: Omit<TextPathData, "anchor"> & { a
       redrawFn();
       checkpoint();
     },
-    onClose: () => { clearTimeout(timer); run++; }
+    onClose: () => { clearTimeout(timer); run++; closed = true; calc.close(); }
   });
   panel.$<HTMLSelectElement>("#tp-anchor").value = anchor;
   panel.$<HTMLSelectElement>("#tp-side").value = data.side;

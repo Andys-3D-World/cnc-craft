@@ -17,7 +17,7 @@ import { findDuplicates } from "./dedupe";
 import { normalizePath, piecesFromSpans } from "./trim";
 import { dedupeSummary, path as rustPath } from "./pathOpsRust";
 import { dialogCalc } from "../dialogCalc";
-import { checkLayout, gridSummary, polarSummary } from "./layoutOpsRust";
+import { gridSummary, polarSummary } from "./layoutOpsRust";
 import { checkEditMath, plateSummary, printCutSummary } from "./editMathRust";
 import { checkInputs } from "./inputsRust";
 import { machineKind } from "./overlay";
@@ -101,8 +101,11 @@ function loadArrayOptions(): ArrayOptions {
 
 type Placement = (s: any) => void;
 
-/** Eine Anordnung: Liste der Kopien (je eine Funktion, die eine geklonte Form an ihren Platz bringt) */
-function arrayPlacements(p: ToolPanel, sel: any[]): { list: Placement[]; opts: ArrayOptions; center: Pt | null; check: () => void } {
+/** Eine Anordnung: was die Einstellungen sagen (Auftrag für Rust, Rechnung im Fenster), die Plätze rechnet calc */
+interface ArrJob { kind: "grid" | "polar"; job: Record<string, unknown>; opts: ArrayOptions; center: Pt | null; rotate: boolean; ts: () => Places }
+type Places = { dx: number; dy: number; angle?: number }[];
+
+function arrayJob(p: ToolPanel, sel: any[]): ArrJob {
   const b = groupBounds(sel)!;
   const kind = p.$<HTMLSelectElement>("#arr-kind").value as "grid" | "polar";
   const old = loadArrayOptions();
@@ -110,21 +113,27 @@ function arrayPlacements(p: ToolPanel, sel: any[]): { list: Placement[]; opts: A
     const cols = Math.max(1, Math.round(p.num("#arr-cols", 1))), rows = Math.max(1, Math.round(p.num("#arr-rows", 1)));
     const spacing = p.$<HTMLSelectElement>("#arr-spacing").value as "gap" | "pitch";
     const gapX = p.num("#arr-gapx"), gapY = p.num("#arr-gapy");
-    const stepX = gridStep(spacing, b.maxX - b.minX, gapX * MM_TO_PIXEL), stepY = gridStep(spacing, b.maxY - b.minY, gapY * MM_TO_PIXEL);
-    const offs = gridOffsets(cols, rows, stepX, stepY);
-    const list = offs.map(o => (s: any) => translateShape(s, o.dx, o.dy));
-    // the same in Rust (layoutops.rs), only when the copies are made; the copies come from the TypeScript result
-    const check = () => checkLayout({ op: "grid", spacing, sizeX: b.maxX - b.minX, sizeY: b.maxY - b.minY, gapX: gapX * MM_TO_PIXEL, gapY: gapY * MM_TO_PIXEL, cols, rows }, gridSummary(offs));
-    return { list, center: null, check, opts: { ...old, kind, cols, rows, spacing, gapX, gapY, linked: p.check("#arr-linked") } };
+    const job = { op: "grid", spacing, sizeX: b.maxX - b.minX, sizeY: b.maxY - b.minY, gapX: gapX * MM_TO_PIXEL, gapY: gapY * MM_TO_PIXEL, cols, rows };
+    const ts = () => {
+      const stepX = gridStep(spacing, b.maxX - b.minX, gapX * MM_TO_PIXEL), stepY = gridStep(spacing, b.maxY - b.minY, gapY * MM_TO_PIXEL);
+      return gridSummary(gridOffsets(cols, rows, stepX, stepY));
+    };
+    return { kind, job, ts, center: null, rotate: false, opts: { ...old, kind, cols, rows, spacing, gapX, gapY, linked: p.check("#arr-linked") } };
   }
   const count = Math.max(1, Math.round(p.num("#arr-count", 1)));
   const total = p.num("#arr-total", 360), rotate = p.check("#arr-rotate");
   const center = { x: p.num("#arr-cx") * MM_TO_PIXEL, y: p.num("#arr-cy") * MM_TO_PIXEL };
   const from = { x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2 };
-  const places = polarPlacements(count, center.x, center.y, from, (total * Math.PI) / 180);
-  const list = places.map(q => (s: any) => { if (rotate) rotateShape(s, center.x, center.y, q.angle); else translateShape(s, q.dx, q.dy); });
-  const check = () => checkLayout({ op: "polar", count, cx: center.x, cy: center.y, from, totalRad: (total * Math.PI) / 180 }, polarSummary(places));
-  return { list, center, check, opts: { ...old, kind, count, total, rotate, linked: p.check("#arr-linked") } };
+  const job = { op: "polar", count, cx: center.x, cy: center.y, from, totalRad: (total * Math.PI) / 180 };
+  const ts = () => polarSummary(polarPlacements(count, center.x, center.y, from, (total * Math.PI) / 180));
+  return { kind, job, ts, center, rotate, opts: { ...old, kind, count, total, rotate, linked: p.check("#arr-linked") } };
+}
+
+/** Liste der Kopien (je eine Funktion, die eine geklonte Form an ihren Platz bringt) aus den gerechneten Plätzen */
+function placementsOf(aj: ArrJob, places: Places): Placement[] {
+  if (aj.kind === "grid") return places.map(o => (s: any) => translateShape(s, o.dx, o.dy));
+  const c = aj.center!;
+  return places.map(q => (s: any) => { if (aj.rotate) rotateShape(s, c.x, c.y, q.angle ?? 0); else translateShape(s, q.dx, q.dy); });
 }
 
 export function openArrayDialog() {
@@ -165,13 +174,49 @@ export function openArrayDialog() {
       <label style="${checkCss}"><input id="arr-rotate" type="checkbox" ${o.rotate ? "checked" : ""}> ${t("array.rotate")}</label>
     </div>
     <label style="${checkCss}" title="${esc(t("dup.linkedHint"))}"><input id="arr-linked" type="checkbox" ${o.linked ? "checked" : ""}> ${t("dup.linked")}</label>`;
+  // in der App rechnet Rust die Plätze (layoutops.rs, op "grid" / "polar"), sonst arrayGeom.ts
+  let tp: ToolPanel | null = null, panelClosed = false, applying = false;
+  const calc = dialogCalc<ArrJob, Places>("layout_check", aj => ({ job: aj.job }), aj => aj.ts(), (r, aj) => showArray(r, aj));
   openToolPanel({
     id: "array-panel", ico: "array", title: t("array.title"), body, ok: "✔ " + t("array.run"), redraw: redrawFn,
     onChange: p => {
+      tp = p;
       const kind = p.$<HTMLSelectElement>("#arr-kind").value;
       p.$("#arr-grid").style.display = kind === "grid" ? "flex" : "none";
       p.$("#arr-polar").style.display = kind === "polar" ? "flex" : "none";
-      const { list, center } = arrayPlacements(p, sel);
+      calc.request(arrayJob(p, sel));
+    },
+    onClose: () => { panelClosed = true; calc.close(); },
+    onOk: async p => {
+      if (applying) return false;
+      calc.request(arrayJob(p, sel));
+      applying = true;
+      const got = await calc.settle().finally(() => { applying = false; });
+      if (panelClosed) return;
+      if (!got) return false;
+      const list = placementsOf(got.o, got.r), opts = got.o.opts;
+      if (list.length + 1 > MAX_SETS) return false;
+      if (!list.length) { log(t("array.nothing")); return; }
+      try { localStorage.setItem(ARRAY_KEY, JSON.stringify(opts)); } catch { /* egal */ }
+      const st = app();
+      const copies: any[] = [];
+      const from = opts.linked ? prepareLinkSources(sel) : sel;
+      for (const place of list) {
+        const set = makeCopies(from, 0, opts.linked);
+        set.forEach(place);
+        copies.push(...set);
+      }
+      st.shapes = [...st.shapes, ...copies];
+      st.selectedShapeIds = [...sel.map((s: any) => s.id), ...copies.map(c => c.id)];
+      log(t("array.done", { n: list.length }));
+      if (opts.linked) log(t("link.made", { n: list.length }));
+      commit();
+    }
+  });
+  function showArray(places: Places, aj: ArrJob) {
+      const p = tp;
+      if (!p || panelClosed) return;
+      const list = placementsOf(aj, places), center = aj.center;
       const sets = list.length + 1;
       const tooMany = sets > MAX_SETS;
       // Vorschau: Umrisse; wird es zu viel, nur die Rahmen
@@ -193,28 +238,8 @@ export function openArrayDialog() {
       let off = false;
       for (const q of all) for (const k of q.pts) if (k.x < -0.01 || k.y < -0.01 || k.x > bed.w * MM_TO_PIXEL + 0.01 || k.y > bed.h * MM_TO_PIXEL + 0.01) { off = true; break; }
       p.info(off ? t("array.offBed", { n: list.length }) : t("array.info", { n: list.length }), off);
-    },
-    onOk: p => {
-      const { list, opts, check } = arrayPlacements(p, sel);
-      if (list.length + 1 > MAX_SETS) return false;
-      check();
-      if (!list.length) { log(t("array.nothing")); return; }
-      try { localStorage.setItem(ARRAY_KEY, JSON.stringify(opts)); } catch { /* egal */ }
-      const st = app();
-      const copies: any[] = [];
-      const from = opts.linked ? prepareLinkSources(sel) : sel;
-      for (const place of list) {
-        const set = makeCopies(from, 0, opts.linked);
-        set.forEach(place);
-        copies.push(...set);
-      }
-      st.shapes = [...st.shapes, ...copies];
-      st.selectedShapeIds = [...sel.map((s: any) => s.id), ...copies.map(c => c.id)];
-      log(t("array.done", { n: list.length }));
-      if (opts.linked) log(t("link.made", { n: list.length }));
-      commit();
-    }
-  });
+      redrawFn();
+  }
   const panel = document.getElementById("array-panel")!;
   (panel.querySelector("#arr-kind") as HTMLSelectElement).value = o.kind;
   (panel.querySelector("#arr-spacing") as HTMLSelectElement).value = o.spacing;

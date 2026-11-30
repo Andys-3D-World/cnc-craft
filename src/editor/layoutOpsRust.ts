@@ -1,11 +1,10 @@
 /**
- * PLATZIEREN GEGEN RUST PRÜFEN (src-tauri/src/layoutops.rs)
+ * PLATZIEREN IN RUST (src-tauri/src/layoutops.rs, Befehl layout_check)
  *
- * Text auf Pfad und Anordnen (Raster, Kreis) rechnet Rust im Hintergrund ein zweites Mal; das Fenster vergleicht.
- * Was in die Zeichnung kommt, bestimmt weiter das TypeScript. Die Zusammenfassungen hier nutzt auch der Test
+ * Text auf Pfad und Anordnen (Raster, Kreis) rechnet in der App Rust (dialogCalc in textOnPathTool.ts/editTools.ts);
+ * ohne Rust rechnet das TypeScript dieselbe Zusammenfassung. Die Zusammenfassungen hier nutzt auch der Zwillings-Test
  * (tests/layoutOpsRust.test.ts).
  */
-import { checkImport, importInApp } from "../importers/importRust.ts";
 import type { Glyph, OnPathResult } from "./textOnPath.ts";
 import type { Offset, PolarPlacement } from "./arrayGeom.ts";
 
@@ -18,8 +17,3 @@ export const onPathSummary = (r: OnPathResult) => ({
 });
 export const gridSummary = (r: Offset[]) => r.map(o => ({ col: o.col, row: o.row, dx: o.dx, dy: o.dy }));
 export const polarSummary = (r: PolarPlacement[]) => r.map(o => ({ index: o.index, angle: o.angle, dx: o.dx, dy: o.dy }));
-
-/** Auftrag wie `layoutops::Job` in Rust; `want` = Zusammenfassung des TypeScript-Ergebnisses */
-export function checkLayout(job: Record<string, unknown> & { op: string }, want: unknown) {
-  if (importInApp()) checkImport("layout_check", { job }, want);
-}
