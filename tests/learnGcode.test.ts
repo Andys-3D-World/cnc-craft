@@ -1,4 +1,5 @@
 // Tests: Belastung, G-Code nachschlagen/einfärben, Anhalten in der Simulation, Beispiele – laufen mit `npm test`
+import "./rustGen.ts"; // loads the WebAssembly (the cutter load is calculated in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { cutLoad } from "../src/cutLoad.ts";

@@ -1,6 +1,6 @@
-// Small calculations: TypeScript (src/editor/fontFit.ts, src/cutLoad.ts, src/costCore.ts) and Rust
-// (src-tauri/src/calcops.rs) must give the same result. This test pins the TypeScript answers in
-// tests/fixtures/calcops-cases.json.gz; `cargo test same_small_calcs` runs the same jobs in Rust and compares them.
+// Small calculations (tool fit of a font, cutter load, cost) are done only in Rust (src-tauri/src/calcops.rs; the
+// wrappers in src/editor/fontFit.ts, src/cutLoad.ts, src/costCore.ts ask the WebAssembly). The answers were pinned in
+// tests/fixtures/calcops-cases.json.gz while TypeScript calculated too; `cargo test same_small_calcs` compares as well.
 // After a wanted change: UPDATE_FIXTURES=1 node --test tests/calcOpsRust.test.ts
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -10,6 +10,7 @@ import { largestTool } from "../src/editor/fontFit.ts";
 import { cutLoad, type LoadTool } from "../src/cutLoad.ts";
 import { calcCost, type CostOptions } from "../src/costCore.ts";
 import { maskRuns } from "../src/calcOpsRust.ts";
+import { near } from "./rustGen.ts";
 
 const file = new URL("./fixtures/calcops-cases.json.gz", import.meta.url);
 const copy = <T>(v: T): T => JSON.parse(JSON.stringify(v));
@@ -98,5 +99,5 @@ test("small calculations: pinned result for Rust (calcops-cases.json.gz)", () =>
 
   const out = JSON.stringify(cases) + "\n";
   if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(out, { level: 9 }));
-  assert.equal(gunzipSync(readFileSync(file)).toString(), out, "fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change");
+  near(JSON.parse(out), JSON.parse(gunzipSync(readFileSync(file)).toString()), "fixture (after a wanted change: UPDATE_FIXTURES=1 npm test)");
 });

@@ -9,8 +9,6 @@ import { icon } from "./icons";
 import { t } from "../i18n/i18n";
 import { addFontFiles, BUNDLED, customFontNames, fontFavs, FontCat, loadUserFont, previewFamily, removeUserFont, resolveFont, SINGLE_LINE_FONT, systemFonts, toggleFontFav, userFontList, userFontsReady } from "../editor/fonts";
 import { largestTool, minHeight } from "../editor/fontFit";
-import { maskRuns } from "../calcOpsRust";
-import { nowOr } from "../wasm/rustNow";
 import { setNextTextFont } from "../editor/textTool";
 import { getTools } from "../toolLibrary";
 
@@ -43,9 +41,8 @@ async function measure(family: string, text: string): Promise<{ tool: number; ca
       ctx.fillText(sample, px / 2, px * 1.45);
       const d = ctx.getImageData(0, 0, w, h).data, mask = new Uint8Array(w * h);
       for (let i = 0; i < mask.length; i++) mask[i] = d[i * 4 + 3] > 127 ? 1 : 0;
-      // Rust (calcops.rs, im Fenster als WebAssembly) sucht den größten Fräser; ohne WebAssembly das Fenster
-      const tool = nowOr("calc_check", { job: { op: "largestTool", w, h, runs: maskRuns(mask), share: 0.93 } }, () => largestTool(mask, w, h),
-        r => typeof r === "number" && Number.isFinite(r) && r >= 0);
+      // den größten Fräser sucht nur Rust (calcops.rs, im Fenster als WebAssembly)
+      const tool = largestTool(mask, w, h);
       const cap = ctx.measureText("H").actualBoundingBoxAscent;
       if (tool > 0 && cap > 0) r = { tool, cap };
     }

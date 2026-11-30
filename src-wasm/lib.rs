@@ -121,6 +121,8 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
         "cut_data_check" => cutdata::run(&parse(a, "job")?),
         "hal_info_check" => halinfo::run(&parse(a, "job")?),
         "calc_check" => calcops::run(&parse(a, "job")?),
+        // verpackt ({ r }), damit eine gewollte null („keine Belastung“) keine fehlende Antwort ist
+        "calc_wrapped" => json!({ "r": calcops::run(&parse(a, "job")?) }),
         "plan_check" => json!(cutplan::run(&parse(a, "job")?)),
         "path_op_check" => pathops::run(&parse(a, "job")?),
         "job_resume_check" => jobresume::run(&parse(a, "job")?),

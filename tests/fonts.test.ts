@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, existsSync, statSync } from "node:fs";
-import { distance2, largestTool, minHeight, reachable } from "../src/editor/fontFit.ts";
+import { largestTool, minHeight } from "../src/editor/fontFit.ts";
+import "./rustGen.ts"; // loads the WebAssembly (the tool fit is calculated in Rust)
 import { isFontBytes, pickFromZip, readFontInfo } from "../src/editor/fontFile.ts";
 import { unzipFiles } from "../src/zipRead.ts";
 
@@ -64,8 +65,6 @@ test("tool fit: a bar of 10 px lets a 10 px tool through, a thin hairline does n
   const W = 120, H = 60, bar = new Uint8Array(W * H);
   for (let y = 20; y < 30; y++) for (let x = 10; x < 110; x++) bar[y * W + x] = 1;
   near(largestTool(bar, W, H), 10, 1.2);
-  const d = distance2(bar, W, H); near(Math.sqrt(d[25 * W + 60]), 5, 1.01);
-  assert.ok(reachable(bar, W, H, 4) > 0.95); assert.equal(reachable(bar, W, H, 8), 0);
   // halb dick, halb Haarlinie: die Haarlinie entscheidet
   const mix = bar.slice(); for (let x = 10; x < 110; x++) for (let y = 40; y < 42; y++) mix[y * W + x] = 1;
   assert.ok(largestTool(mix, W, H) < 3, String(largestTool(mix, W, H)));

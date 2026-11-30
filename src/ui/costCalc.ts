@@ -25,7 +25,7 @@ import { groupBounds, MM_TO_PIXEL } from "../shapeTransform";
 import { getStock } from "../stock";
 import { calcCost, type CostOptions } from "../costCore";
 import { dialogCalc } from "../dialogCalc";
-export { calcCost, markupFor, type CostOptions, type CostResult } from "../costCore";
+export { calcCost, type CostOptions, type CostResult } from "../costCore";
 
 const KEY = "cnc_craft_cost";
 const DEF: CostOptions = {
@@ -210,7 +210,7 @@ export async function openCostDialog(shapes: any[], log: (s: string) => void) {
 
   let text = "";
   let csvRows: [string, number | string, string][] = [];
-  // in the app Rust calculates (calcops.rs, calc_check, op "cost"), without Rust the window (dialogCalc.ts)
+  // only Rust calculates (calcops.rs, op "cost"; calcCost asks the WebAssembly)
   type CostIn = { timeS: number; areaM2: number; o: ReturnType<typeof read> };
   const calc = dialogCalc<CostIn, ReturnType<typeof calcCost>>("calc_check", x => ({ job: { op: "cost", ...x } }), x => calcCost(x.timeS, x.areaM2, x.o), (r, x) => show(r, x.o));
   const render = () => {
