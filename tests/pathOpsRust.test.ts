@@ -1,12 +1,14 @@
-// Path tools: TypeScript (src/editor/dedupe.ts, simplify.ts, perforate.ts, joinExplode.ts, src/joinPaths.ts) and Rust
-// (src-tauri/src/pathops.rs) must give the same result. This test pins the TypeScript answers in
-// tests/fixtures/pathops-cases.json.gz; `cargo test same_path_ops` runs the same jobs in Rust and compares point for point.
+// Path tools (src-tauri/src/pathops.rs): dedupe, simplify, perforate and spots are calculated only in Rust now (the
+// functions in src/editor/dedupe.ts, simplify.ts, perforate.ts ask the WebAssembly); joining and exploding
+// (joinExplode.ts, src/joinPaths.ts) still have a TypeScript copy. The answers were pinned in
+// tests/fixtures/pathops-cases.json.gz while TypeScript did all of them; `cargo test same_path_ops` compares too.
 // After a wanted change: UPDATE_FIXTURES=1 node --test tests/pathOpsRust.test.ts
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { findDuplicates } from "../src/editor/dedupe.ts";
+import { near } from "./rustGen.ts";
 import { simplifyPath } from "../src/editor/simplify.ts";
 import { perforate, spotsOnPath } from "../src/editor/perforate.ts";
 import { joinOpen, explodePath, stretchPoints, type Box } from "../src/editor/joinExplode.ts";
@@ -218,5 +220,5 @@ test("path tools: pinned result for Rust (pathops-cases.json.gz)", () => {
 
   const out = JSON.stringify(cases) + "\n";
   if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(out, { level: 9 }));
-  assert.equal(gunzipSync(readFileSync(file)).toString(), out, "fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change");
+  near(JSON.parse(out), JSON.parse(gunzipSync(readFileSync(file)).toString()), "fixture (after a wanted change: UPDATE_FIXTURES=1 npm test)");
 });

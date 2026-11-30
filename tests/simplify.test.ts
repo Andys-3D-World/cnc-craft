@@ -1,4 +1,5 @@
 // Form vereinfachen – laufen mit `npm test`
+import "./rustGen.ts"; // loads the WebAssembly (these path tools are calculated only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { maxDeviation, simplifyPath } from "../src/editor/simplify.ts";

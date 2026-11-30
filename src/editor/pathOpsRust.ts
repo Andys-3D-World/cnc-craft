@@ -7,6 +7,7 @@
  * Die Zusammenfassungen hier nutzt auch der Test (tests/pathOpsRust.test.ts).
  */
 import { checkImport, importInApp } from "../importers/importRust.ts";
+import { rustNow } from "../wasm/rustNow.ts";
 import type { DedupeItem, DedupeResult } from "./dedupe.ts";
 import type { JoinResult } from "../joinPaths.ts";
 import type { Chain } from "./joinExplode.ts";
@@ -50,4 +51,11 @@ export function chainsOk(x: any, n: number): boolean {
 /** Auftrag wie `pathops::Job` in Rust; `want` = Zusammenfassung des TypeScript-Ergebnisses */
 export function checkPathOp(job: Record<string, unknown> & { op: string }, want: unknown) {
   if (importInApp()) checkImport("path_op_check", { job }, want);
+}
+
+/** Auftrag sofort in Rust (WebAssembly); ohne Antwort ein Fehler – das Fenster rechnet diese Werkzeuge nicht mehr selbst */
+export function pathOpNow<T>(job: Record<string, unknown> & { op: string }): T {
+  const r = rustNow<T>("path_op_check", { job });
+  if (r === null) throw new Error(`path_op_check ${job.op}: Rust (WebAssembly) is not available`);
+  return r;
 }
