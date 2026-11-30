@@ -290,6 +290,7 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
         "long_board" => longboard::run(&parse(a, "job")?),
         "long_board_parts" => longboard::parts(a)?,
         "fusion_tools_check" => fusiontools::run(&parse(a, "job")?),
+        "relief_parts" => relief::parts(a)?,
         "nest_check" => {
             let job: nest::Job = parse(a, "job")?;
             nest::run(&job)

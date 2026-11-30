@@ -590,6 +590,51 @@ pub struct Summary {
     pub low: f64,
 }
 
+/// Einzelschritte für das Fenster (WebAssembly) und die Tests: op "gridFor", "blur", "normalizeTop", "fieldRange",
+/// "fieldToMesh", "detailLoss", "insideMask", "contourDistance". Felder als { nx, ny, w, h, z }
+#[allow(dead_code)] // die App braucht es nicht
+pub fn parts(a: &serde_json::Value) -> Result<serde_json::Value, String> {
+    use serde_json::{json, Value};
+    let num = |k: &str| a.get(k).and_then(|v| v.as_f64()).ok_or_else(|| k.to_string());
+    let uz = |k: &str| a.get(k).and_then(|v| v.as_u64()).map(|v| v as usize).ok_or_else(|| k.to_string());
+    let floats = |k: &str| -> Result<Vec<f32>, String> {
+        a.get(k).and_then(|v| v.as_array()).ok_or_else(|| k.to_string())?.iter().map(|x| Ok(x.as_f64().unwrap_or(f64::NAN) as f32)).collect()
+    };
+    let field = || -> Result<HeightField, String> {
+        let f = a.get("f").ok_or("f")?;
+        let g = |k: &str| f.get(k).and_then(|v| v.as_f64()).ok_or_else(|| k.to_string());
+        let z: Vec<f32> = f.get("z").and_then(|v| v.as_array()).ok_or("z")?.iter().map(|x| x.as_f64().unwrap_or(f64::NAN) as f32).collect();
+        Ok(HeightField { nx: g("nx")? as usize, ny: g("ny")? as usize, w: g("w")?, h: g("h")?, z })
+    };
+    let loops = || -> Result<Vec<Vec<VPt>>, String> { serde_json::from_value(a.get("loops").cloned().unwrap_or(Value::Null)).map_err(|e| e.to_string()) };
+    match a.get("op").and_then(|v| v.as_str()) {
+        Some("gridFor") => {
+            let (nx, ny) = grid_for(num("w")?, num("h")?, num("longSide")?);
+            Ok(json!({ "nx": nx, "ny": ny }))
+        }
+        Some("blur") => {
+            let mut z = floats("a")?;
+            blur(&mut z, uz("nx")?, uz("ny")?, num("sx")?, num("sy")?);
+            Ok(json!(z))
+        }
+        Some("normalizeTop") => {
+            let mut z = floats("z")?;
+            let ok = normalize_top(&mut z);
+            Ok(json!({ "ok": ok, "z": z }))
+        }
+        Some("fieldRange") => Ok(json!(field_range(&field()?))),
+        Some("fieldToMesh") => Ok(json!(field_to_mesh(&field()?))),
+        Some("detailLoss") => Ok(json!(detail_loss(&field()?, num("sizeX")?, num("sizeY")?, num("height")?, num("ballR")?))),
+        Some(op @ ("insideMask" | "contourDistance")) => {
+            let l = loops()?;
+            let refs: Vec<&Vec<VPt>> = l.iter().collect();
+            let (x0, y0, dx, dy, nx, ny) = (num("x0")?, num("y0")?, num("dx")?, num("dy")?, uz("nx")?, uz("ny")?);
+            if op == "insideMask" { Ok(json!(inside_mask(&refs, x0, y0, dx, dy, nx, ny))) } else { Ok(json!(contour_distance(&refs, x0, y0, dx, dy, nx, ny))) }
+        }
+        _ => Err("op".into()),
+    }
+}
+
 pub fn f32_hash(v: &[f32]) -> u64 {
     let mut h: u32 = 0x811c9dc5;
     for x in v {
@@ -729,6 +774,14 @@ mod tests {
         }
     }
 
+    #[test]
+    fn parts_give_the_helpers() {
+        use serde_json::json;
+        assert!(parts(&json!({ "op": "gridFor", "w": 100, "h": 50, "longSide": 101 })).unwrap()["nx"].as_u64().unwrap() > 100);
+        let r = parts(&json!({ "op": "fieldRange", "f": { "nx": 2, "ny": 2, "w": 1, "h": 1, "z": [0, -1.5, 0, 0] } })).unwrap();
+        assert!((r.as_f64().unwrap() - 1.5).abs() < 1e-9);
+        assert!(parts(&json!({ "op": "x" })).is_err());
+    }
     #[test]
     fn same_result_as_typescript() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures");
