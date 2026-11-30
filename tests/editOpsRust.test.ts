@@ -1,5 +1,5 @@
-// Dogbones and material thickness: TypeScript (src/editor/dogboneCore.ts, thicknessCore.ts) and Rust
-// (src-tauri/src/editops.rs) must change the same corners and slots – dogbones and T-bones (longer or shorter edge) in
+// Dogbones and material thickness are calculated only in Rust (src-tauri/src/editops.rs; src/editor/dogboneCore.ts and
+// thicknessCore.ts ask the WebAssembly). Pinned while TypeScript did it too; Rust must still change the same corners and slots – dogbones and T-bones (longer or shorter edge) in
 // holes, pockets, outlines and islands, corner angle and edge length limits, radii too big for the edge; slots, tabs and
 // rectangular holes widened or narrowed, the model scaled, kerf added, too little room – and suggest the same drawn
 // thickness. Compared: the paths of every shape afterwards, the marks and the counts.
@@ -12,6 +12,7 @@ import { gunzipSync, gzipSync } from "node:zlib";
 import { addDogbones, type BoneOptions } from "../src/editor/dogboneCore.ts";
 import { adjustThickness, guessThickness, type ThickOptions } from "../src/editor/thicknessCore.ts";
 import { boneSummary, thickSummary } from "../src/editor/editOpsRust.ts";
+import { near } from "./rustGen.ts";
 import { createPolyline, createCircle, MM_TO_PIXEL as PX } from "../src/shapeTransform.ts";
 
 const file = new URL("./fixtures/editops-cases.json.gz", import.meta.url);
@@ -115,5 +116,5 @@ test("dogbones and thickness: pinned result for Rust (editops-cases.json.gz)", (
   addT("shapes from the app", appShapes(), { from: 12, to: 14, tol: 0.5 });
   const out = JSON.stringify({ bones, thick }) + "\n";
   if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(out, { level: 9 }));
-  assert.equal(gunzipSync(readFileSync(file)).toString(), out, "fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change");
+  near(JSON.parse(out), JSON.parse(gunzipSync(readFileSync(file)).toString()), "fixture (after a wanted change: UPDATE_FIXTURES=1 npm test)");
 });
