@@ -38,7 +38,7 @@ import { selectedShapes, selectionBounds } from "./selection";
 import { setTool, onToolKey, live, updateCursor, pick } from "./tools";
 import { offsetOpenPath, sideOf } from "./offsetOpen";
 import { checkImport, importInApp, readInRust } from "../importers/importRust";
-import { opSummary, tileSummary, filletSummary, patternSummary } from "./shapeOpsRust";
+import { opSummary, opFromSummary, opSumUsable, type OpSum, tileSummary, filletSummary, patternSummary } from "./shapeOpsRust";
 import { joinOpenSummary, path as rustPath, pts as rustPts } from "./pathOpsRust";
 import { checkEditMath, checkedPartGroups } from "./editMathRust";
 import { shapeInfo } from "./shapeRust";
@@ -243,7 +243,7 @@ export const commands: Record<string, () => void> = {
   boolUnion: () => runCombine("union"),
   boolSubtract: () => runCombine("subtract"),
   boolIntersect: () => runCombine("intersect"),
-  splitByLine: () => applyOp(checkedOp("split", selectedShapes(), splitByLines), "ops.splitDone"),
+  splitByLine: async () => applyOp(await checkedOp("split", selectedShapes(), splitByLines), "ops.splitDone"),
   fillet: () => openFilletDialog(),
   imageMask: () => imageMask(),
   imageSplit: () => { imageSplit(); },
@@ -909,18 +909,20 @@ function openNestDialog() {
 // FORMEN KOMBINIEREN / ZERSCHNEIDEN / ECKEN ABRUNDEN (Rechnung in shapeOps.ts)
 // =====================================================================
 
-function runCombine(op: BoolOp) {
+async function runCombine(op: BoolOp) {
   const sel = selectedShapes();
   if (sel.length < 2) { log(t("ops.needTwo")); return; }
-  applyOp(checkedOp(op, sel, shapes => combine(op, shapes)), "ops." + op + "Done");
+  applyOp(await checkedOp(op, sel, shapes => combine(op, shapes)), "ops." + op + "Done");
 }
 
-/** Kombinieren/Zerschneiden/Verbinden rechnen; Rust rechnet dieselbe Auswahl im Hintergrund nach (shapeops.rs) und vergleicht */
-function checkedOp(op: BoolOp | "split" | "weld", sel: any[], run: (shapes: any[]) => OpResult, more: Record<string, unknown> = {}): OpResult {
-  const job = importInApp() ? { op, shapes: forRust(sel), ...structuredClone(more) } : null;
-  const r = run(sel);
-  if (job) checkImport("shape_ops_check", { job }, structuredClone(opSummary(r)));
-  return r;
+/**
+ * Kombinieren/Zerschneiden/Verbinden: in der App rechnet Rust (shapeops.rs, shape_ops_check), sonst das Fenster (run).
+ * Beide geben dieselbe Zusammenfassung, aus der die neuen Formen gebaut werden (opFromSummary in shapeOpsRust.ts).
+ */
+async function checkedOp(op: BoolOp | "split" | "weld", sel: any[], run: (shapes: any[]) => OpResult, more: Record<string, unknown> = {}): Promise<OpResult> {
+  const job = importInApp() ? { op, shapes: forRust(sel), ...structuredClone(more) } : {};
+  const sum = await readInRust<OpSum>("shape_ops_check", { job }, () => opSummary(run(sel)) as OpSum, { usable: r => opSumUsable(r, sel) });
+  return opFromSummary(sum, sel);
 }
 
 /** Auswahl für Rust: Bilder nur mit Kennung, Gruppe und Maßen (die Bilddaten braucht der Zwilling nicht) */
@@ -988,11 +990,11 @@ async function imageSplit() {
 }
 
 /** Verbinden und Anritzen: Ritzlinien kommen in die schwächste Linien-Ebene (Laser) bzw. werden flach graviert (Fräse) */
-function weldScore() {
+async function weldScore() {
   const sel = selectedShapes();
   const mark = getLayers().filter(l => l.mode === "line").sort((a, b) => a.power - b.power)[0];
   const extra = { ...(mark ? { laserLayerId: mark.id } : {}), millingDepth: -0.3 };
-  const r = checkedOp("weld", sel, shapes => weldAndScore(shapes, extra), { scoreExtra: extra });
+  const r = await checkedOp("weld", sel, shapes => weldAndScore(shapes, extra), { scoreExtra: extra });
   if (r.error) { log(t(r.error)); return; }
   applyOp(r, "weld.done");
   log(t("weld.scores", { n: r.scores || 0 }));

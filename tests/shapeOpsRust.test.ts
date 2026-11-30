@@ -14,7 +14,7 @@ import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { combine, splitByLines, weldAndScore, tileShapes, roundCorners, patternFill, type BoolOp, type PatternOptions } from "../src/editor/shapeOps.ts";
-import { opSummary, tileSummary, filletSummary, patternSummary } from "../src/editor/shapeOpsRust.ts";
+import { opSummary, opFromSummary, opSumUsable, type OpSum, tileSummary, filletSummary, patternSummary } from "../src/editor/shapeOpsRust.ts";
 import { updatePolylineBounds } from "../src/shapeTransform.ts";
 
 const file = new URL("./fixtures/shapeops-cases.json.gz", import.meta.url);
@@ -125,4 +125,35 @@ test("shape operations: pinned result for Rust (shapeops-cases.json.gz)", () => 
   const out = JSON.stringify(cases) + "\n";
   if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(out, { level: 9 }));
   assert.equal(gunzipSync(readFileSync(file)).toString(), out, "fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change");
+});
+
+// In the app the new shapes are built from Rust's summary (opFromSummary); built from the TypeScript summary they must be the
+// same shapes the TypeScript made – points, mode, properties, score lines – and the same groups (new group ids).
+test("shape operations: shapes rebuilt from the summary are the ones the TypeScript made", () => {
+  const strip = (x: any) => { const { id: _i, groupId: _g, ...rest } = x; return rest; };
+  const groups = (list: any[]) => { const m = new Map<string, number>(); return list.map(x => x.groupId === undefined ? -1 : (m.has(x.groupId) ? m.get(x.groupId)! : (m.set(x.groupId, m.size), m.size - 1))); };
+  const check = (name: string, sel: any[], r: ReturnType<typeof combine>) => {
+    const sum = JSON.parse(JSON.stringify(opSummary(r))) as OpSum;
+    assert.ok(opSumUsable(sum, sel), name + ": usable");
+    const b = opFromSummary(sum, sel);
+    assert.equal(b.error, r.error, name);
+    assert.deepEqual(b.remove, r.remove, name + ": removed shapes");
+    assert.deepEqual(b.add.map(strip), JSON.parse(JSON.stringify(r.add.map(strip))), name + ": new shapes");
+    assert.deepEqual(groups(b.add), groups(r.add), name + ": groups");
+    assert.equal(b.scores, r.scores, name + ": score lines");
+  };
+  for (const op of ["union", "subtract", "intersect"] as BoolOp[]) {
+    const sel = [rect(0, 0, 200, 200, { groupId: "g1", toolId: "t1" }), rect(50, 50, 100, 100, { groupId: "g1" }), circle(170, 170, 60), rect(300, 0, 40, 40), rect(320, 20, 40, 40)];
+    check(op + " with holes", sel, combine(op, sel));
+    const apart = [rect(0, 0, 10, 10), rect(100, 100, 10, 10)];
+    check(op + " apart", apart, combine(op, apart));
+  }
+  const frame = [rect(0, 0, 100, 100, { groupId: "f", laserLayerId: "L1" }), rect(20, 20, 60, 60, { groupId: "f" }), poly([[-10, 50], [110, 50]], false)];
+  check("split a frame", frame, splitByLines(frame));
+  const lone = [rect(0, 0, 10, 10)];
+  check("split nothing", lone, splitByLines(lone));
+  const stack = [rect(0, 0, 100, 60, { millingDepth: -3 }), rect(50, 30, 100, 60), circle(60, 40, 30)];
+  check("weld three", stack, weldAndScore(stack, { laserLayerId: "S", millingDepth: -0.3 }));
+  // an answer that names a shape outside the selection is not used
+  assert.equal(opSumUsable({ remove: ["nope"], add: [] }, stack), false);
 });

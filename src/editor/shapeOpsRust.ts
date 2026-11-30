@@ -4,10 +4,11 @@
  * Was combine/splitByLines/weldAndScore/tileShapes (shapeOps.ts) erzeugt, ohne die zufälligen Kennungen der neuen Formen:
  * entfernte Formen, neue Konturen (Punkte, außen/innen, offen/geschlossen, gruppiert, Ritzlinie, übernommene Eigenschaften),
  * bei Kacheln je Kachel die unveränderten Kopien (Kennung der Vorlage, neu gruppiert?) und die zugeschnittenen Teile.
- * Benutzt vom Test (tests/shapeOpsRust.test.ts) und beim Übernehmen (commands.ts), wo Rust dieselbe Auswahl nachrechnet.
+ * Benutzt vom Test (tests/shapeOpsRust.test.ts) und beim Übernehmen (commands.ts): in der App rechnet Rust (shape_ops_check)
+ * und aus seiner Zusammenfassung werden die neuen Formen gebaut (opFromSummary); ohne Rust baut sie opSummary des TypeScript.
  */
 import type { OpResult, Tile } from "./shapeOps.ts";
-import { shapeToPaths } from "../shapeTransform.ts";
+import { createPolyline, shapeToPaths } from "../shapeTransform.ts";
 
 const KEEP = ["toolId", "laserLayerId", "plasmaCutId", "millingDepth", "source"];
 
@@ -21,6 +22,38 @@ function shapeSummary(s: any): unknown {
 export function opSummary(r: OpResult): unknown {
   if (r.error) return { error: r.error, remove: [], add: [] };
   return { remove: r.remove.map(s => s.id), add: r.add.map(shapeSummary), ...(r.scores !== undefined ? { scores: r.scores } : {}) };
+}
+
+/** Zusammenfassung wie opSummary (oder Rusts Antwort darauf) */
+export interface OpSum {
+  remove: string[]; error?: string; scores?: number;
+  add: { pts: [number, number][]; mode: string; closed: boolean; grouped: boolean; isScore: boolean; keep: Record<string, unknown> }[];
+}
+
+/** passt die Antwort zur Auswahl (jede entfernte Kennung ausgewählt, keine Zahl fehlt)? */
+export function opSumUsable(s: OpSum, sel: any[]): boolean {
+  if (!s || !Array.isArray(s.remove) || !Array.isArray(s.add)) return false;
+  const ids = new Set(sel.map(x => x.id));
+  return s.remove.every(id => ids.has(id)) && s.add.every(a => Array.isArray(a.pts) && a.pts.every(p => Number.isFinite(p[0]) && Number.isFinite(p[1])));
+}
+
+/**
+ * Die neuen Formen aus der Zusammenfassung bauen – wie toShapes/weldAndScore (shapeOps.ts): eine Fläche mit Löchern ist eine
+ * Gruppe (Außenkontur zuerst, dann ihre Löcher), Ritzlinien sind offen und ohne Gruppe. Gruppen-Kennungen sind neu.
+ */
+export function opFromSummary(s: OpSum, sel: any[]): OpResult {
+  if (s.error) return { remove: [], add: [], error: s.error };
+  const byId = new Map(sel.map(x => [x.id, x]));
+  let gid: string | undefined;
+  const add = s.add.map(a => {
+    if (!a.grouped) gid = undefined;
+    else if (!gid || a.mode === "outside") gid = "grp-" + Math.random().toString(36).slice(2, 10);
+    const extra: Record<string, unknown> = { ...a.keep };
+    if (a.isScore) extra.isScore = true;
+    if (gid) extra.groupId = gid;
+    return createPolyline(a.pts.map(([x, y]) => ({ x, y })), a.closed, a.mode, extra);
+  });
+  return { remove: s.remove.map(id => byId.get(id)), add, ...(s.scores !== undefined ? { scores: s.scores } : {}) };
 }
 
 /** sel: die Auswahl, aus der tileShapes gerechnet hat (Kopien tragen deren Kennung) */
