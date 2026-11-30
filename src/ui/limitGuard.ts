@@ -9,9 +9,9 @@ import { t } from "../i18n/i18n";
 import { machine, sendAndWait } from "../machine";
 import { rotary } from "../rotary";
 import { isLathe, isPlasma } from "../machineMode";
-import { checkLimits, scanJobExtents, LimitOver } from "../softLimits";
+import { checkLimits, scanJobExtents, LimitOver, type JobExtents, type LimitResult } from "../softLimits";
 import { askChoice } from "./unsavedDialog";
-import { checkImport, importInApp } from "../importers/importRust";
+import { importInApp, readInRust } from "../importers/importRust";
 
 let asking = false;
 
@@ -29,12 +29,12 @@ export function limitReport(lines: string[]): string[] {
   return res.over.length ? [t("sheet.limitOver", { list: res.over.map(overText).join(", ") })] : [];
 }
 
-function evaluate(lines: string[]) {
+/** Eingaben für die Prüfung (Lage, Einstellungen der Steuerung) – ohne die Rechnung */
+function inputs() {
   const num = (k: string) => parseFloat(machine.settings.get(k) ?? "");
   const { mpos, wpos } = machine.status;
   const wco = [mpos[0] - wpos[0], mpos[1] - wpos[1], mpos[2] - wpos[2]];
   const start = { wpos, wco, activeWcs: machine.wcs };
-  const ext = scanJobExtents(lines, start);
   // Referenziert? $22 aus: Zählerstand ohne Bezug. Nach Alarm/$X auch nicht. Sonst ($22 an, kein Alarm seit Verbinden): ja.
   const homed = ((num("$22") | 0) & 1) === 1 && machine.homeState !== "lost";
   const skip = rotary.on && rotary.axis !== "a" && !isPlasma() && !isLathe() ? [rotary.along === "y" ? 0 : 1] : [];
@@ -44,8 +44,28 @@ function evaluate(lines: string[]) {
     pulloff: num("$27"),
     homed, mpos, wpos, skip
   };
-  const res = checkLimits(ext, env);
-  return { ext, res, start, env };
+  return { start, env };
+}
+
+/** im Fenster rechnen (Einrichteblatt, und wenn Rust fehlt) */
+function evaluate(lines: string[]) {
+  const { start, env } = inputs();
+  const ext = scanJobExtents(lines, start);
+  return { ext, res: checkLimits(ext, env) };
+}
+
+/**
+ * Beim Start: in der App rechnet Rust (softlimits.rs, soft_limits) – nur ein vollständiges Ergebnis gilt, sonst rechnet das
+ * Fenster. Sehr lange Jobs rechnet das Fenster (der ganze Text müsste über die Brücke, gerade wenn der Job startet).
+ */
+async function evaluateForStart(lines: string[]): Promise<{ ext: JobExtents; res: LimitResult }> {
+  if (!importInApp() || lines.length > 200_000) return evaluate(lines);
+  const { start, env } = inputs();
+  const list = (v: unknown) => Array.isArray(v) && v.every(x => typeof x === "string");
+  return readInRust<{ ext: JobExtents; res: LimitResult }>("soft_limits", { text: lines.join("\n"), start, env }, () => evaluate(lines), {
+    usable: x => !!x?.res && !!x.ext && Array.isArray(x.res.over) && x.res.over.every(o => typeof o?.axis === "string" && Number.isFinite(o.by))
+      && Array.isArray(x.res.zLaterOver) && list(x.res.unknownAxes) && list(x.res.noSettings) && typeof x.res.notHomed === "boolean" && list(x.ext.notes)
+  });
 }
 
 export async function limitsAllowStart(lines: string[], log: (s: string) => void): Promise<boolean> {
@@ -54,10 +74,7 @@ export async function limitsAllowStart(lines: string[], log: (s: string) => void
   if (!machine.settings.has("$130") && machine.status.state === "Idle") {
     try { await sendAndWait("$$", 5000, true); } catch { /* unten: Warnung „Einstellungen fehlen“ */ }
   }
-  const { ext, res, start, env } = evaluate(lines);
-  // the same in Rust (softlimits.rs), in the background; what is decided here stays the TypeScript result.
-  // Very long jobs are left out: handing them over would cost time just when the job starts.
-  if (importInApp() && lines.length <= 200_000) checkImport("soft_limits", { text: lines.join("\n"), start, env }, { ext, res });
+  const { ext, res } = await evaluateForStart(lines);
 
   if (res.notHomed) log(`⚠ ${t("lim.notHomed")}`);
   if (res.noSettings.length) log(`⚠ ${t("lim.noSettings", { axes: res.noSettings.join(", ") })}`);

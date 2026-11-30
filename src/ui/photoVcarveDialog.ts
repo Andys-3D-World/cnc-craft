@@ -239,7 +239,7 @@ export async function openPhotoVcarve(name: string, bytes: Uint8Array, log: (s: 
     const got = await ready();
     if (!got) return;
     keep();
-    const text = postedText(withPost(() => photoGcode(got.r, got.o.p, tool())), log);
+    const text = await postedText(withPost(() => photoGcode(got.r, got.o.p, tool())), log);
     if (text === null) return;
     try {
       const filePath = await save({ title: t("rp.saveGcode"), defaultPath: postFileName(name.replace(/\.[^.]+$/, "") + "-v.gcode"), filters: [{ name: t("stream.dlgFilter"), extensions: postExtensions() }] });

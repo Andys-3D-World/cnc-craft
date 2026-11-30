@@ -4,12 +4,12 @@
  */
 import { t, tMm, ascii } from "../i18n/i18n";
 import { isMill } from "../machineMode";
-import { lintGcode } from "../gcodeLint";
+import { lintInRust } from "../gcodeLintRust";
 import { postCtx } from "./postContext";
 import { activePost, type ActivePost } from "./postSetting";
 import { postProcess } from "./postProcess";
 import { samePath } from "./pathCompare";
-import { checkImport, importInApp } from "../importers/importRust";
+import { importInApp, readInRust } from "../importers/importRust";
 
 export const currentPost = (): ActivePost => activePost(isMill());
 
@@ -35,9 +35,10 @@ export function postExtensions(): string[] {
 
 /**
  * The text to save for the chosen post, or null when it must not be saved (the reason is logged).
- * `neutral` has to come from a generator run inside withPost().
+ * `neutral` has to come from a generator run inside withPost(). In the app Rust translates and reads the file back
+ * (postproc.rs + pathcheck.rs, post_process) and checks it (gcodelint.rs); without Rust the window does.
  */
-export function postedText(neutral: string, log: (s: string) => void): string | null {
+export async function postedText(neutral: string, log: (s: string) => void): Promise<string | null> {
   const p = currentPost();
   if (p.plain) return neutral;
   const unit = p.inch ? "inch" : "mm";
@@ -48,21 +49,22 @@ export function postedText(neutral: string, log: (s: string) => void): string | 
   for (const k of p.def.fileNotes) info.push(note(k));
 
   const opts = { inch: p.inch, toolTable: p.toolTable, info, inchNote: note("post.gc.unitInch") };
-  const r = postProcess(neutral, p.def, opts);
-  // the same in Rust (postproc.rs + pathcheck.rs), in the background; the file stays the TypeScript one
-  const rust = (ts: unknown) => { if (importInApp()) checkImport("post_process", { neutral, def: p.def, o: opts }, ts); };
+  type Ans = ReturnType<typeof postProcess> & { check?: ReturnType<typeof samePath> };
+  const ts = (): Ans => { const x = postProcess(neutral, p.def, opts); return x.error ? x : { ...x, check: samePath(neutral, x.gcode, p.inch) }; };
+  const r = importInApp() ? await readInRust<Ans>("post_process", { neutral, def: p.def, o: opts }, ts, {
+    usable: x => !!x && (x.error ? typeof x.error.code === "string"
+      : typeof x.gcode === "string" && !!x.check && typeof x.check.ok === "boolean" && Number.isFinite(x.check.maxDev ?? 0))
+  }) : ts();
   if (r.error) {
-    rust(r);
     log(`${t("log.error")} ${t("post.err." + r.error.code, { name: p.def.name, line: r.error.line, text: r.error.text })}`);
     return null;
   }
-  const chk = samePath(neutral, r.gcode, p.inch);
-  rust({ ...r, check: chk });
+  const chk = r.check!;
   if (!chk.ok) {
     log(`${t("log.error")} ${t("post.verifyFail", { name: p.def.name, why: chk.why, line: chk.line, file: t(chk.inPosted ? "post.inPosted" : "post.inNeutral") })}`);
     return null;
   }
-  const issues = lintGcode(r.gcode, { kind: "mill" });
+  const issues = await lintInRust(r.gcode, { kind: "mill" });
   if (issues.length) log(t("job.lintWarn", { n: issues.length, line: issues[0].line, text: issues[0].text, rule: issues[0].rule }));
   // tMm: the difference stays in mm, whatever unit the screen shows
   log(tMm("post.done", { name: p.def.name, unit, dev: chk.maxDev.toFixed(4) }));

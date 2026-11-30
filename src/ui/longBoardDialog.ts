@@ -195,7 +195,7 @@ export async function openLongBoard(log: (s: string) => void) {
       const sv = document.createElement("button"); sv.type = "button"; sv.className = "btn-secondary btn-compact"; sv.textContent = "💾"; sv.setAttribute("aria-label", t("c3d.save")); sv.title = t("c3d.save"); sv.disabled = !ok;
       sv.onclick = async () => {
         if (!okAll) return;
-        const text = postedText(withPost(make), log);
+        const text = await postedText(withPost(make), log);
         if (text === null) return;
         try { const p = await save({ title: t("rp.saveGcode"), defaultPath: postFileName(file), filters: [{ name: t("stream.dlgFilter"), extensions: postExtensions() }] }); if (p) { await writeFile(p, new TextEncoder().encode(text)); log(t("gcw.saved", { p })); } }
         catch (err) { log(t("gcw.saveError", { e: String(err) })); }

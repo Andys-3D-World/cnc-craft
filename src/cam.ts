@@ -1751,7 +1751,7 @@ export async function exportGcodeToFile(shapes: any, appendToConsole: (t: string
   if (!neutral) { appendToConsole(made.none); return; }
   made.warnings.forEach(w => appendToConsole(`${t("log.warning")} ${w}`));
   made.notes.forEach(n => appendToConsole(n));
-  const gcode = postedText(neutral, appendToConsole);
+  const gcode = await postedText(neutral, appendToConsole);
   if (gcode === null) return;
   fileName = postFileName(fileName);
 

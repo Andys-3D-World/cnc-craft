@@ -3,7 +3,7 @@ import { t } from "../i18n/i18n";
 import { machine, MACHINE_EVENT } from "../machine";
 import { getTools, toolLabel } from "../toolLibrary";
 import { slotForTool, slotOf, toolNumbersIn } from "../magazine";
-import { checkImport, importInApp } from "../importers/importRust";
+import { importInApp, readInRust } from "../importers/importRust";
 import { magazine, rackOn, setInSpindle } from "../magazineStore";
 import { atcBlocked, atcManual } from "../toolChange";
 import { askChoice } from "./unsavedDialog";
@@ -39,13 +39,16 @@ export function spindleKnown() { sure = `${machine.port}|${magazine().inSpindle}
 
 export async function magazineAllowsStart(lines: string[], firstTool: string, resume: boolean, log: (s: string) => void): Promise<boolean> {
   if (!rackOn() || machine.protocol !== "grbl") return true;
-  const m = magazine(), nums = toolNumbersIn(lines), tools = getTools();
-  const first = !resume && firstTool ? slotForTool(m, firstTool) : null;
-  // the same in Rust (magazine.rs), in the background (not for very long programs); the decision stays here
-  if (importInApp() && lines.length <= 200_000) {
-    const ids = tools.map(x => x.id), find = !resume && firstTool ? firstTool : "";
-    checkImport("magazine_start", { m, text: lines.join("\n"), first: find, ids }, { nums, first: first?.n ?? null, slots: nums.map(n => slotForTool(m, ids[n - 1] || "")?.n ?? null) });
-  }
+  const m = magazine(), tools = getTools();
+  // in the app Rust reads the tool numbers and finds the slot of the first tool (magazine.rs, magazine_start); without Rust
+  // and for very long programs the window does it
+  const ids = tools.map(x => x.id), find = !resume && firstTool ? firstTool : "";
+  const ts = () => ({ nums: toolNumbersIn(lines), first: find ? slotForTool(m, find)?.n ?? null : null });
+  const r = importInApp() && lines.length <= 200_000
+    ? await readInRust<{ nums: number[]; first: number | null }>("magazine_start", { m, text: lines.join("\n"), first: find, ids }, ts,
+      { usable: x => Array.isArray(x?.nums) && x.nums.every(n => Number.isInteger(n) && n >= 0) && (x.first === null || Number.isInteger(x.first)) })
+    : ts();
+  const nums = r.nums, first = r.first === null ? null : { n: r.first };
   if (!nums.length && (!first || first.n === m.inSpindle)) return true;
   const hand = async (text: string) => (await askChoice(t("mag.title"), text, [
     { key: "no", label: t("dlg.cancel"), cancel: true, primary: true }, { key: "hand", label: t("mag.byHand") }

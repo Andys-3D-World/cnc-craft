@@ -552,7 +552,7 @@ export function openCam3D(name: string, pos: Float32Array, log: (s: string) => v
   $("c3d-save").onclick = async () => {
     if (!gcode) return;
     // Post-Prozessor: nur die Datei. GRBL in mm speichert genau den gezeigten G-Code
-    const text = postedText(regen ? withPost(regen) : gcode, log);
+    const text = await postedText(regen ? withPost(regen) : gcode, log);
     if (text === null) return;
     try {
       const filePath = await save({

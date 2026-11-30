@@ -340,7 +340,7 @@ export function openMoulding(log: (s: string) => void) {
   d.$<HTMLButtonElement>("md-save").onclick = async () => {
     const got = await ready();
     if (!got) return;
-    const text = postedText(withPost(() => gcodeOf(got.r, got.o)), log);
+    const text = await postedText(withPost(() => gcodeOf(got.r, got.o)), log);
     if (text === null) return;
     try {
       const p = await save({ title: t("rp.saveGcode"), defaultPath: postFileName("moulding.gcode"), filters: [{ name: t("stream.dlgFilter"), extensions: postExtensions() }] });
