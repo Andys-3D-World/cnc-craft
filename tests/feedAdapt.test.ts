@@ -1,4 +1,5 @@
 // Tests für „Vorschub in Kurven anpassen“ – laufen mit `npm test` (node --test)
+import "./rustGen.ts"; // loads the WebAssembly (feed adaption runs only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { adaptFeed } from "../src/feedAdapt.ts";

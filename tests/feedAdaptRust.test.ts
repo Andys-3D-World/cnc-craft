@@ -3,6 +3,7 @@
 // TypeScript gives (fixtures/feedadapt-expected.json); `cargo test feedadapt` compares the Rust result with it,
 // line by line and exactly: this is text that goes to the machine.
 // After a wanted change:  UPDATE_FIXTURES=1 npm test   then   cd src-tauri && cargo test feedadapt
+import "./rustGen.ts"; // loads the WebAssembly (feed adaption runs only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
