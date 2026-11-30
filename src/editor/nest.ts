@@ -7,7 +7,8 @@
  *
  * So geht es: Jedes Teil wird auf ein Raster gezeichnet, dabei um den halben Abstand „dicker“ gemacht.
  * Zwei dicke Teile, die sich nicht überlappen, haben also mindestens den ganzen Abstand.
- * Dann wird jedes Teil (größtes zuerst) an die unterste, dann linkeste freie Stelle gesetzt.
+ * Die Platzsuche rechnet Rust (src-tauri/src/nest.rs): jedes Teil (größtes zuerst) an die unterste, dann linkeste
+ * freie Stelle. Das Fenster zeichnet nur die Raster (Canvas) und legt die Teile danach hin (nestApply).
  * Formen, die nicht verschachtelt werden, bleiben liegen und sind Hindernisse.
  */
 import { app, bedSizeMm } from "./editorState";
@@ -15,8 +16,8 @@ import { getStock, hasUsedArea, stockFreeAt, stockClearance } from "../stock";
 import {
   MM_TO_PIXEL, Bounds, Pt, groupBounds, translateShape, rotateShape, shapeToPaths, shapeBounds, pointInPath, pathArea
 } from "../shapeTransform";
-import { importInApp } from "../importers/importRust";
-import { checkNest, nestInRust, type NestAnswer, type NestRecord } from "./nestRust";
+import { rustNowIfKnown } from "../wasm/rustNow";
+import { nestInRust, nestJob, type NestAnswer, type NestRecord } from "./nestRust";
 
 export interface NestOptions {
   gapMm: number;       // Abstand zwischen den Teilen
@@ -45,7 +46,7 @@ export interface NestResult { placed: number; failed: number; total: number; fai
 /** Diese Formen lassen sich ohne Verlust drehen (Bilder z. B. nicht) */
 const ROTATABLE = new Set(["polyline", "circle", "arc", "line", "rect"]);
 
-/** hint: letzte Fundstelle beim Suchen – gleiche Teile (Kopien) teilen sich das, das spart viel Zeit */
+/** hint: Kennung der Maske – gleiche Teile (Kopien) teilen sich eine Maske und in Rust die letzte Fundstelle */
 interface Mask {
   cols: number; rows: number; runs: [number, number][][]; ox: number; oy: number; cells: number;
   hint: { x: number; y: number; none: boolean };
@@ -217,89 +218,6 @@ function minBoxAngle(paths: Paths): number {
   return bestA;
 }
 
-/** Maske um r Zellen dicker machen (quadratisch, getrennt nach Zeilen und Spalten) */
-function dilate(m: Uint8Array, cols: number, rows: number, r: number): Uint8Array {
-  const tmp = new Uint8Array(m.length), out = new Uint8Array(m.length);
-  for (let y = 0; y < rows; y++) {
-    let last = -Infinity;
-    for (let x = 0; x < cols; x++) { if (m[y * cols + x]) last = x; if (x - last <= r) tmp[y * cols + x] = 1; }
-    last = Infinity;
-    for (let x = cols - 1; x >= 0; x--) { if (m[y * cols + x]) last = x; if (last - x <= r) tmp[y * cols + x] = 1; }
-  }
-  for (let x = 0; x < cols; x++) {
-    let last = -Infinity;
-    for (let y = 0; y < rows; y++) { if (tmp[y * cols + x]) last = y; if (y - last <= r) out[y * cols + x] = 1; }
-    last = Infinity;
-    for (let y = rows - 1; y >= 0; y--) { if (tmp[y * cols + x]) last = y; if (last - y <= r) out[y * cols + x] = 1; }
-  }
-  return out;
-}
-
-/** Belegtes Bett: je Zeile Summen (schnelle Prüfung) und „letzte belegte Zelle“ (schnell weiterspringen) */
-class Bed {
-  occ: Uint8Array; pre: Int32Array[] = []; last: Int32Array[] = [];
-  constructor(public cols: number, public rows: number) {
-    this.occ = new Uint8Array(cols * rows);
-    for (let r = 0; r < rows; r++) { this.pre.push(new Int32Array(cols + 1)); this.last.push(new Int32Array(cols).fill(-1)); }
-  }
-  rebuildAll() { for (let r = 0; r < this.rows; r++) this.rebuild(r); }
-  private rebuild(r: number) {
-    const pre = this.pre[r], last = this.last[r], base = r * this.cols;
-    let lastOn = -1;
-    for (let c = 0; c < this.cols; c++) {
-      const on = this.occ[base + c];
-      pre[c + 1] = pre[c] + on;
-      if (on) lastOn = c;
-      last[c] = lastOn;
-    }
-  }
-  /** Maske an Rasterstelle (x,y) eintragen; was außerhalb liegt, wird abgeschnitten */
-  mark(m: Mask, x: number, y: number) {
-    for (let r = 0; r < m.rows; r++) {
-      const row = y + r;
-      if (row < 0 || row >= this.rows || !m.runs[r].length) continue;
-      for (const [a, b] of m.runs[r]) {
-        for (let c = Math.max(0, x + a); c <= Math.min(this.cols - 1, x + b); c++) this.occ[row * this.cols + c] = 1;
-      }
-      this.rebuild(row);
-    }
-  }
-  /** Stößt die Maske an (x,y) an etwas Belegtes? */
-  hits(m: Mask, x: number, y: number): boolean {
-    for (let r = 0; r < m.rows; r++) {
-      const row = y + r;
-      if (row < 0 || row >= this.rows) { if (m.runs[r].length) return true; continue; }
-      for (const [a, b] of m.runs[r]) {
-        if (x + a < 0 || x + b >= this.cols) return true;
-        if (this.pre[row][x + b + 1] - this.pre[row][x + a] > 0) return true;
-      }
-    }
-    return false;
-  }
-  /** Unterste, dann linkeste freie Stelle im Bereich lo … hi */
-  find(m: Mask, lo: number, hiX: number, hiY: number): { x: number; y: number } | null {
-    // Das Bett wird nur voller: vor der letzten Fundstelle derselben Maske kann nichts mehr frei sein
-    const h = m.hint;
-    if (h.none) return null;
-    for (let y = Math.max(lo, h.y); y + m.rows <= hiY; y++) {
-      let x = y === h.y ? Math.max(lo, h.x) : lo;
-      while (x + m.cols <= hiX) {
-        let jump = -1;
-        for (let r = 0; r < m.rows && jump < 0; r++) {
-          const pre = this.pre[y + r], last = this.last[y + r];
-          for (const [a, b] of m.runs[r]) {
-            if (pre[x + b + 1] - pre[x + a] > 0) { jump = last[x + b] - a + 1; break; }
-          }
-        }
-        if (jump < 0) { h.x = x; h.y = y; return { x, y }; }
-        x = jump;
-      }
-    }
-    h.none = true;
-    return null;
-  }
-}
-
 /** belegte Zellen als Läufe [Anfang, Länge] über das ganze Raster (für den Vergleich mit Rust) */
 function runsOf(m: Uint8Array): [number, number][] {
   const out: [number, number][] = [];
@@ -323,41 +241,53 @@ function runsOf(m: Uint8Array): [number, number][] {
  * sonst würde ein Loch aus Kopie 5 dem Teil aus Kopie 1 zugeordnet.
  */
 export function nestShapes(opts: NestOptions, only?: any[], sets?: any[][], onRecord?: (r: NestRecord) => void): NestResult {
-  const c = nestPrepare(opts, only, sets, !!onRecord);
-  return c ? nestSearch(c, onRecord) : { placed: 0, failed: 0, total: 0, failedIds: [] };
+  const c = nestPrepare(opts, only, sets);
+  if (!c) return { placed: 0, failed: 0, total: 0, failedIds: [] };
+  const res = nestNow(c);
+  onRecord?.({ ...c.rec, result: res });
+  return nestApply(c, res);
 }
 
 /**
- * Wie nestShapes, aber in der App sucht Rust die Plätze (nest.rs, nest_check) auf denselben Rastern, die das Fenster
- * gezeichnet hat, und das Fenster legt die Teile danach hin (nestApply). Ohne Rust, bei sehr großen Aufgaben oder wenn
- * Rust scheitert, sucht das Fenster selbst.
+ * Wie nestShapes, aber in der App sucht Rust die Plätze über die Brücke (nest.rs, nest_check) – das Fenster wartet nicht.
+ * Bei sehr großen Aufgaben oder wenn das scheitert, rechnet dieselbe Rust-Suche in der WebAssembly-Datei.
  */
 export async function nestShapesAsync(opts: NestOptions, only?: any[], sets?: any[][]): Promise<NestResult> {
-  const c = nestPrepare(opts, only, sets, false);
+  const c = nestPrepare(opts, only, sets);
   if (!c) return { placed: 0, failed: 0, total: 0, failedIds: [] };
-  const res = c.rec ? await nestInRust(c.rec) : null;
-  const ok = res && Array.isArray(res.placed) && res.placed.length === c.prepared.length && res.placed.every(q => Number.isInteger(q.unit) && c.prepared[q.unit]
+  const res = await nestInRust(c.rec);
+  return nestApply(c, answerFits(c, res) ? res : nestNow(c));
+}
+
+/** Passt Rusts Antwort zu den Teilen? (jedes Teil genau einmal, Zahlen endlich) */
+function answerFits(c: Prep, res: NestAnswer | null): res is NestAnswer {
+  return !!res && Array.isArray(res.placed) && res.placed.length === c.prepared.length && res.placed.every(q => Number.isInteger(q.unit) && c.prepared[q.unit]
     && (!q.placed || [q.a, q.dx, q.dy].every(Number.isFinite))) && new Set(res.placed.map(q => q.unit)).size === c.prepared.length;
-  return ok ? nestApply(c, res) : nestSearch(c);
+}
+
+/** Platzsuche sofort in Rust (WebAssembly); ohne Antwort ein Fehler – das Fenster hat keine eigene Suche mehr */
+function nestNow(c: Prep): NestAnswer {
+  const res = rustNowIfKnown<NestAnswer>("nest_check", { job: nestJob(c.rec) });
+  if (!answerFits(c, res)) throw new Error("nest_check: no answer from Rust");
+  return res;
 }
 
 /** für den Test: Raster wie immer, die Plätze aus einer gegebenen Antwort (wie sie Rust schickt) */
 export function nestWithAnswer(opts: NestOptions, only: any[] | undefined, sets: any[][] | undefined, ans: NestAnswer): NestResult {
-  const c = nestPrepare(opts, only, sets, false);
+  const c = nestPrepare(opts, only, sets);
   return c ? nestApply(c, ans) : { placed: 0, failed: 0, total: 0, failedIds: [] };
 }
 
 type Prep = NonNullable<ReturnType<typeof nestPrepare>>;
 
 /** Teile bilden, Raster zeichnen (Hindernisse, Platte, eigene Kontur, Masken je Drehung) – noch nichts verschoben */
-function nestPrepare(opts: NestOptions, only: any[] | undefined, sets: any[][] | undefined, wantRec: boolean) {
-  const onRecord = wantRec;
+function nestPrepare(opts: NestOptions, only: any[] | undefined, sets: any[][] | undefined) {
   const st = app();
   const selIds = new Set<string>(st.selectedShapeIds);
   const list = only || (selIds.size ? st.shapes.filter((s: any) => selIds.has(s.id)) : st.shapes);
   const units = sets ? sets.flatMap(buildUnits) : buildUnits(list);
-  // für den Vergleich mit Rust: die Formen, aus denen die Teile entstehen (ohne Bilddaten)
-  const setsIn = onRecord || importInApp() ? (sets ?? [list]).map(l => l.map((s: any) => { const { img, ...rest } = s; return JSON.parse(JSON.stringify(rest)); })) : [];
+  // für Rust: die Formen, aus denen die Teile entstehen (ohne Bilddaten) – Rust bildet die Teile zur Kontrolle noch einmal
+  const setsIn = (sets ?? [list]).map(l => l.map((s: any) => { const { img, ...rest } = s; return JSON.parse(JSON.stringify(rest)); }));
   if (!units.length) return null;
 
   const bed = bedSizeMm();
@@ -381,31 +311,25 @@ function nestPrepare(opts: NestOptions, only: any[] | undefined, sets: any[][] |
     const a = tp({ x: b.minX, y: b.minY }), c = tp({ x: b.maxX, y: b.maxY });
     return { minX: Math.min(a.x, c.x), minY: Math.min(a.y, c.y), maxX: Math.max(a.x, c.x), maxY: Math.max(a.y, c.y) };
   });
-  /** Verschiebung im gedachten Bett → echte Verschiebung */
-  const back = (dx: number, dy: number) => {
-    const [x, y] = tr ? [dy, dx] : [dx, dy];
-    return { x: mx ? -x : x, y: my ? -y : y };
-  };
 
   // Raster: höchstens ca. 600 Zellen je Seite, aber nicht feiner als 0,25 mm
   const cell = Math.max(0.25, Math.max(bed.w, bed.h) / 600) * MM_TO_PIXEL;
   // + 0,05 mm je Seite: Rundung im Raster, damit der Abstand nie kleiner als eingestellt wird
   const half = (Math.max(0, opts.gapMm) / 2 + 0.05) * MM_TO_PIXEL;
   const VW = tr ? BH : BW, VH = tr ? BW : BH;
-  const grid = new Bed(Math.floor(VW / cell), Math.floor(VH / cell));
-  const obst = new Bed(grid.cols, grid.rows); // nur die Hindernisse – fürs mittige Schieben
+  const grid = { cols: Math.floor(VW / cell), rows: Math.floor(VH / cell) };
   // Die Maske ist schon um den halben Abstand dicker → Rand entsprechend kleiner
   const lo = Math.max(0, Math.ceil((Math.max(0, opts.marginMm) * MM_TO_PIXEL - half) / cell));
   const hiX = grid.cols - lo, hiY = grid.rows - lo;
-  // Vergleich mit Rust (nestRust.ts): was die Platzsuche bekommt und was sie findet. Das Raster zeichnet nur das Fenster
-  const rec: NestRecord | null = onRecord || importInApp() ? {
+  // Auftrag für Rust (nestRust.ts): was die Platzsuche bekommt. Das Raster zeichnet nur das Fenster (Canvas)
+  const rec: NestRecord = {
     sets: setsIn, cols: grid.cols, rows: grid.rows, lo, hiX, hiY, cell, tr, mx, my, cx: tr ? centerY : centerX, cy: tr ? centerX : centerY,
     masks: [], obstacles: [], stock: null, outline: null, units: []
-  } : null;
+  };
   const maskIds = new Map<object, number>();
   const maskId = (m: Mask) => {
     let id = maskIds.get(m.hint);
-    if (id === undefined) { id = maskIds.size; maskIds.set(m.hint, id); rec!.masks.push({ cols: m.cols, rows: m.rows, runs: m.runs, cells: m.cells }); }
+    if (id === undefined) { id = maskIds.size; maskIds.set(m.hint, id); rec.masks.push({ cols: m.cols, rows: m.rows, runs: m.runs, cells: m.cells }); }
     return id;
   };
 
@@ -416,46 +340,39 @@ function nestPrepare(opts: NestOptions, only: any[] | undefined, sets: any[][] |
     const g = unitGeometry([s]);
     const m = rasterize(tPaths(g.paths), tBoxes(g.boxes), cell, half, opts.holes);
     if (!m) continue;
-    // liegt nicht genau auf dem Raster → auf beiden Nachbarzellen eintragen (lieber etwas zu viel Abstand)
+    // liegt nicht genau auf dem Raster → Rust trägt es auf beiden Nachbarzellen ein (lieber etwas zu viel Abstand)
     const gx = Math.floor(m.ox / cell), gy = Math.floor(m.oy / cell);
-    for (const [ax, ay] of [[0, 0], [1, 0], [0, 1], [1, 1]]) { grid.mark(m, gx + ax, gy + ay); obst.mark(m, gx + ax, gy + ay); }
-    rec?.obstacles.push({ mask: maskId(m), x: gx, y: gy });
+    rec.obstacles.push({ mask: maskId(m), x: gx, y: gy });
   }
 
   // Material-Platte: verbrauchte Fläche (Jobs, Kamera-Erkennung) und alles außerhalb der Platte meiden
   const stock = getStock();
   const bedMm = bedSizeMm();
   if (hasUsedArea() || stock.x || stock.y || stock.w < bedMm.w - 0.01 || stock.h < bedMm.h - 0.01) {
-    let used: Uint8Array = new Uint8Array(grid.cols * grid.rows);
+    const used = new Uint8Array(grid.cols * grid.rows);
     for (let r = 0; r < grid.rows; r++) for (let c = 0; c < grid.cols; c++) {
       const vx = (c + 0.5) * cell, vy = (r + 0.5) * cell;
       const [px, py] = tr ? [vy, vx] : [vx, vy];
       const x = (mx ? BW - px : px) / MM_TO_PIXEL, y = (my ? BH - py : py) / MM_TO_PIXEL;
       if (!stockFreeAt(x, y, stock)) used[r * grid.cols + c] = 1;
     }
-    // Abstand wie bei der Material-Platte einhalten (die Teile sind schon um den halben Abstand dicker)
+    // Abstand wie bei der Material-Platte einhalten (die Teile sind schon um den halben Abstand dicker; Rust macht dicker)
     const clear = stockClearance(units.flatMap(u => u.members)); // Werkzeug + Sicherheitsabstand
     const grow = Math.ceil((clear * MM_TO_PIXEL - half) / cell);
-    if (rec) rec.stock = { cells: runsOf(used), grow };
-    if (grow > 0) used = dilate(used, grid.cols, grid.rows, grow);
-    for (let i = 0; i < used.length; i++) if (used[i]) { grid.occ[i] = 1; obst.occ[i] = 1; }
-    grid.rebuildAll(); obst.rebuildAll();
+    rec.stock = { cells: runsOf(used), grow };
   }
 
   // Eigene Kontur: alles außerhalb sperren, mit dem Rand-Abstand nach innen (Löcher darin sind normale Hindernisse)
   const outline = opts.container ? shapeToPaths(opts.container).find(p => p.closed && p.pts.length >= 3)?.pts : null;
   if (outline) {
-    let out: Uint8Array = new Uint8Array(grid.cols * grid.rows);
+    const out = new Uint8Array(grid.cols * grid.rows);
     for (let r = 0; r < grid.rows; r++) for (let c = 0; c < grid.cols; c++) {
       const vx = (c + 0.5) * cell, vy = (r + 0.5) * cell;
       const [px, py] = tr ? [vy, vx] : [vx, vy];
       if (!pointInPath(mx ? BW - px : px, my ? BH - py : py, outline)) out[r * grid.cols + c] = 1;
     }
     const grow = Math.ceil((Math.max(0, opts.marginMm) * MM_TO_PIXEL - half) / cell);
-    if (rec) rec.outline = { cells: runsOf(out), grow };
-    if (grow > 0) out = dilate(out, grid.cols, grid.rows, grow);
-    for (let i = 0; i < out.length; i++) if (out[i]) { grid.occ[i] = 1; obst.occ[i] = 1; }
-    grid.rebuildAll(); obst.rebuildAll();
+    rec.outline = { cells: runsOf(out), grow };
   }
 
   const steps = opts.rotate === "auto" ? 24 : opts.rotate === "45" ? 8 : opts.rotate === "90" ? 4 : 1;
@@ -497,59 +414,8 @@ function nestPrepare(opts: NestOptions, only: any[] | undefined, sets: any[][] |
     cache.set(key, { b, masks });
     return { u, cx, cy, masks, size: masks[0]?.m.cells || 0 };
   });
-  if (rec) rec.units = prepared.map(p => ({ size: p.size, masks: p.masks.map(({ a, m }) => ({ a, mask: maskId(m), ox: m.ox, oy: m.oy })) }));
-  return { units, prepared, grid, obst, rec, lo, hiX, hiY, cell, back, tr, centerX, centerY };
-}
-
-/** Platzsuche im Fenster: größte Teile zuerst, unten bleiben ist wichtiger als links; danach auf Wunsch mittig */
-function nestSearch(c: Prep, onRecord?: (r: NestRecord) => void): NestResult {
-  const { units, prepared, grid, obst, rec, lo, hiX, hiY, cell, back, tr, centerX, centerY } = c;
-  const order = prepared.map((p, i) => ({ p, i })).sort((a, b) => b.p.size - a.p.size); // größte Teile zuerst
-
-  const failedIds: string[] = [];
-  let failed = 0;
-  const done: { members: any[]; m: Mask; x: number; y: number }[] = [];
-  const placedRec: unknown[] = [];
-  for (const { p, i: unitIndex } of order) {
-    let best: { a: number; m: Mask; x: number; y: number } | null = null;
-    for (const { a, m } of p.masks) {
-      const pos = grid.find(m, lo, hiX, hiY);
-      if (!pos) continue;
-      // Unten bleiben ist wichtiger als links – so wird das Bett von vorne her gefüllt
-      const top = pos.y + m.rows, bestTop = best ? best.y + best.m.rows : Infinity;
-      if (top < bestTop || (best && top === bestTop && pos.x + m.cols < best.x + best.m.cols)) best = { a, m, ...pos };
-    }
-    if (!best) { failed++; failedIds.push(...p.u.members.map(s => s.id)); placedRec.push({ unit: unitIndex, placed: false }); continue; }
-    const { a, m, x, y } = best;
-    if (a) p.u.members.forEach(s => rotateShape(s, p.cx, p.cy, a));
-    const d = back(x * cell - m.ox, y * cell - m.oy);
-    placedRec.push({ unit: unitIndex, placed: true, a, x, y, dx: d.x, dy: d.y });
-    p.u.members.forEach(s => translateShape(s, d.x, d.y));
-    grid.mark(m, x, y);
-    done.push({ members: p.u.members, m, x, y });
-  }
-
-  // Startpunkt „Mitte“: fertigen Block mittig schieben – aber nur, wenn er dabei nirgends aneckt
-  const cx = tr ? centerY : centerX, cy = tr ? centerX : centerY; // Achsen im gedachten Bett
-  let centre: unknown = null;
-  if (done.length && (cx || cy)) {
-    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-    for (const q of done) { x0 = Math.min(x0, q.x); x1 = Math.max(x1, q.x + q.m.cols); y0 = Math.min(y0, q.y); y1 = Math.max(y1, q.y + q.m.rows); }
-    const sx = cx ? Math.round((lo + hiX - x0 - x1) / 2) : 0;
-    const sy = cy ? Math.round((lo + hiY - y0 - y1) / 2) : 0;
-    centre = { sx, sy, moved: false };
-    if ((sx || sy) && !done.some(q => obst.hits(q.m, q.x + sx, q.y + sy))) {
-      const d = back(sx * cell, sy * cell);
-      done.forEach(q => q.members.forEach(s => translateShape(s, d.x, d.y)));
-      centre = { sx, sy, moved: true, dx: d.x, dy: d.y };
-    }
-  }
-  if (rec) {
-    const result = { placed: placedRec, centre, units: units.map(u => ({ ids: u.members.map(s => s.id), canRotate: u.canRotate })) };
-    onRecord?.({ ...rec, result });
-    checkNest(rec, result);
-  }
-  return { placed: done.length, failed, total: units.length, failedIds };
+  rec.units = prepared.map(p => ({ size: p.size, masks: p.masks.map(({ a, m }) => ({ a, mask: maskId(m), ox: m.ox, oy: m.oy })) }));
+  return { units, prepared, rec };
 }
 
 /** Rusts Antwort übernehmen: je Teil drehen (um seine Mitte) und verschieben, dann ggf. der ganze Block mittig */

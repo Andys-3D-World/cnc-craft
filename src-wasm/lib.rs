@@ -75,6 +75,7 @@
 #[path = "../src-tauri/src/landscape.rs"] pub mod landscape;
 #[path = "../src-tauri/src/seasonshapes.rs"] pub mod seasonshapes;
 #[path = "../src-tauri/src/nodegraph.rs"] pub mod nodegraph;
+#[path = "../src-tauri/src/nest.rs"] pub mod nest;
 
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -169,6 +170,10 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
         }
         "puzzle_check" => puzzle::puzzle(&parse(a, "o")?),
         "reimport_check" => reimport::run(a.get("job").unwrap_or(&Value::Null))?,
+        "nest_check" => {
+            let job: nest::Job = parse(a, "job")?;
+            nest::run(&job)
+        }
         "stencil_check" => {
             let job: stencilbridge::Job = parse(a, "job")?;
             stencilbridge::bridge_islands(&job.loops, &job.o)

@@ -1,7 +1,7 @@
-// Nesting: the placement search of TypeScript (src/editor/nest.ts) and Rust (src-tauri/src/nest.rs) must put every part in
-// the same place with the same turn and push the block the same way. The window draws the part grids on a canvas; here a
-// small stand-in canvas fills and strokes pixel by pixel (any drawing works – Rust gets the same grids). The search input
-// and its result are pinned in tests/fixtures/nest-cases.json.gz; `cargo test same_nest_placement` runs the same jobs.
+// Nesting: the window draws the part grids (src/editor/nest.ts), the placement search runs only in Rust
+// (src-tauri/src/nest.rs, here in the WebAssembly build). Here a small stand-in canvas fills and strokes pixel by pixel.
+// The search input and Rust's answer are pinned in tests/fixtures/nest-cases.json.gz (pinned when TypeScript still
+// searched too – both gave the same); `cargo test same_nest_placement` runs the same jobs.
 // After a wanted change: UPDATE_FIXTURES=1 node --test tests/nestRust.test.ts
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -111,6 +111,8 @@ G.CustomEvent ??= class { type: string; constructor(type: string) { this.type = 
 G.Event ??= class { type: string; constructor(type: string) { this.type = type; } };
 G.document ??= { getElementById: () => null, createElement: (t: string) => (t === "canvas" ? new FakeCanvas() : {}), addEventListener() {} };
 
+const rn = await import("../src/wasm/rustNow.ts");
+assert.ok(await rn.loadRustNow(readFileSync(new URL("../public/wasm/cnc_core.wasm", import.meta.url))), "public/wasm/cnc_core.wasm – npm test builds it");
 const nest = await import("../src/editor/nest.ts");
 const st = await import("../src/shapeTransform.ts");
 const stock = await import("../src/stock.ts");

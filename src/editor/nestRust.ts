@@ -1,13 +1,12 @@
 /**
- * VERSCHACHTELN IN RUST, MIT DEM TYPESCRIPT GEPRÜFT (src-tauri/src/nest.rs)
+ * VERSCHACHTELN IN RUST (src-tauri/src/nest.rs)
  *
  * Die Raster der Teile zeichnet nur das Fenster (Canvas – das lässt sich nicht pixelgenau nachbauen). Die Platzsuche
- * darauf ist reine Rechnung: Hindernisse und verbrauchte Fläche eintragen, jedes Teil (größtes zuerst) an die unterste,
- * dann linkeste freie Stelle, die beste Drehung, danach mittig schieben. Rust sucht mit denselben Rastern noch einmal,
- * das Fenster vergleicht Reihenfolge, Plätze, Drehungen und Verschiebungen. Benutzt wird das Ergebnis des Fensters.
- * Nur bis zu einer Größe (sonst wäre schon das Mitschicken teuer). Vorschau im Browser und Tests: nichts wird geprüft.
+ * darauf rechnet nur Rust: Hindernisse und verbrauchte Fläche eintragen, jedes Teil (größtes zuerst) an die unterste,
+ * dann linkeste freie Stelle, die beste Drehung, danach mittig schieben. In der App über die Brücke (bis zu einer Größe),
+ * sonst und in der Vorschau im Browser in der WebAssembly-Datei (nest.ts, nestNow).
  */
-import { checkImport, importInApp, readInRust } from "../importers/importRust";
+import { importInApp, readInRust } from "../importers/importRust";
 
 export interface NestRecord {
   /** die Formen, aus denen die Teile gebildet werden (je Satz eine Liste, ohne Bilddaten) */
@@ -43,23 +42,15 @@ function tooBig(rec: NestRecord): boolean {
   return n > MAX_ENTRIES;
 }
 
-/** In der App: Rust sucht die Plätze (nest.rs); null = ohne Rust, zu groß oder gescheitert – dann sucht das Fenster */
-export async function nestInRust(rec: NestRecord): Promise<NestAnswer | null> {
-  if (!importInApp() || tooBig(rec)) return null;
+/** Auftrag für nest_check: der Datensatz ohne ein altes Ergebnis, als reines JSON */
+export function nestJob(rec: NestRecord): unknown {
   const job = { ...rec };
   delete job.result;
-  return readInRust<NestAnswer | null>("nest_check", { job: JSON.parse(JSON.stringify(job)) }, () => null, { usable: r => !!r && Array.isArray(r.placed) });
+  return JSON.parse(JSON.stringify(job));
 }
 
-/** Platzsuche des Fensters mit Rust vergleichen (wartet nicht) */
-export function checkNest(rec: NestRecord, result: unknown) {
-  if (!importInApp()) return;
-  let n = rec.cols * rec.rows > 2_000_000 ? Infinity : 0;
-  for (const m of rec.masks) for (const r of m.runs) n += r.length + 1;
-  n += (rec.stock?.cells.length ?? 0) + (rec.outline?.cells.length ?? 0);
-  for (const l of rec.sets) for (const s of l) n += Array.isArray(s.points) ? s.points.length : 1;
-  if (n > MAX_ENTRIES) return;
-  const job = { ...rec };
-  delete job.result;
-  checkImport("nest_check", { job: JSON.parse(JSON.stringify(job)) }, JSON.parse(JSON.stringify(result)));
+/** In der App über die Brücke (wartet nicht); null = Vorschau im Browser, zu groß oder gescheitert – dann rechnet die WebAssembly-Datei */
+export async function nestInRust(rec: NestRecord): Promise<NestAnswer | null> {
+  if (!importInApp() || tooBig(rec)) return null;
+  return readInRust<NestAnswer | null>("nest_check", { job: nestJob(rec) }, () => null, { usable: r => !!r && Array.isArray(r.placed) });
 }
