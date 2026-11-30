@@ -11,8 +11,8 @@ import { selectedShapes } from "./selection";
 import { livePreview } from "./livePreview";
 import { createPolyline, MM_TO_PIXEL, shapeToPaths, Pt } from "../shapeTransform";
 import { openToolPanel, rowCss, checkCss, ToolPanel } from "../ui/toolPanel";
-import { bridgeIslands, findIslands, guessOuterIsPart, type XY } from "../stencilBridge";
-import { dialogCalc } from "../dialogCalc";
+import { findIslands, guessOuterIsPart, type BridgeResult, type XY } from "../stencilBridge";
+import { dialogCalc, rustOnly } from "../dialogCalc";
 import { t } from "../i18n/i18n";
 
 const KEY = "cnc_craft_stencil";
@@ -41,7 +41,7 @@ export function openStencilDialog(log: (s: string) => void, redraw: () => void, 
   });
   const boOf = (v: ReturnType<typeof read>) => ({ width: v.width, count: v.count, angle: v.auto ? null : v.angle, outerIsPart: v.outerIsPart });
   type Bo = ReturnType<typeof boOf>;
-  type Res = ReturnType<typeof bridgeIslands>;
+  type Res = BridgeResult; // nur noch Rust (stencilbridge.rs)
   let panel: ToolPanel | null = null, panelClosed = false;
   const showRes = (res: Res, bo: Bo) => {
     const p = panel;
@@ -57,7 +57,7 @@ export function openStencilDialog(log: (s: string) => void, redraw: () => void, 
     redraw();
   };
   // in der App rechnet Rust die Stege (stencilbridge.rs), sonst stencilBridge.ts
-  const calc = dialogCalc<Bo, Res>("stencil_check", bo => ({ job: { loops, o: bo } }), bo => bridgeIslands(loops, bo), showRes);
+  const calc = dialogCalc<Bo, Res>("stencil_check", bo => ({ job: { loops, o: bo } }), rustOnly("stencil_check"), showRes);
   let applying = false;
 
   openToolPanel({

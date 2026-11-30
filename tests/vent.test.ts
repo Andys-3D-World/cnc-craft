@@ -2,7 +2,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import polygonClipping from "polygon-clipping";
-import { vent, VENT_PATTERNS, VENT_SHAPES, type VentOptions, type XY } from "../src/vent.ts";
+import { VENT_PATTERNS, VENT_SHAPES, type VentOptions, type XY } from "../src/vent.ts";
+import { vent } from "./rustGen.ts";
 
 const base: VentOptions = { shape: "rect", width: 120, height: 80, radius: 6, margin: 6, pattern: "hex", size: 6, web: 1.5, slotLength: 20,
   plate: true, mountD: 4, mountInset: 6 };

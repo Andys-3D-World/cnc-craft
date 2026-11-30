@@ -29,7 +29,7 @@ function inRust<T>(cmd: string, args: unknown): T {
   if (r === null || (typeof r === "object" && r !== null && "err" in r)) throw new Error(`${cmd}: Rust (WebAssembly) gave no answer`);
   return r;
 }
-import { vent, VENT_PATTERNS } from "../vent";
+import { VENT_PATTERNS, type VentOptions, type VentResult } from "../vent";
 import { livingHinge, suggestForThickness, HINGE_PATTERNS } from "../livingHinge";
 import { BUNDLED, FALLBACK_FONT } from "../editor/fonts";
 import { t } from "../i18n/i18n";
@@ -196,11 +196,11 @@ export const MORE_NODES: NodeDef[] = [
       { key: "plate", kind: "check", def: true, label: "vent.plate" }
     ],
     run: (_i, p, ctx) => {
-      const r = vent({
+      const r = inRust<VentResult>("gen_check", { job: { kind: "vent", vent: {
         shape: "rect", width: Math.max(10, num(p.w, 120)), height: Math.max(10, num(p.h, 80)), radius: 6, margin: Math.max(0, num(p.margin, 6)),
         pattern: VENT_PATTERNS.includes(p.holePattern) ? p.holePattern : "hex", size: Math.max(0.5, num(p.hole, 6)), web: Math.max(0.3, num(p.web, 1.5)),
         slotLength: 20, plate: !!p.plate, mountD: 0, mountInset: 6
-      });
+      } satisfies VentOptions } });
       if (r.holes.length > MAX_OUT) { ctx.warn("ng.w.tooMany"); return { shapes: [] }; }
       if (r.warnings.length) ctx.warn(r.warnings[0]);
       const gid = "grp-" + newId();

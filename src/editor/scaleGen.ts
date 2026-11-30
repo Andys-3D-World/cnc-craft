@@ -11,8 +11,8 @@ import { MM_TO_PIXEL, newId, createPolyline } from "../shapeTransform";
 import { traceSingleLine } from "./singleLine";
 import { getLayers } from "../laserLayers";
 import { t } from "../i18n/i18n";
-import { scale, SCALE_KINDS, NUMERALS, type ScaleOptions, type ScaleResult, type ScaleKind, type Numerals, type XY } from "../scales";
-import { dialogCalc } from "../dialogCalc";
+import { SCALE_KINDS, NUMERALS, type ScaleOptions, type ScaleResult, type ScaleKind, type Numerals, type XY } from "../scales";
+import { dialogCalc, rustOnly } from "../dialogCalc";
 
 const KEY = "cnc_craft_scale";
 const DEF: ScaleOptions = { kind: "ruler", unit: "mm", length: 150, width: 25, holeD: 6, radius: 60, diameter: 200, numerals: "arabic",
@@ -113,7 +113,7 @@ export function openScaleDialog(log: (s: string) => void, done: () => void) {
   };
 
   // in der App rechnet Rust (generators.rs), sonst scale.ts
-  const calc = dialogCalc<ScaleOptions, ScaleResult>("gen_check", o => ({ job: { kind: "scale", scale: o } }), scale, r => show(r));
+  const calc = dialogCalc<ScaleOptions, ScaleResult>("gen_check", o => ({ job: { kind: "scale", scale: o } }), rustOnly("gen_check"), r => show(r));
   const update = () => {
     const o = read();
     for (const k of SCALE_KINDS) ov.querySelectorAll<HTMLElement>(".sc-k-" + k).forEach(el => { el.style.display = k === o.kind ? "" : "none"; });

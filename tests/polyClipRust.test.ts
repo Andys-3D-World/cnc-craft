@@ -13,7 +13,6 @@ import { orient2d } from "robust-predicates";
 import { clipPoints, clipResult, polyClipBody, type ClipCall, type ClipOp } from "../src/polyClipRust.ts";
 import { gear, type GearOptions } from "../src/gear.ts";
 import { scene, type SceneOptions } from "../src/landscape.ts";
-import { bridgeIslands } from "../src/stencilBridge.ts";
 
 const file = new URL("./fixtures/polyclip-cases.json.gz", import.meta.url);
 const OPS: ClipOp[] = ["union", "intersection", "xor", "difference"];
@@ -130,8 +129,8 @@ test("polygon clipping: pinned result for Rust (polyclip-cases.json.gz)", () => 
   record("landscape", () => { scene(sceneBase); scene({ ...sceneBase, kind: "trees", seed: 9 }); scene({ ...sceneBase, kind: "halloween", seed: 1 }); });
   // the birdhouse is only in Rust now (birdhouse.rs): its recorded polygon-clipping calls stay as pinned
   for (const c of JSON.parse(gunzipSync(readFileSync(file)).toString()) as { name?: string }[]) if (/^birdhouse \d+$/.test(c.name ?? "")) cases.push(c as typeof cases[number]);
-  const sheet = rect(0, 0, 100, 100).slice(0, 4), hole = rect(20, 20, 80, 80).slice(0, 4), mid = rect(40, 40, 60, 60).slice(0, 4);
-  record("stencil bridges", () => { bridgeIslands([sheet, hole, mid], { width: 4, count: 1, angle: 90, outerIsPart: true }); bridgeIslands([sheet, hole, mid], { width: 3, count: 3, angle: 30, outerIsPart: true }); });
+  // the stencil bridges are only in Rust now (stencilbridge.rs): their recorded polygon-clipping calls stay as pinned
+  for (const c of JSON.parse(gunzipSync(readFileSync(file)).toString()) as { name?: string }[]) if (/^stencil bridges \d+$/.test(c.name ?? "")) cases.push(c as typeof cases[number]);
 
   // orient2d by itself: points nearly on one line at every scale, where the exact (adaptive) part decides
   const r2 = rng(11), orient: number[][] = [];

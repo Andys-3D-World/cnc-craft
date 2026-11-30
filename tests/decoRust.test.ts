@@ -9,7 +9,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { makeTexture, TEXTURE_KINDS, type Pt, type TextureOpts } from "../src/deco/texture.ts";
+import { TEXTURE_KINDS, type Pt, type TextureOpts } from "../src/deco/texture.ts";
+import { makeTexture, near } from "./rustGen.ts";
 import { nesting, inradius, ridgeDepth, ridgeHeight, type RidgeOpts } from "../src/deco/ridge.ts";
 import { mouldLines, profileZ, MOULD_KINDS, type MouldKind } from "../src/deco/moulding.ts";
 import { profile } from "../src/view3d/carveSim.ts";
@@ -26,7 +27,7 @@ test("decoration milling: pinned result for Rust (deco-cases.json.gz)", () => {
   const add = (name: string, loops: Pt[][], o: Partial<TextureOpts>) => {
     const opts: TextureOpts = { kind: "lines", spacing: 3, angle: 0, inset: 0.5, seed: 1, ...o };
     let want: unknown;
-    try { want = JSON.parse(JSON.stringify(makeTexture(loops, opts))); } catch (e) { want = { err: String((e as Error).message) }; }
+    want = JSON.parse(JSON.stringify(makeTexture(loops, opts)));
     textures.push({ name, loops, o: opts, want });
   };
   const plate = [rect(0, 0, 60, 40)], ringed = [ring(0, 0, 30), ring(0, 0, 12)];
@@ -87,6 +88,7 @@ test("decoration milling: pinned result for Rust (deco-cases.json.gz)", () => {
   addM("two paths", [...square, ...open], "double", "bull");
   const profiles = MOULD_KINDS.map(kind => ({ kind, want: Array.from({ length: 41 }, (_, k) => profileZ(kind, -2 + k * 0.5, 15, 8)) }));
   const out = JSON.stringify({ textures, ridges, moulds, profiles }) + "\n";
-  if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(out, { level: 9 }));
-  assert.equal(gunzipSync(readFileSync(file)).toString(), out, "fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change");
+  // these answers come from Rust now (own field order): the content is compared (numbers to 1e-9)
+  if (process.env.UPDATE_FIXTURES) { writeFileSync(file, gzipSync(out, { level: 9 })); return; }
+  near(JSON.parse(out), JSON.parse(gunzipSync(readFileSync(file)).toString()), "fixture");
 });

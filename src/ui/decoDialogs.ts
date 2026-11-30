@@ -16,9 +16,9 @@ import { loadGcodeFromText } from "../machineStream";
 import { withPost, postedText, postFileName, postExtensions } from "../post/postExport";
 import { profile } from "../view3d/carveSim";
 import { cutWidth } from "../pcb/field";
-import { makeTexture, TEXTURE_KINDS, TextureKind, Texture } from "../deco/texture";
+import { TEXTURE_KINDS, TextureKind, Texture } from "../deco/texture";
 import { readInRust } from "../importers/importRust";
-import { dialogCalc } from "../dialogCalc";
+import { dialogCalc, rustOnly } from "../dialogCalc";
 import { inradius, nesting, ridgeDepth, ridgeHeight } from "../deco/ridge";
 import { leftover, MOULD_KINDS, MouldKind, mouldLines, MouldOpts, profileZ } from "../deco/moulding";
 
@@ -122,11 +122,11 @@ export function openTexture(log: (s: string) => void, redraw: () => void) {
   if (mill && !tools.some(x => x.id === o.tool)) o.tool = tools[0].id;
   const tool = () => getTool(o.tool);
   const width = () => { const x = tool(); return mill && x ? (x.type === "ball" ? 2 * Math.sqrt(Math.max(0, o.depth * (x.diameter - Math.min(o.depth, x.diameter / 2)))) : x.type === "taper" ? Math.max(0.1, x.tipDia) : cutWidth(x, o.depth)) : 0.3; };
-  // in der App füllt Rust die Fläche (deco.rs, texture_check), sonst texture.ts; gezeigt und eingefügt wird dieses Ergebnis
+  // die Fläche füllt nur noch Rust (deco.rs, texture_check – in der App und als WebAssembly)
   type TexIn = { kind: string; spacing: number; angle: number; inset: number; seed: number };
   const texIn = (): TexIn => ({ kind: o.kind, spacing: o.spacing, angle: o.angle, inset: o.inset, seed: o.seed });
   const calc = dialogCalc<TexIn, Texture>("texture_check", x => ({ loops: structuredClone(loops), o: x }),
-    x => makeTexture(loops, { ...x, kind: x.kind as TextureKind }), r => { tex = r; draw(); });
+    rustOnly("texture_check"), r => { tex = r; draw(); });
   const refresh = () => {
     d.$<HTMLElement>("tx-seed").style.display = o.kind === "hammer" ? "" : "none";
     const soft = d.ov.querySelector("#tx-soft-row") as HTMLElement | null;

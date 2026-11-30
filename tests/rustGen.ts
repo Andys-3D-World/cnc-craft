@@ -17,6 +17,10 @@ import type { PuzzleOptions, PuzzleResult } from "../src/puzzle.ts";
 import type { SlotOrnamentOptions, SlotResult } from "../src/slotOrnament.ts";
 import type { ShadowBoxOptions, ShadowBoxResult } from "../src/shadowBox.ts";
 import type { MandalaOptions, Mandala } from "../src/mandala.ts";
+import type { VentOptions, VentResult } from "../src/vent.ts";
+import type { ScaleOptions, ScaleResult } from "../src/scales.ts";
+import type { BridgeOptions, BridgeResult, XY as BridgeXY } from "../src/stencilBridge.ts";
+import type { Pt as TexPt, TextureOpts } from "../src/deco/texture.ts";
 import { topperFrame as realTopperFrame, type TopperOptions, type TopperResult } from "../src/letterTopper.ts";
 
 assert.ok(await loadRustNow(readFileSync(new URL("../public/wasm/cnc_core.wasm", import.meta.url))), "public/wasm/cnc_core.wasm – npm test builds it");
@@ -68,6 +72,13 @@ export const puzzle = (o: PuzzleOptions): PuzzleResult => rust<PuzzleResult>("pu
 export const slotOrnament = (o: SlotOrnamentOptions): SlotResult => rust<SlotResult>("slot_ornament_check", { o });
 export const shadowBox = (o: ShadowBoxOptions, text: OrnamentText = { area: [], lines: [] }): ShadowBoxResult => rust<ShadowBoxResult>("shadow_box_check", { job: { o, text } });
 export const mandala = (o: MandalaOptions): Mandala => rust<Mandala>("gen_check", { job: { kind: "mandala", mandala: o } });
+
+/** vent grille and scales (generators.rs), stencil bridges (stencilbridge.rs), surface pattern (deco.rs) */
+export const vent = (o: VentOptions): VentResult => rust<VentResult>("gen_check", { job: { kind: "vent", vent: o } });
+export const scale = (o: ScaleOptions): ScaleResult => rust<ScaleResult>("gen_check", { job: { kind: "scale", scale: o } });
+export const bridgeIslands = (loops: BridgeXY[][], o: BridgeOptions): BridgeResult => rust<BridgeResult>("stencil_check", { job: { loops, o } });
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export const makeTexture = (loops: TexPt[][], o: TextureOpts): any => rust("texture_check", { loops, o });
 
 /** pinned answer vs Rust's: same keys (any order), numbers to 1e-9 relative (as `cargo test`), the rest exactly */
 export function near(a: unknown, b: unknown, at = ""): void {

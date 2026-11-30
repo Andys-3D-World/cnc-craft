@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { makeTexture, regionOf, TEXTURE_KINDS } from "../src/deco/texture.ts";
+import { regionOf, TEXTURE_KINDS } from "../src/deco/texture.ts";
+import { makeTexture } from "./rustGen.ts";
 import { inradius, nesting, ridgeDepth, ridgeHeight } from "../src/deco/ridge.ts";
 import { cutterZ, laneAt, lanes, leftover, MOULD_KINDS, mouldLines, offsetOpen, profileZ, STANDING, type MouldOpts } from "../src/deco/moulding.ts";
 import { pointInPoly } from "../src/polyOffset.ts";

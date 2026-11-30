@@ -1,7 +1,8 @@
 // Tests für Schablonen-Stege – laufen mit `npm test`
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { bridgeIslands, findIslands, guessOuterIsPart, nesting, inside, type XY } from "../src/stencilBridge.ts";
+import { findIslands, guessOuterIsPart, nesting, inside, type XY } from "../src/stencilBridge.ts";
+import { bridgeIslands } from "./rustGen.ts";
 
 const rect = (x0: number, y0: number, x1: number, y1: number): XY[] => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
 const area = (r: XY[]) => Math.abs(r.reduce((s, p, i) => { const q = r[(i + 1) % r.length]; return s + p[0] * q[1] - q[0] * p[1]; }, 0) / 2);

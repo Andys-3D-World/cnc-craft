@@ -8,7 +8,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { bridgeIslands, type BridgeOptions, type XY } from "../src/stencilBridge.ts";
+import { type BridgeOptions, type XY } from "../src/stencilBridge.ts";
+import { bridgeIslands, near } from "./rustGen.ts";
 
 const file = new URL("./fixtures/stencil-cases.json.gz", import.meta.url);
 const rect = (x0: number, y0: number, x1: number, y1: number): XY[] => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
@@ -64,6 +65,7 @@ test("stencil bridges: pinned result for Rust (stencil-cases.json.gz)", () => {
   assert.ok(cases.length >= 20 && cases.some(c => (c.want as { loose: number }).loose > 0));
   assert.ok(cases.some(c => { const w = c.want as { loose: number; bridged: number }; return w.loose > 0 && w.bridged > 0; }));
   const text = JSON.stringify(cases) + "\n";
-  if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(text, { level: 9 }));
-  assert.equal(gunzipSync(readFileSync(file)).toString(), text, "fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change");
+  // these answers come from Rust now (own field order): the content is compared (numbers to 1e-9)
+  if (process.env.UPDATE_FIXTURES) { writeFileSync(file, gzipSync(text, { level: 9 })); return; }
+  near(JSON.parse(text), JSON.parse(gunzipSync(readFileSync(file)).toString()), "fixture");
 });

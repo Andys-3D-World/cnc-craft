@@ -11,8 +11,8 @@ import { getLayers } from "../laserLayers";
 import { getMachineMode } from "../machineMode";
 import { toolForShape } from "../toolLibrary";
 import { t } from "../i18n/i18n";
-import { vent, VENT_SHAPES, VENT_PATTERNS, type VentOptions, type VentResult, type VentShape, type VentPattern, type XY } from "../vent";
-import { dialogCalc } from "../dialogCalc";
+import { VENT_SHAPES, VENT_PATTERNS, type VentOptions, type VentResult, type VentShape, type VentPattern, type XY } from "../vent";
+import { dialogCalc, rustOnly } from "../dialogCalc";
 
 const KEY = "cnc_craft_vent";
 const DEF: VentOptions = { shape: "rect", width: 120, height: 80, radius: 6, margin: 6, pattern: "hex", size: 6, web: 1.5, slotLength: 20,
@@ -102,7 +102,7 @@ export function openVentDialog(log: (s: string) => void, done: () => void) {
   };
 
   // in der App rechnet Rust (generators.rs), sonst vent.ts
-  const calc = dialogCalc<VentOptions, VentResult>("gen_check", o => ({ job: { kind: "vent", vent: o } }), vent, (r, o) => show(r, o));
+  const calc = dialogCalc<VentOptions, VentResult>("gen_check", o => ({ job: { kind: "vent", vent: o } }), rustOnly("gen_check"), (r, o) => show(r, o));
   const update = () => {
     const o = read();
     ov.querySelectorAll<HTMLElement>(".vt-rect").forEach(el => { el.style.display = o.shape === "rect" ? "" : "none"; });

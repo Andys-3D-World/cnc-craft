@@ -7,8 +7,10 @@ import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { livingHinge, suggestForThickness, HINGE_PATTERNS, type HingeOptions } from "../src/livingHinge.ts";
-import { vent, VENT_PATTERNS, VENT_SHAPES, type VentOptions } from "../src/vent.ts";
-import { scale, type ScaleOptions } from "../src/scales.ts";
+import { VENT_PATTERNS, VENT_SHAPES, type VentOptions } from "../src/vent.ts";
+import { vent } from "./rustGen.ts";
+import { type ScaleOptions } from "../src/scales.ts";
+import { scale } from "./rustGen.ts";
 import { MANDALA_CENTERS, MANDALA_EDGES, MOTIFS, type MandalaOptions } from "../src/mandala.ts";
 import { mandala, near } from "./rustGen.ts";
 
