@@ -330,6 +330,10 @@ fn emitter(app: &AppHandle, id: &str) -> Emit {
     Arc::new(move |name: &str, json: String| {
         // Job zu Ende (fertig/abgebrochen) oder Verbindung weg: Werkstatt-Geräte nach dem Nachlauf aus
         if name == "machine-job-done" || name == "machine-disconnected" { workshop::job_ended(&id); }
+        // beim Entwickeln: was an der Maschine passiert, steht im Terminal (Spur, wenn ein Job stehen bleibt)
+        if cfg!(debug_assertions) && matches!(name, "machine-job-done" | "machine-job-error" | "machine-alarm" | "machine-disconnected" | "machine-job-paused") {
+            eprintln!("machine {id}: {name} {}", json.chars().take(200).collect::<String>());
+        }
         let mut value: serde_json::Value = serde_json::from_str(&json).unwrap_or(serde_json::Value::Null);
         if let serde_json::Value::Object(map) = &mut value {
             map.insert("conn".into(), serde_json::Value::String(id.clone()));

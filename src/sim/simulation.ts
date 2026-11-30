@@ -123,6 +123,7 @@ let carveShown = -1;        // zuletzt angezeigter Stand der Warnungen
 let glWarned = false;       // „braucht WebGL2“ nur einmal melden
 
 export function initSimulation(container: HTMLElement | null, appendToConsole: (s: string) => void) {
+  watchFrames();
   if (!container) return;
   log = appendToConsole;
   container.innerHTML = `
@@ -472,7 +473,10 @@ export function initSimulation(container: HTMLElement | null, appendToConsole: (
     }
     if (source !== "job" || !prog) { updateJobState(); updateEditUI(); return; }
     if (d.running && !live) { liveIdx = 0; liveAt = 0; liveRate = 1; }
+    const wasMachineJob = jobOnMachine();
     live = d.running;
+    // Job an der Maschine beginnt/endet: Materialabtrag aus bzw. wieder an (siehe jobOnMachine)
+    if (jobOnMachine() !== wasMachineJob) { devNote(`simulation: job on the machine ${live ? "started – material removal paused" : "ended – material removal back"}`); rebuildCarve(); }
     view.live = live;
     if (live && streamState.onMachine) {
       // echte Maschine: Puffer-Grenze merken, Position kommt aus dem Statusbericht
@@ -950,13 +954,47 @@ function showLathe() {
 function syncLathe(i: number, frac: number) { if (latheOn && showMaterial) latheView?.setProgress(i < 0 && live ? 0 : i, frac); }
 
 /** Materialabtrag für das aktuelle Programm neu aufsetzen (Fräse, Laser, Plasma – auch um die Drehachse) */
+/**
+ * Läuft gerade ein Job an der echten Maschine (und die Simulation zeigt ihn)? Dann rechnet sie keinen Materialabtrag:
+ * nur Bahnen und Werkzeug. Bei Andreas hing das Fenster mehrmals während eines Plasma-Jobs mit offener Simulation
+ * (30.11.); die Maschine darf nie von einer Anzeige abhängen. Nach dem Job kommt das Material wieder.
+ */
+function jobOnMachine(): boolean {
+  return live && streamState.onMachine;
+}
+
+/** beim Entwickeln eine Zeile im Terminal (Spuren, wenn das Fenster hängt) */
+function devNote(text: string) {
+  if (!importInApp() || !(import.meta as any).env?.DEV) return;
+  void import("@tauri-apps/api/core").then(({ invoke }) => invoke("dev_log", { text })).catch(() => {});
+}
+
+/**
+ * Beim Entwickeln: merkt, wenn das Fenster länger als 0,3 s nicht zum Zeichnen kam (es „hängt“), und schreibt ins
+ * Terminal, wie lange und ob dabei ein Job lief – Spur für Hänger wie am 30.11. (nur sichtbares Fenster).
+ */
+function watchFrames() {
+  if (!importInApp() || !(import.meta as any).env?.DEV) return;
+  let last = performance.now();
+  const step = (now: number) => {
+    const gap = now - last;
+    if (gap > 300 && document.visibilityState === "visible")
+      devNote(`window: no frame for ${Math.round(gap)} ms${streamState.isRunning ? " – a job was running" : ""}${live ? ", simulation following it" : ""}`);
+    last = now;
+    requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
 function rebuildCarve(sync = true) {
   if (!view) return;
+  // wer baut neu auf? (Spur fürs Terminal – mitten im Job ist das teuer)
+  if (live) devNote(`simulation: material rebuilt during a job – ${(new Error().stack || "").split("\n").slice(2, 4).map(l => l.trim()).join(" < ")}`);
   let c: LiveCarve | null = null;
   const lathe = isLathe(); // Drehen hat seine eigene 3D-Ansicht
   rebuildLathe();
   const kind: CarveKind = isLaser() ? "laser" : isPlasma() ? "plasma" : "mill";
-  if (prog && !lathe) {
+  if (prog && !lathe && !jobOnMachine()) {
     const st = getStock();
     let tools: (ToolGeom | null)[] = [], auto: number;
     if (kind === "mill") {
