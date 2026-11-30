@@ -1,7 +1,8 @@
 // Array: Raster und Kreis – laufen mit `npm test`
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { gridOffsets, gridStep, polarPlacements, polarStep } from "../src/editor/arrayGeom.ts";
+import { gridOffsets, gridStep, polarPlacements } from "../src/editor/arrayGeom.ts";
+import "./rustGen.ts"; // loads the WebAssembly (the arrangement is calculated only in Rust)
 
 const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-9, `${a} ≠ ${b}`);
 
@@ -23,7 +24,6 @@ test("Abstand: frei zwischen den Teilen oder Mitte zu Mitte", () => {
 });
 
 test("Kreis: voller Kreis legt die letzte Kopie nicht auf das Original", () => {
-  near(polarStep(4, Math.PI * 2), Math.PI / 2);
   const p = polarPlacements(4, 0, 0, { x: 10, y: 0 }, Math.PI * 2);
   assert.equal(p.length, 3);
   near(p[0].dx, -10); near(p[0].dy, 10);   // 90°: (10,0) → (0,10)
@@ -32,8 +32,8 @@ test("Kreis: voller Kreis legt die letzte Kopie nicht auf das Original", () => {
 });
 
 test("Kreis: Teilkreis trifft den Endwinkel genau", () => {
-  near(polarStep(3, Math.PI), Math.PI / 2);
   const p = polarPlacements(3, 5, 5, { x: 15, y: 5 }, Math.PI);
+  near(p[0].angle, Math.PI / 2);
   near(p[1].angle, Math.PI);
   near(p[1].dx, -20); near(p[1].dy, 0);
 });

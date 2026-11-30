@@ -321,6 +321,20 @@ pub enum Job {
     },
 }
 
+/// Einzelschritte für das Fenster (WebAssembly) und die Tests: op "orient" (Pfad ausrichten), "layout" (Buchstaben auf
+/// einen schon ausgerichteten Pfad setzen)
+#[allow(dead_code)] // die App braucht es nicht
+pub fn parts(a: &Value) -> Result<Value, String> {
+    fn get<T: serde::de::DeserializeOwned>(a: &Value, k: &str) -> Result<T, String> {
+        serde_json::from_value(a.get(k).cloned().unwrap_or(Value::Null)).map_err(|e| format!("{k}: {e}"))
+    }
+    match a.get("op").and_then(|v| v.as_str()) {
+        Some("orient") => Ok(json!(orient_path(&get::<Vec<Pt>>(a, "path")?, get(a, "closed")?, get(a, "flip")?))),
+        Some("layout") => Ok(layout_on_path(&get::<Vec<Glyph>>(a, "glyphs")?, &get::<Vec<Pt>>(a, "path")?, get(a, "closed")?, &get(a, "o")?)),
+        _ => Err("op".into()),
+    }
+}
+
 pub fn run(job: &Job) -> Value {
     match job {
         Job::TextOnPath { glyphs, path, closed, flip, o } => layout_on_path(glyphs, &orient_path(path, *closed, *flip), *closed, o),
@@ -345,6 +359,12 @@ mod tests {
         want: Value,
     }
 
+    #[test]
+    fn parts_orient_and_layout() {
+        let rtl = json!({ "op": "orient", "path": [{ "x": 100, "y": 0 }, { "x": 0, "y": 0 }], "closed": false, "flip": false });
+        assert_eq!(parts(&rtl).unwrap()[0]["x"], json!(0.0));
+        assert!(parts(&json!({ "op": "x" })).is_err());
+    }
     #[test]
     fn same_layout_as_typescript() {
         let f = std::fs::File::open(concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/fixtures/layoutops-cases.json.gz")).unwrap();

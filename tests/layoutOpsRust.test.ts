@@ -1,7 +1,8 @@
-// Text on a path and arrays: TypeScript (src/editor/textOnPath.ts, arrayGeom.ts) and Rust (src-tauri/src/layoutops.rs)
-// must give the same result. This test pins the TypeScript answers in tests/fixtures/layoutops-cases.json.gz;
-// `cargo test same_layout` runs the same jobs in Rust and compares point for point.
+// Text on a path and arrays are calculated only in Rust (src-tauri/src/layoutops.rs; src/editor/textOnPath.ts and
+// arrayGeom.ts ask the WebAssembly). Pinned in tests/fixtures/layoutops-cases.json.gz while TypeScript did it too;
+// `cargo test same_layout` compares as well.
 // After a wanted change: UPDATE_FIXTURES=1 node --test tests/layoutOpsRust.test.ts
+import { near } from "./rustGen.ts"; // loads the WebAssembly (layout is calculated only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -93,5 +94,5 @@ test("text on a path and arrays: pinned result for Rust (layoutops-cases.json.gz
 
   const out = JSON.stringify(cases) + "\n";
   if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(out, { level: 9 }));
-  assert.equal(gunzipSync(readFileSync(file)).toString(), out, "fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change");
+  near(JSON.parse(out), JSON.parse(gunzipSync(readFileSync(file)).toString()), "fixture (after a wanted change: UPDATE_FIXTURES=1 npm test)");
 });

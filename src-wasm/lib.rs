@@ -204,6 +204,7 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
             let src: Vec<Value> = parse(a, "src")?;
             json!({ "result": editops::adjust_thickness(&src, &parse(a, "o")?, parse::<Option<bool>>(a, "full")?.unwrap_or(false)), "guess": editops::guess_thickness(&src) })
         }
+        "layout_parts" => layoutops::parts(a)?,
         "layout_check" => layoutops::run(&parse(a, "job")?),
         "shape_ops_check" => shapeops::run(&parse(a, "job")?).unwrap_or_else(|e| json!({ "err": e })),
         "nest_check" => {

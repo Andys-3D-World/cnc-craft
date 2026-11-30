@@ -1,7 +1,8 @@
 // Text auf Pfad – laufen mit `npm test`
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { layoutOnPath, orientPath, pathWalker, type Glyph, type OnPathOptions } from "../src/editor/textOnPath.ts";
+import { layoutOnPath, orientPath, type Glyph, type OnPathOptions } from "../src/editor/textOnPath.ts";
+import "./rustGen.ts"; // loads the WebAssembly (text on a path is calculated only in Rust)
 
 const near = (a: number, b: number, e = 1e-6) => assert.ok(Math.abs(a - b) < e, `${a} ≠ ${b}`);
 /** Kästchen-Buchstabe: Breite 8, Höhe 10, ab x */
@@ -65,7 +66,7 @@ test("Rechteck: Start in der Mitte der Oberkante", () => {
   const rect = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 40 }, { x: 0, y: 40 }];
   const o = orientPath(rect, true, false);
   assert.deepEqual(o[0], { x: 50, y: 40 });
-  near(pathWalker(o, true).length, 280);
+  near(o.reduce((t, q, i) => t + Math.hypot(o[(i + 1) % o.length].x - q.x, o[(i + 1) % o.length].y - q.y), 0), 280);
 });
 
 test("Offener Pfad von rechts nach links wird umgedreht, flip dreht zurück", () => {
@@ -90,9 +91,9 @@ test("Offene Linien einer Einzellinien-Schrift bleiben offen, ohne Glyphen kein 
   assert.equal(layoutOnPath([{ loops: [] }], line, false, base).loops.length, 0);
 });
 
-test("Walker: Punkt am Ende und im Kreis herum", () => {
-  const w = pathWalker([{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }, { x: 0, y: 10 }], true);
-  assert.equal(w.length, 40);
-  assert.deepEqual(w.at(45), { x: 5, y: 0 });
-  assert.deepEqual(w.at(-5), { x: 0, y: 5 });
+test("Geschlossener Pfad: Text über die Naht läuft im Kreis weiter", () => {
+  const sq = [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }, { x: 0, y: 10 }];
+  const r = layoutOnPath([box(0)], sq, true, { ...base, offset: 45 });
+  assert.equal(r.pathLength, 40);
+  assert.equal(r.loops.length, 1);
 });
