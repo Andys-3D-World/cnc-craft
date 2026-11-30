@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { loadRustNow, rustNow } from "../src/wasm/rustNow.ts";
 import type { BoxOptions, Panel } from "../src/box.ts";
 import type { BirdhouseOptions, BirdPanel, BirdProblem } from "../src/birdhouse.ts";
+import type { DividerOptions, DividerResult } from "../src/divider.ts";
 
 assert.ok(await loadRustNow(readFileSync(new URL("../public/wasm/cnc_core.wasm", import.meta.url))), "public/wasm/cnc_core.wasm – npm test builds it");
 
@@ -25,3 +26,18 @@ export const birdhousePanels = (o: BirdhouseOptions) => birdhouse(o).panels;
 export const birdProblem = (o: BirdhouseOptions) => birdhouse(o).problem;
 export const birdhouseSize = (o: BirdhouseOptions) => birdhouse(o).size;
 export const holeFloor = (o: BirdhouseOptions) => birdhouse(o).floor;
+
+/** compartment divider (slotparts.rs); { err } when Rust refuses (as the window's exception used to be) */
+export const divider = (o: DividerOptions): DividerResult => rust<DividerResult>("divider_check", { o });
+
+/** pinned answer vs Rust's: same keys (any order), numbers to 1e-9 relative (as `cargo test`), the rest exactly */
+export function near(a: unknown, b: unknown, at = ""): void {
+  if (typeof a === "number" && typeof b === "number") { assert.ok(Math.abs(a - b) <= 1e-9 * (1 + Math.abs(b)), `${at}: ${a} vs ${b}`); return; }
+  if (Array.isArray(a) && Array.isArray(b)) { assert.equal(a.length, b.length, at + " length"); a.forEach((x, i) => near(x, b[i], `${at}[${i}]`)); return; }
+  if (a && b && typeof a === "object" && typeof b === "object") {
+    assert.deepEqual(Object.keys(a).sort(), Object.keys(b).sort(), at + " keys");
+    for (const k of Object.keys(a)) near((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k], `${at}.${k}`);
+    return;
+  }
+  assert.deepEqual(a, b, at);
+}

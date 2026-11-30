@@ -12,8 +12,8 @@ import { getLayers } from "../laserLayers";
 import { getMachineMode } from "../machineMode";
 import { toolForShape } from "../toolLibrary";
 import { t } from "../i18n/i18n";
-import { dialogCalc } from "../dialogCalc";
-import { divider, fromBox, DIVIDER_OUTERS, type DividerOptions, type DividerOuter, type DividerResult, type DividerMsg } from "../divider";
+import { dialogCalc, rustOnly } from "../dialogCalc";
+import { fromBox, DIVIDER_OUTERS, type DividerOptions, type DividerOuter, type DividerResult, type DividerMsg } from "../divider";
 import { layoutParts } from "../shelf";
 import { RELIEFS, type Relief, type XY } from "../joints";
 
@@ -157,7 +157,8 @@ export function openDividerDialog(log: (s: string) => void, done: () => void) {
   const show = (sel: string, on: boolean) => ov.querySelectorAll<HTMLElement>(sel).forEach(el => { el.style.display = on ? "" : "none"; });
 
   // in der App rechnet Rust (slotparts.rs), sonst divider.ts
-  const calc = dialogCalc<DividerOptions, DividerResult>("divider_check", o => ({ o }), divider, (r, o) => showResult(r, o));
+  // die Teile rechnet nur noch Rust (slotparts.rs: in der App und als WebAssembly)
+  const calc = dialogCalc<DividerOptions, DividerResult>("divider_check", o => ({ o }), rustOnly("divider_check"), (r, o) => showResult(r, o));
   const update = () => {
     const o = read();
     show(".dv-wall-row", o.outside && o.outer === "none");

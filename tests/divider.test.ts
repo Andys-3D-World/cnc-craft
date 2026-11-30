@@ -2,7 +2,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { MultiPolygon } from "polygon-clipping";
-import { divider, parseSizes, resolveSizes, linePositions, innerSize, fromBox, type DividerOptions } from "../src/divider.ts";
+import { parseSizes, resolveSizes, linePositions, innerSize, fromBox, type DividerOptions } from "../src/divider.ts";
+import { divider } from "./rustGen.ts";
 import type { BoxOptions } from "../src/box.ts";
 
 const base: DividerOptions = { width: 200, depth: 150, height: 60, outside: false, wall: 3, thickness: 3, cols: 4, rows: 3, colSizes: "", rowSizes: "",

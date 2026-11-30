@@ -14,7 +14,6 @@ import { clipPoints, clipResult, polyClipBody, type ClipCall, type ClipOp } from
 import { gear, type GearOptions } from "../src/gear.ts";
 import { joint, type JointOptions } from "../src/joints.ts";
 import { shelf, type ShelfOptions } from "../src/shelf.ts";
-import { divider, type DividerOptions } from "../src/divider.ts";
 import { scene, type SceneOptions } from "../src/landscape.ts";
 import { bridgeIslands } from "../src/stencilBridge.ts";
 
@@ -127,8 +126,8 @@ test("polygon clipping: pinned result for Rust (polyclip-cases.json.gz)", () => 
   record("joint", () => { joint(jointBase); joint({ ...jointBase, kind: "dovetail", relief: "tbone" }); joint({ ...jointBase, relief: "none", count: 2 }); });
   const shelfBase: ShelfOptions = { width: 600, height: 800, depth: 250, shelves: 4, thickness: 18, bottom: 80, top: 30, overhang: 20, clearance: 0.3, tool: 0, relief: "dogbone", feet: false };
   record("shelf", () => { shelf(shelfBase); shelf({ ...shelfBase, tool: 6, feet: true, shelves: 2 }); });
-  const dividerBase: DividerOptions = { width: 200, depth: 150, height: 60, outside: false, wall: 3, thickness: 3, cols: 4, rows: 3, colSizes: "", rowSizes: "", clearance: 0.2, gap: 0.5, kerf: 0, tool: 0, relief: "dogbone", dividerHeight: 0, outer: "none" };
-  record("divider", () => { divider(dividerBase); divider({ ...dividerBase, outer: "tray", tool: 3 }); divider({ ...dividerBase, outer: "frame", cols: 2, rows: 1 }); });
+  // the divider is only in Rust now (slotparts.rs): its recorded polygon-clipping calls stay as pinned
+  for (const c of JSON.parse(gunzipSync(readFileSync(file)).toString()) as { name?: string }[]) if (/^divider \d+$/.test(c.name ?? "")) cases.push(c as typeof cases[number]);
   const sceneBase: SceneOptions = { x0: -40, x1: 40, bottom: -30, base: -15, hill: 4, item: 14, kind: "village", seed: 3 };
   record("landscape", () => { scene(sceneBase); scene({ ...sceneBase, kind: "trees", seed: 9 }); scene({ ...sceneBase, kind: "halloween", seed: 1 }); });
   // the birdhouse is only in Rust now (birdhouse.rs): its recorded polygon-clipping calls stay as pinned

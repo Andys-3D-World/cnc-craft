@@ -11,10 +11,12 @@
  * Fräse: der CAM versetzt den Weg selbst; hier kommen nur Dogbones an die Schlitz-Gründe.
  *
  * Nur Geometrie (Tests: `npm test`). Alles in mm, Y nach oben. Teil: x = Länge, y = Höhe.
+ *
+ * Die Teile selbst rechnet nur noch Rust (src-tauri/src/slotparts.rs – in der App und als WebAssembly, dividerGen.ts über
+ * dialogCalc). Hier bleiben Einstellungen, Maße und das Lesen der eigenen Fachbreiten.
  */
-import polygonClipping from "polygon-clipping";
-import type { MultiPolygon, Polygon } from "polygon-clipping";
-import { addBones, type Relief } from "./joints.ts";
+import type { MultiPolygon } from "polygon-clipping";
+import type { Relief } from "./joints.ts";
 import { outerSize, type BoxOptions, type BoxType } from "./box.ts";
 
 export type DividerOuter = "none" | "frame" | "tray"; // nur Stege / mit Rahmen / Rahmen + Boden
@@ -68,8 +70,6 @@ export interface DividerResult {
   errors: DividerMsg[];   // damit geht es nicht – nichts aufs Bett legen
   warnings: DividerMsg[]; // geht, aber bitte prüfen
 }
-
-const rect = (x0: number, y0: number, x1: number, y1: number): Polygon => [[[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]];
 
 /**
  * "40; 60; *" lesen: Trennzeichen ist ; oder Leerzeichen, Komma ist das Dezimalzeichen, * = teilt sich den Rest.
@@ -125,82 +125,6 @@ export function innerSize(o: DividerOptions): { w: number; d: number; h: number 
   const floor = o.outer === "frame" ? 0 : wall;
   return { w: o.width - 2 * wall, d: o.depth - 2 * wall, h: o.height - floor };
 }
-
-function makePart(kind: DividerKind, len: number, H: number, slots: number[], from: "top" | "bottom", throughEnds: boolean, o: DividerOptions): DividerPart {
-  const k = Math.max(0, o.kerf) / 2;
-  const sw = o.thickness + o.clearance - 2 * k;
-  const cuts = slots.map((x, i): Polygon => {
-    const lo = throughEnds && i === 0 ? -k - 1 : x - sw / 2;
-    const hi = throughEnds && i === slots.length - 1 ? len + k + 1 : x + sw / 2;
-    return from === "top" ? rect(lo, H / 2 + k, hi, H + k + 1) : rect(lo, -k - 1, hi, H / 2 - k);
-  });
-  // Linke untere Ecke auf (0, 0), damit das Teil beim Legen genau w × h belegt
-  const body = rect(-k, -k, len + k, H + k);
-  const cutOut: MultiPolygon = cuts.length ? polygonClipping.difference([body], ...cuts) : [body];
-  const moved: MultiPolygon = cutOut.map(poly => poly.map(ring => ring.map(([x, y]) => [x + k, y + k] as [number, number])));
-  const area = o.tool > 0 ? addBones(moved, o.tool / 2 + 0.02, o.relief).area : moved;
-  return { kind, area, w: len + 2 * k, h: H + 2 * k, slots: slots.map(x => x + k), from };
-}
-
-export function divider(o: DividerOptions): DividerResult {
-  const errors: DividerMsg[] = [], warnings: DividerMsg[] = [];
-  const t = o.thickness, framed = o.outer !== "none";
-  const inner = innerSize(o);
-  const partH = o.dividerHeight > 0 ? o.dividerHeight : inner.h;
-  const empty = (): DividerResult => ({ parts: [], inner, outerSize: { w: 0, d: 0, h: 0 }, colSizes: [], rowSizes: [], xLines: [], yLines: [],
-    slotW: t + o.clearance, slotDepth: partH / 2, partH, errors, warnings });
-
-  if (!(t > 0) || !(inner.w > 0) || !(inner.d > 0) || !(partH > 0)) { errors.push({ key: "div.errSize" }); return empty(); }
-
-  const col = resolveSizes(o.colSizes, o.cols, inner.w, t), row = resolveSizes(o.rowSizes, o.rows, inner.d, t);
-  if (col.bad || row.bad) { errors.push({ key: "div.errSizes" }); return empty(); }
-  if (col.sizes.length === 1 && row.sizes.length === 1 && !framed) { errors.push({ key: "div.errNoParts" }); return empty(); }
-
-  const smallest = Math.min(...col.sizes, ...row.sizes);
-  if (!(smallest > 0)) { errors.push({ key: "div.errTooMany" }); return empty(); }
-
-  const xLines = linePositions(col.sizes, t), yLines = linePositions(row.sizes, t);
-  const sw = t + o.clearance;
-  const lenX = framed ? inner.w + 2 * t : inner.w - 2 * o.gap;
-  const lenY = framed ? inner.d + 2 * t : inner.d - 2 * o.gap;
-  if (!(lenX > sw) || !(lenY > sw)) { errors.push({ key: "div.errSlotWide" }); return empty(); }
-
-  // Schlitz-Mitten im Teil: ohne Rahmen um die Luft zur Wand verschoben, mit Rahmen kommen die beiden Ecken dazu
-  const slotsOf = (lines: number[], len: number) => framed ? [t / 2, ...lines.map(x => x + t), len - t / 2] : lines.map(x => x - o.gap);
-  const slotsX = slotsOf(xLines, lenX), slotsY = slotsOf(yLines, lenY);
-
-  const parts: DividerPart[] = [];
-  const long = () => makePart("long", lenX, partH, slotsX, "top", framed, o);
-  const cross = () => makePart("cross", lenY, partH, slotsY, "bottom", framed, o);
-  if (framed) {
-    for (let i = 0; i < 2; i++) parts.push({ ...long(), kind: "wallLong" });
-    for (let i = 0; i < 2; i++) parts.push({ ...cross(), kind: "wallCross" });
-  }
-  yLines.forEach(() => parts.push(long()));
-  xLines.forEach(() => parts.push(cross()));
-  if (o.outer === "tray") {
-    const k = Math.max(0, o.kerf) / 2;
-    const w = lenX + 2 * k, h = lenY + 2 * k;
-    parts.push({ kind: "base", area: [rect(0, 0, w, h)], w, h, slots: [], from: null });
-  }
-
-  // Prüfen
-  if (col.given !== null) warnings.push({ key: "div.warnStretchW", vars: { a: round1(col.given), b: round1(inner.w) } });
-  if (row.given !== null) warnings.push({ key: "div.warnStretchD", vars: { a: round1(row.given), b: round1(inner.d) } });
-  if (partH > inner.h + 1e-6) warnings.push({ key: "div.warnTall", vars: { a: round1(partH), b: round1(inner.h) } });
-  if (partH < 2 * t) warnings.push({ key: "div.warnLow" });
-  if (!framed && (xLines.length === 0 || yLines.length === 0)) warnings.push({ key: "div.warnOneWay" });
-  if (smallest - o.clearance < Math.max(3, o.tool)) warnings.push({ key: "div.warnThin", vars: { a: round1(smallest) } });
-  if (o.tool > 0 && o.tool > sw) warnings.push({ key: "div.warnTool", vars: { a: round1(o.tool), b: round1(sw) } });
-  if (o.tool > 0 && o.relief === "none") warnings.push({ key: "div.warnNoRelief" });
-  if (o.tool <= 0 && o.kerf > t / 2) warnings.push({ key: "div.warnKerf" });
-  if (o.outer === "tray") warnings.push({ key: "div.warnBase" });
-
-  const outerSz = { w: lenX, d: lenY, h: partH + (o.outer === "tray" ? t : 0) };
-  return { parts, inner, outerSize: outerSz, colSizes: col.sizes, rowSizes: row.sizes, xLines, yLines, slotW: sw, slotDepth: partH / 2, partH, errors, warnings };
-}
-
-const round1 = (v: number) => Number(v.toFixed(1));
 
 /** Box-Arten mit rechteckigem, oben offenem oder ganz normalem Innenraum – die anderen haben Einbauten oder andere Formen */
 const BOX_OK: BoxType[] = ["closed", "open", "handle", "drawer", "lidbox", "planter", "scoop", "coin", "tissue", "lantern"];

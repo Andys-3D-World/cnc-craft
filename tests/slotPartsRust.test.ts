@@ -1,4 +1,5 @@
-// Slot-together parts: TypeScript (src/shelf.ts, src/divider.ts) and Rust (src-tauri/src/slotparts.rs) must give the
+// Slot-together parts: TypeScript (src/shelf.ts) and Rust (src-tauri/src/slotparts.rs) must give the same shelf; the divider
+// is only in Rust now (its TypeScript copy is deleted, the pinned answers stay the reference). Both must give the
 // same result – the shelf with its sides, boards, cross slots, feet and dogbones; the divider with its long and cross
 // strips, frame and base, own compartment sizes, kerf, dogbones, and the same errors and warnings.
 // Pinned in fixtures/slotparts-cases.json.gz.
@@ -8,7 +9,8 @@ import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { shelf, type ShelfOptions } from "../src/shelf.ts";
-import { divider, type DividerOptions } from "../src/divider.ts";
+import type { DividerOptions } from "../src/divider.ts";
+import { divider, near } from "./rustGen.ts";
 
 const file = new URL("./fixtures/slotparts-cases.json.gz", import.meta.url);
 const sBase: ShelfOptions = { width: 600, height: 800, depth: 250, shelves: 4, thickness: 18, bottom: 80, top: 30, overhang: 20,
@@ -67,7 +69,9 @@ test("shelf and divider: pinned result for Rust (slotparts-cases.json.gz)", () =
   dv("divider thin compartments", { cols: 35 });
   dv("divider odd sizes", { width: 187.3, depth: 133.7, height: 47.9, thickness: 2.9, cols: 5, rows: 4, clearance: 0.13, tool: 2.5, outer: "frame" });
   assert.ok(cases.length >= 40);
-  const text = JSON.stringify(cases) + "\n";
-  if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(text, { level: 9 }));
-  assert.equal(gunzipSync(readFileSync(file)).toString(), text, "fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change");
+  // the divider answers come from Rust in its own field order: the content is compared
+  if (process.env.UPDATE_FIXTURES) { writeFileSync(file, gzipSync(JSON.stringify(cases) + "\n", { level: 9 })); return; }
+  const pinned = JSON.parse(gunzipSync(readFileSync(file)).toString()) as typeof cases;
+  assert.equal(cases.length, pinned.length);
+  cases.forEach((c, i) => { assert.deepEqual([c.name, c.what, c.o], [pinned[i].name, pinned[i].what, pinned[i].o]); near(c.want, pinned[i].want, c.name); });
 });
