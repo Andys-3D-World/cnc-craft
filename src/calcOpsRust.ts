@@ -1,11 +1,14 @@
 /**
- * KLEINE RECHNUNGEN GEGEN RUST PRÜFEN (src-tauri/src/calcops.rs)
+ * KLEINE RECHNUNGEN IN RUST (src-tauri/src/calcops.rs, im Fenster als WebAssembly)
  *
- * Passt der Fräser in die Schrift (fontFit.ts), Belastung des Fräsers (cutLoad.ts) und Kosten (costCore.ts) rechnet
- * Rust im Hintergrund ein zweites Mal; das Fenster vergleicht. Angezeigt wird weiter das TypeScript-Ergebnis.
+ * Passt der Fräser in die Schrift (fontFit.ts) und die Belastung des Fräsers (cutLoad.ts) rechnet Rust sofort im Fenster;
+ * eine unvollständige Antwort gilt nicht, dann rechnet das Fenster (auch ohne WebAssembly).
  * Die Maske der Schriftprobe geht als Lauflängen hin (abwechselnd 0 und 1, beginnt mit 0) – viel kleiner als die Pixel.
  */
-import { checkImport, importInApp } from "./importers/importRust.ts";
+import { nowOr } from "./wasm/rustNow.ts";
+import { cutLoad, type CutLoad, type LoadTool, type LoadWarn } from "./cutLoad.ts";
+
+const WARNS: LoadWarn[] = ["rub", "fast", "deep", "flute", "power"];
 
 export function maskRuns(mask: Uint8Array): number[] {
   const runs: number[] = [];
@@ -20,6 +23,14 @@ export function maskRuns(mask: Uint8Array): number[] {
 }
 
 /** Auftrag wie `calcops::Job` in Rust; `want` = das TypeScript-Ergebnis */
-export function checkCalc(job: Record<string, unknown> & { op: string }, want: unknown) {
-  if (importInApp()) checkImport("calc_check", { job }, want);
+
+/** Belastung des Fräsers (Anzeige im Werkzeug-Fenster): Rust rechnet, nur eine vollständige Antwort gilt, sonst das Fenster */
+export function loadNow(g: LoadTool, mat: string, rec: { fz: number; stepZ: number }, spindleW = 0, maxRpm = 0): CutLoad | null {
+  const job = { op: "cutLoad", tool: { type: g.type, diameter: g.diameter, flutes: g.flutes, fluteLen: g.fluteLen, rpm: g.rpm, feedrate: g.feedrate, stepZ: g.stepZ },
+    material: mat, rec: { fz: rec.fz, stepZ: rec.stepZ }, spindleW, maxRpm };
+  const fin = (v: unknown) => typeof v === "number" && Number.isFinite(v);
+  return nowOr<CutLoad | null>("calc_check", { job }, () => cutLoad(g, mat, rec, spindleW, maxRpm), (r: any) =>
+    !!r && fin(r.fz) && fin(r.q) && fin(r.avail) && r.avail >= 0
+    && (r.watt === null || (Array.isArray(r.watt) && r.watt.length === 2 && r.watt.every(fin)))
+    && Array.isArray(r.warn) && r.warn.every((w: unknown) => (WARNS as readonly unknown[]).includes(w)));
 }
