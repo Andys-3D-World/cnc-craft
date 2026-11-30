@@ -848,6 +848,35 @@ pub struct Job {
 }
 
 /// Alles, was der Dialog rechnet, in einem Zug (wie die Fälle im Test)
+/// Einzelschritte für das Fenster (WebAssembly) und die Tests: op "sections", "check", "unsupported", "bounds",
+/// "split", "pinHits", "holeLines" – dieselben Rechnungen, die run() zusammen macht
+#[allow(dead_code)] // die App braucht es nicht
+pub fn parts(a: &serde_json::Value) -> Result<serde_json::Value, String> {
+    use serde_json::json;
+    fn get<T: serde::de::DeserializeOwned>(a: &serde_json::Value, k: &str) -> Result<T, String> {
+        serde_json::from_value(a.get(k).cloned().unwrap_or(serde_json::Value::Null)).map_err(|e| format!("{k}: {e}"))
+    }
+    let num = |k: &str| a.get(k).map(|v| v.as_f64().unwrap_or(f64::NAN)).ok_or_else(|| k.to_string());
+    match a.get("op").and_then(|v| v.as_str()) {
+        Some("sections") => Ok(json!(sections(&get(a, "o")?, num("max")?))),
+        Some("check") => Ok(json!(check_long(&get(a, "o")?, num("min")?, num("max")?))),
+        Some("unsupported") => Ok(json!({ "bad": unsupported(&get::<Vec<String>>(a, "lines")?) })),
+        Some("bounds") => Ok(json!({ "b": cut_bounds(&get::<Vec<String>>(a, "lines")?) })),
+        Some("split") => {
+            let axis: String = get(a, "axis")?;
+            let prefix: String = a.get("toolPrefix").and_then(|v| v.as_str()).unwrap_or("Werkzeug:").to_string();
+            // offene Enden kommen aus JSON als null: lo = −∞, hi = +∞
+            let sv = a.get("sec").ok_or("sec")?;
+            let f = |k: &str, d: f64| sv.get(k).map(|v| v.as_f64().unwrap_or(d)).unwrap_or(d);
+            let sec = Section { n: sv.get("n").and_then(|v| v.as_u64()).unwrap_or(1) as _, lo: f("lo", f64::NEG_INFINITY), hi: f("hi", f64::INFINITY), shift: f("shift", 0.0) };
+            Ok(json!(split_program(&get::<Vec<String>>(a, "lines")?, &axis, &sec, num("safeZ")?, &prefix, a.get("keepM6").and_then(|v| v.as_bool()).unwrap_or(false))))
+        }
+        Some("pinHits") => Ok(json!(pin_hits(&get::<Vec<P>>(a, "trace")?, &get::<Vec<XY>>(a, "pins")?, num("keep")?))),
+        Some("holeLines") => Ok(json!(hole_lines(&get::<Vec<XY>>(a, "holes")?, num("d")?, num("depth")?, &get(a, "tool")?, num("safeZ")?))),
+        _ => Err("op".into()),
+    }
+}
+
 pub fn run(job: &Job) -> serde_json::Value {
     let lines: Vec<String> = job.text.split('\n').map(String::from).collect();
     let o = &job.opts;
@@ -893,6 +922,13 @@ mod tests {
         }
     }
 
+    #[test]
+    fn parts_answer_each_step() {
+        use serde_json::json;
+        assert_eq!(parts(&json!({ "op": "unsupported", "lines": ["G21", "G90", "G0 X0"] })).unwrap(), json!({ "bad": null }));
+        assert!(parts(&json!({ "op": "bounds", "lines": ["G21", "G90", "G1 X10 Y5 Z-1 F100"] })).unwrap()["b"].is_object());
+        assert!(parts(&json!({ "op": "x" })).is_err());
+    }
     #[test]
     fn small_pieces() {
         let c: Vec<char> = "G1X5 MAX7 Y-.5".chars().collect();

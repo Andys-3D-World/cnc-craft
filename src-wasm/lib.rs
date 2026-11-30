@@ -76,6 +76,7 @@
 #[path = "../src-tauri/src/seasonshapes.rs"] pub mod seasonshapes;
 #[path = "../src-tauri/src/nodegraph.rs"] pub mod nodegraph;
 #[path = "../src-tauri/src/nest.rs"] pub mod nest;
+#[path = "../src-tauri/src/longboard.rs"] pub mod longboard;
 #[path = "../src-tauri/src/postproc.rs"] pub mod postproc;
 #[path = "../src-tauri/src/pathcheck.rs"] pub mod pathcheck;
 #[path = "../src-tauri/src/cutorder.rs"] pub mod cutorder;
@@ -281,6 +282,8 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
                 a.get("tol").and_then(|v| v.as_f64()).unwrap_or(0.02))),
             _ => return Err("post_parts: op".into()),
         },
+        "long_board" => longboard::run(&parse(a, "job")?),
+        "long_board_parts" => longboard::parts(a)?,
         "nest_check" => {
             let job: nest::Job = parse(a, "job")?;
             nest::run(&job)

@@ -4,6 +4,7 @@
 // table), hand-made programs with tool changes and arcs across the borders. Pinned in fixtures/longboard-cases.json.gz;
 // `cargo test longboard` compares (numbers to 1e-9, the rest exactly).
 // After a wanted change:  UPDATE_FIXTURES=1 npm test  then  cd src-tauri && cargo test longboard
+import { near } from "./rustGen.ts"; // loads the WebAssembly (the long board is split only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -141,5 +142,5 @@ test("long board: pinned result for Rust (longboard-cases.json.gz)", () => {
   const texts = Object.fromEntries(programs.map(p => [p.name, p.lines.join("\n")]));
   const text = JSON.stringify({ programs: texts, cases, odd }) + "\n";
   if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(text, { level: 9 }));
-  assert.equal(gunzipSync(readFileSync(file)).toString(), text, "fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change");
+  near(JSON.parse(text), JSON.parse(gunzipSync(readFileSync(file)).toString()), "fixture (after a wanted change: UPDATE_FIXTURES=1 npm test)");
 });
