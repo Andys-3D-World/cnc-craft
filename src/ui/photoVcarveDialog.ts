@@ -13,7 +13,7 @@ import { bedSizeMm } from "../editor/editorState";
 import { loadImage, toGray } from "../importers/imageTrace";
 import { resampleGray } from "../relief/imageRelief.ts";
 import { withPost, postedText, postFileName, postExtensions } from "../post/postExport";
-import { coneDepth, photoLines, photoPlan, PhotoOpts, PhotoPlan, tooMuch, widthAtDepth } from "../photoVcarve.ts";
+import { coneDepth, photoRun, PhotoOpts, PhotoPlan, tooMuch, widthAtDepth } from "../photoVcarve.ts";
 import { dialogCalc } from "../dialogCalc";
 
 const KEY = "cnc_craft_photo_vcarve";
@@ -132,10 +132,9 @@ export async function openPhotoVcarve(name: string, bytes: Uint8Array, log: (s: 
     b.set(new Uint8Array(grid.g.buffer, grid.g.byteOffset, grid.g.length * 4), 4 + head.length);
     return b;
   };
-  const calc = dialogCalc<PvIn, PhotoOut>("photo_check", x => body(x) as unknown as Record<string, unknown>, x => {
-    const pl = photoPlan(cur!.at, x.p), r = photoLines(pl, x.p, x.feed, x.plunge, SAFE_Z);
-    return { plan: pl, lines: r.lines, cut: r.cut, air: r.air, width: widthAtDepth(pl.deepest, x.p) };
-  }, (r, x) => shown(r, x), { usable: r => !!r.plan && Array.isArray(r.plan.segs) && Array.isArray(r.lines) && [r.cut, r.air, r.width, r.plan.deepest, r.plan.clipped].every(Number.isFinite) });
+  // nur Rust (photovcarve.rs): in der App über die Brücke, sonst sofort als WebAssembly (photoRun)
+  const calc = dialogCalc<PvIn, PhotoOut>("photo_check", x => body(x) as unknown as Record<string, unknown>,
+    x => photoRun(cur!.g, cur!.nx, cur!.ny, x.p, x.feed, x.plunge, SAFE_Z), (r, x) => shown(r, x), { usable: r => !!r.plan && Array.isArray(r.plan.segs) && Array.isArray(r.lines) && [r.cut, r.air, r.width, r.plan.deepest, r.plan.clipped].every(Number.isFinite) });
   const compute = () => {
     const p = opts();
     if (tooMuch(p)) { plan = null; calc.drop(); $<HTMLElement>("pvc-warn").textContent = t("pvc.tooMuch"); $<HTMLElement>("pvc-info").textContent = ""; enable(); return; }

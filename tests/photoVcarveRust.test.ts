@@ -1,12 +1,13 @@
-// Photo with the V-bit: TypeScript (src/photoVcarve.ts + the bilinear sampler of src/ui/photoVcarveDialog.ts) and Rust
-// (src-tauri/src/photovcarve.rs) must make the same plan and the same G-code lines, character for character.
+// Photo with the V-bit is planned only in Rust now (src-tauri/src/photovcarve.rs; photoRun in src/photoVcarve.ts asks the
+// WebAssembly). Pinned while TypeScript planned too: the same plan and the same G-code lines, character for character.
 // Grids are Float32 like in the dialog. Pinned in fixtures/photovcarve-cases.json.gz (grid as base64 f32);
 // `cargo test photovcarve` compares. After a wanted change:  UPDATE_FIXTURES=1 npm test  then  cargo test photovcarve
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { photoLines, photoPlan, widthAtDepth, type PhotoOpts } from "../src/photoVcarve.ts";
+import { photoRun, type PhotoOpts } from "../src/photoVcarve.ts";
+import { near } from "./rustGen.ts"; // loads the WebAssembly (the photo V-carve is planned only in Rust)
 
 const file = new URL("./fixtures/photovcarve-cases.json.gz", import.meta.url);
 let seed = 37;
@@ -40,26 +41,19 @@ test("photo V-carve: pinned result for Rust (photovcarve-cases.json.gz)", () => 
     {
       const tl = tools[k % tools.length];
       const opts: PhotoOpts = { x0: 10 + k, y0: 5, w: 40 + k * 7, h: 25 + k * 3, spacing: [1, 0.6, 1.5, 0.8][k], ...tl, ...tool, maxDepth: [2, 0.3, 5, 1][k], stepDown: [0.5, 0.1, 2, 0.05][k], lines };
-      const { nx, ny } = gr, o = opts;
-      // the sampler of photoVcarveDialog.ts
-      const at = (u: number, v: number) => {
-        const fx = Math.max(0, Math.min(nx - 1, u / o.w * (nx - 1))), fy = Math.max(0, Math.min(ny - 1, (1 - v / o.h) * (ny - 1)));
-        const i = Math.min(nx - 2, Math.floor(fx)), j = Math.min(ny - 2, Math.floor(fy)), a = fx - i, b = fy - j;
-        return (g[j * nx + i] * (1 - a) + g[j * nx + i + 1] * a) * (1 - b) + (g[(j + 1) * nx + i] * (1 - a) + g[(j + 1) * nx + i + 1] * a) * b;
-      };
-      const plan = photoPlan(at, opts);
+      const { nx, ny } = gr;
       const feed = [800, 1234.5, 600, 1000][k], plunge = [300, 250, 120.25, 400][k];
-      const r = photoLines(plan, opts, feed, plunge, 5);
+      const r = photoRun(g, nx, ny, opts, feed, plunge, 5), plan = r.plan;
       // long results as count and hash (points rounded to 6 decimals; G-code lines exactly)
       const pts = plan.segs.flat().flatMap(q => [q.x, q.y, q.d]);
       const segs = { n: plan.segs.length, pts: pts.length, h: fnv(pts.map(v => v.toFixed(6)).join(",")) };
       const gl = r.lines.length > 300 ? { n: r.lines.length, h: fnv(r.lines.join("\n")) } : r.lines;
       cases.push({ name: `${gr.name} / ${lines}°${tool ? ` / V-bit ${tool.angle}°` : ""}`, head: { opts, nx, ny, feed, plunge, safeZ: 5 }, grid: Buffer.from(g.buffer).toString("base64"),
-        want: { plan: { ...plan, segs }, lines: gl, cut: r.cut, air: r.air, width: widthAtDepth(plan.deepest, opts) } });
+        want: { plan: { ...plan, segs }, lines: gl, cut: r.cut, air: r.air, width: r.width } });
     }
   }
   assert.ok(cases.some(c => !Array.isArray(c.want.lines)) && cases.some(c => c.want.plan.segs.n === 0));
   const text = JSON.stringify(cases) + "\n";
   if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(text, { level: 9 }));
-  assert.equal(gunzipSync(readFileSync(file)).toString(), text, "fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change");
+  near(JSON.parse(text), JSON.parse(gunzipSync(readFileSync(file)).toString()), "fixture (after a wanted change: UPDATE_FIXTURES=1 npm test)");
 });

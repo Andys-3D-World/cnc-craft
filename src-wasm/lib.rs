@@ -76,6 +76,7 @@
 #[path = "../src-tauri/src/seasonshapes.rs"] pub mod seasonshapes;
 #[path = "../src-tauri/src/nodegraph.rs"] pub mod nodegraph;
 #[path = "../src-tauri/src/nest.rs"] pub mod nest;
+#[path = "../src-tauri/src/photovcarve.rs"] pub mod photovcarve;
 #[path = "../src-tauri/src/longboard.rs"] pub mod longboard;
 #[path = "../src-tauri/src/postproc.rs"] pub mod postproc;
 #[path = "../src-tauri/src/pathcheck.rs"] pub mod pathcheck;
@@ -410,6 +411,11 @@ fn dispatch_raw(cmd: &str, data: &[u8]) -> Result<Value, String> {
             let head = data.get(4..4 + n).ok_or("material_now: header too short")?;
             let job: materialdetect::Job = serde_json::from_slice(head).map_err(|e| e.to_string())?;
             Ok(materialdetect::run(&data[4 + n..], &job))
+        }
+        // Foto-V-Carve: Kopf (Einstellungen, Rastergröße) + Raster wie beim App-Befehl photo_check
+        "photo_now" => {
+            let (head, g) = photovcarve::split_body(data)?;
+            Ok(photovcarve::run(&head, &g))
         }
         "import_pdf_now" => Ok(json!({ "ok": importpdf::parse_pdf(data) })),
         _ => Err(format!("unknown raw command {cmd}")),

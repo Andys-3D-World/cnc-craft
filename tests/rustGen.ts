@@ -178,3 +178,13 @@ export const CODE128 = rust<string[]>("barcode_parts", { op: "table" });
 /** cuts of one hinge column (generators.rs) */
 export const columnSegments = (height: number, cut: number, bridge: number, shifted: boolean, margin: number) =>
   rust<[number, number][]>("gen_parts", { op: "columns", height, cut, bridge, shifted, margin });
+
+// ---- photo V-carve (photovcarve.rs works on a brightness grid) ----
+import { photoRun, type PhotoOpts } from "../src/photoVcarve.ts";
+/** sample dark(u, v) (mm in the picture, v up) on a fine grid like the dialog does, then let Rust plan the lines and the G-code */
+export function photoFromFn(dark: (u: number, v: number) => number, o: PhotoOpts, feed = 1000, plunge = 300, safeZ = 5) {
+  const nx = Math.max(2, Math.min(1500, Math.round(o.w / 0.05) + 1)), ny = Math.max(2, Math.min(1500, Math.round(o.h / 0.05) + 1));
+  const g = new Float32Array(nx * ny);
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) g[j * nx + i] = Math.max(0, Math.min(1, dark(i / (nx - 1) * o.w, (1 - j / (ny - 1)) * o.h)));
+  return photoRun(g, nx, ny, o, feed, plunge, safeZ);
+}

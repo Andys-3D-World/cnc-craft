@@ -3,7 +3,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { fluteFits, fluteFrac, flutePasses, fluteSettings, type FluteOpts } from "../src/fluting.ts";
 import { helixZ, trochoidPlan, troFits, troSettings } from "../src/trochoid.ts";
-import { coneDepth, depthForWidth, photoLines, photoPlan, tooMuch, widthAtDepth, type PhotoOpts } from "../src/photoVcarve.ts";
+import { coneDepth, depthForWidth, tooMuch, widthAtDepth, type PhotoOpts } from "../src/photoVcarve.ts";
+import { photoFromFn } from "./rustGen.ts"; // the photo V-carve is planned only in Rust (photovcarve.rs)
 import { distToPath } from "../src/millLead.ts";
 import { pointInPoly } from "../src/polyOffset.ts";
 import { coneHeight, taperHeight } from "../src/toolGraphics.ts";
@@ -138,6 +139,7 @@ test("photo: width and depth, worked by hand for a 90° bit", () => {
 });
 
 test("photo: black fills the spacing, white is left out, half black is half as wide", () => {
+  const photoPlan = (dark: (u: number, v: number) => number, o: PhotoOpts) => photoFromFn(dark, o).plan;
   const black = photoPlan(() => 1, PO);
   assert.equal(black.lines, 30);
   near(black.deepest, 0.4);
@@ -155,7 +157,7 @@ test("photo: black fills the spacing, white is left out, half black is half as w
 
 test("photo: slanted lines stay inside the picture, depth limit is kept and reported", () => {
   for (const lines of [45, 90, 135]) {
-    const p = photoPlan((u, v) => 0.5 + 0.5 * Math.sin(u) * Math.cos(v), { ...PO, lines, maxDepth: 0.2 });
+    const p = photoFromFn((u, v) => 0.5 + 0.5 * Math.sin(u) * Math.cos(v), { ...PO, lines, maxDepth: 0.2 }).plan;
     assert.ok(p.segs.length > 10 && p.clipped > 0);
     for (const s of p.segs) for (const q of s) assert.ok(q.x >= 10 - 1e-6 && q.x <= 50 + 1e-6 && q.y >= 20 - 1e-6 && q.y <= 50 + 1e-6 && q.d <= 0.2 + 1e-9);
   }
@@ -165,8 +167,7 @@ test("photo: slanted lines stay inside the picture, depth limit is kept and repo
 
 test("photo: G-code lifts between pieces, never below the limit, several passes only go deeper", () => {
   const o = { ...PO, stepDown: 0.15 };
-  const plan = photoPlan((u, v) => (u % 10 < 4 ? 0 : 0.3 + 0.7 * Math.abs(Math.sin(v))), o);
-  const r = photoLines(plan, o, 1000, 300, 5);
+  const r = photoFromFn((u, v) => (u % 10 < 4 ? 0 : 0.3 + 0.7 * Math.abs(Math.sin(v))), o, 1000, 300, 5), plan = r.plan;
   const zs = r.lines.map(l => /Z(-?[\d.]+)/.exec(l)).filter(Boolean).map(m => +m![1]);
   near(Math.min(...zs), -plan.deepest, 0.001);
   // Eilgang seitlich nur oben
