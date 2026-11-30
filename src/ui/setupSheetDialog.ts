@@ -3,7 +3,7 @@
  * Bewusst kein eigenes Fenster/iframe (CSP: frame-src none): die Seite liegt über der App, beim Drucken wird nur sie
  * ausgegeben (styles.css @media print). Die gespeicherte Datei geht in jedem Browser, falls Drucken hier nicht klappt.
  */
-import { checkImport, importInApp } from "../importers/importRust";
+import { readInRust } from "../importers/importRust";
 import { save } from "@tauri-apps/plugin-dialog";
 import { writeFile } from "@tauri-apps/plugin-fs";
 import { t, currentLanguage } from "../i18n/i18n";
@@ -74,7 +74,7 @@ function toolRows(fromDrawing: boolean, list: any[] = state.shapes, extra: any[]
 }
 
 /** Was das Blatt aus einem Programm liest: Rahmen der Schnitte, Bearbeitungen, Zeit, Bild */
-function programInfo(lines: string[], zones: { pts: { x: number; y: number }[] }[], marks?: SheetMarks) {
+async function programInfo(lines: string[], zones: { pts: { x: number; y: number }[] }[], marks?: SheetMarks) {
   const motion = motionLimits();
   const prog = parseGcodeProgram(lines, { motion });
   const isCut = (i: number) => prog.type[i] === MOVE_CUT;
@@ -85,9 +85,11 @@ function programInfo(lines: string[], zones: { pts: { x: number; y: number }[] }
     minY = Math.min(minY, prog.y0[i], prog.y1[i]); maxY = Math.max(maxY, prog.y0[i], prog.y1[i]);
   }
   const has = minX !== Infinity;
-  const { ops, changes } = summarizeJob(lines);
-  // Rust liest dieselben Zeilen (nur Vergleich, bis 200 000 Zeilen)
-  if (importInApp() && lines.length <= 200000) checkImport("setup_sheet_check", { job: { op: "summarize", lines } }, JSON.parse(JSON.stringify({ ops, changes })));
+  // in der App liest Rust die Zeilen (setupsheet.rs, bis 200 000 Zeilen), sonst das Fenster
+  type Sum = ReturnType<typeof summarizeJob>;
+  const { ops, changes } = lines.length <= 200000
+    ? await readInRust<Sum>("setup_sheet_check", { job: { op: "summarize", lines } }, () => summarizeJob(lines), { usable: r => Array.isArray(r?.ops) && Array.isArray(r?.changes) })
+    : summarizeJob(lines);
   // Zwiebelhaut (onionSkin.ts): steht im Programm – bleibt sie stehen, hängen die Teile nach dem Job noch daran
   const sk = skinInfo(lines);
   const h = sk ? (sk.hMax - sk.hMin > 0.005 ? `${sk.hMin.toFixed(2)}–${sk.hMax.toFixed(2)}` : sk.hMax.toFixed(2)) : "";
@@ -120,7 +122,7 @@ async function twoSidedSheet(two: TwoSidedSetup, log: (s: string) => void): Prom
     own.push(...limitReport(lines));
     const pins = two.pinsOn ? two.pins.map(p => (side === "back" ? mirrorPoint(p, two) : p)).map(p => ({ x: p.x, y: p.y, r: two.pinDia / 2 })) : [];
     const list = sideShapes(side);
-    const info = programInfo(lines, zonesFromShapes(list), { rect: two.stock, line, pins });
+    const info = await programInfo(lines, zonesFromShapes(list), { rect: two.stock, line, pins });
     sides.push({
       name, time: info.time, partSize: info.partSize, ops: info.ops, changes: info.changes, warnings: own, svg: info.svg, skin: info.skin,
       tools: toolRows(true, list, side === "front" && two.pinsOn ? [pinTool(two)] : []),
@@ -195,14 +197,14 @@ export async function openSetupSheet(log: (s: string) => void) {
   }
   const drawing = !fromFile || !!two;
   const zones = drawing ? zonesFromShapes(state.shapes) : [];
-  const info = programInfo(lines, zones);
+  const info = await programInfo(lines, zones);
   const { prog, motion, has, minX, minY, maxX, maxY, ops, changes } = info;
   const st = getStock();
   // mit Zwiebelhaut ist das Material dicker als der tiefste Schnitt
   const deep = Math.max(0, -prog.cutMinZ, info.skinStock);
   if (!two) warnings.push(...limitReport(lines));
-  const zero = has ? zeroPosition({ minX, minY, maxX, maxY }) : "other";
-  if (has && importInApp()) checkImport("setup_sheet_check", { job: { op: "zero", minX, minY, maxX, maxY } }, zero);
+  const zero = has ? await readInRust<ReturnType<typeof zeroPosition>>("setup_sheet_check", { job: { op: "zero", minX, minY, maxX, maxY } },
+    () => zeroPosition({ minX, minY, maxX, maxY }), { usable: r => typeof r === "string" }) : "other";
   const zeroText = zero === "other" && has
     ? t("sheet.zero.other", { x: minX.toFixed(1), y: minY.toFixed(1) })
     : t("sheet.zero." + zero);

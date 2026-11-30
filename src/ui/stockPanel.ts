@@ -194,7 +194,7 @@ export function initStockPanel(redraw: () => void, log: (s: string) => void) {
     if (!st.shapes.length) { log(t("gcw.noObjects")); return; }
     const res = await generateGcodeFull(st.shapes, { preview: true }), g = res.gcode;
     if (!g) { log(res.none); return; }
-    const added = markFromGcode(g.split("\n"), t("stock.designLabel"), cutWidthFor(st.shapes));
+    const added = await markFromGcode(g.split("\n"), t("stock.designLabel"), cutWidthFor(st.shapes));
     log(t("stock.marked", { p: added.toFixed(1), total: usedPercent().toFixed(1) }));
   });
   document.getElementById("stock-undo")?.addEventListener("click", () => {
@@ -208,19 +208,19 @@ export function initStockPanel(redraw: () => void, log: (s: string) => void) {
   document.getElementById("btn-place-free")?.addEventListener("click", () => placeSelection(redraw, log));
 
   // ---- Job an der Maschine fertig -> Fläche markieren ----
-  window.addEventListener("cnc-job-done", (e: Event) => {
+  window.addEventListener("cnc-job-done", async (e: Event) => {
     const d = (e as CustomEvent).detail || {};
     if (!d.lines || !d.lines.length) return;
     if (d.simulated) { log(t("stock.demoNotMarked")); return; }
     const width = cutWidthFor(state()?.shapes || []);
     if (d.aborted) {
       if (d.line > 0 && window.confirm(t("stock.confirmPartial", { n: d.line, total: d.lines.length }))) {
-        const added = markFromGcode(d.lines, (d.label || "Job") + " (" + t("stock.partial") + ")", width, d.line, d.mode, d.bed);
+        const added = await markFromGcode(d.lines, (d.label || "Job") + " (" + t("stock.partial") + ")", width, d.line, d.mode, d.bed);
         log(t("stock.marked", { p: added.toFixed(1), total: usedPercent(getStock(d.mode, d.bed)).toFixed(1) }));
       }
       return;
     }
-    const added = markFromGcode(d.lines, d.label || "Job", width, Infinity, d.mode, d.bed);
+    const added = await markFromGcode(d.lines, d.label || "Job", width, Infinity, d.mode, d.bed);
     log(t("stock.markedJob", { p: added.toFixed(1), total: usedPercent(getStock(d.mode, d.bed)).toFixed(1) }));
   });
 
@@ -279,13 +279,13 @@ export function openPlateQuestion(mode: MachineMode) {
 }
 
 /** Auswahl auf die nächste freie Stelle schieben */
-function placeSelection(redraw: () => void, log: (s: string) => void) {
+async function placeSelection(redraw: () => void, log: (s: string) => void) {
   const st = state();
   const ids = new Set(st.selectedShapeIds);
   const sel = st.shapes.filter((s: any) => ids.has(s.id));
   if (!sel.length) { log(t("stock.placeSelectFirst")); return; }
   const others = st.shapes.filter((s: any) => !ids.has(s.id));
-  const res = findFreeSpot(sel, others);
+  const res = await findFreeSpot(sel, others);
   if (!res) { log(t("stock.placeNoRoom")); return; }
   sel.forEach((s: any) => translateShape(s, res.dx, res.dy));
   log(t("stock.placed", { n: sel.length }));

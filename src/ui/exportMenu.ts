@@ -16,7 +16,7 @@ import { layerForShape } from "../laserLayers";
 import { isLaser, isPlasma } from "../machineMode";
 import { modeColor } from "../render";
 import { ExpItem, ExpResult, toSvg, toDxf, toPdf, toHpgl, curveItems } from "../vectorExport";
-import { checkImport, importInApp } from "../importers/importRust";
+import { readInRust } from "../importers/importRust";
 
 export type ExportFormat = "svg" | "dxf" | "pdf" | "plt";
 export const EXPORT_FORMATS: ExportFormat[] = ["svg", "dxf", "pdf", "plt"];
@@ -70,9 +70,9 @@ export async function exportDrawing(format: ExportFormat, all: boolean, log: (s:
   try {
     const p = await save({ title: t("exp.saveTitle", { fmt: NAMES[format] }), defaultPath: `cnc-craft.${format}`, filters: [{ name: NAMES[format], extensions: [format] }] });
     if (!p) return;
-    const r = WRITERS[format](items);
-    // the same in Rust (vexport.rs), in the background; the file written is the TypeScript one
-    if (importInApp()) checkImport("vector_export", { items: raw, format }, r);
+    // in the app Rust writes the file (vexport.rs, vector_export), without Rust the window does
+    const r = await readInRust<ReturnType<(typeof WRITERS)[typeof format]>>("vector_export", { items: raw, format }, () => WRITERS[format](items),
+      { usable: x => typeof x?.data === "string" && Number.isFinite(x.skippedImages ?? 0) });
     await writeFile(String(p), new TextEncoder().encode(r.data));
     log(t("exp.saved", { n: shapes.length, p: String(p) }));
     if (r.skippedImages) log(t("exp.skippedImages", { n: r.skippedImages, fmt: NAMES[format] }));

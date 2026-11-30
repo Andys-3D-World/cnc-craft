@@ -41,13 +41,13 @@ async function filesFrom(name: string, bytes: Uint8Array): Promise<PcbFile[]> {
       else data = await readZipEntry(bytes, e);
       total += data.length;
       if (total > TEXT_MAX) throw new Error("too-big");
-      const f = readPcbFile(e.name, decodeText(data));
+      const f = await readPcbFile(e.name, decodeText(data));
       if (f) out.push(f);
     }
     return out;
   }
   if (bytes.length > TEXT_MAX) throw new Error("too-big");
-  const f = readPcbFile(name, decodeText(bytes));
+  const f = await readPcbFile(name, decodeText(bytes));
   return f ? [f] : [];
 }
 

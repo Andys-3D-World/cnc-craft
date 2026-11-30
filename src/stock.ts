@@ -18,7 +18,7 @@
  */
 import { MM_TO_PIXEL } from "./shapeTransform";
 import { encode, decode, markUsed, footprintCells, freeSpot, type Footprint } from "./stockCore";
-import { checkImport, importInApp } from "./importers/importRust";
+import { importInApp, readInRust } from "./importers/importRust";
 
 /** größter G-Code, den Rust beim Markieren nachrechnet (größere würden das Fenster beim Verschicken kurz anhalten) */
 const CHECK_MAX_LINES = 500_000;
@@ -286,17 +286,21 @@ export function cutWidthFor(shapes: any[], mode: MachineMode = getMachineMode())
  * upToLine: nur bis zu dieser Zeile (bei abgebrochenem Job); width: Schnittbreite in mm.
  * Rückgabe: neu verbrauchte Fläche in Prozent der Platte.
  */
-export function markFromGcode(lines: string[], label: string, width: number, upToLine = Infinity,
-  mode: MachineMode = getMachineMode(), bed = bedIdx): number {
+export async function markFromGcode(lines: string[], label: string, width: number, upToLine = Infinity,
+  mode: MachineMode = getMachineMode(), bed = bedIdx): Promise<number> {
   const s = getStock(mode, bed);
+  const grid = { cols: s.cols, rows: s.rows, cell: s.cell, x: s.x, y: s.y }, undo = encode(s.used);
+  // in der App markiert Rust die Platte (stockgrid.rs, stock_mark_check), sonst das Fenster (stockCore.ts)
+  const ts = () => ({ used: encode(markUsed(s, decode(undo, s.cols * s.rows), lines, width, upToLine, mode)) });
+  const r = lines.length <= CHECK_MAX_LINES
+    ? await readInRust<{ used: string }>("stock_mark_check", { job: { grid, before: undo, text: lines.join("\n"), width,
+      upToLine: Number.isFinite(upToLine) ? upToLine : null, mode } }, ts, { usable: x => typeof x?.used === "string" })
+    : ts();
+  // die Platte wurde inzwischen neu angelegt oder anders markiert: nichts überschreiben
+  if (s.cols !== grid.cols || s.rows !== grid.rows || encode(s.used) !== undo) return 0;
   const before = usedPercent(s);
-  s.undo = encode(s.used);
-  s.used.set(markUsed(s, s.used, lines, width, upToLine, mode));
-  // Rust markiert dieselbe Platte im Hintergrund noch einmal und vergleicht (stockgrid.rs); gespeichert wird dieses Ergebnis
-  if (importInApp() && lines.length <= CHECK_MAX_LINES) {
-    checkImport("stock_mark_check", { job: { grid: { cols: s.cols, rows: s.rows, cell: s.cell, x: s.x, y: s.y }, before: s.undo, text: lines.join("\n"), width,
-      upToLine: Number.isFinite(upToLine) ? upToLine : null, mode } }, { used: encode(s.used) });
-  }
+  s.undo = undo;
+  s.used.set(decode(r.used, s.cols * s.rows));
 
   const after = usedPercent(s);
   s.jobs.push({ date: new Date().toISOString(), label, percent: Math.round(after * 10) / 10 });
@@ -379,17 +383,16 @@ export function ownStock(): Stock | null {
  * Hindernisse: verbrauchte Fläche + alle anderen Formen (mit Abstand).
  * Rückgabe: Verschiebung in Welt-Pixeln, oder null wenn kein Platz ist.
  */
-export function findFreeSpot(selected: any[], others: any[]): { dx: number; dy: number } | null {
+export async function findFreeSpot(selected: any[], others: any[]): Promise<{ dx: number; dy: number } | null> {
   const s = getStock();
-  const res = freeSpot(s, s.used, selected.map(sh => footprint(sh, s)), others.map(o => footprint(o, s)));
-  // Rust sucht dieselbe Stelle im Hintergrund und vergleicht (stockgrid.rs); verschoben wird nach diesem Ergebnis.
-  // Bilder nur mit Maßen (ihre Bilddaten braucht die Rechnung nicht)
-  if (importInApp()) {
-    const plain = (sh: any) => (sh.type === "image" ? { id: sh.id, type: sh.type, x: sh.x, y: sh.y, w: sh.w, h: sh.h } : structuredClone(sh));
-    const withR = (sh: any) => ({ shape: plain(sh), R: 2 * shapeToolRadius(sh) + stockOptions.margin });
-    checkImport("free_spot_check", { job: { grid: { cols: s.cols, rows: s.rows, cell: s.cell, x: s.x, y: s.y }, used: encode(s.used), selected: selected.map(withR), others: others.map(withR) } }, res);
-  }
-  return res;
+  // in der App sucht Rust die Stelle (stockgrid.rs, free_spot_check), sonst das Fenster. Bilder nur mit Maßen
+  const plain = (sh: any) => (sh.type === "image" ? { id: sh.id, type: sh.type, x: sh.x, y: sh.y, w: sh.w, h: sh.h } : structuredClone(sh));
+  const withR = (sh: any) => ({ shape: plain(sh), R: 2 * shapeToolRadius(sh) + stockOptions.margin });
+  const ts = () => freeSpot(s, s.used, selected.map(sh => footprint(sh, s)), others.map(o => footprint(o, s)));
+  if (!importInApp()) return ts();
+  return readInRust<{ dx: number; dy: number } | null>("free_spot_check",
+    { job: { grid: { cols: s.cols, rows: s.rows, cell: s.cell, x: s.x, y: s.y }, used: encode(s.used), selected: selected.map(withR), others: others.map(withR) } },
+    ts, { usable: r => r === null || (Number.isFinite(r.dx) && Number.isFinite(r.dy)) });
 }
 
 // ---------------------------------------------------------------------

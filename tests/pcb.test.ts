@@ -171,13 +171,13 @@ test("clipping, cut width, pass count", () => {
 });
 
 // ---------------- Platine → Formen ----------------
-test("roles from attributes and names; unknown files are not taken", () => {
+test("roles from attributes and names; unknown files are not taken", async () => {
   for (const [n, f, r] of [["a.gbr", "Copper,L1,Top", "top"], ["a.gbr", "Copper,L2,Bot", "bottom"], ["a.gbr", "Profile,NP", "outline"], ["a.gbr", "Soldermask,Top", "ignore"],
     ["x-F_Cu.gbr", "", "top"], ["x-B_Cu.gbr", "", "bottom"], ["x-F_Mask.gbr", "", "ignore"], ["x-Edge_Cuts.gbr", "", "outline"], ["b.GTL", "", "top"], ["b.gbl", "", "bottom"], ["b.gko", "", "outline"], ["b.gto", "", "ignore"],
     ["copper_top.gbr", "", "top"], ["profile.gbr", "", "outline"]] as const) assert.equal(guessRole(n, f), r, n + f);
-  assert.equal(readPcbFile("a.txt", "hello world"), null);
-  assert.equal(readPcbFile("a.gbr", HEAD + "M02*")!.role, "ignore");
-  assert.equal(readPcbFile("a.drl", "M48\nMETRIC\nT1C0.8\n%\nT1\nX1.0Y1.0\nM30")!.role, "drill");
+  assert.equal(await readPcbFile("a.txt", "hello world"), null);
+  assert.equal((await readPcbFile("a.gbr", HEAD + "M02*"))!.role, "ignore");
+  assert.equal((await readPcbFile("a.drl", "M48\nMETRIC\nT1C0.8\n%\nT1\nX1.0Y1.0\nM30"))!.role, "drill");
   assert.ok(surelyExcellon("M48\nMETRIC,TZ\nT01C0.8\n%"));
   assert.ok(!surelyExcellon("G21\nM48\nG0 X1")); assert.ok(!surelyExcellon("%\nO1\nM48\nG0X1"));
 });
@@ -190,11 +190,11 @@ test("outline: loose lines in any order become closed loops, biggest first, doub
   near(Math.abs(polygonArea(r.loops[0])), 1200, 1); near(Math.abs(polygonArea(r.loops[1])), 25, 1e-6);
 });
 
-test("board, placing, mirroring, hole tools and shapes", () => {
+test("board, placing, mirroring, hole tools and shapes", async () => {
   const files = [
-    readPcbFile("b-Edge_Cuts.gbr", parseHead("D10*X100000000Y50000000D02*X140000000D01*Y80000000D01*X100000000D01*Y50000000D01*"))!,
-    readPcbFile("b-B_Cu.gbr", parseHead("D10*X110000000Y60000000D03*"))!,
-    readPcbFile("b.drl", "M48\nMETRIC\nT1C0.8\nT2C3.2\nT3C1.0\nT4C0.55\n%\nT1\nX110.0Y60.0\nT2\nX105.0Y55.0\nT3\nX120.0Y70.0G85X125.0Y70.0\nT4\nX112.0Y60.0\nM30")!,
+    await readPcbFile("b-Edge_Cuts.gbr", parseHead("D10*X100000000Y50000000D02*X140000000D01*Y80000000D01*X100000000D01*Y50000000D01*"))!,
+    await readPcbFile("b-B_Cu.gbr", parseHead("D10*X110000000Y60000000D03*"))!,
+    await readPcbFile("b.drl", "M48\nMETRIC\nT1C0.8\nT2C3.2\nT3C1.0\nT4C0.55\n%\nT1\nX110.0Y60.0\nT2\nX105.0Y55.0\nT3\nX120.0Y70.0G85X125.0Y70.0\nT4\nX112.0Y60.0\nM30")!,
   ];
   const b = boardOf(files)!;
   assert.deepEqual(b.box, { x0: 100, y0: 50, x1: 140, y1: 80 });
