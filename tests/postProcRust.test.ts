@@ -4,6 +4,7 @@
 // fixtures/postproc-cases.json.gz; `cargo test postproc` compares. The second test reads every translated file back with
 // samePath (src/post/pathCompare.ts, Rust: pathcheck.rs), plus files spoilt on purpose → postcheck-cases.json.gz.
 // After a wanted change:  UPDATE_FIXTURES=1 npm test  then  cd src-tauri && cargo test postproc pathcheck
+import "./rustGen.ts"; // loads the WebAssembly (the post-processor runs only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
