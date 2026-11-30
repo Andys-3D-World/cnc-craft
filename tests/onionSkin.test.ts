@@ -1,5 +1,6 @@
 // Tests for the onion skin (router): passes, the last cut, combinations and the notes in the G-code – run with `npm test`
 // All depths are worked out by hand in the comments.
+import "./rustGen.ts"; // loads the WebAssembly (the G-code summary is read only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";

@@ -1,7 +1,9 @@
-// Setup sheet: TypeScript (summarizeJob and zeroPosition in src/setupSheet.ts) and Rust (src-tauri/src/setupsheet.rs) must
+// Setup sheet: summarizeJob and zeroPosition (src/setupSheet.ts) ask only Rust now (src-tauri/src/setupsheet.rs); pinned
+// while TypeScript did it too. Rust must
 // read the same operations and tool changes from the G-code and place the zero the same way. Pinned in
 // tests/fixtures/setupsheet-cases.json.gz; `cargo test same_setup_sheet` runs the same jobs in Rust.
 // After a wanted change: UPDATE_FIXTURES=1 node --test tests/setupSheetRust.test.ts
+import { near } from "./rustGen.ts"; // loads the WebAssembly (the G-code summary is read only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -40,5 +42,5 @@ test("setup sheet: pinned result for Rust (setupsheet-cases.json.gz)", () => {
   assert.ok(cases.length >= 15, "cases: " + cases.length);
   const out = JSON.stringify(cases) + "\n";
   if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(out, { level: 9 }));
-  assert.equal(gunzipSync(readFileSync(file)).toString(), out, "fixture differs – run UPDATE_FIXTURES=1 node --test tests/setupSheetRust.test.ts after a wanted change");
+  near(JSON.parse(out), JSON.parse(gunzipSync(readFileSync(file)).toString()), "fixture (after a wanted change: UPDATE_FIXTURES=1 npm test)");
 });

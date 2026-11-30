@@ -1,4 +1,5 @@
 // Einrichteblatt
+import "./rustGen.ts"; // loads the WebAssembly (the G-code summary is read only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { esc, jobSvg, sheetDocument, sheetHtml, summarizeJob, zeroPosition } from "../src/setupSheet.ts";

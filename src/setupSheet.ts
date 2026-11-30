@@ -1,9 +1,10 @@
 /**
- * EINRICHTEBLATT: Rechnung und HTML (ohne Abhängigkeiten, Tests: `npm test`)
+ * EINRICHTEBLATT: HTML im Fenster; das Lesen des G-Codes (Schritte, Wechsel, Nullpunkt) rechnet nur Rust (setupsheet.rs)
  *
  * Alle Namen (Werkzeuge, Dateien, Kommentare aus dem G-Code) gehen durch esc().
  * Das HTML braucht kein Skript und keine Datei von außen: läuft im App-Fenster und als gespeicherte Datei.
  */
+import { rustNow } from "./wasm/rustNow.ts";
 
 export const esc = (s: unknown) => String(s ?? "")
   .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
@@ -11,52 +12,20 @@ export const esc = (s: unknown) => String(s ?? "")
 export interface SheetOp { label: string; depth: number | null; feed: number | null; line: number }
 export interface SheetChange { line: number; code: string; note: string }
 
-/** Bearbeitungen und Werkzeugwechsel aus dem G-Code lesen */
+/** Arbeitsschritte (Werkzeug/Tiefe/Vorschub) und Werkzeugwechsel aus dem G-Code – liest nur Rust (setupsheet.rs) */
 export function summarizeJob(lines: string[]): { ops: SheetOp[]; changes: SheetChange[] } {
-  const ops: SheetOp[] = [];
-  const changes: SheetChange[] = [];
-  let cur: SheetOp | null = null, motion = 0, feed: number | null = null, k = 1;
-  const WORD = /([A-Z])\s*([-+]?\d*\.?\d+)/g;
-  lines.forEach((raw, i) => {
-    const trimmed = raw.trim();
-    const mark = trimmed.match(/^\(-{2,}\s*(.*?)\s*-*\)$/);
-    if (mark) { cur = { label: mark[1], depth: null, feed: null, line: i }; ops.push(cur); return; }
-    const note = (trimmed.match(/\(([^)]*)\)/) || [])[1] || "";
-    const code = trimmed.replace(/\([^)]*\)/g, "").replace(/;.*$/, "").toUpperCase().trim();
-    if (!code || code[0] === "$") return;
-    let z: number | undefined, xy = false, m: RegExpExecArray | null;
-    WORD.lastIndex = 0;
-    while ((m = WORD.exec(code)) !== null) {
-      const v = parseFloat(m[2]);
-      if (m[1] === "G") {
-        if (v === 0 || v === 1 || v === 2 || v === 3) motion = v;
-        else if (v === 20) k = 25.4;
-        else if (v === 21) k = 1;
-      } else if (m[1] === "F") feed = v * k;
-      else if (m[1] === "Z") z = v * k;
-      else if (m[1] === "X" || m[1] === "Y") xy = true;
-      else if (m[1] === "M" && (v === 6 || v === 0 || v === 1)) changes.push({ line: i, code: `M${v}`, note });
-    }
-    if (motion === 0) return;
-    if (!cur) { cur = { label: "", depth: null, feed: null, line: i }; ops.push(cur); }
-    const c: SheetOp = cur;
-    if (z !== undefined && (c.depth === null || z < c.depth)) c.depth = z;
-    if (xy && feed !== null && (c.feed === null || feed > c.feed)) c.feed = feed;
-  });
-  return { ops: ops.filter(o => o.depth !== null || o.feed !== null), changes };
+  const r = rustNow<{ ops: SheetOp[]; changes: SheetChange[] }>("setup_sheet_check", { job: { op: "summarize", lines } });
+  if (!r || !Array.isArray(r.ops)) throw new Error("setup_sheet_check: Rust (WebAssembly) is not available");
+  return r;
 }
 
 export type ZeroWhere = "bl" | "br" | "tl" | "tr" | "center" | "other";
 
-/** Wo liegt X0 Y0 am Teil? tol: so viel mm Abweichung zählt noch als Ecke/Mitte */
+/** Wo liegt der Nullpunkt am Werkstück (Ecke, Mitte, sonst "other")? – rechnet nur Rust (setupsheet.rs) */
 export function zeroPosition(b: { minX: number; minY: number; maxX: number; maxY: number }, tol = 2): ZeroWhere {
-  const atX = (v: number) => Math.abs(v) <= tol;
-  if (atX((b.minX + b.maxX) / 2) && atX((b.minY + b.maxY) / 2)) return "center";
-  if (atX(b.minX) && atX(b.minY)) return "bl";
-  if (atX(b.maxX) && atX(b.minY)) return "br";
-  if (atX(b.minX) && atX(b.maxY)) return "tl";
-  if (atX(b.maxX) && atX(b.maxY)) return "tr";
-  return "other";
+  const r = rustNow<ZeroWhere>("setup_sheet_check", { job: { op: "zero", minX: b.minX, minY: b.minY, maxX: b.maxX, maxY: b.maxY, tol } });
+  if (typeof r !== "string") throw new Error("setup_sheet_check: Rust (WebAssembly) is not available");
+  return r;
 }
 
 /** Bild der Schnitte als SVG (y nach oben; Anzahl Strecken begrenzt, damit die Seite klein bleibt) */

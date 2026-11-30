@@ -243,6 +243,7 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
             }
         }
         "vexport_parts" => vexport::parts(a)?,
+        "setup_sheet_check" => setupsheet::run(&parse(a, "job")?),
         "nest_check" => {
             let job: nest::Job = parse(a, "job")?;
             nest::run(&job)
