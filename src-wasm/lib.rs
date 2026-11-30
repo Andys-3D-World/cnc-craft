@@ -247,6 +247,7 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
                 Err(e) => json!({ "error": e }),
             }
         }
+        "arcfit_parts" => arcfit::parts(a)?,
         "vexport_parts" => vexport::parts(a)?,
         "setup_sheet_check" => setupsheet::run(&parse(a, "job")?),
         "body3d_check" => body3d::run(&parse(a, "job")?),

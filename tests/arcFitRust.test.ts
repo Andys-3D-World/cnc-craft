@@ -1,8 +1,10 @@
-// Arc fitting (G1 chains to G2/G3, path arcs, circle detection): TypeScript (src/arcFit.ts) and Rust
+// Arc fitting (G1 chains to G2/G3, path arcs, circle detection) is done only in Rust now (src/arcFit.ts asks the
+// WebAssembly; pinned while TypeScript did it too) –
 // (src-tauri/src/arcfit.rs) must give the same result. Both sides read the same cases (fixtures/arcfit-cases.json).
 // This test pins what the TypeScript gives (fixtures/arcfit-expected.json); `cargo test` compares the Rust result with it.
 // G-code is compared line by line, exactly: this is text that goes to the machine.
 // After a wanted change:  UPDATE_FIXTURES=1 npm test   then   cd src-tauri && cargo test arcfit
+import "./rustGen.ts"; // loads the WebAssembly (arc fitting runs only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";

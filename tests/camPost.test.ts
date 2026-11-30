@@ -1,4 +1,5 @@
 // Checked post steps (src/camPost.ts): what counts as "the same result" between the TypeScript and Rust
+import "./rustGen.ts"; // loads the WebAssembly (arc fitting runs only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { sameDeep, firstDiff, nearLines, recordPost, notePost, takePost, checkPost } from "../src/camPost.ts";

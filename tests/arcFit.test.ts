@@ -1,4 +1,5 @@
 // Tests für Arc Fitting – laufen mit `npm test`
+import "./rustGen.ts"; // loads the WebAssembly (arc fitting runs only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { fitArcs, clampArcTol } from "../src/arcFit.ts";

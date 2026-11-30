@@ -1,5 +1,6 @@
 // Tests für Kamera-Offset und Fadenkreuz – laufen mit `npm test`
 // Der wichtigste Teil ist das Vorzeichen: Ein falsches Vorzeichen setzt den Nullpunkt auf die falsche Seite.
+import "./rustGen.ts"; // loads the WebAssembly (arc fitting runs only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {

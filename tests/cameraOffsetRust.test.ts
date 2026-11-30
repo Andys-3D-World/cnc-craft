@@ -3,6 +3,7 @@
 // place the crosshair in the picture the same way. Calls are [name, ...args]; the answers are pinned in
 // tests/fixtures/cameraoffset-cases.json.gz; `cargo test same_camera_offset` runs the same calls in Rust.
 // After a wanted change: UPDATE_FIXTURES=1 node --test tests/cameraOffsetRust.test.ts
+import "./rustGen.ts"; // loads the WebAssembly (arc fitting runs only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";

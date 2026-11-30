@@ -1,6 +1,7 @@
 // Camera math: TypeScript (src/camera/cameraMath.ts) and Rust (src-tauri/src/cameramath.rs) must give the same result.
 // This test pins the TypeScript answers in tests/fixtures/cameramath-cases.json.gz; `cargo test same_camera_math` runs
 // the same jobs in Rust and compares them. After a wanted change: UPDATE_FIXTURES=1 node --test tests/cameraRust.test.ts
+import "./rustGen.ts"; // loads the WebAssembly (arc fitting runs only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";

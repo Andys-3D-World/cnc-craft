@@ -442,6 +442,31 @@ struct Link {
 }
 
 /// Fertigen Fräs-G-Code nachbearbeiten: G1-Ketten, die auf einem Bogen liegen, werden zu G2/G3
+/// Für das Fenster (WebAssembly) und die Tests: op "gcode" (G1-Ketten zu G2/G3), "path" (Linienzug als Geraden und
+/// Bögen mit Wölbung), "circle" (ist der Linienzug ein Kreis? verpackt als { c: … oder null })
+#[allow(dead_code)] // die App braucht es nicht
+pub fn parts(a: &serde_json::Value) -> Result<serde_json::Value, String> {
+    use serde_json::json;
+    let tol = a.get("tol").and_then(|v| v.as_f64()).ok_or("tol")?;
+    let pts = || -> Result<Vec<Pt>, String> {
+        a.get("pts").and_then(|v| v.as_array()).ok_or("pts")?.iter().map(|p| Ok([p.get("x").and_then(|v| v.as_f64()).unwrap_or(f64::NAN), p.get("y").and_then(|v| v.as_f64()).unwrap_or(f64::NAN)])).collect()
+    };
+    let xy = |p: &Pt| json!({ "x": p[0], "y": p[1] });
+    match a.get("op").and_then(|v| v.as_str()) {
+        Some("gcode") => {
+            let r = fit_arcs(a.get("gcode").and_then(|v| v.as_str()).ok_or("gcode")?, tol);
+            Ok(json!({ "gcode": r.gcode, "before": r.before, "after": r.after, "arcs": r.arcs }))
+        }
+        Some("path") => {
+            let closed = a.get("closed").and_then(|v| v.as_bool()).unwrap_or(false);
+            let (p, b) = fit_path_arcs(&pts()?, closed, tol);
+            Ok(json!({ "pts": p.iter().map(xy).collect::<Vec<_>>(), "bulges": b }))
+        }
+        Some("circle") => Ok(json!({ "c": fit_circle(&pts()?, tol).map(|c| json!({ "cx": c[0], "cy": c[1], "r": c[2] })) })),
+        _ => Err("op".into()),
+    }
+}
+
 pub fn fit_arcs(gcode: &str, tolerance: f64) -> ArcFitResult {
     let tol = clamp_arc_tol(tolerance);
     let lines: Vec<&str> = gcode.split('\n').collect();
@@ -520,6 +545,15 @@ mod tests {
     use super::*;
     use serde_json::Value;
 
+    #[test]
+    fn parts_gcode_path_circle() {
+        use serde_json::json;
+        let g = parts(&json!({ "op": "gcode", "gcode": "G1 X0 Y0\nG1 X1 Y0\n", "tol": 0.01 })).unwrap();
+        assert!(g["gcode"].as_str().unwrap().contains("G1"));
+        let ring: Vec<serde_json::Value> = (0..40).map(|i| { let a = i as f64 / 40.0 * std::f64::consts::TAU; json!({ "x": 10.0 * a.cos(), "y": 10.0 * a.sin() }) }).collect();
+        assert!(parts(&json!({ "op": "circle", "pts": ring, "tol": 0.02 })).unwrap()["c"]["r"].as_f64().is_some());
+        assert_eq!(parts(&json!({ "op": "circle", "pts": [], "tol": 0.02 })).unwrap(), json!({ "c": null }));
+    }
     #[test]
     fn rounding_like_to_fixed() {
         assert_eq!(to_fixed3(0.0625), "0.063"); // genau auf der Hälfte: JavaScript rundet weg von null
