@@ -12,7 +12,7 @@ import { nodesForRust, plateSummary, pointsSummary, printCutSummary } from "../s
 import { dimSide, pickSegment, setSegmentLength } from "../src/editor/lineDim.ts";
 import { MM_TO_PIXEL as PX, createCircle, createPolyline } from "../src/shapeTransform.ts";
 import { assignPartGroups } from "../src/editor/parts.ts";
-import { partSummary } from "../src/editor/editMathRust.ts";
+import { applyPartGroups, partSummary } from "../src/editor/editMathRust.ts";
 
 const file = new URL("./fixtures/editmath-cases.json.gz", import.meta.url);
 const copy = <T>(v: T): T => JSON.parse(JSON.stringify(v));
@@ -106,4 +106,31 @@ test("bezier and distribute: pinned result for Rust (editmath-cases.json.gz)", (
   const out = JSON.stringify(cases) + "\n";
   if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(out, { level: 9 }));
   assert.equal(gunzipSync(readFileSync(file)).toString(), out, "fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change");
+});
+
+// In the app the parts come from Rust's answer (applyPartGroups); taken over from the window's answer they must be the same
+// parts assignPartGroups makes: same shapes together, old groups kept or removed the same way.
+test("part groups: taking over the answer gives the parts assignPartGroups made", () => {
+  const Q = (x: number, y: number) => ({ x: x * PX, y: y * PX });
+  let id = 0;
+  const poly = (l: [number, number][], closed = true, more: Record<string, unknown> = {}) => ({ ...createPolyline(l.map(([x, y]) => Q(x, y)), closed, closed ? "outside" : "on-line", more), id: "p" + ++id });
+  const circ = (x: number, y: number, r: number) => ({ ...createCircle(x * PX, y * PX, r * PX, "inside"), id: "p" + ++id });
+  const plate = (x: number, y: number) => poly([[x, y], [x + 100, y], [x + 100, y + 60], [x, y + 60]]);
+  const sets: [string, any[]][] = [
+    ["plate with holes", [plate(0, 0), circ(20, 20, 5), circ(70, 30, 8)]],
+    ["two plates", [plate(0, 0), plate(120, 0), circ(20, 20, 5), circ(140, 20, 5)]],
+    ["island in a hole", [plate(0, 0), poly([[10, 10], [90, 10], [90, 50], [10, 50]]), poly([[30, 20], [60, 20], [60, 40], [30, 40]]), circ(45, 30, 3)]],
+    ["loose lines and an old group", [plate(0, 0), poly([[10, 10], [50, 30]], false), poly([[200, 10], [250, 30]], false, { groupId: "old" }), poly([[300, 10], [310, 30]], false)]],
+  ];
+  const partition = (l: any[]) => { const m = new Map<string, number>(); return l.map(x => x.groupId === undefined ? -1 : x.groupId === "old" ? "old" : (m.has(x.groupId) ? m.get(x.groupId) : (m.set(x.groupId, m.size), m.size - 1))); };
+  for (const [name, list] of sets) {
+    const a = structuredClone(list), b = structuredClone(list);
+    const before = a.map(x => x.groupId);
+    const parts = assignPartGroups(a);
+    const r = JSON.parse(JSON.stringify({ groups: partSummary(before, a.map(x => x.groupId)), parts }));
+    applyPartGroups(b, r);
+    assert.equal(r.parts, parts, name);
+    assert.deepEqual(partition(b), partition(a), name + ": parts");
+    assert.deepEqual(b.map(x => x.groupId === undefined), a.map(x => x.groupId === undefined), name + ": without group");
+  }
 });

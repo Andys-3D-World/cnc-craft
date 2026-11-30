@@ -156,7 +156,7 @@ export async function importBytes(name: string, bytes: Uint8Array, fullPath?: st
     else throw new Error(t("imp.errType", { ext }));
 
     if (!res) return; // Dialog abgebrochen
-    insertResult(res, name, ext !== "nc" && !IMPORT_EXTENSIONS.gcode.includes(ext));
+    await insertResult(res, name, ext !== "nc" && !IMPORT_EXTENSIONS.gcode.includes(ext));
   } catch (err) {
     log(`${t("imp.error")} ${name}: ${err instanceof Error ? err.message : String(err)}`);
   }
@@ -201,7 +201,7 @@ export async function reimportBytes(source: string, name: string, bytes: Uint8Ar
     return;
   }
   const res = await parseVector(ext, bytes);
-  const built = buildShapes(res, source, true, false, "file");
+  const built = await buildShapes(res, source, true, false, "file");
   if (!built) { log(t("imp.noShapes", { name })); return; }
   openReimportPanel({ source, name, shapes: built.shapes, mesh: false, warnings: res.warnings, log, redraw: ctx.redraw, asNew });
 }
@@ -211,7 +211,7 @@ async function importFresh(name: string, bytes: Uint8Array) {
   const ext = extOf(name);
   try {
     if (IMPORT_EXTENSIONS.model.includes(ext)) await openStlFromBytes(name, bytes, ctx.state, ctx.redraw, ctx.log);
-    else { insertResult(await parseVector(ext, bytes), name, true); checkpoint(); }
+    else { await insertResult(await parseVector(ext, bytes), name, true); checkpoint(); }
   } catch (err) {
     ctx.log(`${t("imp.error")} ${name}: ${err instanceof Error ? err.message : String(err)}`);
   }
@@ -272,7 +272,7 @@ interface Built { shapes: any[]; parts: number; texts: number; bounds: NonNullab
  * Formen aus dem Ergebnis einer Datei. `place`: auf dem Bett (liegt sie nicht darauf, bei X10/Y10), sonst so, wie die
  * Datei sie hat (für „Zeichnung neu einlesen“). `run` = Kennung dieses Imports, null = ohne Herkunft an den Formen.
  */
-function buildShapes(res: ImportResult, name: string, autoModes: boolean, place: boolean, run: string | null): Built | null {
+async function buildShapes(res: ImportResult, name: string, autoModes: boolean, place: boolean, run: string | null): Promise<Built | null> {
 
   // Text in Konturen umwandeln (DXF-Texte). Jeder Text bleibt als Ganzes zusammen.
   const textPaths: (ImpPath & { textIdx: number })[] = [];
@@ -342,7 +342,7 @@ function buildShapes(res: ImportResult, name: string, autoModes: boolean, place:
     shapes.push(s);
   });
   // Jedes Teil (Außenkontur + Löcher) wird eine eigene Gruppe -> einzeln verschiebbar
-  const parts = checkedPartGroups(shapes, assignPartGroups); // also done by Rust (editmath.rs) to compare
+  const parts = await checkedPartGroups(shapes, assignPartGroups); // in the app Rust finds the parts (editmath.rs)
   const textGroups = new Map<number, string>();
   textPaths.forEach(p => {
     if (!textGroups.has(p.textIdx)) textGroups.set(p.textIdx, "text-" + newId());
@@ -352,9 +352,9 @@ function buildShapes(res: ImportResult, name: string, autoModes: boolean, place:
   return { shapes, parts, texts: textGroups.size, bounds: b, inside, open: paths.filter(p => !p.closed).length };
 }
 
-function insertResult(res: ImportResult, name: string, autoModes: boolean) {
+async function insertResult(res: ImportResult, name: string, autoModes: boolean) {
   const { state, log } = ctx;
-  const built = buildShapes(res, name, autoModes, true, REIMPORT_EXTENSIONS.includes(extOf(name)) ? newId() : null);
+  const built = await buildShapes(res, name, autoModes, true, REIMPORT_EXTENSIONS.includes(extOf(name)) ? newId() : null);
   if (!built) {
     log(t("imp.noShapes", { name }));
     res.warnings.forEach(w => log(`${t("log.note")} ${w}`));

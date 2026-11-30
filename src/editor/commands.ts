@@ -40,7 +40,7 @@ import { offsetOpenPath, sideOf } from "./offsetOpen";
 import { checkImport, importInApp, readInRust } from "../importers/importRust";
 import { opSummary, opFromSummary, opSumUsable, type OpSum, tileSummary, tilesFromSummary, tileSumUsable, type TileSum, patternFromPlan, patternPlanUsable, type PatternPlanSum, applyFillet, filletUsable, type FilletRow } from "./shapeOpsRust";
 import { joinOpenSummary, path as rustPath, pts as rustPts } from "./pathOpsRust";
-import { checkEditMath, checkedPartGroups } from "./editMathRust";
+import { checkedPartGroups } from "./editMathRust";
 import { shapeInfo } from "./shapeRust";
 import { explodePath, joinOpen } from "./joinExplode";
 import { runCommand } from "./cmdLine";
@@ -214,12 +214,12 @@ export const commands: Record<string, () => void> = {
     done();
   },
 
-  splitParts: () => {
+  splitParts: async () => {
     const st = app();
     const sel = selectedShapes();
     const list = sel.length ? sel : st.shapes;
     if (!list.length) return;
-    const n = checkedPartGroups(list, assignPartGroups); // also done by Rust (editmath.rs) to compare
+    const n = await checkedPartGroups(list, assignPartGroups); // in the app Rust finds the parts (editmath.rs)
     log(t("edit.splitParts", { n }));
     st.selectedShapeIds = [];
     done();
@@ -458,7 +458,7 @@ function layerKey(s: any): string {
 }
 
 /** Gleichmäßig verteilen: gleiche Lücken zwischen 3 oder mehr Teilen (Gruppen zählen als ein Teil) */
-function distribute(axis: "x" | "y") {
+async function distribute(axis: "x" | "y") {
   const units = new Map<string, any[]>();
   selectedShapes().forEach(s => {
     const key = s.groupId || s.id;
@@ -470,9 +470,10 @@ function distribute(axis: "x" | "y") {
     const b = groupBounds(m)!;
     return axis === "x" ? { min: b.minX, max: b.maxX } : { min: b.minY, max: b.maxY };
   });
-  const r = distributeDeltas(items);
-  // the same in Rust (editmath.rs), in the background; the shapes move by the TypeScript result
-  checkEditMath({ op: "distribute", items }, r ? { deltas: [...r.deltas], gap: r.gap } : null);
+  // in the app Rust works out the moves (editmath.rs, edit_math_check), without Rust the window does
+  const r = await readInRust<{ deltas: number[]; gap: number } | null>("edit_math_check", { job: { op: "distribute", items } },
+    () => { const x = distributeDeltas(items); return x ? { deltas: [...x.deltas], gap: x.gap } : null; },
+    { usable: x => x === null || (x.deltas.length === items.length && x.deltas.every(Number.isFinite) && Number.isFinite(x.gap)) });
   if (!r) { log(t("dist.needThree")); return; }
   list.forEach((m, i) => m.forEach(s => translateShape(s, axis === "x" ? r.deltas[i] : 0, axis === "y" ? r.deltas[i] : 0)));
   log(t(r.gap < 0 ? "dist.overlap" : "dist.done", { n: list.length, gap: (r.gap / MM_TO_PIXEL).toFixed(2) }));
