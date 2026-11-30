@@ -1,4 +1,5 @@
 // Gleichmäßig verteilen – laufen mit `npm test`
+import "./rustGen.ts"; // loads the WebAssembly (calculated only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { distributeDeltas } from "../src/editor/distribute.ts";

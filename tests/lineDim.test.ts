@@ -1,4 +1,5 @@
 // Linie bemaßen: Stück finden und Länge ändern – laufen mit `npm test`
+import "./rustGen.ts"; // loads the WebAssembly (calculated only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { dimSide, pickSegment, setSegmentLength } from "../src/editor/lineDim.ts";

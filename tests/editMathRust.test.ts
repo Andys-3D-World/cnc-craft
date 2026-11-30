@@ -1,7 +1,8 @@
-// Bézier curves and distributing: TypeScript (src/editor/bezierCore.ts, distribute.ts) and Rust (src-tauri/src/editmath.rs)
-// must give the same result. This test pins the TypeScript answers in tests/fixtures/editmath-cases.json.gz;
-// `cargo test same_edit_math` runs the same jobs in Rust and compares them.
+// Edit calculations of src-tauri/src/editmath.rs: Bézier curves, distributing, line dimensions and finding parts are done
+// only in Rust now (the functions in src/editor/bezierCore.ts, distribute.ts, lineDim.ts, parts.ts ask the WebAssembly);
+// Print & Cut and the slanted plate still compare with the window. Pinned in tests/fixtures/editmath-cases.json.gz.
 // After a wanted change: UPDATE_FIXTURES=1 node --test tests/editMathRust.test.ts
+import { near } from "./rustGen.ts"; // loads the WebAssembly
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -105,7 +106,7 @@ test("bezier and distribute: pinned result for Rust (editmath-cases.json.gz)", (
 
   const out = JSON.stringify(cases) + "\n";
   if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(out, { level: 9 }));
-  assert.equal(gunzipSync(readFileSync(file)).toString(), out, "fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change");
+  near(JSON.parse(out), JSON.parse(gunzipSync(readFileSync(file)).toString()), "fixture (after a wanted change: UPDATE_FIXTURES=1 npm test)");
 });
 
 // In the app the parts come from Rust's answer (applyPartGroups); taken over from the window's answer they must be the same

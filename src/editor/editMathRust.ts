@@ -8,7 +8,6 @@
 import { checkImport, importInApp, readInRust } from "../importers/importRust.ts";
 import { newId } from "../shapeTransform.ts";
 import { rustNow } from "../wasm/rustNow.ts";
-import { flatten as flattenTs } from "./bezierCore.ts";
 
 /** Sofort in Rust (editmath.rs als WebAssembly); ohne Rust oder bei unbrauchbarer Antwort rechnet das Fenster (ts) */
 export function editMathNow<T>(job: Record<string, unknown> & { op: string }, ts: () => T, ok: (r: any) => boolean): T {
@@ -17,10 +16,16 @@ export function editMathNow<T>(job: Record<string, unknown> & { op: string }, ts
 }
 export const okXY = (v: unknown) => Array.isArray(v) && v.every(q => q && Number.isFinite(q.x) && Number.isFinite(q.y));
 
-/** Bézier-Knoten → Punkte: sofort in Rust, sonst bezierCore.ts */
-export function flattenNow(nodes: BezNode[], closed: boolean) {
-  return editMathNow({ op: "flatten", nodes: nodesForRust(nodes), closed }, () => flattenTs(nodes, closed), okXY);
+/** Nur in Rust (editmath.rs als WebAssembly, Antwort verpackt); ohne Antwort ein Fehler – das Fenster rechnet nicht selbst */
+export function editMathOnly<T>(job: Record<string, unknown> & { op: string }): T {
+  const w = rustNow<{ r: T }>("edit_math_wrapped", { job });
+  if (!w || typeof w !== "object" || !("r" in w)) throw new Error(`edit_math_wrapped ${job.op}: Rust (WebAssembly) is not available`);
+  return w.r;
 }
+
+/** Bézier-Knoten → Punkte: nur in Rust */
+export const flattenNow = (nodes: BezNode[], closed: boolean): { x: number; y: number }[] =>
+  editMathOnly({ op: "flatten", nodes: nodesForRust(nodes), closed });
 import type { BezNode } from "./bezierCore.ts";
 import { applyFit, fitProblem, orderMarks, plateFit, plateProblem, twoPointFit, type TwoPointFit } from "./printCut.ts";
 
@@ -50,7 +55,7 @@ export type PartGroups = { groups: (number | null | "same")[]; parts: number };
  * das wird übernommen (applyPartGroups). Ohne Rust teilt das Fenster selbst (run = assignPartGroups).
  */
 export async function checkedPartGroups(list: any[], run: (l: any[]) => number): Promise<number> {
-  if (!importInApp()) return run(list);
+  if (!importInApp()) return run(list); // run = assignPartGroups (rechnet ebenfalls in Rust, im Fenster)
   const snap = list.map(s => Object.fromEntries(Object.entries(s).filter(([, v]) => !(typeof v === "string" && v.length > 10000))));
   const r = await readInRust<PartGroups | null>("edit_math_check", { job: { op: "partGroups", shapes: JSON.parse(JSON.stringify(snap)) } }, () => null,
     { usable: x => !!x && Array.isArray(x.groups) && x.groups.length === list.length && Number.isFinite(x.parts) });
@@ -82,4 +87,13 @@ export function partSummary(before: unknown[], after: unknown[]): (number | null
 /** Auftrag wie `editmath::Job` in Rust; `want` = Zusammenfassung des TypeScript-Ergebnisses */
 export function checkEditMath(job: Record<string, unknown> & { op: string }, want: unknown) {
   if (importInApp()) checkImport("edit_math_check", { job }, want);
+}
+
+/** Teile erkennen sofort in Rust (WebAssembly): neue Gruppen in die Formen schreiben, Anzahl der Teile zurück */
+export function partGroupsNow(list: any[]): number {
+  const snap = list.map(s => Object.fromEntries(Object.entries(s).filter(([, v]) => !(typeof v === "string" && v.length > 10000))));
+  const r = editMathOnly<PartGroups>({ op: "partGroups", shapes: JSON.parse(JSON.stringify(snap)) });
+  if (!r || !Array.isArray(r.groups) || r.groups.length !== list.length) throw new Error("edit_math partGroups: answer does not fit");
+  applyPartGroups(list, r);
+  return r.parts;
 }
