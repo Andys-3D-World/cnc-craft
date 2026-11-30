@@ -82,6 +82,7 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
         "import_svg" => json!(importsvg::run(&importsvg::Job { paths: parse(a, "paths")?, transforms: parse(a, "transforms")? })),
         "places_check" => places::run(&parse(a, "job")?),
         "two_sided" => twosided::run(&parse(a, "job")?),
+        "gcode_lint_check" => gcodelint::run(&parse(a, "job")?),
         "two_sided_clean" => json!(twosided::clean_setup(a.get("raw").unwrap_or(&Value::Null))),
         "magazine_clean" => json!(magazine::clean_magazine(a.get("raw").unwrap_or(&Value::Null))),
         "magazine_forget" => {
