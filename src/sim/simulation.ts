@@ -1075,7 +1075,7 @@ function updateCarveUI(force = false) {
     $("sim-carve-busy").style.display = "none";
     showLathe();
     if (showMaterial) { const p = started && prog ? positionAt(prog, simTime) : null; syncLathe(p ? p.i : -1, p ? p.frac : 0); }
-    const warn = showMaterial ? latheView!.replay!.warnings : [];
+    const warn = showMaterial ? latheView!.warnings : [];
     $("sim-warn-box").style.display = warn.length ? "flex" : "none";
     if (warn.length) {
       $("sim-warn-n").textContent = String(warn.length);

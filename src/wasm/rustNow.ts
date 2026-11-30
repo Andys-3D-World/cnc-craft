@@ -13,6 +13,10 @@ type Exports = {
   wasm_call(cmdPtr: number, cmdLen: number, argPtr: number, argLen: number): number;
   wasm_call_raw(cmdPtr: number, cmdLen: number, dataPtr: number, dataLen: number): number;
   wasm_out_ptr(): number;
+  // Drehbank-Simulation als Sitzung (fehlen in älteren Dateien)
+  wasm_lathe_open?(ptr: number, len: number): number;
+  wasm_lathe_frame?(i: number, frac: number, cut: number, seg: number): number;
+  wasm_lathe_close?(): void;
 };
 
 let mod: WebAssembly.Module | null = null;
@@ -129,4 +133,69 @@ function call<T>(cmd: string, a: Uint8Array, raw: boolean): T | null {
     void instantiate().catch(() => {});
     return null;
   }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// DREHBANK-SIMULATION ALS SITZUNG (lathesim.rs): Rust hält den Stand, das Fenster holt je Bild die fertigen Netze.
+// Es gibt eine Sitzung für alle; owner sagt, wem sie gerade gehört (eine zweite Ansicht öffnet sie neu für sich).
+// ---------------------------------------------------------------------------------------------------------------------
+export interface LatheTri { data: Float32Array; index: Uint32Array }
+let latheOwner: object | null = null;
+let latheInst: Exports | null = null;
+
+/** Sitzung öffnen; null = geht nicht (dann rechnet das Fenster) */
+export function latheOpen(owner: object, job: unknown): { grid: { z0: number; h: number; n: number }; warnings: number[] } | null {
+  const x = ex;
+  if (!x?.wasm_lathe_open) return null;
+  let p = 0;
+  const a = enc.encode(JSON.stringify(job));
+  try {
+    p = put(x, a);
+    const n = x.wasm_lathe_open(p, a.length);
+    const out = JSON.parse(dec.decode(new Uint8Array(x.memory.buffer, x.wasm_out_ptr(), n)));
+    x.wasm_free(p, a.length);
+    if ("err" in out) { console.warn("lathe: Rust (WebAssembly) refused –", out.err); return null; }
+    latheOwner = owner; latheInst = x;
+    return out.ok;
+  } catch (e) {
+    console.warn("lathe: Rust (WebAssembly) failed, the window simulates –", e);
+    ex = null; latheOwner = null;
+    void instantiate().catch(() => {});
+    return null;
+  }
+}
+
+/** gehört die Sitzung noch owner (und lebt die Datei noch)? */
+export const latheOwns = (owner: object) => latheOwner === owner && latheInst !== null && latheInst === ex;
+
+/** Netze nach Bewegung i (Anteil frac); null = Sitzung gehört jemand anderem oder ist weg */
+export function latheFrame(owner: object, i: number, frac: number, cut: boolean, seg = 72): { raw: LatheTri; done: LatheTri; face: LatheTri } | null {
+  const x = ex;
+  if (!x?.wasm_lathe_frame || !latheOwns(owner)) return null;
+  try {
+    const n = x.wasm_lathe_frame(i, frac, cut ? 1 : 0, seg);
+    if (n < 24) return null;
+    const base = x.wasm_out_ptr(), buf = x.memory.buffer, head = new Uint32Array(buf.slice(base, base + 24));
+    let at = base + 24;
+    const tri = (k: number): LatheTri => {
+      const nd = head[2 * k], ni = head[2 * k + 1];
+      const data = new Float32Array(buf.slice(at, at + 4 * nd)); at += 4 * nd;
+      const index = new Uint32Array(buf.slice(at, at + 4 * ni)); at += 4 * ni;
+      return { data, index };
+    };
+    const raw = tri(0), done = tri(1), face = tri(2);
+    return at - base === n ? { raw, done, face } : null;
+  } catch (e) {
+    console.warn("lathe: Rust (WebAssembly) failed, the window simulates –", e);
+    ex = null; latheOwner = null;
+    void instantiate().catch(() => {});
+    return null;
+  }
+}
+
+/** Sitzung frei geben (nur wenn sie owner gehört) */
+export function latheClose(owner: object) {
+  if (!latheOwns(owner)) return;
+  try { ex?.wasm_lathe_close?.(); } catch { /* egal */ }
+  latheOwner = null;
 }

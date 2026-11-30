@@ -40,6 +40,8 @@
 #[path = "../src-tauri/src/pathops.rs"] pub mod pathops;
 #[path = "../src-tauri/src/setupsheet.rs"] pub mod setupsheet;
 #[path = "../src-tauri/src/jobresume.rs"] pub mod jobresume;
+#[path = "../src-tauri/src/lathe.rs"] pub mod lathe;
+#[path = "../src-tauri/src/lathesim.rs"] pub mod lathesim;
 
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -177,4 +179,77 @@ pub unsafe extern "C" fn wasm_call_raw(cmd_ptr: *const u8, cmd_len: usize, data_
 #[no_mangle]
 pub unsafe extern "C" fn wasm_out_ptr() -> *const u8 {
     (*std::ptr::addr_of!(OUT)).as_ptr()
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// DREHBANK-SIMULATION ALS SITZUNG (lathesim.rs): einmal öffnen (Bewegungen, Werkzeuge, Rohteil), danach je Bild den Stand
+// nach Bewegung i (Anteil frac) als Netze holen – wie LatheReplay + partMeshes in src/lathe/latheSim.ts. Es gibt genau
+// eine Sitzung; eine neue ersetzt die alte. Die Netze gehen als Rohdaten zurück (je Netz: Anzahl Werte, Anzahl Indizes
+// als u32, dann die Werte als f32 und die Indizes als u32, alles little endian).
+// ---------------------------------------------------------------------------------------------------------------------
+
+struct LatheSession {
+    job: *mut lathesim::Job,
+    replay: Option<lathesim::Replay<'static>>,
+}
+static mut LATHE: Option<LatheSession> = None;
+
+unsafe fn lathe_drop() {
+    if let Some(mut s) = (*std::ptr::addr_of_mut!(LATHE)).take() {
+        s.replay = None; // erst die Simulation (sie leiht sich den Auftrag), dann den Auftrag
+        drop(Box::from_raw(s.job));
+    }
+}
+
+unsafe fn set_out(bytes: Vec<u8>) -> usize {
+    let o = &mut *std::ptr::addr_of_mut!(OUT);
+    *o = bytes;
+    o.len()
+}
+
+/// Sitzung schließen (Speicher frei)
+#[no_mangle]
+pub unsafe extern "C" fn wasm_lathe_close() {
+    lathe_drop();
+}
+
+/// Sitzung öffnen; Antwort als JSON: {"ok": {"grid": {z0, h, n}, "warnings": [Zeile …]}} oder {"err": …}
+#[no_mangle]
+pub unsafe extern "C" fn wasm_lathe_open(ptr: *const u8, len: usize) -> usize {
+    lathe_drop();
+    let out = match serde_json::from_slice::<lathesim::Job>(std::slice::from_raw_parts(ptr, len)) {
+        Ok(job) => {
+            let p = Box::into_raw(Box::new(job));
+            let j: &'static lathesim::Job = &*p;
+            let r = lathesim::Replay::new(&j.moves, &j.tools, j.stock);
+            let v = json!({ "ok": { "grid": { "z0": r.g.z0, "h": r.g.h, "n": r.g.n }, "warnings": r.warnings } });
+            *std::ptr::addr_of_mut!(LATHE) = Some(LatheSession { job: p, replay: Some(r) });
+            v
+        }
+        Err(e) => json!({ "err": format!("job: {e}") }),
+    };
+    set_out(serde_json::to_vec(&out).unwrap_or_else(|_| b"{\"err\":\"answer\"}".to_vec()))
+}
+
+/// Stand nach Bewegung i (Anteil frac; i < 0 = Anfang) als drei Netze (Rohteil, Fertiges, Schnittfläche). 0 = keine Sitzung
+#[no_mangle]
+pub unsafe extern "C" fn wasm_lathe_frame(i: f64, frac: f64, cut: u32, seg: f64) -> usize {
+    let Some(s) = (*std::ptr::addr_of_mut!(LATHE)).as_mut() else { return set_out(Vec::new()) };
+    let (Some(r), job) = (s.replay.as_mut(), &*s.job) else { return set_out(Vec::new()) };
+    r.set_target(i as i64, frac);
+    let (a, b, c) = lathesim::part_meshes(&r.s, &r.bore, &r.g, job.stock.r, cut != 0, seg);
+    let mut out: Vec<u8> = Vec::with_capacity(24 + 4 * (a.0.len() + a.1.len() + b.0.len() + b.1.len() + c.0.len() + c.1.len()));
+    for t in [&a, &b, &c] {
+        out.extend_from_slice(&(t.0.len() as u32).to_le_bytes());
+        out.extend_from_slice(&(t.1.len() as u32).to_le_bytes());
+    }
+    for t in [&a, &b, &c] {
+        for v in &t.0 {
+            out.extend_from_slice(&v.to_le_bytes());
+        }
+        for v in &t.1 {
+            out.extend_from_slice(&v.to_le_bytes());
+        }
+    }
+    set_out(out)
 }

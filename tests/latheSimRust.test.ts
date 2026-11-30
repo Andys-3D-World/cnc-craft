@@ -6,9 +6,9 @@
 // After a wanted change:  UPDATE_FIXTURES=1 npm test  then  cd src-tauri && cargo test lathesim
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { LatheReplay, movesFromProgram, planMoves, type TurnMove, type TurnStock } from "../src/lathe/latheSim.ts";
+import { LatheReplay, movesFromProgram, partMeshes, planMoves, type TurnMove, type TurnStock } from "../src/lathe/latheSim.ts";
 import { DEFAULT_LATHE_TOOLS as T, latheGcode, planLathe, type LatheJob, type LatheOp, type Pt } from "../src/lathe/turn.ts";
 import { parseGcodeProgram, MOVE_RAPID } from "../src/sim/gcodeParser.ts";
 import { latheSimJob, latheSimSummary } from "../src/lathe/latheSimRust.ts";
@@ -23,9 +23,11 @@ const PROFILES: Pt[][][] = [
 ];
 const STOCK: TurnStock = { R: 15, front: 1, stickOut: 60 };
 
+const scenes: { name: string; mv: TurnMove[]; stock: TurnStock; side: -1 | 1 }[] = [];
 test("lathe simulation: pinned result for Rust (lathesim-cases.json.gz)", () => {
   const cases: unknown[] = [];
   const add = (name: string, mv: TurnMove[], stock: TurnStock, side: -1 | 1) => {
+    scenes.push({ name, mv, stock, side });
     const n = mv.length, targets: [number, number][] = [[-1, 0], [0, 0], [3, 0.5], [Math.floor(n / 2), 0.25], [n - 1, 0.9], [n, 0], [121, 0.3], [5, 0], [n + 5, 0.5]];
     const job = latheSimJob(mv, stock, side, targets);
     const want = latheSimSummary(new LatheReplay(mv, stock), mv, stock, side, targets);
@@ -62,4 +64,44 @@ test("lathe simulation: pinned result for Rust (lathesim-cases.json.gz)", () => 
   const text = JSON.stringify(cases) + "\n";
   if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(text, { level: 9 }));
   assert.equal(gunzipSync(readFileSync(file)).toString(), text, "fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change");
+});
+
+// The lathe view simulates in Rust (lathesim.rs in WebAssembly, a session in src-wasm/lib.rs): every frame must be the
+// window's, bit for bit – the warnings too.
+const wasm = new URL("../public/wasm/cnc_core.wasm", import.meta.url);
+test("lathe simulation in the window from Rust: the very same meshes", { skip: !existsSync(wasm) && "public/wasm/cnc_core.wasm not built" }, async () => {
+  const rn = await import("../src/wasm/rustNow.ts");
+  assert.ok(await rn.loadRustNow(readFileSync(wasm)));
+  const bits = (a: ArrayBufferView) => Buffer.from(a.buffer, a.byteOffset, a.byteLength).toString("base64");
+  const same = (a: { data: Float32Array; index: Uint32Array }, b: { data: Float32Array; index: Uint32Array }, at: string) => {
+    assert.equal(bits(Float32Array.from(a.data, x => x + 0)), bits(Float32Array.from(b.data, x => x + 0)), at + " data");
+    assert.equal(bits(a.index), bits(b.index), at + " index");
+  };
+  assert.ok(scenes.length >= 20);
+  let frames = 0;
+  for (const sc of scenes) {
+    const owner = {}, ts = new LatheReplay(sc.mv, sc.stock);
+    const o = rn.latheOpen(owner, latheSimJob(sc.mv, sc.stock, sc.side));
+    assert.ok(o, "opened " + sc.name);
+    assert.deepEqual(o!.warnings, ts.warnings, "warnings " + sc.name);
+    assert.deepEqual(o!.grid, { z0: ts.g.z0, h: ts.g.h, n: ts.g.n }, "grid " + sc.name);
+    const n = sc.mv.length;
+    for (const [i, f] of [[-1, 0], [0, 0], [3, 0.5], [Math.floor(n / 2), 0.25], [n - 1, 0.9], [n, 0], [2, 0.7], [n + 5, 0.5]] as [number, number][]) {
+      for (const cut of [false, true]) {
+        const r = rn.latheFrame(owner, i < 0 ? n : i, i < 0 ? 0 : f, cut);
+        ts.setTarget(i < 0 ? n : i, i < 0 ? 0 : f);
+        const w = partMeshes(ts, sc.stock.R, cut);
+        assert.ok(r, `frame ${sc.name} ${i}`);
+        same(r!.raw, w.raw, `${sc.name} ${i} ${cut} raw`); same(r!.done, w.done, `${sc.name} ${i} ${cut} done`); same(r!.face, w.face, `${sc.name} ${i} ${cut} face`);
+        frames++;
+      }
+    }
+    // another view takes the session: this owner gets nothing until it opens again
+    const other = {};
+    assert.ok(rn.latheOpen(other, latheSimJob(sc.mv, sc.stock, sc.side)));
+    assert.equal(rn.latheFrame(owner, 0, 0, false), null, "not the owner any more " + sc.name);
+    rn.latheClose(other);
+    assert.equal(rn.latheFrame(other, 0, 0, false), null, "closed " + sc.name);
+  }
+  assert.ok(frames > 300, "frames " + frames);
 });

@@ -6,6 +6,7 @@ import type { LatheSettings } from "./latheJob";
 import type { LatheTool } from "./turn";
 import { latheSimJob, latheSimSummary } from "./latheSimRust";
 import { checkImport, importInApp } from "../importers/importRust";
+import { latheClose, latheFrame, latheOpen, latheOwns } from "../wasm/rustNow";
 
 export interface LatheScene { moves: TurnMove[]; stock: TurnStock; tail: { z: number; d: number } | null; side: -1 | 1; dir: 1 | -1; color: [number, number, number] }
 const EMPTY: Tri = { data: new Float32Array(0), index: new Uint32Array(0) };
@@ -15,7 +16,10 @@ const IX = { raw: 0, done: 1, face: 2, chuck: 3, jaws: 4, insert: 5, holder: 6, 
 export class LatheView {
   private v: Viewer3D;
   private scene: LatheScene | null = null;
+  /** Simulation im Fenster – nur ohne Rust (WebAssembly) oder wenn Rust scheitert */
   replay: LatheReplay | null = null;
+  /** Simulation in Rust (lathesim.rs als WebAssembly): Rust hält den Stand, je Bild kommen die fertigen Netze */
+  private rust: { job: unknown; warnings: number[] } | null = null;
   private tool: LatheTool | null = null;
   private i = -1; private frac = 0; private angle = 0; private last = 0;
   cut = false; showPaths = true;
@@ -24,10 +28,13 @@ export class LatheView {
 
   setScene(s: LatheScene | null, keepView = false) {
     this.scene = s; this.tool = null;
+    latheClose(this);
+    this.rust = null;
     if (!s) { this.replay = null; this.v.setMeshes([], true); return; }
-    this.replay = new LatheReplay(s.moves, s.stock);
-    // Rust simuliert dasselbe (lathesim.rs) – nur Vergleich; die Zusammenfassung ändert den Stand nicht
-    if (importInApp() && s.moves.length <= 100_000) checkImport("lathe_sim_check", { job: latheSimJob(s.moves, s.stock, s.side) }, latheSimSummary(this.replay, s.moves, s.stock, s.side));
+    // Rust simuliert (lathesim.rs als WebAssembly); ohne WebAssembly oder wenn Rust ablehnt, das Fenster
+    const job = latheSimJob(s.moves, s.stock, s.side), opened = latheOpen(this, job);
+    if (opened && Array.isArray(opened.warnings)) { this.rust = { job, warnings: opened.warnings }; this.replay = null; }
+    else this.startWindowSim(s);
     const m = (t: Tri, color: [number, number, number], ghost = false): Mesh => ({ pos: [], nrm: [], data: t.data.length ? t.data : DOT.data, index: t.index.length ? t.index : DOT.index, color, ghost });
     const ch = chuckMeshes(-s.stock.stickOut, s.stock.R), p = pathLines(s.moves, s.side), line = (a: number[], color: [number, number, number]): Mesh => ({ pos: a.length ? a : [0, 0, 0, 0, 0, 0], nrm: new Array(Math.max(6, a.length)).fill(0), color, lines: true, ghost: true });
     const shade = (f: number): [number, number, number] => [s.color[0] * f, s.color[1] * f, s.color[2] * f];
@@ -42,16 +49,36 @@ export class LatheView {
     if (!keepView) this.preset("iso");
     this.update(true);
   }
+  /** Fenster simuliert selbst (in der App vergleicht Rust später) */
+  private startWindowSim(s: LatheScene) {
+    this.rust = null;
+    this.replay = new LatheReplay(s.moves, s.stock);
+    if (importInApp() && s.moves.length <= 100_000) checkImport("lathe_sim_check", { job: latheSimJob(s.moves, s.stock, s.side) }, latheSimSummary(this.replay, s.moves, s.stock, s.side));
+  }
+  /** Eilfahrten ins Material (Zeilen) */
+  get warnings(): number[] { return this.rust ? this.rust.warnings : this.replay?.warnings ?? []; }
   setProgress(i: number, frac: number) { this.i = i; this.frac = frac; this.update(false); }
   /** alles neu zeichnen (z. B. Schnitt an/aus) */
   update(all: boolean) {
-    const s = this.scene, r = this.replay;
-    if (!s || !r) return;
+    const s = this.scene;
+    if (!s) return;
     void all;
-    r.setTarget(this.i < 0 ? r.moves.length : this.i, this.i < 0 ? 0 : this.frac);
-    const p = partMeshes(r, s.stock.R, this.cut);
+    const target = this.i < 0 ? s.moves.length : this.i, frac = this.i < 0 ? 0 : this.frac;
+    let p: { raw: Tri; done: Tri; face: Tri } | null = null;
+    if (this.rust) {
+      // gehört die Sitzung inzwischen einer anderen Ansicht (oder wurde die Datei neu geladen): neu öffnen
+      if (!latheOwns(this) && !latheOpen(this, this.rust.job)) this.startWindowSim(s);
+      else p = latheFrame(this, target, frac, this.cut);
+      if (!p && this.rust) this.startWindowSim(s);
+    }
+    const r = this.replay;
+    if (!p) {
+      if (!r) return;
+      r.setTarget(target, frac);
+      p = partMeshes(r, s.stock.R, this.cut);
+    }
     this.v.replace(IX.raw, p.raw.data, p.raw.index); this.v.replace(IX.done, p.done.data, p.done.index); this.v.replace(IX.face, p.face.data, p.face.index);
-    const m = this.i >= 0 ? r.moves[Math.min(this.i, r.moves.length - 1)] : undefined, t = m?.tool ?? null;
+    const m = this.i >= 0 ? s.moves[Math.min(this.i, s.moves.length - 1)] : undefined, t = m?.tool ?? null;
     if (t !== this.tool) {
       this.tool = t;
       // Bohrer: in der App rechnet Rust die Nuten – bis die Antwort da ist, fehlt er kurz, dann wird neu gezeichnet
@@ -81,7 +108,7 @@ export class LatheView {
     else if (v === "top") { this.v.yaw = 0; this.v.pitch = 0; }
     else { this.v.yaw = 0; this.v.pitch = -Math.PI / 2; }
   }
-  destroy() { this.v.destroy(); }
+  destroy() { latheClose(this); this.v.destroy(); }
 }
 
 const COLORS: Record<string, [number, number, number]> = { alu: [0.82, 0.84, 0.87], brass: [0.86, 0.72, 0.36], steel: [0.66, 0.69, 0.74], stainless: [0.76, 0.78, 0.8], plastic: [0.9, 0.9, 0.86] };
