@@ -1,4 +1,5 @@
 // Tests für die Drehachsen-Umrechnung (Laser und Fräse) – laufen mit `npm test`
+import "./rustGen.ts"; // loads the WebAssembly (the rotary wrap runs only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { wrapGcode, mapSurfaceY, axesToInternal, axesToMachine, type WrapOptions } from "../src/rotaryWrap.ts";

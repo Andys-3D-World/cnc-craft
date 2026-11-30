@@ -3,6 +3,7 @@
 // (fixtures/rotarywrap-cases.json.gz, written by fixtures/rotarywrap-make.py). This test pins what the TypeScript gives
 // and the job the Rust side gets for it (fixtures/rotarywrap-expected.json.gz); `cargo test rotarywrap` compares.
 // After a wanted change:  UPDATE_FIXTURES=1 npm test   then   cd src-tauri && cargo test rotarywrap
+import "./rustGen.ts"; // loads the WebAssembly (the rotary wrap runs only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";

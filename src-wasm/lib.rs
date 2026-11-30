@@ -76,6 +76,7 @@
 #[path = "../src-tauri/src/seasonshapes.rs"] pub mod seasonshapes;
 #[path = "../src-tauri/src/nodegraph.rs"] pub mod nodegraph;
 #[path = "../src-tauri/src/nest.rs"] pub mod nest;
+#[path = "../src-tauri/src/rotarywrap.rs"] pub mod rotarywrap;
 #[path = "../src-tauri/src/feedadapt.rs"] pub mod feedadapt;
 #[path = "../src-tauri/src/keepout.rs"] pub mod keepout;
 #[path = "../src-tauri/src/materialdetect.rs"] pub mod materialdetect;
@@ -261,6 +262,14 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
         }
         // Vorschub in engen Kurven senken (G-Code einer Form)
         "feed_adapt" => json!(feedadapt::adapt_feed(&parse::<String>(a, "gcode")?, parse(a, "toolRadius")?, parse(a, "minPct")?)),
+        // Drehachse: fertigen G-Code auf die Walze umrechnen (gleiche Argumente wie der App-Befehl post_rotary)
+        "post_rotary" => {
+            let lines: Vec<String> = parse(a, "lines")?;
+            match rotarywrap::wrap_gcode(&lines, &parse(a, "options")?) {
+                Ok(out) => json!({ "ok": true, "lines": out }),
+                Err((error, line)) => json!({ "ok": false, "error": error, "line": line }),
+            }
+        }
         "nest_check" => {
             let job: nest::Job = parse(a, "job")?;
             nest::run(&job)
