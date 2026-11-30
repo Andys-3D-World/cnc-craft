@@ -6,7 +6,8 @@
 import { t } from "../i18n/i18n";
 import { state } from "../main";
 import { joinChains } from "../joinPaths";
-import { chainsSummary, checkPathOp, pts as rustPts } from "../editor/pathOpsRust";
+import { chainsSummary, pts as rustPts } from "../editor/pathOpsRust";
+import { readInRust } from "../importers/importRust";
 import { replaceWithJoined } from "../offsetModes";
 import { isClosedShape, shapeToPaths, MM_TO_PIXEL } from "../shapeTransform";
 import { fmtLenU } from "../units";
@@ -63,15 +64,20 @@ export function openHealDialog(log: (s: string) => void, onChange: () => void) {
   ov.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") close(); });
   ov.addEventListener("mousedown", e => { if (e.target === ov) close(); });
   q("heal-cancel").onclick = close;
-  run.onclick = () => {
+  run.onclick = async () => {
     const tol = parseFloat(input.value);
     const res = q("heal-result");
     if (!(tol >= MIN_TOL && tol <= MAX_TOL)) { res.textContent = t("heal.badTol", { min: MIN_TOL, max: MAX_TOL }); return; }
     try { localStorage.setItem(KEY, String(tol)); } catch { /* nur Komfort */ }
     const items = open.map((s: any) => ({ ref: s, pts: shapeToPaths(s)[0]?.pts || [] }));
-    const r = joinChains(items, tol * MM_TO_PIXEL, true);
-    // the same in Rust (pathops.rs), in the background; what is joined stays the TypeScript result
-    checkPathOp({ op: "joinChains", items: items.map((i: any) => rustPts(i.pts)), tol: tol * MM_TO_PIXEL, keepGaps: true }, chainsSummary(open, r));
+    // in der App verbindet Rust (pathops.rs, op "joinChains") und nennt die Formen mit ihrer Stelle in der Liste
+    run.disabled = true;
+    const sum = await readInRust<ReturnType<typeof chainsSummary>>("path_op_check",
+      { job: { op: "joinChains", items: items.map((i: any) => rustPts(i.pts)), tol: tol * MM_TO_PIXEL, keepGaps: true } },
+      () => chainsSummary(open, joinChains(items, tol * MM_TO_PIXEL, true)),
+      { usable: x => Array.isArray(x.closed) && x.closed.every(c => c.from.every(i => open[i])) && x.left.every(l => l.from.every(i => open[i])) });
+    if (!ov.isConnected) return; // inzwischen geschlossen
+    const r = { closed: sum.closed.map(c => ({ pts: c.pts, from: c.from.map(i => open[i]) })), left: sum.left.map(l => ({ from: l.from.map(i => open[i]), gap: l.gap })) };
     const made = r.closed.length ? replaceWithJoined(state, r.closed) : [];
     const from = r.closed.reduce((n, c) => n + c.from.length, 0);
     const leftShapes = r.left.flatMap(l => l.from);
