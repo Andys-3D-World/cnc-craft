@@ -2,6 +2,7 @@
 // tools. This test pins the TypeScript answers in tests/fixtures/fusiontools-cases.json.gz; `cargo test same_tools` runs
 // the same libraries in Rust.
 // After a wanted change: UPDATE_FIXTURES=1 node --test tests/fusionToolsRust.test.ts
+import "./rustGen.ts"; // loads the WebAssembly (Fusion libraries are read only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";

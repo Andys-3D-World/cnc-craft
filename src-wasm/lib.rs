@@ -76,6 +76,7 @@
 #[path = "../src-tauri/src/seasonshapes.rs"] pub mod seasonshapes;
 #[path = "../src-tauri/src/nodegraph.rs"] pub mod nodegraph;
 #[path = "../src-tauri/src/nest.rs"] pub mod nest;
+#[path = "../src-tauri/src/fusiontools.rs"] pub mod fusiontools;
 #[path = "../src-tauri/src/photovcarve.rs"] pub mod photovcarve;
 #[path = "../src-tauri/src/longboard.rs"] pub mod longboard;
 #[path = "../src-tauri/src/postproc.rs"] pub mod postproc;
@@ -287,6 +288,7 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
         },
         "long_board" => longboard::run(&parse(a, "job")?),
         "long_board_parts" => longboard::parts(a)?,
+        "fusion_tools_check" => fusiontools::run(&parse(a, "job")?),
         "nest_check" => {
             let job: nest::Job = parse(a, "job")?;
             nest::run(&job)

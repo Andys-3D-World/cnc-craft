@@ -1,5 +1,6 @@
 // Tests für den Import von Fusion-360-Werkzeugbibliotheken – laufen mit `npm test`
 // (eigene Beispieldaten im Fusion-Format, keine fremden Bibliotheken)
+import "./rustGen.ts"; // loads the WebAssembly (Fusion libraries are read only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { deflateRawSync } from "node:zlib";

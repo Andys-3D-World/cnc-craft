@@ -11,39 +11,17 @@
  * übersprungen. Alle Werte prüft danach toolLibrary.sanitize wie bei jedem Import.
  * (Fusion 360 ist eine Marke von Autodesk; CNC Craft liest nur das Dateiformat.)
  */
-import type { ToolType } from "./toolGraphics";
-import { coatingFromText } from "./toolCoating.ts";
+import { rustNow } from "./wasm/rustNow.ts";
 import { inflateLimited } from "./importers/inflateLimit.ts";
 
-/** Fusion-Werkzeugart -> unsere Art (fehlt = wird übersprungen) */
-const TYPE_MAP: Record<string, ToolType> = {
-  "flat end mill": "endmill",
-  "ball end mill": "ball",
-  "bull nose end mill": "bullnose",
-  "chamfer mill": "chamfer",
-  "face mill": "facemill",
-  "drill": "drill",
-  "spot drill": "spotdrill",
-  "reamer": "reamer",
-  "counter sink": "countersink",
-  "thread mill": "threadmill",
-};
-
-/** Material-Stichwörter in Vorlagen-Namen -> unsere Materialien (toolLibrary MATERIALS) */
-const MAT_WORDS: [RegExp, string[]][] = [
-  [/alu/i, ["alu"]],
-  [/messing|brass|bronze|kupfer|copper/i, ["brass"]],
-  [/stahl|steel|eisen|iron/i, ["steel"]],
-  [/pom|delrin|acetal/i, ["pom"]],
-  [/hdpe|polyethylen|polyethylene/i, ["hdpe"]],
-  [/schaum|foam|xps/i, ["foam"]],
-  [/kunststoff|plast|acryl|pmma|polymer/i, ["acrylic", "softplastic", "pom", "hdpe"]],
-  [/mdf/i, ["mdf"]],
-  [/sperrholz|plywood/i, ["plywood"]],
-  [/hartholz|hardwood/i, ["hardwood"]],
-  [/holz|wood/i, ["softwood", "hardwood", "plywood"]],
-  [/platine|pcb|fr-?4/i, ["pcb"]],
-];
+/** Liste lesen – nur in Rust (fusiontools.rs, sofort als WebAssembly; in der App fusionToolsRust.ts über die Brücke) */
+function fusionNow(data: unknown, material: string): { isLibrary: boolean; tools: any[]; skipped: number } {
+  let job: unknown;
+  try { job = JSON.parse(JSON.stringify({ data: data ?? null, material })); } catch { return { isLibrary: false, tools: [], skipped: 0 }; }
+  const r = rustNow<{ isLibrary: boolean; tools: any[]; skipped: number }>("fusion_tools_check", { job });
+  if (!r || !Array.isArray(r.tools)) throw new Error("fusion_tools_check: Rust (WebAssembly) is not available");
+  return r;
+}
 
 export interface FusionImport {
   tools: any[];      // Rohdaten im Format von MillingTool (noch nicht geprüft)
@@ -51,77 +29,12 @@ export interface FusionImport {
 }
 
 /** Sieht der Inhalt nach einer Fusion-Bibliothek aus? */
-export function isFusionLibrary(data: any): boolean {
-  return !!data && typeof data === "object" && Array.isArray(data.data)
-    && data.data.some((x: any) => x && typeof x === "object" && typeof x.type === "string" && x.geometry);
-}
-
-const num = (v: any): number | undefined => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
+export const isFusionLibrary = (data: any): boolean => fusionNow(data, "softwood").isLibrary;
 
 /** Fusion-Liste -> Werkzeuge. material = eingestelltes Material (für die passenden Schnittwerte) */
 export function fusionToTools(data: any, material = "softwood"): FusionImport {
-  const out: any[] = [];
-  let skipped = 0;
-  for (const x of Array.isArray(data?.data) ? data.data : []) {
-    // nur eigene Einträge (sonst fände "constructor" oder "toString" eine eingebaute Funktion)
-    const key = String(x?.type || "").toLowerCase();
-    const type = Object.prototype.hasOwnProperty.call(TYPE_MAP, key) ? TYPE_MAP[key] : undefined;
-    const g = x?.geometry;
-    if (!type || !g || typeof g !== "object" || !(num(g.DC)! > 0)) { skipped++; continue; }
-    const k = String(x.unit || "").toLowerCase().startsWith("inch") ? 25.4 : 1; // Längen in mm
-    const mm = (v: any) => (num(v) !== undefined ? Math.round(num(v)! * k * 10000) / 10000 : undefined);
-    const t: any = {
-      id: "f-" + String(x.guid || x["product-id"] || out.length + 1),
-      name: String(x.description || "").trim() || `${x.type} Ø${mm(g.DC)}`,
-      type,
-      diameter: mm(g.DC),
-      shankDia: mm(g.SFDM),
-      fluteLen: mm(g.LCF),
-      length: mm(g.OAL),
-      flutes: num(g.NOF),
-      toolMat: String(x.BMC || "").toLowerCase() === "hss" ? "hss" : "carbide",
-      // Beschichtung steht in Fusion-Bibliotheken meist nur im Namen oder in GRADE
-      coating: coatingFromText(`${x.description || ""} ${x.GRADE || ""}`),
-    };
-    if (type === "bullnose") t.cornerR = mm(g.RE);
-    if (type === "chamfer") {
-      // TA = Winkel zur Achse (halber Spitzenwinkel)
-      if (num(g.TA) !== undefined) t.angle = num(g.TA)! * 2;
-      t.tipDia = mm(g["tip-diameter"]) ?? 0;
-    }
-    if (type === "drill" || type === "spotdrill" || type === "countersink") t.angle = num(g.SIG);
-    if (type === "threadmill") {
-      t.pitch = mm(g.TP);
-      t.angle = num(g["thread-profile-angle"]) ?? 60;
-      t.threadSingle = num(g.NT) === 1;
-      // Einzahn: Schneidenlänge = Schulterlänge (wie tief der Hals reicht); Hals-Ø = erster Schaft-Abschnitt
-      if (t.threadSingle) {
-        t.fluteLen = mm(g["shoulder-length"]) ?? t.fluteLen;
-        const neck = mm(x.shaft?.segments?.[0]?.["lower-diameter"]);
-        if (neck && neck < t.diameter) t.neckDia = neck;
-      }
-    }
-    // Schnittwerte: Vorlage zum eingestellten Material, sonst die erste
-    const presets: any[] = Array.isArray(x["start-values"]?.presets) ? x["start-values"].presets : [];
-    const fits = (p: any) => MAT_WORDS.some(([re, mats]) => re.test(String(p?.name || "")) && mats.includes(material));
-    const p = presets.find(fits) || presets[0];
-    if (p) {
-      if (num(p.n)) t.rpm = Math.round(num(p.n)!);
-      if (num(p.v_f)) t.feedrate = Math.round(num(p.v_f)! * k);
-      if (num(p.v_f_plunge)) t.plungeFeed = Math.round(num(p.v_f_plunge)! * k);
-      if (p["use-stepdown"] && num(p.stepdown)) t.stepZ = num(p.stepdown)! * k;
-    }
-    const notes = [
-      x["product-id"] ? String(x["product-id"]) : "",
-      x["product-link"] ? String(x["product-link"]) : "",
-      ...presets.filter(q => num(q?.n) && num(q?.v_f)).map(q => `${String(q.name || "").slice(0, 40)}: S${Math.round(q.n)} F${Math.round(q.v_f * k)}`),
-    ].filter(Boolean);
-    t.notes = ("Fusion 360: " + notes.join(" · ")).slice(0, 500);
-    // fehlende Werte nicht als undefined übergeben (sanitize nimmt dann die Standardwerte der Art)
-    for (const key of Object.keys(t)) if (t[key] === undefined) delete t[key];
-    out.push(t);
-  }
-  return { tools: out, skipped };
+  const r = fusionNow(data, material);
+  return { tools: r.tools, skipped: r.skipped } as FusionImport;
 }
 
 /**

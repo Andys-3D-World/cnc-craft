@@ -1,8 +1,8 @@
 /**
  * FUSION-360-WERKZEUGE IN RUST (src-tauri/src/fusiontools.rs)
  *
- * Beim Einlesen einer Fusion-Bibliothek liest in der App Rust die Liste und seine Werkzeuge werden übernommen (fusionTools);
- * ohne Rust liest das Fenster. fusionSummary nutzt der Zwillings-Test.
+ * Beim Einlesen einer Fusion-Bibliothek liest in der App Rust über die Brücke (fusionTools); sonst dieselbe Rust-Datei
+ * als WebAssembly (fusionTools.ts). fusionSummary nutzt der Test.
  */
 import { importInApp, readInRust } from "./importers/importRust.ts";
 import { fusionToTools, isFusionLibrary } from "./fusionTools.ts";
