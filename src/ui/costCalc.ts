@@ -24,7 +24,7 @@ import { motionLimits } from "../sim/motionLimits";
 import { groupBounds, MM_TO_PIXEL } from "../shapeTransform";
 import { getStock } from "../stock";
 import { calcCost, type CostOptions } from "../costCore";
-import { checkCalc } from "../calcOpsRust";
+import { dialogCalc } from "../dialogCalc";
 export { calcCost, markupFor, type CostOptions, type CostResult } from "../costCore";
 
 const KEY = "cnc_craft_cost";
@@ -209,17 +209,20 @@ export async function openCostDialog(shapes: any[], log: (s: string) => void) {
   };
 
   let text = "";
-  // last calculation shown: checked by Rust (calcops.rs) when the window closes
-  let last: { job: Record<string, unknown> & { op: string }; want: unknown } | null = null;
   let csvRows: [string, number | string, string][] = [];
+  // in the app Rust calculates (calcops.rs, calc_check, op "cost"), without Rust the window (dialogCalc.ts)
+  type CostIn = { timeS: number; areaM2: number; o: ReturnType<typeof read> };
+  const calc = dialogCalc<CostIn, ReturnType<typeof calcCost>>("calc_check", x => ({ job: { op: "cost", ...x } }), x => calcCost(x.timeS, x.areaM2, x.o), (r, x) => show(r, x.o));
   const render = () => {
     const o = read();
     try { localStorage.setItem(KEY, JSON.stringify(o)); } catch { /* egal */ }
     // Einheiten mit der Währung mitziehen
     ov.querySelectorAll<HTMLElement>("em[data-cur]").forEach(e => { e.textContent = o.currency + (e.dataset.cur || ""); });
     (ov.querySelector("#co-tierrows") as HTMLElement).style.display = o.tiersOn ? "" : "none";
-    const r = calcCost(timeS, o.matArea === "sheet" ? sheetM2 : partsM2, o);
-    last = { job: { op: "cost", timeS, areaM2: o.matArea === "sheet" ? sheetM2 : partsM2, o: JSON.parse(JSON.stringify(o)) }, want: { ...r } };
+    calc.request({ timeS, areaM2: o.matArea === "sheet" ? sheetM2 : partsM2, o: JSON.parse(JSON.stringify(o)) });
+  };
+  const show = (r: ReturnType<typeof calcCost>, o: ReturnType<typeof read>) => {
+    if (!ov.isConnected) return;
     const c = (v: number) => `${fmt(v)} ${o.currency}`;
     const row = (k: string, v: string, strong = false) =>
       `<div style="display:flex;justify-content:space-between;gap:10px;padding:3px 0;${strong ? "font-weight:700;" : ""}"><span>${esc(k)}</span><span>${esc(v)}</span></div>`;
@@ -266,15 +269,17 @@ export async function openCostDialog(shapes: any[], log: (s: string) => void) {
   };
   ov.querySelectorAll("input, select").forEach(i => { i.addEventListener("input", render); i.addEventListener("change", render); });
   render();
-  const close = () => { if (last) checkCalc(last.job, last.want); last = null; ov.remove(); };
+  const close = () => { calc.close(); ov.remove(); };
   ov.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") close(); });
   ov.addEventListener("mousedown", e => { if (e.target === ov) close(); });
   $("co-close").onclick = close;
   $("co-copy").onclick = async () => {
+    await calc.settle(); // das neueste Ergebnis
     try { await navigator.clipboard.writeText(text); log(t("cost.copied")); } catch { log(text); }
   };
   // CSV: Dezimalkomma-Sprachen bekommen „;“ als Trenner (so öffnet Excel die Datei richtig)
   $("co-csv").onclick = async () => {
+    await calc.settle(); // das neueste Ergebnis
     const comma = (1.5).toLocaleString(currentLanguage()).includes(",");
     const sep = comma ? ";" : ",";
     const cell = (v: number | string) => {
