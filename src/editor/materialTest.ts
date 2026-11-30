@@ -14,7 +14,7 @@ import { traceSingleLine } from "./singleLine";
 import { isLaser } from "../machineMode";
 import { t } from "../i18n/i18n";
 import { layoutTest, labelLoops, step, type MaterialTestOptions } from "../materialGrid";
-import { checkImport, importInApp } from "../importers/importRust.ts";
+import { readInRust } from "../importers/importRust.ts";
 
 export { layoutTest, step, type MaterialTestOptions, type RowVar } from "../materialGrid";
 
@@ -36,10 +36,6 @@ function valid(o: MaterialTestOptions): boolean {
       : ok(o.rMin, 0.01, 10) && ok(o.rMax, 0.01, 10) && ok(o.speed, 1, 100000));
 }
 
-/** Rust rechnet dasselbe Raster (src-tauri/src/testcard.rs, material_test) – nur Vergleich */
-function checkMaterialTest(o: MaterialTestOptions, T: Awaited<ReturnType<typeof testShapes>>) {
-  if (importInApp()) checkImport("material_test_check", { o }, JSON.parse(JSON.stringify(T)));
-}
 
 /** Ebene mit diesem Namen holen oder anlegen und auf die Werte setzen */
 export function ensureLayer(name: string, data: Partial<LaserLayer>): LaserLayer {
@@ -72,8 +68,9 @@ export async function testShapes(o: MaterialTestOptions): Promise<{
 }
 
 async function insertTest(o: MaterialTestOptions): Promise<number> {
-  const T = await testShapes(o);
-  checkMaterialTest(o, T); // Rust rechnet dasselbe Raster nach (nur Vergleich)
+  // in der App rechnet Rust das Raster samt Beschriftung (testcard.rs, material_test_check), sonst das Fenster
+  const T = await readInRust<Awaited<ReturnType<typeof testShapes>>>("material_test_check", { o }, () => testShapes(o),
+    { usable: x => Array.isArray(x?.cells) && Array.isArray(x.labels) && x.cells.every(c => Array.isArray(c.pts) && [c.power, c.speed, c.interval].every(Number.isFinite)) });
   const mode: LaserMode = o.mode;
   const testLayer = ensureLayer(t("mt.layer." + mode), { mode, passes: o.passes, interval: o.interval, speed: o.speed, power: o.pMax });
   const gid = "mtest-" + newId();

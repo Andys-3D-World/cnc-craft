@@ -10,10 +10,10 @@ import { labelLoops } from "../materialGrid";
 import { traceSingleLine } from "./singleLine";
 import { isLaser } from "../machineMode";
 import { machine } from "../machine";
-import { t } from "../i18n/i18n";
+import { keysWithPrefix, t } from "../i18n/i18n";
 import { buildCard, DEFAULT_CARD, LASER_TYPES, PANEL_IDS, type CardResult, type Role, type TestCardOptions } from "../testCard";
 import { helpHtml, openTestCardRead, latestCardOnBed } from "./testCardRead";
-import { checkImport, importInApp } from "../importers/importRust";
+import { readInRust } from "../importers/importRust";
 
 const KEY = "cnc_craft_test_card";
 
@@ -212,9 +212,10 @@ export function openTestCardDialog(log: (s: string) => void, done: () => void) {
   $<HTMLElement>("tc-ok").onclick = async () => {
     const m = read();
     if (!validCard(m)) return;
-    const said: Record<string, string> = {};   // übersetzte Texte, die die Karte braucht – Rust bekommt dieselben
-    const card = buildCard(m, k => (said[k] = t(k)));
-    if (importInApp()) checkImport("test_card", { o: m, tr: said }, structuredClone(card));
+    // in der App baut Rust die Karte (testcard.rs, test_card) mit allen Testkarten-Texten der Sprache, sonst das Fenster
+    const said = Object.fromEntries(keysWithPrefix("tcard.").map(k => [k, t(k)]));
+    const card = await readInRust<ReturnType<typeof buildCard>>("test_card", { o: m, tr: said }, () => buildCard(m, k => t(k)),
+      { usable: c => Array.isArray(c?.placed) && Array.isArray(c.left) });
     saveSettings(KEY, m);
     close();
     try {

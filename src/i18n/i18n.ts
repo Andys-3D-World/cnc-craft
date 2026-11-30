@@ -71,6 +71,11 @@ export function allBuiltinTexts(key: string): string[] {
   return Object.values(BUILTIN).map(d => (d as Dict)[key]).filter((v): v is string => typeof v === "string");
 }
 
+/** alle Schlüssel mit diesem Anfang (aus Englisch, dort fehlt keiner) – z. B. um Rust die Texte eines Werkzeugs mitzugeben */
+export function keysWithPrefix(prefix: string): string[] {
+  return Object.keys(en as Dict).filter(k => k.startsWith(prefix));
+}
+
 /** Beim Start: gespeicherte Sprache, sonst Systemsprache, sonst Englisch */
 export function initI18n() {
   loadCustom();
