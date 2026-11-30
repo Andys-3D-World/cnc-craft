@@ -73,6 +73,8 @@ test("Rust in WebAssembly: the pinned twin cases give the same answers", { skip:
     check("sketch " + c.name, "sketch_solve", { shapes: c.shapes, cons: c.cons, weights: c.weights }, { ok: c.want.ok, shapes: c.want.shapes, iterations: c.want.iterations });
     check("sketch freedom " + c.name, "sketch_freedom", { shapes: c.shapes, cons: c.cons, circles: c.circles }, c.want.free);
   }
+  const links = load("linkedcopies-cases.json.gz");
+  for (const k of ["syncs", "refreshes", "relinks"]) for (const c of links[k]) check(`links ${k} ${n}`, "link_check", { job: c.job }, c.want);
   // polygon-clipping: the same bytes as the app gets (base64 body), the same answers
   for (const c of load("polyclip-cases.json.gz")) {
     if (!c.body) continue; // the orient2d table is not a call
@@ -83,4 +85,32 @@ test("Rust in WebAssembly: the pinned twin cases give the same answers", { skip:
   }
   assert.ok(n > 900, "cases: " + n);
   assert.deepEqual(bad.slice(0, 10), [], `${bad.length} of ${n} differ`);
+});
+
+// Linked copies in the app: syncChecked/refreshChecked take Rust's answer over in place – the same shapes as the window's
+// syncLinks/refreshLinks, and the very same objects stay in the list.
+test("Rust in WebAssembly: linked copies taken over in place", { skip: !existsSync(file) && "public/wasm/cnc_core.wasm not built" }, async () => {
+  const { gunzipSync } = await import("node:zlib");
+  assert.ok(await loadRustNow(readFileSync(file)));
+  const { syncChecked, refreshChecked } = await import("../src/editor/linkRust.ts");
+  const { syncLinks, refreshLinks, shapeIndex } = await import("../src/linkedCopies.ts");
+  const links = JSON.parse(gunzipSync(readFileSync(new URL("./fixtures/linkedcopies-cases.json.gz", import.meta.url))).toString());
+  const cp = (v: unknown) => JSON.parse(JSON.stringify(v));
+  let n = 0;
+  for (const c of links.syncs) {
+    const a = cp(c.job.shapes), b = cp(c.job.shapes), objs = [...a];
+    const ra = syncChecked(a, JSON.stringify(c.job.before), cp(c.job.others));
+    const rb = syncLinks(b, cp(c.job.before), cp(c.job.others));
+    assert.deepEqual(cp(a), cp(b), "sync shapes " + n);
+    assert.deepEqual(ra, rb, "sync result " + n);
+    if (a.length === objs.length) assert.ok(a.every((s: unknown, i: number) => s === objs[i]), "same objects " + n);
+    n++;
+  }
+  for (const c of links.refreshes) {
+    const la = cp(c.job.lists), lb = cp(c.job.lists);
+    const xa = c.job.same >= 0 ? la[c.job.same] : cp(c.job.list), xb = c.job.same >= 0 ? lb[c.job.same] : cp(c.job.list);
+    assert.equal(refreshChecked(xa, la), refreshLinks(xb, shapeIndex(lb)), "refresh changed " + n);
+    assert.deepEqual(cp(xa), cp(xb), "refresh list " + n);
+    n++;
+  }
 });
