@@ -725,6 +725,9 @@ pub enum Job {
     Simplify { list: Vec<Path>, tol: f64 },
     #[serde(rename = "perforate")]
     Perforate { list: Vec<Path>, cut: f64, gap: f64 },
+    /// wie perforate, aber je Form (Liste ihrer Pfade) eine eigene Liste Teile – das Fenster gruppiert sie je Form
+    #[serde(rename = "perforateEach")]
+    PerforateEach { shapes: Vec<Vec<Path>>, cut: f64, gap: f64 },
     #[serde(rename = "spots")]
     Spots { path: Path, count: f64 },
     #[serde(rename = "joinChains")]
@@ -754,6 +757,9 @@ pub fn run(job: &Job) -> Value {
         Job::Dedupe { paths, tol } => find_duplicates(paths, *tol),
         Job::Simplify { list, tol } => json!(list.iter().map(|q| simplify_path(&q.pts, q.closed, *tol)).collect::<Vec<_>>()),
         Job::Perforate { list, cut, gap } => json!(list.iter().flat_map(|q| perforate(&q.pts, q.closed, *cut, *gap)).collect::<Vec<_>>()),
+        Job::PerforateEach { shapes, cut, gap } => {
+            json!(shapes.iter().map(|qs| qs.iter().flat_map(|q| perforate(&q.pts, q.closed, *cut, *gap)).collect::<Vec<_>>()).collect::<Vec<_>>())
+        }
         Job::Spots { path, count } => json!(spots_on_path(&path.pts, path.closed, *count)),
         Job::JoinChains { items, tol, keep_gaps } => join_chains(items, *tol, *keep_gaps),
         Job::JoinOpen { items, tol } => json!(join_open(items, *tol)),
@@ -791,6 +797,30 @@ mod tests {
             }
         }
         assert!(bad.is_empty(), "{} of {} differ:\n{}", bad.len(), cases.len(), bad.join("\n"));
+    }
+
+    /// perforateEach = perforate je Form: zusammengehängt dieselben Teile, und jede Form bekommt genau ihre
+    #[test]
+    fn perforate_each_groups_the_same_pieces_by_shape() {
+        let f = std::fs::File::open(concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/fixtures/pathops-cases.json.gz")).unwrap();
+        let mut s = String::new();
+        GzDecoder::new(f).read_to_string(&mut s).unwrap();
+        let cases: Vec<Case> = serde_json::from_str(&s).unwrap();
+        let mut checked = 0;
+        for c in cases.iter().filter(|c| c.job["op"] == "perforate") {
+            let list = c.job["list"].as_array().unwrap();
+            // je Pfad eine „Form“, dazu eine Form mit allen Pfaden
+            let mut shapes: Vec<Value> = list.iter().map(|q| json!([q])).collect();
+            shapes.push(json!(list));
+            let each: Job = serde_json::from_value(json!({ "op": "perforateEach", "shapes": shapes, "cut": c.job["cut"], "gap": c.job["gap"] })).unwrap();
+            let got = run(&each);
+            let got = got.as_array().unwrap();
+            let flat: Vec<Value> = got[..list.len()].iter().flat_map(|g| g.as_array().unwrap().clone()).collect();
+            assert_eq!(exact_diff(&json!(flat), &c.want, ""), None, "{}: per shape", c.name);
+            assert_eq!(exact_diff(&got[list.len()], &c.want, ""), None, "{}: all in one shape", c.name);
+            checked += 1;
+        }
+        assert!(checked > 0);
     }
 
     #[test]

@@ -15,7 +15,7 @@ import { gridOffsets, gridStep, polarPlacements } from "./arrayGeom";
 import { simplifyPath } from "./simplify";
 import { findDuplicates } from "./dedupe";
 import { normalizePath, piecesFromSpans } from "./trim";
-import { checkPathOp, dedupeSummary, path as rustPath, pts as rustPts } from "./pathOpsRust";
+import { dedupeSummary, path as rustPath } from "./pathOpsRust";
 import { dialogCalc } from "../dialogCalc";
 import { checkLayout, gridSummary, polarSummary } from "./layoutOpsRust";
 import { checkEditMath, plateSummary, printCutSummary } from "./editMathRust";
@@ -320,26 +320,39 @@ export function openPerforateDialog() {
   let o = { cut: 5, gap: 1 };
   try { o = { ...o, ...JSON.parse(localStorage.getItem(PERF_KEY) || "{}") }; } catch { /* egal */ }
   const sizes = (p: ToolPanel) => ({ cut: Math.max(0.1, p.num("#pf-cut", 5)) * MM_TO_PIXEL, gap: Math.max(0.05, p.num("#pf-gap", 1)) * MM_TO_PIXEL });
-  const pieces = (p: ToolPanel) => {
-    const { cut, gap } = sizes(p);
-    return sel.map((s: any) => ({ s, parts: shapeToPaths(s).flatMap(q => perforate(q.pts, q.closed, cut, gap)) }));
+  // in der App teilt Rust die Linien (pathops.rs, op "perforateEach": je Form ihre Teile), sonst perforate.ts
+  type Each = Pt[][][];
+  const shapesForRust = sel.map((s: any) => shapeToPaths(s).map(rustPath));
+  let tp: ToolPanel | null = null, panelClosed = false, applying = false;
+  const showRes = (each: Each) => {
+    const p = tp;
+    if (!p || panelClosed) return;
+    const n = each.reduce((c, k) => c + k.length, 0);
+    const tooMany = n > MAX_PIECES;
+    livePreview.paths = tooMany ? [] : each.flatMap(k => k.map(pts => ({ pts, closed: false })));
+    p.info(tooMany ? t("perf.tooMany", { max: MAX_PIECES }) : t("perf.info", { n }), tooMany);
+    redrawFn();
   };
+  const calc = dialogCalc<{ cut: number; gap: number }, Each>("path_op_check", z => ({ job: { op: "perforateEach", shapes: shapesForRust, ...z } }),
+    z => sel.map((s: any) => shapeToPaths(s).flatMap(q => perforate(q.pts, q.closed, z.cut, z.gap))), showRes,
+    { usable: r => Array.isArray(r) && r.length === sel.length });
   openToolPanel({
     id: "perforate-panel", ico: "perforate", title: t("perf.title"), ok: "✔ " + t("perf.run"), redraw: redrawFn,
     body: `
       <div style="font-size:0.8rem;color:var(--text-muted);">${t("perf.hint")}</div>
       <label style="${rowCss}">${t("perf.cut")}<input id="pf-cut" type="number" value="${o.cut}" min="0.1" step="0.5" style="width:90px;"></label>
       <label style="${rowCss}">${t("perf.gap")}<input id="pf-gap" type="number" value="${o.gap}" min="0.05" step="0.1" style="width:90px;"></label>`,
-    onChange: p => {
-      const all = pieces(p), n = all.reduce((c, k) => c + k.parts.length, 0);
-      const tooMany = n > MAX_PIECES;
-      livePreview.paths = tooMany ? [] : all.flatMap(k => k.parts.map(pts => ({ pts, closed: false })));
-      p.info(tooMany ? t("perf.tooMany", { max: MAX_PIECES }) : t("perf.info", { n }), tooMany);
-    },
-    onOk: p => {
-      const all = pieces(p);
+    onChange: p => { tp = p; calc.request(sizes(p)); },
+    onClose: () => { panelClosed = true; calc.close(); },
+    onOk: async p => {
+      if (applying) return false;
+      calc.request(sizes(p));
+      applying = true;
+      const got = await calc.settle().finally(() => { applying = false; });
+      if (panelClosed) return;
+      if (!got) return false;
+      const all = sel.map((s: any, k: number) => ({ s, parts: got.r[k] }));
       if (all.reduce((c, k) => c + k.parts.length, 0) > MAX_PIECES) return false;
-      checkPathOp({ op: "perforate", list: sel.flatMap((s: any) => shapeToPaths(s)).map(rustPath), ...sizes(p) }, all.flatMap(k => k.parts.map(rustPts)));
       try { localStorage.setItem(PERF_KEY, JSON.stringify({ cut: p.num("#pf-cut", 5), gap: p.num("#pf-gap", 1) })); } catch { /* egal */ }
       const st = app(), made: any[] = [];
       for (const { s, parts } of all) {
