@@ -50,6 +50,8 @@
 #[path = "../src-tauri/src/slotparts.rs"] pub mod slotparts;
 #[path = "../src-tauri/src/birdhouse.rs"] pub mod birdhouse;
 #[path = "../src-tauri/src/foldbox.rs"] pub mod foldbox;
+#[path = "../src-tauri/src/shapebox.rs"] pub mod shapebox;
+#[path = "../src-tauri/src/candyholder.rs"] pub mod candyholder;
 // Knotengraph „Aufs Bett“ (nodegraph.rs) mit allem, was seine Knoten rechnen
 #[path = "../src-tauri/src/editops.rs"] pub mod editops;
 #[path = "../src-tauri/src/geargen.rs"] pub mod geargen;
@@ -113,6 +115,22 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
         "joint_check" => joints::joint(&parse(a, "o")?).unwrap_or_else(|e| json!({ "err": e })),
         "gear_check" => geargen::build(&parse(a, "o")?).unwrap_or_else(|e| json!({ "err": e })),
         "fold_box_check" => foldbox::fold_box(&parse(a, "o")?).unwrap_or_else(|e| json!({ "err": e })),
+        "ornament_check" => {
+            let job: ornament::Job = parse(a, "job")?;
+            ornament::ornament(&job.o, &job.text).unwrap_or_else(|e| json!({ "err": e }))
+        }
+        "candy_holder_check" => {
+            let job: candyholder::Job = parse(a, "job")?;
+            candyholder::candy_holder(&job.o, &job.text).unwrap_or_else(|e| json!({ "err": e }))
+        }
+        "shape_box_check" => {
+            let job: shapebox::Job = parse(a, "job")?;
+            match a.get("want") {
+                // mit want: Rust rechnet und vergleicht wie cargo test (locker nur für die Kisten in shapebox.rs LOOSE)
+                Some(w) if !w.is_null() => json!({ "diff": shapebox::check(&job, w) }),
+                _ => shapebox::shape_box(&job.o),
+            }
+        }
         "node_graph_check" => nodegraph::evaluate(&parse(a, "job")?),
         "node_graph_place" => nodegraph::place(&parse(a, "job")?),
         "gcode_lint_check" => gcodelint::run(&parse(a, "job")?),

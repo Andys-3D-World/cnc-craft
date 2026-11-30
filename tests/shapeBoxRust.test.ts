@@ -9,7 +9,8 @@ import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
 import polygonClipping from "polygon-clipping";
-import { shapeBox, shapeOutline, sizedArea, SHAPE_KINDS, type ShapeBoxOptions, type ShapeKind } from "../src/shapeBox.ts";
+import { shapeOutline, sizedArea, SHAPE_KINDS, type ShapeBoxOptions, type ShapeKind } from "../src/shapeBox.ts";
+import { shapeBox, near, rust } from "./rustGen.ts";
 
 const file = new URL("./fixtures/shapebox-cases.json.gz", import.meta.url);
 // small boxes without kerf keep the file small; kerf (rounded corners on every tab) in a few cases
@@ -74,6 +75,15 @@ test("shape boxes: pinned result for Rust (shapebox-cases.json.gz)", () => {
   add("odd numbers", { h: 37.3, t: 2.7, kerf: 0.13, finger: 8.8, lid: true, rim: 2.2, bend: 11.5, tool: 0, wall: "flex", area: sizedArea(shapeOutline("heart"), 93.3, 77.7) });
   assert.ok(boxes.length >= 30 && boxes.filter(b => !(b.want as { error: string }).error).length >= 20);
   const out = JSON.stringify({ outlines, boxes }) + "\n";
-  if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(out, { level: 9 }));
-  assert.equal(gunzipSync(readFileSync(file)).toString(), out, "fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change");
+  // only Rust makes them now: its answers come in its own field order – the content is compared (numbers to 1e-9);
+  // the boxes in LOOSE (as in shapebox.rs) only by Rust's own looser comparison, like `cargo test shapebox`
+  if (process.env.UPDATE_FIXTURES) { writeFileSync(file, gzipSync(out, { level: 9 })); return; }
+  const LOOSE = new Set(["pumpkin flex big bend"]);
+  const got = JSON.parse(out), pinned = JSON.parse(gunzipSync(readFileSync(file)).toString());
+  near(got.outlines, pinned.outlines, "outlines");
+  assert.equal(got.boxes.length, pinned.boxes.length);
+  got.boxes.forEach((b: { name: string; job: unknown; want: unknown }, i: number) => {
+    if (!LOOSE.has(b.name)) { near(b.want, pinned.boxes[i].want, b.name); return; }
+    assert.deepEqual(rust<{ diff: unknown }>("shape_box_check", { job: b.job, want: pinned.boxes[i].want }), { diff: null }, b.name);
+  });
 });

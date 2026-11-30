@@ -16,7 +16,7 @@
  */
 import polygonClipping from "polygon-clipping";
 import type { MultiPolygon } from "polygon-clipping";
-import { bounds, grow, inRegion, outlineLines, clipLines, union, type ScoreLine, type XY } from "./nameConnect.ts";
+import { bounds, inRegion, outlineLines, union, type ScoreLine, type XY } from "./nameConnect.ts";
 import { decorate, fitText, ornamentBody, ORNAMENT_DECOS, ORNAMENT_SHAPES, ORNAMENT_TOPPERS, type OrnamentDeco, type OrnamentHanger, type OrnamentOptions,
   type OrnamentShape, type OrnamentText, type OrnamentTopper } from "./ornament.ts";
 import { THEMES, type Theme } from "./themes.ts";
@@ -299,14 +299,6 @@ export function windowOf(pocket: Cell, o: CandyOptions): Cell {
   return { ...pocket, cy: pocket.cy + bar / 2, hh: pocket.hh - bar / 2, r };
 }
 
-/** Die Füllung selbst (ohne Spiel), so wie sie unten in der Tasche liegt */
-function sweetOf(pocket: Cell, o: CandyOptions): Cell {
-  const c = o.clearance;
-  const hw = pocket.hw - c / 2;
-  const hh = o.fill === "round" ? hw : o.fillH / 2;
-  return { cx: pocket.cx, cy: pocket.cy - pocket.hh + c / 2 + hh, hw, hh, r: o.fill === "round" ? hw : 0 };
-}
-
 const safeDiff = (a: MultiPolygon, b: MultiPolygon): MultiPolygon => (b.length ? polygonClipping.difference(a, b) : a);
 
 // ---------- Ergebnis ----------
@@ -381,62 +373,6 @@ function textBounds(text: OrnamentText) {
   for (const l of text.lines) for (const [x, y] of l.pts) { b.x0 = Math.min(b.x0, x); b.x1 = Math.max(b.x1, x); b.y0 = Math.min(b.y0, y); b.y1 = Math.max(b.y1, y); }
   return b;
 }
-
-/** Fertiger Halter. Bei Fehlern: Teile und Meldungen trotzdem (für die Vorschau), aber ok = false */
-export function candyHolder(o: CandyOptions, text: OrnamentText = { area: [], lines: [] }): CandyResult {
-  if (o.build === "flex") return flexHolder(o, text);
-  const body = bodyOf(o);
-  const tb = textBounds(text), tw = tb.x1 - tb.x0, th = tb.y1 - tb.y0;
-  const hasText = tw > 0 && th > 0;
-  const layout = placePockets(o, body, hasText ? tw / th : 0);
-  const middle = middleLayers(o.depth, o.clearance, o.thickness);
-  const msgs = check(o, body, layout, middle);
-  const windows = layout.pockets.map(p => windowOf(p, o));
-  const pocketArea = union(layout.pockets.map(cellArea));
-  const windowArea = union(windows.map(cellArea));
-
-  // Gravur auf der Front: Schrift und Motive, beide frei von Fenster und Tasche
-  let engrave: MultiPolygon = [], lines: ScoreLine[] = [];
-  if (hasText) {
-    if (!layout.textBox) msgs.push({ level: "warn", key: "ch.msg.textNoRoom" });
-    else {
-      const tx = fitText(text, layout.textBox, o.textSize);
-      const fitted = textBounds(tx), lineH = (fitted.y1 - fitted.y0);
-      if (lineH < 3) msgs.push({ level: "warn", key: "ch.msg.textSmall", vars: { h: f1(lineH) } });
-      if (tx.lines.length) lines = tx.lines;
-      else if (o.inner === "score") lines = outlineLines(tx.area);
-      else engrave = tx.area;
-    }
-  }
-  const base = body.hole.length ? safeDiff(body.outline, body.hole) : body.outline;
-  let front: MultiPolygon = base, mid: MultiPolygon = base;
-  let ok = !msgs.some(m => m.level === "error");
-  try {
-    front = safeDiff(base, windowArea);
-    mid = safeDiff(base, pocketArea);
-  } catch { ok = false; msgs.push({ level: "error", key: "ch.msg.tooLarge" }); }
-  if (o.deco !== "none") {
-    const keep = union([grow(pocketArea, 1.5), ...(layout.textBox && hasText ? [[[[[layout.textBox.x0, layout.textBox.y0], [layout.textBox.x1, layout.textBox.y0], [layout.textBox.x1, layout.textBox.y1], [layout.textBox.x0, layout.textBox.y1], [layout.textBox.x0, layout.textBox.y0]]]] as MultiPolygon] : [])]);
-    const free = safeDiff(body.outline, keep);
-    const motifs = decorate({ shape: o.shape, size: o.size, points: o.points, hanger: o.hanger, holeD: o.holeD, inner: "engrave", textSize: 100, border: false, deco: o.deco }, free, null, Math.max(1.5, o.thickness / 2),
-      body.holeAt ? { at: body.holeAt, r: body.holeR } : undefined);
-    if (motifs.length) engrave = union([engrave, ...motifs]);
-  }
-  if (lines.length) lines = clipLines(lines, front, 0.2);
-  // Zerfällt ein Teil in Stücke, fällt es beim Schneiden auseinander
-  if (ok && (front.length > base.length || mid.length > base.length)) { ok = false; msgs.push({ level: "error", key: "ch.msg.tooLarge" }); }
-
-  const parts: CandyPart[] = [{ kind: "front", index: 0, cut: front, engrave, lines }];
-  const shown = Math.min(middle, CANDY_MAX_MIDDLE);
-  for (let i = 0; i < shown; i++) parts.push({ kind: "middle", index: i, cut: mid, engrave: [], lines: [] });
-  parts.push({ kind: "back", index: 0, cut: base, engrave: [], lines: [] });
-  const bb = bounds(body.outline);
-  const sweets = union(layout.pockets.map(p => cellArea(sweetOf(p, o))));
-  return { parts, middle, total: (middle + 2) * o.thickness, layout, outline: body.outline, windows, sweets, holeAt: body.holeAt, holeR: body.holeR,
-    w: bb.x1 - bb.x0, h: bb.y1 - bb.y0, msgs, ok };
-}
-
-// ---------- Bauart Faltstreifen ----------
 
 /** Waagerechte Sehne durch x = 0 in Höhe y: [links, rechts] oder null */
 function chordAt(segs: Seg[], y: number): [number, number] | null {

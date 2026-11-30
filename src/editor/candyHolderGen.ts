@@ -20,8 +20,8 @@ import { bounds, type ScoreLine, type XY } from "../nameConnect";
 import { themeList, type Theme } from "../themes";
 import { themeSelectHtml, fillSelect } from "./themePicker";
 import type { OrnamentText } from "../ornament";
-import { candyHolder, candySettings, suggestSize, CANDY_BUILDS, CANDY_HANGERS, CANDY_INNERS, CANDY_MAX_COUNT, type CandyPart, type CandyResult, type CandySettings } from "../candyHolder";
-import { hasNull, readInRust } from "../importers/importRust";
+import { candySettings, suggestSize, CANDY_BUILDS, CANDY_HANGERS, CANDY_INNERS, CANDY_MAX_COUNT, type CandyPart, type CandyResult, type CandySettings } from "../candyHolder";
+import { hasNull, noWindowCopy, readInRust } from "../importers/importRust";
 
 const KEY = "cnc_craft_candy_holder";
 
@@ -211,9 +211,9 @@ export function openCandyHolderDialog(log: (s: string) => void, done: () => void
     show(".ch-only-text", !!(o.text + o.line2).trim());
     const text = await traceText(o);
     if (my !== run) return; // inzwischen neu eingegeben
-    // in der App rechnet Rust den Halter (candyholder.rs), sonst candyHolder.ts; die Schrift liest das Fenster.
+    // den Halter rechnet nur noch Rust (candyholder.rs – in der App, in der Vorschau als WebAssembly); die Schrift liest das Fenster.
     // layout.textBox ist ohne Text null – sonst darf nichts null sein
-    const r = await readInRust<CandyResult>("candy_holder_check", { job: { o, text } }, () => candyHolder(o, text),
+    const r = await readInRust<CandyResult>("candy_holder_check", { job: { o, text } }, noWindowCopy("candy_holder_check"),
       { usable: x => !hasNull({ ...x, layout: { ...x.layout, textBox: 0 } }) });
     if (my !== run) return;
     last = r;

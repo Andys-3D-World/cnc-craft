@@ -9,6 +9,9 @@ import type { DividerOptions, DividerResult } from "../src/divider.ts";
 import type { ShelfOptions, ShelfResult } from "../src/shelf.ts";
 import type { JointOptions, JointResult } from "../src/joints.ts";
 import type { FoldBoxOptions, FoldBoxResult } from "../src/foldBox.ts";
+import type { CandyOptions, CandyResult } from "../src/candyHolder.ts";
+import type { OrnamentText } from "../src/ornament.ts";
+import type { ShapeBoxOptions, ShapeBoxResult } from "../src/shapeBox.ts";
 
 assert.ok(await loadRustNow(readFileSync(new URL("../public/wasm/cnc_core.wasm", import.meta.url))), "public/wasm/cnc_core.wasm – npm test builds it");
 
@@ -37,6 +40,10 @@ export const divider = (o: DividerOptions): DividerResult => rust<DividerResult>
 export const shelf = (o: ShelfOptions): ShelfResult => rust<ShelfResult>("shelf_check", { o });
 export const joint = (o: JointOptions): JointResult => rust<JointResult>("joint_check", { o });
 export const foldBox = (o: FoldBoxOptions): FoldBoxResult => rust<FoldBoxResult>("fold_box_check", { o });
+
+/** candy holder (candyholder.rs, with the text the window read) and shape box (shapebox.rs) */
+export const candyHolder = (o: CandyOptions, text: OrnamentText = { area: [], lines: [] }): CandyResult => rust<CandyResult>("candy_holder_check", { job: { o, text } });
+export const shapeBox = (o: ShapeBoxOptions): ShapeBoxResult => rust<ShapeBoxResult>("shape_box_check", { job: { o } });
 
 /** pinned answer vs Rust's: same keys (any order), numbers to 1e-9 relative (as `cargo test`), the rest exactly */
 export function near(a: unknown, b: unknown, at = ""): void {

@@ -8,6 +8,8 @@
  * Abweichung steht nur in der Konsole des Fensters und beim Entwickeln im Terminal.
  * Vorschau im Browser und Tests: ohne Rust – dort liest und rechnet das TypeScript, nichts wird geprüft.
  */
+import { rustNowIfKnown } from "../wasm/rustNow.ts";
+
 const IN_TAURI = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 const TOL = 1e-9;
 /** Gibt es Rust (die App)? Wer für den Vergleich erst etwas sammeln muss, fragt vorher */
@@ -56,6 +58,12 @@ const told = new Set<string>();
  */
 export async function readInRust<T>(cmd: string, args: Record<string, unknown> | Uint8Array, ts: () => T | Promise<T>,
   opts: { headers?: Record<string, string>; usable?: (r: T) => boolean } = {}): Promise<T> {
+  // ohne App (Vorschau im Browser): im WebAssembly, wenn es den Befehl kennt (dieselben Rust-Dateien). In der App bleibt es
+  // beim Rechnen im Hintergrund über die Brücke – große Aufträge (ganze Programme) sollen das Fenster nicht anhalten
+  if (!IN_TAURI && !(args instanceof Uint8Array)) {
+    const w = rustNowIfKnown<T>(cmd, args);
+    if (w !== null && !isErr(w) && (opts.usable ? opts.usable(w) : !hasNull(w))) return w;
+  }
   if (!IN_TAURI) return ts();
   const { invoke } = await import("@tauri-apps/api/core");
   const dev = !!(import.meta as any).env?.DEV;
@@ -70,6 +78,9 @@ export async function readInRust<T>(cmd: string, args: Record<string, unknown> |
   if (!told.has(cmd)) { told.add(cmd); log(`done in Rust (${Math.round(performance.now() - t0)} ms), the TypeScript did not run`); }
   return rust;
 }
+
+/** ts für readInRust, wo es nur noch Rust gibt: ohne Rust ein Fehler statt einer Rechnung */
+export const noWindowCopy = (cmd: string) => (): never => { throw new Error(`${cmd}: Rust (WebAssembly) is not available`); };
 
 /** Rust denselben Text lesen lassen und mit dem vergleichen, was das TypeScript gelesen hat (wartet nicht) */
 export function checkImport(cmd: string, args: Record<string, unknown> | Uint8Array, ts: unknown, headers?: Record<string, string>) {

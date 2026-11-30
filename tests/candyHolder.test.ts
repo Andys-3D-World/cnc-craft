@@ -2,7 +2,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { MultiPolygon } from "polygon-clipping";
-import { candyHolder, candySettings, edgeGap, foldAngle, foldProfile, tentGap, holeGap, middleLayers, minWall, safeCornerR, suggestSize, windowOf, windowSize, CANDY_DEFAULTS, CANDY_MAX_MIDDLE, type CandySettings } from "../src/candyHolder.ts";
+import { candySettings, edgeGap, foldAngle, foldProfile, tentGap, holeGap, middleLayers, minWall, safeCornerR, suggestSize, windowOf, windowSize, CANDY_DEFAULTS, CANDY_MAX_MIDDLE, type CandySettings } from "../src/candyHolder.ts";
+import { candyHolder } from "./rustGen.ts";
 import { ORNAMENT_SHAPES } from "../src/ornament.ts";
 import { sanitizeSettings } from "../src/editor/genRun.ts";
 import { bounds, inRegion } from "../src/nameConnect.ts";

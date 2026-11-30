@@ -9,7 +9,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { candyHolder, suggestSize, CANDY_DEFAULTS, type CandyOptions } from "../src/candyHolder.ts";
+import { suggestSize, CANDY_DEFAULTS, type CandyOptions } from "../src/candyHolder.ts";
+import { candyHolder, near } from "./rustGen.ts";
 import type { OrnamentText } from "../src/ornament.ts";
 import type { XY } from "../src/nameConnect.ts";
 
@@ -24,7 +25,7 @@ test("candy holders: pinned result for Rust (candyholder-cases.json.gz)", () => 
   const add = (name: string, more: Partial<CandyOptions>, text: OrnamentText = { area: [], lines: [] }) => {
     const o = { ...base, ...more } as CandyOptions;
     let want: unknown;
-    try { want = JSON.parse(JSON.stringify(candyHolder(o, text))); } catch (e) { want = { err: e instanceof TypeError ? "TypeError" : String((e as Error).message) }; }
+    want = JSON.parse(JSON.stringify(candyHolder(o, text)));
     holders.push({ name, job: JSON.parse(JSON.stringify({ o, text })), want });
   };
   for (const build of ["layers", "flex"] as const) {
@@ -72,6 +73,7 @@ test("candy holders: pinned result for Rust (candyholder-cases.json.gz)", () => 
   }
   assert.ok(holders.length >= 30 && holders.filter(h => (h.want as { ok?: boolean }).ok).length >= 15);
   const out = JSON.stringify({ holders, sizes }) + "\n";
-  if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(out, { level: 9 }));
-  assert.equal(gunzipSync(readFileSync(file)).toString(), out, "fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change");
+  // only Rust makes them now: its answers come in its own field order – the content is compared (numbers to 1e-9)
+  if (process.env.UPDATE_FIXTURES) { writeFileSync(file, gzipSync(out, { level: 9 })); return; }
+  near(JSON.parse(out), JSON.parse(gunzipSync(readFileSync(file)).toString()), "fixture");
 });

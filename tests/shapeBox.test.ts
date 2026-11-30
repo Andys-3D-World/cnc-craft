@@ -2,7 +2,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import polygonClipping from "polygon-clipping";
-import { shapeBox, shapeOutline, sizedArea, packArea, unpackArea, SHAPE_KINDS, type ShapeBoxOptions, type ShapeKind } from "../src/shapeBox.ts";
+import { shapeOutline, sizedArea, packArea, unpackArea, SHAPE_KINDS, type ShapeBoxOptions, type ShapeKind } from "../src/shapeBox.ts";
+import { shapeBox } from "./rustGen.ts";
 import { pointInPoly } from "../src/polyOffset.ts";
 import { bounds } from "../src/nameConnect.ts";
 

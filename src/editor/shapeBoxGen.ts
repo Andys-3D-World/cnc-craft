@@ -15,10 +15,10 @@ import { getMachineMode } from "../machineMode";
 import { t } from "../i18n/i18n";
 import { Box3DView } from "./box3d";
 import { panelsPreview, panelsToBed } from "./boxGen";
-import { shapeBox, shapeOutline, sizedArea, packArea, unpackArea, shapeLabelKey, SHAPE_GROUPS, SHAPE_KINDS, WALL_KINDS, type ShapeBoxOptions, type ShapeBoxResult, type ShapeKind, type WallKind } from "../shapeBox";
+import { shapeOutline, sizedArea, packArea, unpackArea, shapeLabelKey, SHAPE_GROUPS, SHAPE_KINDS, WALL_KINDS, type ShapeBoxOptions, type ShapeBoxResult, type ShapeKind, type WallKind } from "../shapeBox";
 import type { XY } from "../joints";
 import { asLength } from "../units";
-import { readInRust } from "../importers/importRust";
+import { noWindowCopy, readInRust } from "../importers/importRust";
 
 const KEY = "cnc_craft_shape_box";
 const VIEW_KEY = "cnc_craft_box_view";
@@ -142,7 +142,7 @@ export function openShapeBoxDialog(log: (s: string) => void, done: () => void) {
 
   let last: ShapeBoxResult | null = null, lastOpts: Opts = o, token = 0;
   // in der App rechnet Rust die Kiste (shapebox.rs), sonst shapeBox.ts
-  const boxOf = (job: ShapeBoxOptions) => readInRust<ShapeBoxResult>("shape_box_check", { job: { o: job } }, () => shapeBox(job));
+  const boxOf = (job: ShapeBoxOptions) => readInRust<ShapeBoxResult>("shape_box_check", { job: { o: job } }, noWindowCopy("shape_box_check")); // nur noch Rust (shapebox.rs)
   async function preview() {
     const b = read(), my = ++token;
     ov.querySelectorAll<HTMLElement>(".fbx-x").forEach(el => { el.style.display = el.dataset.for === b.kind ? "" : "none"; });

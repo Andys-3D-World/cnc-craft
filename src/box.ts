@@ -17,8 +17,6 @@
  * Kerf (Schnittspalt): jede Platte wird um kerf/2 nach außen versetzt → die Teile klemmen leicht.
  * Alle Maße in mm. Nur die Geometrie (Fenster: editor/boxGen.ts) – keine Abhängigkeiten zur Oberfläche (Tests: `npm test`).
  */
-import { offsetPolygon } from "./polyOffset.ts";
-import { concaveCorners, type XY } from "./joints.ts";
 
 export interface BoxOptions {
   w: number; d: number; h: number; // Breite (X), Tiefe (Y), Höhe (Z)
@@ -178,66 +176,11 @@ export function outline(W: number, H: number, t: number, bottom: Seg[], right: S
   return out;
 }
 
-/**
- * Für alle Platten-Generatoren: erst Dogbones (Fräser Ø tool, 0 = keine; Platten mit Biegeschnitten nur für den Laser, also ohne),
- * dann Schnittspalt: Umriss um kerf/2 nach außen, Löcher um kerf/2 nach innen (enger); offene Schnitte bleiben.
- */
-export function finishPanels(panels: Panel[], kerf: number, tool: number): Panel[] {
-  if (tool > 0) for (const p of panels) if (!p.lines?.length) dogboneInto(p, tool / 2);
-  if (kerf > 0) for (const p of panels) {
-    const loops = offsetPolygon(p.pts, kerf / 2, 0.005);
-    if (loops.length) p.pts = loops[0];
-    if (p.holes) p.holes = p.holes.map(hl => offsetPolygon(hl, -kerf / 2, 0.005)[0]).filter(Boolean);
-  }
-  return panels;
-}
-
-/**
- * Dogbones direkt in die Punktliste (ohne Flächen-Rechnung, die bei vielen Schlitzen scheitern kann): Die Innenecke wird durch
- * einen Kreisbogen mit Fräser-Radius ersetzt, der genau bis in die Ecke reicht. Passt der Bogen nicht auf die Kante, bleibt die Ecke.
- */
-function dogboneRing(l: Pt2[], r: number, hole: boolean): Pt2[] {
-  const ring = l.map(a => [a.x, a.y] as XY);
-  const corners = new Map(concaveCorners([...ring, ring[0]], hole, 30).map(c => [c.p, c]));
-  const out: Pt2[] = [];
-  ring.forEach((q, i) => {
-    const c = corners.get(q);
-    if (!c) { out.push(l[i]); return; }
-    const a = l[(i - 1 + l.length) % l.length], b = l[(i + 1) % l.length];
-    const bx = c.e1[0] + c.e2[0], by = c.e1[1] + c.e2[1], m = Math.hypot(bx, by) || 1;
-    const d = r * m;  // Abstand von der Ecke, in dem der Kreis die Kanten schneidet (2 r cos α, |e1 + e2| = 2 cos α)
-    if (d > 0.49 * Math.min(Math.hypot(a.x - q[0], a.y - q[1]), Math.hypot(b.x - q[0], b.y - q[1]))) { out.push(l[i]); return; }
-    const cx = q[0] + (bx / m) * r, cy = q[1] + (by / m) * r;
-    const a0 = Math.atan2(q[1] + c.e1[1] * d - cy, q[0] + c.e1[0] * d - cx), a1 = Math.atan2(q[1] + c.e2[1] * d - cy, q[0] + c.e2[0] * d - cx);
-    // der lange Weg außen herum, nicht durch die Ecke
-    const toCorner = Math.atan2(q[1] - cy, q[0] - cx), norm = (x: number) => ((x % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI);
-    let sweep = norm(a1 - a0);
-    if (norm(toCorner - a0) < sweep) sweep -= 2 * Math.PI;
-    const n = Math.max(6, Math.ceil(Math.abs(sweep) / 0.35));
-    for (let k = 0; k <= n; k++) { const an = a0 + (sweep * k) / n; out.push({ x: cx + r * Math.cos(an), y: cy + r * Math.sin(an) }); }
-  });
-  return out;
-}
-function dogboneInto(p: Panel, r: number) {
-  p.pts = dogboneRing(p.pts, r + 0.02, false);
-  if (p.holes) p.holes = p.holes.map(h => dogboneRing(h, r + 0.02, true));
-}
-
 /** Zusammenhängende Abschnitte gleicher Art zusammenfassen */
 export function merge(segs: Seg[]): Seg[] {
   const m: Seg[] = [];
   for (const g of segs) { const last = m[m.length - 1]; if (last && last.out === g.out) last.b = g.b; else m.push({ ...g }); }
   return m;
-}
-
-/** Zapfen auf einer geraden Strecke der Länge L: ungerade Teilung, jeder zweite Abschnitt ist ein Zapfen */
-export function tabsOn(L: number, t: number, finger: number): [number, number][] {
-  if (L < 3 * t) return [];
-  let k = Math.max(1, 2 * Math.floor(L / Math.max(0.5, finger) / 2) + 1);
-  if (k < 3) k = 3;
-  const s = L / k, out: [number, number][] = [];
-  for (let i = 1; i < k; i += 2) out.push([i * s, (i + 1) * s]);
-  return out;
 }
 
 /**
