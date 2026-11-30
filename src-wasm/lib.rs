@@ -76,6 +76,7 @@
 #[path = "../src-tauri/src/seasonshapes.rs"] pub mod seasonshapes;
 #[path = "../src-tauri/src/nodegraph.rs"] pub mod nodegraph;
 #[path = "../src-tauri/src/nest.rs"] pub mod nest;
+#[path = "../src-tauri/src/relief.rs"] pub mod relief;
 #[path = "../src-tauri/src/fusiontools.rs"] pub mod fusiontools;
 #[path = "../src-tauri/src/photovcarve.rs"] pub mod photovcarve;
 #[path = "../src-tauri/src/longboard.rs"] pub mod longboard;
@@ -588,6 +589,13 @@ fn dispatch_bin(cmd: &str, data: &[u8]) -> Result<Vec<u8>, String> {
             if let Some(r) = res {
                 out.extend(carvesim::encode(&r));
             }
+            Ok(out)
+        }
+        // Relief (Bild oder Vektor): Auftrag wie relief_build (Kopf + Grauwerte). Antwort: Kopf "{}" + relief::build_raw
+        "relief_now" => {
+            let (head, gray) = relief::split_body(data)?;
+            let mut out = vec![2u8, 0, 0, 0, b'{', b'}'];
+            out.extend(relief::build_raw(&head, &gray)?);
             Ok(out)
         }
         "sim_parse" => {

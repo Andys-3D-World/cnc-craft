@@ -4,7 +4,8 @@
  * Die Höhe hängt am Abstand zur nächsten Kontur (Abstandsfeld auf dem Raster, Abstand zur echten Strecke, nicht zum Pixel).
  * Hintergrund = tiefste Höhe, höchste Stelle = 0 (Material-Oberkante).
  */
-import { type HeightField, blur, gridFor, normalizeTop } from "./heightField.ts";
+import { buildRelief } from "./reliefBuild.ts";
+import { type HeightField } from "./heightField.ts";
 
 export interface VPt { x: number; y: number }
 
@@ -116,33 +117,7 @@ export function contourDistance(loops: VPt[][], x0: number, y0: number, dx: numb
 
 /** Konturen (mm, Y nach oben) → Höhenfeld. (x0, y0) = linke untere Ecke auf dem Bett */
 export function loopsToField(loops: VPt[][], o: VectorReliefOpts): VectorField | null {
-  const used = loops.filter(l => l.length >= 3);
-  if (!used.length) return null;
-  const b = loopBounds(used), pad = Math.max(0, o.pad);
-  const w = b.x1 - b.x0 + 2 * pad, h = b.y1 - b.y0 + 2 * pad;
-  if (!(w > 0 && h > 0)) return null;
-  const { nx, ny } = gridFor(w, h, o.long);
-  const dx = w / (nx - 1), dy = h / (ny - 1), x0 = b.x0 - pad, y0 = b.y0 - pad;
-  const inside = insideMask(used, x0, y0, dx, dy, nx, ny);
-  const dist = contourDistance(used, x0, y0, dx, dy, nx, ny);
-  let dmax = 0;
-  for (let i = 0; i < dist.length; i++) if (inside[i] && dist[i] > dmax) dmax = dist[i];
-  const H = Math.max(0, o.height);
-  const wid = o.profile === "dome" && !(o.width > 0) ? dmax : Math.max(0, o.width);
-  const lift = new Float32Array(nx * ny);
-  for (let i = 0; i < lift.length; i++) {
-    if (!inside[i]) continue;
-    const t = wid > 0 ? Math.min(1, dist[i] / wid) : 1;
-    lift[i] = H * (o.profile === "slope" ? t : Math.sqrt(1 - (1 - t) * (1 - t)));
-  }
-  if (o.smooth > 0) {
-    // nur abrunden: nie höher als vorher – so bleibt die Kontur scharf und die Höhe gedeckelt
-    const soft = lift.slice();
-    blur(soft, nx, ny, o.smooth / dx, o.smooth / dy);
-    for (let i = 0; i < lift.length; i++) if (soft[i] < lift[i]) lift[i] = soft[i];
-  }
-  const z = new Float32Array(nx * ny);
-  for (let i = 0; i < z.length; i++) z[i] = lift[i] - H;
-  const flat = normalizeTop(z);
-  return { field: { nx, ny, w, h, z }, x0, y0, flat };
+  // nur Rust (relief.rs, sofort als WebAssembly)
+  const r = buildRelief({ kind: "vector", loops, opts: o });
+  return r && { field: r.field, x0: r.x0, y0: r.y0, flat: r.flat };
 }

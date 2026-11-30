@@ -2,6 +2,7 @@
 // or from closed contours – bit for bit in Float32 – and the same triangle surface. Pinned in fixtures/relief-cases.json.gz
 // (as sizes, flags and hashes over the f32 bits, like the comparison in the app); `cargo test relief` compares.
 // After a wanted change:  UPDATE_FIXTURES=1 npm test  then  cd src-tauri && cargo test relief
+import "./rustGen.ts"; // loads the WebAssembly (the relief is built only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";

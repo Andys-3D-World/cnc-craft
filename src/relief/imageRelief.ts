@@ -2,7 +2,8 @@
  * RELIEF AUS EINEM BILD: Helligkeit wird Höhe.
  * Nur Rechnen (Bild ist schon in Grauwerte 0…1 gelesen, Zeile 0 = oben). Eingesetzt von ui/reliefDialog.ts.
  */
-import { type HeightField, blur, normalizeTop } from "./heightField.ts";
+import { buildRelief } from "./reliefBuild.ts";
+import { type HeightField } from "./heightField.ts";
 
 export interface ImageReliefOpts {
   /** Maße in mm und Raster-Knoten */
@@ -51,50 +52,10 @@ export function resampleGray(gray: Float32Array, sw: number, sh: number, nx: num
   return out;
 }
 
-/** Schwarz- und Weißpunkt (je 0,2 % der hellsten/dunkelsten Punkte zählen nicht – einzelne Ausreißer verschenken sonst Tiefe) */
-function levels(t: Float32Array): [number, number] {
-  const bins = new Uint32Array(1024);
-  for (let i = 0; i < t.length; i++) bins[Math.max(0, Math.min(1023, Math.floor(t[i] * 1024)))]++;
-  const skip = t.length * 0.002;
-  let c = 0, lo = 0, hi = 1023;
-  for (let k = 0; k < 1024; k++) { c += bins[k]; if (c > skip) { lo = k; break; } }
-  c = 0;
-  for (let k = 1023; k >= 0; k--) { c += bins[k]; if (c > skip) { hi = k; break; } }
-  return [lo / 1024, (hi + 1) / 1024];
-}
-
 /** Grauwerte → Höhenfeld. flat = im Bild gibt es keine Helligkeits-Unterschiede */
 export function grayToField(gray: Float32Array, sw: number, sh: number, o: ImageReliefOpts): { field: HeightField; flat: boolean } {
-  const { nx, ny } = o;
-  const t = resampleGray(gray, sw, sh, nx, ny);
-  const dx = o.w / (nx - 1), dy = o.h / (ny - 1);
-  if (o.invert) for (let i = 0; i < t.length; i++) t[i] = 1 - t[i];
-  if (o.smooth > 0) blur(t, nx, ny, o.smooth / dx, o.smooth / dy);
-  // Ganzen Bereich ausnutzen: dunkelster Punkt = volle Tiefe, hellster = Oberkante
-  const [lo, hi] = levels(t);
-  let flat = hi - lo < 2 / 1024 + 1e-6;
-  const g = 1 / Math.max(0.05, o.gamma), c = Math.max(0.05, o.contrast);
-  for (let i = 0; i < t.length; i++) {
-    let v = flat ? 1 : Math.max(0, Math.min(1, (t[i] - lo) / (hi - lo)));
-    if (g !== 1) v = Math.pow(v, g);
-    if (c !== 1 && v > 0 && v < 1) { const p = Math.pow(v, c), q = Math.pow(1 - v, c); v = p / (p + q); }
-    t[i] = v;
-  }
-  // Rand
-  const band = Math.max(0, o.border), fade = Math.max(0, o.fade);
-  if (band + fade > 0) {
-    const target = o.fadeTo === "bottom" ? 0 : 1;
-    for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
-      const e = Math.min(i * dx, (nx - 1 - i) * dx, j * dy, (ny - 1 - j) * dy);
-      if (e >= band + fade) continue;
-      let k = 0;
-      if (e > band && fade > 0) { const u = (e - band) / fade; k = u * u * (3 - 2 * u); }
-      t[j * nx + i] = target + (t[j * nx + i] - target) * k;
-    }
-  }
-  // Höhe: unterste Zeile im Feld = unterste Bildzeile (nicht gespiegelt)
-  const z = new Float32Array(nx * ny), D = Math.max(0, o.depth);
-  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) z[j * nx + i] = (t[(ny - 1 - j) * nx + i] - 1) * D;
-  flat = normalizeTop(z) || flat;
-  return { field: { nx, ny, w: o.w, h: o.h, z }, flat };
+  // nur Rust (relief.rs, sofort als WebAssembly)
+  const r = buildRelief({ kind: "image", gray, sw, sh, opts: o });
+  if (!r) throw new Error("relief: no field");
+  return { field: r.field, flat: r.flat };
 }

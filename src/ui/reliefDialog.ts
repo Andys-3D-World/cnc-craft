@@ -45,21 +45,9 @@ function loadVals(): Vals {
   return o;
 }
 
-/** Volles Raster im Hintergrund; startet kein Worker, wird im Hauptfenster gerechnet */
-function runFull(job: ReliefJob, onWorker: (w: Worker) => void): Promise<ReliefBuilt | null> {
-  return new Promise((resolve, reject) => {
-    let w: Worker;
-    try {
-      w = new Worker(new URL("../relief/reliefWorker.ts", import.meta.url), { type: "module" });
-    } catch {
-      try { resolve(buildRelief(job)); } catch (e) { reject(e); }
-      return;
-    }
-    onWorker(w);
-    w.onmessage = ev => { w.terminate(); if (ev.data.ok) resolve(ev.data.r); else reject(new Error(ev.data.error)); };
-    w.onerror = e => { w.terminate(); reject(new Error(e.message || "worker")); };
-    w.postMessage(job);
-  });
+/** Volles Raster ohne die App: dieselbe Rust-Datei als WebAssembly (sofort) */
+function runFull(job: ReliefJob, _onWorker: (w: Worker) => void): Promise<ReliefBuilt | null> {
+  return Promise.resolve().then(() => buildRelief(job));
 }
 
 /** Dreiecke → Anzeige; die Oberfläche (die ersten top Werte) bekommt weiche Normalen aus dem Feld */
