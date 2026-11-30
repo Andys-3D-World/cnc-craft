@@ -629,3 +629,13 @@ export function meshBody(kind: "3mf" | "obj", file: Uint8Array): Uint8Array {
   out.set(file, 4 + head.length);
   return out;
 }
+
+/** 3MF/OBJ aus Rust (import_mesh_data, importers/meshRust.ts): Rohdaten von Rust → Dreiecke; null = taugt nicht (leer, nicht durch 9 teilbar, NaN/Unendlich) */
+export function positionsFromRaw(buf: ArrayBuffer): Float32Array | null {
+  if (!(buf instanceof ArrayBuffer) || buf.byteLength % 4) return null;
+  const f = new Float32Array(buf.slice(0));
+  if (!f.length || f.length % 9) return null;
+  for (let i = 0; i < f.length; i++) if (!Number.isFinite(f[i])) return null;
+  return f;
+}
+

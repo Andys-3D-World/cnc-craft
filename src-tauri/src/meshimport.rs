@@ -32,12 +32,26 @@ pub fn split_body(body: &[u8]) -> Result<(Head, &[u8]), String> {
 }
 
 pub fn run(head: &Head, data: &[u8]) -> Result<Summary, String> {
-    let pos = match head.kind.as_str() {
-        "3mf" => parse_3mf(data)?,
-        "obj" => parse_obj(data)?,
-        k => return Err(format!("unknown kind {k}")),
-    };
-    Ok(summary(&pos))
+    Ok(summary(&positions(head, data)?))
+}
+
+/// Die Dreiecke selbst (9 Werte je Dreieck), wie parse3mf/parseObj in meshImport.ts
+pub fn positions(head: &Head, data: &[u8]) -> Result<Vec<f32>, String> {
+    match head.kind.as_str() {
+        "3mf" => parse_3mf(data),
+        "obj" => parse_obj(data),
+        k => Err(format!("unknown kind {k}")),
+    }
+}
+
+/// Dreiecke als Rohdaten für das Fenster: f32, little endian, 9 Werte je Dreieck
+pub fn positions_raw(head: &Head, data: &[u8]) -> Result<Vec<u8>, String> {
+    let pos = positions(head, data)?;
+    let mut out = Vec::with_capacity(pos.len() * 4);
+    for v in pos {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+    Ok(out)
 }
 
 /// Größe wie finishMesh() in stlMesh.ts, Prüfsumme wie meshSummary()
@@ -1099,6 +1113,22 @@ mod tests {
         assert_eq!(p.len(), 18);
         assert_eq!(js_number_token("0x10"), 16.0);
         assert!(js_number_token("1e").is_nan() && js_number_token("-0x1").is_nan());
+    }
+
+    #[test]
+    fn raw_positions_for_the_window() {
+        // eine OBJ-Datei mit einem Viereck: zwei Dreiecke, als f32 little endian wie in meshRust.ts gelesen
+        let obj = b"v 0 0 0\nv 10 0 0\nv 10 5 0\nv 0 5 2.5\nf 1 2 3 4\n";
+        let head = Head { kind: "obj".into() };
+        let pos = positions(&head, obj).unwrap();
+        let raw = positions_raw(&head, obj).unwrap();
+        assert_eq!(raw.len(), pos.len() * 4);
+        assert_eq!(pos.len(), 18);
+        let back: Vec<f32> = raw.chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();
+        assert_eq!(back, pos);
+        let s = run(&head, obj).unwrap();
+        assert_eq!((s.triangles, s.max), (2, [10.0, 5.0, 2.5]));
+        assert!(positions(&Head { kind: "stl".into() }, obj).is_err());
     }
 
     #[test]

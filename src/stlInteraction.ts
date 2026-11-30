@@ -6,10 +6,10 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import { readFile } from "@tauri-apps/plugin-fs";
 import {
-  parseStl, weldMesh, viewCoords, sliceMesh, findBestHeight, stlBody, meshBody, meshSummary,
+  parseStl, weldMesh, viewCoords, sliceMesh, findBestHeight, stlBody,
   StlView, StlMesh, WeldedMesh, ViewCoords, SliceResult
 } from "./stlLoader";
-import { checkImport, importInApp, readInRust } from "./importers/importRust";
+import { importInApp, readInRust } from "./importers/importRust";
 import { Mesh3DPreview, render2D } from "./stlPreview";
 import { createPolyline, MM_TO_PIXEL, newId } from "./shapeTransform";
 import { applyPt, type Mat } from "./linkedCopies";
@@ -18,6 +18,7 @@ import { updateDimensionInputs } from "./uiInputs";
 import { assignPartGroups } from "./editor/parts";
 import { checkedPartGroups } from "./editor/editMathRust";
 import { parse3mf, parseObj, parseStep, MODEL_EXTENSIONS } from "./importers/meshImport";
+import { meshInRust } from "./importers/meshRust";
 import { t } from "./i18n/i18n";
 import { recognizeFeatures, FeatureResult } from "./meshFeatures";
 import { openCam3D } from "./ui/cam3dDialog";
@@ -69,8 +70,9 @@ export async function openStlFromBytes(
   appendToConsole(t("stl.reading", { name: fileName }));
   const ext = (fileName.split(".").pop() || "").toLowerCase();
   let mesh;
-  if (ext === "3mf") mesh = await parse3mf(binary);
-  else if (ext === "obj") { mesh = parseObj(binary); appendToConsole(t("m3d.objUnits")); }
+  // 3MF/OBJ: in der App liest Rust (meshimport.rs) die Datei, sonst oder wenn Rust scheitert das Fenster
+  if (ext === "3mf") mesh = await meshInRust("3mf", binary) ?? await parse3mf(binary);
+  else if (ext === "obj") { mesh = await meshInRust("obj", binary) ?? parseObj(binary); appendToConsole(t("m3d.objUnits")); }
   else if (ext === "step" || ext === "stp") {
     appendToConsole(t("m3d.stepWait"));
     const t0 = performance.now();
@@ -80,8 +82,6 @@ export async function openStlFromBytes(
     const buffer = binary.buffer.slice(binary.byteOffset, binary.byteOffset + binary.byteLength) as ArrayBuffer;
     mesh = parseStl(buffer);
   }
-  // 3MF/OBJ: Rust liest dieselbe Datei im Hintergrund und vergleicht Anzahl, Größe und Prüfsumme der Dreiecke
-  if ((ext === "3mf" || ext === "obj") && importInApp()) checkImport("import_mesh", meshBody(ext, binary), meshSummary(mesh));
   const welded = weldMesh(mesh);
   const size = mesh.max.map((m, i) => (m - mesh.min[i]).toFixed(1));
   appendToConsole(

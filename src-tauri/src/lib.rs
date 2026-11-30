@@ -1472,6 +1472,22 @@ async fn import_stl(request: tauri::ipc::Request<'_>) -> Result<stlslice::Output
     .map_err(|e| e.to_string())?
 }
 
+/// 3MF- UND OBJ-IMPORT FÜR DAS FENSTER (meshimport.rs): Datei als Rohdaten wie import_mesh; Antwort: die Dreiecke als
+/// Rohdaten (f32, 9 Werte je Dreieck). Das Fenster öffnet das Modell, das Rust gelesen hat (importers/meshRust.ts);
+/// scheitert Rust, liest das Fenster selbst (mit seinen übersetzten Fehlermeldungen).
+#[tauri::command(async)]
+async fn import_mesh_data(request: tauri::ipc::Request<'_>) -> Result<tauri::ipc::Response, String> {
+    let tauri::ipc::InvokeBody::Raw(body) = request.body() else { return Err("expected the model as raw data".into()) };
+    let body = body.clone();
+    let bytes = tauri::async_runtime::spawn_blocking(move || {
+        let (head, data) = meshimport::split_body(&body)?;
+        meshimport::positions_raw(&head, data)
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
 /// 3MF- UND OBJ-IMPORT (meshimport.rs): Datei als Rohdaten (meshBody in stlMesh.ts). Das Fenster vergleicht Anzahl,
 /// Größe und Prüfsumme der Dreiecke mit dem, was meshImport.ts gelesen hat (importRust.ts).
 #[tauri::command]
@@ -2592,6 +2608,7 @@ pub fn run() {
             trace_close,
             import_stl,
             import_mesh,
+            import_mesh_data,
             plan_check,
             pcb_isolate,
             pcb_parse,
