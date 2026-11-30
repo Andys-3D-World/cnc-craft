@@ -54,6 +54,7 @@
 #[path = "../src-tauri/src/birthletter.rs"] pub mod birthletter;
 #[path = "../src-tauri/src/smallparts.rs"] pub mod smallparts;
 #[path = "../src-tauri/src/deco.rs"] pub mod deco;
+#[path = "../src-tauri/src/reimport.rs"] pub mod reimport;
 #[path = "../src-tauri/src/carvesim.rs"] pub mod carvesim;
 #[path = "../src-tauri/src/stencilbridge.rs"] pub mod stencilbridge;
 #[path = "../src-tauri/src/shadowbox.rs"] pub mod shadowbox;
@@ -167,6 +168,7 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
             }
         }
         "puzzle_check" => puzzle::puzzle(&parse(a, "o")?),
+        "reimport_check" => reimport::run(a.get("job").unwrap_or(&Value::Null))?,
         "stencil_check" => {
             let job: stencilbridge::Job = parse(a, "job")?;
             stencilbridge::bridge_islands(&job.loops, &job.o)

@@ -17,11 +17,11 @@ import { groupBounds, isClosedShape, shapeBounds, shapeToPaths, MM_TO_PIXEL } fr
 import { updateDimensionInputs } from "../uiInputs";
 import { isLinked } from "../linkedCopies";
 import { fmtLenShort, fmtLenU, unitName } from "../units";
-import { candidates, cleanImp, countKinds, planReimport, type Item, type Plan } from "../reimportMatch";
+import { candidates, cleanImp, countKinds, type Item, type Plan } from "../reimportMatch";
 import { defaultChoices, placedShape, type Choices } from "../reimportApply";
 import { applyInRust } from "../reimportApplyRust";
 import { reimportWithDialog, REIMPORT_EXTENSIONS } from "../importers/importManager";
-import { importInApp, readInRust } from "../importers/importRust";
+import { noWindowCopy, readInRust } from "../importers/importRust";
 import { openToolPanel, type ToolPanel } from "./toolPanel";
 import { icon } from "./icons";
 
@@ -123,14 +123,10 @@ function place(cluster: number, nu: number): any {
   return s;
 }
 
-/** Plan: in der App von Rust (reimport.rs, reimport_check), nicht bei sehr großen Zeichnungen; sonst vom Fenster */
+/** Plan: nur noch Rust (reimport.rs, reimport_check – in der App über die Brücke, in der Vorschau als WebAssembly) */
 async function makePlan(lists: SheetList[], file: any[], opt: { source: string; unit: "before" | "file"; tol?: number }): Promise<Plan> {
-  const ts = () => planReimport(lists, file, opt);
-  if (!importInApp()) return ts();
-  let job: string;
-  try { job = JSON.stringify({ kind: "plan", lists: lists.map(l => ({ shapes: l.shapes })), file, ...opt }); } catch { return ts(); }
-  if (job.length > 4_000_000) return ts();
-  return readInRust<Plan>("reimport_check", { job: JSON.parse(job) }, ts,
+  const job = JSON.stringify({ kind: "plan", lists: lists.map(l => ({ shapes: l.shapes })), file, ...opt });
+  return readInRust<Plan>("reimport_check", { job: JSON.parse(job) }, noWindowCopy("reimport_check"),
     { usable: p => Array.isArray(p?.items) && Array.isArray(p.clusters) && Array.isArray(p.fresh) && Array.isArray(p.openNew) && Number.isFinite(p.unitFactor) && Number.isFinite(p.grow) });
 }
 

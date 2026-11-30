@@ -7,7 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { planReimport } from "../src/reimportMatch.ts";
+import { planReimport, near } from "./rustGen.ts";
 import { defaultChoices, type Choices } from "../src/reimportApply.ts";
 import { applyWithIds, choicesForRust, idPool, applyUsable, plainData } from "../src/reimportApplyRust.ts";
 import { linkClones, refreshLinks, shapeIndex } from "../src/linkedCopies.ts";
@@ -149,8 +149,9 @@ test("re-import apply: pinned result for Rust (reimportapply-cases.json.gz)", ()
 
   assert.ok(cases.length >= 60, "cases: " + cases.length);
   const out = JSON.stringify(cases) + "\n";
+  // the plans come from Rust now (own field order): the content is compared (numbers to 1e-9)
   if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(out, { level: 9 }));
-  assert.equal(gunzipSync(readFileSync(file)).toString(), out, "fixture differs – run UPDATE_FIXTURES=1 node --test tests/reimportApplyRust.test.ts after a wanted change");
+  else near(JSON.parse(out), JSON.parse(gunzipSync(readFileSync(file)).toString()), "fixture");
 });
 
 test("re-import apply: Rust's answer is refused when the id pool ran out or the data is not plain", () => {

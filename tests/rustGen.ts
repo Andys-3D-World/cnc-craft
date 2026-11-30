@@ -21,6 +21,7 @@ import type { VentOptions, VentResult } from "../src/vent.ts";
 import type { ScaleOptions, ScaleResult } from "../src/scales.ts";
 import type { BridgeOptions, BridgeResult, XY as BridgeXY } from "../src/stencilBridge.ts";
 import type { Pt as TexPt, TextureOpts } from "../src/deco/texture.ts";
+import type { Plan as ReimportPlan } from "../src/reimportMatch.ts";
 import { topperFrame as realTopperFrame, type TopperOptions, type TopperResult } from "../src/letterTopper.ts";
 
 assert.ok(await loadRustNow(readFileSync(new URL("../public/wasm/cnc_core.wasm", import.meta.url))), "public/wasm/cnc_core.wasm – npm test builds it");
@@ -79,6 +80,11 @@ export const scale = (o: ScaleOptions): ScaleResult => rust<ScaleResult>("gen_ch
 export const bridgeIslands = (loops: BridgeXY[][], o: BridgeOptions): BridgeResult => rust<BridgeResult>("stencil_check", { job: { loops, o } });
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const makeTexture = (loops: TexPt[][], o: TextureOpts): any => rust("texture_check", { loops, o });
+
+/** re-import plan (reimport.rs): lists of the beds, shapes of the new file, options */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export const planReimport = (lists: { shapes: any[] }[], file: any[], opt: Record<string, unknown>): ReimportPlan =>
+  rust<ReimportPlan>("reimport_check", { job: JSON.parse(JSON.stringify({ kind: "plan", lists: lists.map(l => ({ shapes: l.shapes })), file, ...opt })) });
 
 /** pinned answer vs Rust's: same keys (any order), numbers to 1e-9 relative (as `cargo test`), the rest exactly */
 export function near(a: unknown, b: unknown, at = ""): void {

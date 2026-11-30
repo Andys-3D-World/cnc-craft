@@ -9,7 +9,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { cleanImp, planReimport, stampImport } from "../src/reimportMatch.ts";
+import { cleanImp, stampImport } from "../src/reimportMatch.ts";
+import { planReimport, near } from "./rustGen.ts";
 import { linkClones } from "../src/linkedCopies.ts";
 import { createCircle, createPolyline, MM_TO_PIXEL as PX, rotateShape, scaleShape, translateShape } from "../src/shapeTransform.ts";
 
@@ -168,6 +169,7 @@ test("re-import: pinned plans for Rust (reimport-cases.json.gz)", () => {
     { f: "a", r: [1, 2], i: [0], n: -1, len: 1, area: 1 }, { f: "a", r: [1, 2, 3, 4, 5, 6, 7, 8], i: [0, 1, 2, 3], n: 5, len: 1, area: 1 }, { f: "x".repeat(41), r: [1, 2], i: [0], n: 1, len: 1, area: 1 }, null, "imp", { f: "a", r: [1, 2], i: [0], n: 1, len: 1, area: 1, m: { v: "up", h: 1, p: 1 } }];
   assert.ok(plans.length >= 50);
   const text = JSON.stringify({ plans, stamps, imps: imps.map(v => ({ v, want: cleanImp(v) })) }) + "\n";
+  // the plans come from Rust now (own field order): the content is compared (numbers to 1e-9)
   if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(text, { level: 9 }));
-  assert.equal(gunzipSync(readFileSync(file)).toString(), text, "fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change");
+  else near(JSON.parse(text), JSON.parse(gunzipSync(readFileSync(file)).toString()), "fixture");
 });
