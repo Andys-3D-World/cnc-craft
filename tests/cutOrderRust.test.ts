@@ -2,6 +2,7 @@
 // Both sides build the same contours from fixtures/cutorder-cases.json (written out, or "random" with a seed).
 // This test pins what the TypeScript gives (fixtures/cutorder-expected.json); `cargo test` compares the Rust result with it.
 // After a wanted change:  UPDATE_FIXTURES=1 npm test   then   cd src-tauri && cargo test cutorder
+import "./rustGen.ts"; // loads the WebAssembly (the cut order is calculated only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";

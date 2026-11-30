@@ -76,6 +76,7 @@
 #[path = "../src-tauri/src/seasonshapes.rs"] pub mod seasonshapes;
 #[path = "../src-tauri/src/nodegraph.rs"] pub mod nodegraph;
 #[path = "../src-tauri/src/nest.rs"] pub mod nest;
+#[path = "../src-tauri/src/cutorder.rs"] pub mod cutorder;
 #[path = "../src-tauri/src/rotarywrap.rs"] pub mod rotarywrap;
 #[path = "../src-tauri/src/feedadapt.rs"] pub mod feedadapt;
 #[path = "../src-tauri/src/keepout.rs"] pub mod keepout;
@@ -251,6 +252,7 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
             }
         }
         "arcfit_parts" => arcfit::parts(a)?,
+        "cut_order_parts" => cutorder::parts(a)?,
         "vexport_parts" => vexport::parts(a)?,
         "setup_sheet_check" => setupsheet::run(&parse(a, "job")?),
         "body3d_check" => body3d::run(&parse(a, "job")?),

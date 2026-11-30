@@ -108,6 +108,48 @@ fn identity(n: usize) -> Vec<Step> {
 }
 
 /// Reihenfolge für die Konturen einer Ebene. `from` = wo der Kopf vorher steht.
+/// Für das Fenster (WebAssembly) und die Tests: op "optimize" (Reihenfolge), "travel" (Leerweg einer Reihenfolge),
+/// "precedence" (welche Konturen vorher fertig sein müssen). Punkte als { x, y } wie im Fenster
+#[allow(dead_code)] // die App braucht es nicht
+pub fn parts(a: &serde_json::Value) -> Result<serde_json::Value, String> {
+    use serde_json::{json, Value};
+    let pt = |v: &Value| -> Pt { [v.get("x").and_then(|x| x.as_f64()).unwrap_or(f64::NAN), v.get("y").and_then(|x| x.as_f64()).unwrap_or(f64::NAN)] };
+    let items: Vec<Item> = a
+        .get("items")
+        .and_then(|v| v.as_array())
+        .ok_or("items")?
+        .iter()
+        .map(|it| Item {
+            entry: pt(&it["entry"]),
+            exit: pt(&it["exit"]),
+            pts: it["pts"].as_array().map(|l| l.iter().map(pt).collect()).unwrap_or_default(),
+            closed: it["closed"].as_bool().unwrap_or(false),
+            free_start: it["freeStart"].as_bool().unwrap_or(false),
+            reversible: it["reversible"].as_bool().unwrap_or(false),
+        })
+        .collect();
+    let from = || pt(&a["from"]);
+    let step_json = |s: &Step| json!({ "index": s.index, "reversed": s.reversed, "start": s.start });
+    match a.get("op").and_then(|v| v.as_str()) {
+        Some("optimize") => Ok(json!(optimize(&items, from(), a.get("timeMs").and_then(|v| v.as_f64()).unwrap_or(150.0)).iter().map(step_json).collect::<Vec<_>>())),
+        Some("travel") => {
+            let steps: Vec<Step> = a
+                .get("steps")
+                .and_then(|v| v.as_array())
+                .ok_or("steps")?
+                .iter()
+                .map(|s| Step { index: s["index"].as_u64().unwrap_or(0) as usize, reversed: s["reversed"].as_bool().unwrap_or(false), start: s["start"].as_u64().unwrap_or(0) as usize })
+                .collect();
+            if steps.iter().any(|s| s.index >= items.len()) {
+                return Err("steps: index out of range".into());
+            }
+            Ok(json!(travel_length(&items, &steps, from())))
+        }
+        Some("precedence") => Ok(json!(precedence(&items))),
+        _ => Err("op".into()),
+    }
+}
+
 /// `time_ms` begrenzt die Rechenmenge für 2-opt (WORK_PER_MS Schritte je Millisekunde); 0 = ohne 2-opt.
 pub fn optimize(items: &[Item], from: Pt, time_ms: f64) -> Vec<Step> {
     let n = items.len();
@@ -575,6 +617,16 @@ mod tests {
         at
     }
 
+    #[test]
+    fn parts_order_travel_precedence() {
+        use serde_json::json;
+        let it = |x: f64| json!({ "entry": { "x": x, "y": 0 }, "exit": { "x": x, "y": 0 }, "pts": [{ "x": x, "y": 0 }], "closed": false });
+        let items = json!([it(10.0), it(0.0), it(5.0)]);
+        let o = parts(&json!({ "op": "optimize", "items": items, "from": { "x": 0, "y": 0 }, "timeMs": 0 })).unwrap();
+        assert_eq!(o.as_array().unwrap().len(), 3);
+        assert!(parts(&json!({ "op": "travel", "items": items, "steps": o, "from": { "x": 0, "y": 0 } })).unwrap().as_f64().unwrap() > 0.0);
+        assert!(parts(&json!({ "op": "travel", "items": items, "steps": [{ "index": 9 }], "from": { "x": 0, "y": 0 } })).is_err());
+    }
     #[test]
     fn every_item_once_and_holes_first() {
         let mut items = vec![];

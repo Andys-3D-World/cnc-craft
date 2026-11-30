@@ -1,4 +1,5 @@
 // Tests für „Reihenfolge optimieren“ (Laser, Plasma) – laufen mit `npm test` (node --test)
+import "./rustGen.ts"; // loads the WebAssembly (the cut order is calculated only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { optimizeCutOrder, travelLength, orientPts, type CutItem, type CutStep } from "../src/cutOrder.ts";

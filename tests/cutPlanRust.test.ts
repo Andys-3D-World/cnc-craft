@@ -37,6 +37,11 @@ g.window ??= { dispatchEvent() {}, addEventListener() {} };
 g.CustomEvent ??= class { type: string; constructor(type: string) { this.type = type; } };
 g.Event ??= class { type: string; constructor(type: string) { this.type = type; } };
 
+// the cut order is calculated only in Rust (cutorder.rs): the WebAssembly is needed from the start
+{
+  const { loadRustNow } = await import("../src/wasm/rustNow.ts");
+  assert.ok(await loadRustNow(readFileSync(new URL("../public/wasm/cnc_core.wasm", import.meta.url))), "public/wasm/cnc_core.wasm – npm test builds it");
+}
 const LL = await import("../src/laserLayers.ts");
 const PC = await import("../src/plasmaCuts.ts");
 const LC = await import("../src/laserCam.ts");
