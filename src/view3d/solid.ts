@@ -8,10 +8,11 @@
  *  - Erhebung: steht um die Höhe über dem Grundkörper vor (ohne Grundkörper: frei stehend ab 0)
  * Koordinaten in mm: x rechts, y nach hinten, z nach oben (wie der 3D-Betrachter).
  */
-import polygonClipping, { type MultiPolygon, type Polygon, type Ring } from "polygon-clipping";
-import earcut from "earcut";
+import polygonClipping, { type MultiPolygon, type Polygon } from "polygon-clipping";
 import type { Mesh } from "./viewer3d";
 import { MM_TO_PIXEL, shapeToPaths } from "../shapeTransform.ts";
+import { rustNow } from "../wasm/rustNow.ts";
+import { partsForRust } from "./solidRust.ts";
 
 export type SolidKind = "body" | "recess" | "raise";
 export interface SolidPart { kind: SolidKind; value: number; shapes: any[] }
@@ -28,73 +29,11 @@ export function regionOf(shapes: any[]): MultiPolygon {
   return rings.length === 1 ? [rings[0]] : polygonClipping.xor(rings[0], ...rings.slice(1));
 }
 
-const ringArea = (r: Ring) => { let a = 0; for (let i = 0, j = r.length - 1; i < r.length; j = i++) a += r[j][0] * r[i][1] - r[i][0] * r[j][1]; return a / 2; };
-
-/** Fläche zu einem Körper von z0 bis z1 */
-export function extrudeRegion(mp: MultiPolygon, z0: number, z1: number, out: number[]) {
-  if (!(z1 - z0 > 1e-4)) return;
-  for (const poly of mp) {
-    const flat: number[] = [], holes: number[] = [];
-    poly.forEach((ring0, ri) => {
-      let r = ring0.length > 1 && ring0[0][0] === ring0[ring0.length - 1][0] && ring0[0][1] === ring0[ring0.length - 1][1] ? ring0.slice(0, -1) : ring0.slice();
-      if (r.length < 3) return;
-      // außen gegen den Uhrzeigersinn, Löcher im Uhrzeigersinn → Wände zeigen immer nach außen
-      if ((ringArea(r) > 0) !== (ri === 0)) r = r.reverse();
-      if (ri) holes.push(flat.length / 2);
-      for (const [x, y] of r) flat.push(x, y);
-      for (let i = 0; i < r.length; i++) {
-        const [ax, ay] = r[i], [bx, by] = r[(i + 1) % r.length];
-        if (Math.hypot(bx - ax, by - ay) < 1e-9) continue;
-        out.push(ax, ay, z0, bx, by, z0, bx, by, z1, ax, ay, z0, bx, by, z1, ax, ay, z1);
-      }
-    });
-    if (flat.length < 6) continue;
-    const tri = earcut(flat, holes.length ? holes : null, 2);
-    for (let k = 0; k + 2 < tri.length; k += 3) {
-      let [a, b, c] = [tri[k], tri[k + 1], tri[k + 2]];
-      const cr = (flat[b * 2] - flat[a * 2]) * (flat[c * 2 + 1] - flat[a * 2 + 1]) - (flat[b * 2 + 1] - flat[a * 2 + 1]) * (flat[c * 2] - flat[a * 2]);
-      if (Math.abs(cr) < 1e-12) continue;
-      if (cr < 0) [b, c] = [c, b];
-      out.push(flat[a * 2], flat[a * 2 + 1], z1, flat[b * 2], flat[b * 2 + 1], z1, flat[c * 2], flat[c * 2 + 1], z1);
-      out.push(flat[a * 2], flat[a * 2 + 1], z0, flat[c * 2], flat[c * 2 + 1], z0, flat[b * 2], flat[b * 2 + 1], z0);
-    }
-  }
-}
-
-const diff = (a: MultiPolygon, b: MultiPolygon): MultiPolygon => (a.length && b.length ? polygonClipping.difference(a, b) : a);
-const inter = (a: MultiPolygon, b: MultiPolygon): MultiPolygon => (a.length && b.length ? polygonClipping.intersection(a, b) : []);
-const union = (list: MultiPolygon[]): MultiPolygon => {
-  const l = list.filter(m => m.length);
-  return l.length > 1 ? polygonClipping.union(l[0], ...l.slice(1)) : l[0] || [];
-};
-
-/** Alle Gruppen zu Körpern */
+/** Dreiecke für die STL aus Gruppen von Formen – rechnet nur Rust (solid.rs, earcut.rs; sofort als WebAssembly) */
 export function buildSolid(parts: SolidPart[]): Shell[] {
-  const bodies = parts.filter(p => p.kind === "body" && p.value > 0).map(p => ({ h: p.value, r: regionOf(p.shapes) })).filter(b => b.r.length);
-  const recesses = parts.filter(p => p.kind === "recess" && p.value > 0).map(p => ({ d: p.value, r: regionOf(p.shapes) })).filter(b => b.r.length);
-  const raises = parts.filter(p => p.kind === "raise" && p.value > 0).map(p => ({ h: p.value, r: regionOf(p.shapes) })).filter(b => b.r.length);
-  const shells: Shell[] = [];
-  const allRec = union(recesses.map(r => r.r));
-  for (const b of bodies) {
-    const s: Shell = { kind: "body", tris: [] };
-    extrudeRegion(diff(b.r, allRec), 0, b.h, s.tris);
-    // Vertiefungen: Stelle niedriger; überlappen sich zwei, zählt die zuerst genannte
-    let done: MultiPolygon = [];
-    for (const rc of recesses) {
-      const here = diff(inter(b.r, rc.r), done);
-      done = union([done, rc.r]);
-      if (b.h - rc.d > 0.05) extrudeRegion(here, 0, b.h - rc.d, s.tris);
-    }
-    shells.push(s);
-  }
-  const allBody = union(bodies.map(b => b.r));
-  for (const ra of raises) {
-    const s: Shell = { kind: "raise", tris: [] };
-    for (const b of bodies) extrudeRegion(inter(ra.r, b.r), 0, b.h + ra.h, s.tris);
-    extrudeRegion(diff(ra.r, allBody), 0, ra.h, s.tris);
-    shells.push(s);
-  }
-  return shells.filter(s => s.tris.length);
+  const r = rustNow<Shell[] | { error: string }>("solid_check", { job: { op: "solid", parts: partsForRust(parts) } });
+  if (!Array.isArray(r)) throw new Error(r?.error ?? "solid_check: Rust (WebAssembly) is not available");
+  return r;
 }
 
 /** Für den Betrachter (Flächen-Normalen, Farbe je Art) */

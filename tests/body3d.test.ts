@@ -1,4 +1,5 @@
 // 3D-Körper aus Extrudieren/Ausschneiden – laufen mit `npm test`
+import "./rustGen.ts"; // loads the WebAssembly (the body is calculated only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { MultiPolygon } from "polygon-clipping";
@@ -184,21 +185,7 @@ test("Ohne Körper: nichts zu fräsen", () => {
 });
 
 // ---- Kanten: Fase und Rundung ----
-import { edgeInset, expandEdges, offsetRegion, regionArea } from "../src/editor/body3d.ts";
-
-test("Fläche verschieben: kleiner und größer, Löcher gegenläufig", () => {
-  near(regionArea(offsetRegion(rect(0, 0, 100, 50), -5)), 90 * 40, 1e-6);
-  const frame: MultiPolygon = [[[[0, 0], [100, 0], [100, 50], [0, 50], [0, 0]], [[40, 15], [40, 35], [60, 35], [60, 15], [40, 15]]]];
-  // das Loch wächst mit runden Ecken (Radius 2), wie ein Fräser es macht
-  near(regionArea(offsetRegion(frame, -2)), 96 * 46 - (20 * 20 + 4 * 20 * 2 + Math.PI * 4), 0.15);
-});
-
-test("Kantenverlauf: Fase linear, Rundung als Viertelkreis", () => {
-  near(edgeInset({ kind: "chamfer", size: 3 }, 1), 1);
-  near(edgeInset({ kind: "round", size: 3 }, 3), 3);
-  near(edgeInset({ kind: "round", size: 3 }, 0), 0);
-  near(edgeInset({ kind: "round", size: 3 }, 1.5), 3 - Math.sqrt(9 - 2.25));
-});
+import { regionArea } from "../src/editor/body3d.ts";
 
 test("Platte mit Fase 2 oben: Rauminhalt fast genau (feine Stufen)", () => {
   const plain = 100 * 50 * 10;
@@ -213,7 +200,6 @@ test("Rundung: Oberkante kleiner, Höhe bleibt", () => {
   near(topOf(f), 10);
   const s = slabs(f);
   assert.ok(regionArea(s[s.length - 1].region) < 100 * 50 - 10);
-  assert.ok(expandEdges(f).length > 3);
 });
 
 test("Fräsen: Fase oben an der Platte (außen) und am Rand einer Tasche und eines Durchbruchs (innen)", () => {

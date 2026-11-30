@@ -76,6 +76,9 @@
 #[path = "../src-tauri/src/seasonshapes.rs"] pub mod seasonshapes;
 #[path = "../src-tauri/src/nodegraph.rs"] pub mod nodegraph;
 #[path = "../src-tauri/src/nest.rs"] pub mod nest;
+#[path = "../src-tauri/src/body3d.rs"] pub mod body3d;
+#[path = "../src-tauri/src/earcut.rs"] pub mod earcut;
+#[path = "../src-tauri/src/solid.rs"] pub mod solid;
 #[path = "../src-tauri/src/arcfit.rs"] pub mod arcfit;
 #[path = "../src-tauri/src/vexport.rs"] pub mod vexport;
 #[path = "../src-tauri/src/importpdf.rs"] pub mod importpdf;
@@ -244,6 +247,8 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
         }
         "vexport_parts" => vexport::parts(a)?,
         "setup_sheet_check" => setupsheet::run(&parse(a, "job")?),
+        "body3d_check" => body3d::run(&parse(a, "job")?),
+        "solid_check" => solid::run(&parse(a, "job")?),
         "nest_check" => {
             let job: nest::Job = parse(a, "job")?;
             nest::run(&job)

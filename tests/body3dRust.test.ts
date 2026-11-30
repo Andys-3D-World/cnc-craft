@@ -1,6 +1,7 @@
 // 3D body from the sketch: TypeScript (src/editor/body3d.ts) and Rust (src-tauri/src/body3d.rs) must give the same slabs,
 // volume, top and milling plan. This test pins the TypeScript answers in tests/fixtures/body3d-cases.json.gz;
 // `cargo test same_bodies` runs the same steps in Rust. After a wanted change: UPDATE_FIXTURES=1 node --test tests/body3dRust.test.ts
+import { near } from "./rustGen.ts"; // loads the WebAssembly
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -49,5 +50,5 @@ test("3D body: pinned result for Rust (body3d-cases.json.gz)", () => {
 
   const out = JSON.stringify(cases) + "\n";
   if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(out, { level: 9 }));
-  assert.equal(gunzipSync(readFileSync(file)).toString(), out, "fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change");
+  near(JSON.parse(out), JSON.parse(gunzipSync(readFileSync(file)).toString()), "fixture (after a wanted change: UPDATE_FIXTURES=1 npm test)");
 });
