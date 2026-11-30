@@ -13,6 +13,10 @@ import type { CandyOptions, CandyResult } from "../src/candyHolder.ts";
 import type { OrnamentText } from "../src/ornament.ts";
 import type { ShapeBoxOptions, ShapeBoxResult } from "../src/shapeBox.ts";
 import type { OrnamentOptions, OrnamentResult } from "../src/ornament.ts";
+import type { PuzzleOptions, PuzzleResult } from "../src/puzzle.ts";
+import type { SlotOrnamentOptions, SlotResult } from "../src/slotOrnament.ts";
+import type { ShadowBoxOptions, ShadowBoxResult } from "../src/shadowBox.ts";
+import type { MandalaOptions, Mandala } from "../src/mandala.ts";
 import { topperFrame as realTopperFrame, type TopperOptions, type TopperResult } from "../src/letterTopper.ts";
 
 assert.ok(await loadRustNow(readFileSync(new URL("../public/wasm/cnc_core.wasm", import.meta.url))), "public/wasm/cnc_core.wasm – npm test builds it");
@@ -58,6 +62,12 @@ export const layoutBirth = (inp: any): any => rust("birth_layout_check", { inp }
 export const topperFrame = (o: TopperOptions) => ({ ...realTopperFrame(o), madeWith: o });
 export const topper = (frame: { madeWith: TopperOptions }, _o: TopperOptions, text: OrnamentText): TopperResult =>
   rust<TopperResult[]>("letter_topper_check", { job: { o: frame.madeWith, texts: [text] } })[0];
+
+/** puzzle (puzzle.rs), two-piece slot ornament (ornament.rs), shadow box (shadowbox.rs), mandala (generators.rs) */
+export const puzzle = (o: PuzzleOptions): PuzzleResult => rust<PuzzleResult>("puzzle_check", { o });
+export const slotOrnament = (o: SlotOrnamentOptions): SlotResult => rust<SlotResult>("slot_ornament_check", { o });
+export const shadowBox = (o: ShadowBoxOptions, text: OrnamentText = { area: [], lines: [] }): ShadowBoxResult => rust<ShadowBoxResult>("shadow_box_check", { job: { o, text } });
+export const mandala = (o: MandalaOptions): Mandala => rust<Mandala>("gen_check", { job: { kind: "mandala", mandala: o } });
 
 /** pinned answer vs Rust's: same keys (any order), numbers to 1e-9 relative (as `cargo test`), the rest exactly */
 export function near(a: unknown, b: unknown, at = ""): void {

@@ -52,6 +52,8 @@
 #[path = "../src-tauri/src/foldbox.rs"] pub mod foldbox;
 #[path = "../src-tauri/src/shapebox.rs"] pub mod shapebox;
 #[path = "../src-tauri/src/birthletter.rs"] pub mod birthletter;
+#[path = "../src-tauri/src/smallparts.rs"] pub mod smallparts;
+#[path = "../src-tauri/src/shadowbox.rs"] pub mod shadowbox;
 #[path = "../src-tauri/src/wordtiles.rs"] pub mod wordtiles;
 #[path = "../src-tauri/src/lettertopper.rs"] pub mod lettertopper;
 #[path = "../src-tauri/src/familydeco.rs"] pub mod familydeco;
@@ -154,6 +156,17 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
             }
         }
         "birth_layout_check" => birthletter::layout_birth(&parse(a, "inp")?),
+        "shadow_box_check" => {
+            let job: shadowbox::Job = parse(a, "job")?;
+            match want_of(a) {
+                Some(w) => json!({ "diff": shadowbox::check(&job, w) }),
+                None => shadowbox::shadow_box(&job.o, &job.text).unwrap_or_else(|e| json!({ "err": e })),
+            }
+        }
+        "puzzle_check" => puzzle::puzzle(&parse(a, "o")?),
+        "small_parts_check" => smallparts::build(&parse(a, "job")?).unwrap_or_else(|e| json!({ "err": e })),
+        "slot_ornament_check" => ornament::slot_ornament(&parse(a, "o")?).unwrap_or_else(|e| json!({ "err": e })),
+        "gen_check" => generators::run(&parse(a, "job")?)?,
         "word_tiles_check" => {
             let job: wordtiles::Job = parse(a, "job")?;
             match want_of(a) {

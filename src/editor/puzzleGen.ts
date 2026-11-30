@@ -12,8 +12,8 @@ import { selectedShapes, selectionBounds } from "./selection";
 import { getLayers } from "../laserLayers";
 import { createImageShape, toImageUV } from "../raster/imageShape";
 import { t } from "../i18n/i18n";
-import { dialogCalc } from "../dialogCalc";
-import { puzzle, PUZZLE_SHAPES, type PuzzleOptions, type PuzzleShape } from "../puzzle";
+import { dialogCalc, rustOnly } from "../dialogCalc";
+import { PUZZLE_SHAPES, type PuzzleOptions, type PuzzleShape, type PuzzleResult } from "../puzzle";
 import type { XY } from "../nameConnect";
 
 const KEY = "cnc_craft_puzzle";
@@ -94,7 +94,7 @@ export function openPuzzleDialog(log: (s: string) => void, done: () => void) {
       seed: o.seed, over: !loaded && $("pz-over").checked, clip: $("pz-clip").checked };
   };
   // in der App rechnet Rust (puzzle.rs), sonst puzzle.ts
-  const calc = dialogCalc<Opts, ReturnType<typeof puzzle>>("puzzle_check", p => ({ o: p }), puzzle, (r, p) => showResult(r, p));
+  const calc = dialogCalc<Opts, PuzzleResult>("puzzle_check", p => ({ o: p }), rustOnly("puzzle_check"), (r, p) => showResult(r, p));
   const preview = () => {
     const p = read();
     // „über die Auswahl“: Größe kommt von der Auswahl; geladenes Bild: Höhe folgt der Breite
@@ -106,7 +106,7 @@ export function openPuzzleDialog(log: (s: string) => void, done: () => void) {
     ov.querySelectorAll<HTMLElement>(".pz-only-img").forEach(el => { el.style.display = loaded || (selImg && p.over) ? "" : "none"; });
     calc.request(p);
   };
-  const showResult = (r: ReturnType<typeof puzzle>, p: Opts) => {
+  const showResult = (r: PuzzleResult, p: Opts) => {
     const svg = $<HTMLElement>("pz-svg") as unknown as SVGSVGElement;
     const d = (pts: XY[], close: boolean) => pts.map((q, k) => `${k ? "L" : "M"}${q[0].toFixed(2)},${(p.h - q[1]).toFixed(2)}`).join("") + (close ? "Z" : "");
     svg.setAttribute("viewBox", `-2 -2 ${p.w + 4} ${p.h + 4}`);

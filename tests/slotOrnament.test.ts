@@ -1,7 +1,8 @@
 // Tests für den 3D-Steckanhänger – laufen mit `npm test`
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { slotOrnament, SLOT_SHAPES, type SlotOrnamentOptions } from "../src/slotOrnament.ts";
+import { SLOT_SHAPES, type SlotOrnamentOptions } from "../src/slotOrnament.ts";
+import { slotOrnament } from "./rustGen.ts";
 import { inRegion, bounds } from "../src/nameConnect.ts";
 
 const base: SlotOrnamentOptions = { shape: "snowflake", size: 90, points: 5, t: 3, clear: 0.1, hanger: "hole", holeD: 3, deco: "stars", border: true };

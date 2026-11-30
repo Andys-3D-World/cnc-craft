@@ -1,7 +1,8 @@
 // Tests für den Mandala-Generator – laufen mit `npm test`
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mandala, MOTIFS, MANDALA_EDGES, MANDALA_CENTERS, type MandalaOptions, type Pt } from "../src/mandala.ts";
+import { MOTIFS, MANDALA_EDGES, MANDALA_CENTERS, type MandalaOptions, type Pt } from "../src/mandala.ts";
+import { mandala } from "./rustGen.ts";
 
 const base: MandalaOptions = { d: 150, n: 12, rings: 4, web: 2, edge: "round", center: "hole", seed: 7 };
 

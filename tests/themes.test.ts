@@ -5,7 +5,8 @@ import { THEMES, THEME_SETS, themeList, themeSky } from "../src/themes.ts";
 import { ORNAMENT_SHAPES, ORNAMENT_DECOS, ORNAMENT_TOPPERS } from "../src/ornament.ts";
 import { ornament } from "./rustGen.ts";
 import { SCENE_KINDS, scene } from "../src/landscape.ts";
-import { shadowBox, BOX_SHAPES } from "../src/shadowBox.ts";
+import { BOX_SHAPES } from "../src/shadowBox.ts";
+import { shadowBox } from "./rustGen.ts";
 
 test("jedes Thema nennt nur vorhandene Formen, Verzierungen, Aufsätze und Landschaften", () => {
   for (const [name, set] of Object.entries(THEME_SETS)) {

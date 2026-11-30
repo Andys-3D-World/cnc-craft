@@ -19,8 +19,16 @@ import { polarPlacements } from "../editor/arrayGeom";
 import { perforate, spotsOnPath } from "../editor/perforate";
 import { simplifyPath } from "../editor/simplify";
 import { gear } from "../gear";
-import { mandala, MANDALA_EDGES, MANDALA_CENTERS, MOTIFS } from "../mandala";
-import { puzzle, PUZZLE_SHAPES } from "../puzzle";
+import { MANDALA_EDGES, MANDALA_CENTERS, MOTIFS, type MandalaOptions, type Pt as MandalaPt } from "../mandala";
+import { PUZZLE_SHAPES, type PuzzleOptions } from "../puzzle";
+import { rustNow } from "../wasm/rustNow";
+
+/** Mandala und Puzzle rechnet nur noch Rust (generators.rs, puzzle.rs – sofort im Fenster als WebAssembly) */
+function inRust<T>(cmd: string, args: unknown): T {
+  const r = rustNow<T>(cmd, args);
+  if (r === null || (typeof r === "object" && r !== null && "err" in r)) throw new Error(`${cmd}: Rust (WebAssembly) gave no answer`);
+  return r;
+}
 import { vent, VENT_PATTERNS } from "../vent";
 import { livingHinge, suggestForThickness, HINGE_PATTERNS } from "../livingHinge";
 import { BUNDLED, FALLBACK_FONT } from "../editor/fonts";
@@ -144,11 +152,11 @@ export const MORE_NODES: NodeDef[] = [
       { key: "seed", kind: "number", def: 1, min: 1, step: 1, port: true }
     ],
     run: (_i, p) => {
-      const m = mandala({
+      const m = inRust<{ outer: MandalaPt[]; holes: MandalaPt[][] }>("gen_check", { job: { kind: "mandala", mandala: {
         d: Math.max(20, num(p.d, 150)), n: num(p.sym, 12), rings: num(p.rings, 4), web: Math.max(0.3, num(p.web, 2)),
         edge: MANDALA_EDGES.includes(p.edge) ? p.edge : "petals", center: MANDALA_CENTERS.includes(p.center) ? p.center : "flower",
         seed: Math.max(1, Math.round(num(p.seed, 1))), motif: MOTIFS.includes(p.motif) ? p.motif : "mixed"
-      });
+      } satisfies MandalaOptions } });
       const gid = "grp-" + newId();
       const px = (pts: { x: number; y: number }[]) => pts.map(q => ({ x: q.x * PX, y: q.y * PX }));
       return { shapes: toOrigin([...m.holes.map(h => createPolyline(px(h), true, "inside", { groupId: gid })), createPolyline(px(m.outer), true, "outside", { groupId: gid })]) };
@@ -166,10 +174,10 @@ export const MORE_NODES: NodeDef[] = [
       { key: "seed", kind: "number", def: 1, min: 1, step: 1, port: true }
     ],
     run: (_i, p) => {
-      const r = puzzle({
+      const r = inRust<{ lines: { pts: [number, number][] }[]; outline: [number, number][] }>("puzzle_check", { o: {
         w: Math.max(20, num(p.w, 200)), h: Math.max(20, num(p.h, 150)), cols: Math.round(clamp(num(p.cols, 6), 1, 40)), rows: Math.round(clamp(num(p.rows, 4), 1, 40)),
         shape: PUZZLE_SHAPES.includes(p.outline) ? p.outline : "rect", tab: 100, jitter: 50, seed: Math.max(1, Math.round(num(p.seed, 1)))
-      });
+      } satisfies PuzzleOptions });
       const gid = "grp-" + newId();
       // erst die Linien, dann der Umriss – wie im Puzzle-Fenster alles auf der Linie
       return { shapes: toOrigin([...r.lines.map(l => mmShape(l.pts, false, "on-line", { groupId: gid })), mmShape(r.outline, true, "on-line", { groupId: gid })]) };

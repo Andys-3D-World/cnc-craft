@@ -1,7 +1,8 @@
 // Tests für den Puzzle-Generator – laufen mit `npm test`
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { puzzle, PUZZLE_SHAPES, type PuzzleOptions } from "../src/puzzle.ts";
+import { PUZZLE_SHAPES, type PuzzleOptions } from "../src/puzzle.ts";
+import { puzzle } from "./rustGen.ts";
 import { inRegion, grow } from "../src/nameConnect.ts";
 
 type XY = [number, number];

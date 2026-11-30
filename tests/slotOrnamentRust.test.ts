@@ -6,7 +6,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { slotOrnament, SLOT_SHAPES, type SlotOrnamentOptions } from "../src/slotOrnament.ts";
+import { SLOT_SHAPES, type SlotOrnamentOptions } from "../src/slotOrnament.ts";
+import { slotOrnament, near } from "./rustGen.ts";
 
 const file = new URL("./fixtures/slotornament-cases.json.gz", import.meta.url);
 const base: SlotOrnamentOptions = { shape: "snowflake", size: 80, points: 5, t: 3, clear: 0.15, hanger: "hole", holeD: 4, deco: "none", border: false };
@@ -16,7 +17,7 @@ test("slot ornament: pinned result for Rust (slotornament-cases.json.gz)", () =>
   const add = (name: string, more: Partial<SlotOrnamentOptions>) => {
     const o = { ...base, ...more };
     let want: unknown;
-    try { want = JSON.parse(JSON.stringify(slotOrnament(o))); } catch (e) { want = { err: e instanceof TypeError ? "TypeError" : String((e as Error).message) }; }
+    want = JSON.parse(JSON.stringify(slotOrnament(o)));
     cases.push({ name, o, want });
   };
   for (const shape of SLOT_SHAPES) add(`shape ${shape}`, { shape });
@@ -29,6 +30,7 @@ test("slot ornament: pinned result for Rust (slotornament-cases.json.gz)", () =>
   add("tiny", { size: 10, t: 0.2, clear: -1 });
   assert.ok(cases.length >= 20);
   const out = JSON.stringify(cases) + "\n";
-  if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(out, { level: 9 }));
-  assert.equal(gunzipSync(readFileSync(file)).toString(), out, "fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change");
+  // only Rust makes them now: its answers come in its own field order – the content is compared (numbers to 1e-9)
+  if (process.env.UPDATE_FIXTURES) { writeFileSync(file, gzipSync(out, { level: 9 })); return; }
+  near(JSON.parse(out), JSON.parse(gunzipSync(readFileSync(file)).toString()), "fixture");
 });

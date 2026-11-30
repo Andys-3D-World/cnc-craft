@@ -40,6 +40,10 @@ G.CustomEvent ??= class { type: string; constructor(type: string) { this.type = 
 G.Event ??= class { type: string; constructor(type: string) { this.type = type; } };
 
 await import("./svgFontShim.ts");
+// Mandala and puzzle nodes are only calculated by Rust (WebAssembly) – npm test builds the file first
+const rn = await import("../src/wasm/rustNow.ts");
+const { near } = await import("./rustGen.ts");
+assert.ok(await rn.loadRustNow(readFileSync(new URL("../public/wasm/cnc_core.wasm", import.meta.url))), "public/wasm/cnc_core.wasm");
 const gr = await import("../src/nodes/graph.ts");
 const { registerAllNodes } = await import("../src/nodes/nodeDefs.ts");
 const { firstDiff, nodeGraphJob, nodeGraphSummary, pickPlaced, placeOutput, placeOutputs, RUST_NODES } = await import("../src/nodes/nodeRust.ts");
@@ -398,13 +402,14 @@ test("node graph: pinned result for Rust (nodegraph-cases.json.gz, nodegraph-pla
   const seen = new Set(cases.flatMap(c => (c.job as any).nodes.map((x: any) => x.type)));
   for (const k of RUST_NODES) assert.ok(seen.has(k), "no case for " + k);
   const out = JSON.stringify(cases) + "\n";
+  // mandala and puzzle nodes come from Rust now (own field order, last digits): the content is compared (numbers to 1e-9)
   if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(out, { level: 9 }));
-  assert.equal(gunzipSync(readFileSync(file)).toString(), out, "fixture differs – run UPDATE_FIXTURES=1 node --test tests/nodeGraphRust.test.ts after a wanted change");
+  else near(JSON.parse(out), JSON.parse(gunzipSync(readFileSync(file)).toString()), "fixture");
   // „Aufs Bett“: Formen aus Rust (nodegraph.rs `place`) müssen genau diese sein
   assert.ok(places.length >= 150, "place cases: " + places.length);
   const placeOut = JSON.stringify(places) + "\n";
   if (process.env.UPDATE_FIXTURES) writeFileSync(placeFile, gzipSync(placeOut, { level: 9 }));
-  assert.equal(gunzipSync(readFileSync(placeFile)).toString(), placeOut, "place fixture differs – run UPDATE_FIXTURES=1 node --test tests/nodeGraphRust.test.ts after a wanted change");
+  else near(JSON.parse(placeOut), JSON.parse(gunzipSync(readFileSync(placeFile)).toString()), "place fixture");
 });
 
 // „Aufs Bett“ in der Vorschau (WebAssembly): Rusts Formen werden genommen, wenn sie genau die des Fensters sind – mit den

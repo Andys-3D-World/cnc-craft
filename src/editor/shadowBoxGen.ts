@@ -16,12 +16,12 @@ import type { OrnamentText } from "../ornament";
 import { toShapes } from "./shapeOps";
 import { getLayers } from "../laserLayers";
 import { t } from "../i18n/i18n";
-import { readInRust } from "../importers/importRust";
+import { noWindowCopy, readInRust } from "../importers/importRust";
 import { bounds, union, type ScoreLine, type XY } from "../nameConnect";
 import { SCENE_KINDS, type SceneKind } from "../landscape";
 import { themeList, type Theme } from "../themes";
 import { themeSelectHtml, fillSelect, isTheme } from "./themePicker";
-import { shadowBox, BOX_SHAPES, type BoxShape, type Sky, type ShadowBoxOptions, type ShadowBoxResult } from "../shadowBox";
+import { BOX_SHAPES, type BoxShape, type Sky, type ShadowBoxOptions, type ShadowBoxResult } from "../shadowBox";
 
 const KEY = "cnc_craft_shadowbox";
 type TextPos = "none" | "front" | "back";
@@ -160,7 +160,7 @@ export function openShadowBoxDialog(log: (s: string) => void, done: () => void) 
   // in der App rechnet Rust die Schattenbox (shadowbox.rs), sonst shadowBox.ts; die Schrift liest das Fenster
   const build = async (p: Opts) => {
     const text = await traceText(p);
-    return readInRust<ReturnType<typeof shadowBox>>("shadow_box_check", { job: { o: p, text } }, () => shadowBox(p, text));
+    return readInRust<ShadowBoxResult>("shadow_box_check", { job: { o: p, text } }, noWindowCopy("shadow_box_check")); // nur noch Rust (shadowbox.rs)
   };
   const preview = async () => {
     const p = read(), my = ++run;

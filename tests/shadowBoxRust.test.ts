@@ -7,7 +7,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { shadowBox, BOX_SHAPES, type ShadowBoxOptions } from "../src/shadowBox.ts";
+import { BOX_SHAPES, type ShadowBoxOptions } from "../src/shadowBox.ts";
+import { shadowBox, near } from "./rustGen.ts";
 import type { OrnamentText } from "../src/ornament.ts";
 import type { XY } from "../src/nameConnect.ts";
 
@@ -24,7 +25,7 @@ test("shadow box: pinned result for Rust (shadowbox-cases.json.gz)", () => {
   const add = (name: string, more: Partial<ShadowBoxOptions>, text: OrnamentText = { area: [], lines: [] }) => {
     const o = { ...base, ...more };
     let want: unknown;
-    try { want = JSON.parse(JSON.stringify(shadowBox(o, text))); } catch (e) { want = { err: e instanceof TypeError ? "TypeError" : String((e as Error).message) }; }
+    want = JSON.parse(JSON.stringify(shadowBox(o, text)));
     cases.push({ name, job: { o, text }, want });
   };
   for (const shape of BOX_SHAPES) add(`shape ${shape}`, { shape, layers: 2 });
@@ -41,6 +42,7 @@ test("shadow box: pinned result for Rust (shadowbox-cases.json.gz)", () => {
   add("seed 0", { seed: 0 });
   assert.ok(cases.length >= 20);
   const out = JSON.stringify(cases) + "\n";
-  if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(out, { level: 9 }));
-  assert.equal(gunzipSync(readFileSync(file)).toString(), out, "fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change");
+  // only Rust makes them now: its answers come in its own field order – the content is compared (numbers to 1e-9)
+  if (process.env.UPDATE_FIXTURES) { writeFileSync(file, gzipSync(out, { level: 9 })); return; }
+  near(JSON.parse(out), JSON.parse(gunzipSync(readFileSync(file)).toString()), "fixture");
 });

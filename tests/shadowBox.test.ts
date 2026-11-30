@@ -1,7 +1,8 @@
 // Tests für die Schattenbox – laufen mit `npm test`
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { shadowBox, fillCloseHoles, BOX_SHAPES, SLOT_CLEAR, type ShadowBoxOptions } from "../src/shadowBox.ts";
+import { fillCloseHoles, BOX_SHAPES, SLOT_CLEAR, type ShadowBoxOptions } from "../src/shadowBox.ts";
+import { shadowBox } from "./rustGen.ts";
 import { bounds, inRegion, grow } from "../src/nameConnect.ts";
 import { thinnestWeb } from "../src/genCheck.ts";
 

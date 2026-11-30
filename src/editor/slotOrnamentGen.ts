@@ -10,12 +10,12 @@ import { MM_TO_PIXEL, newId, createPolyline } from "../shapeTransform";
 import { toShapes } from "./shapeOps";
 import { getLayers } from "../laserLayers";
 import { t } from "../i18n/i18n";
-import { dialogCalc } from "../dialogCalc";
+import { dialogCalc, rustOnly } from "../dialogCalc";
 import { bounds, type ScoreLine } from "../nameConnect";
 import { ORNAMENT_DECOS, type OrnamentDeco, type OrnamentHanger } from "../ornament";
 import { themeList, type Theme } from "../themes";
 import { themeSelectHtml, fillSelect, isTheme } from "./themePicker";
-import { slotOrnament, SLOT_SHAPES, type SlotOrnamentOptions, type SlotResult, type SlotShape } from "../slotOrnament";
+import { SLOT_SHAPES, type SlotOrnamentOptions, type SlotResult, type SlotShape } from "../slotOrnament";
 import { asLength } from "../units";
 
 const KEY = "cnc_craft_slotornament";
@@ -107,13 +107,13 @@ export function openSlotOrnamentDialog(log: (s: string) => void, done: () => voi
   };
   let timer = 0;
   // in der App rechnet Rust (ornament.rs), sonst slotOrnament.ts
-  const calc = dialogCalc<Opts, ReturnType<typeof slotOrnament>>("slot_ornament_check", o => ({ o }), slotOrnament, r => showResult(r));
+  const calc = dialogCalc<Opts, SlotResult>("slot_ornament_check", o => ({ o }), rustOnly("slot_ornament_check"), r => showResult(r));
   const preview = () => {
     const p = read();
     ov.querySelectorAll<HTMLElement>(".so-only-star").forEach(el => { el.style.display = p.shape === "star" ? "" : "none"; });
     calc.request(p);
   };
-  const showResult = (r: ReturnType<typeof slotOrnament>) => {
+  const showResult = (r: SlotResult) => {
     $<HTMLElement>("so-svg").innerHTML = previewSvg(r);
     $<HTMLElement>("so-info").textContent = t("so.info", { w: r.w.toFixed(1), h: r.h.toFixed(1), s: r.slotW.toFixed(2) });
     $<HTMLButtonElement>("so-ok").disabled = r.a.cut.length !== 1 || r.b.cut.length !== 1;

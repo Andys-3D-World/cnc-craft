@@ -34,6 +34,9 @@ G.window.cncState ??= { shapes: [] };
 G.CustomEvent ??= class { type: string; constructor(type: string) { this.type = type; } };
 G.Event ??= class { type: string; constructor(type: string) { this.type = type; } };
 
+// Mandala and puzzle nodes are only calculated by Rust (WebAssembly) – npm test builds the file first
+const rn = await import("../src/wasm/rustNow.ts");
+assert.ok(await rn.loadRustNow(readFileSync(new URL("../public/wasm/cnc_core.wasm", import.meta.url))), "public/wasm/cnc_core.wasm");
 const gr = await import("../src/nodes/graph.ts");
 const { registerAllNodes, NODE_CATS } = await import("../src/nodes/nodeDefs.ts");
 const { RECIPES } = await import("../src/nodes/recipes.ts");

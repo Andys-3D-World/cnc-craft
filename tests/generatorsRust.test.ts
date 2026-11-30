@@ -9,7 +9,8 @@ import { gunzipSync, gzipSync } from "node:zlib";
 import { livingHinge, suggestForThickness, HINGE_PATTERNS, type HingeOptions } from "../src/livingHinge.ts";
 import { vent, VENT_PATTERNS, VENT_SHAPES, type VentOptions } from "../src/vent.ts";
 import { scale, type ScaleOptions } from "../src/scales.ts";
-import { mandala, MANDALA_CENTERS, MANDALA_EDGES, MOTIFS, type MandalaOptions } from "../src/mandala.ts";
+import { MANDALA_CENTERS, MANDALA_EDGES, MOTIFS, type MandalaOptions } from "../src/mandala.ts";
+import { mandala, near } from "./rustGen.ts";
 
 const file = new URL("./fixtures/generators-cases.json.gz", import.meta.url);
 type Job = { kind: "hinge"; hinge: HingeOptions } | { kind: "vent"; vent: VentOptions } | { kind: "scale"; scale: ScaleOptions } | { kind: "mandala"; mandala: MandalaOptions };
@@ -56,6 +57,7 @@ test("small generators: pinned result for Rust (generators-cases.json.gz)", () =
   const warn = new Set(full.flatMap(c => (c.want as { warnings?: string[] }).warnings ?? []));
   assert.ok(warn.size >= 8, [...warn].join(","));
   const text = JSON.stringify({ cases, suggest }) + "\n";
-  if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(text, { level: 9 }));
-  assert.equal(gunzipSync(readFileSync(file)).toString(), text, "fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change");
+  // only Rust makes them now: its answers come in its own field order – the content is compared (numbers to 1e-9)
+  if (process.env.UPDATE_FIXTURES) { writeFileSync(file, gzipSync(text, { level: 9 })); return; }
+  near(JSON.parse(text), JSON.parse(gunzipSync(readFileSync(file)).toString()), "fixture");
 });

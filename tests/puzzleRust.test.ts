@@ -6,7 +6,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { puzzle, PUZZLE_SHAPES, type PuzzleOptions } from "../src/puzzle.ts";
+import { PUZZLE_SHAPES, type PuzzleOptions } from "../src/puzzle.ts";
+import { puzzle, near } from "./rustGen.ts";
 
 const file = new URL("./fixtures/puzzle-cases.json.gz", import.meta.url);
 const base: PuzzleOptions = { w: 200, h: 150, cols: 4, rows: 3, shape: "rect", tab: 100, jitter: 50, seed: 7 };
@@ -25,6 +26,7 @@ test("puzzle: pinned result for Rust (puzzle-cases.json.gz)", () => {
   add("seed 0", { seed: 0 });
   assert.ok(cases.length >= 15);
   const out = JSON.stringify(cases) + "\n";
-  if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(out, { level: 9 }));
-  assert.equal(gunzipSync(readFileSync(file)).toString(), out, "fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change");
+  // only Rust makes them now: its answers come in its own field order – the content is compared (numbers to 1e-9)
+  if (process.env.UPDATE_FIXTURES) { writeFileSync(file, gzipSync(out, { level: 9 })); return; }
+  near(JSON.parse(out), JSON.parse(gunzipSync(readFileSync(file)).toString()), "fixture");
 });

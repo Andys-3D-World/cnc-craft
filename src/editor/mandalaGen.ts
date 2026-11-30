@@ -8,8 +8,8 @@ import { loadSettings, saveSettings } from "./genRun";
 import { app, bedSizeMm } from "./editorState";
 import { createPolyline, MM_TO_PIXEL } from "../shapeTransform";
 import { t } from "../i18n/i18n";
-import { mandala, MandalaOptions, MandalaEdge, MandalaCenter, Motif, Pt, MOTIFS, MANDALA_EDGES, MANDALA_CENTERS } from "../mandala";
-import { dialogCalc } from "../dialogCalc";
+import { MandalaOptions, MandalaEdge, MandalaCenter, Motif, Pt, MOTIFS, MANDALA_EDGES, MANDALA_CENTERS, type Mandala } from "../mandala";
+import { dialogCalc, rustOnly } from "../dialogCalc";
 
 const KEY = "cnc_craft_mandala";
 const EDGES = MANDALA_EDGES, CENTERS = MANDALA_CENTERS;
@@ -81,9 +81,9 @@ export function openMandalaDialog(log: (s: string) => void, done: () => void) {
     };
   };
   // in der App rechnet Rust (generators.rs), sonst mandala.ts
-  const calc = dialogCalc<Opts, ReturnType<typeof mandala>>("gen_check", m => ({ job: { kind: "mandala", mandala: m } }), mandala, (r, m) => show(r, m));
+  const calc = dialogCalc<Opts, Mandala>("gen_check", m => ({ job: { kind: "mandala", mandala: m } }), rustOnly("gen_check"), (r, m) => show(r, m));
   const preview = () => calc.request(read());
-  const show = (res: ReturnType<typeof mandala>, m: Opts) => {
+  const show = (res: Mandala, m: Opts) => {
     const R = m.d / 2;
     const ring = (pts: Pt[]) => pts.map((q, k) => `${k ? "L" : "M"}${q.x.toFixed(2)},${(-q.y).toFixed(2)}`).join("") + "Z";
     const svg = $<HTMLElement>("mand-svg") as unknown as SVGSVGElement;
