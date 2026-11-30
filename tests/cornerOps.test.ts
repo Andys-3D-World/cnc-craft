@@ -1,4 +1,5 @@
 // Eine Ecke verrunden/fasen, Linien verlängern – laufen mit `npm test`
+import "./rustGen.ts"; // loads the WebAssembly (corners and extending are calculated only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { extendTo, filletCorner, nearestCorner } from "../src/editor/cornerOps.ts";
@@ -43,7 +44,7 @@ test("Ecke 0 einer geschlossenen Form: Reihenfolge stimmt", () => {
 test("Zu großer Radius: Meldung, nichts geändert", () => {
   const r = filletCorner(square, true, 1, 60, false);
   assert.equal(r.error, "tooBig");
-  assert.equal(r.pts, square);
+  assert.deepEqual(r.pts, square);
 });
 
 test("Radius genau so lang wie die Kante: kein doppelter Punkt", () => {

@@ -97,6 +97,7 @@ fn want_of(a: &Value) -> Option<&Value> {
 
 fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
     Ok(match cmd {
+        "snap_parts" => snapgeom::parts(a)?,
         "snap_check" => snapgeom::run(&parse(a, "job")?),
         "inputs_check" => inputs::run(&parse(a, "job")?),
         "edit_math_check" => editmath::run(&parse(a, "job")?),

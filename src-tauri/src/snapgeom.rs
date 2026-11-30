@@ -420,6 +420,27 @@ pub enum Job {
     },
 }
 
+/// Einzelschritte für das Fenster (WebAssembly, z. B. beim Darüberfahren) und die Tests: op "nearestCorner",
+/// "fillet" (Ecke i), "extend" (verpackt: { to: Punkt oder null })
+#[allow(dead_code)] // die App braucht es nicht
+pub fn parts(a: &serde_json::Value) -> Result<serde_json::Value, String> {
+    use serde_json::json;
+    fn get<T: serde::de::DeserializeOwned>(a: &serde_json::Value, k: &str) -> Result<T, String> {
+        serde_json::from_value(a.get(k).cloned().unwrap_or(serde_json::Value::Null)).map_err(|e| format!("{k}: {e}"))
+    }
+    // Zahlen: null (aus NaN im Fenster) = keine Zahl, wie beim Befehl snap_check
+    let num = |k: &str| a.get(k).map(|v| v.as_f64().unwrap_or(f64::NAN)).ok_or_else(|| k.to_string());
+    match a.get("op").and_then(|v| v.as_str()) {
+        Some("nearestCorner") => Ok(json!(nearest_corner(&get::<Vec<Pt>>(a, "pts")?, get(a, "closed")?, get(a, "at")?, num("tol")?))),
+        Some("fillet") => Ok(json!(fillet_corner(&get::<Vec<Pt>>(a, "pts")?, get(a, "closed")?, num("i")?, num("r")?, get(a, "chamfer")?, num("tol")?))),
+        Some("extend") => {
+            let end: String = get(a, "end")?;
+            Ok(json!({ "to": extend_to(&get::<Vec<Pt>>(a, "pts")?, end == "end", &get::<Vec<Prim>>(a, "targets")?, num("maxLen")?) }))
+        }
+        _ => Err("op".into()),
+    }
+}
+
 pub fn run(job: &Job) -> serde_json::Value {
     use serde_json::json;
     match job {
@@ -475,6 +496,16 @@ mod tests {
         }
     }
 
+    #[test]
+    fn parts_corner_and_extend() {
+        use serde_json::json;
+        let sq = json!([{ "x": 0, "y": 0 }, { "x": 10, "y": 0 }, { "x": 10, "y": 10 }, { "x": 0, "y": 10 }]);
+        assert_eq!(parts(&json!({ "op": "nearestCorner", "pts": sq, "closed": true, "at": { "x": 9.5, "y": 0.5 }, "tol": 2 })).unwrap(), json!(1.0));
+        let f = parts(&json!({ "op": "fillet", "pts": sq, "closed": true, "i": 1, "r": 2, "chamfer": false, "tol": 0.02 })).unwrap();
+        assert!(f["pts"].as_array().unwrap().len() > 4);
+        let e = parts(&json!({ "op": "extend", "pts": [{ "x": 0, "y": 0 }, { "x": 1, "y": 0 }], "end": "end", "targets": [], "maxLen": 100 })).unwrap();
+        assert_eq!(e, json!({ "to": null }));
+    }
     #[test]
     fn same_points_as_typescript() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures");

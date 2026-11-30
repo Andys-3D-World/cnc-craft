@@ -1,10 +1,11 @@
-// Snap geometry and corner tools: TypeScript (src/editor/snapGeom.ts + src/editor/cornerOps.ts) and Rust
-// (src-tauri/src/snapgeom.rs) must find the same corner, round or chamfer it the same way (or refuse it for the same
+// Snap geometry and corner tools are calculated only in Rust (src-tauri/src/snapgeom.rs; src/editor/cornerOps.ts asks the
+// WebAssembly). Pinned while TypeScript did it too; Rust must still find the same corner, round or chamfer it the same way (or refuse it for the same
 // reason), extend a line to the same point and give the same quadrant, intersection, perpendicular and tangent points.
 // The jobs look like the ones the window sends (cornerTool.ts, snap.ts). Pinned in fixtures/snapgeom-cases.json.gz;
 // `cargo test snapgeom` compares (numbers to 1e-9). After a wanted change:  UPDATE_FIXTURES=1 npm test  then  cargo test snapgeom
 // The snap points (quadrant, intersection, perpendicular, tangent) are only in Rust now: their pinned answers stay as they
 // are (the job list is still checked here), tests/rustNow.test.ts replays them in the WebAssembly build.
+import { near } from "./rustGen.ts"; // loads the WebAssembly (corners and extending are calculated only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -135,5 +136,5 @@ test("snap geometry and corners: pinned result for Rust (snapgeom-cases.json.gz)
   assert.ok(has(w => w === null) && has(w => w?.x !== undefined) && has(w => w?.ints?.length > 3) && has(w => w?.tan?.length > 0) && has(w => w?.quads?.length > 0));
   const text = JSON.stringify(cases) + "\n";
   if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(text, { level: 9 }));
-  assert.equal(gunzipSync(readFileSync(file)).toString(), text, "fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change");
+  near(JSON.parse(text), JSON.parse(gunzipSync(readFileSync(file)).toString()), "fixture (after a wanted change: UPDATE_FIXTURES=1 npm test)");
 });
