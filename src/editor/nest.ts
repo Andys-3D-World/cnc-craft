@@ -16,7 +16,7 @@ import {
   MM_TO_PIXEL, Bounds, Pt, groupBounds, translateShape, rotateShape, shapeToPaths, shapeBounds, pointInPath, pathArea
 } from "../shapeTransform";
 import { importInApp } from "../importers/importRust";
-import { checkNest, type NestRecord } from "./nestRust";
+import { checkNest, nestInRust, type NestAnswer, type NestRecord } from "./nestRust";
 
 export interface NestOptions {
   gapMm: number;       // Abstand zwischen den Teilen
@@ -323,13 +323,42 @@ function runsOf(m: Uint8Array): [number, number][] {
  * sonst würde ein Loch aus Kopie 5 dem Teil aus Kopie 1 zugeordnet.
  */
 export function nestShapes(opts: NestOptions, only?: any[], sets?: any[][], onRecord?: (r: NestRecord) => void): NestResult {
+  const c = nestPrepare(opts, only, sets, !!onRecord);
+  return c ? nestSearch(c, onRecord) : { placed: 0, failed: 0, total: 0, failedIds: [] };
+}
+
+/**
+ * Wie nestShapes, aber in der App sucht Rust die Plätze (nest.rs, nest_check) auf denselben Rastern, die das Fenster
+ * gezeichnet hat, und das Fenster legt die Teile danach hin (nestApply). Ohne Rust, bei sehr großen Aufgaben oder wenn
+ * Rust scheitert, sucht das Fenster selbst.
+ */
+export async function nestShapesAsync(opts: NestOptions, only?: any[], sets?: any[][]): Promise<NestResult> {
+  const c = nestPrepare(opts, only, sets, false);
+  if (!c) return { placed: 0, failed: 0, total: 0, failedIds: [] };
+  const res = c.rec ? await nestInRust(c.rec) : null;
+  const ok = res && Array.isArray(res.placed) && res.placed.length === c.prepared.length && res.placed.every(q => Number.isInteger(q.unit) && c.prepared[q.unit]
+    && (!q.placed || [q.a, q.dx, q.dy].every(Number.isFinite))) && new Set(res.placed.map(q => q.unit)).size === c.prepared.length;
+  return ok ? nestApply(c, res) : nestSearch(c);
+}
+
+/** für den Test: Raster wie immer, die Plätze aus einer gegebenen Antwort (wie sie Rust schickt) */
+export function nestWithAnswer(opts: NestOptions, only: any[] | undefined, sets: any[][] | undefined, ans: NestAnswer): NestResult {
+  const c = nestPrepare(opts, only, sets, false);
+  return c ? nestApply(c, ans) : { placed: 0, failed: 0, total: 0, failedIds: [] };
+}
+
+type Prep = NonNullable<ReturnType<typeof nestPrepare>>;
+
+/** Teile bilden, Raster zeichnen (Hindernisse, Platte, eigene Kontur, Masken je Drehung) – noch nichts verschoben */
+function nestPrepare(opts: NestOptions, only: any[] | undefined, sets: any[][] | undefined, wantRec: boolean) {
+  const onRecord = wantRec;
   const st = app();
   const selIds = new Set<string>(st.selectedShapeIds);
   const list = only || (selIds.size ? st.shapes.filter((s: any) => selIds.has(s.id)) : st.shapes);
   const units = sets ? sets.flatMap(buildUnits) : buildUnits(list);
   // für den Vergleich mit Rust: die Formen, aus denen die Teile entstehen (ohne Bilddaten)
   const setsIn = onRecord || importInApp() ? (sets ?? [list]).map(l => l.map((s: any) => { const { img, ...rest } = s; return JSON.parse(JSON.stringify(rest)); })) : [];
-  if (!units.length) return { placed: 0, failed: 0, total: 0, failedIds: [] };
+  if (!units.length) return null;
 
   const bed = bedSizeMm();
   const BW = bed.w * MM_TO_PIXEL, BH = bed.h * MM_TO_PIXEL;
@@ -469,6 +498,12 @@ export function nestShapes(opts: NestOptions, only?: any[], sets?: any[][], onRe
     return { u, cx, cy, masks, size: masks[0]?.m.cells || 0 };
   });
   if (rec) rec.units = prepared.map(p => ({ size: p.size, masks: p.masks.map(({ a, m }) => ({ a, mask: maskId(m), ox: m.ox, oy: m.oy })) }));
+  return { units, prepared, grid, obst, rec, lo, hiX, hiY, cell, back, tr, centerX, centerY };
+}
+
+/** Platzsuche im Fenster: größte Teile zuerst, unten bleiben ist wichtiger als links; danach auf Wunsch mittig */
+function nestSearch(c: Prep, onRecord?: (r: NestRecord) => void): NestResult {
+  const { units, prepared, grid, obst, rec, lo, hiX, hiY, cell, back, tr, centerX, centerY } = c;
   const order = prepared.map((p, i) => ({ p, i })).sort((a, b) => b.p.size - a.p.size); // größte Teile zuerst
 
   const failedIds: string[] = [];
@@ -515,4 +550,22 @@ export function nestShapes(opts: NestOptions, only?: any[], sets?: any[][], onRe
     checkNest(rec, result);
   }
   return { placed: done.length, failed, total: units.length, failedIds };
+}
+
+/** Rusts Antwort übernehmen: je Teil drehen (um seine Mitte) und verschieben, dann ggf. der ganze Block mittig */
+function nestApply(c: Prep, res: NestAnswer): NestResult {
+  const failedIds: string[] = [];
+  let failed = 0, placed = 0;
+  const done: any[][] = [];
+  for (const q of res.placed) {
+    const p = c.prepared[q.unit];
+    if (!q.placed) { failed++; failedIds.push(...p.u.members.map(s => s.id)); continue; }
+    if (q.a) p.u.members.forEach(s => rotateShape(s, p.cx, p.cy, q.a!));
+    p.u.members.forEach(s => translateShape(s, q.dx!, q.dy!));
+    done.push(p.u.members);
+    placed++;
+  }
+  const ce = res.centre;
+  if (ce && ce.moved && Number.isFinite(ce.dx) && Number.isFinite(ce.dy)) done.forEach(m => m.forEach(s => translateShape(s, ce.dx!, ce.dy!)));
+  return { placed, failed, total: c.units.length, failedIds };
 }

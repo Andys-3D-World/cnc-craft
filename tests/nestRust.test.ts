@@ -135,6 +135,12 @@ test("nesting: pinned placement for Rust (nest-cases.json.gz)", () => {
     assert.ok(rec, name + ": no record");
     const { result, ...job } = rec;
     cases.push({ name, job: copy(job), want: copy(result) });
+    // in the app Rust's answer is laid down by nestApply: with the window's answer it must give exactly the same shapes
+    const again = copy(shapes), box2 = container ? copy(container) : undefined;
+    G.window.cncState = { shapes: box2 ? [...again, box2] : again, selectedShapeIds: [] };
+    nest.nestWithAnswer({ gapMm: 2, marginMm: 3, rotate: "none", holes: false, anchor: "bl", dir: "right", ...opts, ...(box2 ? { container: box2 } : {}) },
+      moving ? moving(again) : undefined, undefined, copy(result));
+    assert.deepEqual(copy(again), copy(list), name + ": shapes laid down from the answer");
   };
 
   const parts = () => [rect(10, 10, 40, 25), rect(60, 10, 40, 25), rect(120, 10, 30, 30), circle(200, 30, 12), poly([[10, 80], [70, 80], [40, 130]]), rect(100, 100, 15, 60)];
@@ -160,6 +166,35 @@ test("nesting: pinned placement for Rust (nest-cases.json.gz)", () => {
   run("in a remnant", parts().slice(0, 4), { marginMm: 2 }, l => l, poly([[0, 0], [200, 0], [200, 120], [120, 160], [0, 160]], { id: "box" }));
   run("in a remnant with a hole", parts().slice(0, 3), {}, l => l.slice(0, 3), poly([[0, 0], [180, 0], [180, 180], [0, 180]], { id: "box2" }));
   run("lines and an image", [{ ...st.createPolyline([{ x: 0, y: 0 }, { x: 100, y: 40 }], false, "on-line"), id: "ln" }, { type: "image", id: "img", x: 20, y: 20, w: 60, h: 40, points: [{ x: 20, y: 20 }, { x: 80, y: 20 }, { x: 80, y: 60 }, { x: 20, y: 60 }] }, rect(5, 5, 10, 10)], { rotate: "90" });
+
+  // ties, a blocked centre shift, many parts that do not fit, mirrored starts with failures
+  run("ties: same top, the left one wins", [rect(10, 10, 30, 20), rect(60, 10, 30, 20), rect(110, 10, 30, 20), rect(10, 60, 30, 20)], { gapMm: 0 });
+  run("centre blocked by an obstacle", copies(), { anchor: "mc" }, l => l.slice(0, 7));
+  run("centre with lots of room", [rect(10, 10, 20, 20)], { anchor: "mc", dir: "up" });
+  run("many parts, some do not fit, turned 90", Array.from({ length: 40 }, (_, i) => rect(0, i * 3, 70, 45)), { rotate: "90" });
+  run("many parts, top right, going down", Array.from({ length: 25 }, (_, i) => rect(0, i * 3, 80, 50)), { anchor: "tr", dir: "down" });
+  run("auto turn: circle, triangle, slim bar", [circle(30, 30, 20), poly([[0, 100], [90, 100], [10, 160]]), rect(150, 150, 140, 8)], { rotate: "auto" });
+  run("45 degrees with holes", [...frame(), poly([[0, 0], [60, 0], [0, 25]])], { rotate: "45", holes: true });
+  run("margin larger than the bed allows", parts().slice(0, 2), { marginMm: 140 });
+  // obstacles where the parts want to go (in the corner, off the grid) – the parts must go around them
+  run("obstacle in the corner", [rect(0, 0, 80, 60), ...parts().slice(0, 4)], { gapMm: 0, marginMm: 0 }, l => l.slice(1));
+  run("obstacle off the grid", [rect(3.3, 3.3, 50.2, 40.1), rect(60, 60, 20, 20), rect(90, 60, 20, 20), rect(120, 60, 20, 20)], { gapMm: 0, marginMm: 0 }, l => l.slice(1));
+  // a slot only the part turned upright fits in: two turns reach the same top, the one ending further left wins
+  for (const hh of [19.5, 19.75, 20, 20.25, 20.5]) run(`slot ${hh}`, [rect(25, 0, 275, hh), rect(100, 100, 40, 20)], { gapMm: 0, marginMm: 0, rotate: "90" }, l => l.slice(1));
+  // how parts are formed: empty group id, overlapping but not inside, only open lines
+  run("empty group ids", [rect(10, 10, 40, 30, { groupId: "" }), rect(20, 15, 10, 10, { groupId: "" }), rect(100, 10, 30, 30)], {});
+  run("overlapping, not inside", [rect(0, 0, 100, 60), rect(90, 20, 30, 20), rect(150, 0, 20, 20)], { holes: true });
+  run("only open lines in a part", [{ ...st.createPolyline([{ x: 0, y: 0 }, { x: 40 * PX, y: 10 * PX }], false, "on-line"), id: "ol1", groupId: "G2" },
+    { ...st.createPolyline([{ x: 0, y: 20 * PX }, { x: 40 * PX, y: 30 * PX }], false, "on-line"), id: "ol2", groupId: "G2" }, rect(100, 100, 20, 20)], {});
+
+  // rows and columns that fill the bed to the last cell (the last part fits exactly or just not)
+  for (const w of [29.0, 29.3, 29.5, 29.6, 29.7, 29.8]) run(`exact fill ${w}`, Array.from({ length: 12 }, (_, i) => rect(0, i * 2, w, 20)), { gapMm: 0, marginMm: 0 });
+  for (const w of [29.0, 29.5, 29.7]) run(`exact fill up ${w} high`, Array.from({ length: 12 }, (_, i) => rect(0, i * 2, 20, w)), { gapMm: 0, marginMm: 0, dir: "up" });
+  run("empty group ids far apart", [rect(10, 10, 20, 20, { groupId: "" }), rect(200, 150, 20, 20, { groupId: "" }), rect(100, 100, 30, 30)], {});
+  run("remnant filled to its slanted edge", Array.from({ length: 14 }, (_, i) => rect(0, i * 2, 25, 25)), { marginMm: 5, gapMm: 1 }, l => l,
+    poly([[0, 0], [220, 0], [220, 90], [140, 170], [0, 170]], { id: "box3" }));
+  for (const w of [29.85, 29.9, 29.95, 30]) run(`exact fill ${w}`, Array.from({ length: 12 }, (_, i) => rect(0, i * 2, w, w)), { gapMm: 0, marginMm: 0 });
+  for (const w of [59.9, 60]) run(`exact fill up ${w}`, Array.from({ length: 6 }, (_, i) => rect(0, i * 2, 20, w)), { gapMm: 0, marginMm: 0, dir: "up" });
 
   // verbrauchte Platte: kleiner als das Bett, mit belegter Ecke
   stock.applyPlateFromCamera(220, 200, (x, y) => x < 60 && y < 50, "test");

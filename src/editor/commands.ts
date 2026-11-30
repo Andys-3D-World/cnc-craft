@@ -62,7 +62,7 @@ import { openThicknessDialog } from "./thickness";
 import { openDogboneDialog } from "./dogbone";
 import { openSplitPanel } from "../ui/splitPanel";
 import { openReimport } from "../ui/reimportPanel";
-import { nestShapes, NestOptions, NestAnchor, NestDir, NEST_ANCHORS, nestDirAllowed } from "./nest";
+import { nestShapesAsync, NestOptions, NestAnchor, NestDir, NEST_ANCHORS, nestDirAllowed } from "./nest";
 import { activeBed, addBed, allBedsBounds, bedCount, bedName, bedShapes, moveToBed, switchBed } from "./beds";
 import { assignPartGroups } from "./parts";
 import { updateDimensionInputs } from "../uiInputs";
@@ -772,7 +772,7 @@ function overflowPref(): boolean {
  * Was nicht aufs aktive Bett gepasst hat, kommt aufs nächste Bett (gibt es keins, wird eins angelegt) und wird
  * dort verschachtelt – so lange, bis alles liegt. Passt ein Teil nicht mal auf ein leeres Bett, ist es zu groß.
  */
-function spillToBeds(opts: NestOptions, failedIds: string[], placedHere: number) {
+async function spillToBeds(opts: NestOptions, failedIds: string[], placedHere: number) {
   const start = activeBed();
   const used = [`${bedName(start)} (${placedHere})`];
   let left = failedIds;
@@ -782,7 +782,7 @@ function spillToBeds(opts: NestOptions, failedIds: string[], placedHere: number)
     const ids = new Set(left);
     moveToBed(left, target);
     switchBed(target);
-    const r = nestShapes(opts, app().shapes.filter((s: any) => ids.has(s.id)));
+    const r = await nestShapesAsync(opts, app().shapes.filter((s: any) => ids.has(s.id)));
     if (r.placed) used.push(`${bedName(target)} (${r.placed})`);
     if (!r.placed && wasEmpty) { log(t("nest.tooBig", { n: r.failed, name: bedName() })); break; }
     left = r.failedIds;
@@ -882,7 +882,7 @@ function openNestDialog() {
   ov.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") close(); if (e.key === "Enter") (ov.querySelector("#nest-ok") as HTMLElement).click(); });
   ov.addEventListener("mousedown", e => { if (e.target === ov) close(); });
   (ov.querySelector("#nest-cancel") as HTMLElement).onclick = close;
-  (ov.querySelector("#nest-ok") as HTMLElement).onclick = () => {
+  (ov.querySelector("#nest-ok") as HTMLElement).onclick = async () => {
     const num = (id: string) => Math.max(0, parseFloat((ov.querySelector(id) as HTMLInputElement).value) || 0);
     const opts: NestOptions = {
       gapMm: num("#nest-gap"),
@@ -899,7 +899,7 @@ function openNestDialog() {
     if (inside) {
       const keep = new Set(st.shapes.filter((s: any) => s === container || (container.groupId && s.groupId === container.groupId)));
       const parts = selectedShapes().filter((s: any) => !keep.has(s));
-      const r = nestShapes({ ...opts, container }, parts);
+      const r = await nestShapesAsync({ ...opts, container }, parts);
       if (!r.total) log(t("nest.empty"));
       else if (r.failed) log(t("nest.insidePartial", { n: r.placed, total: r.total, failed: r.failed }));
       else log(t("nest.insideDone", { n: r.placed }));
@@ -907,9 +907,9 @@ function openNestDialog() {
       checkpoint();
       return;
     }
-    const r = nestShapes(opts);
+    const r = await nestShapesAsync(opts);
     if (!r.total) log(t("nest.empty"));
-    else if (r.failed && overflow) { checkpoint(); spillToBeds(opts, r.failedIds, r.placed); }
+    else if (r.failed && overflow) { checkpoint(); await spillToBeds(opts, r.failedIds, r.placed); }
     else if (r.failed) log(t("nest.partial", { n: r.placed, total: r.total, failed: r.failed }));
     else log(t("nest.done", { n: r.placed }));
     done();
@@ -1324,7 +1324,7 @@ function openDuplicateDialog() {
     const opts: NestOptions = { ...loadNestOptions(), gapMm: num("#dup-gap"), marginMm: num("#dup-margin") };
     close();
     if (nest) { try { localStorage.setItem(NEST_KEY, JSON.stringify(opts)); } catch { /* egal */ } }
-    duplicateMany(linked ? prepareLinkSources(sel) : sel, fill, Math.min(999, Math.max(1, Math.round(num("#dup-count")))), nest, opts, linked);
+    void duplicateMany(linked ? prepareLinkSources(sel) : sel, fill, Math.min(999, Math.max(1, Math.round(num("#dup-count")))), nest, opts, linked);
   };
   setTimeout(() => $<HTMLInputElement>("#dup-count").select(), 0);
 }
@@ -1332,7 +1332,7 @@ function openDuplicateDialog() {
 const DUP_LINKED_KEY = "cnc_craft_dup_linked";
 function dupLinked(): boolean { try { return localStorage.getItem(DUP_LINKED_KEY) === "1"; } catch { return false; } }
 
-function duplicateMany(sel: any[], fill: boolean, count: number, nest: boolean, opts: NestOptions, linked = false) {
+async function duplicateMany(sel: any[], fill: boolean, count: number, nest: boolean, opts: NestOptions, linked = false) {
   const st = app();
   let want = count;
   if (fill) {
@@ -1350,7 +1350,7 @@ function duplicateMany(sel: any[], fill: boolean, count: number, nest: boolean, 
 
   let made = want;
   if (nest && copies.length) {
-    const r = nestShapes(opts, undefined, sets);
+    const r = await nestShapesAsync(opts, undefined, sets);
     // Kopien, die nicht mehr aufs Bett passen, wieder weg (die Originale bleiben immer)
     const failed = new Set(r.failedIds);
     const gone = copies.filter(c => failed.has(c.id));
