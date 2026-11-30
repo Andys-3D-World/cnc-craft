@@ -1,7 +1,8 @@
 // Tests für den Wortplättchen-Anhänger – laufen mit `npm test`
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { layoutWords, bestLayout, roomAspect, parseWords, wordTileOrnament, tileOutline, TILE_GAP, HEART, type TileLayout, type WordTileOptions } from "../src/wordTiles.ts";
+import { tileOutline, TILE_GAP, HEART, type TileLayout, type WordTileOptions } from "../src/wordTiles.ts";
+import { layoutWords, bestLayout, parseWords, wordTiles } from "./rustGen.ts"; // the calculation is only in Rust (wordtiles.rs)
 import { inRegion, bounds } from "../src/nameConnect.ts";
 
 const opts: WordTileOptions = { shape: "round", d: 90, frame: 4, footer: 30, holeD: 4 };
@@ -63,10 +64,8 @@ test("gleicher seed = gleiche Anordnung", () => {
 
 for (const shape of ["round", "rect"] as const) test(`${shape}: Plättchen liegen im Innenraum über dem Fußteil, ohne Überlappung; Platten aus einem Stück`, () => {
   for (const words of [[HEART + "DON", HEART + "RILEY", "ELESHA"], ["LAGAIL", "BUBBLE", "CASEY"], ["MAXIMILIAN"]]) {
-    const o = { ...opts, shape };
-    const lay = bestLayout(words, roomAspect(o));
+    const { r, lay } = wordTiles({ ...opts, shape, words: words.join("\n") });
     checkCrossword(lay);
-    const r = wordTileOrnament(o, lay);
     assert.equal(r.back.length, 1);
     assert.equal(r.front.length, 1);
     assert.equal(r.back[0].length, 2, "Grundplatte: Umriss + Loch");

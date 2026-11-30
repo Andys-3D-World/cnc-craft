@@ -196,6 +196,7 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
         "small_parts_check" => smallparts::build(&parse(a, "job")?).unwrap_or_else(|e| json!({ "err": e })),
         "slot_ornament_check" => ornament::slot_ornament(&parse(a, "o")?).unwrap_or_else(|e| json!({ "err": e })),
         "gen_check" => generators::run(&parse(a, "job")?)?,
+        "word_tiles_parts" => wordtiles::parts(a)?,
         "word_tiles_check" => {
             let job: wordtiles::Job = parse(a, "job")?;
             match want_of(a) {

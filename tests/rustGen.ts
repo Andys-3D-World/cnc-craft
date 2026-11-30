@@ -115,3 +115,19 @@ export function seamPath(p: Profile, feats: Feature[], d: number, u0: number, u1
   assert.ok(a, "seamPath: profile must come from seamProfile");
   return rust("seam_geom", { op: "path", ...(a as object), feats, d, u0, u1 });
 }
+
+// ---- word tiles (src/wordTiles.ts keeps only data and the tile outline; wordtiles.rs calculates) ----
+import type { TileLayout, WordTileOptions, WordTileResult } from "../src/wordTiles.ts";
+type WireLayout = Omit<TileLayout, "cells"> & { cells: [number, number, string][] };
+const toLayout = (l: WireLayout): TileLayout => ({ ...l, cells: new Map(l.cells.map(([x, y, ch]) => [`${x},${y}`, ch])) });
+/** text → words (upper case, ♥, at most 12) */
+export const parseWords = (text: string) => rust<string[]>("word_tiles_parts", { op: "words", text });
+/** one try with this seed */
+export const layoutWords = (words: string[], seed = 0, aspect = 1) => toLayout(rust<WireLayout>("word_tiles_parts", { op: "layout", words, seed, aspect }));
+/** the best of many tries */
+export const bestLayout = (words: string[], aspect = 1) => toLayout(rust<WireLayout>("word_tiles_parts", { op: "layout", words, aspect, best: true }));
+/** what the dialog gets: plates and tiles plus the layout (seed 0 = the best layout) */
+export function wordTiles(o: WordTileOptions & { words: string }, seed = 0): { r: WordTileResult; lay: TileLayout } {
+  const w = rust<{ r: WordTileResult; lay: WireLayout }>("word_tiles_check", { job: { o, seed } });
+  return { r: w.r, lay: toLayout(w.lay) };
+}

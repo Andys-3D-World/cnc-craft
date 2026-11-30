@@ -1,23 +1,18 @@
-// Word tile ornaments: TypeScript (src/wordTiles.ts, called like build() in src/editor/wordTilesGen.ts without the
-// letters) and Rust (src-tauri/src/wordtiles.rs) must give the same words, the same crossword layout (best of 40 tries
-// or one seed) and the same plates and tiles – round and square, several sizes, footers and holes, words that do not
-// fit, hearts. Pinned in fixtures/wordtiles-cases.json.gz.
+// Word tile ornaments are calculated only in Rust (src-tauri/src/wordtiles.rs, here the WebAssembly build): the words,
+// the crossword layout (best of 40 tries or one try with a seed), the plates and the tiles. The answers were pinned in
+// tests/fixtures/wordtiles-cases.json.gz while TypeScript did it too and both were the same; Rust must still give them.
 // After a wanted change:  UPDATE_FIXTURES=1 npm test  then  cd src-tauri && cargo test word_tiles
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { parseWords, bestLayout, layoutWords, roomAspect, wordTileOrnament, type WordTileOptions } from "../src/wordTiles.ts";
+import type { WordTileOptions } from "../src/wordTiles.ts";
+import { near, parseWords, rust } from "./rustGen.ts";
 
 const file = new URL("./fixtures/wordtiles-cases.json.gz", import.meta.url);
 type Opts = WordTileOptions & { words: string };
-/** the geometry of build() in wordTilesGen.ts, the layout map as a list */
-function run(o: Opts, seed: number) {
-  const words = parseWords(o.words), aspect = roomAspect(o);
-  const lay = seed ? layoutWords(words, seed, aspect) : bestLayout(words, aspect);
-  const r = wordTileOrnament(o, lay);
-  return { r, lay: { cells: [...lay.cells].map(([k, ch]) => [...k.split(",").map(Number), ch]), placed: lay.placed, unplaced: lay.unplaced, x0: lay.x0, y0: lay.y0, x1: lay.x1, y1: lay.y1 } };
-}
+/** what build() in wordTilesGen.ts gets from Rust */
+const run = (o: Opts, seed: number) => rust("word_tiles_check", { job: { o, seed } });
 const base: Opts = { shape: "round", d: 90, frame: 4, footer: 30, holeD: 4, words: "ANNA\nPAUL\nLENA\nMAX" };
 
 test("word tiles: pinned result for Rust (wordtiles-cases.json.gz)", () => {
@@ -40,5 +35,5 @@ test("word tiles: pinned result for Rust (wordtiles-cases.json.gz)", () => {
   assert.ok(cases.length >= 20);
   const out = JSON.stringify(cases) + "\n";
   if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(out, { level: 9 }));
-  assert.equal(gunzipSync(readFileSync(file)).toString(), out, "fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change");
+  near(JSON.parse(out), JSON.parse(gunzipSync(readFileSync(file)).toString()), "fixture (after a wanted change: UPDATE_FIXTURES=1 npm test)");
 });

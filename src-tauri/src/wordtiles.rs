@@ -346,6 +346,26 @@ pub fn run(job: &Job) -> Result<Value, String> {
     Ok(json!({ "r": r, "lay": layout_json(&lay) }))
 }
 
+/// Einzelteile für die Tests und die WebAssembly-Datei: op "words" (Eingabe → Wörter), "layout" (Wörter → Anordnung,
+/// seed 0 = ein Versuch mit seed 0, best = die beste von vielen)
+#[allow(dead_code)] // die App braucht es nicht
+pub fn parts(a: &Value) -> Result<Value, String> {
+    match a.get("op").and_then(|v| v.as_str()) {
+        Some("words") => Ok(json!(parse_words(a.get("text").and_then(|v| v.as_str()).ok_or("text")?))),
+        Some("layout") => {
+            let words: Vec<String> = serde_json::from_value(a.get("words").cloned().unwrap_or(Value::Null)).map_err(|e| e.to_string())?;
+            let aspect = a.get("aspect").and_then(|v| v.as_f64()).unwrap_or(1.0);
+            let lay = if a.get("best").and_then(|v| v.as_bool()) == Some(true) {
+                best_layout(&words, aspect)
+            } else {
+                layout_words(&words, a.get("seed").and_then(|v| v.as_f64()).unwrap_or(0.0), aspect)
+            };
+            Ok(layout_json(&lay))
+        }
+        _ => Err("op".into()),
+    }
+}
+
 /// Für das Fenster: selbst rechnen und vergleichen (null = gleich)
 pub fn check(job: &Job, want: &Value) -> Value {
     let got = run(job).unwrap_or_else(|e| json!({ "err": e }));
@@ -360,6 +380,14 @@ mod tests {
     use super::*;
     use std::io::Read;
 
+    #[test]
+    fn parts_give_words_and_layout() {
+        assert_eq!(parts(&json!({ "op": "words", "text": "<3 don, Riley" })).unwrap(), json!(["♥DON", "RILEY"]));
+        let one = parts(&json!({ "op": "layout", "words": ["ANNA", "BOB"], "seed": 0 })).unwrap();
+        assert_eq!(one["unplaced"], json!(["BOB"]));
+        let best = parts(&json!({ "op": "layout", "words": ["ANNA", "LENA"], "best": true, "aspect": 1.5 })).unwrap();
+        assert_eq!(best["unplaced"], json!([]));
+    }
     #[test]
     fn same_word_tiles_as_typescript() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures");

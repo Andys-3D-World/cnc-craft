@@ -14,10 +14,10 @@ import { traceTextWithFont } from "./textTool";
 import { createFontPicker } from "./fontPicker";
 import { getLayers } from "../laserLayers";
 import { t } from "../i18n/i18n";
-import { readInRust } from "../importers/importRust";
+import { noWindowCopy, readInRust } from "../importers/importRust";
 import { bounds, union, type ScoreLine, type XY } from "../nameConnect";
 import { fitText, motif, type OrnamentText } from "../ornament";
-import { parseWords, bestLayout, layoutWords, roomAspect, wordTileOrnament, tileOutline, POINTS, HEART,
+import { tileOutline, POINTS, HEART,
   type TileShape, type WordTileOptions, type WordTileResult, type TileLayout } from "../wordTiles";
 
 const KEY = "cnc_craft_wordtiles";
@@ -67,17 +67,11 @@ interface Built {
 }
 
 /** Anordnung und Platten wie run() in wordtiles.rs – die Zellen als Liste [x, y, Zeichen] */
-type Wire = { r: ReturnType<typeof wordTileOrnament>; lay: Omit<TileLayout, "cells"> & { cells: [number, number, string][] } };
-function tilesInWindow(o: Opts, seed: number): Wire {
-  const words = parseWords(o.words), aspect = roomAspect(o);
-  const lay = seed ? layoutWords(words, seed, aspect) : bestLayout(words, aspect);
-  const r = wordTileOrnament(o, lay);
-  return { r, lay: { ...lay, cells: [...lay.cells].map(([k, ch]) => [...k.split(",").map(Number), ch] as [number, number, string]) } };
-}
-
+type Wire = { r: WordTileResult; lay: Omit<TileLayout, "cells"> & { cells: [number, number, string][] } };
 async function build(o: Opts, seed: number): Promise<Built> {
-  // in der App rechnet Rust Anordnung und Platten (wordtiles.rs), sonst wordTiles.ts; die Schrift liest das Fenster
-  const w = await readInRust<Wire>("word_tiles_check", { job: { o, seed } }, () => tilesInWindow(o, seed));
+  // Anordnung und Platten rechnet nur Rust (wordtiles.rs – in der App über die Brücke, sonst die WebAssembly-Datei);
+  // die Schrift liest das Fenster
+  const w = await readInRust<Wire>("word_tiles_check", { job: { o, seed } }, noWindowCopy("word_tiles_check"));
   const r = w.r, lay: TileLayout = { ...w.lay, cells: new Map(w.lay.cells.map(([x, y, ch]) => [`${x},${y}`, ch])) };
   const table = o.points === "none" ? null : POINTS[o.points];
   const tileMarks: OrnamentText[] = [];
