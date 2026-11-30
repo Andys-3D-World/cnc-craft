@@ -37,11 +37,10 @@ import { toImageUV, splitImage } from "../raster/imageShape";
 import { selectedShapes, selectionBounds } from "./selection";
 import { setTool, onToolKey, live, updateCursor, pick } from "./tools";
 import { offsetOpenPath, sideOf } from "./offsetOpen";
-import { checkImport, importInApp, readInRust } from "../importers/importRust";
+import { importInApp, readInRust } from "../importers/importRust";
 import { opSummary, opFromSummary, opSumUsable, type OpSum, tileSummary, tilesFromSummary, tileSumUsable, type TileSum, patternFromPlan, patternPlanUsable, type PatternPlanSum, applyFillet, filletUsable, type FilletRow } from "./shapeOpsRust";
 import { joinOpenSummary, path as rustPath, pts as rustPts } from "./pathOpsRust";
 import { checkedPartGroups } from "./editMathRust";
-import { shapeInfo } from "./shapeRust";
 import { explodePath, joinOpen } from "./joinExplode";
 import { runCommand } from "./cmdLine";
 import { options, saveOptions } from "./editorState";
@@ -395,19 +394,32 @@ function insertCopies(source: any[], offsetPx: number, linked = false) {
   done();
 }
 
-function transformSelection(fn: (s: any, center: { x: number; y: number }) => void, op?: (c: { x: number; y: number }) => Record<string, unknown>) {
+/** nur einfache Daten (Zahlen, Texte, Listen, einfache Objekte) – dann kann Rusts Antwort die Form ganz ersetzen */
+function plainData(v: unknown): boolean {
+  if (v === null || typeof v !== "object") return typeof v !== "function" && typeof v !== "bigint" && typeof v !== "symbol" && (typeof v !== "number" || Number.isFinite(v));
+  const proto = Object.getPrototypeOf(v);
+  if (Array.isArray(v)) return v.every(plainData);
+  return (proto === Object.prototype || proto === null) && Object.values(v).every(plainData);
+}
+
+async function transformSelection(fn: (s: any, center: { x: number; y: number }) => void, op?: (c: { x: number; y: number }) => Record<string, unknown>) {
   const b = selectionBounds();
   if (!b) return;
   const c = { x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2 };
   const sel = selectedShapes();
-  // Rust ändert dieselben Formen ebenso (shapes.rs) – nur Vergleich; nicht bei sehr großen Auswahlen (Bilder, viele Punkte)
-  const before = op && importInApp() ? JSON.stringify(sel) : "";
-  sel.forEach(s => fn(s, c));
+  // in der App ändert Rust die Formen (shapes.rs, shape_check) und seine Antwort ersetzt sie – nur bei einfachen Daten und
+  // nicht bei sehr großen Auswahlen (Bilder, viele Punkte); sonst ändert das Fenster sie selbst
+  const before = op && importInApp() && sel.every(plainData) ? JSON.stringify(sel) : "";
   if (op && before && before.length <= 5_000_000) {
-    const old = JSON.parse(before);
-    checkImport("shape_check", { job: { kind: "info", shapes: old, x: c.x, y: c.y } }, shapeInfo(old, c.x, c.y));
-    checkImport("shape_check", { job: { kind: "transform", op: op(c), shapes: old } }, JSON.parse(JSON.stringify(sel)));
+    const done0 = await readInRust<any[] | null>("shape_check", { job: { kind: "transform", op: op(c), shapes: JSON.parse(before) } }, () => null,
+      { usable: r => Array.isArray(r) && r.length === sel.length && r.every((n, i) => n && n.id === sel[i].id && plainData(n)) });
+    if (done0) {
+      sel.forEach((s, i) => { for (const k of Object.keys(s)) if (!(k in done0[i])) delete s[k]; Object.assign(s, done0[i]); });
+      done();
+      return;
+    }
   }
+  sel.forEach(s => fn(s, c));
   done();
 }
 
