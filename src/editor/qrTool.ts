@@ -10,18 +10,16 @@ import { icon } from "../ui/icons";
 import { matchDefaults } from "./genRun";
 import { app } from "./editorState";
 import { createPolyline, groupBounds, newId, MM_TO_PIXEL } from "../shapeTransform";
-import { encodeQr, qrOutlines, QrEcc, type QrCode } from "./qrcode";
-import { code128, ean13, type Bars } from "./barcode";
+import type { QrEcc, QrCode } from "./qrcode";
+import type { Bars } from "./barcode";
 import { t } from "../i18n/i18n";
-import { readInRust } from "../importers/importRust";
-import { dialogCalc } from "../dialogCalc";
+import { rustNow } from "../wasm/rustNow";
+import { dialogCalc, rustOnly } from "../dialogCalc";
 
 export type CodeKind = "qr" | "code128" | "ean13";
 const KINDS: CodeKind[] = ["qr", "code128", "ean13"];
 /** size = Kantenlänge (QR) oder Breite (Strichcode) in mm, height nur Strichcode */
 export interface QrData { text: string; size: number; ecc: QrEcc; kind: CodeKind; height: number }
-
-const barsOf = (d: QrData): Bars | null => (d.kind === "ean13" ? ean13(d.text) : code128(d.text));
 
 const KEY = "cnc_craft_qr";
 const DEF: QrData = { text: "https://github.com/Andys-3D-World/cnc-craft", size: 30, ecc: "M", kind: "qr", height: 15 };
@@ -42,18 +40,20 @@ function load(): QrData {
 type Code = Bars | (QrCode & { outlines: { x: number; y: number }[][] }) | null;
 const isBars = (d: QrData) => d.kind === "code128" || d.kind === "ean13";
 
-/** Code ausrechnen im Fenster – wie barcode.rs bzw. qrencode.rs */
+/** Den Code rechnet nur Rust (barcode.rs, qrencode.rs) in der WebAssembly-Datei – schnell genug fürs Fenster.
+ * Die Antwort ist verpackt ({ code }), damit „Text passt nicht“ (null) keine fehlende Antwort ist */
+const codeCmd = (d: QrData) => (isBars(d) ? "barcode_parts" : "qr_parts");
+const codeArgs = (d: QrData) => (isBars(d) ? { op: "bars", kind: d.kind, text: d.text } : { op: "encode", text: d.text, ecc: d.ecc });
+const hasCode = (r: { code: Code } | null) => !!r && typeof r === "object" && "code" in r;
 function codeOf(d: QrData): Code {
-  if (isBars(d)) return barsOf(d);
-  const qr = encodeQr(d.text, d.ecc);
-  return qr ? { ...qr, outlines: qrOutlines(qr.modules) } : null;
+  const r = rustNow<{ code: Code }>(codeCmd(d), codeArgs(d));
+  if (!hasCode(r)) throw new Error(`${codeCmd(d)}: Rust (WebAssembly) is not available`);
+  return r!.code;
 }
-const codeCmd = (d: QrData) => (isBars(d) ? "barcode_check" : "qr_encode");
-const codeArgs = (d: QrData) => (isBars(d) ? { job: { kind: d.kind, text: d.text } } : { text: d.text, ecc: d.ecc });
 
 /** Formen des QR-Codes, linke untere Ecke bei (x0, y0) in Welt-Pixeln. null = Text zu lang. In der App rechnet Rust den Code. */
 export async function qrShapes(d: QrData, x0: number, y0: number, extra: Record<string, any> = {}): Promise<any[] | null> {
-  return codeShapes(d, await readInRust<Code>(codeCmd(d), codeArgs(d), () => codeOf(d)), x0, y0, extra);
+  return codeShapes(d, codeOf(d), x0, y0, extra);
 }
 
 function codeShapes(d: QrData, code: Code, x0: number, y0: number, extra: Record<string, any>): any[] | null {
@@ -126,8 +126,8 @@ export function openQrDialog(log: (s: string) => void, done: () => void, edit?: 
     kind: $<HTMLSelectElement>("qr-kind").value as CodeKind,
     height: Math.max(3, parseFloat($("qr-height").value) || DEF.height)
   });
-  // in der App rechnet Rust den Code (barcode.rs, qrencode.rs), sonst barcode.ts / qrcode.ts
-  const calc = dialogCalc<QrData, Code>(codeCmd, codeArgs, codeOf, (c, d) => showResult(c, d));
+  // den Code rechnet nur Rust (barcode.rs, qrencode.rs – WebAssembly)
+  const calc = dialogCalc<QrData, { code: Code }>(codeCmd, codeArgs, rustOnly(codeCmd({ kind: "qr" } as QrData)), (c, d) => showResult(c.code, d), { usable: hasCode });
   const preview = () => {
     const d = read(), bar = d.kind !== "qr";
     $<HTMLElement>("qr-height-row").style.display = bar ? "" : "none";
@@ -186,7 +186,7 @@ export function openQrDialog(log: (s: string) => void, done: () => void, edit?: 
     // Ebene/Werkzeug des alten Codes behalten
     const keep: Record<string, any> = {};
     if (members[0]) for (const k of ["laserLayerId", "toolId", "plasmaCutId", "millingDepth"]) if (members[0][k] !== undefined) keep[k] = members[0][k];
-    const made = codeShapes(d, got.r, b ? b.minX : 10 * MM_TO_PIXEL, b ? b.minY : 10 * MM_TO_PIXEL, { ...keep, ...(members[0] ? { groupId: members[0].groupId } : {}) });
+    const made = codeShapes(d, got.r.code, b ? b.minX : 10 * MM_TO_PIXEL, b ? b.minY : 10 * MM_TO_PIXEL, { ...keep, ...(members[0] ? { groupId: members[0].groupId } : {}) });
     if (!made) return;
     try { localStorage.setItem(KEY, JSON.stringify(d)); } catch { /* egal */ }
     close();

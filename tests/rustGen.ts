@@ -163,3 +163,14 @@ export const pulleyOD = (profile: BeltProfile, z: number) => gearPart<number>("p
 export const pulleyArea = (profile: BeltProfile, z: number) => gearPart<[number, number][][][]>("pulleyArea", { profile, z });
 export const sprocketDims = (p: number, d1: number, z: number) => gearPart<{ ri: number; D: number; da: number; df: number }>("sprocketDims", { p, d1, z });
 export const sprocketArea = (p: number, d1: number, z: number) => gearPart<[number, number][][][]>("sprocketArea", { p, d1, z });
+
+// ---- QR codes and barcodes (qrencode.rs, barcode.rs; src/editor/qrcode.ts and barcode.ts keep only the types) ----
+import type { QrEcc, QrCode } from "../src/editor/qrcode.ts";
+import type { Bars } from "../src/editor/barcode.ts";
+export const encodeQr = (text: string, ecc: QrEcc) => rust<{ code: (QrCode & { outlines: { x: number; y: number }[][] }) | null }>("qr_parts", { op: "encode", text, ecc }).code;
+export const qrPenalty = (rows: string[]) => rust<number>("qr_parts", { op: "penalty", rows });
+export const code128 = (text: string) => rust<{ code: Bars | null }>("barcode_parts", { op: "bars", kind: "code128", text }).code;
+export const ean13 = (text: string) => rust<{ code: Bars | null }>("barcode_parts", { op: "bars", kind: "ean13", text }).code;
+export const code128Values = (text: string) => rust<{ values: number[] | null }>("barcode_parts", { op: "values", text }).values;
+export const eanCheck = (d12: string) => rust<number>("barcode_parts", { op: "eanCheck", d12 });
+export const CODE128 = rust<string[]>("barcode_parts", { op: "table" });

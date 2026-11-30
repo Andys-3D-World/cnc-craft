@@ -76,6 +76,8 @@
 #[path = "../src-tauri/src/seasonshapes.rs"] pub mod seasonshapes;
 #[path = "../src-tauri/src/nodegraph.rs"] pub mod nodegraph;
 #[path = "../src-tauri/src/nest.rs"] pub mod nest;
+#[path = "../src-tauri/src/qrencode.rs"] pub mod qrencode;
+#[path = "../src-tauri/src/barcode.rs"] pub mod barcode;
 #[path = "../src-tauri/src/seamsplit.rs"] pub mod seamsplit;
 #[path = "../src-tauri/src/splitpieces.rs"] pub mod splitpieces;
 
@@ -182,6 +184,8 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
             let job: seamsplit::Job = parse(a, "job")?;
             seamsplit::seam_layouts(&job).unwrap_or_else(|e| json!({ "err": e }))
         }
+        "qr_parts" => qrencode::parts(a)?,
+        "barcode_parts" => barcode::parts(a)?,
         "nest_check" => {
             let job: nest::Job = parse(a, "job")?;
             nest::run(&job)

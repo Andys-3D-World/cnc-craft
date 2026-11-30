@@ -1,11 +1,11 @@
-// Barcodes: TypeScript (src/editor/barcode.ts) and Rust (src-tauri/src/barcode.rs) must give the same bars.
-// This test pins the TypeScript answers in tests/fixtures/barcode-cases.json.gz; `cargo test same_barcodes` compares.
+// Barcodes are made only by Rust (src-tauri/src/barcode.rs, here the WebAssembly build). The bars were pinned in
+// tests/fixtures/barcode-cases.json.gz while TypeScript made them too; `cargo test same_barcodes` compares as well.
 // After a wanted change: UPDATE_FIXTURES=1 node --test tests/barcodeRust.test.ts
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { code128, ean13 } from "../src/editor/barcode.ts";
+import { code128, ean13, near } from "./rustGen.ts";
 
 const file = new URL("./fixtures/barcode-cases.json.gz", import.meta.url);
 
@@ -19,5 +19,5 @@ test("barcodes: pinned result for Rust (barcode-cases.json.gz)", () => {
   for (const t of eans) cases.push({ name: `ean13 ${JSON.stringify(t)}`, job: { kind: "ean13", text: t }, want: JSON.parse(JSON.stringify(ean13(t))) });
   const out = JSON.stringify(cases) + "\n";
   if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(out, { level: 9 }));
-  assert.equal(gunzipSync(readFileSync(file)).toString(), out, "fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change");
+  near(JSON.parse(out), JSON.parse(gunzipSync(readFileSync(file)).toString()), "fixture (after a wanted change: UPDATE_FIXTURES=1 npm test)");
 });

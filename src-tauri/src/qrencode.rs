@@ -443,6 +443,24 @@ pub fn qr_outlines(m: &[Vec<bool>]) -> Vec<Vec<Pt>> {
     loops
 }
 
+/// Für das Fenster (WebAssembly) und die Tests: op "encode" ({ code: QR-Code mit Umrissen oder null = Text zu lang }),
+/// "penalty" (Strafpunkte einer Maske aus Zeilen "0101…")
+pub fn parts(a: &serde_json::Value) -> Result<serde_json::Value, String> {
+    use serde_json::json;
+    let st = |k: &str| a.get(k).and_then(|v| v.as_str()).ok_or_else(|| k.to_string());
+    match a.get("op").and_then(|v| v.as_str()) {
+        Some("encode") => Ok(json!({ "code": encode_qr(st("text")?, st("ecc")?).map(|q| {
+            let outlines = qr_outlines(&q.modules);
+            json!({ "version": q.version, "size": q.size, "modules": q.modules, "outlines": outlines })
+        }) })),
+        Some("penalty") => {
+            let rows: Vec<Vec<bool>> = a.get("rows").and_then(|v| v.as_array()).ok_or("rows")?.iter().map(|r| r.as_str().unwrap_or("").chars().map(|c| c == '1').collect()).collect();
+            Ok(json!(penalty(&rows)))
+        }
+        _ => Err("op".into()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -457,6 +475,12 @@ mod tests {
         h as u64
     }
 
+    #[test]
+    fn parts_wrap_the_answer() {
+        let long = "u".repeat(2954);
+        assert_eq!(parts(&serde_json::json!({ "op": "encode", "text": long, "ecc": "L" })).unwrap(), serde_json::json!({ "code": null }));
+        assert_eq!(parts(&serde_json::json!({ "op": "encode", "text": "A", "ecc": "M" })).unwrap()["code"]["version"], serde_json::json!(1));
+    }
     #[test]
     fn small_pieces() {
         assert_eq!((gf_mul(0x53, 0xca), gf_mul(2, 0x80)), (0x8f, 0x1d));

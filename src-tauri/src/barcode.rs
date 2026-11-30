@@ -141,6 +141,19 @@ pub fn run(job: &Job) -> Value {
     }
 }
 
+/// Für das Fenster (WebAssembly) und die Tests: op "bars" ({ code: Striche oder null = Text passt nicht }), "values"
+/// (Code-128-Zeichenwerte), "eanCheck" (Prüfziffer), "table" (die 107 Code-128-Muster)
+pub fn parts(a: &Value) -> Result<Value, String> {
+    let st = |k: &str| a.get(k).and_then(|v| v.as_str()).map(String::from).ok_or_else(|| k.to_string());
+    match a.get("op").and_then(|v| v.as_str()) {
+        Some("bars") => Ok(json!({ "code": run(&Job { kind: st("kind")?, text: st("text")? }) })),
+        Some("values") => Ok(json!({ "values": code128_values(&st("text")?) })),
+        Some("eanCheck") => Ok(json!(ean_check(&st("d12")?))),
+        Some("table") => Ok(json!(CODE128.to_vec())),
+        _ => Err("op".into()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -155,6 +168,13 @@ mod tests {
         want: Value,
     }
 
+    #[test]
+    fn parts_wrap_the_answer() {
+        assert_eq!(parts(&json!({ "op": "table" })).unwrap().as_array().unwrap().len(), 107);
+        assert_eq!(parts(&json!({ "op": "bars", "kind": "ean13", "text": "123" })).unwrap(), json!({ "code": null }));
+        assert_eq!(parts(&json!({ "op": "eanCheck", "d12": "400638133393" })).unwrap(), json!(1));
+        assert_eq!(parts(&json!({ "op": "values", "text": "123456" })).unwrap()["values"][0], json!(105));
+    }
     #[test]
     fn same_barcodes_as_typescript() {
         let f = std::fs::File::open(concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/fixtures/barcode-cases.json.gz")).unwrap();

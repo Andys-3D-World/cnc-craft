@@ -1,5 +1,5 @@
-// QR code: TypeScript (encodeQr, qrOutlines in src/editor/qrcode.ts) and Rust (src-tauri/src/qrencode.rs) must give the
-// same version, the same modules and the same outlines in the same order. This test encodes many texts (short, long,
+// QR code: made only by Rust (src-tauri/src/qrencode.rs, here the WebAssembly build); pinned while TypeScript made it too
+// and both gave the same version, modules and outlines in the same order. This test encodes many texts (short, long,
 // umlauts, emoji, Wi-Fi and web addresses, right at the size limits) with every error correction level and pins the
 // result in fixtures/qrcode-cases.json.gz (small codes as rows of 0/1 and flat x,y lists, every code as a hash);
 // `cargo test qrencode` compares. After a wanted change:  UPDATE_FIXTURES=1 npm test  then  cd src-tauri && cargo test qrencode
@@ -7,7 +7,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { encodeQr, penalty, qrOutlines, type QrEcc } from "../src/editor/qrcode.ts";
+import type { QrEcc } from "../src/editor/qrcode.ts";
+import { encodeQr, qrPenalty, near } from "./rustGen.ts";
 
 const file = new URL("./fixtures/qrcode-cases.json.gz", import.meta.url);
 const penaltyFile = new URL("./fixtures/qrpenalty-cases.json.gz", import.meta.url);
@@ -34,7 +35,7 @@ test("QR code: pinned result for Rust (qrcode-cases.json.gz)", () => {
     let want = null;
     if (q) {
       const rows = q.modules.map(r => r.map(b => (b ? "1" : "0")).join(""));
-      const loops = qrOutlines(q.modules).map(l => l.flatMap(p => [p.x, p.y]));
+      const loops = q.outlines.map(l => l.flatMap(p => [p.x, p.y]));
       const small = q.version <= 6;
       want = { version: q.version, size: q.size, rows: small ? rows : null, outlines: small ? loops : null,
         rowsHash: fnv(rows.join("\n")), outlinesHash: fnv(loops.map(l => l.join(",")).join(";")) };
@@ -45,7 +46,7 @@ test("QR code: pinned result for Rust (qrcode-cases.json.gz)", () => {
   assert.ok(versions.has(0) && versions.has(1) && versions.has(40) && versions.size > 25, [...versions].join(","));
   const text = JSON.stringify(cases) + "\n";
   if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(text, { level: 9 }));
-  assert.equal(gunzipSync(readFileSync(file)).toString(), text, "fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change");
+  near(JSON.parse(text), JSON.parse(gunzipSync(readFileSync(file)).toString()), "fixture (after a wanted change: UPDATE_FIXTURES=1 npm test)");
 });
 
 // the mask is chosen by penalty points: small differences there would only rarely change a whole code, so the points
@@ -68,8 +69,8 @@ test("QR code: penalty points pinned for Rust (qrpenalty-cases.json.gz)", () => 
     add(m.map((r, y) => r.map((_, x) => m[x][y])));
   }
   for (let k = 0; k <= 21 * 21; k += 37) add(Array.from({ length: 21 }, (_, y) => Array.from({ length: 21 }, (_, x) => y * 21 + x < k)));
-  const cases = mats.map(rows => ({ rows, want: penalty(rows.map(r => [...r].map(c => c === "1"))) }));
+  const cases = mats.map(rows => ({ rows, want: qrPenalty(rows) }));
   const text = JSON.stringify(cases) + "\n";
   if (process.env.UPDATE_FIXTURES) writeFileSync(penaltyFile, gzipSync(text, { level: 9 }));
-  assert.equal(gunzipSync(readFileSync(penaltyFile)).toString(), text, "fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change");
+  near(JSON.parse(text), JSON.parse(gunzipSync(readFileSync(penaltyFile)).toString()), "fixture (after a wanted change: UPDATE_FIXTURES=1 npm test)");
 });
