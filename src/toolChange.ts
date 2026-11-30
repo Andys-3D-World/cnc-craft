@@ -40,7 +40,7 @@ import { fmtLenShort, unitName } from "./units";
 import { postCtx } from "./post/postContext";
 import { reportsInches } from "./units";
 import { getSteps, lookSteps, needsSteps, putSteps, rackBlocked, runsOn, slotForTool, slotOf, type Magazine, type RackBlock, type Slot, type Step } from "./magazine";
-import { checkImport, importInApp } from "./importers/importRust";
+import { importInApp, readInRust } from "./importers/importRust";
 import { magazine, rackOn, saveMagazine, setInSpindle, slotNumber } from "./magazineStore";
 
 export enum TcState {
@@ -606,13 +606,27 @@ function atcEnv() {
     inches: reportsInches(machine.settings.get("$13")), sensor: s.tcMode === 1 && s.sensorSet === 1
   };
 }
-/** The same in Rust (magazine.rs), in the background. The steps that run are always the TypeScript ones handed back */
-function rustCheck(m: Magazine, slot: Slot, what: "get" | "put" | "look", steps: Step[]): Step[] {
-  if (importInApp()) {
-    const env = atcEnv();
-    checkImport("magazine_check", { m, slot, what, env }, { steps: structuredClone(steps), blocked: rackBlocked(m, env), need: needsSteps(m, slot, what === "put" ? "put" : "get"), runs: runsOn(m, slot) });
-  }
-  return steps;
+/** Ist das ein vollständiger Schritt (bekannte Art, alle Zahlen da)? Sonst wird Rusts Plan nicht genommen */
+const fin = (...v: unknown[]) => v.every(x => typeof x === "number" && Number.isFinite(x));
+function goodStep(x: any): boolean {
+  if (!x || typeof x !== "object") return false;
+  if (x.k === "up") return fin(x.z);
+  if (x.k === "xy") return fin(x.x, x.y, x.feed) && (x.at === undefined || (x.at && fin(x.at.x, x.at.y, x.at.z)));
+  if (x.k === "z") return fin(x.z, x.feed) && !!x.at && fin(x.at.x, x.at.y);
+  if (x.k === "out") return typeof x.cmd === "string" && (x.what === "open" || x.what === "close") && fin(x.wait);
+  return false;
+}
+/**
+ * Fahrschritte am Magazin: in der App plant Rust (magazine.rs, magazine_check), sonst das Fenster (ts). Gefahren wird
+ * Schritt für Schritt hier im Fenster (atcRun) – mit allen Prüfungen und dem Abbruch zwischen den Schritten.
+ */
+async function plannedSteps(m: Magazine, slot: Slot, what: "get" | "put" | "look", ts: () => Step[]): Promise<Step[]> {
+  if (!importInApp()) return ts();
+  type Ans = { steps: Step[] };
+  const r = await readInRust<Ans | null>("magazine_check", { m, slot, what, env: atcEnv() }, () => null,
+    { usable: x => !!x && Array.isArray(x.steps) && x.steps.every(goodStep) });
+  if (cancelled || guard.tripped) throw new Cancel(); // inzwischen abgebrochen: nicht weiterfahren
+  return r ? r.steps : ts();
 }
 
 /** Z nach oben auf diese Maschinen-Höhe – nie nach unten */
@@ -671,13 +685,13 @@ async function atcSwap(want: Slot | null) {
   must(m.inSpindle === 0 || !!old, t("mag.why.spindle"));
   if (old) {
     setInSpindle(-1);
-    await atcRun(rustCheck(m, old, "put", putSteps(m, old)), needsSteps(m, old, "put"));
+    await atcRun(await plannedSteps(m, old, "put", () => putSteps(m, old)), needsSteps(m, old, "put"));
     setInSpindle(0);
     mark(old.n, "okPut");
   }
   if (want) {
     setInSpindle(-1);
-    await atcRun(rustCheck(m, want, "get", getSteps(m, want)), needsSteps(m, want, "get"));
+    await atcRun(await plannedSteps(m, want, "get", () => getSteps(m, want)), needsSteps(m, want, "get"));
     setInSpindle(want.n);
     mark(want.n, "okGet");
   }
@@ -711,7 +725,7 @@ export async function atcManual(what: AtcJob, n: number): Promise<boolean> {
     const gc = (await readStart()).gc;
     must(await step("M5"), "M5");
     must(await goSafe(), "safe");
-    if (what === "look") await atcRun(rustCheck(magazine(), slot!, "look", lookSteps(magazine(), slot!)), true);
+    if (what === "look") await atcRun(await plannedSteps(magazine(), slot!, "look", () => lookSteps(magazine(), slot!)), true);
     else if (what === "put") { await atcSwap(null); tc.ref = null; tc.driftRef = null; }
     else {
       const had = magazine().inSpindle > 0;
