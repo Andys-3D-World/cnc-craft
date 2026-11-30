@@ -647,7 +647,7 @@ function openOffsetDialog() {
     if (dist <= 0) return;
     if (sel.length) makeOffsets(sel, dist * MM_TO_PIXEL, dir, del);
     if (open.length) {
-      if (side === "both") makeOpenOffsets(open, dist * MM_TO_PIXEL, null, del, !!sel.length);
+      if (side === "both") void makeOpenOffsets(open, dist * MM_TO_PIXEL, null, del, !!sel.length);
       else pickOffsetSide(open, dist * MM_TO_PIXEL, del, !!sel.length);
     }
   };
@@ -655,10 +655,10 @@ function openOffsetDialog() {
 }
 
 /**
- * Versatz offener Linien (offsetOpen.ts). at = Punkt für die Seite (geklickt), null = beide Seiten.
- * keepSel: die eben erzeugten geschlossenen Versätze bleiben mit ausgewählt
+ * Versatz offener Linien: in der App rechnet Rust (offsetopen.rs, offset_open), sonst das Fenster (offsetOpen.ts).
+ * at = Punkt für die Seite (geklickt), null = beide Seiten. keepSel: die eben erzeugten geschlossenen Versätze bleiben mit ausgewählt
  */
-function makeOpenOffsets(open: any[], d: number, at: Pt | null, deleteOriginal: boolean, keepSel = false) {
+async function makeOpenOffsets(open: any[], d: number, at: Pt | null, deleteOriginal: boolean, keepSel = false) {
   const st = app();
   const gid = "offs-" + newId();
   const created: any[] = [];
@@ -667,9 +667,9 @@ function makeOpenOffsets(open: any[], d: number, at: Pt | null, deleteOriginal: 
     if (!pts || pts.length < 2) continue;
     const sides = at ? [sideOf(pts, at)] : [1, -1];
     for (const k of sides) {
-      const lines = offsetOpenPath(pts, d * k, 0.01 * MM_TO_PIXEL);
-      // the same in Rust (offsetopen.rs), in the background; what is created stays the TypeScript result
-      if (importInApp()) checkImport("offset_open", { pts, d: d * k, tol: 0.01 * MM_TO_PIXEL, at }, { lines, side: at ? k : null });
+      const tol = 0.01 * MM_TO_PIXEL;
+      const { lines } = await readInRust<{ lines: Pt[][] }>("offset_open", { pts: pts.map(q => ({ x: q.x, y: q.y })), d: d * k, tol, at: null },
+        () => ({ lines: offsetOpenPath(pts, d * k, tol) }));
       for (const line of lines) created.push(createPolyline(line, false, "on-line", { groupId: gid }));
     }
   }
@@ -690,7 +690,7 @@ function pickOffsetSide(open: any[], d: number, deleteOriginal: boolean, keepSel
   log(t("offset.pickSide"));
   pick.from = null;
   pick.move = p => { pick.lines = paths.flatMap(pts => offsetOpenPath(pts, d * sideOf(pts, p), 0.02 * MM_TO_PIXEL)); };
-  pick.hook = p => { clear(); makeOpenOffsets(open, d, p, deleteOriginal, keepSel); checkpoint(); };
+  pick.hook = async p => { clear(); await makeOpenOffsets(open, d, p, deleteOriginal, keepSel); checkpoint(); };
   pick.cancel = clear;
   redrawFn();
 }
