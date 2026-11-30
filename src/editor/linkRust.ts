@@ -67,6 +67,11 @@ export function relinkChecked(lists: any[][], oldParts: any[], made: any[], newI
 
 /** cleanLinks (Projektdatei) */
 export function cleanChecked(list: any[]): void {
+  // sofort in Rust (linkedcopies.rs als WebAssembly), an Ort und Stelle übernommen – nur mit einfachen Daten; sonst das Fenster
+  if (list.every(plainData)) {
+    const r = rustNow<unknown>("link_check", { job: { kind: "clean", list } });
+    if (r !== null && takeOver(list, r)) return;
+  }
   const snap = importInApp() ? JSON.stringify(list) : "";
   cleanLinks(list);
   if (snap && snap.length <= LIMIT) checkImport("link_check", { job: { kind: "clean", list: JSON.parse(snap) } }, copy(list));

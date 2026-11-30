@@ -126,8 +126,8 @@ test("Rust in WebAssembly: the pinned twin cases give the same answers", { skip:
 test("Rust in WebAssembly: linked copies taken over in place", { skip: !existsSync(file) && "public/wasm/cnc_core.wasm not built" }, async () => {
   const { gunzipSync } = await import("node:zlib");
   assert.ok(await loadRustNow(readFileSync(file)));
-  const { syncChecked, refreshChecked } = await import("../src/editor/linkRust.ts");
-  const { syncLinks, refreshLinks, shapeIndex } = await import("../src/linkedCopies.ts");
+  const { syncChecked, refreshChecked, cleanChecked } = await import("../src/editor/linkRust.ts");
+  const { syncLinks, refreshLinks, shapeIndex, cleanLinks } = await import("../src/linkedCopies.ts");
   const links = JSON.parse(gunzipSync(readFileSync(new URL("./fixtures/linkedcopies-cases.json.gz", import.meta.url))).toString());
   const cp = (v: unknown) => JSON.parse(JSON.stringify(v));
   let n = 0;
@@ -138,6 +138,16 @@ test("Rust in WebAssembly: linked copies taken over in place", { skip: !existsSy
     assert.deepEqual(cp(a), cp(b), "sync shapes " + n);
     assert.deepEqual(ra, rb, "sync result " + n);
     if (a.length === objs.length) assert.ok(a.every((s: unknown, i: number) => s === objs[i]), "same objects " + n);
+    n++;
+  }
+  // the pinned list (with null entries – the window cleans that one) and the same list with shapes only (Rust cleans it)
+  const shapesOnly = links.clean.job.list.filter((x: unknown) => x && typeof x === "object");
+  assert.ok(Array.isArray(rustNow("link_check", { job: { kind: "clean", list: shapesOnly } })), "Rust cleans a list of shapes");
+  for (const list of [links.clean.job.list, shapesOnly]) {
+    const a = cp(list), b = cp(list), objs = [...a];
+    cleanChecked(a); cleanLinks(b);
+    assert.deepEqual(cp(a), cp(b), "clean " + n);
+    if (a.length === objs.length) assert.ok(a.every((s: unknown, i: number) => s === objs[i]), "clean: same objects " + n);
     n++;
   }
   for (const c of links.refreshes) {
