@@ -25,7 +25,6 @@ import {
 import { COATINGS, COATING_LABEL } from "../toolCoating";
 import { openMaterialDb } from "./materialDbDialog";
 import { loadNow } from "../calcOpsRust";
-import { checkInputs } from "../editor/inputsRust";
 import { toolSideSvg, toolEndSvg, toolIconSvg, coneHeight } from "../toolGraphics";
 import { fmtDia, fmtFeed, isInch } from "../units";
 
@@ -277,7 +276,6 @@ function mountEditor(root: HTMLElement, p: string, tool: MillingTool | null, h: 
     if ((CONE_TYPES.includes(type) || type === "threadmill") && !(val("angle") >= 10 && val("angle") <= 170)) { q("angle").focus(); q("angle").classList.add("dlg-invalid"); return; }
     if (type === "taper" && !(val("angle") >= 1 && val("angle") <= 60)) { q("angle").focus(); q("angle").classList.add("dlg-invalid"); return; }
     if (type === "threadmill" && !(val("pitch") >= 0.2 && val("pitch") <= 10)) { q("pitch").focus(); q("pitch").classList.add("dlg-invalid"); return; }
-    checkInputs({ op: "dial", model: String(toolSettings.router ?? ""), own: String(toolSettings.dial ?? ""), rpm: g.rpm }, routerDial(g.rpm));
     const data: Partial<MillingTool> = { ...g, name };
     delete (data as any).id;
     h.onSave(data);
