@@ -12,7 +12,7 @@
  *
  * Befehle: englische Kurzformen wie in vielen CAD-Programmen (L, REC, C …), Groß-/Kleinschreibung egal.
  */
-import { typedAngle, typedLen } from "./typedValues.ts";
+import { cmdLineNow } from "./inputsOnly.ts";
 
 export interface XY { x: number; y: number }
 
@@ -49,70 +49,19 @@ const ALIASES: Record<string, CmdName> = {
 };
 
 /** Befehlswort -> Befehl (null = unbekannt). Ein vorangestellter Unterstrich ist erlaubt (_LINE) */
-export function parseCommand(word: string): CmdName | null {
-  const w = String(word ?? "").trim().toLowerCase().replace(/^_/, "");
-  // nur eigene Einträge: sonst fände „constructor“ oder „toString“ eine eingebaute JavaScript-Funktion
-  return Object.prototype.hasOwnProperty.call(ALIASES, w) ? ALIASES[w] : null;
-}
+export const parseCommand = (word: string): CmdName | null => cmdLineNow(word, null, null, false).command as CmdName | null;
 
 /** Bedingungen (Werkzeug „Bedingung“): Wort -> Art, null = kein Bedingungs-Wort */
 export type ConWord = "h" | "v" | "par" | "perp" | "eq" | "len" | "ang" | "coin" | "on" | "fix" | "tan" | "conc";
-export function parseConKind(word: string): ConWord | null {
-  const w = String(word ?? "").trim().toLowerCase().replace(/^_/, "");
-  const map: Record<string, ConWord> = {
-    hor: "h", horizontal: "h", ver: "v", vertical: "v", par: "par", parallel: "par", perp: "perp", perpendicular: "perp",
-    eq: "eq", equal: "eq", len: "len", length: "len", coin: "coin", coincident: "coin",
-    ang: "ang", angle: "ang", on: "on", fix: "fix", tan: "tan", tangent: "tan", conc: "conc", concentric: "conc"
-  };
-  return Object.prototype.hasOwnProperty.call(map, w) ? map[w] : null;
-}
+export const parseConKind = (word: string): ConWord | null => cmdLineNow(word, null, null, false).con as ConWord | null;
 
 /** Alle Kurzformen eines Befehls (für die Hilfe) */
 export function aliasesOf(cmd: CmdName): string[] {
   return Object.keys(ALIASES).filter(k => ALIASES[k] === cmd).map(k => k.toUpperCase());
 }
 
-/** Zwei Zahlen trennen: „;“ zuerst (dann darf das Komma Dezimalzeichen sein), sonst „,“, sonst Leerzeichen */
-function splitPair(s: string): [string, string] | null {
-  for (const sep of [";", ",", /\s+/] as (string | RegExp)[]) {
-    const parts = s.split(sep as any).map(p => p.trim()).filter(p => p !== "");
-    if (parts.length === 2) return [parts[0], parts[1]];
-    if (typeof sep === "string" && s.includes(sep)) return null; // Trennzeichen da, aber nicht genau zwei Teile
-  }
-  return null;
-}
-
 /**
  * Getippten Punkt lesen. Ergebnis in Millimetern, null = kein Punkt.
  * last: letzter Punkt (mm) für @ und reine Längen; mouseDir: Richtung zur Maus (Bogenmaß) für reine Längen
  */
-export function parsePoint(text: string, last: XY | null, mouseDir: number | null, inch: boolean): XY | null {
-  let s = String(text ?? "").trim();
-  if (!s) return null;
-  let rel = false;
-  if (s.startsWith("@")) { rel = true; s = s.slice(1).trim(); }
-  if (rel && !last) return null;
-  const base = rel ? last! : { x: 0, y: 0 };
-  if (rel && !s) return { ...last! }; // „@“ allein = letzter Punkt
-
-  const lt = s.indexOf("<");
-  if (lt >= 0) {
-    const len = typedLen(s.slice(0, lt), inch), ang = typedAngle(s.slice(lt + 1));
-    if (!Number.isFinite(len) || !Number.isFinite(ang)) return null;
-    const a = (ang * Math.PI) / 180;
-    return { x: base.x + len * Math.cos(a), y: base.y + len * Math.sin(a) };
-  }
-
-  const pair = splitPair(s);
-  if (pair) {
-    const x = typedLen(pair[0], inch), y = typedLen(pair[1], inch);
-    if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
-    return { x: base.x + x, y: base.y + y };
-  }
-
-  // eine einzelne Zahl: so weit in Richtung Maus (nur mit letztem Punkt)
-  if (rel || !last || mouseDir === null) return null;
-  const len = typedLen(s, inch);
-  if (!Number.isFinite(len)) return null;
-  return { x: last.x + len * Math.cos(mouseDir), y: last.y + len * Math.sin(mouseDir) };
-}
+export const parsePoint = (text: string, last: XY | null, mouseDir: number | null, inch: boolean): XY | null => cmdLineNow(text, last, mouseDir, inch).point;

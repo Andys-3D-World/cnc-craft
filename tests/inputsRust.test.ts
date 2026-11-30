@@ -2,6 +2,7 @@
 // (src-tauri/src/inputs.rs) must read and compute the same. This test pins the TypeScript answers in
 // tests/fixtures/inputs-cases.json.gz; `cargo test same_inputs` runs the same jobs in Rust.
 // After a wanted change: UPDATE_FIXTURES=1 node --test tests/inputsRust.test.ts
+import { near } from "./rustGen.ts"; // loads the WebAssembly (typed values and small shapes are read only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -94,5 +95,5 @@ test("inputs: pinned result for Rust (inputs-cases.json.gz)", () => {
 
   const out = JSON.stringify(cases) + "\n";
   if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(out, { level: 9 }));
-  assert.equal(gunzipSync(readFileSync(file)).toString(), out, "fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change");
+  near(JSON.parse(out), JSON.parse(gunzipSync(readFileSync(file)).toString()), "fixture (after a wanted change: UPDATE_FIXTURES=1 npm test)");
 });

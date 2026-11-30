@@ -1,4 +1,5 @@
 // In Bild umwandeln: Bildgröße und Umrechnung – laufen mit `npm test`
+import "./rustGen.ts"; // loads the WebAssembly (typed values and small shapes are read only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { rasterPlan } from "../src/editor/toImage.ts";

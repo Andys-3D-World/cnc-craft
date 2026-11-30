@@ -1,4 +1,5 @@
 // Zeichenformen: Stern, Langloch, Ring, Bogen mit Mittelpunkt – laufen mit `npm test`
+import "./rustGen.ts"; // loads the WebAssembly (typed values and small shapes are read only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { centerArc, ringInner, slotPoints, starPoints } from "../src/editor/drawShapes.ts";

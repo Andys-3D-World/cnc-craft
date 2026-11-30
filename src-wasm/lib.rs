@@ -117,6 +117,8 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
         "snap_parts" => snapgeom::parts(a)?,
         "snap_check" => snapgeom::run(&parse(a, "job")?),
         "inputs_check" => inputs::run(&parse(a, "job")?),
+        // verpackt ({ r }), damit eine gewollte null (z. B. kein Punkt gelesen) keine fehlende Antwort ist
+        "inputs_wrapped" => json!({ "r": inputs::run(&parse(a, "job")?) }),
         "edit_math_check" => editmath::run(&parse(a, "job")?),
         // verpackt ({ r }), damit eine gewollte null (z. B. „weniger als 3 Teile“) keine fehlende Antwort ist
         "edit_math_wrapped" => json!({ "r": editmath::run(&parse(a, "job")?) }),

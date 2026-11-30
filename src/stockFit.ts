@@ -2,27 +2,17 @@
  * PASST DER AUFTRAG INS ROHTEIL? (reine Rechnung, Tests in tests/stockFit.test.ts)
  * Nur Warnungen – am G-Code ändert sich nichts.
  */
+import { inputsOnly } from "./editor/inputsOnly.ts";
 export interface Box { x0: number; y0: number; x1: number; y1: number }
 export interface StockRect { x: number; y: number; w: number; h: number }
 
 /** Wie viele Umrisse ragen über das Rohteil hinaus */
-export function countOutside(boxes: Box[], s: StockRect, tol = 0.05): number {
-  return boxes.filter(b => b.x0 < s.x - tol || b.y0 < s.y - tol || b.x1 > s.x + s.w + tol || b.y1 > s.y + s.h + tol).length;
-}
+export const countOutside = (boxes: Box[], s: StockRect): number =>
+  inputsOnly<{ outside: number }>({ op: "stockFit", boxes: boxes.map(b => ({ ...b })), stock: { x: s.x, y: s.y, w: s.w, h: s.h }, gcode: "" }).outside;
 
 /**
  * Tiefste Z-Stelle eines Fräsprogramms (0 = nie unter der Oberseite). Zählt nicht: Antasten (G38), Maschinen-
  * Koordinaten (G53), Nullpunkt-Befehle (G10, G92) und relative Wege (G91).
  */
-export function deepestZ(gcode: string): number {
-  let min = 0, rel = false;
-  for (const raw of gcode.split("\n")) {
-    const l = raw.replace(/\([^)]*\)/g, " ").replace(/;.*$/, "").toUpperCase();
-    if (/G91(?![.\d])/.test(l)) rel = true;
-    if (/G90(?![.\d])/.test(l)) rel = false;
-    if (rel || /G(38|53|10|92|28|30)(?!\d)/.test(l)) continue;
-    const m = l.match(/Z\s*(-?\d*\.?\d+)/);
-    if (m) min = Math.min(min, parseFloat(m[1]));
-  }
-  return min;
-}
+export const deepestZ = (gcode: string): number =>
+  inputsOnly<{ deepest: number | null }>({ op: "stockFit", boxes: [], stock: { x: 0, y: 0, w: 0, h: 0 }, gcode }).deepest ?? 0;

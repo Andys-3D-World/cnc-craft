@@ -1,4 +1,5 @@
 // Getippte Maße beim Zeichnen – laufen mit `npm test`
+import "./rustGen.ts"; // loads the WebAssembly (typed values and small shapes are read only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { calc, fieldsFor, lockPoint, typedAngle, typedLen } from "../src/editor/typedValues.ts";

@@ -1,4 +1,5 @@
 // Passt der Auftrag ins Rohteil? – laufen mit `npm test`
+import "./rustGen.ts"; // loads the WebAssembly (typed values and small shapes are read only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { countOutside, deepestZ } from "../src/stockFit.ts";
