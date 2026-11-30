@@ -24,8 +24,8 @@ import { save, open } from "@tauri-apps/plugin-dialog";
 import { writeFile, readTextFile, readFile } from "@tauri-apps/plugin-fs";
 import { t } from "./i18n/i18n";
 import { exportToolLibrary, importToolLibrary, getTools, toolSettings } from "./toolLibrary";
-import { isFusionLibrary, fusionToTools, unzipJson } from "./fusionTools";
-import { checkFusionTools } from "./fusionToolsRust";
+import { isFusionLibrary, unzipJson } from "./fusionTools";
+import { fusionTools } from "./fusionToolsRust";
 import { exportLaserLibrary, importLaserLibrary, getLayers } from "./laserLayers";
 import { exportPlasmaLibrary, importPlasmaLibrary, getCuts } from "./plasmaCuts";
 import { exportLatheLibrary, importLatheLibrary, latheTools } from "./lathe/latheJob";
@@ -73,7 +73,7 @@ export function buildLibFile(kinds: LibKind[], appName = "CNC Craft"): LibFile {
  * Datei-Inhalt lesen. Nimmt auch eine nackte Liste (z. B. von Hand gebaut) und errät die Art
  * an den Feldern. Wirft Error("lib-invalid"), wenn nichts Brauchbares drin ist.
  */
-export function parseLibFile(text: string): LibFile {
+export async function parseLibFile(text: string): Promise<LibFile> {
   let data: any;
   try { data = JSON.parse(text.replace(/^﻿/, "")); } catch { throw new Error("lib-invalid"); }
   const f: LibFile = { format: LIB_FORMAT, version: 1 };
@@ -84,8 +84,7 @@ export function parseLibFile(text: string): LibFile {
     else if ("kappa" in first && "vcPct" in first) f.lathe = { tools: data };
     else if ("diameter" in first || "feedrate" in first) f.tools = { tools: data };
   } else if (isFusionLibrary(data)) {
-    const r = fusionToTools(data, toolSettings.material);
-    checkFusionTools(data, toolSettings.material); // Rust liest dieselbe Liste (nur Vergleich)
+    const r = await fusionTools(data, toolSettings.material); // in der App liest Rust die Liste (fusiontools.rs)
     f.app = "Fusion 360";
     f.tools = { tools: r.tools };
     f.fusionSkipped = r.skipped;
@@ -177,7 +176,7 @@ export async function importLibrary(kinds: LibKind[], log: (s: string) => void) 
     const path = String(typeof p === "object" && p !== null ? (p as any).path : p);
     // Fusion 360 „.tools“ = ZIP mit tools.json
     const text = /\.tools$/i.test(path) ? await unzipJson(await readFile(path)) : await readTextFile(path);
-    f = parseLibFile(text);
+    f = await parseLibFile(text);
     if (f.fusionSkipped) log(t("lib.io.fusionSkipped", { n: f.fusionSkipped }));
   } catch (e) {
     const m = e instanceof Error ? e.message : String(e);

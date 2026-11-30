@@ -17,7 +17,7 @@ import { layerForShape } from "../laserLayers";
 import { isLaser, isPlasma } from "../machineMode";
 import { Viewer3D } from "../view3d/viewer3d";
 import { buildSolid, shellMeshes, stlBinary, shellBounds, Shell, SolidKind, type SolidPart } from "../view3d/solid";
-import { checkSolid, partsForRust } from "../view3d/solidRust";
+import { solidInRust, partsForRust } from "../view3d/solidRust";
 
 type Kind = SolidKind | "skip";
 interface Group { key: string; name: string; color: string; kind: Kind; value: number; shapes: any[] }
@@ -152,9 +152,9 @@ export function openStlExport(log: (s: string) => void) {
     try {
       const p = await save({ title: t("stl.saveTitle"), defaultPath: "cnc-craft.stl", filters: [{ name: "STL", extensions: ["stl"] }] });
       if (!p) return;
-      // the same triangles in Rust (solid.rs), in the background; the file holds these
-      checkSolid({ op: "solid", parts: partsForRust(lastParts) }, shells);
-      const data = stlBinary(shells);
+      // in the app the triangles come from Rust (solid.rs, solid_check), without Rust from the window
+      const out = await solidInRust({ op: "solid", parts: partsForRust(lastParts) }, shells);
+      const data = stlBinary(out);
       await writeFile(String(p), data);
       log(t("stl.saved", { n: (data.length - 84) / 50, p: String(p) }));
       close();

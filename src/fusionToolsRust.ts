@@ -1,10 +1,10 @@
 /**
- * FUSION-360-WERKZEUGE GEGEN RUST PRÜFEN (src-tauri/src/fusiontools.rs)
+ * FUSION-360-WERKZEUGE IN RUST (src-tauri/src/fusiontools.rs)
  *
- * Beim Einlesen einer Fusion-Bibliothek liest Rust dieselbe Liste ein zweites Mal; das Fenster vergleicht. Übernommen
- * werden weiter die Werkzeuge des Fensters.
+ * Beim Einlesen einer Fusion-Bibliothek liest in der App Rust die Liste und seine Werkzeuge werden übernommen (fusionTools);
+ * ohne Rust liest das Fenster. fusionSummary nutzt der Zwillings-Test.
  */
-import { checkImport, importInApp } from "./importers/importRust.ts";
+import { importInApp, readInRust } from "./importers/importRust.ts";
 import { fusionToTools, isFusionLibrary } from "./fusionTools.ts";
 
 /** Antwort wie `fusiontools::run` */
@@ -13,7 +13,13 @@ export function fusionSummary(data: unknown, material: string) {
   return JSON.parse(JSON.stringify({ isLibrary: isFusionLibrary(data), tools: r.tools, skipped: r.skipped }));
 }
 
-export function checkFusionTools(data: unknown, material: string) {
-  if (!importInApp()) return;
-  try { checkImport("fusion_tools_check", { job: { data, material } }, fusionSummary(data, material)); } catch { /* nicht vergleichbar */ }
+/** Werkzeuge aus einer Fusion-Bibliothek: in der App liest Rust (fusiontools.rs), sonst das Fenster */
+export async function fusionTools(data: unknown, material: string): Promise<{ tools: any[]; skipped: number }> {
+  const ts = () => fusionToTools(data, material);
+  if (!importInApp()) return ts();
+  let job: unknown;
+  try { job = JSON.parse(JSON.stringify({ data, material })); } catch { return ts(); }
+  const r = await readInRust<{ tools: any[]; skipped: number } | null>("fusion_tools_check", { job }, () => null,
+    { usable: x => !!x && Array.isArray(x.tools) && Number.isFinite(x.skipped) });
+  return r ?? ts();
 }
