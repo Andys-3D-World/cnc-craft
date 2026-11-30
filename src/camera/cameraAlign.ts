@@ -13,9 +13,9 @@
  * Mathematik: cameraMath.ts, Entzerren: cameraWarp.ts
  */
 import { t } from "../i18n/i18n";
-import { homography, toNorm, fromNorm, goodQuad, markPositions, markGcode, applyH } from "./cameraMath";
+import { homography, toNorm, fromNorm, goodQuad, markPositions, markGcode } from "./cameraMath";
 import { Warper } from "./cameraWarp";
-import { checkCamera, homographySummary, marksSummary } from "./cameraRust";
+import { calcCamera, homographySummary } from "./cameraRust";
 import type { CamCalib, Frame } from "./camera";
 import { machine } from "../machine";
 import { getMachineMode } from "../machineMode";
@@ -321,10 +321,10 @@ export function openAlignWizard(o: AlignOptions) {
         };
         try { localStorage.setItem(KEY_MARK, JSON.stringify(mark)); } catch { /* egal */ }
         if (!window.confirm(t("camw.burnConfirm", { p: mark.power }))) return;
-        const code = markGcode(laserPts, mark.power, mark.speed, mark.size, laserSettings.sMax, laserSettings.dynamic);
-        // the same in Rust (cameramath.rs), in the background; what is burnt is this G-code
-        checkCamera({ op: "marks", bedW: o.bed.w, bedH: o.bed.h, points: laserPts, ...mark, sMax: laserSettings.sMax, dynamic: laserSettings.dynamic },
-          marksSummary(o.bed.w, o.bed.h, laserPts, mark.power, mark.speed, mark.size, laserSettings.sMax, laserSettings.dynamic));
+        // in the app Rust writes the G-code of the marks (cameramath.rs, camera_check "marks"), without Rust the window
+        const m0 = mark;
+        const code = (await calcCamera<{ gcode: string }>({ op: "marks", bedW: o.bed.w, bedH: o.bed.h, points: laserPts, ...m0, sMax: laserSettings.sMax, dynamic: laserSettings.dynamic },
+          () => ({ gcode: markGcode(laserPts, m0.power, m0.speed, m0.size, laserSettings.sMax, laserSettings.dynamic) }), x => typeof x?.gcode === "string")).gcode;
         if (!loadGcodeFromText(code, t("camw.jobName"), o.log)) return;
         await startStreaming(() => machine.connected, o.log);
         o.log(t("camw.burnStarted"));
@@ -343,27 +343,27 @@ export function openAlignWizard(o: AlignOptions) {
   };
 
   q("cw-back").onclick = () => { step = Math.max(1, step - 1); renderBody(); draw(); };
-  q("cw-next").onclick = () => {
+  q("cw-next").onclick = async () => {
     if (step === 1) { step = 2; renderBody(); draw(); return; }
     if (step === 2) {
       const ok = goodQuad(clicks as [number, number][]) && goodQuad(bedPts());
       if (!ok || !currentH()) { window.alert(t("camw.badPoints")); return; }
       step = 3; renderBody(); draw(); return;
     }
-    const H = currentH();
-    if (!H || !frame) return;
+    if (!currentH() || !frame) return;
+    const pts = bedPts(), dst = clicks as [number, number][], fr = frame;
+    // in the app Rust works out the mapping and the check points (cameramath.rs, "homography"), without Rust the window
+    const hs = await calcCamera<ReturnType<typeof homographySummary>>({ op: "homography", src: pts, dst }, () => homographySummary(pts, dst),
+      x => x?.H === null || (Array.isArray(x?.H) && x.H.every(Number.isFinite) && Array.isArray(x.back)));
+    if (!document.body.contains(ov)) return;
+    const H = hs.H as number[] | null;
+    if (!H || !hs.back) { window.alert(t("camw.badPoints")); return; }
     // Rückprobe: Sollpunkte über H müssen auf die Klicks fallen
-    const err = Math.max(...bedPts().map(([x, y], i) => {
-      const [a, b] = applyH(H, x, y);
-      const c = clicks[i]!;
-      return Math.hypot(a - c[0], b - c[1]);
-    }));
+    const err = Math.max(...(hs.back as [number, number][]).map(([a, b], i) => Math.hypot(a - dst[i][0], b - dst[i][1])));
     if (!(err < 1e-3)) { window.alert(t("camw.badPoints")); return; }
-    const pts = bedPts();
-    // the same in Rust (cameramath.rs), in the background; what is saved is this H
-    checkCamera({ op: "homography", src: pts, dst: clicks }, homographySummary(pts, clicks as [number, number][]));
+    const frame2 = fr;
     o.onSave({
-      k1, H, srcW: frame.w, srcH: frame.h, date: new Date().toISOString(),
+      k1, H, srcW: frame2.w, srcH: frame2.h, date: new Date().toISOString(),
       pts: clicks.map((c, i) => ({ nx: c![0], ny: c![1], x: pts[i][0], y: pts[i][1] }))
     });
     o.log(t("camw.saved"));

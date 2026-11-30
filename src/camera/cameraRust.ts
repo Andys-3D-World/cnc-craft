@@ -5,7 +5,7 @@
  * Rust im Hintergrund ein zweites Mal; das Fenster vergleicht. Gespeichert und gebrannt wird weiter das TypeScript-Ergebnis.
  * Die Zusammenfassungen hier nutzt auch der Test (tests/cameraRust.test.ts).
  */
-import { checkImport, importInApp } from "../importers/importRust.ts";
+import { checkImport, importInApp, readInRust } from "../importers/importRust.ts";
 import { applyH, goodQuad, homography, markGcode, markPositions, toNorm, fromNorm, distort, undistort } from "./cameraMath.ts";
 
 type P2 = [number, number];
@@ -27,4 +27,10 @@ export function lensSummary(pts: P2[], ar: number, k1: number) {
 /** Auftrag wie `cameramath::Job` in Rust; `want` = Zusammenfassung des TypeScript-Ergebnisses */
 export function checkCamera(job: Record<string, unknown> & { op: string }, want: unknown) {
   if (importInApp()) checkImport("camera_check", { job }, want);
+}
+
+/** Rechnen: in der App Rust (cameramath.rs, camera_check), sonst das Fenster (ts); usable prüft Rusts Antwort */
+export async function calcCamera<R>(job: Record<string, unknown> & { op: string }, ts: () => R, usable: (r: R) => boolean): Promise<R> {
+  if (!importInApp()) return ts();
+  return readInRust<R>("camera_check", { job: JSON.parse(JSON.stringify(job)) }, ts, { usable });
 }
