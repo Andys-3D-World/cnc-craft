@@ -37,9 +37,9 @@ import { toImageUV, splitImage } from "../raster/imageShape";
 import { selectedShapes, selectionBounds } from "./selection";
 import { setTool, onToolKey, live, updateCursor, pick } from "./tools";
 import { offsetOpenPath, sideOf } from "./offsetOpen";
-import { checkImport, importInApp } from "../importers/importRust";
+import { checkImport, importInApp, readInRust } from "../importers/importRust";
 import { opSummary, tileSummary, filletSummary, patternSummary } from "./shapeOpsRust";
-import { checkPathOp, joinOpenSummary, path as rustPath, pts as rustPts } from "./pathOpsRust";
+import { joinOpenSummary, path as rustPath, pts as rustPts } from "./pathOpsRust";
 import { checkEditMath, checkedPartGroups } from "./editMathRust";
 import { shapeInfo } from "./shapeRust";
 import { explodePath, joinOpen } from "./joinExplode";
@@ -529,14 +529,17 @@ function asPolyline(like: any, pts: Pt[], closed: boolean): any {
 }
 
 /** Verbinden (Join): offene Linien der Auswahl, deren Enden sich treffen, werden ein Linienzug */
-function joinLines() {
+async function joinLines() {
   const st = app();
   const sel = selectedShapes().filter(isOpenLine);
   if (sel.length < 2) { log(t("join.select")); return; }
   const items = sel.map(s => ({ ref: s, pts: shapeToPaths(s)[0]?.pts || [] }));
-  const chains = joinOpen(items, 0.05 * MM_TO_PIXEL);
-  // the same in Rust (pathops.rs), in the background; what is joined stays the TypeScript result
-  checkPathOp({ op: "joinOpen", items: items.map(i => rustPts(i.pts)), tol: 0.05 * MM_TO_PIXEL }, joinOpenSummary(sel, chains));
+  // in der App verbindet Rust (pathops.rs, op "joinOpen") und nennt die Linien mit ihrer Stelle in der Auswahl
+  const sum = await readInRust<ReturnType<typeof joinOpenSummary>>("path_op_check",
+    { job: { op: "joinOpen", items: items.map(i => rustPts(i.pts)), tol: 0.05 * MM_TO_PIXEL } },
+    () => joinOpenSummary(sel, joinOpen(items, 0.05 * MM_TO_PIXEL)),
+    { usable: r => Array.isArray(r) && r.every(c => c.from.every(i => sel[i])) });
+  const chains = sum.map(c => ({ pts: c.pts, closed: c.closed, from: c.from.map(i => sel[i]) }));
   const made: any[] = [];
   let shapes = [...st.shapes], joined = 0;
   for (const ch of chains) {
@@ -559,30 +562,36 @@ function joinLines() {
 }
 
 /** Auflösen (Explode): Linienzüge der Auswahl in einzelne Strecken; Gruppen werden aufgelöst */
-function explodeShapes() {
+async function explodeShapes() {
   const st = app();
   const sel = selectedShapes();
   if (!sel.length) { log(t("explode.select")); return; }
-  let shapes = [...st.shapes], pieces = 0, ungrouped = 0, skipped = 0;
+  let pieces = 0, ungrouped = 0, skipped = 0;
   const made: any[] = [];
-  const forRust: { pts: Pt[]; closed: boolean }[] = [], want: unknown[] = [];
+  const todo: { s: any; p: { pts: Pt[]; closed: boolean } }[] = [];
   for (const s of sel) {
     if (s.groupId) { delete s.groupId; ungrouped++; }
     if (s.type !== "polyline" && s.type !== "rect") continue;
     if (s.textData || (s.points?.length || 0) > 2000) { skipped++; continue; }
     const p = shapeToPaths(s)[0];
     if (!p || p.pts.length < 3) continue;
-    const segs = explodePath(p.pts, p.closed);
-    forRust.push(rustPath(p));
-    want.push(segs.map(s => rustPts(s)));
-    if (segs.length < 2) continue;
+    todo.push({ s, p });
+  }
+  // in der App zerlegt Rust (pathops.rs, op "explode"), sonst joinExplode.ts – je Form die Strecken
+  const segsList = todo.length ? await readInRust<Pt[][][]>("path_op_check", { job: { op: "explode", list: todo.map(x => rustPath(x.p)) } },
+    () => todo.map(x => explodePath(x.p.pts, x.p.closed).map(sg => rustPts(sg))),
+    { usable: r => Array.isArray(r) && r.length === todo.length }) : [];
+  let shapes = [...st.shapes];
+  todo.forEach(({ s }, k) => {
+    const segs = segsList[k];
+    if (segs.length < 2) return;
     const parts = segs.map(([a, b]) => asPolyline(s, [a, b], false));
     const at = shapes.indexOf(s);
+    if (at < 0) return; // inzwischen gelöscht
     shapes.splice(at, 1, ...parts);
     made.push(...parts);
     pieces += parts.length;
-  }
-  if (forRust.length) checkPathOp({ op: "explode", list: forRust }, want);
+  });
   if (!pieces && !ungrouped) { log(t(skipped ? "explode.tooMany" : "explode.none")); return; }
   st.shapes = shapes;
   if (made.length) st.selectedShapeIds = made.map(s => s.id);

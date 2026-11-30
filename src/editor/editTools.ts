@@ -828,22 +828,44 @@ export function openDedupeDialog() {
   let start = 0.01;
   try { start = Number(localStorage.getItem(DEDUPE_KEY)) || start; } catch { /* egal */ }
   const items = list.map((s: any) => ({ ref: s, path: normalizePath(shapeToPaths(s)[0]) }));
-  const calc = (p: ToolPanel) => findDuplicates(items, Math.max(0.001, p.num("#dd-tol", start)) * MM_TO_PIXEL);
+  const tolOf = (p: ToolPanel) => Math.max(0.001, p.num("#dd-tol", start)) * MM_TO_PIXEL;
+  // in der App sucht Rust (pathops.rs, op "dedupe"); es antwortet mit Stellen in der Liste, hier wieder Formen daraus
+  type Sum = ReturnType<typeof dedupeSummary>;
+  const rustPaths = items.map(i => rustPath(i.path));
+  const fromSum = (m: Sum) => ({
+    removeWhole: m.removeWhole.map(i => items[i].ref),
+    trims: m.trims.map(x => ({ ref: items[x.ref].ref, keep: x.keep, path: items[x.ref].path })),
+    removed: m.removed
+  });
+  let tp: ToolPanel | null = null, panelClosed = false, applying = false;
+  const showRes = (m: Sum) => {
+    const p = tp;
+    if (!p || panelClosed) return;
+    const r = fromSum(m);
+    livePreview.ghost = r.removed;
+    const pieces = r.trims.length;
+    p.info(r.removeWhole.length || pieces ? t("dedupe.info", { n: r.removeWhole.length, m: pieces }) : t("dedupe.none"));
+    redrawFn();
+  };
+  const calc = dialogCalc<number, Sum>("path_op_check", tol => ({ job: { op: "dedupe", paths: rustPaths, tol } }),
+    tol => dedupeSummary(items, findDuplicates(items, tol)), showRes,
+    { usable: m => Array.isArray(m.removeWhole) && m.removeWhole.every(i => items[i]) && m.trims.every(x => items[x.ref]) });
   openToolPanel({
     id: "dedupe-panel", ico: "dedupe", title: t("dedupe.title"), ok: "✔ " + t("dedupe.run"), redraw: redrawFn,
     body: `
       <div style="font-size:0.8rem;color:var(--text-muted);">${sel.length ? t("dedupe.scopeSel", { n: list.length }) : t("dedupe.scopeAll", { n: list.length })}</div>
       <label style="${rowCss}">${t("dedupe.tol")}<input id="dd-tol" type="number" value="${start}" min="0.001" step="0.01" style="width:90px;"></label>
       <div style="font-size:0.78rem;color:var(--text-muted);">${t("dedupe.hint")}</div>`,
-    onChange: p => {
-      const r = calc(p);
-      livePreview.ghost = r.removed;
-      const pieces = r.trims.length;
-      p.info(r.removeWhole.length || pieces ? t("dedupe.info", { n: r.removeWhole.length, m: pieces }) : t("dedupe.none"));
-    },
-    onOk: p => {
-      const r = calc(p);
-      checkPathOp({ op: "dedupe", paths: items.map(i => rustPath(i.path)), tol: Math.max(0.001, p.num("#dd-tol", start)) * MM_TO_PIXEL }, dedupeSummary(items, r));
+    onChange: p => { tp = p; calc.request(tolOf(p)); },
+    onClose: () => { panelClosed = true; calc.close(); },
+    onOk: async p => {
+      if (applying) return false;
+      calc.request(tolOf(p));
+      applying = true;
+      const got = await calc.settle().finally(() => { applying = false; });
+      if (panelClosed) return;
+      if (!got) return false;
+      const r = fromSum(got.r);
       if (!r.removeWhole.length && !r.trims.length) { log(t("dedupe.none")); return; }
       try { localStorage.setItem(DEDUPE_KEY, String(Math.max(0.001, p.num("#dd-tol", start)))); } catch { /* egal */ }
       const st = app();

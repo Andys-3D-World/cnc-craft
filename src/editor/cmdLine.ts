@@ -16,7 +16,8 @@ import { t } from "../i18n/i18n";
 import { isInch, fmtLenU } from "../units";
 import { MM_TO_PIXEL, Pt, convertToPolyline, createCircle, makeRectPoints, rotateShape, scaleShape, shapeBounds, translateShape, updatePolylineBounds } from "../shapeTransform";
 import { inBox, refFactor, stretchPoints, type Box } from "./joinExplode";
-import { checkPathOp, pts as rustPts } from "./pathOpsRust";
+import { pts as rustPts } from "./pathOpsRust";
+import { readInRust } from "../importers/importRust";
 import { syncPoints } from "./bezier";
 import { app, options, saveOptions, ToolName } from "./editorState";
 import { addShapes, cancelCurrent, currentTool, drawingBase, finishLine, live, pick, placePoint, setTool } from "./tools";
@@ -411,7 +412,7 @@ function modePoint(p: Pt) {
       }
       if (!m.c2) { m.c2 = p; pick.move = null; return; }
       if (!m.base) { m.base = p; pick.from = p; return; }
-      doStretch({ x0: m.c1.x, y0: m.c1.y, x1: m.c2.x, y1: m.c2.y }, p.x - m.base.x, p.y - m.base.y);
+      void doStretch({ x0: m.c1.x, y0: m.c1.y, x1: m.c2.x, y1: m.c2.y }, p.x - m.base.x, p.y - m.base.y);
       return;
     }
     case "scale": {
@@ -461,9 +462,9 @@ function doScale(c: Pt, f: number) {
 }
 
 /** Strecken: alle Punkte im Rechteck wandern um (dx, dy); Kreise, Texte, Bilder nur ganz, wenn ihre Mitte drin liegt */
-function doStretch(box: Box, dx: number, dy: number) {
+async function doStretch(box: Box, dx: number, dy: number) {
   let n = 0;
-  const forRust: Pt[][] = [], want: (Pt[] | null)[] = [];
+  const polys: any[] = [];
   for (const s of app().shapes as any[]) {
     if (s.type === "rect") { const c = makeRectPoints(s.x, s.y, s.x + s.w, s.y + s.h); if (c.some(p => inBox(p, box))) convertToPolyline(s); else continue; }
     if (s.type === "polyline" && s.bez?.length) {
@@ -473,13 +474,7 @@ function doStretch(box: Box, dx: number, dy: number) {
       if (hit) { syncPoints(s); delete s.tabPts; n++; }
       continue;
     }
-    if (s.type === "polyline") {
-      forRust.push(rustPts(s.points));
-      const r = stretchPoints(s.points, box, dx, dy);
-      want.push(r ? rustPts(r) : null);
-      if (r) { s.points = r; delete s.tabPts; updatePolylineBounds(s); n++; }
-      continue;
-    }
+    if (s.type === "polyline") { polys.push(s); continue; } // die Punkte rechnet unten Rust (oder stretchPoints)
     if (s.type === "line" || s.type === "arc") {
       const a = { x: s.x, y: s.y }, b = { x: s.x + s.w, y: s.y + s.h }, inA = inBox(a, box), inB = inBox(b, box);
       const inM = s.type === "arc" && inBox({ x: s.midX, y: s.midY }, box);
@@ -493,8 +488,14 @@ function doStretch(box: Box, dx: number, dy: number) {
     const b = shapeBounds(s);
     if (b && inBox({ x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2 }, box)) { translateShape(s, dx, dy); n++; }
   }
-  // the same in Rust (pathops.rs), in the background; the drawing keeps the TypeScript result
-  if (forRust.length) checkPathOp({ op: "stretch", list: forRust, box, dx, dy }, want);
+  // Linienzüge: in der App rechnet Rust die neuen Punkte (pathops.rs, op "stretch"; null = nichts im Rechteck)
+  if (polys.length) {
+    const list = polys.map(s => rustPts(s.points));
+    const res = await readInRust<(Pt[] | null)[]>("path_op_check", { job: { op: "stretch", list, box, dx, dy } },
+      () => polys.map(s => { const r = stretchPoints(s.points, box, dx, dy); return r ? rustPts(r) : null; }),
+      { usable: r => Array.isArray(r) && r.length === polys.length && r.every(q => q === null || q.every(c => Number.isFinite(c.x) && Number.isFinite(c.y))) });
+    polys.forEach((s, k) => { const r = res[k]; if (r) { s.points = r; delete s.tabPts; updatePolylineBounds(s); n++; } });
+  }
   app().shapes = [...app().shapes];
   say(t("cl.stretched", { n }));
   endCommand();
