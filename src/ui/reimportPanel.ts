@@ -19,9 +19,9 @@ import { isLinked } from "../linkedCopies";
 import { fmtLenShort, fmtLenU, unitName } from "../units";
 import { candidates, cleanImp, countKinds, planReimport, type Item, type Plan } from "../reimportMatch";
 import { defaultChoices, placedShape, type Choices } from "../reimportApply";
-import { applyChecked } from "../reimportApplyRust";
+import { applyInRust } from "../reimportApplyRust";
 import { reimportWithDialog, REIMPORT_EXTENSIONS } from "../importers/importManager";
-import { checkImport, importInApp } from "../importers/importRust";
+import { importInApp, readInRust } from "../importers/importRust";
 import { openToolPanel, type ToolPanel } from "./toolPanel";
 import { icon } from "./icons";
 
@@ -123,16 +123,32 @@ function place(cluster: number, nu: number): any {
   return s;
 }
 
-function compute(keep: boolean) {
+/** Plan: in der App von Rust (reimport.rs, reimport_check), nicht bei sehr großen Zeichnungen; sonst vom Fenster */
+async function makePlan(lists: SheetList[], file: any[], opt: { source: string; unit: "before" | "file"; tol?: number }): Promise<Plan> {
+  const ts = () => planReimport(lists, file, opt);
+  if (!importInApp()) return ts();
+  let job: string;
+  try { job = JSON.stringify({ kind: "plan", lists: lists.map(l => ({ shapes: l.shapes })), file, ...opt }); } catch { return ts(); }
+  if (job.length > 4_000_000) return ts();
+  return readInRust<Plan>("reimport_check", { job: JSON.parse(job) }, ts,
+    { usable: p => Array.isArray(p?.items) && Array.isArray(p.clusters) && Array.isArray(p.fresh) && Array.isArray(p.openNew) && Number.isFinite(p.unitFactor) && Number.isFinite(p.grow) });
+}
+
+let planRun = 0, planning = 0;
+/** neu planen; false = inzwischen ein neuerer Plan unterwegs oder das Fenster zu */
+async function compute(keep: boolean): Promise<boolean> {
+  const my = ++planRun;
+  const lists = sheetLists();
+  const opt = { source: inp!.source, unit, ...(inp!.mesh ? { tol: MESH_TOL } : {}) };
+  planning++;
+  let fresh: Plan;
+  try { fresh = await makePlan(lists, inp!.shapes, opt); } finally { planning--; }
+  if (my !== planRun || !inp) return false;
   const oldPlan = plan, oldCh = ch, oldSheets = sheets;
   const clusterKey = (p: Plan, l: SheetList[], i: number) => { const c = p.clusters[i], x = c && l[c.list]; return x ? [x.bed, x.side, ...c.ids].join("|") : ""; };
-  sheets = sheetLists();
+  sheets = lists;
   sig = signature(sheets);
-  const opt = { source: inp!.source, unit, ...(inp!.mesh ? { tol: MESH_TOL } : {}) };
-  // Rust macht denselben Plan (reimport.rs) – nur Vergleich, nicht bei sehr großen Zeichnungen
-  const job = importInApp() ? JSON.stringify({ kind: "plan", lists: sheets.map(l => ({ shapes: l.shapes })), file: inp!.shapes, ...opt }) : "";
-  plan = planReimport(sheets, inp!.shapes, opt);
-  if (job && job.length <= 4_000_000) checkImport("reimport_check", { job: JSON.parse(job) }, JSON.parse(JSON.stringify(plan)));
+  plan = fresh;
   ch = defaultChoices(plan);
   if (keep && oldPlan && oldCh) {
     // what the user chose stays as far as it still exists
@@ -151,18 +167,19 @@ function compute(keep: boolean) {
   candNo = new Map();
   for (const i of plan.items) if (i.kind === "unclear") for (const c of i.cands ?? []) { const k = i.cluster + "|" + c; if (!candNo.has(k)) candNo.set(k, candNo.size + 1); }
   hot = -1;
+  return true;
 }
 
 /** Was the drawing changed since the plan was made? Then make it again */
-function refreshIfStale(): boolean {
-  if (!inp || !panel) return false;
+async function refreshIfStale(): Promise<boolean> {
+  if (!inp || !panel || planning) return false;
   if (signature(sheetLists()) === sig) return false;
-  compute(true);
+  if (!(await compute(true)) || !panel) return false;
   if (!plan!.items.some(i => i.oldId)) { panel.close(); return true; }
   render();
   return true;
 }
-const later = () => { if (panel) setTimeout(() => { if (refreshIfStale()) inp?.redraw(); }, 0); };
+const later = () => { if (panel) setTimeout(async () => { if (await refreshIfStale()) inp?.redraw(); }, 0); };
 
 const oldOf = (i: Item) => sheets[i.list]?.shapes.find(s => s.id === i.oldId);
 
@@ -196,12 +213,13 @@ function placeName(l: SheetList): string {
   return bedName(l.bed) + (l.side ? " · " + t(l.side === "front" ? "two.front" : "two.back") : "");
 }
 
-export function openReimportPanel(o: ReimportInput) {
+export async function openReimportPanel(o: ReimportInput) {
   panel?.close();
   inp = o;
   unit = "before";
   ch = null;
-  compute(false);
+  plan = null;
+  if (!(await compute(false)) || inp !== o) return;
   if (!plan!.items.some(i => i.oldId)) { o.log(t("reimp.none")); inp = null; return; }
   const p = openToolPanel({
     id: "reimport-panel", ico: "reimport", title: t("reimp.title"), ok: "✔ " + t("reimp.apply"), redraw: o.redraw,
@@ -216,7 +234,7 @@ export function openReimportPanel(o: ReimportInput) {
   panel = p;
   ["mouseup", "keyup", "click"].forEach(e => window.addEventListener(e, later, true));
   const body = p.$<HTMLElement>("#ri-body");
-  body.addEventListener("change", e => {
+  body.addEventListener("change", async e => {
     const el = e.target as HTMLInputElement;
     if (!ch || !plan) return;
     const d = el.dataset;
@@ -229,18 +247,18 @@ export function openReimportPanel(o: ReimportInput) {
     if (d.item !== undefined) {
       const id = Number(d.item);
       if (el.value === "") ch.unclear.delete(id); else ch.unclear.set(id, el.value === "gone" ? "gone" : Number(el.value));
-      show(plan.items.find(i => i.id === id));
+      await show(plan.items.find(i => i.id === id));
     }
-    if (d.unit !== undefined) { unit = el.value === "file" ? "file" : "before"; compute(true); }
+    if (d.unit !== undefined) { unit = el.value === "file" ? "file" : "before"; if (!(await compute(true))) return; }
     render();
     inp?.redraw();
   });
-  body.addEventListener("click", e => {
+  body.addEventListener("click", async e => {
     const el = (e.target as HTMLElement).closest<HTMLElement>("[data-show],[data-cshow],[data-new]");
     if (!el || !plan) return;
     if (el.dataset.new !== undefined) { const f = inp?.asNew; panel?.close(); f?.(); return; }
-    if (el.dataset.show !== undefined) show(plan.items.find(i => i.id === Number(el.dataset.show)));
-    if (el.dataset.cshow !== undefined) showCluster(Number(el.dataset.cshow));
+    if (el.dataset.show !== undefined) await show(plan.items.find(i => i.id === Number(el.dataset.show)));
+    if (el.dataset.cshow !== undefined) await showCluster(Number(el.dataset.cshow));
     inp?.redraw();
   });
   render();
@@ -255,7 +273,7 @@ function goTo(l: SheetList) {
 }
 
 /** Show an entry: its bed, its shape selected */
-function show(i?: Item) {
+async function show(i?: Item) {
   if (!i) return;
   const bed = sheets[i.list].bed, side = sheets[i.list].side;
   const before = sheets;
@@ -263,7 +281,7 @@ function show(i?: Item) {
   // the order of the lists may differ after a switch (shown side first): plan again when it does
   if (before.some((l, k) => l.bed !== sheets[k]?.bed || l.side !== sheets[k]?.side)) {
     const id = i.oldId, nu = i.nu;
-    compute(true);
+    if (!(await compute(true))) return;
     render();
     i = plan!.items.find(x => (id ? x.oldId === id : x.nu === nu && sheets[x.list].bed === bed && sheets[x.list].side === side));
     if (!i) return;
@@ -273,12 +291,12 @@ function show(i?: Item) {
   updateDimensionInputs(null);
 }
 
-function showCluster(c: number) {
+async function showCluster(c: number) {
   const cl = plan!.clusters[c];
   if (!cl) return;
   const ids = cl.ids;
   goTo(sheets[cl.list]);
-  compute(true);
+  if (!(await compute(true))) return;
   render();
   app().selectedShapeIds = app().shapes.filter((s: any) => ids.includes(s.id)).map((s: any) => s.id);
   updateDimensionInputs(null);
@@ -380,13 +398,18 @@ function todo(): number {
 }
 
 /** Button: carry out (false = window stays open) */
-function apply(): boolean {
+async function apply(): Promise<boolean> {
   if (!inp || !plan || !ch || !panel) return true;
-  if (refreshIfStale()) { panel?.info(t("reimp.stale"), true); return false; }
-  const { log, source } = inp;
-  if (plan.different && !window.confirm(t("reimp.differentConfirm"))) return false;
+  if (planning) return false; // ein neuer Plan ist unterwegs
+  if (await refreshIfStale()) { panel?.info(t("reimp.stale"), true); return false; }
+  const i0 = inp, p0 = plan, c0 = ch;
+  if (!i0 || !p0 || !c0 || !panel) return true;
+  const { log, source } = i0;
+  if (p0.different && !window.confirm(t("reimp.differentConfirm"))) return false;
   const lists = sheets.map(l => l.shapes);
-  const r = applyChecked(lists, plan, ch, source); // Rust führt denselben Plan aus (nur Vergleich)
+  const r = await applyInRust(lists, p0, c0, source); // in der App führt Rust den Plan aus
+  if (!panel || inp !== i0 || plan !== p0) return false; // inzwischen zu oder neu geplant
+  if (signature(sheetLists()) !== sig) { panel.info(t("reimp.stale"), true); return false; } // inzwischen geändert
   if (!r.changed.some(Boolean)) { log(t("reimp.doneNone")); return true; }
   const any = r.done.changed + r.done.added + r.done.removed > 0; // otherwise only the origin records are written
   const split = sheets.filter((l, k) => r.changed[k] && any && !!bedSplit(l.bed) && pieceBeds(bedSplit(l.bed)!.id).length > 0).map(l => bedName(l.bed));

@@ -9,7 +9,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { planReimport } from "../src/reimportMatch.ts";
 import { defaultChoices, type Choices } from "../src/reimportApply.ts";
-import { applyWithIds, choicesForRust } from "../src/reimportApplyRust.ts";
+import { applyWithIds, choicesForRust, idPool, applyUsable, plainData } from "../src/reimportApplyRust.ts";
 import { linkClones, refreshLinks, shapeIndex } from "../src/linkedCopies.ts";
 import { translateShape } from "../src/shapeTransform.ts";
 
@@ -25,6 +25,9 @@ test("re-import apply: pinned result for Rust (reimportapply-cases.json.gz)", ()
     const before = JSON.stringify(lists);
     const { r, ids } = applyWithIds(copy(lists), plan, ch, source, () => "n" + n++);
     assert.equal(JSON.stringify(lists), before, "applyPlan must not change its input");
+    // in the app Rust gets a pool of fresh ids: it must always be big enough, and the answer must be taken
+    assert.ok(ids.length <= idPool(lists, plan, () => "p").length, name + ": id pool too small");
+    assert.ok(applyUsable(copy(r), lists), name + ": answer usable");
     cases.push({ name, job: { lists: copy(lists), plan: copy(plan), choices: choicesForRust(ch), source, ids }, want: copy(r) });
   };
   plans.forEach(({ job }, k) => {
@@ -148,4 +151,14 @@ test("re-import apply: pinned result for Rust (reimportapply-cases.json.gz)", ()
   const out = JSON.stringify(cases) + "\n";
   if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(out, { level: 9 }));
   assert.equal(gunzipSync(readFileSync(file)).toString(), out, "fixture differs – run UPDATE_FIXTURES=1 node --test tests/reimportApplyRust.test.ts after a wanted change");
+});
+
+test("re-import apply: Rust's answer is refused when the id pool ran out or the data is not plain", () => {
+  const r = { lists: [[{ id: "a" }], [{ id: "?" }]], changed: [false, true], touched: ["?"], done: { changed: 0, added: 1, removed: 0, copies: 0 } };
+  assert.equal(applyUsable(r, [[], []]), false);
+  assert.equal(applyUsable({ ...r, lists: [[{ id: "a" }], [{ id: "b" }]], touched: ["b"] }, [[], []]), true);
+  assert.equal(applyUsable({ ...r, lists: [[{ id: "a" }]], touched: ["b"] }, [[], []]), false);
+  assert.ok(plainData({ a: [1, "x", null, { b: true }], c: undefined }));
+  assert.ok(!plainData({ a: new Float32Array(2) }));
+  assert.ok(!plainData({ a: NaN }));
 });
