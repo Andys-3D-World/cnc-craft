@@ -4,7 +4,9 @@
  * Laser und Plasma planen jede Form im Fenster: Richtung, Startpunkt (von Hand oder schärfste Ecke), Anfahrbahn,
  * Haltestege, Überlauf, Ausfahrbahn. Beim Erzeugen des G-Codes merkt sich das Fenster hier, womit es geplant hat und
  * was herauskam, und lässt Rust danach im Hintergrund dasselbe rechnen (importRust.ts vergleicht, Abweichungen nur in
- * der Konsole). Verwendet wird weiter, was das Fenster geplant hat. Vorschau im Browser und Tests: nichts wird gemerkt.
+ * der Konsole). Vorschau im Browser und Tests: nichts wird gemerkt.
+ * Mit Rust im Fenster (WebAssembly) plant Rust jede Form/Ebene schon beim Planen mit (plasmaCam.ts planShape, laserCam.ts);
+ * sein Plan gilt, wenn er genau dem des Fensters gleicht – so bleibt der G-Code derselbe.
  */
 import { MM_TO_PIXEL, shapeToPaths, type Pt } from "./shapeTransform";
 import { cutDirOf, cutStartOf } from "./cutSetting";

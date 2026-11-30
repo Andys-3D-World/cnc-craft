@@ -36,6 +36,7 @@ import { optimizeCutOrder, travelLength, CutItem } from "./cutOrder";
 import { applyCut, cutDirOf, cutStartMm, cutStartOf, orientClosed, rotateLoopTo } from "./cutSetting";
 import { boxOf, nearestOrder, resolveOp } from "./plasmaSpot";
 import { finishPlanRecord, notePlasmaPlan, plain, planRecording, shapeCutData, startPlanRecord } from "./planRust";
+import { sureNow } from "./wasm/rustNow";
 import { spreadOrder } from "./heatSpread";
 
 const Z_FEED = 600;  // mm/min für Z-Bewegungen unter Last
@@ -87,7 +88,10 @@ export function planShape(shape: any, cut: PlasmaCut): ShapePlan {
   let c = cache.get(shape);
   if (!c || c.sig !== sig) {
     const { plan, input } = computePlan(shape, cut);
-    c = { sig, plan, input };
+    // Rust (cutplan.rs, im Fenster als WebAssembly) plant dieselbe Form; sein Plan gilt nur, wenn er genau dem des
+    // Fensters gleicht – so bleibt der G-Code derselbe. Ohne WebAssembly gilt der Plan des Fensters
+    const used = sureNow<ShapePlan>("plan_check", { job: { plasma: [input], laser: [] } }, () => plan, "plasmaPlan", r => r.plasma[0]);
+    c = { sig, plan: used, input };
     cache.set(shape, c);
   }
   // beim Erzeugen des G-Codes: für den Vergleich mit Rust merken (planRust.ts)

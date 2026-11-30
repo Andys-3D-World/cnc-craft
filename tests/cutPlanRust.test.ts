@@ -68,21 +68,25 @@ setPlanSink(r => {
 });
 let current = "";
 
+// every run with its own copy of the drawing, to make the same G-code again with Rust (WebAssembly) planning
+const runs: { kind: "plasma" | "laser"; name: string; shapes: any[]; a: any; b: any; out: unknown }[] = [];
 const plasma = (name: string, shapes: any[], cut: Record<string, number> = {}, settings: Record<string, number> = {}) => {
   current = name;
+  const copy = structuredClone(shapes);
   PC.initPlasmaCuts();
   PC.updateCut("P1", { kerf: 1.5, leadIn: 3, leadOut: 0, ...cut } as any);
   PC.setPlasmaSettings({ overcut: 0, smallHole: 0, avoidCut: false, ...settings } as any, false);
   for (const s of shapes) s.plasmaCutId = "P1";
-  PCam.generatePlasmaGcode(shapes);
+  runs.push({ kind: "plasma", name, shapes: copy, a: cut, b: settings, out: PCam.generatePlasmaGcode(shapes) });
 };
 const laser = (name: string, shapes: any[], layer: Record<string, unknown> = {}) => {
   current = name;
+  const copy = structuredClone(shapes);
   LL.initLaserLayers();
   const id = "L1"; // the cut layer (line)
   LL.updateLayer(id, { leadIn: 0, ...layer } as any);
   for (const s of shapes) s.laserLayerId = id;
-  LC.generateLaserGcode(shapes);
+  runs.push({ kind: "laser", name, shapes: copy, a: layer, b: null, out: LC.generateLaserGcode(shapes) });
 };
 
 // ---- plasma ----
@@ -143,4 +147,37 @@ test("per-shape planning: pinned result for Rust (cutplan-cases.json.gz)", () =>
   const text = JSON.stringify({ job, want, names }) + "\n";
   if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(text, { level: 9 }));
   assert.equal(gunzipSync(readFileSync(file)).toString(), text, "fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change");
+});
+
+// With the Rust core in the window (WebAssembly) the plans come from Rust when they are exactly the window's
+// (plasmaCam.ts planShape, laserCam.ts): the G-code must stay the same, character for character.
+const wasm = new URL("../public/wasm/cnc_core.wasm", import.meta.url);
+test("Rust plans in the window: the very same G-code", { skip: !existsSync(wasm) && "public/wasm/cnc_core.wasm not built" }, async () => {
+  const { loadRustNow, rustNowReady } = await import("../src/wasm/rustNow.ts");
+  setPlanSink(null);
+  assert.ok(await loadRustNow(readFileSync(wasm)) && rustNowReady());
+  const warn = console.warn, warned: unknown[] = [];
+  console.warn = (...a: unknown[]) => { warned.push(a); };
+  try {
+    for (const r of runs) {
+      const shapes = structuredClone(r.shapes);
+      let out;
+      if (r.kind === "plasma") {
+        PC.initPlasmaCuts();
+        PC.updateCut("P1", { kerf: 1.5, leadIn: 3, leadOut: 0, ...r.a } as any);
+        PC.setPlasmaSettings({ overcut: 0, smallHole: 0, avoidCut: false, ...r.b } as any, false);
+        for (const s of shapes) s.plasmaCutId = "P1";
+        out = PCam.generatePlasmaGcode(shapes);
+      } else {
+        LL.initLaserLayers();
+        LL.updateLayer("L1", { leadIn: 0, ...r.a } as any);
+        for (const s of shapes) s.laserLayerId = "L1";
+        out = LC.generateLaserGcode(shapes);
+      }
+      assert.deepEqual(out, r.out, r.name);
+    }
+  } finally { console.warn = warn; }
+  // no "refused", no "differs": every plan came from Rust and was the window's
+  assert.deepEqual(warned.map(a => String((a as unknown[])[0])), [], "Rust refused or planned something else");
+  assert.ok(runs.length >= 40, "runs " + runs.length);
 });

@@ -26,6 +26,7 @@ import { bedSizeMm } from "./editor/editorState";
 import { optimizeCutOrder, travelLength, orientPts, CutItem } from "./cutOrder";
 import { applyCutClosed, applyCutOpen, cutDirOf, cutStartOf } from "./cutSetting";
 import { finishPlanRecord, noteLaserLayer, plain, planRecording, shapeCutData, startPlanRecord } from "./planRust";
+import { rustNowReady, sureNow } from "./wasm/rustNow";
 import {
   getLayers, effectiveLayer, laserSettings, layerHasFill, layerHasLine, LaserLayer
 } from "./laserLayers";
@@ -124,13 +125,13 @@ function laserGcode(shapes: any[]): { gcode: string | null; warnings: string[] }
     const closedShape = new Map<Pt[], any>(); // zu welcher Form gehört die Kontur (für Haltestege)
     const open: Pt[][] = [];
     const fixedOpen = new Set<Pt[]>(); // offene Linien mit Richtung von Hand: die Optimierung dreht sie nicht um (cutSetting.ts)
-    // für den Vergleich mit Rust (planRust.ts): die rohen Pfade mit dem, was an ihrer Form gesetzt ist
-    const rustClosed: unknown[] = [], rustOpen: unknown[] = [];
+    // für Rust (cutplan.rs, im Fenster als WebAssembly): die rohen Pfade mit dem, was an ihrer Form gesetzt ist
+    const rustClosed: unknown[] = [], rustOpen: unknown[] = [], withRust = planRecording() || rustNowReady();
     for (const s of list) {
       for (const p of shapeToPaths(s)) {
         if (p.pts.length < 2) continue;
         const raw = p.pts.map(q => ({ x: q.x / MM_TO_PIXEL, y: q.y / MM_TO_PIXEL }));
-        if (planRecording()) {
+        if (withRust) {
           if (p.closed) rustClosed.push({ pts: plain(raw), cut: shapeCutData(s) });
           else rustOpen.push([plain(raw), cutDirOf(s)]);
         }
@@ -190,8 +191,16 @@ function laserGcode(shapes: any[]): { gcode: string | null; warnings: string[] }
         if (tr?.rotated && cutStartOf(shape) !== null) { warnings.push(t("cut.startInTab")); startInTab++; }
         return { ...lp, lead: tr?.rotated ? null : lp.lead, runs: tr ? tr.runs : null, closed: true, area: Math.abs(polygonArea(pts)), shape };
       });
-      if (planRecording()) noteLaserLayer({ leadIn: layer.leadIn, closed: rustClosed, open: rustOpen },
-        { closed: closedPlans.map(p => ({ pts: p.pts, lead: p.lead, runs: p.runs })), open, startInTab });
+      // Rust plant dieselbe Ebene; sein Plan (Kontur ab dem Startpunkt, Anfahrpunkt, Stücke zwischen den Haltestegen) gilt nur,
+      // wenn er genau dem des Fensters gleicht – so bleibt der G-Code derselbe. Offene Linien bleiben die des Fensters
+      // (fixedOpen kennt sie an ihrer Liste)
+      const want = { closed: closedPlans.map(p => ({ pts: p.pts, lead: p.lead, runs: p.runs })), open, startInTab };
+      if (withRust) {
+        const input = { leadIn: layer.leadIn, closed: rustClosed, open: rustOpen };
+        const got = sureNow("plan_check", { job: { plasma: [], laser: [input] } }, () => want, "laserPlan", r => r.laser[0]);
+        if (got !== want) got.closed.forEach((q, i) => { closedPlans[i].pts = q.pts; closedPlans[i].lead = q.lead; closedPlans[i].runs = q.runs; });
+        if (planRecording()) noteLaserLayer(input, want);
+      }
       const paths: { pts: Pt[]; closed: boolean; area: number; lead: Pt | null; runs: Pt[][] | null; shape?: any }[] = [
         ...open.map(pts => ({ pts, closed: false, area: 0, lead: null, runs: null })),
         ...closedPlans.sort((a, b) => a.area - b.area)
