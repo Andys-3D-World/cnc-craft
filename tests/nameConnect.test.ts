@@ -1,4 +1,5 @@
 // Tests für verbundene Namen (Ritzlinien an Überlappungen) – laufen mit `npm test`
+import "./rustGen.ts"; // loads the WebAssembly (area building blocks are only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { MultiPolygon } from "polygon-clipping";

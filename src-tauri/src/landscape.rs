@@ -266,11 +266,51 @@ pub fn scene(o: &SceneOptions) -> Result<(Multi, Multi), String> {
     Ok((area, lights))
 }
 
+/// Jahreszeiten-Formen und Landschaften einzeln für das Fenster (WebAssembly `season_parts`) und die Tests: {fn, …}
+pub fn parts(a: &serde_json::Value) -> Result<serde_json::Value, String> {
+    use crate::seasonshapes::{season_motif, season_outline, season_topper};
+    use serde_json::json;
+    let f = |k: &str| -> Result<f64, String> { a[k].as_f64().ok_or_else(|| format!("{k}: no number")) };
+    let s = |k: &str| a[k].as_str().unwrap_or("").to_string();
+    let item = |it: Item| json!({ "area": it.area, "lights": it.lights });
+    Ok(match a["fn"].as_str().unwrap_or("") {
+        "outline" => json!(season_outline(&s("kind")).ok_or("season: unknown outline")?),
+        "motif" => json!(season_motif(&s("kind")).ok_or("season: unknown motif")?),
+        "topper" => json!(season_topper(&s("kind"), f("top")?, f("S")?)?.ok_or("season: unknown topper")?),
+        "item" => {
+            let (x, y, h) = (f("x")?, f("y")?, f("h")?);
+            item(match s("kind").as_str() {
+                "tulip" => tulip(x, y, h),
+                "flower" => flower_item(x, y, h),
+                "egg" => egg_item(x, y, h),
+                "roundTree" => round_tree(x, y, h),
+                "mushroom" => mushroom_item(x, y, h),
+                "palm" => palm(x, y, h),
+                "tombstone" => tombstone(x, y, h),
+                "bareTree" => bare_tree(x, y, h),
+                _ => jack_lantern(x, y, h),
+            })
+        }
+        "rng" => {
+            let mut r = Rng::new(f("seed")?);
+            let n = a["n"].as_u64().unwrap_or(5).min(100_000) as usize;
+            json!((0..n).map(|_| r.next()).collect::<Vec<_>>())
+        }
+        "scene" => {
+            let o: SceneOptions = serde_json::from_value(a["o"].clone()).map_err(|e| e.to_string())?;
+            match scene(&o) {
+                Ok((area, lights)) => json!({ "area": area, "lights": lights }),
+                Err(e) => json!({ "err": e }),
+            }
+        }
+        other => return Err(format!("season: unknown {other}")),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::seasonshapes::{season_motif, season_outline, season_topper};
-    use serde_json::{json, Value};
+    use serde_json::Value;
     use std::io::Read;
 
     fn same(a: &Value, b: &Value, at: &str) {
@@ -313,42 +353,10 @@ mod tests {
         flate2::read::GzDecoder::new(std::fs::File::open(dir.join("season-cases.json.gz")).unwrap()).read_to_string(&mut text).unwrap();
         let cases: Vec<Value> = serde_json::from_str(&text).unwrap();
         assert!(cases.len() >= 60);
-        let item = |it: Item| json!({ "area": it.area, "lights": it.lights });
         for c in &cases {
-            let a = &c["args"];
-            let f = |k: &str| a[k].as_f64().unwrap();
-            let s = |k: &str| a[k].as_str().unwrap().to_string();
-            let got: Value = match c["fn"].as_str().unwrap() {
-                "outline" => json!(season_outline(&s("kind")).unwrap()),
-                "motif" => json!(season_motif(&s("kind")).unwrap()),
-                "topper" => json!(season_topper(&s("kind"), f("top"), f("S")).unwrap().unwrap()),
-                "item" => {
-                    let (x, y, h) = (f("x"), f("y"), f("h"));
-                    item(match s("kind").as_str() {
-                        "tulip" => tulip(x, y, h),
-                        "flower" => flower_item(x, y, h),
-                        "egg" => egg_item(x, y, h),
-                        "roundTree" => round_tree(x, y, h),
-                        "mushroom" => mushroom_item(x, y, h),
-                        "palm" => palm(x, y, h),
-                        "tombstone" => tombstone(x, y, h),
-                        "bareTree" => bare_tree(x, y, h),
-                        _ => jack_lantern(x, y, h),
-                    })
-                }
-                "rng" => {
-                    let mut r = Rng::new(f("seed"));
-                    json!((0..5).map(|_| r.next()).collect::<Vec<_>>())
-                }
-                "scene" => {
-                    let o: SceneOptions = serde_json::from_value(a["o"].clone()).unwrap();
-                    match scene(&o) {
-                        Ok((area, lights)) => json!({ "area": area, "lights": lights }),
-                        Err(e) => json!({ "err": e }),
-                    }
-                }
-                other => panic!("unknown {other}"),
-            };
+            let mut job = c["args"].clone();
+            job["fn"] = c["fn"].clone();
+            let got = parts(&job).unwrap();
             same(&got, &c["want"], &format!("{}", c["name"]));
         }
         println!("{} season shapes and landscapes the same as seasonShapes.ts and landscape.ts", cases.len());

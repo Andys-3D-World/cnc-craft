@@ -376,6 +376,30 @@ pub fn rotate_area(m: &Multi, deg: f64) -> Multi {
     m.iter().map(|p| p.iter().map(|r| r.iter().map(|&[x, y]| [cx + (x - cx) * c - (y - cy) * s, cy + (x - cx) * s + (y - cy) * c]).collect()).collect()).collect()
 }
 
+/// Die Bausteine einzeln für das Fenster (WebAssembly `nameconnect_parts`) und die Tests: {fn, …Argumente}.
+/// Fehler beim Vereinigen kommen als {"err": …} zurück (wie in den festgehaltenen Fällen).
+pub fn parts(a: &serde_json::Value) -> Result<serde_json::Value, String> {
+    use serde_json::json;
+    let m = |k: &str| -> Result<Multi, String> { serde_json::from_value(a[k].clone()).map_err(|e| format!("{k}: {e}")) };
+    let ms = |k: &str| -> Result<Vec<Multi>, String> { serde_json::from_value(a[k].clone()).map_err(|e| format!("{k}: {e}")) };
+    let f = |k: &str| -> Result<f64, String> { a[k].as_f64().ok_or_else(|| format!("{k}: no number")) };
+    let lines = |k: &str| -> Result<Vec<ScoreLine>, String> { serde_json::from_value(a[k].clone()).map_err(|e| format!("{k}: {e}")) };
+    let or_err = |r: Result<serde_json::Value, String>| r.unwrap_or_else(|e| json!({ "err": e }));
+    Ok(match a["fn"].as_str().unwrap_or("") {
+        "bounds" => json!(bounds(&m("m")?)),
+        "inRegion" => json!(in_region(&m("m")?, f("x")?, f("y")?)),
+        "union" => or_err(union(&ms("list")?).map(|v| json!(v))),
+        "unionMany" => json!(union_many(&ms("parts")?)),
+        "grow" => json!(grow(&m("m")?, f("d")?, a["keepHoles"].as_bool().unwrap_or(false))),
+        "overlapScores" => or_err(overlap_scores(&ms("parts")?, f("margin")?, f("minLen")?).map(|v| json!(v))),
+        "clipLines" => json!(clip_lines(&lines("lines")?, &m("m")?, f("margin")?)),
+        "outlineLines" => json!(outline_lines(&m("m")?)),
+        "rotateArea" => json!(rotate_area(&m("m")?, f("deg")?)),
+        "scaleLines" => json!(scale_lines(&lines("lines")?, f("k")?)),
+        other => return Err(format!("nameconnect: unknown {other}")),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -415,24 +439,9 @@ mod tests {
         let cases: Vec<Value> = serde_json::from_str(&text).unwrap();
         assert!(cases.len() >= 40);
         for c in &cases {
-            let a = &c["args"];
-            let m = |k: &str| -> Multi { serde_json::from_value(a[k].clone()).unwrap() };
-            let ms = |k: &str| -> Vec<Multi> { serde_json::from_value(a[k].clone()).unwrap() };
-            let f = |k: &str| a[k].as_f64().unwrap();
-            let lines = |k: &str| -> Vec<ScoreLine> { serde_json::from_value(a[k].clone()).unwrap() };
-            let got: Value = match c["fn"].as_str().unwrap() {
-                "bounds" => json!(bounds(&m("m"))),
-                "inRegion" => json!(in_region(&m("m"), f("x"), f("y"))),
-                "union" => union(&ms("list")).map(|v| json!(v)).unwrap_or_else(|e| json!({ "err": e })),
-                "unionMany" => json!(union_many(&ms("parts"))),
-                "grow" => json!(grow(&m("m"), f("d"), a["keepHoles"].as_bool().unwrap())),
-                "overlapScores" => overlap_scores(&ms("parts"), f("margin"), f("minLen")).map(|v| json!(v)).unwrap_or_else(|e| json!({ "err": e })),
-                "clipLines" => json!(clip_lines(&lines("lines"), &m("m"), f("margin"))),
-                "outlineLines" => json!(outline_lines(&m("m"))),
-                "rotateArea" => json!(rotate_area(&m("m"), f("deg"))),
-                "scaleLines" => json!(scale_lines(&lines("lines"), f("k"))),
-                other => panic!("unknown {other}"),
-            };
+            let mut job = c["args"].clone();
+            job["fn"] = c["fn"].clone();
+            let got = parts(&job).unwrap();
             same(&got, &c["want"], &format!("{}", c["name"]));
         }
         println!("{} building blocks the same as nameConnect.ts", cases.len());

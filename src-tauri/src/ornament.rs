@@ -1116,6 +1116,37 @@ pub fn check(job: &Job, want: &Value) -> Value {
     }
 }
 
+/// Einzelne Helfer für das Fenster (WebAssembly `ornament_parts`) und die Tests: Schrift einpassen, Motiv, Rechteck mit
+/// runden Ecken, Grundform einer Kiste, Körper eines Anhängers, Grundlinien. {op, …}
+#[allow(dead_code)]
+pub fn parts(a: &Value) -> Result<Value, String> {
+    let f = |k: &str| -> Result<f64, String> { a[k].as_f64().ok_or_else(|| format!("{k}: no number")) };
+    let multi = |k: &str| -> Result<Multi, String> { serde_json::from_value(a[k].clone()).map_err(|e| format!("{k}: {e}")) };
+    Ok(match a["op"].as_str().unwrap_or("") {
+        "fitText" => {
+            let text: OrnamentText = serde_json::from_value(a["text"].clone()).map_err(|e| format!("text: {e}"))?;
+            let b = &a["box"];
+            let n = |k: &str| -> Result<f64, String> { b[k].as_f64().ok_or_else(|| format!("box.{k}: no number")) };
+            let t = fit_text(&text, bx(n("x0")?, n("y0")?, n("x1")?, n("y1")?), a["pct"].as_f64().unwrap_or(100.0));
+            json!({ "area": t.area, "lines": t.lines })
+        }
+        "motif" => json!(motif(a["kind"].as_str().unwrap_or(""), f("cx")?, f("cy")?, f("s")?)),
+        "roundRect" => json!(round_rect(f("x0")?, f("y0")?, f("x1")?, f("y1")?, f("r")?)),
+        "shapeOutline" => json!(crate::shapebox::shape_outline(a["kind"].as_str().unwrap_or(""), a["points"].as_f64().unwrap_or(5.0))?),
+        "ornamentBody" => {
+            let o: OrnamentOptions = serde_json::from_value(a["o"].clone()).map_err(|e| format!("o: {e}"))?;
+            let b = ornament_body(&o)?;
+            let mut r = json!({ "body": b.body, "hole": b.hole, "textBox": b.text_box, "holeR": b.hole_r });
+            if let Some(at) = b.hole_at {
+                r["holeAt"] = json!(at);
+            }
+            r
+        }
+        "lineBaselines" => json!(line_baselines(&multi("m")?, a["count"].as_f64().unwrap_or(0.0))),
+        other => return Err(format!("ornament: unknown {other}")),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

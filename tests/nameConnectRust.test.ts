@@ -1,12 +1,14 @@
-// Shared area building blocks of the decoration generators: TypeScript (src/nameConnect.ts) and Rust
-// (src-tauri/src/nameconnect.rs) must give the same result – bounds, point in area, union (also of many nearly equal
+// Shared area building blocks of the decoration generators: Rust (src-tauri/src/nameconnect.rs, called from
+// src/nameConnect.ts as WebAssembly) must give the pinned result – bounds, point in area, union (also of many nearly equal
 // parts in packets), growing an area (with and without its holes), score lines where parts overlap, lines clipped to an
 // area, outlines as lines, turning and scaling. Pinned in fixtures/nameconnect-cases.json.gz.
-// After a wanted change:  UPDATE_FIXTURES=1 npm test  then  cd src-tauri && cargo test nameconnect
+// The TypeScript copy is gone (only bounds, point-in-area and scaling stay in the window); after a wanted change in
+// nameconnect.rs write the new cases by hand or from Rust and run  cd src-tauri && cargo test nameconnect
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
-import { gunzipSync, gzipSync } from "node:zlib";
+import { readFileSync } from "node:fs";
+import { gunzipSync } from "node:zlib";
+import { rust, near } from "./rustGen.ts";
 import type { MultiPolygon } from "polygon-clipping";
 import { bounds, inRegion, union, unionMany, grow, overlapScores, clipLines, outlineLines, rotateArea, scaleLines, type ScoreLine, type XY } from "../src/nameConnect.ts";
 
@@ -19,46 +21,26 @@ const I: MultiPolygon = [[rect(17, 0, 21, 20)]];
 const L: MultiPolygon = [[[[24, 0], [36, 0], [36, 4], [28, 4], [28, 20], [24, 20], [24, 0]]]];
 const heart: MultiPolygon = [[Array.from({ length: 41 }, (_, i) => { const t = (i % 40) / 40 * 2 * Math.PI; return [30 + 0.6 * 16 * Math.sin(t) ** 3, 12 + 0.6 * (13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t))] as XY; })]];
 
-test("nameConnect building blocks: pinned result for Rust (nameconnect-cases.json.gz)", () => {
-  const cases: { name: string; fn: string; args: Record<string, unknown>; want: unknown }[] = [];
-  const add = (name: string, fn: string, args: Record<string, unknown>, run: () => unknown) => {
-    let want: unknown;
-    try { want = JSON.parse(JSON.stringify(run())); } catch (e) { want = { err: e instanceof TypeError ? "TypeError" : String((e as Error).message) }; }
-    cases.push({ name, fn, args, want });
-  };
-  const name = [O, I, L, heart];
-  add("bounds name", "bounds", { m: union(name) }, () => bounds(union(name)));
-  add("bounds empty", "bounds", { m: [] }, () => bounds([]));
-  for (const [x, y] of [[10, 10], [4.5, 10], [19, 5], [26, 10], [40, 40], [30, 12]]) add(`in region ${x},${y}`, "inRegion", { m: union(name), x, y }, () => inRegion(union(name), x, y));
-  add("union name", "union", { list: name }, () => union(name));
-  add("union with empty", "union", { list: [[], O, []] }, () => union([[], O, []]));
-  add("union nothing", "union", { list: [] }, () => union([]));
-  const many: MultiPolygon[] = Array.from({ length: 40 }, (_, i) => [[ring(i * 1.5, Math.sin(i) * 2, 2 + (i % 3) * 0.0004, 12)]]);
-  add("union many circles", "unionMany", { parts: many }, () => unionMany(many));
-  add("union many same squares", "unionMany", { parts: Array.from({ length: 20 }, (_, i) => [[rect(i * 1e-4, 0, 10 + i * 1e-4, 10)]]) },
-    () => unionMany(Array.from({ length: 20 }, (_, i) => [[rect(i * 1e-4, 0, 10 + i * 1e-4, 10)]])));
-  for (const d of [0, 0.4, 1.5, 3]) for (const keepHoles of [false, true]) {
-    add(`grow O ${d} ${keepHoles}`, "grow", { m: O, d, keepHoles }, () => grow(O, d, keepHoles));
-    add(`grow name ${d} ${keepHoles}`, "grow", { m: union(name), d, keepHoles }, () => grow(union(name), d, keepHoles));
-  }
-  add("grow heart", "grow", { m: heart, d: 2.2, keepHoles: false }, () => grow(heart, 2.2, false));
-  const ring29: MultiPolygon = [[ring(10, 10, 10, 29)]];
-  add("grow ring at the simplify limit", "grow", { m: ring29, d: 0.4, keepHoles: true }, () => grow(ring29, 0.4, true));
-  for (const margin of [0, 0.3, 1]) add(`overlap scores ${margin}`, "overlapScores", { parts: name, margin, minLen: 0.8 }, () => overlapScores(name, margin, 0.8));
-  add("overlap scores apart", "overlapScores", { parts: [O, [[rect(50, 50, 60, 60)]]], margin: 0.3, minLen: 0.8 }, () => overlapScores([O, [[rect(50, 50, 60, 60)]]], 0.3, 0.8));
-  add("overlap scores one", "overlapScores", { parts: [O], margin: 0.3, minLen: 0.8 }, () => overlapScores([O], 0.3, 0.8));
-  const stack = [[[rect(0, 0, 20, 10)]], [[rect(5, 5, 15, 20)]], [[ring(10, 10, 4)]], [[rect(-5, 8, 25, 12)]]] as MultiPolygon[];
-  add("overlap scores stacked", "overlapScores", { parts: stack, margin: 0.3, minLen: 0.5 }, () => overlapScores(stack, 0.3, 0.5));
-  const lines: ScoreLine[] = [{ pts: [[-5, 10], [40, 10]], closed: false }, { pts: [[2, 2], [8, 2], [8, 8], [2, 8]], closed: true }, { pts: ring(10, 10, 8).slice(0, -1), closed: true }, { pts: [[20, -5], [20, 25], [30, 25]], closed: false }];
-  for (const margin of [0, 0.5]) {
-    add(`clip lines name ${margin}`, "clipLines", { lines, m: union(name), margin }, () => clipLines(lines, union(name), margin));
-    add(`clip lines heart ${margin}`, "clipLines", { lines, m: heart, margin }, () => clipLines(lines, heart, margin));
-  }
-  add("outline lines", "outlineLines", { m: union(name) }, () => outlineLines(union(name)));
-  for (const deg of [0, 15, 90, -33.3]) add(`rotate ${deg}`, "rotateArea", { m: union(name), deg }, () => rotateArea(union(name), deg));
-  add("scale lines", "scaleLines", { lines, k: 1.75 }, () => scaleLines(lines, 1.75));
+test("nameConnect building blocks: Rust gives the pinned result (nameconnect-cases.json.gz)", () => {
+  // The cases were pinned from the former TypeScript copy; the same file is read by `cargo test nameconnect`.
+  const cases: { name: string; fn: string; args: Record<string, any>; want: unknown }[] = JSON.parse(gunzipSync(readFileSync(file)).toString());
   assert.ok(cases.length >= 40);
-  const text = JSON.stringify(cases) + "\n";
-  if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(text, { level: 9 }));
-  assert.equal(gunzipSync(readFileSync(file)).toString(), text, "fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change");
+  const ts: Record<string, (a: Record<string, any>) => unknown> = {
+    bounds: a => bounds(a.m), inRegion: a => inRegion(a.m, a.x, a.y), union: a => union(a.list), unionMany: a => unionMany(a.parts),
+    grow: a => grow(a.m, a.d, a.keepHoles), overlapScores: a => overlapScores(a.parts, a.margin, a.minLen),
+    clipLines: a => clipLines(a.lines, a.m, a.margin), outlineLines: a => outlineLines(a.m), rotateArea: a => rotateArea(a.m, a.deg),
+    scaleLines: a => scaleLines(a.lines, a.k),
+  };
+  for (const c of cases) {
+    near(JSON.parse(JSON.stringify(rust("nameconnect_parts", { fn: c.fn, ...c.args }))), c.want, `${c.name} (Rust)`);
+    // the functions the generators call (wrappers or the one-liners kept in TypeScript)
+    let got: unknown;
+    try { got = JSON.parse(JSON.stringify(ts[c.fn](c.args))); } catch (e) { got = { err: (e as Error).message }; }
+    near(got, c.want, `${c.name} (window)`);
+  }
+  // the test shapes above still give the pinned arguments
+  const byName = new Map(cases.map(c => [c.name, c]));
+  near(byName.get("union name")!.args.list, JSON.parse(JSON.stringify([O, I, L, heart])), "args");
+  near(byName.get("clip lines heart 0")!.args.m, JSON.parse(JSON.stringify(heart)), "args heart");
+  assert.ok(ring && rect);
 });

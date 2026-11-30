@@ -3,6 +3,7 @@
 // and landscape item, the random numbers from a seed, and whole landscapes of every kind with several seeds, widths and
 // house shares. Pinned in fixtures/season-cases.json.gz.
 // After a wanted change:  UPDATE_FIXTURES=1 npm test  then  cd src-tauri && cargo test landscape
+import "./rustGen.ts"; // loads the WebAssembly (area building blocks are only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";

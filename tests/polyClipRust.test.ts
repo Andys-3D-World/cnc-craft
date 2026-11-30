@@ -4,14 +4,14 @@
 // points), hand-made edge cases (holes, touching edges, repeated points, NaN, tiny and huge numbers, empty input) and
 // the real calls of seven generators. Pinned in fixtures/polyclip-cases.json.gz.
 // After a wanted change:  UPDATE_FIXTURES=1 npm test  then  cd src-tauri && cargo test polyclip
+import "./rustGen.ts"; // loads the WebAssembly (area building blocks are only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
 import polygonClipping from "polygon-clipping";
 import { orient2d } from "robust-predicates";
-import { clipPoints, clipResult, polyClipBody, type ClipCall, type ClipOp } from "../src/polyClipRust.ts";
-import { scene, type SceneOptions } from "../src/landscape.ts";
+import { clipResult, polyClipBody, type ClipCall, type ClipOp } from "../src/polyClipRust.ts";
 
 const file = new URL("./fixtures/polyclip-cases.json.gz", import.meta.url);
 const OPS: ClipOp[] = ["union", "intersection", "xor", "difference"];
@@ -103,19 +103,7 @@ test("polygon clipping: pinned result for Rust (polyclip-cases.json.gz)", () => 
   add("vertical edge on a vertical edge", all([[rect(0, 0, 10, 10)], [[[10, 2], [10, 8], [15, 5]]], [[[10, 4], [12, 12], [10, 12]]]]));
   add("square standing on a square", all([[sq], [rect(3, 10, 7, 20)], [rect(-2, 4, 3, 6)]]));
   add("vertical edges through a fan", all([[[[0, 0], [10, 1], [10, 2], [0, 3], [10, 4], [10, 5], [0, 6]]], [rect(2.5, -1, 7.5, 7)], [[[5, -2], [5, 8], [6, 8]]]]));
-  // the real calls of generators
-  const record = (name: string, make: () => unknown) => {
-    const calls: ClipCall[] = [];
-    const orig = { ...pc };
-    for (const op of OPS) pc[op] = (...geoms: unknown[]) => {
-      const n = clipPoints(geoms);
-      if (n >= 0 && n <= 4000 && calls.length < 40) calls.push({ op, geoms: structuredClone(geoms) });
-      return orig[op](...geoms);
-    };
-    try { make(); } finally { Object.assign(pc, orig); }
-    assert.ok(calls.length > 0, `${name} uses polygon-clipping`);
-    for (let i = 0; i < calls.length; i += 8) add(`${name} ${i / 8}`, calls.slice(i, i + 8));
-  };
+  // the real calls of generators: all of them are only in Rust now, their recorded calls stay as pinned
   // the gear is only in Rust now (geargen.rs): its recorded polygon-clipping calls stay as pinned
   for (const c of JSON.parse(gunzipSync(readFileSync(file)).toString()) as { name?: string }[]) if (/^gear \d+$/.test(c.name ?? "")) cases.push(c as typeof cases[number]);
   // the joint is only in Rust now: its recorded polygon-clipping calls stay as pinned
@@ -124,8 +112,8 @@ test("polygon clipping: pinned result for Rust (polyclip-cases.json.gz)", () => 
   for (const c of JSON.parse(gunzipSync(readFileSync(file)).toString()) as { name?: string }[]) if (/^shelf \d+$/.test(c.name ?? "")) cases.push(c as typeof cases[number]);
   // the divider is only in Rust now (slotparts.rs): its recorded polygon-clipping calls stay as pinned
   for (const c of JSON.parse(gunzipSync(readFileSync(file)).toString()) as { name?: string }[]) if (/^divider \d+$/.test(c.name ?? "")) cases.push(c as typeof cases[number]);
-  const sceneBase: SceneOptions = { x0: -40, x1: 40, bottom: -30, base: -15, hill: 4, item: 14, kind: "village", seed: 3 };
-  record("landscape", () => { scene(sceneBase); scene({ ...sceneBase, kind: "trees", seed: 9 }); scene({ ...sceneBase, kind: "halloween", seed: 1 }); });
+  // the landscape unites its parts in Rust now (nameconnect.rs): its recorded polygon-clipping calls stay as pinned
+  for (const c of JSON.parse(gunzipSync(readFileSync(file)).toString()) as { name?: string }[]) if (/^landscape \d+$/.test(c.name ?? "")) cases.push(c as typeof cases[number]);
   // the birdhouse is only in Rust now (birdhouse.rs): its recorded polygon-clipping calls stay as pinned
   for (const c of JSON.parse(gunzipSync(readFileSync(file)).toString()) as { name?: string }[]) if (/^birdhouse \d+$/.test(c.name ?? "")) cases.push(c as typeof cases[number]);
   // the stencil bridges are only in Rust now (stencilbridge.rs): their recorded polygon-clipping calls stay as pinned

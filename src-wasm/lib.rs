@@ -293,6 +293,12 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
         "long_board_parts" => longboard::parts(a)?,
         "fusion_tools_check" => fusiontools::run(&parse(a, "job")?),
         "relief_parts" => relief::parts(a)?,
+        // Flächen-Bausteine der Deko-Generatoren (Vereinigen, Wachsen, Ritzlinien …): {fn, …}
+        "nameconnect_parts" => nameconnect::parts(a)?,
+        // Jahreszeiten-Formen und Landschaften: {fn, …}
+        "season_parts" => landscape::parts(a)?,
+        // Helfer der Anhänger und Kisten (Schrift einpassen, Motiv, Grundform …): {op, …}
+        "ornament_parts" => ornament::parts(a)?,
         "stl_run" => stl_run(a)?,
         "nest_check" => {
             let job: nest::Job = parse(a, "job")?;

@@ -1,4 +1,5 @@
 // Motive: geschlossen, spiegelgleich, ohne Selbstüberschneidung – läuft mit `npm test`
+import "./rustGen.ts"; // loads the WebAssembly (area building blocks are only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { seasonOutline, SEASON_SHAPES, seasonMotif, smoothHalf } from "../src/seasonShapes.ts";
