@@ -22,6 +22,7 @@ import { isLathe, getMachineMode, MachineMode } from "./machineMode";
 import { stockBed } from "./stock";
 import { getHeightMap, heightMapEnabled, heightRange } from "./heightMap";
 import { importInApp } from "./importers/importRust";
+import { stopCount } from "./stopSignal";
 import { checkCompensate, compensateInRust } from "./heightMapRust";
 import { checkMarks, resumeInRust } from "./jobResumeRust";
 import { resumeMarks, ResumeMark } from "./jobResume";
@@ -255,16 +256,11 @@ export function initStreamEvents(appendToConsole: (t: string) => void) {
 /**
  * Startet den Job: an der Maschine (wenn verbunden) oder als Demo.
  */
-/**
- * Stopp zwischen dem Klick auf Start und dem eigentlichen Start (Bohrzyklen umwandeln, Koordinatensystem lesen,
- * Höhenkarte, Fragen zu Magazin und Grenzen): der Startvorgang wird abgebrochen, der Job startet dann nicht mehr.
- */
-let startEpoch = 0;
-export function cancelPendingStart() { startEpoch++; }
-
 export async function startStreaming(_isConnected: () => boolean, appendToConsole: (t: string) => void, resumeFrom = -1) {
   logFn = appendToConsole;
-  const epoch = startEpoch;
+  // Stopp zwischen dem Klick auf Start und dem eigentlichen Start (Bohrzyklen umwandeln, Koordinatensystem lesen,
+  // Höhenkarte, Fragen zu Magazin und Grenzen): der Job startet dann nicht mehr (stopSignal.ts)
+  const epoch = stopCount();
   if (streamState.isRunning) { appendToConsole(t("stream.alreadyRunning")); return; }
   if (probeRunning()) { appendToConsole(t("pr.running")); return; }
   if (streamState.loadedLines.length === 0) { appendToConsole(t("stream.noGcode")); return; }
@@ -361,7 +357,7 @@ export async function startStreaming(_isConnected: () => boolean, appendToConsol
     if (!await magazineAllowsStart(send, streamState.firstTool, resumeFrom > 0, appendToConsole)) return;
     if (!await limitsAllowStart(send, appendToConsole)) return;
     if (streamState.isRunning || !machine.connected || machine.status.state === "Alarm") return; // während der Frage geändert
-    if (epoch !== startEpoch) return; // inzwischen Stopp gedrückt: nicht mehr starten
+    if (epoch !== stopCount()) return; // inzwischen Stopp gedrückt: nicht mehr starten
     try {
       streamState.currentLine = Math.max(0, resumeFrom);
       streamState.isRunning = true;
@@ -380,7 +376,7 @@ export async function startStreaming(_isConnected: () => boolean, appendToConsol
   }
 
   // ---- DEMO ohne Maschine ----
-  if (epoch !== startEpoch || streamState.isRunning) return; // inzwischen Stopp gedrückt bzw. schon gestartet
+  if (epoch !== stopCount() || streamState.isRunning) return; // inzwischen Stopp gedrückt bzw. schon gestartet
   appendToConsole(t("stream.simulated"));
   if (resumeFrom > 0) streamState.currentLine = resumeFrom;
   streamState.isRunning = true;

@@ -13,7 +13,8 @@ import { macroRunning } from "../macroRun";
 import { freshStatus, probeRunning } from "../probe";
 import { toolChangeBusy } from "../toolChange";
 import { cam, saveCam, setStatus } from "./camera";
-import { checkCamera, topZSettings } from "./cameraOffsetRust";
+import { checkCamera, drivePlanInRust, topZSettings } from "./cameraOffsetRust";
+import { stopCount } from "../stopSignal";
 import {
   crosshairToPixel, drivePlan, hasArrived, measureIsPlausible, measureOffset, offsetProblem, parseOffsetValue, pixelToCrosshair,
   topZFromSettings, zeroAtCrosshairCommand, zeroBlockReason, type Offset
@@ -408,12 +409,15 @@ async function waitStopped(timeoutMs: number): Promise<boolean> {
 async function setZeroDriving(off: Offset, conn: string) {
   driving = true;
   syncCameraZero();
+  // Stopp gedrückt, während hier gewartet wird: kein weiterer Befehl mehr (stopSignal.ts)
+  const s0 = stopCount(), stopped = () => stopCount() !== s0;
   try {
     await freshStatus();
     const st = machine.status;
     const topZ = topZFromSettings(machine.settings), bed = bedSize();
-    const plan = drivePlan(off, st.mpos, st.wpos, SAFE_Z, topZ, bed, DRIVE_FEED);
-    checkCamera([["drivePlan", off, st.mpos, st.wpos, SAFE_Z, topZ, bed, DRIVE_FEED], plan]); // Vergleich, wartet nicht
+    // in der App plant Rust die Fahrt (cameraoffset.rs), sonst das Fenster – geplant wird mit der eben gelesenen Lage
+    const plan = await drivePlanInRust(off, st.mpos, st.wpos, SAFE_Z, topZ, bed, DRIVE_FEED);
+    if (stopped() || activeMachineId() !== conn) { fail(t("camz.log.notArrived")); return; }
     if (plan.outside.length) { fail(t("camz.dlg.outside")); return; }
     if (plan.liftCmd) {
       if (!(await sendAndWait(plan.liftCmd, 10000)).ok) { fail(t("camz.log.failed", { cmd: plan.liftCmd })); return; }
@@ -421,9 +425,10 @@ async function setZeroDriving(off: Offset, conn: string) {
       // Z nicht oben (Abbruch, Fahrt abgelehnt): dann auch nicht seitwärts fahren
       if (machine.status.mpos[2] < plan.liftTo - 0.02) { fail(t("camz.log.notArrived")); return; }
     }
+    if (stopped()) { fail(t("camz.log.notArrived")); return; }
     if (!(await sendAndWait(plan.moveCmd, 10000)).ok) { fail(t("camz.log.failed", { cmd: plan.moveCmd })); return; }
     if (!await waitStopped(120000) || activeMachineId() !== conn) { fail(t("camz.log.notArrived")); return; }
-    if (!hasArrived(machine.status.mpos, plan.target)) { fail(t("camz.log.notArrived")); return; }
+    if (!hasArrived(machine.status.mpos, plan.target) || stopped()) { fail(t("camz.log.notArrived")); return; }
     await sendZero(plan.zeroCmd);
   } finally {
     driving = false;

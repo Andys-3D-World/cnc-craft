@@ -66,7 +66,8 @@ import { initCommandPalette } from "./ui/commandPalette";
 import { setupToolsHandler } from "./toolsHandler";
 import { initMouseEngine } from "./mouseEngine";
 import { bindOffsetModes } from "./offsetModes";
-import { loadGcodeFromFile, startStreaming, pauseStreaming, stopStreaming, cancelPendingStart } from "./machineStream";
+import { loadGcodeFromFile, startStreaming, pauseStreaming, stopStreaming } from "./machineStream";
+import { noteStop as noteStopPressed } from "./stopSignal";
 import { openResumeDialog } from "./ui/resumeDialog";
 import { drawOverlay } from "./editor/overlay";
 import { initHistory } from "./editor/history";
@@ -260,7 +261,7 @@ window.addEventListener("DOMContentLoaded", async () => {
     if (jobPauseBtn) jobPauseBtn.addEventListener("click", () => pauseStreaming(appendToConsole));
     if (jobStopBtn) jobStopBtn.addEventListener("click", async () => {
       holdJogStop(); // fährt gerade ein gedrückter Pfeil: sofort anhalten (0x85), egal was sonst noch läuft
-      cancelPendingStart(); // ein Start, der noch rechnet oder fragt, startet danach nicht mehr
+      noteStopPressed(); // Abläufe, die noch rechnen oder fragen (Job-Start, Kamera-Nullpunkt …), schicken danach nichts mehr
       stopSend();    // plotter: stop sending the file (plotsend.rs) – nothing happens when nothing is sent
       if (streamState.isRunning) { stopStreaming(); return; }
       if (machine.job.active) { await jobStop().catch(e => appendToConsole(`${t("log.error")} ${e}`)); return; }
