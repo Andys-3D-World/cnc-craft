@@ -1,9 +1,8 @@
 /**
  * FRÄSERGEBNIS IN RUST RECHNEN (src-tauri/src/carvesim.rs) – in der App
  *
- * Rust rechnet dasselbe wie carveHere() in carveSim.ts und schickt das Höhenraster als Bytes zurück.
- * Im Browser (Vorschau) und in den Tests gibt es kein Rust: dort rechnet das TypeScript.
- * Schlägt ein Aufruf fehl, bleibt es für diese Sitzung beim TypeScript.
+ * In der App rechnet Rust über die Brücke (mit Fortschritt und Abbrechen) und schickt das Höhenraster als Bytes zurück.
+ * Sonst (Vorschau, Tests) und wenn das nicht geht, rechnet dieselbe Rust-Datei als WebAssembly (carveHere in carveSim.ts).
  */
 import type { CarveResult } from "./carveSim.ts";
 import type { ToolGeom } from "../toolGraphics.ts";

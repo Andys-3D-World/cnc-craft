@@ -575,6 +575,21 @@ fn dispatch_bin(cmd: &str, data: &[u8]) -> Result<Vec<u8>, String> {
     match cmd {
         "rotary_wrap" => rotary_wrap(data),
         // G-Code für die Simulation lesen: 4 Bytes Länge, Einstellungen (JSON), dann der Text. Antwort: Kopf "{}" + gcodesim::encode
+        // 3D-Fräsergebnis: 4 Bytes Länge, Auftrag (JSON wie carvesim_run), dann der G-Code. Antwort: Kopf "{}" + carvesim::encode
+        "carve_now" => {
+            if data.len() < 4 {
+                return Err("carve_now: no header".into());
+            }
+            let n = u32::from_le_bytes([data[0], data[1], data[2], data[3]]) as usize;
+            let head = data.get(4..4 + n).ok_or("carve_now: header too short")?;
+            let job: carvesim::Job = serde_json::from_slice(head).map_err(|e| e.to_string())?;
+            let res = carvesim::carve(&String::from_utf8_lossy(&data[4 + n..]), &job, &mut |_| true);
+            let mut out = vec![2u8, 0, 0, 0, b'{', b'}'];
+            if let Some(r) = res {
+                out.extend(carvesim::encode(&r));
+            }
+            Ok(out)
+        }
         "sim_parse" => {
             if data.len() < 4 {
                 return Err("sim_parse: no header".into());
