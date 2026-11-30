@@ -131,6 +131,7 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
         "birdhouse_check" => birdhouse::birdhouse(&parse(a, "o")?).unwrap_or_else(|e| json!({ "err": e })),
         "shelf_check" => slotparts::shelf(&parse(a, "o")?).unwrap_or_else(|e| json!({ "err": e })),
         "joint_check" => joints::joint(&parse(a, "o")?).unwrap_or_else(|e| json!({ "err": e })),
+        "gear_parts" => geargen::parts(a)?,
         "gear_check" => geargen::build(&parse(a, "o")?).unwrap_or_else(|e| json!({ "err": e })),
         "fold_box_check" => foldbox::fold_box(&parse(a, "o")?).unwrap_or_else(|e| json!({ "err": e })),
         // Generatoren mit want: Rust rechnet und vergleicht wie cargo test ({"diff": null} = gleich), sonst das Ergebnis

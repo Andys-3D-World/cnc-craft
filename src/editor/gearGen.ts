@@ -16,8 +16,8 @@ import { getLayers } from "../laserLayers";
 import { getMachineMode } from "../machineMode";
 import { toolForShape } from "../toolLibrary";
 import { t } from "../i18n/i18n";
-import { dialogCalc } from "../dialogCalc";
-import { gearFacts, type GearFacts, type GearGenOptions, type GearKind } from "../gearFacts";
+import { dialogCalc, rustOnly } from "../dialogCalc";
+import { type GearFacts, type GearGenOptions, type GearKind } from "../gearFacts";
 import { keyFor, BORE_KINDS, type BoreKind, type XY } from "../gear";
 import { BELTS, BELT_PROFILES, CHAINS, type BeltProfile } from "../drives";
 
@@ -56,7 +56,7 @@ const bbox = (m: MultiPolygon, at: XY = [0, 0]) => {
   return { x0, y0, x1, y1 };
 };
 
-/** Texte zu den Zahlen eines Laufs (Info, Hinweise, Teilenamen) – die Zahlen rechnet gearFacts bzw. in der App Rust */
+/** Texte zu den Zahlen eines Laufs (Info, Hinweise, Teilenamen) – die Zahlen rechnet Rust */
 function withTexts(o: Opts, fx: GearFacts): Built {
   const din = o.bore === "key" && o.keyAuto ? keyFor(o.boreD) : null;
   const info: string[] = [], warn: string[] = [], labels: string[] = [];
@@ -199,8 +199,9 @@ export function openGearDialog(log: (s: string) => void, done: () => void) {
     };
   };
 
-  // in der App rechnet Rust die Zahlen (geargen.rs), sonst gearFacts.ts; die Texte macht das Fenster
-  const calc = dialogCalc<Opts, GearFacts>("gear_check", o => ({ o }), gearFacts, (fx, o) => showResult(withTexts(o, fx), o));
+  // die Zahlen rechnet nur Rust (geargen.rs – in der App über die Brücke, sonst die WebAssembly-Datei); die Texte macht das Fenster
+  const calc = dialogCalc<Opts, GearFacts>("gear_check", o => ({ o }), rustOnly("gear_check"), (fx, o) => showResult(withTexts(o, fx), o),
+    { usable: r => !!r && Array.isArray(r.parts) && Number.isFinite(r.minGap) });
   const update = () => {
     const o = read();
     const show = (sel: string, on: boolean) => ov.querySelectorAll<HTMLElement>(sel).forEach(el => { el.style.display = on ? "" : "none"; });

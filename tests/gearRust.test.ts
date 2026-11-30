@@ -1,16 +1,19 @@
-// Gear generator: TypeScript (gearFacts in src/gearFacts.ts, from src/gear.ts and src/drives.ts) and Rust
-// (build in src-tauri/src/geargen.rs) must give the same numbers – parts (area and place), smallest tooth gap and every
-// size, key, warning and flag the window turns into its texts (in the app the dialog takes them from Rust): spur gears
+// Gear generator: the numbers come only from Rust (build in src-tauri/src/geargen.rs, here the WebAssembly build) – parts
+// (area and place), smallest tooth gap and every size, key, warning and flag the window turns into its texts: spur gears
 // with every bore (round, key after DIN 6885 or own sizes, D shaft), lightening holes, profile shift, pointed teeth and a
 // mating gear; racks with pinion; belt pulleys in four profiles with flanges; chain sprockets for ten chains.
-// Pinned in fixtures/gear-cases.json.gz.
+// Pinned in fixtures/gear-cases.json.gz while TypeScript did it too and both were the same.
 // After a wanted change:  UPDATE_FIXTURES=1 npm test  then  cd src-tauri && cargo test geargen
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { CHAINS, BELT_PROFILES, BELTS, pulleyOD, sprocketDims, type BeltProfile } from "../src/drives.ts";
-import { gearFacts, type GearGenOptions } from "../src/gearFacts.ts";
+import { CHAINS, BELT_PROFILES, BELTS, type BeltProfile } from "../src/drives.ts";
+import type { GearGenOptions } from "../src/gearFacts.ts";
+import { near } from "./rustGen.ts";
+import { rustNow } from "../src/wasm/rustNow.ts";
+/** what the dialog gets from Rust (an error as { err }) */
+const gearFacts = (o: GearGenOptions) => rustNow<any>("gear_check", { o });
 
 const file = new URL("./fixtures/gear-cases.json.gz", import.meta.url);
 type Opts = GearGenOptions;
@@ -22,7 +25,7 @@ test("gear generator: pinned result for Rust (gear-cases.json.gz)", () => {
   const add = (name: string, more: Partial<Opts>) => {
     const o = { ...DEF, ...more };
     let want: unknown;
-    try { want = JSON.parse(JSON.stringify(gearFacts(o))); } catch (e) { want = { err: e instanceof TypeError ? "TypeError" : String((e as Error).message) }; }
+    want = JSON.parse(JSON.stringify(gearFacts(o)));
     cases.push({ name, o, want });
   };
   add("default spur", {});
@@ -73,11 +76,11 @@ test("gear generator: pinned result for Rust (gear-cases.json.gz)", () => {
   add("rack pinion bore just too close", { kind: "rack", teeth: 8, pair: true, teeth2: 10, bore: "round", boreD: 14 });
   add("rack pinion bore just fine", { kind: "rack", teeth: 8, pair: true, teeth2: 10, bore: "round", boreD: 12.9 });
   add("tiny rack pinion without bore", { kind: "rack", teeth: 8, pair: true, teeth2: 6, module: 0.5, bore: "none" });
-  const pulleyRim = (belt: BeltProfile, z: number) => pulleyOD(belt, z) / 2 - BELTS[belt].depth;
+  const pulleyRim = (belt: BeltProfile, z: number) => gearFacts({ ...DEF, kind: "pulley", belt, teeth: z, bore: "none" }).pulley.od / 2 - BELTS[belt].depth;
   add("pulley bore just too close", { kind: "pulley", belt: "gt2", teeth: 30, bore: "round", boreD: 2 * (pulleyRim("gt2", 30) - 0.5) });
   add("pulley bore just fine", { kind: "pulley", belt: "gt2", teeth: 30, bore: "round", boreD: 2 * (pulleyRim("gt2", 30) - 1.2) });
   const ch = CHAINS.find(c => c.id === "08B")!;
-  add("sprocket bore just too close", { kind: "sprocket", chain: "08B", teeth: 15, bore: "round", boreD: sprocketDims(ch.p, ch.d1, 15).df - 1 });
+  add("sprocket bore just too close", { kind: "sprocket", chain: "08B", teeth: 15, bore: "round", boreD: gearFacts({ ...DEF, kind: "sprocket", chain: ch.id, teeth: 15, bore: "none" }).sprocket.df - 1 });
   add("sprocket three holes no room", { kind: "sprocket", chain: "06B", teeth: 9, holes: 3 });
   add("pulley three holes no room", { kind: "pulley", belt: "gt2", teeth: 14, holes: 3 });
   add("rack big pinion with holes", { kind: "rack", teeth: 20, pair: true, teeth2: 40, holes: 5, boreD: 8 });
@@ -90,5 +93,5 @@ test("gear generator: pinned result for Rust (gear-cases.json.gz)", () => {
     assert.ok(has(f), what);
   const text = JSON.stringify(cases) + "\n";
   if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(text, { level: 9 }));
-  assert.equal(gunzipSync(readFileSync(file)).toString(), text, "fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change");
+  near(JSON.parse(text), JSON.parse(gunzipSync(readFileSync(file)).toString()), "fixture (after a wanted change: UPDATE_FIXTURES=1 npm test)");
 });

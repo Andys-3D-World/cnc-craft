@@ -11,7 +11,6 @@ import { gunzipSync, gzipSync } from "node:zlib";
 import polygonClipping from "polygon-clipping";
 import { orient2d } from "robust-predicates";
 import { clipPoints, clipResult, polyClipBody, type ClipCall, type ClipOp } from "../src/polyClipRust.ts";
-import { gear, type GearOptions } from "../src/gear.ts";
 import { scene, type SceneOptions } from "../src/landscape.ts";
 
 const file = new URL("./fixtures/polyclip-cases.json.gz", import.meta.url);
@@ -117,8 +116,8 @@ test("polygon clipping: pinned result for Rust (polyclip-cases.json.gz)", () => 
     assert.ok(calls.length > 0, `${name} uses polygon-clipping`);
     for (let i = 0; i < calls.length; i += 8) add(`${name} ${i / 8}`, calls.slice(i, i + 8));
   };
-  const gearBase: GearOptions = { teeth: 20, module: 2, pressureAngle: 20, backlash: 0.1, shift: 0, bore: "round", boreD: 8, keyAuto: true, keyW: 3, keyDepth: 1.4, flat: 4.5, holes: 0, pair: false, teeth2: 30 };
-  record("gear", () => { gear(gearBase); gear({ ...gearBase, teeth: 9, bore: "key", holes: 5, pair: true }); gear({ ...gearBase, bore: "dflat", teeth: 40, module: 1 }); });
+  // the gear is only in Rust now (geargen.rs): its recorded polygon-clipping calls stay as pinned
+  for (const c of JSON.parse(gunzipSync(readFileSync(file)).toString()) as { name?: string }[]) if (/^gear \d+$/.test(c.name ?? "")) cases.push(c as typeof cases[number]);
   // the joint is only in Rust now: its recorded polygon-clipping calls stay as pinned
   for (const c of JSON.parse(gunzipSync(readFileSync(file)).toString()) as { name?: string }[]) if (/^joint \d+$/.test(c.name ?? "")) cases.push(c as typeof cases[number]);
   // the shelf is only in Rust now: its recorded polygon-clipping calls stay as pinned

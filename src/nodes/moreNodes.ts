@@ -18,10 +18,10 @@ import { toShapes } from "../editor/shapeOps";
 import { polarPlacements } from "../editor/arrayGeom";
 import { perforate, spotsOnPath } from "../editor/perforate";
 import { simplifyPath } from "../editor/simplify";
-import { gear } from "../gear";
 import { MANDALA_EDGES, MANDALA_CENTERS, MOTIFS, type MandalaOptions, type Pt as MandalaPt } from "../mandala";
 import { PUZZLE_SHAPES, type PuzzleOptions } from "../puzzle";
 import { rustNow } from "../wasm/rustNow";
+import type { MultiPolygon } from "polygon-clipping";
 
 /** Mandala und Puzzle rechnet nur noch Rust (generators.rs, puzzle.rs – sofort im Fenster als WebAssembly) */
 function inRust<T>(cmd: string, args: unknown): T {
@@ -128,11 +128,11 @@ export const MORE_NODES: NodeDef[] = [
     ],
     run: (_i, p, ctx) => {
       const bore = Math.max(0, num(p.bore));
-      const r = gear({
+      const r = inRust<{ gears: { area: MultiPolygon }[]; warnings: string[]; undercutX: number }>("gear_parts", { op: "gear", o: {
         teeth: Math.round(clamp(num(p.teeth, 20), 6, 300)), module: clamp(num(p.module, 2), 0.2, 20), pressureAngle: 20, backlash: 0.1, shift: 0,
         bore: bore > 0 ? "round" : "none", boreD: bore, keyAuto: true, keyW: 3, keyDepth: 1.4, flat: 4.5,
         holes: Math.round(clamp(num(p.holes), 0, 12)), pair: false, teeth2: 40
-      });
+      } });
       if (r.warnings.length) ctx.warn(r.warnings[0], { x: Math.max(0, r.undercutX).toFixed(2) });
       const area = r.gears[0].area.map(poly => poly.map(ring => ring.map(([x, y]) => [x * PX, y * PX] as [number, number])));
       return { shapes: toOrigin(toShapes(area, null)) };

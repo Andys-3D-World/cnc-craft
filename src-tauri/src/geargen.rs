@@ -515,6 +515,69 @@ fn part_json(area: &Multi, at: XY) -> Value {
 }
 
 /// Alle Zahlen eines Laufs wie gearFacts() im Fenster (src/gearFacts.ts): Teile (Fläche + Lage), kleinste Zahnlücke und
+/// Einzelteile für die Tests und die WebAssembly-Datei (die App braucht sie nicht): "outline" (Zahnkontur), "dims",
+/// "halfAngle", "key" (Nut nach DIN 6885), "bore", "undercut" (Verschiebung ohne Unterschnitt), "gear" (ein oder zwei Räder
+/// wie gear() früher im Fenster: Teile mit Maßen, Achsabstand, Lage, Hinweise)
+#[allow(dead_code)]
+pub fn parts(a: &Value) -> Result<Value, String> {
+    let f = |k: &str| a.get(k).and_then(|v| v.as_f64()).ok_or_else(|| k.to_string());
+    let opts = || -> Result<Opts, String> {
+        let mut o = a.get("o").cloned().ok_or("o")?;
+        if let Some(m) = o.as_object_mut() {
+            for (k, v) in [("kind", json!("spur")), ("rackBack", json!(6)), ("belt", json!("gt2")), ("flanges", json!(false)), ("chain", json!("08B"))] {
+                m.entry(k).or_insert(v);
+            }
+        }
+        serde_json::from_value(o).map_err(|e| e.to_string())
+    };
+    let dims_json = |z: f64, m: f64, alpha: f64, x: f64| {
+        let d = gear_dims(z, m, alpha, x);
+        json!({ "z": z, "m": m, "x": x, "d": m * z, "db": d.db, "da": d.da, "df": d.df, "p": PI * m })
+    };
+    match a.get("op").and_then(|v| v.as_str()) {
+        Some("outline") => {
+            let o = gear_outline(f("z")?, f("m")?, f("alpha")?, f("backlash")?, f("x")?, f("rot").unwrap_or(0.0))?;
+            Ok(json!({ "pts": o.pts, "rootGap": o.root_gap, "pointed": o.pointed }))
+        }
+        Some("dims") => Ok(dims_json(f("z")?, f("m")?, f("alpha")?, f("x").unwrap_or(0.0))),
+        Some("halfAngle") => Ok(json!(tooth_half_angle(f("z")?, f("m")?, f("alpha")?, f("backlash")?, f("x")?, f("rAt")?))),
+        Some("key") => Ok(json!({ "key": key_for(f("d")?).map(|k| json!({ "dMin": k.d_min, "dMax": k.d_max, "b": k.b, "t2": k.t2 })) })),
+        Some("undercut") => Ok(json!(no_undercut_shift(f("z")?, f("alpha")?))),
+        Some("rack") => {
+            let r = rack_outline(f("module")?, f("pressureAngle")?, f("backlash")?, f("teeth")?, f("back")?);
+            Ok(json!({ "pts": r.pts, "rootGap": r.root_gap, "length": r.length, "height": r.height }))
+        }
+        Some(op @ ("pulleyOD" | "pulleyArea")) => {
+            let b = belt(a.get("profile").and_then(|v| v.as_str()).unwrap_or("")).ok_or("profile")?;
+            if op == "pulleyOD" { Ok(json!(pulley_od(&b, f("z")?))) } else { Ok(json!(pulley_area(&b, f("z")?)?)) }
+        }
+        Some("sprocketDims") => {
+            let d = sprocket_dims(f("p")?, f("d1")?, f("z")?);
+            Ok(json!({ "ri": d.ri, "D": d.d, "da": d.da, "df": d.df }))
+        }
+        Some("sprocketArea") => Ok(json!(sprocket_area(f("p")?, f("d1")?, f("z")?)?)),
+        Some("bore") => {
+            let o = opts()?;
+            let (area, reach) = bore_area(&o)?;
+            Ok(json!({ "area": area, "reach": reach, "key": bore_key(&o).map(|(b, t2)| json!({ "b": b, "t2": t2 })) }))
+        }
+        Some("gear") => {
+            let o = opts()?;
+            let (gears, mesh) = gear(&o)?;
+            let warnings = spur_warnings(&o, &gears)?;
+            let xs = [o.shift, -o.shift];
+            let list: Vec<Value> = gears
+                .iter()
+                .enumerate()
+                .map(|(i, g)| json!({ "dims": dims_json(g.z, o.module, o.pressure_angle, xs[i.min(1)]), "area": g.area, "rootGap": g.root_gap, "pointed": g.pointed, "holes": g.holes }))
+                .collect();
+            let center = if gears.len() > 1 { o.module * (js_round(o.teeth) + js_round(o.teeth2)) / 2.0 } else { 0.0 };
+            Ok(json!({ "gears": list, "centerDist": center, "mesh": mesh, "warnings": warnings, "undercutX": no_undercut_shift(js_round(o.teeth), o.pressure_angle) }))
+        }
+        _ => Err("op".into()),
+    }
+}
+
 /// die Maße, Nut, Hinweise und Merker, aus denen das Fenster Info, Hinweise und Teilenamen macht
 pub fn build(o: &Opts) -> Result<Value, String> {
     let key_json = |k: Option<(f64, f64)>, out: &mut serde_json::Map<String, Value>| {
@@ -638,6 +701,19 @@ mod tests {
         }
     }
 
+    #[test]
+    fn parts_give_the_pieces_of_a_gear() {
+        let d = parts(&json!({ "op": "dims", "z": 24, "m": 1.5, "alpha": 20 })).unwrap();
+        assert_eq!((d["d"].as_f64(), d["da"].as_f64(), d["df"].as_f64()), (Some(36.0), Some(39.0), Some(32.25)));
+        assert_eq!(parts(&json!({ "op": "key", "d": 8 })).unwrap()["key"]["b"], json!(2.0));
+        assert_eq!(parts(&json!({ "op": "key", "d": 5 })).unwrap()["key"], Value::Null);
+        let base = json!({ "teeth": 12, "module": 2, "pressureAngle": 20, "backlash": 0.1, "shift": 0.3, "bore": "round", "boreD": 8,
+            "keyAuto": true, "keyW": 3, "keyDepth": 1.4, "flat": 4.5, "holes": 0, "pair": true, "teeth2": 40 });
+        let g = parts(&json!({ "op": "gear", "o": base })).unwrap();
+        assert_eq!(g["centerDist"], json!(52.0));
+        assert_eq!(g["gears"][1]["dims"]["x"], json!(-0.3));
+        assert!(parts(&json!({ "op": "outline", "z": 20, "m": 2, "alpha": 20, "backlash": 0.1, "x": 0 })).unwrap()["pts"].as_array().unwrap().len() > 40);
+    }
     #[test]
     fn same_gears_as_typescript() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures");

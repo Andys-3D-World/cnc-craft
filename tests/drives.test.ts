@@ -3,8 +3,18 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import polygonClipping from "polygon-clipping";
 import type { MultiPolygon } from "polygon-clipping";
-import { rackOutline, rackPinion, pulleyOD, pulleyArea, sprocketDims, sprocketArea, BELTS, BELT_PROFILES, CHAINS } from "../src/drives.ts";
-import { circle, type XY } from "../src/gear.ts";
+import { BELTS, BELT_PROFILES, CHAINS } from "../src/drives.ts";
+import type { XY } from "../src/gear.ts";
+import { rackOutline, rackPinion, pulleyOD, pulleyArea, sprocketDims, sprocketArea } from "./rustGen.ts"; // calculated only in Rust (geargen.rs)
+
+/** a roller of the chain as a ring of points */
+function circle(cx: number, cy: number, r: number): XY[] {
+  const n = 4 * Math.ceil(Math.max(48, Math.min(360, 2 * Math.PI * r / 0.3)) / 4);
+  const out: XY[] = [];
+  for (let i = 0; i < n; i++) out.push([cx + r * Math.cos(2 * Math.PI * i / n), cy + r * Math.sin(2 * Math.PI * i / n)]);
+  out.push([out[0][0], out[0][1]]);
+  return out;
+}
 
 const area = (m: MultiPolygon) => m.reduce((s, poly) => s + poly.reduce((t, r, i) => {
   let a = 0; for (let k = 0, j = r.length - 1; k < r.length; j = k++) a += r[j][0] * r[k][1] - r[k][0] * r[j][1];

@@ -138,3 +138,28 @@ const smallPart = (kind: string, v: object) => rust<SmallResult>("small_parts_ch
 export const labelPart = (o: LabelOptions) => smallPart("label", o);
 export const keychainPart = (o: KeychainOptions) => smallPart("keychain", o);
 export const framePart = (o: FrameOptions) => smallPart("frame", o);
+
+// ---- gears (geargen.rs; src/gear.ts and src/drives.ts keep types and tables) ----
+import type { GearOptions, GearResult, GearDims, XY as GearXY } from "../src/gear.ts";
+const gearPart = <T>(op: string, a: object) => rust<T>("gear_parts", { op, ...a });
+/** one or two gears like gear() used to give in the window */
+export const gear = (o: GearOptions) => gearPart<GearResult>("gear", { o });
+export const gearDims = (z: number, m: number, alpha: number, x = 0) => gearPart<GearDims>("dims", { z, m, alpha, x });
+export const gearOutline = (z: number, m: number, alpha: number, backlash: number, x: number, rot = 0) =>
+  gearPart<{ pts: GearXY[]; rootGap: number; pointed: boolean }>("outline", { z, m, alpha, backlash, x, rot });
+export const toothHalfAngle = (z: number, m: number, alpha: number, backlash: number, x: number, rAt: number) => gearPart<number>("halfAngle", { z, m, alpha, backlash, x, rAt });
+export const keyFor = (d: number) => gearPart<{ key: { b: number; t2: number } | null }>("key", { d }).key;
+export const noUndercutShift = (z: number, alpha: number) => gearPart<number>("undercut", { z, alpha });
+export const boreArea = (o: Pick<GearOptions, "bore" | "boreD" | "keyAuto" | "keyW" | "keyDepth" | "flat">) =>
+  gearPart<{ area: [number, number][][][]; reach: number; key: { b: number; t2: number } | null }>("bore", { o: { teeth: 20, module: 1, pressureAngle: 20, backlash: 0, shift: 0, holes: 0, pair: false, teeth2: 20, ...o } });
+import type { BeltProfile, RackOptions } from "../src/drives.ts";
+export const rackOutline = (o: RackOptions) => gearPart<{ pts: GearXY[]; rootGap: number; length: number; height: number }>("rack", o);
+/** pinion on a rack: gear outline turned so a gap meets the first tooth, centre m·z/2 above the pitch line */
+export function rackPinion(o: RackOptions, z: number): { pts: GearXY[]; at: GearXY } {
+  const n = Math.max(1, Math.round(o.teeth));
+  return { pts: gearOutline(z, o.module, o.pressureAngle, o.backlash, 0, -Math.PI / 2 + Math.PI / z).pts, at: [Math.floor((n - 1) / 2) * Math.PI * o.module, o.module * z / 2] };
+}
+export const pulleyOD = (profile: BeltProfile, z: number) => gearPart<number>("pulleyOD", { profile, z });
+export const pulleyArea = (profile: BeltProfile, z: number) => gearPart<[number, number][][][]>("pulleyArea", { profile, z });
+export const sprocketDims = (p: number, d1: number, z: number) => gearPart<{ ri: number; D: number; da: number; df: number }>("sprocketDims", { p, d1, z });
+export const sprocketArea = (p: number, d1: number, z: number) => gearPart<[number, number][][][]>("sprocketArea", { p, d1, z });

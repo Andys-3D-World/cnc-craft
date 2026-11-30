@@ -3,7 +3,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import polygonClipping from "polygon-clipping";
 import type { MultiPolygon } from "polygon-clipping";
-import { gear, gearDims, gearOutline, toothHalfAngle, boreArea, keyFor, noUndercutShift, type GearOptions, type XY } from "../src/gear.ts";
+import type { GearOptions, XY } from "../src/gear.ts";
+import { gear, gearDims, gearOutline, toothHalfAngle, boreArea, keyFor, noUndercutShift } from "./rustGen.ts"; // gears are calculated only in Rust (geargen.rs)
 
 const base: GearOptions = { teeth: 20, module: 2, pressureAngle: 20, backlash: 0.1, shift: 0, bore: "round", boreD: 8,
   keyAuto: true, keyW: 3, keyDepth: 1.4, flat: 4.5, holes: 0, pair: false, teeth2: 30 };
