@@ -8,8 +8,11 @@
  * settle() wartet, bis das Ergebnis zu den letzten Einstellungen passt (für OK).
  * Das Fenster rechnet selbst, wenn es Rust nicht gibt (Vorschau im Browser, Tests), Rust einen Fehler meldet (ab dann
  * für diesen Dialog) oder in der Antwort eine Zahl fehlt (null – das TypeScript hat dort NaN, und so soll es bleiben).
+ * Kennt das WebAssembly den Befehl (src-wasm/lib.rs), rechnet zuerst dieses – sofort, in der App und in der Vorschau.
+ * Bei Generatoren ohne TypeScript-Fassung ist ts nur noch rustOnly(cmd): dann gibt es eine Meldung statt einer Rechnung.
  */
 import { hasNull, importInApp, isErr } from "./importers/importRust";
+import { rustNowIfKnown } from "./wasm/rustNow";
 
 export interface DialogCalc<O, R> {
   /** neue Einstellungen: rechnen (sind sie dieselben wie beim letzten Ergebnis, wird es nur neu gezeigt) */
@@ -35,8 +38,11 @@ export function dialogCalc<O, R>(cmdOf: string | ((o: O) => string), args: (o: O
   let busy: Promise<void> | null = null;
 
   const compute = async (o: O): Promise<R> => {
-    if (!inRust) return ts(o);
     const cmd = typeof cmdOf === "string" ? cmdOf : cmdOf(o);
+    // sofort im WebAssembly (dieselben Rust-Dateien wie die App)
+    const w = rustNowIfKnown<R>(cmd, args(o));
+    if (w !== null && !isErr(w) && (opts.usable ? opts.usable(w) : !hasNull(w))) return w;
+    if (!inRust) return ts(o);
     const { invoke } = await import("@tauri-apps/api/core");
     let r: R;
     try { r = await invoke<R>(cmd, args(o)); }
@@ -93,4 +99,9 @@ export function dialogCalc<O, R>(cmdOf: string | ((o: O) => string), args: (o: O
     drop() { want = null; },
     close() { closed = true; }
   };
+}
+
+/** Für Generatoren, die es nur noch in Rust gibt: statt einer Rechnung im Fenster ein Fehler mit der übersetzten Meldung */
+export function rustOnly<O, R>(cmd: string): (o: O) => R {
+  return () => { throw new Error(`${cmd}: Rust (WebAssembly) is not available`); };
 }

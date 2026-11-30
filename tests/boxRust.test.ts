@@ -1,4 +1,5 @@
-// Box generator: TypeScript (src/box.ts) and Rust (src-tauri/src/boxgen.rs) must make the same panels (names, sizes,
+// Box generator: only Rust (src-tauri/src/boxgen.rs, here in the WebAssembly build) makes the panels now – the TypeScript copy
+// is deleted; the pinned panels stay the reference. Rust must make the same panels (names, sizes,
 // outlines, holes, bend lines, places) for every box type, with and without kerf and dogbones, and the same small
 // helpers (outerSize, diceMinHeight, diceAngle, cabinetDrawer, hingeHoleD). Pinned in fixtures/boxgen-cases.json.gz
 // (long point lists as count and hash, rounded to 6 decimals); `cargo test boxgen` compares.
@@ -7,7 +8,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { BOX_TYPES, boxPanels, cabinetDrawer, diceAngle, diceMinHeight, hingeHoleD, outerSize, type BoxOptions } from "../src/box.ts";
+import { BOX_TYPES, cabinetDrawer, diceAngle, diceMinHeight, hingeHoleD, outerSize, type BoxOptions } from "../src/box.ts";
+import { boxPanels } from "./rustGen.ts";
 
 const file = new URL("./fixtures/boxgen-cases.json.gz", import.meta.url);
 const fnv = (t: string) => { let h = 0x811c9dc5; for (let i = 0; i < t.length; i++) h = Math.imul(h ^ t.charCodeAt(i), 0x01000193) >>> 0; return h; };
@@ -34,7 +36,8 @@ test("box generator: pinned result for Rust (boxgen-cases.json.gz)", () => {
   for (const v of extra) { const o = { ...B, ...v }; cases.push({ o, want: digest(boxPanels(o)) }); }
   const helpers = cases.map(c => ({ o: c.o, size: outerSize(c.o), diceMin: diceMinHeight(c.o), diceDeg: diceAngle(c.o), drawer: cabinetDrawer(c.o), hole: hingeHoleD(c.o.t, c.o.kerf) }));
   assert.ok(cases.length >= 100);
-  const text = JSON.stringify({ cases, helpers }) + "\n";
-  if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(text, { level: 9 }));
-  assert.equal(gunzipSync(readFileSync(file)).toString(), text, "fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change");
+  // Rust's panels come in its own field order: the content is compared, not the text
+  const pinned = JSON.parse(gunzipSync(readFileSync(file)).toString());
+  if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(JSON.stringify({ cases, helpers }) + "\n", { level: 9 }));
+  else assert.deepEqual(JSON.parse(JSON.stringify({ cases, helpers })), pinned, "fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change");
 });

@@ -6,12 +6,13 @@ import { loadSettings, saveSettings } from "./genRun";
 import { app, bedSizeMm } from "./editorState";
 import { createPolyline, MM_TO_PIXEL } from "../shapeTransform";
 import { t } from "../i18n/i18n";
-import { boxPanels, outerSize, diceMinHeight, diceAngle, BOX_TYPES, BOX_GROUPS, LIDDED, isFlex, type BoxOptions, type BoxType, type Panel } from "../box";
-import { dialogCalc } from "../dialogCalc";
+import { outerSize, diceMinHeight, diceAngle, BOX_TYPES, BOX_GROUPS, LIDDED, isFlex, type BoxOptions, type BoxType, type Panel } from "../box";
+import { dialogCalc, rustOnly } from "../dialogCalc";
 import { Box3DView } from "./box3d";
 import { asLength } from "../units";
 
-type Panels = ReturnType<typeof boxPanels>;
+/** die Platten rechnet nur noch Rust (boxgen.rs: in der App und im Fenster als WebAssembly) */
+type Panels = Panel[];
 
 /** Prüfungen mit den fertigen Platten (die Maße prüft validSizes im Dialog vorher) */
 function validPanels(b: BoxOptions, ps: Panels): boolean {
@@ -160,8 +161,8 @@ export function openBoxDialog(log: (s: string) => void, done: () => void) {
     return true;
   };
   // in der App rechnet Rust die Platten (boxgen.rs) – auch ohne Schnittspalt für die 3D-Ansicht –, sonst box.ts
-  const calc = dialogCalc<BoxOptions, Panels>("box_check", b => ({ o: b }), boxPanels, (ps, b) => showResult(ps, b));
-  const calc3d = dialogCalc<BoxOptions, Panels>("box_check", b => ({ o: b }), boxPanels, (ps, b) => {
+  const calc = dialogCalc<BoxOptions, Panels>("box_check", b => ({ o: b }), rustOnly("box_check"), (ps, b) => showResult(ps, b));
+  const calc3d = dialogCalc<BoxOptions, Panels>("box_check", b => ({ o: b }), rustOnly("box_check"), (ps, b) => {
     if (mode === "3d") view3d.setPanels(ps, b.t, parseFloat($("box-explode").value) || 0);
   });
   const showInvalid = (b: BoxOptions) => {

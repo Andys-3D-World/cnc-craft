@@ -1,7 +1,8 @@
 // Tests für den Box-Generator – laufen mit `npm test`
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { boxPanels, outerSize, hingeAxis, cabinetDrawer, diceMinHeight, diceAngle, BOX_TYPES, type BoxOptions, type Panel } from "../src/box.ts";
+import { outerSize, hingeAxis, cabinetDrawer, diceMinHeight, diceAngle, BOX_TYPES, type BoxOptions, type Panel } from "../src/box.ts";
+import { boxPanels } from "./rustGen.ts";
 
 type Pt = { x: number; y: number };
 const base: BoxOptions = { w: 120, d: 90, h: 70, inner: false, t: 3, finger: 9, lid: true, kerf: 0, nx: 1, ny: 2, overhang: 5, shelves: 2, radius: 15, sides: 6 };

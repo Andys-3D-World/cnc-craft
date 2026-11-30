@@ -61,6 +61,11 @@ export function rustNow<T>(cmd: string, args: unknown): T | null {
   return call<T>(cmd, enc.encode(JSON.stringify(args)), false);
 }
 
+/** wie rustNow, aber ein Befehl, den die WebAssembly-Datei nicht kennt, ist kein Fehler (null, ohne Meldung) */
+export function rustNowIfKnown<T>(cmd: string, args: unknown): T | null {
+  return call<T>(cmd, enc.encode(JSON.stringify(args)), false, true);
+}
+
 /** Sofort in Rust; ohne WebAssembly oder wenn die Antwort nicht passt (ok), rechnet das Fenster (ts) */
 export function nowOr<T>(cmd: string, args: unknown, ts: () => T, ok: (r: any) => boolean): T {
   const r = rustNow<T>(cmd, args);
@@ -115,7 +120,7 @@ export function rustNowRaw<T>(cmd: string, data: Uint8Array): T | null {
   return call<T>(cmd, data, true);
 }
 
-function call<T>(cmd: string, a: Uint8Array, raw: boolean): T | null {
+function call<T>(cmd: string, a: Uint8Array, raw: boolean, quietUnknown = false): T | null {
   const x = ex;
   if (!x) return null;
   let cp = 0, ap = 0;
@@ -125,7 +130,10 @@ function call<T>(cmd: string, a: Uint8Array, raw: boolean): T | null {
     const n = raw ? x.wasm_call_raw(cp, c.length, ap, a.length) : x.wasm_call(cp, c.length, ap, a.length);
     const out = JSON.parse(dec.decode(new Uint8Array(x.memory.buffer, x.wasm_out_ptr(), n)));
     x.wasm_free(cp, c.length); x.wasm_free(ap, a.length);
-    if ("err" in out) { console.warn(`${cmd}: Rust (WebAssembly) refused – ${out.err}`); return null; }
+    if ("err" in out) {
+      if (!(quietUnknown && String(out.err).startsWith("unknown command"))) console.warn(`${cmd}: Rust (WebAssembly) refused – ${out.err}`);
+      return null;
+    }
     return out.ok as T;
   } catch (e) {
     // Absturz in Rust: diese Instanz nicht mehr benutzen, im Hintergrund eine frische holen

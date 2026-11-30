@@ -1,4 +1,4 @@
 # WebAssembly: großer Stapel (die Ring-Suche in polyclip geht wie in JavaScript in die Tiefe – in der App bekommt sie
-# einen eigenen Faden mit 64 MB)
+# einen eigenen Faden mit 64 MB – hier ebenso 64 MB, auch für Vogelhaus, Trennwand und Formen-Box)
 [target.wasm32-unknown-unknown]
-rustflags = ["-C", "link-arg=-zstack-size=33554432"]
+rustflags = ["-C", "link-arg=-zstack-size=67108864"]
