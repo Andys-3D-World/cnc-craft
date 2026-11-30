@@ -13,6 +13,7 @@ type Exports = {
   wasm_call(cmdPtr: number, cmdLen: number, argPtr: number, argLen: number): number;
   wasm_call_raw(cmdPtr: number, cmdLen: number, dataPtr: number, dataLen: number): number;
   wasm_out_ptr(): number;
+  wasm_call_bin?(cmdPtr: number, cmdLen: number, dataPtr: number, dataLen: number): number;
   // Drehbank-Simulation als Sitzung (fehlen in älteren Dateien)
   wasm_lathe_open?(ptr: number, len: number): number;
   wasm_lathe_frame?(i: number, frac: number, cut: number, seg: number): number;
@@ -198,4 +199,33 @@ export function latheClose(owner: object) {
   if (!latheOwns(owner)) return;
   try { ex?.wasm_lathe_close?.(); } catch { /* egal */ }
   latheOwner = null;
+}
+
+/**
+ * Rohdaten hinein, Rohdaten heraus (große Zahlenlisten): Antwort = JSON-Kopf + Listen als eigene Kopie (ArrayBuffer ab
+ * Byte 0, damit Float32Array/Float64Array darauf passen). null = nicht verfügbar oder gescheitert (das Fenster rechnet).
+ */
+export function rustNowBin(cmd: string, data: Uint8Array): { head: any; body: ArrayBuffer } | null {
+  const x = ex;
+  if (!x?.wasm_call_bin) return null;
+  let cp = 0, ap = 0;
+  const c = enc.encode(cmd);
+  try {
+    cp = put(x, c); ap = put(x, data);
+    const r = x.wasm_call_bin(cp, c.length, ap, data.length) >>> 0;
+    x.wasm_free(cp, c.length); x.wasm_free(ap, data.length);
+    const base = x.wasm_out_ptr();
+    if (r & 0x80000000) {
+      const out = JSON.parse(dec.decode(new Uint8Array(x.memory.buffer, base, r & 0x7fffffff)));
+      console.warn(`${cmd}: Rust (WebAssembly) refused – ${out.err}`);
+      return null;
+    }
+    const all = x.memory.buffer.slice(base, base + r), hl = new DataView(all).getUint32(0, true);
+    return { head: JSON.parse(dec.decode(new Uint8Array(all, 4, hl))), body: all.slice(4 + hl) };
+  } catch (e) {
+    console.warn(`${cmd}: Rust (WebAssembly) failed, the window calculates –`, e);
+    ex = null;
+    void instantiate().catch(() => {});
+    return null;
+  }
 }

@@ -7,6 +7,7 @@
  */
 import type { SimProgram } from "./gcodeParser.ts";
 import type { WrapSimOpts } from "./rotarySim.ts";
+import { rustNowBin } from "../wasm/rustNow.ts";
 
 /** FNV-1a, 32 bit, über die Bytes (little-endian) einer Liste */
 function hb(v: ArrayBufferView): number {
@@ -48,4 +49,36 @@ export function rotarySimBody(p: SimProgram, R: number, mode: "surface" | "a", o
   for (const a of f32) { out.set(new Uint8Array(Float32Array.from(a).buffer), at); at += n * 4; }
   out.set(new Uint8Array(Float64Array.from(p.t0.subarray(0, n)).buffer), at);
   return out;
+}
+
+const fin = (v: unknown) => typeof v === "number" && Number.isFinite(v);
+
+/**
+ * Wickeln in Rust (rotarysim.rs als WebAssembly, „rotary_wrap“) – dasselbe Programm wie wrapSimProgram, gebaut aus Rusts
+ * Listen. null = nicht verfügbar, zu groß oder die Antwort passt nicht (dann wickelt das Fenster).
+ */
+export function wrapFromRust(p: SimProgram, R: number, mode: "surface" | "a", o: WrapSimOpts): SimProgram | null {
+  const body = rotarySimBody(p, R, mode, o, 2_000_000);
+  const r = body && rustNowBin("rotary_wrap", body);
+  if (!r) return null;
+  const h = r.head, n = h?.n, b = h?.bounds;
+  if (!Number.isInteger(n) || n < 0 || !b || ![b.minX, b.minY, b.minZ, b.maxX, b.maxY, b.maxZ].every(fin) || !fin(h.aMin) || !fin(h.aMax)) return null;
+  const nf = 7 + (h.plain ? 1 : 0) + 1 + (h.theta ? 1 : 0) + (h.raster ? 6 : 0);
+  if (r.body.byteLength !== n * (nf * 4 + 1 + 4 + 8 + (h.face ? 2 : 0))) return null;
+  let at = 0;
+  const f32 = () => { const a = new Float32Array(r.body.slice(at, at + 4 * n)); at += 4 * n; return a; };
+  const [x0, y0, z0, x1, y1, z1, dur] = [f32(), f32(), f32(), f32(), f32(), f32(), f32()];
+  const durPlain = h.plain ? f32() : undefined, depth = f32(), theta = h.theta ? f32() : undefined;
+  const raster = h.raster ? { x0: f32(), y0: f32(), z0: f32(), x1: f32(), y1: f32(), z1: f32(), face: null as Int16Array | null } : undefined;
+  const type = new Uint8Array(r.body.slice(at, at + n)); at += n;
+  const line = new Uint32Array(r.body.slice(at, at + 4 * n)); at += 4 * n;
+  const t0 = new Float64Array(r.body.slice(at, at + 8 * n)); at += 8 * n;
+  if (raster && h.face) { raster.face = new Int16Array(r.body.slice(at, at + 2 * n)); at += 2 * n; }
+  const cut = Array.isArray(h.cut) && h.cut.length === 2 && h.cut.every(fin) ? { cutMinZ: h.cut[0], cutMaxZ: h.cut[1] } : {};
+  const stock = o.stock ?? { shape: "round" as const, diameter: 2 * R, width: 0, height: 0, sides: 4, flats: 0, d0: 0, d1: 0, coneLen: 1 };
+  return {
+    ...p, n, x0, y0, z0, x1, y1, z1, type, line, t0, dur, durPlain, a0: undefined, a1: undefined,
+    bounds: { minX: b.minX, minY: b.minY, minZ: b.minZ, maxX: b.maxX, maxY: b.maxY, maxZ: b.maxZ }, ...cut,
+    rotary: { R, flat: p.bounds, aMin: h.aMin, aMax: h.aMax, along: h.alongY ? "y" : "x", stock, depth, ...(raster ? { theta, raster } : {}) }
+  };
 }

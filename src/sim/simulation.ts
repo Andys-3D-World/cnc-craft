@@ -38,7 +38,7 @@ import { machine, setOverride, MACHINE_EVENT } from "../machine";
 import { bedSizeMm } from "../editor/editorState";
 import { openResumeDialog } from "../ui/resumeDialog";
 import { wrapSimProgram, type WrapSimOpts } from "./rotarySim";
-import { rotarySimBody, rotarySimSummary } from "./rotarySimRust";
+import { rotarySimBody, rotarySimSummary, wrapFromRust } from "./rotarySimRust";
 import { checkImport, importInApp } from "../importers/importRust";
 import { rotary } from "../rotary";
 import { refRadius } from "../rotaryStock";
@@ -552,8 +552,13 @@ function finishSim(p: SimProgram, src: Source): SimProgram {
   return p;
 }
 
-/** Wickeln; in der App rechnet Rust dasselbe nach (rotarysim.rs) – nur Vergleich, angezeigt wird dieses Ergebnis */
+/**
+ * Wickeln: Rust (rotarysim.rs als WebAssembly) wickelt und das Fenster baut das Programm aus seinen Listen. Ohne
+ * WebAssembly, bei sehr großen Programmen oder einer unpassenden Antwort wickelt das Fenster (in der App vergleicht Rust dann)
+ */
 function wrapChecked(p: SimProgram, R: number, mode: "surface" | "a", o: WrapSimOpts): SimProgram {
+  const r = wrapFromRust(p, R, mode, o);
+  if (r) return r;
   const w = wrapSimProgram(p, R, mode, o);
   // nicht bei riesigen Programmen: die Prüfsummen kosten Zeit im Fenster
   if (importInApp() && w.n <= 1_000_000) { const body = rotarySimBody(p, R, mode, o); if (body) checkImport("rotary_sim_check", body, rotarySimSummary(w)); }

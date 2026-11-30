@@ -42,6 +42,8 @@
 #[path = "../src-tauri/src/jobresume.rs"] pub mod jobresume;
 #[path = "../src-tauri/src/lathe.rs"] pub mod lathe;
 #[path = "../src-tauri/src/lathesim.rs"] pub mod lathesim;
+#[path = "../src-tauri/src/rotarystock.rs"] pub mod rotarystock;
+#[path = "../src-tauri/src/rotarysim.rs"] pub mod rotarysim;
 
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -252,4 +254,74 @@ pub unsafe extern "C" fn wasm_lathe_frame(i: f64, frac: f64, cut: u32, seg: f64)
         }
     }
     set_out(out)
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// ROHDATEN HINEIN, ROHDATEN HERAUS (für große Zahlenlisten): Antwort = 4 Byte Länge eines JSON-Kopfs, der Kopf, dann
+// die Listen (little endian). Fehler: leere Antwort, der Text steht dann als JSON {"err"} – siehe wasm_bin_err.
+// ---------------------------------------------------------------------------------------------------------------------
+
+fn bin_with_head(head: &Value, lists: &[&[u8]]) -> Vec<u8> {
+    let h = serde_json::to_vec(head).unwrap_or_default();
+    let mut out = Vec::with_capacity(4 + h.len() + lists.iter().map(|l| l.len()).sum::<usize>());
+    out.extend_from_slice(&(h.len() as u32).to_le_bytes());
+    out.extend_from_slice(&h);
+    for l in lists {
+        out.extend_from_slice(l);
+    }
+    out
+}
+fn le_f32(v: &[f32]) -> Vec<u8> {
+    v.iter().flat_map(|x| x.to_le_bytes()).collect()
+}
+
+/// Drehachse (rotarysim.rs): das gelesene Programm wickeln wie wrapSimProgram in src/sim/rotarySim.ts. Hinein wie
+/// rotary_sim_check (rotarySimBody); heraus der Kopf {n, bounds, cut, aMin, aMax, alongY, plain, theta, raster, face}
+/// und die Listen x0 y0 z0 x1 y1 z1 dur [durPlain] depth [theta] [Raster x0 … z1] als f32, type als u8, line als u32,
+/// t0 als f64, [face als i16]
+fn rotary_wrap(data: &[u8]) -> Result<Vec<u8>, String> {
+    let (head, p) = rotarysim::split_body(data)?;
+    let w = rotarysim::wrap_sim_program(&p, head.r, head.mode == "a", &head.o);
+    let h = json!({ "n": w.n, "bounds": w.bounds, "cut": w.cut.map(|(a, b)| [a, b]), "aMin": w.a_min, "aMax": w.a_max, "alongY": w.along_y,
+        "plain": w.dur_plain.is_some(), "theta": w.theta.is_some(), "raster": w.raster.is_some(),
+        "face": w.raster.as_ref().is_some_and(|r| r.face.is_some()) });
+    let mut lists: Vec<Vec<u8>> = vec![le_f32(&w.x0), le_f32(&w.y0), le_f32(&w.z0), le_f32(&w.x1), le_f32(&w.y1), le_f32(&w.z1), le_f32(&w.dur)];
+    if let Some(d) = &w.dur_plain {
+        lists.push(le_f32(d));
+    }
+    lists.push(le_f32(&w.depth));
+    if let Some(t) = &w.theta {
+        lists.push(le_f32(t));
+    }
+    if let Some(r) = &w.raster {
+        for l in [&r.x0, &r.y0, &r.z0, &r.x1, &r.y1, &r.z1] {
+            lists.push(le_f32(l));
+        }
+    }
+    lists.push(w.kind.clone());
+    lists.push(w.line.iter().flat_map(|x| x.to_le_bytes()).collect());
+    lists.push(w.t0.iter().flat_map(|x| x.to_le_bytes()).collect());
+    if let Some(f) = w.raster.as_ref().and_then(|r| r.face.as_ref()) {
+        lists.push(f.iter().flat_map(|x| x.to_le_bytes()).collect());
+    }
+    let refs: Vec<&[u8]> = lists.iter().map(|l| l.as_slice()).collect();
+    Ok(bin_with_head(&h, &refs))
+}
+
+fn dispatch_bin(cmd: &str, data: &[u8]) -> Result<Vec<u8>, String> {
+    match cmd {
+        "rotary_wrap" => rotary_wrap(data),
+        _ => Err(format!("unknown binary command {cmd}")),
+    }
+}
+
+/// Rohdaten hinein, Rohdaten heraus (bei wasm_out_ptr). Bei einem Fehler steht dort {"err": …} als JSON mit Länge 0x80000000 | n
+#[no_mangle]
+pub unsafe extern "C" fn wasm_call_bin(cmd_ptr: *const u8, cmd_len: usize, data_ptr: *const u8, data_len: usize) -> usize {
+    let cmd = std::str::from_utf8(std::slice::from_raw_parts(cmd_ptr, cmd_len)).unwrap_or("");
+    let data = std::slice::from_raw_parts(data_ptr, data_len);
+    match dispatch_bin(cmd, data) {
+        Ok(b) => set_out(b),
+        Err(e) => set_out(serde_json::to_vec(&json!({ "err": e })).unwrap_or_default()) | 0x8000_0000,
+    }
 }
