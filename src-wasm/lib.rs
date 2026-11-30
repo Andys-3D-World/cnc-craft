@@ -76,6 +76,7 @@
 #[path = "../src-tauri/src/seasonshapes.rs"] pub mod seasonshapes;
 #[path = "../src-tauri/src/nodegraph.rs"] pub mod nodegraph;
 #[path = "../src-tauri/src/nest.rs"] pub mod nest;
+#[path = "../src-tauri/src/importpdf.rs"] pub mod importpdf;
 #[path = "../src-tauri/src/pcbparse.rs"] pub mod pcbparse;
 #[path = "../src-tauri/src/offsetopen.rs"] pub mod offsetopen;
 #[path = "../src-tauri/src/qrencode.rs"] pub mod qrencode;
@@ -345,6 +346,8 @@ pub unsafe extern "C" fn wasm_call(cmd_ptr: *const u8, cmd_len: usize, arg_ptr: 
 fn dispatch_raw(cmd: &str, data: &[u8]) -> Result<Value, String> {
     match cmd {
         "polyclip" => polyclip::run_body(data),
+        // PDF sofort im Fenster lesen (Rohdaten hin, { ok: … } zurück)
+        "import_pdf_now" => Ok(json!({ "ok": importpdf::parse_pdf(data) })),
         _ => Err(format!("unknown raw command {cmd}")),
     }
 }

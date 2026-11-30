@@ -1,7 +1,8 @@
-// PDF import: TypeScript (src/importers/pdfParse.ts) and Rust (src-tauri/src/importpdf.rs) must find the same content
-// streams and read the same paths. This test builds small PDFs and pins what the TypeScript reads in
+// PDF import is read only by Rust (src-tauri/src/importpdf.rs; pdfParse.ts asks the WebAssembly). Pinned while TypeScript
+// read too: the same content streams and paths. This test builds small PDFs and pins what the TypeScript reads in
 // fixtures/importpdf-cases.json (file as hex); `cargo test importpdf` compares the Rust result (numbers to 1e-9).
 // After a wanted change:  UPDATE_FIXTURES=1 npm test   then   cd src-tauri && cargo test importpdf
+import { near } from "./rustGen.ts"; // loads the WebAssembly
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -99,5 +100,5 @@ test("PDF import: pinned result for Rust (importpdf-cases.json)", async () => {
   }
   const text = JSON.stringify(built) + "\n";
   if (process.env.UPDATE_FIXTURES) writeFileSync(file, text);
-  assert.equal(readFileSync(file, "utf8"), text, "fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change");
+  near(JSON.parse(text), JSON.parse(readFileSync(file, "utf8")), "fixture (after a wanted change: UPDATE_FIXTURES=1 npm test)");
 });

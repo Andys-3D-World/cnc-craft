@@ -17,6 +17,8 @@ serde = { version = "1", features = ["derive"] }
 # dieselben Einstellungen wie in der App (Zahlen genau einlesen, Felder in ihrer Reihenfolge)
 serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
 libm = "0.2"
+# PDF-Inhalte entpacken (importpdf.rs) – dieselbe Bibliothek wie in der App (src-tauri), reines Rust (miniz_oxide)
+flate2 = "1"
 
 [profile.release]
 opt-level = 3

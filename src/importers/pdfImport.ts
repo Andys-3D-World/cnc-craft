@@ -1,6 +1,6 @@
 /**
  * PDF- UND AI-IMPORT: Meldungen zum Ergebnis des Lesers. In der App liest Rust (src-tauri/src/importpdf.rs), sonst
- * pdfParse.ts – beide lesen gleich (importRust.ts, readInRust).
+ * dieselbe Rust-Datei als WebAssembly (pdfParse.ts) – importRust.ts, readInRust.
  */
 import { ImportResult, emptyResult } from "./common";
 import { pdfParse } from "./pdfParse";
