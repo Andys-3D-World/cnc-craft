@@ -33,6 +33,8 @@ let handler: (cmd: string, args: any) => Promise<unknown> = async () => { throw 
 const calls: string[] = [];
 (globalThis as any).window = { __TAURI_INTERNALS__: { invoke: (cmd: string, args: any) => { calls.push(cmd); return handler(cmd, args); }, transformCallback: () => 0 } };
 
+const rn = await import("../src/wasm/rustNow.ts");
+assert.ok(await rn.loadRustNow(readFileSync(new URL("../public/wasm/cnc_core.wasm", import.meta.url))), "public/wasm/cnc_core.wasm – npm test builds it");
 const { parseDxf } = await import("../src/importers/dxfImport.ts");
 const { parseHpgl, parseGcode } = await import("../src/importers/plotImport.ts");
 const { dxfParse } = await import("../src/importers/dxfParse.ts");

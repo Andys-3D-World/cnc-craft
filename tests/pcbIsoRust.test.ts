@@ -2,6 +2,7 @@
 // copper outlines, isolation lines (all passes), nets and narrow places. This test reads small Gerber boards with
 // parseGerber, runs isolate and pins the result in fixtures/pcbiso-cases.json.gz; `cargo test pcbiso` compares
 // (numbers to 1e-9, the rest exactly). After a wanted change:  UPDATE_FIXTURES=1 npm test  then  cd src-tauri && cargo test pcbiso
+import { near } from "./rustGen.ts"; // loads the WebAssembly (the file is read only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -49,5 +50,5 @@ test("PCB isolation: pinned result for Rust (pcbiso-cases.json.gz)", () => {
   });
   const text = JSON.stringify(built) + "\n";
   if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(text, { level: 9 }));
-  assert.equal(gunzipSync(readFileSync(file)).toString(), text, "fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change");
+  near(JSON.parse(text), JSON.parse(gunzipSync(readFileSync(file)).toString()), "fixture (after a wanted change: UPDATE_FIXTURES=1 npm test)");
 });

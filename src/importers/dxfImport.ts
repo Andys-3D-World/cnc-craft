@@ -1,6 +1,6 @@
 /**
  * DXF-IMPORT: Texte (Einheit, Hinweise, Info) zum Ergebnis des Lesers. In der App liest Rust (src-tauri/src/importdxf.rs),
- * sonst dxfParse.ts – beide lesen gleich (importRust.ts, readInRust).
+ * sonst dieselbe Rust-Datei als WebAssembly (dxfParse.ts) – importRust.ts, readInRust.
  */
 import { ImportResult, emptyResult } from "./common";
 import { dxfParse, UNITS_TO_MM, type DxfParsed } from "./dxfParse";

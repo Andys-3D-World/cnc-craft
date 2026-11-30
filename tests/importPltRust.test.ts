@@ -1,7 +1,8 @@
-// HPGL/PLT and G-code import: TypeScript (src/importers/plotParse.ts) and Rust (src-tauri/src/importplt.rs) must read the
+// HPGL/PLT and G-code import is read only by Rust (src-tauri/src/importplt.rs; plotParse.ts asks the WebAssembly). Pinned while TypeScript read too; the
 // same paths and circles. This test builds the shared cases and pins what the TypeScript reads in
 // fixtures/importplt-cases.json; `cargo test importplt` compares the Rust result (points to 1e-9 mm, the rest exactly).
 // After a wanted change:  UPDATE_FIXTURES=1 npm test   then   cd src-tauri && cargo test importplt
+import { near } from "./rustGen.ts"; // loads the WebAssembly (the file is read only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -95,5 +96,5 @@ test("HPGL and G-code import: pinned result for Rust (importplt-cases.json)", ()
   for (const c of built) for (const p of c.want.paths) for (const v of p) assert.ok(v.every(Number.isFinite), `${c.name}: point ${v}`);
   const text = JSON.stringify(built) + "\n";
   if (process.env.UPDATE_FIXTURES) writeFileSync(file, text);
-  assert.equal(readFileSync(file, "utf8"), text, "fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change");
+  near(JSON.parse(text), JSON.parse(readFileSync(file, "utf8")), "fixture (after a wanted change: UPDATE_FIXTURES=1 npm test)");
 });

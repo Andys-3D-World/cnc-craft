@@ -79,6 +79,17 @@ export async function readInRust<T>(cmd: string, args: Record<string, unknown> |
   return rust;
 }
 
+/**
+ * Datei sofort in Rust lesen (WebAssembly, Befehl …_now): Antwort { ok } oder { error } – der Fehler kommt als Ausnahme
+ * mit derselben Meldung wie früher im Fenster. Ohne WebAssembly ebenfalls eine Ausnahme.
+ */
+export function readNow<T>(cmd: string, args: Record<string, unknown>): T {
+  const r = rustNowIfKnown<{ ok?: T; error?: string }>(cmd, args);
+  if (r && typeof r === "object" && "ok" in r) return r.ok as T;
+  if (r && typeof r === "object" && typeof r.error === "string") throw new Error(r.error);
+  throw new Error(`${cmd}: Rust (WebAssembly) is not available`);
+}
+
 /** ts für readInRust, wo es nur noch Rust gibt: ohne Rust ein Fehler statt einer Rechnung */
 export const noWindowCopy = (cmd: string) => (): never => { throw new Error(`${cmd}: Rust (WebAssembly) is not available`); };
 

@@ -1,7 +1,8 @@
-// Gerber and Excellon reading: TypeScript (src/pcb/gerber.ts, src/pcb/excellon.ts) and Rust (src-tauri/src/pcbparse.rs)
+// Gerber and Excellon are read only by Rust (src-tauri/src/pcbparse.rs; gerber.ts and excellon.ts ask the WebAssembly). Pinned while TypeScript read too:
 // must read the same objects, lines, holes, slots and notes. This test pins what the TypeScript reads in
 // fixtures/pcbparse-cases.json; `cargo test pcbparse` compares (numbers to 1e-9, the rest exactly).
 // After a wanted change:  UPDATE_FIXTURES=1 npm test   then   cd src-tauri && cargo test pcbparse
+import { near } from "./rustGen.ts"; // loads the WebAssembly (the file is read only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -72,5 +73,5 @@ test("Gerber and Excellon reading: pinned result for Rust (pcbparse-cases.json)"
   });
   const text = JSON.stringify(built) + "\n";
   if (process.env.UPDATE_FIXTURES) writeFileSync(file, text);
-  assert.equal(readFileSync(file, "utf8"), text, "fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change");
+  near(JSON.parse(text), JSON.parse(readFileSync(file, "utf8")), "fixture (after a wanted change: UPDATE_FIXTURES=1 npm test)");
 });

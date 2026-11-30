@@ -1,7 +1,8 @@
-// DXF import: TypeScript (src/importers/dxfParse.ts) and Rust (src-tauri/src/importdxf.rs) must read the same paths,
+// DXF import is read only by Rust (src-tauri/src/importdxf.rs; dxfParse.ts asks the WebAssembly). Pinned while TypeScript read too; the same paths,
 // circles, texts, units and counts. This test builds the shared cases and pins what the TypeScript reads in
 // fixtures/importdxf-cases.json; `cargo test importdxf` compares the Rust result (numbers to 1e-9, the rest exactly).
 // After a wanted change:  UPDATE_FIXTURES=1 npm test   then   cd src-tauri && cargo test importdxf
+import { near } from "./rustGen.ts"; // loads the WebAssembly (the file is read only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
@@ -87,5 +88,5 @@ test("DXF import: pinned result for Rust (importdxf-cases.json)", () => {
   for (const c of built) finite(c.want, c.name);
   const text = JSON.stringify(built) + "\n";
   if (process.env.UPDATE_FIXTURES) writeFileSync(file, text);
-  assert.equal(readFileSync(file, "utf8"), text, "fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change");
+  near(JSON.parse(text), JSON.parse(readFileSync(file, "utf8")), "fixture (after a wanted change: UPDATE_FIXTURES=1 npm test)");
 });

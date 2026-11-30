@@ -76,6 +76,7 @@
 #[path = "../src-tauri/src/seasonshapes.rs"] pub mod seasonshapes;
 #[path = "../src-tauri/src/nodegraph.rs"] pub mod nodegraph;
 #[path = "../src-tauri/src/nest.rs"] pub mod nest;
+#[path = "../src-tauri/src/pcbparse.rs"] pub mod pcbparse;
 #[path = "../src-tauri/src/offsetopen.rs"] pub mod offsetopen;
 #[path = "../src-tauri/src/qrencode.rs"] pub mod qrencode;
 #[path = "../src-tauri/src/barcode.rs"] pub mod barcode;
@@ -219,6 +220,25 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
         "layout_parts" => layoutops::parts(a)?,
         "layout_check" => layoutops::run(&parse(a, "job")?),
         "shape_ops_check" => shapeops::run(&parse(a, "job")?).unwrap_or_else(|e| json!({ "err": e })),
+        // Dateien lesen sofort im Fenster: Antwort { ok: … } oder { error: "…" } (wie die Meldung beim Lesen)
+        "import_dxf_now" => match importdxf::parse_dxf(&parse::<String>(a, "text")?) {
+            Ok(p) => json!({ "ok": p }),
+            Err(e) => json!({ "error": e }),
+        },
+        "import_plt_now" => {
+            let text: String = parse(a, "text")?;
+            let kind: String = parse(a, "kind")?;
+            json!({ "ok": if kind == "hpgl" { importplt::parse_hpgl(&text) } else { importplt::parse_gcode(&text) } })
+        }
+        "pcb_parse_now" => {
+            let text: String = parse(a, "text")?;
+            let kind: String = parse(a, "kind")?;
+            let r = if kind == "gerber" { pcbparse::parse_gerber(&text).map(|g| json!(g)) } else { pcbparse::parse_excellon(&text).map(|d| json!(d)) };
+            match r {
+                Ok(v) => json!({ "ok": v }),
+                Err(e) => json!({ "error": e }),
+            }
+        }
         "nest_check" => {
             let job: nest::Job = parse(a, "job")?;
             nest::run(&job)

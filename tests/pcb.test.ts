@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { gerberBox, looksLikeGerber, macroExpr, parseGerber } from "../src/pcb/gerber.ts";
+import { gerberBox, looksLikeGerber, parseGerber } from "../src/pcb/gerber.ts";
+import "./rustGen.ts"; // loads the WebAssembly (Gerber and Excellon are read only in Rust)
 import { bySize, looksLikeExcellon, parseExcellon } from "../src/pcb/excellon.ts";
 import { addObjects, bridges, clipLoop, contours, cutWidth, isolate, makeGrid, nets, passLevels, redistance } from "../src/pcb/field.ts";
 import { polygonArea } from "../src/polyOffset.ts";
@@ -48,8 +49,6 @@ test("gerber: arcs, quadrant modes, regions, polarity, step and repeat", () => {
 });
 
 test("gerber: macros (rounded rectangle, thermal), expressions, attributes, unknown things are reported", () => {
-  near(macroExpr("$1x2+(3-$2)/4", { 1: 1.5, 2: 1 }), 3.5);
-  near(macroExpr("-$1", { 1: 2 }), -2);
   const g = G("%AMRR*4,1,4,-1,-0.5,1,-0.5,1,0.5,-1,0.5,-1,-0.5,$1*1,1,0.4,0,0*%%ADD20RR,90*%D20*X0Y0D03*");
   const p = (g.objs[0] as any).parts;
   near(p[0].p[0][0], 0.5, 1e-9); near(p[0].p[0][1], -1, 1e-9); // 90° gedreht
