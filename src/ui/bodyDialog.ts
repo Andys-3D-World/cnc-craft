@@ -16,8 +16,8 @@ import { selectedShapes } from "../editor/selection";
 import { MM_TO_PIXEL, createPolyline, isClosedShape, newId } from "../shapeTransform";
 import { Viewer3D } from "../view3d/viewer3d";
 import { regionOf, shellBounds, shellMeshes, stlBinary, type Shell } from "../view3d/solid";
-import { bodyShells, millPlan, topOf, volume, zRange, type EvalFeat, type Feature, type FeatOp } from "../editor/body3d";
-import { checkBody, featsForRust } from "../editor/body3dRust";
+import { bodyShells, topOf, volume, zRange, type EvalFeat, type Feature, type FeatOp } from "../editor/body3d";
+import { bodyPlan, featsForRust } from "../editor/body3dRust";
 import { solidInRust } from "../view3d/solidRust";
 import { isMill } from "../machineMode";
 import { getTools, CONE_TYPES } from "../toolLibrary";
@@ -167,7 +167,7 @@ export function openBodyDialog(log: (s: string) => void, addSelection: boolean, 
   ov.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") close(); });
   ov.addEventListener("mousedown", e => { if (e.target === ov) close(); });
   $<HTMLElement>("body-close").onclick = close;
-  $<HTMLElement>("body-mill").onclick = () => { if (makeMillShapes(log)) { checkpoint(); redraw(); } };
+  $<HTMLElement>("body-mill").onclick = async () => { if (await makeMillShapes(log)) { checkpoint(); redraw(); } };
   $<HTMLElement>("body-stl").onclick = async () => {
     if (!shells.length) return;
     try {
@@ -216,13 +216,12 @@ function releaseSketch() {
  * die Skizzen-Formen werden „nicht fräsen“ (noMill, grau gestrichelt). Erhebungen: drumherum wird je Höhe eine Tasche
  * gefräst, die Erhebung ist deren Insel (islandFor = nur diese Tasche).
  */
-function makeMillShapes(log: (s: string) => void): boolean {
+async function makeMillShapes(log: (s: string) => void): Promise<boolean> {
   const st = app();
   const entries = allFeatures().filter(e => !e.f.off);
   const byId = new Map<string, any>(st.shapes.map((s: any) => [s.id, s]));
   const feats = entries.map(e => evalFeat(e.f, byId));
-  const plan = millPlan(feats);
-  checkBody(feats); // the same in Rust (body3d.rs), in the background; the milling shapes come from this plan
+  const plan = await bodyPlan(feats); // in the app the milling plan comes from Rust (body3d.rs), without Rust from the window
   if (!plan.ops.length) { log(t("body.millNone")); return false; }
   const gid = "grp-3d-" + newId();
   // Fasen: V-Fräser aus der Bibliothek (der erste passende), sonst Hinweis
