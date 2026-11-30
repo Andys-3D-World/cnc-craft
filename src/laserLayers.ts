@@ -364,6 +364,9 @@ export function mergeProjectLayers(list: any, shapes: any[]): number {
 export function applySyncedLayers(entries: any[], order: string[]): boolean {
   const list = sortByOrder(sanitizeList(entries), order);
   if (!list.length) return false;
+  // nichts anders (der Abgleich läuft jede Minute und bei jedem Fensterwechsel): nichts melden – sonst baute alles,
+  // was auf Änderungen hört, neu auf (die Simulation hing dabei mitten im Plasma-Job, Andreas 30.11.)
+  if (JSON.stringify(list) === JSON.stringify(layers)) return true;
   layers = list;
   activeLayer = getLayer(activeLayer?.id) || layers[0];
   changed();

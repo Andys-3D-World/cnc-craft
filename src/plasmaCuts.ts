@@ -283,6 +283,9 @@ export function mergeProjectCuts(list: any, shapes: any[]): number {
 export function applySyncedCuts(entries: any[], order: string[]): boolean {
   const list = sortByOrder(sanitizeList(entries), order);
   if (!list.length) return false;
+  // nichts anders (der Abgleich läuft jede Minute und bei jedem Fensterwechsel): nichts melden – sonst baute alles,
+  // was auf Änderungen hört, neu auf (die Simulation hing dabei mitten im Plasma-Job, Andreas 30.11.)
+  if (JSON.stringify(list) === JSON.stringify(cuts)) return true;
   cuts = list;
   activeCut = getCut(activeCut?.id) || cuts[0];
   changed();

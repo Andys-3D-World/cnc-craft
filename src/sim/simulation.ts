@@ -473,10 +473,7 @@ export function initSimulation(container: HTMLElement | null, appendToConsole: (
     }
     if (source !== "job" || !prog) { updateJobState(); updateEditUI(); return; }
     if (d.running && !live) { liveIdx = 0; liveAt = 0; liveRate = 1; }
-    const wasMachineJob = jobOnMachine();
     live = d.running;
-    // Job an der Maschine beginnt/endet: Materialabtrag aus bzw. wieder an (siehe jobOnMachine)
-    if (jobOnMachine() !== wasMachineJob) { devNote(`simulation: job on the machine ${live ? "started – material removal paused" : "ended – material removal back"}`); rebuildCarve(); }
     view.live = live;
     if (live && streamState.onMachine) {
       // echte Maschine: Puffer-Grenze merken, Position kommt aus dem Statusbericht
@@ -954,14 +951,12 @@ function showLathe() {
 function syncLathe(i: number, frac: number) { if (latheOn && showMaterial) latheView?.setProgress(i < 0 && live ? 0 : i, frac); }
 
 /** Materialabtrag für das aktuelle Programm neu aufsetzen (Fräse, Laser, Plasma – auch um die Drehachse) */
-/**
- * Läuft gerade ein Job an der echten Maschine (und die Simulation zeigt ihn)? Dann rechnet sie keinen Materialabtrag:
- * nur Bahnen und Werkzeug. Bei Andreas hing das Fenster mehrmals während eines Plasma-Jobs mit offener Simulation
- * (30.11.); die Maschine darf nie von einer Anzeige abhängen. Nach dem Job kommt das Material wieder.
- */
+/** Läuft gerade ein Job an der echten Maschine (und die Simulation zeigt ihn)? */
 function jobOnMachine(): boolean {
   return live && streamState.onMachine;
 }
+/** Programm, zu dem der aktuelle Materialabtrag gehört */
+let carveProg: SimProgram | null = null;
 
 /** beim Entwickeln eine Zeile im Terminal (Spuren, wenn das Fenster hängt) */
 function devNote(text: string) {
@@ -988,13 +983,20 @@ function watchFrames() {
 
 function rebuildCarve(sync = true) {
   if (!view) return;
-  // wer baut neu auf? (Spur fürs Terminal – mitten im Job ist das teuer)
+  // Während eines Jobs an der Maschine: nur neu aufbauen, wenn sich das Programm geändert hat. Andere Anlässe (Rohteil,
+  // Plasma-/Laser-Einstellungen, Abgleich der Bibliotheken …) ändern den laufenden Job nicht – ein Neuaufbau hieße alles
+  // von vorn rechnen (bei Andreas mehrmals je Minute mitten im Plasma-Job, das Fenster hing, 30.11.)
+  if (jobOnMachine() && view.material && carveProg === prog) {
+    devNote(`simulation: rebuild skipped during a job – ${(new Error().stack || "").split("\n").slice(2, 4).map(l => l.trim()).join(" < ")}`);
+    return;
+  }
   if (live) devNote(`simulation: material rebuilt during a job – ${(new Error().stack || "").split("\n").slice(2, 4).map(l => l.trim()).join(" < ")}`);
+  carveProg = prog;
   let c: LiveCarve | null = null;
   const lathe = isLathe(); // Drehen hat seine eigene 3D-Ansicht
   rebuildLathe();
   const kind: CarveKind = isLaser() ? "laser" : isPlasma() ? "plasma" : "mill";
-  if (prog && !lathe && !jobOnMachine()) {
+  if (prog && !lathe) {
     const st = getStock();
     let tools: (ToolGeom | null)[] = [], auto: number;
     if (kind === "mill") {
