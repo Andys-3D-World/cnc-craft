@@ -166,6 +166,22 @@ fn imp_json(m: &Imp) -> Value {
     Value::Object(o)
 }
 
+/// Für das Fenster (WebAssembly, reimport_imp): Notiz einer Form schreiben ({op: "stamp", shape, toFile, meta} → {imp}) oder
+/// eine gespeicherte prüfen ({op: "clean", v} → Notiz oder null)
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+pub fn imp_call(a: &Value) -> Value {
+    match a.get("op").and_then(|o| o.as_str()) {
+        Some("stamp") => {
+            let mut s = a.get("shape").cloned().unwrap_or(Value::Null);
+            let m: Option<Mat> = a.get("toFile").and_then(|v| serde_json::from_value(v.clone()).ok());
+            stamp_import(&mut s, m.as_ref(), a.get("meta").unwrap_or(&Value::Null));
+            json!({ "imp": s.get("imp").cloned().unwrap_or(Value::Null) })
+        }
+        Some("clean") => clean_imp(a.get("v")).map_or(Value::Null, |m| imp_json(&m)),
+        _ => Value::Null,
+    }
+}
+
 /// Herkunfts-Notiz einer Form schreiben. to_file = Abbildung Bett → Datei (None: die Form liegt schon im Datei-Rahmen)
 pub fn stamp_import(shape: &mut Value, to_file: Option<&Mat>, meta: &Value) {
     let Some(g) = geo_of(shape, to_file) else {

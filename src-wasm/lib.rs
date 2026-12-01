@@ -250,6 +250,7 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
         }
         "puzzle_check" => puzzle::puzzle(&parse(a, "o")?),
         "reimport_check" => reimport::run(a.get("job").unwrap_or(&Value::Null))?,
+        "reimport_imp" => reimport::imp_call(a),
         "split_pieces_check" => {
             let job: splitpieces::Job = parse(a, "job")?;
             splitpieces::split(&job)

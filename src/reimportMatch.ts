@@ -1,5 +1,6 @@
 /**
- * RE-IMPORT A DRAWING – matching (no UI, no DOM; tests in tests/reimport.test.ts, applying: reimportApply.ts)
+ * RE-IMPORT A DRAWING – matching (no UI, no DOM; tests in tests/reimport.test.ts, applying: reimportApply.ts).
+ * The plan, the origin records and their check are worked out only in Rust (reimport.rs); here are the types and the calls
  *
  * A drawing was changed in the CAD program and is read again. Which shape of the project belongs to which shape of
  * the new file? Only geometry comes from the file, everything set on a shape in CNC Craft stays.
@@ -18,8 +19,9 @@
  *
  * Layer names and handles are text from a foreign file: only compared here, never put into HTML.
  */
-import { applyPt, controlPoints, isLinked, applyRigid, type Mat } from "./linkedCopies.ts";
-import { scaleShape, shapeToPaths, type Pt } from "./shapeTransform.ts";
+import { isLinked, applyRigid, type Mat } from "./linkedCopies.ts";
+import { scaleShape, shapeToPaths } from "./shapeTransform.ts";
+import { rustNow } from "./wasm/rustNow.ts";
 
 // =====================================================================
 // ORIGIN RECORD ("imp")
@@ -43,107 +45,30 @@ export interface ImpData {
 
 export interface ImpMeta { f: string; k?: string[]; l?: string; d?: number; m?: MeshCut }
 
-const r4 = (v: number) => { const n = Math.round(v * 1e4) / 1e4; return n === 0 ? 0 : n; };
-const MAX_KEYS = 12;
-const cutText = (s: unknown, n: number) => (typeof s === "string" ? s.slice(0, n) : "");
+const impOk = (v: any) => !!v && typeof v.f === "string" && Array.isArray(v.r) && Array.isArray(v.i) && Number.isFinite(v.n) && Number.isFinite(v.len) && Number.isFinite(v.area);
 
-/** Keys/layer from a foreign file: short strings only */
-export function cleanKeys(k: unknown): string[] | undefined {
-  if (!Array.isArray(k)) return undefined;
-  const out = [...new Set(k.map(x => cutText(x, 60)).filter(Boolean))].sort().slice(0, MAX_KEYS);
-  return out.length ? out : undefined;
-}
-
-function cleanMesh(m: any): MeshCut | undefined {
-  if (!m || typeof m !== "object" || !["top", "front", "left", "bottom", "back", "right"].includes(m.v)) return undefined;
-  const h = Number(m.h), p = Number(m.p);
-  if (!Number.isFinite(h) || !Number.isFinite(p) || p <= 0) return undefined;
-  return { v: m.v, h, p, holes: m.holes !== false, feat: m.feat === true };
-}
-
-/** Origin record from a project file (untrusted): complete and sane, else null */
+/** Origin record from a project file (untrusted): complete and sane, else null – checked only in Rust (reimport.rs) */
 export function cleanImp(v: any): ImpData | null {
-  if (!v || typeof v !== "object" || typeof v.f !== "string" || !v.f || v.f.length > 40) return null;
-  if (!Array.isArray(v.r) || !Array.isArray(v.i) || v.r.length !== v.i.length * 2 || v.i.length < 1 || v.i.length > 3) return null;
-  if (!v.r.every((x: any) => typeof x === "number" && Number.isFinite(x)) || !v.i.every((x: any) => Number.isInteger(x) && x >= 0)) return null;
-  if (!Number.isInteger(v.n) || v.n < 0 || !Number.isFinite(v.len) || !Number.isFinite(v.area)) return null;
-  const k = cleanKeys(v.k), l = cutText(v.l, 120), m = cleanMesh(v.m);
-  return { f: v.f, r: v.r, i: v.i, n: v.n, len: v.len, area: v.area, ...(k ? { k } : {}), ...(l ? { l } : {}), ...(Number.isFinite(v.d) ? { d: v.d } : {}), ...(m ? { m } : {}) };
+  if (v === null || v === undefined) return null;
+  const r = rustNow<ImpData>("reimport_imp", { op: "clean", v: JSON.parse(JSON.stringify(v)) });
+  return impOk(r) ? r : null;
 }
 
-/** Write the origin record of a shape. `toFile` = transform bed → file (null: the shape already is in the file frame) */
+/**
+ * Write the origin record of a shape – worked out only in Rust (reimport.rs). `toFile` = transform bed → file (null: the
+ * shape already is in the file frame). Without an answer the shape gets no record (re-import then finds it by its place).
+ */
 export function stampImport(shape: any, toFile: Mat | null, meta: ImpMeta): void {
-  const g = geoOf(shape, toFile);
-  if (!g) { delete shape.imp; return; }
-  const pts = g.circle ? [{ x: g.circle.x, y: g.circle.y }] : controlPoints(shape).map(p => (toFile ? applyPt(toFile, p) : p));
-  if (!pts.length) { delete shape.imp; return; }
-  // first point, the one farthest from it, and the one farthest from the line between them
-  const idx = [0];
-  let best = 1e-6, at = -1;
-  pts.forEach((p, i) => { const d = Math.hypot(p.x - pts[0].x, p.y - pts[0].y); if (d > best) { best = d; at = i; } });
-  if (at > 0) {
-    idx.push(at);
-    const a = pts[0], b = pts[at], len = best;
-    let b2 = 1e-3, at2 = -1;
-    pts.forEach((p, i) => { const d = Math.abs((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)) / len; if (d > b2) { b2 = d; at2 = i; } });
-    if (at2 > 0) idx.push(at2);
-  }
-  const k = cleanKeys(meta.k), l = cutText(meta.l, 120);
-  shape.imp = {
-    f: meta.f, ...(k ? { k } : {}), ...(l ? { l } : {}),
-    r: idx.flatMap(i => [r4(pts[i].x), r4(pts[i].y)]), i: idx, n: g.circle ? 0 : pts.length, len: r4(g.len), area: r4(g.area),
-    ...(meta.d !== undefined ? { d: meta.d } : {}), ...(meta.m ? { m: meta.m } : {})
-  } satisfies ImpData;
+  const lean = Object.fromEntries(Object.entries(shape).filter(([k, x]) => k !== "imp" && !(typeof x === "string" && x.length > 10000)));
+  const r = rustNow<{ imp: ImpData | null }>("reimport_imp", { op: "stamp", shape: JSON.parse(JSON.stringify(lean)), toFile, meta: JSON.parse(JSON.stringify(meta)) });
+  if (r && impOk(r.imp)) shape.imp = r.imp; else delete shape.imp;
 }
 
 // =====================================================================
-// GEOMETRY OF ONE SHAPE
+// PLACING A SHAPE OF THE FILE
 // =====================================================================
-
-export interface Geo {
-  circle: { x: number; y: number; r: number } | null;
-  pts: Pt[];
-  closed: boolean;
-  len: number; area: number;
-  cx: number; cy: number;      // centre of the box
-  size: number;                // diagonal of the box
-  box: [number, number, number, number];
-}
 
 const scaleOf = (m: Mat) => Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2]));
-
-/** Geometry of a shape, seen through `m` (null = as it is) */
-export function geoOf(s: any, m: Mat | null): Geo | null {
-  const path = shapeToPaths(s)[0];
-  if (!path || path.pts.length < 2) return null;
-  const pts = m ? path.pts.map(p => applyPt(m, p)) : path.pts;
-  let len = 0, area = 0, x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-  const n = pts.length;
-  for (let i = 0; i < n; i++) {
-    const p = pts[i], q = pts[(i + 1) % n];
-    if (p.x < x0) x0 = p.x; if (p.x > x1) x1 = p.x;
-    if (p.y < y0) y0 = p.y; if (p.y > y1) y1 = p.y;
-    if (i < n - 1 || path.closed) len += Math.hypot(q.x - p.x, q.y - p.y);
-    area += p.x * q.y - q.x * p.y;
-  }
-  if (!Number.isFinite(x0 + x1 + y0 + y1)) return null;
-  const g: Geo = {
-    circle: null, pts, closed: path.closed, len, area: path.closed ? Math.abs(area / 2) : 0,
-    cx: (x0 + x1) / 2, cy: (y0 + y1) / 2, size: Math.hypot(x1 - x0, y1 - y0), box: [x0, y0, x1, y1]
-  };
-  if (s.type === "circle") {
-    const c = m ? applyPt(m, { x: s.x, y: s.y }) : { x: s.x, y: s.y };
-    const r = Math.abs(s.w) * (m ? scaleOf(m) : 1);
-    g.circle = { ...c, r };
-    g.cx = c.x; g.cy = c.y; g.len = 2 * Math.PI * r; g.area = Math.PI * r * r; g.size = 2 * r * Math.SQRT2;
-    g.box = [c.x - r, c.y - r, c.x + r, c.y + r];
-  }
-  return g;
-}
-
-/** Same curve at the same place (0.02 mm) */
-export const CURVE_TOL = 0.04;
-
 
 export const scaleMat = (k: number): Mat => [k, 0, 0, k, 0, 0];
 
