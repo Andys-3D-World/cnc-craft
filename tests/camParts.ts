@@ -3,6 +3,7 @@
 // TypeScript (rapidAvoid.ts, cornerPower.ts, ringFill.ts, pocket.ts, adaptive.ts, driftPoints.ts; removed 1.12.2026).
 import "./rustGen.ts"; // loads the WebAssembly
 import { rustNow } from "../src/wasm/rustNow.ts";
+import { readFileSync } from "node:fs";
 
 type Pt = { x: number; y: number };
 function call<T>(cmd: string, args: Record<string, unknown>): T {
@@ -176,3 +177,16 @@ export const widestBand = (g: BirthGrid, ratio: number, hMax: number, margin: nu
   call<{ b: BBox | null }>("birth_grid_parts", { op: "widestBand", ...g, ratio, hMax, margin, preferY }).b;
 export const placeBox = (g: BirthGrid, occupied: BBox[], w: number, h: number, margin: number, gap: number): BBox | null =>
   call<{ b: BBox | null }>("birth_grid_parts", { op: "placeBox", ...g, occupied, w, h, margin, gap }).b;
+
+/** Laser-Testkarte (testcard.rs; früher buildCard und Helfer in src/testCard.ts). tr wie im Dialog: Schlüssel → Text,
+ *  hier für alle Testkarten-Schlüssel der deutschen Sprachdatei gefragt */
+const TCARD_KEYS = Object.keys(JSON.parse(readFileSync(new URL("../src/i18n/lang/de.json", import.meta.url), "utf8"))).filter(k => k.startsWith("tcard."));
+type Card = import("../src/testCard.ts").CardResult;
+export const buildCard = (o: object, tr: (k: string) => string): Card =>
+  call("test_card", { o: JSON.parse(JSON.stringify(o)), tr: Object.fromEntries(TCARD_KEYS.map(k => [k, tr(k)])) });
+export const wrapText = (s: string, w: number, h: number): string[] => gen("cardWrap", { s, w, h });
+export const kerfSlots = (kerfMax: number, n = 7): { k: number; width: number }[] => gen("cardKerfSlots", { kerfMax, n });
+export const focusAllowed = (o: object): boolean => gen<{ ok: boolean }>("cardFocus", { o }).ok;
+export const scanSpeeds = (o: object): number[] => gen<{ speeds: number[] }>("cardFocus", { o }).speeds;
+export const packPanels = (sizes: { id: string; w: number; h: number }[], w: number, h: number, gap = 4): { placed: { id: string; x: number; y: number; w: number; h: number }[]; left: string[] } =>
+  gen("cardPack", { sizes: sizes.map(z => [z.id, z.w, z.h]), w, h, gap });

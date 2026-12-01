@@ -343,6 +343,19 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
             "rulerTicks" => json!(generators::ruler_ticks(&parse::<String>(a, "unit")?, parse(a, "length")?)
                 .into_iter().map(|(pos, level, label)| json!({ "pos": pos, "level": level, "label": label })).collect::<Vec<_>>()),
             "fillCloseHoles" => json!(shadowbox::fill_close_holes(parse(a, "layer")?)),
+            // Laser-Testkarte (testcard.rs): kleine Rechnungen für die Tests
+            "cardWrap" => json!(testcard::wrap_text(&parse::<String>(a, "s")?, parse(a, "w")?, parse(a, "h")?)),
+            "cardKerfSlots" => json!(testcard::kerf_slots(parse(a, "kerfMax")?, parse(a, "n")?).into_iter().map(|(k, width)| json!({ "k": k, "width": width })).collect::<Vec<_>>()),
+            "cardFocus" => {
+                let o: testcard::CardOptions = parse(a, "o")?;
+                json!({ "ok": testcard::focus_allowed(&o), "speeds": testcard::scan_speeds(&o) })
+            }
+            "cardPack" => {
+                let sizes: Vec<(String, f64, f64)> = parse(a, "sizes")?;
+                let refs: Vec<(&str, f64, f64)> = sizes.iter().map(|(id, w, h)| (id.as_str(), *w, *h)).collect();
+                let (placed, left) = testcard::pack_panels(&refs, parse(a, "w")?, parse(a, "h")?, parse(a, "gap")?);
+                json!({ "placed": placed, "left": left })
+            }
             "kerfFromFit" => json!(testcard::kerf_from_fit(parse(a, "tab")?, parse(a, "slotWidth")?)),
             "clipLine" => json!(splitpieces::clip_line(&parse::<Vec<[f64; 2]>>(a, "pts")?, &parse(a, "m")?)),
             "inArea" => json!(splitpieces::in_area(&parse(a, "m")?, parse(a, "x")?, parse(a, "y")?)),

@@ -1,16 +1,17 @@
-// Laser test card: TypeScript (src/testCard.ts + src/materialGrid.ts) and Rust (src-tauri/src/testcard.rs) must lay out
-// the same card (every field, label, tick, hinge line and its laser values, which panels fit, the scale, the focus refusal)
-// and the same helpers (step, wrapText, kerfSlots, kerfFromFit, focusAllowed, scanSpeeds, packPanels). The translated texts
-// go along as a key → text map, like the dialog sends them. Pinned in fixtures/testcard-cases.json.gz: each card as hashes
-// of 8 parts at a time (numbers rounded to 6 decimals, keys sorted, UTF-8), so a difference shows where it is.
-// After a wanted change:  UPDATE_FIXTURES=1 npm test  then  cd src-tauri && cargo test testcard
+// Laser test card – built only in Rust (src-tauri/src/testcard.rs, here as WebAssembly): every field, label, tick, hinge
+// line and its laser values, which panels fit, the scale, the focus refusal, and the helpers (step, wrapText, kerfSlots,
+// kerfFromFit, focusAllowed, scanSpeeds, packPanels). The pinned answers in fixtures/testcard-cases.json.gz were recorded
+// when TypeScript (testCard.ts buildCard, removed 1.12.2026) still built the card too; each card is pinned as hashes of
+// 8 parts at a time (numbers rounded to 6 decimals, keys sorted, UTF-8). The lists of translated texts each card asked
+// for are not compared (Rust gets all test card texts). `cargo test testcard` compares the same cases.
 import "./rustGen.ts"; // loads the WebAssembly (the hinge on the card is calculated in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
-import { gunzipSync, gzipSync } from "node:zlib";
-import { buildCard, DEFAULT_CARD, focusAllowed, kerfSlots, packPanels, PANEL_IDS, scanSpeeds, wrapText, type TestCardOptions } from "../src/testCard.ts";
-import { kerfFromFit } from "./camParts.ts"; // only in Rust now; the fixture was recorded when TypeScript did it too
+import { readFileSync } from "node:fs";
+import { gunzipSync } from "node:zlib";
+import { DEFAULT_CARD, PANEL_IDS, type TestCardOptions } from "../src/testCard.ts";
+import { buildCard, focusAllowed, kerfFromFit, kerfSlots, packPanels, scanSpeeds, wrapText } from "./camParts.ts"; // only in Rust
+import { near } from "./rustGen.ts";
 import { step } from "../src/materialGrid.ts";
 
 const file = new URL("./fixtures/testcard-cases.json.gz", import.meta.url);
@@ -123,7 +124,8 @@ test("laser test card: pinned result for Rust (testcard-cases.json.gz)", () => {
   }
 
   assert.ok(cases.length >= 100);
-  const text = JSON.stringify({ cases, first: { o: DEFAULT_CARD, tr: firstTr, card: first }, steps, wraps, kerfs, fits, focus, packs }) + "\n";
-  if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(text, { level: 9 }));
-  assert.equal(gunzipSync(readFileSync(file)).toString(), text, "fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change");
+  const now = JSON.parse(JSON.stringify({ cases, first: { o: DEFAULT_CARD, tr: firstTr, card: first }, steps, wraps, kerfs, fits, focus, packs }));
+  const pinned = JSON.parse(gunzipSync(readFileSync(file)).toString());
+  for (const all of [now, pinned]) { all.cases.forEach((c: any) => delete c.tr); delete all.first.tr; }
+  near(now, pinned, "testcard");
 });
