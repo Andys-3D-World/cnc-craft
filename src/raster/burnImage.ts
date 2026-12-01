@@ -1,6 +1,6 @@
 /**
  * BILDGRAVUR – Maske anwenden und Vorschau-Pixel bauen.
- * Ohne Oberflächen-Abhängigkeiten: läuft im Hauptfenster und im Hintergrund-Thread (rasterWorker.ts).
+ * Ohne Oberflächen-Abhängigkeiten (Maske und Vorschau-Pixel des gerasterten Bildes).
  */
 
 /** Zeichenfläche zum Rechnen: im Hintergrund-Thread OffscreenCanvas, sonst ein normales canvas-Element */

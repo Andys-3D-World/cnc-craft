@@ -10,10 +10,9 @@
  * zwischengespeichert und neu gerechnet, wenn sich Größe oder Einstellungen ändern.
  */
 import { MM_TO_PIXEL, Pt, newId, updatePolylineBounds } from "../shapeTransform";
-import { enableGpuAdjust } from "./gpuAdjust";
 import { maskBurn, burnPixels } from "./burnImage";
-import { Adjust, NO_ADJUST, RasterSettings, EngravePreset, presetSettings, toGray, resample, applyAdjust, rasterize, autoAdjust, removeBackground } from "./dither";
-import { rasterInRust, rasterJob, rustRasterOn } from "./rasterRust";
+import { Adjust, NO_ADJUST, RasterSettings, EngravePreset, presetSettings, toGray, autoAdjust } from "./dither";
+import { rasterInRust, rasterJob, rasterNow, rustRasterOn } from "./rasterRust";
 
 export interface ImageSettings {
   src: string;          // Bild als Daten-URL (verkleinert)
@@ -30,7 +29,6 @@ export interface ImageSettings {
 }
 
 // Große Bilder auf der Grafikkarte verbessern (fällt von selbst auf die CPU zurück)
-enableGpuAdjust();
 
 /** höchstens so viele Raster-Punkte (sonst wird der Linienabstand für die Rechnung gröber) */
 const MAX_CELLS = 12_000_000;
@@ -128,9 +126,8 @@ export function processed(s: any, img: ImageSettings = s.img, withCanvas = true)
   const key = resultKey(img, gw, gh);
   const hit = results.get(s.id);
   if (hit && hit.key === key && (hit.res.canvas || !withCanvas)) return hit.res;
-  const base = img.bg?.on ? withoutBackground(img.src, src, img.bg.tol) : src.gray;
-  const g = applyAdjust(resample(base, src.w, src.h, gw, gh), gw, gh, img.adjust || NO_ADJUST);
-  const burn = rasterize(g, gw, gh, img.raster);
+  // Hintergrund entfernen, umrechnen, verbessern, rastern – in einem Schritt in Rust (imgraster.rs als WebAssembly)
+  const burn = rasterNow(src.gray, src.w, src.h, gw, gh, img.adjust || NO_ADJUST, img.raster, img.bg?.on ? img.bg.tol : null);
   if (img.mask?.length) applyMask(burn, gw, gh, img.mask);
   const res: Processed = { burn, gw, gh, step, canvas: withCanvas ? burnCanvas(burn, gw, gh) : null };
   results.set(s.id, { key, res });
@@ -176,59 +173,23 @@ export function adoptResult(fromId: string, s: any) {
   if (hit.key === resultKey(s.img, gw, gh)) results.set(s.id, hit);
 }
 
-// ---- Rastern im Hintergrund: in der App Rust (rasterRust.ts), sonst der Hintergrund-Thread (rasterWorker.ts) ----
+// ---- Rastern im Hintergrund: in der App Rust über die Brücke (rasterRust.ts, auf allen Kernen), sonst sofort (processed) ----
 type Job = { id: string; key: string; img: ImageSettings; gw: number; gh: number; step: number; done: Promise<Processed | null>; finish: (r: Processed | null) => void };
-let rWorker: Worker | null = null, rBroken = false, rSeq = 0;
 const rPending = new Map<string, Job>(); // Form-ID -> Auftrag, der gerade gerechnet wird
-const rJobs = new Map<number, Job>();
 
-/** Fertig gerechnet: Maske anwenden (falls noch nicht geschehen), Vorschau bauen, merken, neu zeichnen */
-function deliver(job: Job, burn: Float32Array, masked: boolean, px?: Uint8ClampedArray<ArrayBuffer>) {
+/** Fertig gerechnet: Maske anwenden, Vorschau bauen, merken, neu zeichnen */
+function deliver(job: Job, burn: Float32Array) {
   if (rPending.get(job.id) === job) rPending.delete(job.id);
-  if (job.img.mask?.length && !masked) applyMask(burn, job.gw, job.gh, job.img.mask);
-  const res: Processed = { burn, gw: job.gw, gh: job.gh, step: job.step, canvas: burnCanvas(burn, job.gw, job.gh, masked ? px : undefined) };
+  if (job.img.mask?.length) applyMask(burn, job.gw, job.gh, job.img.mask);
+  const res: Processed = { burn, gw: job.gw, gh: job.gh, step: job.step, canvas: burnCanvas(burn, job.gw, job.gh) };
   results.set(job.id, { key: job.key, res });
   job.finish(res);
   window.dispatchEvent(new Event("cnc-redraw"));
 }
 
-/** Hintergrund-Thread starten, falls noch nicht geschehen. false = geht nicht */
-function startWorker(): boolean {
-  if (rWorker) return true;
-  if (rBroken) return false;
-  try {
-    rWorker = new Worker(new URL("./rasterWorker.ts", import.meta.url), { type: "module" });
-    rWorker.onmessage = (ev: MessageEvent) => {
-      const job = rJobs.get(ev.data?.seq);
-      if (!job) return;
-      rJobs.delete(ev.data.seq);
-      if (!ev.data.ok) { if (rPending.get(job.id) === job) rPending.delete(job.id); job.finish(null); return; }
-      // Maske und Vorschau-Pixel macht normalerweise schon der Thread
-      deliver(job, ev.data.burn as Float32Array, !!ev.data.masked, ev.data.px);
-    };
-    rWorker.onerror = (ev) => {
-      ev.preventDefault();
-      rBroken = true; rWorker?.terminate(); rWorker = null;
-      for (const j of rJobs.values()) j.finish(null);
-      rPending.clear(); rJobs.clear();
-      window.dispatchEvent(new Event("cnc-redraw"));
-    };
-    return true;
-  } catch { rBroken = true; return false; }
-}
-
-/** Auftrag an den Hintergrund-Thread geben. false = geht nicht (der Aufrufer rechnet dann im Hauptfenster) */
-function toWorker(job: Job, base: Float32Array, sw: number, sh: number): boolean {
-  if (!startWorker()) return false;
-  const seq = ++rSeq;
-  rJobs.set(seq, job);
-  rWorker!.postMessage({ seq, base, sw, sh, gw: job.gw, gh: job.gh, adjust: job.img.adjust, raster: job.img.raster, mask: job.img.mask }, [base.buffer]);
-  return true;
-}
-
 /**
- * Rastern im Hintergrund starten (Ergebnis landet im Zwischenspeicher, danach wird neu gezeichnet).
- * null = geht nicht (dann im Hauptfenster rechnen). Läuft derselbe Auftrag schon, kommt dessen Ergebnis.
+ * Rastern im Hintergrund starten (Ergebnis landet im Zwischenspeicher, danach wird neu gezeichnet) – nur in der App.
+ * null = geht nicht (dann sofort rechnen: processed). Läuft derselbe Auftrag schon, kommt dessen Ergebnis.
  */
 function rasterAsync(id: string, img: ImageSettings, src: { gray: Float32Array; w: number; h: number }, gw: number, gh: number, step: number): Promise<Processed | null> | null {
   const key = resultKey(img, gw, gh);
@@ -236,31 +197,24 @@ function rasterAsync(id: string, img: ImageSettings, src: { gray: Float32Array; 
   if (running?.key === key) return running.done;
   // Einstellungen festhalten (der Dialog verändert sein Objekt weiter, während gerechnet wird)
   const snap: ImageSettings = { ...img, adjust: { ...(img.adjust || NO_ADJUST) }, raster: { ...img.raster } };
-  const useRust = rustRasterOn() && rasterJob(src.w, src.h, gw, gh, snap.adjust, snap.raster) !== null;
-  if (!useRust && !startWorker()) return null;
-  const base = (img.bg?.on ? withoutBackground(img.src, src, img.bg.tol) : src.gray).slice();
+  const bgTol = img.bg?.on ? img.bg.tol : null;
+  if (!rustRasterOn() || rasterJob(src.w, src.h, gw, gh, snap.adjust, snap.raster, bgTol) === null) return null;
   let finish: (r: Processed | null) => void = () => {};
   const done = new Promise<Processed | null>(r => { finish = r; });
   const job: Job = { id, key, img: snap, gw, gh, step, done, finish };
   rPending.set(id, job);
-  if (useRust) {
-    // Rust rechnet; geht das schief, übernimmt der Hintergrund-Thread (und ohne ihn das Hauptfenster)
-    rasterInRust(base, src.w, src.h, gw, gh, snap.adjust, snap.raster)
-      .then(burn => deliver(job, burn, false))
-      .catch(() => {
-        if (toWorker(job, base, src.w, src.h)) return;
-        if (rPending.get(id) === job) rPending.delete(id);
-        finish(null);
-        window.dispatchEvent(new Event("cnc-redraw"));
-      });
-    return done;
-  }
-  toWorker(job, base, src.w, src.h);
+  rasterInRust(src.gray, src.w, src.h, gw, gh, snap.adjust, snap.raster, bgTol)
+    .then(burn => deliver(job, burn))
+    .catch(() => {
+      // ohne Antwort über die Brücke: dasselbe Rust sofort (WebAssembly)
+      if (rPending.get(id) === job) rPending.delete(id);
+      try { deliver(job, rasterNow(src.gray, src.w, src.h, gw, gh, snap.adjust, snap.raster, bgTol)); } catch { finish(null); window.dispatchEvent(new Event("cnc-redraw")); }
+    });
   return done;
 }
 
 /**
- * Wie processed, aber im Hintergrund-Thread (Grafikkarte, wenn möglich) – das Fenster bleibt bedienbar.
+ * Wie processed, aber in der App im Hintergrund (Rust über die Brücke) – das Fenster bleibt bedienbar.
  * Für den Gravur-Dialog: jede Regler-Änderung rechnet sonst ein großes Foto im Hauptfenster.
  */
 export async function processedAsync(s: any, img: ImageSettings = s.img): Promise<Processed | null> {
@@ -271,16 +225,6 @@ export async function processedAsync(s: any, img: ImageSettings = s.img): Promis
   if (hit && hit.key === resultKey(img, gw, gh) && hit.res.canvas) return hit.res;
   const p = rasterAsync(s.id, img, src, gw, gh, step);
   return p ? (await p) ?? processed(s, img) : processed(s, img);
-}
-
-/** Hintergrund entfernt – zuletzt benutztes Ergebnis je Bild merken (Regler ziehen rechnet sonst ständig neu) */
-const noBg = new Map<string, { tol: number; gray: Float32Array }>();
-function withoutBackground(key: string, src: { gray: Float32Array; w: number; h: number }, tol: number): Float32Array {
-  const hit = noBg.get(key);
-  if (hit && hit.tol === tol) return hit.gray;
-  const gray = removeBackground(src.gray, src.w, src.h, tol);
-  noBg.set(key, { tol, gray });
-  return gray;
 }
 
 /** Alles außerhalb der Maske löschen (Maske über eine Zeichenfläche füllen – schnell auch bei vielen Punkten) */

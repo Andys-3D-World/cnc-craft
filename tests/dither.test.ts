@@ -1,7 +1,8 @@
-// Tests für das Bild-Verbessern in der Bildgravur (CPU und Beschleuniger-Haken) – laufen mit `npm test`
+// Tests für das Rastern in der Bildgravur (gerechnet in Rust, hier als WebAssembly) – laufen mit `npm test`
+import "./rustGen.ts"; // loads the WebAssembly
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { applyAdjust, applyAdjustCpu, setAdjustAccelerator, rasterize, NO_ADJUST } from "../src/raster/dither.ts";
+import { applyAdjust, rasterize, NO_ADJUST } from "../src/raster/dither.ts";
 
 const img = (w: number, h: number) => {
   const g = new Float32Array(w * h);
@@ -10,18 +11,6 @@ const img = (w: number, h: number) => {
   return g;
 };
 const adj = { ...NO_ADJUST, black: 0.1, white: 0.9, gamma: 0.8, sharpen: 35, local: 15, denoise: 1 };
-
-test("Beschleuniger nur für große Bilder, null = CPU rechnet", () => {
-  let calls = 0;
-  setAdjustAccelerator(() => { calls++; return null; });
-  try {
-    const small = img(100, 100), big = img(600, 500);
-    assert.deepEqual(applyAdjust(small, 100, 100, adj), applyAdjustCpu(small, 100, 100, adj));
-    assert.equal(calls, 0, "kleines Bild: nicht gefragt");
-    assert.deepEqual(applyAdjust(big, 600, 500, adj), applyAdjustCpu(big, 600, 500, adj));
-    assert.equal(calls, 1, "großes Bild: gefragt, Ergebnis kommt von der CPU");
-  } finally { setAdjustAccelerator(null); }
-});
 
 test("Fehlerverteilung: Ergebnis nur 0/1 und mittlere Helligkeit bleibt erhalten", () => {
   const w = 200, h = 150, g = new Float32Array(w * h).fill(0.25);

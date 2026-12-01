@@ -1,14 +1,15 @@
-// Image engraving (resample, adjust, raster methods): TypeScript (src/raster/dither.ts) and Rust (src-tauri/src/imgraster.rs)
-// must give the same pixels. Both sides build the same test image and read the same cases (fixtures/imgraster-cases.json).
-// This test pins what the TypeScript gives (fixtures/imgraster-expected.json, checksums of the exact 32-bit numbers);
-// `cargo test` compares the Rust result with it. Methods that use sin/cos/atan2 per pixel (spiral, waves, crosshatch,
+// Image engraving (resample, adjust, raster methods) is calculated only in Rust (src-tauri/src/imgraster.rs); the
+// functions in src/raster/dither.ts call it as WebAssembly. Both this test and `cargo test` build the same test image and
+// read the same cases (fixtures/imgraster-cases.json) and compare with the pinned result (fixtures/imgraster-expected.json,
+// checksums of the exact 32-bit numbers – recorded from the former TypeScript, removed on 1.12.2026). Methods that use sin/cos/atan2 per pixel (spiral, waves, crosshatch,
 // rotated dot and line screens) may differ in single edge pixels between engines – for those the pixels themselves are
 // stored and the differences are counted (at most 1 in 2000).
 // After a wanted change:  UPDATE_FIXTURES=1 npm test   then   cd src-tauri && cargo test imgraster
+import "./rustGen.ts"; // loads the WebAssembly
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
-import { resample, applyAdjustCpu, rasterize, toGray, type Adjust, type RasterSettings } from "../src/raster/dither.ts";
+import { resample, applyAdjust, rasterize, removeBackground, toGray, type Adjust, type RasterSettings } from "../src/raster/dither.ts";
 import { decodeBurn, rasterJob } from "../src/raster/rasterRust.ts";
 
 const dir = new URL("./fixtures/", import.meta.url);
@@ -45,7 +46,7 @@ const usesAngles = (r: RasterSettings) => ["spiral", "waves", "crosshatch"].incl
 
 function steps(base: Float32Array, j: Job) {
   const small = resample(base, j.sw, j.sh, j.gw, j.gh);
-  const g = applyAdjustCpu(small, j.gw, j.gh, j.adjust);
+  const g = applyAdjust(small, j.gw, j.gh, j.adjust);
   return { small, g, burn: rasterize(g, j.gw, j.gh, j.raster) };
 }
 function result(c: Case) {
@@ -61,7 +62,7 @@ function result(c: Case) {
   };
 }
 
-test("TypeScript image engraving gives the pinned result for every shared case", () => {
+test("image engraving (Rust as WebAssembly) gives the pinned result for every shared case", () => {
   const now: Record<string, ReturnType<typeof result>["dump"]> = {};
   for (const c of cases) now[c.name] = result(c).dump;
   assert.equal(Object.keys(now).length, cases.length, "case names must be unique");
@@ -117,7 +118,7 @@ test("job for Rust: only numbers and names, nothing that JSON would change", () 
 // <name>.json = { gw, gh, adjust, raster }, then
 //   IMGRASTER_COMPARE=/path/to/folder node --test tests/imgRasterRust.test.ts
 //   cd src-tauri && IMGRASTER_COMPARE=/path/to/folder cargo test --release imgraster -- --ignored --nocapture
-test("write the TypeScript result for a local picture", { skip: !process.env.IMGRASTER_COMPARE }, () => {
+test("write the WebAssembly result for a local picture", { skip: !process.env.IMGRASTER_COMPARE }, () => {
   const folder = process.env.IMGRASTER_COMPARE!;
   for (const f of readdirSync(folder).filter(n => n.endsWith(".bmp"))) {
     const name = f.slice(0, -4), b = readFileSync(`${folder}/${f}`);
@@ -135,13 +136,56 @@ test("write the TypeScript result for a local picture", { skip: !process.env.IMG
     const t0 = performance.now();
     const small = resample(base, sw, sh, job.gw, job.gh);
     const t1 = performance.now();
-    const g = applyAdjustCpu(small, job.gw, job.gh, job.adjust);
+    const g = applyAdjust(small, job.gw, job.gh, job.adjust);
     const t2 = performance.now();
     const burn = rasterize(g, job.gw, job.gh, job.raster);
     const t3 = performance.now();
     let on = 0;
     for (let i = 0; i < burn.length; i++) if (burn[i] >= 0.5) on++;
-    console.log(`${name}: ${sw} x ${sh} to ${job.gw} x ${job.gh} – resample ${(t1 - t0).toFixed(0)} ms, adjust ${(t2 - t1).toFixed(0)} ms, raster ${(t3 - t2).toFixed(0)} ms, total ${(t3 - t0).toFixed(0)} ms in TypeScript`);
+    console.log(`${name}: ${sw} x ${sh} to ${job.gw} x ${job.gh} – resample ${(t1 - t0).toFixed(0)} ms, adjust ${(t2 - t1).toFixed(0)} ms, raster ${(t3 - t2).toFixed(0)} ms, total ${(t3 - t0).toFixed(0)} ms in WebAssembly`);
     writeFileSync(`${folder}/${name}.expected.json`, JSON.stringify({ job, gray: `${name}.gray`, resampled: fnv(small), adjusted: fnv(g), burn: fnv(burn), on }));
   }
+});
+
+// Removing the background moved from TypeScript to Rust (remove_background in imgraster.rs): the former code as the
+// reference, the same pixels exactly
+function oldRemoveBackground(g: Float32Array, w: number, h: number, tol: number): Float32Array {
+  const out = g.slice();
+  const border: number[] = [];
+  for (let x = 0; x < w; x++) border.push(g[x], g[(h - 1) * w + x]);
+  for (let y = 0; y < h; y++) border.push(g[y * w], g[y * w + w - 1]);
+  border.sort((a, b) => a - b);
+  const bg = border[border.length >> 1];
+  const lim = (Math.max(0, Math.min(100, tol)) / 100) * 0.5;
+  const seen = new Uint8Array(w * h);
+  const stack: number[] = [];
+  const push = (i: number) => { if (!seen[i] && Math.abs(g[i] - bg) <= lim) { seen[i] = 1; stack.push(i); } };
+  for (let x = 0; x < w; x++) { push(x); push((h - 1) * w + x); }
+  for (let y = 0; y < h; y++) { push(y * w); push(y * w + w - 1); }
+  while (stack.length) {
+    const i = stack.pop()!;
+    out[i] = 1;
+    const x = i % w, y = (i - x) / w;
+    if (x > 0) push(i - 1);
+    if (x < w - 1) push(i + 1);
+    if (y > 0) push(i - w);
+    if (y < h - 1) push(i + w);
+  }
+  return out;
+}
+
+test("removing the background (Rust) gives exactly the former result", () => {
+  let n = 0, white = 0;
+  for (const [w, h, seed] of [[1, 1, 3], [1, 9, 4], [9, 1, 5], [40, 30, 6], [123, 77, 7], [200, 150, 8]] as const) {
+    const base = testImage(w, h, seed);
+    // a frame of nearly white around the picture, so that something is background
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (x < w / 8 || y < h / 8 || x > w - w / 8 || y > h - h / 8) base[y * w + x] = 0.97 + ((x * 7 + y * 13) % 5) / 200;
+    for (const tol of [0, 5, 12, 30, 60, 100, 150, -5, NaN]) {
+      const got = removeBackground(base, w, h, tol), want = oldRemoveBackground(base, w, h, tol);
+      assert.deepEqual(Array.from(got), Array.from(want), `${w}x${h} tol ${tol}`);
+      white += got.reduce((s, v, i) => s + (v === 1 && base[i] !== 1 ? 1 : 0), 0);
+      n++;
+    }
+  }
+  assert.ok(n === 54 && white > 1000, `cases ${n}, whitened ${white}`);
 });

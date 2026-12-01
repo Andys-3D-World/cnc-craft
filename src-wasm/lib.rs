@@ -107,6 +107,7 @@
 #[path = "../src-tauri/src/millgcode.rs"] pub mod millgcode;
 #[path = "../src-tauri/src/lasergcode.rs"] pub mod lasergcode;
 #[path = "../src-tauri/src/plasmagcode.rs"] pub mod plasmagcode;
+#[path = "../src-tauri/src/imgraster.rs"] pub mod imgraster;
 
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -650,6 +651,23 @@ fn rotary_wrap(data: &[u8]) -> Result<Vec<u8>, String> {
 fn dispatch_bin(cmd: &str, data: &[u8]) -> Result<Vec<u8>, String> {
     match cmd {
         "rotary_wrap" => rotary_wrap(data),
+        // Bildgravur (imgraster.rs): 4 Bytes Länge, Kopf (JSON: op und Maße), dann Graustufen als f32. Antwort: Kopf "{}" + f32
+        "imgraster_parts" => {
+            if data.len() < 4 {
+                return Err("imgraster_parts: no header".into());
+            }
+            let n = u32::from_le_bytes([data[0], data[1], data[2], data[3]]) as usize;
+            let head: Value = serde_json::from_slice(data.get(4..4 + n).ok_or("imgraster_parts: header too short")?).map_err(|e| e.to_string())?;
+            let body = &data[4 + n..];
+            if body.len() % 4 != 0 {
+                return Err("imgraster_parts: data".into());
+            }
+            let mut out = vec![2u8, 0, 0, 0, b'{', b'}'];
+            for v in imgraster::parts(&head, &imgraster::floats(body))? {
+                out.extend(v.to_le_bytes());
+            }
+            Ok(out)
+        }
         // Laser-G-Code wie laser_generate in der App: dieselben Rohdaten (4 Bytes Länge, Auftrag, Bildpunkte). Antwort: Kopf = Output
         "laser_generate" => {
             let (job, px) = lasergcode::split_body(data)?;

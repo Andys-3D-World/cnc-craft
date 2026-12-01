@@ -14,7 +14,46 @@
 
 use crate::gcodesim::{hypot2, mn, mx};
 use crate::jsmath;
+#[cfg(not(target_arch = "wasm32"))]
 use rayon::prelude::*;
+#[cfg(target_arch = "wasm32")]
+use one_core::*;
+
+/// Im Fenster (WebAssembly) gibt es keine Threads: dieselben Aufrufe wie rayon, nur der Reihe nach – gleiche Schritte je
+/// Punkt, also gleiches Ergebnis
+#[cfg(target_arch = "wasm32")]
+mod one_core {
+    pub trait ParSlice<T> {
+        fn par_chunks(&self, n: usize) -> std::slice::Chunks<'_, T>;
+        fn par_iter(&self) -> std::slice::Iter<'_, T>;
+    }
+    impl<T> ParSlice<T> for [T] {
+        fn par_chunks(&self, n: usize) -> std::slice::Chunks<'_, T> {
+            self.chunks(n)
+        }
+        fn par_iter(&self) -> std::slice::Iter<'_, T> {
+            self.iter()
+        }
+    }
+    pub trait ParSliceMut<T> {
+        fn par_chunks_mut(&mut self, n: usize) -> std::slice::ChunksMut<'_, T>;
+        fn par_iter_mut(&mut self) -> std::slice::IterMut<'_, T>;
+    }
+    impl<T> ParSliceMut<T> for [T] {
+        fn par_chunks_mut(&mut self, n: usize) -> std::slice::ChunksMut<'_, T> {
+            self.chunks_mut(n)
+        }
+        fn par_iter_mut(&mut self) -> std::slice::IterMut<'_, T> {
+            self.iter_mut()
+        }
+    }
+    pub trait IntoPar: IntoIterator + Sized {
+        fn into_par_iter(self) -> Self::IntoIter {
+            self.into_iter()
+        }
+    }
+    impl<I: IntoIterator> IntoPar for I {}
+}
 use serde::Deserialize;
 
 #[derive(Deserialize, Clone, Debug)]
@@ -60,6 +99,9 @@ pub struct Job {
     pub gh: usize,
     pub adjust: Adjust,
     pub raster: Raster,
+    /// Hintergrund entfernen (Toleranz 0…100) – vor dem Umrechnen, siehe remove_background; None = aus
+    #[serde(default)]
+    pub bg_tol: Option<f64>,
 }
 
 /// Math.round: halbe Werte nach oben
@@ -597,8 +639,103 @@ pub fn run(base: &[f32], job: &Job) -> Result<Vec<f32>, String> {
     if job.sw == 0 || job.sh == 0 || job.gw == 0 || job.gh == 0 || base.len() != job.sw * job.sh || cells > 200_000_000 {
         return Err("image size does not fit the data".into());
     }
+    let clean;
+    let base = match job.bg_tol {
+        Some(tol) => {
+            clean = remove_background(base, job.sw, job.sh, tol);
+            &clean[..]
+        }
+        None => base,
+    };
     let g = apply_adjust(&resample(base, job.sw, job.sh, job.gw, job.gh), job.gw, job.gh, &job.adjust);
     Ok(rasterize(&g, job.gw, job.gh, &job.raster))
+}
+
+/// Hintergrund entfernen: Farbe des Randes (Median aller Randpunkte) gilt als Hintergrund; von allen Rändern aus werden
+/// zusammenhängende Punkte, die höchstens „tol“ (0…100) davon abweichen, weiß (= kein Laser). Innen liegende Flächen in
+/// derselben Farbe bleiben erhalten, wenn das Motiv sie umschließt. (Früher removeBackground in dither.ts.)
+pub fn remove_background(g: &[f32], w: usize, h: usize, tol: f64) -> Vec<f32> {
+    let mut out = g.to_vec();
+    if w == 0 || h == 0 || g.len() != w * h {
+        return out;
+    }
+    let mut border: Vec<f64> = Vec::with_capacity(2 * (w + h));
+    for x in 0..w {
+        border.push(g[x] as f64);
+        border.push(g[(h - 1) * w + x] as f64);
+    }
+    for y in 0..h {
+        border.push(g[y * w] as f64);
+        border.push(g[y * w + w - 1] as f64);
+    }
+    border.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    let bg = border[border.len() >> 1];
+    // Math.max(0, Math.min(100, tol)): keine Zahl bleibt keine Zahl (dann wird nichts weiß)
+    let t = if tol.is_nan() { f64::NAN } else { tol.min(100.0).max(0.0) };
+    let lim = t / 100.0 * 0.5;
+    let mut seen = vec![0u8; w * h];
+    let mut stack: Vec<usize> = Vec::new();
+    let push = |i: usize, seen: &mut Vec<u8>, stack: &mut Vec<usize>| {
+        if seen[i] == 0 && (g[i] as f64 - bg).abs() <= lim {
+            seen[i] = 1;
+            stack.push(i);
+        }
+    };
+    for x in 0..w {
+        push(x, &mut seen, &mut stack);
+        push((h - 1) * w + x, &mut seen, &mut stack);
+    }
+    for y in 0..h {
+        push(y * w, &mut seen, &mut stack);
+        push(y * w + w - 1, &mut seen, &mut stack);
+    }
+    while let Some(i) = stack.pop() {
+        out[i] = 1.0;
+        let x = i % w;
+        let y = i / w;
+        if x > 0 {
+            push(i - 1, &mut seen, &mut stack);
+        }
+        if x < w - 1 {
+            push(i + 1, &mut seen, &mut stack);
+        }
+        if y > 0 {
+            push(i - w, &mut seen, &mut stack);
+        }
+        if y < h - 1 {
+            push(i + w, &mut seen, &mut stack);
+        }
+    }
+    out
+}
+
+/// Einzelne Schritte für das Fenster (WebAssembly, src/raster/dither.ts): op = "resample" (w, h → gw, gh), "adjust"
+/// (w, h, adjust), "rasterize" (w, h, raster), "removeBg" (w, h, tol), "run" (ein ganzer Job). Graustufen hinein, Ergebnis heraus
+#[allow(dead_code)]
+pub fn parts(head: &serde_json::Value, g: &[f32]) -> Result<Vec<f32>, String> {
+    let num = |k: &str| head.get(k).and_then(|v| v.as_u64()).map(|v| v as usize).ok_or(format!("imgraster: {k}"));
+    let op = head.get("op").and_then(|v| v.as_str()).unwrap_or("");
+    if op == "run" {
+        let job: Job = serde_json::from_value(head["job"].clone()).map_err(|e| e.to_string())?;
+        return run(g, &job);
+    }
+    let (w, h) = (num("w")?, num("h")?);
+    if w == 0 || h == 0 || g.len() != w * h {
+        return Err("imgraster: size does not fit the data".into());
+    }
+    match op {
+        "resample" => Ok(resample(g, w, h, num("gw")?, num("gh")?)),
+        "adjust" => {
+            let a: Adjust = serde_json::from_value(head["adjust"].clone()).map_err(|e| e.to_string())?;
+            Ok(apply_adjust(g, w, h, &a))
+        }
+        "rasterize" => {
+            let r: Raster = serde_json::from_value(head["raster"].clone()).map_err(|e| e.to_string())?;
+            Ok(rasterize(g, w, h, &r))
+        }
+        "removeBg" => Ok(remove_background(g, w, h, head.get("tol").and_then(|v| v.as_f64()).unwrap_or(f64::NAN))),
+        _ => Err(format!("imgraster: unknown op {op}")),
+    }
 }
 
 /// Ergebnis als Bytes für das Fenster (Little Endian), gelesen in src/raster/rasterRust.ts:
@@ -677,7 +814,7 @@ mod tests {
 
     #[test]
     fn wrong_sizes_are_refused() {
-        let job = Job { sw: 2, sh: 2, gw: 2, gh: 2, adjust: no_adjust(), raster: raster("gray") };
+        let job = Job { sw: 2, sh: 2, gw: 2, gh: 2, adjust: no_adjust(), raster: raster("gray"), bg_tol: None };
         assert!(run(&[0.0; 3], &job).is_err());
         assert!(run(&[0.0; 4], &Job { gw: 0, ..job.clone() }).is_err());
         assert_eq!(run(&[0.0, 1.0, 0.5, 0.25], &job).unwrap(), vec![1.0, 0.0, 0.5, 0.75]);
