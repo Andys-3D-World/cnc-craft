@@ -35,6 +35,7 @@
 #[path = "../src-tauri/src/xyprobe.rs"] pub mod xyprobe;
 #[path = "../src-tauri/src/jogrules.rs"] pub mod jogrules;
 #[path = "../src-tauri/src/rules.rs"] pub mod rules;
+#[path = "../src-tauri/src/onionskin.rs"] pub mod onionskin;
 #[path = "../src-tauri/src/calcops.rs"] pub mod calcops;
 #[path = "../src-tauri/src/cutplan.rs"] pub mod cutplan;
 #[path = "../src-tauri/src/pathops.rs"] pub mod pathops;
@@ -543,6 +544,10 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
         "rules_check" => {
             let calls: Vec<Vec<Value>> = parse(a, "calls")?;
             json!(calls.iter().map(|c| rules::call(c)).collect::<Vec<_>>())
+        }
+        "skin_check" => {
+            let calls: Vec<Vec<Value>> = parse(a, "calls")?;
+            json!(calls.iter().map(|c| onionskin::call(c)).collect::<Vec<_>>())
         }
         "jog_rules_check" => {
             let calls: Vec<Vec<Value>> = parse(a, "calls")?;

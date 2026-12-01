@@ -105,6 +105,7 @@ mod jobresume;
 mod cameraoffset;
 mod jogrules;
 mod rules;
+mod onionskin;
 mod nest;
 mod splitbeam;
 mod elfimg;
@@ -2175,6 +2176,12 @@ fn rules_check(calls: Vec<Vec<serde_json::Value>>) -> Vec<serde_json::Value> {
     calls.iter().map(|c| rules::call(c)).collect()
 }
 
+/// ZWIEBELHAUT (onionskin.rs): Angaben, Rolle des Schnitts, Zustellungen. Schickt nichts
+#[tauri::command(async)]
+fn skin_check(calls: Vec<Vec<serde_json::Value>>) -> Vec<serde_json::Value> {
+    calls.iter().map(|c| onionskin::call(c)).collect()
+}
+
 /// VERSCHACHTELN (nest.rs): die Platzsuche auf den Rastern, die das Fenster gezeichnet hat (nestRust.ts). Nur Vergleich;
 /// benutzt wird, was das Fenster gefunden hat.
 #[tauri::command(async)]
@@ -2633,6 +2640,7 @@ pub fn run() {
             node_graph_place,
             single_line_check,
             places_check,
+            skin_check,
             fusion_tools_check,
             hal_info_check,
             cut_data_check,

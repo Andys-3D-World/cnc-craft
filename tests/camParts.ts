@@ -289,3 +289,10 @@ const calcAt = (zero: PXY, current: PXY, mpos: PXY) => placesJob({ op: "calc", p
 export const zeroCommandFor = (mpos: PXY, zero: PXY): string => calcAt(zero, { x: 0, y: 0 }, mpos).command;
 export const zeroOffset = (current: PXY, want: PXY): { ok: boolean; dx: number; dy: number } => calcAt(want, current, { x: 0, y: 0 }).offset;
 export const zeroBlocked = (b: typeof FREE): string => placesJob({ op: "blocked", block: b });
+/** Zwiebelhaut-Regeln (onionskin.rs, skin_check; früher skinSettings … skinFeed in src/onionSkin.ts) */
+const skin1 = (c: unknown[]) => call<unknown[]>("skin_check", { calls: [JSON.parse(JSON.stringify(c))] })[0] as any;
+export const skinSettings = (shape: any): { h: number; cut: boolean; feed: number } | null => skin1(["settings", shape ?? null]);
+export const skinFits = (shape: any): boolean => skin1(["fits", shape ?? null]);
+export const skinRole = (shape: any): "skin" | "plain" | "ignored" => skin1(["role", shape ?? null]);
+export const skinFeed = (s: { h: number; cut: boolean; feed: number }, normalFeed: number): number => skin1(["feed", s, normalFeed]);
+export const depthPasses = (target: number, stepZ: number, from = 0): number[] => skin1(["passes", target, stepZ, from]);

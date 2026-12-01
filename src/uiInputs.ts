@@ -13,7 +13,7 @@ import { MM_TO_PIXEL, groupBounds, translateShape, scaleShape, rotateShape } fro
 import { cleanMillDir } from "./millDir";
 import { leadOptions, LEAD_MIN, LEAD_MAX, LEAD_DEFAULT_LEN } from "./millLead";
 import { autoFractions } from "./tabs";
-import { skinFits, skinSettings, SKIN_DEFAULT, SKIN_MIN, SKIN_MAX, SKIN_FEED_MIN } from "./onionSkin";
+import { skinFacts, SKIN_DEFAULT, SKIN_MIN, SKIN_MAX, SKIN_FEED_MIN } from "./onionSkin";
 
 function getState(): any {
   return (window as any).cncState;
@@ -186,12 +186,13 @@ export function setupUiInputs(redraw: () => void) {
     const on = skinOn.checked && (from !== skinH || h > 0);
     const thick = h > 0 ? Math.max(SKIN_MIN, Math.min(SKIN_MAX, h)) : SKIN_DEFAULT;
     const feed = parseFloat(skinFeedEl?.value || "");
-    for (const s of selected(state)) {
-      if (!on || !skinFits(s)) { delete s.skinH; delete s.skinCut; delete s.skinFeed; continue; }
+    const sel = selected(state), facts = skinFacts(sel);
+    sel.forEach((s, i) => {
+      if (!on || !facts?.[i].fits) { delete s.skinH; delete s.skinCut; delete s.skinFeed; return; }
       s.skinH = thick;
       if (skinCut?.checked) s.skinCut = true; else delete s.skinCut;
       if (s.skinCut && feed > 0) s.skinFeed = Math.max(SKIN_FEED_MIN, feed); else delete s.skinFeed;
-    }
+    });
     updateDimensionInputs(null);
     redraw();
   };
@@ -271,14 +272,15 @@ export function updateDimensionInputs(_shape: any) {
   // Zwiebelhaut: die erste Form der Auswahl, die eine hat (sonst aus; die zuletzt getippte Dicke bleibt stehen)
   const skinOn = document.getElementById("dim-skin-on") as HTMLInputElement | null;
   if (skinOn) {
-    const withSkin = shapes.find(s => skinFits(s) && skinSettings(s));
-    const sk = withSkin ? skinSettings(withSkin) : null;
+    // nur Rust (onionSkin.ts → onionskin.rs); ohne Antwort passt nichts und das Häkchen bleibt gesperrt
+    const facts = skinFacts(shapes) ?? [];
+    const sk = facts.find(f => f.fits && f.settings)?.settings ?? null;
     const hEl = document.getElementById("dim-skin-h") as HTMLInputElement | null;
     const cutEl = document.getElementById("dim-skin-cut") as HTMLInputElement | null;
     const feedEl = document.getElementById("dim-skin-feed") as HTMLInputElement | null;
     skinOn.checked = !!sk;
     // an offenen Linien, Taschen, Bohrungen … gibt es nichts auszuschneiden: Häkchen gesperrt
-    skinOn.disabled = !shapes.some(skinFits);
+    skinOn.disabled = !facts.some(f => f.fits);
     if (hEl) { if (sk) hEl.value = String(sk.h); else if (!(parseFloat(hEl.value) > 0)) hEl.value = String(SKIN_DEFAULT); hEl.disabled = skinOn.disabled; }
     if (cutEl) cutEl.checked = !!sk?.cut;
     if (feedEl) feedEl.value = sk && sk.cut && sk.feed > 0 ? String(sk.feed) : "";

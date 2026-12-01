@@ -20,7 +20,7 @@ import {
   defaultPins, depthIssues, mirrorPoint, otherSideDepth, pinCut, pinIssues, throughDepth,
   type PinObstacle, type Pt, type Removal, type Side, type TwoSidedSetup,
 } from "./twoSided";
-import { skinPlan, skinRole, skinSettings, type SkinSettings } from "./onionSkin";
+import { skinFactsSure, skinPlan, type SkinSettings } from "./onionSkin";
 import { rustOnly } from "./wasm/rustNow";
 
 /** Setup of the active bed when two-sided milling applies (router only, no rotary axis) */
@@ -99,7 +99,7 @@ function cutsOf(front: any[], back: any[], s: TwoSidedSetup): Cut[] {
           outline: path.closed && mode === "outside", tabH: mode === "outside" || mode === "inside" ? tabSettings(e)?.h ?? 0 : 0 };
       }
       r.n = out.length + 1;
-      out.push({ removal: r, label, id: String(e.id), skin: skinRole(e) === "skin" ? skinSettings(e) : null });
+      out.push({ removal: r, label, id: String(e.id), skin: ((f) => f.role === "skin" ? f.settings : null)(skinFactsSure(e)) });
     }
   };
   add(front, "front");

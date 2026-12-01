@@ -1,5 +1,6 @@
 /**
- * ONION SKIN (router) – the numbers (no UI, no DOM; tests in tests/onionSkin.test.ts)
+ * ONION SKIN (router) – the rules are worked out only in Rust (src-tauri/src/onionskin.rs, here as WebAssembly);
+ * tests in tests/onionSkin.test.ts and tests/onionSkinRust.test.ts
  *
  * When a part is cut out, the cut can stop a little above the underside of the material. The thin skin that is
  * left holds the part (and the waste piece inside a hole) instead of holding tabs. The user breaks or sands the
@@ -16,6 +17,8 @@
  * (`stockUnder`), so the small extra depth of a through cut does not eat the skin.
  */
 
+import { rustNow } from "./wasm/rustNow.ts";
+
 export const SKIN_DEFAULT = 0.3;
 export const SKIN_MIN = 0.05;
 export const SKIN_MAX = 3;
@@ -23,67 +26,6 @@ export const SKIN_MAX = 3;
 export const SKIN_FEED_MIN = 10;
 
 export interface SkinSettings { h: number; cut: boolean; feed: number }   // feed 0 = automatic
-
-const fin = (v: unknown): number => (typeof v === "number" || typeof v === "string") && v !== "" && Number.isFinite(Number(v)) ? Number(v) : NaN;
-
-/** Settings of a shape, cleaned (they can come from a project file). null = no onion skin */
-export function skinSettings(shape: any): SkinSettings | null {
-  const h = fin(shape?.skinH);
-  if (!(h > 0)) return null;
-  const f = fin(shape.skinFeed);
-  return { h: Math.min(SKIN_MAX, Math.max(SKIN_MIN, h)), cut: shape.skinCut === true, feed: f > 0 ? Math.max(SKIN_FEED_MIN, f) : 0 };
-}
-
-/** First operation: no mode means "outside". Further operations (shape.ops) always name their kind */
-const isContour = (mode: unknown) => (mode || "outside") === "outside" || mode === "inside";
-const isContourOp = (o: any) => !!o && (o.kind === "outside" || o.kind === "inside");
-const isClosed = (s: any) => s?.type === "circle" || (s?.type === "polyline" && s.closed === true && Array.isArray(s.points) && s.points.length >= 3);
-const depthOf = (v: unknown) => { const n = fin(v); return Number.isNaN(n) ? NaN : Math.min(0, n); };
-
-/** Can this shape be cut out with a skin at all? Closed shape, cut outside or inside (also by a further operation) */
-export function skinFits(shape: any): boolean {
-  if (!isClosed(shape)) return false;
-  if (isContour(shape.millingMode)) return true;
-  return Array.isArray(shape.ops) && shape.ops.some(isContourOp);
-}
-
-/**
- * What the skin means for one cut. `shape` is a shape or the copy made for a further operation (opOf = original).
- *   "skin"     this cut gets the skin
- *   "plain"    cut as always (no skin set, another kind of cut, or a shallower contour of a shape whose deeper
- *              contour gets the skin – only the cut that goes through needs it)
- *   "ignored"  a skin is set but nothing of this shape can use it (open line, pocket, drilling …) → worth a warning
- */
-export function skinRole(shape: any): "skin" | "plain" | "ignored" {
-  const base = shape?.opOf ?? shape;
-  if (!skinSettings(base) || shape?.restOf) return "plain";
-  if (!skinFits(base)) return shape.opOf ? "plain" : "ignored";
-  if (!isContour(shape.millingMode)) return "plain";
-  // depths of all contour cuts of this shape: the deepest one (and any equally deep) gets the skin
-  const depths: number[] = [];
-  if (isContour(base.millingMode)) depths.push(depthOf(base.millingDepth));
-  if (Array.isArray(base.ops)) for (const o of base.ops) if (isContourOp(o)) depths.push(depthOf(o.depth ?? -1));
-  const known = depths.filter(d => !Number.isNaN(d));
-  const own = depthOf(shape.millingDepth);
-  if (!known.length || Number.isNaN(own)) return "skin";
-  return own <= Math.min(...known) + 1e-9 ? "skin" : "plain";
-}
-
-/**
- * Z levels of a cut down to `target` in steps of `stepZ` – the scheme cam.ts has always used:
- * full steps, the last pass takes what is left. `from` = Z the cut starts at (0 = top of the material).
- */
-export function depthPasses(target: number, stepZ: number, from = 0): number[] {
-  const passes: number[] = [];
-  if (target >= from) {
-    passes.push(target === 0 ? 0 : target);
-  } else {
-    let z = from - stepZ;
-    while (z > target + 0.001) { passes.push(z); z -= stepZ; }
-    passes.push(target);
-  }
-  return passes;
-}
 
 export interface SkinPlan {
   floor: number;       // Z of the deepest normal pass (negative)
@@ -103,36 +45,55 @@ export interface SkinPlan {
 export type SkinProblem = "tooThick" | "notThrough" | "thick";
 
 /**
- * Passes of a cut with onion skin.
- * @param depth       cut depth of the shape (negative, like millingDepth)
- * @param stepZ       depth per pass (positive)
- * @param stockUnder  two-sided milling: material left under the top at this place (thickness minus what the
- *                    other side removes there), positive mm. Missing = the cut depth is the underside.
- * The floor is rounded to 0.01 mm towards the thicker skin (a circle's depth is written with two decimals).
+ * What the skin means for one shape (or the copy made for a further operation, opOf = original):
+ *   role      "skin" this cut gets the skin, "plain" cut as always (no skin, another kind of cut, or a shallower contour
+ *             of a shape whose deeper contour gets it), "ignored" a skin is set but nothing of this shape can use it
+ *   fits      can this shape be cut out with a skin at all (closed, outside or inside, also by a further operation)
+ *   settings  its settings, cleaned (they can come from a project file); null = no onion skin
  */
-export function skinPlan(depth: number, stepZ: number, s: SkinSettings, stockUnder?: number): { plan: SkinPlan | null; problem: SkinProblem | null } {
-  const D = -Math.min(0, depth);
-  const known = typeof stockUnder === "number" && Number.isFinite(stockUnder) && stockUnder > 0;
-  if (known && D < stockUnder! - 1e-6) return { plan: null, problem: "notThrough" };
-  const stock = known ? Math.min(D, stockUnder!) : D;
-  const floorD = Math.floor((stock - s.h) * 100 + 1e-6) / 100;
-  if (!(floorD >= 0.01)) return { plan: null, problem: "tooThick" };
-  const step = Math.max(0.05, Math.abs(stepZ));
-  const floor = -floorD, through = -D;
-  return {
-    plan: {
-      floor, through, stock, skin: +(stock - floorD).toFixed(6),
-      passes: depthPasses(floor, step),
-      final: s.cut ? depthPasses(through, step, floor) : [],
-    },
-    problem: s.h > step + 1e-9 ? "thick" : null,
-  };
+export interface SkinFacts { role: "skin" | "plain" | "ignored"; fits: boolean; settings: SkinSettings | null }
+
+/** Only what the rules look at: Rust gets no point lists (a polyline only needs "at least 3 points") */
+function slim(s: any): any {
+  if (!s || typeof s !== "object") return s;
+  const o: any = {};
+  for (const k of ["type", "closed", "millingMode", "millingDepth", "skinH", "skinCut", "skinFeed"]) if (k in s) o[k] = s[k];
+  if ("points" in s) o.points = Array.isArray(s.points) ? s.points.slice(0, 3) : s.points;
+  // a depth that is not a number stays "not a number" (JSON would make it null, and null means "no depth" there)
+  if ("ops" in s) o.ops = Array.isArray(s.ops) ? s.ops.map((x: any) => x && typeof x === "object" && typeof x.depth === "number" && !Number.isFinite(x.depth) ? { ...x, depth: "NaN" } : x) : s.ops;
+  if ("restOf" in s) o.restOf = !!s.restOf;
+  if ("opOf" in s) o.opOf = slim(s.opOf);
+  return o;
 }
 
-/** Feed of the last pass: the wish, but never faster than the normal feed; without a wish half the normal feed */
-export function skinFeed(s: SkinSettings, normalFeed: number): number {
-  const f = s.feed > 0 ? Math.min(s.feed, normalFeed) : Math.round(normalFeed / 2);
-  return Math.max(1, Math.min(normalFeed, Math.max(SKIN_FEED_MIN, f)));
+const factsOk = (r: any, n: number) => Array.isArray(r) && r.length === n && r.every((f: any) => !!f && ["skin", "plain", "ignored"].includes(f.role) &&
+  typeof f.fits === "boolean" && (f.settings === null || (Number.isFinite(f.settings?.h) && typeof f.settings.cut === "boolean" && Number.isFinite(f.settings.feed))));
+
+/** Onion skin rules for these shapes – only Rust (onionskin.rs, as WebAssembly). null = no usable answer */
+export function skinFacts(shapes: any[]): SkinFacts[] | null {
+  const r = rustNow<unknown[]>("skin_check", { calls: [["facts", JSON.parse(JSON.stringify(shapes.map(slim)))]] })?.[0];
+  return factsOk(r, shapes.length) ? (r as SkinFacts[]) : null;
+}
+
+/** The same for one shape that goes into a job: without an answer the job is not built (the G-code is Rust anyway) */
+export function skinFactsSure(shape: any): SkinFacts {
+  const f = skinFacts([shape]);
+  if (!f) throw new Error("onion skin: no usable answer from Rust (WebAssembly)");
+  return f[0];
+}
+
+/**
+ * Passes of a cut with onion skin – only Rust (the same plan the G-code uses).
+ * @param depth       cut depth of the shape (negative, like millingDepth)
+ * @param stepZ       depth per pass (positive)
+ * @param stockUnder  two-sided milling: material left under the top at this place, positive mm. Missing = the cut depth is the underside
+ */
+export function skinPlan(depth: number, stepZ: number, s: SkinSettings, stockUnder?: number): { plan: SkinPlan | null; problem: SkinProblem | null } {
+  const under = typeof stockUnder === "number" && Number.isFinite(stockUnder) ? stockUnder : null;
+  const r = rustNow<any[]>("skin_check", { calls: [["plan", depth, stepZ, { h: s.h, cut: s.cut, feed: s.feed }, under]] })?.[0];
+  if (!r || !("plan" in r) || (r.plan !== null && !(Number.isFinite(r.plan.floor) && Number.isFinite(r.plan.skin) && Array.isArray(r.plan.passes))))
+    throw new Error("onion skin plan: no usable answer from Rust (WebAssembly)");
+  return r;
 }
 
 // ---------------------------------------------------------------------

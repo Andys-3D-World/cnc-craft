@@ -485,21 +485,21 @@ pub struct SkinSettings {
 
 /// Zustellungen mit Zwiebelhaut (skinPlan in onionSkin.ts)
 #[derive(Clone, Debug)]
-struct SkinPlan {
+pub(crate) struct SkinPlan {
     /// Z des tiefsten normalen Gangs
-    floor: f64,
+    pub(crate) floor: f64,
     /// Frästiefe der Form – tiefer geht nie etwas
-    through: f64,
-    stock: f64,
+    pub(crate) through: f64,
+    pub(crate) stock: f64,
     /// Dicke der Haut, die wirklich stehen bleibt
-    skin: f64,
-    passes: Vec<f64>,
+    pub(crate) skin: f64,
+    pub(crate) passes: Vec<f64>,
     /// Gänge des letzten Schnitts durch die Haut (leer = die Haut bleibt)
-    last: Vec<f64>,
+    pub(crate) last: Vec<f64>,
 }
 
-/// Was aus der Zwiebelhaut einer Form wird (skinPlan in onionSkin.ts)
-enum Skin {
+/// Was aus der Zwiebelhaut einer Form wird (skinPlan, onionskin.rs)
+pub(crate) enum Skin {
     Plan(SkinPlan),
     /// die Haut ist so dick wie die Frästiefe: die Form wird ausgelassen
     TooThick,
@@ -508,7 +508,7 @@ enum Skin {
 }
 
 /// `stock_under` = zweiseitig fräsen: Material unter der Oberseite an dieser Stelle (None = die Frästiefe ist die Unterseite)
-fn skin_plan(depth: f64, step_z: f64, s: &SkinSettings, stock_under: Option<f64>) -> Skin {
+pub(crate) fn skin_plan(depth: f64, step_z: f64, s: &SkinSettings, stock_under: Option<f64>) -> Skin {
     let d = -mn(0.0, depth);
     let known = stock_under.filter(|u| u.is_finite() && *u > 0.0);
     if known.is_some_and(|u| d < u - 1e-6) {
@@ -532,7 +532,7 @@ fn skin_plan(depth: f64, step_z: f64, s: &SkinSettings, stock_under: Option<f64>
 }
 
 /// Vorschub des letzten Gangs: der Wunsch, aber nie schneller als normal; ohne Wunsch die Hälfte (skinFeed)
-fn skin_feed(s: &SkinSettings, normal: f64) -> f64 {
+pub(crate) fn skin_feed(s: &SkinSettings, normal: f64) -> f64 {
     let f = if s.feed > 0.0 { mn(s.feed, normal) } else { jsmath::js_round(normal / 2.0) };
     mx(1.0, mn(normal, mx(10.0, f)))
 }
@@ -991,7 +991,7 @@ fn depth_passes(target: f64, step_z: f64) -> Vec<f64> {
     depth_passes_from(target, step_z, 0.0)
 }
 /// `from` = Z, bei dem der Schnitt anfängt (0 = Oberseite)
-fn depth_passes_from(target: f64, step_z: f64, from: f64) -> Vec<f64> {
+pub(crate) fn depth_passes_from(target: f64, step_z: f64, from: f64) -> Vec<f64> {
     let mut passes = Vec::new();
     if target >= from {
         passes.push(if target == 0.0 { 0.0 } else { target });

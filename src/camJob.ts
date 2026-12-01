@@ -19,7 +19,7 @@ import { probeSettings } from "./probe";
 import { cutDirOf, cutStartOf, hasCutSetting, overridesMillDir } from "./cutSetting";
 import { fluteFits, fluteSettings } from "./fluting";
 import { troFits, troSettings } from "./trochoid";
-import { skinRole, skinSettings } from "./onionSkin";
+import { skinFactsSure } from "./onionSkin";
 import { postCtx } from "./post/postContext";
 import { getTool, getTools, toolNumber } from "./toolLibrary";
 import { toolChangeGcode } from "./toolChange";
@@ -84,7 +84,7 @@ export function millJob(shapes: any[], fallbackDepth: number, pocketStrategy: st
       cutPoints = { pts: copy.points.map((p: any) => [p.x, p.y]), closed: !!copy.closed };
     }
     // Zwiebelhaut (onionSkin.ts): nur der Schnitt, der sie bekommt. Zweiseitig kennt die echte Materialdicke (stockUnder)
-    const skin = skinRole(s) === "skin" ? skinSettings(s) : null;
+    const skinF = skinFactsSure(s), skin = skinF.role === "skin" ? skinF.settings : null;
     const under = skin ? extra.stockUnder?.get(String(s.id)) : undefined;
     // Trochoidal (trochoid.ts): die Nut neben der Kontur in kleinen Kreisen freiräumen
     const tro = troFits(s) ? troSettings(s) : null;
@@ -147,7 +147,7 @@ export function millJob(shapes: any[], fallbackDepth: number, pocketStrategy: st
       stockUnder: typeof under === "number" && Number.isFinite(under) ? under : null,
       cutOff: cutOff === null ? null : String(cutOff),
       cutWarn: !hasCutSetting(s) ? "" : !cutSet ? "ignored" : overridesMillDir(s) ? "millDir" : "",
-      skinIgnored: skinRole(s) === "ignored",
+      skinIgnored: skinF.role === "ignored",
       threadFirst: firstTool ? [cutDiameter(firstTool), firstTool.diameter] : null,
       restTool: rest ? tools.indexOf(rest) : null,
       vStart: mode === "vplug" ? Math.max(0, s.vStart ?? 0) : 0,
