@@ -107,6 +107,20 @@ export function sureNow<T>(cmd: string, args: unknown, ts: () => T, label = cmd,
   return w;
 }
 
+/**
+ * Nur Rust: die Antwort aus Rust (pick wählt den Teil), sonst ein Fehler mit dem Namen – es gibt keine zweite Rechnung
+ * im Fenster mehr. ok prüft, ob die Antwort brauchbar ist.
+ */
+export function rustOnly<T>(cmd: string, args: unknown, label = cmd, pick: (r: any) => unknown = r => r, ok: (x: any) => boolean = x => x !== null && x !== undefined): T {
+  if (!ex) throw new Error(`${label}: Rust (WebAssembly) is not loaded`);
+  const r = rustNow<unknown>(cmd, args);
+  let x: unknown = null;
+  if (r !== null) { try { x = pick(r); } catch { x = null; } }
+  // ok entscheidet auch, ob „null“ eine gewollte Antwort ist (z. B. kein Befehl nötig)
+  if (!ok(x)) throw new Error(`${label}: no answer from Rust (WebAssembly)`);
+  return x as T;
+}
+
 /** Nach einer Rechnung des Fensters gleich in Rust nachrechnen (nur Konsole). false = WebAssembly nicht bereit */
 export function checkAfterNow(cmd: string, args: unknown, want: unknown, label = cmd): boolean {
   if (!ex) return false;

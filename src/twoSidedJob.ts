@@ -21,8 +21,7 @@ import {
   type PinObstacle, type Pt, type Removal, type Side, type TwoSidedSetup,
 } from "./twoSided";
 import { skinPlan, skinRole, skinSettings, type SkinSettings } from "./onionSkin";
-import { checkImport, importInApp } from "./importers/importRust";
-import { rustNowReady, sureNow } from "./wasm/rustNow";
+import { rustOnly } from "./wasm/rustNow";
 
 /** Setup of the active bed when two-sided milling applies (router only, no rotary axis) */
 export function activeSetup(): TwoSidedSetup | null {
@@ -206,26 +205,14 @@ export interface TwoSidedJob {
 }
 
 /**
- * The checks of both sides at once – pin problems, depth problems, what the other side removes under each cut. Rust
- * (twosided.rs, in the window as WebAssembly) and the window work them out together; Rust's answer is used when it is
- * exactly the window's (sureNow: these values end in warnings and in the onion skin depth of the G-code). Without
- * WebAssembly Rust in the app compares afterwards.
+ * The checks of both sides at once – pin problems, depth problems, what the other side removes under each cut: only in
+ * Rust (twosided.rs, in the window as WebAssembly). These values end in warnings and in the onion skin depth of the G-code.
  */
 function checksOf(s: TwoSidedSetup, cuts: Cut[]): TwoChecks {
   const obstacles = obstaclesOf(sideShapes("front"), sideShapes("back"), s), bed = bedSizeMm(), removals = withSkin(cuts, s.thickness), all = cuts.map(c => c.removal);
   const parts = partBoxes(s), tool = pinTool(s), toolDia = tool ? cutDiameter(tool) : 3, toolDrill = tool?.type === "drill";
-  const ts = (): TwoChecks => {
-    const other = all.map(r => otherSideDepth(r, all));
-    return {
-      pins: pinIssues(s, obstacles, bed), depth: depthIssues(removals, s.thickness), other, through: other.map(o => throughDepth(s.thickness, o)),
-      defaults: defaultPins(s, parts), pinCut: pinCut(s.pinDia, toolDia, toolDrill), mirrored: s.pins.map(p => mirrorPoint(p, s))
-    };
-  };
   const job = { setup: s, obstacles, bed, removals, all, parts, toolDia, toolDrill };
-  if (rustNowReady()) return sureNow("two_sided", { job }, ts, "twoSided");
-  const w = ts();
-  if (importInApp()) checkImport("two_sided", { job }, w);
-  return w;
+  return rustOnly<TwoChecks>("two_sided", { job }, "twoSided", (r: any) => r, (x: any) => !!x && Array.isArray(x.pins) && Array.isArray(x.depth));
 }
 type TwoChecks = {
   pins: ReturnType<typeof pinIssues>; depth: ReturnType<typeof depthIssues>; other: number[]; through: number[];

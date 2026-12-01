@@ -7,7 +7,7 @@
  * Zeichnungen über 20 000 Formen: nur das Fenster.
  */
 import { checkImport, importInApp } from "../importers/importRust.ts";
-import { rustNow, sureNow } from "../wasm/rustNow.ts";
+import { rustNow, rustOnly } from "../wasm/rustNow.ts";
 import { plainData } from "../reimportApplyRust.ts";
 import { takeOver } from "../takeOver.ts";
 import { newId } from "../shapeTransform.ts";
@@ -37,10 +37,10 @@ export function tagNow(made: any[], type: string, settings: unknown, ts: () => s
 }
 
 /**
- * Lauf prüfen (was wurde von Hand geändert, um welchen Winkel gedreht): Rust und Fenster beide, Rusts Antwort gilt, wenn sie
- * genau gleich ist – der Winkel dreht beim Ersetzen die neuen Teile
+ * Lauf prüfen (was wurde von Hand geändert, um welchen Winkel gedreht): nur Rust – der Winkel dreht beim Ersetzen die
+ * neuen Teile. ts nur für Läufe, die sich nicht als Daten übergeben lassen (sehr groß oder mit Funktionen darin)
  */
 export function checkRunNow<T>(parts: any[], ts: () => T): T {
   if (tooBig(parts) || !parts.every(plainData)) return ts();
-  return sureNow("gen_run_check", { job: { op: "check", parts } }, ts, "genRunCheck");
+  return rustOnly("gen_run_check", { job: { op: "check", parts } }, "genRunCheck");
 }

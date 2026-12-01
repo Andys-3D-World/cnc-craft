@@ -4,8 +4,8 @@
  * Beim Speichern der Liste und beim Anzeigen und Setzen im Spannplatz-Bereich rechnen Rust und das Fenster beide; Rusts
  * Antwort gilt nur, wenn sie gleich ist (sureNow). Ohne WebAssembly rechnet das Fenster allein.
  */
-import { sureNow } from "./wasm/rustNow.ts";
-import { CORNERS, cleanPlaces, cornerPoint, jaws, placeFromZero, zeroBlocked, zeroCommandFor, zeroFor, zeroOffset, type Place, type Rect, type XY } from "./places.ts";
+import { CORNERS, cornerPoint, jaws, placeFromZero, zeroBlocked, zeroCommandFor, zeroFor, zeroOffset, type Place, type Rect, type XY } from "./places.ts";
+import { rustOnly } from "./wasm/rustNow.ts";
 
 type BlockIn = Parameters<typeof zeroBlocked>[0];
 
@@ -20,8 +20,7 @@ export function placesCalc(place: Place, stock: Rect, current: XY, mpos: XY, blo
 
 /** Liste sauber machen: Rust und Fenster beide, Rusts Liste gilt nur, wenn sie gleich ist */
 export function cleanNow(raw: unknown): Place[] {
-  try { return sureNow("places_check", { job: { op: "clean", raw } }, () => cleanPlaces(raw), "cleanPlaces"); }
-  catch { return cleanPlaces(raw); } // nicht als JSON darstellbar
+  return rustOnly("places_check", { job: { op: "clean", raw: JSON.parse(JSON.stringify(raw ?? null)) } }, "cleanPlaces", (r: unknown) => r, Array.isArray);
 }
 
 /**
@@ -29,5 +28,5 @@ export function cleanNow(raw: unknown): Place[] {
  * Rust und Fenster rechnen beide, Rusts Antwort gilt nur, wenn sie gleich ist – der G10-Befehl verstellt den Nullpunkt.
  */
 export function placesNow(place: Place, stock: Rect, current: XY, mpos: XY, block: BlockIn): ReturnType<typeof placesCalc> {
-  return sureNow("places_check", { job: { op: "calc", place, stock, current, mpos, block } }, () => placesCalc(place, stock, current, mpos, block), "places");
+  return rustOnly("places_check", { job: { op: "calc", place, stock, current, mpos, block } }, "places");
 }

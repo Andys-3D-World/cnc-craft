@@ -11,11 +11,12 @@
 /** Sofort in Rust und im Fenster; Rusts Antwort nur, wenn sie gleich ist (Aufruf [Name, Argumente …]) */
 export function camNow<T>(call: unknown[], ts: () => T): T {
   let c: unknown[];
-  try { c = JSON.parse(JSON.stringify(call)); } catch { return ts(); }
-  return sureNow("camera_offset_check", { calls: [c] }, ts, String(call[0]), r => (Array.isArray(r) && r.length === 1 ? r[0] : undefined));
+  void ts;
+  c = JSON.parse(JSON.stringify(call));
+  return rustOnly("camera_offset_check", { calls: [c] }, String(call[0]), (r: unknown) => (Array.isArray(r) && r.length === 1 ? r[0] : undefined), (x: unknown) => x !== undefined);
 }
 import { checkImport, importInApp, readInRust } from "../importers/importRust";
-import { rustNowReady, sureNow } from "../wasm/rustNow";
+import { rustNowReady, rustOnly } from "../wasm/rustNow";
 import { drivePlan, type DrivePlan, type Offset } from "./cameraOffset";
 
 /** [Aufruf, Ergebnis des Fensters] – Aufruf = [Name, Argumente …] wie in tests/cameraOffsetRust.test.ts */

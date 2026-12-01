@@ -289,7 +289,7 @@ test("generator runs: tagged and checked by Rust in place", { skip: !existsSync(
       let window = 0;
       const got = checkRunNow(c.job.parts, () => { window++; return c.want; });
       assert.deepEqual(got, c.want, c.name);
-      assert.equal(window, 1, "the window checks too " + c.name);
+      assert.equal(window, 0, "only Rust checks " + c.name);
       checks++;
     }
   }

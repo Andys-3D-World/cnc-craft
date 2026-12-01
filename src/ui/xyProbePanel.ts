@@ -9,11 +9,11 @@ import { machine, MACHINE_EVENT } from "../machine";
 import { guard, step, xyIO, abortProbe, settled, freshStatus } from "../probe";
 import { holdSupported } from "../holdJogLogic";
 import {
-  cleanXY, Corner, probeEdge, probeHole, probeInnerCorner, probeOuterCorner, Sides, sidesCentre, SIDE_OF, XYDir, XYFail, XYIO, XYOpts, XY_LIMITS, zeroLine,
+  cleanXY, Corner, probeEdge, probeHole, probeInnerCorner, probeOuterCorner, Sides, sidesCentre, SIDE_OF, XYDir, XYFail, XYIO, XYOpts, XY_LIMITS,
 } from "../xyProbe";
 import { recordXY } from "../xyProbeRec";
 import { checkImport, importInApp } from "../importers/importRust";
-import { checkAfterNow, sureNow } from "../wasm/rustNow";
+import { checkAfterNow, rustOnly } from "../wasm/rustNow";
 
 /**
  * Antasten mit Aufzeichnung: jeder Aufruf geht unverändert an die Maschine. Danach spielt Rust den Ablauf mit den
@@ -44,7 +44,7 @@ const ICON: Record<Kind, string> = { outer: "◳", inner: "◱", edge: "┃", ho
 const o: XYOpts & { kind: Kind; corner: Corner; dir: XYDir; vx: number; vy: number } = { ...cleanXY({}), kind: "outer", corner: { cx: -1, cy: -1 }, dir: "xp", vx: 0, vy: 0 };
 try {
   const s = JSON.parse(localStorage.getItem(KEY) || "{}");
-  Object.assign(o, sureNow("xy_probe_check", { job: { kind: "clean", o: s ?? null } }, () => cleanXY(s), "cleanXY"));
+  Object.assign(o, rustOnly("xy_probe_check", { job: { kind: "clean", o: s ?? null } }, "cleanXY"));
   if (KINDS.includes(s.kind)) o.kind = s.kind;
   for (const k of ["vx", "vy"] as const) if (Number.isFinite(s[k]) && Math.abs(s[k]) < 10000) o[k] = s[k];
 } catch { /* Standard */ }
@@ -167,8 +167,8 @@ export function initXyProbe(h: XYHost): () => void {
     if (!await settled()) return false;
     await freshStatus();
     const pos = { x: machine.status.mpos[0], y: machine.status.mpos[1] };
-    // Nullpunkt-Befehl: Rust und Fenster bauen ihn beide, Rusts Zeile gilt nur, wenn sie gleich ist
-    const line = sureNow("xy_probe_check", { job: { kind: "zero", pos, found, val } }, () => zeroLine(pos, found, val), "zeroLine");
+    // Nullpunkt-Befehl: nur Rust (xyprobe). Ohne Antwort ein Fehler – der Ablauf fängt ihn ab, es wird nichts gesendet
+    const line = rustOnly<string | null>("xy_probe_check", { job: { kind: "zero", pos, found, val } }, "zeroLine", (r: unknown) => r, (x: unknown) => x === null || typeof x === "string");
     return !!line && await step("G21") && await step(line);
   };
 
@@ -196,7 +196,7 @@ export function initXyProbe(h: XYHost): () => void {
         if (homeAt !== machine.homeState) sides = {};
         homeAt = machine.homeState;
         sides[SIDE_OF[o.dir]] = e;
-        const c = sureNow("xy_probe_check", { job: { kind: "sides", s: { ...sides } } }, () => sidesCentre(sides), "sidesCentre");
+        const c = rustOnly<ReturnType<typeof sidesCentre>>("xy_probe_check", { job: { kind: "sides", s: { ...sides } } }, "sidesCentre", (r: unknown) => r, () => true);
         // sobald zwei gegenüberliegende Seiten da sind, ist diese Achse fertig
         const done = isX ? c.x : c.y;
         if (done !== undefined && !await setZero(isX ? { x: c.x } : { y: c.y }, val)) return false;

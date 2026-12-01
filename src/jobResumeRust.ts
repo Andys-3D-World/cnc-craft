@@ -8,7 +8,7 @@
  */
 import { checkImport, importInApp, readInRust } from "./importers/importRust";
 import { buildResume, resumeMarks, type ResumeMark, type ResumePlan } from "./jobResume";
-import { rustNowReady, sureNow } from "./wasm/rustNow";
+import { rustNowReady, rustOnly } from "./wasm/rustNow";
 import { t } from "./i18n/i18n";
 
 const MAX_LINES = 50000, MAX_TEXT = 4_000_000, NOW_TEXT = 2_000_000, WAIT_MS = 800;
@@ -36,7 +36,7 @@ export function checkResume(lines: string[], from: number, mode: string, activeW
 export function marksNow(content: string): ResumeMark[] {
   // sehr groß (das Fenster soll nicht auf die Übergabe warten) oder ohne WebAssembly: das Fenster, Rust vergleicht später
   if (content.length > NOW_TEXT || !rustNowReady()) { const m = resumeMarks(content); checkMarks(content, m); return m; }
-  return sureNow("job_resume_check", { job: { op: "marks", content } }, () => resumeMarks(content), "resumeMarks");
+  return rustOnly("job_resume_check", { job: { op: "marks", content } }, "resumeMarks", (r: unknown) => r, Array.isArray);
 }
 
 /** Sprungmarken beim Laden mit Rust vergleichen; wartet nicht */

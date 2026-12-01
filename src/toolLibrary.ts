@@ -23,7 +23,7 @@ import { syncFields, stamp, noteRemoved, noteOrder, sortByOrder } from "./syncSt
 import { fmtDia } from "./units";
 import { dialFor, dialTable, RIGIDITIES, rigidK, ROUTER_MODELS, type DialPos, type Rigidity, type RouterModel } from "./routerDial";
 import { checkCutData } from "./cutDataRust";
-import { sureNow } from "./wasm/rustNow";
+import { rustOnly } from "./wasm/rustNow";
 
 export type { ToolType, Helix } from "./toolGraphics";
 export type ToolMat = "carbide" | "hss";
@@ -259,7 +259,8 @@ export function setToolSettings(s: Partial<ToolSettings>) {
 export function routerDial(rpm: number): DialPos | null {
   const ts = () => { const tb = dialTable(toolSettings.router, toolSettings.dial); return tb && rpm > 0 ? dialFor(rpm, tb) : null; };
   // die Stufe am Rad stellt man danach von Hand ein: Rust (inputs.rs) und Fenster beide, Rusts nur, wenn sie gleich ist
-  return sureNow("inputs_check", { job: { op: "dial", model: String(toolSettings.router ?? ""), own: String(toolSettings.dial ?? ""), rpm } }, ts, "routerDial");
+  void ts;
+  return rustOnly("inputs_check", { job: { op: "dial", model: String(toolSettings.router ?? ""), own: String(toolSettings.dial ?? ""), rpm } }, "routerDial", (r: unknown) => r, () => true);
 }
 
 export const TOOLS_CHANGED = "cnc-tools-changed";

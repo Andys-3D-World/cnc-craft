@@ -18,9 +18,8 @@ import { normalizePath, piecesFromSpans } from "./trim";
 import { dedupeSummary, path as rustPath } from "./pathOpsRust";
 import { dialogCalc } from "../dialogCalc";
 import { gridSummary, polarSummary } from "./layoutOpsRust";
-import { checkEditMath, plateSummary, printCutSummary } from "./editMathRust";
+import { plateSummary, printCutSummary } from "./editMathRust";
 import { checkInputs } from "./inputsRust";
-import { rustNowReady, sureNow } from "../wasm/rustNow";
 import { machineKind } from "./overlay";
 import { createImageShape } from "../raster/imageShape";
 import { NO_ADJUST, presetSettings } from "../raster/dither";
@@ -36,6 +35,7 @@ import { t } from "../i18n/i18n";
 import { openToolPanel, rowCss, checkCss, ToolPanel } from "../ui/toolPanel";
 import { icon } from "../ui/icons";
 import { esc } from "../setupSheet";
+import { rustOnly } from "../wasm/rustNow";
 
 let redrawFn: () => void = () => {};
 let log: (s: string) => void = () => {};
@@ -772,9 +772,7 @@ export function openPrintCutDialog() {
       const val = (id: string) => parseFloat(p.$(id).value) * MM_TO_PIXEL;
       const a: [Pt, Pt] = [centerOf(marks[0]), centerOf(marks[1])], b1 = { x: val("#pc-x1"), y: val("#pc-y1") }, b2 = { x: val("#pc-x2"), y: val("#pc-y2") };
       const probe = [a[0], a[1], { x: 0, y: 0 }];
-      const fit = sureNow("edit_math_check", { job: { op: "printCut", marks: a, b1, b2, unitsPerMm: MM_TO_PIXEL, probe } },
-        () => printCutSummary(a, b1, b2, MM_TO_PIXEL, probe), "printCut").fit;
-      if (!rustNowReady()) checkEditMath({ op: "printCut", marks: a, b1, b2, unitsPerMm: MM_TO_PIXEL, probe }, printCutSummary(a, b1, b2, MM_TO_PIXEL, probe));
+      const fit = rustOnly<ReturnType<typeof printCutSummary>>("edit_math_check", { job: { op: "printCut", marks: a, b1, b2, unitsPerMm: MM_TO_PIXEL, probe } }, "printCut").fit;
       const st = app();
       const gone = new Set(p.check("#pc-del") ? [m1.shape, m2.shape] : []);
       st.shapes = st.shapes.filter((s: any) => !gone.has(s));
@@ -842,8 +840,7 @@ function openPlateAlignDialog() {
       // wie bei Print & Cut: Rust und Fenster beide, die Zeichnung bewegt sich um Rusts Werte, wenn sie gleich sind
       const val = (id: string) => parseFloat(p.$(id).value) * MM_TO_PIXEL;
       const c = { x: val("#pc-x1"), y: val("#pc-y1") }, e = { x: val("#pc-x2"), y: val("#pc-y2") }, probe = [{ x: 0, y: 0 }, c, e];
-      const fit = sureNow("edit_math_check", { job: { op: "plate", c, e, unitsPerMm: MM_TO_PIXEL, probe } }, () => plateSummary(c, e, MM_TO_PIXEL, probe), "plate").fit;
-      if (!rustNowReady()) checkEditMath({ op: "plate", c, e, unitsPerMm: MM_TO_PIXEL, probe }, plateSummary(c, e, MM_TO_PIXEL, probe));
+      const fit = rustOnly<ReturnType<typeof plateSummary>>("edit_math_check", { job: { op: "plate", c, e, unitsPerMm: MM_TO_PIXEL, probe } }, "plate").fit;
       const st = app();
       st.shapes.forEach((s: any) => { rotateShape(s, fit.center.x, fit.center.y, fit.angle); translateShape(s, fit.dx, fit.dy); });
       log(t("plate.done", { deg: ((f.angle * 180) / Math.PI).toFixed(2) }));

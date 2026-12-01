@@ -1,8 +1,8 @@
 /** SPANNPLÄTZE: Speicher (je Maschinenart und Maschinen-Profil) und der gewählte Platz – Rechnung in places.ts */
 import { getMachineMode } from "./machineMode";
-import { nowOr } from "./wasm/rustNow";
+import { rustOnly } from "./wasm/rustNow";
 import { currentMachine } from "./ui/machineWizard";
-import { cleanPlaces, type Place } from "./places";
+import { type Place } from "./places";
 import { cleanNow } from "./placesRust";
 
 const KEY = "cnc_craft_places", KEY_ACTIVE = "cnc_craft_place_active_";
@@ -13,8 +13,8 @@ function all(): Place[] {
   if (!list) {
     try {
       const raw = JSON.parse(localStorage.getItem(KEY) || "[]");
-      // sofort in Rust (places.rs als WebAssembly), sonst im Fenster
-      list = nowOr("places_check", { job: { op: "clean", raw } }, () => cleanPlaces(raw), Array.isArray);
+      // nur Rust (places.rs als WebAssembly)
+      list = rustOnly<Place[]>("places_check", { job: { op: "clean", raw } }, "cleanPlaces", r => r, Array.isArray);
     } catch { list = []; }
   }
   return list;
