@@ -8,7 +8,7 @@ import { dirname, resolve as pathResolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { fillGroups, ringFill } from "./camParts.ts";
 import { pointInPoly } from "../src/polyOffset.ts";
-import { cleanZStep, zDepths } from "../src/zPerPass.ts";
+import { cleanZStep, zDepths } from "./camParts.ts"; // Z per pass only in Rust (lasergcode.rs)
 import { CODE128, code128, code128Values, ean13, eanCheck } from "./rustGen.ts"; // barcodes are made only in Rust (barcode.rs)
 
 const sq = (x: number, y: number, r: number) => [[x - r, y - r], [x + r, y - r], [x + r, y + r], [x - r, y + r]].map(([a, b]) => ({ x: a, y: b }));

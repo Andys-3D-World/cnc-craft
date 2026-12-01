@@ -38,7 +38,7 @@ export interface LaserLayer {
   air: boolean;       // Luftunterstützung (M8)
   leadIn: number;     // Freischnitt: Anfahrlänge in mm bei geschlossenen Konturen (0 = aus)
   overcut: number;    // Überlauf: nach dem Schließen so viele mm weiter auf der Kontur (0 = aus)
-  zStep: number;      // Z je Durchgang: so viel mm tiefer je weiterem Linien-Durchgang (0 = aus, Grenzen in zPerPass.ts)
+  zStep: number;      // Z je Durchgang: so viel mm tiefer je weiterem Linien-Durchgang (0 = aus, Grenzen in lasergcode.rs, z_depths)
   material: string;   // Material (frei, z. B. "Pappel-Sperrholz") – nur zur Übersicht
   thickness: number;  // Materialdicke in mm (0 = keine Angabe)
   notes: string;      // Notiz

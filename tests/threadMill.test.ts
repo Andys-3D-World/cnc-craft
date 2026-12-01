@@ -1,7 +1,7 @@
 // Tests für „Gewinde fräsen“ – laufen mit `npm test`
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { threadPath, threadDiameter, resolveThread, type ThreadParams } from "../src/threadMill.ts";
+import { threadPath, threadDiameter, resolveThread, type ThreadParams } from "./camParts.ts"; // thread milling only in Rust (millgcode.rs)
 
 const base: ThreadParams = {
   cx: 10, cy: 20, holeD: 6.8, internal: true, D: 0, pitch: 0, toolPitch: 1.25, toolD: 6, length: 10,

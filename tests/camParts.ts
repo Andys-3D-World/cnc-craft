@@ -81,3 +81,18 @@ type FluteO = { in: number; out: number; start: number; end: number; linear: boo
 export const fluteFrac = (s: number, l: number, o: FluteO): number => call("mill_parts", { op: "fluteFrac", s, l, o });
 export const flutePasses = (path: Pt[], passes: number[], o: FluteO): { pts: { x: number; y: number; z: number }[]; top: number }[] =>
   call("mill_parts", { op: "flutePasses", path: path.map(xy), passes, o });
+
+/** Gewinde fräsen (thread_path / resolve_thread in millgcode.rs; früher src/threadMill.ts) */
+type ThreadP = { cx: number; cy: number; holeD: number; internal: boolean; D: number; pitch: number; toolPitch: number; toolD: number; length: number; left: boolean; passes?: number; springPass?: boolean; feed: number; plunge: number; safeZ: number };
+export type ThreadParams = ThreadP;
+export const threadPath = (p: ThreadP): { ok: true; lines: string[]; D: number; P: number; info: import("../src/threadMill.ts").ThreadInfo } | { ok: false; why: string } =>
+  call("mill_parts", { op: "threadPath", p });
+const THREAD_BLANK = { cx: 0, cy: 0, toolD: 0, length: 0, left: false, feed: 0, plunge: 0, safeZ: 0 };
+export const resolveThread = (p: { D: number; holeD: number; pitch: number; toolPitch: number; internal: boolean }): { D: number; P: number } =>
+  call("mill_parts", { op: "resolveThread", p: { ...THREAD_BLANK, ...p } });
+export const threadDiameter = (p: { D: number; holeD: number; pitch: number; internal: boolean }): number => resolveThread({ ...p, toolPitch: 0 }).D;
+
+/** Z je Durchgang beim Laser (z_depths in lasergcode.rs; früher src/zPerPass.ts) */
+export const zDepths = (passes: number, step: number, thickness = 0): number[] => call("laser_parts", { op: "zDepths", passes, step, thickness });
+/** Schritt bereinigt: 0…2 mm auf 0,01 mm */
+export const cleanZStep = (v: unknown): number => zDepths(2, Number(v))[1];

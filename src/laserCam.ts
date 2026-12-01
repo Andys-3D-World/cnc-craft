@@ -10,7 +10,7 @@
  * - "Linie": jede Kontur wird abgefahren, kleine/innere Konturen zuerst (Teile fallen
  *   sonst heraus, bevor ihre Löcher geschnitten sind). Mit "Reihenfolge optimieren" in der
  *   Reihenfolge mit den kürzesten Leerfahrten (Innenleben weiter zuerst, siehe cutOrder.ts).
- *   Wahlweise über Kreuz oder in Ringen (ringFill.ts). Konturen: Überlauf am Ende, Z je Durchgang (zPerPass.ts).
+ *   Wahlweise über Kreuz oder in Ringen (ringFill.ts). Konturen: Überlauf am Ende, Z je Durchgang (lasergcode.rs, z_depths).
  * - Bilder (Bildgravur): Zeile für Zeile, abwechselnd hin und zurück, vor allen Konturen der Ebene
  *   (siehe raster/imageShape.ts). Gerastert = Laser an/aus, Graustufen = Leistung folgt der Helligkeit.
  * - Leistung: S = Leistung% × S-Max ($30). M4 = dynamische Leistung (empfohlen),

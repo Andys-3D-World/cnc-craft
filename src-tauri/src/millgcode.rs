@@ -412,6 +412,35 @@ pub fn parts(a: &serde_json::Value) -> Result<serde_json::Value, String> {
             }).collect();
             Ok(serde_json::json!(out))
         }
+        // Gewinde (thread_path / resolve_thread): p wie ThreadParams in threadMill.ts (passes fehlt = 1)
+        "threadPath" | "resolveThread" => {
+            let q = &a["p"];
+            let p = ThreadParams {
+                cx: num(&q["cx"]),
+                cy: num(&q["cy"]),
+                hole_d: num(&q["holeD"]),
+                internal: q["internal"].as_bool().unwrap_or(false),
+                d: num(&q["D"]),
+                pitch: num(&q["pitch"]),
+                tool_pitch: num(&q["toolPitch"]),
+                tool_d: num(&q["toolD"]),
+                length: num(&q["length"]),
+                left: q["left"].as_bool().unwrap_or(false),
+                passes: q["passes"].as_f64().unwrap_or(0.0),
+                spring: q["springPass"].as_bool().unwrap_or(false),
+                feed: num(&q["feed"]),
+                plunge: num(&q["plunge"]),
+                safe_z: num(&q["safeZ"]),
+            };
+            if a["op"] == "resolveThread" {
+                let (d, pitch) = resolve_thread(&p);
+                return Ok(serde_json::json!({ "D": d, "P": pitch }));
+            }
+            Ok(match thread_path(&p) {
+                Ok((lines, d, pitch, info)) => serde_json::json!({ "ok": true, "lines": lines, "D": d, "P": pitch, "info": info }),
+                Err(why) => serde_json::json!({ "ok": false, "why": why }),
+            })
+        }
         "drift" => {
             let d = Drift { every_min: a["everyMin"].as_f64().unwrap_or(f64::NAN), marker: a["marker"].as_str().unwrap_or("").into(), no_spot: false };
             Ok(serde_json::json!(place_drift_points(a["gcode"].as_str().unwrap_or(""), &d)))

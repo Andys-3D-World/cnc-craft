@@ -1304,6 +1304,8 @@ pub fn parts(a: &serde_json::Value) -> Result<serde_json::Value, String> {
     let num = |k: &str| a.get(k).and_then(|v| v.as_f64()).unwrap_or(f64::NAN);
     let corner = || -> Result<Corner, String> { serde_json::from_value(a["o"].clone()).map_err(|e| e.to_string()) };
     match a.get("op").and_then(|v| v.as_str()).unwrap_or("") {
+        // Z je Durchgang (z_depths): passes, step, thickness (fehlt = 0)
+        "zDepths" => Ok(json!(z_depths(num("passes"), num("step"), a["thickness"].as_f64().unwrap_or(0.0)))),
         "route" => {
             let bed: Option<Bed> = if a["bed"].is_object() { serde_json::from_value(a["bed"].clone()).ok() } else { None };
             let mut rp = RapidPlanner::new(num("margin"), bed);
