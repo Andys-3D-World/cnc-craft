@@ -403,7 +403,8 @@ async function apply(): Promise<boolean> {
   const { log, source } = i0;
   if (p0.different && !window.confirm(t("reimp.differentConfirm"))) return false;
   const lists = sheets.map(l => l.shapes);
-  const r = await applyInRust(lists, p0, c0, source); // in der App führt Rust den Plan aus
+  let r: ReturnType<typeof applyInRust>;
+  try { r = applyInRust(lists, p0, c0, source); } catch { panel.info(t("reimp.noRust"), true); return false; } // nur Rust führt den Plan aus
   if (!panel || inp !== i0 || plan !== p0) return false; // inzwischen zu oder neu geplant
   if (signature(sheetLists()) !== sig) { panel.info(t("reimp.stale"), true); return false; } // inzwischen geändert
   if (!r.changed.some(Boolean)) { log(t("reimp.doneNone")); return true; }

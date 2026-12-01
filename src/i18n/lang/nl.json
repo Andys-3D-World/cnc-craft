@@ -7708,6 +7708,7 @@
   "reimp.will": "{n} vormen worden gewijzigd. Eén stap ongedaan maken.",
   "reimp.willNone": "Er wordt geen vorm gewijzigd.",
   "reimp.stale": "Het project is intussen gewijzigd. Bekijk het nog eens en bevestig.",
+  "reimp.noRust": "Rust (WebAssembly) heeft niet geantwoord – er is niets aan de tekening veranderd.",
   "reimp.done": "[Opnieuw inlezen] {name}: {c} gewijzigd, {a} nieuw, {g} verwijderd. Instellingen zijn gebleven; nieuwe vormen hebben er nog geen (diepte, gereedschap, bruggetjes controleren).",
   "reimp.doneNone": "[Opnieuw inlezen] Niets gewijzigd.",
   "reimp.undoStuck": "[Opnieuw inlezen] Niet mee teruggedraaid, omdat daar daarna iets is gewijzigd: {beds}. Maak het daar ongedaan.",

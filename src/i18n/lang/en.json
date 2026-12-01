@@ -7708,6 +7708,7 @@
   "reimp.will": "{n} shapes will be changed. One undo step.",
   "reimp.willNone": "No shape will be changed.",
   "reimp.stale": "The project was changed meanwhile. Please look again and confirm.",
+  "reimp.noRust": "Rust (WebAssembly) did not answer – nothing in the drawing was changed.",
   "reimp.done": "[Re-import] {name}: {c} changed, {a} new, {g} removed. Settings stayed; new shapes have none yet (check depth, tool, tabs).",
   "reimp.doneNone": "[Re-import] Nothing changed.",
   "reimp.undoStuck": "[Re-import] Not taken back along, because something was changed there afterwards: {beds}. Please undo it there.",

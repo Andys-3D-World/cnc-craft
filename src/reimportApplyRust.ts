@@ -1,17 +1,17 @@
 /**
  * NEU EINLESEN ANWENDEN IN RUST (src-tauri/src/reimportapply.rs)
  *
- * In der App führt Rust den Plan aus (applyInRust): es bekommt einen Vorrat frischer Kennungen und nimmt sie der Reihe nach.
- * Übernommen wird sein Ergebnis, wenn die Formen nur einfache Daten tragen und der Vorrat gereicht hat; sonst und ohne Rust
- * führt das Fenster den Plan aus. Sehr große Zeichnungen (über 20 000 Formen) rechnet immer das Fenster.
- * applyWithIds merkt sich die Kennungen, die das Fenster benutzt hat (für den Zwillings-Test).
+ * Den Plan führt nur Rust aus (applyInRust, als WebAssembly): es bekommt einen Vorrat frischer Kennungen und nimmt sie
+ * der Reihe nach. Lange Texte (Bilddaten) gehen wie bei den verknüpften Kopien nur als Platzhalter hin und zurück.
+ * Ohne brauchbare Antwort gibt es einen Fehler – das Fenster rechnet nicht selbst.
+ * applyWithIds (TypeScript-Fassung) braucht nur noch der Zwillings-Test.
  */
-import { importInApp, readInRust } from "./importers/importRust.ts";
+import { rustOnly } from "./wasm/rustNow.ts";
+import { Holder } from "./editor/linkRust.ts";
 import { applyPlan, type ApplyResult, type Choices } from "./reimportApply.ts";
 import type { Plan } from "./reimportMatch.ts";
 import { newId } from "./shapeTransform.ts";
 
-const copy = (v: unknown) => JSON.parse(JSON.stringify(v ?? null));
 
 /** Auswahl wie `reimportapply::Choices` (Mengen als Listen) */
 export const choicesForRust = (ch: Choices) =>
@@ -43,11 +43,10 @@ export function applyUsable(r: ApplyResult, lists: any[][]): boolean {
   return !r.touched.includes("?") && r.lists.every(l => Array.isArray(l) && l.every(s => s && s.id !== "?"));
 }
 
-/** Plan ausführen: in der App Rust, sonst das Fenster (siehe oben) */
-export async function applyInRust(lists: any[][], plan: Plan, ch: Choices, source: string): Promise<ApplyResult> {
-  const ts = () => applyPlan(lists, plan, ch, source);
-  if (!importInApp() || lists.reduce((n, l) => n + l.length, 0) + plan.fresh.length > 20000) return ts();
-  if (!lists.every(l => l.every(plainData)) || !plainData(plan)) return ts();
-  const job = { lists: copy(lists), plan: copy(plan), choices: choicesForRust(ch), source, ids: idPool(lists, plan) };
-  return readInRust<ApplyResult>("reimport_apply_check", { job }, ts, { usable: r => applyUsable(r, lists) });
+/** Plan ausführen – nur in Rust (siehe oben); ohne brauchbare Antwort ein Fehler */
+export function applyInRust(lists: any[][], plan: Plan, ch: Choices, source: string, makeId: () => string = newId): ApplyResult {
+  const h = new Holder();
+  const job = { lists: h.pack(lists), plan: h.pack(plan), choices: choicesForRust(ch), source: h.pack(source), ids: idPool(lists, plan, makeId) };
+  const r = rustOnly<ApplyResult>("reimport_apply_check", { job }, "reimportApply", (x: unknown) => x, (x: any) => applyUsable(x, lists));
+  return { ...r, lists: h.unpack(r.lists) };
 }

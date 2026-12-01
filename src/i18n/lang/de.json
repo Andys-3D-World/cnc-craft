@@ -7708,6 +7708,7 @@
   "reimp.will": "{n} Formen werden geändert. Ein Rückgängig-Schritt.",
   "reimp.willNone": "Keine Form wird geändert.",
   "reimp.stale": "Das Projekt wurde inzwischen geändert. Bitte noch einmal ansehen und bestätigen.",
+  "reimp.noRust": "Rust (WebAssembly) hat nicht geantwortet – an der Zeichnung wurde nichts geändert.",
   "reimp.done": "[Neu einlesen] {name}: {c} geändert, {a} neu, {g} entfernt. Einstellungen sind geblieben; neue Formen haben noch keine (Tiefe, Werkzeug, Stege prüfen).",
   "reimp.doneNone": "[Neu einlesen] Nichts geändert.",
   "reimp.undoStuck": "[Neu einlesen] Nicht mit zurückgenommen, weil dort danach etwas geändert wurde: {beds}. Dort bitte selbst rückgängig machen.",

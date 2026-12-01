@@ -7708,6 +7708,7 @@
   "reimp.will": "Se cambiarán {n} formas. Un solo paso de deshacer.",
   "reimp.willNone": "No se cambiará ninguna forma.",
   "reimp.stale": "El proyecto ha cambiado mientras tanto. Revísalo otra vez y confirma.",
+  "reimp.noRust": "Rust (WebAssembly) no ha respondido: no se ha cambiado nada en el dibujo.",
   "reimp.done": "[Volver a leer] {name}: {c} modificadas, {a} nuevas, {g} quitadas. Los ajustes se conservan; las formas nuevas aún no tienen (comprobar profundidad, herramienta, puentes).",
   "reimp.doneNone": "[Volver a leer] No ha cambiado nada.",
   "reimp.undoStuck": "[Volver a leer] No se ha deshecho porque allí se cambió algo después: {beds}. Deshazlo allí.",

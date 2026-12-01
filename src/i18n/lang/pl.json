@@ -7708,6 +7708,7 @@
   "reimp.will": "Zmienione zostaną kształty: {n}. Jeden krok cofania.",
   "reimp.willNone": "Żaden kształt nie zostanie zmieniony.",
   "reimp.stale": "Projekt został w międzyczasie zmieniony. Sprawdź ponownie i potwierdź.",
+  "reimp.noRust": "Rust (WebAssembly) nie odpowiedział – w rysunku nic nie zmieniono.",
   "reimp.done": "[Ponowny odczyt] {name}: zmienione {c}, nowe {a}, usunięte {g}. Ustawienia zostały; nowe kształty jeszcze ich nie mają (sprawdź głębokość, narzędzie, mostki).",
   "reimp.doneNone": "[Ponowny odczyt] Nic nie zmieniono.",
   "reimp.undoStuck": "[Ponowny odczyt] Nie cofnięto, bo później coś tam zmieniono: {beds}. Cofnij to tam.",

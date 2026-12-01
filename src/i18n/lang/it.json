@@ -7708,6 +7708,7 @@
   "reimp.will": "{n} forme verranno modificate. Un solo passo di annullamento.",
   "reimp.willNone": "Nessuna forma verrà modificata.",
   "reimp.stale": "Nel frattempo il progetto è cambiato. Ricontrolla e conferma.",
+  "reimp.noRust": "Rust (WebAssembly) non ha risposto: nel disegno non è stato modificato nulla.",
   "reimp.done": "[Rileggi] {name}: {c} modificate, {a} nuove, {g} rimosse. Le impostazioni sono rimaste; le forme nuove non ne hanno ancora (controllare profondità, utensile, ponticelli).",
   "reimp.doneNone": "[Rileggi] Nessuna modifica.",
   "reimp.undoStuck": "[Rileggi] Non annullato, perché lì è stato cambiato qualcosa dopo: {beds}. Annullalo lì.",
