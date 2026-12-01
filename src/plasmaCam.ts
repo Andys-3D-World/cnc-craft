@@ -28,7 +28,7 @@
  * Leerfahrten, Löcher weiter vor ihrem Teil, Einstichpunkte unverändert (siehe cutOrder.ts).
  */
 import { MM_TO_PIXEL, shapeToPaths, Pt } from "./shapeTransform";
-import { offsetPolygon, pointInPoly } from "./polyOffset";
+import { offsetPolygon } from "./polyOffset";
 import { cutForShape, plasmaSettings, PlasmaCut } from "./plasmaCuts";
 import { t } from "./i18n/i18n";
 import { boxOf, resolveOp } from "./plasmaSpot";
@@ -111,65 +111,6 @@ function planInput(shape: any, cut: PlasmaCut): unknown {
 }
 
 const lastOf = (pts: Pt[]) => pts[pts.length - 1];
-
-/** Punkt, der auf der Kontur mindestens dist vom Index i entfernt liegt (vor- oder rückwärts) */
-function farPoint(loop: Pt[], i: number, step: 1 | -1, dist: number): Pt {
-  const n = loop.length, p = loop[i];
-  for (let k = 1; k < n; k++) {
-    const q = loop[((i + step * k) % n + n) % n];
-    if (Math.hypot(q.x - p.x, q.y - p.y) >= dist) return q;
-  }
-  return loop[((i + step) % n + n) % n];
-}
-
-/** Ecken, deren Knick sich um weniger unterscheidet (rad, ~0,0000001°), zählen als gleich scharf: dann bleibt die
- *  frühere. Sonst entschiede die letzte Stelle der Rechnung (z. B. bei regelmäßigen Vielecken) – und die kann in
- *  Rust oder auf einem anderen Rechner anders gerundet sein. Andreas, 28.11.2026: „Yes, first corner“ */
-export const CORNER_TIE = 1e-9;
-
-/** Index der schärfsten Ecke (Richtungsänderung > 30°), sonst 0; bei gleich scharfen Ecken die erste */
-export function cornerIndex(loop: Pt[]): number {
-  let best = 0, bestTurn = 0.52; // ~30°
-  const n = loop.length;
-  for (let i = 0; i < n; i++) {
-    // Richtung über mindestens 0,5 mm messen – winzige Stücke täuschen sonst Ecken vor
-    const a = farPoint(loop, i, -1, 0.5), p = loop[i], b = farPoint(loop, i, 1, 0.5);
-    const ux = p.x - a.x, uy = p.y - a.y, vx = b.x - p.x, vy = b.y - p.y;
-    const lu = Math.hypot(ux, uy), lv = Math.hypot(vx, vy);
-    if (lu < 1e-6 || lv < 1e-6) continue;
-    const turn = Math.acos(Math.max(-1, Math.min(1, (ux * vx + uy * vy) / (lu * lv))));
-    if (turn > bestTurn + CORNER_TIE) { bestTurn = turn; best = i; }
-  }
-  return best;
-}
-
-/**
- * Einstichpunkt senkrecht zur Kontur auf der Abfallseite. Bei kleinen Löchern wird die
- * Anfahrbahn verkürzt; passt gar nichts, wird direkt auf der Kontur eingestochen.
- */
-export function leadPoint(loop: Pt[], outside: boolean, len: number): Pt | null {
-  if (!(len > 0)) return null;
-  const p0 = loop[0];
-  // Richtung am Start: Mittel aus ankommender und abgehender Strecke
-  const prev = farPoint(loop, 0, -1, 0.5), next = farPoint(loop, 0, 1, 0.5);
-  let dx = (next.x - p0.x) / (Math.hypot(next.x - p0.x, next.y - p0.y) || 1)
-         + (p0.x - prev.x) / (Math.hypot(p0.x - prev.x, p0.y - prev.y) || 1);
-  let dy = (next.y - p0.y) / (Math.hypot(next.x - p0.x, next.y - p0.y) || 1)
-         + (p0.y - prev.y) / (Math.hypot(p0.x - prev.x, p0.y - prev.y) || 1);
-  const l = Math.hypot(dx, dy);
-  if (l < 1e-9) { dx = next.x - p0.x; dy = next.y - p0.y; } else { dx /= l; dy /= l; }
-  for (let L = len, k = 0; k < 4; k++, L /= 2) {
-    for (const s of [1, -1]) {
-      const nx = -dy * s, ny = dx * s;
-      const q = { x: p0.x + nx * L, y: p0.y + ny * L };
-      const mid = { x: p0.x + nx * L * 0.5, y: p0.y + ny * L * 0.5 };
-      const inQ = pointInPoly(q.x, q.y, loop), inM = pointInPoly(mid.x, mid.y, loop);
-      // außen: Einstich außerhalb des Teils; Loch: Einstich im Loch
-      if (outside ? (!inQ && !inM) : (inQ && inM)) return q;
-    }
-  }
-  return null;
-}
 
 /**
  * Plasma-G-Code der Formen – gerechnet nur in Rust (plasmagcode.rs): Auftrag aus plasmaJob.ts, sofort als WebAssembly

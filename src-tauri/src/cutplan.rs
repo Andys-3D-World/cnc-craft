@@ -657,6 +657,20 @@ fn with_lead_in(pts: &[Pt], me: usize, all: &[Vec<Pt>], len: f64, fixed_start: b
     (lp, lead)
 }
 
+
+/// Für die Tests im Fenster (WebAssembly cutplan_parts): op "cornerIndex" { pts: [{x, y}] } → Nummer der Startecke
+#[allow(dead_code)]
+pub fn parts(a: &serde_json::Value) -> Result<serde_json::Value, String> {
+    match a.get("op").and_then(|v| v.as_str()).unwrap_or("") {
+        "cornerIndex" => {
+            let pts: Vec<Pt> = serde_json::from_value(a["pts"].clone()).map_err(|e| e.to_string())?;
+            Ok(serde_json::json!(corner_index(&pts)))
+        }
+        "cornerTie" => Ok(serde_json::json!(CORNER_TIE)),
+        o => Err(format!("cutplan_parts: unknown op {o}")),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

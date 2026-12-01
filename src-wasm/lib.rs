@@ -138,6 +138,7 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
         "pocket_parts" => pocket::parts(a)?,
         "polyoffset_parts" => polyoffset::parts(a)?,
         "vcarve_parts" => vcarve::parts(a)?,
+        "cutplan_parts" => cutplan::parts(a)?,
         "rotary3d_parts" => rotary3d::parts(a)?,
         // Isolationsbahnen der Platine wie pcb_isolate in der App (minGap: unendlich = null)
         "pcb_isolate" => json!(pcbiso::isolate(&parse(a, "job")?)),

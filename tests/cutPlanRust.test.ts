@@ -1,5 +1,5 @@
-// Per-shape planning for laser and plasma: TypeScript (computePlan in src/plasmaCam.ts, withLeadIn in src/laserCam.ts,
-// tabRuns in src/tabs.ts, applyCut in src/cutSetting.ts) and Rust (src-tauri/src/cutplan.rs) must plan the same:
+// Per-shape planning for laser and plasma is calculated only in Rust (src-tauri/src/cutplan.rs) – formerly also in
+// TypeScript (plasmaCam.ts, laserCam.ts, tabs.ts, cutSetting.ts); the pinned cases were recorded then. It must plan:
 // direction, start point, lead-in, holding tabs, overcut, lead-out. This test builds the real laser and plasma jobs
 // (laserJob.ts, plasmaJob.ts – their G-code comes from Rust) for many drawings, takes what was planned per shape
 // (setPlanSink in src/planRust.ts) and pins it in fixtures/cutplan-cases.json.gz;

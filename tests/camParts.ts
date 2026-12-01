@@ -48,3 +48,8 @@ export interface VPath { pts: Pt[]; closed: boolean; z: number }
 export const vcarvePaths = (loops: Pt[][], o: VOptions): { paths: VPath[]; flat: boolean } => call("vcarve_parts", { loops: loops.map(l => l.map(xy)), o });
 /** Konturen spiegeln (an der senkrechten Achse durch x0) */
 export const mirrorX = <T extends { x: number }>(pts: T[], x0: number): T[] => pts.map(p => ({ ...p, x: 2 * x0 - p.x })).reverse();
+
+/** Startecke einer Kontur (corner_index in cutplan.rs): die schärfste Ecke, bei gleich scharfen die erste */
+export const cornerIndex = (loop: Pt[]): number => call("cutplan_parts", { op: "cornerIndex", pts: loop.map(xy) });
+/** ab diesem Unterschied gilt eine Ecke als schärfer (CORNER_TIE in cutplan.rs) */
+export const CORNER_TIE: number = call("cutplan_parts", { op: "cornerTie" });

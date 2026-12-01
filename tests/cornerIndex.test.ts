@@ -1,4 +1,4 @@
-// Start corner for laser and plasma (cornerIndex in src/plasmaCam.ts): the sharpest corner, and of equally sharp
+// Start corner for laser and plasma (corner_index in src-tauri/src/cutplan.rs, here as WebAssembly): the sharpest corner, and of equally sharp
 // corners the first one (Andreas, 28.11.2026). Before, the last digit of the calculation decided between corners that
 // are equal on paper – on a regular polygon that could be any of them, and Rust might round it differently.
 import { test } from "node:test";
@@ -32,7 +32,7 @@ g.localStorage ??= { getItem: (k: string) => store.get(k) ?? null, setItem: (k: 
 g.window ??= { dispatchEvent() {}, addEventListener() {} };
 g.CustomEvent ??= class { type: string; constructor(type: string) { this.type = type; } };
 g.Event ??= class { type: string; constructor(type: string) { this.type = type; } };
-const { cornerIndex, CORNER_TIE } = await import("../src/plasmaCam.ts");
+const { cornerIndex, CORNER_TIE } = await import("./camParts.ts");
 
 const poly = (n: number, r: number, a0: number) => Array.from({ length: n }, (_, i) => ({ x: 50 + r * Math.cos(a0 + (2 * Math.PI * i) / n), y: 50 + r * Math.sin(a0 + (2 * Math.PI * i) / n) }));
 

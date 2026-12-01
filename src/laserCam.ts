@@ -17,8 +17,6 @@
  *   M3 = konstante Leistung. Bei jeder Leerfahrt steht zusätzlich S0 (Sicherheit).
  */
 import { Pt } from "./shapeTransform";
-import { pointInPoly } from "./polyOffset";
-import { cornerIndex, leadPoint } from "./plasmaCam";
 import { rustNowBin } from "./wasm/rustNow";
 import { laserBody, laserJob } from "./laserJob";
 import { finishPlanRecord, startPlanRecord } from "./planRust";
@@ -41,24 +39,6 @@ export function generateLaserGcode(shapes: any[]): { gcode: string | null; warni
   const r = rustNowBin("laser_generate", laserBody(job));
   if (!r || typeof r.head?.gcode !== "string") throw new Error("laser G-code: no answer from Rust (WebAssembly)");
   return { gcode: r.head.gcode, warnings: (r.head.warnings as { key: string; p: [string, string][] }[]).map(w => t(w.key, Object.fromEntries(w.p))) };
-}
-
-/**
- * Freischnitt (Lead-in) für eine geschlossene Kontur: Start an der schärfsten Ecke, Einstich
- * "len" mm daneben im Abfall. Liegt die Kontur in einer ungeraden Anzahl anderer Konturen, ist sie
- * ein Loch -> Einstich im Loch, sonst außerhalb des Teils.
- */
-export function withLeadIn(pts: Pt[], all: Pt[][], len: number, fixedStart = false): { pts: Pt[]; lead: Pt | null } {
-  if (!(len > 0) || pts.length < 3) return { pts, lead: null };
-  let loop = pts;
-  const a = loop[0], z = loop[loop.length - 1];
-  if (Math.hypot(a.x - z.x, a.y - z.y) < 1e-6) loop = loop.slice(0, -1);
-  if (loop.length < 3) return { pts, lead: null };
-  let depth = 0;
-  for (const o of all) if (o !== pts && pointInPoly(loop[0].x, loop[0].y, o)) depth++;
-  const si = fixedStart ? 0 : cornerIndex(loop); // Startpunkt von Hand: nicht zur schärfsten Ecke wandern
-  loop = loop.slice(si).concat(loop.slice(0, si));
-  return { pts: loop, lead: leadPoint(loop, depth % 2 === 0, len) };
 }
 
 /**
