@@ -1,20 +1,16 @@
 /**
  * LASER-AUFTRAG FÜR RUST (src-tauri/src/lasergcode.rs) – Linien, Füllen und Bildgravur
  *
- * laserCam.ts liest beim Erzeugen aus Ebenen, Einstellungen, Sprachdatei und den Formen. laserJob() sammelt das für
- * eine Liste von Formen in EIN Objekt, das sich als JSON verschicken lässt – in derselben Reihenfolge und mit denselben
- * Regeln wie generateLaserGcode() (Ebenen ordnen, Bahnen der Formen, Startpunkt/Richtung von Hand, Freischnitt,
- * Haltestege: das hängt an den Formen und bleibt hier). Rust rechnet daraus alles Weitere: Füll-Linien, Ringe,
- * Reihenfolge, Umwege um ausgeschnittene Teile, Ecken-Leistung, Überlauf, Z je Durchgang und den G-Code-Text.
- * Bildgravur: die gerasterten Bildpunkte (processed in raster/imageShape.ts) gehen als Rohdaten mit (laserBody).
- * Ein Bild, das noch lädt, gibt { no: Grund } – dann rechnet nur laserCam.ts.
- *
- * WICHTIG: wer in laserCam.ts etwas an der Reihenfolge der Ebenen oder an den Bahnen ändert, ändert es auch hier –
- * der Vergleich (tests/fixtures/lasergcode-cases.json.gz, in der App checkPost) merkt es sonst als Abweichung.
+ * laserJob() liest Ebenen, Einstellungen, Sprachdatei und die Formen und sammelt das in EIN Objekt, das sich als JSON
+ * verschicken lässt (Ebenen ordnen, Bahnen der Formen, Startpunkt/Richtung von Hand). Freischnitt und Haltestege je
+ * Kontur plant Rust (cutplan.rs); den G-Code rechnet Rust daraus: Füll-Linien, Ringe, Reihenfolge, Umwege um
+ * ausgeschnittene Teile, Ecken-Leistung, Überlauf, Z je Durchgang und den Text.
+ * Bildgravur: die gerasterten Bildpunkte (processed in raster/imageShape.ts, Rust) gehen als Rohdaten mit (laserBody).
+ * Ein Bild, das noch lädt, gibt { no: Grund } – dann gibt es keinen G-Code, sondern eine Meldung.
+ * Geprüft gegen tests/fixtures/lasergcode-cases.json.gz und cutplan-cases.json.gz.
  */
 import { MM_TO_PIXEL, shapeToPaths, type Pt } from "./shapeTransform";
 import { polygonArea } from "./polyOffset";
-import { tabRuns } from "./tabs";
 import { bedSizeMm } from "./editor/editorState";
 import { applyCutClosed, applyCutOpen, cutDirOf, cutStartOf } from "./cutSetting";
 import { getLayers, effectiveLayer, laserSettings, layerHasFill, layerHasLine, type LaserLayer } from "./laserLayers";
@@ -22,8 +18,8 @@ import { foldLayersFirst } from "./foldBox";
 import { t, ascii, tMm } from "./i18n/i18n";
 import { scanOffsetAt } from "./scanOffset";
 import { orderByStage } from "./testCard";
-import { withLeadIn } from "./laserCam";
 import { noteLaserLayer, plain, planRecording, shapeCutData } from "./planRust";
+import { rustOnly } from "./wasm/rustNow";
 import { processed } from "./raster/imageShape";
 
 /** gleiche Zahl wie JOB_VERSION in lasergcode.rs – ändern, wenn sich der Auftrag ändert */
@@ -88,16 +84,14 @@ export function laserJob(shapes: any[]): Record<string, unknown> | { no: string 
     const closed: Pt[][] = [], open: Pt[][] = [];
     const closedShape = new Map<Pt[], any>();
     const fixedOpen = new Set<Pt[]>();
-    // beim Festhalten der Planung (tests/cutPlanRust.test.ts → cutplan.rs): die rohen Pfade mit dem, was an ihrer Form gesetzt ist
+    // für die Planung in Rust (cutplan.rs): die rohen Pfade mit dem, was an ihrer Form gesetzt ist
     const rec = planRecording(), rustClosed: unknown[] = [], rustOpen: unknown[] = [];
     for (const s of list) {
       for (const p of shapeToPaths(s)) {
         if (p.pts.length < 2) continue;
         const raw = p.pts.map(q => ({ x: q.x / MM_TO_PIXEL, y: q.y / MM_TO_PIXEL }));
-        if (rec) {
-          if (p.closed) rustClosed.push({ pts: plain(raw), cut: shapeCutData(s) });
-          else rustOpen.push([plain(raw), cutDirOf(s)]);
-        }
+        if (p.closed) rustClosed.push({ pts: plain(raw), cut: shapeCutData(s) });
+        else rustOpen.push([plain(raw), cutDirOf(s)]);
         const pts = p.closed ? applyCutClosed(raw, s) : applyCutOpen(raw, s);
         (p.closed ? closed : open).push(pts);
         if (p.closed) closedShape.set(pts, s);
@@ -105,15 +99,18 @@ export function laserJob(shapes: any[]): Record<string, unknown> | { no: string 
       }
     }
     // ---- Linie: Freischnitt und Haltestege je Kontur, kleine (innere) Konturen zuerst, offene Linien am Anfang ----
+    // Freischnitt und Haltestege je Kontur plant nur Rust (cutplan.rs, im Fenster als WebAssembly)
     let startInTab = 0;
-    const plans = !layerHasLine(layer) ? [] : closed.map(pts => {
-      const shape = closedShape.get(pts);
-      const lp = withLeadIn(pts, closed, layer.leadIn, cutStartOf(shape) !== null);
-      const tr = shape ? tabRuns(shape, lp.pts, q => ({ x: q.x / MM_TO_PIXEL, y: q.y / MM_TO_PIXEL }), Number(shape.tabLen) || 0) : null;
-      if (tr?.rotated && cutStartOf(shape) !== null) startInTab++;
-      return { pts: lp.pts, lead: tr?.rotated ? null : lp.lead, runs: tr ? tr.runs : null, shape, area: Math.abs(polygonArea(pts)) };
-    });
-    if (rec && layerHasLine(layer)) noteLaserLayer({ leadIn: layer.leadIn, closed: rustClosed, open: rustOpen }, { closed: plans.map(p => ({ pts: p.pts, lead: p.lead, runs: p.runs })), open, startInTab });
+    let plans: { pts: Pt[]; lead: Pt | null; runs: Pt[][] | null; shape: any; area: number }[] = [];
+    if (layerHasLine(layer)) {
+      const input = { leadIn: layer.leadIn, closed: rustClosed, open: rustOpen };
+      type LaserPlan = { closed: { pts: Pt[]; lead: Pt | null; runs: Pt[][] | null }[]; open: Pt[][]; startInTab: number };
+      const r = rustOnly<LaserPlan>("plan_check", { job: { plasma: [], laser: [input] } }, "laserPlan", (x: any) => x?.laser?.[0],
+        (x: any) => !!x && Array.isArray(x.closed) && x.closed.length === closed.length && Number.isInteger(x.startInTab));
+      startInTab = r.startInTab;
+      plans = closed.map((pts, k) => ({ ...r.closed[k], shape: closedShape.get(pts), area: Math.abs(polygonArea(pts)) }));
+      if (rec) noteLaserLayer(input, r);
+    }
     const paths = !layerHasLine(layer) ? [] : [
       ...open.map(pts => ({ pts: pts.map(xy), closed: false, lead: null, runs: null, reversible: !fixedOpen.has(pts), freeStart: false, area: 0 })),
       ...plans.map(p => ({ pts: p.pts.map(xy), closed: true, lead: p.lead ? xy(p.lead) : null, runs: p.runs ? p.runs.map(r => r.map(xy)) : null,

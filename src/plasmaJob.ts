@@ -1,15 +1,11 @@
 /**
  * PLASMA-AUFTRAG FÜR RUST (src-tauri/src/plasmagcode.rs)
  *
- * plasmaCam.ts plant jede Form für sich (planShape: Schnittspalt, Richtung, Startpunkt an der schärfsten Ecke, Anfahr-
- * und Ausfahrbahn, Überlauf, Haltestege) und entscheidet, ob sie geschnitten, nur angekörnt oder ausgelassen wird
- * (shapeOp). Das bleibt hier im Fenster – die Startecke sucht eine Winkelfunktion, deren letzte Stelle in Rust anders sein
- * kann. plasmaJob() sammelt diese Pläne je Schnitt-Einstellung, in derselben Reihenfolge und mit denselben Regeln wie
- * generatePlasmaGcode(). Rust rechnet daraus alles Weitere: Reihenfolge (kurze Wege oder Wärme verteilen), Ankörnen,
- * Umwege um ausgeschnittene Teile, Abtasten, Einstechen, Höhenregelung samt Anti-Dive, den G-Code-Text.
- *
- * WICHTIG: wer in generatePlasmaGcode() etwas am Sammeln der Formen ändert, ändert es auch hier – der Vergleich
- * (tests/fixtures/plasmagcode-cases.json.gz, in der App checkPost) merkt es sonst als Abweichung.
+ * Jede Form wird für sich geplant (planShape in plasmaCam.ts: Schnittspalt, Richtung, Startpunkt an der schärfsten Ecke,
+ * Anfahr- und Ausfahrbahn, Überlauf, Haltestege) – nur in Rust (cutplan.rs). shapeOp entscheidet, ob sie geschnitten,
+ * nur angekörnt oder ausgelassen wird. plasmaJob() sammelt diese Pläne je Schnitt-Einstellung; Rust rechnet daraus alles
+ * Weitere: Reihenfolge (kurze Wege oder Wärme verteilen), Ankörnen, Umwege um ausgeschnittene Teile, Abtasten,
+ * Einstechen, Höhenregelung samt Anti-Dive, den G-Code-Text. Geprüft gegen tests/fixtures/plasmagcode-cases.json.gz.
  */
 import { type Pt } from "./shapeTransform";
 import { getCuts, cutForShape, plasmaSettings } from "./plasmaCuts";

@@ -28,14 +28,12 @@
  * Leerfahrten, Löcher weiter vor ihrem Teil, Einstichpunkte unverändert (siehe cutOrder.ts).
  */
 import { MM_TO_PIXEL, shapeToPaths, Pt } from "./shapeTransform";
-import { offsetPolygon, polygonArea, pointInPoly } from "./polyOffset";
+import { offsetPolygon, pointInPoly } from "./polyOffset";
 import { cutForShape, plasmaSettings, PlasmaCut } from "./plasmaCuts";
 import { t } from "./i18n/i18n";
-import { tabRuns } from "./tabs";
-import { applyCut, cutDirOf, cutStartMm, cutStartOf, orientClosed, rotateLoopTo } from "./cutSetting";
 import { boxOf, resolveOp } from "./plasmaSpot";
 import { finishPlanRecord, notePlasmaPlan, plain, planRecording, shapeCutData, startPlanRecord } from "./planRust";
-import { rustNow, sureNow } from "./wasm/rustNow";
+import { rustNow, rustOnly } from "./wasm/rustNow";
 import { plasmaJob } from "./plasmaJob";
 
 export const AVOID_MARGIN = 5; // mm Abstand der Leerfahrt-Umwege zu ausgeschnittenen Teilen
@@ -84,123 +82,35 @@ export function planShape(shape: any, cut: PlasmaCut): ShapePlan {
   const sig = sigOf(shape, cut);
   let c = cache.get(shape);
   if (!c || c.sig !== sig) {
-    const { plan, input } = computePlan(shape, cut);
-    // Rust (cutplan.rs, im Fenster als WebAssembly) plant dieselbe Form; sein Plan gilt nur, wenn er genau dem des
-    // Fensters gleicht – so bleibt der G-Code derselbe. Ohne WebAssembly gilt der Plan des Fensters
-    const used = sureNow<ShapePlan>("plan_check", { job: { plasma: [input], laser: [] } }, () => plan, "plasmaPlan", r => r.plasma[0]);
-    c = { sig, plan: used, input };
+    const input = planInput(shape, cut);
+    // geplant wird nur in Rust (cutplan.rs, im Fenster als WebAssembly)
+    const plan = rustOnly<ShapePlan>("plan_check", { job: { plasma: [input], laser: [] } }, "plasmaPlan", (r: any) => r?.plasma?.[0], (x: any) => !!x && Array.isArray(x.plans));
+    c = { sig, plan, input };
     cache.set(shape, c);
   }
-  // beim Erzeugen des G-Codes: für den Vergleich mit Rust merken (planRust.ts)
+  // beim Erzeugen des G-Codes: für den festgehaltenen Test merken (planRust.ts)
   if (planRecording()) notePlasmaPlan(c.input, c.plan);
   return c.plan;
 }
 
-function computePlan(shape: any, cut: PlasmaCut): { plan: ShapePlan; input: unknown } {
-  const res: ShapePlan = { plans: [], tooSmall: false, leadShort: false };
+/** Womit Rust plant: die Bahnen der Form in mm, bei Konturen dazu die um den halben Schnittspalt versetzten Schleifen */
+function planInput(shape: any, cut: PlasmaCut): unknown {
   const mode = shape.millingMode || "outside";
-  // womit geplant wird – Rust (cutplan.rs) rechnet daraus dasselbe nach
   const paths: { closed: boolean; pts: Pt[]; loops: Pt[][] | null }[] = [];
-  const input = { cut: shapeCutData(shape), mode, kerf: cut.kerf, leadIn: cut.leadIn, leadOut: cut.leadOut, overcut: plasmaSettings.overcut, smallHole: plasmaSettings.smallHole, paths };
   for (const path of shapeToPaths(shape)) {
     if (path.pts.length < 2) continue;
     const pts = path.pts.map(p => ({ x: p.x / MM_TO_PIXEL, y: p.y / MM_TO_PIXEL }));
-
-    if (!path.closed || mode === "on-line") {
-      paths.push({ closed: path.closed, pts: plain(pts), loops: null });
-      res.plans.push({ pts: applyCut(pts, path.closed, shape), closed: path.closed, lead: null, over: [], out: null, area: 0, hole: false, size: extent(pts), runs: null });
-      continue;
-    }
-    const outside = mode === "outside";
+    if (!path.closed || mode === "on-line") { paths.push({ closed: path.closed, pts: plain(pts), loops: null }); continue; }
     let loops: Pt[][] = [pts];
     if (cut.kerf > 0) {
-      try { loops = offsetPolygon(pts, (outside ? 1 : -1) * (cut.kerf / 2), 0.02); } catch { loops = []; }
+      try { loops = offsetPolygon(pts, (mode === "outside" ? 1 : -1) * (cut.kerf / 2), 0.02); } catch { loops = []; }
     }
     paths.push({ closed: true, pts: plain(pts), loops: loops.map(plain) });
-    if (!loops.length) { res.tooSmall = true; continue; }
-
-    for (let loop of loops) {
-      loop = cleanLoop(loop, 0.05);
-      if (loop.length < 3) continue;
-      // Richtung: außen im Uhrzeigersinn, Löcher gegen den Uhrzeigersinn
-      // Von Hand gesetzte Richtung gewinnt (cutSetting.ts), dann liegt die saubere Schnittkante aber auf der anderen Seite
-      const ccw = polygonArea(loop) > 0;
-      const dirHand = cutDirOf(shape);
-      if (dirHand === "cw" || dirHand === "ccw") {
-        if ((dirHand === "ccw") === outside) res.dirByHand = true;
-        loop = orientClosed(loop, dirHand);
-      } else if (outside === ccw) loop = loop.slice().reverse();
-      // Startpunkt von Hand, sonst an der schärfsten Ecke
-      const startHand = cutStartMm(shape);
-      if (startHand) loop = rotateLoopTo(loop, startHand);
-      else {
-        const si = cornerIndex(loop);
-        loop = loop.slice(si).concat(loop.slice(0, si));
-      }
-      let lead = leadPoint(loop, outside, cut.leadIn);
-      if (cut.leadIn > 0 && !lead) res.leadShort = true;
-      // Haltestege: Lücke auf der Bahn = Steglänge + Schnittspalt; kein Überlauf (der liefe in einen Steg)
-      const tr = tabRuns(shape, loop, q => ({ x: q.x / MM_TO_PIXEL, y: q.y / MM_TO_PIXEL }), (Number(shape.tabLen) || 0) + cut.kerf);
-      if (tr?.rotated) lead = null;
-      if (tr?.rotated && cutStartOf(shape) !== null) res.startInTab = true;
-      const over = tr ? [] : overcutPoints(loop, plasmaSettings.overcut);
-      const plan: PlasmaPlan = { pts: loop, closed: true, lead, over, out: null, area: Math.abs(polygonArea(loop)), hole: !outside, size: extent(loop), runs: tr ? tr.runs : null };
-      // Ausfahrbahn vom Ende (nach dem Überlauf) in den Abfall. Nicht mit Haltestegen (endet am Steg) und nicht bei
-      // kleinen Löchern: dort macht sie aus dem Loch eine Kerbe
-      if (cut.leadOut > 0 && !tr && !isSmallHole(plan)) plan.out = leadPoint(loopFrom(loop, over), outside, cut.leadOut);
-      res.plans.push(plan);
-    }
   }
-  return { plan: res, input };
+  return { cut: shapeCutData(shape), mode, kerf: cut.kerf, leadIn: cut.leadIn, leadOut: cut.leadOut, overcut: plasmaSettings.overcut, smallHole: plasmaSettings.smallHole, paths };
 }
 
 const lastOf = (pts: Pt[]) => pts[pts.length - 1];
-
-/** Kontur ab dem Ende des Überlaufs: erster Punkt = dort, wo der Brenner steht */
-function loopFrom(loop: Pt[], over: Pt[]): Pt[] {
-  if (!over.length) return loop;
-  const end = lastOf(over), k = over.length; // der Überlauf hat k Punkte: k − 1 ganze Strecken und ein Stück der nächsten
-  const rest = loop.slice(k % loop.length).concat(loop.slice(0, k % loop.length));
-  return Math.hypot(rest[0].x - end.x, rest[0].y - end.y) < 1e-6 ? rest : [end, ...rest];
-}
-
-/** größte Ausdehnung (Breite oder Höhe) */
-function extent(pts: Pt[]): number {
-  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-  for (const p of pts) { x0 = Math.min(x0, p.x); y0 = Math.min(y0, p.y); x1 = Math.max(x1, p.x); y1 = Math.max(y1, p.y); }
-  return pts.length ? Math.max(x1 - x0, y1 - y0) : 0;
-}
-
-/** Ist das ein "kleines Loch" (ohne THC, langsamer)? */
-export function isSmallHole(p: PlasmaPlan): boolean {
-  return p.closed && p.hole && plasmaSettings.smallHole > 0 && p.size <= plasmaSettings.smallHole + 1e-9;
-}
-
-/**
- * Kontur aufräumen: Punkte näher als tol zusammenfassen und "Zacken" entfernen
- * (Hin-und-zurück-Stücke, wie sie beim Versetzen entstehen können).
- */
-function cleanLoop(loop: Pt[], tol: number): Pt[] {
-  let pts: Pt[] = [];
-  for (const p of loop) {
-    const last = pts[pts.length - 1];
-    if (!last || Math.hypot(p.x - last.x, p.y - last.y) > tol) pts.push(p);
-  }
-  while (pts.length > 3 && Math.hypot(pts[0].x - pts[pts.length - 1].x, pts[0].y - pts[pts.length - 1].y) <= tol) pts.pop();
-  let changed = true;
-  while (changed && pts.length > 3) {
-    changed = false;
-    for (let i = 0; i < pts.length && pts.length > 3; i++) {
-      const n = pts.length;
-      const a = pts[(i - 1 + n) % n], p = pts[i], b = pts[(i + 1) % n];
-      const ux = p.x - a.x, uy = p.y - a.y, vx = b.x - p.x, vy = b.y - p.y;
-      const lu = Math.hypot(ux, uy), lv = Math.hypot(vx, vy);
-      // fast genau umkehren = Zacke
-      if (lu > 0 && lv > 0 && (ux * vx + uy * vy) / (lu * lv) < -0.95) { pts.splice(i, 1); changed = true; i--; }
-    }
-  }
-  return pts;
-}
 
 /** Punkt, der auf der Kontur mindestens dist vom Index i entfernt liegt (vor- oder rückwärts) */
 function farPoint(loop: Pt[], i: number, step: 1 | -1, dist: number): Pt {
@@ -260,24 +170,6 @@ export function leadPoint(loop: Pt[], outside: boolean, len: number): Pt | null 
   }
   return null;
 }
-
-/** Punkte für den Überlauf: vom Startpunkt aus ein Stück die Kontur entlang */
-export function overcutPoints(loop: Pt[], len: number): Pt[] {
-  const out: Pt[] = [];
-  let rest = len;
-  for (let i = 1; i <= loop.length && rest > 1e-6; i++) {
-    const a = loop[i - 1], b = loop[i % loop.length];
-    const d = Math.hypot(b.x - a.x, b.y - a.y);
-    if (d < 1e-9) continue;
-    if (d >= rest) { out.push({ x: a.x + (b.x - a.x) * (rest / d), y: a.y + (b.y - a.y) * (rest / d) }); rest = 0; }
-    else { out.push(b); rest -= d; }
-  }
-  return out;
-}
-
-// ---------------------------------------------------------------------
-// G-Code
-// ---------------------------------------------------------------------
 
 /**
  * Plasma-G-Code der Formen – gerechnet nur in Rust (plasmagcode.rs): Auftrag aus plasmaJob.ts, sofort als WebAssembly
