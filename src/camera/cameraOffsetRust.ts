@@ -13,17 +13,9 @@ export function camNow<T>(call: unknown[]): T {
   const c: unknown[] = JSON.parse(JSON.stringify(call));
   return rustOnly("camera_offset_check", { calls: [c] }, String(call[0]), (r: unknown) => (Array.isArray(r) && r.length === 1 ? r[0] : undefined), (x: unknown) => x !== undefined);
 }
-import { checkImport, importInApp, readInRust } from "../importers/importRust";
+import { importInApp, readInRust } from "../importers/importRust";
 import { rustNowReady, rustOnly } from "../wasm/rustNow";
 import { type DrivePlan, type Offset } from "./cameraOffset";
-
-/** [Aufruf, Ergebnis des Fensters] – Aufruf = [Name, Argumente …] wie in tests/cameraOffsetRust.test.ts */
-export function checkCamera(...pairs: [unknown[], unknown][]) {
-  if (!importInApp() || !pairs.length) return;
-  // so, wie es über JSON ankommt (Lagen sind eigene Kopien, falls der Zustand sich gleich ändert)
-  const json = (v: unknown) => JSON.parse(JSON.stringify(v === undefined ? null : v));
-  checkImport("camera_offset_check", { calls: pairs.map(p => json(p[0])) }, pairs.map(p => json(p[1])));
-}
 
 /** die Einstellungen, die topZFromSettings liest */
 export function topZSettings(s: { get(k: string): string | undefined }): Record<string, string> {

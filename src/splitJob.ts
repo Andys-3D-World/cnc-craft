@@ -6,14 +6,13 @@
  * „Neu erzeugen“ ersetzt die Formen der Stück-Betten. Wird das Original danach geändert (oder ein Fräser),
  * passen die Stücke nicht mehr dazu – das merkt pieceState() am Fingerabdruck und warnt vor dem Fräsen.
  *
- * Fräse, Laser und Plasma teilen verschieden (Fräser-Radius bzw. Schnittspalt, siehe seamSplit.ts und splitBeam.ts).
+ * Fräse, Laser und Plasma teilen verschieden (Fräser-Radius bzw. Schnittspalt, siehe seamSplit.ts und splitBeamRust.ts).
  * Gerechnet wird das Teilen nur in Rust (splitpieces.rs, seamsplit.rs).
  * Es gilt immer die Maschinen-Art, die gerade gewählt ist – Stücke, die für eine andere Art erzeugt wurden, gelten
  * als veraltet.
  */
 import { piecesFromSummary, placeAtCorner, splitDrawing, splitFingerprint, splitJobForRust, type SplitKind, type SplitOptions, type SplitResult, type SplitSetup } from "./seamSplit";
-import { beamFingerprint, laserSplitOptions, plasmaSplitOptions } from "./splitBeam";
-import { checkBeams } from "./splitBeamRust";
+import { beamSplitOptions, beamsNow } from "./splitBeamRust";
 import { cropImage } from "./raster/imageShape";
 import { activeTool, cutDiameter, getTool, getTools, CONE_TYPES } from "./toolLibrary";
 import { bedSizeMm } from "./editor/editorState";
@@ -41,8 +40,7 @@ export function splitKind(): SplitKind { const m = getMachineMode(); return m ==
 /** Einstellungen fürs Teilen – je nach Maschinen-Art (shapes und setup braucht nur der Laser: Schneid-Ebenen) */
 export function splitOptions(shapes: any[], setup: Pick<SplitSetup, "cutLayers"> | null): SplitOptions {
   const kind = splitKind();
-  if (kind === "laser") return laserSplitOptions(shapes, setup, bedSizeMm());
-  if (kind === "plasma") return plasmaSplitOptions(bedSizeMm());
+  if (kind === "laser" || kind === "plasma") return beamSplitOptions(kind, shapes, setup, bedSizeMm());
   const depth = document.getElementById("dim-depth") as HTMLInputElement | null;
   const d = depth ? parseFloat(depth.value) : NaN;
   return { bed: bedSizeMm(), radiusOf, fallbackDepth: Number.isFinite(d) ? d : -2 };
@@ -54,7 +52,7 @@ export function splitOptions(shapes: any[], setup: Pick<SplitSetup, "cutLayers">
  */
 function toolInfo(shapes: any[], setup: Pick<SplitSetup, "cutLayers"> | null): string {
   const kind = splitKind();
-  if (kind !== "mill") return beamFingerprint(kind, shapes, setup);
+  if (kind !== "mill") return beamsNow(kind, shapes, setup).fingerprint;
   return getTools().map(tl => `${tl.id}:${cutDiameter(tl)}`).join(",") + "|" + (activeTool?.id ?? "");
 }
 
@@ -66,7 +64,6 @@ export function splitBlocked(): string | null {
 
 export function computeSplit(shapes: any[], setup: SplitSetup): SplitResult {
   const r = splitDrawing(shapes, setup, splitOptions(shapes, setup));
-  checkBeams(splitKind(), shapes, setup); // Rust rechnet die Laser-/Plasma-Werte nach (Vergleich, höchstens alle 2 s)
   return r;
 }
 

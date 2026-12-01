@@ -19,12 +19,11 @@ import { dedupeSummary, path as rustPath } from "./pathOpsRust";
 import { dialogCalc } from "../dialogCalc";
 import { gridSummary, polarSummary } from "./layoutOpsRust";
 import { plateSummary, printCutSummary } from "./editMathRust";
-import { checkInputs } from "./inputsRust";
 import { machineKind } from "./overlay";
 import { createImageShape } from "../raster/imageShape";
 import { NO_ADJUST, presetSettings } from "../raster/dither";
 import { getLayers } from "../laserLayers";
-import { MAX_IMAGE_PX, rasterPlan } from "./toImage";
+import { rasterPlan } from "./toImage";
 import { applyFit, fitProblem, orderMarks, plateFit, plateProblem, twoPointFit } from "./printCut";
 import { machine } from "../machine";
 import { isLaser, isPlasma } from "../machineMode";
@@ -688,9 +687,6 @@ export function openToImageDialog() {
     onOk: async p => {
       const o = read(p);
       const plan = rasterPlan(b, o.dpi);
-      // the same in Rust (inputs.rs), in the background; the picture is made with this plan
-      checkInputs({ op: "rasterPlan", minX: b.minX, minY: b.minY, maxX: b.maxX, maxY: b.maxY, dpi: o.dpi, maxPx: MAX_IMAGE_PX },
-        { pw: plan.pw, ph: plan.ph, dpi: plan.dpi, intervalMm: plan.intervalMm, limited: plan.limited, corners: [plan.toPixel(b.minX, b.minY), plan.toPixel(b.maxX, b.maxY), plan.toPixel((b.minX + b.maxX) / 2, (b.minY + b.maxY) / 2)] });
       try { localStorage.setItem(TOIMAGE_KEY, JSON.stringify(o)); } catch { /* egal */ }
       const canvas = paintVectors(list, plan, o.fill, Math.max(1, (o.stroke * plan.dpi) / 25.4));
       const blob = await new Promise<Blob | null>(res => canvas.toBlob(res, "image/png"));

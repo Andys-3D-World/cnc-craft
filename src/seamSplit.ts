@@ -335,6 +335,11 @@ export function splitFingerprint(shapes: any[], setup: SplitSetup, toolInfo = ""
  * Auftrag für Rust: die Formen (ohne lange Texte wie Bilddaten) mit dem, was das Fenster dazu weiß – Bahn, Rahmen,
  * Bearbeitungen, Laser/Plasma-Angaben, Flöte – und eine Tabelle der Schneid-Radien. Rust teilt damit selbst.
  */
+/** Bearbeitungen, die Laser/Plasma beim Teilen für jede Form zur Probe abfragen (beamAs) */
+export const BEAM_MODES = ["outside", "inside", "on-line", "fill", "face", "pocket", "vcarve", "engrave"];
+/** Probe-Form: dieselbe Ebene/derselbe Schnitt wie s, aber Bearbeitung m */
+export const beamProbe = (s: any, m: string) => ({ type: "polyline", millingMode: m, closed: true, points: [], laserLayerId: s.laserLayerId, plasmaCutId: s.plasmaCutId, laserOverride: s.laserOverride, source: s.source });
+
 export function splitJobForRust(shapes: any[], setup: SplitSetup, o: SplitOptions) {
   const fallback = o.fallbackDepth ?? -2;
   const kind: SplitKind = o.kind ?? "mill", beam = kind !== "mill";
@@ -345,7 +350,6 @@ export function splitJobForRust(shapes: any[], setup: SplitSetup, o: SplitOption
     const k = JSON.stringify([mode, toolId ?? null, depth]);
     if (!radius.has(k)) radius.set(k, { mode, toolId: typeof toolId === "string" ? toolId : null, depth, r: o.radiusOf({ mode, toolId, depth }) });
   };
-  const BEAM_MODES = ["outside", "inside", "on-line", "fill", "face", "pocket", "vcarve", "engrave"];
   const entries = list.map(s => {
     let path: { pts: { x: number; y: number }[]; closed: boolean } | undefined;
     try { path = shapeToPaths(s)[0]; } catch { /* ohne Bahn */ }
@@ -364,7 +368,7 @@ export function splitJobForRust(shapes: any[], setup: SplitSetup, o: SplitOption
       for (const m of new Set([v.out ?? v.mode, v.mode, "outside", "inside", "face", "on-line"])) addR(m, t, Number(v.depth) || 0);
     }
     const lean = Object.fromEntries(Object.entries(s).filter(([, x]) => !(typeof x === "string" && x.length > 10000)));
-    const probe = (m: string) => beamOf({ type: "polyline", millingMode: m, closed: true, points: [], laserLayerId: s.laserLayerId, plasmaCutId: s.plasmaCutId, laserOverride: s.laserOverride, source: s.source });
+    const probe = (m: string) => beamOf(beamProbe(s, m));
     return {
       s: lean, ring, closed, bounds, beam: bi, flute: fluteFits(s) ? fluteSettings(s) : null,
       virts: virts.map(({ src: _src, ...v }) => v),

@@ -1,11 +1,9 @@
 /**
- * EINGABEN UND KLEINE FORMEN GEGEN RUST PRÜFEN (src-tauri/src/inputs.rs)
+ * EINGABEN UND KLEINE FORMEN IN RUST (src-tauri/src/inputs.rs, als WebAssembly)
  *
- * Befehlszeile (nach Enter), Stern/Langloch/Ring/Bogen beim Anlegen, „passt ins Rohteil“, Bildgröße und Wählrad rechnet
- * Rust im Hintergrund ein zweites Mal; das Fenster vergleicht. Was gilt, rechnet weiter das TypeScript.
+ * Befehlszeile, Stern/Langloch/Ring/Bogen, „passt ins Rohteil“, Bildgröße und Wählrad rechnet nur Rust (inputsNow).
  * Die Zusammenfassungen hier nutzt auch der Test (tests/inputsRust.test.ts).
  */
-import { checkImport, importInApp } from "../importers/importRust.ts";
 import { rustOnly } from "../wasm/rustNow.ts";
 import { calc, typedAngle, typedLen } from "./typedValues.ts";
 import { parseCommand, parseConKind, parsePoint, type XY } from "./cmdParse.ts";
@@ -24,8 +22,3 @@ export function inputsNow<T>(job: Record<string, unknown> & { op: string }, ok: 
   return rustOnly<T>("inputs_check", { job }, "inputs " + job.op, (r: unknown) => r, ok);
 }
 export const okPts = (v: unknown) => Array.isArray(v) && v.every(q => q && Number.isFinite(q.x) && Number.isFinite(q.y));
-
-/** Auftrag wie `inputs::Job` in Rust; `want` = das TypeScript-Ergebnis */
-export function checkInputs(job: Record<string, unknown> & { op: string }, want: unknown) {
-  if (importInApp()) checkImport("inputs_check", { job }, JSON.parse(JSON.stringify(want ?? null)));
-}

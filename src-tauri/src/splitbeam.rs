@@ -33,6 +33,10 @@ pub struct Job {
     pub active_cut: Value,
     #[serde(default)]
     pub plasma_avoid: bool,
+    /// Probe-Formen (eine Bearbeitung zur Probe, beim Teilen): Werte mit denselben Schneid-Ebenen wie die echten
+    /// Formen, aber ohne Einfluss auf deren Auswahl. Nur wenn gegeben, steht `probeBeams` in der Antwort
+    #[serde(default)]
+    pub probes: Vec<Value>,
 }
 
 fn truthy(v: Option<&Value>) -> bool {
@@ -172,7 +176,11 @@ pub fn run(job: &Job) -> Value {
         };
         let cut: Vec<String> = on.iter().map(|v| tpl(Some(v))).collect();
         let fp = format!("laser|{}|{}|{}|{}|{}", tpl(job.laser.get("kerf")), if truthy(job.laser.get("avoidCut")) { 1 } else { 0 }, layers.join(","), active, cut.join(","));
-        return json!({ "cutLayers": { "list": list, "auto": auto }, "beams": beams, "fingerprint": fp });
+        let mut out = json!({ "cutLayers": { "list": list, "auto": auto }, "beams": beams, "fingerprint": fp });
+        if !job.probes.is_empty() {
+            out["probeBeams"] = json!(job.probes.iter().map(|s| laser_beam(job, s, &on)).collect::<Vec<_>>());
+        }
+        return out;
     }
     let beams: Vec<Value> = job.shapes.iter().map(|s| plasma_beam(job, s)).collect();
     let cuts: Vec<String> = job
@@ -188,7 +196,11 @@ pub fn run(job: &Job) -> Value {
         _ => String::new(),
     };
     let fp = format!("plasma|{}|{}|{}", if job.plasma_avoid { 1 } else { 0 }, cuts.join(","), active);
-    json!({ "cutLayers": null, "beams": beams, "fingerprint": fp })
+    let mut out = json!({ "cutLayers": null, "beams": beams, "fingerprint": fp });
+    if !job.probes.is_empty() {
+        out["probeBeams"] = json!(job.probes.iter().map(|s| plasma_beam(job, s)).collect::<Vec<_>>());
+    }
+    out
 }
 
 #[cfg(test)]

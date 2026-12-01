@@ -52,7 +52,8 @@ const rect = (x: number, y: number, w: number, h: number, extra: Record<string, 
 test("split beams: pinned result for Rust (splitbeam-cases.json.gz)", () => {
   const cases: { name: string; job: unknown; want: unknown }[] = [];
   const run = (name: string, kind: "laser" | "plasma", shapes: any[], setup: any) =>
-    cases.push({ name, job: sbr.beamJob(kind, shapes, setup), want: sbr.beamResult(kind, shapes, setup) });
+    // only Rust works the beams out now (sbr.beamsNow); the pinned answers were recorded when TypeScript did it too
+    cases.push({ name, job: sbr.beamJob(kind, shapes, setup), want: JSON.parse(JSON.stringify(sbr.beamsNow(kind, shapes, setup))) });
 
   // ---- Laser ----
   const layers = [

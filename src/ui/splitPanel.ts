@@ -21,7 +21,7 @@ import {
   type Issue, type Seam, type SeamAxis, type SplitKind, type SplitResult, type SplitSetup,
 } from "../seamSplit";
 import { computeSplit, makePieces, splitBlocked, splitKind, splitOptions } from "../splitJob";
-import { laserCutLayers } from "../splitBeam";
+import { laserCutLayers } from "../splitBeamRust";
 import { MODE_CHANGED } from "../machineMode";
 import { LAYERS_CHANGED } from "../laserLayers";
 import { PLASMA_CHANGED } from "../plasmaCuts";

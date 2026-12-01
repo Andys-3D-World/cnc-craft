@@ -37,7 +37,7 @@ g.CustomEvent ??= class { type: string; constructor(type: string) { this.type = 
 g.Event ??= class { type: string; constructor(type: string) { this.type = type; } };
 
 const S = await import("../src/seamSplit.ts");
-const B = await import("../src/splitBeam.ts");
+const SB = await import("../src/splitBeamRust.ts"); // the laser/plasma values per shape come only from Rust (splitbeam.rs)
 const LL = await import("../src/laserLayers.ts");
 const PC = await import("../src/plasmaCuts.ts");
 const LC = await import("../src/laserCam.ts");
@@ -110,20 +110,20 @@ function laserPlate() {
 const laserSplit = (shapes: any[], seams: Seam[], kerf: number, cutLayers?: string[]) => {
   LL.setLaserSettings({ kerf });
   const setup = { id: "t", seams, ...(cutLayers ? { cutLayers } : {}) };
-  return S.splitDrawing(shapes, setup, B.laserSplitOptions(shapes, setup, BED));
+  return S.splitDrawing(shapes, setup, SB.beamSplitOptions("laser", shapes, setup, BED));
 };
 
 test("laser: the outline is the strongest line layer with a closed shape; ticking layers by hand overrides it", () => {
   const shapes = laserPlate();
-  const auto = B.laserCutLayers(shapes, null);
+  const auto = SB.laserCutLayers(shapes, null);
   assert.equal(auto.auto, true);
   // the fill layer L2 cannot cut an outline; L3 (30 % at 1500) is weaker than L1 (100 % at 300)
   assert.deepEqual(auto.list.map(c => [c.id, c.on]), [["L3", false], ["L1", true]]);
-  const hand = B.laserCutLayers(shapes, { cutLayers: ["L3"] });
+  const hand = SB.laserCutLayers(shapes, { cutLayers: ["L3"] });
   assert.equal(hand.auto, false);
   assert.deepEqual(hand.list.filter(c => c.on).map(c => c.id), ["L3"]);
   // a stored layer that no longer has a closed shape falls back to automatic
-  assert.equal(B.laserCutLayers(shapes, { cutLayers: ["gone"] }).auto, true);
+  assert.equal(SB.laserCutLayers(shapes, { cutLayers: ["gone"] }).auto, true);
   // with the frame as outline the part is 380 × 130
   const r = laserSplit(shapes, [seam(200, "laser")], 0.2, ["L3"]);
   near(r.bounds!.maxX - r.bounds!.minX, 380, 1e-9);
@@ -252,7 +252,7 @@ test("laser: each piece's program passes the G-code check and stays on the bed",
 test("laser: a plate twice as wide as the bed is split so that every piece fits (three columns)", () => {
   LL.setLaserSettings({ kerf: 0.2 });
   const shapes = [rect(0, 0, 500, 150)];
-  const o = B.laserSplitOptions(shapes, null, BED);
+  const o = SB.beamSplitOptions("laser", shapes, null, BED);
   const fit = S.fitGrid(shapes, S.defaultSeam("x", 0, "laser"), o)!;
   // two halves of 250 mm plus a knob do not fit 250 mm, so it takes three
   assert.deepEqual([fit.cols, fit.rows], [3, 1]);
@@ -308,11 +308,11 @@ test("stored setup keeps the cut layers (harmless characters only); the fingerpr
   assert.equal(S.splitFingerprint(shapes, base, "x"), S.splitFingerprint(shapes, { ...base, cutLayers: [] }, "x"));
   assert.notEqual(S.splitFingerprint(shapes, base, "x"), S.splitFingerprint(shapes, { ...base, cutLayers: ["L3"] }, "x"));
   LL.setLaserSettings({ kerf: 0.2 });
-  const f1 = B.beamFingerprint("laser", shapes, base);
+  const f1 = SB.beamsNow("laser", shapes, base).fingerprint;
   LL.setLaserSettings({ kerf: 0.25 });
-  assert.notEqual(B.beamFingerprint("laser", shapes, base), f1);
-  assert.notEqual(B.beamFingerprint("laser", shapes, { cutLayers: ["L3"] }), B.beamFingerprint("laser", shapes, base));
-  assert.notEqual(B.beamFingerprint("plasma", shapes, base), B.beamFingerprint("laser", shapes, base));
+  assert.notEqual(SB.beamsNow("laser", shapes, base).fingerprint, f1);
+  assert.notEqual(SB.beamsNow("laser", shapes, { cutLayers: ["L3"] }).fingerprint, SB.beamsNow("laser", shapes, base).fingerprint);
+  assert.notEqual(SB.beamsNow("plasma", shapes, base).fingerprint, SB.beamsNow("laser", shapes, base).fingerprint);
 });
 
 // =====================================================================
@@ -328,7 +328,7 @@ function plasmaPlate() {
     line([[100, 130], [300, 130]]),
   ];
 }
-const plasmaSplit = (shapes: any[], seams: Seam[]) => S.splitDrawing(shapes, { id: "t", seams }, B.plasmaSplitOptions(BED));
+const plasmaSplit = (shapes: any[], seams: Seam[]) => S.splitDrawing(shapes, { id: "t", seams }, SB.beamSplitOptions("plasma", shapes, null, BED));
 
 test("plasma: curves are at least 2 mm and 1.5 × kerf; the default clearance is larger than for a laser", () => {
   near(minCurveRadius(1.5, "plasma"), 2.25, 1e-12);
