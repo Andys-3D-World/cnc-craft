@@ -257,8 +257,8 @@ fn flute_frac(s: f64, l: f64, o: &FluteOpts) -> f64 {
 }
 
 /// Bahnen je Durchgang (flutePasses in fluting.ts): Punkte [x, y, z]. Jeder Durchgang fährt nur das Stück, das tiefer
-/// liegt als der Durchgang davor
-fn flute_passes(path: &[P], passes: &[f64], o: &FluteOpts) -> Vec<Vec<[f64; 3]>> {
+/// liegt als der Durchgang davor; dazu die Höhe, bis zu der an der Eintauchstelle schon alles frei ist (top)
+fn flute_passes(path: &[P], passes: &[f64], o: &FluteOpts) -> Vec<(Vec<[f64; 3]>, f64)> {
     let depth = passes[passes.len() - 1];
     if path.len() < 2 || !(depth < 0.0) {
         return vec![];
@@ -335,7 +335,7 @@ fn flute_passes(path: &[P], passes: &[f64], o: &FluteOpts) -> Vec<Vec<[f64; 3]>>
             }
         }
         if thin.len() > 1 {
-            out.push(thin);
+            out.push((thin, prev));
         }
         prev = z;
     }
@@ -356,6 +356,18 @@ pub struct Drift {
 /// Platzhalter-Zeile an jeder sicheren Stelle (zwischen zwei Formen, Fräser oben)
 const DRIFT_SLOT: &str = "(#drift-slot#)";
 
+/// Zahl aus JSON (fehlt = NaN, wie im Fenster)
+#[allow(dead_code)]
+fn num(v: &serde_json::Value) -> f64 {
+    v.as_f64().unwrap_or(f64::NAN)
+}
+
+/// Punkte [{x, y}] aus JSON
+#[allow(dead_code)]
+fn xy_list(v: &serde_json::Value) -> Vec<P> {
+    v.as_array().map(|l| l.iter().map(|q| [num(&q["x"]), num(&q["y"])]).collect()).unwrap_or_default()
+}
+
 /// Für die Tests im Fenster (WebAssembly mill_parts): op "drift" { gcode, everyMin, marker } → G-Code mit Mess-Punkten
 #[allow(dead_code)]
 pub fn parts(a: &serde_json::Value) -> Result<serde_json::Value, String> {
@@ -369,6 +381,36 @@ pub fn parts(a: &serde_json::Value) -> Result<serde_json::Value, String> {
             let out = orient_loop(pts.clone(), a["side"].as_str() == Some("inside"), a["dir"].as_str().unwrap_or(""));
             let order: Vec<usize> = if out == pts { (0..n).collect() } else { std::iter::once(0).chain((1..n).rev()).collect() };
             Ok(serde_json::json!(order))
+        }
+        // Trochoidal (trochoid_plan / helix_z): poly [{x,y}], side, r, allow, o {w,step,down}; helix: zTop, z, rho, tan (≤ 0 = 3°)
+        "trochoidPlan" => {
+            let o: TroOpts = serde_json::from_value(a["o"].clone()).map_err(|e| e.to_string())?;
+            let plan = trochoid_plan(&xy_list(&a["poly"]), a["side"].as_str() == Some("inside"), num(&a["r"]), num(&a["allow"]), &o);
+            // { plan: null } = kein Platz (innen zu eng) oder zu viele Kreise
+            let plan = plan.map_or(serde_json::Value::Null, |p| {
+                let pt = |q: P| serde_json::json!({ "x": q[0], "y": q[1] });
+                let loops: Vec<Vec<serde_json::Value>> = p.loops.iter().map(|l| l.iter().map(|&(c, st)| serde_json::json!({ "c": pt(c), "start": pt(st) })).collect()).collect();
+                serde_json::json!({ "rho": p.rho, "loops": loops, "full": p.full })
+            });
+            Ok(serde_json::json!({ "plan": plan }))
+        }
+        "helixZ" => Ok(serde_json::json!(helix_z(num(&a["zTop"]), num(&a["z"]), num(&a["rho"]), num(&a["tan"]), (3.0 * std::f64::consts::PI / 180.0).tan()))),
+        // Flöte (flute_frac / flute_passes): o {in,out,start,end,linear}
+        "fluteFrac" => {
+            let o: FluteOpts = serde_json::from_value(a["o"].clone()).map_err(|e| e.to_string())?;
+            Ok(serde_json::json!(flute_frac(num(&a["s"]), num(&a["l"]), &o)))
+        }
+        "flutePasses" => {
+            let o: FluteOpts = serde_json::from_value(a["o"].clone()).map_err(|e| e.to_string())?;
+            let passes: Vec<f64> = a["passes"].as_array().map(|l| l.iter().map(num).collect()).unwrap_or_default();
+            if passes.is_empty() {
+                return Ok(serde_json::json!([]));
+            }
+            let out: Vec<serde_json::Value> = flute_passes(&xy_list(&a["path"]), &passes, &o).into_iter().map(|(pts, top)| {
+                let pts: Vec<serde_json::Value> = pts.iter().map(|q| serde_json::json!({ "x": q[0], "y": q[1], "z": q[2] })).collect();
+                serde_json::json!({ "pts": pts, "top": top })
+            }).collect();
+            Ok(serde_json::json!(out))
         }
         "drift" => {
             let d = Drift { every_min: a["everyMin"].as_f64().unwrap_or(f64::NAN), marker: a["marker"].as_str().unwrap_or("").into(), no_spot: false };
@@ -1848,7 +1890,7 @@ impl Gen<'_> {
         let passes = self.passes.clone();
         for path in paths {
             let run = apply_cut(path, false, shape);
-            for pts in flute_passes(&run, &passes, o) {
+            for (pts, _) in flute_passes(&run, &passes, o) {
                 let a = pts[0];
                 let s = format!("G0 Z{}\nG0 X{} Y{}\nG1 Z{} F{}\n", f2(SAFE_Z), f3(a[0]), f3(a[1]), f3(a[2]), js_num(self.plunge));
                 self.push(&s);

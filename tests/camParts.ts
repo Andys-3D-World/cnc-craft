@@ -68,3 +68,16 @@ export const orientLoop = <T extends Pt>(loop: T[], side: Side, dir: string): T[
 export const circleCmd = (side: Side, dir: string, fallback: "G2" | "G3" = "G2"): "G2" | "G3" => { const c = wantsCcw(side, dir); return c === null ? fallback : c ? "G3" : "G2"; };
 /** Bogen rückwärts fahren? (wie in millgcode.rs) */
 export const arcNeedsReverse = (clockwise: boolean, side: Side, dir: string): boolean => { const c = wantsCcw(side, dir); return c !== null && c === clockwise; };
+
+/** Trochoidal fräsen (trochoid_plan / helix_z in millgcode.rs; früher src/trochoid.ts) */
+export interface TroPlan { rho: number; loops: { c: Pt; start: Pt }[][]; full: boolean }
+export const trochoidPlan = (poly: Pt[], side: Side, r: number, allow: number, o: { w: number; step: number; down: number }): TroPlan | null =>
+  call<{ plan: TroPlan | null }>("mill_parts", { op: "trochoidPlan", poly: poly.map(xy), side, r, allow, o }).plan;
+/** Höhen der Schraubenlinie; tan ≤ 0 = 3° */
+export const helixZ = (zTop: number, z: number, rho: number, tan: number): number[] => call("mill_parts", { op: "helixZ", zTop, z, rho, tan });
+
+/** Flöten (flute_frac / flute_passes in millgcode.rs; früher in src/fluting.ts) */
+type FluteO = { in: number; out: number; start: number; end: number; linear: boolean };
+export const fluteFrac = (s: number, l: number, o: FluteO): number => call("mill_parts", { op: "fluteFrac", s, l, o });
+export const flutePasses = (path: Pt[], passes: number[], o: FluteO): { pts: { x: number; y: number; z: number }[]; top: number }[] =>
+  call("mill_parts", { op: "flutePasses", path: path.map(xy), passes, o });

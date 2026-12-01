@@ -1,8 +1,9 @@
 import "./rustGen.ts"; // loads the WebAssembly (the G-code check runs only in Rust)
 import test from "node:test";
 import assert from "node:assert/strict";
-import { fluteFits, fluteFrac, flutePasses, fluteSettings, type FluteOpts } from "../src/fluting.ts";
-import { helixZ, trochoidPlan, troFits, troSettings } from "../src/trochoid.ts";
+import { fluteFits, fluteSettings, type FluteOpts } from "../src/fluting.ts";
+import { troFits, troSettings } from "../src/trochoid.ts";
+import { fluteFrac, flutePasses, helixZ, trochoidPlan } from "./camParts.ts"; // flute and trochoid paths only in Rust (millgcode.rs)
 import { coneDepth, depthForWidth, tooMuch, widthAtDepth, type PhotoOpts } from "../src/photoVcarve.ts";
 import { photoFromFn } from "./rustGen.ts"; // the photo V-carve is planned only in Rust (photovcarve.rs)
 import { distToPath } from "../src/millLead.ts";
