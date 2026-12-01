@@ -11,7 +11,7 @@ import { selectedShapes } from "./selection";
 import { livePreview } from "./livePreview";
 import { createPolyline, MM_TO_PIXEL, shapeToPaths, Pt } from "../shapeTransform";
 import { openToolPanel, rowCss, checkCss, ToolPanel } from "../ui/toolPanel";
-import { findIslands, guessOuterIsPart, type BridgeResult, type XY } from "../stencilBridge";
+import { islandsInfo, type BridgeResult, type XY } from "../stencilBridge";
 import { dialogCalc, rustOnly } from "../dialogCalc";
 import { t } from "../i18n/i18n";
 
@@ -32,7 +32,8 @@ export function openStencilDialog(log: (s: string) => void, redraw: () => void, 
   const loops: XY[][] = src.map(s => shapeToPaths(s)[0].pts.map(q => [q.x / MM_TO_PIXEL, q.y / MM_TO_PIXEL] as XY));
   let o = { width: 2, count: 1, auto: true, angle: 90 };
   try { o = { ...o, ...JSON.parse(localStorage.getItem(KEY) || "{}") }; } catch { /* egal */ }
-  const outer = guessOuterIsPart(loops);
+  // nur Rust (stencilbridge.rs); ohne Antwort steht „äußerste Kontur = Teil“ vorgewählt
+  const outer = islandsInfo(loops, true)?.outerIsPart ?? true;
   const px = (r: XY[]): Pt[] => r.map(([x, y]) => ({ x: x * MM_TO_PIXEL, y: y * MM_TO_PIXEL }));
 
   const read = (p: ToolPanel) => ({
@@ -46,7 +47,7 @@ export function openStencilDialog(log: (s: string) => void, redraw: () => void, 
   const showRes = (res: Res, bo: Bo) => {
     const p = panel;
     if (!p || panelClosed) return;
-    const islands = findIslands(loops, bo.outerIsPart);
+    const islands = islandsInfo(loops, bo.outerIsPart)?.islands ?? [];
     livePreview.paths = res.cutouts.flatMap(c => c.rings.map(r => ({ pts: px(r), closed: true })));
     livePreview.ghost = res.bridges.map(b => ({ pts: px(b), closed: true }));
     // Punkt auf jedem Mittelstück, das herausfallen würde

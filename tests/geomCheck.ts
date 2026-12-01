@@ -75,3 +75,13 @@ export function birdDims(o: BirdhouseOptions) {
   const pinD = Math.max(1.5, Math.min(4, t * 0.6));     // Stifte der Klappe (Nagel/Draht)
   return { t, a, s, W, D, Hs, Zr, ov, pinD };
 }
+
+/** Punkt in einem Ring (Gerade/Ungerade), für die Ausschnitte der Schablonen-Stege */
+export function insideRing(p: XY, r: XY[]): boolean {
+  let c = false;
+  for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
+    const a = r[i], b = r[j];
+    if ((a[1] > p[1]) !== (b[1] > p[1]) && p[0] < ((b[0] - a[0]) * (p[1] - a[1])) / (b[1] - a[1]) + a[0]) c = !c;
+  }
+  return c;
+}

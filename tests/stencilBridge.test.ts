@@ -1,7 +1,8 @@
 // Tests für Schablonen-Stege – laufen mit `npm test`
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { findIslands, guessOuterIsPart, nesting, inside, type XY } from "../src/stencilBridge.ts";
+import { islandsInfo, type XY } from "../src/stencilBridge.ts"; // only in Rust (stencilbridge.rs)
+import { insideRing as inside } from "./geomCheck.ts";
 import { bridgeIslands } from "./rustGen.ts";
 
 const rect = (x0: number, y0: number, x1: number, y1: number): XY[] => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
@@ -11,14 +12,15 @@ const sheet = rect(0, 0, 100, 100), hole = rect(20, 20, 80, 80), mid = rect(40, 
 
 test("Verschachtelung und lose Mittelstücke", () => {
   const loops = [mid, sheet, hole];
-  assert.deepEqual(nesting(loops).map(n => n.depth), [2, 0, 1]);
-  assert.deepEqual(findIslands(loops, true), [{ loop: 0, hole: 2 }]);
-  assert.equal(guessOuterIsPart(loops), true);
+  const info = (l: XY[][], part: boolean) => islandsInfo(l, part)!;
+  assert.deepEqual(info(loops, true).depth, [2, 0, 1]);
+  assert.deepEqual(info(loops, true).islands, [{ loop: 0, hole: 2 }]);
+  assert.equal(info(loops, true).outerIsPart, true);
   // nur Ausschnitt + Mittelstück gewählt (Buchstabe ohne Blech): äußerste Kontur ist schon der Ausschnitt
-  assert.equal(guessOuterIsPart([hole, mid]), false);
-  assert.deepEqual(findIslands([hole, mid], false), [{ loop: 1, hole: 0 }]);
-  assert.deepEqual(findIslands([hole, mid], true), [], "als Teil gelesen: nur ein Loch, nichts fällt heraus");
-  assert.deepEqual(findIslands([sheet, hole], true), []);
+  assert.equal(info([hole, mid], true).outerIsPart, false);
+  assert.deepEqual(info([hole, mid], false).islands, [{ loop: 1, hole: 0 }]);
+  assert.deepEqual(info([hole, mid], true).islands, [], "als Teil gelesen: nur ein Loch, nichts fällt heraus");
+  assert.deepEqual(info([sheet, hole], true).islands, []);
 });
 
 test("ein Steg: der Ausschnitt wird eine einzige Kontur ohne Mittelstück, Fläche = Ring minus Steg", () => {

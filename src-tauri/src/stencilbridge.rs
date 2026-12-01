@@ -13,7 +13,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use std::f64::consts::PI;
 
-type XY = [f64; 2];
+pub type XY = [f64; 2];
 
 fn area(r: &[XY]) -> f64 {
     let mut a = 0.0;
@@ -82,6 +82,19 @@ fn find_islands(loops: &[Vec<XY>], outer_is_part: bool) -> Vec<(usize, usize)> {
         }
     }
     out
+}
+
+/// Für das Fenster: lose Mittelstücke ({loop, hole}), Tiefe jeder Kontur und ob die äußerste Kontur wohl das Teil ist
+/// (eine einzige äußerste Kontur, die alles hält, und etwas mindestens zwei Ebenen tief)
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))] // im Fenster als WebAssembly (stencil_islands)
+pub fn islands_info(loops: &[Vec<XY>], outer_is_part: bool) -> Value {
+    let n = nesting(loops);
+    let guess = n.iter().filter(|v| v.1 == 0).count() == 1 && n.iter().any(|v| v.1 >= 2);
+    json!({
+        "islands": find_islands(loops, outer_is_part).iter().map(|&(l, h)| json!({ "loop": l, "hole": h })).collect::<Vec<_>>(),
+        "depth": n.iter().map(|v| v.1).collect::<Vec<_>>(),
+        "outerIsPart": guess,
+    })
 }
 
 fn centroid(r: &[XY]) -> XY {
@@ -270,6 +283,21 @@ pub fn bridge_islands(loops: &[Vec<XY>], o: &BridgeOptions) -> Value {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn islands_and_guess() {
+        let rect = |x0: f64, y0: f64, x1: f64, y1: f64| vec![[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+        let (sheet, hole, mid) = (rect(0.0, 0.0, 100.0, 100.0), rect(20.0, 20.0, 80.0, 80.0), rect(40.0, 40.0, 60.0, 60.0));
+        let r = islands_info(&[mid.clone(), sheet.clone(), hole.clone()], true);
+        assert_eq!(r["depth"], json!([2, 0, 1]));
+        assert_eq!(r["islands"], json!([{ "loop": 0, "hole": 2 }]));
+        assert_eq!(r["outerIsPart"], json!(true));
+        let r = islands_info(&[hole.clone(), mid.clone()], false);
+        assert_eq!(r["outerIsPart"], json!(false));
+        assert_eq!(r["islands"], json!([{ "loop": 1, "hole": 0 }]));
+        assert_eq!(islands_info(&[hole, mid], true)["islands"], json!([]));
+        assert_eq!(islands_info(&[sheet, rect(20.0, 20.0, 80.0, 80.0)], true)["islands"], json!([]));
+    }
+
     use super::*;
     use std::io::Read;
 

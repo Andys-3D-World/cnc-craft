@@ -501,6 +501,10 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
             let job: nest::Job = parse(a, "job")?;
             nest::run(&job)
         }
+        "stencil_islands" => {
+            let loops: Vec<Vec<stencilbridge::XY>> = parse(a, "loops")?;
+            stencilbridge::islands_info(&loops, parse(a, "outerIsPart")?)
+        }
         "stencil_check" => {
             let job: stencilbridge::Job = parse(a, "job")?;
             stencilbridge::bridge_islands(&job.loops, &job.o)
