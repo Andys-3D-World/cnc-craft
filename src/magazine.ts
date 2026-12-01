@@ -12,6 +12,7 @@
  *    die kommen auch in Programmen vor, dann ginge der Spanner bei laufender Spindel auf
  *  - jeder Platz wird zuerst Schritt für Schritt geprüft; jede Änderung an den Werten verlangt das neu
  */
+import { rustOnly } from "./wasm/rustNow.ts";
 export type MagKind = "off" | "hand" | "rack";
 export type Entry = "top" | "fork";
 export type Dir = "x+" | "x-" | "y+" | "y-";
@@ -45,13 +46,6 @@ export interface Magazine {
 }
 
 export const MAX_SLOTS = 24;
-export const DEFAULT_MAG: Magazine = {
-  kind: "off", entry: "top", dir: "y-", slide: 40, approach: 15, zClear: -5, feedXY: 2000, feedZ: 800, slow: 150,
-  open: "", close: "", openS: 1, spinS: 8, always: false, auto: false, size: 30, top: 60, slots: [], inSpindle: -1
-};
-
-const num = (v: any, lo: number, hi: number, d: number) => (typeof v === "number" && Number.isFinite(v) && v >= lo && v <= hi ? v : d);
-
 /** Nur Schaltbefehle für freie Ausgänge, sonst "" */
 export function cleanOutput(v: any): string {
   const m = typeof v === "string" ? v.trim().toUpperCase().match(/^M(64|65)\s*P(\d{1,2})$/) : null;
@@ -59,32 +53,10 @@ export function cleanOutput(v: any): string {
 }
 
 export function cleanMagazine(raw: any): Magazine {
-  const d = DEFAULT_MAG, r = raw && typeof raw === "object" ? raw : {};
-  const slots: Slot[] = [];
-  for (const s of Array.isArray(r.slots) ? r.slots : []) {
-    const n = num(s?.n, 1, 99, 0);
-    if (!n || n !== Math.floor(n) || slots.some(o => o.n === n) || slots.length >= MAX_SLOTS) continue;
-    const ok = [s.x, s.y, s.z].every(v => typeof v === "number" && Number.isFinite(v) && Math.abs(v) <= 20000);
-    const set = s.set === true && ok;
-    slots.push({
-      n, toolId: typeof s.toolId === "string" && /^[\w-]{1,60}$/.test(s.toolId) ? s.toolId : "",
-      x: ok ? s.x : 0, y: ok ? s.y : 0, z: ok ? s.z : 0, set, okGet: set && s.okGet === true, okPut: set && s.okPut === true
-    });
-  }
-  slots.sort((a, b) => a.n - b.n);
-  const inS = Math.floor(num(r.inSpindle, -1, 99, -1));
-  return {
-    kind: r.kind === "hand" || r.kind === "rack" ? r.kind : "off",
-    entry: r.entry === "fork" ? "fork" : "top",
-    dir: ["x+", "x-", "y+", "y-"].includes(r.dir) ? r.dir : d.dir,
-    slide: num(r.slide, 5, 200, d.slide), approach: num(r.approach, 2, 100, d.approach),
-    zClear: num(r.zClear, -2000, 2000, d.zClear),
-    feedXY: num(r.feedXY, 50, 10000, d.feedXY), feedZ: num(r.feedZ, 20, 5000, d.feedZ), slow: num(r.slow, 10, 500, d.slow),
-    open: cleanOutput(r.open), close: cleanOutput(r.close),
-    openS: num(r.openS, 0.3, 20, d.openS), spinS: num(r.spinS, 3, 60, d.spinS),
-    always: r.always === true, auto: r.auto === true, size: num(r.size, 5, 300, d.size), top: num(r.top, -500, 500, d.top), slots,
-    inSpindle: inS <= 0 || slots.some(s => s.n === inS) ? inS : -1
-  };
+  // nur Rust (magazine.rs, als WebAssembly)
+  let plain: unknown = null;
+  try { plain = JSON.parse(JSON.stringify(raw ?? null)); } catch { plain = null; }
+  return rustOnly<Magazine>("magazine_clean", { raw: plain }, "cleanMagazine", (x: unknown) => x, (x: any) => !!x && typeof x === "object" && Array.isArray(x.slots));
 }
 
 export function slotOf(m: Magazine, n: number): Slot | null { return m.slots.find(s => s.n === n) || null; }

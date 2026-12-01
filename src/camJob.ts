@@ -7,7 +7,6 @@
  * cam.ts zeigt statt G-Code eine Meldung (refusalText in gcodeRust.ts).
  */
 import { toolForShape, cutDiameter, routerDial, toolSettings, CONE_TYPES, DEFAULT_PLUNGE, type MillingTool } from "./toolLibrary";
-import { nowOr } from "./wasm/rustNow";
 import { resolveCut, cleanCutData } from "./millProfiles";
 import en from "./i18n/lang/en.json";
 import { tabSettings } from "./tabs";
@@ -118,8 +117,7 @@ export function millJob(shapes: any[], fallbackDepth: number, pocketStrategy: st
       passes: Number(s.threadPasses) || 1, spring: !!s.threadSpring
     } : null;
     // sofort in Rust (cutdata.rs als WebAssembly), sonst im Fenster
-    const cut = s.cutData ? nowOr("cut_data_check", { job: { op: "resolve", raw: s.cutData, tool, st: toolSettings } }, () => resolveCut(s.cutData, tool, toolSettings),
-      x => x === null || (typeof x === "object" && Object.values(x).every(v => typeof v !== "number" || Number.isFinite(v)))) : resolveCut(s.cutData, tool, toolSettings);
+    const cut = resolveCut(s.cutData, tool, toolSettings);
     // Material-Profil, das für ein anderes Werkzeug angewendet wurde: cam.ts nimmt die Werkzeug-Werte und sagt es
     const cutOff = !cut && !s.opOf ? cleanCutData(s.cutData)?.label ?? null : null;
     // Gewinde in ein Loch, das nur als Kontur „Innen“ gefräst wird: Werkzeug jener Kontur (Hinweis gcw.threadCore)

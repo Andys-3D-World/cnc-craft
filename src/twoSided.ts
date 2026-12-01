@@ -18,6 +18,7 @@
  *    top on both sides: with zRef "spoil" the user touches the spoilboard and sets Z to −thickness.
  */
 import { scaleShape, MM_TO_PIXEL } from "./shapeTransform.ts";
+import { rustOnly } from "./wasm/rustNow.ts";
 
 export type Side = "front" | "back";
 export type Flip = "lr" | "fb";
@@ -39,11 +40,6 @@ export interface TwoSidedSetup {
   pinToolId?: string;
 }
 
-const num = (v: unknown, d: number, lo: number, hi: number) => {
-  const n = Number(v);
-  return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d;
-};
-
 export const MAX_PINS = 12;
 
 export function defaultSetup(): TwoSidedSetup {
@@ -58,23 +54,9 @@ export function defaultSetup(): TwoSidedSetup {
 /** Setup from a project file: only known fields, numbers in sane ranges */
 export function cleanSetup(raw: any): TwoSidedSetup | null {
   if (!raw || typeof raw !== "object") return null;
-  const d = defaultSetup(), st = raw.stock || {};
-  const s: TwoSidedSetup = {
-    on: raw.on === true,
-    flip: raw.flip === "fb" ? "fb" : "lr",
-    stock: { x: num(st.x, d.stock.x, -1e5, 1e5), y: num(st.y, d.stock.y, -1e5, 1e5), w: num(st.w, d.stock.w, 1, 1e5), h: num(st.h, d.stock.h, 1, 1e5) },
-    thickness: num(raw.thickness, d.thickness, 0.1, 500),
-    zRef: raw.zRef === "top" ? "top" : "spoil",
-    pinsOn: raw.pinsOn !== false,
-    pinDia: num(raw.pinDia, d.pinDia, 0.5, 50),
-    pinDepth: num(raw.pinDepth, d.pinDepth, 0, 100),
-    pins: Array.isArray(raw.pins)
-      ? raw.pins.filter((p: any) => p && Number.isFinite(Number(p.x)) && Number.isFinite(Number(p.y))).slice(0, MAX_PINS).map((p: any) => ({ x: Number(p.x), y: Number(p.y) }))
-      : [],
-    pinsAuto: raw.pinsAuto === true,
-    pinToolId: typeof raw.pinToolId === "string" ? raw.pinToolId.slice(0, 80) : undefined,
-  };
-  return s;
+  // nur Rust (twosided.rs, als WebAssembly)
+  return rustOnly<TwoSidedSetup | null>("two_sided_clean", { raw: JSON.parse(JSON.stringify(raw)) }, "cleanSetup", (x: unknown) => x,
+    (x: any) => x === null || (!!x && typeof x === "object" && Array.isArray(x.pins)));
 }
 
 export const cloneSetup = (s: TwoSidedSetup): TwoSidedSetup => ({ ...s, stock: { ...s.stock }, pins: s.pins.map(p => ({ ...p })) });

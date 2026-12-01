@@ -5,12 +5,11 @@
  */
 import { t } from "../i18n/i18n";
 import { state } from "../main";
-import { joinChains } from "../joinPaths";
-import { chainsSummary, pts as rustPts } from "../editor/pathOpsRust";
-import { readInRust } from "../importers/importRust";
+import { pts as rustPts } from "../editor/pathOpsRust";
 import { replaceWithJoined } from "../offsetModes";
 import { isClosedShape, shapeToPaths, MM_TO_PIXEL } from "../shapeTransform";
 import { fmtLenU } from "../units";
+import { rustOnly } from "../wasm/rustNow";
 
 const KEY = "cnc_craft_heal_tol";
 const MIN_TOL = 0.001, MAX_TOL = 5;   // mehr wäre keine Lücke, sondern ein anderer Weg
@@ -72,10 +71,10 @@ export function openHealDialog(log: (s: string) => void, onChange: () => void) {
     const items = open.map((s: any) => ({ ref: s, pts: shapeToPaths(s)[0]?.pts || [] }));
     // in der App verbindet Rust (pathops.rs, op "joinChains") und nennt die Formen mit ihrer Stelle in der Liste
     run.disabled = true;
-    const sum = await readInRust<ReturnType<typeof chainsSummary>>("path_op_check",
-      { job: { op: "joinChains", items: items.map((i: any) => rustPts(i.pts)), tol: tol * MM_TO_PIXEL, keepGaps: true } },
-      () => chainsSummary(open, joinChains(items, tol * MM_TO_PIXEL, true)),
-      { usable: x => Array.isArray(x.closed) && x.closed.every(c => c.from.every(i => open[i])) && x.left.every(l => l.from.every(i => open[i])) });
+    // nur Rust (pathops.rs, als WebAssembly)
+    type Sum = { closed: { pts: { x: number; y: number }[]; from: number[] }[]; left: { from: number[]; gap: number }[] };
+    const sum = rustOnly<Sum>("path_op_check", { job: { op: "joinChains", items: items.map((i: any) => rustPts(i.pts)), tol: tol * MM_TO_PIXEL, keepGaps: true } }, "joinChains",
+      (x: unknown) => x, (x: any) => !!x && Array.isArray(x.closed) && x.closed.every((c: any) => c.from.every((i: number) => open[i])) && x.left.every((l: any) => l.from.every((i: number) => open[i])));
     if (!ov.isConnected) return; // inzwischen geschlossen
     const r = { closed: sum.closed.map(c => ({ pts: c.pts, from: c.from.map(i => open[i]) })), left: sum.left.map(l => ({ from: l.from.map(i => open[i]), gap: l.gap })) };
     const made = r.closed.length ? replaceWithJoined(state, r.closed) : [];

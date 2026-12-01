@@ -16,7 +16,6 @@
  * beds = [{ name, done, n }] – n Formen je Bett in dieser Reihenfolge.
  */
 import { app, bedSizeMm, toWorld } from "./editorState";
-import { nowOr } from "../wasm/rustNow";
 import { isLight } from "../theme";
 import { takeHistory, putHistory, checkpoint, checkpointTagged, setTagHook, type HistoryState } from "./history";
 import { solveConstraints } from "./dims";
@@ -430,8 +429,7 @@ export function loadBeds(shapes: any[], list?: any, activeIdx?: any) {
       for (const s of back) delete s.side;
       const sheet: Sheet = { name: typeof b.name === "string" ? b.name.slice(0, 40) : "", done: b.done === true, shapes: front };
       // at once in Rust (twosided.rs as WebAssembly), else in the window
-      const two = b.twoSided === undefined ? cleanSetup(b.twoSided)
-        : nowOr("two_sided_clean", { raw: b.twoSided }, () => cleanSetup(b.twoSided), x => !!x && typeof x === "object" && Array.isArray(x.pins));
+      const two = cleanSetup(b.twoSided);
       if (two) sheet.two = two;
       if (back.length) sheet.other = back;
       // Großes Teil teilen: Fugen des Originals bzw. zu welcher Aufteilung ein Stück gehört

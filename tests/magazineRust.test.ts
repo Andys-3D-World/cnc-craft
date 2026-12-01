@@ -1,3 +1,4 @@
+import "./rustGen.ts"; // loads the WebAssembly
 // Tool magazine: TypeScript (src/magazine.ts) and Rust (src-tauri/src/magazine.rs) must clean stored magazines the same
 // way and give the same steps for fetching, putting back and looking, the same checks (rackProblem, rackBlocked,
 // needsSteps, runsOn), boxes, forgetTests and tool numbers of programs. Pinned in fixtures/magazine-cases.json.gz;

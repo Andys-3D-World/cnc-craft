@@ -10,8 +10,6 @@ import { latheGcodeFromDesign, latheGen } from "./lathe/latheJob";
 import { rotary, rotaryGen, outsideBand, circumference, rotaryCheck, stockShapeWarnings } from "./rotary";
 import { minRadius } from "./rotaryStock";
 import { stockWarnings, stockOptions, hasUsedArea, shapeOnUsedArea, ownStock } from "./stock";
-import { countOutside, deepestZ } from "./stockFit";
-import { inputsNow } from "./editor/inputsRust";
 import { groupBounds } from "./shapeTransform";
 import { ThreadInfo } from "./threadMill";
 import { applyKeepOuts, isKeepOut } from "./keepOut";
@@ -25,6 +23,7 @@ import { askRust, askRustNow, gcodeLog, refusalText, type Asked, type RustWarn }
 import { runPostSync, runPostRust, RustRefused, type PostGen } from "./camPost";
 import { laserJob, laserBody } from "./laserJob";
 import { plasmaJob } from "./plasmaJob";
+import { rustOnly } from "./wasm/rustNow";
 
 const MM_TO_PIXEL = 2;
 // FIX: TextEncoder wandelt Strings in das Byte-Format um, das writeFile braucht
@@ -374,9 +373,10 @@ function fitWarnings(g: string, used: any[]): string[] {
     .map(b => ({ x0: b.minX / MM_TO_PIXEL, y0: b.minY / MM_TO_PIXEL, x1: b.maxX / MM_TO_PIXEL, y1: b.maxY / MM_TO_PIXEL }));
   // at once in Rust (inputs.rs as WebAssembly) – not for very big programs (the text would have to go over); else the window
   const fit = g.length <= 2_000_000
-    ? inputsNow({ op: "stockFit", boxes, stock: { x: s.x, y: s.y, w: s.w, h: s.h }, gcode: g }, () => ({ outside: countOutside(boxes, s), deepest: deepestZ(g) }),
-      x => Number.isInteger(x?.outside) && Number.isFinite(x.deepest))
-    : { outside: countOutside(boxes, s), deepest: deepestZ(g) };
+    ? rustOnly<{ outside: number; deepest: number }>("inputs_check", { job: { op: "stockFit", boxes, stock: { x: s.x, y: s.y, w: s.w, h: s.h }, gcode: g } }, "stockFit",
+      (x: unknown) => x, (x: any) => Number.isInteger(x?.outside) && Number.isFinite(x.deepest))
+    : rustOnly<{ outside: number; deepest: number }>("inputs_check", { job: { op: "stockFit", boxes, stock: { x: s.x, y: s.y, w: s.w, h: s.h }, gcode: g } }, "stockFit",
+      (x: unknown) => x, (x: any) => Number.isInteger(x?.outside) && Number.isFinite(x.deepest));
   const n = fit.outside;
   if (n) out.push(t("stock.outside", { n, w: mm(s.w), h: mm(s.h) }));
   if (isMill() && s.thick > 0) {

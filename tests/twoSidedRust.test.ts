@@ -1,3 +1,4 @@
+import "./rustGen.ts"; // loads the WebAssembly
 // Two-sided milling: TypeScript (src/twoSided.ts) and Rust (src-tauri/src/twosided.rs) must clean a stored setup the same
 // way (JavaScript's Number() included), mirror points the same, suggest the same pins, find the same pin issues and the
 // same problems of both sides' depths, and give the same "cut through" depths. Pinned in fixtures/twosided-cases.json.gz;

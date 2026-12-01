@@ -16,6 +16,7 @@
  */
 
 import { cleanListInRust } from "./layerCutsRust.ts";
+import { rustOnly } from "./wasm/rustNow.ts";
 
 export const MILL_PROFILES_CHANGED = "cnc-mill-profiles-changed";
 const KEY = "cnc_craft_mill_profiles";
@@ -100,9 +101,9 @@ export function clampCut(v: CutValues, tool: CutTool, st: CutLimits): CutValues 
 
 /** Schnittwerte für die Form bauen (Werte schon begrenzt) */
 export function makeCutData(tool: CutTool, v: CutValues, label: string, src: string, st: CutLimits): CutData & { limited: boolean } {
-  const r = clampCut(v, tool, st);
-  return { toolId: tool.id, d: tool.diameter, label: String(label).slice(0, 60), src: String(src).slice(0, 80),
-    feedrate: r.feedrate, rpm: r.rpm, stepZ: r.stepZ, plungeFeed: r.plungeFeed, limited: r.limited };
+  // nur Rust (cutdata.rs, op "make", als WebAssembly)
+  return rustOnly("cut_data_check", { job: JSON.parse(JSON.stringify({ op: "make", tool, v, label, src, st })) }, "makeCutData", (x: unknown) => x,
+    (x: any) => !!x && typeof x === "object" && typeof x.label === "string");
 }
 
 /** cutData von der Form prüfen (kann aus einer Projektdatei kommen); null = keine brauchbaren Werte */
@@ -130,10 +131,10 @@ export type ResolvedCut = { feedrate: number; rpm: number; stepZ: number; plunge
  * haben, und Projektdateien können alles enthalten.
  */
 export function resolveCut(raw: unknown, tool: CutTool | null, st: CutLimits): ResolvedCut | null {
-  const cd = cleanCutData(raw);
-  if (!cd || !tool || !cutDataFits(cd, tool)) return null;
-  const r = clampCut(cd, tool, st);
-  return { feedrate: r.feedrate, rpm: r.rpm, stepZ: r.stepZ, plungeFeed: r.plungeFeed, label: cd.label };
+  if (raw === undefined || raw === null) return null;
+  // nur Rust (cutdata.rs, op "resolve", als WebAssembly) – null = keine eigenen Werte (das Werkzeug gilt)
+  return rustOnly<ResolvedCut | null>("cut_data_check", { job: JSON.parse(JSON.stringify({ op: "resolve", raw, tool, st })) }, "resolveCut", (x: unknown) => x,
+    (x: any) => x === null || (typeof x === "object" && Object.values(x).every(v => typeof v !== "number" || Number.isFinite(v))));
 }
 
 /** Passt das Profil zum Fräser? false = Profil für einen anderen Ø (ohne Ø-Angabe im Profil: keine Warnung) */

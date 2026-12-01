@@ -1,3 +1,4 @@
+import "./rustGen.ts"; // loads the WebAssembly
 // Werkzeugmagazin – läuft mit `npm test`
 import { test } from "node:test";
 import assert from "node:assert/strict";
