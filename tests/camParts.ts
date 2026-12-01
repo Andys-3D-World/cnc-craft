@@ -190,3 +190,41 @@ export const focusAllowed = (o: object): boolean => gen<{ ok: boolean }>("cardFo
 export const scanSpeeds = (o: object): number[] => gen<{ speeds: number[] }>("cardFocus", { o }).speeds;
 export const packPanels = (sizes: { id: string; w: number; h: number }[], w: number, h: number, gap = 4): { placed: { id: string; x: number; y: number; w: number; h: number }[]; left: string[] } =>
   gen("cardPack", { sizes: sizes.map(z => [z.id, z.w, z.h]), w, h, gap });
+
+/** Verknüpfte Kopien (linkedcopies.rs; früher syncLinks/refreshLinks/relinkRun/cleanLinks … in src/linkedCopies.ts).
+ *  Wie früher ändern sie die Listen an Ort und Stelle (dieselben Objekte, wo Rust dieselben Formen liefert) */
+const inPlace = (list: any[], got: any[]) => {
+  if (got.length === list.length && got.every((g, i) => (g && typeof g === "object") === (list[i] && typeof list[i] === "object") && (!g || typeof g !== "object" || g.id === list[i].id))) {
+    got.forEach((g, i) => { if (!g || typeof g !== "object") { list[i] = g; return; } for (const k of Object.keys(list[i])) if (!(k in g)) delete list[i][k]; Object.assign(list[i], g); });
+  } else list.splice(0, list.length, ...got);
+};
+const jcopy = (v: unknown) => JSON.parse(JSON.stringify(v ?? null));
+type LinkRes = { changed: boolean; blocked: number; orphaned: number };
+export const syncLinks = (shapes: any[], before: any[], others: any[][]): LinkRes => {
+  const r = call<{ shapes: any[]; res: LinkRes }>("link_check", { job: { kind: "sync", shapes: jcopy(shapes), before: jcopy(before), others: jcopy(others) } });
+  inPlace(shapes, r.shapes);
+  return r.res;
+};
+/** „Index“ über alle Listen: Rust baut ihn selbst, hier nur die Listen */
+export const shapeIndex = (lists: any[][]) => ({ lists });
+export const refreshLinks = (list: any[], index: { lists: any[][] }): boolean => {
+  const same = index.lists.indexOf(list);
+  const r = call<{ list: any[]; changed: boolean }>("link_check", { job: { kind: "refresh", same, lists: jcopy(index.lists), ...(same < 0 ? { list: jcopy(list) } : {}) } });
+  inPlace(list, r.list);
+  return r.changed;
+};
+export const relinkRun = (lists: any[][], oldParts: any[], made: any[], newId: () => string): void => {
+  const n = lists.reduce((s, l) => s + l.length, 0) + made.length, ids = Array.from({ length: 2 * n + 16 }, newId);
+  const r = call<any[][]>("link_check", { job: { kind: "relink", lists: jcopy(lists), oldParts: jcopy(oldParts), made: jcopy(made), ids } });
+  r.forEach((l, i) => inPlace(lists[i], l));
+};
+export const cleanLinks = (list: any[]): void => inPlace(list, call<any[]>("link_check", { job: { kind: "clean", list: jcopy(list) } }));
+type StampInfo = { stamp: string; key: string; cp: Pt[] };
+const stampOf = (s: any): StampInfo => call<StampInfo[]>("link_check", { job: { kind: "stamp", shapes: [jcopy(s)] } })[0];
+export const sourceStamp = (s: any): string => stampOf(s).stamp;
+export const settingsKey = (s: any): string => stampOf(s).key;
+type M6 = [number, number, number, number, number, number];
+export const fitRigid = (from: Pt[], to: Pt[], tol = 0.002): M6 | null => gen<{ m: M6 | null }>("linkFitRigid", { from: from.map(xy), to: to.map(xy), tol }).m;
+export const placementOf = (src: any, copy: any): M6 | null => gen<{ m: M6 | null }>("linkPlacement", { src, copy }).m;
+export const cleanMat = (v: unknown): M6 | null => gen<{ m: M6 | null }>("linkCleanMat", { v }).m;
+export const materialize = (src: any, copy: any, m: M6): any => { const r = gen<any>("linkMaterialize", { src, copy, m }); inPlace([copy], [r]); return copy; };

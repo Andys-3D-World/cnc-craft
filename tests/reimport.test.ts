@@ -8,7 +8,8 @@ import { fitSimilar } from "./camParts.ts"; // only in Rust (reimport.rs)
 import { planReimport } from "./rustGen.ts";
 import { defaultChoices, type Choices } from "../src/reimportApply.ts";
 import { applyInRust } from "../src/reimportApplyRust.ts"; // carried out only in Rust (reimportapply.rs)
-import { linkClones, syncLinks, isLinked, applyPt, type Mat } from "../src/linkedCopies.ts";
+import { linkClones, isLinked, applyPt, type Mat } from "../src/linkedCopies.ts";
+import { syncLinks } from "./camParts.ts"; // only in Rust (linkedcopies.rs)
 import { createPolyline, createCircle, cloneShape, translateShape, rotateShape, scaleShape, newId, shapeToPaths, MM_TO_PIXEL as PX } from "../src/shapeTransform.ts";
 import { joinPaths } from "../src/importers/common.ts";
 
@@ -505,5 +506,6 @@ test("all plans above pinned for Rust (reimport-tests.json.gz)", () => {
   assert.ok(pinned.length >= 30);
   const text = JSON.stringify(pinned) + "\n";
   if (process.env.UPDATE_FIXTURES) writeFileSync(f, gzipSync(text, { level: 9 }));
-  assert.equal(gunzipSync(readFileSync(f)).toString(), text, "fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change");
+  // copies are kept in step by Rust now, which writes the fields in its own order: the content is compared
+  else assert.deepEqual(JSON.parse(text), JSON.parse(gunzipSync(readFileSync(f)).toString()), "fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change");
 });

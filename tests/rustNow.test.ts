@@ -115,34 +115,32 @@ test("Rust in WebAssembly: linked copies taken over in place", { skip: !existsSy
   const { gunzipSync } = await import("node:zlib");
   assert.ok(await loadRustNow(readFileSync(file)));
   const { syncChecked, refreshChecked, cleanChecked } = await import("../src/editor/linkRust.ts");
-  const { syncLinks, refreshLinks, shapeIndex, cleanLinks } = await import("../src/linkedCopies.ts");
+  // the pinned answers were recorded when TypeScript (syncLinks …, removed 1.12.2026) kept copies in step too
   const links = JSON.parse(gunzipSync(readFileSync(new URL("./fixtures/linkedcopies-cases.json.gz", import.meta.url))).toString());
   const cp = (v: unknown) => JSON.parse(JSON.stringify(v));
   let n = 0;
   for (const c of links.syncs) {
-    const a = cp(c.job.shapes), b = cp(c.job.shapes), objs = [...a];
+    const a = cp(c.job.shapes), objs = [...a];
     const ra = syncChecked(a, JSON.stringify(c.job.before), cp(c.job.others));
-    const rb = syncLinks(b, cp(c.job.before), cp(c.job.others));
-    assert.deepEqual(cp(a), cp(b), "sync shapes " + n);
-    assert.deepEqual(ra, rb, "sync result " + n);
+    assert.deepEqual(cp(a), cp(c.want.shapes), "sync shapes " + n);
+    assert.deepEqual(ra, c.want.res, "sync result " + n);
     if (a.length === objs.length) assert.ok(a.every((s: unknown, i: number) => s === objs[i]), "same objects " + n);
     n++;
   }
-  // the pinned list (with null entries – the window cleans that one) and the same list with shapes only (Rust cleans it)
+  // the pinned list (with null entries) and the same list with shapes only
   const shapesOnly = links.clean.job.list.filter((x: unknown) => x && typeof x === "object");
   assert.ok(Array.isArray(rustNow("link_check", { job: { kind: "clean", list: shapesOnly } })), "Rust cleans a list of shapes");
-  for (const list of [links.clean.job.list, shapesOnly]) {
-    const a = cp(list), b = cp(list), objs = [...a];
-    cleanChecked(a); cleanLinks(b);
-    assert.deepEqual(cp(a), cp(b), "clean " + n);
-    if (a.length === objs.length) assert.ok(a.every((s: unknown, i: number) => s === objs[i]), "clean: same objects " + n);
-    n++;
+  {
+    const a = cp(links.clean.job.list), objs = [...a];
+    cleanChecked(a);
+    assert.deepEqual(cp(a), cp(links.clean.want), "clean");
+    if (a.length === objs.length) assert.ok(a.every((s: unknown, i: number) => s === objs[i]), "clean: same objects");
   }
   for (const c of links.refreshes) {
-    const la = cp(c.job.lists), lb = cp(c.job.lists);
-    const xa = c.job.same >= 0 ? la[c.job.same] : cp(c.job.list), xb = c.job.same >= 0 ? lb[c.job.same] : cp(c.job.list);
-    assert.equal(refreshChecked(xa, la), refreshLinks(xb, shapeIndex(lb)), "refresh changed " + n);
-    assert.deepEqual(cp(xa), cp(xb), "refresh list " + n);
+    const la = cp(c.job.lists);
+    const xa = c.job.same >= 0 ? la[c.job.same] : cp(c.job.list);
+    assert.equal(refreshChecked(xa, la), c.want.changed, "refresh changed " + n);
+    assert.deepEqual(cp(xa), cp(c.want.list), "refresh list " + n);
     n++;
   }
 });

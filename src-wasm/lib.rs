@@ -356,6 +356,20 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
                 let (placed, left) = testcard::pack_panels(&refs, parse(a, "w")?, parse(a, "h")?, parse(a, "gap")?);
                 json!({ "placed": placed, "left": left })
             }
+            // verknüpfte Kopien (linkedcopies.rs): Bausteine für die Tests
+            "linkFitRigid" => {
+                let pts = |k: &str| -> Result<Vec<shapes::Pt>, String> {
+                    Ok(a[k].as_array().ok_or(k.to_string())?.iter().map(|v| shapes::Pt { x: v["x"].as_f64().unwrap_or(f64::NAN), y: v["y"].as_f64().unwrap_or(f64::NAN) }).collect())
+                };
+                json!({ "m": linkedcopies::fit_rigid(&pts("from")?, &pts("to")?, parse(a, "tol")?) })
+            }
+            "linkPlacement" => json!({ "m": linkedcopies::placement_of(&a["src"], &a["copy"]) }),
+            "linkCleanMat" => json!({ "m": linkedcopies::clean_mat(a.get("v")) }),
+            "linkMaterialize" => {
+                let mut copy = a["copy"].clone();
+                linkedcopies::materialize(&a["src"], &mut copy, &parse(a, "m")?);
+                copy
+            }
             "kerfFromFit" => json!(testcard::kerf_from_fit(parse(a, "tab")?, parse(a, "slotWidth")?)),
             "clipLine" => json!(splitpieces::clip_line(&parse::<Vec<[f64; 2]>>(a, "pts")?, &parse(a, "m")?)),
             "inArea" => json!(splitpieces::in_area(&parse(a, "m")?, parse(a, "x")?, parse(a, "y")?)),

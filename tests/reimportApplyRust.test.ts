@@ -10,7 +10,8 @@ import { gunzipSync } from "node:zlib";
 import { planReimport, near } from "./rustGen.ts";
 import { defaultChoices, type Choices } from "../src/reimportApply.ts";
 import { applyInRust, choicesForRust, applyUsable, plainData } from "../src/reimportApplyRust.ts";
-import { linkClones, refreshLinks, shapeIndex } from "../src/linkedCopies.ts";
+import { linkClones } from "../src/linkedCopies.ts";
+import { refreshLinks, shapeIndex } from "./camParts.ts"; // only in Rust (linkedcopies.rs)
 import { translateShape } from "../src/shapeTransform.ts";
 
 const file = new URL("./fixtures/reimportapply-cases.json.gz", import.meta.url);

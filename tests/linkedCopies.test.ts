@@ -1,10 +1,11 @@
 // Tests for linked copies (copies that follow their original) – run with `npm test`
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import {
-  fitRigid, compose, invert, applyPt, applyRigid, controlPoints, materialize, placementOf, syncLinks, refreshLinks,
-  shapeIndex, linkClones, unlinkShapes, cleanLinks, relinkRun, familyOf, sourceStamp, isLinked, cleanMat, IDENT, type Mat
-} from "../src/linkedCopies.ts";
+import { compose, invert, applyPt, applyRigid, controlPoints, linkClones, unlinkShapes, isLinked, IDENT, type Mat } from "../src/linkedCopies.ts";
+// keeping copies in step is done only in Rust (linkedcopies.rs, as WebAssembly)
+import { fitRigid, materialize, placementOf, syncLinks, refreshLinks, shapeIndex, cleanLinks, relinkRun, sourceStamp, cleanMat } from "./camParts.ts";
+/** the original and all its copies in a list */
+const familyOf = (list: any[], s: any) => { const root = isLinked(s) ? s.link.of : s?.id; return root ? list.filter(q => q.id === root || (isLinked(q) && q.link.of === root)) : []; };
 import { createPolyline, createCircle, createArc, cloneShape, translateShape, rotateShape, scaleShape, MM_TO_PIXEL as PX } from "../src/shapeTransform.ts";
 
 const near = (a: number, b: number, tol = 1e-6, what = "") => assert.ok(Math.abs(a - b) <= tol, `${what} ${a} ≠ ${b}`);
