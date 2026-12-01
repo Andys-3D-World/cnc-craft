@@ -6,8 +6,8 @@
  * plasmagcode-Fixtures, Zeile für Zeile). Danach laufen in cam.ts dieselben Schritte wie immer (Bogen-Glättung,
  * Sperrzonen, Drehachse, Hinweise), und vor „Zur Maschine“ prüft gcodeLint den fertigen Text.
  *
- * Kann Rust einen Auftrag nicht (Auftrag nicht baubar, Fehler, leere Antwort), sagt askRust den Grund – dann rechnet
- * das Fenster wie bisher. Vorschau im Browser: dieselben Rust-Dateien als WebAssembly (src-wasm, gleiche Befehle);
+ * Kann Rust einen Auftrag nicht (Auftrag nicht baubar, Fehler, leere Antwort), sagt askRust den Grund – dann gibt es
+ * keinen G-Code, sondern eine Meldung (cam.ts, refused). Vorschau im Browser: dieselben Rust-Dateien als WebAssembly (src-wasm, gleiche Befehle);
  * tests/gcodeWasm.test.ts zeigt, dass sie dieselben Programme geben wie die App.
  */
 import { rustNowBin, rustNowIfKnown, rustNowReady } from "./wasm/rustNow.ts";

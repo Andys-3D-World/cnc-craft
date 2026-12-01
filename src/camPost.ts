@@ -150,11 +150,18 @@ export function runPostSync<T>(gen: PostGen<T>): T {
   return it.value;
 }
 
+/** Rust hat einen Schritt abgelehnt und das Fenster soll ihn nicht selbst rechnen (runPostRust mit strict) */
+export class RustRefused extends Error {
+  readonly cmd: string;
+  readonly why: string;
+  constructor(cmd: string, why: string) { super(`${cmd}: ${why}`); this.cmd = cmd; this.why = why; }
+}
+
 /**
  * App („nur Rust“): jeder Schritt rechnet in Rust. Scheitert Rust bei einem Schritt, rechnet das Fenster diesen einen.
- * onFallback bekommt den Grund (für das Terminal).
+ * onFallback bekommt den Grund (für das Terminal). strict: kein Rechnen im Fenster – dann kommt RustRefused.
  */
-export async function runPostRust<T>(gen: PostGen<T>, onFallback: (cmd: string, why: string) => void = () => {}): Promise<T> {
+export async function runPostRust<T>(gen: PostGen<T>, onFallback: (cmd: string, why: string) => void = () => {}, strict = false): Promise<T> {
   const { askRust } = await import("./gcodeRust.ts");
   let it = gen.next();
   while (!it.done) {
@@ -164,6 +171,7 @@ export async function runPostRust<T>(gen: PostGen<T>, onFallback: (cmd: string, 
     const a = await askRust<any>(q.cmd, args, j => j, r => !!r && typeof r === "object");
     let r: any;
     if (a.ok) r = q.adapt ? q.adapt(a.r) : a.r;
+    else if (strict) throw new RustRefused(q.cmd, a.no);
     else { onFallback(q.cmd, a.no); r = q.ts(); }
     it = gen.next(r);
   }

@@ -46,7 +46,7 @@ import { postCtx } from "./post/postContext";
 import { withPost, postedText, postFileName, postExtensions } from "./post/postExport";
 import { shadowMill, rustChecked, setChecking, millJob, jobTools } from "./camJob";
 import { askRust, gcodeInApp, gcodeLog, type RustWarn } from "./gcodeRust";
-import { recordPost, notePost, takePost, checkPost, recordingPost, postInApp, runPostSync, runPostRust, type PostStep, type PostGen } from "./camPost";
+import { recordPost, notePost, takePost, checkPost, recordingPost, postInApp, runPostSync, runPostRust, RustRefused, type PostStep, type PostGen } from "./camPost";
 import { laserJob, laserBody } from "./laserJob";
 import { plasmaJob } from "./plasmaJob";
 import { isInch } from "./units";
@@ -177,8 +177,8 @@ export let lastGcodeSource = "";
  * Wie generateGcode(), aber mit Warten – für G-Code, der an die Maschine oder in eine Datei geht („Zur Maschine“,
  * „G-Code speichern“) und für alle Vorschauen (Simulation, 3D-Ansicht, Kosten, Einrichteblatt, Rahmen abfahren …).
  * IN DER APP („nur Rust“): der G-Code der Formen – Fräse, Laser, Plasma – kommt allein aus Rust (innerInRust,
- * gcodeRust.ts); cam.ts rechnet ihn nicht mit. Kann Rust einen Auftrag nicht, rechnet cam.ts wie bisher (bei der Fräse dann
- * mit Rust geprüft: rustChecked). Drehbank und die Vorschau im Browser nehmen cam.ts.
+ * gcodeRust.ts); cam.ts rechnet ihn nicht mit, auch nicht als Ersatz: kann Rust einen Auftrag nicht, gibt es keinen G-Code,
+ * sondern eine Meldung (gcw.imageLoading / gcw.notNumber / gcw.rustNo). Die Vorschau im Browser nimmt Rust als WebAssembly.
  * Danach laufen dieselben Schritte wie immer: Bogen-Glättung, Sperrzonen, Drehachse, Kopf für zweiseitiges Fräsen.
  */
 export async function generateGcodeChecked(allShapes: any, opts: { flat?: boolean; side?: Side } = {}): Promise<string | null> {
@@ -219,6 +219,16 @@ async function generateGcodeFullNow(allShapes: any, opts: { flat?: boolean; side
     gcode, warnings: lastGcodeWarnings.slice(), notes: lastGcodeNotes.slice(), threads: lastThreads.slice(),
     sectionTools: lastSectionTools.slice(), none: gcode ? "" : noGcodeMessage()
   });
+  /** Rust kann den Auftrag nicht: kein G-Code, eine Meldung (ein Bild lädt noch, ein Wert ist keine Zahl, sonst der Grund) */
+  const refused = (why: string): GcodeResult => {
+    console.warn("G-code: Rust could not make it, no G-code –", why);
+    gcodeLog(`gcode: Rust could not make it (${why}) – no G-code`);
+    const safe = why.replace(/[^\w .:,=\/()+-]/g, "").slice(0, 160);
+    lastGcodeWarnings = [/image is not loaded/.test(why) ? t("gcw.imageLoading") : /not a number/.test(why) ? t("gcw.notNumber") : t("gcw.rustNo", { why: safe })];
+    lastGcodeNotes = []; lastThreads = []; lastSectionTools = []; allSkipped = false;
+    lastGcodeSource = "refused: " + why;
+    return result(null);
+  };
   /**
    * Die Schritte nach dem G-Code der Formen (Bogen-Glättung, Sperrzonen, Drehachse): das TypeScript rechnet sie wie
    * immer, Rust rechnet dieselben daneben (camPost.ts). Der Text ist derselbe; weicht Rust ab, kommt ein Hinweis dazu.
@@ -232,15 +242,20 @@ async function generateGcodeFullNow(allShapes: any, opts: { flat?: boolean; side
     return res;
   };
   let pre: PostStep[] = [];
-  // NUR RUST (App) – Drehbank: Bahnen und G-Code aus Rust (lathe.rs); scheitert Rust, rechnet das Fenster (latheGen)
+  // NUR RUST – Drehbank: Bahnen und G-Code aus Rust (lathe.rs); kann Rust nicht, gibt es eine Meldung statt G-Code
   if (gcodeInApp() && isLathe()) {
-    const r = await runPostRust(latheGen(allShapes), (cmd, why) => { console.warn(`${cmd}: Rust could not, the window does –`, why); gcodeLog(`${cmd}: Rust could not (${why}) – the window made the lathe G-code`); });
+    let r: { gcode: string | null; warnings: string[]; notes: string[] };
+    try { r = await runPostRust(latheGen(allShapes), () => {}, true); } catch (e) {
+      if (!(e instanceof RustRefused)) throw e;
+      return refused(e.cmd + ": " + e.why);
+    }
     lastGcodeWarnings = r.warnings; lastGcodeNotes = r.notes; lastThreads = []; lastSectionTools = []; allSkipped = false;
     lastGcodeSource = "rust";
     gcodeLog(`gcode: lathe G-code (${r.gcode ? r.gcode.split("\n").length : 0} lines)`);
     return result(r.gcode);
   }
-  // NUR RUST (App, nicht Drehbank): der G-Code der Formen kommt aus Rust; kann Rust ihn nicht, rechnet das Fenster wie bisher
+  // NUR RUST (nicht Drehbank): der G-Code der Formen kommt aus Rust; kann Rust ihn nicht, gibt es eine Meldung statt G-Code
+  // (kein Ersatz aus dem Fenster mehr – was an die Maschine geht, rechnet allein Rust)
   if (gcodeInApp() && !isLathe()) {
     const prep = gcodePrep(allShapes, opts);
     if (!("done" in prep)) {
@@ -253,8 +268,16 @@ async function generateGcodeFullNow(allShapes: any, opts: { flat?: boolean; side
         const g = await runPostRust(prep.finishGen(asked.gcode), (cmd, why) => { console.warn(`${cmd}: Rust could not, the window does –`, why); gcodeLog(`${cmd}: Rust could not (${why}) – the window did this step`); });
         return result(g);
       }
-      console.warn("G-code: Rust could not make it, the window does –", asked.no);
-      gcodeLog(`gcode: Rust could not make it (${asked.no}) – the window makes the G-code`);
+      // nichts zu rechnen: dieselben Hinweise wie bisher (nur Bilder bei Fräse/Plasma, keine Formen)
+      if (asked.no === "only images" || asked.no === "no shapes") {
+        const images = prep.forInner.filter((s: any) => s.type === "image").length;
+        const folds = isPlasma() ? prep.forInner.filter((s: any) => s.type !== "image" && s.foldLine).length : 0;
+        lastGcodeWarnings = [...(images ? [t("img.onlyLaser", { n: images })] : []), ...(folds ? [t("fold.plasmaSkipped", { n: folds })] : [])];
+        lastThreads = []; lastSectionTools = [];
+        lastGcodeSource = "rust";
+        return result(prep.finish(null));
+      }
+      return refused(asked.no);
     }
   }
   setChecking(true);
