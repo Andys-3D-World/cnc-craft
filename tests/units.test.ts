@@ -2,10 +2,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  parseLen, fmtLen, fmtLenU, fmtLenShort, fmtFeed, fmtSpeed, unitName, toDisplay, fromDisplay, mmToField, fieldToMm, mmText,
+  fmtLen, fmtLenU, fmtLenShort, fmtFeed, fmtSpeed, unitName, toDisplay, fromDisplay, mmToField, mmText,
   inchStep, unitTemplate, unitLabel, labelKind, convertNumberText, setUnit, getUnit, isInch, onUnitChange, inchDecimals,
   jogStepsMm, jogStepLabels, jogStepIndex, reportsInches, fmtDia, fmtLong, asLength
 } from "../src/units.ts";
+import { fieldToMm, parseLen } from "./camParts.ts"; // reading typed lengths: only in Rust (units.rs)
 
 test("Standard ist mm, und in mm wird nichts verändert", () => {
   assert.equal(getUnit(), "mm");
@@ -217,7 +218,7 @@ test("Umschalten meldet sich und lässt sich zurückstellen", () => {
   setUnit("in");
   assert.equal(isInch(), true);
   assert.equal(fmtLenU(25.4), "1.0000 in");
-  assert.equal(parseLen("1"), 25.4);
+  assert.equal(parseLen("1", getUnit()), 25.4);
   setUnit("in");
   setUnit("mm");
   off();

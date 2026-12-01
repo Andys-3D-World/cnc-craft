@@ -8,7 +8,7 @@ import { readFileSync, existsSync } from "node:fs";
 import { dirname, resolve as pathResolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { optimizeCutOrder, travelLength, precedence, spreadOrder } from "./cutOrderCall.ts";
-import { countPierces } from "../src/pierceCount.ts";
+import { countPierces } from "./camParts.ts"; // only in Rust (rules.rs)
 import { applyFit, plateFit, plateProblem } from "../src/editor/printCut.ts";
 
 // ---- echter G-Code: plasmaCam.ts läuft hier mit (Pfade ohne Endung, JSON ohne Attribut wie unter Vite) ----

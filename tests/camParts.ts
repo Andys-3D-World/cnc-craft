@@ -260,3 +260,14 @@ export const toolNumbersIn = (lines: string[]): number[] =>
 const rules = (m: any, env: object) => call<{ problem: { why: string; n: number }; blocked: { why: string; n: number } }>("magazine_rules", JSON.parse(JSON.stringify({ m, env })));
 export const rackProblem = (m: any) => rules(m, MAG_ENV).problem;
 export const rackBlocked = (m: any, env: object) => rules(m, env).blocked;
+/** Kleine Regeln und getippte Längen (rules.rs / units.rs; früher countPierces, haltLines, unitsOfSameSize, parseMeta, parseLen, fieldToMm) */
+const rule1 = (c: unknown[]) => call<unknown[]>("rules_check", { calls: [c] })[0];
+const units1 = (c: unknown[]) => call<unknown[]>("units_check", { calls: [c] })[0];
+export const parseLen = (t: string, u: "mm" | "in" = "mm"): number => { const r = units1(["parseLen", t, u]); return typeof r === "number" ? r : NaN; };
+export const fieldToMm = (t: string, u: "mm" | "in" = "mm"): string => units1(["fieldToMm", t, u]) as string;
+export const haltLines = (lines: string[]): number[] => rule1(["haltLines", lines]) as number[];
+export const countPierces = (lines: string[], ...range: number[]): number => rule1(["countPierces", lines, ...range]) as number;
+export const unitsOfSameSize = (all: { key: string; w: number; h: number }[], refs: Set<string>, tol: number): Set<string> =>
+  new Set(rule1(["unitsOfSameSize", all, [...refs], tol]) as string[]);
+export const sameSize = (a: { w: number; h: number }, b: { w: number; h: number }, tol: number): boolean => rule1(["sameSize", a, b, tol]) as boolean;
+export const parseMeta = (text: string | null): any => rule1(["syncMeta", text]);

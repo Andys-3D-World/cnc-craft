@@ -1,7 +1,9 @@
 // Ähnliches auswählen – laufen mit `npm test`
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { isOpenShape, sameSize, shapesWithSameKey, unitsOfSameSize } from "../src/editor/selectSimilar.ts";
+import "./rustGen.ts";
+import { isOpenShape, shapesWithSameKey } from "../src/editor/selectSimilar.ts";
+import { sameSize, unitsOfSameSize } from "./camParts.ts"; // only in Rust (rules.rs)
 
 test("Offene Formen", () => {
   assert.equal(isOpenShape({ type: "line" }), true);

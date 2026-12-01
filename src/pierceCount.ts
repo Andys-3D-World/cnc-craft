@@ -8,17 +8,6 @@ export const PIERCES_CHANGED = "cnc-plasma-pierces";
 
 export interface PierceState { count: number; limit: number; since: string }
 
-/** Torch-on commands in lines[from … to-1] (M3/M4 with power, not in comments) */
-export function countPierces(lines: string[], from = 0, to = lines.length): number {
-  let n = 0;
-  for (let i = Math.max(0, from); i < Math.min(lines.length, to); i++) {
-    const l = lines[i].replace(/\([^)]*(?:\)|$)/g, "").replace(/;.*$/, "").toUpperCase();
-    if (!/M\s*0*[34](?![\d.])/.test(l)) continue;
-    const s = /S\s*(\d*\.?\d+)/.exec(l);
-    if (!s || parseFloat(s[1]) > 0) n++;
-  }
-  return n;
-}
 
 const int = (v: unknown, max: number) => { const n = Math.floor(Number(v)); return Number.isFinite(n) ? Math.min(max, Math.max(0, n)) : 0; };
 

@@ -7,6 +7,8 @@ import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { unitsCall } from "./unitsCall.ts";
+import { rustNow } from "../src/wasm/rustNow.ts";
+import "./rustGen.ts";
 
 const file = new URL("./fixtures/units-cases.json.gz", import.meta.url);
 
@@ -28,7 +30,15 @@ test("units: pinned result for Rust (units-cases.json.gz)", () => {
   for (const v of [0, 0.05, 0.1, 0.5, 1, 5, 10, 25.4, 50, 100, 1000]) for (const u of ["mm", "in"]) calls.push(["jogStepIndex", v, u]);
   for (const v of ["600", "12,5", "3", "0", "-2", "−7,25", "+1.5", "0.001", "1000", "25.4", "2.54", "254", "0,1", "1.", "a", "1e3", 12.5, 0.2, "100000"]) calls.push(["convertNumberText", v]);
   // NaN und Unendlich gehen nicht durch JSON (werden null) – die App schickt nur getippten Text
-  const cases = calls.filter(c => c.every(a => typeof a !== "number" || Number.isFinite(a))).map(c => [c, unitsCall(c) ?? null]);
+  // reading typed lengths lives only in Rust: the pinned answer stays, and Rust (WebAssembly) must give it here too
+  const pinned = new Map<string, unknown>((JSON.parse(gunzipSync(readFileSync(file)).toString()) as [unknown[], unknown][]).map(([c, r]) => [JSON.stringify(c), r]));
+  const fromPin = (c: unknown[]) => {
+    const k = JSON.stringify(c);
+    assert.ok(pinned.has(k), "no pinned answer: " + k);
+    assert.equal(JSON.stringify(rustNow<unknown[]>("units_check", { calls: [c] })?.[0]), JSON.stringify(pinned.get(k)), k); // JSON: -0 is 0
+    return pinned.get(k);
+  };
+  const cases = calls.filter(c => c.every(a => typeof a !== "number" || Number.isFinite(a))).map(c => [c, c[0] === "parseLen" || c[0] === "fieldToMm" ? fromPin(c) : unitsCall(c) ?? null]);
   assert.ok(cases.length >= 200, "cases: " + cases.length);
   const out = JSON.stringify(cases) + "\n";
   if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(out, { level: 9 }));

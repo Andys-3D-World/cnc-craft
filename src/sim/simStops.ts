@@ -10,16 +10,6 @@ export interface Stop { time: number; line: number; why: "single" | "break" | "h
 /** so nah an einer Stelle gilt sie als erreicht (die Anzeige steht gern ein Haar davor) */
 const EPS = 1e-5;
 
-/** Zeilen mit M0/M1 (auch mit Leerzeichen und führender Null) */
-export function haltLines(lines: string[]): number[] {
-  const out: number[] = [];
-  for (let i = 0; i < lines.length; i++) {
-    const l = lines[i];
-    if (l.indexOf("M") < 0 && l.indexOf("m") < 0) continue;
-    if (/M\s*0*[01](?![\d.])/i.test(l.replace(/\([^)]*(?:\)|$)/g, "").replace(/;.*$/, ""))) out.push(i);
-  }
-  return out;
-}
 
 /** Erste Stelle nach `from` (bis `to`), an der angehalten wird. Ein Haltepunkt hält VOR seiner Zeile */
 export function nextStop(p: SimProgram, from: number, to: number, r: StopRules): Stop | null {

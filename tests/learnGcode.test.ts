@@ -4,7 +4,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { cutLoad } from "../src/cutLoad.ts";
 import { GCODE_REF, lineHtml, refFor, tokenize } from "../src/gcodeRef.ts";
-import { haltLines, nextStop, scaledTime, stepLine } from "../src/sim/simStops.ts";
+import { nextStop, scaledTime, stepLine } from "../src/sim/simStops.ts";
+import { haltLines } from "./camParts.ts"; // only in Rust (rules.rs)
 import { EXAMPLES, SNIPPETS } from "../src/sim/examples.ts";
 import { parseGcodeProgram } from "../src/sim/gcodeParser.ts";
 import { lintGcode } from "../src/gcodeLint.ts";

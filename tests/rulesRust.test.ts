@@ -5,6 +5,7 @@
 // After a wanted change: UPDATE_FIXTURES=1 node --test tests/rulesRust.test.ts
 import "./rustGen.ts"; // loads the WebAssembly (G-code is read for the simulation only in Rust)
 import { test } from "node:test";
+import { rustNow } from "../src/wasm/rustNow.ts";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
@@ -42,7 +43,6 @@ const sd = await import("../src/spindleDir.ts");
 const jo = await import("../src/jobOrigin.ts");
 const ss = await import("../src/sim/simStops.ts");
 const sel = await import("../src/editor/selectSimilar.ts");
-const pc = await import("../src/pierceCount.ts");
 const { parseGcodeProgram } = await import("../src/sim/gcodeParser.ts");
 G.window ??= { dispatchEvent() {}, addEventListener() {} };
 G.CustomEvent ??= class { type: string; constructor(type: string) { this.type = type; } };
@@ -54,6 +54,15 @@ const sync = await import("../src/syncStamp.ts");
 
 const file = new URL("./fixtures/rules-cases.json.gz", import.meta.url);
 const json = (v: unknown) => JSON.parse(JSON.stringify(v === undefined ? null : v));
+// rules whose TypeScript twin is gone (only Rust): the pinned answer stays, and Rust (WebAssembly) must give it here too
+const pinned = new Map<string, unknown>((JSON.parse(gunzipSync(readFileSync(file)).toString()) as [unknown[], unknown][]).map(([c, r]) => [JSON.stringify(c), r]));
+const rust1 = (call: unknown[]) => (rustNow<unknown[]>("rules_check", { calls: [call] }) ?? [])[0];
+function fromPin(call: unknown[]): unknown {
+  const k = JSON.stringify(json(call));
+  assert.ok(pinned.has(k), "no pinned answer: " + k.slice(0, 80));
+  assert.deepEqual(rust1(json(call)), pinned.get(k), k.slice(0, 80));
+  return pinned.get(k);
+}
 
 test("small rules: pinned result for Rust (rules-cases.json.gz)", () => {
   const cases: [unknown[], unknown][] = [];
@@ -84,7 +93,7 @@ test("small rules: pinned result for Rust (rules-cases.json.gz)", () => {
   // ---- Simulation: M0/M1 und Anhalten ----
   const HALT = ["G21 G90", "M0", "M1", "m0", "M 0", "M00", "M001", "M10", "M01.5", "M0.", "(M0) G1 X1", "G1 X1 ; M0", "G1 X1 (M1", "M30", "M100", "M2", "N10 M1 (pause)",
     "G1 X5M0", "M\t1", "MM0", "M0M1", "%", "", "M02", "M011", "G4 P1 M01", "M0;", "M1(x)"];
-  add(["haltLines", HALT], ss.haltLines(HALT));
+  add(["haltLines", HALT], fromPin(["haltLines", HALT]));
   const PROGS = [
     ["G21 G90", "G0 Z5", "G0 X0 Y0", "G1 Z-1 F300", "G1 X50 F800", "M0", "G1 Y30", "G1 X0", "M1", "G2 X10 Y40 I10 J0", "G1 Y0", "G0 Z5", "M30"],
     ["G0 X0 Y0", "G1 X10 F600", "G1 X10", "G1 X20", "(comment)", "", "G1 Y10", "G0 X0 Y0"],
@@ -96,8 +105,8 @@ test("small rules: pinned result for Rust (rules-cases.json.gz)", () => {
     const prog = { n: p.n, line: Array.from(p.line), t0: Array.from(p.t0), dur: Array.from(p.dur), type: Array.from(p.type), totalTime: p.totalTime, linesLen: p.lines.length };
     const T = p.totalTime;
     const times = [0, 1e-6, 1e-5, T * 0.1, T * 0.33, T * 0.5, T * 0.75, T - 1e-6, T, T + 1];
-    for (const rules of [{ single: true, breaks: [], halts: [] }, { single: false, breaks: [3, 6, 6, -1, 999], halts: [] }, { single: false, breaks: [], halts: ss.haltLines(lines) },
-      { single: true, breaks: [2, 7], halts: ss.haltLines(lines) }, { single: false, breaks: [], halts: [] }])
+    for (const rules of [{ single: true, breaks: [], halts: [] }, { single: false, breaks: [3, 6, 6, -1, 999], halts: [] }, { single: false, breaks: [], halts: rust1(["haltLines", lines]) as number[] },
+      { single: true, breaks: [2, 7], halts: rust1(["haltLines", lines]) as number[] }, { single: false, breaks: [], halts: [] }])
       for (const from of times) for (const to of [T, from + T * 0.2]) add(["nextStop", prog, from, to, rules], ss.nextStop(p, from, to, { ...rules, breaks: new Set(rules.breaks) }));
     for (const now of times) for (const dir of [1, -1] as const) add(["stepLine", prog, now, dir], ss.stepLine(p, now, dir));
     for (const f of [1, 0.5, 2, 0.001, 0, -1]) add(["scaledTime", prog, f], ss.scaledTime(p, f));
@@ -108,19 +117,19 @@ test("small rules: pinned result for Rust (rules-cases.json.gz)", () => {
     { type: "polyline", closed: "x" }, { type: "circle" }, { type: "rect" }, { type: "text" }, {}]) add(["isOpenShape", s], sel.isOpenShape(s));
   const sizes = [{ key: "a", w: 10, h: 20 }, { key: "b", w: 20, h: 10 }, { key: "c", w: 10.1, h: 20 }, { key: "d", w: 10.11, h: 20 }, { key: "e", w: 5, h: 5 }, { key: "f", w: 5.05, h: 4.95 },
     { key: "a", w: 99, h: 1 }, { key: "g", w: 0, h: 0 }, { key: "h", w: 20, h: 10.1 }];
-  for (const a of sizes) for (const b of sizes) add(["sameSize", a, b, sel.SIZE_TOL_MM], sel.sameSize(a, b, sel.SIZE_TOL_MM));
+  for (const a of sizes) for (const b of sizes) add(["sameSize", a, b, sel.SIZE_TOL_MM], fromPin(["sameSize", a, b, sel.SIZE_TOL_MM]));
   for (const refs of [["a"], ["e"], ["a", "e"], ["g"], [], ["zz"], ["d", "h"]]) for (const tol of [0.1, 0, 1])
-    add(["unitsOfSameSize", sizes, refs, tol], [...sel.unitsOfSameSize(sizes, new Set(refs), tol)]);
+    add(["unitsOfSameSize", sizes, refs, tol], fromPin(["unitsOfSameSize", sizes, refs, tol]));
 
   // ---- Plasma: Zündungen ----
   const PL = ["G21 G90", "M3 S100", "G1 X10", "M5", "M3", "M3 S0", "M03 S50", "M4 S0.5", "M3 S-5", "M3 S.5", "M3 S5.", "(M3 S100)", "G0 X1 ; M3 S100", "M30", "M34", "M3.5 S10",
     "m3 s20", "M 3 S 7", "M3 S0.0", "M3 S00", "M003 S1", "M3S0", "G1 X5 M3 S10 F100", "M3 (S0", "M4 SS5", "M3 S12.5.5", "M5 M3 S0 S5", "M03"];
-  for (const [from, to] of [[0, PL.length], [5, 12], [-3, 4], [10, 999], [8, 8], [12, 3]]) add(["countPierces", PL, from, to], pc.countPierces(PL, from, to));
-  add(["countPierces", PL], pc.countPierces(PL));
+  for (const [from, to] of [[0, PL.length], [5, 12], [-3, 4], [10, 999], [8, 8], [12, 3]]) add(["countPierces", PL, from, to], fromPin(["countPierces", PL, from, to]));
+  add(["countPierces", PL], fromPin(["countPierces", PL]));
   // Grenzfälle aus einer Fehlerprüfung: erst ein S ohne Zahl, dann S0; Start vor der ersten Zeile mit einer Zündung
   const PL2 = ["M3 SX S0", "M3 S10", "M4 S.0", "M3 S 0 S5"];
-  for (const [from, to] of [[-2, 2], [0, 4], [-1, 1]]) add(["countPierces", PL2, from, to], pc.countPierces(PL2, from, to));
-  add(["countPierces", []], pc.countPierces([]));
+  for (const [from, to] of [[-2, 2], [0, 4], [-1, 1]]) add(["countPierces", PL2, from, to], fromPin(["countPierces", PL2, from, to]));
+  add(["countPierces", []], fromPin(["countPierces", []]));
 
   // ---- Laser-Vorlagen: jede Vorlage, jede Laserart, viele Leistungen ----
   for (const p of lp.PRESETS) for (const kind of lp.LASER_KINDS) for (const watt of [0, 0.3, 2, 5, 10, 20, 40, 50, 80, 130, 30, 100, 1e6])
@@ -161,7 +170,7 @@ test("small rules: pinned result for Rust (rules-cases.json.gz)", () => {
   const metas = [null, "", "{}", "null", "[]", "5", "not json", JSON.stringify({ tools: { tombstones: [{ id: "T1", updated: 1700000000000.4, device: "abc-1_X" }, { id: 5 }, null, "x", { id: "a b/ü🙂", updated: "17", device: "d!e#v" }], order: { updated: 12.6, device: "dev1" } },
     laser: [], plasma: "x", lastSync: 99.5 }), JSON.stringify({ laser: { tombstones: "x", order: null }, plasma: { order: { updated: -5, device: 7 } }, lastSync: "abc" }),
     JSON.stringify({ tools: { tombstones: [{ id: "x".repeat(80), updated: 1e400, device: "y".repeat(60) }] } })];
-  for (const m of metas) add(["syncMeta", m], sync.parseMeta(m));
+  for (const m of metas) add(["syncMeta", m], fromPin(["syncMeta", m]));
   for (const x of [{ updated: 5.5, device: "pc-1" }, { updated: "12", device: "a b" }, {}, null, { updated: -1, device: ["x"] }, { updated: 1e21 }]) add(["syncFields", x], sync.syncFields(x));
   const lib = [{ id: "a" }, { id: "b" }, { id: "c" }, { id: "a", n: 2 }, { id: "d" }, { id: "e" }];
   for (const order of [["c", "a", "b"], [], ["e", "d", "c", "b", "a"], ["x", "b"], ["b", "a", "b"], ["d"]]) add(["sortByOrder", lib, order], sync.sortByOrder(lib, order));

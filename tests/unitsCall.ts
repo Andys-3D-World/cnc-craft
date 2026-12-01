@@ -6,7 +6,6 @@ export function unitsCall(c: unknown[]): unknown {
   const [name, ...a] = c as [string, ...any[]];
   const f = (v: unknown) => (typeof v === "number" && !Number.isFinite(v) ? String(v) : v);
   switch (name) {
-    case "parseLen": return f(U.parseLen(a[0], a[1]));
     case "fmtLen": return U.fmtLen(a[0], a[1], a[2]);
     case "fmtLenShort": return U.fmtLenShort(a[0], a[1], a[2]);
     case "fmtDia": return U.fmtDia(a[0], a[1]);
@@ -14,7 +13,6 @@ export function unitsCall(c: unknown[]): unknown {
     case "fmtFeed": return U.fmtFeed(a[0], a[1], a[2]);
     case "mmText": return U.mmText(a[0]);
     case "mmToField": return U.mmToField(a[0], a[1]);
-    case "fieldToMm": return U.fieldToMm(a[0], a[1]);
     case "inchStep": return f(U.inchStep(a[0]));
     case "reportsInches": return U.reportsInches(a[0]);
     case "jogStepIndex": return U.jogStepIndex(a[0], a[1]);

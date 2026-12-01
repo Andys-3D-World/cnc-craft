@@ -39,7 +39,7 @@ export function deviceId(): string {
 function emptyKind(): KindMeta { return { tombstones: [], order: { updated: 0, device: "" } }; }
 
 const stampOk = (n: unknown) => typeof n === "number" && Number.isFinite(n) && n >= 0;
-/** Antwort von Rust: genau der Aufbau von parseMeta, Zeitstempel ≥ 0, Tombstones gelöscht mit Text-ID */
+/** Antwort von Rust (rules.rs syncMeta): Zeitstempel ≥ 0, Tombstones gelöscht mit Text-ID */
 function metaOk(m: any): boolean {
   if (!m || typeof m !== "object" || !stampOk(m.lastSync)) return false;
   return (["tools", "laser", "plasma"] as const).every(k => {
@@ -58,23 +58,6 @@ export function getMeta(): SyncMeta {
   return meta;
 }
 
-/** Gespeicherte Sync-Daten gesäubert (Zwilling in src-tauri/src/rules.rs); kaputt = Standardwerte */
-export function parseMeta(text: string | null): SyncMeta {
-  const out: SyncMeta = { tools: emptyKind(), laser: emptyKind(), plasma: emptyKind(), lastSync: 0 };
-  try {
-    const m = JSON.parse(text || "{}");
-    for (const k of ["tools", "laser", "plasma"] as SyncKind[]) {
-      const x = m?.[k];
-      if (!x || typeof x !== "object") continue;
-      out[k].tombstones = (Array.isArray(x.tombstones) ? x.tombstones : [])
-        .filter((t: any) => t && typeof t.id === "string")
-        .map((t: any) => ({ id: cleanId(t.id), deleted: true as const, updated: stampNum(t.updated), device: cleanDevice(t.device) }));
-      out[k].order = { updated: stampNum(x.order?.updated), device: cleanDevice(x.order?.device) };
-    }
-    out.lastSync = stampNum(m?.lastSync);
-  } catch { /* Standardwerte */ }
-  return out;
-}
 
 export function saveMeta() {
   try { localStorage.setItem(KEY_META, JSON.stringify(getMeta())); } catch { /* gesperrt */ }
@@ -86,9 +69,6 @@ function stampNum(v: any): number {
 }
 function cleanDevice(v: any): string {
   return typeof v === "string" ? v.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 40) : "";
-}
-function cleanId(v: any): string {
-  return String(v).replace(/[^A-Za-z0-9_.-]/g, "_").slice(0, 64);
 }
 
 /** Für sanitize der Bibliotheken: Verwaltungsfelder geprüft übernehmen */

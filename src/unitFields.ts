@@ -21,7 +21,7 @@
  * Hin- und Herschalten ändert deshalb nichts. Getippt werden kann auch "1/4", "1 1/2", "0.25in" oder "6mm".
  */
 import {
-  getUnit, onUnitChange, mmToField, fieldToMm, mmText, inchStep, unitLabel, labelKind, MM_PER_IN, UNIT_KINDS, type UnitKind
+  getUnit, onUnitChange, mmToField, mmText, inchStep, unitLabel, labelKind, MM_PER_IN, UNIT_KINDS, type UnitKind
 } from "./units";
 import { rustNow } from "./wasm/rustNow";
 
@@ -149,13 +149,19 @@ function convertRow(row: Element) {
   }
 }
 
+/** Getippten Zoll-Text lesen -> mm als Text: nur Rust (units.rs als WebAssembly); ohne Antwort "" (gilt als leer) */
+function typedMm(raw: string): string {
+  const r = rustNow<unknown[]>("units_check", { calls: [["fieldToMm", raw, "in"]] })?.[0];
+  return typeof r === "string" ? r : "";
+}
+
 function bind(el: HTMLInputElement, kind: UnitKind) {
   const mm = rawGet(el);
   const st: Bound = {
     kind, type: el.type, inputMode: el.getAttribute("inputmode"), placeholder: el.getAttribute("placeholder"),
     lastMm: mm, lastShown: mmToField(mm, "in"), userMm: null, userShown: "",
     onKey: e => stepKey(el, st, e),
-    onBlur: () => { if (rawGet(el) !== st.lastShown && rawGet(el).trim() !== "" && fieldToMm(rawGet(el), "in") === "") rawSet(el, st.lastShown); },
+    onBlur: () => { if (rawGet(el) !== st.lastShown && rawGet(el).trim() !== "" && typedMm(rawGet(el)) === "") rawSet(el, st.lastShown); },
   };
   el.type = "text";
   el.setAttribute("inputmode", "decimal");
@@ -172,9 +178,7 @@ function bind(el: HTMLInputElement, kind: UnitKind) {
     get() {
       const raw = rawGet(el);
       if (raw === st.lastShown) return st.lastMm;
-      // nur Rust liest die Eingabe (units.rs als WebAssembly); ohne Antwort gilt sie als leer
-      const r = rustNow<unknown[]>("units_check", { calls: [["fieldToMm", raw, "in"]] })?.[0];
-      const typed = typeof r === "string" ? r : "";
+      const typed = typedMm(raw);
       if (typed !== "") { st.userMm = Number(typed); st.userShown = raw; }
       return typed;
     },
@@ -203,7 +207,7 @@ function unbind(el: HTMLInputElement) {
   const st = bound.get(el);
   if (!st) return;
   const raw = rawGet(el);
-  const mm = raw === st.lastShown ? st.lastMm : (fieldToMm(raw, "in") || st.lastMm);
+  const mm = raw === st.lastShown ? st.lastMm : (typedMm(raw) || st.lastMm);
   delete (el as any).value;
   delete (el as any).valueAsNumber;
   el.removeEventListener("keydown", st.onKey);

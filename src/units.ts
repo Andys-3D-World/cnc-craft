@@ -11,7 +11,7 @@
  *  fmtLen(12.7)            -> "12.70" / "0.5000"         nur die Zahl
  *  fmtLenU(12.7)           -> "12.70 mm" / "0.5000 in"   Zahl mit Einheit
  *  fmtFeed(1000)           -> "1000 mm/min" / "39.37 in/min"
- *  parseLen("1 1/2")       -> 38.1 (mm), auch "0.25in", "6mm", "1/4", "0,5"
+ *  Getippte Längen ("1 1/2", "0.25in", "6mm", "1/4", "0,5") liest nur Rust (units.rs, über unitFields.ts)
  *  unitName("mm/min")      -> "mm/min" / "in/min"
  */
 export type Unit = "mm" | "in";
@@ -103,42 +103,6 @@ export function fmtSpeed(mmPerSec: number, decimals = 0, u: Unit = unit): string
   return `${fmtLen(mmPerSec, decimals, u)} ${unitName("mm/s", u)}`;
 }
 
-const NUM = String.raw`(?:\d+(?:[.,]\d*)?|[.,]\d+)`;
-const RE_PLAIN = new RegExp(`^([+-]?)(${NUM})$`);
-const RE_FRAC = new RegExp(`^([+-]?)(?:(\\d+)[ -]+)?(\\d+)\\s*/\\s*(\\d+)$`);
-const RE_SUFFIX = /\s*(mm|cm|inch|in|zoll|"|″|'')$/i;
-
-function num(s: string): number {
-  return Number(s.replace(",", "."));
-}
-
-/**
- * Getippte Länge lesen -> Millimeter (NaN, wenn es keine Zahl ist).
- * Ohne Angabe gilt die gewählte Einheit. Verstanden wird:
- *   12.5   12,5   -3   .5        Zahl mit Punkt oder Komma
- *   1/4    1 1/2  1-1/2          Brüche (praktisch bei Zoll)
- *   0.25in 0.25"  6mm  2cm       Einheit dahinter gewinnt immer
- */
-export function parseLen(text: string, u: Unit = unit): number {
-  let s = String(text ?? "").trim();
-  if (!s) return NaN;
-  let factor = u === "in" ? MM_PER_IN : 1;
-  const m = RE_SUFFIX.exec(s);
-  if (m) {
-    const k = m[1].toLowerCase();
-    factor = k === "mm" ? 1 : k === "cm" ? 10 : MM_PER_IN;
-    s = s.slice(0, m.index).trim();
-  }
-  let v = NaN;
-  const p = RE_PLAIN.exec(s);
-  if (p) v = num(p[2]) * (p[1] === "-" ? -1 : 1);
-  else {
-    const f = RE_FRAC.exec(s);
-    if (f && Number(f[4]) > 0) v = (Number(f[2] || 0) + Number(f[3]) / Number(f[4])) * (f[1] === "-" ? -1 : 1);
-  }
-  if (!Number.isFinite(v)) return NaN;
-  return factor === 1 ? v : round6(v * factor);
-}
 
 /** Millimeter als Text, wie ihn die Felder speichern: kurz, mit Punkt, ohne Exponent */
 export function mmText(mm: number): string {
@@ -161,10 +125,6 @@ export function mmToField(mmStr: string, u: Unit = unit): string {
   return String(Number((v / MM_PER_IN).toFixed(FIELD_INCH_DECIMALS)));
 }
 
-/** Getippter Feld-Text -> Millimeter als Text ("" = ungültig, wie bei einem leeren Zahlenfeld) */
-export function fieldToMm(text: string, u: Unit = unit): string {
-  return mmText(parseLen(text, u));
-}
 
 /**
  * Schrittweite der Pfeiltasten: aus dem mm-Schritt wird ein runder Zoll-Schritt
