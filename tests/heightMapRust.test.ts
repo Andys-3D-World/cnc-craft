@@ -1,6 +1,7 @@
-// Height map: TypeScript (src/heightMap.ts, compensate) and Rust (src-tauri/src/heightmap.rs) must move Z by the measured
-// height, split moves and arcs and refuse unsafe G-code the same way. This test pins the TypeScript answers in
-// tests/fixtures/heightmap-cases.json.gz; `cargo test same_height_map` runs the same jobs in Rust.
+import "./rustGen.ts"; // loads the WebAssembly (the height map is applied only in Rust)
+// Height map: applied only in Rust (src-tauri/src/heightmap.rs; compensate in src/heightMap.ts asks the WebAssembly) – Z
+// follows the measured height, moves and arcs are split, unsafe G-code is refused. This test and `cargo test
+// same_height_map` check tests/fixtures/heightmap-cases.json.gz (recorded when TypeScript did it too).
 // After a wanted change: UPDATE_FIXTURES=1 node --test tests/heightMapRust.test.ts
 import { test } from "node:test";
 import assert from "node:assert/strict";

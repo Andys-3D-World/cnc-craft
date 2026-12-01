@@ -2930,6 +2930,7 @@
   "hm.applied": "[Mappa] Z viene compensato ({min} … {max} mm), vengono inviate {n} righe.",
   "hm.outside": "[Mappa] ⚠ {n} righe escono dall’area misurata – lì vale l’altezza del bordo.",
   "hm.refused": "[Mappa] Job non avviato: {e} Disattiva la compensazione o usa un altro G-code.",
+  "hm.noRust": "Rust (WebAssembly) non ha risposto – la mappa delle altezze non può essere applicata.",
   "hm.errInch": "Riga {n}: i pollici (G20) non sono supportati.",
   "hm.errOffset": "Riga {n}: G92/G10 (spostamento dello zero) nel job.",
   "hm.errProbe": "Riga {n}: tastatura (G38) nel job.",

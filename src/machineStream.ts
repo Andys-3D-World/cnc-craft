@@ -21,9 +21,8 @@ import { machine, MACHINE_EVENT, jobStart, jobPause, jobResume, jobStop, jobPatc
 import { isLathe, getMachineMode, MachineMode } from "./machineMode";
 import { stockBed } from "./stock";
 import { getHeightMap, heightMapEnabled, heightRange } from "./heightMap";
-import { importInApp } from "./importers/importRust";
 import { stopCount } from "./stopSignal";
-import { checkCompensate, compensateInRust } from "./heightMapRust";
+import { compensateInRust } from "./heightMapRust";
 import { marksNow, resumeInRust } from "./jobResumeRust";
 import { ResumeMark } from "./jobResume";
 import { ensureWcsForJob } from "./wcsSync";
@@ -335,9 +334,8 @@ export async function startStreaming(_isConnected: () => boolean, appendToConsol
     const hm = getHeightMap();
     if (heightMapEnabled() && hm && getMachineMode() === "mill" && machine.protocol === "grbl") {
       try {
-        // in der App rechnet Rust (heightmap.rs), sonst das Fenster; gesendet wird erst nach den Prüfungen unten
+        // nur Rust (heightmap.rs: in der App über die Brücke, sonst als WebAssembly); gesendet wird erst nach den Prüfungen unten
         const c = await compensateInRust(base, hm);
-        if (c.via === "window") checkCompensate(base, hm, c, () => streamState.isRunning); // Rust rechnet erst nach dem Job nach
         send = c.lines;
         streamState.compensated = true;
         streamState.sentOrigin = baseOrigin ? c.origin.map(i => baseOrigin![i]) : c.origin;
@@ -345,8 +343,6 @@ export async function startStreaming(_isConnected: () => boolean, appendToConsol
         appendToConsole(t("hm.applied", { min: r.min.toFixed(2), max: r.max.toFixed(2), n: c.lines.length }));
         if (c.outside) appendToConsole(t("hm.outside", { n: c.outside }));
       } catch (e) {
-        const k = (e as { key?: unknown })?.key, line = (e as { line?: unknown })?.line;
-        if (typeof k === "string" && typeof line === "number" && !importInApp()) checkCompensate(base, hm, { error: k, line }, () => streamState.isRunning);
         appendToConsole(t("hm.refused", { e: (e as Error).message || String(e) }));
         return;
       }

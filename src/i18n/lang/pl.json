@@ -2930,6 +2930,7 @@
   "hm.applied": "[Mapa] Z jest kompensowane ({min} … {max} mm), wysyłanych jest {n} linii.",
   "hm.outside": "[Mapa] ⚠ {n} linii wychodzi poza zmierzony obszar – tam obowiązuje wysokość na krawędzi.",
   "hm.refused": "[Mapa] Zadanie nie zostało uruchomione: {e} Wyłącz kompensację lub użyj innego G-code.",
+  "hm.noRust": "Rust (WebAssembly) nie odpowiedział – nie można zastosować mapy wysokości.",
   "hm.errInch": "Linia {n}: cale (G20) nie są obsługiwane.",
   "hm.errOffset": "Linia {n}: G92/G10 (przesunięcie zera) w zadaniu.",
   "hm.errProbe": "Linia {n}: sondowanie (G38) w zadaniu.",
