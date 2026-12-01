@@ -246,3 +246,10 @@ export const scanJobExtents = (lines: string[], start: object = {}): any => {
   return { ...e, min: inf(e.min, Infinity), max: inf(e.max, -Infinity), machMin: inf(e.machMin, Infinity), machMax: inf(e.machMax, -Infinity) };
 };
 export const checkLimits = (ext: object, env: object): any => gen("checkLimits", { ext, env });
+
+/** Werkzeugmagazin: Fahrschritte (magazine.rs, magazine_check; früher getSteps/putSteps/lookSteps in src/magazine.ts) */
+const MAG_ENV = { grbl: true, firmware: "grblHAL", homed: true, inches: false, sensor: true };
+const magSteps = (what: string) => (m: any, slot: any): any[] => call<{ steps: any[] }>("magazine_check", JSON.parse(JSON.stringify({ m, slot, what, env: MAG_ENV }))).steps;
+export const getSteps = magSteps("get");
+export const putSteps = magSteps("put");
+export const lookSteps = magSteps("look");

@@ -1142,6 +1142,7 @@
   "mag.step.close": "Cięgło ZAMKNIĘTE ({cmd})",
   "mag.err.place": "maszyna nie jest tam, gdzie powinna",
   "mag.err.spindle": "wrzeciono wciąż się obraca",
+  "mag.err.noRust": "Brak planu ruchów dla magazynka (Rust/WebAssembly nie odpowiedział) – nic nie zostało przesunięte.",
   "mag.why.grbl": "Najpierw połącz się z maszyną GRBL.",
   "mag.why.firmware": "Automatyczny rząd wymaga grblHAL lub FluidNC (wyjścia z M64/M65). GRBL 1.1 nie ma do tego bezpiecznego wyjścia.",
   "mag.why.home": "Najpierw wykonaj bazowanie ($22 włączone).",

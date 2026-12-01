@@ -39,8 +39,8 @@ import { getTools } from "./toolLibrary";
 import { fmtLenShort, unitName } from "./units";
 import { postCtx } from "./post/postContext";
 import { reportsInches } from "./units";
-import { getSteps, lookSteps, needsSteps, putSteps, rackBlocked, runsOn, slotForTool, slotOf, type Magazine, type RackBlock, type Slot, type Step } from "./magazine";
-import { importInApp, readInRust } from "./importers/importRust";
+import { needsSteps, rackBlocked, runsOn, slotForTool, slotOf, type Magazine, type RackBlock, type Slot, type Step } from "./magazine";
+import { rustNow } from "./wasm/rustNow";
 import { magazine, rackOn, saveMagazine, setInSpindle, slotNumber } from "./magazineStore";
 
 export enum TcState {
@@ -617,16 +617,15 @@ function goodStep(x: any): boolean {
   return false;
 }
 /**
- * Fahrschritte am Magazin: in der App plant Rust (magazine.rs, magazine_check), sonst das Fenster (ts). Gefahren wird
- * Schritt für Schritt hier im Fenster (atcRun) – mit allen Prüfungen und dem Abbruch zwischen den Schritten.
+ * Fahrschritte am Magazin: nur Rust plant (magazine.rs, magazine_check als WebAssembly). Ohne gültigen Plan ein Fehler –
+ * dann fährt nichts. Gefahren wird Schritt für Schritt hier im Fenster (atcRun) – mit allen Prüfungen und dem Abbruch
+ * zwischen den Schritten.
  */
-async function plannedSteps(m: Magazine, slot: Slot, what: "get" | "put" | "look", ts: () => Step[]): Promise<Step[]> {
-  if (!importInApp()) return ts();
-  type Ans = { steps: Step[] };
-  const r = await readInRust<Ans | null>("magazine_check", { m, slot, what, env: atcEnv() }, () => null,
-    { usable: x => !!x && Array.isArray(x.steps) && x.steps.every(goodStep) });
+function plannedSteps(m: Magazine, slot: Slot, what: "get" | "put" | "look"): Step[] {
+  const r = rustNow<{ steps: Step[] }>("magazine_check", JSON.parse(JSON.stringify({ m, slot, what, env: atcEnv() })));
+  if (!r || !Array.isArray(r.steps) || !r.steps.every(goodStep)) throw new Error(t("mag.err.noRust"));
   if (cancelled || guard.tripped) throw new Cancel(); // inzwischen abgebrochen: nicht weiterfahren
-  return r ? r.steps : ts();
+  return r.steps;
 }
 
 /** Z nach oben auf diese Maschinen-Höhe – nie nach unten */
@@ -684,14 +683,16 @@ async function atcSwap(want: Slot | null) {
   const old = m.inSpindle > 0 ? slotOf(m, m.inSpindle) : null;
   must(m.inSpindle === 0 || !!old, t("mag.why.spindle"));
   if (old) {
+    const steps = plannedSteps(m, old, "put"); // erst planen: ohne Plan ändert sich nichts und nichts fährt
     setInSpindle(-1);
-    await atcRun(await plannedSteps(m, old, "put", () => putSteps(m, old)), needsSteps(m, old, "put"));
+    await atcRun(steps, needsSteps(m, old, "put"));
     setInSpindle(0);
     mark(old.n, "okPut");
   }
   if (want) {
+    const steps = plannedSteps(m, want, "get");
     setInSpindle(-1);
-    await atcRun(await plannedSteps(m, want, "get", () => getSteps(m, want)), needsSteps(m, want, "get"));
+    await atcRun(steps, needsSteps(m, want, "get"));
     setInSpindle(want.n);
     mark(want.n, "okGet");
   }
@@ -725,7 +726,7 @@ export async function atcManual(what: AtcJob, n: number): Promise<boolean> {
     const gc = (await readStart()).gc;
     must(await step("M5"), "M5");
     must(await goSafe(), "safe");
-    if (what === "look") await atcRun(await plannedSteps(magazine(), slot!, "look", () => lookSteps(magazine(), slot!)), true);
+    if (what === "look") await atcRun(plannedSteps(magazine(), slot!, "look"), true);
     else if (what === "put") { await atcSwap(null); tc.ref = null; tc.driftRef = null; }
     else {
       const had = magazine().inSpindle > 0;

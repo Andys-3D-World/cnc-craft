@@ -1142,6 +1142,7 @@
   "mag.step.close": "Tirette FERMÉE ({cmd})",
   "mag.err.place": "la machine n'est pas là où elle devrait être",
   "mag.err.spindle": "la broche tourne encore",
+  "mag.err.noRust": "Aucun plan de déplacement pour le magasin (Rust/WebAssembly n’a pas répondu) – rien n’a bougé.",
   "mag.why.grbl": "Connectez-vous d'abord à une machine GRBL.",
   "mag.why.firmware": "Le râtelier automatique nécessite grblHAL ou FluidNC (sorties avec M64/M65). GRBL 1.1 n'a pas de sortie sûre pour cela.",
   "mag.why.home": "Faites d'abord la prise d'origine ($22 activé).",

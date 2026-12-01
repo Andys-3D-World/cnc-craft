@@ -1144,6 +1144,7 @@
   "mag.step.close": "Drawbar CLOSED ({cmd})",
   "mag.err.place": "the machine is not where it should be",
   "mag.err.spindle": "the spindle is still turning",
+  "mag.err.noRust": "No move plan for the magazine (Rust/WebAssembly did not answer) – nothing was moved.",
   "mag.why.grbl": "Connect to a GRBL machine first.",
   "mag.why.firmware": "The automatic rack needs grblHAL or FluidNC (outputs with M64/M65). GRBL 1.1 has no safe output for it.",
   "mag.why.home": "Home the machine first ($22 on).",

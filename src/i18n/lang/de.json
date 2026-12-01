@@ -1144,6 +1144,7 @@
   "mag.step.close": "Spanner ZU ({cmd})",
   "mag.err.place": "Maschine steht nicht an der erwarteten Stelle",
   "mag.err.spindle": "Die Spindel dreht noch",
+  "mag.err.noRust": "Kein Fahrplan für das Magazin (Rust/WebAssembly hat nicht geantwortet) – es wurde nichts gefahren.",
   "mag.why.grbl": "Erst mit einer GRBL-Maschine verbinden.",
   "mag.why.firmware": "Die automatische Reihe braucht grblHAL oder FluidNC (Ausgänge mit M64/M65). GRBL 1.1 hat dafür keinen sicheren Ausgang.",
   "mag.why.home": "Erst Referenzfahrt machen ($22 an).",

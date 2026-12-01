@@ -312,6 +312,15 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
         // Rohteil-Platte (stockgrid.rs): verbrauchte Fläche aus dem G-Code, freie Stelle für die Auswahl
         "stock_mark_check" => stockgrid::mark(&parse(a, "job")?),
         "free_spot_check" => stockgrid::spot(&parse(a, "job")?),
+        // Werkzeugmagazin (magazine.rs) wie magazine_check in der App: die Fahrschritte für Holen/Ablegen/Anfahren
+        "magazine_check" => {
+            let m: magazine::Magazine = parse(a, "m")?;
+            let slot: magazine::Slot = parse(a, "slot")?;
+            let what: String = parse(a, "what")?;
+            let env: magazine::RackEnv = parse(a, "env")?;
+            let need = magazine::needs_steps(&m, &slot, if what == "put" { "put" } else { "get" });
+            json!({ "steps": magazine::steps(&m, &slot, &what), "blocked": magazine::rack_blocked(&m, &env), "need": need, "runs": magazine::runs_on(&m, &slot) })
+        }
         "test_card" => json!(testcard::build_card(&parse(a, "o")?, &parse(a, "tr")?)),
         // kleine Rechnungen der Generatoren für die Tests (Schubladen, Scharnierloch, Fächer, Regal, Faltschachtel, Dogbones)
         "genhelp_parts" => match a.get("op").and_then(|v| v.as_str()).unwrap_or("") {

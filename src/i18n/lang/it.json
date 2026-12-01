@@ -1142,6 +1142,7 @@
   "mag.step.close": "Tirante CHIUSO ({cmd})",
   "mag.err.place": "la macchina non è dove dovrebbe essere",
   "mag.err.spindle": "il mandrino sta ancora girando",
+  "mag.err.noRust": "Nessun piano di movimento per il magazzino (Rust/WebAssembly non ha risposto): non è stato mosso nulla.",
   "mag.why.grbl": "Collegati prima a una macchina GRBL.",
   "mag.why.firmware": "La fila automatica richiede grblHAL o FluidNC (uscite con M64/M65). GRBL 1.1 non ha un'uscita sicura per questo.",
   "mag.why.home": "Esegui prima l'homing ($22 attivo).",

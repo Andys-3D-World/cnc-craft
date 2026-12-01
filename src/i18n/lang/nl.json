@@ -1142,6 +1142,7 @@
   "mag.step.close": "Trekstang DICHT ({cmd})",
   "mag.err.place": "de machine staat niet waar ze hoort te staan",
   "mag.err.spindle": "de spindel draait nog",
+  "mag.err.noRust": "Geen bewegingsplan voor het magazijn (Rust/WebAssembly heeft niet geantwoord) – er is niets bewogen.",
   "mag.why.grbl": "Maak eerst verbinding met een GRBL-machine.",
   "mag.why.firmware": "Het automatische rek vereist grblHAL of FluidNC (uitgangen met M64/M65). GRBL 1.1 heeft hiervoor geen veilige uitgang.",
   "mag.why.home": "Doe eerst de referentierit (homing) ($22 aan).",

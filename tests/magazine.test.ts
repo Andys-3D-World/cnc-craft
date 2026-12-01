@@ -2,7 +2,8 @@ import "./rustGen.ts"; // loads the WebAssembly
 // Werkzeugmagazin – läuft mit `npm test`
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cleanMagazine, cleanOutput, getSteps, lookSteps, MAX_SLOTS, needsSteps, putSteps, rackBlocked, rackBox, rackProblem, runsOn, slotForTool, toolNumbersIn, type Magazine, type Step } from "../src/magazine.ts";
+import { cleanMagazine, cleanOutput, MAX_SLOTS, needsSteps, rackBlocked, rackBox, rackProblem, runsOn, slotForTool, toolNumbersIn, type Magazine, type Step } from "../src/magazine.ts";
+import { getSteps, lookSteps, putSteps } from "./camParts.ts"; // planned only in Rust (magazine.rs)
 import { forgetTests } from "./camParts.ts"; // only in Rust (magazine.rs)
 
 const slot = (n: number, o: any = {}) => ({ n, toolId: "t" + n, x: -100 * n, y: -10, z: -80, set: true, okGet: false, okPut: false, ...o });

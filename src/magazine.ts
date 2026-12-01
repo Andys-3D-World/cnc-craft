@@ -115,45 +115,8 @@ export const before = (m: Magazine, s: Slot) => {
   return { x: s.x + v[0], y: s.y + v[1] };
 };
 
-/** Werkzeug holen (Spindel ist leer) */
-export function getSteps(m: Magazine, s: Slot): Step[] {
-  const at = { x: s.x, y: s.y };
-  const down: Step[] = [
-    { k: "up", z: m.zClear }, { k: "xy", ...at, feed: m.feedXY },
-    { k: "out", cmd: m.open, what: "open", wait: m.openS },
-    { k: "z", z: s.z + m.approach, feed: m.feedZ, at }, { k: "z", z: s.z, feed: m.slow, at },
-    { k: "out", cmd: m.close, what: "close", wait: m.openS }
-  ];
-  if (m.entry === "top") return [...down, { k: "z", z: s.z + m.approach, feed: m.slow, at }, { k: "up", z: m.zClear }];
-  const b = before(m, s);
-  return [...down, { k: "xy", ...b, feed: m.slow, at: { ...at, z: s.z } }, { k: "up", z: m.zClear }];
-}
 
-/** Werkzeug ablegen (es steckt in der Spindel) */
-export function putSteps(m: Magazine, s: Slot): Step[] {
-  const at = { x: s.x, y: s.y };
-  const leave: Step[] = [
-    { k: "out", cmd: m.open, what: "open", wait: m.openS },
-    { k: "z", z: s.z + m.approach, feed: m.slow, at }, { k: "up", z: m.zClear },
-    { k: "out", cmd: m.close, what: "close", wait: m.openS }
-  ];
-  if (m.entry === "top") return [
-    { k: "up", z: m.zClear }, { k: "xy", ...at, feed: m.feedXY },
-    { k: "z", z: s.z + m.approach, feed: m.feedZ, at }, { k: "z", z: s.z, feed: m.slow, at }, ...leave
-  ];
-  const b = before(m, s);
-  return [
-    { k: "up", z: m.zClear }, { k: "xy", ...b, feed: m.feedXY },
-    { k: "z", z: s.z + m.approach, feed: m.feedZ, at: b }, { k: "z", z: s.z, feed: m.slow, at: b },
-    { k: "xy", ...at, feed: m.slow, at: { ...b, z: s.z } }, ...leave
-  ];
-}
 
-/** Platz nur anfahren, um die Stelle zu prüfen: bis knapp darüber, Spanner bleibt zu */
-export function lookSteps(m: Magazine, s: Slot): Step[] {
-  const at = m.entry === "fork" ? before(m, s) : { x: s.x, y: s.y };
-  return [{ k: "up", z: m.zClear }, { k: "xy", ...at, feed: m.feedXY }, { k: "z", z: s.z + m.approach, feed: m.feedZ, at }, { k: "up", z: m.zClear }];
-}
 
 /** Muss dieser Vorgang Schritt für Schritt bestätigt werden? */
 export function needsSteps(m: Magazine, s: Slot, what: "get" | "put"): boolean { return m.always || !(what === "get" ? s.okGet : s.okPut); }

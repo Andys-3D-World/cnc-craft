@@ -7,7 +7,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { cleanMagazine, getSteps, lookSteps, needsSteps, putSteps, rackBlocked, rackBox, rackProblem, runsOn, slotForTool, toolNumbersIn } from "../src/magazine.ts";
+import { cleanMagazine, needsSteps, rackBlocked, rackBox, rackProblem, runsOn, slotForTool, toolNumbersIn } from "../src/magazine.ts";
+import { getSteps, lookSteps, putSteps } from "./camParts.ts"; // planned only in Rust (magazine.rs)
 import { forgetTests } from "./camParts.ts"; // forgetTests only in Rust (magazine.rs); the fixture was recorded when TypeScript did it too
 
 const file = new URL("./fixtures/magazine-cases.json.gz", import.meta.url);
