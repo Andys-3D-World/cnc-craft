@@ -9,7 +9,7 @@
  * Selbst gesetzte Stellen hängen an der Kontur der Form – sie wandern beim Verschieben, Drehen, Skalieren mit.
  * Für die Fräserbahn (außen/innen versetzt) wird jede Stelle auf die Bahn projiziert.
  */
-import { makeEllipsePoints, Pt } from "./shapeTransform";
+import { makeEllipsePoints, type Pt } from "./shapeTransform.ts";
 
 export interface TabSettings { len: number; h: number }
 

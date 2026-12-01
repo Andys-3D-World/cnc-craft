@@ -669,6 +669,16 @@ pub fn parts(a: &serde_json::Value) -> Result<serde_json::Value, String> {
         "cornerTie" => Ok(serde_json::json!(CORNER_TIE)),
         // Richtung und Startpunkt von Hand (laserJob.ts): je Bahn { pts, closed, cut } → die Punkte in der Reihenfolge, in
         // der gelasert wird (geschlossen: apply_cut_closed; offen: rückwärts bei „reverse“)
+        // Bausteine für die Tests: Kontur in eine Richtung drehen, an einem Punkt beginnen lassen
+        "orientClosed" => {
+            let pts: Vec<Pt> = serde_json::from_value(a["pts"].clone()).map_err(|e| e.to_string())?;
+            Ok(serde_json::json!(orient_closed(pts, a["dir"].as_str().unwrap_or(""))))
+        }
+        "rotateLoopTo" => {
+            let pts: Vec<Pt> = serde_json::from_value(a["pts"].clone()).map_err(|e| e.to_string())?;
+            let t: Pt = serde_json::from_value(a["target"].clone()).map_err(|e| e.to_string())?;
+            Ok(serde_json::json!(rotate_loop_to(pts, t)))
+        }
         "applyCuts" => {
             let list = a["paths"].as_array().ok_or("paths")?;
             let mut out = Vec::with_capacity(list.len());

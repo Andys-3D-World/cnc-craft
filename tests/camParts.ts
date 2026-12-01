@@ -228,3 +228,13 @@ export const fitRigid = (from: Pt[], to: Pt[], tol = 0.002): M6 | null => gen<{ 
 export const placementOf = (src: any, copy: any): M6 | null => gen<{ m: M6 | null }>("linkPlacement", { src, copy }).m;
 export const cleanMat = (v: unknown): M6 | null => gen<{ m: M6 | null }>("linkCleanMat", { v }).m;
 export const materialize = (src: any, copy: any, m: M6): any => { const r = gen<any>("linkMaterialize", { src, copy, m }); inPlace([copy], [r]); return copy; };
+
+/** Richtung und Startpunkt von Hand (cutplan.rs; früher applyCut… in src/cutSetting.ts) */
+import { shapeCutData } from "../src/planRust.ts";
+const cutPlan = <T>(op: string, args: Record<string, unknown>): T => call("cutplan_parts", { op, ...JSON.parse(JSON.stringify(args)) });
+export const orientClosed = (loop: Pt[], dir: "cw" | "ccw"): Pt[] => cutPlan("orientClosed", { pts: loop.map(xy), dir });
+export const rotateLoopTo = (loop: Pt[], target: Pt): Pt[] => cutPlan("rotateLoopTo", { pts: loop.map(xy), target: xy(target) });
+const applyOne = (pts: Pt[], closed: boolean, shape: any): Pt[] => cutPlan<Pt[][]>("applyCuts", { paths: [{ pts: pts.map(xy), closed, cut: shapeCutData(shape) }] })[0];
+export const applyCutClosed = (loop: Pt[], shape: any): Pt[] => applyOne(loop, true, shape);
+export const applyCutOpen = (pts: Pt[], shape: any): Pt[] => applyOne(pts, false, shape);
+export const applyCut = (pts: Pt[], closed: boolean, shape: any): Pt[] => applyOne(pts, closed, shape);

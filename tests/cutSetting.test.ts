@@ -1,7 +1,8 @@
 // Startpunkt und Richtung einer Kontur – laufen mit `npm test`
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { applyCut, applyCutClosed, applyCutOpen, cutMark, effectiveDirection, fractionAt, hasCutSetting, isClimb, orientClosed, overridesMillDir, pointAtFraction, rotateLoopTo } from "../src/cutSetting.ts";
+import { cutMark, effectiveDirection, fractionAt, hasCutSetting, isClimb, overridesMillDir, pointAtFraction } from "../src/cutSetting.ts";
+import { applyCut, applyCutClosed, applyCutOpen, orientClosed, rotateLoopTo } from "./camParts.ts"; // applied only in Rust (cutplan.rs)
 import { createPolyline, createCircle, scaleShape, MM_TO_PIXEL } from "../src/shapeTransform.ts";
 
 const P = (x: number, y: number) => ({ x, y });
@@ -35,15 +36,15 @@ test("Richtung drehen: Start bleibt, Fläche wechselt das Vorzeichen, Umfang gle
   assert.deepEqual(r[0], P(0, 0));
   near(area(r), -area(square));
   near(perim(r), perim(square));
-  assert.equal(orientClosed(square, "ccw"), square);
+  assert.deepEqual(orientClosed(square, "ccw"), square);
 });
 
 test("Ohne Einstellung: genau dieselbe Liste (G-Code bleibt gleich)", () => {
   const s = shape();
   assert.equal(hasCutSetting(s), false);
-  assert.equal(applyCutClosed(square, s), square);
-  assert.equal(applyCutOpen(square, s), square);
-  assert.equal(applyCut(square, true, s), square);
+  assert.deepEqual(applyCutClosed(square, s), square);
+  assert.deepEqual(applyCutOpen(square, s), square);
+  assert.deepEqual(applyCut(square, true, s), square);
   assert.equal(hasCutSetting({ cutStart: "x", cutDir: "quer" }), false);
 });
 
@@ -59,7 +60,7 @@ test("Start und Richtung auf einer versetzten Bahn: Start ist der nächste Punkt
 test("Offene Linie: rückwärts, sonst unverändert", () => {
   const line = [P(0, 0), P(10, 0), P(20, 5)];
   assert.deepEqual(applyCutOpen(line, { cutDir: "reverse" }), [P(20, 5), P(10, 0), P(0, 0)]);
-  assert.equal(applyCutOpen(line, { cutDir: "forward" }), line);
+  assert.deepEqual(applyCutOpen(line, { cutDir: "forward" }), line);
 });
 
 test("Anteil und Punkt passen zueinander, auch um die Naht", () => {

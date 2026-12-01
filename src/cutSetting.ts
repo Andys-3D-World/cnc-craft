@@ -42,32 +42,7 @@ function openLoop(loop: Pt[]): Pt[] {
   return n > 1 && Math.hypot(loop[0].x - loop[n - 1].x, loop[0].y - loop[n - 1].y) < 1e-9 ? loop.slice(0, -1) : loop;
 }
 
-/** Geschlossene Kontur in die gewünschte Richtung drehen; sie fängt weiter am selben Punkt an */
-export function orientClosed<T extends Pt>(loop: T[], dir: "cw" | "ccw"): T[] {
-  if (loop.length < 3) return loop;
-  return (area(loop) > 0) === (dir === "ccw") ? loop : [loop[0], ...loop.slice(1).reverse()];
-}
 
-/** Geschlossene Kontur so drehen, dass sie am nächsten Punkt zu `target` beginnt. Liegt der auf einer Kante, kommt dort ein Punkt dazu */
-export function rotateLoopTo(input: Pt[], target: Pt): Pt[] {
-  const loop = openLoop(input);
-  const n = loop.length;
-  if (n < 2) return input;
-  let best = Infinity, edge = 0, u = 0;
-  for (let i = 0; i < n; i++) {
-    const a = loop[i], b = loop[(i + 1) % n];
-    const dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy;
-    const k = l2 > 0 ? Math.max(0, Math.min(1, ((target.x - a.x) * dx + (target.y - a.y) * dy) / l2)) : 0;
-    const d = Math.hypot(a.x + dx * k - target.x, a.y + dy * k - target.y);
-    if (d < best - 1e-12) { best = d; edge = i; u = k; }
-  }
-  const a = loop[edge], b = loop[(edge + 1) % n];
-  const len = Math.hypot(b.x - a.x, b.y - a.y);
-  if (u * len < 1e-6) return [...loop.slice(edge), ...loop.slice(0, edge)];
-  if ((1 - u) * len < 1e-6) { const k = (edge + 1) % n; return [...loop.slice(k), ...loop.slice(0, k)]; }
-  const p = { x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u };
-  return [p, ...loop.slice(edge + 1), ...loop.slice(0, edge + 1)];
-}
 
 /** Punkt bei einem Anteil 0..1 entlang der Kontur */
 export function pointAtFraction(pts: Pt[], closed: boolean, f: number): Pt {
@@ -108,25 +83,8 @@ export function cutStartMm(shape: any): Pt | null {
   return { x: q.x / MM_TO_PIXEL, y: q.y / MM_TO_PIXEL };
 }
 
-/** Geschlossene Bahn (mm): gesetzte Richtung und gesetzten Start anwenden; ohne Einstellung dieselbe Liste */
-export function applyCutClosed(loop: Pt[], shape: any): Pt[] {
-  if (!hasCutSetting(shape)) return loop;
-  const dir = cutDirOf(shape);
-  let out = loop;
-  if (dir === "cw" || dir === "ccw") out = orientClosed(out, dir);
-  const start = cutStartMm(shape);
-  if (start) out = rotateLoopTo(out, start);
-  return out;
-}
 
-/** Offene Bahn (mm): nur rückwärts oder nicht */
-export function applyCutOpen(pts: Pt[], shape: any): Pt[] {
-  return cutDirOf(shape) === "reverse" ? [...pts].reverse() : pts;
-}
 
-export function applyCut(pts: Pt[], closed: boolean, shape: any): Pt[] {
-  return closed ? applyCutClosed(pts, shape) : applyCutOpen(pts, shape);
-}
 
 /**
  * In welche Richtung läuft die Form wirklich?
@@ -163,6 +121,27 @@ export function overridesMillDir(shape: any): boolean {
   if ((dir !== "cw" && dir !== "ccw") || (md !== "climb" && md !== "conventional")) return false;
   const climb = isClimb(mode, dir === "ccw");
   return climb !== null && climb !== (md === "climb");
+}
+
+/** Für den Pfeil in der Ansicht (cutMark): geschlossene Kontur so drehen, dass sie am nächsten Punkt zu `target` beginnt. Liegt der auf einer Kante, kommt dort ein Punkt dazu */
+function rotateLoopTo(input: Pt[], target: Pt): Pt[] {
+  const loop = openLoop(input);
+  const n = loop.length;
+  if (n < 2) return input;
+  let best = Infinity, edge = 0, u = 0;
+  for (let i = 0; i < n; i++) {
+    const a = loop[i], b = loop[(i + 1) % n];
+    const dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy;
+    const k = l2 > 0 ? Math.max(0, Math.min(1, ((target.x - a.x) * dx + (target.y - a.y) * dy) / l2)) : 0;
+    const d = Math.hypot(a.x + dx * k - target.x, a.y + dy * k - target.y);
+    if (d < best - 1e-12) { best = d; edge = i; u = k; }
+  }
+  const a = loop[edge], b = loop[(edge + 1) % n];
+  const len = Math.hypot(b.x - a.x, b.y - a.y);
+  if (u * len < 1e-6) return [...loop.slice(edge), ...loop.slice(0, edge)];
+  if ((1 - u) * len < 1e-6) { const k = (edge + 1) % n; return [...loop.slice(k), ...loop.slice(0, k)]; }
+  const p = { x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u };
+  return [p, ...loop.slice(edge + 1), ...loop.slice(0, edge + 1)];
 }
 
 /** Marke für die Ansicht: wo der Pfeil steht und wohin er zeigt (Welt-Pixel); null = Form hat keine Kontur */

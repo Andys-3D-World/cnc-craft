@@ -5,9 +5,9 @@
  * Startpunkt (von Hand oder schärfste Ecke), Anfahrbahn, Haltestege, Überlauf, Ausfahrbahn. Hier steht, was an der Form
  * für die Planung zählt, und für den Test (tests/cutPlanRust.test.ts) das Merken von Auftrag und Plan.
  */
-import { MM_TO_PIXEL, shapeToPaths, type Pt } from "./shapeTransform";
-import { cutDirOf, cutStartOf } from "./cutSetting";
-import { outline } from "./tabs";
+import { MM_TO_PIXEL, shapeToPaths, type Pt } from "./shapeTransform.ts";
+import { cutDirOf, cutStartOf } from "./cutSetting.ts";
+import { outline } from "./tabs.ts";
 
 /** Was an der Form für die Planung zählt (gesetzte Richtung/Start, Haltestege) – für cutplan.rs */
 export function shapeCutData(shape: any) {
