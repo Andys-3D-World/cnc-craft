@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { MultiPolygon } from "polygon-clipping";
-import { parseSizes, fromBox, type DividerOptions } from "../src/divider.ts";
+import { fromBox, type DividerOptions } from "../src/divider.ts";
 import { innerSize, linePositions, resolveSizes } from "./camParts.ts"; // only in Rust (slotparts.rs)
 import { divider } from "./rustGen.ts";
 import type { BoxOptions } from "../src/box.ts";
@@ -121,11 +121,10 @@ test("Eigene Steghöhe: Schlitz bleibt die Hälfte, zu hohe gibt eine Warnung", 
 });
 
 test("Eigene Fachgrößen: Stern teilt den Rest, Tippfehler werden gemeldet, falsche Summe gestreckt", () => {
-  assert.deepEqual(parseSizes(""), []);
-  assert.deepEqual(parseSizes("40; 60,5 *"), [40, 60.5, null]);
-  assert.equal(parseSizes("40,60,80"), null);
-  assert.equal(parseSizes("abc"), null);
-  assert.equal(parseSizes("0; 10"), null);
+  // reading the sizes (Rust): empty = equal, "*" takes the rest, typing errors are reported (bad)
+  assert.deepEqual(resolveSizes("", 3, 200, 3), { sizes: [194 / 3, 194 / 3, 194 / 3], bad: false, given: null });
+  assert.deepEqual(resolveSizes("40; 60,5 *", 3, 200, 3).sizes, [40, 60.5, 194 - 100.5]);
+  for (const bad of ["40,60,80", "abc", "0; 10"]) assert.equal(resolveSizes(bad, 3, 200, 3).bad, true, bad);
   const s = resolveSizes("40; *; *", 3, 200, 3);
   near(s.sizes[1], (200 - 6 - 40) / 2);
   const st = resolveSizes("50; 50", 2, 200, 3);

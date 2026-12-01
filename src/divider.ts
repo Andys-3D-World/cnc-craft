@@ -71,22 +71,6 @@ export interface DividerResult {
   warnings: DividerMsg[]; // geht, aber bitte prüfen
 }
 
-/**
- * "40; 60; *" lesen: Trennzeichen ist ; oder Leerzeichen, Komma ist das Dezimalzeichen, * = teilt sich den Rest.
- * null bei Tippfehlern oder Werten ≤ 0, [] bei leerem Text.
- */
-export function parseSizes(s: string): (number | null)[] | null {
-  const parts = s.trim().split(/[;\s]+/).filter(Boolean);
-  const out: (number | null)[] = [];
-  for (const p of parts) {
-    if (p === "*") { out.push(null); continue; }
-    if (!/^\d*[.,]?\d+$/.test(p)) return null;
-    const v = parseFloat(p.replace(",", "."));
-    if (!(v > 0)) return null;
-    out.push(v);
-  }
-  return out;
-}
 
 
 

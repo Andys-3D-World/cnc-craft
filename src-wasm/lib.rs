@@ -351,6 +351,7 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
                 json!({ "n": n, "w": w, "d": d, "h": h })
             }
             "hingeHoleD" => json!(boxgen::hinge_hole_d(parse(a, "t")?, parse(a, "kerf")?)),
+            "coatingFromText" => json!(fusiontools::coating_from_text(&parse::<String>(a, "s")?)),
             "resolveSizes" => json!(slotparts::resolve_sizes(&parse::<String>(a, "text")?, parse(a, "count")?, parse(a, "space")?, parse(a, "t")?)),
             "linePositions" => json!(slotparts::line_positions(&parse::<Vec<f64>>(a, "sizes")?, parse(a, "t")?)),
             "innerSize" => {

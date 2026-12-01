@@ -3,7 +3,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { SLOT_SHAPES, type SlotOrnamentOptions } from "../src/slotOrnament.ts";
 import { slotOrnament } from "./rustGen.ts";
-import { inRegion, bounds } from "../src/nameConnect.ts";
+import { bounds } from "../src/nameConnect.ts";
+import { inRegion } from "./geomCheck.ts"; // the tests' own reference (the program: only Rust)
 
 const base: SlotOrnamentOptions = { shape: "snowflake", size: 90, points: 5, t: 3, clear: 0.1, hanger: "hole", holeD: 3, deco: "stars", border: true };
 

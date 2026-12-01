@@ -2,7 +2,8 @@
 // src/nameConnect.ts as WebAssembly) must give the pinned result – bounds, point in area, union (also of many nearly equal
 // parts in packets), growing an area (with and without its holes), score lines where parts overlap, lines clipped to an
 // area, outlines as lines, turning and scaling. Pinned in fixtures/nameconnect-cases.json.gz.
-// The TypeScript copy is gone (only bounds, point-in-area and scaling stay in the window); after a wanted change in
+// The TypeScript copy is gone (only bounds and scaling stay in the window; point-in-area is the tests' own reference in
+// geomCheck.ts); after a wanted change in
 // nameconnect.rs write the new cases by hand or from Rust and run  cd src-tauri && cargo test nameconnect
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -10,7 +11,8 @@ import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import { rust, near } from "./rustGen.ts";
 import type { MultiPolygon } from "polygon-clipping";
-import { bounds, inRegion, union, unionMany, grow, overlapScores, clipLines, outlineLines, rotateArea, scaleLines, type ScoreLine, type XY } from "../src/nameConnect.ts";
+import { bounds, union, unionMany, grow, overlapScores, clipLines, outlineLines, rotateArea, scaleLines, type ScoreLine, type XY } from "../src/nameConnect.ts";
+import { inRegion } from "./geomCheck.ts"; // the tests' own reference (the program: only Rust)
 
 const file = new URL("./fixtures/nameconnect-cases.json.gz", import.meta.url);
 const ring = (cx: number, cy: number, r: number, n = 32, rx = r): XY[] => { const p = Array.from({ length: n }, (_, i) => [cx + rx * Math.cos(2 * Math.PI * i / n), cy + r * Math.sin(2 * Math.PI * i / n)] as XY); return [...p, p[0]]; };

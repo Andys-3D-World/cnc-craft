@@ -23,19 +23,6 @@ export function bounds(m: MultiPolygon) {
   return { x0, y0, x1, y1 };
 }
 
-/** Punkt in Fläche (Gerade/Ungerade über alle Ringe) */
-export function inRegion(m: MultiPolygon, x: number, y: number): boolean {
-  let n = 0;
-  for (const poly of m) for (const r of poly) {
-    let inside = false;
-    for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
-      const [xi, yi] = r[i], [xj, yj] = r[j];
-      if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
-    }
-    if (inside) n++;
-  }
-  return n % 2 === 1;
-}
 
 /** Ein Baustein in Rust (nameconnect.rs, sofort als WebAssembly). Wirft, wenn Rust nicht antwortet oder ablehnt. */
 function nc<T>(fn: string, args: Record<string, unknown>): T {

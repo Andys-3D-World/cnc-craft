@@ -3,7 +3,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { PUZZLE_SHAPES, type PuzzleOptions } from "../src/puzzle.ts";
 import { puzzle } from "./rustGen.ts";
-import { inRegion, grow } from "../src/nameConnect.ts";
+import { grow } from "../src/nameConnect.ts";
+import { inRegion } from "./geomCheck.ts"; // the tests' own reference (the program: only Rust)
 
 type XY = [number, number];
 const base: PuzzleOptions = { w: 200, h: 150, cols: 8, rows: 6, shape: "rect", tab: 100, jitter: 60, seed: 7 };

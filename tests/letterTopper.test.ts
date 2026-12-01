@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import type { MultiPolygon } from "polygon-clipping";
 import { TOPPER_SHAPES, TOPPER_EDGES, TOPPER_MOUNTS, type TopperOptions } from "../src/letterTopper.ts";
 import { topper, topperFrame } from "./rustGen.ts";
-import { inRegion, bounds } from "../src/nameConnect.ts";
+import { bounds } from "../src/nameConnect.ts";
+import { inRegion } from "./geomCheck.ts"; // the tests' own reference (the program: only Rust)
 
 type XY = [number, number];
 /** Abstand zwischen Loch und Rand (wie hole_web in lettertopper.rs) */

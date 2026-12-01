@@ -12,11 +12,6 @@ export const COATING_LABEL: Record<Exclude<Coating, "none">, string> = {
   tin: "TiN", tialn: "TiAlN", altin: "AlTiN", alcrn: "AlCrN", crn: "CrN", zrn: "ZrN", dlc: "DLC"
 };
 
-/** Beschichtung aus einem Text erkennen (z. B. Name aus einer Fusion-Bibliothek), sonst undefined */
-export function coatingFromText(s: string): Coating | undefined {
-  const m = /\b(TiAlN|AlTiN|AlCrN|TiN|CrN|ZrN|DLC)\b/i.exec(s || "");
-  return m ? (m[1].toLowerCase() as Coating) : undefined;
-}
 
 /** Farbe des Fräsers je Beschichtung (0…1), für die Bilder in Simulation und Bibliothek – "none" = blankes Hartmetall */
 export const COATING_RGB: Record<Coating, [number, number, number]> = {

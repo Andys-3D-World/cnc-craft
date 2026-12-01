@@ -45,14 +45,3 @@ export function leadOptions(s: any): LeadOpts | null {
   };
 }
 
-/** Kleinster Abstand eines Punktes zu einem Linienzug */
-export function distToPath(p: P, path: P[], closed: boolean): number {
-  let best = Infinity;
-  const m = path.length;
-  for (let i = 0; i < (closed ? m : m - 1); i++) {
-    const a = path[i], b = path[(i + 1) % m], dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy;
-    const f = l2 > 1e-12 ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2)) : 0;
-    best = Math.min(best, Math.hypot(a.x + dx * f - p.x, a.y + dy * f - p.y));
-  }
-  return best;
-}

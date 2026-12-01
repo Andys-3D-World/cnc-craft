@@ -43,7 +43,6 @@ export interface JointOptions {
 export interface JointResult { a: MultiPolygon; b: MultiPolygon; segments: number; bones: number; warnings: string[] }
 
 const close = (pts: XY[]): XY[] => [...pts, [pts[0][0], pts[0][1]]];
-const ringArea = (r: XY[]) => { let a = 0; for (let i = 0, j = r.length - 1; i < r.length; j = i++) a += r[j][0] * r[i][1] - r[i][0] * r[j][1]; return a / 2; };
 
 /** Fläche um d versetzen (> 0 größer, < 0 kleiner) – Außenring und Löcher */
 export function offsetArea(m: MultiPolygon, d: number): MultiPolygon {
@@ -63,25 +62,5 @@ export function offsetArea(m: MultiPolygon, d: number): MultiPolygon {
   return parts.length ? polygonClipping.union(parts[0], ...parts.slice(1)) : [];
 }
 
-/**
- * Innenecken (Material-Seite > 180°) einer Kontur. `hole`: die Kontur ist ein Loch (Material liegt außen).
- * `minTurn`: nur Ecken mit mindestens diesem Knick (°) – flache Ecken eines Bogens zählen dann nicht.
- */
-export function concaveCorners(ring: XY[], hole = false, minTurn = 0): { p: XY; e1: XY; e2: XY }[] {
-  const pts = ring.slice(0, -1);
-  const ccw = (ringArea(ring) > 0 ? 1 : -1) * (hole ? -1 : 1);
-  const lim = Math.sin(minTurn * Math.PI / 180);
-  const out: { p: XY; e1: XY; e2: XY }[] = [];
-  for (let i = 0; i < pts.length; i++) {
-    const a = pts[(i - 1 + pts.length) % pts.length], p = pts[i], b = pts[(i + 1) % pts.length];
-    const n1 = Math.hypot(a[0] - p[0], a[1] - p[1]), n2 = Math.hypot(b[0] - p[0], b[1] - p[1]);
-    if (n1 < 1e-9 || n2 < 1e-9) continue;
-    const cr = ((p[0] - a[0]) * (b[1] - p[1]) - (p[1] - a[1]) * (b[0] - p[0])) / (n1 * n2);
-    const dot = ((p[0] - a[0]) * (b[0] - p[0]) + (p[1] - a[1]) * (b[1] - p[1])) / (n1 * n2);
-    const sharp = dot < 0 || Math.abs(cr) >= lim; // Knick über 90° oder mindestens minTurn
-    if (cr * ccw < -1e-9 && sharp) out.push({ p, e1: [(a[0] - p[0]) / n1, (a[1] - p[1]) / n1], e2: [(b[0] - p[0]) / n2, (b[1] - p[1]) / n2] });
-  }
-  return out;
-}
 
 

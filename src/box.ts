@@ -240,13 +240,5 @@ function hexSize(o: BoxOptions): { W: number; D: number; H: number } {
 
 // Kleine Maße für die Tests und den Dialog (die Platten selbst rechnet Rust, boxgen.rs)
 
-/**
- * Klappdeckel: Achse in der Mitte der Deckelplatte, Abstand a von der Kante zur Wand. Beim Schwenken läuft die Deckel-Ecke auf einem
- * Kreis mit Radius reach – die Luft zur Wand (gap) muss größer sein als reach - a, sonst klemmt der Deckel.
- */
-export function hingeAxis(t: number) {
-  const a = 2.5 * t, reach = Math.hypot(a, t / 2);
-  return { a, reach, gap: Math.max(0.3, reach - a + 0.15), earW: 0.8 * t };
-}
 
 

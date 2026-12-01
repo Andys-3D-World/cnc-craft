@@ -7,7 +7,8 @@ import { edgeGap, foldAngle, foldProfile, tentGap, holeGap, middleLayers, minWal
 import { candyHolder } from "./rustGen.ts";
 import { ORNAMENT_SHAPES } from "../src/ornament.ts";
 import { sanitizeSettings } from "../src/editor/genRun.ts";
-import { bounds, inRegion } from "../src/nameConnect.ts";
+import { bounds } from "../src/nameConnect.ts";
+import { inRegion } from "./geomCheck.ts"; // the tests' own reference (the program: only Rust)
 
 const opt = (p: Partial<CandySettings> = {}): CandySettings => candySettings({ ...CANDY_DEFAULTS, build: "layers", ...p });
 const flex = (p: Partial<CandySettings> = {}): CandySettings => opt({ build: "flex", ...p });

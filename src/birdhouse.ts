@@ -71,16 +71,5 @@ export interface BirdPanel { name: BirdPart; w: number; h: number; pts: Pt[]; ho
 /** Warum es nicht geht: "" = alles gut */
 export type BirdProblem = "" | "small" | "holeWide" | "holeLow";
 
-/** Abgeleitete Maße: Außenbreite W, Außentiefe D, Traufhöhe Hs, Firsthöhe Zr, Versatz der Klappe s */
-export function birdDims(o: BirdhouseOptions) {
-  const t = Math.max(0.5, o.t);
-  const a = (Math.max(15, Math.min(65, o.pitch)) * Math.PI) / 180;
-  const s = o.door && o.kind !== "ornament" ? Math.max(4, t) : 0; // Klappe sitzt so weit hinter der Vorderkante der Seitenwände
-  const W = o.w + 2 * t, D = o.d + 2 * t + s, Hs = o.h + t;
-  const Zr = Hs + (W / 2) * Math.tan(a);
-  const ov = Math.max(0, o.overhang);
-  const pinD = Math.max(1.5, Math.min(4, t * 0.6));     // Stifte der Klappe (Nagel/Draht)
-  return { t, a, s, W, D, Hs, Zr, ov, pinD };
-}
 
 

@@ -306,3 +306,5 @@ export const placer = (box: { x0: number; y0: number; x1: number; y1: number }, 
 /** Haut-Hinweise im fertigen Programm (onionskin.rs „gcode“; früher skinNotePatterns/skinFromGcode in src/onionSkin.ts) */
 export const skinNotePatterns = (notes: string[], cuts: string[]) => ({ notes, cuts });
 export const skinFromGcode = (lines: string[], p: { notes: string[]; cuts: string[] }) => skin1(["gcode", lines, p.notes, p.cuts]);
+/** Beschichtung aus einem Text (fusiontools.rs; früher coatingFromText in src/toolCoating.ts); keine = undefined */
+export const coatingFromText = (s: string): string | undefined => rustNow<string>("genhelp_parts", { op: "coatingFromText", s }) ?? undefined;

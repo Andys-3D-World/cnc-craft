@@ -1,10 +1,11 @@
 // Tests für den Vogelhaus-Generator – laufen mit `npm test`
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { birdDims, HOLE_SIZES, HANGERS, ENTRANCES, BASES, ROOF_EDGES, type BirdhouseOptions, type BirdPanel } from "../src/birdhouse.ts";
+import { HOLE_SIZES, HANGERS, ENTRANCES, BASES, ROOF_EDGES, type BirdhouseOptions, type BirdPanel } from "../src/birdhouse.ts";
 import type { Place } from "../src/box.ts";
 import { birdhousePanels, birdProblem, holeFloor, birdhouseSize } from "./rustGen.ts";
 import type { V3 } from "../src/box.ts";
+import { birdDims } from "./geomCheck.ts"; // the tests' own reference (the program: only Rust)
 /** Punkt (x, y) einer Platte in Tiefe s (0 … t) im Raum – zum Prüfen der Lage, die Rust (birdhouse.rs) liefert */
 const worldPt = (at: Place, x: number, y: number, s: number): V3 => [0, 1, 2].map(k => at.o[k] + at.u[k] * x + at.v[k] * y + at.n[k] * s) as V3;
 

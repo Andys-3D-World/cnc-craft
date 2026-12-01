@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import type { MultiPolygon } from "polygon-clipping";
 import { ornamentBody, lineBaselines, ORNAMENT_TOPPERS, fitText, holeMargin, decoSize, ORNAMENT_SHAPES, ORNAMENT_DECOS, type OrnamentOptions } from "../src/ornament.ts";
 import { ornament } from "./rustGen.ts";
-import { inRegion, bounds } from "../src/nameConnect.ts";
+import { bounds } from "../src/nameConnect.ts";
+import { inRegion } from "./geomCheck.ts"; // the tests' own reference (the program: only Rust)
 
 type XY = [number, number];
 const base: OrnamentOptions = { shape: "ball", size: 80, points: 5, hanger: "hole", holeD: 4, inner: "engrave", textSize: 100, border: false, deco: "none" };

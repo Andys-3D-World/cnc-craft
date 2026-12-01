@@ -7,10 +7,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { offsetArea, concaveCorners, type JointOptions, type XY } from "../src/joints.ts";
+import { offsetArea, type JointOptions, type XY } from "../src/joints.ts";
 import { addBones } from "./camParts.ts"; // only in Rust now; the fixture was recorded when TypeScript did it too
 import { joint, near } from "./rustGen.ts";
 import type { MultiPolygon } from "polygon-clipping";
+import { concaveCorners } from "./geomCheck.ts"; // the tests' own reference (the program: only Rust)
 
 const file = new URL("./fixtures/joint-cases.json.gz", import.meta.url);
 const base: JointOptions = { kind: "finger", width: 100, thickness: 12, count: 5, lengthA: 80, lengthB: 80, tool: 6, clearance: 0.1,

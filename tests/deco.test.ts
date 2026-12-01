@@ -6,9 +6,10 @@ import { nesting, ridgeHeight } from "../src/deco/ridge.ts";
 import { inradius, mouldLines, ridgeDepth } from "./camParts.ts"; // only in Rust (deco.rs)
 import { cutterZ, lanes, leftover, MOULD_KINDS, offsetOpen, profileZ, STANDING, type MouldOpts } from "../src/deco/moulding.ts";
 import { offsetPolygon, pointInPoly } from "../src/polyOffset.ts";
-import { distToPath } from "../src/millLead.ts";
+
 import { profile } from "../src/view3d/carveSim.ts";
 import { lintGcode } from "../src/gcodeLint.ts";
+import { distToPath } from "./geomCheck.ts"; // the tests' own reference (the program: only Rust)
 
 const near = (a: number, b: number, tol = 1e-6) => assert.ok(Math.abs(a - b) <= tol, `${a} ≠ ${b}`);
 const sq = (x: number, y: number, w: number, h: number) => [{ x, y }, { x: x + w, y }, { x: x + w, y: y + h }, { x, y: y + h }];

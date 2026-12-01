@@ -88,7 +88,7 @@ test(".tools (ZIP) entpacken", async () => {
 });
 
 test("Beschichtung aus dem Namen erkennen", async () => {
-  const { coatingFromText } = await import("../src/toolCoating.ts");
+  const { coatingFromText } = await import("./camParts.ts"); // only in Rust (fusiontools.rs)
   assert.equal(coatingFromText("VHM Zweischneider für Stahl, TiAlN-Beschichtung"), "tialn");
   assert.equal(coatingFromText("Stufenbohrer TiN-Beschichtung"), "tin");
   assert.equal(coatingFromText("Einschneider CrN-Prisma"), "crn");
