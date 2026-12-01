@@ -13,7 +13,7 @@
  * sich auch ohne Oberfläche testen. Zwilling in Rust: src-tauri/src/stlslice.rs (Einlesen, Verschweißen, Schnitt,
  * Höhensuche) – das Fenster lässt Rust beim Einfügen nachrechnen und vergleicht.
  */
-import { rustNow, rustNowRaw } from "./wasm/rustNow.ts";
+import { rustNow, rustNowBin, rustNowRaw } from "./wasm/rustNow.ts";
 
 export type StlView = "top" | "bottom" | "front" | "back" | "left" | "right";
 
@@ -61,59 +61,33 @@ export interface SliceResult {
 // 1. STL EINLESEN (parseStl mit Meldungen: stlLoader.ts)
 // =====================================================================
 
-/** STL lesen; Fehler als Kennung („small“ = Datei zu klein, „noTriangles“ = keine Dreiecke) – den Text macht stlLoader.ts */
+/** verschweißte Netze, die Rust gleich beim Lesen mitgeliefert hat */
+const welded = new WeakMap<StlMesh, WeldedMesh>();
+
+/** Antwort von stl_read / stl_weld in Felder zerlegen (Kopf, dann x, y, z als f64, [Dreiecke als f32], Eckennummern als u32) */
+function fromRust(r: { head: any; body: ArrayBuffer }, withPositions: boolean): { head: any; w: WeldedMesh; positions: Float32Array | null } {
+  const nv = r.head.vertices, nt = r.head.triangles;
+  let at = 0;
+  const f64 = () => { const a = new Float64Array(r.body, at, nv); at += nv * 8; return a; };
+  const x = f64(), y = f64(), z = f64();
+  const positions = withPositions ? new Float32Array(r.body, at, nt * 9) : null;
+  if (withPositions) at += nt * 36;
+  const tris = new Uint32Array(r.body, at, nt * 3);
+  return { head: r.head, positions, w: { x, y, z, tris, vertexCount: nv, triangleCount: nt } };
+}
+
+/**
+ * STL lesen – nur in Rust (stlslice.rs, stl_read als WebAssembly); die Ecken verschweißt Rust dabei gleich mit.
+ * Fehler als Kennung („small“ = Datei zu klein, „noTriangles“ = keine Dreiecke) – den Text macht stlLoader.ts
+ */
 export function readStl(buffer: ArrayBuffer): StlMesh | { error: "small" | "noTriangles" } {
-  if (buffer.byteLength < 15) return { error: "small" };
-
-  const dv = new DataView(buffer);
-  let isBinary = false;
-  if (buffer.byteLength >= 84) {
-    const count = dv.getUint32(80, true);
-    const expected = 84 + count * 50;
-    // Exakt passende Größe = sicher binär (auch wenn der Kopf mit "solid" beginnt!)
-    if (expected === buffer.byteLength) isBinary = true;
-    // Manche Programme hängen ein paar Bytes an
-    else if (count > 0 && expected < buffer.byteLength && !startsWithSolid(buffer)) isBinary = true;
-  }
-
-  const mesh = isBinary ? parseBinary(dv) : parseAscii(buffer);
-  if (mesh.triangleCount === 0) return { error: "noTriangles" };
+  const r = rustNowBin("stl_read", new Uint8Array(buffer));
+  if (!r) throw new Error("stl_read: Rust (WebAssembly) is not available");
+  if (r.head.error === "small" || r.head.error === "noTriangles") return { error: r.head.error };
+  const { head, w, positions } = fromRust(r, true);
+  const mesh: StlMesh = { positions: positions!, triangleCount: head.triangles, format: head.format, min: head.min, max: head.max };
+  welded.set(mesh, w);
   return mesh;
-}
-
-function startsWithSolid(buffer: ArrayBuffer): boolean {
-  const head = new Uint8Array(buffer, 0, Math.min(buffer.byteLength, 300));
-  const text = new TextDecoder("ascii").decode(head).trimStart().toLowerCase();
-  return text.startsWith("solid") && text.includes("facet");
-}
-
-function parseBinary(dv: DataView): StlMesh {
-  const declared = dv.getUint32(80, true);
-  const possible = Math.floor((dv.byteLength - 84) / 50);
-  const count = Math.min(declared, possible);
-  const positions = new Float32Array(count * 9);
-
-  let off = 84;
-  for (let i = 0; i < count; i++) {
-    // 12 Bytes Normale überspringen, dann 3 Eckpunkte à 3 Floats
-    for (let k = 0; k < 9; k++) {
-      positions[i * 9 + k] = dv.getFloat32(off + 12 + k * 4, true);
-    }
-    off += 50;
-  }
-  return finishMesh(positions, "binary");
-}
-
-function parseAscii(buffer: ArrayBuffer): StlMesh {
-  const text = new TextDecoder("utf-8").decode(buffer);
-  const re = /vertex\s+([-+0-9.eE]+)\s+([-+0-9.eE]+)\s+([-+0-9.eE]+)/g;
-  const values: number[] = [];
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(text)) !== null) {
-    values.push(parseFloat(m[1]), parseFloat(m[2]), parseFloat(m[3]));
-  }
-  const usable = values.length - (values.length % 9);
-  return finishMesh(new Float32Array(values.slice(0, usable)), "ascii");
 }
 
 /** Dreiecksliste (9 Werte je Dreieck) -> Modell mit Größe */
@@ -137,59 +111,16 @@ function finishMesh(positions: Float32Array, format: MeshFormat): StlMesh {
 // 2. GLEICHE ECKPUNKTE ZUSAMMENFASSEN ("Verschweißen")
 // =====================================================================
 
+/** Gleiche Eckpunkte zusammenfassen – nur in Rust (stlslice.rs); bei einer STL schon beim Lesen geschehen */
 export function weldMesh(mesh: StlMesh): WeldedMesh {
-  // Schnell: die Float32-Bits direkt als Schlüssel (Hash-Tabelle mit offener Adressierung)
-  // statt Text-Schlüssel "x,y,z" in einer Map – bei Millionen Dreiecken ~20× schneller
+  const had = welded.get(mesh);
+  if (had) return had;
   const p = mesh.positions;
-  const bits = new Uint32Array(p.buffer, p.byteOffset, mesh.triangleCount * 9);
-  const corners = mesh.triangleCount * 3;
-  const tris = new Uint32Array(corners);
-  let cap = 1 << 10;
-  while (cap < corners * 0.4) cap <<= 1;                // meist teilen sich ~6 Dreiecke eine Ecke (wächst sonst mit)
-  let mask = cap - 1;
-  let table = new Int32Array(cap).fill(-1);            // Tabelle -> Eckpunkt-Nummer
-  let vb = new Uint32Array(Math.max(16, corners >> 2) * 3); // Bits der Eckpunkte (x,y,z)
-  let n = 0;
-  // -0 und 0 sind derselbe Punkt
-  const norm = (b: number) => (b === 0x80000000 ? 0 : b);
-  // Bits gut durchmischen: glatte Maße (z. B. 10.5) haben unten lauter Nullen
-  const hash = (x: number, y: number, z: number) => {
-    let h = Math.imul(x ^ (x >>> 15), 0x9e3779b1) ^ Math.imul(y ^ (y >>> 15), 0x85ebca77) ^ Math.imul(z ^ (z >>> 15), 0xc2b2ae3d);
-    h ^= h >>> 16; h = Math.imul(h, 0x85ebca6b); h ^= h >>> 13; h = Math.imul(h, 0xc2b2ae35); h ^= h >>> 16;
-    return h >>> 0;
-  };
-  const grow = () => {
-    cap <<= 1; mask = cap - 1;
-    table = new Int32Array(cap).fill(-1);
-    for (let id = 0; id < n; id++) {
-      let h = hash(vb[id * 3], vb[id * 3 + 1], vb[id * 3 + 2]) & mask;
-      while (table[h] !== -1) h = (h + 1) & mask;
-      table[h] = id;
-    }
-  };
-
-  for (let i = 0; i < corners; i++) {
-    const x = norm(bits[i * 3]), y = norm(bits[i * 3 + 1]), z = norm(bits[i * 3 + 2]);
-    let h = hash(x, y, z) & mask;
-    let id = table[h];
-    while (id !== -1 && (vb[id * 3] !== x || vb[id * 3 + 1] !== y || vb[id * 3 + 2] !== z)) {
-      h = (h + 1) & mask;
-      id = table[h];
-    }
-    if (id === -1) {
-      id = n++;
-      if (n * 3 > vb.length) { const v2 = new Uint32Array(vb.length * 2); v2.set(vb); vb = v2; }
-      vb[id * 3] = x; vb[id * 3 + 1] = y; vb[id * 3 + 2] = z;
-      table[h] = id;
-      if (n * 2 > cap) grow();
-    }
-    tris[i] = id;
-  }
-
-  const f = new Float32Array(vb.buffer, 0, n * 3);
-  const xs = new Float64Array(n), ys = new Float64Array(n), zs = new Float64Array(n);
-  for (let id = 0; id < n; id++) { xs[id] = f[id * 3]; ys[id] = f[id * 3 + 1]; zs[id] = f[id * 3 + 2]; }
-  return { x: xs, y: ys, z: zs, tris, vertexCount: n, triangleCount: mesh.triangleCount };
+  const r = rustNowBin("stl_weld", new Uint8Array(p.buffer, p.byteOffset, mesh.triangleCount * 36));
+  if (!r || r.head.error) throw new Error("stl_weld: Rust (WebAssembly) is not available");
+  const w = fromRust(r, false).w;
+  welded.set(mesh, w);
+  return w;
 }
 
 // =====================================================================

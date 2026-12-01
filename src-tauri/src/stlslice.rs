@@ -105,21 +105,21 @@ pub fn run(head: &Head, data: &[u8]) -> Result<Output, String> {
 // 1. STL EINLESEN
 // =====================================================================
 
+/// Binäre STL? Genau passende Größe = sicher binär (auch mit „solid“ im Kopf); ein paar Bytes mehr ohne „solid … facet“ auch
+pub fn is_binary(b: &[u8]) -> bool {
+    if b.len() < 84 {
+        return false;
+    }
+    let count = u32::from_le_bytes([b[80], b[81], b[82], b[83]]) as u64;
+    let expected = 84 + count * 50;
+    expected == b.len() as u64 || (count > 0 && expected < b.len() as u64 && !starts_with_solid(b))
+}
+
 pub fn read_stl(b: &[u8]) -> Result<Mesh, String> {
     if b.len() < 15 {
         return Err("small".into());
     }
-    let mut binary = false;
-    if b.len() >= 84 {
-        let count = u32::from_le_bytes([b[80], b[81], b[82], b[83]]) as u64;
-        let expected = 84 + count * 50;
-        if expected == b.len() as u64 {
-            binary = true;
-        } else if count > 0 && expected < b.len() as u64 && !starts_with_solid(b) {
-            binary = true;
-        }
-    }
-    let mesh = if binary { parse_binary(b) } else { parse_ascii(b) };
+    let mesh = if is_binary(b) { parse_binary(b) } else { parse_ascii(b) };
     if mesh.positions.len() < 9 {
         return Err("noTriangles".into());
     }

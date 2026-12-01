@@ -776,6 +776,48 @@ fn rotary_wrap(data: &[u8]) -> Result<Vec<u8>, String> {
 fn dispatch_bin(cmd: &str, data: &[u8]) -> Result<Vec<u8>, String> {
     match cmd {
         "rotary_wrap" => rotary_wrap(data),
+        // STL lesen und Ecken verschweißen (stlslice.rs): "stl_read" = die Datei, "stl_weld" = Dreiecke als f32 (3MF, OBJ, STEP).
+        // Antwort: Kopf { format, triangles, vertices, min, max } (oder { error }), dann x, y, z als f64, die Dreiecke als
+        // f32 (nur bei stl_read) und die Eckennummern als u32
+        "stl_read" | "stl_weld" => {
+            let mesh = if cmd == "stl_read" {
+                match stlslice::read_stl(data) {
+                    Ok(m) => m,
+                    Err(e) => {
+                        let head = json!({ "error": e }).to_string();
+                        let mut out = (head.len() as u32).to_le_bytes().to_vec();
+                        out.extend(head.as_bytes());
+                        return Ok(out);
+                    }
+                }
+            } else {
+                if data.len() % 36 != 0 {
+                    return Err("stl_weld: data".into());
+                }
+                let positions: Vec<f32> = data.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
+                stlslice::Mesh { positions, min: [0.0; 3], max: [0.0; 3] }
+            };
+            let w = stlslice::weld_mesh(&mesh);
+            let head = json!({
+                "format": if cmd == "stl_read" { if stlslice::is_binary(data) { "binary" } else { "ascii" } } else { "positions" },
+                "triangles": mesh.positions.len() / 9, "vertices": w.x.len(), "min": mesh.min, "max": mesh.max,
+            })
+            .to_string();
+            let mut out = (head.len() as u32).to_le_bytes().to_vec();
+            out.extend(head.as_bytes());
+            for v in w.x.iter().chain(&w.y).chain(&w.z) {
+                out.extend(v.to_le_bytes());
+            }
+            if cmd == "stl_read" {
+                for v in &mesh.positions {
+                    out.extend(v.to_le_bytes());
+                }
+            }
+            for t in &w.tris {
+                out.extend(t.to_le_bytes());
+            }
+            Ok(out)
+        }
         // Drehachse + 3D-Modell wie rotary3d_run in der App: Kopf (JSON) + f32 hinein, Antwort Kopf + f32 (rotary3d.rs run_raw)
         "rotary3d_run" => {
             let (head, d) = rotary3d::split_body(data)?;
