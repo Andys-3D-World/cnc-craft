@@ -129,3 +129,9 @@ export const addBones = (m: Ring[][], r: number, kind: string): { area: Ring[][]
   if ("err" in a) throw new Error(a.err);
   return a;
 };
+
+/** Deko (deco.rs; früher inradius/ridgeDepth in src/deco/ridge.ts und mouldLines in src/deco/moulding.ts) */
+export const inradius = (loops: Pt[][]): number => gen("inradius", { loops });
+export const ridgeDepth = (inr: number, o: object): { depth: number; flat: number; coneLimit: boolean } & Record<string, unknown> => gen("ridgeDepth", { inr, o });
+/** Profilleiste: job wie mould_check in der App – mit dem Fräser (tool) statt einer Schneiden-Funktion */
+export const mouldLines = (job: object): { lines: string[]; cut: number; air: number; lost: number } => call("mould_check", { job: JSON.parse(JSON.stringify(job)) });

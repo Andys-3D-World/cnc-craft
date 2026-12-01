@@ -2,9 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { regionOf, TEXTURE_KINDS } from "../src/deco/texture.ts";
 import { makeTexture } from "./rustGen.ts";
-import { inradius, nesting, ridgeDepth, ridgeHeight } from "../src/deco/ridge.ts";
-import { cutterZ, laneAt, lanes, leftover, MOULD_KINDS, mouldLines, offsetOpen, profileZ, STANDING, type MouldOpts } from "../src/deco/moulding.ts";
-import { pointInPoly } from "../src/polyOffset.ts";
+import { nesting, ridgeHeight } from "../src/deco/ridge.ts";
+import { inradius, mouldLines, ridgeDepth } from "./camParts.ts"; // only in Rust (deco.rs)
+import { cutterZ, lanes, leftover, MOULD_KINDS, offsetOpen, profileZ, STANDING, type MouldOpts } from "../src/deco/moulding.ts";
+import { offsetPolygon, pointInPoly } from "../src/polyOffset.ts";
 import { distToPath } from "../src/millLead.ts";
 import { profile } from "../src/view3d/carveSim.ts";
 import { lintGcode } from "../src/gcodeLint.ts";
@@ -56,7 +57,12 @@ test("ridge: nesting, half stroke width and depth, worked by hand", () => {
 });
 
 // ---------- Profilleiste ----------
-const tool = (type: string, d: number, extra = {}) => profile({ type, diameter: d, shankDia: d, fluteLen: 20, length: 40, flutes: 2, helix: "up", angle: 0, tipDia: 0, cornerR: 0, ...extra } as any);
+/** Bahn im Abstand u neben der Kontur (zur Seite side): offen über offsetOpen, geschlossen über offsetPolygon (beide Rust) */
+const laneAt = (pts: { x: number; y: number }[], closed: boolean, side: 1 | -1, u: number) => closed
+  ? offsetPolygon(pts, side * u).map(p => ({ pts: p, closed: true }))
+  : offsetOpen(pts, side * u).map(p => ({ pts: p, closed: false }));
+const toolSpec = (type: string, d: number, extra = {}) => ({ type, diameter: d, shankDia: d, fluteLen: 20, length: 40, flutes: 2, helix: "up", angle: 0, tipDia: 0, cornerR: 0, ...extra });
+const tool = (type: string, d: number, extra = {}) => profile(toolSpec(type, d, extra) as any);
 const opts = (kind: any, type = "ball", d = 3): MouldOpts => ({ kind, width: 12, height: 8, R: d / 2, shape: tool(type, d), roughOver: 1, finishOver: 0.3, stepDown: 2, allowance: 0.3 });
 
 test("moulding: sections start at 0, end at the depth and never leave the range", () => {
@@ -94,7 +100,7 @@ test("moulding: lanes keep their distance, corners and closed shapes", () => {
 test("moulding: G-code passes the check, reaches the depth and never moves sideways at rapid in the material", () => {
   for (const closed of [true, false]) {
     const o = opts("ogee");
-    const r = mouldLines({ paths: [{ pts: closed ? sq(50, 50, 60, 40) : [{ x: 20, y: 20 }, { x: 80, y: 20 }], closed }], side: 1, opts: o, feed: 1000, plunge: 300, safeZ: 5 });
+    const r = mouldLines({ paths: [{ pts: closed ? sq(50, 50, 60, 40) : [{ x: 20, y: 20 }, { x: 80, y: 20 }], closed }], side: 1, opts: o, tool: toolSpec("ball", 3), feed: 1000, plunge: 300, safeZ: 5 });
     const zs = r.lines.map(l => /Z(-?[\d.]+)/.exec(l)).filter(Boolean).map(m => +m![1]);
     near(Math.min(...zs), Math.min(...lanes(o).map(l => l.z)), 0.001);
     const g = ["G21", "G90", "G17", "G0 Z5.00", "M3 S12000", "G4 P3", ...r.lines, "M5", "G0 X0 Y0", "M30"].join("\n");

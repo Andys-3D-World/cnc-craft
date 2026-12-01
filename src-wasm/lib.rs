@@ -310,6 +310,8 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
                 Ok((at, r, open)) => json!({ "holeAt": at, "holeR": r, "open": open }),
                 Err(e) => json!({ "err": e }),
             },
+            "inradius" => json!(deco::inradius(&parse::<Vec<Vec<deco::Pt>>>(a, "loops")?)),
+            "ridgeDepth" => deco::ridge_depth(parse(a, "inr")?, &parse(a, "o")?),
             "addBones" => match joints::add_bones(parse(a, "m")?, parse(a, "r")?, &parse::<String>(a, "kind")?) {
                 Ok((area, n)) => json!({ "area": area, "n": n }),
                 Err(e) => json!({ "err": e }),

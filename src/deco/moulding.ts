@@ -6,7 +6,7 @@
  * eingerechnet). Erst schruppen in Ebenen mit Aufmaß, dann schlichten. Genau an geraden Stücken; in engen Innenbögen
  * (Bogenradius kleiner als Profil plus Fräser) fallen Bahnen weg.
  */
-import { offsetPolygon, type P } from "../polyOffset.ts";
+import type { P } from "../polyOffset.ts";
 
 export type MouldKind = "chamfer" | "cove" | "round" | "ogee" | "steps" | "double" | "groove" | "bead";
 export const MOULD_KINDS: MouldKind[] = ["chamfer", "cove", "round", "ogee", "steps", "double", "groove", "bead"];
@@ -124,56 +124,6 @@ function thin(p: P[]): P[] {
   return out;
 }
 
-/** Bahnen einer Kontur im Abstand u. side: +1 außen/links, −1 innen/rechts */
-export function laneAt(pts: P[], closed: boolean, side: 1 | -1, u: number): { pts: P[]; closed: boolean }[] {
-  if (!closed) return offsetOpen(pts, side * u).map(p => ({ pts: p, closed: false }));
-  return offsetPolygon(pts, side * u).map(p => ({ pts: p, closed: true }));
-}
-
-export interface MouldJob { paths: { pts: P[]; closed: boolean }[]; side: 1 | -1; opts: MouldOpts; feed: number; plunge: number; safeZ: number }
-/** G-Code-Zeilen (ohne Kopf); lost = Bahnen, die in engen Stellen wegfallen */
-export function mouldLines(j: MouldJob): { lines: string[]; cut: number; air: number; lost: number } {
-  const f = (v: number) => v.toFixed(3), lines: string[] = [];
-  let cut = 0, air = 0, lost = 0, lx = 0, ly = 0;
-  const all = lanes(j.opts), tan = Math.tan(3 * Math.PI / 180);
-  const cache = new Map<string, { pts: P[]; closed: boolean }[]>();
-  for (const [pi, path] of j.paths.entries()) for (const ln of all) {
-    const key = `${pi}|${ln.u.toFixed(4)}`;
-    let loops = cache.get(key);
-    if (!loops) { loops = laneAt(path.pts, path.closed, j.side, ln.u); cache.set(key, loops); }
-    if (!loops.length) lost++;
-    for (const lp of loops) {
-      const s = lp.pts[0], seq = lp.closed ? [...lp.pts, s] : lp.pts;
-      lines.push(`G0 X${f(s.x)} Y${f(s.y)}`);
-      air += Math.hypot(s.x - lx, s.y - ly);
-      const top = Math.min(0, ln.finish ? Math.min(0, ln.z + j.opts.allowance) : ln.from), drop = top - ln.z;
-      let done = 0;
-      const total = seq.reduce((a, q, i) => a + (i ? Math.hypot(q.x - seq[i - 1].x, q.y - seq[i - 1].y) : 0), 0), ramp = drop / tan;
-      lines.push(`G1 Z${f(top)} F${j.plunge}`);
-      if (lp.closed && drop > 0.05 && total > 1) {
-        // geschlossen: schräg entlang der Bahn eintauchen (höchstens eine Runde), danach eine volle Runde
-        const L = Math.min(ramp, total);
-        for (let i = 1; i < seq.length; i++) {
-          const a = seq[i - 1], b = seq[i], d = Math.hypot(b.x - a.x, b.y - a.y), feed = i === 1 ? ` F${j.feed}` : "";
-          if (done < L - 1e-9 && done + d > L + 1e-9) {
-            const t = (L - done) / d;
-            lines.push(`G1 X${f(a.x + (b.x - a.x) * t)} Y${f(a.y + (b.y - a.y) * t)} Z${f(ln.z)}${feed}`, `G1 X${f(b.x)} Y${f(b.y)}`);
-          } else if (done < L - 1e-9) lines.push(`G1 X${f(b.x)} Y${f(b.y)} Z${f(top - drop * Math.min(1, (done + d) / L))}${feed}`);
-          else lines.push(`G1 X${f(b.x)} Y${f(b.y)}`);
-          done += d;
-        }
-        cut += total;
-      } else lines.push(`G1 Z${f(ln.z)} F${j.plunge}`);
-      seq.slice(1).forEach((q, i) => lines.push(`G1 X${f(q.x)} Y${f(q.y)}${i === 0 ? ` F${j.feed}` : ""}`));
-      cut += total;
-      const e = seq[seq.length - 1];
-      lx = e.x; ly = e.y;
-      lines.push(`G0 Z${f(j.safeZ)}`);
-    }
-    if (lines.length > 600_000) return { lines, cut, air, lost };
-  }
-  return { lines, cut, air, lost };
-}
 
 /** Die Oberfläche, die nach dem Schlichten übrig bleibt (für die Vorschau): Höhe bei u */
 export function leftover(o: MouldOpts): (u: number) => number {

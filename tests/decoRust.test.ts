@@ -11,9 +11,9 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { TEXTURE_KINDS, type Pt, type TextureOpts } from "../src/deco/texture.ts";
 import { makeTexture, near } from "./rustGen.ts";
-import { nesting, inradius, ridgeDepth, ridgeHeight, type RidgeOpts } from "../src/deco/ridge.ts";
-import { mouldLines, profileZ, MOULD_KINDS, type MouldKind } from "../src/deco/moulding.ts";
-import { profile } from "../src/view3d/carveSim.ts";
+import { nesting, ridgeHeight, type RidgeOpts } from "../src/deco/ridge.ts";
+import { profileZ, MOULD_KINDS, type MouldKind } from "../src/deco/moulding.ts";
+import { inradius, mouldLines, ridgeDepth } from "./camParts.ts"; // only in Rust now; the fixture was recorded when TypeScript did them too
 
 const file = new URL("./fixtures/deco-cases.json.gz", import.meta.url);
 const rect = (x0: number, y0: number, x1: number, y1: number): Pt[] => [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }];
@@ -71,7 +71,7 @@ test("decoration milling: pinned result for Rust (deco-cases.json.gz)", () => {
   const addM = (name: string, paths: { pts: Pt[]; closed: boolean }[], kind: MouldKind, tool: keyof typeof tools, more: Record<string, number> = {}, side: 1 | -1 = 1) => {
     const tl = tools[tool];
     const opts = { kind, width: 12, height: 6, R: tl.diameter / 2, roughOver: 2, finishOver: 0.6, stepDown: 2, allowance: 0.3, ...more };
-    const r = mouldLines({ paths, side, opts: { ...opts, shape: profile(tl as never) }, feed: 900, plunge: 300, safeZ: 5 });
+    const r = mouldLines({ paths, side, opts, tool: tl, feed: 900, plunge: 300, safeZ: 5 });
     moulds.push({ name, job: { paths, side, opts, tool: tl, feed: 900, plunge: 300, safeZ: 5 }, want: JSON.parse(JSON.stringify(r)) });
   };
   const square = [{ pts: rect(0, 0, 80, 50), closed: true }];
