@@ -350,6 +350,12 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
                 let (n, w, d, h) = boxgen::cabinet_drawer(&parse(a, "o")?);
                 json!({ "n": n, "w": w, "d": d, "h": h })
             }
+            "decoNesting" => json!(deco::nesting(&parse::<Vec<Vec<deco::Pt>>>(a, "loops")?)),
+            "profileZ" => json!(deco::profile_z(&parse::<String>(a, "kind")?, parse(a, "u")?, parse(a, "w")?, parse(a, "h")?)),
+            "ridgeHeight" => json!(deco::ridge_height(parse(a, "d")?, parse(a, "depth")?, parse(a, "angle")?, parse(a, "tipDia")?)),
+            "mouldLanes" => deco::mould_lanes(&parse(a, "look")?),
+            "cutterZ" => json!(deco::mould_cutter_z(parse(a, "u")?, &parse(a, "look")?)),
+            "decoOffsetOpen" => json!(deco::offset_open(&parse::<Vec<deco::Pt>>(a, "pts")?, parse(a, "d")?)),
             "hingeHoleD" => json!(boxgen::hinge_hole_d(parse(a, "t")?, parse(a, "kerf")?)),
             "coatingFromText" => json!(fusiontools::coating_from_text(&parse::<String>(a, "s")?)),
             "resolveSizes" => json!(slotparts::resolve_sizes(&parse::<String>(a, "text")?, parse(a, "count")?, parse(a, "space")?, parse(a, "t")?)),
@@ -511,6 +517,11 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
         }
         // Profilleiste und erhabene Schrift mit Grat wie mould_check / ridge_check in der App (deco.rs)
         "mould_check" => deco::mould_lines(&parse(a, "job")?),
+        "deco_preview" => match a.get("kind").and_then(|v| v.as_str()).unwrap_or("") {
+            "mould" => deco::mould_preview(&parse(a, "look")?, parse(a, "u0")?, parse(a, "u1")?, parse(a, "n")?),
+            "ridge" => json!(deco::ridge_curve(parse(a, "inr")?, parse(a, "span")?, parse(a, "depth")?, parse(a, "angle")?, parse(a, "tipDia")?, parse(a, "n")?)),
+            _ => Value::Null,
+        },
         "ridge_check" => {
             let loops: Vec<Vec<deco::Pt>> = parse(a, "loops")?;
             deco::ridge_plan(&loops, &parse(a, "o")?)

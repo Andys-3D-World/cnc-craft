@@ -533,8 +533,7 @@ pub fn ridge_depth(inr: f64, o: &RidgeOpts) -> Value {
     json!({ "depth": depth, "full": full, "flat": 2.0 * mx(0.0, inr - tip - depth * tan), "coneLimit": cone < mn(full, o.max_depth) - 1e-6 })
 }
 
-/// Höhe der Fläche im Abstand d vom Rand (0 = Oberseite) – zeichnet das Fenster; hier im Test geprüft
-#[cfg_attr(not(test), allow(dead_code))]
+/// Höhe der Fläche im Abstand d vom Rand (0 = Oberseite) – für die Vorschau (ridge_curve) und die Tests
 pub fn ridge_height(d: f64, depth: f64, angle: f64, tip_dia: f64) -> f64 {
     let tan = ridge_tan(angle);
     mn(0.0, -depth + mx(0.0, d - mx(0.0, tip_dia) / 2.0) / tan)
@@ -710,6 +709,67 @@ fn lanes(o: &MouldOpts, shape: &dyn Fn(f64) -> f64) -> Vec<Lane> {
         }
     }
     out
+}
+
+/// Profil und Fräser, wie das Fenster sie für die Vorschau und die Tests schickt
+#[derive(Deserialize, Clone, Debug)]
+pub struct MouldLook {
+    pub opts: MouldOpts,
+    pub tool: Option<Tool>,
+}
+
+/// Die Bahnen quer (u, z, von, Schlichten) – für die Tests
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+pub fn mould_lanes(j: &MouldLook) -> Value {
+    let prof = cutter_profile(j.tool.as_ref());
+    let shape = |r: f64| prof.at(r);
+    json!(lanes(&j.opts, &shape).iter().map(|l| json!({ "u": l.u, "z": l.z, "from": l.from, "finish": l.finish })).collect::<Vec<_>>())
+}
+
+/// Tiefste erlaubte Spitze bei u – für die Tests
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+pub fn mould_cutter_z(u: f64, j: &MouldLook) -> f64 {
+    let prof = cutter_profile(j.tool.as_ref());
+    cutter_z(u, &j.opts, &|r: f64| prof.at(r))
+}
+
+/// Vorschau im Dialog: an n+1 Stellen von u0 bis u1 die Oberfläche nach dem Schlichten (left) und das gewünschte Profil,
+/// soweit der Fräser hinkommt (want = kleiner von beiden)
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+pub fn mould_preview(j: &MouldLook, u0: f64, u1: f64, n: usize) -> Value {
+    let prof = cutter_profile(j.tool.as_ref());
+    let shape = |r: f64| prof.at(r);
+    let o = &j.opts;
+    let fin: Vec<Lane> = lanes(o, &shape).into_iter().filter(|l| l.finish).collect();
+    let left = |u: f64| {
+        let mut z = 0.0;
+        for l in &fin {
+            let r = (u - l.u).abs();
+            if r <= o.r {
+                let h = shape(r);
+                if h.is_finite() {
+                    z = mn(z, l.z + h);
+                }
+            }
+        }
+        z
+    };
+    let us: Vec<f64> = (0..=n).map(|i| u0 + (u1 - u0) * i as f64 / n as f64).collect();
+    let l: Vec<f64> = us.iter().map(|&u| left(u)).collect();
+    let w: Vec<f64> = us.iter().zip(&l).map(|(&u, &z)| mn(z, profile_z(&o.kind, u, o.width, o.height))).collect();
+    json!({ "left": l, "want": w })
+}
+
+/// Vorschau im Dialog: Schnitt durch die dickste Stelle eines Buchstabens mit Grat, an n+1 Stellen von −span bis span
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+pub fn ridge_curve(inr: f64, span: f64, depth: f64, angle: f64, tip_dia: f64, n: usize) -> Vec<f64> {
+    (0..=n)
+        .map(|i| {
+            let x = -span + 2.0 * span * i as f64 / n as f64;
+            let dd = inr - x.abs();
+            if dd <= 0.0 { -depth } else { ridge_height(dd, depth, angle, tip_dia) }
+        })
+        .collect()
 }
 
 /// Schnitt der Geraden a–b und c–d, wenn er gleich bei ihren Enden liegt

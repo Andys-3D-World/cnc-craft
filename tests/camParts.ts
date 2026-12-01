@@ -308,3 +308,13 @@ export const skinNotePatterns = (notes: string[], cuts: string[]) => ({ notes, c
 export const skinFromGcode = (lines: string[], p: { notes: string[]; cuts: string[] }) => skin1(["gcode", lines, p.notes, p.cuts]);
 /** Beschichtung aus einem Text (fusiontools.rs; früher coatingFromText in src/toolCoating.ts); keine = undefined */
 export const coatingFromText = (s: string): string | undefined => rustNow<string>("genhelp_parts", { op: "coatingFromText", s }) ?? undefined;
+/** Profilleiste und Grat (deco.rs; früher profileZ, cutterZ, lanes, leftover, offsetOpen, ridgeHeight, nesting in src/deco/) –
+ *  o = Einstellungen wie MouldOpts, dazu toolSpec (der Fräser für Rust; die Form-Funktion shape bleibt hier) */
+const look = (o: any) => { const { shape: _s, toolSpec, ...opts } = o; return { opts, tool: toolSpec }; };
+export const profileZ = (kind: string, u: number, w: number, h: number): number => gen("profileZ", { kind, u, w, h });
+export const ridgeHeight = (d: number, depth: number, o: { angle: number; tipDia: number }): number => gen("ridgeHeight", { d, depth, angle: o.angle, tipDia: o.tipDia });
+export const lanes = (o: any): { u: number; z: number; from: number; finish: boolean }[] => gen("mouldLanes", { look: look(o) });
+export const cutterZ = (u: number, o: any): number => gen("cutterZ", { u, look: look(o) });
+export const leftover = (o: any) => (u: number): number => call<{ left: number[] }>("deco_preview", { kind: "mould", look: JSON.parse(JSON.stringify(look(o))), u0: u, u1: u, n: 1 }).left[0];
+export const offsetOpen = (pts: { x: number; y: number }[], d: number): { x: number; y: number }[][] => gen("decoOffsetOpen", { pts, d });
+export const decoNesting = (loops: { x: number; y: number }[][]): number[] => gen("decoNesting", { loops });

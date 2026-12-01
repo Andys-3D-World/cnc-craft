@@ -11,9 +11,9 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { TEXTURE_KINDS, type Pt, type TextureOpts } from "../src/deco/texture.ts";
 import { makeTexture, near } from "./rustGen.ts";
-import { nesting, ridgeHeight, type RidgeOpts } from "../src/deco/ridge.ts";
-import { profileZ, MOULD_KINDS, type MouldKind } from "../src/deco/moulding.ts";
-import { inradius, mouldLines, ridgeDepth } from "./camParts.ts"; // only in Rust now; the fixture was recorded when TypeScript did them too
+import { type RidgeOpts } from "../src/deco/ridge.ts";
+import { MOULD_KINDS, type MouldKind } from "../src/deco/moulding.ts";
+import { decoNesting as nesting, inradius, mouldLines, profileZ, ridgeDepth, ridgeHeight } from "./camParts.ts"; // only in Rust now; the fixture was recorded when TypeScript did them too
 
 const file = new URL("./fixtures/deco-cases.json.gz", import.meta.url);
 const rect = (x0: number, y0: number, x1: number, y1: number): Pt[] => [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }];

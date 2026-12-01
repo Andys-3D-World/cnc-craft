@@ -19,8 +19,8 @@ import { cutWidth } from "../pcb/field";
 import { TEXTURE_KINDS, TextureKind, Texture } from "../deco/texture";
 import { dialogCalc, rustOnly } from "../dialogCalc";
 import { rustOnly as rustNowOnly } from "../wasm/rustNow";
-import { ridgeHeight } from "../deco/ridge";
-import { leftover, MOULD_KINDS, MouldKind, MouldOpts, profileZ } from "../deco/moulding";
+import { MOULD_KINDS, MouldKind, MouldOpts } from "../deco/moulding";
+import { rustNow } from "../wasm/rustNow";
 
 const SAFE_Z = 5.0;
 const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
@@ -214,7 +214,9 @@ export function openRidge(log: (s: string) => void, redraw: () => void) {
     ctx.beginPath(); for (const l of loops) path(ctx, f, l, true); ctx.fillStyle = "#c9a36a"; ctx.fill("evenodd"); ctx.lineWidth = 2; ctx.strokeStyle = "#ffd23c"; ctx.stroke();
     const span = inr + Math.max(2, inr * 0.6), k = Math.min((cv.width - 80) / (2 * span), cv.height * 0.3 / Math.max(1, p.depth * 1.3)), x0 = cv.width / 2, yTop = cv.height * 0.68, Z = (z: number) => yTop - z * k;
     ctx.beginPath(); ctx.moveTo(x0 - span * k, Z(-p.depth));
-    for (let i = 0; i <= 200; i++) { const x = -span + 2 * span * i / 200, dd = inr - Math.abs(x); ctx.lineTo(x0 + x * k, Z(dd <= 0 ? -p.depth : ridgeHeight(dd, p.depth, v))); }
+    // die Höhen rechnet nur Rust (deco.rs, ridge_curve); ohne Antwort bleibt der Schnitt flach auf der Tiefe
+    const zs = rustNow<number[]>("deco_preview", { kind: "ridge", inr, span, depth: p.depth, angle: v.angle, tipDia: v.tipDia, n: 200 });
+    for (let i = 0; i <= 200; i++) { const x = -span + 2 * span * i / 200, z = zs?.[i]; ctx.lineTo(x0 + x * k, Z(Number.isFinite(z) ? z! : -p.depth)); }
     ctx.lineTo(x0 + span * k, cv.height - 10); ctx.lineTo(x0 - span * k, cv.height - 10); ctx.closePath(); ctx.fillStyle = "#8a6238"; ctx.fill();
     const warn: string[] = [];
     if (p.flat > 0.05) warn.push(t(p.coneLimit ? "deco.warnCone" : "deco.warnFlat", { f: p.flat.toFixed(2), d: p.full.toFixed(2) }));
@@ -316,10 +318,17 @@ export function openMoulding(log: (s: string) => void) {
   const refresh = () => {
     const op = opts(), cv = d.$<HTMLCanvasElement>("deco-cv"), ctx = cv.getContext("2d")!;
     ctx.clearRect(0, 0, cv.width, cv.height);
-    const u0 = -op.R - 4, u1 = o.width + op.R + 6, k = Math.min((cv.width - 60) / (u1 - u0), (cv.height - 120) / (o.height + 6)), X = (u: number) => 30 + (u - u0) * k, Z = (z: number) => 60 - z * k, left = leftover(op);
-    const area = (f: (u: number) => number, color: string) => { ctx.beginPath(); ctx.moveTo(X(u0), Z(f(u0))); for (let i = 0; i <= 500; i++) { const u = u0 + (u1 - u0) * i / 500; ctx.lineTo(X(u), Z(f(u))); } ctx.lineTo(X(u1), Z(-o.height - 5)); ctx.lineTo(X(u0), Z(-o.height - 5)); ctx.closePath(); ctx.fillStyle = color; ctx.fill(); };
-    area(left, "#d0643c");                                              // bleibt stehen (der Fräser kommt nicht hin)
-    area(u => Math.min(left(u), profileZ(op.kind, u, o.width, o.height)), "#c9a36a"); // gewünschtes Profil
+    const u0 = -op.R - 4, u1 = o.width + op.R + 6, k = Math.min((cv.width - 60) / (u1 - u0), (cv.height - 120) / (o.height + 6)), X = (u: number) => 30 + (u - u0) * k, Z = (z: number) => 60 - z * k;
+    // die Kurven rechnet nur Rust (deco.rs, mould_preview: Oberfläche nach dem Schlichten und das Profil, soweit der Fräser hinkommt)
+    const { shape: _shape, ...plain } = op, x = tool();
+    const pv = rustNow<{ left: number[]; want: number[] }>("deco_preview", { kind: "mould", look: { opts: plain, tool: { type: x.type, diameter: x.diameter, angle: x.angle, tipDia: x.tipDia, cornerR: x.cornerR } }, u0, u1, n: 500 });
+    const area = (zs: number[] | undefined, color: string) => {
+      if (!zs || zs.length !== 501) return;
+      ctx.beginPath(); ctx.moveTo(X(u0), Z(zs[0])); for (let i = 0; i <= 500; i++) ctx.lineTo(X(u0 + (u1 - u0) * i / 500), Z(zs[i]));
+      ctx.lineTo(X(u1), Z(-o.height - 5)); ctx.lineTo(X(u0), Z(-o.height - 5)); ctx.closePath(); ctx.fillStyle = color; ctx.fill();
+    };
+    area(pv?.left, "#d0643c");                                          // bleibt stehen (der Fräser kommt nicht hin)
+    area(pv?.want, "#c9a36a");                                          // gewünschtes Profil
     ctx.setLineDash([6, 5]); ctx.strokeStyle = "#ffd23c"; ctx.beginPath(); ctx.moveTo(X(0), Z(3)); ctx.lineTo(X(0), Z(-o.height - 5)); ctx.stroke(); ctx.setLineDash([]);
     calc.request(mouldIn());
   };

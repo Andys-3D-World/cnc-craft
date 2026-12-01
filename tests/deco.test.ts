@@ -2,9 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { regionOf, TEXTURE_KINDS } from "../src/deco/texture.ts";
 import { makeTexture } from "./rustGen.ts";
-import { nesting, ridgeHeight } from "../src/deco/ridge.ts";
 import { inradius, mouldLines, ridgeDepth } from "./camParts.ts"; // only in Rust (deco.rs)
-import { cutterZ, lanes, leftover, MOULD_KINDS, offsetOpen, profileZ, STANDING, type MouldOpts } from "../src/deco/moulding.ts";
+import { MOULD_KINDS, STANDING, type MouldOpts } from "../src/deco/moulding.ts";
+import { cutterZ, decoNesting as nesting, lanes, leftover, offsetOpen, profileZ, ridgeHeight } from "./camParts.ts"; // only in Rust (deco.rs)
 import { offsetPolygon, pointInPoly } from "../src/polyOffset.ts";
 
 import { profile } from "../src/view3d/carveSim.ts";
@@ -64,7 +64,7 @@ const laneAt = (pts: { x: number; y: number }[], closed: boolean, side: 1 | -1, 
   : offsetOpen(pts, side * u).map(p => ({ pts: p, closed: false }));
 const toolSpec = (type: string, d: number, extra = {}) => ({ type, diameter: d, shankDia: d, fluteLen: 20, length: 40, flutes: 2, helix: "up", angle: 0, tipDia: 0, cornerR: 0, ...extra });
 const tool = (type: string, d: number, extra = {}) => profile(toolSpec(type, d, extra) as any);
-const opts = (kind: any, type = "ball", d = 3): MouldOpts => ({ kind, width: 12, height: 8, R: d / 2, shape: tool(type, d), roughOver: 1, finishOver: 0.3, stepDown: 2, allowance: 0.3 });
+const opts = (kind: any, type = "ball", d = 3): MouldOpts & { toolSpec: object } => ({ kind, width: 12, height: 8, R: d / 2, shape: tool(type, d), toolSpec: toolSpec(type, d), roughOver: 1, finishOver: 0.3, stepDown: 2, allowance: 0.3 });
 
 test("moulding: sections start at 0, end at the depth and never leave the range", () => {
   for (const k of MOULD_KINDS) {
@@ -76,7 +76,7 @@ test("moulding: sections start at 0, end at the depth and never leave the range"
 
 test("moulding: no pass ever cuts below the section, finishing comes close to it", () => {
   for (const k of MOULD_KINDS) for (const [type, d, extra] of [["ball", 3, {}], ["endmill", 4, {}], ["taper", 3.175, { angle: 8, tipDia: 1 }]] as const) {
-    const o = { ...opts(k, type, d), shape: tool(type, d, extra) };
+    const o = { ...opts(k, type, d), shape: tool(type, d, extra), toolSpec: toolSpec(type, d, extra) };
     for (const l of lanes(o)) {
       for (let r = -o.R; r <= o.R + 1e-9; r += 0.02) { const h = o.shape(Math.min(o.R, Math.abs(r))); if (Number.isFinite(h)) assert.ok(l.z + h >= profileZ(k, l.u + r, o.width, o.height) - 0.06, `${k} ${type} u=${l.u} z=${l.z} r=${r} p=${profileZ(k, l.u + r, o.width, o.height)} h=${h}`); }
       if (!l.finish) assert.ok(l.z >= cutterZ(l.u, o) + o.allowance - 1e-9);
