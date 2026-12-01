@@ -29,7 +29,8 @@ import { MM_TO_PIXEL, groupBounds, isClosedShape, shapeToPaths } from "../shapeT
 import { getStock, ownStock } from "../stock";
 import { isLight } from "../theme";
 import { activePlace } from "../placesStore";
-import { jaws, type Rect } from "../places";
+import { type Rect } from "../places";
+import { placeView } from "../placesRust";
 import { rackParts } from "../rackView";
 import { layerForShape } from "../laserLayers";
 import { cutForShape } from "../plasmaCuts";
@@ -436,7 +437,7 @@ function buildWalls(T: number) {
       if (!isClosedShape(s) || s.millingMode === "drill") { const b = groupBounds([s]); if (b) { const x = mm((b.minX + b.maxX) / 2), y = mm((b.minY + b.maxY) / 2); lines.pos.push(x, y, 0, x, y, z); lines.nrm.push(0, 0, 1, 0, 0, 1); } }
     }
   }
-  const pl = activePlace(), j = pl && jaws(pl, getStock());
+  const pl = activePlace(), j = pl && placeView(pl, getStock())?.jaws;
   if (pl && j) for (const r of [j.fixed, j.moving] as Rect[]) out.push(box({ x0: r.x, y0: r.y, x1: r.x + r.w, y1: r.y + r.h }, -T, pl.jawZ, [0.5, 0.53, 0.58], 0.8));
   // Werkzeugreihe: Halter bis zur Oberseite, darauf der Werkzeughalter mit einem Ring in der Werkzeugfarbe (Platz leer: nur Halter)
   for (const p of rackParts()) {

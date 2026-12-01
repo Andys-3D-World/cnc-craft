@@ -1,7 +1,9 @@
 // Feste Spannplätze – laufen mit `npm test`
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cleanPlace, cleanPlaces, cornerPoint, jaws, MAX_PLACES, placeFromZero, zeroBlocked, zeroCommandFor, zeroFor, zeroOffset, type Place } from "../src/places.ts";
+import { MAX_PLACES, type Place } from "../src/places.ts";
+// only in Rust (places.rs)
+import { cleanPlace, cleanPlaces, cornerPoint, jaws, placeFromZero, zeroBlocked, zeroCommandFor, zeroFor, zeroOffset } from "./camParts.ts";
 
 const base = { id: "a1", name: "Schraubstock", mode: "mill", machine: "", x: -300, y: -100, corner: "tl", wcs: "", kind: "vise", clamp: "y", jawW: 100, jawD: 20, jawOff: 5, jawZ: -3 };
 const P = (o: any = {}) => cleanPlace({ ...base, ...o }) as Place;

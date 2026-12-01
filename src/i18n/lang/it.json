@@ -1218,6 +1218,7 @@
   "place.why.busy": "Bloccato in questo momento: la macchina deve essere pronta (Idle), senza lavoro, tastatura o cambio utensile.",
   "place.why.home": "Fai prima l'homing ($22 attivo): senza di esso la macchina non conosce la sua posizione fissa.",
   "place.why.inch": "Il controller indica pollici ($13=1). Imposta $13=0.",
+  "place.why.noRust": "Lo zero resta bloccato: il calcolo (Rust) non ha risposto. Riavvia l'app.",
   "place.ask": "«{name}»: il grezzo ({w} × {h}) poggia nella posizione con il suo angolo {corner}.\n\nLo zero {wcs} viene impostato sulla macchina a X {x}, Y {y}. Non si muove nulla. Z resta com'è: poi controlla Z con il tuo utensile.",
   "place.askYes": "Imposta zero",
   "place.changed": "[Posizione] Nel frattempo qualcosa è cambiato, lo zero non è stato impostato.",

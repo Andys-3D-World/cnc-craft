@@ -1218,6 +1218,7 @@
   "place.why.busy": "Teraz zablokowane: maszyna musi być gotowa (Idle), bez zadania, sondowania ani zmiany narzędzia.",
   "place.why.home": "Najpierw wykonaj bazowanie (homing, $22 włączone): bez niego maszyna nie zna swojej stałej pozycji.",
   "place.why.inch": "Sterownik podaje cale ($13=1). Ustaw $13=0.",
+  "place.why.noRust": "Punkt zerowy pozostaje zablokowany: obliczenie (Rust) nie odpowiedziało. Uruchom aplikację ponownie.",
   "place.ask": "„{name}”: półfabrykat ({w} × {h}) przylega do miejsca narożnikiem {corner}.\n\nZero {wcs} zostanie ustawione na maszynie w X {x}, Y {y}. Nic się nie rusza. Z zostaje, jak jest: potem sprawdź Z narzędziem.",
   "place.askYes": "Ustaw zero",
   "place.changed": "[Miejsce] W międzyczasie coś się zmieniło, zero nie zostało ustawione.",

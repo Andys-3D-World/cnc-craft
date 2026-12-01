@@ -1218,6 +1218,7 @@
   "place.why.busy": "Bloqueado ahora: la máquina debe estar lista (Idle), sin trabajo, palpado ni cambio de herramienta.",
   "place.why.home": "Haz primero el homing ($22 activado): sin él la máquina no conoce su posición fija.",
   "place.why.inch": "El controlador indica pulgadas ($13=1). Ajusta $13=0.",
+  "place.why.noRust": "El cero sigue bloqueado: el cálculo (Rust) no respondió. Reinicia la aplicación.",
   "place.ask": "«{name}»: la pieza en bruto ({w} × {h}) está en la posición con su esquina {corner}.\n\nEl cero {wcs} se pone en la máquina en X {x}, Y {y}. No se mueve nada. Z se queda como está: después comprueba Z con tu herramienta.",
   "place.askYes": "Poner cero",
   "place.changed": "[Posición] Algo ha cambiado entre tanto, el cero no se ha puesto.",

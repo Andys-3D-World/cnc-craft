@@ -23,11 +23,11 @@ import { selectWcs, wcsAvailable, wcsLocked } from "../wcsSync";
 import { streamState } from "../machineStream";
 import { loadedJobSide } from "../jobFlow";
 import {
-  CORNERS, JAW_DEFAULTS, MAX_PLACE_NAME, placeFromZero, zeroBlocked,
+  CORNERS, JAW_DEFAULTS, MAX_PLACE_NAME,
   type Corner, type Place, type XY,
 } from "../places";
 import { activePlace, dropPlace, machineKey, places, PLACES_CHANGED, putPlace, setActivePlace } from "../placesStore";
-import { placesNow } from "../placesRust";
+import { fromZeroNow, placesNow, zeroBlockedNow } from "../placesRust";
 import { askChoice } from "./unsavedDialog";
 
 let log: (s: string) => void = () => {};
@@ -65,9 +65,9 @@ function blockInput() {
     locked: busy || wcsLocked(), homed: homed(), inches: reportsInches(machine.settings.get("$13"))
   };
 }
-const blocked = () => zeroBlocked(blockInput());
+const blocked = () => zeroBlockedNow(blockInput());
 const mposXY = () => ({ x: machine.status.mpos[0], y: machine.status.mpos[1] });
-/** Rechnung für einen Platz: Rust und Fenster beide, Rusts Werte nur, wenn sie gleich sind (placesRust.ts) */
+/** Rechnung für einen Platz: nur Rust (placesRust.ts) */
 const calc = (p: Place, s = getStock()) => placesNow(p, s, currentZero(), mposXY(), blockInput());
 /** $$ holen, falls noch unbekannt – ohne $22 wüssten wir nicht, ob die Maschine referenziert */
 async function needSettings() {
@@ -245,7 +245,8 @@ function openPlaceDialog(edit: Place | null) {
     await needSettings();
     const why = blocked();
     if (why && why !== "back") { msg(t("place.why." + why)); return; }
-    const pos = from === "pos" ? { x: machine.status.mpos[0], y: machine.status.mpos[1] } : placeFromZero(currentZero(), getStock(), corner);
+    const pos = from === "pos" ? { x: machine.status.mpos[0], y: machine.status.mpos[1] } : fromZeroNow(currentZero(), getStock(), corner);
+    if (!pos) { msg(t("place.why.noRust")); return; }
     q("pl-x").value = pos.x.toFixed(3); q("pl-y").value = pos.y.toFixed(3);
     msg(t(from === "pos" ? "place.tookPos" : "place.tookZero", { corner: t("place.c." + corner) }));
   };

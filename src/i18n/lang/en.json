@@ -1218,6 +1218,7 @@
   "place.why.busy": "Locked right now: the machine must be ready (Idle), with no job, probing or tool change.",
   "place.why.home": "Home the machine first ($22 on): without it the machine does not know its fixed position.",
   "place.why.inch": "The controller reports inches ($13=1). Set $13=0.",
+  "place.why.noRust": "Zeroing stays blocked: the calculation (Rust) did not answer. Please restart the app.",
   "place.ask": "“{name}”: the stock ({w} × {h}) sits at the place with its {corner} corner.\n\nThe zero {wcs} is set to machine X {x}, Y {y}. Nothing moves. Z stays as it is: check Z with your tool afterwards.",
   "place.askYes": "Set zero",
   "place.changed": "[Place] Something changed in the meantime, the zero was not set.",

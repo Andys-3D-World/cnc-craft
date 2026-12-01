@@ -1218,6 +1218,7 @@
   "place.why.busy": "Verrouillé pour l'instant : la machine doit être prête (Idle), sans job, palpage ni changement d'outil.",
   "place.why.home": "Faites d'abord la prise d'origine ($22 activé) : sans elle, la machine ne connaît pas sa position fixe.",
   "place.why.inch": "Le contrôleur indique des pouces ($13=1). Réglez $13=0.",
+  "place.why.noRust": "Le zéro reste bloqué : le calcul (Rust) n'a pas répondu. Veuillez redémarrer l'application.",
   "place.ask": "« {name} » : la pièce brute ({w} × {h}) repose à l'emplacement avec son coin {corner}.\n\nLe zéro {wcs} est réglé sur la machine en X {x}, Y {y}. Rien ne bouge. Z reste tel quel : vérifiez ensuite Z avec votre outil.",
   "place.askYes": "Mettre le zéro",
   "place.changed": "[Emplacement] Quelque chose a changé entre-temps, le zéro n'a pas été réglé.",

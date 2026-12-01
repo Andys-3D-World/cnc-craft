@@ -271,3 +271,21 @@ export const unitsOfSameSize = (all: { key: string; w: number; h: number }[], re
   new Set(rule1(["unitsOfSameSize", all, [...refs], tol]) as string[]);
 export const sameSize = (a: { w: number; h: number }, b: { w: number; h: number }, tol: number): boolean => rule1(["sameSize", a, b, tol]) as boolean;
 export const parseMeta = (text: string | null): any => rule1(["syncMeta", text]);
+/** Feste Spannplätze (places.rs, places_check; früher cleanPlace … zeroBlocked in src/places.ts) */
+const placesJob = (job: object): any => call<any>("places_check", { job: JSON.parse(JSON.stringify(job)) });
+type PXY = { x: number; y: number };
+type PRect = { x: number; y: number; w: number; h: number };
+const anyPlace = (o: object) => ({ x: 0, y: 0, corner: "bl", kind: "stop", clamp: "y", jawW: 1, jawD: 1, jawOff: 0, ...o });
+const NO_STOCK = { x: 0, y: 0, w: 0, h: 0 };
+const FREE = { connected: true, grbl: true, rotary: false, back: false, locked: false, homed: true, inches: false };
+export const cleanPlaces = (raw: unknown): any[] => placesJob({ op: "clean", raw: raw ?? null });
+export const cleanPlace = (raw: unknown): any => cleanPlaces([raw])[0] ?? null;
+export const cornerPoint = (s: PRect, c: string): PXY => placesJob({ op: "view", place: anyPlace({ corner: c }), stock: s }).corner;
+export const zeroFor = (p: object, s: PRect): PXY => placesJob({ op: "view", place: p, stock: s }).zero;
+export const jaws = (p: object, s: PRect): { fixed: PRect; moving: PRect } | null => placesJob({ op: "view", place: p, stock: s }).jaws;
+export const placeFromZero = (zero: PXY, s: PRect, c: string): PXY => placesJob({ op: "fromZero", zero, stock: s, corner: c });
+// mit leerem Rohteil und Ecke unten links liegt der Nullpunkt genau auf der Stelle des Platzes
+const calcAt = (zero: PXY, current: PXY, mpos: PXY) => placesJob({ op: "calc", place: anyPlace(zero), stock: NO_STOCK, current, mpos, block: FREE });
+export const zeroCommandFor = (mpos: PXY, zero: PXY): string => calcAt(zero, { x: 0, y: 0 }, mpos).command;
+export const zeroOffset = (current: PXY, want: PXY): { ok: boolean; dx: number; dy: number } => calcAt(want, current, { x: 0, y: 0 }).offset;
+export const zeroBlocked = (b: typeof FREE): string => placesJob({ op: "blocked", block: b });

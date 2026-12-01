@@ -4,7 +4,7 @@
  */
 import { machine, MACHINE_EVENT } from "./machine";
 import { activePlace, machineKey } from "./placesStore";
-import { zeroFor } from "./places";
+import { placeView } from "./placesRust";
 import { getStock } from "./stock";
 import { reportsInches } from "./units";
 
@@ -30,7 +30,7 @@ export function drawingZero(): XY | null {
   const l = live();
   if (l) return l;
   const p = activePlace();
-  return p ? zeroFor(p, getStock()) : remembered();
+  return p ? placeView(p, getStock())?.zero ?? null : remembered();
 }
 
 /** Beobachtet den Nullpunkt der Maschine: merken und neu zeichnen, wenn er sich geändert hat */

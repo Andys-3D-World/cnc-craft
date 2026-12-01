@@ -6,18 +6,27 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { cleanPlaces, CORNERS, type Place } from "../src/places.ts";
-import { placesCalc } from "../src/placesRust.ts";
+import { CORNERS, type Place } from "../src/places.ts";
+import { cleanPlaces } from "./camParts.ts";
+import { rustNow } from "../src/wasm/rustNow.ts";
 
 const file = new URL("./fixtures/places-cases.json.gz", import.meta.url);
 const copy = (v: unknown) => JSON.parse(JSON.stringify(v ?? null));
+// the window's copy is gone (only Rust): each pinned answer stays, and Rust (WebAssembly) must give it here too
+const pinned = new Map<string, unknown>((JSON.parse(gunzipSync(readFileSync(file)).toString()) as { job: unknown; want: unknown }[]).map(c => [JSON.stringify(c.job), c.want]));
+function fromPin(job: unknown): unknown {
+  const k = JSON.stringify(job);
+  assert.ok(pinned.has(k), "no pinned answer: " + k.slice(0, 80));
+  assert.deepEqual(rustNow("places_check", { job }), pinned.get(k), k.slice(0, 80));
+  return pinned.get(k);
+}
 
 const ok = (over: Record<string, unknown> = {}) => ({ id: "p1", name: "Anschlag links", mode: "mill", machine: "m1|Fräse", x: 12.5, y: -300, corner: "bl", wcs: "G54",
   kind: "stop", clamp: "y", jawW: 100, jawD: 20, jawOff: 0, jawZ: -5, ...over });
 
 test("fixed places: pinned result for Rust (places-cases.json.gz)", () => {
   const cases: { name: string; job: unknown; want: unknown }[] = [];
-  const clean = (name: string, raw: unknown) => cases.push({ name: "clean: " + name, job: { op: "clean", raw: copy(raw) }, want: copy(cleanPlaces(copy(raw))) });
+  const clean = (name: string, raw: unknown) => cases.push({ name: "clean: " + name, job: { op: "clean", raw: copy(raw) }, want: fromPin({ op: "clean", raw: copy(raw) }) });
 
   clean("three good ones", [ok(), ok({ id: "p2", name: "Schraubstock", kind: "vise", clamp: "x", corner: "tr", mode: "laser" }), ok({ id: "p_3-x", mode: "plasma", corner: "tl" })]);
   clean("not a list", { a: 1 });
@@ -42,9 +51,9 @@ test("fixed places: pinned result for Rust (places-cases.json.gz)", () => {
   const calc = (name: string, place: Place, stock: { x: number; y: number; w: number; h: number }, current: { x: number; y: number }, mpos: { x: number; y: number },
     block: Record<string, boolean> = {}) => {
     const b = { connected: true, grbl: true, rotary: false, back: false, locked: false, homed: true, inches: false, ...block };
-    cases.push({ name: "calc: " + name, job: copy({ op: "calc", place, stock, current, mpos, block: b }), want: placesCalc(place, stock, current, mpos, b as any) });
+    cases.push({ name: "calc: " + name, job: copy({ op: "calc", place, stock, current, mpos, block: b }), want: fromPin(copy({ op: "calc", place, stock, current, mpos, block: b })) });
   };
-  const P = (over: Record<string, unknown>) => cleanPlaces([ok(over)])[0];
+  const P = (over: Record<string, unknown>) => cleanPlaces([ok(over)])[0] as Place;
   const stock = { x: 0, y: 0, w: 120, h: 80 };
   for (const corner of CORNERS) for (const kind of ["stop", "vise"]) for (const clamp of ["x", "y"]) {
     calc(`${corner} ${kind} clamp ${clamp}`, P({ corner, kind, clamp, x: -250.25, y: -180.5, jawOff: 3, jawW: 90, jawD: 15 }), { x: 5, y: -10, w: 120.4, h: 79.6 },

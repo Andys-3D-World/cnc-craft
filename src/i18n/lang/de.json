@@ -1218,6 +1218,7 @@
   "place.why.busy": "Gerade gesperrt: die Maschine muss bereit sein (Idle), ohne Job, Antasten oder Werkzeugwechsel.",
   "place.why.home": "Erst Referenzfahrt machen ($22 an): ohne sie kennt die Maschine ihre feste Stelle nicht.",
   "place.why.inch": "Die Steuerung meldet Zoll ($13=1). Stelle $13=0 ein.",
+  "place.why.noRust": "Der Nullpunkt bleibt gesperrt: die Rechnung (Rust) hat nicht geantwortet. Bitte die App neu starten.",
   "place.ask": "„{name}“: Das Rohteil ({w} × {h}) liegt mit der Ecke {corner} am Platz an.\n\nDer Nullpunkt {wcs} wird auf Maschine X {x}, Y {y} gesetzt. Es fährt nichts. Z bleibt, wie es ist: danach Z am Werkzeug prüfen.",
   "place.askYes": "Nullpunkt setzen",
   "place.changed": "[Spannplatz] Inzwischen hat sich etwas geändert, der Nullpunkt wurde nicht gesetzt.",

@@ -1218,6 +1218,7 @@
   "place.why.busy": "Nu geblokkeerd: de machine moet gereed zijn (Idle), zonder taak, aftasten of gereedschapswissel.",
   "place.why.home": "Doe eerst een referentierit ($22 aan): zonder weet de machine haar vaste positie niet.",
   "place.why.inch": "De besturing meldt inches ($13=1). Stel $13=0 in.",
+  "place.why.noRust": "Het nulpunt blijft geblokkeerd: de berekening (Rust) gaf geen antwoord. Start de app opnieuw.",
   "place.ask": "“{name}”: het werkstuk ({w} × {h}) ligt met de hoek {corner} tegen de plek aan.\n\nHet nulpunt {wcs} wordt op machine X {x}, Y {y} gezet. Er beweegt niets. Z blijft zoals het is: controleer daarna Z met je gereedschap.",
   "place.askYes": "Nulpunt zetten",
   "place.changed": "[Spanplek] Er is intussen iets veranderd, het nulpunt is niet gezet.",

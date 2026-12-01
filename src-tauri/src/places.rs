@@ -216,6 +216,15 @@ pub enum Job {
     /// Rechnung für einen Platz, ein Rohteil, den jetzigen Nullpunkt und die Maschinen-Stelle
     #[serde(rename = "calc")]
     Calc { place: Place, stock: Rect, current: XY, mpos: XY, block: BlockIn },
+    /// zum Zeichnen: feste Ecke, Nullpunkt und Backen eines Platzes auf einem Rohteil
+    #[serde(rename = "view")]
+    View { place: Place, stock: Rect },
+    /// Grund, warum der Nullpunkt nicht gesetzt werden darf ("" = darf)
+    #[serde(rename = "blocked")]
+    Blocked { block: BlockIn },
+    /// aus einem schon gesetzten Nullpunkt die Stelle einer Ecke (Maschinen-Koordinaten)
+    #[serde(rename = "fromZero")]
+    FromZero { zero: XY, stock: Rect, corner: String },
 }
 
 fn xy(p: XY) -> Value {
@@ -237,6 +246,13 @@ pub fn run(job: &Job) -> Value {
                 "blocked": zero_blocked(block),
             })
         }
+        Job::View { place, stock } => json!({
+            "corner": xy(corner_point(stock, &place.corner)),
+            "zero": xy(zero_for(place, stock)),
+            "jaws": jaws(place, stock),
+        }),
+        Job::Blocked { block } => json!(zero_blocked(block)),
+        Job::FromZero { zero, stock, corner } => xy(place_from_zero(zero, stock, corner)),
     }
 }
 
@@ -252,6 +268,25 @@ mod tests {
         name: String,
         job: Value,
         want: Value,
+    }
+
+    #[test]
+    fn view_blocked_and_from_zero_agree_with_calc() {
+        let place = json!({ "x": -300.0, "y": -100.0, "corner": "tl", "kind": "vise", "clamp": "y", "jawW": 100.0, "jawD": 20.0, "jawOff": 5.0 });
+        let stock = json!({ "x": 0.0, "y": 0.0, "w": 80.0, "h": 50.0 });
+        let block = json!({ "connected": true, "grbl": true, "rotary": false, "back": false, "locked": false, "homed": false, "inches": false });
+        let job = |v: Value| run(&serde_json::from_value::<Job>(v).unwrap());
+        let calc = job(json!({ "op": "calc", "place": place, "stock": stock, "current": { "x": -1.0, "y": 2.0 }, "mpos": { "x": 0.0, "y": 0.0 }, "block": block }));
+        let view = job(json!({ "op": "view", "place": place, "stock": stock }));
+        assert_eq!(view["zero"], calc["zero"]);
+        assert_eq!(view["jaws"], calc["jaws"]);
+        assert_eq!(view["corner"], calc["corners"][0]);
+        assert_eq!(view["zero"], json!({ "x": -300.0, "y": -150.0 }));
+        assert_eq!(job(json!({ "op": "blocked", "block": block })), json!("home"));
+        for (i, c) in CORNERS.iter().enumerate() {
+            let b = job(json!({ "op": "fromZero", "zero": { "x": -1.0, "y": 2.0 }, "stock": stock, "corner": c }));
+            assert_eq!(b, calc["back"][i]);
+        }
     }
 
     #[test]
