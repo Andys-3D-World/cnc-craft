@@ -8,16 +8,14 @@
  * den Fall ohne WebAssembly (dann vergleicht Rust in der App später).
  */
 
-/** Sofort in Rust und im Fenster; Rusts Antwort nur, wenn sie gleich ist (Aufruf [Name, Argumente …]) */
-export function camNow<T>(call: unknown[], ts: () => T): T {
-  let c: unknown[];
-  void ts;
-  c = JSON.parse(JSON.stringify(call));
+/** Sofort in Rust (cameraoffset.rs als WebAssembly, Aufruf [Name, Argumente …]); ohne Antwort ein Fehler */
+export function camNow<T>(call: unknown[]): T {
+  const c: unknown[] = JSON.parse(JSON.stringify(call));
   return rustOnly("camera_offset_check", { calls: [c] }, String(call[0]), (r: unknown) => (Array.isArray(r) && r.length === 1 ? r[0] : undefined), (x: unknown) => x !== undefined);
 }
 import { checkImport, importInApp, readInRust } from "../importers/importRust";
 import { rustNowReady, rustOnly } from "../wasm/rustNow";
-import { drivePlan, type DrivePlan, type Offset } from "./cameraOffset";
+import { type DrivePlan, type Offset } from "./cameraOffset";
 
 /** [Aufruf, Ergebnis des Fensters] – Aufruf = [Name, Argumente …] wie in tests/cameraOffsetRust.test.ts */
 export function checkCamera(...pairs: [unknown[], unknown][]) {
@@ -34,19 +32,28 @@ export function topZSettings(s: { get(k: string): string | undefined }): Record<
   return out;
 }
 
-/** Fahrt planen: in der App Rust (camera_offset_check, Aufruf drivePlan), sonst das Fenster */
+/**
+ * Darf der Plan gefahren werden? Vollständig, und Z fährt vor der Fahrt nur hoch, nie runter (Sicherheitsregel:
+ * automatisch geht Z nur nach oben) – sonst wird nicht gefahren.
+ */
+export function drivePlanSafe(p: any, mpos: readonly number[]): p is DrivePlan {
+  return !!p && typeof p.moveCmd === "string" && typeof p.zeroCmd === "string" && typeof p.liftCmd === "string" && Array.isArray(p.outside)
+    && Number.isFinite(p.liftTo) && Array.isArray(p.target) && p.liftTo >= mpos[2] - 1e-6;
+}
+
+/**
+ * Fahrt planen – nur Rust (cameraoffset.rs): sofort als WebAssembly, ohne sie in der App über die Brücke. Wirft, wenn
+ * kein sicherer Plan da ist (dann fährt nichts).
+ */
 export async function drivePlanInRust(off: Offset, mpos: readonly number[], wpos: readonly number[], safeZ: number, topZ: number | null,
   bed: { w: number; h: number }, feed: number): Promise<DrivePlan> {
-  const ts = () => drivePlan(off, mpos, wpos, safeZ, topZ, bed, feed);
-  // Rust im Fenster: beide planen, Rusts Plan gilt nur, wenn er genau gleich ist
-  if (rustNowReady()) return camNow(["drivePlan", off, mpos, wpos, safeZ, topZ, bed, feed], ts);
-  if (!importInApp()) return ts();
   const call = JSON.parse(JSON.stringify(["drivePlan", off, mpos, wpos, safeZ, topZ, bed, feed]));
-  const r = await readInRust<[DrivePlan] | null>("camera_offset_check", { calls: [call] }, () => null, {
-    usable: x => Array.isArray(x) && x.length === 1 && !!x[0] && typeof x[0].moveCmd === "string" && typeof x[0].zeroCmd === "string"
-      && typeof x[0].liftCmd === "string" && Array.isArray(x[0].outside) && Number.isFinite(x[0].liftTo) && Array.isArray(x[0].target)
-      // Z fährt vor der Fahrt nur hoch, nie runter (Sicherheitsregel) – sonst gilt der Plan des Fensters
-      && x[0].liftTo >= mpos[2] - 1e-6
-  });
-  return r ? r[0] : ts();
+  let plan: unknown = null;
+  if (rustNowReady()) plan = camNow<DrivePlan>(call);
+  else if (importInApp()) {
+    const r = await readInRust<[DrivePlan] | null>("camera_offset_check", { calls: [call] }, () => null, { usable: x => Array.isArray(x) && x.length === 1 });
+    plan = r ? r[0] : null;
+  }
+  if (!drivePlanSafe(plan, mpos)) throw new Error("camera drive: no safe plan from Rust – not driving");
+  return plan;
 }

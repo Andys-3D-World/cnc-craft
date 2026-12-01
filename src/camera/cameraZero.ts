@@ -13,13 +13,9 @@ import { macroRunning } from "../macroRun";
 import { freshStatus, probeRunning } from "../probe";
 import { toolChangeBusy } from "../toolChange";
 import { cam, saveCam, setStatus } from "./camera";
-import { camNow, checkCamera, drivePlanInRust, topZSettings } from "./cameraOffsetRust";
-import { rustNowReady } from "../wasm/rustNow";
+import { camNow, drivePlanInRust, topZSettings } from "./cameraOffsetRust";
 import { stopCount } from "../stopSignal";
-import {
-  crosshairToPixel, drivePlan, hasArrived, measureIsPlausible, measureOffset, offsetProblem, parseOffsetValue, pixelToCrosshair,
-  topZFromSettings, zeroAtCrosshairCommand, zeroBlockReason, type Offset
-} from "./cameraOffset";
+import { crosshairToPixel, pixelToCrosshair, zeroBlockReason, type DrivePlan, type Offset, type OffsetProblem } from "./cameraOffset";
 
 /** Sichere Höhe über dem Werkstück-Nullpunkt, wie bei „Zum Nullpunkt fahren“ */
 const SAFE_Z = 5;
@@ -163,7 +159,7 @@ export function wireCameraZero() {
   (["x", "y"] as const).forEach(a => {
     const el = $<HTMLInputElement>(`cam-off-${a}`)!;
     el.addEventListener("change", () => {
-      const v = camNow(["parseOffsetValue", el.value], () => parseOffsetValue(el.value));
+      const v = camNow<number | null>(["parseOffsetValue", el.value]);
       if (a === "x") cam.offX = v; else cam.offY = v;
       saveCam();
       el.value = v === null ? "" : String(v);
@@ -225,7 +221,7 @@ export function syncCameraZero() {
   }
 
   const lines: string[] = [];
-  const p = camNow(["offsetProblem", cam.offX, cam.offY], () => offsetProblem(cam.offX, cam.offY));
+  const p = camNow<OffsetProblem>(["offsetProblem", cam.offX, cam.offY]);
   if (p) lines.push(t("camz.warn." + p));
   if (why) lines.push(t("camz.why." + why));
   const text = lines.join(" ");
@@ -279,8 +275,8 @@ async function wizNext() {
     wiz.step = 2;
   } else {
     // Rust und Fenster rechnen beide (camNow); Rusts Wert gilt nur, wenn er gleich ist
-    const mark = wiz.mark, r = camNow(["measureOffset", mark, pos], () => measureOffset(mark, pos));
-    if (!camNow(["measureIsPlausible", r], () => measureIsPlausible(r))) { setStatus(t("camz.wTooSmall"), true); return; }
+    const mark = wiz.mark, r = camNow<Offset>(["measureOffset", mark, pos]);
+    if (!camNow<boolean>(["measureIsPlausible", r])) { setStatus(t("camz.wTooSmall"), true); return; }
     wiz.result = r;
     wiz.step = 3;
   }
@@ -298,13 +294,10 @@ function wcsName(): string {
 function openZeroDialog() {
   document.getElementById("cam-zero-overlay")?.remove();
   const off = currentOffset();
-  const problem = camNow(["offsetProblem", cam.offX, cam.offY], () => offsetProblem(cam.offX, cam.offY));
+  const problem = camNow<OffsetProblem>(["offsetProblem", cam.offX, cam.offY]);
   const st = machine.status;
-  const topZ = camNow(["topZFromSettings", topZSettings(machine.settings)], () => topZFromSettings(machine.settings)), bed = bedSize();
-  const plan = off ? camNow(["drivePlan", off, st.mpos, st.wpos, SAFE_Z, topZ, bed, DRIVE_FEED], () => drivePlan(off, st.mpos, st.wpos, SAFE_Z, topZ, bed, DRIVE_FEED)) : null;
-  // ohne WebAssembly: Rust in der App rechnet danach nach (wartet nicht, sendet nichts)
-  if (off && plan && !rustNowReady()) checkCamera([["drivePlan", off, st.mpos, st.wpos, SAFE_Z, topZ, bed, DRIVE_FEED], plan],
-    [["zeroAtCrosshairCommand", off], zeroAtCrosshairCommand(off)], [["topZFromSettings", topZSettings(machine.settings)], topZ]);
+  const topZ = camNow<number | null>(["topZFromSettings", topZSettings(machine.settings)]), bed = bedSize();
+  const plan = off ? camNow<DrivePlan>(["drivePlan", off, st.mpos, st.wpos, SAFE_Z, topZ, bed, DRIVE_FEED]) : null;
   const canDrive = !!plan && plan.dist > 0 && !plan.outside.length;
 
   const ov = document.createElement("div");
@@ -319,7 +312,7 @@ function openZeroDialog() {
         <label class="cam-zero-opt">
           <input type="radio" name="cam-zero-way" value="stay" checked>
           <span><b>${esc(t("camz.dlg.stay"))}</b><br>
-          <span class="dlg-hint">${esc(t("camz.dlg.stayHint"))}<br><code>${esc(zeroAtCrosshairCommand(off))}</code></span></span>
+          <span class="dlg-hint">${esc(t("camz.dlg.stayHint"))}<br><code>${esc(camNow<string>(["zeroAtCrosshairCommand", off]))}</code></span></span>
         </label>
         <label class="cam-zero-opt${canDrive ? "" : " off"}">
           <input type="radio" name="cam-zero-way" value="drive" ${canDrive ? "" : "disabled"}>
@@ -389,7 +382,7 @@ async function sendZero(cmd: string): Promise<boolean> {
 }
 
 async function setZeroStaying(off: Offset) {
-  await sendZero(camNow(["zeroAtCrosshairCommand", off], () => zeroAtCrosshairCommand(off)));
+  await sendZero(camNow<string>(["zeroAtCrosshairCommand", off]));
 }
 
 /** Warten, bis die Maschine steht; false bei Alarm, Trennen oder Zeitablauf */
@@ -415,9 +408,11 @@ async function setZeroDriving(off: Offset, conn: string) {
   try {
     await freshStatus();
     const st = machine.status;
-    const topZ = camNow(["topZFromSettings", topZSettings(machine.settings)], () => topZFromSettings(machine.settings)), bed = bedSize();
-    // in der App plant Rust die Fahrt (cameraoffset.rs), sonst das Fenster – geplant wird mit der eben gelesenen Lage
-    const plan = await drivePlanInRust(off, st.mpos, st.wpos, SAFE_Z, topZ, bed, DRIVE_FEED);
+    const topZ = camNow<number | null>(["topZFromSettings", topZSettings(machine.settings)]), bed = bedSize();
+    // nur Rust plant die Fahrt (cameraoffset.rs) – mit der eben gelesenen Lage; ohne sicheren Plan wird nicht gefahren
+    let plan: Awaited<ReturnType<typeof drivePlanInRust>>;
+    try { plan = await drivePlanInRust(off, st.mpos, st.wpos, SAFE_Z, topZ, bed, DRIVE_FEED); }
+    catch (e) { fail(String((e as Error)?.message || e)); return; }
     if (stopped() || activeMachineId() !== conn) { fail(t("camz.log.notArrived")); return; }
     if (plan.outside.length) { fail(t("camz.dlg.outside")); return; }
     if (plan.liftCmd) {
@@ -430,7 +425,7 @@ async function setZeroDriving(off: Offset, conn: string) {
     if (!(await sendAndWait(plan.moveCmd, 10000)).ok) { fail(t("camz.log.failed", { cmd: plan.moveCmd })); return; }
     if (!await waitStopped(120000) || activeMachineId() !== conn) { fail(t("camz.log.notArrived")); return; }
     const now = machine.status.mpos;
-    if (!camNow(["hasArrived", now, plan.target], () => hasArrived(now, plan.target)) || stopped()) { fail(t("camz.log.notArrived")); return; }
+    if (!camNow<boolean>(["hasArrived", now, plan.target]) || stopped()) { fail(t("camz.log.notArrived")); return; }
     await sendZero(plan.zeroCmd);
   } finally {
     driving = false;

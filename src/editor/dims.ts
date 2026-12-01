@@ -17,7 +17,7 @@
  */
 import { app, toScreen } from "./editorState";
 import { Pt, Bounds, MM_TO_PIXEL, shapeBounds, translateShape, scaleShape, shapeToPaths, pointInPath, pathArea, convertToPolyline, updatePolylineBounds } from "../shapeTransform";
-import { dimSide, pickSegment, Segment, setSegmentLength } from "./lineDim";
+import { dimSide, pickSegment, Segment } from "./lineDim";
 import { intersections } from "./trim";
 import { editMathNow, okXY, pointsSummary } from "./editMathRust";
 import { fmtLenShort, unitName } from "../units";
@@ -276,10 +276,9 @@ export function setDimValue(ref: DimRef, mm: number): boolean {
     const closed = !!s.closed;
     const crossedBefore = intersections({ pts: s.points, closed }, []).length > 0;
     const before = pointsSummary(s.points);
-    // at once in Rust (editmath.rs as WebAssembly), else in the window
+    // only Rust (editmath.rs as WebAssembly)
     const old = s.points;
-    s.points = editMathNow({ op: "lineDimSet", pts: before, closed, i: d.i, j: d.j, moves: d.moves, length: mm * MM_TO_PIXEL },
-      () => setSegmentLength(old, closed, d, mm * MM_TO_PIXEL), x => okXY(x) && x.length === old.length);
+    s.points = editMathNow({ op: "lineDimSet", pts: before, closed, i: d.i, j: d.j, moves: d.moves, length: mm * MM_TO_PIXEL }, x => okXY(x) && x.length === old.length);
     delete s.bez;
     updatePolylineBounds(s);
     lastLineDimCrossed = !crossedBefore && intersections({ pts: s.points, closed }, []).length > 0;
@@ -329,9 +328,8 @@ export function lineDimPick(s: any, at: Pt): LineDimPick | null {
 export function addLineDim(s: any, at: Pt, offPx: number): DimRef | null {
   if (s.type === "line" || s.type === "rect") convertToPolyline(s);
   if (s.type !== "polyline") return null;
-  // at once in Rust (editmath.rs as WebAssembly), else in the window
-  const picked = editMathNow({ op: "lineDimPick", pts: pointsSummary(s.points), closed: !!s.closed, at: { x: at.x, y: at.y } },
-    () => { const g = pickSegment(s.points, !!s.closed, at); return { seg: g ? { i: g.i, j: g.j, moves: g.moves, length: g.length } : null }; },
+  // only Rust (editmath.rs as WebAssembly)
+  const picked = editMathNow<{ seg: { i: number; j: number; moves: number[] } | null }>({ op: "lineDimPick", pts: pointsSummary(s.points), closed: !!s.closed, at: { x: at.x, y: at.y } },
     x => !!x && (x.seg === null || [x.seg.i, x.seg.j, x.seg.moves].every(Number.isInteger)));
   const seg = picked.seg;
   if (!seg) return null;

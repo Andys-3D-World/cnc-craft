@@ -7,12 +7,11 @@
  */
 import { importInApp, readInRust } from "../importers/importRust.ts";
 import { newId } from "../shapeTransform.ts";
-import { rustNow } from "../wasm/rustNow.ts";
+import { rustNow, rustOnly } from "../wasm/rustNow.ts";
 
-/** Sofort in Rust (editmath.rs als WebAssembly); ohne Rust oder bei unbrauchbarer Antwort rechnet das Fenster (ts) */
-export function editMathNow<T>(job: Record<string, unknown> & { op: string }, ts: () => T, ok: (r: any) => boolean): T {
-  const r = rustNow<T>("edit_math_check", { job });
-  return r !== null && ok(r) ? r : ts();
+/** Sofort in Rust (editmath.rs als WebAssembly); ohne brauchbare Antwort ein Fehler – das Fenster rechnet nicht selbst */
+export function editMathNow<T>(job: Record<string, unknown> & { op: string }, ok: (r: any) => boolean): T {
+  return rustOnly<T>("edit_math_check", { job }, "editMath " + job.op, (r: unknown) => r, ok);
 }
 export const okXY = (v: unknown) => Array.isArray(v) && v.every(q => q && Number.isFinite(q.x) && Number.isFinite(q.y));
 

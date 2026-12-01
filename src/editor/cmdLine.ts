@@ -23,7 +23,7 @@ import { app, options, saveOptions, ToolName } from "./editorState";
 import { addShapes, cancelCurrent, currentTool, drawingBase, finishLine, live, pick, placePoint, setTool } from "./tools";
 import { selectedShapes } from "./selection";
 import { aliasesOf, CmdName, parseCommand } from "./cmdParse";
-import { cmdLineSummary, inputsNow } from "./inputsRust";
+import { inputsNow, type cmdLineSummary } from "./inputsRust";
 import { calc, typedAngle, typedLen } from "./typedValues";
 import { commands, makeCopies } from "./commands";
 
@@ -224,8 +224,8 @@ function readPoint(v: string, base: Pt | null): Pt | null {
   const b = base ? toMm(base) : null;
   const w = live.world;
   const dir = base && (w.x !== base.x || w.y !== base.y) ? Math.atan2(w.y - base.y, w.x - base.x) : base ? 0 : null;
-  // at once in Rust (inputs.rs as WebAssembly), else in the window
-  const s = inputsNow({ op: "cmdLine", text: v, last: b, mouseDir: dir, inch: isInch() }, () => cmdLineSummary(v, b, dir, isInch()),
+  // only Rust (inputs.rs as WebAssembly)
+  const s = inputsNow<ReturnType<typeof cmdLineSummary>>({ op: "cmdLine", text: v, last: b, mouseDir: dir, inch: isInch() },
     x => !!x && "point" in x && (x.point === null || (Number.isFinite(x.point.x) && Number.isFinite(x.point.y))));
   return s.point ? toPx(s.point) : null;
 }
@@ -244,8 +244,8 @@ function run(v: string) {
 
   switch (mode.k) {
     case "none": {
-      // at once in Rust (inputs.rs as WebAssembly), else in the window
-      const sum = inputsNow({ op: "cmdLine", text: v, last: null, mouseDir: null, inch: isInch() }, () => cmdLineSummary(v, null, null, isInch()),
+      // only Rust (inputs.rs as WebAssembly)
+      const sum = inputsNow<ReturnType<typeof cmdLineSummary>>({ op: "cmdLine", text: v, last: null, mouseDir: null, inch: isInch() },
         x => !!x && "command" in x && "con" in x);
       const cmd = sum.command;
       if (!cmd) {

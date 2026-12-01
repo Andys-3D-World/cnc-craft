@@ -42,7 +42,7 @@ import { outline, outlineFraction, autoFractions, cumulative } from "../tabs";
 import { toolLog, trimClick, trimMouseMove } from "./trimTool";
 import { cornerClick, cornerHover, cornerMove, extendClick, extendMove } from "./cornerTool";
 import { conAfterMove, conAfterNodeMove, conAt, conClick, conDeleteSelected, conEdit, conMove, conPrompt, conReset, conSnapshot, conTool, valueInput } from "./constrainTool";
-import { centerArc, CenterArc, ringInner, slotPoints, starPoints } from "./drawShapes";
+import { centerArc, CenterArc, ringInner } from "./drawShapes";
 import { inputsNow, okPts } from "./inputsRust";
 import { fieldsFor, lockPoint } from "./typedValues";
 import { orthoPoint } from "./joinExplode";
@@ -673,14 +673,13 @@ export function dragStarPoints(check = false): Pt[] {
   if (live.shift) { const step = Math.PI / 12; a = Math.round(a / step) * step; }
   // at once in Rust (inputs.rs as WebAssembly), else in the window
   void check;
-  return inputsNow({ op: "star", cx: c.x, cy: c.y, r, n: options.starTips, inner: options.starInner / 100, a },
-    () => starPoints(c.x, c.y, r, options.starTips, options.starInner / 100, a), okPts);
+  return inputsNow({ op: "star", cx: c.x, cy: c.y, r, n: options.starTips, inner: options.starInner / 100, a }, okPts);
 }
 
 export function dragSlotPoints(check = false): Pt[] {
   const r = dragRect();
   void check;
-  return inputsNow({ op: "slot", x0: r.x0, y0: r.y0, x1: r.x1, y1: r.y1 }, () => slotPoints(r.x0, r.y0, r.x1, r.y1), okPts);
+  return inputsNow({ op: "slot", x0: r.x0, y0: r.y0, x1: r.x1, y1: r.y1 }, okPts);
 }
 
 /** Bogen mit Mittelpunkt: nach Mitte und Start gesetzt, das Ende folgt der Maus. Strg/Alt = andere Richtung, Shift = 15°-Schritte */
@@ -846,7 +845,7 @@ function handleCenterArcClick() {
     return;
   }
   const a = live.points.length !== 2 ? null : inputsNow<CenterArc | null>({ op: "centerArc", c: live.points[0], start: live.points[1], mouse: live.world,
-    ccw: !(live.ctrl || live.alt), snapRad: live.shift ? Math.PI / 12 : 0 }, previewCenterArc,
+    ccw: !(live.ctrl || live.alt), snapRad: live.shift ? Math.PI / 12 : 0 },
     x => x === null || (typeof x === "object" && Object.values(x).every(v => typeof v !== "number" || Number.isFinite(v))));
   if (!a) return;
   live.points = [];
@@ -947,7 +946,7 @@ function finishDragDraw(tool: ToolName) {
     const r = dragRect();
     if (Math.abs(r.x1 - r.x0) > 0 && Math.abs(r.y1 - r.y0) > 0) addShapes([createPolyline(dragSlotPoints(true), true, "outside")]);
   } else if (tool === "ring") {
-    const inner = inputsNow({ op: "ring", outer: size, wall: options.ringWall * MM_TO_PIXEL }, () => ringInner(size, options.ringWall * MM_TO_PIXEL),
+    const inner = inputsNow<number | null>({ op: "ring", outer: size, wall: options.ringWall * MM_TO_PIXEL },
       x => x === null || Number.isFinite(x));
     if (inner === null) toolLog(t("ring.tooThickLog"));
     else {
