@@ -107,7 +107,10 @@ test("laser test card: pinned result for Rust (testcard-cases.json.gz)", () => {
 
   const texts = ["", "   ", "Nimm das Feld mit der Farbe, die dir gefällt", "a b c d e f g h i j k l m n o p", "Ein\tsehr  langes\nWort-Wort-Wort-Wort-Wort-Wort-Wort und noch mehr Text",
     "Überall Äpfel – ÖÜß € 😀 emoji 😀 x", ...Object.values(de).filter(s => typeof s === "string").slice(500, 540)];
-  const wraps = texts.flatMap(s => [[36, 1.5], [10, 1.5], [100, 2], [3, 3], [60.5, 1.5]].map(([w, h]) => ({ s, w, h, out: wrapText(s, w, h) })));
+  // the texts of the pinned cases (taken from the language file once – new keys there must not shift them)
+  const pinnedWraps: { s: string; w: number; h: number }[] = JSON.parse(gunzipSync(readFileSync(file)).toString()).wraps;
+  void texts;
+  const wraps = pinnedWraps.map(({ s, w, h }) => ({ s, w, h, out: wrapText(s, w, h) }));
 
   const kerfs = [0, 0.01, 0.05, 0.123, 0.3, 0.999, 1, 1.5, 7, -1].flatMap(m => [1, 2, 7, 9].map(n => ({ m, n, out: kerfSlots(m, n) })));
   const fits = [[4, 4], [4, 3.8], [4, 3.333], [4, 5], [4, 3.9995], [4, 0], [10, 3.75]].map(([t, w]) => ({ t, w, k: kerfFromFit(t, w) }));

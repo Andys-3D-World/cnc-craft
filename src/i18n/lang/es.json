@@ -222,6 +222,7 @@
   "mt.info": "{n} cuadros · aprox. {w} × {h} mm · potencia en pasos de {dp} %",
   "mt.done": "[Prueba] {n} cuadros creados (seleccionados – arrástralos al lugar correcto).",
   "mt.fontError": "[Prueba] No se pudo cargar la fuente de una línea.",
+  "mt.noRust": "Rust (WebAssembly) no ha respondido: la cuadrícula de prueba no se ha insertado.",
   "mt.layer.fill": "Prueba relleno",
   "mt.layer.line": "Prueba línea",
   "mt.labelLayer": "Prueba texto",

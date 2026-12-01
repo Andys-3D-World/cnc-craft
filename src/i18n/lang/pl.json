@@ -222,6 +222,7 @@
   "mt.info": "{n} pól · ok. {w} × {h} mm · moc co {dp} %",
   "mt.done": "[Test] Utworzono {n} pól (zaznaczone – przeciągnij je we właściwe miejsce).",
   "mt.fontError": "[Test] Nie udało się wczytać czcionki jednoliniowej.",
+  "mt.noRust": "Rust (WebAssembly) nie odpowiedział – siatka testowa nie została wstawiona.",
   "mt.layer.fill": "Test wypełnienie",
   "mt.layer.line": "Test linia",
   "mt.labelLayer": "Test tekst",

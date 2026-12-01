@@ -8,13 +8,12 @@
  */
 import { loadSettings, matchDefaults, saveSettings } from "./genRun";
 import { app } from "./editorState";
-import { createPolyline, newId, MM_TO_PIXEL, Pt } from "../shapeTransform";
+import { createPolyline, newId, type Pt } from "../shapeTransform";
 import { getLayers, addLayer, updateLayer, LaserLayer, LaserMode } from "../laserLayers";
-import { traceSingleLine } from "./singleLine";
 import { isLaser } from "../machineMode";
 import { t } from "../i18n/i18n";
-import { layoutTest, labelLoops, step, type MaterialTestOptions } from "../materialGrid";
-import { readInRust } from "../importers/importRust.ts";
+import { layoutTest, step, type MaterialTestOptions } from "../materialGrid";
+import { rustOnly } from "../wasm/rustNow";
 
 export { layoutTest, step, type MaterialTestOptions, type RowVar } from "../materialGrid";
 
@@ -44,33 +43,17 @@ export function ensureLayer(name: string, data: Partial<LaserLayer>): LaserLayer
   return addLayer({ name, ...data });
 }
 
-/** Felder (mit ihren Werten) und Beschriftungs-Linien in Welt-Pixeln – die reine Rechnung, auch für den Vergleich mit Rust */
-export async function testShapes(o: MaterialTestOptions): Promise<{
-  cells: { pts: Pt[]; power: number; speed: number; interval: number }[]; labels: { pts: Pt[]; closed: boolean }[];
-}> {
-  const L = layoutTest(o);
-  // Platz links für die Beschriftung
-  const ox = 10 + (o.labels ? o.textH * 4.5 : 0), oy = 10;
-  const toW = (pts: Pt[]) => pts.map(q => ({ x: (ox + q.x) * MM_TO_PIXEL, y: (oy + q.y) * MM_TO_PIXEL }));
-  const cells = L.cells.map(c => ({
-    pts: toW([{ x: c.x, y: c.y }, { x: c.x + o.cell, y: c.y }, { x: c.x + o.cell, y: c.y + o.cell }, { x: c.x, y: c.y + o.cell }]),
-    power: c.power, speed: c.speed, interval: c.interval
-  }));
-  const labels: { pts: Pt[]; closed: boolean }[] = [];
-  if (o.labels) {
-    for (const lb of L.labels) {
-      const tr = await traceSingleLine({ text: lb.text, font: "", heightMm: o.textH, bold: false, italic: false, align: "left", lineSpacing: 170, letterSpacing: 0 });
-      if (!tr.loops.length) continue;
-      labelLoops(lb, tr).forEach((pts, i) => labels.push({ pts: toW(pts), closed: tr.closed?.[i] ?? false }));
-    }
-  }
-  return { cells, labels };
+type TestShapes = { cells: { pts: Pt[]; power: number; speed: number; interval: number }[]; labels: { pts: Pt[]; closed: boolean }[] };
+
+/** Felder (mit ihren Werten) und Beschriftungs-Linien in Welt-Pixeln – nur Rust (testcard.rs, als WebAssembly); sonst Fehler */
+export function testShapes(o: MaterialTestOptions): TestShapes {
+  return rustOnly<TestShapes>("material_test_check", { o: JSON.parse(JSON.stringify(o)) }, "materialTest", (x: unknown) => x,
+    (x: any) => Array.isArray(x?.cells) && Array.isArray(x.labels) && x.cells.every((c: any) => Array.isArray(c.pts) && [c.power, c.speed, c.interval].every(Number.isFinite)));
 }
 
 async function insertTest(o: MaterialTestOptions): Promise<number> {
-  // in der App rechnet Rust das Raster samt Beschriftung (testcard.rs, material_test_check), sonst das Fenster
-  const T = await readInRust<Awaited<ReturnType<typeof testShapes>>>("material_test_check", { o }, () => testShapes(o),
-    { usable: x => Array.isArray(x?.cells) && Array.isArray(x.labels) && x.cells.every(c => Array.isArray(c.pts) && [c.power, c.speed, c.interval].every(Number.isFinite)) });
+  // das Raster samt Beschriftung rechnet nur Rust (testcard.rs, material_test_check)
+  const T = testShapes(o);
   const mode: LaserMode = o.mode;
   const testLayer = ensureLayer(t("mt.layer." + mode), { mode, passes: o.passes, interval: o.interval, speed: o.speed, power: o.pMax });
   const gid = "mtest-" + newId();
@@ -216,8 +199,8 @@ export function openMaterialTestDialog(log: (s: string) => void, done: () => voi
     try {
       const n = await insertTest(m);
       log(t("mt.done", { n }));
-    } catch {
-      log(t("mt.fontError"));
+    } catch (e) {
+      log(String(e).includes("Rust") ? t("mt.noRust") : t("mt.fontError"));
     }
     done();
   };

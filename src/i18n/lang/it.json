@@ -222,6 +222,7 @@
   "mt.info": "{n} quadrati · circa {w} × {h} mm · potenza a passi di {dp} %",
   "mt.done": "[Test] {n} quadrati creati (selezionati – trascinali nel punto giusto).",
   "mt.fontError": "[Test] Impossibile caricare il font a linea singola.",
+  "mt.noRust": "Rust (WebAssembly) non ha risposto: la griglia di prova non è stata inserita.",
   "mt.layer.fill": "Test riempimento",
   "mt.layer.line": "Test linea",
   "mt.labelLayer": "Test testo",

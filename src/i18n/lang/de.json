@@ -222,6 +222,7 @@
   "mt.info": "{n} Felder · ca. {w} × {h} mm · Leistung in Schritten von {dp} %",
   "mt.done": "[Testraster] {n} Felder erzeugt (ausgewählt – mit der Maus an die richtige Stelle schieben).",
   "mt.fontError": "[Testraster] Die Einzellinien-Schrift konnte nicht geladen werden.",
+  "mt.noRust": "Rust (WebAssembly) hat nicht geantwortet – das Testraster wurde nicht eingefügt.",
   "mt.layer.fill": "Testraster Füllen",
   "mt.layer.line": "Testraster Linie",
   "mt.labelLayer": "Testraster Schrift",

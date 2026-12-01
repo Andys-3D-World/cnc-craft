@@ -306,6 +306,8 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
         // Laser-Testkarte (testcard.rs) wie test_card in der App: Einstellungen und übersetzte Texte
         // Neu einlesen: Plan ausführen (reimportapply.rs) wie reimport_apply_check in der App
         "reimport_apply_check" => reimportapply::apply_plan(&parse(a, "job")?),
+        // Materialtest-Raster mit Beschriftung (testcard.rs) wie material_test_check in der App
+        "material_test_check" => testcard::material_test(&parse(a, "o")?),
         "test_card" => json!(testcard::build_card(&parse(a, "o")?, &parse(a, "tr")?)),
         // kleine Rechnungen der Generatoren für die Tests (Schubladen, Scharnierloch, Fächer, Regal, Faltschachtel, Dogbones)
         "genhelp_parts" => match a.get("op").and_then(|v| v.as_str()).unwrap_or("") {

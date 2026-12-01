@@ -222,6 +222,7 @@
   "mt.info": "{n} carrés · env. {w} × {h} mm · puissance par pas de {dp} %",
   "mt.done": "[Grille de test] {n} carrés créés (sélectionnés – glisse-les au bon endroit).",
   "mt.fontError": "[Grille de test] La police monoligne n’a pas pu être chargée.",
+  "mt.noRust": "Rust (WebAssembly) n’a pas répondu – la grille de test n’a pas été insérée.",
   "mt.layer.fill": "Grille de test remplissage",
   "mt.layer.line": "Grille de test ligne",
   "mt.labelLayer": "Grille de test texte",

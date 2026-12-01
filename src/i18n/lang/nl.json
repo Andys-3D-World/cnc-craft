@@ -222,6 +222,7 @@
   "mt.info": "{n} vakjes · ca. {w} × {h} mm · vermogen in stappen van {dp} %",
   "mt.done": "[Testraster] {n} vakjes gemaakt (geselecteerd – sleep ze naar de juiste plek).",
   "mt.fontError": "[Testraster] Het enkellijns lettertype kon niet worden geladen.",
+  "mt.noRust": "Rust (WebAssembly) heeft niet geantwoord – het testraster is niet ingevoegd.",
   "mt.layer.fill": "Testraster vullen",
   "mt.layer.line": "Testraster lijn",
   "mt.labelLayer": "Testraster tekst",

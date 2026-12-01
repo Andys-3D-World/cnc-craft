@@ -222,6 +222,7 @@
   "mt.info": "{n} squares · about {w} × {h} mm · power in steps of {dp} %",
   "mt.done": "[Test grid] {n} squares created (selected – drag them to the right spot).",
   "mt.fontError": "[Test grid] The single-line font could not be loaded.",
+  "mt.noRust": "Rust (WebAssembly) did not answer – the test grid was not inserted.",
   "mt.layer.fill": "Test grid fill",
   "mt.layer.line": "Test grid line",
   "mt.labelLayer": "Test grid text",
