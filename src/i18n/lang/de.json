@@ -1149,6 +1149,7 @@
   "mag.why.grbl": "Erst mit einer GRBL-Maschine verbinden.",
   "mag.why.firmware": "Die automatische Reihe braucht grblHAL oder FluidNC (Ausgänge mit M64/M65). GRBL 1.1 hat dafür keinen sicheren Ausgang.",
   "mag.why.home": "Erst Referenzfahrt machen ($22 an).",
+  "mag.why.noRust": "Die Regeln des Magazins konnten nicht geprüft werden (Rust/WebAssembly hat nicht geantwortet) – das Magazin fährt nicht.",
   "mag.why.inch": "Die Steuerung meldet Zoll ($13=1). Stelle $13=0 ein.",
   "mag.why.outputs": "Befehle für Spanner auf und zu fehlen.",
   "mag.why.same": "Spanner auf und zu haben denselben Befehl.",

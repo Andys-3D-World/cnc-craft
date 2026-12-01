@@ -39,7 +39,7 @@ import { getTools } from "./toolLibrary";
 import { fmtLenShort, unitName } from "./units";
 import { postCtx } from "./post/postContext";
 import { reportsInches } from "./units";
-import { needsSteps, rackBlocked, runsOn, slotForTool, slotOf, type Magazine, type RackBlock, type Slot, type Step } from "./magazine";
+import { needsSteps, rackRules, runsOn, slotForTool, slotOf, type Magazine, type RackBlock, type Slot, type Step } from "./magazine";
 import { rustNow } from "./wasm/rustNow";
 import { magazine, rackOn, saveMagazine, setInSpindle, slotNumber } from "./magazineStore";
 
@@ -596,7 +596,7 @@ export async function measureReference(): Promise<void> {
 
 /** Warum die Reihe gerade nicht fahren darf ("" = darf) */
 export function atcBlocked(): { why: RackBlock; n: number } {
-  return rackBlocked(magazine(), atcEnv());
+  return rackRules(magazine(), atcEnv()).blocked;
 }
 function atcEnv() {
   const n = (k: string) => parseFloat(machine.settings.get(k) ?? "");

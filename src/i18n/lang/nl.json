@@ -1147,6 +1147,7 @@
   "mag.why.grbl": "Maak eerst verbinding met een GRBL-machine.",
   "mag.why.firmware": "Het automatische rek vereist grblHAL of FluidNC (uitgangen met M64/M65). GRBL 1.1 heeft hiervoor geen veilige uitgang.",
   "mag.why.home": "Doe eerst de referentierit (homing) ($22 aan).",
+  "mag.why.noRust": "De regels van het magazijn konden niet worden gecontroleerd (Rust/WebAssembly heeft niet geantwoord) – het magazijn beweegt niet.",
   "mag.why.inch": "De besturing meldt inches ($13=1). Stel $13=0 in.",
   "mag.why.outputs": "De commando's voor trekstang open en dicht ontbreken.",
   "mag.why.same": "Trekstang open en dicht gebruiken hetzelfde commando.",

@@ -256,3 +256,7 @@ export const lookSteps = magSteps("look");
 /** Werkzeugnummern der M6-Zeilen eines Programms (magazine.rs, magazine_start; früher toolNumbersIn in src/magazine.ts) */
 export const toolNumbersIn = (lines: string[]): number[] =>
   call<{ nums: number[] }>("magazine_start", { m: call("magazine_clean", { raw: null }), text: lines.join("\n"), first: "", ids: [] }).nums;
+/** Magazin-Regeln (magazine.rs, magazine_rules; früher rackProblem/rackBlocked in src/magazine.ts) */
+const rules = (m: any, env: object) => call<{ problem: { why: string; n: number }; blocked: { why: string; n: number } }>("magazine_rules", JSON.parse(JSON.stringify({ m, env })));
+export const rackProblem = (m: any) => rules(m, MAG_ENV).problem;
+export const rackBlocked = (m: any, env: object) => rules(m, env).blocked;

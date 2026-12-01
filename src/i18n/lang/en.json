@@ -1149,6 +1149,7 @@
   "mag.why.grbl": "Connect to a GRBL machine first.",
   "mag.why.firmware": "The automatic rack needs grblHAL or FluidNC (outputs with M64/M65). GRBL 1.1 has no safe output for it.",
   "mag.why.home": "Home the machine first ($22 on).",
+  "mag.why.noRust": "The magazine rules could not be checked (Rust/WebAssembly did not answer) – the magazine does not move.",
   "mag.why.inch": "The controller reports inches ($13=1). Set $13=0.",
   "mag.why.outputs": "The commands for drawbar open and closed are missing.",
   "mag.why.same": "Drawbar open and closed use the same command.",

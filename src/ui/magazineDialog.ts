@@ -5,7 +5,7 @@ import { machine, MACHINE_EVENT } from "../machine";
 import { getTools, toolLabel } from "../toolLibrary";
 import { insertRackZone } from "../rackView";
 import { drawingZero } from "../drawingZero";
-import { cleanOutput, MAX_SLOTS, rackBox, rackProblem, type Magazine } from "../magazine";
+import { cleanOutput, MAX_SLOTS, rackBox, rackRules, type Magazine } from "../magazine";
 import { magazine, MAGAZINE_CHANGED, saveMagazine } from "../magazineStore";
 import { atcBlocked, atcManual, onToolChange, toolChangeBusy, type AtcJob } from "../toolChange";
 import { confirmSpindle, spindleKnown, spindleText } from "./magazineStart";
@@ -40,7 +40,7 @@ export function openMagazine(log: (s: string) => void) {
     const act = document.activeElement as HTMLElement | null;
     if (act && ov.contains(act) && act.tagName === "INPUT" && ov.dataset.ready) return; // nicht unter dem Tippen wegziehen
     ov.dataset.ready = "1";
-    const b = rack ? atcBlocked() : { why: "" as const, n: 0 }, p = rackProblem(m), busy = toolChangeBusy() || machine.job.active;
+    const b = rack ? atcBlocked() : { why: "" as const, n: 0 }, p = rackRules(m, { grbl: true, firmware: "", homed: true, inches: false, sensor: true }).problem, busy = toolChangeBusy() || machine.job.active;
     const scroll = ov.querySelector(".dlg-box")?.scrollTop || 0;
     ov.innerHTML = `
     <div class="dlg-box mag-dlg" role="dialog" style="width:min(900px, calc(100vw - 32px));max-height:92vh;overflow:auto;">

@@ -1147,6 +1147,7 @@
   "mag.why.grbl": "Najpierw połącz się z maszyną GRBL.",
   "mag.why.firmware": "Automatyczny rząd wymaga grblHAL lub FluidNC (wyjścia z M64/M65). GRBL 1.1 nie ma do tego bezpiecznego wyjścia.",
   "mag.why.home": "Najpierw wykonaj bazowanie ($22 włączone).",
+  "mag.why.noRust": "Nie udało się sprawdzić reguł magazynka (Rust/WebAssembly nie odpowiedział) – magazynek się nie porusza.",
   "mag.why.inch": "Sterownik podaje cale ($13=1). Ustaw $13=0.",
   "mag.why.outputs": "Brakuje poleceń otwierania i zamykania cięgła.",
   "mag.why.same": "Otwieranie i zamykanie cięgła używają tego samego polecenia.",

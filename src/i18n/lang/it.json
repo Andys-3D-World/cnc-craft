@@ -1147,6 +1147,7 @@
   "mag.why.grbl": "Collegati prima a una macchina GRBL.",
   "mag.why.firmware": "La fila automatica richiede grblHAL o FluidNC (uscite con M64/M65). GRBL 1.1 non ha un'uscita sicura per questo.",
   "mag.why.home": "Esegui prima l'homing ($22 attivo).",
+  "mag.why.noRust": "Non è stato possibile verificare le regole del magazzino (Rust/WebAssembly non ha risposto): il magazzino non si muove.",
   "mag.why.inch": "Il controller segnala in pollici ($13=1). Imposta $13=0.",
   "mag.why.outputs": "Mancano i comandi per aprire e chiudere il tirante.",
   "mag.why.same": "Apertura e chiusura del tirante usano lo stesso comando.",

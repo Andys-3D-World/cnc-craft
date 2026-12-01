@@ -316,6 +316,12 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
         // Werkzeugmagazin beim Start (magazine.rs) wie magazine_start in der App: Werkzeugnummern im Programm, ihre Plätze
         // Formen ändern (shapes.rs) wie shape_check in der App: Spiegeln, Drehen …
         "shape_check" => shapes::run(a.get("job").unwrap_or(&Value::Null))?,
+        // Magazin-Regeln (magazine.rs): stimmt die Einrichtung (problem), darf die Reihe gerade fahren (blocked)
+        "magazine_rules" => {
+            let m: magazine::Magazine = parse(a, "m")?;
+            let env: magazine::RackEnv = parse(a, "env")?;
+            json!({ "problem": magazine::rack_problem(&m), "blocked": magazine::rack_blocked(&m, &env) })
+        }
         "magazine_start" => {
             let m: magazine::Magazine = parse(a, "m")?;
             let text: String = parse(a, "text")?;

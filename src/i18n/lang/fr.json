@@ -1147,6 +1147,7 @@
   "mag.why.grbl": "Connectez-vous d'abord à une machine GRBL.",
   "mag.why.firmware": "Le râtelier automatique nécessite grblHAL ou FluidNC (sorties avec M64/M65). GRBL 1.1 n'a pas de sortie sûre pour cela.",
   "mag.why.home": "Faites d'abord la prise d'origine ($22 activé).",
+  "mag.why.noRust": "Les règles du magasin n’ont pas pu être vérifiées (Rust/WebAssembly n’a pas répondu) – le magasin ne bouge pas.",
   "mag.why.inch": "La commande signale des pouces ($13=1). Réglez $13=0.",
   "mag.why.outputs": "Les commandes d'ouverture et de fermeture de la tirette manquent.",
   "mag.why.same": "L'ouverture et la fermeture de la tirette utilisent la même commande.",

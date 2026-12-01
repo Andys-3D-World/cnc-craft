@@ -12,7 +12,7 @@
  *    die kommen auch in Programmen vor, dann ginge der Spanner bei laufender Spindel auf
  *  - jeder Platz wird zuerst Schritt für Schritt geprüft; jede Änderung an den Werten verlangt das neu
  */
-import { rustOnly } from "./wasm/rustNow.ts";
+import { rustNow, rustOnly } from "./wasm/rustNow.ts";
 export type MagKind = "off" | "hand" | "rack";
 export type Entry = "top" | "fork";
 export type Dir = "x+" | "x-" | "y+" | "y-";
@@ -83,22 +83,6 @@ export function rackBox(m: Magazine, zero: { x: number; y: number }, withSlide =
 }
 
 export type MagProblem = "outputs" | "same" | "noSlot" | "unset" | "clear" | "near" | "double" | "";
-/** Stimmen die Einstellungen der Reihe? Grund und Platz */
-export function rackProblem(m: Magazine): { why: MagProblem; n: number } {
-  if (!m.open || !m.close) return { why: "outputs", n: 0 };
-  if (m.open === m.close) return { why: "same", n: 0 };
-  if (!m.slots.length) return { why: "noSlot", n: 0 };
-  for (const s of m.slots) {
-    if (!s.set) return { why: "unset", n: s.n };
-    if (m.zClear < s.z + m.approach + 5) return { why: "clear", n: s.n };
-  }
-  for (let i = 0; i < m.slots.length; i++) for (let j = i + 1; j < m.slots.length; j++) {
-    const a = m.slots[i], b = m.slots[j];
-    if (Math.hypot(a.x - b.x, a.y - b.y) < 8) return { why: "near", n: b.n };
-    if (a.toolId && a.toolId === b.toolId) return { why: "double", n: b.n };
-  }
-  return { why: "", n: 0 };
-}
 
 /**
  * Ein Schritt des Wechsels. down = fährt nach unten oder quer in den Platz und darf das nur genau dort
@@ -127,17 +111,16 @@ export function runsOn(m: Magazine, want: Slot): boolean {
   return m.auto && !!old && !needsSteps(m, old, "put") && !needsSteps(m, want, "get");
 }
 
-export type RackBlock = "grbl" | "firmware" | "home" | "inch" | "sensor" | "spindle" | MagProblem;
-/** Darf die Reihe jetzt fahren? */
-export function rackBlocked(m: Magazine, o: { grbl: boolean; firmware: string; homed: boolean; inches: boolean; sensor: boolean }): { why: RackBlock; n: number } {
-  if (!o.grbl) return { why: "grbl", n: 0 };
-  // Ausgänge mit M64/M65 gibt es bei grblHAL und FluidNC, nicht bei GRBL 1.1
-  if (o.firmware !== "grblHAL" && o.firmware !== "FluidNC") return { why: "firmware", n: 0 };
-  if (!o.homed) return { why: "home", n: 0 };
-  if (o.inches) return { why: "inch", n: 0 };
-  const p = rackProblem(m);
-  if (p.why) return p;
-  if (!o.sensor) return { why: "sensor", n: 0 };
-  if (m.inSpindle < 0) return { why: "spindle", n: 0 };
-  return { why: "", n: 0 };
+export type RackBlock = "grbl" | "firmware" | "home" | "inch" | "sensor" | "spindle" | "noRust" | MagProblem;
+
+type Why<T> = { why: T; n: number };
+const whyOk = (x: any) => !!x && typeof x.why === "string" && Number.isFinite(x.n);
+/**
+ * Regeln des Magazins – nur Rust (magazine.rs, magazine_rules als WebAssembly): stimmt die Einrichtung, darf die Reihe
+ * gerade fahren. Ohne brauchbare Antwort: gesperrt („noRust“), damit nichts fährt
+ */
+export function rackRules(m: Magazine, env: { grbl: boolean; firmware: string; homed: boolean; inches: boolean; sensor: boolean }): { problem: Why<MagProblem>; blocked: Why<RackBlock> } {
+  const r = rustNow<{ problem: Why<MagProblem>; blocked: Why<RackBlock> }>("magazine_rules", JSON.parse(JSON.stringify({ m, env })));
+  if (r && whyOk(r.problem) && whyOk(r.blocked)) return r;
+  return { problem: { why: "", n: 0 }, blocked: { why: "noRust", n: 0 } };
 }
