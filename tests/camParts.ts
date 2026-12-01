@@ -253,3 +253,6 @@ const magSteps = (what: string) => (m: any, slot: any): any[] => call<{ steps: a
 export const getSteps = magSteps("get");
 export const putSteps = magSteps("put");
 export const lookSteps = magSteps("look");
+/** Werkzeugnummern der M6-Zeilen eines Programms (magazine.rs, magazine_start; früher toolNumbersIn in src/magazine.ts) */
+export const toolNumbersIn = (lines: string[]): number[] =>
+  call<{ nums: number[] }>("magazine_start", { m: call("magazine_clean", { raw: null }), text: lines.join("\n"), first: "", ids: [] }).nums;

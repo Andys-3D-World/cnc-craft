@@ -2,8 +2,8 @@
 import { t } from "../i18n/i18n";
 import { machine, MACHINE_EVENT } from "../machine";
 import { getTools, toolLabel } from "../toolLibrary";
-import { slotForTool, slotOf, toolNumbersIn } from "../magazine";
-import { importInApp, readInRust } from "../importers/importRust";
+import { slotOf } from "../magazine";
+import { rustNow } from "../wasm/rustNow";
 import { magazine, rackOn, setInSpindle } from "../magazineStore";
 import { atcBlocked, atcManual } from "../toolChange";
 import { askChoice } from "./unsavedDialog";
@@ -40,20 +40,18 @@ export function spindleKnown() { sure = `${machine.port}|${magazine().inSpindle}
 export async function magazineAllowsStart(lines: string[], firstTool: string, resume: boolean, log: (s: string) => void): Promise<boolean> {
   if (!rackOn() || machine.protocol !== "grbl") return true;
   const m = magazine(), tools = getTools();
-  // in the app Rust reads the tool numbers and finds the slot of the first tool (magazine.rs, magazine_start); without Rust
-  // and for very long programs the window does it
+  // only Rust reads the tool numbers and finds the slots (magazine.rs, magazine_start as WebAssembly); without an answer
+  // the job does not start
   const ids = tools.map(x => x.id), find = !resume && firstTool ? firstTool : "";
-  const ts = () => ({ nums: toolNumbersIn(lines), first: find ? slotForTool(m, find)?.n ?? null : null });
-  const r = importInApp() && lines.length <= 200_000
-    ? await readInRust<{ nums: number[]; first: number | null }>("magazine_start", { m, text: lines.join("\n"), first: find, ids }, ts,
-      { usable: x => Array.isArray(x?.nums) && x.nums.every(n => Number.isInteger(n) && n >= 0) && (x.first === null || Number.isInteger(x.first)) })
-    : ts();
+  const r = rustNow<{ nums: number[]; first: number | null; slots: (number | null)[] }>("magazine_start", JSON.parse(JSON.stringify({ m, text: lines.join("\n"), first: find, ids })));
+  if (!r || !Array.isArray(r.nums) || !r.nums.every((n: number) => Number.isInteger(n) && n >= 0) || !(r.first === null || Number.isInteger(r.first))
+    || !Array.isArray(r.slots) || r.slots.length !== r.nums.length) { log(`⛔ ${t("mag.err.noRust")}`); return false; }
   const nums = r.nums, first = r.first === null ? null : { n: r.first };
   if (!nums.length && (!first || first.n === m.inSpindle)) return true;
   const hand = async (text: string) => (await askChoice(t("mag.title"), text, [
     { key: "no", label: t("dlg.cancel"), cancel: true, primary: true }, { key: "hand", label: t("mag.byHand") }
   ])) === "hand";
-  const missing = nums.filter(n => !n || !slotForTool(m, tools[n - 1]?.id || ""));
+  const missing = nums.filter((n: number, i: number) => !n || r.slots[i] === null);
   if (missing.length) return hand(t("mag.missing", { list: missing.map(n => (n ? "T" + n + (tools[n - 1] ? " " + tools[n - 1].name : "") : "T?")).join(", ") }));
   const b = atcBlocked();
   if (b.why) return hand(t("mag.why." + b.why, { n: b.n }));

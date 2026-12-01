@@ -127,18 +127,6 @@ export function runsOn(m: Magazine, want: Slot): boolean {
   return m.auto && !!old && !needsSteps(m, old, "put") && !needsSteps(m, want, "get");
 }
 
-/** Werkzeugnummern der M6-Zeilen eines Programms (auch „T2“ in einer Zeile davor). 0 = M6 ohne Nummer */
-export function toolNumbersIn(lines: string[]): number[] {
-  const out: number[] = [];
-  let last = 0;
-  for (const raw of lines) {
-    const l = raw.replace(/\([^)]*\)/g, " ").replace(/;.*$/, "").toUpperCase();
-    const t = l.match(/T\s*(\d+)/);
-    if (t) last = parseInt(t[1], 10);
-    if (/M0*6(?!\d)/.test(l) && !out.includes(last)) out.push(last);
-  }
-  return out;
-}
 export type RackBlock = "grbl" | "firmware" | "home" | "inch" | "sensor" | "spindle" | MagProblem;
 /** Darf die Reihe jetzt fahren? */
 export function rackBlocked(m: Magazine, o: { grbl: boolean; firmware: string; homed: boolean; inches: boolean; sensor: boolean }): { why: RackBlock; n: number } {

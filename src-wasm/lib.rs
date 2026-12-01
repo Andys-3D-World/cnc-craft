@@ -313,6 +313,18 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
         "stock_mark_check" => stockgrid::mark(&parse(a, "job")?),
         "free_spot_check" => stockgrid::spot(&parse(a, "job")?),
         // Werkzeugmagazin (magazine.rs) wie magazine_check in der App: die Fahrschritte für Holen/Ablegen/Anfahren
+        // Werkzeugmagazin beim Start (magazine.rs) wie magazine_start in der App: Werkzeugnummern im Programm, ihre Plätze
+        "magazine_start" => {
+            let m: magazine::Magazine = parse(a, "m")?;
+            let text: String = parse(a, "text")?;
+            let first: String = parse(a, "first")?;
+            let ids: Vec<String> = parse(a, "ids")?;
+            let lines: Vec<String> = text.split('\n').map(String::from).collect();
+            let nums = magazine::tool_numbers_in(&lines);
+            let at = |id: &str| magazine::slot_for_tool(&m, id).map(|s| s.n);
+            let slots: Vec<Option<f64>> = nums.iter().map(|&n| at(if n >= 1.0 { ids.get(n as usize - 1).map_or("", |s| s.as_str()) } else { "" })).collect();
+            json!({ "nums": nums, "first": if first.is_empty() { None } else { at(&first) }, "slots": slots })
+        }
         "magazine_check" => {
             let m: magazine::Magazine = parse(a, "m")?;
             let slot: magazine::Slot = parse(a, "slot")?;
