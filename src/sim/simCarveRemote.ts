@@ -9,7 +9,7 @@
  *
  * Vorschau im Browser: dieselbe Sitzung im WebAssembly (WasmCarve) – je Bild ein kurzer Schritt (die Uhr dafür gibt
  * rustNow.ts beim Laden mit). Klappt das Öffnen nicht (Rust fehlt, Programm zu groß, andere Rastermaße), rechnet das
- * Fenster selbst.
+ * Fenster nichts mehr selbst: das Material bleibt dann unberührt, die Konsole sagt warum.
  */
 import type { SimProgram } from "./gcodeParser.ts";
 import type { LiveCarve, LiveCarveOptions, RemoteCarve } from "./simCarve.ts";
@@ -22,7 +22,7 @@ const same = (a: Pos, b: Pos) => a.i === b.i && Math.abs(a.u - b.u) < 1e-9;
 /** so lange rechnet Rust je Anfrage (Millisekunden) – läuft neben dem Fenster, hält es nicht auf */
 const STEP_MS = 25;
 
-/** Platzhalter, solange Rust die Sitzung öffnet: das Fenster rechnet in der Zeit nicht selbst */
+/** Platzhalter, solange Rust die Sitzung öffnet */
 class Opening implements RemoteCarve {
   target: Pos = { i: 0, u: 0 };
   setTarget(i: number, u: number) { this.target = { i, u }; }
@@ -62,7 +62,7 @@ class RustCarve implements RemoteCarve {
 
   pump(c: LiveCarve): boolean {
     if (this.failed) {
-      // Rust antwortet nicht mehr: das Fenster rechnet ab hier selbst, von vorn
+      // Rust antwortet nicht mehr: Material wieder unberührt, nichts rechnet weiter
       c.setRemote(null);
       c.h.fill(0);
       c.dirty = [0, 0, c.nx, c.ny];
@@ -73,8 +73,8 @@ class RustCarve implements RemoteCarve {
     if (this.ready) {
       const buf = this.ready;
       this.ready = null;
-      // eine Antwort, die nicht passt, darf die Zeichen-Schleife nicht anhalten: dann rechnet das Fenster selbst
-      try { changed = this.apply(c, buf); } catch (e) { console.warn("live carve: answer from Rust not readable, the window carves again", e); this.failed = true; return false; }
+      // eine Antwort, die nicht passt, darf die Zeichen-Schleife nicht anhalten
+      try { changed = this.apply(c, buf); } catch (e) { console.warn("live carve: answer from Rust not readable – the material stays uncut", e); this.failed = true; return false; }
     }
     if (!this.inFlight && !this.closed && (this.lastBusy || !this.asked || !same(this.asked, this.target))) this.ask();
     return changed;
@@ -90,7 +90,7 @@ class RustCarve implements RemoteCarve {
         const buf = await invoke<ArrayBuffer>("live_carve_step", { id: this.id, i: t.i, u: t.u, ms: STEP_MS });
         if (!this.closed) this.ready = buf;
       } catch (e) {
-        console.warn("live carve in Rust stopped, the window carves again", e);
+        console.warn("live carve in Rust stopped – the material stays uncut", e);
         this.failed = true;
       } finally {
         this.inFlight = false;
@@ -172,8 +172,8 @@ class WasmCarve implements RemoteCarve {
     const t = { ...this.target };
     const r = rustNowBin("live_carve_step", new TextEncoder().encode(JSON.stringify({ id: this.id, i: t.i, u: t.u, ms: WASM_STEP_MS })));
     if (!r) {
-      // Rust antwortet nicht mehr: das Fenster rechnet ab hier selbst, von vorn
-      console.warn("live carve in Rust (WebAssembly) stopped, the window carves again");
+      // Rust antwortet nicht mehr: Material wieder unberührt, nichts rechnet weiter
+      console.warn("live carve in Rust (WebAssembly) stopped – the material stays uncut");
       this.failed = true;
       c.setRemote(null);
       c.h.fill(0);
@@ -202,7 +202,7 @@ const sameGrid = (c: LiveCarve, f: CarveInfo | undefined) =>
 
 /**
  * In der App: Rust rechnet den Materialabtrag dieses LiveCarve. Bis Rust bereit ist, wartet das Raster; geht es nicht,
- * rechnet das Fenster selbst (ab dem Anfang – bis dahin hat es nichts gerechnet).
+ * bleibt das Material unberührt.
  */
 export function carveInRust(c: LiveCarve, p: SimProgram, o: LiveCarveOptions): void {
   const body = liveCarveBody(p, o, [0, 0]);
@@ -212,7 +212,7 @@ export function carveInRust(c: LiveCarve, p: SimProgram, o: LiveCarveOptions): v
     if (!rustNowReady()) return;
     const r = rustNowRaw<{ id: number | null; info?: CarveInfo }>("live_carve_open", body);
     if (!r || r.id === null) return;
-    if (!sameGrid(c, r.info)) { rustNow("live_carve_close", { id: r.id }); console.warn("live carve: Rust grid differs from the window's – the window carves itself"); return; }
+    if (!sameGrid(c, r.info)) { rustNow("live_carve_close", { id: r.id }); console.warn("live carve: Rust grid differs from the window's – the material stays uncut"); return; }
     c.setRemote(new WasmCarve(r.id, { i: 0, u: 0 }));
     return;
   }
@@ -226,7 +226,7 @@ export function carveInRust(c: LiveCarve, p: SimProgram, o: LiveCarveOptions): v
       const f = r.info;
       if (r.id === null || !sameGrid(c, f)) {
         if (r.id !== null) await invoke("live_carve_close", { id: r.id });
-        console.warn("live carve: Rust grid differs from the window's – the window carves itself");
+        console.warn("live carve: Rust grid differs from the window's – the material stays uncut");
         c.setRemote(null);
         return;
       }
@@ -234,7 +234,7 @@ export function carveInRust(c: LiveCarve, p: SimProgram, o: LiveCarveOptions): v
       // beim Entwickeln im Terminal sichtbar: ab jetzt rechnet Rust (kein Vergleich mehr mit dem TypeScript)
       if ((import.meta as any).env?.DEV) void invoke("dev_log", { text: `live carve: material removal computed in Rust (${c.nx} × ${c.ny} cells), the window only draws` }).catch(() => {});
     } catch (e) {
-      console.warn("live carve: Rust not available – the window carves itself", e);
+      console.warn("live carve: Rust not available – the material stays uncut", e);
       if (c.remote === opening) c.setRemote(null);
     }
   })();

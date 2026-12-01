@@ -1,13 +1,13 @@
-// Live material removal in the simulation: TypeScript (src/sim/simCarve.ts) and Rust (src-tauri/src/simcarve.rs) must
-// give the same height raster (bit for bit), the same laser/plasma doses and the same warnings (rapid or spindle off in
-// the material, shank, holder) when the program is carved from the start up to a point – mill with every tool shape,
-// laser with power and speed, plasma, rotary round, square, polygon and cone. Body and summary as in the app
-// (src/sim/simCarveRust.ts). Pinned in fixtures/simcarve-cases.json.gz.
-// After a wanted change:  UPDATE_FIXTURES=1 npm test  then  cd src-tauri && cargo test simcarve
+// Live material removal in the simulation – computed only in Rust (src-tauri/src/simcarve.rs; here the WebAssembly
+// session that LiveCarve.create attaches). The pinned summaries in fixtures/simcarve-cases.json.gz were recorded when
+// the window (src/sim/simCarve.ts) still carved itself: the same height raster bit for bit and the same warnings (rapid
+// or spindle off in the material, shank, holder) when the program is carved from the start up to a point – mill with
+// every tool shape, laser with power and speed, plasma, rotary round, square, polygon and cone. `cargo test simcarve`
+// compares the same cases.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
-import { gunzipSync, gzipSync } from "node:zlib";
+import { readFileSync } from "node:fs";
+import { gunzipSync } from "node:zlib";
 import { parseGcodeProgram } from "../src/sim/gcodeParser.ts";
 import { LiveCarve, type LiveCarveOptions } from "../src/sim/simCarve.ts";
 import { wrapSimProgram } from "./rustWrap.ts";
@@ -89,42 +89,11 @@ test("live carve: pinned result for Rust (simcarve-cases.json.gz)", () => {
   add("rotary cone surface", wrapLines, { tools: [TOOLS.v60], thickness: 15 }, [], { R: 15, mode: "surface", stock: { ...round, shape: "cone", d0: 30, d1: 20, coneLen: 50 } });
   add("rotary laser", wrapLines.map(l => l.replace("M3", "M4 S700")), { kind: "laser", tools: [], thickness: 2 }, [], { R: 15, mode: "surface", stock: round });
   assert.ok(cases.length >= 30 && (cases as any[]).some(c => c.want?.warnings?.length));
-  const text = JSON.stringify(cases) + "\n";
-  if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(text, { level: 9 }));
-  assert.equal(gunzipSync(readFileSync(file)).toString(), text, "fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change");
-});
-
-test("live carve: compared with Rust only when carved in one go, not after playing", () => {
-  // Beim Abspielen hält die Rechnung an der Werkzeugstelle an und drückt dort zusätzlich ab – das Raster hängt dann vom
-  // Weg ab. Rust rechnet am Stück: verglichen wird nur, wenn auch das Fenster am Stück gerechnet hat.
-  const p = parseGcodeProgram(pocket), o: LiveCarveOptions = { tools: [TOOLS.v60], thickness: 6 };
-  let done = 0;
-  const one = LiveCarve.create(p, o)!;
-  one.onDone = () => done++;
-  one.setTarget(p.n, 0);
-  while (one.busy) one.advance(1e9);
-  assert.equal(done, 1, "in one go: compared");
-  assert.ok(one.straight);
-
-  let played = 0;
-  const two = LiveCarve.create(p, o)!;
-  two.onDone = () => played++;
-  for (let i = 0; i < p.n; i++) for (const u of [0.25, 0.6]) { two.setTarget(i, u); while (two.busy) two.advance(1e9); }
-  two.setTarget(p.n, 0);
-  while (two.busy) two.advance(1e9);
-  assert.equal(played, 0, "after playing: not compared");
-  assert.equal(two.straight, false);
-  // the raster really depends on the way – that is why it is not compared
-  assert.notDeepEqual(Array.from(two.h), Array.from(one.h));
-
-  // back to the start (no in-between state): in one go again, compared
-  two.onDone = () => played++;
-  two.setTarget(0, 0);
-  while (two.busy) two.advance(1e9);
-  two.setTarget(p.n, 0);
-  while (two.busy) two.advance(1e9);
-  assert.equal(played, 1, "after going back to the start and carving in one go: compared");
-  assert.deepEqual(Array.from(two.h), Array.from(one.h));
+  // the window's raster is filled by Rust now; the pinned summaries were recorded when the window still carved itself.
+  // Compared without "touched" (laser/plasma: which move last hit a cell – an inner list of the window's former carving)
+  const strip = (list: any[]) => list.map(c => ({ ...c, want: c.want && { ...c.want, touched: undefined } }));
+  const pinned = JSON.parse(gunzipSync(readFileSync(file)).toString());
+  assert.deepEqual(strip(JSON.parse(JSON.stringify(cases))), strip(pinned));
 });
 
 test("live carve: a target at the end of a move comes to rest (end of the simulation)", () => {

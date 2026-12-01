@@ -43,7 +43,6 @@ import { importInApp } from "../importers/importRust";
 import { rotary } from "../rotary";
 import { refRadius } from "../rotaryStock";
 import { LiveCarve, toolSections, type WarnKind, type CarveKind, type LiveCarveOptions } from "./simCarve";
-import { carveInRust } from "./simCarveRemote";
 import { activeLayer, laserSettings } from "../laserLayers";
 import { activeCut } from "../plasmaCuts";
 import { getStock } from "../stock";
@@ -1024,8 +1023,6 @@ function rebuildCarve(sync = true) {
       sMax: laserSettings.sMax, kerf: activeCut?.kerf || 1.5
     };
     c = LiveCarve.create(prog, o);
-    // Rust rechnet den Materialabtrag (simcarve.rs; App: eigener Faden, Browser: WebAssembly), das Fenster zeichnet nur
-    if (c) carveInRust(c, prog, o);
     const inp = $<HTMLInputElement>("sim-thick");
     inp.placeholder = String(auto);
     if (!thickOverride) inp.value = "";
