@@ -143,6 +143,7 @@ pub fn run(job: &Job) -> Value {
 
 /// Für das Fenster (WebAssembly) und die Tests: op "bars" ({ code: Striche oder null = Text passt nicht }), "values"
 /// (Code-128-Zeichenwerte), "eanCheck" (Prüfziffer), "table" (die 107 Code-128-Muster)
+#[allow(dead_code)]
 pub fn parts(a: &Value) -> Result<Value, String> {
     let st = |k: &str| a.get(k).and_then(|v| v.as_str()).map(String::from).ok_or_else(|| k.to_string());
     match a.get("op").and_then(|v| v.as_str()) {

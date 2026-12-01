@@ -1,3 +1,4 @@
+import "./rustGen.ts"; // loads the WebAssembly (stored lists are checked only in Rust)
 // Workshop sync (libSync.ts) runs every minute and on every window focus and applies the shared libraries. When nothing
 // is different, applying must not report a change: every report made the simulation and more rebuild (the window hung
 // during a plasma job, 30.11.).

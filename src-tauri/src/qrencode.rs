@@ -445,6 +445,7 @@ pub fn qr_outlines(m: &[Vec<bool>]) -> Vec<Vec<Pt>> {
 
 /// Für das Fenster (WebAssembly) und die Tests: op "encode" ({ code: QR-Code mit Umrissen oder null = Text zu lang }),
 /// "penalty" (Strafpunkte einer Maske aus Zeilen "0101…")
+#[allow(dead_code)]
 pub fn parts(a: &serde_json::Value) -> Result<serde_json::Value, String> {
     use serde_json::json;
     let st = |k: &str| a.get(k).and_then(|v| v.as_str()).ok_or_else(|| k.to_string());

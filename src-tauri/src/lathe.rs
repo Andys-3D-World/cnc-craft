@@ -130,7 +130,7 @@ pub struct Output {
 
 // ---------------- Raster ----------------
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Grid {
+pub struct Grid {
     pub(crate) z0: f64,
     pub(crate) h: f64,
     pub(crate) n: usize,

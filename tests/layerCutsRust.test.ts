@@ -1,3 +1,4 @@
+import "./rustGen.ts"; // loads the WebAssembly (stored lists are checked only in Rust)
 // Laser layers and plasma cuts: TypeScript (src/laserLayers.ts, src/plasmaCuts.ts) and Rust (src-tauri/src/layercuts.rs) must
 // clean stored entries and work out effectiveLayer the same way. This test pins the TypeScript answers in
 // tests/fixtures/layercuts-cases.json.gz; `cargo test same_layers_and_cuts` runs the same jobs in Rust.

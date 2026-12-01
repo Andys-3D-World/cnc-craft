@@ -1,3 +1,4 @@
+import "./rustGen.ts"; // loads the WebAssembly (stored lists are checked only in Rust)
 // Splitting a large part for laser and plasma: TypeScript (src/splitBeam.ts) and Rust (src-tauri/src/splitbeam.rs) must pick
 // the same cutting layers and give every shape the same cut/fill/line, kerf and margin, and the same fingerprint. Pinned in
 // tests/fixtures/splitbeam-cases.json.gz; `cargo test same_split_beams` runs the same jobs in Rust.

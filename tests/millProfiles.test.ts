@@ -1,3 +1,4 @@
+import "./rustGen.ts"; // loads the WebAssembly (stored lists are checked only in Rust)
 // Tests für die Fräs-Profile und Schnittwerte je Form – laufen mit `npm test`
 import { test } from "node:test";
 import assert from "node:assert/strict";

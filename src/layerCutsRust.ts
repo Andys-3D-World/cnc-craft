@@ -1,11 +1,18 @@
 /**
- * LASER-EBENEN UND PLASMA-SCHNITTE GEGEN RUST PRÜFEN (src-tauri/src/layercuts.rs)
- *
- * Beim Laden der Listen prüft Rust die Einträge ein zweites Mal, beim Laser-G-Code rechnet es effectiveLayer nach (eigene
- * Werte einer Form – Material-Testraster, Testkarte). Das Fenster vergleicht; benutzt wird weiter sein Ergebnis. Je Art
- * höchstens ein Vergleich pro Sekunde.
+ * LASER-EBENEN, PLASMA-SCHNITTE, WERKZEUGE, FRÄS-PROFILE: gespeicherte Listen prüft nur Rust (layercuts.rs, cutdata.rs –
+ * im Fenster als WebAssembly). Eine leere Kennung schreibt Rust als "x?"; die neue Kennung vergibt das Fenster.
+ * checkLayerCuts: Vergleich, wo das Fenster noch selbst rechnet (eigene Werte einer Form beim Laser-G-Code).
  */
 import { checkImport, importInApp } from "./importers/importRust.ts";
+import { rustOnly } from "./wasm/rustNow.ts";
+
+/** Liste nur in Rust prüfen (cmd + Auftrag); "x?" = leere Kennung → eine neue aus der Uhrzeit, wie früher im Fenster */
+export function cleanListInRust<T extends { id: string }>(cmd: "layer_cuts_check" | "cut_data_check", job: Record<string, unknown>, label: string): T[] {
+  let plain: unknown;
+  try { plain = JSON.parse(JSON.stringify(job)); } catch { return []; }
+  const list = rustOnly<T[]>(cmd, { job: plain }, label, (r: unknown) => r, Array.isArray);
+  return list.map(e => (e.id === "x?" ? { ...e, id: "x" + Date.now().toString(36) } : e));
+}
 
 const last = new Map<string, number>();
 

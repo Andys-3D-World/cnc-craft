@@ -15,7 +15,7 @@
  * Reine Logik ohne Oberfläche – Tests: tests/millProfiles.test.ts
  */
 
-import { checkCutData } from "./cutDataRust.ts";
+import { cleanListInRust } from "./layerCutsRust.ts";
 
 export const MILL_PROFILES_CHANGED = "cnc-mill-profiles-changed";
 const KEY = "cnc_craft_mill_profiles";
@@ -58,39 +58,17 @@ function pos(v: unknown, max: number): number | null {
   return Number.isFinite(n) && n > 0 ? Math.min(max, n) : null;
 }
 
-function cleanId(v: unknown): string {
-  return String(v ?? "").replace(/[^A-Za-z0-9_.-]/g, "_").slice(0, 64);
-}
-
 /** Profil aus Speicher/Datei prüfen: nur bekannte Felder; Pflichtwert kaputt = null */
+/** Ein Profil prüfen – nur in Rust (wie sanitizeProfiles); null = nicht brauchbar */
 export function sanitizeProfile(x: any): MillProfile | null {
   if (!x || typeof x !== "object") return null;
-  const feedrate = pos(x.feedrate, 100000), rpm = pos(x.rpm, 100000), stepZ = pos(x.stepZ, 100);
-  if (feedrate === null || rpm === null || stepZ === null) return null;
-  const id = cleanId(x.id);
-  if (!id) return null;
-  const plungeFeed = pos(x.plungeFeed, 100000), diameter = pos(x.diameter, 1000);
-  const toolId = typeof x.toolId === "string" ? cleanId(x.toolId) : "";
-  const name = String(x.name ?? "").replace(/[\r\n\t]+/g, " ").trim().slice(0, 60) || "?";
-  return {
-    id, name, feedrate, rpm, stepZ,
-    ...(plungeFeed !== null ? { plungeFeed } : {}),
-    ...(toolId ? { toolId } : {}),
-    ...(diameter !== null ? { diameter } : {})
-  };
+  return sanitizeProfiles([x])[0] ?? null;
 }
 
+/** Gespeicherte oder eingelesene Profil-Liste prüfen – nur in Rust (cutdata.rs) */
 export function sanitizeProfiles(list: unknown): MillProfile[] {
   if (!Array.isArray(list)) return [];
-  const seen = new Set<string>(), out: MillProfile[] = [];
-  for (const x of list.slice(0, MAX_PROFILES * 2)) {
-    const p = sanitizeProfile(x);
-    if (!p || seen.has(p.id)) continue;
-    seen.add(p.id);
-    out.push(p);
-    if (out.length >= MAX_PROFILES) break;
-  }
-  return out;
+  return cleanListInRust<MillProfile>("cut_data_check", { op: "profiles", raw: list }, "millProfiles");
 }
 
 /**
@@ -174,7 +152,6 @@ export function getMillProfiles(): MillProfile[] {
   let list: unknown = [];
   try { list = JSON.parse(localStorage.getItem(KEY) || "[]"); } catch { /* leer lassen */ }
   cache = sanitizeProfiles(list);
-  checkCutData({ op: "profiles", raw: list }, cache); // Rust prüft dieselbe Liste (nur Vergleich)
   return cache;
 }
 
@@ -235,7 +212,6 @@ function sameValues(a: MillProfile, b: MillProfile) {
 export function importMillProfiles(data: unknown, replace: boolean): number {
   if (!Array.isArray(data)) return 0;
   const incoming = sanitizeProfiles(data);
-  checkCutData({ op: "profiles", raw: data }, incoming);
   const list = getMillProfiles();
   if (replace) {
     list.splice(0, list.length, ...incoming);

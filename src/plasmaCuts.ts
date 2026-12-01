@@ -14,9 +14,9 @@
  */
 import { t } from "./i18n/i18n";
 import { LAYER_COLORS } from "./laserLayers";
-import { syncFields, stamp, noteRemoved, noteOrder, sortByOrder } from "./syncStamp";
+import { stamp, noteRemoved, noteOrder, sortByOrder } from "./syncStamp";
 import { SPOT_MS_MIN, SPOT_MS_MAX } from "./plasmaSpot";
-import { checkLayerCuts, listForRust } from "./layerCutsRust";
+import { cleanListInRust } from "./layerCutsRust";
 
 export interface PlasmaCut {
   id: string;
@@ -84,7 +84,6 @@ export function initPlasmaCuts() {
     if (raw) {
       const list = JSON.parse(raw);
       cuts = sanitizeList(list);
-      checkLayerCuts({ op: "plasma", raw: list }, listForRust(list, cuts)); // Rust prüft dieselbe Liste (nur Vergleich)
     }
   } catch { cuts = []; }
   if (cuts.length === 0) {
@@ -105,9 +104,10 @@ export function initPlasmaCuts() {
   } catch { /* Standardwerte */ }
 }
 
+/** Gespeicherte oder eingelesene Liste prüfen – nur in Rust */
 export function sanitizeList(list: any): PlasmaCut[] {
   if (!Array.isArray(list)) return [];
-  return list.filter(x => x && typeof x.id === "string").map(sanitize);
+  return cleanListInRust<PlasmaCut>("layer_cuts_check", { op: "plasma", raw: list }, "plasmaCuts");
 }
 
 function num(v: any, d: number, min: number, max: number) {
@@ -115,25 +115,11 @@ function num(v: any, d: number, min: number, max: number) {
   return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : d;
 }
 
+/** Einen Schnitt prüfen – nur in Rust (wie sanitizeList) */
 function sanitize(x: any): PlasmaCut {
-  return {
-    // aus importierten Dateien: nur harmlose Zeichen (die ID landet in HTML-Attributen)
-    id: String(x.id).replace(/[^A-Za-z0-9_.-]/g, "_").slice(0, 64) || "x" + Date.now().toString(36),
-    name: String(x.name || "?").slice(0, 120),
-    color: /^#[0-9a-f]{6}$/i.test(x.color) ? x.color : LAYER_COLORS[0],
-    speed: num(x.speed, 1500, 1, 50000),
-    kerf: num(x.kerf, 1.5, 0, 20),
-    pierceHeight: num(x.pierceHeight, 3.8, 0, 50),
-    pierceDelay: num(x.pierceDelay, 0.5, 0, 30),
-    cutHeight: num(x.cutHeight, 1.5, 0, 50),
-    leadIn: num(x.leadIn, 3, 0, 50),
-    leadOut: num(x.leadOut, 0, 0, 50),
-    material: typeof x.material === "string" ? x.material.slice(0, 60) : "",
-    thickness: num(x.thickness, 0, 0, 200),
-    amps: num(x.amps, 0, 0, 1000),
-    notes: typeof x.notes === "string" ? x.notes.slice(0, 500) : "",
-    ...syncFields(x)
-  };
+  const r = sanitizeList([x]);
+  if (!r.length) throw new Error("plasma cut: not usable");
+  return r[0];
 }
 
 function save() {

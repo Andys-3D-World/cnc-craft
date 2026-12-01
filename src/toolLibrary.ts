@@ -17,12 +17,13 @@
  *   - die Werkzeug-Auswahl im CAM-Bereich (rechte Seite)
  */
 import { t } from "./i18n/i18n";
-import { ToolType, Helix, ToolGeom } from "./toolGraphics";
-import { Coating, COATINGS } from "./toolCoating";
-import { syncFields, stamp, noteRemoved, noteOrder, sortByOrder } from "./syncStamp";
+import { ToolType, ToolGeom } from "./toolGraphics";
+import { Coating } from "./toolCoating";
+import { stamp, noteRemoved, noteOrder, sortByOrder } from "./syncStamp";
 import { fmtDia } from "./units";
 import { dialFor, dialTable, RIGIDITIES, rigidK, ROUTER_MODELS, type DialPos, type Rigidity, type RouterModel } from "./routerDial";
 import { checkCutData } from "./cutDataRust";
+import { cleanListInRust } from "./layerCutsRust";
 import { rustOnly } from "./wasm/rustNow";
 
 export type { ToolType, Helix } from "./toolGraphics";
@@ -287,7 +288,6 @@ export function initToolLibrary() {
     if (saved) {
       const raw = JSON.parse(saved);
       tools = sanitizeList(raw);
-      checkCutData({ op: "tools", raw }, toolsForRust(raw, tools));
     }
   } catch { tools = []; }
 
@@ -304,57 +304,17 @@ export function initToolLibrary() {
   activeTool = tools.find(x => x.id === savedActiveId) || tools[0];
 }
 
-/** Ergebnis für den Vergleich: eine leere Kennung bekommt hier eine aus der Uhrzeit – Rust schreibt dafür "x?" */
-export function toolsForRust(raw: any, list: MillingTool[]): MillingTool[] {
-  const kept = Array.isArray(raw) ? raw.filter((x: any) => x && typeof x.id === "string") : [];
-  return list.map((t, i) => (String(kept[i]?.id).replace(/[^A-Za-z0-9_.-]/g, "_").slice(0, 64) ? t : { ...t, id: "x?" }));
-}
-
+/** Gespeicherte oder eingelesene Liste prüfen – nur in Rust */
 export function sanitizeList(list: any): MillingTool[] {
   if (!Array.isArray(list)) return [];
-  return list.filter(x => x && typeof x.id === "string").map(sanitize);
+  return cleanListInRust<MillingTool>("cut_data_check", { op: "tools", raw: list }, "tools");
 }
 
+/** Ein Werkzeug prüfen – nur in Rust (wie sanitizeList) */
 export function sanitize(x: any): MillingTool {
-  const num = (v: any, d: number) => (Number.isFinite(+v) && +v > 0 ? +v : d);
-  const num0 = (v: any, d: number) => (Number.isFinite(+v) && +v >= 0 ? +v : d);
-  // ältere Bibliotheken kennen nur Ø/Zustellung/Vorschub/Drehzahl -> Schaftfräser
-  const type: ToolType = TOOL_TYPES.includes(x.type) ? x.type : "endmill";
-  const d = TYPE_DEFAULTS[type];
-  const diameter = num(x.diameter, d.diameter);
-  const helix: Helix = (["up", "down", "compression", "straight"] as Helix[]).includes(x.helix) ? x.helix : d.helix;
-  return {
-    // aus importierten Dateien: nur harmlose Zeichen (die ID landet in HTML-Attributen)
-    id: String(x.id).replace(/[^A-Za-z0-9_.-]/g, "_").slice(0, 64) || "x" + Date.now().toString(36),
-    name: String(x.name || "?").slice(0, 120),
-    type,
-    diameter,
-    shankDia: num(x.shankDia, x.type ? d.shankDia : diameter),
-    fluteLen: num0(x.fluteLen, d.fluteLen),
-    length: num(x.length, d.length),
-    flutes: Math.max(1, Math.min(12, Math.round(num(x.flutes, d.flutes)))),
-    helix,
-    angle: Math.max(0, Math.min(179, num0(x.angle, d.angle))),
-    tipDia: Math.min(num0(x.tipDia, d.tipDia), diameter),
-    cornerR: Math.min(num0(x.cornerR, d.cornerR), diameter / 2),
-    ...(type === "threadmill" ? {
-      pitch: Math.min(10, Math.max(0.2, num(x.pitch, d.pitch ?? 1))),
-      // ältere Gewindefräser (vor dem Einzahn) waren mehrzahnig
-      threadSingle: x.type === "threadmill" ? x.threadSingle === true : true,
-      neckDia: Math.min(diameter, num(x.neckDia, Math.min(diameter, d.neckDia ?? diameter * 0.7)))
-    } : {}),
-    stepZ: Math.abs(num(x.stepZ, 1.5)),
-    feedrate: num(x.feedrate, 1000),
-    rpm: Number.isFinite(+x.rpm) && +x.rpm >= 0 ? +x.rpm : 12000,
-    plungeFeed: num(x.plungeFeed, DEFAULT_PLUNGE),
-    rampAngle: Math.min(45, num0(x.rampAngle, 0)),
-    // höchstens ±1 mm und nie mehr als der halbe Ø
-    wearOffset: Number.isFinite(+x.wearOffset) ? Math.max(-1, Math.min(1, diameter / 2, +x.wearOffset)) : 0,
-    toolMat: x.toolMat === "hss" ? "hss" : "carbide",
-    coating: COATINGS.includes(x.coating) ? x.coating : "none",
-    notes: typeof x.notes === "string" ? x.notes.slice(0, 500) : "",
-    ...syncFields(x)
-  };
+  const r = sanitizeList([x]);
+  if (!r.length) throw new Error("tool: not usable");
+  return r[0];
 }
 
 function saveToStorage() {
@@ -474,15 +434,6 @@ export function duplicateTool(id: string): MillingTool | null {
   noteOrder("tools");
   changed();
   return copy;
-}
-
-/** Werkzeug in der Liste verschieben (ändert die Nummer T1, T2 …) */
-export function moveTool(id: string, dir: -1 | 1) {
-  const i = tools.findIndex(x => x.id === id), j = i + dir;
-  if (i < 0 || j < 0 || j >= tools.length) return;
-  [tools[i], tools[j]] = [tools[j], tools[i]];
-  noteOrder("tools");
-  changed();
 }
 
 /** Zwei Werkzeuge tauschen ihre Plätze (T-Nummern) – für ▲▼ in einer gefilterten Liste */

@@ -13,10 +13,9 @@
  */
 import { t } from "./i18n/i18n";
 import { nowOr } from "./wasm/rustNow";
-import { syncFields, stamp, noteRemoved, noteOrder, sortByOrder } from "./syncStamp";
+import { stamp, noteRemoved, noteOrder, sortByOrder } from "./syncStamp";
 import { cleanScanPoints, type ScanPoint } from "./scanOffset";
-import { cleanZStep } from "./zPerPass";
-import { checkLayerCuts, listForRust } from "./layerCutsRust";
+import { cleanListInRust } from "./layerCutsRust";
 
 export type LaserMode = "line" | "fill" | "fill+line";
 /** Füllen: Linien in eine Richtung, über Kreuz (zweites Mal um 90° gedreht) oder Ringe entlang der Kontur (ringFill.ts) */
@@ -87,7 +86,6 @@ export function initLaserLayers() {
     if (raw) {
       const list = JSON.parse(raw);
       layers = sanitizeList(list);
-      checkLayerCuts({ op: "laser", raw: list }, listForRust(list, layers)); // Rust prüft dieselbe Liste (nur Vergleich)
     }
   } catch { layers = []; }
   if (layers.length === 0) {
@@ -116,41 +114,17 @@ export function initLaserLayers() {
   } catch { /* Standardwerte */ }
 }
 
+/** Gespeicherte oder eingelesene Liste prüfen – nur in Rust */
 export function sanitizeList(list: any): LaserLayer[] {
   if (!Array.isArray(list)) return [];
-  return list.filter(x => x && typeof x.id === "string").map(sanitize);
+  return cleanListInRust<LaserLayer>("layer_cuts_check", { op: "laser", raw: list }, "laserLayers");
 }
 
+/** Eine Ebene prüfen – nur in Rust (wie sanitizeList) */
 function sanitize(x: any): LaserLayer {
-  const num = (v: any, d: number, min: number, max: number) => {
-    const n = +v;
-    return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : d;
-  };
-  const mode: LaserMode = x.mode === "fill" || x.mode === "fill+line" ? x.mode : "line";
-  return {
-    // aus importierten Dateien: nur harmlose Zeichen (die ID landet in HTML-Attributen)
-    id: String(x.id).replace(/[^A-Za-z0-9_.-]/g, "_").slice(0, 64) || "x" + Date.now().toString(36),
-    name: String(x.name || "?").slice(0, 120),
-    color: /^#[0-9a-f]{6}$/i.test(x.color) ? x.color : LAYER_COLORS[0],
-    mode,
-    power: num(x.power, 50, 0, 100),
-    speed: num(x.speed, 1000, 1, 100000),
-    // ältere Ebenen kennen das noch nicht -> wie bisher dieselben Werte wie die Linie
-    fillPower: num(x.fillPower, num(x.power, 50, 0, 100), 0, 100),
-    fillSpeed: num(x.fillSpeed, num(x.speed, 1000, 1, 100000), 1, 100000),
-    passes: Math.round(num(x.passes, 1, 1, 100)),
-    interval: num(x.interval, 0.1, 0.01, 10),
-    angle: num(x.angle, 0, -180, 180),
-    fillKind: FILL_KINDS.includes(x.fillKind) ? x.fillKind : "lines",
-    air: !!x.air,
-    leadIn: num(x.leadIn, 0, 0, 20),
-    overcut: num(x.overcut, 0, 0, 20),
-    zStep: cleanZStep(x.zStep),
-    material: typeof x.material === "string" ? x.material.slice(0, 60) : "",
-    thickness: num(x.thickness, 0, 0, 200),
-    notes: typeof x.notes === "string" ? x.notes.slice(0, 500) : "",
-    ...syncFields(x)
-  };
+  const r = sanitizeList([x]);
+  if (!r.length) throw new Error("laser layer: not usable");
+  return r[0];
 }
 
 function save() {

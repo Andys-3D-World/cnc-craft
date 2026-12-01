@@ -1,3 +1,4 @@
+import "./rustGen.ts"; // loads the WebAssembly (stored lists are checked only in Rust)
 // Cutting values: TypeScript (src/toolLibrary.ts: calcCutData, materialsFrom, sanitize; src/millProfiles.ts) and Rust
 // (src-tauri/src/cutdata.rs) must give the same values. This test pins the TypeScript answers in
 // tests/fixtures/cutdata-cases.json.gz; `cargo test same_cut_data` runs the same jobs in Rust.
@@ -37,6 +38,7 @@ G.CustomEvent ??= class { type: string; constructor(type: string) { this.type = 
 G.Event ??= class { type: string; constructor(type: string) { this.type = type; } };
 
 const tl = await import("../src/toolLibrary.ts");
+const { listForRust } = await import("../src/layerCutsRust.ts");
 const mp = await import("../src/millProfiles.ts");
 const file = new URL("./fixtures/cutdata-cases.json.gz", import.meta.url);
 const copy = (v: unknown) => JSON.parse(JSON.stringify(v ?? null));
@@ -46,7 +48,7 @@ test("cutting values: pinned result for Rust (cutdata-cases.json.gz)", () => {
   const add = (name: string, job: Record<string, unknown>, want: unknown) => cases.push({ name, job: copy(job), want: copy(want) });
 
   // ---- Werkzeuge ----
-  const tools = (name: string, raw: unknown) => add("tools: " + name, { op: "tools", raw }, tl.toolsForRust(copy(raw), tl.sanitizeList(copy(raw))));
+  const tools = (name: string, raw: unknown) => add("tools: " + name, { op: "tools", raw }, listForRust(copy(raw), tl.sanitizeList(copy(raw))));
   tools("defaults", [{ id: "t1", name: "Schaftfräser", type: "endmill", diameter: 3, flutes: 1, stepZ: 1.5, feedrate: 1200, rpm: 18000, plungeFeed: 300, rampAngle: 3 }]);
   tools("every kind", tl.TOOL_TYPES.map((type, i) => ({ id: "k" + i, type })));
   tools("old list without kind", [{ id: "old", diameter: 4, stepZ: 1, feedrate: 800, rpm: 10000 }, { id: "old2" }]);
