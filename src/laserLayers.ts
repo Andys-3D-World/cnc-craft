@@ -12,7 +12,7 @@
  * Änderungen lösen "cnc-laser-layers-changed" aus.
  */
 import { t } from "./i18n/i18n";
-import { nowOr } from "./wasm/rustNow";
+import { rustOnly } from "./wasm/rustNow";
 import { stamp, noteRemoved, noteOrder, sortByOrder } from "./syncStamp";
 import { cleanScanPoints, type ScanPoint } from "./scanOffset";
 import { cleanListInRust } from "./layerCutsRust";
@@ -168,29 +168,9 @@ export function effectiveLayer(shape: any): LaserLayer | null {
   const l = layerForShape(shape);
   const o = shape?.laserOverride;
   if (!l || !o || typeof o !== "object") return l;
-  const num = (v: any, d: number, min: number, max: number) => {
-    const n = +v;
-    return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : d;
-  };
-  const power = num(o.power, l.power, 0, 100);
-  const speed = num(o.speed, l.speed, 1, 100000);
-  const interval = num(o.interval, l.interval, 0.01, 10);
-  // Testkarte: nur, was wirklich gesetzt ist – sonst bleiben ID und G-Code wie immer
-  const extra: Partial<LaserLayer> = {};
-  let tail = "";
-  if (typeof o.air === "boolean") { extra.air = o.air; tail += o.air ? "_a1" : "_a0"; }
-  if (Number.isFinite(o.stage)) { extra.cardStage = num(o.stage, 0, 0, 99); tail += `_st${extra.cardStage}`; }
-  if (Number.isFinite(o.scanMm)) { extra.scanMm = num(o.scanMm, 0, -2, 2); tail += `_sc${extra.scanMm}`; }
-  if (Number.isFinite(o.zOff) && o.zOff > 0) { extra.zOff = num(o.zOff, 0, 0, 5); tail += `_z${extra.zOff}`; }
-  const ts = (): LaserLayer => ({
-    // Testfelder fahren nie von selbst tiefer
-    ...l, power, speed, fillPower: power, fillSpeed: speed, interval, zStep: 0, ...extra,
-    id: `${l.id}~${power}_${speed}_${interval}${tail}`,
-    name: layerHasFill(l) ? `${l.name} ${interval} mm` : l.name
-  });
-  // sofort in Rust (layercuts.rs als WebAssembly), sonst im Fenster
-  return nowOr("layer_cuts_check", { job: { op: "effective", layer: l, override: o } }, ts,
-    x => !!x && typeof x.id === "string" && typeof x.name === "string" && [x.power, x.speed, x.interval].every(Number.isFinite));
+  // eigene Werte der Form (Material-Testraster, Testkarte): nur Rust (layercuts.rs als WebAssembly)
+  return rustOnly<LaserLayer>("layer_cuts_check", { job: { op: "effective", layer: l, override: o } }, "effectiveLayer", (x: unknown) => x,
+    (x: any) => !!x && typeof x.id === "string" && typeof x.name === "string" && [x.power, x.speed, x.interval].every(Number.isFinite));
 }
 
 export function setActiveLayer(id: string) {

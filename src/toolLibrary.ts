@@ -21,7 +21,7 @@ import { ToolType, ToolGeom } from "./toolGraphics";
 import { Coating } from "./toolCoating";
 import { stamp, noteRemoved, noteOrder, sortByOrder } from "./syncStamp";
 import { fmtDia } from "./units";
-import { dialFor, dialTable, RIGIDITIES, rigidK, ROUTER_MODELS, type DialPos, type Rigidity, type RouterModel } from "./routerDial";
+import { dialFor, dialTable, RIGIDITIES, ROUTER_MODELS, type DialPos, type Rigidity, type RouterModel } from "./routerDial";
 import { checkCutData } from "./cutDataRust";
 import { cleanListInRust } from "./layerCutsRust";
 import { rustOnly } from "./wasm/rustNow";
@@ -206,40 +206,11 @@ export function removeMaterial(id: string) {
 
 export interface CutData { rpm: number; feedrate: number; plungeFeed: number; stepZ: number; fz: number; limited: boolean }
 
-/** Schnittdaten-Vorschlag für ein Werkzeug in einem Material */
+/** Schnittdaten-Vorschlag für ein Werkzeug in einem Material – nur Rust (cutdata.rs, als WebAssembly) */
 export function calcCutData(tool: ToolGeom & { toolMat?: ToolMat }, materialId: string, st: ToolSettings = toolSettings): CutData {
-  const m = MATERIALS.find(x => x.id === materialId) || MATERIALS[0];
-  const hss = tool.toolMat === "hss";
-  const conical = tool.type === "vbit" || tool.type === "chamfer" || tool.type === "countersink";
-  // V-Stichel & Co. schneiden im Mittel mit ungefähr dem halben Durchmesser, ein konischer Fräser mehr mit der Spitze
-  const dEff = Math.max(0.2, tool.type === "taper" ? (Math.min(tool.tipDia, tool.diameter) * 2 + tool.diameter) / 3 : conical ? Math.max(tool.tipDia, tool.diameter * 0.5) : tool.diameter);
-  const vc = m.vc * (hss ? 0.35 : 1);
-  let rpm = vc * 1000 / (Math.PI * dEff);
-  const maxRpm = st.maxRpm > 0 ? st.maxRpm : 24000;
-  let limited = false;
-  if (rpm > maxRpm) { rpm = maxRpm; limited = true; }
-  if (st.minRpm > 0 && rpm < st.minRpm) { rpm = st.minRpm; limited = true; }
-  const rk = rigidK(st.rigid);
-  const fz = Math.max(0.004, Math.min(m.fzMax, Math.max(0.005, m.fzK * dEff)) * (hss ? 0.8 : 1) * rk.fz);
-  const z = Math.max(1, Math.round(tool.flutes || 1));
-  let feed = rpm * z * fz;
-  const maxFeed = st.maxFeed > 0 ? st.maxFeed : 3000;
-  if (feed > maxFeed) { feed = maxFeed; limited = true; }
-  let stepZ = m.ap * dEff * (conical ? 0.5 : 1) * rk.ap;
-  if (tool.type === "drill") stepZ = Math.max(0.5, dEff * (m.ap >= 0.5 ? 1 : 0.5)); // Spanbrech-Tiefe
-  // Anbohrer und Reibahle setzen nicht ab: eine Zustellung = ganze Schneide. Reiben langsam (halbe Drehzahl)
-  if (tool.type === "spotdrill" || tool.type === "reamer") stepZ = Math.max(0.5, tool.fluteLen);
-  if (tool.type === "reamer") { rpm = Math.max(st.minRpm > 0 ? st.minRpm : 0, rpm * 0.5); feed *= 0.5; }
-  // Gewindefräser: das ganze Zahnprofil schneidet gleichzeitig -> halber Vorschub, Zustellung = eine Steigung
-  if (tool.type === "threadmill") { feed *= tool.threadSingle ? 0.35 : 0.5; stepZ = Math.max(0.2, tool.pitch || 1); }
-  if (tool.fluteLen > 0 && !conical) stepZ = Math.min(stepZ, tool.fluteLen);
-  stepZ = Math.max(0.05, stepZ);
-  const plunge = tool.type === "drill" || tool.type === "spotdrill" || tool.type === "reamer" ? feed * 0.5 : feed * 0.3;
-  const r = (v: number, s: number) => Math.round(v / s) * s;
-  return {
-    rpm: r(rpm, 100), feedrate: Math.max(10, r(feed, 10)), plungeFeed: Math.max(20, r(plunge, 10)),
-    stepZ: Math.round(stepZ * 20) / 20 || 0.05, fz: Math.round(fz * 10000) / 10000, limited
-  };
+  const job = JSON.parse(JSON.stringify({ op: "calc", tool, materials: MATERIALS, material: materialId, st: { minRpm: st.minRpm, maxRpm: st.maxRpm, maxFeed: st.maxFeed, rigid: st.rigid } }));
+  return rustOnly<CutData>("cut_data_check", { job }, "calcCutData", (x: unknown) => x,
+    (x: any) => !!x && [x.rpm, x.feedrate, x.plungeFeed, x.stepZ, x.fz].every(Number.isFinite) && typeof x.limited === "boolean");
 }
 
 export function setToolSettings(s: Partial<ToolSettings>) {
