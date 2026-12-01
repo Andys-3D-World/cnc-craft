@@ -1,14 +1,10 @@
 /**
- * FRÄS-AUFTRAG FÜR RUST (src-tauri/src/millgcode.rs) – alles, was cam.ts beim Fräsen kann (nur Formen, die cam.ts selbst nicht kennt, lehnt der Auftrag ab)
+ * FRÄS-AUFTRAG FÜR RUST (src-tauri/src/millgcode.rs) – der Fräs-G-Code entsteht nur dort
  *
- * cam.ts liest beim Erzeugen des G-Codes aus vielen Stellen: Werkzeug-Bibliothek, Material-Profile, Einstellungen,
+ * Für den G-Code braucht Rust Angaben aus vielen Stellen: Werkzeug-Bibliothek, Material-Profile, Einstellungen,
  * Sprachdatei, Eingabefelder. millJob() sammelt all das für eine Liste von Formen in EIN Objekt, das sich als JSON
- * verschicken lässt. Was Rust noch nicht kann, wird hier erkannt: dann gibt es keinen Auftrag, sondern den Grund.
- *
- * AN DER MASCHINE NUR GEPRÜFT: „Zur Maschine“ und „G-Code speichern“ nehmen den G-Code aus Rust, wenn er Zeichen für
- * Zeichen gleich dem aus cam.ts ist (rustChecked, generateGcodeChecked in cam.ts) – sonst den aus cam.ts.
- * Alle Vorschauen rechnen mit cam.ts; im Entwicklungs-Build rechnet Rust daneben und vergleicht (shadowMill) – das
- * Ergebnis steht im Terminal (`millgcode: … same as cam.ts`) und in der Konsole.
+ * verschicken lässt. Was Rust nicht kann, wird hier erkannt: dann gibt es keinen Auftrag, sondern den Grund – und
+ * cam.ts zeigt statt G-Code eine Meldung (refusalText in gcodeRust.ts).
  */
 import { toolForShape, cutDiameter, routerDial, toolSettings, CONE_TYPES, DEFAULT_PLUNGE, type MillingTool } from "./toolLibrary";
 import { nowOr } from "./wasm/rustNow";
@@ -26,7 +22,6 @@ import { fluteFits, fluteSettings } from "./fluting";
 import { troFits, troSettings } from "./trochoid";
 import { skinRole, skinSettings } from "./onionSkin";
 import { postCtx } from "./post/postContext";
-import { isInch } from "./units";
 import { getTool, getTools, toolNumber } from "./toolLibrary";
 import { toolChangeGcode } from "./toolChange";
 import { cloneShape, convertToPolyline, shapeBounds, shapeToPaths } from "./shapeTransform";
@@ -233,77 +228,4 @@ export function millJob(shapes: any[], fallbackDepth: number, pocketStrategy: st
   let ok = true;
   JSON.stringify(job, (_k, v) => { if (typeof v === "number" && !Number.isFinite(v)) ok = false; return v; });
   return ok ? job : { no: "a value is not a number" };
-}
-
-const IN_TAURI = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
-/** Ergebnis des letzten Vergleichs (für Tests in der App und die Konsole) */
-export let lastShadow: { same?: boolean; no?: string; lines?: number; ms?: number; line?: number; rust?: string; ts?: string; side?: string | null } | null = null;
-/** Was cam.ts neben dem G-Code liefert: Hinweise (fertiger Text), Gewinde, Werkzeug je Abschnitt */
-export interface InnerSide { warnings: string[]; threads: unknown[]; sectionTools: (MillingTool | null)[] }
-/** Ergebnis des letzten Fräs-G-Codes aus cam.ts, noch vor Drehachse, Sperrzonen und Bogen-Glättung (für den Vergleich und die Testfälle) */
-export let lastInner: { shapes: any[]; fallbackDepth: number; pocketStrategy: string; gcode: string | null; side: InnerSide; extra: MillExtra } | null = null;
-/** true, solange generateGcodeChecked (cam.ts) läuft: dann vergleicht rustChecked – nicht zusätzlich shadowMill */
-let checking = false;
-export const setChecking = (on: boolean) => { checking = on; };
-
-export type RustMill =
-  | { ok: true; gcode: string; warnings: string[]; threads: unknown[]; sectionTools: (MillingTool | null)[]; ms: number }
-  | { ok: false; no: string; differs: boolean };
-
-/**
- * FRÄS-G-CODE AUS RUST, MIT cam.ts GEPRÜFT – für „Zur Maschine“ und „G-Code speichern“ (generateGcodeChecked in cam.ts).
- * Nimmt den Auftrag des letzten Fräs-G-Codes aus cam.ts (lastInner), lässt Rust denselben Auftrag rechnen und gibt Rusts
- * Ergebnis nur zurück, wenn es Zeichen für Zeichen gleich ist und Hinweise, Gewinde und Werkzeuge stimmen.
- * Sonst { ok: false }: der Aufrufer bleibt beim G-Code aus cam.ts. differs = Rust hat etwas anderes gerechnet (das soll
- * man melden); ohne differs gibt es Rust hier nicht (Vorschau im Browser) oder der Auftrag enthält etwas, das auch cam.ts nicht fräst.
- * Der Auftrag entsteht sofort (vor dem ersten await) – spätere Änderungen an der Zeichnung ändern ihn nicht mehr.
- */
-export function rustChecked(expected: string): Promise<RustMill> {
-  const inner = lastInner;
-  if (!IN_TAURI) return Promise.resolve({ ok: false, no: "not in the app", differs: false });
-  if (!inner || !inner.gcode || inner.gcode !== expected) return Promise.resolve({ ok: false, no: "no G-code", differs: false });
-  let job: ReturnType<typeof millJob>;
-  try { job = millJob(inner.shapes, inner.fallbackDepth, inner.pocketStrategy, inner.extra); } catch (e) { job = { no: "job failed: " + String(e) }; }
-  if ("no" in job) return Promise.resolve({ ok: false, no: String(job.no), differs: false });
-  const tools = jobTools.get(job) || [];
-  const side = { ...sideForJob(job as MillJob, inner.side), ...(isInch() ? { warnings: null } : {}) };
-  type Reply = { gcode: string; same: boolean; near: number; side: string | null; line?: number; rust?: string; ts?: string; ms: number;
-    warnings: { key: string; p: [string, string][] }[]; threads: unknown[]; sectionTools: (number | null)[] };
-  return import("@tauri-apps/api/core").then(({ invoke }) => invoke<Reply>("millgcode_generate", { job, expected: inner.gcode, side }))
-    .then((r): RustMill => {
-      if (!r.same) return { ok: false, no: `line ${r.line}: Rust "${r.rust}", cam.ts "${r.ts}"`, differs: true };
-      if (r.side) return { ok: false, no: r.side, differs: true };
-      // ein Tausendstel in einer Zahl (Rundungsgrenze bei Sinus/Kosinus): kein Fehler, aber nicht derselbe Text
-      if (r.near > 0 || r.gcode !== inner.gcode) return { ok: false, no: `${r.near} line(s) differ by 0.001`, differs: false };
-      return {
-        ok: true, gcode: r.gcode, ms: r.ms, threads: r.threads,
-        warnings: r.warnings.map(w => t(w.key, Object.fromEntries(w.p))),
-        sectionTools: r.sectionTools.map(i => i === null ? null : tools[i] ?? null)
-      };
-    })
-    .catch(e => ({ ok: false, no: String(e), differs: false }));
-}
-/** Nebenergebnisse so, wie Rust sie nennt: Werkzeuge als Nummer in job.tools */
-export const sideForJob = (job: MillJob, side: InnerSide) => {
-  const tools = jobTools.get(job) || [];
-  return { warnings: side.warnings, threads: side.threads, sectionTools: side.sectionTools.map(tl => tl ? tools.indexOf(tl) : null) };
-};
-
-/**
- * Nur im Entwicklungs-Build der App: Rust rechnet denselben Auftrag daneben und vergleicht mit dem G-Code aus cam.ts.
- * Ändert nichts am G-Code, der benutzt wird. Jede Abweichung steht in der Konsole (und im Terminal).
- */
-export function shadowMill(shapes: any[], fallbackDepth: number, pocketStrategy: string, gcode: string | null, inner: InnerSide, extra: MillExtra = {}) {
-  lastInner = { shapes, fallbackDepth, pocketStrategy, gcode, side: inner, extra };
-  if (checking || !IN_TAURI || !(import.meta as any).env?.DEV || !gcode) return;
-  let job: ReturnType<typeof millJob>;
-  try { job = millJob(shapes, fallbackDepth, pocketStrategy, extra); } catch (e) { job = { no: "job failed: " + String(e) }; }
-  if ("no" in job) { lastShadow = { no: String(job.no) }; console.debug("millgcode: not yet in Rust –", job.no); return; }
-  void import("@tauri-apps/api/core").then(({ invoke }) => invoke<typeof lastShadow>("millgcode_shadow", { job, expected: gcode, side: { ...sideForJob(job as MillJob, inner), ...(isInch() ? { warnings: null } : {}) } }))
-    .then(r => {
-      lastShadow = r;
-      if (r && !r.same) console.warn(`millgcode: Rust differs from cam.ts at line ${r.line}\n  Rust:   ${r.rust}\n  cam.ts: ${r.ts}`);
-      if (r && r.side) console.warn(`millgcode: warnings, threads or tools differ from cam.ts – ${r.side}`);
-    })
-    .catch(e => { lastShadow = { no: String(e) }; console.warn("millgcode: comparison failed", e); });
 }

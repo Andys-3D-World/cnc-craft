@@ -8,7 +8,7 @@ import { t } from "../i18n/i18n";
 import { state } from "../main";
 import { isLathe } from "../machineMode";
 import { loadGcodeFromText } from "../machineStream";
-import { gcodeFromPlan, issueTexts, latheSettings, latheTools, planFromDesign, saveLathe, setLatheSettings, setLatheTools } from "../lathe/latheJob";
+import { issueTexts, latheGcodeFromDesign, latheSettings, latheTools, planFromDesign, saveLathe, setLatheSettings, setLatheTools } from "../lathe/latheJob";
 import { LatheView, latheScene } from "../lathe/latheView";
 import { planMoves } from "../lathe/latheSim";
 import { LATHE_MATERIALS, powerW, refDz, rpmFor, shapeOf, sweep, type LatheOp, type LathePlan, type LatheTool } from "../lathe/turn";
@@ -255,10 +255,17 @@ export function openLatheDialog(log: (s: string) => void, onClose?: () => void) 
     const step = Math.max(1, Math.round(total() / 250));
     playing = window.setInterval(() => { if (!ov.isConnected) { clearInterval(playing); return; } pos = Math.min(total(), pos + step); $("pos").value = String(pos); draw(); if (pos >= total()) stop(); }, 60);
   };
-  $<HTMLButtonElement>("load").onclick = () => { if (fresh && !plan.issues.some(i => i.hard) && loadGcodeFromText(gcodeFromPlan(plan), t("lathe.title"), log)) log(t("lathe.loaded")); };
+  // das Programm selbst rechnet Rust (lathe.rs) – dieselben Einstellungen wie die Ansicht; kann Rust nicht, steht der Grund im Protokoll
+  const rustGcode = (): string | null => { const r = latheGcodeFromDesign(state.shapes); if (!r.gcode) log(r.warnings[0] ?? t("lathe.nothing")); return r.gcode; };
+  $<HTMLButtonElement>("load").onclick = () => {
+    if (!fresh || plan.issues.some(i => i.hard)) return;
+    const text = rustGcode();
+    if (text && loadGcodeFromText(text, t("lathe.title"), log)) log(t("lathe.loaded"));
+  };
   $<HTMLButtonElement>("save").onclick = async () => {
     if (!fresh || plan.issues.some(i => i.hard)) return;
-    const text = gcodeFromPlan(plan);
+    const text = rustGcode();
+    if (!text) return;
     try { const p = await save({ title: t("rp.saveGcode"), defaultPath: "turning.gcode", filters: [{ name: t("stream.dlgFilter"), extensions: ["gcode", "nc", "ngc", "tap"] }] }); if (p) { await writeFile(p, new TextEncoder().encode(text)); log(t("gcw.saved", { p })); } }
     catch (e) { log(t("gcw.saveError", { e: String(e) })); }
   };

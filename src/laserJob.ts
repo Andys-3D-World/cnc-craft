@@ -23,6 +23,7 @@ import { t, ascii, tMm } from "./i18n/i18n";
 import { scanOffsetAt } from "./scanOffset";
 import { orderByStage } from "./testCard";
 import { withLeadIn } from "./laserCam";
+import { noteLaserLayer, plain, planRecording, shapeCutData } from "./planRust";
 import { processed } from "./raster/imageShape";
 
 /** gleiche Zahl wie JOB_VERSION in lasergcode.rs – ändern, wenn sich der Auftrag ändert */
@@ -87,10 +88,16 @@ export function laserJob(shapes: any[]): Record<string, unknown> | { no: string 
     const closed: Pt[][] = [], open: Pt[][] = [];
     const closedShape = new Map<Pt[], any>();
     const fixedOpen = new Set<Pt[]>();
+    // beim Festhalten der Planung (tests/cutPlanRust.test.ts → cutplan.rs): die rohen Pfade mit dem, was an ihrer Form gesetzt ist
+    const rec = planRecording(), rustClosed: unknown[] = [], rustOpen: unknown[] = [];
     for (const s of list) {
       for (const p of shapeToPaths(s)) {
         if (p.pts.length < 2) continue;
         const raw = p.pts.map(q => ({ x: q.x / MM_TO_PIXEL, y: q.y / MM_TO_PIXEL }));
+        if (rec) {
+          if (p.closed) rustClosed.push({ pts: plain(raw), cut: shapeCutData(s) });
+          else rustOpen.push([plain(raw), cutDirOf(s)]);
+        }
         const pts = p.closed ? applyCutClosed(raw, s) : applyCutOpen(raw, s);
         (p.closed ? closed : open).push(pts);
         if (p.closed) closedShape.set(pts, s);
@@ -99,17 +106,18 @@ export function laserJob(shapes: any[]): Record<string, unknown> | { no: string 
     }
     // ---- Linie: Freischnitt und Haltestege je Kontur, kleine (innere) Konturen zuerst, offene Linien am Anfang ----
     let startInTab = 0;
+    const plans = !layerHasLine(layer) ? [] : closed.map(pts => {
+      const shape = closedShape.get(pts);
+      const lp = withLeadIn(pts, closed, layer.leadIn, cutStartOf(shape) !== null);
+      const tr = shape ? tabRuns(shape, lp.pts, q => ({ x: q.x / MM_TO_PIXEL, y: q.y / MM_TO_PIXEL }), Number(shape.tabLen) || 0) : null;
+      if (tr?.rotated && cutStartOf(shape) !== null) startInTab++;
+      return { pts: lp.pts, lead: tr?.rotated ? null : lp.lead, runs: tr ? tr.runs : null, shape, area: Math.abs(polygonArea(pts)) };
+    });
+    if (rec && layerHasLine(layer)) noteLaserLayer({ leadIn: layer.leadIn, closed: rustClosed, open: rustOpen }, { closed: plans.map(p => ({ pts: p.pts, lead: p.lead, runs: p.runs })), open, startInTab });
     const paths = !layerHasLine(layer) ? [] : [
       ...open.map(pts => ({ pts: pts.map(xy), closed: false, lead: null, runs: null, reversible: !fixedOpen.has(pts), freeStart: false, area: 0 })),
-      ...closed.map(pts => {
-        const shape = closedShape.get(pts);
-        const lp = withLeadIn(pts, closed, layer.leadIn, cutStartOf(shape) !== null);
-        const tr = shape ? tabRuns(shape, lp.pts, q => ({ x: q.x / MM_TO_PIXEL, y: q.y / MM_TO_PIXEL }), Number(shape.tabLen) || 0) : null;
-        if (tr?.rotated && cutStartOf(shape) !== null) startInTab++;
-        const lead = tr?.rotated ? null : lp.lead;
-        return { pts: lp.pts.map(xy), closed: true, lead: lead ? xy(lead) : null, runs: tr ? tr.runs.map(r => r.map(xy)) : null,
-          reversible: false, freeStart: cutStartOf(shape) === null, area: Math.abs(polygonArea(pts)) };
-      }).sort((a, b) => a.area - b.area)
+      ...plans.map(p => ({ pts: p.pts.map(xy), closed: true, lead: p.lead ? xy(p.lead) : null, runs: p.runs ? p.runs.map(r => r.map(xy)) : null,
+        reversible: false, freeStart: cutStartOf(p.shape) === null, area: p.area })).sort((a, b) => a.area - b.area)
     ];
     const rad = (deg: number) => (deg * Math.PI) / 180;
     layers.push({

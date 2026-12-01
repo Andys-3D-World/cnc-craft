@@ -20,13 +20,13 @@ To make them again after a change to the generator: start the preview, build the
 `nodegraph-0.4.8.cncgraph` is a node-graph template file as version 0.4.8 wrote it: every node type of that version
 with the settings and connections it had then. `tests/nodeGraph.test.ts` loads it to make sure old templates keep working.
 
-`millgcode-cases.json.gz` (gzip, because pocket G-code is long; pack it with `gzip -9 -n`) holds, for 156 small test drawings, the job for the Rust mill G-code (`src/camJob.ts`), what `src/cam.ts` gives beside the G-code (`side`: warnings as shown, threads, tool per section) and the G-code
-that `src/cam.ts` gives for it. `cargo test millgcode` checks that `src-tauri/src/millgcode.rs` gives the same G-code line
-by line. `cam.ts` cannot run under node, so the file is made in the preview with `millgcode-make.js` (the steps are at the
-top of that file; the text is 7 MB, so let the page post it to a small local receiver instead of copying it by hand).
-A tool-less job ("Standard") cannot be made in the preview, the library always keeps one tool: that case is a hand-written
-test in `millgcode.rs`. Make it again whenever `cam.ts` changes something in the parts the Rust version covers – otherwise
-the test compares against an old `cam.ts`.
+`millgcode-cases.json.gz` (gzip, because pocket G-code is long; pack it with `gzip -9 -n`) holds, for 156 small test
+drawings, the job for the Rust mill G-code (`src/camJob.ts`), what came beside the G-code (`side`: warnings as shown,
+threads, tool per section) and the G-code. It was recorded from the former TypeScript generator (`src/cam.ts`, removed
+on 1.12.2026 – it is in the git history, with its maker `millgcode-make.js`); since then it is the pinned reference.
+`cargo test millgcode` and `tests/gcodeWasm.test.ts` (the same Rust as WebAssembly) check the Rust G-code against it line
+by line. A tool-less job ("Standard") is a hand-written test in `millgcode.rs`. A wanted change of the G-code means
+changing the expected G-code here on purpose – and trying it at a machine without a workpiece.
 
 `keepout-cases.json` / `keepout-expected.json` (keep-out zones for clamps) and `rotarywrap-cases.json.gz` /
 `rotarywrap-expected.json.gz` (rotary axis; packed, because arcs become many short lines) are shared cases for a
@@ -38,13 +38,9 @@ and `cargo test rotarywrap` compare the Rust result with it line by line. The ro
 the Rust side gets for each case (`wrapJob` in `src/rotaryRust.ts`).
 
 `lasergcode-cases.json.gz` holds, for 75 small laser drawings, the job for the Rust laser G-code (`src/laserJob.ts`), the
-G-code and the warnings that `src/laserCam.ts` gives for it; drawings with pictures also hold the rastered picture points
-(`data`: zlib-packed, base64). `cargo test lasergcode` checks that
-`src-tauri/src/lasergcode.rs` gives the same G-code line by line and the same warnings. Like the mill cases it is made in
-the preview, with `lasergcode-make.js` (steps at the top of that file). Make it again whenever `laserCam.ts` or
-`laserJob.ts` changes.
-
-`plasmagcode-cases.json.gz` holds, for 43 small plasma drawings, the job for the Rust plasma G-code (`src/plasmaJob.ts`),
-the G-code and the warnings that `src/plasmaCam.ts` gives for it. `cargo test plasmagcode` checks that
-`src-tauri/src/plasmagcode.rs` gives the same. Made in the preview with `plasmagcode-make.js` (steps at the top of that
-file); make it again whenever `plasmaCam.ts` or `plasmaJob.ts` changes.
+G-code and the warnings; drawings with pictures also hold the rastered picture points (`data`: zlib-packed, base64).
+`plasmagcode-cases.json.gz` holds the same for 43 small plasma drawings (`src/plasmaJob.ts`). Both were recorded from the
+former TypeScript generators (`laserCam.ts`, `plasmaCam.ts`, removed on 1.12.2026 with their makers
+`lasergcode-make.js` / `plasmagcode-make.js` – see the git history) and are now the pinned reference: `cargo test
+lasergcode`, `cargo test plasmagcode` and `tests/gcodeWasm.test.ts` check the Rust G-code and warnings against them line
+by line.

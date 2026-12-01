@@ -6485,7 +6485,6 @@
   "mprof.newName": "Neues Profil",
   "gc.cutData": "Profil {name}: F{f} S{s} Z{z}",
   "gcw.cutDataOff": "Das Profil „{name}“ passt nicht mehr zum Werkzeug der Form (Werkzeug getauscht oder Ø geändert). Es wurden die Werte des Werkzeugs benutzt.",
-  "gcw.rustDiff": "Interne Prüfung: Das neue Rechenwerk (Rust) hat einen anderen G-Code ergeben als das bewährte. Verwendet wurde der bewährte G-Code. Bitte melde das mit dem Projekt („Fehler melden“).",
   "gcw.imageLoading": "Kein G-Code: Ein Bild wird noch geladen. Bitte kurz warten und noch einmal versuchen.",
   "gcw.notNumber": "Kein G-Code: Ein Wert einer Form ist keine Zahl (leeres Feld?). Bitte die Einstellungen der Formen prüfen.",
   "gcw.rustNo": "Kein G-Code: Das Rechenwerk (Rust) konnte diesen Auftrag nicht rechnen ({why}). Bitte melde das mit dem Projekt („Fehler melden“).",

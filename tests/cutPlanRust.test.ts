@@ -1,7 +1,8 @@
 // Per-shape planning for laser and plasma: TypeScript (computePlan in src/plasmaCam.ts, withLeadIn in src/laserCam.ts,
 // tabRuns in src/tabs.ts, applyCut in src/cutSetting.ts) and Rust (src-tauri/src/cutplan.rs) must plan the same:
-// direction, start point, lead-in, holding tabs, overcut, lead-out. This test runs the real G-code generators on many
-// drawings, takes what they planned (setPlanSink in src/planRust.ts) and pins it in fixtures/cutplan-cases.json.gz;
+// direction, start point, lead-in, holding tabs, overcut, lead-out. This test builds the real laser and plasma jobs
+// (laserJob.ts, plasmaJob.ts – their G-code comes from Rust) for many drawings, takes what was planned per shape
+// (setPlanSink in src/planRust.ts) and pins it in fixtures/cutplan-cases.json.gz;
 // `cargo test cutplan` plans the same inputs in Rust and compares (numbers to 1e-9, the rest exactly).
 // After a wanted change:  UPDATE_FIXTURES=1 npm test   then   cd src-tauri && cargo test cutplan
 import { test } from "node:test";

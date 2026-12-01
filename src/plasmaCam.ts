@@ -1,5 +1,7 @@
 /**
- * PLASMA-G-CODE
+ * PLASMA-G-CODE – der G-Code selbst entsteht nur in Rust (plasmagcode.rs, Auftrag aus plasmaJob.ts). Hier bleiben die
+ * Planung je Form (planShape: Spalt, Richtung, Startecke, Anfahrbahn – Rust prüft sie, cutplan.rs), das Zeichnen der
+ * Anfahrbahnen und generatePlasmaGcode als Aufruf von Rust. So entsteht das Programm:
  *
  * Pro Kontur:
  *   1. Schnittspalt-Ausgleich: außen um Spalt/2 nach außen, innen (Löcher) nach innen,
@@ -27,20 +29,15 @@
  */
 import { MM_TO_PIXEL, shapeToPaths, Pt } from "./shapeTransform";
 import { offsetPolygon, polygonArea, pointInPoly } from "./polyOffset";
-import { getCuts, cutForShape, plasmaSettings, PlasmaCut } from "./plasmaCuts";
-import { t, ascii, tMm } from "./i18n/i18n";
+import { cutForShape, plasmaSettings, PlasmaCut } from "./plasmaCuts";
+import { t } from "./i18n/i18n";
 import { tabRuns } from "./tabs";
-import { RapidPlanner } from "./rapidAvoid";
-import { bedSizeMm } from "./editor/editorState";
-import { optimizeCutOrder, travelLength, CutItem } from "./cutOrder";
 import { applyCut, cutDirOf, cutStartMm, cutStartOf, orientClosed, rotateLoopTo } from "./cutSetting";
-import { boxOf, nearestOrder, resolveOp } from "./plasmaSpot";
+import { boxOf, resolveOp } from "./plasmaSpot";
 import { finishPlanRecord, notePlasmaPlan, plain, planRecording, shapeCutData, startPlanRecord } from "./planRust";
-import { sureNow } from "./wasm/rustNow";
-import { spreadOrder } from "./heatSpread";
+import { rustNow, sureNow } from "./wasm/rustNow";
+import { plasmaJob } from "./plasmaJob";
 
-const Z_FEED = 600;  // mm/min für Z-Bewegungen unter Last
-const PROBE_FEED = 300;
 export const AVOID_MARGIN = 5; // mm Abstand der Leerfahrt-Umwege zu ausgeschnittenen Teilen
 
 export interface PlasmaPlan {
@@ -180,32 +177,6 @@ export function isSmallHole(p: PlasmaPlan): boolean {
 }
 
 /**
- * Kontur kurz vor dem Ende teilen: liefert die Ziel-Punkte und den Index, ab dem
- * (nach dem eingefügten Teilungspunkt) die letzten `rest` mm beginnen. -1 = zu kurz.
- */
-export function splitBeforeEnd(start: Pt, targets: Pt[], rest: number): { pts: Pt[]; at: number } {
-  let total = 0, prev = start;
-  for (const q of targets) { total += Math.hypot(q.x - prev.x, q.y - prev.y); prev = q; }
-  if (!(rest > 0) || total <= rest + 1e-6) return { pts: targets, at: -1 };
-  const cut = total - rest;
-  let run = 0;
-  prev = start;
-  for (let i = 0; i < targets.length; i++) {
-    const q = targets[i];
-    const d = Math.hypot(q.x - prev.x, q.y - prev.y);
-    if (run + d >= cut - 1e-9) {
-      const f = d > 0 ? (cut - run) / d : 1;
-      if (f >= 1 - 1e-6) return { pts: targets, at: i + 1 };   // genau auf einem Punkt
-      const m = { x: prev.x + (q.x - prev.x) * f, y: prev.y + (q.y - prev.y) * f };
-      return { pts: [...targets.slice(0, i), m, ...targets.slice(i)], at: i + 1 };
-    }
-    run += d;
-    prev = q;
-  }
-  return { pts: targets, at: -1 };
-}
-
-/**
  * Kontur aufräumen: Punkte näher als tol zusammenfassen und "Zacken" entfernen
  * (Hin-und-zurück-Stücke, wie sie beim Versetzen entstehen können).
  */
@@ -308,186 +279,23 @@ export function overcutPoints(loop: Pt[], len: number): Pt[] {
 // G-Code
 // ---------------------------------------------------------------------
 
+/**
+ * Plasma-G-Code der Formen – gerechnet nur in Rust (plasmagcode.rs): Auftrag aus plasmaJob.ts, sofort als WebAssembly
+ * (in der App fragt cam.ts dieselbe Rechnung über die Brücke). Nur Faltlinien: kein Programm, ein Hinweis.
+ * Kann Rust nicht: Fehler mit dem Grund.
+ */
 export function generatePlasmaGcode(shapes: any[]): { gcode: string | null; warnings: string[] } {
+  const folds = shapes.filter(s => s.foldLine).length;
+  if (folds === shapes.length) return { gcode: null, warnings: folds ? [t("fold.plasmaSkipped", { n: folds })] : [] };
+  // die Planung je Form (planShape) für tests/cutPlanRust.test.ts festhalten (planRust.ts)
   startPlanRecord();
-  try { return plasmaGcode(shapes); } finally { finishPlanRecord(); }
+  let job: ReturnType<typeof plasmaJob>;
+  try { job = plasmaJob(shapes); } finally { finishPlanRecord(); }
+  if ("no" in job) throw new Error("plasma G-code: " + job.no);
+  const r = rustNow<{ gcode: string | null; warnings: { key: string; p: [string, string][] }[] }>("plasma_generate", { job });
+  if (!r || !Array.isArray(r.warnings)) throw new Error("plasma G-code: no answer from Rust (WebAssembly)");
+  return { gcode: r.gcode, warnings: r.warnings.map(w => t(w.key, Object.fromEntries(w.p))) };
 }
-
-function plasmaGcode(shapes: any[]): { gcode: string | null; warnings: string[] } {
-  const warnings: string[] = [];
-  // Faltlinien aus der Faltschachtel: Plasma schneidet immer durch – also nicht mitnehmen
-  const noFolds = shapes.filter(s => !s.foldLine);
-  if (noFolds.length < shapes.length) warnings.push(t("fold.plasmaSkipped", { n: shapes.length - noFolds.length }));
-  shapes = noFolds;
-  if (!shapes.length) return { gcode: null, warnings };
-  const S = plasmaSettings;
-  const c = (key: string, p?: Record<string, string | number>) => `(${ascii(tMm(key, p))})`;
-  const n = (v: number) => String(+v.toFixed(3));
-
-  const byCut = new Map<string, any[]>();
-  for (const s of shapes) {
-    const cut = cutForShape(s);
-    if (!cut) continue;
-    if (!byCut.has(cut.id)) byCut.set(cut.id, []);
-    byCut.get(cut.id)!.push(s);
-  }
-  const order = getCuts().filter(cu => byCut.has(cu.id));
-
-  const thcOn = S.thc === "external" ? `${S.thcOut} ${c("pgc.thcOn")}`
-    : S.thc === "grblhal" ? `M63 P2 ${c("pgc.thcOn")}` : "";
-  const thcOff = S.thc === "external" ? `M9 ${c("pgc.thcOff")}`
-    : S.thc === "grblhal" ? `M62 P2 ${c("pgc.thcOff")}` : "";
-  if (S.thc === "external" && S.useZ && !S.probe) warnings.push(t("pgw.thcProbe"));
-  if (S.probeSkip > 0 && S.probe && S.useZ && S.thc !== "none") warnings.push(t("pgw.probeSkipThc"));
-
-  let g = "";
-  g += `G21 ${c("gc.unitMm")}\n`;
-  g += `G90 ${c("gc.absolute")}\n`;
-  g += `M5 ${c("pgc.torchOffStart")}\n`;
-  if (S.thc === "external") g += `M9 ${c("pgc.thcOff")}\n`;
-  if (S.thc === "grblhal") g += `${c("pgc.thcHal")}\nM64 P2 ${c("pgc.thcOff")}\n`;
-  g += `${c("pgc.header", { n: order.length })}\n`;
-  if (S.useZ) g += `G0 Z${n(S.safeZ)} ${c("gc.safeZ")}\n`;
-  let pierces = 0, smallHoles = 0, spotted = 0, skipped = 0;
-  // Leerfahrten um schon ausgeschnittene Teile herum (sie können kippen)
-  // The detours stay on the bed (rapidAvoid.ts). No bed size without a page (tests) -> not limited there
-  const avoid = S.avoidCut ? new RapidPlanner(AVOID_MARGIN, typeof document !== "undefined" ? bedSizeMm() : null) : null;
-  let pos: Pt | null = null;
-  const rapid = (to: Pt, note = "") => {
-    if (avoid && pos) for (const v of avoid.route(pos, to)) g += `G0 X${n(v.x)} Y${n(v.y)} ${c("gc.avoid")}\n`;
-    g += `G0 X${n(to.x)} Y${n(to.y)}${note}\n`;
-    pos = to;
-  };
-
-  // Blechhöhe abtasten. Ist der letzte Messpunkt nah genug, gilt seine Höhe weiter (probeSkip). Aber nur, wenn seitdem keine
-  // Höhenregelung lief: die verstellt Z, ohne dass die Steuerung es weiß – dann wäre die alte Höhe falsch.
-  let probedAt: Pt | null = null, probesSaved = 0;
-  const probe = (at: Pt) => {
-    if (S.probeSkip > 0 && probedAt && Math.hypot(at.x - probedAt.x, at.y - probedAt.y) <= S.probeSkip + 1e-9) {
-      probesSaved++;
-      g += `${c("pgc.probeSkip")}\n`;
-      return;
-    }
-    // relativ ab der aktuellen Höhe – ein fester Zielwert reicht nicht, wenn Z0 weit über dem Blech liegt
-    g += `G91 G38.2 Z${n(-S.probeDist)} F${PROBE_FEED} ${c("pgc.probe")}\n`;
-    g += `G90\n`;
-    g += `G92 Z${n(S.probeOffset)} ${c("pgc.probeSet")}\n`;
-    probedAt = at;
-  };
-
-  order.forEach((cut, ci) => {
-    g += `\n${c("pgc.cut", { i: ci + 1, name: cut.name, f: cut.speed, k: cut.kerf })}\n`;
-    const plans: PlasmaPlan[] = [];
-    const spots: Pt[] = [];
-    byCut.get(cut.id)!.forEach((s, si) => {
-      const what = shapeOp(s);
-      if (what.op === "skip") { skipped++; return; }
-      if (what.op === "spot") { spots.push(what.at); return; }
-      const sp = planShape(s, cut);
-      if (sp.tooSmall) warnings.push(t("pgw.tooSmall", { name: cut.name, n: si + 1, k: cut.kerf }));
-      if (sp.leadShort) warnings.push(t("pgw.leadShort", { name: cut.name, n: si + 1 }));
-      if (sp.dirByHand) warnings.push(t("cut.plasmaDir", { name: cut.name, n: si + 1 }));
-      if (sp.startInTab) warnings.push(t("cut.startInTab"));
-      plans.push(...sp.plans);
-    });
-    // offene Linien zuerst, dann geschlossene von klein nach groß
-    plans.sort((a, b) => (a.closed ? 1 : 0) - (b.closed ? 1 : 0) || a.area - b.area);
-    // kürzeste Leerfahrten: Einstichpunkte bleiben, Löcher weiter vor ihrem Teil (siehe cutOrder.ts)
-    if ((S.optimizeOrder || S.spread) && plans.length > 1) {
-      const items: CutItem[] = plans.map(p => ({
-        entry: p.runs ? (p.lead || p.runs[0][0]) : (p.lead || p.pts[0]),
-        exit: p.runs ? lastOf(p.runs[p.runs.length - 1]) : p.out ? p.out : p.over.length ? lastOf(p.over) : p.closed ? p.pts[0] : lastOf(p.pts),
-        pts: p.pts, closed: p.closed
-      }));
-      const from = pos || { x: 0, y: 0 };
-      const steps = S.spread ? spreadOrder(items, from).map(index => ({ index, reversed: false, start: 0 })) : optimizeCutOrder(items, from);
-      const before = travelLength(items, items.map((_, i) => ({ index: i, reversed: false, start: 0 })), from);
-      const after = travelLength(items, steps, from);
-      g += `${c(S.spread ? "pgc.spread" : "gc.orderOpt", { a: Math.round(before), b: Math.round(after) })}\n`;
-      plans.splice(0, plans.length, ...steps.map(st => plans[st.index]));
-    }
-
-    // Ankörnen zuerst (solange noch nichts ausgeschnitten ist): Brenner kurz an, ohne Bewegung, ohne Höhenregelung
-    for (const at of nearestOrder(spots, pos || { x: 0, y: 0 })) {
-      spotted++;
-      g += `${c("pgc.spot", { n: spotted })}\n`;
-      rapid(at);
-      if (S.useZ) {
-        if (S.probe) probe(at);
-        g += `G0 Z${n(cut.pierceHeight)} ${c("pgc.pierceHeight")}\n`;
-      }
-      g += `M3 S1000 ${c("pgc.torchOn")}\n`;
-      g += `G4 P${n(S.spotTime / 1000)} ${c("pgc.spotTime")}\n`;
-      g += `M5 ${c("pgc.torchOff")}\n`;
-      if (S.useZ) g += `G0 Z${n(S.safeZ)}\n`;
-    }
-
-    for (const p of plans) {
-      const small = isSmallHole(p);
-      if (small) smallHoles++;
-      const thc = !!thcOn && !small;
-      // Stücke zum Schneiden: normal eins; mit Haltestegen eins pro Abschnitt zwischen den Stegen
-      const pieces: { start: Pt; targets: Pt[] }[] = [];
-      if (p.runs) {
-        p.runs.forEach((run, ri) => pieces.push(ri === 0 && p.lead ? { start: p.lead, targets: run } : { start: run[0], targets: run.slice(1) }));
-      } else {
-        const targets: Pt[] = [];
-        if (p.lead) targets.push(p.pts[0]);
-        for (let i = 1; i < p.pts.length; i++) targets.push(p.pts[i]);
-        if (p.closed) { targets.push(p.pts[0]); targets.push(...p.over); if (p.out) targets.push(p.out); }
-        pieces.push({ start: p.lead || p.pts[0], targets });
-      }
-      pieces.forEach((pc, k) => {
-        const start = pc.start;
-        pierces++;
-        g += `${c("pgc.pierce", { n: pierces })}${small ? " " + c("pgc.smallHole", { d: n(p.size), p: S.holeSpeed }) : ""}${k > 0 ? " " + c("gc.tab") : ""}\n`;
-        rapid(start);
-        if (S.useZ) {
-          if (S.probe) probe(start);
-          g += `G0 Z${n(cut.pierceHeight)} ${c("pgc.pierceHeight")}\n`;
-        }
-        g += `M3 S1000 ${c("pgc.torchOn")}\n`;
-        if (cut.pierceDelay > 0) g += `G4 P${n(cut.pierceDelay)} ${c("pgc.pierceDelay")}\n`;
-        if (S.useZ) g += `G1 Z${n(cut.cutHeight)} F${Z_FEED} ${c("pgc.cutHeight")}\n`;
-        // THC erst freigeben, wenn die Maschine auf Schneidhöhe steht (vor der ersten Bewegung)
-        if (thc) { g += `${thcOn}\n`; probedAt = null; }
-        g += `G1 F${n(small ? cut.speed * S.holeSpeed / 100 : cut.speed)}\n`;
-
-        // Anti-Dive: nur grblHAL kann mitten in der Bewegung ohne Anhalten sperren
-        const sp = thc && S.thc === "grblhal" ? splitBeforeEnd(start, pc.targets, S.antiDive) : { pts: pc.targets, at: -1 };
-        sp.pts.forEach((q, i) => {
-          if (i === sp.at) g += `M62 P2 ${c("pgc.antiDive")}\n`;
-          g += `G1 X${n(q.x)} Y${n(q.y)}\n`;
-        });
-        g += `M5 ${c("pgc.torchOff")}\n`;
-        if (thc && sp.at < 0) g += `${thcOff}\n`;
-        if (S.useZ) g += `G0 Z${n(S.safeZ)}\n`;
-        pos = sp.pts[sp.pts.length - 1] || start;
-      });
-      // ganz ausgeschnitten (ohne Haltestege) -> kann kippen, ab jetzt umfahren
-      if (avoid && p.closed && !p.runs) avoid.addCut(p.pts);
-    }
-  });
-
-  if (smallHoles) g += `${c("pgc.smallHoles", { n: smallHoles })}\n`;
-  if (spotted) g += `${c("pgc.spots", { n: spotted })}\n`;
-  if (probesSaved) g += `${c("pgc.probesSaved", { n: probesSaved })}\n`;
-  if (skipped) { g += `${c("pgc.skipped", { n: skipped })}\n`; warnings.push(t("pgw.skipped", { n: skipped })); }
-  // nichts zu tun (alles ausgelassen): kein Programm
-  if (skipped && !pierces && !spotted) return { gcode: null, warnings };
-  g += `\nM5\n`;
-  if (thcOff) g += `${S.thc === "grblhal" ? "M64 P2" : "M9"}\n`;
-  if (S.useZ) g += `G0 Z${n(S.safeZ)}\n`;
-  // Verschiebung durchs Abtasten (G92) wieder aufheben – sonst stimmt Z beim nächsten Job nicht
-  if (S.useZ && S.probe) g += `G92.1 ${c("pgc.probeClear")}\n`;
-  rapid({ x: 0, y: 0 }, " " + c("gc.park"));
-  g += `M30 ${c("gc.end")}\n`;
-  return { gcode: g, warnings };
-}
-
-// ---------------------------------------------------------------------
-// Vorschau auf der Zeichenfläche: Anfahrbahnen + Einstichpunkte
-// ---------------------------------------------------------------------
 
 export function drawPlasmaLeads(ctx: CanvasRenderingContext2D, shapes: any[], sx: (x: number) => number, sy: (y: number) => number) {
   ctx.save();

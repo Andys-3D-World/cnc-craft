@@ -3174,6 +3174,7 @@ pub fn generate_full(job: &Job) -> Result<Output, String> {
 
 /// Zwei Zeilen sind „fast gleich“, wenn nur Zahlen um höchstens ein Tausendstel abweichen (X12.345 / X12.346).
 /// Das kommt vor, wo die letzte Stelle von Sinus/Kosinus genau an einer Rundungsgrenze entscheidet (siehe jsmath.rs).
+#[cfg(test)]
 fn nearly_same(a: &str, b: &str) -> bool {
     let (mut x, mut y) = (a.split(' '), b.split(' '));
     loop {
@@ -3197,6 +3198,7 @@ fn nearly_same(a: &str, b: &str) -> bool {
 }
 
 /// Ergebnis des Vergleichs mit dem G-Code aus cam.ts
+#[cfg(test)]
 #[derive(Debug, PartialEq)]
 pub struct Diff {
     /// Zeilen, die sich nur um ein Tausendstel in einer Zahl unterscheiden
@@ -3206,6 +3208,7 @@ pub struct Diff {
 }
 
 /// Vergleich mit dem G-Code aus cam.ts, Zeile für Zeile
+#[cfg(test)]
 pub fn compare(mine: &str, theirs: &str) -> Diff {
     let (mut a, mut b) = (mine.split('\n'), theirs.split('\n'));
     let (mut n, mut near) = (0, 0);
@@ -3226,6 +3229,7 @@ pub fn compare(mine: &str, theirs: &str) -> Diff {
 }
 
 /// Gleiche JSON-Werte? Zahlen zählen als Zahl (8 und 8.0 sind gleich)
+#[cfg(test)]
 fn same_json(a: &serde_json::Value, b: &serde_json::Value) -> bool {
     use serde_json::Value::*;
     match (a, b) {
@@ -3238,6 +3242,7 @@ fn same_json(a: &serde_json::Value, b: &serde_json::Value) -> bool {
 
 /// Hinweise, Gewinde und Werkzeug je Abschnitt mit denen aus cam.ts vergleichen.
 /// `side` = { warnings: [Text, …] | null, threads: […], sectionTools: [Nummer | null, …] }; None = alles gleich
+#[cfg(test)]
 pub fn compare_side(out: &Output, side: &serde_json::Value) -> Option<String> {
     if let Some(want) = side["warnings"].as_array() {
         let want: Vec<&str> = want.iter().map(|w| w.as_str().unwrap_or("")).collect();

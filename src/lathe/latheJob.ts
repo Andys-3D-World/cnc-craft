@@ -1,12 +1,14 @@
 /**
- * DREHBANK: Einstellungen, Kontur aus der Zeichnung und fertiges Programm. Gerechnet wird in turn.ts.
+ * DREHBANK: Einstellungen, Kontur aus der Zeichnung und fertiges Programm. Das Programm (Bahnen und G-Code) rechnet
+ * nur Rust (lathe.rs); der Plan für die Ansicht im Drehbank-Fenster kommt noch aus turn.ts.
  * Die Zeichnung ist die halbe Kontur von der Seite: waagerecht = Drehachse, rechts = Planfläche (Z0), links = Futter.
  */
 import { t, ascii, tMm } from "../i18n/i18n";
 import { MM_TO_PIXEL, shapeToPaths } from "../shapeTransform";
-import { runPostSync, type PostGen } from "../camPost";
+import { runPostNow, RustRefused, type PostGen } from "../camPost";
+import { refusalText } from "../gcodeRust";
 import { latheRustJob } from "./latheRust";
-import { DEFAULT_LATHE_TOOLS, latheGcode, planLathe, type LatheJob, type LatheOp, type LatheOut, type LathePlan, type LatheTool, type Pt } from "./turn";
+import { DEFAULT_LATHE_TOOLS, planLathe, type LatheJob, type LatheOp, type LatheOut, type LathePlan, type LatheTool, type Pt } from "./turn";
 
 const KEY = "cnc_craft_lathe", KEY_TOOLS = "cnc_craft_lathe_tools";
 export interface LatheSettings { job: LatheJob; out: LatheOut; material: string; watt: number; post: "front" | "rear"; axis: "bottom" | "middle" | "zero"; profile: string[] }
@@ -119,28 +121,24 @@ export function issueTexts(plan: LathePlan, s = latheSettings): { hard: string[]
   const txt = (i: LathePlan["issues"][number]) => opName(i, s) + t("lathe.err." + i.code, { v: i.v ?? "" });
   return { hard: plan.issues.filter(i => i.hard).map(txt), soft: plan.issues.filter(i => !i.hard).map(txt) };
 }
-export function gcodeFromPlan(plan: LathePlan, s = latheSettings): string {
-  return latheGcode(plan, s.job, s.out, (k, v) => ascii(tMm("lathe.gc." + k, v)));
-}
+/** Drehbank-G-Code sofort (Rust als WebAssembly); kann Rust nicht: kein G-Code, eine Meldung */
 export function latheGcodeFromDesign(shapes: any[]): { gcode: string | null; warnings: string[]; notes: string[] } {
-  return runPostSync(latheGen(shapes));
+  try { return runPostNow(latheGen(shapes), true); } catch (e) {
+    if (!(e instanceof RustRefused)) throw e;
+    return { gcode: null, warnings: [refusalText(e.cmd + ": " + e.why, t)], notes: [] };
+  }
 }
 
 /**
- * Drehbank-G-Code als Schritt (camPost.ts): in der App rechnet Rust Bahnen und G-Code (lathe.rs, Auftrag aus
- * latheRust.ts) und das Fenster macht aus den Meldungen nur die Sätze; sonst turn.ts (und Rust vergleicht).
+ * Drehbank-G-Code als Schritt (camPost.ts): Rust rechnet Bahnen und G-Code (lathe.rs, Auftrag aus latheRust.ts),
+ * das Fenster macht aus den Meldungen nur die Sätze. Ohne Antwort aus Rust gibt es keinen G-Code (RustRefused).
  */
 export function* latheGen(shapes: any[]): PostGen<{ gcode: string | null; warnings: string[]; notes: string[] }> {
   const s = latheSettings;
   const r: { gcode: string | null; warnings: string[] } = yield {
     cmd: "lathe_generate",
     args: () => ({ job: latheRustJob(s.job, latheTools, profileFromShapes(shapes, s), s.out, k => tMm("lathe.gc." + k), ascii) }),
-    ts: () => {
-      const plan = planFromDesign(shapes), m = issueTexts(plan);
-      return m.hard.length ? { gcode: null, warnings: m.hard }
-        : !plan.runs.length ? { gcode: null, warnings: [t("lathe.nothing")] }
-        : { gcode: gcodeFromPlan(plan), warnings: m.soft };
-    },
+    ts: () => { throw new RustRefused("lathe_generate", "no answer from Rust"); },
     adapt: (rr: { gcode: string | null; issues: { code: string; op: number; v?: number | null; hard: boolean }[]; runs: number }) => {
       const issues = rr.issues.map(i => ({ ...i, v: i.v ?? undefined }));
       const txt = issueTexts({ issues } as unknown as LathePlan, s), hard = issues.some(i => i.hard);

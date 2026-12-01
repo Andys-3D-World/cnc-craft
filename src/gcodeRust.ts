@@ -29,16 +29,7 @@ export async function askRust<T>(cmd: string, job: Record<string, unknown> | { n
   good: (r: T) => boolean = () => true): Promise<Asked<T>> {
   if ("no" in job) return { ok: false, no: String(job.no) };
   const t0 = performance.now();
-  if (!IN_TAURI) {
-    // Browser: dieselben Befehle als WebAssembly (Rohdaten: Antwort im Kopf); ein unbekannter Befehl = das Fenster rechnet
-    let r: T | null = null;
-    try {
-      const a = args(job);
-      r = a instanceof Uint8Array ? (rustNowBin(cmd, a)?.head ?? null) : rustNowIfKnown<T>(cmd, a);
-    } catch (e) { return { ok: false, no: `${cmd}: ${String(e)}` }; }
-    if (r === null || r === undefined || !good(r)) return { ok: false, no: `${cmd}: no answer from WebAssembly` };
-    return { ok: true, r, ms: performance.now() - t0 };
-  }
+  if (!IN_TAURI) return askRustNow(cmd, job, args, good);
   try {
     const { invoke } = await import("@tauri-apps/api/core");
     const r = await invoke<T>(cmd, args(job));
@@ -47,6 +38,28 @@ export async function askRust<T>(cmd: string, job: Record<string, unknown> | { n
   } catch (e) {
     return { ok: false, no: `${cmd}: ${String(e)}` };
   }
+}
+
+/** wie askRust, aber sofort: dieselben Befehle als WebAssembly (Rohdaten: Antwort im Kopf); ein unbekannter Befehl = keine Antwort */
+export function askRustNow<T>(cmd: string, job: Record<string, unknown> | { no: string }, args: (job: Record<string, unknown>) => Record<string, unknown> | Uint8Array,
+  good: (r: T) => boolean = () => true): Asked<T> {
+  if ("no" in job) return { ok: false, no: String(job.no) };
+  const t0 = performance.now();
+  let r: T | null = null;
+  try {
+    const a = args(job);
+    r = a instanceof Uint8Array ? (rustNowBin(cmd, a)?.head ?? null) : rustNowIfKnown<T>(cmd, a);
+  } catch (e) { return { ok: false, no: `${cmd}: ${String(e)}` }; }
+  if (r === null || r === undefined || !good(r)) return { ok: false, no: `${cmd}: no answer from WebAssembly` };
+  return { ok: true, r, ms: performance.now() - t0 };
+}
+
+/** Meldung, wenn Rust einen Auftrag nicht rechnen kann (ein Bild lädt noch, ein Wert ist keine Zahl, sonst der Grund – gefiltert);
+ *  t = die Übersetzung (i18n.ts), hier hereingereicht, damit diese Datei ohne die Sprachdateien läuft (Tests) */
+export function refusalText(why: string, t: (key: string, p?: Record<string, string | number>) => string): string {
+  if (/image is not loaded/.test(why)) return t("gcw.imageLoading");
+  if (/not a number/.test(why)) return t("gcw.notNumber");
+  return t("gcw.rustNo", { why: why.replace(/[^\w .:,=\/()+-]/g, "").slice(0, 160) });
 }
 
 /** beim Entwickeln eine Zeile im Terminal (woher der G-Code kam) */
