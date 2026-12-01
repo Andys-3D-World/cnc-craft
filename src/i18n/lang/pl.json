@@ -6555,6 +6555,7 @@
   "lim.note.cycle": "Cykle wiercenia w zadaniu nie zostały sprawdzone.",
   "lim.zLater": "Po zmianie narzędzia Z przekracza limit przy obecnym zerze ({list}). Sprawdź to, jeśli ustawiasz Z ponownie.",
   "lim.blocked": "Start zablokowany – zadanie wykracza poza limity maszyny: {list}",
+  "lim.noRust": "Nie udało się sprawdzić granic maszyny (Rust/WebAssembly nie odpowiedział) – zadanie nie zostanie uruchomione. Uruchom program ponownie.",
   "lim.title": "Zadanie wykracza poza limity maszyny",
   "lim.hint": "Przesuń punkt zerowy lub detal. Uruchom mimo to tylko, jeśli masz pewność, że $130–$132 są tu błędne – w przeciwnym razie maszyna uderzy w ogranicznik.",
   "lim.force": "Uruchom mimo to",

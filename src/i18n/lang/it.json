@@ -6555,6 +6555,7 @@
   "lim.note.cycle": "I cicli di foratura del lavoro non sono stati verificati.",
   "lim.zLater": "Dopo il cambio utensile, Z supera il limite con lo zero attuale ({list}). Controlla se reimposti Z in seguito.",
   "lim.blocked": "Avvio bloccato – il lavoro esce dai limiti della macchina: {list}",
+  "lim.noRust": "Non è stato possibile verificare i limiti della macchina (Rust/WebAssembly non ha risposto): il lavoro non parte. Riavvia il programma.",
   "lim.title": "Il lavoro esce dai limiti della macchina",
   "lim.hint": "Sposta lo zero o il pezzo. Avvia comunque solo se sei sicuro che $130–$132 siano sbagliati qui – altrimenti la macchina va a finecorsa.",
   "lim.force": "Avvia comunque",

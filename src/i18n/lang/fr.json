@@ -6555,6 +6555,7 @@
   "lim.note.cycle": "Les cycles de perçage du travail n'ont pas été vérifiés.",
   "lim.zLater": "Après le changement d'outil, Z dépasse la limite avec le zéro actuel ({list}). Vérifiez-le si vous réglez Z de nouveau.",
   "lim.blocked": "Démarrage bloqué – le travail sort des limites de la machine : {list}",
+  "lim.noRust": "Les limites de la machine n’ont pas pu être vérifiées (Rust/WebAssembly n’a pas répondu) – le travail ne démarre pas. Veuillez redémarrer le programme.",
   "lim.title": "Le travail sort des limites de la machine",
   "lim.hint": "Déplacez le zéro ou la pièce. Ne démarrez quand même que si vous êtes sûr que $130–$132 sont faux ici – sinon la machine ira en butée.",
   "lim.force": "Démarrer quand même",

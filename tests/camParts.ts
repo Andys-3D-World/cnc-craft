@@ -238,3 +238,11 @@ const applyOne = (pts: Pt[], closed: boolean, shape: any): Pt[] => cutPlan<Pt[][
 export const applyCutClosed = (loop: Pt[], shape: any): Pt[] => applyOne(loop, true, shape);
 export const applyCutOpen = (pts: Pt[], shape: any): Pt[] => applyOne(pts, false, shape);
 export const applyCut = (pts: Pt[], closed: boolean, shape: any): Pt[] => applyOne(pts, closed, shape);
+
+/** Maschinengrenzen (softlimits.rs; früher scanJobExtents/checkLimits in src/softLimits.ts). Leere Achsen: ±unendlich */
+const inf = (l: (number | null)[] | undefined, v: number) => (l ?? []).map(x => (x === null ? v : x));
+export const scanJobExtents = (lines: string[], start: object = {}): any => {
+  const e = gen<any>("scanJobExtents", { lines, start });
+  return { ...e, min: inf(e.min, Infinity), max: inf(e.max, -Infinity), machMin: inf(e.machMin, Infinity), machMax: inf(e.machMax, -Infinity) };
+};
+export const checkLimits = (ext: object, env: object): any => gen("checkLimits", { ext, env });

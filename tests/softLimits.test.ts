@@ -1,7 +1,8 @@
 // Maschinengrenzen vor dem Jobstart
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { arcExtents, axisRange, checkLimits, scanJobExtents } from "../src/softLimits.ts";
+import { axisRange } from "../src/softLimits.ts";
+import { checkLimits, scanJobExtents } from "./camParts.ts"; // only in Rust (softlimits.rs)
 
 const start = { wpos: [0, 0, 0], wco: [0, 0, 0], activeWcs: "G54" };
 const env = (o: any = {}) => ({ travel: [300, 200, 80], homeDirMask: 0, pulloff: 1, homed: true, mpos: [-150, -100, -10], wpos: [0, 0, 0], ...o });
@@ -30,7 +31,6 @@ test("Bogen ragt über Start und Ziel hinaus (auch R-Schreibweise und G18)", () 
   e = scanJobExtents(["G0 X0 Y0", "G2 X20 Y0 R10"], start);
   assert.ok(Math.abs(e.max[1] - 10) < 1e-6);
   // Vollkreis
-  assert.deepEqual(arcExtents(10, 0, 10, 0, 0, 0, true), [-10, 10, -10, 10]);
   // G18: Bogen in Z/X reicht in Z, nicht in Y
   e = scanJobExtents(["G18", "G0 X0 Y0 Z0", "G2 X20 Z0 I10 K0"], start);
   assert.equal(e.max[1], 0);

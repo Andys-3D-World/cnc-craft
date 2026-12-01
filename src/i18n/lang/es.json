@@ -6555,6 +6555,7 @@
   "lim.note.cycle": "Los ciclos de taladrado del trabajo no se comprobaron.",
   "lim.zLater": "Tras el cambio de herramienta, Z supera el límite con el cero actual ({list}). Compruébalo si vuelves a fijar Z.",
   "lim.blocked": "Inicio bloqueado: el trabajo sale de los límites de la máquina: {list}",
+  "lim.noRust": "No se pudieron comprobar los límites de la máquina (Rust/WebAssembly no ha respondido): el trabajo no se inicia. Reinicia el programa.",
   "lim.title": "El trabajo sale de los límites de la máquina",
   "lim.hint": "Mueve el cero o la pieza. Inicia de todos modos solo si estás seguro de que $130–$132 son incorrectos aquí; si no, la máquina chocará con el tope.",
   "lim.force": "Iniciar de todos modos",

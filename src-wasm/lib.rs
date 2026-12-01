@@ -381,6 +381,27 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
                 linkedcopies::materialize(&a["src"], &mut copy, &parse(a, "m")?);
                 copy
             }
+            // Maschinengrenzen (softlimits.rs) in zwei Hälften für die Tests; leere Achsen: null = unendlich
+            "scanJobExtents" => {
+                let lines: Vec<String> = parse(a, "lines")?;
+                json!(softlimits::scan_job_extents(&lines, &parse(a, "start")?))
+            }
+            "checkLimits" => {
+                let v = &a["ext"];
+                let nums = |k: &str, inf: f64| -> Vec<f64> { v[k].as_array().map(|l| l.iter().map(|x| x.as_f64().unwrap_or(inf)).collect()).unwrap_or_default() };
+                let bools = |k: &str| -> Vec<bool> { v[k].as_array().map(|l| l.iter().map(|x| x.as_bool().unwrap_or(false)).collect()).unwrap_or_default() };
+                let ext = softlimits::JobExtents {
+                    min: nums("min", f64::INFINITY),
+                    max: nums("max", f64::NEG_INFINITY),
+                    used: bools("used"),
+                    z_later: serde_json::from_value(v["zLater"].clone()).ok().flatten(),
+                    mach_min: nums("machMin", f64::INFINITY),
+                    mach_max: nums("machMax", f64::NEG_INFINITY),
+                    mach_used: bools("machUsed"),
+                    notes: serde_json::from_value(v["notes"].clone()).unwrap_or_default(),
+                };
+                json!(softlimits::check_limits(&ext, &parse(a, "env")?))
+            }
             "kerfFromFit" => json!(testcard::kerf_from_fit(parse(a, "tab")?, parse(a, "slotWidth")?)),
             "clipLine" => json!(splitpieces::clip_line(&parse::<Vec<[f64; 2]>>(a, "pts")?, &parse(a, "m")?)),
             "inArea" => json!(splitpieces::in_area(&parse(a, "m")?, parse(a, "x")?, parse(a, "y")?)),

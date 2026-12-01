@@ -6555,6 +6555,7 @@
   "lim.note.cycle": "Bohrzyklen im Job wurden nicht geprüft.",
   "lim.zLater": "Nach dem Werkzeugwechsel liegt Z mit dem jetzigen Nullpunkt über der Grenze ({list}). Prüfe das, wenn du Z danach neu setzt.",
   "lim.blocked": "Start gesperrt – Job verlässt die Maschinengrenzen: {list}",
+  "lim.noRust": "Die Maschinengrenzen konnten nicht geprüft werden (Rust/WebAssembly hat nicht geantwortet) – der Job startet nicht. Bitte das Programm neu starten.",
   "lim.title": "Job verlässt die Maschinengrenzen",
   "lim.hint": "Verschiebe den Nullpunkt oder das Teil. Trotzdem starten nur, wenn du sicher bist, dass $130–$132 hier nicht stimmen – sonst fährt die Maschine gegen den Anschlag.",
   "lim.force": "Trotzdem starten",

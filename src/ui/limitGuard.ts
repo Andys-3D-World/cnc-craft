@@ -1,17 +1,18 @@
 /**
- * MASCHINENGRENZEN: Prüfung beim Start (nur GRBL-Familie, Rechnung in softLimits.ts)
+ * MASCHINENGRENZEN: Prüfung beim Start (nur GRBL-Familie). Gerechnet wird nur in Rust (softlimits.rs, als WebAssembly)
  *
  * Über der Grenze: Start gesperrt, rote Meldung mit Achsen und Betrag. „Trotzdem starten“ gibt es nur bewusst im Fenster,
  * weil die Einstellungen der Steuerung falsch sein können oder eine Firmware ihren Bereich anders legt.
  * Nicht prüfbar (nicht referenziert, $13x fehlt, G92 im Job …): deutliche Warnung, der Start bleibt erlaubt.
+ * Antwortet Rust nicht: Start gesperrt – ungeprüft fährt nichts los.
  */
 import { t } from "../i18n/i18n";
 import { machine, sendAndWait } from "../machine";
 import { rotary } from "../rotary";
 import { isLathe, isPlasma } from "../machineMode";
-import { checkLimits, scanJobExtents, LimitOver, type JobExtents, type LimitResult } from "../softLimits";
+import { type LimitOver, type JobExtents, type LimitResult } from "../softLimits";
 import { askChoice } from "./unsavedDialog";
-import { importInApp, readInRust } from "../importers/importRust";
+import { rustOnly } from "../wasm/rustNow";
 
 let asking = false;
 
@@ -25,7 +26,8 @@ function overText(o: LimitOver): string {
 /** Für das Einrichteblatt: nur die sicheren Überschreitungen als Text (keine Maschine: nichts) */
 export function limitReport(lines: string[]): string[] {
   if (!machine.connected || machine.protocol !== "grbl") return [];
-  const { res } = evaluate(lines);
+  let res: LimitResult;
+  try { res = evaluate(lines).res; } catch { return [t("lim.noRust")]; }
   return res.over.length ? [t("sheet.limitOver", { list: res.over.map(overText).join(", ") })] : [];
 }
 
@@ -47,25 +49,13 @@ function inputs() {
   return { start, env };
 }
 
-/** im Fenster rechnen (Einrichteblatt, und wenn Rust fehlt) */
-function evaluate(lines: string[]) {
-  const { start, env } = inputs();
-  const ext = scanJobExtents(lines, start);
-  return { ext, res: checkLimits(ext, env) };
-}
-
-/**
- * Beim Start: in der App rechnet Rust (softlimits.rs, soft_limits) – nur ein vollständiges Ergebnis gilt, sonst rechnet das
- * Fenster. Sehr lange Jobs rechnet das Fenster (der ganze Text müsste über die Brücke, gerade wenn der Job startet).
- */
-async function evaluateForStart(lines: string[]): Promise<{ ext: JobExtents; res: LimitResult }> {
-  if (!importInApp() || lines.length > 200_000) return evaluate(lines);
+/** Prüfung: nur Rust (softlimits.rs, soft_limits als WebAssembly) – nur ein vollständiges Ergebnis gilt, sonst ein Fehler */
+function evaluate(lines: string[]): { ext: JobExtents; res: LimitResult } {
   const { start, env } = inputs();
   const list = (v: unknown) => Array.isArray(v) && v.every(x => typeof x === "string");
-  return readInRust<{ ext: JobExtents; res: LimitResult }>("soft_limits", { text: lines.join("\n"), start, env }, () => evaluate(lines), {
-    usable: x => !!x?.res && !!x.ext && Array.isArray(x.res.over) && x.res.over.every(o => typeof o?.axis === "string" && Number.isFinite(o.by))
-      && Array.isArray(x.res.zLaterOver) && list(x.res.unknownAxes) && list(x.res.noSettings) && typeof x.res.notHomed === "boolean" && list(x.ext.notes)
-  });
+  return rustOnly<{ ext: JobExtents; res: LimitResult }>("soft_limits", { text: lines.join("\n"), start, env }, "softLimits", (x: unknown) => x,
+    (x: any) => !!x?.res && !!x.ext && Array.isArray(x.res.over) && x.res.over.every((o: any) => typeof o?.axis === "string" && Number.isFinite(o.by))
+      && Array.isArray(x.res.zLaterOver) && list(x.res.unknownAxes) && list(x.res.noSettings) && typeof x.res.notHomed === "boolean" && list(x.ext.notes));
 }
 
 export async function limitsAllowStart(lines: string[], log: (s: string) => void): Promise<boolean> {
@@ -74,7 +64,9 @@ export async function limitsAllowStart(lines: string[], log: (s: string) => void
   if (!machine.settings.has("$130") && machine.status.state === "Idle") {
     try { await sendAndWait("$$", 5000, true); } catch { /* unten: Warnung „Einstellungen fehlen“ */ }
   }
-  const { ext, res } = await evaluateForStart(lines);
+  let ext: JobExtents, res: LimitResult;
+  // ungeprüft fährt nichts los: ohne Antwort von Rust ist der Start gesperrt
+  try { ({ ext, res } = evaluate(lines)); } catch { log(`⛔ ${t("lim.noRust")}`); return false; }
 
   if (res.notHomed) log(`⚠ ${t("lim.notHomed")}`);
   if (res.noSettings.length) log(`⚠ ${t("lim.noSettings", { axes: res.noSettings.join(", ") })}`);

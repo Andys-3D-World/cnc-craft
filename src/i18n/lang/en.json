@@ -6555,6 +6555,7 @@
   "lim.note.cycle": "Drilling cycles in the job were not checked.",
   "lim.zLater": "After the tool change, Z is over the limit with the current zero point ({list}). Check this if you set Z again afterwards.",
   "lim.blocked": "Start blocked – job leaves the machine limits: {list}",
+  "lim.noRust": "The machine limits could not be checked (Rust/WebAssembly did not answer) – the job does not start. Please restart the program.",
   "lim.title": "Job leaves the machine limits",
   "lim.hint": "Move the zero point or the part. Start anyway only if you're sure $130–$132 are wrong here – otherwise the machine drives into its end stop.",
   "lim.force": "Start anyway",

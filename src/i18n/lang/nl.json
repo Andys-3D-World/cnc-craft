@@ -6555,6 +6555,7 @@
   "lim.note.cycle": "Boorcycli in de taak zijn niet gecontroleerd.",
   "lim.zLater": "Na de gereedschapswissel komt Z met het huidige nulpunt over de limiet ({list}). Controleer dit als je Z daarna opnieuw instelt.",
   "lim.blocked": "Start geblokkeerd – taak gaat buiten de machinelimieten: {list}",
+  "lim.noRust": "De machinegrenzen konden niet worden gecontroleerd (Rust/WebAssembly heeft niet geantwoord) – de taak start niet. Start het programma opnieuw.",
   "lim.title": "Taak gaat buiten de machinelimieten",
   "lim.hint": "Verplaats het nulpunt of het werkstuk. Start alleen toch als je zeker weet dat $130–$132 hier niet kloppen – anders rijdt de machine tegen de aanslag.",
   "lim.force": "Toch starten",

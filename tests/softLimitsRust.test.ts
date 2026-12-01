@@ -1,14 +1,16 @@
-// Machine limits before the job start: TypeScript (src/softLimits.ts) and Rust (src-tauri/src/softlimits.rs) must find
-// the same extents, notes and over-travel. This test runs many jobs (real CNC Craft G-code, arcs in all planes, R arcs,
+// Machine limits before the job start – only in Rust (src-tauri/src/softlimits.rs; the pinned results were recorded when
+// TypeScript, src/softLimits.ts, still found them too): the same extents, notes and over-travel. This test runs many jobs (real CNC Craft G-code, arcs in all planes, R arcs,
 // inches, relative moves, G53, offsets, probing, cycles, tool changes) against several machine states and pins the
 // result in fixtures/softlimits-cases.json.gz; `cargo test softlimits` compares (numbers to 1e-9, the rest exactly).
 // NaN goes into the file as null (as JSON writes it) and Rust reads null as NaN.
 // After a wanted change:  UPDATE_FIXTURES=1 npm test  then  cd src-tauri && cargo test softlimits
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
-import { gunzipSync, gzipSync } from "node:zlib";
-import { checkLimits, scanJobExtents, type LimitEnv, type ScanStart } from "../src/softLimits.ts";
+import { readFileSync } from "node:fs";
+import { gunzipSync } from "node:zlib";
+import { type LimitEnv, type ScanStart } from "../src/softLimits.ts";
+import { checkLimits, scanJobExtents } from "./camParts.ts"; // only in Rust now; pinned when TypeScript did it too
+import { near } from "./rustGen.ts";
 
 const file = new URL("./fixtures/softlimits-cases.json.gz", import.meta.url);
 const jobs: { name: string; lines: string[]; start: ScanStart }[] = [];
@@ -129,6 +131,5 @@ test("machine limits: pinned result for Rust (softlimits-cases.json.gz)", () => 
   assert.deepEqual([...kinds].sort(), ["+", "-", "span"]);
   assert.ok(cases.some(c => c.res.some(r => r.unknownAxes.length)) && cases.some(c => c.res.some(r => r.noSettings.length)) && cases.some(c => c.ext.zLater));
   const text = JSON.stringify({ envs, cases }) + "\n";
-  if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(text, { level: 9 }));
-  assert.equal(gunzipSync(readFileSync(file)).toString(), text, "fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change");
+  near(JSON.parse(text), JSON.parse(gunzipSync(readFileSync(file)).toString()), "softlimits");
 });

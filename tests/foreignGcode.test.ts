@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { parseGcodeProgram } from "../src/sim/gcodeParser.ts";
 import { checkFileLines } from "../src/fileCheck.ts";
 import { jobLines } from "../src/jobLines.ts";
-import { scanJobExtents } from "../src/softLimits.ts";
+import { scanJobExtents } from "./camParts.ts"; // only in Rust (softlimits.rs)
 
 const run = (src: string) => parseGcodeProgram(src.split("\n"));
 const end = (p: ReturnType<typeof run>) => [p.x1[p.n - 1], p.y1[p.n - 1], p.z1[p.n - 1]].map(v => +v.toFixed(3));
