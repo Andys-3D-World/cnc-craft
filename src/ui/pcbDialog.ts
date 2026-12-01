@@ -131,7 +131,7 @@ function show(first: PcbFile[], log: (s: string) => void, redraw: () => void) {
   const checks: [string, "isoOn" | "drillOn" | "outOn" | "tabs"][] = [["pcb-iso-on", "isoOn"], ["pcb-drill-on", "drillOn"], ["pcb-out-on", "outOn"], ["pcb-tabs", "tabs"]];
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(o)); } catch { /* egal */ } };
 
-  let board: Board | null = null, iso: IsoResult | null = null, isoErr = "", busy = false, worker: Worker | null = null, run = 0;
+  let board: Board | null = null, iso: IsoResult | null = null, isoErr = "", busy = false, run = 0;
   const copperFile = () => files.filter(f => f.role === o.side && f.gerber);
   const copperObjs = () => copperFile().flatMap(f => f.gerber!.objs);
 
@@ -158,14 +158,12 @@ function show(first: PcbFile[], log: (s: string) => void, redraw: () => void) {
   };
 
   // ---- Rechnen ----
-  const stopWorker = () => { worker?.terminate(); worker = null; };
   const compute = () => {
     board = boardOf(files);
     if (!copperFile().length && files.some(f => f.role === (o.side === "top" ? "bottom" : "top"))) { /* andere Seite gewählt: nur Hinweis */ }
     drawHoles();
     iso = null; isoErr = "";
     const my = ++run;
-    stopWorker();
     const it = tool(o.isoTool), objs = copperObjs();
     const w = it ? cutWidth(it, o.isoDepth) : 0;
     $<HTMLElement>("pcb-width").textContent = it ? t("pcb.width", { w: w.toFixed(3) }) : t("pcb.noIsoTool");
@@ -176,19 +174,13 @@ function show(first: PcbFile[], log: (s: string) => void, redraw: () => void) {
     if ((box.x1 - box.x0) > 1200 || (box.y1 - box.y0) > 1200) { isoErr = t("pcb.tooBig"); busy = false; refresh(); return; }
     const job: IsoJob = { objs, box, width: w, passes: o.passes, overlap: o.overlap / 100 };
     busy = true; refresh();
-    const done = (r: IsoResult | null, err = "") => { if (my !== run || !ov.isConnected) return; stopWorker(); iso = r; isoErr = err; busy = false; refresh(); };
+    const done = (r: IsoResult | null, err = "") => { if (my !== run || !ov.isConnected) return; iso = r; isoErr = err; busy = false; refresh(); };
+    // dieselbe Rechnung sofort als WebAssembly (kurz warten, damit „rechnet …“ erst angezeigt wird)
     const inWindow = () => {
       if (my !== run || !ov.isConnected) return;
-      try {
-        worker = new Worker(new URL("../pcb/pcbWorker.ts", import.meta.url), { type: "module" });
-        worker.onmessage = ev => (ev.data.ok ? done(ev.data.r) : done(null, ev.data.error));
-        worker.onerror = e => done(null, e.message || "worker");
-        worker.postMessage(job);
-      } catch {
-        setTimeout(() => { try { done(isolate(job)); } catch (e) { done(null, String(e)); } }, 20);
-      }
+      setTimeout(() => { try { done(isolate(job)); } catch (e) { done(null, String(e)); } }, 20);
     };
-    // in der App rechnet Rust die Isolationsbahnen (pcbiso.rs, pcb_isolate); ohne Rust oder wenn es scheitert der Worker
+    // in der App rechnet Rust die Isolationsbahnen über die Brücke (pcbiso.rs, pcb_isolate); sonst als WebAssembly
     if (!importInApp()) { inWindow(); return; }
     // über JSON wird „unendlich“ (keine enge Stelle) zu null – zurück auf Infinity wie im Fenster
     void readInRust<IsoResult | null>("pcb_isolate", { job }, () => null,
@@ -312,7 +304,7 @@ function show(first: PcbFile[], log: (s: string) => void, redraw: () => void) {
   }, { passive: false });
   const onResize = () => draw();
   window.addEventListener("resize", onResize);
-  const close = () => { run++; stopWorker(); clearTimeout(timer); current = null; window.removeEventListener("resize", onResize); ov.remove(); };
+  const close = () => { run++; clearTimeout(timer); current = null; window.removeEventListener("resize", onResize); ov.remove(); };
   ov.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") close(); });
   $<HTMLButtonElement>("pcb-close").onclick = close;
 

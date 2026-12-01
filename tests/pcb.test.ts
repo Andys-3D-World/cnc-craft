@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { gerberBox, looksLikeGerber, parseGerber } from "../src/pcb/gerber.ts";
 import "./rustGen.ts"; // loads the WebAssembly (Gerber and Excellon are read only in Rust)
 import { bySize, looksLikeExcellon, parseExcellon } from "../src/pcb/excellon.ts";
-import { addObjects, bridges, clipLoop, contours, cutWidth, isolate, makeGrid, nets, passLevels, redistance } from "../src/pcb/field.ts";
+import { cutWidth, isolate } from "../src/pcb/field.ts";
 import { polygonArea } from "../src/polyOffset.ts";
 
 import { boardOf, buildDescs, guessRole, holeMode, holesOff, outlineLoops, pickHoleTool, placer, readPcbFile, slotOutline } from "../src/pcb/pcbJob.ts";
@@ -93,8 +93,6 @@ test("isolation of a trace: every point of the path has exactly the wanted dista
   const g = G("D10*X0Y0D02*X20000000Y7000000D01*");
   const r = isolate({ objs: g.objs, box: gerberBox(g.objs)!, width: 0.2, passes: 3, overlap: 0.5 });
   assert.equal(r.nets, 1); assert.equal(r.bridges.length, 0);
-  const lv = passLevels(0.2, 3, 0.5);
-  assert.deepEqual(lv.map(v => +v.toFixed(3)), [0.1, 0.2, 0.3]);
   for (const l of r.lines) if (l.pass === 0) for (const p of l.pts) near(dist(p, 0, 0, 20, 7) - 0.25, 0.1, 0.006);
   assert.equal(r.lines.filter(l => l.pass === 0).length, 1);
   for (const c of r.copper) for (const p of c) near(dist(p, 0, 0, 20, 7), 0.25, 0.006);
@@ -156,17 +154,15 @@ test("random board: the cutter never touches copper (checked against the exact s
   assert.ok(pts > 500);
 });
 
-test("clipping, cut width, pass count", () => {
-  const c = clipLoop([{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }, { x: 0, y: 10 }], { x0: -1, y0: -1, x1: 5, y1: 11 });
-  assert.equal(c.length, 1); assert.equal(c[0].closed, false);
-  assert.deepEqual([c[0].pts[0], c[0].pts[c[0].pts.length - 1]], [{ x: 5, y: 10 }, { x: 5, y: 0 }]);
+test("cut width; later passes are clipped to the board, at most 40 passes", () => {
   near(cutWidth({ type: "vbit", diameter: 3, angle: 30, tipDia: 0.1 }, -0.1), 0.1 + 0.2 * Math.tan(15 * Math.PI / 180), 1e-9);
   near(cutWidth({ type: "endmill", diameter: 0.8, angle: 0, tipDia: 0 }, -0.1), 0.8);
-  assert.equal(passLevels(0.2, 999, 0).length, 40);
-  const g = makeGrid(0, 0, 4, 4, 0.1, 1);
-  addObjects(g, [{ k: "stroke", dark: true, a: [2, 2], b: [2, 2], r: 0.5 }]);
-  assert.equal(nets(g).n, 1); assert.equal(contours(g, 0).length, 1); redistance(g); near(contours(g, 0.3)[0][0].x - 2 ? Math.hypot(contours(g, 0.3)[0][0].x - 2, contours(g, 0.3)[0][0].y - 2) : 0.8, 0.8, 0.02);
-  assert.equal(bridges(g, 0.5).list.length, 0);
+  // one pad, three passes: the first goes all round, the others stay within the board plus one cut width
+  const g = G("D11*X5000000Y5000000D03*"), b = gerberBox(g.objs)!, w = 0.3;
+  const r = isolate({ objs: g.objs, box: b, width: w, passes: 3, overlap: 0 });
+  assert.ok(r.lines.some(l => l.pass === 0 && l.closed));
+  for (const l of r.lines) if (l.pass > 0) for (const p of l.pts) assert.ok(p.x >= b.x0 - w - 1e-9 && p.x <= b.x1 + w + 1e-9 && p.y >= b.y0 - w - 1e-9 && p.y <= b.y1 + w + 1e-9, `${p.x} ${p.y}`);
+  assert.equal(new Set(isolate({ objs: g.objs, box: gerberBox(g.objs)!, width: 0.05, passes: 999, overlap: 0 }).lines.map(l => l.pass)).size <= 40, true);
 });
 
 // ---------------- Platine → Formen ----------------

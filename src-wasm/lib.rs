@@ -108,6 +108,7 @@
 #[path = "../src-tauri/src/lasergcode.rs"] pub mod lasergcode;
 #[path = "../src-tauri/src/plasmagcode.rs"] pub mod plasmagcode;
 #[path = "../src-tauri/src/imgraster.rs"] pub mod imgraster;
+#[path = "../src-tauri/src/pcbiso.rs"] pub mod pcbiso;
 
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -134,6 +135,9 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
         "lathe_plan" => json!(lathe::plan_for(&parse(a, "job")?)?),
         "laser_parts" => lasergcode::parts(a)?,
         "pocket_parts" => pocket::parts(a)?,
+        "polyoffset_parts" => polyoffset::parts(a)?,
+        // Isolationsbahnen der Platine wie pcb_isolate in der App (minGap: unendlich = null)
+        "pcb_isolate" => json!(pcbiso::isolate(&parse(a, "job")?)),
         "mill_parts" => millgcode::parts(a)?,
         "snap_parts" => snapgeom::parts(a)?,
         "snap_check" => snapgeom::run(&parse(a, "job")?),

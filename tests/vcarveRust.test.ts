@@ -1,3 +1,4 @@
+import "./rustGen.ts"; // loads the WebAssembly (the contour offset is calculated only in Rust)
 // V-carve and inlay paths: TypeScript (src/vcarve.ts) and Rust (src-tauri/src/vcarve.rs) must give the same paths.
 // Both sides read the same cases (fixtures/vcarve-cases.json). This test pins what the TypeScript gives
 // (fixtures/vcarve-expected.json); `cargo test` compares the Rust result with it.

@@ -1,6 +1,8 @@
-// Polygon offset (tool radius), area, point-in-contour, simplify: TypeScript (src/polyOffset.ts) and Rust
-// (src-tauri/src/polyoffset.rs) must give the same result. Both sides read the same cases (fixtures/polyoffset-cases.json).
-// This test pins what the TypeScript gives (fixtures/polyoffset-expected.json); `cargo test` compares the Rust result with it.
+import "./rustGen.ts"; // loads the WebAssembly (the contour offset is calculated only in Rust)
+// Polygon offset (tool radius) and simplify are calculated only in Rust (src-tauri/src/polyoffset.rs; src/polyOffset.ts
+// asks the WebAssembly); area and point-in-contour stay one-liners in TypeScript. This test and `cargo test` read the same
+// cases (fixtures/polyoffset-cases.json) and compare with the pinned result (fixtures/polyoffset-expected.json, recorded
+// when TypeScript calculated it too).
 // The corner arcs need sin and cos, which can differ in the last digit between JavaScript engines and processors – so
 // coordinates are compared with a tolerance of 1e-9 mm; number of contours and of points must be exactly the same.
 // After a wanted change:  UPDATE_FIXTURES=1 npm test   then   cd src-tauri && cargo test polyoffset
@@ -38,7 +40,7 @@ function result(c: Case): { dump: Dump; loops: P[][] } {
 }
 const numbers = (b64: string) => { const b = Buffer.from(b64, "base64"); return new Float64Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)); };
 
-test("TypeScript polygon offset gives the pinned result for every shared case", () => {
+test("polygon offset (Rust as WebAssembly) gives the pinned result for every shared case", () => {
   const now: Record<string, Dump> = {};
   for (const c of cases) now[c.name] = result(c).dump;
   assert.equal(Object.keys(now).length, cases.length, "case names must be unique");

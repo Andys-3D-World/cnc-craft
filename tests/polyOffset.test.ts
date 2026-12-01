@@ -1,3 +1,4 @@
+import "./rustGen.ts"; // loads the WebAssembly (the contour offset is calculated only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { offsetPolygon } from "../src/polyOffset.ts";

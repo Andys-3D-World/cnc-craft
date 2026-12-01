@@ -522,6 +522,24 @@ fn seg_dist(px: f64, py: f64, a: P, b: P) -> f64 {
     hypot2(px - (a[0] + t * dx), py - (a[1] + t * dy))
 }
 
+
+/// Für das Fenster (WebAssembly polyoffset_parts), Punkte als {x, y}: op "offset" { pts, d, tol } → [[P]],
+/// "simplify" { pts, tol, closed } → Nummern der Punkte, die bleiben
+#[allow(dead_code)]
+pub fn parts(a: &serde_json::Value) -> Result<serde_json::Value, String> {
+    use serde_json::{json, Value};
+    let pt = |v: &Value| -> P { [v.get("x").and_then(|x| x.as_f64()).unwrap_or(f64::NAN), v.get("y").and_then(|x| x.as_f64()).unwrap_or(f64::NAN)] };
+    let pts: Vec<P> = a["pts"].as_array().map(|l| l.iter().map(pt).collect()).unwrap_or_default();
+    let out = |l: &[P]| -> Value { json!(l.iter().map(|q| json!({ "x": q[0], "y": q[1] })).collect::<Vec<_>>()) };
+    let num = |k: &str| a.get(k).and_then(|v| v.as_f64()).unwrap_or(f64::NAN);
+    match a.get("op").and_then(|v| v.as_str()).unwrap_or("") {
+        "offset" => Ok(json!(offset_polygon(&pts, num("d"), num("tol")).iter().map(|l| out(l)).collect::<Vec<_>>())),
+        // Nummern der Punkte, die bleiben (das Fenster nimmt seine eigenen Punkte – mit allem, was daran hängt)
+        "simplify" => Ok(json!(if a["closed"].as_bool().unwrap_or(true) { simplify_polygon_idx(&pts, num("tol")) } else { simplify_polyline_idx(&pts, num("tol")) })),
+        o => Err(format!("polyoffset_parts: unknown op {o}")),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
