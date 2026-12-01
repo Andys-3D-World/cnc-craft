@@ -136,7 +136,7 @@ fn in_ring(r: &[XY], x: f64, y: f64) -> bool {
     }
     inside
 }
-fn in_area(m: &Multi, x: f64, y: f64) -> bool {
+pub fn in_area(m: &Multi, x: f64, y: f64) -> bool {
     m.iter().any(|poly| in_ring(&poly[0], x, y) && !poly[1..].iter().any(|h| in_ring(h, x, y)))
 }
 fn outer_only(m: &Multi) -> Multi {
@@ -174,7 +174,7 @@ fn ring_points(r: &[XY], start: usize) -> Vec<XY> {
 }
 
 /// Offene Linie auf eine Fläche zuschneiden → Stücke, die in der Fläche liegen (clipLine)
-fn clip_line(pts: &[XY], m: &Multi) -> Vec<Vec<XY>> {
+pub fn clip_line(pts: &[XY], m: &Multi) -> Vec<Vec<XY>> {
     let mut edges: Vec<(XY, XY, Bx)> = Vec::new();
     for poly in m {
         for r in poly {

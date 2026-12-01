@@ -46,15 +46,3 @@ export function resolveOp(shape: any, paths: { pts: XY[]; closed: boolean }[], s
   return b && b.size <= spotMax + 1e-9 ? "spot" : "cut";
 }
 
-/** Order of the spots with short travel: always the nearest one next */
-export function nearestOrder(points: XY[], from: XY): XY[] {
-  const left = points.slice(), out: XY[] = [];
-  let at = from;
-  while (left.length) {
-    let best = 0, bd = Infinity;
-    left.forEach((p, i) => { const d = Math.hypot(p.x - at.x, p.y - at.y); if (d < bd) { bd = d; best = i; } });
-    at = left.splice(best, 1)[0];
-    out.push(at);
-  }
-  return out;
-}

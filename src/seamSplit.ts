@@ -172,62 +172,7 @@ export interface Profile {
 /** Eine Verbindung auf der Fuge: Noppe (Mitte m, dir +1 = ragt zur Seite B) oder Finger-Reihe (ab s, n Finger) */
 export type Feature = { kind: "knob"; m: number; dir: 1 | -1 } | { kind: "run"; s: number; n: number };
 
-const ringArea = (r: Ring) => { let a = 0; for (let i = 0, j = r.length - 1; i < r.length; j = i++) a += r[j][0] * r[i][1] - r[i][0] * r[j][1]; return a / 2; };
-export const areaOf = (m: MultiPolygon) => m.reduce((s, poly) => s + poly.reduce((t, r, i) => t + (i ? -1 : 1) * Math.abs(ringArea(r)), 0), 0);
 export interface Box { minX: number; minY: number; maxX: number; maxY: number }
-const apart = (a: Box, b: Box, pad = 0) => a.maxX < b.minX - pad || a.minX > b.maxX + pad || a.maxY < b.minY - pad || a.minY > b.maxY + pad;
-
-function inRing(r: Ring, x: number, y: number): boolean {
-  let inside = false;
-  for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
-    const xi = r[i][0], yi = r[i][1], xj = r[j][0], yj = r[j][1];
-    if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
-  }
-  return inside;
-}
-/** Punkt in der Fläche (Löcher zählen nicht dazu) */
-export function inArea(m: MultiPolygon, x: number, y: number): boolean {
-  for (const poly of m) if (inRing(poly[0], x, y) && !poly.slice(1).some(h => inRing(h, x, y))) return true;
-  return false;
-}
-
-/** offene Linie auf eine Fläche zuschneiden → Stücke, die in der Fläche liegen */
-export function clipLine(pts: XY[], m: MultiPolygon): XY[][] {
-  const edges: [XY, XY, Box][] = [];
-  for (const poly of m) for (const r of poly) for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
-    const a = r[j] as XY, b = r[i] as XY;
-    edges.push([a, b, { minX: Math.min(a[0], b[0]), maxX: Math.max(a[0], b[0]), minY: Math.min(a[1], b[1]), maxY: Math.max(a[1], b[1]) }]);
-  }
-  const out: XY[][] = [];
-  let cur: XY[] = [];
-  const end = () => { if (cur.length >= 2) out.push(cur); cur = []; };
-  for (let i = 1; i < pts.length; i++) {
-    const a = pts[i - 1], b = pts[i], rx = b[0] - a[0], ry = b[1] - a[1];
-    if (Math.hypot(rx, ry) < 1e-12) continue;
-    const sb = { minX: Math.min(a[0], b[0]), maxX: Math.max(a[0], b[0]), minY: Math.min(a[1], b[1]), maxY: Math.max(a[1], b[1]) };
-    const ts = [0, 1];
-    for (const [c, e, eb] of edges) {
-      if (apart(sb, eb)) continue;
-      const sx = e[0] - c[0], sy = e[1] - c[1], den = rx * sy - ry * sx;
-      if (Math.abs(den) < 1e-14) continue;
-      const t = ((c[0] - a[0]) * sy - (c[1] - a[1]) * sx) / den, w = ((c[0] - a[0]) * ry - (c[1] - a[1]) * rx) / den;
-      if (t > 1e-9 && t < 1 - 1e-9 && w >= 0 && w <= 1) ts.push(t);
-    }
-    ts.sort((x, y) => x - y);
-    for (let k = 1; k < ts.length; k++) {
-      if (ts[k] - ts[k - 1] < 1e-12) continue;
-      const tm = (ts[k] + ts[k - 1]) / 2;
-      const p: XY = [a[0] + rx * ts[k - 1], a[1] + ry * ts[k - 1]], q: XY = [a[0] + rx * ts[k], a[1] + ry * ts[k]];
-      if (inArea(m, a[0] + rx * tm, a[1] + ry * tm)) {
-        const l = cur[cur.length - 1];
-        if (!l || Math.hypot(l[0] - p[0], l[1] - p[1]) > 1e-7) { end(); cur.push(p); }
-        cur.push(q);
-      } else end();
-    }
-  }
-  end();
-  return out;
-}
 
 // =====================================================================
 // FUGE AUSLEGEN: wo ist Material, wo passt eine Verbindung hin

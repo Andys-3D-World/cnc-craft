@@ -7,7 +7,8 @@ import ts from "typescript";
 import { readFileSync, existsSync } from "node:fs";
 import { dirname, resolve as pathResolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { boxOf, nearestOrder, plasmaOpOf, resolveOp } from "../src/plasmaSpot.ts";
+import { boxOf, plasmaOpOf, resolveOp } from "../src/plasmaSpot.ts";
+import { nearestOrder } from "./camParts.ts"; // only in Rust (plasmagcode.rs)
 
 const ring = (cx: number, cy: number, r: number, n = 24) => Array.from({ length: n }, (_, i) => ({ x: cx + r * Math.cos(i * 2 * Math.PI / n), y: cy + r * Math.sin(i * 2 * Math.PI / n) }));
 

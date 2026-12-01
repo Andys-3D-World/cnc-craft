@@ -135,3 +135,15 @@ export const inradius = (loops: Pt[][]): number => gen("inradius", { loops });
 export const ridgeDepth = (inr: number, o: object): { depth: number; flat: number; coneLimit: boolean } & Record<string, unknown> => gen("ridgeDepth", { inr, o });
 /** Profilleiste: job wie mould_check in der App – mit dem Fräser (tool) statt einer Schneiden-Funktion */
 export const mouldLines = (job: object): { lines: string[]; cut: number; air: number; lost: number } => call("mould_check", { job: JSON.parse(JSON.stringify(job)) });
+
+/** Teilen in Stücke (splitpieces.rs; früher clipLine/inArea in src/seamSplit.ts) */
+type XY2 = [number, number];
+export const clipLine = (pts: XY2[], m: XY2[][][]): XY2[][] => gen("clipLine", { pts, m });
+export const inArea = (m: XY2[][][], x: number, y: number): boolean => gen("inArea", { m, x, y });
+/** Plasma-Punkte nacheinander zum jeweils nächsten (plasmagcode.rs; früher nearestOrder in src/plasmaSpot.ts) */
+export const nearestOrder = (points: Pt[], from: Pt): Pt[] => gen("nearestOrder", { points: points.map(xy), from: xy(from) });
+/** Ähnlichkeits-Abbildung von from auf to (reimport.rs; früher fitSimilar in src/reimportMatch.ts); null = keine */
+export const fitSimilar = (from: Pt[], to: Pt[], tol: number): [number, number, number, number, number, number] | null =>
+  gen<{ m: [number, number, number, number, number, number] | null }>("fitSimilar", { from: from.map(xy), to: to.map(xy), tol }).m;
+/** Prüfkarte: Schnittbreite aus dem passenden Schlitz (testcard.rs; früher kerfFromFit in src/testCard.ts) */
+export const kerfFromFit = (tab: number, slotWidth: number): number => gen("kerfFromFit", { tab, slotWidth });

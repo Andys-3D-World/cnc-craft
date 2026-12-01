@@ -6,11 +6,14 @@ import polygonClipping from "polygon-clipping";
 import type { MultiPolygon, Polygon } from "polygon-clipping";
 import {
   splitDrawing, defaultSeam, cleanSplit, pieceName, gridSeams, fitGrid, splitFingerprint,
-  clipLine, areaOf, inArea, type Seam, type SplitOptions, type SplitSetup, type Feature, type Piece,
+  type Seam, type SplitOptions, type SplitSetup, type Feature, type Piece,
 } from "../src/seamSplit.ts";
 import { offsetArea, type XY } from "../src/joints.ts";
 import { offsetPolygon, pointInPoly, polygonArea } from "../src/polyOffset.ts";
-import { pocketWallPaths } from "./camParts.ts";
+import { clipLine, inArea, pocketWallPaths } from "./camParts.ts"; // clipLine/inArea only in Rust (splitpieces.rs)
+/** Fläche einer MultiPolygon (Löcher abgezogen) – Messwerkzeug der Tests */
+const ringArea = (r: number[][]) => { let a = 0; for (let i = 0, j = r.length - 1; i < r.length; j = i++) a += r[j][0] * r[i][1] - r[i][0] * r[j][1]; return a / 2; };
+const areaOf = (m: number[][][][]) => m.reduce((s, poly) => s + poly.reduce((t, r, i) => t + (i ? -1 : 1) * Math.abs(ringArea(r)), 0), 0);
 import { assemblySvg } from "../src/splitSheet.ts";
 import { sheetHtml, SHEET_CSS } from "../src/setupSheet.ts";
 import { createPolyline, createCircle, MM_TO_PIXEL as PX } from "../src/shapeTransform.ts";

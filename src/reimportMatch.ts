@@ -144,37 +144,6 @@ export function geoOf(s: any, m: Mat | null): Geo | null {
 /** Same curve at the same place (0.02 mm) */
 export const CURVE_TOL = 0.04;
 
-/** Turn + move + mirror + uniform scale that carries `from` onto `to`, point by point (null = none) */
-export function fitSimilar(from: Pt[], to: Pt[], tol: number): Mat | null {
-  const n = from.length;
-  if (!n || n !== to.length) return null;
-  let fx = 0, fy = 0, tx = 0, ty = 0;
-  for (let i = 0; i < n; i++) { fx += from[i].x; fy += from[i].y; tx += to[i].x; ty += to[i].y; }
-  fx /= n; fy /= n; tx /= n; ty /= n;
-  const go = (sg: number): Mat | null => {
-    let sxx = 0, sxy = 0, suu = 0;
-    for (let i = 0; i < n; i++) {
-      const ux = sg * (from[i].x - fx), uy = from[i].y - fy, vx = to[i].x - tx, vy = to[i].y - ty;
-      sxx += ux * vx + uy * vy; sxy += ux * vy - uy * vx; suu += ux * ux + uy * uy;
-    }
-    let k = suu > 1e-9 ? Math.hypot(sxx, sxy) / suu : 1;
-    if (!(k > 1e-6)) return null;
-    if (Math.abs(k - 1) < 1e-5) k = 1; // rounding of the reference points, not a scale
-    let ang = suu > 1e-9 ? Math.atan2(sxy, sxx) : 0;
-    const q = Math.round(ang / (Math.PI / 2)) * (Math.PI / 2);
-    if (Math.abs(ang - q) < 1e-6) ang = q;
-    const clean = (v: number) => (Math.abs(v) < 1e-12 ? 0 : Math.abs(v - 1) < 1e-12 ? 1 : Math.abs(v + 1) < 1e-12 ? -1 : v);
-    const c = clean(Math.cos(ang)) * k, s = clean(Math.sin(ang)) * k;
-    const m: Mat = [sg * c, sg * s, -s, c, 0, 0];
-    m[4] = tx - (m[0] * fx + m[2] * fy); m[5] = ty - (m[1] * fx + m[3] * fy);
-    for (let i = 0; i < n; i++) {
-      const p = applyPt(m, from[i]);
-      if (Math.hypot(p.x - to[i].x, p.y - to[i].y) > tol) return null;
-    }
-    return m;
-  };
-  return go(1) ?? go(-1);
-}
 
 export const scaleMat = (k: number): Mat => [k, 0, 0, k, 0, 0];
 

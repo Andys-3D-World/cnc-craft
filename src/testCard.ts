@@ -201,13 +201,6 @@ export function kerfSlots(kerfMax: number, n = 7): { k: number; width: number }[
   return Array.from({ length: n }, (_, i) => { const k = step(0, top, i, n, 3); return { k, width: round(KERF_TAB - 2 * k, 3) }; });
 }
 
-/**
- * Schnittbreite aus dem Schlitz, der passt. Schlitz wird um den Schnitt breiter (D + k), der Steg schmaler (T − k).
- * Passt: D + k = T − k, also k = (T − D) / 2 – unabhängig von der Materialdicke.
- */
-export function kerfFromFit(tab: number, slotWidth: number): number {
-  return Math.max(0, round((tab - slotWidth) / 2, 3));
-}
 
 function kerfPanel(o: TestCardOptions, tr: Tr): Panel {
   const slots = kerfSlots(o.kerfMax), pitch = 6.5, sh = 10, ov = textOv(o), cut = cutOv(o);

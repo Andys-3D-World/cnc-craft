@@ -8,9 +8,10 @@ import { readFileSync, existsSync } from "node:fs";
 import { dirname, resolve as pathResolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
-  buildCard, DEFAULT_CARD, focusAllowed, kerfFromFit, kerfSlots, KERF_TAB, orderByStage, packPanels, PANEL_IDS, presetFromCell,
+  buildCard, DEFAULT_CARD, focusAllowed, kerfSlots, KERF_TAB, orderByStage, packPanels, PANEL_IDS, presetFromCell,
   presetName, readCells, STAGE, withKerf, wrapText, type Item, type TestCardOptions
 } from "../src/testCard.ts";
+import { kerfFromFit } from "./camParts.ts"; // only in Rust (testcard.rs)
 import { cleanScanPoints, formatScanText, parseScanText, scanOffsetAt } from "../src/scanOffset.ts";
 import { shiftSeg } from "./camParts.ts"; // only in Rust (lasergcode.rs)
 import { layoutTest, step } from "../src/materialGrid.ts";

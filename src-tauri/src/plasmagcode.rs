@@ -226,7 +226,7 @@ pub fn spread_order(items: &[cutorder::Item], from: P) -> Vec<usize> {
 }
 
 /// Punkte in der Reihenfolge des jeweils nächsten (nearestOrder in plasmaSpot.ts)
-fn nearest_order(points: &[P], from: P) -> Vec<P> {
+pub fn nearest_order(points: &[P], from: P) -> Vec<P> {
     let mut left = points.to_vec();
     let mut out = Vec::with_capacity(points.len());
     let mut at = from;

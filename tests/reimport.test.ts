@@ -3,7 +3,8 @@ import { test } from "node:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
 import assert from "node:assert/strict";
-import { countKinds, stampImport, cleanImp, candidates, fitSimilar, type Plan } from "../src/reimportMatch.ts";
+import { countKinds, stampImport, cleanImp, candidates, type Plan } from "../src/reimportMatch.ts";
+import { fitSimilar } from "./camParts.ts"; // only in Rust (reimport.rs)
 import { planReimport } from "./rustGen.ts";
 import { applyPlan, defaultChoices, type Choices } from "../src/reimportApply.ts";
 import { linkClones, syncLinks, isLinked, applyPt, type Mat } from "../src/linkedCopies.ts";

@@ -9,7 +9,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { buildCard, DEFAULT_CARD, focusAllowed, kerfFromFit, kerfSlots, packPanels, PANEL_IDS, scanSpeeds, wrapText, type TestCardOptions } from "../src/testCard.ts";
+import { buildCard, DEFAULT_CARD, focusAllowed, kerfSlots, packPanels, PANEL_IDS, scanSpeeds, wrapText, type TestCardOptions } from "../src/testCard.ts";
+import { kerfFromFit } from "./camParts.ts"; // only in Rust now; the fixture was recorded when TypeScript did it too
 import { step } from "../src/materialGrid.ts";
 
 const file = new URL("./fixtures/testcard-cases.json.gz", import.meta.url);

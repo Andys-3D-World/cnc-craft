@@ -107,6 +107,7 @@
 #[path = "../src-tauri/src/millgcode.rs"] pub mod millgcode;
 #[path = "../src-tauri/src/lasergcode.rs"] pub mod lasergcode;
 #[path = "../src-tauri/src/plasmagcode.rs"] pub mod plasmagcode;
+#[path = "../src-tauri/src/testcard.rs"] pub mod testcard;
 #[path = "../src-tauri/src/imgraster.rs"] pub mod imgraster;
 #[path = "../src-tauri/src/pcbiso.rs"] pub mod pcbiso;
 #[path = "../src-tauri/src/rotary3d.rs"] pub mod rotary3d;
@@ -310,6 +311,20 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
                 Ok((at, r, open)) => json!({ "holeAt": at, "holeR": r, "open": open }),
                 Err(e) => json!({ "err": e }),
             },
+            "nearestOrder" => {
+                let xy = |v: &Value| [v["x"].as_f64().unwrap_or(f64::NAN), v["y"].as_f64().unwrap_or(f64::NAN)];
+                let pts: Vec<[f64; 2]> = a["points"].as_array().ok_or("points")?.iter().map(xy).collect();
+                json!(plasmagcode::nearest_order(&pts, xy(&a["from"])).iter().map(|p| json!({ "x": p[0], "y": p[1] })).collect::<Vec<_>>())
+            }
+            "fitSimilar" => {
+                let pts = |k: &str| -> Result<Vec<shapes::Pt>, String> {
+                    Ok(a[k].as_array().ok_or(k.to_string())?.iter().map(|v| shapes::Pt { x: v["x"].as_f64().unwrap_or(f64::NAN), y: v["y"].as_f64().unwrap_or(f64::NAN) }).collect())
+                };
+                json!({ "m": reimport::fit_similar(&pts("from")?, &pts("to")?, parse(a, "tol")?) })
+            }
+            "kerfFromFit" => json!(testcard::kerf_from_fit(parse(a, "tab")?, parse(a, "slotWidth")?)),
+            "clipLine" => json!(splitpieces::clip_line(&parse::<Vec<[f64; 2]>>(a, "pts")?, &parse(a, "m")?)),
+            "inArea" => json!(splitpieces::in_area(&parse(a, "m")?, parse(a, "x")?, parse(a, "y")?)),
             "inradius" => json!(deco::inradius(&parse::<Vec<Vec<deco::Pt>>>(a, "loops")?)),
             "ridgeDepth" => deco::ridge_depth(parse(a, "inr")?, &parse(a, "o")?),
             "addBones" => match joints::add_bones(parse(a, "m")?, parse(a, "r")?, &parse::<String>(a, "kind")?) {

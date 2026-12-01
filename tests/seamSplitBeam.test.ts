@@ -61,7 +61,9 @@ const circle = (x: number, y: number, r: number, extra: Record<string, any> = {}
 const BED = { w: 250, h: 200 };
 const seam = (pos: number, kind: "laser" | "plasma", over: Partial<Seam> = {}): Seam => ({ ...S.defaultSeam("x", pos, kind), ...over });
 const piece = (r: { pieces: Piece[] }, name: string) => r.pieces.find(p => p.name === name)!;
-const areaOf = S.areaOf;
+/** Fläche einer MultiPolygon (Löcher abgezogen) – Messwerkzeug der Tests */
+const ringArea = (r: number[][]) => { let a = 0; for (let i = 0, j = r.length - 1; i < r.length; j = i++) a += r[j][0] * r[i][1] - r[i][0] * r[j][1]; return a / 2; };
+const areaOf = (m: number[][][][]) => m.reduce((s, poly) => s + poly.reduce((t, r, i) => t + (i ? -1 : 1) * Math.abs(ringArea(r)), 0), 0);
 const BAND: Polygon = [[[150, 10], [250, 10], [250, 140], [150, 140], [150, 10]]]; // around the joint, away from the outer edge
 const shapeBox = (s: any) => ({ minX: s.x / PX, minY: s.y / PX, maxX: (s.x + s.w) / PX, maxY: (s.y + s.h) / PX });
 const mmPoly = (s: any): Polygon => [[...s.points.map((p: any) => [p.x / PX, p.y / PX] as [number, number]), [s.points[0].x / PX, s.points[0].y / PX]]];
