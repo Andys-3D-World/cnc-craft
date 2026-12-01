@@ -28,10 +28,12 @@ export function callNow(cmd: "rules_check" | "jog_rules_check", call: unknown[])
   return Array.isArray(r) && r.length === 1 ? r[0] : undefined;
 }
 
-/** Rust rechnet; nur eine Antwort, die ok() besteht, gilt – sonst rechnet das Fenster (ts) */
-export function ruleNow<T>(call: unknown[], ts: () => T, ok: (r: any) => boolean): T {
+/** Nur Rust rechnet; nur eine Antwort, die ok() besteht, gilt – sonst `none` (nichts), und die Konsole sagt es */
+export function ruleNow<T>(call: unknown[], none: T, ok: (r: any) => boolean): T {
   const x = callNow("rules_check", call);
-  return x !== undefined && ok(x) ? x as T : ts();
+  if (x !== undefined && ok(x)) return x as T;
+  console.warn(`rule ${String(call[0])}: no usable answer from Rust (WebAssembly)`);
+  return none;
 }
 
 /**

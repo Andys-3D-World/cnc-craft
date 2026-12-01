@@ -17,7 +17,7 @@ import {
 import { getMachineMode, MODE_CHANGED } from "../machineMode";
 import { PLASMA_OPS, plasmaOpOf, SPOT_MS_MIN, SPOT_MS_MAX } from "../plasmaSpot";
 import { checkpoint } from "../editor/history";
-import { addPierces, countPierces, loadPierces, resetPierces, setPierceLimit, PIERCES_CHANGED } from "../pierceCount";
+import { addPierces, loadPierces, resetPierces, setPierceLimit, PIERCES_CHANGED } from "../pierceCount";
 import { ruleNow } from "../ruleCheckRust";
 
 function state(): any { return (window as any).cncState; }
@@ -236,11 +236,9 @@ export function initPlasmaPanel(redraw: () => void, log: (s: string) => void = (
     const d = (e as CustomEvent).detail || {};
     if (d.simulated || d.mode !== "plasma" || !Array.isArray(d.lines)) return;
     const from = d.from || 0, to = d.aborted ? d.line : d.lines.length;
-    // Zündungen zählen: Rust (WebAssembly) bis 20 000 Zeilen, sonst und bei unpassender Antwort das Fenster
+    // Zündungen zählen: nur Rust (WebAssembly); ohne brauchbare Antwort wird nichts gezählt
     const most = Math.max(0, Math.min(d.lines.length, to) - Math.max(0, from));
-    const n = d.lines.length <= 20000
-      ? ruleNow(["countPierces", d.lines, from, to], () => countPierces(d.lines, from, to), r => Number.isInteger(r) && r >= 0 && r <= most)
-      : countPierces(d.lines, from, to);
+    const n = ruleNow(["countPierces", d.lines, from, to], 0, r => Number.isInteger(r) && r >= 0 && r <= most);
     const reached = addPierces(n);
     if (n) log(t("pierce.job", { n, total: loadPierces().count }));
     if (reached) log(t("pierce.reached", { n: loadPierces().limit }));

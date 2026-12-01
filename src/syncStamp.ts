@@ -53,7 +53,8 @@ export function getMeta(): SyncMeta {
   if (meta) return meta;
   let text: string | null = null;
   try { text = localStorage.getItem(KEY_META); } catch { /* gesperrt */ }
-  meta = ruleNow(["syncMeta", text], () => parseMeta(text), metaOk); // Rust liest, eine kaputte Antwort gilt nicht
+  // nur Rust liest; ohne brauchbare Antwort die leeren Sync-Daten
+  meta = ruleNow<SyncMeta>(["syncMeta", text], { tools: emptyKind(), laser: emptyKind(), plasma: emptyKind(), lastSync: 0 }, metaOk);
   return meta;
 }
 
@@ -122,21 +123,11 @@ export function noteOrder(kind: SyncKind) {
 
 /** Liste nach der gemeinsamen Reihenfolge sortieren (doppelte IDs fallen weg, Unbekannte hinten dran) */
 export function sortByOrder<T extends { id: string }>(list: T[], order: string[]): T[] {
-  // Rust sortiert nur die IDs (die Einträge selbst bleiben hier); jede ID genau einmal, sonst sortiert das Fenster
-  if (list.length > 2000) return sortByOrderCore(list, order);
+  // nur Rust sortiert die IDs (die Einträge selbst bleiben hier); jede ID genau einmal, sonst bleibt die Liste, wie sie ist
   const first = new Map<string, T>();
   for (const x of list) if (!first.has(x.id)) first.set(x.id, x);
-  const ids = ruleNow<{ id: string }[] | null>(["sortByOrder", list.map(x => ({ id: x.id })), order], () => null,
+  const ids = ruleNow<{ id: string }[] | null>(["sortByOrder", list.map(x => ({ id: x.id })), order], null,
     r => Array.isArray(r) && r.length === first.size && new Set(r.map((x: any) => x?.id)).size === r.length && r.every((x: any) => first.has(x?.id)));
-  return ids ? ids.map(x => first.get(x.id)!) : sortByOrderCore(list, order);
+  return ids ? ids.map(x => first.get(x.id)!) : [...first.values()];
 }
 
-function sortByOrderCore<T extends { id: string }>(list: T[], order: string[]): T[] {
-  const pos = new Map(order.map((id, i) => [id, i]));
-  const seen = new Set<string>();
-  return list
-    .filter(x => !seen.has(x.id) && !!seen.add(x.id))
-    .map((x, i) => ({ x, k: pos.has(x.id) ? pos.get(x.id)! : order.length + i }))
-    .sort((a, b) => a.k - b.k)
-    .map(a => a.x);
-}

@@ -71,7 +71,7 @@ import { importWithDialog, openProjectWithDialog, saveProject } from "../importe
 import { t } from "../i18n/i18n";
 import { openFontTester } from "../ui/fontTester";
 import { initEditTools, openCopiesOnPathDialog, openPerforateDialog, openArrayDialog, openCutStartDialog, openDedupeDialog, openPrintCutDialog, openShearDialog, openSimplifyDialog, openToImageDialog, reverseDirection } from "./editTools";
-import { isOpenShape, shapesWithSameKey, SIZE_TOL_MM, unitsOfSameSize } from "./selectSimilar";
+import { isOpenShape, shapesWithSameKey, SIZE_TOL_MM } from "./selectSimilar";
 import { openTextOnPathDialog, initTextOnPath } from "./textOnPathTool";
 import { setTrimLog } from "./trimTool";
 import { distributeDeltas } from "./distribute";
@@ -169,9 +169,9 @@ export const commands: Record<string, () => void> = {
       const b = groupBounds(m);
       return b ? [{ key, w: (b.maxX - b.minX) / MM_TO_PIXEL, h: (b.maxY - b.minY) / MM_TO_PIXEL }] : [];
     });
-    // gleich große Teile: Rust (WebAssembly) sucht; nur bekannte Schlüssel gelten, sonst sucht das Fenster
+    // gleich große Teile: nur Rust (WebAssembly) sucht; nur bekannte Schlüssel gelten, sonst wird nichts gewählt
     const refs = [...new Set(sel.map(s => s.groupId || s.id))], known = new Set(sizes.map(u => u.key));
-    const keys = new Set(ruleNow(["unitsOfSameSize", sizes, refs, SIZE_TOL_MM], () => [...unitsOfSameSize(sizes, new Set(refs), SIZE_TOL_MM)],
+    const keys = new Set(ruleNow<string[]>(["unitsOfSameSize", sizes, refs, SIZE_TOL_MM], [],
       r => Array.isArray(r) && r.every((k: unknown) => typeof k === "string" && known.has(k))));
     st.selectedShapeIds = st.shapes.filter((s: any) => keys.has(s.groupId || s.id)).map((s: any) => s.id);
     log(t("selsim.size", { n: keys.size }));

@@ -172,9 +172,9 @@ function bind(el: HTMLInputElement, kind: UnitKind) {
     get() {
       const raw = rawGet(el);
       if (raw === st.lastShown) return st.lastMm;
-      // sofort in Rust (units.rs als WebAssembly), sonst im Fenster (units.ts)
+      // nur Rust liest die Eingabe (units.rs als WebAssembly); ohne Antwort gilt sie als leer
       const r = rustNow<unknown[]>("units_check", { calls: [["fieldToMm", raw, "in"]] })?.[0];
-      const typed = typeof r === "string" ? r : fieldToMm(raw, "in");
+      const typed = typeof r === "string" ? r : "";
       if (typed !== "") { st.userMm = Number(typed); st.userShown = raw; }
       return typed;
     },
