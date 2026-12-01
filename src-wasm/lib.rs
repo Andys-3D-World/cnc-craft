@@ -289,6 +289,7 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
             }
         }
         "arcfit_parts" => arcfit::parts(a)?,
+        "milllead_parts" => milllead::parts(a)?,
         // kleine Rechnungen der Generatoren für die Tests (Schubladen, Scharnierloch, Fächer, Regal, Faltschachtel, Dogbones)
         "genhelp_parts" => match a.get("op").and_then(|v| v.as_str()).unwrap_or("") {
             "cabinetDrawer" => {

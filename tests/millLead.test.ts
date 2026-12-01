@@ -1,10 +1,11 @@
 // Tests für das An- und Wegfahren beim Fräsen – laufen mit `npm test`
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { planLead, leadAtPoint, leadOptions, distToPath, type LeadOpts } from "../src/millLead.ts";
+import { leadOptions, distToPath, type LeadOpts } from "../src/millLead.ts";
+import { leadAtPoint, planLead } from "./camParts.ts"; // lead-in/out is planned only in Rust (milllead.rs)
 import { pointInPoly } from "../src/polyOffset.ts";
 
-const free = () => true;
+const free = "all" as const; // every path is free (Rust gets the check as data: "all", "none" or { minY })
 const arc: LeadOpts = { in: true, out: true, type: "arc", len: 3 };
 const line: LeadOpts = { in: true, out: true, type: "line", len: 3 };
 const ccw = [{ x: 0, y: 0 }, { x: 40, y: 0 }, { x: 40, y: 20 }, { x: 0, y: 20 }];
@@ -94,10 +95,10 @@ test("Zu kleines Loch: erst halbe Länge, dann gar nichts", () => {
 });
 
 test("Andere Form im Weg: andere Stelle oder Rückfall", () => {
-  const notBelow = (pts: { x: number; y: number }[]) => pts.every(q => q.y >= -0.01);
+  const notBelow = { minY: -0.01 }; // nothing below y = -0.01
   const p = planLead(ccw, "outside", arc, notBelow)!;
   near(p.start.y, 20);
-  assert.equal(planLead(ccw, "outside", arc, () => false), null);
+  assert.equal(planLead(ccw, "outside", arc, "none"), null);
 });
 
 test("Runde Bahn ohne lange Geraden findet eine Stelle", () => {

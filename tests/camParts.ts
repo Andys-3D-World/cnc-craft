@@ -147,3 +147,14 @@ export const fitSimilar = (from: Pt[], to: Pt[], tol: number): [number, number, 
   gen<{ m: [number, number, number, number, number, number] | null }>("fitSimilar", { from: from.map(xy), to: to.map(xy), tol }).m;
 /** Prüfkarte: Schnittbreite aus dem passenden Schlitz (testcard.rs; früher kerfFromFit in src/testCard.ts) */
 export const kerfFromFit = (tab: number, slotWidth: number): number => gen("kerfFromFit", { tab, slotWidth });
+
+/** Anfahren/Wegfahren beim Fräsen (milllead.rs; früher planLead/leadAtPoint in src/millLead.ts). free = welche Bahnen frei
+ *  sind: "all", "none" oder { minY } (alle Punkte mindestens so hoch) – statt der Prüf-Funktion des Fensters */
+type LeadFree = "all" | "none" | { minY: number };
+type LeadMv = { from: Pt; to: Pt; pts: Pt[]; arc?: { cmd: "G2" | "G3"; i: number; j: number } };
+type LeadPl = { start: Pt; in: LeadMv | null; out: LeadMv | null };
+type LeadO = { in: boolean; out: boolean; type: "arc" | "line"; len: number };
+export const planLead = (loop: Pt[], side: Side, o: LeadO, free: LeadFree): (LeadPl & { loop: Pt[] }) | null =>
+  call<{ plan: (LeadPl & { loop: Pt[] }) | null }>("milllead_parts", { op: "planLead", loop: loop.map(xy), side, o, free }).plan;
+export const leadAtPoint = (p: Pt, tIn: Pt, tOut: Pt, loop: Pt[], ccw: boolean, side: Side, o: LeadO, free: LeadFree): LeadPl | null =>
+  call<{ plan: LeadPl | null }>("milllead_parts", { op: "leadAtPoint", p: xy(p), tIn: xy(tIn), tOut: xy(tOut), loop: loop.map(xy), ccw, side, o, free }).plan;
