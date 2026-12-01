@@ -1,15 +1,15 @@
-// Re-import, carrying out the plan: TypeScript (applyPlan in src/reimportApply.ts) and Rust (src-tauri/src/reimportapply.rs)
-// must give the same lists, changed flags, selected ids and counts. The projects and files are those of the plan twin
-// (fixtures/reimport-cases.json.gz); here each plan is carried out with several choices. New ids come from a counter and
-// are handed to Rust in the same order. Pinned in fixtures/reimportapply-cases.json.gz; `cargo test same_reimport_apply`.
-// After a wanted change: UPDATE_FIXTURES=1 node --test tests/reimportApplyRust.test.ts
+// Re-import, carrying out the plan – only in Rust (src-tauri/src/reimportapply.rs, here as WebAssembly through
+// applyInRust). The projects and files are those of the plan twin (fixtures/reimport-cases.json.gz); each plan is carried
+// out with several choices. The pinned answers (fixtures/reimportapply-cases.json.gz) were recorded when TypeScript
+// (applyPlan, removed 1.12.2026) still did it too; each case hands Rust exactly the new ids used then, so it must take the
+// same ones. `cargo test same_reimport_apply` compares the same cases.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
-import { gunzipSync, gzipSync } from "node:zlib";
+import { readFileSync } from "node:fs";
+import { gunzipSync } from "node:zlib";
 import { planReimport, near } from "./rustGen.ts";
 import { defaultChoices, type Choices } from "../src/reimportApply.ts";
-import { applyWithIds, choicesForRust, idPool, applyUsable, plainData } from "../src/reimportApplyRust.ts";
+import { applyInRust, choicesForRust, applyUsable, plainData } from "../src/reimportApplyRust.ts";
 import { linkClones, refreshLinks, shapeIndex } from "../src/linkedCopies.ts";
 import { translateShape } from "../src/shapeTransform.ts";
 
@@ -21,12 +21,13 @@ const plans: { job: { lists: { shapes: any[] }[]; file: any[]; source: string; t
 test("re-import apply: pinned result for Rust (reimportapply-cases.json.gz)", () => {
   const cases: { name: string; job: unknown; want: unknown }[] = [];
   let n = 0;
+  const pinned: { name: string; job: { ids: string[] } }[] = JSON.parse(gunzipSync(readFileSync(file)).toString());
   const run = (name: string, lists: any[][], plan: any, ch: Choices, source: string) => {
-    const before = JSON.stringify(lists);
-    const { r, ids } = applyWithIds(copy(lists), plan, ch, source, () => "n" + n++);
-    assert.equal(JSON.stringify(lists), before, "applyPlan must not change its input");
-    // in the app Rust gets a pool of fresh ids: it must always be big enough, and the answer must be taken
-    assert.ok(ids.length <= idPool(lists, plan, () => "p").length, name + ": id pool too small");
+    const before = JSON.stringify(lists), ids = pinned[n]?.job.ids ?? [];
+    let k = 0;
+    const r = applyInRust(copy(lists), plan, ch, source, () => ids[k++] ?? "extra" + k);
+    n++;
+    assert.equal(JSON.stringify(lists), before, "carrying out must not change its input");
     assert.ok(applyUsable(copy(r), lists), name + ": answer usable");
     cases.push({ name, job: { lists: copy(lists), plan: copy(plan), choices: choicesForRust(ch), source, ids }, want: copy(r) });
   };
@@ -148,10 +149,8 @@ test("re-import apply: pinned result for Rust (reimportapply-cases.json.gz)", ()
   });
 
   assert.ok(cases.length >= 60, "cases: " + cases.length);
-  const out = JSON.stringify(cases) + "\n";
-  // the plans come from Rust now (own field order): the content is compared (numbers to 1e-9)
-  if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(out, { level: 9 }));
-  else near(JSON.parse(out), JSON.parse(gunzipSync(readFileSync(file)).toString()), "fixture");
+  // content compared with the pinned answers (numbers to 1e-9)
+  near(JSON.parse(JSON.stringify(cases)), pinned, "fixture");
 });
 
 test("re-import apply: Rust's answer is refused when the id pool ran out or the data is not plain", () => {

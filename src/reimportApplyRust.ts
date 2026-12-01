@@ -4,11 +4,10 @@
  * Den Plan führt nur Rust aus (applyInRust, als WebAssembly): es bekommt einen Vorrat frischer Kennungen und nimmt sie
  * der Reihe nach. Lange Texte (Bilddaten) gehen wie bei den verknüpften Kopien nur als Platzhalter hin und zurück.
  * Ohne brauchbare Antwort gibt es einen Fehler – das Fenster rechnet nicht selbst.
- * applyWithIds (TypeScript-Fassung) braucht nur noch der Zwillings-Test.
  */
 import { rustOnly } from "./wasm/rustNow.ts";
 import { Holder } from "./editor/linkRust.ts";
-import { applyPlan, type ApplyResult, type Choices } from "./reimportApply.ts";
+import type { ApplyResult, Choices } from "./reimportApply.ts";
 import type { Plan } from "./reimportMatch.ts";
 import { newId } from "./shapeTransform.ts";
 
@@ -17,12 +16,6 @@ import { newId } from "./shapeTransform.ts";
 export const choicesForRust = (ch: Choices) =>
   ({ changed: ch.changed, added: ch.added, gone: ch.gone, skip: [...ch.skip], off: [...ch.off], unclear: [...ch.unclear.entries()], openNew: ch.openNew });
 
-/** applyPlan mit gemerkten Kennungen; ids = die Reihe der Kennungen, die es benutzt hat */
-export function applyWithIds(lists: any[][], plan: Plan, ch: Choices, source: string, makeId: () => string = newId): { r: ApplyResult; ids: string[] } {
-  const ids: string[] = [];
-  const r = applyPlan(lists, plan, ch, source, () => { const v = makeId(); ids.push(v); return v; });
-  return { r, ids };
-}
 
 /** nur einfache Daten (Zahlen, Texte, Listen, einfache Objekte): dann ist Rusts JSON-Antwort dasselbe wie die Formen */
 export function plainData(v: unknown): boolean {

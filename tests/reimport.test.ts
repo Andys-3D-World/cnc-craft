@@ -6,7 +6,8 @@ import assert from "node:assert/strict";
 import { countKinds, stampImport, cleanImp, candidates, type Plan } from "../src/reimportMatch.ts";
 import { fitSimilar } from "./camParts.ts"; // only in Rust (reimport.rs)
 import { planReimport } from "./rustGen.ts";
-import { applyPlan, defaultChoices, type Choices } from "../src/reimportApply.ts";
+import { defaultChoices, type Choices } from "../src/reimportApply.ts";
+import { applyInRust } from "../src/reimportApplyRust.ts"; // carried out only in Rust (reimportapply.rs)
 import { linkClones, syncLinks, isLinked, applyPt, type Mat } from "../src/linkedCopies.ts";
 import { createPolyline, createCircle, cloneShape, translateShape, rotateShape, scaleShape, newId, shapeToPaths, MM_TO_PIXEL as PX } from "../src/shapeTransform.ts";
 import { joinPaths } from "../src/importers/common.ts";
@@ -16,6 +17,18 @@ const near = (a: number, b: number, tol = 1e-3, what = "") => assert.ok(Math.abs
 // Fixed "random" ids (newId), so the pinned plans are the same on every run
 let seedR = 12345;
 Math.random = () => (seedR = (seedR * 16807) % 2147483647) / 2147483647;
+/** Rust gets a pool of new ids; afterwards the random sequence goes on as if only the used ones had been made (as
+ *  the former TypeScript did, so the pinned plans keep their ids) */
+const applyPlan = (lists: any[][], p: Plan, c: Choices, source: string) => {
+  const start = seedR, pool: string[] = [];
+  const r = applyInRust(lists, p, c, source, () => { const id = newId(); pool.push(id); return id; });
+  const text = JSON.stringify(r);
+  let used = 0;
+  pool.forEach((id, i) => { if (text.includes(JSON.stringify(id))) used = i + 1; });
+  seedR = start;
+  for (let i = 0; i < used; i++) newId();
+  return r;
+};
 const pinned: unknown[] = [];
 
 // ---------------------------------------------------------------- small "CAD program"
