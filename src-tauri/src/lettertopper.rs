@@ -163,6 +163,15 @@ pub struct Frame {
     reach: Multi,
     open: Bounds,
     lines: Vec<ScoreLine>,
+    /// Mitten der Löcher (Aufhänger, Girlande) und ihr Radius
+    hole_at: Vec<XY>,
+    hole_r: f64,
+}
+
+/// Für die Tests (WebAssembly genhelp_parts): Mitten der Aufhänger-Löcher, ihr Radius und die Öffnung
+#[allow(dead_code)]
+pub fn frame_holes(o: &TopperOptions) -> Result<(Vec<XY>, f64, Bounds), String> {
+    topper_frame(o).map(|f| (f.hole_at, f.hole_r, f.open))
 }
 
 fn topper_frame(o: &TopperOptions) -> Result<Frame, String> {
@@ -209,7 +218,7 @@ fn topper_frame(o: &TopperOptions) -> Result<Frame, String> {
     }
     let ring = union_many(&parts);
     let ob = bounds(&opening);
-    Ok(Frame { ring, holes: union(&holes)?, reach: inset(&outer, ring_w * 0.55)?, open: ob, lines })
+    Ok(Frame { ring, holes: union(&holes)?, reach: inset(&outer, ring_w * 0.55)?, open: ob, lines, hole_at, hole_r })
 }
 
 /// Einzellinien zu Stegen mit runden Enden verdicken

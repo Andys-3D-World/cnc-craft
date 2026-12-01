@@ -7,7 +7,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { offsetArea, addBones, concaveCorners, type JointOptions, type XY } from "../src/joints.ts";
+import { offsetArea, concaveCorners, type JointOptions, type XY } from "../src/joints.ts";
+import { addBones } from "./camParts.ts"; // only in Rust now; the fixture was recorded when TypeScript did it too
 import { joint, near } from "./rustGen.ts";
 import type { MultiPolygon } from "polygon-clipping";
 

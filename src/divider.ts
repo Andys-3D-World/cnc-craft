@@ -88,43 +88,8 @@ export function parseSizes(s: string): (number | null)[] | null {
   return out;
 }
 
-/**
- * Fachgrößen bestimmen, sodass Fächer + Stege genau den Platz füllen.
- * Feste Größen ohne * und mit anderer Summe werden gleichmäßig gestreckt (dazu kommt eine Warnung).
- */
-export function resolveSizes(text: string, count: number, space: number, t: number): { sizes: number[]; bad: boolean; given: number | null } {
-  const n = Math.max(1, Math.round(count));
-  const equal = (k: number) => { const c = (space - (k - 1) * t) / k; return Array.from({ length: k }, () => c); };
-  const parsed = parseSizes(text);
-  if (parsed === null) return { sizes: equal(n), bad: true, given: null };
-  if (parsed.length === 0) return { sizes: equal(n), bad: false, given: null };
-  const k = parsed.length;
-  const room = space - (k - 1) * t;
-  const fixed = parsed.reduce<number>((a, v) => a + (v ?? 0), 0);
-  const stars = parsed.filter(v => v === null).length;
-  if (stars > 0) {
-    const rest = (room - fixed) / stars;
-    return { sizes: parsed.map(v => v ?? rest), bad: false, given: null };
-  }
-  if (Math.abs(fixed - room) < 0.01) return { sizes: parsed as number[], bad: false, given: null };
-  return { sizes: (parsed as number[]).map(v => v * room / fixed), bad: false, given: fixed + (k - 1) * t };
-}
 
-/** Mitten der Stege zwischen den Fächern, von der Innenwand gemessen */
-export function linePositions(sizes: number[], t: number): number[] {
-  const out: number[] = [];
-  let p = 0;
-  for (let i = 0; i < sizes.length - 1; i++) { p += sizes[i]; out.push(p + t / 2); p += t; }
-  return out;
-}
 
-/** Platz in der Kiste aus den eingegebenen Maßen */
-export function innerSize(o: DividerOptions): { w: number; d: number; h: number } {
-  if (!o.outside) return { w: o.width, d: o.depth, h: o.height };
-  const wall = o.outer === "none" ? o.wall : o.thickness;
-  const floor = o.outer === "frame" ? 0 : wall;
-  return { w: o.width - 2 * wall, d: o.depth - 2 * wall, h: o.height - floor };
-}
 
 /** Box-Arten mit rechteckigem, oben offenem oder ganz normalem Innenraum – die anderen haben Einbauten oder andere Formen */
 const BOX_OK: BoxType[] = ["closed", "open", "handle", "drawer", "lidbox", "planter", "scoop", "coin", "tissue", "lantern"];

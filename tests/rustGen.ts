@@ -22,7 +22,7 @@ import type { ScaleOptions, ScaleResult } from "../src/scales.ts";
 import type { BridgeOptions, BridgeResult, XY as BridgeXY } from "../src/stencilBridge.ts";
 import type { Pt as TexPt, TextureOpts } from "../src/deco/texture.ts";
 import type { Plan as ReimportPlan } from "../src/reimportMatch.ts";
-import { topperFrame as realTopperFrame, type TopperOptions, type TopperResult } from "../src/letterTopper.ts";
+import { type TopperOptions, type TopperResult } from "../src/letterTopper.ts";
 
 assert.ok(await loadRustNow(readFileSync(new URL("../public/wasm/cnc_core.wasm", import.meta.url))), "public/wasm/cnc_core.wasm – npm test builds it");
 
@@ -62,9 +62,9 @@ export const ornament = (o: OrnamentOptions, text: OrnamentText): OrnamentResult
 export const familyDeco = (o: any, family: OrnamentText, names: OrnamentText[]): any => rust("family_deco_check", { job: { o, family, names } });
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const layoutBirth = (inp: any): any => rust("birth_layout_check", { inp });
-/** letter topper (lettertopper.rs): the frame stays in TypeScript (letterTopper.ts); Rust makes the topper from the
- *  options the frame was made with – one letter per call */
-export const topperFrame = (o: TopperOptions) => ({ ...realTopperFrame(o), madeWith: o });
+/** letter topper (lettertopper.rs): the frame (here only its hanging holes) and the topper from the options the frame
+ *  was made with – one letter per call */
+export const topperFrame = (o: TopperOptions) => ({ ...rust<{ holeAt: [number, number][]; holeR: number; open: { x0: number; y0: number; x1: number; y1: number } }>("genhelp_parts", { op: "topperFrame", o }), madeWith: o });
 export const topper = (frame: { madeWith: TopperOptions }, _o: TopperOptions, text: OrnamentText): TopperResult =>
   rust<TopperResult[]>("letter_topper_check", { job: { o: frame.madeWith, texts: [text] } })[0];
 

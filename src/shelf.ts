@@ -35,11 +35,6 @@ export interface ShelfOptions {
 export interface ShelfPart { kind: "side" | "shelf"; area: MultiPolygon; w: number; h: number }
 export interface ShelfResult { parts: ShelfPart[]; levels: number[]; slotX: number[]; slotW: number; spacing: number; warnings: string[] }
 
-export function shelfLevels(o: ShelfOptions): number[] {
-  const n = Math.max(2, Math.round(o.shelves));
-  const a = o.bottom, b = o.height - o.top;
-  return Array.from({ length: n }, (_, i) => a + (b - a) * i / (n - 1));
-}
 
 /** Teile in Reihen auf eine Fläche legen (links nach rechts, dann nächste Reihe) – gibt die linke untere Ecke je Teil */
 export function layoutParts(sizes: { w: number; h: number }[], maxW: number, gap = 6): { at: XY[]; w: number; h: number } {

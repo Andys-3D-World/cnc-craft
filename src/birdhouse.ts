@@ -25,7 +25,7 @@
  * Lage im Raum wie beim Box-Generator: X = Breite, Y = Tiefe (0 = vorne), Z = Höhe (0 = unten).
  * Alle Maße in mm. Nur Geometrie – keine Oberfläche (Tests: `npm test`).
  */
-import type { Place, V3 } from "./box.ts";
+import type { Place } from "./box.ts";
 
 export interface BirdhouseOptions {
   w: number; d: number; h: number; // Innenmaße: Breite, Tiefe, Höhe vom Boden bis zur Traufe (Oberkante Seitenwand)
@@ -83,15 +83,4 @@ export function birdDims(o: BirdhouseOptions) {
   return { t, a, s, W, D, Hs, Zr, ov, pinD };
 }
 
-/** Lage des Einfluglochs (Mitte über dem Boden außen, Radius) und der Sitzstange */
-export function holeSpot(o: BirdhouseOptions) {
-  const { t, Hs } = birdDims(o), r = Math.max(5, o.hole / 2);
-  const zc = Hs - r - Math.max(10, t + 4);             // knapp unter der Traufe – Platz für das Nest darunter
-  const zp = zc - r - 12;                              // Sitzstange 12 mm unter dem Loch
-  return { r, zc, zp, floor: zc - r - t };             // floor: Unterkante Loch über der Oberseite des Bodens
-}
 
-/** Punkt (x, y) einer Platte in Tiefe s (0 … t) im Raum */
-export function worldPt(at: Place, x: number, y: number, s: number): V3 {
-  return [0, 1, 2].map(k => at.o[k] + at.u[k] * x + at.v[k] * y + at.n[k] * s) as V3;
-}

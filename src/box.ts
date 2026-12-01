@@ -249,16 +249,4 @@ export function hingeAxis(t: number) {
   return { a, reach, gap: Math.max(0.3, reach - a + 0.15), earW: 0.8 * t };
 }
 
-/** Bohrung für den Deckel-Zapfen: Die Ecken des (eckigen) Zapfens müssen frei drehen – auch nach dem Schnittspalt */
-export function hingeHoleD(t: number, kerf: number): number {
-  return Math.hypot(t, hingeAxis(t).earW + kerf) + 0.3 + kerf;
-}
 
-/** Schubladenschrank: Fächer und Schubladen (Maße je Schublade außen, ohne Blende) */
-export function cabinetDrawer(o: BoxOptions): { n: number; w: number; d: number; h: number } {
-  const t = Math.max(0.1, o.t), c = 1, n = Math.max(0, Math.min(20, Math.round(o.shelves ?? 2)));
-  const { W, D, H } = outerSize({ ...o, type: "cabinet" });
-  // Regalbretter stehen gleichmäßig verteilt (Mitte bei (H - 2t)·(i+1)/(n+1)) → lichte Fachhöhe
-  const ch = (H - 2 * t) / (n + 1) - t;
-  return { n: n + 1, w: W - 2 * t - 2 * c, d: D - t - t - c, h: ch - c };
-}

@@ -76,7 +76,7 @@ fn msg(key: &str, vars: Vec<(&str, Value)>) -> Value {
     Value::Object(m)
 }
 
-fn inner_sizes(o: &FoldBoxOptions) -> (f64, f64, f64) {
+pub fn inner_sizes(o: &FoldBoxOptions) -> (f64, f64, f64) {
     let t = o.thickness;
     if !o.outside {
         return (o.width, o.depth, o.height);

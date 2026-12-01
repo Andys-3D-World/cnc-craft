@@ -8,7 +8,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { BOX_TYPES, cabinetDrawer, diceAngle, diceMinHeight, hingeHoleD, outerSize, type BoxOptions } from "../src/box.ts";
+import { BOX_TYPES, diceAngle, diceMinHeight, outerSize, type BoxOptions } from "../src/box.ts";
+import { cabinetDrawer, hingeHoleD } from "./camParts.ts"; // only in Rust now; the fixture was recorded when TypeScript did them too
 import { boxPanels } from "./rustGen.ts";
 
 const file = new URL("./fixtures/boxgen-cases.json.gz", import.meta.url);

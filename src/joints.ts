@@ -42,14 +42,6 @@ export interface JointOptions {
 
 export interface JointResult { a: MultiPolygon; b: MultiPolygon; segments: number; bones: number; warnings: string[] }
 
-function circle(cx: number, cy: number, r: number): XY[] {
-  const n = Math.max(24, Math.min(120, Math.ceil(2 * Math.PI * r / 0.2)));
-  const out: XY[] = [];
-  for (let i = 0; i < n; i++) out.push([cx + r * Math.cos(2 * Math.PI * i / n), cy + r * Math.sin(2 * Math.PI * i / n)]);
-  out.push([out[0][0], out[0][1]]);
-  return out;
-}
-
 const close = (pts: XY[]): XY[] => [...pts, [pts[0][0], pts[0][1]]];
 const ringArea = (r: XY[]) => { let a = 0; for (let i = 0, j = r.length - 1; i < r.length; j = i++) a += r[j][0] * r[i][1] - r[i][0] * r[j][1]; return a / 2; };
 
@@ -92,16 +84,4 @@ export function concaveCorners(ring: XY[], hole = false, minTurn = 0): { p: XY; 
   return out;
 }
 
-/** Dogbones/T-Bones an allen scharfen Innenecken (Knick ≥ 30°) abziehen. T-Bone: Kreis entlang der Kante, die in X-Richtung läuft */
-export function addBones(m: MultiPolygon, r: number, kind: Relief): { area: MultiPolygon; n: number } {
-  if (kind === "none" || r <= 0) return { area: m, n: 0 };
-  const cuts: Polygon[] = [];
-  for (const poly of m) poly.forEach((ring, ri) => { for (const c of concaveCorners(ring, ri > 0, 30)) {
-    let dir: XY;
-    if (kind === "dogbone") { const bx = c.e1[0] + c.e2[0], by = c.e1[1] + c.e2[1], n = Math.hypot(bx, by); dir = [bx / n, by / n]; }
-    else dir = Math.abs(c.e1[0]) > Math.abs(c.e2[0]) ? c.e1 : c.e2;
-    cuts.push([circle(c.p[0] + dir[0] * r, c.p[1] + dir[1] * r, r)]);
-  } });
-  return cuts.length ? { area: polygonClipping.difference(m, ...cuts), n: cuts.length } : { area: m, n: 0 };
-}
 

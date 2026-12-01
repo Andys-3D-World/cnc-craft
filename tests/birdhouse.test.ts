@@ -1,9 +1,12 @@
 // Tests für den Vogelhaus-Generator – laufen mit `npm test`
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { birdDims, holeSpot, worldPt, HOLE_SIZES, HANGERS, ENTRANCES, BASES, ROOF_EDGES, type BirdhouseOptions, type BirdPanel } from "../src/birdhouse.ts";
+import { birdDims, HOLE_SIZES, HANGERS, ENTRANCES, BASES, ROOF_EDGES, type BirdhouseOptions, type BirdPanel } from "../src/birdhouse.ts";
+import type { Place } from "../src/box.ts";
 import { birdhousePanels, birdProblem, holeFloor, birdhouseSize } from "./rustGen.ts";
 import type { V3 } from "../src/box.ts";
+/** Punkt (x, y) einer Platte in Tiefe s (0 … t) im Raum – zum Prüfen der Lage, die Rust (birdhouse.rs) liefert */
+const worldPt = (at: Place, x: number, y: number, s: number): V3 => [0, 1, 2].map(k => at.o[k] + at.u[k] * x + at.v[k] * y + at.n[k] * s) as V3;
 
 type Pt = { x: number; y: number };
 const base: BirdhouseOptions = { w: 120, d: 120, h: 180, t: 6, finger: 15, kerf: 0, pitch: 40, overhang: 20, hole: 32,
@@ -127,7 +130,7 @@ test("Einflugloch sitzt in der Front, mit Platz darunter", () => {
     assert.ok(h.every(q => inside(q, fr.pts)), "Loch in der Front");
     assert.ok(Math.min(...ys) > o.t + 15, "Loch nicht direkt über dem Boden");
     assert.ok(Math.max(...ys) < birdDims(o).Hs, "Loch unter der Traufe");
-    assert.ok(holeSpot(o).floor > 15);
+    assert.ok(holeFloor(o) > 15);
   }
 });
 

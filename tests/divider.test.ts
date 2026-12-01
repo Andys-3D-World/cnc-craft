@@ -2,7 +2,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { MultiPolygon } from "polygon-clipping";
-import { parseSizes, resolveSizes, linePositions, innerSize, fromBox, type DividerOptions } from "../src/divider.ts";
+import { parseSizes, fromBox, type DividerOptions } from "../src/divider.ts";
+import { innerSize, linePositions, resolveSizes } from "./camParts.ts"; // only in Rust (slotparts.rs)
 import { divider } from "./rustGen.ts";
 import type { BoxOptions } from "../src/box.ts";
 

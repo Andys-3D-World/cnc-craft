@@ -55,7 +55,7 @@ pub struct ShelfOptions {
     pub feet: bool,
 }
 
-fn shelf_levels(o: &ShelfOptions) -> Vec<f64> {
+pub fn shelf_levels(o: &ShelfOptions) -> Vec<f64> {
     let n = mx(2.0, js_round(o.shelves));
     let (a, b) = (o.bottom, o.height - o.top);
     (0..n_items(n)).map(|i| a + (b - a) * i as f64 / (n - 1.0)).collect()
@@ -171,13 +171,14 @@ fn parse_sizes(s: &str) -> Option<Vec<Option<f64>>> {
     Some(out)
 }
 
-struct Sizes {
-    sizes: Vec<f64>,
-    bad: bool,
-    given: Option<f64>,
+#[derive(serde::Serialize)]
+pub struct Sizes {
+    pub sizes: Vec<f64>,
+    pub bad: bool,
+    pub given: Option<f64>,
 }
 
-fn resolve_sizes(text: &str, count: f64, space: f64, t: f64) -> Sizes {
+pub fn resolve_sizes(text: &str, count: f64, space: f64, t: f64) -> Sizes {
     let n = mx(1.0, js_round(count));
     let equal = |k: f64| {
         let c = (space - (k - 1.0) * t) / k;
@@ -202,7 +203,7 @@ fn resolve_sizes(text: &str, count: f64, space: f64, t: f64) -> Sizes {
     Sizes { sizes: vals.iter().map(|v| v * room / fixed).collect(), bad: false, given: Some(fixed + (k - 1.0) * t) }
 }
 
-fn line_positions(sizes: &[f64], t: f64) -> Vec<f64> {
+pub fn line_positions(sizes: &[f64], t: f64) -> Vec<f64> {
     let mut out = Vec::new();
     let mut p = 0.0;
     for &s in sizes.iter().take(sizes.len().saturating_sub(1)) {
@@ -213,7 +214,7 @@ fn line_positions(sizes: &[f64], t: f64) -> Vec<f64> {
     out
 }
 
-fn inner_size(o: &DividerOptions) -> (f64, f64, f64) {
+pub fn inner_size(o: &DividerOptions) -> (f64, f64, f64) {
     if !o.outside {
         return (o.width, o.depth, o.height);
     }

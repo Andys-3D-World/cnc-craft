@@ -1,7 +1,8 @@
 // Tests für den Box-Generator – laufen mit `npm test`
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { outerSize, hingeAxis, cabinetDrawer, diceMinHeight, diceAngle, BOX_TYPES, type BoxOptions, type Panel } from "../src/box.ts";
+import { outerSize, hingeAxis, diceMinHeight, diceAngle, BOX_TYPES, type BoxOptions, type Panel } from "../src/box.ts";
+import { cabinetDrawer } from "./camParts.ts"; // only in Rust (boxgen.rs)
 import { boxPanels } from "./rustGen.ts";
 
 type Pt = { x: number; y: number };

@@ -113,3 +113,19 @@ export const faceAt = (stock: object, u: number): { k: number; center: number } 
 export const mapSurfaceY = (y: number, o: object): number => call("rotary_parts", { op: "mapSurfaceY", y, o });
 /** Laser-Prüfkarte: Strecke um den halben Versatz verschieben (shift_seg in lasergcode.rs; früher src/scanOffset.ts) */
 export const shiftSeg = (seg: number[], mm: number): number[] => call("laser_parts", { op: "shiftSeg", seg, mm });
+
+/** Kleine Rechnungen der Generatoren (boxgen.rs, slotparts.rs, foldbox.rs, joints.rs; früher in src/box.ts, divider.ts, shelf.ts, foldBox.ts, joints.ts) */
+const gen = <T>(op: string, args: Record<string, unknown>): T => call("genhelp_parts", { op, ...JSON.parse(JSON.stringify(args)) });
+export const cabinetDrawer = (o: object): { n: number; w: number; d: number; h: number } => gen("cabinetDrawer", { o });
+export const hingeHoleD = (t: number, kerf: number): number => gen("hingeHoleD", { t, kerf });
+export const resolveSizes = (text: string, count: number, space: number, t: number): { sizes: number[]; bad: boolean; given: number | null } => gen("resolveSizes", { text, count, space, t });
+export const linePositions = (sizes: number[], t: number): number[] => gen("linePositions", { sizes, t });
+export const innerSize = (o: object): { w: number; d: number; h: number } => gen("innerSize", { o });
+export const shelfLevels = (o: object): number[] => gen("shelfLevels", { o });
+export const foldInnerSizes = (o: object): { w: number; d: number; h: number } => gen("foldInnerSizes", { o });
+type Ring = [number, number][];
+export const addBones = (m: Ring[][], r: number, kind: string): { area: Ring[][]; n: number } => {
+  const a = gen<{ area: Ring[][]; n: number } | { err: string }>("addBones", { m, r, kind });
+  if ("err" in a) throw new Error(a.err);
+  return a;
+};

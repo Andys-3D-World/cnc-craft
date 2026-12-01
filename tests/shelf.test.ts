@@ -2,7 +2,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { MultiPolygon } from "polygon-clipping";
-import { shelfLevels, layoutParts, type ShelfOptions } from "../src/shelf.ts";
+import { layoutParts, type ShelfOptions } from "../src/shelf.ts";
+import { shelfLevels } from "./camParts.ts"; // only in Rust (slotparts.rs)
 import { shelf } from "./rustGen.ts";
 
 const area = (m: MultiPolygon) => m.reduce((s, poly) => s + poly.reduce((t, r, i) => {

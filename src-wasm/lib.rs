@@ -288,6 +288,34 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
             }
         }
         "arcfit_parts" => arcfit::parts(a)?,
+        // kleine Rechnungen der Generatoren für die Tests (Schubladen, Scharnierloch, Fächer, Regal, Faltschachtel, Dogbones)
+        "genhelp_parts" => match a.get("op").and_then(|v| v.as_str()).unwrap_or("") {
+            "cabinetDrawer" => {
+                let (n, w, d, h) = boxgen::cabinet_drawer(&parse(a, "o")?);
+                json!({ "n": n, "w": w, "d": d, "h": h })
+            }
+            "hingeHoleD" => json!(boxgen::hinge_hole_d(parse(a, "t")?, parse(a, "kerf")?)),
+            "resolveSizes" => json!(slotparts::resolve_sizes(&parse::<String>(a, "text")?, parse(a, "count")?, parse(a, "space")?, parse(a, "t")?)),
+            "linePositions" => json!(slotparts::line_positions(&parse::<Vec<f64>>(a, "sizes")?, parse(a, "t")?)),
+            "innerSize" => {
+                let (w, d, h) = slotparts::inner_size(&parse(a, "o")?);
+                json!({ "w": w, "d": d, "h": h })
+            }
+            "shelfLevels" => json!(slotparts::shelf_levels(&parse(a, "o")?)),
+            "foldInnerSizes" => {
+                let (w, d, h) = foldbox::inner_sizes(&parse(a, "o")?);
+                json!({ "w": w, "d": d, "h": h })
+            }
+            "topperFrame" => match lettertopper::frame_holes(&parse(a, "o")?) {
+                Ok((at, r, open)) => json!({ "holeAt": at, "holeR": r, "open": open }),
+                Err(e) => json!({ "err": e }),
+            },
+            "addBones" => match joints::add_bones(parse(a, "m")?, parse(a, "r")?, &parse::<String>(a, "kind")?) {
+                Ok((area, n)) => json!({ "area": area, "n": n }),
+                Err(e) => json!({ "err": e }),
+            },
+            _ => return Err("op".into()),
+        },
         // Drehachse, kleine Rechnungen für die Tests: Tiefe am gewickelten Teil, Fläche im Band, Y auf der Oberfläche
         "rotary_parts" => match a.get("op").and_then(|v| v.as_str()).unwrap_or("") {
             "radialDepth" => json!(rotarysim::radial_depth(parse(a, "q")?, parse(a, "z")?, parse(a, "r")?)),

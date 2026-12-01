@@ -65,14 +65,6 @@ export interface FoldBoxResult {
 export const FOLD_END_GAP = 0.5;  // Faltlinie endet so weit vor der Kontur (Laser fährt nie auf der Schnittkante)
 export const PERF_CUT = 4;
 export const PERF_BRIDGE = 2;
-/** Innenmaße aus den eingegebenen Maßen */
-export function innerSizes(o: FoldBoxOptions): { w: number; d: number; h: number } {
-  const t = o.thickness;
-  if (!o.outside) return { w: o.width, d: o.depth, h: o.height };
-  return o.style === "tuck"
-    ? { w: o.width - 2 * t, d: o.depth - 2 * t, h: o.height - 4 * t }
-    : { w: o.width - 6 * t, d: o.depth - 2 * t, h: o.height - 2 * t };
-}
 
 /** Faltlinie als Perforation: Schnitte mit Stegen dazwischen, an beiden Enden immer ein Steg */
 export function perforate(line: [XY, XY], cut = PERF_CUT, bridge = PERF_BRIDGE): [XY, XY][] {

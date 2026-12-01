@@ -2,11 +2,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { MultiPolygon } from "polygon-clipping";
-import { holeWeb, TOPPER_SHAPES, TOPPER_EDGES, TOPPER_MOUNTS, type TopperOptions } from "../src/letterTopper.ts";
+import { TOPPER_SHAPES, TOPPER_EDGES, TOPPER_MOUNTS, type TopperOptions } from "../src/letterTopper.ts";
 import { topper, topperFrame } from "./rustGen.ts";
 import { inRegion, bounds } from "../src/nameConnect.ts";
 
 type XY = [number, number];
+/** Abstand zwischen Loch und Rand (wie hole_web in lettertopper.rs) */
+const holeWeb = (r: number) => Math.max(1.5, r * 0.8);
 const base: TopperOptions = { shape: "oval", edge: "plain", w: 48, h: 60, ring: 4, mount: "stick", stickW: 5, stickL: 60, holeD: 4, thicken: 0 };
 const rect = (x0: number, y0: number, x1: number, y1: number): MultiPolygon => [[[[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]]];
 
