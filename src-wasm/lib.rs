@@ -333,6 +333,12 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
             let job: stencilbridge::Job = parse(a, "job")?;
             stencilbridge::bridge_islands(&job.loops, &job.o)
         }
+        // Profilleiste und erhabene Schrift mit Grat wie mould_check / ridge_check in der App (deco.rs)
+        "mould_check" => deco::mould_lines(&parse(a, "job")?),
+        "ridge_check" => {
+            let loops: Vec<Vec<deco::Pt>> = parse(a, "loops")?;
+            deco::ridge_plan(&loops, &parse(a, "o")?)
+        }
         "texture_check" => {
             let loops: Vec<Vec<deco::Pt>> = parse(a, "loops")?;
             deco::make_texture(&loops, &parse(a, "o")?).map(|t| json!(t)).unwrap_or_else(|e| json!({ "err": e }))

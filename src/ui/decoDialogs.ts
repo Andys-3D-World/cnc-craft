@@ -17,10 +17,10 @@ import { withPost, postedText, postFileName, postExtensions } from "../post/post
 import { profile } from "../view3d/carveSim";
 import { cutWidth } from "../pcb/field";
 import { TEXTURE_KINDS, TextureKind, Texture } from "../deco/texture";
-import { readInRust } from "../importers/importRust";
 import { dialogCalc, rustOnly } from "../dialogCalc";
-import { inradius, nesting, ridgeDepth, ridgeHeight } from "../deco/ridge";
-import { leftover, MOULD_KINDS, MouldKind, mouldLines, MouldOpts, profileZ } from "../deco/moulding";
+import { rustOnly as rustNowOnly } from "../wasm/rustNow";
+import { ridgeHeight } from "../deco/ridge";
+import { leftover, MOULD_KINDS, MouldKind, MouldOpts, profileZ } from "../deco/moulding";
 
 const SAFE_Z = 5.0;
 const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
@@ -186,7 +186,13 @@ export function openRidge(log: (s: string) => void, redraw: () => void) {
   if (!items.length) { log(t("deco.needClosed")); return; }
   const vs = getTools().filter(x => x.type === "vbit" && x.angle > 0), es = getTools().filter(x => x.type === "endmill" || x.type === "bullnose");
   if (!vs.length || !es.length) { log(t("deco.ridgeTools")); return; }
-  const loops = items.map(s => s.pts), nest = nesting(loops), inr = inradius(loops);
+  const loops = items.map(s => s.pts);
+  // Verschachtelung, größter Innenabstand und Tiefenplan: nur Rust (deco.rs, als WebAssembly)
+  type RidgeAns = { nest: number[]; inr: number; plan: { depth: number; full: number; flat: number; coneLimit: boolean } };
+  const ridgeNow = (v: { angle: number; tipDia: number; diameter: number }, max: number) => rustNowOnly<RidgeAns>("ridge_check",
+    { loops: structuredClone(loops), o: { angle: v.angle, tipDia: v.tipDia, toolDia: v.diameter, maxDepth: max } }, "ridgePlan",
+    (r: unknown) => r, (r: any) => !!r && Array.isArray(r.nest) && r.nest.length === loops.length && Number.isFinite(r.plan?.depth));
+  const inr = ridgeNow(vs[0], 8).inr;
   const o = { v: vs[0].id, e: es[0].id, max: 8, ground: true, margin: 8, radius: 5 };
   const d = dialog("cnc_craft_ridge", "deco.ridge", "🏔", `
     <div class="dlg-hint">${esc(t("deco.ridgeHint"))}</div>
@@ -197,7 +203,7 @@ export function openRidge(log: (s: string) => void, redraw: () => void) {
     [["rg-max", "max", 0.2, 60], ["rg-margin", "margin", 0, 200], ["rg-radius", "radius", 0, 100]], [["rg-v", "v"], ["rg-e", "e"]], [["rg-ground", "ground"]], () => refresh());
   if (!vs.some(x => x.id === o.v)) o.v = vs[0].id;
   if (!es.some(x => x.id === o.e)) o.e = es[0].id;
-  const plan = () => { const v = getTool(o.v)!; return ridgeDepth(inr, { angle: v.angle, tipDia: v.tipDia, toolDia: v.diameter, maxDepth: o.max }); };
+  const plan = () => ridgeNow(getTool(o.v)!, o.max).plan;
   const refresh = () => {
     const v = getTool(o.v)!, e = getTool(o.e)!, p = plan();
     for (const id of ["rg-e", "rg-margin", "rg-radius"]) d.$<HTMLElement>(id + "-row").style.display = o.ground ? "" : "none";
@@ -219,11 +225,8 @@ export function openRidge(log: (s: string) => void, redraw: () => void) {
     d.$<HTMLButtonElement>("rg-ok").disabled = !(p.depth > 0.05);
   };
   d.$<HTMLButtonElement>("rg-ok").onclick = async () => {
-    // in der App rechnet Rust Verschachtelung, Innenabstand und Tiefe (deco.rs, ridge_check); ohne Rust das Fenster (ridge.ts)
-    const v = getTool(o.v)!;
-    const got = await readInRust<{ nest: number[]; inr: number; plan: ReturnType<typeof plan> }>("ridge_check",
-      { loops: structuredClone(loops), o: { angle: v.angle, tipDia: v.tipDia, toolDia: v.diameter, maxDepth: o.max } },
-      () => ({ nest, inr, plan: plan() }), { usable: r => Array.isArray(r.nest) && r.nest.length === loops.length && Number.isFinite(r.plan?.depth) });
+    // Verschachtelung, Innenabstand und Tiefe: nur Rust (deco.rs, ridge_check)
+    const got = ridgeNow(getTool(o.v)!, o.max);
     if (!d.ov.isConnected) return;
     const p = got.plan, z = -+p.depth.toFixed(3);
     if (!(p.depth > 0.05)) return;
@@ -280,7 +283,7 @@ export function openMoulding(log: (s: string) => void) {
   if (!(o.over > 0) || !(o.rough > 0) || !(o.down > 0)) defaults();
   d.$<HTMLSelectElement>("md-tool").addEventListener("change", () => { defaults(); d.fill(); });
   const opts = (): MouldOpts => { const x = tool(); return { kind: o.kind as MouldKind, width: o.width, height: o.height, R: cutDiameter(x) / 2, shape: profile(x), roughOver: o.rough, finishOver: o.over, stepDown: o.down, allowance: o.allow }; };
-  // in der App rechnet Rust die Bahnen (deco.rs, mould_check), sonst moulding.ts; gezeigt, geladen und gespeichert wird dieses Ergebnis
+  // die Bahnen rechnet nur Rust (deco.rs, mould_check – als WebAssembly, sonst in der App); gezeigt, geladen und gespeichert wird dieses Ergebnis
   type MouldRes = { lines: string[]; cut: number; air: number; lost: number };
   type MouldIn = { job: Record<string, unknown>; toolId: string };
   const mouldIn = (): MouldIn => {
@@ -290,11 +293,7 @@ export function openMoulding(log: (s: string) => void) {
     const { shape: _shape, ...plain } = opts();
     return { toolId: x.id, job: { paths, side, opts: plain, tool: { type: x.type, diameter: x.diameter, angle: x.angle, tipDia: x.tipDia, cornerR: x.cornerR }, feed, plunge, safeZ: SAFE_Z } };
   };
-  const calc = dialogCalc<MouldIn, MouldRes>("mould_check", m => ({ job: m.job }), m => {
-    const j = m.job as any, x = getTool(m.toolId)!;
-    const r = mouldLines({ paths: j.paths, side: j.side, opts: { ...j.opts, shape: profile(x) }, feed: j.feed, plunge: j.plunge, safeZ: j.safeZ });
-    return { lines: r.lines, cut: r.cut, air: r.air, lost: r.lost };
-  }, (r, m) => showMould(r, m), { usable: r => Array.isArray(r.lines) && Number.isFinite(r.cut) && Number.isFinite(r.air) && Number.isFinite(r.lost) });
+  const calc = dialogCalc<MouldIn, MouldRes>("mould_check", m => ({ job: m.job }), rustOnly("mould_check"), (r, m) => showMould(r, m), { usable: r => Array.isArray(r.lines) && Number.isFinite(r.cut) && Number.isFinite(r.air) && Number.isFinite(r.lost) });
   /** G-Code-Text aus den Bahnen */
   const gcodeOf = (r: MouldRes, m: MouldIn) => {
     const x = getTool(m.toolId)!, rpm = Math.round(x.rpm || 12000), j = m.job as any;
