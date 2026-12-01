@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import { fluteFits, fluteSettings, type FluteOpts } from "../src/fluting.ts";
 import { troFits, troSettings } from "../src/trochoid.ts";
 import { fluteFrac, flutePasses, helixZ, trochoidPlan } from "./camParts.ts"; // flute and trochoid paths only in Rust (millgcode.rs)
-import { coneDepth, depthForWidth, tooMuch, widthAtDepth, type PhotoOpts } from "../src/photoVcarve.ts";
+import { coneDepth, tooMuch, widthAtDepth, type PhotoOpts } from "../src/photoVcarve.ts";
+import { depthForWidth } from "./camParts.ts"; // only in Rust (photovcarve.rs)
 import { photoFromFn } from "./rustGen.ts"; // the photo V-carve is planned only in Rust (photovcarve.rs)
 import { distToPath } from "../src/millLead.ts";
 import { pointInPoly } from "../src/polyOffset.ts";

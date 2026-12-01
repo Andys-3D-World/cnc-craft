@@ -40,18 +40,3 @@ export interface ScaleResult {
   warnings: string[];
 }
 
-/** Strichlänge auf dem Lineal: Stufe 0 = kürzester Strich … */
-export function rulerTicks(unit: "mm" | "inch", length: number): { pos: number; level: number; label: string | null }[] {
-  const out: { pos: number; level: number; label: string | null }[] = [];
-  if (unit === "mm") {
-    const n = Math.floor(length + 1e-9);
-    for (let i = 0; i <= n; i++) out.push({ pos: i, level: i % 10 === 0 ? 2 : i % 5 === 0 ? 1 : 0, label: i % 10 === 0 ? String(i / 10) : null });
-  } else {
-    const n = Math.floor(length * 16 + 1e-9);
-    for (let i = 0; i <= n; i++) {
-      const level = i % 16 === 0 ? 4 : i % 8 === 0 ? 3 : i % 4 === 0 ? 2 : i % 2 === 0 ? 1 : 0;
-      out.push({ pos: i * 25.4 / 16, level, label: i % 16 === 0 ? String(i / 16) : null });
-    }
-  }
-  return out;
-}

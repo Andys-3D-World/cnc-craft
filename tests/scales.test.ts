@@ -1,7 +1,8 @@
 // Tests für Lineal, Winkelmesser und Zifferblatt – laufen mit `npm test`
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { rulerTicks, type ScaleOptions } from "../src/scales.ts";
+import { type ScaleOptions } from "../src/scales.ts";
+import { rulerTicks } from "./camParts.ts"; // only in Rust (generators.rs)
 import { scale } from "./rustGen.ts";
 
 const base: ScaleOptions = { kind: "ruler", unit: "mm", length: 150, width: 25, holeD: 6, radius: 60, diameter: 200, numerals: "arabic",

@@ -155,7 +155,7 @@ fn hole_size(r: &[XY]) -> f64 {
 }
 
 /// kleine Ausschnitte zu nah an einem anderen füllen
-fn fill_close_holes(layer: Multi) -> Multi {
+pub fn fill_close_holes(layer: Multi) -> Multi {
     let as_path = |r: &Ring| -> Vec<XY> { r[..r.len().saturating_sub(1)].to_vec() };
     layer
         .into_iter()

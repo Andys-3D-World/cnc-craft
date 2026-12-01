@@ -279,7 +279,7 @@ impl Limits {
 }
 
 /// rigidK: Faktor auf Zustellung und Zahnvorschub
-fn rigid_k(r: &Value) -> (f64, f64) {
+pub fn rigid_k(r: &Value) -> (f64, f64) {
     match r.as_str() {
         Some("weak") => (0.5, 0.8),
         Some("light") => (0.7, 0.9),

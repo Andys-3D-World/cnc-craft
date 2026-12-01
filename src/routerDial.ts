@@ -43,8 +43,4 @@ export function dialFor(rpm: number, table: number[]): DialPos {
 // ---------------- Steifigkeit der Maschine (Schnittdaten-Rechner) ----------------
 export type Rigidity = "weak" | "light" | "normal" | "stiff";
 export const RIGIDITIES: Rigidity[] = ["weak", "light", "normal", "stiff"];
-/** Faktor auf Zustellung und Zahnvorschub; „normal“ = wie bisher */
-export const RIGID_K: Record<Rigidity, { ap: number; fz: number }> = {
-  weak: { ap: 0.5, fz: 0.8 }, light: { ap: 0.7, fz: 0.9 }, normal: { ap: 1, fz: 1 }, stiff: { ap: 1.25, fz: 1 },
-};
-export const rigidK = (r: unknown) => RIGID_K[(RIGIDITIES as unknown[]).includes(r) ? r as Rigidity : "normal"];
+// Faktor auf Zustellung und Zahnvorschub je Steifigkeit: nur in Rust (cutdata.rs, rigid_k)

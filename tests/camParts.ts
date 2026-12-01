@@ -158,3 +158,11 @@ export const planLead = (loop: Pt[], side: Side, o: LeadO, free: LeadFree): (Lea
   call<{ plan: (LeadPl & { loop: Pt[] }) | null }>("milllead_parts", { op: "planLead", loop: loop.map(xy), side, o, free }).plan;
 export const leadAtPoint = (p: Pt, tIn: Pt, tOut: Pt, loop: Pt[], ccw: boolean, side: Side, o: LeadO, free: LeadFree): LeadPl | null =>
   call<{ plan: LeadPl | null }>("milllead_parts", { op: "leadAtPoint", p: xy(p), tIn: xy(tIn), tOut: xy(tOut), loop: loop.map(xy), ccw, side, o, free }).plan;
+/** Foto-V-Carve: Tiefe für eine Nutbreite (photovcarve.rs; früher depthForWidth in src/photoVcarve.ts) */
+export const depthForWidth = (w: number, o: object): number => gen("depthForWidth", { w, o });
+/** Steifigkeit der Maschine → Faktor auf Zustellung (ap) und Zahnvorschub (fz) (cutdata.rs; früher rigidK in src/routerDial.ts) */
+export const rigidK = (r: unknown): { ap: number; fz: number } => gen("rigidK", { r });
+/** Striche auf dem Lineal (generators.rs; früher rulerTicks in src/scales.ts) */
+export const rulerTicks = (unit: "mm" | "inch", length: number): { pos: number; level: number; label: string | null }[] => gen("rulerTicks", { unit, length });
+/** Schattenbox: zu nahe kleine Ausschnitte füllen (shadowbox.rs; früher fillCloseHoles in src/shadowBox.ts) */
+export const fillCloseHoles = (layer: XY2[][][]): XY2[][][] => gen("fillCloseHoles", { layer });

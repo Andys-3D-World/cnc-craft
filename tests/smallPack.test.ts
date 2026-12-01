@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { CBORE_SCREWS, expandOps, extraOps } from "../src/ops.ts";
 import { measured, rayAt, surfaceHit, type Camera } from "../src/sim/simMeasure.ts";
-import { dialFor, DIALS, dialTable, parseDial, rigidK } from "../src/routerDial.ts";
+import { dialFor, DIALS, dialTable, parseDial } from "../src/routerDial.ts";
+import { rigidK } from "./camParts.ts"; // only in Rust (cutdata.rs)
 
 const near = (a: number, b: number, tol = 1e-6) => assert.ok(Math.abs(a - b) <= tol, `${a} ≠ ${b}`);
 

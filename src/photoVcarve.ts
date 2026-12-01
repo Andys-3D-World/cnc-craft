@@ -33,12 +33,6 @@ export function coneDepth(o: Pick<PhotoOpts, "angle" | "tipDia" | "toolDia">): n
 }
 const half = (angle: number) => Math.max(10, Math.min(170, angle)) / 2 * Math.PI / 180;
 
-/** Tiefe, bei der eine Nut mit der Breite w entsteht; 0 = hier nicht schneiden */
-export function depthForWidth(w: number, o: Pick<PhotoOpts, "angle" | "tipDia">): number {
-  const tip = Math.max(0, o.tipDia);
-  if (w < Math.max(tip / 2, 0.02)) return 0;
-  return Math.max(0.02, (w - tip) / 2 / Math.tan(half(o.angle)));
-}
 /** Breite der Nut bei dieser Tiefe */
 export function widthAtDepth(d: number, o: Pick<PhotoOpts, "angle" | "tipDia">): number {
   return d > 0 ? Math.max(0, o.tipDia) + 2 * d * Math.tan(half(o.angle)) : 0;

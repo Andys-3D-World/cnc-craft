@@ -323,6 +323,14 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
                 };
                 json!({ "m": reimport::fit_similar(&pts("from")?, &pts("to")?, parse(a, "tol")?) })
             }
+            "depthForWidth" => json!(photovcarve::depth_for_width(parse(a, "w")?, &parse(a, "o")?)),
+            "rigidK" => {
+                let (ap, fz) = cutdata::rigid_k(a.get("r").unwrap_or(&Value::Null));
+                json!({ "ap": ap, "fz": fz })
+            }
+            "rulerTicks" => json!(generators::ruler_ticks(&parse::<String>(a, "unit")?, parse(a, "length")?)
+                .into_iter().map(|(pos, level, label)| json!({ "pos": pos, "level": level, "label": label })).collect::<Vec<_>>()),
+            "fillCloseHoles" => json!(shadowbox::fill_close_holes(parse(a, "layer")?)),
             "kerfFromFit" => json!(testcard::kerf_from_fit(parse(a, "tab")?, parse(a, "slotWidth")?)),
             "clipLine" => json!(splitpieces::clip_line(&parse::<Vec<[f64; 2]>>(a, "pts")?, &parse(a, "m")?)),
             "inArea" => json!(splitpieces::in_area(&parse(a, "m")?, parse(a, "x")?, parse(a, "y")?)),
