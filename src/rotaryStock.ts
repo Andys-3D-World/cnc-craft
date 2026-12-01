@@ -77,12 +77,6 @@ export function coneRadius(s: RotaryStock, along: number): number {
 /** Kegel: Mitte des Bands (u), liegt bei A = 0 oben */
 export const coneCenter = (s: RotaryStock) => perimeter(s) / 2;
 
-/** Fläche zu einer Stelle im Band; shift = Lage der Flächenmitte (auch außerhalb 0 … Umfang, dann um Umfänge versetzt) */
-export function faceAt(fs: Face[], u: number): { face: Face; center: number } {
-  const P = fs[fs.length - 1].end, m = Math.floor(u / P), w = u - m * P;
-  const face = fs.find(f => w < f.end) || fs[fs.length - 1];
-  return { face, center: face.center + m * P };
-}
 
 /** Querschnitt bei A = 0 (y, z um die Achse): Ecken beim Vieleck, sonst Kreis mit n Punkten */
 export function sectionAt(s: RotaryStock, along: number, n = 72): [number, number][] {

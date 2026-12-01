@@ -288,6 +288,20 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
             }
         }
         "arcfit_parts" => arcfit::parts(a)?,
+        // Drehachse, kleine Rechnungen für die Tests: Tiefe am gewickelten Teil, Fläche im Band, Y auf der Oberfläche
+        "rotary_parts" => match a.get("op").and_then(|v| v.as_str()).unwrap_or("") {
+            "radialDepth" => json!(rotarysim::radial_depth(parse(a, "q")?, parse(a, "z")?, parse(a, "r")?)),
+            "faceAt" => {
+                let fs = rotarystock::faces(&parse(a, "stock")?);
+                if fs.is_empty() {
+                    return Err("no faces".into());
+                }
+                let (i, center) = rotarystock::face_at(&fs, parse(a, "u")?);
+                json!({ "k": fs[i].k, "center": center })
+            }
+            "mapSurfaceY" => json!(rotarywrap::map_surface_y(parse(a, "y")?, &parse(a, "o")?)),
+            _ => return Err("op".into()),
+        },
         "cut_order_parts" => cutorder::parts(a)?,
         "vexport_parts" => vexport::parts(a)?,
         "setup_sheet_check" => setupsheet::run(&parse(a, "job")?),

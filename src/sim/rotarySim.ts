@@ -28,8 +28,3 @@ export interface WrapSimOpts {
   reverse?: boolean;      // Drehrichtung umgekehrt
   stock?: RotaryStock;    // Form des Rohteils (fehlt = rund mit Radius R)
 }
-
-/** Tiefe eines Punkts am gewickelten Teil (Abstand zur Achse − R) – für die Farben nach Tiefe; q = quer zur Achse */
-export function radialDepth(q: number, z: number, R: number): number {
-  return Math.hypot(q, z + R) - R;
-}

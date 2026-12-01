@@ -105,3 +105,11 @@ export const clampCut = (v: { feedrate: number; rpm: number; stepZ: number; plun
 
 /** Magazin: nach einer Änderung neue Prüfung verlangen (forget_tests in magazine.rs; früher forgetTests in src/magazine.ts) */
 export const forgetTests = <M>(prev: M, next: M): M => call("magazine_forget", { prev: JSON.parse(JSON.stringify(prev)), raw: JSON.parse(JSON.stringify(next)) });
+
+/** Drehachse (rotarysim.rs radial_depth, rotarystock.rs face_at, rotarywrap.rs map_surface_y; früher in src/sim/rotarySim.ts, src/rotaryStock.ts, src/rotaryWrap.ts) */
+export const radialDepth = (q: number, z: number, r: number): number => call("rotary_parts", { op: "radialDepth", q, z, r });
+/** Fläche zu einer Stelle im Band (k) und Lage ihrer Mitte; das Rohteil braucht Flächen */
+export const faceAt = (stock: object, u: number): { k: number; center: number } => call("rotary_parts", { op: "faceAt", stock, u });
+export const mapSurfaceY = (y: number, o: object): number => call("rotary_parts", { op: "mapSurfaceY", y, o });
+/** Laser-Prüfkarte: Strecke um den halben Versatz verschieben (shift_seg in lasergcode.rs; früher src/scanOffset.ts) */
+export const shiftSeg = (seg: number[], mm: number): number[] => call("laser_parts", { op: "shiftSeg", seg, mm });

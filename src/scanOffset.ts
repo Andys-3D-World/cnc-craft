@@ -37,13 +37,6 @@ export function scanOffsetAt(points: ScanPoint[] | undefined, speed: number): nu
   return points[points.length - 1].mm;
 }
 
-/** Strecke [x0, y0, x1, y1] um den halben Versatz entgegen der Fahrtrichtung schieben */
-export function shiftSeg(seg: number[], mm: number): number[] {
-  const dx = seg[2] - seg[0], dy = seg[3] - seg[1], len = Math.hypot(dx, dy);
-  if (!mm || !len) return seg;
-  const sx = (dx / len) * (mm / 2), sy = (dy / len) * (mm / 2);
-  return [seg[0] - sx, seg[1] - sy, seg[2] - sx, seg[3] - sy];
-}
 
 /** Eingabefeld „Geschwindigkeit:mm, …“ lesen und schreiben */
 export function parseScanText(text: string): ScanPoint[] {

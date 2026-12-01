@@ -11,7 +11,8 @@ import {
   buildCard, DEFAULT_CARD, focusAllowed, kerfFromFit, kerfSlots, KERF_TAB, orderByStage, packPanels, PANEL_IDS, presetFromCell,
   presetName, readCells, STAGE, withKerf, wrapText, type Item, type TestCardOptions
 } from "../src/testCard.ts";
-import { cleanScanPoints, formatScanText, parseScanText, scanOffsetAt, shiftSeg } from "../src/scanOffset.ts";
+import { cleanScanPoints, formatScanText, parseScanText, scanOffsetAt } from "../src/scanOffset.ts";
+import { shiftSeg } from "./camParts.ts"; // only in Rust (lasergcode.rs)
 import { layoutTest, step } from "../src/materialGrid.ts";
 import { addOwnPreset, ownPresets } from "../src/ownPresets.ts";
 
@@ -139,7 +140,7 @@ test("Versatz: Stützstellen, Rechnung, Text", () => {
   assert.deepEqual(parseScanText("Unsinn, 1000:abc"), []);
   // 0 ändert nichts (dieselbe Strecke), sonst rücken beide Richtungen um den Versatz zusammen
   const seg = [0, 0, 10, 0];
-  assert.equal(shiftSeg(seg, 0), seg);
+  assert.deepEqual(shiftSeg(seg, 0), seg);
   assert.deepEqual(shiftSeg(seg, 0.2), [-0.1, 0, 9.9, 0]);
   assert.deepEqual(shiftSeg([10, 1, 0, 1], 0.2), [10.1, 1, 0.1, 1]);
 });

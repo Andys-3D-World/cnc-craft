@@ -1304,6 +1304,14 @@ pub fn parts(a: &serde_json::Value) -> Result<serde_json::Value, String> {
     let num = |k: &str| a.get(k).and_then(|v| v.as_f64()).unwrap_or(f64::NAN);
     let corner = || -> Result<Corner, String> { serde_json::from_value(a["o"].clone()).map_err(|e| e.to_string()) };
     match a.get("op").and_then(|v| v.as_str()).unwrap_or("") {
+        // Strecke um den halben Versatz schieben (shift_seg): seg [x0, y0, x1, y1], mm
+        "shiftSeg" => {
+            let v: Vec<f64> = a["seg"].as_array().map(|l| l.iter().map(|x| x.as_f64().unwrap_or(f64::NAN)).collect()).unwrap_or_default();
+            if v.len() != 4 {
+                return Err("seg".into());
+            }
+            Ok(json!(shift_seg([v[0], v[1], v[2], v[3]], num("mm"))))
+        }
         // Z je Durchgang (z_depths): passes, step, thickness (fehlt = 0)
         "zDepths" => Ok(json!(z_depths(num("passes"), num("step"), a["thickness"].as_f64().unwrap_or(0.0)))),
         "route" => {

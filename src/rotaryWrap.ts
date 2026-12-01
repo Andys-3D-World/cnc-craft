@@ -47,11 +47,6 @@ export interface WrapOptions {
 export type WrapError = "relative" | "inch" | "offset" | "plane" | "arc" | "crossing" | "cycle";
 export type WrapResult = { ok: true; lines: string[] } | { ok: false; error: WrapError; line: number };
 
-/** Y (mm auf der Oberfläche) → Wert für die Maschine */
-export function mapSurfaceY(y: number, o: WrapOptions): number {
-  const turns = (o.reverse ? -y : y) / (Math.PI * o.driveDia);
-  return o.axis === "a" ? turns * 360 : turns * o.mmPerRot;
-}
 
 /** Wörter X/Y/I/J umbenennen (mit Vorzeichen), Kommentare bleiben – eine Drehung um 90° um Z */
 function remapAxes(src: string[], map: Record<string, [string, number]>): string[] {

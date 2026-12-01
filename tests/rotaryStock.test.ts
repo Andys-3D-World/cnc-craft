@@ -1,7 +1,8 @@
 // Tests für die Formen des Rohteils – laufen mit `npm test`
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { faces, perimeter, cornerRadius, refRadius, minRadius, faceAt, sectionAt, surfaceRadius, coneRadius, coneCenter, type RotaryStock } from "../src/rotaryStock.ts";
+import { faces, perimeter, cornerRadius, refRadius, minRadius, sectionAt, surfaceRadius, coneRadius, coneCenter, type RotaryStock } from "../src/rotaryStock.ts";
+import { faceAt } from "./camParts.ts"; // only in Rust (rotarystock.rs)
 
 const base: RotaryStock = { shape: "round", diameter: 40, width: 20, height: 40, sides: 6, flats: 30, d0: 40, d1: 20, coneLen: 100 };
 const near = (a: number, b: number, e = 1e-6) => assert.ok(Math.abs(a - b) < e, `${a} ≠ ${b}`);
@@ -20,11 +21,11 @@ test("rechteckig: vier Flächen mit Breite und Abstand zur Achse", () => {
   assert.deepEqual(f.map(q => q.angle), [0, 90, 180, 270]);
   near(perimeter(s), 120); near(cornerRadius(s), Math.hypot(10, 20));
   near(refRadius(s), 20); near(minRadius(s), 10);
-  assert.equal(faceAt(f, 25).face.k, 1);
-  assert.equal(faceAt(f, 25).center, 40);
+  assert.equal(faceAt(s, 25).k, 1);
+  assert.equal(faceAt(s, 25).center, 40);
   // über den Umfang hinaus: wieder Fläche 1, Mitte um den Umfang versetzt
-  assert.equal(faceAt(f, 125).face.k, 0);
-  assert.equal(faceAt(f, 125).center, 130);
+  assert.equal(faceAt(s, 125).k, 0);
+  assert.equal(faceAt(s, 125).center, 130);
 });
 
 test("Vieleck: Sechskant aus Schlüsselweite", () => {

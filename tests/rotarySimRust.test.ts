@@ -9,10 +9,11 @@ import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { parseGcodeProgram } from "../src/sim/gcodeParser.ts";
-import { radialDepth, type WrapSimOpts } from "../src/sim/rotarySim.ts";
+import { type WrapSimOpts } from "../src/sim/rotarySim.ts";
+import { faceAt, radialDepth } from "./camParts.ts"; // only in Rust; the fixture was recorded when TypeScript did them too
 import { wrapSimProgram } from "./rustWrap.ts";
 import { rotarySimBody, rotarySimSummary } from "../src/sim/rotarySimRust.ts";
-import { coneCenter, coneRadius, cornerRadius, faceAt, faces, minRadius, perimeter, refRadius, sectionAt, surfaceRadius, type RotaryStock } from "../src/rotaryStock.ts";
+import { coneCenter, coneRadius, cornerRadius, faces, minRadius, perimeter, refRadius, sectionAt, surfaceRadius, type RotaryStock } from "../src/rotaryStock.ts";
 
 const file = new URL("./fixtures/rotarysim-cases.json.gz", import.meta.url);
 const ROUND: RotaryStock = { shape: "round", diameter: 30, width: 0, height: 0, sides: 4, flats: 0, d0: 0, d1: 0, coneLen: 1 };
@@ -68,7 +69,7 @@ test("rotary simulation: pinned result for Rust (rotarysim-cases.json.gz)", () =
     s, faces: faces(s), perimeter: perimeter(s), corner: cornerRadius(s), ref: faces(s).length || s.shape !== "poly" ? refRadius(s) : null, min: minRadius(s), coneCenter: coneCenter(s),
     cone: [-10, 0, 13.3, 40, 80, 200].map(a => coneRadius(s, a)), section: [0, 33].map(a => sectionAt(s, a)), section7: sectionAt(s, 5, 7),
     surface: [-3, -1, -0.2, 0, 0.3, 1, 2.5, 3.1].map(phi => surfaceRadius(s, 20, phi)),
-    faceAt: faces(s).length ? [-50, -0.1, 0, 5, 33.3, 64, 1000].map(u => { const r = faceAt(faces(s), u); return [r.face.k, r.center]; }) : []
+    faceAt: faces(s).length ? [-50, -0.1, 0, 5, 33.3, 64, 1000].map(u => { const r = faceAt(s, u); return [r.k, r.center]; }) : []
   }));
   const radial = [[0, 0, 10], [3, -2, 10], [-4, 5, 12.5], [0, -10, 10]].map(([q, z, R]) => ({ q, z, R, d: radialDepth(q, z, R) }));
   assert.ok(cases.length >= 60);

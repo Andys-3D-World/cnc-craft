@@ -292,7 +292,7 @@ fn tail_comment(s: &[char]) -> Option<usize> {
 }
 
 /// Y (mm auf der Oberfläche) → Wert für die Maschine
-fn map_surface_y(y: f64, o: &Options) -> f64 {
+pub fn map_surface_y(y: f64, o: &Options) -> f64 {
     let turns = (if o.reverse { -y } else { y }) / (std::f64::consts::PI * o.drive_dia);
     if o.axis == "a" {
         turns * 360.0

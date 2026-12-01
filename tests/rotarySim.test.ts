@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { parseGcodeProgram } from "../src/sim/gcodeParser.ts";
-import { radialDepth } from "../src/sim/rotarySim.ts";
+import { radialDepth } from "./camParts.ts"; // only in Rust (rotarysim.rs)
 import { wrapSimProgram } from "./rustWrap.ts";
 import { refRadius } from "../src/rotaryStock.ts";
 
