@@ -830,6 +830,7 @@
   "svg.errTooBig": "Le fichier SVG est trop grand ou se référence trop souvent lui-même (use). Il n'a pas été ouvert.",
   "svg.textSkipped": "{n} élément(s) texte ignoré(s) – utilisez « Objet en chemin » dans votre logiciel graphique, puis exportez à nouveau.",
   "svg.imageSkipped": "{n} image(s) intégrée(s) ignorée(s) – importez les images directement (vectorisation).",
+  "svg.pathSkipped": "{n} tracé(s) illisible(s) (nombres invalides) ignoré(s).",
   "svg.info": "SVG : {paths} tracé(s), {circles} cercle(s)",
   "svg.doc": "document {w} × {h} mm",
   "svg.px": "unité px (96 DPI)",

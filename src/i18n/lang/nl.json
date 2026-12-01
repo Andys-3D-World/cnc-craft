@@ -830,6 +830,7 @@
   "svg.errTooBig": "Het SVG-bestand is te groot of verwijst te vaak naar zichzelf (use). Het is niet geopend.",
   "svg.textSkipped": "{n} tekstelement(en) overgeslagen – gebruik „Object naar pad” in je tekenprogramma en exporteer opnieuw.",
   "svg.imageSkipped": "{n} ingesloten afbeelding(en) overgeslagen – importeer afbeeldingen direct (overtrekken).",
+  "svg.pathSkipped": "{n} pad(en) konden niet worden gelezen (ongeldige getallen) en zijn overgeslagen.",
   "svg.info": "SVG: {paths} pad(en), {circles} cirkel(s)",
   "svg.doc": "document {w} × {h} mm",
   "svg.px": "eenheid px (96 DPI)",

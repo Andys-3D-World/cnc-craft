@@ -830,6 +830,7 @@
   "svg.errTooBig": "Die SVG-Datei ist zu groß oder verweist zu oft auf sich selbst (use). Sie wurde nicht geöffnet.",
   "svg.textSkipped": "{n} Text-Element(e) übersprungen – im Grafikprogramm „Objekt in Pfad umwandeln“, dann neu exportieren.",
   "svg.imageSkipped": "{n} eingebettete(s) Bild(er) übersprungen – Bilder bitte direkt importieren (Nachzeichnen).",
+  "svg.pathSkipped": "{n} Pfad(e) konnten nicht gelesen werden (kaputte Zahlen) und wurden übersprungen.",
   "svg.info": "SVG: {paths} Pfad(e), {circles} Kreis(e)",
   "svg.doc": "Dokument {w} × {h} mm",
   "svg.px": "Einheit px (96 DPI)",

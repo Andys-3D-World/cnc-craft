@@ -13,9 +13,7 @@ import {
   ImportResult, ImpOrigin, emptyResult, Mat, matMul, matApply, matTranslate, matScale,
   matScaleFactor, matIsUniform, arcSegments, CURVE_TOL, Pt
 } from "./common";
-import { parseTransform, parsePathData } from "./svgPath";
-import { checkImport, importInApp } from "./importRust";
-import { rustNow } from "../wasm/rustNow";
+import { rustNowReady, rustOnly } from "../wasm/rustNow";
 import { subsOk } from "./svgSubs";
 import { t } from "../i18n/i18n";
 
@@ -37,10 +35,10 @@ function lengthToMm(v: string | null): number | null {
 
 export function parseSvg(text: string): ImportResult {
   const res = emptyResult();
-  // für den Vergleich mit Rust (importsvg.rs): jeder Pfad und jede Transformation, mit dem, was das TypeScript daraus macht
-  const rust = { paths: [] as [string, number][], transforms: [] as string[] }, got = { paths: [] as unknown[], transforms: [] as Mat[] };
-  const rec = importInApp();
-  const transform = (t: string) => { const m = parseTransform(t); if (rec) { rust.transforms.push(t); got.transforms.push(m); } return m; };
+  // Pfad-Daten und Transformationen liest nur Rust (importsvg.rs, als WebAssembly)
+  if (!rustNowReady()) throw new Error("import_svg: Rust (WebAssembly) is not loaded");
+  let skippedPath = 0;
+  const transform = (t: string) => parseTransform(t);
   const doc = new DOMParser().parseFromString(text, "image/svg+xml");
   const svg = doc.documentElement;
   if (!svg || svg.nodeName.toLowerCase() !== "svg" || doc.querySelector("parsererror")) {
@@ -186,18 +184,15 @@ export function parseSvg(text: string): ImportResult {
 
   const addPathData = (d: string, m: Mat) => {
     const tol = CURVE_TOL / matScaleFactor(m);
-    // Rust (importsvg.rs, im Fenster als WebAssembly) liest die Pfad-Daten; ohne WebAssembly oder mit unbrauchbarer
-    // Antwort liest das Fenster (dann vergleicht Rust in der App später)
-    const r = d.length <= RUST_PATH_MAX ? rustNow<{ paths: unknown[] }>("import_svg", { paths: [[d, tol]], transforms: [] }) : null;
-    const fromRust = r && Array.isArray(r.paths) && r.paths.length === 1 && subsOk(r.paths[0]) ? r.paths[0] as ReturnType<typeof parsePathData> : null;
-    const subs = fromRust ?? parsePathData(d, tol);
-    if (rec && !fromRust) { rust.paths.push([d, tol]); got.paths.push(structuredClone(subs)); }
+    // Rust liest die Pfad-Daten; ein Pfad ohne brauchbare Antwort (kaputte Zahlen) wird übersprungen und gemeldet
+    let subs: SvgSub[];
+    try { subs = parsePathData(d, tol); } catch { skippedPath++; return; }
     for (const sub of subs) addPoly(sub.pts, sub.closed, m);
   };
 
   walk(svg, root, 0);
   if (tooBig) throw new Error(t("svg.errTooBig"));
-  if (rec) checkImport("import_svg", rust, got);
+  if (skippedPath) res.warnings.push(t("svg.pathSkipped", { n: skippedPath }));
 
   if (skippedText) res.warnings.push(t("svg.textSkipped", { n: skippedText }));
   if (skippedImage) res.warnings.push(t("svg.imageSkipped", { n: skippedImage }));
@@ -222,5 +217,15 @@ function isHidden(el: Element): boolean {
   return false;
 }
 
-const RUST_PATH_MAX = 2_000_000;
-export { parseTransform, parsePathData };
+type SvgSub = { pts: Pt[]; closed: boolean };
+/** Pfad-Daten ("d") in Teilpfade – nur in Rust (importsvg.rs, import_svg als WebAssembly); ohne brauchbare Antwort ein Fehler */
+export function parsePathData(d: string, tol: number): SvgSub[] {
+  return rustOnly<SvgSub[]>("import_svg", { paths: [[d, tol]], transforms: [] }, "svg path",
+    (r: any) => (Array.isArray(r?.paths) && r.paths.length === 1 ? r.paths[0] : null), subsOk);
+}
+/** transform-Attribut in eine Matrix – nur in Rust; eine Zahl, die keine ist, kommt als NaN zurück (wie im Browser) */
+export function parseTransform(t: string): Mat {
+  return rustOnly<Mat>("import_svg", { paths: [], transforms: [t] }, "svg transform",
+    (r: any) => (Array.isArray(r?.transforms?.[0]) ? r.transforms[0].map((v: unknown) => (typeof v === "number" ? v : NaN)) : null),
+    (m: unknown) => Array.isArray(m) && m.length === 6);
+}

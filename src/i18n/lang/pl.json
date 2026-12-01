@@ -830,6 +830,7 @@
   "svg.errTooBig": "Plik SVG jest za duży lub zbyt często odwołuje się do siebie (use). Nie został otwarty.",
   "svg.textSkipped": "Pominięto elementy tekstowe: {n} – użyj „Obiekt na ścieżkę” w programie graficznym i wyeksportuj ponownie.",
   "svg.imageSkipped": "Pominięto osadzone obrazy: {n} – importuj obrazy bezpośrednio (wektoryzacja).",
+  "svg.pathSkipped": "Nie udało się odczytać {n} ścieżek (błędne liczby) – pominięto je.",
   "svg.info": "SVG: ścieżek {paths}, okręgów {circles}",
   "svg.doc": "dokument {w} × {h} mm",
   "svg.px": "jednostka px (96 DPI)",

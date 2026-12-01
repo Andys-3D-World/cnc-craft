@@ -1,11 +1,11 @@
-// SVG paths: TypeScript (src/importers/svgPath.ts) and Rust (src-tauri/src/importsvg.rs) must turn the same path data
-// ("d") and transform attributes into the same polylines and matrices. This test pins what the TypeScript gives in
-// fixtures/importsvg-cases.json; `cargo test importsvg` compares the Rust result (numbers to 1e-9, the rest exactly).
-// After a wanted change:  UPDATE_FIXTURES=1 npm test   then   cd src-tauri && cargo test importsvg
+// SVG paths are read only in Rust (src-tauri/src/importsvg.rs, in the window as WebAssembly). The pinned answers in
+// fixtures/importsvg-cases.json were recorded when TypeScript (svgPath.ts, removed 1.12.2026) still read them too; this
+// test and `cargo test importsvg` compare Rust with them (numbers to 1e-9, the rest exactly).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync } from "node:fs";
-import { parsePathData, parseTransform } from "../src/importers/svgPath.ts";
+import "./rustGen.ts"; // loads the WebAssembly
+import { readFileSync } from "node:fs";
+import { rustNow } from "../src/wasm/rustNow.ts";
 
 const file = new URL("./fixtures/importsvg-cases.json", import.meta.url);
 const D = [
@@ -33,21 +33,21 @@ const transforms = [
   "translate (1 2)", "translateX(5) translate(1)", "rotate(45", "foo(1) scale(3)", "  matrix( 1 , 0 , 0 , -1 , 0 , 297 )  ",
   "scale(1e1 .5)", "rotate(x)", "translate(1px 2px)", "skewx(45)", "", "translate(1\n2)", "rotate(1e400)", "rotate(scale(2))",
 ];
-// Broken path data where JavaScript adds a command letter to a number ("0" + "L" = "0L") are left out: Rust goes on with
-// "no number" there, and in the drawing such a point is no number either way.
-const textPoint = (subs: ReturnType<typeof parsePathData>) => subs.some(s => s.pts.some(p => typeof p.x !== "number" || typeof p.y !== "number"));
-const keep = paths.filter(([d, tol]) => !textPoint(parsePathData(d, tol)));
-const want = { paths: keep.map(([d, tol]) => parsePathData(d, tol)), transforms: transforms.map(parseTransform) };
 
-test("SVG paths: pinned result for Rust (importsvg-cases.json)", () => {
-  // every number must be finite (JSON would turn NaN into null)
-  const finite = (v: unknown, at: string): void => {
-    if (typeof v === "number") assert.ok(Number.isFinite(v), at);
-    else if (v && typeof v === "object") for (const [k, x] of Object.entries(v)) finite(x, `${at}.${k}`);
-  };
-  assert.equal(paths.length - keep.length, 1, "left out: only M1.2.3.4L5 5");
-  want.paths.forEach((p, i) => finite(p, `path ${keep[i][0]}`));
-  const text = JSON.stringify({ job: { paths: keep, transforms: transforms.filter((_, i) => want.transforms[i].every(Number.isFinite)) }, want: { paths: want.paths, transforms: want.transforms.filter(m => m.every(Number.isFinite)) } }) + "\n";
-  if (process.env.UPDATE_FIXTURES) writeFileSync(file, text);
-  assert.equal(readFileSync(file, "utf8"), text, "fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change");
+const near = (a: unknown, b: unknown, at: string): void => {
+  if (typeof b === "number") { assert.equal(typeof a, "number", at); assert.ok(Math.abs((a as number) - b) <= 1e-9 * Math.max(1, Math.abs(b)), `${at}: ${a} ≠ ${b}`); return; }
+  if (b === null || typeof b !== "object") { assert.equal(a, b, at); return; }
+  assert.equal(typeof a, "object", at);
+  assert.deepEqual(Object.keys(a as object).sort(), Object.keys(b).sort(), at);
+  for (const k of Object.keys(b)) near((a as any)[k], (b as any)[k], `${at}.${k}`);
+};
+
+test("SVG paths: Rust gives the pinned result (importsvg-cases.json)", () => {
+  const pinned = JSON.parse(readFileSync(file, "utf8")) as { job: { paths: [string, number][]; transforms: string[] }; want: unknown };
+  // the pinned cases are the ones listed here (one broken path and the transforms without a finite matrix were left out)
+  const key = (p: [string, number]) => JSON.stringify(p);
+  assert.ok(pinned.job.paths.every(p => paths.some(q => key(q) === key(p))) && pinned.job.paths.length === paths.length - 1);
+  assert.ok(pinned.job.transforms.every(t => transforms.includes(t)) && pinned.job.transforms.length >= 25);
+  const got = rustNow("import_svg", pinned.job);
+  near(got, pinned.want, "svg");
 });
