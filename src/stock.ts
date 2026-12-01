@@ -17,11 +17,8 @@
  *   - ausgewählte Formen automatisch auf eine freie Stelle schieben
  */
 import { MM_TO_PIXEL } from "./shapeTransform";
-import { encode, decode, markUsed, footprintCells, freeSpot, type Footprint } from "./stockCore";
-import { importInApp, readInRust } from "./importers/importRust";
-
-/** größter G-Code, den Rust beim Markieren nachrechnet (größere würden das Fenster beim Verschicken kurz anhalten) */
-const CHECK_MAX_LINES = 500_000;
+import { encode, decode, footprintCells, type Footprint } from "./stockCore";
+import { rustOnly } from "./wasm/rustNow";
 import { getMachineMode, MachineMode } from "./machineMode";
 import { toolForShape, getTools } from "./toolLibrary";
 import { cutForShape, getCuts } from "./plasmaCuts";
@@ -290,12 +287,12 @@ export async function markFromGcode(lines: string[], label: string, width: numbe
   mode: MachineMode = getMachineMode(), bed = bedIdx): Promise<number> {
   const s = getStock(mode, bed);
   const grid = { cols: s.cols, rows: s.rows, cell: s.cell, x: s.x, y: s.y }, undo = encode(s.used);
-  // in der App markiert Rust die Platte (stockgrid.rs, stock_mark_check), sonst das Fenster (stockCore.ts)
-  const ts = () => ({ used: encode(markUsed(s, decode(undo, s.cols * s.rows), lines, width, upToLine, mode)) });
-  const r = lines.length <= CHECK_MAX_LINES
-    ? await readInRust<{ used: string }>("stock_mark_check", { job: { grid, before: undo, text: lines.join("\n"), width,
-      upToLine: Number.isFinite(upToLine) ? upToLine : null, mode } }, ts, { usable: x => typeof x?.used === "string" })
-    : ts();
+  // nur Rust markiert die Platte (stockgrid.rs, stock_mark_check); ohne Antwort bleibt sie, wie sie ist
+  let r: { used: string };
+  try {
+    r = rustOnly<{ used: string }>("stock_mark_check", { job: { grid, before: undo, text: lines.join("\n"), width,
+      upToLine: Number.isFinite(upToLine) ? upToLine : null, mode } }, "stockMark", (x: unknown) => x, (x: any) => typeof x?.used === "string");
+  } catch (e) { console.warn("stock: Rust did not mark the plate –", e); return 0; }
   // die Platte wurde inzwischen neu angelegt oder anders markiert: nichts überschreiben
   if (s.cols !== grid.cols || s.rows !== grid.rows || encode(s.used) !== undo) return 0;
   const before = usedPercent(s);
@@ -385,14 +382,13 @@ export function ownStock(): Stock | null {
  */
 export async function findFreeSpot(selected: any[], others: any[]): Promise<{ dx: number; dy: number } | null> {
   const s = getStock();
-  // in der App sucht Rust die Stelle (stockgrid.rs, free_spot_check), sonst das Fenster. Bilder nur mit Maßen
-  const plain = (sh: any) => (sh.type === "image" ? { id: sh.id, type: sh.type, x: sh.x, y: sh.y, w: sh.w, h: sh.h } : structuredClone(sh));
+  // nur Rust sucht die Stelle (stockgrid.rs, free_spot_check). Bilder nur mit Maßen
+  const plain = (sh: any) => (sh.type === "image" ? { id: sh.id, type: sh.type, x: sh.x, y: sh.y, w: sh.w, h: sh.h } : JSON.parse(JSON.stringify(sh)));
   const withR = (sh: any) => ({ shape: plain(sh), R: 2 * shapeToolRadius(sh) + stockOptions.margin });
-  const ts = () => freeSpot(s, s.used, selected.map(sh => footprint(sh, s)), others.map(o => footprint(o, s)));
-  if (!importInApp()) return ts();
-  return readInRust<{ dx: number; dy: number } | null>("free_spot_check",
-    { job: { grid: { cols: s.cols, rows: s.rows, cell: s.cell, x: s.x, y: s.y }, used: encode(s.used), selected: selected.map(withR), others: others.map(withR) } },
-    ts, { usable: r => r === null || (Number.isFinite(r.dx) && Number.isFinite(r.dy)) });
+  const job = { grid: { cols: s.cols, rows: s.rows, cell: s.cell, x: s.x, y: s.y }, used: encode(s.used), selected: selected.map(withR), others: others.map(withR) };
+  // die Antwort kommt als { r } (null = kein Platz)
+  return rustOnly<{ dx: number; dy: number } | null>("free_spot_check", { job }, "freeSpot", (x: unknown) => x,
+    (x: any) => x === null || (Number.isFinite(x?.dx) && Number.isFinite(x?.dy)));
 }
 
 // ---------------------------------------------------------------------

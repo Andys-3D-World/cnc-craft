@@ -112,6 +112,7 @@
 #[path = "../src-tauri/src/cameramath.rs"] pub mod cameramath;
 #[path = "../src-tauri/src/splitbeam.rs"] pub mod splitbeam;
 #[path = "../src-tauri/src/reimportapply.rs"] pub mod reimportapply;
+#[path = "../src-tauri/src/stockgrid.rs"] pub mod stockgrid;
 #[path = "../src-tauri/src/imgraster.rs"] pub mod imgraster;
 #[path = "../src-tauri/src/pcbiso.rs"] pub mod pcbiso;
 #[path = "../src-tauri/src/rotary3d.rs"] pub mod rotary3d;
@@ -308,6 +309,9 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
         "reimport_apply_check" => reimportapply::apply_plan(&parse(a, "job")?),
         // Materialtest-Raster mit Beschriftung (testcard.rs) wie material_test_check in der App
         "material_test_check" => testcard::material_test(&parse(a, "o")?),
+        // Rohteil-Platte (stockgrid.rs): verbrauchte Fläche aus dem G-Code, freie Stelle für die Auswahl
+        "stock_mark_check" => stockgrid::mark(&parse(a, "job")?),
+        "free_spot_check" => stockgrid::spot(&parse(a, "job")?),
         "test_card" => json!(testcard::build_card(&parse(a, "o")?, &parse(a, "tr")?)),
         // kleine Rechnungen der Generatoren für die Tests (Schubladen, Scharnierloch, Fächer, Regal, Faltschachtel, Dogbones)
         "genhelp_parts" => match a.get("op").and_then(|v| v.as_str()).unwrap_or("") {

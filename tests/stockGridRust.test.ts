@@ -9,7 +9,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { encode, decode, markUsed, footprintCells, freeSpot, type Grid } from "../src/stockCore.ts";
+import { encode, decode, type Grid } from "../src/stockCore.ts";
+import { rustNow } from "../src/wasm/rustNow.ts";
 import { createPolyline, createCircle, MM_TO_PIXEL as PX } from "../src/shapeTransform.ts";
 
 const file = new URL("./fixtures/stockgrid-cases.json.gz", import.meta.url);
@@ -25,8 +26,9 @@ test("material plate: pinned result for Rust (stockgrid-cases.json.gz)", () => {
   const marks: { name: string; job: unknown; want: unknown }[] = [];
   const addM = (name: string, g: Grid, lines: string[], o: { width?: number; upTo?: number; mode?: string; before?: Uint8Array } = {}) => {
     const before = o.before ?? new Uint8Array(g.cols * g.rows);
-    const out = markUsed(g, before, lines, o.width ?? 3, o.upTo ?? Infinity, (o.mode ?? "mill") as never);
-    marks.push({ name, job: JSON.parse(JSON.stringify({ grid: g, before: encode(before), text: lines.join("\n"), width: o.width ?? 3, upToLine: o.upTo ?? null, mode: o.mode ?? "mill" })), want: { used: encode(out) } });
+    // marked only in Rust now (stockgrid.rs); the pinned answers were recorded when TypeScript (markUsed) did it too
+    const job = JSON.parse(JSON.stringify({ grid: g, before: encode(before), text: lines.join("\n"), width: o.width ?? 3, upToLine: o.upTo ?? null, mode: o.mode ?? "mill" }));
+    marks.push({ name, job, want: rustNow("stock_mark_check", { job }) });
   };
   const g = grid(300, 200, 0.5);
   addM("square cut, part falls out", g, ["G21 G90", "M3 S12000", ...rectG(50, 50, 120, 110), "M5"]);
@@ -45,8 +47,9 @@ test("material plate: pinned result for Rust (stockgrid-cases.json.gz)", () => {
   addM("no moves", g, ["G21 G90"]);
   const spots: { name: string; job: unknown; want: unknown }[] = [];
   const addS = (name: string, g: Grid, used: Uint8Array, selected: { shape: any; R: number }[], others: { shape: any; R: number }[]) => {
-    const want = freeSpot(g, used, selected.map(x => footprintCells(x.shape, g, x.R)), others.map(x => footprintCells(x.shape, g, x.R)));
-    spots.push({ name, job: JSON.parse(JSON.stringify({ grid: g, used: encode(used), selected, others })), want: JSON.parse(JSON.stringify(want)) });
+    // searched only in Rust now (stockgrid.rs); pinned when TypeScript (freeSpot) did it too
+    const job = JSON.parse(JSON.stringify({ grid: g, used: encode(used), selected, others }));
+    spots.push({ name, job, want: rustNow("free_spot_check", { job }) });
   };
   const g2 = grid(300, 200, 1);
   const empty = new Uint8Array(g2.cols * g2.rows);
