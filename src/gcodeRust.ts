@@ -7,10 +7,14 @@
  * Sperrzonen, Drehachse, Hinweise), und vor „Zur Maschine“ prüft gcodeLint den fertigen Text.
  *
  * Kann Rust einen Auftrag nicht (Auftrag nicht baubar, Fehler, leere Antwort), sagt askRust den Grund – dann rechnet
- * das Fenster wie bisher. Vorschau im Browser und Tests: immer das Fenster.
+ * das Fenster wie bisher. Vorschau im Browser: dieselben Rust-Dateien als WebAssembly (src-wasm, gleiche Befehle);
+ * tests/gcodeWasm.test.ts zeigt, dass sie dieselben Programme geben wie die App.
  */
+import { rustNowBin, rustNowIfKnown, rustNowReady } from "./wasm/rustNow.ts";
+
 const IN_TAURI = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
-export const gcodeInApp = () => IN_TAURI;
+/** Rust macht den G-Code: in der App über die Brücke, sonst als WebAssembly (wenn geladen) */
+export const gcodeInApp = () => IN_TAURI || rustNowReady();
 
 /** Hinweis aus Rust: Übersetzungs-Schlüssel und Werte */
 export interface RustWarn { key: string; p: [string, string][] }
@@ -23,9 +27,18 @@ export type Asked<T> = { ok: true; r: T; ms: number } | { ok: false; no: string 
  */
 export async function askRust<T>(cmd: string, job: Record<string, unknown> | { no: string }, args: (job: Record<string, unknown>) => Record<string, unknown> | Uint8Array,
   good: (r: T) => boolean = () => true): Promise<Asked<T>> {
-  if (!IN_TAURI) return { ok: false, no: "not in the app" };
   if ("no" in job) return { ok: false, no: String(job.no) };
   const t0 = performance.now();
+  if (!IN_TAURI) {
+    // Browser: dieselben Befehle als WebAssembly (Rohdaten: Antwort im Kopf); ein unbekannter Befehl = das Fenster rechnet
+    let r: T | null = null;
+    try {
+      const a = args(job);
+      r = a instanceof Uint8Array ? (rustNowBin(cmd, a)?.head ?? null) : rustNowIfKnown<T>(cmd, a);
+    } catch (e) { return { ok: false, no: `${cmd}: ${String(e)}` }; }
+    if (r === null || r === undefined || !good(r)) return { ok: false, no: `${cmd}: no answer from WebAssembly` };
+    return { ok: true, r, ms: performance.now() - t0 };
+  }
   try {
     const { invoke } = await import("@tauri-apps/api/core");
     const r = await invoke<T>(cmd, args(job));

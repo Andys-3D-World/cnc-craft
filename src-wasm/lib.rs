@@ -101,6 +101,12 @@
 #[path = "../src-tauri/src/barcode.rs"] pub mod barcode;
 #[path = "../src-tauri/src/seamsplit.rs"] pub mod seamsplit;
 #[path = "../src-tauri/src/splitpieces.rs"] pub mod splitpieces;
+#[path = "../src-tauri/src/milllead.rs"] pub mod milllead;
+#[path = "../src-tauri/src/pocket.rs"] pub mod pocket;
+#[path = "../src-tauri/src/vcarve.rs"] pub mod vcarve;
+#[path = "../src-tauri/src/millgcode.rs"] pub mod millgcode;
+#[path = "../src-tauri/src/lasergcode.rs"] pub mod lasergcode;
+#[path = "../src-tauri/src/plasmagcode.rs"] pub mod plasmagcode;
 
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -117,6 +123,13 @@ fn want_of(a: &Value) -> Option<&Value> {
 
 fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
     Ok(match cmd {
+        // G-Code der Formen wie in der App (millgcode_make / plasma_generate / lathe_generate in lib.rs) – Fräse, Plasma, Drehbank
+        "millgcode_make" => {
+            let full = millgcode::generate_full(&parse(a, "job")?)?;
+            json!({ "gcode": full.gcode, "warnings": full.warnings, "threads": full.threads, "sectionTools": full.section_tools })
+        }
+        "plasma_generate" => json!(plasmagcode::generate(&parse(a, "job")?)?),
+        "lathe_generate" => json!(lathe::generate(&parse(a, "job")?)?),
         "snap_parts" => snapgeom::parts(a)?,
         "snap_check" => snapgeom::run(&parse(a, "job")?),
         "inputs_check" => inputs::run(&parse(a, "job")?),
@@ -637,6 +650,14 @@ fn rotary_wrap(data: &[u8]) -> Result<Vec<u8>, String> {
 fn dispatch_bin(cmd: &str, data: &[u8]) -> Result<Vec<u8>, String> {
     match cmd {
         "rotary_wrap" => rotary_wrap(data),
+        // Laser-G-Code wie laser_generate in der App: dieselben Rohdaten (4 Bytes Länge, Auftrag, Bildpunkte). Antwort: Kopf = Output
+        "laser_generate" => {
+            let (job, px) = lasergcode::split_body(data)?;
+            let head = serde_json::to_vec(&lasergcode::generate(&job, px)?).map_err(|e| e.to_string())?;
+            let mut out = (head.len() as u32).to_le_bytes().to_vec();
+            out.extend(head);
+            Ok(out)
+        }
         // G-Code für die Simulation lesen: 4 Bytes Länge, Einstellungen (JSON), dann der Text. Antwort: Kopf "{}" + gcodesim::encode
         // 3D-Fräsergebnis: 4 Bytes Länge, Auftrag (JSON wie carvesim_run), dann der G-Code. Antwort: Kopf "{}" + carvesim::encode
         "carve_now" => {
