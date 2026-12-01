@@ -153,6 +153,147 @@ fn set(v: Option<&Value>) -> Option<SkinSettings> {
     v.and_then(|x| serde_json::from_value(x.clone()).ok())
 }
 
+// ---------------- Hinweise im fertigen Programm ----------------
+// Der G-Code trägt je Form „Zwiebelhaut {h} mm, Material {t} mm“ und je letztem Gang eine Überschrift (Texte aller
+// eingebauten Sprachen, schon in einfachem ASCII). Daraus liest die Simulation die Materialdicke und das Einrichteblatt
+// die Häute. Die Muster verhalten sich wie die früheren regulären Ausdrücke: {t}/{h} = Zahl \d+(\.\d+)? (längste zuerst),
+// andere {…} im Hinweis = beliebiger Text (kürzester zuerst), in der Überschrift = Zahl; gesucht wird ab jeder Stelle.
+
+#[derive(Clone, Copy, PartialEq)]
+enum Grab {
+    None,
+    T,
+    H,
+}
+enum Tok {
+    Lit(Vec<char>),
+    Num(Grab),
+    Any,
+}
+
+/// Text mit {name}-Platzhaltern in Teile zerlegen; `note` = {t}/{h} werden gemerkt, andere sind beliebiger Text
+fn tokens(template: &str, note: bool) -> Vec<Tok> {
+    let c: Vec<char> = template.to_lowercase().chars().collect();
+    let mut out = Vec::new();
+    let mut lit = Vec::new();
+    let mut i = 0;
+    while i < c.len() {
+        if c[i] == '{' {
+            let mut j = i + 1;
+            while j < c.len() && (c[j].is_ascii_alphanumeric() || c[j] == '_') {
+                j += 1;
+            }
+            if j > i + 1 && j < c.len() && c[j] == '}' {
+                let name: String = c[i + 1..j].iter().collect();
+                if !lit.is_empty() {
+                    out.push(Tok::Lit(std::mem::take(&mut lit)));
+                }
+                out.push(match (note, name.as_str()) {
+                    (true, "t") => Tok::Num(Grab::T),
+                    (true, "h") => Tok::Num(Grab::H),
+                    (true, _) => Tok::Any,
+                    (false, _) => Tok::Num(Grab::None),
+                });
+                i = j + 1;
+                continue;
+            }
+        }
+        lit.push(c[i]);
+        i += 1;
+    }
+    if !lit.is_empty() {
+        out.push(Tok::Lit(lit));
+    }
+    out
+}
+
+fn digits(s: &[char], from: usize) -> usize {
+    s[from.min(s.len())..].iter().take_while(|c| c.is_ascii_digit()).count()
+}
+/// Passt der Rest ab `pos`? Reihenfolge wie bei regulären Ausdrücken; die gemerkten Zahlen stehen in caps
+fn matches(s: &[char], pos: usize, toks: &[Tok], caps: &mut [(usize, usize); 2]) -> bool {
+    let Some((t, rest)) = toks.split_first() else { return true };
+    match t {
+        Tok::Lit(w) => s.len() >= pos + w.len() && s[pos..pos + w.len()] == w[..] && matches(s, pos + w.len(), rest, caps),
+        Tok::Any => (pos..=s.len()).take_while(|&e| e == pos || !matches!(s[e - 1], '\n' | '\r' | '\u{2028}' | '\u{2029}')).any(|e| matches(s, e, rest, caps)),
+        Tok::Num(g) => {
+            let k = digits(s, pos);
+            for n in (1..=k).rev() {
+                let end = pos + n;
+                let mut ends = Vec::new();
+                if s.get(end) == Some(&'.') {
+                    let f = digits(s, end + 1);
+                    ends.extend((1..=f).rev().map(|q| end + 1 + q));
+                }
+                ends.push(end);
+                for e in ends {
+                    let keep = *caps;
+                    match g {
+                        Grab::T => caps[0] = (pos, e),
+                        Grab::H => caps[1] = (pos, e),
+                        Grab::None => {}
+                    }
+                    if matches(s, e, rest, caps) {
+                        return true;
+                    }
+                    *caps = keep;
+                }
+            }
+            false
+        }
+    }
+}
+/// Erster Treffer ab irgendeiner Stelle: Some((t, h)) als Text (leer, wenn das Muster sie nicht hat)
+fn find(s: &[char], toks: &[Tok]) -> Option<(String, String)> {
+    (0..=s.len()).find_map(|start| {
+        let mut caps = [(0, 0); 2];
+        matches(s, start, toks, &mut caps).then(|| (s[caps[0].0..caps[0].1].iter().collect(), s[caps[1].0..caps[1].1].iter().collect()))
+    })
+}
+/// parseFloat für \d+(\.\d+)? (leer = NaN)
+fn num_text(t: &str) -> f64 {
+    t.parse::<f64>().unwrap_or(f64::NAN)
+}
+
+/// Was ein Programm über seine Zwiebelhäute sagt (nur Kommentarzeilen, die mit „(“ beginnen). null = keine Haut
+pub fn skin_from_gcode(lines: &[Value], note_texts: &[String], cut_texts: &[String]) -> Value {
+    let mut seen = std::collections::HashSet::new();
+    let notes: Vec<Vec<Tok>> = note_texts.iter().filter(|s| seen.insert((*s).clone())).filter(|s| s.contains("{t}") && s.contains("{h}")).map(|s| tokens(s, true)).collect();
+    let mut seen = std::collections::HashSet::new();
+    let cuts: Vec<Vec<Tok>> = cut_texts.iter().filter(|s| seen.insert((*s).clone())).map(|s| tokens(s, false)).collect();
+    if notes.is_empty() {
+        return Value::Null;
+    }
+    let (mut stock, mut h_min, mut h_max, mut shapes, mut cut) = (0.0f64, f64::INFINITY, 0.0f64, 0u64, 0u64);
+    for raw in lines.iter().filter_map(|l| l.as_str()) {
+        if !raw.starts_with('(') {
+            continue;
+        }
+        let txt: Vec<char> = raw.to_lowercase().chars().collect();
+        let mut hit = false;
+        for n in &notes {
+            let Some((t, h)) = find(&txt, n) else { continue };
+            let (t, h) = (num_text(&t), num_text(&h));
+            if !(t > 0.0) || !(h > 0.0) {
+                continue;
+            }
+            shapes += 1;
+            stock = stock.max(t);
+            h_min = h_min.min(h);
+            h_max = h_max.max(h);
+            hit = true;
+            break;
+        }
+        if !hit && cuts.iter().any(|c| find(&txt, c).is_some()) {
+            cut += 1;
+        }
+    }
+    if shapes == 0 {
+        return Value::Null;
+    }
+    json!({ "stock": stock, "hMin": h_min, "hMax": h_max, "shapes": shapes, "cut": cut })
+}
+
 /// Ein Aufruf [Name, Argumente …]; unbekannt oder unbrauchbar = null
 pub fn call(c: &[Value]) -> Value {
     let a = |i: usize| c.get(i);
@@ -172,6 +313,13 @@ pub fn call(c: &[Value]) -> Value {
             (Some(s), Some(n)) => json!(skin_feed(&s, n)),
             _ => Value::Null,
         },
+        Some("gcode") => {
+            let texts = |i: usize| -> Vec<String> { a(i).and_then(|l| l.as_array()).map(|l| l.iter().filter_map(|x| x.as_str().map(String::from)).collect()).unwrap_or_default() };
+            match a(1).and_then(|l| l.as_array()) {
+                Some(lines) => skin_from_gcode(lines, &texts(2), &texts(3)),
+                None => Value::Null,
+            }
+        }
         Some("passes") => match (num(a(1)), num(a(2)), num(a(3))) {
             (Some(t), Some(st), from) => json!(depth_passes_from(t, st, from.unwrap_or(0.0))),
             _ => Value::Null,
@@ -186,6 +334,17 @@ mod tests {
     use crate::ornament::exact_diff;
     use flate2::read::GzDecoder;
     use std::io::Read;
+
+    #[test]
+    fn same_skin_notes_as_pinned() {
+        let f = std::fs::File::open(concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/fixtures/skinnotes-cases.json.gz")).unwrap();
+        let mut s = String::new();
+        GzDecoder::new(f).read_to_string(&mut s).unwrap();
+        let cases: Vec<(Vec<Value>, Value)> = serde_json::from_str(&s).unwrap();
+        assert!(cases.len() > 150, "too few cases: {}", cases.len());
+        let bad: Vec<String> = cases.iter().filter_map(|(c, want)| exact_diff(&call(c), want, "").map(|d| format!("{}: {d}", serde_json::to_string(c).unwrap().chars().take(200).collect::<String>()))).collect();
+        assert!(bad.is_empty(), "{} of {} differ:\n{}", bad.len(), cases.len(), bad.iter().take(8).cloned().collect::<Vec<_>>().join("\n"));
+    }
 
     #[test]
     fn same_skin_as_pinned() {

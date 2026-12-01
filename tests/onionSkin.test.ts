@@ -5,10 +5,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  skinPlan, skinNotePatterns, skinFromGcode,
+  skinPlan,
   SKIN_DEFAULT, SKIN_MIN, SKIN_MAX, SKIN_FEED_MIN, type SkinSettings,
 } from "../src/onionSkin.ts";
-import { depthPasses, skinFeed, skinFits, skinRole, skinSettings } from "./camParts.ts"; // only in Rust (onionskin.rs)
+import { depthPasses, skinFeed, skinFits, skinFromGcode, skinNotePatterns, skinRole, skinSettings } from "./camParts.ts"; // only in Rust (onionskin.rs)
 import { depthIssues, type Removal } from "../src/twoSided.ts";
 import { lintGcode } from "../src/gcodeLint.ts";
 

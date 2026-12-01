@@ -303,3 +303,6 @@ export const slotOutline = (pts: [number, number][], d: number): PXY[] | null =>
 /** Datei-Koordinaten → Bett, wie es die Formen bekommen (eine Isolationslinie aus einem Punkt) */
 export const placer = (box: { x0: number; y0: number; x1: number; y1: number }, at: PXY, mirror: boolean) => (p: PXY): PXY =>
   pcb1(["build", { box, holes: [], slots: [], loops: [] }, { at, mirror, iso: { lines: [{ pts: [p], closed: false, pass: 0 }], toolId: "", depth: 0 }, drill: null, outline: null }]).descs[0].pts[0];
+/** Haut-Hinweise im fertigen Programm (onionskin.rs „gcode“; früher skinNotePatterns/skinFromGcode in src/onionSkin.ts) */
+export const skinNotePatterns = (notes: string[], cuts: string[]) => ({ notes, cuts });
+export const skinFromGcode = (lines: string[], p: { notes: string[]; cuts: string[] }) => skin1(["gcode", lines, p.notes, p.cuts]);

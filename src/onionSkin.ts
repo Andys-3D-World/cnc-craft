@@ -101,24 +101,6 @@ export function skinPlan(depth: number, stepZ: number, s: SkinSettings, stockUnd
 // for a program that was saved and loaded again
 // ---------------------------------------------------------------------
 
-export interface SkinNotePatterns { note: RegExp[]; cut: RegExp[] }
-
-const NUM = "\\d+(?:\\.\\d+)?";
-const literal = (s: string) => s.toLowerCase().replace(/[.*+?^$()|[\]\\]/g, "\\$&");
-
-/**
- * Patterns from the texts of the two notes (every built-in language, already turned to plain ASCII like the
- * G-code comments): `note` = "onion skin {h} mm …, material {t} mm" at a shape, `cut` = the heading of a last pass.
- */
-export function skinNotePatterns(noteTexts: string[], cutTexts: string[]): SkinNotePatterns {
-  const uniq = (a: string[]) => [...new Set(a)];
-  return {
-    note: uniq(noteTexts).filter(s => s.includes("{t}") && s.includes("{h}")).map(s => new RegExp(
-      literal(s).replace(/\{t\}/g, `(?<t>${NUM})`).replace(/\{h\}/g, `(?<h>${NUM})`).replace(/\{\w+\}/g, ".*?"))),
-    cut: uniq(cutTexts).map(s => new RegExp(literal(s).replace(/\{\w+\}/g, NUM))),
-  };
-}
-
 /** What a program says about its onion skins */
 export interface SkinInfo {
   stock: number;     // thickest material named (mm) – the simulation shows the skin against it
@@ -126,30 +108,4 @@ export interface SkinInfo {
   hMax: number;
   shapes: number;    // cuts that leave a skin
   cut: number;       // of those: cut through at the end of the program
-}
-
-/** Read the notes. null = the program has no onion skin. Only comment lines are looked at (fast on long programs) */
-export function skinFromGcode(lines: ArrayLike<string>, pats: SkinNotePatterns): SkinInfo | null {
-  const info: SkinInfo = { stock: 0, hMin: Infinity, hMax: 0, shapes: 0, cut: 0 };
-  if (!pats.note.length) return null;
-  for (let i = 0; i < lines.length; i++) {
-    const raw = lines[i];
-    if (!raw || raw.charCodeAt(0) !== 40) continue;   // "("
-    const txt = raw.toLowerCase();
-    let hit = false;
-    for (const r of pats.note) {
-      const m = txt.match(r);
-      if (!m?.groups) continue;
-      const t = parseFloat(m.groups.t), h = parseFloat(m.groups.h);
-      if (!(t > 0) || !(h > 0)) continue;
-      info.shapes++;
-      info.stock = Math.max(info.stock, t);
-      info.hMin = Math.min(info.hMin, h);
-      info.hMax = Math.max(info.hMax, h);
-      hit = true;
-      break;
-    }
-    if (!hit && pats.cut.some(r => r.test(txt))) info.cut++;
-  }
-  return info.shapes ? info : null;
 }
