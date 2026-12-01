@@ -6807,6 +6807,7 @@
   "tcard.create": "Testkaart maken",
   "tcard.readButton": "Laatste kaart aflezen",
   "tcard.invalid": "Controleer de waarden.",
+  "tcard.noRust": "Rust (WebAssembly) heeft niet geantwoord – de testkaart kan niet worden gemaakt.",
   "tcard.info": "{w} × {h} mm · {n} gebieden · {f} velden · rasters op {s} %",
   "tcard.done": "[Testkaart] Gemaakt met {p} gebieden ({n} lijnen). Na de run: rechtsklik op de kaart → Testkaart aflezen.",
   "tcard.layer.text": "Testkaart tekst",

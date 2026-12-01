@@ -6807,6 +6807,7 @@
   "tcard.create": "Testkarte erstellen",
   "tcard.readButton": "Letzte Karte ablesen",
   "tcard.invalid": "Bitte die Werte prüfen.",
+  "tcard.noRust": "Rust (WebAssembly) hat nicht geantwortet – die Testkarte kann nicht gebaut werden.",
   "tcard.info": "{w} × {h} mm · {n} Bereiche · {f} Felder · Raster bei {s} %",
   "tcard.done": "[Testkarte] Erstellt mit {p} Bereichen ({n} Linien). Nach dem Lasern: Rechtsklick auf die Karte → Testkarte ablesen.",
   "tcard.layer.text": "Testkarte Text",

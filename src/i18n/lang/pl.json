@@ -6807,6 +6807,7 @@
   "tcard.create": "Utwórz kartę testową",
   "tcard.readButton": "Odczytaj ostatnią kartę",
   "tcard.invalid": "Sprawdź wartości.",
+  "tcard.noRust": "Rust (WebAssembly) nie odpowiedział – nie można utworzyć karty testowej.",
   "tcard.info": "{w} × {h} mm · {n} obszarów · {f} pól · siatki przy {s} %",
   "tcard.done": "[Karta testowa] Utworzona z {p} obszarami ({n} linii). Po uruchomieniu: kliknij kartę prawym przyciskiem → Odczytaj kartę testową.",
   "tcard.layer.text": "Karta testowa tekst",

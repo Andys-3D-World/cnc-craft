@@ -6807,6 +6807,7 @@
   "tcard.create": "Crea scheda di test",
   "tcard.readButton": "Leggi l'ultima scheda",
   "tcard.invalid": "Controlla i valori.",
+  "tcard.noRust": "Rust (WebAssembly) non ha risposto: impossibile creare la scheda di prova.",
   "tcard.info": "{w} × {h} mm · {n} aree · {f} campi · griglie al {s} %",
   "tcard.done": "[Scheda di test] Creata con {p} aree ({n} linee). Dopo la passata: clic destro sulla scheda → Leggi scheda di test.",
   "tcard.layer.text": "Scheda di test testo",

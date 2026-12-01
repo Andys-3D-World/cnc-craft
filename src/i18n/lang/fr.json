@@ -6807,6 +6807,7 @@
   "tcard.create": "Créer la carte de test",
   "tcard.readButton": "Lire la dernière carte",
   "tcard.invalid": "Veuillez vérifier les valeurs.",
+  "tcard.noRust": "Rust (WebAssembly) n’a pas répondu – la carte de test ne peut pas être créée.",
   "tcard.info": "{w} × {h} mm · {n} zones · {f} champs · grilles à {s} %",
   "tcard.done": "[Carte de test] Créée avec {p} zones ({n} lignes). Après le passage : clic droit sur la carte → Lire la carte de test.",
   "tcard.layer.text": "Carte de test texte",

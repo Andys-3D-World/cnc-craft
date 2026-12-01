@@ -6807,6 +6807,7 @@
   "tcard.create": "Create test card",
   "tcard.readButton": "Read last card",
   "tcard.invalid": "Please check the values.",
+  "tcard.noRust": "Rust (WebAssembly) did not answer – the test card cannot be built.",
   "tcard.info": "{w} × {h} mm · {n} areas · {f} fields · grids at {s} %",
   "tcard.done": "[Test card] Created with {p} areas ({n} lines). After the run: right-click the card → Read test card.",
   "tcard.layer.text": "Test card text",

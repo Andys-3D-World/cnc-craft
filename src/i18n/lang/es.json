@@ -6807,6 +6807,7 @@
   "tcard.create": "Crear tarjeta de prueba",
   "tcard.readButton": "Leer la última tarjeta",
   "tcard.invalid": "Revisa los valores.",
+  "tcard.noRust": "Rust (WebAssembly) no ha respondido: no se puede crear la tarjeta de prueba.",
   "tcard.info": "{w} × {h} mm · {n} zonas · {f} campos · rejillas al {s} %",
   "tcard.done": "[Tarjeta de prueba] Creada con {p} zonas ({n} líneas). Tras la pasada: clic derecho en la tarjeta → Leer tarjeta de prueba.",
   "tcard.layer.text": "Tarjeta de prueba texto",

@@ -297,6 +297,8 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
         "camera_check" => cameramath::run(&parse(a, "job")?),
         // Teilen für Laser/Plasma (splitbeam.rs) wie split_beam_check in der App
         "split_beam_check" => splitbeam::run(&parse(a, "job")?),
+        // Laser-Testkarte (testcard.rs) wie test_card in der App: Einstellungen und übersetzte Texte
+        "test_card" => json!(testcard::build_card(&parse(a, "o")?, &parse(a, "tr")?)),
         // kleine Rechnungen der Generatoren für die Tests (Schubladen, Scharnierloch, Fächer, Regal, Faltschachtel, Dogbones)
         "genhelp_parts" => match a.get("op").and_then(|v| v.as_str()).unwrap_or("") {
             "cabinetDrawer" => {

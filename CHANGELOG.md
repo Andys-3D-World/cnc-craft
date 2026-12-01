@@ -4,6 +4,7 @@
 
 **Improved**
 - **SVG files read only by the Rust core.** Path data and transforms of an imported SVG now come only from Rust (also in the browser preview); the window copy (`svgPath.ts`) and the background comparison are gone. A path with broken numbers is skipped with a message (all 7 languages) instead of drawing points that are not numbers. The pinned cases give the same result as before. Not tried with many real-world SVG files yet.
+- **Laser test card built only by the Rust core.** The preview in the test card window and the card that is inserted now both come from Rust (`testcard.rs`, also in the browser preview); until now the preview and the browser used the window's own copy. If Rust does not answer, a message says so and nothing is inserted (all 7 languages). Not tried at a laser.
 
 ## 0.5.0 Beta
 
