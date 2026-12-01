@@ -39,11 +39,10 @@ import { bedSizeMm } from "../editor/editorState";
 import { openResumeDialog } from "../ui/resumeDialog";
 import type { WrapSimOpts } from "./rotarySim";
 import { wrapFromRust } from "./rotarySimRust";
-import { checkImport, importInApp } from "../importers/importRust";
+import { importInApp } from "../importers/importRust";
 import { rotary } from "../rotary";
 import { refRadius } from "../rotaryStock";
 import { LiveCarve, toolSections, type WarnKind, type CarveKind, type LiveCarveOptions } from "./simCarve";
-import { liveCarveBody, liveCarveSummary } from "./simCarveRust";
 import { carveInRust } from "./simCarveRemote";
 import { activeLayer, laserSettings } from "../laserLayers";
 import { activeCut } from "../plasmaCuts";
@@ -1025,13 +1024,8 @@ function rebuildCarve(sync = true) {
       sMax: laserSettings.sMax, kerf: activeCut?.kerf || 1.5
     };
     c = LiveCarve.create(prog, o);
-    // App: Rust rechnet den Materialabtrag (simcarve.rs), das Fenster zeichnet nur noch. Geht das nicht, rechnet es selbst
-    // und lässt Rust nach einem Lauf am Stück zum Vergleich nachrechnen
-    const live = c, p0 = prog;
-    if (live && importInApp()) {
-      live.onDone = () => { const body = liveCarveBody(p0, o, [p0.n, 0]); if (body) checkImport("live_carve_check", body, liveCarveSummary(live, o)); };
-      carveInRust(live, p0, o);
-    }
+    // Rust rechnet den Materialabtrag (simcarve.rs; App: eigener Faden, Browser: WebAssembly), das Fenster zeichnet nur
+    if (c) carveInRust(c, prog, o);
     const inp = $<HTMLInputElement>("sim-thick");
     inp.placeholder = String(auto);
     if (!thickOverride) inp.value = "";

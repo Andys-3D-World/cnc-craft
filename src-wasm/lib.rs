@@ -56,6 +56,7 @@
 #[path = "../src-tauri/src/deco.rs"] pub mod deco;
 #[path = "../src-tauri/src/reimport.rs"] pub mod reimport;
 #[path = "../src-tauri/src/carvesim.rs"] pub mod carvesim;
+#[path = "../src-tauri/src/simcarve.rs"] pub mod simcarve;
 #[path = "../src-tauri/src/stencilbridge.rs"] pub mod stencilbridge;
 #[path = "../src-tauri/src/shadowbox.rs"] pub mod shadowbox;
 #[path = "../src-tauri/src/wordtiles.rs"] pub mod wordtiles;
@@ -294,6 +295,10 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
         }
         "arcfit_parts" => arcfit::parts(a)?,
         "milllead_parts" => milllead::parts(a)?,
+        "live_carve_close" => {
+            simcarve::session_close(parse::<f64>(a, "id")? as u32);
+            json!(true)
+        }
         // Kamera ausrichten (cameramath.rs) wie camera_check in der App: Abbildung beim Speichern, G-Code der Kreuze
         "camera_check" => cameramath::run(&parse(a, "job")?),
         // Teilen für Laser/Plasma (splitbeam.rs) wie split_beam_check in der App
@@ -597,6 +602,8 @@ fn dispatch_raw(cmd: &str, data: &[u8]) -> Result<Value, String> {
     match cmd {
         "polyclip" => polyclip::run_body(data),
         "stl_open" => stl_open(data),
+        // Materialabtrag der Simulation (simcarve.rs) wie live_carve_open in der App: das Programm als Rohdaten
+        "live_carve_open" => simcarve::session_open(data),
         // PDF sofort im Fenster lesen (Rohdaten hin, { ok: … } zurück)
         // Bild nachzeichnen sofort im Fenster: Auftrag wie traceBody() (Kopf + Graustufen), Antwort { otsu, paths }
         "trace_now" => {
@@ -776,6 +783,12 @@ fn rotary_wrap(data: &[u8]) -> Result<Vec<u8>, String> {
 fn dispatch_bin(cmd: &str, data: &[u8]) -> Result<Vec<u8>, String> {
     match cmd {
         "rotary_wrap" => rotary_wrap(data),
+        // einen Schritt der Simulation rechnen (Auftrag als JSON { id, i, u, ms }); Antwort wie live_carve_step in der App
+        "live_carve_step" => {
+            let a: Value = serde_json::from_slice(data).map_err(|e| e.to_string())?;
+            let f = |k: &str| a.get(k).and_then(|v| v.as_f64()).unwrap_or(f64::NAN);
+            simcarve::session_step(f("id") as u32, f("i"), f("u"), f("ms"))
+        }
         // STL lesen und Ecken verschweißen (stlslice.rs): "stl_read" = die Datei, "stl_weld" = Dreiecke als f32 (3MF, OBJ, STEP).
         // Antwort: Kopf { format, triangles, vertices, min, max } (oder { error }), dann x, y, z als f64, die Dreiecke als
         // f32 (nur bei stl_read) und die Eckennummern als u32

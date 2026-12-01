@@ -15,6 +15,40 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::f64::consts::PI;
 
+/// Uhr für die Rechenzeit je Schritt: in der App die des Rechners; im WebAssembly gibt es keine – dort die des Browsers
+/// (performance.now, beim Laden in rustNow.ts als `env.cnc_now_ms` mitgegeben)
+#[cfg(not(target_arch = "wasm32"))]
+mod clock {
+    pub type Instant = std::time::Instant;
+    pub fn now() -> Instant {
+        std::time::Instant::now()
+    }
+}
+#[cfg(target_arch = "wasm32")]
+mod clock {
+    use std::time::Duration;
+    #[derive(Clone, Copy, PartialEq, PartialOrd, Debug)]
+    pub struct Instant(f64);
+    #[link(wasm_import_module = "env")]
+    extern "C" {
+        fn cnc_now_ms() -> f64;
+    }
+    pub fn now() -> Instant {
+        Instant(unsafe { cnc_now_ms() })
+    }
+    impl Instant {
+        pub fn elapsed(&self) -> Duration {
+            Duration::from_secs_f64((now().0 - self.0).max(0.0) / 1000.0)
+        }
+    }
+    impl std::ops::Add<Duration> for Instant {
+        type Output = Instant;
+        fn add(self, d: Duration) -> Instant {
+            Instant(self.0 + d.as_secs_f64() * 1000.0)
+        }
+    }
+}
+
 const MAX_CELLS: f64 = 3_000_000.0;
 const MAX_SIDE: f64 = 4096.0;
 const TOUCH: f64 = 0.05;
@@ -982,7 +1016,7 @@ impl Live {
     }
 
     /// vorwärts bis zum Ziel, aber höchstens bis `until`; true = Ziel erreicht
-    fn run_until(&mut self, target: (usize, f64), until: std::time::Instant) -> bool {
+    fn run_until(&mut self, target: (usize, f64), until: clock::Instant) -> bool {
         let n = self.p.n;
         while before(self.at, target) {
             let m = self.at.0;
@@ -994,7 +1028,7 @@ impl Live {
             let len = hypot3(g.x1[m] as f64 - g.x0[m] as f64, g.y1[m] as f64 - g.y0[m] as f64, g.z1[m] as f64 - g.z0[m] as f64);
             let piece = if len > 1e-9 { (300.0 * mx(self.cell, 0.05)) / len } else { 1.0 };
             let ue = mn(ub, self.at.1 + piece);
-            let t0 = std::time::Instant::now();
+            let t0 = clock::now();
             self.carve_span(m, self.at.1, ue);
             self.since_snap += t0.elapsed();
             self.at = if ue >= 1.0 - 1e-9 { (m + 1, 0.0) } else { (m, ue) };
@@ -1002,7 +1036,7 @@ impl Live {
             if self.at.1 == 0.0 && self.since_snap >= self.snap_every {
                 self.snapshot();
             }
-            if std::time::Instant::now() >= until {
+            if clock::now() >= until {
                 break;
             }
         }
@@ -1046,7 +1080,7 @@ pub fn session_step(id: u32, i: f64, u: f64, ms: f64) -> Result<Vec<u8>, String>
     if before(target, live.at) {
         live.back_to(target);
     }
-    let until = std::time::Instant::now() + std::time::Duration::from_secs_f64(mx(1.0, mn(200.0, ms)) / 1000.0);
+    let until = clock::now() + std::time::Duration::from_secs_f64(mx(1.0, mn(200.0, ms)) / 1000.0);
     let done = live.run_until(target, until);
     let warnings = if live.warnings.len() != s.sent_warnings {
         s.sent_warnings = live.warnings.len();
@@ -1178,7 +1212,7 @@ mod tests {
             whole.run_to(n, 0.0);
             let mut live = Live::create(p, &head.o).unwrap();
             live.snap_every = std::time::Duration::ZERO; // nach jeder Bewegung ein Zwischenstand
-            let far = std::time::Instant::now() + std::time::Duration::from_secs(600);
+            let far = clock::now() + std::time::Duration::from_secs(600);
             let mut used = 0;
             let mut k = n / 4;
             while k < n {
