@@ -715,6 +715,7 @@
   "edit.nothingToUndo": "[Bewerken] Niets om ongedaan te maken.",
   "edit.copied": "[Bewerken] {n} element(en) gekopieerd.",
   "edit.deleted": "[Bewerken] {n} element(en) verwijderd.",
+  "edit.noRust": "[Bewerken] Rust (WebAssembly) heeft niet geantwoord – de selectie is niet gewijzigd.",
   "edit.groupNeedTwo": "[Bewerken] Selecteer minstens 2 elementen om te groeperen.",
   "edit.grouped": "[Bewerken] {n} elementen gegroepeerd.",
   "edit.ungrouped": "[Bewerken] Groep opgeheven ({n} elementen).",

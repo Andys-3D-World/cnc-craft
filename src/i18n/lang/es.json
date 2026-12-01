@@ -715,6 +715,7 @@
   "edit.nothingToUndo": "[Edición] No hay nada que deshacer.",
   "edit.copied": "[Edición] {n} elemento(s) copiado(s).",
   "edit.deleted": "[Edición] {n} elemento(s) eliminado(s).",
+  "edit.noRust": "[Editar] Rust (WebAssembly) no ha respondido: la selección no se ha cambiado.",
   "edit.groupNeedTwo": "[Edición] Selecciona al menos 2 elementos para agrupar.",
   "edit.grouped": "[Edición] {n} elementos agrupados.",
   "edit.ungrouped": "[Edición] Grupo deshecho ({n} elementos).",

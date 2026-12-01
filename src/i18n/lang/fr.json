@@ -715,6 +715,7 @@
   "edit.nothingToUndo": "[Édition] Rien à annuler.",
   "edit.copied": "[Édition] {n} élément(s) copié(s).",
   "edit.deleted": "[Édition] {n} élément(s) supprimé(s).",
+  "edit.noRust": "[Édition] Rust (WebAssembly) n’a pas répondu – la sélection n’a pas été modifiée.",
   "edit.groupNeedTwo": "[Édition] Sélectionnez au moins 2 éléments pour grouper.",
   "edit.grouped": "[Édition] {n} éléments groupés.",
   "edit.ungrouped": "[Édition] Groupe dissocié ({n} éléments).",

@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { axisRange } from "../src/softLimits.ts";
 import { checkLimits, scanJobExtents } from "./camParts.ts"; // only in Rust (softlimits.rs)
+import { rustNow } from "../src/wasm/rustNow.ts";
 
 const start = { wpos: [0, 0, 0], wco: [0, 0, 0], activeWcs: "G54" };
 const env = (o: any = {}) => ({ travel: [300, 200, 80], homeDirMask: 0, pulloff: 1, homed: true, mpos: [-150, -100, -10], wpos: [0, 0, 0], ...o });
@@ -154,9 +155,10 @@ test("G53 außerhalb wird erkannt; ungenutzte Achsen und Drehachse bleiben auße
   assert.deepEqual(r.over.map(o => [o.axis, o.kind, o.by]), [["Z", "+", 5]]);
 });
 
-test("Geschwindigkeit: eine Million Zeilen unter 3 s", () => {
+test("Geschwindigkeit: eine Million Zeilen unter 3 s (als Text an Rust, wie beim Start)", () => {
   const lines = Array.from({ length: 1_000_000 }, (_, i) => `G1 X${(i % 100).toFixed(3)} Y${(i % 77).toFixed(3)} Z-1.000 F1200`);
   const t0 = Date.now();
-  scanJobExtents(lines, start);
-  assert.ok(Date.now() - t0 < 3000);
+  const r = rustNow<{ ext: { used: boolean[] } }>("soft_limits", { text: lines.join("\n"), start, env: { travel: [300, 300, 100], homeDirMask: 0, pulloff: 1, homed: true, mpos: [0, 0, 0], wpos: [0, 0, 0], skip: [] } });
+  assert.ok(r && r.ext.used[0]);
+  assert.ok(Date.now() - t0 < 3000, `${Date.now() - t0} ms`);
 });

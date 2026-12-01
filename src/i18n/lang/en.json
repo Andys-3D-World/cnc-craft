@@ -715,6 +715,7 @@
   "edit.nothingToUndo": "[Edit] Nothing to undo.",
   "edit.copied": "[Edit] {n} item(s) copied.",
   "edit.deleted": "[Edit] {n} item(s) deleted.",
+  "edit.noRust": "[Edit] Rust (WebAssembly) did not answer – the selection was not changed.",
   "edit.groupNeedTwo": "[Edit] Select at least 2 items to group.",
   "edit.grouped": "[Edit] {n} items grouped.",
   "edit.ungrouped": "[Edit] Group dissolved ({n} items).",

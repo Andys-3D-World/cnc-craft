@@ -715,6 +715,7 @@
   "edit.nothingToUndo": "[Edycja] Nie ma czego cofnąć.",
   "edit.copied": "[Edycja] Skopiowano elementów: {n}.",
   "edit.deleted": "[Edycja] Usunięto elementów: {n}.",
+  "edit.noRust": "[Edycja] Rust (WebAssembly) nie odpowiedział – zaznaczenie nie zostało zmienione.",
   "edit.groupNeedTwo": "[Edycja] Aby grupować, zaznacz co najmniej 2 elementy.",
   "edit.grouped": "[Edycja] Zgrupowano elementów: {n}.",
   "edit.ungrouped": "[Edycja] Rozgrupowano ({n} elementów).",

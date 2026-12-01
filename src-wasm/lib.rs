@@ -314,6 +314,8 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
         "free_spot_check" => stockgrid::spot(&parse(a, "job")?),
         // Werkzeugmagazin (magazine.rs) wie magazine_check in der App: die Fahrschritte für Holen/Ablegen/Anfahren
         // Werkzeugmagazin beim Start (magazine.rs) wie magazine_start in der App: Werkzeugnummern im Programm, ihre Plätze
+        // Formen ändern (shapes.rs) wie shape_check in der App: Spiegeln, Drehen …
+        "shape_check" => shapes::run(a.get("job").unwrap_or(&Value::Null))?,
         "magazine_start" => {
             let m: magazine::Magazine = parse(a, "m")?;
             let text: String = parse(a, "text")?;

@@ -37,7 +37,9 @@ import { toImageUV, splitImage } from "../raster/imageShape";
 import { selectedShapes, selectionBounds } from "./selection";
 import { setTool, onToolKey, live, updateCursor, pick } from "./tools";
 import { offsetOpenPath, sideOf } from "./offsetOpen";
-import { importInApp, readInRust } from "../importers/importRust";
+import { readInRust } from "../importers/importRust";
+import { rustNow } from "../wasm/rustNow";
+import { Holder } from "./linkRust";
 import { forRust, opFromSummary, opSumUsable, type OpSum, tilesFromSummary, tileSumUsable, type TileSum, patternFromPlan, patternPlanUsable, type PatternPlanSum, applyFillet, filletUsable, type FilletRow } from "./shapeOpsRust";
 import { joinOpenSummary, path as rustPath, pts as rustPts } from "./pathOpsRust";
 import { checkedPartGroups } from "./editMathRust";
@@ -47,7 +49,7 @@ import { options, saveOptions } from "./editorState";
 import { openBodyDialog } from "../ui/bodyDialog";
 import { initCmdLine, toggleCmdLine, openCmdLine } from "./cmdLine";
 import {
-  MM_TO_PIXEL, Bounds, groupBounds, translateShape, scaleShape, rotateShape, cloneShape, newId,
+  MM_TO_PIXEL, Bounds, groupBounds, translateShape, cloneShape, newId,
   shapeToPaths, isClosedShape, createPolyline, pathArea, pointInPath, convertToPolyline, updatePolylineBounds, type Pt
 } from "../shapeTransform";
 import { openExportMenu, initCanvasMenu } from "../ui/contextMenu";
@@ -226,10 +228,10 @@ export const commands: Record<string, () => void> = {
     done();
   },
 
-  mirrorH: () => transformSelection((s, c) => scaleShape(s, c.x, c.y, -1, 1), c => ({ kind: "scale", ox: c.x, oy: c.y, sx: -1, sy: 1 })),
-  mirrorV: () => transformSelection((s, c) => scaleShape(s, c.x, c.y, 1, -1), c => ({ kind: "scale", ox: c.x, oy: c.y, sx: 1, sy: -1 })),
-  rotateLeft: () => transformSelection((s, c) => rotateShape(s, c.x, c.y, Math.PI / 2), c => ({ kind: "rotate", cx: c.x, cy: c.y, angle: Math.PI / 2 })),
-  rotateRight: () => transformSelection((s, c) => rotateShape(s, c.x, c.y, -Math.PI / 2), c => ({ kind: "rotate", cx: c.x, cy: c.y, angle: -Math.PI / 2 })),
+  mirrorH: () => transformSelection(c => ({ kind: "scale", ox: c.x, oy: c.y, sx: -1, sy: 1 })),
+  mirrorV: () => transformSelection(c => ({ kind: "scale", ox: c.x, oy: c.y, sx: 1, sy: -1 })),
+  rotateLeft: () => transformSelection(c => ({ kind: "rotate", cx: c.x, cy: c.y, angle: Math.PI / 2 })),
+  rotateRight: () => transformSelection(c => ({ kind: "rotate", cx: c.x, cy: c.y, angle: -Math.PI / 2 })),
 
   alignLeft: () => align("left"),
   alignCenterH: () => align("centerH"),
@@ -396,32 +398,18 @@ function insertCopies(source: any[], offsetPx: number, linked = false) {
   done();
 }
 
-/** nur einfache Daten (Zahlen, Texte, Listen, einfache Objekte) – dann kann Rusts Antwort die Form ganz ersetzen */
-function plainData(v: unknown): boolean {
-  if (v === null || typeof v !== "object") return typeof v !== "function" && typeof v !== "bigint" && typeof v !== "symbol" && (typeof v !== "number" || Number.isFinite(v));
-  const proto = Object.getPrototypeOf(v);
-  if (Array.isArray(v)) return v.every(plainData);
-  return (proto === Object.prototype || proto === null) && Object.values(v).every(plainData);
-}
-
-async function transformSelection(fn: (s: any, center: { x: number; y: number }) => void, op?: (c: { x: number; y: number }) => Record<string, unknown>) {
+async function transformSelection(op: (c: { x: number; y: number }) => Record<string, unknown>) {
   const b = selectionBounds();
   if (!b) return;
   const c = { x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2 };
   const sel = selectedShapes();
-  // in der App ändert Rust die Formen (shapes.rs, shape_check) und seine Antwort ersetzt sie – nur bei einfachen Daten und
-  // nicht bei sehr großen Auswahlen (Bilder, viele Punkte); sonst ändert das Fenster sie selbst
-  const before = op && importInApp() && sel.every(plainData) ? JSON.stringify(sel) : "";
-  if (op && before && before.length <= 5_000_000) {
-    const done0 = await readInRust<any[] | null>("shape_check", { job: { kind: "transform", op: op(c), shapes: JSON.parse(before) } }, () => null,
-      { usable: r => Array.isArray(r) && r.length === sel.length && r.every((n, i) => n && n.id === sel[i].id && plainData(n)) });
-    if (done0) {
-      sel.forEach((s, i) => { for (const k of Object.keys(s)) if (!(k in done0[i])) delete s[k]; Object.assign(s, done0[i]); });
-      done();
-      return;
-    }
-  }
-  sel.forEach(s => fn(s, c));
+  // nur Rust ändert die Formen (shapes.rs, shape_check als WebAssembly); lange Texte (Bilddaten) gehen als Platzhalter mit.
+  // Ohne brauchbare Antwort bleibt alles, wie es ist
+  const h = new Holder();
+  const r = rustNow<any[]>("shape_check", { job: { kind: "transform", op: op(c), shapes: h.pack(sel) } });
+  const got = Array.isArray(r) && r.length === sel.length && r.every((n, i) => n && n.id === sel[i].id) ? h.unpack(r) : null;
+  if (!got) { log(t("edit.noRust")); return; }
+  sel.forEach((s, i) => { for (const k of Object.keys(s)) if (!(k in got[i])) delete s[k]; Object.assign(s, got[i]); });
   done();
 }
 
