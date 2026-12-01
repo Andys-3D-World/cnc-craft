@@ -1760,6 +1760,7 @@
   "pcb.tabs": "z 4 mostkami",
   "pcb.insert": "Wstaw",
   "pcb.nothing": "Nic użytecznego: przypisz na liście miedź, kontur lub otwory.",
+  "pcb.noRust": "Płytka drukowana: obliczenie (Rust) nie odpowiedziało – nic nie wstawiono. Uruchom aplikację ponownie.",
   "pcb.info": "Płytka {w} × {h} mm, {n} otworów.",
   "pcb.infoIso": "{n} ścieżek wokół {nets} oddzielnych obszarów miedzi.",
   "pcb.busy": "Obliczanie …",

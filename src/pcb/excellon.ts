@@ -5,6 +5,7 @@
  * Zahlenformat; steht es nicht in der Datei, gilt das übliche (mm 3.3, Zoll 2.4) und guessed ist true.
  */
 import { readNow } from "../importers/importRust.ts";
+import { pcbNow } from "./pcbRust.ts";
 export interface Hole { x: number; y: number; d: number }
 export interface Slot { pts: [number, number][]; d: number }
 export interface DrillFile { holes: Hole[]; slots: Slot[]; plated: "" | "plated" | "nonplated"; guessed: boolean; warnings: string[] }
@@ -17,9 +18,7 @@ export const surelyExcellon = (t: string) => { const h = t.slice(0, 4000); retur
 /** Excellon lesen – nur in Rust (src-tauri/src/pcbparse.rs, sofort als WebAssembly) */
 export const parseExcellon = (text: string): DrillFile => readNow("pcb_parse_now", { kind: "drill", text });
 
-/** Löcher nach Durchmesser zusammenfassen (auf 0,01 mm) */
+/** Löcher nach Durchmesser zusammenfassen (auf 0,01 mm) – nur Rust (pcbjob.rs); ohne Antwort: keine Liste */
 export function bySize(holes: Hole[]): { d: number; holes: Hole[] }[] {
-  const m = new Map<number, Hole[]>();
-  for (const h of holes) { const k = Math.round(h.d * 100) / 100; const l = m.get(k); if (l) l.push(h); else m.set(k, [h]); }
-  return [...m.entries()].sort((a, b) => a[0] - b[0]).map(([d, hs]) => ({ d, holes: hs }));
+  return pcbNow<{ d: number; holes: Hole[] }[]>(["bySize", holes]) ?? [];
 }

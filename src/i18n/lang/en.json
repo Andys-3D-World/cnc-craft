@@ -1760,6 +1760,7 @@
   "pcb.tabs": "with 4 holding tabs",
   "pcb.insert": "Insert",
   "pcb.nothing": "Nothing usable: please assign copper, outline or holes in the list.",
+  "pcb.noRust": "Circuit board: the calculation (Rust) did not answer – nothing was inserted. Please restart the app.",
   "pcb.info": "Board {w} × {h} mm, {n} holes.",
   "pcb.infoIso": "{n} paths around {nets} separate copper areas.",
   "pcb.busy": "Calculating …",

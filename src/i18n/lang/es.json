@@ -1760,6 +1760,7 @@
   "pcb.tabs": "con 4 puentes",
   "pcb.insert": "Insertar",
   "pcb.nothing": "Nada utilizable: asigna cobre, contorno o agujeros en la lista.",
+  "pcb.noRust": "Placa de circuito: el cálculo (Rust) no respondió; no se insertó nada. Reinicia la aplicación.",
   "pcb.info": "Placa {w} × {h} mm, {n} agujeros.",
   "pcb.infoIso": "{n} trayectorias alrededor de {nets} zonas de cobre separadas.",
   "pcb.busy": "Calculando …",

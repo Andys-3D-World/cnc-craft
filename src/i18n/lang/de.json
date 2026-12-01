@@ -1760,6 +1760,7 @@
   "pcb.tabs": "mit 4 Haltestegen",
   "pcb.insert": "Einfügen",
   "pcb.nothing": "Nichts Brauchbares: bitte in der Liste Kupfer, Kontur oder Löcher zuordnen.",
+  "pcb.noRust": "Platine: die Rechnung (Rust) hat nicht geantwortet – es wurde nichts eingefügt. Bitte die App neu starten.",
   "pcb.info": "Platine {w} × {h} mm, {n} Löcher.",
   "pcb.infoIso": "{n} Bahnen um {nets} getrennte Kupferflächen.",
   "pcb.busy": "Rechnet …",

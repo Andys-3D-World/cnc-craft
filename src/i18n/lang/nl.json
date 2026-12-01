@@ -1760,6 +1760,7 @@
   "pcb.tabs": "met 4 houdbruggen",
   "pcb.insert": "Invoegen",
   "pcb.nothing": "Niets bruikbaars: wijs in de lijst koper, contour of gaten toe.",
+  "pcb.noRust": "Printplaat: de berekening (Rust) gaf geen antwoord – er is niets ingevoegd. Start de app opnieuw.",
   "pcb.info": "Print {w} × {h} mm, {n} gaten.",
   "pcb.infoIso": "{n} banen rond {nets} gescheiden kopervlakken.",
   "pcb.busy": "Berekenen …",

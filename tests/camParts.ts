@@ -296,3 +296,10 @@ export const skinFits = (shape: any): boolean => skin1(["fits", shape ?? null]);
 export const skinRole = (shape: any): "skin" | "plain" | "ignored" => skin1(["role", shape ?? null]);
 export const skinFeed = (s: { h: number; cut: boolean; feed: number }, normalFeed: number): number => skin1(["feed", s, normalFeed]);
 export const depthPasses = (target: number, stepZ: number, from = 0): number[] => skin1(["passes", target, stepZ, from]);
+/** Platine → Formen (pcbjob.rs, pcb_job_check; früher outlineLoops, placer, slotOutline in src/pcb/pcbJob.ts) */
+const pcb1 = (c: unknown[]) => call<unknown[]>("pcb_job_check", { calls: [JSON.parse(JSON.stringify(c))] })[0] as any;
+export const outlineLoops = (lines: [number, number][][], tol = 0.05): { loops: PXY[][]; open: number } => pcb1(["loops", lines, tol]);
+export const slotOutline = (pts: [number, number][], d: number): PXY[] | null => pcb1(["slotOutline", pts, d]);
+/** Datei-Koordinaten → Bett, wie es die Formen bekommen (eine Isolationslinie aus einem Punkt) */
+export const placer = (box: { x0: number; y0: number; x1: number; y1: number }, at: PXY, mirror: boolean) => (p: PXY): PXY =>
+  pcb1(["build", { box, holes: [], slots: [], loops: [] }, { at, mirror, iso: { lines: [{ pts: [p], closed: false, pass: 0 }], toolId: "", depth: 0 }, drill: null, outline: null }]).descs[0].pts[0];

@@ -12,7 +12,7 @@ import { updateDimensionInputs } from "../uiInputs";
 import { inflateLimited } from "../importers/inflateLimit";
 import { readZipDirectory, readZipEntry } from "../importers/meshImport";
 import { decodeText } from "../importers/common";
-import { boardOf, buildDescs, holeMode, holesOff, PcbFile, pickHoleTool, placer, readPcbFile, Role, Board } from "../pcb/pcbJob";
+import { boardOf, buildDescs, holeMode, holesOff, PcbFile, pickHoleTool, readPcbFile, Role, Board } from "../pcb/pcbJob";
 import { bySize } from "../pcb/excellon";
 import { gerberBox } from "../pcb/gerber";
 import { cutWidth, isolate, IsoJob, IsoResult } from "../pcb/field";
@@ -169,7 +169,9 @@ function show(first: PcbFile[], log: (s: string) => void, redraw: () => void) {
     $<HTMLElement>("pcb-width").textContent = it ? t("pcb.width", { w: w.toFixed(3) }) : t("pcb.noIsoTool");
     if (!o.isoOn || !it || !objs.length || !board || !(w > 0.01)) { busy = false; refresh(); return; }
     // Kupfer kann über die Platine hinausragen – das Raster deckt beides ab
-    const cb = gerberBox(objs)!, b = board.box;
+    const cb = gerberBox(objs), b = board.box;
+    // ohne dunkles Kupfer (oder ohne Antwort von Rust) gibt es nichts zu isolieren
+    if (!cb) { busy = false; refresh(); return; }
     const box = { x0: Math.min(b.x0, cb.x0), y0: Math.min(b.y0, cb.y0), x1: Math.max(b.x1, cb.x1), y1: Math.max(b.y1, cb.y1) };
     if ((box.x1 - box.x0) > 1200 || (box.y1 - box.y0) > 1200) { isoErr = t("pcb.tooBig"); busy = false; refresh(); return; }
     const job: IsoJob = { objs, box, width: w, passes: o.passes, overlap: o.overlap / 100 };
@@ -316,14 +318,16 @@ function show(first: PcbFile[], log: (s: string) => void, redraw: () => void) {
     const need = new Set(o.drillOn ? [...sizes().keys()] : []);
     for (const d of need) if (holeTool.get(d) === "new") made.set(d, addTool({ name: t("pcb.drillName", { d: d.toFixed(2) }), type: "drill", diameter: d, shankDia: 3.175, fluteLen: Math.max(8, d * 8), length: 38, flutes: 2, angle: 130, stepZ: Math.max(0.2, Math.min(1, d)), feedrate: 120, plungeFeed: 120, rpm: 20000 }));
     const holeFor = (d: number) => { const k = key(d); return made.get(k) ?? tool(holeTool.get(k) || ""); };
-    const mirror = o.side === "bottom", place = placer(board.box, { x: o.x, y: o.y }, mirror);
+    const mirror = o.side === "bottom";
     const it = tool(o.isoTool), ot = tool(o.outTool);
-    const { descs, skipped } = buildDescs(board, {
-      place, mirror,
+    const built = buildDescs(board, {
+      at: { x: o.x, y: o.y }, mirror,
       iso: o.isoOn && iso && it ? { lines: iso.lines, toolId: it.id, depth: o.isoDepth } : null,
       drill: o.drillOn ? { tool: holeFor, depth: o.thick + o.drillMore } : null,
       outline: o.outOn && ot ? { tool: ot, depth: o.thick + o.outMore, tabs: o.tabs } : null,
     });
+    if (!built) { log(t("pcb.noRust")); return; }
+    const { descs, skipped } = built;
     if (!descs.length) { log(t("pcb.nothing")); return; }
     const group: Record<string, string> = { iso: "pcb-" + newId(), hole: "pcb-" + newId(), slot: "", outline: "" };
     group.slot = group.hole; group.outline = "pcb-" + newId();

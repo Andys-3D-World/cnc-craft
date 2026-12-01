@@ -1760,6 +1760,7 @@
   "pcb.tabs": "avec 4 attaches",
   "pcb.insert": "Insérer",
   "pcb.nothing": "Rien d’utilisable : veuillez attribuer cuivre, contour ou trous dans la liste.",
+  "pcb.noRust": "Circuit imprimé : le calcul (Rust) n'a pas répondu – rien n'a été inséré. Veuillez redémarrer l'application.",
   "pcb.info": "Circuit {w} × {h} mm, {n} trous.",
   "pcb.infoIso": "{n} trajets autour de {nets} zones de cuivre séparées.",
   "pcb.busy": "Calcul en cours …",

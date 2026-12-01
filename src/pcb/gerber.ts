@@ -8,6 +8,7 @@
  * Was nicht verstanden wird, kommt als Hinweis zurück – nie still weglassen.
  */
 import { readNow } from "../importers/importRust.ts";
+import { pcbNow } from "./pcbRust.ts";
 
 export type Pt2 = [number, number];
 export type FlashPart = { on: boolean; c: [number, number, number] } | { on: boolean; p: Pt2[] };
@@ -32,14 +33,7 @@ export const parseGerber = (text: string): GerberFile => readNow("pcb_parse_now"
 
 
 export interface Box { x0: number; y0: number; x1: number; y1: number }
+/** Umriss aller dunklen Teile – nur Rust (pcbjob.rs). null = nichts (oder keine Antwort) */
 export function gerberBox(objs: GObj[]): Box | null {
-  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-  const add = (x: number, y: number, r = 0) => { x0 = Math.min(x0, x - r); y0 = Math.min(y0, y - r); x1 = Math.max(x1, x + r); y1 = Math.max(y1, y + r); };
-  for (const o of objs) {
-    if (!o.dark) continue;
-    if (o.k === "stroke") { add(o.a[0], o.a[1], o.r); add(o.b[0], o.b[1], o.r); }
-    else if (o.k === "poly") for (const p of o.p) add(p[0], p[1]);
-    else for (const s of o.parts) if (s.on) { if ("c" in s) add(s.c[0], s.c[1], s.c[2]); else for (const p of s.p) add(p[0], p[1]); }
-  }
-  return x1 >= x0 ? { x0, y0, x1, y1 } : null;
+  return pcbNow<Box>(["gerberBox", objs]);
 }

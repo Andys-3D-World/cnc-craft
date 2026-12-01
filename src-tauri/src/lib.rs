@@ -106,6 +106,7 @@ mod cameraoffset;
 mod jogrules;
 mod rules;
 mod onionskin;
+mod pcbjob;
 mod nest;
 mod splitbeam;
 mod elfimg;
@@ -2182,6 +2183,12 @@ fn skin_check(calls: Vec<Vec<serde_json::Value>>) -> Vec<serde_json::Value> {
     calls.iter().map(|c| onionskin::call(c)).collect()
 }
 
+/// PLATINE → FORMEN (pcbjob.rs): Rollen, Kontur, Platine, Löcher, Formen. Schickt nichts
+#[tauri::command(async)]
+fn pcb_job_check(calls: Vec<Vec<serde_json::Value>>) -> Vec<serde_json::Value> {
+    calls.iter().map(|c| pcbjob::call(c)).collect()
+}
+
 /// VERSCHACHTELN (nest.rs): die Platzsuche auf den Rastern, die das Fenster gezeichnet hat (nestRust.ts). Nur Vergleich;
 /// benutzt wird, was das Fenster gefunden hat.
 #[tauri::command(async)]
@@ -2641,6 +2648,7 @@ pub fn run() {
             single_line_check,
             places_check,
             skin_check,
+            pcb_job_check,
             fusion_tools_check,
             hal_info_check,
             cut_data_check,

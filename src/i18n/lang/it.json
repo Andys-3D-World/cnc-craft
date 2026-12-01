@@ -1760,6 +1760,7 @@
   "pcb.tabs": "con 4 ponticelli",
   "pcb.insert": "Inserisci",
   "pcb.nothing": "Niente di utilizzabile: assegna nella lista rame, contorno o fori.",
+  "pcb.noRust": "Circuito stampato: il calcolo (Rust) non ha risposto – non è stato inserito nulla. Riavvia l'app.",
   "pcb.info": "Scheda {w} × {h} mm, {n} fori.",
   "pcb.infoIso": "{n} percorsi attorno a {nets} aree di rame separate.",
   "pcb.busy": "Calcolo in corso …",

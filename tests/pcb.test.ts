@@ -6,7 +6,8 @@ import { bySize, looksLikeExcellon, parseExcellon } from "../src/pcb/excellon.ts
 import { cutWidth, isolate } from "../src/pcb/field.ts";
 import { polygonArea } from "../src/polyOffset.ts";
 
-import { boardOf, buildDescs, guessRole, holeMode, holesOff, outlineLoops, pickHoleTool, placer, readPcbFile, slotOutline } from "../src/pcb/pcbJob.ts";
+import { boardOf, buildDescs, guessRole, holeMode, holesOff, pickHoleTool, readPcbFile } from "../src/pcb/pcbJob.ts";
+import { outlineLoops, placer, slotOutline } from "./camParts.ts"; // only in Rust (pcbjob.rs)
 import { surelyExcellon } from "../src/pcb/excellon.ts";
 
 const near = (a: number, b: number, tol = 1e-6) => assert.ok(Math.abs(a - b) <= tol, `${a} ≠ ${b}`);
@@ -202,14 +203,14 @@ test("board, placing, mirroring, hole tools and shapes", async () => {
   assert.equal(pickHoleTool(0.8, tools)!.id, "d8"); assert.equal(pickHoleTool(3.2, tools)!.id, "e2"); assert.equal(pickHoleTool(1, tools)!.id, "e1"); assert.equal(pickHoleTool(0.55, tools), null);
   assert.equal(holeMode(3.2, tools[3]), "no"); assert.equal(holeMode(0.9, tools[0]), "no"); assert.equal(holeMode(0.83, tools[0]), "drill"); assert.equal(holeMode(3.2, tools[2]), "mill"); assert.equal(holeMode(1.9, tools[2]), "no");
   const { descs, skipped } = buildDescs(b, {
-    place: bot, mirror: true, iso: { lines: [{ pts: [{ x: 110, y: 60 }, { x: 111, y: 60 }, { x: 111, y: 61 }], closed: true, pass: 0 }], toolId: "v", depth: 0.1 },
+    at: { x: 10, y: 5 }, mirror: true, iso: { lines: [{ pts: [{ x: 110, y: 60 }, { x: 111, y: 60 }, { x: 111, y: 61 }], closed: true, pass: 0 }], toolId: "v", depth: 0.1 },
     drill: { tool: d => pickHoleTool(d, tools), depth: 1.9 }, outline: { tool: tools[2], depth: 1.8, tabs: true },
-  });
+  })!;
   assert.equal(skipped, 1);
   assert.deepEqual(descs.map(d => [d.kind, d.mode, d.depth, d.toolId, d.tabs]), [["iso", "on-line", -0.1, "v", false], ["hole", "drill", -1.9, "d8", false], ["hole", "inside", -1.9, "e2", false], ["slot", "on-line", -1.9, "e1", false], ["outline", "outside", -1.8, "e2", true]]);
   // gespiegelt: Umlaufsinn bleibt wie bei der Vorderseite
   assert.ok(polygonArea(descs[0].pts) > 0);
-  assert.equal(buildDescs({ ...b, holes: [{ x: 1, y: 1, d: 0.55 }], slots: [], loops: [] }, { place: top, mirror: false, iso: null, drill: { tool: () => null, depth: 2 }, outline: null }).skipped, 1);
+  assert.equal(buildDescs({ ...b, holes: [{ x: 1, y: 1, d: 0.55 }], slots: [], loops: [] }, { at: { x: 10, y: 5 }, mirror: false, iso: null, drill: { tool: () => null, depth: 2 }, outline: null })!.skipped, 1);
   const ring = slotOutline([[0, 0], [5, 0]], 2)!;
   near(Math.abs(polygonArea(ring)), 10 + Math.PI, 0.02);
   // ohne Kontur: Platine aus Kupfer und Löchern
