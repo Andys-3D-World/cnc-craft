@@ -41,3 +41,10 @@ export const pocketWallPaths = (outer: Pt[], islands: Pt[][], r: number, dir = "
 /** Platzhalter für Mess-Punkte und das Einsetzen (place_drift_points in millgcode.rs; die Laufzeit schätzt Rust aus dem G-Code) */
 export const DRIFT_SLOT = "(#drift-slot#)";
 export const placeDriftPoints = (gcode: string, everyMin: number, marker: string): string => call("mill_parts", { op: "drift", gcode, everyMin, marker });
+
+/** V-carve und Inlay-Bahnen (vcarve_paths in vcarve.rs; früher src/vcarve.ts) */
+export interface VOptions { angle: number; tipDia: number; toolDia: number; maxDepth: number; start: number; step: number; outside: boolean; outsideLimit?: number }
+export interface VPath { pts: Pt[]; closed: boolean; z: number }
+export const vcarvePaths = (loops: Pt[][], o: VOptions): { paths: VPath[]; flat: boolean } => call("vcarve_parts", { loops: loops.map(l => l.map(xy)), o });
+/** Konturen spiegeln (an der senkrechten Achse durch x0) */
+export const mirrorX = <T extends { x: number }>(pts: T[], x0: number): T[] => pts.map(p => ({ ...p, x: 2 * x0 - p.x })).reverse();

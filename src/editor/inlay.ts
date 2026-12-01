@@ -4,12 +4,14 @@
  *  - Original  → V-Carve-Tasche mit flachem Boden in Tiefe P
  *  - Kopie     → gespiegelt rechts daneben, „Stecker“: außen herum V-gecarvt, Start-Tiefe S = P − Leimspalt,
  *                Wände bis S + P. Umgedreht in die Tasche leimen, Rest des Stecker-Bretts abschneiden/abhobeln.
- * Rechnung der Bahnen: vcarve.ts, G-Code: cam.ts (Arten "vcarve" und "vplug").
+ * Bahnen und G-Code: nur Rust (vcarve.rs, millgcode.rs – Arten "vcarve" und "vplug").
  */
 import { t } from "../i18n/i18n";
 import { isClosedShape, cloneShape, groupBounds, newId, MM_TO_PIXEL, updatePolylineBounds } from "../shapeTransform";
-import { mirrorX } from "../vcarve";
 import { ruleSure } from "../ruleCheckRust";
+
+/** Konturen spiegeln (an der senkrechten Achse durch x0) – für den Inlay-Stecker */
+const mirrorX = <T extends { x: number }>(pts: T[], x0: number): T[] => pts.map(p => ({ ...p, x: 2 * x0 - p.x })).reverse();
 
 const KEY = "cnc_craft_inlay";
 

@@ -1,7 +1,6 @@
-import "./rustGen.ts"; // loads the WebAssembly (the contour offset is calculated only in Rust)
-// V-carve and inlay paths: TypeScript (src/vcarve.ts) and Rust (src-tauri/src/vcarve.rs) must give the same paths.
-// Both sides read the same cases (fixtures/vcarve-cases.json). This test pins what the TypeScript gives
-// (fixtures/vcarve-expected.json); `cargo test` compares the Rust result with it.
+// V-carve and inlay paths are calculated only in Rust (src-tauri/src/vcarve.rs; here as WebAssembly through
+// tests/camParts.ts). This test and `cargo test` read the same cases (fixtures/vcarve-cases.json) and compare with the
+// pinned paths (fixtures/vcarve-expected.json, recorded from the former src/vcarve.ts).
 // sin, cos and tan can differ in the last digit between JavaScript engines and processors – so numbers are compared
 // with a tolerance of 1e-9 mm; number of paths, of points and closed/open must be exactly the same.
 // After a wanted change:  UPDATE_FIXTURES=1 npm test   then   cd src-tauri && cargo test vcarve
@@ -9,7 +8,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { deflateSync, inflateSync } from "node:zlib";
-import { vcarvePaths, mirrorX, type VOptions, type VPath } from "../src/vcarve.ts";
+import { vcarvePaths, mirrorX, type VOptions, type VPath } from "./camParts.ts";
 
 const dir = new URL("./fixtures/", import.meta.url);
 const read = (name: string) => readFileSync(new URL(name, dir), "utf8");
@@ -28,7 +27,7 @@ const dump = (r: { paths: VPath[]; flat: boolean }): Dump => ({
 });
 const unpack = (data: string) => { const b = inflateSync(Buffer.from(data, "base64")); return new Float64Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)); };
 
-test("TypeScript V-carve gives the pinned result for every shared case", () => {
+test("V-carve (Rust as WebAssembly) gives the pinned result for every shared case", () => {
   const now = new Map(cases.map(c => [c.name, run(c)]));
   assert.equal(now.size, cases.length, "case names must be unique");
   if (process.env.UPDATE_FIXTURES) writeFileSync(new URL("vcarve-expected.json", dir), JSON.stringify(Object.fromEntries([...now].map(([k, v]) => [k, dump(v)]))).replace(/},"/g, "},\n\"") + "\n");

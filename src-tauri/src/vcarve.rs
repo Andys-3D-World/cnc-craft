@@ -351,6 +351,23 @@ pub fn mirror_x(pts: &[P], x0: f64) -> Vec<P> {
     pts.iter().rev().map(|p| [2.0 * x0 - p[0], p[1]]).collect()
 }
 
+/// Für die Tests im Fenster (WebAssembly vcarve_parts): { loops: [[{x, y}]], o: { angle, tipDia, toolDia, maxDepth, start,
+/// step, outside, outsideLimit? } } → { paths: [{ pts, closed, z }], flat }
+#[allow(dead_code)]
+pub fn parts(a: &serde_json::Value) -> Result<serde_json::Value, String> {
+    use serde_json::{json, Value};
+    let pt = |v: &Value| -> P { [v.get("x").and_then(|x| x.as_f64()).unwrap_or(f64::NAN), v.get("y").and_then(|x| x.as_f64()).unwrap_or(f64::NAN)] };
+    let loops: Vec<Vec<P>> = a["loops"].as_array().map(|l| l.iter().map(|q| q.as_array().map(|r| r.iter().map(pt).collect()).unwrap_or_default()).collect()).unwrap_or_default();
+    let o = &a["o"];
+    let f = |k: &str| o.get(k).and_then(|v| v.as_f64()).unwrap_or(f64::NAN);
+    let opts = VOptions {
+        angle: f("angle"), tip_dia: f("tipDia"), tool_dia: f("toolDia"), max_depth: f("maxDepth"), start: f("start"), step: f("step"),
+        outside: o.get("outside").and_then(|v| v.as_bool()).unwrap_or(false), outside_limit: o.get("outsideLimit").and_then(|v| v.as_f64()),
+    };
+    let (paths, flat) = vcarve_paths(&loops, &opts);
+    Ok(json!({ "paths": paths.iter().map(|p| json!({ "pts": p.pts.iter().map(|q| json!({ "x": q[0], "y": q[1] })).collect::<Vec<_>>(), "closed": p.closed, "z": p.z })).collect::<Vec<_>>(), "flat": flat }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

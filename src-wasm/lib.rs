@@ -136,6 +136,7 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
         "laser_parts" => lasergcode::parts(a)?,
         "pocket_parts" => pocket::parts(a)?,
         "polyoffset_parts" => polyoffset::parts(a)?,
+        "vcarve_parts" => vcarve::parts(a)?,
         // Isolationsbahnen der Platine wie pcb_isolate in der App (minGap: unendlich = null)
         "pcb_isolate" => json!(pcbiso::isolate(&parse(a, "job")?)),
         "mill_parts" => millgcode::parts(a)?,
