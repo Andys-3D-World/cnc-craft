@@ -363,13 +363,14 @@ fn rpm_for(vc: f64, d: f64, max: f64) -> f64 {
     mx(1.0, js_round(mn(max, vc * 1000.0 / (std::f64::consts::PI * mx(0.5, d)))))
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Serialize)]
 struct Move {
     rapid: bool,
     z: f64,
     r: f64,
     feed: f64,
 }
+#[derive(Serialize)]
 struct Run {
     op: usize,
     tool: usize,
@@ -419,6 +420,8 @@ struct OpState<'a> {
     need: Arr,
     stale: bool,
     run: Run,
+    /// Laufzeit aller Bearbeitungen (Sekunden): Eilgang 1500 mm/min, sonst Vorschub × Drehzahl
+    secs: &'a std::cell::Cell<f64>,
 }
 
 impl OpState<'_> {
@@ -458,10 +461,15 @@ impl OpState<'_> {
         if job.tail_on && mn(r, self.cr) < job.tail_d / 2.0 + 0.2 && mx(z, self.cz) + or(sh.flat, sh.nose) > job.tail_z {
             issues.bad("tail", self.oi, None, true);
         }
+        self.add_time(rapid, z, r, f);
         self.run.moves.push(Move { rapid, z: z + self.dz, r, feed: if rapid { 0.0 } else { f } });
         self.run.rpms.push(self.rpm);
         self.cz = z;
         self.cr = r;
+    }
+    fn add_time(&self, rapid: bool, z: f64, r: f64, f: f64) {
+        let len = hypot2(z - self.cz, r - self.cr);
+        self.secs.set(self.secs.get() + if rapid { len / 1500.0 * 60.0 } else { len / mx(0.1, f * self.rpm) * 60.0 });
     }
     /// höchste Stelle, über der das Werkzeug zwischen zwei Stellen frei ist
     fn top(&mut self, s: &[f64], a: f64, b: f64) -> f64 {
@@ -497,7 +505,33 @@ impl OpState<'_> {
     }
 }
 
+/// Der ganze Plan (für die Ansicht im Drehbank-Fenster, latheJob.ts): Bahnen, Meldungen, Raster, Kontur (wie weit das
+/// Teil je Rasterstelle reicht), Rohteil vorher und nachher, Laufzeit, Teillänge
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Plan {
+    runs: Vec<Run>,
+    issues: Vec<Issue>,
+    grid: GridOut,
+    profile: Arr,
+    stock: Arr,
+    left: Arr,
+    seconds: f64,
+    part_len: f64,
+}
+#[derive(Serialize)]
+struct GridOut {
+    z0: f64,
+    h: f64,
+    n: usize,
+}
+
 fn plan(job: &Settings, tools: &[Tool], profile: &[Vec<Pt>]) -> (Vec<Run>, Issues) {
+    let p = plan_full(job, tools, profile);
+    (p.runs, Issues(p.issues))
+}
+
+fn plan_full(job: &Settings, tools: &[Tool], profile: &[Vec<Pt>]) -> Plan {
     let mut issues = Issues(Vec::new());
     let big_r = job.stock_d / 2.0;
     let (mut z_end, mut r_top) = (0.0f64, 0.0f64);
@@ -544,9 +578,12 @@ fn plan(job: &Settings, tools: &[Tool], profile: &[Vec<Pt>]) -> (Vec<Run>, Issue
     let p = height_line(&prof, &g, big_r);
     // Rohteil
     let mut s: Arr = (0..g.n).map(|i| if z_of(&g, i) <= z_stock + EPS { big_r } else { -HUGE }).collect();
+    let stock = s.clone();
+    let grid = GridOut { z0: g.z0, h: g.h, n: g.n };
     if issues.any_hard() {
-        return (runs, issues);
+        return Plan { runs, issues: issues.0, grid, profile: p, stock, left: s, seconds: 0.0, part_len };
     }
+    let secs = std::cell::Cell::new(0.0f64);
 
     for (oi, op) in job.ops.iter().enumerate() {
         if !op.on {
@@ -577,7 +614,7 @@ fn plan(job: &Settings, tools: &[Tool], profile: &[Vec<Pt>]) -> (Vec<Run>, Issue
         let safe_r = big_r + job.safe_x;
         let safe_c = z_stock + job.safe_z;
         let need = dilate(&s, &g, &sh);
-        let mut st = OpState { job, g, sh, dz, tool, oi: oi_i, big_r, z_chuck, cz: safe_c - dz, cr: safe_r, rpm: 0.0, need, stale: false, run: Run { op: oi, tool: ti, rpm: 0.0, moves: vec![], passes: 0, rpms: vec![] } };
+        let mut st = OpState { job, g, sh, dz, tool, oi: oi_i, big_r, z_chuck, cz: safe_c - dz, cr: safe_r, rpm: 0.0, need, stale: false, run: Run { op: oi, tool: ti, rpm: 0.0, moves: vec![], passes: 0, rpms: vec![] }, secs: &secs };
         st.set_rpm(vc, job.stock_d);
         let iss = &mut issues;
 
@@ -841,6 +878,7 @@ fn plan(job: &Settings, tools: &[Tool], profile: &[Vec<Pt>]) -> (Vec<Run>, Issue
                     if rapid && z < z_top + 0.2 && r > 1e-6 {
                         iss.bad("rapidHit", oi_i, None, true);
                     }
+                    st.add_time(rapid, z, r, f);
                     st.run.moves.push(Move { rapid, z, r, feed: if rapid { 0.0 } else { f } });
                     st.run.rpms.push(st.rpm);
                     st.cz = z;
@@ -876,7 +914,16 @@ fn plan(job: &Settings, tools: &[Tool], profile: &[Vec<Pt>]) -> (Vec<Run>, Issue
             runs.push(st.run);
         }
     }
-    (runs, issues)
+    Plan { runs, issues: issues.0, grid, profile: p, stock, left: s, seconds: secs.get(), part_len }
+}
+
+/// Der Plan für die Ansicht (Befehl lathe_plan; im Fenster als WebAssembly)
+#[allow(dead_code)]
+pub fn plan_for(j: &Job) -> Result<Plan, String> {
+    if j.version != JOB_VERSION {
+        return Err(format!("job version {} (this build understands {})", j.version, JOB_VERSION));
+    }
+    Ok(plan_full(&j.job, &j.tools, &j.profile))
 }
 
 /// Bahnen, Meldungen und – wenn nichts Hartes dagegen spricht – der G-Code (latheGcodeFromDesign in latheJob.ts)

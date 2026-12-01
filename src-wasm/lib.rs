@@ -131,6 +131,7 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
         }
         "plasma_generate" => json!(plasmagcode::generate(&parse(a, "job")?)?),
         "lathe_generate" => json!(lathe::generate(&parse(a, "job")?)?),
+        "lathe_plan" => json!(lathe::plan_for(&parse(a, "job")?)?),
         "snap_parts" => snapgeom::parts(a)?,
         "snap_check" => snapgeom::run(&parse(a, "job")?),
         "inputs_check" => inputs::run(&parse(a, "job")?),

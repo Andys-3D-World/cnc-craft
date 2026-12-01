@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { LATHE_PRESETS } from "../src/lathe/lathePresets.ts";
-import { DEFAULT_LATHE_TOOLS as T, dilate, heightLine, latheGcode, makeGrid, planLathe, powerW, refDz, rpmFor, shapeOf, sweep, toolEdge, type LatheJob, type LatheOp, type LatheTool, type Pt } from "../src/lathe/turn.ts";
+import { DEFAULT_LATHE_TOOLS as T, dilate, makeGrid, powerW, refDz, rpmFor, shapeOf, sweep, toolEdge, type LatheJob, type LatheOp, type LatheTool, type Pt } from "../src/lathe/turn.ts";
+import { latheGcode, planLathe } from "./latheHelp.ts";
 
 const near = (a: number, b: number, tol = 1e-6, m = "") => assert.ok(Math.abs(a - b) <= tol, `${m} ${a} ≠ ${b}`);
 const ops = (o: Partial<Record<LatheOp["kind"], Partial<LatheOp>>>): LatheOp[] => ([["face", "l1"], ["rough", "l1"], ["finish", "l2"], ["drill", "l4"], ["groove", "l3"], ["part", "l3"]] as [LatheOp["kind"], string][])
@@ -35,13 +36,6 @@ test("dilate equals the brute-force result, sweep leaves exactly the tool shape"
     sweep(S, g, s, z0, 9, z0, 2);
     for (let i = 0; i < g.n; i += 2) { const e = toolEdge(s, (i - 100) * g.h); near(S[i], e > 1e6 ? 8 : Math.min(8, 2 + e), 1e-6, t.name); }
   }
-});
-
-test("height line takes the larger radius and ignores the direction of drawing", () => {
-  const g = makeGrid(-20, 5, 0.01), a = heightLine(SHAFT, g, 15), b = heightLine([SHAFT[0].slice().reverse()], g, 15);
-  const v = (p: Float64Array, z: number) => p[Math.round((z - g.z0) / g.h)];
-  near(v(a, -7), 6); near(v(a, -16), 10); near(v(a, -15), 10); near(v(a, -14.98), 6); assert.ok(v(a, 0.1) < -1e6);
-  for (let i = 0; i < g.n; i++) near(a[i], b[i], 1e-9);
 });
 
 test("shaft: facing, roughing and finishing give the contour, never below it, without a rapid into material", () => {
@@ -113,10 +107,10 @@ test("refused: too long for the chuck, stock too small, wrong tool, tailstock in
   assert.ok(planLathe({ job: JOB({ face: {} }, { stickOut: 130 }), tools: T, profile: SHAFT }).issues.some(i => i.code === "slender" && !i.hard));
 });
 
-const OUT = { xMode: "radius" as const, xSign: 1 as const, spindle: "auto" as const, dir: "M3" as const }, TXT = (k: string, v?: any) => k + (v ? " " + Object.values(v).join(" ") : "");
+const OUT = { xMode: "radius" as const, xSign: 1 as const, spindle: "auto" as const, dir: "M3" as const };
 test("G-code: safe start, speed before cutting, feed from speed, tool change without spindle, X as radius or diameter", () => {
   const job = JOB({ face: {}, rough: {}, finish: {}, part: {} }), p = planLathe({ job, tools: T, profile: SHAFT });
-  const g = latheGcode(p, job, OUT, TXT).trim().split("\n");
+  const g = latheGcode(p, job, OUT).trim().split("\n");
   assert.ok(g.every(l => !/NaN|undefined|Infinity|Y/.test(l.replace(/\(.*?\)/g, ""))));
   const first = g.findIndex(l => /^G0/.test(l));
   assert.match(g[first], /^G0 Z6\.000/); assert.match(g[first + 1], /^G0 X18\.000/);
@@ -130,9 +124,9 @@ test("G-code: safe start, speed before cutting, feed from speed, tool change wit
   const s = Number(/S(\d+)/.exec(g.find(l => /^M3/.test(l))!)![1]); assert.equal(s, rpmFor(90, 30, 1500));
   assert.ok(g.filter(l => /^M3 /.test(l)).every(l => Number(/S(\d+)/.exec(l)![1]) <= 1500));
   assert.ok(g.some(l => l.startsWith("G1") && l.endsWith(`F${Math.round(0.1 * s)}`)));
-  const d = latheGcode(p, job, { ...OUT, xMode: "g7", xSign: -1 }, TXT).trim().split("\n");
+  const d = latheGcode(p, job, { ...OUT, xMode: "g7", xSign: -1 }).trim().split("\n");
   assert.ok(d.some(l => /^G7/.test(l)) && d.some(l => /^G0 X-36\.000/.test(l)));
-  const h = latheGcode(p, job, { ...OUT, spindle: "hand" }, TXT).trim().split("\n");
+  const h = latheGcode(p, job, { ...OUT, spindle: "hand" }).trim().split("\n");
   assert.ok(!h.some(l => /^M[345]\b/.test(l)) && h.some(l => /^M0 \(hand \d+\)/.test(l)));
 });
 
@@ -140,7 +134,7 @@ test("every rapid of the finished program stays out of the remaining stock (repl
   const prof: Pt[][] = [[{ z: 0, r: 0 }, { z: 0, r: 5 }, { z: -1, r: 6 }, { z: -12, r: 6 }, { z: -14, r: 12 }, { z: -20, r: 9 }, { z: -30, r: 12 }, { z: -38, r: 12 }]];
   const job = JOB({ face: {}, rough: { tool: "l2" }, finish: {}, groove: { z: -10, width: 3, d: 9 }, part: {} }), p = planLathe({ job, tools: T, profile: prof });
   assert.deepEqual(codes(p), []);
-  const gc = latheGcode(p, job, OUT, TXT).split("\n"), g = makeGrid(-70, 20, 0.02), S = new Float64Array(g.n).map((_, i) => (g.z0 + i * g.h <= 1 ? 15 : -1e9));
+  const gc = latheGcode(p, job, OUT).split("\n"), g = makeGrid(-70, 20, 0.02), S = new Float64Array(g.n).map((_, i) => (g.z0 + i * g.h <= 1 ? 15 : -1e9));
   let z = 100, r = 100, run = -1, n = 0;
   for (const l of gc) {
     if (/\(op\./.test(l)) run++;
@@ -159,7 +153,7 @@ test("numbers", () => { assert.equal(rpmFor(100, 31.831, 3000), 1000); assert.eq
 
 test("M8 mode: the relay closes only after the speed is set and opens before the spindle signal goes off", () => {
   const job = JOB({ face: {}, rough: {}, finish: {} }), p = planLathe({ job, tools: T, profile: SHAFT });
-  const g = latheGcode(p, job, { ...OUT, spindle: "m8" }, TXT).trim().split("\n");
+  const g = latheGcode(p, job, { ...OUT, spindle: "m8" }).trim().split("\n");
   let m3 = false, m8 = false;
   for (const l of g) {
     if (/^M3 /.test(l)) m3 = true;

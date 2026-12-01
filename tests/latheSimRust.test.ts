@@ -10,7 +10,8 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { LatheReplay, movesFromProgram, partMeshes, planMoves, type TurnMove, type TurnStock } from "../src/lathe/latheSim.ts";
-import { DEFAULT_LATHE_TOOLS as T, latheGcode, planLathe, type LatheJob, type LatheOp, type Pt } from "../src/lathe/turn.ts";
+import { DEFAULT_LATHE_TOOLS as T, type LatheJob, type LatheOp, type Pt } from "../src/lathe/turn.ts";
+import { latheGcode, planLathe, simText } from "./latheHelp.ts";
 import { parseGcodeProgram, MOVE_RAPID } from "../src/sim/gcodeParser.ts";
 import { latheSimJob, latheSimSummary } from "../src/lathe/latheSimRust.ts";
 
@@ -38,7 +39,7 @@ test("lathe simulation: pinned result for Rust (lathesim-cases.json.gz)", () => 
     const plan = planLathe({ job: JOB, tools: T, profile: prof });
     add(`plan ${pi}`, planMoves(plan, { job: JOB }), STOCK, 1);
     for (const [xMode, xSign, k] of [["radius", 1, 1], ["radius", -1, -1], ["g7", 1, 2], ["g7", -1, -2]] as const) {
-      const p = parseGcodeProgram(latheGcode(plan, JOB, { xMode, xSign, spindle: "auto", dir: "M3" }, (key, v) => key + (v?.n ? ` mit T${v.n} ${v.name}` : "")).split("\n"));
+      const p = parseGcodeProgram(latheGcode(plan, JOB, { xMode, xSign, spindle: "auto", dir: "M3" }, simText).split("\n"));
       add(`plan ${pi} ${xMode} ${xSign}`, movesFromProgram(p, k, T, MOVE_RAPID), STOCK, xSign < 0 ? -1 : 1);
     }
   });

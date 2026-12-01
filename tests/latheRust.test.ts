@@ -1,20 +1,20 @@
-// Lathe (planLathe + latheGcode): TypeScript (src/lathe/turn.ts) and Rust (src-tauri/src/lathe.rs) must give the same
-// messages and the same program. This test builds the shared cases, pins what the TypeScript gives in
-// fixtures/lathe-cases.json.gz (job for Rust, messages, number of runs, G-code); `cargo test lathe` compares the Rust result.
+// Lathe: plan and program come only from Rust (src-tauri/src/lathe.rs). This test builds the shared cases and checks the
+// Rust result (as WebAssembly) against fixtures/lathe-cases.json.gz (job for Rust, messages, number of runs, G-code –
+// recorded from the former TypeScript planner, removed on 1.12.2026); `cargo test lathe` checks the same file.
 // After a wanted change:  UPDATE_FIXTURES=1 npm test   then   cd src-tauri && cargo test lathe
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
 import en from "../src/i18n/lang/en.json" with { type: "json" };
-import { DEFAULT_LATHE_TOOLS as T, latheGcode, planLathe, type LatheJob, type LatheOp, type LatheOut, type LatheTool, type Pt } from "../src/lathe/turn.ts";
+import { DEFAULT_LATHE_TOOLS as T, type LatheJob, type LatheOp, type LatheOut, type LatheTool, type Pt } from "../src/lathe/turn.ts";
+import { latheGcode, planLathe } from "./latheHelp.ts";
 import { latheRustJob } from "../src/lathe/latheRust.ts";
 
 const file = new URL("./fixtures/lathe-cases.json.gz", import.meta.url);
 const EN = en as Record<string, string>;
 // like ascii() in i18n.ts for the texts used here: no brackets
 const asc = (s: string) => s.replace(/[()]/g, "");
-const sub = (s: string, v?: Record<string, string | number>) => Object.entries(v || {}).reduce((a, [k, x]) => a.split(`{${k}}`).join(String(x)), s);
 const ops = (o: Partial<Record<LatheOp["kind"], Partial<LatheOp>>>): LatheOp[] => ([["face", "l1"], ["rough", "l1"], ["finish", "l2"], ["drill", "l4"], ["groove", "l3"], ["part", "l3"]] as [LatheOp["kind"], string][])
   .map(([kind, tool]) => ({ kind, on: !!o[kind], tool, z: -10, width: 2, d: kind === "part" ? 0 : 10, depth: 10, ...(o[kind] || {}) }));
 const JOB = (o: Parameters<typeof ops>[0], x: Partial<LatheJob> = {}): LatheJob => ({ stockD: 30, faceAllow: 1, stickOut: 60, margin: 3, allowX: 0.2, allowZ: 0.05, vc: 90, maxRpm: 1500, safeX: 3, safeZ: 5, clear: 0.5, tailOn: false, tailD: 8, tailZ: 0, ops: ops(o), ...x });
@@ -88,11 +88,11 @@ const rustJob = (c: Case) => latheRustJob(c.job, c.tools, c.profile, c.out, k =>
 const run = (c: Case) => {
   const plan = planLathe({ job: c.job, tools: c.tools, profile: c.profile });
   const hard = plan.issues.some(i => i.hard);
-  const gcode = hard || !plan.runs.length ? null : latheGcode(plan, c.job, c.out, (k, v) => asc(sub(EN["lathe.gc." + k], v)));
+  const gcode = hard || !plan.runs.length ? null : latheGcode(plan, c.job, c.out, k => EN["lathe.gc." + k]);
   return { name: c.name, job: rustJob(c), issues: plan.issues.map(i => (i.v === undefined ? { code: i.code, op: i.op, hard: i.hard } : { code: i.code, op: i.op, v: i.v, hard: i.hard })), runs: plan.runs.length, gcode };
 };
 
-test("TypeScript lathe gives the pinned result for every shared case", () => {
+test("lathe plan and program (Rust as WebAssembly) give the pinned result for every shared case", () => {
   const now = cases.map(run);
   assert.equal(new Set(now.map(c => c.name)).size, now.length, "case names must be unique");
   const text = "[\n" + now.map(c => JSON.stringify(c)).join(",\n") + "\n]\n";

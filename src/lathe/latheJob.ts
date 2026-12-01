@@ -1,14 +1,15 @@
 /**
- * DREHBANK: Einstellungen, Kontur aus der Zeichnung und fertiges Programm. Das Programm (Bahnen und G-Code) rechnet
- * nur Rust (lathe.rs); der Plan für die Ansicht im Drehbank-Fenster kommt noch aus turn.ts.
+ * DREHBANK: Einstellungen, Kontur aus der Zeichnung und fertiges Programm. Plan (für die Ansicht) und Programm rechnet
+ * nur Rust (lathe.rs); turn.ts hat noch die Werkzeug-Form und das Abtragen für die Darstellung.
  * Die Zeichnung ist die halbe Kontur von der Seite: waagerecht = Drehachse, rechts = Planfläche (Z0), links = Futter.
  */
 import { t, ascii, tMm } from "../i18n/i18n";
 import { MM_TO_PIXEL, shapeToPaths } from "../shapeTransform";
 import { runPostNow, RustRefused, type PostGen } from "../camPost";
 import { refusalText } from "../gcodeRust";
-import { latheRustJob } from "./latheRust";
-import { DEFAULT_LATHE_TOOLS, planLathe, type LatheJob, type LatheOp, type LatheOut, type LathePlan, type LatheTool, type Pt } from "./turn";
+import { latheRustJob, planFromRust, type RustLathePlan } from "./latheRust";
+import { rustNow } from "../wasm/rustNow";
+import { DEFAULT_LATHE_TOOLS, type LatheJob, type LatheOp, type LatheOut, type LathePlan, type LatheTool, type Pt } from "./turn";
 
 const KEY = "cnc_craft_lathe", KEY_TOOLS = "cnc_craft_lathe_tools";
 export interface LatheSettings { job: LatheJob; out: LatheOut; material: string; watt: number; post: "front" | "rear"; axis: "bottom" | "middle" | "zero"; profile: string[] }
@@ -112,8 +113,12 @@ export function profileFromShapes(shapes: any[], s = latheSettings): Pt[][] {
   return lines.map(l => l.map(p => ({ z: p.x - x1, r: Math.max(0, p.y - axis) })));
 }
 
+/** Der Plan für die Ansicht (Bahnen, Kontur, Rohteil, Laufzeit, Meldungen) – gerechnet in Rust (lathe.rs, als WebAssembly) */
 export function planFromDesign(shapes: any[], s = latheSettings, tools = latheTools): LathePlan {
-  return planLathe({ job: s.job, tools, profile: profileFromShapes(shapes, s) });
+  const job = latheRustJob(s.job, tools, profileFromShapes(shapes, s), s.out, k => tMm("lathe.gc." + k), ascii);
+  const r = rustNow<RustLathePlan>("lathe_plan", { job });
+  if (!r || !Array.isArray(r.runs)) throw new Error("lathe plan: no answer from Rust (WebAssembly)");
+  return planFromRust(r, s.job, tools);
 }
 const opName = (plan: { op: number }, s: LatheSettings) => (plan.op >= 0 ? t("lathe.op." + s.job.ops[plan.op].kind) + ": " : "");
 /** Meldungen als Sätze, harte zuerst */

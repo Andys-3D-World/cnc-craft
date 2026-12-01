@@ -2,7 +2,8 @@ import "./rustGen.ts"; // loads the WebAssembly (G-code is read for the simulati
 import test from "node:test";
 import assert from "node:assert/strict";
 import { chuckMeshes, insertOutline, LatheReplay, movesFromProgram, partMeshes, tailMesh, toolMeshes, type Tri, type TurnMove } from "../src/lathe/latheSim.ts";
-import { DEFAULT_LATHE_TOOLS as T, latheGcode, planLathe, shapeOf, toolEdge, refDz, type LatheJob, type LatheOp, type Pt } from "../src/lathe/turn.ts";
+import { DEFAULT_LATHE_TOOLS as T, shapeOf, toolEdge, refDz, type LatheJob, type LatheOp, type Pt } from "../src/lathe/turn.ts";
+import { latheGcode, planLathe, simText } from "./latheHelp.ts";
 import { parseGcodeProgram } from "../src/sim/gcodeParser.ts";
 import { LATHE_PRESETS } from "../src/lathe/lathePresets.ts";
 import * as GP from "../src/sim/gcodeParser.ts";
@@ -12,7 +13,7 @@ const OPS: LatheOp[] = [{ kind: "face", on: true, tool: "l1" }, { kind: "rough",
 const JOB: LatheJob = { stockD: 30, faceAllow: 1, stickOut: 60, margin: 3, allowX: 0.2, allowZ: 0.05, vc: 90, maxRpm: 1500, safeX: 3, safeZ: 5, clear: 0.5, tailOn: false, tailD: 8, tailZ: 0, ops: OPS };
 const PROF: Pt[][] = [[{ z: 0, r: 0 }, { z: 0, r: 6 }, { z: -15, r: 6 }, { z: -15, r: 10 }, { z: -30, r: 10 }, { z: -40, r: 13 }]];
 const plan = planLathe({ job: JOB, tools: T, profile: PROF });
-const build = (xMode: "radius" | "g7", xSign: 1 | -1) => parseGcodeProgram(latheGcode(plan, JOB, { xMode, xSign, spindle: "auto", dir: "M3" }, (k, v) => k + (v?.n ? ` mit T${v.n} ${v.name}` : "")).split("\n"));
+const build = (xMode: "radius" | "g7", xSign: 1 | -1) => parseGcodeProgram(latheGcode(plan, JOB, { xMode, xSign, spindle: "auto", dir: "M3" }, simText).split("\n"));
 const STOCK = { R: 15, front: 1, stickOut: 60 };
 const at = (r: LatheReplay, a: Float64Array, z: number) => a[Math.round((z - r.g.z0) / r.g.h)];
 
