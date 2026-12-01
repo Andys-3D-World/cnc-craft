@@ -3107,6 +3107,7 @@
   "hm.outside": "[Height map] ⚠ {n} lines move outside the measured area – the height at the edge is used there.",
   "hm.refused": "[Height map] Job not started: {e} Switch compensation off or use other G-code.",
   "hm.noRust": "Rust (WebAssembly) did not answer – the height map cannot be applied.",
+  "camw.noRust": "Rust (WebAssembly) did not answer – nothing was saved or burnt.",
   "hm.errInch": "Line {n}: inches (G20) are not supported.",
   "hm.errOffset": "Line {n}: G92/G10 (moving the zero point) in the job.",
   "hm.errProbe": "Line {n}: probing (G38) in the job.",

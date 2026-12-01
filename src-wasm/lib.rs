@@ -108,6 +108,7 @@
 #[path = "../src-tauri/src/lasergcode.rs"] pub mod lasergcode;
 #[path = "../src-tauri/src/plasmagcode.rs"] pub mod plasmagcode;
 #[path = "../src-tauri/src/testcard.rs"] pub mod testcard;
+#[path = "../src-tauri/src/cameramath.rs"] pub mod cameramath;
 #[path = "../src-tauri/src/imgraster.rs"] pub mod imgraster;
 #[path = "../src-tauri/src/pcbiso.rs"] pub mod pcbiso;
 #[path = "../src-tauri/src/rotary3d.rs"] pub mod rotary3d;
@@ -291,6 +292,8 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
         }
         "arcfit_parts" => arcfit::parts(a)?,
         "milllead_parts" => milllead::parts(a)?,
+        // Kamera ausrichten (cameramath.rs) wie camera_check in der App: Abbildung beim Speichern, G-Code der Kreuze
+        "camera_check" => cameramath::run(&parse(a, "job")?),
         // kleine Rechnungen der Generatoren für die Tests (Schubladen, Scharnierloch, Fächer, Regal, Faltschachtel, Dogbones)
         "genhelp_parts" => match a.get("op").and_then(|v| v.as_str()).unwrap_or("") {
             "cabinetDrawer" => {

@@ -6,7 +6,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { homographySummary, lensSummary, marksSummary } from "../src/camera/cameraRust.ts";
+import { homographySummary, lensSummary } from "../src/camera/cameraRust.ts";
+import { markPositions } from "../src/camera/cameraMath.ts";
+import { rustNow } from "../src/wasm/rustNow.ts";
 
 const file = new URL("./fixtures/cameramath-cases.json.gz", import.meta.url);
 const copy = <T>(v: T): T => JSON.parse(JSON.stringify(v));
@@ -34,8 +36,9 @@ test("camera math: pinned result for Rust (cameramath-cases.json.gz)", () => {
   ho("huge numbers overflow", [[1e200, 1e200], [3e200, 1e200], [3e200, 2e200], [1e200, 2e200]], [[-1e200, 1e200], [1e200, 1e200], [1e200, -1e200], [-1e200, -1e200]]);
 
   const mk = (name: string, bedW: number, bedH: number, power: number, speed: number, size: number, sMax: number, dynamic: boolean) => {
-    const points = marksSummary(bedW, bedH, [], 0, 0, 0, 0, false).points as P2[];
-    add("marks: " + name, { op: "marks", bedW, bedH, points, power, speed, size, sMax, dynamic }, marksSummary(bedW, bedH, points, power, speed, size, sMax, dynamic));
+    // the G-code of the marks is written only in Rust now; the pinned answer was recorded when TypeScript wrote it too
+    const points = markPositions(bedW, bedH) as P2[], job = { op: "marks", bedW, bedH, points, power, speed, size, sMax, dynamic };
+    add("marks: " + name, job, rustNow("camera_check", { job }));
   };
   mk("400 x 300, M4", 400, 300, 8, 1500, 10, 1000, true);
   mk("odd bed, M3", 433.3, 287.5, 12.5, 1234.5, 7.3, 255, false);

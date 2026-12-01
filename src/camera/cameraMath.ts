@@ -96,21 +96,3 @@ export function markPositions(bedW: number, bedH: number, inset = 0.15): [number
   return [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
 }
 
-/**
- * G-Code für 4 Kreuze (Laser, geringe Leistung) an den Markierungs-Positionen.
- * sMax = S-Wert für 100 %, power in %, size = Kreuzlänge in mm.
- */
-export function markGcode(points: [number, number][], power: number, speed: number, size: number, sMax: number, dynamic: boolean): string {
-  const S = Math.max(1, Math.round(sMax * Math.min(100, Math.max(1, power)) / 100));
-  const h = size / 2;
-  const f = (v: number) => (Math.round(v * 1000) / 1000).toString();
-  const on = dynamic ? "M4" : "M3";
-  const out = ["(CNC Craft – Kamera-Ausrichtung: 4 Kreuze)", "G21", "G90", "M5"];
-  points.forEach(([x, y], i) => {
-    out.push(`(Kreuz ${i + 1}: X${f(x)} Y${f(y)})`);
-    out.push(`G0 X${f(x - h)} Y${f(y)}`, `${on} S${S}`, `G1 X${f(x + h)} F${Math.round(speed)}`, "M5");
-    out.push(`G0 X${f(x)} Y${f(y - h)}`, `${on} S${S}`, `G1 Y${f(y + h)} F${Math.round(speed)}`, "M5");
-  });
-  out.push("M5", "G0 X0 Y0");
-  return out.join("\n");
-}

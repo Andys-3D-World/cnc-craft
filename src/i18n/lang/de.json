@@ -3107,6 +3107,7 @@
   "hm.outside": "[Höhenkarte] ⚠ {n} Zeilen fahren außerhalb der gemessenen Fläche – dort gilt die Höhe am Rand.",
   "hm.refused": "[Höhenkarte] Job nicht gestartet: {e} Ausgleich ausschalten oder anderen G-Code verwenden.",
   "hm.noRust": "Rust (WebAssembly) hat nicht geantwortet – die Höhenkarte kann nicht angewendet werden.",
+  "camw.noRust": "Rust (WebAssembly) hat nicht geantwortet – nichts gespeichert und nichts gebrannt.",
   "hm.errInch": "Zeile {n}: Zoll (G20) wird nicht unterstützt.",
   "hm.errOffset": "Zeile {n}: G92/G10 (Nullpunkt verschieben) im Job.",
   "hm.errProbe": "Zeile {n}: Antasten (G38) im Job.",

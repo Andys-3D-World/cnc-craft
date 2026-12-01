@@ -13,7 +13,7 @@
  * Mathematik: cameraMath.ts, Entzerren: cameraWarp.ts
  */
 import { t } from "../i18n/i18n";
-import { homography, toNorm, fromNorm, goodQuad, markPositions, markGcode } from "./cameraMath";
+import { homography, toNorm, fromNorm, goodQuad, markPositions } from "./cameraMath";
 import { Warper } from "./cameraWarp";
 import { calcCamera, homographySummary } from "./cameraRust";
 import type { CamCalib, Frame } from "./camera";
@@ -321,10 +321,12 @@ export function openAlignWizard(o: AlignOptions) {
         };
         try { localStorage.setItem(KEY_MARK, JSON.stringify(mark)); } catch { /* egal */ }
         if (!window.confirm(t("camw.burnConfirm", { p: mark.power }))) return;
-        // in the app Rust writes the G-code of the marks (cameramath.rs, camera_check "marks"), without Rust the window
-        const m0 = mark;
-        const code = (await calcCamera<{ gcode: string }>({ op: "marks", bedW: o.bed.w, bedH: o.bed.h, points: laserPts, ...m0, sMax: laserSettings.sMax, dynamic: laserSettings.dynamic },
-          () => ({ gcode: markGcode(laserPts, m0.power, m0.speed, m0.size, laserSettings.sMax, laserSettings.dynamic) }), x => typeof x?.gcode === "string")).gcode;
+        // only Rust writes the G-code of the marks (cameramath.rs, camera_check "marks"); without an answer nothing is burnt
+        let code: string;
+        try {
+          code = calcCamera<{ gcode: string }>({ op: "marks", bedW: o.bed.w, bedH: o.bed.h, points: laserPts, ...mark, sMax: laserSettings.sMax, dynamic: laserSettings.dynamic },
+            x => typeof x?.gcode === "string" && x.gcode.trim() !== "").gcode;
+        } catch { window.alert(t("camw.noRust")); return; }
         if (!loadGcodeFromText(code, t("camw.jobName"), o.log)) return;
         await startStreaming(() => machine.connected, o.log);
         o.log(t("camw.burnStarted"));
@@ -352,9 +354,12 @@ export function openAlignWizard(o: AlignOptions) {
     }
     if (!currentH() || !frame) return;
     const pts = bedPts(), dst = clicks as [number, number][], fr = frame;
-    // in the app Rust works out the mapping and the check points (cameramath.rs, "homography"), without Rust the window
-    const hs = await calcCamera<ReturnType<typeof homographySummary>>({ op: "homography", src: pts, dst }, () => homographySummary(pts, dst),
-      x => x?.H === null || (Array.isArray(x?.H) && x.H.every(Number.isFinite) && Array.isArray(x.back)));
+    // only Rust works out the mapping that is saved and the check points (cameramath.rs, "homography")
+    let hs: ReturnType<typeof homographySummary>;
+    try {
+      hs = calcCamera<ReturnType<typeof homographySummary>>({ op: "homography", src: pts, dst },
+        x => x?.H === null || (Array.isArray(x?.H) && x.H.every(Number.isFinite) && Array.isArray(x.back)));
+    } catch { window.alert(t("camw.noRust")); return; }
     if (!document.body.contains(ov)) return;
     const H = hs.H as number[] | null;
     if (!H || !hs.back) { window.alert(t("camw.badPoints")); return; }

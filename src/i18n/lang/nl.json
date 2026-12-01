@@ -2932,6 +2932,7 @@
   "hm.outside": "[Hoogtekaart] ⚠ {n} regels gaan buiten het gemeten gebied – daar geldt de hoogte aan de rand.",
   "hm.refused": "[Hoogtekaart] Job niet gestart: {e} Zet de compensatie uit of gebruik andere G-code.",
   "hm.noRust": "Rust (WebAssembly) gaf geen antwoord – de hoogtekaart kan niet worden toegepast.",
+  "camw.noRust": "Rust (WebAssembly) heeft niet geantwoord – er is niets opgeslagen of gebrand.",
   "hm.errInch": "Regel {n}: inches (G20) worden niet ondersteund.",
   "hm.errOffset": "Regel {n}: G92/G10 (nulpunt verschuiven) in de job.",
   "hm.errProbe": "Regel {n}: aftasten (G38) in de job.",

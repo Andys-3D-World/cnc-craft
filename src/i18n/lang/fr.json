@@ -2932,6 +2932,7 @@
   "hm.outside": "[Carte] ⚠ {n} lignes sortent de la zone mesurée – la hauteur du bord y est utilisée.",
   "hm.refused": "[Carte] Job non démarré : {e} Désactive la compensation ou utilise un autre G-code.",
   "hm.noRust": "Rust (WebAssembly) n'a pas répondu – la carte de hauteur ne peut pas être appliquée.",
+  "camw.noRust": "Rust (WebAssembly) n’a pas répondu – rien n’a été enregistré ni gravé.",
   "hm.errInch": "Ligne {n} : les pouces (G20) ne sont pas pris en charge.",
   "hm.errOffset": "Ligne {n} : G92/G10 (déplacement du zéro) dans le job.",
   "hm.errProbe": "Ligne {n} : palpage (G38) dans le job.",

@@ -2932,6 +2932,7 @@
   "hm.outside": "[Mapa] ⚠ {n} líneas se mueven fuera de la zona medida – allí se usa la altura del borde.",
   "hm.refused": "[Mapa] Trabajo no iniciado: {e} Desactiva la compensación o usa otro G-code.",
   "hm.noRust": "Rust (WebAssembly) no ha respondido: no se puede aplicar el mapa de alturas.",
+  "camw.noRust": "Rust (WebAssembly) no ha respondido: no se ha guardado ni grabado nada.",
   "hm.errInch": "Línea {n}: las pulgadas (G20) no son compatibles.",
   "hm.errOffset": "Línea {n}: G92/G10 (mover el cero) en el trabajo.",
   "hm.errProbe": "Línea {n}: palpado (G38) en el trabajo.",
