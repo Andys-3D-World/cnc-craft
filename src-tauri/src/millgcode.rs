@@ -356,6 +356,18 @@ pub struct Drift {
 /// Platzhalter-Zeile an jeder sicheren Stelle (zwischen zwei Formen, Fräser oben)
 const DRIFT_SLOT: &str = "(#drift-slot#)";
 
+/// Für die Tests im Fenster (WebAssembly mill_parts): op "drift" { gcode, everyMin, marker } → G-Code mit Mess-Punkten
+#[allow(dead_code)]
+pub fn parts(a: &serde_json::Value) -> Result<serde_json::Value, String> {
+    match a.get("op").and_then(|v| v.as_str()).unwrap_or("") {
+        "drift" => {
+            let d = Drift { every_min: a["everyMin"].as_f64().unwrap_or(f64::NAN), marker: a["marker"].as_str().unwrap_or("").into(), no_spot: false };
+            Ok(serde_json::json!(place_drift_points(a["gcode"].as_str().unwrap_or(""), &d)))
+        }
+        o => Err(format!("mill_parts: unknown op {o}")),
+    }
+}
+
 /// Aus den Platzhaltern Mess-Punkte machen (placeDriftPoints): am ersten Platz einer, danach einer, sobald seit dem
 /// letzten die geschätzte Laufzeit erreicht ist. Alle anderen Plätze fallen weg. Die Laufzeit kommt aus gcodesim.rs
 fn place_drift_points(gcode: &str, d: &Drift) -> String {

@@ -131,6 +131,8 @@ pub fn parts(a: &serde_json::Value) -> Result<serde_json::Value, String> {
     let from = || pt(&a["from"]);
     let step_json = |s: &Step| json!({ "index": s.index, "reversed": s.reversed, "start": s.start });
     match a.get("op").and_then(|v| v.as_str()) {
+        // Wärme verteilen beim Plasma (spread_order in plasmagcode.rs)
+        Some("spread") => Ok(json!(crate::plasmagcode::spread_order(&items, from()))),
         Some("optimize") => Ok(json!(optimize(&items, from(), a.get("timeMs").and_then(|v| v.as_f64()).unwrap_or(150.0)).iter().map(step_json).collect::<Vec<_>>())),
         Some("travel") => {
             let steps: Vec<Step> = a

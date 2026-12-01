@@ -1,7 +1,7 @@
 // Tests für die Umfahrung ausgeschnittener Teile – laufen mit `npm test` (node --test)
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { RapidPlanner } from "../src/rapidAvoid.ts";
+import { RapidPlanner } from "./camParts.ts";
 
 type P = { x: number; y: number };
 const rect = (x0: number, y0: number, x1: number, y1: number): P[] => [

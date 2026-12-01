@@ -1290,6 +1290,46 @@ pub fn generate(job: &Job, data: &[u8]) -> Result<Output, String> {
     Ok(Output { gcode: x.g, warnings: x.warns })
 }
 
+/// Einzelne Rechnungen für die Tests im Fenster (WebAssembly laser_parts). Punkte als {x, y}.
+///   route: { margin, bed?, cuts: [[P]], a, b } → Zwischenpunkte der Leerfahrt
+///   junction: { a, b, c, v, o } → Kurvengeschwindigkeit;  corner: { pts, closed, feed, s, o } → [{x, y, s}]
+///   fillGroups: { polys } → [{ outer, holes }];  ringFill: { polys, interval } → { paths: [{ pts, closed }], rest }
+#[allow(dead_code)]
+pub fn parts(a: &serde_json::Value) -> Result<serde_json::Value, String> {
+    use serde_json::{json, Value};
+    let pt = |v: &Value| -> P { [v.get("x").and_then(|x| x.as_f64()).unwrap_or(f64::NAN), v.get("y").and_then(|x| x.as_f64()).unwrap_or(f64::NAN)] };
+    let line = |v: &Value| -> Vec<P> { v.as_array().map(|l| l.iter().map(pt).collect()).unwrap_or_default() };
+    let lines = |v: &Value| -> Vec<Vec<P>> { v.as_array().map(|l| l.iter().map(line).collect()).unwrap_or_default() };
+    let out = |l: &[P]| -> Value { json!(l.iter().map(|q| json!({ "x": q[0], "y": q[1] })).collect::<Vec<_>>()) };
+    let num = |k: &str| a.get(k).and_then(|v| v.as_f64()).unwrap_or(f64::NAN);
+    let corner = || -> Result<Corner, String> { serde_json::from_value(a["o"].clone()).map_err(|e| e.to_string()) };
+    match a.get("op").and_then(|v| v.as_str()).unwrap_or("") {
+        "route" => {
+            let bed: Option<Bed> = if a["bed"].is_object() { serde_json::from_value(a["bed"].clone()).ok() } else { None };
+            let mut rp = RapidPlanner::new(num("margin"), bed);
+            for c in lines(&a["cuts"]) {
+                rp.add_cut(&c);
+            }
+            Ok(out(&rp.route(pt(&a["a"]), pt(&a["b"]))))
+        }
+        "junction" => Ok(json!(junction_speed(pt(&a["a"]), pt(&a["b"]), pt(&a["c"]), num("v"), &corner()?))),
+        "corner" => {
+            let mut p = line(&a["pts"]);
+            // geschlossen: zurück zum Anfang (wie cornerPowerPath im Fenster)
+            if a["closed"].as_bool().unwrap_or(false) && !p.is_empty() && (p[0][0] != p[p.len() - 1][0] || p[0][1] != p[p.len() - 1][1]) {
+                p.push(p[0]);
+            }
+            Ok(json!(corner_power_path(&p, num("feed"), num("s"), &corner()?).iter().map(|m| json!({ "x": m.0, "y": m.1, "s": m.2 })).collect::<Vec<_>>()))
+        }
+        "fillGroups" => Ok(json!(fill_groups(&lines(&a["polys"])).iter().map(|(o, h)| json!({ "outer": out(o), "holes": h.iter().map(|l| out(l)).collect::<Vec<_>>() })).collect::<Vec<_>>())),
+        "ringFill" => {
+            let (paths, rest) = ring_fill(&lines(&a["polys"]), num("interval"));
+            Ok(json!({ "paths": paths.iter().map(|r| json!({ "pts": out(&r.pts), "closed": r.closed })).collect::<Vec<_>>(), "rest": rest.iter().map(|l| out(l)).collect::<Vec<_>>() }))
+        }
+        o => Err(format!("laser_parts: unknown op {o}")),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

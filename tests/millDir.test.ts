@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { wantsCcw, orientLoop, circleCmd, arcNeedsReverse, cleanMillDir } from "../src/millDir.ts";
-import { pocketPaths, pocketWallPaths } from "../src/pocket.ts";
+import { pocketPaths, pocketWallPaths } from "./camParts.ts";
 import { polygonArea } from "../src/polyOffset.ts";
 
 const ccwSquare = [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }, { x: 0, y: 10 }];

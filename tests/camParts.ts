@@ -1,0 +1,43 @@
+// Helper for the tests (not a test itself): small calculations of the laser, plasma and mill G-code that live only in
+// Rust (lasergcode.rs, pocket.rs, millgcode.rs) – called as WebAssembly with the names the tests used for the former
+// TypeScript (rapidAvoid.ts, cornerPower.ts, ringFill.ts, pocket.ts, adaptive.ts, driftPoints.ts; removed 1.12.2026).
+import "./rustGen.ts"; // loads the WebAssembly
+import { rustNow } from "../src/wasm/rustNow.ts";
+
+type Pt = { x: number; y: number };
+function call<T>(cmd: string, args: Record<string, unknown>): T {
+  const r = rustNow<T>(cmd, args);
+  if (r === null) throw new Error(`${cmd} ${String(args.op)}: no answer from Rust`);
+  return r;
+}
+const xy = (p: Pt) => ({ x: p.x, y: p.y });
+
+/** Leerfahrten um fertig geschnittene Teile herum (RapidPlanner in lasergcode.rs) */
+export class RapidPlanner {
+  private cuts: Pt[][] = [];
+  private margin: number;
+  private bed: { w: number; h: number } | null;
+  constructor(margin: number, bed?: { w: number; h: number } | null) { this.margin = margin; this.bed = bed ?? null; }
+  addCut(loop: Pt[]) { this.cuts.push(loop.map(xy)); }
+  route(a: Pt, b: Pt): Pt[] { return call("laser_parts", { op: "route", margin: this.margin, bed: this.bed ?? null, cuts: this.cuts, a: xy(a), b: xy(b) }); }
+}
+
+export interface CornerOpts { accel: number; deviation: number; minPct: number }
+export const junctionSpeed = (a: Pt, b: Pt, c: Pt, v: number, o: CornerOpts): number => call("laser_parts", { op: "junction", a: xy(a), b: xy(b), c: xy(c), v, o });
+export const cornerPowerPath = (pts: Pt[], closed: boolean, feed: number, s: number, o: CornerOpts): { x: number; y: number; s: number }[] =>
+  call("laser_parts", { op: "corner", pts: pts.map(xy), closed, feed, s, o });
+
+export const fillGroups = (polys: Pt[][]): { outer: Pt[]; holes: Pt[][] }[] => call("laser_parts", { op: "fillGroups", polys: polys.map(l => l.map(xy)) });
+export const ringFill = (polys: Pt[][], interval: number): { paths: { pts: Pt[]; closed: boolean }[]; rest: Pt[][] } =>
+  call("laser_parts", { op: "ringFill", polys: polys.map(l => l.map(xy)), interval });
+
+export type PocketStrategy = "linear" | "spiral" | "adaptive";
+export interface PocketPath { pts: Pt[]; closed: boolean; helix?: { x: number; y: number; r: number } }
+export const pocketPaths = (outer: Pt[], islands: Pt[][], r: number, step: number, strategy: PocketStrategy, dir = ""): { paths: PocketPath[]; tooBig: boolean } =>
+  call("pocket_parts", { op: "paths", outer: outer.map(xy), islands: islands.map(l => l.map(xy)), r, step, strategy, dir });
+export const pocketWallPaths = (outer: Pt[], islands: Pt[][], r: number, dir = ""): PocketPath[] =>
+  call("pocket_parts", { op: "wall", outer: outer.map(xy), islands: islands.map(l => l.map(xy)), r, dir });
+
+/** Platzhalter für Mess-Punkte und das Einsetzen (place_drift_points in millgcode.rs; die Laufzeit schätzt Rust aus dem G-Code) */
+export const DRIFT_SLOT = "(#drift-slot#)";
+export const placeDriftPoints = (gcode: string, everyMin: number, marker: string): string => call("mill_parts", { op: "drift", gcode, everyMin, marker });

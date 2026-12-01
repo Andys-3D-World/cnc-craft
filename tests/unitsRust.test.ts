@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { unitsCall } from "../src/unitsRust.ts";
+import { unitsCall } from "./unitsCall.ts";
 
 const file = new URL("./fixtures/units-cases.json.gz", import.meta.url);
 

@@ -665,6 +665,34 @@ pub fn adaptive_paths(outer: &[P], islands: &[Vec<P>], r: f64, wall: &[Vec<P>], 
     out
 }
 
+/// Für die Tests im Fenster (WebAssembly pocket_parts): op "paths" { outer, islands, r, step, strategy, dir } →
+/// { paths: [{ pts, closed, helix? }], tooBig }, op "wall" { outer, islands, r, dir } → [{ pts, closed }]. Punkte als {x, y}
+#[allow(dead_code)]
+pub fn parts(a: &serde_json::Value) -> Result<serde_json::Value, String> {
+    use serde_json::{json, Value};
+    let pt = |v: &Value| -> P { [v.get("x").and_then(|x| x.as_f64()).unwrap_or(f64::NAN), v.get("y").and_then(|x| x.as_f64()).unwrap_or(f64::NAN)] };
+    let line = |v: &Value| -> Vec<P> { v.as_array().map(|l| l.iter().map(pt).collect()).unwrap_or_default() };
+    let lines = |v: &Value| -> Vec<Vec<P>> { v.as_array().map(|l| l.iter().map(line).collect()).unwrap_or_default() };
+    let path = |p: &PocketPath| -> Value {
+        let pts: Vec<Value> = p.pts.iter().map(|q| json!({ "x": q[0], "y": q[1] })).collect();
+        match p.helix {
+            Some(h) => json!({ "pts": pts, "closed": p.closed, "helix": { "x": h[0], "y": h[1], "r": h[2] } }),
+            None => json!({ "pts": pts, "closed": p.closed }),
+        }
+    };
+    let num = |k: &str| a.get(k).and_then(|v| v.as_f64()).unwrap_or(f64::NAN);
+    let text = |k: &str| a.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let (outer, islands) = (line(&a["outer"]), lines(&a["islands"]));
+    match a.get("op").and_then(|v| v.as_str()).unwrap_or("") {
+        "paths" => {
+            let (paths, too_big) = pocket_paths(&outer, &islands, num("r"), num("step"), &text("strategy"), &text("dir"));
+            Ok(json!({ "paths": paths.iter().map(path).collect::<Vec<_>>(), "tooBig": too_big }))
+        }
+        "wall" => Ok(json!(pocket_wall_paths(&outer, &islands, num("r"), &text("dir")).iter().map(path).collect::<Vec<_>>())),
+        o => Err(format!("pocket_parts: unknown op {o}")),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

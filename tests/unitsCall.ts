@@ -1,11 +1,5 @@
-/**
- * LÄNGEN UND EINHEITEN GEGEN RUST PRÜFEN (src-tauri/src/units.rs)
- *
- * Wenn ein Feld im Zoll-Modus gelesen oder geschrieben wird, rechnet Rust dieselbe Umwandlung nach; das Fenster vergleicht.
- * Benutzt wird weiter das Ergebnis des Fensters. Höchstens ein Vergleich pro Sekunde.
- */
-import { checkImport, importInApp } from "./importers/importRust.ts";
-import * as U from "./units.ts";
+// Helper for tests/unitsRust.test.ts (not a test itself): one call of src/units.ts the way units.rs names it.
+import * as U from "../src/units.ts";
 
 /** Ergebnis eines Aufrufs [Name, Argumente …] wie `units::call` (keine endliche Zahl → Text) */
 export function unitsCall(c: unknown[]): unknown {
@@ -27,14 +21,4 @@ export function unitsCall(c: unknown[]): unknown {
     case "convertNumberText": return U.convertNumberText(a[0]);
     default: return null;
   }
-}
-
-let last = 0;
-/** calls = Aufrufe, want = was das Fenster bekam */
-export function checkUnits(calls: unknown[][], want: unknown[]) {
-  if (!importInApp()) return;
-  const now = Date.now();
-  if (now - last < 1000) return;
-  last = now;
-  try { checkImport("units_check", { calls: JSON.parse(JSON.stringify(calls)) }, JSON.parse(JSON.stringify(want.map((v, i) => (calls[i][0] === "parseLen" || calls[i][0] === "inchStep") && typeof v === "number" && !Number.isFinite(v) ? String(v) : v)))); } catch { /* egal */ }
 }

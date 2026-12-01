@@ -7,7 +7,7 @@ import ts from "typescript";
 import { readFileSync, existsSync } from "node:fs";
 import { dirname, resolve as pathResolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { RapidPlanner } from "../src/rapidAvoid.ts";
+import { RapidPlanner } from "./camParts.ts";
 
 type P = { x: number; y: number };
 const rect = (x0: number, y0: number, x1: number, y1: number): P[] => [

@@ -4,7 +4,7 @@
 // Pinned in fixtures/shapes-cases.json.gz; `cargo test shapes` compares (numbers to 1e-9).
 // After a wanted change:  UPDATE_FIXTURES=1 npm test  then  cd src-tauri && cargo test shapes
 import { test } from "node:test";
-import { shapeInfo } from "../src/editor/shapeRust.ts";
+import { shapeInfo } from "./shapeInfo.ts";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";

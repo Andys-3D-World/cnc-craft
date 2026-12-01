@@ -10,7 +10,7 @@ import {
 } from "../src/seamSplit.ts";
 import { offsetArea, type XY } from "../src/joints.ts";
 import { offsetPolygon, pointInPoly, polygonArea } from "../src/polyOffset.ts";
-import { pocketWallPaths } from "../src/pocket.ts";
+import { pocketWallPaths } from "./camParts.ts";
 import { assemblySvg } from "../src/splitSheet.ts";
 import { sheetHtml, SHEET_CSS } from "../src/setupSheet.ts";
 import { createPolyline, createCircle, MM_TO_PIXEL as PX } from "../src/shapeTransform.ts";

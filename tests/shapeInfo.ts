@@ -5,7 +5,7 @@
  * Box, geschlossen und Abstand zur Stelle, je Punktezug Anzahl Punkte, Fläche und ob die Stelle innen liegt.
  * Nur Rechnen, läuft auch in den Tests.
  */
-import { distanceToShape, groupBounds, isClosedShape, pathArea, pointInPath, shapeBounds, shapeToPaths } from "../shapeTransform.ts";
+import { distanceToShape, groupBounds, isClosedShape, pathArea, pointInPath, shapeBounds, shapeToPaths } from "../src/shapeTransform.ts";
 
 export function shapeInfo(shapes: any[], x: number, y: number) {
   return {

@@ -1,3 +1,5 @@
+// Helper for the tests (not a test itself): the cut order of laser and plasma, calculated only in Rust (cutorder.rs;
+// in the app inside lasergcode.rs / plasmagcode.rs). Formerly src/cutOrder.ts.
 /**
  * SCHNITT-REIHENFOLGE OPTIMIEREN (Laser, Plasma)
  *
@@ -19,8 +21,9 @@
  * Gerechnet wird nur in Rust (src-tauri/src/cutorder.rs), sofort als WebAssembly – der CAM-Teil im Fenster kann so
  * ohne Warten fragen. orientPts baut aus einem Schritt nur die Punktfolge (fürs Zeichnen der Bahn).
  */
-import type { Pt } from "./shapeTransform";
-import { rustNow } from "./wasm/rustNow.ts";
+import type { Pt } from "../src/shapeTransform.ts";
+import "./rustGen.ts"; // loads the WebAssembly
+import { rustNow } from "../src/wasm/rustNow.ts";
 
 export interface CutItem {
   entry: Pt;            // Einstieg (Einstich / erster Punkt)
@@ -80,3 +83,6 @@ function dist(a: Pt, b: Pt): number {
   return Math.hypot(b.x - a.x, b.y - a.y);
 }
 
+
+/** Wärme verteilen beim Plasma: Reihenfolge der Schnitte weit auseinander (spread_order in plasmagcode.rs) */
+export const spreadOrder = (items: CutItem[], from: Pt): number[] => orderNow({ op: "spread", items: itemsJson(items), from: { x: from.x, y: from.y } });

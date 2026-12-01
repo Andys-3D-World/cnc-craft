@@ -5,9 +5,9 @@
  * die Markierungen und die Zählungen. Benutzt vom Test (tests/editOpsRust.test.ts) und beim Übernehmen (dogbone.ts,
  * thickness.ts), wo Rust dieselben Formen nachrechnet.
  */
-import { shapeToPaths } from "../shapeTransform.ts";
-import type { BoneResult } from "./dogboneCore.ts";
-import type { ThickResult } from "./thicknessCore.ts";
+import { shapeToPaths } from "../src/shapeTransform.ts";
+import type { BoneResult } from "../src/editor/dogboneCore.ts";
+import type { ThickResult } from "../src/editor/thicknessCore.ts";
 
 const shapeSummary = (s: any) => ({ id: s.id ?? null, type: s.type ?? null, paths: shapeToPaths(s).map(p => ({ pts: p.pts.map(q => [q.x, q.y]), closed: p.closed })), bez: s.bez !== undefined });
 

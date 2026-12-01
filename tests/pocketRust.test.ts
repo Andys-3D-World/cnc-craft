@@ -1,6 +1,6 @@
-// Pocket paths (zigzag, contour rings, adaptive, wall pass): TypeScript (src/pocket.ts, src/adaptive.ts) and Rust
-// (src-tauri/src/pocket.rs) must give the same paths. Both sides read the same cases (fixtures/pocket-cases.json).
-// This test pins what the TypeScript gives (fixtures/pocket-expected.json); `cargo test` compares the Rust result with it.
+// Pocket paths (zigzag, contour rings, adaptive, wall pass): calculated only in Rust (src-tauri/src/pocket.rs; here as
+// WebAssembly through tests/camParts.ts). This test and `cargo test` read the same cases (fixtures/pocket-cases.json) and
+// compare with the pinned paths (fixtures/pocket-expected.json, recorded from the former src/pocket.ts + adaptive.ts).
 // sin, cos and atan2 can differ in the last digit between JavaScript engines and processors – so numbers are compared
 // with a tolerance of 1e-9 mm; number of paths, of points, closed/open and helix must be exactly the same.
 // After a wanted change:  UPDATE_FIXTURES=1 npm test   then   cd src-tauri && cargo test pocket
@@ -8,7 +8,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { deflateSync, inflateSync } from "node:zlib";
-import { pocketPaths, pocketWallPaths, type PocketPath, type PocketStrategy } from "../src/pocket.ts";
+import { pocketPaths, pocketWallPaths, type PocketPath, type PocketStrategy } from "./camParts.ts";
 import type { MillDir } from "../src/millDir.ts";
 
 const dir = new URL("./fixtures/", import.meta.url);
@@ -30,7 +30,7 @@ interface Dump { tooBig: boolean; paths: number[][]; data: string }
 const dump = (r: { paths: PocketPath[]; tooBig: boolean }): Dump => ({ tooBig: r.tooBig, paths: shapeOf(r.paths), data: deflateSync(Buffer.from(numbersOf(r.paths).buffer), { level: 9 }).toString("base64") });
 const unpack = (data: string) => { const b = inflateSync(Buffer.from(data, "base64")); return new Float64Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)); };
 
-test("TypeScript pockets give the pinned result for every shared case", () => {
+test("pockets (Rust as WebAssembly) give the pinned result for every shared case", () => {
   const now = new Map(cases.map(c => [c.name, run(c)]));
   assert.equal(now.size, cases.length, "case names must be unique");
   if (process.env.UPDATE_FIXTURES) writeFileSync(new URL("pocket-expected.json", dir), JSON.stringify(Object.fromEntries([...now].map(([k, v]) => [k, dump(v)]))).replace(/},"/g, "},\n\"") + "\n");

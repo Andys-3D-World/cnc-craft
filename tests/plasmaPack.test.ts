@@ -7,8 +7,7 @@ import ts from "typescript";
 import { readFileSync, existsSync } from "node:fs";
 import { dirname, resolve as pathResolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { spreadOrder } from "../src/heatSpread.ts";
-import { optimizeCutOrder, travelLength, precedence } from "../src/cutOrder.ts";
+import { optimizeCutOrder, travelLength, precedence, spreadOrder } from "./cutOrderCall.ts";
 import { countPierces } from "../src/pierceCount.ts";
 import { applyFit, plateFit, plateProblem } from "../src/editor/printCut.ts";
 

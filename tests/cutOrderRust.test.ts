@@ -1,12 +1,12 @@
-// Cut order: TypeScript (src/cutOrder.ts) and Rust (src-tauri/src/cutorder.rs) must give the same order.
-// Both sides build the same contours from fixtures/cutorder-cases.json (written out, or "random" with a seed).
-// This test pins what the TypeScript gives (fixtures/cutorder-expected.json); `cargo test` compares the Rust result with it.
+// Cut order: calculated only in Rust (src-tauri/src/cutorder.rs; here as WebAssembly through tests/cutOrderCall.ts).
+// This test and `cargo test` build the same contours from fixtures/cutorder-cases.json (written out, or "random" with a
+// seed) and compare with the pinned order (fixtures/cutorder-expected.json, recorded when TypeScript did it too).
 // After a wanted change:  UPDATE_FIXTURES=1 npm test   then   cd src-tauri && cargo test cutorder
 import "./rustGen.ts"; // loads the WebAssembly (the cut order is calculated only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
-import { optimizeCutOrder, precedence, travelLength, WORK_PER_MS, type CutItem } from "../src/cutOrder.ts";
+import { optimizeCutOrder, precedence, travelLength, WORK_PER_MS, type CutItem } from "./cutOrderCall.ts";
 
 const dir = new URL("./fixtures/", import.meta.url);
 const read = (name: string) => readFileSync(new URL(name, dir), "utf8");
@@ -103,7 +103,7 @@ function result(c: Case) {
   };
 }
 
-test("TypeScript cut order gives the pinned result for every shared case", () => {
+test("cut order (Rust as WebAssembly) gives the pinned result for every shared case", () => {
   const now: Record<string, unknown> = {};
   for (const c of cases) now[c.name] = result(c).dump;
   assert.equal(Object.keys(now).length, cases.length, "case names must be unique");

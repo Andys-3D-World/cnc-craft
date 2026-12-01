@@ -6,7 +6,7 @@ import ts from "typescript";
 import { readFileSync, existsSync } from "node:fs";
 import { dirname, resolve as pathResolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { fillGroups, ringFill } from "../src/ringFill.ts";
+import { fillGroups, ringFill } from "./camParts.ts";
 import { pointInPoly } from "../src/polyOffset.ts";
 import { cleanZStep, zDepths } from "../src/zPerPass.ts";
 import { CODE128, code128, code128Values, ean13, eanCheck } from "./rustGen.ts"; // barcodes are made only in Rust (barcode.rs)

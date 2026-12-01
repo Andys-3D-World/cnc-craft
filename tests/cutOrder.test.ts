@@ -2,7 +2,7 @@
 import "./rustGen.ts"; // loads the WebAssembly (the cut order is calculated only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { optimizeCutOrder, travelLength, orientPts, type CutItem, type CutStep } from "../src/cutOrder.ts";
+import { optimizeCutOrder, travelLength, orientPts, type CutItem, type CutStep } from "./cutOrderCall.ts";
 
 type P = { x: number; y: number };
 const rect = (x0: number, y0: number, x1: number, y1: number): P[] => [

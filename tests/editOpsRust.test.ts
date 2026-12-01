@@ -11,7 +11,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { addDogbones, type BoneOptions } from "../src/editor/dogboneCore.ts";
 import { adjustThickness, guessThickness, type ThickOptions } from "../src/editor/thicknessCore.ts";
-import { boneSummary, thickSummary } from "../src/editor/editOpsRust.ts";
+import { boneSummary, thickSummary } from "./editOpsSummary.ts";
 import { near } from "./rustGen.ts";
 import { createPolyline, createCircle, MM_TO_PIXEL as PX } from "../src/shapeTransform.ts";
 

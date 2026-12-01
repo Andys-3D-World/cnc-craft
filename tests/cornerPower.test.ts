@@ -1,7 +1,7 @@
 // Tests für die Ecken-Leistung (Laser mit M3) – laufen mit `npm test`
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cornerPowerPath, junctionSpeed } from "../src/cornerPower.ts";
+import { cornerPowerPath, junctionSpeed } from "./camParts.ts";
 
 const o = { accel: 1000, deviation: 0.02, minPct: 20 };
 
