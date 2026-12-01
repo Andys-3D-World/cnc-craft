@@ -667,6 +667,24 @@ pub fn parts(a: &serde_json::Value) -> Result<serde_json::Value, String> {
             Ok(serde_json::json!(corner_index(&pts)))
         }
         "cornerTie" => Ok(serde_json::json!(CORNER_TIE)),
+        // Richtung und Startpunkt von Hand (laserJob.ts): je Bahn { pts, closed, cut } → die Punkte in der Reihenfolge, in
+        // der gelasert wird (geschlossen: apply_cut_closed; offen: rückwärts bei „reverse“)
+        "applyCuts" => {
+            let list = a["paths"].as_array().ok_or("paths")?;
+            let mut out = Vec::with_capacity(list.len());
+            for p in list {
+                let pts: Vec<Pt> = serde_json::from_value(p["pts"].clone()).map_err(|e| e.to_string())?;
+                let cut: ShapeCut = serde_json::from_value(p["cut"].clone()).map_err(|e| e.to_string())?;
+                out.push(if p["closed"].as_bool().unwrap_or(false) {
+                    apply_cut_closed(pts, &cut)
+                } else if cut_dir(&cut) == Some("reverse") {
+                    pts.into_iter().rev().collect()
+                } else {
+                    pts
+                });
+            }
+            Ok(serde_json::json!(out))
+        }
         o => Err(format!("cutplan_parts: unknown op {o}")),
     }
 }

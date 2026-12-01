@@ -12,7 +12,7 @@
 import { MM_TO_PIXEL, shapeToPaths, type Pt } from "./shapeTransform";
 import { polygonArea } from "./polyOffset";
 import { bedSizeMm } from "./editor/editorState";
-import { applyCutClosed, applyCutOpen, cutDirOf, cutStartOf } from "./cutSetting";
+import { cutDirOf, cutStartOf } from "./cutSetting";
 import { getLayers, effectiveLayer, laserSettings, layerHasFill, layerHasLine, type LaserLayer } from "./laserLayers";
 import { foldLayersFirst } from "./foldBox";
 import { t, ascii, tMm } from "./i18n/i18n";
@@ -86,18 +86,26 @@ export function laserJob(shapes: any[]): Record<string, unknown> | { no: string 
     const fixedOpen = new Set<Pt[]>();
     // für die Planung in Rust (cutplan.rs): die rohen Pfade mit dem, was an ihrer Form gesetzt ist
     const rec = planRecording(), rustClosed: unknown[] = [], rustOpen: unknown[] = [];
+    const raws: { shape: any; closed: boolean; pts: Pt[]; cut: ReturnType<typeof shapeCutData> }[] = [];
     for (const s of list) {
       for (const p of shapeToPaths(s)) {
         if (p.pts.length < 2) continue;
-        const raw = p.pts.map(q => ({ x: q.x / MM_TO_PIXEL, y: q.y / MM_TO_PIXEL }));
-        if (p.closed) rustClosed.push({ pts: plain(raw), cut: shapeCutData(s) });
-        else rustOpen.push([plain(raw), cutDirOf(s)]);
-        const pts = p.closed ? applyCutClosed(raw, s) : applyCutOpen(raw, s);
-        (p.closed ? closed : open).push(pts);
-        if (p.closed) closedShape.set(pts, s);
-        else if (cutDirOf(s)) fixedOpen.add(pts);
+        const raw = plain(p.pts.map(q => ({ x: q.x / MM_TO_PIXEL, y: q.y / MM_TO_PIXEL })));
+        const cut = shapeCutData(s);
+        if (p.closed) rustClosed.push({ pts: raw, cut });
+        else rustOpen.push([raw, cutDirOf(s)]);
+        raws.push({ shape: s, closed: !!p.closed, pts: raw, cut });
       }
     }
+    // Richtung und Startpunkt von Hand anwenden: nur Rust (cutplan.rs, applyCuts)
+    const applied = raws.length ? rustOnly<Pt[][]>("cutplan_parts", { op: "applyCuts", paths: raws.map(r => ({ pts: r.pts, closed: r.closed, cut: r.cut })) }, "applyCuts",
+      (x: unknown) => x, (x: any) => Array.isArray(x) && x.length === raws.length && x.every((l: any) => Array.isArray(l) && l.length >= 2)) : [];
+    raws.forEach((r, k) => {
+      const pts = applied[k];
+      (r.closed ? closed : open).push(pts);
+      if (r.closed) closedShape.set(pts, r.shape);
+      else if (cutDirOf(r.shape)) fixedOpen.add(pts);
+    });
     // ---- Linie: Freischnitt und Haltestege je Kontur, kleine (innere) Konturen zuerst, offene Linien am Anfang ----
     // Freischnitt und Haltestege je Kontur plant nur Rust (cutplan.rs, im Fenster als WebAssembly)
     let startInTab = 0;
