@@ -202,20 +202,8 @@ test("jog checks: Rust's pinned answers pass, tampered ones fail", async () => {
   assert.ok(!j.prefsOk({ hold: false, level: "fast", feeds: { slow: 200, medium: 1000, fast: 99999 } }));
 });
 
-// sureNow: Rust's answer only when it is exactly the window's; otherwise the window's (machine commands, plans)
-test("sureNow: Rust only when equal, else the window", { skip: !existsSync(file) && "public/wasm/cnc_core.wasm not built" }, async () => {
-  assert.ok(await loadRustNow(readFileSync(file)));
-  const { sureNow, sameJson } = await import("../src/wasm/rustNow.ts");
-  const job = { job: { kind: "zero", pos: { x: 94, y: 44 }, found: { x: 100, y: 50 }, val: { x: 0, y: 0 } } };
-  assert.equal(sureNow("xy_probe_check", job, () => "G10 L20 P0 X-6.000 Y-6.000"), "G10 L20 P0 X-6.000 Y-6.000");
-  const warn = console.warn;
-  let warned = 0;
-  console.warn = () => { warned++; };
-  try {
-    assert.equal(sureNow("xy_probe_check", job, () => "G10 L20 P0 X0.000 Y0.000", "zero test"), "G10 L20 P0 X0.000 Y0.000", "the window wins");
-    assert.equal(sureNow("no_such_command", {}, () => 5), 5, "no Rust answer: the window");
-  } finally { console.warn = warn; }
-  assert.ok(warned >= 1);
+test("sameJson: same content, key order and undefined do not matter", async () => {
+  const { sameJson } = await import("../src/wasm/rustNow.ts");
   assert.ok(sameJson({ a: 1, b: [1, undefined] }, { b: [1, null], a: 1, c: undefined }));
   assert.ok(!sameJson({ a: 1 }, { a: 2 }));
 });

@@ -1,6 +1,6 @@
 /**
  * Rusts neue Fassung einer Liste übernehmen – an Ort und Stelle (dieselben Objekte, nur ihre Felder), damit Verweise
- * darauf gültig bleiben. Nur wenn Rust dieselben Formen in derselben Reihenfolge liefert; sonst false (dann rechnet das Fenster)
+ * darauf gültig bleiben. Nur wenn Rust dieselben Formen in derselben Reihenfolge liefert; sonst false (der Aufrufer entscheidet)
  */
 export function takeOver(list: any[], got: unknown): boolean {
   if (!Array.isArray(got) || got.length !== list.length || !got.every((g, i) => g && typeof g === "object" && g.id === list[i]?.id)) return false;

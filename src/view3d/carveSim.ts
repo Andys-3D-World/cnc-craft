@@ -46,30 +46,7 @@ export function profile(tool: ToolGeom | null): (r: number) => number {
   return r => (r > R ? Infinity : 0);
 }
 
-export function kernel(tool: ToolGeom | null, c: number): Kernel {
-  const R = Math.max(0.05, (tool?.diameter ?? 3) / 2);
-  const f = profile(tool);
-  const n = Math.ceil(R / c);
-  const list: [number, number, number, number][] = [];
-  for (let j = -n; j <= n; j++) for (let i = -n; i <= n; i++) {
-    const d = Math.hypot(i, j) * c;
-    if (d <= R + c * 0.5) { const z = f(Math.min(d, R)); list.push([i, j, z, d]); }
-  }
-  list.sort((a, b) => a[3] - b[3]);
-  return {
-    di: Int32Array.from(list.map(q => q[0])), dj: Int32Array.from(list.map(q => q[1])),
-    dz: Float32Array.from(list.map(q => q[2])), dist: Float32Array.from(list.map(q => q[3])), R
-  };
-}
 
-/**
- * Zellen um den Fräser für den genauen Abdruck: etwas größer als der Fräser, weil seine Mitte nicht auf einer
- * Zellmitte liegen muss. Die Höhe kommt dann aus dem echten Abstand (profile), nicht aus dieser Liste.
- */
-export function exactKernel(tool: ToolGeom | null, c: number): Kernel {
-  const k = kernel({ ...(tool ?? {}), type: "endmill", diameter: (tool?.diameter ?? 3) + 2 * c } as ToolGeom, c);
-  return { ...k, R: Math.max(0.05, (tool?.diameter ?? 3) / 2) };
-}
 
 /**
  * @param tools      Fräser je Abschnitt (Abschnitt = zwischen zwei Werkzeugwechseln); fehlt einer: 3-mm-Schaftfräser

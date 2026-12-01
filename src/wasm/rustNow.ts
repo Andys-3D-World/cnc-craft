@@ -67,11 +67,6 @@ export function rustNowIfKnown<T>(cmd: string, args: unknown): T | null {
   return call<T>(cmd, enc.encode(JSON.stringify(args)), false, true);
 }
 
-/** Sofort in Rust; ohne WebAssembly oder wenn die Antwort nicht passt (ok), rechnet das Fenster (ts) */
-export function nowOr<T>(cmd: string, args: unknown, ts: () => T, ok: (r: any) => boolean): T {
-  const r = rustNow<T>(cmd, args);
-  return r !== null && ok(r) ? r : ts();
-}
 
 /** Gleicher Inhalt wie über JSON (Reihenfolge der Schlüssel egal, undefined fällt weg wie bei JSON) */
 export function sameJson(a: unknown, b: unknown): boolean {
@@ -93,20 +88,6 @@ export function warnDiffers(name: string, data: unknown) {
   console.warn(`${name}: Rust (WebAssembly) differs from the window`, data);
 }
 
-/**
- * Beide rechnen; Rusts Antwort gilt nur, wenn sie genau gleich ist – sonst die des Fensters (und die Konsole sagt es).
- * Für Werte, die die Maschine verstellen oder fahren lassen (Nullpunkt-Befehle, Versatz, Fahrpläne).
- * pick: aus Rusts Antwort das Ergebnis holen (z. B. das erste einer Liste); label: Name für die Konsole.
- */
-export function sureNow<T>(cmd: string, args: unknown, ts: () => T, label = cmd, pick: (r: any) => unknown = r => r): T {
-  const w = ts(), r = rustNow<unknown>(cmd, args);
-  if (r === null) return w;
-  let x: unknown;
-  try { x = pick(r); } catch { return w; }
-  if (sameJson(x, w)) return x as T;
-  warnDiffers(label, { args, window: w, rust: x });
-  return w;
-}
 
 /**
  * Nur Rust: die Antwort aus Rust (pick wählt den Teil), sonst ein Fehler mit dem Namen – es gibt keine zweite Rechnung

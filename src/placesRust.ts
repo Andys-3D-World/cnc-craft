@@ -2,7 +2,7 @@
  * SPANNPLÄTZE IN RUST (src-tauri/src/places.rs, im Fenster als WebAssembly)
  *
  * Beim Speichern der Liste und beim Anzeigen und Setzen im Spannplatz-Bereich rechnen Rust und das Fenster beide; Rusts
- * Antwort gilt nur, wenn sie gleich ist (sureNow). Ohne WebAssembly rechnet das Fenster allein.
+ * Antwort gilt nur, wenn sie gleich ist.
  */
 import { CORNERS, cornerPoint, jaws, placeFromZero, zeroBlocked, zeroCommandFor, zeroFor, zeroOffset, type Place, type Rect, type XY } from "./places.ts";
 import { rustOnly } from "./wasm/rustNow.ts";
