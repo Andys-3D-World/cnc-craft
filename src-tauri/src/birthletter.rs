@@ -554,3 +554,24 @@ mod tests {
         println!("{} birth letter layouts and all symbols the same as birthLetter.ts", layouts.len());
     }
 }
+
+/// Für die Tests im Fenster (WebAssembly birth_grid_parts): Raster aus Fläche m und Zellgröße cell, darauf op "boxFits"
+/// { b, margin }, "widestBand" { ratio, hMax, margin, preferY } oder "placeBox" { occupied, w, h, margin, gap }
+#[allow(dead_code)]
+pub fn grid_parts(a: &Value) -> Result<Value, String> {
+    let m: Multi = serde_json::from_value(a["m"].clone()).map_err(|e| e.to_string())?;
+    let n = |k: &str| a[k].as_f64().unwrap_or(f64::NAN);
+    let g = make_grid(&m, n("cell"));
+    match a["op"].as_str().unwrap_or("") {
+        "boxFits" => {
+            let b: Bx = serde_json::from_value(a["b"].clone()).map_err(|e| e.to_string())?;
+            Ok(json!(box_fits(&g, &b, a["margin"].as_f64().unwrap_or(0.0))))
+        }
+        "widestBand" => Ok(json!({ "b": widest_band(&g, n("ratio"), n("hMax"), n("margin"), n("preferY")) })),
+        "placeBox" => {
+            let occ: Vec<Bx> = serde_json::from_value(a["occupied"].clone()).map_err(|e| e.to_string())?;
+            Ok(json!({ "b": place_box(&g, &occ, n("w"), n("h"), n("margin"), n("gap")) }))
+        }
+        _ => Err("op".into()),
+    }
+}

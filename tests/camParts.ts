@@ -166,3 +166,13 @@ export const rigidK = (r: unknown): { ap: number; fz: number } => gen("rigidK", 
 export const rulerTicks = (unit: "mm" | "inch", length: number): { pos: number; level: number; label: string | null }[] => gen("rulerTicks", { unit, length });
 /** Schattenbox: zu nahe kleine Ausschnitte füllen (shadowbox.rs; früher fillCloseHoles in src/shadowBox.ts) */
 export const fillCloseHoles = (layer: XY2[][][]): XY2[][][] => gen("fillCloseHoles", { layer });
+/** Geburtsbrief: Raster im Buchstaben (birthletter.rs; früher makeGrid/boxFits/widestBand/placeBox in src/birthLetter.ts).
+ *  Das „Raster“ ist hier nur Fläche + Zellgröße – Rust baut es bei jeder Frage neu */
+type BBox = { x: number; y: number; w: number; h: number };
+export type BirthGrid = { m: XY2[][][]; cell: number };
+export const makeGrid = (m: XY2[][][], cell: number): BirthGrid => ({ m, cell });
+export const boxFits = (g: BirthGrid, b: BBox, margin = 0): boolean => call("birth_grid_parts", { op: "boxFits", ...g, b, margin });
+export const widestBand = (g: BirthGrid, ratio: number, hMax: number, margin: number, preferY: number): BBox | null =>
+  call<{ b: BBox | null }>("birth_grid_parts", { op: "widestBand", ...g, ratio, hMax, margin, preferY }).b;
+export const placeBox = (g: BirthGrid, occupied: BBox[], w: number, h: number, margin: number, gap: number): BBox | null =>
+  call<{ b: BBox | null }>("birth_grid_parts", { op: "placeBox", ...g, occupied, w, h, margin, gap }).b;

@@ -9,7 +9,7 @@
  *   4. Geburtsdaten (Symbol über Text): jeweils dorthin, wo am meisten Abstand zu allem anderen ist
  *   5. kleine Motive (Herzen, Sterne, Blätter …) füllen den restlichen Platz
  * Grundlage ist ein Raster der Buchstabenfläche (Zelle ≈ Höhe/160) mit Summentabelle – damit ist „passt das
- * Rechteck ganz hinein?“ ein schneller Nachschlag. Der Rand zum Umriss wird dabei mitgeprüft.
+ * Rechteck ganz hinein?“ ein schneller Nachschlag. Die Aufteilung rechnet nur Rust (birthletter.rs).
  *
  * Symbole und Motive sind für CNC Craft gezeichnet (einfache Linien, gut zu gravieren).
  * Nur Geometrie (Tests: `npm test`). Alles in mm, Y nach oben.
@@ -24,109 +24,6 @@ export type IconKind = "clock" | "ruler" | "scale" | "feet";
 export const ICON_KINDS: IconKind[] = ["clock", "ruler", "scale", "feet"];
 export type MotifKind = "heart" | "star" | "leaf" | "flower" | "butterfly";
 export const MOTIF_KINDS: MotifKind[] = ["heart", "star", "leaf", "flower", "butterfly"];
-
-// ---------------------------------------------------------------------------------------------------
-// Raster der Fläche
-// ---------------------------------------------------------------------------------------------------
-
-export interface Grid { x0: number; y0: number; cell: number; nx: number; ny: number; sat: Int32Array } // sat: Anzahl Zellen AUSSERHALB
-
-function inside(m: MultiPolygon, x: number, y: number): boolean {
-  let c = false;
-  for (const poly of m) for (const r of poly) {
-    for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
-      const [xi, yi] = r[i], [xj, yj] = r[j];
-      if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c;
-    }
-  }
-  return c;
-}
-
-export function makeGrid(m: MultiPolygon, cell: number): Grid {
-  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-  for (const poly of m) for (const [x, y] of poly[0]) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
-  const nx = Math.max(1, Math.ceil((x1 - x0) / cell)), ny = Math.max(1, Math.ceil((y1 - y0) / cell));
-  const sat = new Int32Array((nx + 1) * (ny + 1));
-  for (let j = 0; j < ny; j++) {
-    let row = 0;
-    for (let i = 0; i < nx; i++) {
-      // Zelle zählt als innen, wenn Mitte und alle vier Ecken innen liegen (sicher, auch an schrägen Kanten)
-      const cx = x0 + i * cell, cy = y0 + j * cell;
-      const ok = inside(m, cx + cell / 2, cy + cell / 2) && inside(m, cx, cy) && inside(m, cx + cell, cy) && inside(m, cx, cy + cell) && inside(m, cx + cell, cy + cell);
-      row += ok ? 0 : 1;
-      sat[(j + 1) * (nx + 1) + i + 1] = sat[j * (nx + 1) + i + 1] + row;
-    }
-  }
-  return { x0, y0, cell, nx, ny, sat };
-}
-
-/** liegt das Rechteck (plus Rand) ganz in der Fläche? */
-export function boxFits(g: Grid, b: Box, margin = 0): boolean {
-  const i0 = Math.floor((b.x - margin - g.x0) / g.cell), j0 = Math.floor((b.y - margin - g.y0) / g.cell);
-  const i1 = Math.ceil((b.x + b.w + margin - g.x0) / g.cell), j1 = Math.ceil((b.y + b.h + margin - g.y0) / g.cell);
-  if (i0 < 0 || j0 < 0 || i1 > g.nx || j1 > g.ny) return false;
-  const W = g.nx + 1, s = g.sat;
-  return s[j1 * W + i1] - s[j0 * W + i1] - s[j1 * W + i0] + s[j0 * W + i0] === 0;
-}
-
-const boxDist = (a: Box, b: Box) => {
-  const dx = Math.max(0, Math.max(a.x, b.x) - Math.min(a.x + a.w, b.x + b.w));
-  const dy = Math.max(0, Math.max(a.y, b.y) - Math.min(a.y + a.h, b.y + b.h));
-  return Math.hypot(dx, dy);
-};
-
-/**
- * Rechteck w × h dorthin setzen, wo es ganz in die Fläche passt und am weitesten von allem Belegten entfernt ist
- * (mindestens `gap`). null = passt nirgends.
- */
-export function placeBox(g: Grid, occupied: Box[], w: number, h: number, margin: number, gap: number): Box | null {
-  let best: Box | null = null, bestD = -1;
-  const cx = g.x0 + g.nx * g.cell / 2, cy = g.y0 + g.ny * g.cell / 2;
-  for (let j = 0; j * g.cell + h <= g.ny * g.cell; j++) for (let i = 0; i * g.cell + w <= g.nx * g.cell; i++) {
-    const b = { x: g.x0 + i * g.cell, y: g.y0 + j * g.cell, w, h };
-    if (!boxFits(g, b, margin)) continue;
-    let d = Infinity;
-    for (const o of occupied) d = Math.min(d, boxDist(b, o));
-    if (d < gap) continue;
-    // gleich weit weg: lieber näher an der Mitte (ruhigeres Bild)
-    const score = Math.min(d, 1e6) - 1e-3 * Math.hypot(b.x + w / 2 - cx, b.y + h / 2 - cy);
-    if (score > bestD) { bestD = score; best = b; }
-  }
-  return best;
-}
-
-/**
- * Breitester waagerechter Streifen für einen Text mit Seitenverhältnis ratio (Breite/Höhe): größtmögliche Texthöhe
- * bis hMax. Bei gleicher Größe gewinnt der Streifen näher an `preferY`.
- */
-export function widestBand(g: Grid, ratio: number, hMax: number, margin: number, preferY: number): Box | null {
-  let best: Box | null = null, bestScore = -Infinity;
-  const W = g.nx + 1, s = g.sat;
-  for (let k = 0; k < 8; k++) {
-    const h = hMax * (1 - k * 0.08);
-    const rows = Math.ceil((h + 2 * margin) / g.cell);
-    for (let j = 0; j + rows <= g.ny; j++) {
-      // Spalten, die über die ganze Streifenhöhe innen sind → längster Lauf
-      let run = 0, bestRun = 0, bestEnd = 0;
-      for (let i = 0; i < g.nx; i++) {
-        const out = s[(j + rows) * W + i + 1] - s[j * W + i + 1] - s[(j + rows) * W + i] + s[j * W + i];
-        run = out === 0 ? run + 1 : 0;
-        if (run > bestRun) { bestRun = run; bestEnd = i + 1; }
-      }
-      const runW = bestRun * g.cell - 2 * margin;
-      if (runW <= 0) continue;
-      const th = Math.min(h, runW / ratio), tw = th * ratio;
-      const y = g.y0 + j * g.cell + margin + (h - th) / 2;
-      const score = th - 1e-3 * Math.abs(y + th / 2 - preferY);
-      if (score > bestScore) {
-        bestScore = score;
-        const xr0 = g.x0 + (bestEnd - bestRun) * g.cell + margin;
-        best = { x: xr0 + (runW - tw) / 2, y, w: tw, h: th };
-      }
-    }
-  }
-  return best;
-}
 
 // ---------------------------------------------------------------------------------------------------
 // Aufteilung

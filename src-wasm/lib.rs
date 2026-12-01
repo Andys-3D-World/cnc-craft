@@ -233,6 +233,7 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
             }
         }
         "birth_layout_check" => birthletter::layout_birth(&parse(a, "inp")?),
+        "birth_grid_parts" => birthletter::grid_parts(a)?,
         "shadow_box_check" => {
             let job: shadowbox::Job = parse(a, "job")?;
             match want_of(a) {
