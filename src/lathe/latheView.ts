@@ -1,11 +1,10 @@
 /** DREHTEIL IN 3D: Material mit Abtrag, Futter, Meißel, Reitstock und Bahnen. Für die Simulation und das Dreh-Fenster. */
 import { Viewer3D, type Mesh } from "../view3d/viewer3d";
 import { rustCutter } from "../toolRust";
-import { chuckMeshes, drillSpec, LatheReplay, partMeshes, pathLines, tailMesh, toolMeshes, type Tri, type TurnMove, type TurnStock } from "./latheSim";
+import { chuckMeshes, drillSpec, pathLines, tailMesh, toolMeshes, type Tri, type TurnMove, type TurnStock } from "./latheSim";
 import type { LatheSettings } from "./latheJob";
 import type { LatheTool } from "./turn";
-import { latheSimJob, latheSimSummary } from "./latheSimRust";
-import { checkImport, importInApp } from "../importers/importRust";
+import { latheSimJob } from "./latheSimRust";
 import { latheClose, latheFrame, latheOpen, latheOwns } from "../wasm/rustNow";
 
 export interface LatheScene { moves: TurnMove[]; stock: TurnStock; tail: { z: number; d: number } | null; side: -1 | 1; dir: 1 | -1; color: [number, number, number] }
@@ -16,8 +15,6 @@ const IX = { raw: 0, done: 1, face: 2, chuck: 3, jaws: 4, insert: 5, holder: 6, 
 export class LatheView {
   private v: Viewer3D;
   private scene: LatheScene | null = null;
-  /** Simulation im Fenster – nur ohne Rust (WebAssembly) oder wenn Rust scheitert */
-  replay: LatheReplay | null = null;
   /** Simulation in Rust (lathesim.rs als WebAssembly): Rust hält den Stand, je Bild kommen die fertigen Netze */
   private rust: { job: unknown; warnings: number[] } | null = null;
   private tool: LatheTool | null = null;
@@ -30,11 +27,11 @@ export class LatheView {
     this.scene = s; this.tool = null;
     latheClose(this);
     this.rust = null;
-    if (!s) { this.replay = null; this.v.setMeshes([], true); return; }
-    // Rust simuliert (lathesim.rs als WebAssembly); ohne WebAssembly oder wenn Rust ablehnt, das Fenster
+    if (!s) { this.v.setMeshes([], true); return; }
+    // nur Rust simuliert (lathesim.rs als WebAssembly); lehnt Rust ab, gibt es keinen Materialabtrag zu sehen
     const job = latheSimJob(s.moves, s.stock, s.side), opened = latheOpen(this, job);
-    if (opened && Array.isArray(opened.warnings)) { this.rust = { job, warnings: opened.warnings }; this.replay = null; }
-    else this.startWindowSim(s);
+    if (opened && Array.isArray(opened.warnings)) this.rust = { job, warnings: opened.warnings };
+    else console.warn("lathe simulation: Rust (WebAssembly) did not open the job");
     const m = (t: Tri, color: [number, number, number], ghost = false): Mesh => ({ pos: [], nrm: [], data: t.data.length ? t.data : DOT.data, index: t.index.length ? t.index : DOT.index, color, ghost });
     const ch = chuckMeshes(-s.stock.stickOut, s.stock.R), p = pathLines(s.moves, s.side), line = (a: number[], color: [number, number, number]): Mesh => ({ pos: a.length ? a : [0, 0, 0, 0, 0, 0], nrm: new Array(Math.max(6, a.length)).fill(0), color, lines: true, ghost: true });
     const shade = (f: number): [number, number, number] => [s.color[0] * f, s.color[1] * f, s.color[2] * f];
@@ -49,14 +46,8 @@ export class LatheView {
     if (!keepView) this.preset("iso");
     this.update(true);
   }
-  /** Fenster simuliert selbst (in der App vergleicht Rust später) */
-  private startWindowSim(s: LatheScene) {
-    this.rust = null;
-    this.replay = new LatheReplay(s.moves, s.stock);
-    if (importInApp() && s.moves.length <= 100_000) checkImport("lathe_sim_check", { job: latheSimJob(s.moves, s.stock, s.side) }, latheSimSummary(this.replay, s.moves, s.stock, s.side));
-  }
   /** Eilfahrten ins Material (Zeilen) */
-  get warnings(): number[] { return this.rust ? this.rust.warnings : this.replay?.warnings ?? []; }
+  get warnings(): number[] { return this.rust ? this.rust.warnings : []; }
   setProgress(i: number, frac: number) { this.i = i; this.frac = frac; this.update(false); }
   /** alles neu zeichnen (z. B. Schnitt an/aus) */
   update(all: boolean) {
@@ -67,16 +58,9 @@ export class LatheView {
     let p: { raw: Tri; done: Tri; face: Tri } | null = null;
     if (this.rust) {
       // gehört die Sitzung inzwischen einer anderen Ansicht (oder wurde die Datei neu geladen): neu öffnen
-      if (!latheOwns(this) && !latheOpen(this, this.rust.job)) this.startWindowSim(s);
-      else p = latheFrame(this, target, frac, this.cut);
-      if (!p && this.rust) this.startWindowSim(s);
+      if (latheOwns(this) || latheOpen(this, this.rust.job)) p = latheFrame(this, target, frac, this.cut);
     }
-    const r = this.replay;
-    if (!p) {
-      if (!r) return;
-      r.setTarget(target, frac);
-      p = partMeshes(r, s.stock.R, this.cut);
-    }
+    if (!p) return;
     this.v.replace(IX.raw, p.raw.data, p.raw.index); this.v.replace(IX.done, p.done.data, p.done.index); this.v.replace(IX.face, p.face.data, p.face.index);
     const m = this.i >= 0 ? s.moves[Math.min(this.i, s.moves.length - 1)] : undefined, t = m?.tool ?? null;
     if (t !== this.tool) {
