@@ -1,3 +1,4 @@
+import "./rustGen.ts"; // loads the WebAssembly
 // Rotary axis with a 3D model: TypeScript (src/rotary3d.ts) and Rust (src-tauri/src/rotary3d.rs) must put the model on
 // the axis the same way (meshForRotary), turn it for each side (rotateX), make the same roughing and finishing paths from
 // a height field and chain them (roughRotary, finishRotary, thin3, chainRotary), and the same preview (fieldPreview) –

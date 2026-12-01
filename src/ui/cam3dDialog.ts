@@ -25,7 +25,7 @@ import { cutDiameter, isBallTip, stepDia } from "../toolLibrary";
 import { rotary, setRotary, applyRotary, rotaryCheck } from "../rotary";
 import { axesToMachine } from "../rotaryWrap";
 import { HeightField, detailLoss } from "../relief/heightField.ts";
-import { RField, meshForRotary, rotateX, roughRotary, finishRotary, chainRotary, fieldPreview } from "../rotary3d";
+import { RField, meshForRotary } from "../rotary3d";
 import { pathsFromRaw, rotaryRun, turnedFromRaw } from "../rotary3dRust";
 import { withPost, postedText, postFileName, postExtensions } from "../post/postExport";
 
@@ -276,7 +276,6 @@ export function openCam3D(name: string, pos: Float32Array, log: (s: string) => v
     const key = o.raxis + "|" + o.rlen;
     if (rmCache?.key === key && rmCache.rust) return rmCache.m;
     const rr = await rotaryRun({ kind: "mesh", axis: o.raxis, length: Math.max(0.1, o.rlen) }, pos);
-    if (!rr) return rotaryMesh();
     if (o.raxis + "|" + o.rlen === key) rmCache = { key, m: { tris: rr.data, maxR: rr.head.maxR, scale: rr.head.scale }, rust: true };
     return { tris: rr.data, maxR: rr.head.maxR as number, scale: rr.head.scale as number };
   };
@@ -322,12 +321,11 @@ export function openCam3D(name: string, pos: Float32Array, log: (s: string) => v
       const m = MATERIALS.find(x => x.id === mat) || MATERIALS[0];
       // rundum: Fräsergebnis aus dem Höhenfeld auf dem Zylinder; mehrere Seiten: das Modell (wie es am Ende aussieht)
       if (preview) {
-        // in der App rechnet Rust die Vorschau (rotary3d.rs), sonst das Fenster
+        // Vorschau nur in Rust (rotary3d.rs)
         const pr = preview;
         const rp = await rotaryRun({ kind: "preview", r: rotary.diameter / 2, x0: pr.x0, dx: pr.dx, nx: pr.nx, nt: pr.nt }, pr.h);
         if (closed || !paths || preview !== pr) return; // inzwischen zu oder neu gerechnet
-        const pv: CarveResult = rp ? { nx: rp.head.nx, ny: rp.head.ny, x0: rp.head.x0, y0: rp.head.y0, cell: rp.head.cell, h: rp.data, minZ: rp.head.minZ, moves: rp.head.moves }
-          : fieldPreview(pr, rotary.diameter / 2);
+        const pv: CarveResult = { nx: rp.head.nx, ny: rp.head.ny, x0: rp.head.x0, y0: rp.head.y0, cell: rp.head.cell, h: rp.data, minZ: rp.head.minZ, moves: rp.head.moves };
         viewer.setMeshes(cylinderCarveScene(pv, m, rotary.diameter), keepView);
       }
       else viewer.setMeshes([triMesh(rotaryMesh().tris, [m.base[0] / 255, m.base[1] / 255, m.base[2] / 255])], keepView);
@@ -377,13 +375,12 @@ export function openCam3D(name: string, pos: Float32Array, log: (s: string) => v
       const h = await computeRotaryField({ ...cutterShape(op.tool), allowance, x0: 0, dx, nx, nt, core }, prog(my, key));
       return { x0: 0, dx, nx, nt, h };
     };
-    let last: RField | null = null, fRough: RField | null = null, fFinish: RField | null = null;
+    let last: RField | null = null;
     const head: Record<string, unknown> = { kind: "wrap", r: R }, data: Float32Array[] = [];   // Auftrag für Rust
     const fh = (f: RField) => ({ x0: f.x0, dx: f.dx, nx: f.nx, nt: f.nt });
     if (j.rough) {
       const f = await field(j.rough, Math.min(j.rough.stepOver, 0.9 * cutDiameter(j.rough.tool) / 2), j.rough.allowance, "c3d.progRough");
       if (closed || my !== run) return null;
-      fRough = f;
       head.rough = { ...fh(f), stepDown: j.rough.stepDown, core, tol: 0.01 }; data.push(f.h);
       last = f;
     }
@@ -391,21 +388,13 @@ export function openCam3D(name: string, pos: Float32Array, log: (s: string) => v
       const f = await field(j.finish, o.rdir === "x" ? j.finish.stepOver : null, 0, "c3d.progFinish");
       if (closed || my !== run) return null;
       const levelStep = j.rough ? 0 : j.finish.stepDown;
-      fFinish = f;
       head.finish = { ...fh(f), dir: o.rdir, stepOver: j.finish.stepOver, tol: j.finish.tolerance, levelStep }; data.push(f.h);
       last = f;
     }
-    // in der App rechnet Rust die Bahnen aus den Höhenfeldern (rotary3d.rs), sonst das Fenster (rotary3d.ts)
+    // die Bahnen aus den Höhenfeldern rechnet nur Rust (rotary3d.rs)
     const rr = await rotaryRun(head, ...data);
     if (closed || my !== run) return null;
-    let out: Path3D[];
-    if (rr) out = pathsFromRaw(rr);
-    else {
-      out = [];
-      if (fRough && j.rough) out.push(...roughRotary(fRough, R, j.rough.stepDown, core, 0.01));
-      if (fFinish && j.finish) out.push(...finishRotary(fFinish, R, o.rdir, j.finish.stepOver, j.finish.tolerance, j.rough ? 0 : j.finish.stepDown));
-      chainRotary(out, R);
-    }
+    const out: Path3D[] = pathsFromRaw(rr);
     const flat = gcode3d(out, j, { rotary: "wrap" });
     // Bahnen sind intern (Achse entlang X) – applyRotary dreht bei Achse entlang Y selbst auf die Maschine
     const res = applyRotary(flat, rotary, "internal");
@@ -418,14 +407,13 @@ export function openCam3D(name: string, pos: Float32Array, log: (s: string) => v
     const R = rotary.diameter / 2, core = Math.max(0, o.rcore / 2), n = Math.round(o.rsides);
     const base = (await rotaryMeshJob()).tris;
     const rough: Path3D[] = [], fin: Path3D[] = [];
-    // in der App dreht Rust das Modell für alle Seiten (rotary3d.rs), sonst das Fenster
+    // Rust dreht das Modell für alle Seiten (rotary3d.rs)
     const degs = Array.from({ length: n }, (_, k) => (k * 360) / n);
-    const rt = await rotaryRun({ kind: "rotate", degs }, base);
-    const turned = rt ? turnedFromRaw(rt) : null;
+    const turned = turnedFromRaw(await rotaryRun({ kind: "rotate", degs }, base));
     if (closed || my !== run) return null;
     for (let k = 0; k < n; k++) {
       const a = degs[k];
-      const P = turned ? turned[k] : rotateX(base, a);
+      const P = turned[k];
       const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
       for (let i = 0; i < P.length; i += 3) for (let q = 0; q < 3; q++) { lo[q] = Math.min(lo[q], P[i + q]); hi[q] = Math.max(hi[q], P[i + q]); }
       const top = hi[2];

@@ -337,6 +337,66 @@ pub enum Head {
         #[serde(flatten)]
         field: FieldHead,
     },
+    /// nur Schruppen (ohne Aneinanderhängen); Daten = Höhenfeld
+    Rough {
+        r: f64,
+        #[serde(flatten)]
+        o: RoughHead,
+    },
+    /// nur Schlichten (ohne Aneinanderhängen); Daten = Höhenfeld
+    Finish {
+        r: f64,
+        #[serde(flatten)]
+        o: FinishHead,
+    },
+    /// Bahnen aneinanderhängen; Daten = alle Punkte hintereinander
+    Chain { r: f64, paths: Vec<PathHead> },
+    /// Punkte ausdünnen; Daten = x, y, z hintereinander
+    Thin { tol: f64 },
+}
+
+/// Bahn ohne Punkte (die stehen in den Daten): Art, Ebene, Oberkante, Anzahl Werte
+#[derive(Deserialize, Debug)]
+pub struct PathHead {
+    pub kind: f64,
+    pub layer: f64,
+    pub top: f64,
+    pub n: usize,
+}
+
+fn paths_from(list: &[PathHead], data: &[f32]) -> Result<Vec<Path3D>, String> {
+    let mut at = 0;
+    let out = list
+        .iter()
+        .map(|p| {
+            let pts = data.get(at..at + p.n).ok_or("rotary3d: path data too short")?.to_vec();
+            at += p.n;
+            Ok(Path3D { kind: p.kind, layer: p.layer, top: p.top, pts })
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    if at != data.len() {
+        return Err("rotary3d: path data too long".into());
+    }
+    Ok(out)
+}
+
+fn thin_data(data: &[f32], tol: f64) -> Vec<f32> {
+    let pts: Vec<[f64; 3]> = data.chunks_exact(3).map(|c| [c[0] as f64, c[1] as f64, c[2] as f64]).collect();
+    thin3(&pts, tol).iter().flat_map(|p| [p[0] as f32, p[1] as f32, p[2] as f32]).collect()
+}
+
+/// die Bahnen nach einem Schritt (Schruppen, Schlichten, Aneinanderhängen)
+fn step_paths(head: &Head, data: &[f32]) -> Result<Option<Vec<Path3D>>, String> {
+    Ok(match head {
+        Head::Rough { r, o } => Some(rough_rotary(&field(&o.field, data, 0)?, *r, o.step_down, o.core, o.tol)),
+        Head::Finish { r, o } => Some(finish_rotary(&field(&o.field, data, 0)?, *r, o.dir == "x", o.step_over, o.tol, o.level_step)),
+        Head::Chain { r, paths } => {
+            let mut p = paths_from(paths, data)?;
+            chain_rotary(&mut p, *r);
+            Some(p)
+        }
+        _ => None,
+    })
 }
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
@@ -391,6 +451,8 @@ pub fn run(head: &Head, data: &[f32]) -> Result<serde_json::Value, String> {
         Head::Rotate { degs } => json!(degs.iter().map(|d| f32_hash(&rotate_x(data, *d))).collect::<Vec<_>>()),
         Head::Wrap { r, rough, finish } => json!(summary(&wrap_paths(*r, rough, finish, data)?)),
         Head::Preview { r, field: fh } => json!(field_preview(&field(fh, data, 0)?, *r).0),
+        Head::Thin { tol } => json!(f32_hash(&thin_data(data, *tol))),
+        Head::Rough { .. } | Head::Finish { .. } | Head::Chain { .. } => json!(summary(&step_paths(head, data)?.unwrap_or_default())),
     })
 }
 
@@ -426,8 +488,12 @@ pub fn run_raw(head: &Head, data: &[f32]) -> Result<Vec<u8>, String> {
             }
             pack(json!({ "each": data.len(), "count": degs.len() }), &all)
         }
-        Head::Wrap { r, rough, finish } => {
-            let out = wrap_paths(*r, rough, finish, data)?;
+        Head::Thin { tol } => pack(json!({}), &thin_data(data, *tol)),
+        Head::Wrap { .. } | Head::Rough { .. } | Head::Finish { .. } | Head::Chain { .. } => {
+            let out = match head {
+                Head::Wrap { r, rough, finish } => wrap_paths(*r, rough, finish, data)?,
+                _ => step_paths(head, data)?.unwrap_or_default(),
+            };
             let mut all = vec![];
             let list: Vec<serde_json::Value> = out
                 .iter()
@@ -443,6 +509,19 @@ pub fn run_raw(head: &Head, data: &[f32]) -> Result<Vec<u8>, String> {
             pack(serde_json::to_value(&p).map_err(|e| e.to_string())?, &h)
         }
     })
+}
+
+
+/// Für das Fenster (WebAssembly rotary3d_parts): op "thin" { pts: [[x, y, z]], tol } → Punkte (genau, mit f64)
+#[allow(dead_code)]
+pub fn parts(a: &serde_json::Value) -> Result<serde_json::Value, String> {
+    match a.get("op").and_then(|v| v.as_str()).unwrap_or("") {
+        "thin" => {
+            let pts: Vec<[f64; 3]> = serde_json::from_value(a["pts"].clone()).map_err(|e| e.to_string())?;
+            Ok(serde_json::json!(thin3(&pts, a["tol"].as_f64().unwrap_or(f64::NAN))))
+        }
+        o => Err(format!("rotary3d_parts: unknown op {o}")),
+    }
 }
 
 #[cfg(test)]
@@ -512,7 +591,8 @@ mod tests {
                 assert_eq!(d.len(), each * count, "all sides");
                 serde_json::json!((0..count).map(|k| f32_hash(&d[k * each..(k + 1) * each])).collect::<Vec<_>>())
             }
-            Head::Wrap { .. } => {
+            Head::Thin { .. } => serde_json::json!(f32_hash(&d)),
+            Head::Wrap { .. } | Head::Rough { .. } | Head::Finish { .. } | Head::Chain { .. } => {
                 let mut at = 0;
                 let list: Vec<Value> = h["paths"].as_array().unwrap().iter().map(|p| {
                     let k = p["n"].as_u64().unwrap() as usize;

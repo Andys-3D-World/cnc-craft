@@ -403,7 +403,7 @@ pub fn parts(a: &serde_json::Value) -> Result<serde_json::Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::{json, Value};
+    use serde_json::Value;
     use std::io::Read;
 
     fn same(a: &Value, b: &Value, at: &str) {

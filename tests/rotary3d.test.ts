@@ -1,3 +1,4 @@
+import "./rustGen.ts"; // loads the WebAssembly (rotary 3D is calculated only in Rust)
 // Tests für Drehachse + 3D-Modell (Rundum-Bahnen, Modell auf die Achse legen) – laufen mit `npm test`
 import { test } from "node:test";
 import assert from "node:assert/strict";

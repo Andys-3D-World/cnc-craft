@@ -1,12 +1,13 @@
 /**
  * DREHACHSE + 3D-MODELL IN RUST (rotary3d.rs)
  *
- * Der Auftrag als Rohdaten (Kopf als JSON, dann die f32-Werte von Modell oder Höhenfeldern). In der App rechnet Rust
- * (rotary3d_run) und schickt die ganzen Ergebnisse als Rohdaten zurück (rotaryRun/unpack); ohne Rust rechnet das Fenster
- * (rotary3d.ts). Die kurzen Zusammenfassungen (Anzahl, Prüfsumme über die f32-Bits) nutzt der Zwillings-Test.
+ * Der Auftrag als Rohdaten (Kopf als JSON, dann die f32-Werte von Modell oder Höhenfeldern). Gerechnet wird nur in Rust:
+ * in der App über die Brücke (rotaryRun, für die langen Rechnungen), sonst und sofort als WebAssembly (rotaryNow).
+ * Die kurzen Zusammenfassungen (Anzahl, Prüfsumme über die f32-Bits) nutzt der Test.
  */
 import { f32Hash } from "./relief/reliefRust.ts";
 import { importInApp } from "./importers/importRust.ts";
+import { rustNowBin } from "./wasm/rustNow.ts";
 import type { Path3D } from "./cam3d.ts";
 import type { CarveResult } from "./view3d/carveSim.ts";
 
@@ -33,13 +34,22 @@ export function unpack(buf: ArrayBuffer): { head: any; data: Float32Array } {
   return { head: JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, n))), data: new Float32Array(buf.slice(4 + n)) };
 }
 
-/** In der App: Rust rechnet den Auftrag (wie rotary3d_check); null = ohne Rust oder gescheitert – dann rechnet das Fenster */
-export async function rotaryRun(head: unknown, ...data: Float32Array[]): Promise<{ head: any; data: Float32Array } | null> {
-  if (!importInApp()) return null;
-  try {
-    const { invoke } = await import("@tauri-apps/api/core");
-    return unpack(await invoke<ArrayBuffer>("rotary3d_run", rotaryBody(head, ...data)));
-  } catch (e) { console.warn("rotary3d_run failed in Rust, the window calculates:", e); return null; }
+/** Sofort in Rust (WebAssembly): derselbe Auftrag wie rotary3d_run; wirft, wenn Rust nicht antwortet */
+export function rotaryNow(head: unknown, ...data: Float32Array[]): { head: any; data: Float32Array } {
+  const r = rustNowBin("rotary3d_run", rotaryBody(head, ...data));
+  if (!r) throw new Error("rotary 3D: no answer from Rust (WebAssembly)");
+  return { head: r.head, data: new Float32Array(r.body) };
+}
+
+/** Rust rechnet den Auftrag: in der App über die Brücke (blockiert das Fenster nicht), sonst oder wenn sie scheitert sofort */
+export async function rotaryRun(head: unknown, ...data: Float32Array[]): Promise<{ head: any; data: Float32Array }> {
+  if (importInApp()) {
+    try {
+      const { invoke } = await import("@tauri-apps/api/core");
+      return unpack(await invoke<ArrayBuffer>("rotary3d_run", rotaryBody(head, ...data)));
+    } catch (e) { console.warn("rotary3d_run over the bridge failed, Rust in the window calculates:", e); }
+  }
+  return rotaryNow(head, ...data);
 }
 
 /** Bahnen aus der Antwort (Kopf { paths: [{ kind, layer, top, n }] }, Punkte hintereinander) */

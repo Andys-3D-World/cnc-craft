@@ -109,6 +109,7 @@
 #[path = "../src-tauri/src/plasmagcode.rs"] pub mod plasmagcode;
 #[path = "../src-tauri/src/imgraster.rs"] pub mod imgraster;
 #[path = "../src-tauri/src/pcbiso.rs"] pub mod pcbiso;
+#[path = "../src-tauri/src/rotary3d.rs"] pub mod rotary3d;
 
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -137,6 +138,7 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
         "pocket_parts" => pocket::parts(a)?,
         "polyoffset_parts" => polyoffset::parts(a)?,
         "vcarve_parts" => vcarve::parts(a)?,
+        "rotary3d_parts" => rotary3d::parts(a)?,
         // Isolationsbahnen der Platine wie pcb_isolate in der App (minGap: unendlich = null)
         "pcb_isolate" => json!(pcbiso::isolate(&parse(a, "job")?)),
         "mill_parts" => millgcode::parts(a)?,
@@ -660,6 +662,11 @@ fn rotary_wrap(data: &[u8]) -> Result<Vec<u8>, String> {
 fn dispatch_bin(cmd: &str, data: &[u8]) -> Result<Vec<u8>, String> {
     match cmd {
         "rotary_wrap" => rotary_wrap(data),
+        // Drehachse + 3D-Modell wie rotary3d_run in der App: Kopf (JSON) + f32 hinein, Antwort Kopf + f32 (rotary3d.rs run_raw)
+        "rotary3d_run" => {
+            let (head, d) = rotary3d::split_body(data)?;
+            rotary3d::run_raw(&head, &d)
+        }
         // Bildgravur (imgraster.rs): 4 Bytes Länge, Kopf (JSON: op und Maße), dann Graustufen als f32. Antwort: Kopf "{}" + f32
         "imgraster_parts" => {
             if data.len() < 4 {
