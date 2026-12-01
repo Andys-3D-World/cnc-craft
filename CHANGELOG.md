@@ -5,6 +5,7 @@
 **Improved**
 - **SVG files read only by the Rust core.** Path data and transforms of an imported SVG now come only from Rust (also in the browser preview); the window copy (`svgPath.ts`) and the background comparison are gone. A path with broken numbers is skipped with a message (all 7 languages) instead of drawing points that are not numbers. The pinned cases give the same result as before. Not tried with many real-world SVG files yet.
 - **Laser test card built only by the Rust core.** The preview in the test card window and the card that is inserted now both come from Rust (`testcard.rs`, also in the browser preview); until now the preview and the browser used the window's own copy. If Rust does not answer, a message says so and nothing is inserted (all 7 languages). Not tried at a laser.
+- **Linked copies kept in step only by the Rust core.** After every change, after undo/redo, when a generator runs again and when a project opens, the copies now always follow their original in Rust – also in big drawings with images, which until now went to the window's own copy. Long texts such as image data go to Rust only as short placeholders made from their content and come back afterwards, so this stays fast (a few milliseconds) and the image data is never touched. Copies of images whose fingerprint was made the old way are brought up to date once. If Rust does not answer, the copies stay as they are and a message says so (all 7 languages). Checked with all pinned cases, also with image data added.
 
 ## 0.5.0 Beta
 

@@ -9,12 +9,13 @@ import { linkLists, otherLists, bedName } from "./beds";
 import { t } from "../i18n/i18n";
 import { groupBounds, newId, shapeToPaths } from "../shapeTransform";
 import { isLinked, linkClones, referencedIds, unlinkShapes, stripLinks } from "../linkedCopies";
-import { refreshChecked, relinkChecked, syncChecked } from "./linkRust";
+import { refreshChecked, relinkChecked, setLinkReport, syncChecked } from "./linkRust";
 
 let log: (s: string) => void = () => {};
 
 export function initLinks(appendToConsole: (s: string) => void) {
   log = appendToConsole;
+  setLinkReport(key => log(t(key)));
   setLinkHooks(syncAfterAction, refreshShown);
 }
 

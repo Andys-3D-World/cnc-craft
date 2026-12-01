@@ -642,6 +642,7 @@
   "link.grouped": "[Lié] Les formes libres de la sélection ont été groupées en une seule pièce, pour que les trous restent avec leur contour.",
   "link.blocked": "[Lié] Une copie liée peut seulement être déplacée, tournée et mise en miroir – la modification a été annulée. Modifiez l’original (clic droit → Copies liées → Sélectionner l’original) ou déliez d’abord la copie.",
   "link.orphaned": "[Lié] {n} copie(s) liée(s) n’ont plus d’original – ce sont maintenant des formes normales.",
+  "link.noRust": "[Lié] Rust (WebAssembly) n’a pas répondu – les copies liées n’ont pas été mises à jour.",
   "link.unlinked": "[Lié] {n} copie(s) déliée(s) – ce sont maintenant des formes normales.",
   "link.noneSelected": "[Lié] Aucune copie liée ni aucun original sélectionné.",
   "link.originalElsewhere": "[Lié] L’original se trouve sur un autre plateau ou de l’autre côté : {bed}.",

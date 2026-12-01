@@ -642,6 +642,7 @@
   "link.grouped": "[Vinculado] Las formas sueltas de la selección se agruparon en una pieza, para que los agujeros sigan con su contorno.",
   "link.blocked": "[Vinculado] Una copia vinculada solo se puede mover, girar y reflejar – el cambio se ha deshecho. Cambia el original (clic derecho → Copias vinculadas → Seleccionar original) o desvincula antes la copia.",
   "link.orphaned": "[Vinculado] {n} copia(s) vinculada(s) ya no tienen original – ahora son formas normales.",
+  "link.noRust": "[Vinculado] Rust (WebAssembly) no ha respondido: las copias vinculadas no se han actualizado.",
   "link.unlinked": "[Vinculado] {n} copia(s) desvinculada(s) – ahora son formas normales.",
   "link.noneSelected": "[Vinculado] No hay ninguna copia vinculada ni original seleccionado.",
   "link.originalElsewhere": "[Vinculado] El original está en otra cama o en el otro lado: {bed}.",

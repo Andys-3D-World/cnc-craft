@@ -642,6 +642,7 @@
   "link.grouped": "[Verknüpft] Die losen Formen der Auswahl wurden zu einem Teil gruppiert, damit Löcher bei ihrer Kontur bleiben.",
   "link.blocked": "[Verknüpft] Eine verknüpfte Kopie kann nur verschoben, gedreht und gespiegelt werden – die Änderung wurde zurückgenommen. Ändere das Original (Rechtsklick → Verknüpfte Kopien → Original auswählen) oder löse vorher die Verknüpfung.",
   "link.orphaned": "[Verknüpft] {n} verknüpfte Kopie(n) haben kein Original mehr – sie sind jetzt normale Formen.",
+  "link.noRust": "[Verknüpft] Rust (WebAssembly) hat nicht geantwortet – die verknüpften Kopien wurden nicht nachgezogen.",
   "link.unlinked": "[Verknüpft] Verknüpfung von {n} Kopie(n) gelöst – sie sind jetzt normale Formen.",
   "link.noneSelected": "[Verknüpft] Keine verknüpfte Kopie und kein Original ausgewählt.",
   "link.originalElsewhere": "[Verknüpft] Das Original liegt auf einem anderen Bett oder auf der anderen Seite: {bed}.",

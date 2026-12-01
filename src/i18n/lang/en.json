@@ -642,6 +642,7 @@
   "link.grouped": "[Linked] The loose shapes of the selection were grouped into one part, so that holes stay with their outline.",
   "link.blocked": "[Linked] A linked copy can only be moved, turned and mirrored – the change was undone. Change the original (right-click → Linked copies → Select original) or unlink the copy first.",
   "link.orphaned": "[Linked] {n} linked copy/copies have no original any more – they are normal shapes now.",
+  "link.noRust": "[Linked] Rust (WebAssembly) did not answer – the linked copies were not updated.",
   "link.unlinked": "[Linked] {n} copy/copies unlinked – they are normal shapes now.",
   "link.noneSelected": "[Linked] No linked copy or original selected.",
   "link.originalElsewhere": "[Linked] The original lies on another bed or side: {bed}.",

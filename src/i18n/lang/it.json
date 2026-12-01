@@ -642,6 +642,7 @@
   "link.grouped": "[Collegato] Le forme sciolte della selezione sono state raggruppate in un unico pezzo, così i fori restano con il loro contorno.",
   "link.blocked": "[Collegato] Una copia collegata si può solo spostare, ruotare e specchiare – la modifica è stata annullata. Modifica l’originale (clic destro → Copie collegate → Seleziona l’originale) o scollega prima la copia.",
   "link.orphaned": "[Collegato] {n} copia/e collegata/e non hanno più un originale – ora sono forme normali.",
+  "link.noRust": "[Collegato] Rust (WebAssembly) non ha risposto: le copie collegate non sono state aggiornate.",
   "link.unlinked": "[Collegato] {n} copia/e scollegata/e – ora sono forme normali.",
   "link.noneSelected": "[Collegato] Nessuna copia collegata né originale selezionato.",
   "link.originalElsewhere": "[Collegato] L’originale si trova su un altro piano o sull’altro lato: {bed}.",

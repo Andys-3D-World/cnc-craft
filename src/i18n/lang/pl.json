@@ -642,6 +642,7 @@
   "link.grouped": "[Połączone] Luźne kształty zaznaczenia zgrupowano w jedną część, aby otwory zostały przy swoim konturze.",
   "link.blocked": "[Połączone] Połączoną kopię można tylko przesuwać, obracać i odbijać – zmiana została cofnięta. Zmień oryginał (prawy klik → Kopie połączone → Zaznacz oryginał) albo najpierw rozłącz kopię.",
   "link.orphaned": "[Połączone] Połączone kopie bez oryginału: {n} – są teraz zwykłymi kształtami.",
+  "link.noRust": "[Powiązane] Rust (WebAssembly) nie odpowiedział – powiązane kopie nie zostały zaktualizowane.",
   "link.unlinked": "[Połączone] Rozłączone kopie: {n} – są teraz zwykłymi kształtami.",
   "link.noneSelected": "[Połączone] Nie zaznaczono połączonej kopii ani oryginału.",
   "link.originalElsewhere": "[Połączone] Oryginał leży na innym stole lub po drugiej stronie: {bed}.",
