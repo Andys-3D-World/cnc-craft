@@ -53,3 +53,18 @@ export const mirrorX = <T extends { x: number }>(pts: T[], x0: number): T[] => p
 export const cornerIndex = (loop: Pt[]): number => call("cutplan_parts", { op: "cornerIndex", pts: loop.map(xy) });
 /** ab diesem Unterschied gilt eine Ecke als schärfer (CORNER_TIE in cutplan.rs) */
 export const CORNER_TIE: number = call("cutplan_parts", { op: "cornerTie" });
+
+/** Fräsrichtung (wants_ccw / orient_loop in millgcode.rs; früher src/millDir.ts) */
+type Side = "outside" | "inside";
+export const wantsCcw = (side: Side, dir: string): boolean | null => {
+  if (dir !== "climb" && dir !== "conventional") return null; // Rust antwortet hier mit null – rustNow kann das nicht von „keine Antwort“ unterscheiden
+  return call<boolean>("mill_parts", { op: "wantsCcw", side, dir });
+};
+export const orientLoop = <T extends Pt>(loop: T[], side: Side, dir: string): T[] => {
+  const order = call<number[]>("mill_parts", { op: "orientLoop", pts: loop.map(xy), side, dir });
+  return order.every((k, i) => k === i) ? loop : order.map(k => loop[k]);
+};
+/** Befehl für einen Vollkreis (wie in millgcode.rs): Standard = fallback */
+export const circleCmd = (side: Side, dir: string, fallback: "G2" | "G3" = "G2"): "G2" | "G3" => { const c = wantsCcw(side, dir); return c === null ? fallback : c ? "G3" : "G2"; };
+/** Bogen rückwärts fahren? (wie in millgcode.rs) */
+export const arcNeedsReverse = (clockwise: boolean, side: Side, dir: string): boolean => { const c = wantsCcw(side, dir); return c !== null && c === clockwise; };

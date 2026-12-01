@@ -360,6 +360,16 @@ const DRIFT_SLOT: &str = "(#drift-slot#)";
 #[allow(dead_code)]
 pub fn parts(a: &serde_json::Value) -> Result<serde_json::Value, String> {
     match a.get("op").and_then(|v| v.as_str()).unwrap_or("") {
+        // Fräsrichtung (wants_ccw / orient_loop): side "inside" | "outside", dir "" | "climb" | "conventional"
+        "wantsCcw" => Ok(serde_json::json!(wants_ccw(a["side"].as_str() == Some("inside"), a["dir"].as_str().unwrap_or("")))),
+        "orientLoop" => {
+            // Antwort: Reihenfolge der Punkte (das Fenster behält seine eigenen Punkte); umgedreht = erster bleibt vorn
+            let pts: Vec<P> = a["pts"].as_array().map(|l| l.iter().map(|q| [q["x"].as_f64().unwrap_or(f64::NAN), q["y"].as_f64().unwrap_or(f64::NAN)]).collect()).unwrap_or_default();
+            let n = pts.len();
+            let out = orient_loop(pts.clone(), a["side"].as_str() == Some("inside"), a["dir"].as_str().unwrap_or(""));
+            let order: Vec<usize> = if out == pts { (0..n).collect() } else { std::iter::once(0).chain((1..n).rev()).collect() };
+            Ok(serde_json::json!(order))
+        }
         "drift" => {
             let d = Drift { every_min: a["everyMin"].as_f64().unwrap_or(f64::NAN), marker: a["marker"].as_str().unwrap_or("").into(), no_spot: false };
             Ok(serde_json::json!(place_drift_points(a["gcode"].as_str().unwrap_or(""), &d)))

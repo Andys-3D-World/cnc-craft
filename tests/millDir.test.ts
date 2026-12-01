@@ -1,7 +1,8 @@
 // Tests für die Fräsrichtung (Gleichlauf/Gegenlauf) – laufen mit `npm test`
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { wantsCcw, orientLoop, circleCmd, arcNeedsReverse, cleanMillDir } from "../src/millDir.ts";
+import { cleanMillDir } from "../src/millDir.ts";
+import { wantsCcw, orientLoop, circleCmd, arcNeedsReverse } from "./camParts.ts";
 import { pocketPaths, pocketWallPaths } from "./camParts.ts";
 import { polygonArea } from "../src/polyOffset.ts";
 
