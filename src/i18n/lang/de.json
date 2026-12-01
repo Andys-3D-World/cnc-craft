@@ -2478,6 +2478,7 @@
   "res.started": "[Fortsetzen] Ab Zeile {n}, mit {pre} Zeilen Vorspann.",
   "res.refused": "[Fortsetzen] Nicht gestartet: {e}",
   "res.errRange": "Die Zeile muss zwischen 2 und {n} liegen.",
+  "res.noRust": "Rust (WebAssembly) hat nicht geantwortet – der Job kann nicht fortgesetzt werden.",
   "res.errOffset": "Vor dieser Stelle verschiebt der Job den Nullpunkt (G92/G10 in Zeile {n}) – das lässt sich nicht sicher nachbilden.",
   "res.errRelative": "An dieser Stelle fährt der Job relativ (G91) – Fortsetzen geht dort nicht.",
   "res.errPlasma": "Plasma: an dieser Stelle brennt der Brenner – bitte ab dem Anfang einer Form fortsetzen (Liste „Form“).",

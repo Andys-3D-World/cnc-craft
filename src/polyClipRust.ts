@@ -26,17 +26,6 @@ function asMulti(g: unknown): unknown[][][] | null {
   return geom;
 }
 
-/** Punkte in allen Eingaben (für die Grenze der Stichprobe); -1 = nicht vergleichbar */
-export function clipPoints(geoms: unknown[]): number {
-  let n = 0;
-  for (const g of geoms) {
-    const m = asMulti(g);
-    if (!m) return -1;
-    for (const poly of m) for (const ring of poly) n += (ring as unknown[]).length;
-  }
-  return n;
-}
-
 /** Rohdaten für den Rust-Befehl polyclip_check; null, wenn eine Eingabe nicht vergleichbar ist */
 export function polyClipBody(calls: ClipCall[]): Uint8Array | null {
   const head: { calls: { op: ClipOp; geoms: number[][][] }[] } = { calls: [] };

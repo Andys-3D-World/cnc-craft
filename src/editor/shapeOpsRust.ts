@@ -7,7 +7,7 @@
  * Benutzt vom Test (tests/shapeOpsRust.test.ts) und beim Übernehmen (commands.ts): in der App rechnet Rust (shape_ops_check)
  * und aus seiner Zusammenfassung werden die neuen Formen gebaut (opFromSummary); ohne Rust baut sie opSummary des TypeScript.
  */
-import type { OpResult, PatternPlan, Tile } from "./shapeOps.ts";
+import type { OpResult, Tile } from "./shapeOps.ts";
 import { cloneShape, convertToPolyline, createPolyline, newId, shapeToPaths, translateShape, updatePolylineBounds } from "../shapeTransform.ts";
 
 const KEEP = ["toolId", "laserLayerId", "plasmaCutId", "millingDepth", "source"];
@@ -122,12 +122,6 @@ export function tileSummary(r: { tiles: Tile[]; error?: string }, sel: any[]): u
 
 /** Rusts Plan der Musterfüllung (shapeops.rs mit plan): Motiv-Kennungen, je ganze Kopie die Verschiebung, Randstücke als Konturen */
 export interface PatternPlanSum { error?: string; motif: string[]; add: ({ copy: { dx: number; dy: number } } | AddSum)[] }
-
-/** der Plan in der Form, die Rust schickt (für den Test: aus patternPlan des Fensters) */
-export function patternPlanSummary(p: PatternPlan): PatternPlanSum {
-  if (p.error) return { error: p.error, motif: [], add: [] };
-  return { motif: p.motif.map(m => m.id), add: p.steps.flatMap((st): PatternPlanSum["add"] => "pieces" in st ? st.pieces.map(s => shapeSummary(s) as AddSum) : [{ copy: { dx: st.dx, dy: st.dy } }]) };
-}
 
 export function patternPlanUsable(s: PatternPlanSum, sel: any[]): boolean {
   if (!s || s.error) return !!s;

@@ -2388,6 +2388,7 @@
   "res.started": "[Ripresa] Dalla riga {n}, con {pre} righe di preambolo.",
   "res.refused": "[Ripresa] Non avviato: {e}",
   "res.errRange": "La riga deve essere tra 2 e {n}.",
+  "res.noRust": "Rust (WebAssembly) non ha risposto – il lavoro non può essere ripreso.",
   "res.errOffset": "Prima di questo punto il job sposta lo zero (G92/G10 alla riga {n}) – non si può ripristinare in sicurezza.",
   "res.errRelative": "In questo punto il job usa movimenti relativi (G91) – qui non si può riprendere.",
   "res.errPlasma": "Plasma: in questo punto la torcia è accesa – riprendi dall’inizio di una forma (elenco «forma»).",

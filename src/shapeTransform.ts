@@ -381,11 +381,6 @@ export function distanceToShape(px: number, py: number, s: any): number {
   return best;
 }
 
-/** Für ältere Aufrufe */
-export function distanceToPolyline(px: number, py: number, s: any): number {
-  return distanceToShape(px, py, s);
-}
-
 export function pointInPath(px: number, py: number, pts: Pt[]): boolean {
   let inside = false;
   for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {

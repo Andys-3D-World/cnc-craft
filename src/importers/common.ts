@@ -110,61 +110,6 @@ export function arcSegments(r: number, sweep: number, tol: number): number {
   return Math.min(2000, Math.max(2, Math.ceil(Math.abs(sweep) / step)));
 }
 
-/** Kreisbogen ab Winkel a0 um "sweep" (Bogenmaß, positiv = gegen Uhrzeigersinn). Mit Startpunkt. */
-export function arcPoints(cx: number, cy: number, r: number, a0: number, sweep: number, tol: number): Pt[] {
-  const n = arcSegments(r, sweep, tol);
-  const out: Pt[] = [];
-  for (let i = 0; i <= n; i++) {
-    const a = a0 + (sweep * i) / n;
-    out.push({ x: cx + r * Math.cos(a), y: cy + r * Math.sin(a) });
-  }
-  return out;
-}
-
-/** Ellipsenbogen: Mitte, Hauptachse (Vektor), Verhältnis Nebenachse, Parameter t0..t1 */
-export function ellipsePoints(cx: number, cy: number, mx: number, my: number, ratio: number, t0: number, t1: number, tol: number): Pt[] {
-  const a = Math.hypot(mx, my), b = a * ratio;
-  const rot = Math.atan2(my, mx);
-  let sweep = t1 - t0;
-  const n = arcSegments(Math.max(a, b), sweep, tol);
-  const out: Pt[] = [];
-  const cr = Math.cos(rot), sr = Math.sin(rot);
-  for (let i = 0; i <= n; i++) {
-    const t = t0 + (sweep * i) / n;
-    const x = a * Math.cos(t), y = b * Math.sin(t);
-    out.push({ x: cx + x * cr - y * sr, y: cy + x * sr + y * cr });
-  }
-  return out;
-}
-
-/**
- * DXF-"Bulge" (Wölbung zwischen zwei Polylinien-Punkten) in Punkte umwandeln.
- * bulge = tan(Winkel/4), positiv = gegen den Uhrzeigersinn. Ohne Startpunkt.
- */
-export function bulgePoints(p0: Pt, p1: Pt, bulge: number, tol: number): Pt[] {
-  if (Math.abs(bulge) < 1e-9) return [p1];
-  const chord = Math.hypot(p1.x - p0.x, p1.y - p0.y);
-  if (chord < 1e-12) return [p1];
-  const theta = 4 * Math.atan(bulge);              // Öffnungswinkel mit Vorzeichen
-  const r = chord / (2 * Math.sin(Math.abs(theta) / 2));
-  // Mittelpunkt: auf der Mittelsenkrechten
-  const mx = (p0.x + p1.x) / 2, my = (p0.y + p1.y) / 2;
-  const d = Math.sqrt(Math.max(0, r * r - (chord / 2) ** 2));
-  const nx = -(p1.y - p0.y) / chord, ny = (p1.x - p0.x) / chord; // links der Sehne
-  const side = (bulge > 0) === (Math.abs(theta) < Math.PI) ? 1 : -1;
-  const cx = mx + nx * d * side, cy = my + ny * d * side;
-  const a0 = Math.atan2(p0.y - cy, p0.x - cx);
-  const pts = arcPoints(cx, cy, r, a0, theta, tol);
-  pts.shift();
-  pts[pts.length - 1] = { ...p1 }; // exakt auf dem Endpunkt landen
-  return pts;
-}
-
-// =====================================================================
-// EINZELNE LINIEN ZU KONTUREN VERBINDEN
-// (DXF-Dateien bestehen oft aus vielen einzelnen Linien und Bögen)
-// =====================================================================
-
 export function joinPaths(paths: ImpPath[], tol: number): ImpPath[] {
   const done: ImpPath[] = [];
   let open: Pt[][] = [];

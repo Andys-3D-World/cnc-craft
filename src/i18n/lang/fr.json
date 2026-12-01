@@ -2388,6 +2388,7 @@
   "res.started": "[Reprise] À partir de la ligne {n}, avec {pre} lignes de préambule.",
   "res.refused": "[Reprise] Non démarré : {e}",
   "res.errRange": "La ligne doit être entre 2 et {n}.",
+  "res.noRust": "Rust (WebAssembly) n'a pas répondu – la tâche ne peut pas être reprise.",
   "res.errOffset": "Avant cet endroit, le job déplace le zéro (G92/G10 ligne {n}) – impossible à rétablir en sécurité.",
   "res.errRelative": "À cet endroit le job se déplace en relatif (G91) – reprise impossible ici.",
   "res.errPlasma": "Plasma : la torche est allumée à cet endroit – reprends au début d’une forme (liste « forme »).",

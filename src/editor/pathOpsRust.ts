@@ -6,7 +6,6 @@
  * bestimmt weiter das TypeScript. Formen gehen als Stelle in der Liste hin und zurück, Punkte nur mit x und y.
  * Die Zusammenfassungen hier nutzt auch der Test (tests/pathOpsRust.test.ts).
  */
-import { checkImport, importInApp } from "../importers/importRust.ts";
 import { rustNow } from "../wasm/rustNow.ts";
 import type { DedupeItem, DedupeResult } from "./dedupe.ts";
 import type { JoinResult } from "../joinPaths.ts";
@@ -46,11 +45,6 @@ export function chainsOk(x: any, n: number): boolean {
   const fin = (v: unknown) => typeof v === "number" && Number.isFinite(v);
   return x.closed.every((c: any) => c && Array.isArray(c.from) && c.from.length && c.from.every(idx) && Array.isArray(c.pts) && c.pts.length >= 3 && c.pts.every((p: any) => p && fin(p.x) && fin(p.y)))
     && x.left.every((l: any) => l && Array.isArray(l.from) && l.from.length && l.from.every(idx) && fin(l.gap));
-}
-
-/** Auftrag wie `pathops::Job` in Rust; `want` = Zusammenfassung des TypeScript-Ergebnisses */
-export function checkPathOp(job: Record<string, unknown> & { op: string }, want: unknown) {
-  if (importInApp()) checkImport("path_op_check", { job }, want);
 }
 
 /** Auftrag sofort in Rust (WebAssembly); ohne Antwort ein Fehler – das Fenster rechnet diese Werkzeuge nicht mehr selbst */

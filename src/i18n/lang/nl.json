@@ -2388,6 +2388,7 @@
   "res.started": "[Hervatten] Vanaf regel {n}, met {pre} regels voorloop.",
   "res.refused": "[Hervatten] Niet gestart: {e}",
   "res.errRange": "De regel moet tussen 2 en {n} liggen.",
+  "res.noRust": "Rust (WebAssembly) gaf geen antwoord – de opdracht kan niet worden hervat.",
   "res.errOffset": "Vóór deze plek verschuift de job het nulpunt (G92/G10 in regel {n}) – dat is niet veilig te herstellen.",
   "res.errRelative": "Op deze plek rijdt de job relatief (G91) – hervatten gaat daar niet.",
   "res.errPlasma": "Plasma: op deze plek brandt de toorts – hervat vanaf het begin van een vorm (lijst „vorm”).",

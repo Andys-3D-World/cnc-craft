@@ -2388,6 +2388,7 @@
   "res.started": "[Wznów] Od linii {n}, z {pre} liniami wstępu.",
   "res.refused": "[Wznów] Nie uruchomiono: {e}",
   "res.errRange": "Linia musi być między 2 a {n}.",
+  "res.noRust": "Rust (WebAssembly) nie odpowiedział – nie można wznowić zadania.",
   "res.errOffset": "Przed tym miejscem zadanie przesuwa punkt zerowy (G92/G10 w linii {n}) – nie da się tego bezpiecznie odtworzyć.",
   "res.errRelative": "W tym miejscu zadanie jedzie względnie (G91) – wznowienie nie jest tu możliwe.",
   "res.errPlasma": "Plazma: w tym miejscu palnik jest włączony – wznów od początku kształtu (lista „kształt”).",

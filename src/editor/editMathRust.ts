@@ -5,7 +5,7 @@
  * und schiefe Platte ausrichten rechnet Rust im Hintergrund ein zweites Mal; das Fenster vergleicht. Was in die Zeichnung kommt, bestimmt weiter das
  * TypeScript. Die Zusammenfassungen hier nutzt auch der Test (tests/editMathRust.test.ts).
  */
-import { checkImport, importInApp, readInRust } from "../importers/importRust.ts";
+import { importInApp, readInRust } from "../importers/importRust.ts";
 import { newId } from "../shapeTransform.ts";
 import { rustNow } from "../wasm/rustNow.ts";
 
@@ -82,11 +82,6 @@ export function partSummary(before: unknown[], after: unknown[]): (number | null
     if (!seen.has(g)) seen.set(g, seen.size);
     return seen.get(g)!;
   });
-}
-
-/** Auftrag wie `editmath::Job` in Rust; `want` = Zusammenfassung des TypeScript-Ergebnisses */
-export function checkEditMath(job: Record<string, unknown> & { op: string }, want: unknown) {
-  if (importInApp()) checkImport("edit_math_check", { job }, want);
 }
 
 /** Teile erkennen sofort in Rust (WebAssembly): neue Gruppen in die Formen schreiben, Anzahl der Teile zurück */

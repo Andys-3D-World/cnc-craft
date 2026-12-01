@@ -20,11 +20,6 @@ export function checkGenRun(job: Record<string, unknown>, want: unknown) {
   try { checkImport("gen_run_check", { job }, copy(want)); } catch { /* nicht als JSON darstellbar */ }
 }
 
-/** Fenster-Ergebnis als Antwort wie in Rust (ein Fehler im Fenster = { error: true }) */
-export function genRunWant<T>(f: () => T): T | { error: true } {
-  try { return f(); } catch { return { error: true }; }
-}
-
 export const tooBig = (list: unknown[]) => list.length > 20000;
 
 /** Lauf kennzeichnen: Rust schreibt die Kennzeichen in made (an Ort und Stelle übernommen); sonst ts (tagRun im Fenster) */

@@ -2478,6 +2478,7 @@
   "res.started": "[Resume] From line {n}, with {pre} lines of preamble.",
   "res.refused": "[Resume] Not started: {e}",
   "res.errRange": "The line must be between 2 and {n}.",
+  "res.noRust": "Rust (WebAssembly) did not answer – the job cannot be resumed.",
   "res.errOffset": "Before this point the job moves the zero point (G92/G10 in line {n}) – this cannot be restored safely.",
   "res.errRelative": "At this point the job uses relative moves (G91) – resuming is not possible there.",
   "res.errPlasma": "Plasma: the torch is on at this point – please resume from the start of a shape (list “shape”).",

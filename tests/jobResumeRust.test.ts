@@ -1,3 +1,4 @@
+import "./rustGen.ts"; // loads the WebAssembly (resuming is planned only in Rust)
 // Resuming a job: TypeScript (src/jobResume.ts) and Rust (src-tauri/src/jobresume.rs) must read the G-code before the
 // start line, build the same preamble and find the same jump marks. This test pins the TypeScript answers in
 // tests/fixtures/jobresume-cases.json.gz; `cargo test same_job_resume` runs the same jobs in Rust.

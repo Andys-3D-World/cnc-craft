@@ -184,24 +184,6 @@ export function merge(segs: Seg[]): Seg[] {
 }
 
 /**
- * Biegescharnier auf der Strecke x = from … from + span, Wandstreifen von y = y0 bis y0 + H:
- * abwechselnd Reihe A (2 Schnitte) und Reihe B (3 Schnitte, versetzt, bis an die Kanten)
- */
-export function flexCuts(from: number, span: number, y0: number, H: number, t: number): Pt2[][] {
-  const lines: Pt2[][] = [];
-  const g = Math.max(2, t);                               // Stege zwischen den Schnitten
-  const step = Math.min(2.5, Math.max(1, t * 0.5));       // Abstand der Schnitt-Reihen
-  const cut = (x: number, a: number, b: number) => { if (b - a > 1) lines.push([{ x, y: y0 + a }, { x, y: y0 + b }]); };
-  const n = Math.max(2, Math.round(span / step));
-  for (let j = 0; j < n; j++) {
-    const x = from + ((j + 0.5) * span) / n;
-    if (j % 2 === 0) { cut(x, g, H / 2 - g / 2); cut(x, H / 2 + g / 2, H - g); }
-    else { cut(x, 0, H / 4 - g / 2); cut(x, H / 4 + g / 2, (3 * H) / 4 - g / 2); cut(x, (3 * H) / 4 + g / 2, H); }
-  }
-  return lines;
-}
-
-/**
  * Würfelturm: Ausgang unten in der Front, drei schräge Rampen (20–35°) zwischen den Seitenwänden.
  * Oben fällt der Würfel auf Rampe 1 (hinten hoch), rollt nach vorne auf Rampe 2 (vorne hoch), dann auf die
  * untere Rampe, die über die ganze Tiefe bis zum Ausgang führt. Jede Rampe hat links/rechts Zapfen, die in

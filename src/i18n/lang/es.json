@@ -2388,6 +2388,7 @@
   "res.started": "[Continuar] Desde la línea {n}, con {pre} líneas de preámbulo.",
   "res.refused": "[Continuar] No iniciado: {e}",
   "res.errRange": "La línea debe estar entre 2 y {n}.",
+  "res.noRust": "Rust (WebAssembly) no ha respondido: no se puede reanudar el trabajo.",
   "res.errOffset": "Antes de este punto el trabajo mueve el cero (G92/G10 en la línea {n}) – no se puede restablecer con seguridad.",
   "res.errRelative": "En este punto el trabajo usa movimientos relativos (G91) – no se puede continuar ahí.",
   "res.errPlasma": "Plasma: la antorcha está encendida en este punto – continúa desde el inicio de una forma (lista «forma»).",
