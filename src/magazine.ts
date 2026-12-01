@@ -164,16 +164,6 @@ export function runsOn(m: Magazine, want: Slot): boolean {
   return m.auto && !!old && !needsSteps(m, old, "put") && !needsSteps(m, want, "get");
 }
 
-/** Nach einer Änderung: was an Werten den Ablauf ändert, verlangt eine neue Prüfung */
-export function forgetTests(prev: Magazine, next: Magazine): Magazine {
-  const g = (m: Magazine) => JSON.stringify([m.entry, m.dir, m.slide, m.approach, m.zClear, m.feedXY, m.feedZ, m.slow, m.open, m.close, m.openS, m.spinS]);
-  const all = g(prev) !== g(next);
-  return { ...next, slots: next.slots.map(s => {
-    const o = slotOf(prev, s.n);
-    return !all && o && o.set && o.x === s.x && o.y === s.y && o.z === s.z ? s : { ...s, okGet: false, okPut: false };
-  }) };
-}
-
 /** Werkzeugnummern der M6-Zeilen eines Programms (auch „T2“ in einer Zeile davor). 0 = M6 ohne Nummer */
 export function toolNumbersIn(lines: string[]): number[] {
   const out: number[] = [];

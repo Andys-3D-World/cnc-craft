@@ -1,7 +1,7 @@
 // Tests für die Koordinatensysteme G54–G59 – laufen mit `npm test`
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parseActiveWcs, zeroCommand, wcsInLine, lineResetsWcs, resumeWcs } from "../src/wcs.ts";
+import { parseActiveWcs, zeroCommand, wcsInLine, lineResetsWcs } from "../src/wcs.ts";
 
 test("$G-Antwort: aktives System wird gelesen", () => {
   assert.equal(parseActiveWcs("[GC:G0 G54 G17 G21 G90 G94 M5 M9 T0 F0 S0]"), "G54");
@@ -37,9 +37,4 @@ test("M2/M30 setzen das System zurück, M3 nicht", () => {
   assert.equal(lineResetsWcs("M3 S1000"), false);
   assert.equal(lineResetsWcs("(M30)"), false);
 });
-
-test("Fortsetzen: Job-Wahl geht vor, sonst aktives System, sonst gar keins – nie stillschweigend G54", () => {
-  assert.equal(resumeWcs(56, "G55"), "G56");
-  assert.equal(resumeWcs(null, "G55"), "G55");
-  assert.equal(resumeWcs(null, ""), "");
-});
+// Fortsetzen (Job-Wahl geht vor, sonst aktives System, sonst gar keins): in tests/jobResumeRust.test.ts, gerechnet in Rust

@@ -2,9 +2,10 @@ import "./rustGen.ts"; // loads the WebAssembly (stored lists are checked only i
 // Tests für die Fräs-Profile und Schnittwerte je Form – laufen mit `npm test`
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { sanitizeProfile, sanitizeProfiles, clampCut, makeCutData, cleanCutData, resolveCut, cutDataFits,
+import { sanitizeProfile, sanitizeProfiles, makeCutData, cleanCutData, resolveCut, cutDataFits,
   profileFitsDiameter, importMillProfiles, getMillProfiles, addMillProfile, updateMillProfile, removeMillProfile,
   exportMillProfiles, type CutTool } from "../src/millProfiles.ts";
+import { clampCut } from "./camParts.ts"; // limits are applied only in Rust (cutdata.rs)
 
 const limits = { minRpm: 5000, maxRpm: 20000, maxFeed: 2000 };
 const tool: CutTool = { id: "t1", type: "endmill", diameter: 6, fluteLen: 10, plungeFeed: 400, feedrate: 1000, rpm: 12000, stepZ: 2 };

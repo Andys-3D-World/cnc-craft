@@ -117,3 +117,11 @@ test("job resume: pinned result for Rust (jobresume-cases.json.gz)", () => {
   if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(out, { level: 9 }));
   assert.equal(gunzipSync(readFileSync(file)).toString(), out, "fixture differs – run UPDATE_FIXTURES=1 node --test tests/jobResumeRust.test.ts after a wanted change");
 });
+
+test("resume: the job's own system wins, else the active one, else none – never a silent G54 (resumeWcs in jobresume.rs)", () => {
+  const L = (w: string) => ["G21", ...(w ? [w] : []), "G0 Z5", "G1 X1 Y1 F100", "G1 X2 Y2", "G1 X3 Y3"];
+  const head = (w: string, active: string) => jr.buildResume(L(w), w ? 5 : 4, "mill", active).pre.find((l: string) => /^G2[01] G90/.test(l))!;
+  assert.match(head("G56", "G55"), / G56 /);
+  assert.match(head("", "G55"), / G55 /);
+  assert.doesNotMatch(head("", ""), /G5[4-9]/);
+});

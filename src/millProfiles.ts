@@ -72,33 +72,6 @@ export function sanitizeProfiles(list: unknown): MillProfile[] {
   return cleanListInRust<MillProfile>("cut_data_check", { op: "profiles", raw: list }, "millProfiles");
 }
 
-/**
- * Werte an Maschine und Werkzeug anpassen: Drehzahl und Vorschub in die Grenzen der Maschine, Zustellung höchstens die
- * Schneidenlänge (außer Kegel-Werkzeuge). Ohne eigenen Eintauch-Vorschub: wie im Schnittdaten-Rechner 30 % vom Vorschub
- * (Bohrer 50 %), aber nie schneller als das, was am Werkzeug steht.
- */
-export function clampCut(v: CutValues, tool: CutTool, st: CutLimits): CutValues & { plungeFeed: number; limited: boolean } {
-  const maxRpm = st.maxRpm > 0 ? st.maxRpm : 24000, maxFeed = st.maxFeed > 0 ? st.maxFeed : 3000;
-  let limited = false;
-  let rpm = v.rpm;
-  if (rpm > maxRpm) { rpm = maxRpm; limited = true; }
-  if (st.minRpm > 0 && rpm < st.minRpm) { rpm = st.minRpm; limited = true; }
-  let feedrate = v.feedrate;
-  if (feedrate > maxFeed) { feedrate = maxFeed; limited = true; }
-  let stepZ = Math.max(0.05, v.stepZ);
-  const conical = tool.type === "vbit" || tool.type === "chamfer" || tool.type === "countersink";
-  if (tool.fluteLen > 0 && !conical && stepZ > tool.fluteLen) { stepZ = tool.fluteLen; limited = true; }
-  let plungeFeed: number;
-  if (v.plungeFeed && v.plungeFeed > 0) {
-    plungeFeed = v.plungeFeed;
-    if (plungeFeed > maxFeed) { plungeFeed = maxFeed; limited = true; }
-  } else {
-    const share = Math.max(10, Math.round((feedrate * (tool.type === "drill" || tool.type === "spotdrill" || tool.type === "reamer" ? 0.5 : 0.3)) / 10) * 10);
-    plungeFeed = tool.plungeFeed && tool.plungeFeed > 0 ? Math.min(tool.plungeFeed, share) : share;
-  }
-  return { feedrate, rpm, stepZ, plungeFeed, limited };
-}
-
 /** Schnittwerte für die Form bauen (Werte schon begrenzt) */
 export function makeCutData(tool: CutTool, v: CutValues, label: string, src: string, st: CutLimits): CutData & { limited: boolean } {
   // nur Rust (cutdata.rs, op "make", als WebAssembly)

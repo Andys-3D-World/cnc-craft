@@ -34,13 +34,3 @@ export function lineResetsWcs(line: string): boolean {
   const code = line.replace(/\([^)]*\)/g, " ").replace(/;.*$/, "").toUpperCase();
   return /M\s*0*(2|30)(?![.\d])/.test(code);
 }
-
-/**
- * Welches System gehört in den Vorspann von „Job fortsetzen“?
- * Hat der Job selbst eins gewählt, gilt das; sonst das gerade aktive. Ist beides unbekannt: "" = gar keins schreiben
- * (früher stand hier fest G54 – bei aktivem G55 wäre der Rest des Jobs an der falschen Stelle gefahren).
- */
-export function resumeWcs(inJob: number | null, active: string): string {
-  if (inJob !== null) return "G" + inJob;
-  return active;
-}

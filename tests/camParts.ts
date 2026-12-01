@@ -96,3 +96,12 @@ export const threadDiameter = (p: { D: number; holeD: number; pitch: number; int
 export const zDepths = (passes: number, step: number, thickness = 0): number[] => call("laser_parts", { op: "zDepths", passes, step, thickness });
 /** Schritt bereinigt: 0…2 mm auf 0,01 mm */
 export const cleanZStep = (v: unknown): number => zDepths(2, Number(v))[1];
+
+/** Schnittwerte in die Grenzen von Maschine und Werkzeug (clamp_cut in cutdata.rs, über op "make"; früher clampCut in src/millProfiles.ts) */
+export const clampCut = (v: { feedrate: number; rpm: number; stepZ: number; plungeFeed?: number }, tool: object, st: object) => {
+  const r = call<{ feedrate: number; rpm: number; stepZ: number; plungeFeed: number; limited: boolean }>("cut_data_check", { job: JSON.parse(JSON.stringify({ op: "make", tool, v, label: "", src: "", st })) });
+  return { feedrate: r.feedrate, rpm: r.rpm, stepZ: r.stepZ, plungeFeed: r.plungeFeed, limited: r.limited };
+};
+
+/** Magazin: nach einer Änderung neue Prüfung verlangen (forget_tests in magazine.rs; früher forgetTests in src/magazine.ts) */
+export const forgetTests = <M>(prev: M, next: M): M => call("magazine_forget", { prev: JSON.parse(JSON.stringify(prev)), raw: JSON.parse(JSON.stringify(next)) });
