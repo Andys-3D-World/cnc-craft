@@ -15,6 +15,7 @@ mod generators;
 mod dlg;
 mod mandala;
 mod scale;
+mod shelf;
 mod vent;
 #[path = "../src-tauri/src/gcodesim.rs"]
 #[allow(dead_code, unused_imports)]
@@ -25,6 +26,15 @@ mod jsmath;
 #[path = "../src-tauri/src/polyoffset.rs"]
 #[allow(dead_code, unused_imports)]
 mod polyoffset;
+#[path = "../src-tauri/src/polyclip.rs"]
+#[allow(dead_code, unused_imports)]
+mod polyclip;
+#[path = "../src-tauri/src/joints.rs"]
+#[allow(dead_code, unused_imports)]
+mod joints;
+#[path = "../src-tauri/src/slotparts.rs"]
+#[allow(dead_code, unused_imports)]
+mod slotparts;
 #[path = "../src-tauri/src/shapes.rs"]
 #[allow(dead_code, unused_imports)]
 mod shapes;

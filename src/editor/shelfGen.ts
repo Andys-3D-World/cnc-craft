@@ -14,6 +14,8 @@ import { getMachineMode } from "../machineMode";
 import { toolForShape } from "../toolLibrary";
 import { t } from "../i18n/i18n";
 import { dialogCalc, rustOnly } from "../dialogCalc";
+import { options } from "./editorState";
+import { loadRustUi } from "../rustUi";
 import { layoutParts, type ShelfOptions, type ShelfResult } from "../shelf";
 import { RELIEFS, type Relief, type XY } from "../joints";
 
@@ -51,10 +53,44 @@ function previewSvg(r: ShelfResult, o: ShelfOptions, bedW: number): string {
   return `<svg viewBox="0 0 ${(W + 2 * pad).toFixed(2)} ${(H + 2 * pad).toFixed(2)}" style="width:100%;height:280px;">${front}${parts}</svg>`;
 }
 
+/** Warnungen, die slotparts.rs für das Regal melden kann (Schlüssel der Übersetzung) */
+const SHELF_WARNINGS = ["shelf.warnFeet", "shelf.warnSpacing", "shelf.warnEdge", "shelf.warnOverhang", "shelf.warnTool", "shelf.warnNoRelief"];
+
+/** Texte für das Fenster in Rust (src-ui/shelf.rs), schon übersetzt – die Warnungen von slotparts.rs dazu */
+function rustTexts(): Record<string, string> {
+  const keys = ["shelf.title", "shelf.desc", "shelf.width", "shelf.height", "shelf.depth", "shelf.shelves", "shelf.thickness", "shelf.bottom",
+    "shelf.top", "shelf.overhang", "shelf.clearance", "joint.tool", "joint.relief", "joint.relief.dogbone", "joint.relief.none", "shelf.feet",
+    "shelf.info", "shelf.how", "shelf.warnBed", "shelf.place", "dlg.cancel", ...SHELF_WARNINGS];
+  const out: Record<string, string> = Object.fromEntries(keys.map(k => [k, t(k)]));
+  out._icon = icon("shelf", 20);
+  return out;
+}
+
 export function openShelfDialog(log: (s: string) => void, done: () => void) {
   const init = load();
   const tool = getMachineMode() === "mill" ? toolForShape(null) : null;
   init.tool = tool && tool.diameter > 0 ? tool.diameter : 0;
+  // Test-Schalter „Rust“: das Fenster selbst in Rust (src-ui/shelf.rs); ohne Rust das bisherige Fenster
+  if (options.rust2d) {
+    void loadRustUi().then(ui => {
+      if (!ui?.open_shelf_dialog) { openShelfDialogTs(init, log, done); return; }
+      const bed = bedSizeMm();
+      try {
+        ui.open_shelf_dialog(JSON.stringify(rustTexts()), JSON.stringify(init), bed.w, bed.h, (json: string) => {
+          const { o, r } = JSON.parse(json) as { o: ShelfOptions; r: ShelfResult };
+          saveSettings(KEY, o);
+          placeShelf(r);
+          log(t("shelf.done", { n: r.parts.length }));
+          done();
+        });
+      } catch (e) { console.warn("shelf window in Rust failed:", e); openShelfDialogTs(init, log, done); }
+    });
+    return;
+  }
+  openShelfDialogTs(init, log, done);
+}
+
+function openShelfDialogTs(init: ShelfOptions, log: (s: string) => void, done: () => void) {
   document.getElementById("shelf-dialog-overlay")?.remove();
   const ov = document.createElement("div");
   ov.id = "shelf-dialog-overlay";

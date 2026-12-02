@@ -9,7 +9,7 @@ use crate::gcodesim::{js_space, mn, mx};
 use crate::joints::add_bones;
 use crate::jsmath::{self, js_round};
 use crate::polyclip::{self, Multi, Op, Poly};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::f64::consts::PI;
 
@@ -38,7 +38,7 @@ fn n_items(n: f64) -> usize {
 // Steckregal
 // =====================================================================
 
-#[derive(Deserialize, Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ShelfOptions {
     pub width: f64,
