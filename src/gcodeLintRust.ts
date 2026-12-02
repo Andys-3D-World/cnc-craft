@@ -17,6 +17,12 @@ export const lintNow = (code: string, o: LintOptions): LintIssue[] => lintGcode(
 export async function lintInRust(code: string, o: LintOptions): Promise<LintIssue[]> {
   const ts = () => lintGcode(code, o);
   if (!importInApp() || code.length > LINT_CHECK_MAX) return ts();
-  return readInRust<LintIssue[]>("gcode_lint_check", { job: { code, o: { ...o } } }, ts,
-    { usable: r => Array.isArray(r) && r.every(i => typeof i?.rule === "string" && Number.isInteger(i.line) && typeof i.text === "string") });
+  const usable = (r: LintIssue[]) => Array.isArray(r) && r.every(i => typeof i?.rule === "string" && Number.isInteger(i.line) && typeof i.text === "string");
+  // der G-Code als Rohtext (gcode_lint_raw): als JSON-Zeichenkette hielt er das Fenster bei großen Programmen 0,4 s an
+  try {
+    const { invoke } = await import("@tauri-apps/api/core");
+    const r = await invoke<LintIssue[]>("gcode_lint_raw", new TextEncoder().encode(code), { headers: { opts: JSON.stringify({ ...o }) } });
+    if (usable(r)) return r;
+  } catch { /* ältere App ohne diesen Befehl: wie bisher */ }
+  return readInRust<LintIssue[]>("gcode_lint_check", { job: { code, o: { ...o } } }, ts, { usable });
 }

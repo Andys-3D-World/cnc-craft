@@ -2011,6 +2011,18 @@ fn gcode_lint_check(job: gcodelint::Job) -> serde_json::Value {
     gcodelint::run(&job)
 }
 
+/// Dasselbe mit dem G-Code als Rohtext (Einstellungen als JSON im Kopf "opts"): ein Programm mit einer halben Million
+/// Zeilen als JSON-Zeichenkette über die Brücke hielt das Fenster 0,4 s an (gemessen 2.12.2026), als Rohtext kaum etwas
+#[tauri::command]
+async fn gcode_lint_raw(request: tauri::ipc::Request<'_>) -> Result<serde_json::Value, String> {
+    let tauri::ipc::InvokeBody::Raw(data) = request.body() else { return Err("expected G-code text".into()) };
+    let o: gcodelint::LintOptions = serde_json::from_slice(request.headers().get("opts").ok_or("opts missing")?.as_bytes()).map_err(|e| e.to_string())?;
+    let data = data.clone();
+    tauri::async_runtime::spawn_blocking(move || gcodelint::lint_gcode(&String::from_utf8_lossy(&data), &o))
+        .await
+        .map_err(|e| e.to_string())
+}
+
 /// BARCODES (barcode.rs): Code 128 und EAN-13. Der Dialog und die Seriennummern nehmen die Striche aus Rust (qrTool.ts).
 #[tauri::command(async)]
 fn barcode_check(job: barcode::Job) -> serde_json::Value {
@@ -2650,6 +2662,7 @@ pub fn run() {
             camera_check,
             edit_math_check,
             gcode_lint_check,
+            gcode_lint_raw,
             barcode_check,
             material_detect_check,
             import_stl_features,

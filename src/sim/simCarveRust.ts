@@ -43,7 +43,12 @@ export function liveCarveBody(p: SimProgram, o: LiveCarveOptions, target: [numbe
   new DataView(out.buffer).setUint32(0, h.length, true);
   out.set(h, 4);
   let at = 4 + h.length;
-  for (const l of lists) { const f = new Float32Array(n); for (let i = 0; i < n; i++) f[i] = l[i]; out.set(new Uint8Array(f.buffer), at); at += n * 4; }
+  for (const l of lists) {
+    // schon f32 (so liefert Rust das Programm): die Bytes direkt übernehmen, sonst Zahl für Zahl umwandeln
+    if (l instanceof Float32Array && l.length >= n) out.set(new Uint8Array(l.buffer, l.byteOffset, n * 4), at);
+    else { const f = new Float32Array(n); for (let i = 0; i < n; i++) f[i] = l[i]; out.set(new Uint8Array(f.buffer), at); }
+    at += n * 4;
+  }
   if (text) out.set(text, at);
   return out;
 }
