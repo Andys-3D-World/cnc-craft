@@ -15,10 +15,16 @@ function hb(v: ArrayBufferView): number {
   return h;
 }
 
-/** null = zu groß für den Vergleich */
-export function liveCarveBody(p: SimProgram, o: LiveCarveOptions, target: [number, number], maxMoves = 300_000): Uint8Array | null {
+/**
+ * Bis zu so vielen Bewegungen rechnet Rust den Materialabtrag (große Bild-Gravuren haben Millionen Zeilen). Darüber bleibt
+ * das Material unberührt (die Konsole sagt es) – seit der Abtrag nur noch in Rust läuft, gibt es kein Rechnen im Fenster mehr.
+ */
+export const LIVE_CARVE_MAX_MOVES = 6_000_000;
+
+/** null = zu groß */
+export function liveCarveBody(p: SimProgram, o: LiveCarveOptions, target: [number, number], maxMoves = LIVE_CARVE_MAX_MOVES): Uint8Array | null {
   const n = p.n;
-  if (n > maxMoves || p.lines.length > 400_000) return null;
+  if (n > maxMoves || p.lines.length > maxMoves + 100_000) return null;
   for (let i = 0; i < n; i++) if (p.line[i] >= 1 << 24) return null;
   const rot = p.rotary, raster = !!rot?.raster, face = !!rot?.raster?.face;
   const head = {

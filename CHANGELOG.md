@@ -2,6 +2,9 @@
 
 ## Next version (unreleased)
 
+**Fixed**
+- **Simulation: engraving and cuts of big laser jobs are shown again.** Since the material removal runs only in Rust (1.12.2026), jobs over 300 000 moves – e.g. engraved images with millions of lines – stayed blank wood in the simulation. Rust now takes jobs up to 6 million moves (a 2.6 million line image job: about 1.6 s). Not tried at a machine.
+
 **Improved**
 - **SVG files read only by the Rust core.** Path data and transforms of an imported SVG now come only from Rust (also in the browser preview); the window copy (`svgPath.ts`) and the background comparison are gone. A path with broken numbers is skipped with a message (all 7 languages) instead of drawing points that are not numbers. The pinned cases give the same result as before. Not tried with many real-world SVG files yet.
 - **Laser test card built only by the Rust core.** The preview in the test card window and the card that is inserted now both come from Rust (`testcard.rs`, also in the browser preview); until now the preview and the browser used the window's own copy. If Rust does not answer, a message says so and nothing is inserted (all 7 languages). The window's copy of the card (about 300 lines) is gone; the tests ask Rust and give the same cards as pinned before. Not tried at a laser.
