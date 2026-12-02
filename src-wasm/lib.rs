@@ -253,6 +253,13 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
         }
         "birth_layout_check" => birthletter::layout_birth(&parse(a, "inp")?),
         "birth_grid_parts" => birthletter::grid_parts(a)?,
+        // Zeichen, Motive, Trenner und das Einpassen ins Feld (birthletter.rs) für den Geburtsbuchstaben im Fenster
+        "birth_lines" => match a.get("op").and_then(|v| v.as_str()).unwrap_or("") {
+            "icon" => json!(birthletter::icon_lines(&parse::<String>(a, "kind")?)),
+            "divider" => json!(birthletter::divider_lines(parse(a, "w")?, parse(a, "h")?)),
+            "fit" => json!(birthletter::fit_lines(&parse::<Vec<birthletter::Line>>(a, "lines")?, &parse(a, "b")?)),
+            _ => return Err("op".into()),
+        },
         "shadow_box_check" => {
             let job: shadowbox::Job = parse(a, "job")?;
             match want_of(a) {
