@@ -13,6 +13,7 @@
 #[allow(dead_code, unused_imports)]
 mod generators;
 mod dlg;
+mod fold;
 mod hinge;
 mod joint;
 mod mandala;
@@ -31,6 +32,9 @@ mod polyoffset;
 #[path = "../src-tauri/src/polyclip.rs"]
 #[allow(dead_code, unused_imports)]
 mod polyclip;
+#[path = "../src-tauri/src/foldbox.rs"]
+#[allow(dead_code, unused_imports)]
+mod foldbox;
 #[path = "../src-tauri/src/joints.rs"]
 #[allow(dead_code, unused_imports)]
 mod joints;

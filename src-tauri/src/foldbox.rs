@@ -7,7 +7,7 @@
 use crate::gcodesim::{hypot2, mn, mx};
 use crate::jsmath::{self, js_num, js_round};
 use crate::polyclip::{self, Multi, Op};
-use serde::{Deserialize, Deserializer};
+use serde::{Deserialize, Deserializer, Serialize};
 
 /// Leeres Feld im Fenster (NaN) kommt als null an: als NaN lesen, damit dieselbe Fehlermeldung kommt wie früher im Fenster
 fn nan_num<'de, D: Deserializer<'de>>(d: D) -> Result<f64, D::Error> {
@@ -26,7 +26,7 @@ const PERF_BRIDGE: f64 = 2.0;
 const MIN_SIZE: f64 = 15.0;
 const MIN_FLAP: f64 = 3.0;
 
-#[derive(Deserialize, Clone, Debug, Default)]
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct FoldBoxOptions {
     pub style: String,

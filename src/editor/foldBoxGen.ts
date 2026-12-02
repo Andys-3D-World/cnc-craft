@@ -13,6 +13,8 @@ import { addLayer, ensureLayerBefore, getLayer, getLayers, type LaserLayer } fro
 import { getMachineMode } from "../machineMode";
 import { t } from "../i18n/i18n";
 import { dialogCalc, rustOnly } from "../dialogCalc";
+import { options } from "./editorState";
+import { loadRustUi } from "../rustUi";
 import { esc } from "../setupSheet";
 import { FOLD_OUTPUTS, FOLD_STYLES, type FoldBoxOptions, type FoldBoxResult, type FoldMsg, type XY } from "../foldBox";
 
@@ -49,7 +51,52 @@ function previewSvg(r: FoldBoxResult, perforated: boolean): string {
   return `<svg viewBox="0 0 ${(r.w + 2 * pad).toFixed(2)} ${(r.h + 2 * pad).toFixed(2)}" style="width:100%;height:340px;">${body}<path d="${lines}" fill="none" stroke="#5aa9ff" stroke-width="${(sw * 1.2).toFixed(2)}"${dash}/></svg>`;
 }
 
+/** Texte für das Fenster in Rust (src-ui/fold.rs), schon übersetzt – mit den Meldungen aus foldbox.rs */
+function rustTexts(): Record<string, string> {
+  const keys = ["fold.title", "fold.desc", "fold.modePlasma", "fold.modeMill", "fold.style", "fold.sizeMode", "fold.inside", "fold.outside", "fold.width",
+    "fold.depth", "fold.height", "fold.thickness", "fold.flap", "fold.clearance", "fold.lockTip", "fold.lock", "fold.windowW", "fold.windowH", "fold.hang",
+    "fold.foldOut", "fold.legendCut", "fold.legendFold", "fold.info", "fold.infoPerf", "fold.infoLayer", "fold.warnBed", "fold.warnPower", "fold.warnPerf",
+    "fold.place", "dlg.cancel", ...FOLD_STYLES.map(k => "fold.style." + k), ...FOLD_STYLES.map(k => "fold.how." + k), ...FOLD_OUTPUTS.map(k => "fold.foldOut." + k),
+    "fold.err.flapShort", "fold.err.geometry", "fold.err.hang", "fold.err.narrow", "fold.err.small", "fold.err.thickForSize", "fold.err.thickness",
+    "fold.err.tooThick", "fold.err.window", "fold.warn.dustLong", "fold.warn.flapShort", "fold.warn.thick", "fold.warn.tuckLong", "fold.warn.windowHalf"];
+  const out: Record<string, string> = Object.fromEntries(keys.map(k => [k, t(k)]));
+  out._icon = icon("foldBox", 20);
+  return out;
+}
+
+/** Laser-Ebenen, die das Fenster zeigt (Name, Leistung, Tempo) – wie in showResult unten */
+function rustLayers() {
+  const cut = findCutLayer();
+  const info = (perf: boolean) => {
+    const existing = getLayer(perf ? PERF_LAYER : FOLD_LAYER) || getLayers().find(l => l.name === t(perf ? "fold.layerPerf" : "fold.layerScore"));
+    return { name: existing ? existing.name : t(perf ? "fold.layerPerf" : "fold.layerScore"),
+      power: existing ? existing.power : perf ? (cut?.power ?? 100) : FOLD_POWER, speed: existing ? existing.speed : perf ? (cut?.speed ?? 300) : FOLD_SPEED };
+  };
+  return { score: info(false), perf: info(true), cutPower: cut ? cut.power : null };
+}
+
 export function openFoldBoxDialog(log: (s: string) => void, done: () => void) {
+  // Test-Schalter „Rust“: das Fenster selbst in Rust (src-ui/fold.rs); ohne Rust das bisherige Fenster
+  if (options.rust2d) {
+    void loadRustUi().then(ui => {
+      if (!ui?.open_fold_box_dialog) { openFoldBoxDialogTs(log, done); return; }
+      const bed = bedSizeMm();
+      try {
+        ui.open_fold_box_dialog(JSON.stringify(rustTexts()), JSON.stringify(load()), getMachineMode(), bed.w, bed.h, JSON.stringify(rustLayers()), (json: string) => {
+          const { o, r } = JSON.parse(json) as { o: FoldBoxOptions; r: FoldBoxResult };
+          saveSettings(KEY, o);
+          place(r, o);
+          log(t("fold.done", { w: f(r.w, 0), h: f(r.h, 0) }));
+          done();
+        });
+      } catch (e) { console.warn("fold box window in Rust failed:", e); openFoldBoxDialogTs(log, done); }
+    });
+    return;
+  }
+  openFoldBoxDialogTs(log, done);
+}
+
+function openFoldBoxDialogTs(log: (s: string) => void, done: () => void) {
   const init = load();
   const mode = getMachineMode();
   document.getElementById("foldbox-dialog-overlay")?.remove();
