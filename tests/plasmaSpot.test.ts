@@ -7,8 +7,8 @@ import ts from "typescript";
 import { readFileSync, existsSync } from "node:fs";
 import { dirname, resolve as pathResolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { boxOf, plasmaOpOf, resolveOp } from "../src/plasmaSpot.ts";
-import { nearestOrder } from "./camParts.ts"; // only in Rust (plasmagcode.rs)
+import { plasmaOpOf } from "../src/plasmaSpot.ts";
+import { nearestOrder, plasmaShapeOp, resolveOp } from "./camParts.ts"; // only in Rust (plasmagcode.rs, plasmaspot.rs)
 
 const ring = (cx: number, cy: number, r: number, n = 24) => Array.from({ length: n }, (_, i) => ({ x: cx + r * Math.cos(i * 2 * Math.PI / n), y: cy + r * Math.sin(i * 2 * Math.PI / n) }));
 
@@ -30,8 +30,9 @@ test("automatisch: nur geschlossene Löcher bis zur Grenze werden angekörnt; Gr
   assert.equal(resolveOp({ millingMode: "outside", plasmaOp: "spot" }, hole, 0), "spot");
   assert.equal(resolveOp({ plasmaOp: "skip" }, hole, 6), "skip");
   assert.equal(resolveOp({ plasmaOp: "spot" }, [], 6), "cut", "ohne Punkte gibt es keine Mitte");
-  const b = boxOf(hole)!;
-  assert.ok(Math.abs(b.centre.x - 50) < 1e-9 && Math.abs(b.centre.y - 50) < 1e-9 && Math.abs(b.size - 6) < 1e-9);
+  // the spot lies in the centre of the hole's box (6 mm wide: spotted at a limit of 6, cut at 5.9)
+  const at = plasmaShapeOp({ millingMode: "inside" }, hole, 6).at!;
+  assert.ok(Math.abs(at.x - 50) < 1e-9 && Math.abs(at.y - 50) < 1e-9);
   assert.deepEqual(nearestOrder([{ x: 90, y: 0 }, { x: 10, y: 0 }, { x: 50, y: 0 }], { x: 0, y: 0 }).map(p => p.x), [10, 50, 90]);
 });
 

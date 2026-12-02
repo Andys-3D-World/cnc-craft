@@ -31,7 +31,6 @@ import { MM_TO_PIXEL, shapeToPaths, Pt } from "./shapeTransform";
 import { offsetPolygon } from "./polyOffset";
 import { cutForShape, plasmaSettings, PlasmaCut } from "./plasmaCuts";
 import { t } from "./i18n/i18n";
-import { boxOf, resolveOp } from "./plasmaSpot";
 import { finishPlanRecord, notePlasmaPlan, plain, planRecording, shapeCutData, startPlanRecord } from "./planRust";
 import { rustNow, rustOnly } from "./wasm/rustNow";
 import { plasmaJob } from "./plasmaJob";
@@ -57,10 +56,11 @@ interface ShapePlan { plans: PlasmaPlan[]; tooSmall: boolean; leadShort: boolean
  */
 export function shapeOp(shape: any): { op: "cut" | "skip" } | { op: "spot"; at: Pt } {
   const paths = shapeToPaths(shape).filter(p => p.pts.length >= 2);
-  const op = resolveOp(shape, paths, plasmaSettings.spotMax * MM_TO_PIXEL);
-  if (op !== "spot") return { op };
-  const c = boxOf(paths)!.centre;
-  return { op: "spot", at: { x: c.x / MM_TO_PIXEL, y: c.y / MM_TO_PIXEL } };
+  // entschieden wird nur in Rust (plasmaspot.rs); ohne brauchbare Antwort wird nicht gezündet, der Job wird nicht gebaut
+  const r = rustNow<any[]>("plasma_spot_check", { calls: [["shapeOp", { plasmaOp: shape.plasmaOp, millingMode: shape.millingMode }, paths, plasmaSettings.spotMax * MM_TO_PIXEL]] })?.[0];
+  if (r?.op === "cut" || r?.op === "skip") return { op: r.op };
+  if (r?.op === "spot" && Number.isFinite(r.at?.x) && Number.isFinite(r.at?.y)) return { op: "spot", at: { x: r.at.x / MM_TO_PIXEL, y: r.at.y / MM_TO_PIXEL } };
+  throw new Error("plasma spot: no usable answer from Rust (WebAssembly)");
 }
 
 // ---------------------------------------------------------------------

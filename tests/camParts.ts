@@ -318,3 +318,7 @@ export const cutterZ = (u: number, o: any): number => gen("cutterZ", { u, look: 
 export const leftover = (o: any) => (u: number): number => call<{ left: number[] }>("deco_preview", { kind: "mould", look: JSON.parse(JSON.stringify(look(o))), u0: u, u1: u, n: 1 }).left[0];
 export const offsetOpen = (pts: { x: number; y: number }[], d: number): { x: number; y: number }[][] => gen("decoOffsetOpen", { pts, d });
 export const decoNesting = (loops: { x: number; y: number }[][]): number[] => gen("decoNesting", { loops });
+/** Plasma: schneiden, ankörnen oder auslassen (plasmaspot.rs; früher resolveOp/boxOf in src/plasmaSpot.ts) */
+export const plasmaShapeOp = (shape: any, paths: { pts: { x: number; y: number }[]; closed: boolean }[], spotMax: number): { op: string; at?: { x: number; y: number } } =>
+  call<unknown[]>("plasma_spot_check", { calls: [JSON.parse(JSON.stringify(["shapeOp", shape ?? null, paths, spotMax]))] })[0] as any;
+export const resolveOp = (shape: any, paths: { pts: { x: number; y: number }[]; closed: boolean }[], spotMax: number): string => plasmaShapeOp(shape, paths, spotMax).op;

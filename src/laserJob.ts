@@ -133,7 +133,7 @@ export function laserJob(shapes: any[]): Record<string, unknown> | { no: string 
       // Versatz hin/zurück (scanOffset.ts): fester Wert der Testkarte, sonst aus der Tabelle der Einstellungen
       scanMm: layer.scanMm ?? scanOffsetAt(laserSettings.scanOffsets, fillF),
       zOff: fin(layer.zOff), air: !!layer.air, interval: layer.interval, fillKind: String(layer.fillKind ?? ""),
-      // Winkel der Füll-Linien: Kosinus/Sinus wie in hatch() gerechnet (Rusts letzte Stelle kann abweichen); +90° für „über Kreuz“
+      // Winkel der Füll-Linien: Kosinus/Sinus wie die frühere Füllung im Fenster gerechnet (Rusts letzte Stelle kann abweichen); +90° für „über Kreuz“
       ca: Math.cos(rad(layer.angle)), sa: Math.sin(rad(layer.angle)), ca90: Math.cos(rad(layer.angle + 90)), sa90: Math.sin(rad(layer.angle + 90)),
       overcut: fin(layer.overcut), zStep: fin(Number(layer.zStep)), thickness: fin(layer.thickness),
       images, closed: closed.map(l => l.map(xy)), open: open.length,
