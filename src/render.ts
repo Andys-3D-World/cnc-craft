@@ -11,7 +11,8 @@
 import { canvasColors, isLight } from "./theme";
 import { arcGeometry, shapeBounds } from "./shapeTransform";
 import { options } from "./editor/editorState";
-import { drawToolBands, drawToolBadges, drawLaserTabs } from "./toolView";
+import { drawToolBands, drawToolBadges, drawLaserTabs, setTooBig } from "./toolView";
+import { rust2dTooBig } from "./view2dRust";
 import { isLaser, isLathe, isPlasma, isPlotter } from "./machineMode";
 import { cutForShape } from "./plasmaCuts";
 import { drawPlasmaLeads } from "./plasmaCam";
@@ -27,6 +28,12 @@ import { isInch, MM_PER_IN } from "./units";
 export const liveMachinePos = { x: 0, y: 0, z: 0 };
 
 const MM_TO_PIXEL = 2;
+
+/** Plasma: Schnittspalt als Streifen (auch für die Rust-Ansicht, view2dRust.ts) */
+export function plasmaBand(s: any): { diameter: number; color: string } | null {
+  const c = cutForShape(s);
+  return c ? { diameter: Math.max(c.kerf, 0.3), color: c.color } : null;
+}
 
 export function modeColor(mode: string | undefined): string {
   if (isLight()) {   // heller Grund: kräftigere Farben statt Neon
@@ -164,14 +171,13 @@ export function drawEverything(
   for (const s of shapes) if (s.type === "image") drawImageShape(ctx, s, sx, sy);
 
   // 6a. Fräserbreite unter den Formen (Werkzeug-Ansicht) bzw. Laser-Füllflächen bzw. Plasma-Schnittspalt
-  if (laser) drawLaserFills(ctx, shapes, sx, sy, scale);
+  // (Schalter „GPU“: Füllung und Streifen hat Rust gezeichnet – hier nur noch die Haltestege darauf)
+  if (laser) { if (!rustBase) drawLaserFills(ctx, shapes, sx, sy, scale); }
   else if (plasma) {
-    if (options.showTools) drawToolBands(ctx, shapes, sx, sy, scale, s => {
-      const c = cutForShape(s);
-      return c ? { diameter: Math.max(c.kerf, 0.3), color: c.color } : null;
-    });
+    if (options.showTools) drawToolBands(ctx, shapes, sx, sy, scale, plasmaBand, rustBase);
   }
-  else if (options.showTools && !lathe && !isPlotter()) drawToolBands(ctx, shapes.filter((s: any) => !s.noMill), sx, sy, scale);
+  else if (options.showTools && !lathe && !isPlotter()) drawToolBands(ctx, shapes.filter((s: any) => !s.noMill), sx, sy, scale, undefined, rustBase);
+  if (rustBase) { const big = rust2dTooBig(); setTooBig(big.size ? shapes.filter((s: any) => big.has(s.id)) : []); }
 
   // 6. Formen
   const selected = new Set(selectedShapeIds);

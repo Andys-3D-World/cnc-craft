@@ -64,7 +64,8 @@ function offsetLoops(shape: any, d: number): (Cached & { dx: number; dy: number 
  */
 export function drawToolBands(
   ctx: CanvasRenderingContext2D, shapes: any[], sx: SX, sy: SX, scale: number,
-  resolve?: (shape: any) => { diameter: number; color: string } | null
+  resolve?: (shape: any) => { diameter: number; color: string } | null,
+  tabsOnly = false // Streifen zeichnet Rust (Schalter „GPU“, view2dRust.ts): hier nur die Haltestege darauf
 ) {
   ctx.save();
   ctx.lineJoin = "round";
@@ -85,6 +86,7 @@ export function drawToolBands(
     const tool = r0;
     const mode = shape.millingMode || "outside";
     if (mode === "vcarve" || mode === "vplug") continue; // V-Carve: Breite hängt von der Tiefe ab – keine Fräserspur
+    if (tabsOnly && (mode === "drill" || !tabSettings(shape, !resolve))) continue;
     const rPx = (tool.diameter / 2) * MM_TO_PIXEL;
     const bb = shapeBounds(shape), pad = rPx + 20 / scale;
     if (bb && (bb.maxX + pad < vis.minX || bb.minX - pad > vis.maxX || bb.maxY + pad < vis.minY || bb.minY - pad > vis.maxY)) continue;
@@ -136,11 +138,11 @@ export function drawToolBands(
       if (g && r > 0.01) ctx.arc(sx(g.cx), sy(g.cy), r * scale, -g.start, -(g.start + g.sweep), !g.clockwise);
       else if (g) tooBig.push(shape);
     }
-    ctx.stroke();
+    if (!tabsOnly) ctx.stroke();
     // Plasma (resolve gesetzt): Stege ohne Höhe
     if (tabRing) drawTabs(ctx, shape, tabRing, sx, sy, widthScreen, rPx, !resolve);
     // Tasche: die ganze Fläche wird abgetragen → Fläche füllen
-    if (mode === "pocket" && (shape.type === "circle" || (shape.type === "polyline" && shape.closed && shape.points?.length > 2))) {
+    if (!tabsOnly && mode === "pocket" && (shape.type === "circle" || (shape.type === "polyline" && shape.closed && shape.points?.length > 2))) {
       ctx.fillStyle = tool.color;
       ctx.beginPath();
       if (shape.type === "circle") ctx.arc(sx(shape.x), sy(shape.y), Math.abs(shape.w) * scale, 0, Math.PI * 2);
@@ -152,6 +154,9 @@ export function drawToolBands(
   // nicht alle versetzten Konturen geschafft -> gleich nochmal zeichnen (Fenster bleibt bedienbar)
   if (behind) window.dispatchEvent(new CustomEvent("cnc-redraw"));
 }
+
+/** Formen, in die das Werkzeug nicht passt, von außen setzen (Rust hat die Streifen gerechnet, view2dRust.ts) */
+export function setTooBig(shapes: any[]) { pendingTooBig = shapes; }
 
 /** Haltestege als gelbe Stücke auf der Fräserbahn (gleiche Lage wie im G-Code, siehe tabs.ts) */
 function drawTabs(ctx: CanvasRenderingContext2D, shape: any, loop: Pt[], sx: SX, sy: SX, width: number, rPx: number, needHeight = true) {

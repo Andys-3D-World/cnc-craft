@@ -1,19 +1,25 @@
 /**
  * 2D-ANSICHT AUS RUST (Probestück Weg A, Schalter „GPU“ in der Werkzeugleiste; src-ui/lib.rs)
  *
- * Rust zeichnet über die Grafikkarte auf eine eigene Fläche HINTER der bisherigen: Hintergrund, Bett, Raster, Bett-Rand
- * und die normalen Formen. Die bisherige Fläche bleibt darüber durchsichtig und zeichnet alles andere wie gewohnt
- * (Lineal-Zahlen, Fräserbreite, Sperrzonen, Skizzen, Plasma-Anfahrten, Material-Platte, Fadenkreuz, Auswahlrahmen …).
- * Wo Rust noch nicht alles kann (Laser, Drehbank, Bilder, Materialansicht, Kamerabild), zeichnet das Fenster wie bisher.
- * Hier wird nichts gerechnet: nur abgleichen, was sich geändert hat, und Rust zeichnen lassen. Nur Anzeige.
+ * Rust zeichnet über die Grafikkarte auf eine eigene Fläche HINTER der bisherigen: Hintergrund, Bett, Raster, Bett-Rand,
+ * die normalen Formen, die Fräserbreite (auch Plasma-Schnittspalt, Taschen) und die Füllung der Laser-Ebenen. Die
+ * bisherige Fläche bleibt darüber durchsichtig und zeichnet alles andere wie gewohnt (Lineal-Zahlen, Haltestege,
+ * Sperrzonen, Skizzen, Plasma-Anfahrten, Material-Platte, Fadenkreuz, Auswahlrahmen …).
+ * Wo Rust noch nicht alles kann (Bilder, Materialansicht, Kamerabild), zeichnet das Fenster wie bisher.
+ * Hier wird nichts gerechnet: nur nachschlagen, womit eine Form gezeichnet wird (Werkzeug, Ebene), abgleichen, was sich
+ * geändert hat, und Rust zeichnen lassen. Nur Anzeige.
  */
 import { options } from "./editor/editorState";
 import { canvasColors, isLight } from "./theme";
-import { isLaser, isLathe } from "./machineMode";
+import { isLaser, isLathe, isPlasma, isPlotter } from "./machineMode";
+import { toolForShape, toolColor } from "./toolLibrary";
+import { layerForShape, layerHasFill } from "./laserLayers";
+import { cutForShape } from "./plasmaCuts";
 import { materialView } from "./materialView";
 import { cameraUnderlay } from "./camera/cameraOverlay";
 
 interface RustView {
+  too_big(): string;
   sync(changed: string, order: string): number;
   set_selected(json: string): void;
   set_theme(json: string, light: boolean): void;
@@ -28,6 +34,9 @@ let failed = false;
 const sigs = new Map<string, number>();
 let lastOrder = "", lastSel = "", lastTheme = "";
 let stats = { checkMs: 0, drawMs: 0, segments: 0, calls: 0 };
+let tooBig = new Set<string>();
+/** Formen, in die das Werkzeug nicht passt (Rust hat es beim Versetzen gemerkt; das Fenster markiert sie rot) */
+export const rust2dTooBig = () => tooBig;
 /** Messwerte des letzten Bildes (Abgleich, Zeichnen, Linienstücke, Zeichen-Aufrufe) */
 export const rust2dStats = () => ({ ...stats });
 
@@ -56,7 +65,7 @@ function load(host: HTMLCanvasElement) {
 
 /** Kann Rust dieses Bild zeichnen? (sonst zeichnet das Fenster alles wie bisher) */
 export function rust2dWanted(shapes: any[]): boolean {
-  return !!options.rust2d && !failed && !isLaser() && !isLathe() && !materialView() && !cameraUnderlay.on && !shapes.some(s => s?.type === "image");
+  return !!options.rust2d && !failed && !materialView() && !cameraUnderlay.on && !shapes.some(s => s?.type === "image");
 }
 
 /** Formen, die Rust zeichnet: alles außer Sperrzonen, Skizzen und Bildern (die zeichnet weiter das Fenster) */
@@ -66,11 +75,30 @@ const byRust = (s: any) => s && !s.keepOut && !s.noMill && s.type !== "image";
  * werden immer ganz geprüft – nur dort ändert man einzelne Punkte, ohne dass die Liste neu entsteht) */
 const known = new WeakMap<object, { n: number; h: number }>();
 
-/** Prüfsumme einer Form über alles, was Rust zum Zeichnen braucht (shape_to_paths: Art, Lage, Punkte; Farbe: Modus) */
-function sigOf(s: any, selected: boolean): number {
+/** Womit eine Form gezeichnet wird – nachgeschlagen in Werkzeugen, Laser-Ebenen, Plasma-Schnitten (wie render.ts / toolView.ts) */
+interface Look { band: { d: number; color: string } | null; stroke: string | null; fill: { group: string; color: string } | null }
+function lookOf(s: any): Look {
+  const look: Look = { band: null, stroke: null, fill: null };
+  if (isLaser()) {
+    const l = layerForShape(s);
+    look.stroke = l?.color || "#ff4040";
+    if (l && layerHasFill(l)) look.fill = { group: l.id, color: l.color };
+  } else if (isLathe()) look.stroke = isLight() ? "#1a6fb5" : "#36b3ff";
+  else if (isPlasma()) {
+    const c = options.showTools ? cutForShape(s) : null;
+    if (c) look.band = { d: Math.max(c.kerf, 0.3), color: c.color };
+  } else if (options.showTools && !isPlotter()) {
+    const t = toolForShape(s);
+    if (t) look.band = { d: t.diameter, color: toolColor(t) };
+  }
+  return look;
+}
+
+/** Prüfsumme einer Form über alles, was Rust zum Zeichnen braucht (shape_to_paths: Art, Lage, Punkte; Farbe, Werkzeug) */
+function sigOf(s: any, selected: boolean, look: Look): number {
   let h = 2166136261;
   const mix = (v: number) => { h = Math.imul(h ^ ((v * 4096) | 0), 16777619); h = Math.imul(h ^ ((v / 1048576) | 0), 16777619); };
-  const text = `${s.type}|${s.millingMode ?? ""}|${s.closed ? 1 : 0}`;
+  const text = `${s.type}|${s.millingMode ?? ""}|${s.closed ? 1 : 0}|${look.band ? look.band.d + look.band.color : ""}|${look.stroke ?? ""}|${look.fill ? look.fill.group + look.fill.color : ""}`;
   for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
   for (const v of [s.x, s.y, s.w, s.h, s.midX, s.midY]) mix(typeof v === "number" ? v : NaN);
   const pts = s.points;
@@ -91,7 +119,7 @@ function sigOf(s: any, selected: boolean): number {
   return h >>> 0;
 }
 /** nur, was Rust braucht */
-const slim = (s: any, id: string) => ({ id, type: s.type, x: s.x, y: s.y, w: s.w, h: s.h, midX: s.midX, midY: s.midY, closed: s.closed, points: s.points, millingMode: s.millingMode });
+const slim = (s: any, id: string, look: Look) => ({ id, type: s.type, x: s.x, y: s.y, w: s.w, h: s.h, midX: s.midX, midY: s.midY, closed: s.closed, points: s.points, millingMode: s.millingMode, ...look });
 
 /**
  * Bild zeichnen lassen. Antwort: true = Rust hat Grund, Bett, Raster und die Formen gezeichnet (das Fenster zeichnet
@@ -115,14 +143,18 @@ export function rust2dDraw(host: HTMLCanvasElement, shapes: any[], selected: str
     const id = typeof s.id === "string" && s.id && !seen.has(s.id) ? s.id : `#${i}`;
     seen.add(id);
     order.push(id);
-    const sig = sigOf(s, sel.has(s.id));
-    if (sigs.get(id) !== sig) { sigs.set(id, sig); changed.push(slim(s, id)); }
+    const look = lookOf(s), sig = sigOf(s, sel.has(s.id), look);
+    if (sigs.get(id) !== sig) { sigs.set(id, sig); changed.push(slim(s, id, look)); }
   });
   for (const id of [...sigs.keys()]) if (!seen.has(id)) sigs.delete(id);
   const orderKey = order.join("\n");
   const t0 = performance.now();
   try {
-    if (changed.length || orderKey !== lastOrder) { view.sync(JSON.stringify(changed), JSON.stringify(order)); lastOrder = orderKey; }
+    if (changed.length || orderKey !== lastOrder) {
+      view.sync(JSON.stringify(changed), JSON.stringify(order));
+      lastOrder = orderKey;
+      tooBig = new Set(JSON.parse(view.too_big()) as string[]);
+    }
     const selKey = selected.join("\n");
     if (selKey !== lastSel) { view.set_selected(JSON.stringify(selected)); lastSel = selKey; }
     const theme = JSON.stringify(canvasColors()) + isLight();

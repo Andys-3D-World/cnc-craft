@@ -3,7 +3,7 @@
 ## Next version (unreleased)
 
 **New**
-- **Test switch "GPU": the 2D view drawn by Rust on the graphics card.** In the toolbar next to the tool view. Rust draws the background, bed, grid and the shapes on the graphics card (only what is on screen, with fewer points when zoomed out); everything else (rulers, cutter width, keep-out zones, plate, crosshair) is drawn as before on top. Measured in the browser preview with 400,000 line pieces: about 6 ms instead of 81 ms per frame for the whole bed. Off by default; laser, lathe, images, material view and camera image always use the previous drawing. Not yet tried in the app on Windows or Linux.
+- **Test switch "GPU": the 2D view drawn by Rust on the graphics card.** In the toolbar next to the tool view. Rust draws the background, bed, grid, the shapes (colours of the milling mode, laser layer or lathe), the cutter width (also plasma kerf, filled pockets) and the laser layer fills on the graphics card – only what is on screen, with fewer points when zoomed out. Rulers, tabs, keep-out zones, plate, plasma leads and crosshair are drawn as before on top. In the browser preview on a fast Mac (400,000 line pieces) a frame takes about 5.5 ms instead of 6.8 ms – the gain should be larger on slower computers, which has not been measured yet. Off by default; images, material view and camera image always use the previous drawing.
 - **AVIF images can be imported.** As engraving images, for tracing and in the birth letter and puzzle generators. The system's web view reads them (macOS from version 13, Windows, Linux depending on WebKitGTK); if it cannot, or the file is damaged, a clear message says to save the image as PNG or JPG (all 7 languages).
 
 **Fixed**
