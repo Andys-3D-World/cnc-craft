@@ -17,6 +17,7 @@ import { activeSetup, twoSidedFingerprint } from "./twoSidedJob";
 import { viewSide, bedName, bedPiece } from "./editor/beds";
 import { isSplitSource, pieceState } from "./splitJob";
 import type { Side } from "./twoSided";
+import { slow } from "./devTiming";
 
 type Log = (s: string) => void;
 
@@ -63,7 +64,7 @@ window.addEventListener("cnc-job-done", (e: Event) => {
 async function warnIfSuspicious(gcode: string, log: Log) {
   if (rotary.on) return; // Drehachse: Z und Bahnen bedeuten dort etwas anderes
   const opts = { kind: lintKindOf(getMachineMode()), sMax: laserSettings.sMax };
-  const list = await lintInRust(gcode, opts); // in the app Rust checks (gcodelint.rs), else the window
+  const list = await slow("lint send", () => lintInRust(gcode, opts)); // in the app Rust checks (gcodelint.rs), else the window
   if (list.length) log(t("job.lintWarn", { n: list.length, line: list[0].line, text: list[0].text, rule: list[0].rule }));
 }
 
@@ -90,7 +91,7 @@ export async function buildJob(shapes: any, log: Log): Promise<boolean> {
   res.notes.forEach(n => log(n));
   await warnIfSuspicious(gcode, log);
   building = true;
-  const ok = loadGcodeFromText(gcode, designLabel(), log);
+  const ok = slow("job load", () => loadGcodeFromText(gcode, designLabel(), log));
   building = false;
   if (ok) { streamState.firstTool = res.sectionTools[0]?.id || ""; builtLines = streamState.loadedLines; builtGcode = gcode; builtPrint = print; builtSide = side; }
   lastLog = log;

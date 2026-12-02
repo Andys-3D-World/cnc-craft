@@ -6,6 +6,7 @@
  */
 import type { ParseOptions, SimProgram } from "./gcodeParser";
 import type { SimNote } from "./simNotes";
+import { slow } from "../devTiming.ts";
 
 const IN_TAURI = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 let failed = false;
@@ -64,9 +65,9 @@ export function decodeProgram(buf: ArrayBuffer, lines: string[], opts: ParseOpti
 export async function parseInRust(lines: string[], opts: ParseOptions): Promise<SimProgram> {
   try {
     const { invoke } = await import("@tauri-apps/api/core");
-    const text = new TextEncoder().encode(lines.join("\n"));
+    const text = slow("sim parse send", () => new TextEncoder().encode(lines.join("\n")));
     const buf = await invoke<ArrayBuffer>("gcodesim_parse", text, { headers: { opts: rustParseOpts(opts) } });
-    return decodeProgram(buf, lines, opts);
+    return slow("sim parse decode", () => decodeProgram(buf, lines, opts));
   } catch (e) {
     failed = true;
     console.warn("gcodesim: Rust did not answer, reading in TypeScript", e);

@@ -59,6 +59,7 @@ import { nextStop, scaledTime, stepLine, type Stop } from "./simStops";
 import { ruleNow } from "../ruleCheckRust";
 import { rustNowRaw } from "../wasm/rustNow";
 import { EXAMPLES, SNIPPETS } from "./examples";
+import { slow } from "../devTiming";
 
 type Source = "design" | "job" | "example" | "none";
 
@@ -595,9 +596,9 @@ export function setSimProgram(lines: string[], name: string, src: Source) {
 function showSimProgram(p: SimProgram, name: string, src: Source) {
   const b = bedSizeMm();
   view.setBed(b.w, b.h);
-  view.setZones(getMachineMode() === "mill" ? zonesFromShapes(appState.shapes) : []);
+  slow("sim zones", () => view.setZones(getMachineMode() === "mill" ? zonesFromShapes(appState.shapes) : []));
   prog = p;
-  newStops(p);
+  slow("sim stops", () => newStops(p));
   source = src;
   label = name;
   simTime = 0;
@@ -610,15 +611,12 @@ function showSimProgram(p: SimProgram, name: string, src: Source) {
   liveAt = 0;
   view.setHighlight(-1);
   thickOverride = 0;
-  rebuildCarve(false);
-  if (keepViewOnce) view.replaceProgram(prog); else view.setProgram(prog);
+  slow("sim carve start", () => rebuildCarve(false));
+  slow("sim paths", () => { if (keepViewOnce) view.replaceProgram(prog!); else view.setProgram(prog!); });
   keepViewOnce = false;
   view.setProgress(-1, 0, 0, 0, 0);
-  updateInfo();
-  updateUI();
-  updateJobState();
-  updateEditUI();
-  renderCodeList();
+  slow("sim info", () => { updateInfo(); updateUI(); updateJobState(); updateEditUI(); });
+  slow("sim code list", () => renderCodeList());
 }
 
 /** Warum steht die Simulation? (leer = läuft oder frei gewählt) */
