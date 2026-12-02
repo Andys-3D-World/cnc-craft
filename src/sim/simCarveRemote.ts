@@ -21,6 +21,9 @@ type Pos = { i: number; u: number };
 const same = (a: Pos, b: Pos) => a.i === b.i && Math.abs(a.u - b.u) < 1e-9;
 /** so lange rechnet Rust je Anfrage (Millisekunden) – läuft neben dem Fenster, hält es nicht auf */
 const STEP_MS = 25;
+/** beim Aufholen: Rust rechnet gleich weiter, ohne auf das nächste Bild zu warten – in längeren Schritten (weniger Hin und
+ *  Her, jede geänderte Kachel nur einmal je Schritt) und höchstens so viele Antworten auf Vorrat */
+const CHAIN_MS = 80, MAX_QUEUED = 4;
 
 /** Platzhalter, solange Rust die Sitzung öffnet */
 class Opening implements RemoteCarve {
@@ -39,7 +42,7 @@ class RustCarve implements RemoteCarve {
   private lastBusy = true;            // Rust war bei der letzten Antwort noch nicht am Ziel
   private startI = 0;
   private inFlight = false;
-  private ready: ArrayBuffer | null = null;
+  private ready: ArrayBuffer[] = [];
   private failed = false;
   private closed = false;
 
@@ -52,7 +55,7 @@ class RustCarve implements RemoteCarve {
   }
 
   get busy(): boolean {
-    return this.inFlight || this.ready !== null || this.lastBusy || !this.asked || !same(this.asked, this.target);
+    return this.inFlight || this.ready.length > 0 || this.lastBusy || !this.asked || !same(this.asked, this.target);
   }
 
   get progress(): number {
@@ -70,25 +73,33 @@ class RustCarve implements RemoteCarve {
       return true;
     }
     let changed = false;
-    if (this.ready) {
-      const buf = this.ready;
-      this.ready = null;
+    // alle Antworten der Reihe nach einarbeiten (Rust hat inzwischen weitergerechnet)
+    while (this.ready.length) {
+      const buf = this.ready.shift()!;
       // eine Antwort, die nicht passt, darf die Zeichen-Schleife nicht anhalten
-      try { changed = this.apply(c, buf); } catch (e) { console.warn("live carve: answer from Rust not readable – the material stays uncut", e); this.failed = true; return false; }
+      try { changed = this.apply(c, buf) || changed; } catch (e) { console.warn("live carve: answer from Rust not readable – the material stays uncut", e); this.failed = true; this.ready = []; return changed; }
     }
     if (!this.inFlight && !this.closed && (this.lastBusy || !this.asked || !same(this.asked, this.target))) this.ask();
     return changed;
   }
 
   private ask() {
-    const t = { ...this.target };
     this.inFlight = true;
-    this.asked = t;
     void (async () => {
       try {
         const { invoke } = await import("@tauri-apps/api/core");
-        const buf = await invoke<ArrayBuffer>("live_carve_step", { id: this.id, i: t.i, u: t.u, ms: STEP_MS });
-        if (!this.closed) this.ready = buf;
+        let ms = STEP_MS;
+        for (;;) {
+          const t = { ...this.target };
+          this.asked = t;
+          const buf = await invoke<ArrayBuffer>("live_carve_step", { id: this.id, i: t.i, u: t.u, ms });
+          if (this.closed) return;
+          this.ready.push(buf);
+          // noch nicht am Ziel, oder die Simulation ist inzwischen weitergelaufen: gleich weiterrechnen lassen (nicht aufs
+          // nächste Bild warten). Fertig ist es erst, wenn Rust am aktuellen Ziel steht
+          if (this.failed || this.ready.length >= MAX_QUEUED || (same(t, this.target) && !stillBusy(buf))) break;
+          ms = CHAIN_MS;
+        }
       } catch (e) {
         console.warn("live carve in Rust stopped – the material stays uncut", e);
         this.failed = true;
@@ -118,6 +129,14 @@ class RustCarve implements RemoteCarve {
 }
 
 type StepHead = { at: [number, number]; busy: boolean; chunks: number[]; warnings: { line: number; kind: "rapid" | "spindleOff" | "shank" | "holder" }[] | null };
+
+/** Ist Rust nach dieser Antwort noch nicht am Ziel? (nur den kurzen Kopf lesen) */
+function stillBusy(buf: ArrayBuffer): boolean {
+  try {
+    const hl = new DataView(buf).getUint32(0, true);
+    return (JSON.parse(new TextDecoder().decode(new Uint8Array(buf, 4, hl))) as StepHead).busy === true;
+  } catch { return false; }
+}
 
 /** geänderte Kacheln (64 × 64 Zellen) ins Raster, Warnungen; true = Raster geändert */
 function applyStep(c: LiveCarve, head: StepHead, f32: Float32Array): boolean {

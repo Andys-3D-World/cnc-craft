@@ -4,6 +4,7 @@
 
 **Fixed**
 - **Simulation: engraving and cuts of big laser jobs are shown again.** Since the material removal runs only in Rust (1.12.2026), jobs over 300 000 moves – e.g. engraved images with millions of lines – stayed blank wood in the simulation. Rust now takes jobs up to 6 million moves (a 2.6 million line image job: about 1.6 s). Not tried at a machine.
+- **Simulation: the material keeps up with the playback.** In the app Rust now keeps carving between two pictures of the window while it is behind (also when the playback moves on), in longer steps when it has to catch up, with at most four answers waiting – until now it waited for the next picture after every short step, so on big jobs the burn lagged behind the G-code line. Same result as before. Not measured in the app yet.
 
 **Improved**
 - **SVG files read only by the Rust core.** Path data and transforms of an imported SVG now come only from Rust (also in the browser preview); the window copy (`svgPath.ts`) and the background comparison are gone. A path with broken numbers is skipped with a message (all 7 languages) instead of drawing points that are not numbers. The pinned cases give the same result as before. Not tried with many real-world SVG files yet.

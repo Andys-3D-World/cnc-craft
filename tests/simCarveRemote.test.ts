@@ -129,3 +129,21 @@ test("carving in Rust (app): when Rust is missing, stops or answers nonsense, no
   assert.equal(d.remote, null);
   assert.equal(d.busy, false);
 });
+
+test("carving in Rust (app): Rust keeps carving between frames while it is behind, a few answers at most on stock", async () => {
+  const whole = await inOneGo();
+  const inner = fakeRust(0.01);   // tiny steps: many answers needed
+  let steps = 0;
+  handler = async (cmd: string, args: any) => { if (cmd === "live_carve_step") steps++; return inner(cmd, args); };
+  const c = LiveCarve.create(p, o)!;
+  for (let k = 0; k < 20 && !c.remote?.constructor.name.includes("Rust"); k++) await tick();
+  c.setTarget(p.n, 0);
+  c.advance(8);                    // one frame asks once …
+  for (let k = 0; k < 50; k++) await tick();
+  const between = steps;
+  assert.ok(between >= 3, `Rust went on without frames (${between} steps)`);
+  assert.ok(between <= 4 + 1, `no more than a few answers on stock (${between})`);
+  await frames(c);                 // the frames take the stock and the rest
+  assert.equal(c.busy, false);
+  assert.deepEqual(Array.from(c.h), Array.from(whole.h), "same raster as in one go");
+});
