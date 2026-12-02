@@ -26,15 +26,6 @@ export function polygonArea(pts: P[]): number {
   return a / 2;
 }
 
-export function pointInPoly(px: number, py: number, poly: P[]): boolean {
-  let inside = false;
-  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    const xi = poly[i].x, yi = poly[i].y, xj = poly[j].x, yj = poly[j].y;
-    if (((yi > py) !== (yj > py)) && (px < ((xj - xi) * (py - yi)) / (yj - yi) + xi)) inside = !inside;
-  }
-  return inside;
-}
-
 function inRust<T>(args: Record<string, unknown>): T {
   const r = rustNow<T>("polyoffset_parts", args);
   if (r === null) throw new Error(`polyoffset ${String(args.op)}: no answer from Rust (WebAssembly)`);

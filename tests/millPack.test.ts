@@ -8,11 +8,10 @@ import { coneDepth, tooMuch, widthAtDepth, type PhotoOpts } from "../src/photoVc
 import { depthForWidth } from "./camParts.ts"; // only in Rust (photovcarve.rs)
 import { photoFromFn } from "./rustGen.ts"; // the photo V-carve is planned only in Rust (photovcarve.rs)
 
-import { pointInPoly } from "../src/polyOffset.ts";
 import { coneHeight, taperHeight } from "../src/toolGraphics.ts";
 import { profile } from "../src/view3d/carveSim.ts";
 import { lintGcode } from "../src/gcodeLint.ts";
-import { distToPath } from "./geomCheck.ts"; // the tests' own reference (the program: only Rust)
+import { distToPath, pointInPoly } from "./geomCheck.ts"; // the tests' own reference (the program: only Rust)
 
 const near = (a: number, b: number, tol = 1e-6) => assert.ok(Math.abs(a - b) <= tol, `${a} ≠ ${b}`);
 

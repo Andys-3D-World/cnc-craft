@@ -7,7 +7,7 @@ import { readFileSync, existsSync } from "node:fs";
 import { dirname, resolve as pathResolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { fillGroups, ringFill } from "./camParts.ts";
-import { pointInPoly } from "../src/polyOffset.ts";
+import { pointInPoly } from "./geomCheck.ts"; // the tests' own reference
 import { cleanZStep, zDepths } from "./camParts.ts"; // Z per pass only in Rust (lasergcode.rs)
 import { CODE128, code128, code128Values, ean13, eanCheck } from "./rustGen.ts"; // barcodes are made only in Rust (barcode.rs)
 

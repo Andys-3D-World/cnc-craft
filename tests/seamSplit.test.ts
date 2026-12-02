@@ -9,7 +9,8 @@ import {
   type Seam, type SplitOptions, type SplitSetup, type Feature, type Piece,
 } from "../src/seamSplit.ts";
 import { offsetArea, type XY } from "../src/joints.ts";
-import { offsetPolygon, pointInPoly, polygonArea } from "../src/polyOffset.ts";
+import { offsetPolygon, polygonArea } from "../src/polyOffset.ts";
+import { pointInPoly } from "./geomCheck.ts"; // the tests' own reference
 import { clipLine, inArea, pocketWallPaths } from "./camParts.ts"; // clipLine/inArea only in Rust (splitpieces.rs)
 /** Fläche einer MultiPolygon (Löcher abgezogen) – Messwerkzeug der Tests */
 const ringArea = (r: number[][]) => { let a = 0; for (let i = 0, j = r.length - 1; i < r.length; j = i++) a += r[j][0] * r[i][1] - r[i][0] * r[j][1]; return a / 2; };

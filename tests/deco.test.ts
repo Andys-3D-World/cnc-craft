@@ -5,11 +5,11 @@ import { makeTexture } from "./rustGen.ts";
 import { inradius, mouldLines, ridgeDepth } from "./camParts.ts"; // only in Rust (deco.rs)
 import { MOULD_KINDS, STANDING, type MouldOpts } from "../src/deco/moulding.ts";
 import { cutterZ, decoNesting as nesting, lanes, leftover, offsetOpen, profileZ, ridgeHeight } from "./camParts.ts"; // only in Rust (deco.rs)
-import { offsetPolygon, pointInPoly } from "../src/polyOffset.ts";
+import { offsetPolygon } from "../src/polyOffset.ts";
 
 import { profile } from "../src/view3d/carveSim.ts";
 import { lintGcode } from "../src/gcodeLint.ts";
-import { distToPath } from "./geomCheck.ts"; // the tests' own reference (the program: only Rust)
+import { distToPath, pointInPoly } from "./geomCheck.ts"; // the tests' own reference (the program: only Rust)
 
 const near = (a: number, b: number, tol = 1e-6) => assert.ok(Math.abs(a - b) <= tol, `${a} ≠ ${b}`);
 const sq = (x: number, y: number, w: number, h: number) => [{ x, y }, { x: x + w, y }, { x: x + w, y: y + h }, { x, y: y + h }];

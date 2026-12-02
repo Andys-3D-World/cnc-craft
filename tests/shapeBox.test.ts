@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import polygonClipping from "polygon-clipping";
 import { shapeOutline, sizedArea, packArea, unpackArea, SHAPE_KINDS, type ShapeBoxOptions, type ShapeKind } from "../src/shapeBox.ts";
 import { shapeBox } from "./rustGen.ts";
-import { pointInPoly } from "../src/polyOffset.ts";
+import { pointInPoly } from "./geomCheck.ts"; // the tests' own reference
 import { bounds } from "../src/nameConnect.ts";
 
 type Pt = { x: number; y: number };

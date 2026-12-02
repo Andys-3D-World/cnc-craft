@@ -85,3 +85,13 @@ export function insideRing(p: XY, r: XY[]): boolean {
   }
   return c;
 }
+
+/** Liegt der Punkt im Vieleck? (gerade/ungerade; früher in src/polyOffset.ts, nur die Tests brauchen es) */
+export function pointInPoly(px: number, py: number, poly: { x: number; y: number }[]): boolean {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const xi = poly[i].x, yi = poly[i].y, xj = poly[j].x, yj = poly[j].y;
+    if (((yi > py) !== (yj > py)) && (px < ((xj - xi) * (py - yi)) / (yj - yi) + xi)) inside = !inside;
+  }
+  return inside;
+}

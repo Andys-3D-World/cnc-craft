@@ -3,8 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { leadOptions, type LeadOpts } from "../src/millLead.ts";
 import { leadAtPoint, planLead } from "./camParts.ts"; // lead-in/out is planned only in Rust (milllead.rs)
-import { pointInPoly } from "../src/polyOffset.ts";
-import { distToPath } from "./geomCheck.ts"; // the tests' own reference (the program: only Rust)
+import { distToPath, pointInPoly } from "./geomCheck.ts"; // the tests' own reference (the program: only Rust)
 
 const free = "all" as const; // every path is free (Rust gets the check as data: "all", "none" or { minY })
 const arc: LeadOpts = { in: true, out: true, type: "arc", len: 3 };
