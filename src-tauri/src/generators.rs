@@ -175,7 +175,7 @@ pub fn living_hinge(o: &HingeOptions) -> HingeResult {
 // Lüftungsgitter
 // =====================================================================
 
-#[derive(Deserialize, Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct VentOptions {
     pub shape: String,

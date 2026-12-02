@@ -12,7 +12,9 @@
 #[path = "../src-tauri/src/generators.rs"]
 #[allow(dead_code, unused_imports)]
 mod generators;
+mod dlg;
 mod mandala;
+mod vent;
 #[path = "../src-tauri/src/gcodesim.rs"]
 #[allow(dead_code, unused_imports)]
 mod gcodesim;

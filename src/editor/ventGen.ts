@@ -13,6 +13,8 @@ import { toolForShape } from "../toolLibrary";
 import { t } from "../i18n/i18n";
 import { VENT_SHAPES, VENT_PATTERNS, type VentOptions, type VentResult, type VentShape, type VentPattern, type XY } from "../vent";
 import { dialogCalc, rustOnly } from "../dialogCalc";
+import { options } from "./editorState";
+import { loadRustUi } from "../rustUi";
 
 const KEY = "cnc_craft_vent";
 const DEF: VentOptions = { shape: "rect", width: 120, height: 80, radius: 6, margin: 6, pattern: "hex", size: 6, web: 1.5, slotLength: 20,
@@ -43,7 +45,38 @@ function previewSvg(r: VentResult, o: VentOptions): string {
   return `<svg viewBox="0 0 ${(W + 2 * pad).toFixed(2)} ${(H + 2 * pad).toFixed(2)}" style="width:100%;height:280px;">${body}</svg>`;
 }
 
+/** Texte für das Fenster in Rust (src-ui/vent.rs), schon übersetzt */
+function rustTexts(): Record<string, string> {
+  const keys = ["vent.title", "vent.desc", "vent.shape", "vent.width", "vent.height", "vent.radius", "vent.margin", "vent.pattern", "vent.size",
+    "vent.web", "vent.slotLength", "vent.plate", "vent.mountD", "vent.mountInset", "vent.info", "vent.warnTool", "vent.warnMount", "vent.warnNone",
+    "vent.warnWeb", "vent.place", "dlg.cancel", ...VENT_SHAPES.map(k => "vent.shape." + k), ...VENT_PATTERNS.map(k => "vent.pattern." + k)];
+  const out: Record<string, string> = Object.fromEntries(keys.map(k => [k, t(k)]));
+  out._icon = icon("vent", 20);
+  return out;
+}
+
 export function openVentDialog(log: (s: string) => void, done: () => void) {
+  // Test-Schalter „Rust“: das Fenster selbst in Rust (src-ui/vent.rs); ohne Rust das bisherige Fenster
+  if (options.rust2d) {
+    void loadRustUi().then(ui => {
+      if (!ui?.open_vent_dialog) { openVentDialogTs(log, done); return; }
+      const tool = getMachineMode() === "mill" ? toolForShape(null) : null;
+      try {
+        ui.open_vent_dialog(JSON.stringify(rustTexts()), JSON.stringify(load()), tool ? tool.diameter : NaN, (json: string) => {
+          const got = JSON.parse(json) as { o: VentOptions; r: VentResult };
+          saveSettings(KEY, got.o);
+          placeVent(got.r);
+          log(t("vent.done", { n: got.r.holes.length }));
+          done();
+        });
+      } catch (e) { console.warn("vent window in Rust failed:", e); openVentDialogTs(log, done); }
+    });
+    return;
+  }
+  openVentDialogTs(log, done);
+}
+
+function openVentDialogTs(log: (s: string) => void, done: () => void) {
   const init = load();
   document.getElementById("vent-dialog-overlay")?.remove();
   const ov = document.createElement("div");
@@ -102,7 +135,10 @@ export function openVentDialog(log: (s: string) => void, done: () => void) {
   };
 
   // in der App rechnet Rust (generators.rs), sonst vent.ts
-  const calc = dialogCalc<VentOptions, VentResult>("gen_check", o => ({ job: { kind: "vent", vent: o } }), rustOnly("gen_check"), (r, o) => show(r, o));
+  // ohne Platte ist outline gewollt null (und openArea ohne Löcher keine Zahl) – sonst galt die Antwort als unbrauchbar
+  // und das Fenster rechnete nicht mehr weiter (gefunden 2.12.2026 beim Vergleich mit dem Rust-Fenster)
+  const calc = dialogCalc<VentOptions, VentResult>("gen_check", o => ({ job: { kind: "vent", vent: o } }), rustOnly("gen_check"), (r, o) => show(r, o),
+    { usable: r => !!r && Array.isArray(r.holes) && Array.isArray(r.mounts) && Array.isArray(r.warnings) && (r.outline === null || Array.isArray(r.outline)) });
   const update = () => {
     const o = read();
     ov.querySelectorAll<HTMLElement>(".vt-rect").forEach(el => { el.style.display = o.shape === "rect" ? "" : "none"; });
@@ -112,7 +148,7 @@ export function openVentDialog(log: (s: string) => void, done: () => void) {
   };
   const show = (r: VentResult, o: VentOptions) => {
     $<HTMLElement>("vt-svg").innerHTML = previewSvg(r, o);
-    $<HTMLElement>("vt-info").textContent = t("vent.info", { n: r.holes.length, p: f(r.openArea, 0) });
+    $<HTMLElement>("vt-info").textContent = t("vent.info", { n: r.holes.length, p: f(Number.isFinite(r.openArea) ? r.openArea : 0, 0) });
     const warn = r.warnings.map(w => t(w));
     if (getMachineMode() === "mill") {
       const tool = toolForShape(null);
