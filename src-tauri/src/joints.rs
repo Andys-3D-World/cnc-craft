@@ -10,7 +10,7 @@ use crate::gcodesim::{hypot2, mn, mx};
 use crate::jsmath::{self, js_round};
 use crate::polyclip::{self, Multi, Op, Ring};
 use crate::polyoffset::offset_polygon;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::f64::consts::PI;
 
@@ -149,7 +149,7 @@ pub(crate) fn add_bones(m: Multi, r: f64, kind: &str) -> Result<(Multi, usize), 
     Ok((clip(Op::Difference, &geoms)?, n))
 }
 
-#[derive(Deserialize, Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct JointOptions {
     pub kind: String,

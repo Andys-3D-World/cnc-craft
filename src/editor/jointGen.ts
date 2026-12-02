@@ -14,6 +14,8 @@ import { getMachineMode } from "../machineMode";
 import { toolForShape } from "../toolLibrary";
 import { t } from "../i18n/i18n";
 import { dialogCalc, rustOnly } from "../dialogCalc";
+import { options } from "./editorState";
+import { loadRustUi } from "../rustUi";
 import { JOINT_KINDS, RELIEFS, type JointOptions, type JointResult, type JointKind, type Relief } from "../joints";
 
 const KEY = "cnc_craft_joint";
@@ -52,11 +54,42 @@ function previewSvg(r: JointResult): string {
     <path d="${d(r.b)}" fill="#6f9fd8" fill-rule="evenodd" stroke="#bcd8ff" stroke-width="${sw.toFixed(2)}"/></svg>`;
 }
 
+/** Texte für das Fenster in Rust (src-ui/joint.rs), schon übersetzt – mit den Warnungen aus joints.rs */
+function rustTexts(): Record<string, string> {
+  const keys = ["joint.title", "joint.desc", "joint.kind", "joint.width", "joint.thickness", "joint.count", "joint.lengthA", "joint.lengthB",
+    "joint.tool", "joint.clearance", "joint.relief", "joint.angle", "joint.depth", "joint.infoFinger", "joint.infoDove", "joint.howFinger",
+    "joint.howDove", "joint.warnNarrow", "joint.warnNoRelief", "joint.warnTool", "joint.place", "dlg.cancel",
+    ...JOINT_KINDS.map(k => "joint.kind." + k), ...RELIEFS.map(k => "joint.relief." + k)];
+  const out: Record<string, string> = Object.fromEntries(keys.map(k => [k, t(k)]));
+  out._icon = icon("joint", 20);
+  return out;
+}
+
 export function openJointDialog(log: (s: string) => void, done: () => void) {
   const init = load();
   const mill = getMachineMode() === "mill";
   const tool = mill ? toolForShape(null) : null;
   init.tool = tool && tool.diameter > 0 ? tool.diameter : 0;
+  // Test-Schalter „Rust“: das Fenster selbst in Rust (src-ui/joint.rs); ohne Rust das bisherige Fenster
+  if (options.rust2d) {
+    void loadRustUi().then(ui => {
+      if (!ui?.open_joint_dialog) { openJointDialogTs(init, log, done); return; }
+      try {
+        ui.open_joint_dialog(JSON.stringify(rustTexts()), JSON.stringify(init), (json: string) => {
+          const { o, r } = JSON.parse(json) as { o: JointOptions; r: JointResult };
+          saveSettings(KEY, o);
+          placeJoint(r, t("joint.kind." + o.kind));
+          log(t("joint.done", { what: t("joint.kind." + o.kind) }));
+          done();
+        });
+      } catch (e) { console.warn("joint window in Rust failed:", e); openJointDialogTs(init, log, done); }
+    });
+    return;
+  }
+  openJointDialogTs(init, log, done);
+}
+
+function openJointDialogTs(init: JointOptions, log: (s: string) => void, done: () => void) {
   document.getElementById("joint-dialog-overlay")?.remove();
   const ov = document.createElement("div");
   ov.id = "joint-dialog-overlay";

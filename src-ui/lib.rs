@@ -14,6 +14,7 @@
 mod generators;
 mod dlg;
 mod hinge;
+mod joint;
 mod mandala;
 mod scale;
 mod shelf;
