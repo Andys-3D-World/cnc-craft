@@ -78,6 +78,13 @@ test("rotary simulation: pinned result for Rust (rotarysim-cases.json.gz)", () =
   (cases as { want: Record<string, number> }[]).forEach((c, i) => {
     for (const k of ["cutMinZ", "cutMaxZ"]) { const o = old[i]?.want?.[k]; if (typeof o === "number" && Math.abs(c.want[k] - o) <= 1e-9 * (1 + Math.abs(o))) c.want[k] = o; }
   });
+  // the stock shape now comes from Rust (rotarystock.rs) – in WebAssembly sin/cos/tan may differ from V8 in the last
+  // digit: only for these display values (named LOOSE list) the pinned number is kept when they agree to 1e-12
+  const LOOSE = ["faces", "perimeter", "corner", "coneCenter", "section", "section7", "surface"];
+  const oldHelpers = JSON.parse(gunzipSync(readFileSync(file)).toString()).helpers as any[];
+  const snap = (a: any, b: any): any => typeof a === "number" && typeof b === "number" ? (Math.abs(a - b) <= 1e-12 * Math.max(1, Math.abs(b)) ? b : a)
+    : Array.isArray(a) && Array.isArray(b) ? a.map((x, i) => snap(x, b[i])) : a && b && typeof a === "object" && typeof b === "object" ? Object.fromEntries(Object.entries(a).map(([k, x]) => [k, snap(x, b[k])])) : a;
+  (helpers as any[]).forEach((h, i) => { for (const k of LOOSE) if (oldHelpers[i] && k in h) h[k] = snap(JSON.parse(JSON.stringify(h[k])), oldHelpers[i][k]); });
   const text = JSON.stringify({ cases, helpers, radial }) + "\n";
   if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(text, { level: 9 }));
   assert.equal(gunzipSync(readFileSync(file)).toString(), text, "fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change");

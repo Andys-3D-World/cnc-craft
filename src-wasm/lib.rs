@@ -475,6 +475,24 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
                 json!({ "k": fs[i].k, "center": center })
             }
             "mapSurfaceY" => json!(rotarywrap::map_surface_y(parse(a, "y")?, &parse(a, "o")?)),
+            // Form des Rohteils für das Fenster (rotaryStock.ts): Zahlen, die keine endlichen sind, als Text
+            "stock" => {
+                let st: rotarystock::RotaryStock = parse(a, "stock")?;
+                let num = |v: f64| if v.is_finite() { json!(v) } else { json!(if v.is_nan() { "NaN".to_string() } else if v > 0.0 { "Infinity".to_string() } else { "-Infinity".to_string() }) };
+                let f = |k: &str| a.get(k).and_then(|v| v.as_f64()).unwrap_or(f64::NAN);
+                match a.get("what").and_then(|v| v.as_str()).unwrap_or("") {
+                    "faces" => json!(rotarystock::faces(&st).iter().map(|x| json!({ "k": x.k, "width": num(x.width), "apothem": num(x.apothem), "angle": num(x.angle), "start": num(x.start), "end": num(x.end), "center": num(x.center) })).collect::<Vec<_>>()),
+                    "perimeter" => num(rotarystock::perimeter(&st)),
+                    "cornerRadius" => num(rotarystock::corner_radius(&st)),
+                    "refRadius" => num(rotarystock::ref_radius(&st)),
+                    "minRadius" => num(rotarystock::min_radius(&st)),
+                    "coneRadius" => num(rotarystock::cone_radius(&st, f("along"))),
+                    "coneCenter" => num(rotarystock::cone_center(&st)),
+                    "sectionAt" => json!(rotarystock::section_at(&st, f("along"), f("n")).iter().map(|q| json!([num(q[0]), num(q[1])])).collect::<Vec<_>>()),
+                    "surfaceRadius" => num(rotarystock::surface_radius(&st, &rotarystock::faces(&st), f("along"), f("phi"))),
+                    _ => return Err("what".into()),
+                }
+            }
             _ => return Err("op".into()),
         },
         "cut_order_parts" => cutorder::parts(a)?,
