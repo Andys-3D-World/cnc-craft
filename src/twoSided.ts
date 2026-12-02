@@ -18,7 +18,7 @@
  *    top on both sides: with zRef "spoil" the user touches the spoilboard and sets Z to −thickness.
  */
 import { scaleShape, MM_TO_PIXEL } from "./shapeTransform.ts";
-import { rustOnly } from "./wasm/rustNow.ts";
+import { rustNow, rustOnly } from "./wasm/rustNow.ts";
 
 export type Side = "front" | "back";
 export type Flip = "lr" | "fb";
@@ -89,6 +89,15 @@ export function remapBackShape(shape: any, from: Pick<TwoSidedSetup, "flip" | "s
   return mirrorShape(mirrorShape(shape, from), to);
 }
 
+const two = <T>(op: string, args: Record<string, unknown>): T => {
+  const r = rustNow<T>("two_sided_parts", { op, ...JSON.parse(JSON.stringify(args)) });
+  if (r === null) throw new Error(`two-sided ${op}: no answer from Rust (WebAssembly)`);
+  return r;
+};
+/** Rust wants a complete setup: what the caller does not give comes from the defaults (they do not change the answer) */
+const BASE: TwoSidedSetup = { on: false, flip: "lr", stock: { x: 0, y: 0, w: 0, h: 0 }, thickness: 0, zRef: "spoil", pinsOn: true, pinDia: 0, pinDepth: 0, pins: [], pinsAuto: true };
+const full = (s: Partial<TwoSidedSetup>) => ({ ...BASE, ...s, pinToolId: undefined });
+
 // ---------------------------------------------------------------------
 // Dowel pins
 // ---------------------------------------------------------------------
@@ -103,13 +112,8 @@ export const pinMargin = (dia: number) => Math.max(8, dia * 1.5);
  * part (boxes in mm, front frame), four pins in the corners instead (two mirrored pairs).
  */
 export function defaultPins(s: Pick<TwoSidedSetup, "flip" | "stock" | "pinDia">, parts: Box[]): Pt[] {
-  const { x, y, w, h } = s.stock, m = Math.min(pinMargin(s.pinDia), w / 2, h / 2), l = flipLine(s);
-  const onLine: Pt[] = l.along === "y" ? [{ x: l.at, y: y + m }, { x: l.at, y: y + h - m }] : [{ x: x + m, y: l.at }, { x: x + w - m, y: l.at }];
-  const r = s.pinDia / 2 + 1;
-  const hit = (p: Pt) => parts.some(b => p.x + r > b.minX && p.x - r < b.maxX && p.y + r > b.minY && p.y - r < b.maxY);
-  if (!onLine.some(hit)) return onLine;
-  const corners: Pt[] = [{ x: x + m, y: y + m }, { x: x + w - m, y: y + m }, { x: x + w - m, y: y + h - m }, { x: x + m, y: y + h - m }];
-  return corners.some(hit) ? onLine : corners;
+  // nur Rust (twosided.rs)
+  return two<Pt[]>("defaultPins", { setup: full(s), parts });
 }
 
 /** A cut path of either side, in mm, already in the front frame. grow = how far the cut reaches beyond the line */
@@ -118,64 +122,21 @@ export interface PinObstacle { pts: Pt[]; closed: boolean; grow: number }
 export type PinIssueCode = "few" | "asym" | "inPart" | "offStock" | "offBed" | "close";
 export interface PinIssue { code: PinIssueCode; pin: number }  // pin = 1-based number, 0 = all
 
-function segDist(p: Pt, a: Pt, b: Pt): number {
-  const dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy;
-  const f = l2 > 1e-18 ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / l2)) : 0;
-  return Math.hypot(a.x + dx * f - p.x, a.y + dy * f - p.y);
-}
-function pathDist(p: Pt, pts: Pt[], closed: boolean): number {
-  let d = Infinity;
-  const n = pts.length;
-  if (n === 1) return Math.hypot(pts[0].x - p.x, pts[0].y - p.y);
-  for (let i = 0; i < (closed ? n : n - 1); i++) d = Math.min(d, segDist(p, pts[i], pts[(i + 1) % n]));
-  return d;
-}
-function inside(p: Pt, poly: Pt[]): boolean {
-  let c = false;
-  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
-    const a = poly[i], b = poly[j];
-    if ((a.y > p.y) !== (b.y > p.y) && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) c = !c;
-  }
-  return c;
-}
 
 /** Tolerance for "mirrored partner": a hundredth of a millimetre */
 export const PIN_SYM_TOL = 0.01;
 
 export function pinIssues(s: TwoSidedSetup, obstacles: PinObstacle[], bed: { w: number; h: number } | null): PinIssue[] {
-  const out: PinIssue[] = [];
-  if (!s.pinsOn) return out;
-  const pins = s.pins, r = s.pinDia / 2;
-  if (pins.length < 2) out.push({ code: "few", pin: 0 });
-  pins.forEach((p, i) => {
-    const n = i + 1;
-    const m = mirrorPoint(p, s);
-    if (!pins.some(q => Math.hypot(q.x - m.x, q.y - m.y) <= PIN_SYM_TOL)) out.push({ code: "asym", pin: n });
-    const st = s.stock;
-    if (p.x - r < st.x - 1e-9 || p.x + r > st.x + st.w + 1e-9 || p.y - r < st.y - 1e-9 || p.y + r > st.y + st.h + 1e-9) out.push({ code: "offStock", pin: n });
-    if (bed && (p.x - r < 0 || p.x + r > bed.w || p.y - r < 0 || p.y + r > bed.h)) out.push({ code: "offBed", pin: n });
-    // the hole also exists at the mirrored place once the stock is turned: check both
-    const spots = [p, m];
-    if (obstacles.some(o => spots.some(q => (o.closed && o.pts.length >= 3 && inside(q, o.pts)) || pathDist(q, o.pts, o.closed) < r + o.grow))) out.push({ code: "inPart", pin: n });
-  });
-  // all pins nearly at one spot: the stock could still turn around them
-  if (pins.length >= 2) {
-    let far = 0;
-    for (const a of pins) for (const b of pins) far = Math.max(far, Math.hypot(a.x - b.x, a.y - b.y));
-    if (far < Math.max(20, 4 * s.pinDia)) out.push({ code: "close", pin: 0 });
-  }
-  return out;
+  // nur Rust (twosided.rs)
+  return two<PinIssue[]>("pinIssues", { setup: full(s), obstacles, bed });
 }
 
 export type PinCut = "drill" | "inside" | "pocket" | "tooBig";
 
 /** How the pin hole is made with a given tool: drilled with a matching Ø, milled as a circle with a smaller one */
 export function pinCut(pinDia: number, toolDia: number, toolIsDrill: boolean): PinCut {
-  if (Math.abs(toolDia - pinDia) <= 0.05) return "drill";
-  if (toolDia > pinDia) return "tooBig";
-  if (toolIsDrill) return "tooBig";              // a smaller drill cannot widen the hole
-  // a circle path leaves a core once the hole is wider than two cutters: clear it as a pocket
-  return pinDia > 2 * toolDia + 0.01 ? "pocket" : "inside";
+  // nur Rust (twosided.rs)
+  return two<PinCut>("pinCut", { pinDia, toolDia, toolDrill: toolIsDrill });
 }
 
 // ---------------------------------------------------------------------
@@ -207,28 +168,6 @@ export const MIN_WEB = 0.5;
 /** Holding tabs thinner than this no longer hold */
 export const MIN_TAB = 0.3;
 
-function sample(pts: Pt[], closed: boolean, step: number): Pt[] {
-  const out: Pt[] = [];
-  const n = pts.length;
-  for (let i = 0; i < (closed ? n : n - 1); i++) {
-    const a = pts[i], b = pts[(i + 1) % n], k = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / step));
-    for (let j = 0; j < k; j++) out.push({ x: a.x + ((b.x - a.x) * j) / k, y: a.y + ((b.y - a.y) * j) / k });
-  }
-  if (!closed && n) out.push(pts[n - 1]);
-  return out;
-}
-const reach = (r: Removal) => (r.kind === "groove" ? r.width / 2 : 0);
-/** Does the point lie in what this cut removes? extra = half width of the cut the point belongs to */
-function removes(r: Removal, p: Pt, extra: number): boolean {
-  if (r.kind === "area") return (r.pts.length >= 3 && inside(p, r.pts)) || pathDist(p, r.pts, true) <= extra + 1e-6;
-  return pathDist(p, r.pts, r.closed) <= r.width / 2 + extra + 1e-6;
-}
-/** Share (0…1) of a's own line that b removes as well */
-function sharedShare(a: Removal, b: Removal): number {
-  const pts = sample(a.pts, a.kind === "area" ? true : a.closed, Math.max(0.5, Math.min(2, (a.width || 2) / 2)));
-  if (!pts.length) return 0;
-  return pts.filter(p => removes(b, p, reach(a))).length / pts.length;
-}
 
 /**
  * What front and back do together. T = stock thickness.
@@ -241,45 +180,14 @@ function sharedShare(a: Removal, b: Removal): number {
  * Onion skin: a cut that leaves a skin on purpose is not "thin" as long as the whole skin is still there.
  */
 export function depthIssues(list: Removal[], T: number): DepthIssue[] {
-  const out: DepthIssue[] = [];
-  const fronts = list.filter(r => r.side === "front"), backs = list.filter(r => r.side === "back");
-  const EPS = 1e-6;
-  for (const f of fronts) {
-    if (f.outline && f.depth >= T - EPS && !(f.tabH > 0)) out.push({ code: "looseFront", front: f.n, back: 0, left: 0 });
-  }
-  for (const f of fronts) {
-    for (const b of backs) {
-      const left = T - f.depth - b.depth;
-      if (left >= MIN_WEB) continue;
-      const fThrough = f.depth >= T - EPS, bThrough = b.depth >= T - EPS;
-      const fb = sharedShare(f, b), bf = sharedShare(b, f);
-      if (fb <= 0 && bf <= 0) continue;
-      if ([f, b].some(r => (r.skin ?? 0) > 0 && left >= r.skin! - 1e-6)) continue;   // the wanted skin, untouched
-      if (f.outline && b.outline && Math.min(fb, bf) > 0.95) {
-        // the same outline from both sides
-        if (fThrough && !(f.tabH > 0)) continue;   // already reported as looseFront
-        if (left > EPS) { out.push({ code: "thin", front: f.n, back: b.n, left }); continue; }
-        const over = -left;
-        const tab = Math.max(f.tabH > 0 ? f.tabH - over : -Infinity, b.tabH > 0 ? b.tabH - over : -Infinity);
-        if (tab === -Infinity) out.push({ code: "loose", front: f.n, back: b.n, left: 0 });
-        else if (tab < MIN_TAB) out.push({ code: "tabsThin", front: f.n, back: b.n, left: Math.max(0, tab) });
-        continue;
-      }
-      if (fThrough || bThrough) continue;          // one of them goes through on purpose
-      out.push({ code: left > EPS ? "thin" : "through", front: f.n, back: b.n, left: Math.max(0, left) });
-    }
-  }
-  return out;
+  // nur Rust (twosided.rs)
+  return two<DepthIssue[]>("depthIssues", { list, t: T });
 }
 
 /** Deepest cut of the other side at this shape (0 = none) – what a through cut may subtract */
 export function otherSideDepth(shape: Removal, others: Removal[]): number {
-  let d = 0;
-  for (const o of others) {
-    if (o.side === shape.side) continue;
-    if (sharedShare(shape, o) > 0.95) d = Math.max(d, o.depth);
-  }
-  return d;
+  // nur Rust (twosided.rs)
+  return two<number>("otherSideDepth", { shape, others });
 }
 
 /** Overcut of a through cut: a little more than needed so no skin stays */
@@ -287,5 +195,6 @@ export const THROUGH_EXTRA = 0.2;
 
 /** Depth (positive mm) that just cuts through when the other side already removed `otherDepth` at the same place */
 export function throughDepth(T: number, otherDepth: number, extra = THROUGH_EXTRA): number {
-  return Math.max(0, T - Math.max(0, otherDepth)) + extra;
+  // nur Rust (twosided.rs)
+  return two<number>("throughDepth", { t: T, other: otherDepth, extra });
 }

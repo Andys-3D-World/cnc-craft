@@ -199,6 +199,16 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
         "import_svg" => json!(importsvg::run(&importsvg::Job { paths: parse(a, "paths")?, transforms: parse(a, "transforms")? })),
         "places_check" => places::run(&parse(a, "job")?),
         "two_sided" => twosided::run(&parse(a, "job")?),
+        // die einzelnen Rechnungen für das Fenster (Panel, Einrichteblatt, „durchfräsen“) und die Tests
+        "two_sided_parts" => match a.get("op").and_then(|v| v.as_str()).unwrap_or("") {
+            "pinIssues" => json!(twosided::pin_issues(&parse(a, "setup")?, &parse::<Vec<twosided::Obstacle>>(a, "obstacles")?, parse(a, "bed")?)),
+            "depthIssues" => json!(twosided::depth_issues(&parse::<Vec<twosided::Removal>>(a, "list")?, parse(a, "t")?)),
+            "otherSideDepth" => json!(twosided::other_side_depth(&parse(a, "shape")?, &parse::<Vec<twosided::Removal>>(a, "others")?)),
+            "throughDepth" => json!(twosided::through_depth(parse(a, "t")?, parse(a, "other")?, parse(a, "extra")?)),
+            "pinCut" => json!(twosided::pin_cut(parse(a, "pinDia")?, parse(a, "toolDia")?, parse(a, "toolDrill")?)),
+            "defaultPins" => json!(twosided::default_pins(&parse(a, "setup")?, &parse::<Vec<twosided::BoxR>>(a, "parts")?)),
+            _ => Value::Null,
+        },
         "gen_run_check" => genrun::run(&parse(a, "job")?),
         "box_check" => json!(boxgen::box_panels(&parse(a, "o")?)),
         "divider_check" => slotparts::divider(&parse(a, "o")?).unwrap_or_else(|e| json!({ "err": e })),
