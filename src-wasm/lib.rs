@@ -782,6 +782,11 @@ fn dispatch_raw(cmd: &str, data: &[u8]) -> Result<Value, String> {
         // Bild nachzeichnen sofort im Fenster: Auftrag wie traceBody() (Kopf + Graustufen), Antwort { otsu, paths }
         // Text-Werkzeug: Umrisse der gezeichneten Buchstaben (Kopf {w, h, mmPerPx} + Graustufen)
         "text_loops_now" => imagetrace::text_loops_body(data),
+        // Haltepunkte der Simulation (rules.rs halt_lines): das Programm als Text, Zeilen getrennt durch \n – ohne den
+        // Umweg über eine JSON-Liste aller Zeilen (bei großen Programmen sonst gut 0,1 s)
+        // Sprungmarken beim Laden eines Jobs (jobresume.rs): der Text roh statt als JSON-Zeichenkette
+        "resume_marks_now" => Ok(jobresume::resume_marks(std::str::from_utf8(data).map_err(|e| e.to_string())?)),
+        "halt_lines_now" => Ok(json!(rules::halt_lines_of(std::str::from_utf8(data).map_err(|e| e.to_string())?.split('\n')))),
         "trace_now" => {
             let (o, gray) = imagetrace::split_body(data)?;
             Ok(json!(imagetrace::run(&gray, &o)))

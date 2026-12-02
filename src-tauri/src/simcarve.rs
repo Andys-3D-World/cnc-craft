@@ -868,7 +868,12 @@ impl Live {
 pub struct Head {
     pub o: Opts,
     pub n: usize,
+    /// die Zeilen des Programms – oder leer, wenn sie als Text hinter den Zahlen kommen (lines_bytes)
+    #[serde(default)]
     pub lines: Vec<String>,
+    /// so viele Bytes Text (UTF-8, Zeilen getrennt durch \n) stehen am Ende – spart das Fenster eine JSON-Liste aller Zeilen
+    #[serde(default)]
+    pub lines_bytes: Option<usize>,
     #[serde(default)]
     pub has_plain: bool,
     #[serde(default)]
@@ -890,14 +895,16 @@ pub struct RotHead {
     pub face: bool,
 }
 
-/// Rohdaten: 4 Byte Länge, Kopf (JSON), dann f32: x0 y0 z0 x1 y1 z1 type line dur [durPlain] [raster x0…z1] [face]
+/// Rohdaten: 4 Byte Länge, Kopf (JSON), dann f32: x0 y0 z0 x1 y1 z1 type line dur [durPlain] [raster x0…z1] [face],
+/// dann (mit linesBytes) die Zeilen als Text
 pub fn split_body(body: &[u8]) -> Result<(Head, Prog), String> {
     let hl = u32::from_le_bytes(body.get(..4).ok_or("short body")?.try_into().map_err(|_| "short body")?) as usize;
     let head: Head = serde_json::from_slice(body.get(4..4 + hl).ok_or("short body")?).map_err(|e| e.to_string())?;
     let n = head.n;
     let (raster, face) = head.rotary.as_ref().map_or((false, false), |r| (r.raster, r.face));
     let lists = 9 + usize::from(head.has_plain) + if raster { 6 } else { 0 } + usize::from(face);
-    let need = 4 + hl + n.checked_mul(lists * 4).ok_or("too big")?;
+    let text = head.lines_bytes.unwrap_or(0);
+    let need = 4 + hl + n.checked_mul(lists * 4).ok_or("too big")? + text;
     if body.len() != need {
         return Err(format!("expected {need} bytes, got {}", body.len()));
     }
@@ -915,7 +922,10 @@ pub fn split_body(body: &[u8]) -> Result<(Head, Prog), String> {
     let rast = if raster { Some([f32s(), f32s(), f32s(), f32s(), f32s(), f32s()]) } else { None };
     let fc = if face { Some(f32s().into_iter().map(|v| v as i16).collect()) } else { None };
     let rotary = head.rotary.as_ref().map(|r| Rot { r: r.r, along_y: r.along.as_deref() == Some("y"), stock: r.stock.clone(), raster: rast, face: fc });
-    let lines = head.lines.clone();
+    let lines = match head.lines_bytes {
+        Some(k) => std::str::from_utf8(&body[at..at + k]).map_err(|e| e.to_string())?.split('\n').map(String::from).collect(),
+        None => head.lines.clone(),
+    };
     Ok((head, Prog { n, x0, y0, z0, x1, y1, z1, kind, line, dur, dur_plain, lines, rotary }))
 }
 

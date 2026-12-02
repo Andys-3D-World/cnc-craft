@@ -125,3 +125,15 @@ test("resume: the job's own system wins, else the active one, else none – neve
   assert.match(head("", "G55"), / G55 /);
   assert.doesNotMatch(head("", ""), /G5[4-9]/);
 });
+
+// Beim Laden eines Jobs geht der Text roh nach Rust (resume_marks_now): dieselben Sprungmarken wie über JSON
+test("resume marks from the raw text = from JSON", async () => {
+  const { rustNow, rustNowRaw } = await import("../src/wasm/rustNow.ts");
+  const big: string[] = ["G21", "G90"];
+  for (let k = 0; k < 3000; k++) big.push(`(op.${k % 7} Teil ${k} äö)`, `G0 X${k} Y1`, "G1 Z-1 F100", `G1 X${k + 1}`, "G0 Z5");
+  for (const content of ["", "G21\nG90", "(shape 1)\r\nG0 X1\r\n(shape 2)\nG1 X2", big.join("\n"), big.join("\r\n")]) {
+    const want = rustNow("job_resume_check", { job: { op: "marks", content } });
+    const got = rustNowRaw("resume_marks_now", new TextEncoder().encode(content));
+    assert.deepEqual(got, want, `${content.length} chars`);
+  }
+});

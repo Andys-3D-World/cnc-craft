@@ -123,3 +123,26 @@ test("live carve: a target at the end of a move comes to rest (end of the simula
   assert.equal(played.busy, false, "end of the simulation: done");
 });
 
+
+// Die App schickt die Zeilen als Text hinter den Zahlen (linesAsText): dieselbe Sitzung, Schritt für Schritt dasselbe Material
+test("live carve body with the lines as text = with the lines as a list", async () => {
+  const { rustNowRaw, rustNowBin, rustNow } = await import("../src/wasm/rustNow.ts");
+  const prog = ["G21", "G90", "M3 S10000", "G0 X0 Y0 Z2", "G1 Z-2 F200", "G1 X15 F600", "(T2 ü) M6 T2", "G1 Y12", "G0 Z5", "M0", "G1 X3 Y3 Z-1", "G0 Z5", "M5"];
+  for (const [lines, o] of [[prog, { tools: [], thickness: 6 }], [["G21", "G90", "M4 S0", "G0 X0 Y0", "G1 X20 S800 F1500", "G1 Y10 S400 ; S9", "G1 X0 S1000 F600"], { kind: "laser", tools: [], thickness: 3 }]] as [string[], LiveCarveOptions][]) {
+    const p = parseGcodeProgram(lines);
+    const run = (text: boolean) => {
+      const open = rustNowRaw<{ id: number | null }>("live_carve_open", liveCarveBody(p, o, [0, 0], undefined, text)!);
+      assert.ok(open && open.id !== null);
+      const out: string[] = [];
+      for (let k = 0; k < 50; k++) {
+        const r = rustNowBin("live_carve_step", new TextEncoder().encode(JSON.stringify({ id: open!.id, i: p.n, u: 0, ms: 1e9 })));
+        assert.ok(r);
+        out.push(JSON.stringify(r!.head), Buffer.from(r!.body).toString("base64"));
+        if (!r!.head?.busy) break;
+      }
+      rustNow("live_carve_close", { id: open!.id });
+      return out;
+    };
+    assert.deepEqual(run(true), run(false), lines[2]);
+  }
+});

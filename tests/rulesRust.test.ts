@@ -180,3 +180,16 @@ test("small rules: pinned result for Rust (rules-cases.json.gz)", () => {
   if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(out, { level: 9 }));
   assert.equal(gunzipSync(readFileSync(file)).toString(), out, "fixture differs – run UPDATE_FIXTURES=1 node --test tests/rulesRust.test.ts after a wanted change");
 });
+
+// Haltepunkte der Simulation als Text (halt_lines_now, simulation.ts haltsOf): dieselben Zeilen wie die JSON-Liste
+test("halt lines from the program text = halt lines from the list of lines", async () => {
+  const { rustNowRaw } = await import("../src/wasm/rustNow.ts");
+  const base = ["G21", "G90", "M0", "m01 (pause)", "G1 X1 M1", "(M0 in a comment)", "; M0", "M00", "M001", "M10", "M0.5", "M30", "", "G0 Z5 M0;x", "N10 M1", "M 0", "M6 T2"];
+  const big: string[] = [];
+  for (let i = 0; i < 20000; i++) big.push(i % 997 === 0 ? "M0" : i % 1009 === 0 ? "M1 (stop)" : `G1 X${i} Y${i % 50}`);
+  for (const lines of [base, [], [""], ["M0"], big, [...base, ...big]]) {
+    const want = rustNow<number[]>("rules_check", { calls: [["haltLines", lines]] })?.[0];
+    const got = rustNowRaw<number[]>("halt_lines_now", new TextEncoder().encode(lines.join("\n")));
+    assert.deepEqual(got, want, `${lines.length} lines`);
+  }
+});

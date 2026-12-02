@@ -16,7 +16,7 @@
  */
 import { t } from "./i18n/i18n";
 import type { MachineMode } from "./machineMode";
-import { rustNow, rustOnly } from "./wasm/rustNow";
+import { rustNow, rustNowRaw, rustOnly } from "./wasm/rustNow";
 
 export interface ResumeMark { line: number; label: string }
 
@@ -54,5 +54,8 @@ export function buildResume(lines: string[], from: number, mode: MachineMode, ac
 
 /** Sprungmarken (Formen und Abschnitte im G-Code) – Rust */
 export function resumeMarks(content: string): ResumeMark[] {
+  // der Text roh nach Rust (resume_marks_now): als JSON kostete er bei großen Programmen gut 0,05 s – gleiche Antwort
+  const fast = rustNowRaw<ResumeMark[]>("resume_marks_now", new TextEncoder().encode(content));
+  if (Array.isArray(fast)) return fast;
   return rustOnly("job_resume_check", { job: { op: "marks", content } }, "resumeMarks", (r: unknown) => r, Array.isArray);
 }

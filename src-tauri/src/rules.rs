@@ -110,8 +110,12 @@ fn has_m_code(l: &str, digits: [char; 2], ci: bool) -> bool {
 }
 
 pub fn halt_lines(lines: &[String]) -> Vec<usize> {
+    halt_lines_of(lines.iter().map(|l| l.as_str()))
+}
+
+/// wie halt_lines, aber für Zeilen ohne eigene Kopie (das ganze Programm als Text, Zeilen getrennt durch \n)
+pub fn halt_lines_of<'a>(lines: impl Iterator<Item = &'a str>) -> Vec<usize> {
     lines
-        .iter()
         .enumerate()
         .filter(|(_, l)| (l.contains('M') || l.contains('m')) && has_m_code(&strip_semicolon(&strip_parens_open(l)), ['0', '1'], true))
         .map(|(i, _)| i)

@@ -224,7 +224,7 @@ const sameGrid = (c: LiveCarve, f: CarveInfo | undefined) =>
  * bleibt das Material unberührt.
  */
 export function carveInRust(c: LiveCarve, p: SimProgram, o: LiveCarveOptions): void {
-  const body = liveCarveBody(p, o, [0, 0]);
+  const body = liveCarveBody(p, o, [0, 0], undefined, true); // Zeilen als Text: spart eine JSON-Liste aller Zeilen
   if (!body) return;
   if (!importInApp()) {
     // Browser: Sitzung im WebAssembly, sofort

@@ -57,6 +57,7 @@ import { lineHtml } from "../gcodeRef";
 import { openGcodeRef, refTip } from "../ui/gcodeRefDialog";
 import { nextStop, scaledTime, stepLine, type Stop } from "./simStops";
 import { ruleNow } from "../ruleCheckRust";
+import { rustNowRaw } from "../wasm/rustNow";
 import { EXAMPLES, SNIPPETS } from "./examples";
 
 type Source = "design" | "job" | "example" | "none";
@@ -1491,6 +1492,10 @@ function updateEditUI() {
 /** M0/M1-Zeilen des Programms: nur Rust (WebAssembly); nur aufsteigende Zeilennummern im Programm gelten, sonst keine Halte */
 function haltsOf(lines: string[]): number[] {
   const n = lines.length;
-  return ruleNow<number[]>(["haltLines", lines], [],
-    r => Array.isArray(r) && r.every((x: unknown, i: number) => Number.isInteger(x) && (x as number) >= 0 && (x as number) < n && (i === 0 || (x as number) > r[i - 1])));
+  const ok = (r: any) => Array.isArray(r) && r.every((x: unknown, i: number) => Number.isInteger(x) && (x as number) >= 0 && (x as number) < n && (i === 0 || (x as number) > r[i - 1]));
+  // das Programm als Text nach Rust (rules.rs halt_lines_of) – eine JSON-Liste aller Zeilen kostete bei großen Programmen
+  // gut 0,1 s, in denen das Fenster stand. Gleiche Rechnung, gleiche Antwort
+  const fast = rustNowRaw<number[]>("halt_lines_now", new TextEncoder().encode(lines.join("\n")));
+  if (fast !== null && ok(fast)) return fast;
+  return ruleNow<number[]>(["haltLines", lines], [], ok);
 }
