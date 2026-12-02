@@ -673,8 +673,122 @@ pub fn session_close(id: u32) {
     sessions().retain(|(k, _)| *k != id);
 }
 
+// ---------------- Text-Werkzeug: Umrisse der gezeichneten Buchstaben ----------------
+
+/// Punkt in Fläche, gerade/ungerade (pointInPath im Fenster)
+fn point_in(px: f64, py: f64, l: &[Pt]) -> bool {
+    let mut inside = false;
+    let n = l.len();
+    let mut j = n.wrapping_sub(1);
+    for i in 0..n {
+        let (xi, yi, xj, yj) = (l[i].x, l[i].y, l[j].x, l[j].y);
+        if ((yi > py) != (yj > py)) && (px < ((xj - xi) * (py - yi)) / (yj - yi) + xi) {
+            inside = !inside;
+        }
+        j = i;
+    }
+    inside
+}
+
+/// Graustufen-Bild der Buchstaben (weiß auf schwarz) → Umrisse in mm (Y nach oben, links unten = 0/0), Löcher erkannt,
+/// Außenumrisse und Löcher in entgegengesetzter Drehrichtung; dazu Breite und Höhe. shift = false: nicht verschieben
+/// (einzelne Buchstaben, die das Fenster gemeinsam verschiebt)
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))] // im Fenster als WebAssembly (text_loops_now)
+pub fn text_loops(v: &[f32], w: usize, h: usize, mm_per_px: f64, shift: bool) -> serde_json::Value {
+    let hh = h as f64;
+    let mut loops: Vec<Vec<Pt>> = marching_squares(v, w, h, 127.5)
+        .iter()
+        .map(|l| simplify_closed(l, 0.25))
+        .filter(|l| l.len() >= 3 && path_area(l).abs() > 2.0)
+        .map(|l| l.iter().map(|q| Pt { x: q.x * mm_per_px, y: (hh - q.y) * mm_per_px }).collect())
+        .collect();
+    let areas: Vec<f64> = loops.iter().map(|l| path_area(l)).collect();
+    let holes: Vec<bool> = (0..loops.len())
+        .map(|i| {
+            let mut depth = 0;
+            for j in 0..loops.len() {
+                if j == i || areas[j].abs() <= areas[i].abs() {
+                    continue;
+                }
+                if point_in(loops[i][0].x, loops[i][0].y, &loops[j]) {
+                    depth += 1;
+                }
+            }
+            depth % 2 == 1
+        })
+        .collect();
+    for (i, l) in loops.iter_mut().enumerate() {
+        if (areas[i] > 0.0) != !holes[i] {
+            l.reverse();
+        }
+    }
+    if !shift {
+        return serde_json::json!({ "loops": loops.iter().map(|l| l.iter().map(|q| serde_json::json!({ "x": q.x, "y": q.y })).collect::<Vec<_>>()).collect::<Vec<_>>(), "holes": holes });
+    }
+    if loops.is_empty() {
+        return serde_json::json!({ "loops": [], "holes": [], "width": 0, "height": 0 });
+    }
+    let (mut x0, mut y0, mut x1, mut y1) = (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
+    for q in loops.iter().flatten() {
+        if q.x < x0 { x0 = q.x; }
+        if q.x > x1 { x1 = q.x; }
+        if q.y < y0 { y0 = q.y; }
+        if q.y > y1 { y1 = q.y; }
+    }
+    serde_json::json!({
+        "loops": loops.iter().map(|l| l.iter().map(|q| serde_json::json!({ "x": q.x - x0, "y": q.y - y0 })).collect::<Vec<_>>()).collect::<Vec<_>>(),
+        "holes": holes,
+        "width": x1 - x0,
+        "height": y1 - y0,
+    })
+}
+
+/// Auftrag des Text-Werkzeugs: 4 Bytes Länge, Kopf {w, h, mmPerPx} (JSON), dann die Graustufen (f32, little-endian)
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+pub fn text_loops_body(body: &[u8]) -> Result<serde_json::Value, String> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Head {
+        w: usize,
+        h: usize,
+        mm_per_px: f64,
+        #[serde(default = "yes")]
+        shift: bool,
+    }
+    fn yes() -> bool {
+        true
+    }
+    let n = u32::from_le_bytes(body.get(..4).ok_or("short body")?.try_into().map_err(|_| "short body")?) as usize;
+    let head: Head = serde_json::from_slice(body.get(4..4 + n).ok_or("short body")?).map_err(|e| e.to_string())?;
+    let data = &body[4 + n..];
+    if data.len() != head.w * head.h * 4 {
+        return Err(format!("image has {} bytes, expected {}", data.len(), head.w * head.h * 4));
+    }
+    let v: Vec<f32> = data.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
+    Ok(text_loops(&v, head.w, head.h, head.mm_per_px, head.shift))
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn same_text_loops_as_pinned() {
+        use flate2::read::GzDecoder;
+        use std::io::Read;
+        let f = std::fs::File::open(concat!(env!("CARGO_MANIFEST_DIR"), "/../tests/fixtures/textloops-cases.json.gz")).unwrap();
+        let mut s = String::new();
+        GzDecoder::new(f).read_to_string(&mut s).unwrap();
+        let cases: Vec<serde_json::Value> = serde_json::from_str(&s).unwrap();
+        assert!(cases.len() > 20);
+        for c in &cases {
+            let (w, h) = (c["w"].as_u64().unwrap() as usize, c["h"].as_u64().unwrap() as usize);
+            let v: Vec<f32> = c["v"].as_array().unwrap().iter().map(|x| x.as_f64().unwrap() as f32).collect();
+            let got = text_loops(&v, w, h, c["mm"].as_f64().unwrap(), true);
+            if let Some(d) = crate::ornament::exact_diff(&got, &c["want"], "") {
+                panic!("{w}×{h}: {d}");
+            }
+        }
+    }
+
     use super::*;
     use serde_json::Value;
     use std::io::Read;

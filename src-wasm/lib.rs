@@ -727,6 +727,8 @@ fn dispatch_raw(cmd: &str, data: &[u8]) -> Result<Value, String> {
         "live_carve_open" => simcarve::session_open(data),
         // PDF sofort im Fenster lesen (Rohdaten hin, { ok: … } zurück)
         // Bild nachzeichnen sofort im Fenster: Auftrag wie traceBody() (Kopf + Graustufen), Antwort { otsu, paths }
+        // Text-Werkzeug: Umrisse der gezeichneten Buchstaben (Kopf {w, h, mmPerPx} + Graustufen)
+        "text_loops_now" => imagetrace::text_loops_body(data),
         "trace_now" => {
             let (o, gray) = imagetrace::split_body(data)?;
             Ok(json!(imagetrace::run(&gray, &o)))

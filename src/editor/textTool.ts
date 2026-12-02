@@ -11,9 +11,9 @@
  * Doppelklick auf einen Text (Auswahl-Werkzeug) öffnet ihn wieder zum Bearbeiten.
  */
 import { app } from "./editorState";
-import { Pt, createPolyline, groupBounds, newId, MM_TO_PIXEL, pathArea, pointInPath } from "../shapeTransform";
+import { Pt, createPolyline, groupBounds, newId, MM_TO_PIXEL } from "../shapeTransform";
 import { updateDimensionInputs } from "../uiInputs";
-import { marchingSquares, simplifyClosed } from "../traceUtil";
+import { rustNowRaw } from "../wasm/rustNow";
 import { t } from "../i18n/i18n";
 import { FALLBACK_FONT, resolveFont } from "./fonts";
 import { createFontPicker } from "./fontPicker";
@@ -131,38 +131,24 @@ export function traceText(p: TextParams, cssFamily = p.font): TracedText {
   const val = new Float32Array(W * H);
   for (let i = 0; i < W * H; i++) val[i] = img[i * 4]; // Rot-Kanal reicht (weiß auf schwarz)
 
-  const { loops, holes } = loopsFromPixels(val, W, H, p.heightMm / (fontPx * capRatio));
-
-  // Auf linke untere Ecke = (0,0) verschieben
-  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-  for (const l of loops) for (const q of l) {
-    if (q.x < minX) minX = q.x; if (q.x > maxX) maxX = q.x;
-    if (q.y < minY) minY = q.y; if (q.y > maxY) maxY = q.y;
-  }
-  if (!loops.length) return { loops: [], holes: [], width: 0, height: 0 };
-  return { loops: loops.map(l => l.map(q => ({ x: q.x - minX, y: q.y - minY }))), holes, width: maxX - minX, height: maxY - minY };
+  // Umrisse, Löcher und Verschieben auf links unten = (0,0): nur Rust
+  const r = loopsInRust(val, W, H, p.heightMm / (fontPx * capRatio), true);
+  return { loops: r.loops, holes: r.holes, width: r.width ?? 0, height: r.height ?? 0 };
 }
 
-/** Kanten im Bild (weiß auf schwarz) → Konturen in mm (Y nach oben, Ursprung = Bild-Unterkante), Löcher erkannt */
-function loopsFromPixels(val: Float32Array, W: number, H: number, mmPerPx: number): { loops: Pt[][]; holes: boolean[] } {
-  const rawLoops = marchingSquares(val, W, H, 127.5);
-  let loops = rawLoops
-    .map(l => simplifyClosed(l, 0.25))
-    .filter(l => l.length >= 3 && Math.abs(pathArea(l)) > 2)
-    .map(l => l.map(q => ({ x: q.x * mmPerPx, y: (H - q.y) * mmPerPx })));
-
-  // Löcher erkennen und Drehrichtung vereinheitlichen
-  const areas = loops.map(l => pathArea(l));
-  const holes = loops.map((l, i) => {
-    let depth = 0;
-    for (let j = 0; j < loops.length; j++) {
-      if (j === i || Math.abs(areas[j]) <= Math.abs(areas[i])) continue;
-      if (pointInPath(l[0].x, l[0].y, loops[j])) depth++;
-    }
-    return depth % 2 === 1;
-  });
-  loops = loops.map((l, i) => ((areas[i] > 0) === !holes[i] ? l : l.slice().reverse()));
-  return { loops, holes };
+/**
+ * Kanten im Bild (weiß auf schwarz) → Konturen in mm (Y nach oben, Ursprung = Bild-Unterkante), Löcher erkannt – rechnet
+ * nur Rust (imagetrace.rs text_loops, als WebAssembly). shift: links unten auf 0/0 schieben, dazu Breite und Höhe.
+ */
+function loopsInRust(val: Float32Array, W: number, H: number, mmPerPx: number, shift: boolean): { loops: Pt[][]; holes: boolean[]; width?: number; height?: number } {
+  const head = new TextEncoder().encode(JSON.stringify({ w: W, h: H, mmPerPx, shift }));
+  const body = new Uint8Array(4 + head.length + W * H * 4);
+  new DataView(body.buffer).setUint32(0, head.length, true);
+  body.set(head, 4);
+  body.set(new Uint8Array(val.buffer, val.byteOffset, W * H * 4), 4 + head.length);
+  const r = rustNowRaw<{ loops: Pt[][]; holes: boolean[]; width?: number; height?: number }>("text_loops_now", body);
+  if (!r || !Array.isArray(r.loops) || !Array.isArray(r.holes)) throw new Error("text outlines: no answer from Rust (WebAssembly)");
+  return r;
 }
 
 /**
@@ -198,7 +184,7 @@ export function traceGlyphs(p: TextParams, cssFamily = p.font): TracedText[] {
       ctx.fillText(ch, left, up);
       const img = ctx.getImageData(0, 0, W, H).data, val = new Float32Array(W * H);
       for (let i = 0; i < W * H; i++) val[i] = img[i * 4];
-      g = loopsFromPixels(val, W, H, mmPerPx);
+      g = loopsInRust(val, W, H, mmPerPx, false);
       // Bild-Ursprung → Schriftzug: Grundlinie bei y = 0, Zeichen-Anfang bei x
       const ox = (x - left) * mmPerPx, oy = -down * mmPerPx;
       g.loops = g.loops.map(l => l.map(q => ({ x: q.x + ox, y: q.y + oy })));
