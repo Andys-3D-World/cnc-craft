@@ -303,7 +303,7 @@ fn or(flat: f64, x: f64) -> f64 {
 }
 
 /// Werkzeug-Unterkante über dem tiefsten Punkt an der Stelle dz
-fn tool_edge(s: &Shape, dz: f64) -> f64 {
+pub(crate) fn tool_edge(s: &Shape, dz: f64) -> f64 {
     if s.flat != 0.0 && !s.flat.is_nan() {
         return if dz.abs() <= s.flat + EPS { 0.0 } else { HUGE };
     }

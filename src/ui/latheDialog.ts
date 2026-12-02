@@ -1,6 +1,6 @@
 /**
  * DREHEN: Rohteil, Spindel, Bearbeitungen und Werkzeuge einstellen, mit Schnitt-Vorschau und Materialabtrag.
- * Gerechnet wird in lathe/turn.ts. „Als Auftrag laden“ lädt nur – gestartet wird nie von selbst.
+ * Gerechnet wird in Rust (lathe.rs, im Fenster als WebAssembly). „Als Auftrag laden“ lädt nur – gestartet wird nie von selbst.
  */
 import { save } from "@tauri-apps/plugin-dialog";
 import { writeFile } from "@tauri-apps/plugin-fs";

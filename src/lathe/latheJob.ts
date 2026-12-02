@@ -1,6 +1,6 @@
 /**
  * DREHBANK: Einstellungen, Kontur aus der Zeichnung und fertiges Programm. Plan (für die Ansicht) und Programm rechnet
- * nur Rust (lathe.rs); turn.ts hat noch die Werkzeug-Form und das Abtragen für die Darstellung.
+ * nur Rust (lathe.rs); turn.ts hat nur noch Typen, Vorgaben und die Werkzeug-Form für das Fenster.
  * Die Zeichnung ist die halbe Kontur von der Seite: waagerecht = Drehachse, rechts = Planfläche (Z0), links = Futter.
  */
 import { t, ascii, tMm } from "../i18n/i18n";

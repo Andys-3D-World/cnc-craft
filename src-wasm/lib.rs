@@ -145,6 +145,51 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
         "lathe_generate" => json!(lathe::generate(&parse(a, "job")?)?),
         "lathe_plan" => json!(lathe::plan_for(&parse(a, "job")?)?),
         "lathe_state" => lathe::material_state(&parse(a, "job")?),
+        // Drehbank für die Tests: Raster, Schneidenform, Abtragen (lathe.rs) und die Simulation (lathesim.rs) – früher
+        // makeGrid/toolEdge/dilate/sweep in src/lathe/turn.ts und LatheReplay/partMeshes in src/lathe/latheSim.ts
+        "lathe_parts" => {
+            let arr = |k: &str| -> Result<Vec<f64>, String> { Ok(a[k].as_array().ok_or(k.to_string())?.iter().map(|v| v.as_f64().unwrap_or(f64::NAN)).collect()) };
+            let grid = || -> Result<lathe::Grid, String> { let g = &a["grid"]; Ok(lathe::Grid { z0: parse(g, "z0")?, h: parse(g, "h")?, n: parse(g, "n")? }) };
+            let shape = || -> Result<_, String> { Ok(lathe::shape_of(&parse(a, "tool")?)) };
+            match a.get("op").and_then(|v| v.as_str()).unwrap_or("") {
+                "grid" => {
+                    let g = lathe::make_grid(parse(a, "zMin")?, parse(a, "zMax")?, parse(a, "h")?);
+                    json!({ "z0": g.z0, "h": g.h, "n": g.n })
+                }
+                "edge" => {
+                    let s = shape()?;
+                    json!(arr("dz")?.iter().map(|&d| lathe::tool_edge(&s, d)).collect::<Vec<_>>())
+                }
+                "refDz" => json!(lathe::ref_dz(&parse(a, "tool")?)),
+                "dilate" => json!(lathe::dilate(&arr("p")?, &grid()?, &shape()?)),
+                "sweep" => {
+                    let mut s = arr("s")?;
+                    lathe::sweep(&mut s, &grid()?, &shape()?, parse(a, "z1")?, parse(a, "r1")?, parse(a, "z2")?, parse(a, "r2")?);
+                    json!(s)
+                }
+                // Stand nach jedem Ziel [Bewegung, Anteil] der Reihe nach (wie setTarget), auf Wunsch mit den Netzen
+                "replay" => {
+                    let job: lathesim::Job = parse(a, "job")?;
+                    let (mesh, seg) = (a["mesh"].as_bool().unwrap_or(false), a["seg"].as_f64().unwrap_or(72.0));
+                    let mut r = lathesim::Replay::new(&job.moves, &job.tools, job.stock);
+                    let tri = |t: (Vec<f32>, Vec<u32>)| json!({ "data": t.0, "index": t.1 });
+                    let states: Vec<Value> = job.targets.iter().map(|&(i, f)| {
+                        r.set_target(i, f);
+                        let mut v = json!({ "S": r.s, "bore": r.bore });
+                        if mesh {
+                            v["mesh"] = json!([false, true].iter().map(|&cut| {
+                                let (x, y, z) = lathesim::part_meshes(&r.s, &r.bore, &r.g, job.stock.r, cut, seg);
+                                json!({ "raw": tri(x), "done": tri(y), "face": tri(z) })
+                            }).collect::<Vec<_>>());
+                        }
+                        v
+                    }).collect();
+                    json!({ "grid": { "z0": r.g.z0, "h": r.g.h, "n": r.g.n }, "warnings": r.warnings, "states": states })
+                }
+                "run" => lathesim::run(&parse(a, "job")?),
+                _ => return Err("lathe_parts: op".into()),
+            }
+        }
         "laser_parts" => lasergcode::parts(a)?,
         "pocket_parts" => pocket::parts(a)?,
         "polyoffset_parts" => polyoffset::parts(a)?,
@@ -788,7 +833,7 @@ pub unsafe extern "C" fn wasm_out_ptr() -> *const u8 {
 
 // ---------------------------------------------------------------------------------------------------------------------
 // DREHBANK-SIMULATION ALS SITZUNG (lathesim.rs): einmal öffnen (Bewegungen, Werkzeuge, Rohteil), danach je Bild den Stand
-// nach Bewegung i (Anteil frac) als Netze holen – wie LatheReplay + partMeshes in src/lathe/latheSim.ts. Es gibt genau
+// nach Bewegung i (Anteil frac) als Netze holen (früher LatheReplay + partMeshes in src/lathe/latheSim.ts). Es gibt genau
 // eine Sitzung; eine neue ersetzt die alte. Die Netze gehen als Rohdaten zurück (je Netz: Anzahl Werte, Anzahl Indizes
 // als u32, dann die Werte als f32 und die Indizes als u32, alles little endian).
 // ---------------------------------------------------------------------------------------------------------------------

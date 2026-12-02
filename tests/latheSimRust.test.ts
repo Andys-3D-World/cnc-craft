@@ -1,19 +1,20 @@
-// Lathe simulation: TypeScript (src/lathe/latheSim.ts) and Rust (src-tauri/src/lathesim.rs) must give the same material
-// after every move (outside shape and bore, also when jumping back and forth), the same warnings for rapids into the part,
-// the same meshes of the turned part (whole and cut open) and the same path lines – bit for bit. Programs from the
-// lathe planner in every X mode, presets, foreign programs with rapids through the part, drilling. Job and summary as in
-// the app (src/lathe/latheSimRust.ts). Pinned in fixtures/lathesim-cases.json.gz.
-// After a wanted change:  UPDATE_FIXTURES=1 npm test  then  cd src-tauri && cargo test lathesim
+// Lathe simulation in Rust (src-tauri/src/lathesim.rs): material after every move (outside shape and bore, also when
+// jumping back and forth), warnings for rapids into the part, meshes of the turned part (whole and cut open) and the path
+// lines – as checksums over the bits, pinned in fixtures/lathesim-cases.json.gz from the former TypeScript simulation
+// (LatheReplay/partMeshes in src/lathe/latheSim.ts, removed 2.12.2026). Programs from the lathe planner in every X mode,
+// foreign programs with rapids through the part, drilling. Job as in the app (src/lathe/latheSimRust.ts).
+// After a wanted change in Rust:  UPDATE_FIXTURES=1 npm test  (writes the Rust result)  then  cd src-tauri && cargo test lathesim
 import "./rustGen.ts"; // loads the WebAssembly (G-code is read for the simulation only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { LatheReplay, movesFromProgram, partMeshes, planMoves, type TurnMove, type TurnStock } from "../src/lathe/latheSim.ts";
+import { movesFromProgram, planMoves, type TurnMove, type TurnStock } from "../src/lathe/latheSim.ts";
 import { DEFAULT_LATHE_TOOLS as T, type LatheJob, type LatheOp, type Pt } from "../src/lathe/turn.ts";
 import { latheGcode, planLathe, simText } from "./latheHelp.ts";
 import { parseGcodeProgram, MOVE_RAPID } from "../src/sim/gcodeParser.ts";
-import { latheSimJob, latheSimSummary } from "../src/lathe/latheSimRust.ts";
+import { latheSimJob } from "../src/lathe/latheSimRust.ts";
+import { latheReplay, latheSimRun } from "./camParts.ts"; // only in Rust (lathesim.rs)
 
 const file = new URL("./fixtures/lathesim-cases.json.gz", import.meta.url);
 const OPS: LatheOp[] = [{ kind: "face", on: true, tool: "l1" }, { kind: "rough", on: true, tool: "l1" }, { kind: "finish", on: true, tool: "l2" }, { kind: "drill", on: true, tool: "l4", depth: 12 }, { kind: "groove", on: true, tool: "l3", z: -28, width: 4, d: 14 }];
@@ -32,8 +33,7 @@ test("lathe simulation: pinned result for Rust (lathesim-cases.json.gz)", () => 
     scenes.push({ name, mv, stock, side });
     const n = mv.length, targets: [number, number][] = [[-1, 0], [0, 0], [3, 0.5], [Math.floor(n / 2), 0.25], [n - 1, 0.9], [n, 0], [121, 0.3], [5, 0], [n + 5, 0.5]];
     const job = latheSimJob(mv, stock, side, targets);
-    const want = latheSimSummary(new LatheReplay(mv, stock), mv, stock, side, targets);
-    cases.push({ name, job, want });
+    cases.push({ name, job, want: latheSimRun(job) });
   };
   PROFILES.forEach((prof, pi) => {
     const plan = planLathe({ job: JOB, tools: T, profile: prof });
@@ -65,7 +65,13 @@ test("lathe simulation: pinned result for Rust (lathesim-cases.json.gz)", () => 
   assert.ok(cases.length >= 20 && (cases as any[]).some(c => c.want.warnings.length));
   const text = JSON.stringify(cases) + "\n";
   if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(text, { level: 9 }));
-  assert.equal(gunzipSync(readFileSync(file)).toString(), text, "fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change");
+  const pinned = JSON.parse(gunzipSync(readFileSync(file)).toString()) as any[];
+  assert.equal(pinned.length, cases.length);
+  (cases as any[]).forEach((c, k) => {
+    assert.equal(c.name, pinned[k].name);
+    assert.equal(JSON.stringify(c.job), JSON.stringify(pinned[k].job), `job ${c.name}`);
+    assert.deepEqual(c.want, pinned[k].want, `result ${c.name}`);
+  });
 });
 
 // The lathe view simulates in Rust (lathesim.rs in WebAssembly, a session in src-wasm/lib.rs): every frame must be the
@@ -80,24 +86,31 @@ test("lathe simulation in the window from Rust: the very same meshes", { skip: !
     assert.equal(bits(a.index), bits(b.index), at + " index");
   };
   assert.ok(scenes.length >= 20);
+  // checksums as in lathesim.rs (FNV-1a over the bits, −0 as 0)
+  const hb = (v: ArrayBufferView) => { const b = new Uint8Array(v.buffer, v.byteOffset, v.byteLength); let h = 0x811c9dc5; for (let i = 0; i < b.length; i++) h = Math.imul(h ^ b[i], 0x01000193) >>> 0; return h; };
+  const tri = (t: { data: Float32Array; index: Uint32Array }) => ({ n: t.data.length, data: hb(Float32Array.from(t.data, x => x + 0)), index: hb(t.index) });
+  const f32 = (t: { data: number[]; index: number[] }) => ({ data: Float32Array.from(t.data), index: Uint32Array.from(t.index) });
+  const pinned = JSON.parse(gunzipSync(readFileSync(file)).toString()) as any[];
   let frames = 0;
-  for (const sc of scenes) {
-    const owner = {}, ts = new LatheReplay(sc.mv, sc.stock);
+  for (const [k, sc] of scenes.entries()) {
+    const owner = {}, n = sc.mv.length;
+    const at = ([[-1, 0], [0, 0], [3, 0.5], [Math.floor(n / 2), 0.25], [n - 1, 0.9], [n, 0], [2, 0.7], [n + 5, 0.5]] as [number, number][]).map(([i, f]) => [i < 0 ? n : i, i < 0 ? 0 : f] as [number, number]);
+    const ref = latheReplay(sc.mv, sc.stock, at, true);
     const o = rn.latheOpen(owner, latheSimJob(sc.mv, sc.stock, sc.side));
     assert.ok(o, "opened " + sc.name);
-    assert.deepEqual(o!.warnings, ts.warnings, "warnings " + sc.name);
-    assert.deepEqual(o!.grid, { z0: ts.g.z0, h: ts.g.h, n: ts.g.n }, "grid " + sc.name);
-    const n = sc.mv.length;
-    for (const [i, f] of [[-1, 0], [0, 0], [3, 0.5], [Math.floor(n / 2), 0.25], [n - 1, 0.9], [n, 0], [2, 0.7], [n + 5, 0.5]] as [number, number][]) {
+    assert.deepEqual(o!.warnings, ref.warnings, "warnings " + sc.name);
+    assert.deepEqual(o!.warnings, pinned[k].want.warnings, "pinned warnings " + sc.name);
+    assert.deepEqual(o!.grid, ref.g, "grid " + sc.name);
+    at.forEach(([i, f], q) => {
       for (const cut of [false, true]) {
-        const r = rn.latheFrame(owner, i < 0 ? n : i, i < 0 ? 0 : f, cut);
-        ts.setTarget(i < 0 ? n : i, i < 0 ? 0 : f);
-        const w = partMeshes(ts, sc.stock.R, cut);
+        const r = rn.latheFrame(owner, i, f, cut), w = ref.states[q].mesh![cut ? 1 : 0];
         assert.ok(r, `frame ${sc.name} ${i}`);
-        same(r!.raw, w.raw, `${sc.name} ${i} ${cut} raw`); same(r!.done, w.done, `${sc.name} ${i} ${cut} done`); same(r!.face, w.face, `${sc.name} ${i} ${cut} face`);
+        same(r!.raw, f32(w.raw), `${sc.name} ${i} ${cut} raw`); same(r!.done, f32(w.done), `${sc.name} ${i} ${cut} done`); same(r!.face, f32(w.face), `${sc.name} ${i} ${cut} face`);
+        // the end of the program: the very meshes the former TypeScript drew
+        if (q === 0) assert.deepEqual([tri(r!.raw), tri(r!.done), tri(r!.face)], pinned[k].want.end.mesh.slice(cut ? 3 : 0, cut ? 6 : 3), `pinned ${sc.name} ${cut}`);
         frames++;
       }
-    }
+    });
     // another view takes the session: this owner gets nothing until it opens again
     const other = {};
     assert.ok(rn.latheOpen(other, latheSimJob(sc.mv, sc.stock, sc.side)));

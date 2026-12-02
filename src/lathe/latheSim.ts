@@ -1,9 +1,10 @@
 /**
- * DREHEN SIMULIEREN – Material nach einer beliebigen Stelle des Programms und die 3D-Körper dazu. Ohne Oberfläche (Tests: tests/latheSim.test.ts).
+ * DREHEN SIMULIEREN – Bewegungen aus Programm oder Plan und die 3D-Körper von Futter, Reitstock und Werkzeug. Das Material
+ * und das Drehteil rechnet nur Rust (src-tauri/src/lathesim.rs, im Fenster als WebAssembly). Tests: tests/latheSim.test.ts.
  * Welt der 3D-Ansicht: x = Drehachse (rechts = Reitstock), −y = vorne beim Bediener, z = oben.
  */
 import { cutterMesh } from "../sim/toolMesh.ts";
-import { dilate, makeGrid, refDz, shapeOf, sweep, type Grid, type LathePlan, type LatheTool } from "./turn.ts";
+import { refDz, type LathePlan, type LatheTool } from "./turn.ts";
 
 export interface TurnMove { z0: number; r0: number; z1: number; r1: number; rapid: boolean; tool: LatheTool | null; line: number }
 export interface TurnStock { R: number; front: number; stickOut: number }
@@ -31,76 +32,6 @@ export function planMoves(plan: LathePlan, s: { job: { stockD: number; safeX: nu
     for (const m of run.moves) { out.push({ z0: a.z, r0: a.r, z1: m.z, r1: m.r, rapid: m.rapid, tool: run.tool, line: 0 }); a = { z: m.z, r: m.r }; }
   }
   return out;
-}
-
-const KEY = 120;
-export class LatheReplay {
-  readonly g: Grid;
-  /** Außenform und Bohrung (Radius je Stelle), wie sie gerade gezeigt werden */
-  S: Float64Array; bore: Float64Array;
-  /** Eilfahrten, die ins Material gehen (Zeile) – bei eigenen Programmen leer */
-  readonly warnings: number[] = [];
-  private keys: { S: Float64Array; b: Float64Array }[] = [];
-  private S0: Float64Array; private b0: Float64Array;
-  private at = -1; private cS: Float64Array; private cb: Float64Array;
-
-  readonly moves: TurnMove[]; readonly stock: TurnStock;
-  constructor(moves: TurnMove[], stock: TurnStock) {
-    this.moves = moves; this.stock = stock;
-    let zMin = -stock.stickOut - 10, zMax = stock.front + 12;
-    for (const m of moves) { zMin = Math.min(zMin, Math.max(-stock.stickOut - 60, m.z0, m.z1)); zMax = Math.max(zMax, Math.min(stock.front + 60, m.z0, m.z1)); }
-    this.g = makeGrid(zMin, zMax, Math.max(0.03, (zMax - zMin) / 2600));
-    this.S0 = new Float64Array(this.g.n); this.b0 = new Float64Array(this.g.n);
-    for (let i = 0; i < this.g.n; i++) this.S0[i] = this.g.z0 + i * this.g.h <= stock.front + 1e-6 ? stock.R : -1e9;
-    this.cS = this.S0.slice(); this.cb = this.b0.slice();
-    this.S = this.S0; this.bore = this.b0;
-    // einmal ganz durch: Zwischenstände merken, damit Hin- und Herspulen sofort geht, und Eilfahrten prüfen
-    for (let i = 0; i <= moves.length; i++) {
-      if (i % KEY === 0) this.keys.push({ S: this.cS.slice(), b: this.cb.slice() });
-      if (i === moves.length) break;
-      if (i > 1) this.check(moves[i]);
-      this.apply(moves[i], 1, this.cS, this.cb);
-    }
-    this.at = moves.length;
-    this.S = this.cS; this.bore = this.cb;
-  }
-  private check(m: TurnMove) {
-    if (!m.rapid || !m.tool || this.warnings.length > 100) return;
-    const g = this.g, dz = refDz(m.tool), R = this.stock.R, need = m.tool.type === "drill" ? null : dilate(this.cS, g, shapeOf(m.tool)), len = Math.hypot(m.z1 - m.z0, m.r1 - m.r0), n = Math.min(400, Math.max(2, Math.ceil(len / 0.25)));
-    for (let k = 0; k <= n; k++) {
-      const z = m.z0 + (m.z1 - m.z0) * k / n, r = Math.abs(m.r0 + (m.r1 - m.r0) * k / n);
-      const i = Math.round((z - dz - g.z0) / g.h);
-      if (i < 0 || i >= g.n) continue;
-      // Bohrer: nur in schon gebohrten Grund, sonst ganz außerhalb des Rohteils
-      const hit = need ? need[i] > r + 0.06 && r < R + 0.05 : this.cS[i] > 0 && (r < 0.01 ? this.cb[i] < m.tool.dia / 2 - 0.05 && z < this.stock.front - 0.3 && !this.drilledTo(z) : r < R + m.tool.dia / 2);
-      if (hit) { this.warnings.push(m.line); return; }
-    }
-  }
-  private drilledTo(z: number) { const g = this.g, i = Math.max(0, Math.round((z + 0.6 - g.z0) / g.h)); return i >= g.n || this.cb[i] > 0.01 || this.cS[i] < 0; }
-  private apply(m: TurnMove, f: number, S: Float64Array, b: Float64Array) {
-    if (m.rapid || !m.tool || f <= 0) return;
-    const z1 = m.z0 + (m.z1 - m.z0) * f, r1 = m.r0 + (m.r1 - m.r0) * f, t = m.tool;
-    if (t.type === "drill") {
-      const zt = Math.min(m.z0, z1), R = t.dia / 2, tan = Math.tan(59 * Math.PI / 180);
-      if (Math.max(Math.abs(m.r0), Math.abs(r1)) > 0.5) return;
-      for (let i = Math.max(0, Math.ceil((zt - this.g.z0) / this.g.h)); i < this.g.n; i++) { const v = Math.min(R, (this.g.z0 + i * this.g.h - zt) * tan); if (v > b[i]) b[i] = v; }
-      return;
-    }
-    const dz = refDz(t);
-    sweep(S, this.g, shapeOf(t), m.z0 - dz, m.r0, z1 - dz, r1);
-  }
-  /** Stand nach Bewegung i (Anteil frac). i < 0: Anfang */
-  setTarget(i: number, frac: number) {
-    const full = Math.max(0, Math.min(this.moves.length, i < 0 ? 0 : i));
-    if (this.at > full || full - this.at > KEY) {
-      const k = Math.min(this.keys.length - 1, Math.floor(full / KEY));
-      if (this.at > full || k * KEY > this.at) { this.cS = this.keys[k].S.slice(); this.cb = this.keys[k].b.slice(); this.at = k * KEY; }
-    }
-    while (this.at < full) { this.apply(this.moves[this.at], 1, this.cS, this.cb); this.at++; }
-    const m = i >= 0 ? this.moves[full] : undefined;
-    if (m && frac > 1e-6 && !m.rapid) { const S = this.cS.slice(), b = this.cb.slice(); this.apply(m, Math.min(1, frac), S, b); this.S = S; this.bore = b; }
-    else { this.S = this.cS; this.bore = this.cb; }
-  }
 }
 
 // ---------------- 3D-Körper ----------------
@@ -147,49 +78,6 @@ class Builder {
   done(): Tri { return { data: new Float32Array(this.d), index: new Uint32Array(this.ix) }; }
 }
 
-/** Außenform und Bohrung auf wenige Stützstellen bringen (gleiche Stellen für beide) */
-function stations(S: Float64Array, b: Float64Array, g: Grid, tol: number): { i0: number; i1: number; idx: number[] }[] {
-  const out: { i0: number; i1: number; idx: number[] }[] = [];
-  for (let i = 0; i < g.n;) {
-    if (!(S[i] > 0.005)) { i++; continue; }
-    let j = i;
-    while (j + 1 < g.n && S[j + 1] > 0.005) j++;
-    const keep = new Set<number>([i, j]);
-    for (const arr of [S, b]) {
-      const st: [number, number][] = [[i, j]];
-      while (st.length) {
-        const [p, q] = st.pop()!;
-        let bi = -1, bd = tol;
-        for (let k = p + 1; k < q; k++) { const e = Math.abs(arr[k] - (arr[p] + (arr[q] - arr[p]) * (k - p) / (q - p))); if (e > bd) { bd = e; bi = k; } }
-        if (bi >= 0) { keep.add(bi); st.push([p, bi], [bi, q]); }
-      }
-    }
-    out.push({ i0: i, i1: j, idx: [...keep].sort((x, y) => x - y) });
-    i = j + 1;
-  }
-  return out;
-}
-/** Drehteil als Netze: unberührtes Rohteil, bearbeitete Flächen, Schnittflächen (nur bei cut: ein Viertel fehlt) */
-export function partMeshes(r: Pick<LatheReplay, "S" | "bore" | "g">, R: number, cut: boolean, seg = 72): { raw: Tri; done: Tri; face: Tri } {
-  const raw = new Builder(), done = new Builder(), face = new Builder(), g = r.g, z = (i: number) => g.z0 + i * g.h;
-  // offenes Viertel: vorne oben, dort schaut man hin
-  const a0 = cut ? Math.PI : 0, a1 = cut ? Math.PI * 2.5 : Math.PI * 2, n = cut ? Math.round(seg * 0.75) : seg;
-  for (const s of stations(r.S, r.bore, g, 0.012)) {
-    const q = s.idx, In = (i: number) => Math.max(0, Math.min(r.bore[i], r.S[i])), first = q[0], last = q[q.length - 1];
-    for (let k = 1; k < q.length; k++) {
-      const a = q[k - 1], b = q[k], un = r.S[a] > R - 0.01 && r.S[b] > R - 0.01;
-      (un ? raw : done).turn(z(a), r.S[a], z(b), r.S[b], n, a0, a1);
-      if (In(a) > 0.005 || In(b) > 0.005) done.turn(z(b), In(b), z(a), In(a), n, a0, a1);
-      if (cut) for (const ang of [a0, a1]) {
-        const c = Math.cos(ang), t = Math.sin(ang), P = (i: number, rad: number): [number, number, number] => [z(i), rad * c, rad * t];
-        face.poly([P(a, In(a)), P(b, In(b)), P(b, r.S[b]), P(a, r.S[a])], [0, -t, c]);
-      }
-    }
-    done.turn(z(last), r.S[last], z(last), In(last), n, a0, a1);
-    (s.i0 === 0 ? raw : done).turn(z(first), In(first), z(first), r.S[first], n, a0, a1);
-  }
-  return { raw: raw.done(), done: done.done(), face: face.done() };
-}
 /** Futter mit drei Backen; Vorderkante der Backen bei x = front */
 export function chuckMeshes(front: number, R: number): { body: Tri; jaws: Tri } {
   const body = new Builder(), jaws = new Builder(), Rc = Math.max(38, R * 1.7 + 12), jl = Math.max(10, Math.min(22, R * 0.6)), xb = front - jl, d = Math.max(22, Rc * 0.55);

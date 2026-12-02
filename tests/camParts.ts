@@ -322,3 +322,30 @@ export const decoNesting = (loops: { x: number; y: number }[][]): number[] => ge
 export const plasmaShapeOp = (shape: any, paths: { pts: { x: number; y: number }[]; closed: boolean }[], spotMax: number): { op: string; at?: { x: number; y: number } } =>
   call<unknown[]>("plasma_spot_check", { calls: [JSON.parse(JSON.stringify(["shapeOp", shape ?? null, paths, spotMax]))] })[0] as any;
 export const resolveOp = (shape: any, paths: { pts: { x: number; y: number }[]; closed: boolean }[], spotMax: number): string => plasmaShapeOp(shape, paths, spotMax).op;
+
+/** Drehbank (lathe.rs, lathesim.rs; früher makeGrid/toolEdge/dilate/sweep in src/lathe/turn.ts, LatheReplay/partMeshes in
+ * src/lathe/latheSim.ts, entfernt 2.12.2026). Werkzeuge wie im Fenster vorbereitet (latheToolForRust) */
+import { latheToolForRust } from "../src/lathe/latheRust.ts";
+import type { LatheTool } from "../src/lathe/turn.ts";
+import { latheSimJob } from "../src/lathe/latheSimRust.ts";
+import type { TurnMove, TurnStock } from "../src/lathe/latheSim.ts";
+export type LatheGrid = { z0: number; h: number; n: number };
+const lp = <T>(op: string, args: Record<string, unknown>): T => call("lathe_parts", { op, ...args });
+const nums = (v: (number | null)[]) => Float64Array.from(v, x => x ?? NaN);
+export const latheGrid = (zMin: number, zMax: number, h: number): LatheGrid => lp("grid", { zMin, zMax, h });
+/** Werkzeug-Unterkante über dem tiefsten Punkt an den Stellen dz (1e9 = nie) */
+export const latheEdge = (t: LatheTool, dz: number[]): number[] => lp("edge", { tool: latheToolForRust(t), dz });
+export const latheRefDz = (t: LatheTool): number => lp("refDz", { tool: latheToolForRust(t) });
+export const latheDilate = (p: ArrayLike<number>, grid: LatheGrid, t: LatheTool): Float64Array => nums(lp("dilate", { p: Array.from(p), grid, tool: latheToolForRust(t) }));
+/** Restmaterial nach einer geraden Fahrt des tiefsten Punkts (ändert S) */
+export function latheSweep(S: Float64Array, grid: LatheGrid, t: LatheTool, z1: number, r1: number, z2: number, r2: number) {
+  S.set(nums(lp("sweep", { s: Array.from(S), grid, tool: latheToolForRust(t), z1, r1, z2, r2 })));
+}
+export type LatheMeshes = { raw: { data: number[]; index: number[] }; done: { data: number[]; index: number[] }; face: { data: number[]; index: number[] } };
+/** Simulation: Stand nach jedem Ziel [Bewegung, Anteil] der Reihe nach, auf Wunsch mit den Netzen [ganz, aufgeschnitten] */
+export function latheReplay(moves: TurnMove[], stock: TurnStock, targets: [number, number][], mesh = false, seg = 72) {
+  const r = lp<{ grid: LatheGrid; warnings: number[]; states: { S: (number | null)[]; bore: (number | null)[]; mesh?: LatheMeshes[] }[] }>("replay", { job: latheSimJob(moves, stock, 1, targets), mesh, seg });
+  return { g: r.grid, warnings: r.warnings, states: r.states.map(s => ({ S: nums(s.S), bore: nums(s.bore), mesh: s.mesh })) };
+}
+/** Zusammenfassung mit Prüfsummen (lathesim::run) */
+export const latheSimRun = (job: unknown): unknown => lp("run", { job });

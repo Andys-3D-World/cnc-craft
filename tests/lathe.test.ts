@@ -1,8 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { LATHE_PRESETS } from "../src/lathe/lathePresets.ts";
-import { DEFAULT_LATHE_TOOLS as T, dilate, makeGrid, powerW, refDz, rpmFor, shapeOf, sweep, toolEdge, type LatheJob, type LatheOp, type LatheTool, type Pt } from "../src/lathe/turn.ts";
+import { DEFAULT_LATHE_TOOLS as T, powerW, rpmFor, shapeOf, type LatheJob, type LatheOp, type LatheTool, type Pt } from "../src/lathe/turn.ts";
 import { latheGcode, planLathe } from "./latheHelp.ts";
+import { latheDilate as dilate, latheEdge, latheGrid as makeGrid, latheRefDz as refDz, latheSweep as sweep } from "./camParts.ts"; // only in Rust (lathe.rs)
 
 const near = (a: number, b: number, tol = 1e-6, m = "") => assert.ok(Math.abs(a - b) <= tol, `${m} ${a} ≠ ${b}`);
 const ops = (o: Partial<Record<LatheOp["kind"], Partial<LatheOp>>>): LatheOp[] => ([["face", "l1"], ["rough", "l1"], ["finish", "l2"], ["drill", "l4"], ["groove", "l3"], ["part", "l3"]] as [LatheOp["kind"], string][])
@@ -16,25 +17,27 @@ const at = (p: ReturnType<typeof planLathe>, z: number) => p.left[Math.round((z 
 test("tool edge: nose arc, back edge, vertical front; grooving tool is flat", () => {
   const s = shapeOf(T[0]); // 95°/80° rechts -> hinten 5°
   assert.deepEqual([s.aL, s.aR], [90, 5]);
-  near(toolEdge(s, 0), 0); near(toolEdge(s, -0.4), 0.4, 1e-6); assert.ok(toolEdge(s, -0.41) > 1e6);
-  near(toolEdge(s, 5), 0.4 * (1 - Math.cos(5 * Math.PI / 180)) + (5 - 0.4 * Math.sin(5 * Math.PI / 180)) * Math.tan(5 * Math.PI / 180), 1e-9);
+  const [e0, e1, e2, e5] = latheEdge(T[0], [0, -0.4, -0.41, 5]);
+  near(e0, 0); near(e1, 0.4, 1e-6); assert.ok(e2 > 1e6);
+  near(e5, 0.4 * (1 - Math.cos(5 * Math.PI / 180)) + (5 - 0.4 * Math.sin(5 * Math.PI / 180)) * Math.tan(5 * Math.PI / 180), 1e-9);
   const l = shapeOf({ ...T[0], hand: "L" }); assert.deepEqual([l.aL, l.aR], [5, 90]);
-  near(shapeOf({ ...T[1], hand: "N" }).aL, 72.5); near(toolEdge(shapeOf(T[2]), 0.9), 0); assert.ok(toolEdge(shapeOf(T[2]), 1.1) > 1e6);
+  const [g9, g11] = latheEdge(T[2], [0.9, 1.1]);
+  near(shapeOf({ ...T[1], hand: "N" }).aL, 72.5); near(g9, 0); assert.ok(g11 > 1e6);
   assert.deepEqual([refDz(T[0]), refDz({ ...T[0], hand: "L" }), refDz(T[2])], [-0.4, 0.4, -1]);
 });
 
 test("dilate equals the brute-force result, sweep leaves exactly the tool shape", () => {
   const g = makeGrid(-5, 5, 0.05), p = new Float64Array(g.n).map((_, i) => 3 + Math.sin(i / 7) + (i % 50 === 0 ? 1 : 0));
   for (const t of [T[0], T[1], { ...T[1], hand: "L" as const }, { ...T[1], hand: "N" as const }, T[2]]) {
-    const s = shapeOf(t), F = dilate(p, g, s);
+    const F = dilate(p, g, t), E = latheEdge(t, Array.from({ length: 2 * g.n - 1 }, (_, k) => (k - (g.n - 1)) * g.h)), edge = (k: number) => E[k + g.n - 1];
     for (let c = 0; c < g.n; c += 3) {
       let m = -1e9;
-      for (let i = 0; i < g.n; i++) { const e = toolEdge(s, (i - c) * g.h); if (e < 1e6) m = Math.max(m, p[i] - e); }
+      for (let i = 0; i < g.n; i++) { const e = edge(i - c); if (e < 1e6) m = Math.max(m, p[i] - e); }
       near(F[c], m, 1e-6, t.name);
     }
     const S = new Float64Array(g.n).fill(8), z0 = g.z0 + 100 * g.h;
-    sweep(S, g, s, z0, 9, z0, 2);
-    for (let i = 0; i < g.n; i += 2) { const e = toolEdge(s, (i - 100) * g.h); near(S[i], e > 1e6 ? 8 : Math.min(8, 2 + e), 1e-6, t.name); }
+    sweep(S, g, t, z0, 9, z0, 2);
+    for (let i = 0; i < g.n; i += 2) { const e = edge(i - 100); near(S[i], e > 1e6 ? 8 : Math.min(8, 2 + e), 1e-6, t.name); }
   }
 });
 
@@ -139,11 +142,11 @@ test("every rapid of the finished program stays out of the remaining stock (repl
   for (const l of gc) {
     if (/\(op\./.test(l)) run++;
     const m = /^G([01]) /.exec(l); if (!m || run < 0) continue;
-    const tl = p.runs[run].tool, dz = refDz(tl), sh = shapeOf(tl), nz = /Z(-?[\d.]+)/.exec(l), nr = /X(-?[\d.]+)/.exec(l);
+    const tl = p.runs[run].tool, dz = refDz(tl), nz = /Z(-?[\d.]+)/.exec(l), nr = /X(-?[\d.]+)/.exec(l);
     const tz = nz ? +nz[1] : z, tr = nr ? +nr[1] : r;
     if (m[1] === "0") {
-      if (z < 90) { const F = dilate(S, g, sh); for (let t = 0; t <= 1; t += 0.02) { const c = Math.round((z + (tz - z) * t - dz - g.z0) / g.h); if (c >= 0 && c < g.n) assert.ok(r + (tr - r) * t >= F[c] - 0.03, `${l}: ${r + (tr - r) * t} < ${F[c]}`); } n++; }
-    } else sweep(S, g, sh, z - dz, r, tz - dz, tr);
+      if (z < 90) { const F = dilate(S, g, tl); for (let t = 0; t <= 1; t += 0.02) { const c = Math.round((z + (tz - z) * t - dz - g.z0) / g.h); if (c >= 0 && c < g.n) assert.ok(r + (tr - r) * t >= F[c] - 0.03, `${l}: ${r + (tr - r) * t} < ${F[c]}`); } n++; }
+    } else sweep(S, g, tl, z - dz, r, tz - dz, tr);
     z = tz; r = tr;
   }
   assert.ok(n > 20);

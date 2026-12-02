@@ -2,12 +2,8 @@
  * DREHEN – reine Rechnung (Tests: tests/lathe.test.ts)
  *
  * Koordinaten: z entlang der Drehachse (0 = Planfläche des fertigen Teils, negativ = zum Futter), r = Radius.
- * Die Kontur ist eine Höhenlinie p[i] über z. Jedes Werkzeug hat eine Form t(dz): so weit liegt seine Unterkante an der Stelle
- * dz über dem tiefsten Punkt der Schneide (Schneidenradius, dann die zwei Schneidkanten als Geraden).
- *   dilate(p, t): wie tief darf das Werkzeug an jeder Stelle, ohne die Kontur zu verletzen (damit ist der Schneidenradius
- *                 genau eingerechnet, und wo der Stahl nicht hinkommt, bleibt von selbst Material stehen)
- *   sweep(S, …):  was nach einer Fahrt vom Material übrig ist
- * Alle Bahnen entstehen so, und jede fertige Bahn wird noch einmal gegen das Restmaterial gefahren (check()).
+ * Gerechnet wird in Rust (src-tauri/src/lathe.rs): Kontur als Höhenlinie über z, Werkzeugform, dilate und sweep. Hier
+ * stehen nur die Typen, die Werkzeugform für das Fenster (shapeOf, refDz) und die Vorgaben.
  */
 export interface LatheTool {
   id: string; num: number; name: string;
@@ -42,14 +38,8 @@ export interface Move { rapid: boolean; z: number; r: number; feed: number; op: 
 export interface OpRun { op: LatheOp; tool: LatheTool; rpm: number; moves: Move[]; passes: number; rpms: number[] }
 export interface LatheIssue { code: string; op: number; v?: number; hard: boolean }
 
-const HUGE = 1e9, EPS = 1e-6;
-const rad = (d: number) => d * Math.PI / 180;
-
 // ---------------- Raster ----------------
 export interface Grid { z0: number; h: number; n: number }
-export const makeGrid = (zMin: number, zMax: number, h: number): Grid => ({ z0: Math.floor(zMin / h) * h, h, n: Math.ceil((zMax - Math.floor(zMin / h) * h) / h) + 1 });
-const zOf = (g: Grid, i: number) => g.z0 + i * g.h;
-const iOf = (g: Grid, z: number) => Math.max(0, Math.min(g.n - 1, Math.round((z - g.z0) / g.h)));
 
 // ---------------- Werkzeugform ----------------
 export interface Shape { flat: number; nose: number; aL: number; aR: number } // aL/aR: Kantenwinkel links/rechts (Grad, 90 = senkrecht)
@@ -60,7 +50,6 @@ export function shapeOf(t: LatheTool): Shape {
   if (t.hand === "N") { const a = Math.min(90, (180 - t.eps) / 2); return { flat: 0, nose: t.nose, aL: a, aR: a }; }
   return t.hand === "R" ? { flat: 0, nose: t.nose, aL: main, aR: back } : { flat: 0, nose: t.nose, aL: back, aR: main };
 }
-const mirror = (s: Shape): Shape => ({ ...s, aL: s.aR, aR: s.aL });
 /** Abstand der programmierten Spitze von der Mitte des Schneidenradius */
 export function refDz(t: LatheTool): number {
   if (t.type === "groove") return -t.width / 2;
@@ -68,70 +57,7 @@ export function refDz(t: LatheTool): number {
   return t.hand === "R" ? -t.nose : t.hand === "L" ? t.nose : 0;
 }
 
-/** Werkzeug-Unterkante über dem tiefsten Punkt an der Stelle dz (für Tests und Zeichnung) */
-export function toolEdge(s: Shape, dz: number): number {
-  if (s.flat) return Math.abs(dz) <= s.flat + EPS ? 0 : HUGE;
-  const a = rad(dz < 0 ? s.aL : s.aR), d = Math.abs(dz), d0 = s.nose * Math.sin(a);
-  if (d <= d0 + EPS) return s.nose - Math.sqrt(Math.max(0, s.nose * s.nose - d * d));
-  return (dz < 0 ? s.aL : s.aR) >= 90 - EPS ? HUGE : s.nose * (1 - Math.cos(a)) + (d - d0) * Math.tan(a);
-}
-
-/** F[c] = max über i von p[i] − t(z_i − z_c): so tief darf der tiefste Punkt der Schneide an der Stelle c */
-export function dilate(p: Float64Array, g: Grid, s: Shape): Float64Array {
-  const n = g.n, h = g.h, F = new Float64Array(n).fill(-HUGE);
-  const kL = Math.floor((s.flat || s.nose * Math.sin(rad(s.aL))) / h + 1e-6), kR = Math.floor((s.flat || s.nose * Math.sin(rad(s.aR))) / h + 1e-6);
-  const off = new Float64Array(kL + kR + 1);
-  for (let k = -kL; k <= kR; k++) off[k + kL] = toolEdge(s, k * h);
-  for (let c = 0; c < n; c++) {
-    let best = -HUGE;
-    for (let k = Math.max(-kL, -c), e = Math.min(kR, n - 1 - c); k <= e; k++) { const v = p[c + k] - off[k + kL]; if (v > best) best = v; }
-    F[c] = best;
-  }
-  if (!s.flat) {
-    const side = (a: number, k0: number, dir: 1 | -1) => {
-      if (a >= 90 - EPS) return;
-      const tan = Math.tan(rad(a)), c0 = s.nose * (1 - Math.cos(rad(a))) - s.nose * Math.sin(rad(a)) * tan;
-      let run = -HUGE;
-      for (let q = 0; q < n; q++) {
-        const c = dir < 0 ? q : n - 1 - q, i = c + dir * (k0 + 1); // dir −1: Material links vom Werkzeug
-        run -= tan * h;
-        if (i >= 0 && i < n && p[i] - tan * (k0 + 1) * h > run) run = p[i] - tan * (k0 + 1) * h;
-        if (run - c0 > F[c]) F[c] = run - c0;
-      }
-    };
-    side(s.aL, kL, -1);
-    side(s.aR, kR, 1);
-  }
-  return F;
-}
-
-/** Restmaterial nach einer geraden Fahrt des tiefsten Punkts von (c1, r1) nach (c2, r2) */
-export function sweep(S: Float64Array, g: Grid, s: Shape, z1: number, r1: number, z2: number, r2: number) {
-  const A = new Float64Array(g.n).fill(-HUGE), a = Math.min(z1, z2), b = Math.max(z1, z2);
-  const i0 = Math.max(0, Math.ceil((a - g.z0) / g.h - 1e-6)), i1 = Math.min(g.n - 1, Math.floor((b - g.z0) / g.h + 1e-6));
-  const put = (i: number, r: number) => { if (-r > A[i]) A[i] = -r; };
-  if (b - a < EPS) put(iOf(g, a), Math.min(r1, r2));
-  else for (let i = i0; i <= i1; i++) put(i, r1 + (r2 - r1) * (zOf(g, i) - z1) / (z2 - z1));
-  const E = dilate(A, g, mirror(s));
-  for (let i = 0; i < g.n; i++) if (-E[i] < S[i]) S[i] = -E[i] > 1e-6 ? -E[i] : -HUGE; // bis zur Mitte: dort ist kein Material mehr
-}
-
-/** Bahn vereinfachen (Douglas-Peucker) */
-export function simplify(pts: Pt[], tol: number): Pt[] {
-  if (pts.length < 3) return pts.slice();
-  const keep = new Uint8Array(pts.length); keep[0] = keep[pts.length - 1] = 1;
-  const st: [number, number][] = [[0, pts.length - 1]];
-  while (st.length) {
-    const [a, b] = st.pop()!, A = pts[a], B = pts[b], dz = B.z - A.z, dr = B.r - A.r, l = Math.hypot(dz, dr);
-    let bi = -1, bd = tol;
-    for (let i = a + 1; i < b; i++) {
-      const d = l < 1e-9 ? Math.hypot(pts[i].z - A.z, pts[i].r - A.r) : Math.abs((pts[i].z - A.z) * dr - (pts[i].r - A.r) * dz) / l;
-      if (d > bd) { bd = d; bi = i; }
-    }
-    if (bi >= 0) { keep[bi] = 1; st.push([a, bi], [bi, b]); }
-  }
-  return pts.filter((_, i) => keep[i]);
-}
+// Raster, Werkzeugkante, dilate, sweep und simplify rechnet nur Rust (src-tauri/src/lathe.rs; Tests über tests/camParts.ts)
 
 /** Drehzahl aus Schnittgeschwindigkeit, begrenzt */
 export const rpmFor = (vc: number, d: number, max: number) => Math.max(1, Math.round(Math.min(max, vc * 1000 / (Math.PI * Math.max(0.5, d)))));

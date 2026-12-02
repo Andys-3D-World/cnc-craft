@@ -1,8 +1,8 @@
-//! DREHEN SIMULIEREN – Zwilling von `src/lathe/latheSim.ts`: Materialstand nach jeder Bewegung (LatheReplay mit
-//! Zwischenständen, Bohren, Warnung bei Eilfahrt ins Material), das Drehteil als Netze (partMeshes) und die Bahnen als
+//! DREHEN SIMULIEREN (früher LatheReplay/partMeshes in `src/lathe/latheSim.ts`, dort entfernt 2.12.2026): Materialstand
+//! nach jeder Bewegung (mit Zwischenständen, Bohren, Warnung bei Eilfahrt ins Material), das Drehteil als Netze und die Bahnen als
 //! Linien (pathLines). Die Rechnung zum Abtragen (Raster, Werkzeugform, sweep) teilt es mit lathe.rs.
 //!
-//! Nur Anzeige – nichts geht an die Maschine. Das Fenster vergleicht Prüfsummen über die Bits (latheView.ts).
+//! Nur Anzeige – nichts geht an die Maschine. Das Fenster holt die Netze als WebAssembly-Sitzung (latheView.ts, src-wasm/lib.rs).
 //! Fälle: `tests/fixtures/lathesim-cases.json.gz`.
 
 use crate::gcodesim::{hypot2, mn, mx};
@@ -409,6 +409,6 @@ mod tests {
             let job: Job = serde_json::from_value(c["job"].clone()).unwrap();
             same(&run(&job), &c["want"], &format!("{}", c["name"]));
         }
-        println!("{} lathe simulations the same as latheSim.ts", cases.len());
+        println!("{} lathe simulations the same as pinned (former latheSim.ts)", cases.len());
     }
 }
