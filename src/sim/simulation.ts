@@ -1117,12 +1117,35 @@ function selectLine(line: number) {
   if (editing) { selLine = line; updateEditUI(); }
 }
 
+/**
+ * Sehr lange Programme: eine Liste mit Zeilen × 18 Pixeln wäre höher, als die Webansicht erlaubt (WebKit: 2²⁵ Pixel ≈
+ * 1,86 Millionen Zeilen) – darüber ginge das Scrollen nicht weiter. Dann ist die Liste höchstens LIST_MAX_H hoch, und die
+ * Scroll-Lage wird auf die Zeilen umgerechnet (Zeilen stehen relativ zur sichtbaren Stelle).
+ */
+const LIST_MAX_H = 8_000_000;
+function listGeom(n: number, code: HTMLElement) {
+  const full = n * ROW_H, h = Math.min(full, LIST_MAX_H), view = code.clientHeight;
+  const maxScroll = Math.max(1, h - view), maxLine = Math.max(0, n - view / ROW_H);
+  return { h, scaled: full > h, maxScroll, maxLine };
+}
+/** Zeile (mit Bruchteil) am oberen Rand der Liste */
+function topLineOf(n: number, code: HTMLElement): number {
+  const g = listGeom(n, code);
+  return g.scaled ? (code.scrollTop / g.maxScroll) * g.maxLine : code.scrollTop / ROW_H;
+}
+/** Scroll-Lage, bei der diese Zeile oben steht */
+function scrollForLine(n: number, code: HTMLElement, line: number): number {
+  const g = listGeom(n, code);
+  return g.scaled ? (Math.max(0, Math.min(g.maxLine, line)) / Math.max(1, g.maxLine)) * g.maxScroll : Math.max(0, line * ROW_H);
+}
+
 function scrollCodeTo(line: number, pickOnly = false) {
   if (!pickOnly) listLine = line;
   const code = $("sim-code");
-  const top = line * ROW_H;
-  if (top < code.scrollTop + ROW_H * 2 || top > code.scrollTop + code.clientHeight - ROW_H * 3) {
-    code.scrollTop = Math.max(0, top - code.clientHeight / 2);
+  const n = prog ? (editing ? draft : prog.lines).length : 0;
+  const rel = (line - topLineOf(n, code)) * ROW_H;   // Lage der Zeile im sichtbaren Ausschnitt
+  if (rel < ROW_H * 2 || rel > code.clientHeight - ROW_H * 3) {
+    code.scrollTop = scrollForLine(n, code, line - code.clientHeight / 2 / ROW_H);
   }
   renderCodeList();
 }
@@ -1134,8 +1157,12 @@ function renderCodeList() {
   if (!prog) { inner.style.height = "0px"; inner.innerHTML = ""; return; }
   const lines = editing ? draft : prog.lines;
   const n = lines.length;
-  inner.style.height = `${n * ROW_H}px`;
-  const first = Math.max(0, Math.floor(code.scrollTop / ROW_H) - 5);
+  const g = listGeom(n, code);
+  inner.style.height = `${g.h}px`;
+  const top = topLineOf(n, code);
+  // Lage einer Zeile in der Liste: normal i × 18; bei sehr langen Programmen relativ zur sichtbaren Stelle
+  const rowTop = (i: number) => (g.scaled ? code.scrollTop + (i - top) * ROW_H : i * ROW_H);
+  const first = Math.max(0, Math.floor(top) - 5);
   const last = Math.min(n, first + Math.ceil(code.clientHeight / ROW_H) + 10);
   const cur = started ? listLine : -1;
   const floor = editing ? editFloor() : 0;
@@ -1143,12 +1170,12 @@ function renderCodeList() {
   for (let i = first; i < last; i++) {
     const cls = (i === cur ? " cur" : "") + (started && i < cur ? " done" : "") + (i === hiLine ? " hi" : "") + (i < floor ? " locked" : "");
     if (i === edRow && edInput) {
-      html += `<div class="sim-row edit${cls}" data-line="${i}" style="top:${i * ROW_H}px"><span>${i + 1}</span><i id="sim-ed-slot"></i></div>`;
+      html += `<div class="sim-row edit${cls}" data-line="${i}" style="top:${rowTop(i)}px"><span>${i + 1}</span><i id="sim-ed-slot"></i></div>`;
       continue;
     }
     // G-Code aus Dateien ist fremder Text -> lineHtml maskiert jedes Stück
     const txt = lineHtml(lines[i], refTip);
-    html += `<div class="sim-row${cls}" data-line="${i}" style="top:${i * ROW_H}px"><span class="sim-ln${breaks.has(i) ? " bp" : ""}">${i < floor ? "🔒" : i + 1}</span>${txt || "&nbsp;"}</div>`;
+    html += `<div class="sim-row${cls}" data-line="${i}" style="top:${rowTop(i)}px"><span class="sim-ln${breaks.has(i) ? " bp" : ""}">${i < floor ? "🔒" : i + 1}</span>${txt || "&nbsp;"}</div>`;
   }
   // offenes Eingabefeld beim Neuaufbau behalten (Fokus und Cursor bleiben)
   const focused = !!edInput && document.activeElement === edInput;
