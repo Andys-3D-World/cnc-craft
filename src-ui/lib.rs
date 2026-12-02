@@ -67,10 +67,14 @@ void main() {
 const LINE_FS: &str = r#"#version 300 es
 precision highp float;
 in vec4 v_col; in vec2 v_px; flat in vec2 v_a; flat in vec2 v_b; flat in float v_hw; out vec4 o;
+uniform float u_hard;
 void main() {
   vec2 ab = v_b - v_a, ap = v_px - v_a;
   float h = clamp(dot(ap, ab) / max(dot(ab, ab), 1e-9), 0.0, 1.0);
   float c = clamp(v_hw + 0.5 - length(ap - ab * h), 0.0, 1.0);
+  // Fräserbreite: harte Kante – jedes Pixel ganz oder gar nicht, sonst blockiert ein weicher Rand (Schablone „jedes Pixel
+  // einmal“) das nächste Stück, und die runden Enden der Stücke bleiben als Kreisbögen sichtbar (gefunden von Andreas)
+  if (u_hard > 0.5) { if (c < 0.5) discard; c = 1.0; }
   if (c <= 0.0) discard;
   float a = v_col.a * c;
   o = vec4(v_col.rgb * a, a);
@@ -372,6 +376,7 @@ pub struct View2d {
     line: WebGlProgram,
     fill: WebGlProgram,
     u_line: [WebGlUniformLocation; 4],
+    u_hard: WebGlUniformLocation,
     u_fill: [WebGlUniformLocation; 5],
     levels: Vec<Layer>,
     bands: Layer,
@@ -508,6 +513,7 @@ impl View2d {
         let fill = program(&gl, FILL_VS, FILL_FS)?;
         let uni = |p: &WebGlProgram, n: &str| gl.get_uniform_location(p, n).ok_or_else(|| JsValue::from_str(n));
         let u_line = [uni(&line, "u_canvas")?, uni(&line, "u_scale")?, uni(&line, "u_off")?, uni(&line, "u_bedh")?];
+        let u_hard = uni(&line, "u_hard")?;
         let u_fill = [uni(&fill, "u_canvas")?, uni(&fill, "u_scale")?, uni(&fill, "u_off")?, uni(&fill, "u_bedh")?, uni(&fill, "u_col")?];
         let levels = (0..TOL.len()).map(|_| layer(&gl, &line)).collect::<Result<Vec<_>, _>>()?;
         let bands = layer(&gl, &line)?;
@@ -522,7 +528,7 @@ impl View2d {
         gl.vertex_attrib_pointer_with_i32(loc, 2, GL::FLOAT, false, 8, 0);
         gl.bind_vertex_array(None);
         Ok(View2d {
-            gl, line, fill, u_line, u_fill, levels, bands, grid, fill_vao, fill_buf, fills: vec![], locs,
+            gl, line, fill, u_line, u_hard, u_fill, levels, bands, grid, fill_vao, fill_buf, fills: vec![], locs,
             geos: HashMap::new(), order: vec![], bbox_all: [0.0; 4], selected: HashSet::new(), light: false,
             bg: css("#1b1d22"), bed: css("#23262d"), grid_minor: css("#2a2e36"), grid_major: css("#363b45"), last: (0, 0),
         })
@@ -726,6 +732,7 @@ impl View2d {
         };
         gl.use_program(Some(&self.line));
         set_view(&self.u_line);
+        gl.uniform1f(Some(&self.u_hard), 0.0);
         gl.enable(GL::BLEND);
         gl.blend_func(GL::ONE, GL::ONE_MINUS_SRC_ALPHA);
         upload(gl, &mut self.grid, &grid, GL::STREAM_DRAW);
@@ -781,7 +788,9 @@ impl View2d {
         gl.stencil_mask(2);
         gl.stencil_func(GL::NOTEQUAL, 2, 2);
         gl.stencil_op(GL::KEEP, GL::KEEP, GL::REPLACE);
+        gl.uniform1f(Some(&self.u_hard), 1.0);
         let (bs, bc) = if self.bands.n > 0 { draw_layer(gl, &self.locs, &self.bands, vis_ref) } else { (0, 0) };
+        gl.uniform1f(Some(&self.u_hard), 0.0);
         gl.disable(GL::STENCIL_TEST);
         gl.stencil_mask(0xff);
 
