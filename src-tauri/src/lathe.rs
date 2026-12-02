@@ -128,6 +128,79 @@ pub struct Output {
     pub runs: usize,
 }
 
+// ---------------- Material im Dreh-Fenster (2D-Vorschau) ----------------
+
+#[derive(Deserialize, Clone, Debug)]
+pub struct StateMove {
+    pub rapid: bool,
+    pub z: f64,
+    pub r: f64,
+}
+#[derive(Deserialize, Clone, Debug)]
+pub struct StateRun {
+    pub tool: Tool,
+    pub moves: Vec<StateMove>,
+}
+/// Auftrag: Raster, Material bis jetzt (s; null = keine Zahl), Bohrung, Bahnen und welche Fahrten (from … to) jetzt dazukommen
+#[derive(Deserialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct StateJob {
+    pub z0: f64,
+    pub h: f64,
+    pub n: usize,
+    pub s: Vec<Option<f64>>,
+    pub drill: [f64; 2],
+    pub runs: Vec<StateRun>,
+    pub from: usize,
+    pub to: usize,
+    pub start_z: f64,
+    pub start_r: f64,
+}
+
+/// Material nach den ersten `to` Fahrten, weitergerechnet ab `from` (wie stateAt im Dreh-Fenster). Antwort: s, drill {d, z},
+/// tip {z, r, run} der letzten Fahrt, n = so weit gerechnet
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))] // im Fenster als WebAssembly (lathe_state)
+pub fn material_state(j: &StateJob) -> serde_json::Value {
+    let g = Grid { z0: j.z0, h: j.h, n: j.n };
+    let mut s: Arr = j.s.iter().map(|v| v.unwrap_or(f64::NAN)).collect();
+    let (mut d, mut dz_drill) = (j.drill[0], j.drill[1]);
+    let mut tip: Option<(f64, f64, usize)> = None;
+    let mut done = j.from;
+    let mut k = 0usize;
+    'all: for (ri, run) in j.runs.iter().enumerate() {
+        let sh = shape_of(&run.tool);
+        let dz = ref_dz(&run.tool);
+        let (mut pz, mut pr) = (j.start_z, j.start_r);
+        for m in &run.moves {
+            if k >= j.to {
+                break 'all;
+            }
+            if k >= j.from {
+                if !m.rapid {
+                    if run.tool.kind == "drill" {
+                        d = run.tool.dia;
+                        dz_drill = mn(dz_drill, m.z);
+                    } else {
+                        sweep(&mut s, &g, &sh, pz - dz, pr, m.z - dz, m.r);
+                    }
+                }
+                tip = Some((m.z, m.r, ri));
+                done = k + 1;
+            }
+            pz = m.z;
+            pr = m.r;
+            k += 1;
+        }
+    }
+    let num = |v: f64| if v.is_finite() { serde_json::json!(v) } else { serde_json::Value::Null };
+    serde_json::json!({
+        "s": s.iter().map(|&v| num(v)).collect::<Vec<_>>(),
+        "drill": { "d": d, "z": dz_drill },
+        "tip": tip.map(|(z, r, ri)| serde_json::json!({ "z": z, "r": r, "run": ri })),
+        "n": done,
+    })
+}
+
 // ---------------- Raster ----------------
 #[derive(Clone, Copy, Debug)]
 pub struct Grid {

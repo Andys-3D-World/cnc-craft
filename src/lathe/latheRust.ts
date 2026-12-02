@@ -15,15 +15,18 @@ export const LATHE_TEXT_KEYS = ["title", "mm", "abs", "feedMin", "g7", "g8", "of
 
 const trig = (deg: number) => { const a = deg * Math.PI / 180; return [Math.sin(a), Math.cos(a), Math.tan(a)]; };
 
+/** Ein Werkzeug so, wie Rust es liest (Winkel der Schneide und ihre Winkelfunktionen fertig gerechnet) */
+export function latheToolForRust(t: LatheTool, asc: (s: string) => string = s => s) {
+  const s = shapeOf(t);
+  return { id: t.id, num: t.num, name: asc(t.name), type: t.type, hand: t.hand, nose: t.nose, width: t.width, dia: t.dia, ap: t.ap, feed: t.feed, vcPct: t.vcPct,
+    aL: s.aL, aR: s.aR, trigL: trig(s.aL), trigR: trig(s.aR) };
+}
+
 /** text(key) = Vorlage des Kommentars lathe.gc.<key> mit Platzhaltern, asc = Text ohne Umlaute und Klammern */
 export function latheRustJob(job: LatheJob, tools: LatheTool[], profile: Pt[][], out: LatheOut, text: (key: string) => string, asc: (s: string) => string) {
   return {
     version: LATHE_JOB_VERSION, job, profile, out,
-    tools: tools.map(t => {
-      const s = shapeOf(t);
-      return { id: t.id, num: t.num, name: asc(t.name), type: t.type, hand: t.hand, nose: t.nose, width: t.width, dia: t.dia, ap: t.ap, feed: t.feed, vcPct: t.vcPct,
-        aL: s.aL, aR: s.aR, trigL: trig(s.aL), trigR: trig(s.aR) };
-    }),
+    tools: tools.map(t => latheToolForRust(t, asc)),
     texts: Object.fromEntries(LATHE_TEXT_KEYS.map(k => [k, asc(text(k))])),
   };
 }

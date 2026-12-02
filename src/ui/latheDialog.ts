@@ -11,7 +11,9 @@ import { loadGcodeFromText } from "../machineStream";
 import { issueTexts, latheGcodeFromDesign, latheSettings, latheTools, planFromDesign, saveLathe, setLatheSettings, setLatheTools } from "../lathe/latheJob";
 import { LatheView, latheScene } from "../lathe/latheView";
 import { planMoves } from "../lathe/latheSim";
-import { LATHE_MATERIALS, powerW, refDz, rpmFor, shapeOf, sweep, type LatheOp, type LathePlan, type LatheTool } from "../lathe/turn";
+import { LATHE_MATERIALS, powerW, rpmFor, type LatheOp, type LathePlan, type LatheTool } from "../lathe/turn";
+import { latheToolForRust } from "../lathe/latheRust";
+import { rustNow } from "../wasm/rustNow";
 
 const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
 const WANT: Record<LatheOp["kind"], LatheTool["type"]> = { face: "turn", rough: "turn", finish: "turn", drill: "drill", groove: "groove", part: "groove" };
@@ -81,22 +83,22 @@ export function openLatheDialog(log: (s: string) => void, onClose?: () => void) 
 
   // ---------------- Material nach den ersten n Fahrten ----------------
   let cache: { n: number; S: Float64Array; drill: { d: number; z: number }; tip: { z: number; r: number; tool: LatheTool } | null; op: number } | null = null;
+  // den Abtrag rechnet nur Rust (lathe.rs material_state, als WebAssembly) – vom letzten Stand aus weiter, wie früher hier
   const stateAt = (n: number) => {
     if (!cache || cache.n > n) cache = { n: 0, S: plan.stock.slice(), drill: { d: 0, z: 0 }, tip: null, op: -1 };
     const c = cache;
-    let k = 0;
-    for (const run of plan.runs) {
-      const sh = shapeOf(run.tool), dz = refDz(run.tool);
-      let pz = j.faceAllow + j.safeZ, pr = j.stockD / 2 + j.safeX;
-      for (const m of run.moves) {
-        if (k >= n) return c;
-        if (k >= c.n) {
-          if (!m.rapid) { if (run.tool.type === "drill") c.drill = { d: run.tool.dia, z: Math.min(c.drill.z, m.z) }; else sweep(c.S, plan.grid, sh, pz - dz, pr, m.z - dz, m.r); }
-          c.tip = { z: m.z, r: m.r, tool: run.tool }; c.op = j.ops.indexOf(run.op); c.n = k + 1;
-        }
-        pz = m.z; pr = m.r; k++;
-      }
-    }
+    if (n <= c.n) return c;
+    const job = {
+      z0: plan.grid.z0, h: plan.grid.h, n: plan.grid.n, s: Array.from(c.S, v => (Number.isFinite(v) ? v : null)), drill: [c.drill.d, c.drill.z],
+      from: c.n, to: n, startZ: j.faceAllow + j.safeZ, startR: j.stockD / 2 + j.safeX,
+      runs: plan.runs.map(r => ({ tool: latheToolForRust(r.tool), moves: r.moves.map(m => ({ rapid: m.rapid, z: m.z, r: m.r })) })),
+    };
+    const r = rustNow<{ s: (number | null)[]; drill: { d: number; z: number }; tip: { z: number; r: number; run: number } | null; n: number }>("lathe_state", { job });
+    if (!r || !Array.isArray(r.s) || r.s.length !== c.S.length) { console.warn("lathe preview: no answer from Rust (WebAssembly)"); return c; }
+    c.S = Float64Array.from(r.s, v => (v === null ? NaN : v));
+    c.drill = r.drill;
+    if (r.tip) { const run = plan.runs[r.tip.run]; c.tip = { z: r.tip.z, r: r.tip.r, tool: run.tool }; c.op = j.ops.indexOf(run.op); }
+    c.n = r.n;
     return c;
   };
 

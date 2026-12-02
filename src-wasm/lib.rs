@@ -144,6 +144,7 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
         "plasma_generate" => json!(plasmagcode::generate(&parse(a, "job")?)?),
         "lathe_generate" => json!(lathe::generate(&parse(a, "job")?)?),
         "lathe_plan" => json!(lathe::plan_for(&parse(a, "job")?)?),
+        "lathe_state" => lathe::material_state(&parse(a, "job")?),
         "laser_parts" => lasergcode::parts(a)?,
         "pocket_parts" => pocket::parts(a)?,
         "polyoffset_parts" => polyoffset::parts(a)?,
