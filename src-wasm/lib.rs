@@ -38,6 +38,7 @@
 #[path = "../src-tauri/src/onionskin.rs"] pub mod onionskin;
 #[path = "../src-tauri/src/pcbjob.rs"] pub mod pcbjob;
 #[path = "../src-tauri/src/plasmaspot.rs"] pub mod plasmaspot;
+#[path = "../src-tauri/src/genresult.rs"] pub mod genresult;
 #[path = "../src-tauri/src/calcops.rs"] pub mod calcops;
 #[path = "../src-tauri/src/cutplan.rs"] pub mod cutplan;
 #[path = "../src-tauri/src/pathops.rs"] pub mod pathops;
@@ -591,6 +592,10 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
         "rules_check" => {
             let calls: Vec<Vec<Value>> = parse(a, "calls")?;
             json!(calls.iter().map(|c| rules::call(c)).collect::<Vec<_>>())
+        }
+        "gen_result_check" => {
+            let calls: Vec<Vec<Value>> = parse(a, "calls")?;
+            json!(calls.iter().map(|c| genresult::call(c)).collect::<Vec<_>>())
         }
         "plasma_spot_check" => {
             let calls: Vec<Vec<Value>> = parse(a, "calls")?;

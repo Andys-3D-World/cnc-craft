@@ -108,6 +108,7 @@ mod rules;
 mod onionskin;
 mod pcbjob;
 mod plasmaspot;
+mod genresult;
 mod nest;
 mod splitbeam;
 mod elfimg;
@@ -2186,6 +2187,12 @@ fn skin_check(calls: Vec<Vec<serde_json::Value>>) -> Vec<serde_json::Value> {
 
 /// PLATINE → FORMEN (pcbjob.rs): Rollen, Kontur, Platine, Löcher, Formen. Schickt nichts
 /// PLASMA ANKÖRNEN (plasmaspot.rs): schneiden, ankörnen oder auslassen. Schickt nichts
+/// PRÜFUNG NACH DEM GENERATOR (genresult.rs): Punkte säubern, dünnster Steg, über das Bett. Schickt nichts
+#[tauri::command(async)]
+fn gen_result_check(calls: Vec<Vec<serde_json::Value>>) -> Vec<serde_json::Value> {
+    calls.iter().map(|c| genresult::call(c)).collect()
+}
+
 #[tauri::command(async)]
 fn plasma_spot_check(calls: Vec<Vec<serde_json::Value>>) -> Vec<serde_json::Value> {
     calls.iter().map(|c| plasmaspot::call(c)).collect()
@@ -2657,6 +2664,7 @@ pub fn run() {
             skin_check,
             pcb_job_check,
             plasma_spot_check,
+            gen_result_check,
             fusion_tools_check,
             hal_info_check,
             cut_data_check,

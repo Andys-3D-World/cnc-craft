@@ -1,4 +1,5 @@
-// Prüfung von Generator-Ergebnissen – läuft mit `npm test`
+// Prüfung von Generator-Ergebnissen – läuft mit `npm test` (gerechnet in Rust, genresult.rs)
+import "./rustGen.ts"; // loads the WebAssembly
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { cleanPoints, thinnestWeb, outsideBed, minWebFor } from "../src/genCheck.ts";
