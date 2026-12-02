@@ -383,7 +383,7 @@ pub fn vent(o: &VentOptions) -> VentResult {
 // Lineal, Winkelmesser, Zifferblatt
 // =====================================================================
 
-#[derive(Deserialize, Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct ScaleOptions {
     pub kind: String,

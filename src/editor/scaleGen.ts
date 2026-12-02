@@ -13,6 +13,8 @@ import { getLayers } from "../laserLayers";
 import { t } from "../i18n/i18n";
 import { SCALE_KINDS, NUMERALS, type ScaleOptions, type ScaleResult, type ScaleKind, type Numerals, type XY } from "../scales";
 import { dialogCalc, rustOnly } from "../dialogCalc";
+import { options } from "./editorState";
+import { loadRustUi } from "../rustUi";
 
 const KEY = "cnc_craft_scale";
 const DEF: ScaleOptions = { kind: "ruler", unit: "mm", length: 150, width: 25, holeD: 6, radius: 60, diameter: 200, numerals: "arabic",
@@ -53,7 +55,37 @@ function previewSvg(r: ScaleResult): string {
     <path d="${r.ticks.map(tk => path(tk, false)).join("")}" stroke="#3a2412" stroke-width="${(sw * 1.4).toFixed(2)}" fill="none"/>${txt}</svg>`;
 }
 
+/** Texte für das Fenster in Rust (src-ui/scale.rs), schon übersetzt */
+function rustTexts(): Record<string, string> {
+  const keys = ["scale.title", "scale.desc", "scale.kind", "scale.unit", "scale.inch", "scale.length", "scale.width", "scale.holeD", "scale.radius",
+    "scale.diameter", "scale.numerals", "scale.centerHole", "scale.textH", "scale.info", "scale.warnNarrow", "scale.warnHole", "scale.warnBig",
+    "scale.place", "dlg.cancel", ...SCALE_KINDS.map(k => "scale.kind." + k), ...NUMERALS.map(k => "scale.numerals." + k)];
+  const out: Record<string, string> = Object.fromEntries(keys.map(k => [k, t(k)]));
+  out._icon = icon("scale", 20);
+  return out;
+}
+
 export function openScaleDialog(log: (s: string) => void, done: () => void) {
+  // Test-Schalter „Rust“: das Fenster selbst in Rust (src-ui/scale.rs); ohne Rust das bisherige Fenster
+  if (options.rust2d) {
+    void loadRustUi().then(ui => {
+      if (!ui?.open_scale_dialog) { openScaleDialogTs(log, done); return; }
+      try {
+        ui.open_scale_dialog(JSON.stringify(rustTexts()), JSON.stringify(load()), async (json: string) => {
+          const { o, r } = JSON.parse(json) as { o: ScaleOptions; r: ScaleResult };
+          saveSettings(KEY, o);
+          await placeScale(r, t("scale.kind." + o.kind));
+          log(t("scale.done", { what: t("scale.kind." + o.kind), w: f(r.w), h: f(r.h) }));
+          done();
+        });
+      } catch (e) { console.warn("scale window in Rust failed:", e); openScaleDialogTs(log, done); }
+    });
+    return;
+  }
+  openScaleDialogTs(log, done);
+}
+
+function openScaleDialogTs(log: (s: string) => void, done: () => void) {
   const init = load();
   document.getElementById("scale-dialog-overlay")?.remove();
   const ov = document.createElement("div");

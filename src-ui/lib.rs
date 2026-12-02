@@ -14,6 +14,7 @@
 mod generators;
 mod dlg;
 mod mandala;
+mod scale;
 mod vent;
 #[path = "../src-tauri/src/gcodesim.rs"]
 #[allow(dead_code, unused_imports)]
