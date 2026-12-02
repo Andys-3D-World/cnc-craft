@@ -109,15 +109,27 @@ function markStage(prev: HTMLElement) {
   }
 }
 
-export function polishGenDialog(label: "new" | "edit" = "new") {
+/**
+ * Wie polishGenDialog, aber auch für Fenster, die erst gleich erscheinen (die Fenster in Rust, src-ui, werden nach dem
+ * Laden des Rust-Teils gebaut): fehlt das Fenster noch, wird es angeordnet, sobald es da ist (höchstens 3 s warten)
+ */
+export function polishGenDialogSoon(label: "new" | "edit" = "new") {
+  if (polishGenDialog(label)) return;
+  const watch = new MutationObserver(() => { if (polishGenDialog(label)) watch.disconnect(); });
+  watch.observe(document.body, { childList: true, subtree: true });
+  setTimeout(() => watch.disconnect(), 3000);
+}
+
+/** true = das oberste Fenster ist ein Generator-Fenster und jetzt angeordnet */
+export function polishGenDialog(label: "new" | "edit" = "new"): boolean {
   const all = document.querySelectorAll<HTMLElement>(".dlg-overlay");
   const ov = all[all.length - 1];
   const box = ov?.querySelector<HTMLElement>(":scope > .dlg-box");
-  if (!ov || !box) return;
-  if (box.classList.contains("gen-dlg")) { setOkLabel(box, label); return; }
+  if (!ov || !box) return false;
+  if (box.classList.contains("gen-dlg")) { setOkLabel(box, label); return true; }
   const grid = gridOf(box);
   const footer = box.querySelector<HTMLElement>(":scope > .dlg-buttons");
-  if (!grid || grid.children.length < 2 || !footer) return; // unbekannter Aufbau: Fenster bleibt, wie es ist
+  if (!grid || grid.children.length < 2 || !footer) return false; // unbekannter Aufbau: Fenster bleibt, wie es ist
 
   box.classList.add("gen-dlg");
   box.style.width = "";
@@ -161,6 +173,7 @@ export function polishGenDialog(label: "new" | "edit" = "new") {
   });
   ov.addEventListener("mousedown", e => { if (e.target === ov) e.stopImmediatePropagation(); }, true);
   if (!box.contains(document.activeElement)) box.focus();
+  return true;
 }
 
 function okCancel(box: HTMLElement) {

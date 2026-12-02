@@ -12,7 +12,7 @@ import { MM_TO_PIXEL, shapeToPaths } from "../shapeTransform";
 import { getMachineMode } from "../machineMode";
 import { bedCount, activeBed, bedShapes } from "./beds";
 import { t } from "../i18n/i18n";
-import { polishGenDialog } from "../ui/genDialog";
+import { polishGenDialogSoon } from "../ui/genDialog";
 import { carrySettings, checkRun, imageOfShape, readGen, replaceRun, roleOf, tagRun, takeSettings, withSettings, type EditImage, type GenInfo, type RunCheck } from "./genRun";
 import { openBoxDialog } from "./boxGen";
 import { relinkGenerated } from "./linked";
@@ -90,7 +90,7 @@ export function openGenerator(type: string, log: Log, finish: () => void) {
     }
     finish();
   });
-  polishGenDialog();
+  polishGenDialogSoon();
 }
 
 /** Der eine Lauf in dieser Auswahl – null: keiner, mehrere oder unbekannter Generator (z. B. aus einer neueren Version) */
@@ -149,7 +149,7 @@ export function editRun(gen: GenInfo, log: Log, finish: () => void) {
     finish();
   }));
   st.selectedShapeIds = keep;
-  polishGenDialog("edit");
+  polishGenDialogSoon("edit");
   // im Fenster anzeigen, dass bearbeitet wird (als Text, nur eigene Übersetzung)
   const title = [...document.querySelectorAll<HTMLElement>(".dlg-overlay h3")].pop();
   if (title) { const m = document.createElement("span"); m.textContent = " – " + t("gen.editing"); m.style.opacity = "0.7"; title.appendChild(m); }
