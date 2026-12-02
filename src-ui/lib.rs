@@ -541,6 +541,16 @@ impl View2d {
         Ok(self.levels[0].n as u32)
     }
 
+    /// Formen nur zerlegen und merken, ohne neu aufzubauen (große Zeichnungen in Häppchen; danach sync mit "[]")
+    pub fn add(&mut self, changed: &str) -> Result<u32, JsValue> {
+        let list: Vec<Value> = serde_json::from_str(changed).map_err(|e| JsValue::from_str(&e.to_string()))?;
+        for s in &list {
+            let id = s.get("id").and_then(|x| x.as_str()).unwrap_or("").to_string();
+            self.geos.insert(id, geo_of(s));
+        }
+        Ok(list.len() as u32)
+    }
+
     /// Ausgewählte Formen (JSON-Liste der Kennungen)
     pub fn set_selected(&mut self, json: &str) {
         self.selected = serde_json::from_str::<Vec<String>>(json).unwrap_or_default().into_iter().collect();

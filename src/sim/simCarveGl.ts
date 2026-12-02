@@ -27,6 +27,9 @@ import type { ToolGeom } from "../toolGraphics";
 import { millToolMesh } from "./toolMesh.ts";
 import { rustMillMesh } from "../toolRust.ts";
 
+/** Grafikkarten-Fehler nur in jedem so-vielten Bild abfragen (und im ersten) – die Abfrage hält das Fenster an */
+export const GL_ERROR_EVERY = 120;
+
 type GL = WebGL2RenderingContext;
 
 // gemeinsame Kamera: Bildschirm-Pixel + Tiefe (größer = näher am Betrachter)
@@ -326,6 +329,8 @@ export class MaterialRenderer {
   private envKey = "";
   private envParts: Record<string, [number, number]> = {};
   private tex: WebGLTexture | null = null;
+  /** gezeichnete Bilder (für die seltene Fehlerabfrage) */
+  private frameNo = 0;
   private texFor: LiveCarve | null = null;
   private chunks: ChunkGrid | null = null;
   private chunksFor: LiveCarve | null = null;
@@ -674,8 +679,12 @@ export class MaterialRenderer {
         g.disable(g.BLEND);
       }
       g.bindVertexArray(null);
-      const err = g.getError();
-      if (err !== g.NO_ERROR) { console.warn("material view: GL error", err); return null; }
+      // Fehler nur ab und zu abfragen: getError wartet, bis die Grafikkarte ganz fertig ist – in jedem Bild kostete das
+      // bei großen Rohteilen bis zu 0,3 s, in denen das Fenster stand (gemessen 2.12.2026)
+      if (this.frameNo++ % GL_ERROR_EVERY === 0) {
+        const err = g.getError();
+        if (err !== g.NO_ERROR) { console.warn("material view: GL error", err); return null; }
+      }
       return this.canvas;
     } catch (e) {
       console.warn("material view:", e);

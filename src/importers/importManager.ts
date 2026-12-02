@@ -30,7 +30,7 @@ import { surelyExcellon } from "../pcb/excellon";
 import { noteRecent } from "../recent";
 import { openPhotoVcarve } from "../ui/photoVcarveDialog";
 import { openStlFromBytes } from "../stlInteraction";
-import { traceText } from "../editor/textTool";
+import { traceText, type TracedText } from "../editor/textTool";
 import { createPolyline, createCircle, newId, MM_TO_PIXEL, pathArea, pointInPath } from "../shapeTransform";
 import { updateDimensionInputs } from "../uiInputs";
 import { bedSizeMm } from "../editor/editorState";
@@ -272,19 +272,33 @@ interface Built { shapes: any[]; parts: number; texts: number; bounds: NonNullab
  * Formen aus dem Ergebnis einer Datei. `place`: auf dem Bett (liegt sie nicht darauf, bei X10/Y10), sonst so, wie die
  * Datei sie hat (für „Zeichnung neu einlesen“). `run` = Kennung dieses Imports, null = ohne Herkunft an den Formen.
  */
+/** Das Fenster kurz zeichnen und Eingaben annehmen lassen (lange Arbeit in Häppchen, damit es nicht hängt) */
+const yieldToWindow = () => new Promise<void>(r => setTimeout(r, 0));
+
 async function buildShapes(res: ImportResult, name: string, autoModes: boolean, place: boolean, run: string | null): Promise<Built | null> {
 
   // Text in Konturen umwandeln (DXF-Texte). Jeder Text bleibt als Ganzes zusammen.
+  // Viele Texte dauern (je Text ein Bild nachzeichnen): zwischendurch kommt das Fenster wieder dran, damit es nicht
+  // hängt, und gleiche Texte (gleiche Schrift und Höhe) werden nur einmal nachgezeichnet – das Ergebnis ist dasselbe
   const textPaths: (ImpPath & { textIdx: number })[] = [];
-  res.texts.forEach((t, textIdx) => {
-    try {
-      const tr = traceText({ text: t.text, font: t.font || "Arial", heightMm: t.height, bold: false, italic: false, align: "left", lineSpacing: 170, letterSpacing: 0 });
-      const rad = (t.rotation * Math.PI) / 180, c = Math.cos(rad), s = Math.sin(rad);
-      for (const [k, loop] of tr.loops.entries()) {
-        textPaths.push({ textIdx, keys: t.keys?.map(key => `${key}#${k}`), layer: t.layer, pts: loop.map(q => ({ x: t.x + q.x * c - q.y * s, y: t.y + q.x * s + q.y * c })), closed: true });
-      }
-    } catch { /* Schrift nicht verfügbar */ }
-  });
+  const traced = new Map<string, TracedText | null>();
+  let slice = performance.now();
+  const breathe = async () => { if (performance.now() - slice > 30) { await yieldToWindow(); slice = performance.now(); } };
+  for (const [textIdx, t] of res.texts.entries()) {
+    await breathe();
+    const font = t.font || "Arial", key = `${font}\u0000${t.height}\u0000${t.text}`;
+    let tr = traced.get(key);
+    if (tr === undefined) {
+      try { tr = traceText({ text: t.text, font, heightMm: t.height, bold: false, italic: false, align: "left", lineSpacing: 170, letterSpacing: 0 }); }
+      catch { tr = null; } // Schrift nicht verfügbar
+      traced.set(key, tr);
+    }
+    if (!tr) continue;
+    const rad = (t.rotation * Math.PI) / 180, c = Math.cos(rad), s = Math.sin(rad);
+    for (const [k, loop] of tr.loops.entries()) {
+      textPaths.push({ textIdx, keys: t.keys?.map(key => `${key}#${k}`), layer: t.layer, pts: loop.map(q => ({ x: t.x + q.x * c - q.y * s, y: t.y + q.x * s + q.y * c })), closed: true });
+    }
+  }
 
   const paths = joinPaths(res.paths, 0.01);
   const all: ImportResult = { ...res, paths: [...paths, ...textPaths] };
@@ -330,25 +344,28 @@ async function buildShapes(res: ImportResult, name: string, autoModes: boolean, 
   const toFile: [number, number, number, number, number, number] = [1, 0, 0, 1, -dx * MM_TO_PIXEL, -dy * MM_TO_PIXEL];
   const stamp = (s: any, o: ImpOrigin) => { if (run) stampImport(s, dx || dy ? toFile : null, { f: run, k: o.keys, l: o.layer }); };
   const shapes: any[] = [];
-  paths.forEach((p, idx) => {
-    if (p.pts.length < 2) return;
+  for (const [idx, p] of paths.entries()) {
+    await breathe();
+    if (p.pts.length < 2) continue;
     shapes.push(createPolyline(p.pts.map(P), p.closed, p.closed ? modeFor(`path${idx}`) : "on-line", { source: name }));
     stamp(shapes[shapes.length - 1], p);
-  });
-  res.circles.forEach((c, idx) => {
+  }
+  for (const [idx, c] of res.circles.entries()) {
+    await breathe();
     const s = createCircle((c.cx + dx) * MM_TO_PIXEL, (c.cy + dy) * MM_TO_PIXEL, c.r * MM_TO_PIXEL, modeFor(`circle${idx}`));
     s.source = name;
     stamp(s, c);
     shapes.push(s);
-  });
+  }
   // Jedes Teil (Außenkontur + Löcher) wird eine eigene Gruppe -> einzeln verschiebbar
   const parts = await checkedPartGroups(shapes, assignPartGroups); // in the app Rust finds the parts (editmath.rs)
   const textGroups = new Map<number, string>();
-  textPaths.forEach(p => {
+  for (const p of textPaths) {
+    await breathe();
     if (!textGroups.has(p.textIdx)) textGroups.set(p.textIdx, "text-" + newId());
     shapes.push(createPolyline(p.pts.map(P), true, "on-line", { groupId: textGroups.get(p.textIdx), isText: true, source: name }));
     stamp(shapes[shapes.length - 1], p);
-  });
+  }
   return { shapes, parts, texts: textGroups.size, bounds: b, inside, open: paths.filter(p => !p.closed).length };
 }
 

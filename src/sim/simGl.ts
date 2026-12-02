@@ -11,6 +11,7 @@
  * Geht WebGL2 nicht, liefert render() null – dann zeichnet simView.ts wie bisher selbst.
  */
 import { SimProgram, MOVE_CUT, MOVE_RAPID, MOVE_TRAVEL } from "./gcodeParser";
+import { GL_ERROR_EVERY } from "./simCarveGl.ts";
 
 type GL = WebGL2RenderingContext;
 
@@ -96,6 +97,8 @@ export class PathRenderer {
   private vao: WebGLVertexArrayObject | null = null;
   private loaded: SimProgram | null = null;
   private loadedN = 0;
+  /** gezeichnete Bilder (für die seltene Fehlerabfrage) */
+  private frameNo = 0;
   private broken = false;
   private loc: Record<string, WebGLUniformLocation | null> = {};
   private attr = { p0: -1, p1: -1, type: -1, depth: -1 };
@@ -219,7 +222,8 @@ export class PathRenderer {
       };
       drawSet(false);
       drawSet(true);
-      if (g.getError() !== g.NO_ERROR) return null;
+      // selten abfragen: getError wartet auf die Grafikkarte (siehe GL_ERROR_EVERY in simCarveGl.ts)
+      if (this.frameNo++ % GL_ERROR_EVERY === 0 && g.getError() !== g.NO_ERROR) return null;
       return this.canvas;
     } catch {
       return null;

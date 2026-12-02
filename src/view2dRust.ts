@@ -19,6 +19,7 @@ import { materialView } from "./materialView";
 import { cameraUnderlay } from "./camera/cameraOverlay";
 
 interface RustView {
+  add(changed: string): number;
   too_big(): string;
   sync(changed: string, order: string): number;
   set_selected(json: string): void;
@@ -32,7 +33,11 @@ let glCanvas: HTMLCanvasElement | null = null;
 let loading: Promise<void> | null = null;
 let failed = false;
 const sigs = new Map<string, number>();
-let lastOrder = "", lastSel = "", lastTheme = "";
+let lastOrder = "", lastSel = "", lastTheme = "", radius = "";
+/** Formen, die noch nach Rust müssen (neu oder geändert), und ob Rust neu aufbauen muss */
+let queue: any[] = [], rebuild = false, pumping = false;
+/** bis zu so vielen Punkten geht Neues sofort nach Rust, darüber in Häppchen im Hintergrund */
+const SYNC_NOW_POINTS = 20_000;
 let stats = { checkMs: 0, drawMs: 0, segments: 0, calls: 0 };
 let tooBig = new Set<string>();
 /** Formen, in die das Werkzeug nicht passt (Rust hat es beim Versetzen gemerkt; das Fenster markiert sie rot) */
@@ -134,9 +139,10 @@ export function rust2dDraw(host: HTMLCanvasElement, shapes: any[], selected: str
   st.display = "block"; st.position = "absolute"; st.pointerEvents = "none"; st.zIndex = "0";
   st.left = host.offsetLeft + "px"; st.top = host.offsetTop + "px";
   st.width = host.clientWidth + "px"; st.height = host.clientHeight + "px";
-  st.borderRadius = getComputedStyle(host).borderRadius;
+  if (!radius) radius = getComputedStyle(host).borderRadius || "0";
+  st.borderRadius = radius;
   // nur Geändertes nach Rust schicken
-  const changed: any[] = [], order: string[] = [], seen = new Set<string>();
+  const order: string[] = [], seen = new Set<string>();
   const sel = new Set(selected);
   shapes.forEach((s, i) => {
     if (!byRust(s)) return;
@@ -144,15 +150,19 @@ export function rust2dDraw(host: HTMLCanvasElement, shapes: any[], selected: str
     seen.add(id);
     order.push(id);
     const look = lookOf(s), sig = sigOf(s, sel.has(s.id), look);
-    if (sigs.get(id) !== sig) { sigs.set(id, sig); changed.push(slim(s, id, look)); }
+    if (sigs.get(id) !== sig) { sigs.set(id, sig); queue.push(slim(s, id, look)); }
   });
   for (const id of [...sigs.keys()]) if (!seen.has(id)) sigs.delete(id);
   const orderKey = order.join("\n");
   const t0 = performance.now();
   try {
-    if (changed.length || orderKey !== lastOrder) {
-      view.sync(JSON.stringify(changed), JSON.stringify(order));
+    // Viel Neues (große Zeichnung geladen): im Hintergrund in Häppchen nach Rust, bis dahin zeichnet das Fenster wie bisher
+    if (queue.length && (pumping || pointsIn(queue) > SYNC_NOW_POINTS)) { pump(); return false; }
+    if (queue.length) { view.add(JSON.stringify(queue)); queue = []; rebuild = true; }
+    if (rebuild || orderKey !== lastOrder) {
+      view.sync("[]", JSON.stringify(order));
       lastOrder = orderKey;
+      rebuild = false;
       tooBig = new Set(JSON.parse(view.too_big()) as string[]);
     }
     const selKey = selected.join("\n");
@@ -171,6 +181,38 @@ export function rust2dDraw(host: HTMLCanvasElement, shapes: any[], selected: str
     console.warn("Rust 2D view stopped:", e);
     return false;
   }
+}
+
+/** Punkte in einer Liste von Formen (wie viel Arbeit Rust damit hat) */
+function pointsIn(list: any[]): number {
+  let n = 0;
+  for (const s of list) n += Array.isArray(s.points) ? s.points.length : 64;
+  return n;
+}
+
+/** Wartende Formen in Häppchen nach Rust geben (je Häppchen höchstens ~10 ms), danach neu zeichnen */
+function pump() {
+  if (pumping || !view) return;
+  pumping = true;
+  const step = () => {
+    if (!view) { pumping = false; return; }
+    const t0 = performance.now();
+    try {
+      while (queue.length && performance.now() - t0 < 10) {
+        let n = 0, k = 0;
+        while (k < queue.length && n < 4000) n += Array.isArray(queue[k].points) ? queue[k].points.length : 64, k++;
+        view.add(JSON.stringify(queue.splice(0, Math.max(1, k))));
+        rebuild = true;
+      }
+    } catch (e) {
+      failed = true; pumping = false; rust2dHide(); console.warn("Rust 2D view stopped:", e);
+      return;
+    }
+    if (queue.length) { setTimeout(step, 0); return; }
+    pumping = false;
+    window.dispatchEvent(new Event("cnc-redraw"));
+  };
+  setTimeout(step, 0);
 }
 
 /** Rust-Fläche verstecken (Schalter aus, 3D-Entwurf, Fall, den Rust noch nicht kann) */
