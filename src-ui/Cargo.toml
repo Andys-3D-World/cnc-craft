@@ -20,6 +20,8 @@ web-sys = { version = "0.3", features = ["HtmlCanvasElement", "WebGl2RenderingCo
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
 libm = "0.2"
+# Fenster und Felder in Rust (Signale, view!-Makro), nur im Browser (csr) – MIT-Lizenz
+leptos = { version = "0.8", features = ["csr"] }
 
 [profile.release]
 opt-level = 3

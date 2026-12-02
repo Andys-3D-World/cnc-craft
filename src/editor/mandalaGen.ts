@@ -10,6 +10,8 @@ import { createPolyline, MM_TO_PIXEL } from "../shapeTransform";
 import { t } from "../i18n/i18n";
 import { MandalaOptions, MandalaEdge, MandalaCenter, Motif, Pt, MOTIFS, MANDALA_EDGES, MANDALA_CENTERS, type Mandala } from "../mandala";
 import { dialogCalc, rustOnly } from "../dialogCalc";
+import { options } from "./editorState";
+import { loadRustUi } from "../rustUi";
 
 const KEY = "cnc_craft_mandala";
 const EDGES = MANDALA_EDGES, CENTERS = MANDALA_CENTERS;
@@ -31,7 +33,52 @@ function load(): Opts {
   } catch { return { ...DEF }; }
 }
 
+/** Texte für das Fenster in Rust (src-ui/mandala.rs): alle Schlüssel, die es zeigt, schon übersetzt */
+function rustTexts(): Record<string, string> {
+  const keys = ["mand.title", "mand.desc", "mand.d", "mand.n", "mand.rings", "mand.web", "mand.motif", "mand.edge", "mand.center",
+    "mand.engrave", "mand.dice", "mand.hint", "mand.create", "mand.info", "dlg.cancel",
+    ...STYLES.map(k => "mand.motif." + k), ...EDGES.map(k => "mand.edge." + k), ...CENTERS.map(k => "mand.center." + k)];
+  const out: Record<string, string> = Object.fromEntries(keys.map(k => [k, t(k)]));
+  out._icon = icon("mandala", 20);
+  return out;
+}
+
+/** Fertiges Mandala in die Zeichnung setzen (für beide Fenster gleich) */
+function insertMandala(res: Mandala, m: Opts, log: (s: string) => void, done: () => void) {
+  saveSettings(KEY, m);
+  // links unten aufs Bett (10 mm Rand) wie beim Box-Generator; größer als das Bett: Hinweis
+  const bed = bedSizeMm(), R = m.d / 2;
+  const cx = 10 + R, cy = 10 + R;
+  if (m.d + 20 > Math.min(bed.w, bed.h)) log(t("mand.bigger", { d: m.d }));
+  const toW = (pts: Pt[]) => pts.map(q => ({ x: (cx + q.x) * MM_TO_PIXEL, y: (cy + q.y) * MM_TO_PIXEL }));
+  const extra = { source: t("mand.title"), groupId: "mandala-" + Math.random().toString(36).slice(2, 10) };
+  const made: any[] = [createPolyline(toW(res.outer), true, "outside", extra)];
+  for (const h of res.holes) made.push(createPolyline(toW(h), true, m.engrave ? "on-line" : "inside", extra));
+  const st = app();
+  st.shapes = [...st.shapes, ...made];
+  st.selectedShapeIds = made.map(s => s.id);
+  log(t("mand.done", { n: res.holes.length }));
+  done();
+}
+
 export function openMandalaDialog(log: (s: string) => void, done: () => void) {
+  // Test-Schalter „Rust“: das Fenster selbst in Rust (src-ui/mandala.rs); ohne Rust das bisherige Fenster
+  if (options.rust2d) {
+    void loadRustUi().then(ui => {
+      if (!ui?.open_mandala_dialog) { openMandalaDialogTs(log, done); return; }
+      try {
+        ui.open_mandala_dialog(JSON.stringify(rustTexts()), JSON.stringify(load()), (json: string) => {
+          const got = JSON.parse(json) as { o: Opts; r: Mandala };
+          insertMandala(got.r, got.o, log, done);
+        });
+      } catch (e) { console.warn("mandala window in Rust failed:", e); openMandalaDialogTs(log, done); }
+    });
+    return;
+  }
+  openMandalaDialogTs(log, done);
+}
+
+function openMandalaDialogTs(log: (s: string) => void, done: () => void) {
   const o = load();
   document.getElementById("mandala-dialog-overlay")?.remove();
   const ov = document.createElement("div");
@@ -109,20 +156,7 @@ export function openMandalaDialog(log: (s: string) => void, done: () => void) {
     const got = await calc.settle().finally(() => { inserting = false; });
     if (!got || !ov.isConnected) return;
     const { r: res, o: m } = got;
-    saveSettings(KEY, m);
     close();
-    // links unten aufs Bett (10 mm Rand) wie beim Box-Generator; größer als das Bett: Hinweis
-    const bed = bedSizeMm(), R = m.d / 2;
-    const cx = 10 + R, cy = 10 + R;
-    if (m.d + 20 > Math.min(bed.w, bed.h)) log(t("mand.bigger", { d: m.d }));
-    const toW = (pts: Pt[]) => pts.map(q => ({ x: (cx + q.x) * MM_TO_PIXEL, y: (cy + q.y) * MM_TO_PIXEL }));
-    const extra = { source: t("mand.title"), groupId: "mandala-" + Math.random().toString(36).slice(2, 10) };
-    const made: any[] = [createPolyline(toW(res.outer), true, "outside", extra)];
-    for (const h of res.holes) made.push(createPolyline(toW(h), true, m.engrave ? "on-line" : "inside", extra));
-    const st = app();
-    st.shapes = [...st.shapes, ...made];
-    st.selectedShapeIds = made.map(s => s.id);
-    log(t("mand.done", { n: res.holes.length }));
-    done();
+    insertMandala(res, m, log, done);
   };
 }

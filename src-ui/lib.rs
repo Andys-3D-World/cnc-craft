@@ -9,6 +9,10 @@
 //! mit weniger Punkten (Stufen, wie das Überspringen in tracePath). Den Rest (Lineal-Zahlen, Haltestege, Sperrzonen,
 //! Plasma-Anfahrten, Material-Platte, Fadenkreuz, Auswahlrahmen) zeichnet das Fenster darüber.
 //! Nur Anzeige – nichts geht an die Maschine.
+#[path = "../src-tauri/src/generators.rs"]
+#[allow(dead_code, unused_imports)]
+mod generators;
+mod mandala;
 #[path = "../src-tauri/src/gcodesim.rs"]
 #[allow(dead_code, unused_imports)]
 mod gcodesim;

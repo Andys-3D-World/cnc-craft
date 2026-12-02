@@ -17,6 +17,7 @@ import { layerForShape, layerHasFill } from "./laserLayers";
 import { cutForShape } from "./plasmaCuts";
 import { materialView } from "./materialView";
 import { cameraUnderlay } from "./camera/cameraOverlay";
+import { loadRustUi } from "./rustUi";
 
 interface RustView {
   add(changed: string): number;
@@ -50,9 +51,8 @@ function load(host: HTMLCanvasElement) {
   if (loading || failed) return;
   loading = (async () => {
     try {
-      // erzeugt von npm run build:ui (scripts/buildUi.mjs)
-      const ui = await import("./uiGen/cnc_ui.js");
-      ui.initSync({ module: await (await fetch(new URL("./uiGen/cnc_ui_bg.wasm", import.meta.url))).arrayBuffer() });
+      const ui = await loadRustUi();
+      if (!ui) throw new Error("Rust UI not loaded");
       glCanvas = document.createElement("canvas");
       glCanvas.id = "cnc-gl";
       glCanvas.setAttribute("aria-hidden", "true");
