@@ -2192,6 +2192,7 @@
   "gc.spinUp": "rozpędzenie wrzeciona",
   "stream.toolChange": "[Wymiana narzędzia] Zadanie wstrzymane: {note}. Następnie kliknij „Wznów”.",
   "tip.showTools": "Widok narzędzia: pokaż szerokość frezu i oznaczenia (T1, T2 …). Czerwona przerywana = narzędzie się nie mieści.",
+  "tip.rust2d": "Test: niech Rust rysuje widok 2D przez kartę graficzną (szybciej przy dużych rysunkach). Laser, tokarka, obrazy, widok materiału i obraz z kamery nadal używają dotychczasowego rysowania.",
   "mode.mill": "Frezarka",
   "mode.laser": "Laser",
   "mode.millTip": "Frezowanie: narzędzia, strona cięcia zewn./wewn., głębokość",

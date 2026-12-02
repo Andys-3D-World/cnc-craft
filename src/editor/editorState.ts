@@ -27,7 +27,8 @@ export const options = {
   cornerChamfer: false, // Werkzeug „Ecke“: Fase statt Rundung
   conKind: "h",        // Werkzeug „Bedingung“: Art (h, v, par, perp, eq, len, coin)
   ortho: false,        // Ortho (F8): vom letzten Punkt aus nur waagerecht oder senkrecht
-  showTools: true      // Fräserbreite + Werkzeug-Marken auf der Zeichenfläche zeigen
+  showTools: true,     // Fräserbreite + Werkzeug-Marken auf der Zeichenfläche zeigen
+  rust2d: false        // Test: 2D-Ansicht von Rust über die Grafikkarte zeichnen lassen (view2dRust.ts)
 };
 
 const OPTIONS_KEY = "cnc_craft_editor_options";

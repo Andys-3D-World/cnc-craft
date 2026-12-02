@@ -53,7 +53,8 @@ export function drawEverything(
   offsetX: number,
   offsetY: number,
   scale: number,
-  bare = false // nur die Zeichnung, durchsichtig (Entwurf in 3D): ohne Grund, Bett, Raster und Lineal
+  bare = false, // nur die Zeichnung, durchsichtig (Entwurf in 3D): ohne Grund, Bett, Raster und Lineal
+  rustBase = false // Rust hat Grund, Bett, Raster, Bett-Rand und die normalen Formen schon darunter gezeichnet (view2dRust.ts)
 ) {
   const bedWInput = document.getElementById("bed-w") as HTMLInputElement;
   const bedHInput = document.getElementById("bed-h") as HTMLInputElement;
@@ -66,14 +67,19 @@ export function drawEverything(
 
   // 1. Hintergrund
   const tc = canvasColors();
+  if (rustBase) ctx.clearRect(0, 0, canvas.width, canvas.height); // durchsichtig: darunter liegt Rusts Bild
   if (!bare) {
-  ctx.fillStyle = tc.bg;
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  if (!rustBase) {
+    ctx.fillStyle = tc.bg;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+  }
 
   // 2. Bett
   const bx0 = sx(0), by0 = sy(bedHPx), bx1 = sx(bedW * MM_TO_PIXEL), by1 = sy(0);
-  ctx.fillStyle = tc.bed;
-  ctx.fillRect(bx0, by0, bx1 - bx0, by1 - by0);
+  if (!rustBase) {
+    ctx.fillStyle = tc.bed;
+    ctx.fillRect(bx0, by0, bx1 - bx0, by1 - by0);
+  }
   // Materialansicht: Oberfläche + Brandfarben statt Raster und Bahn-Farben
   const mat = materialView();
   if (mat) {
@@ -115,14 +121,18 @@ export function drawEverything(
     }
     ctx.stroke();
   };
-  drawGrid(minor, tc.gridMinor);
-  drawGrid(major, tc.gridMajor);
+  if (!rustBase) {
+    drawGrid(minor, tc.gridMinor);
+    drawGrid(major, tc.gridMajor);
+  }
   ctx.restore();
 
   // 4. Bett-Rand + Nullpunkt
-  ctx.strokeStyle = "#ff4d4d";
-  ctx.lineWidth = 1.5;
-  ctx.strokeRect(bx0, by0, bx1 - bx0, by1 - by0);
+  if (!rustBase) {
+    ctx.strokeStyle = "#ff4d4d";
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(bx0, by0, bx1 - bx0, by1 - by0);
+  }
 
   // 5. Lineal-Beschriftung (unten und links am Bett)
   ctx.fillStyle = tc.label;
@@ -197,6 +207,17 @@ export function drawEverything(
       ctx.lineWidth = isSel ? 2 : 1.2;
       ctx.stroke();
       ctx.restore();
+      continue;
+    }
+    // Rust hat die Linie schon gezeichnet: hier nur noch der rote Schein auf verbrauchter Fläche
+    if (rustBase) {
+      if (checkUsed && shapeOnUsedArea(shape)) {
+        ctx.beginPath();
+        tracePath(ctx, shape, sx, sy, scale);
+        ctx.strokeStyle = "rgba(255,60,60,0.55)";
+        ctx.lineWidth = 6;
+        ctx.stroke();
+      }
       continue;
     }
     ctx.strokeStyle = isSel ? (isLight() ? "#12924f" : "#34d17b") : laser ? (layerForShape(shape)?.color || "#ff4040") : lathe ? (isLight() ? "#1a6fb5" : "#36b3ff") : modeColor(shape.millingMode);

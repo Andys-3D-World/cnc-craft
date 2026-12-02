@@ -1,0 +1,27 @@
+# OBERFLÄCHE IN RUST (Probestück, Weg A): Teile des Fensters, die Rust selbst zeichnet – als WebAssembly mit
+# wasm-bindgen. Die Rechen-Module kommen wie in src-wasm direkt aus src-tauri/src (keine Kopien).
+# Bauen: npm run build:ui  (legt public/ui/cnc_ui.js + cnc_ui_bg.wasm ab)
+[package]
+name = "cnc-craft-ui"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "GPL-3.0-or-later"
+
+[lib]
+crate-type = ["cdylib"]
+path = "lib.rs"
+
+[dependencies]
+# genau dieselbe Version wie tools/ui-bindgen (wasm-bindgen-cli-support), sonst passt der Klebe-Code nicht
+wasm-bindgen = "=0.2.130"
+js-sys = "0.3"
+web-sys = { version = "0.3", features = ["HtmlCanvasElement", "WebGl2RenderingContext", "WebGlProgram", "WebGlShader", "WebGlBuffer", "WebGlUniformLocation", "WebGlVertexArrayObject"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
+libm = "0.2"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1

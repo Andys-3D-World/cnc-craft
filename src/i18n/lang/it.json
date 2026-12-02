@@ -2192,6 +2192,7 @@
   "gc.spinUp": "lasciare accelerare il mandrino",
   "stream.toolChange": "[Cambio utensile] Lavoro in pausa: {note}. Poi premi «Riprendi».",
   "tip.showTools": "Vista utensile: mostra la larghezza della fresa e i contrassegni (T1, T2 …). Rosso tratteggiato = l'utensile non entra.",
+  "tip.rust2d": "Test: far disegnare a Rust la vista 2D con la scheda grafica (più veloce con disegni grandi). Laser, tornio, immagini, vista materiale e immagine della camera usano ancora il disegno precedente.",
   "mode.mill": "Fresa",
   "mode.laser": "Laser",
   "mode.millTip": "Fresatura: utensili, lato di taglio esterno/interno, profondità",

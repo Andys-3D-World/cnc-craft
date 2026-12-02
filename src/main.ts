@@ -10,6 +10,8 @@ import { openCostDialog } from "./ui/costCalc";
 import { initOpsPanel, refreshOps } from "./ui/opsPanel";
 import { streamState } from "./machineStream";
 import { drawEverything } from "./render";
+import { rust2dDraw, rust2dHide, rust2dWanted } from "./view2dRust";
+import { bedSizeMm } from "./editor/editorState";
 import { initCollapsibleMenus } from "./ui";
 import { initLightBurnTooltips } from "./tooltips";
 import { renderCamPanel, renderEditorToolbar } from "./ui/camPanel";
@@ -216,9 +218,13 @@ window.addEventListener("DOMContentLoaded", async () => {
       if (dirty && ctx && canvas) {
         dirty = false;
         solveConstraints(); // Maße: abhängige Formen folgen ihrer Bezugsform
-        if (design3dOn()) paintDesign3d(ctx, canvas); // Entwurf in 3D: dieselbe Zeichnung, schräg betrachtet
+        if (design3dOn()) { rust2dHide(); paintDesign3d(ctx, canvas); } // Entwurf in 3D: dieselbe Zeichnung, schräg betrachtet
         else {
-        drawEverything(ctx, canvas, state.shapes, state.selectedShapeIds, state.offsetX, state.offsetY, state.scale);
+        // Test „GPU“: Rust zeichnet Grund, Bett, Raster und die Formen darunter, das Fenster nur den Rest
+        const bed = bedSizeMm();
+        const rust = rust2dWanted(state.shapes) && rust2dDraw(canvas, state.shapes, state.selectedShapeIds, state.offsetX, state.offsetY, state.scale, bed.w, bed.h);
+        if (!rust) rust2dHide();
+        drawEverything(ctx, canvas, state.shapes, state.selectedShapeIds, state.offsetX, state.offsetY, state.scale, false, rust);
         drawOtherBeds(ctx);   // weitere Betten blass daneben (wie im Slicer)
         drawTwoSided(ctx);    // Zweiseitig fräsen: Rohteil, Wendelinie, Stifte, andere Seite blass
         drawSplit(ctx);       // Großes Teil teilen: Fugen und Stück-Namen

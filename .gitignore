@@ -40,4 +40,7 @@ skills-lock.json
 
 # WebAssembly (scripts/buildWasm.mjs baut es bei npm run dev/build)
 src-wasm/target
+src-ui/target
+tools/ui-bindgen/target
+src/uiGen/
 public/wasm/

@@ -210,6 +210,7 @@ html, body {
   background: rgba(255, 87, 87, 0.08);
 }
 .canvas-holder {
+  position: relative;
   flex: 1;
   min-height: 0;
   display: flex;
@@ -220,6 +221,8 @@ html, body {
 }
 #cnc-canvas {
   display: block;
+  position: relative; /* über der Rust-Fläche #cnc-gl (view2dRust.ts) */
+  z-index: 1;
   border-radius: var(--radius-sm);
   cursor: crosshair;
 }

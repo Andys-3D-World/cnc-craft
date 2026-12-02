@@ -1,0 +1,147 @@
+/**
+ * 2D-ANSICHT AUS RUST (Probestück Weg A, Schalter „GPU“ in der Werkzeugleiste; src-ui/lib.rs)
+ *
+ * Rust zeichnet über die Grafikkarte auf eine eigene Fläche HINTER der bisherigen: Hintergrund, Bett, Raster, Bett-Rand
+ * und die normalen Formen. Die bisherige Fläche bleibt darüber durchsichtig und zeichnet alles andere wie gewohnt
+ * (Lineal-Zahlen, Fräserbreite, Sperrzonen, Skizzen, Plasma-Anfahrten, Material-Platte, Fadenkreuz, Auswahlrahmen …).
+ * Wo Rust noch nicht alles kann (Laser, Drehbank, Bilder, Materialansicht, Kamerabild), zeichnet das Fenster wie bisher.
+ * Hier wird nichts gerechnet: nur abgleichen, was sich geändert hat, und Rust zeichnen lassen. Nur Anzeige.
+ */
+import { options } from "./editor/editorState";
+import { canvasColors, isLight } from "./theme";
+import { isLaser, isLathe } from "./machineMode";
+import { materialView } from "./materialView";
+import { cameraUnderlay } from "./camera/cameraOverlay";
+
+interface RustView {
+  sync(changed: string, order: string): number;
+  set_selected(json: string): void;
+  set_theme(json: string, light: boolean): void;
+  draw(width: number, height: number, offX: number, offY: number, scale: number, bedW: number, bedH: number, finish: boolean): void;
+  last_stats(): Int32Array | number[];
+}
+
+let view: RustView | null = null;
+let glCanvas: HTMLCanvasElement | null = null;
+let loading: Promise<void> | null = null;
+let failed = false;
+const sigs = new Map<string, number>();
+let lastOrder = "", lastSel = "", lastTheme = "";
+let stats = { checkMs: 0, drawMs: 0, segments: 0, calls: 0 };
+/** Messwerte des letzten Bildes (Abgleich, Zeichnen, Linienstücke, Zeichen-Aufrufe) */
+export const rust2dStats = () => ({ ...stats });
+
+/** Rust-Teil laden (einmal, im Hintergrund); danach neu zeichnen lassen */
+function load(host: HTMLCanvasElement) {
+  if (loading || failed) return;
+  loading = (async () => {
+    try {
+      // erzeugt von npm run build:ui (scripts/buildUi.mjs)
+      const ui = await import("./uiGen/cnc_ui.js");
+      ui.initSync({ module: await (await fetch(new URL("./uiGen/cnc_ui_bg.wasm", import.meta.url))).arrayBuffer() });
+      glCanvas = document.createElement("canvas");
+      glCanvas.id = "cnc-gl";
+      glCanvas.setAttribute("aria-hidden", "true");
+      host.parentElement?.insertBefore(glCanvas, host);
+      view = new ui.View2d(glCanvas) as RustView;
+      window.dispatchEvent(new Event("cnc-redraw"));
+    } catch (e) {
+      failed = true;
+      glCanvas?.remove();
+      glCanvas = null;
+      console.warn("Rust 2D view not available:", e);
+    }
+  })();
+}
+
+/** Kann Rust dieses Bild zeichnen? (sonst zeichnet das Fenster alles wie bisher) */
+export function rust2dWanted(shapes: any[]): boolean {
+  return !!options.rust2d && !failed && !isLaser() && !isLathe() && !materialView() && !cameraUnderlay.on && !shapes.some(s => s?.type === "image");
+}
+
+/** Formen, die Rust zeichnet: alles außer Sperrzonen, Skizzen und Bildern (die zeichnet weiter das Fenster) */
+const byRust = (s: any) => s && !s.keepOut && !s.noMill && s.type !== "image";
+
+/** Punkte-Listen, schon geprüft: gleiche Liste und gleiche Länge = gleiche Punkte (außer bei ausgewählten Formen, die
+ * werden immer ganz geprüft – nur dort ändert man einzelne Punkte, ohne dass die Liste neu entsteht) */
+const known = new WeakMap<object, { n: number; h: number }>();
+
+/** Prüfsumme einer Form über alles, was Rust zum Zeichnen braucht (shape_to_paths: Art, Lage, Punkte; Farbe: Modus) */
+function sigOf(s: any, selected: boolean): number {
+  let h = 2166136261;
+  const mix = (v: number) => { h = Math.imul(h ^ ((v * 4096) | 0), 16777619); h = Math.imul(h ^ ((v / 1048576) | 0), 16777619); };
+  const text = `${s.type}|${s.millingMode ?? ""}|${s.closed ? 1 : 0}`;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
+  for (const v of [s.x, s.y, s.w, s.h, s.midX, s.midY]) mix(typeof v === "number" ? v : NaN);
+  const pts = s.points;
+  if (Array.isArray(pts)) {
+    const k = known.get(pts);
+    let ph: number;
+    if (k && k.n === pts.length && !selected) ph = k.h;
+    else {
+      let q = 2166136261;
+      const m = (v: number) => { q = Math.imul(q ^ ((v * 4096) | 0), 16777619); q = Math.imul(q ^ ((v / 1048576) | 0), 16777619); };
+      m(pts.length);
+      for (const p of pts) { m(p?.x ?? NaN); m(p?.y ?? NaN); }
+      ph = q >>> 0;
+      known.set(pts, { n: pts.length, h: ph });
+    }
+    mix(ph);
+  }
+  return h >>> 0;
+}
+/** nur, was Rust braucht */
+const slim = (s: any, id: string) => ({ id, type: s.type, x: s.x, y: s.y, w: s.w, h: s.h, midX: s.midX, midY: s.midY, closed: s.closed, points: s.points, millingMode: s.millingMode });
+
+/**
+ * Bild zeichnen lassen. Antwort: true = Rust hat Grund, Bett, Raster und die Formen gezeichnet (das Fenster zeichnet
+ * dann nur den Rest), false = das Fenster zeichnet alles selbst
+ */
+export function rust2dDraw(host: HTMLCanvasElement, shapes: any[], selected: string[], offX: number, offY: number, scale: number, bedW: number, bedH: number): boolean {
+  if (!view || !glCanvas) { load(host); return false; }
+  // gleiche Größe und Lage wie die Zeichenfläche
+  if (glCanvas.width !== host.width) glCanvas.width = host.width;
+  if (glCanvas.height !== host.height) glCanvas.height = host.height;
+  const st = glCanvas.style;
+  st.display = "block"; st.position = "absolute"; st.pointerEvents = "none"; st.zIndex = "0";
+  st.left = host.offsetLeft + "px"; st.top = host.offsetTop + "px";
+  st.width = host.clientWidth + "px"; st.height = host.clientHeight + "px";
+  st.borderRadius = getComputedStyle(host).borderRadius;
+  // nur Geändertes nach Rust schicken
+  const changed: any[] = [], order: string[] = [], seen = new Set<string>();
+  const sel = new Set(selected);
+  shapes.forEach((s, i) => {
+    if (!byRust(s)) return;
+    const id = typeof s.id === "string" && s.id && !seen.has(s.id) ? s.id : `#${i}`;
+    seen.add(id);
+    order.push(id);
+    const sig = sigOf(s, sel.has(s.id));
+    if (sigs.get(id) !== sig) { sigs.set(id, sig); changed.push(slim(s, id)); }
+  });
+  for (const id of [...sigs.keys()]) if (!seen.has(id)) sigs.delete(id);
+  const orderKey = order.join("\n");
+  const t0 = performance.now();
+  try {
+    if (changed.length || orderKey !== lastOrder) { view.sync(JSON.stringify(changed), JSON.stringify(order)); lastOrder = orderKey; }
+    const selKey = selected.join("\n");
+    if (selKey !== lastSel) { view.set_selected(JSON.stringify(selected)); lastSel = selKey; }
+    const theme = JSON.stringify(canvasColors()) + isLight();
+    if (theme !== lastTheme) { view.set_theme(JSON.stringify(canvasColors()), isLight()); lastTheme = theme; }
+    const t1 = performance.now();
+    view.draw(host.width, host.height, offX, offY, scale, bedW, bedH, false);
+    const k = view.last_stats();
+    stats = { checkMs: t1 - t0, drawMs: performance.now() - t1, segments: k[0], calls: k[1] };
+    return true;
+  } catch (e) {
+    // Rust ist gestolpert: ab jetzt wieder alles im Fenster
+    failed = true;
+    rust2dHide();
+    console.warn("Rust 2D view stopped:", e);
+    return false;
+  }
+}
+
+/** Rust-Fläche verstecken (Schalter aus, 3D-Entwurf, Fall, den Rust noch nicht kann) */
+export function rust2dHide() {
+  if (glCanvas) glCanvas.style.display = "none";
+}

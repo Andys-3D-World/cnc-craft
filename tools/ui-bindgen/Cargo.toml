@@ -1,0 +1,11 @@
+# Erzeugt den JavaScript-Klebe-Code für src-ui (wie das Programm wasm-bindgen, aber ohne es extra zu installieren).
+# Version genau wie wasm-bindgen in src-ui/Cargo.toml.
+[package]
+name = "ui-bindgen"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "GPL-3.0-or-later"
+
+[dependencies]
+wasm-bindgen-cli-support = "=0.2.130"

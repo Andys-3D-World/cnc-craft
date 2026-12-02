@@ -27,10 +27,12 @@ def licence_files(folder):
 def rust_packages():
     """All crates that end up in the app (no dev-dependencies, no build-only tools of the root), any platform."""
     pk, used = {}, set()
-    for t in TARGETS:
+    # the app (every platform) and the two WebAssembly parts the window loads (src-wasm calculations, src-ui drawing)
+    work = [("src-tauri", t) for t in TARGETS] + [("src-wasm", "wasm32-unknown-unknown"), ("src-ui", "wasm32-unknown-unknown")]
+    for folder, t in work:
         meta = json.loads(subprocess.check_output(
             ["cargo", "metadata", "--format-version", "1", "--locked", "--filter-platform", t],
-            cwd=os.path.join(ROOT, "src-tauri")))
+            cwd=os.path.join(ROOT, folder)))
         for p in meta["packages"]:
             pk[p["id"]] = p
         nodes = {n["id"]: n for n in meta["resolve"]["nodes"]}
@@ -46,7 +48,7 @@ def rust_packages():
     res = []
     for i in used:
         p = pk[i]
-        if p["name"] == "cnc-craft":
+        if p["name"] in ("cnc-craft", "cnc-craft-wasm", "cnc-craft-ui"):
             continue
         folder = os.path.dirname(p["manifest_path"])
         files = licence_files(folder)
