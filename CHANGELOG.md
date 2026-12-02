@@ -2,6 +2,9 @@
 
 ## Next version (unreleased)
 
+**New**
+- **AVIF images can be imported.** As engraving images, for tracing and in the birth letter and puzzle generators. The system's web view reads them (macOS from version 13, Windows, Linux depending on WebKitGTK); if it cannot, or the file is damaged, a clear message says to save the image as PNG or JPG (all 7 languages).
+
 **Fixed**
 - **Simulation: engraving and cuts of big laser jobs are shown again.** Since the material removal runs only in Rust (1.12.2026), jobs over 300 000 moves – e.g. engraved images with millions of lines – stayed blank wood in the simulation. Rust now takes jobs up to 6 million moves (a 2.6 million line image job: about 1.6 s). Not tried at a machine.
 - **Simulation: the material keeps up with the playback.** In the app Rust now keeps carving between two pictures of the window while it is behind (also when the playback moves on), in longer steps when it has to catch up, with at most four answers waiting – until now it waited for the next picture after every short step, so on big jobs the burn lagged behind the G-code line. Same result as before. Not measured in the app yet.

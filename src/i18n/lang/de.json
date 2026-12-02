@@ -844,6 +844,7 @@
   "imp.fModel": "3D-Modell (STL, 3MF, OBJ, STEP)",
   "imp.fProject": "CNC-Craft-Projekt",
   "imp.error": "[Import-Fehler]",
+  "imp.avifNo": "Das AVIF-Bild lässt sich nicht lesen: Entweder ist die Datei beschädigt, oder dieses System kann AVIF nicht (macOS erst ab Version 13). Bitte das Bild als PNG oder JPG speichern und erneut importieren.",
   "imp.errDwg": "DWG ist ein geschlossenes AutoCAD-Format. Bitte im CAD-Programm als DXF speichern.",
   "imp.errEps": "EPS (PostScript) wird nicht unterstützt. Bitte als SVG, PDF oder DXF exportieren.",
   "imp.errType": "Dateityp .{ext} wird nicht unterstützt.",

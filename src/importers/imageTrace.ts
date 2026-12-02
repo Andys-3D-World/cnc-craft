@@ -8,6 +8,7 @@
  */
 import { ImportResult, emptyResult } from "./common";
 import { t } from "../i18n/i18n";
+import { imageFailText, imageMime } from "../raster/imageShape";
 import { otsu, type TraceOpts, type TracePath } from "./traceCalc";
 import { makeTracer } from "./traceRust";
 
@@ -154,13 +155,12 @@ export async function openImageTraceDialog(fileName: string, bytes: Uint8Array):
 
 export async function loadImage(name: string, bytes: Uint8Array): Promise<CanvasImageSource & { width: number; height: number }> {
   const ext = name.split(".").pop()?.toLowerCase() || "png";
-  const mime = ext === "jpg" || ext === "jpeg" ? "image/jpeg" : ext === "bmp" ? "image/bmp" : ext === "gif" ? "image/gif" : ext === "webp" ? "image/webp" : "image/png";
-  const blob = new Blob([bytes as BlobPart], { type: mime });
+  const blob = new Blob([bytes as BlobPart], { type: imageMime(ext) });
   const url = URL.createObjectURL(blob);
   try {
     // onload statt decode(): decode() bleibt in manchen WebViews hängen, wenn das Bild nicht im Dokument ist
     const img = new Image();
-    await new Promise<void>((res, rej) => { img.onload = () => res(); img.onerror = () => rej(new Error(t("imp.error"))); img.src = url; });
+    await new Promise<void>((res, rej) => { img.onload = () => res(); img.onerror = () => rej(new Error(ext === "avif" ? imageFailText(ext) : t("imp.error"))); img.src = url; });
     return img;
   } finally {
     setTimeout(() => URL.revokeObjectURL(url), 1000);

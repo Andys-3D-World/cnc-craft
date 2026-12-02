@@ -10,6 +10,7 @@
  * zwischengespeichert und neu gerechnet, wenn sich Größe oder Einstellungen ändern.
  */
 import { MM_TO_PIXEL, Pt, newId, updatePolylineBounds } from "../shapeTransform";
+import { t } from "../i18n/i18n";
 import { maskBurn, burnPixels } from "./burnImage";
 import { Adjust, NO_ADJUST, RasterSettings, EngravePreset, presetSettings, toGray, autoAdjust } from "./dither";
 import { rasterInRust, rasterJob, rasterNow, rustRasterOn } from "./rasterRust";
@@ -40,11 +41,9 @@ const MAX_CELLS = 12_000_000;
 /** Bild-Datei laden, verkleinern (max. 1600 px), als neue Bild-Form (Breite widthMm, unten links bei x0/y0 mm) */
 export async function createImageShape(name: string, bytes: Uint8Array, widthMm: number, x0: number, y0: number, maxPx = 1600): Promise<any> {
   const ext = name.split(".").pop()?.toLowerCase() || "png";
-  const mime = ext === "jpg" || ext === "jpeg" ? "image/jpeg" : ext === "bmp" ? "image/bmp" : ext === "gif" ? "image/gif" : ext === "webp" ? "image/webp"
-    : ext === "svg" ? "image/svg+xml" : "image/png";
-  const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: mime }));
+  const url = URL.createObjectURL(new Blob([bytes as BlobPart], { type: imageMime(ext) }));
   try {
-    const im = await loadImg(url);
+    const im = await loadImg(url, ext);
     // SVG hat keine feste Pixelgröße – immer auf 1600 px rechnen, damit Linien scharf bleiben
     const k = ext === "svg" ? 1600 / Math.max(1, im.naturalWidth, im.naturalHeight) : Math.min(1, maxPx / Math.max(im.naturalWidth, im.naturalHeight));
     const pw = Math.max(1, Math.round(im.naturalWidth * k)), ph = Math.max(1, Math.round(im.naturalHeight * k));
@@ -66,8 +65,17 @@ export async function createImageShape(name: string, bytes: Uint8Array, widthMm:
   } finally { URL.revokeObjectURL(url); }
 }
 
-function loadImg(url: string): Promise<HTMLImageElement> {
-  return new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => rej(new Error("image")); im.src = url; });
+/** Bildart zur Endung (das Bild entschlüsselt die Webansicht des Systems) */
+export function imageMime(ext: string): string {
+  return ext === "jpg" || ext === "jpeg" ? "image/jpeg" : ext === "bmp" ? "image/bmp" : ext === "gif" ? "image/gif" : ext === "webp" ? "image/webp"
+    : ext === "avif" ? "image/avif" : ext === "svg" ? "image/svg+xml" : "image/png";
+}
+
+/** AVIF kann nicht jedes System lesen (macOS erst ab 13), oder die Datei ist kaputt: sagen, was zu tun ist */
+export const imageFailText = (ext: string) => (ext === "avif" ? t("imp.avifNo") : "image");
+
+function loadImg(url: string, ext = ""): Promise<HTMLImageElement> {
+  return new Promise((res, rej) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => rej(new Error(imageFailText(ext))); im.src = url; });
 }
 
 // ---------------------------------------------------------------------

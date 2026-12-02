@@ -844,6 +844,7 @@
   "imp.fModel": "Modelo 3D (STL, 3MF, OBJ, STEP)",
   "imp.fProject": "Proyecto CNC Craft",
   "imp.error": "[Error de importación]",
+  "imp.avifNo": "No se puede leer la imagen AVIF: o el archivo está dañado, o este sistema no puede leer AVIF (macOS solo a partir de la versión 13). Guarda la imagen como PNG o JPG e impórtala de nuevo.",
   "imp.errDwg": "DWG es un formato cerrado de AutoCAD. Guárdalo como DXF en tu programa CAD.",
   "imp.errEps": "EPS (PostScript) no es compatible. Exporta como SVG, PDF o DXF.",
   "imp.errType": "El tipo de archivo .{ext} no es compatible.",

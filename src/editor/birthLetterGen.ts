@@ -217,7 +217,7 @@ export function openBirthLetterDialog(log: (s: string) => void, done: () => void
           ${[0, 1, 2].map(i => `<div class="dlg-row"><button id="bl-img${i}" class="btn-secondary" style="width:auto;">📷 ${t("birth.imageLoad", { n: i + 1 })}</button>
             <span id="bl-imgname${i}" class="dlg-hint" style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-left:6px;"></span>
             <button id="bl-imgdel${i}" class="btn-secondary" style="width:auto;display:none;">✕</button></div>`).join("")}
-          <input id="bl-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/bmp,image/svg+xml,.svg" style="display:none;">
+          <input id="bl-file" type="file" accept="image/png,image/jpeg,image/webp,image/avif,.avif,image/gif,image/bmp,image/svg+xml,.svg" style="display:none;">
           <div class="dlg-hint">${t("birth.imagesHint")}</div>
           <div class="dlg-row"><span>${t("birth.motifs")}</span><span></span></div>
           <div style="display:flex;flex-wrap:wrap;gap:6px 12px;">${MOTIF_KINDS.map(m =>

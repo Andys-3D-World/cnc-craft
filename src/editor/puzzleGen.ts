@@ -60,7 +60,7 @@ export function openPuzzleDialog(log: (s: string) => void, done: () => void) {
       <div class="box-grid">
         <div class="box-fields">
           <button id="pz-load" class="btn-secondary" type="button" style="width:100%;margin-bottom:6px;">📷 ${t("pz.load")}</button>
-          <input id="pz-file" type="file" accept="image/png,image/jpeg,image/bmp,image/gif,image/webp" style="display:none;">
+          <input id="pz-file" type="file" accept="image/png,image/jpeg,image/bmp,image/gif,image/webp,image/avif,.avif" style="display:none;">
           <div id="pz-loaded" class="dlg-hint" style="display:none;"></div>
           <label class="prop-row pz-only-sel" style="cursor:pointer;"><span>${t("pz.over")}</span><input id="pz-over" type="checkbox" style="width:auto;" ${sel ? "" : "disabled"}></label>
           <label class="prop-row pz-only-img" style="cursor:pointer;" title="${t("pz.clipTip")}"><span>${t("pz.clip")}</span><input id="pz-clip" type="checkbox" style="width:auto;"></label>

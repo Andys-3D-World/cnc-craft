@@ -52,7 +52,7 @@ import { openReimportPanel, knownSources, shapesOf } from "../ui/reimportPanel";
 export const IMPORT_EXTENSIONS = {
   vector: ["svg", "dxf", "pdf", "ai", "plt", "hpgl", "hpg"],
   model: ["stl", "3mf", "obj", "step", "stp"],
-  image: ["png", "jpg", "jpeg", "bmp", "gif", "webp"],
+  image: ["png", "jpg", "jpeg", "bmp", "gif", "webp", "avif"],
   gcode: ["nc", "gcode", "gc", "tap", "ngc", "cnc"],
   pcb: PCB_EXTENSIONS,
   project: ["cncc"]
