@@ -13,6 +13,7 @@
 #[allow(dead_code, unused_imports)]
 mod generators;
 mod dlg;
+mod hinge;
 mod mandala;
 mod scale;
 mod shelf;

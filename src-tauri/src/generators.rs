@@ -22,7 +22,7 @@ fn cos(x: f64) -> f64 {
 // Biegescharnier
 // =====================================================================
 
-#[derive(Deserialize, Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct HingeOptions {
     pub pattern: String,

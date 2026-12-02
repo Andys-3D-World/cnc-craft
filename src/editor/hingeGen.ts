@@ -12,6 +12,8 @@ import { toolForShape } from "../toolLibrary";
 import { t } from "../i18n/i18n";
 import { livingHinge, suggestForThickness, HINGE_PATTERNS, type HingeOptions, type HingeResult, type HingePattern, type XY } from "../livingHinge";
 import { dialogCalc } from "../dialogCalc";
+import { options } from "./editorState";
+import { loadRustUi } from "../rustUi";
 
 const KEY = "cnc_craft_hinge";
 const DEF: HingeOptions = { pattern: "lines", width: 200, height: 100, panel: true, length: 60, spacing: 1.8, cut: 18, bridge: 3,
@@ -43,7 +45,39 @@ function previewSvg(r: HingeResult, o: HingeOptions): string {
     <path d="${lines}" fill="none" stroke="#3a2412" stroke-width="${(sw * 1.2).toFixed(2)}" stroke-linecap="round"/></svg>`;
 }
 
+/** Texte für das Fenster in Rust (src-ui/hinge.rs), schon übersetzt – mit den Warnungen aus generators.rs */
+function rustTexts(): Record<string, string> {
+  const keys = ["hinge.title", "hinge.desc", "hinge.pattern", "hinge.panel", "hinge.width", "hinge.height", "hinge.length", "hinge.thickness",
+    "hinge.suggest", "hinge.spacing", "hinge.cut", "hinge.bridge", "hinge.amplitude", "hinge.slotWidth", "hinge.info", "hinge.bend", "hinge.millNote",
+    "hinge.warnTool", "hinge.warnLength", "hinge.warnStrip", "hinge.warnBridge", "hinge.warnStiff", "hinge.warnShort", "hinge.place", "dlg.cancel",
+    ...HINGE_PATTERNS.map(k => "hinge.pattern." + k)];
+  const out: Record<string, string> = Object.fromEntries(keys.map(k => [k, t(k)]));
+  out._icon = icon("hinge", 20);
+  return out;
+}
+
 export function openHingeDialog(log: (s: string) => void, done: () => void) {
+  // Test-Schalter „Rust“: das Fenster selbst in Rust (src-ui/hinge.rs); ohne Rust das bisherige Fenster
+  if (options.rust2d) {
+    void loadRustUi().then(ui => {
+      if (!ui?.open_hinge_dialog) { openHingeDialogTs(log, done); return; }
+      const mill = getMachineMode() === "mill", tool = mill ? toolForShape(null) : null;
+      try {
+        ui.open_hinge_dialog(JSON.stringify(rustTexts()), JSON.stringify(load()), mill, tool ? tool.diameter : NaN, (json: string) => {
+          const { o, r } = JSON.parse(json) as { o: HingeOptions; r: HingeResult };
+          saveSettings(KEY, o);
+          placeHinge(r, o);
+          log(t("hinge.done", { n: r.lines.length, w: f(o.width), h: f(o.height) }));
+          done();
+        });
+      } catch (e) { console.warn("hinge window in Rust failed:", e); openHingeDialogTs(log, done); }
+    });
+    return;
+  }
+  openHingeDialogTs(log, done);
+}
+
+function openHingeDialogTs(log: (s: string) => void, done: () => void) {
   const init = load();
   document.getElementById("hinge-dialog-overlay")?.remove();
   const ov = document.createElement("div");
