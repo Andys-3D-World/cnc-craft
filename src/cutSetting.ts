@@ -12,7 +12,7 @@
  *   - Haltestege gewinnen vor dem Start: Niemand soll in einem Steg eintauchen; der Start rückt dann ans Steg-Ende (mit Warnung).
  *   - Taschen, Bohren, V-Carve, Planfräsen und Gewinde bestimmen ihre Bahn selbst: dort wirkt die Einstellung nicht (mit Warnung).
  */
-import { MM_TO_PIXEL, shapeToPaths, type Pt } from "./shapeTransform.ts";
+import { shapeToPaths, type Pt } from "./shapeTransform.ts";
 
 export type CutDir = "cw" | "ccw" | "forward" | "reverse";
 export type MachineKind = "laser" | "plasma" | "mill";
@@ -73,15 +73,6 @@ export function fractionAt(pts: Pt[], closed: boolean, at: Pt): number {
   return total > 0 ? bestS / total : 0;
 }
 
-/** Gesetzter Startpunkt der Form in mm (Maschine); null = keiner gesetzt */
-export function cutStartMm(shape: any): Pt | null {
-  const f = cutStartOf(shape);
-  if (f === null) return null;
-  const p = shapeToPaths(shape)[0];
-  if (!p || !p.closed || p.pts.length < 2) return null;
-  const q = pointAtFraction(p.pts, true, f);
-  return { x: q.x / MM_TO_PIXEL, y: q.y / MM_TO_PIXEL };
-}
 
 
 

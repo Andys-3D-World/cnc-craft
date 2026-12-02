@@ -294,15 +294,6 @@ export function drawImageShape(ctx: CanvasRenderingContext2D, s: any, sx: (x: nu
   ctx.restore();
 }
 
-export function pointInImage(s: any, x: number, y: number): boolean {
-  const pts = s.points as Pt[];
-  let inside = false;
-  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
-    const a = pts[i], b = pts[j];
-    if ((a.y > y) !== (b.y > y) && x < ((b.x - a.x) * (y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
-  }
-  return inside;
-}
 
 // ---------------------------------------------------------------------
 // G-Code: Zeile für Zeile, abwechselnd hin und zurück

@@ -34,7 +34,6 @@ export const CURVE_TOL = 0.01;
 
 export type Mat = [number, number, number, number, number, number];
 
-export const IDENTITY: Mat = [1, 0, 0, 1, 0, 0];
 
 export function matMul(m: Mat, n: Mat): Mat {
   // Ergebnis: erst n, dann m anwenden
@@ -54,10 +53,6 @@ export function matApply(m: Mat, x: number, y: number): Pt {
 
 export function matTranslate(tx: number, ty: number): Mat { return [1, 0, 0, 1, tx, ty]; }
 export function matScale(sx: number, sy: number): Mat { return [sx, 0, 0, sy, 0, 0]; }
-export function matRotate(rad: number): Mat {
-  const c = Math.cos(rad), s = Math.sin(rad);
-  return [c, s, -s, c, 0, 0];
-}
 
 /** Mittlerer Vergrößerungsfaktor einer Matrix (für Kurven-Genauigkeit) */
 export function matScaleFactor(m: Mat): number {
@@ -75,33 +70,7 @@ export function matIsUniform(m: Mat): boolean {
 // KURVEN ZERLEGEN
 // =====================================================================
 
-/** Kubische Bézierkurve (ohne Startpunkt). tol in denselben Einheiten wie die Punkte. */
-export function flattenCubic(p0: Pt, p1: Pt, p2: Pt, p3: Pt, tol: number): Pt[] {
-  const ddx = Math.max(Math.abs(p0.x - 2 * p1.x + p2.x), Math.abs(p1.x - 2 * p2.x + p3.x));
-  const ddy = Math.max(Math.abs(p0.y - 2 * p1.y + p2.y), Math.abs(p1.y - 2 * p2.y + p3.y));
-  const n = Math.min(500, Math.max(1, Math.ceil(Math.sqrt((0.75 * Math.hypot(ddx, ddy)) / tol))));
-  const out: Pt[] = [];
-  for (let i = 1; i <= n; i++) {
-    const t = i / n, u = 1 - t;
-    out.push({
-      x: u * u * u * p0.x + 3 * u * u * t * p1.x + 3 * u * t * t * p2.x + t * t * t * p3.x,
-      y: u * u * u * p0.y + 3 * u * u * t * p1.y + 3 * u * t * t * p2.y + t * t * t * p3.y
-    });
-  }
-  return out;
-}
 
-/** Quadratische Bézierkurve (ohne Startpunkt) */
-export function flattenQuad(p0: Pt, p1: Pt, p2: Pt, tol: number): Pt[] {
-  const dd = Math.hypot(p0.x - 2 * p1.x + p2.x, p0.y - 2 * p1.y + p2.y);
-  const n = Math.min(500, Math.max(1, Math.ceil(Math.sqrt((0.25 * dd) / tol))));
-  const out: Pt[] = [];
-  for (let i = 1; i <= n; i++) {
-    const t = i / n, u = 1 - t;
-    out.push({ x: u * u * p0.x + 2 * u * t * p1.x + t * t * p2.x, y: u * u * p0.y + 2 * u * t * p1.y + t * t * p2.y });
-  }
-  return out;
-}
 
 /** Anzahl Teilstücke für einen Bogen mit Radius r und Winkel sweep */
 export function arcSegments(r: number, sweep: number, tol: number): number {
