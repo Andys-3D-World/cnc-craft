@@ -3,15 +3,16 @@
  * Vorschau zeigt den Einsatz von oben und alle Teile so, wie sie aufs Bett kommen. Geometrie: divider.ts.
  */
 import { icon } from "../ui/icons";
-import { loadSettings, saveSettings } from "./genRun";
+import { loadSettings, saveSettings, editContext } from "./genRun";
 import type { MultiPolygon } from "polygon-clipping";
-import { app, bedSizeMm } from "./editorState";
+import { app, bedSizeMm, options } from "./editorState";
 import { MM_TO_PIXEL, newId } from "../shapeTransform";
 import { toShapes } from "./shapeOps";
 import { getLayers } from "../laserLayers";
 import { getMachineMode } from "../machineMode";
 import { toolForShape } from "../toolLibrary";
-import { t } from "../i18n/i18n";
+import { t, keysWithPrefix } from "../i18n/i18n";
+import { loadRustUi } from "../rustUi";
 import { dialogCalc, rustOnly } from "../dialogCalc";
 import { fromBox, DIVIDER_OUTERS, type DividerOptions, type DividerOuter, type DividerResult, type DividerMsg } from "../divider";
 import { layoutParts } from "../shelf";
@@ -76,7 +77,46 @@ function previewSvg(r: DividerResult, o: DividerOptions, bedW: number): string {
   return `<svg viewBox="0 0 ${(W + 2 * pad).toFixed(2)} ${(H + 2 * pad).toFixed(2)}" style="width:100%;height:280px;">${plan.join("")}${parts}</svg>`;
 }
 
+/** Texte für das Fenster in Rust (src-ui/dv.rs), schon übersetzt – alle div.*-Texte (auch die Meldungen aus slotparts.rs) */
+function rustTexts(): Record<string, string> {
+  const keys = [...keysWithPrefix("div."), "joint.relief", "joint.relief.dogbone", "joint.relief.tbone", "joint.relief.none", "dlg.cancel"];
+  const out: Record<string, string> = Object.fromEntries(keys.map(k => [k, t(k)]));
+  out._icon = icon("divider", 20);
+  return out;
+}
+
+/** Teile einfügen, Werte merken, melden – für beide Fenster */
+function insertDivider(r: DividerResult, o: DividerOptions, log: (s: string) => void, done: () => void) {
+  saveSettings(KEY, o);
+  placeParts(r, o);
+  log(t("div.done", { n: r.parts.length }));
+  done();
+}
+
 export function openDividerDialog(log: (s: string) => void, done: () => void) {
+  // Test-Schalter „Rust“: das Fenster selbst in Rust (src-ui/dv.rs); ohne Rust das bisherige Fenster
+  if (options.rust2d) {
+    const inEdit = editContext(); // beim Bearbeiten: Werte des alten Laufs (das Fenster öffnet erst gleich)
+    void loadRustUi().then(ui => inEdit(() => {
+      if (!ui?.open_divider_dialog) { openDividerDialogTs(log, done); return; }
+      const mill = getMachineMode() === "mill";
+      const tool = mill ? toolForShape(null) : null;
+      const bed = bedSizeMm();
+      const ctx = { mill, toolD: tool && tool.diameter > 0 ? tool.diameter : 6, bedW: bed.w, bedH: bed.h, box: lastBox() };
+      try {
+        ui.open_divider_dialog(JSON.stringify(rustTexts()), JSON.stringify(load()), JSON.stringify(ctx), (json: string) => {
+          const { o, r } = JSON.parse(json) as { o: DividerOptions; r: DividerResult };
+          if (r.errors.length) return;
+          insertDivider(r, o, log, done);
+        });
+      } catch (e) { console.warn("divider window in Rust failed:", e); openDividerDialogTs(log, done); }
+    }));
+    return;
+  }
+  openDividerDialogTs(log, done);
+}
+
+function openDividerDialogTs(log: (s: string) => void, done: () => void) {
   const init = load();
   const mill = getMachineMode() === "mill";
   const tool = mill ? toolForShape(null) : null;
@@ -158,7 +198,9 @@ export function openDividerDialog(log: (s: string) => void, done: () => void) {
 
   // in der App rechnet Rust (slotparts.rs), sonst divider.ts
   // die Teile rechnet nur noch Rust (slotparts.rs: in der App und als WebAssembly)
-  const calc = dialogCalc<DividerOptions, DividerResult>("divider_check", o => ({ o }), rustOnly("divider_check"), (r, o) => showResult(r, o));
+  // der Boden („Rahmen mit Boden“) hat absichtlich from: null – ohne usable galt das als kaputte Antwort und das Fenster blieb stehen
+  const calc = dialogCalc<DividerOptions, DividerResult>("divider_check", o => ({ o }), rustOnly("divider_check"), (r, o) => showResult(r, o),
+    { usable: r => !!r && Array.isArray(r.parts) && Array.isArray(r.errors) && Array.isArray(r.warnings) });
   const update = () => {
     const o = read();
     show(".dv-wall-row", o.outside && o.outer === "none");
@@ -216,11 +258,8 @@ export function openDividerDialog(log: (s: string) => void, done: () => void) {
     if (!got || !ov.isConnected) return;
     const { r, o } = got;
     if (r.errors.length) return;
-    saveSettings(KEY, o);
     close();
-    placeParts(r, o);
-    log(t("div.done", { n: r.parts.length }));
-    done();
+    insertDivider(r, o, log, done);
   };
 }
 
