@@ -109,7 +109,7 @@ export function renderLatheLibPage() {
   if (options.rust2d) {
     // Stand wie beim bisherigen Reiter jetzt festhalten (gezeichnet wird nach dem Laden)
     const draw = rustPage(page);
-    void loadRustUi().then(ui => (ui?.mount_lathe_lib ? draw(ui) : renderTs(page)));
+    void loadRustUi().then(ui => (ui?.mount_lathe_lib && options.rust2d ? draw(ui) : renderTs(page)));
     return;
   }
   renderTs(page);

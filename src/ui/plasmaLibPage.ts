@@ -8,7 +8,9 @@
  *            Material, Blechdicke, Stromstärke, Geschwindigkeit, Höhen, Notiz
  * Die Daten liegen in plasmaCuts.ts – dieselben Schnitte wie rechts im CAM-Bereich.
  */
-import { t } from "../i18n/i18n";
+import { t, keysWithPrefix } from "../i18n/i18n";
+import { options } from "../editor/editorState";
+import { loadRustUi } from "../rustUi";
 import {
   PlasmaCut, PLASMA_CHANGED, getCuts, getCut, addCut, updateCut, removeCut, duplicateCut, moveCut,
   activeCut, setActiveCut, cutInfo, plasmaSettings, setPlasmaSettings
@@ -88,6 +90,8 @@ function infoLine(c: PlasmaCut): string {
 
 let sel: string | null = null;
 let isNew = false;
+/** wer das Gerüst gezeichnet hat (Schalter „Rust“ umgestellt → neu aufbauen) */
+let skel: "" | "ts" | "rust" = "";
 
 export function initPlasmaLibPage() {
   window.addEventListener(PLASMA_CHANGED, () => renderPlasmaLibPage(false));
@@ -97,6 +101,7 @@ export function initPlasmaLibPage() {
 export function rebuildPlasmaLibPage() {
   const page = document.getElementById("plasma-lib-page");
   if (page) page.innerHTML = "";
+  skel = "";
   renderPlasmaLibPage();
 }
 
@@ -105,8 +110,100 @@ export function renderPlasmaLibPage(withEditor = true) {
   if (!page) return;
   const cuts = getCuts();
   if (!isNew && (!sel || !getCut(sel))) sel = activeCut?.id || cuts[0]?.id || null;
+  if (options.rust2d) {
+    // Stand jetzt festhalten wie beim bisherigen Reiter, gezeichnet wird nach dem Laden (src-ui/plasmalib.rs)
+    const st = JSON.stringify(rustState()), ed = withEditor ? JSON.stringify(rustEditor()) : null;
+    void loadRustUi().then(ui => {
+      // Schalter inzwischen aus oder Rust fehlt: der bisherige Reiter zeichnet (mit dem Stand von jetzt)
+      if (!ui?.mount_plasma_lib || !options.rust2d) { renderTs(page, withEditor); return; }
+      if (skel !== "rust" || !page.querySelector(".tlp")) { ui.mount_plasma_lib(page, JSON.stringify(rustTexts()), rustHost()); skel = "rust"; }
+      ui.plasma_lib_state(st);
+      if (ed) ui.plasma_lib_editor(ed);
+    });
+    return;
+  }
+  renderTs(page, withEditor);
+}
 
+const rustTexts = () => Object.fromEntries([...keysWithPrefix("plib."), ...keysWithPrefix("plasma."), "llib.pre.button", "ppre.tip", "laser.name", "laser.color",
+  "llib.matName", "laser.speed", "tl.notes", "dlg.cancel", "tool.save", "tool.create"].map(k => [k, t(k)]));
+function rustState() {
+  const cuts = getCuts();
+  return {
+    items: cuts.map(c => ({ id: c.id, color: c.color, name: c.name, info: infoLine(c), sel: !isNew && c.id === sel, def: activeCut?.id === c.id })),
+    isNew, safeZ: String(plasmaSettings.safeZ), overcut: String(plasmaSettings.overcut), useZ: plasmaSettings.useZ,
+    dupOff: isNew || !sel, upOff: isNew || cuts[0]?.id === sel, downOff: isNew || cuts[cuts.length - 1]?.id === sel,
+  };
+}
+function rustEditor() {
+  const cut = isNew ? null : getCut(sel), src = editorSrc(cut);
+  return {
+    id: cut ? cut.id : null, head: cut ? { color: cut.color, name: cut.name } : null,
+    name: src.name, color: src.color, material: src.material, notes: src.notes || "",
+    vals: { thick: String(src.thickness), amps: String(src.amps), speed: String(src.speed), kerf: String(src.kerf), lead: String(src.leadIn),
+      leadout: String(src.leadOut), ph: String(src.pierceHeight), pd: String(src.pierceDelay), ch: String(src.cutHeight) },
+    colors: LAYER_COLORS, mats: MAT_SUGGEST.map(m => t("plib.mat." + m)), canDel: !!cut && getCuts().length > 1,
+  };
+}
+function rustHost() {
+  const pf = (v: string) => parseFloat(v);
+  return {
+    select: (id: string) => { sel = id; isNew = false; renderPlasmaLibPage(); },
+    def: (id: string) => setActiveCut(id),
+    add: () => { isNew = true; renderPlasmaLibPage(); },
+    presets: () => openPlasmaPresetDialog(id => { sel = id; isNew = false; renderPlasmaLibPage(); }),
+    dup: () => { if (!sel) return; const c = duplicateCut(sel); if (c) { sel = c.id; renderPlasmaLibPage(); } },
+    up: () => { if (sel) moveCut(sel, -1); },
+    down: () => { if (sel) moveCut(sel, 1); },
+    useZ: (b: boolean) => setPlasmaSettings({ useZ: b }),
+    setting: (key: "safeZ" | "overcut", v: string) => { setPlasmaSettings({ [key]: pf(v) }); return String(plasmaSettings[key]); },
+    preview: (json: string) => {
+      const { color, vals: v } = JSON.parse(json);
+      const c = { color, pierceHeight: nz(pf(v.ph)), cutHeight: nz(pf(v.ch)), pierceDelay: nz(pf(v.pd)), leadIn: nz(pf(v.lead)), kerf: nz(pf(v.kerf)), thickness: nz(pf(v.thick)) };
+      return JSON.stringify({ svg: plasmaPreviewSvg(c), label: previewLabel(nz(pf(v.speed)), c) });
+    },
+    ok: (json: string) => {
+      const d = JSON.parse(json), v = d.vals;
+      saveCut(d.id, {
+        name: d.name, color: d.color, speed: pf(v.speed), kerf: pf(v.kerf), leadIn: pf(v.lead), leadOut: pf(v.leadout),
+        pierceHeight: pf(v.ph), pierceDelay: pf(v.pd), cutHeight: pf(v.ch), material: d.material, thickness: pf(v.thick) || 0, amps: pf(v.amps) || 0, notes: d.notes,
+      });
+    },
+    cancel: () => { isNew = false; renderPlasmaLibPage(); },
+    del: (id: string) => { const c = getCut(id); if (c) delCut(c); },
+  };
+}
+
+const nz = (v: number) => (Number.isFinite(v) && v >= 0 ? v : 0);
+const previewLabel = (speed: number, c: { kerf: number; pierceDelay: number }) => t("plasma.info", { f: f2(speed), k: f2(c.kerf), d: f2(c.pierceDelay) });
+/** Werte für den Editor: der Schnitt, oder Startwerte für einen neuen (Farbe: die erste noch freie) */
+function editorSrc(cut: PlasmaCut | null): PlasmaCut {
+  const used = new Set(getCuts().map(c => c.color));
+  return cut ? { ...cut } : {
+    id: "", name: "", color: LAYER_COLORS.find(c => !used.has(c)) || LAYER_COLORS[0],
+    speed: 1500, kerf: 1.5, pierceHeight: 3.8, pierceDelay: 0.5, cutHeight: 1.5, leadIn: 3, leadOut: 0,
+    material: "", thickness: 0, amps: 0, notes: ""
+  };
+}
+/** Speichern: bestehenden Schnitt ändern oder neuen anlegen */
+function saveCut(id: string | null, data: Partial<PlasmaCut>) {
+  if (id) { updateCut(id, data); sel = id; }
+  else { const n = addCut(data); sel = n.id; isNew = false; }
+  renderPlasmaLibPage();
+}
+function delCut(cut: PlasmaCut) {
+  if (!window.confirm(t("laser.confirmDelete", { name: cut.name }))) return;
+  sel = null;
+  removeCut(cut.id);
+  renderPlasmaLibPage();
+}
+
+function renderTs(page: HTMLElement, withEditor: boolean) {
+  const cuts = getCuts();
+  // vorher hatte Rust das Gerüst gezeichnet: neu aufbauen
+  if (skel === "rust") { page.innerHTML = ""; skel = ""; }
   if (!page.querySelector(".tlp")) {
+    skel = "ts";
     page.innerHTML = `
       <div class="tlp">
         <div class="tlp-left">
@@ -201,12 +298,7 @@ function bindPage(page: HTMLElement) {
 // ---------------------------------------------------------------------
 
 function mountEditor(root: HTMLElement, cut: PlasmaCut | null) {
-  const used = new Set(getCuts().map(c => c.color));
-  const src: PlasmaCut = cut ? { ...cut } : {
-    id: "", name: "", color: LAYER_COLORS.find(c => !used.has(c)) || LAYER_COLORS[0],
-    speed: 1500, kerf: 1.5, pierceHeight: 3.8, pierceDelay: 0.5, cutHeight: 1.5, leadIn: 3, leadOut: 0,
-    material: "", thickness: 0, amps: 0, notes: ""
-  };
+  const src = editorSrc(cut);
   const num = (key: string, id: string, value: number, step: string, unit: string, tipKey = "") => `
     <label class="te-row" ${tipKey ? `data-tip="${esc(t(tipKey))}"` : ""}><span>${esc(t(key))}</span>
       <span class="dlg-num"><input id="pp-${id}" type="number" value="${value}" min="0" step="${step}"><em>${unit}</em></span></label>`;
@@ -255,7 +347,6 @@ function mountEditor(root: HTMLElement, cut: PlasmaCut | null) {
   const q = <T extends HTMLElement = HTMLInputElement>(id: string) => root.querySelector("#pp-" + id) as T;
   let color = src.color;
   const val = (id: string) => parseFloat(q(id).value);
-  const nz = (v: number) => (Number.isFinite(v) && v >= 0 ? v : 0);
 
   const refresh = () => {
     const c = {
@@ -263,7 +354,7 @@ function mountEditor(root: HTMLElement, cut: PlasmaCut | null) {
       leadIn: nz(val("lead")), kerf: nz(val("kerf")), thickness: nz(val("thick"))
     };
     q<HTMLElement>("preview").innerHTML = plasmaPreviewSvg(c);
-    q<HTMLElement>("prevlabel").textContent = t("plasma.info", { f: f2(nz(val("speed"))), k: f2(c.kerf), d: f2(c.pierceDelay) });
+    q<HTMLElement>("prevlabel").textContent = previewLabel(nz(val("speed")), c);
   };
   root.querySelectorAll<HTMLButtonElement>(".ll-color").forEach(b => b.addEventListener("click", () => {
     color = b.dataset.color!;
@@ -283,20 +374,13 @@ function mountEditor(root: HTMLElement, cut: PlasmaCut | null) {
       material: q("material").value.trim(), thickness: val("thick") || 0, amps: val("amps") || 0,
       notes: q<HTMLTextAreaElement>("notes").value
     };
-    if (cut) { updateCut(cut.id, data); sel = cut.id; }
-    else { const n = addCut(data); sel = n.id; isNew = false; }
-    renderPlasmaLibPage();
+    saveCut(cut ? cut.id : null, data);
   };
   q<HTMLButtonElement>("ok").onclick = ok;
   const cancel = root.querySelector("#pp-cancel") as HTMLButtonElement | null;
   if (cancel) cancel.onclick = () => { isNew = false; renderPlasmaLibPage(); };
   const del = root.querySelector("#pp-del") as HTMLButtonElement | null;
-  if (del && cut) del.onclick = () => {
-    if (!window.confirm(t("laser.confirmDelete", { name: cut.name }))) return;
-    sel = null;
-    removeCut(cut.id);
-    renderPlasmaLibPage();
-  };
+  if (del && cut) del.onclick = () => delCut(cut);
   // Enter speichert – am Editor selbst, nicht am bleibenden Behälter: dort sammelten sich die Horcher früherer Auswahlen,
   // und Enter schrieb die Feldwerte auch in die vorher gewählten Einträge
   (root.firstElementChild as HTMLElement).addEventListener("keydown", (e) => {
