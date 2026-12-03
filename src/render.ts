@@ -141,7 +141,8 @@ export function drawEverything(
     ctx.strokeRect(bx0, by0, bx1 - bx0, by1 - by0);
   }
 
-  // 5. Lineal-Beschriftung (unten und links am Bett)
+  // 5. Lineal-Beschriftung (unten und links am Bett) – beim Schalter „Rust“ zeichnet Rust sie
+  if (!rustBase) {
   ctx.fillStyle = tc.label;
   ctx.font = "10px monospace";
   ctx.textAlign = "center";
@@ -155,6 +156,7 @@ export function drawEverything(
     ctx.fillText(String(+(mm / unitMm).toFixed(inch ? 2 : 1)), bx0 - 4, y + 3);
   }
   ctx.textAlign = "left";
+  }
   }
 
   const laser = isLaser();

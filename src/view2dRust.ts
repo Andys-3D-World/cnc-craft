@@ -2,8 +2,8 @@
  * 2D-ANSICHT AUS RUST (Probestück Weg A, Schalter „GPU“ in der Werkzeugleiste; src-ui/lib.rs)
  *
  * Rust zeichnet über die Grafikkarte auf eine eigene Fläche HINTER der bisherigen: Hintergrund, Bett, Raster, Bett-Rand,
- * die normalen Formen, die Fräserbreite (auch Plasma-Schnittspalt, Taschen) und die Füllung der Laser-Ebenen. Die
- * bisherige Fläche bleibt darüber durchsichtig und zeichnet alles andere wie gewohnt (Lineal-Zahlen, Haltestege,
+ * Lineal-Zahlen, die normalen Formen, die Fräserbreite (auch Plasma-Schnittspalt, Taschen) und die Füllung der
+ * Laser-Ebenen. Die bisherige Fläche bleibt darüber durchsichtig und zeichnet alles andere wie gewohnt (Haltestege,
  * Sperrzonen, Skizzen, Plasma-Anfahrten, Material-Platte, Fadenkreuz, Auswahlrahmen …).
  * Wo Rust noch nicht alles kann (Bilder, Materialansicht, Kamerabild), zeichnet das Fenster wie bisher.
  * Hier wird nichts gerechnet: nur nachschlagen, womit eine Form gezeichnet wird (Werkzeug, Ebene), abgleichen, was sich
@@ -18,6 +18,7 @@ import { cutForShape } from "./plasmaCuts";
 import { materialView } from "./materialView";
 import { cameraUnderlay } from "./camera/cameraOverlay";
 import { loadRustUi } from "./rustUi";
+import { isInch } from "./units";
 
 interface RustView {
   add(changed: string): number;
@@ -25,7 +26,7 @@ interface RustView {
   sync(changed: string, order: string): number;
   set_selected(json: string): void;
   set_theme(json: string, light: boolean): void;
-  draw(width: number, height: number, offX: number, offY: number, scale: number, bedW: number, bedH: number, finish: boolean): void;
+  draw(width: number, height: number, offX: number, offY: number, scale: number, bedW: number, bedH: number, inch: boolean, finish: boolean): void;
   last_stats(): Int32Array | number[];
 }
 
@@ -170,7 +171,7 @@ export function rust2dDraw(host: HTMLCanvasElement, shapes: any[], selected: str
     const theme = JSON.stringify(canvasColors()) + isLight();
     if (theme !== lastTheme) { view.set_theme(JSON.stringify(canvasColors()), isLight()); lastTheme = theme; }
     const t1 = performance.now();
-    view.draw(host.width, host.height, offX, offY, scale, bedW, bedH, false);
+    view.draw(host.width, host.height, offX, offY, scale, bedW, bedH, isInch(), false);
     const k = view.last_stats();
     stats = { checkMs: t1 - t0, drawMs: performance.now() - t1, segments: k[0], calls: k[1] };
     return true;
