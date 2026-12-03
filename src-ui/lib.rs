@@ -22,6 +22,7 @@ mod fam;
 mod fbx;
 mod fold;
 mod gear;
+mod gref;
 mod hinge;
 mod joint;
 mod lt;

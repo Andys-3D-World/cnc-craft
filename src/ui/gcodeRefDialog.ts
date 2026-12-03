@@ -2,8 +2,10 @@
  * G-CODE NACHSCHLAGEN: Fenster mit allen Befehlen, Suche und Angabe, ob GRBL sie kennt.
  * Daten: gcodeRef.ts, Texte: „gref.…“ in den Sprachdateien.
  */
-import { t } from "../i18n/i18n";
+import { t, keysWithPrefix } from "../i18n/i18n";
 import { GCODE_REF, type RefEntry } from "../gcodeRef";
+import { options } from "../editor/editorState";
+import { loadRustUi } from "../rustUi";
 
 const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
 const GROUPS: RefEntry["group"][] = ["move", "plane", "pos", "cycle", "tool", "m", "word"];
@@ -14,6 +16,20 @@ export function refTip(r: RefEntry): string {
 }
 
 export function openGcodeRef(start = "") {
+  // Schalter „Rust“: das Fenster in Rust (src-ui/gref.rs); ohne Rust das bisherige Fenster
+  if (options.rust2d) {
+    void loadRustUi().then(ui => {
+      if (!ui?.open_gcode_ref) { openGcodeRefTs(start); return; }
+      document.getElementById("gref-overlay")?.remove();
+      const texts = Object.fromEntries([...keysWithPrefix("gref."), "dlg.close"].map(k => [k, t(k)]));
+      ui.open_gcode_ref(JSON.stringify(texts), JSON.stringify(GCODE_REF), start);
+    });
+    return;
+  }
+  openGcodeRefTs(start);
+}
+
+function openGcodeRefTs(start: string) {
   document.getElementById("gref-overlay")?.remove();
   const ov = document.createElement("div");
   ov.id = "gref-overlay";
