@@ -4,13 +4,14 @@
  */
 import { icon } from "../ui/icons";
 import type { MultiPolygon } from "polygon-clipping";
-import { loadSettings, saveSettings, matchDefaults } from "./genRun";
-import { app, bedSizeMm } from "./editorState";
+import { loadSettings, saveSettings, matchDefaults, editContext } from "./genRun";
+import { app, bedSizeMm, options } from "./editorState";
 import { MM_TO_PIXEL, createPolyline, newId } from "../shapeTransform";
 import { toShapes } from "./shapeOps";
 import { createFontPicker } from "./fontPicker";
 import { getLayers } from "../laserLayers";
-import { t } from "../i18n/i18n";
+import { t, keysWithPrefix } from "../i18n/i18n";
+import { loadRustUi } from "../rustUi";
 import { bounds, union, type ScoreLine, type XY } from "../nameConnect";
 import { traceName } from "./ornamentGen";
 import type { OrnamentText } from "../ornament";
@@ -71,7 +72,50 @@ function placeParts(r: FamilyResult, source: string) {
   st.selectedShapeIds = made.map(s => s.id);
 }
 
+/** Texte für das Fenster in Rust (src-ui/fam.rs), schon übersetzt */
+function rustTexts(): Record<string, string> {
+  const keys = [...keysWithPrefix("fam."), ...keysWithPrefix("orn.shape."), ...keysWithPrefix("orn.inner."), ...keysWithPrefix("fbx.shape."),
+    "orn.holeD", "orn.inner", "orn.place", "fbx.note.fit", "text.font", "text.bold", "dlg.cancel"];
+  const out: Record<string, string> = Object.fromEntries(keys.map(k => [k, t(k)]));
+  out._icon = icon("family", 20);
+  return out;
+}
+
+/** Werte merken, Teile aufs Bett, melden – für beide Fenster */
+function insertFamily(b: Opts, r: FamilyResult, log: (s: string) => void, done: () => void) {
+  saveSettings(KEY, b);
+  placeParts(r, (b.family.trim() || t("fam.title")).slice(0, 40));
+  log(t("fam.done", { n: r.parts.length }));
+  done();
+}
+
 export function openFamilyDialog(log: (s: string) => void, done: () => void) {
+  // Test-Schalter „Rust“: das Fenster selbst in Rust (src-ui/fam.rs); ohne Rust das bisherige Fenster
+  if (options.rust2d) {
+    const inEdit = editContext(); // beim Bearbeiten: Werte des alten Laufs (das Fenster öffnet erst gleich)
+    void loadRustUi().then(ui => inEdit(() => {
+      if (!ui?.open_family_dialog) { openFamilyDialogTs(log, done); return; }
+      const bed = bedSizeMm();
+      // die Schrift liest weiter das Fenster: Namen nachzeichnen und die Schriftauswahl
+      const host = {
+        trace: (text: string, font: string, bold: boolean, cb: (json: string) => void) => {
+          void traceName({ text, line2: "", font, bold, layers: 1 } as any).then(r => cb(JSON.stringify(r)), () => cb(JSON.stringify({ area: [], lines: [] })));
+        },
+        fontPicker: (el: HTMLElement, font: string, cb: (f: string) => void) => { createFontPicker(el, font, cb); },
+      };
+      try {
+        ui.open_family_dialog(JSON.stringify(rustTexts()), JSON.stringify(load()), JSON.stringify({ bedW: bed.w, bedH: bed.h }), host, (json: string) => {
+          const { o, r } = JSON.parse(json) as { o: Opts; r: FamilyResult };
+          insertFamily(o, r, log, done);
+        });
+      } catch (e) { console.warn("family window in Rust failed:", e); openFamilyDialogTs(log, done); }
+    }));
+    return;
+  }
+  openFamilyDialogTs(log, done);
+}
+
+function openFamilyDialogTs(log: (s: string) => void, done: () => void) {
   const o = load();
   document.getElementById("fam-overlay")?.remove();
   const ov = document.createElement("div");
@@ -169,11 +213,7 @@ export function openFamilyDialog(log: (s: string) => void, done: () => void) {
     await update();
     const r = last;
     if (!r || r.error) return;
-    const b = lastOpts;
-    saveSettings(KEY, b);
     close();
-    placeParts(r, (b.family.trim() || t("fam.title")).slice(0, 40));
-    log(t("fam.done", { n: r.parts.length }));
-    done();
+    insertFamily(lastOpts, r, log, done);
   };
 }

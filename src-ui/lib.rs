@@ -16,6 +16,7 @@ mod bh;
 mod boxw;
 mod dlg;
 mod dv;
+mod fam;
 mod fold;
 mod gear;
 mod hinge;
@@ -95,6 +96,9 @@ mod importsvg;
 #[path = "../src-tauri/src/importplt.rs"]
 #[allow(dead_code, unused_imports)]
 mod importplt;
+#[path = "../src-tauri/src/familydeco.rs"]
+#[allow(dead_code, unused_imports)]
+mod familydeco;
 #[path = "../src-tauri/src/smallparts.rs"]
 #[allow(dead_code, unused_imports)]
 mod smallparts;
