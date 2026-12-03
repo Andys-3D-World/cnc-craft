@@ -532,6 +532,10 @@ export async function initMachine(logFn: (s: string) => void) {
       case "setting":
         warnInchReports(machine.settings.get(p.key), p.key, p.value, "");
         machine.settings.set(p.key, p.value);
+        {
+          const echo = takeSettingEcho(String(p.key), String(p.value ?? ""));
+          if (echo) log(`[${t("m.board")}] ${echo}`);
+        }
         fire("setting", p);
         break;
       default:
@@ -785,6 +789,22 @@ export async function exportRd(lines: string[], path: string): Promise<{ bytes: 
 /** Die nächste $G-Antwort nicht in die Konsole schreiben (eigene Abfrage im Hintergrund) */
 let muteParser = 0;
 export function muteNextParserReply(on: boolean) { muteParser = on ? 1 : 0; }
+
+/**
+ * Einzelne Einstellung in der Konsole abgefragt ($73, $WiFi/Mode): die Antwort dort zeigen. Sonst landen
+ * Einstellungszeilen nur in der $$-Liste (bei $$ wären es über hundert Zeilen). Gilt 10 s, einmal.
+ */
+const askedSettings = new Map<string, number>();
+export function echoSettingReply(key: string) { askedSettings.set(key.toLowerCase(), Date.now()); }
+/** Passwörter, die grblHAL als Nummer führt (WLAN, WebUI) – nie offen in die Konsole */
+const SECRET_SETTINGS = new Set(["$75", "$77", "$330", "$331"]);
+function takeSettingEcho(key: string, value: string): string | null {
+  const k = key.toLowerCase(), at = askedSettings.get(k);
+  if (at == null) return null;
+  askedSettings.delete(k);
+  if (Date.now() - at > 10000) return null;
+  return SECRET_SETTINGS.has(k) ? `${key}=••••••••` : maskSecrets(`${key}=${value}`);
+}
 
 /** $H (alle Achsen) geschickt: nach dem nächsten „Idle“ gilt die Maschine als referenziert */
 function noteHomeCommand(line: string) {

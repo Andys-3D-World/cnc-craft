@@ -28,7 +28,7 @@ import { t } from "./i18n/i18n";
 import {
   machine, MACHINE_EVENT, RT, listPorts, connect, connectMarlin, connectRuida, connectK40, k40Count, disconnect, send, sendAndWait, realtime,
   alarmText, canCommand, PortInfo, fmtBuildDate, netScan, NetDevice,
-  machineSlots, selectMachine, newMachineSlot, stopAllMachines, connectedCount
+  machineSlots, selectMachine, newMachineSlot, stopAllMachines, connectedCount, echoSettingReply
 } from "./machine";
 import { isRuidaMachine, isMarlinMachine, isK40Machine, currentMachine } from "./ui/machineWizard";
 import { openWifiSetup, wifiFirmware } from "./ui/wifiSetup";
@@ -656,6 +656,9 @@ export function initConnection(appendToConsole: (text: string) => void) {
     if (!machine.connected) { appendToConsole(`> ${cmd}`); appendToConsole(t("m.demoCmd")); return; }
     // Echtzeit-Kürzel in der Konsole
     if (cmd === "?" || cmd === "!" || cmd === "~") { appendToConsole(`> ${cmd}`); await realtime(cmd.charCodeAt(0)); return; }
+    // eine einzelne Einstellung abgefragt ($73, nicht $$): die Antwort in der Konsole zeigen
+    const asked = /^\$([^=\s$]+)$/.exec(cmd);
+    if (asked) echoSettingReply("$" + asked[1]);
     try { await send(cmd); noteManualLine(cmd); } catch (e) { appendToConsole(`${t("log.error")} ${t("m.why." + String(e)) !== "m.why." + String(e) ? t("m.why." + String(e)) : String(e)}`); }
   };
   $("send-cmd-btn")?.addEventListener("click", sendCommand);
