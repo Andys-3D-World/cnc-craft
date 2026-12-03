@@ -12,6 +12,7 @@
 #[path = "../src-tauri/src/generators.rs"]
 #[allow(dead_code, unused_imports)]
 mod generators;
+mod boxw;
 mod dlg;
 mod dv;
 mod fold;

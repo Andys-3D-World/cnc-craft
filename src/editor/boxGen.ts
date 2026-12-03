@@ -2,10 +2,11 @@
  * BOX-GENERATOR – Fenster: Maße eingeben, Vorschau, Platten aufs Bett legen. Die Geometrie entsteht in box.ts.
  */
 import { icon } from "../ui/icons";
-import { loadSettings, saveSettings } from "./genRun";
-import { app, bedSizeMm } from "./editorState";
+import { loadSettings, saveSettings, editContext } from "./genRun";
+import { app, bedSizeMm, options } from "./editorState";
 import { createPolyline, MM_TO_PIXEL } from "../shapeTransform";
-import { t } from "../i18n/i18n";
+import { t, keysWithPrefix } from "../i18n/i18n";
+import { loadRustUi } from "../rustUi";
 import { outerSize, diceMinHeight, diceAngle, BOX_TYPES, BOX_GROUPS, LIDDED, isFlex, type BoxOptions, type BoxType, type Panel } from "../box";
 import { dialogCalc, rustOnly } from "../dialogCalc";
 import { Box3DView } from "./box3d";
@@ -83,7 +84,52 @@ export function panelsToBed(ps: Panel[], source: string) {
   st.selectedShapeIds = made.map(s => s.id);
 }
 
+/** Texte für das Fenster in Rust (src-ui/boxw.rs), schon übersetzt – alle box.*-Texte */
+function rustTexts(): Record<string, string> {
+  const keys = [...keysWithPrefix("box."), "fbx.err.toolThick", "dlg.cancel"];
+  const out: Record<string, string> = Object.fromEntries(keys.map(k => [k, t(k)]));
+  out._icon = icon("boxgen", 20);
+  return out;
+}
+
+/** Platten einfügen, Werte merken, melden – für beide Fenster */
+function insertBox(ps: Panel[], b: BoxOptions, log: (s: string) => void, done: () => void) {
+  saveSettings(KEY, b);
+  panelsToBed(ps, t("box.title"));
+  log(t("box.done", { n: ps.length }));
+  done();
+}
+
 export function openBoxDialog(log: (s: string) => void, done: () => void) {
+  // Test-Schalter „Rust“: das Fenster selbst in Rust (src-ui/boxw.rs); ohne Rust das bisherige Fenster
+  if (options.rust2d) {
+    const inEdit = editContext(); // beim Bearbeiten: Werte des alten Laufs (das Fenster öffnet erst gleich)
+    void loadRustUi().then(ui => inEdit(() => {
+      if (!ui?.open_box_dialog) { openBoxDialogTs(log, done); return; }
+      let view = "2d";
+      try { if (localStorage.getItem(VIEW_KEY) === "3d") view = "3d"; } catch { /* egal */ }
+      // die 3D-Ansicht zeichnet weiter box3d.ts – das Rust-Fenster gibt nur die Leinwand und die Platten
+      const host = {
+        mk3d: (canvas: HTMLCanvasElement) => {
+          const v = new Box3DView(canvas);
+          return (json: string, th: number, explode: number) => v.setPanels(JSON.parse(json), th, explode);
+        },
+        saveView: (mode: string) => { try { localStorage.setItem(VIEW_KEY, mode); } catch { /* egal */ } },
+      };
+      try {
+        ui.open_box_dialog(JSON.stringify(rustTexts()), JSON.stringify(loadBox()), view, host, (json: string) => {
+          const { o, r } = JSON.parse(json) as { o: BoxOptions; r: Panel[] };
+          if (!r.length) return;
+          insertBox(r, o, log, done);
+        });
+      } catch (e) { console.warn("box window in Rust failed:", e); openBoxDialogTs(log, done); }
+    }));
+    return;
+  }
+  openBoxDialogTs(log, done);
+}
+
+function openBoxDialogTs(log: (s: string) => void, done: () => void) {
   const o = loadBox();
   document.getElementById("box-dialog-overlay")?.remove();
   const ov = document.createElement("div");
@@ -219,11 +265,7 @@ export function openBoxDialog(log: (s: string) => void, done: () => void) {
     inserting = true;
     const got = await calc.settle().finally(() => { inserting = false; });
     if (!got || !ov.isConnected || !validPanels(got.o, got.r)) return;
-    const b = got.o, ps = got.r;
-    saveSettings(KEY, b);
     close();
-    panelsToBed(ps, t("box.title"));
-    log(t("box.done", { n: ps.length }));
-    done();
+    insertBox(got.r, got.o, log, done);
   };
 }
