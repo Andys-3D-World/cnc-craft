@@ -7,6 +7,8 @@
  * Gerechnet wird im App-Kern (cam3d.rs), der G-Code entsteht in cam3d.ts.
  * Mit Drehachse (Reiter Fräsen → Drehachse an): „Rundum“ (4. Achse gleichzeitig) oder „von mehreren Seiten“ –
  * Bahnen dafür in rotary3d.ts, Vorschau rundum auf dem Zylinder.
+ * Mit dem Schalter „Rust“ zeichnet Rust das Fenster (src-ui/cam3dw.rs), sonst entsteht es hier als HTML – beide gleich;
+ * Rechnen, Ansicht, Warnungen, Laden und Speichern bleiben hier. Geladen wird nur, gestartet wird nichts.
  */
 import { isLathe } from "../machineMode";
 import { save } from "@tauri-apps/plugin-dialog";
@@ -15,7 +17,7 @@ import { t } from "../i18n/i18n";
 import { Viewer3D, Mesh } from "../view3d/viewer3d";
 import { carve, type CarveResult } from "../view3d/carveSim";
 import { carveScene } from "../view3d/scenes";
-import { MATERIALS, materialView, materialOptionsHtml } from "../materialView";
+import { MATERIALS, MATERIAL_GROUPS, materialView } from "../materialView";
 import { getTools, MillingTool } from "../toolLibrary";
 import { loadGcodeFromText } from "../machineStream";
 import { openFacingDialog } from "./facingDialog";
@@ -28,6 +30,8 @@ import { HeightField, detailLoss } from "../relief/heightField.ts";
 import { RField, meshForRotary } from "../rotary3d";
 import { pathsFromRaw, rotaryRun, turnedFromRaw } from "../rotary3dRust";
 import { withPost, postedText, postFileName, postExtensions } from "../post/postExport";
+import { options } from "../editor/editorState";
+import { loadRustUi } from "../rustUi";
 
 const KEY = "cnc_craft_cam3d";
 
@@ -54,7 +58,7 @@ const COARSE_SHARE = 0.03;
  * @param pos   Dreiecke (9 Werte je Dreieck), schon in der gewählten Blickrichtung: z = Höhe
  * @param relief  Relief aus Bild/Vektoren (ui/reliefDialog.ts): bleibt im Rechteck, nicht rundherum freifräsen
  */
-export function openCam3D(name: string, pos: Float32Array, log: (s: string) => void, relief?: ReliefPreset) {
+export async function openCam3D(name: string, pos: Float32Array, log: (s: string) => void, relief?: ReliefPreset) {
   if (isLathe()) { log(t("deco.onlyMill")); return; }
   document.getElementById("c3d-overlay")?.remove();
   const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
@@ -98,80 +102,9 @@ export function openCam3D(name: string, pos: Float32Array, log: (s: string) => v
   };
   defaults();
 
-  const toolOpts = (sel: string) => tools.map(x =>
-    `<option value="${esc(x.id)}"${x.id === sel ? " selected" : ""}>${esc(x.name)} · Ø${x.diameter} · ${esc(t("tl.type." + x.type))}</option>`).join("");
-  const num = (id: string, label: string, unit = "mm", step = "0.1") =>
-    `<div class="dlg-row"><span>${label}</span><span class="dlg-num"><input id="${id}" type="number" step="${step}" class="prop-input"><em>${unit}</em></span></div>`;
-  const ov = document.createElement("div");
-  ov.id = "c3d-overlay";
-  ov.className = "dlg-overlay";
-  ov.innerHTML = `
-    <div class="dlg-box" role="dialog" style="width:min(1100px, calc(100vw - 32px));">
-      <h3>🏔 ${t("c3d.title")} <span class="dlg-hint" style="font-weight:400;">${esc(name)}</span></h3>
-      <div class="c3d-grid">
-        <div class="c3d-form">
-          ${rotary.on ? `<div class="c3d-sec">⟳ ${t("rot.title")}</div>
-          <select id="c3d-rmode" class="prop-input" style="width:100%;">
-            <option value="flat">${t("r3d.mode.flat")}</option><option value="wrap">${t("r3d.mode.wrap")}</option><option value="index">${t("r3d.mode.index")}</option></select>
-          <div id="c3d-rbox">
-            <div class="dlg-row"><span>${t("r3d.axis")}</span><select id="c3d-raxis" class="prop-input" style="width:auto;">
-              <option value="0">X</option><option value="1">Y</option><option value="2">Z</option></select></div>
-            ${num("c3d-rlen", t("r3d.len"))}${num("c3d-rdia", t("rot.dia"))}${num("c3d-rcore", t("r3d.core"))}
-            <div id="c3d-rsides-row">${num("c3d-rsides", t("r3d.sides"), "", "1")}</div>
-            <div class="dlg-hint" id="c3d-rhint"></div>
-          </div>` : `<div class="dlg-hint">⟳ ${t("r3d.offHint")}</div>`}
-          <div id="c3d-flatbox">
-          <div class="c3d-sec">${t("c3d.model")}</div>
-          ${num("c3d-x0", t("c3d.posX"))}${num("c3d-y0", t("c3d.posY"))}
-          ${num("c3d-sx", t("c3d.sizeX"))}${num("c3d-sy", t("c3d.sizeY"))}
-          <label class="eng-ck"><input type="checkbox" id="c3d-keep"> ${t("c3d.keep")}</label>
-          ${num("c3d-h", t("c3d.height"))}${num("c3d-t", t("c3d.thick"))}
-          <label class="eng-ck" data-tip="${esc(t("c3d.marginTip"))}"><input type="checkbox" id="c3d-margin"> ${t("c3d.margin")}</label>
-          </div>
-
-          <label class="c3d-sec eng-ck"><input type="checkbox" id="c3d-rough"> ${t("c3d.rough")}</label>
-          <div id="c3d-rough-box">
-            <select id="c3d-rtool" class="prop-input" style="width:100%;">${toolOpts(o.roughTool)}</select>
-            ${num("c3d-rdown", t("c3d.stepDown"))}${num("c3d-rover", t("c3d.stepOver"))}${num("c3d-allow", t("c3d.allow"), "mm", "0.05")}
-          </div>
-
-          <label class="c3d-sec eng-ck"><input type="checkbox" id="c3d-finish"> ${t("c3d.finish")}</label>
-          <div id="c3d-finish-box">
-            <select id="c3d-ftool" class="prop-input" style="width:100%;">${toolOpts(o.finishTool)}</select>
-            ${num("c3d-fover", t("c3d.stepOver"), "mm", "0.05")}
-            <div class="dlg-row" id="c3d-dir-row"><span>${t("c3d.dir")}</span><select id="c3d-dir" class="prop-input" style="width:auto;">
-              <option value="x">${t("c3d.dirX")}</option><option value="y">${t("c3d.dirY")}</option><option value="xy">${t("c3d.dirXY")}</option></select></div>
-            <div class="dlg-row" id="c3d-rdir-row"><span>${t("c3d.dir")}</span><select id="c3d-rdir" class="prop-input" style="width:auto;">
-              <option value="x">${t("r3d.dirX")}</option><option value="around">${t("r3d.dirAround")}</option></select></div>
-            ${num("c3d-tol", t("c3d.tol"), "mm", "0.005")}
-            <div id="c3d-fdown-row">${num("c3d-fdown", t("c3d.stepDown"))}<div class="dlg-hint">${t("c3d.finishStepHint")}</div></div>
-          </div>
-          <div class="dlg-hint">${t("c3d.toolHint")}</div>
-        </div>
-        <div class="c3d-view">
-          <canvas id="c3d-cv"></canvas>
-          <div class="c3d-bar">
-            <select id="c3d-mat" class="prop-input" style="width:auto;">${materialOptionsHtml(t)}</select>
-            <span class="dlg-hint" id="c3d-info"></span>
-          </div>
-          <div id="c3d-warn" class="mat-beta" style="display:none;"></div>
-        </div>
-      </div>
-      <div class="dlg-buttons">
-        <button id="c3d-run" class="btn-primary">▶ ${t("c3d.compute")}</button>
-        <button id="c3d-stop" class="btn-secondary" style="display:none;">■ ${t("c3d.cancel")}</button>
-        <button id="c3d-load" class="btn-secondary" disabled>${t("c3d.load")}</button>
-        <button id="c3d-save" class="btn-secondary" disabled>💾 ${t("c3d.save")}</button>
-        <button id="c3d-face" class="btn-secondary" data-tip="${esc(t("face.btnTip"))}">🪵 ${t("face.btn")}</button>
-        <button id="c3d-close" class="btn-secondary" style="margin-left:auto;">${t("dlg.close")}</button>
-      </div>
-    </div>`;
-  document.body.appendChild(ov);
-  const $ = <E extends HTMLElement = HTMLInputElement>(id: string) => ov.querySelector("#" + id) as E;
-  const info = $<HTMLElement>("c3d-info"), warn = $<HTMLElement>("c3d-warn");
-  const viewer = new Viewer3D($<HTMLCanvasElement>("c3d-cv"));
+  // eslint-disable-next-line prefer-const
+  let out: COut, viewer: Viewer3D;
   let mat = materialView()?.id || "birch";
-  $<HTMLSelectElement>("c3d-mat").value = mat;
 
   // Felder <-> Werte
   const fields: [string, keyof Opts][] = [["c3d-x0", "x0"], ["c3d-y0", "y0"], ["c3d-sx", "sizeX"], ["c3d-sy", "sizeY"], ["c3d-h", "height"],
@@ -179,27 +112,30 @@ export function openCam3D(name: string, pos: Float32Array, log: (s: string) => v
     ["c3d-tol", "tol"], ["c3d-fdown", "finishDown"], ["c3d-rlen", "rlen"], ["c3d-rcore", "rcore"], ["c3d-rsides", "rsides"]];
   const rot = () => rotary.on ? o.rmode : "flat";
   const fill = () => {
-    for (const [id, k] of fields) { const e = $(id); if (e) e.value = String(o[k]); }
+    const vals: Record<string, string> = {}, sels: Record<string, string> = {}, show: Record<string, boolean> = {};
+    for (const [id, k] of fields) vals[id] = String(o[k]);
+    let rhint: string | null = null;
     if (rotary.on) {
-      $<HTMLSelectElement>("c3d-rmode").value = o.rmode;
-      $<HTMLSelectElement>("c3d-raxis").value = String(o.raxis);
-      $<HTMLSelectElement>("c3d-rdir").value = o.rdir;
-      $("c3d-rdia").value = String(rotary.diameter);
-      $<HTMLElement>("c3d-rbox").style.display = o.rmode === "flat" ? "none" : "";
-      $<HTMLElement>("c3d-rsides-row").style.display = o.rmode === "index" ? "" : "none";
-      $<HTMLElement>("c3d-rhint").textContent = o.rmode === "flat" ? ""
+      sels["c3d-rmode"] = o.rmode;
+      sels["c3d-raxis"] = String(o.raxis);
+      sels["c3d-rdir"] = o.rdir;
+      vals["c3d-rdia"] = String(rotary.diameter);
+      show["c3d-rbox"] = o.rmode !== "flat";
+      show["c3d-rsides-row"] = o.rmode === "index";
+      rhint = o.rmode === "flat" ? ""
         : t(o.rmode === "wrap" ? "r3d.hintWrap" : "r3d.hintIndex") + (rotary.along === "y" ? " " + t("r3d.hintAlongY") : "");
     }
-    $<HTMLElement>("c3d-flatbox").style.display = rot() === "flat" ? "" : "none";
-    $<HTMLElement>("c3d-dir-row").style.display = rot() === "flat" ? "" : "none";
-    $<HTMLElement>("c3d-rdir-row").style.display = rot() === "wrap" ? "" : "none";
-    $<HTMLElement>("c3d-face").style.display = rot() === "flat" ? "" : "none";
-    $("c3d-keep").checked = o.keep; $("c3d-margin").checked = o.margin;
-    $("c3d-rough").checked = o.rough; $("c3d-finish").checked = o.finish;
-    $<HTMLSelectElement>("c3d-dir").value = o.dir;
-    $<HTMLElement>("c3d-rough-box").style.display = o.rough ? "" : "none";
-    $<HTMLElement>("c3d-finish-box").style.display = o.finish ? "" : "none";
-    $<HTMLElement>("c3d-fdown-row").style.display = o.rough ? "none" : "";
+    show["c3d-flatbox"] = rot() === "flat";
+    show["c3d-dir-row"] = rot() === "flat";
+    show["c3d-rdir-row"] = rot() === "wrap";
+    show["c3d-face"] = rot() === "flat";
+    const checks = { "c3d-keep": o.keep, "c3d-margin": o.margin, "c3d-rough": o.rough, "c3d-finish": o.finish };
+    sels["c3d-dir"] = o.dir;
+    sels["c3d-mat"] = mat;
+    show["c3d-rough-box"] = o.rough;
+    show["c3d-finish-box"] = o.finish;
+    show["c3d-fdown-row"] = !o.rough;
+    out.fill({ vals, sels, checks, show, rhint });
   };
   const save_ = () => { try { localStorage.setItem(KEY, JSON.stringify(relief ? { ...o, ...keepSaved } : o)); } catch { /* egal */ } };
 
@@ -253,15 +189,9 @@ export function openCam3D(name: string, pos: Float32Array, log: (s: string) => v
   };
   const showWarn = (extra: string[] = []) => {
     const w = [...warnings(), ...extra];
-    warn.style.display = w.length ? "" : "none";
-    warn.textContent = w.join(" ");
+    out.warn(w.join(" "), w.length > 0);
   };
-  const buttons = () => {
-    $<HTMLButtonElement>("c3d-run").style.display = running ? "none" : "";
-    $<HTMLButtonElement>("c3d-stop").style.display = running ? "" : "none";
-    $<HTMLButtonElement>("c3d-load").disabled = running || !gcode;
-    $<HTMLButtonElement>("c3d-save").disabled = running || !gcode;
-  };
+  const buttons = () => out.buttons(running, !!gcode);
 
   /** Modell für die Drehachse (Längsachse = X, mittig auf der Achse) – neu, wenn Achse oder Länge sich ändert.
    *  Für die Anzeige beim Einstellen rechnet das Fenster (rotaryMesh); für die Bahnen legt in der App Rust das Modell auf
@@ -295,7 +225,7 @@ export function openCam3D(name: string, pos: Float32Array, log: (s: string) => v
   const showModel = (keepView: boolean) => {
     if (rot() !== "flat") {
       viewer.setMeshes([triMesh(rotaryMesh().tris, [0.78, 0.62, 0.42])], keepView);
-      info.textContent = t("c3d.hintView");
+      out.info(t("c3d.hintView"));
       return;
     }
     const kx = o.sizeX / span[0], ky = o.sizeY / span[1], kz = o.height / span[2];
@@ -311,7 +241,7 @@ export function openCam3D(name: string, pos: Float32Array, log: (s: string) => v
       for (const p of P) { m.pos.push(p[0], p[1], p[2]); m.nrm.push(n[0] / l, n[1] / l, n[2] / l); }
     }
     viewer.setMeshes([m], keepView);
-    info.textContent = t("c3d.hintView");
+    out.info(t("c3d.hintView"));
   };
 
   /** Fräsergebnis aus dem G-Code (Schruppen + Schlichten) */
@@ -330,23 +260,23 @@ export function openCam3D(name: string, pos: Float32Array, log: (s: string) => v
       }
       else viewer.setMeshes([triMesh(rotaryMesh().tris, [m.base[0] / 255, m.base[1] / 255, m.base[2] / 255])], keepView);
       const s = stats3d(paths!, job());
-      info.textContent = t("c3d.result", { n: paths!.length, r: s.rough.toFixed(1), f: s.finish.toFixed(1), min: Math.max(1, Math.round(s.minutes)) });
+      out.info(t("c3d.result", { n: paths!.length, r: s.rough.toFixed(1), f: s.finish.toFixed(1), min: Math.max(1, Math.round(s.minutes)) }));
       return;
     }
     const my = ++run;
     const j = job();
     const tl = [j.rough, j.finish].filter(Boolean).map(x => x!.tool) as MillingTool[];
-    info.textContent = t("v3d.carving", { p: 0 });
+    out.info(t("v3d.carving", { p: 0 }));
     const res = await carve(gcode.split("\n"), tl, f => {
       if (my !== run || closed) return false;
-      info.textContent = t("v3d.carving", { p: Math.round(f * 100) });
+      out.info(t("v3d.carving", { p: Math.round(f * 100) }));
       return true;
     });
     if (my !== run || closed || !res) return;
     const m = MATERIALS.find(x => x.id === mat) || MATERIALS[0];
     viewer.setMeshes(carveScene(res, m, Math.max(o.thick, 0.2)), keepView);
     const s = stats3d(paths!, j);
-    info.textContent = t("c3d.result", { n: paths!.length, r: s.rough.toFixed(1), f: s.finish.toFixed(1), min: Math.max(1, Math.round(s.minutes)) });
+    out.info(t("c3d.result", { n: paths!.length, r: s.rough.toFixed(1), f: s.finish.toFixed(1), min: Math.max(1, Math.round(s.minutes)) }));
   };
 
   const stale = () => {
@@ -357,12 +287,12 @@ export function openCam3D(name: string, pos: Float32Array, log: (s: string) => v
     showWarn();
   };
 
-  const prog = (my: number, key: string) => (f: number) => { if (my === run && !closed) info.textContent = t(key, { p: Math.round(f * 100) }); };
+  const prog = (my: number, key: string) => (f: number) => { if (my === run && !closed) out.info(t(key, { p: Math.round(f * 100) })); };
 
   /** RUNDUM: Höhenfelder je Werkzeug → Bahnen auf der Abwicklung → G-Code → Y in A umrechnen */
   const computeWrap = async (j: Job3D, my: number) => {
     const R = rotary.diameter / 2, C = 2 * Math.PI * R, core = Math.max(0, o.rcore / 2);
-    info.textContent = t("c3d.progLoad");
+    out.info(t("c3d.progLoad"));
     await loadModel3d((await rotaryMeshJob()).tris);
     const field = async (op: NonNullable<Job3D["rough"]>, lineGap: number | null, allowance: number, key: string): Promise<RField> => {
       const r = (op.tool.type === "taper" ? stepDia(op.tool) : cutDiameter(op.tool)) / 2;
@@ -394,12 +324,12 @@ export function openCam3D(name: string, pos: Float32Array, log: (s: string) => v
     // die Bahnen aus den Höhenfeldern rechnet nur Rust (rotary3d.rs)
     const rr = await rotaryRun(head, ...data);
     if (closed || my !== run) return null;
-    const out: Path3D[] = pathsFromRaw(rr);
-    const flat = gcode3d(out, j, { rotary: "wrap" });
+    const made: Path3D[] = pathsFromRaw(rr);
+    const flat = gcode3d(made, j, { rotary: "wrap" });
     // Bahnen sind intern (Achse entlang X) – applyRotary dreht bei Achse entlang Y selbst auf die Maschine
     const res = applyRotary(flat, rotary, "internal");
     if ("error" in res) { showWarn([res.error]); return null; }
-    return { paths: out, gcode: res.gcode, preview: last };
+    return { paths: made, gcode: res.gcode, preview: last };
   };
 
   /** MEHRERE SEITEN: je Seite das gedrehte Modell normal von oben fräsen, dazwischen A drehen */
@@ -418,7 +348,7 @@ export function openCam3D(name: string, pos: Float32Array, log: (s: string) => v
       for (let i = 0; i < P.length; i += 3) for (let q = 0; q < 3; q++) { lo[q] = Math.min(lo[q], P[i + q]); hi[q] = Math.max(hi[q], P[i + q]); }
       const top = hi[2];
       if (top <= core) continue; // auf dieser Seite reicht das Modell nicht über den Kern
-      info.textContent = t("r3d.progSide", { k: k + 1, n });
+      out.info(t("r3d.progSide", { k: k + 1, n }));
       await loadModel3d(P);
       const side: Job3D = {
         ...j, margin: true,
@@ -427,7 +357,7 @@ export function openCam3D(name: string, pos: Float32Array, log: (s: string) => v
         stockTop: Math.max(0, R - top), floor: Math.min(-0.01, core - top), bounds: [0, -R, o.rlen, R]
       };
       const res = await computePaths3d(side, (f, stage) => {
-        if (my === run && !closed) info.textContent = t("r3d.progSide", { k: k + 1, n }) + " · " + t(stage === "finish" ? "c3d.progFinish" : "c3d.progRough", { p: Math.round(f * 100) });
+        if (my === run && !closed) out.info(t("r3d.progSide", { k: k + 1, n }) + " · " + t(stage === "finish" ? "c3d.progFinish" : "c3d.progRough", { p: Math.round(f * 100) }));
       });
       if (closed || my !== run) return null;
       // Höhen: Modell-Oberkante → Z 0 = Oberkante des runden Rohteils
@@ -464,10 +394,10 @@ export function openCam3D(name: string, pos: Float32Array, log: (s: string) => v
         await simulate(false);
         return;
       }
-      info.textContent = t("c3d.progLoad");
+      out.info(t("c3d.progLoad"));
       await loadModel3d(pos);
       const res = await computePaths3d(j, (f, stage) => {
-        if (my === run && !closed) info.textContent = t(stage === "finish" ? "c3d.progFinish" : "c3d.progRough", { p: Math.round(f * 100) });
+        if (my === run && !closed) out.info(t(stage === "finish" ? "c3d.progFinish" : "c3d.progRough", { p: Math.round(f * 100) }));
       });
       if (closed || my !== run) return;
       paths = res;
@@ -481,88 +411,239 @@ export function openCam3D(name: string, pos: Float32Array, log: (s: string) => v
       if (closed) return;
       const msg = String((e as any)?.message ?? e);
       const inApp = !!(window as any).__TAURI_INTERNALS__;
-      info.textContent = msg.includes("cancelled") ? t("c3d.cancelled") : !inApp ? t("c3d.needApp") : t("c3d.error", { e: msg });
+      out.info(msg.includes("cancelled") ? t("c3d.cancelled") : !inApp ? t("c3d.needApp") : t("c3d.error", { e: msg }));
     }
   };
 
-  fill(); showWarn(); showModel(false); buttons();
-
-  for (const [id, k] of fields) $(id)?.addEventListener("change", () => {
-    let v = parseFloat($(id).value);
-    if (k === "rsides") v = Math.round(v);
-    const min = k === "x0" || k === "y0" || k === "allow" ? (k === "allow" ? 0 : -1e6) : k === "rcore" ? 0 : k === "rsides" ? 2 : 0.001;
-    if (!Number.isFinite(v) || v < min || (k === "rsides" && v > 12)) { $(id).value = String(o[k]); return; }
-    const old = o[k] as number;
-    (o as any)[k] = v;
-    // Seitenverhältnis halten
-    if (o.keep && (k === "sizeX" || k === "sizeY")) {
-      const f = v / old;
-      if (k === "sizeX") o.sizeY = +(o.sizeY * f).toFixed(2); else o.sizeX = +(o.sizeX * f).toFixed(2);
-      fill();
-    }
-    save_(); stale();
-  });
-  for (const [id, k] of [["c3d-keep", "keep"], ["c3d-margin", "margin"], ["c3d-rough", "rough"], ["c3d-finish", "finish"]] as [string, keyof Opts][]) {
-    $(id).addEventListener("change", () => { (o as any)[k] = $(id).checked; fill(); save_(); stale(); });
-  }
-  // Rohteil vorher beidseitig planen (gegen Verzug); danach ist das Material dünner
-  $<HTMLButtonElement>("c3d-face").onclick = () => openFacingDialog(
-    { x0: o.x0, y0: o.y0, w: o.sizeX, h: o.sizeY, thick: o.thick, height: o.height }, log,
-    depth => { o.thick = +Math.max(0.1, o.thick - 2 * depth).toFixed(2); fill(); save_(); stale(); });
-  $<HTMLSelectElement>("c3d-rtool").addEventListener("change", e => {
-    o.roughTool = (e.target as HTMLSelectElement).value;
-    const r = tool(o.roughTool);
-    if (r) { o.roughDown = +(r.stepZ || 1).toFixed(2); o.roughOver = +(stepDia(r) * 0.4).toFixed(2); }
-    fill(); save_(); stale();
-  });
-  $<HTMLSelectElement>("c3d-ftool").addEventListener("change", e => {
-    o.finishTool = (e.target as HTMLSelectElement).value;
-    const f = tool(o.finishTool);
-    if (f) { o.finishOver = +(stepDia(f) * (isBallTip(f) ? 0.1 : 0.4)).toFixed(2); o.finishDown = +(f.stepZ || 1).toFixed(2); }
-    fill(); save_(); stale();
-  });
-  if (rotary.on) {
-    $<HTMLSelectElement>("c3d-rmode").addEventListener("change", e => { o.rmode = (e.target as HTMLSelectElement).value as Opts["rmode"]; fill(); save_(); stale(); showModel(false); });
-    $<HTMLSelectElement>("c3d-raxis").addEventListener("change", e => {
-      o.raxis = +(e.target as HTMLSelectElement).value as 0 | 1 | 2; o.rlen = +span[o.raxis].toFixed(2); fill(); save_(); stale(); showModel(false);
-    });
-    $<HTMLSelectElement>("c3d-rdir").addEventListener("change", e => { o.rdir = (e.target as HTMLSelectElement).value === "around" ? "around" : "x"; save_(); stale(); });
-    $("c3d-rdia").addEventListener("change", () => { const v = parseFloat($("c3d-rdia").value); if (v > 0) setRotary({ diameter: v }); fill(); stale(); });
-  }
-  $<HTMLSelectElement>("c3d-dir").addEventListener("change", e => { o.dir = (e.target as HTMLSelectElement).value as Opts["dir"]; save_(); stale(); });
-  $<HTMLSelectElement>("c3d-mat").addEventListener("change", e => { mat = (e.target as HTMLSelectElement).value; if (gcode) simulate(true); });
-
-  $("c3d-run").onclick = compute;
-  $("c3d-stop").onclick = () => cancelPaths3d();
-  $("c3d-load").onclick = () => {
-    if (gcode && loadGcodeFromText(gcode, t("c3d.jobName", { name }), log)) log(t("c3d.loaded", { n: gcode.split("\n").length }));
-  };
-  $("c3d-save").onclick = async () => {
-    if (!gcode) return;
-    // Post-Prozessor: nur die Datei. GRBL in mm speichert genau den gezeigten G-Code
-    const text = await postedText(regen ? withPost(regen) : gcode, log);
-    if (text === null) return;
-    try {
-      const filePath = await save({
-        title: t("rp.saveGcode"),
-        defaultPath: postFileName(name.replace(/\.[^.]+$/, "") + "-3d.gcode"),
-        filters: [{ name: t("stream.dlgFilter"), extensions: postExtensions() }]
-      });
-      if (filePath) {
-        await writeFile(filePath, new TextEncoder().encode(text));
-        log(t("gcw.saved", { p: filePath }));
-      }
-    } catch (err) {
-      log(t("gcw.saveError", { e: String(err) }));
-    }
-  };
   const close = () => {
     closed = true;
     if (running) cancelPaths3d();
     viewer.destroy();
-    ov.remove();
+    out.remove();
   };
-  ov.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") close(); });
-  ov.addEventListener("mousedown", e => { if (e.target === ov) close(); });
-  $("c3d-close").onclick = close;
+  /** Eingaben aus dem Fenster – für beide Fenster gleich */
+  const ctl: CCtl = {
+    num: (id, raw) => {
+      if (id === "c3d-rdia") { const v = parseFloat(raw); if (v > 0) setRotary({ diameter: v }); fill(); stale(); return; }
+      const k = fields.find(f => f[0] === id)?.[1];
+      if (!k) return;
+      let v = parseFloat(raw);
+      if (k === "rsides") v = Math.round(v);
+      const min = k === "x0" || k === "y0" || k === "allow" ? (k === "allow" ? 0 : -1e6) : k === "rcore" ? 0 : k === "rsides" ? 2 : 0.001;
+      if (!Number.isFinite(v) || v < min || (k === "rsides" && v > 12)) { out.val(id, String(o[k])); return; }
+      const old = o[k] as number;
+      (o as any)[k] = v;
+      // Seitenverhältnis halten
+      if (o.keep && (k === "sizeX" || k === "sizeY")) {
+        const f = v / old;
+        if (k === "sizeX") o.sizeY = +(o.sizeY * f).toFixed(2); else o.sizeX = +(o.sizeX * f).toFixed(2);
+        fill();
+      }
+      save_(); stale();
+    },
+    check: (id, on) => {
+      const k = ({ "c3d-keep": "keep", "c3d-margin": "margin", "c3d-rough": "rough", "c3d-finish": "finish" } as Record<string, keyof Opts>)[id];
+      if (!k) return;
+      (o as any)[k] = on; fill(); save_(); stale();
+    },
+    sel: (id, v) => {
+      if (id === "c3d-rtool") {
+        o.roughTool = v;
+        const r = tool(o.roughTool);
+        if (r) { o.roughDown = +(r.stepZ || 1).toFixed(2); o.roughOver = +(stepDia(r) * 0.4).toFixed(2); }
+        fill(); save_(); stale();
+      } else if (id === "c3d-ftool") {
+        o.finishTool = v;
+        const f = tool(o.finishTool);
+        if (f) { o.finishOver = +(stepDia(f) * (isBallTip(f) ? 0.1 : 0.4)).toFixed(2); o.finishDown = +(f.stepZ || 1).toFixed(2); }
+        fill(); save_(); stale();
+      } else if (id === "c3d-rmode" && rotary.on) { o.rmode = v as Opts["rmode"]; fill(); save_(); stale(); showModel(false); }
+      else if (id === "c3d-raxis" && rotary.on) { o.raxis = +v as 0 | 1 | 2; o.rlen = +span[o.raxis].toFixed(2); fill(); save_(); stale(); showModel(false); }
+      else if (id === "c3d-rdir" && rotary.on) { o.rdir = v === "around" ? "around" : "x"; save_(); stale(); }
+      else if (id === "c3d-dir") { o.dir = v as Opts["dir"]; save_(); stale(); }
+      else if (id === "c3d-mat") { mat = v; if (gcode) simulate(true); }
+    },
+    // Rohteil vorher beidseitig planen (gegen Verzug); danach ist das Material dünner
+    face: () => openFacingDialog(
+      { x0: o.x0, y0: o.y0, w: o.sizeX, h: o.sizeY, thick: o.thick, height: o.height }, log,
+      depth => { o.thick = +Math.max(0.1, o.thick - 2 * depth).toFixed(2); fill(); save_(); stale(); }),
+    run: compute,
+    stop: () => cancelPaths3d(),
+    load: () => {
+      if (gcode && loadGcodeFromText(gcode, t("c3d.jobName", { name }), log)) log(t("c3d.loaded", { n: gcode.split("\n").length }));
+    },
+    save: async () => {
+      if (!gcode) return;
+      // Post-Prozessor: nur die Datei. GRBL in mm speichert genau den gezeigten G-Code
+      const text = await postedText(regen ? withPost(regen) : gcode, log);
+      if (text === null) return;
+      try {
+        const filePath = await save({
+          title: t("rp.saveGcode"),
+          defaultPath: postFileName(name.replace(/\.[^.]+$/, "") + "-3d.gcode"),
+          filters: [{ name: t("stream.dlgFilter"), extensions: postExtensions() }]
+        });
+        if (filePath) {
+          await writeFile(filePath, new TextEncoder().encode(text));
+          log(t("gcw.saved", { p: filePath }));
+        }
+      } catch (err) {
+        log(t("gcw.saveError", { e: String(err) }));
+      }
+    },
+    close,
+  };
+
+  const spec: CSpec = {
+    name, rotaryOn: rotary.on,
+    texts: Object.fromEntries(CTEXTS.map(k => [k, t(k)])),
+    tools: tools.map(x => [x.id, `${x.name} · Ø${x.diameter} · ${t("tl.type." + x.type)}`]),
+    roughTool: o.roughTool, finishTool: o.finishTool,
+    mats: MATERIAL_GROUPS.map(g => [t("mat3d.g." + g), MATERIALS.filter(m => m.group === g).map(m => [m.id, t("mat3d." + m.id)] as [string, string])]),
+  };
+  const ui = options.rust2d ? await loadRustUi() : null;
+  out = ui?.open_cam3d && options.rust2d ? cam3dRust(ui, spec, ctl) : cam3dTs(spec, ctl);
+  viewer = new Viewer3D(out.cv());
+  fill(); showWarn(); showModel(false); buttons();
+}
+
+/** Texte des Fensters (für das Rust-Fenster übersetzt mitgegeben) */
+const CTEXTS = ["c3d.title", "rot.title", "r3d.mode.flat", "r3d.mode.wrap", "r3d.mode.index", "r3d.axis", "r3d.len", "rot.dia", "r3d.core", "r3d.sides",
+  "r3d.offHint", "c3d.model", "c3d.posX", "c3d.posY", "c3d.sizeX", "c3d.sizeY", "c3d.keep", "c3d.height", "c3d.thick", "c3d.marginTip", "c3d.margin",
+  "c3d.rough", "c3d.stepDown", "c3d.stepOver", "c3d.allow", "c3d.finish", "c3d.dir", "c3d.dirX", "c3d.dirY", "c3d.dirXY", "r3d.dirX", "r3d.dirAround",
+  "c3d.tol", "c3d.finishStepHint", "c3d.toolHint", "c3d.compute", "c3d.cancel", "c3d.load", "c3d.save", "face.btnTip", "face.btn", "dlg.close"];
+/** Was das Fenster braucht: Dateiname, Drehachse an, Texte, Werkzeuge (Kennung, Anzeige), gewählte Werkzeuge, Materialgruppen */
+type CSpec = { name: string; rotaryOn: boolean; texts: Record<string, string>; tools: [string, string][]; roughTool: string; finishTool: string; mats: [string, [string, string][]][] };
+/** Stand der Felder: Werte, Auswahlen, Haken, sichtbare Teile, Hinweis zur Drehachse (null: keiner da) */
+type CView = { vals: Record<string, string>; sels: Record<string, string>; checks: Record<string, boolean>; show: Record<string, boolean>; rhint: string | null };
+/** Was das Fenster anzeigt – im bisherigen Fenster das DOM, im Rust-Fenster eine Meldung an Rust */
+type COut = { cv(): HTMLCanvasElement; fill(v: CView): void; val(id: string, v: string): void; info(text: string): void; warn(text: string, show: boolean): void; buttons(running: boolean, hasCode: boolean): void; remove(): void };
+type CCtl = {
+  num(id: string, raw: string): void; check(id: string, on: boolean): void; sel(id: string, v: string): void;
+  face(): void; run(): void; stop(): void; load(): void; save(): Promise<void>; close(): void;
+};
+
+/** Rust-Fenster (Schalter „Rust“, eigener Platz – das Planen-Fenster daraus schließt es nicht): Rust zeichnet, der Rest bleibt hier */
+function cam3dRust(ui: any, spec: CSpec, ctl: CCtl): COut {
+  let cb: ((json: string) => void) | null = null;
+  const tell = (m: object) => cb?.(JSON.stringify(m));
+  ui.open_cam3d(JSON.stringify(spec), {
+    bind: (f: (json: string) => void) => { cb = f; },
+    num: ctl.num, check: ctl.check, sel: ctl.sel, face: ctl.face, run: ctl.run, stop: ctl.stop, load: ctl.load, save: () => void ctl.save(), close: ctl.close,
+  });
+  return {
+    cv: () => document.getElementById("c3d-cv") as HTMLCanvasElement,
+    fill: v => tell({ fill: v }),
+    val: (id, v) => tell({ val: [id, v] }),
+    info: text => tell({ info: text }),
+    warn: (text, show) => tell({ warn: [text, show] }),
+    buttons: (running, hasCode) => tell({ buttons: [running, hasCode] }),
+    remove: () => ui.close_cam3d(),
+  };
+}
+
+function cam3dTs(spec: CSpec, ctl: CCtl): COut {
+  const tx = (k: string) => spec.texts[k] ?? k;
+  const toolOpts = (sel: string) => spec.tools.map(([id, l]) =>
+    `<option value="${esc(id)}"${id === sel ? " selected" : ""}>${esc(l)}</option>`).join("");
+  const num = (id: string, label: string, unit = "mm", step = "0.1") =>
+    `<div class="dlg-row"><span>${label}</span><span class="dlg-num"><input id="${id}" type="number" step="${step}" class="prop-input"><em>${unit}</em></span></div>`;
+  const ov = document.createElement("div");
+  ov.id = "c3d-overlay";
+  ov.className = "dlg-overlay";
+  ov.innerHTML = `
+    <div class="dlg-box" role="dialog" style="width:min(1100px, calc(100vw - 32px));">
+      <h3>🏔 ${tx("c3d.title")} <span class="dlg-hint" style="font-weight:400;">${esc(spec.name)}</span></h3>
+      <div class="c3d-grid">
+        <div class="c3d-form">
+          ${spec.rotaryOn ? `<div class="c3d-sec">⟳ ${tx("rot.title")}</div>
+          <select id="c3d-rmode" class="prop-input" style="width:100%;">
+            <option value="flat">${tx("r3d.mode.flat")}</option><option value="wrap">${tx("r3d.mode.wrap")}</option><option value="index">${tx("r3d.mode.index")}</option></select>
+          <div id="c3d-rbox">
+            <div class="dlg-row"><span>${tx("r3d.axis")}</span><select id="c3d-raxis" class="prop-input" style="width:auto;">
+              <option value="0">X</option><option value="1">Y</option><option value="2">Z</option></select></div>
+            ${num("c3d-rlen", tx("r3d.len"))}${num("c3d-rdia", tx("rot.dia"))}${num("c3d-rcore", tx("r3d.core"))}
+            <div id="c3d-rsides-row">${num("c3d-rsides", tx("r3d.sides"), "", "1")}</div>
+            <div class="dlg-hint" id="c3d-rhint"></div>
+          </div>` : `<div class="dlg-hint">⟳ ${tx("r3d.offHint")}</div>`}
+          <div id="c3d-flatbox">
+          <div class="c3d-sec">${tx("c3d.model")}</div>
+          ${num("c3d-x0", tx("c3d.posX"))}${num("c3d-y0", tx("c3d.posY"))}
+          ${num("c3d-sx", tx("c3d.sizeX"))}${num("c3d-sy", tx("c3d.sizeY"))}
+          <label class="eng-ck"><input type="checkbox" id="c3d-keep"> ${tx("c3d.keep")}</label>
+          ${num("c3d-h", tx("c3d.height"))}${num("c3d-t", tx("c3d.thick"))}
+          <label class="eng-ck" data-tip="${esc(tx("c3d.marginTip"))}"><input type="checkbox" id="c3d-margin"> ${tx("c3d.margin")}</label>
+          </div>
+
+          <label class="c3d-sec eng-ck"><input type="checkbox" id="c3d-rough"> ${tx("c3d.rough")}</label>
+          <div id="c3d-rough-box">
+            <select id="c3d-rtool" class="prop-input" style="width:100%;">${toolOpts(spec.roughTool)}</select>
+            ${num("c3d-rdown", tx("c3d.stepDown"))}${num("c3d-rover", tx("c3d.stepOver"))}${num("c3d-allow", tx("c3d.allow"), "mm", "0.05")}
+          </div>
+
+          <label class="c3d-sec eng-ck"><input type="checkbox" id="c3d-finish"> ${tx("c3d.finish")}</label>
+          <div id="c3d-finish-box">
+            <select id="c3d-ftool" class="prop-input" style="width:100%;">${toolOpts(spec.finishTool)}</select>
+            ${num("c3d-fover", tx("c3d.stepOver"), "mm", "0.05")}
+            <div class="dlg-row" id="c3d-dir-row"><span>${tx("c3d.dir")}</span><select id="c3d-dir" class="prop-input" style="width:auto;">
+              <option value="x">${tx("c3d.dirX")}</option><option value="y">${tx("c3d.dirY")}</option><option value="xy">${tx("c3d.dirXY")}</option></select></div>
+            <div class="dlg-row" id="c3d-rdir-row"><span>${tx("c3d.dir")}</span><select id="c3d-rdir" class="prop-input" style="width:auto;">
+              <option value="x">${tx("r3d.dirX")}</option><option value="around">${tx("r3d.dirAround")}</option></select></div>
+            ${num("c3d-tol", tx("c3d.tol"), "mm", "0.005")}
+            <div id="c3d-fdown-row">${num("c3d-fdown", tx("c3d.stepDown"))}<div class="dlg-hint">${tx("c3d.finishStepHint")}</div></div>
+          </div>
+          <div class="dlg-hint">${tx("c3d.toolHint")}</div>
+        </div>
+        <div class="c3d-view">
+          <canvas id="c3d-cv"></canvas>
+          <div class="c3d-bar">
+            <select id="c3d-mat" class="prop-input" style="width:auto;">${spec.mats.map(([g, ms]) => `<optgroup label="${g}">${ms.map(([id, l]) => `<option value="${id}">${l}</option>`).join("")}</optgroup>`).join("")}</select>
+            <span class="dlg-hint" id="c3d-info"></span>
+          </div>
+          <div id="c3d-warn" class="mat-beta" style="display:none;"></div>
+        </div>
+      </div>
+      <div class="dlg-buttons">
+        <button id="c3d-run" class="btn-primary">▶ ${tx("c3d.compute")}</button>
+        <button id="c3d-stop" class="btn-secondary" style="display:none;">■ ${tx("c3d.cancel")}</button>
+        <button id="c3d-load" class="btn-secondary" disabled>${tx("c3d.load")}</button>
+        <button id="c3d-save" class="btn-secondary" disabled>💾 ${tx("c3d.save")}</button>
+        <button id="c3d-face" class="btn-secondary" data-tip="${esc(tx("face.btnTip"))}">🪵 ${tx("face.btn")}</button>
+        <button id="c3d-close" class="btn-secondary" style="margin-left:auto;">${tx("dlg.close")}</button>
+      </div>
+    </div>`;
+  document.body.appendChild(ov);
+  const $ = <E extends HTMLElement = HTMLInputElement>(id: string) => ov.querySelector("#" + id) as E;
+  const info = $<HTMLElement>("c3d-info"), warn = $<HTMLElement>("c3d-warn");
+  for (const e of ov.querySelectorAll<HTMLInputElement>("input[type=number]")) e.addEventListener("change", () => ctl.num(e.id, e.value));
+  for (const id of ["c3d-keep", "c3d-margin", "c3d-rough", "c3d-finish"]) $(id).addEventListener("change", () => ctl.check(id, $(id).checked));
+  for (const e of ov.querySelectorAll<HTMLSelectElement>("select")) e.addEventListener("change", () => ctl.sel(e.id, e.value));
+  $<HTMLButtonElement>("c3d-face").onclick = ctl.face;
+  $<HTMLButtonElement>("c3d-run").onclick = ctl.run;
+  $<HTMLButtonElement>("c3d-stop").onclick = ctl.stop;
+  $<HTMLButtonElement>("c3d-load").onclick = ctl.load;
+  $<HTMLButtonElement>("c3d-save").onclick = () => void ctl.save();
+  ov.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") ctl.close(); });
+  ov.addEventListener("mousedown", e => { if (e.target === ov) ctl.close(); });
+  $<HTMLButtonElement>("c3d-close").onclick = ctl.close;
+  return {
+    cv: () => $<HTMLCanvasElement>("c3d-cv"),
+    fill: v => {
+      for (const id of Object.keys(v.vals)) { const e = $(id); if (e) e.value = v.vals[id]; }
+      for (const id of Object.keys(v.sels)) { const e = $<HTMLSelectElement>(id); if (e) e.value = v.sels[id]; }
+      for (const id of Object.keys(v.checks)) $(id).checked = v.checks[id];
+      for (const id of Object.keys(v.show)) { const e = $<HTMLElement>(id); if (e) e.style.display = v.show[id] ? "" : "none"; }
+      if (v.rhint !== null) $<HTMLElement>("c3d-rhint").textContent = v.rhint;
+    },
+    val: (id, v) => { $(id).value = v; },
+    info: text => { info.textContent = text; },
+    warn: (text, show) => { warn.style.display = show ? "" : "none"; warn.textContent = text; },
+    buttons: (running, hasCode) => {
+      $<HTMLButtonElement>("c3d-run").style.display = running ? "none" : "";
+      $<HTMLButtonElement>("c3d-stop").style.display = running ? "" : "none";
+      $<HTMLButtonElement>("c3d-load").disabled = running || !hasCode;
+      $<HTMLButtonElement>("c3d-save").disabled = running || !hasCode;
+    },
+    remove: () => ov.remove(),
+  };
 }

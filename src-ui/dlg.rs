@@ -11,6 +11,9 @@ thread_local! {
     static FORMAT: RefCell<Option<js_sys::Function>> = const { RefCell::new(None) };
     /// das offene Fenster (zum Schließen: Leptos räumt auf, wenn der Griff fällt)
     static OPEN: RefCell<Option<(Box<dyn std::any::Any>, web_sys::Element)>> = const { RefCell::new(None) };
+    /// Fenster mit eigenem Platz (Name → Griff, Element): Fenster, aus denen weitere Fenster aufgehen (3D-Fräsen → Planen),
+    /// dürfen vom neuen Fenster nicht geschlossen werden
+    static SLOTS: RefCell<HashMap<&'static str, (Box<dyn std::any::Any>, web_sys::Element)>> = RefCell::new(HashMap::new());
     /// gezeichnete Reiter (Kennung des Elements → Griff): neu zeichnen räumt den alten Stand vorher ab
     static PAGES: RefCell<HashMap<String, Box<dyn std::any::Any>>> = RefCell::new(HashMap::new());
 }
@@ -65,6 +68,42 @@ where
     let handle = leptos::mount::mount_to(html, view);
     OPEN.with(|o| *o.borrow_mut() = Some((Box::new(handle), host)));
     Ok(())
+}
+
+/// Fenster auf einem eigenen Platz öffnen (ein Fenster auf demselben Platz wird vorher geschlossen; andere Fenster bleiben)
+pub fn open_slot<F, N>(slot: &'static str, view: F) -> Result<(), JsValue>
+where
+    F: FnOnce() -> N + 'static,
+    N: IntoView + 'static,
+{
+    if let Some((handle, el)) = SLOTS.with(|s| s.borrow_mut().remove(slot)) {
+        drop(handle);
+        el.remove();
+    }
+    let doc = document();
+    let host = doc.create_element("div")?;
+    doc.body().ok_or("no body")?.append_child(&host)?;
+    let html: web_sys::HtmlElement = host.clone().dyn_into()?;
+    let handle = leptos::mount::mount_to(html, view);
+    SLOTS.with(|s| s.borrow_mut().insert(slot, (Box::new(handle), host)));
+    Ok(())
+}
+
+/// Fenster auf einem eigenen Platz schließen – wie close() erst nach dem laufenden Ereignis und nur dieses Fenster
+pub fn close_slot(slot: &'static str) {
+    let this = SLOTS.with(|s| s.borrow().get(slot).map(|(_, el)| el.clone()));
+    set_timeout(
+        move || {
+            let same = SLOTS.with(|s| s.borrow().get(slot).map(|(_, el)| el.clone())) == this;
+            if same {
+                if let Some((handle, el)) = SLOTS.with(|s| s.borrow_mut().remove(slot)) {
+                    drop(handle);
+                    el.remove();
+                }
+            }
+        },
+        std::time::Duration::ZERO,
+    );
 }
 
 /// übersetzte Texte (Schlüssel → Text) – fehlt einer, steht der Schlüssel da (wie t() im Fenster)

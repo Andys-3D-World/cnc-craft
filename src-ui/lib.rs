@@ -24,6 +24,7 @@ mod dv;
 mod fam;
 mod fbx;
 mod font;
+mod cam3dw;
 mod choice;
 mod facew;
 mod formwin;
