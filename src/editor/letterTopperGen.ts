@@ -4,16 +4,17 @@
  * Die Geometrie entsteht in letterTopper.ts.
  */
 import { icon } from "../ui/icons";
-import { loadSettings, saveSettings } from "./genRun";
+import { loadSettings, saveSettings, editContext } from "./genRun";
 import type { MultiPolygon, Polygon } from "polygon-clipping";
 import polygonClipping from "polygon-clipping";
-import { app, bedSizeMm } from "./editorState";
+import { app, bedSizeMm, options } from "./editorState";
 import { MM_TO_PIXEL, newId, createPolyline } from "../shapeTransform";
 import { toShapes } from "./shapeOps";
 import { traceTextWithFont } from "./textTool";
 import { createFontPicker } from "./fontPicker";
 import { getLayers } from "../laserLayers";
-import { t } from "../i18n/i18n";
+import { t, keysWithPrefix } from "../i18n/i18n";
+import { loadRustUi } from "../rustUi";
 import { noWindowCopy, readInRust } from "../importers/importRust";
 import { bounds, type ScoreLine, type XY } from "../nameConnect";
 import type { OrnamentText } from "../ornament";
@@ -77,7 +78,48 @@ function previewSvg(list: TopperResult[]): string {
   }).join("")}</svg>`;
 }
 
+/** Texte für das Fenster in Rust (src-ui/lt.rs), schon übersetzt */
+function rustTexts(): Record<string, string> {
+  const keys = [...keysWithPrefix("lt."), "text.font", "text.bold", "dlg.cancel"];
+  const out: Record<string, string> = Object.fromEntries(keys.map(k => [k, t(k)]));
+  out._icon = icon("letterTopper", 20);
+  return out;
+}
+
+/** Werte merken, Stecker aufs Bett, melden – für beide Fenster */
+function insertToppers(o: Opts, list: TopperResult[], chars: string[], log: (s: string) => void, done: () => void) {
+  saveSettings(KEY, o);
+  placeToppers(list, chars);
+  log(t("lt.done", { n: list.length }));
+  done();
+}
+
 export function openLetterTopperDialog(log: (s: string) => void, done: () => void) {
+  // Test-Schalter „Rust“: das Fenster selbst in Rust (src-ui/lt.rs); ohne Rust das bisherige Fenster
+  if (options.rust2d) {
+    const inEdit = editContext(); // beim Bearbeiten: Werte des alten Laufs (das Fenster öffnet erst gleich)
+    void loadRustUi().then(ui => inEdit(() => {
+      if (!ui?.open_letter_topper_dialog) { openLetterTopperDialogTs(log, done); return; }
+      // die Schrift liest weiter das Fenster: Zeichen nachzeichnen (mit Zwischenspeicher) und die Schriftauswahl
+      const host = {
+        trace: (s: string, font: string, bold: boolean, cb: (json: string) => void) => {
+          void trace(s, { ...DEF, font, bold }).then(r => cb(JSON.stringify(r)), () => cb(JSON.stringify({ area: [], lines: [] })));
+        },
+        fontPicker: (el: HTMLElement, font: string, cb: (f: string) => void) => { createFontPicker(el, font, cb); },
+      };
+      try {
+        ui.open_letter_topper_dialog(JSON.stringify(rustTexts()), JSON.stringify(load()), host, (json: string) => {
+          const { o, list, chars } = JSON.parse(json) as { o: Opts; list: TopperResult[]; chars: string[] };
+          insertToppers(o, list, chars, log, done);
+        });
+      } catch (e) { console.warn("letter topper window in Rust failed:", e); openLetterTopperDialogTs(log, done); }
+    }));
+    return;
+  }
+  openLetterTopperDialogTs(log, done);
+}
+
+function openLetterTopperDialogTs(log: (s: string) => void, done: () => void) {
   const init = load();
   document.getElementById("lt-dialog-overlay")?.remove();
   const ov = document.createElement("div");
@@ -178,11 +220,8 @@ export function openLetterTopperDialog(log: (s: string) => void, done: () => voi
     clearTimeout(timer);
     await update();
     if (!last || !last.list.length) return;
-    saveSettings(KEY, last.o);
     close();
-    placeToppers(last.list, last.chars);
-    log(t("lt.done", { n: last.list.length }));
-    done();
+    insertToppers(last.o, last.list, last.chars, log, done);
   };
   setTimeout(() => { const i = $("lt-text"); i.focus(); i.select(); }, 0);
 }

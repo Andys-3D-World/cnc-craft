@@ -21,6 +21,7 @@ mod fold;
 mod gear;
 mod hinge;
 mod joint;
+mod lt;
 mod mandala;
 mod orn;
 mod pz;
@@ -104,6 +105,9 @@ mod familydeco;
 #[path = "../src-tauri/src/shadowbox.rs"]
 #[allow(dead_code, unused_imports)]
 mod shadowbox;
+#[path = "../src-tauri/src/lettertopper.rs"]
+#[allow(dead_code, unused_imports)]
+mod lettertopper;
 #[path = "../src-tauri/src/smallparts.rs"]
 #[allow(dead_code, unused_imports)]
 mod smallparts;
