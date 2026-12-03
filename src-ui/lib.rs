@@ -13,6 +13,7 @@
 #[allow(dead_code, unused_imports)]
 mod generators;
 mod bh;
+mod birth;
 mod boxw;
 mod ch;
 mod dlg;
@@ -117,6 +118,9 @@ mod wordtiles;
 #[path = "../src-tauri/src/candyholder.rs"]
 #[allow(dead_code, unused_imports)]
 mod candyholder;
+#[path = "../src-tauri/src/birthletter.rs"]
+#[allow(dead_code, unused_imports)]
+mod birthletter;
 #[path = "../src-tauri/src/smallparts.rs"]
 #[allow(dead_code, unused_imports)]
 mod smallparts;

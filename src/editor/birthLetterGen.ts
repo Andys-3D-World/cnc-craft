@@ -7,10 +7,10 @@
  * Fremder Text (Name, Daten, Dateinamen) kommt nie ins innerHTML – nur als Geometrie bzw. textContent.
  */
 import { icon } from "../ui/icons";
-import { editImages, loadSettings, saveSettings } from "./genRun";
+import { editImages, loadSettings, saveSettings, editContext } from "./genRun";
 import type { MultiPolygon, Polygon } from "polygon-clipping";
 import polygonClipping from "polygon-clipping";
-import { app, bedSizeMm } from "./editorState";
+import { app, bedSizeMm, options } from "./editorState";
 import { MM_TO_PIXEL, newId, createPolyline } from "../shapeTransform";
 import { toShapes } from "./shapeOps";
 import { traceTextWithFont } from "./textTool";
@@ -18,7 +18,8 @@ import { traceSingleLine } from "./singleLine";
 import { createFontPicker } from "./fontPicker";
 import { createImageShape } from "../raster/imageShape";
 import { getLayers } from "../laserLayers";
-import { t, currentLanguage } from "../i18n/i18n";
+import { t, currentLanguage, keysWithPrefix } from "../i18n/i18n";
+import { loadRustUi } from "../rustUi";
 import { offsetArea } from "../joints";
 import { iconLines, fitLines, dividerLines, MOTIF_KINDS, type Box, type Line, type XY, type IconKind, type MotifKind, type Layout, type LayoutInput } from "../birthLetter";
 import { noWindowCopy, readInRust } from "../importers/importRust";
@@ -55,6 +56,9 @@ interface Built {
   layout: Layout; w: number; h: number;
   input: LayoutInput; // was layoutBirth bekam
 }
+
+/** was aufs Bett kommt */
+type Placed = Pick<Built, "letter" | "nameArea" | "lines" | "images" | "w" | "h">;
 
 const f = (v: number, n = 1) => String(Number(v.toFixed(n)));
 
@@ -181,9 +185,79 @@ function previewSvg(b: Built): string {
     <path d="${b.lines.map(ln).join("")}" fill="none" stroke="#5a3a1c" stroke-width="${(sw * 1.2).toFixed(2)}" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 }
 
-export function openBirthLetterDialog(log: (s: string) => void, done: () => void) {
+const IMAGE_TYPES = "image/png,image/jpeg,image/webp,image/avif,.avif,image/gif,image/bmp,image/svg+xml,.svg";
+
+/** Werte beim Öffnen: gespeichert, Datum = heute, wenn keins */
+function initOpts(): Opts {
   const init = load();
   if (!init.date) { const n = new Date(); init.date = `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, "0")}-${String(n.getDate()).padStart(2, "0")}`; }
+  return init;
+}
+
+/** Bild aus einer Datei lesen (Seitenverhältnis und Vorschau-Adresse) */
+async function readPic(file: File): Promise<Pic> {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const probe = await createImageShape(file.name, bytes, 100, 0, 0);
+  return { name: file.name.slice(0, 80), bytes, ratio: probe.img.ph / probe.img.pw, src: probe.img.src };
+}
+
+/** Texte für das Rust-Fenster */
+function rustTexts(): Record<string, string> {
+  const out: Record<string, string> = Object.fromEntries([...keysWithPrefix("birth."), "dlg.cancel"].map(k => [k, t(k)]));
+  out._icon = icon("birth", 20);
+  return out;
+}
+
+/** Werte merken, alles aufs Bett, melden – für beide Fenster */
+async function insertBirth(o: Opts, b: Placed, log: (s: string) => void, done: () => void) {
+  saveSettings(KEY, o);
+  await placeBirth(b, o.name.trim() || t("birth.title"));
+  log(t("birth.done", { w: f(b.w), h: f(b.h) }));
+  done();
+}
+
+export function openBirthLetterDialog(log: (s: string) => void, done: () => void) {
+  if (options.rust2d) {
+    const inEdit = editContext(); // beim Bearbeiten: Werte und Bilder des alten Laufs (das Fenster öffnet erst gleich)
+    void loadRustUi().then(ui => inEdit(() => {
+      if (!ui?.open_birth_letter_dialog) { openBirthLetterDialogTs(log, done); return; }
+      const pics: Pic[] = editImages().slice(0, 3);
+      const list = () => JSON.stringify(pics.map(p => ({ name: p.name, ratio: p.ratio, src: p.src })));
+      // Schrift, Datum in der Sprache und die Bilder bleiben beim Fenster
+      const host = {
+        trace: (text: string, font: string, bold: boolean, cb: (json: string) => void) => {
+          void traceArea(text, font, bold).then(r => cb(JSON.stringify(r)), () => cb("{}"));
+        },
+        traceLine: (text: string, cb: (json: string) => void) => { void traceLine(text).then(r => cb(JSON.stringify(r)), () => cb("{}")); },
+        dateText: (iso: string) => formatDate(iso),
+        fontPicker: (el: HTMLElement, font: string, cb: (f: string) => void) => { createFontPicker(el, font, cb); },
+        pickImage: (slot: number, cb: (json: string) => void) => {
+          const inp = document.createElement("input");
+          inp.type = "file";
+          inp.accept = IMAGE_TYPES;
+          inp.onchange = async () => {
+            const file = inp.files?.[0];
+            if (!file) return;
+            try { pics[Math.min(slot, pics.length)] = await readPic(file); cb(list()); } catch { log(t("birth.imageFail")); }
+          };
+          inp.click();
+        },
+        dropImage: (i: number) => { pics.splice(i, 1); return list(); },
+      };
+      try {
+        ui.open_birth_letter_dialog(JSON.stringify(rustTexts()), JSON.stringify(initOpts()), list(), host, (json: string) => {
+          const { o, b } = JSON.parse(json) as { o: Opts; b: Omit<Placed, "images"> & { images: { i: number; box: Box }[] } };
+          void insertBirth(o, { ...b, images: b.images.filter(x => pics[x.i]).map(x => ({ pic: pics[x.i], box: x.box })) }, log, done);
+        });
+      } catch (e) { console.warn("birth letter window in Rust failed:", e); openBirthLetterDialogTs(log, done); }
+    }));
+    return;
+  }
+  openBirthLetterDialogTs(log, done);
+}
+
+function openBirthLetterDialogTs(log: (s: string) => void, done: () => void) {
+  const init = initOpts();
   const pics: Pic[] = editImages().slice(0, 3); // beim Bearbeiten: die Bilder des alten Laufs
   document.getElementById("birth-dialog-overlay")?.remove();
   const ov = document.createElement("div");
@@ -217,7 +291,7 @@ export function openBirthLetterDialog(log: (s: string) => void, done: () => void
           ${[0, 1, 2].map(i => `<div class="dlg-row"><button id="bl-img${i}" class="btn-secondary" style="width:auto;">📷 ${t("birth.imageLoad", { n: i + 1 })}</button>
             <span id="bl-imgname${i}" class="dlg-hint" style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-left:6px;"></span>
             <button id="bl-imgdel${i}" class="btn-secondary" style="width:auto;display:none;">✕</button></div>`).join("")}
-          <input id="bl-file" type="file" accept="image/png,image/jpeg,image/webp,image/avif,.avif,image/gif,image/bmp,image/svg+xml,.svg" style="display:none;">
+          <input id="bl-file" type="file" accept="${IMAGE_TYPES}" style="display:none;">
           <div class="dlg-hint">${t("birth.imagesHint")}</div>
           <div class="dlg-row"><span>${t("birth.motifs")}</span><span></span></div>
           <div style="display:flex;flex-wrap:wrap;gap:6px 12px;">${MOTIF_KINDS.map(m =>
@@ -274,9 +348,7 @@ export function openBirthLetterDialog(log: (s: string) => void, done: () => void
     $("bl-file").value = "";
     if (!file) return;
     try {
-      const bytes = new Uint8Array(await file.arrayBuffer());
-      const probe = await createImageShape(file.name, bytes, 100, 0, 0);
-      pics[Math.min(slot, pics.length)] = { name: file.name.slice(0, 80), bytes, ratio: probe.img.ph / probe.img.pw, src: probe.img.src };
+      pics[Math.min(slot, pics.length)] = await readPic(file);
       showPics(); schedule();
     } catch { log(t("birth.imageFail")); }
   };
@@ -309,16 +381,13 @@ export function openBirthLetterDialog(log: (s: string) => void, done: () => void
     const b = last;
     if (!b) return;
     const o = read();
-    saveSettings(KEY, o);
     close();
-    await placeBirth(b, o.name.trim() || t("birth.title"));
-    log(t("birth.done", { w: f(b.w), h: f(b.h) }));
-    done();
+    await insertBirth(o, b, log, done);
   };
   setTimeout(() => { const i = $("bl-name"); i.focus(); i.select(); }, 0);
 }
 
-async function placeBirth(b: Built, name: string) {
+async function placeBirth(b: Placed, name: string) {
   const st = app();
   const bed = bedSizeMm();
   const dx = bed.w / 2 - b.w / 2, dy = bed.h / 2 - b.h / 2;
