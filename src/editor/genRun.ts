@@ -258,6 +258,11 @@ export function saveSettings(key: string, o: any) {
   try { localStorage.setItem(key, JSON.stringify(o)); } catch { /* egal */ }
 }
 
+/** Neu zeichnen nach einer Änderung, die erst nach dem Einfügen kommt (z. B. Gravur-Fenster für ein Bild); setzt commands.ts */
+let refresh: () => void = () => {};
+export function setGenRefresh(fn: () => void) { refresh = fn; }
+export function genRefresh() { refresh(); }
+
 /** Lauf soll nicht bearbeitbar werden (hängt an etwas, das nicht zum Lauf gehört) */
 export function forgetSettings() { saved = null; }
 

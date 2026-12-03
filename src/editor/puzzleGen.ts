@@ -5,7 +5,8 @@
  * Die Linien kommen auf die stärkste Linien-Ebene (Schnitt), das Bild auf die Gravier-Ebene. Geometrie: puzzle.ts.
  */
 import { icon } from "../ui/icons";
-import { editImages, forgetSettings, loadSettings, saveSettings, editContext } from "./genRun";
+import { editImages, forgetSettings, loadSettings, saveSettings, editContext, genRefresh } from "./genRun";
+import { openEngraveDialog } from "../raster/engraveDialog";
 import { app, bedSizeMm } from "./editorState";
 import { createPolyline, MM_TO_PIXEL } from "../shapeTransform";
 import { selectedShapes, selectionBounds } from "./selection";
@@ -66,6 +67,7 @@ export function openPuzzleDialog(log: (s: string) => void, done: () => void) {
       const o = load();
       const { sel, img, selImg } = info;
       let loaded: Loaded = editImages()[0] ?? null;
+      const first = loaded; // beim Bearbeiten: das Bild des alten Laufs (dessen Gravur bleibt) – ein neu gewähltes bekommt das Gravur-Fenster
       if (sel && o.over) { o.w = Math.round(sel.w * 10) / 10; o.h = Math.round(sel.h * 10) / 10; }
       // Bild wählen: das Fenster behält die Daten, Rust bekommt Name, Seitenverhältnis und Vorschau
       const pick = (cb: (json: string) => void) => {
@@ -86,7 +88,7 @@ export function openPuzzleDialog(log: (s: string) => void, done: () => void) {
       try {
         ui.open_puzzle_dialog(JSON.stringify(rustTexts()), JSON.stringify(o), JSON.stringify(sel), JSON.stringify(ctx), pick, (json: string) => {
           const { o: p, r } = JSON.parse(json) as { o: Opts; r: PuzzleResult };
-          void insertPuzzle(p, r, o, sel, selImg, loaded, log, done);
+          void insertPuzzle(p, r, o, sel, selImg, loaded, loaded !== first, log, done);
         });
       } catch (e) { console.warn("puzzle window in Rust failed:", e); openPuzzleDialogTs(log, done, info); }
     }));
@@ -113,6 +115,7 @@ function openPuzzleDialogTs(log: (s: string) => void, done: () => void, info = s
   const { sel, img, selImg } = info;
   // im Fenster geladenes Bild (Name, Daten, Seitenverhältnis, Vorschau)
   let loaded: Loaded = editImages()[0] ?? null; // beim Bearbeiten: Bild des alten Laufs
+  const first = loaded; // dessen Gravur bleibt; ein neu gewähltes Bild bekommt nach dem Einfügen das Gravur-Fenster
   if (sel && o.over) { o.w = Math.round(sel.w * 10) / 10; o.h = Math.round(sel.h * 10) / 10; }
 
   document.getElementById("puzzle-dialog-overlay")?.remove();
@@ -232,12 +235,15 @@ function openPuzzleDialogTs(log: (s: string) => void, done: () => void, info = s
     const got = await calc.settle().finally(() => { inserting = false; });
     if (!got || !ov.isConnected) return;
     close();
-    await insertPuzzle(p, got.r, o, sel, selImg, loaded, log, done);
+    await insertPuzzle(p, got.r, o, sel, selImg, loaded, loaded !== first, log, done);
   };
 }
 
-/** Einstellungen merken und das Puzzle einfügen (Linien auf die Schnitt-Ebene, Bild mit Maske) – für beide Fenster */
-async function insertPuzzle(p: Opts, r: PuzzleResult, o: Opts, sel: Sel, selImg: any, loaded: Loaded, log: (s: string) => void, done: () => void) {
+/**
+ * Einstellungen merken und das Puzzle einfügen (Linien auf die Schnitt-Ebene, Bild mit Maske) – für beide Fenster.
+ * `fresh`: das Bild wurde in diesem Fenster neu geladen – dann kommt danach wie beim Bild-Import das Gravur-Fenster
+ */
+async function insertPuzzle(p: Opts, r: PuzzleResult, o: Opts, sel: Sel, selImg: any, loaded: Loaded, fresh: boolean, log: (s: string) => void, done: () => void) {
   saveSettings(KEY, { ...p, w: p.over && sel ? o.w : p.w, h: p.over && sel ? o.h : p.h });
   const bed = bedSizeMm();
   const x0 = p.over && sel ? sel.x : (bed.w - p.w) / 2, y0 = p.over && sel ? sel.y : (bed.h - p.h) / 2;
@@ -261,4 +267,6 @@ async function insertPuzzle(p: Opts, r: PuzzleResult, o: Opts, sel: Sel, selImg:
   st.selectedShapeIds = made.map(s => s.id);
   log(t(pic && p.clip ? "pz.doneClip" : "pz.done", { n: p.cols * p.rows }));
   done();
+  // wie beim Bild-Import: Gravur gleich einstellen (beim Bearbeiten bleibt das Bild dasselbe Objekt, nur ersetzt an seiner Stelle)
+  if (fresh && loaded && pic) openEngraveDialog(pic, log, genRefresh);
 }

@@ -57,6 +57,7 @@ import { offsetPolygon } from "../polyOffset";
 import { openFacingDialog } from "../ui/facingDialog";
 import { getMachineMode } from "../machineMode";
 import { editRun, openGenerator, runInSelection } from "./genEdit";
+import { setGenRefresh } from "./genRun";
 import { openTestCardRead } from "./testCardRead";
 import { openQrDialog } from "./qrTool";
 import { openSerialDialog } from "./serial";
@@ -1380,6 +1381,7 @@ function reorder(front: boolean) {
 export function initCommands(canvas: HTMLCanvasElement, redraw: () => void, appendToConsole: (t: string) => void) {
   canvasEl = canvas;
   redrawFn = redraw;
+  setGenRefresh(done);
   log = appendToConsole;
   initCanvasMenu(redraw, appendToConsole);
   initLinks(appendToConsole);
