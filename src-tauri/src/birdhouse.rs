@@ -378,16 +378,18 @@ fn raw_bird(o: &BirdhouseOptions) -> Result<Vec<Panel>, String> {
     let mut roof = build_roof(o, false);
     let top = gable_top(w, hs, a, t, &[p(w / 2.0, zr)], &roof.tabs);
 
-    let back = outline(w, hs, t, &pr(w, true, true, true), &pr(hs, true, true, true), &rect_seg(w, true), &pr(hs, true, true, true));
+    // Vorne/hinten besitzen die Eck-Würfel und beginnen mit einem Finger nach außen (odd = false), sonst hinge der Würfel
+    // nur an einer Spitze; Seiten und Boden haben an diesen Kanten deshalb zuerst eine Lücke (odd = true)
+    let back = outline(w, hs, t, &pr(w, true, false, true), &pr(hs, true, false, true), &rect_seg(w, true), &pr(hs, true, false, true));
     panels.push(panel("back", w, zr, insert_top(&back, w, hs, &top), None, Some(across(0.0, d - t, 0.0))));
 
     if !o.door {
-        let front = outline(w, hs, t, &pr(w, true, true, true), &pr(hs, true, true, true), &rect_seg(w, true), &pr(hs, true, true, true));
+        let front = outline(w, hs, t, &pr(w, true, false, true), &pr(hs, true, false, true), &rect_seg(w, true), &pr(hs, true, false, true));
         panels.push(panel("front", w, zr, insert_top(&front, w, hs, &top), Some(entry(w / 2.0)), Some(across(0.0, 0.0, 0.0))));
-        let side = outline(d, hs, t, &pr(d, false, true, true), &pr(hs, false, false, true), &pr(d, false, true, false), &pr(hs, false, false, true));
+        let side = outline(d, hs, t, &pr(d, false, true, true), &pr(hs, false, true, true), &pr(d, false, true, false), &pr(hs, false, true, true));
         panels.push(panel("left", d, hs, side.clone(), None, Some(along(0.0, 0.0, 0.0))));
         panels.push(panel("right", d, hs, side, None, Some(along(w - t, 0.0, 0.0))));
-        let bottom = outline(w, d, t, &pr(w, false, false, true), &pr(d, false, false, true), &pr(w, false, false, true), &pr(d, false, false, true));
+        let bottom = outline(w, d, t, &pr(w, false, true, true), &pr(d, false, false, true), &pr(w, false, true, true), &pr(d, false, false, true));
         panels.push(panel("bottom", w, d, bottom, None, Some(flat(0.0, 0.0, 0.0))));
     } else {
         // Mit Klappe: vorne gibt es keine Zinken; der Boden beginnt hinter der Klappe
@@ -396,12 +398,12 @@ fn raw_bird(o: &BirdhouseOptions) -> Result<Vec<Panel>, String> {
         sb.extend(shift(&own_first(&pr(db, false, true, true), t, true), s));
         let side_bottom = merge(&sb);
         let side_top = merge(&[Seg { a: 0.0, b: d - t, out: true }, Seg { a: d - t, b: d, out: false }]);
-        let side = outline(d, hs, t, &side_bottom, &pr(hs, false, false, true), &side_top, &rect_seg(hs, true));
+        let side = outline(d, hs, t, &side_bottom, &pr(hs, false, true, true), &side_top, &rect_seg(hs, true));
         let px = s + t / 2.0;
         let pins = vec![circle(px, hs - mx(8.0, 2.0 * pin_d), pin_d / 2.0, 24), circle(px, t + mx(8.0, 2.0 * pin_d), pin_d / 2.0, 24)];
         panels.push(panel("left", d, hs, side.clone(), Some(pins.clone()), Some(along(0.0, 0.0, 0.0))));
         panels.push(panel("right", d, hs, side, Some(pins), Some(along(w - t, 0.0, 0.0))));
-        let bottom = outline(w, db, t, &rect_seg(w, false), &pr(db, false, false, true), &pr(w, false, false, true), &pr(db, false, false, true));
+        let bottom = outline(w, db, t, &rect_seg(w, false), &pr(db, false, false, true), &pr(w, false, true, true), &pr(db, false, false, true));
         panels.push(panel("bottom", w, db, bottom, None, Some(flat(0.0, s, 0.0))));
         // Klappe: zwischen den Seitenwänden, unten bündig, oben CLEAR unter dem Dach
         let (x0, x1) = (t + CLEAR, w - t - CLEAR);
@@ -904,12 +906,12 @@ fn ornament_panels(o: &BirdhouseOptions) -> Result<Vec<Panel>, String> {
         }
     }
     let fb = |name: &str, y: f64, hl: Option<Vec<Vec<Pt>>>| -> Panel {
-        let pts = outline(w, big_h, t, &bottom_edge(w, true, true), &pr(big_h, true, true, true), &rect_seg(w, true), &pr(big_h, true, true, true));
+        let pts = outline(w, big_h, t, &bottom_edge(w, true, false), &pr(big_h, true, false, true), &rect_seg(w, true), &pr(big_h, true, false, true));
         panel(name, w, zr + z0, insert_top(&pts, w, big_h, &top), hl, Some(across(0.0, y, -z0)))
     };
     panels.push(fb("front", 0.0, Some(holes)));
     panels.push(fb("back", d - t, None));
-    let side = outline(d, big_h, t, &bottom_edge(d, false, true), &pr(big_h, false, false, true), &pr(d, false, true, false), &pr(big_h, false, false, true));
+    let side = outline(d, big_h, t, &bottom_edge(d, false, true), &pr(big_h, false, true, true), &pr(d, false, true, false), &pr(big_h, false, true, true));
     panels.push(panel("left", d, big_h, side.clone(), None, Some(along(0.0, 0.0, -z0))));
     panels.push(panel("right", d, big_h, side, None, Some(along(w - t, 0.0, -z0))));
 
@@ -929,7 +931,7 @@ fn ornament_panels(o: &BirdhouseOptions) -> Result<Vec<Panel>, String> {
         let (pw, ph) = (max_of(&bpts, |q| q.x) - min_of(&bpts, |q| q.x), max_of(&bpts, |q| q.y) - min_of(&bpts, |q| q.y));
         panels.push(panel("base", pw, ph, bpts, Some(slots), Some(flat(bx0, by0, -t))));
     } else {
-        let bottom = outline(w, d, t, &pr(w, false, false, true), &pr(d, false, false, true), &pr(w, false, false, true), &pr(d, false, false, true));
+        let bottom = outline(w, d, t, &pr(w, false, true, true), &pr(d, false, false, true), &pr(w, false, true, true), &pr(d, false, false, true));
         panels.push(panel("bottom", w, d, bottom, None, Some(flat(0.0, 0.0, 0.0))));
     }
 
@@ -1010,6 +1012,49 @@ mod tests {
     use super::*;
     use crate::ornament::exact_diff;
     use std::io::Read;
+
+    #[test]
+    fn no_corner_hangs_on_a_point() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures");
+        let mut text = String::new();
+        flate2::read::GzDecoder::new(std::fs::File::open(dir.join("birdhouse-cases.json.gz")).unwrap()).read_to_string(&mut text).unwrap();
+        let cases: Vec<Value> = serde_json::from_str(&text).unwrap();
+        let key = |q: &Pt| ((q.x * 1e6).round() as i64, (q.y * 1e6).round() as i64);
+        let mut bad = vec![];
+        for c in &cases {
+            let o: BirdhouseOptions = serde_json::from_value(c["o"].clone()).unwrap();
+            for pn in raw_bird(&o).unwrap_or_default().into_iter().filter(|pn| ["front", "back", "left", "right", "bottom"].contains(&pn.name.as_str())) {
+                let mut seen = std::collections::HashSet::new();
+                if let Some(q) = pn.pts.iter().find(|q| !seen.insert(key(q))) {
+                    bad.push(format!("{}: {} at ({:.2}, {:.2})", c["name"], pn.name, q.x, q.y));
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
+    }
+
+    #[test]
+    fn walls_fit_together() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures");
+        let mut text = String::new();
+        flate2::read::GzDecoder::new(std::fs::File::open(dir.join("birdhouse-cases.json.gz")).unwrap()).read_to_string(&mut text).unwrap();
+        let cases: Vec<Value> = serde_json::from_str(&text).unwrap();
+        let mut checked = 0;
+        for c in &cases {
+            let o: BirdhouseOptions = serde_json::from_value(c["o"].clone()).unwrap();
+            if o.door || (is_orn(&o) && orn_opts(&o).base != "none") {
+                continue;
+            }
+            let Ok(panels) = raw_bird(&o) else { continue };
+            let dm = bird_dims(&o, false);
+            let ps: Vec<_> = panels.into_iter().filter(|pn| ["front", "back", "left", "right", "bottom"].contains(&pn.name.as_str())).map(|pn| (pn.pts, pn.at.unwrap())).collect();
+            assert_eq!(ps.len(), 5, "{}", c["name"]);
+            let (twice, empty) = crate::boxgen::tests::shell_check(&ps, dm.t, dm.w, dm.d, dm.hs, false, 1.0);
+            assert!(twice.is_empty() && empty.is_empty(), "{}: {} doppelt (z. B. {:?}), {} leer (z. B. {:?})", c["name"], twice.len(), twice.first(), empty.len(), empty.first());
+            checked += 1;
+        }
+        assert!(checked >= 5, "only {checked}");
+    }
 
     #[test]
     fn same_birdhouses_as_typescript() {

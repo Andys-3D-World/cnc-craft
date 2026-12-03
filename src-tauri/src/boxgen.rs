@@ -440,7 +440,9 @@ fn raw_panels(o: &BoxOptions) -> Vec<Panel> {
     let f = mx(t, o.finger);
     let pr = |l: f64, corner: bool, odd: bool, fingers: bool| profile(l, t, f, corner, odd, fingers);
     let mut panels: Vec<Panel> = vec![];
-    let bt = |name: &str| panel(name, w, d, outline(w, d, t, &pr(w, false, false, true), &pr(d, false, false, true), &pr(w, false, false, true), &pr(d, false, false, true)));
+    // Vorder- und Rückwand besitzen die Eck-Würfel; ihr erster Finger zeigt nach außen, sonst hinge der Würfel nur an einer Spitze.
+    // Boden/Deckel und Seiten haben deshalb an diesen Kanten zuerst eine Lücke (odd = true).
+    let bt = |name: &str| panel(name, w, d, outline(w, d, t, &pr(w, false, true, true), &pr(d, false, false, true), &pr(w, false, true, true), &pr(d, false, false, true)));
     panels.push(bt("bottom"));
     if lid {
         panels.push(bt("top"));
@@ -451,14 +453,14 @@ fn raw_panels(o: &BoxOptions) -> Vec<Panel> {
     let low_front = slide_ || swing;
     let hf = if slide_ { h - 3.0 * t - c } else if swing { h - 2.0 * t } else { h };
     let fb = |name: &str, hh: f64| {
-        let top = if lid { pr(w, true, true, true) } else { vec![sg(0.0, w, true)] };
-        panel(name, w, hh, outline(w, hh, t, &pr(w, true, true, true), &pr(hh, true, true, true), &top, &pr(hh, true, true, true)))
+        let top = if lid { pr(w, true, false, true) } else { vec![sg(0.0, w, true)] };
+        panel(name, w, hh, outline(w, hh, t, &pr(w, true, false, true), &pr(hh, true, false, true), &top, &pr(hh, true, false, true)))
     };
     panels.push(fb("front", hf));
     panels.push(fb("back", h));
-    let front_edge = if low_front { merge(&[pr(hf, false, false, true), vec![sg(hf, h, true)]].concat()) } else { pr(h, false, false, true) };
+    let front_edge = if low_front { merge(&[pr(hf, false, true, true), vec![sg(hf, h, true)]].concat()) } else { pr(h, false, true, true) };
     let top_edge = if low_front { merge(&[vec![sg(0.0, t, true)], pr(d, false, true, false)[1..].to_vec()].concat()) } else { pr(d, false, true, lid) };
-    let lr = |name: &str| panel(name, d, h, outline(d, h, t, &pr(d, false, true, true), &pr(h, false, false, true), &top_edge, &front_edge));
+    let lr = |name: &str| panel(name, d, h, outline(d, h, t, &pr(d, false, true, true), &pr(h, false, true, true), &top_edge, &front_edge));
     panels.push(lr("left"));
     panels.push(lr("right"));
     find(&mut panels, "bottom").at = Some(flat(0.0, 0.0, 0.0));
@@ -1116,7 +1118,7 @@ fn cabinet_panels(o: &BoxOptions) -> Vec<Panel> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::jsmath::to_fixed;
     use serde_json::Value;
@@ -1184,6 +1186,92 @@ mod tests {
                 }
             }
             _ => assert_eq!(a, b, "{at}"),
+        }
+    }
+
+    /// Eine Ecke, die nur an einer Spitze an der Platte hängt (gleicher Punkt zweimal im Umriss), fällt beim Schneiden ab
+    pub(crate) fn pinched(pts: &[Pt2]) -> Option<Pt2> {
+        let key = |q: &Pt2| ((q.x * 1e6).round() as i64, (q.y * 1e6).round() as i64);
+        let mut seen = std::collections::HashSet::new();
+        pts.iter().find(|q| !seen.insert(key(q))).copied()
+    }
+
+    #[test]
+    fn no_corner_hangs_on_a_point() {
+        let base: BoxOptions = serde_json::from_value(serde_json::json!({ "w": 120, "d": 80, "h": 60, "inner": false, "t": 3, "finger": 10, "lid": true, "kerf": 0,
+            "nx": 2, "ny": 1, "overhang": 5, "shelves": 2, "radius": 15, "sides": 6, "tool": 0 })).unwrap();
+        let mut bad = vec![];
+        for ty in BOX_TYPES {
+            for (t, f, w, d, h) in [(3.0, 10.0, 120.0, 80.0, 60.0), (6.0, 15.0, 132.0, 132.0, 192.0), (4.0, 12.0, 300.0, 200.0, 150.0), (3.0, 30.0, 50.0, 40.0, 30.0)] {
+                let o = BoxOptions { kind: Some(ty.into()), t, finger: f, w, d, h, ..base.clone() };
+                for pn in raw_panels(&o) {
+                    if let Some(q) = pinched(&pn.pts) {
+                        bad.push(format!("{ty} t={t} f={f}: {} at ({:.2}, {:.2})", pn.name, q.x, q.y));
+                    }
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
+    }
+
+    /// Wie viele Platten liegen im Punkt q (Umriss ohne Löcher; Platten liegen achsenparallel)
+    pub(crate) fn occupied(panels: &[(Vec<Pt2>, Place)], t: f64, q: [f64; 3]) -> usize {
+        let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+        panels
+            .iter()
+            .filter(|(pts, at)| {
+                let r = [q[0] - at.o[0], q[1] - at.o[1], q[2] - at.o[2]];
+                let (x, y, s) = (dot(r, at.u), dot(r, at.v), dot(r, at.n));
+                if !(0.0..t).contains(&s) {
+                    return false;
+                }
+                let mut inside = false;
+                let n = pts.len();
+                for i in 0..n {
+                    let (a, b) = (pts[i], pts[(i + 1) % n]);
+                    if (a.y > y) != (b.y > y) && x < a.x + (y - a.y) / (b.y - a.y) * (b.x - a.x) {
+                        inside = !inside;
+                    }
+                }
+                inside
+            })
+            .count()
+    }
+    /// Wand-Schale eines Quaders [0,w]×[0,d]×[0,h] mit Dicke t abtasten: (doppelt belegt, leer)
+    pub(crate) fn shell_check(panels: &[(Vec<Pt2>, Place)], t: f64, w: f64, d: f64, h: f64, with_top: bool, step: f64) -> (Vec<[f64; 3]>, Vec<[f64; 3]>) {
+        let (mut twice, mut empty) = (vec![], vec![]);
+        let mut x = 0.113;
+        while x < w {
+            let mut y = 0.071;
+            while y < d {
+                let mut z = 0.049;
+                while z < h {
+                    let wall = x < t || x > w - t || y < t || y > d - t || z < t || (with_top && z > h - t);
+                    if wall {
+                        match occupied(panels, t, [x, y, z]) {
+                            0 => empty.push([x, y, z]),
+                            1 => {}
+                            _ => twice.push([x, y, z]),
+                        }
+                    }
+                    z += step;
+                }
+                y += step;
+            }
+            x += step;
+        }
+        (twice, empty)
+    }
+
+    #[test]
+    fn walls_fit_together() {
+        let base: BoxOptions = serde_json::from_value(serde_json::json!({ "w": 60, "d": 44, "h": 36, "inner": false, "t": 3, "finger": 8, "lid": true, "kerf": 0, "tool": 0 })).unwrap();
+        for (ty, top) in [("closed", true), ("open", false)] {
+            let o = BoxOptions { kind: Some(ty.into()), ..base.clone() };
+            let (w, d, h) = outer_size(&o);
+            let ps: Vec<_> = raw_panels(&o).into_iter().map(|pn| (pn.pts, pn.at.unwrap())).collect();
+            let (twice, empty) = shell_check(&ps, o.t, w, d, h, top, 0.5);
+            assert!(twice.is_empty() && empty.is_empty(), "{ty}: {} doppelt (z. B. {:?}), {} leer (z. B. {:?})", twice.len(), twice.first(), empty.len(), empty.first());
         }
     }
 
