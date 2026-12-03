@@ -6,15 +6,16 @@
 import { icon } from "../ui/icons";
 import type { MultiPolygon, Polygon } from "polygon-clipping";
 import polygonClipping from "polygon-clipping";
-import { loadSettings, saveSettings } from "./genRun";
-import { app, bedSizeMm } from "./editorState";
+import { loadSettings, saveSettings, editContext } from "./genRun";
+import { app, bedSizeMm, options } from "./editorState";
 import { MM_TO_PIXEL, createPolyline, newId } from "../shapeTransform";
 import { traceTextWithFont } from "./textTool";
 import { createFontPicker } from "./fontPicker";
 import { toShapes } from "./shapeOps";
 import { getLayers } from "../laserLayers";
 import { getMachineMode } from "../machineMode";
-import { t } from "../i18n/i18n";
+import { t, keysWithPrefix } from "../i18n/i18n";
+import { loadRustUi } from "../rustUi";
 import { esc } from "../setupSheet";
 import { bounds, type ScoreLine, type XY } from "../nameConnect";
 import { themeList, type Theme } from "../themes";
@@ -101,7 +102,52 @@ function previewFlexSvg(r: CandyResult): string {
     ${barsSvg}</svg>`;
 }
 
+/** Texte für das Fenster in Rust (src-ui/ch.rs), schon übersetzt (auch die Meldungen aus candyholder.rs) */
+function rustTexts(): Record<string, string> {
+  const keys = [...keysWithPrefix("ch."), ...keysWithPrefix("deco.theme"), ...keysWithPrefix("orn.shape."), ...keysWithPrefix("orn.topper."),
+    ...keysWithPrefix("orn.deco."), ...keysWithPrefix("orn.hang."), ...keysWithPrefix("orn.inner."), "orn.shape", "orn.points", "orn.topper", "orn.deco",
+    "orn.size", "orn.hanger", "orn.holeD", "orn.line2", "orn.line2Ph", "orn.textSize", "box.t", "text.font", "text.bold", "dlg.cancel"];
+  const out: Record<string, string> = Object.fromEntries(keys.map(k => [k, t(k)]));
+  out._icon = icon("candyHolder", 20);
+  return out;
+}
+
+/** Werte merken, Teile aufs Bett, melden – für beide Fenster */
+function insertCandy(o: CandySettings, r: CandyResult, log: (s: string) => void, done: () => void) {
+  saveSettings(KEY, o);
+  const over = place(r);
+  log(r.flex ? t("ch.flex.done", { n: r.parts.length, l: r.flex.length.toFixed(0) }) : t("ch.done", { n: r.parts.length, mm: r.total.toFixed(1).replace(/\.0$/, "") }));
+  if (over) log(t("sb.bigger"));
+  done();
+}
+
 export function openCandyHolderDialog(log: (s: string) => void, done: () => void) {
+  // Test-Schalter „Rust“: das Fenster selbst in Rust (src-ui/ch.rs); ohne Rust das bisherige Fenster
+  if (options.rust2d) {
+    const inEdit = editContext(); // beim Bearbeiten: Werte des alten Laufs (das Fenster öffnet erst gleich)
+    void loadRustUi().then(ui => inEdit(() => {
+      if (!ui?.open_candy_holder_dialog) { openCandyHolderDialogTs(log, done); return; }
+      const init = load();
+      // die Schrift liest weiter das Fenster: Text nachzeichnen und die Schriftauswahl
+      const host = {
+        trace: (text: string, line2: string, font: string, bold: boolean, cb: (json: string) => void) => {
+          void traceText({ ...init, text, line2, font, bold }).then(r => cb(JSON.stringify(r)), () => cb(JSON.stringify({ area: [], lines: [] })));
+        },
+        fontPicker: (el: HTMLElement, font: string, cb: (f: string) => void) => { createFontPicker(el, font, cb); },
+      };
+      try {
+        ui.open_candy_holder_dialog(JSON.stringify(rustTexts()), JSON.stringify(init), JSON.stringify({ router: getMachineMode() === "mill" }), host, (json: string) => {
+          const { o, r } = JSON.parse(json) as { o: CandySettings; r: CandyResult };
+          insertCandy(o, r, log, done);
+        });
+      } catch (e) { console.warn("candy holder window in Rust failed:", e); openCandyHolderDialogTs(log, done); }
+    }));
+    return;
+  }
+  openCandyHolderDialogTs(log, done);
+}
+
+function openCandyHolderDialogTs(log: (s: string) => void, done: () => void) {
   const init = load();
   document.getElementById("ch-dialog-overlay")?.remove();
   const ov = document.createElement("div");
@@ -247,12 +293,8 @@ export function openCandyHolderDialog(log: (s: string) => void, done: () => void
     const r = last;
     if (!r || !r.ok) return;
     const o = read();
-    saveSettings(KEY, o);
     close();
-    const over = place(r);
-    log(r.flex ? t("ch.flex.done", { n: r.parts.length, l: r.flex.length.toFixed(0) }) : t("ch.done", { n: r.parts.length, mm: r.total.toFixed(1).replace(/\.0$/, "") }));
-    if (over) log(t("sb.bigger"));
-    done();
+    insertCandy(o, r, log, done);
   };
 }
 

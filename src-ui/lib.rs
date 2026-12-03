@@ -14,6 +14,7 @@
 mod generators;
 mod bh;
 mod boxw;
+mod ch;
 mod dlg;
 mod dv;
 mod fam;
@@ -112,6 +113,9 @@ mod lettertopper;
 #[path = "../src-tauri/src/wordtiles.rs"]
 #[allow(dead_code, unused_imports)]
 mod wordtiles;
+#[path = "../src-tauri/src/candyholder.rs"]
+#[allow(dead_code, unused_imports)]
+mod candyholder;
 #[path = "../src-tauri/src/smallparts.rs"]
 #[allow(dead_code, unused_imports)]
 mod smallparts;
