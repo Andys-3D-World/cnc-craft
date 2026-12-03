@@ -17,7 +17,8 @@ fn caller(host: JsValue) -> impl Fn(&str, &[JsValue]) -> JsValue + Copy + 'stati
     move |name: &str, args: &[JsValue]| -> JsValue {
         host.with_value(|h| {
             let Some(f) = js_fn(h, name) else { return JsValue::UNDEFINED };
-            f.apply(&JsValue::NULL, &args.iter().cloned().collect::<js_sys::Array>()).unwrap_or(JsValue::UNDEFINED)
+            f.apply(&JsValue::NULL, &args.iter().cloned().collect::<js_sys::Array>())
+                .unwrap_or(JsValue::UNDEFINED)
         })
     }
 }
@@ -28,7 +29,11 @@ fn input(id: &str) -> Option<web_sys::HtmlInputElement> {
     document().get_element_by_id(id).and_then(|e| e.dyn_into().ok())
 }
 fn select_value(id: &str) -> String {
-    document().get_element_by_id(id).and_then(|e| e.dyn_into::<web_sys::HtmlSelectElement>().ok()).map(|e| e.value()).unwrap_or_default()
+    document()
+        .get_element_by_id(id)
+        .and_then(|e| e.dyn_into::<web_sys::HtmlSelectElement>().ok())
+        .map(|e| e.value())
+        .unwrap_or_default()
 }
 
 const ROW_STYLE: &str = "display:flex;align-items:center;gap:10px;padding:6px 10px;border-bottom:1px solid rgba(255,255,255,0.05);";
@@ -69,7 +74,11 @@ where
     let load = move |keep: bool| {
         let d = read();
         let cur = sel.get_untracked();
-        let next = if keep && d.sources.iter().any(|x| x.id == cur) { cur } else { d.sources.first().map(|x| x.id.clone()).unwrap_or_default() };
+        let next = if keep && d.sources.iter().any(|x| x.id == cur) {
+            cur
+        } else {
+            d.sources.first().map(|x| x.id.clone()).unwrap_or_default()
+        };
         sel.set(next);
         applied.set(vec![]);
         data.update(|(g, x)| {
@@ -158,7 +167,12 @@ pub fn open_plasma_presets(texts: &str, init: &str, host: JsValue) -> Result<(),
     let init: PInit = serde_json::from_str(init).map_err(|e| JsValue::from_str(&e.to_string()))?;
     let call = caller(host);
     let amps = RwSignal::new(init.amps);
-    let read = move |a: i64| -> Vec<PRow> { call("rows", &[JsValue::from_f64(a as f64)]).as_string().and_then(|j| serde_json::from_str(&j).ok()).unwrap_or_default() };
+    let read = move |a: i64| -> Vec<PRow> {
+        call("rows", &[JsValue::from_f64(a as f64)])
+            .as_string()
+            .and_then(|j| serde_json::from_str(&j).ok())
+            .unwrap_or_default()
+    };
     let list = RwSignal::new((0u32, read(init.amps)));
     let added = RwSignal::new(Vec::<String>::new());
     let refresh = move || {
@@ -258,7 +272,12 @@ pub fn open_laser_presets(texts: &str, init: &str, host: JsValue) -> Result<(), 
     let t = move |k: &str| tx.t(k);
     let init: LInit = serde_json::from_str(init).map_err(|e| JsValue::from_str(&e.to_string()))?;
     let call = caller(host);
-    let read = move |k: &str, w: &str| -> LList { call("rows", &[s(k), s(w)]).as_string().and_then(|j| serde_json::from_str(&j).ok()).unwrap_or_default() };
+    let read = move |k: &str, w: &str| -> LList {
+        call("rows", &[s(k), s(w)])
+            .as_string()
+            .and_then(|j| serde_json::from_str(&j).ok())
+            .unwrap_or_default()
+    };
     let list = RwSignal::new((0u32, read(&init.kind, &init.watt)));
     // Art und Watt aus den Feldern (wie read() im bisherigen Fenster)
     let kw = move || (select_value("lpre-kind"), input("lpre-watt").map(|i| i.value()).unwrap_or_default());

@@ -45,6 +45,7 @@ mod sp;
 mod tc;
 mod themes;
 mod vent;
+mod view3d;
 mod wt;
 #[path = "../src-tauri/src/gcodesim.rs"]
 #[allow(dead_code, unused_imports)]
