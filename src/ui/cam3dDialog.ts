@@ -222,15 +222,31 @@ export async function openCam3D(name: string, pos: Float32Array, log: (s: string
   };
 
   /** Modell auf dem Bett (vor dem Rechnen): Oberkante = Material-Oberkante */
-  const showModel = (keepView: boolean) => {
+  /** Farbe des gewählten Materials (vor dem Rechnen: Modell in dieser Farbe, Rohteil als Umriss) – etwas aufgehellt, damit auch
+   *  schwarzes Acryl vor dem dunklen Hintergrund zu sehen ist */
+  const matColor = (): [number, number, number] => { const m = MATERIALS.find(x => x.id === mat) || MATERIALS[0]; return [0, 1, 2].map(i => (m.base[i] / 255) * 0.8 + 0.2) as [number, number, number]; };
+  /** Rohteil als Umriss: Quader über der Grundfläche des Modells, unten Z 0, oben die Materialdicke (heller, damit auch dunkles Material sichtbar bleibt) */
+  const stockBox = (x0: number, y0: number, x1: number, y1: number, z1: number): Mesh => {
+    const c = matColor(), m: Mesh = { pos: [], nrm: [], color: [c[0] * 0.5 + 0.5, c[1] * 0.5 + 0.5, c[2] * 0.5 + 0.5], lines: true };
+    const P = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+    for (let k = 0; k < 4; k++) {
+      const [a, b] = [P[k], P[(k + 1) % 4]];
+      for (const z of [0, z1]) m.pos.push(a[0], a[1], z, b[0], b[1], z);
+      m.pos.push(a[0], a[1], 0, a[0], a[1], z1);
+    }
+    for (let i = 0; i < m.pos.length / 3; i++) m.nrm.push(0, 0, 1);
+    return m;
+  };
+  /** quiet: Hinweiszeile lassen, wie sie ist (Materialwechsel – eine Meldung vom Rechnen bleibt stehen) */
+  const showModel = (keepView: boolean, quiet = false) => {
     if (rot() !== "flat") {
-      viewer.setMeshes([triMesh(rotaryMesh().tris, [0.78, 0.62, 0.42])], keepView);
-      out.info(t("c3d.hintView"));
+      viewer.setMeshes([triMesh(rotaryMesh().tris, matColor())], keepView);
+      if (!quiet) out.info(t("c3d.hintView"));
       return;
     }
     const kx = o.sizeX / span[0], ky = o.sizeY / span[1], kz = o.height / span[2];
     const T = Math.max(o.thick, o.height);
-    const m: Mesh = { pos: [], nrm: [], color: [0.78, 0.62, 0.42] };
+    const m: Mesh = { pos: [], nrm: [], color: matColor() };
     const show = relief?.preview ?? pos;   // Relief: leichtes Modell mit Seitenwänden
     const step = Math.max(1, Math.ceil(show.length / 9 / 400_000)); // sehr große Modelle: nur jedes n-te Dreieck zeigen
     for (let i = 0; i + 8 < show.length; i += 9 * step) {
@@ -240,8 +256,8 @@ export async function openCam3D(name: string, pos: Float32Array, log: (s: string
       const l = Math.hypot(n[0], n[1], n[2]) || 1;
       for (const p of P) { m.pos.push(p[0], p[1], p[2]); m.nrm.push(n[0] / l, n[1] / l, n[2] / l); }
     }
-    viewer.setMeshes([m], keepView);
-    out.info(t("c3d.hintView"));
+    viewer.setMeshes([m, stockBox(o.x0, o.y0, o.x0 + o.sizeX, o.y0 + o.sizeY, T)], keepView);
+    if (!quiet) out.info(t("c3d.hintView"));
   };
 
   /** Fräsergebnis aus dem G-Code (Schruppen + Schlichten) */
@@ -461,7 +477,7 @@ export async function openCam3D(name: string, pos: Float32Array, log: (s: string
       else if (id === "c3d-raxis" && rotary.on) { o.raxis = +v as 0 | 1 | 2; o.rlen = +span[o.raxis].toFixed(2); fill(); save_(); stale(); showModel(false); }
       else if (id === "c3d-rdir" && rotary.on) { o.rdir = v === "around" ? "around" : "x"; save_(); stale(); }
       else if (id === "c3d-dir") { o.dir = v as Opts["dir"]; save_(); stale(); }
-      else if (id === "c3d-mat") { mat = v; if (gcode) simulate(true); }
+      else if (id === "c3d-mat") { mat = v; if (gcode) simulate(true); else if (!running) showModel(true, true); }
     },
     // Rohteil vorher beidseitig planen (gegen Verzug); danach ist das Material dünner
     face: () => openFacingDialog(
