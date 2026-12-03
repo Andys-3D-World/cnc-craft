@@ -34,6 +34,7 @@ mod joint;
 mod long;
 mod lt;
 mod lathelib;
+mod lathew;
 mod mandala;
 mod matdb;
 mod name;
