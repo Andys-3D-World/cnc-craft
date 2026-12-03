@@ -9,8 +9,9 @@
  */
 import { save } from "@tauri-apps/plugin-dialog";
 import { writeFile } from "@tauri-apps/plugin-fs";
-import { t } from "../i18n/i18n";
-import { app } from "../editor/editorState";
+import { t, keysWithPrefix } from "../i18n/i18n";
+import { app, options } from "../editor/editorState";
+import { loadRustUi } from "../rustUi";
 import { selectedShapes } from "../editor/selection";
 import { isClosedShape } from "../shapeTransform";
 import { layerForShape } from "../laserLayers";
@@ -64,11 +65,88 @@ function makeGroups(shapes: any[]): Group[] {
   return [...map.values()];
 }
 
+/** Rechnen, Anzeige-Text, Merken und Speichern – für beide Fenster */
+function stlBuilder(groups: Group[], log: (s: string) => void) {
+  let viewer: Viewer3D | null = null;
+  let shells: Shell[] = [];
+  let lastParts: SolidPart[] = [];
+  let first = true;
+  return {
+    attach(cv: HTMLCanvasElement) { viewer = new Viewer3D(cv); },
+    /** kinds/vals = Auswahl und Text je Gruppe; gibt Info-Text und Dreiecke */
+    build(kinds: string[], vals: string[]) {
+      groups.forEach((g, i) => {
+        g.kind = kinds[i] as Kind;
+        const v = parseFloat(vals[i]);
+        g.value = Number.isFinite(v) && v >= 0 ? v : DEF_VALUE[g.kind];
+      });
+      lastParts = groups.filter(g => g.kind !== "skip").map(g => ({ kind: g.kind as SolidKind, value: g.value, shapes: g.shapes }));
+      shells = buildSolid(lastParts);
+      if (viewer?.ok) viewer.setMeshes(shellMeshes(shells), !first);
+      first = false;
+      const b = shellBounds(shells);
+      const n = shells.reduce((a, s) => a + s.tris.length / 9, 0);
+      const info = !viewer?.ok ? t("v3d.noGl")
+        : b ? t("stl.info", { w: (b.x1 - b.x0).toFixed(1), d: (b.y1 - b.y0).toFixed(1), h: (b.z1 - b.z0).toFixed(1), n }) : t("stl.empty");
+      return { info, n };
+    },
+    destroy() { viewer?.destroy(); },
+    /** Speichern-Dialog, dann STL schreiben; done() nach Erfolg */
+    async save(done: () => void) {
+      if (!shells.length) return;
+      // zuletzt benutzte Einstellungen je Gruppe
+      let o: any = {};
+      try { o = JSON.parse(localStorage.getItem(KEY) || "{}") || {}; } catch { /* egal */ }
+      o.groups = { ...(o.groups || {}) };
+      for (const g of groups) o.groups[g.key] = { kind: g.kind, value: g.value };
+      try { localStorage.setItem(KEY, JSON.stringify(o)); } catch { /* egal */ }
+      try {
+        const p = await save({ title: t("stl.saveTitle"), defaultPath: "cnc-craft.stl", filters: [{ name: "STL", extensions: ["stl"] }] });
+        if (!p) return;
+        // in the app the triangles come from Rust (solid.rs, solid_check), without Rust from the window
+        const out = await solidInRust({ op: "solid", parts: partsForRust(lastParts) }, shells);
+        const data = stlBinary(out);
+        await writeFile(String(p), data);
+        log(t("stl.saved", { n: (data.length - 84) / 50, p: String(p) }));
+        done();
+      } catch (e) {
+        log(`${t("log.error")} ${e}`);
+      }
+    },
+  };
+}
+
 export function openStlExport(log: (s: string) => void) {
   const sel = selectedShapes();
   const groups = makeGroups(sel.length ? sel : app().shapes);
   if (!groups.length) { log(t("stl.none")); return; }
+  if (options.rust2d) {
+    void loadRustUi().then(ui => {
+      if (!ui?.open_stl_export) { openStlTs(groups, sel.length > 0, log); return; }
+      document.getElementById("stlx-dialog-overlay")?.remove();
+      const texts = Object.fromEntries([...keysWithPrefix("stl.kind."), "stlx.title", "stl.kindHint", "stl.save", "dlg.close"].map(k => [k, t(k)]));
+      const b = stlBuilder(groups, log);
+      let attached = false;
+      ui.open_stl_export(JSON.stringify(texts), JSON.stringify({
+        desc: t(sel.length ? "stl.descSel" : "stl.descAll", { n: groups.reduce((a, g) => a + g.shapes.length, 0) }),
+        groups: groups.map(g => ({ name: g.name, color: g.color, n: g.shapes.length, kind: g.kind, value: String(g.value) })),
+      }), {
+        build: (kinds: string, vals: string) => {
+          const cv = document.getElementById("stl-cv") as HTMLCanvasElement | null;
+          if (!cv) return "{}";
+          if (!attached) { attached = true; b.attach(cv); }
+          return JSON.stringify(b.build(JSON.parse(kinds), JSON.parse(vals)));
+        },
+        save: (done: () => void) => b.save(done),
+        close: () => b.destroy(),
+      });
+    });
+    return;
+  }
+  openStlTs(groups, sel.length > 0, log);
+}
 
+function openStlTs(groups: Group[], hasSel: boolean, log: (s: string) => void) {
   document.getElementById("stlx-dialog-overlay")?.remove();
   const ov = document.createElement("div");
   ov.id = "stlx-dialog-overlay";
@@ -84,7 +162,7 @@ export function openStlExport(log: (s: string) => void) {
   ov.innerHTML = `
     <div class="dlg-box" role="dialog" style="width:min(900px, calc(100vw - 32px));">
       <h3>🖨 ${t("stlx.title")}</h3>
-      <div class="dlg-hint">${t(sel.length ? "stl.descSel" : "stl.descAll", { n: groups.reduce((a, g) => a + g.shapes.length, 0) })}</div>
+      <div class="dlg-hint">${t(hasSel ? "stl.descSel" : "stl.descAll", { n: groups.reduce((a, g) => a + g.shapes.length, 0) })}</div>
       <div style="display:grid;grid-template-columns:minmax(280px, 360px) 1fr;gap:12px;align-items:start;">
         <div style="display:flex;flex-direction:column;gap:6px;">
           ${groups.map(row).join("")}
@@ -102,37 +180,17 @@ export function openStlExport(log: (s: string) => void) {
     </div>`;
   document.body.appendChild(ov);
   const $ = <E extends HTMLElement>(id: string) => ov.querySelector("#" + id) as E;
-  const viewer = new Viewer3D($<HTMLCanvasElement>("stl-cv"));
+  const b = stlBuilder(groups, log);
+  b.attach($<HTMLCanvasElement>("stl-cv"));
   const kinds = [...ov.querySelectorAll<HTMLSelectElement>(".stl-kind")];
   const vals = [...ov.querySelectorAll<HTMLInputElement>(".stl-val")];
   groups.forEach((g, i) => { kinds[i].value = g.kind; vals[i].value = String(g.value); });
 
-  let shells: Shell[] = [];
-  let lastParts: SolidPart[] = [];
-  let first = true;
   const build = () => {
-    groups.forEach((g, i) => {
-      g.kind = kinds[i].value as Kind;
-      const v = parseFloat(vals[i].value);
-      g.value = Number.isFinite(v) && v >= 0 ? v : DEF_VALUE[g.kind];
-      vals[i].disabled = g.kind === "skip";
-    });
-    lastParts = groups.filter(g => g.kind !== "skip").map(g => ({ kind: g.kind as SolidKind, value: g.value, shapes: g.shapes }));
-    shells = buildSolid(lastParts);
-    if (viewer.ok) viewer.setMeshes(shellMeshes(shells), !first);
-    first = false;
-    const b = shellBounds(shells);
-    const n = shells.reduce((a, s) => a + s.tris.length / 9, 0);
-    $<HTMLElement>("stl-info").textContent = !viewer.ok ? t("v3d.noGl")
-      : b ? t("stl.info", { w: (b.x1 - b.x0).toFixed(1), d: (b.y1 - b.y0).toFixed(1), h: (b.z1 - b.z0).toFixed(1), n }) : t("stl.empty");
-    $<HTMLButtonElement>("stl-ok").disabled = !n;
-  };
-  const remember = () => {
-    let o: any = {};
-    try { o = JSON.parse(localStorage.getItem(KEY) || "{}") || {}; } catch { /* egal */ }
-    o.groups = { ...(o.groups || {}) };
-    for (const g of groups) o.groups[g.key] = { kind: g.kind, value: g.value };
-    try { localStorage.setItem(KEY, JSON.stringify(o)); } catch { /* egal */ }
+    const r = b.build(kinds.map(k => k.value), vals.map(v => v.value));
+    groups.forEach((g, i) => { vals[i].disabled = g.kind === "skip"; });
+    $<HTMLElement>("stl-info").textContent = r.info;
+    $<HTMLButtonElement>("stl-ok").disabled = !r.n;
   };
   kinds.forEach((k, i) => k.addEventListener("change", () => {
     // neue Art: passenden Standardwert vorschlagen
@@ -142,24 +200,9 @@ export function openStlExport(log: (s: string) => void) {
   vals.forEach(v => v.addEventListener("input", build));
   build();
 
-  const close = () => { viewer.destroy(); ov.remove(); };
+  const close = () => { b.destroy(); ov.remove(); };
   ov.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") close(); });
   ov.addEventListener("mousedown", e => { if (e.target === ov) close(); });
   $<HTMLElement>("stl-cancel").onclick = close;
-  $<HTMLElement>("stl-ok").onclick = async () => {
-    if (!shells.length) return;
-    remember();
-    try {
-      const p = await save({ title: t("stl.saveTitle"), defaultPath: "cnc-craft.stl", filters: [{ name: "STL", extensions: ["stl"] }] });
-      if (!p) return;
-      // in the app the triangles come from Rust (solid.rs, solid_check), without Rust from the window
-      const out = await solidInRust({ op: "solid", parts: partsForRust(lastParts) }, shells);
-      const data = stlBinary(out);
-      await writeFile(String(p), data);
-      log(t("stl.saved", { n: (data.length - 84) / 50, p: String(p) }));
-      close();
-    } catch (e) {
-      log(`${t("log.error")} ${e}`);
-    }
-  };
+  $<HTMLElement>("stl-ok").onclick = () => b.save(close);
 }
