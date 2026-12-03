@@ -12,8 +12,15 @@ import { streamState, startStreaming } from "../machineStream";
 import { resumeInRust } from "../jobResumeRust";
 import { isLathe, getMachineMode } from "../machineMode";
 import { machine } from "../machine";
+import { options } from "../editor/editorState";
+import { loadRustUi } from "../rustUi";
 
 const BACK = 20; // so viele Zeilen vor der zuletzt bestätigten Zeile beginnen
+
+type Stream = typeof streamState;
+/** Was das Fenster zeigt (nur geänderte Teile): Zeile, Form, Vorspann, Warnung, Fortsetzen gesperrt */
+interface ResShow { line?: string; mark?: string; pre?: string; warn?: string; okOff?: boolean }
+interface ResOut { show(s: ResShow): void; isOpen(): boolean; close(): void }
 
 export function openResumeDialog(log: (s: string) => void, startLine?: number) {
   if (isLathe()) { log(t("lathe.noResume")); return; }
@@ -21,8 +28,76 @@ export function openResumeDialog(log: (s: string) => void, startLine?: number) {
   if (!st.totalLines) { log(t("stream.noGcode")); return; }
   if (st.isRunning) { log(t("stream.alreadyRunning")); return; }
   const near = st.abortLine > 0 ? Math.max(1, st.abortLine - BACK) : -1;
-  let line = Math.min(st.totalLines - 1, Math.max(1, startLine ?? (near > 0 ? near : 1)));
+  const line = Math.min(st.totalLines - 1, Math.max(1, startLine ?? (near > 0 ? near : 1)));
+  if (options.rust2d) {
+    // Schalter „Rust“: Fenster aus src-ui/resw.rs, Zeile wählen, Vorspann und Start bleiben hier
+    const texts = JSON.stringify(Object.fromEntries(["res.title", "res.line", "res.mark", "res.preTitle", "res.hint", "res.go", "dlg.cancel"].map(k => [k, t(k)])));
+    const data = JSON.stringify({
+      total: st.totalLines, near: near > 0 ? t("res.near", { n: near + 1 }) : null, job: jobText(st),
+      marks: st.marks.filter(m => m.line > 0).map(m => ({ v: String(m.line), label: `${t("res.lineShort", { n: m.line + 1 })} · ${m.label}` })),
+    });
+    void loadRustUi().then(ui => {
+      if (!ui?.open_resume || !options.rust2d) { resumeTs(st, near, line, log); return; }
+      let tell: (json: string) => void = () => {};
+      let open = true;
+      const ctl = resumeCtl(st, near, line, log, {
+        show: s => tell(JSON.stringify(s)),
+        isOpen: () => open,
+        close: () => { open = false; ui.close_resume(); },
+      });
+      ui.open_resume(texts, data, {
+        bind: (cb: (json: string) => void) => { tell = cb; },
+        line: (v: string) => ctl.lineInput(v), mark: (v: string) => ctl.markInput(v), near: () => ctl.near(), ok: () => ctl.ok(), close: () => ctl.close(),
+      });
+      ctl.update();
+    });
+    return;
+  }
+  resumeTs(st, near, line, log);
+}
 
+/** Name und Formen-Beschriftungen stammen aus Dateien -> nur als Text anzeigen */
+function jobText(st: Stream) {
+  return t("res.job", { name: st.label, n: st.totalLines }) + (st.abortLine > 0 ? " " + t("res.abortedAt", { n: st.abortLine }) : "");
+}
+
+/** Ablauf des Fensters (bisheriges und Rust-Fenster): Zeile wählen, Vorspann holen, nach Rückfrage starten */
+function resumeCtl(st: Stream, near: number, line0: number, log: (s: string) => void, out: ResOut) {
+  let line = line0, run = 0;
+  const update = async () => {
+    out.show({ line: String(line + 1), mark: st.marks.some(m => m.line === line) ? String(line) : "", okOff: true }); // erst wenn der Vorspann zur gewählten Zeile da ist
+    const mode = getMachineMode(), wcs = machine.protocol === "grbl" ? machine.wcs : "";
+    const my = ++run, at = line;
+    try {
+      // in der App baut Rust den Vorspann (jobresume.rs), sonst das Fenster – derselbe wie beim Start
+      const p = await resumeInRust(st.loadedLines, at, mode, wcs);
+      if (my !== run || !out.isOpen()) return;
+      const w: string[] = [];
+      if (p.toolNote) w.push(t("res.toolNote", { note: p.toolNote }));
+      if (p.pos.x === null || p.pos.y === null) w.push(t("res.noPos"));
+      out.show({ pre: [...p.pre, `→ ${p.rest[0]}`, ...p.rest.slice(1, 3), "…"].join("\n"), warn: w.join(" "), okOff: false });
+    } catch (e) {
+      if (my !== run || !out.isOpen()) return;
+      out.show({ pre: "", warn: (e as Error).message || String(e), okOff: true });
+    }
+    window.dispatchEvent(new CustomEvent("cnc-sim-seek-line", { detail: { line } }));
+  };
+  const setLine = (n: number) => { line = Math.min(st.totalLines - 1, Math.max(1, Math.round(n))); update(); };
+  return {
+    update,
+    lineInput: (v: string) => setLine((parseFloat(v) || 2) - 1),
+    markInput: (v: string) => { if (v) setLine(parseInt(v, 10)); },
+    near: () => setLine(near),
+    close: () => out.close(),
+    ok: () => {
+      if (!window.confirm(t("res.confirm", { n: line + 1 }))) return;
+      out.close();
+      startStreaming(() => machine.connected, log, line);
+    },
+  };
+}
+
+function resumeTs(st: Stream, near: number, line: number, log: (s: string) => void) {
   document.getElementById("res-dialog-overlay")?.remove();
   const ov = document.createElement("div");
   ov.id = "res-dialog-overlay";
@@ -47,9 +122,7 @@ export function openResumeDialog(log: (s: string) => void, startLine?: number) {
     </div>`;
   document.body.appendChild(ov);
   const $ = <E extends HTMLElement = HTMLInputElement>(id: string) => ov.querySelector("#" + id) as E;
-  // Name und Formen-Beschriftungen stammen aus Dateien -> nur als Text
-  $<HTMLElement>("res-job").textContent = t("res.job", { name: st.label, n: st.totalLines })
-    + (st.abortLine > 0 ? " " + t("res.abortedAt", { n: st.abortLine }) : "");
+  $<HTMLElement>("res-job").textContent = jobText(st);
   const sel = $<HTMLSelectElement>("res-mark");
   st.marks.filter(m => m.line > 0).forEach(m => {
     const o = document.createElement("option");
@@ -58,46 +131,25 @@ export function openResumeDialog(log: (s: string) => void, startLine?: number) {
     sel.appendChild(o);
   });
   if (sel.options.length <= 1) $<HTMLElement>("res-mark-row").style.display = "none";
+  const pre = $<HTMLElement>("res-pre"), warn = $<HTMLElement>("res-warn"), ok = $<HTMLButtonElement>("res-ok");
+  const ctl = resumeCtl(st, near, line, log, {
+    show: s => {
+      if (s.line != null) $("res-line").value = s.line;
+      if (s.mark != null) sel.value = s.mark;
+      if (s.pre != null) pre.textContent = s.pre;
+      if (s.warn != null) warn.textContent = s.warn;
+      if (s.okOff != null) ok.disabled = s.okOff;
+    },
+    isOpen: () => ov.isConnected,
+    close: () => ov.remove(),
+  });
+  $("res-line").addEventListener("change", () => ctl.lineInput($("res-line").value));
+  sel.addEventListener("change", () => ctl.markInput(sel.value));
+  ov.querySelector("#res-near")?.addEventListener("click", () => ctl.near());
+  ctl.update();
 
-  let run = 0;
-  const update = async () => {
-    $("res-line").value = String(line + 1);
-    sel.value = st.marks.some(m => m.line === line) ? String(line) : "";
-    const pre = $<HTMLElement>("res-pre"), warn = $<HTMLElement>("res-warn"), ok = $<HTMLButtonElement>("res-ok");
-    const mode = getMachineMode(), wcs = machine.protocol === "grbl" ? machine.wcs : "";
-    const my = ++run, at = line;
-    ok.disabled = true; // erst wenn der Vorspann zur gewählten Zeile da ist
-    try {
-      // in der App baut Rust den Vorspann (jobresume.rs), sonst das Fenster – derselbe wie beim Start
-      const p = await resumeInRust(st.loadedLines, at, mode, wcs);
-      if (my !== run || !ov.isConnected) return;
-      pre.textContent = [...p.pre, `→ ${p.rest[0]}`, ...p.rest.slice(1, 3), "…"].join("\n");
-      const w: string[] = [];
-      if (p.toolNote) w.push(t("res.toolNote", { note: p.toolNote }));
-      if (p.pos.x === null || p.pos.y === null) w.push(t("res.noPos"));
-      warn.textContent = w.join(" ");
-      ok.disabled = false;
-    } catch (e) {
-      if (my !== run || !ov.isConnected) return;
-      pre.textContent = "";
-      warn.textContent = (e as Error).message || String(e);
-      ok.disabled = true;
-    }
-    window.dispatchEvent(new CustomEvent("cnc-sim-seek-line", { detail: { line } }));
-  };
-  const setLine = (n: number) => { line = Math.min(st.totalLines - 1, Math.max(1, Math.round(n))); update(); };
-  $("res-line").addEventListener("change", () => setLine((parseFloat($("res-line").value) || 2) - 1));
-  sel.addEventListener("change", () => { if (sel.value) setLine(parseInt(sel.value, 10)); });
-  ov.querySelector("#res-near")?.addEventListener("click", () => setLine(near));
-  update();
-
-  const close = () => ov.remove();
-  ov.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") close(); });
-  ov.addEventListener("mousedown", e => { if (e.target === ov) close(); });
-  $<HTMLElement>("res-cancel").onclick = close;
-  $<HTMLElement>("res-ok").onclick = () => {
-    if (!window.confirm(t("res.confirm", { n: line + 1 }))) return;
-    close();
-    startStreaming(() => machine.connected, log, line);
-  };
+  ov.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") ctl.close(); });
+  ov.addEventListener("mousedown", e => { if (e.target === ov) ctl.close(); });
+  $<HTMLElement>("res-cancel").onclick = () => ctl.close();
+  $<HTMLElement>("res-ok").onclick = () => ctl.ok();
 }

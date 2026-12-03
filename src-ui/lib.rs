@@ -52,6 +52,7 @@ mod plasmalib;
 mod presets;
 mod pz;
 mod relief;
+mod resw;
 mod sb;
 mod scale;
 mod shelf;
