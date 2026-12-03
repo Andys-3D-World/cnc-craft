@@ -15,6 +15,8 @@ import { t } from "../i18n/i18n";
 import { dialogCalc, rustOnly } from "../dialogCalc";
 import { PUZZLE_SHAPES, type PuzzleOptions, type PuzzleShape, type PuzzleResult } from "../puzzle";
 import type { XY } from "../nameConnect";
+import { options } from "./editorState";
+import { loadRustUi } from "../rustUi";
 
 const KEY = "cnc_craft_puzzle";
 interface Opts extends PuzzleOptions { over: boolean; clip: boolean }
@@ -32,19 +34,82 @@ function load(): Opts {
   } catch { return { ...DEF }; }
 }
 
+type Sel = { x: number; y: number; w: number; h: number } | null;
+type Loaded = { name: string; bytes: Uint8Array; ratio: number; src: string } | null;
+
+/** Texte für das Fenster in Rust (src-ui/pz.rs), schon übersetzt */
+function rustTexts(): Record<string, string> {
+  const keys = ["pz.title", "pz.desc", "pz.load", "pz.over", "pz.clip", "pz.clipTip", "pz.w", "pz.h", "pz.shape", "pz.cols", "pz.rows", "pz.tab", "pz.jitter",
+    "pz.dice", "pz.info", "pz.hint", "pz.hintSel", "pz.create", "dlg.cancel", ...PUZZLE_SHAPES.map(k => "pz.shape." + k)];
+  const out: Record<string, string> = Object.fromEntries(keys.map(k => [k, t(k)]));
+  out._icon = icon("puzzle", 20);
+  return out;
+}
+
+/** Bild aus einer Datei für das Puzzle lesen (Name, Daten, Seitenverhältnis, Vorschau); null = ging nicht */
+async function readPicture(f: File): Promise<Loaded> {
+  try {
+    const bytes = new Uint8Array(await f.arrayBuffer());
+    const probe = await createImageShape(f.name, bytes, 100, 0, 0);
+    return { name: f.name, bytes, ratio: probe.img.ph / probe.img.pw, src: probe.img.src };
+  } catch { return null; }
+}
+
 export function openPuzzleDialog(log: (s: string) => void, done: () => void) {
-  const o = load();
-  // Auswahl (in mm, Y nach oben): das Puzzle bekommt deren Größe und Lage
+  // Test-Schalter „Rust“: das Fenster selbst in Rust (src-ui/pz.rs); ohne Rust das bisherige Fenster
+  if (options.rust2d) {
+    void loadRustUi().then(ui => {
+      if (!ui?.open_puzzle_dialog) { openPuzzleDialogTs(log, done); return; }
+      const o = load();
+      const { sel, img, selImg } = selectionInfo();
+      let loaded: Loaded = editImages()[0] ?? null;
+      if (sel && o.over) { o.w = Math.round(sel.w * 10) / 10; o.h = Math.round(sel.h * 10) / 10; }
+      // Bild wählen: das Fenster behält die Daten, Rust bekommt Name, Seitenverhältnis und Vorschau
+      const pick = (cb: (json: string) => void) => {
+        const inp = document.createElement("input");
+        inp.type = "file";
+        inp.accept = "image/png,image/jpeg,image/bmp,image/gif,image/webp,image/avif,.avif";
+        inp.onchange = async () => {
+          const f = inp.files?.[0];
+          if (!f) return;
+          const got = await readPicture(f);
+          if (!got) { log(t("pz.loadFail")); return; }
+          loaded = got;
+          cb(JSON.stringify({ name: got.name, ratio: got.ratio, src: got.src }));
+        };
+        inp.click();
+      };
+      const ctx = { img: img?.img?.src ?? null, selImg: !!selImg, loaded: loaded ? { name: loaded.name, ratio: loaded.ratio, src: loaded.src } : null };
+      try {
+        ui.open_puzzle_dialog(JSON.stringify(rustTexts()), JSON.stringify(o), JSON.stringify(sel), JSON.stringify(ctx), pick, (json: string) => {
+          const { o: p, r } = JSON.parse(json) as { o: Opts; r: PuzzleResult };
+          void insertPuzzle(p, r, o, sel, selImg, loaded, log, done);
+        });
+      } catch (e) { console.warn("puzzle window in Rust failed:", e); openPuzzleDialogTs(log, done); }
+    });
+    return;
+  }
+  openPuzzleDialogTs(log, done);
+}
+
+/** Auswahl beim Öffnen: Größe und Lage (mm, Y nach oben), ein einzelnes ungedrehtes Bild für die Vorschau, genau ein Bild für die Maske */
+function selectionInfo(): { sel: Sel; img: any; selImg: any } {
   const sb = selectionBounds();
   const sel = sb && sb.maxX - sb.minX > 2 && sb.maxY - sb.minY > 2
     ? { x: sb.minX / MM_TO_PIXEL, y: sb.minY / MM_TO_PIXEL, w: (sb.maxX - sb.minX) / MM_TO_PIXEL, h: (sb.maxY - sb.minY) / MM_TO_PIXEL } : null;
-  // ein einzelnes, ungedrehtes Bild zeigen wir in der Vorschau unter den Linien
   const shapes = selectedShapes();
   const img = shapes.length === 1 && shapes[0].type === "image" && shapes[0].img?.src && Math.abs(shapes[0].points[0].y - shapes[0].points[1].y) < 1e-6 ? shapes[0] : null;
-  // genau ein Bild in der Auswahl: das bekommt die Maske
   const selImgs = shapes.filter((q: any) => q.type === "image"), selImg = selImgs.length === 1 ? selImgs[0] : null;
+  return { sel, img, selImg };
+}
+
+function openPuzzleDialogTs(log: (s: string) => void, done: () => void) {
+  const o = load();
+  // Auswahl (in mm, Y nach oben): das Puzzle bekommt deren Größe und Lage; ein einzelnes, ungedrehtes Bild zeigen wir in der
+  // Vorschau unter den Linien; genau ein Bild in der Auswahl bekommt die Maske
+  const { sel, img, selImg } = selectionInfo();
   // im Fenster geladenes Bild (Name, Daten, Seitenverhältnis, Vorschau)
-  let loaded: { name: string; bytes: Uint8Array; ratio: number; src: string } | null = editImages()[0] ?? null; // beim Bearbeiten: Bild des alten Laufs
+  let loaded: Loaded = editImages()[0] ?? null; // beim Bearbeiten: Bild des alten Laufs
   if (sel && o.over) { o.w = Math.round(sel.w * 10) / 10; o.h = Math.round(sel.h * 10) / 10; }
 
   document.getElementById("puzzle-dialog-overlay")?.remove();
@@ -137,15 +202,13 @@ export function openPuzzleDialog(log: (s: string) => void, done: () => void) {
     const f = $<HTMLInputElement>("pz-file").files?.[0];
     $<HTMLInputElement>("pz-file").value = "";
     if (!f) return;
-    try {
-      const bytes = new Uint8Array(await f.arrayBuffer());
-      const probe = await createImageShape(f.name, bytes, 100, 0, 0);
-      loaded = { name: f.name, bytes, ratio: probe.img.ph / probe.img.pw, src: probe.img.src };
-      const info = $<HTMLElement>("pz-loaded");
-      info.textContent = "📷 " + f.name; // fremder Dateiname – nur als Text
-      info.style.display = "";
-      preview();
-    } catch { log(t("pz.loadFail")); }
+    const got = await readPicture(f);
+    if (!got) { log(t("pz.loadFail")); return; }
+    loaded = got;
+    const info = $<HTMLElement>("pz-loaded");
+    info.textContent = "📷 " + f.name; // fremder Dateiname – nur als Text
+    info.style.display = "";
+    preview();
   };
   if (loaded) { $<HTMLElement>("pz-loaded").textContent = "📷 " + loaded.name; $<HTMLElement>("pz-loaded").style.display = ""; }
   $<HTMLElement>("pz-dice").onclick = () => { o.seed = 1 + Math.floor(Math.random() * 99999); preview(); };
@@ -165,30 +228,34 @@ export function openPuzzleDialog(log: (s: string) => void, done: () => void) {
     calc.request(p);
     const got = await calc.settle().finally(() => { inserting = false; });
     if (!got || !ov.isConnected) return;
-    const r = got.r;
-    saveSettings(KEY, { ...p, w: p.over && sel ? o.w : p.w, h: p.over && sel ? o.h : p.h });
     close();
-    const bed = bedSizeMm();
-    const x0 = p.over && sel ? sel.x : (bed.w - p.w) / 2, y0 = p.over && sel ? sel.y : (bed.h - p.h) / 2;
-    const toW = (pts: XY[]) => pts.map(([x, y]) => ({ x: (x0 + x) * MM_TO_PIXEL, y: (y0 + y) * MM_TO_PIXEL }));
-    // alles auf die Schnitt-Ebene (stärkste Linien-Ebene), an der Fräse auf der Linie
-    const cutL = getLayers().filter(l => l.mode === "line").sort((a, c) => c.power - a.power)[0];
-    const extra = { source: t("pz.title"), groupId: "puzzle-" + Math.random().toString(36).slice(2, 10), ...(cutL ? { laserLayerId: cutL.id } : {}) };
-    const made: any[] = [createPolyline(toW(r.outline), true, "on-line", extra), ...r.lines.map(l => createPolyline(toW(l.pts), false, "on-line", extra))];
-    // Bild: das geladene kommt mit aufs Bett (Gravier-Ebene); Maske = Puzzle-Umriss, damit nur im Puzzle graviert wird
-    let pic: any = p.over ? selImg : null;
-    if (pic) forgetSettings(); // die Maske hängt an einem Bild außerhalb des Puzzles: später nicht bearbeitbar
-    if (loaded) {
-      pic = await createImageShape(loaded.name, loaded.bytes, p.w, x0, y0);
-      const engL = getLayers().find(l => l.mode === "fill");
-      if (engL) pic.laserLayerId = engL.id;
-      made.unshift(pic);
-    }
-    if (pic && p.clip) pic.img = { ...pic.img, mask: [toW(r.outline).map(q => toImageUV(pic, q))] };
-    const st = app();
-    st.shapes = [...st.shapes, ...made];
-    st.selectedShapeIds = made.map(s => s.id);
-    log(t(pic && p.clip ? "pz.doneClip" : "pz.done", { n: p.cols * p.rows }));
-    done();
+    await insertPuzzle(p, got.r, o, sel, selImg, loaded, log, done);
   };
+}
+
+/** Einstellungen merken und das Puzzle einfügen (Linien auf die Schnitt-Ebene, Bild mit Maske) – für beide Fenster */
+async function insertPuzzle(p: Opts, r: PuzzleResult, o: Opts, sel: Sel, selImg: any, loaded: Loaded, log: (s: string) => void, done: () => void) {
+  saveSettings(KEY, { ...p, w: p.over && sel ? o.w : p.w, h: p.over && sel ? o.h : p.h });
+  const bed = bedSizeMm();
+  const x0 = p.over && sel ? sel.x : (bed.w - p.w) / 2, y0 = p.over && sel ? sel.y : (bed.h - p.h) / 2;
+  const toW = (pts: XY[]) => pts.map(([x, y]) => ({ x: (x0 + x) * MM_TO_PIXEL, y: (y0 + y) * MM_TO_PIXEL }));
+  // alles auf die Schnitt-Ebene (stärkste Linien-Ebene), an der Fräse auf der Linie
+  const cutL = getLayers().filter(l => l.mode === "line").sort((a, c) => c.power - a.power)[0];
+  const extra = { source: t("pz.title"), groupId: "puzzle-" + Math.random().toString(36).slice(2, 10), ...(cutL ? { laserLayerId: cutL.id } : {}) };
+  const made: any[] = [createPolyline(toW(r.outline), true, "on-line", extra), ...r.lines.map(l => createPolyline(toW(l.pts), false, "on-line", extra))];
+  // Bild: das geladene kommt mit aufs Bett (Gravier-Ebene); Maske = Puzzle-Umriss, damit nur im Puzzle graviert wird
+  let pic: any = p.over ? selImg : null;
+  if (pic) forgetSettings(); // die Maske hängt an einem Bild außerhalb des Puzzles: später nicht bearbeitbar
+  if (loaded) {
+    pic = await createImageShape(loaded.name, loaded.bytes, p.w, x0, y0);
+    const engL = getLayers().find(l => l.mode === "fill");
+    if (engL) pic.laserLayerId = engL.id;
+    made.unshift(pic);
+  }
+  if (pic && p.clip) pic.img = { ...pic.img, mask: [toW(r.outline).map(q => toImageUV(pic, q))] };
+  const st = app();
+  st.shapes = [...st.shapes, ...made];
+  st.selectedShapeIds = made.map(s => s.id);
+  log(t(pic && p.clip ? "pz.doneClip" : "pz.done", { n: p.cols * p.rows }));
+  done();
 }

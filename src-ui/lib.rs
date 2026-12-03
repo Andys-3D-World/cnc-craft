@@ -17,6 +17,7 @@ mod fold;
 mod hinge;
 mod joint;
 mod mandala;
+mod pz;
 mod scale;
 mod shelf;
 mod slot;
@@ -61,6 +62,9 @@ mod shapebox;
 #[path = "../src-tauri/src/boxgen.rs"]
 #[allow(dead_code, unused_imports)]
 mod boxgen;
+#[path = "../src-tauri/src/puzzle.rs"]
+#[allow(dead_code, unused_imports)]
+mod puzzle;
 #[path = "../src-tauri/src/shapes.rs"]
 #[allow(dead_code, unused_imports)]
 mod shapes;

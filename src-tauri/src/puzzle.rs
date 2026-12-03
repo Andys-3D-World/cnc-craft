@@ -9,11 +9,11 @@ use crate::jsmath::{self, js_round};
 use crate::landscape::Rng;
 use crate::nameconnect::{clip_lines, grow, ScoreLine, XY};
 use crate::ornament::round_rect;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::f64::consts::PI;
 
-#[derive(Deserialize, Clone, Debug, Default)]
+#[derive(Deserialize, Serialize, Clone, Debug, Default, PartialEq)]
 #[serde(default)]
 pub struct PuzzleOptions {
     pub w: f64,
