@@ -17,6 +17,9 @@ import { themeList, type Theme } from "../themes";
 import { themeSelectHtml, fillSelect, isTheme } from "./themePicker";
 import { SLOT_SHAPES, type SlotOrnamentOptions, type SlotResult, type SlotShape } from "../slotOrnament";
 import { asLength } from "../units";
+import { options } from "./editorState";
+import { loadRustUi } from "../rustUi";
+import { THEMES } from "../themes";
 
 const KEY = "cnc_craft_slotornament";
 type Opts = SlotOrnamentOptions & { theme: Theme };
@@ -53,7 +56,37 @@ function previewSvg(r: SlotResult): string {
   return `<svg viewBox="0 0 ${(W + 4).toFixed(1)} ${(H + 4).toFixed(1)}" style="width:100%;max-height:300px;">${part(r.a.cut, r.a.lines, 0)}${part(r.b.cut, r.b.lines, dxB)}</svg>`;
 }
 
+/** Texte für das Fenster in Rust (src-ui/slot.rs), schon übersetzt */
+function rustTexts(): Record<string, string> {
+  const keys = ["so.title", "so.desc", "deco.theme", "orn.shape", "orn.points", "so.size", "box.t", "so.clear", "orn.hanger", "orn.holeD", "orn.deco",
+    "orn.border", "so.info", "so.hint", "so.create", "dlg.cancel", ...THEMES.map(k => "deco.theme." + k), ...SLOT_SHAPES.map(k => "orn.shape." + k),
+    ...HANGERS.map(k => "orn.hang." + k), ...ORNAMENT_DECOS.map(k => "orn.deco." + k)];
+  const out: Record<string, string> = Object.fromEntries(keys.map(k => [k, t(k)]));
+  out._icon = icon("slotOrnament", 20);
+  return out;
+}
+
 export function openSlotOrnamentDialog(log: (s: string) => void, done: () => void) {
+  // Test-Schalter „Rust“: das Fenster selbst in Rust (src-ui/slot.rs); ohne Rust das bisherige Fenster
+  if (options.rust2d) {
+    void loadRustUi().then(ui => {
+      if (!ui?.open_slot_ornament_dialog) { openSlotOrnamentDialogTs(log, done); return; }
+      try {
+        ui.open_slot_ornament_dialog(JSON.stringify(rustTexts()), JSON.stringify(load()), (json: string) => {
+          const { o, r } = JSON.parse(json) as { o: Opts; r: SlotResult };
+          saveSettings(KEY, o);
+          place(r);
+          log(t("so.done"));
+          done();
+        });
+      } catch (e) { console.warn("slot ornament window in Rust failed:", e); openSlotOrnamentDialogTs(log, done); }
+    });
+    return;
+  }
+  openSlotOrnamentDialogTs(log, done);
+}
+
+function openSlotOrnamentDialogTs(log: (s: string) => void, done: () => void) {
   const o = load();
   document.getElementById("slot-dialog-overlay")?.remove();
   const ov = document.createElement("div");

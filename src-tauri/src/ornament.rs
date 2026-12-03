@@ -12,7 +12,7 @@ use crate::landscape::{scene, SceneOptions};
 use crate::nameconnect::{bounds, clip_lines, grow, in_region, outline_lines, union, union_many, Bounds, ScoreLine, XY};
 use crate::polyclip::{self, v8_sort, Multi, Op};
 use crate::seasonshapes::{season_motif, season_outline, season_topper};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::f64::consts::PI;
 
@@ -927,7 +927,7 @@ fn two_layers(o: &OrnamentOptions, text: &OrnamentText) -> Result<Value, String>
 
 // ---------- 3D-Steckanhänger (slotOrnament.ts) ----------
 
-#[derive(Deserialize, Clone, Debug, Default)]
+#[derive(Deserialize, Serialize, Clone, Debug, Default, PartialEq)]
 #[serde(rename_all = "camelCase", default)]
 pub struct SlotOptions {
     pub shape: String,

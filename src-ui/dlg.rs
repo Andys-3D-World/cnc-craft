@@ -75,7 +75,7 @@ pub fn num(s: &str, def: f64, lo: f64, hi: f64) -> f64 {
 
 /// Zahl wie String(Number(v.toFixed(n))) im Fenster: gerundet, ohne Nullen am Ende
 pub fn fix(v: f64, n: usize) -> String {
-    let r: f64 = format!("{v:.n$}").parse().unwrap_or(v);
+    let r: f64 = crate::jsmath::to_fixed(v, n).parse().unwrap_or(v);
     let s = format!("{r}");
     if s == "-0" { "0".into() } else { s }
 }

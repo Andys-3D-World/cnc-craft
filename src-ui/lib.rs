@@ -19,6 +19,8 @@ mod joint;
 mod mandala;
 mod scale;
 mod shelf;
+mod slot;
+mod themes;
 mod vent;
 #[path = "../src-tauri/src/gcodesim.rs"]
 #[allow(dead_code, unused_imports)]
@@ -41,6 +43,24 @@ mod joints;
 #[path = "../src-tauri/src/slotparts.rs"]
 #[allow(dead_code, unused_imports)]
 mod slotparts;
+#[path = "../src-tauri/src/ornament.rs"]
+#[allow(dead_code, unused_imports)]
+mod ornament;
+#[path = "../src-tauri/src/landscape.rs"]
+#[allow(dead_code, unused_imports)]
+mod landscape;
+#[path = "../src-tauri/src/nameconnect.rs"]
+#[allow(dead_code, unused_imports)]
+mod nameconnect;
+#[path = "../src-tauri/src/seasonshapes.rs"]
+#[allow(dead_code, unused_imports)]
+mod seasonshapes;
+#[path = "../src-tauri/src/shapebox.rs"]
+#[allow(dead_code, unused_imports)]
+mod shapebox;
+#[path = "../src-tauri/src/boxgen.rs"]
+#[allow(dead_code, unused_imports)]
+mod boxgen;
 #[path = "../src-tauri/src/shapes.rs"]
 #[allow(dead_code, unused_imports)]
 mod shapes;
