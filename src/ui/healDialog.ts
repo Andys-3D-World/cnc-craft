@@ -3,7 +3,9 @@
  * Geometrie: joinPaths.ts. Punkte bleiben, wo sie sind; nur die Lücke (höchstens die eingestellte Weite) wird überbrückt.
  * Ein Rückgängig-Schritt. Was offen bleibt, wird gemeldet und ausgewählt, damit man es sieht.
  */
-import { t } from "../i18n/i18n";
+import { t, keysWithPrefix } from "../i18n/i18n";
+import { options } from "../editor/editorState";
+import { loadRustUi } from "../rustUi";
 import { state } from "../main";
 import { pts as rustPts } from "../editor/pathOpsRust";
 import { replaceWithJoined } from "../offsetModes";
@@ -28,12 +30,53 @@ function healable(s: any): boolean {
   return shapeToPaths(s).length === 1;
 }
 
+/** Offene Pfade verbinden (Lücke tol mm, schon geprüft): ersetzt sie, wählt aus, was offen blieb (sonst die neuen),
+ *  schreibt ins Protokoll und gibt den Ergebnis-Text zurück – für beide Fenster */
+function healRun(open: any[], tol: number, log: (s: string) => void, onChange: () => void): string {
+  try { localStorage.setItem(KEY, String(tol)); } catch { /* nur Komfort */ }
+  const items = open.map((s: any) => ({ ref: s, pts: shapeToPaths(s)[0]?.pts || [] }));
+  // nur Rust (pathops.rs, op "joinChains", als WebAssembly) – nennt die Formen mit ihrer Stelle in der Liste
+  type Sum = { closed: { pts: { x: number; y: number }[]; from: number[] }[]; left: { from: number[]; gap: number }[] };
+  const sum = rustOnly<Sum>("path_op_check", { job: { op: "joinChains", items: items.map((i: any) => rustPts(i.pts)), tol: tol * MM_TO_PIXEL, keepGaps: true } }, "joinChains",
+    (x: unknown) => x, (x: any) => !!x && Array.isArray(x.closed) && x.closed.every((c: any) => c.from.every((i: number) => open[i])) && x.left.every((l: any) => l.from.every((i: number) => open[i])));
+  const r = { closed: sum.closed.map(c => ({ pts: c.pts, from: c.from.map(i => open[i]) })), left: sum.left.map(l => ({ from: l.from.map(i => open[i]), gap: l.gap })) };
+  const made = r.closed.length ? replaceWithJoined(state, r.closed) : [];
+  const from = r.closed.reduce((n, c) => n + c.from.length, 0);
+  const leftShapes = r.left.flatMap(l => l.from);
+  const lines = [t("heal.done", { k: made.length, n: from })];
+  if (r.left.length) {
+    const gaps = r.left.slice(0, 8).map(l => fmtLenU(l.gap / MM_TO_PIXEL, 2)).join(", ");
+    lines.push(t("heal.left", { n: r.left.length, gaps: gaps + (r.left.length > 8 ? " …" : "") }));
+  }
+  lines.forEach(l => log(l));
+  // Offene zeigen; ist nichts offen geblieben, die neuen
+  const show = leftShapes.length ? leftShapes : made;
+  state.selectedShapeIds = show.map((s: any) => s.id);
+  onChange();
+  return lines.join("\n");
+}
+
 export function openHealDialog(log: (s: string) => void, onChange: () => void) {
   const ids = new Set(state.selectedShapeIds);
   const sel = state.shapes.filter((s: any) => ids.has(s.id));
   const scope = sel.length ? sel : state.shapes;
   const open = scope.filter(healable);
 
+  // Schalter „Rust“: das Fenster in Rust (src-ui/heal.rs); ohne Rust das bisherige Fenster
+  if (options.rust2d) {
+    void loadRustUi().then(ui => {
+      if (!ui?.open_heal_dialog) { openHealTs(sel, open, log, onChange); return; }
+      document.getElementById("heal-overlay")?.remove();
+      const texts = Object.fromEntries(keysWithPrefix("heal.").map(k => [k, t(k)]));
+      ui.open_heal_dialog(JSON.stringify(texts), JSON.stringify({ tol: String(savedTol()), n: open.length, sel: sel.length > 0 }),
+        { run: (tol: number) => healRun(open, tol, log, onChange) });
+    });
+    return;
+  }
+  openHealTs(sel, open, log, onChange);
+}
+
+function openHealTs(sel: any[], open: any[], log: (s: string) => void, onChange: () => void) {
   document.getElementById("heal-overlay")?.remove();
   const ov = document.createElement("div");
   ov.id = "heal-overlay";
@@ -67,31 +110,8 @@ export function openHealDialog(log: (s: string) => void, onChange: () => void) {
     const tol = parseFloat(input.value);
     const res = q("heal-result");
     if (!(tol >= MIN_TOL && tol <= MAX_TOL)) { res.textContent = t("heal.badTol", { min: MIN_TOL, max: MAX_TOL }); return; }
-    try { localStorage.setItem(KEY, String(tol)); } catch { /* nur Komfort */ }
-    const items = open.map((s: any) => ({ ref: s, pts: shapeToPaths(s)[0]?.pts || [] }));
-    // in der App verbindet Rust (pathops.rs, op "joinChains") und nennt die Formen mit ihrer Stelle in der Liste
     run.disabled = true;
-    // nur Rust (pathops.rs, als WebAssembly)
-    type Sum = { closed: { pts: { x: number; y: number }[]; from: number[] }[]; left: { from: number[]; gap: number }[] };
-    const sum = rustOnly<Sum>("path_op_check", { job: { op: "joinChains", items: items.map((i: any) => rustPts(i.pts)), tol: tol * MM_TO_PIXEL, keepGaps: true } }, "joinChains",
-      (x: unknown) => x, (x: any) => !!x && Array.isArray(x.closed) && x.closed.every((c: any) => c.from.every((i: number) => open[i])) && x.left.every((l: any) => l.from.every((i: number) => open[i])));
-    if (!ov.isConnected) return; // inzwischen geschlossen
-    const r = { closed: sum.closed.map(c => ({ pts: c.pts, from: c.from.map(i => open[i]) })), left: sum.left.map(l => ({ from: l.from.map(i => open[i]), gap: l.gap })) };
-    const made = r.closed.length ? replaceWithJoined(state, r.closed) : [];
-    const from = r.closed.reduce((n, c) => n + c.from.length, 0);
-    const leftShapes = r.left.flatMap(l => l.from);
-    const lines = [t("heal.done", { k: made.length, n: from })];
-    if (r.left.length) {
-      const gaps = r.left.slice(0, 8).map(l => fmtLenU(l.gap / MM_TO_PIXEL, 2)).join(", ");
-      lines.push(t("heal.left", { n: r.left.length, gaps: gaps + (r.left.length > 8 ? " …" : "") }));
-    }
-    lines.forEach(l => log(l));
-    res.textContent = lines.join("\n");
-    // Offene zeigen; ist nichts offen geblieben, die neuen
-    const show = leftShapes.length ? leftShapes : made;
-    state.selectedShapeIds = show.map((s: any) => s.id);
-    run.disabled = true;
-    onChange();
+    res.textContent = healRun(open, tol, log, onChange);
   };
   input.focus();
   input.select();

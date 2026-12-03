@@ -23,6 +23,7 @@ mod fbx;
 mod fold;
 mod gear;
 mod gref;
+mod heal;
 mod hinge;
 mod joint;
 mod lt;
