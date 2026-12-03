@@ -25,6 +25,7 @@ mod pz;
 mod scale;
 mod shelf;
 mod slot;
+mod tc;
 mod themes;
 mod vent;
 #[path = "../src-tauri/src/gcodesim.rs"]
@@ -75,6 +76,24 @@ mod shapes;
 #[path = "../src-tauri/src/birdhouse.rs"]
 #[allow(dead_code, unused_imports)]
 mod birdhouse;
+#[path = "../src-tauri/src/testcard.rs"]
+#[allow(dead_code, unused_imports)]
+mod testcard;
+#[path = "../src-tauri/src/singleline.rs"]
+#[allow(dead_code, unused_imports)]
+mod singleline;
+#[path = "../src-tauri/src/gcodelint.rs"]
+#[allow(dead_code, unused_imports)]
+mod gcodelint;
+#[path = "../src-tauri/src/importdxf.rs"]
+#[allow(dead_code, unused_imports)]
+mod importdxf;
+#[path = "../src-tauri/src/importsvg.rs"]
+#[allow(dead_code, unused_imports)]
+mod importsvg;
+#[path = "../src-tauri/src/importplt.rs"]
+#[allow(dead_code, unused_imports)]
+mod importplt;
 #[path = "../src-tauri/src/geargen.rs"]
 #[allow(dead_code, unused_imports)]
 mod geargen;

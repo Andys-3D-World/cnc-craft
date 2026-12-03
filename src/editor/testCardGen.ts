@@ -1,8 +1,8 @@
 /**
  * LASER-TESTKARTE – Fenster mit Vorschau. Rechnung: testCard.ts, Ablesen nach dem Lasern: testCardRead.ts.
  */
-import { loadSettings, matchDefaults, saveSettings } from "./genRun";
-import { app, bedSizeMm } from "./editorState";
+import { loadSettings, matchDefaults, saveSettings, editContext } from "./genRun";
+import { app, bedSizeMm, options } from "./editorState";
 import { createPolyline, MM_TO_PIXEL, newId, type Pt } from "../shapeTransform";
 import type { LaserLayer } from "../laserLayers";
 import { ensureLayer } from "./materialTest";
@@ -14,6 +14,7 @@ import { keysWithPrefix, t } from "../i18n/i18n";
 import { DEFAULT_CARD, LASER_TYPES, PANEL_IDS, type CardResult, type Role, type TestCardOptions } from "../testCard";
 import { helpHtml, openTestCardRead, latestCardOnBed } from "./testCardRead";
 import { rustOnly } from "../wasm/rustNow";
+import { loadRustUi } from "../rustUi";
 
 /** Die Karte baut nur Rust (testcard.rs, test_card als WebAssembly) mit den Testkarten-Texten der Sprache; sonst ein Fehler */
 function cardNow(m: TestCardOptions): CardResult {
@@ -103,7 +104,52 @@ function previewSvg(o: TestCardOptions, card: CardResult): string {
   return out.join("");
 }
 
+/** Texte für das Fenster in Rust (src-ui/tc.rs), schon übersetzt – alle tcard.*-Texte (auch die der Karte) und die geteilten */
+function rustTexts(): Record<string, string> {
+  const keys = [...keysWithPrefix("tcard."), "mt.cell", "mt.pMin", "mt.pMax", "mt.cols", "mt.rows", "mt.labelPower", "mt.labelSpeed", "laser.interval", "dlg.cancel"];
+  return Object.fromEntries(keys.map(k => [k, t(k)]));
+}
+
+/** Karte einfügen, Werte merken, melden – für beide Fenster */
+async function placeCard(m: TestCardOptions, card: CardResult, log: (s: string) => void, done: () => void) {
+  saveSettings(KEY, m);
+  try {
+    const n = await insertCard(m, card);
+    log(t("tcard.done", { n, p: card.placed.length }));
+    if (card.left.length) log("⚠ " + t("tcard.w.left", { list: card.left.map(p => t("tcard.p." + p)).join(", ") }));
+  } catch {
+    log(t("mt.fontError"));
+  }
+  done();
+}
+
+/** Z-Achse: verbundenes Board sagt keine Z-Strecke -> keine Fokus-Leiter */
+const noZ = () => machine.connected && !(parseFloat(machine.settings.get("$132") ?? "1") > 0);
+
 export function openTestCardDialog(log: (s: string) => void, done: () => void) {
+  // Test-Schalter „Rust“: das Fenster selbst in Rust (src-ui/tc.rs); ohne Rust das bisherige Fenster
+  if (options.rust2d) {
+    const inEdit = editContext(); // beim Bearbeiten: Werte des alten Laufs (das Fenster öffnet erst gleich)
+    void loadRustUi().then(ui => inEdit(() => {
+      if (!ui?.open_test_card_dialog) { openTestCardDialogTs(log, done); return; }
+      const bed = bedSizeMm();
+      const ctx = { notLaser: !isLaser(), hasOld: !!latestCardOnBed(), bedW: bed.w, bedH: bed.h };
+      // noZ fragt das Rust-Fenster bei jeder Änderung (wie das alte Fenster); read öffnet das Ablese-Fenster der letzten Karte
+      const host = { noZ, read: () => { const c = latestCardOnBed(); if (c) openTestCardRead(c.shapes, c.settings, log); } };
+      try {
+        ui.open_test_card_dialog(JSON.stringify(rustTexts()), JSON.stringify(load()), JSON.stringify(ctx), host, (json: string) => {
+          const { o, r } = JSON.parse(json) as { o: TestCardOptions; r: CardResult };
+          if (!validCard(o)) return;
+          void placeCard(o, r, log, done);
+        });
+      } catch (e) { console.warn("test card window in Rust failed:", e); openTestCardDialogTs(log, done); }
+    }));
+    return;
+  }
+  openTestCardDialogTs(log, done);
+}
+
+function openTestCardDialogTs(log: (s: string) => void, done: () => void) {
   const o = load();
   document.getElementById("tc-dialog-overlay")?.remove();
   const ov = document.createElement("div");
@@ -180,8 +226,6 @@ export function openTestCardDialog(log: (s: string) => void, done: () => void) {
     return out;
   };
 
-  /** Z-Achse: verbundenes Board sagt keine Z-Strecke -> keine Fokus-Leiter */
-  const noZ = () => machine.connected && !(parseFloat(machine.settings.get("$132") ?? "1") > 0);
 
   const preview = () => {
     const m = read();
@@ -222,15 +266,7 @@ export function openTestCardDialog(log: (s: string) => void, done: () => void) {
     if (!validCard(m)) return;
     let card: CardResult;
     try { card = cardNow(m); } catch { log(t("tcard.noRust")); return; }
-    saveSettings(KEY, m);
     close();
-    try {
-      const n = await insertCard(m, card);
-      log(t("tcard.done", { n, p: card.placed.length }));
-      if (card.left.length) log("⚠ " + t("tcard.w.left", { list: card.left.map(p => t("tcard.p." + p)).join(", ") }));
-    } catch {
-      log(t("mt.fontError"));
-    }
-    done();
+    await placeCard(m, card, log, done);
   };
 }
