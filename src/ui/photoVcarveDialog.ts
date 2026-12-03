@@ -15,13 +15,10 @@ import { resampleGray } from "../relief/imageRelief.ts";
 import { withPost, postedText, postFileName, postExtensions } from "../post/postExport";
 import { coneDepth, photoRun, PhotoOpts, PhotoPlan, tooMuch, widthAtDepth } from "../photoVcarve.ts";
 import { dialogCalc } from "../dialogCalc";
+import { Frame, fBtn, fCheck, fNum, fSel, openFrame } from "./formWindow";
 
 const KEY = "cnc_craft_photo_vcarve";
 const SAFE_Z = 5.0; // wie cam.ts
-
-function esc(s: string): string {
-  return s.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
-}
 
 /** G-Code aus dem Plan */
 /** Bahnen und Plan eines Fotos – in der App von Rust (photovcarve.rs, photo_check), sonst von photoVcarve.ts */
@@ -70,50 +67,11 @@ export async function openPhotoVcarve(name: string, bytes: Uint8Array, log: (s: 
   o.h = +(o.w * H / W).toFixed(2);
   o.stepDown = Math.max(0.05, +(tool().stepZ || 1).toFixed(2));
 
-  const num = (id: string, label: string, unit = "mm", step = "0.1", tip = "") =>
-    `<div class="dlg-row"${tip ? ` data-tip="${esc(t(tip))}"` : ""}><span>${esc(t(label))}</span><span class="dlg-num"><input id="${id}" type="number" step="${step}" class="prop-input"><em>${unit}</em></span></div>`;
-  const ov = document.createElement("div");
-  ov.id = "pvc-overlay";
-  ov.className = "dlg-overlay";
-  ov.innerHTML = `
-    <div class="dlg-box" role="dialog" style="width:min(980px, calc(100vw - 32px));">
-      <h3>🖼️ ${esc(t("pvc.title"))} <span class="dlg-hint" style="font-weight:400;">${esc(name)}</span></h3>
-      <div class="dlg-hint">${esc(t("pvc.intro"))}</div>
-      <div class="c3d-grid">
-        <div class="c3d-form">
-          <div class="dlg-row"><span>${esc(t("pvc.tool"))}</span>
-            <select id="pvc-tool" class="prop-input" style="width:170px;">${tools.map(x => `<option value="${esc(x.id)}">${esc(x.name)} · ${x.angle}°</option>`).join("")}</select></div>
-          ${num("pvc-w", "c3d.sizeX")}${num("pvc-h", "c3d.sizeY")}
-          ${num("pvc-x0", "c3d.posX")}${num("pvc-y0", "c3d.posY")}
-          ${num("pvc-spacing", "pvc.spacing", "mm", "0.05", "pvc.spacingTip")}
-          ${num("pvc-depth", "pvc.maxDepth", "mm", "0.1", "pvc.maxDepthTip")}
-          ${num("pvc-step", "c3d.stepDown")}
-          <div class="dlg-row"><span>${esc(t("pvc.lines"))}</span><select id="pvc-lines" class="prop-input" style="width:auto;">
-            ${[0, 45, 90, 135].map(a => `<option value="${a}">${a}°</option>`).join("")}</select></div>
-          ${num("pvc-contrast", "rlf.contrast", "", "0.1")}${num("pvc-gamma", "rlf.gamma", "", "0.1", "pvc.gammaTip")}
-          <label class="eng-ck" data-tip="${esc(t("pvc.invertTip"))}"><input type="checkbox" id="pvc-invert"> ${esc(t("pvc.invert"))}</label>
-          <div class="dlg-hint" id="pvc-info"></div>
-          <div class="dlg-hint" id="pvc-warn" style="color:var(--lt-amber, #ffb454);"></div>
-        </div>
-        <canvas id="pvc-cv" style="width:100%;border-radius:6px;display:block;"></canvas>
-      </div>
-      <div class="dlg-buttons">
-        <button id="pvc-load" class="btn-primary">${esc(t("c3d.load"))}</button>
-        <button id="pvc-save" class="btn-secondary">💾 ${esc(t("c3d.save"))}</button>
-        <button id="pvc-close" class="btn-secondary" style="margin-left:auto;">${esc(t("dlg.close"))}</button>
-      </div>
-    </div>`;
-  document.body.appendChild(ov);
-  const $ = <E extends HTMLElement = HTMLInputElement>(id: string) => ov.querySelector("#" + id) as E;
   const fields: [string, "w" | "h" | "x0" | "y0" | "spacing" | "maxDepth" | "stepDown" | "contrast" | "gamma", number, number][] = [
     ["pvc-w", "w", 1, 5000], ["pvc-h", "h", 1, 5000], ["pvc-x0", "x0", -5000, 5000], ["pvc-y0", "y0", -5000, 5000], ["pvc-spacing", "spacing", 0.1, 10],
     ["pvc-depth", "maxDepth", 0.05, 20], ["pvc-step", "stepDown", 0.05, 20], ["pvc-contrast", "contrast", 0.2, 5], ["pvc-gamma", "gamma", 0.2, 5]];
-  const fill = () => {
-    for (const [id, k] of fields) if (document.activeElement !== $(id)) $(id).value = String(o[k]);
-    $<HTMLSelectElement>("pvc-tool").value = o.toolId;
-    $<HTMLSelectElement>("pvc-lines").value = String(o.lines);
-    $("pvc-invert").checked = o.invert;
-  };
+  let fr: Frame | null = null;
+  const fill = () => fr?.fill(Object.fromEntries(fields.map(([id, k]) => [id, String(o[k])])), { "pvc-tool": o.toolId, "pvc-lines": String(o.lines) }, { "pvc-invert": o.invert });
   const opts = (): PhotoOpts => {
     const tl = tool();
     return { x0: o.x0, y0: o.y0, w: o.w, h: o.h, spacing: o.spacing, angle: tl.angle, tipDia: tl.tipDia, toolDia: tl.diameter, maxDepth: o.maxDepth, stepDown: o.stepDown, lines: o.lines };
@@ -137,7 +95,7 @@ export async function openPhotoVcarve(name: string, bytes: Uint8Array, log: (s: 
     x => photoRun(cur!.g, cur!.nx, cur!.ny, x.p, x.feed, x.plunge, SAFE_Z), (r, x) => shown(r, x), { usable: r => !!r.plan && Array.isArray(r.plan.segs) && Array.isArray(r.lines) && [r.cut, r.air, r.width, r.plan.deepest, r.plan.clipped].every(Number.isFinite) });
   const compute = () => {
     const p = opts();
-    if (tooMuch(p)) { plan = null; calc.drop(); $<HTMLElement>("pvc-warn").textContent = t("pvc.tooMuch"); $<HTMLElement>("pvc-info").textContent = ""; enable(); return; }
+    if (tooMuch(p)) { plan = null; calc.drop(); fr?.text("pvc-warn", t("pvc.tooMuch")); fr?.text("pvc-info", ""); enable(); return; }
     // Bild auf das Raster der Linien bringen (feiner sieht man nicht), dann Kontrast und Helligkeit
     const cell = Math.max(0.1, o.spacing / 2);
     const nx = Math.max(2, Math.min(1500, Math.round(o.w / cell))), ny = Math.max(2, Math.min(1500, Math.round(o.h / cell)));
@@ -162,31 +120,31 @@ export async function openPhotoVcarve(name: string, bytes: Uint8Array, log: (s: 
     calc.request({ p, feed: tl.feedrate || 800, plunge: tl.plungeFeed ?? DEFAULT_PLUNGE, look });
   };
   const shown = (r: PhotoOut, x: PvIn) => {
-    if (!ov.isConnected) return;
+    if (!fr?.alive()) return;
     const p = x.p;
     plan = r.plan;
     draw(p, plan);
-    $<HTMLElement>("pvc-info").textContent = plan.segs.length
+    fr.text("pvc-info", plan.segs.length
       ? t("pvc.info", { n: plan.lines, d: plan.deepest.toFixed(2), b: r.width.toFixed(2), m: Math.max(1, Math.round(photoMinutes(r, tool()))) })
-      : t("pvc.empty");
+      : t("pvc.empty"));
     const warn: string[] = [];
     if (plan.clipped > 0.02) warn.push(t("pvc.warnClip", { p: Math.round(plan.clipped * 100), d: Math.min(p.maxDepth, coneDepth(p)).toFixed(2) }));
     if (tool().tipDia > p.spacing / 2) warn.push(t("pvc.warnTip", { d: tool().tipDia }));
     if (p.x0 < -1e-6 || p.y0 < -1e-6 || p.x0 + p.w > bed.w + 1e-6 || p.y0 + p.h > bed.h + 1e-6) warn.push(t("pvc.warnBed", { w: bed.w, h: bed.h }));
-    $<HTMLElement>("pvc-warn").textContent = warn.join(" ");
+    fr.text("pvc-warn", warn.join(" "));
     enable();
   };
   /** Ergebnis zu den aktuellen Einstellungen (null: nichts zu fräsen) */
   const ready = async () => {
     compute();
     const got = await calc.settle();
-    return ov.isConnected && got && got.r.plan.segs.length ? got : null;
+    return fr?.alive() && got && got.r.plan.segs.length ? got : null;
   };
-  const enable = () => { for (const id of ["pvc-load", "pvc-save"]) $<HTMLButtonElement>(id).disabled = !plan?.segs.length; };
+  const enable = () => { for (const id of ["pvc-load", "pvc-save"]) fr?.off(id, !plan?.segs.length); };
 
   /** Vorschau: so breit, wie die Nuten werden */
   const draw = (p: PhotoOpts, pl: PhotoPlan) => {
-    const cv = $<HTMLCanvasElement>("pvc-cv");
+    const cv = fr!.canvas();
     const k = Math.min(900 / p.w, 900 / p.h);
     cv.width = Math.max(1, Math.round(p.w * k)); cv.height = Math.max(1, Math.round(p.h * k));
     const ctx = cv.getContext("2d")!;
@@ -206,35 +164,16 @@ export async function openPhotoVcarve(name: string, bytes: Uint8Array, log: (s: 
   };
 
   let timer = 0;
-  const later = () => { clearTimeout(timer); timer = window.setTimeout(() => { if (ov.isConnected) compute(); }, 120); };
-  for (const [id, k, lo, hi] of fields) $(id).addEventListener("input", () => {
-    const v = parseFloat($(id).value);
-    if (!Number.isFinite(v) || v < lo || v > hi) return;
-    o[k] = v;
-    // Seitenverhältnis des Fotos bleibt
-    if (k === "w") o.h = +(v * H / W).toFixed(2);
-    if (k === "h") o.w = +(v * W / H).toFixed(2);
-    fill(); later();
-  });
-  for (const [id] of fields) $(id).addEventListener("change", () => { $(id).blur(); fill(); });
-  $<HTMLSelectElement>("pvc-tool").addEventListener("change", e => {
-    o.toolId = (e.target as HTMLSelectElement).value;
-    o.stepDown = Math.max(0.05, +(tool().stepZ || 1).toFixed(2));
-    fill(); later();
-  });
-  $<HTMLSelectElement>("pvc-lines").addEventListener("change", e => { o.lines = +(e.target as HTMLSelectElement).value; later(); });
-  $("pvc-invert").addEventListener("change", () => { o.invert = $("pvc-invert").checked; later(); });
+  const later = () => { clearTimeout(timer); timer = window.setTimeout(() => { if (fr?.alive()) compute(); }, 120); };
   const keep = () => { try { localStorage.setItem(KEY, JSON.stringify({ toolId: o.toolId, w: o.w, spacing: o.spacing, maxDepth: o.maxDepth, lines: o.lines, contrast: o.contrast, gamma: o.gamma, invert: o.invert })); } catch { /* egal */ } };
-  const close = () => { clearTimeout(timer); calc.close(); ov.remove(); };
-  ov.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") close(); });
-  $<HTMLButtonElement>("pvc-close").onclick = close;
-  $<HTMLButtonElement>("pvc-load").onclick = async () => {
+  const close = () => { clearTimeout(timer); calc.close(); fr?.remove(); };
+  const load = async () => {
     const got = await ready();
     if (!got) return;
     keep();
     if (loadGcodeFromText(photoGcode(got.r, got.o.p, tool()), t("pvc.jobName", { name }), log)) { log(t("pvc.loaded")); close(); }
   };
-  $<HTMLButtonElement>("pvc-save").onclick = async () => {
+  const saveIt = async () => {
     const got = await ready();
     if (!got) return;
     keep();
@@ -245,6 +184,41 @@ export async function openPhotoVcarve(name: string, bytes: Uint8Array, log: (s: 
       if (filePath) { await writeFile(filePath, new TextEncoder().encode(text)); log(t("gcw.saved", { p: filePath })); }
     } catch (err) { log(t("gcw.saveError", { e: String(err) })); }
   };
+  const num = (id: string, label: string, unit = "mm", step = "0.1", tip = "") => fNum(id, label, unit, step, tip);
+  fr = await openFrame({
+    ov: "pvc-overlay", width: "min(980px, calc(100vw - 32px))", head: `🖼️ ${t("pvc.title")} `, sub: name, intro: t("pvc.intro"),
+    form: [
+      fSel("pvc-tool", "pvc.tool", tools.map(x => [x.id, `${x.name} · ${x.angle}°`])),
+      num("pvc-w", "c3d.sizeX"), num("pvc-h", "c3d.sizeY"), num("pvc-x0", "c3d.posX"), num("pvc-y0", "c3d.posY"),
+      num("pvc-spacing", "pvc.spacing", "mm", "0.05", "pvc.spacingTip"), num("pvc-depth", "pvc.maxDepth", "mm", "0.1", "pvc.maxDepthTip"), num("pvc-step", "c3d.stepDown"),
+      fSel("pvc-lines", "pvc.lines", [0, 45, 90, 135].map(a => [String(a), `${a}°`]), "width:auto;"),
+      num("pvc-contrast", "rlf.contrast", "", "0.1"), num("pvc-gamma", "rlf.gamma", "", "0.1", "pvc.gammaTip"),
+      fCheck("pvc-invert", "pvc.invert", "", "pvc.invertTip")],
+    info: { id: "pvc-info", style: "" }, warn: { id: "pvc-warn", style: "color:var(--lt-amber, #ffb454);" },
+    canvas: { id: "pvc-cv", style: "width:100%;border-radius:6px;display:block;" },
+    buttons: [fBtn("pvc-load", "btn-primary", t("c3d.load")), fBtn("pvc-save", "btn-secondary", `💾 ${t("c3d.save")}`)],
+    close: { id: "pvc-close", text: t("dlg.close") },
+  }, {
+    input: (id, value) => {
+      const f = fields.find(x => x[0] === id);
+      if (!f) return;
+      const [, k, lo, hi] = f, v = parseFloat(value);
+      if (!Number.isFinite(v) || v < lo || v > hi) return;
+      o[k] = v;
+      // Seitenverhältnis des Fotos bleibt
+      if (k === "w") o.h = +(v * H / W).toFixed(2);
+      if (k === "h") o.w = +(v * W / H).toFixed(2);
+      fill(); later();
+    },
+    change: () => fill(),
+    select: (id, v) => {
+      if (id === "pvc-tool") { o.toolId = v; o.stepDown = Math.max(0.05, +(tool().stepZ || 1).toFixed(2)); fill(); later(); }
+      if (id === "pvc-lines") { o.lines = +v; later(); }
+    },
+    check: (id, on) => { if (id === "pvc-invert") { o.invert = on; later(); } },
+    click: id => { if (id === "pvc-load") void load(); if (id === "pvc-save") void saveIt(); },
+    close,
+  });
   fill();
   compute();
 }

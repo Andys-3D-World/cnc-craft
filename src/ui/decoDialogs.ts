@@ -21,9 +21,9 @@ import { dialogCalc, rustOnly } from "../dialogCalc";
 import { rustOnly as rustNowOnly } from "../wasm/rustNow";
 import { MOULD_KINDS, MouldKind, MouldOpts } from "../deco/moulding";
 import { rustNow } from "../wasm/rustNow";
+import { Ev, Field, Frame, fBtn, fCheck, fHint, fNum, fSel, openFrame } from "./formWindow";
 
 const SAFE_Z = 5.0;
-const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
 type Pt = { x: number; y: number };
 
 interface Sel { shape: any; pts: Pt[]; closed: boolean }
@@ -37,47 +37,56 @@ function selection(): Sel[] {
   return out;
 }
 
-const num = (id: string, label: string, unit = "mm", step = "0.1", tipKey = "") =>
-  `<div class="dlg-row" id="${id}-row"${tipKey ? ` data-tip="${esc(t(tipKey))}"` : ""}><span>${esc(t(label))}</span><span class="dlg-num"><input id="${id}" type="number" step="${step}" class="prop-input"><em>${unit}</em></span></div>`;
-const sel = (id: string, label: string, opts: [string, string][]) =>
-  `<div class="dlg-row" id="${id}-row"><span>${esc(t(label))}</span><select id="${id}" class="prop-input" style="width:170px;">${opts.map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join("")}</select></div>`;
+// Felder wie bisher: jede Zeile hat die Kennung „<feld>-row“ (zum Ein- und Ausblenden), Auswahlen 170 px breit
+const num = (id: string, label: string, unit = "mm", step = "0.1", tipKey = ""): Field => fNum(id, label, unit, step, tipKey, id + "-row");
+const sel = (id: string, label: string, opts: [string, string][]): Field => fSel(id, label, opts, "width:170px;", id + "-row");
+const check = fCheck, hint = fHint, btn = fBtn;
 const toolOpts = (l: MillingTool[]): [string, string][] => l.map(x => [x.id, `${x.name} · Ø${x.diameter}`]);
 
-interface Dlg<O> { ov: HTMLElement; $: <E extends HTMLElement = HTMLInputElement>(id: string) => E; close(): void; fill(): void; o: O }
+interface Dlg<O> {
+  o: O;
+  alive(): boolean;
+  canvas(): HTMLCanvasElement;
+  text(id: string, s: string): void;
+  off(id: string, b: boolean): void;
+  show(id: string, b: boolean): void;
+  /** Klick auf einen Knopf */
+  onClick(id: string, f: () => void): void;
+  /** nach dem gemeinsamen Teil: noch etwas tun, wenn sich eine Auswahl ändert */
+  onChange(id: string, f: () => void): void;
+  close(): void;
+  fill(): void;
+}
+
 /** Rahmen: Felder links, Zeichnung rechts; Werte werden je Dialog gemerkt */
-function dialog<O extends Record<string, any>>(key: string, title: string, icon: string, form: string, buttons: string, o: O, fields: [string, keyof O, number, number][], selects: [string, keyof O][], checks: [string, keyof O][], changed: () => void): Dlg<O> {
-  document.getElementById("deco-overlay")?.remove();
+async function dialog<O extends Record<string, any>>(key: string, title: string, icon: string, form: Field[], buttons: Field[], o: O, fields: [string, keyof O, number, number][], selects: [string, keyof O][], checks: [string, keyof O][], changed: () => void): Promise<Dlg<O>> {
   try { const s = JSON.parse(localStorage.getItem(key) || "{}"); for (const k of Object.keys(o) as (keyof O)[]) if (typeof s[k] === typeof o[k] && (typeof s[k] !== "number" || Number.isFinite(s[k]))) o[k] = s[k]; } catch { /* Standard */ }
-  const ov = document.createElement("div");
-  ov.id = "deco-overlay";
-  ov.className = "dlg-overlay";
-  ov.innerHTML = `
-    <div class="dlg-box" role="dialog" style="width:min(940px, calc(100vw - 32px));">
-      <h3>${icon} ${esc(t(title))}</h3>
-      <div class="c3d-grid"><div class="c3d-form">${form}<div class="dlg-hint" id="deco-info"></div><div class="dlg-hint" id="deco-warn" style="color:var(--lt-amber, #ffb454);white-space:pre-line;"></div></div>
-        <canvas id="deco-cv" width="900" height="640" style="width:100%;border-radius:6px;display:block;background:#16161c;"></canvas></div>
-      <div class="dlg-buttons">${buttons}<button id="deco-close" class="btn-secondary" style="margin-left:auto;">${esc(t("dlg.cancel"))}</button></div>
-    </div>`;
-  document.body.appendChild(ov);
-  const $ = <E extends HTMLElement = HTMLInputElement>(id: string) => ov.querySelector("#" + id) as E;
-  const fill = () => {
-    for (const [id, k] of fields) if (document.activeElement !== $(id)) $(id).value = String(o[k]);
-    for (const [id, k] of selects) $<HTMLSelectElement>(id).value = String(o[k]);
-    for (const [id, k] of checks) $(id).checked = !!o[k];
-  };
+  const clicks = new Map<string, () => void>(), extra = new Map<string, () => void>();
+  let fr: Frame | null = null;
+  const fill = () => fr?.fill(Object.fromEntries(fields.map(([id, k]) => [id, String(o[k])])), Object.fromEntries(selects.map(([id, k]) => [id, String(o[k])])), Object.fromEntries(checks.map(([id, k]) => [id, !!o[k]])));
   const keep = () => { try { localStorage.setItem(key, JSON.stringify(o)); } catch { /* egal */ } };
   let timer = 0;
-  const later = () => { keep(); clearTimeout(timer); timer = window.setTimeout(() => { if (ov.isConnected) changed(); }, 120); };
-  for (const [id, k, lo, hi] of fields) {
-    $(id).addEventListener("input", () => { const v = parseFloat($(id).value); if (!Number.isFinite(v) || v < lo || v > hi) return; (o as any)[k] = v; later(); });
-    $(id).addEventListener("change", () => { $(id).blur(); fill(); });
-  }
-  for (const [id, k] of selects) $<HTMLSelectElement>(id).addEventListener("change", () => { (o as any)[k] = $<HTMLSelectElement>(id).value; later(); });
-  for (const [id, k] of checks) $(id).addEventListener("change", () => { (o as any)[k] = $(id).checked; later(); });
-  const close = () => { clearTimeout(timer); ov.remove(); };
-  ov.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") close(); });
-  $<HTMLButtonElement>("deco-close").onclick = close;
-  return { ov, $, close, fill, o };
+  const later = () => { keep(); clearTimeout(timer); timer = window.setTimeout(() => { if (fr?.alive()) changed(); }, 120); };
+  const close = () => { clearTimeout(timer); fr?.remove(); };
+  const ev: Ev = {
+    input: (id, value) => { const f = fields.find(x => x[0] === id); if (!f) return; const v = parseFloat(value); if (!Number.isFinite(v) || v < f[2] || v > f[3]) return; (o as any)[f[1]] = v; later(); },
+    change: () => fill(),
+    select: (id, v) => { const f = selects.find(x => x[0] === id); if (f) { (o as any)[f[1]] = v; later(); } extra.get(id)?.(); },
+    check: (id, on) => { const f = checks.find(x => x[0] === id); if (f) { (o as any)[f[1]] = on; later(); } },
+    click: id => clicks.get(id)?.(),
+    close,
+  };
+  fr = await openFrame({
+    ov: "deco-overlay", width: "min(940px, calc(100vw - 32px))", head: `${icon} ${t(title)}`, form,
+    info: { id: "deco-info", style: "" }, warn: { id: "deco-warn", style: "color:var(--lt-amber, #ffb454);white-space:pre-line;" },
+    canvas: { id: "deco-cv", w: 900, h: 640, style: "width:100%;border-radius:6px;display:block;background:#16161c;" },
+    buttons, close: { id: "deco-close", text: t("dlg.cancel") },
+  }, ev);
+  const f = fr;
+  return {
+    o, alive: () => f.alive(), canvas: () => f.canvas(), text: f.text, off: f.off, show: f.show,
+    onClick: (id, fn) => clicks.set(id, fn), onChange: (id, fn) => extra.set(id, fn), close, fill,
+  };
 }
 
 /** Zeichnung einpassen: liefert Umrechnung mm → Canvas */
@@ -100,7 +109,7 @@ function insert(shapes: any[], redraw: () => void) {
 // =====================================================================
 // FLÄCHENMUSTER
 // =====================================================================
-export function openTexture(log: (s: string) => void, redraw: () => void) {
+export async function openTexture(log: (s: string) => void, redraw: () => void) {
   const loops = selection().filter(s => s.closed).map(s => s.pts);
   if (!loops.length) { log(t("deco.needClosed")); return; }
   const mill = isMill();
@@ -110,12 +119,12 @@ export function openTexture(log: (s: string) => void, redraw: () => void) {
   const o = { kind: "lines" as string, spacing: 4, angle: 45, inset: 2, depth: 1, tool: (tools.find(x => x.type === "vbit") || tools[0])?.id ?? "", soft: false, seed: 1 };
   let tex: Texture = { lines: [], dots: [], tooMany: false };
   const isDots = () => o.kind === "dots" || o.kind === "hammer";
-  const d = dialog("cnc_craft_texture", "deco.texture", "🪵", `
-    ${sel("tx-kind", "deco.pattern", TEXTURE_KINDS.map(k => [k, t("deco.tx." + k)]))}
-    ${num("tx-spacing", "deco.spacing")}${num("tx-angle", "deco.angle", "°", "5")}${num("tx-inset", "deco.inset", "mm", "0.5", "deco.insetTip")}
-    ${mill ? sel("tx-tool", "pcb.tool", toolOpts(tools)) + num("tx-depth", "deco.depth") + `<label class="eng-ck" id="tx-soft-row" data-tip="${esc(t("deco.softTip"))}"><input type="checkbox" id="tx-soft"> ${esc(t("deco.soft"))}</label>` : ""}
-    <button id="tx-seed" class="btn-secondary btn-compact">🎲 ${esc(t("deco.seed"))}</button>`,
-    `<button id="tx-ok" class="btn-primary">${esc(t("deco.insert"))}</button>`, o,
+  const d = await dialog("cnc_craft_texture", "deco.texture", "🪵", [
+    sel("tx-kind", "deco.pattern", TEXTURE_KINDS.map(k => [k, t("deco.tx." + k)])),
+    num("tx-spacing", "deco.spacing"), num("tx-angle", "deco.angle", "°", "5"), num("tx-inset", "deco.inset", "mm", "0.5", "deco.insetTip"),
+    ...(mill ? [sel("tx-tool", "pcb.tool", toolOpts(tools)), num("tx-depth", "deco.depth"), check("tx-soft", "deco.soft", "tx-soft-row", "deco.softTip")] : []),
+    btn("tx-seed", "btn-secondary btn-compact", `🎲 ${t("deco.seed")}`)],
+    [btn("tx-ok", "btn-primary", t("deco.insert"))], o,
     [["tx-spacing", "spacing", 0.2, 200], ["tx-angle", "angle", -360, 360], ["tx-inset", "inset", 0, 100], ...(mill ? [["tx-depth", "depth", 0.02, 30] as [string, "depth", number, number]] : [])],
     [["tx-kind", "kind"], ...(mill ? [["tx-tool", "tool"] as [string, "tool"]] : [])], mill ? [["tx-soft", "soft"]] : [], () => refresh());
   if (!TEXTURE_KINDS.includes(o.kind as TextureKind)) o.kind = "lines";
@@ -128,15 +137,14 @@ export function openTexture(log: (s: string) => void, redraw: () => void) {
   const calc = dialogCalc<TexIn, Texture>("texture_check", x => ({ loops: structuredClone(loops), o: x }),
     rustOnly("texture_check"), r => { tex = r; draw(); });
   const refresh = () => {
-    d.$<HTMLElement>("tx-seed").style.display = o.kind === "hammer" ? "" : "none";
-    const soft = d.ov.querySelector("#tx-soft-row") as HTMLElement | null;
-    if (soft) soft.style.display = isDots() || o.kind === "rings" ? "none" : "";
+    d.show("tx-seed", o.kind === "hammer");
+    if (mill) d.show("tx-soft-row", !(isDots() || o.kind === "rings"));
     calc.request(texIn());
     draw();
   };
   const draw = () => {
-    if (!d.ov.isConnected) return;
-    const cv = d.$<HTMLCanvasElement>("deco-cv"), ctx = cv.getContext("2d")!, f = fitter(cv, loops.flat()), w = width();
+    if (!d.alive()) return;
+    const cv = d.canvas(), ctx = cv.getContext("2d")!, f = fitter(cv, loops.flat()), w = width();
     ctx.clearRect(0, 0, cv.width, cv.height);
     ctx.beginPath(); for (const l of loops) path(ctx, f, l, true); ctx.fillStyle = "#e6d2b0"; ctx.fill("evenodd");
     ctx.lineCap = ctx.lineJoin = "round"; ctx.strokeStyle = ctx.fillStyle = "#4a3320"; ctx.lineWidth = Math.max(1, w * f.k);
@@ -146,15 +154,15 @@ export function openTexture(log: (s: string) => void, redraw: () => void) {
     if (tex.tooMany) warn.push(t("deco.tooMany"));
     if (mill && o.inset < w / 2 - 1e-6) warn.push(t("deco.warnInset", { w: (w / 2).toFixed(2) }));
     if (mill && w > o.spacing * 0.95) warn.push(t("deco.warnOverlap", { w: w.toFixed(2) }));
-    d.$<HTMLElement>("deco-info").textContent = t("deco.txInfo", { n: tex.lines.length + tex.dots.length });
-    d.$<HTMLElement>("deco-warn").textContent = warn.map(x => "⚠ " + x).join("\n");
-    d.$<HTMLButtonElement>("tx-ok").disabled = !(tex.lines.length + tex.dots.length) || tex.tooMany;
+    d.text("deco-info", t("deco.txInfo", { n: tex.lines.length + tex.dots.length }));
+    d.text("deco-warn", warn.map(x => "⚠ " + x).join("\n"));
+    d.off("tx-ok", !(tex.lines.length + tex.dots.length) || tex.tooMany);
   };
-  d.$<HTMLButtonElement>("tx-seed").onclick = () => { o.seed = 1 + Math.floor(Math.random() * 1e6); refresh(); };
-  d.$<HTMLButtonElement>("tx-ok").onclick = async () => {
+  d.onClick("tx-seed", () => { o.seed = 1 + Math.floor(Math.random() * 1e6); refresh(); });
+  d.onClick("tx-ok", async () => {
     refresh();
     const got = await calc.settle();
-    if (!d.ov.isConnected || !got) return;
+    if (!d.alive() || !got) return;
     tex = got.r;
     if (tex.tooMany || !(tex.lines.length + tex.dots.length)) return;
     const group = "tex-" + newId(), tl = tool(), px = (p: Pt) => ({ x: p.x * MM_TO_PIXEL, y: p.y * MM_TO_PIXEL });
@@ -173,14 +181,14 @@ export function openTexture(log: (s: string) => void, redraw: () => void) {
     log(t("deco.txDone", { n: shapes.length }));
     calc.close();
     d.close();
-  };
+  });
   d.fill(); refresh();
 }
 
 // =====================================================================
 // ERHABENE SCHRIFT MIT GRAT
 // =====================================================================
-export function openRidge(log: (s: string) => void, redraw: () => void) {
+export async function openRidge(log: (s: string) => void, redraw: () => void) {
   if (!isMill()) { log(t("deco.onlyMill")); return; }
   const items = selection().filter(s => s.closed);
   if (!items.length) { log(t("deco.needClosed")); return; }
@@ -194,20 +202,19 @@ export function openRidge(log: (s: string) => void, redraw: () => void) {
     (r: unknown) => r, (r: any) => !!r && Array.isArray(r.nest) && r.nest.length === loops.length && Number.isFinite(r.plan?.depth));
   const inr = ridgeNow(vs[0], 8).inr;
   const o = { v: vs[0].id, e: es[0].id, max: 8, ground: true, margin: 8, radius: 5 };
-  const d = dialog("cnc_craft_ridge", "deco.ridge", "🏔", `
-    <div class="dlg-hint">${esc(t("deco.ridgeHint"))}</div>
-    ${sel("rg-v", "deco.vbit", toolOpts(vs))}${num("rg-max", "deco.maxDepth")}
-    <label class="eng-ck"><input type="checkbox" id="rg-ground"> ${esc(t("deco.ground"))}</label>
-    ${sel("rg-e", "deco.groundTool", toolOpts(es))}${num("rg-margin", "deco.margin", "mm", "1")}${num("rg-radius", "deco.corner", "mm", "1")}`,
-    `<button id="rg-ok" class="btn-primary">${esc(t("deco.apply"))}</button>`, o,
+  const d = await dialog("cnc_craft_ridge", "deco.ridge", "🏔", [
+    hint("deco.ridgeHint"), sel("rg-v", "deco.vbit", toolOpts(vs)), num("rg-max", "deco.maxDepth"),
+    check("rg-ground", "deco.ground"),
+    sel("rg-e", "deco.groundTool", toolOpts(es)), num("rg-margin", "deco.margin", "mm", "1"), num("rg-radius", "deco.corner", "mm", "1")],
+    [btn("rg-ok", "btn-primary", t("deco.apply"))], o,
     [["rg-max", "max", 0.2, 60], ["rg-margin", "margin", 0, 200], ["rg-radius", "radius", 0, 100]], [["rg-v", "v"], ["rg-e", "e"]], [["rg-ground", "ground"]], () => refresh());
   if (!vs.some(x => x.id === o.v)) o.v = vs[0].id;
   if (!es.some(x => x.id === o.e)) o.e = es[0].id;
   const plan = () => ridgeNow(getTool(o.v)!, o.max).plan;
   const refresh = () => {
     const v = getTool(o.v)!, e = getTool(o.e)!, p = plan();
-    for (const id of ["rg-e", "rg-margin", "rg-radius"]) d.$<HTMLElement>(id + "-row").style.display = o.ground ? "" : "none";
-    const cv = d.$<HTMLCanvasElement>("deco-cv"), ctx = cv.getContext("2d")!;
+    for (const id of ["rg-e", "rg-margin", "rg-radius"]) d.show(id + "-row", o.ground);
+    const cv = d.canvas(), ctx = cv.getContext("2d")!;
     ctx.clearRect(0, 0, cv.width, cv.height);
     // oben: Umrisse; unten: Schnitt durch die dickste Stelle
     const half = { width: cv.width, height: cv.height * 0.6 } as HTMLCanvasElement, f = fitter(half, loops.flat());
@@ -222,14 +229,14 @@ export function openRidge(log: (s: string) => void, redraw: () => void) {
     if (p.flat > 0.05) warn.push(t(p.coneLimit ? "deco.warnCone" : "deco.warnFlat", { f: p.flat.toFixed(2), d: p.full.toFixed(2) }));
     if (!o.ground) warn.push(t("deco.warnNoGround"));
     else if (o.margin < e.diameter) warn.push(t("deco.warnMargin", { d: e.diameter }));
-    d.$<HTMLElement>("deco-info").textContent = t("deco.ridgeInfo", { d: p.depth.toFixed(2), w: (2 * inr).toFixed(2) });
-    d.$<HTMLElement>("deco-warn").textContent = warn.map(x => "⚠ " + x).join("\n");
-    d.$<HTMLButtonElement>("rg-ok").disabled = !(p.depth > 0.05);
+    d.text("deco-info", t("deco.ridgeInfo", { d: p.depth.toFixed(2), w: (2 * inr).toFixed(2) }));
+    d.text("deco-warn", warn.map(x => "⚠ " + x).join("\n"));
+    d.off("rg-ok", !(p.depth > 0.05));
   };
-  d.$<HTMLButtonElement>("rg-ok").onclick = async () => {
+  d.onClick("rg-ok", () => {
     // Verschachtelung, Innenabstand und Tiefe: nur Rust (deco.rs, ridge_check)
     const got = ridgeNow(getTool(o.v)!, o.max);
-    if (!d.ov.isConnected) return;
+    if (!d.alive()) return;
     const p = got.plan, z = -+p.depth.toFixed(3);
     if (!(p.depth > 0.05)) return;
     items.forEach((it, i) => {
@@ -252,14 +259,14 @@ export function openRidge(log: (s: string) => void, redraw: () => void) {
     updateDimensionInputs(null); checkpoint(); redraw();
     log(t("deco.ridgeDone", { d: p.depth.toFixed(2) }));
     d.close();
-  };
+  });
   d.fill(); refresh();
 }
 
 // =====================================================================
 // PROFILLEISTE
 // =====================================================================
-export function openMoulding(log: (s: string) => void) {
+export async function openMoulding(log: (s: string) => void) {
   if (!isMill()) { log(t("deco.onlyMill")); return; }
   const paths = selection().map(s => ({ pts: s.pts, closed: s.closed }));
   if (!paths.length) { log(t("deco.needLine")); return; }
@@ -267,14 +274,14 @@ export function openMoulding(log: (s: string) => void) {
   if (!tools.length) { log(t("face.noTool")); return; }
   const anyOpen = paths.some(p => !p.closed);
   const o = { kind: "ogee" as string, side: "1", width: 15, height: 8, tool: (tools.find(x => x.type === "ball") || tools[0]).id, over: 0, rough: 0, down: 0, allow: 0.3 };
-  const d = dialog("cnc_craft_moulding", "deco.moulding", "〰", `
-    ${sel("md-kind", "deco.section", MOULD_KINDS.map(k => [k, t("deco.md." + k)]))}
-    ${sel("md-side", "deco.side", anyOpen ? [["1", t("deco.left")], ["-1", t("deco.right")]] : [["1", t("deco.outside")], ["-1", t("deco.inside")]])}
-    ${num("md-width", "deco.width")}${num("md-height", "deco.depth")}
-    ${sel("md-tool", "pcb.tool", toolOpts(tools))}
-    ${num("md-down", "c3d.stepDown")}${num("md-rough", "deco.roughOver", "mm", "0.1")}${num("md-over", "deco.finishOver", "mm", "0.05", "deco.finishOverTip")}${num("md-allow", "deco.allow", "mm", "0.1")}
-    <div class="dlg-hint">${esc(t("deco.mouldHint"))}</div>`,
-    `<button id="md-load" class="btn-primary">${esc(t("c3d.load"))}</button><button id="md-save" class="btn-secondary">💾 ${esc(t("c3d.save"))}</button>`, o,
+  const d = await dialog("cnc_craft_moulding", "deco.moulding", "〰", [
+    sel("md-kind", "deco.section", MOULD_KINDS.map(k => [k, t("deco.md." + k)])),
+    sel("md-side", "deco.side", anyOpen ? [["1", t("deco.left")], ["-1", t("deco.right")]] : [["1", t("deco.outside")], ["-1", t("deco.inside")]]),
+    num("md-width", "deco.width"), num("md-height", "deco.depth"),
+    sel("md-tool", "pcb.tool", toolOpts(tools)),
+    num("md-down", "c3d.stepDown"), num("md-rough", "deco.roughOver", "mm", "0.1"), num("md-over", "deco.finishOver", "mm", "0.05", "deco.finishOverTip"), num("md-allow", "deco.allow", "mm", "0.1"),
+    hint("deco.mouldHint")],
+    [btn("md-load", "btn-primary", t("c3d.load")), btn("md-save", "btn-secondary", `💾 ${t("c3d.save")}`)], o,
     [["md-width", "width", 0.5, 200], ["md-height", "height", 0.2, 100], ["md-over", "over", 0.02, 20], ["md-rough", "rough", 0.05, 50], ["md-down", "down", 0.05, 50], ["md-allow", "allow", 0, 5]],
     [["md-kind", "kind"], ["md-side", "side"], ["md-tool", "tool"]], [], () => refresh());
   if (!MOULD_KINDS.includes(o.kind as MouldKind)) o.kind = "ogee";
@@ -283,7 +290,7 @@ export function openMoulding(log: (s: string) => void) {
   const tool = () => getTool(o.tool)!;
   const defaults = () => { const x = tool(); o.over = +(stepDia(x) * (isBallTip(x) ? 0.1 : 0.3)).toFixed(2); o.rough = +(stepDia(x) * 0.4).toFixed(2); o.down = +(x.stepZ || 1).toFixed(2); };
   if (!(o.over > 0) || !(o.rough > 0) || !(o.down > 0)) defaults();
-  d.$<HTMLSelectElement>("md-tool").addEventListener("change", () => { defaults(); d.fill(); });
+  d.onChange("md-tool", () => { defaults(); d.fill(); });
   const opts = (): MouldOpts => { const x = tool(); return { kind: o.kind as MouldKind, width: o.width, height: o.height, R: cutDiameter(x) / 2, shape: profile(x), roughOver: o.rough, finishOver: o.over, stepDown: o.down, allowance: o.allow }; };
   // die Bahnen rechnet nur Rust (deco.rs, mould_check – als WebAssembly, sonst in der App); gezeigt, geladen und gespeichert wird dieses Ergebnis
   type MouldRes = { lines: string[]; cut: number; air: number; lost: number };
@@ -305,18 +312,18 @@ export function openMoulding(log: (s: string) => void) {
   };
   let cuts = 0;
   const showMould = (r: MouldRes, m: MouldIn) => {
-    if (!d.ov.isConnected) return;
+    if (!d.alive()) return;
     const x = getTool(m.toolId)!, feed = (m.job as any).feed as number, warn: string[] = [];
     cuts = r.lines.length;
     if (x.fluteLen > 0 && (m.job as any).opts.height > x.fluteLen) warn.push(t("deco.warnFlute", { l: x.fluteLen }));
     if (r.lost) warn.push(t("deco.warnLost", { n: r.lost }));
     if (r.lines.length > 500_000) warn.push(t("deco.tooMany"));
-    d.$<HTMLElement>("deco-info").textContent = r.cut > 0 ? t("deco.mouldInfo", { l: (r.cut / 1000).toFixed(1), m: Math.max(1, Math.round(r.cut / feed + r.air / 3000)) }) : t("deco.empty");
-    d.$<HTMLElement>("deco-warn").textContent = warn.map(w => "⚠ " + w).join("\n");
-    for (const id of ["md-load", "md-save"]) d.$<HTMLButtonElement>(id).disabled = !(r.cut > 0) || r.lines.length > 500_000;
+    d.text("deco-info", r.cut > 0 ? t("deco.mouldInfo", { l: (r.cut / 1000).toFixed(1), m: Math.max(1, Math.round(r.cut / feed + r.air / 3000)) }) : t("deco.empty"));
+    d.text("deco-warn", warn.map(w => "⚠ " + w).join("\n"));
+    for (const id of ["md-load", "md-save"]) d.off(id, !(r.cut > 0) || r.lines.length > 500_000);
   };
   const refresh = () => {
-    const op = opts(), cv = d.$<HTMLCanvasElement>("deco-cv"), ctx = cv.getContext("2d")!;
+    const op = opts(), cv = d.canvas(), ctx = cv.getContext("2d")!;
     ctx.clearRect(0, 0, cv.width, cv.height);
     const u0 = -op.R - 4, u1 = o.width + op.R + 6, k = Math.min((cv.width - 60) / (u1 - u0), (cv.height - 120) / (o.height + 6)), X = (u: number) => 30 + (u - u0) * k, Z = (z: number) => 60 - z * k;
     // die Kurven rechnet nur Rust (deco.rs, mould_preview: Oberfläche nach dem Schlichten und das Profil, soweit der Fräser hinkommt)
@@ -336,16 +343,16 @@ export function openMoulding(log: (s: string) => void) {
   const ready = async () => {
     calc.request(mouldIn());
     const got = await calc.settle();
-    if (!d.ov.isConnected || !got || !(got.r.cut > 0) || got.r.lines.length > 500_000) return null;
+    if (!d.alive() || !got || !(got.r.cut > 0) || got.r.lines.length > 500_000) return null;
     return got;
   };
-  d.$<HTMLButtonElement>("md-load").onclick = async () => {
+  d.onClick("md-load", async () => {
     if (!cuts) return;
     const got = await ready();
     if (!got) return;
     if (loadGcodeFromText(gcodeOf(got.r, got.o), t("deco.moulding"), log)) { log(t("deco.mouldLoaded")); calc.close(); d.close(); }
-  };
-  d.$<HTMLButtonElement>("md-save").onclick = async () => {
+  });
+  d.onClick("md-save", async () => {
     const got = await ready();
     if (!got) return;
     const text = await postedText(withPost(() => gcodeOf(got.r, got.o)), log);
@@ -354,6 +361,6 @@ export function openMoulding(log: (s: string) => void) {
       const p = await save({ title: t("rp.saveGcode"), defaultPath: postFileName("moulding.gcode"), filters: [{ name: t("stream.dlgFilter"), extensions: postExtensions() }] });
       if (p) { await writeFile(p, new TextEncoder().encode(text)); log(t("gcw.saved", { p })); }
     } catch (err) { log(t("gcw.saveError", { e: String(err) })); }
-  };
+  });
   d.fill(); refresh();
 }
