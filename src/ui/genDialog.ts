@@ -111,11 +111,21 @@ function markStage(prev: HTMLElement) {
 
 /**
  * Wie polishGenDialog, aber auch für Fenster, die erst gleich erscheinen (die Fenster in Rust, src-ui, werden nach dem
- * Laden des Rust-Teils gebaut): fehlt das Fenster noch, wird es angeordnet, sobald es da ist (höchstens 3 s warten)
+ * Laden des Rust-Teils gebaut): fehlt das Fenster noch, wird es angeordnet, sobald es da ist (höchstens 3 s warten).
+ * then: danach noch etwas am Fenster tun (z. B. „– bearbeiten“ an den Titel)
  */
-export function polishGenDialogSoon(label: "new" | "edit" = "new") {
-  if (polishGenDialog(label)) return;
-  const watch = new MutationObserver(() => { if (polishGenDialog(label)) watch.disconnect(); });
+export function polishGenDialogSoon(label: "new" | "edit" = "new", then?: (box: HTMLElement) => void) {
+  const ready = () => {
+    const polished = polishGenDialog(label);
+    const all = document.querySelectorAll<HTMLElement>(".dlg-overlay");
+    const box = all[all.length - 1]?.querySelector<HTMLElement>(":scope > .dlg-box");
+    // ein Fenster mit anderem Aufbau bleibt, wie es ist – „then“ bekommt es trotzdem
+    if (!polished && !(box && box.querySelector(":scope > .dlg-buttons"))) return false;
+    if (box && then) then(box);
+    return true;
+  };
+  if (ready()) return;
+  const watch = new MutationObserver(() => { if (ready()) watch.disconnect(); });
   watch.observe(document.body, { childList: true, subtree: true });
   setTimeout(() => watch.disconnect(), 3000);
 }

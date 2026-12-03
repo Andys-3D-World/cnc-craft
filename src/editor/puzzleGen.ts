@@ -5,7 +5,7 @@
  * Die Linien kommen auf die stärkste Linien-Ebene (Schnitt), das Bild auf die Gravier-Ebene. Geometrie: puzzle.ts.
  */
 import { icon } from "../ui/icons";
-import { editImages, forgetSettings, loadSettings, saveSettings } from "./genRun";
+import { editImages, forgetSettings, loadSettings, saveSettings, editContext } from "./genRun";
 import { app, bedSizeMm } from "./editorState";
 import { createPolyline, MM_TO_PIXEL } from "../shapeTransform";
 import { selectedShapes, selectionBounds } from "./selection";
@@ -58,10 +58,13 @@ async function readPicture(f: File): Promise<Loaded> {
 export function openPuzzleDialog(log: (s: string) => void, done: () => void) {
   // Test-Schalter „Rust“: das Fenster selbst in Rust (src-ui/pz.rs); ohne Rust das bisherige Fenster
   if (options.rust2d) {
-    void loadRustUi().then(ui => {
-      if (!ui?.open_puzzle_dialog) { openPuzzleDialogTs(log, done); return; }
+    const inEdit = editContext(); // beim Bearbeiten: Werte und Bilder des alten Laufs (das Fenster öffnet erst gleich)
+    // die Auswahl jetzt lesen: beim Bearbeiten ist sie nur während des Öffnens leer (sonst wären die alten Teile „die Auswahl“)
+    const info = selectionInfo();
+    void loadRustUi().then(ui => inEdit(() => {
+      if (!ui?.open_puzzle_dialog) { openPuzzleDialogTs(log, done, info); return; }
       const o = load();
-      const { sel, img, selImg } = selectionInfo();
+      const { sel, img, selImg } = info;
       let loaded: Loaded = editImages()[0] ?? null;
       if (sel && o.over) { o.w = Math.round(sel.w * 10) / 10; o.h = Math.round(sel.h * 10) / 10; }
       // Bild wählen: das Fenster behält die Daten, Rust bekommt Name, Seitenverhältnis und Vorschau
@@ -85,8 +88,8 @@ export function openPuzzleDialog(log: (s: string) => void, done: () => void) {
           const { o: p, r } = JSON.parse(json) as { o: Opts; r: PuzzleResult };
           void insertPuzzle(p, r, o, sel, selImg, loaded, log, done);
         });
-      } catch (e) { console.warn("puzzle window in Rust failed:", e); openPuzzleDialogTs(log, done); }
-    });
+      } catch (e) { console.warn("puzzle window in Rust failed:", e); openPuzzleDialogTs(log, done, info); }
+    }));
     return;
   }
   openPuzzleDialogTs(log, done);
@@ -103,11 +106,11 @@ function selectionInfo(): { sel: Sel; img: any; selImg: any } {
   return { sel, img, selImg };
 }
 
-function openPuzzleDialogTs(log: (s: string) => void, done: () => void) {
+function openPuzzleDialogTs(log: (s: string) => void, done: () => void, info = selectionInfo()) {
   const o = load();
   // Auswahl (in mm, Y nach oben): das Puzzle bekommt deren Größe und Lage; ein einzelnes, ungedrehtes Bild zeigen wir in der
   // Vorschau unter den Linien; genau ein Bild in der Auswahl bekommt die Maske
-  const { sel, img, selImg } = selectionInfo();
+  const { sel, img, selImg } = info;
   // im Fenster geladenes Bild (Name, Daten, Seitenverhältnis, Vorschau)
   let loaded: Loaded = editImages()[0] ?? null; // beim Bearbeiten: Bild des alten Laufs
   if (sel && o.over) { o.w = Math.round(sel.w * 10) / 10; o.h = Math.round(sel.h * 10) / 10; }

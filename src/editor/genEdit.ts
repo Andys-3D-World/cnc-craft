@@ -149,8 +149,10 @@ export function editRun(gen: GenInfo, log: Log, finish: () => void) {
     finish();
   }));
   st.selectedShapeIds = keep;
-  polishGenDialogSoon("edit");
-  // im Fenster anzeigen, dass bearbeitet wird (als Text, nur eigene Übersetzung)
-  const title = [...document.querySelectorAll<HTMLElement>(".dlg-overlay h3")].pop();
-  if (title) { const m = document.createElement("span"); m.textContent = " – " + t("gen.editing"); m.style.opacity = "0.7"; title.appendChild(m); }
+  // im Fenster anzeigen, dass bearbeitet wird (als Text, nur eigene Übersetzung) – auch bei Fenstern, die erst gleich kommen (Rust)
+  polishGenDialogSoon("edit", box => {
+    const title = box.querySelector<HTMLElement>("h3");
+    if (!title || title.querySelector(".gen-editing")) return;
+    const m = document.createElement("span"); m.className = "gen-editing"; m.textContent = " – " + t("gen.editing"); m.style.opacity = "0.7"; title.appendChild(m);
+  });
 }

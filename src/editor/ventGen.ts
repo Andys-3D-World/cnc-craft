@@ -4,7 +4,7 @@
  * Geometrie: vent.ts.
  */
 import { icon } from "../ui/icons";
-import { loadSettings, saveSettings } from "./genRun";
+import { loadSettings, saveSettings, editContext } from "./genRun";
 import { app, bedSizeMm } from "./editorState";
 import { MM_TO_PIXEL, newId, createPolyline } from "../shapeTransform";
 import { getLayers } from "../laserLayers";
@@ -58,7 +58,8 @@ function rustTexts(): Record<string, string> {
 export function openVentDialog(log: (s: string) => void, done: () => void) {
   // Test-Schalter „Rust“: das Fenster selbst in Rust (src-ui/vent.rs); ohne Rust das bisherige Fenster
   if (options.rust2d) {
-    void loadRustUi().then(ui => {
+    const inEdit = editContext(); // beim Bearbeiten: Werte und Bilder des alten Laufs (das Fenster öffnet erst gleich)
+    void loadRustUi().then(ui => inEdit(() => {
       if (!ui?.open_vent_dialog) { openVentDialogTs(log, done); return; }
       const tool = getMachineMode() === "mill" ? toolForShape(null) : null;
       try {
@@ -70,7 +71,7 @@ export function openVentDialog(log: (s: string) => void, done: () => void) {
           done();
         });
       } catch (e) { console.warn("vent window in Rust failed:", e); openVentDialogTs(log, done); }
-    });
+    }));
     return;
   }
   openVentDialogTs(log, done);

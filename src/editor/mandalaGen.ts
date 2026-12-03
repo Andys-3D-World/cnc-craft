@@ -4,7 +4,7 @@
  * Gravur („Mitte“), alles in einer Gruppe – zum Lasern oder Fräsen.
  */
 import { icon } from "../ui/icons";
-import { loadSettings, saveSettings } from "./genRun";
+import { loadSettings, saveSettings, editContext } from "./genRun";
 import { app, bedSizeMm } from "./editorState";
 import { createPolyline, MM_TO_PIXEL } from "../shapeTransform";
 import { t } from "../i18n/i18n";
@@ -64,7 +64,8 @@ function insertMandala(res: Mandala, m: Opts, log: (s: string) => void, done: ()
 export function openMandalaDialog(log: (s: string) => void, done: () => void) {
   // Test-Schalter „Rust“: das Fenster selbst in Rust (src-ui/mandala.rs); ohne Rust das bisherige Fenster
   if (options.rust2d) {
-    void loadRustUi().then(ui => {
+    const inEdit = editContext(); // beim Bearbeiten: Werte und Bilder des alten Laufs (das Fenster öffnet erst gleich)
+    void loadRustUi().then(ui => inEdit(() => {
       if (!ui?.open_mandala_dialog) { openMandalaDialogTs(log, done); return; }
       try {
         ui.open_mandala_dialog(JSON.stringify(rustTexts()), JSON.stringify(load()), (json: string) => {
@@ -72,7 +73,7 @@ export function openMandalaDialog(log: (s: string) => void, done: () => void) {
           insertMandala(got.r, got.o, log, done);
         });
       } catch (e) { console.warn("mandala window in Rust failed:", e); openMandalaDialogTs(log, done); }
-    });
+    }));
     return;
   }
   openMandalaDialogTs(log, done);

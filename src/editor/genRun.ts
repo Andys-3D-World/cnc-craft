@@ -275,6 +275,20 @@ export function withSettings(settings: Record<string, any>, pics: EditImage[], o
   try { open(); } finally { editJson = null; editPics = []; }
 }
 
+/**
+ * Für Fenster, die erst gleich erscheinen (die Fenster in Rust laden ihren Teil nach): die Werte und Bilder des Bearbeitens
+ * jetzt festhalten und beim späteren Öffnen wieder setzen – sonst öffnet das Fenster mit den zuletzt benutzten Werten und
+ * ohne das Bild des alten Laufs (dessen Gravur-Einstellungen gingen verloren; gefunden von Andreas beim Puzzle)
+ */
+export function editContext(): <T>(fn: () => T) => T {
+  const json = editJson, pics = editPics;
+  return fn => {
+    const oj = editJson, op = editPics;
+    editJson = json; editPics = pics;
+    try { return fn(); } finally { editJson = oj; editPics = op; }
+  };
+}
+
 /** Beim Öffnen: Bilder des alten Laufs (sie liegen nur an den Formen) */
 export function editImages(): EditImage[] { return editPics; }
 

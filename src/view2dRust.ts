@@ -26,7 +26,7 @@ interface RustView {
   sync(changed: string, order: string): number;
   set_selected(json: string): void;
   set_theme(json: string, light: boolean): void;
-  draw(width: number, height: number, offX: number, offY: number, scale: number, bedW: number, bedH: number, inch: boolean, finish: boolean): void;
+  draw(width: number, height: number, offX: number, offY: number, scale: number, bedW: number, bedH: number, inch: boolean, dpr: number, finish: boolean): void;
   last_stats(): Int32Array | number[];
 }
 
@@ -133,9 +133,12 @@ const slim = (s: any, id: string, look: Look) => ({ id, type: s.type, x: s.x, y:
  */
 export function rust2dDraw(host: HTMLCanvasElement, shapes: any[], selected: string[], offX: number, offY: number, scale: number, bedW: number, bedH: number): boolean {
   if (!view || !glCanvas) { load(host); return false; }
-  // gleiche Größe und Lage wie die Zeichenfläche
-  if (glCanvas.width !== host.width) glCanvas.width = host.width;
-  if (glCanvas.height !== host.height) glCanvas.height = host.height;
+  // gleiche Größe und Lage wie die Zeichenfläche, aber in voller Bildschirm-Auflösung (Retina: doppelt so viele Bildpunkte –
+  // sonst werden Zahlen und Linien unscharf hochgezogen; gefunden von Andreas)
+  const dpr = Math.min(4, Math.max(1, window.devicePixelRatio || 1));
+  const gw = Math.round(host.width * dpr), gh = Math.round(host.height * dpr);
+  if (glCanvas.width !== gw) glCanvas.width = gw;
+  if (glCanvas.height !== gh) glCanvas.height = gh;
   const st = glCanvas.style;
   st.display = "block"; st.position = "absolute"; st.pointerEvents = "none"; st.zIndex = "0";
   st.left = host.offsetLeft + "px"; st.top = host.offsetTop + "px";
@@ -171,7 +174,7 @@ export function rust2dDraw(host: HTMLCanvasElement, shapes: any[], selected: str
     const theme = JSON.stringify(canvasColors()) + isLight();
     if (theme !== lastTheme) { view.set_theme(JSON.stringify(canvasColors()), isLight()); lastTheme = theme; }
     const t1 = performance.now();
-    view.draw(host.width, host.height, offX, offY, scale, bedW, bedH, isInch(), false);
+    view.draw(gw, gh, offX, offY, scale, bedW, bedH, isInch(), gw / host.width, false);
     const k = view.last_stats();
     stats = { checkMs: t1 - t0, drawMs: performance.now() - t1, segments: k[0], calls: k[1] };
     return true;

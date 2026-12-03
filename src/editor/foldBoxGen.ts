@@ -6,7 +6,7 @@
  * flach angeritzt; Plasma schneidet immer durch, dort geht der Generator nicht (plasmaCam lässt auch später Faltlinien weg).
  */
 import { icon } from "../ui/icons";
-import { loadSettings, matchDefaults, saveSettings } from "./genRun";
+import { loadSettings, matchDefaults, saveSettings, editContext } from "./genRun";
 import { app, bedSizeMm } from "./editorState";
 import { MM_TO_PIXEL, createPolyline, newId } from "../shapeTransform";
 import { addLayer, ensureLayerBefore, getLayer, getLayers, type LaserLayer } from "../laserLayers";
@@ -78,7 +78,8 @@ function rustLayers() {
 export function openFoldBoxDialog(log: (s: string) => void, done: () => void) {
   // Test-Schalter „Rust“: das Fenster selbst in Rust (src-ui/fold.rs); ohne Rust das bisherige Fenster
   if (options.rust2d) {
-    void loadRustUi().then(ui => {
+    const inEdit = editContext(); // beim Bearbeiten: Werte und Bilder des alten Laufs (das Fenster öffnet erst gleich)
+    void loadRustUi().then(ui => inEdit(() => {
       if (!ui?.open_fold_box_dialog) { openFoldBoxDialogTs(log, done); return; }
       const bed = bedSizeMm();
       try {
@@ -90,7 +91,7 @@ export function openFoldBoxDialog(log: (s: string) => void, done: () => void) {
           done();
         });
       } catch (e) { console.warn("fold box window in Rust failed:", e); openFoldBoxDialogTs(log, done); }
-    });
+    }));
     return;
   }
   openFoldBoxDialogTs(log, done);

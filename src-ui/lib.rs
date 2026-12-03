@@ -77,18 +77,18 @@ use web_sys::{HtmlCanvasElement, WebGl2RenderingContext as GL, WebGlBuffer, WebG
 /// Welt-Pixel je mm (wie MM_TO_PIXEL in render.ts)
 const MM_TO_PIXEL: f64 = 2.0;
 
-/// Linien als Kapseln (runde Enden und Ecken, weiche Kanten). Breite > 0: Bildschirm-Pixel; < 0: Welt-Pixel
+/// Linien als Kapseln (runde Enden und Ecken, weiche Kanten). Breite > 0: Bildschirm-Pixel (CSS, mal u_dpr); < 0: Welt-Pixel
 /// (Fräserbreite – wächst mit dem Zoom, mindestens 1 Pixel)
 const LINE_VS: &str = r#"#version 300 es
 in vec2 a_p0; in vec2 a_p1; in float a_w; in vec4 a_col;
-uniform vec2 u_canvas; uniform float u_scale; uniform vec2 u_off; uniform float u_bedh;
+uniform vec2 u_canvas; uniform float u_scale; uniform vec2 u_off; uniform float u_bedh; uniform float u_dpr;
 out vec4 v_col; out vec2 v_px; flat out vec2 v_a; flat out vec2 v_b; flat out float v_hw;
 vec2 scr(vec2 p) { return vec2(p.x * u_scale + u_off.x, (u_bedh - p.y) * u_scale + u_off.y); }
 void main() {
   vec2 s0 = scr(a_p0), s1 = scr(a_p1), d = s1 - s0;
   float l = length(d);
   vec2 t = l > 1e-6 ? d / l : vec2(1.0, 0.0), n = vec2(-t.y, t.x);
-  float w = a_w < 0.0 ? max(1.0, -a_w * u_scale) : a_w, hw = w * 0.5, e = hw + 1.0;
+  float w = a_w < 0.0 ? max(u_dpr, -a_w * u_scale) : a_w * u_dpr, hw = w * 0.5, e = hw + 1.0;
   float along = (gl_VertexID < 2) ? 0.0 : 1.0, side = (gl_VertexID == 0 || gl_VertexID == 2) ? -1.0 : 1.0;
   vec2 p = mix(s0, s1, along) + n * side * e + t * (along * 2.0 - 1.0) * e;
   gl_Position = vec4(p.x / u_canvas.x * 2.0 - 1.0, 1.0 - p.y / u_canvas.y * 2.0, 0.0, 1.0);
@@ -136,8 +136,8 @@ in vec2 v_uv; uniform sampler2D u_tex; uniform vec4 u_col; out vec4 o;
 void main() { float a = texture(u_tex, v_uv).a * u_col.a; if (a <= 0.0) discard; o = vec4(u_col.rgb * a, a); }"#;
 /// Zeichen der Lineal-Zahlen und die Schrift (wie render.ts: ctx.font = "10px monospace")
 const GLYPHS: &str = "0123456789.-";
-const LABEL_FONT: &str = "10px monospace";
-/// Zelle je Zeichen im Bild: Grundlinie 12 px unter der Oberkante, 1 px Rand links
+const LABEL_PX: f64 = 10.0;
+/// Zelle je Zeichen im Bild (CSS-Pixel, mal Bildschirm-Faktor): Grundlinie 12 px unter der Oberkante, 1 px Rand links
 const CELL_H: f64 = 16.0;
 const CELL_BASE: f64 = 12.0;
 
@@ -464,6 +464,9 @@ pub struct View2d {
     glyph_adv: f64,
     cell_w: f64,
     atlas_w: f64,
+    /// Bildschirm-Faktor, für den das Zeichen-Bild gemalt ist (Retina: 2 – sonst werden die Zahlen unscharf)
+    atlas_k: f64,
+    u_dpr: WebGlUniformLocation,
     /// Lage der Eingänge a_p0, a_p1, a_w, a_col im Linien-Programm
     locs: [u32; 4],
     /// gezeichnete Linienstücke und Zeichen-Aufrufe im letzten Bild (zum Messen)
@@ -574,24 +577,25 @@ fn draw_layer(gl: &GL, locs: &[u32; 4], lay: &Layer, vis: Option<&[bool]>) -> (i
 
 /// Zeichen-Bild der Lineal-Zahlen: jedes Zeichen in eine eigene Zelle, mit der Schrift des Fensters (das Bild malt der
 /// Browser, Rust lädt es auf die Grafikkarte). Antwort: Bild, Vorschub, Zellbreite, Bildbreite
-fn glyph_atlas(gl: &GL) -> Result<(WebGlTexture, f64, f64, f64), JsValue> {
+fn glyph_atlas(gl: &GL, k: f64) -> Result<(WebGlTexture, f64, f64, f64), JsValue> {
+    let font = format!("{}px monospace", LABEL_PX * k);
     let doc = web_sys::window().and_then(|w| w.document()).ok_or("document")?;
     let cv: HtmlCanvasElement = doc.create_element("canvas")?.dyn_into()?;
     let probe: web_sys::CanvasRenderingContext2d = cv.get_context("2d")?.ok_or("2d")?.dyn_into()?;
-    probe.set_font(LABEL_FONT);
+    probe.set_font(&font);
     let adv = probe.measure_text("0")?.width();
-    let cell_w = adv.ceil() + 2.0;
+    let cell_w = adv.ceil() + 2.0 * k.ceil();
     let n = GLYPHS.chars().count() as f64;
     cv.set_width((cell_w * n) as u32);
-    cv.set_height(CELL_H as u32);
+    cv.set_height((CELL_H * k).ceil() as u32);
     // nach dem Ändern der Größe ist der Zeichen-Zustand zurückgesetzt
     let ctx: web_sys::CanvasRenderingContext2d = cv.get_context("2d")?.ok_or("2d")?.dyn_into()?;
-    ctx.set_font(LABEL_FONT);
+    ctx.set_font(&font);
     ctx.set_fill_style_str("#ffffff");
     ctx.set_text_align("left");
     ctx.set_text_baseline("alphabetic");
     for (i, ch) in GLYPHS.chars().enumerate() {
-        ctx.fill_text(&ch.to_string(), i as f64 * cell_w + 1.0, CELL_BASE)?;
+        ctx.fill_text(&ch.to_string(), i as f64 * cell_w + k.ceil(), (CELL_BASE * k).round())?;
     }
     let tex = gl.create_texture().ok_or("texture")?;
     gl.bind_texture(GL::TEXTURE_2D, Some(&tex));
@@ -605,14 +609,14 @@ fn glyph_atlas(gl: &GL) -> Result<(WebGlTexture, f64, f64, f64), JsValue> {
 }
 
 /// Ein Text als Rechtecke aus dem Zeichen-Bild; x = linke Kante, y = Grundlinie (Bildschirm-Pixel)
-fn push_text(out: &mut Vec<f32>, s: &str, x: f64, y: f64, adv: f64, cell_w: f64, atlas_w: f64) {
-    for (k, ch) in s.chars().enumerate() {
+fn push_text(out: &mut Vec<f32>, s: &str, x: f64, y: f64, adv: f64, cell_w: f64, atlas_w: f64, k: f64) {
+    for (j, ch) in s.chars().enumerate() {
         let Some(i) = GLYPHS.find(ch) else { continue };
         // ganze Pixel: das Bild wird 1:1 übernommen (scharf wie Text im Fenster)
-        let l = (x + k as f64 * adv - 1.0).round();
-        let t = (y - CELL_BASE).round();
+        let l = (x + j as f64 * adv - k.ceil()).round();
+        let t = (y - (CELL_BASE * k).round()).round();
         let (u0, u1) = ((i as f64 * cell_w) / atlas_w, ((i as f64 + 1.0) * cell_w) / atlas_w);
-        let (r, b) = (l + cell_w, t + CELL_H);
+        let (r, b) = (l + cell_w, t + (CELL_H * k).ceil());
         for (px, py, u, v) in [(l, t, u0, 0.0), (r, t, u1, 0.0), (l, b, u0, 1.0), (l, b, u0, 1.0), (r, t, u1, 0.0), (r, b, u1, 1.0)] {
             out.extend_from_slice(&[px as f32, py as f32, u as f32, v as f32]);
         }
@@ -631,6 +635,7 @@ impl View2d {
         let uni = |p: &WebGlProgram, n: &str| gl.get_uniform_location(p, n).ok_or_else(|| JsValue::from_str(n));
         let u_line = [uni(&line, "u_canvas")?, uni(&line, "u_scale")?, uni(&line, "u_off")?, uni(&line, "u_bedh")?];
         let u_hard = uni(&line, "u_hard")?;
+        let u_dpr = uni(&line, "u_dpr")?;
         let u_fill = [uni(&fill, "u_canvas")?, uni(&fill, "u_scale")?, uni(&fill, "u_off")?, uni(&fill, "u_bedh")?, uni(&fill, "u_col")?];
         let levels = (0..TOL.len()).map(|_| layer(&gl, &line)).collect::<Result<Vec<_>, _>>()?;
         let bands = layer(&gl, &line)?;
@@ -655,12 +660,12 @@ impl View2d {
         gl.enable_vertex_attrib_array(loc);
         gl.vertex_attrib_pointer_with_i32(loc, 4, GL::FLOAT, false, 16, 0);
         gl.bind_vertex_array(None);
-        let (atlas, glyph_adv, cell_w, atlas_w) = glyph_atlas(&gl)?;
+        let (atlas, glyph_adv, cell_w, atlas_w) = glyph_atlas(&gl, 1.0)?;
         Ok(View2d {
             gl, line, fill, u_line, u_hard, u_fill, levels, bands, grid, fill_vao, fill_buf, fills: vec![], locs,
             geos: HashMap::new(), order: vec![], bbox_all: [0.0; 4], selected: HashSet::new(), light: false,
             bg: css("#1b1d22"), bed: css("#23262d"), grid_minor: css("#2a2e36"), grid_major: css("#363b45"), last: (0, 0),
-            label: css("#6d6d7c"), text, u_text, text_vao, text_buf, atlas, glyph_adv, cell_w, atlas_w,
+            label: css("#6d6d7c"), text, u_text, text_vao, text_buf, atlas, glyph_adv, cell_w, atlas_w, atlas_k: 1.0, u_dpr,
         })
     }
 
@@ -807,8 +812,19 @@ impl View2d {
     /// Ein Bild zeichnen. Verschiebung und Maßstab wie in render.ts; bed_w/bed_h in mm.
     /// finish: auf die Grafikkarte warten (nur zum Messen)
     #[allow(clippy::too_many_arguments)]
-    /// Bild zeichnen; inch = Raster und Lineal in Zoll-Schritten
-    pub fn draw(&mut self, width: u32, height: u32, off_x: f64, off_y: f64, scale: f64, bed_w: f64, bed_h: f64, inch: bool, finish: bool) {
+    /// Bild zeichnen. width/height: Bildpunkte der Fläche; Verschiebung und Zoom in CSS-Pixeln wie im Fenster; dpr:
+    /// Bildschirm-Faktor (Retina 2 – Rust zeichnet dann in voller Auflösung); inch = Raster und Lineal in Zoll-Schritten
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw(&mut self, width: u32, height: u32, off_x: f64, off_y: f64, scale: f64, bed_w: f64, bed_h: f64, inch: bool, dpr: f64, finish: bool) {
+        let k = if dpr.is_finite() && dpr >= 0.5 { dpr.min(4.0) } else { 1.0 };
+        if k != self.atlas_k {
+            if let Ok((tex, adv, cw, aw)) = glyph_atlas(&self.gl, k) {
+                self.gl.delete_texture(Some(&self.atlas));
+                (self.atlas, self.glyph_adv, self.cell_w, self.atlas_w, self.atlas_k) = (tex, adv, cw, aw, k);
+            }
+        }
+        let css_scale = scale;
+        let (scale, off_x, off_y) = (scale * k, off_x * k, off_y * k);
         let gl = &self.gl;
         let bed_hpx = bed_h * MM_TO_PIXEL;
         let sx = |x: f64| x * scale + off_x;
@@ -834,7 +850,7 @@ impl View2d {
 
         // Raster: Abstand passt sich dem Zoom an (mm oder Zoll). Breite der Linien in Bildschirm-Pixeln
         let px_per_mm = scale * MM_TO_PIXEL;
-        let (minor, major) = grid_steps(px_per_mm, inch);
+        let (minor, major) = grid_steps(css_scale * MM_TO_PIXEL, inch);
         let vis_x0 = (-off_x / px_per_mm).max(0.0);
         let vis_x1 = ((width as f64 - off_x) / px_per_mm).min(bed_w);
         let vis_y1 = ((bed_hpx + off_y / scale) / MM_TO_PIXEL).min(bed_h);
@@ -860,9 +876,11 @@ impl View2d {
             gl.uniform2f(Some(&u[2]), off_x as f32, off_y as f32);
             gl.uniform1f(Some(&u[3]), bed_hpx as f32);
         };
+        let ak = self.atlas_k;
         gl.use_program(Some(&self.line));
         set_view(&self.u_line);
         gl.uniform1f(Some(&self.u_hard), 0.0);
+        gl.uniform1f(Some(&self.u_dpr), k as f32);
         gl.enable(GL::BLEND);
         gl.blend_func(GL::ONE, GL::ONE_MINUS_SRC_ALPHA);
         upload(gl, &mut self.grid, &grid, GL::STREAM_DRAW);
@@ -886,13 +904,13 @@ impl View2d {
         let mut mm = (vis_x0 / major).ceil() * major;
         while mm <= vis_x1 + 1e-9 {
             let s = dlg::fix(mm / unit, digits);
-            push_text(&mut quads, &s, sx(mm * MM_TO_PIXEL) - s.len() as f64 * adv / 2.0, by1 + 12.0, adv, cw, aw);
+            push_text(&mut quads, &s, sx(mm * MM_TO_PIXEL) - s.len() as f64 * adv / 2.0, by1 + 12.0 * k, adv, cw, aw, ak);
             mm += major;
         }
         let mut mm = (vis_y0 / major).ceil() * major;
         while mm <= vis_y1 + 1e-9 {
             let s = dlg::fix(mm / unit, digits);
-            push_text(&mut quads, &s, bx0 - 4.0 - s.len() as f64 * adv, sy(mm * MM_TO_PIXEL) + 3.0, adv, cw, aw);
+            push_text(&mut quads, &s, bx0 - 4.0 * k - s.len() as f64 * adv, sy(mm * MM_TO_PIXEL) + 3.0 * k, adv, cw, aw, ak);
             mm += major;
         }
         if !quads.is_empty() {
@@ -958,7 +976,7 @@ impl View2d {
         gl.stencil_mask(0xff);
 
         // Formen: gröbste Stufe, die auf dem Bildschirm noch gleich aussieht; nur Formen im Bild
-        let lvl = (0..TOL.len()).rev().find(|&k| TOL[k] * scale <= 0.5).unwrap_or(0);
+        let lvl = (0..TOL.len()).rev().find(|&i| TOL[i] * css_scale <= 0.5).unwrap_or(0);
         let (ls, lc) = draw_layer(gl, &self.locs, &self.levels[lvl], vis_ref);
         self.last = (ls + bs, lc + bc);
         if finish {

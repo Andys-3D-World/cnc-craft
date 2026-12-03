@@ -3,7 +3,7 @@
  * Vorschau beider Teile; „Aufs Bett“ legt sie nebeneinander (jedes eine Gruppe). Geometrie: slotOrnament.ts.
  */
 import { icon } from "../ui/icons";
-import { loadSettings, saveSettings } from "./genRun";
+import { loadSettings, saveSettings, editContext } from "./genRun";
 import type { MultiPolygon } from "polygon-clipping";
 import { app, bedSizeMm } from "./editorState";
 import { MM_TO_PIXEL, newId, createPolyline } from "../shapeTransform";
@@ -69,7 +69,8 @@ function rustTexts(): Record<string, string> {
 export function openSlotOrnamentDialog(log: (s: string) => void, done: () => void) {
   // Test-Schalter „Rust“: das Fenster selbst in Rust (src-ui/slot.rs); ohne Rust das bisherige Fenster
   if (options.rust2d) {
-    void loadRustUi().then(ui => {
+    const inEdit = editContext(); // beim Bearbeiten: Werte und Bilder des alten Laufs (das Fenster öffnet erst gleich)
+    void loadRustUi().then(ui => inEdit(() => {
       if (!ui?.open_slot_ornament_dialog) { openSlotOrnamentDialogTs(log, done); return; }
       try {
         ui.open_slot_ornament_dialog(JSON.stringify(rustTexts()), JSON.stringify(load()), (json: string) => {
@@ -80,7 +81,7 @@ export function openSlotOrnamentDialog(log: (s: string) => void, done: () => voi
           done();
         });
       } catch (e) { console.warn("slot ornament window in Rust failed:", e); openSlotOrnamentDialogTs(log, done); }
-    });
+    }));
     return;
   }
   openSlotOrnamentDialogTs(log, done);

@@ -5,7 +5,7 @@
  * Geometrie: scales.ts.
  */
 import { icon } from "../ui/icons";
-import { loadSettings, saveSettings } from "./genRun";
+import { loadSettings, saveSettings, editContext } from "./genRun";
 import { app, bedSizeMm } from "./editorState";
 import { MM_TO_PIXEL, newId, createPolyline } from "../shapeTransform";
 import { traceSingleLine } from "./singleLine";
@@ -68,7 +68,8 @@ function rustTexts(): Record<string, string> {
 export function openScaleDialog(log: (s: string) => void, done: () => void) {
   // Test-Schalter „Rust“: das Fenster selbst in Rust (src-ui/scale.rs); ohne Rust das bisherige Fenster
   if (options.rust2d) {
-    void loadRustUi().then(ui => {
+    const inEdit = editContext(); // beim Bearbeiten: Werte und Bilder des alten Laufs (das Fenster öffnet erst gleich)
+    void loadRustUi().then(ui => inEdit(() => {
       if (!ui?.open_scale_dialog) { openScaleDialogTs(log, done); return; }
       try {
         ui.open_scale_dialog(JSON.stringify(rustTexts()), JSON.stringify(load()), async (json: string) => {
@@ -79,7 +80,7 @@ export function openScaleDialog(log: (s: string) => void, done: () => void) {
           done();
         });
       } catch (e) { console.warn("scale window in Rust failed:", e); openScaleDialogTs(log, done); }
-    });
+    }));
     return;
   }
   openScaleDialogTs(log, done);

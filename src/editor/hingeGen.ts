@@ -3,7 +3,7 @@
  * Materialdicke. „Aufs Bett“ legt Platte und Schnitte als eine Gruppe in die Bettmitte. Geometrie: nur Rust (generators.rs).
  */
 import { icon } from "../ui/icons";
-import { loadSettings, saveSettings } from "./genRun";
+import { loadSettings, saveSettings, editContext } from "./genRun";
 import { app, bedSizeMm } from "./editorState";
 import { MM_TO_PIXEL, newId, createPolyline } from "../shapeTransform";
 import { getLayers } from "../laserLayers";
@@ -59,7 +59,8 @@ function rustTexts(): Record<string, string> {
 export function openHingeDialog(log: (s: string) => void, done: () => void) {
   // Test-Schalter „Rust“: das Fenster selbst in Rust (src-ui/hinge.rs); ohne Rust das bisherige Fenster
   if (options.rust2d) {
-    void loadRustUi().then(ui => {
+    const inEdit = editContext(); // beim Bearbeiten: Werte und Bilder des alten Laufs (das Fenster öffnet erst gleich)
+    void loadRustUi().then(ui => inEdit(() => {
       if (!ui?.open_hinge_dialog) { openHingeDialogTs(log, done); return; }
       const mill = getMachineMode() === "mill", tool = mill ? toolForShape(null) : null;
       try {
@@ -71,7 +72,7 @@ export function openHingeDialog(log: (s: string) => void, done: () => void) {
           done();
         });
       } catch (e) { console.warn("hinge window in Rust failed:", e); openHingeDialogTs(log, done); }
-    });
+    }));
     return;
   }
   openHingeDialogTs(log, done);

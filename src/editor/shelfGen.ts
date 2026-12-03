@@ -4,7 +4,7 @@
  * Geometrie: shelf.ts.
  */
 import { icon } from "../ui/icons";
-import { loadSettings, saveSettings } from "./genRun";
+import { loadSettings, saveSettings, editContext } from "./genRun";
 import type { MultiPolygon } from "polygon-clipping";
 import { app, bedSizeMm } from "./editorState";
 import { MM_TO_PIXEL, newId } from "../shapeTransform";
@@ -72,7 +72,8 @@ export function openShelfDialog(log: (s: string) => void, done: () => void) {
   init.tool = tool && tool.diameter > 0 ? tool.diameter : 0;
   // Test-Schalter „Rust“: das Fenster selbst in Rust (src-ui/shelf.rs); ohne Rust das bisherige Fenster
   if (options.rust2d) {
-    void loadRustUi().then(ui => {
+    const inEdit = editContext(); // beim Bearbeiten: Werte und Bilder des alten Laufs (das Fenster öffnet erst gleich)
+    void loadRustUi().then(ui => inEdit(() => {
       if (!ui?.open_shelf_dialog) { openShelfDialogTs(init, log, done); return; }
       const bed = bedSizeMm();
       try {
@@ -84,7 +85,7 @@ export function openShelfDialog(log: (s: string) => void, done: () => void) {
           done();
         });
       } catch (e) { console.warn("shelf window in Rust failed:", e); openShelfDialogTs(init, log, done); }
-    });
+    }));
     return;
   }
   openShelfDialogTs(init, log, done);
