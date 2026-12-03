@@ -8,7 +8,7 @@
  *   - Solange kein Repository eingetragen ist: „Update-Funktion noch nicht aktiviert“
  * Gibt es ein Update, erscheint oben zusätzlich der Knopf „⬆ v…“ (öffnet dieses Fenster).
  */
-import { t } from "../i18n/i18n";
+import { t, keysWithPrefix } from "../i18n/i18n";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { settingsDir } from "../settingsStore";
 import {
@@ -19,6 +19,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { machine } from "../machine";
 import { openBugReportDialog } from "./bugReportDialog";
+import { options } from "../editor/editorState";
+import { loadRustUi } from "../rustUi";
 
 function esc(s: string): string {
   return s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c] as string));
@@ -48,7 +50,179 @@ export function initAboutDialog(log: (s: string) => void) {
   window.addEventListener("cnc-language-changed", () => showPill(lastResult));
 }
 
+/** Karte einer neuen Version (Daten für beide Fenster) */
+type Card = { title: string; beta: boolean; date: string; body: string; manifest: boolean; asset: { name: string; size: string } | null; after: string };
+/** Was das Fenster anzeigt – im bisherigen Fenster das DOM, im Rust-Fenster eine Meldung an Rust */
+type AOut = {
+  status(text: string): void;
+  card(c: Card | null): void;
+  checkOff(off: boolean): void;
+  prog(show: boolean, text: string): void;
+  instOff(off: boolean): void;
+  after(show: boolean, text: string): void;
+  lic(show: boolean, text: string, top?: boolean): void;
+  remove(): void;
+};
+
+/** Updates suchen und zeigen, Lizenzen, Knöpfe – für beide Fenster gleich */
+function aboutCtl(log: (s: string) => void, out: AOut) {
+  let cur: UpdateResult | null = null;
+  const show = (r: UpdateResult) => {
+    cur = null;
+    if (!r.latest) { out.status(t("upd.noReleases")); out.card(null); return; }
+    if (!r.newer) { out.status(t("upd.upToDate", { v: r.current })); out.card(null); return; }
+    const rel = r.latest;
+    cur = r;
+    out.status(t("upd.available", { v: rel.tag_name, cur: r.current }));
+    out.card({ title: rel.name || rel.tag_name, beta: !!rel.prerelease, date: rel.published_at ? new Date(rel.published_at).toLocaleDateString() : "",
+      body: rel.body ? rel.body.slice(0, 4000) : "", manifest: !!manifestAsset(r), asset: r.asset ? { name: r.asset.name, size: mb(r.asset.size) } : null,
+      after: t("upd.after." + (r.asset ? "dl" : "page")) });
+  };
+  async function run() {
+    out.checkOff(true);
+    out.status(t("upd.checking"));
+    out.card(null);
+    cur = null;
+    try {
+      const r = await checkForUpdate();
+      // „Überspringen“ gilt nur für die automatische Prüfung – von Hand gesucht wird alles gezeigt
+      show(r);
+    } catch (e) {
+      out.status(errorText(e));
+    } finally {
+      out.checkOff(false);
+    }
+  }
+  const close = () => out.remove();
+  return {
+    start(on: boolean) { if (!on) return; if (lastResult) show(lastResult); else void run(); },
+    close,
+    check: () => void run(),
+    bug: () => { close(); void openBugReportDialog(log); },
+    kofi: async () => { try { await openUrl(SUPPORT_URL); } catch { window.open(SUPPORT_URL, "_blank"); } },
+    // Lizenztexte liegen in public/licenses/ (tools/licenses/generate.py) und kommen mit der App mit
+    lic: async (file: string) => {
+      out.lic(true, "…");
+      try {
+        const r = await fetch(`/licenses/${file}`);
+        if (!r.ok) throw new Error(String(r.status));
+        out.lic(true, await r.text(), true);
+      } catch {
+        out.lic(true, t("about.licError"));
+      }
+    },
+    auto: (on: boolean) => saveSettings({ auto: on }),
+    betas: (on: boolean) => { saveSettings({ betas: on }); void run(); },
+    repo: () => { openDownload({ current: "", newer: false, asset: null, latest: { html_url: `https://github.com/${updateRepo()}/releases` } as any }); },
+    // Update direkt aus der App: laden, Unterschrift prüfen, installieren, neu starten (update.rs)
+    install: async () => {
+      const r = cur, manifest = r && manifestAsset(r);
+      if (!r || !manifest) return;
+      if (machine.job.active) { out.prog(true, t("upd.jobRunning")); return; }
+      out.instOff(true);
+      out.prog(true, t("upd.installing"));
+      const off = await listen<{ done: number; total: number | null }>("update-progress", e => {
+        const { done, total } = e.payload;
+        out.prog(true, t("upd.installing") + " " + (total ? Math.round(done / total * 100) + " %" : mb(done)));
+      });
+      try {
+        // kept = Name der Kopie der bisherigen Version (nur Linux-AppImage, sonst leer)
+        const res = await invoke<{ version: string; kept: string }>("update_install", { manifest: manifest.browser_download_url });
+        const v = res.version;
+        if (!v) { out.prog(true, t("upd.upToDate", { v: r.current })); return; }
+        log(t("upd.log.installed", { v }));
+        const kept = res.kept ? t("upd.keptOld", { f: res.kept }) : "";
+        if (kept) log(kept);
+        out.prog(true, t("upd.restarting") + (kept ? " " + kept : ""));
+        // mit Kopie etwas länger warten, damit man den Dateinamen lesen kann
+        setTimeout(() => { void invoke("update_restart"); }, kept ? 5000 : 1200);
+      } catch (e) {
+        const m = String(e);
+        out.prog(true, m.startsWith("keep-copy:")
+          ? t("upd.keepErr", { e: m.slice("keep-copy:".length).trim() })
+          : t("upd.installErr", { e: m }));
+        out.instOff(false);
+      } finally {
+        off();
+      }
+    },
+    dl: async () => {
+      const r = cur;
+      if (!r) return;
+      await openDownload(r);
+      out.after(true, t("upd.after.dl"));
+      log(t("upd.log.download", { f: r.asset!.name }));
+    },
+    page: async () => { if (cur) await openDownload({ ...cur, asset: null }); },
+    skip: () => {
+      const r = cur;
+      if (!r?.latest) return;
+      saveSettings({ skip: r.latest.tag_name });
+      showPill(r);
+      out.status(t("upd.skipped", { v: r.latest.tag_name }));
+      out.card(null);
+      cur = null;
+    },
+  };
+}
+
 export async function openAboutDialog(log: (s: string) => void) {
+  const ui = options.rust2d ? await loadRustUi() : null;
+  if (ui?.open_about && options.rust2d) return openAboutRust(ui, log);
+  return openAboutTs(log);
+}
+
+/** Rust-Fenster (Schalter „Rust“): Rust zeichnet, Suchen, Laden und Installieren bleiben hier */
+async function openAboutRust(ui: any, log: (s: string) => void) {
+  document.getElementById("about-dialog-overlay")?.remove();
+  const me = await appInfo();
+  const on = updatesEnabled();
+  let cb: ((json: string) => void) | null = null;
+  const tell = (m: object) => cb?.(JSON.stringify(m));
+  const ctl = aboutCtl(log, {
+    status: text => tell({ status: text }),
+    card: c => tell({ card: c }),
+    checkOff: off => tell({ checkOff: off }),
+    prog: (show, text) => tell({ prog: { show, text } }),
+    instOff: off => tell({ instOff: off }),
+    after: (show, text) => tell({ after: { show, text } }),
+    lic: (show, text, top) => {
+      tell({ lic: { show, text } });
+      if (top) setTimeout(() => { const l = document.getElementById("about-lic"); if (l) l.scrollTop = 0; });
+    },
+    remove: () => ui.close_about(),
+  });
+  const texts = Object.fromEntries([...keysWithPrefix("upd."), ...keysWithPrefix("about."), "bug.aboutTitle", "bug.aboutText", "bug.title", "store.title"].map(k => [k, t(k)]));
+  const dir = settingsDir();
+  ui.open_about(JSON.stringify(texts), JSON.stringify({ ver: t("upd.version", { v: me.version }), os: osName(me.os, me.arch), on, auto: updateSettings.auto, betas: updateSettings.betas,
+    repo: updateRepo(), dir: dir || "", store: t(dir ? "store.info" : "store.noFile") }), {
+    bind: (f: (json: string) => void) => { cb = f; },
+    start: () => ctl.start(on),
+    close: ctl.close, check: ctl.check, bug: ctl.bug, kofi: () => void ctl.kofi(), lic: (f: string) => void ctl.lic(f),
+    auto: ctl.auto, betas: ctl.betas, repo: ctl.repo, install: () => void ctl.install(), dl: () => void ctl.dl(), page: () => void ctl.page(), skip: ctl.skip,
+  });
+}
+
+/** Karte im bisherigen Fenster */
+function cardHtml(c: Card): string {
+  return `
+      <div class="upd-card">
+        <div class="upd-title"><b>${esc(c.title)}</b>${c.beta ? ` <span class="about-beta">Beta</span>` : ""}<span>${esc(c.date)}</span></div>
+        ${c.body ? `<pre class="upd-notes">${esc(c.body)}</pre>` : ""}
+        ${c.manifest ? `<button id="upd-install" class="btn-primary">⟳ ${esc(t("upd.install"))}</button>
+          <div id="upd-progress" class="about-status" style="display:none;"></div>` : ""}
+        ${c.asset
+          ? `<button id="upd-dl" class="${c.manifest ? "btn-secondary" : "btn-primary"}">⬇ ${esc(t("upd.download"))} <small>${esc(c.asset.name)} · ${c.asset.size}</small></button>`
+          : `<div class="about-status">${esc(t("upd.noAsset"))}</div>`}
+        <div class="upd-btns">
+          <button id="upd-page" class="btn-secondary">🌐 ${esc(t("upd.page"))}</button>
+          <button id="upd-skip" class="btn-secondary">${esc(t("upd.skip"))}</button>
+        </div>
+        <div id="upd-after" class="about-status" style="display:none;">${esc(c.after)}</div>
+      </div>`;
+}
+
+async function openAboutTs(log: (s: string) => void) {
   document.getElementById("about-dialog-overlay")?.remove();
   const me = await appInfo();
   const on = updatesEnabled();
@@ -107,125 +281,38 @@ export async function openAboutDialog(log: (s: string) => void) {
       <div class="dlg-buttons"><button id="about-close" class="btn-secondary" style="flex:1;">${esc(t("upd.close"))}</button></div>
     </div>`;
   document.body.appendChild(ov);
-  const close = () => ov.remove();
-  ov.addEventListener("mousedown", e => { if (e.target === ov) close(); });
-  ov.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") close(); });
-  ov.querySelector<HTMLButtonElement>("#about-close")!.onclick = close;
-  ov.querySelector<HTMLButtonElement>("#about-bug")!.onclick = () => { close(); void openBugReportDialog(log); };
-  ov.querySelector<HTMLButtonElement>("#about-kofi")!.onclick = async () => {
-    try { await openUrl(SUPPORT_URL); } catch { window.open(SUPPORT_URL, "_blank"); }
-  };
-  // Lizenztexte liegen in public/licenses/ (tools/licenses/generate.py) und kommen mit der App mit
-  const lic = ov.querySelector("#about-lic") as HTMLElement;
-  ov.querySelectorAll<HTMLButtonElement>("[data-lic]").forEach(b => b.onclick = async () => {
-    lic.style.display = "";
-    lic.textContent = "…";
-    try {
-      const r = await fetch(`/licenses/${b.dataset.lic}`);
-      if (!r.ok) throw new Error(String(r.status));
-      lic.textContent = await r.text();
-      lic.scrollTop = 0;
-    } catch {
-      lic.textContent = t("about.licError");
-    }
+  const $ = <E extends HTMLElement>(sel: string) => ov.querySelector(sel) as E | null;
+  const box = $<HTMLElement>("#upd-result");
+  const ctl = aboutCtl(log, {
+    status: text => { const e = $<HTMLElement>("#upd-status"); if (e) e.textContent = text; },
+    card: c => {
+      if (!box) return;
+      box.innerHTML = c ? cardHtml(c) : "";
+      if (!c) return;
+      const inst = box.querySelector<HTMLButtonElement>("#upd-install");
+      if (inst) inst.onclick = () => void ctl.install();
+      box.querySelector<HTMLButtonElement>("#upd-dl")?.addEventListener("click", () => void ctl.dl());
+      box.querySelector<HTMLButtonElement>("#upd-page")!.onclick = () => void ctl.page();
+      box.querySelector<HTMLButtonElement>("#upd-skip")!.onclick = ctl.skip;
+    },
+    checkOff: off => { const b = $<HTMLButtonElement>("#upd-check"); if (b) b.disabled = off; },
+    prog: (show, text) => { const e = $<HTMLElement>("#upd-progress"); if (!e) return; e.textContent = text; e.style.display = show ? "" : "none"; },
+    instOff: off => { const b = $<HTMLButtonElement>("#upd-install"); if (b) b.disabled = off; },
+    after: (show, text) => { const e = $<HTMLElement>("#upd-after"); if (!e) return; e.textContent = text; e.style.display = show ? "" : "none"; },
+    lic: (show, text, top) => { const e = $<HTMLElement>("#about-lic"); if (!e) return; e.style.display = show ? "" : "none"; e.textContent = text; if (top) e.scrollTop = 0; },
+    remove: () => ov.remove(),
   });
-  if (!on) return;
-
-  const status = ov.querySelector("#upd-status") as HTMLElement;
-  const box = ov.querySelector("#upd-result") as HTMLElement;
-  ov.querySelector<HTMLInputElement>("#upd-auto")!.onchange = (e) => saveSettings({ auto: (e.target as HTMLInputElement).checked });
-  ov.querySelector<HTMLInputElement>("#upd-betas")!.onchange = (e) => { saveSettings({ betas: (e.target as HTMLInputElement).checked }); run(); };
-  ov.querySelector<HTMLElement>("#upd-repo")!.onclick = (e) => { e.preventDefault(); openDownload({ current: "", newer: false, asset: null, latest: { html_url: `https://github.com/${updateRepo()}/releases` } as any }); };
-
-  const show = (r: UpdateResult) => {
-    if (!r.latest) { status.textContent = t("upd.noReleases"); box.innerHTML = ""; return; }
-    if (!r.newer) { status.textContent = t("upd.upToDate", { v: r.current }); box.innerHTML = ""; return; }
-    const rel = r.latest;
-    const date = rel.published_at ? new Date(rel.published_at).toLocaleDateString() : "";
-    const manifest = manifestAsset(r);
-    status.textContent = t("upd.available", { v: rel.tag_name, cur: r.current });
-    box.innerHTML = `
-      <div class="upd-card">
-        <div class="upd-title"><b>${esc(rel.name || rel.tag_name)}</b>${rel.prerelease ? ` <span class="about-beta">Beta</span>` : ""}<span>${esc(date)}</span></div>
-        ${rel.body ? `<pre class="upd-notes">${esc(rel.body.slice(0, 4000))}</pre>` : ""}
-        ${manifest ? `<button id="upd-install" class="btn-primary">⟳ ${esc(t("upd.install"))}</button>
-          <div id="upd-progress" class="about-status" style="display:none;"></div>` : ""}
-        ${r.asset
-          ? `<button id="upd-dl" class="${manifest ? "btn-secondary" : "btn-primary"}">⬇ ${esc(t("upd.download"))} <small>${esc(r.asset.name)} · ${mb(r.asset.size)}</small></button>`
-          : `<div class="about-status">${esc(t("upd.noAsset"))}</div>`}
-        <div class="upd-btns">
-          <button id="upd-page" class="btn-secondary">🌐 ${esc(t("upd.page"))}</button>
-          <button id="upd-skip" class="btn-secondary">${esc(t("upd.skip"))}</button>
-        </div>
-        <div id="upd-after" class="about-status" style="display:none;">${esc(t("upd.after." + (r.asset ? "dl" : "page")))}</div>
-      </div>`;
-    const after = box.querySelector("#upd-after") as HTMLElement;
-    // Update direkt aus der App: laden, Unterschrift prüfen, installieren, neu starten (update.rs)
-    const inst = box.querySelector<HTMLButtonElement>("#upd-install");
-    if (inst && manifest) inst.onclick = async () => {
-      const prog = box.querySelector("#upd-progress") as HTMLElement;
-      if (machine.job.active) { prog.textContent = t("upd.jobRunning"); prog.style.display = ""; return; }
-      inst.disabled = true;
-      prog.style.display = "";
-      prog.textContent = t("upd.installing");
-      const off = await listen<{ done: number; total: number | null }>("update-progress", e => {
-        const { done, total } = e.payload;
-        prog.textContent = t("upd.installing") + " " + (total ? Math.round(done / total * 100) + " %" : mb(done));
-      });
-      try {
-        // kept = Name der Kopie der bisherigen Version (nur Linux-AppImage, sonst leer)
-        const res = await invoke<{ version: string; kept: string }>("update_install", { manifest: manifest.browser_download_url });
-        const v = res.version;
-        if (!v) { prog.textContent = t("upd.upToDate", { v: r.current }); return; }
-        log(t("upd.log.installed", { v }));
-        const kept = res.kept ? t("upd.keptOld", { f: res.kept }) : "";
-        if (kept) log(kept);
-        prog.textContent = t("upd.restarting") + (kept ? " " + kept : "");
-        // mit Kopie etwas länger warten, damit man den Dateinamen lesen kann
-        setTimeout(() => { void invoke("update_restart"); }, kept ? 5000 : 1200);
-      } catch (e) {
-        const m = String(e);
-        prog.textContent = m.startsWith("keep-copy:")
-          ? t("upd.keepErr", { e: m.slice("keep-copy:".length).trim() })
-          : t("upd.installErr", { e: m });
-        inst.disabled = false;
-      } finally {
-        off();
-      }
-    };
-    box.querySelector<HTMLButtonElement>("#upd-dl")?.addEventListener("click", async () => {
-      await openDownload(r);
-      after.textContent = t("upd.after.dl");
-      after.style.display = "";
-      log(t("upd.log.download", { f: r.asset!.name }));
-    });
-    box.querySelector<HTMLButtonElement>("#upd-page")!.onclick = async () => {
-      await openDownload({ ...r, asset: null });
-    };
-    box.querySelector<HTMLButtonElement>("#upd-skip")!.onclick = () => {
-      saveSettings({ skip: rel.tag_name });
-      showPill(r);
-      status.textContent = t("upd.skipped", { v: rel.tag_name });
-      box.innerHTML = "";
-    };
-  };
-
-  const btn = ov.querySelector<HTMLButtonElement>("#upd-check")!;
-  async function run() {
-    btn.disabled = true;
-    status.textContent = t("upd.checking");
-    box.innerHTML = "";
-    try {
-      const r = await checkForUpdate();
-      // „Überspringen“ gilt nur für die automatische Prüfung – von Hand gesucht wird alles gezeigt
-      show(r);
-    } catch (e) {
-      status.textContent = errorText(e);
-    } finally {
-      btn.disabled = false;
-    }
+  ov.addEventListener("mousedown", e => { if (e.target === ov) ctl.close(); });
+  ov.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") ctl.close(); });
+  $<HTMLButtonElement>("#about-close")!.onclick = ctl.close;
+  $<HTMLButtonElement>("#about-bug")!.onclick = ctl.bug;
+  $<HTMLButtonElement>("#about-kofi")!.onclick = () => void ctl.kofi();
+  ov.querySelectorAll<HTMLButtonElement>("[data-lic]").forEach(b => b.onclick = () => void ctl.lic(b.dataset.lic!));
+  if (on) {
+    $<HTMLInputElement>("#upd-auto")!.onchange = (e) => ctl.auto((e.target as HTMLInputElement).checked);
+    $<HTMLInputElement>("#upd-betas")!.onchange = (e) => ctl.betas((e.target as HTMLInputElement).checked);
+    $<HTMLElement>("#upd-repo")!.onclick = (e) => { e.preventDefault(); ctl.repo(); };
+    $<HTMLButtonElement>("#upd-check")!.onclick = ctl.check;
   }
-  btn.onclick = run;
-  // Ergebnis der letzten Prüfung gleich zeigen, sonst sofort suchen
-  if (lastResult) show(lastResult); else run();
+  ctl.start(on);
 }

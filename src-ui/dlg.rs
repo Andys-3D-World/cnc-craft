@@ -36,9 +36,19 @@ fn drop_open() {
     }
 }
 
-/// Fenster schließen – erst nach dem laufenden Ereignis (der Klick gehört noch zum Fenster)
+/// Fenster schließen – erst nach dem laufenden Ereignis (der Klick gehört noch zum Fenster). Nur dieses Fenster: öffnet
+/// der Klick gleich ein anderes Rust-Fenster (z. B. „Fehler melden“ aus „Info“), bleibt das neue offen
 pub fn close() {
-    set_timeout(drop_open, std::time::Duration::ZERO);
+    let this = OPEN.with(|o| o.borrow().as_ref().map(|(_, el)| el.clone()));
+    set_timeout(
+        move || {
+            let same = OPEN.with(|o| o.borrow().as_ref().map(|(_, el)| el.clone())) == this;
+            if same {
+                drop_open();
+            }
+        },
+        std::time::Duration::ZERO,
+    );
 }
 
 /// Fenster öffnen (ein schon offenes Fenster wird vorher geschlossen)
