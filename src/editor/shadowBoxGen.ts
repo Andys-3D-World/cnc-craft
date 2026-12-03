@@ -5,17 +5,18 @@
  * „Aufs Bett“ legt alle Teile nebeneinander (jedes eine Gruppe). Geometrie: shadowBox.ts.
  */
 import { icon } from "../ui/icons";
-import { loadSettings, saveSettings } from "./genRun";
+import { loadSettings, saveSettings, editContext } from "./genRun";
 import type { MultiPolygon, Polygon } from "polygon-clipping";
 import polygonClipping from "polygon-clipping";
-import { app, bedSizeMm } from "./editorState";
+import { app, bedSizeMm, options } from "./editorState";
 import { MM_TO_PIXEL, newId, createPolyline } from "../shapeTransform";
 import { traceTextWithFont } from "./textTool";
 import { createFontPicker } from "./fontPicker";
 import type { OrnamentText } from "../ornament";
 import { toShapes } from "./shapeOps";
 import { getLayers } from "../laserLayers";
-import { t } from "../i18n/i18n";
+import { t, keysWithPrefix } from "../i18n/i18n";
+import { loadRustUi } from "../rustUi";
 import { noWindowCopy, readInRust } from "../importers/importRust";
 import { bounds, union, type ScoreLine, type XY } from "../nameConnect";
 import { SCENE_KINDS, type SceneKind } from "../landscape";
@@ -84,7 +85,50 @@ function previewSvg(r: ShadowBoxResult): string {
     ${fb ? `<path d="${d(r.foot, fx, all.y0 - fb.y0)}" fill="#c98a4b" fill-rule="evenodd" stroke="#5a3a1c" stroke-width="${sw}"/>` : ""}</svg>`;
 }
 
+/** Texte für das Fenster in Rust (src-ui/sb.rs), schon übersetzt */
+function rustTexts(): Record<string, string> {
+  const keys = [...keysWithPrefix("sb."), ...keysWithPrefix("deco.theme"), ...keysWithPrefix("orn.scene."), "orn.dice", "orn.line2", "orn.dropped", "box.t",
+    "text.font", "text.bold", "dlg.cancel"];
+  const out: Record<string, string> = Object.fromEntries(keys.map(k => [k, t(k)]));
+  out._icon = icon("shadowBox", 20);
+  return out;
+}
+
+/** Teile aufs Bett und melden – für beide Fenster (die Werte sind schon gespeichert) */
+function insertShadowBox(r: ShadowBoxResult, log: (s: string) => void, done: () => void) {
+  const { n, over } = place(r);
+  log(t("sb.done", { n }));
+  if (over) log(t("sb.bigger"));
+  done();
+}
+
 export function openShadowBoxDialog(log: (s: string) => void, done: () => void) {
+  // Test-Schalter „Rust“: das Fenster selbst in Rust (src-ui/sb.rs); ohne Rust das bisherige Fenster
+  if (options.rust2d) {
+    const inEdit = editContext(); // beim Bearbeiten: Werte des alten Laufs (das Fenster öffnet erst gleich)
+    void loadRustUi().then(ui => inEdit(() => {
+      if (!ui?.open_shadow_box_dialog) { openShadowBoxDialogTs(log, done); return; }
+      // die Schrift liest weiter das Fenster: Text nachzeichnen und die Schriftauswahl
+      const host = {
+        trace: (text: string, line2: string, font: string, bold: boolean, cb: (json: string) => void) => {
+          void traceText({ ...DEF, text, line2, font, bold }).then(r => cb(JSON.stringify(r)), () => cb(JSON.stringify({ area: [], lines: [] })));
+        },
+        fontPicker: (el: HTMLElement, font: string, cb: (f: string) => void) => { createFontPicker(el, font, cb); },
+      };
+      try {
+        ui.open_shadow_box_dialog(JSON.stringify(rustTexts()), JSON.stringify(load()), host, (json: string) => {
+          const { o, r } = JSON.parse(json) as { o: Opts; r: ShadowBoxResult };
+          saveSettings(KEY, o);
+          insertShadowBox(r, log, done);
+        });
+      } catch (e) { console.warn("shadow box window in Rust failed:", e); openShadowBoxDialogTs(log, done); }
+    }));
+    return;
+  }
+  openShadowBoxDialogTs(log, done);
+}
+
+function openShadowBoxDialogTs(log: (s: string) => void, done: () => void) {
   const o = load();
   document.getElementById("sbox-dialog-overlay")?.remove();
   const ov = document.createElement("div");
@@ -188,10 +232,7 @@ export function openShadowBoxDialog(log: (s: string) => void, done: () => void) 
     const r = await build(p);
     if (!ov.isConnected) return; // inzwischen abgebrochen
     close();
-    const { n, over } = place(r);
-    log(t("sb.done", { n }));
-    if (over) log(t("sb.bigger"));
-    done();
+    insertShadowBox(r, log, done);
   };
 }
 

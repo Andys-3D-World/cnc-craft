@@ -24,6 +24,7 @@ mod joint;
 mod mandala;
 mod orn;
 mod pz;
+mod sb;
 mod scale;
 mod shelf;
 mod slot;
@@ -100,6 +101,9 @@ mod importplt;
 #[path = "../src-tauri/src/familydeco.rs"]
 #[allow(dead_code, unused_imports)]
 mod familydeco;
+#[path = "../src-tauri/src/shadowbox.rs"]
+#[allow(dead_code, unused_imports)]
+mod shadowbox;
 #[path = "../src-tauri/src/smallparts.rs"]
 #[allow(dead_code, unused_imports)]
 mod smallparts;
