@@ -12,6 +12,7 @@
 #[path = "../src-tauri/src/generators.rs"]
 #[allow(dead_code, unused_imports)]
 mod generators;
+mod bh;
 mod boxw;
 mod dlg;
 mod dv;
@@ -71,6 +72,9 @@ mod puzzle;
 #[path = "../src-tauri/src/shapes.rs"]
 #[allow(dead_code, unused_imports)]
 mod shapes;
+#[path = "../src-tauri/src/birdhouse.rs"]
+#[allow(dead_code, unused_imports)]
+mod birdhouse;
 #[path = "../src-tauri/src/geargen.rs"]
 #[allow(dead_code, unused_imports)]
 mod geargen;

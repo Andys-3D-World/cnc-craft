@@ -120,7 +120,7 @@ fn valid_panels(b: &Opts, ps: &[Panel]) -> bool {
 }
 
 /// Platten nebeneinander (Reihen) wie layout() in boxGen.ts
-fn layout(ps: &[Panel], gap: f64, max_w: f64) -> Vec<(f64, f64)> {
+pub(crate) fn layout(ps: &[Panel], gap: f64, max_w: f64) -> Vec<(f64, f64)> {
     let (mut x, mut y, mut row_h) = (0.0, 0.0, 0.0f64);
     let mut pos = Vec::with_capacity(ps.len());
     for p in ps {
@@ -175,7 +175,7 @@ fn preview(tx: &Texts, ps: &[Panel], row_w: f64) -> (String, String) {
     (format!("-2 -2 {} {}", js_num(ww + 4.0), js_num(hh + 4.0)), s)
 }
 
-fn call(host: &JsValue, name: &str, args: &[JsValue]) -> Option<JsValue> {
+pub(crate) fn call(host: &JsValue, name: &str, args: &[JsValue]) -> Option<JsValue> {
     let f: js_sys::Function = js_sys::Reflect::get(host, &JsValue::from_str(name)).ok()?.dyn_into().ok()?;
     let arr: js_sys::Array = args.iter().collect();
     f.apply(host, &arr).ok()

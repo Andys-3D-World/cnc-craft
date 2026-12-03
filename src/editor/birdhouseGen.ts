@@ -4,10 +4,11 @@
  * Jede Art merkt sich ihre eigenen Werte – beim Umschalten kommen die zuletzt benutzten wieder.
  */
 import { icon } from "../ui/icons";
-import { loadSettings, saveSettings } from "./genRun";
-import { app, bedSizeMm } from "./editorState";
+import { loadSettings, saveSettings, editContext } from "./genRun";
+import { app, bedSizeMm, options } from "./editorState";
 import { createPolyline, MM_TO_PIXEL } from "../shapeTransform";
-import { t } from "../i18n/i18n";
+import { t, keysWithPrefix } from "../i18n/i18n";
+import { loadRustUi } from "../rustUi";
 import { HOLE_SIZES, HANGERS, ENTRANCES, BASES, ROOF_EDGES, type BirdhouseOptions, type BirdKind, type BirdProblem } from "../birdhouse";
 import { Box3DView } from "./box3d";
 import { layout } from "./boxGen";
@@ -55,7 +56,64 @@ function load(): Store {
   } catch { return { kind: "nest", nest: clean(null, "nest"), ornament: clean(null, "ornament") }; }
 }
 
+/** Texte für das Fenster in Rust (src-ui/bh.rs), schon übersetzt – alle bh.*-Texte und die geteilten des Box-Generators */
+function rustTexts(): Record<string, string> {
+  const keys = [...keysWithPrefix("bh."), "box.t", "box.finger", "box.kerf", "box.view.flat", "box.view.3d", "box.view.explode", "dlg.cancel"];
+  const out: Record<string, string> = Object.fromEntries(keys.map(k => [k, t(k)]));
+  out._icon = icon("birdhouse", 20);
+  return out;
+}
+
+/** Platten aufs Bett legen, Werte merken, melden – für beide Fenster */
+function insertBird(ps: Panel[], store: Store, log: (s: string) => void, done: () => void) {
+  saveSettings(KEY, store);
+  const bed = bedSizeMm();
+  const pos = layout(ps, 5, Math.max(bed.w - 20, Math.max(...ps.map(p => p.w))));
+  const toW = (i: number, pts: { x: number; y: number }[]) => pts.map(q => ({ x: (10 + pos[i].x + q.x) * MM_TO_PIXEL, y: (10 + pos[i].y + q.y) * MM_TO_PIXEL }));
+  const made: any[] = [];
+  ps.forEach((p, i) => {
+    // Platte + ihre Löcher als Gruppe – sie bewegen sich zusammen
+    const extra = p.holes?.length ? { source: t("bh.title"), groupId: "bird-" + Math.random().toString(36).slice(2, 10) } : { source: t("bh.title") };
+    made.push(createPolyline(toW(i, p.pts), true, "outside", extra));
+    for (const hl of p.holes || []) made.push(createPolyline(toW(i, hl), true, "inside", extra));
+  });
+  const st = app();
+  st.shapes = [...st.shapes, ...made];
+  st.selectedShapeIds = made.map(s => s.id);
+  log(t("bh.done", { n: ps.length }));
+  done();
+}
+
 export function openBirdhouseDialog(log: (s: string) => void, done: () => void) {
+  // Test-Schalter „Rust“: das Fenster selbst in Rust (src-ui/bh.rs); ohne Rust das bisherige Fenster
+  if (options.rust2d) {
+    const inEdit = editContext(); // beim Bearbeiten: Werte des alten Laufs (das Fenster öffnet erst gleich)
+    void loadRustUi().then(ui => inEdit(() => {
+      if (!ui?.open_birdhouse_dialog) { openBirdhouseDialogTs(log, done); return; }
+      let view = "2d";
+      try { if (localStorage.getItem(VIEW_KEY) === "3d") view = "3d"; } catch { /* egal */ }
+      // die 3D-Ansicht zeichnet weiter box3d.ts – das Rust-Fenster gibt nur die Leinwand und die Platten
+      const host = {
+        mk3d: (canvas: HTMLCanvasElement) => {
+          const v = new Box3DView(canvas);
+          return (json: string, th: number, explode: number) => v.setPanels(JSON.parse(json), th, explode);
+        },
+        saveView: (mode: string) => { try { localStorage.setItem(VIEW_KEY, mode); } catch { /* egal */ } },
+      };
+      try {
+        ui.open_birdhouse_dialog(JSON.stringify(rustTexts()), JSON.stringify(load()), view, host, (json: string) => {
+          const { store, r } = JSON.parse(json) as { store: Store; r: Panel[] };
+          if (!r.length) return;
+          insertBird(r, store, log, done);
+        });
+      } catch (e) { console.warn("birdhouse window in Rust failed:", e); openBirdhouseDialogTs(log, done); }
+    }));
+    return;
+  }
+  openBirdhouseDialogTs(log, done);
+}
+
+function openBirdhouseDialogTs(log: (s: string) => void, done: () => void) {
   const store = load();
   document.getElementById("bird-dialog-overlay")?.remove();
   const ov = document.createElement("div");
@@ -220,24 +278,8 @@ export function openBirdhouseDialog(log: (s: string) => void, done: () => void) 
     inserting = true;
     const got = await calc.settle().finally(() => { inserting = false; });
     if (!got || !ov.isConnected || got.r.problem) return;
-    const b = got.o, ps = got.r.panels;
-    store[kind] = b; store.kind = kind;
-    saveSettings(KEY, store);
+    store[kind] = got.o; store.kind = kind;
     close();
-    const bed = bedSizeMm();
-    const pos = layout(ps, 5, Math.max(bed.w - 20, Math.max(...ps.map(p => p.w))));
-    const toW = (i: number, pts: { x: number; y: number }[]) => pts.map(q => ({ x: (10 + pos[i].x + q.x) * MM_TO_PIXEL, y: (10 + pos[i].y + q.y) * MM_TO_PIXEL }));
-    const made: any[] = [];
-    ps.forEach((p, i) => {
-      // Platte + ihre Löcher als Gruppe – sie bewegen sich zusammen
-      const extra = p.holes?.length ? { source: t("bh.title"), groupId: "bird-" + Math.random().toString(36).slice(2, 10) } : { source: t("bh.title") };
-      made.push(createPolyline(toW(i, p.pts), true, "outside", extra));
-      for (const hl of p.holes || []) made.push(createPolyline(toW(i, hl), true, "inside", extra));
-    });
-    const st = app();
-    st.shapes = [...st.shapes, ...made];
-    st.selectedShapeIds = made.map(s => s.id);
-    log(t("bh.done", { n: ps.length }));
-    done();
+    insertBird(got.r.panels, store, log, done);
   };
 }
