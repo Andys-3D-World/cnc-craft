@@ -1,7 +1,7 @@
 //! STECKREGAL ALS RUST-FENSTER (Schalter „Rust“). Gleiches Fenster wie `src/editor/shelfGen.ts` (Klassen, Kennungen,
 //! Grenzen beim Einlesen, Vorschau: Regal von vorne und die Teile wie aufs Bett), Rechnung aus slotparts.rs. „Aufs Bett“
 //! gibt Werte und Ergebnis an das Fenster zurück – das legt die Teile in die Zeichnung.
-use crate::dlg::{self, fix, num, Texts};
+use crate::dlg::{self, bind, fix, num, Texts};
 use crate::slotparts::{shelf, ShelfOptions};
 use leptos::prelude::*;
 use serde_json::Value;
@@ -119,7 +119,7 @@ pub fn open_shelf_dialog(texts: &str, settings: &str, bed_w: f64, bed_h: f64, do
     let num_row = move |id: &'static str, key: &'static str, step: &'static str, min: &'static str, unit: &'static str, val: ReadSignal<String>, set: WriteSignal<String>| {
         view! {
             <label class="dlg-row"><span>{t(key)}</span><span class="dlg-num">
-                <input id=id type="number" min=min step=step prop:value=move || val.get() on:input=move |ev| set.set(event_target_value(&ev)) /><em>{unit}</em>
+                <input id=id type="number" min=min step=step use:bind=val on:input=move |ev| set.set(event_target_value(&ev)) /><em>{unit}</em>
             </span></label>
         }
     };

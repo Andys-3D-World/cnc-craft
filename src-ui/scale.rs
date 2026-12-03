@@ -1,7 +1,7 @@
 //! LINEAL / WINKELMESSER / ZIFFERBLATT ALS RUST-FENSTER (Schalter „Rust“). Gleiches Fenster wie `src/editor/scaleGen.ts`
 //! (Klassen, Kennungen, Grenzen beim Einlesen, Vorschau), Rechnung aus generators.rs. „Aufs Bett“ gibt Werte und Ergebnis
 //! an das Fenster zurück – das setzt die Zahlen in Einzellinien-Schrift und legt alles in die Zeichnung.
-use crate::dlg::{self, fix, num, Texts};
+use crate::dlg::{self, bind, fix, num, Texts};
 use crate::generators::{scale, ScaleOptions, ScaleResult, XY};
 use leptos::prelude::*;
 use wasm_bindgen::prelude::*;
@@ -99,7 +99,7 @@ pub fn open_scale_dialog(texts: &str, settings: &str, done: js_sys::Function) ->
         let unit_text = move || if unit_id.is_some() && unit.get() == "inch" { "in" } else { "mm" };
         view! {
             <label class="dlg-row"><span>{t(key)}</span><span class="dlg-num">
-                <input id=id type="number" min=min step=step prop:value=move || val.get() on:input=move |ev| set.set(event_target_value(&ev)) />
+                <input id=id type="number" min=min step=step use:bind=val on:input=move |ev| set.set(event_target_value(&ev)) />
                 <em id=unit_id>{unit_text}</em>
             </span></label>
         }

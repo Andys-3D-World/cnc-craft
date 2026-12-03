@@ -71,6 +71,21 @@ impl Texts {
     }
 }
 
+/// Feldwert aus dem Signal ins Feld schreiben (`use:bind=signal` an einem `<input>`) – aber nur, wenn das Feld gerade etwas
+/// anderes meldet. Sonst schreibt jede Eingabe sich selbst zurück: In der App (WebKit) meldet ein Zahlenfeld bei „1,“ noch
+/// keinen Wert, das Zurückschreiben leerte das Feld und der Cursor sprang nach vorne (gefunden von Andreas).
+/// Gelesen wird über `value` wie im Fenster – bei Zoll also schon in mm (unitFields.ts), wie das Signal.
+pub fn bind(el: leptos::web_sys::Element, val: ReadSignal<String>) {
+    Effect::new(move |_| {
+        let v = val.get();
+        let key = JsValue::from_str("value");
+        let now = js_sys::Reflect::get(&el, &key).ok().and_then(|x| x.as_string());
+        if now.as_deref() != Some(v.as_str()) {
+            let _ = js_sys::Reflect::set(&el, &key, &JsValue::from_str(&v));
+        }
+    });
+}
+
 /// Hilfe zum Einsetzen der Platzhalter setzen: f(key, varsJson) → Text (rustUi.ts nach dem Laden)
 #[wasm_bindgen]
 pub fn set_text_format(f: js_sys::Function) {

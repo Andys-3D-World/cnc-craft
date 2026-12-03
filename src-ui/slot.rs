@@ -1,7 +1,7 @@
 //! 3D-STECKANHÄNGER ALS RUST-FENSTER (Schalter „Rust“). Gleiches Fenster wie `src/editor/slotOrnamentGen.ts` (Klassen,
 //! Kennungen, Grenzen beim Einlesen, Themen-Auswahl, Vorschau beider Teile), Rechnung aus ornament.rs. „Erstellen“ gibt
 //! Werte und Ergebnis an das Fenster zurück – das legt beide Teile in die Zeichnung.
-use crate::dlg::{self, num, Texts};
+use crate::dlg::{self, bind, num, Texts};
 use crate::jsmath::to_fixed;
 use crate::nameconnect::bounds;
 use crate::ornament::{slot_ornament, SlotOptions};
@@ -155,7 +155,7 @@ pub fn open_slot_ornament_dialog(texts: &str, settings: &str, done: js_sys::Func
     let num_row = move |id: &'static str, key: &'static str, step: &'static str, min: &'static str, length: bool, val: ReadSignal<String>, set: WriteSignal<String>| {
         view! {
             <label class="prop-row">{t(key)}<input id=id type="number" step=step min=min class="prop-input" data-unit=length.then_some("mm")
-                prop:value=move || val.get() on:input=move |ev| set.set(event_target_value(&ev)) /></label>
+                use:bind=val on:input=move |ev| set.set(event_target_value(&ev)) /></label>
         }
     };
     let options = move |list: Vec<&'static str>, prefix: &'static str, val: ReadSignal<String>| {

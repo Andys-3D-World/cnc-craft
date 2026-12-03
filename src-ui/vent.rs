@@ -1,7 +1,7 @@
 //! LÜFTUNGSGITTER / LOCHMUSTER ALS RUST-FENSTER (Schalter „Rust“). Gleiches Fenster wie `src/editor/ventGen.ts` (Klassen,
 //! Kennungen, Grenzen beim Einlesen, Vorschau), Rechnung aus generators.rs. „Aufs Bett“ gibt Werte und Ergebnis an das
 //! Fenster zurück – das legt die Formen in die Zeichnung. Nur Zeichnen – nichts geht an die Maschine.
-use crate::dlg::{self, fix, num, Texts};
+use crate::dlg::{self, bind, fix, num, Texts};
 use crate::generators::{vent, VentOptions, VentResult, XY};
 use leptos::prelude::*;
 use wasm_bindgen::prelude::*;
@@ -85,7 +85,7 @@ pub fn open_vent_dialog(texts: &str, settings: &str, tool_d: f64, done: js_sys::
     let num_row = move |id: &'static str, key: &'static str, step: &'static str, min: &'static str, val: ReadSignal<String>, set: WriteSignal<String>| {
         view! {
             <label class="dlg-row"><span>{t(key)}</span><span class="dlg-num">
-                <input id=id type="number" min=min step=step prop:value=move || val.get() on:input=move |ev| set.set(event_target_value(&ev)) /><em>"mm"</em>
+                <input id=id type="number" min=min step=step use:bind=val on:input=move |ev| set.set(event_target_value(&ev)) /><em>"mm"</em>
             </span></label>
         }
     };

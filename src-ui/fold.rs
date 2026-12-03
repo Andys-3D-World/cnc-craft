@@ -2,7 +2,7 @@
 //! Grenzen beim Einlesen, Vorschau, Fehler sperren „Aufs Bett“), Rechnung aus foldbox.rs. Die Laser-Ebenen (Name, Leistung,
 //! Tempo) schlägt das Fenster nach und gibt sie mit. „Aufs Bett“ gibt Werte und Ergebnis zurück – das Fenster legt die
 //! Schachtel in die Zeichnung und legt die Falz-Ebene an.
-use crate::dlg::{self, fix, num, Texts};
+use crate::dlg::{self, bind, fix, num, Texts};
 use crate::foldbox::{fold_box, FoldBoxOptions};
 use leptos::prelude::*;
 use serde_json::Value;
@@ -118,7 +118,7 @@ pub fn open_fold_box_dialog(texts: &str, settings: &str, mode: &str, bed_w: f64,
     let num_row = move |id: &'static str, key: &'static str, step: &'static str, min: &'static str, val: ReadSignal<String>, set: WriteSignal<String>| {
         view! {
             <label class="dlg-row"><span>{t(key)}</span><span class="dlg-num">
-                <input id=id type="number" min=min step=step prop:value=move || val.get() on:input=move |ev| set.set(event_target_value(&ev)) /><em>"mm"</em>
+                <input id=id type="number" min=min step=step use:bind=val on:input=move |ev| set.set(event_target_value(&ev)) /><em>"mm"</em>
             </span></label>
         }
     };

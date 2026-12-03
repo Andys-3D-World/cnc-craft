@@ -1,7 +1,7 @@
 //! HOLZVERBINDUNGEN ALS RUST-FENSTER (Schalter „Rust“): Fingerzinken oder Schwalbenschwanz. Gleiches Fenster wie
 //! `src/editor/jointGen.ts` (Klassen, Kennungen, Grenzen beim Einlesen, Vorschau beider Teile), Rechnung aus joints.rs.
 //! „Aufs Bett“ gibt Werte und Ergebnis an das Fenster zurück – das legt die Teile in die Zeichnung.
-use crate::dlg::{self, fix, num, Texts};
+use crate::dlg::{self, bind, fix, num, Texts};
 use crate::joints::{joint, JointOptions};
 use leptos::prelude::*;
 use serde_json::Value;
@@ -109,7 +109,7 @@ pub fn open_joint_dialog(texts: &str, settings: &str, done: js_sys::Function) ->
     let num_row = move |id: &'static str, key: &'static str, step: &'static str, min: &'static str, unit: &'static str, val: ReadSignal<String>, set: WriteSignal<String>| {
         view! {
             <label class="dlg-row"><span>{t(key)}</span><span class="dlg-num">
-                <input id=id type="number" min=min step=step prop:value=move || val.get() on:input=move |ev| set.set(event_target_value(&ev)) /><em>{unit}</em>
+                <input id=id type="number" min=min step=step use:bind=val on:input=move |ev| set.set(event_target_value(&ev)) /><em>{unit}</em>
             </span></label>
         }
     };

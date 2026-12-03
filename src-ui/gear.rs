@@ -2,7 +2,7 @@
 //! Fenster wie `src/editor/gearGen.ts` (Klassen, Kennungen, Grenzen beim Einlesen, ein- und ausgeblendete Felder, DIN-Passfeder
 //! in den gesperrten Feldern, Info und Hinweise, Vorschau der Teile im Eingriff), Rechnung aus geargen.rs.
 //! „Aufs Bett“ gibt Werte und Ergebnis an das Fenster zurück – das legt die Teile in die Zeichnung (je Teil eine Gruppe).
-use crate::dlg::{self, fix, num, Texts};
+use crate::dlg::{self, bind, fix, num, Texts};
 use crate::geargen::{belt_pitch, build, key_for, Opts, CHAINS};
 use crate::jsmath::{js_num, to_fixed};
 use leptos::prelude::*;
@@ -274,14 +274,14 @@ pub fn open_gear_dialog(texts: &str, settings: &str, ctx: &str, done: js_sys::Fu
     let num_row = move |id: &'static str, key: &'static str, step: &'static str, min: &'static str, unit: &'static str, val: ReadSignal<String>, set: WriteSignal<String>| {
         view! {
             <label class="dlg-row"><span>{t(key)}</span><span class="dlg-num">
-                <input id=id type="number" min=min step=step prop:value=move || val.get() on:input=move |ev| set.set(event_target_value(&ev)) /><em>{unit}</em>
+                <input id=id type="number" min=min step=step use:bind=val on:input=move |ev| set.set(event_target_value(&ev)) /><em>{unit}</em>
             </span></label>
         }
     };
     let locked_row = move |id: &'static str, key: &'static str, val: ReadSignal<String>, set: WriteSignal<String>| {
         view! {
             <label class="dlg-row"><span>{t(key)}</span><span class="dlg-num">
-                <input id=id type="number" min=if id == "gr-kw" { "0.5" } else { "0.2" } step="0.1" prop:value=move || val.get()
+                <input id=id type="number" min=if id == "gr-kw" { "0.5" } else { "0.2" } step="0.1" use:bind=val
                     prop:disabled=move || din.get().is_some() on:input=move |ev| set.set(event_target_value(&ev)) /><em>"mm"</em>
             </span></label>
         }
@@ -330,7 +330,7 @@ pub fn open_gear_dialog(texts: &str, settings: &str, ctx: &str, done: js_sys::Fu
                             <div class="gr-k-pulley" style=kinds(&["pulley"])>{sel_row("gr-belt", "gear.belt", list(&BELT_PROFILES, "gear.belt."), belt, set_belt)}</div>
                             <div class="gr-k-sprocket" style=kinds(&["sprocket"])>{sel_row("gr-chain", "gear.chain", chains, chain, set_chain)}</div>
                             <label class="dlg-row"><span id="gr-z-lbl">{move || t(if rack() { "gear.rackTeeth" } else { "gear.teeth" })}</span><span class="dlg-num">
-                                <input id="gr-z" type="number" min="6" step="1" prop:value=move || z.get() on:input=move |ev| set_z.set(event_target_value(&ev)) /><em></em>
+                                <input id="gr-z" type="number" min="6" step="1" use:bind=z on:input=move |ev| set_z.set(event_target_value(&ev)) /><em></em>
                             </span></label>
                             <div class="gr-k-spur gr-k-rack" style=kinds(&["spur", "rack"])>
                                 {num_row("gr-m", "gear.module", "0.1", "0.2", "mm", m, set_m)}

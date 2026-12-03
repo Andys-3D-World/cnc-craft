@@ -5,6 +5,7 @@
 //! fertig übersetzt aus dem Fenster. „Erstellen“ gibt Werte und Ergebnis an das Fenster zurück – das setzt die Formen
 //! in die Zeichnung (die Zeichnung selbst liegt noch im TypeScript). Nur Zeichnen – nichts geht an die Maschine.
 use crate::generators::{mandala, Mandala, MandalaOptions, Pt};
+use crate::dlg::bind;
 use leptos::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::cell::RefCell;
@@ -122,7 +123,7 @@ pub fn open_mandala_dialog(texts: &str, settings: &str, done: js_sys::Function) 
     let num_row = move |id: &'static str, key: &'static str, val: ReadSignal<String>, set: WriteSignal<String>, step: &'static str, min: &'static str| {
         view! {
             <label class="prop-row">{t(key)}
-                <input id=id type="number" step=step min=min class="prop-input" prop:value=move || val.get()
+                <input id=id type="number" step=step min=min class="prop-input" use:bind=val
                     on:input=move |ev| set.set(event_target_value(&ev)) />
             </label>
         }

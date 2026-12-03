@@ -2,7 +2,7 @@
 //! beim Einlesen, „über die Auswahl“, Bild unter den Linien, 🎲 neues Muster), Rechnung aus puzzle.rs.
 //! Das Bild lädt weiter das Fenster (Dateiauswahl, Bilddaten): `pick` öffnet die Auswahl und meldet Name, Seitenverhältnis
 //! und Vorschau zurück. „Erstellen“ gibt Werte und Ergebnis zurück – das Fenster legt Linien und Bild in die Zeichnung.
-use crate::dlg::{self, num, Texts};
+use crate::dlg::{self, bind, num, Texts};
 use crate::jsmath::{js_num, js_round, to_fixed};
 use crate::puzzle::{puzzle, PuzzleOptions};
 use leptos::prelude::*;
@@ -154,7 +154,7 @@ pub fn open_puzzle_dialog(texts: &str, settings: &str, sel: &str, ctx: &str, pic
     let num_row = move |id: &'static str, key: &'static str, step: &'static str, min: &'static str, val: ReadSignal<String>, set: WriteSignal<String>, off: Signal<bool>| {
         view! {
             <label class="prop-row">{t(key)}<input id=id type="number" step=step min=min class="prop-input" prop:disabled=move || off.get()
-                prop:value=move || val.get() on:input=move |ev| set.set(event_target_value(&ev)) /></label>
+                use:bind=val on:input=move |ev| set.set(event_target_value(&ev)) /></label>
         }
     };
     let never = Signal::derive(|| false);

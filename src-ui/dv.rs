@@ -2,7 +2,7 @@
 //! Grenzen beim Einlesen, ein- und ausgeblendete Felder, „Maße der letzten Box“, Vorschau: Einsatz von oben mit Fachmaßen und
 //! die Teile wie aufs Bett), Rechnung aus slotparts.rs. „Aufs Bett“ gibt Werte und Ergebnis an das Fenster zurück – das legt
 //! die Teile in die Zeichnung.
-use crate::dlg::{self, fix, num, Texts};
+use crate::dlg::{self, bind, fix, num, Texts};
 use crate::jsmath::{js_num, to_fixed};
 use crate::slotparts::{divider, DividerOptions};
 use leptos::prelude::*;
@@ -316,7 +316,7 @@ pub fn open_divider_dialog(texts: &str, settings: &str, ctx: &str, done: js_sys:
     let num_row = move |id: &'static str, key: &'static str, step: &'static str, min: &'static str, unit: &'static str, cls: &'static str, val: ReadSignal<String>, set: WriteSignal<String>, off: Signal<bool>, vis: Signal<bool>| {
         view! {
             <label class=if cls.is_empty() { "dlg-row".to_string() } else { format!("dlg-row {cls}") } style=move || if vis.get() { "" } else { "display:none" }><span>{t(key)}</span><span class="dlg-num">
-                <input id=id type="number" min=min step=step prop:value=move || val.get() prop:disabled=move || off.get()
+                <input id=id type="number" min=min step=step use:bind=val prop:disabled=move || off.get()
                     on:input=move |ev| set.set(event_target_value(&ev)) /><em>{unit}</em>
             </span></label>
         }
@@ -326,7 +326,7 @@ pub fn open_divider_dialog(texts: &str, settings: &str, ctx: &str, done: js_sys:
     let txt_row = move |id: &'static str, key: &'static str, val: ReadSignal<String>, set: WriteSignal<String>| {
         view! {
             <label class="dlg-row"><span>{t(key)}</span>
-                <input id=id type="text" maxlength="200" placeholder="40; 60; *" style="width:110px;" prop:value=move || val.get()
+                <input id=id type="text" maxlength="200" placeholder="40; 60; *" style="width:110px;" use:bind=val
                     on:input=move |ev| set.set(event_target_value(&ev)) /></label>
         }
     };

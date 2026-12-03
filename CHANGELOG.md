@@ -11,6 +11,7 @@
 - **Puzzle with an image: engraving window right after placing.** When an image is loaded in the puzzle window, the image engraving window (type, sliders, preview) now opens after "Create", as when importing an image (asked for by Andreas). When editing a puzzle and keeping its image, the window does not open again and the engraving stays. Both windows (previous and "Rust"); checked in the browser preview, not yet in the app.
 
 **Fixed**
+- **Switch "Rust": typing a decimal comma in number fields.** The Rust windows wrote every keystroke back into the field, so in the app "1," emptied it and the cursor jumped to the front before the "5" could be typed (found by Andreas). The fields are now only written when the value really changed from outside.
 - **Switch "Rust": grid in inches.** With inches chosen as unit, the Rust 2D view still drew the grid in millimetre steps; it now uses the same round inch steps as the previous drawing.
 - **Box dividers window stood still with "Dividers, frame and base".** The base plate has no slots, and the window took that empty field for a broken answer: the preview and the info kept showing the previous choice and the console said Rust was missing. It now shows the parts with the base.
 - **Switch "Rust": window texts in inches.** With inches chosen as unit, the sizes in the info lines of the Rust windows (e.g. "pitch diameter 40 mm" in the gear window) stayed in millimetres; they are now converted like in the previous windows (gear window compared in 24 steps in inches: the same).
