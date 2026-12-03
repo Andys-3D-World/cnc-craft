@@ -22,6 +22,7 @@ mod dlg;
 mod dv;
 mod fam;
 mod fbx;
+mod font;
 mod fold;
 mod gear;
 mod gref;
