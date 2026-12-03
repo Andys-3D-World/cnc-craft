@@ -7,7 +7,9 @@
  *   - „Auf GitHub öffnen“: Seite „Neues Issue“ im Browser, Felder vorausgefüllt – abschicken tut der Nutzer dort
  *   - „Kopieren“: alles als Markdown in die Zwischenablage (falls der Browser nicht aufgeht)
  */
-import { t } from "../i18n/i18n";
+import { t, keysWithPrefix } from "../i18n/i18n";
+import { options } from "../editor/editorState";
+import { loadRustUi } from "../rustUi";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { appInfo } from "../update/updater";
 import { machine, lastBoardInfo } from "../machine";
@@ -34,11 +36,69 @@ function currentInfo(version: string, os: string, arch: string): BugInfo {
   return { version, os, arch, mode: getMachineMode(), board, firmware, connection: machine.connected ? (net ? "net" : "usb") : "" };
 }
 
+/** Felder des Fensters (beide Fenster) */
+type Raw = { title: string; what: string; steps: string; expected: string; area: string; sev: string; sys: boolean; mach: boolean; con: boolean };
+
+function makeReport(x: Raw, info: BugInfo, lines: string[]): BugReport {
+  return {
+    title: x.title, what: x.what, steps: x.steps, expected: x.expected, area: x.area, severity: x.sev,
+    info: x.sys ? info : null, machine: x.mach && x.sys, consoleLines: x.con ? lines : []
+  };
+}
+
+async function copyReport(r: BugReport): Promise<boolean> {
+  try { await navigator.clipboard.writeText(reportMarkdown(r)); return true; } catch { return false; }
+}
+
+/** „Auf GitHub öffnen“: say = Meldung, invalid = fehlendes Feld markieren, done = Fenster schließen */
+async function openIssue(r: BugReport, say: (s: string) => void, invalid: (id: string) => void, done: () => void, log: (s: string) => void) {
+  if (!r.title.trim() || !r.what.trim()) {
+    invalid(r.title.trim() ? "bug-what" : "bug-title");
+    say(t("bug.need"));
+    return;
+  }
+  const { url, full } = issueUrl(r);
+  // passt nicht alles in die Adresse: kompletter Bericht liegt in der Zwischenablage
+  if (!full && await copyReport(r)) say(t("bug.tooLong"));
+  try {
+    await openUrl(url);
+  } catch {
+    window.open(url, "_blank");
+  }
+  log(t("bug.log"));
+  if (full) done();
+}
+
 export async function openBugReportDialog(log: (s: string) => void) {
-  document.getElementById("bug-dialog-overlay")?.remove();
   const me = await appInfo();
   const info = currentInfo(me.version, me.os, me.arch);
   const lines = consoleTail(consoleLines(), 50);
+  const mt = machineText(info);
+  if (options.rust2d) {
+    const ui = await loadRustUi();
+    if (ui?.open_bug_report) {
+      document.getElementById("bug-dialog-overlay")?.remove();
+      const texts = Object.fromEntries([...keysWithPrefix("bug."), "dlg.cancel"].map(k => [k, t(k)]));
+      let cb: ((json: string) => void) | null = null;
+      const tell = (x: Record<string, unknown>) => cb?.(JSON.stringify(x));
+      const rep = (raw: string) => makeReport(JSON.parse(raw) as Raw, info, lines);
+      ui.open_bug_report(JSON.stringify(texts), JSON.stringify({
+        areas: AREAS, sevs: SEVERITIES, n: lines.length,
+        sys: `(${cleanText(me.version)} · ${osText(me.os, me.arch)})`, mach: mt ? `(${mt})` : "",
+      }), {
+        bind: (f: (json: string) => void) => { cb = f; },
+        preview: (raw: string) => reportMarkdown(rep(raw)),
+        copy: async (raw: string) => tell({ say: t(await copyReport(rep(raw)) ? "bug.copied" : "bug.copyErr") }),
+        open: (raw: string) => openIssue(rep(raw), s => tell({ say: s }), id => tell({ invalid: id }), () => tell({ close: true }), log),
+      });
+      return;
+    }
+  }
+  openBugTs(me, info, lines, mt, log);
+}
+
+function openBugTs(me: { version: string; os: string; arch: string }, info: BugInfo, lines: string[], mt: string, log: (s: string) => void) {
+  document.getElementById("bug-dialog-overlay")?.remove();
   const ov = document.createElement("div");
   ov.id = "bug-dialog-overlay";
   ov.className = "dlg-overlay";
@@ -75,7 +135,6 @@ export async function openBugReportDialog(log: (s: string) => void) {
   // Werte vom Board/System nur als Text einsetzen
   const vals = ov.querySelectorAll<HTMLElement>(".bug-val");
   vals[0].textContent = `(${cleanText(me.version)} · ${osText(me.os, me.arch)})`;
-  const mt = machineText(info);
   vals[1].textContent = mt ? `(${mt})` : "";
   document.body.appendChild(ov);
 
@@ -84,12 +143,10 @@ export async function openBugReportDialog(log: (s: string) => void) {
   const on = (id: string) => ($(id) as HTMLInputElement).checked;
   const status = $("bug-status");
   const say = (s: string) => { status.textContent = s; status.style.display = ""; };
-  const report = (): BugReport => ({
+  const report = (): BugReport => makeReport({
     title: val("bug-title"), what: val("bug-what"), steps: val("bug-steps"), expected: val("bug-expected"),
-    area: val("bug-area"), severity: val("bug-sev"),
-    info: on("bug-sys") ? info : null, machine: on("bug-mach") && on("bug-sys"),
-    consoleLines: on("bug-con") ? lines : []
-  });
+    area: val("bug-area"), sev: val("bug-sev"), sys: on("bug-sys"), mach: on("bug-mach"), con: on("bug-con")
+  }, info, lines);
   const pre = $("bug-pre");
   const refresh = () => {
     ($("bug-mach") as HTMLInputElement).disabled = !on("bug-sys");
@@ -104,28 +161,8 @@ export async function openBugReportDialog(log: (s: string) => void) {
   ov.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") close(); });
   $("bug-cancel").onclick = close;
 
-  const copy = async () => {
-    try { await navigator.clipboard.writeText(reportMarkdown(report())); return true; } catch { return false; }
-  };
-  $("bug-copy").onclick = async () => say(t(await copy() ? "bug.copied" : "bug.copyErr"));
-  $("bug-open").onclick = async () => {
-    const r = report();
-    if (!r.title.trim() || !r.what.trim()) {
-      (r.title.trim() ? $("bug-what") : $("bug-title")).classList.add("dlg-invalid");
-      say(t("bug.need"));
-      return;
-    }
-    const { url, full } = issueUrl(r);
-    // passt nicht alles in die Adresse: kompletter Bericht liegt in der Zwischenablage
-    if (!full && await copy()) say(t("bug.tooLong"));
-    try {
-      await openUrl(url);
-    } catch {
-      window.open(url, "_blank");
-    }
-    log(t("bug.log"));
-    if (full) close();
-  };
+  $("bug-copy").onclick = async () => say(t(await copyReport(report()) ? "bug.copied" : "bug.copyErr"));
+  $("bug-open").onclick = () => openIssue(report(), say, id => $(id).classList.add("dlg-invalid"), close, log);
   ov.querySelectorAll("input, textarea").forEach(el => el.addEventListener("input", () => el.classList.remove("dlg-invalid")));
   $("bug-title").focus();
 }

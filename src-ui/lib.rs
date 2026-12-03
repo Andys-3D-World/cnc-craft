@@ -15,6 +15,7 @@ mod generators;
 mod bh;
 mod birth;
 mod boxw;
+mod bug;
 mod ch;
 mod cost;
 mod dlg;
