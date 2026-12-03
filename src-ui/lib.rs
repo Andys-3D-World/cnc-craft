@@ -34,6 +34,7 @@ mod mandala;
 mod matdb;
 mod name;
 mod orn;
+mod pcb;
 mod body;
 mod laserlib;
 mod tooled;

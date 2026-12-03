@@ -25,10 +25,24 @@ function iconNode(name: string): SVGElement {
   return n.cloneNode(true) as SVGElement;
 }
 
+/** Textknoten → was davor eingesetzt wurde (Symbole, Textstücke) und welcher Rest im Knoten selbst steht. Der Knoten bleibt
+ *  im Fenster: Rust-Fenster (Leptos) schreiben später wieder in genau diesen Knoten – ersetzt man ihn, kämen neue Texte nie an */
+const pieces = new WeakMap<Text, { nodes: Node[]; rest: string }>();
+
+function dropPieces(node: Text) {
+  const p = pieces.get(node);
+  if (!p) return;
+  pieces.delete(node);
+  for (const n of p.nodes) n.parentNode?.removeChild(n);
+}
+
 function fixText(node: Text) {
   const parent = node.parentElement;
   if (!parent) return;
   const v = node.nodeValue || "";
+  // eigene Änderung (Rest nach dem Ersetzen) – nichts zu tun
+  if (pieces.get(node)?.rest === v) return;
+  dropPieces(node);
   if (parent.closest("option, optgroup")) {
     const s = stripEmoji(v);
     if (s !== v) node.nodeValue = s;
@@ -36,9 +50,12 @@ function fixText(node: Text) {
   }
   const parts = splitEmoji(v);
   if (!parts || parent.closest(SKIP)) return;
-  const frag = document.createDocumentFragment();
-  for (const p of parts) frag.appendChild("text" in p ? document.createTextNode(p.text) : iconNode(p.icon));
-  node.replaceWith(frag);
+  const last = parts[parts.length - 1];
+  const rest = "text" in last ? last.text : "";
+  const nodes = ("text" in last ? parts.slice(0, -1) : parts).map(p => ("text" in p ? document.createTextNode(p.text) : iconNode(p.icon)));
+  for (const n of nodes) parent.insertBefore(n, node);
+  pieces.set(node, { nodes, rest });
+  node.nodeValue = rest;
 }
 
 function fixTree(root: Node) {
@@ -60,7 +77,7 @@ export function initEmojiIcons() {
   new MutationObserver(list => {
     for (const m of list) {
       if (m.type === "characterData") fixText(m.target as Text);
-      else m.addedNodes.forEach(fixTree);
+      else { m.removedNodes.forEach(n => { if (n.nodeType === Node.TEXT_NODE) dropPieces(n as Text); }); m.addedNodes.forEach(fixTree); }
     }
   }).observe(document.body, { subtree: true, childList: true, characterData: true });
 }
