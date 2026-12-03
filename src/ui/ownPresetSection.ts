@@ -65,3 +65,28 @@ export function mountOwnPresets(host: HTMLElement, kind: OwnKind, sources: () =>
 
 /** Änderungen der Laser-Ebenen und Plasma-Schnitte (laserLayers.ts / plasmaCuts.ts) */
 const EVENTS = ["cnc-laser-layers-changed", "cnc-plasma-changed"];
+
+/** dasselbe für das Rust-Fenster (Schalter „Rust“): Daten und Aktionen, gezeichnet wird in Rust (src-ui/presets.rs) */
+export function ownPresetHost(kind: OwnKind, sources: () => OwnSource[],
+  info: (data: Record<string, unknown>) => string, apply: (label: string, data: Record<string, unknown>) => void) {
+  return {
+    ownData: () => JSON.stringify({
+      sources: sources().map(s => ({ id: s.id, name: s.name })),
+      own: ownPresets(kind).map(p => ({ id: p.id, label: p.label, info: info(p.data) })),
+    }),
+    /** gibt true, wenn gespeichert (dann neu zeichnen) */
+    ownStore: (id: string) => {
+      const s = sources().find(x => x.id === id);
+      if (!s) return false;
+      addOwnPreset(kind, s.name, s.values);
+      return true;
+    },
+    ownApply: (id: string) => { const p = ownPresets(kind).find(x => x.id === id); if (p) apply(p.label, p.data); },
+    ownDel: (id: string) => {
+      const p = ownPresets(kind).find(x => x.id === id);
+      if (!p || !window.confirm(t("own.delConfirm", { name: p.label }))) return false;
+      removeOwnPreset(kind, p.id);
+      return true;
+    },
+  };
+}

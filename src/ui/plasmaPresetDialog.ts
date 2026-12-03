@@ -4,10 +4,12 @@
  * Geräteklasse (40 A / 60 A) wählen, dann je Material und Blechdicke mit ＋ einen Schnitt mit Startwerten anlegen.
  * Oben „Meine Vorlagen“: getestete Schnitte merken und wieder einsetzen. Werte: plasmaPresets.ts
  */
-import { t } from "../i18n/i18n";
+import { t, keysWithPrefix } from "../i18n/i18n";
+import { options } from "../editor/editorState";
+import { loadRustUi } from "../rustUi";
 import { addCut, getCuts } from "../plasmaCuts";
 import { PLASMA_PRESETS, PLASMA_AMPS, PlasmaPreset } from "../plasmaPresets";
-import { mountOwnPresets } from "./ownPresetSection";
+import { mountOwnPresets, ownPresetHost } from "./ownPresetSection";
 
 const KEY = "cnc_craft_plasma_presets";
 
@@ -25,9 +27,41 @@ function info(d: Record<string, unknown>): string {
   return t("ppre.info", { v: n("speed"), k: n("kerf"), h: n("pierceHeight"), s: n("pierceDelay"), c: n("cutHeight") });
 }
 
+/** Schnitt aus einer Vorlage anlegen (beide Fenster) */
+function addPreset(p: PlasmaPreset, onAdded: (id: string) => void) {
+  const c = addCut({
+    name: presetName(p), speed: p.speed, kerf: p.kerf, pierceHeight: p.pierceHeight, pierceDelay: p.pierceDelay,
+    cutHeight: p.cutHeight, leadIn: p.leadIn, material: t("plib.mat." + p.mat), thickness: p.thick, amps: p.amps,
+    notes: t("ppre.cutNote")
+  });
+  onAdded(c.id);
+}
+const ownPlasma = (onAdded: (id: string) => void) => [
+  "plasma" as const, () => getCuts().map(c => ({ id: c.id, name: c.name, values: c })), info,
+  (label: string, data: Record<string, unknown>) => { const c = addCut({ ...data, name: label }); onAdded(c.id); }] as const;
+
 export function openPlasmaPresetDialog(onAdded: (id: string) => void) {
   let amps = 40;
   try { const s = JSON.parse(localStorage.getItem(KEY) || "{}"); if (PLASMA_AMPS.includes(s.amps)) amps = s.amps; } catch { /* egal */ }
+  if (options.rust2d) {
+    void loadRustUi().then(ui => {
+      if (!ui?.open_plasma_presets) { openPlasmaTs(amps, onAdded); return; }
+      document.getElementById("ppre-overlay")?.remove();
+      const texts = Object.fromEntries([...keysWithPrefix("ppre."), ...keysWithPrefix("own."), "llib.pre.close", "llib.pre.add", "llib.pre.added"].map(k => [k, t(k)]));
+      ui.open_plasma_presets(JSON.stringify(texts), JSON.stringify({ amps, list: PLASMA_AMPS }), {
+        ...ownPresetHost(...ownPlasma(onAdded)),
+        ampsText: (a: number) => t("ppre.ampsOpt", { a }),
+        rows: (a: number) => JSON.stringify(PLASMA_PRESETS.filter(p => p.amps === a).map(p => ({ id: p.id, name: presetName(p), info: info(p as unknown as Record<string, unknown>) }))),
+        setAmps: (a: number) => { try { localStorage.setItem(KEY, JSON.stringify({ amps: a })); } catch { /* egal */ } },
+        add: (id: string) => { const p = PLASMA_PRESETS.find(x => x.id === id); if (p) addPreset(p, onAdded); return !!p; },
+      });
+    });
+    return;
+  }
+  openPlasmaTs(amps, onAdded);
+}
+
+function openPlasmaTs(amps: number, onAdded: (id: string) => void) {
   document.getElementById("ppre-overlay")?.remove();
   const ov = document.createElement("div");
   ov.id = "ppre-overlay";
@@ -59,13 +93,8 @@ export function openPlasmaPresetDialog(onAdded: (id: string) => void) {
     const b = (e.target as HTMLElement).closest("button[data-id]") as HTMLButtonElement | null;
     const p = b && !b.disabled ? PLASMA_PRESETS.find(x => x.id === b.dataset.id) : null;
     if (!p) return;
-    const c = addCut({
-      name: presetName(p), speed: p.speed, kerf: p.kerf, pierceHeight: p.pierceHeight, pierceDelay: p.pierceDelay,
-      cutHeight: p.cutHeight, leadIn: p.leadIn, material: t("plib.mat." + p.mat), thickness: p.thick, amps: p.amps,
-      notes: t("ppre.cutNote")
-    });
     added.add(p.id);
-    onAdded(c.id);
+    addPreset(p, onAdded);
     render();
   });
   ampsSel.addEventListener("change", () => {
@@ -73,9 +102,7 @@ export function openPlasmaPresetDialog(onAdded: (id: string) => void) {
     try { localStorage.setItem(KEY, JSON.stringify({ amps })); } catch { /* egal */ }
     render();
   });
-  mountOwnPresets(ov.querySelector("#ppre-own") as HTMLElement, "plasma",
-    () => getCuts().map(c => ({ id: c.id, name: c.name, values: c })), info,
-    (label, data) => { const c = addCut({ ...data, name: label }); onAdded(c.id); });
+  mountOwnPresets(ov.querySelector("#ppre-own") as HTMLElement, ...ownPlasma(onAdded));
   const close = () => ov.remove();
   ov.querySelector("#ppre-close")!.addEventListener("click", close);
   ov.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") close(); });
