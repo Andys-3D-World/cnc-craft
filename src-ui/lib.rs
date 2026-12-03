@@ -22,6 +22,7 @@ mod gear;
 mod hinge;
 mod joint;
 mod mandala;
+mod orn;
 mod pz;
 mod scale;
 mod shelf;

@@ -4,16 +4,17 @@
  * „Aufs Bett“ legt den Anhänger als Gruppe in die Bettmitte. Die Geometrie entsteht in ornament.ts.
  */
 import { icon } from "../ui/icons";
-import { loadSettings, saveSettings } from "./genRun";
+import { loadSettings, saveSettings, editContext } from "./genRun";
 import type { MultiPolygon, Polygon } from "polygon-clipping";
 import polygonClipping from "polygon-clipping";
-import { app, bedSizeMm } from "./editorState";
+import { app, bedSizeMm, options } from "./editorState";
 import { MM_TO_PIXEL, newId, createPolyline, translateShape } from "../shapeTransform";
 import { toShapes } from "./shapeOps";
 import { traceTextWithFont, TracedText } from "./textTool";
 import { createFontPicker } from "./fontPicker";
 import { getLayers } from "../laserLayers";
-import { t } from "../i18n/i18n";
+import { t, keysWithPrefix } from "../i18n/i18n";
+import { loadRustUi } from "../rustUi";
 import { noWindowCopy, readInRust } from "../importers/importRust";
 import { bounds, union, type ScoreLine, type XY } from "../nameConnect";
 import { SCENE_KINDS, type SceneKind } from "../landscape";
@@ -84,7 +85,51 @@ function previewSvg(r: OrnamentResult): string {
     <path d="${r.lines.map(ln).join("")}" fill="none" stroke="#3ccf4e" stroke-width="${(sw * 1.6).toFixed(2)}" stroke-linecap="round"/></svg>`;
 }
 
+/** Texte für das Fenster in Rust (src-ui/orn.rs), schon übersetzt */
+function rustTexts(): Record<string, string> {
+  const keys = [...keysWithPrefix("orn."), ...keysWithPrefix("deco.theme"), "fbx.take", "fbx.customSet", "fbx.customNone", "text.font", "text.bold", "dlg.cancel"];
+  const out: Record<string, string> = Object.fromEntries(keys.map(k => [k, t(k)]));
+  out._icon = icon("ornament", 20);
+  return out;
+}
+
+/** Werte merken, Anhänger aufs Bett, melden – für beide Fenster */
+function insertOrnament(o: Omit<Opts, "customArea">, r: OrnamentResult, log: (s: string) => void, done: () => void) {
+  saveSettings(KEY, o);
+  placeOrnament(r, o.text.trim() || t("orn.title"));
+  log(t(r.back.length ? "orn.doneTwo" : r.top.length ? "orn.doneLayer" : "orn.done", { w: r.w.toFixed(1), h: r.h.toFixed(1) }));
+  done();
+}
+
 export function openOrnamentDialog(log: (s: string) => void, done: () => void) {
+  // Test-Schalter „Rust“: das Fenster selbst in Rust (src-ui/orn.rs); ohne Rust das bisherige Fenster
+  if (options.rust2d) {
+    const inEdit = editContext(); // beim Bearbeiten: Werte des alten Laufs (das Fenster öffnet erst gleich)
+    void loadRustUi().then(ui => inEdit(() => {
+      if (!ui?.open_ornament_dialog) { openOrnamentDialogTs(log, done); return; }
+      // Eigene Form: gewählte Kontur beim Öffnen (beim Bearbeiten ist die Auswahl leer – dann gilt die gespeicherte)
+      const fromSel = selectionArea();
+      const take = fromSel.length ? packArea(sizedArea(fromSel, 100)) : [];
+      // die Schrift liest weiter das Fenster: Namen nachzeichnen und die Schriftauswahl
+      const host = {
+        trace: (text: string, line2: string, font: string, bold: boolean, layers: number, cb: (json: string) => void) => {
+          void traceName({ ...DEF, text, line2, font, bold, layers: layers as 1 | 2 | 3 }).then(r => cb(JSON.stringify(r)), () => cb(JSON.stringify({ area: [], lines: [] })));
+        },
+        fontPicker: (el: HTMLElement, font: string, cb: (f: string) => void) => { createFontPicker(el, font, cb); },
+      };
+      try {
+        ui.open_ornament_dialog(JSON.stringify(rustTexts()), JSON.stringify(load()), JSON.stringify({ take }), host, (json: string) => {
+          const { o, r } = JSON.parse(json) as { o: Opts; r: OrnamentResult };
+          insertOrnament(o, r, log, done);
+        });
+      } catch (e) { console.warn("ornament window in Rust failed:", e); openOrnamentDialogTs(log, done); }
+    }));
+    return;
+  }
+  openOrnamentDialogTs(log, done);
+}
+
+function openOrnamentDialogTs(log: (s: string) => void, done: () => void) {
   const init = load();
   document.getElementById("orn-dialog-overlay")?.remove();
   const ov = document.createElement("div");
@@ -220,11 +265,8 @@ export function openOrnamentDialog(log: (s: string) => void, done: () => void) {
     const r = last;
     if (!r || !r.cut.length) return;
     const { customArea: _area, ...o } = read();
-    saveSettings(KEY, o);
     close();
-    placeOrnament(r, o.text.trim() || t("orn.title"));
-    log(t(r.back.length ? "orn.doneTwo" : r.top.length ? "orn.doneLayer" : "orn.done", { w: r.w.toFixed(1), h: r.h.toFixed(1) }));
-    done();
+    insertOrnament(o, r, log, done);
   };
   setTimeout(() => { const i = $("orn-text"); i.focus(); i.select(); }, 0);
 }
