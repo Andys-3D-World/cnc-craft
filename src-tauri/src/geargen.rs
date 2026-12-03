@@ -10,7 +10,7 @@
 use crate::gcodesim::{hypot2, mn, mx};
 use crate::jsmath::{self, js_round};
 use crate::polyclip::{self, Multi, Op, Ring};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::f64::consts::PI;
 
@@ -32,7 +32,7 @@ fn clip(op: Op, geoms: &[Multi]) -> Result<Multi, String> {
 }
 
 /// Einstellungen des Fensters (Opts in gearGen.ts)
-#[derive(Deserialize, Clone, Debug)]
+#[derive(Deserialize, Serialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct Opts {
     pub kind: String,
@@ -58,37 +58,41 @@ pub struct Opts {
 
 // ---------- Passfeder (DIN 6885-1) ----------
 
-#[derive(Clone, Copy, Debug)]
-struct KeySize {
-    d_min: f64,
-    d_max: f64,
-    b: f64,
-    t2: f64,
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct KeySize {
+    pub d_min: f64,
+    pub d_max: f64,
+    pub b: f64,
+    /// Höhe der Passfeder (nur für den Hinweis im Fenster)
+    pub h: f64,
+    pub t2: f64,
 }
 
-const DIN6885: [(f64, f64, f64, f64); 15] = [
-    (6.0, 8.0, 2.0, 1.0),
-    (8.0, 10.0, 3.0, 1.4),
-    (10.0, 12.0, 4.0, 1.8),
-    (12.0, 17.0, 5.0, 2.3),
-    (17.0, 22.0, 6.0, 2.8),
-    (22.0, 30.0, 8.0, 3.3),
-    (30.0, 38.0, 10.0, 3.3),
-    (38.0, 44.0, 12.0, 3.3),
-    (44.0, 50.0, 14.0, 3.8),
-    (50.0, 58.0, 16.0, 4.3),
-    (58.0, 65.0, 18.0, 4.4),
-    (65.0, 75.0, 20.0, 4.9),
-    (75.0, 85.0, 22.0, 5.4),
-    (85.0, 95.0, 25.0, 5.4),
-    (95.0, 110.0, 28.0, 6.4),
+/// Wellen-Ø von–bis, Breite b, Höhe h, Nuttiefe in der Nabe t2 (wie DIN6885 in gear.ts)
+const DIN6885: [(f64, f64, f64, f64, f64); 15] = [
+    (6.0, 8.0, 2.0, 2.0, 1.0),
+    (8.0, 10.0, 3.0, 3.0, 1.4),
+    (10.0, 12.0, 4.0, 4.0, 1.8),
+    (12.0, 17.0, 5.0, 5.0, 2.3),
+    (17.0, 22.0, 6.0, 6.0, 2.8),
+    (22.0, 30.0, 8.0, 7.0, 3.3),
+    (30.0, 38.0, 10.0, 8.0, 3.3),
+    (38.0, 44.0, 12.0, 8.0, 3.3),
+    (44.0, 50.0, 14.0, 9.0, 3.8),
+    (50.0, 58.0, 16.0, 10.0, 4.3),
+    (58.0, 65.0, 18.0, 11.0, 4.4),
+    (65.0, 75.0, 20.0, 12.0, 4.9),
+    (75.0, 85.0, 22.0, 14.0, 5.4),
+    (85.0, 95.0, 25.0, 14.0, 5.4),
+    (95.0, 110.0, 28.0, 16.0, 6.4),
 ];
 
-fn key_for(d: f64) -> Option<KeySize> {
+/// Passfeder für einen Wellen-Ø (keyFor in gear.ts), None außerhalb der Tabelle
+pub fn key_for(d: f64) -> Option<KeySize> {
     if d < DIN6885[0].0 {
         return None;
     }
-    DIN6885.iter().find(|k| d <= k.1).map(|&(d_min, d_max, b, t2)| KeySize { d_min, d_max, b, t2 })
+    DIN6885.iter().find(|k| d <= k.1).map(|&(d_min, d_max, b, h, t2)| KeySize { d_min, d_max, b, h, t2 })
 }
 
 // ---------- Stirnrad (gear.ts) ----------
@@ -229,7 +233,7 @@ fn bore_area(o: &Opts) -> Result<(Multi, f64), String> {
     let din = key_for(o.bore_d);
     let key = match din {
         Some(k) if o.key_auto => k,
-        _ => KeySize { d_min: 0.0, d_max: 0.0, b: o.key_w, t2: o.key_depth },
+        _ => KeySize { d_min: 0.0, d_max: 0.0, b: o.key_w, h: 0.0, t2: o.key_depth },
     };
     let _ = (key.d_min, key.d_max);
     let b = mn(key.b, o.bore_d * 0.9);
@@ -249,7 +253,7 @@ fn bore_key(o: &Opts) -> Option<(f64, f64)> {
     }
     let key = match key_for(o.bore_d) {
         Some(k) if o.key_auto => k,
-        _ => KeySize { d_min: 0.0, d_max: 0.0, b: o.key_w, t2: o.key_depth },
+        _ => KeySize { d_min: 0.0, d_max: 0.0, b: o.key_w, h: 0.0, t2: o.key_depth },
     };
     let b = mn(key.b, o.bore_d * 0.9);
     let top = r + mx(0.0, key.t2);
@@ -412,6 +416,11 @@ fn belt(profile: &str) -> Option<Belt> {
     Some(Belt { pitch, pld2, depth, w_top, w_bot, r })
 }
 
+/// Riementeilung eines Profils (für den Hinweis im Fenster)
+pub fn belt_pitch(profile: &str) -> Option<f64> {
+    belt(profile).map(|b| b.pitch)
+}
+
 fn pulley_od(b: &Belt, z: f64) -> f64 {
     z * b.pitch / PI - b.pld2
 }
@@ -449,7 +458,8 @@ fn pulley_area(b: &Belt, z: f64) -> Result<Multi, String> {
     clip(Op::Difference, &geoms)
 }
 
-const CHAINS: [(&str, f64, f64); 10] = [
+/// Kette: Kennung, Teilung p, Rollen-Ø d1 (CHAINS in drives.ts)
+pub const CHAINS: [(&str, f64, f64); 10] = [
     ("04C", 6.35, 3.3),
     ("05B", 8.0, 5.0),
     ("06C", 9.525, 5.08),
@@ -673,6 +683,19 @@ pub fn build(o: &Opts) -> Result<Value, String> {
 
 #[cfg(test)]
 mod tests {
+    /// Passfeder-Tabelle wie DIN6885 in gear.ts (Bereich „über dMin bis dMax“, Höhe für den Hinweis im Fenster)
+    #[test]
+    fn key_table_like_gear_ts() {
+        assert!(super::key_for(5.9).is_none());
+        let k = super::key_for(20.0).unwrap();
+        assert_eq!((k.b, k.h, k.t2), (6.0, 6.0, 2.8));
+        let k = super::key_for(22.0).unwrap();
+        assert_eq!((k.b, k.h, k.t2), (6.0, 6.0, 2.8));
+        let k = super::key_for(22.5).unwrap();
+        assert_eq!((k.b, k.h, k.t2), (8.0, 7.0, 3.3));
+        assert!(super::key_for(110.5).is_none());
+        assert_eq!(super::belt_pitch("htd5m"), Some(5.0));
+    }
     use super::*;
     use std::io::Read;
 

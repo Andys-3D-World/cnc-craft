@@ -7,15 +7,16 @@
  * Geometrie: gear.ts (Stirnrad, Bohrung) und drives.ts (Zahnstange, Riemenscheibe, Kettenrad).
  */
 import { icon } from "../ui/icons";
-import { loadSettings, saveSettings } from "./genRun";
+import { loadSettings, saveSettings, editContext } from "./genRun";
 import type { MultiPolygon } from "polygon-clipping";
-import { app, bedSizeMm } from "./editorState";
+import { app, bedSizeMm, options } from "./editorState";
 import { MM_TO_PIXEL, newId } from "../shapeTransform";
 import { toShapes } from "./shapeOps";
 import { getLayers } from "../laserLayers";
 import { getMachineMode } from "../machineMode";
 import { toolForShape } from "../toolLibrary";
-import { t } from "../i18n/i18n";
+import { t, keysWithPrefix } from "../i18n/i18n";
+import { loadRustUi } from "../rustUi";
 import { dialogCalc, rustOnly } from "../dialogCalc";
 import { type GearFacts, type GearGenOptions, type GearKind } from "../gearFacts";
 import { keyFor, BORE_KINDS, type BoreKind, type XY } from "../gear";
@@ -117,7 +118,45 @@ function previewSvg(parts: Part[]): string {
   return `<svg viewBox="0 0 ${(x1 - x0 + 2 * pad).toFixed(2)} ${(y1 - y0 + 2 * pad).toFixed(2)}" style="width:100%;height:280px;">${body}</svg>`;
 }
 
+/** Texte für das Fenster in Rust (src-ui/gear.rs), schon übersetzt – alle gear.*-Texte (auch die Hinweise aus geargen.rs) */
+function rustTexts(): Record<string, string> {
+  const out: Record<string, string> = Object.fromEntries([...keysWithPrefix("gear."), "dlg.cancel"].map(k => [k, t(k)]));
+  out._icon = icon("gear", 20);
+  return out;
+}
+
+/** Teile einfügen, Werte merken, melden – für beide Fenster */
+function insertGear(o: Opts, fx: GearFacts, log: (s: string) => void, done: () => void) {
+  const b = withTexts(o, fx);
+  if (!b.parts[0]?.area.length) return;
+  saveSettings(KEY, o);
+  placeParts(b.parts);
+  log(t("gear.placed", { n: b.parts.length, what: t("gear.kind." + o.kind) }));
+  done();
+}
+
 export function openGearDialog(log: (s: string) => void, done: () => void) {
+  // Test-Schalter „Rust“: das Fenster selbst in Rust (src-ui/gear.rs); ohne Rust das bisherige Fenster
+  if (options.rust2d) {
+    const inEdit = editContext(); // beim Bearbeiten: Werte des alten Laufs (das Fenster öffnet erst gleich)
+    void loadRustUi().then(ui => inEdit(() => {
+      if (!ui?.open_gear_dialog) { openGearDialogTs(log, done); return; }
+      const mill = getMachineMode() === "mill";
+      const tool = mill ? toolForShape(null) : null;
+      const ctx = { mill, tool: tool ? tool.diameter : null };
+      try {
+        ui.open_gear_dialog(JSON.stringify(rustTexts()), JSON.stringify(load()), JSON.stringify(ctx), (json: string) => {
+          const { o, r } = JSON.parse(json) as { o: Opts; r: GearFacts };
+          insertGear(o, r, log, done);
+        });
+      } catch (e) { console.warn("gear window in Rust failed:", e); openGearDialogTs(log, done); }
+    }));
+    return;
+  }
+  openGearDialogTs(log, done);
+}
+
+function openGearDialogTs(log: (s: string) => void, done: () => void) {
   const init = load();
   document.getElementById("gear-dialog-overlay")?.remove();
   const ov = document.createElement("div");
@@ -246,13 +285,9 @@ export function openGearDialog(log: (s: string) => void, done: () => void) {
     inserting = true;
     const got = await calc.settle().finally(() => { inserting = false; });
     if (!got || !ov.isConnected) return;
-    const o = got.o, b = withTexts(o, got.r);
-    if (!b.parts[0]?.area.length) return;
-    saveSettings(KEY, o);
+    if (!withTexts(got.o, got.r).parts[0]?.area.length) return;
     close();
-    placeParts(b.parts);
-    log(t("gear.placed", { n: b.parts.length, what: t("gear.kind." + o.kind) }));
-    done();
+    insertGear(got.o, got.r, log, done);
   };
   setTimeout(() => { const i = $("gr-z"); i.focus(); i.select(); }, 0);
 }

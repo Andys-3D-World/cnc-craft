@@ -14,6 +14,7 @@
 mod generators;
 mod dlg;
 mod fold;
+mod gear;
 mod hinge;
 mod joint;
 mod mandala;
@@ -68,6 +69,9 @@ mod puzzle;
 #[path = "../src-tauri/src/shapes.rs"]
 #[allow(dead_code, unused_imports)]
 mod shapes;
+#[path = "../src-tauri/src/geargen.rs"]
+#[allow(dead_code, unused_imports)]
+mod geargen;
 
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
