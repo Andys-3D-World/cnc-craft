@@ -55,8 +55,13 @@ function topTexture(shapes: any[], m: Material, b: { x0: number; y0: number; x1:
   return tex;
 }
 
+/** Nur die Material-Oberfläche (ohne Zeichnung) für den Bereich b (mm) – für die Vorschau im 3D-Fräsen */
+export function materialTop(m: Material, b: { x0: number; y0: number; x1: number; y1: number }): HTMLCanvasElement {
+  return topTexture([], m, b);
+}
+
 /** Fläche (mehrere Polygone mit Löchern) zu einem Körper von z0 bis z1 */
-function extrude(mp: MultiPolygon, z0: number, z1: number, top: { tex: HTMLCanvasElement; b: { x0: number; y0: number; x1: number; y1: number } },
+export function extrude(mp: MultiPolygon, z0: number, z1: number, top: { tex: HTMLCanvasElement; b: { x0: number; y0: number; x1: number; y1: number } },
   side: RGB, bottom: RGB, offset: [number, number, number]): Mesh[] {
   const T: Mesh = { pos: [], nrm: [], uv: [], tex: top.tex, offset };
   const B: Mesh = { pos: [], nrm: [], color: bottom, offset };

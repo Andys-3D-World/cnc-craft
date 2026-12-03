@@ -16,7 +16,7 @@ import { writeFile } from "@tauri-apps/plugin-fs";
 import { t } from "../i18n/i18n";
 import { Viewer3D, Mesh } from "../view3d/viewer3d";
 import { carve, type CarveResult } from "../view3d/carveSim";
-import { carveScene } from "../view3d/scenes";
+import { carveScene, extrude, materialTop } from "../view3d/scenes";
 import { MATERIALS, MATERIAL_GROUPS, materialView } from "../materialView";
 import { getTools, MillingTool } from "../toolLibrary";
 import { loadGcodeFromText } from "../machineStream";
@@ -237,6 +237,7 @@ export async function openCam3D(name: string, pos: Float32Array, log: (s: string
     for (let i = 0; i < m.pos.length / 3; i++) m.nrm.push(0, 0, 1);
     return m;
   };
+  let texCache: { key: string; tex: HTMLCanvasElement } | null = null;
   /** quiet: Hinweiszeile lassen, wie sie ist (Materialwechsel – eine Meldung vom Rechnen bleibt stehen) */
   const showModel = (keepView: boolean, quiet = false) => {
     if (rot() !== "flat") {
@@ -246,7 +247,13 @@ export async function openCam3D(name: string, pos: Float32Array, log: (s: string
     }
     const kx = o.sizeX / span[0], ky = o.sizeY / span[1], kz = o.height / span[2];
     const T = Math.max(o.thick, o.height);
-    const m: Mesh = { pos: [], nrm: [], color: matColor() };
+    // Material-Oberfläche wie in der 3D-Ansicht (scenes.ts), von oben über die Grundfläche gelegt
+    const mt = MATERIALS.find(x => x.id === mat) || MATERIALS[0];
+    const b = { x0: o.x0, y0: o.y0, x1: o.x0 + Math.max(0.01, o.sizeX), y1: o.y0 + Math.max(0.01, o.sizeY) };
+    const texKey = [mat, b.x0, b.y0, b.x1, b.y1].join("|");
+    if (texCache?.key !== texKey) texCache = { key: texKey, tex: materialTop(mt, b) };
+    const bw = b.x1 - b.x0, bh = b.y1 - b.y0;
+    const m: Mesh = { pos: [], nrm: [], uv: [], tex: texCache.tex };
     const show = relief?.preview ?? pos;   // Relief: leichtes Modell mit Seitenwänden
     const step = Math.max(1, Math.ceil(show.length / 9 / 400_000)); // sehr große Modelle: nur jedes n-te Dreieck zeigen
     for (let i = 0; i + 8 < show.length; i += 9 * step) {
@@ -254,9 +261,17 @@ export async function openCam3D(name: string, pos: Float32Array, log: (s: string
       const u = [P[1][0] - P[0][0], P[1][1] - P[0][1], P[1][2] - P[0][2]], v = [P[2][0] - P[0][0], P[2][1] - P[0][1], P[2][2] - P[0][2]];
       const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
       const l = Math.hypot(n[0], n[1], n[2]) || 1;
-      for (const p of P) { m.pos.push(p[0], p[1], p[2]); m.nrm.push(n[0] / l, n[1] / l, n[2] / l); }
+      for (const p of P) { m.pos.push(p[0], p[1], p[2]); m.nrm.push(n[0] / l, n[1] / l, n[2] / l); m.uv!.push((p[0] - b.x0) / bw, (b.y1 - p[1]) / bh); }
     }
-    viewer.setMeshes([m, stockBox(o.x0, o.y0, o.x0 + o.sizeX, o.y0 + o.sizeY, T)], keepView);
+    const meshes: Mesh[] = [m, stockBox(b.x0, b.y0, b.x1, b.y1, T)];
+    // was unter dem Modell vom Material bleibt (Materialdicke − Modellhöhe) als Platte; das Relief bringt seine Seitenwände selbst mit
+    const floor = T - o.height;
+    if (!relief && floor > 0.01) {
+      const rect: [number, number][][][] = [[[[b.x0, b.y0], [b.x1, b.y0], [b.x1, b.y1], [b.x0, b.y1]]]];
+      const c = (k: number) => [0, 1, 2].map(i => ((mt.core ?? mt.base)[i] / 255) * k) as [number, number, number];
+      meshes.push(...extrude(rect, 0, floor, { tex: texCache.tex, b }, c(0.78), c(0.8), [0, 0, 0]));
+    }
+    viewer.setMeshes(meshes, keepView);
     if (!quiet) out.info(t("c3d.hintView"));
   };
 
