@@ -36,6 +36,7 @@ mod name;
 mod orn;
 mod body;
 mod laserlib;
+mod tooled;
 mod plasmalib;
 mod presets;
 mod pz;
