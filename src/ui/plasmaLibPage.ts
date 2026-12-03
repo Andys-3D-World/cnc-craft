@@ -297,7 +297,9 @@ function mountEditor(root: HTMLElement, cut: PlasmaCut | null) {
     removeCut(cut.id);
     renderPlasmaLibPage();
   };
-  root.addEventListener("keydown", (e) => {
+  // Enter speichert – am Editor selbst, nicht am bleibenden Behälter: dort sammelten sich die Horcher früherer Auswahlen,
+  // und Enter schrieb die Feldwerte auch in die vorher gewählten Einträge
+  (root.firstElementChild as HTMLElement).addEventListener("keydown", (e) => {
     if ((e as KeyboardEvent).key === "Enter" && (e.target as HTMLElement).tagName !== "TEXTAREA") { e.preventDefault(); ok(); }
   });
   refresh();
