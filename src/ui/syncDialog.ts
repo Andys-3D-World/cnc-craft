@@ -4,7 +4,9 @@
  * Gemeinsamer Ordner, an/aus, Name dieses Rechners, „Jetzt abgleichen“, letzter Abgleich.
  * Abgleich selbst: libSync.ts. Fremder Text (Ordnerpfad, Fehlertext) nur über esc().
  */
-import { t } from "../i18n/i18n";
+import { t, keysWithPrefix } from "../i18n/i18n";
+import { options } from "../editor/editorState";
+import { loadRustUi } from "../rustUi";
 import {
   syncConfig, setSyncConfig, chooseSyncFolder, syncNow, syncLastTime, syncLastError, syncBusy, SYNC_CHANGED
 } from "../libSync";
@@ -25,6 +27,26 @@ export function syncStatusText(): string {
 }
 
 export function openSyncDialog() {
+  // Schalter „Rust“: das Fenster in Rust (src-ui/sync.rs); ohne Rust das bisherige Fenster
+  if (options.rust2d) {
+    void loadRustUi().then(ui => {
+      if (!ui?.open_sync_dialog) { openSyncDialogTs(); return; }
+      document.getElementById("sync-overlay")?.remove();
+      const texts = Object.fromEntries([...keysWithPrefix("sync."), "dlg.close"].map(k => [k, t(k)]));
+      ui.open_sync_dialog(JSON.stringify(texts), {
+        state: () => { const c = syncConfig(); return JSON.stringify({ folder: c.folder || "", name: c.name, enabled: c.enabled, status: syncStatusText(), err: !!syncLastError(), busy: syncBusy() }); },
+        choose: (cb: () => void) => { chooseSyncFolder().then(ok => { if (ok) cb(); }).catch(e => window.alert(String(e))); },
+        setName: (name: string) => setSyncConfig({ name }),
+        setEnabled: (on: boolean) => { setSyncConfig({ enabled: on }); if (syncConfig().enabled) void syncNow(false); },
+        syncNow: (name: string) => { setSyncConfig({ name }); void syncNow(true); }
+      });
+    });
+    return;
+  }
+  openSyncDialogTs();
+}
+
+function openSyncDialogTs() {
   document.getElementById("sync-overlay")?.remove();
   const ov = document.createElement("div");
   ov.id = "sync-overlay";

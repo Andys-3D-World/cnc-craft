@@ -35,6 +35,7 @@ mod sb;
 mod scale;
 mod shelf;
 mod slot;
+mod sync;
 mod sp;
 mod tc;
 mod themes;
