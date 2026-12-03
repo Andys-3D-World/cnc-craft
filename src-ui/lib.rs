@@ -18,6 +18,7 @@ mod ch;
 mod dlg;
 mod dv;
 mod fam;
+mod fbx;
 mod fold;
 mod gear;
 mod hinge;

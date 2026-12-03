@@ -24,7 +24,7 @@ const DEF_POINTS: f64 = 5.0;
 const DEF_SIZE: f64 = 80.0;
 const DEF_HOLE: f64 = 4.0;
 
-type Packed = Vec<Vec<[f64; 2]>>;
+pub(crate) type Packed = Vec<Vec<[f64; 2]>>;
 
 /// Werte des Fensters in der Reihenfolge von read() in ornamentGen.ts (so werden sie auch gespeichert)
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -54,7 +54,7 @@ struct Opts {
 }
 
 /// gespeicherter Umriss wieder als Fläche – unpackArea() in shapeBox.ts
-fn unpack_area(raw: &Packed) -> Multi {
+pub(crate) fn unpack_area(raw: &Packed) -> Multi {
     let mut rings: Vec<Multi> = Vec::new();
     for r in raw.iter().take(60) {
         let mut pts: Vec<[f64; 2]> = r.iter().filter(|q| q[0].is_finite() && q[1].is_finite()).take(2000).copied().collect();

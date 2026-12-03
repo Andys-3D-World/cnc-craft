@@ -5,14 +5,15 @@
 import { icon } from "../ui/icons";
 import type { MultiPolygon, Polygon } from "polygon-clipping";
 import polygonClipping from "polygon-clipping";
-import { loadSettings, saveSettings, matchDefaults } from "./genRun";
-import { bedSizeMm } from "./editorState";
+import { loadSettings, saveSettings, matchDefaults, editContext } from "./genRun";
+import { bedSizeMm, options } from "./editorState";
 import { selectedShapes } from "./selection";
 import { MM_TO_PIXEL, shapeToPaths } from "../shapeTransform";
 import { traceTextWithFont } from "./textTool";
 import { createFontPicker } from "./fontPicker";
 import { getMachineMode } from "../machineMode";
-import { t } from "../i18n/i18n";
+import { t, keysWithPrefix } from "../i18n/i18n";
+import { loadRustUi } from "../rustUi";
 import { Box3DView } from "./box3d";
 import { panelsPreview, panelsToBed } from "./boxGen";
 import { shapeOutline, sizedArea, packArea, unpackArea, shapeLabelKey, SHAPE_GROUPS, SHAPE_KINDS, WALL_KINDS, type ShapeBoxOptions, type ShapeBoxResult, type ShapeKind, type WallKind } from "../shapeBox";
@@ -50,7 +51,67 @@ export function selectionArea(): MultiPolygon {
   try { return rings.length === 1 ? [rings[0]] : polygonClipping.xor(rings[0], ...rings.slice(1)); } catch { return []; }
 }
 
+/** Buchstabe/Ziffer als Fläche (Einzellinien-Schrift hat keine) – für beide Fenster */
+async function letterArea(text: string, font: string, bold: boolean): Promise<MultiPolygon> {
+  const tr = (await traceTextWithFont({ text, font, heightMm: 100, bold, italic: false, align: "center", lineSpacing: 140, letterSpacing: 0 })).traced;
+  if (tr.closed?.some(c => !c)) return [];  // Einzellinien-Schrift hat keine Fläche
+  const rings: Polygon[] = tr.loops.filter(l => l.length >= 3).map(l => { const r = l.map(p => [p.x, p.y] as XY); return [[...r, r[0]]]; });
+  if (!rings.length) return [];
+  return rings.length === 1 ? [rings[0]] : polygonClipping.xor(rings[0], ...rings.slice(1));
+}
+
+/** Texte für das Rust-Fenster */
+function rustTexts(): Record<string, string> {
+  const keys = [...keysWithPrefix("fbx."), ...keysWithPrefix("orn.shape."), ...keysWithPrefix("box.p."), ...keysWithPrefix("box.view."),
+    "box.t", "box.tool", "box.kerf", "box.create", "text.bold", "dlg.cancel"];
+  const out: Record<string, string> = Object.fromEntries(keys.map(k => [k, t(k)]));
+  out._icon = icon("shapeBox", 20);
+  return out;
+}
+
+/** Werte merken, Platten aufs Bett, melden – für beide Fenster */
+function insertShapeBox(b: Opts, r: ShapeBoxResult, log: (s: string) => void, done: () => void) {
+  saveSettings(KEY, b);
+  panelsToBed(r.panels, t("fbx.title"));
+  log(t("box.done", { n: r.panels.length }));
+  done();
+}
+
 export function openShapeBoxDialog(log: (s: string) => void, done: () => void) {
+  if (options.rust2d) {
+    const inEdit = editContext(); // beim Bearbeiten: Werte des alten Laufs (das Fenster öffnet erst gleich)
+    void loadRustUi().then(ui => inEdit(() => {
+      if (!ui?.open_shape_box_dialog) { openShapeBoxDialogTs(log, done); return; }
+      const fromSel = selectionArea();
+      let view = "2d";
+      try { if (localStorage.getItem(VIEW_KEY) === "3d") view = "3d"; } catch { /* egal */ }
+      const bed = bedSizeMm();
+      // die Schrift und die 3D-Ansicht bleiben beim Fenster
+      const host = {
+        trace: (text: string, font: string, bold: boolean, cb: (json: string) => void) => {
+          void letterArea(text, font, bold).then(r => cb(JSON.stringify(r)), () => cb("[]"));
+        },
+        fontPicker: (el: HTMLElement, font: string, cb: (f: string) => void) => { createFontPicker(el, font, cb); },
+        mk3d: (canvas: HTMLCanvasElement) => {
+          const v = new Box3DView(canvas);
+          return (json: string, th: number, explode: number) => v.setPanels(JSON.parse(json), th, explode);
+        },
+        saveView: (mode: string) => { try { localStorage.setItem(VIEW_KEY, mode); } catch { /* egal */ } },
+      };
+      const ctx = { bedW: bed.w, bedH: bed.h, take: fromSel.length ? packArea(sizedArea(fromSel, 100)) : [] };
+      try {
+        ui.open_shape_box_dialog(JSON.stringify(rustTexts()), JSON.stringify(load()), JSON.stringify(ctx), view, host, (json: string) => {
+          const { o, r } = JSON.parse(json) as { o: Opts; r: ShapeBoxResult };
+          insertShapeBox(o, r, log, done);
+        });
+      } catch (e) { console.warn("shape box window in Rust failed:", e); openShapeBoxDialogTs(log, done); }
+    }));
+    return;
+  }
+  openShapeBoxDialogTs(log, done);
+}
+
+function openShapeBoxDialogTs(log: (s: string) => void, done: () => void) {
   const o = load();
   const fromSel = selectionArea();  // Beim Bearbeiten ist die Auswahl leer – dann gilt die gespeicherte eigene Form
   let font = o.font;
@@ -133,11 +194,7 @@ export function openShapeBoxDialog(log: (s: string) => void, done: () => void) {
     if (b.kind !== "letter") return shapeOutline(b.kind as ShapeKind, b.points);
     const text = b.text.trim();
     if (!text) return [];
-    const tr = (await traceTextWithFont({ text, font: b.font, heightMm: 100, bold: b.bold, italic: false, align: "center", lineSpacing: 140, letterSpacing: 0 })).traced;
-    if (tr.closed?.some(c => !c)) return [];  // Einzellinien-Schrift hat keine Fläche
-    const rings: Polygon[] = tr.loops.filter(l => l.length >= 3).map(l => { const r = l.map(p => [p.x, p.y] as XY); return [[...r, r[0]]]; });
-    if (!rings.length) return [];
-    return rings.length === 1 ? [rings[0]] : polygonClipping.xor(rings[0], ...rings.slice(1));
+    return letterArea(text, b.font, b.bold);
   }
 
   let last: ShapeBoxResult | null = null, lastOpts: Opts = o, token = 0;
@@ -198,10 +255,7 @@ export function openShapeBoxDialog(log: (s: string) => void, done: () => void) {
   $<HTMLElement>("fbx-ok").onclick = () => {
     const r = last, b = lastOpts;
     if (!r || r.error) return;
-    saveSettings(KEY, b);
     close();
-    panelsToBed(r.panels, t("fbx.title"));
-    log(t("box.done", { n: r.panels.length }));
-    done();
+    insertShapeBox(b, r, log, done);
   };
 }

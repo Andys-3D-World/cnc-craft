@@ -137,7 +137,7 @@ pub(crate) fn layout(ps: &[Panel], gap: f64, max_w: f64) -> Vec<(f64, f64)> {
 }
 
 /// 2D-Vorschau wie panelsPreview() in boxGen.ts: viewBox und Inhalt des SVG
-fn preview(tx: &Texts, ps: &[Panel], row_w: f64) -> (String, String) {
+pub(crate) fn preview(tx: &Texts, ps: &[Panel], row_w: f64) -> (String, String) {
     let pos = layout(ps, 4.0, row_w);
     let (mut ww, mut hh) = (0.0f64, 0.0f64);
     for (i, p) in ps.iter().enumerate() {
