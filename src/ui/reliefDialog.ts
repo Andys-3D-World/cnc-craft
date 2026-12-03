@@ -4,7 +4,7 @@
  * „Weiter“ rechnet das volle Raster im Hintergrund und öffnet den normalen 3D-Fräsen-Dialog (cam3dDialog.ts):
  * Schruppen, Schlichten, Simulation, Einrichteblatt und Warnungen sind dieselben wie bei einem STL-Modell.
  */
-import { t } from "../i18n/i18n";
+import { t, keysWithPrefix } from "../i18n/i18n";
 import { state } from "../main";
 import { isMill } from "../machineMode";
 import { isClosedShape, shapeToPaths, MM_TO_PIXEL } from "../shapeTransform";
@@ -17,6 +17,8 @@ import { VPt, loopBounds, loopsToField, ReliefProfile } from "../relief/vectorRe
 import { ReliefBuilt, ReliefJob, buildRelief } from "../relief/reliefBuild.ts";
 import { reliefBody, reliefFromRaw } from "../relief/reliefRust.ts";
 import { importInApp } from "../importers/importRust";
+import { options } from "../editor/editorState";
+import { loadRustUi } from "../rustUi";
 
 const KEY = "cnc_craft_relief";
 const PREVIEW_CELLS = 240;
@@ -79,6 +81,8 @@ function viewMesh(tris: Float32Array, f: HeightField, topLen: number, lift: numb
 }
 
 interface Source {
+  /** Formular im Rust-Fenster */
+  kind: "image" | "vector";
   title: string;
   name: string;
   hint: string;
@@ -92,10 +96,156 @@ interface Source {
   aspect?: number;
 }
 
-function openDialog(src: Source, log: (s: string) => void) {
-  document.getElementById("rlf-overlay")?.remove();
+type Fill = { vals: Record<string, string>; checks: Record<string, boolean>; sels: Record<string, string> };
+/** Was das Fenster anzeigt – im bisherigen Fenster das DOM, im Rust-Fenster eine Meldung an Rust */
+type ROut = {
+  fill(f: Fill): void;
+  set(id: string, v: string): void;
+  size(text: string): void;
+  warn(show: boolean, text: string): void;
+  next(off: boolean, text: string): void;
+  canvas(): HTMLCanvasElement | null;
+  remove(): void;
+};
+const CHECKS: [string, keyof Vals][] = [["rlf-keep", "keep"], ["rlf-invert", "invert"]];
+const SELECTS: [string, keyof Vals][] = [["rlf-fadeto", "fadeTo"], ["rlf-profile", "vProfile"], ["rlf-detail", "detail"]];
+
+/** Werte, Vorschau und „Weiter“ – für beide Fenster gleich */
+function reliefCtl(src: Source, log: (s: string) => void, out: ROut) {
   const o = loadVals();
   if (src.aspect) { o.h = +(o.w / src.aspect).toFixed(2); }
+  let viewer: Viewer3D | null = null;
+  let worker: Worker | null = null, closed = false, first = true, timer = 0, flatNow = false;
+
+  const fill = () => out.fill({
+    vals: Object.fromEntries(src.fields.map(([id, k]) => [id, String(o[k])])),
+    checks: Object.fromEntries(CHECKS.map(([id, k]) => [id, !!o[k]])),
+    sels: Object.fromEntries(SELECTS.map(([id, k]) => [id, String(o[k])])),
+  });
+  const draw = () => {
+    if (closed) return;
+    const p = src.preview(o);
+    if (!p) return;
+    flatNow = p.flat;
+    const range = fieldRange(p.field), thick = range + o.base;
+    const tris = fieldPreviewTris(p.field, -thick);
+    viewer?.setMeshes([viewMesh(tris, p.field, (p.field.nx - 1) * (p.field.ny - 1) * 18, thick)], !first);
+    first = false;
+    const s = src.info(o), g = gridFor(s.w, s.h, DETAIL[o.detail]);
+    out.size(t("rlf.sizeInfo", { w: s.w.toFixed(1), h: s.h.toFixed(1), d: range.toFixed(2), t: thick.toFixed(2), nx: g.nx, ny: g.ny }));
+    out.warn(flatNow, flatNow ? t("rlf.flat") : "");
+  };
+  const later = () => {
+    try { localStorage.setItem(KEY, JSON.stringify(o)); } catch { /* egal */ }
+    clearTimeout(timer);
+    timer = window.setTimeout(draw, 60);
+  };
+  const close = () => {
+    closed = true;
+    clearTimeout(timer);
+    worker?.terminate();
+    viewer?.destroy();
+    out.remove();
+  };
+  return {
+    start() {
+      const cv = out.canvas();
+      if (cv) viewer = new Viewer3D(cv);
+      fill();
+      draw();
+    },
+    /** Eingabe in ein Zahlenfeld */
+    num(id: string, value: string) {
+      const f = src.fields.find(x => x[0] === id);
+      if (!f) return;
+      const [, k, lo, hi] = f, v = parseFloat(value);
+      if (!Number.isFinite(v) || v < lo || v > hi) return;     // beim Tippen nichts verwerfen; beim Verlassen zurücksetzen
+      const old = o[k] as number;
+      (o as any)[k] = v;
+      if (o.keep && src.aspect && (k === "w" || k === "h")) {
+        if (k === "w") { o.h = +(v / src.aspect).toFixed(2); out.set("rlf-h", String(o.h)); }
+        else { o.w = +(v * src.aspect).toFixed(2); out.set("rlf-w", String(o.w)); }
+      }
+      if (old !== v) later();
+    },
+    /** Zahlenfeld verlassen: alle Felder zeigen wieder die gültigen Werte */
+    changed: fill,
+    check(id: string, on: boolean) {
+      const c = CHECKS.find(x => x[0] === id);
+      if (!c) return;
+      (o as any)[c[1]] = on;
+      if (c[1] === "keep" && o.keep && src.aspect) { o.h = +(o.w / src.aspect).toFixed(2); fill(); }
+      later();
+    },
+    select(id: string, v: string) {
+      const c = SELECTS.find(x => x[0] === id);
+      if (!c) return;
+      (o as any)[c[1]] = v;
+      later();
+    },
+    close,
+    async next() {
+      if (flatNow) { out.warn(true, t("rlf.flat")); return; }
+      out.next(true, t("rlf.building"));
+      try {
+        // in the app Rust builds the relief (relief.rs, relief_build), without Rust (or if it fails) the worker does
+        const job = src.full(o);
+        let r: ReliefBuilt | null | undefined;
+        if (importInApp()) {
+          try {
+            const { invoke } = await import("@tauri-apps/api/core");
+            r = reliefFromRaw(await invoke<ArrayBuffer>("relief_build", reliefBody(job)));
+          } catch (e) { console.warn("relief_build failed in Rust, the window builds the relief:", e); r = undefined; }
+        }
+        if (r === undefined) r = await runFull(job, w => { worker = w; });
+        if (closed || !r) return;
+        const p = src.preview(o);
+        const thick = fieldRange(r.field) + o.base;
+        const preview = fieldPreviewTris(p ? p.field : r.field, -thick);
+        const place = src.full(o).kind === "vector" ? { x0: +r.x0.toFixed(2), y0: +r.y0.toFixed(2) } : {};
+        close();
+        openCam3D(src.name, r.pos, log, { ...place, thick: +thick.toFixed(2), preview, field: r.field });
+      } catch (e) {
+        if (closed) return;
+        out.next(false, "▶ " + t("rlf.next"));
+        out.warn(true, t("rlf.error", { e: String((e as any)?.message ?? e) }));
+      }
+    },
+  };
+}
+
+function openDialog(src: Source, log: (s: string) => void) {
+  if (options.rust2d) {
+    void loadRustUi().then(ui => (ui?.open_relief && options.rust2d ? openDialogRust(ui, src, log) : openDialogTs(src, log)));
+    return;
+  }
+  openDialogTs(src, log);
+}
+
+/** Rust-Fenster (Schalter „Rust“): Rust zeichnet das Formular, Vorschau und Rechnen bleiben hier */
+function openDialogRust(ui: any, src: Source, log: (s: string) => void) {
+  document.getElementById("rlf-overlay")?.remove();
+  let cb: ((json: string) => void) | null = null;
+  const tell = (m: object) => cb?.(JSON.stringify(m));
+  const ctl = reliefCtl(src, log, {
+    fill: f => tell({ fill: f }),
+    set: (id, v) => tell({ set: { id, v } }),
+    size: text => tell({ size: text }),
+    warn: (show, text) => tell({ warn: { show, text } }),
+    next: (off, text) => tell({ next: { off, text } }),
+    canvas: () => document.querySelector<HTMLCanvasElement>("#rlf-overlay #rlf-cv"),
+    remove: () => ui.close_relief(),
+  });
+  const texts = Object.fromEntries([...keysWithPrefix("rlf."), "dlg.close"].map(k => [k, t(k)]));
+  ui.open_relief(JSON.stringify(texts), JSON.stringify({ kind: src.kind, title: src.title, name: src.name, hint: src.hint }), {
+    bind: (f: (json: string) => void) => { cb = f; },
+    start: ctl.start, num: ctl.num, changed: ctl.changed, check: ctl.check, select: ctl.select, close: ctl.close,
+    next: () => void ctl.next(),
+  });
+}
+
+function openDialogTs(src: Source, log: (s: string) => void) {
+  document.getElementById("rlf-overlay")?.remove();
   const num = (id: string, label: string, unit = "mm", step = "0.1", tip = "") =>
     `<div class="dlg-row"${tip ? ` data-tip="${tip.replace(/"/g, "&quot;")}"` : ""}><span>${label}</span><span class="dlg-num"><input id="${id}" type="number" step="${step}" class="prop-input"><em>${unit}</em></span></div>`;
   const ov = document.createElement("div");
@@ -125,101 +275,29 @@ function openDialog(src: Source, log: (s: string) => void) {
   (ov.querySelector("#rlf-name") as HTMLElement).textContent = src.name;
   document.body.appendChild(ov);
   const $ = <E extends HTMLElement = HTMLInputElement>(id: string) => ov.querySelector("#" + id) as E;
-  const viewer = new Viewer3D($<HTMLCanvasElement>("rlf-cv"));
   const warn = $<HTMLElement>("rlf-warn");
-  let worker: Worker | null = null, closed = false, first = true, timer = 0, flatNow = false;
-
-  const fill = () => {
-    for (const [id, k] of src.fields) { const e = $(id); if (e) e.value = String(o[k]); }
-    for (const [id, k] of [["rlf-keep", "keep"], ["rlf-invert", "invert"]] as [string, keyof Vals][]) { const e = $(id); if (e) e.checked = !!o[k]; }
-    for (const [id, k] of [["rlf-fadeto", "fadeTo"], ["rlf-profile", "vProfile"], ["rlf-detail", "detail"]] as [string, keyof Vals][]) {
-      const e = $<HTMLSelectElement>(id); if (e) e.value = String(o[k]);
-    }
-  };
-  const draw = () => {
-    if (closed) return;
-    const p = src.preview(o);
-    if (!p) return;
-    flatNow = p.flat;
-    const range = fieldRange(p.field), thick = range + o.base;
-    const tris = fieldPreviewTris(p.field, -thick);
-    viewer.setMeshes([viewMesh(tris, p.field, (p.field.nx - 1) * (p.field.ny - 1) * 18, thick)], !first);
-    first = false;
-    const s = src.info(o), g = gridFor(s.w, s.h, DETAIL[o.detail]);
-    $<HTMLElement>("rlf-size").textContent = t("rlf.sizeInfo", { w: s.w.toFixed(1), h: s.h.toFixed(1), d: range.toFixed(2), t: thick.toFixed(2), nx: g.nx, ny: g.ny });
-    warn.style.display = flatNow ? "" : "none";
-    warn.textContent = flatNow ? t("rlf.flat") : "";
-  };
-  const later = () => {
-    try { localStorage.setItem(KEY, JSON.stringify(o)); } catch { /* egal */ }
-    clearTimeout(timer);
-    timer = window.setTimeout(draw, 60);
-  };
-  for (const [id, k, lo, hi] of src.fields) $(id)?.addEventListener("input", () => {
-    const v = parseFloat($(id).value);
-    if (!Number.isFinite(v) || v < lo || v > hi) return;     // beim Tippen nichts verwerfen; beim Verlassen zurücksetzen
-    const old = o[k] as number;
-    (o as any)[k] = v;
-    if (o.keep && src.aspect && (k === "w" || k === "h")) {
-      if (k === "w") { o.h = +(v / src.aspect).toFixed(2); $("rlf-h").value = String(o.h); }
-      else { o.w = +(v * src.aspect).toFixed(2); $("rlf-w").value = String(o.w); }
-    }
-    if (old !== v) later();
+  const ctl = reliefCtl(src, log, {
+    fill: f => {
+      for (const [id, v] of Object.entries(f.vals)) { const e = $(id); if (e) e.value = v; }
+      for (const [id, on] of Object.entries(f.checks)) { const e = $(id); if (e) e.checked = on; }
+      for (const [id, v] of Object.entries(f.sels)) { const e = $<HTMLSelectElement>(id); if (e) e.value = v; }
+    },
+    set: (id, v) => { $(id).value = v; },
+    size: text => { $<HTMLElement>("rlf-size").textContent = text; },
+    warn: (show, text) => { warn.style.display = show ? "" : "none"; warn.textContent = text; },
+    next: (off, text) => { const btn = $<HTMLButtonElement>("rlf-next"); btn.disabled = off; btn.textContent = text; },
+    canvas: () => $<HTMLCanvasElement>("rlf-cv"),
+    remove: () => ov.remove(),
   });
-  for (const [id] of src.fields) $(id)?.addEventListener("change", fill);
-  for (const [id, k] of [["rlf-keep", "keep"], ["rlf-invert", "invert"]] as [string, keyof Vals][]) $(id)?.addEventListener("change", () => {
-    (o as any)[k] = $(id).checked;
-    if (k === "keep" && o.keep && src.aspect) { o.h = +(o.w / src.aspect).toFixed(2); fill(); }
-    later();
-  });
-  for (const [id, k] of [["rlf-fadeto", "fadeTo"], ["rlf-profile", "vProfile"], ["rlf-detail", "detail"]] as [string, keyof Vals][]) $(id)?.addEventListener("change", () => {
-    (o as any)[k] = $<HTMLSelectElement>(id).value;
-    later();
-  });
-
-  const close = () => {
-    closed = true;
-    clearTimeout(timer);
-    worker?.terminate();
-    viewer.destroy();
-    ov.remove();
-  };
-  ov.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") close(); });
-  ov.addEventListener("mousedown", e => { if (e.target === ov) close(); });
-  $("rlf-close").onclick = close;
-  $("rlf-next").onclick = async () => {
-    if (flatNow) { warn.style.display = ""; warn.textContent = t("rlf.flat"); return; }
-    const btn = $<HTMLButtonElement>("rlf-next");
-    btn.disabled = true;
-    btn.textContent = t("rlf.building");
-    try {
-      // in the app Rust builds the relief (relief.rs, relief_build), without Rust (or if it fails) the worker does
-      const job = src.full(o);
-      let r: ReliefBuilt | null | undefined;
-      if (importInApp()) {
-        try {
-          const { invoke } = await import("@tauri-apps/api/core");
-          r = reliefFromRaw(await invoke<ArrayBuffer>("relief_build", reliefBody(job)));
-        } catch (e) { console.warn("relief_build failed in Rust, the window builds the relief:", e); r = undefined; }
-      }
-      if (r === undefined) r = await runFull(job, w => { worker = w; });
-      if (closed || !r) return;
-      const p = src.preview(o);
-      const thick = fieldRange(r.field) + o.base;
-      const preview = fieldPreviewTris(p ? p.field : r.field, -thick);
-      const place = src.full(o).kind === "vector" ? { x0: +r.x0.toFixed(2), y0: +r.y0.toFixed(2) } : {};
-      close();
-      openCam3D(src.name, r.pos, log, { ...place, thick: +thick.toFixed(2), preview, field: r.field });
-    } catch (e) {
-      if (closed) return;
-      btn.disabled = false;
-      btn.textContent = "▶ " + t("rlf.next");
-      warn.style.display = "";
-      warn.textContent = t("rlf.error", { e: String((e as any)?.message ?? e) });
-    }
-  };
-  fill();
-  draw();
+  for (const [id] of src.fields) $(id)?.addEventListener("input", () => ctl.num(id, $(id).value));
+  for (const [id] of src.fields) $(id)?.addEventListener("change", ctl.changed);
+  for (const [id] of CHECKS) $(id)?.addEventListener("change", () => ctl.check(id, $(id).checked));
+  for (const [id] of SELECTS) $(id)?.addEventListener("change", () => ctl.select(id, $<HTMLSelectElement>(id).value));
+  ov.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") ctl.close(); });
+  ov.addEventListener("mousedown", e => { if (e.target === ov) ctl.close(); });
+  $("rlf-close").onclick = ctl.close;
+  $("rlf-next").onclick = () => void ctl.next();
+  ctl.start();
 }
 
 /** Bild als Relief (aus dem Import) */
@@ -237,7 +315,7 @@ export async function openReliefFromImage(name: string, bytes: Uint8Array, log: 
     return { w: o.w, h: o.h, nx, ny, depth: o.depth, invert: o.invert, smooth: o.smooth, contrast: o.contrast, gamma: o.gamma, border: o.border, fade: o.fade, fadeTo: o.fadeTo };
   };
   openDialog({
-    title: "rlf.titleImage", name, hint: "rlf.honest", aspect: W / H,
+    kind: "image", title: "rlf.titleImage", name, hint: "rlf.honest", aspect: W / H,
     form: num => `
       <div class="c3d-sec">${t("rlf.secSize")}</div>
       ${num("rlf-w", t("rlf.width"))}${num("rlf-h", t("rlf.height"))}
@@ -275,7 +353,7 @@ export function openReliefFromSelection(log: (s: string) => void) {
   const b = loopBounds(loops);
   const opts = (o: Vals, long: number) => ({ height: o.vHeight, profile: o.vProfile, width: o.vWidth, pad: o.vPad, smooth: o.vSmooth, long });
   openDialog({
-    title: "rlf.titleVector", name: t("rlf.vectorName"), hint: "",
+    kind: "vector", title: "rlf.titleVector", name: t("rlf.vectorName"), hint: "",
     form: num => `
       <div class="dlg-hint">${t("rlf.vectorHint")}</div>
       ${num("rlf-vheight", t("rlf.vHeight"))}${num("rlf-base", t("rlf.base"), "mm", "0.5", t("rlf.baseTip"))}

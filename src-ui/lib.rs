@@ -42,6 +42,7 @@ mod tooled;
 mod plasmalib;
 mod presets;
 mod pz;
+mod relief;
 mod sb;
 mod scale;
 mod shelf;
