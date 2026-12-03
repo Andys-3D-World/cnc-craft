@@ -10,8 +10,9 @@
  */
 import { save } from "@tauri-apps/plugin-dialog";
 import { writeFile } from "@tauri-apps/plugin-fs";
-import { t } from "../i18n/i18n";
-import { app } from "../editor/editorState";
+import { t, keysWithPrefix } from "../i18n/i18n";
+import { loadRustUi } from "../rustUi";
+import { app, options } from "../editor/editorState";
 import { selectedShapes } from "../editor/selection";
 import { MM_TO_PIXEL, createPolyline, isClosedShape, newId } from "../shapeTransform";
 import { Viewer3D } from "../view3d/viewer3d";
@@ -48,11 +49,129 @@ export function bodyNow(): Shell[] {
 
 const num = (v: number) => String(+v.toFixed(3));
 
+type BodyRow = { no: number; on: boolean; op: FeatOp; z0: string; h: string; edge: string; esize: string; hint: string };
+type BodyStatus = { info: string; stlOff: boolean; millOff: boolean };
+
+/**
+ * Rechnung und Daten des Fensters (für das bisherige Fenster und das Rust-Fenster gleich): Zeilen und Stand gehen an
+ * show, die Aktionen arbeiten auf den Schritten der zuletzt gezeigten Liste (Nummer = Platz in dieser Liste).
+ */
+function bodyCtl(log: (s: string) => void, redraw: () => void, viewer: () => Viewer3D | null,
+  show: { rows: (r: BodyRow[]) => void; status: (s: BodyStatus) => void }) {
+  let shells: Shell[] = [];
+  let first = true;
+  let entries: Entry[] = [];
+  const byIdNow = () => new Map<string, any>(app().shapes.map((s: any) => [s.id, s]));
+  const rebuild = () => {
+    shells = bodyNow();
+    const v3 = viewer();
+    if (v3?.ok) v3.setMeshes(shellMeshes(shells), !first);
+    first = false;
+    const b = shellBounds(shells);
+    const byId = byIdNow();
+    const v = volume(allFeatures().filter(e => !e.f.off).map(e => evalFeat(e.f, byId)));
+    show.status({
+      info: !v3?.ok ? t("v3d.noGl")
+        : b ? t("body.info", { w: (b.x1 - b.x0).toFixed(1), d: (b.y1 - b.y0).toFixed(1), h: (b.z1 - b.z0).toFixed(1), v: (v / 1000).toFixed(1) }) : t("body.empty"),
+      stlOff: !shells.length, millOff: !shells.length || !isMill(),
+    });
+    redraw();
+  };
+  const list = () => {
+    const byId = byIdNow();
+    entries = allFeatures();
+    show.rows(entries.map((e, i) => {
+      const f = e.f, ev = evalFeat(f, byId);
+      return {
+        no: i + 1, on: !f.off, op: f.op, z0: num(f.z0), h: num(f.h), edge: f.edge?.kind || "", esize: num(f.edge?.size || 1),
+        hint: `${t("body.profile", { n: f.profile.length - ev.missing })}${ev.missing ? " · ⚠ " + t("body.missing", { n: ev.missing }) : ""}${!ev.region.length ? " · ⚠ " + t("body.noArea") : ""}`,
+      };
+    }));
+  };
+  const feat = (i: number) => entries[i]?.f;
+  return {
+    list, rebuild,
+    on: (i: number, b: boolean) => { const f = feat(i); if (!f) return; f.off = !b || undefined; if (!f.off) delete f.off; rebuild(); },
+    op: (i: number, v: string) => { const f = feat(i); if (!f) return; f.op = v as FeatOp; rebuild(); },
+    /** Höhe oder „ab“: nur gültige Zahlen (Höhe nicht 0), Komma geht auch */
+    num: (i: number, key: "z0" | "h", text: string) => {
+      const f = feat(i), v = parseFloat(text.replace(",", "."));
+      if (f && Number.isFinite(v) && (key !== "h" || v !== 0)) { f[key] = v; rebuild(); }
+    },
+    /** Kante: keine, Fase oder Rundung mit Größe (ungültig = 1 mm); Rückgabe: gibt es eine Kante */
+    edge: (i: number, kind: string, sizeText: string) => {
+      const f = feat(i);
+      if (!f) return false;
+      const size = parseFloat(sizeText.replace(",", "."));
+      if (!kind) delete f.edge;
+      else f.edge = { kind: kind as "chamfer" | "round", size: Number.isFinite(size) && size > 0 ? size : 1 };
+      rebuild();
+      return !!f.edge;
+    },
+    del: (i: number) => {
+      const e = entries[i];
+      if (!e) return;
+      e.owner.feat3d = (e.owner.feat3d as Feature[]).filter(x => x !== e.f);
+      if (!e.owner.feat3d.length) delete e.owner.feat3d;
+      releaseSketch();
+      checkpoint();
+      list(); rebuild();
+    },
+    add: () => { if (addFromSelection(log)) { checkpoint(); list(); rebuild(); } },
+    mill: async () => { if (await makeMillShapes(log)) { checkpoint(); redraw(); } },
+    stl: async () => {
+      if (!shells.length) return;
+      try {
+        const p = await save({ title: t("body.saveTitle"), defaultPath: "cnc-craft-body.stl", filters: [{ name: "STL", extensions: ["stl"] }] });
+        if (!p) return;
+        // in the app the triangles come from Rust (solid.rs, solid_check), without Rust from the window
+        const byId = byIdNow();
+        const out = await solidInRust({ op: "body", feats: featsForRust(allFeatures().filter(e => !e.f.off).map(e => evalFeat(e.f, byId))) }, shells);
+        const data = stlBinary(out);
+        await writeFile(String(p), data);
+        log(t("stl.saved", { n: (data.length - 84) / 50, p: String(p) }));
+      } catch (e) {
+        log(`${t("log.error")} ${e}`);
+      }
+    },
+  };
+}
+
 /** Fenster öffnen; addSelection: die ausgewählten geschlossenen Formen gleich als neuen Schritt anlegen */
 export function openBodyDialog(log: (s: string) => void, addSelection: boolean, redraw: () => void) {
   if (addSelection && !addFromSelection(log)) { if (!allFeatures().length) return; }
   else if (!addSelection && !allFeatures().length && !selectedShapes().some(isClosedShape)) { log(t("body.none")); return; }
+  if (options.rust2d) {
+    // Rust-Fenster (src-ui/body.rs); ohne Rust das bisherige
+    void loadRustUi().then(ui => (ui?.open_body ? openBodyRust(ui, log, redraw) : openBodyTs(log, redraw)));
+    return;
+  }
+  openBodyTs(log, redraw);
+}
 
+function openBodyRust(ui: any, log: (s: string) => void, redraw: () => void) {
+  document.getElementById("body-dialog-overlay")?.remove();
+  const texts = Object.fromEntries([...keysWithPrefix("body."), "dlg.close"].map(k => [k, t(k)]));
+  let cb: ((json: string) => void) | null = null;
+  let viewer: Viewer3D | null = null;
+  const ctl = bodyCtl(log, redraw, () => viewer, {
+    rows: r => cb?.(JSON.stringify({ rows: r })),
+    status: s => cb?.(JSON.stringify({ status: s })),
+  });
+  ui.open_body(JSON.stringify(texts), JSON.stringify({ addOff: !selectedShapes().some(isClosedShape) }), {
+    bind: (f: (json: string) => void) => { cb = f; },
+    start: () => {
+      const cv = document.getElementById("body-cv") as HTMLCanvasElement | null;
+      if (cv) viewer = new Viewer3D(cv);
+      ctl.list(); ctl.rebuild();
+    },
+    on: ctl.on, op: ctl.op, num: ctl.num, edge: ctl.edge, del: ctl.del, add: ctl.add,
+    mill: () => void ctl.mill(), stl: () => void ctl.stl(),
+    close: () => { viewer?.destroy(); checkpoint(); },
+  });
+}
+
+function openBodyTs(log: (s: string) => void, redraw: () => void) {
   document.getElementById("body-dialog-overlay")?.remove();
   const ov = document.createElement("div");
   ov.id = "body-dialog-overlay";
@@ -81,35 +200,22 @@ export function openBodyDialog(log: (s: string) => void, addSelection: boolean, 
   document.body.appendChild(ov);
   const $ = <E extends HTMLElement>(id: string) => ov.querySelector("#" + id) as E;
   const viewer = new Viewer3D($<HTMLCanvasElement>("body-cv"));
-  let shells: Shell[] = [];
-  let first = true;
-
-  const rebuild = () => {
-    shells = bodyNow();
-    if (viewer.ok) viewer.setMeshes(shellMeshes(shells), !first);
-    first = false;
-    const b = shellBounds(shells);
-    const byId = new Map<string, any>(app().shapes.map((s: any) => [s.id, s]));
-    const v = volume(allFeatures().filter(e => !e.f.off).map(e => evalFeat(e.f, byId)));
-    $<HTMLElement>("body-info").textContent = !viewer.ok ? t("v3d.noGl")
-      : b ? t("body.info", { w: (b.x1 - b.x0).toFixed(1), d: (b.y1 - b.y0).toFixed(1), h: (b.z1 - b.z0).toFixed(1), v: (v / 1000).toFixed(1) }) : t("body.empty");
-    $<HTMLButtonElement>("body-stl").disabled = !shells.length;
-    $<HTMLButtonElement>("body-mill").disabled = !shells.length || !isMill();
-    redraw();
-  };
-
-  const list = () => {
-    const box = $<HTMLElement>("body-list");
-    box.textContent = "";
-    const byId = new Map<string, any>(app().shapes.map((s: any) => [s.id, s]));
-    allFeatures().forEach((e, i) => {
-      const f = e.f, ev = evalFeat(f, byId);
-      const row = document.createElement("div");
-      row.className = "dlg-row";
-      row.style.cssText = "flex-wrap:wrap;gap:6px;padding:6px;border:1px solid var(--border-color);border-radius:8px;";
-      row.innerHTML = `
+  const ctl = bodyCtl(log, redraw, () => viewer, {
+    status: st => {
+      $<HTMLElement>("body-info").textContent = st.info;
+      $<HTMLButtonElement>("body-stl").disabled = st.stlOff;
+      $<HTMLButtonElement>("body-mill").disabled = st.millOff;
+    },
+    rows: rows => {
+      const box = $<HTMLElement>("body-list");
+      box.textContent = "";
+      rows.forEach((r, i) => {
+        const row = document.createElement("div");
+        row.className = "dlg-row";
+        row.style.cssText = "flex-wrap:wrap;gap:6px;padding:6px;border:1px solid var(--border-color);border-radius:8px;";
+        row.innerHTML = `
         <label style="display:flex;align-items:center;gap:6px;flex:1;min-width:0;">
-          <input type="checkbox" class="b-on" title="${t("body.onTip")}"> <b>${i + 1}.</b>
+          <input type="checkbox" class="b-on" title="${t("body.onTip")}"> <b>${r.no}.</b>
           <select class="b-op" style="width:auto;min-width:130px;"><option value="join">${t("body.op.join")}</option><option value="cut">${t("body.op.cut")}</option></select>
         </label>
         <button class="b-del btn-secondary" title="${t("body.delete")}" style="padding:2px 8px;margin-left:auto;">✕</button>
@@ -121,68 +227,42 @@ export function openBodyDialog(log: (s: string) => void, addSelection: boolean, 
           <span class="dlg-num">${t("body.edge")} <select class="b-edge" style="width:auto;"><option value="">${t("body.edge.none")}</option><option value="chamfer">${t("body.edge.chamfer")}</option><option value="round">${t("body.edge.round")}</option></select></span>
           <span class="dlg-num b-esize-wrap"><input class="b-esize" type="number" min="0.1" step="0.5" style="width:60px;"><em style="width:auto;">mm</em></span>
         </span>
-        <span class="dlg-hint" style="flex-basis:100%;margin:0;">${t("body.profile", { n: f.profile.length - ev.missing })}${ev.missing ? " · ⚠ " + t("body.missing", { n: ev.missing }) : ""}${!ev.region.length ? " · ⚠ " + t("body.noArea") : ""}</span>`;
-      const q = <E extends HTMLElement>(c: string) => row.querySelector("." + c) as E;
-      q<HTMLInputElement>("b-on").checked = !f.off;
-      q<HTMLSelectElement>("b-op").value = f.op;
-      q<HTMLInputElement>("b-z0").value = num(f.z0);
-      q<HTMLInputElement>("b-h").value = num(f.h);
-      q<HTMLSelectElement>("b-edge").value = f.edge?.kind || "";
-      q<HTMLInputElement>("b-esize").value = num(f.edge?.size || 1);
-      q<HTMLElement>("b-esize-wrap").style.visibility = f.edge ? "visible" : "hidden";
-      const setEdge = () => {
-        const kind = q<HTMLSelectElement>("b-edge").value as "" | "chamfer" | "round";
-        const size = parseFloat(q<HTMLInputElement>("b-esize").value.replace(",", "."));
-        if (!kind) delete f.edge;
-        else f.edge = { kind, size: Number.isFinite(size) && size > 0 ? size : 1 };
-        q<HTMLElement>("b-esize-wrap").style.visibility = f.edge ? "visible" : "hidden";
-        rebuild();
-      };
-      q<HTMLSelectElement>("b-edge").onchange = setEdge;
-      q<HTMLInputElement>("b-esize").addEventListener("input", setEdge);
-      q<HTMLInputElement>("b-on").onchange = () => { f.off = !q<HTMLInputElement>("b-on").checked || undefined; if (!f.off) delete f.off; rebuild(); };
-      q<HTMLSelectElement>("b-op").onchange = () => { f.op = q<HTMLSelectElement>("b-op").value as FeatOp; rebuild(); };
-      const numIn = (c: string, key: "z0" | "h") => q<HTMLInputElement>(c).addEventListener("input", () => {
-        const v = parseFloat(q<HTMLInputElement>(c).value.replace(",", "."));
-        if (Number.isFinite(v) && (key !== "h" || v !== 0)) { f[key] = v; rebuild(); }
+        <span class="dlg-hint" style="flex-basis:100%;margin:0;">${r.hint}</span>`;
+        const q = <E extends HTMLElement>(c: string) => row.querySelector("." + c) as E;
+        q<HTMLInputElement>("b-on").checked = r.on;
+        q<HTMLSelectElement>("b-op").value = r.op;
+        q<HTMLInputElement>("b-z0").value = r.z0;
+        q<HTMLInputElement>("b-h").value = r.h;
+        q<HTMLSelectElement>("b-edge").value = r.edge;
+        q<HTMLInputElement>("b-esize").value = r.esize;
+        q<HTMLElement>("b-esize-wrap").style.visibility = r.edge ? "visible" : "hidden";
+        const setEdge = () => {
+          const has = ctl.edge(i, q<HTMLSelectElement>("b-edge").value, q<HTMLInputElement>("b-esize").value);
+          q<HTMLElement>("b-esize-wrap").style.visibility = has ? "visible" : "hidden";
+        };
+        q<HTMLSelectElement>("b-edge").onchange = setEdge;
+        q<HTMLInputElement>("b-esize").addEventListener("input", setEdge);
+        q<HTMLInputElement>("b-on").onchange = () => ctl.on(i, q<HTMLInputElement>("b-on").checked);
+        q<HTMLSelectElement>("b-op").onchange = () => ctl.op(i, q<HTMLSelectElement>("b-op").value);
+        q<HTMLInputElement>("b-z0").addEventListener("input", () => ctl.num(i, "z0", q<HTMLInputElement>("b-z0").value));
+        q<HTMLInputElement>("b-h").addEventListener("input", () => ctl.num(i, "h", q<HTMLInputElement>("b-h").value));
+        q<HTMLButtonElement>("b-del").onclick = () => ctl.del(i);
+        box.appendChild(row);
       });
-      numIn("b-z0", "z0"); numIn("b-h", "h");
-      q<HTMLButtonElement>("b-del").onclick = () => {
-        e.owner.feat3d = (e.owner.feat3d as Feature[]).filter(x => x !== f);
-        if (!e.owner.feat3d.length) delete e.owner.feat3d;
-        releaseSketch();
-        checkpoint();
-        list(); rebuild();
-      };
-      box.appendChild(row);
-    });
-  };
+    },
+  });
 
   $<HTMLButtonElement>("body-add").disabled = !selectedShapes().some(isClosedShape);
-  $<HTMLButtonElement>("body-add").onclick = () => { if (addFromSelection(log)) { checkpoint(); list(); rebuild(); } };
-  list();
-  rebuild();
+  $<HTMLButtonElement>("body-add").onclick = ctl.add;
+  ctl.list();
+  ctl.rebuild();
 
   const close = () => { viewer.destroy(); ov.remove(); checkpoint(); };
   ov.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") close(); });
   ov.addEventListener("mousedown", e => { if (e.target === ov) close(); });
   $<HTMLElement>("body-close").onclick = close;
-  $<HTMLElement>("body-mill").onclick = async () => { if (await makeMillShapes(log)) { checkpoint(); redraw(); } };
-  $<HTMLElement>("body-stl").onclick = async () => {
-    if (!shells.length) return;
-    try {
-      const p = await save({ title: t("body.saveTitle"), defaultPath: "cnc-craft-body.stl", filters: [{ name: "STL", extensions: ["stl"] }] });
-      if (!p) return;
-      // in the app the triangles come from Rust (solid.rs, solid_check), without Rust from the window
-      const byId = new Map<string, any>(app().shapes.map((s: any) => [s.id, s]));
-      const out = await solidInRust({ op: "body", feats: featsForRust(allFeatures().filter(e => !e.f.off).map(e => evalFeat(e.f, byId))) }, shells);
-      const data = stlBinary(out);
-      await writeFile(String(p), data);
-      log(t("stl.saved", { n: (data.length - 84) / 50, p: String(p) }));
-    } catch (e) {
-      log(`${t("log.error")} ${e}`);
-    }
-  };
+  $<HTMLElement>("body-mill").onclick = () => void ctl.mill();
+  $<HTMLElement>("body-stl").onclick = () => void ctl.stl();
 }
 
 /** Neuer Schritt aus der Auswahl: erster = Aufbauen in Materialdicke, sonst Ausschneiden 5 mm ab Oberkante */

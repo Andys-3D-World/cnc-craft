@@ -34,6 +34,7 @@ mod mandala;
 mod matdb;
 mod name;
 mod orn;
+mod body;
 mod laserlib;
 mod plasmalib;
 mod presets;
