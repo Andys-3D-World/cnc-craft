@@ -11,6 +11,22 @@ thread_local! {
     static FORMAT: RefCell<Option<js_sys::Function>> = const { RefCell::new(None) };
     /// das offene Fenster (zum Schließen: Leptos räumt auf, wenn der Griff fällt)
     static OPEN: RefCell<Option<(Box<dyn std::any::Any>, web_sys::Element)>> = const { RefCell::new(None) };
+    /// gezeichnete Reiter (Kennung des Elements → Griff): neu zeichnen räumt den alten Stand vorher ab
+    static PAGES: RefCell<HashMap<String, Box<dyn std::any::Any>>> = RefCell::new(HashMap::new());
+}
+
+/// Reiter in ein Element der Seite zeichnen (wie `innerHTML = …` im bisherigen Reiter: der alte Inhalt verschwindet)
+pub fn mount_page<F, N>(el: web_sys::HtmlElement, view: F)
+where
+    F: FnOnce() -> N + 'static,
+    N: IntoView + 'static,
+{
+    let key = el.id();
+    let old = PAGES.with(|p| p.borrow_mut().remove(&key));
+    drop(old);
+    el.set_inner_html("");
+    let handle = leptos::mount::mount_to(el, view);
+    PAGES.with(|p| p.borrow_mut().insert(key, Box::new(handle)));
 }
 
 fn drop_open() {

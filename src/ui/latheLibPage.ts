@@ -2,7 +2,9 @@
  * REITER „BIBLIOTHEK“ für die Drehbank: Drehmeißel, Stechstähle und Bohrer.
  * Aufbau wie die Plasma-Bibliothek: links die Liste, rechts der Editor mit Bild. Dieselben Werkzeuge wie im Dreh-Fenster.
  */
-import { t } from "../i18n/i18n";
+import { t, keysWithPrefix } from "../i18n/i18n";
+import { options } from "../editor/editorState";
+import { loadRustUi } from "../rustUi";
 import { latheSettings, latheTools, setLatheTools } from "../lathe/latheJob";
 import { LATHE_PRESETS, type LathePreset } from "../lathe/lathePresets";
 import { rpmFor, type LatheTool } from "../lathe/turn";
@@ -86,10 +88,56 @@ export function addLatheTool(tool: Omit<LatheTool, "id" | "num">): string {
   return id;
 }
 
+/** neues Werkzeug einer Art (Startwerte der ersten Vorlage) */
+function addNew(k: LatheTool["type"]) {
+  const base = LATHE_PRESETS.find(p => p.tool.type === k)!.tool;
+  sel = addLatheTool({ ...base, name: t("lathe.type." + k) });
+}
+/** Drehzahl und Vorschub zum Werkzeug (Zeile unter dem Bild) */
+function calcText(x: LatheTool): string {
+  const j = latheSettings.job, vc = j.vc * x.vcPct / 100, d = x.type === "drill" ? x.dia : j.stockD;
+  return t("latlib.calc", { d: f2(d), n: rpmFor(vc, d, j.maxRpm), f: Math.round(x.feed * rpmFor(vc, d, j.maxRpm)) });
+}
+const saveTool = (srcId: string, x: LatheTool) => { setLatheTools(latheTools.map(q => (q.id === srcId ? x : q))); renderLatheLibPage(); };
+const dupTool = (src: LatheTool) => { const { id: _i, num: _n, ...rest } = src; sel = addLatheTool(rest); renderLatheLibPage(); };
+const delTool = (src: LatheTool) => { if (!window.confirm(t("laser.confirmDelete", { name: src.name }))) return; setLatheTools(latheTools.filter(q => q.id !== src.id)); sel = null; renderLatheLibPage(); };
+
 export function renderLatheLibPage() {
   const page = document.getElementById("lathe-lib-page");
   if (!page) return;
   if (!sel || !latheTools.some(x => x.id === sel)) sel = latheTools[0]?.id ?? null;
+  if (options.rust2d) {
+    // Stand wie beim bisherigen Reiter jetzt festhalten (gezeichnet wird nach dem Laden)
+    const draw = rustPage(page);
+    void loadRustUi().then(ui => (ui?.mount_lathe_lib ? draw(ui) : renderTs(page)));
+    return;
+  }
+  renderTs(page);
+}
+
+/** Schalter „Rust“: gezeichnet wird in Rust (src-ui/lathelib.rs), Daten und Aktionen bleiben hier */
+function rustPage(page: HTMLElement) {
+  const texts = Object.fromEntries([...keysWithPrefix("latlib."), ...keysWithPrefix("lathe.type."), ...keysWithPrefix("lathe.hand"),
+    "lathe.toolName", "lathe.width", "lathe.stockD", "lathe.feedRev", "lathe.remove", "tool.save"].map(k => [k, t(k)]));
+  const src = latheTools.find(q => q.id === sel);
+  const data = JSON.stringify({
+    sel, canDel: latheTools.length > 1,
+    tools: latheTools.map(x => ({ id: x.id, num: x.num, label: x.name || t("lathe.type." + x.type), info: info(x) })),
+    edit: src ? { tool: src, vals: Object.fromEntries(Object.entries(src).map(([k, v]) => [k, String(v)])) } : null,
+  });
+  return (ui: any) => ui.mount_lathe_lib(page, JSON.stringify(texts), data, {
+    select: (id: string) => { sel = id; renderLatheLibPage(); },
+    add: (k: LatheTool["type"]) => { addNew(k); renderLatheLibPage(); },
+    presets: () => openPresets(),
+    svg: (json: string) => latheToolSvg(JSON.parse(json)),
+    calc: (json: string) => calcText(JSON.parse(json)),
+    save: (json: string) => { if (src) saveTool(src.id, JSON.parse(json)); },
+    dup: () => { if (src) dupTool(src); },
+    del: () => { if (src) delTool(src); },
+  });
+}
+
+function renderTs(page: HTMLElement) {
   page.innerHTML = `
     <div class="tlp" data-unit-scope="none">
       <div class="tlp-left">
@@ -104,11 +152,7 @@ export function renderLatheLibPage() {
     <div class="tlp-item${x.id === sel ? " sel" : ""}" data-id="${esc(x.id)}"><div class="tlp-ico"><b>T${x.num}</b></div>
       <div class="tlp-txt"><div class="tlp-name">${esc(x.name || t("lathe.type." + x.type))}</div><div class="tlp-info">${esc(info(x))}</div></div></div>`).join("");
   list.addEventListener("click", e => { const it = (e.target as HTMLElement).closest<HTMLElement>(".tlp-item[data-id]"); if (it) { sel = it.dataset.id!; renderLatheLibPage(); } });
-  page.querySelectorAll<HTMLButtonElement>("[data-new]").forEach(b => b.onclick = () => {
-    const k = b.dataset.new as LatheTool["type"], base = LATHE_PRESETS.find(p => p.tool.type === k)!.tool;
-    sel = addLatheTool({ ...base, name: t("lathe.type." + k) });
-    renderLatheLibPage();
-  });
+  page.querySelectorAll<HTMLButtonElement>("[data-new]").forEach(b => b.onclick = () => { addNew(b.dataset.new as LatheTool["type"]); renderLatheLibPage(); });
   page.querySelector<HTMLButtonElement>("#ltl-pre")!.onclick = () => openPresets();
   const x = latheTools.find(q => q.id === sel);
   if (x) edit(page.querySelector<HTMLElement>("#ltl-edit")!, x);
@@ -146,8 +190,7 @@ function edit(root: HTMLElement, src: LatheTool) {
     </div>`;
   const show = () => {
     root.querySelector("#ltl-svg")!.innerHTML = latheToolSvg(x);
-    const j = latheSettings.job, vc = j.vc * x.vcPct / 100, d = x.type === "drill" ? x.dia : j.stockD;
-    root.querySelector("#ltl-info")!.textContent = t("latlib.calc", { d: f2(d), n: rpmFor(vc, d, j.maxRpm), f: Math.round(x.feed * rpmFor(vc, d, j.maxRpm)) });
+    root.querySelector("#ltl-info")!.textContent = calcText(x);
   };
   root.querySelectorAll<HTMLInputElement>("input[data-k]").forEach(i => i.addEventListener("input", () => {
     const v = parseFloat(i.value), ok = Number.isFinite(v) && v >= +i.dataset.lo! && v <= +i.dataset.hi!;
@@ -159,17 +202,33 @@ function edit(root: HTMLElement, src: LatheTool) {
   root.querySelector<HTMLButtonElement>("#ltl-ok")!.onclick = () => {
     const badEl = root.querySelector<HTMLInputElement>(".dlg-invalid");
     if (badEl) { badEl.focus(); return; }
-    setLatheTools(latheTools.map(q => (q.id === src.id ? x : q)));
-    renderLatheLibPage();
+    saveTool(src.id, x);
   };
-  root.querySelector<HTMLButtonElement>("#ltl-dup")!.onclick = () => { const { id: _i, num: _n, ...rest } = src; sel = addLatheTool(rest); renderLatheLibPage(); };
+  root.querySelector<HTMLButtonElement>("#ltl-dup")!.onclick = () => dupTool(src);
   const del = root.querySelector<HTMLButtonElement>("#ltl-del");
-  if (del) del.onclick = () => { if (!window.confirm(t("laser.confirmDelete", { name: src.name }))) return; setLatheTools(latheTools.filter(q => q.id !== src.id)); sel = null; renderLatheLibPage(); };
+  if (del) del.onclick = () => delTool(src);
   show();
 }
 
 /** gängige Werkzeuge zum Übernehmen */
 function openPresets() {
+  const add = (i: number) => { const p: LathePreset = LATHE_PRESETS[i]; sel = addLatheTool({ ...p.tool, name: p.name }); };
+  if (options.rust2d) {
+    void loadRustUi().then(ui => {
+      if (!ui?.open_lathe_presets) { openPresetsTs(add); return; }
+      document.getElementById("lathe-pre")?.remove();
+      const texts = Object.fromEntries(["latlib.pre", "latlib.preHint", "dlg.close"].map(k => [k, t(k)]));
+      const groups = [...new Set(LATHE_PRESETS.map(p => p.group))].map(g => ({
+        label: t("latlib.g." + g), items: LATHE_PRESETS.flatMap((p, i) => (p.group === g ? [{ i, name: p.name }] : [])),
+      }));
+      ui.open_lathe_presets(JSON.stringify(texts), JSON.stringify(groups), { add, close: () => renderLatheLibPage() });
+    });
+    return;
+  }
+  openPresetsTs(add);
+}
+
+function openPresetsTs(add: (i: number) => void) {
   document.getElementById("lathe-pre")?.remove();
   const ov = document.createElement("div");
   ov.id = "lathe-pre"; ov.className = "dlg-overlay";
@@ -181,9 +240,8 @@ function openPresets() {
   document.body.appendChild(ov);
   const close = () => { ov.remove(); renderLatheLibPage(); };
   ov.querySelectorAll<HTMLButtonElement>("[data-i]").forEach(b => b.onclick = () => {
-    const p: LathePreset = LATHE_PRESETS[+b.dataset.i!];
-    sel = addLatheTool({ ...p.tool, name: p.name });
-    b.textContent = "✓ " + p.name; b.disabled = true;
+    add(+b.dataset.i!);
+    b.textContent = "✓ " + LATHE_PRESETS[+b.dataset.i!].name; b.disabled = true;
   });
   ov.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") close(); });
   ov.addEventListener("mousedown", e => { if (e.target === ov) close(); });

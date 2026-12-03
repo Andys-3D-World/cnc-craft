@@ -29,6 +29,7 @@ mod heal;
 mod hinge;
 mod joint;
 mod lt;
+mod lathelib;
 mod mandala;
 mod matdb;
 mod name;
