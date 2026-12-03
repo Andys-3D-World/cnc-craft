@@ -8,7 +8,9 @@
  *            Leistung, Geschwindigkeit, Durchgänge, Luft, Material + Dicke, Notiz
  * Die Daten liegen in laserLayers.ts – dieselben Ebenen wie rechts im CAM-Bereich.
  */
-import { t } from "../i18n/i18n";
+import { t, keysWithPrefix } from "../i18n/i18n";
+import { options } from "../editor/editorState";
+import { loadRustUi } from "../rustUi";
 import { formatScanText, parseScanText } from "../scanOffset";
 import {
   LaserLayer, LaserMode, LAYER_COLORS, LAYERS_CHANGED, getLayers, getLayer, addLayer, updateLayer, removeLayer,
@@ -76,6 +78,8 @@ function infoLine(l: LaserLayer): string {
 
 let sel: string | null = null;
 let isNew = false;
+/** wer das Gerüst gezeichnet hat (Schalter „Rust“ umgestellt → neu aufbauen) */
+let skel: "" | "ts" | "rust" = "";
 
 export function initLaserLibPage() {
   window.addEventListener(LAYERS_CHANGED, () => renderLaserLibPage(false));
@@ -86,6 +90,7 @@ export function initLaserLibPage() {
 export function rebuildLaserLibPage() {
   const page = document.getElementById("laser-lib-page");
   if (page) page.innerHTML = "";
+  skel = "";
   renderLaserLibPage();
 }
 
@@ -94,8 +99,128 @@ export function renderLaserLibPage(withEditor = true) {
   if (!page) return;
   const layers = getLayers();
   if (!isNew && (!sel || !getLayer(sel))) sel = activeLayer?.id || layers[0]?.id || null;
+  if (options.rust2d) {
+    // Stand jetzt festhalten wie beim bisherigen Reiter, gezeichnet wird nach dem Laden (src-ui/laserlib.rs)
+    const st = JSON.stringify(rustState()), ed = withEditor ? JSON.stringify(rustEditor()) : null;
+    void loadRustUi().then(ui => {
+      // Schalter inzwischen aus oder Rust fehlt: der bisherige Reiter zeichnet (mit dem Stand von jetzt)
+      if (!ui?.mount_laser_lib || !options.rust2d) { renderTs(page, withEditor); return; }
+      if (skel !== "rust" || !page.querySelector(".tlp")) { ui.mount_laser_lib(page, JSON.stringify(rustTexts()), rustHost()); skel = "rust"; }
+      ui.laser_lib_state(st);
+      if (ed) ui.laser_lib_editor(ed);
+    });
+    return;
+  }
+  renderTs(page, withEditor);
+}
 
+const rustTexts = () => Object.fromEntries([...keysWithPrefix("llib."), ...keysWithPrefix("laser."), "tl.notes", "dlg.cancel", "tool.save", "tool.create"].map(k => [k, t(k)]));
+const glyph = (l: LaserLayer) => (l.mode === "line" ? "" : l.mode === "fill" ? "▦" : "▣");
+function rustState() {
+  const layers = getLayers();
+  return {
+    items: layers.map((l, i) => ({ id: l.id, color: l.color, glyph: glyph(l), no: String(i + 1), name: l.name, info: infoLine(l), sel: !isNew && l.id === sel, def: activeLayer?.id === l.id })),
+    isNew, smax: String(laserSettings.sMax), dyn: laserSettings.dynamic, corner: laserSettings.cornerPower, cacc: String(laserSettings.cornerAccel),
+    cmin: String(laserSettings.cornerMin), kerf: String(laserSettings.kerf), scan: formatScanText(laserSettings.scanOffsets),
+    dupOff: isNew || !sel, upOff: isNew || layers[0]?.id === sel, downOff: isNew || layers[layers.length - 1]?.id === sel,
+  };
+}
+function rustEditor() {
+  const layer = isNew ? null : getLayer(sel), src = editorSrc(layer);
+  return {
+    id: layer ? layer.id : null, head: layer ? { color: layer.color, glyph: glyph(layer), name: layer.name } : null,
+    name: src.name, color: src.color, mode: src.mode, material: src.material, notes: src.notes || "", air: src.air, fillKind: src.fillKind,
+    vals: { power: String(src.power), speed: String(src.speed), passes: String(src.passes), leadin: String(src.leadIn), overcut: String(src.overcut),
+      zstep: String(src.zStep), "fill-power": String(src.fillPower), "fill-speed": String(src.fillSpeed), interval: String(src.interval),
+      angle: String(src.angle), thick: String(src.thickness) },
+    colors: LAYER_COLORS, modes: MODES.map(m => ({ m, html: modeButtonHtml(m), tip: t("llib.modeTip." + m) })),
+    kinds: FILL_KINDS.map(k => ({ k, label: t("laser.fillKind." + k) })),
+    mats: MAT_SUGGEST.map(m => t("llib.mat." + m)), canDel: !!layer && getLayers().length > 1,
+  };
+}
+function rustHost() {
+  const pf = (v: string) => parseFloat(v);
+  return {
+    select: (id: string) => { sel = id; isNew = false; renderLaserLibPage(); },
+    def: (id: string) => setActiveLayer(id),
+    add: () => { isNew = true; renderLaserLibPage(); },
+    presets: () => openLaserPresetDialog(id => { sel = id; isNew = false; renderLaserLibPage(); }),
+    dup: () => { if (!sel) return; const c = duplicateLayer(sel); if (c) { sel = c.id; renderLaserLibPage(); } },
+    up: () => { if (sel) moveLayer(sel, -1); },
+    down: () => { if (sel) moveLayer(sel, 1); },
+    dyn: (b: boolean) => setLaserSettings({ dynamic: b }),
+    corner: (b: boolean) => setLaserSettings({ cornerPower: b }),
+    /** Einstellung übernehmen; Rückgabe = Text fürs Feld (wie bisher nur bei S-Max, Spalt und Versatz) */
+    setting: (key: string, v: string) => {
+      if (key === "sMax") { setLaserSettings({ sMax: pf(v) }); return String(laserSettings.sMax); }
+      if (key === "kerf") { setLaserSettings({ kerf: pf(v) }); return String(laserSettings.kerf); }
+      if (key === "scan") { setLaserSettings({ scanOffsets: parseScanText(v) }); return formatScanText(laserSettings.scanOffsets); }
+      if (key === "cornerAccel") setLaserSettings({ cornerAccel: pf(v) });
+      if (key === "cornerMin") setLaserSettings({ cornerMin: pf(v) });
+      return undefined;
+    },
+    preview: (json: string) => {
+      const d = JSON.parse(json), p = previewOf(d.color, d.mode, d.air, d.fillKind, (k: string) => pf(d.vals[k]));
+      return JSON.stringify({ svg: laserPreviewSvg(p.prev, 210), label: p.label, dpi: p.dpi });
+    },
+    ok: (json: string) => {
+      const d = JSON.parse(json);
+      saveLayer(d.id, layerData(d.name, d.color, d.mode, d.air, d.fillKind, d.material, d.notes, (k: string) => pf(d.vals[k])));
+    },
+    cancel: () => { isNew = false; renderLaserLibPage(); },
+    del: (id: string) => { const l = getLayer(id); if (l) delLayer(l); },
+  };
+}
+
+/** Werte für den Editor: die Ebene, oder Startwerte für eine neue (Farbe: die erste noch freie) */
+function editorSrc(layer: LaserLayer | null): LaserLayer {
+  const used = new Set(getLayers().map(l => l.color));
+  return layer ? { ...layer } : {
+    id: "", name: "", color: LAYER_COLORS.find(c => !used.has(c)) || LAYER_COLORS[0], mode: "line",
+    power: 50, speed: 1000, fillPower: 50, fillSpeed: 1000, passes: 1, interval: 0.1, angle: 0, fillKind: "lines", air: false, leadIn: 0, overcut: 0, zStep: 0, material: "", thickness: 0, notes: ""
+  };
+}
+/** Knopf-Inhalt einer Art (kleines Bild + Name) */
+const modeButtonHtml = (m: LaserMode) => `
+      ${laserPreviewSvg({ color: "#c9c9d6", mode: m, interval: 0.22, angle: 45, power: 100, passes: 1, air: false }, 40)}<span>${esc(t("laser.mode." + m))}</span>`;
+/** Vorschau-Bild, Zeile darunter und dpi aus den Feldwerten */
+function previewOf(color: string, mode: LaserMode, air: boolean, fillKind: FillKind, val: (k: string) => number) {
+  const prev = { color, mode, interval: val("interval") || 0.1, angle: val("angle") || 0, power: val("power") || 0, passes: Math.max(1, Math.round(val("passes") || 1)), air, fillKind };
+  const label = t("laser.info", { mode: t("laser.mode." + mode), p: f2(prev.power), f: f2(val("speed") || 0) }) + (prev.passes > 1 ? ` · ${prev.passes}×` : "");
+  const iv = val("interval");
+  return { prev, label, dpi: iv > 0 ? t("llib.dpi", { dpi: Math.round(25.4 / iv) }) : "" };
+}
+/** Eingaben → Ebenen-Daten (Prüfung von Name und Geschwindigkeit macht der Editor vorher) */
+function layerData(name: string, color: string, mode: LaserMode, air: boolean, fillKind: FillKind, material: string, notes: string, val: (k: string) => number): Partial<LaserLayer> {
+  return {
+    name, color, mode,
+    power: val("power"), speed: val("speed"), passes: val("passes"),
+    interval: val("interval"), angle: val("angle"), air, leadIn: val("leadin") || 0,
+    overcut: val("overcut") || 0, zStep: val("zstep") || 0, fillKind,
+    fillPower: val("fill-power"), fillSpeed: val("fill-speed"),
+    material: material.trim(), thickness: val("thick") || 0,
+    notes
+  };
+}
+/** Speichern: bestehende Ebene ändern oder neue anlegen */
+function saveLayer(id: string | null, data: Partial<LaserLayer>) {
+  if (id) { updateLayer(id, data); sel = id; }
+  else { const n = addLayer(data); sel = n.id; isNew = false; }
+  renderLaserLibPage();
+}
+function delLayer(layer: LaserLayer) {
+  if (!window.confirm(t("laser.confirmDelete", { name: layer.name }))) return;
+  sel = null;
+  removeLayer(layer.id);
+  renderLaserLibPage();
+}
+
+function renderTs(page: HTMLElement, withEditor: boolean) {
+  const layers = getLayers();
+  // vorher hatte Rust das Gerüst gezeichnet: neu aufbauen
+  if (skel === "rust") { page.innerHTML = ""; skel = ""; }
   if (!page.querySelector(".tlp")) {
+    skel = "ts";
     page.innerHTML = `
       <div class="tlp">
         <div class="tlp-left">
@@ -205,17 +330,12 @@ function bindPage(page: HTMLElement) {
 // ---------------------------------------------------------------------
 
 function mountEditor(root: HTMLElement, layer: LaserLayer | null) {
-  const used = new Set(getLayers().map(l => l.color));
-  const src: LaserLayer = layer ? { ...layer } : {
-    id: "", name: "", color: LAYER_COLORS.find(c => !used.has(c)) || LAYER_COLORS[0], mode: "line",
-    power: 50, speed: 1000, fillPower: 50, fillSpeed: 1000, passes: 1, interval: 0.1, angle: 0, fillKind: "lines", air: false, leadIn: 0, overcut: 0, zStep: 0, material: "", thickness: 0, notes: ""
-  };
+  const src = editorSrc(layer);
   const num = (key: string, id: string, value: number, step: string, unit: string, cls = "", tipKey = "", min = "0") => `
     <label class="te-row ${cls}" ${tipKey ? `data-tip="${esc(t(tipKey))}"` : ""}><span>${esc(t(key))}</span>
       <span class="dlg-num"><input id="lp-${id}" type="number" value="${value}" min="${min}" step="${step}"><em>${unit}</em></span></label>`;
   const modeBtns = MODES.map(m => `
-    <button type="button" class="te-type llp-mode${m === src.mode ? " active" : ""}" data-mode="${m}" data-tip="${esc(t("llib.modeTip." + m))}">
-      ${laserPreviewSvg({ color: "#c9c9d6", mode: m, interval: 0.22, angle: 45, power: 100, passes: 1, air: false }, 40)}<span>${esc(t("laser.mode." + m))}</span></button>`).join("");
+    <button type="button" class="te-type llp-mode${m === src.mode ? " active" : ""}" data-mode="${m}" data-tip="${esc(t("llib.modeTip." + m))}">${modeButtonHtml(m)}</button>`).join("");
   root.innerHTML = `
     <div class="te">
       <label class="te-row te-name"><span>${esc(t("laser.name"))}</span>
@@ -280,12 +400,10 @@ function mountEditor(root: HTMLElement, layer: LaserLayer | null) {
     root.querySelectorAll<HTMLElement>(".llp-line").forEach(e => { e.style.display = mode !== "fill" ? "" : "none"; });
     root.querySelectorAll<HTMLElement>(".llp-both").forEach(e => { e.style.display = mode === "fill+line" ? "" : "none"; });
     root.querySelectorAll<HTMLElement>(".llp-mode").forEach(b => b.classList.toggle("active", b.dataset.mode === mode));
-    const prev = { color, mode, interval: val("interval") || 0.1, angle: val("angle") || 0, power: val("power") || 0, passes: Math.max(1, Math.round(val("passes") || 1)), air: q("air").checked, fillKind: q<HTMLSelectElement>("fillkind").value as FillKind };
-    q<HTMLElement>("preview").innerHTML = laserPreviewSvg(prev, 210);
-    q<HTMLElement>("prevlabel").textContent = t("laser.info", { mode: t("laser.mode." + mode), p: f2(prev.power), f: f2(val("speed") || 0) })
-      + (prev.passes > 1 ? ` · ${prev.passes}×` : "");
-    const iv = val("interval");
-    q<HTMLElement>("dpi").textContent = iv > 0 ? t("llib.dpi", { dpi: Math.round(25.4 / iv) }) : "";
+    const p = previewOf(color, mode, q("air").checked, q<HTMLSelectElement>("fillkind").value as FillKind, val);
+    q<HTMLElement>("preview").innerHTML = laserPreviewSvg(p.prev, 210);
+    q<HTMLElement>("prevlabel").textContent = p.label;
+    q<HTMLElement>("dpi").textContent = p.dpi;
   };
 
   root.querySelectorAll<HTMLButtonElement>(".ll-color").forEach(b => b.addEventListener("click", () => {
@@ -303,29 +421,14 @@ function mountEditor(root: HTMLElement, layer: LaserLayer | null) {
     const name = q("name").value.trim();
     if (!name) { q("name").focus(); q("name").classList.add("dlg-invalid"); return; }
     if (!(val("speed") > 0)) { q("speed").focus(); q("speed").classList.add("dlg-invalid"); return; }
-    const data: Partial<LaserLayer> = {
-      name, color, mode,
-      power: val("power"), speed: val("speed"), passes: val("passes"),
-      interval: val("interval"), angle: val("angle"), air: q("air").checked, leadIn: val("leadin") || 0,
-      overcut: val("overcut") || 0, zStep: val("zstep") || 0, fillKind: q<HTMLSelectElement>("fillkind").value as FillKind,
-      fillPower: val("fill-power"), fillSpeed: val("fill-speed"),
-      material: q("material").value.trim(), thickness: val("thick") || 0,
-      notes: q<HTMLTextAreaElement>("notes").value
-    };
-    if (layer) { updateLayer(layer.id, data); sel = layer.id; }
-    else { const n = addLayer(data); sel = n.id; isNew = false; }
-    renderLaserLibPage();
+    saveLayer(layer ? layer.id : null, layerData(name, color, mode, q("air").checked, q<HTMLSelectElement>("fillkind").value as FillKind,
+      q("material").value, q<HTMLTextAreaElement>("notes").value, val));
   };
   q<HTMLButtonElement>("ok").onclick = ok;
   const cancel = root.querySelector("#lp-cancel") as HTMLButtonElement | null;
   if (cancel) cancel.onclick = () => { isNew = false; renderLaserLibPage(); };
   const del = root.querySelector("#lp-del") as HTMLButtonElement | null;
-  if (del && layer) del.onclick = () => {
-    if (!window.confirm(t("laser.confirmDelete", { name: layer.name }))) return;
-    sel = null;
-    removeLayer(layer.id);
-    renderLaserLibPage();
-  };
+  if (del && layer) del.onclick = () => delLayer(layer);
   // Enter speichert – am Editor selbst, nicht am bleibenden Behälter: dort sammelten sich die Horcher früherer Auswahlen,
   // und Enter schrieb die Feldwerte auch in die vorher gewählten Einträge
   (root.firstElementChild as HTMLElement).addEventListener("keydown", (e) => {
