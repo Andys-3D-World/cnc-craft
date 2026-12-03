@@ -26,6 +26,7 @@ mod hinge;
 mod joint;
 mod lt;
 mod mandala;
+mod name;
 mod orn;
 mod pz;
 mod sb;

@@ -15,9 +15,9 @@
  * „Aufs Bett“ legt das Ergebnis als Gruppe in die Bettmitte.
  */
 import { icon } from "../ui/icons";
-import { loadSettings, matchDefaults, saveSettings } from "./genRun";
+import { loadSettings, matchDefaults, saveSettings, editContext } from "./genRun";
 import polygonClipping, { MultiPolygon, Polygon, Ring } from "polygon-clipping";
-import { app, bedSizeMm } from "./editorState";
+import { app, bedSizeMm, options } from "./editorState";
 import { MM_TO_PIXEL, Pt, newId, makeRectPoints, makeEllipsePoints, createPolyline } from "../shapeTransform";
 import { toShapes } from "./shapeOps";
 import { traceTextWithFont, traceGlyphsWithFont, TracedText, TextParams } from "./textTool";
@@ -27,7 +27,8 @@ import { grow, union, bounds, overlapScores, clipLines, outlineLines, scaleArea,
 import { createFontPicker } from "./fontPicker";
 import { SHAPES } from "./shapeLibrary";
 import { getLayers } from "../laserLayers";
-import { t } from "../i18n/i18n";
+import { t, keysWithPrefix } from "../i18n/i18n";
+import { loadRustUi } from "../rustUi";
 
 export type Connect = "none" | "baseline" | "outline";
 export type Hanger = "none" | "ringLeft" | "ringTop" | "hole";
@@ -118,6 +119,12 @@ const xorAll = (rings: Polygon[]): MultiPolygon => rings.length === 1 ? [rings[0
  */
 function libShape(id: string, x: number, y: number, h: number, own: XY[][] = []): MultiPolygon {
   if (id === "own") return own.length ? fit(xorAll(own.map(r => [r])), x, y, h) : [];
+  const raw = symbolArea(id);
+  return raw.length ? fit(raw, x, y, h) : [];
+}
+
+/** Symbol aus der Bibliothek als Fläche im 100er-Feld (y nach oben), abgetastet über den SVG-Pfad – braucht den Browser */
+function symbolArea(id: string): MultiPolygon {
   const s = SHAPES.find(q => q.id === id) || NAME_ICONS.find(q => q.id === id);
   if (!s) return [];
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -136,7 +143,7 @@ function libShape(id: string, x: number, y: number, h: number, own: XY[][] = [])
       if (pts.length >= 3) rings.push([pts]);
     }
   } finally { svg.remove(); }
-  return rings.length ? fit(xorAll(rings), x, y, h) : [];
+  return rings.length ? xorAll(rings) : [];
 }
 
 /** Umriss eines Symbols im 100er-Feld (für die Bilder im Raster) */
@@ -294,7 +301,67 @@ function previewSvg(r: NameResult, sel: number): string {
       stroke="${i === sel ? "#4ea8ff" : "none"}" stroke-width="${(sw * 2).toFixed(2)}" stroke-dasharray="${(sw * 6).toFixed(2)}"/>`).join("")}</svg>`;
 }
 
+/** Texte für das Rust-Fenster */
+function rustTexts(): Record<string, string> {
+  const out: Record<string, string> = Object.fromEntries([...keysWithPrefix("ng."), "ngen.title", "text.font", "text.bold", "dlg.cancel"].map(k => [k, t(k)]));
+  out._icon = icon("nameGen", 20);
+  return out;
+}
+
+/** Werte merken, Schriftzug aufs Bett, melden – für beide Fenster */
+function insertName(o: NameOptions, r: Pick<NameResult, "cut" | "engrave" | "top" | "lines" | "linesTop" | "w" | "h">, log: (s: string) => void, done: () => void) {
+  saveSettings(KEY, o);
+  placeName(r, o);
+  log(t(r.top.length ? "ng.doneLayer" : "ng.done", { w: r.w.toFixed(1), h: r.h.toFixed(1) }));
+  done();
+}
+
 export function openNameGenerator(log: (s: string) => void, done: () => void) {
+  if (options.rust2d) {
+    const inEdit = editContext(); // beim Bearbeiten: Werte des alten Laufs (das Fenster öffnet erst gleich)
+    void loadRustUi().then(ui => inEdit(() => {
+      if (!ui?.open_name_dialog) { openNameGeneratorTs(log, done); return; }
+      // Schrift, Symbol-Pfade, eigenes SVG und die Mausposition bleiben beim Fenster
+      const host = {
+        traceGlyphs: (tp: string, cb: (json: string) => void) => {
+          void traceGlyphsWithFont(JSON.parse(tp)).then(g => cb(JSON.stringify(g ? g.map(textRegion) : null)), () => cb("null"));
+        },
+        traceText: (tp: string, cb: (json: string) => void) => {
+          void traceTextWithFont(JSON.parse(tp)).then(r => cb(JSON.stringify({ area: textRegion(r.traced), openFont: !!r.traced.closed?.some(c => !c) })), () => cb("{}"));
+        },
+        symbolArea: (id: string) => JSON.stringify(symbolArea(id)),
+        pickOwn: (cb: (json: string) => void) => {
+          const inp = document.createElement("input");
+          inp.type = "file";
+          inp.accept = ".svg,image/svg+xml";
+          inp.onchange = async () => {
+            const f = inp.files?.[0];
+            if (!f) return;
+            let own: XY[][] = [];
+            try { own = svgRings(await f.text()); } catch { own = []; }
+            if (!own.length) log(t("ng.ownNone"));
+            cb(JSON.stringify(own));
+          };
+          inp.click();
+        },
+        svgPoint: (svg: SVGSVGElement, x: number, y: number) => { const p = new DOMPoint(x, y).matrixTransform(svg.getScreenCTM()?.inverse()); return [p.x, p.y]; },
+        fontPicker: (el: HTMLElement, font: string, cb: (f: string) => void) => { createFontPicker(el, font, cb); },
+      };
+      const tiles = [...NAME_ICONS.map(s => ({ id: s.id, label: t("ng.ic." + s.id) })), ...NAME_SYMBOLS.map(s => ({ id: s, label: t("sl." + s) }))]
+        .map(q => ({ ...q, d: symbolPath(q.id) }));
+      try {
+        ui.open_name_dialog(JSON.stringify(rustTexts()), JSON.stringify(load()), JSON.stringify({ tiles, ownLabel: t("ng.ownSym") }), host, (json: string) => {
+          const { o, r } = JSON.parse(json) as { o: NameOptions; r: Pick<NameResult, "cut" | "engrave" | "top" | "lines" | "linesTop" | "w" | "h"> };
+          insertName(o, r, log, done);
+        });
+      } catch (e) { console.warn("name window in Rust failed:", e); openNameGeneratorTs(log, done); }
+    }));
+    return;
+  }
+  openNameGeneratorTs(log, done);
+}
+
+function openNameGeneratorTs(log: (s: string) => void, done: () => void) {
   const init = load();
   document.getElementById("name-dialog-overlay")?.remove();
   const ov = document.createElement("div");
@@ -477,11 +544,8 @@ export function openNameGenerator(log: (s: string) => void, done: () => void) {
     const r = last;
     if (!r || !r.cut.length) return;
     const o = read();
-    saveSettings(KEY, o);
     close();
-    placeName(r, o);
-    log(t(r.top.length ? "ng.doneLayer" : "ng.done", { w: r.w.toFixed(1), h: r.h.toFixed(1) }));
-    done();
+    insertName(o, r, log, done);
   };
   setTimeout(() => { const i = $("ng-text"); i.focus(); i.select(); }, 0);
 }
@@ -491,7 +555,7 @@ export function openNameGenerator(log: (s: string) => void, done: () => void) {
  * „Eigenes Teil“: Rückplatte und Schriftzug als zwei Gruppen, der Schriftzug 8 mm über der Rückplatte
  * (meist aus anderem Material – dann einfach aufs zweite Bett schieben).
  */
-function placeName(r: NameResult, o: NameOptions) {
+function placeName(r: Pick<NameResult, "cut" | "engrave" | "top" | "lines" | "linesTop">, o: NameOptions) {
   const st = app();
   const bed = bedSizeMm();
   const b = bounds(union([r.cut, r.engrave, r.top]));
