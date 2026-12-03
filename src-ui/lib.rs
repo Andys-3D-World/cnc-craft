@@ -58,6 +58,7 @@ mod shelf;
 mod slot;
 mod stl;
 mod sync;
+mod settingsw;
 mod sp;
 mod tc;
 mod themes;

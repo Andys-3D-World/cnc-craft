@@ -16,6 +16,9 @@ import { t, T, tip } from "../i18n/i18n";
 import { machine, MACHINE_EVENT, sendAndWait, send, errorText, canCommand, fmtBuildDate, activeMachineId } from "../machine";
 import { hal, resetHal, flushHal, swapHal, startHalRecord, takeHalRecord, HalSetting } from "../grblhalInfo";
 import { halInfoNow } from "../halinfoRust";
+import { keysWithPrefix } from "../i18n/i18n";
+import { options } from "../editor/editorState";
+import { loadRustUi } from "../rustUi";
 
 type Kind = "int" | "float" | "bool" | "mask" | "enum" | "text" | "bits" | "radio" | "password";
 interface Def { n: number; kind: Kind; unit?: string; group: string; opts?: number[] }
@@ -188,6 +191,11 @@ function inputFor(key: string, kind: Kind, def?: Def, labels: string[] = []): st
 function render() {
   const root = document.getElementById("settings-page");
   if (!root) return;
+  if (options.rust2d) { renderRust(root); return; }
+  renderTs(root);
+}
+
+function renderTs(root: HTMLElement) {
   if (machine.protocol === "k40" && machine.connected) {
     root.innerHTML = `
       <section class="sp-card sp-ruida">
@@ -221,15 +229,7 @@ function render() {
   }
   const connected = machine.connected;
   const haveData = machine.settings.size > 0;
-  // grblHAL ohne Beschreibungen (z. B. nach dem Umschalten von einer anderen Maschine): einmal selbst nachladen
-  if (isHal() && connected && haveData && !hal.loaded && !busy && !machine.job.active && !halTried.has(activeMachineId())) {
-    halTried.add(activeMachineId());
-    setTimeout(async () => {
-      if (busy || !machine.connected) return;
-      busy = true; render();
-      try { await loadHalDetails(); } finally { busy = false; render(); }
-    }, 50);
-  }
+  autoLoadHal();
   const fluid = machine.firmware === "FluidNC";
   const axes = axisCount();
 
@@ -306,6 +306,18 @@ function render() {
     ${GROUPS.map(groupHtml).join("")}
     ${otherHtml}`}`;
   bind();
+}
+
+/** grblHAL ohne Beschreibungen (z. B. nach dem Umschalten von einer anderen Maschine): einmal selbst nachladen */
+function autoLoadHal() {
+  if (isHal() && machine.connected && machine.settings.size > 0 && !hal.loaded && !busy && !machine.job.active && !halTried.has(activeMachineId())) {
+    halTried.add(activeMachineId());
+    setTimeout(async () => {
+      if (busy || !machine.connected) return;
+      busy = true; render();
+      try { await loadHalDetails(); } finally { busy = false; render(); }
+    }, 50);
+  }
 }
 
 /**
@@ -393,6 +405,141 @@ function boardInfoHtml(): string {
 }
 
 // ---------------------------------------------------------------------
+// Schalter „Rust“: gezeichnet wird in Rust (src-ui/settingsw.rs). Lesen, Schreiben, Sichern, Rechner-Fahrt und
+// Werkseinstellung bleiben hier – Rust bekommt den Stand als Daten und meldet Felder und Klicks zurück.
+// Texte vom Board (Namen, Beschreibungen, Werte) kommen nur als Text in die Oberfläche.
+// ---------------------------------------------------------------------
+
+/** Eingabefeld als Daten (gleiche Fälle wie inputFor) */
+function fieldModel(key: string, kind: Kind, def?: Def, labels: string[] = []) {
+  const v = cur(key);
+  const changed = edits.has(key);
+  if (!machine.settings.has(key) && !edits.has(key)) return { t: "na" };
+  if (kind === "bits") {
+    const m = parseInt(v, 10) || 0;
+    const names = labels.length ? labels : ["0", "1", "2", "3", "4", "5", "6", "7"];
+    return { t: "bits", key, v, changed, boxes: names.map((l, i) => ({ i, label: l, on: !!(m & (1 << i)) })).filter(b => b.label !== "N/A") };
+  }
+  if (kind === "radio") {
+    const n = parseInt(v, 10);
+    const names = labels.length ? labels : [v];
+    return { t: "select", key, changed, opts: names.map((l, i) => ({ v: String(i), label: `${i} – ${l}`, sel: i === n })).filter((_, i) => names[i] !== "N/A"),
+      extra: n >= 0 && n < names.length ? null : v };
+  }
+  if (kind === "password") return { t: "text", key, v, changed, secret: true };
+  if (kind === "bool") return { t: "bool", key, changed, on: v.trim() === "1", label: t(v.trim() === "1" ? "set.on" : "set.off") };
+  if (kind === "mask") {
+    const m = parseInt(v, 10) || 0;
+    return { t: "mask", key, v, changed, boxes: AXES.slice(0, Math.max(3, axisCount())).map((a, i) => ({ i, label: a, on: !!(m & (1 << i)) })) };
+  }
+  if (kind === "enum" && def?.opts) {
+    const n = parseInt(v, 10);
+    return { t: "select", key, changed, opts: def.opts.map(o => ({ v: String(o), label: `${o} – ${t(`set.${def.n}.o${o}`)}`, sel: o === n })),
+      extra: def.opts.includes(n) ? null : v };
+  }
+  if (kind === "text") return { t: "text", key, v, changed, secret: isSecret(key) };
+  return { t: "num", key, v, changed, kind };
+}
+
+/** Der ganze Reiter als Daten (wie renderTs ihn zeichnet) */
+function rustModel() {
+  const connected = machine.connected;
+  if (connected && machine.protocol === "k40") return { mode: "k40", text: t("sp.k40.text", { board: esc(machine.version || "M2") }) };
+  if (connected && machine.protocol === "marlin") return { mode: "marlin", text: t("sp.marlin.text", { v: esc(machine.version || "?") }) };
+  if (connected && machine.protocol === "ruida") return { mode: "ruida", text: t("sp.ruida.text", { card: esc(machine.version || "?") }) };
+  const haveData = machine.settings.size > 0;
+  const axes = axisCount();
+  const bi = machine.info;
+  const board = !connected || (!bi.version && !bi.name && !bi.raw.length) ? null : {
+    rows: [
+      [t("sp.board.name"), bi.name], [t("sp.board.version"), bi.version], [t("sp.board.date"), bi.date ? fmtBuildDate(bi.date) : ""],
+      [t("sp.board.firmware"), `${machine.firmware} ${machine.version}`.trim()], [t("sp.board.buffer"), bi.rx ? `${bi.rx} ${t("sp.board.chars")}` : ""],
+      [t("sp.board.esp"), bi.fw],
+    ].filter(([, v]) => v).map(([label, value]) => ({ label, value })),
+    opts: [...(bi.options || "")].filter(c => OPT_KEYS.includes(c)).map(c => {
+      const k = `sp.opt.${c === "$" ? "dollar" : c === "#" ? "hash" : c === "*" ? "star" : c === "+" ? "plus" : c}`;
+      return t(k) === k ? c : t(k);
+    }).join(" · ") || null,
+    raw: bi.raw,
+  };
+  const row = (key: string, name: string, desc: string | null, en: string | null, f: object, unit: string | null, range: string | null = null, reboot: string | null = null) =>
+    ({ key, changed: edits.has(key), name, desc, en, range, reboot, f, unit });
+  const sections: object[] = [];
+  if (haveData) {
+    for (const g of GROUPS) {
+      if (g === "mks" && (isHal() || !DEFS.some(d => d.group === "mks" && machine.settings.has("$" + d.n)))) continue;
+      sections.push({ titleKey: "sp.group." + g, title: null, count: null, rows: DEFS.filter(d => d.group === g).map(d => {
+        const key = "$" + d.n;
+        return row(key, t(`set.${d.n}.n`), t(`set.${d.n}.d`), null, fieldModel(key, kindFor(d.n, d.kind), d, hal.settings.get(d.n)?.labels), d.unit ?? null);
+      }), other: null });
+    }
+    const others = [...machine.settings.keys()].filter(k => !isKnown(k)).sort((a, b) => parseInt(a.slice(1), 10) - parseInt(b.slice(1), 10));
+    if (isHal() && hal.loaded) {
+      const byGroup = new Map<number, string[]>();
+      for (const k of others) {
+        const g = hal.settings.get(parseInt(k.slice(1), 10))?.group ?? -1;
+        if (!byGroup.has(g)) byGroup.set(g, []);
+        byGroup.get(g)!.push(k);
+      }
+      for (const g of [...byGroup.keys()].sort((a, b) => a - b)) {
+        const own_ = g >= 0 && hal.groups.get(g);
+        sections.push({ titleKey: own_ ? null : "sp.group.other", title: own_ || null, count: byGroup.get(g)!.length, other: null, rows: byGroup.get(g)!.map(key => {
+          const n = parseInt(key.slice(1), 10);
+          const s = hal.settings.get(n);
+          // gleiche Texte wie halSectionsHtml
+          const cycle = n >= 44 && n <= 49 ? { n: n - 43 } : undefined;
+          const tn = n === 310 || n === 320 ? 300 : n;
+          const name = own(cycle ? "hal.homeCycle.n" : `hal.${tn}.n`, cycle) ?? esc(s?.name || key);
+          const ownDesc = own(cycle ? "hal.homeCycle.d" : `hal.${tn}.d`);
+          const kind: Kind = s ? halKind(s) : (Number.isFinite(parseFloat(machine.settings.get(key) || "")) ? "float" : "text");
+          return row(key, name, ownDesc || null, ownDesc == null && s?.desc ? s.desc : null, fieldModel(key, kind, undefined, s?.labels), s?.unit || null,
+            s && (s.min || s.max) ? t("sp.hal.range", { min: s.min || "–", max: s.max || "–" }) : null, s?.reboot ? `↻ ${t("sp.hal.reboot")}` : null);
+        }) });
+      }
+    } else if (others.length) {
+      sections.push({ titleKey: "sp.group.other", title: null, count: others.length, rows: [], other: {
+        desc: t("sp.otherDesc", { fw: esc(machine.firmware || "?") }),
+        items: others.map(k => ({ key: k, changed: edits.has(k),
+          f: fieldModel(k, isSecret(k) ? "password" : Number.isFinite(parseFloat(machine.settings.get(k) || "")) ? "float" : "text") })),
+      } });
+    }
+  }
+  return {
+    mode: "grbl", connected, busy, haveData, edits: edits.size,
+    write: t("sp.write", { n: edits.size }),
+    status: connected
+      ? (haveData ? t("sp.statusData", { fw: esc(`${machine.firmware} ${machine.version}`.trim() || "GRBL"), n: machine.settings.size }) : t("sp.statusNoData"))
+      : t("sp.statusOffline"),
+    board, fluid: machine.firmware === "FluidNC",
+    halNote: isHal() && haveData ? t(hal.loaded ? "sp.hal.note" : "sp.hal.notLoaded") : null,
+    empty: haveData ? null : t(connected ? "sp.emptyConnected" : "sp.emptyOffline"),
+    axes: haveData ? AXES.slice(0, axes).map((a, ai) => ({ a, cells: AXIS_BASE.map(b => ({ key: "$" + (b + ai), f: fieldModel("$" + (b + ai), "float") })) })) : [],
+    calcAxes: ["X", "Y", "Z"].slice(0, Math.max(3, axes)),
+    steps: Object.fromEntries(AXES.map((a, i) => [a, cur("$" + (100 + i))])),
+    sections,
+  };
+}
+
+function renderRust(root: HTMLElement) {
+  // wie im bisherigen Reiter: grblHAL-Beschreibungen einmal nachladen (nicht bei K40/Marlin/Ruida)
+  if (!(machine.connected && ["k40", "marlin", "ruida"].includes(machine.protocol))) autoLoadHal();
+  const data = JSON.stringify(rustModel());
+  void loadRustUi().then(ui => {
+    // Schalter inzwischen aus oder Rust fehlt: der bisherige Reiter zeichnet
+    if (!ui?.mount_settings_page || !options.rust2d) { renderTs(root); return; }
+    const texts = JSON.stringify(Object.fromEntries(["sp.", "set.on", "set.off"].flatMap(p => keysWithPrefix(p)).map(k => [k, t(k)])));
+    ui.mount_settings_page(root, texts, data, {
+      change: (el: HTMLInputElement | HTMLSelectElement) => fieldChange(el),
+      read: () => readAll(), write: () => writeAll(), discard: () => { edits.clear(); render(); },
+      backup: () => backup(), restore: () => restore(), factory: () => openFactoryReset(),
+      m503: () => { send("M503").catch(e => log(`${t("log.error")} ${e}`)); },
+      calcApply: (key: string, v: number) => calcApply(key, v),
+      calcMove: (axis: string, target: string) => calcMove(axis, target),
+    });
+  });
+}
+
+// ---------------------------------------------------------------------
 // Bedienung
 // ---------------------------------------------------------------------
 
@@ -410,28 +557,7 @@ function bind() {
   const root = document.getElementById("settings-page");
   if (!root) return;
   root.querySelectorAll<HTMLInputElement>("input[data-key], select[data-key]").forEach(inp => {
-    inp.addEventListener("change", () => {
-      const key = inp.dataset.key!;
-      const kind = inp.dataset.kind as Kind;
-      if (kind === "bool") setEdit(key, inp.checked ? "1" : "0");
-      else if (kind === "enum") setEdit(key, inp.value);
-      else if (kind === "text") {
-        const v = inp.value.trim();
-        if (!v) { inp.value = cur(key); return; }
-        setEdit(key, v);
-      }
-      else if (kind === "mask") {
-        let m = parseInt(cur(key), 10) || 0;
-        const bit = 1 << parseInt(inp.dataset.bit!, 10);
-        m = inp.checked ? (m | bit) : (m & ~bit);
-        setEdit(key, String(m));
-      } else {
-        const v = inp.value.trim().replace(",", ".");
-        if (v === "" || !Number.isFinite(parseFloat(v))) { inp.value = cur(key); return; }
-        setEdit(key, v);
-      }
-      render();
-    });
+    inp.addEventListener("change", () => fieldChange(inp));
   });
 
   document.getElementById("sp-read")?.addEventListener("click", readAll);
@@ -465,19 +591,53 @@ function bind() {
   [axisSel, target, measured].forEach(el => el?.addEventListener("input", calc));
   apply?.addEventListener("click", () => {
     if (!axisSel || !(newVal > 0)) return;
-    const key = "$" + (100 + ["X", "Y", "Z", "A", "B", "C"].indexOf(axisSel.value));
-    setEdit(key, String(newVal));
-    render();
-    log(t("sp.calc.applied", { key, v: newVal }));
+    calcApply("$" + (100 + ["X", "Y", "Z", "A", "B", "C"].indexOf(axisSel.value)), newVal);
   });
-  document.getElementById("sp-calc-move")?.addEventListener("click", async () => {
+  document.getElementById("sp-calc-move")?.addEventListener("click", () => {
     if (!axisSel || !target) return;
-    if (!canCommand()) { log(t("conn.connectFirst")); return; }
-    const d = parseFloat(target.value);
-    if (!(d > 0)) return;
-    if (!window.confirm(t("sp.calc.confirmMove", { a: axisSel.value, d }))) return;
-    try { await send(`$J=G21 G91 ${axisSel.value}${d} F500`); } catch (e) { log(`${t("log.error")} ${e}`); }
+    void calcMove(axisSel.value, target.value);
   });
+}
+
+/** Feld geändert (bisheriger und Rust-Reiter: gleiche data-key/-kind/-bit am Feld) */
+function fieldChange(inp: HTMLInputElement | HTMLSelectElement) {
+  const key = inp.dataset.key!;
+  const kind = inp.dataset.kind as Kind;
+  const checked = (inp as HTMLInputElement).checked;
+  if (kind === "bool") setEdit(key, checked ? "1" : "0");
+  else if (kind === "enum") setEdit(key, inp.value);
+  else if (kind === "text") {
+    const v = inp.value.trim();
+    if (!v) { inp.value = cur(key); return; }
+    setEdit(key, v);
+  }
+  else if (kind === "mask") {
+    let m = parseInt(cur(key), 10) || 0;
+    const bit = 1 << parseInt(inp.dataset.bit!, 10);
+    m = checked ? (m | bit) : (m & ~bit);
+    setEdit(key, String(m));
+  } else {
+    const v = inp.value.trim().replace(",", ".");
+    if (v === "" || !Number.isFinite(parseFloat(v))) { inp.value = cur(key); return; }
+    setEdit(key, v);
+  }
+  render();
+}
+
+/** Rechner: neuen Schritte/mm-Wert als Änderung übernehmen */
+function calcApply(key: string, newVal: number) {
+  setEdit(key, String(newVal));
+  render();
+  log(t("sp.calc.applied", { key, v: newVal }));
+}
+
+/** Rechner: Soll-Strecke fahren (nach Rückfrage, nur wenn die Maschine Befehle annimmt) */
+async function calcMove(axis: string, target: string) {
+  if (!canCommand()) { log(t("conn.connectFirst")); return; }
+  const d = parseFloat(target);
+  if (!(d > 0)) return;
+  if (!window.confirm(t("sp.calc.confirmMove", { a: axis, d }))) return;
+  try { await send(`$J=G21 G91 ${axis}${d} F500`); } catch (e) { log(`${t("log.error")} ${e}`); }
 }
 
 async function readAll() {
@@ -548,11 +708,36 @@ function isEsp32Board(): boolean {
 function openFactoryReset() {
   if (!machine.connected) return;
   if (!canCommand() || machine.job.active) { log(t("m.why.job running")); return; }
-  document.getElementById("sp-rst-overlay")?.remove();
   const esp = isEsp32Board();
   const viaWifi = machine.port.startsWith("tcp://");
   const haveData = machine.settings.size > 0;
   const fluid = machine.firmware === "FluidNC";
+  if (options.rust2d) {
+    // Schalter „Rust“: Fenster aus src-ui/settingsw.rs, Sichern und Zurücksetzen bleiben hier
+    const texts = JSON.stringify(Object.fromEntries(keysWithPrefix("sp.rst.").map(k => [k, t(k)])));
+    const data = JSON.stringify({ esp, viaWifi, haveData, fluid });
+    void loadRustUi().then(ui => {
+      if (!ui?.open_sp_reset || !options.rust2d) { openFactoryTs(esp, viaWifi, haveData, fluid); return; }
+      ui.open_sp_reset(texts, data, { go: (k: RstKind, wantBackup: boolean) => factoryGo(k, wantBackup, () => ui.close_sp_reset()) });
+    });
+    return;
+  }
+  openFactoryTs(esp, viaWifi, haveData, fluid);
+}
+
+/** Werkseinstellung: nachfragen, sichern (wenn gewünscht), Fenster schließen, zurücksetzen */
+async function factoryGo(k: RstKind, wantBackup: boolean, close: () => void) {
+  if (!window.confirm(t("sp.rst.confirm", { what: t("sp.rst.o" + (k === "$" ? "1" : k === "#" ? "2" : "3")) }))) return;
+  if (wantBackup && k !== "#") {
+    // ohne gespeicherte Sicherung kein Zurücksetzen (Abbrechen im Speichern-Dialog = abbrechen)
+    if (!(await backup())) { log(t("sp.rst.noBackup")); return; }
+  }
+  close();
+  await factoryReset(k);
+}
+
+function openFactoryTs(esp: boolean, viaWifi: boolean, haveData: boolean, fluid: boolean) {
+  document.getElementById("sp-rst-overlay")?.remove();
   const ov = document.createElement("div");
   ov.id = "sp-rst-overlay";
   ov.className = "dlg-overlay";
@@ -585,17 +770,8 @@ function openFactoryReset() {
   const kind = () => ((ov.querySelector('input[name="sp-rst"]:checked') as HTMLInputElement)?.value || "$") as RstKind;
   const upd = () => { (ov.querySelector("#sp-rst-wifiwarn") as HTMLElement).style.display = kind() === "*" && esp && viaWifi ? "" : "none"; };
   ov.querySelectorAll('input[name="sp-rst"]').forEach(r => r.addEventListener("change", upd));
-  (ov.querySelector("#sp-rst-go") as HTMLButtonElement).onclick = async () => {
-    const k = kind();
-    if (!window.confirm(t("sp.rst.confirm", { what: t("sp.rst.o" + (k === "$" ? "1" : k === "#" ? "2" : "3")) }))) return;
-    const wantBackup = (ov.querySelector("#sp-rst-backup") as HTMLInputElement).checked;
-    if (wantBackup && k !== "#") {
-      // ohne gespeicherte Sicherung kein Zurücksetzen (Abbrechen im Speichern-Dialog = abbrechen)
-      if (!(await backup())) { log(t("sp.rst.noBackup")); return; }
-    }
-    close();
-    await factoryReset(k);
-  };
+  (ov.querySelector("#sp-rst-go") as HTMLButtonElement).onclick = () =>
+    factoryGo(kind(), (ov.querySelector("#sp-rst-backup") as HTMLInputElement).checked, close);
 }
 
 async function factoryReset(k: RstKind) {
