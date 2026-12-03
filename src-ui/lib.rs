@@ -25,6 +25,7 @@ mod pz;
 mod scale;
 mod shelf;
 mod slot;
+mod sp;
 mod tc;
 mod themes;
 mod vent;
@@ -94,6 +95,9 @@ mod importsvg;
 #[path = "../src-tauri/src/importplt.rs"]
 #[allow(dead_code, unused_imports)]
 mod importplt;
+#[path = "../src-tauri/src/smallparts.rs"]
+#[allow(dead_code, unused_imports)]
+mod smallparts;
 #[path = "../src-tauri/src/geargen.rs"]
 #[allow(dead_code, unused_imports)]
 mod geargen;

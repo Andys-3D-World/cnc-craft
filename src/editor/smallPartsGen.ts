@@ -5,14 +5,15 @@
 import polygonClipping from "polygon-clipping";
 import type { MultiPolygon, Polygon } from "polygon-clipping";
 import { icon } from "../ui/icons";
-import { loadSettings, saveSettings } from "./genRun";
-import { app, bedSizeMm } from "./editorState";
+import { loadSettings, saveSettings, editContext } from "./genRun";
+import { app, bedSizeMm, options } from "./editorState";
 import { MM_TO_PIXEL, newId, createPolyline } from "../shapeTransform";
 import { toShapes } from "./shapeOps";
 import { traceTextWithFont } from "./textTool";
 import { createFontPicker } from "./fontPicker";
 import { getLayers } from "../laserLayers";
-import { t } from "../i18n/i18n";
+import { t, keysWithPrefix } from "../i18n/i18n";
+import { loadRustUi } from "../rustUi";
 import { dialogCalc, rustOnly } from "../dialogCalc";
 import { bounds, type XY } from "../nameConnect";
 import { fitText, type OrnamentText } from "../ornament";
@@ -81,7 +82,48 @@ async function traceFor(s: string, font: string): Promise<OrnamentText> {
   return res;
 }
 
+/** Texte für das Fenster in Rust (src-ui/sp.rs), schon übersetzt – alle part.*-Texte (auch die Hinweise aus smallparts.rs) */
+function rustTexts(kind: Kind): Record<string, string> {
+  const keys = [...keysWithPrefix("part."), "text.font", "dlg.cancel"];
+  const out: Record<string, string> = Object.fromEntries(keys.map(k => [k, t(k)]));
+  out._icon = icon(kind, 20);
+  return out;
+}
+
+/** Teile einfügen, Werte merken, melden – für beide Fenster */
+function insertPart(kind: Kind, saved: Record<string, any>, r: SmallResult, eng: OrnamentText[], log: (s: string) => void, done: () => void) {
+  saveSettings("cnc_craft_part_" + kind, saved);
+  place(r, eng, t("part." + kind + ".title"));
+  log(t("part.done", { n: r.parts.length }));
+  done();
+}
+
 function openPart(kind: Kind, log: (s: string) => void, done: () => void) {
+  // Test-Schalter „Rust“: das Fenster selbst in Rust (src-ui/sp.rs); ohne Rust das bisherige Fenster
+  if (options.rust2d) {
+    const inEdit = editContext(); // beim Bearbeiten: Werte des alten Laufs (das Fenster öffnet erst gleich)
+    void loadRustUi().then(ui => inEdit(() => {
+      if (!ui?.open_part_dialog) { openPartTs(kind, log, done); return; }
+      let saved: Record<string, any> = {};
+      try { saved = JSON.parse(loadSettings("cnc_craft_part_" + kind) || "{}") || {}; } catch { /* egal */ }
+      // die Schrift liest weiter das Fenster: Text nachzeichnen und die Schriftauswahl
+      const host = {
+        trace: (s: string, font: string, cb: (json: string) => void) => { void traceFor(s, font).then(r => cb(JSON.stringify(r)), () => cb(JSON.stringify({ area: [], lines: [] }))); },
+        fontPicker: (el: HTMLElement, font: string, cb: (f: string) => void) => { createFontPicker(el, font, cb); },
+      };
+      try {
+        ui.open_part_dialog(JSON.stringify(rustTexts(kind)), kind, JSON.stringify(saved), host, (json: string) => {
+          const { v, text, font, r, eng } = JSON.parse(json) as { v: Record<string, any>; text: string; font: string; r: SmallResult; eng: OrnamentText[] };
+          insertPart(kind, { ...v, ...(kind !== "frame" ? { text, font } : {}) }, r, eng, log, done);
+        });
+      } catch (e) { console.warn("part window in Rust failed:", e); openPartTs(kind, log, done); }
+    }));
+    return;
+  }
+  openPartTs(kind, log, done);
+}
+
+function openPartTs(kind: Kind, log: (s: string) => void, done: () => void) {
   const KEY = "cnc_craft_part_" + kind;
   let saved: Record<string, any> = {};
   try { saved = JSON.parse(loadSettings(KEY) || "{}") || {}; } catch { /* egal */ }
@@ -161,12 +203,10 @@ function openPart(kind: Kind, log: (s: string) => void, done: () => void) {
   $<HTMLElement>("sp-ok").onclick = async () => {
     await update();
     if (!last) return;
-    saveSettings(KEY, { ...read(), ...(hasText ? { text: $("sp-text").value, font } : {}) });
+    const saved = { ...read(), ...(hasText ? { text: $("sp-text").value, font } : {}) };
     const r = last, eng = lastEngrave;
     close();
-    place(r, eng, t("part." + kind + ".title"));
-    log(t("part.done", { n: r.parts.length }));
-    done();
+    insertPart(kind, saved, r, eng, log, done);
   };
 }
 
