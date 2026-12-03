@@ -4,16 +4,17 @@
  * Plättchen nebeneinander. Die Geometrie entsteht in wordTiles.ts.
  */
 import { icon } from "../ui/icons";
-import { loadSettings, saveSettings } from "./genRun";
+import { loadSettings, saveSettings, editContext } from "./genRun";
 import type { MultiPolygon, Polygon } from "polygon-clipping";
 import polygonClipping from "polygon-clipping";
-import { app, bedSizeMm } from "./editorState";
+import { app, bedSizeMm, options } from "./editorState";
 import { MM_TO_PIXEL, newId, createPolyline } from "../shapeTransform";
 import { toShapes } from "./shapeOps";
 import { traceTextWithFont } from "./textTool";
 import { createFontPicker } from "./fontPicker";
 import { getLayers } from "../laserLayers";
-import { t } from "../i18n/i18n";
+import { t, keysWithPrefix } from "../i18n/i18n";
+import { loadRustUi } from "../rustUi";
 import { noWindowCopy, readInRust } from "../importers/importRust";
 import { bounds, union, type ScoreLine, type XY } from "../nameConnect";
 import { fitText, motif, type OrnamentText } from "../ornament";
@@ -116,7 +117,48 @@ function previewSvg(bt: Built, o: Opts): string {
     <path d="${bt.foot.lines.map(ln).join("")}" fill="none" stroke="#5a3a1c" stroke-width="${sw}"/></svg>`;
 }
 
+/** Texte für das Fenster in Rust (src-ui/wt.rs), schon übersetzt */
+function rustTexts(): Record<string, string> {
+  const keys = [...keysWithPrefix("wt."), "dlg.cancel"];
+  const out: Record<string, string> = Object.fromEntries(keys.map(k => [k, t(k)]));
+  out._icon = icon("wordTiles", 20);
+  return out;
+}
+
+/** Werte merken, Teile aufs Bett, melden – für beide Fenster */
+function insertWordTiles(o: Opts, bt: Pick<Built, "r" | "tileMarks" | "foot">, log: (s: string) => void, done: () => void) {
+  saveSettings(KEY, o);
+  const n = place(bt as Built, o);
+  log(t(o.separate ? "wt.done" : "wt.doneEng", { n }));
+  done();
+}
+
 export function openWordTilesDialog(log: (s: string) => void, done: () => void) {
+  // Test-Schalter „Rust“: das Fenster selbst in Rust (src-ui/wt.rs); ohne Rust das bisherige Fenster
+  if (options.rust2d) {
+    const inEdit = editContext(); // beim Bearbeiten: Werte des alten Laufs (das Fenster öffnet erst gleich)
+    void loadRustUi().then(ui => inEdit(() => {
+      if (!ui?.open_word_tiles_dialog) { openWordTilesDialogTs(log, done); return; }
+      // die Schrift liest weiter das Fenster: Texte nachzeichnen (mit Zwischenspeicher) und die Schriftauswahl
+      const host = {
+        trace: (s: string, font: string, bold: boolean, cb: (json: string) => void) => {
+          void trace(s, font, bold).then(r => cb(JSON.stringify(r)), () => cb(JSON.stringify({ area: [], lines: [] })));
+        },
+        fontPicker: (el: HTMLElement, font: string, cb: (f: string) => void) => { createFontPicker(el, font, cb); },
+      };
+      try {
+        ui.open_word_tiles_dialog(JSON.stringify(rustTexts()), JSON.stringify(load()), host, (json: string) => {
+          const { o, r, tileMarks, foot } = JSON.parse(json) as { o: Opts } & Pick<Built, "r" | "tileMarks" | "foot">;
+          insertWordTiles(o, { r, tileMarks, foot }, log, done);
+        });
+      } catch (e) { console.warn("word tiles window in Rust failed:", e); openWordTilesDialogTs(log, done); }
+    }));
+    return;
+  }
+  openWordTilesDialogTs(log, done);
+}
+
+function openWordTilesDialogTs(log: (s: string) => void, done: () => void) {
   const init = load();
   let seed = init.seed || 0; // gewürfelte Anordnung bleibt beim Bearbeiten erhalten
   document.getElementById("wt-dialog-overlay")?.remove();
@@ -206,11 +248,8 @@ export function openWordTilesDialog(log: (s: string) => void, done: () => void) 
     clearTimeout(timer);
     await update();
     if (!last || !last.bt.r.tiles.length) return;
-    saveSettings(KEY, { ...last.o, seed });
     close();
-    const n = place(last.bt, last.o);
-    log(t(last.o.separate ? "wt.done" : "wt.doneEng", { n }));
-    done();
+    insertWordTiles({ ...last.o, seed }, last.bt, log, done);
   };
   setTimeout(() => $<HTMLTextAreaElement>("wt-words").focus(), 0);
 }

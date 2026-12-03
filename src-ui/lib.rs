@@ -33,6 +33,7 @@ mod sp;
 mod tc;
 mod themes;
 mod vent;
+mod wt;
 #[path = "../src-tauri/src/gcodesim.rs"]
 #[allow(dead_code, unused_imports)]
 mod gcodesim;
@@ -108,6 +109,9 @@ mod shadowbox;
 #[path = "../src-tauri/src/lettertopper.rs"]
 #[allow(dead_code, unused_imports)]
 mod lettertopper;
+#[path = "../src-tauri/src/wordtiles.rs"]
+#[allow(dead_code, unused_imports)]
+mod wordtiles;
 #[path = "../src-tauri/src/smallparts.rs"]
 #[allow(dead_code, unused_imports)]
 mod smallparts;
