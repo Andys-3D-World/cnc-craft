@@ -6,6 +6,9 @@ use std::collections::HashMap;
 use wasm_bindgen::prelude::*;
 
 thread_local! {
+    /// Texte mit Platzhaltern setzt das Fenster ein (t() in i18n.ts), damit „{w} mm“ bei Zoll umgestellt wird wie in den
+    /// bisherigen Fenstern; ohne diese Hilfe setzt Rust die Werte selbst ein (dann in mm)
+    static FORMAT: RefCell<Option<js_sys::Function>> = const { RefCell::new(None) };
     /// das offene Fenster (zum Schließen: Leptos räumt auf, wenn der Griff fällt)
     static OPEN: RefCell<Option<(Box<dyn std::any::Any>, web_sys::Element)>> = const { RefCell::new(None) };
 }
@@ -49,14 +52,29 @@ impl Texts {
     pub fn t(&self, k: &str) -> String {
         self.0.with_value(|m| m.get(k).cloned().unwrap_or_else(|| k.to_string()))
     }
-    /// mit Platzhaltern {name}
+    /// mit Platzhaltern {name} – über t() im Fenster (Zoll wie dort), sonst hier eingesetzt
     pub fn tv(&self, k: &str, vars: &[(&str, String)]) -> String {
+        let map: serde_json::Map<String, serde_json::Value> = vars.iter().map(|(n, v)| (n.to_string(), serde_json::Value::String(v.clone()))).collect();
+        let via_window = FORMAT.with(|f| {
+            f.borrow().as_ref().and_then(|f| {
+                f.call2(&JsValue::NULL, &JsValue::from_str(k), &JsValue::from_str(&serde_json::Value::Object(map).to_string())).ok()?.as_string()
+            })
+        });
+        if let Some(s) = via_window {
+            return s;
+        }
         let mut s = self.t(k);
         for (n, v) in vars {
             s = s.replace(&format!("{{{n}}}"), v);
         }
         s
     }
+}
+
+/// Hilfe zum Einsetzen der Platzhalter setzen: f(key, varsJson) → Text (rustUi.ts nach dem Laden)
+#[wasm_bindgen]
+pub fn set_text_format(f: js_sys::Function) {
+    FORMAT.with(|h| *h.borrow_mut() = Some(f));
 }
 
 /// Zahl aus einem Feld wie parseFloat im Fenster: führende Zahl lesen; keine Zahl → Vorgabe, sonst in die Grenzen
