@@ -4,6 +4,8 @@
  * also genau das, was der Knopf sonst auch tut.
  */
 import { t } from "../i18n/i18n";
+import { options } from "../editor/editorState";
+import { rustUiNow } from "../rustUi";
 import { searchItems, SearchItem } from "../commandSearch";
 import { labelOf } from "./flyout";
 
@@ -73,6 +75,18 @@ export function openCommandPalette() {
   const render = () => {
     shown = searchItems(all, input.value);
     cur = 0;
+    // Schalter „Rust“: die Trefferliste zeichnet Rust (src-ui/menuw.rs)
+    const ui = options.rust2d ? rustUiNow() : null;
+    if (ui?.mount_cmdk_rows) {
+      list.id = "cmdk-list"; // Platz für Rust, danach ohne Kennung wie bisher
+      try {
+        ui.mount_cmdk_rows(list, JSON.stringify({ rows: shown.map(e => ({ name: e.name, key: e.key })), none: t("cmdk.none") }),
+          { go: (i: number) => go(shown[i]), hover: (i: number) => { if (cur !== i) { cur = i; mark(); } } });
+        list.removeAttribute("id");
+        mark();
+        return;
+      } catch (err) { console.warn("Rust search list", err); list.removeAttribute("id"); }
+    }
     list.textContent = "";
     if (!shown.length) {
       const none = document.createElement("div");

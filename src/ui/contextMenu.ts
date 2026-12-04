@@ -11,7 +11,8 @@
  */
 import { t } from "../i18n/i18n";
 import { icon } from "./icons";
-import { app } from "../editor/editorState";
+import { app, options } from "../editor/editorState";
+import { rustUiNow } from "../rustUi";
 import { hitTest, clickSelect, selectedShapes, insideSelectionBox } from "../editor/selection";
 import { commands, hasClipboard } from "../editor/commands";
 import { runInSelection } from "../editor/genEdit";
@@ -111,13 +112,50 @@ function buildMenu(entries: MenuEntry[], level: number): HTMLElement {
   m.addEventListener("contextmenu", e => e.preventDefault());
   // überflüssige Trennlinien weglassen (am Anfang, am Ende, doppelt)
   const list = entries.filter((e, i, a) => e !== "sep" || (i > 0 && i < a.length - 1 && a[i - 1] !== "sep"));
+  const off = (e: MenuItem) => !!e.disabled || (!!e.sub && !e.sub.some(s => s !== "sep" && !s.disabled));
+  const openSub = (e: MenuItem, b: HTMLButtonElement) => {
+    // Untermenüs dieser Ebene und tiefer schließen
+    while (open.length > level + 1) open.pop()!.remove();
+    m.querySelectorAll(".ctx-item.open").forEach(o => o.classList.remove("open"));
+    if (!e.sub || b.disabled) return;
+    b.classList.add("open");
+    const r = b.getBoundingClientRect();
+    const sm = buildMenu(e.sub, level + 1);
+    place(sm, r.right - 2, r.top - 4, r.left + 2);
+    (sm.querySelector("button.ctx-item:not(:disabled)") as HTMLElement | null)?.focus({ preventScroll: true });
+  };
+  const enter = (e: MenuItem, b: HTMLButtonElement) => {
+    if (e.sub) openSub(e, b);
+    else { while (open.length > level + 1) open.pop()!.remove(); m.querySelectorAll(".ctx-item.open").forEach(o => o.classList.remove("open")); }
+  };
+  const click = (e: MenuItem, b: HTMLButtonElement) => {
+    if (b.disabled) return;
+    if (e.sub) { openSub(e, b); return; }
+    closeMenus();
+    e.run?.();
+  };
+  // Schalter „Rust“: die Einträge zeichnet Rust (src-ui/menuw.rs), es meldet Maus und Klick mit der Nummer des Eintrags
+  const ui = options.rust2d ? rustUiNow() : null;
+  if (ui?.mount_ctx_menu) {
+    const at = (i: number) => m.children[i] as HTMLButtonElement;
+    const data = list.map(e => e === "sep" ? { sep: true } : { label: e.label, key: e.key ?? "", ico: !e.swatch && e.ico ? icon(e.ico, 16) : "", swatch: e.swatch || undefined, disabled: off(e), sub: !!e.sub });
+    m.id = "ctx-menu-" + level; // Platz für Rust (je Ebene einer), danach wieder ohne Kennung wie bisher
+    try {
+      ui.mount_ctx_menu(m, JSON.stringify(data), {
+        enter: (i: number) => { const e = list[i]; if (e !== "sep") enter(e, at(i)); },
+        click: (i: number) => { const e = list[i]; if (e !== "sep") click(e, at(i)); },
+      });
+      m.removeAttribute("id");
+      return m;
+    } catch (err) { console.warn("Rust menu", err); m.removeAttribute("id"); m.textContent = ""; }
+  }
   for (const e of list) {
     if (e === "sep") { const s = document.createElement("div"); s.className = "ctx-sep"; m.appendChild(s); continue; }
     const b = document.createElement("button");
     b.type = "button";
     b.className = "ctx-item" + (e.sub ? " has-sub" : "");
     b.setAttribute("role", "menuitem");
-    b.disabled = !!e.disabled || (!!e.sub && !e.sub.some(s => s !== "sep" && !s.disabled));
+    b.disabled = off(e);
     const ico = document.createElement("span");
     ico.className = "ctx-ico";
     if (e.swatch) { const sw = document.createElement("span"); sw.className = "ctx-swatch"; sw.style.background = /^#[0-9a-f]{3,8}$/i.test(e.swatch) ? e.swatch : "#888"; ico.appendChild(sw); }
@@ -129,28 +167,8 @@ function buildMenu(entries: MenuEntry[], level: number): HTMLElement {
     key.className = "ctx-key";
     key.textContent = e.sub ? "▸" : e.key || "";
     b.append(ico, lbl, key);
-
-    const openSub = () => {
-      // Untermenüs dieser Ebene und tiefer schließen
-      while (open.length > level + 1) open.pop()!.remove();
-      m.querySelectorAll(".ctx-item.open").forEach(o => o.classList.remove("open"));
-      if (!e.sub || b.disabled) return;
-      b.classList.add("open");
-      const r = b.getBoundingClientRect();
-      const sm = buildMenu(e.sub, level + 1);
-      place(sm, r.right - 2, r.top - 4, r.left + 2);
-      (sm.querySelector("button.ctx-item:not(:disabled)") as HTMLElement | null)?.focus({ preventScroll: true });
-    };
-    b.addEventListener("mouseenter", () => {
-      if (e.sub) openSub();
-      else { while (open.length > level + 1) open.pop()!.remove(); m.querySelectorAll(".ctx-item.open").forEach(o => o.classList.remove("open")); }
-    });
-    b.addEventListener("click", () => {
-      if (b.disabled) return;
-      if (e.sub) { openSub(); return; }
-      closeMenus();
-      e.run?.();
-    });
+    b.addEventListener("mouseenter", () => enter(e, b));
+    b.addEventListener("click", () => click(e, b));
     m.appendChild(b);
   }
   return m;
