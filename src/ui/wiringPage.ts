@@ -13,6 +13,7 @@
 import { t } from "../i18n/i18n";
 import { BOARDS, COMPS, OPTIONAL_COMPS, CompId, Board, BConn, Deco, Part, Hookup, getBoard, sensorHookup, SensorType, SensorVolt } from "../wiring/boards";
 import { DRIVERS, getDriver, msFor, Ms } from "../wiring/drivers";
+import { rustDraw } from "./rustLists";
 
 const KEY_BOARD = "cnc_craft_wiring_board";
 const KEY_LEVEL = "cnc_craft_wiring_level";
@@ -585,7 +586,52 @@ export function initWiringPage() {
     const vb = `${n(box.x0)} ${n(box.y0)} ${n(box.x1 - box.x0)} ${n(box.y1 - box.y0)}`;
     const svg = `<svg class="wr-svg${b.pcb?.light ? " wr-light" : ""}" viewBox="${vb}" xmlns="http://www.w3.org/2000/svg">${svgInner}</svg>`;
 
-    // rechte Spalte
+    // rechte Spalte als Daten für den Rust-Teil (gleiche Inhalte wie das HTML darunter)
+    const txt = (s: { k: string; p?: Record<string, string> }) => t(s.k, s.p);
+    const senData = (c: CompId) => ({
+      title: t("wr.sen.title"),
+      btns: [["mech", t(c === "probe" ? "wr.sen.mechProbe" : "wr.sen.mech"), sen.type === "mech"], ["npn", t("wr.sen.npn"), sen.type === "npn"], ["pnp", t("wr.sen.pnp"), sen.type === "pnp"]],
+      volt: sen.type !== "mech" ? [t("wr.sen.volt"), [5, 12, 24].map(v => [String(v), `${v} V`, v === sen.volt])] : null,
+      inputs: t("wr.sen.in." + b.inputs),
+    });
+    const msData = () => {
+      const on = [0, 1, 2].filter(k => st.m[k]);
+      const list = on.map(k => isShield ? "M" + k : String(k + 1)).join(" + ");
+      const divName = (d: number) => d === 1 ? t("wr.ms.full") : `1/${d}`;
+      return {
+        title: t("wr.ms.title"), drv_l: t("wr.ms.driver"), drivers: DRIVERS.map(d => [d.id, d.name, d.id === drv.id]),
+        div_l: t("wr.ms.div"), divs: drv.steps.map(x => x.div).sort((a, c) => a - c).map(d => [String(d), divName(d), d === st.div]),
+        clone: isShield ? [t("wr.ms.clone"), ["", "X", "Y", "Z"].map(a => [a, a ? t("wr.ms.cloneAxis", { axis: a }) : t("wr.ms.cloneOff"), a === ms.clone])] : null,
+        res: isShield ? (on.length ? t("wr.ms.jumpers", { list }) : t("wr.ms.noJumpers")) : (on.length ? t("wr.ms.dip", { list }) : t("wr.ms.noDip")),
+        tmc: drv.tmc ? t("wr.ms.tmc") : null,
+        clone_on: isShield && ms.clone ? t("wr.ms.cloneOn", { axis: ms.clone }) : null,
+        steps: t("wr.ms.steps", { div: String(st.div), belt: String(200 * st.div / 40), screw: String(200 * st.div / 8) }),
+      };
+    };
+    const sideData = () => {
+      if (!hk) return {
+        kind: "overview", head: t("wr.overview"), text: t("wr.overviewText"),
+        legend: COMPS.filter(c => b.hookups[c] && !b.hookups[c]!.unavailable).map(c => [COMP_COLOR[c], t("wr.comp." + c)]),
+        facts: [[t("wr.fact.mcu"), b.mcu], [t("wr.fact.volt"), b.volt], [t("wr.fact.fw"), t(b.fw)]], warn: t("wr.safety"),
+      };
+      const head = `${COMP_ICON[hk.comp]} ${t("wr.comp." + hk.comp)}`;
+      if (hk.unavailable) return { kind: "na", head, sen: senComp ? senData(hk.comp) : null, note: t(hk.unavailable) };
+      const rows: object[] = [];
+      for (const p of hk.parts) for (const w of p.wires) {
+        if (w.to.startsWith("@")) continue;
+        const bp = boardPin(b, w.to);
+        if (!bp) continue;
+        const pin = bp.c.pins[bp.i];
+        rows.push({ color: w.color, part: `${partName(p)} · ${w.from}`, board: (bp.c.label ? bp.c.label + " · " : "") + pin.label, mcu: pin.mcu || "–", func: fnText(pin.fn || "") });
+      }
+      return {
+        kind: "full", head, sen: senComp ? senData(hk.comp) : null, notes: hk.notes.map(txt), ms: msView ? msData() : null,
+        beginner: level === "beginner", steps_t: t("wr.steps"), steps: hk.steps.map(txt),
+        pin_t: t("wr.pinTable"), cols: [t("wr.col.part"), t("wr.col.board"), t("wr.col.mcu"), t("wr.col.fn")], rows,
+        pro_t: t("wr.proNotes"), pro: hk.pro.map(txt), settings_t: t("wr.settings"), settings: hk.settings,
+        test: b.only ? null : t(b.maker === "Ruida" ? "wr.test.ruida" : "wr.test"),
+      };
+    };
     const tx = (s: { k: string; p?: Record<string, string> }) => esc(t(s.k, s.p));
     let side = "";
     if (!hk) {
@@ -621,6 +667,21 @@ export function initWiringPage() {
       if (!b.only) side += `<div class="wr-test">✅ ${esc(t(b.maker === "Ruida" ? "wr.test.ruida" : "wr.test"))}</div>`;
     }
 
+    // Schalter „Rust“: den Rahmen zeichnet src-ui/wiringw.rs, den Plan (svg) rechnet weiter dieses Fenster
+    if (rustDraw("mount_wiring_page", root, {
+      board_l: t("wr.board"),
+      makers: makers.map(mk => ({ group: mk, items: BOARDS.filter(x => x.maker === mk).map(x => [x.id, `${x.name} – ${x.mcu}`, x.id === b.id]) })),
+      facts: `${b.mcu} · ${b.volt} · ${t(b.fw)}`,
+      pro: level === "pro", beginner_t: t("wr.level.beginner"), pro_t: t("wr.level.pro"),
+      chips: [{ comp: "overview", text: `🗺️ ${t("wr.overview")}`, active: comp === "overview", na: false, color: null as string | null }]
+        .concat(COMPS.filter(c => (!OPTIONAL_COMPS.includes(c) && !b.only) || b.hookups[c]).map(c => {
+          const h = b.hookups[c];
+          return { comp: c, text: `${COMP_ICON[c]} ${t("wr.comp." + c)}`, active: comp === c, na: !h || !!h.unavailable, color: COMP_COLOR[c] };
+        })),
+      svg,
+      side: sideData(),
+      foot: t(b.source),
+    })) return;
     root.innerHTML = `
       <div class="wr">
         <div class="wr-top">

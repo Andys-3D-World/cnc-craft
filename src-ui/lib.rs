@@ -70,6 +70,7 @@ mod jobw;
 mod jobdlg;
 mod smallw;
 mod flashw;
+mod wiringw;
 mod sb;
 mod scale;
 mod shelf;
