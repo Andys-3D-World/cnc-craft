@@ -9,7 +9,9 @@
  */
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { t, T, tip } from "../i18n/i18n";
+import { t, T, tip, keysWithPrefix } from "../i18n/i18n";
+import { options } from "../editor/editorState";
+import { loadRustUi } from "../rustUi";
 
 const KEY = "cnc_craft_workshop_devices";
 
@@ -136,9 +138,27 @@ function deviceHtml(d: WorkshopDevice, i: number): string {
     </div>`;
 }
 
+const FIELDS: (keyof WorkshopDevice)[] = ["onUrl", "onBody", "offUrl", "offBody", "token", "host", "port", "user", "password", "topic", "onPayload", "offPayload", "delay"];
+
 function render() {
   const list = document.getElementById("ws-list");
   if (!list) return;
+  if (options.rust2d) {
+    void loadRustUi().then(ui => {
+      // Schalter inzwischen aus oder Rust fehlt: die bisherige Liste
+      if (!ui?.mount_ws_list || !options.rust2d) { renderTs(list); return; }
+      const texts = Object.fromEntries(keysWithPrefix("ws.").map(k => [k, t(k)]));
+      // Felder als Text, wie sie im bisherigen Feld standen; nur in die Felder, nie in die Konsole
+      const data = devices.map(d => ({ name: d.name, kind: d.kind, enabled: d.enabled, method: d.method,
+        f: Object.fromEntries(FIELDS.map(k => [k, String(d[k] ?? "")])) }));
+      ui.mount_ws_list(list, JSON.stringify(texts), JSON.stringify(data));
+    });
+    return;
+  }
+  renderTs(list);
+}
+
+function renderTs(list: HTMLElement) {
   list.innerHTML = devices.length ? devices.map(deviceHtml).join("") : `<div class="tool-scope">${T("ws.none")}</div>`;
 }
 

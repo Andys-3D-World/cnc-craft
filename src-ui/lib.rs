@@ -55,6 +55,7 @@ mod relief;
 mod resw;
 mod magw;
 mod macrow;
+mod wsw;
 mod sb;
 mod scale;
 mod shelf;
