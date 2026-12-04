@@ -12,6 +12,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { t } from "../i18n/i18n";
 import { machine, sendAndWait, MACHINE_EVENT } from "../machine";
 import { analyze, planWifi, WifiFw, WifiMode, WifiPlan, parseApList, signalBars, ApInfo, hostSlug, isDefaultHost, hostLine } from "../wifiCodec";
+import { options } from "../editor/editorState";
+import { loadRustUi } from "../rustUi";
 
 function esc(s: string): string {
   return s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c] as string));
@@ -186,53 +188,163 @@ export async function readBoardWifi(fw: WifiFw): Promise<BoardWifi> {
 /** Der Rechner ist im 192.168.4.x-Netz des Boards? (dann ist die Board-WLAN-Adresse richtig) */
 function isApIp(ip: string): boolean { return ip === BOARD_AP_IP; }
 
-export function openWifiSetup(log: (s: string) => void) {
-  document.getElementById("wifi-overlay")?.remove();
+/** Text mit Klasse (für Hinweise, Chips, Ergebnis) */
+interface Cls { cls: string; text: string }
+/** Was das Fenster gerade zeigt – alles schon übersetzt, als Text. Das Passwort steht hier NIE drin */
+interface WifiModel {
+  check: { chips: Cls[] | null; line: Cls | null; notes: string[] };
+  hint: Cls;
+  guide: { full: boolean; title: string; now: Cls; steps: string[]; btn: string; tip: string } | null;
+  guideShown: boolean;  // versteckt behält die Anleitung ihren letzten Inhalt (wie bisher)
+  hostRow: boolean;
+  ping: Cls;
+  cmds: string;
+  send: boolean;      // Senden gesperrt
+  scanBusy: boolean;
+  scanShown: boolean;
+  apsShown: boolean;
+  aps: { busy: string; list: { ssid: string; tip: string; bars: string; lock: string }[]; note: string };
+  result: { cls: string; text: string; btn: string; join: Cls | null };
+}
+
+/** Stand beim Öffnen: gewähltes Board, Firmware, feste Texte */
+function wifiStart() {
   let boardChoice: WifiBoard = "auto";
   try { const v = localStorage.getItem(KEY_BOARD) as WifiBoard | null; if (v && BOARD_CHOICES.includes(v)) boardChoice = v; } catch { /* egal */ }
   // ohne Verbindung keine Auswahl erzwingen
-  let { fw, mks } = machine.connected ? resolveBoard(boardChoice) : { fw: "none" as WifiFw, mks: false };
+  const { fw, mks } = machine.connected ? resolveBoard(boardChoice) : { fw: "none" as WifiFw, mks: false };
   const detected = detectBoard();
   const boardLabel = (b: WifiBoard | "none") => t("wifi.b." + b);
   const fwName = [machine.firmware, machine.version].filter(Boolean).join(" ") + (machine.info.name ? ` · ${machine.info.name}` : "");
+  const tx = {
+    title: `📶 ${t("wifi.title")}`,
+    board: t("wifi.board", { fw: fwName || "?" }),
+    bLabel: t("wifi.b.label"), bTip: t("wifi.b.tip"),
+    boards: BOARD_CHOICES.map(b => ({ value: b, label: b === "auto" ? t("wifi.b.auto", { b: boardLabel(detected) }) : boardLabel(b), selected: b === boardChoice })),
+    sta: ` 🏠 ${t("wifi.sta")}`, ap: ` 📡 ${t("wifi.ap")}`,
+    ssid: t("wifi.ssid"), scanTip: t("wifi.scanTip"),
+    pw: t("wifi.pw"), showPw: t("wifi.showPw"),
+    name: t("wifi.name"), namePh: t("wifi.namePh"), nameTip: t("wifi.nameTip"),
+    host: t("wifi.host"), pingTip: t("wifi.pingTip"),
+    cmds: t("wifi.cmds"), cancel: t("dlg.cancel"), send: `📶 ${t("wifi.send")}`,
+  };
+  return { boardChoice, fw, mks, tx };
+}
+type WifiStart = ReturnType<typeof wifiStart>;
+
+export function openWifiSetup(log: (s: string) => void) {
+  document.getElementById("wifi-overlay")?.remove();
+  if (!options.rust2d) { wifiTs(log); return; }
+  void loadRustUi().then(ui => {
+    // Schalter inzwischen aus oder Rust fehlt: das bisherige Fenster
+    if (!ui?.open_wifi_setup || !options.rust2d) { wifiTs(log); return; }
+    wifiRust(ui, log);
+  });
+}
+
+/** WLAN-Fenster in Rust (Schalter „Rust“): Rust zeichnet nur, alles andere macht wifiRun wie bisher */
+function wifiRust(ui: any, log: (s: string) => void) {
+  const s = wifiStart();
+  let push: ((json: string) => void) | null = null;
+  ui.open_wifi_setup(JSON.stringify(s.tx), { bind: (cb: (json: string) => void) => { push = cb; } });
+  const ov = document.getElementById("wifi-overlay");
+  if (!ov) return;
+  wifiRun(ov, s, m => push?.(JSON.stringify(m)), () => { push = null; ui.close_wifi_setup(); }, log);
+}
+
+/** bisheriges WLAN-Fenster (innerHTML) */
+function wifiTs(log: (s: string) => void) {
+  const s = wifiStart(), tx = s.tx;
   const ov = document.createElement("div");
   ov.id = "wifi-overlay";
   ov.className = "dlg-overlay";
   ov.innerHTML = `
     <div class="dlg-box wifi-box" role="dialog">
-      <h3>📶 ${esc(t("wifi.title"))}</h3>
-      <div class="wifi-board">${esc(t("wifi.board", { fw: fwName || "?" }))}</div>
-      <label class="dlg-row"><span>${esc(t("wifi.b.label"))}</span>
-        <select id="wifi-board-sel" data-tip="${esc(t("wifi.b.tip"))}">
-          ${BOARD_CHOICES.map(b => `<option value="${b}" ${b === boardChoice ? "selected" : ""}>${esc(b === "auto" ? t("wifi.b.auto", { b: boardLabel(detected) }) : boardLabel(b))}</option>`).join("")}
+      <h3>${esc(tx.title)}</h3>
+      <div class="wifi-board">${esc(tx.board)}</div>
+      <label class="dlg-row"><span>${esc(tx.bLabel)}</span>
+        <select id="wifi-board-sel" data-tip="${esc(tx.bTip)}">
+          ${tx.boards.map(b => `<option value="${b.value}" ${b.selected ? "selected" : ""}>${esc(b.label)}</option>`).join("")}
         </select></label>
       <div class="wifi-modes">
-        <label><input type="radio" name="wifi-mode" value="sta" checked> 🏠 ${esc(t("wifi.sta"))}</label>
-        <label><input type="radio" name="wifi-mode" value="ap"> 📡 ${esc(t("wifi.ap"))}</label>
+        <label><input type="radio" name="wifi-mode" value="sta" checked>${esc(tx.sta)}</label>
+        <label><input type="radio" name="wifi-mode" value="ap">${esc(tx.ap)}</label>
       </div>
-      <label class="dlg-row"><span>${esc(t("wifi.ssid"))}</span>
-        <span class="wifi-pw"><input id="wifi-ssid" type="text" autocomplete="off" spellcheck="false"><button type="button" id="wifi-scan" class="btn-secondary" data-tip="${esc(t("wifi.scanTip"))}">📡</button></span></label>
+      <label class="dlg-row"><span>${esc(tx.ssid)}</span>
+        <span class="wifi-pw"><input id="wifi-ssid" type="text" autocomplete="off" spellcheck="false"><button type="button" id="wifi-scan" class="btn-secondary" data-tip="${esc(tx.scanTip)}">📡</button></span></label>
       <div id="wifi-aps" class="wifi-aps" style="display:none;"></div>
-      <label class="dlg-row"><span>${esc(t("wifi.pw"))}</span>
-        <span class="wifi-pw"><input id="wifi-pw" type="password" autocomplete="new-password" spellcheck="false"><button type="button" id="wifi-eye" class="btn-secondary" data-tip="${esc(t("wifi.showPw"))}">👁</button></span></label>
+      <label class="dlg-row"><span>${esc(tx.pw)}</span>
+        <span class="wifi-pw"><input id="wifi-pw" type="password" autocomplete="new-password" spellcheck="false"><button type="button" id="wifi-eye" class="btn-secondary" data-tip="${esc(tx.showPw)}">👁</button></span></label>
       <div id="wifi-check" class="wifi-check"></div>
-      <label class="dlg-row"><span>${esc(t("wifi.name"))}</span>
-        <input id="wifi-name" type="text" autocomplete="off" spellcheck="false" maxlength="40" placeholder="${esc(t("wifi.namePh"))}" data-tip="${esc(t("wifi.nameTip"))}"></label>
+      <label class="dlg-row"><span>${esc(tx.name)}</span>
+        <input id="wifi-name" type="text" autocomplete="off" spellcheck="false" maxlength="40" placeholder="${esc(tx.namePh)}" data-tip="${esc(tx.nameTip)}"></label>
       <div id="wifi-name-hint" class="wifi-note"></div>
       <div id="wifi-guide" class="wifi-guide" style="display:none;"></div>
-      <label class="dlg-row" id="wifi-host-row" style="display:none;"><span>${esc(t("wifi.host"))}</span>
-        <span class="wifi-pw"><input id="wifi-host" type="text" placeholder="192.168.4.1" spellcheck="false"><button type="button" id="wifi-ping" class="btn-secondary" data-tip="${esc(t("wifi.pingTip"))}">🔎</button></span></label>
+      <label class="dlg-row" id="wifi-host-row" style="display:none;"><span>${esc(tx.host)}</span>
+        <span class="wifi-pw"><input id="wifi-host" type="text" placeholder="192.168.4.1" spellcheck="false"><button type="button" id="wifi-ping" class="btn-secondary" data-tip="${esc(tx.pingTip)}">🔎</button></span></label>
       <div id="wifi-ping-res" class="wifi-note"></div>
-      <details class="wifi-cmds"><summary>${esc(t("wifi.cmds"))}</summary><pre id="wifi-cmds"></pre></details>
+      <details class="wifi-cmds"><summary>${esc(tx.cmds)}</summary><pre id="wifi-cmds"></pre></details>
       <div id="wifi-result" class="wifi-result"></div>
       <div class="dlg-buttons">
-        <button id="wifi-cancel" class="btn-secondary" style="flex:1;">${esc(t("dlg.cancel"))}</button>
-        <button id="wifi-send" class="btn-primary" style="flex:2;">📶 ${esc(t("wifi.send"))}</button>
+        <button id="wifi-cancel" class="btn-secondary" style="flex:1;">${esc(tx.cancel)}</button>
+        <button id="wifi-send" class="btn-primary" style="flex:2;">${esc(tx.send)}</button>
       </div>
     </div>`;
   document.body.appendChild(ov);
+  const q = <T extends HTMLElement = HTMLElement>(id: string) => ov.querySelector("#" + id) as T;
+  // Bereiche mit Knöpfen nur neu schreiben, wenn sich etwas geändert hat (sonst geht ein Klick mitten im Neuzeichnen verloren)
+  const last: Record<string, string> = {};
+  const html = (id: string, h: string) => { if (last[id] !== h) { last[id] = h; q(id).innerHTML = h; } };
+  const shown = (id: string, on: boolean) => { q(id).style.display = on ? "" : "none"; };
+  const line = (c: Cls) => `<div class="${c.cls}">${esc(c.text)}</div>`;
+  const paint = (m: WifiModel) => {
+    html("wifi-check", (m.check.chips ? `<div class="wifi-chips">${m.check.chips.map(c => `<span class="${c.cls}">${esc(c.text)}</span>`).join("")}</div>` : "")
+      + (m.check.line ? line(m.check.line) : "") + m.check.notes.map(n => `<div class="wifi-note">${esc(n)}</div>`).join(""));
+    const nh = q("wifi-name-hint"); nh.className = m.hint.cls; nh.textContent = m.hint.text;
+    shown("wifi-guide", m.guideShown);
+    if (m.guide) {
+      const g = m.guide;
+      html("wifi-guide", `
+      ${g.full ? `<b>${esc(g.title)}</b>` : ""}
+      ${line(g.now)}
+      ${g.full ? `<ol>${g.steps.map(x => `<li>${esc(x)}</li>`).join("")}</ol>` : ""}
+      <div class="wifi-g-btns">
+        <button type="button" id="wifi-ap-on" class="btn-secondary" data-tip="${esc(g.tip)}">${esc(g.btn)}</button>
+      </div>`);
+    }
+    shown("wifi-host-row", m.hostRow);
+    const pr = q("wifi-ping-res"); pr.className = m.ping.cls; pr.textContent = m.ping.text;
+    q("wifi-cmds").textContent = m.cmds;
+    q<HTMLButtonElement>("wifi-send").disabled = m.send;
+    const sb = q<HTMLButtonElement>("wifi-scan"); sb.disabled = m.scanBusy; sb.style.display = m.scanShown ? "" : "none";
+    shown("wifi-aps", m.apsShown);
+    const a = m.aps;
+    html("wifi-aps", a.busy ? `<div class="net-find-busy"><span class="net-spin"></span>${esc(a.busy)}</div>`
+      : a.list.map(x => `<button type="button" class="wifi-ap" data-ssid="${esc(x.ssid)}">
+            <span class="wifi-ap-bars" title="${esc(x.tip)}">${x.bars}</span>
+            <span class="wifi-ap-name">${esc(x.ssid)}</span>
+            <span class="wifi-ap-lock">${esc(x.lock)}</span></button>`).join("") + (a.note ? `<div class="wifi-note">${esc(a.note)}</div>` : ""));
+    const r = m.result, res = q("wifi-result");
+    res.className = r.cls;
+    html("wifi-result", esc(r.text) + (r.btn ? `<button id="wifi-restart" class="btn-secondary">${esc(r.btn)}</button>` : "") + (r.join ? line(r.join) : ""));
+  };
+  wifiRun(ov, s, paint, () => ov.remove(), log);
+}
+
+/**
+ * Bedienung des WLAN-Fensters – gleich für beide Fenster. Liest die Felder über ihre Kennung (Wert, Auswahl), hört auf
+ * Eingaben und Klicks im Fenster und schickt den neuen Stand an paint. Senden, Suchen, Prüfen bleiben hier.
+ */
+function wifiRun(ov: HTMLElement, s: WifiStart, paint: (m: WifiModel) => void, closeView: () => void, log: (s: string) => void) {
+  let { boardChoice, fw, mks } = s;
   const q = <T extends HTMLElement = HTMLInputElement>(id: string) => ov.querySelector("#" + id) as T;
-  const close = () => ov.remove();
+  const m: WifiModel = {
+    check: { chips: null, line: null, notes: [] }, hint: { cls: "wifi-note", text: "" }, guide: null, guideShown: false, hostRow: false,
+    ping: { cls: "wifi-note", text: "" }, cmds: "", send: false, scanBusy: false, scanShown: true, apsShown: false,
+    aps: { busy: "", list: [], note: "" }, result: { cls: "wifi-result", text: "", btn: "", join: null },
+  };
+  const show = () => paint(m);
+  const close = closeView;
   ov.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") close(); });
   ov.addEventListener("mousedown", e => { if (e.target === ov) close(); });
   q("wifi-cancel").onclick = close;
@@ -245,42 +357,23 @@ export function openWifiSetup(log: (s: string) => void) {
   let apName = "";
   let state: BoardWifi | null = null;
   let stateAsked = false;
-  const guide = q("wifi-guide");
   const showGuide = async () => {
-    if (tcpHost()) { guide.style.display = "none"; return; }   // per WLAN verbunden: IP ist bekannt
-    guide.style.display = "";
+    if (tcpHost()) { m.guideShown = false; show(); return; }   // per WLAN verbunden: IP ist bekannt
     const name = apName || (fw === "grblhal" ? "" : "MKS_DLC");
     // Zustand des Boards: im Heimnetz (mit IP) oder eigenes WLAN an?
     const inHome = !!state && !!state.ip && !isApIp(state.ip) && state.mode !== "AP";
     const apOn = !!state && (state.mode === "AP" || isApIp(state.ip));
-    const now = !state ? `<div class="wifi-g-now">${esc(t("wifi.g.reading"))}</div>`
-      : inHome ? `<div class="wifi-g-now warn">${esc(t("wifi.g.nowHome", { ip: state.ip }))}</div>`
-      : apOn ? `<div class="wifi-g-now ok">${esc(t("wifi.g.nowAp", { ap: name }))}</div>`
-      : `<div class="wifi-g-now">${esc(t("wifi.g.nowUnknown"))}</div>`;
-    guide.innerHTML = `
-      ${inHome ? "" : `<b>${esc(t("wifi.g.title"))}</b>`}
-      ${now}
-      ${inHome ? "" : `<ol>
-        <li>${esc(t("wifi.g.s1", { ap: name || "?" }))}</li>
-        <li>${esc(t("wifi.g.s2", { ip: BOARD_AP_IP }))}</li>
-        <li>${esc(t("wifi.g.s3"))}</li>
-      </ol>`}
-      <div class="wifi-g-btns">
-        <button type="button" id="wifi-ap-on" class="btn-secondary" data-tip="${esc(t("wifi.g.apOnTip"))}">📡 ${esc(t("wifi.g.apOn"))}</button>
-      </div>`;
-    q<HTMLButtonElement>("wifi-ap-on").onclick = async () => {
-      if (!window.confirm(t("wifi.g.apOnConfirm"))) return;
-      const cmds = fw === "fluidnc" ? ["$WiFi/Mode=AP", "$Bye"] : fw === "grblhal" ? ["$73=2"]
-        : mks ? ["[ESP110]AP", "$50=1", "[ESP444]RESTART"] : ["[ESP110]AP", "[ESP444]RESTART"];
-      for (const c of cmds) { try { await sendAndWait(c, 3000, true); log(t("wifi.logSent", { line: c, via: "GRBL" })); } catch { /* Neustart */ } }
-      log(t(fw === "grblhal" ? "wifi.g.apOnHal" : "wifi.g.apOnDone"));
-      q("wifi-ping-res").textContent = t(fw === "grblhal" ? "wifi.g.apOnHal" : "wifi.g.apOnDone");
-      // ab jetzt gilt die feste Adresse im WLAN des Boards
-      state = { mode: "AP", ip: BOARD_AP_IP, apName };
-      q("wifi-host").value = BOARD_AP_IP;
-      void showGuide();
-      startWatch();
+    const now: Cls = !state ? { cls: "wifi-g-now", text: t("wifi.g.reading") }
+      : inHome ? { cls: "wifi-g-now warn", text: t("wifi.g.nowHome", { ip: state.ip }) }
+      : apOn ? { cls: "wifi-g-now ok", text: t("wifi.g.nowAp", { ap: name }) }
+      : { cls: "wifi-g-now", text: t("wifi.g.nowUnknown") };
+    m.guide = {
+      full: !inHome, title: t("wifi.g.title"), now,
+      steps: [t("wifi.g.s1", { ap: name || "?" }), t("wifi.g.s2", { ip: BOARD_AP_IP }), t("wifi.g.s3")],
+      btn: `📡 ${t("wifi.g.apOn")}`, tip: t("wifi.g.apOnTip"),
     };
+    m.guideShown = true;
+    show();
     // Zustand und Namen des Board-WLANs vom Board holen (einmal)
     if (!stateAsked && machine.connected && !tcpHost() && fw !== "grblhal") {
       stateAsked = true;
@@ -292,6 +385,20 @@ export function openWifiSetup(log: (s: string) => void) {
       startWatch();
     }
   };
+  const apOnClick = async () => {
+    if (!window.confirm(t("wifi.g.apOnConfirm"))) return;
+    const cmds = fw === "fluidnc" ? ["$WiFi/Mode=AP", "$Bye"] : fw === "grblhal" ? ["$73=2"]
+      : mks ? ["[ESP110]AP", "$50=1", "[ESP444]RESTART"] : ["[ESP110]AP", "[ESP444]RESTART"];
+    for (const c of cmds) { try { await sendAndWait(c, 3000, true); log(t("wifi.logSent", { line: c, via: "GRBL" })); } catch { /* Neustart */ } }
+    log(t(fw === "grblhal" ? "wifi.g.apOnHal" : "wifi.g.apOnDone"));
+    m.ping.text = t(fw === "grblhal" ? "wifi.g.apOnHal" : "wifi.g.apOnDone");
+    show();
+    // ab jetzt gilt die feste Adresse im WLAN des Boards
+    state = { mode: "AP", ip: BOARD_AP_IP, apName };
+    q("wifi-host").value = BOARD_AP_IP;
+    void showGuide();
+    startWatch();
+  };
 
   // Adresse alle paar Sekunden prüfen – so sieht man sofort, wenn der Mac im richtigen WLAN ist
   let watch: ReturnType<typeof setInterval> | null = null;
@@ -300,9 +407,9 @@ export function openWifiSetup(log: (s: string) => void) {
     let busy = false;
     watch = setInterval(async () => {
       if (!document.body.contains(ov)) { if (watch) clearInterval(watch); watch = null; return; }
-      if (busy || q("wifi-host-row").style.display === "none") return;
+      if (busy || !m.hostRow) return;
       // nur solange das Board noch nicht antwortet, und nicht während gesendet wird
-      if (q("wifi-ping-res").classList.contains("wifi-ok") || q<HTMLButtonElement>("wifi-send").disabled) return;
+      if (m.ping.cls.split(" ").includes("wifi-ok") || m.send) return;
       const h = q("wifi-host").value.trim();
       if (!h) return;
       busy = true;
@@ -313,55 +420,43 @@ export function openWifiSetup(log: (s: string) => void) {
 
   /** Ist die Weboberfläche erreichbar? ([ESP800] = Firmware-Info, ändert nichts) */
   const ping = async (host: string, quiet = false): Promise<boolean> => {
-    const out = q("wifi-ping-res");
-    if (!quiet) { out.className = "wifi-note"; out.textContent = t("wifi.pinging", { ip: host }); }
+    if (!quiet) { m.ping = { cls: "wifi-note", text: t("wifi.pinging", { ip: host }) }; show(); }
     try {
       await invoke<string>("esp_web_command", { host, command: "[ESP800]" });
-      out.className = "wifi-note wifi-ok";
-      out.textContent = `✓ ${t("wifi.pingOk", { ip: host })}`;
+      m.ping = { cls: "wifi-note wifi-ok", text: `✓ ${t("wifi.pingOk", { ip: host })}` };
+      show();
       return true;
     } catch {
-      out.className = "wifi-note wifi-bad";
-      out.textContent = `✗ ${t(isApIp(host) ? "wifi.pingFailAp" : "wifi.pingFail", { ip: host, ap: apName || "MKS_DLC" })}`;
+      m.ping = { cls: "wifi-note wifi-bad", text: `✗ ${t(isApIp(host) ? "wifi.pingFailAp" : "wifi.pingFail", { ip: host, ap: apName || "MKS_DLC" })}` };
+      show();
       return false;
     }
   };
-  q("wifi-host").addEventListener("input", () => { const o = q("wifi-ping-res"); o.className = "wifi-note"; o.textContent = ""; });
   q("wifi-ping").onclick = () => { const h = q("wifi-host").value.trim(); if (h) void ping(h); };
   q("wifi-eye").onclick = () => { const p = q("wifi-pw"); p.type = p.type === "password" ? "text" : "password"; };
 
   // ---- WLANs in der Nähe (sucht das Board selbst) ----
-  const apBox = q("wifi-aps");
-  const scanBtn = q<HTMLButtonElement>("wifi-scan");
   const doScan = async () => {
-    if (scanBtn.disabled) return;
-    scanBtn.disabled = true;
-    apBox.style.display = "";
-    apBox.innerHTML = `<div class="net-find-busy"><span class="net-spin"></span>${esc(t("wifi.scanning"))}</div>`;
+    if (m.scanBusy) return;
+    m.scanBusy = true;
+    m.apsShown = true;
+    m.aps = { busy: t("wifi.scanning"), list: [], note: "" };
+    show();
     try {
       const aps = await scanBoardNetworks(() => !document.body.contains(ov), fw);
-      apBox.innerHTML = aps.length
-        ? aps.map(a => `<button type="button" class="wifi-ap" data-ssid="${esc(a.ssid)}">
-            <span class="wifi-ap-bars" title="${a.signal} %">${signalBars(a.signal)}</span>
-            <span class="wifi-ap-name">${esc(a.ssid)}</span>
-            <span class="wifi-ap-lock">${a.secure ? "🔒" : esc(t("wifi.open"))}</span></button>`).join("")
-          + `<div class="wifi-note">${esc(t("wifi.scanHint"))}</div>`
-        : `<div class="wifi-note">${esc(t("wifi.scanNone"))}</div>`;
-      apBox.querySelectorAll<HTMLButtonElement>(".wifi-ap").forEach(b => b.addEventListener("click", () => {
-        q("wifi-ssid").value = b.dataset.ssid!;
-        apBox.style.display = "none";
-        refresh();
-        q("wifi-pw").focus();
-      }));
+      m.aps = aps.length
+        ? { busy: "", list: aps.map(a => ({ ssid: a.ssid, tip: `${a.signal} %`, bars: signalBars(a.signal), lock: a.secure ? "🔒" : t("wifi.open") })), note: t("wifi.scanHint") }
+        : { busy: "", list: [], note: t("wifi.scanNone") };
     } catch (e) {
       const why = String((e as Error)?.message || "");
       const key = why === "hal-no-ip" ? "wifi.scanHalNoIp" : why === "hal-auth" ? "wifi.scanHalAuth" : why === "hal-web" ? "wifi.scanHalWeb" : "wifi.scanFailed";
-      apBox.innerHTML = `<div class="wifi-note">${esc(t(key))}</div>`;
+      m.aps = { busy: "", list: [], note: t(key) };
     } finally {
-      scanBtn.disabled = false;
+      m.scanBusy = false;
+      show();
     }
   };
-  scanBtn.onclick = doScan;
+  q("wifi-scan").onclick = doScan;
 
   const mode = () => (ov.querySelector<HTMLInputElement>("input[name=wifi-mode]:checked")?.value || "sta") as WifiMode;
   let plan: WifiPlan;
@@ -377,31 +472,35 @@ export function openWifiSetup(log: (s: string) => void) {
     // nur umbenennen (ohne WLAN-Daten): nur den Namen schicken
     const nameOnly = !ssid && !!newHost && fw !== "none";
     if (nameOnly) plan = { route: "serial", lines: [hostLine(fw, newHost, halHostKey)], secret: [], restart: fw === "fluidnc" ? "$Bye" : fw === "esp32" ? "[ESP444]RESTART" : fw === "grblhal" ? "$REBOOT" : "", notes: ["wifi.note.nameOnly"], error: "" };
-    const nh = q("wifi-name-hint");
-    nh.className = "wifi-note";
-    nh.textContent = slug
-      ? (slug !== q("wifi-name").value.trim() ? t("wifi.nameAs", { h: slug }) + " " : "") + t("wifi.nameLocal", { h: slug })
-      : (oldHost && isDefaultHost(oldHost) ? t("wifi.nameDefault", { h: oldHost }) : "");
-    if (!slug && oldHost && isDefaultHost(oldHost)) nh.className = "wifi-note wifi-warn";
+    m.hint = {
+      cls: !slug && oldHost && isDefaultHost(oldHost) ? "wifi-note wifi-warn" : "wifi-note",
+      text: slug
+        ? (slug !== q("wifi-name").value.trim() ? t("wifi.nameAs", { h: slug }) + " " : "") + t("wifi.nameLocal", { h: slug })
+        : (oldHost && isDefaultHost(oldHost) ? t("wifi.nameDefault", { h: oldHost }) : ""),
+    };
     const r = analyze(ssid + pw);
-    const chips: string[] = [];
-    if (r.realtime.length) chips.push(`<span class="wifi-chip warn">${esc(r.realtime.join(" "))} – ${esc(t("wifi.c.realtime"))}</span>`);
-    if (r.nonAscii.length) chips.push(`<span class="wifi-chip warn">${esc(r.nonAscii.join(" "))} – ${esc(t("wifi.c.nonAscii"))}</span>`);
-    if (r.comment.length) chips.push(`<span class="wifi-chip">${esc(r.comment.join(" "))} – ${esc(t("wifi.c.comment"))}</span>`);
-    if (r.space) chips.push(`<span class="wifi-chip">␣ – ${esc(t("wifi.c.space"))}</span>`);
-    const okLine = plan.error
-      ? `<div class="wifi-bad">✗ ${esc(t(plan.error))}</div>`
-      : `<div class="wifi-ok">✓ ${esc(t(plan.route === "web" ? "wifi.route.web" : "wifi.route.serial"))}</div>`;
-    q("wifi-check").innerHTML = (ssid || pw ? `<div class="wifi-chips">${chips.join("") || `<span class="wifi-chip ok">${esc(t("wifi.c.allOk"))}</span>`}</div>` : "")
-      + (ssid ? okLine : "") + plan.notes.map(n => `<div class="wifi-note">${esc(t(n))}</div>`).join("");
+    const chips: Cls[] = [];
+    if (r.realtime.length) chips.push({ cls: "wifi-chip warn", text: `${r.realtime.join(" ")} – ${t("wifi.c.realtime")}` });
+    if (r.nonAscii.length) chips.push({ cls: "wifi-chip warn", text: `${r.nonAscii.join(" ")} – ${t("wifi.c.nonAscii")}` });
+    if (r.comment.length) chips.push({ cls: "wifi-chip", text: `${r.comment.join(" ")} – ${t("wifi.c.comment")}` });
+    if (r.space) chips.push({ cls: "wifi-chip", text: `␣ – ${t("wifi.c.space")}` });
+    const okLine: Cls = plan.error
+      ? { cls: "wifi-bad", text: `✗ ${t(plan.error)}` }
+      : { cls: "wifi-ok", text: `✓ ${t(plan.route === "web" ? "wifi.route.web" : "wifi.route.serial")}` };
+    m.check = {
+      chips: ssid || pw ? (chips.length ? chips : [{ cls: "wifi-chip ok", text: t("wifi.c.allOk") }]) : null,
+      line: ssid ? okLine : null,
+      notes: plan.notes.map(n => t(n)),
+    };
     const web = plan.route === "web" && !plan.error;
-    q("wifi-host-row").style.display = web ? "" : "none";
-    if (web && guide.style.display === "none" && !tcpHost()) void showGuide();
-    if (!web) { guide.style.display = "none"; q("wifi-ping-res").textContent = ""; }
-    q("wifi-cmds").textContent = plan.lines.map((l, i) => plan.secret.includes(i) ? l.replace(/(Password=|\]|=)(.*)$/, (_m, a) => a + "••••••••") : l).join("\n")
+    m.hostRow = web;
+    if (web && !m.guideShown && !tcpHost()) void showGuide();
+    if (!web) { m.guideShown = false; m.ping.text = ""; }
+    m.cmds = plan.lines.map((l, i) => plan.secret.includes(i) ? l.replace(/(Password=|\]|=)(.*)$/, (_m, a) => a + "••••••••") : l).join("\n")
       + (plan.route === "web" ? `\n(→ http://${host || "IP"}/command?plain=…)` : "");
     const needHost = plan.route === "web" && !host;
-    q<HTMLButtonElement>("wifi-send").disabled = !!plan.error || (!ssid && !nameOnly) || needHost || fw === "none";
+    m.send = !!plan.error || (!ssid && !nameOnly) || needHost || fw === "none";
+    show();
   };
   q<HTMLSelectElement>("wifi-board-sel").addEventListener("change", () => {
     boardChoice = q<HTMLSelectElement>("wifi-board-sel").value as WifiBoard;
@@ -409,32 +508,33 @@ export function openWifiSetup(log: (s: string) => void) {
     if (machine.connected) ({ fw, mks } = resolveBoard(boardChoice));
     refresh();
   });
-  ov.querySelectorAll("input").forEach(i => i.addEventListener("input", refresh));
-  ov.querySelectorAll<HTMLInputElement>("input[name=wifi-mode]").forEach(i => i.addEventListener("change", refresh));
-  refresh();
-  setTimeout(() => q("wifi-ssid").focus(), 0);
-  // Board mit WLAN: gleich nach Netzen suchen (nur für „In mein Heimnetz“ sinnvoll)
-  if (fw !== "none") void doScan();
+  ov.addEventListener("input", e => {
+    const el = e.target as HTMLElement;
+    if (el.tagName !== "INPUT") return;
+    if (el.id === "wifi-host") { m.ping = { cls: "wifi-note", text: "" }; }
+    refresh();
+  });
   ov.querySelectorAll<HTMLInputElement>("input[name=wifi-mode]").forEach(i => i.addEventListener("change", () => {
-    if (mode() === "ap") apBox.style.display = "none";
-    scanBtn.style.display = mode() === "sta" ? "" : "none";
+    if (mode() === "ap") m.apsShown = false;
+    m.scanShown = mode() === "sta";
+    refresh();
   }));
 
-  q("wifi-send").onclick = async () => {
+  // ---- Senden ----
+  let restartFor: { route: string; restart: string; host: string } | null = null;
+  const send = async () => {
     refresh();
     if (plan.error) return;
-    const btn = q<HTMLButtonElement>("wifi-send");
-    btn.disabled = true;
-    const res = q("wifi-result");
-    res.className = "wifi-result";
-    res.textContent = t("wifi.sending");
+    m.send = true;
+    m.result = { cls: "wifi-result", text: t("wifi.sending"), btn: "", join: null };
+    show();
     const host = q("wifi-host").value.trim();
     let switched = false;
     try {
       if (plan.route === "web") {
         try { localStorage.setItem(KEY_HOST, host); } catch { /* egal */ }
         // erst prüfen, ob das Board dort überhaupt antwortet – sonst klare Meldung statt Netzwerkfehler
-        if (!(await ping(host))) { res.textContent = ""; btn.disabled = false; return; }
+        if (!(await ping(host))) { m.result.text = ""; m.send = false; show(); return; }
         for (let i = 0; i < plan.lines.length; i++) {
           const shown = plan.secret.includes(i) ? t("wifi.logSecret") : plan.lines[i];
           try {
@@ -458,46 +558,68 @@ export function openWifiSetup(log: (s: string) => void) {
           if (!a.ok) throw new Error(t("wifi.err.rejected", { line: plan.secret.includes(i) ? t("wifi.logSecret") : plan.lines[i], e: String(a.code ?? "") }));
         }
       }
-      res.className = "wifi-result ok";
       if (plan.switchLast) {
         // MKS: wechselt sofort, kein Neustart nötig
         const ssid = q("wifi-ssid").value;
-        res.innerHTML = `✓ ${esc(t(mode() === "sta" ? (switched ? "wifi.switchedNoAnswer" : "wifi.switched") : "wifi.switchedAp", { ssid }))}`;
+        m.result = { cls: "wifi-result ok", text: `✓ ${t(mode() === "sta" ? (switched ? "wifi.switchedNoAnswer" : "wifi.switched") : "wifi.switchedAp", { ssid })}`, btn: "", join: null };
+        show();
         if (mode() === "sta" && machine.connected && !tcpHost()) {
           // per USB nachsehen, ob das Board drin ist und welche IP es bekommen hat
-          const out = document.createElement("div");
-          out.className = "wifi-note";
-          out.textContent = t("wifi.checkingJoin");
-          res.appendChild(out);
+          m.result.join = { cls: "wifi-note", text: t("wifi.checkingJoin") };
+          show();
           let found = "";
           for (let n = 0; n < 6 && !found && document.body.contains(ov); n++) {
             await new Promise(r => setTimeout(r, 2500));
             const st = parseWifiInfo(await ask("$I"));
             if (st && st.mode === "STA" && st.ip && !isApIp(st.ip)) found = st.ip;
           }
-          out.className = found ? "wifi-note wifi-ok" : "wifi-note wifi-bad";
-          out.textContent = found ? `✓ ${t("wifi.joinedAt", { ssid, ip: found })}` : `✗ ${t("wifi.joinFailed", { ssid })}`;
+          m.result.join = found ? { cls: "wifi-note wifi-ok", text: `✓ ${t("wifi.joinedAt", { ssid, ip: found })}` } : { cls: "wifi-note wifi-bad", text: `✗ ${t("wifi.joinFailed", { ssid })}` };
+          show();
           if (found) { try { localStorage.setItem(KEY_HOST, found); } catch { /* egal */ } log(t("wifi.joinedAt", { ssid, ip: found })); }
         }
         return;
       }
-      res.innerHTML = `✓ ${esc(t("wifi.done"))}${plan.restart ? ` <button id="wifi-restart" class="btn-secondary">↻ ${esc(t("wifi.restart"))}</button>` : ` ${esc(t("wifi.powerCycle"))}`}`;
-      const rb = ov.querySelector("#wifi-restart") as HTMLButtonElement | null;
-      if (rb) rb.onclick = async () => {
-        if (!window.confirm(t("wifi.restartConfirm"))) return;
-        try {
-          if (plan.route === "web") await invoke<string>("esp_web_command", { host, command: plan.restart });
-          else await sendAndWait(plan.restart, 3000, true);
-        } catch { /* Board startet neu – Verbindung bricht ab */ }
-        log(t("wifi.restarted"));
-        close();
-      };
+      restartFor = plan.restart ? { route: plan.route, restart: plan.restart, host } : null;
+      m.result = plan.restart
+        ? { cls: "wifi-result ok", text: `✓ ${t("wifi.done")} `, btn: `↻ ${t("wifi.restart")}`, join: null }
+        : { cls: "wifi-result ok", text: `✓ ${t("wifi.done")} ${t("wifi.powerCycle")}`, btn: "", join: null };
+      show();
     } catch (e) {
-      res.className = "wifi-result bad";
-      const m = e instanceof Error ? e.message : String(e);
-      const k = "cam.ipErr." + m;
-      res.textContent = `✗ ${t("wifi.failed", { e: t(k) !== k ? t(k) : m })}`;
-      btn.disabled = false;
+      const msg = e instanceof Error ? e.message : String(e);
+      const k = "cam.ipErr." + msg;
+      m.result = { cls: "wifi-result bad", text: `✗ ${t("wifi.failed", { e: t(k) !== k ? t(k) : msg })}`, btn: "", join: null };
+      m.send = false;
+      show();
     }
   };
+  const restart = async () => {
+    const r = restartFor;
+    if (!r || !window.confirm(t("wifi.restartConfirm"))) return;
+    try {
+      if (r.route === "web") await invoke<string>("esp_web_command", { host: r.host, command: r.restart });
+      else await sendAndWait(r.restart, 3000, true);
+    } catch { /* Board startet neu – Verbindung bricht ab */ }
+    log(t("wifi.restarted"));
+    close();
+  };
+  q("wifi-send").onclick = () => void send();
+  // Knöpfe, die neu gezeichnet werden (WLAN aus der Liste, eigenes WLAN an, Neustart): Klick über das Fenster
+  ov.addEventListener("click", e => {
+    const el = e.target as HTMLElement;
+    const ap = el.closest<HTMLElement>("#wifi-aps .wifi-ap");
+    if (ap) {
+      q("wifi-ssid").value = ap.dataset.ssid!;
+      m.apsShown = false;
+      refresh();
+      q("wifi-pw").focus();
+      return;
+    }
+    if (el.closest("#wifi-ap-on")) { void apOnClick(); return; }
+    if (el.closest("#wifi-restart")) void restart();
+  });
+
+  refresh();
+  setTimeout(() => q("wifi-ssid").focus(), 0);
+  // Board mit WLAN: gleich nach Netzen suchen (nur für „In mein Heimnetz“ sinnvoll)
+  if (fw !== "none") void doScan();
 }
