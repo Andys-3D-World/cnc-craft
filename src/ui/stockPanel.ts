@@ -19,7 +19,7 @@ import { updateDimensionInputs } from "../uiInputs";
 import { checkpoint } from "../editor/history";
 import { generateGcodeFull } from "../cam";
 import { icon } from "./icons";
-import { drawOptions } from "./rustLists";
+import { drawOptions, rustDraw } from "./rustLists";
 
 function state(): any { return (window as any).cncState; }
 function esc(s: string): string {
@@ -257,14 +257,16 @@ export function openPlateQuestion(mode: MachineMode) {
   const ov = document.createElement("div");
   ov.id = "stock-dialog-overlay";
   ov.className = "dlg-overlay";
-  ov.innerHTML = `
+  const askText = t("stock.askText", {
+    mode: t("mode." + mode), w: s.w, h: s.h, p: usedPercent(s).toFixed(1),
+    date: last ? fmtDate(last.date) : "–", label: last ? esc(last.label) : "–"
+  });
+  // Schalter „Rust“: das Gerüst zeichnet src-ui/jobdlg.rs (Übersetzungen mit <b>, der Name ist oben geschützt); Bild und Klicks bleiben hier
+  if (!rustDraw("mount_plate_question", ov, { title: t("stock.askTitle"), text: askText, hint: t("stock.askHint"), keep: t("stock.keep"), fresh: t("stock.fresh") })) ov.innerHTML = `
     <div class="dlg-box" role="dialog" style="width:400px;">
       <h3>🧱 ${t("stock.askTitle")}</h3>
       <canvas id="stock-preview" width="360" height="200" class="stock-preview"></canvas>
-      <div style="font-size:0.84rem;line-height:1.45;">${t("stock.askText", {
-        mode: t("mode." + mode), w: s.w, h: s.h, p: usedPercent(s).toFixed(1),
-        date: last ? fmtDate(last.date) : "–", label: last ? esc(last.label) : "–"
-      })}</div>
+      <div style="font-size:0.84rem;line-height:1.45;">${askText}</div>
       <div class="dlg-hint">${t("stock.askHint")}</div>
       <div class="dlg-buttons" style="flex-direction:column;">
         <button id="stock-keep" class="btn-primary">✔ ${t("stock.keep")}</button>

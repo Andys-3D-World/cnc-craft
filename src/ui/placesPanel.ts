@@ -193,7 +193,19 @@ function openPlaceDialog(edit: Place | null) {
   const ov = document.createElement("div");
   ov.id = "place-overlay";
   ov.className = "dlg-overlay";
-  ov.innerHTML = `
+  // Schalter „Rust“: das Gerüst zeichnet src-ui/jobdlg.rs; Werte, Ecke, Übernehmen und Speichern bleiben hier
+  const N = (id: string, label: string, v: number | string) => ({ id, label, value: String(v) });
+  if (!rustDraw("mount_place", ov, {
+    title: t(edit ? "place.editTitle" : "place.newTitle"), hint: t("place.dlgHint"), nameL: t("place.name"), name: e.name, maxLen: MAX_PLACE_NAME,
+    kindL: t("place.kind"), kindStop: t("place.kind.stop"), kindVise: t("place.kind.vise"),
+    cornerL: t("place.corner"), corners: CORNERS.map(c => [c, t("place.c." + c)]),
+    whereText: t("place.where", { w: fmtLenU(s0.w), h: fmtLenU(s0.h) }), fromZero: t("place.fromZero"), fromPos: t("place.fromPos"),
+    xy: [N("pl-x", t("place.x"), e.x), N("pl-y", t("place.y"), e.y)],
+    wcsL: t("place.wcs"), wcsActive: t("place.wcsActive"), wcs: WCS_LIST,
+    clampL: t("place.clamp"), clampY: t("place.clamp.y"), clampX: t("place.clamp.x"),
+    jaws: [N("pl-jawW", t("place.jawW"), e.jawW), N("pl-jawD", t("place.jawD"), e.jawD), N("pl-jawOff", t("place.jawOff"), e.jawOff), N("pl-jawZ", t("place.jawZ"), e.jawZ)],
+    cancel: t("ko.cancel"), save: t("tool.save"),
+  })) ov.innerHTML = `
     <div class="dlg-box" role="dialog" style="width:470px;max-height:92vh;overflow:auto;">
       <h3>${esc(t(edit ? "place.editTitle" : "place.newTitle"))}</h3>
       <div class="dlg-hint">${esc(t("place.dlgHint"))}</div>

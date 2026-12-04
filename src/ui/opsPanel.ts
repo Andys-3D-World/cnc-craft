@@ -245,7 +245,13 @@ export function openAssignTools() {
   ov.id = "assign-overlay";
   ov.className = "dlg-overlay";
   const tools = getTools();
-  ov.innerHTML = `
+  // Schalter „Rust“: das Gerüst zeichnet src-ui/jobdlg.rs; Lesen und Klicks bleiben hier
+  if (!rustDraw("mount_assign", ov, {
+    title: t("ops.assignTitle"), desc: t(sel.length ? "ops.assignDescSel" : "ops.assignDescAll", { n: scope.length }),
+    rows: kinds.map(k => ({ kind: k, label: kindLabel(k), count: String(count.get(k)) })),
+    keepV: KEEP, keep: t("ops.keep"), toolDefault: t("ops.toolDefault"), tools: tools.map(tl => [tl.id, toolLabel(tl)]),
+    none: t("ops.assignNone"), cancel: t("dlg.cancel"), ok: t("ops.assignApply"),
+  })) ov.innerHTML = `
     <div class="dlg-box" role="dialog" style="width:460px;">
       <h3>🔧 ${esc(t("ops.assignTitle"))}</h3>
       <div class="dlg-hint">${esc(t(sel.length ? "ops.assignDescSel" : "ops.assignDescAll", { n: scope.length }))}</div>

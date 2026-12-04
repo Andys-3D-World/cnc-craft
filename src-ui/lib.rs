@@ -67,6 +67,7 @@ mod twow;
 mod toolform;
 mod menuw;
 mod jobw;
+mod jobdlg;
 mod sb;
 mod scale;
 mod shelf;
