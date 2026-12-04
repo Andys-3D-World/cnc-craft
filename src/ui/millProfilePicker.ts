@@ -11,6 +11,7 @@ import { getMillProfiles, makeCutData, cleanCutData, cutDataFits, profileFitsDia
 import { extraOps } from "../ops";
 import { openMaterialDb } from "./materialDbDialog";
 import { fmtDia } from "../units";
+import { drawOptions, type SelOpt } from "./rustLists";
 
 const MIXED = "__mixed__";
 const OTHER = "__other__";
@@ -118,18 +119,16 @@ export function refreshMillProfilePicker(force = false) {
     || (only.startsWith("p:") && profiles.some(p => "p:" + p.id === only))
     || (only.startsWith("m:") && MATERIALS.some(m => "m:" + m.id === only));
   const label = cleanCutData(shapes.find(s => s.cutData)?.cutData)?.label || "?";
-  const opts: string[] = [];
-  if (only === MIXED) opts.push(`<option value="${MIXED}" disabled>${esc(t("tool.mixed"))}</option>`);
-  if (!known) opts.push(`<option value="${OTHER}" disabled>${esc(label)}</option>`);
-  opts.push(`<option value="">${esc(t("mprof.useTool"))}</option>`);
+  const opts: SelOpt[] = [];
+  if (only === MIXED) opts.push({ v: MIXED, l: t("tool.mixed"), dis: true });
+  if (!known) opts.push({ v: OTHER, l: label, dis: true });
+  opts.push({ v: "", l: t("mprof.useTool") });
   if (profiles.length) {
-    opts.push(`<optgroup label="${esc(t("mprof.own"))}">`
-      + profiles.map(p => `<option value="p:${esc(p.id)}">${esc(p.name)}${p.diameter ? ` · ${fmtDia(p.diameter)}` : ""}</option>`).join("")
-      + "</optgroup>");
+    opts.push({ group: t("mprof.own"), items: profiles.map(p => ({ v: "p:" + p.id, l: p.name + (p.diameter ? ` · ${fmtDia(p.diameter)}` : "") })) });
   }
-  opts.push(`<optgroup label="${esc(t("mprof.builtin"))}">`
-    + MATERIALS.map(m => `<option value="m:${esc(m.id)}">${esc(materialName(m.id))}</option>`).join("") + "</optgroup>");
-  sel.innerHTML = opts.join("");
+  opts.push({ group: t("mprof.builtin"), items: MATERIALS.map(m => ({ v: "m:" + m.id, l: materialName(m.id) })) });
+  // Schalter „Rust“: Einträge zeichnet src-ui/jobw.rs
+  drawOptions(sel, opts);
   sel.value = known ? only : OTHER;
 
   const status = document.getElementById("mprof-status");

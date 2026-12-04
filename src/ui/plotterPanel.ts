@@ -22,6 +22,7 @@ import { sendSettings, setSendSettings, sendState, startSend, stopSend, initPlot
 import { listPorts } from "../machine";
 import { askChoice } from "./unsavedDialog";
 import { PROFILES } from "../machines/profiles";
+import { rustDraw } from "./rustLists";
 
 const K = MM_TO_PIXEL;
 const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
@@ -164,7 +165,8 @@ function showResult(lines: string[], bad = false) {
   const r = el("plt-result");
   if (!r) return;
   r.style.color = bad ? "var(--color-warning)" : "";
-  r.innerHTML = lines.map(esc).join("<br>");
+  // Schalter „Rust“: Zeilen zeichnet src-ui/jobw.rs
+  if (!rustDraw("mount_lines", r, lines.map(text => ({ text })))) r.innerHTML = lines.map(esc).join("<br>");
 }
 
 /** Ask Rust; shows the result line and keeps the preview. Returns the output or null. */

@@ -13,6 +13,7 @@ import { getTools, getTool, toolForShape, toolLabel } from "../toolLibrary";
 import { CBORE_SCREWS, OP_KINDS, OpKind, ShapeOp, extraOps } from "../ops";
 import { cleanMillDir, type MillDir } from "../millDir";
 import { fmtLenShort, unitName } from "../units";
+import { drawOptions, rustDraw } from "./rustLists";
 
 const MILL_DIRS: MillDir[] = ["", "climb", "conventional"];
 /** Arten, bei denen die Fräsrichtung etwas bedeutet (Gewinde läuft immer im Gleichlauf, siehe threadMill.ts) */
@@ -31,6 +32,11 @@ function esc(s: string): string {
   return s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c] as string));
 }
 const kindLabel = (k: string) => t("ops.kind." + k);
+/** Texte der Liste für den Rust-Teil (gleiche Schlüssel wie T()/tip() unten) */
+const OPS_TX = ["ops.firstTip", "ops.delTip", "ops.cw", "ops.cwTip", "ops.threadLen", "ops.threadLenTip", "ops.threadD", "ops.threadDTip",
+  "ops.threadPitch", "ops.threadPitchTip", "ops.threadPasses", "ops.threadPassesTip", "ops.threadSpring", "ops.threadSpringTip",
+  "ops.threadLeft", "ops.threadLeftTip", "ops.screw", "ops.screwTip", "ops.cboreD", "ops.cboreDTip", "ops.cboreDepthTip", "rp.depth",
+  "rp.millDir", "rp.millDirTip"];
 const modeOf = (s: any) => s.millingMode || "outside";
 
 /** „Gilt für“: alle ausgewählten Formen oder nur die mit dieser ersten Bearbeitung */
@@ -155,8 +161,8 @@ export function refreshOps(force = false) {
   const forSel = document.getElementById("ops-for") as HTMLSelectElement | null;
   if (forRow && forSel) {
     forRow.style.display = kinds.size > 1 ? "" : "none";
-    forSel.innerHTML = `<option value="all">${esc(t("ops.forAll", { n: sel.length }))}</option>`
-      + [...kinds.entries()].map(([k, n]) => `<option value="${k}">${esc(t("ops.forKind", { k: kindLabel(k), n }))}</option>`).join("");
+    drawOptions(forSel, [{ v: "all", l: t("ops.forAll", { n: sel.length }) },
+      ...[...kinds.entries()].map(([k, n]) => ({ v: k, l: t("ops.forKind", { k: kindLabel(k), n }) }))]);
     forSel.value = forKind;
   }
   if (!s0) { list.innerHTML = ""; return; }
@@ -165,6 +171,24 @@ export function refreshOps(force = false) {
     + tools.map(tl => `<option value="${tl.id}"${tl.id === id ? " selected" : ""}>${esc(toolLabel(tl))}</option>`).join("");
   const main = toolForShape(s0);
   const depth0 = typeof s0.millingDepth === "number" ? s0.millingDepth : -2;
+  // Schalter „Rust“: die Liste zeichnet src-ui/jobw.rs; Lesen und Klicks bleiben hier (readRows, data-del)
+  if (rustDraw("mount_ops_list", list, {
+    tx: Object.fromEntries(OPS_TX.map(k => [k, t(k)])),
+    first: `${kindLabel(s0.millingMode || "outside")} · ${main ? toolLabel(main) : "–"} · ${fmtLenShort(Number(depth0), 3)} ${unitName()}`,
+    rows: extraOps(s0).map(o => ({
+      kind: o.kind,
+      kinds: OP_KINDS.map(k => [k, kindLabel(k), k === o.kind]),
+      tools: [["", t("ops.toolDefault"), false], ...tools.map(tl => [tl.id, toolLabel(tl), tl.id === o.toolId])],
+      v: { cw: String(o.chamferW), depth: String(o.depth), td: String(o.threadD || 0), tp: String(o.threadPitch || 0), tn: String(o.threadPasses || 1), cd: String(o.cboreD) },
+      spring: !!o.threadSpring, left: !!o.threadLeft,
+      screws: CBORE_SCREWS.map(c => [c.id, c.d === o.cboreD && Math.abs(c.depth + o.depth) < 0.01]),
+      dirs: DIR_KINDS.includes(o.kind) ? MILL_DIRS.map(d => [d, t("rp.millDir." + (d || "default")), d === (o.millDir || "")]) : [],
+    })),
+  })) {
+    const scope = document.getElementById("ops-scope");
+    if (scope) scope.textContent = tg.length > 1 ? t("ops.scope", { n: tg.length }) : "";
+    return;
+  }
   const first = `
     <div class="ops-row ops-first" style="padding:4px 0;border-bottom:1px solid rgba(255,255,255,0.06);" ${tip("ops.firstTip")}>
       <b>1.</b> ${esc(kindLabel(s0.millingMode || "outside"))} · ${esc(main ? toolLabel(main) : "–")} · ${fmtLenShort(Number(depth0), 3)} ${unitName()}

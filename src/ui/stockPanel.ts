@@ -19,6 +19,7 @@ import { updateDimensionInputs } from "../uiInputs";
 import { checkpoint } from "../editor/history";
 import { generateGcodeFull } from "../cam";
 import { icon } from "./icons";
+import { drawOptions } from "./rustLists";
 
 function state(): any { return (window as any).cncState; }
 function esc(s: string): string {
@@ -103,9 +104,10 @@ export function initStockPanel(redraw: () => void, log: (s: string) => void) {
     const sel = document.getElementById("rem-list") as HTMLSelectElement | null;
     if (!sel) return;
     const keep = sel.value, list = mine();
-    sel.innerHTML = list.length
-      ? list.map(r => `<option value="${esc(r.name)}">${esc(r.name)} · ${esc(t("rem.item", { w: r.w, h: r.h, a: freeArea(r).toFixed(2) }))}</option>`).join("")
-      : `<option value="">${esc(t("rem.none"))}</option>`;
+    // Schalter „Rust“: Einträge zeichnet src-ui/jobw.rs
+    drawOptions(sel, list.length
+      ? list.map(r => ({ v: r.name, l: `${r.name} · ${t("rem.item", { w: r.w, h: r.h, a: freeArea(r).toFixed(2) })}` }))
+      : [{ v: "", l: t("rem.none") }]);
     if (list.some(r => r.name === keep)) sel.value = keep;
     for (const id of ["rem-load", "rem-delete"]) { const b = document.getElementById(id) as HTMLButtonElement | null; if (b) b.disabled = !list.length; }
   };

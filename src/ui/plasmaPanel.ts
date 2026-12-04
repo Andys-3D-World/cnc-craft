@@ -10,6 +10,7 @@
  *    Anti-Dive und kleine Löcher (ohne THC, langsamer)
  */
 import { t, T, tip } from "../i18n/i18n";
+import { rustDraw } from "./rustLists";
 import {
   getCuts, activeCut, setActiveCut, cutForShape, getCut, cutInfo, openCutDialog, moveCut,
   plasmaSettings, setPlasmaSettings, PLASMA_CHANGED
@@ -265,7 +266,16 @@ export function refreshPlasmaPanel(force = false) {
   const counts = new Map<string, number>();
   for (const s of st.shapes) { const c = cutForShape(s); if (c) counts.set(c.id, (counts.get(c.id) || 0) + 1); }
   const cuts = getCuts();
-  list.innerHTML = cuts.map((c, i) => `
+  // Schalter „Rust“: die Zeilen zeichnet src-ui/jobw.rs; Klicks bleiben hier (data-cut-id, data-act)
+  const drawn = rustDraw("mount_layer_rows", list, {
+    kind: "cut", up: t("laser.upTip"), down: t("laser.downTip"), edit: t("plasma.editTip"),
+    rows: cuts.map(c => ({
+      id: c.id, sel: selCuts.has(c.id), tip: t(shapes.length ? "plasma.rowTipAssign" : "plasma.rowTipDefault"), color: c.color,
+      mark: "", name: c.name, def: activeCut && activeCut.id === c.id ? t("laser.default") : "",
+      info: cutInfo(c), count: String(counts.get(c.id) || ""),
+    })),
+  });
+  if (!drawn) list.innerHTML = cuts.map((c, i) => `
     <div class="ll-row${selCuts.has(c.id) ? " sel" : ""}" data-cut-id="${c.id}" data-tip="${esc(t(shapes.length ? "plasma.rowTipAssign" : "plasma.rowTipDefault"))}">
       <span class="ll-swatch" style="background:${c.color}"></span>
       <span class="ll-text">

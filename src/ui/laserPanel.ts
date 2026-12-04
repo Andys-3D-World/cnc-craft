@@ -9,6 +9,7 @@
  *  - Reiter "Fräsen": Laser-Einstellungen (S-Max, M4/M3)
  */
 import { t, T, tip } from "../i18n/i18n";
+import { rustDraw } from "./rustLists";
 import {
   getLayers, activeLayer, setActiveLayer, layerForShape, getLayer, layerInfo,
   openLayerDialog, moveLayer, laserSettings, setLaserSettings, LAYERS_CHANGED
@@ -174,7 +175,16 @@ export function refreshLaserPanel(force = false) {
   for (const s of st.shapes) { const l = layerForShape(s); if (l) counts.set(l.id, (counts.get(l.id) || 0) + 1); }
 
   const layers = getLayers();
-  list.innerHTML = layers.map((l, i) => `
+  // Schalter „Rust“: die Zeilen zeichnet src-ui/jobw.rs; Klicks bleiben hier (data-layer-id, data-act)
+  const drawn = rustDraw("mount_layer_rows", list, {
+    kind: "layer", up: t("laser.upTip"), down: t("laser.downTip"), edit: t("laser.editTip"),
+    rows: layers.map(l => ({
+      id: l.id, sel: selLayers.has(l.id), tip: t(shapes.length ? "laser.rowTipAssign" : "laser.rowTipDefault"), color: l.color,
+      mark: l.mode !== "line" ? "▦" : "", name: l.name, def: activeLayer && activeLayer.id === l.id ? t("laser.default") : "",
+      info: layerInfo(l), count: String(counts.get(l.id) || ""),
+    })),
+  });
+  if (!drawn) list.innerHTML = layers.map((l, i) => `
     <div class="ll-row${selLayers.has(l.id) ? " sel" : ""}" data-layer-id="${l.id}" data-tip="${esc(t(shapes.length ? "laser.rowTipAssign" : "laser.rowTipDefault"))}">
       <span class="ll-swatch" style="background:${l.color}">${l.mode !== "line" ? "▦" : ""}</span>
       <span class="ll-text">

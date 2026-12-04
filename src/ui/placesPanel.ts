@@ -29,6 +29,7 @@ import {
 import { activePlace, dropPlace, machineKey, places, PLACES_CHANGED, putPlace, setActivePlace } from "../placesStore";
 import { fromZeroNow, placesNow, zeroBlockedNow } from "../placesRust";
 import { askChoice } from "./unsavedDialog";
+import { drawOptions, rustDraw } from "./rustLists";
 
 let log: (s: string) => void = () => {};
 let redraw = () => {};
@@ -84,26 +85,30 @@ export function initPlacesPanel(redrawFn: () => void, logFn: (s: string) => void
   let shown = "";
   const fillList = () => {
     const a = activePlace();
-    sel.innerHTML = `<option value="">${esc(t(places().length ? "place.none" : "place.empty"))}</option>`
-      + places().map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("");
+    // Schalter „Rust“: Einträge und Info-Zeilen zeichnet src-ui/jobw.rs
+    drawOptions(sel, [{ v: "", l: t(places().length ? "place.none" : "place.empty") }, ...places().map(p => ({ v: p.id, l: p.name }))]);
     sel.value = a?.id || "";
     shown = "";
     refresh();
   };
   const refresh = () => {
     const a = activePlace(), s = getStock(), c = a ? calc(a, s) : null, b: string = c ? c.blocked : blocked();
-    const lines: string[] = [];
+    const lines: { text: string; style?: string }[] = [];
     if (a && c) {
-      lines.push(esc(t("place.info", { corner: t("place.c." + a.corner), x: fmtLenU(a.x), y: fmtLenU(a.y), w: fmtLenU(s.w), h: fmtLenU(s.h) })));
+      lines.push({ text: t("place.info", { corner: t("place.c." + a.corner), x: fmtLenU(a.x), y: fmtLenU(a.y), w: fmtLenU(s.w), h: fmtLenU(s.h) }) });
       if (machine.connected && wcsAvailable() && homed() && (!a.wcs || a.wcs === machine.wcs)) {
         const o = c.offset;
-        lines.push(o.ok ? `<span style="color:var(--color-success,#34d17b);">✔ ${esc(t("place.match"))}</span>`
-          : `<span style="color:var(--color-warning);">⚠ ${esc(t("place.differs", { dx: fmtLenU(o.dx), dy: fmtLenU(o.dy) }))}</span>`);
+        lines.push(o.ok ? { text: "✔ " + t("place.match"), style: "color:var(--color-success,#34d17b);" }
+          : { text: "⚠ " + t("place.differs", { dx: fmtLenU(o.dx), dy: fmtLenU(o.dy) }), style: "color:var(--color-warning);" });
       }
-      if (b) lines.push(esc(t("place.why." + b)));
+      if (b) lines.push({ text: t("place.why." + b) });
     }
-    const html = lines.join("<br>");
-    if (html !== shown) { shown = html; $("place-info")!.innerHTML = html; }
+    const html = lines.map(l => l.style ? `<span style="${l.style}">${esc(l.text)}</span>` : esc(l.text)).join("<br>");
+    if (html !== shown) {
+      shown = html;
+      const info = $("place-info")!;
+      if (!rustDraw("mount_lines", info, lines)) info.innerHTML = html;
+    }
     $<HTMLButtonElement>("place-zero")!.disabled = !a || (b !== "" && b !== "home"); // „home“: beim Klick erst $$ lesen, dann sagen, warum
     $<HTMLButtonElement>("place-edit")!.disabled = !a;
     $<HTMLButtonElement>("place-del")!.disabled = !a;

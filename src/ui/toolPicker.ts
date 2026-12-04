@@ -18,6 +18,7 @@ import {
 } from "../toolLibrary";
 import { openToolDialog } from "./toolEditor";
 import { orderToolGroups } from "../cam";
+import { drawOptions, rustDraw, type SelOpt } from "./rustLists";
 
 const DEFAULT = "__default__";
 const MIXED = "__mixed__";
@@ -165,19 +166,20 @@ export function refreshToolPicker(force = false) {
   // ---- Auswahlfeld ----
   let value: string;
   let shown: MillingTool | null;
-  const opts: string[] = [];
+  const opts: SelOpt[] = [];
   if (shapes.length) {
     const own = new Set(shapes.map(s => (getTool(s.toolId) ? s.toolId : "")));
     if (own.size > 1) { value = MIXED; shown = null; }
     else { const only = [...own][0] as string; value = only || DEFAULT; shown = only ? getTool(only) : def; }
-    if (value === MIXED) opts.push(`<option value="${MIXED}" disabled>${esc(t("tool.mixed"))}</option>`);
-    opts.push(`<option value="${DEFAULT}">${esc(t("tool.useDefault", { name: def ? toolLabel(def) : "–" }))}</option>`);
+    if (value === MIXED) opts.push({ v: MIXED, l: t("tool.mixed"), dis: true });
+    opts.push({ v: DEFAULT, l: t("tool.useDefault", { name: def ? toolLabel(def) : "–" }) });
   } else {
     value = def?.id || "";
     shown = def;
   }
-  tools.forEach(tl => opts.push(`<option value="${tl.id}">${esc(toolLabel(tl))}</option>`));
-  sel.innerHTML = opts.join("");
+  tools.forEach(tl => opts.push({ v: tl.id, l: toolLabel(tl) }));
+  // Schalter „Rust“: Einträge zeichnet src-ui/jobw.rs
+  drawOptions(sel, opts);
   sel.value = value;
 
   // ---- Restmaterial ----
@@ -185,9 +187,11 @@ export function refreshToolPicker(force = false) {
   if (rest && shapes.length) {
     const ids = new Set(shapes.map(s => (getTool(s.restToolId) ? s.restToolId : "")));
     const rv = ids.size > 1 ? MIXED : [...ids][0] as string;
-    rest.innerHTML = (rv === MIXED ? `<option value="${MIXED}" disabled>${esc(t("tool.mixed"))}</option>` : "")
-      + `<option value="">${esc(t("tool.restNone"))}</option>`
-      + tools.map(tl => `<option value="${tl.id}">${esc(toolLabel(tl))}</option>`).join("");
+    drawOptions(rest, [
+      ...(rv === MIXED ? [{ v: MIXED, l: t("tool.mixed"), dis: true }] : []),
+      { v: "", l: t("tool.restNone") },
+      ...tools.map(tl => ({ v: tl.id, l: toolLabel(tl) })),
+    ]);
     rest.value = rv;
   }
 
@@ -214,6 +218,11 @@ function renderSummary() {
   const st = state();
   if (!box || !st) return;
   const groups = orderToolGroups(st.shapes);
+  if (rustDraw("mount_tool_summary", box, {
+    none: t("tool.noShapes"),
+    rows: groups.map(g => ({ id: g.tool ? g.tool.id : "", tip: g.tool ? t("tool.selectByTool") : null, color: g.tool ? toolColor(g.tool) : "var(--accent-color)", name: g.tool ? toolLabel(g.tool) : "–", count: t("tool.shapeCount", { n: g.shapes.length }) })),
+    hint: groups.length > 1 ? t("tool.changesHint", { n: groups.length - 1 }) : "",
+  })) return;
   if (!groups.length) { box.innerHTML = `<div class="tool-scope">${esc(t("tool.noShapes"))}</div>`; return; }
   box.innerHTML = groups.map((g, i) => `
     <div class="tool-sum-row" data-tool-id="${g.tool ? g.tool.id : ""}" ${g.tool ? `data-tip="${esc(t("tool.selectByTool"))}"` : ""}>
