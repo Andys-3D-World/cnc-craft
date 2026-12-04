@@ -1,5 +1,5 @@
 /** WERKZEUGMAGAZIN – Fenster: welche Werkzeuge liegen wo, und (Reihe) wie gewechselt wird. Rechnung: magazine.ts */
-import { t } from "../i18n/i18n";
+import { t, keysWithPrefix } from "../i18n/i18n";
 import { rustOnly } from "../wasm/rustNow";
 import { machine, MACHINE_EVENT } from "../machine";
 import { getTools, toolLabel } from "../toolLibrary";
@@ -12,12 +12,145 @@ import { confirmSpindle, spindleKnown, spindleText } from "./magazineStart";
 import { reportsInches } from "../units";
 import { esc } from "../setupSheet";
 import { isMill } from "../machineMode";
+import { options } from "../editor/editorState";
+import { loadRustUi } from "../rustUi";
 
 let listening = false;
 let paintOpen: (() => void) | null = null;
 
 export function openMagazine(log: (s: string) => void) {
   if (!isMill()) return;
+  if (!options.rust2d) { magazineTs(log); return; }
+  void loadRustUi().then(ui => {
+    // Schalter inzwischen aus oder Rust fehlt: das bisherige Fenster
+    if (!ui?.open_magazine || !options.rust2d) { magazineTs(log); return; }
+    magazineRust(ui, log);
+  });
+}
+
+/** neuen Stand speichern – sofort in Rust (magazine.rs als WebAssembly), sonst im Fenster */
+function put(next: Magazine) {
+  const prev = magazine(), r = rustOnly<Magazine>("magazine_forget", { prev: JSON.parse(JSON.stringify(prev)), raw: JSON.parse(JSON.stringify(next ?? null)) }, "magazineForget", (x: unknown) => x, (x: any) => !!x && typeof x === "object" && Array.isArray(x.slots));
+  saveMagazine(r);
+}
+function busyNow() { return toolChangeBusy() || machine.job.active; }
+function rackState(m: Magazine) {
+  const b = m.kind === "rack" ? atcBlocked() : { why: "" as const, n: 0 }, p = rackRules(m, { grbl: true, firmware: "", homed: true, inches: false, sensor: true }).problem;
+  return { warn: !!(p.why || b.why), text: p.why ? "⚠ " + t("mag.why." + p.why, { n: p.n }) : b.why ? "⚠ " + t("mag.why." + b.why, { n: b.n }) : "✔ " + t("mag.ready") };
+}
+
+// Bedienung – gleich für beide Fenster: sie bekommen das Feld selbst (data-g / data-s, Zeile tr[data-n]); Werte über
+// feld.value, damit die Zoll-Schicht (unitFields) wie bisher umrechnet
+function gChange(i: HTMLInputElement | HTMLSelectElement, log: (s: string) => void, paint: () => void) {
+  if (toolChangeBusy()) { i.blur(); paint(); return; }
+  const k = i.dataset.g!, cur: any = { ...magazine() };
+  if (k === "open" || k === "close") { const c = cleanOutput(i.value); if (i.value.trim() && !c) log(t("mag.badOut")); cur[k] = c; }
+  else if (k === "always" || k === "auto") cur[k] = (i as HTMLInputElement).checked;
+  else if (i.tagName === "SELECT") cur[k] = i.value;
+  else { const v = parseFloat(i.value); if (Number.isFinite(v)) cur[k] = v; }
+  i.blur(); put(cur); paint();
+}
+function slotChange(n: number, f: (s: any) => any, paint: () => void) {
+  if (toolChangeBusy()) { paint(); return; }
+  const cur = magazine(); put({ ...cur, slots: cur.slots.map(s => s.n === n ? f({ ...s }) : s) }); paint();
+}
+function sChange(i: HTMLInputElement | HTMLSelectElement, paint: () => void) {
+  const tr = i.closest<HTMLElement>("tr[data-n]")!, n = parseInt(tr.dataset.n!, 10), k = i.dataset.s!;
+  i.blur();
+  if (k === "toolId") { slotChange(n, s => ({ ...s, toolId: i.value }), paint); return; }
+  // eine Stelle gilt erst, wenn alle drei Zahlen da sind
+  const val = (a: string) => parseFloat(tr.querySelector<HTMLInputElement>(`[data-s="${a}"]`)!.value);
+  const x = val("x"), y = val("y"), z = val("z");
+  if ([x, y, z].every(Number.isFinite)) slotChange(n, s => ({ ...s, x, y, z, set: true }), paint);
+}
+function here(n: number, log: (s: string) => void, paint: () => void) {
+  const homed = ((parseFloat(machine.settings.get("$22") ?? "") | 0) & 1) === 1 && machine.homeState !== "lost" && machine.homeState !== "pending";
+  const why = !machine.connected || machine.protocol !== "grbl" ? "grbl" : !homed ? "home" : reportsInches(machine.settings.get("$13")) ? "inch" : "";
+  if (why) { log(t("mag.why." + why, { n })); return; }
+  if (machine.status.state !== "Idle" || toolChangeBusy()) { log(t("m.jogNotIdle", { s: machine.status.state })); return; }
+  const [x, y, z] = machine.status.mpos.map(v => +v.toFixed(3));
+  slotChange(n, s => ({ ...s, x, y, z, set: true }), paint);
+  log(t("mag.hereDone", { n, x, y, z }));
+}
+function delSlot(n: number, paint: () => void) {
+  if (toolChangeBusy()) return;
+  const cur = magazine(); put({ ...cur, slots: cur.slots.filter(s => s.n !== n) }); paint();
+}
+function addSlot() {
+  const cur = magazine(), n = cur.slots.length ? Math.max(...cur.slots.map(s => s.n)) + 1 : 1;
+  put({ ...cur, slots: [...cur.slots, { n, toolId: "", x: 0, y: 0, z: 0, set: false, okGet: false, okPut: false }] });
+}
+function spindleChange(v: string) {
+  saveMagazine({ ...magazine(), inSpindle: parseInt(v, 10) }); if (magazine().inSpindle >= 0) spindleKnown();
+}
+async function move(what: AtcJob, n: number, log: (s: string) => void, paint: () => void, close: () => void) {
+  if (what !== "look") {
+    const b = atcBlocked();
+    if (b.why) { log(t("mag.why." + b.why, { n: b.n })); return; }
+    if (!await confirmSpindle()) { paint(); return; }
+  }
+  close(); // oben muss „Stopp“ frei sein, solange sich etwas bewegt
+  if (!await atcManual(what, n)) return;
+  if (what !== "look") spindleKnown();
+  openMagazine(log);
+}
+function listen() {
+  if (listening) return;
+  listening = true;
+  window.addEventListener(MAGAZINE_CHANGED, () => paintOpen?.());
+  window.addEventListener("cnc-language-changed", () => paintOpen?.());
+  window.addEventListener(MACHINE_EVENT, (e: Event) => { const ty = (e as CustomEvent).detail?.type; if (ty && ty !== "status" && ty !== "text") paintOpen?.(); });
+  onToolChange(() => paintOpen?.());
+}
+
+/** Alles, was das Rust-Fenster zeichnet – schon übersetzt und als Text, wie es im bisherigen Fenster stand */
+function magModel() {
+  const m = magazine(), busy = busyNow(), st = rackState(m), n = (v: number) => `${v}`;
+  return {
+    tx: Object.fromEntries([...keysWithPrefix("mag."), "rem.delete", "dlg.close"].map(k => [k, t(k)])),
+    kind: m.kind, busy, hint: t("mag.hint." + m.kind),
+    tools: getTools().map(x => ({ id: x.id, label: toolLabel(x) })),
+    slots: m.slots.map(s => ({ n: s.n, toolId: s.toolId, x: s.set ? n(s.x) : "", y: s.set ? n(s.y) : "", z: s.set ? n(s.z) : "", set: s.set, okGet: s.okGet, okPut: s.okPut })),
+    canAdd: m.slots.length < MAX_SLOTS,
+    inSpindle: String(m.inSpindle), spOpts: m.slots.map(s => ({ v: String(s.n), label: spindleText(s.n) })),
+    putOff: busy || m.inSpindle <= 0,
+    open: m.open, close: m.close, always: m.always, auto: m.auto, entry: m.entry, dir: m.dir,
+    nums: Object.fromEntries((["openS", "spinS", "slide", "zClear", "approach", "feedXY", "feedZ", "slow", "size", "top"] as const).map(k => [k, n(m[k])])),
+    zoneOff: !rackBox(m, { x: 0, y: 0 }),
+    shown: t(drawingZero() ? "mag.shown" : "mag.notShown"),
+    stateWarn: st.warn, state: st.text,
+  };
+}
+
+function magazineRust(ui: any, log: (s: string) => void) {
+  let push: ((json: string) => void) | null = null;
+  const close = () => { paintOpen = null; push = null; ui.close_magazine(); };
+  const paint = () => {
+    const ov = document.getElementById("mag-overlay"), act = document.activeElement as HTMLElement | null;
+    if (ov && act && ov.contains(act) && act.tagName === "INPUT") return; // nicht unter dem Tippen wegziehen
+    push?.(JSON.stringify(magModel()));
+  };
+  document.getElementById("mag-overlay")?.remove();
+  ui.open_magazine(JSON.stringify(magModel()), {
+    bind: (cb: (json: string) => void) => { push = cb; },
+    g: (el: HTMLInputElement | HTMLSelectElement) => gChange(el, log, paint),
+    s: (el: HTMLInputElement | HTMLSelectElement) => sChange(el, paint),
+    act: (a: string, n: number) => {
+      if (a === "here") here(n, log, paint);
+      else if (a === "del") delSlot(n, paint);
+      else if (a === "look" || a === "get") void move(a, n, log, paint, close);
+    },
+    add: () => addSlot(),
+    zone: () => insertRackZone(log),
+    put: () => void move("put", magazine().inSpindle, log, paint, close),
+    spindle: (v: string) => spindleChange(v),
+    close,
+  });
+  paintOpen = paint;
+  listen();
+}
+
+function magazineTs(log: (s: string) => void) {
   document.getElementById("mag-overlay")?.remove();
   const ov = document.createElement("div");
   ov.id = "mag-overlay";
@@ -26,11 +159,6 @@ export function openMagazine(log: (s: string) => void) {
   const close = () => { paintOpen = null; ov.remove(); };
   ov.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") close(); });
 
-  const put = (next: Magazine) => {
-    // at once in Rust (magazine.rs as WebAssembly), else in the window
-    const prev = magazine(), r = rustOnly<Magazine>("magazine_forget", { prev: JSON.parse(JSON.stringify(prev)), raw: JSON.parse(JSON.stringify(next ?? null)) }, "magazineForget", (x: unknown) => x, (x: any) => !!x && typeof x === "object" && Array.isArray(x.slots));
-    saveMagazine(r);
-  };
   const row = (label: string, input: string, tipKey = "") => `<label class="dlg-row"${tipKey ? ` title="${esc(t(tipKey))}"` : ""}><span>${esc(label)}</span>${input}</label>`;
   const num = (key: string, v: number, unit: string, step = "1") => `<span class="dlg-num"><input type="number" step="${step}" data-g="${key}" value="${v}"${unit === "mm" || unit === "mm/min" ? "" : ' data-unit="none"'}><em>${unit}</em></span>`;
   const sel = (key: string, v: string, list: [string, string][]) => `<select data-g="${key}">${list.map(([k, l]) => `<option value="${k}"${k === v ? " selected" : ""}>${esc(l)}</option>`).join("")}</select>`;
@@ -40,7 +168,7 @@ export function openMagazine(log: (s: string) => void) {
     const act = document.activeElement as HTMLElement | null;
     if (act && ov.contains(act) && act.tagName === "INPUT" && ov.dataset.ready) return; // nicht unter dem Tippen wegziehen
     ov.dataset.ready = "1";
-    const b = rack ? atcBlocked() : { why: "" as const, n: 0 }, p = rackRules(m, { grbl: true, firmware: "", homed: true, inches: false, sensor: true }).problem, busy = toolChangeBusy() || machine.job.active;
+    const st = rackState(m), busy = busyNow();
     const scroll = ov.querySelector(".dlg-box")?.scrollTop || 0;
     ov.innerHTML = `
     <div class="dlg-box mag-dlg" role="dialog" style="width:min(900px, calc(100vw - 32px));max-height:92vh;overflow:auto;">
@@ -83,73 +211,28 @@ export function openMagazine(log: (s: string) => void) {
       <div class="mag-cols"><div>${row(t("mag.size"), num("size", m.size, "mm"), "mag.sizeTip")}</div><div>${row(t("mag.top"), num("top", m.top, "mm"), "mag.topTip")}</div></div>
       <div class="dlg-buttons" style="justify-content:flex-start;"><button type="button" class="btn-secondary" id="mag-zone"${rackBox(m, { x: 0, y: 0 }) ? "" : " disabled"} title="${esc(t("mag.zoneTip"))}">${esc(t("mag.zone"))}</button></div>
       <div class="dlg-hint">${esc(t(drawingZero() ? "mag.shown" : "mag.notShown"))}</div>
-      <div class="dlg-hint" id="mag-state" style="${p.why || b.why ? "color:var(--color-warning);" : "color:var(--color-success);"}">${p.why ? "⚠ " + esc(t("mag.why." + p.why, { n: p.n })) : b.why ? "⚠ " + esc(t("mag.why." + b.why, { n: b.n })) : "✔ " + esc(t("mag.ready"))}</div>
+      <div class="dlg-hint" id="mag-state" style="${st.warn ? "color:var(--color-warning);" : "color:var(--color-success);"}">${esc(st.text)}</div>
       <div class="dlg-hint">${esc(t("mag.order"))}</div>` : ""}
       <div class="dlg-buttons"><button type="button" class="btn-primary" id="mag-close" style="margin-left:auto;">${esc(t("dlg.close"))}</button></div>
     </div>`;
     ov.querySelector(".dlg-box")!.scrollTop = scroll;
     const spSel = ov.querySelector<HTMLSelectElement>("#mag-spindle");
-    if (spSel) { spSel.value = String(m.inSpindle); spSel.disabled = busy; spSel.onchange = () => { saveMagazine({ ...magazine(), inSpindle: parseInt(spSel.value, 10) }); if (magazine().inSpindle >= 0) spindleKnown(); }; }
+    if (spSel) { spSel.value = String(m.inSpindle); spSel.disabled = busy; spSel.onchange = () => spindleChange(spSel.value); }
     ov.querySelector<HTMLElement>("#mag-close")!.onclick = close;
-    ov.querySelector<HTMLElement>("#mag-add")?.addEventListener("click", () => {
-      const cur = magazine(), n = cur.slots.length ? Math.max(...cur.slots.map(s => s.n)) + 1 : 1;
-      put({ ...cur, slots: [...cur.slots, { n, toolId: "", x: 0, y: 0, z: 0, set: false, okGet: false, okPut: false }] });
-    });
+    ov.querySelector<HTMLElement>("#mag-add")?.addEventListener("click", () => addSlot());
     ov.querySelector<HTMLElement>("#mag-zone")?.addEventListener("click", () => insertRackZone(log));
-    ov.querySelector<HTMLElement>("#mag-put")?.addEventListener("click", () => void move("put", magazine().inSpindle));
-    ov.querySelectorAll<HTMLInputElement | HTMLSelectElement>("[data-g]").forEach(i => i.addEventListener("change", () => {
-      if (toolChangeBusy()) { i.blur(); paint(); return; }
-      const k = i.dataset.g!, cur: any = { ...magazine() };
-      if (k === "open" || k === "close") { const c = cleanOutput(i.value); if (i.value.trim() && !c) log(t("mag.badOut")); cur[k] = c; }
-      else if (k === "always" || k === "auto") cur[k] = (i as HTMLInputElement).checked;
-      else if (i.tagName === "SELECT") cur[k] = i.value;
-      else { const v = parseFloat(i.value); if (Number.isFinite(v)) cur[k] = v; }
-      i.blur(); put(cur); paint();
-    }));
+    ov.querySelector<HTMLElement>("#mag-put")?.addEventListener("click", () => void move("put", magazine().inSpindle, log, paint, close));
+    ov.querySelectorAll<HTMLInputElement | HTMLSelectElement>("[data-g]").forEach(i => i.addEventListener("change", () => gChange(i, log, paint)));
     ov.querySelectorAll<HTMLElement>("tr[data-n]").forEach(tr => {
       const n = parseInt(tr.dataset.n!, 10);
-      const change = (f: (s: any) => any) => { if (toolChangeBusy()) { paint(); return; } const cur = magazine(); put({ ...cur, slots: cur.slots.map(s => s.n === n ? f({ ...s }) : s) }); paint(); };
-      tr.querySelectorAll<HTMLInputElement | HTMLSelectElement>("[data-s]").forEach(i => i.addEventListener("change", () => {
-        const k = i.dataset.s!;
-        i.blur();
-        if (k === "toolId") { change(s => ({ ...s, toolId: i.value })); return; }
-        // eine Stelle gilt erst, wenn alle drei Zahlen da sind
-        const val = (a: string) => parseFloat(tr.querySelector<HTMLInputElement>(`[data-s="${a}"]`)!.value);
-        const x = val("x"), y = val("y"), z = val("z");
-        if ([x, y, z].every(Number.isFinite)) change(s => ({ ...s, x, y, z, set: true }));
-      }));
-      tr.querySelector('[data-a="here"]')?.addEventListener("click", () => {
-        const homed = ((parseFloat(machine.settings.get("$22") ?? "") | 0) & 1) === 1 && machine.homeState !== "lost" && machine.homeState !== "pending";
-        const why = !machine.connected || machine.protocol !== "grbl" ? "grbl" : !homed ? "home" : reportsInches(machine.settings.get("$13")) ? "inch" : "";
-        if (why) { log(t("mag.why." + why, { n })); return; }
-        if (machine.status.state !== "Idle" || toolChangeBusy()) { log(t("m.jogNotIdle", { s: machine.status.state })); return; }
-        const [x, y, z] = machine.status.mpos.map(v => +v.toFixed(3));
-        change(s => ({ ...s, x, y, z, set: true }));
-        log(t("mag.hereDone", { n, x, y, z }));
-      });
-      tr.querySelector('[data-a="look"]')?.addEventListener("click", () => void move("look", n));
-      tr.querySelector('[data-a="get"]')?.addEventListener("click", () => void move("get", n));
-      tr.querySelector('[data-a="del"]')?.addEventListener("click", () => { if (toolChangeBusy()) return; const cur = magazine(); put({ ...cur, slots: cur.slots.filter(s => s.n !== n) }); paint(); });
+      tr.querySelectorAll<HTMLInputElement | HTMLSelectElement>("[data-s]").forEach(i => i.addEventListener("change", () => sChange(i, paint)));
+      tr.querySelector('[data-a="here"]')?.addEventListener("click", () => here(n, log, paint));
+      tr.querySelector('[data-a="look"]')?.addEventListener("click", () => void move("look", n, log, paint, close));
+      tr.querySelector('[data-a="get"]')?.addEventListener("click", () => void move("get", n, log, paint, close));
+      tr.querySelector('[data-a="del"]')?.addEventListener("click", () => delSlot(n, paint));
     });
   };
-  const move = async (what: AtcJob, n: number) => {
-    if (what !== "look") {
-      const b = atcBlocked();
-      if (b.why) { log(t("mag.why." + b.why, { n: b.n })); return; }
-      if (!await confirmSpindle()) { paint(); return; }
-    }
-    close(); // oben muss „Stopp“ frei sein, solange sich etwas bewegt
-    if (!await atcManual(what, n)) return;
-    if (what !== "look") spindleKnown();
-    openMagazine(log);
-  };
   paintOpen = paint;
-  if (!listening) {
-    listening = true;
-    window.addEventListener(MAGAZINE_CHANGED, () => paintOpen?.());
-    window.addEventListener("cnc-language-changed", () => paintOpen?.());
-    window.addEventListener(MACHINE_EVENT, (e: Event) => { const ty = (e as CustomEvent).detail?.type; if (ty && ty !== "status" && ty !== "text") paintOpen?.(); });
-    onToolChange(() => paintOpen?.());
-  }
+  listen();
   paint();
 }

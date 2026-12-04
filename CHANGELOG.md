@@ -2,6 +2,9 @@
 
 ## Next version (unreleased)
 
+**New**
+- **Switch "Rust": the machine windows follow.** After the windows in 0.5.1, the tool magazine window has a Rust version behind the same switch; the previous window stays as fallback. 33 steps were the same as in the window before this change, including field contents: kind off, by hand and rack, adding slots, choosing a tool, a slot position that only counts once X, Y and Z are all filled in, "here" and "get tool" without a GRBL machine (only the message), a wrong spindle output (refused with its message) and a right one, wait times, "always ask", entry from the side with direction and distance, a value that is not a number (jumps back), feeds, the tool in the spindle, "put tool back" (only the message), inserting the rack as a keep-out zone, a change from elsewhere while open, not redrawing while you type, deleting a slot, closing with Escape and the button, inch display. Rust only draws: saving, the checks and every move of the machine (going to a slot, getting or putting back a tool) stay where they were. Nothing was tried at a machine.
+
 ## 0.5.1 Beta
 
 **New**

@@ -53,6 +53,7 @@ mod presets;
 mod pz;
 mod relief;
 mod resw;
+mod magw;
 mod sb;
 mod scale;
 mod shelf;
