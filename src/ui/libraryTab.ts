@@ -24,6 +24,7 @@ import { openSyncDialog, syncStatusText } from "./syncDialog";
 import { SYNC_CHANGED } from "../libSync";
 import { initLatheLibPage, rebuildLatheLibPage } from "./latheLibPage";
 import { initPlasmaLibPage, rebuildPlasmaLibPage } from "./plasmaLibPage";
+import { rustDraw } from "./rustLists";
 
 function esc(s: string): string {
   return s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c] as string));
@@ -53,7 +54,9 @@ export function showLibrary(kind: LibKind) {
 function renderSwitch() {
   const sw = document.getElementById("lib-switch");
   if (!sw) return;
-  sw.innerHTML = ALL_KINDS.map(k => `
+  // Schalter „Rust“: Umschalter, Hinweis und Knopfleiste zeichnet src-ui/smallw.rs; Klicks bleiben hier
+  if (!rustDraw("mount_lib_switch", sw, ALL_KINDS.map(k => ({ kind: k, tip: t("lib.sw.tip." + k), text: `${ICON[k]} ${t("mode." + MODE_OF[k])}` }))))
+    sw.innerHTML = ALL_KINDS.map(k => `
     <button type="button" role="tab" data-kind="${k}" data-tip="${esc(t("lib.sw.tip." + k))}">${ICON[k]} ${esc(t("mode." + MODE_OF[k]))}</button>`).join("");
   sw.querySelectorAll<HTMLButtonElement>("button").forEach(b => b.addEventListener("click", () => showLibrary(b.dataset.kind as LibKind)));
   syncSwitch();
@@ -78,7 +81,8 @@ function syncNote() {
   const mode = getMachineMode();
   if (KIND_OF[mode] === view) { note.style.display = "none"; note.innerHTML = ""; return; }
   note.style.display = "";
-  note.innerHTML = `<span>${esc(t("lib.sw.note", { lib: t("lib.sw.name." + view), mode: t("mode." + mode) }))}</span>
+  if (!rustDraw("mount_lib_note", note, { note: t("lib.sw.note", { lib: t("lib.sw.name." + view), mode: t("mode." + mode) }), apply: `${ICON[view]} ${t("lib.sw.apply", { mode: t("mode." + MODE_OF[view]) })}` }))
+    note.innerHTML = `<span>${esc(t("lib.sw.note", { lib: t("lib.sw.name." + view), mode: t("mode." + mode) }))}</span>
     <button type="button" class="btn-secondary" id="lib-sw-apply">${ICON[view]} ${esc(t("lib.sw.apply", { mode: t("mode." + MODE_OF[view]) }))}</button>`;
   note.querySelector<HTMLButtonElement>("#lib-sw-apply")!.onclick = () => setMachineMode(MODE_OF[view]);
 }
@@ -87,7 +91,10 @@ function renderBar() {
   const bar = document.getElementById("lib-bar");
   if (!bar) return;
   const perKind = (base: string) => ALL_KINDS.map(k => `<span data-lib="${k}">${esc(t(base + k))}</span>`).join("");
-  bar.innerHTML = `
+  if (!rustDraw("mount_lib_bar", bar, {
+    kinds: ALL_KINDS, export: ALL_KINDS.map(k => t("lib.io.export." + k)), import: ALL_KINDS.map(k => t("lib.io.import." + k)),
+    backup: t("lib.io.backup"), backupTip: t("lib.io.backupTip"), restore: t("lib.io.restore"), restoreTip: t("lib.io.restoreTip"), sync: t("sync.btn"),
+  })) bar.innerHTML = `
     <div class="lib-bar-group">
       <button id="lib-export" class="btn-secondary" data-tip-kind="lib.io.exportTip.">⬇ ${perKind("lib.io.export.")}</button>
       <button id="lib-import" class="btn-secondary" data-tip-kind="lib.io.importTip.">⬆ ${perKind("lib.io.import.")}</button>

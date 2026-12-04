@@ -9,6 +9,7 @@
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { t } from "../i18n/i18n";
 import { MACHINE_EVENT } from "../machine";
+import { rustDraw } from "./rustLists";
 
 export const KOFI_URL = "https://ko-fi.com/andys3dworld";
 export const SPONSORS_URL = "https://github.com/sponsors/Andys-3D-World";
@@ -35,7 +36,9 @@ function togglePopover() {
   const pop = document.createElement("div");
   pop.id = "support-pop";
   pop.className = "support-pop";
-  pop.innerHTML = `
+  // Schalter „Rust“: Inhalt zeichnet src-ui/smallw.rs; Links und Schließen bleiben hier
+  if (!rustDraw("mount_support_pop", pop, { title: t("about.support"), text: t("about.supportText"), kofi: t("about.supportBtn"), sponsors: t("support.sponsors"), free: t("support.free") }))
+    pop.innerHTML = `
     <b>❤️ ${esc(t("about.support"))}</b>
     <div class="support-txt">${esc(t("about.supportText"))}</div>
     <button type="button" class="btn-primary" data-url="kofi">☕ ${esc(t("about.supportBtn"))}</button>
@@ -68,7 +71,8 @@ export function showSupportToast(jobs: number) {
   const el = document.createElement("div");
   el.id = "support-toast";
   el.className = "support-toast";
-  el.innerHTML = `
+  if (!rustDraw("mount_support_toast", el, { close: t("upd.close"), title: t("support.milestone", { n: jobs }), text: t("support.toastText"), kofi: t("about.supportBtn"), never: t("support.never") }))
+    el.innerHTML = `
     <button type="button" class="support-x" data-tip="${esc(t("upd.close"))}">✕</button>
     <div class="support-toast-title">🎉 ${esc(t("support.milestone", { n: jobs }))}</div>
     <div class="support-txt">${esc(t("support.toastText"))}</div>

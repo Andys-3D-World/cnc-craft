@@ -12,6 +12,7 @@ import {
   t, availableLanguages, currentLanguage, setLanguage, addCustomLanguage, translationTemplate
 } from "../i18n/i18n";
 import { icon } from "./icons";
+import { rustDraw } from "./rustLists";
 
 function escName(s: string): string {
   return String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] as string));
@@ -25,7 +26,12 @@ export function initLanguageMenu(container: HTMLElement | null, log: (s: string)
 
   const render = () => {
     const langs = availableLanguages();
-    container.innerHTML = `
+    // Schalter „Rust“: die Auswahl zeichnet src-ui/smallw.rs (beim Start, bevor Rust geladen ist, noch wie bisher)
+    if (!rustDraw("mount_lang_menu", container, {
+      globe: icon("globe", 16), tip: t("lang.tip"),
+      langs: langs.map(l => ({ code: l.code, label: l.name + (l.complete < 100 ? ` (${l.complete}%)` : ""), sel: l.code === currentLanguage() })),
+      loadV: LOAD, load: t("lang.load"), templateV: TEMPLATE, template: t("lang.template"),
+    })) container.innerHTML = `
       <span class="lang-ico">${icon("globe", 16)}</span>
       <select id="lang-select" data-tip="${t("lang.tip")}">
         ${langs.map(l => `<option value="${l.code}" ${l.code === currentLanguage() ? "selected" : ""}>${escName(l.name)}${l.complete < 100 ? ` (${l.complete}%)` : ""}</option>`).join("")}

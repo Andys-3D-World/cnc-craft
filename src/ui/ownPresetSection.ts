@@ -4,6 +4,7 @@
  */
 import { t } from "../i18n/i18n";
 import { OwnKind, ownPresets, addOwnPreset, removeOwnPreset } from "../ownPresets";
+import { rustDraw } from "./rustLists";
 
 function esc(s: string): string {
   return s.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
@@ -21,6 +22,11 @@ export function mountOwnPresets(host: HTMLElement, kind: OwnKind, sources: () =>
   info: (data: Record<string, unknown>) => string, apply: (label: string, data: Record<string, unknown>) => void) {
   const render = () => {
     const own = ownPresets(kind), src = sources();
+    // Schalter „Rust“: den Abschnitt zeichnet src-ui/smallw.rs; Klicks hört weiter host (unten)
+    if (rustDraw("mount_own_presets", host, {
+      title: t("own.title"), src: src.map(s => [s.id, s.name]), save: t("own.save"), saveTip: t("own.saveTip"),
+      add: t("llib.pre.add"), delTip: t("own.delTip"), empty: t("own.empty"), own: own.map(p => ({ id: p.id, label: p.label, info: info(p.data) })),
+    })) return;
     host.innerHTML = `
       <div class="own-head">⭐ ${esc(t("own.title"))}</div>
       <div class="own-save">
