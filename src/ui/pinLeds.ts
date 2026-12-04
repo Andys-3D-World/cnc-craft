@@ -28,6 +28,8 @@
  */
 import { t, T, tip } from "../i18n/i18n";
 import { machine, MACHINE_EVENT, send, sendAndWait, errorText, realtime, RT } from "../machine";
+import { options } from "../editor/editorState";
+import { loadRustUi } from "../rustUi";
 
 const KEY_TEST = "cnc_craft_limit_test"; // Anschluss, an dem $21 für den Test ausgeschaltet ist
 
@@ -58,6 +60,9 @@ function longName(p: string): string {
   return t("pin.long." + p);
 }
 
+/** ein Lämpchen (oder der Abstand nach den Achsen): Klasse, Hinweis und Name schon übersetzt */
+interface Led { p: string; cls: string; tip: string; label: string; sep?: boolean }
+
 let releaseFn: () => Promise<void> = async () => { /* noch nicht bereit */ };
 /** Maschine freigeben (Knopf 🔓 und Taste F11) */
 export function releaseMachine(): Promise<void> { return releaseFn(); }
@@ -81,11 +86,28 @@ export function initPinLeds(log: (s: string) => void) {
     return new Set((machine.status.pins || "").toUpperCase().replace(/[^A-Z]/g, "").split("").filter(Boolean));
   };
 
-  const led = (p: string, st: Set<string> | null, warnOnly = false) => {
+  /** ein Lämpchen als Daten (für beide Zeichnungen gleich) */
+  const ledData = (p: string, st: Set<string> | null, warnOnly = false): Led => {
     const on = st ? st.has(p) : false;
     const cls = !st ? "pin-unknown" : on ? (warnOnly ? "pin-warnstate" : "pin-hit") : "pin-ok";
     const state = !st ? t("pin.unknown") : on ? t("pin.triggered") : t("pin.free");
-    return `<span class="pin-led ${cls}" data-pin="${p}" data-tip="${longName(p)}: ${state}"><i></i>${label(p)}</span>`;
+    return { p, cls: `pin-led ${cls}`, tip: `${longName(p)}: ${state}`, label: label(p) };
+  };
+  const ledHtml = (l: Led) => l.sep ? `<span class="pin-sep"></span>`
+    : `<span class="${l.cls}" data-pin="${l.p}" data-tip="${l.tip}"><i></i>${l.label}</span>`;
+  // Schalter „Rust“: Rust zeichnet die Lämpchen (nur bei Änderungen – der Statusbericht kommt mehrmals pro Sekunde)
+  let ui: any = null, loading = false;
+  const drawn: Record<string, string> = {};
+  const paintRow = (el: HTMLElement, items: Led[]) => {
+    if (options.rust2d && ui?.mount_pin_row) {
+      const json = JSON.stringify(items);
+      if (drawn[el.id] !== json) { drawn[el.id] = json; ui.mount_pin_row(el, json); }
+      return;
+    }
+    // Schalter an, Rust noch nicht geladen: einmal laden, bis dahin wie bisher
+    if (options.rust2d && !loading) { loading = true; void loadRustUi().then(u => { ui = u; render(); }); }
+    drawn[el.id] = "";
+    el.innerHTML = items.map(ledHtml).join("");
   };
 
   const render = () => {
@@ -93,13 +115,13 @@ export function initPinLeds(log: (s: string) => void) {
     if (st) st.forEach(p => seen.add(p));
     const axes = ["X", "Y", "Z", ...AXES.slice(3).filter(a => seen.has(a))];
     const main = $("pin-row-main"), ctrl = $("pin-row-ctrl");
-    if (main) main.innerHTML = axes.map(a => led(a, st)).join("") + `<span class="pin-sep"></span>` + led("P", st)
-      + (seen.has("O") ? led("O", st, true) : "");
+    if (main) paintRow(main, [...axes.map(a => ledData(a, st)), { p: "", cls: "", tip: "", label: "", sep: true }, ledData("P", st),
+      ...(seen.has("O") ? [ledData("O", st, true)] : [])]);
     if (ctrl) {
       const marlin = machine.protocol === "marlin";
       const list = marlin ? [] : CTRL.filter(c => c !== "E" || hal() || seen.has("E"));
       const extra = EXTRA.filter(x => x !== "O" && seen.has(x));
-      ctrl.innerHTML = list.map(c => led(c, st)).join("") + extra.map(x => led(x, st, x === "M")).join("");
+      paintRow(ctrl, [...list.map(c => ledData(c, st)), ...extra.map(x => ledData(x, st, x === "M"))]);
       ctrl.style.display = list.length + extra.length ? "" : "none";
     }
     // Hinweis: alle Endschalter gleichzeitig rot -> meist Öffner-Schalter mit falscher Invertierung

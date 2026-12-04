@@ -14,6 +14,8 @@ import {
 import { recordXY } from "../xyProbeRec";
 import { checkImport, importInApp } from "../importers/importRust";
 import { checkAfterNow, rustOnly } from "../wasm/rustNow";
+import { options } from "../editor/editorState";
+import { loadRustUi } from "../rustUi";
 
 /**
  * Antasten mit Aufzeichnung: jeder Aufruf geht unverändert an die Maschine. Danach spielt Rust den Ablauf mit den
@@ -82,6 +84,7 @@ export function initXyProbe(h: XYHost): () => void {
   let sides: Sides = {};
   let running = false;
   let result = "", drawn = "", homeAt = "";
+  let rustUi: any = null, rustLoading = false;
   const n = (v: number, d = 2) => v.toFixed(d);
 
   const draw = () => {
@@ -90,6 +93,21 @@ export function initXyProbe(h: XYHost): () => void {
     const sig = JSON.stringify([o.kind, o.corner, o.dir, Object.keys(sides), document.documentElement.lang, t("xyp.kind.hole")]);
     if (!box || sig === drawn) return;
     drawn = sig;
+    // Schalter „Rust“: Rust rechnet und zeichnet die Skizze (draw_xyp in src-ui/machw.rs), Klicks bleiben hier
+    if (options.rust2d) {
+      if (rustUi?.draw_xyp) {
+        const lab = (d: XYDir) => t("xyp.side." + SIDE_OF[d]);
+        rustUi.draw_xyp(box, JSON.stringify({
+          kind: o.kind, cx: o.corner.cx, cy: o.corner.cy, dir: o.dir,
+          got: (["xp", "xn", "yp", "yn"] as XYDir[]).filter(d => sides[SIDE_OF[d]] !== undefined),
+          corners: { fl: t("xyp.corner.fl"), fr: t("xyp.corner.fr"), bl: t("xyp.corner.bl"), br: t("xyp.corner.br") },
+          sides: { xp: lab("xp"), xn: lab("xn"), yp: lab("yp"), yn: lab("yn") }, hole: t("xyp.kind.hole"),
+        }));
+        return;
+      }
+      // noch nicht geladen: einmal laden und dann neu zeichnen, bis dahin wie bisher
+      if (!rustLoading) { rustLoading = true; void loadRustUi().then(u => { rustUi = u; drawn = ""; draw(); }); }
+    }
     // Zeichnung von oben: Teil/Tasche als Rechteck, anklickbare Stellen (Ecken bzw. Seiten), Pfeile = Tastrichtung
     const inside = o.kind === "inner" || o.kind === "hole";
     const R = { x0: 60, y0: 26, x1: 160, y1: 94 }; // SVG: y nach unten, „hinten“ ist oben

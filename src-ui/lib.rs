@@ -58,6 +58,7 @@ mod macrow;
 mod wsw;
 mod mwz;
 mod wifiw;
+mod machw;
 mod sb;
 mod scale;
 mod shelf;
