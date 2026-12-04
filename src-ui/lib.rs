@@ -69,6 +69,7 @@ mod menuw;
 mod jobw;
 mod jobdlg;
 mod smallw;
+mod flashw;
 mod sb;
 mod scale;
 mod shelf;

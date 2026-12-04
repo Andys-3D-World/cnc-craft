@@ -28,6 +28,7 @@ import { readFile } from "@tauri-apps/plugin-fs";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { t, T, tip } from "../i18n/i18n";
 import { machine, MACHINE_EVENT, listPorts, connect, disconnect, sendAndWait, PortInfo, lastBoardInfo, fmtBuildDate } from "../machine";
+import { rustDraw } from "./rustLists";
 
 interface FileInfo {
   path: string;
@@ -143,7 +144,8 @@ let ports: PortInfo[] = [];
 let busy = false;
 let stage = "";
 let pct = 0;
-let resultHtml = "";
+/** Ergebnis des letzten Flashens (ok: Erfolgs-Text als Programm-HTML, sonst Fehler als Text) */
+let result: { ok: boolean; head: string; after: string } | null = null;
 let log: (s: string) => void = () => {};
 
 function esc(s: string): string {
@@ -289,25 +291,31 @@ function cmpVersion(a: string, b: string): number | null {
   return 0;
 }
 
-/** Was ist gerade auf dem Board – und passt die Datei dazu? */
-function boardCompareHtml(): string {
+/** Was ist gerade auf dem Board – und passt die Datei dazu? (Texte; Namen vom Board sind fremder Text) */
+function boardCompare(): { now: string; name: string; rest: string; items: { cls: string; text: string }[] } | null {
   const bi = machine.connected && machine.info.version ? { ...machine.info, seen: "" } : lastBoardInfo();
-  if (!bi || !bi.version) return "";
+  if (!bi || !bi.version) return null;
   const when = bi.seen ? " · " + t("fl.board.seen", { d: new Date(bi.seen).toLocaleDateString() }) : "";
-  let cmp = "";
+  const items: { cls: string; text: string }[] = [];
   if (file) {
     const fileName = `${file.version} ${file.name}`;
     const c = cmpVersion(fileName.match(/V?(\d+\.\d+\.\d+)/i)?.[1] || "", bi.version);
-    if (c === 1) cmp = `<div class="fl-cmp fl-newer">⬆ ${t("fl.board.newer")}</div>`;
-    else if (c === 0) cmp = `<div class="fl-cmp">＝ ${t("fl.board.same")}</div>`;
-    else if (c === -1) cmp = `<div class="fl-cmp fl-older">⬇ ${t("fl.board.older")}</div>`;
+    if (c === 1) items.push({ cls: "fl-cmp fl-newer", text: "⬆ " + t("fl.board.newer") });
+    else if (c === 0) items.push({ cls: "fl-cmp", text: "＝ " + t("fl.board.same") });
+    else if (c === -1) items.push({ cls: "fl-cmp fl-older", text: "⬇ " + t("fl.board.older") });
     // MAX-Datei für normales DLC32 oder umgekehrt?
     const boardMax = /MAX/i.test(bi.name), fileMax = /MAX/i.test(fileName);
     if (/DLC32/i.test(bi.name) && /DLC32/i.test(fileName) && boardMax !== fileMax) {
-      cmp += `<div class="sp-warn">⚠ ${t("fl.board.otherModel", { board: esc(bi.name) })}</div>`;
+      items.push({ cls: "sp-warn", text: "⚠ " + t("fl.board.otherModel", { board: bi.name }) });
     }
   }
-  return `<div class="fl-board">${t("fl.board.now")}: <b>${esc([bi.name, bi.version].filter(Boolean).join(" · "))}</b>${bi.date ? ` (${esc(fmtBuildDate(bi.date))})` : ""}${when}</div>${cmp}`;
+  return { now: t("fl.board.now"), name: [bi.name, bi.version].filter(Boolean).join(" · "), rest: (bi.date ? ` (${fmtBuildDate(bi.date)})` : "") + when, items };
+}
+
+function boardCompareHtml(): string {
+  const c = boardCompare();
+  if (!c) return "";
+  return `<div class="fl-board">${esc(c.now)}: <b>${esc(c.name)}</b>${esc(c.rest)}</div>` + c.items.map(i => `<div class="${i.cls}">${esc(i.text)}</div>`).join("");
 }
 
 function portLabel(p: PortInfo) {
@@ -333,6 +341,12 @@ function setBoard(b: Board | null) {
   if (file && file.kind === "elf" && b?.flash) file.flashSize = b.flash;
 }
 
+/** Texte der Seite für den Rust-Teil (T()/tip() und Feldnamen) */
+const FLASH_TX = ["fl.title", "fl.desc", "fl.step.board", "fl.step.file", "fl.pick", "fl.bundled", "fl.bundledTip", "fl.step.port", "fl.step.backup",
+  "fl.restore", "fl.restoreTip", "fl.step.flash", "fl.go", "dlg.cancel", "fl.board.choose", "fl.info.chip", "fl.info.type", "fl.info.size",
+  "fl.info.flash", "fl.info.parts", "fl.info.offset", "fl.offsetTip", "fl.info.version", "fl.where", "m.noPorts", "m.scanTip", "fl.baudTip",
+  "fl.usbJtag", "fl.willDisconnect", "fl.backupBefore", "fl.risk", "fl.riskHw", "fl.helpTitle", "fl.help"];
+
 function render() {
   const root = document.getElementById("flash-page");
   if (!root) return;
@@ -344,6 +358,52 @@ function render() {
   const canFlash = !!board && !!file && !busy && chk.blocks.length === 0 && riskOk;
   const accept = board ? (board.kind === "avr" ? ".hex" : ".bin / .elf / .zip") : "";
   const links = board ? board.links : Object.keys(LINKS).filter(k => k !== "fl.link.webuiFile");   // WebUI-Datei hat eigenen Knopf
+  // Schalter „Rust“: die Seite zeichnet src-ui/flashw.rs; Prüfen, Flashen und alle Klicks bleiben hier (bind)
+  if (rustDraw("mount_flash_page", root, {
+    tx: Object.fromEntries(FLASH_TX.map(k => [k, t(k)])),
+    busy,
+    boards: BOARDS.map(b => [b.id, `${boardName(b)} – ${b.chip}`, board?.id === b.id]),
+    note_kind: board?.manualGuide ? "manual" : board ? "accepts" : "none",
+    note_text: board?.manualGuide ? t("fl.chk.manual", { board: boardName(board) }) : board ? t("fl.board.accepts", { files: accept, chip: board.chip }) : t("fl.chk.noBoard"),
+    note_title: board?.manualGuide ? t(board.manualTitle || "fl.manual.title") : "",
+    note_guide: board?.manualGuide ? t(board.manualGuide) : "",
+    compare: boardCompare(),
+    pick_dis: busy || !board || board.kind === "manual",
+    file_name: file ? file.name : t("fl.noFile"),
+    bundled: !board || board.kind === "avr",
+    file: file ? {
+      chip: file.chip,
+      kind_text: file.kind === "avr" ? t("fl.type.hex") : file.kind === "elf" ? t("fl.type.elf") : file.kind === "zip" ? t("fl.type.zip") : file.merged ? t("fl.type.merged") : t("fl.type.app"),
+      size: mb(file.size), flash: mb(file.flashSize),
+      parts: file.kind === "zip" ? (file.parts || []).map(p => `${p.name} → ${hex(p.offset)}`).join(" · ") : null,
+      offset: file.kind !== "avr" && file.kind !== "zip" ? hex(file.offset) : null,
+      version: file.version,
+    } : null,
+    blocks: file ? chk.blocks : [],
+    warns: file ? [...file.warnings, ...chk.warns, ...(file.kind === "esp" && file.merged ? [t("fl.warn.mergedResets")] : [])] : [],
+    orig: board?.origGuide ? {
+      title: t(board.origTitle || "fl.orig.title"), howto: t(`fl.orig.${board.origGuide}.howto`),
+      open: board.links[0] ? [LINKS[board.links[0]], t(board.origOpen || "fl.orig.open")] : null,
+      after_t: t("fl.hal.afterTitle"), after: t(`fl.orig.${board.origGuide}.after`),
+    } : null,
+    hal: board?.halGuide ? {
+      title: t("fl.hal.title"), howto: t(`fl.hal.${board.halGuide}.howto`), open: [LINKS["fl.link.grblhal"], t("fl.hal.open")],
+      after_t: t("fl.hal.afterTitle"), after: t(`fl.hal.${board.halGuide}.after`),
+      web_t: t("fl.hal.webTitle"), web: t(`fl.hal.${board.halGuide}.web`), webui: [LINKS["fl.link.webuiFile"], t("fl.hal.webuiFile")],
+    } : null,
+    links: links.map(k => [LINKS[k], t(k)]),
+    ports: ports.map(p => [p.name, portLabel(p), p.name === sel]),
+    bauds: !file || file.kind !== "avr" ? ["921600", "460800", "230400", "115200"].map(b => [b, b === selBaud]) : null,
+    jtag: !!jtagPort, will_disc: machine.connected,
+    backup_text: backup ? t("fl.backupHave", { n: Object.keys(backup.settings).length, date: new Date(backup.date).toLocaleString(), fw: backup.firmware }) : t("fl.backupNone"),
+    restore: !!backup,
+    risk_on: riskOk, risk_dis: busy || !file || chk.blocks.length > 0, can_flash: canFlash,
+    pct: String(pct), stage, result,
+  })) { bind(); return; }
+  const resultHtml = !result ? "" : result.ok
+    ? `<div class="fl-ok">✔ ${result.head}</div>
+      <div class="tool-scope">${result.after}</div>`
+    : `<div class="fl-err">✕ ${esc(result.head)}</div>`;
   root.innerHTML = `
     <h2>⚡ ${T("fl.title")}</h2>
     <p class="panel-desc">${T("fl.desc")}</p>
@@ -447,7 +507,7 @@ function bind() {
   $("fl-board")?.addEventListener("change", () => {
     const id = ($("fl-board") as HTMLSelectElement).value;
     setBoard(BOARDS.find(b => b.id === id) || null);
-    resultHtml = "";
+    result = null;
     render();
   });
   $("fl-pick")?.addEventListener("click", pickFile);
@@ -484,7 +544,7 @@ export async function selectBundledGrbl(boardId?: "arduino-uno" | "arduino-nano"
     file = inspectHex(text, "grbl_v1.1h.20190825.hex", "bundled:grbl");
     file.version = "GRBL 1.1h (20190825)";
     riskOk = false;
-    resultHtml = ""; stage = ""; pct = 0;
+    result = null; stage = ""; pct = 0;
     if (!ports.length) ports = await listPorts();
     render();
     log(t("fl.bundledChosen", { btn: t("fl.go") }));
@@ -510,7 +570,7 @@ async function pickFile() {
       file = /\.hex$/i.test(name) ? inspectHex(new TextDecoder().decode(bytes), name, path) : inspectBin(bytes, name, path);
     }
     riskOk = false;
-    resultHtml = ""; stage = ""; pct = 0;
+    result = null; stage = ""; pct = 0;
     render();
   } catch (e) { log(`${t("log.error")} ${e}`); }
 }
@@ -545,7 +605,7 @@ async function startFlash() {
 
   if (!window.confirm(t("fl.confirm", { file: file.name, chip: `${file.chip} → ${boardName(board)}`, port }))) return;
 
-  busy = true; resultHtml = ""; pct = 0; stage = t("fl.stage.prepare"); render();
+  busy = true; result = null; pct = 0; stage = t("fl.stage.prepare"); render();
   if (wantBackup && machine.connected) {
     const ok = await backupNow();
     if (!ok && !window.confirm(t("fl.confirmNoBackup"))) { busy = false; stage = ""; render(); return; }
@@ -562,13 +622,15 @@ async function startFlash() {
     try { info = JSON.parse(res); } catch { /* egal */ }
     pct = 100;
     stage = t("fl.stage.done");
-    resultHtml = `<div class="fl-ok">✔ ${t("fl.success", { chip: info.chip || file.chip, kb: Math.round((info.bytes || file.size) / 1024), s: info.seconds ?? "–" })}</div>
-      <div class="tool-scope">${t(/grblhal/i.test(file.version) ? "fl.hal.after" : "fl.afterHint")}</div>`;
+    result = {
+      ok: true, head: t("fl.success", { chip: info.chip || file.chip, kb: Math.round((info.bytes || file.size) / 1024), s: info.seconds ?? "–" }),
+      after: t(/grblhal/i.test(file.version) ? "fl.hal.after" : "fl.afterHint"),
+    };
     log(t("fl.successLog", { file: file.name }));
   } catch (e) {
     const msg = String(e);
     stage = "";
-    resultHtml = `<div class="fl-err">✕ ${esc(errorHelp(msg))}</div>`;
+    result = { ok: false, head: errorHelp(msg), after: "" };
     log(`${t("fl.failedLog")} ${msg}`);
   }
   busy = false;
