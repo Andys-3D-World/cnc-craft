@@ -31,8 +31,9 @@ import { CutDir, cutDirOf, cutMark, cutStartOf, effectiveDirection, fractionAt, 
 import { createPolyline, newId, MM_TO_PIXEL, Path, Pt, distanceToShape, groupBounds, rotateShape, shapeBounds, shapeToPaths, shearShape, translateShape, updatePolylineBounds } from "../shapeTransform";
 import { updateDimensionInputs } from "../uiInputs";
 import { t } from "../i18n/i18n";
-import { openToolPanel, rowCss, checkCss, ToolPanel } from "../ui/toolPanel";
+import { openToolPanel, ToolPanel } from "../ui/toolPanel";
 import { icon } from "../ui/icons";
+import type { TItem } from "../ui/toolForm";
 import { esc } from "../setupSheet";
 import { rustOnly } from "../wasm/rustNow";
 
@@ -146,39 +147,33 @@ export function openArrayDialog() {
   const cxMm = (b.minX + b.maxX) / 2 / MM_TO_PIXEL;
   const cyMm = (b.minY - Math.max(b.maxY - b.minY, 20 * MM_TO_PIXEL)) / MM_TO_PIXEL;
   const fmt = (v: number) => String(Math.round(v * 100) / 100);
-  const input = (id: string, val: number, step: string, extra = "") => `<input id="${id}" type="number" value="${val}" step="${step}" ${extra} style="width:90px;">`;
-  const body = `
-    <div style="font-size:0.8rem;color:var(--text-muted);">${t("array.scope", { n: sel.length })}</div>
-    <label style="${rowCss}">${t("array.kind")}
-      <select id="arr-kind" style="width:150px;">
-        <option value="grid">${t("array.grid")}</option>
-        <option value="polar">${t("array.polar")}</option>
-      </select></label>
-    <div id="arr-grid" style="display:flex;flex-direction:column;gap:8px;">
-      <label style="${rowCss}">${t("array.cols")}${input("arr-cols", o.cols, "1", 'min="1" max="500"')}</label>
-      <label style="${rowCss}">${t("array.rows")}${input("arr-rows", o.rows, "1", 'min="1" max="500"')}</label>
-      <label style="${rowCss}">${t("array.spacing")}
-        <select id="arr-spacing" style="width:150px;">
-          <option value="gap">${t("array.gap")}</option>
-          <option value="pitch">${t("array.pitch")}</option>
-        </select></label>
-      <label style="${rowCss}">${t("array.gapX")}${input("arr-gapx", o.gapX, "0.5")}</label>
-      <label style="${rowCss}">${t("array.gapY")}${input("arr-gapy", o.gapY, "0.5")}</label>
-    </div>
-    <div id="arr-polar" style="display:flex;flex-direction:column;gap:8px;">
-      <label style="${rowCss}">${t("array.count")}${input("arr-count", o.count, "1", 'min="1" max="999"')}</label>
-      <label style="${rowCss}">${t("array.total")}${input("arr-total", o.total, "15")}</label>
-      <label style="${rowCss}">${t("array.centerX")}${input("arr-cx", Number(fmt(cxMm)), "1")}</label>
-      <label style="${rowCss}">${t("array.centerY")}${input("arr-cy", Number(fmt(cyMm)), "1")}</label>
-      <button id="arr-pick" type="button" class="btn-secondary" style="display:flex;gap:6px;align-items:center;justify-content:center;">${icon("measure", 14)}${t("array.pick")}</button>
-      <label style="${checkCss}"><input id="arr-rotate" type="checkbox" ${o.rotate ? "checked" : ""}> ${t("array.rotate")}</label>
-    </div>
-    <label style="${checkCss}" title="${esc(t("dup.linkedHint"))}"><input id="arr-linked" type="checkbox" ${o.linked ? "checked" : ""}> ${t("dup.linked")}</label>`;
+  const num = (label: string, id: string, val: number, step: string, min?: string, max?: string): TItem => ({ k: "num", label, id, value: String(val), step, min, max });
+  const col = "display:flex;flex-direction:column;gap:8px;";
+  const items: TItem[] = [
+    { k: "hint", text: t("array.scope", { n: sel.length }) },
+    { k: "select", label: t("array.kind"), id: "arr-kind", w: "150px", opts: [["grid", t("array.grid")], ["polar", t("array.polar")]] },
+    { k: "group", id: "arr-grid", style: col, items: [
+      num(t("array.cols"), "arr-cols", o.cols, "1", "1", "500"),
+      num(t("array.rows"), "arr-rows", o.rows, "1", "1", "500"),
+      { k: "select", label: t("array.spacing"), id: "arr-spacing", w: "150px", opts: [["gap", t("array.gap")], ["pitch", t("array.pitch")]] },
+      num(t("array.gapX"), "arr-gapx", o.gapX, "0.5"),
+      num(t("array.gapY"), "arr-gapy", o.gapY, "0.5"),
+    ] },
+    { k: "group", id: "arr-polar", style: col, items: [
+      num(t("array.count"), "arr-count", o.count, "1", "1", "999"),
+      num(t("array.total"), "arr-total", o.total, "15"),
+      num(t("array.centerX"), "arr-cx", Number(fmt(cxMm)), "1"),
+      num(t("array.centerY"), "arr-cy", Number(fmt(cyMm)), "1"),
+      { k: "btn", id: "arr-pick", cls: "btn-secondary", style: "display:flex;gap:6px;align-items:center;justify-content:center;", icon: icon("measure", 14), text: t("array.pick") },
+      { k: "check", label: t("array.rotate"), id: "arr-rotate", on: !!o.rotate },
+    ] },
+    { k: "check", label: t("dup.linked"), id: "arr-linked", on: !!o.linked, tip: t("dup.linkedHint") },
+  ];
   // in der App rechnet Rust die Plätze (layoutops.rs, op "grid" / "polar"), sonst arrayGeom.ts
   let tp: ToolPanel | null = null, panelClosed = false, applying = false;
   const calc = dialogCalc<ArrJob, Places>("layout_check", aj => ({ job: aj.job }), aj => aj.ts(), (r, aj) => showArray(r, aj));
   openToolPanel({
-    id: "array-panel", ico: "array", title: t("array.title"), body, ok: "✔ " + t("array.run"), redraw: redrawFn,
+    id: "array-panel", ico: "array", title: t("array.title"), items, ok: "✔ " + t("array.run"), redraw: redrawFn,
     onChange: p => {
       tp = p;
       const kind = p.$<HTMLSelectElement>("#arr-kind").value;
@@ -297,11 +292,12 @@ export function openCopiesOnPathDialog() {
   };
   openToolPanel({
     id: "pathcopy-panel", ico: "copiesOnPath", title: t("pathcopy.title"), ok: "✔ " + t("pathcopy.run"), redraw: redrawFn,
-    body: `
-      <div style="font-size:0.8rem;color:var(--text-muted);">${t("pathcopy.scope", { n: pick.parts.length })}</div>
-      <label style="${rowCss}">${t("array.count")}<input id="pc-count" type="number" value="${o.count}" min="1" max="${MAX_SETS}" step="1" style="width:90px;"></label>
-      <label style="${checkCss}"><input id="pc-rotate" type="checkbox" ${o.rotate ? "checked" : ""}> ${t("pathcopy.rotate")}</label>
-      <label style="${checkCss}"><input id="pc-remove" type="checkbox" ${o.remove ? "checked" : ""}> ${t("pathcopy.remove")}</label>`,
+    items: [
+      { k: "hint", text: t("pathcopy.scope", { n: pick.parts.length }) },
+      { k: "num", label: t("array.count"), id: "pc-count", value: String(o.count), min: "1", max: String(MAX_SETS), step: "1" },
+      { k: "check", label: t("pathcopy.rotate"), id: "pc-rotate", on: !!o.rotate },
+      { k: "check", label: t("pathcopy.remove"), id: "pc-remove", on: !!o.remove },
+    ],
     onChange: p => { panel = p; calc.request(countOf(p)); },
     onClose: () => { panelClosed = true; calc.close(); },
     onOk: async p => {
@@ -363,10 +359,11 @@ export function openPerforateDialog() {
     { usable: r => Array.isArray(r) && r.length === sel.length });
   openToolPanel({
     id: "perforate-panel", ico: "perforate", title: t("perf.title"), ok: "✔ " + t("perf.run"), redraw: redrawFn,
-    body: `
-      <div style="font-size:0.8rem;color:var(--text-muted);">${t("perf.hint")}</div>
-      <label style="${rowCss}">${t("perf.cut")}<input id="pf-cut" type="number" value="${o.cut}" min="0.1" step="0.5" style="width:90px;"></label>
-      <label style="${rowCss}">${t("perf.gap")}<input id="pf-gap" type="number" value="${o.gap}" min="0.05" step="0.1" style="width:90px;"></label>`,
+    items: [
+      { k: "hint", text: t("perf.hint") },
+      { k: "num", label: t("perf.cut"), id: "pf-cut", value: String(o.cut), min: "0.1", step: "0.5" },
+      { k: "num", label: t("perf.gap"), id: "pf-gap", value: String(o.gap), min: "0.05", step: "0.1" },
+    ],
     onChange: p => { tp = p; calc.request(sizes(p)); },
     onClose: () => { panelClosed = true; calc.close(); },
     onOk: async p => {
@@ -431,11 +428,12 @@ export function openSimplifyDialog() {
   };
   openToolPanel({
     id: "simplify-panel", ico: "simplify", title: t("simplify.title"), ok: "✔ " + t("simplify.run"), redraw: redrawFn,
-    body: `
-      <div style="font-size:0.8rem;color:var(--text-muted);">${t("simplify.scope", { n: list.length })}</div>
-      <label style="${rowCss}">${t("simplify.tol")}<input id="sim-tol" type="number" value="${start}" min="0.001" step="0.01" style="width:90px;"></label>
-      <input id="sim-range" type="range" min="-3" max="0.7" step="0.01" value="${Math.log10(start)}">
-      <div style="font-size:0.78rem;color:var(--text-muted);">${t("simplify.hint")}</div>`,
+    items: [
+      { k: "hint", text: t("simplify.scope", { n: list.length }) },
+      { k: "num", label: t("simplify.tol"), id: "sim-tol", value: String(start), min: "0.001", step: "0.01" },
+      { k: "range", id: "sim-range", min: "-3", max: "0.7", step: "0.01", value: String(Math.log10(start)) },
+      { k: "hint", text: t("simplify.hint"), size: "0.78rem" },
+    ],
     onChange: p => { tp = p; calc.request(tolOf(p)); },
     onClose: () => { panelClosed = true; calc.close(); },
     onOk: async p => {
@@ -493,15 +491,15 @@ export function openCutStartDialog() {
   const starts = new Map<string, number | null>(list.map((s: any) => [s.id, cutStartOf(s)]));
   const dirs = new Map<string, CutDir | null>(list.map((s: any) => [s.id, cutDirOf(s)]));
   const first = (open: boolean) => { const s = list.find((q: any) => shapeToPaths(q)[0].closed !== open); return s ? cutDirOf(s) || "" : ""; };
-  const select = (id: string, label: string, opts: [string, string][], val: string) => `
-    <label style="${rowCss}">${label}
-      <select id="${id}" style="width:160px;">${opts.map(([v, l]) => `<option value="${v}"${v === val ? " selected" : ""}>${l}</option>`).join("")}</select></label>`;
-  const body = `
-    <div style="font-size:0.8rem;color:var(--text-muted);">${t("cut.hint", { n: list.length })}</div>
-    ${anyClosed ? select("cut-closed", t("cut.dirClosed"), [["", t("cut.auto")], ["cw", t("cut.cw")], ["ccw", t("cut.ccw")]], first(false)) : ""}
-    ${anyOpen ? select("cut-open", t("cut.dirOpen"), [["", t("cut.auto")], ["forward", t("cut.forward")], ["reverse", t("cut.reverse")]], first(true)) : ""}
-    <button id="cut-reset" type="button" class="btn-secondary">${t("cut.reset")}</button>
-    <div style="font-size:0.78rem;color:var(--text-muted);">${t("cut.rule." + kind)}</div>`;
+  const select = (id: string, label: string, opts: [string, string][], val: string): TItem =>
+    ({ k: "select", label, id, w: "160px", opts: opts.map(([v, l]) => [v, l, v === val] as [string, string, boolean]) });
+  const items: TItem[] = [
+    { k: "hint", text: t("cut.hint", { n: list.length }) },
+    ...(anyClosed ? [select("cut-closed", t("cut.dirClosed"), [["", t("cut.auto")], ["cw", t("cut.cw")], ["ccw", t("cut.ccw")]], first(false))] : []),
+    ...(anyOpen ? [select("cut-open", t("cut.dirOpen"), [["", t("cut.auto")], ["forward", t("cut.forward")], ["reverse", t("cut.reverse")]], first(true))] : []),
+    { k: "btn", id: "cut-reset", cls: "btn-secondary", text: t("cut.reset") },
+    { k: "hint", text: t("cut.rule." + kind), size: "0.78rem" },
+  ];
   /** Zustand aus dem Fenster auf einen Klon rechnen (für Pfeil und Anzeige) */
   const preview = (s: any) => {
     const copy = { ...s };
@@ -534,7 +532,7 @@ export function openCutStartDialog() {
     panel.el.dispatchEvent(new Event("change"));
   };
   const panel = openToolPanel({
-    id: "cut-start-panel", ico: "cutStart", title: t("cut.title"), body, ok: "✔ " + t("topath.run"), redraw: redrawFn,
+    id: "cut-start-panel", ico: "cutStart", title: t("cut.title"), items, ok: "✔ " + t("topath.run"), redraw: redrawFn,
     onChange: p => {
       livePreview.hideMarksOf = new Set(list.map((s: any) => s.id));
       livePreview.marks = list.flatMap((s: any) => { const m = cutMark(preview(s), kind); return m ? [m] : []; });
@@ -590,10 +588,11 @@ export function openShearDialog() {
   });
   openToolPanel({
     id: "shear-panel", ico: "shear", title: t("shear.title"), ok: "✔ " + t("topath.run"), redraw: redrawFn,
-    body: `
-      <label style="${rowCss}">${t("shear.x")}<input id="sh-x" type="number" value="15" min="-${SHEAR_MAX_DEG}" max="${SHEAR_MAX_DEG}" step="1" style="width:90px;"></label>
-      <label style="${rowCss}">${t("shear.y")}<input id="sh-y" type="number" value="0" min="-${SHEAR_MAX_DEG}" max="${SHEAR_MAX_DEG}" step="1" style="width:90px;"></label>
-      <div style="font-size:0.78rem;color:var(--text-muted);">${t("shear.hint")}</div>`,
+    items: [
+      { k: "num", label: t("shear.x"), id: "sh-x", value: "15", min: "-" + SHEAR_MAX_DEG, max: String(SHEAR_MAX_DEG), step: "1" },
+      { k: "num", label: t("shear.y"), id: "sh-y", value: "0", min: "-" + SHEAR_MAX_DEG, max: String(SHEAR_MAX_DEG), step: "1" },
+      { k: "hint", text: t("shear.hint"), size: "0.78rem" },
+    ],
     onChange: p => {
       const { shx, shy } = read(p);
       const f = (q: Pt): Pt => ({ x: q.x + shx * (q.y - cy), y: q.y + shy * (q.x - cx) });
@@ -660,12 +659,13 @@ export function openToImageDialog() {
   let previewTimer = 0;
   openToolPanel({
     id: "to-image-panel", ico: "toImage", title: t("toimg.title"), ok: "✔ " + t("toimg.run"), redraw: redrawFn,
-    body: `
-      <label style="${rowCss}">${t("toimg.dpi")}<input id="ti-dpi" type="number" value="${saved.dpi ?? 254}" min="10" step="10" style="width:90px;"></label>
-      <label style="${rowCss}">${t("toimg.stroke")}<input id="ti-stroke" type="number" value="${saved.stroke ?? 0.2}" min="0.01" step="0.05" style="width:90px;"></label>
-      <label style="${checkCss}"><input id="ti-fill" type="checkbox" ${saved.fill === false ? "" : "checked"}> ${t("toimg.fill")}</label>
-      <label style="${checkCss}"><input id="ti-keep" type="checkbox" ${saved.keep ? "checked" : ""}> ${t("toimg.keep")}</label>
-      <canvas id="ti-preview" width="288" height="120" style="width:100%;background:#fff;border:1px solid var(--border-color);border-radius:6px;"></canvas>`,
+    items: [
+      { k: "num", label: t("toimg.dpi"), id: "ti-dpi", value: String(saved.dpi ?? 254), min: "10", step: "10" },
+      { k: "num", label: t("toimg.stroke"), id: "ti-stroke", value: String(saved.stroke ?? 0.2), min: "0.01", step: "0.05" },
+      { k: "check", label: t("toimg.fill"), id: "ti-fill", on: saved.fill !== false },
+      { k: "check", label: t("toimg.keep"), id: "ti-keep", on: !!saved.keep },
+      { k: "canvas", id: "ti-preview", w: "288", h: "120", style: "width:100%;background:#fff;border:1px solid var(--border-color);border-radius:6px;" },
+    ],
     onChange: p => {
       const o = read(p);
       const plan = rasterPlan(b, o.dpi);
@@ -723,29 +723,22 @@ export function openPrintCutDialog() {
   const centerOf = (s: any): Pt => { const b = shapeBounds(s)!; return { x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2 }; };
   const [m1, m2] = orderMarks({ ...centerOf(marks[0]), shape: marks[0] }, { ...centerOf(marks[1]), shape: marks[1] });
   const mm = (v: number) => (v / MM_TO_PIXEL).toFixed(2);
-  const pair = (n: 1 | 2, q: Pt) => `
-    <div style="display:flex;flex-direction:column;gap:6px;padding:8px;border:1px solid var(--border-color);border-radius:8px;">
-      <div style="font-size:0.85rem;font-weight:600;">${t("pc.mark", { n })} <span style="font-weight:400;color:var(--text-muted);">${t("pc.inDrawing", { x: mm(q.x), y: mm(q.y) })}</span></div>
-      <div style="display:flex;gap:6px;align-items:center;">
-        <label style="font-size:0.8rem;">X <input id="pc-x${n}" type="number" data-unit="mm" step="0.05" style="width:72px;"></label>
-        <label style="font-size:0.8rem;">Y <input id="pc-y${n}" type="number" data-unit="mm" step="0.05" style="width:72px;"></label>
-        <button id="pc-read${n}" type="button" class="btn-secondary" style="flex:1;">${t("pc.read")}</button>
-      </div>
-    </div>`;
+  const pair = (n: 1 | 2, q: Pt): TItem => ({ k: "mark", n, title: t("pc.mark", { n }), sub: t("pc.inDrawing", { x: mm(q.x), y: mm(q.y) }), step: "0.05", read: t("pc.read") });
   const read = (p: ToolPanel) => {
     const val = (id: string) => parseFloat(p.$(id).value);
     const b1 = { x: val("#pc-x1") * MM_TO_PIXEL, y: val("#pc-y1") * MM_TO_PIXEL }, b2 = { x: val("#pc-x2") * MM_TO_PIXEL, y: val("#pc-y2") * MM_TO_PIXEL };
     if (![b1.x, b1.y, b2.x, b2.y].every(Number.isFinite)) return null;
     return twoPointFit(m1, m2, b1, b2);
   };
-  const body = `
-    <div style="font-size:0.8rem;color:var(--text-muted);">${t("pc.steps")}</div>
-    <div style="font-size:0.8rem;padding:8px;border-radius:8px;border:1px solid var(--lt-amber,#ffb454);color:var(--lt-amber,#ffb454);">${t("pc.lowPower")}</div>
-    ${pair(1, m1)}
-    ${pair(2, m2)}
-    <label style="${checkCss}"><input id="pc-del" type="checkbox" checked> ${t("pc.deleteMarks")}</label>`;
+  const items: TItem[] = [
+    { k: "hint", text: t("pc.steps") },
+    { k: "warnBox", text: t("pc.lowPower") },
+    pair(1, m1),
+    pair(2, m2),
+    { k: "check", label: t("pc.deleteMarks"), id: "pc-del", on: true },
+  ];
   const panel = openToolPanel({
-    id: "print-cut-panel", ico: "printCut", title: t("pc.title"), body, ok: "✔ " + t("pc.run"), redraw: redrawFn,
+    id: "print-cut-panel", ico: "printCut", title: t("pc.title"), items, ok: "✔ " + t("pc.run"), redraw: redrawFn,
     onChange: p => {
       livePreview.dots = [m1, m2];
       const f = read(p);
@@ -800,15 +793,7 @@ function bindReadButtons(panel: ToolPanel) {
 function openPlateAlignDialog() {
   if (!app().shapes.length) { log(t("plate.empty")); return; }
   const mm = (v: number) => (v / MM_TO_PIXEL).toFixed(2);
-  const point = (n: 1 | 2) => `
-    <div style="display:flex;flex-direction:column;gap:6px;padding:8px;border:1px solid var(--border-color);border-radius:8px;">
-      <div style="font-size:0.85rem;font-weight:600;">${t("plate.p" + n)}</div>
-      <div style="display:flex;gap:6px;align-items:center;">
-        <label style="font-size:0.8rem;">X <input id="pc-x${n}" type="number" data-unit="mm" step="0.1" style="width:72px;"></label>
-        <label style="font-size:0.8rem;">Y <input id="pc-y${n}" type="number" data-unit="mm" step="0.1" style="width:72px;"></label>
-        <button id="pc-read${n}" type="button" class="btn-secondary" style="flex:1;">${t("pc.read")}</button>
-      </div>
-    </div>`;
+  const point = (n: 1 | 2): TItem => ({ k: "mark", n, title: t("plate.p" + n), step: "0.1", read: t("pc.read") });
   const read = (p: ToolPanel) => {
     const val = (id: string) => parseFloat(p.$(id).value) * MM_TO_PIXEL;
     const c = { x: val("#pc-x1"), y: val("#pc-y1") }, e = { x: val("#pc-x2"), y: val("#pc-y2") };
@@ -816,10 +801,11 @@ function openPlateAlignDialog() {
   };
   const panel = openToolPanel({
     id: "plate-align-panel", ico: "printCut", title: t("plate.title"), ok: "✔ " + t("pc.run"), redraw: redrawFn,
-    body: `
-      <div style="font-size:0.8rem;color:var(--text-muted);">${t("plate.steps")}</div>
-      <div style="font-size:0.8rem;padding:8px;border-radius:8px;border:1px solid var(--lt-amber,#ffb454);color:var(--lt-amber,#ffb454);">${t("plate.safety")}</div>
-      ${point(1)}${point(2)}`,
+    items: [
+      { k: "hint", text: t("plate.steps") },
+      { k: "warnBox", text: t("plate.safety") },
+      point(1), point(2),
+    ],
     onChange: p => {
       const f = read(p);
       if (!f) { livePreview.paths = []; p.info(t("plate.waiting")); return; }
@@ -886,10 +872,11 @@ export function openDedupeDialog() {
     { usable: m => Array.isArray(m.removeWhole) && m.removeWhole.every(i => items[i]) && m.trims.every(x => items[x.ref]) });
   openToolPanel({
     id: "dedupe-panel", ico: "dedupe", title: t("dedupe.title"), ok: "✔ " + t("dedupe.run"), redraw: redrawFn,
-    body: `
-      <div style="font-size:0.8rem;color:var(--text-muted);">${sel.length ? t("dedupe.scopeSel", { n: list.length }) : t("dedupe.scopeAll", { n: list.length })}</div>
-      <label style="${rowCss}">${t("dedupe.tol")}<input id="dd-tol" type="number" value="${start}" min="0.001" step="0.01" style="width:90px;"></label>
-      <div style="font-size:0.78rem;color:var(--text-muted);">${t("dedupe.hint")}</div>`,
+    items: [
+      { k: "hint", text: sel.length ? t("dedupe.scopeSel", { n: list.length }) : t("dedupe.scopeAll", { n: list.length }) },
+      { k: "num", label: t("dedupe.tol"), id: "dd-tol", value: String(start), min: "0.001", step: "0.01" },
+      { k: "hint", text: t("dedupe.hint"), size: "0.78rem" },
+    ],
     onChange: p => { tp = p; calc.request(tolOf(p)); },
     onClose: () => { panelClosed = true; calc.close(); },
     onOk: async p => {

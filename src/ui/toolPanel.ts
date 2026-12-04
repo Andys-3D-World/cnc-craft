@@ -9,6 +9,7 @@ import { t } from "../i18n/i18n";
 import { clearLivePreview } from "../editor/livePreview";
 import { options } from "../editor/editorState";
 import { rustUiNow } from "../rustUi";
+import { itemsHtml, type TItem } from "./toolForm";
 
 export interface ToolPanel {
   el: HTMLElement;
@@ -23,7 +24,9 @@ export interface ToolPanelOptions {
   id: string;
   ico: string;
   title: string;
-  body: string;
+  /** Inhalt als HTML – oder als Bausteine (items, toolForm.ts), die mit dem Schalter „Rust“ Rust zeichnet */
+  body?: string;
+  items?: TItem[];
   ok: string;
   onChange: (p: ToolPanel) => void;
   onOk: (p: ToolPanel) => boolean | void | Promise<boolean | void>; // false = Fenster bleibt offen
@@ -44,12 +47,19 @@ export function openToolPanel(o: ToolPanelOptions): ToolPanel {
   el.style.cssText = "position:fixed;right:300px;top:96px;z-index:4000;width:320px;max-width:calc(100vw - 16px);max-height:calc(100vh - 110px);overflow:auto;box-sizing:border-box;"
     + "background:var(--bg-panel);border:1px solid var(--border-color);border-radius:12px;padding:16px;color:var(--text-main);display:flex;flex-direction:column;gap:10px;"
     + "font-family:var(--font-ui);box-shadow:0 12px 40px rgba(0,0,0,0.55);";
-  const ui = o.rust && options.rust2d ? rustUiNow() : null;
-  if (ui?.mount_tool_panel) (el as any).__rust = true;
-  if (ui?.mount_tool_panel) ui.mount_tool_panel(el, JSON.stringify({ icon: icon(o.ico, 18), title: o.title, ok: o.ok, cancel: t("dlg.cancel") }), o.rust!.body, JSON.stringify(o.rust!.data));
-  else el.innerHTML = `
+  const rust = o.rust ?? (o.items ? { body: "form", data: o.items } : undefined);
+  const body = o.items ? itemsHtml(o.items) : o.body ?? "";
+  const ui = rust && options.rust2d ? rustUiNow() : null;
+  // Rust zeichnet; klappt das nicht (z. B. unbekannter Inhalt), bleibt es beim bisherigen Fenster
+  if (ui?.mount_tool_panel) {
+    try {
+      ui.mount_tool_panel(el, JSON.stringify({ icon: icon(o.ico, 18), title: o.title, ok: o.ok, cancel: t("dlg.cancel") }), rust!.body, JSON.stringify(rust!.data));
+      (el as any).__rust = true;
+    } catch (e) { console.warn("Rust tool panel", e); }
+  }
+  if (!(el as any).__rust) el.innerHTML = `
     <h3 style="margin:0;font-size:1rem;display:flex;gap:8px;align-items:center;">${icon(o.ico, 18)}<span>${o.title}</span></h3>
-    ${o.body}
+    ${body}
     <div class="tp-info" style="font-size:0.78rem;color:var(--text-muted);min-height:1em;"></div>
     <div style="display:flex;gap:8px;">
       <button class="btn-secondary tp-cancel" style="flex:1;">${t("dlg.cancel")}</button>

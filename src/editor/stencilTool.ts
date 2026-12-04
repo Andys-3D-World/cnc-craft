@@ -10,7 +10,7 @@ import { app } from "./editorState";
 import { selectedShapes } from "./selection";
 import { livePreview } from "./livePreview";
 import { createPolyline, MM_TO_PIXEL, shapeToPaths, Pt } from "../shapeTransform";
-import { openToolPanel, rowCss, checkCss, ToolPanel } from "../ui/toolPanel";
+import { openToolPanel, ToolPanel } from "../ui/toolPanel";
 import { islandsInfo, type BridgeResult, type XY } from "../stencilBridge";
 import { dialogCalc, rustOnly } from "../dialogCalc";
 import { t } from "../i18n/i18n";
@@ -63,15 +63,14 @@ export function openStencilDialog(log: (s: string) => void, redraw: () => void, 
 
   openToolPanel({
     id: "stencil-panel", ico: "stencilBridge", title: t("stb.title"), ok: "✔ " + t("stb.run"), redraw,
-    body: `
-      <div style="font-size:0.8rem;color:var(--text-muted);">${t("stb.hint")}</div>
-      <label style="${rowCss}">${t("stb.outer")}<select id="stb-outer" class="prop-input" style="width:150px;">
-        <option value="part" ${outer ? "selected" : ""}>${t("stb.outer.part")}</option>
-        <option value="cutout" ${outer ? "" : "selected"}>${t("stb.outer.cutout")}</option></select></label>
-      <label style="${rowCss}">${t("stb.width")}<input id="stb-width" type="number" value="${Number(o.width) || 2}" min="0.1" step="0.5" style="width:90px;"></label>
-      <label style="${rowCss}">${t("stb.count")}<input id="stb-count" type="number" value="${Number(o.count) || 1}" min="1" max="4" step="1" style="width:90px;"></label>
-      <label style="${checkCss}"><input id="stb-auto" type="checkbox" ${o.auto ? "checked" : ""}> ${t("stb.auto")}</label>
-      <label style="${rowCss}">${t("stb.angle")}<input id="stb-angle" type="number" value="${Number(o.angle) || 0}" step="15" style="width:90px;"></label>`,
+    items: [
+      { k: "hint", text: t("stb.hint") },
+      { k: "select", label: t("stb.outer"), id: "stb-outer", cls: "prop-input", w: "150px", opts: [["part", t("stb.outer.part"), outer], ["cutout", t("stb.outer.cutout"), !outer]] },
+      { k: "num", label: t("stb.width"), id: "stb-width", value: String(Number(o.width) || 2), min: "0.1", step: "0.5" },
+      { k: "num", label: t("stb.count"), id: "stb-count", value: String(Number(o.count) || 1), min: "1", max: "4", step: "1" },
+      { k: "check", label: t("stb.auto"), id: "stb-auto", on: !!o.auto },
+      { k: "num", label: t("stb.angle"), id: "stb-angle", value: String(Number(o.angle) || 0), step: "15" },
+    ],
     onChange: p => {
       panel = p;
       p.$("#stb-angle").disabled = p.check("#stb-auto");

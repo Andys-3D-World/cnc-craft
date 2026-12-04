@@ -19,8 +19,8 @@ import { createFontPicker } from "./fontPicker";
 import { MM_TO_PIXEL, createPolyline, newId, shapeToPaths } from "../shapeTransform";
 import { updateDimensionInputs } from "../uiInputs";
 import { t } from "../i18n/i18n";
-import { openToolPanel, rowCss, checkCss, ToolPanel } from "../ui/toolPanel";
-import { esc } from "../setupSheet";
+import { openToolPanel, ToolPanel } from "../ui/toolPanel";
+import type { TItem } from "../ui/toolForm";
 
 let redrawFn: () => void = () => {};
 let log: (s: string) => void = () => {};
@@ -93,32 +93,23 @@ function settings(d?: Partial<TextPathData>) {
 
 function showPanel(initial: TextParams, data: Omit<TextPathData, "anchor"> & { anchor?: TextPathData["anchor"] }, oldMembers: any[], curve: any | null) {
   const anchor = data.anchor ?? (data.closed ? "center" : "start");
-  const numberRow = (label: string, id: string, val: number, step: string) =>
-    `<label style="${rowCss}">${label}<input id="${id}" type="number" value="${val}" step="${step}" style="width:90px;"></label>`;
-  const body = `
-    <textarea id="tp-text" rows="2" style="width:100%;box-sizing:border-box;background:var(--bg-input);color:var(--text-main);border:1px solid var(--border-color);border-radius:6px;padding:6px;" placeholder="${esc(t("text.placeholder"))}">${esc(initial.text)}</textarea>
-    <label style="display:flex;flex-direction:column;gap:3px;font-size:0.85rem;">${t("text.font")}<div id="tp-font"></div></label>
-    ${numberRow(t("text.height"), "tp-height", initial.heightMm, "0.5")}
-    <div style="display:flex;gap:14px;">
-      <label style="${checkCss}"><input id="tp-bold" type="checkbox" ${initial.bold ? "checked" : ""}> <b>${t("text.bold")}</b></label>
-      <label style="${checkCss}"><input id="tp-italic" type="checkbox" ${initial.italic ? "checked" : ""}> <i>${t("text.italic")}</i></label>
-    </div>
-    ${numberRow(t("topath.offset"), "tp-offset", data.offsetMm, "1")}
-    ${numberRow(t("topath.spacing"), "tp-spacing", data.spacingMm, "0.1")}
-    ${numberRow(t("topath.distance"), "tp-distance", data.distanceMm, "0.5")}
-    <label style="${rowCss}">${t("topath.anchor")}
-      <select id="tp-anchor" style="width:150px;">
-        <option value="start">${t("topath.anchor.start")}</option>
-        <option value="center">${t("topath.anchor.center")}</option>
-        <option value="end">${t("topath.anchor.end")}</option>
-      </select></label>
-    <label style="${rowCss}">${t("topath.side")}
-      <select id="tp-side" style="width:150px;">
-        <option value="above">${t("topath.side.above")}</option>
-        <option value="below">${t("topath.side.below")}</option>
-      </select></label>
-    <label style="${checkCss}"><input id="tp-flip" type="checkbox" ${data.flip ? "checked" : ""}> ${t("topath.flip")}</label>
-    ${curve ? `<label style="${checkCss}"><input id="tp-del" type="checkbox"> ${t("topath.deleteCurve")}</label>` : `<div style="font-size:0.78rem;color:var(--text-muted);">${t("topath.editHint")}</div>`}`;
+  const numberRow = (label: string, id: string, val: number, step: string): TItem => ({ k: "num", label, id, value: String(val), step });
+  const items: TItem[] = [
+    { k: "textarea", id: "tp-text", rows: "2", style: "width:100%;box-sizing:border-box;background:var(--bg-input);color:var(--text-main);border:1px solid var(--border-color);border-radius:6px;padding:6px;", ph: t("text.placeholder"), value: initial.text },
+    { k: "font", label: t("text.font"), id: "tp-font" },
+    numberRow(t("text.height"), "tp-height", initial.heightMm, "0.5"),
+    { k: "group", style: "display:flex;gap:14px;", items: [
+      { k: "check", label: t("text.bold"), id: "tp-bold", on: !!initial.bold, wrap: "b" },
+      { k: "check", label: t("text.italic"), id: "tp-italic", on: !!initial.italic, wrap: "i" },
+    ] },
+    numberRow(t("topath.offset"), "tp-offset", data.offsetMm, "1"),
+    numberRow(t("topath.spacing"), "tp-spacing", data.spacingMm, "0.1"),
+    numberRow(t("topath.distance"), "tp-distance", data.distanceMm, "0.5"),
+    { k: "select", label: t("topath.anchor"), id: "tp-anchor", w: "150px", opts: [["start", t("topath.anchor.start")], ["center", t("topath.anchor.center")], ["end", t("topath.anchor.end")]] },
+    { k: "select", label: t("topath.side"), id: "tp-side", w: "150px", opts: [["above", t("topath.side.above")], ["below", t("topath.side.below")]] },
+    { k: "check", label: t("topath.flip"), id: "tp-flip", on: !!data.flip },
+    curve ? { k: "check", label: t("topath.deleteCurve"), id: "tp-del", on: false } : { k: "hint", text: t("topath.editHint"), size: "0.78rem" },
+  ];
 
   let traced: Traced | null = null;
   let tracedKey = "";
@@ -191,7 +182,7 @@ function showPanel(initial: TextParams, data: Omit<TextPathData, "anchor"> & { a
   };
 
   const panel = openToolPanel({
-    id: "text-on-path-panel", ico: "textOnPath", title: t("topath.title"), body, ok: "✔ " + t("topath.run"), redraw: redrawFn,
+    id: "text-on-path-panel", ico: "textOnPath", title: t("topath.title"), items, ok: "✔ " + t("topath.run"), redraw: redrawFn,
     onChange: p => {
       show(p);
       clearTimeout(timer);

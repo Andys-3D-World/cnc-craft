@@ -48,6 +48,7 @@ pub fn mount_tool_panel(
     let inner = match body {
         "split" => crate::splitw::body(parse(data)?).into_any(),
         "reimport" => crate::reimpw::body().into_any(),
+        "form" => crate::toolform::form(parse(data)?).into_any(),
         "twoSided" => crate::twow::body(parse(data)?).into_any(),
         "jobHere" => job_here(parse(data)?).into_any(),
         _ => return Err(JsValue::from_str("unknown tool panel")),

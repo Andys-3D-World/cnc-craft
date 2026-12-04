@@ -64,6 +64,7 @@ mod toolpw;
 mod splitw;
 mod reimpw;
 mod twow;
+mod toolform;
 mod sb;
 mod scale;
 mod shelf;
