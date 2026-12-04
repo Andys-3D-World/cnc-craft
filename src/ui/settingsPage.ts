@@ -308,12 +308,23 @@ function renderTs(root: HTMLElement) {
   bind();
 }
 
-/** grblHAL ohne Beschreibungen (z. B. nach dem Umschalten von einer anderen Maschine): einmal selbst nachladen */
+/**
+ * Kann grblHAL jetzt nach den Beschreibungen gefragt werden? Nicht während einer Referenzfahrt oder Bewegung: dann
+ * liest das Board keine Befehle, die Fragen laufen ins Leere (Referenzfahrt beim Verbinden direkt nach $$ – gefunden
+ * von Andreas). Gefragt wird dann, sobald die Maschine wieder still steht.
+ */
+function halReady(): boolean {
+  const s = machine.status.state;
+  return (!s || s === "Idle" || s === "Alarm") && machine.homeState !== "pending";
+}
+
+/** grblHAL ohne Beschreibungen (z. B. nach dem Umschalten von einer anderen Maschine oder nach der Referenzfahrt): einmal selbst nachladen */
 function autoLoadHal() {
-  if (isHal() && machine.connected && machine.settings.size > 0 && !hal.loaded && !busy && !machine.job.active && !halTried.has(activeMachineId())) {
+  if (isHal() && machine.connected && machine.settings.size > 0 && !hal.loaded && !busy && !machine.job.active && halReady() && !halTried.has(activeMachineId())) {
     halTried.add(activeMachineId());
     setTimeout(async () => {
       if (busy || !machine.connected) return;
+      if (!halReady()) { halTried.delete(activeMachineId()); return; } // inzwischen losgefahren: beim nächsten Stillstand
       busy = true; render();
       try { await loadHalDetails(); } finally { busy = false; render(); }
     }, 50);
@@ -376,6 +387,8 @@ async function loadHalDetails() {
   flushHal();
   halInfoNow(takeHalRecord()); // Rust liest dieselben Zeilen; seine Einstellungen gelten, wenn sie vollständig sind
   hal.loaded = hal.settings.size > 0;
+  // unterwegs losgefahren (z. B. Referenzfahrt beim Verbinden): keine Fehlermeldung, beim nächsten Stillstand neu fragen
+  if (!hal.loaded && !halReady()) { halTried.delete(activeMachineId()); return; }
   log(hal.loaded ? t("sp.hal.loaded", { n: hal.settings.size }) : t("sp.hal.failed"));
 }
 
@@ -647,7 +660,7 @@ async function readAll() {
   if (res.ok || machine.settings.size > 0) log(t("sp.readOk", { n: machine.settings.size }));
   else log(t("sp.readFailed"));
   // grblHAL: einmal je Verbindung die Beschreibungen holen
-  if (isHal() && !hal.loaded && machine.settings.size > 0) await loadHalDetails();
+  if (isHal() && !hal.loaded && machine.settings.size > 0 && halReady()) await loadHalDetails();
   busy = false;
   render();
 }
@@ -838,6 +851,9 @@ export function initSettingsPage(logFn: (s: string) => void) {
         setTimeout(() => { if (machine.connected && !machine.job.active && !busy) readAll(); }, 700);
       }
       render();
+    } else if (type === "state") {
+      // Referenzfahrt oder Bewegung vorbei: noch fehlende grblHAL-Beschreibungen jetzt holen
+      autoLoadHal();
     } else if (type === "info") {
       clearTimeout(pending);
       pending = window.setTimeout(render, 150);
