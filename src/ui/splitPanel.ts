@@ -10,7 +10,8 @@
  *
  * Hier wird nichts an die Maschine geschickt. Es stehen nur eigene Texte und Zahlen im HTML.
  */
-import { t } from "../i18n/i18n";
+import { t, keysWithPrefix } from "../i18n/i18n";
+import { rustUiNow } from "../rustUi";
 import { app, bedSizeMm } from "../editor/editorState";
 import { activeBed, bedName, bedPiece, bedSplit, pieceBeds, setBedSplit, splitSource, switchBed, twoSidedOn } from "../editor/beds";
 import { MM_TO_PIXEL, groupBounds, newId } from "../shapeTransform";
@@ -156,6 +157,11 @@ export function openSplitPanel() {
       <div id="ss-issues" style="font-size:0.78rem;display:flex;flex-direction:column;gap:3px;"></div>
       <div style="font-size:0.75rem;color:var(--text-muted);">${esc(t(kind === "laser" ? "seam.testNoteLaser" : kind === "plasma" ? "seam.testNotePlasma" : "seam.testNote"))}</div>
       ${stored ? `<button type="button" class="btn-secondary btn-compact" data-act="remove">${esc(t("seam.remove"))}</button>` : ""}`,
+    rust: { body: "split", data: {
+      tx: Object.fromEntries(keysWithPrefix("seam.").map(k => [k, t(k)])), kind, stored: !!stored, maxSeams: MAX_SEAMS,
+      hint: t("seam.hint", { w: fmtLenShort(b.maxX - b.minX, 1), h: fmtLenShort(b.maxY - b.minY, 1), bw: fmtLenShort(bed.w, 1), bh: fmtLenShort(bed.h, 1), u: unitName() }),
+      joints: SEAM_JOINTS.map(j => [j, t("seam.joint." + j)]),
+    } },
     onChange: p => { if (!ready) return; readFields(p); recompute(); show(p, false); },
     onOk: () => create(),
     onClose: () => { panel = null; draft = null; res = null; drag = -1; draftBed = -1; ready = false; },
@@ -262,8 +268,12 @@ function rows(p: ToolPanel, s: Seam | undefined) {
 function show(p: ToolPanel, fields: boolean) {
   if (!draft) return;
   const s = draft.seams[sel];
-  p.$<HTMLElement>("#ss-list").innerHTML = draft.seams.length
-    ? draft.seams.map((m, i) => `<button type="button" data-seam="${i}" class="${i === sel ? "btn-primary" : "btn-secondary"} btn-compact" style="text-align:left;">${esc(t(m.axis === "x" ? "seam.rowX" : "seam.rowY", { n: i + 1, pos: fmtLenU(m.pos, 1), joint: t("seam.joint." + m.joint) }))}</button>`).join("")
+  // Schalter „Rust“ (Fenster schon von Rust gezeichnet): Listen zeichnet Rust (src-ui/splitw.rs)
+  const ui = (p.el as any).__rust ? rustUiNow() : null;
+  const seamLabel = (m: Seam, i: number) => t(m.axis === "x" ? "seam.rowX" : "seam.rowY", { n: i + 1, pos: fmtLenU(m.pos, 1), joint: t("seam.joint." + m.joint) });
+  if (ui) ui.mount_seam_list(p.$<HTMLElement>("#ss-list"), JSON.stringify({ seams: draft.seams.map((m, i) => ({ label: seamLabel(m, i), sel: i === sel })), none: t("seam.none") }));
+  else p.$<HTMLElement>("#ss-list").innerHTML = draft.seams.length
+    ? draft.seams.map((m, i) => `<button type="button" data-seam="${i}" class="${i === sel ? "btn-primary" : "btn-secondary"} btn-compact" style="text-align:left;">${esc(seamLabel(m, i))}</button>`).join("")
     : `<span style="font-size:0.8rem;color:var(--text-muted);">${esc(t("seam.none"))}</span>`;
   if (fields) {
     rows(p, s);
@@ -279,7 +289,8 @@ function show(p: ToolPanel, fields: boolean) {
   if (kind === "laser") {
     // Schneid-Ebenen: Farbe + Name zum Anhaken (Namen sind fremder Text → esc)
     const cut = laserCutLayers(app().shapes, draft);
-    p.$<HTMLElement>("#ss-cut").innerHTML = cut.list.map(c => `<label style="display:flex;gap:5px;align-items:center;"><input type="checkbox" data-cut="${esc(c.id)}"${c.on ? " checked" : ""}>`
+    if (ui) ui.mount_cut_layers(p.$<HTMLElement>("#ss-cut"), JSON.stringify(cut.list.map(c => ({ id: c.id, color: c.color, name: c.name, on: c.on }))));
+    else p.$<HTMLElement>("#ss-cut").innerHTML = cut.list.map(c => `<label style="display:flex;gap:5px;align-items:center;"><input type="checkbox" data-cut="${esc(c.id)}"${c.on ? " checked" : ""}>`
       + `<span style="width:10px;height:10px;border-radius:2px;background:${esc(c.color)};display:inline-block;"></span>${esc(c.name)}</label>`).join("");
     p.$<HTMLElement>("#ss-cut-auto").textContent = cut.auto && cut.list.length ? t("seam.cutAuto") : "";
   }
@@ -289,13 +300,16 @@ function show(p: ToolPanel, fields: boolean) {
     : kind === "laser" ? (r.toolDia > 0 ? t(joined ? "seam.gapLaser" : "seam.toolLaser", { g: fmtLenU(2 * (s?.clearance ?? 0), 2), k: fmtLenU(r.toolDia, 2), h: fmtLenU(r.kerfShift, 3) }) : "")
     : kind === "plasma" ? t(joined ? "seam.gapPlasma" : "seam.toolPlasma", { g: fmtLenU(2 * (s?.clearance ?? 0), 2), k: fmtLenU(r.toolDia, 2), r: fmtLenU(lay?.profile.rho ?? 0, 1) })
     : joined ? t("seam.gap", { g: fmtLenU(2 * s!.clearance, 2), d: fmtLenU(r.toolDia, 2) }) : t("seam.tool", { d: fmtLenU(r.toolDia, 2) });
-  p.$<HTMLElement>("#ss-pieces").innerHTML = r ? r.pieces.map(pc => {
+  const size = (pc: SplitResult["pieces"][number]) => { const w = pc.extent ? pc.extent.maxX - pc.extent.minX : 0, h = pc.extent ? pc.extent.maxY - pc.extent.minY : 0; return ` ${fmtLenShort(w, 1)} × ${fmtLenShort(h, 1)} ${pc.fits ? "✓" : "✗"}`; };
+  if (ui) ui.mount_split_pieces(p.$<HTMLElement>("#ss-pieces"), JSON.stringify(r ? r.pieces.map(pc => ({ name: pc.name, rest: size(pc), fits: pc.fits, tip: t(pc.fits ? "seam.fits" : "seam.noFits") })) : []));
+  else p.$<HTMLElement>("#ss-pieces").innerHTML = r ? r.pieces.map(pc => {
     const w = pc.extent ? pc.extent.maxX - pc.extent.minX : 0, h = pc.extent ? pc.extent.maxY - pc.extent.minY : 0;
     return `<span style="padding:1px 6px;border-radius:6px;border:1px solid ${pc.fits ? "var(--border-color)" : "#ff5a5a"};color:${pc.fits ? "inherit" : "#ff7a7a"};" title="${esc(t(pc.fits ? "seam.fits" : "seam.noFits"))}">`
       + `<b>${esc(pc.name)}</b> ${esc(fmtLenShort(w, 1))} × ${esc(fmtLenShort(h, 1))} ${pc.fits ? "✓" : "✗"}</span>`;
   }).join("") : "";
   const list = r ? r.issues.filter(i => i.code !== "noFit") : [];
-  p.$<HTMLElement>("#ss-issues").innerHTML = list.map(i => `<span style="color:${i.level === "error" ? "#ff7a7a" : "var(--lt-amber, #ffb454)"};">${i.level === "error" ? "⛔" : "⚠"} ${esc(issueText(i))}</span>`).join("");
+  if (ui) ui.mount_split_issues(p.$<HTMLElement>("#ss-issues"), JSON.stringify(list.map(i => ({ error: i.level === "error", text: issueText(i) }))));
+  else p.$<HTMLElement>("#ss-issues").innerHTML = list.map(i => `<span style="color:${i.level === "error" ? "#ff7a7a" : "var(--lt-amber, #ffb454)"};">${i.level === "error" ? "⛔" : "⚠"} ${esc(issueText(i))}</span>`).join("");
   const bad = r ? r.pieces.filter(pc => !pc.fits).map(pc => pc.name) : [];
   p.info(!r ? "" : !r.ok ? t("seam.fixFirst") : bad.length ? t("seam.someNoFit", { names: bad.join(", ") }) : t("seam.allFit", { n: r.pieces.length }), !!r && (!r.ok || bad.length > 0));
 }

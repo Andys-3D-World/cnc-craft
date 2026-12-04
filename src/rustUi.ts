@@ -5,6 +5,10 @@
 import { t } from "./i18n/i18n";
 
 let mod: Promise<any | null> | null = null;
+let ready: any | null = null;
+
+/** schon geladenes Modul (oder null) – für Fenster, die sofort aufgehen müssen; bis dahin zeichnen sie wie bisher */
+export function rustUiNow(): any | null { return ready; }
 
 export function loadRustUi(): Promise<any | null> {
   if (!mod) mod = (async () => {
@@ -16,6 +20,7 @@ export function loadRustUi(): Promise<any | null> {
       await ui.default({ module_or_path: await (await fetch(new URL("./uiGen/cnc_ui_bg.wasm", import.meta.url))).arrayBuffer() });
       // Texte mit Zahlen setzt t() ein – bei Zoll stellt es „{w} mm“ um wie in den bisherigen Fenstern
       ui.set_text_format?.((key: string, vars: string) => t(key, JSON.parse(vars)));
+      ready = ui;
       return ui;
     } catch (e) {
       console.warn("Rust UI not available:", e);
