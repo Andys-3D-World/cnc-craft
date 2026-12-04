@@ -10,7 +10,8 @@
  */
 import { dropLinks } from "../editor/linked";
 import { isLinked, unlinkShapes } from "../linkedCopies";
-import { t, T, tip } from "../i18n/i18n";
+import { t, T, tip, keysWithPrefix } from "../i18n/i18n";
+import { rustUiNow } from "../rustUi";
 import { app, bedSizeMm } from "../editor/editorState";
 import { bedSetup, hiddenShapes, setBedSetup, setHiddenShapes, showSide, sideShapes, twoSidedOn, viewSide } from "../editor/beds";
 import { putHistory } from "../editor/history";
@@ -121,7 +122,13 @@ export function openTwoSidedDialog() {
     const xs = p.el.querySelectorAll<HTMLInputElement>(".two-px"), ys = p.el.querySelectorAll<HTMLInputElement>(".two-py");
     return Array.from(xs).map((x, i) => ({ x: parseFloat(x.value), y: parseFloat(ys[i].value) })).filter(q => Number.isFinite(q.x) && Number.isFinite(q.y));
   };
-  const showPins = (p: ToolPanel) => { p.$<HTMLElement>("#two-pins").innerHTML = pinRowsHtml(cur); };
+  // Schalter „Rust“ (Fenster von Rust gezeichnet): die Stift-Zeilen zeichnet Rust (src-ui/twow.rs)
+  const pinData = () => ({ pins: cur.pins.map(q => [String(+q.x.toFixed(3)), String(+q.y.toFixed(3))]), del: t("two.pinDel") });
+  const showPins = (p: ToolPanel) => {
+    const ui = (p.el as any).__rust ? rustUiNow() : null;
+    if (ui) ui.mount_two_pins(p.$<HTMLElement>("#two-pins"), JSON.stringify(pinData()));
+    else p.$<HTMLElement>("#two-pins").innerHTML = pinRowsHtml(cur);
+  };
 
   const panel = openToolPanel({
     id: "two-sided-panel", ico: "mirrorH", title: t("two.title"), ok: "✔ " + t("two.apply"), redraw: () => redraw(),
@@ -157,6 +164,12 @@ export function openTwoSidedDialog() {
         <button type="button" class="btn-secondary btn-compact" id="two-pin-auto" style="flex:1;">${t("two.pinAuto")}</button>
       </div>
       <div id="two-warn" style="font-size:0.78rem;color:var(--lt-amber, #ffb454);white-space:pre-line;"></div>`,
+    rust: { body: "twoSided", data: {
+      tx: Object.fromEntries(keysWithPrefix("two.").map(k => [k, t(k)])), on: cur.on, flip: cur.flip, zRef: cur.zRef, pinsOn: cur.pinsOn,
+      v: [cur.stock.x, cur.stock.y, cur.stock.w, cur.stock.h, cur.thickness, cur.pinDia, cur.pinDepth].map(v => String(+v.toFixed(3))),
+      toolStd: t("two.pinToolStd", { name: activeTool ? activeTool.name : "–" }),
+      tools: tools.map(tl => [tl.id, `${tl.name} (Ø ${cutDiameter(tl)})`, tl.id === cur.pinToolId]), ...pinData(),
+    } },
     onChange: p => {
       const lineBefore = flipLine(cur), diaBefore = cur.pinDia;
       cur.on = p.check("#two-on");

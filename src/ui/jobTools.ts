@@ -140,6 +140,7 @@ export async function openJobHereDialog(log: (s: string) => void, redraw: () => 
           ${JOB_ANCHORS.map(a => `<button type="button" class="jh-pick" data-a="${a}" aria-label="${a}" style="width:28px;height:28px;padding:0;border-radius:5px;cursor:pointer;font-size:0.6rem;">●</button>`).join("")}
         </div></div>
       <div style="font-size:0.78rem;color:var(--text-muted);">${t(laser ? "jobhere.note" : "jobhere.noteOther")}</div>`,
+    rust: { body: "jobHere", data: { hint: t("jobhere.hint", { w: r2(b.x1 - b.x0), h: r2(b.y1 - b.y0), label: job.label }), anchor: t("jobhere.anchor"), note: t(laser ? "jobhere.note" : "jobhere.noteOther"), anchors: JOB_ANCHORS } },
     onChange: p => {
       p.el.querySelectorAll<HTMLButtonElement>(".jh-pick").forEach(x => {
         const on = x.dataset.a === anchor;

@@ -48,6 +48,8 @@ pub fn mount_tool_panel(
     let inner = match body {
         "split" => crate::splitw::body(parse(data)?).into_any(),
         "reimport" => crate::reimpw::body().into_any(),
+        "twoSided" => crate::twow::body(parse(data)?).into_any(),
+        "jobHere" => job_here(parse(data)?).into_any(),
         _ => return Err(JsValue::from_str("unknown tool panel")),
     };
     let icon = f.icon.clone();
@@ -68,4 +70,33 @@ pub fn mount_tool_panel(
         h3.insert_adjacent_html("afterbegin", &icon)?;
     }
     Ok(())
+}
+
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct JobHere {
+    hint: String,
+    anchor: String,
+    note: String,
+    anchors: Vec<String>,
+}
+
+/// „Auftrag hier starten“: Bezugspunkt wählen (Farben setzt das Fenster selbst; den Nullpunkt setzt nur das Fenster)
+fn job_here(j: JobHere) -> impl IntoView {
+    let picks = j
+        .anchors
+        .into_iter()
+        .map(|a| {
+            view! {
+                <button type="button" class="jh-pick" data-a=a.clone() aria-label=a
+                    style="width:28px;height:28px;padding:0;border-radius:5px;cursor:pointer;font-size:0.6rem;">"●"</button>
+            }
+        })
+        .collect_view();
+    view! {
+        <div style="font-size:0.8rem;color:var(--text-muted);">{j.hint}</div>
+        <div style=ROW_CSS>{j.anchor}
+            <div style="display:grid;grid-template-columns:repeat(3,28px);gap:4px;padding:5px;border:1px dashed var(--border-color);border-radius:6px;">{picks}</div></div>
+        <div style="font-size:0.78rem;color:var(--text-muted);">{j.note}</div>
+    }
 }
