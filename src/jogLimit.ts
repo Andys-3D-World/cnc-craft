@@ -6,6 +6,11 @@
  * im Bett bleibt (0 … Bettgröße, Nullpunkt links unten – wie überall im Programm).
  * Steht die Achse schon außerhalb (Nullpunkt woanders gesetzt), darf sie nur zurück Richtung Bett, nicht weiter weg.
  * Z wird nicht begrenzt. Keine Abhängigkeiten (Tests: `npm test`).
+ *
+ * Das Bett liegt nur dann bei Werkstück 0 … Bettgröße, wenn kein eigener Nullpunkt gesetzt ist. Setzt man den
+ * Nullpunkt aufs Material (G10 L20), weiß das Programm nicht mehr, wo das Bett liegt – dann gilt die Bett-Grenze
+ * für diese Achse nicht (jogBed), sonst ginge es vom neuen Nullpunkt aus nicht mehr ins Minus (Issue #14).
+ * Bei einer referenzierten Maschine schützen dann die echten Verfahrwege $130–$132 (holdJogLogic.travelBox).
  */
 
 export interface JogClamp { delta: number[]; clamped: number[] } // clamped: Achsen-Index, die gekürzt wurden
@@ -28,4 +33,16 @@ export function clampJog(pos: number[], delta: number[], bed: { w: number; h: nu
     if (ok !== target) { out[i] = +(ok - p).toFixed(3); clamped.push(i); }
   }
   return { delta: out, clamped };
+}
+
+/**
+ * Bettgröße für die Fahr-Grenze: 0 (= keine Bett-Grenze) für jede Achse mit eigenem Nullpunkt,
+ * also wenn Maschinen- und Werkstück-Position auseinander liegen.
+ */
+export function jogBed(bed: { w: number; h: number }, mpos: readonly number[], wpos: readonly number[]): { w: number; h: number } {
+  const own = (i: number) => {
+    const off = (mpos[i] ?? 0) - (wpos[i] ?? 0);
+    return !Number.isFinite(off) || Math.abs(off) > 0.001;
+  };
+  return { w: own(0) ? 0 : bed.w, h: own(1) ? 0 : bed.h };
 }

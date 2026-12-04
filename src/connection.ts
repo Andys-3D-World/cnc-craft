@@ -18,10 +18,10 @@ import { zeroCommand } from "./wcs";
 import { noteManualLine } from "./wcsSync";
 import { liveMachinePos } from "./render";
 import { handleJogClick } from "./jogSimulator";
-import { clampJog } from "./jogLimit";
+import { clampJog, jogBed } from "./jogLimit";
 import { abortProbe, probeRunning } from "./probe";
-import { holdPress, holdRelease, holdJogStop } from "./holdJog";
-import { normalizePrefs, setLevelFeed, holdSupported, dirFromCmd, JogPrefs, SpeedLevel } from "./holdJogLogic";
+import { holdPress, holdRelease, holdJogStop, travelEnv } from "./holdJog";
+import { normalizePrefs, setLevelFeed, holdSupported, dirFromCmd, JogPrefs, SpeedLevel, travelBox, clampAxis } from "./holdJogLogic";
 import { jogNow, prefsOk } from "./jogRulesRust";
 import { bedSizeMm } from "./editor/editorState";
 import { t } from "./i18n/i18n";
@@ -787,11 +787,17 @@ export function initConnection(appendToConsole: (text: string) => void) {
       const d = distance();
       const want = [0, 0, 0];
       for (const p of (btn.dataset.cmd || "").split(" ")) { const i = "XYZ".indexOf(p[0]); if (i >= 0) want[i] = parseInt(p.slice(1), 10) * d; }
-      // nicht über das Bett hinaus (jogLimit.ts); läuft noch ein Schritt, zählt dessen Ziel statt der gemeldeten Position
+      // nicht über das Bett hinaus (jogLimit.ts); läuft noch ein Schritt, zählt dessen Ziel statt der gemeldeten Position.
+      // Mit eigenem Nullpunkt gilt die Bett-Grenze nicht (jogBed), referenziert dann die Verfahrwege $130–$132 (travelBox)
       const from = st === "Jog" && jogEnd ? jogEnd : machine.status.wpos.slice(0, 3);
-      const bed = bedSizeMm();
+      const bed = jogBed(bedSizeMm(), machine.status.mpos, machine.status.wpos);
       const { delta, clamped } = clampJog(from, want, bed);
       for (const i of clamped) appendToConsole(t(delta[i] ? "jog.toEdge" : "jog.atEdge", { axis: "XYZ"[i], b: i ? bed.h : bed.w }));
+      travelBox(travelEnv()).forEach((r, i) => {
+        if (!r || !delta[i]) return;
+        const d = clampAxis(from[i], delta[i], r[0], r[1]);
+        if (d !== delta[i]) { delta[i] = d; appendToConsole(t("hj.travelEdge", { axis: "XYZ"[i] })); }
+      });
       const axes = delta.map((v, i) => (v ? `${"XYZ"[i]}${v.toFixed(3)}` : "")).filter(Boolean);
       if (!axes.length) return;
       jogEnd = from.map((v, i) => v + delta[i]);

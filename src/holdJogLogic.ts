@@ -171,7 +171,7 @@ export function travelBox(env: TravelEnv): ([number, number] | null)[] {
 }
 
 /** Ein Wert gegen einen Bereich kürzen. Steht er schon draußen, darf er nur zurück, nicht weiter weg. */
-function clampAxis(p: number, d: number, lo: number, hi: number): number {
+export function clampAxis(p: number, d: number, lo: number, hi: number): number {
   const target = p + d;
   if (d > 0 && target > hi) return +(Math.max(p, hi) - p).toFixed(3);
   if (d < 0 && target < lo) return +(Math.min(p, lo) - p).toFixed(3);

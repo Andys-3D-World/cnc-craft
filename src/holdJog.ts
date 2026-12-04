@@ -16,6 +16,7 @@ import { t } from "./i18n/i18n";
 import { machine, MACHINE_EVENT, RT, sendAndWait, realtime, addBeforeSwitch } from "./machine";
 import { streamState } from "./machineStream";
 import { bedSizeMm } from "./editor/editorState";
+import { jogBed } from "./jogLimit";
 import { toolChangeBusy } from "./toolChange";
 import { probeRunning } from "./probe";
 import { macroRunning } from "./macroRun";
@@ -67,7 +68,7 @@ function context(): HoldContext {
 }
 
 /** Wie bei der Startprüfung (ui/limitGuard.ts): $22 an und seit dem Verbinden kein Alarm */
-function travelEnv() {
+export function travelEnv() {
   const num = (k: string) => parseFloat(machine.settings.get(k) ?? "");
   const { mpos, wpos } = machine.status;
   return {
@@ -143,7 +144,7 @@ function drive(h: Held, now: number) {
   const ahead = jogNow(["aheadMs", v, accels], () => aheadMs(v, accels), aheadOk);
   // höchstens 3 Schritte je Takt, damit nach einer Pause des Fensters nichts auf einmal losgeschickt wird
   for (let n = 0; n < 3 && queuedUntil - now < ahead && inflight < MAX_INFLIGHT; n++) {
-    const bed = bedSizeMm();
+    const bed = jogBed(bedSizeMm(), machine.status.mpos, machine.status.wpos); // eigener Nullpunkt: keine Bett-Grenze (jogLimit.ts)
     // Verfahrweg-Grenzen: Rust und Fenster rechnen beide, Rusts Antwort gilt nur, wenn sie gleich ist
     const env = travelEnv(), box = jogSure(["travelBox", env], () => travelBox(env)), from = jogEnd;
     const step = jogNow(["planHoldStep", v, from, bed, box], () => planHoldStep(v, from, bed, box), r => holdStepOk(r, v, from, bed, box));

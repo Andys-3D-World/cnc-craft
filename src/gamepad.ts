@@ -14,7 +14,7 @@
  * Rust liest auch ohne Fokus: Stopp und Pause gehen dann weiter, alles andere sperrt die Fokus-Regel.
  */
 import { isLathe } from "./machineMode";
-import { jogNow, velOk, capOk, padStepOk, cfgOk } from "./jogRulesRust";
+import { jogNow, jogSure, velOk, capOk, holdStepOk, cfgOk } from "./jogRulesRust";
 import { invoke } from "@tauri-apps/api/core";
 import { t } from "./i18n/i18n";
 import { zeroCommand } from "./wcs";
@@ -25,10 +25,12 @@ import { bedSizeMm } from "./editor/editorState";
 import { toolChangeBusy, tcAbort } from "./toolChange";
 import { probeRunning, abortProbe } from "./probe";
 import { askChoice } from "./ui/unsavedDialog";
-import { holdJogStop } from "./holdJog";
+import { holdJogStop, travelEnv } from "./holdJog";
+import { travelBox, planHoldStep } from "./holdJogLogic";
+import { jogBed } from "./jogLimit";
 import {
   GamepadConfig, GamepadAction, GamepadCommand, GamepadContext, BlockReason, ACTIONS, SPEED_LEVELS, DEFAULT_LEVEL, TICK_MS, STEP_S, MAX_INFLIGHT,
-  normalizeConfig, stickValue, updateArmed, velocity, limitToMachine, lookahead, planStep, blockReason, isDriving, canStartDrive, resolveAction,
+  normalizeConfig, stickValue, updateArmed, velocity, limitToMachine, lookahead, blockReason, isDriving, canStartDrive, resolveAction,
 } from "./gamepadLogic";
 
 const KEY = "cnc_craft_gamepad";
@@ -63,7 +65,7 @@ let generation = 0;     // Antworten auf Schritte einer beendeten Fahrt zählen 
 let jogEnd: number[] = [0, 0, 0];
 let queuedUntil = 0;    // bis wann die geschickten Schritte reichen
 let inflight = 0;
-let edgeSeen = new Set<number>();
+let edgeSeen = new Set<string>();
 let cancelAt = -Infinity;
 let cancelRetries = 0;
 let lastRetry = 0;
@@ -180,13 +182,17 @@ function drive(stick: number[], now: number) {
 
   // höchstens 3 Schritte je Durchgang, damit nach einer Pause des Fensters nichts auf einmal losgeschickt wird
   for (let n = 0; n < 3 && queuedUntil - now < ahead && inflight < MAX_INFLIGHT; n++) {
-    const bed = bedSizeMm();
-    const from = jogEnd;
-    const step = jogNow(["planStep", v, from, bed], () => planStep(v, from, bed), r => padStepOk(r, v, from, bed));
-    for (const i of step.clamped) {
-      if (edgeSeen.has(i)) continue;
-      edgeSeen.add(i);
-      log(t(step.delta[i] ? "jog.toEdge" : "jog.atEdge", { axis: "XYZ"[i], b: i ? bed.h : bed.w }));
+    // Bett-Grenze nur ohne eigenen Nullpunkt (jogLimit.ts), referenziert dazu die Verfahrwege $130–$132 – wie beim Gedrückt-Halten
+    const bed = jogBed(bedSizeMm(), machine.status.mpos, machine.status.wpos);
+    const env = travelEnv(), box = jogSure(["travelBox", env], () => travelBox(env)), from = jogEnd;
+    const step = jogNow(["planHoldStep", v, from, bed, box], () => planHoldStep(v, from, bed, box), r => holdStepOk(r, v, from, bed, box));
+    for (const e of step.edges) {
+      const key = `${e.axis}${e.why}${e.reached}`;
+      if (edgeSeen.has(key)) continue;
+      edgeSeen.add(key);
+      const axis = "XYZ"[e.axis];
+      if (e.why === "travel") log(t("hj.travelEdge", { axis }));
+      else log(t(e.reached ? "jog.atEdge" : "jog.toEdge", { axis, b: e.axis ? bed.h : bed.w }));
     }
     if (!step.line) return; // am Bettrand: nichts schicken, Fahrt bleibt „an“, bis der Stick zurückgeht
     jogEnd = step.end;
