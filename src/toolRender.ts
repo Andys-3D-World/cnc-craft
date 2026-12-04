@@ -108,6 +108,32 @@ let nextId = 0;
 /** Was gezeichnet wird: Werkzeug, Schneiden-Umriss (Spitze bei 0), Rest bis oben, auf Wunsch der Farbring */
 export interface PictureSpec { g: ToolGeom; cut: Pt[]; rest: Pt[]; ring?: RGB }
 
+/**
+ * Bilder kurz merken und in später gezeichnete Stellen nachtragen: Rust-Fenster und -Reiter zeichnen erst etwas
+ * später (nach dem Laden des Rust-Teils) – kam das Bild vorher, stand sein <image> noch nicht da und blieb leer
+ * (gefunden von Andreas: leere Fräser-Bilder in der Werkzeug-Bibliothek). Nur solange etwas gemerkt ist, schaut ein
+ * Beobachter auf neue Elemente.
+ */
+const late = new Map<string, string>();
+let watch: MutationObserver | null = null;
+function fillLate(el: Element) {
+  const fill = (e: Element) => { const u = late.get(e.getAttribute("data-timg") || ""); if (u && !e.getAttribute("href")) e.setAttribute("href", u); };
+  if (el.matches("image[data-timg]")) fill(el);
+  el.querySelectorAll("image[data-timg]").forEach(fill);
+}
+function keepLate(n: number, url: string) {
+  if (typeof MutationObserver === "undefined" || !document.body) return;
+  late.set(String(n), url);
+  setTimeout(() => {
+    if (late.get(String(n)) === url) late.delete(String(n));
+    if (!late.size) { watch?.disconnect(); watch = null; }
+  }, 30000);
+  if (!watch) {
+    watch = new MutationObserver(recs => { for (const r of recs) r.addedNodes.forEach(nd => { if (nd.nodeType === 1) fillLate(nd as Element); }); });
+    watch.observe(document.body, { childList: true, subtree: true });
+  }
+}
+
 function toUrl(px: Uint8ClampedArray, W: number, H: number): string | null {
   const c = document.createElement("canvas");
   c.width = W; c.height = H;
@@ -147,7 +173,7 @@ export function toolImageTag(spec: PictureSpec, view: "side" | "end", f: Frame, 
       pending.set(id, n);
       const show = (url: string | null) => {
         pending.delete(id);
-        if (url) document.querySelectorAll(`image[data-timg="${n}"]`).forEach(e => e.setAttribute("href", url));
+        if (url) { document.querySelectorAll(`image[data-timg="${n}"]`).forEach(e => e.setAttribute("href", url)); keepLate(n!, url); }
       };
       rustPicture({ tool, cut: spec.cut, rest: spec.rest, ring, view, frame: [f.x0, f.x1, f.y0, f.y1], w: W, h: H })
         .then(px => { const url = toUrl(px, W, H); if (url) { if (cache.size > 300) cache.clear(); cache.set(id, url); } show(url); })
