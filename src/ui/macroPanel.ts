@@ -5,13 +5,15 @@
  */
 import { save, open } from "@tauri-apps/plugin-dialog";
 import { writeFile, readTextFile } from "@tauri-apps/plugin-fs";
-import { t, T, tip } from "../i18n/i18n";
+import { t, T, tip, keysWithPrefix } from "../i18n/i18n";
 import { machine, MACHINE_EVENT } from "../machine";
 import { Macro, MACRO_MAX, MACRO_NAME_MAX, macroLines, macroProblem, macroBlock, sanitizeMacros, buildMacroFile, parseMacroFile } from "../macros";
 import { macroRunning, runningMacroId, runMacro, cancelMacro } from "../macroRun";
 import { toolChangeBusy } from "../toolChange";
 import { probeRunning } from "../probe";
 import { askChoice } from "./unsavedDialog";
+import { options } from "../editor/editorState";
+import { loadRustUi } from "../rustUi";
 
 const KEY = "cnc_craft_macros";
 const newId = () => "mc" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -107,7 +109,81 @@ async function click(id: string) {
 
 // ---------------- Bearbeiten ----------------
 
+/** Eine Zeile im Fenster, wie sie dasteht (Name und G-Code noch ungeprüft) */
+interface RawRow { id: string; name: string; gcode: string }
+
+/** Zeilen aus dem Fenster → Makros (gleich für beide Fenster) */
+function collectRows(raw: RawRow[], before: Macro[]): Macro[] {
+  return raw.map(r => {
+    const gcode = r.gcode.replace(/\r\n/g, "\n");
+    const old = before.find(x => x.id === r.id);
+    // anderer Inhalt = beim nächsten Mal wieder zeigen und fragen
+    return { id: r.id, name: r.name.trim(), gcode, confirmed: !!old && old.confirmed && old.gcode === gcode };
+  });
+}
+/** Fehlertext fürs Speichern, sonst "" */
+function saveError(list: Macro[]): string {
+  for (const m of list) {
+    if (!m.name) return t("macro.err.noName");
+    const { problem, line } = macroProblem(m.gcode);
+    if (problem) return t("macro.err." + problem, { line, name: m.name });
+  }
+  return "";
+}
+/** Sichern: Fehlertext oder "" */
+async function exportRows(list: Macro[]): Promise<string> {
+  try {
+    const path = await save({ defaultPath: "cnc-craft-macros.json", filters: [{ name: "JSON", extensions: ["json"] }] });
+    if (!path) return "";
+    await writeFile(path, new TextEncoder().encode(buildMacroFile(list)));
+    log(t("macro.exported", { n: list.length }));
+    return "";
+  } catch (e) { return String(e); }
+}
+/** Einlesen: neue Zeilen (höchstens bis MACRO_MAX) oder Fehlertext */
+async function importRows(count: number): Promise<{ add: Macro[]; error: string }> {
+  try {
+    const path = await open({ multiple: false, filters: [{ name: "JSON", extensions: ["json"] }] });
+    if (!path || typeof path !== "string") return { add: [], error: "" };
+    const add = parseMacroFile(await readTextFile(path), newId);
+    const room = MACRO_MAX - count;
+    const take = add.slice(0, Math.max(0, room));
+    log(t("macro.imported", { n: Math.min(add.length, Math.max(0, room)) }));
+    return { add: take, error: "" };
+  } catch (e) { return { add: [], error: (e as Error).message === "invalid" ? t("macro.err.file") : String(e) }; }
+}
+
 function openEditor() {
+  if (!options.rust2d) { openEditorTs(); return; }
+  void loadRustUi().then(ui => {
+    // Schalter inzwischen aus oder Rust fehlt: das bisherige Fenster
+    if (!ui?.open_macro_editor || !options.rust2d) { openEditorTs(); return; }
+    document.getElementById("macro-dialog-overlay")?.remove();
+    const before = load();
+    let push: ((json: string) => void) | null = null;
+    const close = () => { push = null; ui.close_macro_editor(); document.removeEventListener("keydown", onKey, true); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); } };
+    const texts = Object.fromEntries([...keysWithPrefix("macro."), "dlg.cancel"].map(k => [k, t(k)]));
+    ui.open_macro_editor(JSON.stringify(texts), JSON.stringify({ rows: before.map(m => ({ id: m.id, name: m.name, gcode: m.gcode })), max: MACRO_MAX, nameMax: MACRO_NAME_MAX }), {
+      bind: (cb: (json: string) => void) => { push = cb; },
+      newId,
+      save: (json: string) => {
+        const list = collectRows(JSON.parse(json), before), err = saveError(list);
+        if (err) return err;
+        store(list); close(); render();
+        return "";
+      },
+      export: (json: string) => { void exportRows(collectRows(JSON.parse(json), before)).then(error => { if (error) push?.(JSON.stringify({ error })); }); },
+      import: (count: number) => {
+        void importRows(count).then(r => push?.(JSON.stringify({ add: r.add.map(m => ({ id: m.id, name: m.name, gcode: m.gcode })), error: r.error || null })));
+      },
+      close,
+    });
+    document.addEventListener("keydown", onKey, true);
+  });
+}
+
+function openEditorTs() {
   document.getElementById("macro-dialog-overlay")?.remove();
   const ov = document.createElement("div");
   ov.id = "macro-dialog-overlay";
@@ -157,13 +233,9 @@ function openEditor() {
   const before = load();
   before.forEach(addRow);
 
-  const collect = (): Macro[] => [...rows.querySelectorAll<HTMLElement>(".macro-row")].map(r => {
-    const id = r.dataset.id!;
-    const gcode = r.querySelector<HTMLTextAreaElement>(".macro-code")!.value.replace(/\r\n/g, "\n");
-    const old = before.find(x => x.id === id);
-    // anderer Inhalt = beim nächsten Mal wieder zeigen und fragen
-    return { id, name: r.querySelector<HTMLInputElement>(".macro-name")!.value.trim(), gcode, confirmed: !!old && old.confirmed && old.gcode === gcode };
-  });
+  const collect = (): Macro[] => collectRows([...rows.querySelectorAll<HTMLElement>(".macro-row")].map(r => ({
+    id: r.dataset.id!, name: r.querySelector<HTMLInputElement>(".macro-name")!.value, gcode: r.querySelector<HTMLTextAreaElement>(".macro-code")!.value
+  })), before);
   const close = () => { ov.remove(); document.removeEventListener("keydown", onKey, true); };
   const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); } };
   document.addEventListener("keydown", onKey, true);
@@ -174,33 +246,20 @@ function openEditor() {
   });
   ov.querySelector("#macro-cancel")!.addEventListener("click", close);
   ov.querySelector("#macro-save")!.addEventListener("click", () => {
-    const list = collect();
-    for (const m of list) {
-      if (!m.name) { error.textContent = t("macro.err.noName"); return; }
-      const { problem, line } = macroProblem(m.gcode);
-      if (problem) { error.textContent = t("macro.err." + problem, { line, name: m.name }); return; }
-    }
+    const list = collect(), err = saveError(list);
+    if (err) { error.textContent = err; return; }
     store(list);
     close();
     render();
   });
   ov.querySelector("#macro-export")!.addEventListener("click", async () => {
-    try {
-      const path = await save({ defaultPath: "cnc-craft-macros.json", filters: [{ name: "JSON", extensions: ["json"] }] });
-      if (!path) return;
-      await writeFile(path, new TextEncoder().encode(buildMacroFile(collect())));
-      log(t("macro.exported", { n: rows.children.length }));
-    } catch (e) { error.textContent = String(e); }
+    const err = await exportRows(collect());
+    if (err) error.textContent = err;
   });
   ov.querySelector("#macro-import")!.addEventListener("click", async () => {
-    try {
-      const path = await open({ multiple: false, filters: [{ name: "JSON", extensions: ["json"] }] });
-      if (!path || typeof path !== "string") return;
-      const add = parseMacroFile(await readTextFile(path), newId);
-      const room = MACRO_MAX - rows.children.length;
-      add.slice(0, Math.max(0, room)).forEach(addRow);
-      log(t("macro.imported", { n: Math.min(add.length, Math.max(0, room)) }));
-    } catch (e) { error.textContent = (e as Error).message === "invalid" ? t("macro.err.file") : String(e); }
+    const r = await importRows(rows.children.length);
+    r.add.forEach(addRow);
+    if (r.error) error.textContent = r.error;
   });
 }
 
