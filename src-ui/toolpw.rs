@@ -47,6 +47,7 @@ pub fn mount_tool_panel(
     let f: Frame = parse(frame)?;
     let inner = match body {
         "split" => crate::splitw::body(parse(data)?).into_any(),
+        "reimport" => crate::reimpw::body().into_any(),
         _ => return Err(JsValue::from_str("unknown tool panel")),
     };
     let icon = f.icon.clone();

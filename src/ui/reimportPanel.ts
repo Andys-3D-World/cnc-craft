@@ -24,6 +24,7 @@ import { reimportWithDialog, REIMPORT_EXTENSIONS } from "../importers/importMana
 import { noWindowCopy, readInRust } from "../importers/importRust";
 import { openToolPanel, type ToolPanel } from "./toolPanel";
 import { icon } from "./icons";
+import { rustUiNow } from "../rustUi";
 
 const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
 const extOf = (n: string) => (n.split(".").pop() || "").toLowerCase();
@@ -220,6 +221,7 @@ export async function openReimportPanel(o: ReimportInput) {
   const p = openToolPanel({
     id: "reimport-panel", ico: "reimport", title: t("reimp.title"), ok: "✔ " + t("reimp.apply"), redraw: o.redraw,
     body: `<div id="ri-body" style="display:flex;flex-direction:column;gap:9px;font-size:0.82rem;"></div>`,
+    rust: { body: "reimport", data: {} },
     onChange: () => {},
     onOk: () => apply(),
     onClose: () => {
@@ -298,83 +300,123 @@ async function showCluster(c: number) {
   updateDimensionInputs(null);
 }
 
-function render() {
-  if (!panel || !plan || !ch || !inp) return;
-  const p = plan, c = ch, body = panel.$<HTMLElement>("#ri-body");
+/** One block of the window body: TS turns it into HTML, the Rust switch draws the same list (src-ui/reimpw.rs) */
+type RiBlock =
+  | { k: "head"; name: string; other: string }
+  | { k: "unit"; warn: string; sel: string; before: string; file: string }
+  | { k: "different"; text: string; btn: string }
+  | { k: "sum"; rows: { kind: string; on: boolean; col: string; label: string; n: number }[]; lines: { col: string; label: string; n: number }[] }
+  | { k: "note" | "warn"; text: string }
+  | { k: "places"; open: boolean; title: string; rows: { on: boolean; label: string; what: string }[] }
+  | { k: "unclear"; col: string; hint: string; rows: { id: number; label: string; conflict: string; leave: string; opts: { v: string; label: string; sel: boolean }[] }[] }
+  | { k: "openNew"; on: boolean; text: string }
+  | { k: "list"; rows: { id: number; edited: boolean; on: boolean; dis: boolean; col: string; hot: boolean; name: string; more: string }[]; more: string };
+
+function blocks(): RiBlock[] {
+  const p = plan!, c = ch!, inpu = inp!;
   const on = (i: Item) => !c.skip.has(i.cluster);
   const n = countKinds(p);
-  const chip = (col: string) => `<span style="display:inline-block;width:10px;height:10px;border-radius:3px;background:${col};flex:none;"></span>`;
-  const warn = (s: string) => `<div style="color:var(--lt-amber, #ffb454);">⚠ ${s}</div>`;
-  const note = (s: string) => `<div style="color:var(--text-muted);">${s}</div>`;
-  const html: string[] = [];
-  html.push(`<div><b>${esc(inp.name)}</b>${inp.name !== inp.source ? `<br>${esc(t("reimp.otherName", { name: inp.source }))}` : ""}</div>`);
+  const out: RiBlock[] = [];
+  out.push({ k: "head", name: inpu.name, other: inpu.name !== inpu.source ? t("reimp.otherName", { name: inpu.source }) : "" });
   if (p.unitFactor) {
     const f = p.unitFactor >= 1 ? "× " + fmtNum(p.unitFactor) : "÷ " + fmtNum(1 / p.unitFactor);
-    html.push(warn(esc(t("reimp.unit", { f }))) + `<select data-unit="1" style="width:100%;">
-      <option value="before"${unit === "before" ? " selected" : ""}>${esc(t("reimp.unitBefore"))}</option>
-      <option value="file"${unit === "file" ? " selected" : ""}>${esc(t("reimp.unitFile", { f }))}</option></select>`);
+    out.push({ k: "unit", warn: t("reimp.unit", { f }), sel: unit, before: t("reimp.unitBefore"), file: t("reimp.unitFile", { f }) });
   }
-  if (p.different) html.push(`<div style="border:1px solid var(--lt-amber, #ffb454);border-radius:8px;padding:8px;display:flex;flex-direction:column;gap:7px;">
-      <div>⚠ ${esc(t("reimp.different"))}</div><button type="button" class="btn-secondary" data-new="1">${esc(t("reimp.asNew"))}</button></div>`);
+  if (p.different) out.push({ k: "different", text: t("reimp.different"), btn: t("reimp.asNew") });
   // summary
-  const row = (kind: "changed" | "new" | "gone", checked: boolean) => n[kind] ? `<label style="display:flex;gap:7px;align-items:center;"><input type="checkbox" data-kind="${kind}"${checked ? " checked" : ""}>${chip(COLOR[kind])}<span style="flex:1;">${t("reimp.k." + kind)}</span><b>${n[kind]}</b></label>` : "";
-  const line = (col: string, key: string, v: number) => v ? `<div style="display:flex;gap:7px;align-items:center;padding-left:21px;">${chip(col)}<span style="flex:1;">${t(key)}</span><b>${v}</b></div>` : "";
-  html.push(`<div style="display:flex;flex-direction:column;gap:4px;">${row("changed", c.changed)}${row("new", c.added)}${row("gone", c.gone)}
-    ${line(COLOR.unclear, "reimp.k.unclear", n.unclear)}${line("#8a8a99", "reimp.k.edited", n.edited)}${line("transparent;border:1px solid #8a8a99;box-sizing:border-box", "reimp.k.same", n.same)}</div>`);
-  if (!n.changed && !n.new && !n.gone && !n.unclear) html.push(note(esc(t("reimp.nothing"))));
+  const kinds = ([["changed", c.changed], ["new", c.added], ["gone", c.gone]] as const).filter(([k]) => n[k]);
+  const lines = ([[COLOR.unclear, "reimp.k.unclear", n.unclear], ["#8a8a99", "reimp.k.edited", n.edited], ["transparent;border:1px solid #8a8a99;box-sizing:border-box", "reimp.k.same", n.same]] as const).filter(l => l[2]);
+  out.push({ k: "sum", rows: kinds.map(([kind, checked]) => ({ kind, on: checked, col: COLOR[kind], label: t("reimp.k." + kind), n: n[kind] })), lines: lines.map(([col, key, v]) => ({ col, label: t(key), n: v })) });
+  if (!n.changed && !n.new && !n.gone && !n.unclear) out.push({ k: "note", text: t("reimp.nothing") });
   // placed parts
   if (p.clusters.length > 1) {
-    html.push(`<details${p.clusters.length <= 6 ? " open" : ""}><summary style="cursor:pointer;">${t("reimp.places", { n: p.clusters.length })}</summary><div style="display:flex;flex-direction:column;gap:3px;max-height:130px;overflow:auto;margin-top:4px;">`
-      + p.clusters.map((cl, i) => {
-        const k = countKinds(p, x => x.cluster === i);
-        const what = [k.changed ? t("reimp.n.changed", { n: k.changed }) : "", k.new ? t("reimp.n.new", { n: k.new }) : "", k.gone ? t("reimp.n.gone", { n: k.gone }) : "", k.unclear ? t("reimp.n.unclear", { n: k.unclear }) : ""].filter(Boolean).join(", ") || t("reimp.n.same");
-        return `<div style="display:flex;gap:6px;align-items:center;"><input type="checkbox" data-cluster="${i}"${c.skip.has(i) ? "" : " checked"}>
-          <button type="button" data-cshow="${i}" style="${linkCss}flex:1;text-decoration:underline;">${esc(placeName(sheets[cl.list]))} · ${esc(t("reimp.n.shapes", { n: cl.ids.length }))}</button><span style="color:var(--text-muted);">${esc(what)}</span></div>`;
-      }).join("") + `</div></details>`);
+    out.push({ k: "places", open: p.clusters.length <= 6, title: t("reimp.places", { n: p.clusters.length }), rows: p.clusters.map((cl, i) => {
+      const k = countKinds(p, x => x.cluster === i);
+      const what = [k.changed ? t("reimp.n.changed", { n: k.changed }) : "", k.new ? t("reimp.n.new", { n: k.new }) : "", k.gone ? t("reimp.n.gone", { n: k.gone }) : "", k.unclear ? t("reimp.n.unclear", { n: k.unclear }) : ""].filter(Boolean).join(", ") || t("reimp.n.same");
+      return { on: !c.skip.has(i), label: `${placeName(sheets[cl.list])} · ${t("reimp.n.shapes", { n: cl.ids.length })}`, what };
+    }) });
   }
   // unclear ones: choose
   const unclear = p.items.filter(i => i.kind === "unclear" && on(i));
-  if (unclear.length) {
-    html.push(`<div style="border-left:3px solid ${COLOR.unclear};padding-left:8px;display:flex;flex-direction:column;gap:5px;max-height:200px;overflow:auto;">
-      <div>${esc(t("reimp.unclearHint"))}</div>` + unclear.slice(0, MAX_ROWS).map(i => {
-      const s = oldOf(i), v = c.unclear.get(i.id);
-      return `<div><button type="button" data-show="${i.id}" style="${linkCss}text-decoration:underline;">${esc(nameOf(s))} ${esc(posOf(s))}</button>${i.conflict ? ` <span style="color:var(--text-muted);">${esc(t("reimp.conflict"))}</span>` : ""}
-        <select data-item="${i.id}" style="width:100%;"><option value="">${esc(t("reimp.leave"))}</option>
-        ${(i.cands ?? []).map(k => { const f = place(i.cluster, k); return `<option value="${k}"${v === k ? " selected" : ""}>${candNo.get(i.cluster + "|" + k)}: ${esc(nameOf(f))} ${esc(posOf(f))}</option>`; }).join("")}
-        ${i.cluster >= 0 ? `<option value="gone"${v === "gone" ? " selected" : ""}>${esc(t("reimp.remove"))}</option>` : ""}</select></div>`;
-    }).join("") + `</div>`);
-  }
-  if (p.openNew.length) html.push(`<label style="display:flex;gap:7px;align-items:center;"><input type="checkbox" data-open="1"${c.openNew ? " checked" : ""}><span>${esc(t("reimp.openNew", { n: p.openNew.length }))}</span></label>`);
+  if (unclear.length) out.push({ k: "unclear", col: COLOR.unclear, hint: t("reimp.unclearHint"), rows: unclear.slice(0, MAX_ROWS).map(i => {
+    const s = oldOf(i), v = c.unclear.get(i.id);
+    const opts = (i.cands ?? []).map(k => { const f = place(i.cluster, k); return { v: String(k), label: `${candNo.get(i.cluster + "|" + k)}: ${nameOf(f)} ${posOf(f)}`, sel: v === k }; });
+    if (i.cluster >= 0) opts.push({ v: "gone", label: t("reimp.remove"), sel: v === "gone" });
+    return { id: i.id, label: `${nameOf(s)} ${posOf(s)}`, conflict: i.conflict ? t("reimp.conflict") : "", leave: t("reimp.leave"), opts };
+  }) });
+  if (p.openNew.length) out.push({ k: "openNew", on: c.openNew, text: t("reimp.openNew", { n: p.openNew.length }) });
   // list of changes
   const list = p.items.filter(i => (i.kind === "changed" || i.kind === "new" || i.kind === "gone" || i.kind === "edited") && on(i));
   if (list.length) {
     const layers = new Set([...p.fresh, ...list.map(oldOf)].map(s => cleanImp(s?.imp)?.l).filter(Boolean));
     const order = { changed: 0, new: 1, gone: 2, edited: 3 } as Record<string, number>;
     list.sort((a, b) => order[a.kind] - order[b.kind] || a.list - b.list);
-    html.push(`<div style="max-height:180px;overflow:auto;display:flex;flex-direction:column;gap:2px;border:1px solid var(--border-color);border-radius:8px;padding:5px 7px;">`
-      + list.slice(0, MAX_ROWS).map(i => {
-        const s = i.oldId ? oldOf(i) : place(i.cluster, i.nu!);
-        const col = i.kind === "edited" ? "#8a8a99" : COLOR[i.kind as keyof typeof COLOR];
-        const layer = layers.size > 1 ? cleanImp(i.nu !== undefined ? p.fresh[i.nu].imp : s?.imp)?.l : "";
-        const more = [whatOf(i), layer ? t("reimp.layer", { name: layer }) : "", bedCount() > 1 || sheets[i.list].side ? placeName(sheets[i.list]) : ""].filter(Boolean).join(" · ");
-        const kindOn = i.kind === "changed" ? c.changed : i.kind === "new" ? c.added : c.gone;
-        const box = i.kind === "edited" ? `<span style="width:13px;flex:none;"></span>` : `<input type="checkbox" data-one="${i.id}" style="flex:none;margin:2px 0 0;"${kindOn && !c.off.has(i.id) ? " checked" : ""}${kindOn ? "" : " disabled"}>`;
-        return `<div style="display:flex;gap:6px;align-items:flex-start;">${box}<button type="button" data-show="${i.id}" style="${linkCss}display:flex;gap:7px;align-items:baseline;${hot === i.id ? "font-weight:700;" : ""}">${chip(col)}<span>${esc(nameOf(s, i))}${more ? `<span style="color:var(--text-muted);"> – ${esc(more)}</span>` : ""}</span></button></div>`;
-      }).join("") + (list.length > MAX_ROWS ? note(esc(t("reimp.more", { n: list.length - MAX_ROWS }))) : "") + `</div>`);
+    out.push({ k: "list", more: list.length > MAX_ROWS ? t("reimp.more", { n: list.length - MAX_ROWS }) : "", rows: list.slice(0, MAX_ROWS).map(i => {
+      const s = i.oldId ? oldOf(i) : place(i.cluster, i.nu!);
+      const layer = layers.size > 1 ? cleanImp(i.nu !== undefined ? p.fresh[i.nu].imp : s?.imp)?.l : "";
+      const more = [whatOf(i), layer ? t("reimp.layer", { name: layer }) : "", bedCount() > 1 || sheets[i.list].side ? placeName(sheets[i.list]) : ""].filter(Boolean).join(" · ");
+      const kindOn = i.kind === "changed" ? c.changed : i.kind === "new" ? c.added : c.gone;
+      return { id: i.id, edited: i.kind === "edited", on: kindOn && !c.off.has(i.id), dis: !kindOn, col: i.kind === "edited" ? "#8a8a99" : COLOR[i.kind as keyof typeof COLOR], hot: hot === i.id, name: nameOf(s, i), more };
+    }) });
   }
   // notes
-  if (n.gone && !p.items.every(i => i.kind !== "gone" || p.clusters[i.cluster]?.exact)) html.push(warn(esc(t("reimp.goneOld"))));
+  if (n.gone && !p.items.every(i => i.kind !== "gone" || p.clusters[i.cluster]?.exact)) out.push({ k: "warn", text: t("reimp.goneOld") });
   const moved = p.clusters.filter(x => x.movedInFile).length;
-  if (moved) html.push(note(esc(t("reimp.movedInFile", { n: moved }))));
-  if (p.clusters.some(x => x.ambiguous) && (n.unclear || p.openNew.length)) html.push(warn(esc(t("reimp.ambiguous"))));
-  if (p.items.some(i => i.cluster < 0)) html.push(warn(esc(t("reimp.lost"))));
+  if (moved) out.push({ k: "note", text: t("reimp.movedInFile", { n: moved }) });
+  if (p.clusters.some(x => x.ambiguous) && (n.unclear || p.openNew.length)) out.push({ k: "warn", text: t("reimp.ambiguous") });
+  if (p.items.some(i => i.cluster < 0)) out.push({ k: "warn", text: t("reimp.lost") });
   const splits = new Set(p.clusters.map(x => sheets[x.list].bed).filter(b => { const sp = bedSplit(b); return sp && pieceBeds(sp.id).length > 0; }));
-  if (splits.size && n.changed + n.new + n.gone) html.push(warn(esc(t("reimp.pieces", { beds: [...splits].map(b => bedName(b)).join(", ") }))));
+  if (splits.size && n.changed + n.new + n.gone) out.push({ k: "warn", text: t("reimp.pieces", { beds: [...splits].map(b => bedName(b)).join(", ") }) });
   const ids = new Set(p.clusters.flatMap(x => x.ids));
-  if (sheets.some(l => l.shapes.some(s => isLinked(s) && ids.has(s.link.of)))) html.push(note(esc(t("reimp.links"))));
-  for (const w of inp.warnings) html.push(note(esc(`${t("log.note")} ${w}`)));
+  if (sheets.some(l => l.shapes.some(s => isLinked(s) && ids.has(s.link.of)))) out.push({ k: "note", text: t("reimp.links") });
+  for (const w of inpu.warnings) out.push({ k: "note", text: `${t("log.note")} ${w}` });
+  return out;
+}
+
+/** The blocks as HTML (window without the Rust switch) */
+function blocksHtml(list: RiBlock[]): string {
+  const chip = (col: string) => `<span style="display:inline-block;width:10px;height:10px;border-radius:3px;background:${col};flex:none;"></span>`;
+  const warn = (s: string) => `<div style="color:var(--lt-amber, #ffb454);">⚠ ${esc(s)}</div>`;
+  const note = (s: string) => `<div style="color:var(--text-muted);">${esc(s)}</div>`;
+  return list.map(b => {
+    switch (b.k) {
+      case "head": return `<div><b>${esc(b.name)}</b>${b.other ? `<br>${esc(b.other)}` : ""}</div>`;
+      case "unit": return warn(b.warn) + `<select data-unit="1" style="width:100%;">
+      <option value="before"${b.sel === "before" ? " selected" : ""}>${esc(b.before)}</option>
+      <option value="file"${b.sel === "file" ? " selected" : ""}>${esc(b.file)}</option></select>`;
+      case "different": return `<div style="border:1px solid var(--lt-amber, #ffb454);border-radius:8px;padding:8px;display:flex;flex-direction:column;gap:7px;">
+      <div>⚠ ${esc(b.text)}</div><button type="button" class="btn-secondary" data-new="1">${esc(b.btn)}</button></div>`;
+      case "sum": return `<div style="display:flex;flex-direction:column;gap:4px;">`
+        + b.rows.map(r => `<label style="display:flex;gap:7px;align-items:center;"><input type="checkbox" data-kind="${r.kind}"${r.on ? " checked" : ""}>${chip(r.col)}<span style="flex:1;">${esc(r.label)}</span><b>${r.n}</b></label>`).join("")
+        + b.lines.map(l => `<div style="display:flex;gap:7px;align-items:center;padding-left:21px;">${chip(l.col)}<span style="flex:1;">${esc(l.label)}</span><b>${l.n}</b></div>`).join("") + `</div>`;
+      case "note": return note(b.text);
+      case "warn": return warn(b.text);
+      case "places": return `<details${b.open ? " open" : ""}><summary style="cursor:pointer;">${esc(b.title)}</summary><div style="display:flex;flex-direction:column;gap:3px;max-height:130px;overflow:auto;margin-top:4px;">`
+        + b.rows.map((r, i) => `<div style="display:flex;gap:6px;align-items:center;"><input type="checkbox" data-cluster="${i}"${r.on ? " checked" : ""}>
+          <button type="button" data-cshow="${i}" style="${linkCss}flex:1;text-decoration:underline;">${esc(r.label)}</button><span style="color:var(--text-muted);">${esc(r.what)}</span></div>`).join("") + `</div></details>`;
+      case "unclear": return `<div style="border-left:3px solid ${b.col};padding-left:8px;display:flex;flex-direction:column;gap:5px;max-height:200px;overflow:auto;">
+      <div>${esc(b.hint)}</div>` + b.rows.map(r => `<div><button type="button" data-show="${r.id}" style="${linkCss}text-decoration:underline;">${esc(r.label)}</button>${r.conflict ? ` <span style="color:var(--text-muted);">${esc(r.conflict)}</span>` : ""}
+        <select data-item="${r.id}" style="width:100%;"><option value="">${esc(r.leave)}</option>
+        ${r.opts.map(o => `<option value="${o.v}"${o.sel ? " selected" : ""}>${esc(o.label)}</option>`).join("")}</select></div>`).join("") + `</div>`;
+      case "openNew": return `<label style="display:flex;gap:7px;align-items:center;"><input type="checkbox" data-open="1"${b.on ? " checked" : ""}><span>${esc(b.text)}</span></label>`;
+      case "list": return `<div style="max-height:180px;overflow:auto;display:flex;flex-direction:column;gap:2px;border:1px solid var(--border-color);border-radius:8px;padding:5px 7px;">`
+        + b.rows.map(r => {
+          const box = r.edited ? `<span style="width:13px;flex:none;"></span>` : `<input type="checkbox" data-one="${r.id}" style="flex:none;margin:2px 0 0;"${r.on ? " checked" : ""}${r.dis ? " disabled" : ""}>`;
+          return `<div style="display:flex;gap:6px;align-items:flex-start;">${box}<button type="button" data-show="${r.id}" style="${linkCss}display:flex;gap:7px;align-items:baseline;${r.hot ? "font-weight:700;" : ""}">${chip(r.col)}<span>${esc(r.name)}${r.more ? `<span style="color:var(--text-muted);"> – ${esc(r.more)}</span>` : ""}</span></button></div>`;
+        }).join("") + (b.more ? note(b.more) : "") + `</div>`;
+    }
+  }).join("");
+}
+
+function render() {
+  if (!panel || !plan || !ch || !inp) return;
+  const p = plan, body = panel.$<HTMLElement>("#ri-body");
+  const list = blocks();
   const top = [...body.querySelectorAll<HTMLElement>("div")].map(d => d.scrollTop);
-  body.innerHTML = html.join("");
+  // Schalter „Rust“ (Fenster von Rust gezeichnet): die Bausteine zeichnet Rust
+  const ui = (panel.el as any).__rust ? rustUiNow() : null;
+  if (ui) ui.mount_reimport(body, JSON.stringify(list));
+  else body.innerHTML = blocksHtml(list);
   [...body.querySelectorAll<HTMLElement>("div")].forEach((d, i) => { if (top[i]) d.scrollTop = top[i]; });
   const work = todo();
   const ok = panel.el.querySelector<HTMLButtonElement>(".tp-ok")!;
