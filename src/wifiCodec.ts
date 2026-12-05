@@ -17,7 +17,20 @@
  *   MKS DLC32 MAX (und neuere MKS-Firmware) – kennt [ESP100]/[ESP101] NICHT („Invalid $ statement“),
  *                   dafür eigene Nummern: $50 WLAN-Art (1 = eigenes WLAN, 2 = Heimnetz), $51/$52 eigenes WLAN,
  *                   $53/$54 Heimnetz. Über die Weboberfläche mit [ESP401]P=53 T=S V=… (ohne Zeichenfilter)
+ *
+ * Gerechnet wird in Rust (src-wasm/wifiplan.rs, Befehl „wifi“); die *Ts-Fassungen hier bleiben als Ersatz ohne
+ * WebAssembly (tests/wifiRust.test.ts vergleicht beide). Das Passwort geht dabei nur in den Rechenkern und zurück –
+ * Rust meldet nie einen Wert in einer Fehlermeldung.
  */
+import { rustNow } from "./wasm/rustNow.ts";
+
+/** Rust fragen; null = nicht geladen oder keine brauchbare Antwort */
+function wifiRust<T>(args: Record<string, unknown>, ok: (r: unknown) => boolean): T | null {
+  const r = rustNow<T>("wifi", args);
+  return r !== null && ok(r) ? r : null;
+}
+const isStr = (v: unknown) => typeof v === "string";
+const strList = (v: unknown) => Array.isArray(v) && v.every(isStr);
 
 export type WifiFw = "fluidnc" | "grblhal" | "esp32" | "none";
 export type WifiMode = "sta" | "ap";
@@ -32,6 +45,13 @@ export interface CharReport {
 }
 
 export function analyze(s: string): CharReport {
+  return (isStr(s) ? wifiRust<CharReport>({ op: "analyze", s }, r => {
+    const x = r as CharReport;
+    return strList(x?.realtime) && strList(x.nonAscii) && strList(x.comment) && [x.space, x.percent, x.control].every(b => typeof b === "boolean");
+  }) : null) ?? analyzeTs(s);
+}
+
+export function analyzeTs(s: string): CharReport {
   const r: CharReport = { realtime: [], nonAscii: [], comment: [], space: false, percent: false, control: false };
   const add = (list: string[], c: string) => { if (!list.includes(c)) list.push(c); };
   for (const c of s) {
@@ -48,6 +68,10 @@ export function analyze(s: string): CharReport {
 
 /** Für FluidNC: Zeichen, die unterwegs verloren gehen könnten, als %HH (UTF-8-Bytes einzeln) */
 export function fluidEncode(s: string): string {
+  return (isStr(s) ? wifiRust<string>({ op: "fluidEncode", s }, isStr) : null) ?? fluidEncodeTs(s);
+}
+
+export function fluidEncodeTs(s: string): string {
   let o = "";
   for (const c of s) {
     const code = c.codePointAt(0)!;
@@ -93,6 +117,10 @@ export interface WifiPlan {
  * Erlaubt sind nur a–z, 0–9 und „-“ (so verlangt es WLAN/mDNS): „Laser Garage“ -> „laser-garage“
  */
 export function hostSlug(name: string): string {
+  return (isStr(name) ? wifiRust<string>({ op: "hostSlug", s: name }, isStr) : null) ?? hostSlugTs(name);
+}
+
+export function hostSlugTs(name: string): string {
   return name.trim().toLowerCase()
     .replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/ß/g, "ss")
     .normalize("NFKD").replace(/[\u0300-\u036f]/g, "")
@@ -103,6 +131,10 @@ export function hostSlug(name: string): string {
 /** Befehl für den Namen je Firmware */
 /** halKey: grblHAL-Nummer für den Namen – ESP32 mit WLAN: $320 (Heimnetz), Ethernet-Boards: $300 */
 export function hostLine(fw: WifiFw, host: string, halKey = "$320"): string {
+  return ([fw, host, halKey].every(isStr) ? wifiRust<string>({ op: "hostLine", fw, host, halHostKey: halKey }, isStr) : null) ?? hostLineTs(fw, host, halKey);
+}
+
+export function hostLineTs(fw: WifiFw, host: string, halKey = "$320"): string {
   if (!host) return "";
   if (fw === "fluidnc") return `$Hostname=${host}`;
   if (fw === "grblhal") return `${halKey}=${host}`;
@@ -112,10 +144,26 @@ export function hostLine(fw: WifiFw, host: string, halKey = "$320"): string {
 
 /** Standard-Namen ab Werk – mehrere Boards heißen dann gleich */
 export function isDefaultHost(h: string): boolean {
+  return (isStr(h) ? wifiRust<boolean>({ op: "isDefaultHost", s: h }, r => typeof r === "boolean") : null) ?? isDefaultHostTs(h);
+}
+
+export function isDefaultHostTs(h: string): boolean {
   return /^(mks[_-]?(grbl|dlc32?)?|grblesp|grbl|fluidnc|grblhal|esp3d|espressif|esp32[-_a-z0-9]*)$/i.test(h.trim());
 }
 
 export function planWifi(fw: WifiFw, mode: WifiMode, ssid: string, pw: string, canWeb: boolean, hal39: string | null = null, mks = false, host = "", hal70: string | null = null, halHostKey = "$320"): WifiPlan {
+  const args = { op: "plan", fw, mode, ssid, pw, canWeb, hal39, mks, host, hal70, halHostKey };
+  const sane = [fw, mode, ssid, pw, host, halHostKey].every(isStr) && typeof canWeb === "boolean" && typeof mks === "boolean"
+    && (hal39 === null || isStr(hal39)) && (hal70 === null || isStr(hal70));
+  const r = sane ? wifiRust<WifiPlan>(args, r => {
+    const p = r as WifiPlan;
+    return isStr(p?.route) && strList(p.lines) && Array.isArray(p.secret) && p.secret.every(n => typeof n === "number") && isStr(p.restart)
+      && strList(p.notes) && isStr(p.error) && (p.switchLast === undefined || p.switchLast === true);
+  }) : null;
+  return r ?? planWifiTs(fw, mode, ssid, pw, canWeb, hal39, mks, host, hal70, halHostKey);
+}
+
+export function planWifiTs(fw: WifiFw, mode: WifiMode, ssid: string, pw: string, canWeb: boolean, hal39: string | null = null, mks = false, host = "", hal70: string | null = null, halHostKey = "$320"): WifiPlan {
   const plan = planWifiCore(fw, mode, ssid, pw, canWeb, hal39, mks);
   // grblHAL: CNC Craft verbindet per Telnet ($70 Bit 0, Port $305 – meist 23). Ist Telnet aus, mit einschalten.
   // Danach $REBOOT, damit WLAN und Telnet sofort gelten.
@@ -125,7 +173,7 @@ export function planWifi(fw: WifiFw, mode: WifiMode, ssid: string, pw: string, c
     else if (!Number.isFinite(v)) plan.notes.push("wifi.note.halNoTelnet");
     plan.restart = "$REBOOT";
   }
-  const hl = hostLine(fw, host, halHostKey);
+  const hl = hostLineTs(fw, host, halHostKey);
   if (hl && !plan.error && plan.lines.length) {
     // gleich hinter das Passwort, vor das Umschalten
     const at = Math.max(...plan.secret, 1) + 1;
@@ -137,7 +185,7 @@ export function planWifi(fw: WifiFw, mode: WifiMode, ssid: string, pw: string, c
 function planWifiCore(fw: WifiFw, mode: WifiMode, ssid: string, pw: string, canWeb: boolean, hal39: string | null = null, mks = false): WifiPlan {
   const plan: WifiPlan = { route: "serial", lines: [], secret: [], restart: "", notes: [], error: "" };
   const both = ssid + pw;
-  const r = analyze(both);
+  const r = analyzeTs(both);
   // Grundregeln von WLAN selbst
   if (fw === "none") { plan.route = "none"; plan.error = "wifi.err.noWifi"; return plan; }
   if (!ssid.trim() || byteLen(ssid) > 32) { plan.route = "none"; plan.error = "wifi.err.ssid"; return plan; }
@@ -146,7 +194,7 @@ function planWifiCore(fw: WifiFw, mode: WifiMode, ssid: string, pw: string, canW
 
   if (fw === "fluidnc") {
     const pre = mode === "sta" ? "$Sta" : "$AP";
-    plan.lines = [`${pre}/SSID=${fluidEncode(ssid)}`, `${pre}/Password=${fluidEncode(pw)}`, `$WiFi/Mode=${mode === "sta" ? "STA>AP" : "AP"}`];
+    plan.lines = [`${pre}/SSID=${fluidEncodeTs(ssid)}`, `${pre}/Password=${fluidEncodeTs(pw)}`, `$WiFi/Mode=${mode === "sta" ? "STA>AP" : "AP"}`];
     plan.secret = [1];
     plan.restart = "$Bye";
     if (r.realtime.length || r.nonAscii.length || r.comment.length || r.space || r.percent) plan.notes.push("wifi.note.fluidEnc");
@@ -238,6 +286,13 @@ export interface ApInfo { ssid: string; signal: number; secure: boolean }
  * Gleiche Namen nur einmal (stärkstes Signal), versteckte Netze (ohne Namen) weg, stärkste zuerst.
  */
 export function parseApList(lines: string[]): ApInfo[] {
+  // Rust liest die Liste, sortiert wird hier (localeCompare kennt die Sprache, das kann Rust nicht gleich)
+  const r = strList(lines) ? wifiRust<ApInfo[]>({ op: "apList", lines }, r => Array.isArray(r)
+    && r.every(a => isStr(a?.ssid) && typeof a.signal === "number" && typeof a.secure === "boolean")) : null;
+  return r ? r.sort((a, b) => b.signal - a.signal || a.ssid.localeCompare(b.ssid)) : parseApListTs(lines);
+}
+
+export function parseApListTs(lines: string[]): ApInfo[] {
   const text = lines.join("\n");
   const out = new Map<string, ApInfo>();
   const obj = /\{[^{}]*?"SSID"\s*:\s*"((?:[^"\\]|\\.)*)"[^{}]*\}/g;
