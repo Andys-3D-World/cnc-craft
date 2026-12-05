@@ -2,8 +2,16 @@
  * BOX-GENERATOR – 3D-Ansicht: die fertige Kiste aus den Platten (Lage aus box.ts), drehbar mit der Maus.
  * Ohne 3D-Bibliothek (wie die 3D-Simulation): jede Platte wird zu Flächen (oben, unten, Kanten), die Flächen werden
  * von hinten nach vorne gemalt. „Auseinander“ schiebt die Platten von der Mitte weg – so sieht man die Zinken.
+ * Schalter „Rust“: Flächen, Blick, Licht und Reihenfolge rechnet Rust (src-ui/box3d.rs); gemalt wird über die Aufnahme
+ * (overlayRec.ts), die wieder Rust auf die Grafikkarte bringt. Maus und Blick-Werte bleiben hier.
  */
 import type { Panel as BoxPanel, V3 } from "../box";
+import { options } from "./editorState";
+import { rustUiNow } from "../rustUi";
+import { OverlayRec } from "../overlayRec";
+
+interface RustScene { project(yaw: number, elev: number, zoom: number, w: number, h: number): Float64Array; free?(): void }
+interface RustPainter { paint(width: number, height: number, dpr: number, bg: string, nums: Float64Array, strs: string): void }
 
 /** alles, was die Ansicht von einer Platte braucht (auch für den Vogelhaus-Generator) */
 export type Panel = Pick<BoxPanel, "pts" | "holes" | "at" | "wrap">;
@@ -67,8 +75,29 @@ export class Box3DView {
   private faces: Face[] = [];
   private center: V3 = [0, 0, 0];
   private radius = 1;
+  /** Schalter „Rust“: Szene und Maler (null = bisheriger Weg mit dem 2D-Canvas) */
+  private rust: { ui: any; view: RustPainter; rec: OverlayRec; scene: RustScene | null } | null = null;
 
   constructor(private canvas: HTMLCanvasElement) {
+    const rui = options.rust2d ? rustUiNow() : null;
+    if (rui?.Box3dScene && rui?.View2d) {
+      try { this.rust = { ui: rui, view: new rui.View2d(canvas) as RustPainter, rec: new OverlayRec(), scene: null }; }
+      catch (e) { console.warn("Rust box view not available:", e); this.rust = null; }
+      // Fenster zu: Grafik gleich freigeben (die Mac-App hält nur wenige Flächen mit Grafik, die älteste verliert sonst ihre)
+      if (this.rust) {
+        let seen = canvas.isConnected;
+        const watch = setInterval(() => {
+          if (canvas.isConnected) { seen = true; return; }
+          if (!seen) return;
+          clearInterval(watch);
+          const r = this.rust;
+          this.rust = null;
+          this.released = true;
+          try { r?.scene?.free?.(); (r?.view as any)?.free?.(); } catch { /* schon weg */ }
+          (canvas.getContext("webgl2") as WebGL2RenderingContext | null)?.getExtension("WEBGL_lose_context")?.loseContext();
+        }, 500);
+      }
+    }
     let drag: { x: number; y: number } | null = null;
     canvas.addEventListener("pointerdown", e => { drag = { x: e.clientX, y: e.clientY }; canvas.setPointerCapture(e.pointerId); e.preventDefault(); });
     canvas.addEventListener("pointermove", e => {
@@ -90,15 +119,26 @@ export class Box3DView {
   }
 
   setPanels(panels: Panel[], t: number, explode: number) {
+    if (this.rust) {
+      try {
+        this.rust.scene?.free?.();
+        const data = panels.map(p => ({ pts: p.pts, holes: p.holes, at: p.at, wrap: p.wrap }));
+        this.rust.scene = new this.rust.ui.Box3dScene(JSON.stringify(data), t, explode) as RustScene;
+      } catch (e) { console.warn("Rust box view:", e); this.rust.scene = null; }
+      this.draw();
+      return;
+    }
     const b = buildFaces(panels, t, explode);
     this.faces = b.faces; this.center = b.center; this.radius = b.radius || 1;
     this.draw();
   }
 
   draw() {
+    if (this.gone()) return;
     const c = this.canvas, dpr = window.devicePixelRatio || 1;
     const w = Math.max(10, c.clientWidth), h = Math.max(10, c.clientHeight);
     if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
+    if (this.rust) { this.drawRust(this.rust, w, h, dpr); return; }
     const ctx = c.getContext("2d");
     if (!ctx) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -132,5 +172,35 @@ export class Box3DView {
       ctx.lineWidth = f.edge ? 0.6 : 0.8;
       ctx.stroke();
     }
+  }
+
+  /** Rust-Fläche schon freigegeben (Fenster zu): nicht mehr malen, auch nicht ins 2D-Canvas */
+  private released = false;
+  private gone() { return this.released; }
+
+  /** Schalter „Rust“: fertige Liste von Rust (hinten nach vorne, schon im Blick), gleiche Farben und Striche wie oben */
+  private drawRust(r: NonNullable<Box3DView["rust"]>, w: number, h: number, dpr: number) {
+    r.rec.reset();
+    const ctx = r.rec as unknown as CanvasRenderingContext2D;
+    const d = r.scene ? r.scene.project(this.yaw, this.elev, this.zoom, w, h) : new Float64Array(0);
+    ctx.lineJoin = "round";
+    let i = 0;
+    while (i < d.length) {
+      const edge = d[i++] === 1, shade = d[i++], rings = d[i++];
+      ctx.beginPath();
+      for (let k = 0; k < rings; k++) {
+        const n = d[i++];
+        for (let j = 0; j < n; j++, i += 2) { if (j) ctx.lineTo(d[i], d[i + 1]); else ctx.moveTo(d[i], d[i + 1]); }
+      }
+      ctx.closePath();
+      const L = edge ? 22 + 22 * shade : 42 + 30 * shade;
+      ctx.fillStyle = `hsl(30, ${edge ? 40 : 48}%, ${L}%)`;
+      ctx.fill("evenodd");
+      ctx.strokeStyle = edge ? ctx.fillStyle : "rgba(40, 22, 8, 0.55)";
+      ctx.lineWidth = edge ? 0.6 : 0.8;
+      ctx.stroke();
+    }
+    try { r.view.paint(this.canvas.width, this.canvas.height, dpr, "", new Float64Array(r.rec.nums), r.rec.strs.join("\u0001")); }
+    catch (e) { console.warn("Rust box view:", e); }
   }
 }

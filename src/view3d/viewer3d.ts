@@ -334,6 +334,8 @@ export class Viewer3D {
     if (this.r) {
       try { this.r.destroy(); this.r.free?.(); } catch { /* schon weg */ }
       this.r = null;
+      // Grafik gleich freigeben (die Mac-App hält nur wenige Flächen mit Grafik)
+      (this.canvas.getContext("webgl2") as WebGL2RenderingContext | null)?.getExtension("WEBGL_lose_context")?.loseContext();
       return;
     }
     if (!this.ok) return;
