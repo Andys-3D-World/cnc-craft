@@ -42,7 +42,8 @@ import { wrapFromRust } from "./rotarySimRust";
 import { importInApp } from "../importers/importRust";
 import { rotary } from "../rotary";
 import { refRadius } from "../rotaryStock";
-import { LiveCarve, toolSections, type WarnKind, type CarveKind, type LiveCarveOptions } from "./simCarve";
+import { carveHits } from "./carveToolsCalc";
+import { LiveCarve, type WarnKind, type CarveKind, type LiveCarveOptions } from "./simCarve";
 import { activeLayer, laserSettings } from "../laserLayers";
 import { activeCut } from "../plasmaCuts";
 import { getStock } from "../stock";
@@ -862,33 +863,20 @@ function updateJobState() {
  * Werkzeug-Bibliothek hinein; andere CAM-Programme oft „D=6.35“. Ohne Angabe: der vorige bzw. das Standard-Werkzeug.
  */
 function carveTools(lines: string[]): (ToolGeom | null)[] {
-  const sect = toolSections(lines);
-  const count = sect[lines.length] + 1;
   const lib = getTools().map(tl => ({ tl, n: gcAscii(tl.name).toLowerCase().trim() })).filter(x => x.n.length >= 3)
     .sort((a, b) => b.n.length - a.n.length);
   // „Werkzeug: …, Durchmesser 6.0 mm“ (cam.ts) – in jeder eingebauten Sprache
-  const dia = ["gc.tool", "gc.toolChange"].flatMap(k => allBuiltinTexts(k)).map(s =>
-    new RegExp(gcAscii(s).toLowerCase().replace(/[.*+?^$()|[\]\\]/g, "\\$&").replace(/\{d\}/g, "(\\d+(?:\\.\\d+)?)").replace(/\{\w+\}/g, ".*?")));
-  const out: (ToolGeom | null)[] = new Array(count).fill(undefined);
-  for (let i = 0; i < lines.length; i++) {
-    // der Werkzeugwechsel nennt schon den nächsten Fräser
-    const k = sect[i + 1] > sect[i] ? sect[i + 1] : sect[i];
-    if (out[k] !== undefined) continue;
-    const m = lines[i].match(/\(([^)]*)\)|;(.*)$/);
-    if (!m) continue;
-    const txt = (m[1] ?? m[2] ?? "").toLowerCase();
-    const hit = lib.find(x => txt.includes(x.n));
-    if (hit) { out[k] = hit.tl; continue; }
-    const d = txt.match(/\bd\s*=\s*(\d+(?:\.\d+)?)/) || dia.map(r => txt.match(r)).find(Boolean);
-    if (d && parseFloat(d[1]) > 0) {
-      const dia = parseFloat(d[1]);
-      const type = /ball/.test(txt) ? "ball" : /chamfer|v-?bit|engrav|spot/.test(txt) ? "vbit" : /drill/.test(txt) ? "drill" : "endmill";
-      out[k] = { type, diameter: dia, shankDia: dia, fluteLen: Math.max(3, dia * 3), length: Math.max(38, dia * 8), flutes: 2, helix: "up", angle: type === "drill" ? 118 : 90, tipDia: 0, cornerR: 0 };
-    }
-  }
+  const tpls = ["gc.tool", "gc.toolChange"].flatMap(k => allBuiltinTexts(k)).map(s => gcAscii(s).toLowerCase());
+  const out: (ToolGeom | null | undefined)[] = carveHits(lines, lib.map(x => x.n), tpls).map(h => {
+    if (!h) return undefined;
+    if ("lib" in h) return lib[h.lib]?.tl;
+    const dia = h.d, type = h.type;
+    return { type, diameter: dia, shankDia: dia, fluteLen: Math.max(3, dia * 3), length: Math.max(38, dia * 8), flutes: 2, helix: "up", angle: type === "drill" ? 118 : 90, tipDia: 0, cornerR: 0 };
+  });
+  const count = out.length;
   const def = activeTool || getTools()[0] || null;
   for (let k = 0; k < count; k++) if (out[k] === undefined) out[k] = k > 0 ? out[k - 1] : def;
-  return out;
+  return out as (ToolGeom | null)[];
 }
 
 /**

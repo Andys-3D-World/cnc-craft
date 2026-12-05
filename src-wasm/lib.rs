@@ -19,6 +19,7 @@ pub mod facing;
 pub mod wifiplan;
 pub mod importjoin;
 pub mod serialtext;
+pub mod carvetools;
 
 #[path = "../src-tauri/src/jsmath.rs"] pub mod jsmath;
 #[path = "../src-tauri/src/gcodesim.rs"] pub mod gcodesim;
@@ -1151,6 +1152,18 @@ fn dispatch_bin(cmd: &str, data: &[u8]) -> Result<Vec<u8>, String> {
         // bei stats nur der Kopf { rough, finish, minutes }
         // Import: offene Linien verbinden (importjoin.rs, früher joinPaths in src/importers/common.ts): u32 Kopflänge, Kopf
         // { tol, paths: [{ n, closed, keys?, layer? }] }, dann je Punkt x, y als f64. Antwort genauso aufgebaut.
+        "carve_tools" => {
+            if data.len() < 4 {
+                return Err("carve_tools: data".into());
+            }
+            let hl = u32::from_le_bytes([data[0], data[1], data[2], data[3]]) as usize;
+            let a: Value = serde_json::from_slice(data.get(4..4 + hl).ok_or("carve_tools: head")?).map_err(|e| e.to_string())?;
+            let text = std::str::from_utf8(&data[4 + hl..]).map_err(|_| "carve_tools: text")?;
+            let head = carvetools::run(&a, text)?.to_string();
+            let mut out = (head.len() as u32).to_le_bytes().to_vec();
+            out.extend(head.as_bytes());
+            Ok(out)
+        }
         "import_join" => {
             if data.len() < 4 {
                 return Err("import_join: data".into());
