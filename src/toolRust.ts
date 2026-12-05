@@ -98,3 +98,27 @@ export async function rustPicture(job: PictureJob): Promise<Uint8ClampedArray> {
   if (px.length !== job.w * job.h * 4) throw new Error("picture size");
   return px;
 }
+
+/** Netz der Drehbank (je Ecke 8 Zahlen, dazu Eckennummern) – wie Tri in lathe/latheSim.ts */
+export interface LatheTri { data: Float32Array; index: Uint32Array }
+
+/**
+ * Futter, Reitstock und Werkzeug der Drehbank sofort aus der Rust-Oberfläche (src-ui/lathemesh.rs):
+ * "chuck" { front, R } → Körper, Backen; "tail" { front, dia }; "tool" { tool, side } → Platte, Halter. null = nicht geladen
+ */
+export function rustLathePart(name: "chuck" | "tail" | "tool", spec: object): LatheTri[] | null {
+  return uiNow(m => {
+    if (typeof m.lathe_part !== "function") return null;
+    const b: Uint8Array = m.lathe_part(name, JSON.stringify(spec));
+    const buf = b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength), dv = new DataView(buf);
+    const n = dv.getUint32(0, true), out: LatheTri[] = [];
+    let at = 4 + n * 8;
+    for (let i = 0; i < n; i++) {
+      const nd = dv.getUint32(4 + i * 8, true), ni = dv.getUint32(8 + i * 8, true);
+      out.push({ data: new Float32Array(buf, at, nd), index: new Uint32Array(buf, at + nd * 4, ni) });
+      at += (nd + ni) * 4;
+    }
+    if (at !== buf.byteLength) throw new Error("lathe_part: size");
+    return out;
+  });
+}

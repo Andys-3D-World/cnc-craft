@@ -5,6 +5,7 @@
  */
 import { cutterMesh } from "../sim/toolMesh.ts";
 import { refDz, type LathePlan, type LatheTool } from "./turn.ts";
+import { rustLathePart } from "../toolRust.ts";
 
 export interface TurnMove { z0: number; r0: number; z1: number; r1: number; rapid: boolean; tool: LatheTool | null; line: number }
 export interface TurnStock { R: number; front: number; stickOut: number }
@@ -80,6 +81,9 @@ class Builder {
 
 /** Futter mit drei Backen; Vorderkante der Backen bei x = front */
 export function chuckMeshes(front: number, R: number): { body: Tri; jaws: Tri } {
+  // Rust-Oberfläche (src-ui/lathemesh.rs) rechnet dasselbe; sonst hier
+  const rs = rustLathePart("chuck", { front, R });
+  if (rs?.length === 2) return { body: rs[0], jaws: rs[1] };
   const body = new Builder(), jaws = new Builder(), Rc = Math.max(38, R * 1.7 + 12), jl = Math.max(10, Math.min(22, R * 0.6)), xb = front - jl, d = Math.max(22, Rc * 0.55);
   body.turn(xb - d, Rc, xb, Rc, 96); body.turn(xb, Rc, xb, R * 0.98, 96); body.turn(xb - d, 0, xb - d, Rc, 96);
   body.turn(xb - d - 26, Rc * 0.5, xb - d, Rc * 0.5, 64); body.turn(xb - d - 26, 0, xb - d - 26, Rc * 0.5, 64);
@@ -98,6 +102,8 @@ export function chuckMeshes(front: number, R: number): { body: Tri; jaws: Tri } 
 function append(b: Builder, t: Tri) { const x = b as any, o = x.d.length / 8; for (const v of t.data) x.d.push(v); for (const v of t.index) x.ix.push(v + o); }
 /** Körnerspitze (60°) mit Pinole ab x = front */
 export function tailMesh(front: number, dia: number): Tri {
+  const rs = rustLathePart("tail", { front, dia });
+  if (rs?.length === 1) return rs[0];
   const b = new Builder(), R = Math.max(2, dia / 2), l = R / Math.tan(Math.PI / 6);
   b.turn(front - l * 0.35, 0, front + l * 0.65, R, 48); b.turn(front + l * 0.65, R, front + l * 0.65 + 18, R, 48); b.turn(front + l * 0.65 + 18, R, front + l * 0.65 + 18, R * 1.6, 48); b.turn(front + l * 0.65 + 18, R * 1.6, front + l * 0.65 + 60, R * 1.6, 48);
   return b.done();
@@ -133,6 +139,9 @@ export function drillSpec(t: LatheTool): { outline: [number, number][]; look: { 
  * Nur Bild: Wendeplatte mit erhöhter Mitte und Schraube, Bohrer als Spiralbohrer – die Schneidkante selbst ist insertOutline.
  */
 export function toolMeshes(t: LatheTool, side: -1 | 1, drill?: ArrayLike<number>): { insert: Tri; holder: Tri } {
+  // Rust-Oberfläche (src-ui/lathemesh.rs): Platte und Halter, beim Bohrer auch die Nuten
+  const rs = rustLathePart("tool", { tool: { type: t.type, hand: t.hand, nose: t.nose, kappa: t.kappa, eps: t.eps, width: t.width, dia: t.dia }, side });
+  if (rs?.length === 2) return { insert: rs[0], holder: rs[1] };
   const ins = new Builder(), hol = new Builder();
   if (t.type === "drill") {
     // drill = fertig gerechneter Bohrer (in der App aus Rust), sonst hier rechnen
