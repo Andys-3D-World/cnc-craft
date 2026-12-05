@@ -260,6 +260,23 @@ pub fn carve_surface(
     t: f64,
     smooth: bool,
 ) -> Surface {
+    carve_surface_rows(h, nx, ny, x0, y0, cs, t, smooth, usize::MAX)
+}
+
+/// Wie carve_surface; ebene Rechtecke höchstens `max_rows` Zeilen hoch (rundes Teil: 1 – um die Achse gewickelt wäre
+/// ein hohes Rechteck eine gerade Sehne quer durchs Teil; entlang der Achse bleibt es gerade)
+#[allow(clippy::too_many_arguments)]
+pub fn carve_surface_rows(
+    h: &[f32],
+    nx: usize,
+    ny: usize,
+    x0: f64,
+    y0: f64,
+    cs: f64,
+    t: f64,
+    smooth: bool,
+    max_rows: usize,
+) -> Surface {
     let mut out = Surface {
         data: vec![],
         index: vec![],
@@ -333,7 +350,7 @@ pub fn carve_surface(
                 w += 1;
             }
             let mut hh = 1;
-            while j + hh + 1 < ny {
+            while j + hh + 1 < ny && hh < max_rows {
                 let ok = (0..w).all(|q| {
                     let id = (j + hh) * nx + i + q;
                     !done[id] && flat_cell(i + q, j + hh) && h[id] == v
@@ -597,8 +614,65 @@ pub fn carve_surface(
     out
 }
 
+/// Netz auf die Drehachse wickeln (Fräsergebnis auf dem runden Teil; Achse = x). Vorher: y = Bogen auf dem Radius `r`
+/// (0 … Umfang), z = Abstand von der Achse (carve_surface mit t = r). Winkel = y / r − shift; wie cylinderCarveScene in
+/// scenes.ts liegt der Punkt bei (x, −z·cos, z·sin). Die Normale kippt mit: ihr z-Anteil zeigt nach außen, ihr y-Anteil
+/// entlang des Umfangs. Bild-Koordinaten bleiben
+pub fn wrap_cylinder(s: &mut Surface, r: f64, shift: f64) {
+    if !(r > 0.0) {
+        return;
+    }
+    for v in s.data.chunks_exact_mut(8) {
+        let a = v[1] as f64 / r - shift;
+        let (sa, ca) = a.sin_cos();
+        let rr = v[2] as f64;
+        let (ny, nz) = (v[4] as f64, v[5] as f64);
+        v[1] = (-rr * ca) as f32;
+        v[2] = (rr * sa) as f32;
+        v[4] = (-nz * ca + ny * sa) as f32;
+        v[5] = (nz * sa + ny * ca) as f32;
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn wrapped_plate_is_a_round_bar_lit_from_outside() {
+        // ungefräst: jeder Punkt auf dem Radius, Licht nach außen; mit Nut: Punkte darin näher an der Achse
+        let (r, nt, nx) = (10.0f64, 64usize, 12usize);
+        let ds = 2.0 * PI * r / nt as f64;
+        let mut h = vec![0.0f32; nx * (nt + 1)];
+        for j in 20..30 {
+            for i in 4..8 {
+                h[j * nx + i] = -2.0;
+            }
+        }
+        for smooth in [false, true] {
+            let mut s = carve_surface_rows(&h, nx, nt + 1, 0.0, 0.0, ds, r, smooth, 1);
+            // kein Dreieck reicht über mehr als eine Zeile rundherum (sonst eine Sehne quer durchs Teil)
+            for tr in s.index.chunks(3) {
+                let ys: Vec<f32> = tr.iter().map(|&k| s.data[k as usize * 8 + 1]).collect();
+                let span = ys.iter().cloned().fold(f32::MIN, f32::max) - ys.iter().cloned().fold(f32::MAX, f32::min);
+                assert!((span as f64) < ds * 1.5, "Dreieck über {span} mm rundherum");
+            }
+            let flat: Vec<[f32; 3]> = s.data.chunks(8).map(|o| [o[1], o[2], o[5]]).collect();
+            wrap_cylinder(&mut s, r, 0.3);
+            for (o, f) in s.data.chunks(8).zip(&flat) {
+                let rad = ((o[1] as f64).powi(2) + (o[2] as f64).powi(2)).sqrt();
+                assert!((rad - f[1] as f64).abs() < 1e-4, "Abstand zur Achse = Höhe");
+                let a = f[0] as f64 / r - 0.3;
+                assert!(((o[1] as f64) + rad * a.cos()).abs() < 1e-3 && ((o[2] as f64) - rad * a.sin()).abs() < 1e-3);
+                let n = ((o[3] as f64).powi(2) + (o[4] as f64).powi(2) + (o[5] as f64).powi(2)).sqrt();
+                assert!((n - 1.0).abs() < 1e-3, "Normale bleibt Länge 1");
+                if (f[1] as f64 - r).abs() < 1e-6 && f[2] > 0.999 {
+                    // ebener Punkt oben: Normale = radial nach außen
+                    assert!(((o[4] as f64) * (o[1] as f64) + (o[5] as f64) * (o[2] as f64)) / rad > 0.999);
+                }
+            }
+            assert!(s.data.chunks(8).any(|o| ((o[1] as f64).powi(2) + (o[2] as f64).powi(2)).sqrt() < r - 1.9));
+        }
+    }
+
     use super::*;
 
     /// rundes Loch (Radius r Zellen) in einer Platte: Höhe 0, im Loch −depth

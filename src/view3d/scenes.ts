@@ -310,6 +310,11 @@ export function cylinderCarveScene(r: CarveResult, m: Material, diameter: number
 
   // Schalter „Rust“: Material wie die Simulation (look.ts) statt eines gemalten Bildes
   const look = lookOn();
+  // dazu glatte Ränder wie flach (carvemesh.rs): Rust rechnet das Netz auf der Abwicklung und wickelt es um die Achse
+  if (look) {
+    const rs = cylinderCarveRust(depth, R, circ, xL, lenMm, cs, shift, m);
+    if (rs) return rs;
+  }
   const tex = look ? undefined : cylCarveTexture(at, NX, NT, cs, R, r.minZ, m);
   const side: Mesh = { pos: [], nrm: [], uv: [], tex, color: col(m.base, 0.9),
     look: look ? { mat: m, kind: 0, cyl: R, deep: R, uvmm: [lenMm, circ] } : undefined };
@@ -334,6 +339,31 @@ export function cylinderCarveScene(r: CarveResult, m: Material, diameter: number
   const caps: Mesh = { pos: [], nrm: [], color: col(m.core ?? m.base, 0.88), look: look ? { mat: m, kind: 1 } : undefined };
   for (const [i, nx] of [[0, -1], [NX - 1, 1]] as const) for (let j = 0; j < NT; j++) {
     caps.pos.push(X(i), 0, 0, ...P(i, j), ...P(i, j + 1));
+    for (let q = 0; q < 3; q++) caps.nrm.push(nx, 0, 0);
+  }
+  return [side, caps];
+}
+
+/**
+ * Rundes Fräsergebnis aus Rust: Abwicklung mit gleichem Abstand längs und rundherum (eine Zeile mehr, damit die Naht
+ * schließt), Netz mit glattem Rand wie flach, um die Achse gewickelt. Stirnseiten aus denselben Randpunkten.
+ * null = Rust nicht da (dann wie bisher)
+ */
+function cylinderCarveRust(depth: (x: number, y: number) => number, R: number, circ: number, xL: number, lenMm: number, cs: number, shift: number, m: Material): Mesh[] | null {
+  const NT = Math.max(24, Math.ceil(circ / cs)), ds = circ / NT;
+  const NX = Math.max(2, Math.ceil(lenMm / ds) + 1), ny = NT + 1;
+  const H = new Float32Array(NX * ny);
+  for (let j = 0; j < NT; j++) for (let i = 0; i < NX; i++) H[j * NX + i] = depth(xL + i * ds, j * ds);
+  H.copyWithin(NT * NX, 0, NX);   // Naht: letzte Zeile = erste
+  const surf = carveSurfaceRust(H, NX, ny, xL, 0, ds, R, true, { r: R, shift });
+  if (!surf) return null;
+  const side: Mesh = { pos: [], nrm: [], data: surf.data, index: surf.index, color: col(m.base, 0.9),
+    look: { mat: m, kind: 0, cyl: R, deep: R, uvmm: [NX * ds, ny * ds] } };
+  // Stirnseiten (am Rand wird nicht gefräst)
+  const caps: Mesh = { pos: [], nrm: [], color: col(m.core ?? m.base, 0.88), look: { mat: m, kind: 1 } };
+  const P = (i: number, j: number) => { const a = (j * ds) / R - shift, rr = R + H[(j % NT) * NX + i]; return [xL + i * ds, -rr * Math.cos(a), rr * Math.sin(a)]; };
+  for (const [i, nx] of [[0, -1], [NX - 1, 1]] as const) for (let j = 0; j < NT; j++) {
+    caps.pos.push(xL + i * ds, 0, 0, ...P(i, j), ...P(i, j + 1));
     for (let q = 0; q < 3; q++) caps.nrm.push(nx, 0, 0);
   }
   return [side, caps];

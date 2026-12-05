@@ -131,8 +131,10 @@ export function carveSurface(H: Float32Array, nx: number, ny: number, X0: number
  * (wie die Simulation): die Punkte an einer Stufe rücken auf eine glatte Kante, die Wände bekommen eigenes Licht.
  * null = Rust nicht da oder gescheitert (dann carveSurface).
  */
-export function carveSurfaceRust(H: Float32Array, nx: number, ny: number, X0: number, Y0: number, cs: number, T: number, smooth = true): CarveSurface | null {
-  const head = new TextEncoder().encode(JSON.stringify({ nx, ny, x0: X0, y0: Y0, cs, t: T, smooth }));
+export function carveSurfaceRust(H: Float32Array, nx: number, ny: number, X0: number, Y0: number, cs: number, T: number, smooth = true,
+  cyl?: { r: number; shift: number }): CarveSurface | null {
+  // cyl: rundes Teil – Rust wickelt das Netz um die Achse x (y = Bogen auf dem Radius, Oberkante T = Radius)
+  const head = new TextEncoder().encode(JSON.stringify({ nx, ny, x0: X0, y0: Y0, cs, t: T, smooth, ...(cyl ? { cyl: cyl.r, shift: cyl.shift } : {}) }));
   const buf = new Uint8Array(4 + head.length + nx * ny * 4);
   new DataView(buf.buffer).setUint32(0, head.length, true);
   buf.set(head, 4);

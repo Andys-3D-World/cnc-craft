@@ -978,7 +978,7 @@ fn rotary_wrap(data: &[u8]) -> Result<Vec<u8>, String> {
 fn dispatch_bin(cmd: &str, data: &[u8]) -> Result<Vec<u8>, String> {
     match cmd {
         "rotary_wrap" => rotary_wrap(data),
-        // Fräsergebnis als Netz (carvemesh.rs): Kopf (u32 Länge + JSON { nx, ny, x0, y0, cs, t, smooth }), dann die Höhen als f32.
+        // Fräsergebnis als Netz (carvemesh.rs): Kopf (u32 Länge + JSON { nx, ny, x0, y0, cs, t, smooth, cyl?, shift? }), dann die Höhen als f32.
         // Antwort: Kopf { verts, n }, dann je Eckpunkt 8 × f32, dann n Eckennummern als u32
         "carve_surface" => {
             if data.len() < 4 {
@@ -994,7 +994,13 @@ fn dispatch_bin(cmd: &str, data: &[u8]) -> Result<Vec<u8>, String> {
             }
             let h: Vec<f32> = rest.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
             let smooth = head.get("smooth").and_then(|v| v.as_bool()).unwrap_or(true);
-            let s = carvemesh::carve_surface(&h, nx, ny, f("x0"), f("y0"), f("cs"), f("t"), smooth);
+            // rundes Teil: { cyl: Radius, shift: Drehung } – Netz um die Achse wickeln (y = Bogen, z = Abstand von der Achse);
+            // ebene Rechtecke dann nur eine Zeile hoch (sonst Sehnen quer durchs Teil)
+            let cyl = f("cyl") > 0.0;
+            let mut s = carvemesh::carve_surface_rows(&h, nx, ny, f("x0"), f("y0"), f("cs"), f("t"), smooth, if cyl { 1 } else { usize::MAX });
+            if cyl {
+                carvemesh::wrap_cylinder(&mut s, f("cyl"), if f("shift").is_finite() { f("shift") } else { 0.0 });
+            }
             let head = json!({ "verts": s.data.len() / 8, "n": s.index.len() }).to_string();
             let mut out = (head.len() as u32).to_le_bytes().to_vec();
             out.extend(head.as_bytes());
