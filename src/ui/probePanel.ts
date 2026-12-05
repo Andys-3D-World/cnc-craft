@@ -31,6 +31,7 @@ import { probeSettings, saveProbe, ProbeSettings, LIFT_MAX, setProbeLog, step, s
   freshStatus, touchAt, touch, liftUp, preLift, sendG90Quiet } from "../probe";
 import { initXyProbe, xyProbeHtml } from "./xyProbePanel";
 import { toolChangeSettingsHtml, initToolChangeSettings, toolChangeBusy } from "./toolChangeDialog";
+import { smallStart } from "../rustSmallPaint";
 
 const MAP_FEED = 1000;     // Fahrt zwischen den Punkten (mm/min)
 const MAP_MAX = 20;        // höchstens 20 × 20 Punkte
@@ -268,7 +269,8 @@ export function initProbePanel(log: (s: string) => void) {
     info.textContent = t("hm.info", { nx: m.nx, ny: m.ny, w: ((m.nx - 1) * m.dx).toFixed(0), h: ((m.ny - 1) * m.dy).toFixed(0),
       x: m.x0.toFixed(1), y: m.y0.toFixed(1), min: r.min.toFixed(3), max: r.max.toFixed(3), date: new Date(m.date).toLocaleDateString() });
     cv.style.display = "";
-    const ctx = cv.getContext("2d")!;
+    // Schalter „Rust“: über die gemeinsame Rust-Fläche (rustSmallPaint.ts), sonst wie bisher
+    const sm = smallStart(cv, 1, showMap), ctx = sm.ctx;
     const W = cv.width, H = cv.height, span = r.max - r.min || 1;
     const cw = W / m.nx, ch = H / m.ny;
     ctx.clearRect(0, 0, W, H);
@@ -277,6 +279,7 @@ export function initProbePanel(log: (s: string) => void) {
       ctx.fillStyle = `hsl(${Math.round(240 - 240 * v)}, 70%, 45%)`;
       ctx.fillRect(i * cw, H - (j + 1) * ch, cw + 0.5, ch + 0.5); // Y nach oben wie auf der Maschine
     }
+    sm.end();
   };
   window.addEventListener(HEIGHTMAP_CHANGED, showMap);
   window.addEventListener("cnc-language-changed", showMap);

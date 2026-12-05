@@ -16,6 +16,7 @@ import { latheToolForRust } from "../lathe/latheRust";
 import { rustNow } from "../wasm/rustNow";
 import { options } from "../editor/editorState";
 import { loadRustUi } from "../rustUi";
+import { smallStart } from "../rustSmallPaint";
 
 const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
 const WANT: Record<LatheOp["kind"], LatheTool["type"]> = { face: "turn", rough: "turn", finish: "turn", drill: "drill", groove: "groove", part: "groove" };
@@ -67,7 +68,8 @@ export async function openLatheDialog(log: (s: string) => void, onClose?: () => 
   };
   const draw = () => {
     if (on3d) draw3d();
-    const cv = out.cv(), ctx = cv.getContext("2d")!, R = j.stockD / 2, zL = -j.stickOut - 14, zR = j.faceAllow + j.safeZ + 4;
+    // Schalter „Rust“: über die gemeinsame Rust-Fläche (rustSmallPaint.ts), sonst wie bisher
+    const cv = out.cv(), sm = smallStart(cv, 1, draw), ctx = sm.ctx, R = j.stockD / 2, zL = -j.stickOut - 14, zR = j.faceAllow + j.safeZ + 4;
     ctx.clearRect(0, 0, cv.width, cv.height);
     const k = Math.min((cv.width - 30) / (zR - zL), (cv.height - 20) / (2 * (R + j.safeX + 4))), X = (z: number) => 15 + (z - zL) * k + Math.max(0, cv.width - 30 - (zR - zL) * k) / 2, Y = (r: number) => cv.height / 2 - r * k;
     // Futter
@@ -101,6 +103,7 @@ export async function openLatheDialog(log: (s: string) => void, onClose?: () => 
       else { const d = tl.hand === "L" ? -1 : 1; ctx.moveTo(X(tz), Y(tr)); ctx.lineTo(X(tz), Y(tr) - 8 * k); ctx.lineTo(X(tz + d * 7), Y(tr) - 8 * k); ctx.lineTo(X(tz + d * w), Y(tr)); }
       ctx.fill();
     }
+    sm.end();
     out.state(c.op >= 0 && pos < total() ? t("lathe.op." + j.ops[c.op].kind) : t("lathe.time", { m: Math.max(1, Math.round(plan.seconds / 60)) }));
   };
 

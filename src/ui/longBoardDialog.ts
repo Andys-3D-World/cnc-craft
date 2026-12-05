@@ -23,6 +23,7 @@ import { Axis, checkLong, cutBounds, holeLines, LongOpts, pinHits, Section, sect
 import { dialogCalc } from "../dialogCalc";
 import { options } from "../editor/editorState";
 import { loadRustUi } from "../rustUi";
+import { smallStart } from "../rustSmallPaint";
 
 const KEY = "cnc_craft_longboard", SAFE_Z = 5.0;
 const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
@@ -172,7 +173,8 @@ export async function openLongBoard(log: (s: string) => void) {
   const draw = (L: LongOpts, max: number) => {
     const cv = out.canvas();
     if (!cv) return;
-    const ctx = cv.getContext("2d")!, len = Math.max(max, bedLen()) + 10, wide = Math.max(bedWide(), o.axis === "x" ? bounds.y1 : bounds.x1) + 10;
+    // Schalter „Rust“: über die gemeinsame Rust-Fläche (rustSmallPaint.ts), sonst wie bisher
+    const sm = smallStart(cv, 1, () => draw(L, max)), ctx = sm.ctx, len = Math.max(max, bedLen()) + 10, wide = Math.max(bedWide(), o.axis === "x" ? bounds.y1 : bounds.x1) + 10;
     // die lange Achse immer waagerecht zeichnen
     const k = Math.min((cv.width - 30) / len, (cv.height - 30) / wide), U = (a: number) => 15 + a * k, V = (b: number) => cv.height - 15 - b * k;
     ctx.clearRect(0, 0, cv.width, cv.height);
@@ -186,6 +188,7 @@ export async function openLongBoard(log: (s: string) => void) {
     // Stifte (gefüllt) und die Löcher, die zu den nächsten Abschnitten gehören (Ringe)
     for (const p of L.pins) for (let i = 0; i < Math.max(1, secs.length); i++) { const a = (o.axis === "x" ? p.x : p.y) + i * o.shift, b = o.axis === "x" ? p.y : p.x; ctx.beginPath(); ctx.arc(U(a), V(b), Math.max(3, o.pinD / 2 * k), 0, 7); if (i === 0) { ctx.fillStyle = "#ff5a5a"; ctx.fill(); } else { ctx.strokeStyle = "#ff5a5a"; ctx.lineWidth = 2; ctx.stroke(); } }
     ctx.strokeStyle = "rgba(255,77,77,0.6)"; ctx.setLineDash([5, 4]); ctx.strokeRect(U(0), V(bedWide()), bedLen() * k, bedWide() * k); ctx.setLineDash([]);
+    sm.end();
   };
   const keepVals = () => { try { localStorage.setItem(KEY, JSON.stringify({ overlap: o.overlap, pinD: o.pinD, thick: o.thick, spoil: o.spoil, tool: o.tool })); } catch { /* egal */ } };
   let timer = 0;

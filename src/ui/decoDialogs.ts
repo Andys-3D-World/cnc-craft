@@ -22,6 +22,7 @@ import { rustOnly as rustNowOnly } from "../wasm/rustNow";
 import { MOULD_KINDS, MouldKind, MouldOpts } from "../deco/moulding";
 import { rustNow } from "../wasm/rustNow";
 import { Ev, Field, Frame, fBtn, fCheck, fHint, fNum, fSel, openFrame } from "./formWindow";
+import { smallStart } from "../rustSmallPaint";
 
 const SAFE_Z = 5.0;
 type Pt = { x: number; y: number };
@@ -144,12 +145,14 @@ export async function openTexture(log: (s: string) => void, redraw: () => void) 
   };
   const draw = () => {
     if (!d.alive()) return;
-    const cv = d.canvas(), ctx = cv.getContext("2d")!, f = fitter(cv, loops.flat()), w = width();
+    // Schalter „Rust“: über die gemeinsame Rust-Fläche (rustSmallPaint.ts), sonst wie bisher
+    const cv = d.canvas(), sm = smallStart(cv, 1, draw), ctx = sm.ctx, f = fitter(cv, loops.flat()), w = width();
     ctx.clearRect(0, 0, cv.width, cv.height);
     ctx.beginPath(); for (const l of loops) path(ctx, f, l, true); ctx.fillStyle = "#e6d2b0"; ctx.fill("evenodd");
     ctx.lineCap = ctx.lineJoin = "round"; ctx.strokeStyle = ctx.fillStyle = "#4a3320"; ctx.lineWidth = Math.max(1, w * f.k);
     ctx.beginPath(); for (const l of tex.lines) path(ctx, f, l.pts, l.closed); ctx.stroke();
     for (const p of tex.dots) { ctx.beginPath(); ctx.arc(f.X(p.x), f.Y(p.y), Math.max(1.5, w / 2 * f.k), 0, 7); ctx.fill(); }
+    sm.end();
     const warn: string[] = [];
     if (tex.tooMany) warn.push(t("deco.tooMany"));
     if (mill && o.inset < w / 2 - 1e-6) warn.push(t("deco.warnInset", { w: (w / 2).toFixed(2) }));
@@ -214,7 +217,7 @@ export async function openRidge(log: (s: string) => void, redraw: () => void) {
   const refresh = () => {
     const v = getTool(o.v)!, e = getTool(o.e)!, p = plan();
     for (const id of ["rg-e", "rg-margin", "rg-radius"]) d.show(id + "-row", o.ground);
-    const cv = d.canvas(), ctx = cv.getContext("2d")!;
+    const cv = d.canvas(), sm = smallStart(cv, 1, refresh), ctx = sm.ctx;
     ctx.clearRect(0, 0, cv.width, cv.height);
     // oben: Umrisse; unten: Schnitt durch die dickste Stelle
     const half = { width: cv.width, height: cv.height * 0.6 } as HTMLCanvasElement, f = fitter(half, loops.flat());
@@ -225,6 +228,7 @@ export async function openRidge(log: (s: string) => void, redraw: () => void) {
     const zs = rustNow<number[]>("deco_preview", { kind: "ridge", inr, span, depth: p.depth, angle: v.angle, tipDia: v.tipDia, n: 200 });
     for (let i = 0; i <= 200; i++) { const x = -span + 2 * span * i / 200, z = zs?.[i]; ctx.lineTo(x0 + x * k, Z(Number.isFinite(z) ? z! : -p.depth)); }
     ctx.lineTo(x0 + span * k, cv.height - 10); ctx.lineTo(x0 - span * k, cv.height - 10); ctx.closePath(); ctx.fillStyle = "#8a6238"; ctx.fill();
+    sm.end();
     const warn: string[] = [];
     if (p.flat > 0.05) warn.push(t(p.coneLimit ? "deco.warnCone" : "deco.warnFlat", { f: p.flat.toFixed(2), d: p.full.toFixed(2) }));
     if (!o.ground) warn.push(t("deco.warnNoGround"));
@@ -323,7 +327,7 @@ export async function openMoulding(log: (s: string) => void) {
     for (const id of ["md-load", "md-save"]) d.off(id, !(r.cut > 0) || r.lines.length > 500_000);
   };
   const refresh = () => {
-    const op = opts(), cv = d.canvas(), ctx = cv.getContext("2d")!;
+    const op = opts(), cv = d.canvas(), sm = smallStart(cv, 1, refresh), ctx = sm.ctx;
     ctx.clearRect(0, 0, cv.width, cv.height);
     const u0 = -op.R - 4, u1 = o.width + op.R + 6, k = Math.min((cv.width - 60) / (u1 - u0), (cv.height - 120) / (o.height + 6)), X = (u: number) => 30 + (u - u0) * k, Z = (z: number) => 60 - z * k;
     // die Kurven rechnet nur Rust (deco.rs, mould_preview: Oberfläche nach dem Schlichten und das Profil, soweit der Fräser hinkommt)
@@ -337,6 +341,7 @@ export async function openMoulding(log: (s: string) => void) {
     area(pv?.left, "#d0643c");                                          // bleibt stehen (der Fräser kommt nicht hin)
     area(pv?.want, "#c9a36a");                                          // gewünschtes Profil
     ctx.setLineDash([6, 5]); ctx.strokeStyle = "#ffd23c"; ctx.beginPath(); ctx.moveTo(X(0), Z(3)); ctx.lineTo(X(0), Z(-o.height - 5)); ctx.stroke(); ctx.setLineDash([]);
+    sm.end();
     calc.request(mouldIn());
   };
   /** die Bahnen zu den aktuellen Einstellungen (null: keine oder zu viele) */

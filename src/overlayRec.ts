@@ -90,6 +90,8 @@ export class OverlayRec {
   scale(x: number, y: number) { this.transform(x, 0, 0, y, 0, 0); }
 
   // ---- Wege (die Lage gilt beim Anlegen, wie im Fenster) ----
+  /** Löschen: eine Aufnahme beginnt auf einer leeren Fläche – nur am Anfang eines Bildes richtig (danach: nichts) */
+  clearRect(_x: number, _y: number, _w: number, _h: number) { /* leer */ }
   beginPath() { this.nums.push(BEGIN); }
   moveTo(x: number, y: number) { if (this.ok(x, y)) { this.matrix(); this.nums.push(MOVE, x, y); } }
   lineTo(x: number, y: number) { if (this.ok(x, y)) { this.matrix(); this.nums.push(LINE, x, y); } }
