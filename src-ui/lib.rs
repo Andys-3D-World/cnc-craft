@@ -412,6 +412,8 @@ struct Geo {
     tab_over: bool,
     /// Plasma: Anfahrbahnen, Einstiche, Richtung (plasmaCam.ts drawPlasmaLeads) – gerechnet hat Rust (cutplan.rs)
     leads: Option<Leads>,
+    /// Materialansicht (materialView.ts): Linienbreite in Welt-Pixeln (0 = keine Kontur) und Mindestbreite (CSS-Pixel)
+    mat: Option<(f32, f32)>,
 }
 
 /// Plasma-Anfahrten einer Form in Welt-Pixeln
@@ -587,7 +589,9 @@ fn geo_of(s: &Value) -> Geo {
     // Laser-Ebene mit Füllung (drawLaserFills in render.ts): geschlossene Formen, gerade/ungerade je Ebene
     let lfill = s.get("fill").filter(|f| f.is_object()).and_then(|f| {
         let group = f.get("group").and_then(|g| g.as_str())?.to_string();
-        let col = with_alpha(f.get("color").and_then(|c| c.as_str()).map(css).unwrap_or([255, 64, 64, 255]), LASER_FILL_ALPHA);
+        let base = f.get("color").and_then(|c| c.as_str()).map(css).unwrap_or([255, 64, 64, 255]);
+        // raw: Farbe mit eigener Deckkraft (Materialansicht), sonst die Laser-Füllung leicht durchsichtig
+        let col = if f.get("raw").and_then(|r| r.as_bool()).unwrap_or(false) { base } else { with_alpha(base, LASER_FILL_ALPHA) };
         let loops = match kind {
             "circle" => vec![to_loop(&ring(x, y, w.abs()))],
             "polyline" if closed && pts.len() > 2 => vec![to_loop(&pts)],
@@ -671,7 +675,8 @@ fn geo_of(s: &Value) -> Geo {
         }
         l
     });
-    Geo { mode, stroke, bbox, segs, band, band_w, band_col, pocket, lfill, too_big, style, used, outline, tabs, tab_w, tab_over, leads }
+    let mat = s.get("mat").and_then(|m| m.as_array()).filter(|a| a.len() == 2).map(|a| (a[0].as_f64().unwrap_or(0.0) as f32, a[1].as_f64().unwrap_or(0.0) as f32));
+    Geo { mode, stroke, bbox, segs, band, band_w, band_col, pocket, lfill, too_big, style, used, outline, tabs, tab_w, tab_over, leads, mat }
 }
 
 /// Kontur einer Form für Haltestege (tabs.ts outline): Kreis oder geschlossene Polylinie mit mindestens 3 Punkten
@@ -858,6 +863,8 @@ pub struct View2d {
     tabs_under: Layer,
     tabs_over: Layer,
     leads: Layer,
+    /// Materialansicht: Linien (Brandfarbe, Schnittfuge) und darüber die Auswahl grün gestrichelt
+    mat_lines: Layer,
     /// Flächen in Bildschirm-Pixeln, die jedes Bild neu entstehen (Einstiche, Pfeile)
     mark_vao: WebGlVertexArrayObject,
     mark_buf: WebGlBuffer,
@@ -1088,6 +1095,7 @@ impl View2d {
         let tabs_under = layer_with(&gl, &line, true)?;
         let tabs_over = layer_with(&gl, &line, true)?;
         let leads = layer_with(&gl, &line, true)?;
+        let mat_lines = layer_with(&gl, &line, true)?;
         let mark_vao = gl.create_vertex_array().ok_or("vao")?;
         let mark_buf = gl.create_buffer().ok_or("buffer")?;
         gl.bind_vertex_array(Some(&mark_vao));
@@ -1130,7 +1138,7 @@ impl View2d {
         gl.bind_vertex_array(None);
         let (atlas, glyph_adv, cell_w, atlas_w) = glyph_atlas(&gl, 1.0)?;
         Ok(View2d {
-            gl, line, fill, u_line, u_hard, u_fill, levels, bands, grid, fill_vao, fill_buf, fills: vec![], locs, dashed, glow, tabs_under, tabs_over, leads, mark_vao, mark_buf, cross: None, ovl, tex, u_tex, tex_vao, tex_buf, white, stock: None, deco: deco::DecoState::new(), images: images::ImageState::new(),
+            gl, line, fill, u_line, u_hard, u_fill, levels, bands, grid, fill_vao, fill_buf, fills: vec![], locs, dashed, glow, tabs_under, tabs_over, leads, mat_lines, mark_vao, mark_buf, cross: None, ovl, tex, u_tex, tex_vao, tex_buf, white, stock: None, deco: deco::DecoState::new(), images: images::ImageState::new(),
             geos: HashMap::new(), order: vec![], bbox_all: [0.0; 4], selected: HashSet::new(), light: false,
             bg: css("#1b1d22"), bed: css("#23262d"), grid_minor: css("#2a2e36"), grid_major: css("#363b45"), last: (0, 0),
             label: css("#6d6d7c"), text, u_text, text_vao, text_buf, atlas, glyph_adv, cell_w, atlas_w, atlas_k: 1.0, u_dpr,
@@ -1237,6 +1245,11 @@ impl View2d {
         self.put_image_canvas(key, canvas)
     }
 
+    /// Materialansicht: Schlüssel des Materials und seine Kachel (200 mm, wiederholt); leerer Schlüssel = aus
+    pub fn set_material(&mut self, key: &str, tile: Option<HtmlCanvasElement>) -> Result<(), JsValue> {
+        self.set_material_tile(key, tile.as_ref())
+    }
+
     /// Kamerabild unter der Zeichnung (None = aus), Deckkraft 0…1
     pub fn set_camera(&mut self, canvas: Option<HtmlCanvasElement>, opacity: f64) -> Result<(), JsValue> {
         self.set_camera_canvas(canvas.as_ref(), opacity)
@@ -1262,7 +1275,7 @@ impl View2d {
                 let start = b.len();
                 if let Some(g) = self.geos.get(id) {
                     let (c, w) = if self.selected.contains(id) { (sel_col, 2.2) } else { (g.stroke.unwrap_or_else(|| mode_color(&g.mode, self.light)), 1.5) };
-                    if g.style == Style::Normal {
+                    if g.style == Style::Normal && g.mat.is_none() {
                         for s in &g.segs[lvl] {
                             b.line(*s, w, c);
                         }
@@ -1277,6 +1290,32 @@ impl View2d {
             self.levels[lvl].ranges = ranges;
         }
         self.bbox_all = bb;
+        // Materialansicht (drawMaterialShapes): Linien in Welt-Breite mit Mindestbreite, Auswahl grün gestrichelt darüber
+        let mut mb = Batch::default();
+        for id in &self.order {
+            if let Some(g) = self.geos.get(id) {
+                if let Some((w, min)) = g.mat.filter(|m| m.0 > 0.0) {
+                    let c = g.stroke.unwrap_or_else(|| mode_color(&g.mode, self.light));
+                    for s in &g.segs[0] {
+                        mb.dline(*s, -w, c, min, 0.0, 0.0);
+                    }
+                }
+            }
+        }
+        let green = css("#34d17b");
+        for id in &self.order {
+            let Some(g) = self.geos.get(id).filter(|g| g.mat.is_some() && self.selected.contains(id)) else { continue };
+            let (mut d, mut last) = (0.0f32, None);
+            for s in &g.segs[0] {
+                if last != Some([s[0], s[1]]) {
+                    d = 0.0;
+                }
+                mb.dline(*s, 1.5, green, d, 5.0, 4.0);
+                d += ((s[2] - s[0]).powi(2) + (s[3] - s[1]).powi(2)).sqrt();
+                last = Some([s[2], s[3]]);
+            }
+        }
+        upload(&self.gl, &mut self.mat_lines, &mb, GL::STATIC_DRAW);
         // Fräserbreite
         let mut b = Batch::default();
         let mut ranges = Vec::with_capacity(self.order.len());
@@ -1530,60 +1569,70 @@ impl View2d {
         gl.uniform1f(Some(&self.u_dpr), k as f32);
         gl.enable(GL::BLEND);
         gl.blend_func(GL::ONE, GL::ONE_MINUS_SRC_ALPHA);
-        // Kamerabild unter dem Raster (wie im Fenster)
-        if self.images.camera.is_some() {
-            self.draw_camera(&fr, bed_w);
+        let mat = self.images.material.is_some();
+        if mat {
+            // Materialansicht: Oberfläche statt Raster, Kamerabild und Lineal
+            self.draw_material_bed(&fr, bed_w);
             gl.use_program(Some(&self.line));
+        } else {
+            // Kamerabild unter dem Raster (wie im Fenster)
+            if self.images.camera.is_some() {
+                self.draw_camera(&fr, bed_w);
+                gl.use_program(Some(&self.line));
+            }
+            upload(gl, &mut self.grid, &grid, GL::STREAM_DRAW);
+            draw_layer(gl, &self.locs, &self.grid, None);
         }
-        upload(gl, &mut self.grid, &grid, GL::STREAM_DRAW);
-        draw_layer(gl, &self.locs, &self.grid, None);
         gl.disable(GL::SCISSOR_TEST);
 
-        // Bett-Rand
-        let mut edge = Batch::default();
-        let (w, h) = ((bed_w * MM_TO_PIXEL) as f32, bed_hpx as f32);
-        let red = css("#ff4d4d");
-        for s in [[0.0, 0.0, w, 0.0], [w, 0.0, w, h], [w, h, 0.0, h], [0.0, h, 0.0, 0.0]] {
-            edge.line(s, 1.5, red);
-        }
-        upload(gl, &mut self.grid, &edge, GL::STREAM_DRAW);
-        draw_layer(gl, &self.locs, &self.grid, None);
+        // Bett-Rand und Lineal (nicht in der Materialansicht)
+        if !mat {
+            // Bett-Rand
+            let mut edge = Batch::default();
+            let (w, h) = ((bed_w * MM_TO_PIXEL) as f32, bed_hpx as f32);
+            let red = css("#ff4d4d");
+            for s in [[0.0, 0.0, w, 0.0], [w, 0.0, w, h], [w, h, 0.0, h], [0.0, h, 0.0, 0.0]] {
+                edge.line(s, 1.5, red);
+            }
+            upload(gl, &mut self.grid, &edge, GL::STREAM_DRAW);
+            draw_layer(gl, &self.locs, &self.grid, None);
 
-        // Lineal-Zahlen unten und links am Bett (wie render.ts: Mitte unter der Linie bzw. rechtsbündig daneben)
-        let (unit, digits) = if inch { (25.4, 2) } else { (1.0, 1) };
-        let (adv, cw, aw) = (self.glyph_adv, self.cell_w, self.atlas_w);
-        let mut quads: Vec<f32> = Vec::new();
-        let mut mm = (vis_x0 / major).ceil() * major;
-        while mm <= vis_x1 + 1e-9 {
-            let s = dlg::fix(mm / unit, digits);
-            push_text(&mut quads, &s, sx(mm * MM_TO_PIXEL) - s.len() as f64 * adv / 2.0, by1 + 12.0 * k, adv, cw, aw, ak);
-            mm += major;
-        }
-        let mut mm = (vis_y0 / major).ceil() * major;
-        while mm <= vis_y1 + 1e-9 {
-            let s = dlg::fix(mm / unit, digits);
-            push_text(&mut quads, &s, bx0 - 4.0 * k - s.len() as f64 * adv, sy(mm * MM_TO_PIXEL) + 3.0 * k, adv, cw, aw, ak);
-            mm += major;
-        }
-        if !quads.is_empty() {
-            gl.use_program(Some(&self.text));
-            gl.uniform2f(Some(&self.u_text[0]), width as f32, height as f32);
-            let (r, g, b, a) = f(self.label);
-            gl.uniform4f(Some(&self.u_text[1]), r, g, b, a);
-            gl.active_texture(GL::TEXTURE0);
-            gl.bind_texture(GL::TEXTURE_2D, Some(&self.atlas));
-            gl.uniform1i(Some(&self.u_text[2]), 0);
-            gl.bind_vertex_array(Some(&self.text_vao));
-            gl.bind_buffer(GL::ARRAY_BUFFER, Some(&self.text_buf));
-            // SAFETY: wie upload – buffer_data kopiert sofort
-            unsafe { gl.buffer_data_with_array_buffer_view(GL::ARRAY_BUFFER, &js_sys::Float32Array::view(&quads), GL::STREAM_DRAW) };
-            gl.draw_arrays(GL::TRIANGLES, 0, (quads.len() / 4) as i32);
-            gl.bind_vertex_array(None);
-            gl.bind_texture(GL::TEXTURE_2D, None);
+            // Lineal-Zahlen unten und links am Bett (wie render.ts: Mitte unter der Linie bzw. rechtsbündig daneben)
+            let (unit, digits) = if inch { (25.4, 2) } else { (1.0, 1) };
+            let (adv, cw, aw) = (self.glyph_adv, self.cell_w, self.atlas_w);
+            let mut quads: Vec<f32> = Vec::new();
+            let mut mm = (vis_x0 / major).ceil() * major;
+            while mm <= vis_x1 + 1e-9 {
+                let s = dlg::fix(mm / unit, digits);
+                push_text(&mut quads, &s, sx(mm * MM_TO_PIXEL) - s.len() as f64 * adv / 2.0, by1 + 12.0 * k, adv, cw, aw, ak);
+                mm += major;
+            }
+            let mut mm = (vis_y0 / major).ceil() * major;
+            while mm <= vis_y1 + 1e-9 {
+                let s = dlg::fix(mm / unit, digits);
+                push_text(&mut quads, &s, bx0 - 4.0 * k - s.len() as f64 * adv, sy(mm * MM_TO_PIXEL) + 3.0 * k, adv, cw, aw, ak);
+                mm += major;
+            }
+            if !quads.is_empty() {
+                gl.use_program(Some(&self.text));
+                gl.uniform2f(Some(&self.u_text[0]), width as f32, height as f32);
+                let (r, g, b, a) = f(self.label);
+                gl.uniform4f(Some(&self.u_text[1]), r, g, b, a);
+                gl.active_texture(GL::TEXTURE0);
+                gl.bind_texture(GL::TEXTURE_2D, Some(&self.atlas));
+                gl.uniform1i(Some(&self.u_text[2]), 0);
+                gl.bind_vertex_array(Some(&self.text_vao));
+                gl.bind_buffer(GL::ARRAY_BUFFER, Some(&self.text_buf));
+                // SAFETY: wie upload – buffer_data kopiert sofort
+                unsafe { gl.buffer_data_with_array_buffer_view(GL::ARRAY_BUFFER, &js_sys::Float32Array::view(&quads), GL::STREAM_DRAW) };
+                gl.draw_arrays(GL::TRIANGLES, 0, (quads.len() / 4) as i32);
+                gl.bind_vertex_array(None);
+                gl.bind_texture(GL::TEXTURE_2D, None);
+            }
         }
 
         // Material-Platte: verbrauchte Fläche (Schraffur-Bild), eingetragenes Rohteil getönt, Umriss gestrichelt
-        if let Some((st, img)) = &self.stock {
+        if let Some((st, img)) = self.stock.as_ref().filter(|_| !mat) {
             let quad = |x0: f64, y0: f64, x1: f64, y1: f64| -> [f32; 16] {
                 let (a, b, c, d) = ((x0 * MM_TO_PIXEL) as f32, (y0 * MM_TO_PIXEL) as f32, (x1 * MM_TO_PIXEL) as f32, (y1 * MM_TO_PIXEL) as f32);
                 [a, b, 0.0, 0.0, c, b, 1.0, 0.0, a, d, 0.0, 1.0, c, d, 1.0, 1.0]
@@ -1705,6 +1754,9 @@ impl View2d {
         gl.use_program(Some(&self.line));
         let lvl = (0..TOL.len()).rev().find(|&i| TOL[i] * css_scale <= 0.5).unwrap_or(0);
         let (ls, lc) = draw_layer(gl, &self.locs, &self.levels[lvl], vis_ref);
+        if self.mat_lines.n > 0 {
+            draw_layer(gl, &self.locs, &self.mat_lines, None);
+        }
         let (ds, dc) = if self.dashed.n > 0 { draw_layer(gl, &self.locs, &self.dashed, vis_ref) } else { (0, 0) };
         self.last = (ls + bs + ds, lc + bc + dc);
         // Plasma-Anfahrten, Laser-Haltestege über den Linien

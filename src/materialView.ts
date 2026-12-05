@@ -248,3 +248,26 @@ export function drawMaterialShapes(ctx: CanvasRenderingContext2D, shapes: any[],
   }
   ctx.restore();
 }
+
+/**
+ * Aussehen einer Form in der Materialansicht für Rust (view2dRust.ts) – gleiche Regeln wie drawMaterialShapes:
+ * Linie (Farbe, Breite in Welt-Pixeln, Mindestbreite in Bildschirm-Pixeln; Breite 0 = keine Kontur) und Füllung je Gruppe
+ */
+export function materialLook(s: any, m: Material): { stroke: string; w: number; min: number; fill: { group: string; color: string } | null } {
+  const laser = isLaser(), plasma = isPlasma();
+  const dark = 0.299 * m.base[0] + 0.587 * m.base[1] + 0.114 * m.base[2] < 90;
+  const gap = dark ? "rgba(255,255,255,0.55)" : "rgba(8,6,5,0.9)";
+  if (s.type === "image") return { stroke: gap, w: 0, min: 0, fill: null };
+  const l = laser ? effectiveLayer(s) : null;
+  let fill: { group: string; color: string } | null = null;
+  if (laser ? !!(l && layerHasFill(l)) : (!plasma && s.millingMode === "pocket")) {
+    const ov = s.laserOverride ? l : null;
+    fill = laser
+      ? { group: "L:" + l!.id, color: rgb(m.burn, ov ? 0.15 + 0.8 * ov.power / 100 : 0.88) }
+      : { group: "P", color: m.core ? rgb(m.core, 0.92) : "rgba(0,0,0,0.35)" };
+  }
+  if (l && l.mode === "fill") return { stroke: gap, w: 0, min: 0, fill };
+  const cut = plasma || !laser || !l || l.power >= 70;
+  // Linienbreite wie im Fenster: max(1, 0.15 mm) bzw. beim Schnitt max(1,4 px, 1,2 × das)
+  return cut ? { stroke: gap, w: 0.15 * MM_TO_PIXEL * 1.2, min: 1.4, fill } : { stroke: rgb(m.burn, 0.95), w: 0.15 * MM_TO_PIXEL, min: 1, fill };
+}

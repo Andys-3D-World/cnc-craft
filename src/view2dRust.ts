@@ -8,7 +8,7 @@
  * Pfeil, Punkt), Spannplatz, Werkzeug-Reihe und Werkzeug-Marken. Die bisherige Fläche bleibt darüber durchsichtig und
  * zeichnet alles andere wie gewohnt (Auswahlrahmen, Griffe …).
  * Bild-Formen und das Kamerabild rastert das Fenster wie bisher; Rust legt das fertige Bild nur auf die Grafikkarte.
- * Wo Rust noch nicht alles kann (Materialansicht), zeichnet das Fenster wie bisher.
+ * Auch die Materialansicht (Oberfläche, Brandfarben, Schnittfugen) zeichnet Rust; die Kachel malt das Fenster.
  * Hier wird nichts gerechnet: nur nachschlagen, womit eine Form gezeichnet wird (Werkzeug, Ebene), abgleichen, was sich
  * geändert hat, und Rust zeichnen lassen. Nur Anzeige.
  */
@@ -19,7 +19,7 @@ import { toolForShape, toolColor } from "./toolLibrary";
 import { layerForShape, layerHasFill } from "./laserLayers";
 import { cutForShape } from "./plasmaCuts";
 import { planShape, shapeOp } from "./plasmaCam";
-import { materialView } from "./materialView";
+import { materialLook, materialTile, materialView } from "./materialView";
 import { cameraUnderlay } from "./camera/cameraOverlay";
 import { loadRustUi } from "./rustUi";
 import { isInch } from "./units";
@@ -42,6 +42,7 @@ interface RustView {
   has_image(key: number): boolean;
   put_image(key: number, canvas: HTMLCanvasElement): void;
   set_camera(canvas: HTMLCanvasElement | undefined, opacity: number): void;
+  set_material(key: string, tile: HTMLCanvasElement | undefined): void;
   set_stock(info: string, used: Uint8Array): void;
   draw(width: number, height: number, offX: number, offY: number, scale: number, bedW: number, bedH: number, inch: boolean, dpr: number, finish: boolean): void;
   last_stats(): Int32Array | number[];
@@ -52,7 +53,7 @@ let glCanvas: HTMLCanvasElement | null = null;
 let loading: Promise<void> | null = null;
 let failed = false;
 const sigs = new Map<string, number>();
-let lastOrder = "", lastSel = "", lastTheme = "", lastStock = "", lastDeco = "", lastPics = "", radius = "", camShown = false;
+let lastOrder = "", lastSel = "", lastTheme = "", lastStock = "", lastDeco = "", lastPics = "", lastMat = "", radius = "", camShown = false;
 /** Formen, die noch nach Rust müssen (neu oder geändert), und ob Rust neu aufbauen muss */
 let queue: any[] = [], rebuild = false, pumping = false;
 /** bis zu so vielen Punkten geht Neues sofort nach Rust, darüber in Häppchen im Hintergrund */
@@ -88,7 +89,7 @@ function load(host: HTMLCanvasElement) {
 
 /** Kann Rust dieses Bild zeichnen? (sonst zeichnet das Fenster alles wie bisher) */
 export function rust2dWanted(_shapes: any[]): boolean {
-  return !!options.rust2d && !failed && !materialView();
+  return !!options.rust2d && !failed;
 }
 
 /** Formen, die Rust zeichnet (Bild-Formen: Umriss als geschlossene Linie, das Bild selbst über set_images) */
@@ -105,7 +106,9 @@ const known = new WeakMap<object, { n: number; h: number }>();
 
 /** Womit eine Form gezeichnet wird – nachgeschlagen in Werkzeugen, Laser-Ebenen, Plasma-Schnitten (wie render.ts / toolView.ts) */
 interface Look {
-  band: { d: number; color: string } | null; stroke: string | null; fill: { group: string; color: string } | null;
+  band: { d: number; color: string } | null; stroke: string | null; fill: { group: string; color: string; raw?: boolean } | null;
+  /** Materialansicht: Linienbreite (Welt-Pixel, 0 = keine Kontur) und Mindestbreite (Bildschirm-Pixel) */
+  mat: [number, number] | null;
   /** Sperrzone oder Skizze eines 3D-Körpers (gestrichelt, ohne Werkzeug); used = liegt auf verbrauchter Fläche */
   kind: "keep" | "sketch" | null; used: boolean;
   /** Haltestege: Fräse (auf der Bahn, mit Höhe), Plasma (auf der Bahn), Laser (auf der Kontur) */
@@ -142,7 +145,16 @@ function plasmaLook(s: any): { look: PlasmaLook; n: number } | null {
   return l;
 }
 function lookOf(s: any, used: boolean): Look {
-  const look: Look = { band: null, stroke: null, fill: null, kind: null, used: false, tabs: null, plasma: null, plasmaN: 0 };
+  const look: Look = { band: null, stroke: null, fill: null, mat: null, kind: null, used: false, tabs: null, plasma: null, plasmaN: 0 };
+  const m = materialView();
+  if (m) {
+    // Materialansicht: Brandfarbe oder Schnittfuge, Füllungen in Materialfarben (wie drawMaterialShapes)
+    const ml = materialLook(s, m);
+    look.stroke = ml.stroke;
+    look.mat = [ml.w, ml.min];
+    look.fill = ml.fill ? { ...ml.fill, raw: true } : null;
+    return look;
+  }
   if (s.keepOut) look.kind = "keep";
   else if (s.noMill) look.kind = "sketch";
   if (look.kind) return look;
@@ -176,7 +188,7 @@ function lookOf(s: any, used: boolean): Look {
 function sigOf(s: any, selected: boolean, look: Look): number {
   let h = 2166136261;
   const mix = (v: number) => { h = Math.imul(h ^ ((v * 4096) | 0), 16777619); h = Math.imul(h ^ ((v / 1048576) | 0), 16777619); };
-  const text = `${s.type}|${s.millingMode ?? ""}|${s.closed ? 1 : 0}|${look.band ? look.band.d + look.band.color : ""}|${look.stroke ?? ""}|${look.fill ? look.fill.group + look.fill.color : ""}|${look.kind ?? ""}|${look.used ? 1 : 0}|${look.tabs ?? ""}|${s.tabMode ?? ""}|${s.tabN ?? ""}|${s.tabLen ?? ""}|${s.tabH ?? ""}|${Array.isArray(s.tabPts) ? s.tabPts.join(",") : ""}|${look.plasma ? (look.plasma.spot ? look.plasma.spot.join(",") : look.plasmaN) + look.plasma.color : ""}`;
+  const text = `${s.type}|${s.millingMode ?? ""}|${s.closed ? 1 : 0}|${look.band ? look.band.d + look.band.color : ""}|${look.stroke ?? ""}|${look.fill ? look.fill.group + look.fill.color : ""}|${look.mat ? look.mat.join(",") : ""}|${look.kind ?? ""}|${look.used ? 1 : 0}|${look.tabs ?? ""}|${s.tabMode ?? ""}|${s.tabN ?? ""}|${s.tabLen ?? ""}|${s.tabH ?? ""}|${Array.isArray(s.tabPts) ? s.tabPts.join(",") : ""}|${look.plasma ? (look.plasma.spot ? look.plasma.spot.join(",") : look.plasmaN) + look.plasma.color : ""}`;
   for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
   for (const v of [s.x, s.y, s.w, s.h, s.midX, s.midY]) mix(typeof v === "number" ? v : NaN);
   const pts = s.points;
@@ -262,13 +274,15 @@ export function rust2dDraw(host: HTMLCanvasElement, shapes: any[], selected: str
     if (stockKey !== lastStock) { view.set_stock(JSON.stringify(info), ps.used); lastStock = stockKey; }
     // Spannplatz, Werkzeug-Reihe, Werkzeug-Marken (nur Lage und Farben; Rust malt)
     const showBadges = options.showTools && !isLaser() && !isPlasma() && !isLathe();
-    const deco = JSON.stringify({ badges: showBadges ? toolBadges(shapes) : [], place: placeDeco(), rack: rackDeco() });
+    const mat = materialView();
+    // Materialansicht: nur Oberfläche, Formen und Fadenkreuz (wie render.ts)
+    const deco = mat ? "{}" : JSON.stringify({ badges: showBadges ? toolBadges(shapes) : [], place: placeDeco(), rack: rackDeco() });
     if (deco !== lastDeco) { view.set_deco(deco); lastDeco = deco; }
     // Bild-Formen: fertig gerastertes Bild (imageShape.ts) einmal hochladen, Lage jedes Bild
     const pics: { key: number; p: number[]; gw: number }[] = [];
     for (const s of shapes) {
       if (s?.type !== "image" || !Array.isArray(s.points) || s.points.length < 4) continue;
-      const v = shownImage(s);
+      const v = shownImage(s, mat?.burn);
       const key = v ? canvasKey(v.canvas) : 0;
       if (v && !view.has_image(key)) view.put_image(key, v.canvas);
       const [p0, p1, , p3] = s.points;
@@ -276,6 +290,8 @@ export function rust2dDraw(host: HTMLCanvasElement, shapes: any[], selected: str
     }
     const picKey = JSON.stringify(pics);
     if (picKey !== lastPics) { view.set_images(picKey); lastPics = picKey; }
+    const matKey = mat ? mat.id : "";
+    if (matKey !== lastMat) { view.set_material(matKey, mat ? materialTile(mat) : undefined); lastMat = matKey; }
     // Kamerabild (live): jedes Bild neu
     const cam = cameraUnderlay.on && cameraUnderlay.image instanceof HTMLCanvasElement ? cameraUnderlay.image : undefined;
     if (cam || camShown) { view.set_camera(cam, cameraUnderlay.opacity); camShown = !!cam; }

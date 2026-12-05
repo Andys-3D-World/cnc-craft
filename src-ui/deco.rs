@@ -478,7 +478,7 @@ impl View2d {
     }
 
     /// Linien zeichnen: Welt-Lage (Punkte in Welt-Pixeln) oder Bildschirm-Lage (Punkte in Bildschirm-Pixeln, y negativ)
-    fn draw_lines(&mut self, fr: &Frame, b: &Batch, screen: bool) {
+    pub(crate) fn draw_lines(&mut self, fr: &Frame, b: &Batch, screen: bool) {
         if b.len() == 0 {
             return;
         }

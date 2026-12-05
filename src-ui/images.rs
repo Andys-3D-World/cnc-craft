@@ -20,6 +20,8 @@ pub(crate) struct ImageState {
     pics: Vec<Pic>,
     tex: HashMap<u32, WebGlTexture>,
     pub(crate) camera: Option<(WebGlTexture, f32)>,
+    /// Materialansicht: Material und seine Kachel (200 mm, wiederholt)
+    pub(crate) material: Option<(String, WebGlTexture)>,
 }
 
 impl ImageState {
@@ -28,6 +30,7 @@ impl ImageState {
             pics: vec![],
             tex: HashMap::new(),
             camera: None,
+            material: None,
         }
     }
 }
@@ -107,6 +110,79 @@ impl View2d {
             self.gl.delete_texture(Some(&old));
         }
         Ok(())
+    }
+
+    /// Materialansicht an (Schlüssel + Kachel, nur bei neuem Schlüssel hochgeladen) oder aus (leerer Schlüssel)
+    pub(crate) fn set_material_tile(
+        &mut self,
+        key: &str,
+        tile: Option<&HtmlCanvasElement>,
+    ) -> Result<(), JsValue> {
+        if self.images.material.as_ref().is_some_and(|m| m.0 == key) {
+            return Ok(());
+        }
+        if let Some((_, t)) = self.images.material.take() {
+            self.gl.delete_texture(Some(&t));
+        }
+        let Some(c) = tile.filter(|_| !key.is_empty()) else {
+            return Ok(());
+        };
+        let tex = self.gl.create_texture().ok_or("texture")?;
+        upload_canvas(&self.gl, &tex, c, false)?;
+        // Muster: nahtlos wiederholen
+        self.gl.bind_texture(GL::TEXTURE_2D, Some(&tex));
+        self.gl
+            .tex_parameteri(GL::TEXTURE_2D, GL::TEXTURE_WRAP_S, GL::REPEAT as i32);
+        self.gl
+            .tex_parameteri(GL::TEXTURE_2D, GL::TEXTURE_WRAP_T, GL::REPEAT as i32);
+        self.gl.bind_texture(GL::TEXTURE_2D, None);
+        self.images.material = Some((key.to_string(), tex));
+        Ok(())
+    }
+
+    /// Bett mit Material-Oberfläche (drawMaterialBed): Kachel = 200 mm, Ursprung unten links; Plattenkante dunkel
+    pub(crate) fn draw_material_bed(&mut self, fr: &deco::Frame, bed_w: f64) {
+        let Some((_, t)) = &self.images.material else {
+            return;
+        };
+        self.tex_world(fr);
+        let gl = &self.gl;
+        gl.bind_texture(GL::TEXTURE_2D, Some(t));
+        gl.uniform4f(Some(&self.u_tex[5]), 1.0, 1.0, 1.0, 1.0);
+        let (w, h) = ((bed_w * MM_TO_PIXEL) as f32, fr.bedh as f32);
+        let k = (200.0 * MM_TO_PIXEL) as f32;
+        // Bild-Zeile 0 oben: v wächst nach unten (Welt-y nach oben)
+        self.quad(&[
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            w,
+            0.0,
+            w / k,
+            0.0,
+            0.0,
+            h,
+            0.0,
+            -h / k,
+            w,
+            h,
+            w / k,
+            -h / k,
+        ]);
+        gl.bind_vertex_array(None);
+        gl.bind_texture(GL::TEXTURE_2D, None);
+        // Plattenkante: 2 px, 1 px nach innen (strokeRect(x + 1, y + 1, w − 2, h − 2))
+        let (x0, x1) = (fr.ox + fr.k, w as f64 * fr.scale + fr.ox - fr.k);
+        let (y0, y1) = (fr.oy + fr.k, fr.bedh * fr.scale + fr.oy - fr.k);
+        let c = css("rgba(0,0,0,0.45)");
+        let mut b = Batch::default();
+        let p = |x: f64, y: f64| [x as f32, -y as f32];
+        let (tl, tr, br, bl) = (p(x0, y0), p(x1, y0), p(x1, y1), p(x0, y1));
+        for (a, e) in [(tl, tr), (tr, br), (br, bl), (bl, tl)] {
+            b.dline([a[0], a[1], e[0], e[1]], 2.0, c, 0.0, 0.0, 0.0);
+        }
+        self.draw_lines(fr, &b, true);
     }
 
     /// Kamerabild (jedes Bild neu, es ist ein Live-Bild) und Deckkraft; None = aus

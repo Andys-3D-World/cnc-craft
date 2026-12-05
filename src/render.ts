@@ -89,9 +89,12 @@ export function drawEverything(
   // Materialansicht: Oberfläche + Brandfarben statt Raster und Bahn-Farben
   const mat = materialView();
   if (mat) {
-    drawMaterialBed(ctx, bx0, by0, bx1 - bx0, by1 - by0, scale, mat);
-    drawMaterialShapes(ctx, shapes, new Set(selectedShapeIds), sx, sy, scale, mat);
-    drawCrosshair(ctx, sx, sy);
+    // bei Rust zeichnet Rust die Materialansicht
+    if (!rustBase) {
+      drawMaterialBed(ctx, bx0, by0, bx1 - bx0, by1 - by0, scale, mat);
+      drawMaterialShapes(ctx, shapes, new Set(selectedShapeIds), sx, sy, scale, mat);
+      drawCrosshair(ctx, sx, sy);
+    }
     return;
   }
   // 2b. Kamerabild (falls eingeschaltet) – liegt unter Raster und Zeichnung
