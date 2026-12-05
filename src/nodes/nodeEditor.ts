@@ -28,6 +28,7 @@ import { checkpoint } from "../editor/history";
 import { activeBed, addBed, bedCount, bedShapes, moveToBed } from "../editor/beds";
 import { MM_TO_PIXEL, groupBounds, shapeToPaths } from "../shapeTransform";
 import { drawImageShape, imageSizeMm } from "../raster/imageShape";
+import { smallBegin, smallPaint } from "../rustSmallPaint";
 import { getLayers, layerForShape } from "../laserLayers";
 import { placeOutputs } from "./nodeRust";
 import { updateDimensionInputs } from "../uiInputs";
@@ -174,9 +175,15 @@ export function openNodeEditor(log: (s: string) => void) {
     const ctx = cv.getContext("2d")!;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, W, H);
+    // Schalter „Rust“: Linien und Zahlen malt Rust (eine gemeinsame Fläche für alle Vorschauen), das Bild bleibt hier
+    const r = smallBegin();
+    const d = r || ctx;
+    if (r) r.setTransform(1, 0, 0, 1, 0, 0);
+    const lines = () => { if (r && !smallPaint(cv, dpr)) drawPreview(cv, shapes, image, value); };
     if (typeof value === "string") {
-      ctx.fillStyle = "#69db7c"; ctx.font = "600 22px system-ui, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
-      ctx.fillText(value, W / 2, H / 2);
+      d.fillStyle = "#69db7c"; d.font = "600 22px system-ui, sans-serif"; d.textAlign = "center"; d.textBaseline = "middle";
+      d.fillText(value, W / 2, H / 2);
+      lines();
       return;
     }
     const all = [...(image ? [image] : []), ...shapes];
@@ -187,16 +194,17 @@ export function openNodeEditor(log: (s: string) => void) {
     const ox = (W - bw * k) / 2, oy = (H - bh * k) / 2;
     const sx = (x: number) => ox + (x - b.minX) * k, sy = (y: number) => H - oy - (y - b.minY) * k;
     if (image) drawImageShape(ctx, image, sx, sy);
-    ctx.lineWidth = 1;
+    d.lineWidth = 1;
     for (const s of shapes) {
-      ctx.strokeStyle = layerForShape(s)?.color || "#4dabf7";
-      ctx.beginPath();
+      d.strokeStyle = layerForShape(s)?.color || "#4dabf7";
+      d.beginPath();
       for (const p of shapeToPaths(s)) {
-        p.pts.forEach((q, i) => (i ? ctx.lineTo(sx(q.x), sy(q.y)) : ctx.moveTo(sx(q.x), sy(q.y))));
-        if (p.closed) ctx.closePath();
+        p.pts.forEach((q, i) => (i ? d.lineTo(sx(q.x), sy(q.y)) : d.moveTo(sx(q.x), sy(q.y))));
+        if (p.closed) d.closePath();
       }
-      ctx.stroke();
+      d.stroke();
     }
+    lines();
   }
 
   /** Was zeigt die Vorschau eines Knotens? Ausgabe: das, was ankommt */
