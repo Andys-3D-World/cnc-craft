@@ -16,6 +16,7 @@ import { withPost, postedText, postFileName, postExtensions } from "../post/post
 import { coneDepth, photoRun, PhotoOpts, PhotoPlan, tooMuch, widthAtDepth } from "../photoVcarve.ts";
 import { dialogCalc } from "../dialogCalc";
 import { Frame, fBtn, fCheck, fNum, fSel, openFrame } from "./formWindow";
+import { smallStart } from "../rustSmallPaint";
 
 const KEY = "cnc_craft_photo_vcarve";
 const SAFE_Z = 5.0; // wie cam.ts
@@ -147,7 +148,8 @@ export async function openPhotoVcarve(name: string, bytes: Uint8Array, log: (s: 
     const cv = fr!.canvas();
     const k = Math.min(900 / p.w, 900 / p.h);
     cv.width = Math.max(1, Math.round(p.w * k)); cv.height = Math.max(1, Math.round(p.h * k));
-    const ctx = cv.getContext("2d")!;
+    // Schalter „Rust“: über die gemeinsame Rust-Fläche (rustSmallPaint.ts), sonst wie bisher
+    const sm = smallStart(cv, 1, () => draw(p, pl)), ctx = sm.ctx;
     const [board, groove] = o.invert ? ["#2c2a28", "#e6d2b0"] : ["#e6d2b0", "#3a2a1c"];
     ctx.fillStyle = board; ctx.fillRect(0, 0, cv.width, cv.height);
     ctx.fillStyle = groove;
@@ -161,6 +163,7 @@ export async function openPhotoVcarve(name: string, bytes: Uint8Array, log: (s: 
       for (let i = s.length - 1; i >= 0; i--) side(s[i], -1);
       ctx.fill();
     }
+    sm.end();
   };
 
   let timer = 0;

@@ -78,14 +78,14 @@ export function smallPaint(target: HTMLCanvasElement, dpr: number): boolean {
  * 2D-Bild. Koordinaten wie bisher im Bild von cv; scale = Geräte-Pixel je Koordinate (1: Code malt schon in Pixeln von
  * cv.width). end() malt die Aufnahme und kopiert sie hinein; ging das schief, malt redraw gleich danach selbst.
  */
-export function smallStart(cv: HTMLCanvasElement, scale: number, redraw: () => void): { ctx: CanvasRenderingContext2D; end: () => void } {
+export function smallStart(cv: HTMLCanvasElement, scale: number, redraw: () => void): { ctx: CanvasRenderingContext2D; end: () => void; rust: boolean } {
   const real = cv.getContext("2d")!;
   const r = smallBegin();
-  if (!r) return { ctx: real, end: () => {} };
+  if (!r) return { ctx: real, end: () => {}, rust: false };
   real.save();
   real.setTransform(1, 0, 0, 1, 0, 0);
   real.clearRect(0, 0, cv.width, cv.height);
   real.restore();
-  return { ctx: r, end: () => { if (!smallPaint(cv, scale)) queueMicrotask(redraw); } };
+  return { ctx: r, end: () => { if (!smallPaint(cv, scale)) queueMicrotask(redraw); }, rust: true };
 }
 

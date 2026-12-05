@@ -18,6 +18,7 @@ import { gerberBox } from "../pcb/gerber";
 import { cutWidth, isolate, IsoJob, IsoResult } from "../pcb/field";
 import { importInApp, readInRust } from "../importers/importRust";
 import { loadRustUi } from "../rustUi";
+import { smallStart } from "../rustSmallPaint";
 
 const KEY = "cnc_craft_pcb";
 const ZIP_MAX = 32 * 1024 * 1024, TEXT_MAX = 60 * 1024 * 1024;
@@ -193,10 +194,11 @@ function pcbCtl(first: PcbFile[], log: (s: string) => void, redraw: () => void, 
     const dpr = Math.min(2, window.devicePixelRatio || 1), W = cv.clientWidth, H = cv.clientHeight;
     if (!W || !H) return;
     if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
-    const ctx = cv.getContext("2d")!;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    // Schalter „Rust“: über die gemeinsame Rust-Fläche (rustSmallPaint.ts; Rust rechnet selbst mit dpr), sonst wie bisher
+    const sm = smallStart(cv, dpr, draw), ctx = sm.ctx;
+    if (!sm.rust) ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.fillStyle = "#14171b"; ctx.fillRect(0, 0, W, H);
-    if (!board) return;
+    if (!board) { sm.end(); return; }
     if (!view.set) fit(cv);
     const b = board.box, mir = o.side === "bottom";
     // Rückseite: so gezeigt, wie sie auf der Maschine liegt (gespiegelt)
@@ -226,6 +228,7 @@ function pcbCtl(first: PcbFile[], log: (s: string) => void, redraw: () => void, 
     }
     if (o.outOn) { ctx.beginPath(); for (const l of board.loops) path(l, true); ctx.lineWidth = 1.5; ctx.strokeStyle = "#ffe08a"; ctx.stroke(); }
     if (iso) for (const q of iso.bridges.slice(0, 400)) { ctx.beginPath(); ctx.arc(X(q.x), Y(q.y), 7, 0, 7); ctx.lineWidth = 2; ctx.strokeStyle = "#ff4d4d"; ctx.stroke(); }
+    sm.end();
   };
 
   const refresh = () => {
