@@ -9,6 +9,7 @@
 
 // Fräsergebnis als Netz mit glattem Rand – nur fürs Fenster (3D-Ansicht), darum hier und nicht in src-tauri/src
 pub mod carvemesh;
+pub mod carvescene;
 pub mod stlshade;
 pub mod imgextra;
 
@@ -1036,6 +1037,43 @@ fn dispatch_bin(cmd: &str, data: &[u8]) -> Result<Vec<u8>, String> {
                 out.extend(v.to_le_bytes());
             }
             for v in &s.index {
+                out.extend(v.to_le_bytes());
+            }
+            Ok(out)
+        }
+        // ganzes Fräsergebnis für die 3D-Ansicht (carvescene.rs): Kopf (u32 Länge + JSON { kind: "flat"|"cyl", nx, ny, x0, y0,
+        // cell, t | d }), dann die Höhen als f32. Antwort: Kopf { verts, n, a, b }, dann Oberfläche (8 × f32 je Eckpunkt,
+        // n × u32), dann a und b Zahlen als f32 (flach: Unterseite, Seiten; rund: Stirnseiten, leer)
+        "carve_scene" => {
+            if data.len() < 4 {
+                return Err("carve_scene: data".into());
+            }
+            let hl = u32::from_le_bytes([data[0], data[1], data[2], data[3]]) as usize;
+            let head: Value = serde_json::from_slice(data.get(4..4 + hl).ok_or("carve_scene: head")?).map_err(|e| e.to_string())?;
+            let f = |k: &str| head.get(k).and_then(|v| v.as_f64()).unwrap_or(f64::NAN);
+            let (nx, ny) = (f("nx") as usize, f("ny") as usize);
+            let rest = &data[4 + hl..];
+            if nx == 0 || ny == 0 || rest.len() != nx * ny * 4 || !(f("cell") > 0.0) {
+                return Err("carve_scene: grid".into());
+            }
+            let h: Vec<f32> = rest.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
+            let r = carvescene::Carve { h: &h, nx, ny, x0: f("x0"), y0: f("y0"), cell: f("cell") };
+            let s = match head.get("kind").and_then(|v| v.as_str()) {
+                Some("cyl") if f("d") > 0.0 => carvescene::cylinder(&r, f("d")),
+                Some("flat") if f("t").is_finite() => carvescene::flat(&r, f("t")),
+                _ => return Err("carve_scene: kind".into()),
+            };
+            let head = json!({ "verts": s.surf.data.len() / 8, "n": s.surf.index.len(), "a": s.a.len(), "b": s.b.len() }).to_string();
+            let mut out = (head.len() as u32).to_le_bytes().to_vec();
+            out.extend(head.as_bytes());
+            out.reserve((s.surf.data.len() + s.surf.index.len() + s.a.len() + s.b.len()) * 4);
+            for v in &s.surf.data {
+                out.extend(v.to_le_bytes());
+            }
+            for v in &s.surf.index {
+                out.extend(v.to_le_bytes());
+            }
+            for v in s.a.iter().chain(&s.b) {
                 out.extend(v.to_le_bytes());
             }
             Ok(out)

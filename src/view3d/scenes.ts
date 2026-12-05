@@ -16,7 +16,7 @@ import { isLaser, isPlasma } from "../machineMode";
 import { layerForShape } from "../laserLayers";
 import { circumference } from "../rotary";
 import type { CarveResult } from "./carveSim";
-import { carveSurface, carveSurfaceRust } from "./carveMesh.ts";
+import { carveSurface, carveSurfaceRust, carveSceneRust } from "./carveMesh.ts";
 import { options } from "../editor/editorState";
 import { lookOn } from "./look";
 
@@ -203,6 +203,17 @@ const MAX_TEX = 4096;
  */
 export function carveScene(r: CarveResult, m: Material, thickness: number): Mesh[] {
   const T = Math.max(0.2, thickness);
+  // Schalter „Rust“: alles in einem Rust-Aufruf (carvescene.rs) – Mittelwerte, Netz mit glattem Rand, Unterseite, Seiten
+  if (lookOn()) {
+    const rs = carveSceneRust(r, { t: thickness });
+    if (rs) {
+      const bottom: Mesh = { pos: Array.from(rs.a), nrm: [], color: col(m.base, 0.75), look: { mat: m, kind: 2 } };
+      for (let q = 0; q < rs.a.length / 3; q++) bottom.nrm.push(0, 0, -1);
+      const side: Mesh = { pos: Array.from(rs.b), nrm: [], color: col(m.core ?? m.base, 0.8), look: { mat: m, kind: 1, top: T } };
+      for (const [nx2, ny2] of [[0, -1], [1, 0], [0, 1], [-1, 0]]) for (let q = 0; q < 6; q++) side.nrm.push(nx2, ny2, 0);
+      return [{ pos: [], nrm: [], color: col(m.base, 0.9), data: rs.data, index: rs.index, look: { mat: m, kind: 0, top: T, deep: T } }, bottom, side];
+    }
+  }
   // gröberes Netz, falls das Raster sehr fein ist (Mittelwert je Block – so behalten V-Nuten ihre Form)
   const f = Math.max(1, Math.ceil(Math.sqrt((r.nx * r.ny) / MAX_CARVE_QUADS)));
   const nx = Math.ceil(r.nx / f), ny = Math.ceil(r.ny / f), cs = r.cell * f;
@@ -279,6 +290,21 @@ function carveTexture(at: (i: number, j: number) => number, nx: number, ny: numb
  */
 export function cylinderCarveScene(r: CarveResult, m: Material, diameter: number): Mesh[] {
   const R = diameter / 2, circ = Math.PI * diameter, margin = 3;
+  // Schalter „Rust“: Tiefe der Abwicklung, Netz mit glattem Rand und Stirnseiten in einem Rust-Aufruf (carvescene.rs)
+  if (lookOn()) {
+    const rs = carveSceneRust(r, { d: diameter });
+    if (rs) {
+      const lenMm = r.nx * r.cell + 2 * margin;
+      const f = Math.max(1, Math.sqrt((lenMm / r.cell) * (circ / r.cell) / MAX_QUADS));
+      const NT = Math.max(24, Math.ceil(circ / (r.cell * f))), ds = circ / NT, NX = Math.max(2, Math.ceil(lenMm / ds) + 1);
+      const side: Mesh = { pos: [], nrm: [], data: rs.data, index: rs.index, color: col(m.base, 0.9),
+        look: { mat: m, kind: 0, cyl: R, deep: R, uvmm: [NX * ds, (NT + 1) * ds] } };
+      const caps: Mesh = { pos: Array.from(rs.a), nrm: [], color: col(m.core ?? m.base, 0.88), look: { mat: m, kind: 1 } };
+      const half = rs.a.length / 18;
+      for (let q = 0; q < rs.a.length / 3; q++) caps.nrm.push(q < half * 3 ? -1 : 1, 0, 0);
+      return [side, caps];
+    }
+  }
   // Rastergröße: rundherum etwa so fein wie das Fräsraster, insgesamt höchstens MAX_QUADS Vierecke
   const lenMm = r.nx * r.cell + 2 * margin;
   const f = Math.max(1, Math.sqrt((lenMm / r.cell) * (circ / r.cell) / MAX_QUADS));
