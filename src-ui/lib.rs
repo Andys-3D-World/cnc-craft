@@ -92,6 +92,8 @@ mod wt;
 mod gcodesim;
 mod beds;
 mod d3;
+mod simmat;
+mod simpaths;
 mod deco;
 mod overlay;
 mod images;

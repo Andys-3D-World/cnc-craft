@@ -266,9 +266,9 @@ const LASER_BEAM: [number, number, number] = [1.55, 1.45, 2.0];
 const TORCH: [number, number, number] = [0.72, 0.5, 0.25];
 const TORCH_BODY: [number, number, number] = [0.15, 0.15, 0.17];
 const ARC: [number, number, number] = [1.75, 1.85, 2.0];
-const LASER_FOCUS = 6;   // Abstand Düse – Werkstück (mm)
+export const LASER_FOCUS = 6;   // Abstand Düse – Werkstück (mm)
 
-function headMesh(kind: "laser" | "plasma"): { solid: Float32Array; ghost: Float32Array } {
+export function headMesh(kind: "laser" | "plasma"): { solid: Float32Array; ghost: Float32Array } {
   const solid: number[] = [], ghost: number[] = [];
   if (kind === "laser") {
     const z = LASER_FOCUS;
@@ -282,7 +282,7 @@ function headMesh(kind: "laser" | "plasma"): { solid: Float32Array; ghost: Float
 }
 
 /** Strahl / Lichtbogen: dünner Zylinder z = 0…1 (wird über u_zmap auf Länge gezogen) */
-function beamMesh(kind: "laser" | "plasma"): Float32Array {
+export function beamMesh(kind: "laser" | "plasma"): Float32Array {
   const out: number[] = [];
   if (kind === "laser") lathe(out, [[0, 0], [0.25, 0], [0.6, 1], [0, 1]], LASER_BEAM, 0.9, 12);
   else lathe(out, [[0, 0], [1.6, 0], [0.9, 1], [0, 1]], ARC, 0.85, 12);
@@ -294,7 +294,7 @@ function beamMesh(kind: "laser" | "plasma"): Float32Array {
  * In der App rechnet Rust (toolmesh.rs) – bis die Antwort da ist, fehlt der Fräser für einen Augenblick, dann ruft
  * es `ready`. Im Browser rechnet toolMesh.ts sofort.
  */
-function toolMesh(tl: ToolGeom | null, hd: ToolHolder, ready: () => void): { solid: Float32Array; ghost: Float32Array } {
+export function toolMesh(tl: ToolGeom | null, hd: ToolHolder, ready: () => void): { solid: Float32Array; ghost: Float32Array } {
   const f = profile(tl), R = hd.R;
   const outline: [number, number][] = [];
   for (let k = 0; k <= 14; k++) {

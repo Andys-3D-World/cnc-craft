@@ -12,10 +12,14 @@
  */
 import { SimProgram, MOVE_CUT, MOVE_RAPID, MOVE_TRAVEL } from "./gcodeParser";
 import { PathRenderer } from "./simGl";
+import { PathRendererRust } from "./simGlRust";
+import { options } from "../editor/editorState";
+import { rustUiNow } from "../rustUi";
 import { sectionAt, cornerRadius, isPrism, type RotaryStock } from "../rotaryStock";
 import type { LiveCarve } from "./simCarve";
 import { MATERIALS, type Material } from "../materialView";
 import { MaterialRenderer } from "./simCarveGl";
+import { MaterialRendererRust } from "./simCarveGlRust";
 import { measured, rayAt, surfaceHit, type Camera, type MPoint } from "./simMeasure";
 
 export type ViewPreset = "top" | "iso" | "front";
@@ -57,7 +61,11 @@ export class SimView {
   /** Bahnen auf der Grafikkarte zeichnen (false = immer mit dem Canvas, z. B. zum Vergleichen) */
   useGpu = true;
   private gpu = new PathRenderer();
-  private matGpu = new MaterialRenderer();
+  /** Schalter „Rust“: Bahnen zeichnet Rust (simGlRust.ts); geht das nicht, bleibt es bei gpu */
+  private rustGpu: PathRendererRust | null = null;
+  private matGpu: MaterialRenderer | MaterialRendererRust = new MaterialRenderer();
+  /** Rust hat beim Material versagt: in dieser Simulation nicht noch einmal versuchen */
+  private matRustFailed = false;
   /** Materialabtrag (null = keiner, z. B. Laser, Drehachse) */
   material: LiveCarve | null = null;
   /** Material statt Bahnen zeigen */
@@ -498,11 +506,15 @@ export class SimView {
     if (layered && !mat) { this.draw(); return; }   // Grafikkarte geht nicht: noch einmal ohne Material zeichnen
     ctx = this.ctx;                                 // alles Weitere liegt über dem Material
     this.drawCtx = ctx;
-    const gpuImg = mat ? null : this.useGpu ? this.gpu.render(p, {
+    const pathView = {
       W, H, originX: W / 2 + this.panX, originY: H / 2 + this.panY, center: this.center,
       yaw: this.yaw, pitch: this.pitch, scale: s, cur, started: this.curIdx >= 0, showRapids: this.showRapids,
       depthColors: DEPTH_COLORS, rapidColor: RAPID_COLOR, travelColor: TRAVEL_COLOR
-    }) : null;
+    };
+    const rui = options.rust2d ? rustUiNow() : null;
+    if (rui?.SimPaths && !this.rustGpu) this.rustGpu = new PathRendererRust(rui);
+    const gpuImg = mat || !this.useGpu ? null
+      : (rui?.SimPaths ? this.rustGpu!.render(p, pathView) : null) ?? this.gpu.render(p, pathView);
     if (gpuImg) ctx.drawImage(gpuImg, 0, 0);
     const drawSet = (done: boolean) => {
       if (gpuImg || mat) return;
@@ -602,9 +614,24 @@ export class SimView {
     }
   }
 
+  /** Schalter „Rust“: Material zeichnet Rust (simCarveGlRust.ts), sonst wie bisher – beim Wechsel ein frischer Zeichner
+   *  (der alte hat den geänderten Ausschnitt schon abgeholt) auf derselben Stelle im Fenster */
+  private pickMat() {
+    const rui = options.rust2d && !this.matRustFailed ? rustUiNow() : null;
+    const wantRust = !!rui?.SimMaterial;
+    if (wantRust === this.matGpu instanceof MaterialRendererRust) return;
+    const old = this.matGpu;
+    const next = wantRust ? new MaterialRendererRust(rui) : new MaterialRenderer();
+    next.canvas.style.cssText = old.canvas.style.cssText;
+    if (old.canvas.parentElement) old.canvas.replaceWith(next.canvas);
+    old.dispose();
+    this.matGpu = next;
+  }
+
   /** Rohteil mit Fräser über die Grafikkarte; false = geht nicht (dann Bahnen wie bisher) */
   private drawMaterial(): boolean {
     const m = this.material!;
+    this.pickMat();
     this.matGpu.onReady ??= () => this.invalidate();
     const W = this.canvas.width, H = this.canvas.height;
     const at = Math.max(0, Math.min(m.program.n - 1, this.curIdx));
@@ -618,6 +645,7 @@ export class SimView {
         spin: performance.now() - this.movedAt < 200 && this.curIdx < m.program.n && m.program.type[this.curIdx] !== MOVE_TRAVEL
       } : null
     });
+    if (!img && this.matGpu instanceof MaterialRendererRust) { this.matRustFailed = true; this.pickMat(); return this.drawMaterial(); }
     if (!img) { this.materialFailed = true; this.onChange(); return false; }
     return true;
   }
