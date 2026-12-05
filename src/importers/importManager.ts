@@ -23,7 +23,7 @@ import { parsePdf } from "./pdfImport";
 import { openImageTraceDialog } from "./imageTrace";
 import { createImageShape } from "../raster/imageShape";
 import { openEngraveDialog } from "../raster/engraveDialog";
-import { isLathe, getMachineMode, isLaser, isMill, setMachineMode } from "../machineMode";
+import { getMachineMode, isLaser, isMill, MODES, type MachineMode } from "../machineMode";
 import { openReliefFromImage } from "../ui/reliefDialog";
 import { openPcb, PCB_EXTENSIONS } from "../ui/pcbDialog";
 import { surelyExcellon } from "../pcb/excellon";
@@ -403,7 +403,7 @@ export function projectData() {
   // Alle Betten: Formen hintereinander, `beds` sagt, wie viele zu welchem Bett gehören
   const beds = bedsForSave(), all = allShapes();
   return { format: "cnc-craft-project", version: 1, saved: new Date().toISOString(), bed: { w: bed.w, h: bed.h }, shapes: all, tools: toolsUsedBy(all),
-    machineMode: getMachineMode(), ...(isLathe() ? { lathe: latheSettings } : {}), laserLayers: layersUsedBy(all), plasmaCuts: cutsUsedBy(all), beds, activeBed: activeBed(),
+    machineMode: getMachineMode(), ...(beds.some(b => b.mode === "lathe") ? { lathe: latheSettings } : {}), laserLayers: layersUsedBy(all), plasmaCuts: cutsUsedBy(all), beds, activeBed: activeBed(),
     nodeGraph: graphForProject() };
 }
 
@@ -492,9 +492,12 @@ async function loadProjectText(text: string, name: string, fullPath?: string, re
   if (addedLayers) log(t("laser.importedFromProject", { n: addedLayers }));
   const addedCuts = mergeProjectCuts(data.plasmaCuts, data.shapes);
   if (addedCuts) log(t("plasma.importedFromProject", { n: addedCuts }));
-  if (["mill", "laser", "plasma", "lathe"].includes(data.machineMode)) setMachineMode(data.machineMode);
-  if (data.machineMode === "lathe" && data.lathe) { setLatheSettings(data.lathe); window.dispatchEvent(new Event("cnc-lathe-changed")); }
-  loadBeds(data.shapes, data.beds, data.activeBed);
+  // machine type per bed: beds without one (old files) take the file's type; loadBeds switches to the active bed's type
+  const fileMode: MachineMode = MODES.includes(data.machineMode) ? data.machineMode : getMachineMode();
+  if (data.lathe && (fileMode === "lathe" || (Array.isArray(data.beds) && data.beds.some((b: any) => b?.mode === "lathe")))) {
+    setLatheSettings(data.lathe); window.dispatchEvent(new Event("cnc-lathe-changed"));
+  }
+  loadBeds(data.shapes, data.beds, data.activeBed, fileMode);
   loadProjectGraph(data.nodeGraph);
   if (data.bed) {
     const w = document.getElementById("bed-w") as HTMLInputElement | null;

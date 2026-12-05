@@ -13,7 +13,11 @@
  * Klick auf ein anderes Bett = wechseln; Teile auf ein anderes Bett ziehen = dorthin verschieben.
  *
  * Gespeichert wird im Projekt: shapes = alle Formen hintereinander (ältere Versionen sehen so alles),
- * beds = [{ name, done, n }] – n Formen je Bett in dieser Reihenfolge.
+ * beds = [{ name, done, n, mode }] – n Formen je Bett in dieser Reihenfolge.
+ *
+ * Machine type per bed (`mode`): every bed has its own type (mill, laser, plasma, lathe, plotter). Switching to a bed
+ * switches the program to its type (setMachineMode); changing the type at the top changes only the active bed.
+ * Old files without `mode`: every bed takes the file's machineMode (src-tauri/src/bedmode.rs, as WebAssembly).
  */
 import { app, bedSizeMm, toWorld } from "./editorState";
 import { isLight } from "../theme";
@@ -29,6 +33,9 @@ import { cleanSetup, type Side, type TwoSidedSetup } from "../twoSided";
 import { cleanSplit, type SplitSetup } from "../seamSplit";
 import { stripLinks } from "../linkedCopies";
 import { cleanChecked, refreshChecked } from "./linkRust";
+import { getMachineMode, setMachineMode, MODE_CHANGED, MODE_ICON, type MachineMode } from "../machineMode";
+import { rustOnly } from "../wasm/rustNow";
+import { rustDraw } from "../ui/rustLists";
 
 /**
  * Zweiseitig fräsen (twoSided.ts): `shapes` ist immer die Seite, die gerade gezeigt wird, `other` die verdeckte.
@@ -41,22 +48,34 @@ interface Sheet {
   split?: SplitSetup | null;
   /** … oder es ist ein Stück daraus: `of` = Kennung der Aufteilung, `name` = A1, B1 … */
   piece?: BedPiece | null;
+  /** Machine type of this bed (the active bed's type is the program's type) */
+  mode: MachineMode;
 }
 export interface BedPiece { of: string; name: string }
 
-let beds: Sheet[] = [{ name: "", done: false, shapes: [] }];
+let beds: Sheet[] = [{ name: "", done: false, shapes: [], mode: "mill" }];
 let active = 0;
 let redraw = () => {};
 let fitAll = () => {};
 let log: (s: string) => void = () => {};
 let bar: HTMLElement | null = null;
 let shown = "";
+/** Set by main.ts: a job is running on the selected machine / type the connected machine was connected as */
+let jobRunning: () => boolean = () => false;
+let machineMode: () => MachineMode | null = () => null;
+export function setBedGuards(running: () => boolean, connected: () => MachineMode | null) { jobRunning = running; machineMode = connected; }
 
 const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
 
 export function bedName(i = active): string { return beds[i]?.name || t("bed.name", { n: i + 1 }); }
 export function bedCount(): number { return beds.length; }
 export function activeBed(): number { return active; }
+/** Machine type of a bed */
+export function bedMode(i = active): MachineMode { return beds[i]?.mode ?? getMachineMode(); }
+/** Next bed after `from` with the same machine type (-1 = none: make a new one) – nesting never spills onto another machine */
+export function nextBedSameMode(from = active): number {
+  return rustOnly<number>("bed_next_same", { modes: beds.map(b => b.mode), from }, "nextBedSameMode", x => x, x => Number.isInteger(x));
+}
 
 /** Formen des aktiven Bettes zurücklegen (app().shapes wird oft neu zugewiesen) */
 function stash() { beds[active].shapes = app().shapes; }
@@ -243,8 +262,9 @@ export function applyPieces(id: string, list: { name: string; shapes: any[] }[])
   const prefix = beds[active].name ? beds[active].name.slice(0, 30) + " " : "";
   for (const p of list) {
     let b = beds.find(x => x.piece?.of === id && x.piece.name === p.name);
-    if (!b) { b = { name: "", done: false, shapes: [] }; beds.push(b); }
+    if (!b) { b = { name: "", done: false, shapes: [], mode: beds[active].mode }; beds.push(b); }
     b.name = prefix + p.name;
+    b.mode = beds[active].mode; // a piece is made on the same machine as its original
     b.piece = { of: id, name: p.name };
     stripLinks(p.shapes); // pieces are shapes of their own, not linked copies
     b.shapes = p.shapes;
@@ -319,8 +339,24 @@ export function allBedsBounds(): Bounds {
   return r;
 }
 
-export function switchBed(i: number) {
-  if (i === active || i < 0 || i >= beds.length) return;
+/** Switching to a bed of another machine type while a job runs would change the machine settings mid-job */
+function blocked(i: number): boolean {
+  if (beds[i].mode === getMachineMode() || !jobRunning()) return false;
+  log(t("bed.switchBlocked", { name: bedName(i), mode: t("mode." + beds[i].mode) }));
+  return true;
+}
+
+/** The active bed's type differs from the program's: switch the program (and warn if the connected machine is another type) */
+function takeMode() {
+  const m = beds[active].mode;
+  if (m !== getMachineMode()) setMachineMode(m);
+  const conn = machineMode();
+  if (beds.length > 1 && conn && conn !== m) log(t("bed.machineOther", { name: bedName(), mode: t("mode." + m), machine: t("mode." + conn) }));
+}
+
+export function switchBed(i: number): boolean {
+  if (i === active || i < 0 || i >= beds.length) return false;
+  if (blocked(i)) return false;
   stash();
   beds[active].hist = takeHistory();
   const st = app();
@@ -334,12 +370,14 @@ export function switchBed(i: number) {
   freshLinks(st.shapes, beds[i].hist);
   putHistory(beds[i].hist);
   beds[i].hist = null;
+  takeMode();
   changed();
+  return true;
 }
 
 export function addBed(): number {
   stash();
-  beds.push({ name: "", done: false, shapes: [] });
+  beds.push({ name: "", done: false, shapes: [], mode: beds[active].mode }); // a new bed takes the type of the active one
   markDirty();
   changed();
   return beds.length - 1;
@@ -347,6 +385,7 @@ export function addBed(): number {
 
 export function removeBed(i: number) {
   if (beds.length < 2 || i < 0 || i >= beds.length) return;
+  if (i === active && blocked(i + 1 < beds.length ? i + 1 : i - 1)) return; // the bed that becomes active
   stash();
   const n = parts(beds[i].shapes) + parts(beds[i].other ?? []);
   if (n && !window.confirm(t("bed.confirmDelete", { name: bedName(i), n }))) return;
@@ -360,6 +399,7 @@ export function removeBed(i: number) {
     st.selectedShapeIds = [];
     freshLinks(st.shapes, beds[active].hist);
     putHistory(beds[active].hist);
+    takeMode();
   } else if (i < active) active--;
   setStockBed(active);
   changed();
@@ -402,19 +442,22 @@ export function allShapes(): any[] {
   return beds.flatMap((_, i) => { const fb = frontBack(i); return fb.back.length ? [...fb.front, ...fb.back.map(s => ({ ...s, side: "back" }))] : fb.front; });
 }
 
-export function bedsForSave(): { name: string; done: boolean; n: number; twoSided?: TwoSidedSetup; split?: SplitSetup; piece?: BedPiece }[] {
+export function bedsForSave(): { name: string; done: boolean; n: number; mode: MachineMode; twoSided?: TwoSidedSetup; split?: SplitSetup; piece?: BedPiece }[] {
   stash();
   return beds.map((b, i) => {
     const fb = frontBack(i);
     return {
-      name: b.name, done: b.done, n: fb.front.length + fb.back.length, ...(b.two ? { twoSided: b.two } : {}),
+      name: b.name, done: b.done, n: fb.front.length + fb.back.length, mode: b.mode, ...(b.two ? { twoSided: b.two } : {}),
       ...(b.split ? { split: b.split } : {}), ...(b.piece ? { piece: b.piece } : {}),
     };
   });
 }
 
-/** Projekt geladen: Formen nach den Angaben in `list` auf die Betten verteilen (ohne Angaben: ein Bett) */
-export function loadBeds(shapes: any[], list?: any, activeIdx?: any) {
+/**
+ * Projekt geladen: Formen nach den Angaben in `list` auf die Betten verteilen (ohne Angaben: ein Bett).
+ * `fallback` = machine type for beds without one (old files: the file's machineMode)
+ */
+export function loadBeds(shapes: any[], list?: any, activeIdx?: any, fallback: MachineMode = getMachineMode()) {
   cleanChecked(shapes);
   const ok = Array.isArray(list) && list.length > 0 && list.every((b: any) => Number.isInteger(b?.n) && b.n >= 0)
     && list.reduce((n: number, b: any) => n + b.n, 0) === shapes.length;
@@ -427,7 +470,7 @@ export function loadBeds(shapes: any[], list?: any, activeIdx?: any) {
       const back = part.filter((s: any) => s?.side === "back");
       const front = back.length ? part.filter((s: any) => s?.side !== "back") : part;
       for (const s of back) delete s.side;
-      const sheet: Sheet = { name: typeof b.name === "string" ? b.name.slice(0, 40) : "", done: b.done === true, shapes: front };
+      const sheet: Sheet = { name: typeof b.name === "string" ? b.name.slice(0, 40) : "", done: b.done === true, shapes: front, mode: fallback };
       // at once in Rust (twosided.rs as WebAssembly), else in the window
       const two = cleanSetup(b.twoSided);
       if (two) sheet.two = two;
@@ -438,7 +481,11 @@ export function loadBeds(shapes: any[], list?: any, activeIdx?: any) {
       if (b.piece && typeof b.piece.of === "string" && typeof b.piece.name === "string" && /^[A-Z]{1,3}\d{1,3}$/.test(b.piece.name)) sheet.piece = { of: b.piece.of.slice(0, 40), name: b.piece.name };
       return sheet;
     });
-  } else beds = [{ name: "", done: false, shapes }];
+  } else beds = [{ name: "", done: false, shapes, mode: fallback }];
+  // machine type of each bed: only Rust (bedmode.rs, as WebAssembly)
+  const modes = rustOnly<MachineMode[]>("bed_modes_clean", { list: ok ? list : null, n: beds.length, fallback }, "bedModes", x => x,
+    x => Array.isArray(x) && x.length === beds.length);
+  beds.forEach((b, i) => { b.mode = modes[i]; });
   active = Number.isInteger(activeIdx) && activeIdx >= 0 && activeIdx < beds.length ? activeIdx : 0;
   setStockBed(active);
   const st = app();
@@ -449,6 +496,7 @@ export function loadBeds(shapes: any[], list?: any, activeIdx?: any) {
   const lists = linkLists();
   for (const l of lists) refreshChecked(l, lists);
   putHistory(null);
+  if (beds[active].mode !== getMachineMode()) setMachineMode(beds[active].mode);
   changed();
 }
 
@@ -470,10 +518,21 @@ export function initBeds(onRedraw: () => void, onLog: (s: string) => void, onFit
   log = onLog;
   fitAll = onFit;
   setTagHook(moveTagged);
+  beds[active].mode = getMachineMode();
+  // type changed at the top (or by choosing a machine): only the active bed changes
+  window.addEventListener(MODE_CHANGED, () => {
+    const m = getMachineMode();
+    if (beds[active].mode === m) return; // a bed switch set it
+    beds[active].mode = m;
+    if (beds.length > 1) log(t("bed.modeSet", { name: bedName(), mode: t("mode." + m) }));
+    markDirty();
+    changed();
+  });
   const canvas = document.getElementById("cnc-canvas") as HTMLCanvasElement | null;
   if (canvas) initCanvasMouse(canvas);
   const holder = document.querySelector(".canvas-panel .canvas-holder");
   if (!holder) return;
+  document.getElementById("bed-tabs")?.remove(); // never two bars (e.g. a second start of the window code)
   bar = document.createElement("div");
   bar.id = "bed-tabs";
   bar.className = "bed-tabs";
@@ -542,24 +601,37 @@ export function refreshBeds() {
   const counts = beds.map((_, i) => parts(bedShapes(i)));
   const used = hasUsedArea();
   const two = twoSidedOn(), side = viewSide();
-  const sig = JSON.stringify([active, counts, beds.map(b => [b.name, b.done, !!b.split, b.piece?.name]), used, two, side, two ? parts(hiddenShapes()) : 0]);
+  const sig = JSON.stringify([active, counts, beds.map(b => [b.name, b.done, !!b.split, b.piece?.name, b.mode]), used, two, side, two ? parts(hiddenShapes()) : 0]);
   if (sig === shown) return;
   shown = sig;
+  // Schalter „Rust“: die Leiste zeichnet src-ui/bedbar.rs; Klicks, Doppelklick und Auswahl hört weiter initBeds
+  const tabText = (i: number) => `${beds[i].done ? "✓ " : ""}${beds[i].split ? "✂ " : ""}${MODE_ICON[beds[i].mode]} ${bedName(i)} · ${t("mode." + beds[i].mode)}`;
+  const tabTip = (i: number) => `${t(i === active ? "bed.tabTipActive" : "bed.tabTip")} · ${t("bed.tabMode", { mode: t("mode." + beds[i].mode) })}`;
+  const others = beds.map((_, i) => i).filter(i => i !== active);
+  const sides = (["front", "back"] as const).map(sd => ({ act: sd, text: t(sd === "front" ? "two.front" : "two.back"), n: parts(sideShapes(sd)), on: sd === side }));
+  if (rustDraw("mount_bed_bar", bar, {
+    tabs: beds.map((b, i) => ({ i, text: tabText(i), n: counts[i], active: i === active, done: b.done, tip: tabTip(i) })),
+    addTip: t("bed.addTip"), sides: two ? sides : [], sidesTip: t("two.sideTip"),
+    plate: used ? t("bed.plate") : "", plateTip: t("bed.plateTip"),
+    done: t("bed.done"), doneTip: t("bed.doneTip"), doneOn: beds[active].done,
+    moveLabel: t("bed.move"), moveTip: t("bed.moveTip"), moveNew: t("bed.moveNew"),
+    others: others.map(i => ({ v: String(i), l: `${bedName(i)} · ${t("mode." + beds[i].mode)}` })),
+    delTip: beds.length > 1 ? t("bed.delTip") : "",
+  })) return;
   const tabs = beds.map((b, i) =>
-    `<button type="button" class="bed-tab${i === active ? " active" : ""}${b.done ? " done" : ""}" data-bed="${i}" title="${esc(t(i === active ? "bed.tabTipActive" : "bed.tabTip"))}">`
-    + `${b.done ? "✓ " : ""}${b.split ? "✂ " : ""}${esc(bedName(i))}<span class="bed-n">${counts[i]}</span></button>`).join("");
-  const others = beds.map((_, i) => i).filter(i => i !== active)
-    .map(i => `<option value="${i}">→ ${esc(bedName(i))}</option>`).join("");
+    `<button type="button" class="bed-tab${i === active ? " active" : ""}${b.done ? " done" : ""}" data-bed="${i}" title="${esc(tabTip(i))}">`
+    + `${esc(tabText(i))}<span class="bed-n">${counts[i]}</span></button>`).join("");
+  const otherOpts = others.map(i => `<option value="${i}">→ ${esc(`${bedName(i)} · ${t("mode." + beds[i].mode)}`)}</option>`).join("");
   bar.innerHTML = `${tabs}
     <button type="button" class="bed-btn" data-act="add" title="${esc(t("bed.addTip"))}">＋</button>
     ${two ? `<span class="bed-sides" title="${esc(t("two.sideTip"))}">`
-      + (["front", "back"] as const).map(sd => `<button type="button" class="bed-btn bed-side${sd === side ? " on" : ""}" data-act="${sd}">${esc(t(sd === "front" ? "two.front" : "two.back"))}`
-        + `<span class="bed-n">${parts(sideShapes(sd))}</span></button>`).join("") + `</span>` : ""}
+      + sides.map(sd => `<button type="button" class="bed-btn bed-side${sd.on ? " on" : ""}" data-act="${sd.act}">${esc(sd.text)}`
+        + `<span class="bed-n">${sd.n}</span></button>`).join("") + `</span>` : ""}
     <span class="bed-space"></span>
     ${used ? `<button type="button" class="bed-btn" data-act="plate" title="${esc(t("bed.plateTip"))}">🧱 ${esc(t("bed.plate"))}</button>` : ""}
     <button type="button" class="bed-btn${beds[active].done ? " on" : ""}" data-act="done" title="${esc(t("bed.doneTip"))}">✓ ${esc(t("bed.done"))}</button>
     <select id="bed-move" class="bed-move" title="${esc(t("bed.moveTip"))}">
-      <option value="">${esc(t("bed.move"))}</option>${others}<option value="new">→ ${esc(t("bed.moveNew"))}</option>
+      <option value="">${esc(t("bed.move"))}</option>${otherOpts}<option value="new">→ ${esc(t("bed.moveNew"))}</option>
     </select>
     ${beds.length > 1 ? `<button type="button" class="bed-btn bed-del" data-act="del" title="${esc(t("bed.delTip"))}">🗑</button>` : ""}`;
 }
@@ -587,7 +659,7 @@ export function drawOtherBeds(ctx: CanvasRenderingContext2D) {
     const sy = (y: number) => (bh - y - o.y) * scale + st.offsetY;
     const x0 = sx(0), x1 = sx(bw), y0 = sy(bh), y1 = sy(0);
     const shapes = bedShapes(i);
-    const label = `${beds[i].done ? "✓ " : ""}${bedName(i)} · ${t("bed.parts", { n: parts(shapes) })}`;
+    const label = `${beds[i].done ? "✓ " : ""}${MODE_ICON[beds[i].mode]} ${bedName(i)} · ${t("mode." + beds[i].mode)} · ${t("bed.parts", { n: parts(shapes) })}`;
     if (i !== active) {
       // Original eines geteilten Teils: größer als das Bett – es würde die Nachbarn überdecken. Ist es selbst aktiv,
       // bleiben die anderen Betten weg; ist ein anderes aktiv, wird von ihm nur der Rahmen gezeigt

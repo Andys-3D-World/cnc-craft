@@ -66,7 +66,7 @@ import { openDogboneDialog } from "./dogbone";
 import { openSplitPanel } from "../ui/splitPanel";
 import { openReimport } from "../ui/reimportPanel";
 import { nestShapesAsync, NestOptions, NestAnchor, NestDir, NEST_ANCHORS, nestDirAllowed } from "./nest";
-import { activeBed, addBed, allBedsBounds, bedCount, bedName, bedShapes, moveToBed, switchBed } from "./beds";
+import { activeBed, addBed, allBedsBounds, bedCount, bedName, bedShapes, moveToBed, nextBedSameMode, switchBed } from "./beds";
 import { assignPartGroups } from "./parts";
 import { updateDimensionInputs } from "../uiInputs";
 import { openStartPage } from "../ui/startPage";
@@ -768,7 +768,8 @@ async function spillToBeds(opts: NestOptions, failedIds: string[], placedHere: n
   const used = [`${bedName(start)} (${placedHere})`];
   let left = failedIds;
   for (let guard = 0; left.length && guard < 100; guard++) {
-    const target = activeBed() + 1 < bedCount() ? activeBed() + 1 : addBed();
+    const next = nextBedSameMode(); // only beds of the same machine type (bedmode.rs)
+    const target = next >= 0 ? next : addBed();
     const wasEmpty = bedShapes(target).length === 0;
     const ids = new Set(left);
     moveToBed(left, target);

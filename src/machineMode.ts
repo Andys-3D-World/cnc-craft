@@ -10,7 +10,10 @@
  * "cnc-machine-mode-changed" und die CSS-Klasse "mode-mill" / "mode-laser" / "mode-plasma" am <body>.
  */
 export type MachineMode = "mill" | "laser" | "plasma" | "lathe" | "plotter";
-const MODES: MachineMode[] = ["mill", "laser", "plasma", "lathe", "plotter"];
+/** All types, in the order of the switch at the top (a new type also goes into src-tauri/src/bedmode.rs) */
+export const MODES: MachineMode[] = ["mill", "laser", "plasma", "lathe", "plotter"];
+/** Symbol of each type (switch at the top, bed tabs) */
+export const MODE_ICON: Record<MachineMode, string> = { mill: "🛠️", laser: "🔦", plasma: "🔥", lathe: "🔩", plotter: "✂️" };
 
 export const MODE_CHANGED = "cnc-machine-mode-changed";
 const KEY = "cnc_craft_machine_mode";

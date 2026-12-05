@@ -16,6 +16,7 @@
 #[path = "../src-tauri/src/shapes.rs"] pub mod shapes;
 #[path = "../src-tauri/src/trim.rs"] pub mod trim;
 #[path = "../src-tauri/src/twosided.rs"] pub mod twosided;
+#[path = "../src-tauri/src/bedmode.rs"] pub mod bedmode;
 #[path = "../src-tauri/src/units.rs"] pub mod units;
 #[path = "../src-tauri/src/snapgeom.rs"] pub mod snapgeom;
 #[path = "../src-tauri/src/sketchsolve.rs"] pub mod sketchsolve;
@@ -637,6 +638,16 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
         "node_graph_place" => nodegraph::place(&parse(a, "job")?),
         "gcode_lint_check" => gcodelint::run(&parse(a, "job")?),
         "two_sided_clean" => json!(twosided::clean_setup(a.get("raw").unwrap_or(&Value::Null))),
+        // Maschinenart je Bett (beds.ts): Arten aus der Projektdatei, nächstes Bett derselben Art
+        "bed_modes_clean" => json!(bedmode::clean_modes(
+            a.get("list").unwrap_or(&Value::Null),
+            a.get("n").and_then(Value::as_u64).unwrap_or(0) as usize,
+            a.get("fallback").unwrap_or(&Value::Null)
+        )),
+        "bed_next_same" => {
+            let modes: Vec<String> = parse(a, "modes")?;
+            json!(bedmode::next_same(&modes, a.get("from").and_then(Value::as_u64).unwrap_or(0) as usize).map_or(-1, |j| j as i64))
+        }
         "magazine_clean" => json!(magazine::clean_magazine(a.get("raw").unwrap_or(&Value::Null))),
         "magazine_forget" => {
             let prev: magazine::Magazine = parse(a, "prev")?;

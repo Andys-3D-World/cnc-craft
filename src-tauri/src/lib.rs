@@ -63,6 +63,9 @@ mod vexport;
 mod longboard;
 mod magazine;
 mod twosided;
+/// Machine type per bed (beds.ts) – runs as WebAssembly in the window; here for cargo test
+#[allow(dead_code)]
+mod bedmode;
 mod sketchsolve;
 mod offsetopen;
 mod trim;

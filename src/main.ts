@@ -63,7 +63,7 @@ import { abortProbe, probeRunning } from "./probe";
 import { tcAbort, toolChangeBusy } from "./toolChange";
 import { initHoldJog, holdJogStop } from "./holdJog";
 import { macroRunning, cancelMacro } from "./macroRun";
-import { machine, realtime, RT, jobStop } from "./machine";
+import { machine, realtime, RT, jobStop, connectedMode } from "./machine";
 import { initCommandPalette } from "./ui/commandPalette";
 import { setupToolsHandler } from "./toolsHandler";
 import { initMouseEngine } from "./mouseEngine";
@@ -77,7 +77,7 @@ import { initHistory } from "./editor/history";
 import { setEngraveLog } from "./raster/engraveDialog";
 import { initMaterialView } from "./materialView";
 import { solveConstraints } from "./editor/dims";
-import { initBeds, refreshBeds, relabelBeds, gcodeFileName, drawOtherBeds } from "./editor/beds";
+import { initBeds, refreshBeds, relabelBeds, gcodeFileName, drawOtherBeds, setBedGuards } from "./editor/beds";
 import { initTwoSidedPanel, refreshTwoSided, drawTwoSided } from "./ui/twoSidedPanel";
 import { initSplitPanel, drawSplit } from "./ui/splitPanel";
 import { installPolyClipCheck } from "./polyClipCheck";
@@ -261,6 +261,7 @@ window.addEventListener("DOMContentLoaded", async () => {
     }
     initHistory();
     initBeds(redraw, appendToConsole, () => zoomFit());
+    setBedGuards(() => streamState.isRunning, connectedMode); // per-bed machine type: no type switch while a job runs
     setEngraveLog(appendToConsole);
     initMaterialView(redraw);         // Materialansicht (Holz, Acryl, Leder …) – Auswahl in der Werkzeugleiste   // Bildgravur: Meldungen aus dem Gravur-Fenster // mehrere Betten: Reiter über der Zeichenfläche
 

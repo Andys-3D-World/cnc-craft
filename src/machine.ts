@@ -299,6 +299,11 @@ export function machineSlots(): SlotInfo[] {
   return list.sort((a, b) => parseInt(a.id.slice(1), 10) - parseInt(b.id.slice(1), 10));
 }
 
+/** Machine type the selected machine was connected as (null = not connected) – read only, for the bed hint */
+export function connectedMode(): MachineMode | null {
+  return machine.connected ? activeMode : null;
+}
+
 /** Zahl der verbundenen Maschinen */
 export function connectedCount(): number {
   return (machine.connected ? 1 : 0) + [...others.values()].filter(o => o.state.connected).length;

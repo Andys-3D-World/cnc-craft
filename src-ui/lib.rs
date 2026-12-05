@@ -71,6 +71,7 @@ mod jobdlg;
 mod smallw;
 mod flashw;
 mod wiringw;
+mod bedbar;
 mod sb;
 mod scale;
 mod shelf;
