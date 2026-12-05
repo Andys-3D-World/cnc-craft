@@ -92,6 +92,7 @@ mod wt;
 mod gcodesim;
 mod beds;
 mod d3;
+mod chunks;
 mod simmat;
 mod simpaths;
 mod look;

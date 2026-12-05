@@ -465,6 +465,12 @@ pub struct SimMaterial {
     edge: Option<Edge>,
     /// noch neu zu rechnender Ausschnitt des Kanten-Bilds [i0, j0, i1, j1)
     edge_dirty: Option<[i32; 4]>,
+    /// eigene Kopie des Höhenrasters (für die Kacheln der Oberfläche) mit Größe
+    hcopy: Vec<f32>,
+    hsize: (usize, usize),
+    /// Kacheln der Oberfläche (chunks.rs) und Platz für eine Kachel
+    chunks: Option<crate::chunks::ChunkGrid>,
+    scratch: Vec<u32>,
 }
 
 struct Edge {
@@ -534,6 +540,10 @@ impl SimMaterial {
             eloc2,
             edge: None,
             edge_dirty: None,
+            hcopy: vec![],
+            hsize: (0, 0),
+            chunks: None,
+            scratch: Vec::with_capacity(crate::chunks::CHUNK * crate::chunks::CHUNK * 6),
         })
     }
 
@@ -583,11 +593,26 @@ impl SimMaterial {
             )?;
             self.heights = Some(t);
             self.edge_dirty = Some([0, 0, nx, ny]);
+            // Kopie für die Kacheln; neues Raster = Kacheln neu
+            self.hcopy = h.to_vec();
+            self.hsize = (nx.max(0) as usize, ny.max(0) as usize);
+            self.chunks = None;
             return Ok(());
         }
         gl.bind_texture(GL::TEXTURE_2D, self.heights.as_ref());
         if i1 <= i0 || j1 <= j0 {
             return Ok(());
+        }
+        // Kopie im Ausschnitt nachziehen (Zeile für Zeile)
+        let (cx, cy) = self.hsize;
+        if cx == nx as usize && cy == ny as usize && self.hcopy.len() == cx * cy {
+            let (a, b) = (i0.max(0) as usize, (i1 as usize).min(cx));
+            for j in j0.max(0) as usize..(j1 as usize).min(cy) {
+                let o = j * cx;
+                if b > a {
+                    h.subarray((o + a) as u32, (o + b) as u32).copy_to(&mut self.hcopy[o + a..o + b]);
+                }
+            }
         }
         gl.pixel_storei(GL::UNPACK_ROW_LENGTH, nx);
         gl.pixel_storei(GL::UNPACK_SKIP_PIXELS, i0);
@@ -778,6 +803,49 @@ impl SimMaterial {
         gl.bind_vertex_array(Some(&self.vao));
         gl.bind_buffer(GL::ELEMENT_ARRAY_BUFFER, self.index.as_ref());
         gl.buffer_data_with_i32(GL::ELEMENT_ARRAY_BUFFER, total * 4, GL::DYNAMIC_DRAW);
+    }
+
+    /// Nummernliste der Oberfläche aus der eigenen Kopie der Höhen (chunks.rs, wie ChunkGrid in carveChunks.ts).
+    /// all = alle Kacheln neu, sonst nur die berührten (Nummer ci | cj << 16) samt Nachbarn. Neues Raster oder andere
+    /// Art: alles neu. Antwort: Zeichen-Abschnitte [Anfang, Anzahl, …] für render
+    pub fn surface(&mut self, wrap: bool, simplify: bool, floor: f64, all: bool, touched: &[u32]) -> Vec<u32> {
+        let (nx, ny) = self.hsize;
+        if nx < 2 || ny < 2 || self.hcopy.len() < nx * ny {
+            return vec![];
+        }
+        let same = self.chunks.as_ref().is_some_and(|g| {
+            g.nx == nx && g.ny == ny && g.wrap == wrap && g.simplify == simplify && g.floor.to_bits() == floor.to_bits()
+        });
+        let mut all = all;
+        if !same {
+            let g = crate::chunks::ChunkGrid::new(nx, ny, wrap, simplify, floor);
+            self.index_alloc(g.total as i32);
+            self.chunks = Some(g);
+            all = true;
+        }
+        let Some(mut g) = self.chunks.take() else { return vec![] };
+        let list: Vec<usize> = if all { (0..g.count.len()).collect() } else { g.around(touched) };
+        let mut out = std::mem::take(&mut self.scratch);
+        let gl = self.gl.clone();
+        gl.bind_vertex_array(Some(&self.vao));
+        gl.bind_buffer(GL::ELEMENT_ARRAY_BUFFER, self.index.as_ref());
+        for k in list {
+            let n = g.build(k, &self.hcopy, &mut out);
+            if n > 0 {
+                // SAFETY: die Ansicht lebt nur für diesen Aufruf, dazwischen wird kein Rust-Speicher angelegt
+                unsafe {
+                    gl.buffer_sub_data_with_i32_and_array_buffer_view(
+                        GL::ELEMENT_ARRAY_BUFFER,
+                        g.start[k] as i32 * 4,
+                        &js_sys::Uint32Array::view(&out),
+                    )
+                };
+            }
+        }
+        let r = g.ranges();
+        self.scratch = out;
+        self.chunks = Some(g);
+        r
     }
 
     /// n Nummern einer Kachel ab Platz start schreiben

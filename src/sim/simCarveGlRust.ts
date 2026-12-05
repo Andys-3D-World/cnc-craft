@@ -17,6 +17,8 @@ interface RustSimMaterial {
   look(tile: HTMLCanvasElement): void;
   index_alloc(total: number): void;
   index_put(start: number, data: Uint32Array, n: number): void;
+  /** Kacheln der Oberfläche in Rust (chunks.rs) aus der eigenen Kopie der Höhen; Antwort: Zeichen-Abschnitte */
+  surface?(wrap: boolean, simplify: boolean, floor: number, all: boolean, touched: Uint32Array): Uint32Array;
   tool_mesh(data: Float32Array, solid: number, ghost: number, beam: number): void;
   env_mesh(data: Float32Array, parts: string): void;
   render(frame: string, ranges: Uint32Array): boolean;
@@ -60,6 +62,15 @@ export class MaterialRendererRust {
 
   /** Nummernliste der Oberfläche: neu gebaut wird nur, was der Fräser berührt hat (wie drawSurface in simCarveGl.ts) */
   private surface(r: RustSimMaterial, c: LiveCarve): Uint32Array {
+    // Rust rechnet die Kacheln selbst (chunks.rs); hier nur sagen, welche der Fräser berührt hat
+    if (r.surface) {
+      const all = c.allTouched || this.chunksFor !== c;
+      const ranges = r.surface(!!c.cyl, !c.cyl, c.kind === "mill" ? -c.T : -Infinity, all, all ? new Uint32Array(0) : Uint32Array.from(c.chunkTouched));
+      this.chunksFor = c;
+      c.allTouched = false;
+      c.chunkTouched.clear();
+      return ranges;
+    }
     if (this.chunksFor !== c || !this.chunks) {
       this.chunks = new ChunkGrid(c.nx, c.ny, !!c.cyl, !c.cyl, c.kind === "mill" ? -c.T : -Infinity);
       this.chunksFor = c;
