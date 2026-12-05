@@ -13,6 +13,7 @@ pub mod carvescene;
 pub mod partsmesh;
 pub mod stlshade;
 pub mod imgextra;
+pub mod toolprofile;
 
 #[path = "../src-tauri/src/jsmath.rs"] pub mod jsmath;
 #[path = "../src-tauri/src/gcodesim.rs"] pub mod gcodesim;
@@ -150,6 +151,8 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
             json!({ "gcode": full.gcode, "warnings": full.warnings, "threads": full.threads, "sectionTools": full.section_tools })
         }
         "plasma_generate" => json!(plasmagcode::generate(&parse(a, "job")?)?),
+        // Umriss eines Fräsers im Werkzeug-Dialog (toolprofile.rs, früher cutterProfile/fullProfile in src/toolGraphics.ts)
+        "tool_profile" => toolprofile::run(&a["g"]),
         "lathe_generate" => json!(lathe::generate(&parse(a, "job")?)?),
         "lathe_plan" => json!(lathe::plan_for(&parse(a, "job")?)?),
         "lathe_state" => lathe::material_state(&parse(a, "job")?),

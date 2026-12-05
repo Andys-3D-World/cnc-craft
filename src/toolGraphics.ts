@@ -17,6 +17,7 @@ export type ToolType = "endmill" | "ball" | "bullnose" | "vbit" | "chamfer" | "c
 export type Helix = "up" | "down" | "compression" | "straight";
 import type { Coating } from "./toolCoating";
 import { toolImageTag, type PictureSpec } from "./toolRender.ts";
+import { rustNow } from "./wasm/rustNow.ts";
 
 /** Die Maße, die man zum Zeichnen braucht (Teil von MillingTool) */
 export interface ToolGeom {
@@ -52,8 +53,12 @@ export function taperHeight(g: Pick<ToolGeom, "diameter" | "angle" | "tipDia">, 
   return r <= rt ? tip - Math.sqrt(Math.max(0, tip * tip - r * r)) : tip - tip * Math.sin(half) + (r - rt) / Math.tan(half);
 }
 
-/** Höhe des kegeligen Teils bei V/Fase/Senker/Bohrer (in mm) */
+/** Höhe des kegeligen Teils bei V/Fase/Senker/Bohrer (in mm) – aus Rust (toolprofile.rs), sonst hier gerechnet */
 export function coneHeight(g: ToolGeom): number {
+  return profileRust(g)?.cone ?? coneHeightTs(g);
+}
+
+export function coneHeightTs(g: ToolGeom): number {
   const R = g.diameter / 2;
   const half = Math.max(1, Math.min(179, g.angle)) / 2 * Math.PI / 180;
   if (g.type === "vbit" || g.type === "chamfer" || g.type === "countersink") return Math.max(0, (R - g.tipDia / 2)) / Math.tan(half);
@@ -83,14 +88,14 @@ function cutterProfile(g: ToolGeom): { pts: P[]; top: number } {
       break;
     }
     case "vbit": case "chamfer": case "countersink": {
-      const h = coneHeight(g);
+      const h = coneHeightTs(g);
       pts.push([0, 0], [g.tipDia / 2, 0], [R, h]);
       top = Math.max(top, h);
       if (top > h + 1e-6) pts.push([R, top]);
       break;
     }
     case "taper": {
-      const h = coneHeight(g), tip = Math.min(R, Math.max(0, g.tipDia / 2));
+      const h = coneHeightTs(g), tip = Math.min(R, Math.max(0, g.tipDia / 2));
       const rt = tip * Math.cos(Math.max(0.25, Math.min(85, g.angle / 2)) * Math.PI / 180);
       if (rt > 1e-6) for (let i = 0; i <= 8; i++) { const x = rt * Math.sin(i / 8 * Math.PI / 2); pts.push([x, taperHeight(g, x)]); }
       else pts.push([0, 0]);
@@ -100,7 +105,7 @@ function cutterProfile(g: ToolGeom): { pts: P[]; top: number } {
       break;
     }
     case "drill": case "spotdrill": {
-      const h = coneHeight(g);
+      const h = coneHeightTs(g);
       pts.push([0, 0], [R, h]);
       top = Math.max(top, h);
       pts.push([R, top]);
@@ -132,8 +137,34 @@ function cutterProfile(g: ToolGeom): { pts: P[]; top: number } {
   return { pts, top };
 }
 
+type Profile = { cut: P[]; all: P[]; top: number; total: number };
+const GEOM_NUMS = ["diameter", "shankDia", "fluteLen", "length", "angle", "tipDia", "cornerR", "pitch", "neckDia"] as const;
+
+/**
+ * Umriss aus Rust (src-wasm/toolprofile.rs, gleiche Rechnung Zahl für Zahl); null = nicht geladen oder Maße, die JSON
+ * nicht tragen kann (NaN/Unendlich/Text) – dann rechnet das Fenster selbst (fullProfileTs)
+ */
+export function profileRust(g: ToolGeom): (Profile & { cone: number }) | null {
+  const send: Record<string, unknown> = { type: g.type, threadSingle: !!g.threadSingle };
+  for (const k of GEOM_NUMS) {
+    const v = g[k];
+    if (v === undefined) continue;
+    if (typeof v !== "number" || !Number.isFinite(v)) return null;
+    send[k] = v;
+  }
+  const r = rustNow<Profile & { cone: number }>("tool_profile", { g: send });
+  const ok = (v: unknown) => typeof v === "number";
+  const pts = (a: unknown) => Array.isArray(a) && a.length > 0 && a.every(p => Array.isArray(p) && ok(p[0]) && ok(p[1]));
+  return r && pts(r.cut) && pts(r.all) && ok(r.top) && ok(r.total) && ok(r.cone) ? r : null;
+}
+
 /** Komplette rechte Hälfte (Schneiden + Übergang + Schaft) */
-function fullProfile(g: ToolGeom): { cut: P[]; all: P[]; top: number; total: number } {
+function fullProfile(g: ToolGeom): Profile {
+  return profileRust(g) ?? fullProfileTs(g);
+}
+
+/** dieselbe Rechnung in TypeScript (Vorschau ohne WebAssembly, Tests) */
+export function fullProfileTs(g: ToolGeom): Profile {
   const { pts, top } = cutterProfile(g);
   const R = g.diameter / 2, Rs = Math.max(0.1, g.shankDia / 2);
   const conical = g.type === "vbit" || g.type === "chamfer" || g.type === "countersink";
