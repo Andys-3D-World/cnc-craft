@@ -6,6 +6,8 @@
  * Nur Rechnen, keine Oberfläche (läuft in den Tests).
  */
 
+import { rustNowBin } from "../wasm/rustNow.ts";
+
 export interface CarveSurface {
   /** je Eckpunkt 8 Werte: x, y, z, Normale x, y, z, Bild u, v */
   data: Float32Array;
@@ -85,4 +87,22 @@ export function carveSurface(H: Float32Array, nx: number, ny: number, X0: number
     data[o++] = (i + 0.5) / nx; data[o++] = 1 - (j + 0.5) / ny;
   }
   return { data, index: index.slice(0, n) };
+}
+
+/**
+ * Dasselbe Netz aus Rust (WebAssembly, src-wasm/carvemesh.rs). smooth = Rand von Löchern, Taschen und Konturen glätten
+ * (wie die Simulation): die Punkte an einer Stufe rücken auf eine glatte Kante, die Wände bekommen eigenes Licht.
+ * null = Rust nicht da oder gescheitert (dann carveSurface).
+ */
+export function carveSurfaceRust(H: Float32Array, nx: number, ny: number, X0: number, Y0: number, cs: number, T: number, smooth = true): CarveSurface | null {
+  const head = new TextEncoder().encode(JSON.stringify({ nx, ny, x0: X0, y0: Y0, cs, t: T, smooth }));
+  const buf = new Uint8Array(4 + head.length + nx * ny * 4);
+  new DataView(buf.buffer).setUint32(0, head.length, true);
+  buf.set(head, 4);
+  // Höhen als f32 (little endian wie WebAssembly)
+  const hb = new Uint8Array(H.buffer, H.byteOffset, nx * ny * 4);
+  buf.set(hb, 4 + head.length);
+  const r = rustNowBin("carve_surface", buf);
+  if (!r || !(r.head?.verts >= 0) || !(r.head?.n >= 0) || r.body.byteLength !== (r.head.verts * 8 + r.head.n) * 4) return null;
+  return { data: new Float32Array(r.body, 0, r.head.verts * 8), index: new Uint32Array(r.body, r.head.verts * 32, r.head.n) };
 }

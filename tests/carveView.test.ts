@@ -3,7 +3,7 @@ import "./rustGen.ts"; // loads the WebAssembly (G-code is read for the simulati
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { carve } from "../src/view3d/carveSim.ts";
-import { carveSurface, diagonal00to11 } from "../src/view3d/carveMesh.ts";
+import { carveSurface, carveSurfaceRust, diagonal00to11 } from "../src/view3d/carveMesh.ts";
 import { parseGcodeProgram } from "../src/sim/gcodeParser.ts";
 import { LiveCarve } from "../src/sim/simCarve.ts";
 import { ChunkGrid, CHUNK } from "../src/sim/carveChunks.ts";
@@ -86,6 +86,54 @@ test("Ansicht: ebene Flächen werden zusammengefasst, die Fläche bleibt lücken
     area += ar;
   }
   assert.ok(Math.abs(area - 399 * 299) < 1e-3, String(area));
+});
+
+test("Netz aus Rust ohne Glätten: Zahl für Zahl wie carveSurface", async () => {
+  const grids: [Float32Array, number, number, number, number, number, number][] = [];
+  { const nx = 6, ny = 6, T = 8, H = new Float32Array(nx * ny); for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) if (i + j >= 5) H[j * nx + i] = -T; grids.push([H, nx, ny, 10, 20, 0.5, T]); }
+  { const nx = 120, ny = 90, T = 8, H = new Float32Array(nx * ny); for (let j = 30; j < 60; j++) for (let i = 30; i < 90; i++) H[j * nx + i] = -3; grids.push([H, nx, ny, 0, 0, 1, T]); }
+  for (const [g, tl] of [[["G21", "G90", "G0 X10.013 Y20.037", "G1 Z-2 F100", "G0 Z5"], tool("endmill", 6)], [["G21", "G90", "G0 X0 Y0", "G1 Z-3 F100", "G1 X8 Y3", "G0 Z5"], tool("ball", 6)]] as const) {
+    const r = (await carve([...g], [tl], () => true))!;
+    const T = 2.5, H = new Float32Array(r.nx * r.ny);
+    for (let k = 0; k < H.length; k++) H[k] = Math.max(-T, r.h[k]);
+    grids.push([H, r.nx, r.ny, r.x0 + r.cell / 2, r.y0 + r.cell / 2, r.cell, T]);
+  }
+  for (const [H, nx, ny, x0, y0, cs, T] of grids) {
+    const a = carveSurface(H, nx, ny, x0, y0, cs, T), b = carveSurfaceRust(H, nx, ny, x0, y0, cs, T, false);
+    assert.ok(b, "Rust (WebAssembly) answers");
+    assert.deepEqual(Array.from(b!.index), Array.from(a.index));
+    assert.deepEqual(Array.from(b!.data), Array.from(a.data));
+  }
+});
+
+test("Netz aus Rust mit Glätten: Bohrung rund statt Treppe, Wand-Licht zeigt ins Loch", async () => {
+  const r = (await carve(["G21", "G90", "G0 X10.013 Y20.037", "G1 Z-2 F100", "G0 Z5"], [tool("endmill", 6)], () => true))!;
+  const T = 5, H = new Float32Array(r.nx * r.ny);
+  for (let k = 0; k < H.length; k++) H[k] = Math.max(-T, r.h[k]);
+  const x0 = r.x0 + r.cell / 2, y0 = r.y0 + r.cell / 2;
+  const s = carveSurfaceRust(H, r.nx, r.ny, x0, y0, r.cell, T)!;
+  assert.ok(s);
+  const spread = (d: number[]) => { const m = d.reduce((a, b) => a + b, 0) / d.length; return { m, sd: Math.sqrt(d.reduce((a, b) => a + (b - m) ** 2, 0) / d.length) }; };
+  // Oberkante an der Wand (Licht waagrecht)
+  const rim: number[] = [];
+  for (let v = 0; v < s.data.length / 8; v++) {
+    const o = v * 8;
+    if (Math.abs(s.data[o + 2] - T) < 1e-6 && Math.abs(s.data[o + 5]) < 0.3) {
+      const dx = s.data[o] - 10.013, dy = s.data[o + 1] - 20.037;
+      rim.push(Math.hypot(dx, dy));
+      assert.ok(s.data[o + 3] * -dx + s.data[o + 4] * -dy > 0, "Wand-Licht zeigt ins Loch");
+    }
+  }
+  // ohne Glätten: Rasterpunkte der Oberkante neben dem Loch
+  const stair: number[] = [];
+  for (let j = 1; j + 1 < r.ny; j++) for (let i = 1; i + 1 < r.nx; i++) {
+    const k = j * r.nx + i;
+    if (H[k] === 0 && (H[k - 1] < 0 || H[k + 1] < 0 || H[k - r.nx] < 0 || H[k + r.nx] < 0)) stair.push(Math.hypot(x0 + i * r.cell - 10.013, y0 + j * r.cell - 20.037));
+  }
+  const a = spread(rim), b = spread(stair);
+  assert.ok(rim.length > 40, `Randpunkte: ${rim.length}`);
+  assert.ok(a.sd < b.sd / 2, `Rand schwankt ${a.sd} mm, Treppe ${b.sd} mm`);
+  assert.ok(Math.abs(a.m - 3) < r.cell, `Radius ${a.m}`);
 });
 
 test("Kacheln: eben = 2 Dreiecke, durch = keine, geändert = volles Raster; Fläche bleibt lückenlos", () => {

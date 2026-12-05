@@ -16,7 +16,8 @@ import { isLaser, isPlasma } from "../machineMode";
 import { layerForShape } from "../laserLayers";
 import { circumference } from "../rotary";
 import type { CarveResult } from "./carveSim";
-import { carveSurface } from "./carveMesh.ts";
+import { carveSurface, carveSurfaceRust } from "./carveMesh.ts";
+import { options } from "../editor/editorState";
 
 type RGB = [number, number, number];
 const col = (c: number[], k: number): RGB => [c[0] / 255 * k, c[1] / 255 * k, c[2] / 255 * k];
@@ -228,7 +229,8 @@ export function carveScene(r: CarveResult, m: Material, thickness: number): Mesh
   }
   ctx.putImageData(img, 0, 0);
 
-  const surf = carveSurface(H, nx, ny, X(0), Y(0), cs, T);
+  // Schalter „Rust“: Rust rechnet das Netz und glättet die Ränder (wie die Simulation); sonst wie bisher mit Treppe
+  const surf = (options.rust2d && carveSurfaceRust(H, nx, ny, X(0), Y(0), cs, T)) || carveSurface(H, nx, ny, X(0), Y(0), cs, T);
   const top: Mesh = { pos: [], nrm: [], tex, data: surf.data, index: surf.index };
   const bottom: Mesh = { pos: [], nrm: [], color: col(m.base, 0.75) };
   const side: Mesh = { pos: [], nrm: [], color: col(m.core ?? m.base, 0.8) };

@@ -7,6 +7,9 @@
 //! Fenster rechnet dann selbst.
 #![allow(dead_code, clippy::all)]
 
+// Fräsergebnis als Netz mit glattem Rand – nur fürs Fenster (3D-Ansicht), darum hier und nicht in src-tauri/src
+pub mod carvemesh;
+
 #[path = "../src-tauri/src/jsmath.rs"] pub mod jsmath;
 #[path = "../src-tauri/src/gcodesim.rs"] pub mod gcodesim;
 #[path = "../src-tauri/src/gcodelint.rs"] pub mod gcodelint;
@@ -975,6 +978,35 @@ fn rotary_wrap(data: &[u8]) -> Result<Vec<u8>, String> {
 fn dispatch_bin(cmd: &str, data: &[u8]) -> Result<Vec<u8>, String> {
     match cmd {
         "rotary_wrap" => rotary_wrap(data),
+        // Fräsergebnis als Netz (carvemesh.rs): Kopf (u32 Länge + JSON { nx, ny, x0, y0, cs, t, smooth }), dann die Höhen als f32.
+        // Antwort: Kopf { verts, n }, dann je Eckpunkt 8 × f32, dann n Eckennummern als u32
+        "carve_surface" => {
+            if data.len() < 4 {
+                return Err("carve_surface: data".into());
+            }
+            let hl = u32::from_le_bytes([data[0], data[1], data[2], data[3]]) as usize;
+            let head: Value = serde_json::from_slice(data.get(4..4 + hl).ok_or("carve_surface: head")?).map_err(|e| e.to_string())?;
+            let f = |k: &str| head.get(k).and_then(|v| v.as_f64()).unwrap_or(f64::NAN);
+            let (nx, ny) = (f("nx") as usize, f("ny") as usize);
+            let rest = &data[4 + hl..];
+            if rest.len() != nx * ny * 4 || !(f("cs") > 0.0) {
+                return Err("carve_surface: grid".into());
+            }
+            let h: Vec<f32> = rest.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
+            let smooth = head.get("smooth").and_then(|v| v.as_bool()).unwrap_or(true);
+            let s = carvemesh::carve_surface(&h, nx, ny, f("x0"), f("y0"), f("cs"), f("t"), smooth);
+            let head = json!({ "verts": s.data.len() / 8, "n": s.index.len() }).to_string();
+            let mut out = (head.len() as u32).to_le_bytes().to_vec();
+            out.extend(head.as_bytes());
+            out.reserve(s.data.len() * 4 + s.index.len() * 4);
+            for v in &s.data {
+                out.extend(v.to_le_bytes());
+            }
+            for v in &s.index {
+                out.extend(v.to_le_bytes());
+            }
+            Ok(out)
+        }
         // einen Schritt der Simulation rechnen (Auftrag als JSON { id, i, u, ms }); Antwort wie live_carve_step in der App
         "live_carve_step" => {
             let a: Value = serde_json::from_slice(data).map_err(|e| e.to_string())?;
