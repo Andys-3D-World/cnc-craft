@@ -66,19 +66,21 @@ vec3 P(float fi, float fj, float z) {
 // geglättete Höhe (3 × 3, nur fürs Licht): an den Stufen des Rasters keine hellen/dunklen Streifen an den Wänden
 // Neben einem geglätteten Rand (u_off.b) zählen dessen Punkte auf der anderen Höhe wie die eigene: sonst bekommt das
 // Licht dort wieder die Treppe des Rasters
-float HN(int i, int j, float z0) {
+// (Ein geglätteter Punkt selbst, fe = 1: alle anderen Höhen zählen wie die eigene – seine Wand bekommt ihr Licht im Fragment)
+float HN(int i, int j, float z0, float fe) {
   float v = H(i, j);
   if (u_edge == 1 && abs(v - z0) > 3.0 * u_grid.z) {
+    if (fe > 0.5) return z0;
     if (u_cyl.x > 0.0) j = (j % u_n.y + u_n.y) % u_n.y;
     if (texelFetch(u_off, ivec2(clamp(i, 0, u_n.x - 1), clamp(j, 0, u_n.y - 1)), 0).b > 0.5) return z0;
   }
   return v;
 }
-float HS(int i, int j, float z0) {
-  return (4.0 * HN(i, j, z0) + 2.0 * (HN(i + 1, j, z0) + HN(i - 1, j, z0) + HN(i, j + 1, z0) + HN(i, j - 1, z0))
-    + HN(i + 1, j + 1, z0) + HN(i - 1, j + 1, z0) + HN(i + 1, j - 1, z0) + HN(i - 1, j - 1, z0)) / 16.0;
+float HS(int i, int j, float z0, float fe) {
+  return (4.0 * HN(i, j, z0, fe) + 2.0 * (HN(i + 1, j, z0, fe) + HN(i - 1, j, z0, fe) + HN(i, j + 1, z0, fe) + HN(i, j - 1, z0, fe))
+    + HN(i + 1, j + 1, z0, fe) + HN(i - 1, j + 1, z0, fe) + HN(i + 1, j - 1, z0, fe) + HN(i - 1, j - 1, z0, fe)) / 16.0;
 }
-vec3 PS(int i, int j, float z0) { return P(float(i), float(j), HS(i, j, z0)); }
+vec3 PS(int i, int j, float z0, float fe) { return P(float(i), float(j), HS(i, j, z0, fe)); }
 void main() {
   int k = gl_VertexID;
   int a = (k == 1 || k == 2 || k == 4) ? 1 : 0;       // Ecke entlang
@@ -98,7 +100,7 @@ void main() {
     float wa = (eo.a - 0.5) * 6.2831853;
     if (e > 0.5 && !cyl) w = vec3(-cos(wa), -sin(wa), 0.0);
     p = P(float(i) + sh.x, float(j) + sh.y, z);
-    n = normalize(cross(PS(i + 1, j, z) - PS(i - 1, j, z), PS(i, j + 1, z) - PS(i, j - 1, z)));
+    n = normalize(cross(PS(i + 1, j, z, e) - PS(i - 1, j, z, e), PS(i, j + 1, z, e) - PS(i, j - 1, z, e)));
     // eckig, Achse entlang Y: das Band läuft andersherum – sonst zeigte die Normale nach innen
     if (u_body == 2 && u_cyl.y > 0.5) n = -n;
   } else if (cyl) {
@@ -123,8 +125,9 @@ void main() {
 }"#;
 
 /// Rand glätten, Schritt 1: je Rasterpunkt an einer Stufe (Loch-, Taschen-, Konturrand) der Punkt auf der Kante in der
-/// Nähe. Kante = halbe Höhe der Stufe im mit 9 × 9 Zellen weichgezeichneten Raster (Binomial). r, g = Kantenpunkt − Punkt
-/// (Zellen, ±1), b = Richtung bergauf (0..1 = eine Umdrehung), a = 0: keine Stufe, 0,5: Stufe ohne sicheren Kantenpunkt, 1: mit
+/// Nähe. Kante = Rand der eigenen Höhe, weichgezeichnet über 9 × 9 Zellen (Binomial). r, g = Kantenpunkt − Punkt
+/// (Zellen, ±1), b = Richtung bergauf (0..1 = eine Umdrehung), a = 0: keine Stufe, 0,25: Stufe an einem Hang (bleibt),
+/// 0,5: Stufe ohne sicheren Kantenpunkt, 1: mit
 const EDGE_VS: &str = r#"#version 300 es
 void main() {
   vec2 p = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0);
@@ -141,27 +144,34 @@ float H(int i, int j) {
 void main() {
   int i = int(gl_FragCoord.x), j = int(gl_FragCoord.y);
   o = vec4(0.5, 0.5, 0.0, 0.0);
-  float lo = 1e9, hi = -1e9;
-  for (int b = -1; b <= 1; b++) for (int a = -1; a <= 1; a++) { float v = H(i + a, j + b); lo = min(lo, v); hi = max(hi, v); }
-  if (hi - lo <= 3.0 * u_cell) return;
+  // Stufe = ein Nachbar mehr als 3 Zellen höher oder tiefer; ein Nachbar knapp daneben heißt Hang (V-Fräser, Kuppel): bleibt
+  float z0 = H(i, j), tolS = 0.35 * u_cell, nd = 0.0;
+  bool step = false, slope = false;
+  for (int b = -1; b <= 1; b++) for (int a = -1; a <= 1; a++) {
+    float dd = H(i + a, j + b) - z0, d = abs(dd);
+    if (d > 3.0 * u_cell) { step = true; if (d > abs(nd)) nd = dd; }
+    else if (d > tolS) slope = true;
+  }
+  if (!step) return;
+  if (slope) { o.a = 0.25; return; }            // Stufe an einem Hang (Wendel-Einfahrt, Rampe): bleibt, Nachbarn laufen aus
+  // Kante = Rand der eigenen Höhe (1 = gleiche Höhe, 0 = alles andere): so passt es auch, wo drei Höhen zusammenkommen
+  // (Haltesteg-Ende) – beide Seiten einer Wand finden dieselbe Linie
   float W[9] = float[9](1.0, 8.0, 28.0, 56.0, 70.0, 56.0, 28.0, 8.0, 1.0);
   float D[9] = float[9](-1.0, -6.0, -14.0, -14.0, 0.0, 14.0, 14.0, 6.0, 1.0);
-  float S = 0.0, lo9 = lo, hi9 = hi; vec2 g = vec2(0.0);
+  float S = 0.0; vec2 g = vec2(0.0);
   for (int b = 0; b < 9; b++) for (int a = 0; a < 9; a++) {
-    float v = H(i + a - 4, j + b - 4);
-    lo9 = min(lo9, v); hi9 = max(hi9, v);
-    v = clamp(v, lo, hi);                    // nur diese Stufe, andere Höhen daneben stören nicht
-    S += W[a] * W[b] * v;
-    g += vec2(D[a] * W[b], W[a] * D[b]) * v;
+    float x = abs(H(i + a - 4, j + b - 4) - z0) <= tolS ? 1.0 : 0.0;
+    S += W[a] * W[b] * x;
+    g += vec2(D[a] * W[b], W[a] * D[b]) * x;
   }
-  // eine Stufe, kein steiler Hang (V-Fräser, Kuppel): die Stufe macht fast den ganzen Höhenunterschied im Fenster
-  if (hi - lo < 0.6 * (hi9 - lo9)) return;
   S /= 65536.0; g /= 32768.0;
   float g2 = dot(g, g);
   if (g2 < 1e-12) return;
-  vec2 sh = -(S - 0.5 * (hi + lo)) / g2 * g;
-  float l = length(sh);
-  o = vec4(clamp(sh * 0.5 + 0.5, 0.0, 1.0), atan(g.y, g.x) / 6.2831853 + 0.5, l < 0.95 ? 1.0 : 0.5);
+  vec2 sh = -(S - 0.5) / g2 * g;
+  // Richtung bergauf (für beide Seiten einer Wand gleich). Nicht atan(-g): bei g.x = 0 wird daraus −0, und manche Grafikkarten
+  // drehen den Winkel dann um 180° (gesehen an einer waagrechten Lochkante – die Wand war dort dunkel)
+  float l = length(sh), ang = atan(g.y, g.x + 1e-12) / 6.2831853 + (nd > 0.0 ? 1.0 : 0.5);
+  o = vec4(clamp(sh * 0.5 + 0.5, 0.0, 1.0), fract(ang), l < 0.95 ? 1.0 : 0.5);
 }"#;
 /// Rand glätten, Schritt 2: durch die Kantenpunkte der Nachbarn (gleiche Richtung, ±8 Zellen) eine Parabel legen und den
 /// Punkt quer zur Kante darauf setzen. Schritt 1 allein folgt noch den Treppenstufen des Rasters (bis 8 Zellen lang).
@@ -179,12 +189,13 @@ void main() {
   int i = int(gl_FragCoord.x), j = int(gl_FragCoord.y);
   o = vec4(0.5, 0.5, 0.0, 1.0);
   vec4 e = E(i, j);
-  if (e.a < 0.25) return;
+  if (e.a < 0.375) return;
   float a0 = (e.b - 0.5) * 6.2831853;
   vec2 nn = vec2(cos(a0), sin(a0)), tt = vec2(-nn.y, nn.x);
-  float s0 = 0.0, s1 = 0.0, s2 = 0.0, s3 = 0.0, s4 = 0.0, u0 = 0.0, u1 = 0.0, u2 = 0.0;
+  float s0 = 0.0, s1 = 0.0, s2 = 0.0, s3 = 0.0, s4 = 0.0, u0 = 0.0, u1 = 0.0, u2 = 0.0, dj = 99.0;
   for (int b = -8; b <= 8; b++) for (int a = -8; a <= 8; a++) {
     vec4 q = E(i + a, j + b);
+    if (q.a > 0.1 && q.a < 0.375) dj = min(dj, length(vec2(float(a), float(b))));
     if (q.a < 0.75 || cos((q.b - 0.5) * 6.2831853 - a0) < 0.8) continue;
     vec2 c = vec2(float(a), float(b)) + (q.rg - 0.5) * 2.0;
     float s = dot(c, tt), u = dot(c, nn);
@@ -193,20 +204,26 @@ void main() {
     s0 += w; s1 += ws; s2 += ws2; s3 += ws2 * s; s4 += ws2 * s * s;
     u0 += w * u; u1 += ws * u; u2 += ws2 * u;
   }
-  float A;
+  float own = dot((e.rg - 0.5) * 2.0, nn), A;
   if (s0 < 1.5) {
     if (e.a < 0.75) return;
-    A = dot((e.rg - 0.5) * 2.0, nn);
+    A = own;
   } else {
+    // Parabel nur mit Punkten auf beiden Seiten; am Ende einer Kante (nur eine Seite) gerade oder Mittel – sonst schießt sie hinaus
+    float m = abs(s1 / s0);
     float det = s0 * (s2 * s4 - s3 * s3) - s1 * (s1 * s4 - s3 * s2) + s2 * (s1 * s3 - s2 * s2);
     float d2 = s0 * s2 - s1 * s1;
-    if (det > 1e-3 * s0 * s2 * s4) A = (u0 * (s2 * s4 - s3 * s3) - s1 * (u1 * s4 - s3 * u2) + s2 * (u1 * s3 - s2 * u2)) / det;
-    else if (d2 > 1e-3 * s0 * s2) A = (u0 * s2 - s1 * u1) / d2;
+    if (m < 1.5 && det > 1e-3 * s0 * s2 * s4) A = (u0 * (s2 * s4 - s3 * s3) - s1 * (u1 * s4 - s3 * u2) + s2 * (u1 * s3 - s2 * u2)) / det;
+    else if (m < 3.0 && d2 > 1e-3 * s0 * s2) A = (u0 * s2 - s1 * u1) / d2;
     else A = u0 / s0;
+    // nicht weit weg vom eigenen Kantenpunkt: sonst klappen Dreiecke über ihre Nachbarn
+    if (e.a > 0.75) A = clamp(A, own - 0.5, own + 0.5);
   }
+  // zu einer Stufe am Hang hin (bleibt stehen) sanft auslaufen: sonst klappen dort Dreiecke um
+  A *= smoothstep(2.0, 7.0, dj);
   vec2 sh = A * nn;
   float l = length(sh);
-  if (l > 1.5) sh *= 1.5 / l;
+  if (l > 1.0) sh /= l;
   o = vec4(sh * 0.25 + 0.5, 1.0, e.b);
 }"#;
 /// so weit reichen die beiden Schritte um einen Punkt (Zellen)
@@ -251,7 +268,7 @@ void main() {
   if (!top) c *= 0.92;
   vec3 n = normalize(v_n);
   // geglätteter Rand (EDGE2_FS): Licht je Dreieck – die Wand steht senkrecht auf der glatten Kante, oben und unten bleibt flach
-  if (top && v_e > 0.001) {
+  if (top && v_e > 0.999) {          // alle drei Ecken geglättet; sonst (Übergang) weich wie bisher
     vec3 fn = cross(dFdx(v_p), dFdy(v_p));
     if (dot(fn, fn) > 1e-20) { fn = normalize(fn); n = dot(fn, u_view) < 0.0 ? -fn : fn; }
     if (abs(n.z) < 0.7 && dot(v_w, v_w) > 0.04) n = normalize(v_w);  // Wand: weich entlang der Kante
