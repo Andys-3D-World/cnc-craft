@@ -145,12 +145,12 @@ impl Frame {
 }
 
 /// Text: Schrift, Größe (px), Farbe, Rand (Farbe, Breite) und Grundlinie wie im Fenster
-struct Text<'a> {
-    font: String,
-    size: f64,
-    fill: &'a str,
-    halo: Option<(&'a str, f64)>,
-    base: &'a str,
+pub(crate) struct Text<'a> {
+    pub font: String,
+    pub size: f64,
+    pub fill: &'a str,
+    pub halo: Option<(&'a str, f64)>,
+    pub base: &'a str,
 }
 
 /// Rechteck wie ctx.rect (mm): Ecken auf dem Bildschirm oben links, oben rechts, unten rechts, unten links – so beginnt
@@ -374,7 +374,7 @@ impl View2d {
     }
 
     /// Bildchen an Stellen zeichnen: Schlüssel, linke und obere Kante (Bildschirm-Pixel)
-    fn draw_sprites(&self, fr: &Frame, list: &[(String, f64, f64)]) {
+    pub(crate) fn draw_sprites(&self, fr: &Frame, list: &[(String, f64, f64)]) {
         if list.is_empty() {
             return;
         }
@@ -415,7 +415,7 @@ impl View2d {
     }
 
     /// Text zeichnen: Anker (Bildschirm-Pixel), Ausrichtung -1 links, 0 Mitte, 1 rechts
-    fn text_at(
+    pub(crate) fn text_at(
         &mut self,
         fr: &Frame,
         out: &mut Vec<(String, f64, f64)>,
@@ -441,7 +441,7 @@ impl View2d {
     }
 
     /// Flächen (mm-Rechtecke) in einer Farbe
-    fn draw_rects(&self, fr: &Frame, list: &[([f64; 4], [f32; 4])]) {
+    pub(crate) fn draw_rects(&self, fr: &Frame, list: &[([f64; 4], [f32; 4])]) {
         if list.is_empty() {
             return;
         }

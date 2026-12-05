@@ -643,6 +643,36 @@ export function relabelBeds() { shown = ""; refreshBeds(); }
 // ZEICHENFLÄCHE: andere Betten blass daneben zeichnen, Klick wechselt, Teile hinüberziehen
 // =====================================================================
 
+/** Farbe des Namens über einem Bett (aktives Bett im hellen Design dunkel, sonst wäre er kaum zu sehen) */
+const labelColor = (i: number) => i === active ? (isLight() ? "#2a2a35" : "#e6e6f0") : beds[i].done ? "#34d17b" : "#8a8a99";
+const bedLabel = (i: number, shapes: any[]) =>
+  `${beds[i].done ? "✓ " : ""}${MODE_ICON[beds[i].mode]} ${bedName(i)} · ${t("mode." + beds[i].mode)} · ${t("bed.parts", { n: parts(shapes) })}`;
+
+/**
+ * Schalter „Rust“: dasselbe wie drawOtherBeds als Daten (Rust zeichnet, src-ui/beds.rs). Lage in Welt-Pixeln (y nach
+ * oben wie die Formen); shapes = Formen des Bettes in seinen eigenen Koordinaten, sx/sy = Verschiebung. null = ein Bett
+ */
+export function otherBedsLook(): { beds: { r: number[]; fill: string; edge: string; line: string; sx: number; sy: number; shapes: any[] }[]; labels: { t: string; c: string; x: number; y: number }[] } | null {
+  if (beds.length < 2) return null;
+  const b = bedSizeMm(), bw = b.w * MM_TO_PIXEL, bh = b.h * MM_TO_PIXEL, light = isLight();
+  const out = { beds: [] as any[], labels: [] as any[] };
+  for (let i = 0; i < beds.length; i++) {
+    const o = shiftOf(i), shapes = bedShapes(i);
+    if (i !== active) {
+      if (beds[active].split) continue; // wie drawOtherBeds: neben dem Original eines geteilten Teils keine Betten
+      out.beds.push({
+        r: [o.x, o.y, o.x + bw, o.y + bh], sx: o.x, sy: o.y,
+        fill: light ? "#f2f2f6" : "#121217",
+        edge: beds[i].done ? "rgba(52,209,123,0.55)" : light ? "rgba(0,0,0,0.18)" : "rgba(255,255,255,0.18)",
+        line: beds[i].done ? "rgba(52,209,123,0.45)" : light ? "rgba(90,96,110,0.55)" : "rgba(160,170,190,0.55)",
+        shapes: beds[i].split ? [] : shapes
+      });
+    }
+    out.labels.push({ t: bedLabel(i, shapes), c: labelColor(i), x: o.x, y: o.y + bh });
+  }
+  return out;
+}
+
 /** Wird nach dem normalen Zeichnen aufgerufen (main.ts) – nur bei mehr als einem Bett */
 export function drawOtherBeds(ctx: CanvasRenderingContext2D) {
   if (beds.length < 2) return;
@@ -659,7 +689,7 @@ export function drawOtherBeds(ctx: CanvasRenderingContext2D) {
     const sy = (y: number) => (bh - y - o.y) * scale + st.offsetY;
     const x0 = sx(0), x1 = sx(bw), y0 = sy(bh), y1 = sy(0);
     const shapes = bedShapes(i);
-    const label = `${beds[i].done ? "✓ " : ""}${MODE_ICON[beds[i].mode]} ${bedName(i)} · ${t("mode." + beds[i].mode)} · ${t("bed.parts", { n: parts(shapes) })}`;
+    const label = bedLabel(i, shapes);
     if (i !== active) {
       // Original eines geteilten Teils: größer als das Bett – es würde die Nachbarn überdecken. Ist es selbst aktiv,
       // bleiben die anderen Betten weg; ist ein anderes aktiv, wird von ihm nur der Rahmen gezeigt
@@ -677,7 +707,7 @@ export function drawOtherBeds(ctx: CanvasRenderingContext2D) {
       if (!beds[i].split) for (const s of shapes) tracePath(ctx, s, sx, sy, scale);
       ctx.stroke();
     }
-    ctx.fillStyle = i === active ? "#e6e6f0" : beds[i].done ? "#34d17b" : "#8a8a99";
+    ctx.fillStyle = labelColor(i);
     ctx.fillText(label, x0, y0 - 8);
   }
   ctx.restore();

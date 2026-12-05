@@ -90,6 +90,7 @@ mod wt;
 #[path = "../src-tauri/src/gcodesim.rs"]
 #[allow(dead_code, unused_imports)]
 mod gcodesim;
+mod beds;
 mod deco;
 mod images;
 #[path = "../src-tauri/src/jsmath.rs"]
@@ -883,6 +884,8 @@ pub struct View2d {
     deco: deco::DecoState,
     /// Bild-Formen und Kamerabild (images.rs)
     images: images::ImageState,
+    /// weitere Betten blass daneben (beds.rs)
+    beds: beds::BedState,
     /// gezeichnete Linienstücke und Zeichen-Aufrufe im letzten Bild (zum Messen)
     last: (i32, i32),
 }
@@ -1137,8 +1140,9 @@ impl View2d {
         gl.vertex_attrib_pointer_with_i32(loc, 4, GL::FLOAT, false, 16, 0);
         gl.bind_vertex_array(None);
         let (atlas, glyph_adv, cell_w, atlas_w) = glyph_atlas(&gl, 1.0)?;
+        let beds = beds::BedState::new(&gl, &line)?;
         Ok(View2d {
-            gl, line, fill, u_line, u_hard, u_fill, levels, bands, grid, fill_vao, fill_buf, fills: vec![], locs, dashed, glow, tabs_under, tabs_over, leads, mat_lines, mark_vao, mark_buf, cross: None, ovl, tex, u_tex, tex_vao, tex_buf, white, stock: None, deco: deco::DecoState::new(), images: images::ImageState::new(),
+            gl, line, fill, u_line, u_hard, u_fill, levels, bands, grid, fill_vao, fill_buf, fills: vec![], locs, dashed, glow, tabs_under, tabs_over, leads, mat_lines, mark_vao, mark_buf, cross: None, ovl, tex, u_tex, tex_vao, tex_buf, white, stock: None, deco: deco::DecoState::new(), images: images::ImageState::new(), beds,
             geos: HashMap::new(), order: vec![], bbox_all: [0.0; 4], selected: HashSet::new(), light: false,
             bg: css("#1b1d22"), bed: css("#23262d"), grid_minor: css("#2a2e36"), grid_major: css("#363b45"), last: (0, 0),
             label: css("#6d6d7c"), text, u_text, text_vao, text_buf, atlas, glyph_adv, cell_w, atlas_w, atlas_k: 1.0, u_dpr,
@@ -1256,6 +1260,11 @@ impl View2d {
     }
 
     /// Maschinen-Fadenkreuz in mm (NaN = keins)
+    /// Weitere Betten (otherBedsLook in beds.ts als JSON; leer = nur ein Bett)
+    pub fn set_beds(&mut self, json: &str) -> Result<(), JsValue> {
+        self.set_beds_json(json)
+    }
+
     pub fn set_crosshair(&mut self, x: f64, y: f64) {
         self.cross = Some((x, y));
     }
@@ -1631,6 +1640,10 @@ impl View2d {
             }
         }
 
+        // weitere Betten blass daneben (wie im Fenster über dem Lineal, unter den Formen)
+        let lvl = (0..TOL.len()).rev().find(|&i| TOL[i] * css_scale <= 0.5).unwrap_or(0);
+        self.draw_beds(&fr, lvl);
+
         // Material-Platte: verbrauchte Fläche (Schraffur-Bild), eingetragenes Rohteil getönt, Umriss gestrichelt
         if let Some((st, img)) = self.stock.as_ref().filter(|_| !mat) {
             let quad = |x0: f64, y0: f64, x1: f64, y1: f64| -> [f32; 16] {
@@ -1752,7 +1765,6 @@ impl View2d {
 
         // Formen: gröbste Stufe, die auf dem Bildschirm noch gleich aussieht; nur Formen im Bild
         gl.use_program(Some(&self.line));
-        let lvl = (0..TOL.len()).rev().find(|&i| TOL[i] * css_scale <= 0.5).unwrap_or(0);
         let (ls, lc) = draw_layer(gl, &self.locs, &self.levels[lvl], vis_ref);
         if self.mat_lines.n > 0 {
             draw_layer(gl, &self.locs, &self.mat_lines, None);
@@ -1846,6 +1858,8 @@ impl View2d {
 
         // Werkzeug-Marken T1, T2 … (über den Formen, unter dem Fadenkreuz – wie im Fenster)
         self.draw_badges(&fr);
+        // Namen über den Betten
+        self.draw_bed_labels(&fr);
         gl.use_program(Some(&self.line));
 
         // Maschinen-Fadenkreuz (Bildschirm-Pixel): Kreis 6 px, Kreuz 12 px, rot

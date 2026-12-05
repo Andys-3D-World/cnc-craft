@@ -225,7 +225,7 @@ window.addEventListener("DOMContentLoaded", async () => {
         const rust = rust2dWanted(state.shapes) && rust2dDraw(canvas, state.shapes, state.selectedShapeIds, state.offsetX, state.offsetY, state.scale, bed.w, bed.h);
         if (!rust) rust2dHide();
         drawEverything(ctx, canvas, state.shapes, state.selectedShapeIds, state.offsetX, state.offsetY, state.scale, false, rust);
-        drawOtherBeds(ctx);   // weitere Betten blass daneben (wie im Slicer)
+        if (!rust) drawOtherBeds(ctx); // weitere Betten blass daneben (wie im Slicer; bei Rust zeichnet sie Rust)
         drawTwoSided(ctx);    // Zweiseitig fräsen: Rohteil, Wendelinie, Stifte, andere Seite blass
         drawSplit(ctx);       // Großes Teil teilen: Fugen und Stück-Namen
         drawReimport(ctx);    // Zeichnung neu einlesen: was sich ändern würde

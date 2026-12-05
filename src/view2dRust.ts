@@ -5,8 +5,8 @@
  * Lineal-Zahlen, die normalen Formen, die Fräserbreite (auch Plasma-Schnittspalt, Taschen) und die Füllung der
  * Laser-Ebenen, Sperrzonen, Skizzen von 3D-Körpern, den roten Schein auf verbrauchter Fläche, „Werkzeug zu groß“ und das
  * Maschinen-Fadenkreuz, die Material-Platte (verbrauchte Fläche, Umriss), Haltestege, Plasma-Anfahrten (Einstich,
- * Pfeil, Punkt), Spannplatz, Werkzeug-Reihe und Werkzeug-Marken. Die bisherige Fläche bleibt darüber durchsichtig und
- * zeichnet alles andere wie gewohnt (Auswahlrahmen, Griffe …).
+ * Pfeil, Punkt), Spannplatz, Werkzeug-Reihe, Werkzeug-Marken und die weiteren Betten daneben. Die bisherige Fläche bleibt
+ * darüber durchsichtig und zeichnet alles andere wie gewohnt (Auswahlrahmen, Griffe …).
  * Bild-Formen und das Kamerabild rastert das Fenster wie bisher; Rust legt das fertige Bild nur auf die Grafikkarte.
  * Auch die Materialansicht (Oberfläche, Brandfarben, Schnittfugen) zeichnet Rust; die Kachel malt das Fenster.
  * Hier wird nichts gerechnet: nur nachschlagen, womit eine Form gezeichnet wird (Werkzeug, Ebene), abgleichen, was sich
@@ -29,6 +29,7 @@ import { toolBadges } from "./toolView";
 import { placeDeco } from "./placesView";
 import { rackDeco } from "./rackView";
 import { shownImage } from "./raster/imageShape";
+import { otherBedsLook } from "./editor/beds";
 
 interface RustView {
   add(changed: string): number;
@@ -43,6 +44,7 @@ interface RustView {
   put_image(key: number, canvas: HTMLCanvasElement): void;
   set_camera(canvas: HTMLCanvasElement | undefined, opacity: number): void;
   set_material(key: string, tile: HTMLCanvasElement | undefined): void;
+  set_beds(json: string): void;
   set_stock(info: string, used: Uint8Array): void;
   draw(width: number, height: number, offX: number, offY: number, scale: number, bedW: number, bedH: number, inch: boolean, dpr: number, finish: boolean): void;
   last_stats(): Int32Array | number[];
@@ -53,7 +55,7 @@ let glCanvas: HTMLCanvasElement | null = null;
 let loading: Promise<void> | null = null;
 let failed = false;
 const sigs = new Map<string, number>();
-let lastOrder = "", lastSel = "", lastTheme = "", lastStock = "", lastDeco = "", lastPics = "", lastMat = "", radius = "", camShown = false;
+let lastOrder = "", lastSel = "", lastTheme = "", lastStock = "", lastDeco = "", lastPics = "", lastMat = "", lastBeds = "", radius = "", camShown = false;
 /** Formen, die noch nach Rust müssen (neu oder geändert), und ob Rust neu aufbauen muss */
 let queue: any[] = [], rebuild = false, pumping = false;
 /** bis zu so vielen Punkten geht Neues sofort nach Rust, darüber in Häppchen im Hintergrund */
@@ -208,6 +210,23 @@ function sigOf(s: any, selected: boolean, look: Look): number {
   }
   return h >>> 0;
 }
+/** Prüfsumme der Formen eines anderen Bettes (die Liste ändert sich dort nur als Ganzes oder in der Länge) */
+const NO_LOOK: Look = { band: null, stroke: null, fill: null, mat: null, kind: null, used: false, tabs: null, plasma: null, plasmaN: 0 };
+const bedSigs = new WeakMap<any[], { n: number; h: number }>();
+function bedSig(list: any[]): number {
+  const k = bedSigs.get(list);
+  if (k && k.n === list.length) return k.h;
+  let h = list.length;
+  for (const s of list) h = Math.imul(h ^ sigOf(s, false, NO_LOOK), 16777619);
+  bedSigs.set(list, { n: list.length, h: h >>> 0 });
+  return h >>> 0;
+}
+/** nur die Lage einer Form (andere Betten: dünne Linie, keine Farbe, kein Werkzeug) */
+const geom = (s: any) => ({
+  type: s.type === "image" ? "polyline" : s.type, x: s.x, y: s.y, w: s.w, h: s.h, midX: s.midX, midY: s.midY,
+  closed: s.type === "image" ? true : s.closed, points: s.points
+});
+
 /** nur, was Rust braucht */
 const slim = (s: any, id: string, look: Look) => ({
   id, type: s.type === "image" ? "polyline" : s.type, x: s.x, y: s.y, w: s.w, h: s.h, midX: s.midX, midY: s.midY,
@@ -295,6 +314,13 @@ export function rust2dDraw(host: HTMLCanvasElement, shapes: any[], selected: str
     // Kamerabild (live): jedes Bild neu
     const cam = cameraUnderlay.on && cameraUnderlay.image instanceof HTMLCanvasElement ? cameraUnderlay.image : undefined;
     if (cam || camShown) { view.set_camera(cam, cameraUnderlay.opacity); camShown = !!cam; }
+    // weitere Betten blass daneben (beds.ts drawOtherBeds): Lage, Farben, Namen; die Formen nur, wenn sie sich änderten
+    const bl = otherBedsLook();
+    const bedKey = bl ? JSON.stringify({ ...bl, beds: bl.beds.map(b => ({ ...b, shapes: bedSig(b.shapes) })) }) : "";
+    if (bedKey !== lastBeds) {
+      view.set_beds(bl ? JSON.stringify({ ...bl, beds: bl.beds.map(b => ({ ...b, shapes: b.shapes.map(geom) })) }) : "");
+      lastBeds = bedKey;
+    }
     const t1 = performance.now();
     view.draw(gw, gh, offX, offY, scale, bedW, bedH, isInch(), gw / host.width, false);
     const k = view.last_stats();
