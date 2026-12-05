@@ -157,23 +157,39 @@ export type ViewCoords = ReturnType<typeof viewCoords>;
 let openMesh: WeldedMesh | null = null;
 
 /** Auftrag an die STL-Sitzung (stlslice.rs als WebAssembly); öffnet sie mit diesem Netz, wenn nötig */
+function openStl(mesh: WeldedMesh) {
+  if (openMesh === mesh) return;
+  const nv = mesh.vertexCount, nt = mesh.triangleCount;
+  const buf = new ArrayBuffer(8 + nv * 24 + nt * 12), dv = new DataView(buf);
+  dv.setUint32(0, nv, true); dv.setUint32(4, nt, true);
+  new Float64Array(buf, 8, nv).set(mesh.x.subarray(0, nv));
+  new Float64Array(buf, 8 + nv * 8, nv).set(mesh.y.subarray(0, nv));
+  new Float64Array(buf, 8 + nv * 16, nv).set(mesh.z.subarray(0, nv));
+  new Uint32Array(buf, 8 + nv * 24, nt * 3).set(mesh.tris.subarray(0, nt * 3));
+  if (!rustNowRaw<{ ok: boolean }>("stl_open", new Uint8Array(buf))?.ok) throw new Error("stl_open: Rust (WebAssembly) is not available");
+  openMesh = mesh;
+}
+
 export function stlRun<T>(mesh: WeldedMesh, job: Record<string, unknown> & { op: string }): T {
-  if (openMesh !== mesh) {
-    const nv = mesh.vertexCount, nt = mesh.triangleCount;
-    const buf = new ArrayBuffer(8 + nv * 24 + nt * 12), dv = new DataView(buf);
-    dv.setUint32(0, nv, true); dv.setUint32(4, nt, true);
-    new Float64Array(buf, 8, nv).set(mesh.x.subarray(0, nv));
-    new Float64Array(buf, 8 + nv * 8, nv).set(mesh.y.subarray(0, nv));
-    new Float64Array(buf, 8 + nv * 16, nv).set(mesh.z.subarray(0, nv));
-    new Uint32Array(buf, 8 + nv * 24, nt * 3).set(mesh.tris.subarray(0, nt * 3));
-    if (!rustNowRaw<{ ok: boolean }>("stl_open", new Uint8Array(buf))?.ok) throw new Error("stl_open: Rust (WebAssembly) is not available");
-    openMesh = mesh;
-  }
+  openStl(mesh);
   const r = rustNow<T>("stl_run", job);
   if (r !== null) return r;
   // nach einem Absturz lädt die WebAssembly-Datei neu und hat das Netz vergessen: einmal neu schicken
   if (openMesh === mesh) { openMesh = null; return stlRun(mesh, job); }
   throw new Error(`stl_run ${job.op}: Rust (WebAssembly) is not available`);
+}
+
+export interface StlShade { fit: { scale: number; cx: number; cy: number; cu: number; cv: number; cw: number }; w: number; h: number; rgba: Uint8ClampedArray<ArrayBuffer> }
+
+/** Schattiertes Bild für den STL-Dialog aus Rust (stlshade.rs): Leinwand W × H, Bild in doppelter Größe. null = Rust nicht da */
+export function stlShade(mesh: WeldedMesh, view: string, W: number, H: number): StlShade | null {
+  try { openStl(mesh); } catch { return null; }
+  let r = rustNowBin("stl_shade", new TextEncoder().encode(JSON.stringify({ view, w: W, h: H })));
+  // nach einem Absturz lädt die WebAssembly-Datei neu und hat das Netz vergessen: einmal neu schicken
+  if (!r) { openMesh = null; try { openStl(mesh); } catch { return null; } r = rustNowBin("stl_shade", new TextEncoder().encode(JSON.stringify({ view, w: W, h: H }))); }
+  if (!r || r.body.byteLength !== r.head.w * r.head.h * 4) return null;
+  const { w, h, ...fit } = r.head;
+  return { fit, w, h, rgba: new Uint8ClampedArray(r.body) };
 }
 
 export function sliceMesh(mesh: WeldedMesh, vc: ViewCoords, height: number): SliceResult {

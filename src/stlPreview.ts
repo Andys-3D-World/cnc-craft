@@ -1,12 +1,14 @@
 /**
  * VORSCHAU-BILDER für den STL-Dialog:
- *   - render3D():      schattiertes 3D-Modell, schräg von oben, dazu die rote Schnittebene
+ *   - render3D():      schattiertes 3D-Modell, schräg von oben, dazu die rote Schnittebene (Bild: Rust, stlshade.rs;
+ *                      rasterize() unten nur, wenn Rust fehlt)
  *   - render2D():      die erzeugten 2D-Konturen mit Maßen
  */
 import type { WeldedMesh, ViewCoords, SliceResult } from "./stlLoader";
 import { t } from "./i18n/i18n";
 import { fmtLenU } from "./units";
 import { smallBegin, smallPaint, smallStart } from "./rustSmallPaint";
+import { stlShade } from "./stlMesh.ts";
 
 const AZ = (-35 * Math.PI) / 180;  // Drehung um die Hochachse
 const EL = (35 * Math.PI) / 180;   // Blick schräg von oben
@@ -79,8 +81,13 @@ function rasterize(mesh: WeldedMesh, pr: Projected, W: number, H: number, scale:
     }
   }
 
+  return shrink(img, W, H);
+}
+
+/** Bild in doppelter Größe auf die Leinwand-Größe verkleinern (glatte Kanten) */
+function shrink(img: ImageData, W: number, H: number): HTMLCanvasElement {
   const big = document.createElement("canvas");
-  big.width = w; big.height = h;
+  big.width = img.width; big.height = img.height;
   big.getContext("2d")!.putImageData(img, 0, 0);
   const base = document.createElement("canvas");
   base.width = W; base.height = H;
@@ -111,6 +118,13 @@ export class Mesh3DPreview {
     this.vc = vc;
     const { canvas, mesh } = this;
     const W = canvas.width, H = canvas.height;
+    // Rust rechnet das Bild (stlshade.rs); das Fenster verkleinert es nur (glatte Kanten)
+    const rs = stlShade(mesh, vc.view, W, H);
+    if (rs) {
+      this.fit = rs.fit;
+      this.base = shrink(new ImageData(rs.rgba, rs.w, rs.h), W, H);
+      return;
+    }
 
     let minU = Infinity, maxU = -Infinity, minV = Infinity, maxV = -Infinity;
     for (let i = 0; i < vc.u.length; i++) {
