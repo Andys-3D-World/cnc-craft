@@ -221,9 +221,41 @@ export function drawToolBadges(ctx: CanvasRenderingContext2D, shapes: any[], sx:
   for (const shape of pendingTooBig) markTooBig(ctx, shape, sx, sy, lastScale);
   pendingTooBig = [];
 
+  const badges = toolBadges(shapes);
+  if (!badges.length) return;
+
+  ctx.save();
+  ctx.font = "bold 10px sans-serif";
+  ctx.textBaseline = "middle";
+  ctx.textAlign = "center";
+  const placed: { x: number; y: number }[] = [];
+  for (const b of badges) {
+    const w = Math.max(20, ctx.measureText(b.t).width + 8), h = 14;
+    let x = sx(b.x) - 2, y = sy(b.y) - h - 3;
+    // nicht genau übereinander stapeln
+    while (placed.some(p => Math.abs(p.x - x) < w && Math.abs(p.y - y) < h)) x += w + 2;
+    placed.push({ x, y });
+    ctx.fillStyle = "rgba(16,16,20,0.85)";
+    ctx.strokeStyle = b.c;
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    roundRect(ctx, x, y, w, h, 4);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = b.c;
+    ctx.fillText(b.t, x + w / 2, y + h / 2 + 0.5);
+  }
+  ctx.restore();
+}
+
+/**
+ * Werkzeug-Marken (T1, T2 …) je Gruppe und Werkzeug: Text, Farbe, linke und obere Kante (Welt-Pixel). Leer bei nur einem
+ * Werkzeug. Gezeichnet vom Fenster (drawToolBadges) oder von Rust (view2dRust.ts)
+ */
+export function toolBadges(shapes: any[]): { t: string; c: string; x: number; y: number }[] {
   const used = new Set<string>();
   for (const s of shapes) { const tl = toolForShape(s); if (tl) used.add(tl.id); }
-  if (used.size < 2) return;
+  if (used.size < 2) return [];
 
   // Gruppen bilden: groupId + Werkzeug
   const groups = new Map<string, { tool: MillingTool; minX: number; maxY: number }>();
@@ -237,33 +269,9 @@ export function drawToolBadges(ctx: CanvasRenderingContext2D, shapes: any[], sx:
     if (g) { g.minX = Math.min(g.minX, b.minX); g.maxY = Math.max(g.maxY, b.maxY); }
     else groups.set(key, { tool, minX: b.minX, maxY: b.maxY });
   }
-
-  ctx.save();
-  ctx.font = "bold 10px sans-serif";
-  ctx.textBaseline = "middle";
-  ctx.textAlign = "center";
-  const placed: { x: number; y: number }[] = [];
-  for (const g of groups.values()) {
-    const label = "T" + toolNumber(g.tool);
-    const w = Math.max(20, ctx.measureText(label).width + 8), h = 14;
-    let x = sx(g.minX) - 2, y = sy(g.maxY) - h - 3;
-    // nicht genau übereinander stapeln
-    while (placed.some(p => Math.abs(p.x - x) < w && Math.abs(p.y - y) < h)) x += w + 2;
-    placed.push({ x, y });
-    ctx.fillStyle = "rgba(16,16,20,0.85)";
-    ctx.strokeStyle = toolColor(g.tool);
-    ctx.lineWidth = 1.2;
-    ctx.beginPath();
-    roundRect(ctx, x, y, w, h, 4);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = toolColor(g.tool);
-    ctx.fillText(label, x + w / 2, y + h / 2 + 0.5);
-  }
-  ctx.restore();
+  return [...groups.values()].map(g => ({ t: "T" + toolNumber(g.tool), c: toolColor(g.tool), x: g.minX, y: g.maxY }));
 }
 
-/** Maße einer Form – bei Polylinien direkt aus den Punkten (verlässlicher als gespeicherte Werte) */
 function boundsOf(s: any): { minX: number; maxY: number } | null {
   if (s.type === "polyline" && s.points?.length) {
     let minX = Infinity, maxY = -Infinity;

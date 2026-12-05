@@ -98,6 +98,31 @@ export function drawRack(ctx: CanvasRenderingContext2D, sx: (x: number) => numbe
   ctx.restore();
 }
 
+/** Werkzeug-Reihe für Rust (view2dRust.ts): Rahmen, Plätze, Einfahrten, Überschrift, Längensensor (mm) und Farben – oder null */
+export function rackDeco(): any {
+  const parts = rackParts();
+  if (!parts.length) return null;
+  const m = magazine(), z = drawingZero()!, light = isLight();
+  const b = rackBox(m, z)!, wide = m.entry === "fork" ? rackBox(m, z, true)! : null;
+  const sensor = probeSettings.sensorSet && probeSettings.tcMode === 1
+    ? { x: probeSettings.sx - z.x, y: probeSettings.sy - z.y, label: t("mag.sensor") } : null;
+  return {
+    box: [b.x0, b.y0, b.x1, b.y1], wide: wide ? [wide.x0, wide.y0, wide.x1, wide.y1] : null,
+    parts: parts.map(p => {
+      let arrow: number[] | null = null;
+      if (m.entry === "fork") {
+        const s = m.slots.find(q => q.n === p.n)!, o = slotInDrawing({ ...s, ...before(m, s) }, z);
+        arrow = [o.x, o.y];
+      }
+      return { n: p.n, x: p.x, y: p.y, size: p.size, dia: p.dia, color: p.color, flutes: p.flutes || 2, arrow };
+    }),
+    title: t("mag.title"), sensor,
+    line: light ? "#5b6472" : "#9aa5b5",
+    num: light ? "#22262c" : "#f0f2f5",
+    halo: light ? "rgba(255,255,255,0.85)" : "rgba(15,17,21,0.85)"
+  };
+}
+
 /** Reihe als Sperrzone in die Zeichnung: Eilfahrten darüber werden angehoben. Eine früher eingefügte wird ersetzt */
 export function insertRackZone(log: (s: string) => void) {
   const z = drawingZero(), m = magazine(), b = z && rackBox(m, z, true);

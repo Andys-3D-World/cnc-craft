@@ -8,8 +8,8 @@
 //! Grafikkarte; Verschieben und Zoomen ändern nur drei Zahlen. Gezeichnet werden nur Formen im Bild, beim Herauszoomen
 //! mit weniger Punkten (Stufen, wie das Überspringen in tracePath), dazu die Lineal-Zahlen, Sperrzonen und Skizzen
 //! (gestrichelt), „Werkzeug zu groß“, den roten Schein auf verbrauchter Fläche, die Material-Platte, das Fadenkreuz,
-//! Haltestege und Plasma-Anfahrten. Den Rest (Spannplatz, Werkzeug-Reihe, Werkzeug-Marken, Auswahlrahmen) zeichnet das
-//! Fenster darüber.
+//! Haltestege, Plasma-Anfahrten, Spannplatz, Werkzeug-Reihe und Werkzeug-Marken (deco.rs). Den Rest (Auswahlrahmen,
+//! Griffe) zeichnet das Fenster darüber.
 //! Nur Anzeige – nichts geht an die Maschine.
 #[path = "../src-tauri/src/generators.rs"]
 #[allow(dead_code, unused_imports)]
@@ -90,6 +90,7 @@ mod wt;
 #[path = "../src-tauri/src/gcodesim.rs"]
 #[allow(dead_code, unused_imports)]
 mod gcodesim;
+mod deco;
 #[path = "../src-tauri/src/jsmath.rs"]
 #[allow(dead_code, unused_imports)]
 mod jsmath;
@@ -114,6 +115,9 @@ mod ornament;
 #[path = "../src-tauri/src/landscape.rs"]
 #[allow(dead_code, unused_imports)]
 mod landscape;
+#[path = "../src-tauri/src/toolmesh.rs"]
+#[allow(dead_code, unused_imports)]
+mod toolmesh;
 #[path = "../src-tauri/src/nameconnect.rs"]
 #[allow(dead_code, unused_imports)]
 mod nameconnect;
@@ -867,6 +871,8 @@ pub struct View2d {
     tex_buf: WebGlBuffer,
     white: WebGlTexture,
     stock: Option<(StockInfo, Option<WebGlTexture>)>,
+    /// Spannplatz, Werkzeug-Reihe, Werkzeug-Marken (deco.rs)
+    deco: deco::DecoState,
     /// gezeichnete Linienstücke und Zeichen-Aufrufe im letzten Bild (zum Messen)
     last: (i32, i32),
 }
@@ -1121,7 +1127,7 @@ impl View2d {
         gl.bind_vertex_array(None);
         let (atlas, glyph_adv, cell_w, atlas_w) = glyph_atlas(&gl, 1.0)?;
         Ok(View2d {
-            gl, line, fill, u_line, u_hard, u_fill, levels, bands, grid, fill_vao, fill_buf, fills: vec![], locs, dashed, glow, tabs_under, tabs_over, leads, mark_vao, mark_buf, cross: None, ovl, tex, u_tex, tex_vao, tex_buf, white, stock: None,
+            gl, line, fill, u_line, u_hard, u_fill, levels, bands, grid, fill_vao, fill_buf, fills: vec![], locs, dashed, glow, tabs_under, tabs_over, leads, mark_vao, mark_buf, cross: None, ovl, tex, u_tex, tex_vao, tex_buf, white, stock: None, deco: deco::DecoState::new(),
             geos: HashMap::new(), order: vec![], bbox_all: [0.0; 4], selected: HashSet::new(), light: false,
             bg: css("#1b1d22"), bed: css("#23262d"), grid_minor: css("#2a2e36"), grid_major: css("#363b45"), last: (0, 0),
             label: css("#6d6d7c"), text, u_text, text_vao, text_buf, atlas, glyph_adv, cell_w, atlas_w, atlas_k: 1.0, u_dpr,
@@ -1206,6 +1212,11 @@ impl View2d {
         };
         self.stock = Some((st, tex));
         Ok(())
+    }
+
+    /// Spannplatz, Werkzeug-Reihe und Werkzeug-Marken (JSON, siehe deco.rs)
+    pub fn set_deco(&mut self, json: &str) -> Result<(), JsValue> {
+        self.set_deco_json(json)
     }
 
     /// Maschinen-Fadenkreuz in mm (NaN = keins)
@@ -1436,7 +1447,9 @@ impl View2d {
         }
         let css_scale = scale;
         let (scale, off_x, off_y) = (scale * k, off_x * k, off_y * k);
-        let gl = &self.gl;
+        // eigener Griff auf die Grafikkarte (kein Ausleihen von self: Spannplatz und Marken malen zwischendurch Bildchen)
+        let gl = &self.gl.clone();
+        let fr = deco::Frame { w: width as f64, h: height as f64, scale, ox: off_x, oy: off_y, bedh: bed_h * MM_TO_PIXEL, k };
         let bed_hpx = bed_h * MM_TO_PIXEL;
         let sx = |x: f64| x * scale + off_x;
         let sy = |y: f64| (bed_hpx - y) * scale + off_y;
@@ -1586,6 +1599,12 @@ impl View2d {
                 draw_layer(gl, &self.locs, &self.ovl, None);
             }
         }
+
+        // Spannplatz und Werkzeug-Reihe (wie im Fenster nach der Platte, unter den Formen)
+        self.draw_deco_under(&fr);
+        gl.use_program(Some(&self.line));
+        set_view(&self.u_line);
+        gl.uniform1f(Some(&self.u_hard), 0.0);
 
         // sichtbarer Ausschnitt (Welt-Pixel)
         let m = 40.0 / scale;
@@ -1742,6 +1761,10 @@ impl View2d {
                 draw_layer(gl, &self.locs, &self.grid, None);
             }
         }
+
+        // Werkzeug-Marken T1, T2 … (über den Formen, unter dem Fadenkreuz – wie im Fenster)
+        self.draw_badges(&fr);
+        gl.use_program(Some(&self.line));
 
         // Maschinen-Fadenkreuz (Bildschirm-Pixel): Kreis 6 px, Kreuz 12 px, rot
         if let Some((cx, cy)) = self.cross.filter(|c| c.0.is_finite() && c.1.is_finite()) {

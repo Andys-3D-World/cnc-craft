@@ -164,8 +164,7 @@ export function drawEverything(
 
   // 5b. Material-Platte: verbrauchte Fläche (schraffiert) + Plattenumriss
   if (!rustBase) drawStock(ctx, sx, sy, scale); // sonst zeichnet Rust die Platte
-  drawPlace(ctx, sx, sy);
-  drawRack(ctx, sx, sy);
+  if (!rustBase) { drawPlace(ctx, sx, sy); drawRack(ctx, sx, sy); } // sonst zeichnet Rust Spannplatz und Reihe
   const checkUsed = hasUsedArea();
 
   // 5c. Bilder (Bildgravur) unter allen Konturen
@@ -236,7 +235,7 @@ export function drawEverything(
   }
 
   // 6b. Werkzeug-Marken T1, T2 … (nur wenn mehrere Werkzeuge benutzt werden)
-  if (options.showTools && !laser && !plasma && !lathe) drawToolBadges(ctx, shapes, sx, sy);
+  if (!rustBase && options.showTools && !laser && !plasma && !lathe) drawToolBadges(ctx, shapes, sx, sy);
   // Plasma: Anfahrbahnen, Einstichpunkte, Schneidrichtung; Laser: Haltestege (gelb) auf der Kontur (bei Rust: Rust)
   if (plasma && !rustBase) drawPlasmaLeads(ctx, shapes, sx, sy);
   if (laser && !rustBase) drawLaserTabs(ctx, shapes, sx, sy);

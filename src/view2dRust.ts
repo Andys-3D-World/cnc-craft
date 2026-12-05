@@ -4,9 +4,9 @@
  * Rust zeichnet über die Grafikkarte auf eine eigene Fläche HINTER der bisherigen: Hintergrund, Bett, Raster, Bett-Rand,
  * Lineal-Zahlen, die normalen Formen, die Fräserbreite (auch Plasma-Schnittspalt, Taschen) und die Füllung der
  * Laser-Ebenen, Sperrzonen, Skizzen von 3D-Körpern, den roten Schein auf verbrauchter Fläche, „Werkzeug zu groß“ und das
- * Maschinen-Fadenkreuz, die Material-Platte (verbrauchte Fläche, Umriss), Haltestege und Plasma-Anfahrten (Einstich,
- * Pfeil, Punkt). Die bisherige Fläche bleibt darüber durchsichtig und zeichnet alles andere wie gewohnt (Spannplatz,
- * Werkzeug-Reihe, Werkzeug-Marken, Auswahlrahmen …).
+ * Maschinen-Fadenkreuz, die Material-Platte (verbrauchte Fläche, Umriss), Haltestege, Plasma-Anfahrten (Einstich,
+ * Pfeil, Punkt), Spannplatz, Werkzeug-Reihe und Werkzeug-Marken. Die bisherige Fläche bleibt darüber durchsichtig und
+ * zeichnet alles andere wie gewohnt (Auswahlrahmen, Griffe …).
  * Wo Rust noch nicht alles kann (Bilder, Materialansicht, Kamerabild), zeichnet das Fenster wie bisher.
  * Hier wird nichts gerechnet: nur nachschlagen, womit eine Form gezeichnet wird (Werkzeug, Ebene), abgleichen, was sich
  * geändert hat, und Rust zeichnen lassen. Nur Anzeige.
@@ -24,6 +24,9 @@ import { loadRustUi } from "./rustUi";
 import { isInch } from "./units";
 import { getStock, hasUsedArea, shapeOnUsedArea, stockOptions } from "./stock";
 import { liveMachinePos } from "./render";
+import { toolBadges } from "./toolView";
+import { placeDeco } from "./placesView";
+import { rackDeco } from "./rackView";
 
 interface RustView {
   add(changed: string): number;
@@ -32,6 +35,7 @@ interface RustView {
   set_selected(json: string): void;
   set_theme(json: string, light: boolean): void;
   set_crosshair(x: number, y: number): void;
+  set_deco(json: string): void;
   set_stock(info: string, used: Uint8Array): void;
   draw(width: number, height: number, offX: number, offY: number, scale: number, bedW: number, bedH: number, inch: boolean, dpr: number, finish: boolean): void;
   last_stats(): Int32Array | number[];
@@ -42,7 +46,7 @@ let glCanvas: HTMLCanvasElement | null = null;
 let loading: Promise<void> | null = null;
 let failed = false;
 const sigs = new Map<string, number>();
-let lastOrder = "", lastSel = "", lastTheme = "", lastStock = "", radius = "";
+let lastOrder = "", lastSel = "", lastTheme = "", lastStock = "", lastDeco = "", radius = "";
 /** Formen, die noch nach Rust müssen (neu oder geändert), und ob Rust neu aufbauen muss */
 let queue: any[] = [], rebuild = false, pumping = false;
 /** bis zu so vielen Punkten geht Neues sofort nach Rust, darüber in Häppchen im Hintergrund */
@@ -238,6 +242,10 @@ export function rust2dDraw(host: HTMLCanvasElement, shapes: any[], selected: str
     };
     const stockKey = JSON.stringify(info) + ps.version;
     if (stockKey !== lastStock) { view.set_stock(JSON.stringify(info), ps.used); lastStock = stockKey; }
+    // Spannplatz, Werkzeug-Reihe, Werkzeug-Marken (nur Lage und Farben; Rust malt)
+    const showBadges = options.showTools && !isLaser() && !isPlasma() && !isLathe();
+    const deco = JSON.stringify({ badges: showBadges ? toolBadges(shapes) : [], place: placeDeco(), rack: rackDeco() });
+    if (deco !== lastDeco) { view.set_deco(deco); lastDeco = deco; }
     const t1 = performance.now();
     view.draw(gw, gh, offX, offY, scale, bedW, bedH, isInch(), gw / host.width, false);
     const k = view.last_stats();
