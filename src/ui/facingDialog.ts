@@ -11,7 +11,8 @@ import { t, ascii, tMm } from "../i18n/i18n";
 import { getTools, MillingTool, DEFAULT_PLUNGE, cutDiameter } from "../toolLibrary";
 import { spindleCode } from "../spindleDir";
 import { loadGcodeFromText } from "../machineStream";
-import { facingPath, FacingParams } from "../facing";
+import { facingPath, facingJsonOk, FacingParams } from "../facing";
+import { rustNow } from "../wasm/rustNow";
 import { options } from "../editor/editorState";
 import { loadRustUi } from "../rustUi";
 
@@ -37,8 +38,21 @@ function pickTool(tools: MillingTool[]): MillingTool | null {
   return tools.filter(x => x.type === "endmill" || x.type === "bullnose").sort((a, b) => b.diameter - a.diameter)[0] || tools[0] || null;
 }
 
-/** G-Code für eine Seite (für beide Seiten derselbe) */
+const FACE_TEXTS = ["face.gcHead", "gc.tool", "gc.unitMm", "gc.absolute", "gc.safeZ", "gc.spindleOn", "gc.spinUp", "gc.spindleOff", "gc.park", "gc.end"];
+
+/** G-Code für eine Seite (für beide Seiten derselbe) – aus Rust (src-wasm/facing.rs), sonst hier gerechnet */
 export function facingGcode(p: FacingParams, tool: MillingTool, rpm: number): string | null {
+  if (facingJsonOk(p) && Number.isFinite(tool.diameter) && Number.isFinite(rpm)) {
+    const r = rustNow<{ g: string | null }>("facing_gcode", {
+      p, texts: Object.fromEntries(FACE_TEXTS.map(k => [k, ascii(tMm(k))])), name: ascii(String(tool.name)), d: tool.diameter, rpm, spindle: spindleCode("M3"),
+    });
+    if (r && (r.g === null || typeof r.g === "string")) return r.g;
+  }
+  return facingGcodeTs(p, tool, rpm);
+}
+
+/** dieselbe Rechnung in TypeScript (Ersatz ohne WebAssembly) */
+export function facingGcodeTs(p: FacingParams, tool: MillingTool, rpm: number): string | null {
   const res = facingPath(p);
   if (!res.lines.length) return null;
   const c = (key: string, v?: Record<string, string | number>) => `(${ascii(tMm(key, v))})`;

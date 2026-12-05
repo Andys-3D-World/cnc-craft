@@ -15,6 +15,7 @@ pub mod stlshade;
 pub mod imgextra;
 pub mod toolprofile;
 pub mod gcode3d;
+pub mod facing;
 
 #[path = "../src-tauri/src/jsmath.rs"] pub mod jsmath;
 #[path = "../src-tauri/src/gcodesim.rs"] pub mod gcodesim;
@@ -154,6 +155,14 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
         "plasma_generate" => json!(plasmagcode::generate(&parse(a, "job")?)?),
         // Umriss eines Fräsers im Werkzeug-Dialog (toolprofile.rs, früher cutterProfile/fullProfile in src/toolGraphics.ts)
         "tool_profile" => toolprofile::run(&a["g"]),
+        // Planfräsen (facing.rs, früher facingPath in src/facing.ts und facingGcode in src/ui/facingDialog.ts)
+        "facing_path" => facing::path_json(&a["p"]),
+        "facing_gcode" => {
+            let texts = a["texts"].as_object().ok_or("facing_gcode: texts")?.iter().map(|(k, v)| (k.clone(), v.as_str().unwrap_or("").to_string())).collect();
+            let num = |k: &str| a.get(k).and_then(|v| v.as_f64()).unwrap_or(f64::NAN);
+            let g = facing::gcode(&facing::params(&a["p"]), &texts, a["name"].as_str().unwrap_or(""), num("d"), num("rpm"), a["spindle"].as_str().unwrap_or("M3"));
+            json!({ "g": g })
+        }
         "lathe_generate" => json!(lathe::generate(&parse(a, "job")?)?),
         "lathe_plan" => json!(lathe::plan_for(&parse(a, "job")?)?),
         "lathe_state" => lathe::material_state(&parse(a, "job")?),

@@ -11,8 +11,10 @@
  * Die Zeilen laufen über den Rand hinaus, damit auch die Kanten ganz geplant sind.
  * Mit `bounds` (Opferplatte: das Bett) bleibt die Fräsermitte innerhalb dieser Grenzen – sonst führe sie über
  * die Endschalter hinaus. Der Radius ragt dann trotzdem bis an den Rand (bei Ø 30 mm also 15 mm weiter).
- * Keine Abhängigkeiten (läuft auch in den Tests mit `npm test`).
+ * Gerechnet wird in Rust (src-wasm/facing.rs, Befehl facing_path); facingPathTs bleibt als Ersatz ohne WebAssembly
+ * (tests/facingRust.test.ts vergleicht beide).
  */
+import { rustNow } from "./wasm/rustNow.ts";
 
 export interface FacingParams {
   x0: number; y0: number;   // linke untere Ecke der Fläche (mm)
@@ -31,8 +33,23 @@ export interface FacingResult { lines: string[]; passes: number; rows: number; l
 
 const f3 = (v: number) => String(+v.toFixed(3));
 
-/** Fräsbahn (nur Bewegungen, ohne Kopf/Spindel). Leer bei unsinnigen Werten. */
+/** Werte, die JSON tragen kann (keine NaN/Unendlich/Texte) – sonst rechnet das Fenster selbst */
+export function facingJsonOk(p: FacingParams): boolean {
+  const fin = (v: unknown) => typeof v === "number" && Number.isFinite(v);
+  const B = p.bounds;
+  return [p.x0, p.y0, p.w, p.h, p.depth, p.stepZ, p.toolD, p.stepOver, p.feed, p.plunge, p.safeZ].every(fin)
+    && (p.dir === "x" || p.dir === "y") && (B === undefined || (!!B && [B.x0, B.y0, B.x1, B.y1].every(fin)));
+}
+
+/** Fräsbahn (nur Bewegungen, ohne Kopf/Spindel). Leer bei unsinnigen Werten. Aus Rust, sonst hier gerechnet. */
 export function facingPath(p: FacingParams): FacingResult {
+  const r = facingJsonOk(p) ? rustNow<FacingResult>("facing_path", { p }) : null;
+  if (r && Array.isArray(r.lines) && r.lines.every(l => typeof l === "string") && [r.passes, r.rows, r.length].every(v => typeof v === "number")) return r;
+  return facingPathTs(p);
+}
+
+/** dieselbe Rechnung in TypeScript (Ersatz ohne WebAssembly) */
+export function facingPathTs(p: FacingParams): FacingResult {
   const empty = { lines: [], passes: 0, rows: 0, length: 0 };
   if (!(p.w > 0 && p.h > 0 && p.depth > 0 && p.toolD > 0 && p.stepZ > 0)) return empty;
   const r = p.toolD / 2;
