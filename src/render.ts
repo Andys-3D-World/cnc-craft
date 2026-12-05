@@ -12,7 +12,6 @@ import { canvasColors, isLight } from "./theme";
 import { arcGeometry, shapeBounds } from "./shapeTransform";
 import { options } from "./editor/editorState";
 import { drawToolBands, drawToolBadges, drawLaserTabs, setTooBig } from "./toolView";
-import { rust2dTooBig } from "./view2dRust";
 import { isLaser, isLathe, isPlasma, isPlotter } from "./machineMode";
 import { cutForShape } from "./plasmaCuts";
 import { drawPlasmaLeads } from "./plasmaCam";
@@ -164,7 +163,7 @@ export function drawEverything(
   const lathe = isLathe(); // Drehen: die Form ist eine Kontur, keine Fräsbahn
 
   // 5b. Material-Platte: verbrauchte Fläche (schraffiert) + Plattenumriss
-  drawStock(ctx, sx, sy, scale);
+  if (!rustBase) drawStock(ctx, sx, sy, scale); // sonst zeichnet Rust die Platte
   drawPlace(ctx, sx, sy);
   drawRack(ctx, sx, sy);
   const checkUsed = hasUsedArea();
@@ -179,7 +178,8 @@ export function drawEverything(
     if (options.showTools) drawToolBands(ctx, shapes, sx, sy, scale, plasmaBand, rustBase);
   }
   else if (options.showTools && !lathe && !isPlotter()) drawToolBands(ctx, shapes.filter((s: any) => !s.noMill), sx, sy, scale, undefined, rustBase);
-  if (rustBase) { const big = rust2dTooBig(); setTooBig(big.size ? shapes.filter((s: any) => big.has(s.id)) : []); }
+  // „Werkzeug zu groß“ zeichnet dann Rust (rot gestrichelt)
+  if (rustBase) setTooBig([]);
 
   // 6. Formen
   const selected = new Set(selectedShapeIds);
@@ -188,7 +188,8 @@ export function drawEverything(
   // Nur Formen im sichtbaren Bereich zeichnen (beim Hineinzoomen in große Zeichnungen viel schneller).
   // Bewusst je Form ein eigener Pfad: ein riesiger gemeinsamer Pfad ist im Browser langsamer (gemessen).
   const view = visibleWorld(canvas, offsetX, offsetY, scale, bedHPx);
-  for (const shape of shapes) {
+  // Rust hat alle Formen schon gezeichnet (auch Sperrzonen, Skizzen und den roten Schein auf verbrauchter Fläche)
+  if (!rustBase) for (const shape of shapes) {
     if (!inView(shape, view)) continue;
     const isSel = selected.has(shape.id);
     if (shape.keepOut) {
@@ -217,17 +218,6 @@ export function drawEverything(
       ctx.restore();
       continue;
     }
-    // Rust hat die Linie schon gezeichnet: hier nur noch der rote Schein auf verbrauchter Fläche
-    if (rustBase) {
-      if (checkUsed && shapeOnUsedArea(shape)) {
-        ctx.beginPath();
-        tracePath(ctx, shape, sx, sy, scale);
-        ctx.strokeStyle = "rgba(255,60,60,0.55)";
-        ctx.lineWidth = 6;
-        ctx.stroke();
-      }
-      continue;
-    }
     ctx.strokeStyle = isSel ? (isLight() ? "#12924f" : "#34d17b") : laser ? (layerForShape(shape)?.color || "#ff4040") : lathe ? (isLight() ? "#1a6fb5" : "#36b3ff") : modeColor(shape.millingMode);
     ctx.lineWidth = isSel ? 2.2 : 1.5;
     ctx.beginPath();
@@ -250,8 +240,8 @@ export function drawEverything(
   // Laser: Haltestege (gelb) auf der Kontur
   if (laser) drawLaserTabs(ctx, shapes, sx, sy);
 
-  // 7. Maschinen-Fadenkreuz
-  drawCrosshair(ctx, sx, sy);
+  // 7. Maschinen-Fadenkreuz (bei Rust zeichnet es Rust)
+  if (!rustBase) drawCrosshair(ctx, sx, sy);
 }
 
 function drawCrosshair(ctx: CanvasRenderingContext2D, sx: (x: number) => number, sy: (y: number) => number) {

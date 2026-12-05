@@ -3,8 +3,10 @@
  *
  * Rust zeichnet über die Grafikkarte auf eine eigene Fläche HINTER der bisherigen: Hintergrund, Bett, Raster, Bett-Rand,
  * Lineal-Zahlen, die normalen Formen, die Fräserbreite (auch Plasma-Schnittspalt, Taschen) und die Füllung der
- * Laser-Ebenen. Die bisherige Fläche bleibt darüber durchsichtig und zeichnet alles andere wie gewohnt (Haltestege,
- * Sperrzonen, Skizzen, Plasma-Anfahrten, Material-Platte, Fadenkreuz, Auswahlrahmen …).
+ * Laser-Ebenen, Sperrzonen, Skizzen von 3D-Körpern, den roten Schein auf verbrauchter Fläche, „Werkzeug zu groß“ und das
+ * Maschinen-Fadenkreuz und die Material-Platte (verbrauchte Fläche, Umriss). Die bisherige Fläche bleibt darüber
+ * durchsichtig und zeichnet alles andere wie gewohnt (Haltestege, Plasma-Anfahrten, Spannplatz, Werkzeug-Reihe,
+ * Werkzeug-Marken, Auswahlrahmen …).
  * Wo Rust noch nicht alles kann (Bilder, Materialansicht, Kamerabild), zeichnet das Fenster wie bisher.
  * Hier wird nichts gerechnet: nur nachschlagen, womit eine Form gezeichnet wird (Werkzeug, Ebene), abgleichen, was sich
  * geändert hat, und Rust zeichnen lassen. Nur Anzeige.
@@ -19,6 +21,8 @@ import { materialView } from "./materialView";
 import { cameraUnderlay } from "./camera/cameraOverlay";
 import { loadRustUi } from "./rustUi";
 import { isInch } from "./units";
+import { getStock, hasUsedArea, shapeOnUsedArea, stockOptions } from "./stock";
+import { liveMachinePos } from "./render";
 
 interface RustView {
   add(changed: string): number;
@@ -26,6 +30,8 @@ interface RustView {
   sync(changed: string, order: string): number;
   set_selected(json: string): void;
   set_theme(json: string, light: boolean): void;
+  set_crosshair(x: number, y: number): void;
+  set_stock(info: string, used: Uint8Array): void;
   draw(width: number, height: number, offX: number, offY: number, scale: number, bedW: number, bedH: number, inch: boolean, dpr: number, finish: boolean): void;
   last_stats(): Int32Array | number[];
 }
@@ -35,7 +41,7 @@ let glCanvas: HTMLCanvasElement | null = null;
 let loading: Promise<void> | null = null;
 let failed = false;
 const sigs = new Map<string, number>();
-let lastOrder = "", lastSel = "", lastTheme = "", radius = "";
+let lastOrder = "", lastSel = "", lastTheme = "", lastStock = "", radius = "";
 /** Formen, die noch nach Rust müssen (neu oder geändert), und ob Rust neu aufbauen muss */
 let queue: any[] = [], rebuild = false, pumping = false;
 /** bis zu so vielen Punkten geht Neues sofort nach Rust, darüber in Häppchen im Hintergrund */
@@ -74,17 +80,25 @@ export function rust2dWanted(shapes: any[]): boolean {
   return !!options.rust2d && !failed && !materialView() && !cameraUnderlay.on && !shapes.some(s => s?.type === "image");
 }
 
-/** Formen, die Rust zeichnet: alles außer Sperrzonen, Skizzen und Bildern (die zeichnet weiter das Fenster) */
-const byRust = (s: any) => s && !s.keepOut && !s.noMill && s.type !== "image";
+/** Formen, die Rust zeichnet: alles außer Bildern (die zeichnet weiter das Fenster) */
+const byRust = (s: any) => s && s.type !== "image";
 
 /** Punkte-Listen, schon geprüft: gleiche Liste und gleiche Länge = gleiche Punkte (außer bei ausgewählten Formen, die
  * werden immer ganz geprüft – nur dort ändert man einzelne Punkte, ohne dass die Liste neu entsteht) */
 const known = new WeakMap<object, { n: number; h: number }>();
 
 /** Womit eine Form gezeichnet wird – nachgeschlagen in Werkzeugen, Laser-Ebenen, Plasma-Schnitten (wie render.ts / toolView.ts) */
-interface Look { band: { d: number; color: string } | null; stroke: string | null; fill: { group: string; color: string } | null }
-function lookOf(s: any): Look {
-  const look: Look = { band: null, stroke: null, fill: null };
+interface Look {
+  band: { d: number; color: string } | null; stroke: string | null; fill: { group: string; color: string } | null;
+  /** Sperrzone oder Skizze eines 3D-Körpers (gestrichelt, ohne Werkzeug); used = liegt auf verbrauchter Fläche */
+  kind: "keep" | "sketch" | null; used: boolean;
+}
+function lookOf(s: any, used: boolean): Look {
+  const look: Look = { band: null, stroke: null, fill: null, kind: null, used: false };
+  if (s.keepOut) look.kind = "keep";
+  else if (s.noMill) look.kind = "sketch";
+  if (look.kind) return look;
+  look.used = used && shapeOnUsedArea(s);
   if (isLaser()) {
     const l = layerForShape(s);
     look.stroke = l?.color || "#ff4040";
@@ -104,7 +118,7 @@ function lookOf(s: any): Look {
 function sigOf(s: any, selected: boolean, look: Look): number {
   let h = 2166136261;
   const mix = (v: number) => { h = Math.imul(h ^ ((v * 4096) | 0), 16777619); h = Math.imul(h ^ ((v / 1048576) | 0), 16777619); };
-  const text = `${s.type}|${s.millingMode ?? ""}|${s.closed ? 1 : 0}|${look.band ? look.band.d + look.band.color : ""}|${look.stroke ?? ""}|${look.fill ? look.fill.group + look.fill.color : ""}`;
+  const text = `${s.type}|${s.millingMode ?? ""}|${s.closed ? 1 : 0}|${look.band ? look.band.d + look.band.color : ""}|${look.stroke ?? ""}|${look.fill ? look.fill.group + look.fill.color : ""}|${look.kind ?? ""}|${look.used ? 1 : 0}`;
   for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
   for (const v of [s.x, s.y, s.w, s.h, s.midX, s.midY]) mix(typeof v === "number" ? v : NaN);
   const pts = s.points;
@@ -148,12 +162,13 @@ export function rust2dDraw(host: HTMLCanvasElement, shapes: any[], selected: str
   // nur Geändertes nach Rust schicken
   const order: string[] = [], seen = new Set<string>();
   const sel = new Set(selected);
+  const used = hasUsedArea();
   shapes.forEach((s, i) => {
     if (!byRust(s)) return;
     const id = typeof s.id === "string" && s.id && !seen.has(s.id) ? s.id : `#${i}`;
     seen.add(id);
     order.push(id);
-    const look = lookOf(s), sig = sigOf(s, sel.has(s.id), look);
+    const look = lookOf(s, used), sig = sigOf(s, sel.has(s.id), look);
     if (sigs.get(id) !== sig) { sigs.set(id, sig); queue.push(slim(s, id, look)); }
   });
   for (const id of [...sigs.keys()]) if (!seen.has(id)) sigs.delete(id);
@@ -173,6 +188,16 @@ export function rust2dDraw(host: HTMLCanvasElement, shapes: any[], selected: str
     if (selKey !== lastSel) { view.set_selected(JSON.stringify(selected)); lastSel = selKey; }
     const theme = JSON.stringify(canvasColors()) + isLight();
     if (theme !== lastTheme) { view.set_theme(JSON.stringify(canvasColors()), isLight()); lastTheme = theme; }
+    view.set_crosshair(liveMachinePos.x, liveMachinePos.y);
+    // Material-Platte (wie drawStock in stock.ts): nur nach Rust, wenn sie sich geändert hat
+    const ps = getStock();
+    const info = {
+      x: ps.x, y: ps.y, w: ps.w, h: ps.h, cell: ps.cell, cols: ps.cols, rows: ps.rows, own: ps.own,
+      used: stockOptions.show && used,
+      outline: !!(ps.x || ps.y || Math.abs(ps.w - bedW) > 0.01 || Math.abs(ps.h - bedH) > 0.01)
+    };
+    const stockKey = JSON.stringify(info) + ps.version;
+    if (stockKey !== lastStock) { view.set_stock(JSON.stringify(info), ps.used); lastStock = stockKey; }
     const t1 = performance.now();
     view.draw(gw, gh, offX, offY, scale, bedW, bedH, isInch(), gw / host.width, false);
     const k = view.last_stats();

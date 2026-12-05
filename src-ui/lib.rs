@@ -6,8 +6,10 @@
 //! und die Füllung der Laser-Ebenen (gerade/ungerade wie beim Lasern).
 //! Die Formen werden einmal zerlegt (shapes.rs, polyoffset.rs – dieselbe Rechnung wie überall) und liegen dann auf der
 //! Grafikkarte; Verschieben und Zoomen ändern nur drei Zahlen. Gezeichnet werden nur Formen im Bild, beim Herauszoomen
-//! mit weniger Punkten (Stufen, wie das Überspringen in tracePath), dazu die Lineal-Zahlen. Den Rest (Haltestege, Sperrzonen,
-//! Plasma-Anfahrten, Material-Platte, Fadenkreuz, Auswahlrahmen) zeichnet das Fenster darüber.
+//! mit weniger Punkten (Stufen, wie das Überspringen in tracePath), dazu die Lineal-Zahlen, Sperrzonen und Skizzen
+//! (gestrichelt), „Werkzeug zu groß“, den roten Schein auf verbrauchter Fläche, die Material-Platte und das Fadenkreuz.
+//! Den Rest (Haltestege, Plasma-Anfahrten, Spannplatz, Werkzeug-Reihe, Werkzeug-Marken, Auswahlrahmen) zeichnet das
+//! Fenster darüber.
 //! Nur Anzeige – nichts geht an die Maschine.
 #[path = "../src-tauri/src/generators.rs"]
 #[allow(dead_code, unused_imports)]
@@ -187,9 +189,9 @@ const MM_TO_PIXEL: f64 = 2.0;
 /// Linien als Kapseln (runde Enden und Ecken, weiche Kanten). Breite > 0: Bildschirm-Pixel (CSS, mal u_dpr); < 0: Welt-Pixel
 /// (Fräserbreite – wächst mit dem Zoom, mindestens 1 Pixel)
 const LINE_VS: &str = r#"#version 300 es
-in vec2 a_p0; in vec2 a_p1; in float a_w; in vec4 a_col;
+in vec2 a_p0; in vec2 a_p1; in float a_w; in vec4 a_col; in vec3 a_dash;
 uniform vec2 u_canvas; uniform float u_scale; uniform vec2 u_off; uniform float u_bedh; uniform float u_dpr;
-out vec4 v_col; out vec2 v_px; flat out vec2 v_a; flat out vec2 v_b; flat out float v_hw;
+out vec4 v_col; out vec2 v_px; flat out vec2 v_a; flat out vec2 v_b; flat out float v_hw; flat out vec3 v_dash;
 vec2 scr(vec2 p) { return vec2(p.x * u_scale + u_off.x, (u_bedh - p.y) * u_scale + u_off.y); }
 void main() {
   vec2 s0 = scr(a_p0), s1 = scr(a_p1), d = s1 - s0;
@@ -200,15 +202,24 @@ void main() {
   vec2 p = mix(s0, s1, along) + n * side * e + t * (along * 2.0 - 1.0) * e;
   gl_Position = vec4(p.x / u_canvas.x * 2.0 - 1.0, 1.0 - p.y / u_canvas.y * 2.0, 0.0, 1.0);
   v_col = a_col; v_px = p; v_a = s0; v_b = s1; v_hw = hw;
+  // gestrichelt: Weg bis zum Anfang des Stücks (Bildschirm-Pixel), Strich und Lücke (CSS-Pixel mal u_dpr); 0 = durchgehend
+  v_dash = vec3(a_dash.x * u_scale, a_dash.yz * u_dpr);
 }"#;
 const LINE_FS: &str = r#"#version 300 es
 precision highp float;
-in vec4 v_col; in vec2 v_px; flat in vec2 v_a; flat in vec2 v_b; flat in float v_hw; out vec4 o;
+in vec4 v_col; in vec2 v_px; flat in vec2 v_a; flat in vec2 v_b; flat in float v_hw; flat in vec3 v_dash; out vec4 o;
 uniform float u_hard;
 void main() {
   vec2 ab = v_b - v_a, ap = v_px - v_a;
-  float h = clamp(dot(ap, ab) / max(dot(ab, ab), 1e-9), 0.0, 1.0);
+  float t = dot(ap, ab) / max(dot(ab, ab), 1e-9), h = clamp(t, 0.0, 1.0);
   float c = clamp(v_hw + 0.5 - length(ap - ab * h), 0.0, 1.0);
+  // Strichel wie setLineDash mit runden Enden: Abstand zum nächsten Strich entlang der Linie und quer dazu
+  if (v_dash.y > 0.0) {
+    float per = v_dash.y + v_dash.z, u = mod(v_dash.x + t * length(ab), per);
+    float da = u < v_dash.y ? 0.0 : min(u - v_dash.y, per - u);
+    float dp = length(ap - ab * t);
+    c = min(c, clamp(v_hw + 0.5 - sqrt(da * da + dp * dp), 0.0, 1.0));
+  }
   // Fräserbreite: harte Kante – jedes Pixel ganz oder gar nicht, sonst blockiert ein weicher Rand (Schablone „jedes Pixel
   // einmal“) das nächste Stück, und die runden Enden der Stücke bleiben als Kreisbögen sichtbar (gefunden von Andreas)
   if (u_hard > 0.5) { if (c < 0.5) discard; c = 1.0; }
@@ -228,6 +239,39 @@ const FILL_FS: &str = r#"#version 300 es
 precision mediump float;
 uniform vec4 u_col; out vec4 o;
 void main() { o = vec4(u_col.rgb * u_col.a, u_col.a); }"#;
+
+/// Bilder in Welt-Lage (verbrauchte Fläche der Platte, getönte Rechtecke): Ecke + Bildlage, Bild mal Farbe
+const TEX_VS: &str = r#"#version 300 es
+in vec4 a_pv;
+uniform vec2 u_canvas; uniform float u_scale; uniform vec2 u_off; uniform float u_bedh; out vec2 v_uv;
+void main() {
+  vec2 p = vec2(a_pv.x * u_scale + u_off.x, (u_bedh - a_pv.y) * u_scale + u_off.y);
+  gl_Position = vec4(p.x / u_canvas.x * 2.0 - 1.0, 1.0 - p.y / u_canvas.y * 2.0, 0.0, 1.0);
+  v_uv = a_pv.zw;
+}"#;
+const TEX_FS: &str = r#"#version 300 es
+precision mediump float;
+in vec2 v_uv; uniform sampler2D u_tex; uniform vec4 u_col; out vec4 o;
+void main() { vec4 c = texture(u_tex, v_uv) * u_col; if (c.a <= 0.0) discard; o = vec4(c.rgb * c.a, c.a); }"#;
+
+/// Material-Platte (stock.ts): Lage und Raster in mm, verbrauchte Zellen als Bild
+#[derive(serde::Deserialize, Default)]
+#[serde(default)]
+struct StockInfo {
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+    cell: f64,
+    cols: u32,
+    rows: u32,
+    /// verbrauchte Fläche zeigen (Schalter an und etwas verbraucht)
+    used: bool,
+    /// Plattenumriss zeigen (Platte kleiner/größer als der Arbeitsraum oder verschoben)
+    outline: bool,
+    /// eingetragenes Rohteil: Fläche leicht tönen
+    own: bool,
+}
 
 /// Lineal-Zahlen: Zeichen aus einem kleinen Bild (einmal mit derselben Schrift gemalt wie im Fenster), Bildschirm-Pixel
 const TEXT_VS: &str = r#"#version 300 es
@@ -342,8 +386,21 @@ struct Geo {
     pocket: Vec<Loop>,
     /// Laser-Ebene mit Füllung: Ebene, Farbe, Flächen
     lfill: Option<(String, Rgba, Vec<Loop>)>,
-    /// Werkzeug passt nicht hinein (das Fenster markiert die Form rot gestrichelt)
+    /// Werkzeug passt nicht hinein (rot gestrichelt über der Linie, wie markTooBig in toolView.ts)
     too_big: bool,
+    /// Art: normale Form, Sperrzone (rot gestrichelt, leicht gefüllt) oder Skizze eines 3D-Körpers (grau gestrichelt)
+    style: Style,
+    /// liegt auf schon verbrauchter Fläche der Platte (roter Schein unter der Linie)
+    used: bool,
+    /// Umriss je Pfad mit Weg ab Pfad-Anfang (für Strichel) – nur bei Sperrzonen, Skizzen und „Werkzeug zu groß“
+    outline: Vec<Vec<(Seg, f32)>>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Style {
+    Normal,
+    Keep,
+    Sketch,
 }
 
 fn segs_of(pts: &[[f64; 2]], closed: bool, out: &mut Vec<Seg>) {
@@ -500,7 +557,43 @@ fn geo_of(s: &Value) -> Geo {
         };
         Some((group, col, loops))
     });
-    Geo { mode, stroke, bbox, segs, band, band_w, band_col, pocket, lfill, too_big }
+    let style = match s.get("kind").and_then(|k| k.as_str()) {
+        Some("keep") => Style::Keep,
+        Some("sketch") => Style::Sketch,
+        _ => Style::Normal,
+    };
+    let used = style == Style::Normal && s.get("used").and_then(|u| u.as_bool()).unwrap_or(false);
+    // Umriss mit Weg ab Anfang: Strichel laufen über die Ecken weiter und fangen je Pfad neu an (wie im Fenster)
+    let outline = if style != Style::Normal || too_big {
+        paths
+            .iter()
+            .filter(|p| p.pts.len() > 1)
+            .map(|p| {
+                let mut v: Vec<[f64; 2]> = p.pts.iter().map(xy).collect();
+                // markTooBig zieht Polylinien immer geschlossen
+                if p.closed || (style == Style::Normal && kind == "polyline") {
+                    v.push(v[0]);
+                }
+                let mut d = 0.0;
+                v.windows(2)
+                    .map(|w| {
+                        let s = ([w[0][0] as f32, w[0][1] as f32, w[1][0] as f32, w[1][1] as f32], d as f32);
+                        d += hypot(w[1][0] - w[0][0], w[1][1] - w[0][1]);
+                        s
+                    })
+                    .collect()
+            })
+            .collect()
+    } else {
+        vec![]
+    };
+    Geo { mode, stroke, bbox, segs, band, band_w, band_col, pocket, lfill, too_big, style, used, outline }
+}
+fn red_cross() -> Rgba {
+    [0xff, 0x4d, 0x4d, 0xff]
+}
+fn hypot(a: f64, b: f64) -> f64 {
+    (a * a + b * b).sqrt()
 }
 
 /// Linienstücke für die Grafikkarte: Lage (x0, y0, x1, y1, Breite) und Farbe
@@ -508,11 +601,18 @@ fn geo_of(s: &Value) -> Geo {
 struct Batch {
     geo: Vec<f32>,
     col: Vec<u8>,
+    /// nur bei Ebenen mit Strichel: Weg bis zum Anfang des Stücks (Welt-Pixel), Strich, Lücke (CSS-Pixel)
+    dash: Vec<f32>,
 }
 impl Batch {
     fn line(&mut self, s: Seg, w: f32, c: Rgba) {
         self.geo.extend_from_slice(&[s[0], s[1], s[2], s[3], w]);
         self.col.extend_from_slice(&c);
+    }
+    /// Stück mit Strichel-Muster (on = 0: durchgehend)
+    fn dline(&mut self, s: Seg, w: f32, c: Rgba, d0: f32, on: f32, off: f32) {
+        self.line(s, w, c);
+        self.dash.extend_from_slice(&[d0, on, off]);
     }
     fn len(&self) -> i32 {
         (self.col.len() / 4) as i32
@@ -523,6 +623,8 @@ struct Layer {
     vao: WebGlVertexArrayObject,
     geo: WebGlBuffer,
     col: WebGlBuffer,
+    /// Strichel je Stück (nur Ebenen, die es brauchen; sonst gilt 0 = durchgehend)
+    dash: Option<WebGlBuffer>,
     n: i32,
     /// je Form (in Zeichen-Reihenfolge): erstes Stück und Anzahl
     ranges: Vec<(i32, i32)>,
@@ -534,6 +636,8 @@ struct FillItem {
     cover: i32,
     col: Rgba,
     bbox: [f64; 4],
+    /// erst nach der Fräserbreite (Sperrzonen liegen wie im Fenster über den Streifen)
+    late: bool,
 }
 
 #[wasm_bindgen]
@@ -574,8 +678,22 @@ pub struct View2d {
     /// Bildschirm-Faktor, für den das Zeichen-Bild gemalt ist (Retina: 2 – sonst werden die Zahlen unscharf)
     atlas_k: f64,
     u_dpr: WebGlUniformLocation,
-    /// Lage der Eingänge a_p0, a_p1, a_w, a_col im Linien-Programm
-    locs: [u32; 4],
+    /// Lage der Eingänge a_p0, a_p1, a_w, a_col, a_dash im Linien-Programm
+    locs: [u32; 5],
+    /// Sperrzonen, Skizzen und „Werkzeug zu groß“ (gestrichelt), roter Schein auf verbrauchter Fläche
+    dashed: Layer,
+    glow: Layer,
+    /// Maschinen-Fadenkreuz (mm), wie drawCrosshair in render.ts
+    cross: Option<(f64, f64)>,
+    /// gestrichelte Linien, die jedes Bild neu entstehen (Plattenumriss …)
+    ovl: Layer,
+    /// Bilder in Welt-Lage: Programm (u_canvas, u_scale, u_off, u_bedh, u_tex, u_col), Ecken, weißes 1×1-Bild
+    tex: WebGlProgram,
+    u_tex: [WebGlUniformLocation; 6],
+    tex_vao: WebGlVertexArrayObject,
+    tex_buf: WebGlBuffer,
+    white: WebGlTexture,
+    stock: Option<(StockInfo, Option<WebGlTexture>)>,
     /// gezeichnete Linienstücke und Zeichen-Aufrufe im letzten Bild (zum Messen)
     last: (i32, i32),
 }
@@ -601,6 +719,9 @@ fn program(gl: &GL, vs: &str, fs: &str) -> Result<WebGlProgram, JsValue> {
 }
 
 fn layer(gl: &GL, prog: &WebGlProgram) -> Result<Layer, JsValue> {
+    layer_with(gl, prog, false)
+}
+fn layer_with(gl: &GL, prog: &WebGlProgram, dashed: bool) -> Result<Layer, JsValue> {
     let vao = gl.create_vertex_array().ok_or("vao")?;
     let geo = gl.create_buffer().ok_or("buffer")?;
     let col = gl.create_buffer().ok_or("buffer")?;
@@ -617,8 +738,19 @@ fn layer(gl: &GL, prog: &WebGlProgram) -> Result<Layer, JsValue> {
     gl.enable_vertex_attrib_array(loc);
     gl.vertex_attrib_pointer_with_i32(loc, 4, GL::UNSIGNED_BYTE, true, 4, 0);
     gl.vertex_attrib_divisor(loc, 1);
+    let dash = if dashed {
+        let b = gl.create_buffer().ok_or("buffer")?;
+        gl.bind_buffer(GL::ARRAY_BUFFER, Some(&b));
+        let loc = gl.get_attrib_location(prog, "a_dash") as u32;
+        gl.enable_vertex_attrib_array(loc);
+        gl.vertex_attrib_pointer_with_i32(loc, 3, GL::FLOAT, false, 12, 0);
+        gl.vertex_attrib_divisor(loc, 1);
+        Some(b)
+    } else {
+        None
+    };
     gl.bind_vertex_array(None);
-    Ok(Layer { vao, geo, col, n: 0, ranges: vec![] })
+    Ok(Layer { vao, geo, col, dash, n: 0, ranges: vec![] })
 }
 
 fn upload(gl: &GL, l: &mut Layer, b: &Batch, usage: u32) {
@@ -627,12 +759,16 @@ fn upload(gl: &GL, l: &mut Layer, b: &Batch, usage: u32) {
     unsafe { gl.buffer_data_with_array_buffer_view(GL::ARRAY_BUFFER, &js_sys::Float32Array::view(&b.geo), usage) };
     gl.bind_buffer(GL::ARRAY_BUFFER, Some(&l.col));
     unsafe { gl.buffer_data_with_array_buffer_view(GL::ARRAY_BUFFER, &js_sys::Uint8Array::view(&b.col), usage) };
+    if let Some(d) = &l.dash {
+        gl.bind_buffer(GL::ARRAY_BUFFER, Some(d));
+        unsafe { gl.buffer_data_with_array_buffer_view(GL::ARRAY_BUFFER, &js_sys::Float32Array::view(&b.dash), usage) };
+    }
     l.n = b.len();
 }
 
 /// Ebene zeichnen: alles in einem Aufruf, oder nur die sichtbaren Formen (zusammenhängende Läufe, je Lauf die Zeiger
 /// auf seinen Anfang). Antwort: Linienstücke, Aufrufe
-fn draw_layer(gl: &GL, locs: &[u32; 4], lay: &Layer, vis: Option<&[bool]>) -> (i32, i32) {
+fn draw_layer(gl: &GL, locs: &[u32; 5], lay: &Layer, vis: Option<&[bool]>) -> (i32, i32) {
     gl.bind_vertex_array(Some(&lay.vao));
     let Some(vis) = vis else {
         gl.draw_arrays_instanced(GL::TRIANGLE_STRIP, 0, 4, lay.n);
@@ -646,6 +782,10 @@ fn draw_layer(gl: &GL, locs: &[u32; 4], lay: &Layer, vis: Option<&[bool]>) -> (i
         }
         gl.bind_buffer(GL::ARRAY_BUFFER, Some(&lay.col));
         gl.vertex_attrib_pointer_with_i32(locs[3], 4, GL::UNSIGNED_BYTE, true, 4, start * 4);
+        if let Some(d) = &lay.dash {
+            gl.bind_buffer(GL::ARRAY_BUFFER, Some(d));
+            gl.vertex_attrib_pointer_with_i32(locs[4], 3, GL::FLOAT, false, 12, start * 12);
+        }
     };
     let (mut segs, mut calls) = (0, 0);
     let mut flush = |r: (i32, i32)| {
@@ -715,6 +855,20 @@ fn glyph_atlas(gl: &GL, k: f64) -> Result<(WebGlTexture, f64, f64, f64), JsValue
     Ok((tex, adv, cell_w, cell_w * n))
 }
 
+/// Bild aus RGBA-Bildpunkten (nicht vormultipliziert), ohne Glätten (jede Zelle scharf wie im Fenster)
+fn image_texture(gl: &GL, w: u32, h: u32, rgba: &[u8]) -> Result<WebGlTexture, JsValue> {
+    let tex = gl.create_texture().ok_or("texture")?;
+    gl.bind_texture(GL::TEXTURE_2D, Some(&tex));
+    gl.pixel_storei(GL::UNPACK_ALIGNMENT, 1);
+    gl.pixel_storei(GL::UNPACK_PREMULTIPLY_ALPHA_WEBGL, 0);
+    gl.tex_image_2d_with_i32_and_i32_and_i32_and_format_and_type_and_opt_u8_array(GL::TEXTURE_2D, 0, GL::RGBA as i32, w as i32, h as i32, 0, GL::RGBA, GL::UNSIGNED_BYTE, Some(rgba))?;
+    for (k, v) in [(GL::TEXTURE_MIN_FILTER, GL::NEAREST), (GL::TEXTURE_MAG_FILTER, GL::NEAREST), (GL::TEXTURE_WRAP_S, GL::CLAMP_TO_EDGE), (GL::TEXTURE_WRAP_T, GL::CLAMP_TO_EDGE)] {
+        gl.tex_parameteri(GL::TEXTURE_2D, k, v as i32);
+    }
+    gl.bind_texture(GL::TEXTURE_2D, None);
+    Ok(tex)
+}
+
 /// Ein Text als Rechtecke aus dem Zeichen-Bild; x = linke Kante, y = Grundlinie (Bildschirm-Pixel)
 fn push_text(out: &mut Vec<f32>, s: &str, x: f64, y: f64, adv: f64, cell_w: f64, atlas_w: f64, k: f64) {
     for (j, ch) in s.chars().enumerate() {
@@ -747,7 +901,21 @@ impl View2d {
         let levels = (0..TOL.len()).map(|_| layer(&gl, &line)).collect::<Result<Vec<_>, _>>()?;
         let bands = layer(&gl, &line)?;
         let grid = layer(&gl, &line)?;
-        let locs = ["a_p0", "a_p1", "a_w", "a_col"].map(|n| gl.get_attrib_location(&line, n) as u32);
+        let dashed = layer_with(&gl, &line, true)?;
+        let ovl = layer_with(&gl, &line, true)?;
+        let tex = program(&gl, TEX_VS, TEX_FS)?;
+        let u_tex = [uni(&tex, "u_canvas")?, uni(&tex, "u_scale")?, uni(&tex, "u_off")?, uni(&tex, "u_bedh")?, uni(&tex, "u_tex")?, uni(&tex, "u_col")?];
+        let tex_vao = gl.create_vertex_array().ok_or("vao")?;
+        let tex_buf = gl.create_buffer().ok_or("buffer")?;
+        gl.bind_vertex_array(Some(&tex_vao));
+        gl.bind_buffer(GL::ARRAY_BUFFER, Some(&tex_buf));
+        let loc = gl.get_attrib_location(&tex, "a_pv") as u32;
+        gl.enable_vertex_attrib_array(loc);
+        gl.vertex_attrib_pointer_with_i32(loc, 4, GL::FLOAT, false, 16, 0);
+        gl.bind_vertex_array(None);
+        let white = image_texture(&gl, 1, 1, &[255, 255, 255, 255])?;
+        let glow = layer(&gl, &line)?;
+        let locs = ["a_p0", "a_p1", "a_w", "a_col", "a_dash"].map(|n| gl.get_attrib_location(&line, n) as u32);
         let fill_vao = gl.create_vertex_array().ok_or("vao")?;
         let fill_buf = gl.create_buffer().ok_or("buffer")?;
         gl.bind_vertex_array(Some(&fill_vao));
@@ -769,7 +937,7 @@ impl View2d {
         gl.bind_vertex_array(None);
         let (atlas, glyph_adv, cell_w, atlas_w) = glyph_atlas(&gl, 1.0)?;
         Ok(View2d {
-            gl, line, fill, u_line, u_hard, u_fill, levels, bands, grid, fill_vao, fill_buf, fills: vec![], locs,
+            gl, line, fill, u_line, u_hard, u_fill, levels, bands, grid, fill_vao, fill_buf, fills: vec![], locs, dashed, glow, cross: None, ovl, tex, u_tex, tex_vao, tex_buf, white, stock: None,
             geos: HashMap::new(), order: vec![], bbox_all: [0.0; 4], selected: HashSet::new(), light: false,
             bg: css("#1b1d22"), bed: css("#23262d"), grid_minor: css("#2a2e36"), grid_major: css("#363b45"), last: (0, 0),
             label: css("#6d6d7c"), text, u_text, text_vao, text_buf, atlas, glyph_adv, cell_w, atlas_w, atlas_k: 1.0, u_dpr,
@@ -829,6 +997,38 @@ impl View2d {
         serde_json::to_string(&ids).unwrap_or_else(|_| "[]".into())
     }
 
+    /// Material-Platte (stock.ts usedImage/drawStock): Lage in mm und die verbrauchten Zellen (1 = verbraucht, Zeile 0 =
+    /// unten). Schraffur wie im Fenster: Streifen (Spalte + Zeile) % 8 < 3 kräftiger
+    pub fn set_stock(&mut self, info: &str, used: &[u8]) -> Result<(), JsValue> {
+        let st: StockInfo = serde_json::from_str(info).map_err(|e| JsValue::from_str(&e.to_string()))?;
+        if let Some((_, Some(t))) = self.stock.take() {
+            self.gl.delete_texture(Some(&t));
+        }
+        let (cols, rows) = (st.cols as usize, st.rows as usize);
+        let tex = if st.used && cols > 0 && rows > 0 && used.len() >= cols * rows {
+            let mut px = vec![0u8; cols * rows * 4];
+            for r in 0..rows {
+                for c in 0..cols {
+                    if used[r * cols + c] == 0 {
+                        continue;
+                    }
+                    let o = (r * cols + c) * 4;
+                    px[o..o + 4].copy_from_slice(&[255, 90, 60, if (c + r) % 8 < 3 { 120 } else { 50 }]);
+                }
+            }
+            Some(image_texture(&self.gl, st.cols, st.rows, &px)?)
+        } else {
+            None
+        };
+        self.stock = Some((st, tex));
+        Ok(())
+    }
+
+    /// Maschinen-Fadenkreuz in mm (NaN = keins)
+    pub fn set_crosshair(&mut self, x: f64, y: f64) {
+        self.cross = Some((x, y));
+    }
+
     /// Linienstücke und Zeichen-Aufrufe im letzten Bild
     pub fn last_stats(&self) -> Vec<i32> {
         vec![self.last.0, self.last.1]
@@ -844,8 +1044,10 @@ impl View2d {
                 let start = b.len();
                 if let Some(g) = self.geos.get(id) {
                     let (c, w) = if self.selected.contains(id) { (sel_col, 2.2) } else { (g.stroke.unwrap_or_else(|| mode_color(&g.mode, self.light)), 1.5) };
-                    for s in &g.segs[lvl] {
-                        b.line(*s, w, c);
+                    if g.style == Style::Normal {
+                        for s in &g.segs[lvl] {
+                            b.line(*s, w, c);
+                        }
                     }
                     if lvl == 0 && g.bbox[0].is_finite() {
                         bb = [bb[0].min(g.bbox[0]), bb[1].min(g.bbox[1]), bb[2].max(g.bbox[2]), bb[3].max(g.bbox[3])];
@@ -871,10 +1073,45 @@ impl View2d {
         }
         upload(&self.gl, &mut self.bands, &b, GL::STATIC_DRAW);
         self.bands.ranges = ranges;
+        // gestrichelt (render.ts: Sperrzone, Skizze; toolView.ts markTooBig) und roter Schein (verbrauchte Fläche)
+        let red = css("#ff4d4d");
+        let (mut b, mut gb) = (Batch::default(), Batch::default());
+        let (mut ranges, mut granges) = (Vec::with_capacity(self.order.len()), Vec::with_capacity(self.order.len()));
+        for id in &self.order {
+            let (start, gstart) = (b.len(), gb.len());
+            if let Some(g) = self.geos.get(id) {
+                let sel = self.selected.contains(id);
+                let look = match g.style {
+                    Style::Keep => Some(if sel { (sel_col, 2.2) } else { (red, 1.5) }).map(|(c, w)| (c, w, 6.0, 4.0)),
+                    Style::Sketch => Some(if sel { (sel_col, 2.0) } else { (css("rgba(150,150,170,0.85)"), 1.2) }).map(|(c, w)| (c, w, 4.0, 4.0)),
+                    Style::Normal if g.too_big => Some((red, 2.5, 6.0, 4.0)),
+                    Style::Normal => None,
+                };
+                if let Some((c, w, on, off)) = look {
+                    for path in &g.outline {
+                        for (seg, d0) in path {
+                            b.dline(*seg, w, c, *d0, on, off);
+                        }
+                    }
+                }
+                if g.used {
+                    let glow = css("rgba(255,60,60,0.55)");
+                    for s in &g.segs[0] {
+                        gb.line(*s, 6.0, glow);
+                    }
+                }
+            }
+            ranges.push((start, b.len() - start));
+            granges.push((gstart, gb.len() - gstart));
+        }
+        upload(&self.gl, &mut self.dashed, &b, GL::STATIC_DRAW);
+        self.dashed.ranges = ranges;
+        upload(&self.gl, &mut self.glow, &gb, GL::STATIC_DRAW);
+        self.glow.ranges = granges;
         // Flächen: Taschen je Form, Laser-Füllung je Ebene
         let mut verts: Vec<f32> = vec![];
         let mut items: Vec<FillItem> = vec![];
-        let mut add = |loops: &[&Loop], col: Rgba, verts: &mut Vec<f32>| {
+        let mut add = |loops: &[&Loop], col: Rgba, verts: &mut Vec<f32>, late: bool| {
             let mut fans = vec![];
             let mut bb = [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
             for l in loops {
@@ -893,13 +1130,22 @@ impl View2d {
             let cover = (verts.len() / 2) as i32;
             let (x0, y0, x1, y1) = (bb[0] as f32, bb[1] as f32, bb[2] as f32, bb[3] as f32);
             verts.extend_from_slice(&[x0, y0, x1, y0, x0, y1, x1, y1]);
-            items.push(FillItem { fans, cover, col, bbox: bb });
+            items.push(FillItem { fans, cover, col, bbox: bb, late });
         };
         let mut groups: Vec<(String, Rgba, Vec<&Loop>)> = vec![];
         for id in &self.order {
             let Some(g) = self.geos.get(id) else { continue };
             if !g.pocket.is_empty() {
-                add(&g.pocket.iter().collect::<Vec<_>>(), g.band_col, &mut verts);
+                add(&g.pocket.iter().collect::<Vec<_>>(), g.band_col, &mut verts, false);
+            }
+            // Sperrzone: leicht rot gefüllt
+            if g.style == Style::Keep {
+                let loops: Vec<Loop> = g
+                    .outline
+                    .iter()
+                    .map(|p| p.iter().map(|(s, _)| [s[0], s[1]]).chain(p.last().map(|(s, _)| [s[2], s[3]])).collect())
+                    .collect();
+                add(&loops.iter().collect::<Vec<_>>(), css("rgba(255,60,60,0.14)"), &mut verts, true);
             }
             if let Some((grp, col, loops)) = &g.lfill {
                 match groups.iter_mut().find(|e| &e.0 == grp) {
@@ -909,7 +1155,7 @@ impl View2d {
             }
         }
         for (_, col, loops) in &groups {
-            add(loops, *col, &mut verts);
+            add(loops, *col, &mut verts, false);
         }
         self.gl.bind_buffer(GL::ARRAY_BUFFER, Some(&self.fill_buf));
         unsafe { self.gl.buffer_data_with_array_buffer_view(GL::ARRAY_BUFFER, &js_sys::Float32Array::view(&verts), GL::STATIC_DRAW) };
@@ -1037,6 +1283,52 @@ impl View2d {
             gl.bind_texture(GL::TEXTURE_2D, None);
         }
 
+        // Material-Platte: verbrauchte Fläche (Schraffur-Bild), eingetragenes Rohteil getönt, Umriss gestrichelt
+        if let Some((st, img)) = &self.stock {
+            let quad = |x0: f64, y0: f64, x1: f64, y1: f64| -> [f32; 16] {
+                let (a, b, c, d) = ((x0 * MM_TO_PIXEL) as f32, (y0 * MM_TO_PIXEL) as f32, (x1 * MM_TO_PIXEL) as f32, (y1 * MM_TO_PIXEL) as f32);
+                [a, b, 0.0, 0.0, c, b, 1.0, 0.0, a, d, 0.0, 1.0, c, d, 1.0, 1.0]
+            };
+            let mut quads: Vec<(&WebGlTexture, [f32; 16], [f32; 4])> = vec![];
+            if let Some(t) = img {
+                quads.push((t, quad(st.x, st.y, st.x + st.cols as f64 * st.cell, st.y + st.rows as f64 * st.cell), [1.0; 4]));
+            }
+            if st.outline && st.own {
+                quads.push((&self.white, quad(st.x, st.y, st.x + st.w, st.y + st.h), [1.0, 176.0 / 255.0, 32.0 / 255.0, 0.07]));
+            }
+            if !quads.is_empty() {
+                gl.use_program(Some(&self.tex));
+                set_view(&self.u_tex[..4]);
+                gl.uniform1i(Some(&self.u_tex[4]), 0);
+                gl.active_texture(GL::TEXTURE0);
+                gl.bind_vertex_array(Some(&self.tex_vao));
+                gl.bind_buffer(GL::ARRAY_BUFFER, Some(&self.tex_buf));
+                for (t, q, c) in quads {
+                    gl.bind_texture(GL::TEXTURE_2D, Some(t));
+                    gl.uniform4f(Some(&self.u_tex[5]), c[0], c[1], c[2], c[3]);
+                    // SAFETY: wie upload – buffer_data kopiert sofort
+                    unsafe { gl.buffer_data_with_array_buffer_view(GL::ARRAY_BUFFER, &js_sys::Float32Array::view(&q), GL::STREAM_DRAW) };
+                    gl.draw_arrays(GL::TRIANGLE_STRIP, 0, 4);
+                }
+                gl.bind_vertex_array(None);
+                gl.bind_texture(GL::TEXTURE_2D, None);
+            }
+            if st.outline {
+                let (a, b, c, d) = ((st.x * MM_TO_PIXEL) as f32, (st.y * MM_TO_PIXEL) as f32, ((st.x + st.w) * MM_TO_PIXEL) as f32, ((st.y + st.h) * MM_TO_PIXEL) as f32);
+                // strokeRect beginnt oben links (Bildschirm) und läuft im Uhrzeigersinn: oben, rechts, unten, links
+                let mut ob = Batch::default();
+                let col = css("#ffb020");
+                let mut dist = 0.0f32;
+                for sg in [[a, d, c, d], [c, d, c, b], [c, b, a, b], [a, b, a, d]] {
+                    ob.dline(sg, 1.5, col, dist, 8.0, 5.0);
+                    dist += ((sg[2] - sg[0]).powi(2) + (sg[3] - sg[1]).powi(2)).sqrt();
+                }
+                gl.use_program(Some(&self.line));
+                upload(gl, &mut self.ovl, &ob, GL::STREAM_DRAW);
+                draw_layer(gl, &self.locs, &self.ovl, None);
+            }
+        }
+
         // sichtbarer Ausschnitt (Welt-Pixel)
         let m = 40.0 / scale;
         let view = [-off_x / scale - m, bed_hpx - (height as f64 - off_y) / scale - m, (width as f64 - off_x) / scale + m, bed_hpx + off_y / scale + m];
@@ -1051,25 +1343,30 @@ impl View2d {
         set_view(&self.u_fill);
         gl.bind_vertex_array(Some(&self.fill_vao));
         gl.enable(GL::STENCIL_TEST);
-        for it in &self.fills {
-            if !inside(&it.bbox) {
-                continue;
+        let fills = |late: bool| {
+            gl.use_program(Some(&self.fill));
+            gl.bind_vertex_array(Some(&self.fill_vao));
+            for it in self.fills.iter().filter(|it| it.late == late) {
+                if !inside(&it.bbox) {
+                    continue;
+                }
+                gl.color_mask(false, false, false, false);
+                gl.stencil_func(GL::ALWAYS, 0, 1);
+                gl.stencil_op(GL::KEEP, GL::KEEP, GL::INVERT);
+                gl.stencil_mask(1);
+                for &(s, n) in &it.fans {
+                    gl.draw_arrays(GL::TRIANGLE_FAN, s, n);
+                }
+                gl.color_mask(true, true, true, true);
+                gl.stencil_func(GL::EQUAL, 1, 1);
+                gl.stencil_op(GL::ZERO, GL::ZERO, GL::ZERO);
+                let (r, g, b, a) = f(it.col);
+                gl.uniform4f(Some(&self.u_fill[4]), r, g, b, a);
+                gl.draw_arrays(GL::TRIANGLE_STRIP, it.cover, 4);
             }
-            gl.color_mask(false, false, false, false);
-            gl.stencil_func(GL::ALWAYS, 0, 1);
-            gl.stencil_op(GL::KEEP, GL::KEEP, GL::INVERT);
-            gl.stencil_mask(1);
-            for &(s, n) in &it.fans {
-                gl.draw_arrays(GL::TRIANGLE_FAN, s, n);
-            }
-            gl.color_mask(true, true, true, true);
-            gl.stencil_func(GL::EQUAL, 1, 1);
-            gl.stencil_op(GL::ZERO, GL::ZERO, GL::ZERO);
-            let (r, g, b, a) = f(it.col);
-            gl.uniform4f(Some(&self.u_fill[4]), r, g, b, a);
-            gl.draw_arrays(GL::TRIANGLE_STRIP, it.cover, 4);
-        }
-        gl.bind_vertex_array(None);
+            gl.bind_vertex_array(None);
+        };
+        fills(false);
 
         // Fräserbreite: jedes Pixel nur einmal (sonst werden Ecken und Überlappungen dunkler als im Fenster)
         gl.use_program(Some(&self.line));
@@ -1078,14 +1375,44 @@ impl View2d {
         gl.stencil_op(GL::KEEP, GL::KEEP, GL::REPLACE);
         gl.uniform1f(Some(&self.u_hard), 1.0);
         let (bs, bc) = if self.bands.n > 0 { draw_layer(gl, &self.locs, &self.bands, vis_ref) } else { (0, 0) };
+        // roter Schein auf verbrauchter Fläche: ebenfalls jedes Pixel einmal (eigenes Bit der Schablone)
+        if self.glow.n > 0 {
+            gl.stencil_mask(4);
+            gl.stencil_func(GL::NOTEQUAL, 4, 4);
+            draw_layer(gl, &self.locs, &self.glow, vis_ref);
+        }
         gl.uniform1f(Some(&self.u_hard), 0.0);
+        // Sperrzonen: Fläche über den Streifen
+        fills(true);
         gl.disable(GL::STENCIL_TEST);
         gl.stencil_mask(0xff);
 
         // Formen: gröbste Stufe, die auf dem Bildschirm noch gleich aussieht; nur Formen im Bild
+        gl.use_program(Some(&self.line));
         let lvl = (0..TOL.len()).rev().find(|&i| TOL[i] * css_scale <= 0.5).unwrap_or(0);
         let (ls, lc) = draw_layer(gl, &self.locs, &self.levels[lvl], vis_ref);
-        self.last = (ls + bs, lc + bc);
+        let (ds, dc) = if self.dashed.n > 0 { draw_layer(gl, &self.locs, &self.dashed, vis_ref) } else { (0, 0) };
+        self.last = (ls + bs + ds, lc + bc + dc);
+
+        // Maschinen-Fadenkreuz (Bildschirm-Pixel): Kreis 6 px, Kreuz 12 px, rot
+        if let Some((cx, cy)) = self.cross.filter(|c| c.0.is_finite() && c.1.is_finite()) {
+            let (mx, my) = (sx(cx * MM_TO_PIXEL) as f32, sy(cy * MM_TO_PIXEL) as f32);
+            let (r, l) = (6.0 * k as f32, 12.0 * k as f32);
+            let mut cb = Batch::default();
+            // Bildschirm-Lage: Maßstab 1, keine Verschiebung, y umgedreht (der Shader rechnet bedh − y)
+            let n = 32;
+            for i in 0..n {
+                let (a0, a1) = (i as f32 / n as f32 * std::f32::consts::TAU, (i + 1) as f32 / n as f32 * std::f32::consts::TAU);
+                cb.line([mx + r * a0.cos(), -(my + r * a0.sin()), mx + r * a1.cos(), -(my + r * a1.sin())], 1.5, red_cross());
+            }
+            cb.line([mx - l, -my, mx + l, -my], 1.5, red_cross());
+            cb.line([mx, -(my - l), mx, -(my + l)], 1.5, red_cross());
+            gl.uniform1f(Some(&self.u_line[1]), 1.0);
+            gl.uniform2f(Some(&self.u_line[2]), 0.0, 0.0);
+            gl.uniform1f(Some(&self.u_line[3]), 0.0);
+            upload(gl, &mut self.grid, &cb, GL::STREAM_DRAW);
+            draw_layer(gl, &self.locs, &self.grid, None);
+        }
         if finish {
             gl.finish();
         }
