@@ -41,6 +41,7 @@ interface RustView {
   set_selected(json: string): void;
   set_theme(json: string, light: boolean): void;
   set_crosshair(x: number, y: number): void;
+  set_bare(on: boolean): void;
   set_deco(json: string): void;
   set_images(json: string): void;
   has_image(key: number): boolean;
@@ -262,6 +263,81 @@ const slim = (s: any, id: string, look: Look) => ({
 });
 
 /**
+ * Alles Nötige nach Rust geben (nur Geändertes): Formen, Auswahl, Farben, Platte, Spannplatz, Bilder, Material, Kamera,
+ * weitere Betten. false = viel Neues, geht gerade in Häppchen nach Rust (bis dahin zeichnet das Fenster selbst)
+ */
+function syncView(view: RustView, shapes: any[], selected: string[], bedW: number, bedH: number): boolean {
+  // nur Geändertes nach Rust schicken
+  const order: string[] = [], seen = new Set<string>();
+  const sel = new Set(selected);
+  const used = hasUsedArea();
+  shapes.forEach((s, i) => {
+    if (!byRust(s)) return;
+    const id = typeof s.id === "string" && s.id && !seen.has(s.id) ? s.id : `#${i}`;
+    seen.add(id);
+    order.push(id);
+    const look = lookOf(s, used), sig = sigOf(s, sel.has(s.id), look);
+    if (sigs.get(id) !== sig) { sigs.set(id, sig); queue.push(slim(s, id, look)); }
+  });
+  for (const id of [...sigs.keys()]) if (!seen.has(id)) sigs.delete(id);
+  const orderKey = order.join("\n");
+  // Viel Neues (große Zeichnung geladen): im Hintergrund in Häppchen nach Rust, bis dahin zeichnet das Fenster wie bisher
+  if (queue.length && (pumping || pointsIn(queue) > SYNC_NOW_POINTS)) { pump(); return false; }
+  if (queue.length) { view.add(JSON.stringify(queue)); queue = []; rebuild = true; }
+  if (rebuild || orderKey !== lastOrder) {
+    view.sync("[]", JSON.stringify(order));
+    lastOrder = orderKey;
+    rebuild = false;
+    tooBig = new Set(JSON.parse(view.too_big()) as string[]);
+  }
+  const selKey = selected.join("\n");
+  if (selKey !== lastSel) { view.set_selected(JSON.stringify(selected)); lastSel = selKey; }
+  const theme = JSON.stringify(canvasColors()) + isLight();
+  if (theme !== lastTheme) { view.set_theme(JSON.stringify(canvasColors()), isLight()); lastTheme = theme; }
+  view.set_crosshair(liveMachinePos.x, liveMachinePos.y);
+  // Material-Platte (wie drawStock in stock.ts): nur nach Rust, wenn sie sich geändert hat
+  const ps = getStock();
+  const info = {
+    x: ps.x, y: ps.y, w: ps.w, h: ps.h, cell: ps.cell, cols: ps.cols, rows: ps.rows, own: ps.own,
+    used: stockOptions.show && used,
+    outline: !!(ps.x || ps.y || Math.abs(ps.w - bedW) > 0.01 || Math.abs(ps.h - bedH) > 0.01)
+  };
+  const stockKey = JSON.stringify(info) + ps.version;
+  if (stockKey !== lastStock) { view.set_stock(JSON.stringify(info), ps.used); lastStock = stockKey; }
+  // Spannplatz, Werkzeug-Reihe, Werkzeug-Marken (nur Lage und Farben; Rust malt)
+  const showBadges = options.showTools && !isLaser() && !isPlasma() && !isLathe();
+  const mat = materialView();
+  // Materialansicht: nur Oberfläche, Formen und Fadenkreuz (wie render.ts)
+  const deco = mat ? "{}" : JSON.stringify({ badges: showBadges ? toolBadges(shapes) : [], place: placeDeco(), rack: rackDeco() });
+  if (deco !== lastDeco) { view.set_deco(deco); lastDeco = deco; }
+  // Bild-Formen: fertig gerastertes Bild (imageShape.ts) einmal hochladen, Lage jedes Bild
+  const pics: { key: number; p: number[]; gw: number }[] = [];
+  for (const s of shapes) {
+    if (s?.type !== "image" || !Array.isArray(s.points) || s.points.length < 4) continue;
+    const v = shownImage(s, mat?.burn);
+    const key = v ? canvasKey(v.canvas) : 0;
+    if (v && !view.has_image(key)) view.put_image(key, v.canvas);
+    const [p0, p1, , p3] = s.points;
+    pics.push({ key, p: [p0.x, p0.y, p1.x, p1.y, p3.x, p3.y], gw: v?.gw ?? 0 });
+  }
+  const picKey = JSON.stringify(pics);
+  if (picKey !== lastPics) { view.set_images(picKey); lastPics = picKey; }
+  const matKey = mat ? mat.id : "";
+  if (matKey !== lastMat) { view.set_material(matKey, mat ? materialTile(mat) : undefined); lastMat = matKey; }
+  // Kamerabild (live): jedes Bild neu
+  const cam = cameraUnderlay.on && cameraUnderlay.image instanceof HTMLCanvasElement ? cameraUnderlay.image : undefined;
+  if (cam || camShown) { view.set_camera(cam, cameraUnderlay.opacity); camShown = !!cam; }
+  // weitere Betten blass daneben (beds.ts drawOtherBeds): Lage, Farben, Namen; die Formen nur, wenn sie sich änderten
+  const bl = otherBedsLook();
+  const bedKey = bl ? JSON.stringify({ ...bl, beds: bl.beds.map(b => ({ ...b, shapes: bedSig(b.shapes) })) }) : "";
+  if (bedKey !== lastBeds) {
+    view.set_beds(bl ? JSON.stringify({ ...bl, beds: bl.beds.map(b => ({ ...b, shapes: b.shapes.map(geom) })) }) : "");
+    lastBeds = bedKey;
+  }
+  return true;
+}
+
+/**
  * Bild zeichnen lassen. Antwort: true = Rust hat Grund, Bett, Raster und die Formen gezeichnet (das Fenster zeichnet
  * dann nur den Rest), false = das Fenster zeichnet alles selbst
  */
@@ -279,75 +355,9 @@ export function rust2dDraw(host: HTMLCanvasElement, shapes: any[], selected: str
   st.width = host.clientWidth + "px"; st.height = host.clientHeight + "px";
   if (!radius) radius = getComputedStyle(host).borderRadius || "0";
   st.borderRadius = radius;
-  // nur Geändertes nach Rust schicken
-  const order: string[] = [], seen = new Set<string>();
-  const sel = new Set(selected);
-  const used = hasUsedArea();
-  shapes.forEach((s, i) => {
-    if (!byRust(s)) return;
-    const id = typeof s.id === "string" && s.id && !seen.has(s.id) ? s.id : `#${i}`;
-    seen.add(id);
-    order.push(id);
-    const look = lookOf(s, used), sig = sigOf(s, sel.has(s.id), look);
-    if (sigs.get(id) !== sig) { sigs.set(id, sig); queue.push(slim(s, id, look)); }
-  });
-  for (const id of [...sigs.keys()]) if (!seen.has(id)) sigs.delete(id);
-  const orderKey = order.join("\n");
   const t0 = performance.now();
   try {
-    // Viel Neues (große Zeichnung geladen): im Hintergrund in Häppchen nach Rust, bis dahin zeichnet das Fenster wie bisher
-    if (queue.length && (pumping || pointsIn(queue) > SYNC_NOW_POINTS)) { pump(); return false; }
-    if (queue.length) { view.add(JSON.stringify(queue)); queue = []; rebuild = true; }
-    if (rebuild || orderKey !== lastOrder) {
-      view.sync("[]", JSON.stringify(order));
-      lastOrder = orderKey;
-      rebuild = false;
-      tooBig = new Set(JSON.parse(view.too_big()) as string[]);
-    }
-    const selKey = selected.join("\n");
-    if (selKey !== lastSel) { view.set_selected(JSON.stringify(selected)); lastSel = selKey; }
-    const theme = JSON.stringify(canvasColors()) + isLight();
-    if (theme !== lastTheme) { view.set_theme(JSON.stringify(canvasColors()), isLight()); lastTheme = theme; }
-    view.set_crosshair(liveMachinePos.x, liveMachinePos.y);
-    // Material-Platte (wie drawStock in stock.ts): nur nach Rust, wenn sie sich geändert hat
-    const ps = getStock();
-    const info = {
-      x: ps.x, y: ps.y, w: ps.w, h: ps.h, cell: ps.cell, cols: ps.cols, rows: ps.rows, own: ps.own,
-      used: stockOptions.show && used,
-      outline: !!(ps.x || ps.y || Math.abs(ps.w - bedW) > 0.01 || Math.abs(ps.h - bedH) > 0.01)
-    };
-    const stockKey = JSON.stringify(info) + ps.version;
-    if (stockKey !== lastStock) { view.set_stock(JSON.stringify(info), ps.used); lastStock = stockKey; }
-    // Spannplatz, Werkzeug-Reihe, Werkzeug-Marken (nur Lage und Farben; Rust malt)
-    const showBadges = options.showTools && !isLaser() && !isPlasma() && !isLathe();
-    const mat = materialView();
-    // Materialansicht: nur Oberfläche, Formen und Fadenkreuz (wie render.ts)
-    const deco = mat ? "{}" : JSON.stringify({ badges: showBadges ? toolBadges(shapes) : [], place: placeDeco(), rack: rackDeco() });
-    if (deco !== lastDeco) { view.set_deco(deco); lastDeco = deco; }
-    // Bild-Formen: fertig gerastertes Bild (imageShape.ts) einmal hochladen, Lage jedes Bild
-    const pics: { key: number; p: number[]; gw: number }[] = [];
-    for (const s of shapes) {
-      if (s?.type !== "image" || !Array.isArray(s.points) || s.points.length < 4) continue;
-      const v = shownImage(s, mat?.burn);
-      const key = v ? canvasKey(v.canvas) : 0;
-      if (v && !view.has_image(key)) view.put_image(key, v.canvas);
-      const [p0, p1, , p3] = s.points;
-      pics.push({ key, p: [p0.x, p0.y, p1.x, p1.y, p3.x, p3.y], gw: v?.gw ?? 0 });
-    }
-    const picKey = JSON.stringify(pics);
-    if (picKey !== lastPics) { view.set_images(picKey); lastPics = picKey; }
-    const matKey = mat ? mat.id : "";
-    if (matKey !== lastMat) { view.set_material(matKey, mat ? materialTile(mat) : undefined); lastMat = matKey; }
-    // Kamerabild (live): jedes Bild neu
-    const cam = cameraUnderlay.on && cameraUnderlay.image instanceof HTMLCanvasElement ? cameraUnderlay.image : undefined;
-    if (cam || camShown) { view.set_camera(cam, cameraUnderlay.opacity); camShown = !!cam; }
-    // weitere Betten blass daneben (beds.ts drawOtherBeds): Lage, Farben, Namen; die Formen nur, wenn sie sich änderten
-    const bl = otherBedsLook();
-    const bedKey = bl ? JSON.stringify({ ...bl, beds: bl.beds.map(b => ({ ...b, shapes: bedSig(b.shapes) })) }) : "";
-    if (bedKey !== lastBeds) {
-      view.set_beds(bl ? JSON.stringify({ ...bl, beds: bl.beds.map(b => ({ ...b, shapes: b.shapes.map(geom) })) }) : "");
-      lastBeds = bedKey;
-    }
+    if (!syncView(view, shapes, selected, bedW, bedH)) return false;
     const t1 = performance.now();
     view.draw(gw, gh, offX, offY, scale, bedW, bedH, isInch(), gw / host.width, false);
     const k = view.last_stats();
@@ -410,6 +420,43 @@ export function rust2dOverlayDraw() {
     view.overlay(new Float64Array(rec.nums), rec.strs.join("\u0001"));
   } catch (e) {
     console.warn("Rust overlay failed:", e);
+  }
+}
+
+/**
+ * Bild für den Block im 3D-Entwurf: nur die Zeichnung (durchsichtig, ohne Grund, Bett, Raster und Lineal – wie
+ * drawEverything(…, bare)) und darüber die Überlagerung, die `over` gegen eine Aufnahme malt (Griffe, Fang, Vorschau,
+ * Zweiseitig, Teilen). Rust malt auf seine (dann versteckte) Fläche in der Größe von `target`, das Bild wird gleich
+ * danach hineinkopiert. false = Rust kann gerade nicht (Schalter aus, noch nicht geladen, Materialansicht, viel Neues
+ * unterwegs): dann malt das Fenster selbst. Nur Anzeige.
+ */
+export function rust2dSheet(host: HTMLCanvasElement, target: HTMLCanvasElement, shapes: any[], selected: string[], offX: number, offY: number, scale: number, bedW: number, bedH: number, over: (ctx: CanvasRenderingContext2D) => void): boolean {
+  if (!options.rust2d || failed || materialView()) return false;
+  if (!view || !glCanvas) { load(host); return false; }
+  const c = target.getContext("2d");
+  if (!c) return false;
+  const w = Math.max(1, target.width), h = Math.max(1, target.height);
+  try {
+    if (!syncView(view, shapes, selected, bedW, bedH)) return false;
+    if (glCanvas.width !== w) glCanvas.width = w;
+    if (glCanvas.height !== h) glCanvas.height = h;
+    view.set_bare(true);
+    try { view.draw(w, h, offX, offY, scale, bedW, bedH, isInch(), 1, false); }
+    finally { view.set_bare(false); }
+    rec.reset();
+    over(rec as unknown as CanvasRenderingContext2D);
+    if (rec.nums.length) view.overlay(new Float64Array(rec.nums), rec.strs.join("\u0001"));
+    // gleich kopieren: ohne preserveDrawingBuffer ist das Bild nach dieser Aufgabe weg
+    c.save();
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.globalAlpha = 1;
+    c.clearRect(0, 0, w, h);
+    c.drawImage(glCanvas, 0, 0);
+    c.restore();
+    return true;
+  } catch (e) {
+    console.warn("Rust 3D design sheet:", e);
+    return false;
   }
 }
 

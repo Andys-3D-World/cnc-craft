@@ -46,6 +46,7 @@ import { openCanvasMenu } from "../ui/contextMenu";
 import { Design3dGl, type Mesh3 } from "./design3dGl";
 import { Design3dRust } from "./design3dRust";
 import { rustUiNow } from "../rustUi";
+import { rust2dSheet } from "../view2dRust";
 import { allFeatures, bodyNow } from "../ui/bodyDialog";
 import { shellMeshes, shellBounds } from "../view3d/solid";
 import { clampCam, cropGrid, distFor, dragDepth, frameRects, matrix, MAX_EL, onPlane, project, pxPerMm, zoomAt, type Box, type Cam, type View } from "./design3dMath";
@@ -501,14 +502,21 @@ function paintSheet() {
   const px = Math.round((W - b.width) / 2), py = Math.round((H - (b.height - BAR)) / 2);
   sheetCv ??= document.createElement("canvas");
   if (sheetCv.width !== W || sheetCv.height !== H) { sheetCv.width = W; sheetCv.height = H; }
-  const c = sheetCv.getContext("2d")!;
-  c.setTransform(1, 0, 0, 1, 0, 0);
-  c.clearRect(0, 0, W, H);
-  drawEverything(c, sheetCv, st.shapes, st.selectedShapeIds, st.offsetX + px, st.offsetY + py, st.scale, true);
-  c.setTransform(1, 0, 0, 1, px, py);
-  drawTwoSided(c); drawSplit(c);
-  drawOverlay(c, sheetCv, false);
-  const bedH = bedSizeMm().h * MM_TO_PIXEL;
+  const over = (c: CanvasRenderingContext2D) => {
+    c.setTransform(1, 0, 0, 1, px, py);
+    drawTwoSided(c); drawSplit(c);
+    drawOverlay(c, sheetCv!, false);
+  };
+  const bed = bedSizeMm();
+  // Schalter „Rust“: Rust malt Zeichnung und Überlagerung (sonst wie bisher hier)
+  if (!rust2dSheet(b, sheetCv, st.shapes, st.selectedShapeIds, st.offsetX + px, st.offsetY + py, st.scale, bed.w, bed.h, over)) {
+    const c = sheetCv.getContext("2d")!;
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.clearRect(0, 0, W, H);
+    drawEverything(c, sheetCv, st.shapes, st.selectedShapeIds, st.offsetX + px, st.offsetY + py, st.scale, true);
+    over(c);
+  }
+  const bedH = bed.h * MM_TO_PIXEL;
   const wx = (x: number) => (x - px - st.offsetX) / st.scale / MM_TO_PIXEL, wy = (y: number) => (bedH - (y - py - st.offsetY) / st.scale) / MM_TO_PIXEL;
   gl!.sheet(sheetCv, { x0: wx(0), x1: wx(W), y0: wy(H), y1: wy(0) }, 0.03);
 }

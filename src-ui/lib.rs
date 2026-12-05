@@ -878,6 +878,9 @@ pub struct View2d {
     mark_buf: WebGlBuffer,
     /// Maschinen-Fadenkreuz (mm), wie drawCrosshair in render.ts
     cross: Option<(f64, f64)>,
+    /// nur die Zeichnung, durchsichtig (Bild auf dem Block im 3D-Entwurf): ohne Grund, Bett, Raster, Rand, Lineal,
+    /// Kamerabild und weitere Betten – wie drawEverything(…, bare) in render.ts
+    bare: bool,
     /// gestrichelte Linien, die jedes Bild neu entstehen (Plattenumriss …)
     ovl: Layer,
     /// Bilder in Welt-Lage: Programm (u_canvas, u_scale, u_off, u_bedh, u_tex, u_col), Ecken, weißes 1×1-Bild
@@ -1152,7 +1155,7 @@ impl View2d {
         let (atlas, glyph_adv, cell_w, atlas_w) = glyph_atlas(&gl, 1.0)?;
         let beds = beds::BedState::new(&gl, &line)?;
         Ok(View2d {
-            gl, line, fill, u_line, u_hard, u_fill, levels, bands, grid, fill_vao, fill_buf, fills: vec![], locs, dashed, glow, tabs_under, tabs_over, leads, mat_lines, mark_vao, mark_buf, cross: None, ovl, tex, u_tex, tex_vao, tex_buf, white, stock: None, deco: deco::DecoState::new(), images: images::ImageState::new(), beds, overlay: Default::default(), ovl_frame: None,
+            gl, line, fill, u_line, u_hard, u_fill, levels, bands, grid, fill_vao, fill_buf, fills: vec![], locs, dashed, glow, tabs_under, tabs_over, leads, mat_lines, mark_vao, mark_buf, cross: None, bare: false, ovl, tex, u_tex, tex_vao, tex_buf, white, stock: None, deco: deco::DecoState::new(), images: images::ImageState::new(), beds, overlay: Default::default(), ovl_frame: None,
             geos: HashMap::new(), order: vec![], bbox_all: [0.0; 4], selected: HashSet::new(), light: false,
             bg: css("#1b1d22"), bed: css("#23262d"), grid_minor: css("#2a2e36"), grid_major: css("#363b45"), last: (0, 0),
             label: css("#6d6d7c"), text, u_text, text_vao, text_buf, atlas, glyph_adv, cell_w, atlas_w, atlas_k: 1.0, u_dpr,
@@ -1302,6 +1305,11 @@ impl View2d {
 
     pub fn set_crosshair(&mut self, x: f64, y: f64) {
         self.cross = Some((x, y));
+    }
+
+    /// Nur die Zeichnung malen (durchsichtig, ohne Bett, Raster und Lineal) – für das Bild auf dem Block im 3D-Entwurf
+    pub fn set_bare(&mut self, on: bool) {
+        self.bare = on;
     }
 
     /// Linienstücke und Zeichen-Aufrufe im letzten Bild
@@ -1564,8 +1572,13 @@ impl View2d {
         gl.disable(GL::SCISSOR_TEST);
         gl.disable(GL::STENCIL_TEST);
         let f = |c: Rgba| (c[0] as f32 / 255.0, c[1] as f32 / 255.0, c[2] as f32 / 255.0, c[3] as f32 / 255.0);
+        let bare = self.bare;
         let (r, g, b, _) = f(self.bg);
-        gl.clear_color(r, g, b, 1.0);
+        if bare {
+            gl.clear_color(0.0, 0.0, 0.0, 0.0);
+        } else {
+            gl.clear_color(r, g, b, 1.0);
+        }
         gl.clear_stencil(0);
         gl.stencil_mask(0xff);
         gl.clear(GL::COLOR_BUFFER_BIT | GL::STENCIL_BUFFER_BIT);
@@ -1573,11 +1586,13 @@ impl View2d {
         let (bx0, by0, bx1, by1) = (sx(0.0), sy(bed_hpx), sx(bed_w * MM_TO_PIXEL), sy(0.0));
         let (x0, x1) = (bx0.max(0.0).min(width as f64), bx1.max(0.0).min(width as f64));
         let (y0, y1) = (by0.max(0.0).min(height as f64), by1.max(0.0).min(height as f64));
-        gl.enable(GL::SCISSOR_TEST);
-        gl.scissor(x0.floor() as i32, (height as f64 - y1).floor() as i32, (x1 - x0).ceil() as i32, (y1 - y0).ceil() as i32);
-        let (r, g, b, _) = f(self.bed);
-        gl.clear_color(r, g, b, 1.0);
-        gl.clear(GL::COLOR_BUFFER_BIT);
+        if !bare {
+            gl.enable(GL::SCISSOR_TEST);
+            gl.scissor(x0.floor() as i32, (height as f64 - y1).floor() as i32, (x1 - x0).ceil() as i32, (y1 - y0).ceil() as i32);
+            let (r, g, b, _) = f(self.bed);
+            gl.clear_color(r, g, b, 1.0);
+            gl.clear(GL::COLOR_BUFFER_BIT);
+        }
 
         // Raster: Abstand passt sich dem Zoom an (mm oder Zoll). Breite der Linien in Bildschirm-Pixeln
         let px_per_mm = scale * MM_TO_PIXEL;
@@ -1615,7 +1630,9 @@ impl View2d {
         gl.enable(GL::BLEND);
         gl.blend_func(GL::ONE, GL::ONE_MINUS_SRC_ALPHA);
         let mat = self.images.material.is_some();
-        if mat {
+        if bare {
+            // nur die Zeichnung: kein Raster, kein Kamerabild
+        } else if mat {
             // Materialansicht: Oberfläche statt Raster, Kamerabild und Lineal
             self.draw_material_bed(&fr, bed_w);
             gl.use_program(Some(&self.line));
@@ -1631,7 +1648,7 @@ impl View2d {
         gl.disable(GL::SCISSOR_TEST);
 
         // Bett-Rand und Lineal (nicht in der Materialansicht)
-        if !mat {
+        if !mat && !bare {
             // Bett-Rand
             let mut edge = Batch::default();
             let (w, h) = ((bed_w * MM_TO_PIXEL) as f32, bed_hpx as f32);
@@ -1678,7 +1695,9 @@ impl View2d {
 
         // weitere Betten blass daneben (wie im Fenster über dem Lineal, unter den Formen)
         let lvl = (0..TOL.len()).rev().find(|&i| TOL[i] * css_scale <= 0.5).unwrap_or(0);
-        self.draw_beds(&fr, lvl);
+        if !bare {
+            self.draw_beds(&fr, lvl);
+        }
 
         // Material-Platte: verbrauchte Fläche (Schraffur-Bild), eingetragenes Rohteil getönt, Umriss gestrichelt
         if let Some((st, img)) = self.stock.as_ref().filter(|_| !mat) {
@@ -1895,7 +1914,9 @@ impl View2d {
         // Werkzeug-Marken T1, T2 … (über den Formen, unter dem Fadenkreuz – wie im Fenster)
         self.draw_badges(&fr);
         // Namen über den Betten
-        self.draw_bed_labels(&fr);
+        if !bare {
+            self.draw_bed_labels(&fr);
+        }
         gl.use_program(Some(&self.line));
 
         // Maschinen-Fadenkreuz (Bildschirm-Pixel): Kreis 6 px, Kreuz 12 px, rot
