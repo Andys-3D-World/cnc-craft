@@ -326,7 +326,8 @@ async function activate(id: string, s: MachineState, mode: MachineMode | null, f
   if (mode && mode !== getMachineMode()) setMachineMode(mode);
   activeMode = getMachineMode();
   fire("switched", { id, from });
-  fire(machine.connected ? "connected" : "disconnected", { port: machine.port });
+  // switched: nur gewechselt, nicht neu verbunden – sonst liefe z. B. die Referenzfahrt beim Verbinden noch einmal (Issue #15)
+  fire(machine.connected ? "connected" : "disconnected", { port: machine.port, switched: true });
   if (machine.connected) { fire("status", machine.status); fire("info", machine.info); }
   fire("slots");
 }

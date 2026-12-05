@@ -28,8 +28,11 @@ import { t } from "./i18n/i18n";
 import {
   machine, MACHINE_EVENT, RT, listPorts, connect, connectMarlin, connectRuida, connectK40, k40Count, disconnect, send, sendAndWait, realtime,
   alarmText, canCommand, PortInfo, fmtBuildDate, netScan, NetDevice,
-  machineSlots, selectMachine, newMachineSlot, stopAllMachines, connectedCount, echoSettingReply
+  machineSlots, selectMachine, newMachineSlot, stopAllMachines, connectedCount, echoSettingReply, activeMachineId
 } from "./machine";
+import { streamState } from "./machineStream";
+import { askChoice } from "./ui/unsavedDialog";
+import { autoHomeStep } from "./connectHome";
 import { isRuidaMachine, isMarlinMachine, isK40Machine, currentMachine } from "./ui/machineWizard";
 import { openWifiSetup, wifiFirmware } from "./ui/wifiSetup";
 import { openPortScanDialog } from "./ui/portScanDialog";
@@ -607,24 +610,45 @@ export function initConnection(appendToConsole: (text: string) => void) {
   const saveAuto = () => { try { localStorage.setItem(AUTO_KEY, JSON.stringify({ bed: !!autoBed?.checked, home: !!autoHome?.checked })); } catch { /* egal */ } };
   autoBed?.addEventListener("change", saveAuto);
   autoHome?.addEventListener("change", saveAuto);
-  const onConnectSetup = async () => {
+  // Referenzfahrt nie ungefragt (Issue #15): nur bei neuer Verbindung, nach Rückfrage, danach alles noch einmal prüfen (connectHome.ts)
+  const homeCtx = (switched: boolean) => ({
+    wanted: !!autoHome?.checked, switched,
+    grbl: machine.protocol === "grbl" && machine.firmware !== "Marlin",
+    connected: machine.connected, setting22: machine.settings.get("$22"),
+    state: machine.status.state, jobActive: machine.job.active || streamState.isRunning,
+  });
+  const onConnectSetup = async (id: string, switched: boolean) => {
     const grbl = machine.protocol === "grbl" && machine.firmware !== "Marlin";
     if (autoBed?.checked && (grbl || machine.protocol === "ruida")) await syncBed().catch(() => {});
-    if (!autoHome?.checked || !grbl || !machine.connected) return;
-    if (machine.settings.get("$22") === "0") { appendToConsole(t("conn.autoHomeOff")); return; }
-    const st = machine.status.state;
-    if (st && st !== "Idle" && st !== "Alarm") { appendToConsole(t("m.jogNotIdle", { s: st })); return; }
+    if (id !== activeMachineId()) return;
+    const step = autoHomeStep(homeCtx(switched));
+    if (step === "skip") return;
+    if (step === "off22") { appendToConsole(t("conn.autoHomeOff")); return; }
+    if (step === "busy") { appendToConsole(t("m.jogNotIdle", { s: machine.status.state })); return; }
+    const answer = await askChoice(t("conn.autoHomeAskTitle"), t("conn.autoHomeAskText"), [
+      { key: "no", label: t("dlg.cancel"), cancel: true },
+      { key: "home", label: t("conn.autoHomeStart"), primary: true },
+    ], true);
+    if (answer !== "home") { appendToConsole(t("conn.autoHomeNo")); return; }
+    // während der Rückfrage kann sich alles geändert haben (andere Maschine, getrennt, gefahren, Haken weg)
+    if (id !== activeMachineId()) { appendToConsole(t("conn.autoHomeGone")); return; }
+    const again = autoHomeStep(homeCtx(false));
+    if (again === "busy") { appendToConsole(t("m.jogNotIdle", { s: machine.status.state })); return; }
+    if (again !== "ask") { appendToConsole(t("conn.autoHomeGone")); return; }
     appendToConsole(t("conn.autoHoming"));
     try { await send("$H"); } catch (e) { appendToConsole(`${t("log.error")} ${e}`); }
   };
   window.addEventListener(MACHINE_EVENT, (e: Event) => {
-    if ((e as CustomEvent).detail?.type !== "connected") return;
+    const d = (e as CustomEvent).detail;
+    if (d?.type !== "connected") return;
+    // Wechsel zu einer schon verbundenen Maschine: Bett wie bisher auslesen, aber keine Referenzfahrt
+    const switched = d.data?.switched === true;
     // warten, bis sich das Board gemeldet hat (Firmware und erster Status), höchstens 5 s
-    const port = machine.port;
+    const port = machine.port, id = activeMachineId();
     let tries = 0;
     const wait = () => {
-      if (!machine.connected || machine.port !== port) return;
-      if ((machine.firmware && machine.status.state) || ++tries > 25) { setTimeout(() => { void onConnectSetup(); }, 500); return; }
+      if (!machine.connected || machine.port !== port || activeMachineId() !== id) return;
+      if ((machine.firmware && machine.status.state) || ++tries > 25) { setTimeout(() => { void onConnectSetup(id, switched); }, 500); return; }
       setTimeout(wait, 200);
     };
     wait();
