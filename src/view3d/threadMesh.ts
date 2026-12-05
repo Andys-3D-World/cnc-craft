@@ -9,6 +9,7 @@
  */
 import type { Mesh } from "./viewer3d";
 import type { ThreadInfo } from "../threadMill";
+import { threadsRust } from "./partsRust.ts";
 
 const SLOPE = Math.tan(60 * Math.PI / 180); // radiale Tiefe je mm entlang der Achse (60°-Flanken)
 const MAX_TRIS = 400_000;
@@ -24,6 +25,18 @@ export function threadRadius(t: ThreadInfo, z: number, a: number): number {
 }
 
 export function threadMeshes(threads: ThreadInfo[], top: number, color: [number, number, number]): Mesh[] {
+  // Rust (src-wasm/partsmesh.rs) rechnet dieselben Flanken; sonst wie bisher hier
+  const rs = threadsRust(threads, top);
+  if (rs) {
+    const out: Mesh[] = [];
+    for (const t of rs) {
+      const caps: Mesh = { pos: Array.from(t.caps), nrm: [], color };
+      const half = t.caps.length / 6;
+      for (let k = 0; k < t.caps.length / 3; k++) caps.nrm.push(0, 0, k < half ? 1 : -1);
+      out.push({ pos: Array.from(t.wall), nrm: Array.from(t.wallN), color }, caps);
+    }
+    return out;
+  }
   const out: Mesh[] = [];
   let budget = MAX_TRIS;
   for (const t of threads) {

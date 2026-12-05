@@ -19,6 +19,7 @@ import type { CarveResult } from "./carveSim";
 import { carveSurface, carveSurfaceRust, carveSceneRust } from "./carveMesh.ts";
 import { options } from "../editor/editorState";
 import { lookOn } from "./look";
+import { partsRust, type RustBody } from "./partsRust.ts";
 
 type RGB = [number, number, number];
 const col = (c: number[], k: number): RGB => [c[0] / 255 * k, c[1] / 255 * k, c[2] / 255 * k];
@@ -66,12 +67,7 @@ export function materialTop(m: Material, b: { x0: number; y0: number; x1: number
 /** Fläche (mehrere Polygone mit Löchern) zu einem Körper von z0 bis z1 */
 export function extrude(mp: MultiPolygon, z0: number, z1: number, top: { tex?: HTMLCanvasElement; b: { x0: number; y0: number; x1: number; y1: number }; mat?: Material; surface?: number },
   side: RGB, bottom: RGB, offset: [number, number, number], sideLook = true): Mesh[] {
-  // Schalter „Rust“: Material wie die Simulation (look.ts); tex ist dann nur noch die Gravur darüber
-  const m = top.mat && lookOn() ? top.mat : undefined;
-  const T: Mesh = { pos: [], nrm: [], uv: [], tex: top.tex, offset, color: m ? col(m.base, 0.9) : undefined,
-    look: m ? { mat: m, kind: 0, top: top.surface ?? z1, deep: top.surface ?? z1 } : undefined };
-  const B: Mesh = { pos: [], nrm: [], color: bottom, offset, look: m ? { mat: m, kind: 2 } : undefined };
-  const S: Mesh = { pos: [], nrm: [], color: side, offset, look: m && sideLook ? { mat: m, kind: 1, top: top.surface ?? z1 } : undefined };
+  const [T, B, S] = bodyShell(z1, top, side, bottom, offset, sideLook);
   const bw = top.b.x1 - top.b.x0, bh = top.b.y1 - top.b.y0;
   for (const poly of mp) {
     const flat: number[] = [], holes: number[] = [];
@@ -99,6 +95,28 @@ export function extrude(mp: MultiPolygon, z0: number, z1: number, top: { tex?: H
   return [T, B, S];
 }
 
+/** leere Netze eines Körpers (Deckel, Boden, Seiten) mit Farbe und Material */
+function bodyShell(z1: number, top: { tex?: HTMLCanvasElement; mat?: Material; surface?: number }, side: RGB, bottom: RGB,
+  offset: [number, number, number], sideLook: boolean): [Mesh, Mesh, Mesh] {
+  // Schalter „Rust“: Material wie die Simulation (look.ts); tex ist dann nur noch die Gravur darüber
+  const m = top.mat && lookOn() ? top.mat : undefined;
+  const T: Mesh = { pos: [], nrm: [], uv: [], tex: top.tex, offset, color: m ? col(m.base, 0.9) : undefined,
+    look: m ? { mat: m, kind: 0, top: top.surface ?? z1, deep: top.surface ?? z1 } : undefined };
+  const B: Mesh = { pos: [], nrm: [], color: bottom, offset, look: m ? { mat: m, kind: 2 } : undefined };
+  const S: Mesh = { pos: [], nrm: [], color: side, offset, look: m && sideLook ? { mat: m, kind: 1, top: top.surface ?? z1 } : undefined };
+  return [T, B, S];
+}
+
+/** Körper aus Rust (partsmesh.rs) in die Netze wie extrude() */
+function rustBody(o: RustBody, z1: number, top: { tex?: HTMLCanvasElement; mat?: Material }, side: RGB, bottom: RGB,
+  offset: [number, number, number], sideLook = true): Mesh[] {
+  const [T, B, S] = bodyShell(z1, top, side, bottom, offset, sideLook);
+  T.pos = Array.from(o.top); T.uv = Array.from(o.uv); B.pos = Array.from(o.bottom);
+  S.pos = Array.from(o.side); S.nrm = Array.from(o.sideN);
+  for (let k = 0; k < o.top.length / 3; k++) { T.nrm.push(0, 0, 1); B.nrm.push(0, 0, -1); }
+  return [T, B, S];
+}
+
 export interface PartsOptions { thickness: number; sheet: boolean; lift: number }
 
 /** Teile (und Restplatte) als 3D-Körper. Gibt auch die Anzahl Teile zurück. */
@@ -115,11 +133,19 @@ export function partsScene(shapes: any[], m: Material, o: PartsOptions): { meshe
   for (const s of shapes) if (isCut(s)) for (const p of shapeToPaths(s)) {
     if (p.closed && p.pts.length >= 3) rings.push([p.pts.map(q => [mm(q.x), mm(q.y)] as [number, number])]);
   }
-  const parts: MultiPolygon = rings.length ? (rings.length === 1 ? [rings[0]] : polygonClipping.xor(rings[0], ...rings.slice(1))) : [];
   const T = Math.max(0.2, o.thickness);
   const laserBurn = isLaser() && isWoody(m);
   const edge: RGB = laserBurn ? col(m.burn, 0.85) : col(m.core ?? m.base, 0.78);
   const bottom = col(m.base, 0.8);
+  // Rust (partsmesh.rs): Gerade/Ungerade, Körper und Restplatte in einem Aufruf; sonst wie bisher im Fenster
+  const rs = partsRust(rings.map(p => p[0]), b, o.thickness, o.sheet);
+  if (rs && "parts" in rs) {
+    if (!rs.parts) return { meshes: rustBody(rs.bodies[0], T, { tex, mat: m }, col(m.core ?? m.base, 0.78), bottom, [0, 0, 0]), parts: 0 };
+    const meshes = rustBody(rs.bodies[0], T, { tex, mat: m }, edge, bottom, [0, 0, o.sheet ? o.lift : 0], !laserBurn);
+    if (rs.bodies[1]) meshes.push(...rustBody(rs.bodies[1], T, { tex, mat: m }, edge, bottom, [0, 0, 0], !laserBurn));
+    return { meshes, parts: rs.parts };
+  }
+  const parts: MultiPolygon = rings.length ? (rings.length === 1 ? [rings[0]] : polygonClipping.xor(rings[0], ...rings.slice(1))) : [];
   const rect: MultiPolygon = [[[[b.x0, b.y0], [b.x1, b.y0], [b.x1, b.y1], [b.x0, b.y1]]]];
   const meshes: Mesh[] = [];
   if (!parts.length) {

@@ -10,6 +10,7 @@
 // Fräsergebnis als Netz mit glattem Rand – nur fürs Fenster (3D-Ansicht), darum hier und nicht in src-tauri/src
 pub mod carvemesh;
 pub mod carvescene;
+pub mod partsmesh;
 pub mod stlshade;
 pub mod imgextra;
 
@@ -1038,6 +1039,71 @@ fn dispatch_bin(cmd: &str, data: &[u8]) -> Result<Vec<u8>, String> {
             }
             for v in &s.index {
                 out.extend(v.to_le_bytes());
+            }
+            Ok(out)
+        }
+        // Teile als 3D-Körper (partsmesh.rs): Kopf (u32 Länge + JSON { sizes: Punkte je Kontur, b: [x0, y0, x1, y1], t, sheet }),
+        // dann alle Punkte als f64 (x, y). Antwort: Kopf { parts, bodies: [[Deckel, uv, Boden, Seiten, Licht] Anzahl Zahlen] }
+        // (oder { error } wie polygon-clipping), dann die Zahlen aller Körper als f32 in dieser Reihenfolge
+        "parts_scene" => {
+            let hl = u32::from_le_bytes(data.get(..4).ok_or("parts_scene: data")?.try_into().map_err(|_| "parts_scene: data")?) as usize;
+            let head: Value = serde_json::from_slice(data.get(4..4 + hl).ok_or("parts_scene: head")?).map_err(|e| e.to_string())?;
+            let nums: Vec<f64> = data[4 + hl..].chunks_exact(8).map(|c| f64::from_le_bytes(c.try_into().unwrap())).collect();
+            let sizes: Vec<usize> = head.get("sizes").and_then(|v| v.as_array()).ok_or("parts_scene: sizes")?
+                .iter().map(|v| v.as_u64().unwrap_or(0) as usize).collect();
+            if sizes.iter().sum::<usize>() * 2 != nums.len() {
+                return Err("parts_scene: points".into());
+            }
+            let mut at = 0;
+            let rings: Vec<partsmesh::Ring> = sizes.iter().map(|&n| {
+                let r = nums[at..at + n * 2].chunks_exact(2).map(|c| [c[0], c[1]]).collect();
+                at += n * 2;
+                r
+            }).collect();
+            let bb: Vec<f64> = head.get("b").and_then(|v| v.as_array()).map(|a| a.iter().map(|v| v.as_f64().unwrap_or(f64::NAN)).collect()).unwrap_or_default();
+            if bb.len() != 4 {
+                return Err("parts_scene: b".into());
+            }
+            let b = partsmesh::Rect { x0: bb[0], y0: bb[1], x1: bb[2], y1: bb[3] };
+            let t = head.get("t").and_then(|v| v.as_f64()).unwrap_or(f64::NAN);
+            let sheet = head.get("sheet").and_then(|v| v.as_bool()).unwrap_or(false);
+            let (head, bodies) = match partsmesh::parts(rings, b, t, sheet) {
+                Ok((n, bodies)) => {
+                    let lens: Vec<[usize; 5]> = bodies.iter().map(|o| [o.top.len(), o.uv.len(), o.bottom.len(), o.side.len(), o.side_n.len()]).collect();
+                    (json!({ "parts": n, "bodies": lens }), bodies)
+                }
+                Err(e) => (json!({ "error": e }), vec![]),
+            };
+            let head = head.to_string();
+            let mut out = (head.len() as u32).to_le_bytes().to_vec();
+            out.extend(head.as_bytes());
+            for o in &bodies {
+                for v in o.top.iter().chain(&o.uv).chain(&o.bottom).chain(&o.side).chain(&o.side_n) {
+                    out.extend(v.to_le_bytes());
+                }
+            }
+            Ok(out)
+        }
+        // Gewindeflanken für die 3D-Ansicht (partsmesh.rs): JSON { top, threads: [{ cx, cy, P, length, majorD, minorD,
+        // internal, left }] }. Antwort: Kopf { m: [[Flanken, Licht, Ringe] Anzahl Zahlen] }, dann die Zahlen als f32
+        "thread_meshes" => {
+            let a: Value = serde_json::from_slice(data).map_err(|e| e.to_string())?;
+            let top = a.get("top").and_then(|v| v.as_f64()).unwrap_or(f64::NAN);
+            let list: Vec<partsmesh::Thread> = a.get("threads").and_then(|v| v.as_array()).ok_or("thread_meshes: threads")?
+                .iter().map(|t| {
+                    let f = |k: &str| t.get(k).and_then(|v| v.as_f64()).unwrap_or(f64::NAN);
+                    let b = |k: &str| t.get(k).and_then(|v| v.as_bool()).unwrap_or(false);
+                    partsmesh::Thread { cx: f("cx"), cy: f("cy"), p: f("P"), length: f("length"), major_d: f("majorD"), minor_d: f("minorD"),
+                        internal: b("internal"), left: b("left") }
+                }).collect();
+            let m = partsmesh::threads(&list, top);
+            let head = json!({ "m": m.iter().map(|(w, n, c)| [w.len(), n.len(), c.len()]).collect::<Vec<_>>() }).to_string();
+            let mut out = (head.len() as u32).to_le_bytes().to_vec();
+            out.extend(head.as_bytes());
+            for (w, n, c) in &m {
+                for v in w.iter().chain(n).chain(c) {
+                    out.extend(v.to_le_bytes());
+                }
             }
             Ok(out)
         }
