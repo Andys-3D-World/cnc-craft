@@ -15,6 +15,7 @@ import { selectedShapes } from "./selection";
 import { traceTextWithFont, textShapes, TextParams } from "./textTool";
 import { qrShapes, QrData } from "./qrTool";
 import { t } from "../i18n/i18n";
+import { parseCsv, fillIn, varsFor, placeholderNames, type Csv } from "./serialText";
 
 const KEY = "cnc_craft_serial";
 const MAX_COPIES = 500;
@@ -22,59 +23,6 @@ const KEEP = ["laserLayerId", "toolId", "plasmaCutId", "millingDepth"];
 
 interface SerialOptions { start: number; step: number; digits: number; count: number; cols: number; gap: number; }
 const DEF: SerialOptions = { start: 1, step: 1, digits: 3, count: 10, cols: 5, gap: 5 };
-
-export interface Csv { header: string[]; rows: string[][] }
-
-/** CSV lesen: Trennzeichen ; , oder Tab (automatisch), Anführungszeichen wie in Excel/LibreOffice */
-export function parseCsv(text: string): Csv {
-  text = text.replace(/^﻿/, "");
-  const first = text.split(/\r?\n/)[0] || "";
-  const count = (c: string) => first.split(c).length;
-  const sep = [";", ",", "\t"].sort((a, b) => count(b) - count(a))[0];
-  const rows: string[][] = [];
-  let row: string[] = [], cell = "", quoted = false;
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    if (quoted) {
-      if (c === '"' && text[i + 1] === '"') { cell += '"'; i++; }
-      else if (c === '"') quoted = false;
-      else cell += c;
-    } else if (c === '"' && cell === "") quoted = true;
-    else if (c === sep) { row.push(cell); cell = ""; }
-    else if (c === "\n" || c === "\r") {
-      if (c === "\r" && text[i + 1] === "\n") i++;
-      row.push(cell); cell = "";
-      if (row.some(x => x.trim())) rows.push(row);
-      row = [];
-    } else cell += c;
-  }
-  row.push(cell);
-  if (row.some(x => x.trim())) rows.push(row);
-  const header = (rows.shift() || []).map(h => h.trim());
-  return { header, rows };
-}
-
-/** Platzhalter ersetzen; unbekannte bleiben stehen */
-export function fillIn(text: string, vars: Record<string, string>): string {
-  return text.replace(/\{([^{}\n]{1,40})\}/g, (m, k) => {
-    const key = String(k).trim();
-    if (key in vars) return vars[key];
-    const low = key.toLowerCase();
-    const hit = Object.keys(vars).find(v => v.toLowerCase() === low);
-    return hit !== undefined ? vars[hit] : m;
-  });
-}
-
-function varsFor(i: number, o: SerialOptions, csv: Csv | null): Record<string, string> {
-  const num = o.start + i * o.step;
-  const v: Record<string, string> = { n: (num < 0 ? "-" : "") + String(Math.abs(num)).padStart(o.digits, "0") };
-  if (csv) {
-    const r = csv.rows[i] || [];
-    csv.header.forEach((h, j) => { if (h) v[h] = (r[j] ?? "").trim(); });
-    r.forEach((x, j) => { v[String(j + 1)] = x.trim(); });
-  }
-  return v;
-}
 
 /** Vorlage zerlegen: Texte und QR-Codes (je Gruppe + Inhalt) und übrige Formen */
 function units(sel: any[]) {
@@ -144,12 +92,12 @@ async function makeCopies(sel: any[], o: SerialOptions, csv: Csv | null, n: numb
 }
 
 function placeholdersOf(sel: any[]): string[] {
-  const set = new Set<string>();
+  const texts: string[] = [];
   for (const s of sel) {
     const txt = s.textData?.text ?? s.qrData?.text;
-    if (typeof txt === "string") for (const m of txt.matchAll(/\{([^{}\n]{1,40})\}/g)) set.add(m[1].trim());
+    if (typeof txt === "string") texts.push(txt);
   }
-  return [...set];
+  return placeholderNames(texts);
 }
 
 export function openSerialDialog(log: (s: string) => void, done: () => void) {

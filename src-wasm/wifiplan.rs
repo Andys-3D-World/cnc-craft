@@ -11,10 +11,10 @@ use serde_json::{json, Value};
 use unicode_normalization::UnicodeNormalization;
 
 /// Leerraum wie `\s` / trim() in JavaScript (ohne U+0085, mit U+FEFF)
-fn js_ws(c: char) -> bool {
+pub fn js_ws(c: char) -> bool {
     c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}')
 }
-fn js_trim(s: &str) -> &str {
+pub fn js_trim(s: &str) -> &str {
     s.trim_matches(js_ws)
 }
 

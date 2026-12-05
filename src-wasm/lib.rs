@@ -18,6 +18,7 @@ pub mod gcode3d;
 pub mod facing;
 pub mod wifiplan;
 pub mod importjoin;
+pub mod serialtext;
 
 #[path = "../src-tauri/src/jsmath.rs"] pub mod jsmath;
 #[path = "../src-tauri/src/gcodesim.rs"] pub mod gcodesim;
@@ -162,6 +163,7 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
         // WLAN-Zugangsdaten ans Board (wifiplan.rs, früher src/wifiCodec.ts): { op: plan | analyze | hostSlug | hostLine |
         // isDefaultHost | apList, … } – enthält das Passwort: nie eine Fehlermeldung mit Werten
         "wifi" => wifiplan::run(a),
+        "serial_text" => serialtext::run(a)?,
         "facing_gcode" => {
             let texts = a["texts"].as_object().ok_or("facing_gcode: texts")?.iter().map(|(k, v)| (k.clone(), v.as_str().unwrap_or("").to_string())).collect();
             let num = |k: &str| a.get(k).and_then(|v| v.as_f64()).unwrap_or(f64::NAN);
