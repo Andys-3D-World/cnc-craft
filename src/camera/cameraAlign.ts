@@ -15,6 +15,7 @@
 import { t } from "../i18n/i18n";
 import { homography, toNorm, fromNorm, goodQuad, markPositions } from "./cameraMath";
 import { Warper } from "./cameraWarp";
+import { smallBegin, smallPaint } from "../rustSmallPaint";
 import { calcCamera, homographySummary } from "./cameraRust";
 import type { CamCalib, Frame } from "./camera";
 import { machine } from "../machine";
@@ -103,7 +104,11 @@ export function openAlignWizard(o: AlignOptions) {
     canvas.width = Math.max(10, Math.round(w)); canvas.height = Math.max(10, Math.round(h));
   };
 
-  const draw = () => {
+  // Hilfslinien und Punkte über dem Bild: Rust malt sie (Schalter „Rust“) und legt sie darüber, sonst das 2D-Bild selbst
+  const lines = (): CanvasRenderingContext2D => smallBegin() ?? g;
+  const done = (L: CanvasRenderingContext2D) => { if (L !== g && !smallPaint(canvas, 1)) draw(); };
+
+  const draw = (): void => {
     fitCanvas();
     const empty = q("cw-empty");
     if (!frame) {
@@ -119,21 +124,23 @@ export function openAlignWizard(o: AlignOptions) {
       const outW = Math.min(1600, frame.w), outH = Math.round(outW * frame.h / frame.w);
       warper.render(frame.src, frame.w, frame.h, { mode: "lens", k1, rot180: o.rot180, mirror: o.mirror, outW, outH });
       g.drawImage(warper.canvas, 0, 0, W, Hh);
+      const L = lines();
       if (step === 1 && grid) {
-        g.strokeStyle = "rgba(0, 220, 255, 0.55)"; g.lineWidth = 1;
-        g.beginPath();
-        for (let i = 1; i < 8; i++) { const x = Math.round(W * i / 8) + 0.5; g.moveTo(x, 0); g.lineTo(x, Hh); }
-        for (let i = 1; i < 6; i++) { const y = Math.round(Hh * i / 6) + 0.5; g.moveTo(0, y); g.lineTo(W, y); }
-        g.stroke();
+        L.strokeStyle = "rgba(0, 220, 255, 0.55)"; L.lineWidth = 1;
+        L.beginPath();
+        for (let i = 1; i < 8; i++) { const x = Math.round(W * i / 8) + 0.5; L.moveTo(x, 0); L.lineTo(x, Hh); }
+        for (let i = 1; i < 6; i++) { const y = Math.round(Hh * i / 6) + 0.5; L.moveTo(0, y); L.lineTo(W, y); }
+        L.stroke();
       }
       if (step === 2) {
         const ar = frame.w / frame.h;
         clicks.forEach((c, i) => {
           if (!c) return;
           const [u, v] = fromNorm(c[0], c[1], ar);
-          drawMarker(u * W, v * Hh, i + 1, i === nextIndex());
+          drawMarker(L, u * W, v * Hh, i + 1, i === nextIndex());
         });
       }
+      done(L);
     } else {
       const H = currentH();
       if (!H) return;
@@ -144,26 +151,28 @@ export function openAlignWizard(o: AlignOptions) {
       g.fillStyle = "#16161c"; g.fillRect(0, 0, W, Hh);
       g.drawImage(warper.canvas, 0, 0, W, Hh);
       // 50-mm-Raster + Sollpunkte
+      const L = lines();
       const sx = (x: number) => x / o.bed.w * W, sy = (y: number) => Hh - y / o.bed.h * Hh;
-      g.strokeStyle = "rgba(0, 220, 255, 0.45)"; g.lineWidth = 1; g.beginPath();
-      for (let x = 50; x < o.bed.w; x += 50) { g.moveTo(sx(x) + 0.5, 0); g.lineTo(sx(x) + 0.5, Hh); }
-      for (let y = 50; y < o.bed.h; y += 50) { g.moveTo(0, sy(y) + 0.5); g.lineTo(W, sy(y) + 0.5); }
-      g.stroke();
-      g.strokeStyle = "#ff4d4d"; g.lineWidth = 2; g.strokeRect(1, 1, W - 2, Hh - 2);
-      bedPts().forEach(([x, y], i) => drawMarker(sx(x), sy(y), i + 1, false, "#34d17b"));
+      L.strokeStyle = "rgba(0, 220, 255, 0.45)"; L.lineWidth = 1; L.beginPath();
+      for (let x = 50; x < o.bed.w; x += 50) { L.moveTo(sx(x) + 0.5, 0); L.lineTo(sx(x) + 0.5, Hh); }
+      for (let y = 50; y < o.bed.h; y += 50) { L.moveTo(0, sy(y) + 0.5); L.lineTo(W, sy(y) + 0.5); }
+      L.stroke();
+      L.strokeStyle = "#ff4d4d"; L.lineWidth = 2; L.strokeRect(1, 1, W - 2, Hh - 2);
+      bedPts().forEach(([x, y], i) => drawMarker(L, sx(x), sy(y), i + 1, false, "#34d17b"));
+      done(L);
     }
   };
 
-  const drawMarker = (x: number, y: number, n: number, active: boolean, color = "#ffb547") => {
-    g.save();
-    g.strokeStyle = "rgba(0,0,0,0.7)"; g.lineWidth = 4;
-    g.beginPath(); g.moveTo(x - 14, y); g.lineTo(x + 14, y); g.moveTo(x, y - 14); g.lineTo(x, y + 14); g.stroke();
-    g.strokeStyle = active ? "#ffffff" : color; g.lineWidth = 2;
-    g.beginPath(); g.moveTo(x - 14, y); g.lineTo(x + 14, y); g.moveTo(x, y - 14); g.lineTo(x, y + 14); g.stroke();
-    g.beginPath(); g.arc(x, y, 9, 0, Math.PI * 2); g.stroke();
-    g.font = "bold 13px sans-serif"; g.fillStyle = "#000"; g.fillText(String(n), x + 12, y - 9);
-    g.fillStyle = active ? "#fff" : color; g.fillText(String(n), x + 11, y - 10);
-    g.restore();
+  const drawMarker = (m: CanvasRenderingContext2D, x: number, y: number, n: number, active: boolean, color = "#ffb547") => {
+    m.save();
+    m.strokeStyle = "rgba(0,0,0,0.7)"; m.lineWidth = 4;
+    m.beginPath(); m.moveTo(x - 14, y); m.lineTo(x + 14, y); m.moveTo(x, y - 14); m.lineTo(x, y + 14); m.stroke();
+    m.strokeStyle = active ? "#ffffff" : color; m.lineWidth = 2;
+    m.beginPath(); m.moveTo(x - 14, y); m.lineTo(x + 14, y); m.moveTo(x, y - 14); m.lineTo(x, y + 14); m.stroke();
+    m.beginPath(); m.arc(x, y, 9, 0, Math.PI * 2); m.stroke();
+    m.font = "bold 13px sans-serif"; m.fillStyle = "#000"; m.fillText(String(n), x + 12, y - 9);
+    m.fillStyle = active ? "#fff" : color; m.fillText(String(n), x + 11, y - 10);
+    m.restore();
   };
 
   const nextIndex = () => clicks.findIndex(c => !c);
