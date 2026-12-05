@@ -4,7 +4,24 @@
  * Zeigt Dreiecks-Netze mit Bild (Material-Oberfläche mit Gravur) oder Farbe, Licht von schräg oben.
  * Maus: links ziehen = frei drehen (alle Richtungen, auch über Kopf), rechts ziehen oder Shift+links = verschieben,
  * Rad = Zoom, Doppelklick = Ansicht zurücksetzen. Welt: x rechts, y nach hinten, z nach oben (mm).
+ * Schalter „Rust“: Netze, Umriss, Kamera-Rechnung und Bild macht Rust (src-ui/viewer3d.rs); Maus und Kamera-Werte bleiben
+ * hier. Geht Rust nicht, zeichnet diese Datei wie bisher selbst.
  */
+import { options } from "../editor/editorState";
+import { rustUiNow } from "../rustUi";
+
+interface RustViewer {
+  clear(): void;
+  texture(id: number, src: HTMLCanvasElement): void;
+  add(data: Float32Array, pos: Float64Array, nrm: Float32Array, uv: Float32Array, index: Uint32Array, tex: number,
+    color: Float32Array, off: Float64Array, lines: boolean): Float64Array;
+  place(i: number, hasOff: boolean, x: number, y: number, z: number, hasRot: boolean, rot: number): void;
+  replace(i: number, data: Float32Array, index: Uint32Array): void;
+  draw(w: number, h: number, yaw: number, pitch: number, dist: number, panX: number, panY: number, cx: number, cy: number, cz: number, radius: number): void;
+  destroy(): void;
+  free?(): void;
+}
+const NONE = new Float32Array(0), NO_POS = new Float64Array(0), NO_INDEX = new Uint32Array(0);
 
 export interface Mesh {
   pos: number[];          // x,y,z je Ecke
@@ -74,8 +91,15 @@ export class Viewer3D {
   private version = 0;
   private drawn = "";
   ok = true;
+  /** Schalter „Rust“: Rust zeichnet (null = bisheriger Weg) */
+  private r: RustViewer | null = null;
 
   constructor(private canvas: HTMLCanvasElement) {
+    const rui = options.rust2d ? rustUiNow() : null;
+    if (rui?.Viewer3dGl) {
+      try { this.r = new rui.Viewer3dGl(canvas) as RustViewer; } catch (e) { console.warn("Rust 3D viewer not available:", e); this.r = null; }
+    }
+    if (this.r) { this.gl = null as any; this.prog = null as any; this.mouse(); this.startLoop(); return; }
     const gl = canvas.getContext("webgl", { antialias: true });
     if (!gl) { this.ok = false; this.gl = null as any; this.prog = null as any; return; }
     this.gl = gl;
@@ -88,6 +112,10 @@ export class Viewer3D {
     if (!gl.getProgramParameter(p, gl.LINK_STATUS)) { this.ok = false; }
     this.prog = p;
     this.mouse();
+    this.startLoop();
+  }
+
+  private startLoop() {
     const loop = () => {
       if (!this.alive) return;
       if (this.spin) this.yaw += 0.006;
@@ -101,6 +129,7 @@ export class Viewer3D {
 
   /** Szene setzen; keepView = Kamera nicht zurücksetzen */
   setMeshes(list: Mesh[], keepView = false) {
+    if (this.r) { this.setMeshesRust(this.r, list, keepView); return; }
     const gl = this.gl;
     if (!this.ok) return;
     this.version++;
@@ -159,8 +188,46 @@ export class Viewer3D {
     }
   }
 
+  /** Schalter „Rust“: Rust packt die Ecken, misst den Umriss und lädt alles hoch; hier nur der Bildausschnitt */
+  private setMeshesRust(r: RustViewer, list: Mesh[], keepView: boolean) {
+    this.version++;
+    r.clear();
+    this.meshCount = 0;
+    const texIds = new Map<HTMLCanvasElement, number>();
+    let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+    for (const m of list) {
+      let tex = -1;
+      if (m.tex) {
+        tex = texIds.get(m.tex) ?? texIds.size;
+        if (!texIds.has(m.tex)) { texIds.set(m.tex, tex); r.texture(tex, m.tex); }
+      }
+      const o = m.offset || [0, 0, 0];
+      const b = r.add(m.data ?? NONE, m.data ? NO_POS : Float64Array.from(m.pos), m.data ? NONE : Float32Array.from(m.nrm),
+        m.data || !m.uv ? NONE : Float32Array.from(m.uv), m.index ?? NO_INDEX, tex, Float32Array.from(m.color || [0.7, 0.7, 0.7]),
+        Float64Array.from(o), !!m.lines);
+      if (b.length !== 6) continue;
+      this.meshCount++;
+      if (m.ghost) continue;
+      x0 = Math.min(x0, b[0]); y0 = Math.min(y0, b[1]); z0 = Math.min(z0, b[2]);
+      x1 = Math.max(x1, b[3]); y1 = Math.max(y1, b[4]); z1 = Math.max(z1, b[5]);
+    }
+    if (!keepView && isFinite(x0)) {
+      this.center = [(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2];
+      this.radius = Math.max(10, Math.hypot(x1 - x0, y1 - y0, z1 - z0) / 2);
+      this.reset();
+    }
+  }
+  /** Zahl der Netze bei Rust (für place/replace wie this.meshes) */
+  private meshCount = 0;
+
   /** Netz an der Stelle i verschieben oder um die x-Achse drehen */
   place(i: number, off: [number, number, number] | null, rot?: number) {
+    if (this.r) {
+      if (i < 0 || i >= this.meshCount) return;
+      this.r.place(i, !!off, off?.[0] ?? 0, off?.[1] ?? 0, off?.[2] ?? 0, rot !== undefined, rot ?? 0);
+      this.version++;
+      return;
+    }
     const m = this.meshes[i];
     if (!m) return;
     if (off) m.off = off;
@@ -169,6 +236,12 @@ export class Viewer3D {
   }
   /** Netz an der Stelle i durch neue Eckpunkte ersetzen (Farbe und Lage bleiben) */
   replace(i: number, data: Float32Array, index: Uint32Array) {
+    if (this.r) {
+      if (i < 0 || i >= this.meshCount) return;
+      this.r.replace(i, data, index);
+      this.version++;
+      return;
+    }
     const m = this.meshes[i], gl = this.gl;
     if (!m || !this.ok) return;
     gl.bindBuffer(gl.ARRAY_BUFFER, m.buf);
@@ -190,6 +263,10 @@ export class Viewer3D {
     const dpr = window.devicePixelRatio || 1;
     const W = Math.max(1, Math.round(c.clientWidth * dpr)), H = Math.max(1, Math.round(c.clientHeight * dpr));
     if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
+    if (this.r) {
+      this.r.draw(W, H, this.yaw, this.pitch, this.dist, this.panX, this.panY, this.center[0], this.center[1], this.center[2], this.radius);
+      return;
+    }
     gl.viewport(0, 0, W, H);
     gl.clearColor(0.06, 0.055, 0.085, 1);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
@@ -254,6 +331,11 @@ export class Viewer3D {
     this.alive = false;
     cancelAnimationFrame(this.raf);
     this.cleanup();
+    if (this.r) {
+      try { this.r.destroy(); this.r.free?.(); } catch { /* schon weg */ }
+      this.r = null;
+      return;
+    }
     if (!this.ok) return;
     for (const m of this.meshes) this.gl.deleteBuffer(m.buf);
     for (const t of new Set(this.meshes.map(m => m.tex))) if (t) this.gl.deleteTexture(t);
