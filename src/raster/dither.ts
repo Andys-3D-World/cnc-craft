@@ -1,7 +1,7 @@
 /**
  * BILDGRAVUR – Einstellungen, Voreinstellungen und Aufrufe. Gerechnet wird nur in Rust (src-tauri/src/imgraster.rs):
- * hier sofort als WebAssembly (imgraster_parts), in der App für die Anzeige über die Brücke (rasterRust.ts). Im TypeScript
- * bleiben Graustufen aus RGBA, die Bildkurve als Tabelle (für ihre Zeichnung), „Automatisch verbessern“ und die Kennzahlen.
+ * hier sofort als WebAssembly (imgraster_parts), in der App für die Anzeige über die Brücke (rasterRust.ts). Graustufen aus
+ * RGBA, die Bildkurve als Tabelle, „Automatisch verbessern“ und die Kennzahlen rechnet src-wasm/imgextra.rs (imgraster_info).
  *
  * Ablauf: Graustufen (0 = schwarz, 1 = weiß) → auf das Gravur-Raster umrechnen (1 Bildpunkt = Linienabstand)
  *         → verbessern (Schwarz-/Weißpunkt, Gamma, Helligkeit, Kontrast, Entrauschen, Schärfen, Umkehren)
@@ -78,6 +78,17 @@ function inRust(head: Record<string, unknown>, g: Float32Array): Float32Array {
   if (!r) throw new Error(`image engraving (${String(head.op)}): no answer from Rust (WebAssembly)`);
   return new Float32Array(r.body);
 }
+/** Rest der Bildgravur in Rust (src-wasm/imgextra.rs): Kopf + Rohdaten hinein; Antwort-Kopf und Zahlen (f32) heraus */
+function info(head: Record<string, unknown>, bytes: Uint8Array): { head: any; floats: Float32Array } {
+  const json = new TextEncoder().encode(JSON.stringify(head));
+  const data = new Uint8Array(4 + json.length + bytes.length);
+  new DataView(data.buffer).setUint32(0, json.length, true);
+  data.set(json, 4);
+  data.set(bytes, 4 + json.length);
+  const r = rustNowBin("imgraster_info", data);
+  if (!r) throw new Error(`image engraving (${String(head.op)}): no answer from Rust (WebAssembly)`);
+  return { head: r.head, floats: new Float32Array(r.body) };
+}
 /** Einstellungen so, wie Rust sie liest (nur die bekannten Felder) */
 export const adjustJson = (a: Adjust) => ({ black: a.black, white: a.white, gamma: a.gamma, brightness: a.brightness, contrast: a.contrast,
   sharpen: a.sharpen, denoise: a.denoise, invert: !!a.invert, local: a.local, curve: a.curve });
@@ -88,13 +99,7 @@ export const adjustJson = (a: Adjust) => ({ black: a.black, white: a.white, gamm
 
 /** RGBA → Grau 0…1 (durchsichtig = weiß, also kein Laser) */
 export function toGray(data: Uint8ClampedArray, n: number): Float32Array {
-  const g = new Float32Array(n);
-  for (let i = 0; i < n; i++) {
-    const a = data[i * 4 + 3] / 255;
-    const y = (0.299 * data[i * 4] + 0.587 * data[i * 4 + 1] + 0.114 * data[i * 4 + 2]) / 255;
-    g[i] = y * a + (1 - a);
-  }
-  return g;
+  return info({ op: "gray" }, new Uint8Array(data.buffer, data.byteOffset, n * 4)).floats;
 }
 
 /** Auf gw × gh umrechnen: verkleinern = Mittelwert der Fläche, vergrößern = bilinear (Rust: imgraster.rs) */
@@ -125,33 +130,7 @@ export function curveIsIdentity(c?: number[][]): boolean {
  * (monotone kubische Interpolation nach Fritsch–Carlson) – wie die Gradationskurve in Bildprogrammen.
  */
 export function curveLut(pts: number[][]): Float32Array {
-  const p = pts.map(q => [Math.min(1, Math.max(0, q[0])), Math.min(1, Math.max(0, q[1]))]).sort((a, b) => a[0] - b[0]);
-  const lut = new Float32Array(256);
-  const n = p.length;
-  if (n < 2) { for (let i = 0; i < 256; i++) lut[i] = i / 255; return lut; }
-  const d: number[] = [], m: number[] = new Array(n).fill(0);
-  for (let i = 0; i < n - 1; i++) d.push((p[i + 1][1] - p[i][1]) / Math.max(1e-6, p[i + 1][0] - p[i][0]));
-  m[0] = d[0]; m[n - 1] = d[n - 2];
-  for (let i = 1; i < n - 1; i++) m[i] = d[i - 1] * d[i] <= 0 ? 0 : (d[i - 1] + d[i]) / 2;
-  for (let i = 0; i < n - 1; i++) {
-    if (Math.abs(d[i]) < 1e-9) { m[i] = 0; m[i + 1] = 0; continue; }
-    const a = m[i] / d[i], b = m[i + 1] / d[i], r = a * a + b * b;
-    if (r > 9) { const k = 3 / Math.sqrt(r); m[i] = k * a * d[i]; m[i + 1] = k * b * d[i]; }
-  }
-  for (let k = 0; k < 256; k++) {
-    const x = k / 255;
-    let i = 0;
-    while (i < n - 2 && x > p[i + 1][0]) i++;
-    let y: number;
-    if (x <= p[0][0]) y = p[0][1];
-    else if (x >= p[n - 1][0]) y = p[n - 1][1];
-    else {
-      const h = p[i + 1][0] - p[i][0], t = (x - p[i][0]) / h, t2 = t * t, t3 = t2 * t;
-      y = (2 * t3 - 3 * t2 + 1) * p[i][1] + (t3 - 2 * t2 + t) * h * m[i] + (-2 * t3 + 3 * t2) * p[i + 1][1] + (t3 - t2) * h * m[i + 1];
-    }
-    lut[k] = Math.min(1, Math.max(0, y));
-  }
-  return lut;
+  return info({ op: "lut", pts }, new Uint8Array(0)).floats;
 }
 
 /** Bild verbessern (Schwarz-/Weißpunkt, Gamma, Helligkeit, Kontrast, Kurve, lokaler Kontrast, Entrauschen, Schärfen, Umkehren) – Rust */
@@ -165,35 +144,13 @@ export type AutoProfile = "gentle" | "strong";
 /** Werte für „Automatisch verbessern“: Tonwerte spreizen, Mitteltöne ausgleichen, etwas schärfen */
 export function autoAdjust(g: Float32Array, base: Partial<Adjust> = {}, profile: AutoProfile = "gentle"): Adjust {
   const strong = profile === "strong";
-  const hist = new Uint32Array(256);
-  for (let i = 0; i < g.length; i++) hist[Math.min(255, Math.max(0, Math.round(g[i] * 255)))]++;
-  const pct = (p: number) => { let n = 0; const want = p * g.length; for (let i = 0; i < 256; i++) { n += hist[i]; if (n >= want) return i / 255; } return 1; };
-  // kräftig: mehr abschneiden (ganz dunkle/helle Ränder des Histogramms), behutsam: fast nichts
-  let black = pct(strong ? 0.012 : 0.005), white = pct(strong ? 0.992 : 0.997);
-  if (white - black < 0.1) { black = 0; white = 1; }
-  const m = Math.min(0.95, Math.max(0.05, (pct(0.5) - black) / Math.max(0.02, white - black)));
-  // Mittelton auf etwa 0,55 bringen (eine Laser-Gravur wirkt sonst schnell zu dunkel)
-  const gamma = Math.min(2.2, Math.max(0.5, Math.log(m) / Math.log(0.55)));
-  // flache Bilder (wenig Streuung) bekommen mehr lokalen Kontrast
-  let s = 0, s2 = 0;
-  for (let i = 0; i < g.length; i++) { s += g[i]; s2 += g[i] * g[i]; }
-  const sd = Math.sqrt(Math.max(0, s2 / g.length - (s / g.length) ** 2));
-  const flat = Math.min(1, Math.max(0, (0.25 - sd) / 0.15));
-  const local = Math.round(strong ? 35 + 25 * flat : 15 + 15 * flat);
-  return { ...NO_ADJUST, black: +black.toFixed(3), white: +white.toFixed(3), gamma: +gamma.toFixed(2),
-    contrast: strong ? 5 : 0, sharpen: strong ? 35 : 20, local, ...base };
+  const a = info({ op: "auto", strong }, new Uint8Array(g.buffer, g.byteOffset, g.length * 4)).head as { black: number; white: number; gamma: number; local: number };
+  return { ...NO_ADJUST, black: a.black, white: a.white, gamma: a.gamma, contrast: strong ? 5 : 0, sharpen: strong ? 35 : 20, local: a.local, ...base };
 }
 
 /** Kennzahlen für die Bewertung vorher/nachher */
 export function stats(g: Float32Array, w: number, h: number): { mean: number; contrast: number; detail: number; clipped: number } {
-  let s = 0, s2 = 0, clip = 0, grad = 0;
-  for (let i = 0; i < g.length; i++) { s += g[i]; s2 += g[i] * g[i]; if (g[i] < 0.02 || g[i] > 0.98) clip++; }
-  for (let y = 0; y < h - 1; y++) for (let x = 0; x < w - 1; x++) {
-    const i = y * w + x;
-    grad += Math.abs(g[i + 1] - g[i]) + Math.abs(g[i + w] - g[i]);
-  }
-  const mean = s / g.length;
-  return { mean, contrast: Math.sqrt(Math.max(0, s2 / g.length - mean * mean)), detail: grad / Math.max(1, (w - 1) * (h - 1)), clipped: clip / g.length };
+  return info({ op: "stats", w, h }, new Uint8Array(g.buffer, g.byteOffset, g.length * 4)).head;
 }
 
 // ---------------------------------------------------------------------

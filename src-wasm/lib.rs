@@ -10,6 +10,7 @@
 // Fräsergebnis als Netz mit glattem Rand – nur fürs Fenster (3D-Ansicht), darum hier und nicht in src-tauri/src
 pub mod carvemesh;
 pub mod stlshade;
+pub mod imgextra;
 
 #[path = "../src-tauri/src/jsmath.rs"] pub mod jsmath;
 #[path = "../src-tauri/src/gcodesim.rs"] pub mod gcodesim;
@@ -1093,6 +1094,49 @@ fn dispatch_bin(cmd: &str, data: &[u8]) -> Result<Vec<u8>, String> {
             rotary3d::run_raw(&head, &d)
         }
         // Bildgravur (imgraster.rs): 4 Bytes Länge, Kopf (JSON: op und Maße), dann Graustufen als f32. Antwort: Kopf "{}" + f32
+        // Bildgravur, der Rest aus dem Fenster (imgextra.rs): 4 Bytes Länge, Kopf { op, … }, dann Daten. op "gray": RGBA-Bytes
+        // → Grau (f32); "auto" { strong }: Grau → Kopf { black, white, gamma, local }; "stats" { w, h }: Grau → Kopf
+        // { mean, contrast, detail, clipped }; "lut" { pts }: nichts → 256 × f32 (Bildkurve)
+        "imgraster_info" => {
+            if data.len() < 4 {
+                return Err("imgraster_info: no header".into());
+            }
+            let n = u32::from_le_bytes([data[0], data[1], data[2], data[3]]) as usize;
+            let head: Value = serde_json::from_slice(data.get(4..4 + n).ok_or("imgraster_info: header too short")?).map_err(|e| e.to_string())?;
+            let body = &data[4 + n..];
+            let floats = |v: &[f32]| {
+                let mut out = vec![2u8, 0, 0, 0, b'{', b'}'];
+                for x in v {
+                    out.extend(x.to_le_bytes());
+                }
+                out
+            };
+            let answer = |j: Value| {
+                let s = j.to_string();
+                let mut out = (s.len() as u32).to_le_bytes().to_vec();
+                out.extend(s.as_bytes());
+                out
+            };
+            let g = || -> Result<Vec<f32>, String> {
+                if body.len() % 4 != 0 {
+                    return Err("imgraster_info: data".into());
+                }
+                Ok(imgraster::floats(body))
+            };
+            match head.get("op").and_then(|v| v.as_str()) {
+                Some("gray") => Ok(floats(&imgextra::to_gray(body))),
+                Some("auto") => {
+                    let a = imgextra::auto_adjust(&g()?, head.get("strong").and_then(|v| v.as_bool()).unwrap_or(false));
+                    Ok(answer(json!({ "black": a.black, "white": a.white, "gamma": a.gamma, "local": a.local })))
+                }
+                Some("stats") => {
+                    let s = imgextra::stats(&g()?, parse(&head, "w")?, parse(&head, "h")?);
+                    Ok(answer(json!({ "mean": s[0], "contrast": s[1], "detail": s[2], "clipped": s[3] })))
+                }
+                Some("lut") => Ok(floats(&imgraster::curve_lut(&parse::<Vec<Vec<f64>>>(&head, "pts")?))),
+                _ => Err("imgraster_info: op".into()),
+            }
+        }
         "imgraster_parts" => {
             if data.len() < 4 {
                 return Err("imgraster_parts: no header".into());

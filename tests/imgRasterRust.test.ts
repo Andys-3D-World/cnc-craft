@@ -9,7 +9,7 @@ import "./rustGen.ts"; // loads the WebAssembly
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
-import { resample, applyAdjust, rasterize, removeBackground, toGray, type Adjust, type RasterSettings } from "../src/raster/dither.ts";
+import { resample, applyAdjust, rasterize, removeBackground, toGray, curveLut, autoAdjust, stats, NO_ADJUST, type Adjust, type RasterSettings } from "../src/raster/dither.ts";
 import { decodeBurn, rasterJob } from "../src/raster/rasterRust.ts";
 
 const dir = new URL("./fixtures/", import.meta.url);
@@ -188,4 +188,99 @@ test("removing the background (Rust) gives exactly the former result", () => {
     }
   }
   assert.ok(n === 54 && white > 1000, `cases ${n}, whitened ${white}`);
+});
+
+// Gray from RGBA, the curve table, "auto improve" and the before/after figures moved to Rust (src-wasm/imgextra.rs,
+// imgraster_info) on 5.12.2026. The former TypeScript is kept here as the reference: the answers must be exactly the same.
+function oldToGray(data: Uint8ClampedArray, n: number): Float32Array {
+  const g = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const a = data[i * 4 + 3] / 255;
+    const y = (0.299 * data[i * 4] + 0.587 * data[i * 4 + 1] + 0.114 * data[i * 4 + 2]) / 255;
+    g[i] = y * a + (1 - a);
+  }
+  return g;
+}
+
+function oldCurveLut(pts: number[][]): Float32Array {
+  const p = pts.map(q => [Math.min(1, Math.max(0, q[0])), Math.min(1, Math.max(0, q[1]))]).sort((a, b) => a[0] - b[0]);
+  const lut = new Float32Array(256);
+  const n = p.length;
+  if (n < 2) { for (let i = 0; i < 256; i++) lut[i] = i / 255; return lut; }
+  const d: number[] = [], m: number[] = new Array(n).fill(0);
+  for (let i = 0; i < n - 1; i++) d.push((p[i + 1][1] - p[i][1]) / Math.max(1e-6, p[i + 1][0] - p[i][0]));
+  m[0] = d[0]; m[n - 1] = d[n - 2];
+  for (let i = 1; i < n - 1; i++) m[i] = d[i - 1] * d[i] <= 0 ? 0 : (d[i - 1] + d[i]) / 2;
+  for (let i = 0; i < n - 1; i++) {
+    if (Math.abs(d[i]) < 1e-9) { m[i] = 0; m[i + 1] = 0; continue; }
+    const a = m[i] / d[i], b = m[i + 1] / d[i], r = a * a + b * b;
+    if (r > 9) { const k = 3 / Math.sqrt(r); m[i] = k * a * d[i]; m[i + 1] = k * b * d[i]; }
+  }
+  for (let k = 0; k < 256; k++) {
+    const x = k / 255;
+    let i = 0;
+    while (i < n - 2 && x > p[i + 1][0]) i++;
+    let y: number;
+    if (x <= p[0][0]) y = p[0][1];
+    else if (x >= p[n - 1][0]) y = p[n - 1][1];
+    else {
+      const h = p[i + 1][0] - p[i][0], t = (x - p[i][0]) / h, t2 = t * t, t3 = t2 * t;
+      y = (2 * t3 - 3 * t2 + 1) * p[i][1] + (t3 - 2 * t2 + t) * h * m[i] + (-2 * t3 + 3 * t2) * p[i + 1][1] + (t3 - t2) * h * m[i + 1];
+    }
+    lut[k] = Math.min(1, Math.max(0, y));
+  }
+  return lut;
+}
+
+function oldAutoAdjust(g: Float32Array, base: Partial<Adjust> = {}, profile: "gentle" | "strong" = "gentle"): Adjust {
+  const strong = profile === "strong";
+  const hist = new Uint32Array(256);
+  for (let i = 0; i < g.length; i++) hist[Math.min(255, Math.max(0, Math.round(g[i] * 255)))]++;
+  const pct = (p: number) => { let n = 0; const want = p * g.length; for (let i = 0; i < 256; i++) { n += hist[i]; if (n >= want) return i / 255; } return 1; };
+  // kräftig: mehr abschneiden (ganz dunkle/helle Ränder des Histogramms), behutsam: fast nichts
+  let black = pct(strong ? 0.012 : 0.005), white = pct(strong ? 0.992 : 0.997);
+  if (white - black < 0.1) { black = 0; white = 1; }
+  const m = Math.min(0.95, Math.max(0.05, (pct(0.5) - black) / Math.max(0.02, white - black)));
+  // Mittelton auf etwa 0,55 bringen (eine Laser-Gravur wirkt sonst schnell zu dunkel)
+  const gamma = Math.min(2.2, Math.max(0.5, Math.log(m) / Math.log(0.55)));
+  // flache Bilder (wenig Streuung) bekommen mehr lokalen Kontrast
+  let s = 0, s2 = 0;
+  for (let i = 0; i < g.length; i++) { s += g[i]; s2 += g[i] * g[i]; }
+  const sd = Math.sqrt(Math.max(0, s2 / g.length - (s / g.length) ** 2));
+  const flat = Math.min(1, Math.max(0, (0.25 - sd) / 0.15));
+  const local = Math.round(strong ? 35 + 25 * flat : 15 + 15 * flat);
+  return { ...NO_ADJUST, black: +black.toFixed(3), white: +white.toFixed(3), gamma: +gamma.toFixed(2),
+    contrast: strong ? 5 : 0, sharpen: strong ? 35 : 20, local, ...base };
+}
+
+function oldStats(g: Float32Array, w: number, h: number): { mean: number; contrast: number; detail: number; clipped: number } {
+  let s = 0, s2 = 0, clip = 0, grad = 0;
+  for (let i = 0; i < g.length; i++) { s += g[i]; s2 += g[i] * g[i]; if (g[i] < 0.02 || g[i] > 0.98) clip++; }
+  for (let y = 0; y < h - 1; y++) for (let x = 0; x < w - 1; x++) {
+    const i = y * w + x;
+    grad += Math.abs(g[i + 1] - g[i]) + Math.abs(g[i + w] - g[i]);
+  }
+  const mean = s / g.length;
+  return { mean, contrast: Math.sqrt(Math.max(0, s2 / g.length - mean * mean)), detail: grad / Math.max(1, (w - 1) * (h - 1)), clipped: clip / g.length };
+}
+
+test("gray, curve table, auto improve and figures from Rust are exactly the former TypeScript", () => {
+  let s = 12345;
+  const rnd = () => { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; return s / 4294967296; };
+  for (const [w, h] of [[1, 1], [7, 5], [64, 48], [300, 211]]) {
+    const rgba = new Uint8ClampedArray(w * h * 4);
+    for (let i = 0; i < rgba.length; i++) rgba[i] = i % 4 === 3 && rnd() < 0.7 ? 255 : Math.floor(rnd() * 256);
+    const a = toGray(rgba, w * h), b = oldToGray(rgba, w * h);
+    assert.deepEqual(a, b, `gray ${w}x${h}`);
+    // dumpfe, kontrastreiche und einfarbige Bilder
+    for (const g of [a, a.map(v => 0.35 + 0.3 * v), a.map(() => 0.5), a.map(v => v * v)]) {
+      for (const p of ["gentle", "strong"] as const) assert.deepEqual(autoAdjust(g, { invert: true }, p), oldAutoAdjust(g, { invert: true }, p), `auto ${p} ${w}x${h}`);
+      assert.deepEqual(stats(g, w, h), oldStats(g, w, h), `stats ${w}x${h}`);
+    }
+  }
+  const curves = [[], [[0, 0]], [[0, 0], [1, 1]], [[0, 0], [0.25, 0.18], [0.75, 0.84], [1, 1]], [[0, 0], [0.3, 0.42], [1, 1]], [[1, 0], [0, 1]],
+    [[0, 0.2], [0.5, 0.5], [0.5, 0.9], [1.2, -0.1]], [[0, 0], [0.1, 0.9], [0.2, 0.1], [0.9, 0.95], [1, 1]]];
+  for (let k = 0; k < 40; k++) { const n = 2 + Math.floor(rnd() * 5); curves.push(Array.from({ length: n }, () => [rnd(), rnd()])); }
+  for (const c of curves) assert.deepEqual(curveLut(c), oldCurveLut(c), JSON.stringify(c));
+  assert.ok(NO_ADJUST.gamma === 1);
 });
