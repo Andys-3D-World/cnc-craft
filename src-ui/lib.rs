@@ -7,8 +7,8 @@
 //! Die Formen werden einmal zerlegt (shapes.rs, polyoffset.rs – dieselbe Rechnung wie überall) und liegen dann auf der
 //! Grafikkarte; Verschieben und Zoomen ändern nur drei Zahlen. Gezeichnet werden nur Formen im Bild, beim Herauszoomen
 //! mit weniger Punkten (Stufen, wie das Überspringen in tracePath), dazu die Lineal-Zahlen, Sperrzonen und Skizzen
-//! (gestrichelt), „Werkzeug zu groß“, den roten Schein auf verbrauchter Fläche, die Material-Platte und das Fadenkreuz.
-//! Den Rest (Haltestege, Plasma-Anfahrten, Spannplatz, Werkzeug-Reihe, Werkzeug-Marken, Auswahlrahmen) zeichnet das
+//! (gestrichelt), „Werkzeug zu groß“, den roten Schein auf verbrauchter Fläche, die Material-Platte, das Fadenkreuz,
+//! Haltestege und Plasma-Anfahrten. Den Rest (Spannplatz, Werkzeug-Reihe, Werkzeug-Marken, Auswahlrahmen) zeichnet das
 //! Fenster darüber.
 //! Nur Anzeige – nichts geht an die Maschine.
 #[path = "../src-tauri/src/generators.rs"]
@@ -191,27 +191,33 @@ const MM_TO_PIXEL: f64 = 2.0;
 const LINE_VS: &str = r#"#version 300 es
 in vec2 a_p0; in vec2 a_p1; in float a_w; in vec4 a_col; in vec3 a_dash;
 uniform vec2 u_canvas; uniform float u_scale; uniform vec2 u_off; uniform float u_bedh; uniform float u_dpr;
-out vec4 v_col; out vec2 v_px; flat out vec2 v_a; flat out vec2 v_b; flat out float v_hw; flat out vec3 v_dash;
+out vec4 v_col; out vec2 v_px; flat out vec2 v_a; flat out vec2 v_b; flat out float v_hw; flat out vec3 v_dash; flat out int v_caps;
 vec2 scr(vec2 p) { return vec2(p.x * u_scale + u_off.x, (u_bedh - p.y) * u_scale + u_off.y); }
 void main() {
   vec2 s0 = scr(a_p0), s1 = scr(a_p1), d = s1 - s0;
   float l = length(d);
   vec2 t = l > 1e-6 ? d / l : vec2(1.0, 0.0), n = vec2(-t.y, t.x);
-  float w = a_w < 0.0 ? max(u_dpr, -a_w * u_scale) : a_w * u_dpr, hw = w * 0.5, e = hw + 1.0;
+  float w = a_w < 0.0 ? max(u_dpr, -a_w * u_scale) : a_w * u_dpr;
+  // durchgehende Linie: a_dash.x = Mindestbreite (CSS-Pixel), a_dash.z = flache Enden (1 Anfang, 2 Ende)
+  if (a_dash.y <= 0.0) w = max(w, a_dash.x * u_dpr);
+  float hw = w * 0.5, e = hw + 1.0;
   float along = (gl_VertexID < 2) ? 0.0 : 1.0, side = (gl_VertexID == 0 || gl_VertexID == 2) ? -1.0 : 1.0;
   vec2 p = mix(s0, s1, along) + n * side * e + t * (along * 2.0 - 1.0) * e;
   gl_Position = vec4(p.x / u_canvas.x * 2.0 - 1.0, 1.0 - p.y / u_canvas.y * 2.0, 0.0, 1.0);
   v_col = a_col; v_px = p; v_a = s0; v_b = s1; v_hw = hw;
   // gestrichelt: Weg bis zum Anfang des Stücks (Bildschirm-Pixel), Strich und Lücke (CSS-Pixel mal u_dpr); 0 = durchgehend
   v_dash = vec3(a_dash.x * u_scale, a_dash.yz * u_dpr);
+  v_caps = a_dash.y > 0.0 ? 0 : int(a_dash.z + 0.5);
 }"#;
 const LINE_FS: &str = r#"#version 300 es
 precision highp float;
-in vec4 v_col; in vec2 v_px; flat in vec2 v_a; flat in vec2 v_b; flat in float v_hw; flat in vec3 v_dash; out vec4 o;
+in vec4 v_col; in vec2 v_px; flat in vec2 v_a; flat in vec2 v_b; flat in float v_hw; flat in vec3 v_dash; flat in int v_caps; out vec4 o;
 uniform float u_hard;
 void main() {
   vec2 ab = v_b - v_a, ap = v_px - v_a;
   float t = dot(ap, ab) / max(dot(ab, ab), 1e-9), h = clamp(t, 0.0, 1.0);
+  // flache Enden (lineCap butt) am Anfang bzw. Ende eines Zugs
+  if (((v_caps & 1) != 0 && t < 0.0) || ((v_caps & 2) != 0 && t > 1.0)) discard;
   float c = clamp(v_hw + 0.5 - length(ap - ab * h), 0.0, 1.0);
   // Strichel wie setLineDash mit runden Enden: Abstand zum nächsten Strich entlang der Linie und quer dazu
   if (v_dash.y > 0.0) {
@@ -394,6 +400,25 @@ struct Geo {
     used: bool,
     /// Umriss je Pfad mit Weg ab Pfad-Anfang (für Strichel) – nur bei Sperrzonen, Skizzen und „Werkzeug zu groß“
     outline: Vec<Vec<(Seg, f32)>>,
+    /// Haltestege (toolView.ts drawTabs): je Steg ein Zug in Welt-Pixeln; Breite in Welt-Pixeln (mindestens 5 Bildschirm-
+    /// Pixel; 0 = 5 Bildschirm-Pixel wie beim Laser); beim Laser über den Linien, sonst darunter
+    tabs: Vec<Vec<[f32; 2]>>,
+    tab_w: f32,
+    tab_over: bool,
+    /// Plasma: Anfahrbahnen, Einstiche, Richtung (plasmaCam.ts drawPlasmaLeads) – gerechnet hat Rust (cutplan.rs)
+    leads: Option<Leads>,
+}
+
+/// Plasma-Anfahrten einer Form in Welt-Pixeln
+struct Leads {
+    col: Rgba,
+    /// Anfahrbahn (Einstich → Start) und Ausfahrbahn (gestrichelt)
+    lines: Vec<Seg>,
+    outs: Vec<Seg>,
+    /// Einstichpunkte; Pfeil vom Start zum nächsten Punkt; Ankörn-Punkt
+    pierces: Vec<[f64; 2]>,
+    arrows: Vec<([f64; 2], [f64; 2])>,
+    spot: Option<[f64; 2]>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -469,6 +494,8 @@ fn geo_of(s: &Value) -> Geo {
 
     // Fräserbreite (drawToolBands in toolView.ts)
     let (mut band, mut band_w, mut band_col, mut pocket, mut too_big) = (vec![], 0.0f32, [0u8; 4], vec![], false);
+    // Bahn, auf der die Haltestege liegen (Fräse/Plasma: erste versetzte Kontur; nicht bei Taschen)
+    let (mut tab_ring, mut tab_r): (Option<Vec<[f64; 2]>>, f64) = (None, 0.0);
     let tool = s.get("band").filter(|b| b.is_object());
     let m = if mode.is_empty() { "outside" } else { mode.as_str() };
     if let Some(t) = tool {
@@ -494,6 +521,9 @@ fn geo_of(s: &Value) -> Geo {
                         let r = w.abs() + sign * r_px;
                         if r > 0.01 {
                             segs_of(&ring(x, y, r), true, &mut band);
+                            if sign != 0.0 && m != "pocket" {
+                                tab_ring = Some(ring(x, y, r));
+                            }
                         } else {
                             too_big = true;
                         }
@@ -509,6 +539,9 @@ fn geo_of(s: &Value) -> Geo {
                             }
                             for l in &loops {
                                 segs_of(l, true, &mut band);
+                            }
+                            if m != "pocket" {
+                                tab_ring = loops.first().cloned();
                             }
                         }
                     }
@@ -542,6 +575,7 @@ fn geo_of(s: &Value) -> Geo {
             if bbox[0].is_finite() {
                 bbox = [bbox[0] - r_px, bbox[1] - r_px, bbox[2] + r_px, bbox[3] + r_px];
             }
+            tab_r = r_px;
         }
     }
 
@@ -587,7 +621,139 @@ fn geo_of(s: &Value) -> Geo {
     } else {
         vec![]
     };
-    Geo { mode, stroke, bbox, segs, band, band_w, band_col, pocket, lfill, too_big, style, used, outline }
+    // Haltestege: Fräse (mit Höhe), Plasma (ohne) auf der Bahn; Laser direkt auf der Kontur
+    let (mut tabs, mut tab_w, mut tab_over) = (vec![], 0.0f32, false);
+    match s.get("tabs").and_then(|t| t.as_str()) {
+        Some(k @ ("mill" | "plasma")) => {
+            if let Some(r) = &tab_ring {
+                tabs = tab_pieces(s, r, tab_r, k == "mill");
+                tab_w = band_w;
+            }
+        }
+        Some("laser") => {
+            if let Some(r) = shape_outline(s) {
+                tabs = tab_pieces(s, &r, 0.0, false);
+            }
+            tab_over = true;
+        }
+        _ => {}
+    }
+    // Plasma: Anfahrten aus dem Plan (mm)
+    let leads = s.get("plasma").filter(|p| p.is_object()).map(|p| {
+        let pt = |v: Option<&Value>| -> Option<[f64; 2]> {
+            let a = v?.as_array()?;
+            let (x, y) = (a.first()?.as_f64()?, a.get(1)?.as_f64()?);
+            Some([x * MM_TO_PIXEL, y * MM_TO_PIXEL])
+        };
+        let seg = |a: [f64; 2], b: [f64; 2]| [a[0] as f32, a[1] as f32, b[0] as f32, b[1] as f32];
+        let mut l = Leads { col: p.get("color").and_then(|c| c.as_str()).map(css).unwrap_or([255, 64, 64, 255]), lines: vec![], outs: vec![], pierces: vec![], arrows: vec![], spot: pt(p.get("spot")) };
+        for plan in p.get("plans").and_then(|x| x.as_array()).map(|a| a.as_slice()).unwrap_or(&[]) {
+            let Some(st) = pt(plan.get("st")) else { continue };
+            let lead = pt(plan.get("lead"));
+            if let Some(a) = lead {
+                l.lines.push(seg(a, st));
+            }
+            if let (Some(e), Some(o)) = (pt(plan.get("e")), pt(plan.get("out"))) {
+                l.outs.push(seg(e, o));
+            }
+            l.pierces.push(lead.unwrap_or(st));
+            if let Some(b) = pt(plan.get("p1")) {
+                l.arrows.push((st, b));
+            }
+        }
+        if p.get("tooSmall").and_then(|t| t.as_bool()).unwrap_or(false) {
+            too_big = true;
+        }
+        l
+    });
+    Geo { mode, stroke, bbox, segs, band, band_w, band_col, pocket, lfill, too_big, style, used, outline, tabs, tab_w, tab_over, leads }
+}
+
+/// Kontur einer Form für Haltestege (tabs.ts outline): Kreis oder geschlossene Polylinie mit mindestens 3 Punkten
+fn shape_outline(s: &Value) -> Option<Vec<[f64; 2]>> {
+    match s.get("type").and_then(|t| t.as_str()) {
+        Some("circle") => Some(ring(num(s, "x"), num(s, "y"), num(s, "w").abs())),
+        Some("polyline") if s.get("closed").map(|c| c.as_bool().unwrap_or(!c.is_null())).unwrap_or(false) => {
+            let pts: Vec<[f64; 2]> = s.get("points")?.as_array()?.iter().map(|q| [num(q, "x"), num(q, "y")]).collect();
+            (pts.len() >= 3).then_some(pts)
+        }
+        _ => None,
+    }
+}
+/// Laufende Länge entlang des Rings (tabs.ts cumulative)
+fn cumulative(ring: &[[f64; 2]]) -> Vec<f64> {
+    let mut cum = vec![0.0];
+    for i in 1..=ring.len() {
+        let (a, b) = (ring[i - 1], ring[i % ring.len()]);
+        cum.push(cum[i - 1] + hypot(b[0] - a[0], b[1] - a[1]));
+    }
+    cum
+}
+/// Punkt bei Länge s auf dem Ring (tabs.ts pointAt)
+fn point_at(ring: &[[f64; 2]], cum: &[f64], s: f64) -> [f64; 2] {
+    let l = cum[cum.len() - 1];
+    let s = ((s % l) + l) % l;
+    let mut i = 1;
+    while i < cum.len() - 1 && cum[i] < s {
+        i += 1;
+    }
+    let (a, b) = (ring[i - 1], ring[i % ring.len()]);
+    let f = (s - cum[i - 1]) / (cum[i] - cum[i - 1]).max(1e-12);
+    [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]
+}
+/// Nächste Stelle auf dem Ring: Länge und Abstand (tabs.ts project)
+fn project(ring: &[[f64; 2]], cum: &[f64], p: [f64; 2]) -> (f64, f64) {
+    let mut best = (0.0, f64::INFINITY);
+    for i in 0..ring.len() {
+        let (a, b) = (ring[i], ring[(i + 1) % ring.len()]);
+        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+        let l2 = dx * dx + dy * dy;
+        let t = if l2 > 0.0 { (((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2).clamp(0.0, 1.0) } else { 0.0 };
+        let d = hypot(p[0] - (a[0] + dx * t), p[1] - (a[1] + dy * t));
+        if d < best.1 {
+            best = (cum[i] + l2.sqrt() * t, d);
+        }
+    }
+    best
+}
+/// Haltestege als Züge auf dem Ring (toolView.ts drawTabs mit tabSettings/tabCenters aus tabs.ts): Länge tabLen (mm),
+/// automatisch tabN gleichmäßig oder selbst gesetzt (tabPts, Anteile der Form-Kontur, auf den Ring projiziert).
+/// Zu viele automatische Stege für die Länge: keine (der G-Code meldet das)
+fn tab_pieces(s: &Value, ring: &[[f64; 2]], r_px: f64, need_height: bool) -> Vec<Vec<[f32; 2]>> {
+    let n = |k: &str| s.get(k).and_then(|v| v.as_f64().or_else(|| v.as_str().and_then(|t| t.trim().parse().ok()))).filter(|v| v.is_finite()).unwrap_or(0.0);
+    let (len, h) = (n("tabLen"), n("tabH"));
+    if len <= 0.0 || (need_height && h <= 0.0) || ring.len() < 3 {
+        return vec![];
+    }
+    let manual = s.get("tabMode").and_then(|m| m.as_str()) == Some("manual");
+    let pts: Vec<f64> = s.get("tabPts").and_then(|p| p.as_array()).map(|a| a.iter().filter_map(|f| f.as_f64()).collect()).unwrap_or_default();
+    let count = n("tabN").round();
+    if (manual && pts.is_empty()) || (!manual && count <= 0.0) {
+        return vec![];
+    }
+    let cum = cumulative(ring);
+    let total = cum[cum.len() - 1];
+    let centers: Vec<f64> = if manual {
+        let Some(world) = shape_outline(s) else { return vec![] };
+        let wcum = cumulative(&world);
+        pts.iter()
+            .filter_map(|&f| {
+                let w = point_at(&world, &wcum, f * wcum[wcum.len() - 1]);
+                let (at, d) = project(ring, &cum, w);
+                (d <= r_px * 1.5 + 2.0).then_some(at)
+            })
+            .collect()
+    } else {
+        (0..count as usize).map(|k| (k as f64 + 0.5) / count * total).collect()
+    };
+    let lp = len * MM_TO_PIXEL;
+    if !manual && total / (centers.len().max(1) as f64) < 3.0 * (lp / 2.0 + r_px) {
+        return vec![];
+    }
+    centers
+        .iter()
+        .map(|c| (0..=6).map(|j| point_at(ring, &cum, c - lp / 2.0 + lp * j as f64 / 6.0)).map(|p| [p[0] as f32, p[1] as f32]).collect())
+        .collect()
 }
 fn red_cross() -> Rgba {
     [0xff, 0x4d, 0x4d, 0xff]
@@ -683,6 +849,13 @@ pub struct View2d {
     /// Sperrzonen, Skizzen und „Werkzeug zu groß“ (gestrichelt), roter Schein auf verbrauchter Fläche
     dashed: Layer,
     glow: Layer,
+    /// Haltestege unter bzw. (Laser) über den Linien, Plasma-Anfahrten
+    tabs_under: Layer,
+    tabs_over: Layer,
+    leads: Layer,
+    /// Flächen in Bildschirm-Pixeln, die jedes Bild neu entstehen (Einstiche, Pfeile)
+    mark_vao: WebGlVertexArrayObject,
+    mark_buf: WebGlBuffer,
     /// Maschinen-Fadenkreuz (mm), wie drawCrosshair in render.ts
     cross: Option<(f64, f64)>,
     /// gestrichelte Linien, die jedes Bild neu entstehen (Plattenumriss …)
@@ -903,6 +1076,17 @@ impl View2d {
         let grid = layer(&gl, &line)?;
         let dashed = layer_with(&gl, &line, true)?;
         let ovl = layer_with(&gl, &line, true)?;
+        let tabs_under = layer_with(&gl, &line, true)?;
+        let tabs_over = layer_with(&gl, &line, true)?;
+        let leads = layer_with(&gl, &line, true)?;
+        let mark_vao = gl.create_vertex_array().ok_or("vao")?;
+        let mark_buf = gl.create_buffer().ok_or("buffer")?;
+        gl.bind_vertex_array(Some(&mark_vao));
+        gl.bind_buffer(GL::ARRAY_BUFFER, Some(&mark_buf));
+        let loc = gl.get_attrib_location(&fill, "a_pos") as u32;
+        gl.enable_vertex_attrib_array(loc);
+        gl.vertex_attrib_pointer_with_i32(loc, 2, GL::FLOAT, false, 8, 0);
+        gl.bind_vertex_array(None);
         let tex = program(&gl, TEX_VS, TEX_FS)?;
         let u_tex = [uni(&tex, "u_canvas")?, uni(&tex, "u_scale")?, uni(&tex, "u_off")?, uni(&tex, "u_bedh")?, uni(&tex, "u_tex")?, uni(&tex, "u_col")?];
         let tex_vao = gl.create_vertex_array().ok_or("vao")?;
@@ -937,7 +1121,7 @@ impl View2d {
         gl.bind_vertex_array(None);
         let (atlas, glyph_adv, cell_w, atlas_w) = glyph_atlas(&gl, 1.0)?;
         Ok(View2d {
-            gl, line, fill, u_line, u_hard, u_fill, levels, bands, grid, fill_vao, fill_buf, fills: vec![], locs, dashed, glow, cross: None, ovl, tex, u_tex, tex_vao, tex_buf, white, stock: None,
+            gl, line, fill, u_line, u_hard, u_fill, levels, bands, grid, fill_vao, fill_buf, fills: vec![], locs, dashed, glow, tabs_under, tabs_over, leads, mark_vao, mark_buf, cross: None, ovl, tex, u_tex, tex_vao, tex_buf, white, stock: None,
             geos: HashMap::new(), order: vec![], bbox_all: [0.0; 4], selected: HashSet::new(), light: false,
             bg: css("#1b1d22"), bed: css("#23262d"), grid_minor: css("#2a2e36"), grid_major: css("#363b45"), last: (0, 0),
             label: css("#6d6d7c"), text, u_text, text_vao, text_buf, atlas, glyph_adv, cell_w, atlas_w, atlas_k: 1.0, u_dpr,
@@ -1108,6 +1292,80 @@ impl View2d {
         self.dashed.ranges = ranges;
         upload(&self.gl, &mut self.glow, &gb, GL::STATIC_DRAW);
         self.glow.ranges = granges;
+        // Haltestege (gelb, flache Enden) und Plasma-Anfahrten (Linie, Ausfahrt gestrichelt)
+        let tab_col = css("rgba(255,210,63,0.9)");
+        let mut tb = [Batch::default(), Batch::default(), Batch::default()];
+        let mut tr: [Vec<(i32, i32)>; 3] = Default::default();
+        for id in &self.order {
+            let starts = [tb[0].len(), tb[1].len(), tb[2].len()];
+            if let Some(g) = self.geos.get(id) {
+                let k = if g.tab_over { 1 } else { 0 };
+                // Breite: Fräserbreite (Welt-Pixel), mindestens 5 Bildschirm-Pixel; Laser: 5 Bildschirm-Pixel
+                let (w, minw) = if g.tab_w > 0.0 { (-g.tab_w, 5.0) } else { (5.0, 0.0) };
+                for t in &g.tabs {
+                    // doppelte Punkte weglassen; gerade Strecken zu einem Stück zusammenfassen
+                    let mut p: Vec<[f32; 2]> = Vec::with_capacity(t.len());
+                    for q in t {
+                        if p.last().is_some_and(|l: &[f32; 2]| (l[0] - q[0]).abs() < 1e-4 && (l[1] - q[1]).abs() < 1e-4) {
+                            continue;
+                        }
+                        if p.len() >= 2 {
+                            let (a, b) = (p[p.len() - 2], p[p.len() - 1]);
+                            let cr = (b[0] - a[0]) * (q[1] - b[1]) - (b[1] - a[1]) * (q[0] - b[0]);
+                            let dt = (b[0] - a[0]) * (q[0] - b[0]) + (b[1] - a[1]) * (q[1] - b[1]);
+                            if dt > 0.0 && cr.abs() <= 1e-4 * dt {
+                                *p.last_mut().unwrap() = *q;
+                                continue;
+                            }
+                        }
+                        p.push(*q);
+                    }
+                    // alle Stücke mit flachen Enden (wie lineCap butt): runde Enden innen ragten bei kurzen Stücken über das
+                    // Steg-Ende hinaus. Die Lücke am Knick schließt eine kleine Verlängerung (halbe Breite mal tan(Knick/2))
+                    let hw = (g.tab_w * 0.5).max(0.0);
+                    let dir = |a: [f32; 2], b: [f32; 2]| {
+                        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+                        let l = dx.hypot(dy).max(1e-6);
+                        ([dx / l, dy / l], l)
+                    };
+                    let ext = |i: usize| -> f32 {
+                        // Verlängerung am inneren Punkt i (zwischen Stück i-1 und i)
+                        if i == 0 || i + 1 >= p.len() {
+                            return 0.0;
+                        }
+                        let ((u, lu), (v, lv)) = (dir(p[i - 1], p[i]), dir(p[i], p[i + 1]));
+                        let c = (u[0] * v[0] + u[1] * v[1]).clamp(-1.0, 1.0);
+                        let half = c.acos() * 0.5;
+                        (hw * half.tan()).min(lu.min(lv) * 0.5)
+                    };
+                    for j in 0..p.len().saturating_sub(1) {
+                        let (d, _) = dir(p[j], p[j + 1]);
+                        let (e0, e1) = (ext(j), ext(j + 1));
+                        let a = [p[j][0] - d[0] * e0, p[j][1] - d[1] * e0];
+                        let b = [p[j + 1][0] + d[0] * e1, p[j + 1][1] + d[1] * e1];
+                        tb[k].dline([a[0], a[1], b[0], b[1]], w, tab_col, minw, 0.0, 3.0);
+                    }
+                }
+                if let Some(l) = &g.leads {
+                    for sg in &l.lines {
+                        tb[2].dline(*sg, 1.5, l.col, 0.0, 0.0, 0.0);
+                    }
+                    for sg in &l.outs {
+                        tb[2].dline(*sg, 1.5, l.col, 0.0, 4.0, 3.0);
+                    }
+                }
+            }
+            for k in 0..3 {
+                tr[k].push((starts[k], tb[k].len() - starts[k]));
+            }
+        }
+        let [t0, t1, t2] = tr;
+        upload(&self.gl, &mut self.tabs_under, &tb[0], GL::STATIC_DRAW);
+        self.tabs_under.ranges = t0;
+        upload(&self.gl, &mut self.tabs_over, &tb[1], GL::STATIC_DRAW);
+        self.tabs_over.ranges = t1;
+        upload(&self.gl, &mut self.leads, &tb[2], GL::STATIC_DRAW);
+        self.leads.ranges = t2;
         // Flächen: Taschen je Form, Laser-Füllung je Ebene
         let mut verts: Vec<f32> = vec![];
         let mut items: Vec<FillItem> = vec![];
@@ -1375,6 +1633,13 @@ impl View2d {
         gl.stencil_op(GL::KEEP, GL::KEEP, GL::REPLACE);
         gl.uniform1f(Some(&self.u_hard), 1.0);
         let (bs, bc) = if self.bands.n > 0 { draw_layer(gl, &self.locs, &self.bands, vis_ref) } else { (0, 0) };
+        gl.uniform1f(Some(&self.u_hard), 0.0);
+        gl.disable(GL::STENCIL_TEST);
+        if self.tabs_under.n > 0 {
+            draw_layer(gl, &self.locs, &self.tabs_under, vis_ref);
+        }
+        gl.enable(GL::STENCIL_TEST);
+        gl.uniform1f(Some(&self.u_hard), 1.0);
         // roter Schein auf verbrauchter Fläche: ebenfalls jedes Pixel einmal (eigenes Bit der Schablone)
         if self.glow.n > 0 {
             gl.stencil_mask(4);
@@ -1393,6 +1658,90 @@ impl View2d {
         let (ls, lc) = draw_layer(gl, &self.locs, &self.levels[lvl], vis_ref);
         let (ds, dc) = if self.dashed.n > 0 { draw_layer(gl, &self.locs, &self.dashed, vis_ref) } else { (0, 0) };
         self.last = (ls + bs + ds, lc + bc + dc);
+        // Plasma-Anfahrten, Laser-Haltestege über den Linien
+        if self.leads.n > 0 {
+            draw_layer(gl, &self.locs, &self.leads, vis_ref);
+        }
+        if self.tabs_over.n > 0 {
+            draw_layer(gl, &self.locs, &self.tabs_over, vis_ref);
+        }
+        // Plasma: Ankörn-Kreuz, Einstich (Scheibe mit weißem Rand), Richtungspfeil – in Bildschirm-Pixeln
+        let (mut cross_b, mut rings) = (Batch::default(), Batch::default());
+        let mut tris: Vec<(Rgba, Vec<f32>)> = vec![];
+        let white = [255u8, 255, 255, 255];
+        let kf = k as f32;
+        let disc = |x: f32, y: f32, r: f32| -> Vec<f32> {
+            let n = 24;
+            (0..n)
+                .flat_map(|i| {
+                    let (a0, a1) = (i as f32 / n as f32 * std::f32::consts::TAU, (i + 1) as f32 / n as f32 * std::f32::consts::TAU);
+                    [x, -y, x + r * a0.cos(), -(y + r * a0.sin()), x + r * a1.cos(), -(y + r * a1.sin())]
+                })
+                .collect()
+        };
+        for (i, id) in self.order.iter().enumerate() {
+            if !whole && !vis.get(i).copied().unwrap_or(false) {
+                continue;
+            }
+            let Some(l) = self.geos.get(id).and_then(|g| g.leads.as_ref()) else { continue };
+            let scr = |p: [f64; 2]| (sx(p[0]) as f32, sy(p[1]) as f32);
+            if let Some(sp) = l.spot {
+                let (x, y) = scr(sp);
+                cross_b.line([x - 6.0 * kf, -y, x + 6.0 * kf, -y], 1.5, l.col);
+                cross_b.line([x, -(y - 6.0 * kf), x, -(y + 6.0 * kf)], 1.5, l.col);
+                tris.push((white, disc(x, y, 2.0 * kf)));
+            }
+            for p in &l.pierces {
+                let (x, y) = scr(*p);
+                tris.push((l.col, disc(x, y, 3.2 * kf)));
+                let n = 24;
+                let r = 3.2 * kf;
+                for j in 0..n {
+                    let (a0, a1) = (j as f32 / n as f32 * std::f32::consts::TAU, (j + 1) as f32 / n as f32 * std::f32::consts::TAU);
+                    rings.line([x + r * a0.cos(), -(y + r * a0.sin()), x + r * a1.cos(), -(y + r * a1.sin())], 1.5, white);
+                }
+            }
+            for (a, b) in &l.arrows {
+                let ((ax, ay), (bx, by)) = (scr(*a), scr(*b));
+                let d = ((bx - ax).powi(2) + (by - ay).powi(2)).sqrt();
+                if d > 12.0 * kf {
+                    let (ux, uy) = ((bx - ax) / d, (by - ay) / d);
+                    let along = (22.0 * kf).min(d * 0.5);
+                    let (tx, ty) = (ax + ux * along, ay + uy * along);
+                    let p = [(tx + ux * 5.0 * kf, ty + uy * 5.0 * kf), (tx - ux * 3.0 * kf - uy * 4.0 * kf, ty - uy * 3.0 * kf + ux * 4.0 * kf), (tx - ux * 3.0 * kf + uy * 4.0 * kf, ty - uy * 3.0 * kf - ux * 4.0 * kf)];
+                    tris.push((l.col, p.iter().flat_map(|q| [q.0, -q.1]).collect()));
+                }
+            }
+        }
+        if cross_b.len() > 0 || !tris.is_empty() {
+            let screen = |u: &[WebGlUniformLocation]| {
+                gl.uniform1f(Some(&u[1]), 1.0);
+                gl.uniform2f(Some(&u[2]), 0.0, 0.0);
+                gl.uniform1f(Some(&u[3]), 0.0);
+            };
+            screen(&self.u_line);
+            if cross_b.len() > 0 {
+                upload(gl, &mut self.grid, &cross_b, GL::STREAM_DRAW);
+                draw_layer(gl, &self.locs, &self.grid, None);
+            }
+            gl.use_program(Some(&self.fill));
+            screen(&self.u_fill);
+            gl.bind_vertex_array(Some(&self.mark_vao));
+            gl.bind_buffer(GL::ARRAY_BUFFER, Some(&self.mark_buf));
+            for (c, v) in &tris {
+                let (r, g, b, a) = f(*c);
+                gl.uniform4f(Some(&self.u_fill[4]), r, g, b, a);
+                // SAFETY: wie upload – buffer_data kopiert sofort
+                unsafe { gl.buffer_data_with_array_buffer_view(GL::ARRAY_BUFFER, &js_sys::Float32Array::view(v), GL::STREAM_DRAW) };
+                gl.draw_arrays(GL::TRIANGLES, 0, (v.len() / 2) as i32);
+            }
+            gl.bind_vertex_array(None);
+            gl.use_program(Some(&self.line));
+            if rings.len() > 0 {
+                upload(gl, &mut self.grid, &rings, GL::STREAM_DRAW);
+                draw_layer(gl, &self.locs, &self.grid, None);
+            }
+        }
 
         // Maschinen-Fadenkreuz (Bildschirm-Pixel): Kreis 6 px, Kreuz 12 px, rot
         if let Some((cx, cy)) = self.cross.filter(|c| c.0.is_finite() && c.1.is_finite()) {

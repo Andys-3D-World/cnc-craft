@@ -174,10 +174,12 @@ export function drawEverything(
   // 6a. Fräserbreite unter den Formen (Werkzeug-Ansicht) bzw. Laser-Füllflächen bzw. Plasma-Schnittspalt
   // (Schalter „GPU“: Füllung und Streifen hat Rust gezeichnet – hier nur noch die Haltestege darauf)
   if (laser) { if (!rustBase) drawLaserFills(ctx, shapes, sx, sy, scale); }
+  // (bei Rust zeichnet Rust auch die Haltestege – das Fenster nichts mehr davon)
+  else if (rustBase) { /* nichts */ }
   else if (plasma) {
-    if (options.showTools) drawToolBands(ctx, shapes, sx, sy, scale, plasmaBand, rustBase);
+    if (options.showTools) drawToolBands(ctx, shapes, sx, sy, scale, plasmaBand);
   }
-  else if (options.showTools && !lathe && !isPlotter()) drawToolBands(ctx, shapes.filter((s: any) => !s.noMill), sx, sy, scale, undefined, rustBase);
+  else if (options.showTools && !lathe && !isPlotter()) drawToolBands(ctx, shapes.filter((s: any) => !s.noMill), sx, sy, scale);
   // „Werkzeug zu groß“ zeichnet dann Rust (rot gestrichelt)
   if (rustBase) setTooBig([]);
 
@@ -235,10 +237,9 @@ export function drawEverything(
 
   // 6b. Werkzeug-Marken T1, T2 … (nur wenn mehrere Werkzeuge benutzt werden)
   if (options.showTools && !laser && !plasma && !lathe) drawToolBadges(ctx, shapes, sx, sy);
-  // Plasma: Anfahrbahnen, Einstichpunkte, Schneidrichtung
-  if (plasma) drawPlasmaLeads(ctx, shapes, sx, sy);
-  // Laser: Haltestege (gelb) auf der Kontur
-  if (laser) drawLaserTabs(ctx, shapes, sx, sy);
+  // Plasma: Anfahrbahnen, Einstichpunkte, Schneidrichtung; Laser: Haltestege (gelb) auf der Kontur (bei Rust: Rust)
+  if (plasma && !rustBase) drawPlasmaLeads(ctx, shapes, sx, sy);
+  if (laser && !rustBase) drawLaserTabs(ctx, shapes, sx, sy);
 
   // 7. Maschinen-Fadenkreuz (bei Rust zeichnet es Rust)
   if (!rustBase) drawCrosshair(ctx, sx, sy);

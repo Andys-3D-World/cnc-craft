@@ -4,9 +4,9 @@
  * Rust zeichnet über die Grafikkarte auf eine eigene Fläche HINTER der bisherigen: Hintergrund, Bett, Raster, Bett-Rand,
  * Lineal-Zahlen, die normalen Formen, die Fräserbreite (auch Plasma-Schnittspalt, Taschen) und die Füllung der
  * Laser-Ebenen, Sperrzonen, Skizzen von 3D-Körpern, den roten Schein auf verbrauchter Fläche, „Werkzeug zu groß“ und das
- * Maschinen-Fadenkreuz und die Material-Platte (verbrauchte Fläche, Umriss). Die bisherige Fläche bleibt darüber
- * durchsichtig und zeichnet alles andere wie gewohnt (Haltestege, Plasma-Anfahrten, Spannplatz, Werkzeug-Reihe,
- * Werkzeug-Marken, Auswahlrahmen …).
+ * Maschinen-Fadenkreuz, die Material-Platte (verbrauchte Fläche, Umriss), Haltestege und Plasma-Anfahrten (Einstich,
+ * Pfeil, Punkt). Die bisherige Fläche bleibt darüber durchsichtig und zeichnet alles andere wie gewohnt (Spannplatz,
+ * Werkzeug-Reihe, Werkzeug-Marken, Auswahlrahmen …).
  * Wo Rust noch nicht alles kann (Bilder, Materialansicht, Kamerabild), zeichnet das Fenster wie bisher.
  * Hier wird nichts gerechnet: nur nachschlagen, womit eine Form gezeichnet wird (Werkzeug, Ebene), abgleichen, was sich
  * geändert hat, und Rust zeichnen lassen. Nur Anzeige.
@@ -17,6 +17,7 @@ import { isLaser, isLathe, isPlasma, isPlotter } from "./machineMode";
 import { toolForShape, toolColor } from "./toolLibrary";
 import { layerForShape, layerHasFill } from "./laserLayers";
 import { cutForShape } from "./plasmaCuts";
+import { planShape, shapeOp } from "./plasmaCam";
 import { materialView } from "./materialView";
 import { cameraUnderlay } from "./camera/cameraOverlay";
 import { loadRustUi } from "./rustUi";
@@ -92,9 +93,41 @@ interface Look {
   band: { d: number; color: string } | null; stroke: string | null; fill: { group: string; color: string } | null;
   /** Sperrzone oder Skizze eines 3D-Körpers (gestrichelt, ohne Werkzeug); used = liegt auf verbrauchter Fläche */
   kind: "keep" | "sketch" | null; used: boolean;
+  /** Haltestege: Fräse (auf der Bahn, mit Höhe), Plasma (auf der Bahn), Laser (auf der Kontur) */
+  tabs: "mill" | "plasma" | "laser" | null;
+  /** Plasma: Anfahrten aus der Planung (Rust, cutplan.rs) in mm */
+  plasma: PlasmaLook | null;
+  /** Nummer des Plans (für die Prüfsumme; -1 = Ankörn-Punkt) */
+  plasmaN: number;
+}
+type XY = [number, number];
+interface PlasmaLook { color: string; spot?: XY; plans?: { lead: XY | null; st: XY; p1: XY | null; out: XY | null; e: XY }[]; tooSmall?: boolean }
+/** Plasma-Anfahrten je Plan (gleicher Plan = gleiches Objekt aus planShape) – mit Nummer für die Prüfsumme */
+const leadLooks = new WeakMap<object, { look: PlasmaLook; n: number }>();
+let leadN = 0;
+const xy = (p: { x: number; y: number }): XY => [p.x, p.y];
+function plasmaLook(s: any): { look: PlasmaLook; n: number } | null {
+  const cut = cutForShape(s);
+  if (!cut) return null;
+  const what = shapeOp(s);
+  if (what.op === "skip") return null;
+  if (what.op === "spot") return { look: { color: cut.color, spot: xy(what.at) }, n: -1 };
+  const sp = planShape(s, cut);
+  let l = leadLooks.get(sp);
+  if (!l || l.look.color !== cut.color) {
+    l = {
+      look: {
+        color: cut.color, tooSmall: !!sp.tooSmall,
+        plans: sp.plans.map(p => ({ lead: p.lead ? xy(p.lead) : null, st: xy(p.pts[0]), p1: p.pts.length > 1 ? xy(p.pts[1]) : null, out: p.out ? xy(p.out) : null, e: xy(p.over.length ? p.over[p.over.length - 1] : p.pts[0]) }))
+      },
+      n: ++leadN
+    };
+    leadLooks.set(sp, l);
+  }
+  return l;
 }
 function lookOf(s: any, used: boolean): Look {
-  const look: Look = { band: null, stroke: null, fill: null, kind: null, used: false };
+  const look: Look = { band: null, stroke: null, fill: null, kind: null, used: false, tabs: null, plasma: null, plasmaN: 0 };
   if (s.keepOut) look.kind = "keep";
   else if (s.noMill) look.kind = "sketch";
   if (look.kind) return look;
@@ -103,13 +136,17 @@ function lookOf(s: any, used: boolean): Look {
     const l = layerForShape(s);
     look.stroke = l?.color || "#ff4040";
     if (l && layerHasFill(l)) look.fill = { group: l.id, color: l.color };
+    look.tabs = "laser";
   } else if (isLathe()) look.stroke = isLight() ? "#1a6fb5" : "#36b3ff";
   else if (isPlasma()) {
     const c = options.showTools ? cutForShape(s) : null;
-    if (c) look.band = { d: Math.max(c.kerf, 0.3), color: c.color };
+    if (c) { look.band = { d: Math.max(c.kerf, 0.3), color: c.color }; look.tabs = "plasma"; }
+    const pl = plasmaLook(s);
+    look.plasma = pl?.look ?? null;
+    look.plasmaN = pl?.n ?? 0;
   } else if (options.showTools && !isPlotter()) {
     const t = toolForShape(s);
-    if (t) look.band = { d: t.diameter, color: toolColor(t) };
+    if (t) { look.band = { d: t.diameter, color: toolColor(t) }; look.tabs = "mill"; }
   }
   return look;
 }
@@ -118,7 +155,7 @@ function lookOf(s: any, used: boolean): Look {
 function sigOf(s: any, selected: boolean, look: Look): number {
   let h = 2166136261;
   const mix = (v: number) => { h = Math.imul(h ^ ((v * 4096) | 0), 16777619); h = Math.imul(h ^ ((v / 1048576) | 0), 16777619); };
-  const text = `${s.type}|${s.millingMode ?? ""}|${s.closed ? 1 : 0}|${look.band ? look.band.d + look.band.color : ""}|${look.stroke ?? ""}|${look.fill ? look.fill.group + look.fill.color : ""}|${look.kind ?? ""}|${look.used ? 1 : 0}`;
+  const text = `${s.type}|${s.millingMode ?? ""}|${s.closed ? 1 : 0}|${look.band ? look.band.d + look.band.color : ""}|${look.stroke ?? ""}|${look.fill ? look.fill.group + look.fill.color : ""}|${look.kind ?? ""}|${look.used ? 1 : 0}|${look.tabs ?? ""}|${s.tabMode ?? ""}|${s.tabN ?? ""}|${s.tabLen ?? ""}|${s.tabH ?? ""}|${Array.isArray(s.tabPts) ? s.tabPts.join(",") : ""}|${look.plasma ? (look.plasma.spot ? look.plasma.spot.join(",") : look.plasmaN) + look.plasma.color : ""}`;
   for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
   for (const v of [s.x, s.y, s.w, s.h, s.midX, s.midY]) mix(typeof v === "number" ? v : NaN);
   const pts = s.points;
@@ -139,7 +176,10 @@ function sigOf(s: any, selected: boolean, look: Look): number {
   return h >>> 0;
 }
 /** nur, was Rust braucht */
-const slim = (s: any, id: string, look: Look) => ({ id, type: s.type, x: s.x, y: s.y, w: s.w, h: s.h, midX: s.midX, midY: s.midY, closed: s.closed, points: s.points, millingMode: s.millingMode, ...look });
+const slim = (s: any, id: string, look: Look) => ({
+  id, type: s.type, x: s.x, y: s.y, w: s.w, h: s.h, midX: s.midX, midY: s.midY, closed: s.closed, points: s.points, millingMode: s.millingMode,
+  tabMode: s.tabMode, tabN: s.tabN, tabLen: s.tabLen, tabH: s.tabH, tabPts: s.tabPts, ...look
+});
 
 /**
  * Bild zeichnen lassen. Antwort: true = Rust hat Grund, Bett, Raster und die Formen gezeichnet (das Fenster zeichnet
