@@ -10,7 +10,7 @@ import { openCostDialog } from "./ui/costCalc";
 import { initOpsPanel, refreshOps } from "./ui/opsPanel";
 import { streamState } from "./machineStream";
 import { drawEverything } from "./render";
-import { rust2dDraw, rust2dHide, rust2dWanted } from "./view2dRust";
+import { rust2dDraw, rust2dHide, rust2dWanted, rust2dOverlayCtx, rust2dOverlayDraw } from "./view2dRust";
 import { bedSizeMm } from "./editor/editorState";
 import { initCollapsibleMenus } from "./ui";
 import { initLightBurnTooltips } from "./tooltips";
@@ -226,11 +226,14 @@ window.addEventListener("DOMContentLoaded", async () => {
         if (!rust) rust2dHide();
         drawEverything(ctx, canvas, state.shapes, state.selectedShapeIds, state.offsetX, state.offsetY, state.scale, false, rust);
         if (!rust) drawOtherBeds(ctx); // weitere Betten blass daneben (wie im Slicer; bei Rust zeichnet sie Rust)
-        drawTwoSided(ctx);    // Zweiseitig fräsen: Rohteil, Wendelinie, Stifte, andere Seite blass
-        drawSplit(ctx);       // Großes Teil teilen: Fugen und Stück-Namen
-        drawReimport(ctx);    // Zeichnung neu einlesen: was sich ändern würde
-        drawPlotterPreview(ctx); // Plotter: computed knife/pen path (plotter.rs)
-        drawOverlay(ctx, canvas);
+        // Überlagerung: bei Rust gegen eine Aufnahme, die Rust danach über sein Bild malt
+        const o = rust ? rust2dOverlayCtx() : ctx;
+        drawTwoSided(o);    // Zweiseitig fräsen: Rohteil, Wendelinie, Stifte, andere Seite blass
+        drawSplit(o);       // Großes Teil teilen: Fugen und Stück-Namen
+        drawReimport(o);    // Zeichnung neu einlesen: was sich ändern würde
+        drawPlotterPreview(o); // Plotter: computed knife/pen path (plotter.rs)
+        drawOverlay(o, canvas);
+        if (rust) rust2dOverlayDraw();
         }
         refreshToolPicker(); // Werkzeug-Auswahl an die aktuelle Auswahl anpassen
         refreshMillProfilePicker();

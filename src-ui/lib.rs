@@ -92,6 +92,7 @@ mod wt;
 mod gcodesim;
 mod beds;
 mod deco;
+mod overlay;
 mod images;
 #[path = "../src-tauri/src/jsmath.rs"]
 #[allow(dead_code, unused_imports)]
@@ -886,6 +887,9 @@ pub struct View2d {
     images: images::ImageState,
     /// weitere Betten blass daneben (beds.rs)
     beds: beds::BedState,
+    /// Überlagerung (overlay.rs): Hilfsbild für durchscheinende Striche; Größe und Faktor des letzten Bildes
+    overlay: overlay::OvlState,
+    ovl_frame: Option<(f64, f64, f64)>,
     /// gezeichnete Linienstücke und Zeichen-Aufrufe im letzten Bild (zum Messen)
     last: (i32, i32),
 }
@@ -1142,7 +1146,7 @@ impl View2d {
         let (atlas, glyph_adv, cell_w, atlas_w) = glyph_atlas(&gl, 1.0)?;
         let beds = beds::BedState::new(&gl, &line)?;
         Ok(View2d {
-            gl, line, fill, u_line, u_hard, u_fill, levels, bands, grid, fill_vao, fill_buf, fills: vec![], locs, dashed, glow, tabs_under, tabs_over, leads, mat_lines, mark_vao, mark_buf, cross: None, ovl, tex, u_tex, tex_vao, tex_buf, white, stock: None, deco: deco::DecoState::new(), images: images::ImageState::new(), beds,
+            gl, line, fill, u_line, u_hard, u_fill, levels, bands, grid, fill_vao, fill_buf, fills: vec![], locs, dashed, glow, tabs_under, tabs_over, leads, mat_lines, mark_vao, mark_buf, cross: None, ovl, tex, u_tex, tex_vao, tex_buf, white, stock: None, deco: deco::DecoState::new(), images: images::ImageState::new(), beds, overlay: Default::default(), ovl_frame: None,
             geos: HashMap::new(), order: vec![], bbox_all: [0.0; 4], selected: HashSet::new(), light: false,
             bg: css("#1b1d22"), bed: css("#23262d"), grid_minor: css("#2a2e36"), grid_major: css("#363b45"), last: (0, 0),
             label: css("#6d6d7c"), text, u_text, text_vao, text_buf, atlas, glyph_adv, cell_w, atlas_w, atlas_k: 1.0, u_dpr,
@@ -1263,6 +1267,11 @@ impl View2d {
     /// Weitere Betten (otherBedsLook in beds.ts als JSON; leer = nur ein Bett)
     pub fn set_beds(&mut self, json: &str) -> Result<(), JsValue> {
         self.set_beds_json(json)
+    }
+
+    /// Überlagerung über das eben gezeichnete Bild (overlayRec.ts): Zahlenfolge der Zeichen-Befehle, Texte getrennt durch \u{1}
+    pub fn overlay(&mut self, nums: &[f64], strs: &str) {
+        self.draw_overlay(nums, strs);
     }
 
     pub fn set_crosshair(&mut self, x: f64, y: f64) {
@@ -1521,6 +1530,7 @@ impl View2d {
         // eigener Griff auf die Grafikkarte (kein Ausleihen von self: Spannplatz und Marken malen zwischendurch Bildchen)
         let gl = &self.gl.clone();
         let fr = deco::Frame { w: width as f64, h: height as f64, scale, ox: off_x, oy: off_y, bedh: bed_h * MM_TO_PIXEL, k };
+        self.ovl_frame = Some((width as f64, height as f64, k));
         let bed_hpx = bed_h * MM_TO_PIXEL;
         let sx = |x: f64| x * scale + off_x;
         let sy = |y: f64| (bed_hpx - y) * scale + off_y;

@@ -5,8 +5,10 @@
  * Lineal-Zahlen, die normalen Formen, die Fräserbreite (auch Plasma-Schnittspalt, Taschen) und die Füllung der
  * Laser-Ebenen, Sperrzonen, Skizzen von 3D-Körpern, den roten Schein auf verbrauchter Fläche, „Werkzeug zu groß“ und das
  * Maschinen-Fadenkreuz, die Material-Platte (verbrauchte Fläche, Umriss), Haltestege, Plasma-Anfahrten (Einstich,
- * Pfeil, Punkt), Spannplatz, Werkzeug-Reihe, Werkzeug-Marken und die weiteren Betten daneben. Die bisherige Fläche bleibt
- * darüber durchsichtig und zeichnet alles andere wie gewohnt (Auswahlrahmen, Griffe …).
+ * Pfeil, Punkt), Spannplatz, Werkzeug-Reihe, Werkzeug-Marken und die weiteren Betten daneben. Auch die Überlagerung
+ * (Auswahlrahmen, Griffe, Fangpunkte, Zeichen-Vorschau, Maße, Zweiseitig, Teilen, Neu einlesen, Plotter-Weg, Statuszeile)
+ * zeichnet Rust: die Zeichen-Funktionen laufen gegen eine Aufnahme (overlayRec.ts), Rust malt sie. Die bisherige Fläche
+ * bleibt dann leer und durchsichtig darüber.
  * Bild-Formen und das Kamerabild rastert das Fenster wie bisher; Rust legt das fertige Bild nur auf die Grafikkarte.
  * Auch die Materialansicht (Oberfläche, Brandfarben, Schnittfugen) zeichnet Rust; die Kachel malt das Fenster.
  * Hier wird nichts gerechnet: nur nachschlagen, womit eine Form gezeichnet wird (Werkzeug, Ebene), abgleichen, was sich
@@ -30,6 +32,7 @@ import { placeDeco } from "./placesView";
 import { rackDeco } from "./rackView";
 import { shownImage } from "./raster/imageShape";
 import { otherBedsLook } from "./editor/beds";
+import { OverlayRec } from "./overlayRec";
 
 interface RustView {
   add(changed: string): number;
@@ -45,6 +48,7 @@ interface RustView {
   set_camera(canvas: HTMLCanvasElement | undefined, opacity: number): void;
   set_material(key: string, tile: HTMLCanvasElement | undefined): void;
   set_beds(json: string): void;
+  overlay(nums: Float64Array, strs: string): void;
   set_stock(info: string, used: Uint8Array): void;
   draw(width: number, height: number, offX: number, offY: number, scale: number, bedW: number, bedH: number, inch: boolean, dpr: number, finish: boolean): void;
   last_stats(): Int32Array | number[];
@@ -365,6 +369,25 @@ function pump() {
     window.dispatchEvent(new Event("cnc-redraw"));
   };
   setTimeout(step, 0);
+}
+
+const rec = new OverlayRec();
+/**
+ * Überlagerung für Rust: eine leere Aufnahme, gegen die die bisherigen Zeichen-Funktionen laufen (Auswahl, Griffe,
+ * Fangpunkte, Zweiseitig, Teilen, Neu einlesen, Plotter, Statuszeile). Danach rust2dOverlayDraw()
+ */
+export function rust2dOverlayCtx(): CanvasRenderingContext2D {
+  rec.reset();
+  return rec as unknown as CanvasRenderingContext2D;
+}
+/** Aufgenommene Überlagerung von Rust über das eben gezeichnete Bild legen lassen */
+export function rust2dOverlayDraw() {
+  if (!view || !rec.nums.length) return;
+  try {
+    view.overlay(new Float64Array(rec.nums), rec.strs.join("\u0001"));
+  } catch (e) {
+    console.warn("Rust overlay failed:", e);
+  }
 }
 
 /** Rust-Fläche verstecken (Schalter aus, 3D-Entwurf, Fall, den Rust noch nicht kann) */

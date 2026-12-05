@@ -440,6 +440,83 @@ impl View2d {
         out.push((key, x - (s.ox + shift) * fr.k, y - s.oy * fr.k));
     }
 
+    /// Text-Bildchen für einen Anker: Schlüssel, linke obere Ecke relativ zum Anker (Bildschirm-Pixel, ungedreht) und
+    /// Größe des Bildchens (Bildschirm-Pixel); Ausrichtung -1 links, 0 Mitte, 1 rechts
+    pub(crate) fn text_box(
+        &mut self,
+        fr: &Frame,
+        text: &str,
+        t: &Text,
+        align: i32,
+    ) -> Option<(String, f64, f64, f64, f64)> {
+        if text.is_empty() {
+            return None;
+        }
+        let key = self.text_sprite(text, t)?;
+        let s = &self.deco.sprites[&key];
+        let shift = match align {
+            -1 => 0.0,
+            0 => s.tw / 2.0,
+            _ => s.tw,
+        };
+        let (l, top, w, h) = (-(s.ox + shift) * fr.k, -s.oy * fr.k, s.w, s.h);
+        Some((key, l, top, w, h))
+    }
+
+    /// Bildchen als Vierecke: Ecken oben links, oben rechts, unten links, unten rechts (Bildschirm-Pixel), Deckkraft
+    pub(crate) fn draw_sprite_quads(&self, fr: &Frame, list: &[(String, [f64; 8], f32)]) {
+        if list.is_empty() {
+            return;
+        }
+        let gl = &self.gl;
+        gl.use_program(Some(&self.tex));
+        gl.uniform2f(Some(&self.u_tex[0]), fr.w as f32, fr.h as f32);
+        gl.uniform1f(Some(&self.u_tex[1]), 1.0);
+        gl.uniform2f(Some(&self.u_tex[2]), 0.0, 0.0);
+        gl.uniform1f(Some(&self.u_tex[3]), 0.0);
+        gl.uniform1i(Some(&self.u_tex[4]), 0);
+        gl.active_texture(GL::TEXTURE0);
+        gl.bind_vertex_array(Some(&self.tex_vao));
+        gl.bind_buffer(GL::ARRAY_BUFFER, Some(&self.tex_buf));
+        for (key, c, a) in list {
+            let Some(s) = self.deco.sprites.get(key) else {
+                continue;
+            };
+            gl.uniform4f(Some(&self.u_tex[5]), 1.0, 1.0, 1.0, *a);
+            // y umgedreht wie in draw_sprites (der Shader rechnet bedh − y)
+            let q = [
+                c[0] as f32,
+                -c[1] as f32,
+                0.0,
+                0.0,
+                c[2] as f32,
+                -c[3] as f32,
+                1.0,
+                0.0,
+                c[4] as f32,
+                -c[5] as f32,
+                0.0,
+                1.0,
+                c[6] as f32,
+                -c[7] as f32,
+                1.0,
+                1.0,
+            ];
+            gl.bind_texture(GL::TEXTURE_2D, Some(&s.tex));
+            // SAFETY: wie upload – buffer_data kopiert sofort
+            unsafe {
+                gl.buffer_data_with_array_buffer_view(
+                    GL::ARRAY_BUFFER,
+                    &js_sys::Float32Array::view(&q),
+                    GL::STREAM_DRAW,
+                )
+            };
+            gl.draw_arrays(GL::TRIANGLE_STRIP, 0, 4);
+        }
+        gl.bind_vertex_array(None);
+        gl.bind_texture(GL::TEXTURE_2D, None);
+    }
+
     /// Flächen (mm-Rechtecke) in einer Farbe
     pub(crate) fn draw_rects(&self, fr: &Frame, list: &[([f64; 4], [f32; 4])]) {
         if list.is_empty() {
