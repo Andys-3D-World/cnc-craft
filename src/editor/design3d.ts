@@ -11,7 +11,7 @@
  * Beim Ausschalten kommt die alte 2D-Ansicht wieder.
  */
 import { t } from "../i18n/i18n";
-import { app, bedSizeMm, toScreen } from "./editorState";
+import { app, bedSizeMm, options, toScreen } from "./editorState";
 import { currentTool, live, onDoubleClick, onMouseDown, updateCursor } from "./tools";
 import { drawOverlay, drawStatusBar } from "./overlay";
 import { checkpoint } from "./history";
@@ -43,6 +43,8 @@ import { updateDimensionInputs } from "../uiInputs";
 import { setPlaneMouse } from "../mouseEngine";
 import { openCanvasMenu } from "../ui/contextMenu";
 import { Design3dGl, type Mesh3 } from "./design3dGl";
+import { Design3dRust } from "./design3dRust";
+import { rustUiNow } from "../rustUi";
 import { allFeatures, bodyNow } from "../ui/bodyDialog";
 import { shellMeshes, shellBounds } from "../view3d/solid";
 import { clampCam, cropGrid, distFor, dragDepth, frameRects, matrix, MAX_EL, onPlane, project, pxPerMm, zoomAt, type Box, type Cam, type View } from "./design3dMath";
@@ -57,7 +59,9 @@ let log: (s: string) => void = () => {};
 let base: HTMLCanvasElement | null = null;       // normale Zeichenfläche
 let el: HTMLCanvasElement | null = null;         // 3D-Bild
 let ui: HTMLElement | null = null;
-let gl: Design3dGl | null = null;
+let gl: Design3dGl | Design3dRust | null = null;
+/** Rust zeichnet den Entwurf (Schalter „Rust“, src-ui/d3.rs) */
+const rustGl = (): Design3dRust | null => (gl instanceof Design3dRust ? gl : null);
 let cam: Cam = { tx: 150, ty: 150, dist: 500, yaw: -0.45, el: 0.75 };
 let saved2d = { scale: 1, offsetX: 0, offsetY: 0 };
 let wrote = { scale: 0, offsetX: 0, offsetY: 0 };
@@ -97,7 +101,10 @@ function open() {
   c.id = "design3d";
   c.className = "design3d";
   holder.appendChild(c);
-  gl = new Design3dGl(c);
+  // Schalter „Rust“: Rust zeichnet; geht das nicht, wie bisher
+  const rui = options.rust2d ? rustUiNow() : null;
+  gl = rui?.Design3d ? new Design3dRust(c, rui) : null;
+  if (!gl?.ok) { gl?.destroy(); gl = new Design3dGl(c); }
   if (!gl.ok) { c.remove(); gl = null; log(t("v3d.noGl")); return; }
   el = c;
   const st = app();
@@ -313,6 +320,8 @@ function buildBed(T: number) {
   const b = bedSizeMm(), key = `${b.w}|${b.h}|${T}|${isLight()}`;
   if (key === bedKey) return;
   bedKey = key;
+  const rg = rustGl();
+  if (rg) { rg.bed(b.w, b.h, T, isLight()); return; }
   const step = Math.max(b.w, b.h) > 2500 ? 100 : Math.max(b.w, b.h) > 800 ? 50 : 10, z = -T - 0.05;
   const grid: Mesh3 = { pos: [], nrm: [], lines: true, color: isLight() ? [0.78, 0.78, 0.82] : [0.2, 0.2, 0.25] };
   const edge: Mesh3 = { pos: [], nrm: [], lines: true, color: [1, 0.3, 0.3] };
@@ -369,9 +378,19 @@ function buildBlock(T: number) {
   const key = JSON.stringify([r, T, mat.id, carve3d ? carveRun : 0, isLaser(), isPlasma(), bodyShown()]);
   if (key === blockKey) return;
   blockKey = key;
-  if (!r) { gl!.set("block", []); return; }
+  const rg = rustGl();
+  if (!r) { if (rg) { rg.set("carve", []); rg.block({ r: null, t: T, c: [0, 0, 0], a: 1 }); } else gl!.set("block", []); return; }
   const c: [number, number, number] = isPlasma() ? [0.55, 0.57, 0.6] : [mat.base[0] / 255, mat.base[1] / 255, mat.base[2] / 255];
   const crop = carve3d ? cropGrid(carve3d, r) : null;
+  if (rg) {
+    // Rust: Rohteil (ganz oder als Rand) rechnet Rust, das Fräsergebnis kommt fertig
+    const box = [r.x0, r.y0, r.x1, r.y1];
+    if (!crop) { rg.set("carve", []); rg.block({ r: box, t: T, c, a: bodyShown() ? 0.22 : carve3d || !wantCarve() ? 1 : 0.55 }); return; }
+    const inner = [crop.x0 + crop.cell / 2, crop.y0 + crop.cell / 2, crop.x0 + (crop.nx - 0.5) * crop.cell, crop.y0 + (crop.ny - 0.5) * crop.cell];
+    rg.set("carve", carveScene(crop, mat, T).map(m => ({ ...m, offset: [0, 0, -T] as [number, number, number] })));
+    rg.block({ r: box, t: T, c, a: 1, inner });
+    return;
+  }
   // 3D-Körper sichtbar: Material nur noch als Hauch, damit man den Körper darin sieht
   if (!crop) { gl!.set("block", [box(r, -T, -0.02, c, bodyShown() ? 0.22 : carve3d || !wantCarve() ? 1 : 0.55)]); return; }
   const inner = { x0: crop.x0 + crop.cell / 2, y0: crop.y0 + crop.cell / 2, x1: crop.x0 + (crop.nx - 0.5) * crop.cell, y1: crop.y0 + (crop.ny - 0.5) * crop.cell };
@@ -409,6 +428,8 @@ function buildWalls(T: number) {
   const key = JSON.stringify([st.shapes.map((s: any) => [s.id, s.x, s.y, s.w, s.h, s.midX, s.midY, s.radius, s.millingDepth, s.millingMode, s.keepOut, s.points?.length, s.points?.[0], s.points?.[s.points.length >> 1]]), st.selectedShapeIds, T, fresh, isLight(), activePlace(), getStock().w, getStock().h, getStock().x, getStock().y, rackParts()]);
   if (key === wallsKey) return;
   wallsKey = key;
+  const rg = rustGl();
+  if (rg) { rg.walls(wallsInfo(T, sel, fresh)); return; }
   const out: Mesh3[] = [], byColor = new Map<string, Mesh3>();
   let points = 0;
   for (const s of st.shapes as any[]) {
@@ -446,6 +467,23 @@ function buildWalls(T: number) {
     if (p.color) out.push(cylinder(p.x, p.y, r * 0.62, 0, p.top * 0.3, rgb(p.color)), cylinder(p.x, p.y, r * 0.45, 0, p.top, [0.66, 0.69, 0.74]));
   }
   gl!.set("walls", out);
+}
+
+/** Wände für Rust (d3.rs walls): je Form Umriss, Farbe, Höhen; dazu Backen und Werkzeug-Reihe */
+function wallsInfo(T: number, sel: Set<string>, fresh: boolean) {
+  const shapes: unknown[] = [];
+  for (const s of app().shapes as any[]) {
+    if (s.type === "image") continue;
+    const ko = isKeepOut(s), on = sel.has(s.id);
+    if (fresh && !on && !ko) continue;
+    const zt = ko ? keepValues(s).height : 0, z = ko ? -T : isMill() ? Math.min(0, Number(s.millingDepth) || 0) : -T;
+    const c = ko ? "#ff4d4d" : on ? (isLight() ? "#12924f" : "#34d17b") : isLaser() ? layerForShape(s)?.color || "#ff4040" : isPlasma() ? "#ff9f43" : modeColor(s.millingMode);
+    const g = { type: s.type, x: s.x, y: s.y, w: s.w, h: s.h, midX: s.midX, midY: s.midY, closed: s.closed, points: s.points, radius: s.radius };
+    shapes.push({ g, c, ko, zt, z, drill: !isClosedShape(s) || s.millingMode === "drill" });
+  }
+  const pl = activePlace(), j = pl && placeView(pl, getStock())?.jaws;
+  const jaws = pl && j ? ([j.fixed, j.moving] as Rect[]).map(r => [r.x, r.y, r.w, r.h]) : [];
+  return { t: T, shapes, jaws, jaw_z: pl ? pl.jawZ : 0, rack: rackParts().map(p => ({ x: p.x, y: p.y, size: p.size, color: p.color || "", top: p.top })) };
 }
 
 // ---------------------------------------------------------------------
@@ -488,7 +526,10 @@ export function paintDesign3d(ctx: CanvasRenderingContext2D, canvas: HTMLCanvasE
   if (at === sheetAt || !sheetAt) { paintSheet(); sheetAt = at; }
   else sheetTimer = window.setTimeout(() => { sheetAt = JSON.stringify([cam, el ? view() : v]); redraw(); }, 90);
   const bed = bedSizeMm();
-  gl.draw(W, H, matrix(cam, v, Math.max(bed.w, bed.h)), isLight() ? [0.89, 0.89, 0.92] : [0.06, 0.06, 0.08]);
+  const bg: [number, number, number] = isLight() ? [0.89, 0.89, 0.92] : [0.06, 0.06, 0.08];
+  const rg = rustGl();
+  if (rg) rg.draw(W, H, cam, Math.max(bed.w, bed.h), bg);
+  else (gl as Design3dGl).draw(W, H, matrix(cam, v, Math.max(bed.w, bed.h)), bg);
   // Tiefen-Griff
   const h = ui!.querySelector<HTMLElement>("#d3-depth")!, ds = depthShapes(), b = ds.length ? groupBounds(ds) : null;
   const z = ds.length ? Number(ds[0].millingDepth) || 0 : 0;

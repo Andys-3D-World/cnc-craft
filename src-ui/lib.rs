@@ -91,6 +91,7 @@ mod wt;
 #[allow(dead_code, unused_imports)]
 mod gcodesim;
 mod beds;
+mod d3;
 mod deco;
 mod overlay;
 mod images;
