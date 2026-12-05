@@ -8,6 +8,8 @@
 
 **Fixed**
 - **Plotter projects opened as the previous machine type.** Opening a project saved in plotter mode kept the type the program had before; the type is now taken from the file.
+- **Shape box preview stayed empty, and offsets could lose whole contours.** When a contour was offset (tool radius, kerf, shape box walls, finger joints) and two lines only nearly crossed, the contour could be dropped completely – for example a heart shape box at 85 mm said "too small", a finger joint with odd sizes lost both parts, and a 3 mm tool that fits into the centre of a thin star cut nothing there. The contour walk now goes back to the last fork when it runs into a dead end, and if nothing closes at all, the offset is worked out again from areas (the shape plus or minus a band of the tool radius around every edge), so it is only empty when the tool really doesn't fit. Contours that were found before are unchanged; G-code only changes where a contour was missing. A mitten or sweater shape box at 120 mm with bend 9 is still refused: that is the real limit of the flex wall (bend 6 or a wider box works). Not tried at a machine.
+- **The demo abort message spoke of a spindle,** also for a laser or plotter. It now says "ABORTED – job stopped".
 
 ## 0.5.1 Beta
 

@@ -61,7 +61,65 @@ pub fn offset_polygon(polygon: &[P], d: f64, arc_tol: f64) -> Vec<Vec<P>> {
             return again;
         }
     }
-    res
+    // Schließt sich die Kontur trotzdem nicht (zwei Linien verfehlen sich um Tausendstel, statt sich zu kreuzen),
+    // rechnet die Flächen-Rechnung (polyclip) nach: Form plus/minus ein Band der Breite |d| um jede Kante.
+    // Leer bleibt es nur, wenn das Werkzeug wirklich nicht hineinpasst.
+    band_offset(polygon, d, arc_tol)
+}
+
+/// Versatz über Flächen: Band = Vereinigung aus Rechtecken entlang der Kanten und Kreisen um die Ecken (Radius |d|).
+/// d > 0: Form ∪ Band (nur die Außenränder), d < 0: Form − Band. Kreise als Vielecke innen (Abweichung ≤ arc_tol).
+fn band_offset(polygon: &[P], d: f64, arc_tol: f64) -> Vec<Vec<P>> {
+    use crate::polyclip::{self, Multi, Op};
+    let mut pts = clean_polygon(polygon);
+    if pts.len() < 3 || d.abs() < 1e-9 {
+        return vec![];
+    }
+    if polygon_area(&pts) < 0.0 {
+        pts.reverse();
+    }
+    let r = d.abs();
+    let max_step = if r > arc_tol { 2.0 * jsmath::acos(1.0 - arc_tol / r) } else { std::f64::consts::PI / 4.0 };
+    let steps = mx(8.0, (2.0 * std::f64::consts::PI / max_step).ceil()) as usize;
+    let ring = |q: Vec<P>| -> Vec<Vec<P>> {
+        let mut q = q;
+        q.push(q[0]);
+        vec![q]
+    };
+    let n = pts.len();
+    let mut band: Vec<Multi> = Vec::with_capacity(2 * n);
+    for i in 0..n {
+        let (a, b) = (pts[i], pts[(i + 1) % n]);
+        let len = hypot2(b[0] - a[0], b[1] - a[1]);
+        if len > 1e-9 {
+            let (nx, ny) = ((b[1] - a[1]) / len * r, -(b[0] - a[0]) / len * r);
+            band.push(vec![ring(vec![[a[0] - nx, a[1] - ny], [b[0] - nx, b[1] - ny], [b[0] + nx, b[1] + ny], [a[0] + nx, a[1] + ny]])]);
+        }
+        let circle: Vec<P> = (0..steps)
+            .map(|k| {
+                let t = 2.0 * std::f64::consts::PI * k as f64 / steps as f64;
+                [a[0] + r * jsmath::cos(t), a[1] + r * jsmath::sin(t)]
+            })
+            .collect();
+        band.push(vec![ring(circle)]);
+    }
+    let Ok(band) = polyclip::run(Op::Union, &band) else { return vec![] };
+    let shape: Multi = vec![ring(pts)];
+    let res = if d > 0.0 { polyclip::run(Op::Union, &[shape, band]) } else { polyclip::run(Op::Difference, &[shape, band]) };
+    let Ok(res) = res else { return vec![] };
+    res.iter()
+        .filter_map(|poly| {
+            let mut l: Vec<P> = poly.first()?.clone();
+            if l.len() > 1 && l[0] == l[l.len() - 1] {
+                l.pop();
+            }
+            if polygon_area(&l) < 0.0 {
+                l.reverse();
+            }
+            let l = clean_polygon(&l);
+            (l.len() >= 3 && polygon_area(&l) > 1e-6).then_some(l)
+        })
+        .collect()
 }
 
 fn offset_once(polygon: &[P], d: f64, arc_tol: f64) -> Vec<Vec<P>> {
@@ -389,42 +447,72 @@ fn chain_pieces(pieces: &[Piece], tol: f64) -> Vec<Vec<P>> {
         if used[s] {
             continue;
         }
-        let mut lp: Vec<P> = Vec::new();
-        let mut cur: Option<usize> = Some(s);
         let start_id = pieces[s].a_id;
+        // Weg als Stapel: (Stück, andere Stücke, die am selben Punkt weitergingen). Endet ein Weg in einer Sackgasse,
+        // geht es zurück zur letzten Gabelung (Kreuzungspunkt mit mehreren Stücken) und dort den anderen Weg entlang
+        let mut walk: Vec<(usize, Vec<usize>)> = Vec::new();
+        let mut cur: Option<usize> = Some(s);
+        let mut alts: Vec<usize> = Vec::new();
+        let mut back = 0;
         let mut ok = false;
-        while let Some(c) = cur {
-            if used[c] {
-                break;
-            }
-            used[c] = true;
-            lp.push(pieces[c].a);
-            let (end_id, end_p) = (pieces[c].b_id, pieces[c].b);
-            if end_id == start_id {
-                ok = true;
-                break;
-            }
-            cur = by_start.get(&end_id).and_then(|next| next.iter().copied().find(|&k| !used[k]));
-            if cur.is_none() && tol > 0.0 {
-                if lp.len() > 2 && hypot2(end_p[0] - pieces[s].a[0], end_p[1] - pieces[s].a[1]) <= tol {
+        loop {
+            if let Some(c) = cur.filter(|&c| !used[c]) {
+                used[c] = true;
+                walk.push((c, std::mem::take(&mut alts)));
+                let (end_id, end_p) = (pieces[c].b_id, pieces[c].b);
+                if end_id == start_id {
                     ok = true;
                     break;
                 }
-                let mut best = tol;
-                for k in 0..pieces.len() {
-                    if used[k] {
-                        continue;
+                let mut next: Vec<usize> = by_start.get(&end_id).map(|n| n.iter().copied().filter(|&k| !used[k]).collect()).unwrap_or_default();
+                if next.is_empty() && tol > 0.0 {
+                    if walk.len() > 2 && hypot2(end_p[0] - pieces[s].a[0], end_p[1] - pieces[s].a[1]) <= tol {
+                        ok = true;
+                        break;
                     }
-                    let dd = hypot2(pieces[k].a[0] - end_p[0], pieces[k].a[1] - end_p[1]);
-                    if dd <= best {
-                        best = dd;
-                        cur = Some(k);
+                    let mut best = tol;
+                    for k in 0..pieces.len() {
+                        if used[k] {
+                            continue;
+                        }
+                        let dd = hypot2(pieces[k].a[0] - end_p[0], pieces[k].a[1] - end_p[1]);
+                        if dd <= best {
+                            best = dd;
+                            next = vec![k];
+                        }
                     }
                 }
+                if !next.is_empty() {
+                    cur = Some(next.remove(0));
+                    alts = next;
+                    continue;
+                }
+            }
+            // Sackgasse: zurück bis zu einer Gabelung mit einem noch freien anderen Stück (höchstens 64-mal je Kontur)
+            let mut resumed = false;
+            while back < 64 && walk.len() > 1 {
+                let (c, mut other) = walk.pop().unwrap_or((s, Vec::new()));
+                used[c] = false;
+                other.retain(|&k| !used[k]);
+                if !other.is_empty() {
+                    cur = Some(other.remove(0));
+                    alts = other;
+                    back += 1;
+                    resumed = true;
+                    break;
+                }
+            }
+            if !resumed {
+                break;
             }
         }
         if ok {
-            loops.push(clean_polygon(&lp));
+            loops.push(clean_polygon(&walk.iter().map(|(c, _)| pieces[*c].a).collect::<Vec<P>>()));
+        } else {
+            // gescheiterter Weg: seine Stücke bleiben für die anderen Konturen frei (als Start wird jedes Stück nur einmal versucht)
+            for (c, _) in &walk {
+                used[*c] = false;
+            }
         }
     }
     loops
