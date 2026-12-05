@@ -205,7 +205,7 @@ fn stroke_batch(path: &Path, k: f64, w: f32, col: Rgba, cap: u32, dash: &[f64]) 
     b
 }
 
-fn rgba_f(c: Rgba, alpha: f64) -> (f32, f32, f32, f32) {
+pub(crate) fn rgba_f(c: Rgba, alpha: f64) -> (f32, f32, f32, f32) {
     (
         c[0] as f32 / 255.0,
         c[1] as f32 / 255.0,

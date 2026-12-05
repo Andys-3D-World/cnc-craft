@@ -628,14 +628,19 @@ impl View2d {
         gl.bind_vertex_array(None);
     }
 
-    /// Spannplatz und Werkzeug-Reihe (unter den Formen, wie im Fenster nach der Platte)
-    pub(crate) fn draw_deco_under(&mut self, fr: &Frame) {
-        if fr.k != self.deco.k {
+    /// Bildschirm-Faktor der Bildchen (Texte, Marken): neuer Faktor = alle neu malen
+    pub(crate) fn sprite_k(&mut self, k: f64) {
+        if k != self.deco.k {
             for (_, s) in self.deco.sprites.drain() {
                 self.gl.delete_texture(Some(&s.tex));
             }
-            self.deco.k = fr.k;
+            self.deco.k = k;
         }
+    }
+
+    /// Spannplatz und Werkzeug-Reihe (unter den Formen, wie im Fenster nach der Platte)
+    pub(crate) fn draw_deco_under(&mut self, fr: &Frame) {
+        self.sprite_k(fr.k);
         let k = fr.k;
         let place = self.deco.deco.place.take();
         if let Some(p) = &place {

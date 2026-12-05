@@ -1277,6 +1277,26 @@ impl View2d {
         self.draw_overlay(nums, strs);
     }
 
+    /// Nur eine Aufnahme malen (Simulation: Raster, Achsen, Werkzeug, Messen – overlayRec.ts) auf eine eigene Fläche.
+    /// width/height: Bildpunkte; dpr: Bildschirm-Faktor; bg: Hintergrund als CSS-Farbe, leer = durchsichtig
+    pub fn paint(&mut self, width: u32, height: u32, dpr: f64, bg: &str, nums: &[f64], strs: &str) {
+        let k = if dpr.is_finite() && dpr >= 0.5 { dpr.min(4.0) } else { 1.0 };
+        self.ovl_frame = Some((width as f64, height as f64, k));
+        // Texte als Bildchen: im Faktor dieser Fläche (sonst setzt ihn erst draw)
+        self.sprite_k(k);
+        let gl = self.gl.clone();
+        gl.viewport(0, 0, width as i32, height as i32);
+        gl.disable(GL::SCISSOR_TEST);
+        gl.disable(GL::STENCIL_TEST);
+        let (r, g, b, a) = if bg.is_empty() { (0.0, 0.0, 0.0, 0.0) } else { overlay::rgba_f(css(bg), 1.0) };
+        // durchsichtige Fläche: Farbe vormultipliziert wie die Mischung (ONE, ONE_MINUS_SRC_ALPHA)
+        gl.clear_color(r * a, g * a, b * a, a);
+        gl.clear_stencil(0);
+        gl.stencil_mask(0xff);
+        gl.clear(GL::COLOR_BUFFER_BIT | GL::STENCIL_BUFFER_BIT);
+        self.draw_overlay(nums, strs);
+    }
+
     pub fn set_crosshair(&mut self, x: f64, y: f64) {
         self.cross = Some((x, y));
     }
