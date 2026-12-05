@@ -17,7 +17,7 @@
  *   - ausgewählte Formen automatisch auf eine freie Stelle schieben
  */
 import { MM_TO_PIXEL } from "./shapeTransform";
-import { encode, decode, footprintCells, type Footprint } from "./stockCore";
+import { encode, decode, footprintCells, footprintRust, type Footprint } from "./stockCore";
 import { rustOnly } from "./wasm/rustNow";
 import { getMachineMode, MachineMode } from "./machineMode";
 import { toolForShape, getTools } from "./toolLibrary";
@@ -346,7 +346,8 @@ function footprint(shape: any, s: Stock): Footprint {
   const sig = shapeSig(shape) + "|" + s.cell + "|" + s.x + "|" + s.y + "|" + R + "|" + getMachineMode();
   const c = fpCache.get(shape);
   if (c && c.sig === sig) return c.fp;
-  const fp = footprintCells(shape, s, R);
+  // Rust rechnet die Zellen (stockgrid.rs); ohne WebAssembly wie bisher hier
+  const fp = footprintRust(shape, s, R) ?? footprintCells(shape, s, R);
   fpCache.set(shape, { sig, fp });
   return fp;
 }

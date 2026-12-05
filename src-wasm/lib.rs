@@ -1107,6 +1107,21 @@ fn dispatch_bin(cmd: &str, data: &[u8]) -> Result<Vec<u8>, String> {
             }
             Ok(out)
         }
+        // Fußabdruck einer Form auf der Platte (stockgrid.rs): JSON { shape, grid, R }. Antwort: Kopf { n }, dann n Zellen
+        // als i32-Paare (Spalte, Zeile) wie footprintCells in stockCore.ts
+        "stock_footprint" => {
+            let a: Value = serde_json::from_slice(data).map_err(|e| e.to_string())?;
+            let g: stockgrid::Grid = parse(&a, "grid")?;
+            let big_r = a.get("R").and_then(|v| v.as_f64()).unwrap_or(f64::NAN);
+            let cells = stockgrid::footprint_flat(a.get("shape").unwrap_or(&Value::Null), &g, big_r);
+            let head = json!({ "n": cells.len() / 2 }).to_string();
+            let mut out = (head.len() as u32).to_le_bytes().to_vec();
+            out.extend(head.as_bytes());
+            for v in &cells {
+                out.extend(v.to_le_bytes());
+            }
+            Ok(out)
+        }
         // ganzes Fräsergebnis für die 3D-Ansicht (carvescene.rs): Kopf (u32 Länge + JSON { kind: "flat"|"cyl", nx, ny, x0, y0,
         // cell, t | d }), dann die Höhen als f32. Antwort: Kopf { verts, n, a, b }, dann Oberfläche (8 × f32 je Eckpunkt,
         // n × u32), dann a und b Zahlen als f32 (flach: Unterseite, Seiten; rund: Stirnseiten, leer)

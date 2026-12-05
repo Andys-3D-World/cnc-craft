@@ -282,6 +282,13 @@ pub fn footprint_cells(shape: &Value, s: &Grid, big_r: f64) -> Footprint {
     Footprint { cells, min_c, min_r, max_c, max_r }
 }
 
+/// Fußabdruck für das Fenster (Warnung „liegt auf verbrauchter Fläche“, stockCore.ts): Zellen als c, r nacheinander,
+/// in derselben Reihenfolge wie footprintCells dort
+#[allow(dead_code)] // nur im Fenster (WebAssembly) gebraucht
+pub fn footprint_flat(shape: &Value, s: &Grid, big_r: f64) -> Vec<i32> {
+    footprint_cells(shape, s, big_r).cells.iter().flat_map(|&[c, r]| [c as i32, r as i32]).collect()
+}
+
 /// Nächste freie Stelle für die Auswahl; Verschiebung in Welt-Pixeln oder None
 pub fn free_spot(s: &Grid, used: &[u8], selected: &[Footprint], others: &[Footprint]) -> Option<(f64, f64)> {
     let (cols, rows) = (s.cols, s.rows);

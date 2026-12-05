@@ -4,6 +4,7 @@
  * Rust (src-tauri/src/stockgrid.rs, stock.ts ruft es).
  */
 import { MM_TO_PIXEL, shapeToPaths, type Pt } from "./shapeTransform.ts";
+import { rustNowBin } from "./wasm/rustNow.ts";
 
 /** Raster der Platte: Zellen cols × rows zu je cell mm, linke untere Ecke (x, y) in der Zeichnung */
 export interface Grid { cols: number; rows: number; cell: number; x: number; y: number }
@@ -99,3 +100,22 @@ export function footprintCells(shape: any, s: Grid, R: number): Footprint {
   return fp;
 }
 
+/**
+ * Dasselbe aus Rust (src-tauri/src/stockgrid.rs, footprint_flat; als WebAssembly). Bilder nur mit ihren Maßen (nicht die
+ * Bilddaten mitschicken). null = Rust nicht da (dann footprintCells)
+ */
+export function footprintRust(shape: any, s: Grid, R: number): Footprint | null {
+  const plain = shape.type === "image" ? { id: shape.id, type: shape.type, x: shape.x, y: shape.y, w: shape.w, h: shape.h } : shape;
+  const res = rustNowBin("stock_footprint", new TextEncoder().encode(JSON.stringify({ shape: plain, grid: { cols: s.cols, rows: s.rows, cell: s.cell, x: s.x, y: s.y }, R })));
+  const n = res?.head?.n;
+  if (!res || !(n >= 0) || res.body.byteLength !== n * 8) return null;
+  const v = new Int32Array(res.body), cells: number[] = new Array(n * 2);
+  let minC = Infinity, minR = Infinity, maxC = -Infinity, maxR = -Infinity;
+  for (let i = 0; i < n * 2; i += 2) {
+    const cc = v[i], rr = v[i + 1];
+    cells[i] = cc; cells[i + 1] = rr;
+    if (cc < minC) minC = cc; if (cc > maxC) maxC = cc;
+    if (rr < minR) minR = rr; if (rr > maxR) maxR = rr;
+  }
+  return { cells, minC, minR, maxC, maxR };
+}
