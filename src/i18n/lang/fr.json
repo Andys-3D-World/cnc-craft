@@ -2196,7 +2196,7 @@
   "gc.spinUp": "laisser la broche accélérer",
   "stream.toolChange": "[Changement d'outil] Travail en pause : {note}. Puis appuyez sur « Reprendre ».",
   "tip.showTools": "Vue outil : afficher la largeur de fraise et les repères d'outil (T1, T2 …). Rouge pointillé = l'outil ne passe pas.",
-  "tip.rust2d": "Test « Rust » : des parties de l'interface viennent déjà de Rust – la vue 2D (sur la carte graphique, plus rapide pour les grands dessins) et les premières fenêtres de générateurs (mandala, grille d'aération …). Images, vue matière et image caméra utilisent encore l'ancien dessin.",
+  "tip.rust2d": "« Rust » (par défaut) : l'interface et le dessin viennent de Rust – la vue 2D et 3D sur la carte graphique, plus rapide pour les grands dessins. Le désactiver reprend l'ancien dessin, par exemple si quelque chose semble faux.",
   "mode.mill": "Fraiseuse",
   "mode.laser": "Laser",
   "mode.millTip": "Fraisage : outils, côté de coupe extérieur/intérieur, profondeur",

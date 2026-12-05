@@ -2196,7 +2196,7 @@
   "gc.spinUp": "Spindel hochlaufen lassen",
   "stream.toolChange": "[Werkzeugwechsel] Job angehalten: {note}. Danach „Fortsetzen“ drücken.",
   "tip.showTools": "Werkzeug-Ansicht: Fräserbreite und Werkzeug-Marken (T1, T2 …) anzeigen. Rot gestrichelt = Werkzeug passt nicht.",
-  "tip.rust2d": "Test „Rust“: Teile der Oberfläche kommen schon aus Rust – die 2D-Ansicht (über die Grafikkarte, schneller bei großen Zeichnungen) und die ersten Generator-Fenster (Mandala, Lüftungsgitter …). Bei Bildern, Materialansicht und Kamerabild zeichnet weiter das bisherige Verfahren.",
+  "tip.rust2d": "„Rust“ (Standard): Oberfläche und Zeichnung kommen aus Rust – die 2D- und 3D-Ansicht über die Grafikkarte, schneller bei großen Zeichnungen. Ausschalten nimmt das bisherige Zeichnen, zum Beispiel wenn etwas falsch aussieht.",
   "mode.mill": "Fräse",
   "mode.laser": "Laser",
   "mode.millTip": "Fräsen: Werkzeuge, Bahn-Korrektur außen/innen, Frästiefe",

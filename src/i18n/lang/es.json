@@ -2196,7 +2196,7 @@
   "gc.spinUp": "dejar que el husillo acelere",
   "stream.toolChange": "[Cambio de herramienta] Trabajo en pausa: {note}. Luego pulsa «Continuar».",
   "tip.showTools": "Vista de herramienta: mostrar el ancho de la fresa y las marcas (T1, T2 …). Rojo discontinuo = la herramienta no cabe.",
-  "tip.rust2d": "Prueba «Rust»: partes de la interfaz ya vienen de Rust – la vista 2D (con la tarjeta gráfica, más rápida con dibujos grandes) y las primeras ventanas de generadores (mandala, rejilla de ventilación …). Imágenes, vista de material e imagen de cámara siguen con el dibujo anterior.",
+  "tip.rust2d": "«Rust» (predeterminado): la interfaz y el dibujo vienen de Rust – la vista 2D y 3D con la tarjeta gráfica, más rápida con dibujos grandes. Al desactivarlo se usa el dibujo anterior, por ejemplo si algo se ve mal.",
   "mode.mill": "Fresadora",
   "mode.laser": "Láser",
   "mode.millTip": "Fresado: herramientas, lado de corte exterior/interior, profundidad",

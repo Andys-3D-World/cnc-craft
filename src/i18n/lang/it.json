@@ -2196,7 +2196,7 @@
   "gc.spinUp": "lasciare accelerare il mandrino",
   "stream.toolChange": "[Cambio utensile] Lavoro in pausa: {note}. Poi premi «Riprendi».",
   "tip.showTools": "Vista utensile: mostra la larghezza della fresa e i contrassegni (T1, T2 …). Rosso tratteggiato = l'utensile non entra.",
-  "tip.rust2d": "Test «Rust»: parti dell'interfaccia vengono già da Rust – la vista 2D (con la scheda grafica, più veloce con disegni grandi) e le prime finestre dei generatori (mandala, griglia di ventilazione …). Immagini, vista materiale e immagine della camera usano ancora il disegno precedente.",
+  "tip.rust2d": "«Rust» (predefinito): l'interfaccia e il disegno vengono da Rust – la vista 2D e 3D con la scheda grafica, più veloce con disegni grandi. Disattivandolo si usa il disegno precedente, ad esempio se qualcosa sembra sbagliato.",
   "mode.mill": "Fresa",
   "mode.laser": "Laser",
   "mode.millTip": "Fresatura: utensili, lato di taglio esterno/interno, profondità",
