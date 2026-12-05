@@ -6,8 +6,10 @@ import type { LatheSettings } from "./latheJob";
 import type { LatheTool } from "./turn";
 import { latheSimJob } from "./latheSimRust";
 import { latheClose, latheFrame, latheOpen, latheOwns } from "../wasm/rustNow";
+import { lookOn, type MeshLook } from "../view3d/look";
+import { MATERIALS } from "../materialView";
 
-export interface LatheScene { moves: TurnMove[]; stock: TurnStock; tail: { z: number; d: number } | null; side: -1 | 1; dir: 1 | -1; color: [number, number, number] }
+export interface LatheScene { moves: TurnMove[]; stock: TurnStock; tail: { z: number; d: number } | null; side: -1 | 1; dir: 1 | -1; color: [number, number, number]; material?: string }
 const EMPTY: Tri = { data: new Float32Array(0), index: new Uint32Array(0) };
 const DOT: Tri = { data: new Float32Array(24), index: new Uint32Array([0, 1, 2]) };
 const IX = { raw: 0, done: 1, face: 2, chuck: 3, jaws: 4, insert: 5, holder: 6, tail: 7, feed: 8, rapid: 9 };
@@ -35,8 +37,12 @@ export class LatheView {
     const m = (t: Tri, color: [number, number, number], ghost = false): Mesh => ({ pos: [], nrm: [], data: t.data.length ? t.data : DOT.data, index: t.index.length ? t.index : DOT.index, color, ghost });
     const ch = chuckMeshes(-s.stock.stickOut, s.stock.R), p = pathLines(s.moves, s.side), line = (a: number[], color: [number, number, number]): Mesh => ({ pos: a.length ? a : [0, 0, 0, 0, 0, 0], nrm: new Array(Math.max(6, a.length)).fill(0), color, lines: true, ghost: true });
     const shade = (f: number): [number, number, number] => [s.color[0] * f, s.color[1] * f, s.color[2] * f];
+    // Schalter „Rust“: Material wie die Simulation (look.ts) – Abstand zur Drehachse unter dem Rohteil-Radius = gedreht
+    // (Kernfarbe, glänzend), außen die Oberfläche des Rohteils; ohne Rust die Farben wie bisher
+    const mat = lookOn() ? MATERIALS.find(x => x.id === (LOOK_MAT[s.material ?? ""] ?? "steel")) : undefined;
+    const look: MeshLook | undefined = mat ? { mat, kind: 0, cyl: s.stock.R, deep: s.stock.R } : undefined;
     this.v.setMeshes([
-      m(EMPTY, shade(0.62), true), m(EMPTY, s.color, true), m(EMPTY, [0.86, 0.42, 0.3], true),
+      { ...m(EMPTY, shade(0.62), true), look }, { ...m(EMPTY, s.color, true), look }, m(EMPTY, [0.86, 0.42, 0.3], true),
       m(ch.body, [0.34, 0.35, 0.4]), m(ch.jaws, [0.5, 0.51, 0.56]), m(EMPTY, [1, 0.82, 0.24], true), m(EMPTY, [0.22, 0.24, 0.3], true),
       m(s.tail ? tailMesh(s.tail.z, s.tail.d) : EMPTY, [0.55, 0.57, 0.62], true),
       line(p.feed, [0.21, 0.7, 1]), line(p.rapid, [0.75, 0.47, 0.16]),
@@ -95,10 +101,12 @@ export class LatheView {
   destroy() { latheClose(this); this.v.destroy(); }
 }
 
+/** Werkstoff der Drehbank → Material der 3D-Ansichten (materialView.ts) */
+const LOOK_MAT: Record<string, string> = { alu: "aluRaw", brass: "brass", steel: "steel", stainless: "stainless", plastic: "pom" };
 const COLORS: Record<string, [number, number, number]> = { alu: [0.82, 0.84, 0.87], brass: [0.86, 0.72, 0.36], steel: [0.66, 0.69, 0.74], stainless: [0.76, 0.78, 0.8], plastic: [0.9, 0.9, 0.86] };
 /** X-Wert im Programm je mm Radius */
 export const xFactor = (s: LatheSettings) => (s.out.xMode === "dia" || s.out.xMode === "g7" ? 2 : 1) * s.out.xSign;
 export function latheScene(s: LatheSettings, moves: TurnMove[]): LatheScene {
   const j = s.job;
-  return { moves, stock: { R: j.stockD / 2, front: j.faceAllow, stickOut: j.stickOut }, tail: j.tailOn ? { z: j.tailZ, d: j.tailD } : null, side: s.post === "rear" ? 1 : -1, dir: s.out.dir === "M4" ? -1 : 1, color: COLORS[s.material] ?? COLORS.steel };
+  return { moves, stock: { R: j.stockD / 2, front: j.faceAllow, stickOut: j.stickOut }, tail: j.tailOn ? { z: j.tailZ, d: j.tailD } : null, side: s.post === "rear" ? 1 : -1, dir: s.out.dir === "M4" ? -1 : 1, color: COLORS[s.material] ?? COLORS.steel, material: s.material };
 }
