@@ -93,6 +93,10 @@ mod gcodesim;
 mod beds;
 mod d3;
 mod chunks;
+mod machmesh;
+#[path = "../src-tauri/src/earcut.rs"]
+#[allow(dead_code, unused_imports)]
+mod earcut;
 mod simmat;
 mod simpaths;
 mod look;

@@ -22,7 +22,8 @@ import { materialTile, isWoody, type Material } from "../materialView";
 import { profile } from "../view3d/carveSim";
 import { CHUNK, ChunkGrid } from "./carveChunks.ts";
 import { cornerRadius, faces, perimeter } from "../rotaryStock";
-import { bedMesh, carriageMesh, clampMesh, gantryMesh, rollers, rotaryChuck, rotaryFixed } from "./machineMesh";
+import { bedMesh, beamMesh, carriageMesh, clampMesh, gantryMesh, headMesh, LASER_FOCUS, rollers, rotaryChuck, rotaryFixed } from "./machineMesh";
+export { beamMesh, headMesh, LASER_FOCUS } from "./machineMesh";
 import type { ToolGeom } from "../toolGraphics";
 import { millToolMesh } from "./toolMesh.ts";
 import { rustMillMesh } from "../toolRust.ts";
@@ -246,53 +247,7 @@ export interface MaterialView {
 export interface MachineEnv { bedW: number; bedH: number; zones: { pts: { x: number; y: number }[]; height: number }[]; rollerDia: number | null }
 
 
-/** Drehkörper aus einem Umriss (r, z) – Dreiecke mit Normalen und Farbe: je Punkt 10 Zahlen */
-function lathe(out: number[], pts: [number, number][], col: [number, number, number], alpha: number, seg = 36) {
-  for (let k = 0; k + 1 < pts.length; k++) {
-    const [r0, z0] = pts[k], [r1, z1] = pts[k + 1];
-    // Normale des Umriss-Stücks (nach außen)
-    const dr = r1 - r0, dz = z1 - z0, l = Math.hypot(dr, dz) || 1;
-    const nr = dz / l, nz = -dr / l;
-    for (let s = 0; s < seg; s++) {
-      const a0 = (s / seg) * Math.PI * 2, a1 = ((s + 1) / seg) * Math.PI * 2;
-      const c0 = Math.cos(a0), s0 = Math.sin(a0), c1 = Math.cos(a1), s1 = Math.sin(a1);
-      const v = (r: number, z: number, c: number, sn: number) =>
-        out.push(r * c, r * sn, z, nr * c, nr * sn, nz, col[0], col[1], col[2], alpha);
-      v(r0, z0, c0, s0); v(r0, z0, c1, s1); v(r1, z1, c1, s1);
-      v(r0, z0, c0, s0); v(r1, z1, c1, s1); v(r1, z1, c0, s0);
-    }
-  }
-}
-
-// Laserkopf / Plasma-Brenner (Spitze bzw. Fokus bei 0); leuchtende Farben + 1 (siehe MESH_FS)
-const LASER_NOZZLE: [number, number, number] = [0.25, 0.25, 0.28];
-const LASER_BODY: [number, number, number] = [0.12, 0.13, 0.16];
-const LASER_BEAM: [number, number, number] = [1.55, 1.45, 2.0];
-const TORCH: [number, number, number] = [0.72, 0.5, 0.25];
-const TORCH_BODY: [number, number, number] = [0.15, 0.15, 0.17];
-const ARC: [number, number, number] = [1.75, 1.85, 2.0];
-export const LASER_FOCUS = 6;   // Abstand Düse – Werkstück (mm)
-
-export function headMesh(kind: "laser" | "plasma"): { solid: Float32Array; ghost: Float32Array } {
-  const solid: number[] = [], ghost: number[] = [];
-  if (kind === "laser") {
-    const z = LASER_FOCUS;
-    lathe(solid, [[0, z], [1.2, z], [4, z + 6], [4, z + 10]], LASER_NOZZLE, 1, 24);
-    lathe(ghost, [[4, z + 10], [21, z + 10], [21, z + 70], [0, z + 70]], LASER_BODY, 0.5, 4);
-  } else {
-    lathe(solid, [[0, 0], [1.4, 0], [5, 6], [8, 14], [11, 22]], TORCH, 1, 24);
-    lathe(ghost, [[11, 22], [12, 22], [12, 110], [0, 110]], TORCH_BODY, 0.5, 24);
-  }
-  return { solid: new Float32Array(solid), ghost: new Float32Array(ghost) };
-}
-
-/** Strahl / Lichtbogen: dünner Zylinder z = 0…1 (wird über u_zmap auf Länge gezogen) */
-export function beamMesh(kind: "laser" | "plasma"): Float32Array {
-  const out: number[] = [];
-  if (kind === "laser") lathe(out, [[0, 0], [0.25, 0], [0.6, 1], [0, 1]], LASER_BEAM, 0.9, 12);
-  else lathe(out, [[0, 0], [1.6, 0], [0.9, 1], [0, 1]], ARC, 0.85, 12);
-  return new Float32Array(out);
-}
+// Laserkopf, Plasma-Brenner und Strahl stehen in machineMesh.ts (Zwilling in Rust: src-ui/machmesh.rs)
 
 /**
  * Fräser mit Nuten, Schaft, Spannmutter und Spindel; der Umriss ist derselbe, mit dem gefräst wird.
