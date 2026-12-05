@@ -6,6 +6,7 @@
 import type { WeldedMesh, ViewCoords, SliceResult } from "./stlLoader";
 import { t } from "./i18n/i18n";
 import { fmtLenU } from "./units";
+import { smallBegin, smallPaint, smallStart } from "./rustSmallPaint";
 
 const AZ = (-35 * Math.PI) / 180;  // Drehung um die Hochachse
 const EL = (35 * Math.PI) / 180;   // Blick schräg von oben
@@ -135,6 +136,13 @@ export class Mesh3DPreview {
     if (!ctx || !this.base || !this.vc) return;
     ctx.drawImage(this.base, 0, 0);
     if (!slice) return;
+    // Schnittlinien über das fertige Bild: Rust malt sie (Schalter „Rust“), sonst das 2D-Bild selbst
+    const rec = smallBegin();
+    this.lines(rec ?? ctx, slice);
+    if (rec && !smallPaint(this.canvas, 1)) this.lines(ctx, slice);
+  }
+
+  private lines(ctx: CanvasRenderingContext2D, slice: SliceResult) {
 
     const { scale, cx, cy, cu, cv, cw } = this.fit;
     const ca = Math.cos(AZ), sa = Math.sin(AZ), ce = Math.cos(EL), se = Math.sin(EL);
@@ -160,9 +168,13 @@ export class Mesh3DPreview {
 
 /** Zeichnet die 2D-Konturen eingepasst in das Canvas, inkl. Maßangabe */
 export function render2D(canvas: HTMLCanvasElement, slice: SliceResult | null, scalePct = 100) {
-  const ctx = canvas.getContext("2d");
-  if (!ctx) return;
-  const W = canvas.width, H = canvas.height;
+  if (!canvas.getContext("2d")) return;
+  const sm = smallStart(canvas, 1, () => render2D(canvas, slice, scalePct));
+  paint2D(sm.ctx, canvas.width, canvas.height, slice, scalePct);
+  sm.end();
+}
+
+function paint2D(ctx: CanvasRenderingContext2D, W: number, H: number, slice: SliceResult | null, scalePct: number) {
   ctx.fillStyle = "#121216";
   ctx.fillRect(0, 0, W, H);
 

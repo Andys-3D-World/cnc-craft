@@ -8,6 +8,7 @@
 import { t } from "../i18n/i18n";
 import { layerForShape } from "../laserLayers";
 import { Adjust, NO_ADJUST, ENGRAVE_PRESETS, EngravePreset, RASTER_METHODS, CELL_METHODS, RasterMethod, presetSettings, autoAdjust, AutoProfile, applyAdjust, resample, stats, curveLut, curveIsIdentity } from "./dither";
+import { smallStart } from "../rustSmallPaint";
 import { ImageSettings, imageSizeMm, gridSize, processed, processedAsync, adoptResult, sourceGray } from "./imageShape";
 
 const ICON: Record<EngravePreset, string> = { photo: "📷", graphic: "🎨", bw: "◐", lines: "〰️", dots: "⠿", newspaper: "📰" };
@@ -329,8 +330,8 @@ export function openEngraveDialog(shape: any, log: (s: string) => void = default
     x: Math.min(1, Math.max(0, (cx - PAD) / (ccv.width - 2 * PAD))),
     y: Math.min(1, Math.max(0, (ccv.height - PAD - cy) / (ccv.height - 2 * PAD)))
   });
-  const drawCurve = () => {
-    const g = ccv.getContext("2d")!, W = ccv.width, H = ccv.height;
+  const drawCurve = (): void => {
+    const sm = smallStart(ccv, 1, drawCurve), g = sm.ctx, W = ccv.width, H = ccv.height;
     g.clearRect(0, 0, W, H);
     g.fillStyle = "#0d0d12"; g.fillRect(0, 0, W, H);
     if (!hist) histogram();
@@ -345,6 +346,7 @@ export function openEngraveDialog(shape: any, log: (s: string) => void = default
     for (let i = 0; i < 256; i++) { const q = toC(i / 255, lut[i]); if (i) g.lineTo(q.x, q.y); else g.moveTo(q.x, q.y); }
     g.stroke();
     pts().forEach((p, i) => { const q = toC(p[0], p[1]); g.fillStyle = i === cdrag ? "#fff" : "#6d4aff"; g.strokeStyle = "#fff"; g.lineWidth = 1.5; g.beginPath(); g.arc(q.x, q.y, 5, 0, Math.PI * 2); g.fill(); g.stroke(); });
+    sm.end();
   };
   const setCurve = (c: number[][] | undefined) => {
     if (!c || curveIsIdentity(c)) delete img.adjust.curve; else img.adjust.curve = c.map(p => [+p[0].toFixed(3), +p[1].toFixed(3)]);

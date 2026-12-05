@@ -14,6 +14,7 @@ import { app } from "./editorState";
 import { Pt, createPolyline, groupBounds, newId, MM_TO_PIXEL } from "../shapeTransform";
 import { updateDimensionInputs } from "../uiInputs";
 import { rustNowRaw } from "../wasm/rustNow";
+import { smallStart } from "../rustSmallPaint";
 import { t } from "../i18n/i18n";
 import { FALLBACK_FONT, resolveFont } from "./fonts";
 import { createFontPicker } from "./fontPicker";
@@ -387,8 +388,12 @@ function showDialog(initial: TextParams, onOk: (p: TextParams, t: TracedText) =>
 }
 
 function drawPreview(canvas: HTMLCanvasElement, t: TracedText) {
-  const ctx = canvas.getContext("2d")!;
-  const W = canvas.width, H = canvas.height;
+  const sm = smallStart(canvas, 1, () => drawPreview(canvas, t));
+  paintPreview(sm.ctx, canvas.width, canvas.height, t);
+  sm.end();
+}
+
+function paintPreview(ctx: CanvasRenderingContext2D, W: number, H: number, t: TracedText) {
   ctx.fillStyle = "#121216";
   ctx.fillRect(0, 0, W, H);
   if (!t.loops.length) return;
