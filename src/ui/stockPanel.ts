@@ -92,7 +92,8 @@ export function initStockPanel(redraw: () => void, log: (s: string) => void) {
     if ($("stock-show")) $("stock-show")!.checked = stockOptions.show;
     if ($("stock-skip-used")) $("stock-skip-used")!.checked = stockOptions.skipUsed;
     const undo = $("stock-undo") as HTMLButtonElement | null;
-    if (undo) undo.disabled = !s.undo;
+    // auch ohne gespeicherten Schritt klickbar, solange etwas markiert ist: dann fragt der Knopf, ob alles frei werden soll
+    if (undo) undo.disabled = !s.undo && !hasUsedArea();
     refreshRemnants();
   };
 
@@ -200,7 +201,10 @@ export function initStockPanel(redraw: () => void, log: (s: string) => void) {
     log(t("stock.marked", { p: added.toFixed(1), total: usedPercent().toFixed(1) }));
   });
   document.getElementById("stock-undo")?.addEventListener("click", () => {
-    log(t(undoLastMark() ? "stock.undone" : "stock.undoNone"));
+    if (undoLastMark()) { log(t("stock.undone")); return; }
+    // ältere Markierungen ohne gespeicherten Schritt (z. B. aus früheren Versionen): nur ganz freigeben geht
+    if (hasUsedArea() && window.confirm(t("stock.undoAllConfirm"))) { newPlate(); log(t("stock.newDone")); return; }
+    if (!hasUsedArea()) log(t("stock.undoNone"));
   });
   document.getElementById("stock-new")?.addEventListener("click", () => {
     if (hasUsedArea() && !window.confirm(t("stock.confirmNew"))) return;

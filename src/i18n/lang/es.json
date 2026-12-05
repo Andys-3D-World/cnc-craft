@@ -2337,6 +2337,7 @@
   "stock.markedJob": "[Plancha] Trabajo terminado – {p} % de la plancha usado (total {total} %). Coloca piezas nuevas con «A un sitio libre».",
   "stock.undone": "[Plancha] Última marca deshecha.",
   "stock.undoNone": "[Plancha] No queda nada que deshacer. «Plancha nueva» libera toda la plancha.",
+  "stock.undoAllConfirm": "No hay ningún paso anterior guardado para el marcado restante. ¿Liberar toda la plancha?",
   "stock.confirmNew": "¿De verdad una plancha nueva? Se borrará la zona usada guardada.",
   "stock.newDone": "[Plancha] Plancha nueva – todo libre.",
   "stock.demoNotMarked": "[Plancha] Prueba sin máquina – plancha no marcada.",

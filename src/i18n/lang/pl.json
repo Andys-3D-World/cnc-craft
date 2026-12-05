@@ -2337,6 +2337,7 @@
   "stock.markedJob": "[Arkusz] Zadanie gotowe – {p} % arkusza zapisano jako zużyte (razem {total} %). Nowe części umieść przez „W wolne miejsce”.",
   "stock.undone": "[Arkusz] Cofnięto ostatnie oznaczenie.",
   "stock.undoNone": "[Arkusz] Nie ma już czego cofać. „Nowy arkusz” zwalnia cały arkusz.",
+  "stock.undoAllConfirm": "Dla pozostałego oznaczenia nie zapisano wcześniejszego kroku. Zwolnić całą płytę?",
   "stock.confirmNew": "Na pewno nowy arkusz? Zapisany zużyty obszar zostanie usunięty.",
   "stock.newDone": "[Arkusz] Nowy arkusz – wszystko wolne.",
   "stock.demoNotMarked": "[Arkusz] Próba bez maszyny – arkusz nieoznaczony.",
