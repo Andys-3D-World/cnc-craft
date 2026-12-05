@@ -3,6 +3,7 @@
  * (view2dRust.ts) und die Fenster in Rust (z. B. der Mandala-Generator). null = nicht da (dann bleibt alles wie bisher).
  */
 import { t } from "./i18n/i18n";
+import { setUiTools } from "./toolRust.ts";
 
 let mod: Promise<any | null> | null = null;
 let ready: any | null = null;
@@ -21,6 +22,7 @@ export function loadRustUi(): Promise<any | null> {
       // Texte mit Zahlen setzt t() ein – bei Zoll stellt es „{w} mm“ um wie in den bisherigen Fenstern
       ui.set_text_format?.((key: string, vars: string) => t(key, JSON.parse(vars)));
       ready = ui;
+      setUiTools(ui);   // Fräser-Bilder ab jetzt sofort aus Rust (toolRust.ts)
       return ui;
     } catch (e) {
       console.warn("Rust UI not available:", e);

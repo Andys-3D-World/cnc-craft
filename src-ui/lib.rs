@@ -94,6 +94,7 @@ mod beds;
 mod d3;
 mod chunks;
 mod machmesh;
+mod toolmeshw;
 #[path = "../src-tauri/src/earcut.rs"]
 #[allow(dead_code, unused_imports)]
 mod earcut;

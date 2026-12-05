@@ -13,7 +13,7 @@
 import type { ToolGeom } from "./toolGraphics";
 import { cutterLook, cutterMesh, sweep, type RGB } from "./sim/toolMesh.ts";
 import { COATING_RGB } from "./toolCoating.ts";
-import { rustFailed, rustOn, rustPicture, toolJob } from "./toolRust.ts";
+import { rustFailed, rustOn, rustPicture, rustPictureNow, toolJob } from "./toolRust.ts";
 
 type Pt = [number, number];
 const STEEL: RGB = [0.74, 0.76, 0.8];
@@ -166,6 +166,13 @@ export function toolImageTag(spec: PictureSpec, view: "side" | "end", f: Frame, 
       return url;
     } catch { return null; }
   };
+  const job = { tool, cut: spec.cut, rest: spec.rest, ring, view, frame: [f.x0, f.x1, f.y0, f.y1] as [number, number, number, number], w: W, h: H };
+  const px = rustPictureNow(job);   // Rust-Oberfläche geladen: sofort
+  if (px) {
+    const url = toUrl(px, W, H);
+    if (url) { if (cache.size > 300) cache.clear(); cache.set(id, url); }
+    return url ? `<image href="${url}" ${attrs}/>` : null;
+  }
   if (rustOn()) {
     let n = pending.get(id);
     if (n === undefined) {
@@ -175,7 +182,7 @@ export function toolImageTag(spec: PictureSpec, view: "side" | "end", f: Frame, 
         pending.delete(id);
         if (url) { document.querySelectorAll(`image[data-timg="${n}"]`).forEach(e => e.setAttribute("href", url)); keepLate(n!, url); }
       };
-      rustPicture({ tool, cut: spec.cut, rest: spec.rest, ring, view, frame: [f.x0, f.x1, f.y0, f.y1], w: W, h: H })
+      rustPicture(job)
         .then(px => { const url = toUrl(px, W, H); if (url) { if (cache.size > 300) cache.clear(); cache.set(id, url); } show(url); })
         .catch(() => { rustFailed(); show(local()); });
     }
