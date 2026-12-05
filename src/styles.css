@@ -2163,8 +2163,9 @@ svg.gen-stage, canvas.gen-stage { width: 100%; height: auto !important; }
 /* Entwurf in 3D (editor/design3d.ts) */
 .btn-d3 { font-weight: 700; font-size: 0.78rem; }
 .btn-d3.active { background: var(--accent-color); color: #fff; border-color: var(--accent-color); }
-.design3d { position: absolute; left: 0; top: 0; width: 100%; height: calc(100% - 22px); display: block; }
-.design3d-ui { position: absolute; left: 0; top: 0; width: 100%; height: calc(100% - 22px); pointer-events: none; overflow: hidden; }
+/* über #cnc-canvas (z-index 1, liegt über der Rust-Fläche): sonst kommen Drehen und der Haken „Fräsergebnis“ nie an */
+.design3d { position: absolute; left: 0; top: 0; width: 100%; height: calc(100% - 22px); display: block; z-index: 2; }
+.design3d-ui { position: absolute; left: 0; top: 0; width: 100%; height: calc(100% - 22px); pointer-events: none; overflow: hidden; z-index: 3; }
 .design3d-bar { position: absolute; right: 10px; top: 10px; display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px; max-width: calc(100% - 20px); pointer-events: auto; background: color-mix(in srgb, var(--bg-panel, #1b1b22) 82%, transparent); padding: 5px 8px; border-radius: var(--radius-md); font-size: 0.76rem; }
 .design3d-bar .btn-compact { width: auto; }
 .design3d-info:empty { display: none; }
