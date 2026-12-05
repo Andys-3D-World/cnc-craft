@@ -5,6 +5,7 @@
  * (wie an der Maschine). Kurven werden in kurze Geraden zerlegt,
  * Kreise bleiben als echte Kreise erhalten (werden dann mit G2 gefräst).
  */
+import { rustNowBin } from "../wasm/rustNow.ts";
 
 export interface Pt { x: number; y: number; }
 /** Herkunft in der Datei (DXF-Handle bzw. SVG-id, Ebene) – nur für „Zeichnung neu einlesen“ (reimportMatch.ts), fremder Text */
@@ -79,7 +80,45 @@ export function arcSegments(r: number, sweep: number, tol: number): number {
   return Math.min(2000, Math.max(2, Math.ceil(Math.abs(sweep) / step)));
 }
 
+/**
+ * Offene Linien zu Konturen verbinden – in Rust (src-wasm/importjoin.rs, Befehl import_join), sonst hier (joinPathsTs).
+ * Kennungen/Ebenen sind fremder Text aus der Datei: sie gehen nur hin und zurück.
+ */
 export function joinPaths(paths: ImpPath[], tol: number): ImpPath[] {
+  return joinPathsRust(paths, tol) ?? joinPathsTs(paths, tol);
+}
+
+function joinPathsRust(paths: ImpPath[], tol: number): ImpPath[] | null {
+  if (!Number.isFinite(tol)) return null;
+  let n = 0;
+  const head: { n: number; closed: boolean; keys?: string[]; layer?: string }[] = [];
+  for (const p of paths) {
+    if (!Array.isArray(p.pts) || (p.keys !== undefined && !(Array.isArray(p.keys) && p.keys.every(k => typeof k === "string")))
+      || (p.layer !== undefined && typeof p.layer !== "string")) return null;
+    head.push({ n: p.pts.length, closed: !!p.closed, ...(p.keys ? { keys: p.keys } : {}), ...(p.layer !== undefined ? { layer: p.layer } : {}) });
+    n += p.pts.length;
+  }
+  const h = new TextEncoder().encode(JSON.stringify({ tol, paths: head }));
+  const buf = new Uint8Array(4 + h.length + n * 16), dv = new DataView(buf.buffer);
+  dv.setUint32(0, h.length, true);
+  buf.set(h, 4);
+  let o = 4 + h.length;
+  for (const p of paths) for (const q of p.pts) { dv.setFloat64(o, q.x, true); dv.setFloat64(o + 8, q.y, true); o += 16; }
+  const r = rustNowBin("import_join", buf);
+  const list = r?.head?.paths;
+  if (!r || !Array.isArray(list)) return null;
+  const f = new Float64Array(r.body.slice(0));
+  if (list.reduce((s: number, p: { n: number }) => s + p.n, 0) * 2 !== f.length) return null;
+  let k = 0;
+  return list.map((p: { n: number; closed: boolean; keys?: string[]; layer?: string }) => {
+    const pts: Pt[] = [];
+    for (let i = 0; i < p.n; i++, k += 2) pts.push({ x: f[k], y: f[k + 1] });
+    return { pts, closed: p.closed, ...(p.keys ? { keys: p.keys } : {}), ...(p.layer !== undefined ? { layer: p.layer } : {}) };
+  });
+}
+
+/** dieselbe Rechnung in TypeScript (Ersatz ohne WebAssembly, Vergleich in tests/importJoinRust.test.ts) */
+export function joinPathsTs(paths: ImpPath[], tol: number): ImpPath[] {
   const done: ImpPath[] = [];
   let open: Pt[][] = [];
   const from: ImpOrigin[] = []; // Herkunft zu open[i]

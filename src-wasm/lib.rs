@@ -17,6 +17,7 @@ pub mod toolprofile;
 pub mod gcode3d;
 pub mod facing;
 pub mod wifiplan;
+pub mod importjoin;
 
 #[path = "../src-tauri/src/jsmath.rs"] pub mod jsmath;
 #[path = "../src-tauri/src/gcodesim.rs"] pub mod gcodesim;
@@ -1146,6 +1147,48 @@ fn dispatch_bin(cmd: &str, data: &[u8]) -> Result<Vec<u8>, String> {
         // rough, finish (je { tool, allowance, stepDown } oder null), texts, spindle, toolTable, defaultPlunge, rotary, stats },
         // dann die Bahnen (je u32 kind, u32 layer, f64 top, f64 a, u32 n, n × f32). Antwort: Kopf { n } + G-Code als Text,
         // bei stats nur der Kopf { rough, finish, minutes }
+        // Import: offene Linien verbinden (importjoin.rs, früher joinPaths in src/importers/common.ts): u32 Kopflänge, Kopf
+        // { tol, paths: [{ n, closed, keys?, layer? }] }, dann je Punkt x, y als f64. Antwort genauso aufgebaut.
+        "import_join" => {
+            if data.len() < 4 {
+                return Err("import_join: data".into());
+            }
+            let hl = u32::from_le_bytes([data[0], data[1], data[2], data[3]]) as usize;
+            let a: Value = serde_json::from_slice(data.get(4..4 + hl).ok_or("import_join: head")?).map_err(|e| e.to_string())?;
+            let nums: Vec<f64> = data[4 + hl..].chunks_exact(8).map(|c| f64::from_le_bytes(c.try_into().unwrap())).collect();
+            let list = a["paths"].as_array().ok_or("import_join: paths")?;
+            let mut paths = Vec::with_capacity(list.len());
+            let mut o = 0usize;
+            for p in list {
+                let n = p["n"].as_u64().ok_or("import_join: n")? as usize;
+                let pts: Vec<[f64; 2]> = nums.get(o..o + 2 * n).ok_or("import_join: points")?.chunks_exact(2).map(|c| [c[0], c[1]]).collect();
+                o += 2 * n;
+                let keys = p.get("keys").and_then(|k| k.as_array()).map(|k| k.iter().map(|x| x.as_str().unwrap_or("").to_string()).collect());
+                let layer = p.get("layer").and_then(|l| l.as_str()).map(|l| l.to_string());
+                paths.push(importjoin::ImpPath { pts, closed: p["closed"].as_bool().unwrap_or(false), origin: importjoin::Origin { keys, layer } });
+            }
+            if o != nums.len() {
+                return Err("import_join: points".into());
+            }
+            let tol = a["tol"].as_f64().ok_or("import_join: tol")?;
+            let r = importjoin::join(&paths, tol);
+            let head: Vec<Value> = r.iter().map(|p| {
+                let mut h = json!({ "n": p.pts.len(), "closed": p.closed });
+                if let Some(k) = &p.origin.keys { h["keys"] = json!(k); }
+                if let Some(l) = &p.origin.layer { h["layer"] = json!(l); }
+                h
+            }).collect();
+            let head = json!({ "paths": head }).to_string();
+            let mut out = (head.len() as u32).to_le_bytes().to_vec();
+            out.extend(head.as_bytes());
+            for p in &r {
+                for q in &p.pts {
+                    out.extend(q[0].to_le_bytes());
+                    out.extend(q[1].to_le_bytes());
+                }
+            }
+            Ok(out)
+        }
         "cam3d_gcode" => {
             if data.len() < 4 {
                 return Err("cam3d_gcode: data".into());
