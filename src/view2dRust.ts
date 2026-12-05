@@ -7,7 +7,8 @@
  * Maschinen-Fadenkreuz, die Material-Platte (verbrauchte Fläche, Umriss), Haltestege, Plasma-Anfahrten (Einstich,
  * Pfeil, Punkt), Spannplatz, Werkzeug-Reihe und Werkzeug-Marken. Die bisherige Fläche bleibt darüber durchsichtig und
  * zeichnet alles andere wie gewohnt (Auswahlrahmen, Griffe …).
- * Wo Rust noch nicht alles kann (Bilder, Materialansicht, Kamerabild), zeichnet das Fenster wie bisher.
+ * Bild-Formen und das Kamerabild rastert das Fenster wie bisher; Rust legt das fertige Bild nur auf die Grafikkarte.
+ * Wo Rust noch nicht alles kann (Materialansicht), zeichnet das Fenster wie bisher.
  * Hier wird nichts gerechnet: nur nachschlagen, womit eine Form gezeichnet wird (Werkzeug, Ebene), abgleichen, was sich
  * geändert hat, und Rust zeichnen lassen. Nur Anzeige.
  */
@@ -27,6 +28,7 @@ import { liveMachinePos } from "./render";
 import { toolBadges } from "./toolView";
 import { placeDeco } from "./placesView";
 import { rackDeco } from "./rackView";
+import { shownImage } from "./raster/imageShape";
 
 interface RustView {
   add(changed: string): number;
@@ -36,6 +38,10 @@ interface RustView {
   set_theme(json: string, light: boolean): void;
   set_crosshair(x: number, y: number): void;
   set_deco(json: string): void;
+  set_images(json: string): void;
+  has_image(key: number): boolean;
+  put_image(key: number, canvas: HTMLCanvasElement): void;
+  set_camera(canvas: HTMLCanvasElement | undefined, opacity: number): void;
   set_stock(info: string, used: Uint8Array): void;
   draw(width: number, height: number, offX: number, offY: number, scale: number, bedW: number, bedH: number, inch: boolean, dpr: number, finish: boolean): void;
   last_stats(): Int32Array | number[];
@@ -46,7 +52,7 @@ let glCanvas: HTMLCanvasElement | null = null;
 let loading: Promise<void> | null = null;
 let failed = false;
 const sigs = new Map<string, number>();
-let lastOrder = "", lastSel = "", lastTheme = "", lastStock = "", lastDeco = "", radius = "";
+let lastOrder = "", lastSel = "", lastTheme = "", lastStock = "", lastDeco = "", lastPics = "", radius = "", camShown = false;
 /** Formen, die noch nach Rust müssen (neu oder geändert), und ob Rust neu aufbauen muss */
 let queue: any[] = [], rebuild = false, pumping = false;
 /** bis zu so vielen Punkten geht Neues sofort nach Rust, darüber in Häppchen im Hintergrund */
@@ -81,12 +87,17 @@ function load(host: HTMLCanvasElement) {
 }
 
 /** Kann Rust dieses Bild zeichnen? (sonst zeichnet das Fenster alles wie bisher) */
-export function rust2dWanted(shapes: any[]): boolean {
-  return !!options.rust2d && !failed && !materialView() && !cameraUnderlay.on && !shapes.some(s => s?.type === "image");
+export function rust2dWanted(_shapes: any[]): boolean {
+  return !!options.rust2d && !failed && !materialView();
 }
 
-/** Formen, die Rust zeichnet: alles außer Bildern (die zeichnet weiter das Fenster) */
-const byRust = (s: any) => s && s.type !== "image";
+/** Formen, die Rust zeichnet (Bild-Formen: Umriss als geschlossene Linie, das Bild selbst über set_images) */
+const byRust = (s: any) => !!s;
+
+/** Nummer je gerastertem Bild (gleiche Zeichenfläche = gleiches Bild, nur einmal hochladen) */
+const canvasKeys = new WeakMap<HTMLCanvasElement, number>();
+let nextCanvasKey = 1;
+const canvasKey = (c: HTMLCanvasElement) => { let k = canvasKeys.get(c); if (!k) { k = nextCanvasKey++; canvasKeys.set(c, k); } return k; };
 
 /** Punkte-Listen, schon geprüft: gleiche Liste und gleiche Länge = gleiche Punkte (außer bei ausgewählten Formen, die
  * werden immer ganz geprüft – nur dort ändert man einzelne Punkte, ohne dass die Liste neu entsteht) */
@@ -136,6 +147,12 @@ function lookOf(s: any, used: boolean): Look {
   else if (s.noMill) look.kind = "sketch";
   if (look.kind) return look;
   look.used = used && shapeOnUsedArea(s);
+  if (s.type === "image") {
+    // Bild-Form: nur der Umriss (keine Füllung, kein Fräser, keine Stege – wie im Fenster)
+    if (isLaser()) look.stroke = layerForShape(s)?.color || "#ff4040";
+    else if (isLathe()) look.stroke = isLight() ? "#1a6fb5" : "#36b3ff";
+    return look;
+  }
   if (isLaser()) {
     const l = layerForShape(s);
     look.stroke = l?.color || "#ff4040";
@@ -181,7 +198,8 @@ function sigOf(s: any, selected: boolean, look: Look): number {
 }
 /** nur, was Rust braucht */
 const slim = (s: any, id: string, look: Look) => ({
-  id, type: s.type, x: s.x, y: s.y, w: s.w, h: s.h, midX: s.midX, midY: s.midY, closed: s.closed, points: s.points, millingMode: s.millingMode,
+  id, type: s.type === "image" ? "polyline" : s.type, x: s.x, y: s.y, w: s.w, h: s.h, midX: s.midX, midY: s.midY,
+  closed: s.type === "image" ? true : s.closed, points: s.points, millingMode: s.millingMode,
   tabMode: s.tabMode, tabN: s.tabN, tabLen: s.tabLen, tabH: s.tabH, tabPts: s.tabPts, ...look
 });
 
@@ -246,6 +264,21 @@ export function rust2dDraw(host: HTMLCanvasElement, shapes: any[], selected: str
     const showBadges = options.showTools && !isLaser() && !isPlasma() && !isLathe();
     const deco = JSON.stringify({ badges: showBadges ? toolBadges(shapes) : [], place: placeDeco(), rack: rackDeco() });
     if (deco !== lastDeco) { view.set_deco(deco); lastDeco = deco; }
+    // Bild-Formen: fertig gerastertes Bild (imageShape.ts) einmal hochladen, Lage jedes Bild
+    const pics: { key: number; p: number[]; gw: number }[] = [];
+    for (const s of shapes) {
+      if (s?.type !== "image" || !Array.isArray(s.points) || s.points.length < 4) continue;
+      const v = shownImage(s);
+      const key = v ? canvasKey(v.canvas) : 0;
+      if (v && !view.has_image(key)) view.put_image(key, v.canvas);
+      const [p0, p1, , p3] = s.points;
+      pics.push({ key, p: [p0.x, p0.y, p1.x, p1.y, p3.x, p3.y], gw: v?.gw ?? 0 });
+    }
+    const picKey = JSON.stringify(pics);
+    if (picKey !== lastPics) { view.set_images(picKey); lastPics = picKey; }
+    // Kamerabild (live): jedes Bild neu
+    const cam = cameraUnderlay.on && cameraUnderlay.image instanceof HTMLCanvasElement ? cameraUnderlay.image : undefined;
+    if (cam || camShown) { view.set_camera(cam, cameraUnderlay.opacity); camShown = !!cam; }
     const t1 = performance.now();
     view.draw(gw, gh, offX, offY, scale, bedW, bedH, isInch(), gw / host.width, false);
     const k = view.last_stats();

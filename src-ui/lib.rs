@@ -91,6 +91,7 @@ mod wt;
 #[allow(dead_code, unused_imports)]
 mod gcodesim;
 mod deco;
+mod images;
 #[path = "../src-tauri/src/jsmath.rs"]
 #[allow(dead_code, unused_imports)]
 mod jsmath;
@@ -873,6 +874,8 @@ pub struct View2d {
     stock: Option<(StockInfo, Option<WebGlTexture>)>,
     /// Spannplatz, Werkzeug-Reihe, Werkzeug-Marken (deco.rs)
     deco: deco::DecoState,
+    /// Bild-Formen und Kamerabild (images.rs)
+    images: images::ImageState,
     /// gezeichnete Linienstücke und Zeichen-Aufrufe im letzten Bild (zum Messen)
     last: (i32, i32),
 }
@@ -1127,7 +1130,7 @@ impl View2d {
         gl.bind_vertex_array(None);
         let (atlas, glyph_adv, cell_w, atlas_w) = glyph_atlas(&gl, 1.0)?;
         Ok(View2d {
-            gl, line, fill, u_line, u_hard, u_fill, levels, bands, grid, fill_vao, fill_buf, fills: vec![], locs, dashed, glow, tabs_under, tabs_over, leads, mark_vao, mark_buf, cross: None, ovl, tex, u_tex, tex_vao, tex_buf, white, stock: None, deco: deco::DecoState::new(),
+            gl, line, fill, u_line, u_hard, u_fill, levels, bands, grid, fill_vao, fill_buf, fills: vec![], locs, dashed, glow, tabs_under, tabs_over, leads, mark_vao, mark_buf, cross: None, ovl, tex, u_tex, tex_vao, tex_buf, white, stock: None, deco: deco::DecoState::new(), images: images::ImageState::new(),
             geos: HashMap::new(), order: vec![], bbox_all: [0.0; 4], selected: HashSet::new(), light: false,
             bg: css("#1b1d22"), bed: css("#23262d"), grid_minor: css("#2a2e36"), grid_major: css("#363b45"), last: (0, 0),
             label: css("#6d6d7c"), text, u_text, text_vao, text_buf, atlas, glyph_adv, cell_w, atlas_w, atlas_k: 1.0, u_dpr,
@@ -1217,6 +1220,26 @@ impl View2d {
     /// Spannplatz, Werkzeug-Reihe und Werkzeug-Marken (JSON, siehe deco.rs)
     pub fn set_deco(&mut self, json: &str) -> Result<(), JsValue> {
         self.set_deco_json(json)
+    }
+
+    /// Bild-Formen dieses Bildes (JSON, siehe images.rs)
+    pub fn set_images(&mut self, json: &str) -> Result<(), JsValue> {
+        self.set_images_json(json)
+    }
+
+    /// Ist das Bild mit diesem Schlüssel schon auf der Grafikkarte?
+    pub fn has_image(&self, key: u32) -> bool {
+        self.has_image_key(key)
+    }
+
+    /// fertig gerastertes Bild einer Bild-Form hochladen
+    pub fn put_image(&mut self, key: u32, canvas: &HtmlCanvasElement) -> Result<(), JsValue> {
+        self.put_image_canvas(key, canvas)
+    }
+
+    /// Kamerabild unter der Zeichnung (None = aus), Deckkraft 0…1
+    pub fn set_camera(&mut self, canvas: Option<HtmlCanvasElement>, opacity: f64) -> Result<(), JsValue> {
+        self.set_camera_canvas(canvas.as_ref(), opacity)
     }
 
     /// Maschinen-Fadenkreuz in mm (NaN = keins)
@@ -1507,6 +1530,11 @@ impl View2d {
         gl.uniform1f(Some(&self.u_dpr), k as f32);
         gl.enable(GL::BLEND);
         gl.blend_func(GL::ONE, GL::ONE_MINUS_SRC_ALPHA);
+        // Kamerabild unter dem Raster (wie im Fenster)
+        if self.images.camera.is_some() {
+            self.draw_camera(&fr, bed_w);
+            gl.use_program(Some(&self.line));
+        }
         upload(gl, &mut self.grid, &grid, GL::STREAM_DRAW);
         draw_layer(gl, &self.locs, &self.grid, None);
         gl.disable(GL::SCISSOR_TEST);
@@ -1602,6 +1630,8 @@ impl View2d {
 
         // Spannplatz und Werkzeug-Reihe (wie im Fenster nach der Platte, unter den Formen)
         self.draw_deco_under(&fr);
+        // Bild-Formen (Bildgravur) unter allen Konturen
+        self.draw_images(&fr);
         gl.use_program(Some(&self.line));
         set_view(&self.u_line);
         gl.uniform1f(Some(&self.u_hard), 0.0);

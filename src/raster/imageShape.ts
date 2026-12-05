@@ -281,6 +281,12 @@ function tintCanvas(r: Processed, c: [number, number, number]): HTMLCanvasElemen
 }
 
 /** Bild auf der Zeichenfläche (unter den Konturen); tint = Brandfarbe für die Materialansicht */
+/** Fertig gerastertes Bild für die Anzeige (wie drawImageShape: lädt noch = null) – für die Rust-Ansicht (view2dRust.ts) */
+export function shownImage(s: any): { canvas: HTMLCanvasElement; gw: number } | null {
+  const r = displayed(s);
+  return r?.canvas ? { canvas: r.canvas, gw: r.gw } : null;
+}
+
 export function drawImageShape(ctx: CanvasRenderingContext2D, s: any, sx: (x: number) => number, sy: (y: number) => number, tint?: [number, number, number]) {
   const [p0, p1, , p3] = s.points as Pt[];
   const r = displayed(s);

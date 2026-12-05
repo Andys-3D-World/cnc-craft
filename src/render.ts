@@ -95,7 +95,7 @@ export function drawEverything(
     return;
   }
   // 2b. Kamerabild (falls eingeschaltet) – liegt unter Raster und Zeichnung
-  drawCameraUnderlay(ctx, bx0, by0, bx1 - bx0, by1 - by0);
+  if (!rustBase) drawCameraUnderlay(ctx, bx0, by0, bx1 - bx0, by1 - by0); // sonst legt Rust das Kamerabild unter
 
   // 3. Raster: Abstand passt sich dem Zoom an
   const pxPerMm = scale * MM_TO_PIXEL;
@@ -168,7 +168,7 @@ export function drawEverything(
   const checkUsed = hasUsedArea();
 
   // 5c. Bilder (Bildgravur) unter allen Konturen
-  for (const s of shapes) if (s.type === "image") drawImageShape(ctx, s, sx, sy);
+  if (!rustBase) for (const s of shapes) if (s.type === "image") drawImageShape(ctx, s, sx, sy); // sonst Rust
 
   // 6a. Fräserbreite unter den Formen (Werkzeug-Ansicht) bzw. Laser-Füllflächen bzw. Plasma-Schnittspalt
   // (Schalter „GPU“: Füllung und Streifen hat Rust gezeichnet – hier nur noch die Haltestege darauf)
