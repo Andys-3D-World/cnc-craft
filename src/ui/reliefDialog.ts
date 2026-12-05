@@ -10,6 +10,8 @@ import { isMill } from "../machineMode";
 import { isClosedShape, shapeToPaths, MM_TO_PIXEL } from "../shapeTransform";
 import { loadImage, toGray } from "../importers/imageTrace";
 import { Viewer3D, Mesh } from "../view3d/viewer3d";
+import { lookOn } from "../view3d/look";
+import { MATERIALS, materialView } from "../materialView";
 import { openCam3D } from "./cam3dDialog";
 import { HeightField, fieldPreviewTris, fieldRange, gridFor } from "../relief/heightField.ts";
 import { grayToField, resampleGray, DEFAULT_IMAGE_RELIEF } from "../relief/imageRelief.ts";
@@ -52,8 +54,12 @@ function runFull(job: ReliefJob, _onWorker: (w: Worker) => void): Promise<Relief
   return Promise.resolve().then(() => buildRelief(job));
 }
 
-/** Dreiecke → Anzeige; die Oberfläche (die ersten top Werte) bekommt weiche Normalen aus dem Feld */
-function viewMesh(tris: Float32Array, f: HeightField, topLen: number, lift: number): Mesh {
+/**
+ * Dreiecke → Anzeige; die Oberfläche (die ersten top Werte) bekommt weiche Normalen aus dem Feld.
+ * Schalter „Rust“: Material wie die Simulation (look.ts) – Oberfläche nach Höhe (Kernfarbe, wo tiefer als die Oberkante),
+ * Seitenwände als Schnittfläche; sonst einfarbig wie bisher
+ */
+function viewMesh(tris: Float32Array, f: HeightField, topLen: number, lift: number): Mesh[] {
   const dx = f.w / (f.nx - 1), dy = f.h / (f.ny - 1);
   const pos = new Array<number>(tris.length), nrm = new Array<number>(tris.length);
   const Z = (i: number, j: number) => f.z[Math.max(0, Math.min(f.ny - 1, j)) * f.nx + Math.max(0, Math.min(f.nx - 1, i))];
@@ -77,7 +83,14 @@ function viewMesh(tris: Float32Array, f: HeightField, topLen: number, lift: numb
       nrm[k + c] = n[0] / l; nrm[k + c + 1] = n[1] / l; nrm[k + c + 2] = n[2] / l;
     }
   }
-  return { pos, nrm, color: [0.78, 0.62, 0.42] };
+  const color: [number, number, number] = [0.78, 0.62, 0.42];
+  if (!lookOn()) return [{ pos, nrm, color }];
+  // wie das Fenster „3D-Fräsen“: Material der Materialansicht, sonst Birke
+  const mat = materialView() || MATERIALS.find(m => m.id === "birch") || MATERIALS[0];
+  return [
+    { pos: pos.slice(0, topLen), nrm: nrm.slice(0, topLen), color, look: { mat, kind: 0, top: lift, deep: lift } },
+    { pos: pos.slice(topLen), nrm: nrm.slice(topLen), color, look: { mat, kind: 1, top: lift } }
+  ];
 }
 
 interface Source {
@@ -129,7 +142,7 @@ function reliefCtl(src: Source, log: (s: string) => void, out: ROut) {
     flatNow = p.flat;
     const range = fieldRange(p.field), thick = range + o.base;
     const tris = fieldPreviewTris(p.field, -thick);
-    viewer?.setMeshes([viewMesh(tris, p.field, (p.field.nx - 1) * (p.field.ny - 1) * 18, thick)], !first);
+    viewer?.setMeshes(viewMesh(tris, p.field, (p.field.nx - 1) * (p.field.ny - 1) * 18, thick), !first);
     first = false;
     const s = src.info(o), g = gridFor(s.w, s.h, DETAIL[o.detail]);
     out.size(t("rlf.sizeInfo", { w: s.w.toFixed(1), h: s.h.toFixed(1), d: range.toFixed(2), t: thick.toFixed(2), nx: g.nx, ny: g.ny }));
