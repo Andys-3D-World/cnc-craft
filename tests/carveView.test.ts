@@ -43,7 +43,8 @@ test("Netz: schräge Wand ohne Sägezahn, Durchbruch offen, alle Dreiecke zeigen
   for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) if (i + j >= 5) H[j * nx + i] = -T;  // diagonale Kante, rechts durch
   const s = carveSurface(H, nx, ny, 10, 20, 0.5, T);
   assert.ok(s.data.length <= nx * ny * 8);
-  assert.deepEqual(Array.from(s.data.slice(0, 3)), [10, 20, T]);
+  // Ecke (0, 0) liegt bei X0, Y0 auf der Oberkante (Reihenfolge der Eckpunkte egal)
+  assert.ok(Array.from({ length: s.data.length / 8 }, (_, v) => Array.from(s.data.slice(v * 8, v * 8 + 3)).join()).includes([10, 20, T].join()));
   const heights = (a: number) => s.data[a * 8 + 2];
   let wall = 0;
   for (let k = 0; k < s.index.length; k += 3) {
@@ -86,6 +87,24 @@ test("Ansicht: ebene Flächen werden zusammengefasst, die Fläche bleibt lücken
     area += ar;
   }
   assert.ok(Math.abs(area - 399 * 299) < 1e-3, String(area));
+});
+
+test("Ansicht: kein Eckpunkt mitten auf einer fremden Dreieckskante (sonst dunkle Haarlinien beim Zeichnen)", () => {
+  const nx = 120, ny = 90, T = 8, H = new Float32Array(nx * ny);
+  for (let j = 30; j < 50; j++) for (let i = 20; i < 90; i++) H[j * nx + i] = -2;                  // Tasche
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) if (Math.hypot(i - 60, j - 70) < 9) H[j * nx + i] = -T; // Loch
+  const s = carveSurface(H, nx, ny, 0, 0, 1, T);
+  const at = (v: number) => [Math.round(s.data[v * 8]), Math.round(s.data[v * 8 + 1])];
+  const used = new Set<number>();
+  for (const v of s.index) { const [x, y] = at(v); used.add(y * nx + x); }
+  const gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : Math.abs(a));
+  let bad = 0;
+  for (let k = 0; k < s.index.length; k += 3) for (let e = 0; e < 3; e++) {
+    const [px, py] = at(s.index[k + e]), [qx, qy] = at(s.index[k + (e + 1) % 3]);
+    const dx = qx - px, dy = qy - py, g = gcd(dx, dy);
+    for (let m = 1; m < g; m++) if (used.has((py + dy / g * m) * nx + px + dx / g * m)) bad++;
+  }
+  assert.equal(bad, 0);
 });
 
 test("Netz aus Rust ohne Glätten: Zahl für Zahl wie carveSurface", async () => {

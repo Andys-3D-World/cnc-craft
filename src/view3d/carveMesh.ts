@@ -39,17 +39,20 @@ export function carveSurface(H: Float32Array, nx: number, ny: number, X0: number
   const gone = -T + 1e-3;
   let index = new Uint32Array(Math.max(1024, nx * 12));
   let n = 0;
-  const grow = () => { if (n + 6 > index.length) { const g = new Uint32Array(index.length * 2); g.set(index); index = g; } };
   const tri = (a: number, b: number, c: number) => {
     if (H[a] <= gone && H[b] <= gone && H[c] <= gone) return;   // durchgefräst: offen
+    if (n + 3 > index.length) { const g = new Uint32Array(index.length * 2); g.set(index); index = g; }
     index[n++] = a; index[n++] = b; index[n++] = c;
   };
   const done = new Uint8Array(nx * ny);
+  // Punkte, an denen Dreiecke ansetzen (Ecken unebener Zellen und der Rechtecke)
+  const hit = new Uint8Array(nx * ny);
+  const rects: number[] = [];
   for (let j = 0; j + 1 < ny; j++) for (let i = 0; i + 1 < nx; i++) {
     if (done[j * nx + i]) continue;
-    grow();
     if (!flatCell(i, j)) {
       const a = j * nx + i, b = a + 1, c = a + nx, d = c + 1;   // a = 00, b = 10, c = 01, d = 11
+      hit[a] = hit[b] = hit[c] = hit[d] = 1;
       if (diagonal00to11(H[a], H[b], H[c], H[d])) { tri(a, b, d); tri(a, d, c); }
       else { tri(a, b, c); tri(b, d, c); }
       continue;
@@ -69,7 +72,41 @@ export function carveSurface(H: Float32Array, nx: number, ny: number, X0: number
     }
     for (let b = 0; b < h; b++) done.fill(1, (j + b) * nx + i, (j + b) * nx + i + w);
     const a = j * nx + i;
-    tri(a, a + w, a + h * nx + w); tri(a, a + h * nx + w, a + h * nx);
+    hit[a] = hit[a + w] = hit[a + h * nx] = hit[a + h * nx + w] = 1;
+    rects.push(i, j, w, h);
+  }
+  // Rechtecke erst jetzt: jedes nimmt die Randpunkte mit, an denen ein Nachbar (Zelle, anderes Rechteck) eine Ecke hat.
+  // Nur zwei große Dreiecke ließen an diesen „T-Stößen“ haarfeine Spalten (dunkle Linien quer übers Holz)
+  const p = (x: number, y: number) => y * nx + x;
+  for (let k = 0; k < rects.length; k += 4) {
+    const i = rects[k], j = rects[k + 1], w = rects[k + 2], h = rects[k + 3];
+    const bottom: number[] = [], top: number[] = [], left: number[] = [], right: number[] = [];
+    for (let q = 0; q <= w; q++) { if (hit[p(i + q, j)]) bottom.push(p(i + q, j)); if (hit[p(i + q, j + h)]) top.push(p(i + q, j + h)); }
+    for (let r = 0; r <= h; r++) { if (hit[p(i, j + r)]) left.push(p(i, j + r)); if (hit[p(i + w, j + r)]) right.push(p(i + w, j + r)); }
+    const a = p(i, j);
+    if (bottom.length === 2 && top.length === 2 && left.length === 2 && right.length === 2) {
+      tri(a, a + w, a + h * nx + w); tri(a, a + h * nx + w, a + h * nx);
+    } else if (w >= 2 && h >= 2) {
+      // Fächer um einen Rasterpunkt in der Mitte über alle Randpunkte
+      const c = p(i + (w >> 1), j + (h >> 1));
+      const ring = [...bottom.slice(0, -1), ...right.slice(0, -1), ...top.slice(1).reverse(), ...left.slice(1).reverse()];
+      ring.push(ring[0]);
+      for (let e = 0; e + 1 < ring.length; e++) tri(c, ring[e], ring[e + 1]);
+    } else if (h === 1) {
+      // eine Zelle hoch: Reißverschluss zwischen unterer und oberer Kante
+      let s = 0, u = 0;
+      while (s + 1 < bottom.length || u + 1 < top.length) {
+        if (u + 1 >= top.length || (s + 1 < bottom.length && bottom[s + 1] % nx <= top[u + 1] % nx)) { tri(bottom[s], bottom[s + 1], top[u]); s++; }
+        else { tri(bottom[s], top[u + 1], top[u]); u++; }
+      }
+    } else {
+      // eine Zelle breit: Reißverschluss zwischen linker und rechter Kante
+      let s = 0, u = 0;
+      while (s + 1 < left.length || u + 1 < right.length) {
+        if (s + 1 >= left.length || (u + 1 < right.length && Math.floor(right[u + 1] / nx) <= Math.floor(left[s + 1] / nx))) { tri(left[s], right[u], right[u + 1]); u++; }
+        else { tri(left[s], right[u], left[s + 1]); s++; }
+      }
+    }
   }
   // nur benutzte Punkte in die Liste
   const map = new Int32Array(nx * ny).fill(-1);

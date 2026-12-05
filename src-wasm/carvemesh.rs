@@ -299,6 +299,9 @@ pub fn carve_surface(
         tris.push([a as u32, b as u32, c as u32]);
     };
     let mut done = vec![false; nx * ny];
+    // Punkte, an denen Dreiecke ansetzen (Ecken unebener Zellen und der Rechtecke)
+    let mut hit = vec![false; nx * ny];
+    let mut rects: Vec<(usize, usize, usize, usize)> = vec![];
     for j in 0..ny.saturating_sub(1) {
         for i in 0..nx.saturating_sub(1) {
             if done[j * nx + i] {
@@ -307,6 +310,9 @@ pub fn carve_surface(
             if !flat_cell(i, j) {
                 let a = j * nx + i;
                 let (b, c, d) = (a + 1, a + nx, a + nx + 1); // a = 00, b = 10, c = 01, d = 11
+                for k in [a, b, c, d] {
+                    hit[k] = true;
+                }
                 if diagonal00to11(hv(a), hv(b), hv(c), hv(d)) {
                     tri(a, b, d);
                     tri(a, d, c);
@@ -341,8 +347,65 @@ pub fn carve_surface(
                 done[(j + b) * nx + i..(j + b) * nx + i + w].fill(true);
             }
             let a = j * nx + i;
+            for k in [a, a + w, a + hh * nx, a + hh * nx + w] {
+                hit[k] = true;
+            }
+            rects.push((i, j, w, hh));
+        }
+    }
+    // Rechtecke erst jetzt: jedes nimmt die Randpunkte mit, an denen ein Nachbar (Zelle, anderes Rechteck) eine Ecke hat.
+    // Nur zwei große Dreiecke ließen an diesen „T-Stößen“ haarfeine Spalten (dunkle Linien quer übers Holz)
+    let p = |x: usize, y: usize| y * nx + x;
+    for &(i, j, w, hh) in &rects {
+        let on = |k: &usize| hit[*k];
+        let bottom: Vec<usize> = (0..=w).map(|q| p(i + q, j)).filter(on).collect();
+        let top: Vec<usize> = (0..=w).map(|q| p(i + q, j + hh)).filter(on).collect();
+        let left: Vec<usize> = (0..=hh).map(|r| p(i, j + r)).filter(on).collect();
+        let right: Vec<usize> = (0..=hh).map(|r| p(i + w, j + r)).filter(on).collect();
+        let a = p(i, j);
+        if bottom.len() == 2 && top.len() == 2 && left.len() == 2 && right.len() == 2 {
             tri(a, a + w, a + hh * nx + w);
             tri(a, a + hh * nx + w, a + hh * nx);
+        } else if w >= 2 && hh >= 2 {
+            // Fächer um einen Rasterpunkt in der Mitte über alle Randpunkte
+            let c = p(i + w / 2, j + hh / 2);
+            let mut ring: Vec<usize> = vec![];
+            ring.extend(&bottom[..bottom.len() - 1]);
+            ring.extend(&right[..right.len() - 1]);
+            ring.extend(top[1..].iter().rev());
+            ring.extend(left[1..].iter().rev());
+            ring.push(ring[0]);
+            for e in ring.windows(2) {
+                tri(c, e[0], e[1]);
+            }
+        } else if hh == 1 {
+            // eine Zelle hoch: Reißverschluss zwischen unterer und oberer Kante
+            let (mut s, mut u) = (0, 0);
+            while s + 1 < bottom.len() || u + 1 < top.len() {
+                if u + 1 >= top.len()
+                    || (s + 1 < bottom.len() && bottom[s + 1] % nx <= top[u + 1] % nx)
+                {
+                    tri(bottom[s], bottom[s + 1], top[u]);
+                    s += 1;
+                } else {
+                    tri(bottom[s], top[u + 1], top[u]);
+                    u += 1;
+                }
+            }
+        } else {
+            // eine Zelle breit: Reißverschluss zwischen linker und rechter Kante
+            let (mut s, mut u) = (0, 0);
+            while s + 1 < left.len() || u + 1 < right.len() {
+                if s + 1 >= left.len()
+                    || (u + 1 < right.len() && right[u + 1] / nx <= left[s + 1] / nx)
+                {
+                    tri(left[s], right[u], right[u + 1]);
+                    u += 1;
+                } else {
+                    tri(left[s], right[u], left[s + 1]);
+                    s += 1;
+                }
+            }
         }
     }
 
@@ -368,6 +431,11 @@ pub fn carve_surface(
     // Punkte jenseits eines geglätteten Rands zählen wie die eigene Höhe (sonst bekommt das Licht die Treppe des Rasters)
     let normal = |k: u32| -> [f64; 3] {
         let (i, j) = ((k as usize % nx) as i64, (k as usize / nx) as i64);
+        // Ebener Punkt (alle vier Nachbarn gleich hoch): Licht gerade nach oben. Weichgezeichnet bekäme er nahe einer Wand
+        // eine schräge Richtung, und die zöge sich über die langen Dreiecke der ebenen Rechtecke als dunkle Linie quer übers Holz
+        if smooth && level[k as usize] {
+            return [0.0, 0.0, 1.0];
+        }
         let (dx, dy) = if !smooth {
             (
                 (g.at(i + 1, j) - g.at(i - 1, j)) / (2.0 * cs),
@@ -574,6 +642,87 @@ mod tests {
             assert_eq!(s.data.len(), 4 * 8);
             assert!(s.data.chunks(8).all(|o| o[2] == 3.0 && o[5] == 1.0));
         }
+    }
+
+    /// Kein Eckpunkt liegt mitten auf der Kante eines anderen Dreiecks (sonst haarfeine Spalten beim Zeichnen)
+    fn t_junctions(s: &Surface, cs: f64) -> usize {
+        let at = |v: u32| {
+            let o = &s.data[v as usize * 8..v as usize * 8 + 3];
+            (
+                (o[0] as f64 / cs).round() as i64,
+                (o[1] as f64 / cs).round() as i64,
+            )
+        };
+        let used: std::collections::HashSet<(i64, i64)> = s.index.iter().map(|&v| at(v)).collect();
+        let gcd = |mut a: i64, mut b: i64| {
+            while b != 0 {
+                (a, b) = (b, a % b);
+            }
+            a.abs()
+        };
+        let mut bad = 0;
+        for t in s.index.chunks(3) {
+            for k in 0..3 {
+                let (p, q) = (at(t[k]), at(t[(k + 1) % 3]));
+                let (dx, dy) = (q.0 - p.0, q.1 - p.1);
+                let g = gcd(dx, dy);
+                bad += (1..g)
+                    .filter(|m| used.contains(&(p.0 + dx / g * m, p.1 + dy / g * m)))
+                    .count();
+            }
+        }
+        bad
+    }
+
+    #[test]
+    fn flat_points_near_a_hole_light_straight_up() {
+        // ebene Punkte (alle vier Nachbarn gleich hoch), auch direkt am Rand: Licht senkrecht (sonst dunkle Streifen über die
+        // langen Dreiecke der ebenen Rechtecke). Loch und rechteckige Tasche, damit gerade Ränder dabei sind
+        let (n, r, cs) = (60, 9.0, 0.5);
+        let mut h = hole(n, r, 2.0);
+        for j in 5..12 {
+            for i in 8..40 {
+                h[j * n + i] = -1.0;
+            }
+        }
+        let s = carve_surface(&h, n, n, 0.0, 0.0, cs, 3.0, true);
+        let at = |i: i64, j: i64| {
+            h[(j.clamp(0, n as i64 - 1) as usize) * n + i.clamp(0, n as i64 - 1) as usize]
+        };
+        let mut checked = 0;
+        for o in s.data.chunks(8) {
+            let (i, j) = (
+                (o[0] as f64 / cs).round() as i64,
+                (o[1] as f64 / cs).round() as i64,
+            );
+            let on_grid = ((o[0] as f64 / cs) - i as f64).abs() < 1e-4
+                && ((o[1] as f64 / cs) - j as f64).abs() < 1e-4;
+            let v = at(i, j);
+            if on_grid
+                && [at(i - 1, j), at(i + 1, j), at(i, j - 1), at(i, j + 1)]
+                    .iter()
+                    .all(|&x| x == v)
+            {
+                assert_eq!([o[3], o[4], o[5]], [0.0, 0.0, 1.0], "at {i} {j}");
+                checked += 1;
+            }
+        }
+        assert!(checked > 0);
+    }
+
+    #[test]
+    fn no_t_junctions_around_holes() {
+        // Platte mit Loch und Tasche: die großen ebenen Rechtecke stoßen an die kleinen Dreiecke der Ränder
+        let n = 60;
+        let mut h = hole(n, 9.0, 3.0);
+        for j in 5..12 {
+            for i in 8..40 {
+                h[j * n + i] = -1.0;
+            }
+        }
+        let s = carve_surface(&h, n, n, 0.0, 0.0, 0.5, 3.0, false);
+        assert!(s.index.len() > 0);
+        assert_eq!(t_junctions(&s, 0.5), 0);
     }
 
     #[test]
