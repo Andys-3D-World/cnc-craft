@@ -11,20 +11,32 @@ use std::f64::consts::PI;
 const VS: &str = r#"#version 300 es
 in vec3 aPos; in vec3 aNrm; in vec2 aUv;
 uniform mat4 uMvp; uniform vec3 uOff;
-out vec3 vN; out vec2 vUv;
-void main() { vN = aNrm; vUv = aUv; gl_Position = uMvp * vec4(aPos + uOff, 1.0); }"#;
-const FS: &str = r#"#version 300 es
-precision mediump float;
-in vec3 vN; in vec2 vUv;
+out vec3 vN; out vec2 vUv; out vec3 vP;
+void main() { vN = aNrm; vUv = aUv; vP = aPos; gl_Position = uMvp * vec4(aPos + uOff, 1.0); }"#;
+/// wie bisher; Netze mit Material-Aussehen (look.rs) wie die Simulation
+fn fs() -> String {
+    format!(
+        r#"#version 300 es
+precision highp float;
+in vec3 vN; in vec2 vUv; in vec3 vP;
 uniform sampler2D uTex; uniform bool uUseTex; uniform bool uFlat; uniform vec4 uColor;
 out vec4 o;
-void main() {
+{}
+void main() {{
+  if (uLook && !uFlat) {{
+    vec3 c = look_surface(vP, vUv);
+    o = vec4(look_light(c, normalize(vN)) * uColor.a, uColor.a);
+    return;
+  }}
   vec4 base = uUseTex ? texture(uTex, vUv) : uColor;
-  if (uFlat) { o = base; return; }
+  if (uFlat) {{ o = base; return; }}
   vec3 n = normalize(vN);
   float d = abs(dot(n, normalize(vec3(-0.35, -0.45, 0.82))));
   o = vec4(base.rgb * (0.45 + 0.6 * d), base.a);
-}"#;
+}}"#,
+        look::LOOK_GLSL
+    )
+}
 
 /// Ebenen in Zeichen-Reihenfolge (wie die Reihenfolge, in der design3d.ts sie zuerst anlegt)
 const ORDER: [&str; 5] = ["bed", "carve", "block", "walls", "body"];
@@ -43,6 +55,8 @@ struct Gpu {
     lines: bool,
     flat: bool,
     off: [f32; 3],
+    /// Material-Aussehen (Fräsergebnis)
+    look: Option<look::Look>,
 }
 
 /// Netz beim Bauen: Ecken (je 8 Werte: Lage, Normale, Bild)
@@ -294,6 +308,8 @@ struct BlockJson {
     a: f32,
     /// gerechnetes Stück: nur der Rand des Rohteils drumherum
     inner: Option<[f64; 4]>,
+    /// Material-Aussehen (Kachel aus put_tile), nur bei undurchsichtigem Rohteil
+    look: Option<look::Look>,
 }
 
 #[derive(Deserialize, Default)]
@@ -309,6 +325,8 @@ struct MeshMeta {
     offset: Option<[f32; 3]>,
     /// Bild (Schlüssel aus put_texture)
     tex: Option<u32>,
+    /// Material-Aussehen (Kachel aus put_tile)
+    look: Option<look::Look>,
 }
 
 #[wasm_bindgen]
@@ -319,6 +337,8 @@ pub struct Design3d {
     layers: HashMap<String, Vec<Gpu>>,
     textures: HashMap<u32, WebGlTexture>,
     sheet: Option<(WebGlTexture, WebGlVertexArrayObject, WebGlBuffer)>,
+    tiles: HashMap<u32, WebGlTexture>,
+    lloc: look::LookLoc,
 }
 
 fn upload_tex(gl: &GL, tex: &WebGlTexture, src: &HtmlCanvasElement) -> Result<(), JsValue> {
@@ -355,7 +375,8 @@ impl Design3d {
             .get_context_with_context_options("webgl2", &opts)?
             .ok_or("no WebGL2")?
             .dyn_into()?;
-        let prog = program(&gl, VS, FS)?;
+        let prog = program(&gl, VS, &fs())?;
+        let lloc = look::LookLoc::new(&gl, &prog);
         let uni = |n: &str| {
             gl.get_uniform_location(&prog, n)
                 .ok_or_else(|| JsValue::from_str(n))
@@ -375,6 +396,8 @@ impl Design3d {
             layers: HashMap::new(),
             textures: HashMap::new(),
             sheet: None,
+            tiles: HashMap::new(),
+            lloc,
         })
     }
 
@@ -463,6 +486,7 @@ impl Design3d {
             lines,
             flat,
             off,
+            look: None,
         }))
     }
 
@@ -542,7 +566,13 @@ impl Design3d {
                 .collect(),
             None => vec![cuboid(r, -b.t, -0.02, b.c, b.a)],
         };
-        self.set_built("block", list)
+        self.set_built("block", list)?;
+        if let (Some(l), true) = (b.look, b.a >= 1.0) {
+            for g in self.layers.get_mut("block").into_iter().flatten() {
+                g.look = Some(l);
+            }
+        }
+        Ok(())
     }
 
     /// Wände der Formen (durchscheinend, je Farbe ein Netz) mit Kanten, Schraubstock-Backen, Werkzeug-Reihe
@@ -659,7 +689,8 @@ impl Design3d {
                 m.offset.unwrap_or([0.0; 3]),
                 m.tex,
             )?;
-            if let Some(g) = g {
+            if let Some(mut g) = g {
+                g.look = m.look;
                 out.push(g);
             }
             at += n;
@@ -677,6 +708,13 @@ impl Design3d {
         };
         upload_tex(&self.gl, &tex, canvas)?;
         self.textures.insert(key, tex);
+        Ok(())
+    }
+
+    /// Material-Kachel (gleicher Schlüssel = ersetzen)
+    pub fn put_tile(&mut self, key: u32, canvas: &HtmlCanvasElement) -> Result<(), JsValue> {
+        let t = look::upload_tile(&self.gl, self.tiles.remove(&key), canvas)?;
+        self.tiles.insert(key, t);
         Ok(())
     }
 
@@ -776,8 +814,12 @@ impl Design3d {
         gl.use_program(Some(&self.prog));
         gl.uniform_matrix4fv_with_f32_array(Some(&self.u[0]), false, &mf);
         gl.uniform1i(Some(&self.u[2]), 0);
+        self.lloc
+            .view(gl, look::view_dir(-(PI / 2.0 - el), yaw));
         let one = |g: &Gpu| {
             gl.bind_vertex_array(Some(&g.vao));
+            let tile = g.look.as_ref().and_then(|l| self.tiles.get(&l.tile));
+            self.lloc.set(gl, g.look.as_ref(), tile);
             gl.uniform3f(Some(&self.u[1]), g.off[0], g.off[1], g.off[2]);
             gl.uniform1i(Some(&self.u[4]), (g.lines || g.flat) as i32);
             let tex = g.tex.and_then(|k| self.textures.get(&k));
@@ -808,6 +850,7 @@ impl Design3d {
         gl.depth_mask(false);
         all.iter().filter(|g| g.alpha < 1.0).for_each(|g| one(g));
         if let Some((tex, vao, _)) = &self.sheet {
+            self.lloc.set(gl, None, None);
             gl.bind_vertex_array(Some(vao));
             gl.uniform3f(Some(&self.u[1]), 0.0, 0.0, 0.0);
             gl.uniform1i(Some(&self.u[4]), 1);
@@ -826,6 +869,9 @@ impl Design3d {
             self.drop_layer(n);
         }
         self.keep_textures(&[]);
+        for (_, t) in self.tiles.drain() {
+            self.gl.delete_texture(Some(&t));
+        }
         if let Some((t, v, b)) = self.sheet.take() {
             self.gl.delete_texture(Some(&t));
             self.gl.delete_vertex_array(Some(&v));

@@ -6,25 +6,39 @@
 
 use super::*;
 
-const VS: &str = r#"
-attribute vec3 aPos; attribute vec3 aNrm; attribute vec2 aUv;
+const VS: &str = r#"#version 300 es
+in vec3 aPos; in vec3 aNrm; in vec2 aUv;
 uniform mat4 uMvp; uniform vec3 uOff; uniform vec2 uRot;
-varying vec3 vN; varying vec2 vUv;
+out vec3 vN; out vec2 vUv; out vec3 vP;
 vec3 turn(vec3 p) { return vec3(p.x, p.y * uRot.x - p.z * uRot.y, p.y * uRot.y + p.z * uRot.x); }
-void main() { vN = turn(aNrm); vUv = aUv; gl_Position = uMvp * vec4(turn(aPos) + uOff, 1.0); }"#;
+void main() { vN = turn(aNrm); vUv = aUv; vP = aPos; gl_Position = uMvp * vec4(turn(aPos) + uOff, 1.0); }"#;
 
-const FS: &str = r#"
-precision mediump float;
-varying vec3 vN; varying vec2 vUv;
+/// Bild und Licht wie bisher; mit Material-Aussehen (look.rs) wie die Simulation, ein Bild (Gravur) liegt dann darüber
+fn fs() -> String {
+    format!(
+        r#"#version 300 es
+precision highp float;
+in vec3 vN; in vec2 vUv; in vec3 vP;
 uniform sampler2D uTex; uniform bool uUseTex; uniform bool uFlat; uniform vec3 uColor; uniform vec3 uLight;
-void main() {
-  vec3 base = uUseTex ? texture2D(uTex, vUv).rgb : uColor;
-  if (uFlat) { gl_FragColor = vec4(base, 1.0); return; }
+out vec4 o;
+{}
+void main() {{
+  if (uLook && !uFlat) {{
+    vec3 c = look_surface(vP, vUv);
+    if (uUseTex) {{ vec4 e = texture(uTex, vUv); c = mix(c, e.rgb, e.a); }}
+    o = vec4(look_light(c, normalize(vN)), 1.0);
+    return;
+  }}
+  vec3 base = uUseTex ? texture(uTex, vUv).rgb : uColor;
+  if (uFlat) {{ o = vec4(base, 1.0); return; }}
   vec3 n = normalize(vN);
   float d = abs(dot(n, uLight));                 // beidseitig beleuchtet
   float rim = 0.12 * abs(dot(n, vec3(-0.4, 0.6, 0.2)));
-  gl_FragColor = vec4(base * (0.42 + 0.62 * d + rim), 1.0);
-}"#;
+  o = vec4(base * (0.42 + 0.62 * d + rim), 1.0);
+}}"#,
+        look::LOOK_GLSL
+    )
+}
 
 /// 4×4-Matrix in Spalten wie im Fenster (Float32Array)
 type M4 = [f32; 16];
@@ -136,6 +150,8 @@ struct GpuMesh {
     off: [f32; 3],
     rot: f64,
     lines: bool,
+    /// Material-Aussehen (None = Farbe/Bild wie bisher)
+    look: Option<look::Look>,
 }
 
 #[wasm_bindgen]
@@ -147,6 +163,9 @@ pub struct Viewer3dGl {
     textures: HashMap<u32, WebGlTexture>,
     loc: Vec<Option<WebGlUniformLocation>>,
     attr: [i32; 3],
+    /// Material-Kacheln je Nummer (bleiben über clear hinaus)
+    tiles: HashMap<u32, WebGlTexture>,
+    lloc: look::LookLoc,
 }
 
 const UNIFORMS: [&str; 8] = [
@@ -164,11 +183,12 @@ impl Viewer3dGl {
             .get_context_with_context_options("webgl2", &opts)?
             .ok_or("no WebGL2")?
             .dyn_into()?;
-        let prog = program(&gl, VS, FS)?;
+        let prog = program(&gl, VS, &fs())?;
         let loc = UNIFORMS
             .iter()
             .map(|n| gl.get_uniform_location(&prog, n))
             .collect();
+        let lloc = look::LookLoc::new(&gl, &prog);
         let attr = [
             gl.get_attrib_location(&prog, "aPos"),
             gl.get_attrib_location(&prog, "aNrm"),
@@ -181,6 +201,8 @@ impl Viewer3dGl {
             textures: HashMap::new(),
             loc,
             attr,
+            tiles: HashMap::new(),
+            lloc,
         })
     }
 
@@ -300,6 +322,7 @@ impl Viewer3dGl {
             off: [o[0] as f32, o[1] as f32, o[2] as f32],
             rot: 0.0,
             lines,
+            look: None,
         });
         if data.is_empty() {
             bounds(pos.chunks_exact(3).map(|p| [p[0], p[1], p[2]]), o).to_vec()
@@ -333,6 +356,20 @@ impl Viewer3dGl {
         }
         if has_rot {
             m.rot = rot;
+        }
+    }
+
+    /// Material-Kachel unter einer Nummer hochladen (gleiche Nummer = ersetzen)
+    pub fn tile(&mut self, id: u32, src: &HtmlCanvasElement) -> Result<(), JsValue> {
+        let t = look::upload_tile(&self.gl, self.tiles.remove(&id), src)?;
+        self.tiles.insert(id, t);
+        Ok(())
+    }
+
+    /// Material-Aussehen eines Netzes (JSON wie view3d/look.ts; leer = keins)
+    pub fn look(&mut self, i: usize, json: &str) {
+        if let Some(m) = self.meshes.get_mut(i) {
+            m.look = look::Look::parse(json);
         }
     }
 
@@ -409,6 +446,7 @@ impl Viewer3dGl {
             (l[1] / ln) as f32,
             (l[2] / ln) as f32,
         );
+        self.lloc.view(&self.gl, look::view_dir(pitch, yaw));
         let [a_pos, a_nrm, a_uv] = self.attr;
         for m in &self.meshes {
             gl.bind_buffer(GL::ARRAY_BUFFER, Some(&m.buf));
@@ -433,6 +471,8 @@ impl Viewer3dGl {
             let tex = m.tex.and_then(|t| self.textures.get(&t));
             gl.uniform1i(u(5), tex.is_some() as i32);
             gl.uniform3f(u(6), m.color[0], m.color[1], m.color[2]);
+            let tile = m.look.as_ref().and_then(|l| self.tiles.get(&l.tile));
+            self.lloc.set(gl, m.look.as_ref(), tile);
             if let Some(t) = tex {
                 gl.active_texture(GL::TEXTURE0);
                 gl.bind_texture(GL::TEXTURE_2D, Some(t));
@@ -450,6 +490,9 @@ impl Viewer3dGl {
 
     pub fn destroy(&mut self) {
         self.clear();
+        for (_, t) in self.tiles.drain() {
+            self.gl.delete_texture(Some(&t));
+        }
         self.gl.delete_program(Some(&self.prog));
     }
 }

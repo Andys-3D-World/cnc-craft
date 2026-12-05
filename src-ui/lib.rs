@@ -94,6 +94,7 @@ mod beds;
 mod d3;
 mod simmat;
 mod simpaths;
+mod look;
 mod viewer3d;
 mod box3d;
 mod deco;

@@ -9,6 +9,7 @@
  */
 import { options } from "../editor/editorState";
 import { rustUiNow } from "../rustUi";
+import { MeshLook, lookJson, tileKey, tileOf } from "./look";
 
 interface RustViewer {
   clear(): void;
@@ -17,6 +18,8 @@ interface RustViewer {
     color: Float32Array, off: Float64Array, lines: boolean): Float64Array;
   place(i: number, hasOff: boolean, x: number, y: number, z: number, hasRot: boolean, rot: number): void;
   replace(i: number, data: Float32Array, index: Uint32Array): void;
+  tile?(id: number, src: HTMLCanvasElement): void;
+  look?(i: number, json: string): void;
   draw(w: number, h: number, yaw: number, pitch: number, dist: number, panX: number, panY: number, cx: number, cy: number, cz: number, radius: number): void;
   destroy(): void;
   free?(): void;
@@ -35,6 +38,8 @@ export interface Mesh {
   offset?: [number, number, number]; // Verschiebung beim Zeichnen (z. B. Teile herausheben)
   lines?: boolean;        // Linien statt Dreiecke (ohne Licht)
   ghost?: boolean;        // zählt nicht für Bildausschnitt und Mitte
+  /** Material-Aussehen aus Rust (look.ts); ohne Rust zeigt das Netz color bzw. tex */
+  look?: MeshLook;
 }
 
 type M4 = Float32Array;
@@ -194,6 +199,7 @@ export class Viewer3D {
     r.clear();
     this.meshCount = 0;
     const texIds = new Map<HTMLCanvasElement, number>();
+    const tiles = new Set<number>();
     let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
     for (const m of list) {
       let tex = -1;
@@ -206,6 +212,11 @@ export class Viewer3D {
         m.data || !m.uv ? NONE : Float32Array.from(m.uv), m.index ?? NO_INDEX, tex, Float32Array.from(m.color || [0.7, 0.7, 0.7]),
         Float64Array.from(o), !!m.lines);
       if (b.length !== 6) continue;
+      if (m.look && r.look && r.tile) {
+        const k = tileKey(m.look.mat);
+        if (!tiles.has(k)) { r.tile(k, tileOf(m.look.mat)); tiles.add(k); }
+        r.look(this.meshCount, lookJson(m.look));
+      }
       this.meshCount++;
       if (m.ghost) continue;
       x0 = Math.min(x0, b[0]); y0 = Math.min(y0, b[1]); z0 = Math.min(z0, b[2]);

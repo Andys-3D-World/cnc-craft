@@ -38,6 +38,7 @@ import { cutForShape } from "../plasmaCuts";
 import { MATERIALS, materialView } from "../materialView";
 import { carve, type CarveResult } from "../view3d/carveSim";
 import { carveScene } from "../view3d/scenes";
+import { MeshLook, lookOn } from "../view3d/look";
 import { fmtLenU } from "../units";
 import { updateDimensionInputs } from "../uiInputs";
 import { setPlaneMouse } from "../mouseEngine";
@@ -385,10 +386,12 @@ function buildBlock(T: number) {
   if (rg) {
     // Rust: Rohteil (ganz oder als Rand) rechnet Rust, das Fräsergebnis kommt fertig
     const box = [r.x0, r.y0, r.x1, r.y1];
-    if (!crop) { rg.set("carve", []); rg.block({ r: box, t: T, c, a: bodyShown() ? 0.22 : carve3d || !wantCarve() ? 1 : 0.55 }); return; }
+    // Material wie das Fräsergebnis (Schalter „Rust“, look.ts); Plasma zeigt weiter Blech-Grau
+    const look: MeshLook | undefined = isPlasma() || !lookOn() ? undefined : { mat, kind: 0, top: 0, deep: T };
+    if (!crop) { rg.set("carve", []); rg.block({ r: box, t: T, c, a: bodyShown() ? 0.22 : carve3d || !wantCarve() ? 1 : 0.55, look }); return; }
     const inner = [crop.x0 + crop.cell / 2, crop.y0 + crop.cell / 2, crop.x0 + (crop.nx - 0.5) * crop.cell, crop.y0 + (crop.ny - 0.5) * crop.cell];
     rg.set("carve", carveScene(crop, mat, T).map(m => ({ ...m, offset: [0, 0, -T] as [number, number, number] })));
-    rg.block({ r: box, t: T, c, a: 1, inner });
+    rg.block({ r: box, t: T, c, a: 1, inner, look });
     return;
   }
   // 3D-Körper sichtbar: Material nur noch als Hauch, damit man den Körper darin sieht

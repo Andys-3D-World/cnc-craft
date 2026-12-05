@@ -5,6 +5,7 @@
  */
 import type { Mesh3 } from "./design3dGl";
 import type { Cam } from "./design3dMath";
+import { MeshLook, lookJson, tileKey, tileOf } from "../view3d/look";
 
 interface RustDesign3d {
   bed(w: number, h: number, t: number, light: boolean): void;
@@ -12,6 +13,7 @@ interface RustDesign3d {
   walls(json: string): void;
   meshes(layer: string, data: Float32Array, index: Uint32Array, meta: string): void;
   put_texture(key: number, canvas: HTMLCanvasElement): void;
+  put_tile?(key: number, canvas: HTMLCanvasElement): void;
   keep_textures(keys: Uint32Array): void;
   sheet(canvas: HTMLCanvasElement, x0: number, y0: number, x1: number, y1: number, z: number): void;
   draw(w: number, h: number, tx: number, ty: number, dist: number, yaw: number, el: number, size: number, r: number, g: number, b: number): void;
@@ -28,6 +30,7 @@ export class Design3dRust {
   /** Bilder je Ebene (zum Freigeben, was keine Ebene mehr braucht) */
   private used = new Map<string, number[]>();
   private sent = new Set<number>();
+  private tiles = new Set<number>();
 
   constructor(canvas: HTMLCanvasElement, ui: any) {
     try {
@@ -39,7 +42,18 @@ export class Design3dRust {
   }
 
   bed(w: number, h: number, t: number, light: boolean) { this.r?.bed(w, h, t, light); }
-  block(info: { r: number[] | null; t: number; c: number[]; a: number; inner?: number[] | null }) { this.r?.block(JSON.stringify(info)); }
+  /** look: Material-Aussehen wie das Fräsergebnis (Kachel wird hier hochgeladen) */
+  block(info: { r: number[] | null; t: number; c: number[]; a: number; inner?: number[] | null; look?: MeshLook }) {
+    const r = this.r;
+    if (!r) return;
+    let look: unknown;
+    if (info.look && r.put_tile) {
+      const k = tileKey(info.look.mat);
+      if (!this.tiles.has(k)) { r.put_tile(k, tileOf(info.look.mat)); this.tiles.add(k); }
+      look = JSON.parse(lookJson(info.look));
+    }
+    r.block(JSON.stringify({ ...info, look }));
+  }
   walls(info: unknown) { this.r?.walls(JSON.stringify(info)); }
 
   /** Fertige Netze einer Ebene ("carve", "body") */
@@ -63,9 +77,15 @@ export class Design3dRust {
         if (!this.sent.has(tex)) { r.put_texture(tex, m.tex); this.sent.add(tex); }
         keys.push(tex);
       }
+      let look: unknown;
+      if (m.look && r.put_tile) {
+        const k = tileKey(m.look.mat);
+        if (!this.tiles.has(k)) { r.put_tile(k, tileOf(m.look.mat)); this.tiles.add(k); }
+        look = JSON.parse(lookJson(m.look));
+      }
       parts.push(data); nv += data.length;
       if (m.index) { idx.push(m.index); ni += m.index.length; }
-      meta.push({ n, ni: m.index?.length ?? 0, color: m.color, alpha: m.alpha, lines: !!m.lines, flat: !!m.flat, offset: m.offset, tex });
+      meta.push({ n, ni: m.index?.length ?? 0, color: m.color, alpha: m.alpha, lines: !!m.lines, flat: !!m.flat, offset: m.offset, tex, look });
     }
     const all = new Float32Array(nv), ix = new Uint32Array(ni);
     let a = 0, b = 0;

@@ -17,6 +17,7 @@ import { t } from "../i18n/i18n";
 import { Viewer3D, Mesh } from "../view3d/viewer3d";
 import { carve, type CarveResult } from "../view3d/carveSim";
 import { carveScene, extrude, materialTop } from "../view3d/scenes";
+import { lookOn } from "../view3d/look";
 import { MATERIALS, MATERIAL_GROUPS, materialView } from "../materialView";
 import { getTools, MillingTool } from "../toolLibrary";
 import { loadGcodeFromText } from "../machineStream";
@@ -250,10 +251,13 @@ export async function openCam3D(name: string, pos: Float32Array, log: (s: string
     // Material-Oberfläche wie in der 3D-Ansicht (scenes.ts), von oben über die Grundfläche gelegt
     const mt = MATERIALS.find(x => x.id === mat) || MATERIALS[0];
     const b = { x0: o.x0, y0: o.y0, x1: o.x0 + Math.max(0.01, o.sizeX), y1: o.y0 + Math.max(0.01, o.sizeY) };
+    // Schalter „Rust“: Material wie die Simulation (look.ts) – Modell unter der Oberkante zeigt die gefräste Farbe
+    const look = lookOn();
     const texKey = [mat, b.x0, b.y0, b.x1, b.y1].join("|");
-    if (texCache?.key !== texKey) texCache = { key: texKey, tex: materialTop(mt, b) };
+    if (!look && texCache?.key !== texKey) texCache = { key: texKey, tex: materialTop(mt, b) };
+    const tex = look ? undefined : texCache?.tex;
     const bw = b.x1 - b.x0, bh = b.y1 - b.y0;
-    const m: Mesh = { pos: [], nrm: [], uv: [], tex: texCache.tex };
+    const m: Mesh = { pos: [], nrm: [], uv: [], tex, color: matColor(), look: look ? { mat: mt, kind: 0, top: T, deep: T } : undefined };
     const show = relief?.preview ?? pos;   // Relief: leichtes Modell mit Seitenwänden
     const step = Math.max(1, Math.ceil(show.length / 9 / 400_000)); // sehr große Modelle: nur jedes n-te Dreieck zeigen
     for (let i = 0; i + 8 < show.length; i += 9 * step) {
@@ -269,7 +273,7 @@ export async function openCam3D(name: string, pos: Float32Array, log: (s: string
     if (!relief && floor > 0.01) {
       const rect: [number, number][][][] = [[[[b.x0, b.y0], [b.x1, b.y0], [b.x1, b.y1], [b.x0, b.y1]]]];
       const c = (k: number) => [0, 1, 2].map(i => ((mt.core ?? mt.base)[i] / 255) * k) as [number, number, number];
-      meshes.push(...extrude(rect, 0, floor, { tex: texCache.tex, b }, c(0.78), c(0.8), [0, 0, 0]));
+      meshes.push(...extrude(rect, 0, floor, { tex, b, mat: look ? mt : undefined, surface: T }, c(0.78), c(0.8), [0, 0, 0]));
     }
     viewer.setMeshes(meshes, keepView);
     if (!quiet) out.info(t("c3d.hintView"));
