@@ -7,6 +7,7 @@
 use super::*;
 use serde::Deserialize;
 use std::f64::consts::PI;
+use web_sys::WebGlFramebuffer;
 
 const STOCK_VS: &str = r#"#version 300 es
 precision highp float; precision highp sampler2D;
@@ -21,7 +22,7 @@ uniform float u_spin;       // Drehachse: so weit ist das Teil gedreht (rad)
 uniform int u_body;         // 1 = rund/Kegel, 2 = eckig
 uniform vec4 u_rev;         // r0, r1, Länge, Radius für den Winkel
 uniform vec4 u_face[12];    // Anfang, Ende, Abstand zur Achse, Winkel (rad)
-uniform int u_nf; uniform float u_per;
+uniform int u_nf; uniform float u_per; uniform sampler2D u_off; uniform int u_edge;
 
 uniform vec2 u_size; uniform vec2 u_origin; uniform vec3 u_center; uniform vec4 u_rot; uniform float u_scale; uniform float u_dscale;
 vec4 project(vec3 p) {
@@ -35,7 +36,7 @@ vec4 project(vec3 p) {
 }
 const vec3 LIGHT = normalize(vec3(-0.45, -0.6, 0.75));
 
-out vec3 v_n; out float v_z; out float v_d; out vec2 v_xy; out float v_side;
+out vec3 v_n; out float v_z; out float v_d; out vec2 v_xy; out float v_side; out vec3 v_p; out float v_e; out vec3 v_w;
 float V(int i, int j) {
   if (u_cyl.x > 0.0) j = (j % u_n.y + u_n.y) % u_n.y;
   return texelFetch(u_h, ivec2(clamp(i, 0, u_n.x - 1), clamp(j, 0, u_n.y - 1)), 0).r;
@@ -63,24 +64,41 @@ vec3 P(float fi, float fj, float z) {
   return u_cyl.y > 0.5 ? vec3(-py, u, pz) : vec3(u, py, pz);
 }
 // geglättete Höhe (3 × 3, nur fürs Licht): an den Stufen des Rasters keine hellen/dunklen Streifen an den Wänden
-float HS(int i, int j) {
-  return (4.0 * H(i, j) + 2.0 * (H(i + 1, j) + H(i - 1, j) + H(i, j + 1) + H(i, j - 1))
-    + H(i + 1, j + 1) + H(i - 1, j + 1) + H(i + 1, j - 1) + H(i - 1, j - 1)) / 16.0;
+// Neben einem geglätteten Rand (u_off.b) zählen dessen Punkte auf der anderen Höhe wie die eigene: sonst bekommt das
+// Licht dort wieder die Treppe des Rasters
+float HN(int i, int j, float z0) {
+  float v = H(i, j);
+  if (u_edge == 1 && abs(v - z0) > 3.0 * u_grid.z) {
+    if (u_cyl.x > 0.0) j = (j % u_n.y + u_n.y) % u_n.y;
+    if (texelFetch(u_off, ivec2(clamp(i, 0, u_n.x - 1), clamp(j, 0, u_n.y - 1)), 0).b > 0.5) return z0;
+  }
+  return v;
 }
-vec3 PS(int i, int j) { return P(float(i), float(j), HS(i, j)); }
+float HS(int i, int j, float z0) {
+  return (4.0 * HN(i, j, z0) + 2.0 * (HN(i + 1, j, z0) + HN(i - 1, j, z0) + HN(i, j + 1, z0) + HN(i, j - 1, z0))
+    + HN(i + 1, j + 1, z0) + HN(i - 1, j + 1, z0) + HN(i + 1, j - 1, z0) + HN(i - 1, j - 1, z0)) / 16.0;
+}
+vec3 PS(int i, int j, float z0) { return P(float(i), float(j), HS(i, j, z0)); }
 void main() {
   int k = gl_VertexID;
   int a = (k == 1 || k == 2 || k == 4) ? 1 : 0;       // Ecke entlang
   int b = (k == 2 || k == 4 || k == 5) ? 1 : 0;       // Ecke quer / oben
   int q = gl_InstanceID;
   bool cyl = u_cyl.x > 0.0;
-  int i, j; float z; vec3 n; vec3 p; float d = 0.0;
+  int i, j; float z; vec3 n; vec3 p; float d = 0.0, e = 0.0; vec3 w = vec3(0.0);
   if (u_side == 0) {
     // Eckpunkt = Rasterpunkt (Nummernliste aus carveChunks.ts, jeder Punkt wird nur einmal gerechnet)
     i = k % u_n.x; j = k / u_n.x;
     z = H(i, j); d = V(i, j);
-    p = P(float(i), float(j), z);
-    n = normalize(cross(PS(i + 1, j) - PS(i - 1, j), PS(i, j + 1) - PS(i, j - 1)));
+    // Rand glätten: Verschiebung aus dem Kanten-Bild (EDGE_FS, nur an steilen Stufen gesetzt)
+    vec4 eo = u_edge == 1 ? texelFetch(u_off, ivec2(i, j), 0) : vec4(0.0);
+    vec2 sh = eo.b > 0.5 ? (eo.rg - 0.5) * 4.0 : vec2(0.0);
+    e = eo.b > 0.5 ? 1.0 : 0.0;
+    // Licht an der Wand: waagrecht, weg vom Material (flach; auf der Drehachse gilt die Fläche selbst)
+    float wa = (eo.a - 0.5) * 6.2831853;
+    if (e > 0.5 && !cyl) w = vec3(-cos(wa), -sin(wa), 0.0);
+    p = P(float(i) + sh.x, float(j) + sh.y, z);
+    n = normalize(cross(PS(i + 1, j, z) - PS(i - 1, j, z), PS(i, j + 1, z) - PS(i, j - 1, z)));
     // eckig, Achse entlang Y: das Band läuft andersherum – sonst zeigte die Normale nach innen
     if (u_body == 2 && u_cyl.y > 0.5) n = -n;
   } else if (cyl) {
@@ -101,7 +119,99 @@ void main() {
   }
   gl_Position = project(p);
   v_n = n; v_z = z; v_d = d; v_xy = vec2(u_grid.x + float(i) * u_grid.z, u_grid.y + float(j) * u_grid.z); v_side = float(u_side);
+  v_p = p; v_e = e; v_w = w;
 }"#;
+
+/// Rand glätten, Schritt 1: je Rasterpunkt an einer Stufe (Loch-, Taschen-, Konturrand) der Punkt auf der Kante in der
+/// Nähe. Kante = halbe Höhe der Stufe im mit 9 × 9 Zellen weichgezeichneten Raster (Binomial). r, g = Kantenpunkt − Punkt
+/// (Zellen, ±1), b = Richtung bergauf (0..1 = eine Umdrehung), a = 0: keine Stufe, 0,5: Stufe ohne sicheren Kantenpunkt, 1: mit
+const EDGE_VS: &str = r#"#version 300 es
+void main() {
+  vec2 p = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0);
+  gl_Position = vec4(p, 0.0, 1.0);
+}"#;
+const EDGE_FS: &str = r#"#version 300 es
+precision highp float; precision highp int; precision highp sampler2D;
+uniform sampler2D u_h; uniform ivec2 u_n; uniform float u_T; uniform int u_wrap; uniform float u_cell;
+out vec4 o;
+float H(int i, int j) {
+  if (u_wrap == 1) j = (j % u_n.y + u_n.y) % u_n.y;
+  return max(texelFetch(u_h, ivec2(clamp(i, 0, u_n.x - 1), clamp(j, 0, u_n.y - 1)), 0).r, -u_T);
+}
+void main() {
+  int i = int(gl_FragCoord.x), j = int(gl_FragCoord.y);
+  o = vec4(0.5, 0.5, 0.0, 0.0);
+  float lo = 1e9, hi = -1e9;
+  for (int b = -1; b <= 1; b++) for (int a = -1; a <= 1; a++) { float v = H(i + a, j + b); lo = min(lo, v); hi = max(hi, v); }
+  if (hi - lo <= 3.0 * u_cell) return;
+  float W[9] = float[9](1.0, 8.0, 28.0, 56.0, 70.0, 56.0, 28.0, 8.0, 1.0);
+  float D[9] = float[9](-1.0, -6.0, -14.0, -14.0, 0.0, 14.0, 14.0, 6.0, 1.0);
+  float S = 0.0, lo9 = lo, hi9 = hi; vec2 g = vec2(0.0);
+  for (int b = 0; b < 9; b++) for (int a = 0; a < 9; a++) {
+    float v = H(i + a - 4, j + b - 4);
+    lo9 = min(lo9, v); hi9 = max(hi9, v);
+    v = clamp(v, lo, hi);                    // nur diese Stufe, andere Höhen daneben stören nicht
+    S += W[a] * W[b] * v;
+    g += vec2(D[a] * W[b], W[a] * D[b]) * v;
+  }
+  // eine Stufe, kein steiler Hang (V-Fräser, Kuppel): die Stufe macht fast den ganzen Höhenunterschied im Fenster
+  if (hi - lo < 0.6 * (hi9 - lo9)) return;
+  S /= 65536.0; g /= 32768.0;
+  float g2 = dot(g, g);
+  if (g2 < 1e-12) return;
+  vec2 sh = -(S - 0.5 * (hi + lo)) / g2 * g;
+  float l = length(sh);
+  o = vec4(clamp(sh * 0.5 + 0.5, 0.0, 1.0), atan(g.y, g.x) / 6.2831853 + 0.5, l < 0.95 ? 1.0 : 0.5);
+}"#;
+/// Rand glätten, Schritt 2: durch die Kantenpunkte der Nachbarn (gleiche Richtung, ±8 Zellen) eine Parabel legen und den
+/// Punkt quer zur Kante darauf setzen. Schritt 1 allein folgt noch den Treppenstufen des Rasters (bis 8 Zellen lang).
+/// r, g = Verschiebung (Zellen, ±2), b = 1: gesetzt, a = Richtung bergauf wie in Schritt 1
+const EDGE2_FS: &str = r#"#version 300 es
+precision highp float; precision highp int; precision highp sampler2D;
+uniform sampler2D u_e; uniform ivec2 u_n; uniform int u_wrap;
+out vec4 o;
+vec4 E(int i, int j) {
+  if (u_wrap == 1) j = (j % u_n.y + u_n.y) % u_n.y;
+  if (i < 0 || j < 0 || i >= u_n.x || j >= u_n.y) return vec4(0.0);
+  return texelFetch(u_e, ivec2(i, j), 0);
+}
+void main() {
+  int i = int(gl_FragCoord.x), j = int(gl_FragCoord.y);
+  o = vec4(0.5, 0.5, 0.0, 1.0);
+  vec4 e = E(i, j);
+  if (e.a < 0.25) return;
+  float a0 = (e.b - 0.5) * 6.2831853;
+  vec2 nn = vec2(cos(a0), sin(a0)), tt = vec2(-nn.y, nn.x);
+  float s0 = 0.0, s1 = 0.0, s2 = 0.0, s3 = 0.0, s4 = 0.0, u0 = 0.0, u1 = 0.0, u2 = 0.0;
+  for (int b = -8; b <= 8; b++) for (int a = -8; a <= 8; a++) {
+    vec4 q = E(i + a, j + b);
+    if (q.a < 0.75 || cos((q.b - 0.5) * 6.2831853 - a0) < 0.8) continue;
+    vec2 c = vec2(float(a), float(b)) + (q.rg - 0.5) * 2.0;
+    float s = dot(c, tt), u = dot(c, nn);
+    if (abs(u) > 2.5) continue;
+    float w = exp(-s * s / 40.0), ws = w * s, ws2 = ws * s;
+    s0 += w; s1 += ws; s2 += ws2; s3 += ws2 * s; s4 += ws2 * s * s;
+    u0 += w * u; u1 += ws * u; u2 += ws2 * u;
+  }
+  float A;
+  if (s0 < 1.5) {
+    if (e.a < 0.75) return;
+    A = dot((e.rg - 0.5) * 2.0, nn);
+  } else {
+    float det = s0 * (s2 * s4 - s3 * s3) - s1 * (s1 * s4 - s3 * s2) + s2 * (s1 * s3 - s2 * s2);
+    float d2 = s0 * s2 - s1 * s1;
+    if (det > 1e-3 * s0 * s2 * s4) A = (u0 * (s2 * s4 - s3 * s3) - s1 * (u1 * s4 - s3 * u2) + s2 * (u1 * s3 - s2 * u2)) / det;
+    else if (d2 > 1e-3 * s0 * s2) A = (u0 * s2 - s1 * u1) / d2;
+    else A = u0 / s0;
+  }
+  vec2 sh = A * nn;
+  float l = length(sh);
+  if (l > 1.5) sh *= 1.5 / l;
+  o = vec4(sh * 0.25 + 0.5, 1.0, e.b);
+}"#;
+/// so weit reichen die beiden Schritte um einen Punkt (Zellen)
+const EDGE_R: i32 = 5;
+const EDGE2_R: i32 = 9;
 
 const STOCK_FS: &str = r#"#version 300 es
 precision highp float; precision highp int;
@@ -112,7 +222,7 @@ uniform float u_darken;     // gefräste Stellen nach Tiefe dunkler (Holz 1, Met
 uniform float u_gloss; uniform vec3 u_view;
 uniform float u_T;
 uniform int u_kind; uniform float u_cut; uniform float u_plasma; uniform float u_cylR;
-in vec3 v_n; in float v_z; in float v_d; in vec2 v_xy; in float v_side;
+in vec3 v_n; in float v_z; in float v_d; in vec2 v_xy; in float v_side; in vec3 v_p; in float v_e; in vec3 v_w;
 out vec4 o;
 const vec3 LIGHT = normalize(vec3(-0.45, -0.6, 0.75));
 void main() {
@@ -140,6 +250,12 @@ void main() {
   }
   if (!top) c *= 0.92;
   vec3 n = normalize(v_n);
+  // geglätteter Rand (EDGE2_FS): Licht je Dreieck – die Wand steht senkrecht auf der glatten Kante, oben und unten bleibt flach
+  if (top && v_e > 0.001) {
+    vec3 fn = cross(dFdx(v_p), dFdy(v_p));
+    if (dot(fn, fn) > 1e-20) { fn = normalize(fn); n = dot(fn, u_view) < 0.0 ? -fn : fn; }
+    if (abs(n.z) < 0.7 && dot(v_w, v_w) > 0.04) n = normalize(v_w);  // Wand: weich entlang der Kante
+  }
   float l = 0.4 + 0.62 * max(dot(n, LIGHT), 0.0);
   // Glanz: Glanzlicht + angedeuteter heller Himmel in der Spiegelung (Metall, Acryl)
   vec3 h = normalize(LIGHT + u_view);
@@ -284,7 +400,7 @@ const STOCK_U: [&str; 28] = [
     "u_T", "u_side", "u_kind", "u_cyl", "u_body", "u_rev", "u_face", "u_nf", "u_per", "u_burn",
     "u_cut", "u_plasma", "u_cylR", "u_spin", "u_tex", "u_base", "u_core", "u_layers", "u_ply",
 ];
-const STOCK_U2: [&str; 3] = ["u_darken", "u_gloss", "u_view"];
+const STOCK_U2: [&str; 5] = ["u_darken", "u_gloss", "u_view", "u_off", "u_edge"];
 const MESH_U: [&str; 10] = [
     "u_size", "u_origin", "u_center", "u_rot", "u_scale", "u_dscale", "u_at", "u_zmap", "u_turn",
     "u_spinA",
@@ -312,6 +428,21 @@ pub struct SimMaterial {
     env_parts: HashMap<String, (i32, i32)>,
     spin_a: f64,
     spin_at: f64,
+    edge_prog: WebGlProgram,
+    eloc: Loc,
+    edge2_prog: WebGlProgram,
+    eloc2: Loc,
+    /// Kanten-Bilder (Schritt 1, Schritt 2) mit Zeichenflächen, Größe
+    edge: Option<Edge>,
+    /// noch neu zu rechnender Ausschnitt des Kanten-Bilds [i0, j0, i1, j1)
+    edge_dirty: Option<[i32; 4]>,
+}
+
+struct Edge {
+    tex: [WebGlTexture; 2],
+    fb: [WebGlFramebuffer; 2],
+    nx: i32,
+    ny: i32,
 }
 
 fn locs(gl: &GL, p: &WebGlProgram, names: &[&'static str]) -> Loc {
@@ -347,6 +478,10 @@ impl SimMaterial {
         sloc.extend(locs(&gl, &stock, &STOCK_U2));
         let mloc = locs(&gl, &mesh, &MESH_U);
         let vao = gl.create_vertex_array().ok_or("vao")?;
+        let edge_prog = program(&gl, EDGE_VS, EDGE_FS)?;
+        let eloc = locs(&gl, &edge_prog, &["u_h", "u_n", "u_T", "u_wrap", "u_cell"]);
+        let edge2_prog = program(&gl, EDGE_VS, EDGE2_FS)?;
+        let eloc2 = locs(&gl, &edge2_prog, &["u_e", "u_n", "u_wrap"]);
         Ok(SimMaterial {
             gl,
             canvas,
@@ -364,6 +499,12 @@ impl SimMaterial {
             env_parts: HashMap::new(),
             spin_a: 0.0,
             spin_at: 0.0,
+            edge_prog,
+            eloc,
+            edge2_prog,
+            eloc2,
+            edge: None,
+            edge_dirty: None,
         })
     }
 
@@ -412,6 +553,7 @@ impl SimMaterial {
                 Some(h),
             )?;
             self.heights = Some(t);
+            self.edge_dirty = Some([0, 0, nx, ny]);
             return Ok(());
         }
         gl.bind_texture(GL::TEXTURE_2D, self.heights.as_ref());
@@ -435,7 +577,135 @@ impl SimMaterial {
         gl.pixel_storei(GL::UNPACK_ROW_LENGTH, 0);
         gl.pixel_storei(GL::UNPACK_SKIP_PIXELS, 0);
         gl.pixel_storei(GL::UNPACK_SKIP_ROWS, 0);
+        self.edge_dirty = Some(match self.edge_dirty {
+            Some(d) => [d[0].min(i0), d[1].min(j0), d[2].max(i1), d[3].max(j1)],
+            None => [i0, j0, i1, j1],
+        });
         r
+    }
+
+    /// eine Zeichenfläche mit Bild (RGBA8) für die Kanten-Schritte
+    fn edge_target(gl: &GL, nx: i32, ny: i32) -> Option<(WebGlTexture, WebGlFramebuffer)> {
+        let tx = gl.create_texture()?;
+        let Some(fb) = gl.create_framebuffer() else {
+            gl.delete_texture(Some(&tx));
+            return None;
+        };
+        gl.active_texture(GL::TEXTURE2);
+        gl.bind_texture(GL::TEXTURE_2D, Some(&tx));
+        gl.tex_storage_2d(GL::TEXTURE_2D, 1, GL::RGBA8, nx, ny);
+        for (k, v) in [
+            (GL::TEXTURE_MIN_FILTER, GL::NEAREST),
+            (GL::TEXTURE_MAG_FILTER, GL::NEAREST),
+            (GL::TEXTURE_WRAP_S, GL::CLAMP_TO_EDGE),
+            (GL::TEXTURE_WRAP_T, GL::CLAMP_TO_EDGE),
+        ] {
+            gl.tex_parameteri(GL::TEXTURE_2D, k, v as i32);
+        }
+        gl.bind_texture(GL::TEXTURE_2D, None);
+        gl.active_texture(GL::TEXTURE0);
+        gl.bind_framebuffer(GL::FRAMEBUFFER, Some(&fb));
+        gl.framebuffer_texture_2d(
+            GL::FRAMEBUFFER,
+            GL::COLOR_ATTACHMENT0,
+            GL::TEXTURE_2D,
+            Some(&tx),
+            0,
+        );
+        let ok = gl.check_framebuffer_status(GL::FRAMEBUFFER) == GL::FRAMEBUFFER_COMPLETE;
+        gl.bind_framebuffer(GL::FRAMEBUFFER, None);
+        if !ok {
+            gl.delete_texture(Some(&tx));
+            gl.delete_framebuffer(Some(&fb));
+            return None;
+        }
+        Some((tx, fb))
+    }
+
+    fn edge_drop(&mut self) {
+        if let Some(e) = self.edge.take() {
+            for k in 0..2 {
+                self.gl.delete_texture(Some(&e.tex[k]));
+                self.gl.delete_framebuffer(Some(&e.fb[k]));
+            }
+        }
+    }
+
+    /// Kanten-Bilder für den geänderten Ausschnitt neu rechnen (EDGE_FS, dann EDGE2_FS); false = geht nicht (ohne Glätten)
+    fn edge_pass(&mut self, nx: i32, ny: i32, t: f64, cell: f64, wrap: bool) -> bool {
+        let gl = self.gl.clone();
+        if self.edge.as_ref().map(|e| (e.nx, e.ny)) != Some((nx, ny)) {
+            self.edge_drop();
+            let (Some(a), Some(b)) = (
+                Self::edge_target(&gl, nx, ny),
+                Self::edge_target(&gl, nx, ny),
+            ) else {
+                return false;
+            };
+            self.edge = Some(Edge {
+                tex: [a.0, b.0],
+                fb: [a.1, b.1],
+                nx,
+                ny,
+            });
+            self.edge_dirty = Some([0, 0, nx, ny]);
+        }
+        let Some(d) = self.edge_dirty.take() else {
+            return true;
+        };
+        let Some(e) = &self.edge else {
+            return false;
+        };
+        // Ausschnitt: was sich geändert hat, wirkt so weit wie der Schritt reicht
+        let rect = |m: i32| -> Option<[i32; 4]> {
+            let (mut j0, mut j1) = (d[1] - m, d[3] + m);
+            if wrap && (j0 < 0 || j1 > ny) {
+                j0 = 0;
+                j1 = ny;
+            }
+            let r = [(d[0] - m).max(0), j0.max(0), (d[2] + m).min(nx), j1.min(ny)];
+            (r[2] > r[0] && r[3] > r[1]).then_some(r)
+        };
+        let m1 = EDGE_R + 1;
+        let (Some(r1), Some(r2)) = (rect(m1), rect(m1 + EDGE2_R)) else {
+            return true;
+        };
+        // die Bilder hängen sonst noch an Einheit 2 und wären gleichzeitig Ziel
+        gl.active_texture(GL::TEXTURE2);
+        gl.bind_texture(GL::TEXTURE_2D, None);
+        gl.viewport(0, 0, nx, ny);
+        gl.enable(GL::SCISSOR_TEST);
+        gl.disable(GL::DEPTH_TEST);
+        gl.disable(GL::BLEND);
+        gl.bind_vertex_array(Some(&self.vao));
+        gl.active_texture(GL::TEXTURE0);
+        let wrap_i = if wrap { 1 } else { 0 };
+        // Schritt 1: Kantenpunkte aus den Höhen
+        gl.bind_framebuffer(GL::FRAMEBUFFER, Some(&e.fb[0]));
+        gl.scissor(r1[0], r1[1], r1[2] - r1[0], r1[3] - r1[1]);
+        gl.use_program(Some(&self.edge_prog));
+        gl.bind_texture(GL::TEXTURE_2D, self.heights.as_ref());
+        let l = &self.eloc;
+        gl.uniform1i(l.get("u_h"), 0);
+        gl.uniform2i(l.get("u_n"), nx, ny);
+        gl.uniform1f(l.get("u_T"), t as f32);
+        gl.uniform1i(l.get("u_wrap"), wrap_i);
+        gl.uniform1f(l.get("u_cell"), cell as f32);
+        gl.draw_arrays(GL::TRIANGLES, 0, 3);
+        // Schritt 2: glatte Kurve durch die Kantenpunkte
+        gl.bind_framebuffer(GL::FRAMEBUFFER, Some(&e.fb[1]));
+        gl.scissor(r2[0], r2[1], r2[2] - r2[0], r2[3] - r2[1]);
+        gl.use_program(Some(&self.edge2_prog));
+        gl.bind_texture(GL::TEXTURE_2D, Some(&e.tex[0]));
+        let l = &self.eloc2;
+        gl.uniform1i(l.get("u_e"), 0);
+        gl.uniform2i(l.get("u_n"), nx, ny);
+        gl.uniform1i(l.get("u_wrap"), wrap_i);
+        gl.draw_arrays(GL::TRIANGLES, 0, 3);
+        gl.disable(GL::SCISSOR_TEST);
+        gl.bind_framebuffer(GL::FRAMEBUFFER, None);
+        gl.bind_texture(GL::TEXTURE_2D, None);
+        true
     }
 
     /// Oberflächen-Bild des Materials (Kachel aus materialView.ts)
@@ -600,6 +870,8 @@ impl SimMaterial {
         if self.gl.is_context_lost() || self.heights.is_none() {
             return false;
         }
+        // Fräse: Ränder glätten (Laser/Plasma haben keine Stufen); geht das Kanten-Bild nicht, ohne Glätten
+        let smooth = f.kind == 0 && self.edge_pass(f.nx, f.ny, f.t, f.cell, f.cyl.is_some());
         let pw = (f.w * f.dpr).round().max(1.0) as u32;
         let ph = (f.h * f.dpr).round().max(1.0) as u32;
         if self.canvas.width() != pw || self.canvas.height() != ph {
@@ -623,6 +895,16 @@ impl SimMaterial {
         gl.bind_texture(GL::TEXTURE_2D, self.heights.as_ref());
         gl.active_texture(GL::TEXTURE1);
         gl.bind_texture(GL::TEXTURE_2D, self.look.as_ref());
+        // Kanten-Bild (ohne Glätten liest der Shader es nicht, u_edge = 0)
+        gl.active_texture(GL::TEXTURE2);
+        gl.bind_texture(
+            GL::TEXTURE_2D,
+            if smooth {
+                self.edge.as_ref().map(|e| &e.tex[1])
+            } else {
+                None
+            },
+        );
         gl.active_texture(GL::TEXTURE0);
         self.camera(false, &f);
         let l = &self.sloc;
@@ -640,6 +922,8 @@ impl SimMaterial {
         gl.uniform1f(l.get("u_ply"), f.look.ply as f32);
         gl.uniform1f(l.get("u_darken"), f.look.darken as f32);
         gl.uniform1f(l.get("u_gloss"), f.look.gloss as f32);
+        gl.uniform1i(l.get("u_off"), 2);
+        gl.uniform1i(l.get("u_edge"), if smooth { 1 } else { 0 });
         let sp = f.pitch.sin();
         v3(
             "u_view",
@@ -817,6 +1101,7 @@ impl SimMaterial {
         }
         self.drop_vao(true);
         self.drop_vao(false);
+        self.edge_drop();
         if let Ok(Some(ext)) = gl.get_extension("WEBGL_lose_context") {
             if let Ok(f) = js_sys::Reflect::get(&ext, &"loseContext".into()) {
                 if let Ok(f) = f.dyn_into::<js_sys::Function>() {
