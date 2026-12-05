@@ -1,0 +1,296 @@
+{
+ "note": "3D G-code recorded in the browser preview from the TypeScript gcode3dTs/stats3dTs (src/cam3d.ts, 5.12.2026). sha/len = SHA-256 and length of the expected G-code text; head = JSON head of the Rust command cam3d_gcode without texts (texts per language below); paths are rebuilt by the test.",
+ "texts": {
+  "en": {
+   "c3d.gcHead": "3D milling: {name}",
+   "gc.unitMm": "units mm",
+   "gc.absolute": "absolute positioning",
+   "gc.safeZ": "safe height",
+   "gc.toolList": "tools in this program: {n}",
+   "gc.toolListItem": "  {i}. {name}, diameter {d} mm",
+   "gc.spindleOff": "spindle off",
+   "gc.toolLoad": "TOOL {i}: {name}, diameter {d} mm",
+   "gc.toolChange": "TOOL CHANGE {i}: insert {name}, diameter {d} mm, re-zero Z",
+   "gc.tool": "tool: {name}, diameter {d} mm",
+   "gc.spindleOn": "spindle on, {rpm} RPM",
+   "gc.spinUp": "let the spindle spin up",
+   "gc.feed": "feed {f} mm/min",
+   "c3d.gcRough": "3D roughing: stock to leave {a} mm, step down {z} mm",
+   "c3d.gcFinish": "3D finishing",
+   "c3d.gcLayer": "Layer Z{z}",
+   "r3d.gcSide": "Rotary: next side, A = {a} degrees",
+   "gc.park": "park position",
+   "gc.end": "program end"
+  },
+  "de": {
+   "c3d.gcHead": "3D-Fraesen: {name}",
+   "gc.unitMm": "Einheit mm",
+   "gc.absolute": "Absolute Positionierung",
+   "gc.safeZ": "Sicherheitshoehe",
+   "gc.toolList": "Werkzeuge in diesem Programm: {n}",
+   "gc.toolListItem": "  {i}. {name}, Durchmesser {d} mm",
+   "gc.spindleOff": "Spindel aus",
+   "gc.toolLoad": "WERKZEUG {i}: {name}, Durchmesser {d} mm",
+   "gc.toolChange": "WERKZEUGWECHSEL {i}: {name}, Durchmesser {d} mm einsetzen, Z neu nullen",
+   "gc.tool": "Werkzeug: {name}, Durchmesser {d} mm",
+   "gc.spindleOn": "Spindel an, {rpm} U/min",
+   "gc.spinUp": "Spindel hochlaufen lassen",
+   "gc.feed": "Vorschub {f} mm/min",
+   "c3d.gcRough": "3D-Schruppen: Aufmass {a} mm, Zustellung {z} mm",
+   "c3d.gcFinish": "3D-Schlichten",
+   "c3d.gcLayer": "Schicht Z{z}",
+   "r3d.gcSide": "Drehachse: naechste Seite, A = {a} Grad",
+   "gc.park": "Parkposition",
+   "gc.end": "Programmende"
+  }
+ },
+ "cases": [
+  {
+   "name": "en Rampe flach flat",
+   "sha": "1a5a9bdd0db23860ad162c0940a324a3b7eb7a2ffa3e8be54535db59d73384f0",
+   "len": 66447,
+   "bodyLen": 6544,
+   "head": {
+    "name": "Rampe flach",
+    "rough": {
+     "tool": {
+      "name": "flach",
+      "diameter": 6,
+      "feedrate": 1200,
+      "rpm": 18000,
+      "rampAngle": 0.5,
+      "change": "M0 "
+     },
+     "allowance": 0.1,
+     "stepDown": 3.3
+    },
+    "finish": null,
+    "spindle": "M3",
+    "toolTable": false,
+    "defaultPlunge": 300,
+    "rotary": "",
+    "stats": false
+   },
+   "stats": {
+    "rough": 0.3973281451477295,
+    "finish": 0.1626384473675734,
+    "minutes": 1.5521708665690637
+   }
+  },
+  {
+   "name": "de Relief Wölfe (Test) flat",
+   "sha": "8d73b17f57479df500dd0d9cc89908a08f6856637bc284c487f54c0a799a57e8",
+   "len": 19097,
+   "bodyLen": 6544,
+   "head": {
+    "name": "Relief Woelfe Test",
+    "rough": {
+     "tool": {
+      "name": "Flach 6 \"Ae\" D",
+      "diameter": 6,
+      "feedrate": 1200,
+      "plungeFeed": 250,
+      "rpm": 18000,
+      "rampAngle": 4,
+      "change": "M0 "
+     },
+     "allowance": 0.3,
+     "stepDown": 1.1
+    },
+    "finish": {
+     "tool": {
+      "name": "Kugel 3mm - gross",
+      "diameter": 3,
+      "feedrate": 0,
+      "rpm": 0,
+      "change": "M0 "
+     },
+     "allowance": 0,
+     "stepDown": 1
+    },
+    "spindle": "M3",
+    "toolTable": false,
+    "defaultPlunge": 300,
+    "rotary": "",
+    "stats": false
+   },
+   "stats": {
+    "rough": 0.3973281451477295,
+    "finish": 0.1626384473675734,
+    "minutes": 1.5521708665690637
+   }
+  },
+  {
+   "name": "de Relief Wölfe (Test) wrap",
+   "sha": "1358d151bc17fe8e7806a200fb4cec95ca69675b938f564d06544f09c581a867",
+   "len": 10605,
+   "bodyLen": 6544,
+   "head": {
+    "name": "Relief Woelfe Test",
+    "rough": {
+     "tool": {
+      "name": "Flach 6 \"Ae\" D",
+      "diameter": 6,
+      "feedrate": 1200,
+      "plungeFeed": 250,
+      "rpm": 18000,
+      "rampAngle": 4,
+      "change": "M0 "
+     },
+     "allowance": 0.3,
+     "stepDown": 1.1
+    },
+    "finish": {
+     "tool": {
+      "name": "Kugel 3mm - gross",
+      "diameter": 3,
+      "feedrate": 0,
+      "rpm": 0,
+      "change": "M0 "
+     },
+     "allowance": 0,
+     "stepDown": 1
+    },
+    "spindle": "M3",
+    "toolTable": false,
+    "defaultPlunge": 300,
+    "rotary": "wrap",
+    "stats": false
+   },
+   "stats": {
+    "rough": 0.3973281451477295,
+    "finish": 0.1626384473675734,
+    "minutes": 1.5521708665690637
+   }
+  },
+  {
+   "name": "de Relief Wölfe (Test) index",
+   "sha": "2c24415d5c5d5b3b2a922cff81dc466ac76c3bcf102d4279a76204bf0fe66dcb",
+   "len": 40450,
+   "bodyLen": 25972,
+   "head": {
+    "name": "Relief Woelfe Test",
+    "rough": {
+     "tool": {
+      "name": "Flach 6 \"Ae\" D",
+      "diameter": 6,
+      "feedrate": 1200,
+      "plungeFeed": 250,
+      "rpm": 18000,
+      "rampAngle": 4,
+      "change": "M0 "
+     },
+     "allowance": 0.3,
+     "stepDown": 1.1
+    },
+    "finish": {
+     "tool": {
+      "name": "Kugel 3mm - gross",
+      "diameter": 3,
+      "feedrate": 0,
+      "rpm": 0,
+      "change": "M0 "
+     },
+     "allowance": 0,
+     "stepDown": 1
+    },
+    "spindle": "M3",
+    "toolTable": false,
+    "defaultPlunge": 300,
+    "rotary": "index",
+    "stats": false
+   },
+   "stats": {
+    "rough": 1.5893125805909183,
+    "finish": 0.6505537894702935,
+    "minutes": 5.908683466276255
+   }
+  },
+  {
+   "name": "de tool table Relief Wölfe (Test) wrap",
+   "sha": "cc5d935ff64579f0f49fd48dc51c39a8bca5a55950e1ddd902d9e4330240e641",
+   "len": 10632,
+   "bodyLen": 6544,
+   "head": {
+    "name": "Relief Woelfe Test",
+    "rough": {
+     "tool": {
+      "name": "Flach 6 \"Ae\" D",
+      "diameter": 6,
+      "feedrate": 1200,
+      "plungeFeed": 250,
+      "rpm": 18000,
+      "rampAngle": 4,
+      "change": "M6 T0 "
+     },
+     "allowance": 0.3,
+     "stepDown": 1.1
+    },
+    "finish": {
+     "tool": {
+      "name": "Kugel 3mm - gross",
+      "diameter": 3,
+      "feedrate": 0,
+      "rpm": 0,
+      "change": "M6 T0 "
+     },
+     "allowance": 0,
+     "stepDown": 1
+    },
+    "spindle": "M3",
+    "toolTable": true,
+    "defaultPlunge": 300,
+    "rotary": "wrap",
+    "stats": false
+   },
+   "stats": {
+    "rough": 0.3973281451477295,
+    "finish": 0.1626384473675734,
+    "minutes": 1.5521708665690637
+   }
+  },
+  {
+   "name": "de tool table Rampe steil index",
+   "sha": "7f11c7754193298a122ab281681d3e91e3203aa23c3ae8394ce35cdd404b310d",
+   "len": 40393,
+   "bodyLen": 25972,
+   "head": {
+    "name": "Rampe steil",
+    "rough": {
+     "tool": {
+      "name": "steil",
+      "diameter": 6,
+      "feedrate": 333.5,
+      "plungeFeed": 0,
+      "rpm": 18000,
+      "rampAngle": 45,
+      "change": "M6 T0 "
+     },
+     "allowance": 0.1,
+     "stepDown": 3.3
+    },
+    "finish": {
+     "tool": {
+      "name": "Kugel 3mm - gross",
+      "diameter": 3,
+      "feedrate": 0,
+      "rpm": 0,
+      "change": "M6 T0 "
+     },
+     "allowance": 0,
+     "stepDown": 1
+    },
+    "spindle": "M3",
+    "toolTable": true,
+    "defaultPlunge": 300,
+    "rotary": "index",
+    "stats": false
+   },
+   "stats": {
+    "rough": 1.5893125805909183,
+    "finish": 0.6505537894702935,
+    "minutes": 9.349811280074432
+   }
+  }
+ ]
+}

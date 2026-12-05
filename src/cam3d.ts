@@ -13,6 +13,7 @@ import { spindleCode } from "./spindleDir";
 import { DEFAULT_PLUNGE, MillingTool, toolNumber, cutDiameter } from "./toolLibrary";
 import { toolChangeGcode } from "./toolChange";
 import { postCtx } from "./post/postContext";
+import { rustNowBin } from "./wasm/rustNow.ts";
 
 const SAFE_Z = 5.0;     // wie cam.ts
 const CLEAR = 1.0;      // so weit über dem Material im Eilgang anfahren, dann eintauchen
@@ -123,8 +124,60 @@ const pathLen = (p: Path3D) => {
   return L;
 };
 
-/** Länge (m) je Art und grobe Laufzeit (min) */
+/** Texte im G-Code (übersetzt, ASCII) – Rust setzt die Platzhalter selbst ein */
+const GC3D_TEXTS = ["c3d.gcHead", "gc.unitMm", "gc.absolute", "gc.safeZ", "gc.toolList", "gc.toolListItem", "gc.spindleOff", "gc.toolLoad",
+  "gc.toolChange", "gc.tool", "gc.spindleOn", "gc.spinUp", "gc.feed", "c3d.gcRough", "c3d.gcFinish", "c3d.gcLayer", "r3d.gcSide", "gc.park", "gc.end"];
+
+/** Auftrag für Rust (src-wasm/gcode3d.rs, Befehl cam3d_gcode); null = Werte, die JSON nicht tragen kann → Fenster rechnet selbst */
+export function packGcode3d(paths: Path3D[], job: Job3D, opts: Gcode3dOpts, stats: boolean): Uint8Array | null {
+  const fin = (v: unknown) => typeof v === "number" && Number.isFinite(v);
+  const opt = (v: unknown) => v === undefined || v === null || fin(v);
+  const op = (o: Op3D | null) => {
+    if (!o) return null;
+    const t = o.tool;
+    if (!fin(t.diameter) || !fin(o.allowance) || !fin(o.stepDown) || ![t.feedrate, t.plungeFeed, t.rpm, t.rampAngle].every(opt)) return undefined;
+    return {
+      tool: { name: ascii(String(t.name)), diameter: t.diameter, feedrate: t.feedrate, plungeFeed: t.plungeFeed, rpm: t.rpm, rampAngle: t.rampAngle,
+        change: toolChangeGcode(toolNumber(t), "") },
+      allowance: o.allowance, stepDown: o.stepDown,
+    };
+  };
+  const rough = op(job.rough), finish = op(job.finish);
+  if (rough === undefined || finish === undefined) return null;
+  let size = 0;
+  for (const p of paths) {
+    if (p.pts.length % 3 || !fin(p.top) || !(p.a === undefined || fin(p.a))) return null;
+    size += 28 + p.pts.length * 4;
+  }
+  const head = new TextEncoder().encode(JSON.stringify({
+    name: ascii(String(job.name)), rough, finish, spindle: spindleCode("M3"), toolTable: !!postCtx.toolTable, defaultPlunge: DEFAULT_PLUNGE,
+    rotary: opts.rotary ?? "", stats, texts: stats ? {} : Object.fromEntries(GC3D_TEXTS.map(k => [k, ascii(tMm(k))])),
+  }));
+  const buf = new Uint8Array(4 + head.length + size), dv = new DataView(buf.buffer);
+  dv.setUint32(0, head.length, true);
+  buf.set(head, 4);
+  let o = 4 + head.length;
+  for (const p of paths) {
+    dv.setUint32(o, p.kind, true); dv.setUint32(o + 4, p.layer, true);
+    dv.setFloat64(o + 8, p.top, true); dv.setFloat64(o + 16, p.a ?? NaN, true); dv.setUint32(o + 24, p.pts.length, true);
+    o += 28;
+    buf.set(new Uint8Array(p.pts.buffer, p.pts.byteOffset, p.pts.length * 4), o);
+    o += p.pts.length * 4;
+  }
+  return buf;
+}
+
+/** Länge (m) je Art und grobe Laufzeit (min) – aus Rust, sonst hier gerechnet */
 export function stats3d(paths: Path3D[], job: Job3D): { rough: number; finish: number; minutes: number } {
+  const buf = packGcode3d(paths, job, {}, true);
+  const r = buf && rustNowBin("cam3d_gcode", buf);
+  const h = r?.head;
+  if (h && typeof h.rough === "number" && typeof h.finish === "number" && typeof h.minutes === "number") return { rough: h.rough, finish: h.finish, minutes: h.minutes };
+  return stats3dTs(paths, job);
+}
+
+/** dieselbe Rechnung in TypeScript (Ersatz ohne WebAssembly, Vergleich in tests/gcode3dRust.test.ts) */
+export function stats3dTs(paths: Path3D[], job: Job3D): { rough: number; finish: number; minutes: number } {
   let r = 0, f = 0;
   for (const p of paths) { if (p.kind === 0) r += pathLen(p); else f += pathLen(p); }
   const feed = (o: Op3D | null) => Math.max(10, o?.tool.feedrate || 600);
@@ -133,8 +186,16 @@ export function stats3d(paths: Path3D[], job: Job3D): { rough: number; finish: n
   return { rough: r / 1000, finish: f / 1000, minutes };
 }
 
-/** G-Code für Schruppen + Schlichten */
+/** G-Code für Schruppen + Schlichten – aus Rust (src-wasm/gcode3d.rs), sonst hier gerechnet */
 export function gcode3d(paths: Path3D[], job: Job3D, opts: Gcode3dOpts = {}): string {
+  const buf = packGcode3d(paths, job, opts, false);
+  const r = buf && rustNowBin("cam3d_gcode", buf);
+  if (r && typeof r.head?.n === "number" && r.body.byteLength === r.head.n) return new TextDecoder().decode(r.body);
+  return gcode3dTs(paths, job, opts);
+}
+
+/** dieselbe Rechnung in TypeScript (Ersatz ohne WebAssembly, Vergleich in tests/gcode3dRust.test.ts) */
+export function gcode3dTs(paths: Path3D[], job: Job3D, opts: Gcode3dOpts = {}): string {
   const c = (key: string, p?: Record<string, string | number>) => `(${ascii(tMm(key, p))})`;
   const f3 = (v: number) => v.toFixed(3);
   const ops = ([[job.rough, 0], [job.finish, 1]] as [Op3D | null, number][])

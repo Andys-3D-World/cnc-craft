@@ -14,6 +14,7 @@ pub mod partsmesh;
 pub mod stlshade;
 pub mod imgextra;
 pub mod toolprofile;
+pub mod gcode3d;
 
 #[path = "../src-tauri/src/jsmath.rs"] pub mod jsmath;
 #[path = "../src-tauri/src/gcodesim.rs"] pub mod gcodesim;
@@ -1128,6 +1129,48 @@ fn dispatch_bin(cmd: &str, data: &[u8]) -> Result<Vec<u8>, String> {
         // ganzes Fräsergebnis für die 3D-Ansicht (carvescene.rs): Kopf (u32 Länge + JSON { kind: "flat"|"cyl", nx, ny, x0, y0,
         // cell, t | d }), dann die Höhen als f32. Antwort: Kopf { verts, n, a, b }, dann Oberfläche (8 × f32 je Eckpunkt,
         // n × u32), dann a und b Zahlen als f32 (flach: Unterseite, Seiten; rund: Stirnseiten, leer)
+        // G-Code für 3D-Fräsen (gcode3d.rs, früher gcode3d/stats3d in src/cam3d.ts): u32 Kopflänge, Kopf-JSON { name,
+        // rough, finish (je { tool, allowance, stepDown } oder null), texts, spindle, toolTable, defaultPlunge, rotary, stats },
+        // dann die Bahnen (je u32 kind, u32 layer, f64 top, f64 a, u32 n, n × f32). Antwort: Kopf { n } + G-Code als Text,
+        // bei stats nur der Kopf { rough, finish, minutes }
+        "cam3d_gcode" => {
+            if data.len() < 4 {
+                return Err("cam3d_gcode: data".into());
+            }
+            let hl = u32::from_le_bytes([data[0], data[1], data[2], data[3]]) as usize;
+            let a: Value = serde_json::from_slice(data.get(4..4 + hl).ok_or("cam3d_gcode: head")?).map_err(|e| e.to_string())?;
+            let paths = gcode3d::read_paths(&data[4 + hl..])?;
+            let num = |v: &Value, k: &str| v.get(k).and_then(|x| x.as_f64()).unwrap_or(f64::NAN);
+            let text = |v: &Value, k: &str| v.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
+            let op = |k: &str| -> Option<gcode3d::Op> {
+                let o = a.get(k).filter(|o| o.is_object())?;
+                let t = o.get("tool")?;
+                Some(gcode3d::Op {
+                    tool: gcode3d::Tool { name: text(t, "name"), diameter: num(t, "diameter"), feedrate: num(t, "feedrate"),
+                        plunge_feed: num(t, "plungeFeed"), rpm: num(t, "rpm"), ramp_angle: num(t, "rampAngle"), change: text(t, "change") },
+                    allowance: num(o, "allowance"), step_down: num(o, "stepDown"),
+                })
+            };
+            let out = |head: Value, body: &[u8]| {
+                let head = head.to_string();
+                let mut out = (head.len() as u32).to_le_bytes().to_vec();
+                out.extend(head.as_bytes());
+                out.extend(body);
+                out
+            };
+            if a.get("stats").and_then(|v| v.as_bool()).unwrap_or(false) {
+                let feed = |k: &str| a.get(k).and_then(|o| o.get("tool")).map_or(f64::NAN, |t| num(t, "feedrate"));
+                let s = gcode3d::stats(&paths, feed("rough"), feed("finish"));
+                return Ok(out(json!({ "rough": s[0], "finish": s[1], "minutes": s[2] }), &[]));
+            }
+            let texts = a.get("texts").and_then(|v| v.as_object()).ok_or("cam3d_gcode: texts")?
+                .iter().map(|(k, v)| (k.clone(), v.as_str().unwrap_or("").to_string())).collect();
+            let job = gcode3d::Job { name: text(&a, "name"), rough: op("rough"), finish: op("finish"), texts, spindle: text(&a, "spindle"),
+                tool_table: a.get("toolTable").and_then(|v| v.as_bool()).unwrap_or(false), default_plunge: num(&a, "defaultPlunge"),
+                rotary: text(&a, "rotary") };
+            let g = gcode3d::gcode(&paths, &job);
+            Ok(out(json!({ "n": g.len() }), g.as_bytes()))
+        }
         "carve_scene" => {
             if data.len() < 4 {
                 return Err("carve_scene: data".into());
