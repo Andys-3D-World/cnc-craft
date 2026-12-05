@@ -89,7 +89,12 @@ vec3 P(float fi, float fj, float z) {
   float py = q.x * cs - q.y * sn, pz = q.x * sn + q.y * cs - u_cyl.x;
   return u_cyl.y > 0.5 ? vec3(-py, u, pz) : vec3(u, py, pz);
 }
-vec3 PC(int i, int j) { return P(float(i), float(j), H(i, j)); }
+// geglättete Höhe (3 × 3, nur fürs Licht): an den Stufen des Rasters keine hellen/dunklen Streifen an den Wänden
+float HS(int i, int j) {
+  return (4.0 * H(i, j) + 2.0 * (H(i + 1, j) + H(i - 1, j) + H(i, j + 1) + H(i, j - 1))
+    + H(i + 1, j + 1) + H(i - 1, j + 1) + H(i + 1, j - 1) + H(i - 1, j - 1)) / 16.0;
+}
+vec3 PS(int i, int j) { return P(float(i), float(j), HS(i, j)); }
 void main() {
   int k = gl_VertexID;
   int a = (k == 1 || k == 2 || k == 4) ? 1 : 0;       // Ecke entlang
@@ -102,7 +107,7 @@ void main() {
     i = k % u_n.x; j = k / u_n.x;
     z = H(i, j); d = V(i, j);
     p = P(float(i), float(j), z);
-    n = normalize(cross(PC(i + 1, j) - PC(i - 1, j), PC(i, j + 1) - PC(i, j - 1)));
+    n = normalize(cross(PS(i + 1, j) - PS(i - 1, j), PS(i, j + 1) - PS(i, j - 1)));
     // eckig, Achse entlang Y: das Band läuft andersherum – sonst zeigte die Normale nach innen
     if (u_body == 2 && u_cyl.y > 0.5) n = -n;
   } else if (cyl) {
