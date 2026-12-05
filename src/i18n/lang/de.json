@@ -2336,6 +2336,7 @@
   "stock.marked": "[Platte] {p} % als verbraucht eingetragen (gesamt {total} %).",
   "stock.markedJob": "[Platte] Job fertig – {p} % der Platte als verbraucht eingetragen (gesamt {total} %). Neue Teile mit „Auf freie Stelle“ platzieren.",
   "stock.undone": "[Platte] Letzte Markierung zurückgenommen.",
+  "stock.undoNone": "[Platte] Nichts mehr zum Zurücknehmen. „Neue Platte“ macht die ganze Platte wieder frei.",
   "stock.confirmNew": "Wirklich neue Platte? Die gespeicherte verbrauchte Fläche wird gelöscht.",
   "stock.newDone": "[Platte] Neue Platte – alles frei.",
   "stock.demoNotMarked": "[Platte] Demo-Lauf ohne Maschine – Platte wurde nicht markiert.",

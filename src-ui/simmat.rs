@@ -268,10 +268,22 @@ void main() {
   if (!top) c *= 0.92;
   vec3 n = normalize(v_n);
   // geglätteter Rand (EDGE2_FS): Licht je Dreieck – die Wand steht senkrecht auf der glatten Kante, oben und unten bleibt flach
-  if (top && v_e > 0.999) {          // alle drei Ecken geglättet; sonst (Übergang) weich wie bisher
+  // Wand mit nur einem Teil der Ecken geglättet (Haltesteg-Ende): ebenso je Dreieck – mit den Ecken-Normalen (die oben
+  // flach gerechnet sind) war dort ein heller senkrechter Streifen
+  if (top && v_e > 0.001) {
     vec3 fn = cross(dFdx(v_p), dFdy(v_p));
-    if (dot(fn, fn) > 1e-20) { fn = normalize(fn); n = dot(fn, u_view) < 0.0 ? -fn : fn; }
+    if (dot(fn, fn) > 1e-20) {
+      fn = normalize(fn);
+      if (dot(fn, u_view) < 0.0) fn = -fn;
+      if (v_e > 0.999 || abs(fn.z) < 0.7) n = fn;   // alle drei Ecken geglättet, oder steile Wand; sonst (Übergang) weich
+    }
     if (abs(n.z) < 0.7 && dot(v_w, v_w) > 0.04) n = normalize(v_w);  // Wand: weich entlang der Kante
+  }
+  // ganz flaches Dreieck (alle Ecken gleich hoch): Licht von oben. Neben einem Rand-Punkt, der nicht geglättet wurde
+  // (Haltesteg-Ende, wo drei Höhen zusammenkommen), zogen die schrägen Ecken-Normalen sonst dunkle Flecken auf die Fläche
+  if (top && u_cylR <= 0.0) {
+    float dz = abs(dFdx(v_p.z)) + abs(dFdy(v_p.z)), dxy = length(dFdx(v_p.xy)) + length(dFdy(v_p.xy));
+    if (dz < 1e-4 * dxy) n = vec3(0.0, 0.0, 1.0);
   }
   float l = 0.4 + 0.62 * max(dot(n, LIGHT), 0.0);
   // Glanz: Glanzlicht + angedeuteter heller Himmel in der Spiegelung (Metall, Acryl)

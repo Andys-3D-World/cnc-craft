@@ -2336,6 +2336,7 @@
   "stock.marked": "[Plaque] {p} % enregistré comme utilisé (total {total} %).",
   "stock.markedJob": "[Plaque] Travail terminé – {p} % de la plaque utilisé (total {total} %). Placez les nouvelles pièces avec « Vers un endroit libre ».",
   "stock.undone": "[Plaque] Dernier marquage annulé.",
+  "stock.undoNone": "[Plaque] Plus rien à annuler. « Nouvelle plaque » libère toute la plaque.",
   "stock.confirmNew": "Vraiment une nouvelle plaque ? La zone utilisée enregistrée sera effacée.",
   "stock.newDone": "[Plaque] Nouvelle plaque – tout est libre.",
   "stock.demoNotMarked": "[Plaque] Essai sans machine – plaque non marquée.",

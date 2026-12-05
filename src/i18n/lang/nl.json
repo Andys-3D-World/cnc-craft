@@ -2336,6 +2336,7 @@
   "stock.marked": "[Plaat] {p} % als gebruikt ingevoerd (totaal {total} %).",
   "stock.markedJob": "[Plaat] Job klaar – {p} % van de plaat als gebruikt ingevoerd (totaal {total} %). Plaats nieuwe delen met „Naar vrije plek“.",
   "stock.undone": "[Plaat] Laatste markering teruggenomen.",
+  "stock.undoNone": "[Plaat] Niets meer om terug te nemen. „Nieuwe plaat” maakt de hele plaat weer vrij.",
   "stock.confirmNew": "Echt een nieuwe plaat? Het opgeslagen gebruikte deel wordt gewist.",
   "stock.newDone": "[Plaat] Nieuwe plaat – alles vrij.",
   "stock.demoNotMarked": "[Plaat] Demo zonder machine – plaat niet gemarkeerd.",

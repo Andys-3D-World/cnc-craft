@@ -37,6 +37,7 @@ export interface Stock {
   used: Uint8Array;            // 1 = verbraucht (Zeile 0 = unten, y = 0)
   jobs: StockJob[];            // Verlauf (neueste zuletzt)
   undo: string | null;         // Stand vor der letzten Markierung (RLE)
+  undos: string[];             // Stände davor (älteste zuerst, höchstens UNDO_STEPS) – „Zurücknehmen“ geht Schritt für Schritt
   version: number;             // ändert sich bei jeder Änderung (für Zwischenspeicher)
 }
 
@@ -71,7 +72,7 @@ export function removeStockBed(i: number, countBefore: number) {
   stocks.clear();
 }
 let versionCounter = 1;
-const MAX_POS = 20000, MAX_THICK = 1000;
+const MAX_POS = 20000, MAX_THICK = 1000, UNDO_STEPS = 20;
 
 // ---------------------------------------------------------------------
 // Anlegen / Laden / Speichern
@@ -84,7 +85,7 @@ function cellFor(w: number, h: number) {
 function blank(w: number, h: number): Stock {
   const cell = cellFor(w, h);
   const cols = Math.max(1, Math.ceil(w / cell)), rows = Math.max(1, Math.ceil(h / cell));
-  return { w, h, x: 0, y: 0, thick: 0, own: false, cell, cols, rows, used: new Uint8Array(cols * rows), jobs: [], undo: null, version: versionCounter++ };
+  return { w, h, x: 0, y: 0, thick: 0, own: false, cell, cols, rows, used: new Uint8Array(cols * rows), jobs: [], undo: null, undos: [], version: versionCounter++ };
 }
 
 export function initStock() {
@@ -124,6 +125,7 @@ export function getStock(mode: MachineMode = getMachineMode(), bed = bedIdx): St
         b.used = decode(String(d.used || ""), b.cols * b.rows);
         b.jobs = Array.isArray(d.jobs) ? d.jobs.slice(-50) : [];
         b.undo = typeof d.undo === "string" ? d.undo : null;
+        b.undos = Array.isArray(d.undos) ? d.undos.filter((u: unknown) => typeof u === "string").slice(-UNDO_STEPS) : [];
         if (Math.abs(+d.x) <= MAX_POS) b.x = +d.x;
         if (Math.abs(+d.y) <= MAX_POS) b.y = +d.y;
         if (+d.thick > 0 && +d.thick <= MAX_THICK) b.thick = +d.thick;
@@ -142,7 +144,7 @@ function save(mode: MachineMode = getMachineMode(), bed = bedIdx) {
   s.version = versionCounter++;
   try {
     localStorage.setItem(keyFor(mode, bed), JSON.stringify({
-      w: s.w, h: s.h, x: s.x, y: s.y, thick: s.thick, own: s.own, cell: s.cell, used: encode(s.used), jobs: s.jobs, undo: s.undo
+      w: s.w, h: s.h, x: s.x, y: s.y, thick: s.thick, own: s.own, cell: s.cell, used: encode(s.used), jobs: s.jobs, undo: s.undo, undos: s.undos
     }));
   } catch { /* zu groß / gesperrt – gilt trotzdem bis zum Neustart */ }
   window.dispatchEvent(new CustomEvent(STOCK_CHANGED));
@@ -228,7 +230,10 @@ export function applyPlateFromCamera(w: number, h: number, isUsed: (x: number, y
   const old = getStock(mode);
   const s = blank(w, h);
   s.thick = old.thick; // die Kamera sieht keine Dicke; das Raster ist hier immer der ganze Arbeitsraum ab 0/0
-  if (old.w === w && old.h === h && old.cell === s.cell && !old.x && !old.y) { s.undo = encode(old.used); s.jobs = old.jobs.slice(); }
+  if (old.w === w && old.h === h && old.cell === s.cell && !old.x && !old.y) {
+    s.undos = old.undo ? [...old.undos, old.undo].slice(-UNDO_STEPS) : old.undos.slice();
+    s.undo = encode(old.used); s.jobs = old.jobs.slice();
+  }
   for (let r = 0; r < s.rows; r++) for (let c = 0; c < s.cols; c++) {
     if (isUsed((c + 0.5) * s.cell, (r + 0.5) * s.cell)) s.used[r * s.cols + c] = 1;
   }
@@ -253,7 +258,7 @@ export function undoLastMark(): boolean {
   const s = getStock();
   if (!s.undo) return false;
   s.used = decode(s.undo, s.cols * s.rows);
-  s.undo = null;
+  s.undo = s.undos.pop() ?? null;
   s.jobs.pop();
   save();
   return true;
@@ -296,6 +301,7 @@ export async function markFromGcode(lines: string[], label: string, width: numbe
   // die Platte wurde inzwischen neu angelegt oder anders markiert: nichts überschreiben
   if (s.cols !== grid.cols || s.rows !== grid.rows || encode(s.used) !== undo) return 0;
   const before = usedPercent(s);
+  if (s.undo) { s.undos.push(s.undo); if (s.undos.length > UNDO_STEPS) s.undos.shift(); }
   s.undo = undo;
   s.used.set(decode(r.used, s.cols * s.rows));
 

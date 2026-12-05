@@ -2336,6 +2336,7 @@
   "stock.marked": "[Sheet] {p} % entered as used (total {total} %).",
   "stock.markedJob": "[Sheet] Job done – {p} % of the sheet entered as used (total {total} %). Place new parts with \"Move to free spot\".",
   "stock.undone": "[Sheet] Last marking undone.",
+  "stock.undoNone": "[Sheet] Nothing left to undo. \"New sheet\" clears the whole sheet.",
   "stock.confirmNew": "Really a new sheet? The stored used area will be cleared.",
   "stock.newDone": "[Sheet] New sheet – everything free.",
   "stock.demoNotMarked": "[Sheet] Demo run without a machine – sheet not marked.",

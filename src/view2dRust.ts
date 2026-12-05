@@ -52,6 +52,7 @@ interface RustView {
   set_stock(info: string, used: Uint8Array): void;
   draw(width: number, height: number, offX: number, offY: number, scale: number, bedW: number, bedH: number, inch: boolean, dpr: number, finish: boolean): void;
   last_stats(): Int32Array | number[];
+  free?(): void;
 }
 
 let view: RustView | null = null;
@@ -83,6 +84,10 @@ function load(host: HTMLCanvasElement) {
       glCanvas.setAttribute("aria-hidden", "true");
       host.parentElement?.insertBefore(glCanvas, host);
       view = new ui.View2d(glCanvas) as RustView;
+      // Safari (die App auf dem Mac) hält nur wenige Grafik-Flächen gleichzeitig und nimmt der ältesten die Grafik weg,
+      // wenn z. B. die Simulation neue anlegt. Dann zeichnet Rust nichts mehr (Bett leer, Verschieben ohne Bild – gesehen
+      // von Andreas): Fläche wegwerfen und beim nächsten Bild neu aufbauen
+      glCanvas.addEventListener("webglcontextlost", e => { e.preventDefault(); contextLost(); });
       window.dispatchEvent(new Event("cnc-redraw"));
     } catch (e) {
       failed = true;
@@ -91,6 +96,24 @@ function load(host: HTMLCanvasElement) {
       console.warn("Rust 2D view not available:", e);
     }
   })();
+}
+
+let losses = 0;
+/** Grafik verloren: alles vergessen, was Rust schon hatte; das nächste Bild baut die Fläche neu auf (nach drei
+ * Verlusten zeichnet wieder das Fenster) */
+function contextLost() {
+  console.warn("Rust 2D view lost its graphics context; building it again");
+  try { view?.free?.(); } catch { /* schon weg */ }
+  view = null;
+  glCanvas?.remove();
+  glCanvas = null;
+  loading = null;
+  if (++losses > 3) failed = true;
+  sigs.clear();
+  queue = []; rebuild = false;
+  lastOrder = lastSel = lastTheme = lastStock = lastDeco = lastPics = lastMat = lastBeds = "";
+  camShown = false;
+  window.dispatchEvent(new Event("cnc-redraw"));
 }
 
 /** Kann Rust dieses Bild zeichnen? (sonst zeichnet das Fenster alles wie bisher) */

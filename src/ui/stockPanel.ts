@@ -200,7 +200,7 @@ export function initStockPanel(redraw: () => void, log: (s: string) => void) {
     log(t("stock.marked", { p: added.toFixed(1), total: usedPercent().toFixed(1) }));
   });
   document.getElementById("stock-undo")?.addEventListener("click", () => {
-    if (undoLastMark()) log(t("stock.undone"));
+    log(t(undoLastMark() ? "stock.undone" : "stock.undoNone"));
   });
   document.getElementById("stock-new")?.addEventListener("click", () => {
     if (hasUsedArea() && !window.confirm(t("stock.confirmNew"))) return;

@@ -2336,6 +2336,7 @@
   "stock.marked": "[Lastra] {p} % registrato come usato (totale {total} %).",
   "stock.markedJob": "[Lastra] Lavoro finito – {p} % della lastra usato (totale {total} %). Posiziona i nuovi pezzi con «In un punto libero».",
   "stock.undone": "[Lastra] Ultima marcatura annullata.",
+  "stock.undoNone": "[Lastra] Niente altro da annullare. «Nuova lastra» libera tutta la lastra.",
   "stock.confirmNew": "Davvero una nuova lastra? L'area usata salvata verrà cancellata.",
   "stock.newDone": "[Lastra] Nuova lastra – tutto libero.",
   "stock.demoNotMarked": "[Lastra] Prova senza macchina – lastra non segnata.",
