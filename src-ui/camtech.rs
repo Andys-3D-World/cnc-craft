@@ -17,8 +17,8 @@ type Timer = (i32, Closure<dyn FnMut()>);
 struct Eng {
     /// die Einstellungen (Objekt `cam` des Programms)
     cam: JsValue,
-    /// saveCam, log, save, snapshot, zero, html, mat, machine/burn (Ausrichten: Laser-Kreuze), underlay (Bild unter der
-    /// Zeichnung, cameraOverlay.ts)
+    /// saveCam, log, save, snapshot, zero, html, machine/burn (Ausrichten: Laser-Kreuze), usedArea/plate (Material-Platte),
+    /// underlay (Bild unter der Zeichnung, cameraOverlay.ts)
     host: JsValue,
     tx: Texts,
     tx_json: String,
@@ -840,7 +840,7 @@ fn on_act(name: String, v: JsValue) {
             crate::camalign::open();
         }
         "mat" => {
-            let _ = host_call("mat", &[]);
+            crate::matw::open();
         }
         "opacity" => {
             set("opacity", &v);

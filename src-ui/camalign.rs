@@ -66,7 +66,7 @@ struct Ui {
 thread_local! {
     static ST: RefCell<Option<St>> = const { RefCell::new(None) };
     static UI: RefCell<Option<Ui>> = const { RefCell::new(None) };
-    /// eine Entzerrung für den Assistenten (bleibt für das nächste Öffnen – keine neue Grafikkarten-Fläche je Öffnen)
+    /// eine Entzerrung für Assistent und Material-Erkennung (bleibt – keine neue Grafikkarten-Fläche je Öffnen)
     static WARPER: RefCell<Option<Rc<Warper>>> = const { RefCell::new(None) };
     /// zählt das Öffnen: ein Bild, das nach dem Schließen/Neuöffnen kommt, wird verworfen
     static GEN: Cell<u32> = const { Cell::new(0) };
@@ -191,7 +191,7 @@ fn back_error(back: &[P], dst: &[P; 4]) -> f64 {
 // Malen
 // ---------------------------------------------------------------------
 
-fn warper() -> Option<Rc<Warper>> {
+pub(crate) fn warper() -> Option<Rc<Warper>> {
     if let Some(w) = WARPER.with(|w| w.borrow().clone()) {
         return Some(w);
     }
@@ -199,7 +199,7 @@ fn warper() -> Option<Rc<Warper>> {
     WARPER.with(|x| *x.borrow_mut() = Some(w.clone()));
     Some(w)
 }
-fn ctx2d(c: &HtmlCanvasElement) -> Option<Ctx> {
+pub(crate) fn ctx2d(c: &HtmlCanvasElement) -> Option<Ctx> {
     c.get_context("2d").ok()??.dyn_into().ok()
 }
 

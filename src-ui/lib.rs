@@ -77,6 +77,10 @@ mod camw;
 mod camtech;
 mod camwarp;
 mod camalign;
+mod matw;
+#[path = "../src-tauri/src/materialdetect.rs"]
+#[allow(dead_code, unused_imports)]
+mod materialdetect;
 #[path = "../src-tauri/src/cameramath.rs"]
 #[allow(dead_code, unused_imports)]
 mod cameramath;

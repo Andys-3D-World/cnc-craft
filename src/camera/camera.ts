@@ -30,6 +30,7 @@ import { getMachineMode } from "../machineMode";
 import { laserSettings } from "../laserLayers";
 import { loadGcodeFromText, startStreaming, streamState } from "../machineStream";
 import { openMaterialDialog } from "./materialDialog";
+import { applyPlateFromCamera, hasUsedArea } from "../stock";
 import { clampCentre, parseOffsetValue } from "./cameraOffset";
 import { options } from "../editor/editorState";
 import { loadRustUi } from "../rustUi";
@@ -599,8 +600,8 @@ function rememberWin() {
 }
 
 /** Schalter „Rust“: Kamera, Fenster und Bild auf der Arbeitsfläche aus Rust (src-ui/camtech.rs, Fenster camw.rs, Entzerren
- *  camwarp.rs, Ausrichten camalign.rs). Hier bleiben nur Material, das Fadenkreuz-Feld, der Zustand der Maschine (Kreuze
- *  lasern) und was Tauri braucht (Speichern, Bild der IP-Kamera) – Rust ruft sie über host. Einmal gewählt, bleibt es
+ *  camwarp.rs, Ausrichten camalign.rs, Material matw.rs). Hier bleiben nur das Fadenkreuz-Feld, der Zustand der Maschine
+ *  (Kreuze lasern), die Material-Platte (stock.ts) und was Tauri braucht (Speichern, Bild der IP-Kamera) – Rust ruft sie über host. Einmal gewählt, bleibt es
  *  dabei (lief schon die Fassung hier, bleibt die). */
 async function rustCam(): Promise<any> {
   if (rui) return rui;
@@ -626,7 +627,9 @@ async function rustCam(): Promise<any> {
       else if (cmd === "wire") wireCameraZero();
     },
     html: () => [zeroPanelHtml(), crosshairHtml()],
-    mat: () => openMaterialDialog(log),
+    // Material erkennen (matw.rs): die Material-Platte setzt weiter stock.ts
+    usedArea: () => hasUsedArea(),
+    plate: (w: number, h: number, isUsed: (x: number, y: number) => boolean, label: string) => applyPlateFromCamera(w, h, isUsed, label),
     // Ausrichten (camalign.rs): Zustand der Maschine und Laser-Kreuze laden + starten – wie bisher in cameraAlign.ts
     machine: () => ({ mode: getMachineMode(), connected: machine.connected, running: streamState.isRunning, sMax: laserSettings.sMax, dynamic: laserSettings.dynamic }),
     burn: async (code: string) => {
@@ -640,7 +643,7 @@ async function rustCam(): Promise<any> {
 }
 /** Texte für Rust (Kamera-Fenster und Meldungen) */
 function camTexts(): string {
-  const keys = [...keysWithPrefix("cam."), ...keysWithPrefix("camw."), "camz.xh", "camz.xhTip", "upd.close", "mat.btn", "mat.btnTip", "log.error",
+  const keys = [...keysWithPrefix("cam."), ...keysWithPrefix("camw."), ...keysWithPrefix("mat."), "camz.xh", "camz.xhTip", "upd.close", "log.error",
     "dlg.cancel", "laser.power", "laser.speed"];
   return JSON.stringify(Object.fromEntries(keys.map(k => [k, t(k)])));
 }
