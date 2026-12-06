@@ -4,18 +4,19 @@
  * Steht im Seitenbereich und nicht in einem Fenster: so bleiben die Fahr-Knöpfe erreichbar, mit denen man die Spitze
  * vor jeder Messung selbst hinstellt. Gestartet wird erst nach einer Rückfrage, die sagt, was die Maschine fährt.
  */
-import { t, T, tip } from "../i18n/i18n";
+import { t } from "../i18n/i18n";
 import { machine, MACHINE_EVENT } from "../machine";
 import { guard, step, xyIO, abortProbe, settled, freshStatus } from "../probe";
 import { holdSupported } from "../holdJogLogic";
 import {
-  cleanXY, Corner, probeEdge, probeHole, probeInnerCorner, probeOuterCorner, Sides, sidesCentre, SIDE_OF, XYDir, XYFail, XYIO, XYOpts, XY_LIMITS,
+  cleanXY, Corner, probeEdge, probeHole, probeInnerCorner, probeOuterCorner, Sides, sidesCentre, SIDE_OF, XYDir, XYFail, XYIO, XYOpts,
 } from "../xyProbe";
 import { recordXY } from "../xyProbeRec";
 import { checkImport, importInApp } from "../importers/importRust";
 import { checkAfterNow, rustOnly } from "../wasm/rustNow";
 import { options } from "../editor/editorState";
 import { loadRustUi } from "../rustUi";
+import { panelHtml, XYP_KINDS, type XypKind } from "./panelTpl";
 
 /**
  * Antasten mit Aufzeichnung: jeder Aufruf geht unverändert an die Maschine. Danach spielt Rust den Ablauf mit den
@@ -39,9 +40,8 @@ async function checked<T>(job: Record<string, unknown>, run: (io: XYIO) => Promi
 }
 
 const KEY = "cnc_craft_xyprobe";
-type Kind = "outer" | "inner" | "edge" | "hole" | "part";
-const KINDS: Kind[] = ["outer", "inner", "edge", "hole", "part"];
-const ICON: Record<Kind, string> = { outer: "◳", inner: "◱", edge: "┃", hole: "◎", part: "▣" };
+type Kind = XypKind;
+const KINDS: Kind[] = XYP_KINDS;
 
 const o: XYOpts & { kind: Kind; corner: Corner; dir: XYDir; vx: number; vy: number } = { ...cleanXY({}), kind: "outer", corner: { cx: -1, cy: -1 }, dir: "xp", vx: 0, vy: 0 };
 try {
@@ -53,22 +53,9 @@ try {
 // Ecke und Richtung werden nicht gemerkt: nach dem Start immer vorne links
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ tip: o.tip, side: o.side, search: o.search, along: o.along, kind: o.kind, vx: o.vx, vy: o.vy })); } catch { /* egal */ } };
 
+// HTML aus Rust (src-wasm/panels.rs), Vorlage und Ersatz in panelTpl.ts
 export function xyProbeHtml(): string {
-  const num = (id: string, key: string, step: string, min?: number) =>
-    `<div class="prop-row" id="${id}-row" ${tip(key + "Tip")}>${T(key)}<input type="number" id="${id}" data-unit="mm" step="${step}" ${min === undefined ? "" : `min="${min}"`} class="prop-input"></div>`;
-  return `
-    <div class="pr-sub">${T("xyp.title")}</div>
-    <div class="xyp-kinds" role="group">${KINDS.map(k => `<button type="button" class="btn-secondary btn-compact xyp-kind" data-kind="${k}" ${tip("xyp.kind." + k + "Tip")}>${ICON[k]} ${T("xyp.kind." + k)}</button>`).join("")}</div>
-    <div id="xyp-draw" class="xyp-draw"></div>
-    <div class="tool-scope" id="xyp-hint"></div>
-    ${num("xyp-tip", "xyp.tip", "0.01", 0)}
-    ${num("xyp-side", "xyp.side", "0.01", 0)}
-    ${num("xyp-search", "xyp.search", "1", XY_LIMITS.search[0])}
-    ${num("xyp-along", "xyp.along", "1", XY_LIMITS.along[0])}
-    <div class="rp-grid2">${num("xyp-vx", "xyp.vx", "1")}${num("xyp-vy", "xyp.vy", "1")}</div>
-    <button id="xyp-go" class="btn-secondary" ${tip("xyp.goTip")}>⊕ ${T("xyp.go")}</button>
-    <div id="xyp-result" class="tool-scope"></div>
-    <button id="xyp-reset" class="btn-secondary btn-compact" style="display:none;">↺ ${T("xyp.reset")}</button>`;
+  return panelHtml("xyProbe", t);
 }
 
 export interface XYHost {

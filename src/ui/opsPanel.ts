@@ -14,6 +14,7 @@ import { CBORE_SCREWS, OP_KINDS, OpKind, ShapeOp, extraOps } from "../ops";
 import { cleanMillDir, type MillDir } from "../millDir";
 import { fmtLenShort, unitName } from "../units";
 import { drawOptions, rustDraw } from "./rustLists";
+import { panelHtml } from "./panelTpl";
 
 const MILL_DIRS: MillDir[] = ["", "climb", "conventional"];
 /** Arten, bei denen die Fräsrichtung etwas bedeutet (Gewinde läuft immer im Gleichlauf, siehe threadMill.ts) */
@@ -48,18 +49,9 @@ function targets(): any[] {
 }
 
 /** HTML für den Abschnitt im Reiter „Objekt“ */
+// HTML aus Rust (src-wasm/panels.rs), Vorlage und Ersatz in panelTpl.ts
 export function opsPanelHtml(): string {
-  return `
-    <div class="menu-section-unified only-mill needs-sel">
-      <h3 class="menu-trigger">${T("ops.title")}</h3>
-      <div class="menu-body rp-box">
-        <label class="prop-row" id="ops-for-row" style="display:none;" ${tip("ops.forTip")}>${T("ops.for")}
-          <select id="ops-for" class="prop-input" style="width:170px;"></select></label>
-        <div id="ops-list"></div>
-        <button id="ops-add" class="btn-secondary" style="width:100%;margin-top:4px;" ${tip("ops.addTip")}>＋ ${T("ops.add")}</button>
-        <div id="ops-scope" class="tool-scope"></div>
-      </div>
-    </div>`;
+  return panelHtml("opsPanel", t);
 }
 
 let lastSig = "";

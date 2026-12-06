@@ -8,13 +8,14 @@
  *      ✎ bearbeiten, ▲▼ Reihenfolge (= Laser-Reihenfolge), ＋ neue Ebene
  *  - Reiter "Fräsen": Laser-Einstellungen (S-Max, M4/M3)
  */
-import { t, T, tip } from "../i18n/i18n";
+import { t } from "../i18n/i18n";
 import { rustDraw } from "./rustLists";
 import {
   getLayers, activeLayer, setActiveLayer, layerForShape, getLayer, layerInfo,
   openLayerDialog, moveLayer, laserSettings, setLaserSettings, LAYERS_CHANGED
 } from "../laserLayers";
 import { getMachineMode, setMachineMode, MODE_CHANGED, MachineMode } from "../machineMode";
+import { panelHtml } from "./panelTpl";
 
 function state(): any {
   return (window as any).cncState;
@@ -30,43 +31,21 @@ function esc(s: string): string {
 }
 
 /** Umschalter ganz oben im rechten Panel */
+// HTML aus Rust (src-wasm/panels.rs), Vorlage und Ersatz in panelTpl.ts
 export function modeSwitchHtml(): string {
-  return `
-    <div class="machine-switch" role="tablist">
-      <button class="ms-btn" data-mode="mill" ${tip("mode.millTip")}>🛠️ ${T("mode.mill")}</button>
-      <button class="ms-btn" data-mode="laser" ${tip("mode.laserTip")}>🔦 ${T("mode.laser")}</button>
-      <button class="ms-btn" data-mode="plasma" ${tip("mode.plasmaTip")}>🔥 ${T("mode.plasma")}</button>
-      <button class="ms-btn" data-mode="lathe" ${tip("mode.latheTip")}>🔩 ${T("mode.lathe")}</button>
-      <button class="ms-btn" data-mode="plotter" ${tip("mode.plotterTip")}>✂️ ${T("mode.plotter")}</button>
-    </div>`;
+  return panelHtml("modeSwitch", t);
 }
 
 /** Reiter "Objekt" im Laser-Modus */
+// HTML aus Rust (src-wasm/panels.rs), Vorlage und Ersatz in panelTpl.ts
 export function laserLayersHtml(): string {
-  return `
-    <div class="menu-section-unified only-laser">
-      <h3 class="menu-trigger">${T("laser.layers")}</h3>
-      <div class="menu-body rp-box">
-        <div id="laser-layer-list" class="ll-list"></div>
-        <button id="laser-layer-new" class="btn-secondary btn-compact" ${tip("laser.newTip")}>＋ ${T("laser.newLayer")}</button>
-        <div id="laser-layer-scope" class="tool-scope"></div>
-      </div>
-    </div>`;
+  return panelHtml("laserLayers", t);
 }
 
 /** Reiter "Fräsen" im Laser-Modus */
+// HTML aus Rust (src-wasm/panels.rs), Vorlage und Ersatz in panelTpl.ts
 export function laserSettingsHtml(): string {
-  return `
-    <div class="menu-section-unified only-laser">
-      <h3 class="menu-trigger">${T("laser.settings")}</h3>
-      <div class="menu-body rp-box">
-        <div class="prop-row" ${tip("laser.sMaxTip")}>${T("laser.sMax")}<input type="number" id="laser-smax" min="1" step="1" class="prop-input"></div>
-        <label class="prop-row" style="cursor:pointer;" ${tip("laser.dynamicTip")}><span>${T("laser.dynamic")}</span><input type="checkbox" id="laser-dynamic" style="width:auto;"></label>
-        <label class="prop-row" style="cursor:pointer;" ${tip("cam.avoidCutTip")}><span>${T("cam.avoidCut")}</span><input type="checkbox" id="laser-avoid" style="width:auto;"></label>
-        <label class="prop-row" style="cursor:pointer;" ${tip("cam.optOrderTip")}><span>${T("cam.optOrder")}</span><input type="checkbox" id="laser-order" style="width:auto;"></label>
-        <div class="tool-scope">${T("laser.grblHint")}</div>
-      </div>
-    </div>`;
+  return panelHtml("laserSettings", t);
 }
 
 let lastSig = "";

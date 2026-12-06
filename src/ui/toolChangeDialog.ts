@@ -5,51 +5,20 @@
  * (z. B. Z bis knapp über die Tastplatte). Es zeigt den Zustand aus toolChange.ts (tc.state) und schickt
  * nur Antworten zurück (tcAnswer, tcAbort …) – den Ablauf selbst steuert toolChange.ts.
  */
-import { t, T, tip } from "../i18n/i18n";
+import { t } from "../i18n/i18n";
 import { machine, MACHINE_EVENT } from "../machine";
 import { probeSettings as s, saveProbe, ProbeSettings } from "../probe";
 import { openMagazine } from "./magazineDialog";
 import { tcFloatHtml } from "./toolChangeHtml";
 import { tc, TcState, onToolChange, tcAnswer, tcAbort, tcClose, tcManualPlate, tcManualResume, tcWaiting,
   measureReference, toolLabel, toolChangeBusy, initToolChange } from "../toolChange";
+import { panelHtml } from "./panelTpl";
 
 export { toolChangeBusy };
 
+// HTML aus Rust (src-wasm/panels.rs), Vorlage und Ersatz in panelTpl.ts
 export function toolChangeSettingsHtml(): string {
-  // unit "mm": Länge ohne Einheit in der Beschriftung (mit "(mm)" im Text stellt sich das Feld von selbst um, siehe unitFields.ts)
-  const num = (id: string, key: string, step = "0.1", min = "", unit = "") =>
-    `<div class="prop-row" ${tip(key + "Tip")}>${T(key)}<input type="number" id="${id}" step="${step}" ${min ? `min="${min}"` : ""} ${unit ? `data-unit="${unit}"` : ""} class="prop-input"></div>`;
-  return `
-        <div class="pr-sub">${T("tc.title")}</div>
-        <div class="prop-row" ${tip("tc.modeTip")}>${T("tc.mode")}<select id="tc-mode" class="prop-input" style="width:auto;">
-          <option value="0">${T("tc.mode0")}</option><option value="1">${T("tc.mode1")}</option><option value="2">${T("tc.mode2")}</option></select></div>
-        <div class="prop-row" ${tip("tc.liftTip")}>${T("tc.lift")}<select id="tc-lift" class="prop-input" style="width:auto;">
-          <option value="3">${T("tc.lift3")}</option><option value="1">${T("tc.lift1")}</option><option value="0">${T("tc.lift0")}</option><option value="2">${T("tc.lift2")}</option></select></div>
-        <div id="tc-workz-row">${num("tc-workz", "tc.workZ", "1", "0")}</div>
-        <div id="tc-safe-row">${num("tc-safe", "tc.safe", "0.5", "", "mm")}</div>
-        ${num("tc-feed", "tc.feed", "100", "100")}
-        <div id="tc-auto">
-          ${num("tc-travel", "tc.travel", "1", "1")}
-          <div id="tc-sensor-only">${num("tc-sz", "tc.sz", "0.5", "", "mm")}</div>
-          <div class="prop-row" ${tip("tc.posTip")}>${T("tc.pos")}<select id="tc-pos" class="prop-input" style="width:auto;">
-            <option value="0">${T("tc.pos0")}</option><option value="1">${T("tc.pos1")}</option></select></div>
-          <div id="tc-pos-box">
-            <div class="rp-grid2">${num("tc-x", "tc.x", "0.1", "", "mm")}${num("tc-y", "tc.y", "0.1", "", "mm")}</div>
-            <button id="tc-here" class="btn-secondary btn-compact" ${tip("tc.hereTip")}>📍 ${T("tc.here")}</button>
-          </div>
-          <div class="tool-scope" id="tc-reuse"></div>
-          <div id="tc-ref-box">
-            <div class="tool-scope" id="tc-ref"></div>
-            <button id="tc-ref-go" class="btn-secondary btn-compact" ${tip("tc.refGoTip")}>📏 ${T("tc.refGo")}</button>
-          </div>
-        </div>
-        <button id="tc-mag" class="btn-secondary btn-compact only-mill" ${tip("mag.tip")}>🔧 ${T("mag.openDlg")}</button>
-        <label class="prop-row" style="cursor:pointer;" ${tip("tc.m6Tip")}>${T("tc.m6")}<input type="checkbox" id="tc-m6" style="width:auto;"></label>
-        <label class="prop-row" style="cursor:pointer;" ${tip("dr.onTip")}>${T("dr.on")}<input type="checkbox" id="dr-on" style="width:auto;"></label>
-        <div id="dr-box">
-          ${num("dr-min", "dr.min", "5", "5")}
-          <div class="tool-scope" id="dr-how"></div>
-        </div>`;
+  return panelHtml("tcSettings", t);
 }
 
 export function initToolChangeSettings(log: (s: string) => void) {

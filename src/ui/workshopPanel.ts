@@ -12,6 +12,7 @@ import { listen } from "@tauri-apps/api/event";
 import { t, T, tip, keysWithPrefix } from "../i18n/i18n";
 import { options } from "../editor/editorState";
 import { loadRustUi } from "../rustUi";
+import { panelHtml, WS_PRESET_KEYS } from "./panelTpl";
 
 const KEY = "cnc_craft_workshop_devices";
 
@@ -82,7 +83,10 @@ function label(d: Pick<WorkshopDevice, "name">): string {
   return d.name.trim() || t("ws.unnamed");
 }
 
+// HTML aus Rust (src-wasm/panels.rs), Vorlage und Ersatz in panelTpl.ts – Rust kennt die Vorlagen-Liste von dort;
+// weicht PRESETS hier davon ab, baut es weiter die Fassung hier
 export function workshopPanelHtml(): string {
+  if (Object.keys(PRESETS).join() === WS_PRESET_KEYS.join()) return panelHtml("workshopPanel", t);
   const opt = (k: string) => `<option value="${k}" data-i18n="ws.preset.${k}">${esc(t("ws.preset." + k))}</option>`;
   return `
     <div class="menu-section-unified" id="ws-section">

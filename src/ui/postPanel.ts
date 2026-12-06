@@ -2,32 +2,15 @@
  * Post-processor choice (router only): rows under "Save G-code". Only the saved file is affected –
  * the notes next to the choice say what has not run on a real machine.
  */
-import { t, T, tip } from "../i18n/i18n";
-import { POSTS, postById } from "../post/posts";
+import { t } from "../i18n/i18n";
+import { postById } from "../post/posts";
 import { postSetting, loadPostSetting, savePostSetting } from "../post/postSetting";
+import { panelHtml } from "./panelTpl";
 
-const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
 
+// HTML aus Rust (src-wasm/panels.rs), Vorlage und Ersatz in panelTpl.ts
 export function postRowsHtml(): string {
-  return `
-    <div class="only-mill rp-box" id="post-box" data-unit-scope="none">
-      <div class="prop-row" ${tip("post.tip")}>${T("post.label")}
-        <select id="post-id" class="prop-input" style="width: 150px;">${POSTS.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join("")}</select>
-      </div>
-      <div class="prop-row" ${tip("post.unitTip")}>${T("post.unit")}
-        <select id="post-unit" class="prop-input" style="width: 150px;">
-          <option value="mm" data-i18n="post.unitMm">mm (G21)</option>
-          <option value="inch" data-i18n="post.unitInch">inch (G20)</option>
-        </select>
-      </div>
-      <div class="prop-row" id="post-tools-row" ${tip("post.toolsTip")}>${T("post.tools")}
-        <select id="post-tools" class="prop-input" style="width: 150px;">
-          <option value="table" data-i18n="post.toolsTable">Tool table</option>
-          <option value="pause" data-i18n="post.toolsPause">Pause</option>
-        </select>
-      </div>
-      <div id="post-note" class="tool-info"></div>
-    </div>`;
+  return panelHtml("postRows", t);
 }
 
 export function initPostPanel(root: HTMLElement) {

@@ -5,7 +5,7 @@
  */
 import { save, open } from "@tauri-apps/plugin-dialog";
 import { writeFile, readTextFile } from "@tauri-apps/plugin-fs";
-import { t, T, tip, keysWithPrefix } from "../i18n/i18n";
+import { t, T, keysWithPrefix } from "../i18n/i18n";
 import { machine, MACHINE_EVENT } from "../machine";
 import { Macro, MACRO_MAX, MACRO_NAME_MAX, macroLines, macroProblem, macroBlock, sanitizeMacros, buildMacroFile, parseMacroFile } from "../macros";
 import { macroRunning, runningMacroId, runMacro, cancelMacro } from "../macroRun";
@@ -14,6 +14,7 @@ import { probeRunning } from "../probe";
 import { askChoice } from "./unsavedDialog";
 import { options } from "../editor/editorState";
 import { loadRustUi } from "../rustUi";
+import { panelHtml } from "./panelTpl";
 
 const KEY = "cnc_craft_macros";
 const newId = () => "mc" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
@@ -26,16 +27,9 @@ function store(list: Macro[]) {
   try { localStorage.setItem(KEY, JSON.stringify(list)); } catch { /* Speicher voll oder gesperrt */ }
 }
 
+// HTML aus Rust (src-wasm/panels.rs), Vorlage und Ersatz in panelTpl.ts
 export function macroPanelHtml(): string {
-  return `
-    <div class="menu-section-unified not-ruida not-k40" id="macro-section">
-      <h3 class="menu-trigger">${T("macro.section")}</h3>
-      <div class="menu-body rp-box">
-        <div id="macro-buttons" class="m-btn-grid"></div>
-        <div id="macro-empty" class="dlg-hint">${T("macro.empty")}</div>
-        <button id="macro-edit" class="btn-secondary btn-compact" ${tip("macro.editTip")}>✎ ${T("macro.edit")}</button>
-      </div>
-    </div>`;
+  return panelHtml("macroPanel", t);
 }
 
 function blocked() {

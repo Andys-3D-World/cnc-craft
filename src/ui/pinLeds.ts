@@ -26,10 +26,11 @@
  * werden die harten Endschalter ($21) kurz ausgeschaltet, damit man vom Schalter wegfahren kann. Sobald alle
  * Endschalter frei sind und die Maschine steht, schaltet $21 von selbst wieder ein (bei Verbindungsabbruch über KEY_TEST).
  */
-import { t, T, tip } from "../i18n/i18n";
+import { t } from "../i18n/i18n";
 import { machine, MACHINE_EVENT, send, sendAndWait, errorText, realtime, RT } from "../machine";
 import { options } from "../editor/editorState";
 import { loadRustUi } from "../rustUi";
+import { panelHtml } from "./panelTpl";
 
 const KEY_TEST = "cnc_craft_limit_test"; // Anschluss, an dem $21 für den Test ausgeschaltet ist
 
@@ -37,16 +38,9 @@ const AXES = ["X", "Y", "Z", "A", "B", "C", "U", "V", "W"];
 const CTRL = ["D", "H", "S", "R", "E"];
 const EXTRA = ["O", "M", "F"];
 
+// HTML aus Rust (src-wasm/panels.rs), Vorlage und Ersatz in panelTpl.ts
 export function pinLedsHtml(): string {
-  return `
-    <div class="pin-leds not-ruida not-k40" id="pin-leds">
-      <div class="pin-row" id="pin-row-main"></div>
-      <div class="pin-row pin-row-ctrl" id="pin-row-ctrl"></div>
-      <div class="pin-warn" id="pin-warn" style="display:none;"></div>
-      <button id="pin-m119" class="btn-secondary btn-compact only-marlin" ${tip("pin.m119Tip")}>🔍 ${T("pin.m119")}</button>
-      <div class="pin-test-warn" id="pin-test-warn" style="display:none;"></div>
-      <button id="pin-test" class="btn-secondary btn-compact not-marlin" ${tip("pin.testTip")}>🧪 ${T("pin.test")}</button>
-    </div>`;
+  return panelHtml("pinLeds", t);
 }
 
 function label(p: string): string {

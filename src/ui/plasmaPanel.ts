@@ -9,17 +9,18 @@
  *    und Höhenregelung (THC: keine / externe Box über M8/M7 / grblHAL-Plugin),
  *    Anti-Dive und kleine Löcher (ohne THC, langsamer)
  */
-import { t, T, tip } from "../i18n/i18n";
+import { t } from "../i18n/i18n";
 import { rustDraw } from "./rustLists";
 import {
   getCuts, activeCut, setActiveCut, cutForShape, getCut, cutInfo, openCutDialog, moveCut,
   plasmaSettings, setPlasmaSettings, PLASMA_CHANGED
 } from "../plasmaCuts";
 import { getMachineMode, MODE_CHANGED } from "../machineMode";
-import { PLASMA_OPS, plasmaOpOf, SPOT_MS_MIN, SPOT_MS_MAX } from "../plasmaSpot";
+import { PLASMA_OPS, plasmaOpOf } from "../plasmaSpot";
 import { checkpoint } from "../editor/history";
 import { addPierces, loadPierces, resetPierces, setPierceLimit, PIERCES_CHANGED } from "../pierceCount";
 import { ruleNow } from "../ruleCheckRust";
+import { panelHtml } from "./panelTpl";
 
 function state(): any { return (window as any).cncState; }
 function selectedShapes(): any[] {
@@ -32,68 +33,14 @@ function esc(s: string): string {
   return s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c] as string));
 }
 
+// HTML aus Rust (src-wasm/panels.rs), Vorlage und Ersatz in panelTpl.ts
 export function plasmaCutsHtml(): string {
-  return `
-    <div class="menu-section-unified only-plasma">
-      <h3 class="menu-trigger">${T("plasma.cuts")}</h3>
-      <div class="menu-body rp-box">
-        <div id="plasma-cut-list" class="ll-list"></div>
-        <button id="plasma-cut-new" class="btn-secondary btn-compact" ${tip("plasma.newTip")}>＋ ${T("plasma.newCut")}</button>
-        <div id="plasma-cut-scope" class="tool-scope"></div>
-        <div class="prop-row" id="plasma-op-row" style="display:none;" ${tip("pop.tip")}>${T("pop.label")}
-          <select id="plasma-op" class="prop-input" style="width: 130px;">
-            <option value="" disabled hidden data-i18n="pop.mixed">${T("pop.mixed")}</option>
-            ${PLASMA_OPS.map(o => `<option value="${o}" data-i18n="pop.${o}">${T("pop." + o)}</option>`).join("")}
-          </select>
-        </div>
-      </div>
-    </div>`;
+  return panelHtml("plasmaCuts", t);
 }
 
+// HTML aus Rust (src-wasm/panels.rs), Vorlage und Ersatz in panelTpl.ts
 export function plasmaSettingsHtml(): string {
-  return `
-    <div class="menu-section-unified only-plasma">
-      <h3 class="menu-trigger">${T("plasma.settings")}</h3>
-      <div class="menu-body rp-box">
-        <label class="prop-row" style="cursor:pointer;" ${tip("plasma.useZTip")}><span>${T("plasma.useZ")}</span><input type="checkbox" id="plasma-usez" style="width:auto;"></label>
-        <div class="prop-row">${T("plasma.safeZ")}<input type="number" id="plasma-safez" min="0" step="1" class="prop-input"></div>
-        <label class="prop-row" style="cursor:pointer;" ${tip("plasma.probeTip")}><span>${T("plasma.probe")}</span><input type="checkbox" id="plasma-probe" style="width:auto;"></label>
-        <div class="prop-row" ${tip("plasma.probeOffsetTip")}>${T("plasma.probeOffset")}<input type="number" id="plasma-probe-offset" step="0.1" class="prop-input"></div>
-        <div class="prop-row" ${tip("plasma.probeDistTip")}>${T("plasma.probeDist")}<input type="number" id="plasma-probe-dist" min="5" max="500" step="5" class="prop-input"></div>
-        <div class="prop-row" ${tip("plasma.probeSkipTip")}>${T("plasma.probeSkip")}<input type="number" id="plasma-probe-skip" min="0" max="1000" step="10" class="prop-input"></div>
-        <div class="prop-row" ${tip("plasma.overcutTip")}>${T("plasma.overcut")}<input type="number" id="plasma-overcut" min="0" step="0.5" class="prop-input"></div>
-        <label class="prop-row" style="cursor:pointer;" ${tip("cam.avoidCutTip")}><span>${T("cam.avoidCut")}</span><input type="checkbox" id="plasma-avoid" style="width:auto;"></label>
-        <label class="prop-row" style="cursor:pointer;" ${tip("cam.optOrderTip")}><span>${T("cam.optOrder")}</span><input type="checkbox" id="plasma-order" style="width:auto;"></label>
-        <label class="prop-row" style="cursor:pointer;" ${tip("plasma.spreadTip")}><span>${T("plasma.spread")}</span><input type="checkbox" id="plasma-spread" style="width:auto;"></label>
-        <div class="prop-row" ${tip("pop.spotMaxTip")}>${T("pop.spotMax")}<input type="number" id="plasma-spotmax" min="0" max="100" step="1" class="prop-input"></div>
-        <div class="prop-row" ${tip("pop.spotTimeTip")}>${T("pop.spotTime")}<input type="number" id="plasma-spottime" min="${SPOT_MS_MIN}" max="${SPOT_MS_MAX}" step="10" class="prop-input"></div>
-        <div class="prop-row" ${tip("pierce.tip")}>${T("pierce.label")}<span style="display:flex;gap:6px;align-items:center;"><b id="pierce-count"></b><button id="pierce-reset" type="button" class="btn-secondary btn-compact">${T("pierce.reset")}</button></span></div>
-        <div class="prop-row" ${tip("pierce.limitTip")}>${T("pierce.limit")}<input type="number" id="pierce-limit" min="0" step="50" class="prop-input"></div>
-        <div class="tool-scope">${T("plasma.hint")}</div>
-      </div>
-    </div>
-    <div class="menu-section-unified only-plasma">
-      <h3 class="menu-trigger">${T("thc.title")}</h3>
-      <div class="menu-body rp-box">
-        <div class="prop-row" ${tip("thc.modeTip")}>${T("thc.mode")}
-          <select id="plasma-thc" class="prop-input" style="width: 130px;">
-            <option value="none" data-i18n="thc.none">${T("thc.none")}</option>
-            <option value="external" data-i18n="thc.external">${T("thc.external")}</option>
-            <option value="grblhal" data-i18n="thc.grblhal">${T("thc.grblhal")}</option>
-          </select>
-        </div>
-        <div class="prop-row thc-ext" ${tip("thc.outTip")}>${T("thc.out")}
-          <select id="plasma-thc-out" class="prop-input" style="width: 130px;">
-            <option value="M8">M8 (Flood)</option>
-            <option value="M7">M7 (Mist)</option>
-          </select>
-        </div>
-        <div class="prop-row thc-hal" ${tip("thc.antiDiveTip")}>${T("thc.antiDive")}<input type="number" id="plasma-antidive" min="0" step="1" class="prop-input"></div>
-        <div class="prop-row" ${tip("thc.smallHoleTip")}>${T("thc.smallHole")}<input type="number" id="plasma-smallhole" min="0" step="1" class="prop-input"></div>
-        <div class="prop-row" ${tip("thc.holeSpeedTip")}>${T("thc.holeSpeed")}<input type="number" id="plasma-holespeed" min="10" max="100" step="5" class="prop-input"></div>
-        <div id="thc-hint" class="tool-scope"></div>
-      </div>
-    </div>`;
+  return panelHtml("plasmaSettings", t);
 }
 
 let lastSig = "";

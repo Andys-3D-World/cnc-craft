@@ -415,7 +415,8 @@ pub fn keys_of(tpl: &'static str) -> Vec<&'static str> {
 }
 
 /// Vorlage füllen. tx: Schlüssel → Text (fehlt einer, steht der Schlüssel da, wie bei t()); s: Teile.
-/// Arten: {T:key} <span data-i18n>, {t:key} roh, {e:key} maskiert (esc5), {tip:key}/{ph:key} Attribute, {s:name} Teil
+/// Arten: {T:key} <span data-i18n>, {t:key} roh, {h:key}/{a:key}/{e:key} maskiert (esc_html/esc_attr/esc5),
+/// {tip:key}/{ph:key} Attribute, {s:name} Teil
 pub fn expand(cmd: &str, tpl: &'static str, tx: &Map<String, Value>, s: &Map<String, Value>) -> Result<String, String> {
     let text = |k: &str| tx.get(k).and_then(|v| v.as_str()).unwrap_or(k).to_string();
     let mut o = String::with_capacity(tpl.len() * 3);
@@ -427,6 +428,8 @@ pub fn expand(cmd: &str, tpl: &'static str, tx: &Map<String, Value>, s: &Map<Str
             "T" => o.push_str(&format!(r#"<span data-i18n="{name}">{}</span>"#, esc_html(&text(name)))),
             "t" => o.push_str(&text(name)),
             "e" => o.push_str(&esc5(&text(name))),
+            "h" => o.push_str(&esc_html(&text(name))),
+            "a" => o.push_str(&esc_attr(&text(name))),
             "tip" => o.push_str(&format!(r#"data-i18n-tip="{name}" data-tip="{}""#, esc_attr(&text(name)))),
             "ph" => o.push_str(&format!(r#"data-i18n-ph="{name}" placeholder="{}""#, esc_attr(&text(name)))),
             _ => o.push_str(s.get(name).and_then(|v| v.as_str()).ok_or_else(|| format!("{cmd}: s.{name}"))?),

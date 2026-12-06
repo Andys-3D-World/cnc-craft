@@ -6,48 +6,16 @@
  * Die 3D-Vorschau (ui/view3dDialog.ts) wickelt die Zeichnung im Aussehen der Materialansicht um einen
  * Zylinder mit dem eingestellten Durchmesser – frei drehbar mit der Maus.
  */
-import { t, T, tip } from "../i18n/i18n";
+import { t } from "../i18n/i18n";
 import { rotary, setRotary, circumference, rotaryCheck, ROTARY_CHANGED } from "../rotary";
 import { isPrism, type StockShape } from "../rotaryStock";
 import { MACHINE_EVENT } from "../machine";
 import { openView3D } from "./view3dDialog";
+import { panelHtml } from "./panelTpl";
 
+// HTML aus Rust (src-wasm/panels.rs), Vorlage und Ersatz in panelTpl.ts
 export function rotarySectionHtml(): string {
-  return `
-    <div class="menu-section-unified not-plasma not-lathe not-plotter">
-      <h3 class="menu-trigger">⟳ ${T("rot.title")}</h3>
-      <div class="menu-body rp-box">
-        <label class="prop-row" style="cursor:pointer;" ${tip("rot.onTip")}><span>${T("rot.on")}</span><input type="checkbox" id="rot-on" style="width:auto;"></label>
-        <div id="rot-body">
-          <label class="prop-row" ${tip("rot.alongTip")}>${T("rot.along")}
-            <select id="rot-along" class="prop-input" style="width:auto;"><option value="x">${T("rot.along.x")}</option><option value="y">${T("rot.along.y")}</option></select></label>
-          <label class="prop-row" ${tip("rot.axisTip")}>${T("rot.axis")}
-            <select id="rot-axis" class="prop-input" style="width:auto;"><option value="y" id="rot-axis-port">${T("rot.axis.y")}</option><option value="a">${T("rot.axis.a")}</option></select></label>
-          <label class="prop-row only-laser">${T("rot.kind")}
-            <select id="rot-kind" class="prop-input" style="width:auto;"><option value="roller">${T("rot.kind.roller")}</option><option value="chuck">${T("rot.kind.chuck")}</option></select></label>
-          <label class="prop-row" ${tip("rot.shapeTip")}>${T("rot.shape")}
-            <select id="rot-shape" class="prop-input" style="width:auto;">
-              ${["round", "rect", "poly", "cone"].map(v => `<option value="${v}">${T("rot.shape." + v)}</option>`).join("")}</select></label>
-          <div class="prop-row rot-only-round" ${tip("rot.diaTip")}>${T("rot.dia")}<input type="number" id="rot-dia" min="1" step="0.5" class="prop-input"></div>
-          <div class="prop-row rot-only-rect">${T("rot.width")}<input type="number" id="rot-w" min="1" step="0.5" class="prop-input"></div>
-          <div class="prop-row rot-only-rect">${T("rot.height")}<input type="number" id="rot-h" min="1" step="0.5" class="prop-input"></div>
-          <div class="prop-row rot-only-poly">${T("rot.sides")}<input type="number" id="rot-sides" min="3" max="12" step="1" class="prop-input"></div>
-          <div class="prop-row rot-only-poly" ${tip("rot.flatsTip")}>${T("rot.flats")}<input type="number" id="rot-flats" min="1" step="0.5" class="prop-input"></div>
-          <div class="prop-row rot-only-cone">${T("rot.d0")}<input type="number" id="rot-d0" min="1" step="0.5" class="prop-input"></div>
-          <div class="prop-row rot-only-cone">${T("rot.d1")}<input type="number" id="rot-d1" min="1" step="0.5" class="prop-input"></div>
-          <div class="prop-row rot-only-cone">${T("rot.coneLen")}<input type="number" id="rot-len" min="1" step="1" class="prop-input"></div>
-          <div class="prop-row only-laser" id="rot-roller-row" ${tip("rot.rollerTip")}>${T("rot.roller")}<input type="number" id="rot-roller" min="1" step="0.1" class="prop-input"></div>
-          <div class="prop-row" id="rot-mpr-row" ${tip("rot.mprTip")}><span id="rot-mpr-label">${T("rot.mpr")}</span><input type="number" id="rot-mpr" min="0.1" step="0.1" class="prop-input"></div>
-          <label class="prop-row" style="cursor:pointer;" ${tip("rot.reverseTip")}><span>${T("rot.reverse")}</span><input type="checkbox" id="rot-reverse" style="width:auto;"></label>
-          <div class="tool-info" id="rot-info"></div>
-          <div class="rot-check" id="rot-check"></div>
-          <button id="rot-preview" class="btn-secondary btn-compact">🧊 ${T("rot.preview")}</button>
-          <div class="tool-scope only-laser" id="rot-hint">${T("rot.hint")}</div>
-          <div class="tool-scope only-mill" id="rot-millhint">${T("rot.millHint")}</div>
-          <div class="tool-scope" id="rot-shapehint"></div>
-        </div>
-      </div>
-    </div>`;
+  return panelHtml("rotarySection", t);
 }
 
 export function initRotaryPanel(redraw: () => void) {

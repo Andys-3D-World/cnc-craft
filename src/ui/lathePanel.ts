@@ -7,33 +7,17 @@ import { openLatheDialog } from "./latheDialog";
 import { machine, canCommand, sendAndWait } from "../machine";
 import { probeRunning } from "../probe";
 import { streamState } from "../machineStream";
+import { panelHtml } from "./panelTpl";
 
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
-const T = (k: string) => `<span data-i18n="${k}">${esc(t(k))}</span>`;
-const tip = (k: string) => `data-i18n-tip="${k}" data-tip="${esc(t(k))}"`;
 
+// HTML aus Rust (src-wasm/panels.rs), Vorlage und Ersatz in panelTpl.ts
 export function lathePanelHtml(): string {
-  return `
-    <div class="menu-section-unified only-lathe">
-      <h3 class="menu-trigger">${T("lathe.title")}</h3>
-      <div class="menu-body rp-box">
-        <div class="tool-scope">${T("lathe.drawHint")}</div>
-        <button id="lathe-open" class="btn-primary" ${tip("lathe.openTip")}>🔩 ${T("lathe.open")}</button>
-        <button id="lathe-take" class="btn-secondary btn-compact" ${tip("lathe.takeTip")}>${T("lathe.take")}</button>
-        <div id="lathe-info" class="tool-scope" style="white-space:pre-line;"></div>
-      </div>
-    </div>`;
+  return panelHtml("lathePanel", t);
 }
+// HTML aus Rust (src-wasm/panels.rs), Vorlage und Ersatz in panelTpl.ts
 export function latheZeroHtml(): string {
-  return `
-    <div class="menu-section-unified only-lathe">
-      <h3 class="menu-trigger">${T("lathe.zero")}</h3>
-      <div class="menu-body rp-box" data-unit-scope="none">
-        <div class="tool-scope">${T("lathe.zeroHint")}</div>
-        <div class="prop-row" ${tip("lathe.zeroXTip")}>${T("lathe.zeroX")}<span style="display:flex;gap:4px;"><input type="number" id="lathe-zx" step="0.01" min="0" class="prop-input"><button id="lathe-zx-set" class="btn-secondary btn-compact">X</button></span></div>
-        <div class="prop-row" ${tip("lathe.zeroZTip")}>${T("lathe.zeroZ")}<span style="display:flex;gap:4px;"><input type="number" id="lathe-zz" step="0.01" value="0" class="prop-input"><button id="lathe-zz-set" class="btn-secondary btn-compact">Z</button></span></div>
-      </div>
-    </div>`;
+  return panelHtml("latheZero", t);
 }
 
 export function initLathePanel(log: (s: string) => void, redraw: () => void) {

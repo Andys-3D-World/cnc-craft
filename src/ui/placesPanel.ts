@@ -5,7 +5,7 @@
  * und Z bleibt immer, wie es ist. Nur GRBL-Familie und nur nach der Referenzfahrt: sonst stimmen Maschinen-Koordinaten nicht.
  * Texte (Namen) gehen durch esc().
  */
-import { t, T, tip } from "../i18n/i18n";
+import { t } from "../i18n/i18n";
 import { machine, MACHINE_EVENT, sendAndWait } from "../machine";
 import { app } from "../editor/editorState";
 import { checkpoint } from "../editor/history";
@@ -30,28 +30,15 @@ import { activePlace, dropPlace, machineKey, places, PLACES_CHANGED, putPlace, s
 import { fromZeroNow, placesNow, zeroBlockedNow } from "../placesRust";
 import { askChoice } from "./unsavedDialog";
 import { drawOptions, rustDraw } from "./rustLists";
+import { panelHtml } from "./panelTpl";
 
 let log: (s: string) => void = () => {};
 let redraw = () => {};
 let busy = false;
 
+// HTML aus Rust (src-wasm/panels.rs), Vorlage und Ersatz in panelTpl.ts
 export function placesSectionHtml(): string {
-  return `
-    <div class="menu-section-unified not-lathe not-ruida not-k40 not-marlin not-cut">
-      <h3 class="menu-trigger">${T("place.title")}</h3>
-      <div class="menu-body rp-box">
-        <div class="tool-scope">${T("place.hint")}</div>
-        <select id="place-list" class="prop-input" style="width:100%;"></select>
-        <div id="place-info" class="tool-info" style="line-height:1.45;"></div>
-        <button id="place-zero" class="btn-primary btn-compact" ${tip("place.zeroTip")}>🎯 ${T("place.zero")}</button>
-        <div class="rp-grid2">
-          <button id="place-new" class="btn-secondary btn-compact">➕ ${T("place.new")}</button>
-          <button id="place-edit" class="btn-secondary btn-compact">${T("place.edit")}</button>
-          <button id="place-jaws" class="btn-secondary btn-compact only-mill" ${tip("place.jawsTip")}>${T("place.jaws")}</button>
-          <button id="place-del" class="btn-secondary btn-compact">${T("rem.delete")}</button>
-        </div>
-      </div>
-    </div>`;
+  return panelHtml("placesSection", t);
 }
 
 const num = (k: string) => parseFloat(machine.settings.get(k) ?? "");

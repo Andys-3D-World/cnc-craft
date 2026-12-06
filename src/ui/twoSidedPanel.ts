@@ -10,7 +10,7 @@
  */
 import { dropLinks } from "../editor/linked";
 import { isLinked, unlinkShapes } from "../linkedCopies";
-import { t, T, tip, keysWithPrefix } from "../i18n/i18n";
+import { t, keysWithPrefix } from "../i18n/i18n";
 import { rustUiNow } from "../rustUi";
 import { app, bedSizeMm } from "../editor/editorState";
 import { bedSetup, hiddenShapes, setBedSetup, setHiddenShapes, showSide, sideShapes, twoSidedOn, viewSide } from "../editor/beds";
@@ -30,30 +30,14 @@ import {
   type Side, type TwoSidedSetup,
 } from "../twoSided";
 import { activeSetup, depthWarnings, partBoxes, pinWarnings, setThroughDepth } from "../twoSidedJob";
+import { panelHtml } from "./panelTpl";
 
 let redraw = () => {};
 let log: (s: string) => void = () => {};
 
+// HTML aus Rust (src-wasm/panels.rs), Vorlage und Ersatz in panelTpl.ts
 export function twoSidedSectionHtml(): string {
-  return `
-    <div class="menu-section-unified only-mill">
-      <h3 class="menu-trigger">${T("two.title")}</h3>
-      <div class="menu-body rp-box">
-        <div id="two-status" class="tool-info"></div>
-        <button id="two-setup" class="btn-secondary btn-compact" ${tip("two.setupTip")}>⇄ ${T("two.setup")}</button>
-        <div id="two-tools" style="display:none;flex-direction:column;gap:6px;">
-          <div class="rp-grid2">
-            <button id="two-show-front" class="btn-secondary btn-compact" ${tip("two.sideTip")}>${T("two.front")}</button>
-            <button id="two-show-back" class="btn-secondary btn-compact" ${tip("two.sideTip")}>${T("two.back")}</button>
-          </div>
-          <button id="two-copy" class="btn-secondary btn-compact" ${tip("two.copyTip")}>⧉ ${T("two.copy")}</button>
-          <button id="two-move" class="btn-secondary btn-compact" ${tip("two.moveTip")}>➜ ${T("two.move")}</button>
-          <button id="two-through" class="btn-secondary btn-compact" ${tip("two.throughTip")}>⤓ ${T("two.through")}</button>
-          <button id="two-check" class="btn-secondary btn-compact" ${tip("two.checkTip")}>✔ ${T("two.check")}</button>
-        </div>
-        <div class="tool-scope">${T("two.hint")}</div>
-      </div>
-    </div>`;
+  return panelHtml("twoSidedSection", t);
 }
 
 const sideName = (s: Side) => t(s === "front" ? "two.front" : "two.back");

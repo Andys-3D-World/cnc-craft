@@ -8,21 +8,22 @@
  * Sending to a cutting plotter over USB/serial (plotterSend.ts, plotsend.rs): only after the button and a yes in the
  * question; Stop here and in the job bar ends the sending after one small piece (then knife up).
  */
-import { t, T, tip } from "../i18n/i18n";
+import { t } from "../i18n/i18n";
 import { MODE_CHANGED, isPlotter } from "../machineMode";
 import { app, bedSizeMm } from "../editor/editorState";
 import { MM_TO_PIXEL } from "../shapeTransform";
 import { fmtLenU } from "../units";
 import {
-  plotterSettings, setPlotterSettings, plotterJob, askPlotter, plotterWarnTexts, plotterInApp, penOf, MAX_PENS,
+  plotterSettings, setPlotterSettings, plotterJob, askPlotter, plotterWarnTexts, plotterInApp, penOf,
   PLOTTER_CHANGED, type PlotterOutput, type PlotterSettings
 } from "../plotterJob";
-import { SEND_BAUDS, sendBlock } from "../plotterCore";
+import { sendBlock } from "../plotterCore";
 import { sendSettings, setSendSettings, sendState, startSend, stopSend, initPlotterSend, PLOTTER_SEND_EVENT, listUsbPlotters, isUsbPort } from "../plotterSend";
 import { listPorts } from "../machine";
 import { askChoice } from "./unsavedDialog";
 import { PROFILES } from "../machines/profiles";
 import { rustDraw } from "./rustLists";
+import { panelHtml } from "./panelTpl";
 
 const K = MM_TO_PIXEL;
 const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
@@ -32,80 +33,17 @@ let shown: PlotterOutput | null = null;
 let redrawFn: () => void = () => {};
 let logFn: (s: string) => void = () => {};
 
-const row = (key: string, field: string, tipKey?: string) =>
-  `<div class="prop-row"${tipKey ? " " + tip(tipKey) : ""}>${T(key)}${field}</div>`;
-const num = (id: string, step: string, min: string, max: string, unit = "") =>
-  `<input type="number" id="${id}" step="${step}" min="${min}" max="${max}" class="prop-input"${unit ? ` data-unit="${unit}"` : ""}>`;
-const check = (id: string, key: string, tipKey: string) =>
-  `<label class="prop-row" style="cursor:pointer;" ${tip(tipKey)}><span>${T(key)}</span><input type="checkbox" id="${id}" style="width:auto;"></label>`;
 
 /** Tab "Object": pen of the selected shapes (pen plotter only) */
+// HTML aus Rust (src-wasm/panels.rs), Vorlage und Ersatz in panelTpl.ts
 export function plotterPenHtml(): string {
-  return `
-    <div class="menu-section-unified only-plotter needs-sel" id="plt-pen-sec">
-      <h3 class="menu-trigger">${T("plt.penTitle")}</h3>
-      <div class="menu-body rp-box">
-        ${row("plt.pen", `<select id="plt-pen" class="prop-input" style="width: 150px;">${Array.from({ length: MAX_PENS }, (_, i) => `<option value="${i + 1}">${i + 1}</option>`).join("")}</select>`, "plt.penTip")}
-      </div>
-    </div>`;
+  return panelHtml("plotterPen", t);
 }
 
 /** Tab "Job": the plotter settings and the output */
+// HTML aus Rust (src-wasm/panels.rs), Vorlage und Ersatz in panelTpl.ts
 export function plotterSettingsHtml(): string {
-  return `
-    <div class="menu-section-unified only-plotter">
-      <h3 class="menu-trigger">✂️ ${T("plt.title")}</h3>
-      <div class="menu-body rp-box">
-        ${row("plt.kind", `<select id="plt-kind" class="prop-input" style="width: 150px;"><option value="cut">${T("plt.kind.cut")}</option><option value="pen">${T("plt.kind.pen")}</option></select>`, "plt.kindTip")}
-        ${row("plt.format", `<select id="plt-format" class="prop-input" style="width: 150px;"><option value="hpgl">${T("plt.format.hpgl")}</option><option value="gcode">${T("plt.format.gcode")}</option></select>`, "plt.formatTip")}
-        ${row("plt.speed", num("plt-speed", "1", "0", "2000"), "plt.speedTip")}
-        <div class="plt-cut">
-          ${row("plt.knifeOffset", num("plt-knife", "0.05", "0", "5"), "plt.knifeOffsetTip")}
-          ${row("plt.overcut", num("plt-overcut", "0.5", "0", "20"), "plt.overcutTip")}
-          ${row("plt.swivel", num("plt-swivel", "5", "0", "180", "none"), "plt.swivelTip")}
-          ${check("plt-turn", "plt.turn", "plt.turnTip")}
-        </div>
-        ${check("plt-inner", "plt.innerFirst", "plt.innerFirstTip")}
-        ${check("plt-optimize", "cam.optOrder", "cam.optOrderTip")}
-        ${check("plt-join", "plt.join", "plt.joinTip")}
-        ${check("plt-mirror", "plt.mirror", "plt.mirrorTip")}
-        ${check("plt-swap", "plt.swap", "plt.swapTip")}
-        ${check("plt-origin", "plt.origin", "plt.originTip")}
-        ${check("plt-onlysel", "plt.onlySel", "plt.onlySelTip")}
-        <div class="plt-gcode">
-          ${row("plt.travel", num("plt-travel", "1", "0", "2000"), "plt.travelTip")}
-          ${row("plt.penMode", `<select id="plt-penmode" class="prop-input" style="width: 150px;"><option value="z">${T("plt.penMode.z")}</option><option value="cmd">${T("plt.penMode.cmd")}</option></select>`, "plt.penModeTip")}
-          <div class="plt-z">
-            ${row("plt.zUp", num("plt-zup", "0.5", "-200", "200"), "plt.zUpTip")}
-            ${row("plt.zDown", num("plt-zdown", "0.1", "-200", "200"), "plt.zDownTip")}
-            ${row("plt.zFeed", num("plt-zfeed", "50", "1", "20000"))}
-          </div>
-          <div class="plt-cmd">
-            <div class="prop-row" ${tip("plt.cmdTip")}>${T("plt.upCmd")}<textarea id="plt-upcmd" rows="1" class="prop-input" spellcheck="false" style="font-family:monospace;resize:vertical;"></textarea></div>
-            <div class="prop-row" ${tip("plt.cmdTip")}>${T("plt.downCmd")}<textarea id="plt-downcmd" rows="1" class="prop-input" spellcheck="false" style="font-family:monospace;resize:vertical;"></textarea></div>
-            <div class="tool-scope" style="color:var(--color-warning);">${T("plt.cmdWarn")}</div>
-          </div>
-          ${row("plt.dwell", num("plt-dwell", "0.05", "0", "10", "none"), "plt.dwellTip")}
-        </div>
-        <div style="display:flex;gap:6px;margin-top:6px;">
-          <button id="plt-preview" type="button" class="btn-secondary" style="flex:1;" ${tip("plt.previewTip")}>👁 ${T("plt.preview")}</button>
-          <button id="plt-save" type="button" class="btn-secondary" style="flex:1;" ${tip("plt.saveTip")}>💾 ${T("plt.save")}</button>
-        </div>
-        <div id="plt-result" class="tool-scope" style="white-space:pre-line;"></div>
-        <div class="plt-send" style="border-top:1px solid var(--border-color);margin-top:8px;padding-top:6px;">
-          <div class="prop-row" ${tip("plt.send.portTip")}>${T("plt.send.port")}<span style="display:flex;gap:4px;align-items:center;"><select id="plt-port" class="prop-input" style="width: 150px;"></select><button id="plt-ports" type="button" class="btn-secondary btn-compact" ${tip("plt.send.refreshTip")}>🔄</button></span></div>
-          ${row("plt.send.baud", `<select id="plt-baud" class="prop-input" style="width: 150px;">${SEND_BAUDS.map(b => `<option value="${b}">${b}</option>`).join("")}</select>`, "plt.send.baudTip")}
-          ${row("plt.send.flow", `<select id="plt-flow" class="prop-input" style="width: 150px;"><option value="software">${T("plt.send.flow.software")}</option><option value="hardware">${T("plt.send.flow.hardware")}</option><option value="none">${T("plt.send.flow.none")}</option></select>`, "plt.send.flowTip")}
-          <div style="display:flex;gap:6px;margin-top:6px;">
-            <button id="plt-send" type="button" class="btn-primary" style="flex:1;" ${tip("plt.send.tip")}>▶ ${T("plt.send.button")}</button>
-            <button id="plt-send-stop" type="button" class="btn-secondary job-stop" ${tip("plt.send.stopTip")}>⏹ ${T("rp.stop")}</button>
-          </div>
-          <div id="plt-send-status" class="tool-scope"></div>
-          <div class="tool-scope">${T("plt.send.note")}</div>
-        </div>
-        <div class="tool-scope">${T("plt.untested")}</div>
-      </div>
-    </div>`;
+  return panelHtml("plotterSettings", t);
 }
 
 const el = <E extends HTMLElement>(id: string) => document.getElementById(id) as E | null;

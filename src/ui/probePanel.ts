@@ -23,7 +23,7 @@
  * mit derselben Zwei-Stufen-Messung. Nach jedem Punkt um „Abstand“ hoch, dann relativ zum nächsten Punkt (Schlangenlinie).
  * Vor der Rückfahrt zum ersten Punkt über den höchsten gemessenen Punkt. Beim Senden gleicht machineStream.ts Z aus.
  */
-import { t, T, tip } from "../i18n/i18n";
+import { t } from "../i18n/i18n";
 import { macroRunning } from "../macroRun";
 import { machine, MACHINE_EVENT, canCommand } from "../machine";
 import { getHeightMap, setHeightMap, setHeightMapEnabled, heightMapEnabled, heightRange, HEIGHTMAP_CHANGED, HeightMap } from "../heightMap";
@@ -32,63 +32,16 @@ import { probeSettings, saveProbe, ProbeSettings, LIFT_MAX, setProbeLog, step, s
 import { initXyProbe, xyProbeHtml } from "./xyProbePanel";
 import { toolChangeSettingsHtml, initToolChangeSettings, toolChangeBusy } from "./toolChangeDialog";
 import { smallStart } from "../rustSmallPaint";
+import { panelHtml } from "./panelTpl";
 
 const MAP_FEED = 1000;     // Fahrt zwischen den Punkten (mm/min)
 const MAP_MAX = 20;        // höchstens 20 × 20 Punkte
 const save = (_s: ProbeSettings) => saveProbe();
 
 
+// HTML aus Rust (src-wasm/panels.rs), Vorlage und Ersatz in panelTpl.ts
 export function probePanelHtml(): string {
-  // unit "mm": Länge ohne Einheit in der Beschriftung (mit "(mm)" im Text stellt sich das Feld von selbst um, siehe unitFields.ts)
-  const num = (id: string, key: string, step = "0.1", min = "", unit = "") =>
-    `<div class="prop-row" ${tip(key + "Tip")}>${T(key)}<input type="number" id="${id}" step="${step}" ${min ? `min="${min}"` : ""} ${unit ? `data-unit="${unit}"` : ""} class="prop-input"></div>`;
-  return `
-    <div class="menu-section-unified only-mill not-ruida not-k40 not-marlin" id="probe-section">
-      <h3 class="menu-trigger">${T("pr.title")}</h3>
-      <div class="menu-body rp-box">
-        <div class="pr-sub">${T("pr.plateTitle")}</div>
-        <div class="pr-live" id="pr-live" ${tip("pr.liveTip")}></div>
-        ${num("pr-plate", "pr.plate", "0.01", "0")}
-        <button id="pr-plate-go" class="btn-secondary" ${tip("pr.plateGoTip")}>⊥ ${T("pr.plateGo")}</button>
-
-        ${xyProbeHtml()}
-
-        <div class="pr-sub">${T("pr.sensorTitle")}</div>
-        <div class="rp-grid2">
-          ${num("pr-sx", "pr.sx", "0.1", "", "mm")}
-          ${num("pr-sy", "pr.sy", "0.1", "", "mm")}
-        </div>
-        <button id="pr-here" class="btn-secondary btn-compact" ${tip("pr.hereTip")}>📍 ${T("pr.here")}</button>
-        ${num("pr-sensorh", "pr.sensorH", "0.01")}
-        ${num("pr-material", "pr.material", "0.1", "0")}
-        <div id="pr-result" class="tool-scope"></div>
-        <button id="pr-sensor-go" class="btn-secondary" ${tip("pr.sensorGoTip")}>📏 ${T("pr.sensorGo")}</button>
-
-        <div class="pr-sub">${T("hm.title")}</div>
-        <div class="rp-grid2">
-          ${num("pr-mx", "hm.mx", "1", "1", "mm")}
-          ${num("pr-my", "hm.my", "1", "1", "mm")}
-          ${num("pr-mnx", "hm.mnx", "1", "2")}
-          ${num("pr-mny", "hm.mny", "1", "2")}
-        </div>
-        ${num("pr-hop", "hm.hop", "0.5", "1", "mm")}
-        <label class="prop-row" style="cursor:pointer;" ${tip("hm.mzeroTip")}>${T("hm.mzero")}<input type="checkbox" id="pr-mzero" style="width:auto;"></label>
-        <button id="pr-map-go" class="btn-secondary" ${tip("hm.goTip")}>🗺 ${T("hm.go")}</button>
-        <canvas id="pr-map-view" width="220" height="70" style="width:100%;height:70px;display:none;border-radius:4px;margin-top:4px;"></canvas>
-        <div id="pr-map-info" class="tool-scope"></div>
-        <label class="prop-row" style="cursor:pointer;" ${tip("hm.useTip")}>${T("hm.use")}<input type="checkbox" id="pr-map-use" style="width:auto;"></label>
-        <button id="pr-map-clear" class="btn-secondary btn-compact">🗑 ${T("hm.clear")}</button>
-
-        <details class="pr-more"><summary>${T("pr.more")}</summary>
-          ${num("pr-travel", "pr.travel", "1", "1")}
-          ${num("pr-fast", "pr.fast", "10", "10")}
-          ${num("pr-slow", "pr.slow", "1", "1")}
-          ${num("pr-lift", "pr.lift", "1", "0")}
-        </details>
-        ${toolChangeSettingsHtml()}
-        <div class="tool-scope">${T("pr.hint")}</div>
-      </div>
-    </div>`;
+  return panelHtml("probePanel", t, { xyProbe: xyProbeHtml(), tcSettings: toolChangeSettingsHtml() });
 }
 
 export function initProbePanel(log: (s: string) => void) {

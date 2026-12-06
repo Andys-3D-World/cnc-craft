@@ -5,20 +5,18 @@
  * eine Kopie der Werte (shape.cutData), das Werkzeug selbst bleibt unverändert. „Werte vom Werkzeug“ nimmt sie wieder weg.
  * Ablauf und Regeln: millProfiles.ts. Eingebaute Materialien werden je Form für ihr Werkzeug gerechnet (calcCutData).
  */
-import { t, tip } from "../i18n/i18n";
+import { t } from "../i18n/i18n";
 import { MATERIALS, materialName, calcCutData, toolForShape, toolSettings, TOOLS_CHANGED, getTool, activeTool } from "../toolLibrary";
 import { getMillProfiles, makeCutData, cleanCutData, cutDataFits, profileFitsDiameter, MILL_PROFILES_CHANGED } from "../millProfiles";
 import { extraOps } from "../ops";
 import { openMaterialDb } from "./materialDbDialog";
 import { fmtDia } from "../units";
 import { drawOptions, type SelOpt } from "./rustLists";
+import { panelHtml } from "./panelTpl";
 
 const MIXED = "__mixed__";
 const OTHER = "__other__";
 
-function esc(s: string): string {
-  return s.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
-}
 
 function selectedShapes(): any[] {
   const st = (window as any).cncState;
@@ -27,15 +25,9 @@ function selectedShapes(): any[] {
   return st.shapes.filter((s: any) => ids.has(s.id));
 }
 
+// HTML aus Rust (src-wasm/panels.rs), Vorlage und Ersatz in panelTpl.ts
 export function millProfilePickerHtml(): string {
-  return `
-    <div class="needs-sel" ${tip("mprof.tip")}>
-      <div class="tool-pick-row">
-        <select id="mprof-select" class="prop-input" aria-label="${esc(t("mprof.label"))}"></select>
-        <button id="mprof-manage" class="btn-secondary btn-icon" ${tip("mprof.manageTip")}>📚</button>
-      </div>
-      <div id="mprof-status" class="tool-scope"></div>
-    </div>`;
+  return panelHtml("millProfilePicker", t);
 }
 
 let lastSig = "";

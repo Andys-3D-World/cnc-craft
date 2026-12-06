@@ -11,7 +11,7 @@
  *   - Liste der Werkzeuge, die im Auftrag benutzt werden, in Fräs-Reihenfolge
  *     (Klick = alle Formen mit diesem Werkzeug auswählen)
  */
-import { t, T, tip } from "../i18n/i18n";
+import { t } from "../i18n/i18n";
 import {
   getTools, getTool, activeTool, setActiveTool, toolForShape, toolLabel, toolInfo, toolColor,
   TOOLS_CHANGED, MillingTool
@@ -19,6 +19,7 @@ import {
 import { openToolDialog } from "./toolEditor";
 import { orderToolGroups } from "../cam";
 import { drawOptions, rustDraw, type SelOpt } from "./rustLists";
+import { panelHtml } from "./panelTpl";
 
 const DEFAULT = "__default__";
 const MIXED = "__mixed__";
@@ -39,35 +40,15 @@ function esc(s: string): string {
 }
 
 /** HTML für den Abschnitt im Reiter "Objekt" */
+// HTML aus Rust (src-wasm/panels.rs), Vorlage und Ersatz in panelTpl.ts
 export function toolPickerHtml(): string {
-  return `
-    <div class="menu-section-unified only-mill">
-      <h3 class="menu-trigger">${T("tool.section")}</h3>
-      <div class="menu-body rp-box tool-picker">
-        <div class="tool-pick-row">
-          <span id="cam-tool-swatch" class="tool-dot tool-dot-lg"></span>
-          <select id="cam-tool-select" class="prop-input" ${tip("tool.selectTip")}></select>
-          <button id="cam-tool-edit" class="btn-secondary btn-icon" ${tip("tool.editTip")}>✎</button>
-          <button id="cam-tool-new" class="btn-secondary btn-icon" ${tip("tool.newTip")}>＋</button>
-        </div>
-        <div id="cam-tool-info" class="tool-info"></div>
-        <label class="prop-row needs-sel" ${tip("tool.restTip")}>${T("tool.rest")}
-          <select id="cam-rest-select" class="prop-input" style="width: 140px;"></select></label>
-        <div id="cam-tool-scope" class="tool-scope"></div>
-        <button id="cam-assign-tools" class="btn-secondary" style="width:100%;margin-top:6px;" ${tip("ops.assignTip")}>🔧 ${T("ops.assignTitle")}</button>
-      </div>
-    </div>`;
+  return panelHtml("toolPicker", t);
 }
 
 /** HTML für den Abschnitt im Reiter "Fräsen" */
+// HTML aus Rust (src-wasm/panels.rs), Vorlage und Ersatz in panelTpl.ts
 export function toolSummaryHtml(): string {
-  return `
-    <div class="menu-section-unified only-mill">
-      <h3 class="menu-trigger">${T("tool.jobTools")}</h3>
-      <div class="menu-body">
-        <div id="cam-tool-summary" class="tool-summary"></div>
-      </div>
-    </div>`;
+  return panelHtml("toolSummary", t);
 }
 
 let lastSig = "";

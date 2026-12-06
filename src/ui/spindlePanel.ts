@@ -18,11 +18,12 @@
 import { laserFire } from "../laserFire";
 import { latheSettings } from "../lathe/latheJob";
 import { isLathe } from "../machineMode";
-import { t, T, tip } from "../i18n/i18n";
+import { t } from "../i18n/i18n";
 import { machine, MACHINE_EVENT, RT, OV_MIN, OV_MAX, send, realtime, setOverride, canCommand } from "../machine";
 import { currentMachine } from "./machineWizard";
 import { plasmaSettings } from "../plasmaCuts";
 import { spindleCode, spindleInverted, setSpindleInverted } from "../spindleDir";
+import { panelHtml } from "./panelTpl";
 
 const KEY_RPM = "cnc_craft_spindle_rpm";
 const KEY_DIR = "cnc_craft_spindle_dir";
@@ -31,74 +32,9 @@ const KEY_LF_MAX = "cnc_craft_laser_test_max";
 const KEY_PILOT = "cnc_craft_plasma_pilot_time";
 const TORCH_MAX_MS = 3000;
 
+// HTML aus Rust (src-wasm/panels.rs), Vorlage und Ersatz in panelTpl.ts
 export function spindlePanelHtml(): string {
-  const slider = (id: string) =>
-    `<input type="range" id="${id}" class="ov-slider" min="${OV_MIN}" max="${OV_MAX}" step="1" value="100" list="ov-ticks">`;
-  return `
-    <div class="menu-section-unified not-ruida not-k40" id="spindle-section">
-      <h3 class="menu-trigger"><span class="mill-lathe">${T("sp.titleMill")}</span><span class="only-laser">${T("sp.titleLaser")}</span><span class="only-plasma">${T("sp.titlePlasma")}</span></h3>
-      <div class="menu-body rp-box">
-        <datalist id="ov-ticks"><option value="50"></option><option value="100"></option><option value="150"></option></datalist>
-
-        <!-- ===== Fräse: Spindel ===== -->
-        <div class="mill-lathe sp-block">
-          <div class="sp-state-row"><span id="sp-state" class="sp-state sp-off">${T("sp.off")}</span><span id="sp-max" class="sp-max"></span></div>
-          <div class="prop-row" ${tip("sp.rpmTip")}>${T("sp.rpm")}<input type="number" id="sp-rpm" min="0" step="100" class="prop-input"></div>
-          <div class="rp-grid2 sp-dir">
-            <label ${tip("sp.cwTip")}><input type="radio" name="sp-dir" value="M3" checked> ↻ ${T("sp.cw")}</label>
-            <label ${tip("sp.ccwTip")}><input type="radio" name="sp-dir" value="M4"> ↺ ${T("sp.ccw")}</label>
-          </div>
-          <label class="prop-row sp-invert" style="cursor:pointer;" ${tip("sp.invertTip")}><span>${T("sp.invert")}</span><input type="checkbox" id="sp-invert" style="width:auto;"></label>
-          <div class="sp-btns">
-            <button id="sp-on" class="btn-primary" ${tip("sp.onTip")}>▶ ${T("sp.on")}</button>
-            <button id="sp-off" class="btn-secondary sp-stop" ${tip("sp.offTip")}>■ ${T("sp.offBtn")}</button>
-          </div>
-        </div>
-
-        <!-- ===== Laser: Testschuss ===== -->
-        <div class="only-laser sp-block">
-          <div class="prop-row" ${tip("lf.powerTip")}>${T("lf.power")}<input type="number" id="lf-power" min="0.1" max="100" step="0.5" class="prop-input"></div>
-          <div class="prop-row" ${tip("lf.maxTip")}>${T("lf.max")}<input type="number" id="lf-max" min="1" max="30" step="1" class="prop-input"></div>
-          <button id="lf-fire" class="btn-secondary sp-fire" ${tip("lf.fireTip")}>🔴 ${T("lf.fire")}</button>
-          <div class="tool-scope">${T("lf.safety")}</div>
-        </div>
-
-        <!-- ===== Plasma: THC + Brenner-Test ===== -->
-        <div class="only-plasma sp-block">
-          <div class="sp-state-row"><span id="thc-state" class="sp-state sp-off"></span></div>
-          <div class="sp-btns">
-            <button id="thc-on" class="btn-secondary" ${tip("thc.onTip")}>${T("thc.on")}</button>
-            <button id="thc-off" class="btn-secondary" ${tip("thc.offTip")}>${T("thc.off")}</button>
-          </div>
-          <div class="sp-pilot">
-            <div class="prop-row" ${tip("pl.pilotTimeTip")}>${T("pl.pilotTime")}<input type="number" id="pl-pilot-time" min="0.2" max="2" step="0.1" class="prop-input"></div>
-            <button id="pl-pilot" class="btn-secondary sp-fire" ${tip("pl.pilotTip")}>✨ ${T("pl.pilot")}</button>
-          </div>
-          <button id="pl-fire" class="btn-secondary sp-fire" ${tip("pl.fireTip")}>⚡ ${T("pl.fire")}</button>
-          <div id="thc-manual-hint" class="tool-scope"></div>
-        </div>
-
-        <!-- ===== Overrides ===== -->
-        <div class="sp-ov-title">${T("m.overrides")}</div>
-        <div class="m-ov-row"><span>${T("m.ovFeed")}</span>
-          <button class="btn-secondary btn-icon" data-rt="feedMinus10">−</button>
-          <button class="btn-secondary m-ov-val" data-rt="feed100" id="ov-feed-val" ${tip("m.ovResetTip")}>100%</button>
-          <button class="btn-secondary btn-icon" data-rt="feedPlus10">+</button></div>
-        ${slider("ov-feed-slider")}
-        <div class="not-plasma not-marlin">
-          <div class="m-ov-row"><span><span class="mill-lathe">${T("sp.ovSpindle")}</span><span class="only-laser">${T("sp.ovPower")}</span></span>
-            <button class="btn-secondary btn-icon" data-rt="spindleMinus10">−</button>
-            <button class="btn-secondary m-ov-val" data-rt="spindle100" id="ov-spindle-val" ${tip("m.ovResetTip")}>100%</button>
-            <button class="btn-secondary btn-icon" data-rt="spindlePlus10">+</button></div>
-          ${slider("ov-spindle-slider")}
-        </div>
-        <div class="m-ov-row not-marlin"><span>${T("m.ovRapid")}</span>
-          <button class="btn-secondary m-ov-small" data-rt="rapid25">25%</button>
-          <button class="btn-secondary m-ov-small" data-rt="rapid50">50%</button>
-          <button class="btn-secondary m-ov-small" data-rt="rapid100" id="ov-rapid-val">100%</button></div>
-        <div class="tool-scope">${T("sp.ovHint")}</div>
-      </div>
-    </div>`;
+  return panelHtml("spindlePanel", t, { ovMin: String(OV_MIN), ovMax: String(OV_MAX) });
 }
 
 function get(k: string): string { try { return localStorage.getItem(k) || ""; } catch { return ""; } }

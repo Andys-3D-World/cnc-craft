@@ -7,12 +7,12 @@
  *  - Abfrage beim Start / beim Wechsel der Maschinenart: "Liegt die Platte noch drauf?"
  *  - Nach einem Job an der Maschine: verbrauchte Fläche automatisch markieren
  */
-import { t, T, tip, ph } from "../i18n/i18n";
+import { t, tip } from "../i18n/i18n";
 import {
   getStock, hasUsedArea, usedPercent, newPlate, undoLastMark, markFromGcode, cutWidthFor,
   setStockPose, newOwnPlate, resetPlate, findFreeSpot, stockOptions, saveStockOptions, drawStockPreview, STOCK_CHANGED, plateSnapshot, loadPlateSnapshot
 } from "../stock";
-import { cleanRemnants, dropRemnant, freeArea, putRemnant, MAX_NAME, type Remnant } from "../remnants";
+import { cleanRemnants, dropRemnant, freeArea, putRemnant, type Remnant } from "../remnants";
 import { getMachineMode, MODE_CHANGED, MachineMode } from "../machineMode";
 import { translateShape, groupBounds, MM_TO_PIXEL } from "../shapeTransform";
 import { updateDimensionInputs } from "../uiInputs";
@@ -20,47 +20,16 @@ import { checkpoint } from "../editor/history";
 import { generateGcodeFull } from "../cam";
 import { icon } from "./icons";
 import { drawOptions, rustDraw } from "./rustLists";
+import { panelHtml } from "./panelTpl";
 
 function state(): any { return (window as any).cncState; }
 function esc(s: string): string {
   return s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c] as string));
 }
 
+// HTML aus Rust (src-wasm/panels.rs), Vorlage und Ersatz in panelTpl.ts
 export function stockSectionHtml(): string {
-  return `
-    <div class="menu-section-unified not-lathe not-cut">
-      <h3 class="menu-trigger">${T("stock.title")}</h3>
-      <div class="menu-body rp-box">
-        <div id="stock-status" class="tool-info"></div>
-        <label class="prop-row" style="cursor:pointer;"><span>${T("stock.show")}</span><input type="checkbox" id="stock-show" style="width:auto;"></label>
-        <label class="prop-row" style="cursor:pointer;" ${tip("stock.skipUsedTip")}><span>${T("stock.skipUsed")}</span><input type="checkbox" id="stock-skip-used" style="width:auto;"></label>
-        <div class="prop-row">${T("stock.w")}<input type="number" id="stock-w" min="1" step="10" class="prop-input"></div>
-        <div class="prop-row">${T("stock.h")}<input type="number" id="stock-h" min="1" step="10" class="prop-input"></div>
-        <div class="prop-row" ${tip("stock.thickTip")}>${T("stock.thick")}<input type="number" id="stock-thick" min="0" max="1000" step="0.5" class="prop-input"></div>
-        <div class="prop-row" ${tip("stock.posTip")}>${T("stock.x")}<input type="number" id="stock-x" step="1" class="prop-input"></div>
-        <div class="prop-row" ${tip("stock.posTip")}>${T("stock.y")}<input type="number" id="stock-y" step="1" class="prop-input"></div>
-        <div class="rp-grid2">
-          <button id="stock-fit" class="btn-secondary btn-compact" ${tip("stock.fitTip")}>${T("stock.fit")}</button>
-          <button id="stock-reset" class="btn-secondary btn-compact" ${tip("stock.resetTip")}>${T("stock.reset")}</button>
-        </div>
-        <button id="stock-through" class="btn-secondary btn-compact only-mill" ${tip("stock.throughTip")}>${T("stock.through")}</button>
-        <div class="prop-row" ${tip("stock.marginTip")}>${T("stock.margin")}<input type="number" id="stock-margin" min="0" step="0.5" class="prop-input"></div>
-        <button id="stock-mark" class="btn-secondary btn-compact" ${tip("stock.markTip")}>✔ ${T("stock.mark")}</button>
-        <div class="rp-grid2">
-          <button id="stock-undo" class="btn-secondary btn-compact" ${tip("stock.undoTip")}>↶ ${T("stock.undo")}</button>
-          <button id="stock-new" class="btn-secondary btn-compact" ${tip("stock.newTip")}>🆕 ${T("stock.new")}</button>
-        </div>
-        <div class="tool-scope">${T("stock.hint")}</div>
-        <div class="prop-row" ${tip("rem.tip")}><span>${T("rem.title")}</span>
-          <select id="rem-list" class="prop-input" style="width: 150px;"></select></div>
-        <div class="rp-grid2">
-          <button id="rem-load" class="btn-secondary btn-compact" ${tip("rem.loadTip")}>${T("rem.load")}</button>
-          <button id="rem-delete" class="btn-secondary btn-compact">${T("rem.delete")}</button>
-        </div>
-        <div class="prop-row"><input type="text" id="rem-name" class="prop-input" maxlength="${MAX_NAME}" style="flex:1;min-width:0;width:auto;" ${ph("rem.namePh")}>
-          <button id="rem-save" class="btn-secondary btn-compact" style="flex:none;width:auto;" ${tip("rem.saveTip")}>${T("rem.save")}</button></div>
-      </div>
-    </div>`;
+  return panelHtml("stockSection", t);
 }
 
 /** Knopf für die Werkzeugleiste */
