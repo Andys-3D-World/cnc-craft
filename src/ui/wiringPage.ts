@@ -14,6 +14,8 @@ import { t } from "../i18n/i18n";
 import { BOARDS, COMPS, OPTIONAL_COMPS, CompId, Board, BConn, Deco, Part, Hookup, getBoard, sensorHookup, SensorType, SensorVolt } from "../wiring/boards";
 import { DRIVERS, getDriver, msFor, Ms } from "../wiring/drivers";
 import { rustDraw } from "./rustLists";
+import { options } from "../editor/editorState";
+import { loadRustUi } from "../rustUi";
 
 const KEY_BOARD = "cnc_craft_wiring_board";
 const KEY_LEVEL = "cnc_craft_wiring_level";
@@ -520,7 +522,16 @@ function senPanel(inputs: Board["inputs"], type: SensorType, volt: SensorVolt, c
   return h;
 }
 
+/** Schalter „Rust“: die ganze Seite (Plan, Klicks, gemerkte Wahl) läuft in Rust (src-ui/wiringpw.rs); die Board- und
+ *  Treiber-Daten kommen roh von hier. Ohne Rust: initWiringPageTs. */
 export function initWiringPage() {
+  if (!options.rust2d) return initWiringPageTs();
+  void loadRustUi().then(ui => ui?.wiring_init ? ui.wiring_init({
+    t, boards: BOARDS, comps: COMPS, optional: OPTIONAL_COMPS, drivers: DRIVERS, getBoard, sensorHookup, getDriver, msFor,
+  }) : initWiringPageTs());
+}
+
+export function initWiringPageTs() {
   const root = document.getElementById("wiring-page");
   if (!root) return;
   let boardId = get(KEY_BOARD, "");
