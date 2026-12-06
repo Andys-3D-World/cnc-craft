@@ -111,6 +111,7 @@ mod gamepadw;
 mod startchkw;
 mod jobtoolw;
 mod wiringpw;
+mod camzerow;
 #[path = "../src-tauri/src/remnants.rs"]
 mod remnants;
 #[path = "../src-wasm/serialtext.rs"]

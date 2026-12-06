@@ -16,6 +16,8 @@ import { cam, saveCam, setStatus } from "./camera";
 import { camNow, drivePlanInRust, topZSettings } from "./cameraOffsetRust";
 import { stopCount } from "../stopSignal";
 import { crosshairToPixel, pixelToCrosshair, zeroBlockReason, type DrivePlan, type Offset, type OffsetProblem } from "./cameraOffset";
+import { options } from "../editor/editorState";
+import { loadRustUi } from "../rustUi";
 
 /** Sichere Höhe über dem Werkstück-Nullpunkt, wie bei „Zum Nullpunkt fahren“ */
 const SAFE_Z = 5;
@@ -26,6 +28,35 @@ let adjusting = false;
 let driving = false;
 /** Assistent „Offset messen“: 1 = Marke machen, 2 = Fadenkreuz auf die Marke, 3 = Ergebnis */
 let wiz: null | { step: 1 | 2 | 3; conn: string; port: string; mark: number[]; result: Offset | null } = null;
+/** Schalter „Rust“: der ganze Teil läuft in Rust (src-ui/camzerow.rs), sobald geladen – außer das Fenster wurde schon
+ *  hier verbunden (dann bleibt es dabei). Senden, Stopp-Zähler und die Kamera-Einstellungen bleiben hier (host). */
+let rz: any = null;
+let tsWired = false;
+
+function zeroHost() {
+  return {
+    t, log: (s: string) => log(s), machine, cam, saveCam, setStatus, activeMachineId, sendAndWait, freshStatus, stopCount,
+    jogCancel: () => realtime(RT.jogCancel),
+    busy: () => toolChangeBusy() || probeRunning() || macroRunning(),
+    blockReason: zeroBlockReason,
+    camNow: (c: unknown[]) => camNow(c),
+    topZ: () => topZSettings(machine.settings),
+    drivePlan: drivePlanInRust,
+    toPixel: crosshairToPixel,
+    toCentre: pixelToCrosshair
+  };
+}
+
+/** Nur für den Zwillings-Test: Rust-Teil an (true) oder die Fassung hier (false); danach das Fenster neu verbinden */
+export function pickCameraZero(rust: boolean): boolean {
+  if (!rust) { rz = null; return true; }
+  const ui = rustUiNowZero;
+  if (!ui) return false;
+  ui.camz_init(zeroHost());
+  rz = ui;
+  return true;
+}
+let rustUiNowZero: any = null;
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T | null;
 function esc(s: string): string {
@@ -51,6 +82,7 @@ function currentOffset(): Offset | null {
 // ---------------------------------------------------------------------
 
 export function crosshairHtml(): string {
+  if (rz) return rz.camz_crosshair_html();
   return `<div class="cam-xh" id="cam-xh" style="display:none;"><i class="cam-xh-h"></i><i class="cam-xh-v"></i><b></b></div>`;
 }
 
@@ -65,6 +97,7 @@ function mediaSize(): { w: number; h: number } | null {
 }
 
 export function positionCrosshair() {
+  if (rz) { rz.camz_position(); return; }
   const box = $("cam-view"), xh = $("cam-xh");
   if (!box || !xh) return;
   const size = mediaSize();
@@ -88,6 +121,7 @@ function setCentreFromPointer(e: PointerEvent) {
 }
 
 export function stopCrosshairAdjust() {
+  if (rz) { rz.camz_stop_adjust(); return; }
   adjusting = false;
   $("cam-view")?.classList.remove("cam-adjust");
   $("cam-xh-adj")?.classList.remove("active");
@@ -98,6 +132,7 @@ export function stopCrosshairAdjust() {
 // ---------------------------------------------------------------------
 
 export function zeroPanelHtml(): string {
+  if (rz) return rz.camz_panel_html();
   return `
     <div class="cam-xh-panel" id="cam-xh-panel" style="display:none;">
       <div class="cam-bar">
@@ -120,6 +155,8 @@ export function zeroPanelHtml(): string {
 
 /** Knöpfe verbinden (bei jedem Neuaufbau des Fensters) */
 export function wireCameraZero() {
+  if (rz) { rz.camz_wire(); return; }
+  tsWired = true;
   const box = $("cam-view");
   if (!box) return;
   new ResizeObserver(() => positionCrosshair()).observe(box);
@@ -189,6 +226,7 @@ function growWindowForPanel() {
 
 /** Anzeige an den Maschinen-Zustand anpassen (läuft bei jedem Statusbericht, also nur leichte Änderungen) */
 export function syncCameraZero() {
+  if (rz) { rz.camz_sync(); return; }
   const panel = $("cam-xh-panel");
   if (!panel) return;
   panel.style.display = cam.xh ? "" : "none";
@@ -435,6 +473,11 @@ async function setZeroDriving(off: Offset, conn: string) {
 
 export function initCameraZero(logFn: (s: string) => void) {
   log = logFn;
+  if (options.rust2d) void loadRustUi().then(ui => {
+    if (!ui?.camz_init) return;
+    rustUiNowZero = ui;
+    if (!tsWired) { ui.camz_init(zeroHost()); rz = ui; }
+  });
   window.addEventListener(MACHINE_EVENT, () => {
     if ($("cam-win")?.style.display !== "none") syncCameraZero();
   });
