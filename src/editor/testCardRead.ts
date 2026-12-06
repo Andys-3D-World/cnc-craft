@@ -3,12 +3,13 @@
  * Schnittbreite und Versatz hin/zurück in die Einstellungen übernehmen (mit Rückfrage).
  * Alles kommt aus den Formen der Karte (readCells), nie aus einer Tabelle. Rechnung: testCard.ts.
  */
-import { app } from "./editorState";
+import { app, options } from "./editorState";
+import { loadRustUi } from "../rustUi";
 import { readGen } from "./genRun";
 import { addOwnPreset } from "../ownPresets";
 import { setLaserSettings } from "../laserLayers";
 import { formatScanText } from "../scanOffset";
-import { t } from "../i18n/i18n";
+import { keysWithPrefix, t } from "../i18n/i18n";
 import { tcDivHtml, tcDlgHtml, tcHelpHtml, tcTableHtml, type TcKind } from "../ui/smallDlgHtml";
 import { presetFromCell, presetName, readCells, withKerf, type ReadCell } from "../testCard";
 
@@ -60,6 +61,31 @@ function pickTable(cells: ReadCell[], kind: TcKind, onPick: () => void, perRow =
 }
 
 export function openTestCardRead(shapes: any[], settings: Record<string, any>, log: (s: string) => void) {
+  // Schalter „Rust“: ganzes Fenster aus Rust (src-ui/tcw.rs), Felder, Vorlage und Versatz-Text rechnet src-wasm/tcread.rs.
+  // Hier bleibt nur Speichern und Protokoll. Ohne Rust (oder wenn die Formen nicht als JSON gehen) das bisherige Fenster
+  if (options.rust2d) {
+    void loadRustUi().then(ui => {
+      let cards: string | null = null;
+      try {
+        // nur, was das Ablesen braucht; NaN/Infinity als Text (Number() liest es in Rust gleich)
+        cards = JSON.stringify(shapes.map(s => ({ cardCell: s?.cardCell, laserOverride: s?.laserOverride })),
+          (_k, v) => typeof v === "number" && !Number.isFinite(v) ? String(v) : v);
+      } catch { /* bisheriges Fenster */ }
+      if (!ui?.open_test_card_read || cards === null) { openTestCardReadTs(shapes, settings, log); return; }
+      document.getElementById("tc-read-overlay")?.remove();
+      const texts = Object.fromEntries(keysWithPrefix("tcard.").map(k => [k, t(k)]));
+      ui.open_test_card_read(JSON.stringify(texts), cards, settings.material, settings.thickness, {
+        save: (name: string, preset: Record<string, unknown>) => { addOwnPreset("laser", name, preset); log(t("tcard.saved", { name })); },
+        kerf: (k: number) => { setLaserSettings({ kerf: k }); kerfIntoGenerators(k); log(t("tcard.kerfSaved", { k })); },
+        scan: (points: { speed: number; mm: number }[], list: string) => { setLaserSettings({ scanOffsets: points }); log(t("tcard.scanSaved", { list })); },
+      });
+    });
+    return;
+  }
+  openTestCardReadTs(shapes, settings, log);
+}
+
+function openTestCardReadTs(shapes: any[], settings: Record<string, any>, log: (s: string) => void) {
   document.getElementById("tc-read-overlay")?.remove();
   const ov = document.createElement("div");
   ov.id = "tc-read-overlay";

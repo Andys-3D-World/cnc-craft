@@ -72,6 +72,10 @@ mod jobw;
 mod jobdlg;
 mod smallw;
 mod slw;
+mod tcw;
+#[path = "../src-wasm/tcread.rs"]
+#[allow(dead_code)]
+mod tcread;
 #[path = "../src-wasm/shapelib.rs"]
 #[allow(dead_code)]
 mod shapecalc;
