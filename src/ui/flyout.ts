@@ -26,14 +26,6 @@ export function flyCur(group: string, items: FlyItem[]): string {
   return (items.find(i => i[0] === last[group]) || items[0])[0];
 }
 
-/** Name + Tastenkürzel aus dem Hinweis: "Rechteck (R) – Shift = Quadrat" → "Rechteck", "R" */
-export function labelOf(tipText: string): { name: string; key: string } {
-  // nur echte Tastenkürzel: einzelner Buchstabe, F-Taste oder Strg/Shift/Alt+… (nicht „(Fase)“)
-  const key = (tipText.match(/\(((?:Strg|Ctrl|Cmd|Shift|Alt)\+[^()]{1,16}|[A-Z]|F\d{1,2}|Entf|Del)\)/) || [])[1] || "";
-  const name = tipText.split(/\s+[–—-]\s+|:\s|\s\(/)[0].trim();
-  return { name: name || tipText, key };
-}
-
 /** Nach dem Einfügen der Leisten aufrufen (vor toolsHandler/commands ist egal – die binden data-tool/data-cmd selbst) */
 export function initFlyouts() {
   // Aufklappen, Namen und gemerkte Werkzeuge macht src-ui/flyw.rs

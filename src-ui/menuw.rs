@@ -1,6 +1,6 @@
 //! MENÜS UND STARTSEITE ALS RUST-OBERFLÄCHE (Schalter „Rust“):
 //! - Rechtsklick-Menü (`src/ui/contextMenu.ts`): eine Menü-Ebene; Öffnen, Platzieren, Tasten und die Befehle bleiben dort.
-//! - Befehlssuche (`src/ui/commandPalette.ts`): die Trefferliste; Suchen, Pfeiltasten und Ausführen bleiben dort.
+//! - Befehlssuche (Fenster, Suchen, Pfeiltasten und Ausführen in `cmdkw.rs`): die Trefferliste.
 //! - Startseite (`src/ui/startPage.ts`): zuletzt benutzte Projekte; Öffnen, Prüfen und Entfernen bleiben dort.
 //! Klicks melden die Teile über `host` (Funktionen des Fensters) mit der Nummer des Eintrags. Namen, Pfade und
 //! Ebenen-Namen kommen nur als Text in die Oberfläche; Symbole sind eigene SVGs des Programms.
