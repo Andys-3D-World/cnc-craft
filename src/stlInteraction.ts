@@ -17,7 +17,7 @@ import { stampImport, type MeshCut } from "./reimportMatch";
 import { updateDimensionInputs } from "./uiInputs";
 import { assignPartGroups } from "./editor/parts";
 import { checkedPartGroups } from "./editor/editMathRust";
-import { parse3mf, parseObj, parseStep, MODEL_EXTENSIONS } from "./importers/meshImport";
+import { parseStep, MODEL_EXTENSIONS } from "./importers/meshImport";
 import { meshInRust } from "./importers/meshRust";
 import { t } from "./i18n/i18n";
 import { recognizeFeatures, FeatureResult } from "./meshFeatures";
@@ -70,9 +70,9 @@ export async function openStlFromBytes(
   appendToConsole(t("stl.reading", { name: fileName }));
   const ext = (fileName.split(".").pop() || "").toLowerCase();
   let mesh;
-  // 3MF/OBJ: in der App liest Rust (meshimport.rs) die Datei, sonst oder wenn Rust scheitert das Fenster
-  if (ext === "3mf") mesh = await meshInRust("3mf", binary) ?? await parse3mf(binary);
-  else if (ext === "obj") { mesh = await meshInRust("obj", binary) ?? parseObj(binary); appendToConsole(t("m3d.objUnits")); }
+  // 3MF/OBJ: nur Rust (meshimport.rs) – in der App direkt, sonst als WebAssembly
+  if (ext === "3mf") mesh = await meshInRust("3mf", binary);
+  else if (ext === "obj") { mesh = await meshInRust("obj", binary); appendToConsole(t("m3d.objUnits")); }
   else if (ext === "step" || ext === "stp") {
     appendToConsole(t("m3d.stepWait"));
     const t0 = performance.now();

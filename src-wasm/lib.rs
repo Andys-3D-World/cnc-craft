@@ -33,6 +33,7 @@ pub mod connlist;
 pub mod shapelib;
 pub mod tcread;
 pub mod camwin;
+pub mod zipread;
 
 #[path = "../src-tauri/src/jsmath.rs"] pub mod jsmath;
 #[path = "../src-tauri/src/gcodesim.rs"] pub mod gcodesim;
@@ -40,6 +41,7 @@ pub mod camwin;
 #[path = "../src-tauri/src/importdxf.rs"] pub mod importdxf;
 #[path = "../src-tauri/src/importplt.rs"] pub mod importplt;
 #[path = "../src-tauri/src/importsvg.rs"] pub mod importsvg;
+#[path = "../src-tauri/src/meshimport.rs"] pub mod meshimport;
 #[path = "../src-tauri/src/shapes.rs"] pub mod shapes;
 #[path = "../src-tauri/src/trim.rs"] pub mod trim;
 #[path = "../src-tauri/src/twosided.rs"] pub mod twosided;
@@ -1050,6 +1052,40 @@ fn rotary_wrap(data: &[u8]) -> Result<Vec<u8>, String> {
 
 fn dispatch_bin(cmd: &str, data: &[u8]) -> Result<Vec<u8>, String> {
     match cmd {
+        // 3MF / OBJ einlesen (meshimport.rs, wie import_mesh_data in der App): meshBody aus stlMesh.ts. Antwort: Kopf
+        // { err } (Fehler-Art, z. B. "badIndex line 3"; dann keine Daten) oder {}, dann die Eckpunkte als f32
+        "import_mesh" => {
+            let r = meshimport::split_body(data).and_then(|(h, d)| meshimport::positions_raw(&h, d));
+            Ok(match r {
+                Ok(raw) => bin_with_head(&json!({}), &[&raw]),
+                Err(e) => bin_with_head(&json!({ "err": e }), &[]),
+            })
+        }
+        // ZIP: Inhaltsverzeichnis (zipread.rs). Antwort: Kopf { names, cand } oder { err: "zip-invalid" }
+        "zip_list" => Ok(match zipread::directory(data) {
+            Ok(d) => bin_with_head(&json!({ "names": d.iter().map(|i| i.name.as_str()).collect::<Vec<_>>(),
+                "cand": d.iter().map(|i| i.cand).collect::<Vec<_>>() }), &[]),
+            Err(e) => bin_with_head(&json!({ "err": e }), &[]),
+        }),
+        // ZIP: ausgewählte Dateien entpacken. Daten: u32 Kopflänge, Kopf { pick, maxFiles, maxFile, maxTotal }, ZIP.
+        // Antwort: Kopf { names, sizes } und die Dateien hintereinander, oder { err: "too-big" | "zip-invalid" }
+        "zip_files" => {
+            if data.len() < 4 {
+                return Err("zip_files: data".into());
+            }
+            let hl = u32::from_le_bytes([data[0], data[1], data[2], data[3]]) as usize;
+            let a: Value = serde_json::from_slice(data.get(4..4 + hl).ok_or("zip_files: head")?).map_err(|e| e.to_string())?;
+            let pick: Vec<usize> = parse(&a, "pick")?;
+            let lim = |k: &str| a.get(k).and_then(|x| x.as_f64()).filter(|x| *x >= 0.0).map(|x| x as usize).ok_or(format!("zip_files: {k}"));
+            Ok(match zipread::files(&data[4 + hl..], &pick, lim("maxFiles")?, lim("maxFile")?, lim("maxTotal")?) {
+                Ok(f) => {
+                    let head = json!({ "names": f.iter().map(|x| x.0.as_str()).collect::<Vec<_>>(), "sizes": f.iter().map(|x| x.1.len()).collect::<Vec<_>>() });
+                    let refs: Vec<&[u8]> = f.iter().map(|x| x.1.as_slice()).collect();
+                    bin_with_head(&head, &refs)
+                }
+                Err(e) => bin_with_head(&json!({ "err": e }), &[]),
+            })
+        }
         "rotary_wrap" => rotary_wrap(data),
         // Schattiertes Bild der offenen STL-Sitzung (stlshade.rs): JSON { view, w, h } (Leinwand). Antwort: Kopf mit der
         // Einpassung { scale, cx, cy, cu, cv, cw, w, h } (w, h = doppelte Größe), dann RGBA

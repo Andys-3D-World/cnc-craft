@@ -1,5 +1,6 @@
-//! 3MF- UND OBJ-IMPORT – Zwilling von `parse3mf` (src/importers/meshImport.ts mit dem Schnell-Leser meshScan.ts) und
-//! `parseObjBytes` (src/importers/objParse.ts).
+//! 3MF- UND OBJ-IMPORT – der einzige Leser: in der App direkt (import_mesh_data), im Fenster als WebAssembly
+//! (src-wasm, Befehl import_mesh). Früher gab es dazu TypeScript-Zwillinge (parse3mf, meshScan.ts, objParse.ts); deren
+//! Ergebnisse sind in den gemeinsamen Fällen festgehalten.
 //!
 //! 3MF: ZIP lesen, Deflate entpacken, die großen <vertices>/<triangles>-Listen direkt aus den Bytes lesen (wie
 //! extractMeshLists), den kleinen XML-Rest (Objekte, Bauteile, Bau-Liste, Einheit) mit einem einfachen XML-Leser.

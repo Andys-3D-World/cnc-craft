@@ -9,8 +9,7 @@ import { bedSizeMm } from "../editor/editorState";
 import { checkpoint } from "../editor/history";
 import { createCircle, createPolyline, newId, MM_TO_PIXEL } from "../shapeTransform";
 import { updateDimensionInputs } from "../uiInputs";
-import { inflateLimited } from "../importers/inflateLimit";
-import { readZipDirectory, readZipEntry } from "../importers/meshImport";
+import { unzipFiles } from "../zipRead";
 import { decodeText } from "../importers/common";
 import { boardOf, buildDescs, holeMode, holesOff, PcbFile, pickHoleTool, readPcbFile, Role, Board } from "../pcb/pcbJob";
 import { bySize } from "../pcb/excellon";
@@ -29,17 +28,13 @@ export const PCB_EXTENSIONS = ["gbr", "ger", "gtl", "gbl", "gko", "gm1", "gm3", 
 
 async function filesFrom(name: string, bytes: Uint8Array): Promise<PcbFile[]> {
   if (bytes[0] === 0x50 && bytes[1] === 0x4b) {
+    // entpackt in Rust (zipRead.ts → src-wasm/zipread.rs), mit Grenzen je Datei und zusammen
+    const got = await unzipFiles(bytes, n => !/__MACOSX|\.(pdf|png|jpe?g|csv|step|stp|wrl|gbrjob)$/i.test(n),
+      { maxFiles: 300, maxFile: ZIP_MAX, maxTotal: TEXT_MAX })
+      .catch(e => { throw String(e).includes("zip-invalid") ? new Error(t("m3d.errZip")) : e; });
     const out: PcbFile[] = [];
-    let total = 0;
-    for (const e of readZipDirectory(bytes).slice(0, 300)) {
-      if (e.name.endsWith("/") || /__MACOSX|\.(pdf|png|jpe?g|csv|step|stp|wrl|gbrjob)$/i.test(e.name)) continue;
-      const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), start = e.offset + 30 + dv.getUint16(e.offset + 26, true) + dv.getUint16(e.offset + 28, true);
-      let data: Uint8Array;
-      if (e.method === 8) data = await inflateLimited(bytes.subarray(start, start + e.compSize), "deflate-raw", ZIP_MAX).catch(err => { if (String(err).includes("too-big") || e.size > ZIP_MAX) throw err; return readZipEntry(bytes, e); });
-      else data = await readZipEntry(bytes, e);
-      total += data.length;
-      if (total > TEXT_MAX) throw new Error("too-big");
-      const f = await readPcbFile(e.name, decodeText(data));
+    for (const e of got) {
+      const f = await readPcbFile(e.name, decodeText(e.data));
       if (f) out.push(f);
     }
     return out;

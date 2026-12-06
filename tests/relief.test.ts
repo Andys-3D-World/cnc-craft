@@ -6,7 +6,6 @@ import { gridFor, fieldToMesh, fieldPreviewTris, fieldRange, detailLoss, blur, M
 import { grayToField, resampleGray, type ImageReliefOpts } from "../src/relief/imageRelief.ts";
 import { loopsToField, insideMask, contourDistance, type VPt } from "../src/relief/vectorRelief.ts";
 import { buildRelief } from "../src/relief/reliefBuild.ts";
-import { parseObjBytes, ObjError } from "../src/importers/objParse.ts";
 import { parseGcodeProgram } from "../src/sim/gcodeParser.ts";
 import { LiveCarve } from "../src/sim/simCarve.ts";
 import type { ToolGeom } from "../src/toolGraphics.ts";
@@ -227,56 +226,7 @@ test("Detail-Warnung: sanfte Fläche und Schräge gehen, enge Rille nicht", () =
   assert.ok(detailLoss(groove, 100, 100, 3, 0.25).share < coarse.share);
 });
 
-// ---- OBJ ----
-const obj = (s: string) => parseObjBytes(new TextEncoder().encode(s));
-const fails = (s: string, code: string) => assert.throws(() => obj(s), (e: any) => e instanceof ObjError && e.code === code, code);
-
-test("OBJ: Dreiecke, Vielecke auffächern, v/vt/vn, negative Nummern, Rest übergehen", () => {
-  const m = obj(`# Kommentar
-mtllib x.mtl
-o Teil
-v 0 0 0
-v 1 0 0 1.0
-v 1.5e0 1 0
-v 0 1 -2.5
-vn 0 0 1
-vt 0 0
-usemtl holz
-s off
-f 1 2 3
-f 1/1/1 2/1/1 3/1/1 4/1/1
-f -4 -3 -1
-`);
-  assert.equal(m.triangles, 4);
-  assert.equal(m.vertices, 4);
-  assert.deepEqual(Array.from(m.positions.slice(0, 9)), [0, 0, 0, 1, 0, 0, 1.5, 1, 0]);
-  // Vieleck 1-2-3-4 → (1,2,3) + (1,3,4)
-  assert.deepEqual(Array.from(m.positions.slice(18, 27)), [0, 0, 0, 1.5, 1, 0, 0, 1, -2.5]);
-  // negativ: -4 = erster Punkt, -1 = letzter
-  assert.deepEqual(Array.from(m.positions.slice(27, 36)), [0, 0, 0, 1, 0, 0, 0, 1, -2.5]);
-});
-
-test("OBJ: Fortsetzung mit \\, CRLF, ausgeartete Flächen zählen nicht", () => {
-  const m = obj("v 0 0 0\r\nv 1 0 0\r\nv 0 1 0\r\nf 1 2 \\\r\n 3\r\nf 1 1 2\r\nf 1 2\r\n");
-  assert.equal(m.triangles, 1);
-  assert.equal(m.skipped, 2);
-});
-
-test("OBJ: kaputte Dateien geben eine klare Meldung", () => {
-  fails("", "noVertices");
-  fails("hallo welt\n\x00\x01\x02", "noVertices");
-  fails("v 0 0 0\nv 1 1 1\n", "noFaces");
-  fails("v 0 0\nf 1 1 1\n", "badNumber");
-  fails("v 0 abc 0\n", "badNumber");
-  fails("v 1e999 0 0\n", "badNumber");
-  fails("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 9\n", "badIndex");
-  fails("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 -9\n", "badIndex");
-  fails("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 0\n", "badIndex");
-  fails("v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 x\n", "badIndex");
-  // Zeile steht im Fehler, Text aus der Datei nicht
-  try { obj("v 0 0 0\n<script>alert(1)</script> \nv <img> 0 0\n"); assert.fail(); }
-  catch (e: any) { assert.equal(e.line, 3); assert.ok(!e.message.includes("<")); }
-});
+// (OBJ lesen: tests/meshImportRust.test.ts – nur noch in Rust)
 
 // ---- G-Code gegen das Höhenfeld ----
 const ball = (d: number): ToolGeom => ({ type: "ball", diameter: d, shankDia: d, fluteLen: 20, length: 40, flutes: 2, helix: "up", angle: 0, tipDia: 0, cornerR: 0 });

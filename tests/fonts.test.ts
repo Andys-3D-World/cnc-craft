@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, existsSync, statSync } from "node:fs";
+import { deflateRawSync } from "node:zlib";
 import { largestTool, minHeight } from "../src/editor/fontFit.ts";
 import "./rustGen.ts"; // loads the WebAssembly (the tool fit is calculated in Rust)
 import { isFontBytes, pickFromZip, readFontInfo } from "../src/editor/fontFile.ts";
@@ -59,6 +60,30 @@ test("unzip reads stored files, skips encrypted ones and refuses rubbish", async
   assert.equal((await unzipFiles(zip(1), () => true)).length, 0);
   assert.equal((await unzipFiles(zip(0), () => false)).length, 0);
   await assert.rejects(() => unzipFiles(new Uint8Array(50), () => true));
+});
+
+test("unzip (Rust): Deflate, folders, size limits and a file that blows up", async () => {
+  const u16 = (v: number) => [v & 255, v >> 8], u32 = (v: number) => [v & 255, (v >> 8) & 255, (v >> 16) & 255, (v >>> 24) & 255];
+  const zip = (files: [string, Uint8Array, boolean][]) => {
+    const parts: number[] = [], cen: number[] = [];
+    for (const [n, data, deflate] of files) {
+      const name = [...new TextEncoder().encode(n)], body = deflate ? deflateRawSync(data) : data, m = deflate ? 8 : 0, at = parts.length;
+      parts.push(...u32(0x04034b50), ...u16(20), ...u16(0), ...u16(m), ...u32(0), ...u32(0), ...u32(body.length), ...u32(data.length), ...u16(name.length), ...u16(0), ...name, ...body);
+      cen.push(...u32(0x02014b50), ...u16(20), ...u16(20), ...u16(0), ...u16(m), ...u32(0), ...u32(0), ...u32(body.length), ...u32(data.length), ...u16(name.length), ...u16(0), ...u16(0), ...u16(0), ...u16(0), ...u32(0), ...u32(at), ...name);
+    }
+    return new Uint8Array([...parts, ...cen, ...u32(0x06054b50), ...u16(0), ...u16(0), ...u16(files.length), ...u16(files.length), ...u32(cen.length), ...u32(parts.length), ...u16(0)]);
+  };
+  const big = new Uint8Array(5000).fill(97), bomb = new Uint8Array(10_000_000);
+  const z = zip([["a.gbr", new TextEncoder().encode("ABC"), false], ["dir/", new Uint8Array(0), false], ["b.gbr", big, true], ["bomb.gbr", bomb, true]]);
+  assert.ok(z.length < 100_000);
+  const seen: string[] = [];
+  const r = await unzipFiles(z, n => { seen.push(n); return true; }, { maxFile: 1 << 20 });
+  assert.deepEqual(seen, ["a.gbr", "b.gbr", "bomb.gbr"]);           // folders are never offered
+  assert.deepEqual(r.map(e => e.name), ["a.gbr", "b.gbr"]);          // the bomb stops at the limit and is left out
+  assert.deepEqual([...r[1].data], [...big]);
+  assert.equal((await unzipFiles(z, () => true, { maxFiles: 1 })).length, 1);
+  assert.equal((await unzipFiles(z, n => n === "b.gbr", { maxFile: 4000 })).length, 0);
+  await assert.rejects(() => unzipFiles(z, () => true, { maxFile: 1 << 20, maxTotal: 4000 }), /too-big/);
 });
 
 test("tool fit: a bar of 10 px lets a 10 px tool through, a thin hairline does not", () => {
