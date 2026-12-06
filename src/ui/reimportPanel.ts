@@ -10,7 +10,7 @@
  * File and layer names are foreign text: always esc() or textContent. Nothing here goes to the machine.
  */
 import { t } from "../i18n/i18n";
-import { app, toScreen } from "../editor/editorState";
+import { app, options, toScreen } from "../editor/editorState";
 import { activeBed, bedCount, bedName, bedSplit, pieceBeds, replaceSheets, sheetLists, showSide, switchBed, viewSide, type SheetList } from "../editor/beds";
 import { selectedShapes } from "../editor/selection";
 import { groupBounds, isClosedShape, shapeBounds, shapeToPaths, MM_TO_PIXEL } from "../shapeTransform";
@@ -24,7 +24,7 @@ import { reimportWithDialog, REIMPORT_EXTENSIONS } from "../importers/importMana
 import { noWindowCopy, readInRust } from "../importers/importRust";
 import { openToolPanel, type ToolPanel } from "./toolPanel";
 import { icon } from "./icons";
-import { rustUiNow } from "../rustUi";
+import { loadRustUi, rustUiNow } from "../rustUi";
 
 const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
 const extOf = (n: string) => (n.split(".").pop() || "").toLowerCase();
@@ -64,6 +64,11 @@ export function shapesOf(source: string): any[] {
 
 /** Command: choose the drawing (or take the one of the selection), then its file */
 export function openReimport(log: (s: string) => void) {
+  if (options.rust2d) { void rustReimport().then(r => r ? r.open(log) : openReimportTs(log)); return; }
+  openReimportTs(log);
+}
+
+function openReimportTs(log: (s: string) => void) {
   const all = knownSources();
   if (!all.length) { log(t("reimp.none")); return; }
   const sel = new Set(selectedShapes().filter(canReimport).map(s => s.source));
@@ -211,6 +216,12 @@ function placeName(l: SheetList): string {
 }
 
 export async function openReimportPanel(o: ReimportInput) {
+  const r = options.rust2d ? await rustReimport() : null;
+  if (r) return r.openPanel(o);
+  return openReimportPanelTs(o);
+}
+
+async function openReimportPanelTs(o: ReimportInput) {
   panel?.close();
   inp = o;
   unit = "before";
@@ -467,6 +478,11 @@ async function apply(): Promise<boolean> {
 
 /** Called after the normal drawing (main.ts); without an open window nothing happens */
 export function drawReimport(ctx: CanvasRenderingContext2D) {
+  if (rustReimp) { rustReimp.draw(ctx); return; }
+  drawReimportTs(ctx);
+}
+
+function drawReimportTs(ctx: CanvasRenderingContext2D) {
   if (!panel || !plan || !ch) return;
   const c = ch;
   const li = sheets.findIndex(l => l.bed === activeBed() && !l.hidden);
@@ -530,4 +546,31 @@ function cross(ctx: CanvasRenderingContext2D, s: any) {
   ctx.globalAlpha = 0.55;
   ctx.stroke();
   ctx.globalAlpha = 1;
+}
+
+// =====================================================================
+// SCHALTER „RUST“: Auswahl, Fenster und Zeichnen macht src-ui/reimppw.rs
+// =====================================================================
+
+let rustReimp: { open: (log: (s: string) => void) => void; openPanel: (o: ReimportInput) => Promise<void>; draw: (ctx: CanvasRenderingContext2D) => void } | null = null;
+
+function rustReimport(): Promise<typeof rustReimp> {
+  return loadRustUi().then(ui => {
+    if (!rustReimp && ui?.reimport_init) rustReimp = ui.reimport_init({
+      t, K: MM_TO_PIXEL, app: () => app(), toScreen: (x: number, y: number) => toScreen(x, y),
+      activeBed: () => activeBed(), bedCount: () => bedCount(), bedName: (b: number) => bedName(b), bedSplit: (b: number) => bedSplit(b),
+      pieceBeds: (id: string) => pieceBeds(id), replaceSheets: (a: SheetList[], l: any[], c: boolean[]) => replaceSheets(a, l, c),
+      sheetLists: () => sheetLists(), showSide: (s: any) => showSide(s), switchBed: (b: number) => switchBed(b), viewSide: () => viewSide(),
+      selectedShapes: () => selectedShapes(), groupBounds: (l: any[]) => groupBounds(l), isClosedShape: (s: any) => isClosedShape(s),
+      shapeBounds: (s: any) => shapeBounds(s), shapeToPaths: (s: any) => shapeToPaths(s), updateDims: () => updateDimensionInputs(null),
+      isLinked: (s: any) => isLinked(s), fmtLenShort: (v: number, d: number) => fmtLenShort(v, d), fmtLenU: (v: number, d: number) => fmtLenU(v, d),
+      unitName: () => unitName(), cleanImp: (v: any) => cleanImp(v), countKinds: (p: Plan) => countKinds(p), defaultChoices: (p: Plan) => defaultChoices(p),
+      placedShape: (p: Plan, c: number, nu: number) => placedShape(p, c, nu),
+      applyInRust: (l: any[][], p: Plan, c: Choices, src: string) => applyInRust(l, p, c, src),
+      reimportWithDialog: (n: string) => { void reimportWithDialog(n); }, knownSources: () => knownSources(), canReimport: (s: any) => canReimport(s),
+      makePlan: (l: SheetList[], f: any[], o: any) => makePlan(l, f, o), openToolPanel: (o: any) => openToolPanel(o),
+      icon: (n: string, px: number) => icon(n as any, px), confirm: (s: string) => window.confirm(s),
+    });
+    return rustReimp;
+  });
 }
