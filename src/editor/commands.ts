@@ -17,6 +17,7 @@
  *  F                    Alles zeigen (Zoom auf Bett)
  *  Leertaste halten     Ansicht verschieben
  */
+import { loadRustUi } from "../rustUi";
 import { openShapeLibrary } from "./shapeLibrary";
 import { openView3D } from "../ui/view3dDialog";
 import { openStlExport } from "../ui/stlExportDialog";
@@ -65,7 +66,7 @@ import { openThicknessDialog } from "./thickness";
 import { openDogboneDialog } from "./dogbone";
 import { openSplitPanel } from "../ui/splitPanel";
 import { openReimport } from "../ui/reimportPanel";
-import { nestShapesAsync, NestOptions, NestAnchor, NestDir, NEST_ANCHORS, nestDirAllowed } from "./nest";
+import { nestShapesAsync, NestOptions, NestDir, NEST_ANCHORS } from "./nest";
 import { activeBed, addBed, allBedsBounds, bedCount, bedName, bedShapes, moveToBed, nextBedSameMode, switchBed } from "./beds";
 import { assignPartGroups } from "./parts";
 import { updateDimensionInputs } from "../uiInputs";
@@ -78,7 +79,6 @@ import { isOpenShape, shapesWithSameKey, SIZE_TOL_MM } from "./selectSimilar";
 import { openTextOnPathDialog, initTextOnPath } from "./textOnPathTool";
 import { setTrimLog } from "./trimTool";
 import { distributeDeltas } from "./distribute";
-import { esc } from "../setupSheet";
 import { initLinks, markLinked, prepareLinkSources, selectFamily, selectOriginal, unlinkSelection } from "./linked";
 import { ruleNow } from "../ruleCheckRust";
 
@@ -606,56 +606,21 @@ async function explodeShapes() {
 /** Offene Linien für den Versatz: offene Polylinien, Linien, Bögen */
 const isOpenLine = (s: any) => !s.textData && ((s.type === "polyline" && !s.closed && s.points?.length >= 2) || s.type === "line" || s.type === "arc");
 
+/** Versatz-Fenster – ein Rust-Teil (src-ui/cmdw.rs); hier nur, was danach mit der Zeichnung geschieht */
 function openOffsetDialog() {
   const sel = selectedShapes().filter(isClosedShape);
   const open = selectedShapes().filter(isOpenLine);
   if (!sel.length && !open.length) { log(t("offset.selectFirst")); return; }
-
-  document.getElementById("offset-dialog-overlay")?.remove();
-  const ov = document.createElement("div");
-  ov.id = "offset-dialog-overlay";
-  ov.style.cssText = "position:fixed;inset:0;z-index:5000;background:rgba(0,0,0,0.6);display:flex;align-items:center;justify-content:center;";
-  ov.innerHTML = `
-    <div style="background:var(--bg-panel);border:1px solid var(--border-color);border-radius:12px;padding:18px;width:340px;color:var(--text-main);display:flex;flex-direction:column;gap:10px;font-family:var(--font-ui);">
-      <h3 style="margin:0;font-size:1rem;">⧉ ${t("offset.title")}</h3>
-      <label style="display:flex;justify-content:space-between;align-items:center;font-size:0.85rem;">${t("offset.distance")}
-        <input id="off-dist" type="number" value="2" min="0.01" step="0.5" style="width:90px;"></label>
-      <label style="display:${sel.length ? "flex" : "none"};justify-content:space-between;align-items:center;font-size:0.85rem;">${t("offset.direction")}
-        <select id="off-dir" style="width:120px;">
-          <option value="out">${t("offset.out")}</option>
-          <option value="in">${t("offset.in")}</option>
-          <option value="both">${t("offset.both")}</option>
-        </select></label>
-      <label style="display:${open.length ? "flex" : "none"};justify-content:space-between;align-items:center;font-size:0.85rem;">${t("offset.openLines")}
-        <select id="off-side" style="width:140px;">
-          <option value="pick">${t("offset.sidePick")}</option>
-          <option value="both">${t("offset.sideBoth")}</option>
-        </select></label>
-      <label style="display:flex;gap:6px;align-items:center;font-size:0.85rem;"><input id="off-del" type="checkbox"> ${t("offset.deleteOriginal")}</label>
-      <div style="display:flex;gap:8px;">
-        <button id="off-cancel" class="btn-secondary" style="flex:1;">${t("dlg.cancel")}</button>
-        <button id="off-ok" class="btn-primary" style="flex:2;">✔ ${t("offset.create")}</button>
-      </div>
-    </div>`;
-  document.body.appendChild(ov);
-  const close = () => ov.remove();
-  ov.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") close(); if (e.key === "Enter") (ov.querySelector("#off-ok") as HTMLElement).click(); });
-  ov.addEventListener("mousedown", e => { if (e.target === ov) close(); });
-  (ov.querySelector("#off-cancel") as HTMLElement).onclick = close;
-  (ov.querySelector("#off-ok") as HTMLElement).onclick = () => {
-    const dist = parseFloat((ov.querySelector("#off-dist") as HTMLInputElement).value) || 0;
-    const dir = (ov.querySelector("#off-dir") as HTMLSelectElement).value;
-    const del = (ov.querySelector("#off-del") as HTMLInputElement).checked;
-    const side = (ov.querySelector("#off-side") as HTMLSelectElement).value;
-    close();
-    if (dist <= 0) return;
-    if (sel.length) makeOffsets(sel, dist * MM_TO_PIXEL, dir, del);
-    if (open.length) {
-      if (side === "both") void makeOpenOffsets(open, dist * MM_TO_PIXEL, null, del, !!sel.length);
-      else pickOffsetSide(open, dist * MM_TO_PIXEL, del, !!sel.length);
+  void loadRustUi().then(ui => ui!.offset_open({
+    t, hasClosed: sel.length > 0, hasOpen: open.length > 0,
+    run: (dist: number, dir: string, del: boolean, side: string) => {
+      if (sel.length) makeOffsets(sel, dist * MM_TO_PIXEL, dir, del);
+      if (open.length) {
+        if (side === "both") void makeOpenOffsets(open, dist * MM_TO_PIXEL, null, del, !!sel.length);
+        else pickOffsetSide(open, dist * MM_TO_PIXEL, del, !!sel.length);
+      }
     }
-  };
-  setTimeout(() => (ov.querySelector("#off-dist") as HTMLInputElement).select(), 0);
+  }));
 }
 
 /**
@@ -737,7 +702,6 @@ function makeOffsets(sel: any[], d: number, dir: string, deleteOriginal: boolean
 
 const NEST_KEY = "cnc_craft_nest";
 const NEST_DIRS: NestDir[] = ["left", "up", "down", "right"];
-const NEST_ARROW: Record<NestDir, string> = { left: "←", up: "↑", down: "↓", right: "→" };
 
 function loadNestOptions(): NestOptions {
   const def: NestOptions = { gapMm: 3, marginMm: 3, rotate: "90", holes: false, anchor: "bl", dir: "right" };
@@ -753,10 +717,6 @@ function loadNestOptions(): NestOptions {
       dir: NEST_DIRS.includes(s.dir) ? s.dir : def.dir
     };
   } catch { return def; }
-}
-
-function overflowPref(): boolean {
-  try { return JSON.parse(localStorage.getItem(NEST_KEY) || "{}").overflow === true; } catch { return false; }
 }
 
 /**
@@ -802,112 +762,35 @@ function nestContainer(): any | null {
   return others.length ? best : null;
 }
 
+/** Verschachteln-Fenster – ein Rust-Teil (src-ui/cmdw.rs); hier nur das Verschachteln selbst */
 function openNestDialog() {
   const st = app();
   if (!st.shapes.length) { log(t("nest.empty")); return; }
-  const o = loadNestOptions();
-  const n = st.selectedShapeIds.length;
   const container = nestContainer();
-
-  document.getElementById("nest-dialog-overlay")?.remove();
-  const ov = document.createElement("div");
-  ov.id = "nest-dialog-overlay";
-  ov.style.cssText = "position:fixed;inset:0;z-index:5000;background:rgba(0,0,0,0.6);display:flex;align-items:center;justify-content:center;";
-  const row = "display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:0.85rem;";
-  ov.innerHTML = `
-    <div style="background:var(--bg-panel);border:1px solid var(--border-color);border-radius:12px;padding:18px;width:360px;color:var(--text-main);display:flex;flex-direction:column;gap:10px;font-family:var(--font-ui);">
-      <h3 style="margin:0;font-size:1rem;">▦ ${t("nest.title")}</h3>
-      <div style="font-size:0.8rem;color:var(--text-muted);">${n ? t("nest.scopeSel", { n }) : t("nest.scopeAll")}</div>
-      <label style="${row}">${t("nest.gap")}
-        <input id="nest-gap" type="number" value="${o.gapMm}" min="0" step="0.5" style="width:90px;"></label>
-      <label style="${row}">${t("nest.margin")}
-        <input id="nest-margin" type="number" value="${o.marginMm}" min="0" step="0.5" style="width:90px;"></label>
-      <label style="${row}">${t("nest.rotate")}
-        <select id="nest-rot" style="width:150px;">
-          <option value="none">${t("nest.rotNone")}</option>
-          <option value="90">90°</option>
-          <option value="45">45°</option>
-          <option value="auto">${t("nest.rotAuto")}</option>
-        </select></label>
-      <label style="display:flex;gap:6px;align-items:center;font-size:0.85rem;"><input id="nest-holes" type="checkbox" ${o.holes ? "checked" : ""}> ${t("nest.holes")}</label>
-      <label style="display:flex;gap:6px;align-items:center;font-size:0.85rem;" title="${t("nest.overflowTip")}"><input id="nest-overflow" type="checkbox" ${overflowPref() ? "checked" : ""}> ${t("nest.overflow")}</label>
-      ${container ? `<label style="display:flex;gap:6px;align-items:center;font-size:0.85rem;" title="${t("nest.insideTip")}"><input id="nest-inside" type="checkbox" checked> ${t("nest.inside")}</label>` : ""}
-      <div style="display:flex;justify-content:space-between;gap:12px;font-size:0.85rem;">
-        <div style="display:flex;flex-direction:column;gap:6px;">${t("nest.start")}
-          <div style="display:grid;grid-template-columns:repeat(3,28px);gap:4px;padding:5px;border:1px dashed var(--border-color);border-radius:6px;width:max-content;">
-            ${NEST_ANCHORS.map(a => `<button type="button" class="nest-pick" data-anchor="${a}" title="${t("nest.a." + a)}" aria-label="${t("nest.a." + a)}">●</button>`).join("")}
-          </div></div>
-        <div style="display:flex;flex-direction:column;gap:6px;">${t("nest.dir")}
-          <div style="display:grid;grid-template-columns:repeat(3,28px);grid-template-rows:repeat(2,28px);gap:4px;">
-            <span></span><button type="button" class="nest-pick" data-dir="up" title="${t("nest.d.up")}" aria-label="${t("nest.d.up")}">${NEST_ARROW.up}</button><span></span>
-            <button type="button" class="nest-pick" data-dir="left" title="${t("nest.d.left")}" aria-label="${t("nest.d.left")}">${NEST_ARROW.left}</button>
-            <button type="button" class="nest-pick" data-dir="down" title="${t("nest.d.down")}" aria-label="${t("nest.d.down")}">${NEST_ARROW.down}</button>
-            <button type="button" class="nest-pick" data-dir="right" title="${t("nest.d.right")}" aria-label="${t("nest.d.right")}">${NEST_ARROW.right}</button>
-          </div></div>
-      </div>
-      <div class="only-mill" style="font-size:0.78rem;color:var(--text-muted);">${t("nest.millHint")}</div>
-      <div style="display:flex;gap:8px;">
-        <button id="nest-cancel" class="btn-secondary" style="flex:1;">${t("dlg.cancel")}</button>
-        <button id="nest-ok" class="btn-primary" style="flex:2;">✔ ${t("nest.run")}</button>
-      </div>
-    </div>`;
-  document.body.appendChild(ov);
-  (ov.querySelector("#nest-rot") as HTMLSelectElement).value = o.rotate;
-  // Startpunkt + Richtung: gewählter Knopf leuchtet, Pfeile in die Wand sind gesperrt
-  let anchor: NestAnchor = o.anchor, dir: NestDir = o.dir;
-  const paint = () => {
-    if (!nestDirAllowed(anchor, dir)) dir = NEST_DIRS.find(d => nestDirAllowed(anchor, d) && (d === "right" || d === "left"))!;
-    ov.querySelectorAll<HTMLButtonElement>(".nest-pick").forEach(b => {
-      const on = b.dataset.anchor ? b.dataset.anchor === anchor : b.dataset.dir === dir;
-      b.disabled = !!b.dataset.dir && !nestDirAllowed(anchor, b.dataset.dir as NestDir);
-      b.style.cssText = `width:28px;height:28px;padding:0;border-radius:5px;cursor:pointer;font-size:${b.dataset.anchor ? "0.6rem" : "0.95rem"};`
-        + `border:1px solid ${on ? "var(--accent-color)" : "var(--border-color)"};background:${on ? "var(--accent-color)" : "transparent"};`
-        + `color:${on ? "#fff" : "var(--text-muted)"};opacity:${b.disabled ? 0.25 : 1};`;
-    });
-  };
-  ov.querySelectorAll<HTMLButtonElement>(".nest-pick").forEach(b => b.addEventListener("click", () => {
-    if (b.dataset.anchor) anchor = b.dataset.anchor as NestAnchor; else dir = b.dataset.dir as NestDir;
-    paint();
-  }));
-  paint();
-  const close = () => ov.remove();
-  ov.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") close(); if (e.key === "Enter") (ov.querySelector("#nest-ok") as HTMLElement).click(); });
-  ov.addEventListener("mousedown", e => { if (e.target === ov) close(); });
-  (ov.querySelector("#nest-cancel") as HTMLElement).onclick = close;
-  (ov.querySelector("#nest-ok") as HTMLElement).onclick = async () => {
-    const num = (id: string) => Math.max(0, parseFloat((ov.querySelector(id) as HTMLInputElement).value) || 0);
-    const opts: NestOptions = {
-      gapMm: num("#nest-gap"),
-      marginMm: num("#nest-margin"),
-      rotate: (ov.querySelector("#nest-rot") as HTMLSelectElement).value as NestOptions["rotate"],
-      holes: (ov.querySelector("#nest-holes") as HTMLInputElement).checked,
-      anchor, dir
-    };
-    const overflow = (ov.querySelector("#nest-overflow") as HTMLInputElement).checked;
-    try { localStorage.setItem(NEST_KEY, JSON.stringify({ ...opts, overflow })); } catch { /* egal */ }
-    close();
-    // In eigener Kontur: die größte ausgewählte geschlossene Form ist die Umrandung, der Rest wird hineingelegt
-    const inside = container && (ov.querySelector("#nest-inside") as HTMLInputElement | null)?.checked;
-    if (inside) {
-      const keep = new Set(st.shapes.filter((s: any) => s === container || (container.groupId && s.groupId === container.groupId)));
-      const parts = selectedShapes().filter((s: any) => !keep.has(s));
-      const r = await nestShapesAsync({ ...opts, container }, parts);
+  void loadRustUi().then(ui => ui!.nest_open({
+    t, o: loadNestOptions(), n: st.selectedShapeIds.length, container: !!container, anchors: NEST_ANCHORS,
+    run: async (opts: NestOptions, overflow: boolean, inside: boolean) => {
+      // In eigener Kontur: die größte ausgewählte geschlossene Form ist die Umrandung, der Rest wird hineingelegt
+      if (inside && container) {
+        const keep = new Set(st.shapes.filter((s: any) => s === container || (container.groupId && s.groupId === container.groupId)));
+        const parts = selectedShapes().filter((s: any) => !keep.has(s));
+        const r = await nestShapesAsync({ ...opts, container }, parts);
+        if (!r.total) log(t("nest.empty"));
+        else if (r.failed) log(t("nest.insidePartial", { n: r.placed, total: r.total, failed: r.failed }));
+        else log(t("nest.insideDone", { n: r.placed }));
+        done();
+        checkpoint();
+        return;
+      }
+      const r = await nestShapesAsync(opts);
       if (!r.total) log(t("nest.empty"));
-      else if (r.failed) log(t("nest.insidePartial", { n: r.placed, total: r.total, failed: r.failed }));
-      else log(t("nest.insideDone", { n: r.placed }));
+      else if (r.failed && overflow) { checkpoint(); await spillToBeds(opts, r.failedIds, r.placed); }
+      else if (r.failed) log(t("nest.partial", { n: r.placed, total: r.total, failed: r.failed }));
+      else log(t("nest.done", { n: r.placed }));
       done();
       checkpoint();
-      return;
     }
-    const r = await nestShapesAsync(opts);
-    if (!r.total) log(t("nest.empty"));
-    else if (r.failed && overflow) { checkpoint(); await spillToBeds(opts, r.failedIds, r.placed); }
-    else if (r.failed) log(t("nest.partial", { n: r.placed, total: r.total, failed: r.failed }));
-    else log(t("nest.done", { n: r.placed }));
-    done();
-    checkpoint();
-  };
-  setTimeout(() => (ov.querySelector("#nest-gap") as HTMLInputElement).select(), 0);
+  }));
 }
 
 // =====================================================================
@@ -1022,54 +905,17 @@ function centerFix() {
 // KACHELN: großes Motiv in bettgroße Stücke teilen (jede Kachel auf ein eigenes Bett)
 // =====================================================================
 
-const TILE_KEY = "cnc_craft_tiles";
 interface TileOptions { w: number; h: number; beds: boolean; marks: boolean }
 
+/** Kacheln-Fenster – ein Rust-Teil (src-ui/cmdw.rs); hier nur das Teilen (runTiles) */
 function openTileDialog() {
   const sel = selectedShapes();
   if (!sel.length) { log(t("tile.select")); return; }
-  const bed = bedSizeMm();
-  let o: TileOptions = { w: bed.w, h: bed.h, beds: true, marks: true };
-  try { o = { ...o, ...JSON.parse(localStorage.getItem(TILE_KEY) || "{}") }; } catch { /* egal */ }
   const sb = groupBounds(sel)!;
-  const sw = (sb.maxX - sb.minX) / MM_TO_PIXEL, sh = (sb.maxY - sb.minY) / MM_TO_PIXEL;
-  document.getElementById("tile-dialog-overlay")?.remove();
-  const ov = document.createElement("div");
-  ov.id = "tile-dialog-overlay";
-  ov.className = "dlg-overlay";
-  ov.innerHTML = `
-    <div class="dlg-box" role="dialog" style="width:380px;">
-      <h3>🧩 ${t("tile.title")}</h3>
-      <div class="dlg-hint">${t("tile.desc", { w: sw.toFixed(1), h: sh.toFixed(1) })}</div>
-      <label class="prop-row">${t("tile.w")}<input id="tile-w" type="number" step="1" min="5" class="prop-input" style="width:90px;"></label>
-      <label class="prop-row">${t("tile.h")}<input id="tile-h" type="number" step="1" min="5" class="prop-input" style="width:90px;"></label>
-      <button type="button" id="tile-bed" class="btn-secondary btn-compact">${t("tile.useBed", { w: bed.w, h: bed.h })}</button>
-      <label class="prop-row" style="cursor:pointer;"><span>${t("tile.beds")}</span><input id="tile-beds" type="checkbox" style="width:auto;"></label>
-      <label class="prop-row" style="cursor:pointer;"><span>${t("tile.marks")}</span><input id="tile-marks" type="checkbox" style="width:auto;"></label>
-      <div class="tool-info" id="tile-info"></div>
-      <div class="dlg-buttons">
-        <button id="tile-cancel" class="btn-secondary">${t("dlg.cancel")}</button>
-        <button id="tile-ok" class="btn-primary">✔ ${t("tile.run")}</button>
-      </div>
-    </div>`;
-  document.body.appendChild(ov);
-  const $ = (id: string) => ov.querySelector("#" + id) as HTMLInputElement;
-  $("tile-w").value = String(o.w); $("tile-h").value = String(o.h); $("tile-beds").checked = o.beds; $("tile-marks").checked = o.marks;
-  const read = (): TileOptions => ({ w: Math.max(5, parseFloat($("tile-w").value) || bed.w), h: Math.max(5, parseFloat($("tile-h").value) || bed.h), beds: $("tile-beds").checked, marks: $("tile-marks").checked });
-  const info = () => { const r = read(); const c = Math.max(1, Math.ceil(sw / r.w - 1e-6)), n = Math.max(1, Math.ceil(sh / r.h - 1e-6)); $("tile-info").textContent = t("tile.info", { c, r: n, n: c * n }); };
-  ov.querySelectorAll("input").forEach(i => i.addEventListener("input", info));
-  $("tile-bed").onclick = () => { $("tile-w").value = String(bed.w); $("tile-h").value = String(bed.h); info(); };
-  info();
-  const close = () => ov.remove();
-  ov.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") close(); if (e.key === "Enter") $("tile-ok").click(); });
-  ov.addEventListener("mousedown", e => { if (e.target === ov) close(); });
-  $("tile-cancel").onclick = close;
-  $("tile-ok").onclick = () => {
-    const opts = read();
-    try { localStorage.setItem(TILE_KEY, JSON.stringify(opts)); } catch { /* egal */ }
-    close();
-    runTiles(sel, opts);
-  };
+  void loadRustUi().then(ui => ui!.tile_open({
+    t, bed: bedSizeMm(), sw: (sb.maxX - sb.minX) / MM_TO_PIXEL, sh: (sb.maxY - sb.minY) / MM_TO_PIXEL,
+    run: (opts: TileOptions) => runTiles(sel, opts)
+  }));
 }
 
 async function runTiles(sel: any[], o: TileOptions) {
@@ -1137,105 +983,47 @@ async function runTiles(sel: any[], o: TileOptions) {
   checkpoint();
 }
 
-const PATTERN_KEY = "cnc_craft_pattern";
 
+/** Muster-Fenster – ein Rust-Teil (src-ui/cmdw.rs); hier nur das Füllen */
 function openPatternDialog() {
   const sel = selectedShapes();
   if (sel.length < 2) { log(t("pat.select")); return; }
-  let o: PatternOptions = { gapX: 3, gapY: 3, brick: false, clip: false };
-  try { o = { ...o, ...JSON.parse(localStorage.getItem(PATTERN_KEY) || "{}") }; } catch { /* egal */ }
-  document.getElementById("pattern-dialog-overlay")?.remove();
-  const ov = document.createElement("div");
-  ov.id = "pattern-dialog-overlay";
-  ov.className = "dlg-overlay";
-  ov.innerHTML = `
-    <div class="dlg-box" role="dialog" style="width:360px;">
-      <h3>▦ ${t("pat.title")}</h3>
-      <div class="dlg-hint">${t("pat.desc")}</div>
-      <label class="prop-row">${t("pat.gapX")}<input id="pat-gx" type="number" step="0.5" min="0" class="prop-input" style="width:90px;"></label>
-      <label class="prop-row">${t("pat.gapY")}<input id="pat-gy" type="number" step="0.5" min="0" class="prop-input" style="width:90px;"></label>
-      <label class="prop-row" style="cursor:pointer;"><span>${t("pat.brick")}</span><input id="pat-brick" type="checkbox" style="width:auto;"></label>
-      <label class="prop-row" style="cursor:pointer;"><span>${t("pat.clip")}</span><input id="pat-clip" type="checkbox" style="width:auto;"></label>
-      <div class="dlg-buttons">
-        <button id="pat-cancel" class="btn-secondary">${t("dlg.cancel")}</button>
-        <button id="pat-ok" class="btn-primary">✔ ${t("pat.run")}</button>
-      </div>
-    </div>`;
-  document.body.appendChild(ov);
-  const $ = (id: string) => ov.querySelector("#" + id) as HTMLInputElement;
-  $("pat-gx").value = String(o.gapX); $("pat-gy").value = String(o.gapY); $("pat-brick").checked = o.brick; $("pat-clip").checked = o.clip;
-  const close = () => ov.remove();
-  ov.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") close(); if (e.key === "Enter") $("pat-ok").click(); });
-  ov.addEventListener("mousedown", e => { if (e.target === ov) close(); });
-  $("pat-cancel").onclick = close;
-  $("pat-ok").onclick = async () => {
-    const num = (id: string) => Math.max(0, parseFloat($(id).value) || 0);
-    const opts: PatternOptions = { gapX: num("pat-gx"), gapY: num("pat-gy"), brick: $("pat-brick").checked, clip: $("pat-clip").checked };
-    try { localStorage.setItem(PATTERN_KEY, JSON.stringify(opts)); } catch { /* egal */ }
-    close();
-    // in der App plant Rust (shapeops.rs, plan) und das Fenster baut die Kopien danach; ohne Rust füllt das Fenster selbst
-    const job = { op: "pattern", shapes: forRust(sel), o: opts, plan: true };
-    const plan = await readInRust<PatternPlanSum | null>("shape_ops_check", { job }, () => null, { usable: x => !!x && patternPlanUsable(x, sel) });
-    const r = plan ? patternFromPlan(plan, sel) : patternFill(sel, opts);
-    if (r.error) { log(t(r.error)); return; }
-    const st = app();
-    st.shapes = [...st.shapes, ...r.add];
-    st.selectedShapeIds = r.add.map((s: any) => s.id);
-    log(t("pat.done", { n: new Set(r.add.map((s: any) => s.groupId || s.id)).size }));
-    done();
-    checkpoint();
-  };
-  setTimeout(() => $("pat-gx").select(), 0);
+  void loadRustUi().then(ui => ui!.pattern_open({
+    t,
+    run: async (opts: PatternOptions) => {
+      // in der App plant Rust (shapeops.rs, plan) und das Fenster baut die Kopien danach; ohne Rust füllt das Fenster selbst
+      const job = { op: "pattern", shapes: forRust(sel), o: opts, plan: true };
+      const plan = await readInRust<PatternPlanSum | null>("shape_ops_check", { job }, () => null, { usable: x => !!x && patternPlanUsable(x, sel) });
+      const r = plan ? patternFromPlan(plan, sel) : patternFill(sel, opts);
+      if (r.error) { log(t(r.error)); return; }
+      const st = app();
+      st.shapes = [...st.shapes, ...r.add];
+      st.selectedShapeIds = r.add.map((s: any) => s.id);
+      log(t("pat.done", { n: new Set(r.add.map((s: any) => s.groupId || s.id)).size }));
+      done();
+      checkpoint();
+    }
+  }));
 }
 
-const FILLET_KEY = "cnc_craft_fillet";
 
+/** Ecken-abrunden-Fenster – ein Rust-Teil (src-ui/cmdw.rs); hier nur das Abrunden */
 function openFilletDialog() {
   const sel = selectedShapes().filter((s: any) => s.type === "rect" || (s.type === "polyline" && s.closed));
   if (!sel.length) { log(t("ops.filletSelect")); return; }
-  let o = { r: 3, chamfer: false };
-  try { o = { ...o, ...JSON.parse(localStorage.getItem(FILLET_KEY) || "{}") }; } catch { /* egal */ }
-  document.getElementById("fillet-dialog-overlay")?.remove();
-  const ov = document.createElement("div");
-  ov.id = "fillet-dialog-overlay";
-  ov.className = "dlg-overlay";
-  ov.innerHTML = `
-    <div class="dlg-box" role="dialog" style="width:340px;">
-      <h3>◜ ${t("ops.filletTitle")}</h3>
-      <div class="dlg-hint">${t("ops.filletDesc", { n: sel.length })}</div>
-      <label class="prop-row">${t("ops.filletKind")}
-        <select id="fil-kind" class="prop-input" style="width:auto;">
-          <option value="round">${t("ops.filletRound")}</option><option value="chamfer">${t("ops.filletChamfer")}</option>
-        </select></label>
-      <label class="prop-row">${t("ops.filletRadius")}
-        <input id="fil-r" type="number" min="0.1" step="0.5" class="prop-input" style="width:90px;"></label>
-      <div class="dlg-buttons">
-        <button id="fil-cancel" class="btn-secondary">${t("dlg.cancel")}</button>
-        <button id="fil-ok" class="btn-primary">✔ ${t("ops.filletApply")}</button>
-      </div>
-    </div>`;
-  document.body.appendChild(ov);
-  const rIn = ov.querySelector("#fil-r") as HTMLInputElement, kind = ov.querySelector("#fil-kind") as HTMLSelectElement;
-  rIn.value = String(o.r); kind.value = o.chamfer ? "chamfer" : "round";
-  const close = () => ov.remove();
-  ov.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") close(); if (e.key === "Enter") (ov.querySelector("#fil-ok") as HTMLElement).click(); });
-  ov.addEventListener("mousedown", e => { if (e.target === ov) close(); });
-  (ov.querySelector("#fil-cancel") as HTMLElement).onclick = close;
-  (ov.querySelector("#fil-ok") as HTMLElement).onclick = async () => {
-    const r = parseFloat(rIn.value), chamfer = kind.value === "chamfer";
-    close();
-    if (!(r > 0)) return;
-    try { localStorage.setItem(FILLET_KEY, JSON.stringify({ r, chamfer })); } catch { /* egal */ }
-    // in der App rundet Rust eine Kopie ab (shapeops.rs) und die Formen übernehmen sein Ergebnis; ohne Rust rundet das Fenster
-    const job = { op: "fillet", shapes: forRust(sel), r: r * MM_TO_PIXEL, chamfer };
-    const rows = await readInRust<FilletRow[] | null>("shape_ops_check", { job }, () => null, { usable: x => !!x && filletUsable(x, sel) });
-    const counts = rows ? applyFillet(rows, sel) : sel.map((s: any) => roundCorners(s, r * MM_TO_PIXEL, chamfer));
-    const corners = counts.reduce((a: number, b: number) => a + b, 0);
-    log(corners ? t("ops.filletDone", { n: corners, r }) : t("ops.filletNone"));
-    done();
-    checkpoint();
-  };
-  setTimeout(() => rIn.select(), 0);
+  void loadRustUi().then(ui => ui!.fillet_open({
+    t, n: sel.length,
+    run: async (r: number, chamfer: boolean) => {
+      // in der App rundet Rust eine Kopie ab (shapeops.rs) und die Formen übernehmen sein Ergebnis; ohne Rust rundet das Fenster
+      const job = { op: "fillet", shapes: forRust(sel), r: r * MM_TO_PIXEL, chamfer };
+      const rows = await readInRust<FilletRow[] | null>("shape_ops_check", { job }, () => null, { usable: x => !!x && filletUsable(x, sel) });
+      const counts = rows ? applyFillet(rows, sel) : sel.map((s: any) => roundCorners(s, r * MM_TO_PIXEL, chamfer));
+      const corners = counts.reduce((a: number, b: number) => a + b, 0);
+      log(corners ? t("ops.filletDone", { n: corners, r }) : t("ops.filletNone"));
+      done();
+      checkpoint();
+    }
+  }));
 }
 
 // =====================================================================
@@ -1255,71 +1043,17 @@ function occupiedArea(sel: any[], gapPx: number): number {
   return Math.max(0, area) + (perim * gapPx) / 4;
 }
 
+/** Duplizieren-Fenster – ein Rust-Teil (src-ui/cmdw.rs); hier nur das Kopieren (duplicateMany) */
 function openDuplicateDialog() {
   const sel = selectedShapes();
   if (!sel.length) { log(t("dup.selectFirst")); return; }
-  const o = loadNestOptions();
-
-  document.getElementById("dup-dialog-overlay")?.remove();
-  const ov = document.createElement("div");
-  ov.id = "dup-dialog-overlay";
-  ov.style.cssText = "position:fixed;inset:0;z-index:5000;background:rgba(0,0,0,0.6);display:flex;align-items:center;justify-content:center;";
-  const row = "display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:0.85rem;";
-  ov.innerHTML = `
-    <div style="background:var(--bg-panel);border:1px solid var(--border-color);border-radius:12px;padding:18px;width:360px;color:var(--text-main);display:flex;flex-direction:column;gap:10px;font-family:var(--font-ui);">
-      <h3 style="margin:0;font-size:1rem;">⧉ ${t("dup.title")}</h3>
-      <div style="font-size:0.8rem;color:var(--text-muted);">${t("dup.scope", { n: sel.length })}</div>
-      <label style="${row}"><span><input type="radio" name="dup-mode" value="count" checked> ${t("dup.count")}</span>
-        <input id="dup-count" type="number" value="1" min="1" max="999" step="1" style="width:90px;"></label>
-      <label style="display:flex;gap:6px;align-items:center;font-size:0.85rem;"><input type="radio" name="dup-mode" value="fill"> ${t("dup.fill")}</label>
-      <label style="display:flex;gap:6px;align-items:center;font-size:0.85rem;" title="${esc(t("dup.linkedHint"))}"><input id="dup-linked" type="checkbox"${dupLinked() ? " checked" : ""}> ${t("dup.linked")}</label>
-      <label style="display:flex;gap:6px;align-items:center;font-size:0.85rem;"><input id="dup-nest" type="checkbox" checked> ${t("dup.nest")}</label>
-      <div id="dup-nest-opts" style="display:flex;flex-direction:column;gap:8px;padding-left:22px;">
-        <label style="${row}">${t("nest.gap")}
-          <input id="dup-gap" type="number" value="${o.gapMm}" min="0" step="0.5" style="width:90px;"></label>
-        <label style="${row}">${t("nest.margin")}
-          <input id="dup-margin" type="number" value="${o.marginMm}" min="0" step="0.5" style="width:90px;"></label>
-        <div style="font-size:0.78rem;color:var(--text-muted);">${t("dup.nestHint")}</div>
-      </div>
-      <div style="display:flex;gap:8px;">
-        <button id="dup-cancel" class="btn-secondary" style="flex:1;">${t("dlg.cancel")}</button>
-        <button id="dup-ok" class="btn-primary" style="flex:2;">✔ ${t("dup.run")}</button>
-      </div>
-    </div>`;
-  document.body.appendChild(ov);
-  const $ = <T extends HTMLElement>(q: string) => ov.querySelector(q) as T;
-  const mode = () => (ov.querySelector('input[name="dup-mode"]:checked') as HTMLInputElement).value;
-  // „Bett voll“ geht nur mit Verschachteln
-  const sync = () => {
-    const fill = mode() === "fill";
-    if (fill) $<HTMLInputElement>("#dup-nest").checked = true;
-    $<HTMLInputElement>("#dup-nest").disabled = fill;
-    $<HTMLInputElement>("#dup-count").disabled = fill;
-    $<HTMLElement>("#dup-nest-opts").style.opacity = $<HTMLInputElement>("#dup-nest").checked ? "1" : "0.4";
-  };
-  ov.querySelectorAll("input").forEach(i => i.addEventListener("change", sync));
-  $<HTMLInputElement>("#dup-count").addEventListener("focus", () => { ($<HTMLInputElement>('input[value="count"]')).checked = true; sync(); });
-  sync();
-  const close = () => ov.remove();
-  ov.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") close(); if (e.key === "Enter") $<HTMLElement>("#dup-ok").click(); });
-  ov.addEventListener("mousedown", e => { if (e.target === ov) close(); });
-  $<HTMLElement>("#dup-cancel").onclick = close;
-  $<HTMLElement>("#dup-ok").onclick = () => {
-    const num = (id: string) => Math.max(0, parseFloat($<HTMLInputElement>(id).value) || 0);
-    const fill = mode() === "fill";
-    const nest = $<HTMLInputElement>("#dup-nest").checked;
-    const linked = $<HTMLInputElement>("#dup-linked").checked;
-    try { localStorage.setItem(DUP_LINKED_KEY, linked ? "1" : "0"); } catch { /* egal */ }
-    const opts: NestOptions = { ...loadNestOptions(), gapMm: num("#dup-gap"), marginMm: num("#dup-margin") };
-    close();
-    if (nest) { try { localStorage.setItem(NEST_KEY, JSON.stringify(opts)); } catch { /* egal */ } }
-    void duplicateMany(linked ? prepareLinkSources(sel) : sel, fill, Math.min(999, Math.max(1, Math.round(num("#dup-count")))), nest, opts, linked);
-  };
-  setTimeout(() => $<HTMLInputElement>("#dup-count").select(), 0);
+  void loadRustUi().then(ui => ui!.dup_open({
+    t, n: sel.length, o: loadNestOptions(), nestOptions: loadNestOptions,
+    run: (fill: boolean, count: number, nest: boolean, opts: NestOptions, linked: boolean) =>
+      void duplicateMany(linked ? prepareLinkSources(sel) : sel, fill, count, nest, opts, linked)
+  }));
 }
 
-const DUP_LINKED_KEY = "cnc_craft_dup_linked";
-function dupLinked(): boolean { try { return localStorage.getItem(DUP_LINKED_KEY) === "1"; } catch { return false; } }
 
 async function duplicateMany(sel: any[], fill: boolean, count: number, nest: boolean, opts: NestOptions, linked = false) {
   const st = app();

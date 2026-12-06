@@ -40,6 +40,7 @@ mod mtestw;
 mod tracew;
 mod engw;
 mod txtw;
+mod cmdw;
 mod hinge;
 mod joint;
 mod keepw;
