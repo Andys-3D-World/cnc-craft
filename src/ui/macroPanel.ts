@@ -5,14 +5,13 @@
  */
 import { save, open } from "@tauri-apps/plugin-dialog";
 import { writeFile, readTextFile } from "@tauri-apps/plugin-fs";
-import { t, T, keysWithPrefix } from "../i18n/i18n";
+import { t, keysWithPrefix } from "../i18n/i18n";
 import { machine, MACHINE_EVENT } from "../machine";
 import { Macro, MACRO_MAX, MACRO_NAME_MAX, macroLines, macroProblem, macroBlock, sanitizeMacros, buildMacroFile, parseMacroFile } from "../macros";
 import { macroRunning, runningMacroId, runMacro, cancelMacro } from "../macroRun";
 import { toolChangeBusy } from "../toolChange";
 import { probeRunning } from "../probe";
 import { askChoice } from "./unsavedDialog";
-import { options } from "../editor/editorState";
 import { loadRustUi } from "../rustUi";
 import { panelHtml } from "./panelTpl";
 
@@ -148,17 +147,14 @@ async function importRows(count: number): Promise<{ add: Macro[]; error: string 
 }
 
 function openEditor() {
-  if (!options.rust2d) { openEditorTs(); return; }
   void loadRustUi().then(ui => {
-    // Schalter inzwischen aus oder Rust fehlt: das bisherige Fenster
-    if (!ui?.open_macro_editor || !options.rust2d) { openEditorTs(); return; }
     document.getElementById("macro-dialog-overlay")?.remove();
     const before = load();
     let push: ((json: string) => void) | null = null;
-    const close = () => { push = null; ui.close_macro_editor(); document.removeEventListener("keydown", onKey, true); };
+    const close = () => { push = null; ui!.close_macro_editor(); document.removeEventListener("keydown", onKey, true); };
     const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); } };
     const texts = Object.fromEntries([...keysWithPrefix("macro."), "dlg.cancel"].map(k => [k, t(k)]));
-    ui.open_macro_editor(JSON.stringify(texts), JSON.stringify({ rows: before.map(m => ({ id: m.id, name: m.name, gcode: m.gcode })), max: MACRO_MAX, nameMax: MACRO_NAME_MAX }), {
+    ui!.open_macro_editor(JSON.stringify(texts), JSON.stringify({ rows: before.map(m => ({ id: m.id, name: m.name, gcode: m.gcode })), max: MACRO_MAX, nameMax: MACRO_NAME_MAX }), {
       bind: (cb: (json: string) => void) => { push = cb; },
       newId,
       save: (json: string) => {
@@ -174,86 +170,6 @@ function openEditor() {
       close,
     });
     document.addEventListener("keydown", onKey, true);
-  });
-}
-
-function openEditorTs() {
-  document.getElementById("macro-dialog-overlay")?.remove();
-  const ov = document.createElement("div");
-  ov.id = "macro-dialog-overlay";
-  ov.className = "dlg-overlay";
-  ov.innerHTML = `
-    <div class="dlg-box" role="dialog" style="width:520px;">
-      <h3>${T("macro.edit")}</h3>
-      <div class="dlg-hint">${T("macro.editHint")}</div>
-      <div id="macro-rows" class="macro-rows"></div>
-      <div id="macro-error" class="dlg-hint macro-error"></div>
-      <div class="dlg-buttons">
-        <button id="macro-add" class="btn-secondary">+ ${T("macro.add")}</button>
-        <button id="macro-import" class="btn-secondary">${T("macro.import")}</button>
-        <button id="macro-export" class="btn-secondary">${T("macro.export")}</button>
-        <span style="flex:1"></span>
-        <button id="macro-cancel" class="btn-secondary">${T("dlg.cancel")}</button>
-        <button id="macro-save" class="btn-primary">${T("macro.save")}</button>
-      </div>
-    </div>`;
-  document.body.appendChild(ov);
-  const rows = ov.querySelector<HTMLElement>("#macro-rows")!;
-  const error = ov.querySelector<HTMLElement>("#macro-error")!;
-
-  const addRow = (m: Macro) => {
-    const row = document.createElement("div");
-    row.className = "macro-row";
-    row.dataset.id = m.id;
-    const top = document.createElement("div");
-    top.className = "macro-row-top";
-    const name = document.createElement("input");
-    name.type = "text"; name.className = "macro-name prop-input"; name.maxLength = MACRO_NAME_MAX; name.value = m.name;
-    name.placeholder = t("macro.namePh");
-    const up = document.createElement("button");
-    up.type = "button"; up.className = "btn-secondary btn-compact"; up.textContent = "↑"; up.title = t("macro.up");
-    up.addEventListener("click", () => { if (row.previousElementSibling) rows.insertBefore(row, row.previousElementSibling); });
-    const del = document.createElement("button");
-    del.type = "button"; del.className = "btn-secondary btn-compact"; del.textContent = "✕"; del.title = t("macro.remove");
-    del.addEventListener("click", () => row.remove());
-    top.append(name, up, del);
-    const code = document.createElement("textarea");
-    code.className = "macro-code prop-input"; code.rows = 3; code.spellcheck = false; code.value = m.gcode;
-    code.placeholder = "G53 G0 Z0\nG53 G0 X0 Y0";
-    row.append(top, code);
-    rows.appendChild(row);
-    return name;
-  };
-  const before = load();
-  before.forEach(addRow);
-
-  const collect = (): Macro[] => collectRows([...rows.querySelectorAll<HTMLElement>(".macro-row")].map(r => ({
-    id: r.dataset.id!, name: r.querySelector<HTMLInputElement>(".macro-name")!.value, gcode: r.querySelector<HTMLTextAreaElement>(".macro-code")!.value
-  })), before);
-  const close = () => { ov.remove(); document.removeEventListener("keydown", onKey, true); };
-  const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); } };
-  document.addEventListener("keydown", onKey, true);
-
-  ov.querySelector("#macro-add")!.addEventListener("click", () => {
-    if (rows.children.length >= MACRO_MAX) return;
-    addRow({ id: newId(), name: "", gcode: "", confirmed: false }).focus();
-  });
-  ov.querySelector("#macro-cancel")!.addEventListener("click", close);
-  ov.querySelector("#macro-save")!.addEventListener("click", () => {
-    const list = collect(), err = saveError(list);
-    if (err) { error.textContent = err; return; }
-    store(list);
-    close();
-    render();
-  });
-  ov.querySelector("#macro-export")!.addEventListener("click", async () => {
-    const err = await exportRows(collect());
-    if (err) error.textContent = err;
-  });
-  ov.querySelector("#macro-import")!.addEventListener("click", async () => {
-    const r = await importRows(rows.children.length);
-    r.add.forEach(addRow);
-    if (r.error) error.textContent = r.error;
   });
 }
 

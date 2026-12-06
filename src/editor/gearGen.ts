@@ -9,7 +9,7 @@
 import { icon } from "../ui/icons";
 import { loadSettings, saveSettings, editContext } from "./genRun";
 import type { MultiPolygon } from "polygon-clipping";
-import { app, bedSizeMm, options } from "./editorState";
+import { app, bedSizeMm } from "./editorState";
 import { MM_TO_PIXEL, newId } from "../shapeTransform";
 import { toShapes } from "./shapeOps";
 import { getLayers } from "../laserLayers";
@@ -17,10 +17,9 @@ import { getMachineMode } from "../machineMode";
 import { toolForShape } from "../toolLibrary";
 import { t, keysWithPrefix } from "../i18n/i18n";
 import { loadRustUi } from "../rustUi";
-import { dialogCalc, rustOnly } from "../dialogCalc";
 import { type GearFacts, type GearGenOptions, type GearKind } from "../gearFacts";
-import { keyFor, BORE_KINDS, type BoreKind, type XY } from "../gear";
-import { BELTS, BELT_PROFILES, CHAINS, type BeltProfile } from "../drives";
+import { keyFor, BORE_KINDS, type XY } from "../gear";
+import { BELTS, BELT_PROFILES, CHAINS } from "../drives";
 
 type Kind = GearKind;
 const KINDS: Kind[] = ["spur", "rack", "pulley", "sprocket"];
@@ -100,24 +99,6 @@ function withTexts(o: Opts, fx: GearFacts): Built {
   return { parts: fx.parts.map((p, i) => ({ ...p, label: labels[i] ?? "" })), info, warn, minGap: fx.minGap, din };
 }
 
-function previewSvg(parts: Part[]): string {
-  const bs = parts.map(p => bbox(p.area, p.at));
-  const x0 = Math.min(...bs.map(b => b.x0)), x1 = Math.max(...bs.map(b => b.x1)), y0 = Math.min(...bs.map(b => b.y0)), y1 = Math.max(...bs.map(b => b.y1));
-  if (!isFinite(x0)) return "";
-  const pad = Math.max(x1 - x0, y1 - y0) * 0.04 + 1;
-  const xy = (x: number, y: number) => `${(x - x0 + pad).toFixed(2)},${(y1 - y + pad).toFixed(2)}`;
-  const d = (m: MultiPolygon, c: XY) => m.map(poly => poly.map(rg => rg.map(([x, y], i) => `${i ? "L" : "M"}${xy(x + c[0], y + c[1])}`).join("") + "Z").join("")).join("");
-  const sw = Math.max(x1 - x0, y1 - y0) / 400;
-  const colors = [["#c98a4b", "#ffd28a"], ["#6f9fd8", "#bcd8ff"], ["#8a8f9c", "#d0d4dc"]];
-  const body = parts.map((p, i) => {
-    const [cf, cs] = colors[Math.min(i, 2)];
-    const [cx, cy] = xy(p.at[0], p.at[1]).split(",");
-    return `<path d="${d(p.area, p.at)}" fill="${cf}" fill-rule="evenodd" stroke="${cs}" stroke-width="${sw.toFixed(2)}"/>
-      <path d="M${(+cx - sw * 8).toFixed(2)},${cy}h${(sw * 16).toFixed(2)}M${cx},${(+cy - sw * 8).toFixed(2)}v${(sw * 16).toFixed(2)}" stroke="#fff" stroke-width="${sw.toFixed(2)}"/>`;
-  }).join("");
-  return `<svg viewBox="0 0 ${(x1 - x0 + 2 * pad).toFixed(2)} ${(y1 - y0 + 2 * pad).toFixed(2)}" style="width:100%;height:280px;">${body}</svg>`;
-}
-
 /** Texte für das Fenster in Rust (src-ui/gear.rs), schon übersetzt – alle gear.*-Texte (auch die Hinweise aus geargen.rs) */
 function rustTexts(): Record<string, string> {
   const out: Record<string, string> = Object.fromEntries([...keysWithPrefix("gear."), "dlg.cancel"].map(k => [k, t(k)]));
@@ -136,160 +117,17 @@ function insertGear(o: Opts, fx: GearFacts, log: (s: string) => void, done: () =
 }
 
 export function openGearDialog(log: (s: string) => void, done: () => void) {
-  // Test-Schalter „Rust“: das Fenster selbst in Rust (src-ui/gear.rs); ohne Rust das bisherige Fenster
-  if (options.rust2d) {
-    const inEdit = editContext(); // beim Bearbeiten: Werte des alten Laufs (das Fenster öffnet erst gleich)
-    void loadRustUi().then(ui => inEdit(() => {
-      if (!ui?.open_gear_dialog) { openGearDialogTs(log, done); return; }
-      const mill = getMachineMode() === "mill";
-      const tool = mill ? toolForShape(null) : null;
-      const ctx = { mill, tool: tool ? tool.diameter : null };
-      try {
-        ui.open_gear_dialog(JSON.stringify(rustTexts()), JSON.stringify(load()), JSON.stringify(ctx), (json: string) => {
-          const { o, r } = JSON.parse(json) as { o: Opts; r: GearFacts };
-          insertGear(o, r, log, done);
-        });
-      } catch (e) { console.warn("gear window in Rust failed:", e); openGearDialogTs(log, done); }
-    }));
-    return;
-  }
-  openGearDialogTs(log, done);
-}
-
-function openGearDialogTs(log: (s: string) => void, done: () => void) {
-  const init = load();
-  document.getElementById("gear-dialog-overlay")?.remove();
-  const ov = document.createElement("div");
-  ov.id = "gear-dialog-overlay";
-  ov.className = "dlg-overlay";
-  const num = (id: string, key: string, step: string, min: string, unit = "mm") =>
-    `<label class="dlg-row"><span>${t(key)}</span><span class="dlg-num"><input id="${id}" type="number" min="${min}" step="${step}"><em>${unit}</em></span></label>`;
-  const chk = (id: string, key: string) =>
-    `<label class="dlg-row" style="cursor:pointer;"><span>${t(key)}</span><input id="${id}" type="checkbox" style="width:auto;"></label>`;
-  const sel = (id: string, key: string, opts: [string, string][]) =>
-    `<label class="dlg-row"><span>${t(key)}</span><select id="${id}" style="width:auto;max-width:190px;">${opts.map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</select></label>`;
-  ov.innerHTML = `
-    <div class="dlg-box" role="dialog" style="width:min(800px, calc(100vw - 32px));">
-      <h3>${icon("gear", 20)}${t("gear.title")}</h3>
-      <div class="dlg-hint">${t("gear.desc")}</div>
-      <div style="display:grid;grid-template-columns:310px 1fr;gap:12px;align-items:start;">
-        <div class="box-fields">
-          ${sel("gr-kind", "gear.kind", KINDS.map(k => [k, t("gear.kind." + k)]))}
-          <div class="gr-k-pulley">${sel("gr-belt", "gear.belt", BELT_PROFILES.map(b => [b, t("gear.belt." + b)]))}</div>
-          <div class="gr-k-sprocket">${sel("gr-chain", "gear.chain", CHAINS.map(c => [c.id, c.id === "bike" ? t("gear.chain.bike") : `${c.id} (${f(c.p, 3)} × ${f(c.d1)} mm)`]))}</div>
-          <label class="dlg-row"><span id="gr-z-lbl">${t("gear.teeth")}</span><span class="dlg-num"><input id="gr-z" type="number" min="6" step="1"><em></em></span></label>
-          <div class="gr-k-spur gr-k-rack">
-            ${num("gr-m", "gear.module", "0.1", "0.2")}
-            ${num("gr-a", "gear.angle", "0.5", "10", "°")}
-            ${num("gr-bl", "gear.backlash", "0.02", "0")}
-          </div>
-          <div class="gr-k-spur">${num("gr-x", "gear.shift", "0.05", "-1", "× m")}</div>
-          <div class="gr-k-rack">${num("gr-back", "gear.rackBack", "0.5", "1")}</div>
-          <div class="gr-k-pulley">${chk("gr-fl", "gear.flanges")}</div>
-          <div class="gr-k-spur gr-k-rack">
-            <label class="dlg-row" style="cursor:pointer;"><span id="gr-pair-lbl">${t("gear.pair")}</span><input id="gr-pair" type="checkbox" style="width:auto;"></label>
-            <div class="gr-only-pair">${num("gr-z2", "gear.teeth2", "1", "6", "")}</div>
-          </div>
-          <div class="gr-wheel">
-            ${sel("gr-bore", "gear.bore", BORE_KINDS.map(v => [v, t("gear.bore." + v)]))}
-            <div class="gr-only-bore">${num("gr-d", "gear.boreD", "0.1", "1")}</div>
-            <div class="gr-only-key">
-              ${chk("gr-kauto", "gear.keyAuto")}
-              ${num("gr-kw", "gear.keyW", "0.1", "0.5")}
-              ${num("gr-kt", "gear.keyDepth", "0.1", "0.2")}
-            </div>
-            <div class="gr-only-flat">${num("gr-flat", "gear.flat", "0.1", "0.5")}</div>
-            ${num("gr-holes", "gear.holes", "1", "0", "")}
-          </div>
-        </div>
-        <div class="box-prev" style="min-height:300px;"><div id="gr-svg" style="flex:1;display:flex;align-items:center;"></div>
-          <div id="gr-info" class="dlg-hint"></div><div id="gr-warn" class="dlg-hint" style="color:var(--lt-amber, #ffb454);"></div></div>
-      </div>
-      <div class="dlg-buttons">
-        <button id="gr-cancel" class="btn-secondary">${t("dlg.cancel")}</button>
-        <button id="gr-ok" class="btn-primary">✔ ${t("gear.place")}</button>
-      </div>
-    </div>`;
-  document.body.appendChild(ov);
-  const $ = <E extends HTMLElement = HTMLInputElement>(id: string) => ov.querySelector("#" + id) as E;
-  const ids: [string, (typeof NUMS)[number]][] = [["gr-z", "teeth"], ["gr-m", "module"], ["gr-a", "pressureAngle"], ["gr-bl", "backlash"],
-    ["gr-x", "shift"], ["gr-d", "boreD"], ["gr-kw", "keyW"], ["gr-kt", "keyDepth"], ["gr-flat", "flat"], ["gr-holes", "holes"], ["gr-z2", "teeth2"],
-    ["gr-back", "rackBack"]];
-  for (const [id, k] of ids) $(id).value = String(init[k]);
-  $<HTMLSelectElement>("gr-kind").value = init.kind;
-  $<HTMLSelectElement>("gr-belt").value = init.belt;
-  $<HTMLSelectElement>("gr-chain").value = init.chain;
-  $<HTMLSelectElement>("gr-bore").value = init.bore;
-  $("gr-kauto").checked = init.keyAuto;
-  $("gr-pair").checked = init.pair;
-  $("gr-fl").checked = init.flanges;
-
-  const read = (): Opts => {
-    const n = (id: string, d: number, min: number, max: number) => { const v = parseFloat($(id).value); return Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : d; };
-    return {
-      kind: $<HTMLSelectElement>("gr-kind").value as Kind, belt: $<HTMLSelectElement>("gr-belt").value as BeltProfile,
-      chain: $<HTMLSelectElement>("gr-chain").value, flanges: $("gr-fl").checked, rackBack: n("gr-back", DEF.rackBack, 1, 200),
-      teeth: Math.round(n("gr-z", DEF.teeth, 6, 300)), module: n("gr-m", DEF.module, 0.2, 50), pressureAngle: n("gr-a", DEF.pressureAngle, 10, 35),
-      backlash: n("gr-bl", DEF.backlash, 0, 5), shift: n("gr-x", 0, -1, 1.5),
-      bore: $<HTMLSelectElement>("gr-bore").value as BoreKind, boreD: n("gr-d", DEF.boreD, 1, 500),
-      keyAuto: $("gr-kauto").checked, keyW: n("gr-kw", DEF.keyW, 0.5, 100), keyDepth: n("gr-kt", DEF.keyDepth, 0.2, 50),
-      flat: n("gr-flat", DEF.flat, 0.5, 500), holes: Math.round(n("gr-holes", 0, 0, 12)),
-      pair: $("gr-pair").checked, teeth2: Math.round(n("gr-z2", DEF.teeth2, 6, 300))
-    };
-  };
-
-  // die Zahlen rechnet nur Rust (geargen.rs – in der App über die Brücke, sonst die WebAssembly-Datei); die Texte macht das Fenster
-  const calc = dialogCalc<Opts, GearFacts>("gear_check", o => ({ o }), rustOnly("gear_check"), (fx, o) => showResult(withTexts(o, fx), o),
-    { usable: r => !!r && Array.isArray(r.parts) && Number.isFinite(r.minGap) });
-  const update = () => {
-    const o = read();
-    const show = (sel: string, on: boolean) => ov.querySelectorAll<HTMLElement>(sel).forEach(el => { el.style.display = on ? "" : "none"; });
-    for (const k of KINDS) show(".gr-k-" + k, false);
-    show(".gr-k-" + o.kind, true);
-    // Bohrung: bei Zahnstange nur fürs Ritzel
-    const wheel = o.kind !== "rack" || o.pair;
-    show(".gr-wheel", wheel);
-    show(".gr-only-bore", o.bore !== "none"); show(".gr-only-key", o.bore === "key"); show(".gr-only-flat", o.bore === "dflat"); show(".gr-only-pair", o.pair);
-    $<HTMLElement>("gr-z-lbl").textContent = t(o.kind === "rack" ? "gear.rackTeeth" : "gear.teeth");
-    $<HTMLElement>("gr-pair-lbl").textContent = t(o.kind === "rack" ? "gear.pairPinion" : "gear.pair");
-    // DIN-Maße in die Felder schreiben (gesperrt), damit man sieht, was verwendet wird
-    const din = o.bore === "key" && o.keyAuto ? keyFor(o.boreD) : null;
-    $("gr-kw").disabled = $("gr-kt").disabled = !!din;
-    if (din) { $("gr-kw").value = String(din.b); $("gr-kt").value = String(din.t2); }
-    calc.request(o);
-  };
-  const showResult = (b: Built, o: Opts) => {
-    const wheel = o.kind !== "rack" || o.pair;
-    $<HTMLElement>("gr-svg").innerHTML = previewSvg(b.parts);
-    $<HTMLElement>("gr-info").innerHTML = b.info.map(s => `<div>${s}</div>`).join("");
-    const warn = [...b.warn];
-    if (getMachineMode() === "mill") {
-      const tool = toolForShape(null);
-      if (tool && tool.diameter > b.minGap) warn.push(t("gear.warnTool", { gap: f(b.minGap), tool: f(tool.diameter) }));
-      warn.push(t(o.bore === "key" && wheel ? "gear.millNoteKey" : "gear.millNote"));
-    }
-    $<HTMLElement>("gr-warn").innerHTML = warn.map(s => `<div>${s}</div>`).join("");
-    $<HTMLButtonElement>("gr-ok").disabled = !b.parts[0]?.area.length;
-  };
-  ov.querySelectorAll("input, select").forEach(i => i.addEventListener(i.tagName === "SELECT" || (i as HTMLInputElement).type === "checkbox" ? "change" : "input", update));
-  update();
-
-  const close = () => { calc.close(); ov.remove(); };
-  ov.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") close(); });
-  ov.addEventListener("mousedown", e => { if (e.target === ov) close(); });
-  $<HTMLElement>("gr-cancel").onclick = close;
-  let inserting = false;
-  $<HTMLElement>("gr-ok").onclick = async () => {
-    if (inserting) return;
-    update();
-    inserting = true;
-    const got = await calc.settle().finally(() => { inserting = false; });
-    if (!got || !ov.isConnected) return;
-    if (!withTexts(got.o, got.r).parts[0]?.area.length) return;
-    close();
-    insertGear(got.o, got.r, log, done);
-  };
-  setTimeout(() => { const i = $("gr-z"); i.focus(); i.select(); }, 0);
+  // das Fenster selbst läuft in Rust (src-ui/gear.rs)
+  const inEdit = editContext(); // beim Bearbeiten: Werte des alten Laufs (das Fenster öffnet erst gleich)
+  void loadRustUi().then(ui => inEdit(() => {
+    const mill = getMachineMode() === "mill";
+    const tool = mill ? toolForShape(null) : null;
+    const ctx = { mill, tool: tool ? tool.diameter : null };
+    ui!.open_gear_dialog(JSON.stringify(rustTexts()), JSON.stringify(load()), JSON.stringify(ctx), (json: string) => {
+      const { o, r } = JSON.parse(json) as { o: Opts; r: GearFacts };
+      insertGear(o, r, log, done);
+    });
+  }));
 }
 
 /** Teile nebeneinander (5 mm Abstand) in die Bettmitte, je Teil eine Gruppe */

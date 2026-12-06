@@ -5,7 +5,7 @@
 import { t, keysWithPrefix } from "../i18n/i18n";
 import { state } from "../main";
 import { addTool, getTools, MillingTool } from "../toolLibrary";
-import { bedSizeMm, options } from "../editor/editorState";
+import { bedSizeMm } from "../editor/editorState";
 import { checkpoint } from "../editor/history";
 import { createCircle, createPolyline, newId, MM_TO_PIXEL } from "../shapeTransform";
 import { updateDimensionInputs } from "../uiInputs";
@@ -23,10 +23,6 @@ import { smallStart } from "../rustSmallPaint";
 const KEY = "cnc_craft_pcb";
 const ZIP_MAX = 32 * 1024 * 1024, TEXT_MAX = 60 * 1024 * 1024;
 const ROLES: Role[] = ["top", "bottom", "outline", "drill", "ignore"];
-
-function esc(s: string): string {
-  return s.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
-}
 
 /** Gehört die Datei ins Platinen-Fenster? (Endung; bei mehrdeutigen Endungen der Inhalt) */
 export const PCB_EXTENSIONS = ["gbr", "ger", "gtl", "gbl", "gko", "gm1", "gm3", "gml", "cmp", "sol", "pho", "drl", "xln", "exc", "drd", "zip"];
@@ -62,25 +58,21 @@ export async function openPcb(name: string, bytes: Uint8Array, log: (s: string) 
   const files = await filesFrom(name, bytes);
   if (!files.length) { log(t("pcb.notPcb", { name })); return; }
   if (current && document.getElementById("pcb-overlay")) { current(files); return; }
-  if (options.rust2d) {
-    // beim ersten Mal lädt Rust noch: Dateien, die so lange nachkommen, gehören ins selbe Fenster
-    if (loading) { loading.push(...files.filter(m => !loading!.some(f => f.name === m.name))); return; }
-    loading = files.slice();
-    void loadRustUi().then(ui => {
-      const all = loading!;
-      loading = null;
-      if (ui?.open_pcb && options.rust2d) showRust(ui, all, log, redraw); else showTs(all, log, redraw);
-    });
-    return;
-  }
-  showTs(files, log, redraw);
+  // bis das Fenster steht: Dateien, die so lange nachkommen, gehören ins selbe Fenster
+  if (loading) { loading.push(...files.filter(m => !loading!.some(f => f.name === m.name))); return; }
+  loading = files.slice();
+  void loadRustUi().then(ui => {
+    const all = loading!;
+    loading = null;
+    showRust(ui, all, log, redraw);
+  });
 }
 
 type Opt = { v: string; label: string; sel: boolean };
 type FileRow = { i: number; name: string; short: string; opts: Opt[] };
 type HoleRow = { d: number; label: string; opts: Opt[] };
 type Status = { vals: Record<string, string>; checks: Record<string, boolean>; side: string; info: string; warn: string; okOff: boolean };
-/** Was das Fenster anzeigt – im bisherigen Fenster das DOM, im Rust-Fenster eine Meldung an Rust */
+/** Was das Fenster anzeigt – eine Meldung an das Rust-Fenster */
 type Out = {
   files(rows: FileRow[]): void;
   holes(rows: HoleRow[]): void;
@@ -99,7 +91,7 @@ const vbits = () => getTools().filter(x => x.type === "vbit" || x.type === "cham
 const mills = () => getTools().filter(x => x.type === "endmill" || x.type === "bullnose");
 const toolOpts = (list: MillingTool[], sel: string): Opt[] => list.map(x => ({ v: x.id, label: `${x.name} · Ø${x.diameter}`, sel: x.id === sel }));
 
-/** Rechnen, Zeichnen in den Canvas und Einfügen – für beide Fenster gleich */
+/** Rechnen, Zeichnen in den Canvas und Einfügen */
 function pcbCtl(first: PcbFile[], log: (s: string) => void, redraw: () => void, out: Out) {
   const files = first.slice();
   const o = { side: "top" as "top" | "bottom", x: 10, y: 10, thick: 1.6, isoOn: true, isoTool: "", isoDepth: 0.1, passes: 2, overlap: 40, drillOn: true, drillMore: 0.3, outOn: true, outTool: "", outMore: 0.2, tabs: true };
@@ -360,95 +352,7 @@ function pcbCtl(first: PcbFile[], log: (s: string) => void, redraw: () => void, 
   };
 }
 
-const optHtml = (l: Opt[]) => l.map(x => `<option value="${esc(x.v)}"${x.sel ? " selected" : ""}>${esc(x.label)}</option>`).join("");
-
-function showTs(first: PcbFile[], log: (s: string) => void, redraw: () => void) {
-  document.getElementById("pcb-overlay")?.remove();
-  const num = (id: string, label: string, unit = "mm", step = "0.1", tipKey = "") =>
-    `<div class="dlg-row"${tipKey ? ` data-tip="${esc(t(tipKey))}"` : ""}><span>${esc(t(label))}</span><span class="dlg-num"><input id="${id}" type="number" step="${step}" class="prop-input"><em>${unit}</em></span></div>`;
-  const ov = document.createElement("div");
-  ov.id = "pcb-overlay";
-  ov.className = "dlg-overlay";
-  const $ = <E extends HTMLElement = HTMLInputElement>(id: string) => ov.querySelector("#" + id) as E;
-  const ctl = pcbCtl(first, log, redraw, {
-    files: rows => {
-      $<HTMLElement>("pcb-files").innerHTML = rows.map(f => `<div class="dlg-row"><span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:150px;" data-tip="${esc(f.name)}">${esc(f.short)}</span>
-      <select class="prop-input" data-file="${f.i}" style="width:118px;">${optHtml(f.opts)}</select></div>`).join("");
-    },
-    holes: rows => {
-      $<HTMLElement>("pcb-holes").innerHTML = rows.map(h => `<div class="dlg-row"><span>${h.label}</span><select class="prop-input" data-hole="${h.d}" style="width:170px;">
-        ${optHtml(h.opts)}</select></div>`).join("");
-    },
-    width: text => { $<HTMLElement>("pcb-width").textContent = text; },
-    status: s => {
-      for (const [id, v] of Object.entries(s.vals)) if (document.activeElement !== $(id)) $(id).value = v;
-      for (const [id, on] of Object.entries(s.checks)) $(id).checked = on;
-      $<HTMLSelectElement>("pcb-side").value = s.side;
-      $<HTMLElement>("pcb-info").textContent = s.info;
-      $<HTMLElement>("pcb-warn").textContent = s.warn;
-      $<HTMLButtonElement>("pcb-ok").disabled = s.okOff;
-    },
-    canvas: () => $<HTMLCanvasElement>("pcb-cv"),
-    alive: () => ov.isConnected,
-    remove: () => ov.remove(),
-  });
-  const tools = ctl.tools();
-  ov.innerHTML = `
-    <div class="dlg-box" role="dialog" style="width:min(1080px, calc(100vw - 32px));">
-      <h3>🔌 ${esc(t("pcb.title"))}</h3>
-      <div class="c3d-grid">
-        <div class="c3d-form">
-          <div class="c3d-sec">${esc(t("pcb.files"))}</div>
-          <div id="pcb-files"></div>
-          <div class="dlg-hint">${esc(t("pcb.filesHint"))}</div>
-          <div class="dlg-row"><span>${esc(t("pcb.side"))}</span><select id="pcb-side" class="prop-input" style="width:auto;">
-            <option value="top">${esc(t("pcb.side.top"))}</option><option value="bottom">${esc(t("pcb.side.bottom"))}</option></select></div>
-          ${num("pcb-x", "c3d.posX")}${num("pcb-y", "c3d.posY")}${num("pcb-thick", "pcb.thick")}
-          <div class="c3d-sec"><label class="eng-ck"><input type="checkbox" id="pcb-iso-on"> ${esc(t("pcb.iso"))}</label></div>
-          <div class="dlg-row"><span>${esc(t("pcb.tool"))}</span><select id="pcb-iso-tool" class="prop-input" style="width:170px;">${optHtml(tools.iso)}</select></div>
-          ${num("pcb-iso-depth", "pcb.isoDepth", "mm", "0.01", "pcb.isoDepthTip")}${num("pcb-passes", "pcb.passes", "", "1", "pcb.passesTip")}${num("pcb-overlap", "pcb.overlap", "%", "5")}
-          <div class="dlg-hint" id="pcb-width"></div>
-          <div class="c3d-sec"><label class="eng-ck"><input type="checkbox" id="pcb-drill-on"> ${esc(t("pcb.drill"))}</label></div>
-          ${num("pcb-drill-more", "pcb.more", "mm", "0.1", "pcb.moreTip")}
-          <div id="pcb-holes"></div>
-          <div class="c3d-sec"><label class="eng-ck"><input type="checkbox" id="pcb-out-on"> ${esc(t("pcb.outline"))}</label></div>
-          <div class="dlg-row"><span>${esc(t("pcb.tool"))}</span><select id="pcb-out-tool" class="prop-input" style="width:170px;">${optHtml(tools.out)}</select></div>
-          ${num("pcb-out-more", "pcb.more", "mm", "0.1", "pcb.moreTip")}
-          <label class="eng-ck"><input type="checkbox" id="pcb-tabs"> ${esc(t("pcb.tabs"))}</label>
-        </div>
-        <div>
-          <canvas id="pcb-cv" style="width:100%;height:min(56vh,560px);display:block;border-radius:6px;cursor:grab;touch-action:none;"></canvas>
-          <div class="dlg-hint" id="pcb-info"></div>
-          <div class="dlg-hint" id="pcb-warn" style="color:var(--lt-amber, #ffb454);white-space:pre-line;"></div>
-        </div>
-      </div>
-      <div class="dlg-buttons">
-        <button id="pcb-ok" class="btn-primary">${esc(t("pcb.insert"))}</button>
-        <button id="pcb-close" class="btn-secondary" style="margin-left:auto;">${esc(t("dlg.cancel"))}</button>
-      </div>
-    </div>`;
-  document.body.appendChild(ov);
-
-  for (const [id] of NUMS) {
-    $(id).addEventListener("input", () => ctl.num(id, $(id).value));
-    $(id).addEventListener("change", () => { $(id).blur(); ctl.changed(); });
-  }
-  for (const [id] of CHECKS) $(id).addEventListener("change", () => ctl.check(id, $(id).checked));
-  $<HTMLSelectElement>("pcb-side").addEventListener("change", () => ctl.side($<HTMLSelectElement>("pcb-side").value));
-  $<HTMLSelectElement>("pcb-iso-tool").addEventListener("change", () => ctl.isoTool($<HTMLSelectElement>("pcb-iso-tool").value));
-  $<HTMLSelectElement>("pcb-out-tool").addEventListener("change", () => ctl.outTool($<HTMLSelectElement>("pcb-out-tool").value));
-  ov.addEventListener("change", e => {
-    const el = e.target as HTMLSelectElement;
-    if (el.dataset.file !== undefined) ctl.role(+el.dataset.file, el.value);
-    if (el.dataset.hole !== undefined) ctl.hole(+el.dataset.hole, el.value);
-  });
-  ov.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") ctl.close(); });
-  $<HTMLButtonElement>("pcb-close").onclick = ctl.close;
-  $<HTMLButtonElement>("pcb-ok").onclick = ctl.ok;
-  ctl.start();
-}
-
-/** Rust-Fenster (Schalter „Rust“): Rust zeichnet das Formular, Rechnen und Canvas bleiben hier */
+/** Rust-Fenster: Rust zeichnet das Formular, Rechnen und Canvas bleiben hier */
 function showRust(ui: any, first: PcbFile[], log: (s: string) => void, redraw: () => void) {
   document.getElementById("pcb-overlay")?.remove();
   let cb: ((json: string) => void) | null = null;

@@ -9,7 +9,6 @@
  * Die Daten liegen in plasmaCuts.ts – dieselben Schnitte wie rechts im CAM-Bereich.
  */
 import { t, keysWithPrefix } from "../i18n/i18n";
-import { options } from "../editor/editorState";
 import { loadRustUi } from "../rustUi";
 import {
   PlasmaCut, PLASMA_CHANGED, getCuts, getCut, addCut, updateCut, removeCut, duplicateCut, moveCut,
@@ -90,8 +89,8 @@ function infoLine(c: PlasmaCut): string {
 
 let sel: string | null = null;
 let isNew = false;
-/** wer das Gerüst gezeichnet hat (Schalter „Rust“ umgestellt → neu aufbauen) */
-let skel: "" | "ts" | "rust" = "";
+/** Gerüst schon gezeichnet? ("" = neu aufbauen) */
+let skel: "" | "rust" = "";
 
 export function initPlasmaLibPage() {
   window.addEventListener(PLASMA_CHANGED, () => renderPlasmaLibPage(false));
@@ -110,19 +109,13 @@ export function renderPlasmaLibPage(withEditor = true) {
   if (!page) return;
   const cuts = getCuts();
   if (!isNew && (!sel || !getCut(sel))) sel = activeCut?.id || cuts[0]?.id || null;
-  if (options.rust2d) {
-    // Stand jetzt festhalten wie beim bisherigen Reiter, gezeichnet wird nach dem Laden (src-ui/plasmalib.rs)
-    const st = JSON.stringify(rustState()), ed = withEditor ? JSON.stringify(rustEditor()) : null;
-    void loadRustUi().then(ui => {
-      // Schalter inzwischen aus oder Rust fehlt: der bisherige Reiter zeichnet (mit dem Stand von jetzt)
-      if (!ui?.mount_plasma_lib || !options.rust2d) { renderTs(page, withEditor); return; }
-      if (skel !== "rust" || !page.querySelector(".tlp")) { ui.mount_plasma_lib(page, JSON.stringify(rustTexts()), rustHost()); skel = "rust"; }
-      ui.plasma_lib_state(st);
-      if (ed) ui.plasma_lib_editor(ed);
-    });
-    return;
-  }
-  renderTs(page, withEditor);
+  // Stand jetzt festhalten, gezeichnet wird nach dem Laden (src-ui/plasmalib.rs)
+  const st = JSON.stringify(rustState()), ed = withEditor ? JSON.stringify(rustEditor()) : null;
+  void loadRustUi().then(ui => {
+    if (skel !== "rust" || !page.querySelector(".tlp")) { ui!.mount_plasma_lib(page, JSON.stringify(rustTexts()), rustHost()); skel = "rust"; }
+    ui!.plasma_lib_state(st);
+    if (ed) ui!.plasma_lib_editor(ed);
+  });
 }
 
 const rustTexts = () => Object.fromEntries([...keysWithPrefix("plib."), ...keysWithPrefix("plasma."), "llib.pre.button", "ppre.tip", "laser.name", "laser.color",
@@ -196,196 +189,4 @@ function delCut(cut: PlasmaCut) {
   sel = null;
   removeCut(cut.id);
   renderPlasmaLibPage();
-}
-
-function renderTs(page: HTMLElement, withEditor: boolean) {
-  const cuts = getCuts();
-  // vorher hatte Rust das Gerüst gezeichnet: neu aufbauen
-  if (skel === "rust") { page.innerHTML = ""; skel = ""; }
-  if (!page.querySelector(".tlp")) {
-    skel = "ts";
-    page.innerHTML = `
-      <div class="tlp">
-        <div class="tlp-left">
-          <div class="tlp-head">
-            <button id="pp-new" class="btn-primary">＋ ${esc(t("plib.new"))}</button>
-            <button id="pp-dup" class="btn-secondary" data-tip="${esc(t("plib.dupTip"))}">⧉</button>
-            <button id="pp-up" class="btn-secondary" data-tip="${esc(t("plib.upTip"))}">▲</button>
-            <button id="pp-down" class="btn-secondary" data-tip="${esc(t("plib.downTip"))}">▼</button>
-          </div>
-          <button id="pp-presets" class="btn-secondary" style="width:100%;margin:4px 0;" data-tip="${esc(t("ppre.tip"))}">📋 ${esc(t("llib.pre.button"))}</button>
-          <div id="pp-list" class="tlp-list"></div>
-          <div class="tlp-settings">
-            <h4>⚙️ ${esc(t("plasma.settings"))}</h4>
-            <label class="te-row" data-tip="${esc(t("plasma.useZTip"))}"><span>${esc(t("plasma.useZ"))}</span><input id="pps-usez" type="checkbox" style="width:auto;"></label>
-            <label class="te-row"><span>${esc(t("plasma.safeZ"))}</span><span class="dlg-num"><input id="pps-safez" type="number" min="0" step="1"><em>mm</em></span></label>
-            <label class="te-row" data-tip="${esc(t("plasma.overcutTip"))}"><span>${esc(t("plasma.overcut"))}</span><span class="dlg-num"><input id="pps-overcut" type="number" min="0" step="0.5"><em>mm</em></span></label>
-            <div class="tool-scope">${esc(t("plib.settingsHint"))}</div>
-          </div>
-        </div>
-        <div class="tlp-right">
-          <div class="tlp-edit-head" id="pp-edit-head"></div>
-          <div id="pp-editor"></div>
-        </div>
-      </div>`;
-    bindPage(page);
-  }
-
-  const list = page.querySelector("#pp-list") as HTMLElement;
-  list.innerHTML = cuts.map(c => {
-    const s = !isNew && c.id === sel;
-    const def = activeCut?.id === c.id;
-    return `
-      <div class="tlp-item${s ? " sel" : ""}" data-id="${c.id}">
-        <div class="tlp-ico"><span class="llp-swatch" style="background:${c.color}"></span></div>
-        <div class="tlp-txt">
-          <div class="tlp-name">${esc(c.name)}</div>
-          <div class="tlp-info">${esc(infoLine(c))}</div>
-        </div>
-        <button class="tlp-star${def ? " on" : ""}" data-act="default" data-tip="${esc(t(def ? "plib.isDefault" : "plib.makeDefault"))}">${def ? "★" : "☆"}</button>
-      </div>`;
-  }).join("") + (isNew ? `<div class="tlp-item sel tlp-newitem"><div class="tlp-txt"><div class="tlp-name">＋ ${esc(t("plasma.newTitle"))}</div></div></div>` : "");
-
-  const setv = (id: string, v: string) => { const e = page.querySelector("#" + id) as HTMLInputElement; if (e && document.activeElement !== e) e.value = v; };
-  setv("pps-safez", String(plasmaSettings.safeZ));
-  setv("pps-overcut", String(plasmaSettings.overcut));
-  const uz = page.querySelector("#pps-usez") as HTMLInputElement;
-  uz.checked = plasmaSettings.useZ;
-  (page.querySelector("#pps-safez") as HTMLInputElement).disabled = !plasmaSettings.useZ;
-  (page.querySelector("#pp-dup") as HTMLButtonElement).disabled = isNew || !sel;
-  (page.querySelector("#pp-up") as HTMLButtonElement).disabled = isNew || cuts[0]?.id === sel;
-  (page.querySelector("#pp-down") as HTMLButtonElement).disabled = isNew || cuts[cuts.length - 1]?.id === sel;
-
-  if (!withEditor) return;
-  const cut = isNew ? null : getCut(sel);
-  const head = page.querySelector("#pp-edit-head") as HTMLElement;
-  head.innerHTML = cut
-    ? `<h3>🔥 <span class="llp-swatch" style="background:${cut.color}"></span> ${esc(cut.name)}</h3>`
-    : `<h3>🔥 ${esc(t("plasma.newTitle"))}</h3>`;
-  mountEditor(page.querySelector("#pp-editor") as HTMLElement, cut);
-}
-
-function bindPage(page: HTMLElement) {
-  page.querySelector("#pp-list")!.addEventListener("click", (e) => {
-    const item = (e.target as HTMLElement).closest(".tlp-item[data-id]") as HTMLElement | null;
-    if (!item) return;
-    const id = item.dataset.id!;
-    if ((e.target as HTMLElement).closest("[data-act=default]")) { setActiveCut(id); return; }
-    sel = id; isNew = false;
-    renderPlasmaLibPage();
-  });
-  page.querySelector("#pp-new")!.addEventListener("click", () => { isNew = true; renderPlasmaLibPage(); });
-  page.querySelector("#pp-presets")!.addEventListener("click", () => openPlasmaPresetDialog(id => { sel = id; isNew = false; renderPlasmaLibPage(); }));
-  page.querySelector("#pp-dup")!.addEventListener("click", () => {
-    if (!sel) return;
-    const c = duplicateCut(sel);
-    if (c) { sel = c.id; renderPlasmaLibPage(); }
-  });
-  page.querySelector("#pp-up")!.addEventListener("click", () => { if (sel) moveCut(sel, -1); });
-  page.querySelector("#pp-down")!.addEventListener("click", () => { if (sel) moveCut(sel, 1); });
-  const num = (id: string, key: "safeZ" | "overcut") => {
-    const el = page.querySelector("#" + id) as HTMLInputElement;
-    el.addEventListener("change", () => { setPlasmaSettings({ [key]: parseFloat(el.value) }); el.value = String(plasmaSettings[key]); });
-  };
-  num("pps-safez", "safeZ");
-  num("pps-overcut", "overcut");
-  const uz = page.querySelector("#pps-usez") as HTMLInputElement;
-  uz.addEventListener("change", () => setPlasmaSettings({ useZ: uz.checked }));
-}
-
-// ---------------------------------------------------------------------
-// Editor
-// ---------------------------------------------------------------------
-
-function mountEditor(root: HTMLElement, cut: PlasmaCut | null) {
-  const src = editorSrc(cut);
-  const num = (key: string, id: string, value: number, step: string, unit: string, tipKey = "") => `
-    <label class="te-row" ${tipKey ? `data-tip="${esc(t(tipKey))}"` : ""}><span>${esc(t(key))}</span>
-      <span class="dlg-num"><input id="pp-${id}" type="number" value="${value}" min="0" step="${step}"><em>${unit}</em></span></label>`;
-  root.innerHTML = `
-    <div class="te">
-      <label class="te-row te-name"><span>${esc(t("laser.name"))}</span>
-        <input id="pp-name" type="text" value="${esc(src.name)}" placeholder="${esc(t("plasma.namePh"))}"></label>
-      <div class="te-main">
-        <div class="te-preview">
-          <div id="pp-preview"></div>
-          <div class="te-end-label" id="pp-prevlabel"></div>
-        </div>
-        <div class="te-fields">
-          <fieldset><legend>${esc(t("plib.material"))}</legend>
-            <div class="te-row"><span>${esc(t("laser.color"))}</span>
-              <span class="ll-colors llp-colors">${LAYER_COLORS.map(c => `<button type="button" class="ll-color${c === src.color ? " active" : ""}" data-color="${c}" style="background:${c}"></button>`).join("")}</span></div>
-            <label class="te-row"><span>${esc(t("llib.matName"))}</span>
-              <input id="pp-material" type="text" list="pp-matlist" value="${esc(src.material)}" placeholder="${esc(t("plib.matPh"))}" style="width:180px;"></label>
-            <datalist id="pp-matlist">${MAT_SUGGEST.map(m => `<option value="${esc(t("plib.mat." + m))}">`).join("")}</datalist>
-            ${num("plib.thickness", "thick", src.thickness, "0.5", "mm")}
-            ${num("plib.amps", "amps", src.amps, "5", "A", "plib.ampsTip")}
-          </fieldset>
-          <fieldset><legend>${esc(t("plib.cutting"))}</legend>
-            ${num("laser.speed", "speed", src.speed, "100", "mm/min")}
-            ${num("plasma.kerf", "kerf", src.kerf, "0.1", "mm", "plib.kerfTip")}
-            ${num("plasma.leadIn", "lead", src.leadIn, "0.5", "mm", "plib.leadTip")}
-            ${num("plasma.leadOut", "leadout", src.leadOut, "0.5", "mm", "plasma.leadOutTip")}
-          </fieldset>
-          <fieldset><legend>${esc(t("plib.heights"))}</legend>
-            ${num("plasma.pierceHeight", "ph", src.pierceHeight, "0.1", "mm", "plib.phTip")}
-            ${num("plasma.pierceDelay", "pd", src.pierceDelay, "0.1", "s", "plib.pdTip")}
-            ${num("plasma.cutHeight", "ch", src.cutHeight, "0.1", "mm", "plib.chTip")}
-          </fieldset>
-          <label class="te-row te-notes"><span>${esc(t("tl.notes"))}</span>
-            <textarea id="pp-notes" rows="2" placeholder="${esc(t("plib.notesPh"))}">${esc(src.notes || "")}</textarea></label>
-        </div>
-      </div>
-      <div class="dlg-hint">${esc(t("plasma.dlgHint"))}</div>
-      <div class="dlg-buttons">
-        ${cut && getCuts().length > 1 ? `<button id="pp-del" class="btn-secondary dlg-danger" data-tip="${esc(t("plib.deleteTip"))}">🗑</button>` : ""}
-        ${!cut ? `<button id="pp-cancel" class="btn-secondary" style="flex:1;">${esc(t("dlg.cancel"))}</button>` : ""}
-        <button id="pp-ok" class="btn-primary" style="flex:2;">✔ ${esc(t(cut ? "tool.save" : "tool.create"))}</button>
-      </div>
-    </div>`;
-
-  const q = <T extends HTMLElement = HTMLInputElement>(id: string) => root.querySelector("#pp-" + id) as T;
-  let color = src.color;
-  const val = (id: string) => parseFloat(q(id).value);
-
-  const refresh = () => {
-    const c = {
-      color, pierceHeight: nz(val("ph")), cutHeight: nz(val("ch")), pierceDelay: nz(val("pd")),
-      leadIn: nz(val("lead")), kerf: nz(val("kerf")), thickness: nz(val("thick"))
-    };
-    q<HTMLElement>("preview").innerHTML = plasmaPreviewSvg(c);
-    q<HTMLElement>("prevlabel").textContent = previewLabel(nz(val("speed")), c);
-  };
-  root.querySelectorAll<HTMLButtonElement>(".ll-color").forEach(b => b.addEventListener("click", () => {
-    color = b.dataset.color!;
-    root.querySelectorAll(".ll-color").forEach(x => x.classList.toggle("active", x === b));
-    refresh();
-  }));
-  root.querySelectorAll("input, textarea").forEach(el => el.addEventListener("input", refresh));
-
-  const ok = () => {
-    const name = q("name").value.trim();
-    if (!name) { q("name").focus(); q("name").classList.add("dlg-invalid"); return; }
-    if (!(val("speed") > 0)) { q("speed").focus(); q("speed").classList.add("dlg-invalid"); return; }
-    const data: Partial<PlasmaCut> = {
-      name, color,
-      speed: val("speed"), kerf: val("kerf"), leadIn: val("lead"), leadOut: val("leadout"),
-      pierceHeight: val("ph"), pierceDelay: val("pd"), cutHeight: val("ch"),
-      material: q("material").value.trim(), thickness: val("thick") || 0, amps: val("amps") || 0,
-      notes: q<HTMLTextAreaElement>("notes").value
-    };
-    saveCut(cut ? cut.id : null, data);
-  };
-  q<HTMLButtonElement>("ok").onclick = ok;
-  const cancel = root.querySelector("#pp-cancel") as HTMLButtonElement | null;
-  if (cancel) cancel.onclick = () => { isNew = false; renderPlasmaLibPage(); };
-  const del = root.querySelector("#pp-del") as HTMLButtonElement | null;
-  if (del && cut) del.onclick = () => delCut(cut);
-  // Enter speichert – am Editor selbst, nicht am bleibenden Behälter: dort sammelten sich die Horcher früherer Auswahlen,
-  // und Enter schrieb die Feldwerte auch in die vorher gewählten Einträge
-  (root.firstElementChild as HTMLElement).addEventListener("keydown", (e) => {
-    if ((e as KeyboardEvent).key === "Enter" && (e.target as HTMLElement).tagName !== "TEXTAREA") { e.preventDefault(); ok(); }
-  });
-  refresh();
-  if (!cut) setTimeout(() => q("name").focus(), 0);
 }

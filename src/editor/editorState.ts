@@ -28,7 +28,7 @@ export const options = {
   conKind: "h",        // Werkzeug „Bedingung“: Art (h, v, par, perp, eq, len, coin)
   ortho: false,        // Ortho (F8): vom letzten Punkt aus nur waagerecht oder senkrecht
   showTools: true,     // Fräserbreite + Werkzeug-Marken auf der Zeichenfläche zeigen
-  rust2d: true,        // Oberfläche und Zeichnen aus Rust (view2dRust.ts, src-ui); aus = bisheriges Zeichnen
+  rust2d: true,        // Zeichnen über die Grafikkarte aus Rust (view2dRust.ts, src-ui); aus = bisheriges Zeichnen. Fenster immer Rust
   rustV: 1             // 1 = Standard „Rust an“ schon übernommen (ältere Einstellungen hatten rust2d: false gespeichert)
 };
 

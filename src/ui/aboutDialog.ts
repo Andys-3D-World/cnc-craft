@@ -19,12 +19,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { machine } from "../machine";
 import { openBugReportDialog } from "./bugReportDialog";
-import { options } from "../editor/editorState";
 import { loadRustUi } from "../rustUi";
 
-function esc(s: string): string {
-  return s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c] as string));
-}
 const mb = (n: number) => (n / 1048576).toFixed(1).replace(".", ",") + " MB";
 const osName = (os: string, arch: string) =>
   (os === "macos" ? "macOS" : os === "windows" ? "Windows" : os === "linux" ? "Linux" : os || "?") + (arch ? ` (${arch === "aarch64" ? "ARM / Apple Silicon" : arch})` : "");
@@ -50,9 +46,9 @@ export function initAboutDialog(log: (s: string) => void) {
   window.addEventListener("cnc-language-changed", () => showPill(lastResult));
 }
 
-/** Karte einer neuen Version (Daten für beide Fenster) */
+/** Karte einer neuen Version (Daten für das Rust-Fenster) */
 type Card = { title: string; beta: boolean; date: string; body: string; manifest: boolean; asset: { name: string; size: string } | null; after: string };
-/** Was das Fenster anzeigt – im bisherigen Fenster das DOM, im Rust-Fenster eine Meldung an Rust */
+/** Was das Fenster anzeigt – je eine Meldung an Rust */
 type AOut = {
   status(text: string): void;
   card(c: Card | null): void;
@@ -64,7 +60,7 @@ type AOut = {
   remove(): void;
 };
 
-/** Updates suchen und zeigen, Lizenzen, Knöpfe – für beide Fenster gleich */
+/** Updates suchen und zeigen, Lizenzen, Knöpfe */
 function aboutCtl(log: (s: string) => void, out: AOut) {
   let cur: UpdateResult | null = null;
   const show = (r: UpdateResult) => {
@@ -166,14 +162,9 @@ function aboutCtl(log: (s: string) => void, out: AOut) {
   };
 }
 
+/** Fenster aus Rust (src-ui/about.rs): Rust zeichnet, Suchen, Laden und Installieren bleiben hier */
 export async function openAboutDialog(log: (s: string) => void) {
-  const ui = options.rust2d ? await loadRustUi() : null;
-  if (ui?.open_about && options.rust2d) return openAboutRust(ui, log);
-  return openAboutTs(log);
-}
-
-/** Rust-Fenster (Schalter „Rust“): Rust zeichnet, Suchen, Laden und Installieren bleiben hier */
-async function openAboutRust(ui: any, log: (s: string) => void) {
+  const ui = (await loadRustUi())!;
   document.getElementById("about-dialog-overlay")?.remove();
   const me = await appInfo();
   const on = updatesEnabled();
@@ -201,118 +192,4 @@ async function openAboutRust(ui: any, log: (s: string) => void) {
     close: ctl.close, check: ctl.check, bug: ctl.bug, kofi: () => void ctl.kofi(), lic: (f: string) => void ctl.lic(f),
     auto: ctl.auto, betas: ctl.betas, repo: ctl.repo, install: () => void ctl.install(), dl: () => void ctl.dl(), page: () => void ctl.page(), skip: ctl.skip,
   });
-}
-
-/** Karte im bisherigen Fenster */
-function cardHtml(c: Card): string {
-  return `
-      <div class="upd-card">
-        <div class="upd-title"><b>${esc(c.title)}</b>${c.beta ? ` <span class="about-beta">Beta</span>` : ""}<span>${esc(c.date)}</span></div>
-        ${c.body ? `<pre class="upd-notes">${esc(c.body)}</pre>` : ""}
-        ${c.manifest ? `<button id="upd-install" class="btn-primary">⟳ ${esc(t("upd.install"))}</button>
-          <div id="upd-progress" class="about-status" style="display:none;"></div>` : ""}
-        ${c.asset
-          ? `<button id="upd-dl" class="${c.manifest ? "btn-secondary" : "btn-primary"}">⬇ ${esc(t("upd.download"))} <small>${esc(c.asset.name)} · ${c.asset.size}</small></button>`
-          : `<div class="about-status">${esc(t("upd.noAsset"))}</div>`}
-        <div class="upd-btns">
-          <button id="upd-page" class="btn-secondary">🌐 ${esc(t("upd.page"))}</button>
-          <button id="upd-skip" class="btn-secondary">${esc(t("upd.skip"))}</button>
-        </div>
-        <div id="upd-after" class="about-status" style="display:none;">${esc(c.after)}</div>
-      </div>`;
-}
-
-async function openAboutTs(log: (s: string) => void) {
-  document.getElementById("about-dialog-overlay")?.remove();
-  const me = await appInfo();
-  const on = updatesEnabled();
-  const ov = document.createElement("div");
-  ov.id = "about-dialog-overlay";
-  ov.className = "dlg-overlay";
-  ov.innerHTML = `
-    <div class="dlg-box about-box" role="dialog">
-      <div class="about-head">
-        <div class="about-logo">🛠️</div>
-        <div>
-          <h3>CNC Craft</h3>
-          <div class="about-ver">${esc(t("upd.version", { v: me.version }))} <span class="about-beta">Beta</span></div>
-          <div class="about-sys">${esc(osName(me.os, me.arch))}</div>
-          <div class="about-sys">${esc(t("about.license"))}</div>
-          <div class="about-sys">© 2026 Andys 3D World · ${esc(t("about.noWarranty"))}</div>
-        </div>
-      </div>
-      <div class="about-section">
-        <h4>⬆ ${esc(t("upd.title"))}</h4>
-        ${on ? `
-          <label class="about-check"><input type="checkbox" id="upd-auto" ${updateSettings.auto ? "checked" : ""}> ${esc(t("upd.auto"))}</label>
-          <label class="about-check"><input type="checkbox" id="upd-betas" ${updateSettings.betas ? "checked" : ""}> ${esc(t("upd.betas"))}</label>
-          <button id="upd-check" class="btn-primary">🔍 ${esc(t("upd.check"))}</button>
-          <div id="upd-status" class="about-status"></div>
-          <div id="upd-result"></div>
-          <div class="about-repo">GitHub: <a href="#" id="upd-repo">${esc(updateRepo())}</a></div>
-          <div class="about-status">🔒 ${esc(t("about.privacy"))}</div>
-        ` : `<div class="about-status">${esc(t("upd.disabled"))}</div>`}
-      </div>
-      <div class="about-section">
-        <h4>🐞 ${esc(t("bug.aboutTitle"))}</h4>
-        <div class="about-status">${esc(t("bug.aboutText"))}</div>
-        <button id="about-bug" class="btn-secondary">🐞 ${esc(t("bug.title"))}</button>
-      </div>
-      <div class="about-section about-support">
-        <h4>❤️ ${esc(t("about.support"))}</h4>
-        <div class="about-status">${esc(t("about.supportText"))}</div>
-        <button id="about-kofi" class="btn-secondary">☕ ${esc(t("about.supportBtn"))}</button>
-      </div>
-      <div class="about-section">
-        <h4>📜 ${esc(t("about.licTitle"))}</h4>
-        <div class="about-status">${esc(t("about.licText"))}</div>
-        <div class="upd-btns">
-          <button class="btn-secondary" data-lic="LICENSE.txt">${esc(t("about.licGpl"))}</button>
-          <button class="btn-secondary" data-lic="THIRD_PARTY_NOTICES.md">${esc(t("about.licNotices"))}</button>
-          <button class="btn-secondary" data-lic="THIRD_PARTY_LICENSES.txt">${esc(t("about.licLibs"))}</button>
-        </div>
-        <pre id="about-lic" class="upd-notes about-lic" style="display:none;"></pre>
-      </div>
-      <div class="about-section">
-        <h4>💾 ${esc(t("store.title"))}</h4>
-        <div class="about-status">${esc(t(settingsDir() ? "store.info" : "store.noFile"))}</div>
-        ${settingsDir() ? `<div class="about-path" title="${esc(settingsDir())}">${esc(settingsDir())}</div>` : ""}
-      </div>
-      <div class="dlg-buttons"><button id="about-close" class="btn-secondary" style="flex:1;">${esc(t("upd.close"))}</button></div>
-    </div>`;
-  document.body.appendChild(ov);
-  const $ = <E extends HTMLElement>(sel: string) => ov.querySelector(sel) as E | null;
-  const box = $<HTMLElement>("#upd-result");
-  const ctl = aboutCtl(log, {
-    status: text => { const e = $<HTMLElement>("#upd-status"); if (e) e.textContent = text; },
-    card: c => {
-      if (!box) return;
-      box.innerHTML = c ? cardHtml(c) : "";
-      if (!c) return;
-      const inst = box.querySelector<HTMLButtonElement>("#upd-install");
-      if (inst) inst.onclick = () => void ctl.install();
-      box.querySelector<HTMLButtonElement>("#upd-dl")?.addEventListener("click", () => void ctl.dl());
-      box.querySelector<HTMLButtonElement>("#upd-page")!.onclick = () => void ctl.page();
-      box.querySelector<HTMLButtonElement>("#upd-skip")!.onclick = ctl.skip;
-    },
-    checkOff: off => { const b = $<HTMLButtonElement>("#upd-check"); if (b) b.disabled = off; },
-    prog: (show, text) => { const e = $<HTMLElement>("#upd-progress"); if (!e) return; e.textContent = text; e.style.display = show ? "" : "none"; },
-    instOff: off => { const b = $<HTMLButtonElement>("#upd-install"); if (b) b.disabled = off; },
-    after: (show, text) => { const e = $<HTMLElement>("#upd-after"); if (!e) return; e.textContent = text; e.style.display = show ? "" : "none"; },
-    lic: (show, text, top) => { const e = $<HTMLElement>("#about-lic"); if (!e) return; e.style.display = show ? "" : "none"; e.textContent = text; if (top) e.scrollTop = 0; },
-    remove: () => ov.remove(),
-  });
-  ov.addEventListener("mousedown", e => { if (e.target === ov) ctl.close(); });
-  ov.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") ctl.close(); });
-  $<HTMLButtonElement>("#about-close")!.onclick = ctl.close;
-  $<HTMLButtonElement>("#about-bug")!.onclick = ctl.bug;
-  $<HTMLButtonElement>("#about-kofi")!.onclick = () => void ctl.kofi();
-  ov.querySelectorAll<HTMLButtonElement>("[data-lic]").forEach(b => b.onclick = () => void ctl.lic(b.dataset.lic!));
-  if (on) {
-    $<HTMLInputElement>("#upd-auto")!.onchange = (e) => ctl.auto((e.target as HTMLInputElement).checked);
-    $<HTMLInputElement>("#upd-betas")!.onchange = (e) => ctl.betas((e.target as HTMLInputElement).checked);
-    $<HTMLElement>("#upd-repo")!.onclick = (e) => { e.preventDefault(); ctl.repo(); };
-    $<HTMLButtonElement>("#upd-check")!.onclick = ctl.check;
-  }
-  ctl.start(on);
 }

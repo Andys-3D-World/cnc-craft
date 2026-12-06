@@ -14,11 +14,9 @@ import { planMoves } from "../lathe/latheSim";
 import { LATHE_MATERIALS, powerW, rpmFor, type LatheOp, type LathePlan, type LatheTool } from "../lathe/turn";
 import { latheToolForRust } from "../lathe/latheRust";
 import { rustNow } from "../wasm/rustNow";
-import { options } from "../editor/editorState";
 import { loadRustUi } from "../rustUi";
 import { smallStart } from "../rustSmallPaint";
 
-const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
 const WANT: Record<LatheOp["kind"], LatheTool["type"]> = { face: "turn", rough: "turn", finish: "turn", drill: "drill", groove: "groove", part: "groove" };
 
 export async function openLatheDialog(log: (s: string) => void, onClose?: () => void) {
@@ -230,15 +228,14 @@ export async function openLatheDialog(log: (s: string) => void, onClose?: () => 
     toolHand: (i, v) => toolSets[i]?.hand(v),
     toolDel: i => toolSets[i]?.del(),
   };
-  const ui = options.rust2d ? await loadRustUi() : null;
-  out = ui?.open_lathe && options.rust2d ? latheRust(ui, ctl) : latheTs(ctl);
+  out = latheRust(await loadRustUi(), ctl);
   show3d();
   drawOps(); drawTools(); refresh();
 }
 
 type OpRow = { on: boolean; label: string; tools: { id: string; label: string; sel: boolean }[]; cells: { label: string; val: number; step: string; w: number }[]; info: string; del: boolean };
 type ToolRow = { num: { label: string; val: number; step: string; w: number }; name: string; type: string; hand: string | null; cells: { label: string; val: number; step: string; w: number }[]; del: boolean };
-/** Was das Fenster anzeigt – im bisherigen Fenster das DOM, im Rust-Fenster eine Meldung an Rust */
+/** Was das Fenster anzeigt – eine Meldung an Rust */
 type LOut = {
   alive(): boolean;
   cv(): HTMLCanvasElement;
@@ -266,9 +263,8 @@ type LCtl = {
   toolCell(i: number, c: number, raw: string): void; toolName(i: number, v: string): void; toolHand(i: number, v: string): void; toolDel(i: number): void;
 };
 const FIELDS = ["stockD", "stickOut", "faceAllow", "margin", "tailD", "tailZ", "vc", "maxRpm", "safeX", "safeZ", "clear", "allowX", "allowZ"];
-const PICKS = ["axis", "spindle", "dir", "xMode", "xSign", "material", "post"];
 
-/** Rust-Fenster (Schalter „Rust“): Rust zeichnet Formular und Listen, Rechnen, Bilder, Laden und Speichern bleiben hier */
+/** Rust zeichnet Formular und Listen, Rechnen, Bilder, Laden und Speichern bleiben hier */
 function latheRust(ui: any, ctl: LCtl): LOut {
   const s = latheSettings, j = s.job;
   let cb: ((json: string) => void) | null = null, open = true;
@@ -299,143 +295,5 @@ function latheRust(ui: any, ctl: LCtl): LOut {
     ops: rows => tell({ ops: strip(rows) }),
     tools: rows => tell({ tools: strip(rows).map((r, i) => ({ ...r, num: { ...rows[i].num, val: String(rows[i].num.val) } })) }),
     remove: () => { open = false; ui.close_lathe(); },
-  };
-}
-
-function latheTs(ctl: LCtl): LOut {
-  const s = latheSettings, j = s.job;
-  const num = (id: string, label: string, val: number, unit = "mm", step = "0.1", tipKey = "") =>
-    `<div class="dlg-row"${tipKey ? ` data-tip="${esc(t(tipKey))}"` : ""}><span>${esc(t(label))}</span><span class="dlg-num"><input id="lt-${id}" type="number" step="${step}" class="prop-input" value="${val}"><em>${unit}</em></span></div>`;
-  const sel = (id: string, label: string, val: string, opts: [string, string][], tipKey = "") =>
-    `<div class="dlg-row"${tipKey ? ` data-tip="${esc(t(tipKey))}"` : ""}><span>${esc(t(label))}</span><select id="lt-${id}" class="prop-input" style="width:150px;">${opts.map(([v, l]) => `<option value="${v}"${v === val ? " selected" : ""}>${esc(l)}</option>`).join("")}</select></div>`;
-  const ov = document.createElement("div");
-  ov.id = "lathe-overlay";
-  ov.className = "dlg-overlay";
-  ov.innerHTML = `
-    <div class="dlg-box" role="dialog" data-unit-scope="none" style="width:min(1180px, calc(100vw - 32px));max-height:calc(100vh - 24px);overflow:auto;">
-      <h3>🔩 ${esc(t("lathe.title"))}</h3>
-      <div class="dlg-hint">${esc(t("lathe.intro"))}</div>
-      <div class="c3d-grid" style="grid-template-columns:340px 1fr;">
-        <div class="c3d-form">
-          <div class="c3d-sec">${esc(t("lathe.stock"))}</div>
-          ${num("stockD", "lathe.stockD", j.stockD)}${num("stickOut", "lathe.stickOut", j.stickOut, "mm", "1", "lathe.stickOutTip")}${num("faceAllow", "lathe.faceAllow", j.faceAllow, "mm", "0.1", "lathe.faceAllowTip")}${num("margin", "lathe.margin", j.margin, "mm", "0.5", "lathe.marginTip")}
-          ${sel("axis", "lathe.axis", s.axis, [["bottom", t("lathe.axis.bottom")], ["middle", t("lathe.axis.middle")], ["zero", t("lathe.axis.zero")]], "lathe.axisTip")}
-          <label class="dlg-row" style="cursor:pointer;"><span>${esc(t("lathe.tail"))}</span><input type="checkbox" id="lt-tailOn"${j.tailOn ? " checked" : ""}></label>
-          <div id="lt-tailbox">${num("tailD", "lathe.tailD", j.tailD)}${num("tailZ", "lathe.tailZ", j.tailZ, "mm", "0.5", "lathe.tailZTip")}</div>
-          <div class="c3d-sec">${esc(t("lathe.spindle"))}</div>
-          ${sel("material", "lathe.material", s.material, LATHE_MATERIALS.map(m => [m.id, t("lathe.mat." + m.id)]))}
-          ${num("vc", "lathe.vc", j.vc, "m/min", "5", "lathe.vcTip")}${num("maxRpm", "lathe.maxRpm", j.maxRpm, "1/min", "50", "lathe.maxRpmTip")}${num("watt", "lathe.watt", s.watt, "W", "50", "lathe.wattTip")}
-          ${sel("spindle", "lathe.spindleMode", s.out.spindle, [["auto", t("lathe.spindle.auto")], ["m8", t("lathe.spindle.m8")], ["hand", t("lathe.spindle.hand")]], "lathe.spindleTip")}
-          ${sel("dir", "lathe.dir", s.out.dir, [["M3", t("lathe.dir.M3")], ["M4", t("lathe.dir.M4")]], "lathe.dirTip")}
-          <div class="c3d-sec">${esc(t("lathe.machine"))}</div>
-          ${sel("xMode", "lathe.xMode", s.out.xMode, [["radius", t("lathe.x.radius")], ["dia", t("lathe.x.dia")], ["g8", t("lathe.x.g8")], ["g7", t("lathe.x.g7")]], "lathe.xModeTip")}
-          ${sel("post", "lathe.post", s.post, [["front", t("lathe.post.front")], ["rear", t("lathe.post.rear")]], "lathe.postTip")}
-          ${sel("xSign", "lathe.xSign", String(s.out.xSign), [["1", t("lathe.xSign.out")], ["-1", t("lathe.xSign.in")]], "lathe.xSignTip")}
-          ${num("safeX", "lathe.safeX", j.safeX)}${num("safeZ", "lathe.safeZ", j.safeZ)}${num("clear", "lathe.clear", j.clear, "mm", "0.1")}
-          <div class="c3d-sec">${esc(t("lathe.allow"))}</div>
-          ${num("allowX", "lathe.allowX", j.allowX, "mm", "0.05")}${num("allowZ", "lathe.allowZ", j.allowZ, "mm", "0.05")}
-        </div>
-        <div style="min-width:0;">
-          <div style="display:flex;gap:6px;align-items:center;margin-bottom:6px;font-size:0.78rem;"><span class="sim-seg"><button type="button" class="sim-btn" id="lt-2d">2D</button><button type="button" class="sim-btn" id="lt-3d">3D</button></span><label style="display:flex;gap:5px;align-items:center;cursor:pointer;" id="lt-cutrow"><input type="checkbox" id="lt-cut" style="width:auto;"> ${esc(t("sim.latheCut"))}</label></div>
-          <canvas id="lt-cv" width="1100" height="430" style="width:100%;border-radius:6px;display:block;background:#16161c;"></canvas>
-          <canvas id="lt-gl" style="width:100%;aspect-ratio:1100/430;border-radius:6px;display:none;cursor:grab;"></canvas>
-          <div style="display:flex;gap:8px;align-items:center;margin-top:6px;"><button id="lt-play" class="btn-secondary btn-compact" aria-label="${esc(t("lathe.play"))}">▶</button><input id="lt-pos" type="range" min="0" max="1" step="1" style="flex:1;min-width:0;"><small id="lt-state" style="width:210px;text-align:right;color:var(--text-muted);"></small></div>
-          <div class="dlg-hint" id="lt-msg" style="white-space:pre-line;"></div>
-          <div class="c3d-sec">${esc(t("lathe.ops"))}</div>
-          <div id="lt-ops" style="display:flex;flex-direction:column;gap:4px;"></div>
-          <button id="lt-addgroove" class="btn-secondary btn-compact" style="margin-top:4px;">＋ ${esc(t("lathe.op.groove"))}</button>
-          <details style="margin-top:8px;"><summary class="c3d-sec" style="cursor:pointer;">${esc(t("lathe.tools"))}</summary>
-            <div class="dlg-hint">${esc(t("lathe.toolsHint"))}</div>
-            <div id="lt-tools" style="display:flex;flex-direction:column;gap:4px;"></div>
-            <div style="display:flex;gap:6px;margin-top:4px;">${(["turn", "groove", "drill"] as const).map(k => `<button class="btn-secondary btn-compact lt-addtool" data-k="${k}">＋ ${esc(t("lathe.type." + k))}</button>`).join("")}</div>
-          </details>
-        </div>
-      </div>
-      <div class="dlg-buttons">
-        <button id="lt-close" class="btn-secondary">${esc(t("dlg.close"))}</button>
-        <button id="lt-save" class="btn-secondary" style="margin-left:auto;">💾 ${esc(t("c3d.save"))}</button>
-        <button id="lt-load" class="btn-primary">${esc(t("c3d.load"))}</button>
-      </div>
-    </div>`;
-  document.body.appendChild(ov);
-  const $ = <E extends HTMLElement = HTMLInputElement>(id: string) => ov.querySelector("#lt-" + id) as E;
-  for (const k of FIELDS) {
-    $(k).addEventListener("input", () => ctl.field(k, $(k).value));
-    $(k).addEventListener("change", () => ctl.fieldDone(k));
-  }
-  $("watt").addEventListener("input", () => ctl.watt($("watt").value));
-  $("tailOn").addEventListener("change", () => ctl.tailOn($("tailOn").checked));
-  for (const id of PICKS) $<HTMLSelectElement>(id).addEventListener("change", () => ctl.pick(id, $<HTMLSelectElement>(id).value));
-  $("pos").addEventListener("input", () => ctl.pos($("pos").value));
-  $<HTMLButtonElement>("play").onclick = ctl.play;
-  $<HTMLButtonElement>("load").onclick = ctl.load;
-  $<HTMLButtonElement>("save").onclick = () => void ctl.save();
-  ov.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") ctl.close(); });
-  $<HTMLButtonElement>("close").onclick = ctl.close;
-  for (const [id, on] of [["2d", false], ["3d", true]] as const) $<HTMLButtonElement>(id).onclick = () => ctl.view(on);
-  $("cut").addEventListener("change", () => ctl.cut($("cut").checked));
-  ov.querySelectorAll<HTMLButtonElement>(".lt-addtool").forEach(b => b.onclick = () => ctl.addTool(b.dataset.k as LatheTool["type"]));
-  $<HTMLButtonElement>("addgroove").onclick = ctl.addGroove;
-  const cellEl = (c: { label: string; val: number; step: string; w: number }, on: (raw: string) => void) => {
-    const l = document.createElement("label"); l.style.cssText = "display:flex;gap:4px;align-items:center;font-size:0.74rem;color:var(--text-muted);";
-    const i = document.createElement("input"); i.type = "number"; i.step = c.step; i.className = "prop-input"; i.style.width = c.w + "px"; i.value = String(c.val);
-    i.addEventListener("input", () => on(i.value));
-    l.append(c.label, i); return l;
-  };
-  const delBtn = (on: () => void) => { const d = document.createElement("button"); d.type = "button"; d.className = "btn-secondary btn-compact"; d.textContent = "✕"; d.setAttribute("aria-label", t("lathe.remove")); d.onclick = on; return d; };
-  return {
-    alive: () => ov.isConnected,
-    cv: () => $<HTMLCanvasElement>("cv"),
-    gl: () => $<HTMLCanvasElement>("gl"),
-    msg: (text, color) => { $<HTMLElement>("msg").textContent = text; $<HTMLElement>("msg").style.color = color; },
-    btns: ok => { $<HTMLButtonElement>("load").disabled = !ok; $<HTMLButtonElement>("save").disabled = !ok; },
-    pos: (max, value) => { if (max !== null) $("pos").max = String(max); $("pos").value = String(value); },
-    tail: show => { $<HTMLElement>("tailbox").style.display = show ? "" : "none"; },
-    invalid: (k, on) => { $(k).classList.toggle("dlg-invalid", on); },
-    val: (k, v) => { $(k).value = v; },
-    state: text => { $<HTMLElement>("state").textContent = text; },
-    play: text => { $<HTMLButtonElement>("play").textContent = text; },
-    view: on3d => {
-      $<HTMLElement>("2d").classList.toggle("active", !on3d); $<HTMLElement>("3d").classList.toggle("active", on3d);
-      $<HTMLElement>("cv").style.display = on3d ? "none" : "block"; $<HTMLElement>("gl").style.display = on3d ? "block" : "none"; $<HTMLElement>("cutrow").style.display = on3d ? "flex" : "none";
-    },
-    ops: rows => {
-      const box = $<HTMLElement>("ops"); box.textContent = "";
-      rows.forEach((o, i) => {
-        const r = document.createElement("div"); r.style.cssText = "display:flex;gap:8px;align-items:center;flex-wrap:wrap;";
-        const l = document.createElement("label"); l.style.cssText = "display:flex;gap:6px;align-items:center;width:150px;cursor:pointer;";
-        const c = document.createElement("input"); c.type = "checkbox"; c.checked = o.on; c.onchange = () => ctl.opOn(i, c.checked);
-        l.append(c, o.label);
-        const se = document.createElement("select"); se.className = "prop-input"; se.style.width = "170px"; se.setAttribute("aria-label", t("lathe.tools"));
-        for (const x of o.tools) { const op = document.createElement("option"); op.value = x.id; op.textContent = x.label; op.selected = x.sel; se.append(op); }
-        se.onchange = () => ctl.opTool(i, se.value);
-        r.append(l, se);
-        o.cells.forEach((x, ci) => r.append(cellEl(x, raw => ctl.opCell(i, ci, raw))));
-        const inf = document.createElement("small"); inf.style.color = "var(--text-muted)";
-        if (o.info) inf.textContent = o.info;
-        r.append(inf);
-        if (o.del) r.append(delBtn(() => ctl.opDel(i)));
-        box.append(r);
-      });
-    },
-    tools: rows => {
-      const box = $<HTMLElement>("tools"); box.textContent = "";
-      rows.forEach((x, i) => {
-        const r = document.createElement("div"); r.style.cssText = "display:flex;gap:6px;align-items:center;flex-wrap:wrap;border-top:1px solid var(--border-color);padding-top:4px;";
-        const nm = document.createElement("input"); nm.type = "text"; nm.className = "prop-input"; nm.style.width = "130px"; nm.value = x.name; nm.maxLength = 60; nm.setAttribute("aria-label", t("lathe.toolName")); nm.oninput = () => ctl.toolName(i, nm.value);
-        const ty = document.createElement("small"); ty.style.width = "62px"; ty.textContent = x.type;
-        r.append(cellEl(x.num, raw => ctl.toolCell(i, 0, raw)), nm, ty);
-        if (x.hand !== null) {
-          const h = document.createElement("select"); h.className = "prop-input"; h.style.width = "96px"; h.setAttribute("aria-label", t("lathe.hand"));
-          for (const k of ["R", "L", "N"] as const) { const op = document.createElement("option"); op.value = k; op.textContent = t("lathe.hand." + k); op.selected = x.hand === k; h.append(op); }
-          h.onchange = () => ctl.toolHand(i, h.value);
-          r.append(h);
-        }
-        x.cells.forEach((c, ci) => r.append(cellEl(c, raw => ctl.toolCell(i, ci + 1, raw))));
-        if (x.del) r.append(delBtn(() => ctl.toolDel(i)));
-        box.append(r);
-      });
-    },
-    remove: () => ov.remove(),
   };
 }

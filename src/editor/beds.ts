@@ -65,8 +65,6 @@ let jobRunning: () => boolean = () => false;
 let machineMode: () => MachineMode | null = () => null;
 export function setBedGuards(running: () => boolean, connected: () => MachineMode | null) { jobRunning = running; machineMode = connected; }
 
-const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
-
 export function bedName(i = active): string { return beds[i]?.name || t("bed.name", { n: i + 1 }); }
 export function bedCount(): number { return beds.length; }
 export function activeBed(): number { return active; }
@@ -604,12 +602,12 @@ export function refreshBeds() {
   const sig = JSON.stringify([active, counts, beds.map(b => [b.name, b.done, !!b.split, b.piece?.name, b.mode]), used, two, side, two ? parts(hiddenShapes()) : 0]);
   if (sig === shown) return;
   shown = sig;
-  // Schalter „Rust“: die Leiste zeichnet src-ui/bedbar.rs; Klicks, Doppelklick und Auswahl hört weiter initBeds
+  // die Leiste zeichnet src-ui/bedbar.rs; Klicks, Doppelklick und Auswahl hört weiter initBeds
   const tabText = (i: number) => `${beds[i].done ? "✓ " : ""}${beds[i].split ? "✂ " : ""}${MODE_ICON[beds[i].mode]} ${bedName(i)} · ${t("mode." + beds[i].mode)}`;
   const tabTip = (i: number) => `${t(i === active ? "bed.tabTipActive" : "bed.tabTip")} · ${t("bed.tabMode", { mode: t("mode." + beds[i].mode) })}`;
   const others = beds.map((_, i) => i).filter(i => i !== active);
   const sides = (["front", "back"] as const).map(sd => ({ act: sd, text: t(sd === "front" ? "two.front" : "two.back"), n: parts(sideShapes(sd)), on: sd === side }));
-  if (rustDraw("mount_bed_bar", bar, {
+  rustDraw("mount_bed_bar", bar, {
     tabs: beds.map((b, i) => ({ i, text: tabText(i), n: counts[i], active: i === active, done: b.done, tip: tabTip(i) })),
     addTip: t("bed.addTip"), sides: two ? sides : [], sidesTip: t("two.sideTip"),
     plate: used ? t("bed.plate") : "", plateTip: t("bed.plateTip"),
@@ -617,23 +615,7 @@ export function refreshBeds() {
     moveLabel: t("bed.move"), moveTip: t("bed.moveTip"), moveNew: t("bed.moveNew"),
     others: others.map(i => ({ v: String(i), l: `${bedName(i)} · ${t("mode." + beds[i].mode)}` })),
     delTip: beds.length > 1 ? t("bed.delTip") : "",
-  })) return;
-  const tabs = beds.map((b, i) =>
-    `<button type="button" class="bed-tab${i === active ? " active" : ""}${b.done ? " done" : ""}" data-bed="${i}" title="${esc(tabTip(i))}">`
-    + `${esc(tabText(i))}<span class="bed-n">${counts[i]}</span></button>`).join("");
-  const otherOpts = others.map(i => `<option value="${i}">→ ${esc(`${bedName(i)} · ${t("mode." + beds[i].mode)}`)}</option>`).join("");
-  bar.innerHTML = `${tabs}
-    <button type="button" class="bed-btn" data-act="add" title="${esc(t("bed.addTip"))}">＋</button>
-    ${two ? `<span class="bed-sides" title="${esc(t("two.sideTip"))}">`
-      + sides.map(sd => `<button type="button" class="bed-btn bed-side${sd.on ? " on" : ""}" data-act="${sd.act}">${esc(sd.text)}`
-        + `<span class="bed-n">${sd.n}</span></button>`).join("") + `</span>` : ""}
-    <span class="bed-space"></span>
-    ${used ? `<button type="button" class="bed-btn" data-act="plate" title="${esc(t("bed.plateTip"))}">🧱 ${esc(t("bed.plate"))}</button>` : ""}
-    <button type="button" class="bed-btn${beds[active].done ? " on" : ""}" data-act="done" title="${esc(t("bed.doneTip"))}">✓ ${esc(t("bed.done"))}</button>
-    <select id="bed-move" class="bed-move" title="${esc(t("bed.moveTip"))}">
-      <option value="">${esc(t("bed.move"))}</option>${otherOpts}<option value="new">→ ${esc(t("bed.moveNew"))}</option>
-    </select>
-    ${beds.length > 1 ? `<button type="button" class="bed-btn bed-del" data-act="del" title="${esc(t("bed.delTip"))}">🗑</button>` : ""}`;
+  });
 }
 
 /** Sprache gewechselt → Leiste neu */

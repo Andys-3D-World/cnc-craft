@@ -11,7 +11,6 @@ import { addFontFiles, BUNDLED, customFontNames, fontFavs, FontCat, loadUserFont
 import { largestTool, minHeight } from "../editor/fontFit";
 import { setNextTextFont } from "../editor/textTool";
 import { getTools } from "../toolLibrary";
-import { options } from "../editor/editorState";
 import { loadRustUi } from "../rustUi";
 
 /** so many font measurements per run are also done by Rust to compare (calcops.rs) */
@@ -120,14 +119,10 @@ async function addFonts(log: (s: string) => void): Promise<boolean | null> {
 }
 
 export function openFontTester(log: (s: string) => void) {
-  if (options.rust2d) {
-    void loadRustUi().then(ui => (ui?.open_font_tester && options.rust2d ? openFontTesterRust(ui, log) : openFontTesterTs(log)));
-    return;
-  }
-  openFontTesterTs(log);
+  void loadRustUi().then(ui => openFontTesterRust(ui, log));
 }
 
-/** Rust-Fenster (Schalter „Rust“): Rust zeichnet Leiste, Filter und Kacheln; Schriften laden, messen und wählen bleibt hier */
+/** Rust zeichnet Leiste, Filter und Kacheln; Schriften laden, messen und wählen bleibt hier */
 function openFontTesterRust(ui: any, log: (s: string) => void) {
   document.getElementById("font-test-overlay")?.remove();
   const o = loadOpts();
@@ -210,141 +205,4 @@ function openFontTesterRust(ui: any, log: (s: string) => void) {
     },
     close,
   });
-}
-
-function openFontTesterTs(log: (s: string) => void) {
-  document.getElementById("font-test-overlay")?.remove();
-  const o = loadOpts();
-  const ov = document.createElement("div");
-  ov.id = "font-test-overlay";
-  ov.className = "dlg-overlay";
-  ov.innerHTML = `
-    <div class="dlg-box ft-box" role="dialog">
-      <h3>${icon("text", 20)}${esc(t("ft.title"))}</h3>
-      <div class="dlg-hint">${esc(t("ft.desc"))}</div>
-      <div class="ft-bar">
-        <input id="ft-text" type="text" maxlength="60" aria-label="${esc(t("ft.sampleLabel"))}">
-        <input id="ft-search" class="prop-input" type="search" placeholder="${esc(t("text.fontSearch"))}">
-        <label>${esc(t("ft.size"))} <input id="ft-size" type="range" min="14" max="90" step="1"></label>
-        <label>${esc(t("ft.cols"))} <input id="ft-cols" type="range" min="1" max="6" step="1"></label>
-        <label><input id="ft-fill" type="checkbox" style="width:auto;"> ${esc(t("ft.filled"))}</label>
-      </div>
-      <div class="ft-main">
-        <div class="ft-side">
-          <div class="c3d-sec">${esc(t("ft.show"))}</div><div id="ft-f-show" class="ft-filter"></div>
-          <div class="c3d-sec">${esc(t("ft.kind"))}</div><div id="ft-f-cat" class="ft-filter"></div>
-          <div class="c3d-sec">${esc(t("ft.source"))}</div><div id="ft-f-src" class="ft-filter"></div>
-          <label class="ft-check"><input id="ft-pl" type="checkbox"> ${esc(t("ft.polish"))}</label>
-          <div class="c3d-sec">${esc(t("ft.fitTitle"))}</div>
-          <label class="ft-check" data-tip="${esc(t("ft.fitTip"))}"><input id="ft-fit" type="checkbox"> ${esc(t("ft.fitOnly"))}</label>
-          <div class="dlg-row"><span>${esc(t("ft.fitD"))}</span><span class="dlg-num"><input id="ft-d" type="number" min="0.1" max="30" step="0.1" class="prop-input"><em>mm</em></span></div>
-          <div class="dlg-row"><span>${esc(t("ft.fitH"))}</span><span class="dlg-num"><input id="ft-h" type="number" min="1" max="2000" step="1" class="prop-input"><em>mm</em></span></div>
-          <button id="ft-add" class="btn-primary btn-compact" style="margin-top:10px;" data-tip="${esc(t("ft.addTip"))}">＋ ${esc(t("ft.add"))}</button>
-          <div class="dlg-hint">${esc(t("ft.licHint"))}</div>
-        </div>
-        <div style="display:flex;flex-direction:column;min-width:0;min-height:0;"><div id="ft-count" class="dlg-hint"></div><div class="ft-grid" id="ft-grid"></div></div>
-      </div>
-      <div class="dlg-buttons" style="justify-content:flex-end;"><button id="ft-close" class="btn-secondary">${esc(t("upd.close"))}</button></div>
-    </div>`;
-  document.body.appendChild(ov);
-  const $ = <E extends HTMLElement = HTMLInputElement>(id: string) => ov.querySelector("#" + id) as E;
-  const text = $("ft-text"), search = $("ft-search"), grid = $<HTMLElement>("ft-grid");
-  text.value = o.text; $("ft-cols").value = String(o.cols); $("ft-size").value = String(o.size); $("ft-fill").checked = o.filled; $("ft-d").value = String(o.d); $("ft-h").value = String(o.h);
-  let sys: string[] = [], run = 0;
-  const all = (): Entry[] => entries(sys);
-  const match = (e: Entry, favs: Set<string>) => matches(o, search.value, e, favs);
-  const keep = () => keepOpts(o, text.value);
-  const filters = () => {
-    const g = groups(o, search.value, sys);
-    const box = (id: string, key: "show" | "cat" | "src", items: FBtn[]) => {
-      const b = $<HTMLElement>(id); b.textContent = "";
-      for (const it of items) {
-        const el = document.createElement("button"); el.type = "button"; el.className = "ft-fbtn" + (it.on ? " on" : "");
-        const a = document.createElement("span"); a.textContent = it.label; const c = document.createElement("small"); c.textContent = String(it.n); el.append(a, c);
-        el.onclick = () => { (o as any)[key] = it.v; render(); };
-        b.append(el);
-      }
-    };
-    box("ft-f-show", "show", g.show);
-    box("ft-f-cat", "cat", g.cat);
-    box("ft-f-src", "src", g.src);
-  };
-  const obs = new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) { obs.unobserve(e.target); (e.target as any).__show?.(); } }, { root: grid, rootMargin: "250px" });
-  const render = () => {
-    const me = ++run, favs = fontFavs(), list = all().filter(e => match(e, favs));
-    filters();
-    grid.style.gridTemplateColumns = `repeat(${o.cols}, minmax(0, 1fr))`;
-    grid.textContent = "";
-    obs.disconnect();
-    let left = list.length;
-    const count = () => { $<HTMLElement>("ft-count").textContent = t("ft.count", { n: left }); };
-    const tiles: HTMLElement[] = [];
-    for (const f of list) {
-      const tile = document.createElement("div");
-      tile.className = "ft-tile"; tile.tabIndex = 0; tile.setAttribute("role", "button"); tile.setAttribute("aria-label", f.family);
-      const sample = document.createElement("span");
-      sample.className = "ft-sample" + (o.filled ? "" : " ft-outline");
-      sample.textContent = text.value || " ";
-      sample.style.fontSize = o.size + "px";
-      const foot = document.createElement("small"), name = document.createElement("b"), sub = document.createElement("span"), fit = document.createElement("span");
-      name.textContent = f.family;
-      sub.textContent = subOf(f);
-      foot.append(name, sub, fit);
-      const star = document.createElement("button"); star.type = "button"; star.className = "ft-star" + (favs.has(f.family) ? " on" : ""); star.textContent = favs.has(f.family) ? "★" : "☆"; star.setAttribute("aria-label", t("ft.favs"));
-      star.onclick = e => { e.stopPropagation(); const on = toggleFontFav(f.family); star.textContent = on ? "★" : "☆"; star.classList.toggle("on", on); filters(); };
-      tile.append(sample, foot, star);
-      const uf = f.source === "custom" ? userFontList().find(x => x.name === f.family) : undefined;
-      if (uf) {
-        const del = document.createElement("button"); del.type = "button"; del.className = "ft-del"; del.textContent = "🗑"; del.setAttribute("aria-label", t("lathe.remove"));
-        del.onclick = async e => { e.stopPropagation(); if (!window.confirm(t("ft.confirmRemove", { font: f.family }))) return; try { await removeUserFont(uf); } catch (err) { log(`${t("log.error")} ${err}`); } render(); };
-        tile.append(del);
-      }
-      (tile as any).__show = async () => {
-        if (uf) { try { await loadUserFont(uf); } catch { /* Ersatzschrift */ } }
-        sample.style.fontFamily = previewFamily(f.family, f.source);
-        if (!o.fit || me !== run) return;
-        await new Promise(r => setTimeout(r));
-        const r = await fitOf(o, f, text.value);
-        if (me !== run) return;
-        fit.textContent = r.text;
-        fit.className = r.cls;
-        if (!r.ok) { tile.remove(); left--; count(); }
-      };
-      const pick = () => { setNextTextFont(f.family); log(t("ft.picked", { font: f.family })); close(); };
-      tile.addEventListener("click", pick);
-      tile.addEventListener("keydown", e => { if (e.target === tile && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); pick(); } });
-      tiles.push(tile);
-    }
-    grid.append(...tiles);
-    if (o.fit) (async () => { for (const x of tiles) { if (me !== run || !ov.isConnected) return; await (x as any).__show(); } })();
-    else tiles.forEach(x => obs.observe(x));
-    count();
-    keep();
-  };
-  let timer = 0;
-  const later = () => { clearTimeout(timer); timer = window.setTimeout(() => { if (ov.isConnected) render(); }, 150); };
-  text.addEventListener("input", () => { o.text = text.value; later(); });
-  search.addEventListener("input", later);
-  $("ft-cols").addEventListener("input", () => { o.cols = Number($("ft-cols").value); grid.style.gridTemplateColumns = `repeat(${o.cols}, minmax(0, 1fr))`; keep(); });
-  $("ft-size").addEventListener("input", () => { o.size = Number($("ft-size").value); grid.querySelectorAll<HTMLElement>(".ft-sample").forEach(x => { x.style.fontSize = o.size + "px"; }); keep(); });
-  $("ft-fill").addEventListener("change", () => { o.filled = $("ft-fill").checked; grid.querySelectorAll(".ft-sample").forEach(x => x.classList.toggle("ft-outline", !o.filled)); keep(); });
-  $("ft-pl").addEventListener("change", () => { o.pl = $("ft-pl").checked; render(); });
-  $("ft-fit").addEventListener("change", () => { o.fit = $("ft-fit").checked; render(); });
-  for (const k of ["d", "h"] as const) $("ft-" + k).addEventListener("input", () => { const v = parseFloat($("ft-" + k).value); if (v > 0) { o[k] = v; if (o.fit) later(); else keep(); } });
-  $<HTMLButtonElement>("ft-add").onclick = async () => {
-    const r = await addFonts(log);
-    if (r === null) return;
-    if (r) { o.src = "custom"; o.cat = ""; o.show = "all"; search.value = ""; }
-    render();
-  };
-  function close() { run++; clearTimeout(timer); obs.disconnect(); ov.remove(); }
-  $<HTMLElement>("ft-close").onclick = close;
-  ov.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") close(); });
-  ov.addEventListener("mousedown", e => { if (e.target === ov) close(); });
-  render();
-  text.focus();
-  text.select();
-  userFontsReady.then(() => { if (ov.isConnected) render(); });
-  // Systemschriften kommen später dazu (Tauri); ohne sie bleibt die Liste mit den mitgelieferten
-  systemFonts().then(m => { if (!ov.isConnected) return; sys = [...m.keys()].sort((a, b) => a.localeCompare(b)); render(); }).catch(() => { /* ohne Systemschriften geht es auch */ });
 }

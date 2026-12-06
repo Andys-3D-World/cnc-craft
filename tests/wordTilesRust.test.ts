@@ -11,7 +11,7 @@ import { near, parseWords, rust } from "./rustGen.ts";
 
 const file = new URL("./fixtures/wordtiles-cases.json.gz", import.meta.url);
 type Opts = WordTileOptions & { words: string };
-/** what build() in wordTilesGen.ts gets from Rust */
+/** what the word tiles window (src-ui/wt.rs) gets from Rust */
 const run = (o: Opts, seed: number) => rust("word_tiles_check", { job: { o, seed } });
 const base: Opts = { shape: "round", d: 90, frame: 4, footer: 30, holeD: 4, words: "ANNA\nPAUL\nLENA\nMAX" };
 

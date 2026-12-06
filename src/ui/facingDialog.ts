@@ -3,8 +3,7 @@
  *
  * Aus dem 3D-Fräsen aufrufbar (dort ist viel Materialabtrag üblich). Fläche, Tiefe je Seite und Werkzeug wählen,
  * „Als Auftrag laden“ – dann: Seite 1 fräsen, Platte wenden, Z neu nullen, denselben Auftrag noch einmal fräsen.
- * Die Bahn selbst entsteht in facing.ts. Mit dem Schalter „Rust“ zeichnet Rust das Fenster (src-ui/facew.rs), sonst entsteht
- * es hier als HTML – beide gleich; Rechnen, Merken und Laden bleiben hier.
+ * Die Bahn selbst entsteht in facing.ts. Das Fenster zeichnet Rust (src-ui/facew.rs); Rechnen, Merken und Laden bleiben hier.
  */
 import { isLathe } from "../machineMode";
 import { t, ascii, tMm } from "../i18n/i18n";
@@ -13,15 +12,10 @@ import { spindleCode } from "../spindleDir";
 import { loadGcodeFromText } from "../machineStream";
 import { facingPath, facingJsonOk, FacingParams } from "../facing";
 import { rustNow } from "../wasm/rustNow";
-import { options } from "../editor/editorState";
 import { loadRustUi } from "../rustUi";
 
 const KEY = "cnc_craft_facing";
 const SAFE_Z = 5.0; // wie cam.ts
-
-function esc(s: string): string {
-  return s.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
-}
 
 export interface FacingStart {
   x0: number; y0: number; w: number; h: number;
@@ -130,7 +124,7 @@ export async function openFacingDialog(start: FacingStart, log: (s: string) => v
   // Zustellung folgt dem Werkzeug und dem Abtrag, bis man sie selbst ändert
   let autoStep = true;
   const autoStepZ = () => { if (autoStep) { o.stepZ = Math.min(o.depth, +(tool().stepZ || 1).toFixed(2)); out.val("face-stepz", String(o.stepZ)); } };
-  /** Eingaben aus dem Fenster – für beide Fenster gleich */
+  /** Eingaben aus dem Fenster */
   const ctl: FCtl = {
     input: (id, raw) => {
       const f = fields.find(x => x[0] === id)?.[1];
@@ -156,8 +150,7 @@ export async function openFacingDialog(start: FacingStart, log: (s: string) => v
       }
     },
   };
-  const ui = options.rust2d ? await loadRustUi() : null;
-  out = ui?.open_facing && options.rust2d ? facingRust(ui, spec, ctl) : facingTs(spec, ctl);
+  out = facingRust(await loadRustUi(), spec, ctl);
   refresh();
 }
 
@@ -167,11 +160,11 @@ type FSpec = {
   title: string; intro: string; top: FRow[]; toolLabel: string; tools: [string, string][]; mid: FRow[]; dirLabel: string; dirs: [string, string][];
   steps: string[]; load: string; close: string; vals: Record<string, string>; tool: string; dir: string;
 };
-/** Was das Fenster anzeigt – im bisherigen Fenster das DOM, im Rust-Fenster eine Meldung an Rust */
+/** Was das Fenster anzeigt – eine Meldung an Rust */
 type FOut = { info(text: string): void; warn(text: string): void; off(b: boolean): void; val(id: string, v: string): void; remove(): void };
 type FCtl = { input(id: string, raw: string): void; tool(v: string): void; dir(v: string): void; load(): void; close(): void };
 
-/** Rust-Fenster (Schalter „Rust“): Rust zeichnet das Fenster, Rechnen und Laden bleiben hier */
+/** Rust zeichnet das Fenster, Rechnen und Laden bleiben hier */
 function facingRust(ui: any, spec: FSpec, ctl: FCtl): FOut {
   let cb: ((json: string) => void) | null = null;
   const tell = (m: object) => cb?.(JSON.stringify(m));
@@ -182,51 +175,5 @@ function facingRust(ui: any, spec: FSpec, ctl: FCtl): FOut {
     off: b => tell({ off: b }),
     val: (id, v) => tell({ val: [id, v] }),
     remove: () => ui.close_facing(),
-  };
-}
-
-function facingTs(spec: FSpec, ctl: FCtl): FOut {
-  const num = (r: FRow) =>
-    `<div class="dlg-row"${r.tip ? ` data-tip="${esc(r.tip)}"` : ""}><span>${esc(r.label)}</span><span class="dlg-num"><input id="${r.id}" type="number" min="0" step="${r.step}" class="prop-input"><em>${r.unit}</em></span></div>`;
-  const ov = document.createElement("div");
-  ov.id = "face-overlay";
-  ov.className = "dlg-overlay";
-  ov.innerHTML = `
-    <div class="dlg-box" role="dialog" style="width:min(520px, calc(100vw - 32px));">
-      <h3>${esc(spec.title)}</h3>
-      <div class="dlg-hint">${esc(spec.intro)}</div>
-      ${spec.top.map(num).join("")}
-      <div class="dlg-row"><span>${esc(spec.toolLabel)}</span>
-        <select id="face-tool" class="prop-input" style="width:260px;max-width:60%;">${spec.tools.map(([id, l]) =>
-          `<option value="${esc(id)}">${esc(l)}</option>`).join("")}</select></div>
-      ${spec.mid.map(num).join("")}
-      <div class="dlg-row"><span>${esc(spec.dirLabel)}</span><select id="face-dir" class="prop-input" style="width:auto;">
-        ${spec.dirs.map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join("")}</select></div>
-      <div class="dlg-hint" id="face-info"></div>
-      <div class="dlg-hint" id="face-warn" style="color:var(--lt-amber, #ffb454);"></div>
-      <ol class="dlg-hint" style="margin:6px 0 0 18px;padding:0;">
-        ${spec.steps.map(s => `<li>${esc(s)}</li>`).join("")}
-      </ol>
-      <div class="dlg-buttons">
-        <button id="face-load" class="btn-primary">${esc(spec.load)}</button>
-        <button id="face-close" class="btn-secondary" style="margin-left:auto;">${esc(spec.close)}</button>
-      </div>
-    </div>`;
-  document.body.appendChild(ov);
-  const $ = <E extends HTMLElement = HTMLInputElement>(id: string) => ov.querySelector("#" + id) as E;
-  for (const id of Object.keys(spec.vals)) $(id).value = spec.vals[id];
-  $<HTMLSelectElement>("face-tool").value = spec.tool;
-  $<HTMLSelectElement>("face-dir").value = spec.dir;
-  for (const id of Object.keys(spec.vals)) $(id).addEventListener("input", () => ctl.input(id, $(id).value));
-  $<HTMLSelectElement>("face-tool").addEventListener("change", () => ctl.tool($<HTMLSelectElement>("face-tool").value));
-  $<HTMLSelectElement>("face-dir").addEventListener("change", () => ctl.dir($<HTMLSelectElement>("face-dir").value));
-  $<HTMLButtonElement>("face-close").onclick = ctl.close;
-  $<HTMLButtonElement>("face-load").onclick = ctl.load;
-  return {
-    info: text => { $<HTMLElement>("face-info").textContent = text; },
-    warn: text => { $<HTMLElement>("face-warn").textContent = text; },
-    off: b => { $<HTMLButtonElement>("face-load").disabled = b; },
-    val: (id, v) => { $(id).value = v; },
-    remove: () => ov.remove(),
   };
 }

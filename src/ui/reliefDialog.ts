@@ -19,7 +19,6 @@ import { VPt, loopBounds, loopsToField, ReliefProfile } from "../relief/vectorRe
 import { ReliefBuilt, ReliefJob, buildRelief } from "../relief/reliefBuild.ts";
 import { reliefBody, reliefFromRaw } from "../relief/reliefRust.ts";
 import { importInApp } from "../importers/importRust";
-import { options } from "../editor/editorState";
 import { loadRustUi } from "../rustUi";
 
 const KEY = "cnc_craft_relief";
@@ -99,7 +98,6 @@ interface Source {
   title: string;
   name: string;
   hint: string;
-  form: (num: (id: string, label: string, unit?: string, step?: string, tip?: string) => string) => string;
   /** kleines Raster für die Ansicht */
   preview: (o: Vals) => { field: HeightField; flat: boolean } | null;
   full: (o: Vals) => ReliefJob;
@@ -110,7 +108,7 @@ interface Source {
 }
 
 type Fill = { vals: Record<string, string>; checks: Record<string, boolean>; sels: Record<string, string> };
-/** Was das Fenster anzeigt – im bisherigen Fenster das DOM, im Rust-Fenster eine Meldung an Rust */
+/** Was das Fenster anzeigt – eine Meldung an das Rust-Fenster */
 type ROut = {
   fill(f: Fill): void;
   set(id: string, v: string): void;
@@ -123,7 +121,7 @@ type ROut = {
 const CHECKS: [string, keyof Vals][] = [["rlf-keep", "keep"], ["rlf-invert", "invert"]];
 const SELECTS: [string, keyof Vals][] = [["rlf-fadeto", "fadeTo"], ["rlf-profile", "vProfile"], ["rlf-detail", "detail"]];
 
-/** Werte, Vorschau und „Weiter“ – für beide Fenster gleich */
+/** Werte, Vorschau und „Weiter“ */
 function reliefCtl(src: Source, log: (s: string) => void, out: ROut) {
   const o = loadVals();
   if (src.aspect) { o.h = +(o.w / src.aspect).toFixed(2); }
@@ -228,14 +226,10 @@ function reliefCtl(src: Source, log: (s: string) => void, out: ROut) {
 }
 
 function openDialog(src: Source, log: (s: string) => void) {
-  if (options.rust2d) {
-    void loadRustUi().then(ui => (ui?.open_relief && options.rust2d ? openDialogRust(ui, src, log) : openDialogTs(src, log)));
-    return;
-  }
-  openDialogTs(src, log);
+  void loadRustUi().then(ui => openDialogRust(ui!, src, log));
 }
 
-/** Rust-Fenster (Schalter „Rust“): Rust zeichnet das Formular, Vorschau und Rechnen bleiben hier */
+/** Rust-Fenster: Rust zeichnet das Formular, Vorschau und Rechnen bleiben hier */
 function openDialogRust(ui: any, src: Source, log: (s: string) => void) {
   document.getElementById("rlf-overlay")?.remove();
   let cb: ((json: string) => void) | null = null;
@@ -257,62 +251,6 @@ function openDialogRust(ui: any, src: Source, log: (s: string) => void) {
   });
 }
 
-function openDialogTs(src: Source, log: (s: string) => void) {
-  document.getElementById("rlf-overlay")?.remove();
-  const num = (id: string, label: string, unit = "mm", step = "0.1", tip = "") =>
-    `<div class="dlg-row"${tip ? ` data-tip="${tip.replace(/"/g, "&quot;")}"` : ""}><span>${label}</span><span class="dlg-num"><input id="${id}" type="number" step="${step}" class="prop-input"><em>${unit}</em></span></div>`;
-  const ov = document.createElement("div");
-  ov.id = "rlf-overlay";
-  ov.className = "dlg-overlay";
-  ov.innerHTML = `
-    <div class="dlg-box" role="dialog" style="width:min(1000px, calc(100vw - 32px));">
-      <h3>🏔 ${t(src.title)} <span class="dlg-hint" id="rlf-name" style="font-weight:400;"></span></h3>
-      <div class="c3d-grid">
-        <div class="c3d-form">
-          ${src.hint ? `<div class="mat-beta">${t(src.hint)}</div>` : ""}
-          ${src.form(num)}
-          <div class="dlg-row"><span>${t("rlf.detail")}</span><select id="rlf-detail" class="prop-input" style="width:auto;">
-            <option value="low">${t("rlf.detail.low")}</option><option value="mid">${t("rlf.detail.mid")}</option><option value="high">${t("rlf.detail.high")}</option></select></div>
-          <div class="dlg-hint" id="rlf-size"></div>
-        </div>
-        <div class="c3d-view">
-          <canvas id="rlf-cv"></canvas>
-          <div id="rlf-warn" class="mat-beta" style="display:none;"></div>
-        </div>
-      </div>
-      <div class="dlg-buttons">
-        <button id="rlf-next" class="btn-primary">▶ ${t("rlf.next")}</button>
-        <button id="rlf-close" class="btn-secondary" style="margin-left:auto;">${t("dlg.close")}</button>
-      </div>
-    </div>`;
-  (ov.querySelector("#rlf-name") as HTMLElement).textContent = src.name;
-  document.body.appendChild(ov);
-  const $ = <E extends HTMLElement = HTMLInputElement>(id: string) => ov.querySelector("#" + id) as E;
-  const warn = $<HTMLElement>("rlf-warn");
-  const ctl = reliefCtl(src, log, {
-    fill: f => {
-      for (const [id, v] of Object.entries(f.vals)) { const e = $(id); if (e) e.value = v; }
-      for (const [id, on] of Object.entries(f.checks)) { const e = $(id); if (e) e.checked = on; }
-      for (const [id, v] of Object.entries(f.sels)) { const e = $<HTMLSelectElement>(id); if (e) e.value = v; }
-    },
-    set: (id, v) => { $(id).value = v; },
-    size: text => { $<HTMLElement>("rlf-size").textContent = text; },
-    warn: (show, text) => { warn.style.display = show ? "" : "none"; warn.textContent = text; },
-    next: (off, text) => { const btn = $<HTMLButtonElement>("rlf-next"); btn.disabled = off; btn.textContent = text; },
-    canvas: () => $<HTMLCanvasElement>("rlf-cv"),
-    remove: () => ov.remove(),
-  });
-  for (const [id] of src.fields) $(id)?.addEventListener("input", () => ctl.num(id, $(id).value));
-  for (const [id] of src.fields) $(id)?.addEventListener("change", ctl.changed);
-  for (const [id] of CHECKS) $(id)?.addEventListener("change", () => ctl.check(id, $(id).checked));
-  for (const [id] of SELECTS) $(id)?.addEventListener("change", () => ctl.select(id, $<HTMLSelectElement>(id).value));
-  ov.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") ctl.close(); });
-  ov.addEventListener("mousedown", e => { if (e.target === ov) ctl.close(); });
-  $("rlf-close").onclick = ctl.close;
-  $("rlf-next").onclick = () => void ctl.next();
-  ctl.start();
-}
-
 /** Bild als Relief (aus dem Import) */
 export async function openReliefFromImage(name: string, bytes: Uint8Array, log: (s: string) => void) {
   const img = await loadImage(name, bytes);
@@ -329,19 +267,6 @@ export async function openReliefFromImage(name: string, bytes: Uint8Array, log: 
   };
   openDialog({
     kind: "image", title: "rlf.titleImage", name, hint: "rlf.honest", aspect: W / H,
-    form: num => `
-      <div class="c3d-sec">${t("rlf.secSize")}</div>
-      ${num("rlf-w", t("rlf.width"))}${num("rlf-h", t("rlf.height"))}
-      <label class="eng-ck"><input type="checkbox" id="rlf-keep"> ${t("rlf.keep")}</label>
-      <div class="c3d-sec">${t("rlf.secHeight")}</div>
-      ${num("rlf-depth", t("rlf.depth"))}${num("rlf-base", t("rlf.base"), "mm", "0.5", t("rlf.baseTip"))}
-      <label class="eng-ck"><input type="checkbox" id="rlf-invert"> ${t("rlf.invert")}</label>
-      ${num("rlf-smooth", t("rlf.smooth"), "mm", "0.1", t("rlf.smoothTip"))}
-      ${num("rlf-contrast", t("rlf.contrast"), "", "0.1")}${num("rlf-gamma", t("rlf.gamma"), "", "0.1", t("rlf.gammaTip"))}
-      <div class="c3d-sec">${t("rlf.secEdge")}</div>
-      ${num("rlf-border", t("rlf.border"), "mm", "0.5", t("rlf.borderTip"))}${num("rlf-fade", t("rlf.fade"), "mm", "0.5", t("rlf.fadeTip"))}
-      <div class="dlg-row"><span>${t("rlf.fadeTo")}</span><select id="rlf-fadeto" class="prop-input" style="width:auto;">
-        <option value="top">${t("rlf.fadeTo.top")}</option><option value="bottom">${t("rlf.fadeTo.bottom")}</option></select></div>`,
     fields: [["rlf-w", "w", 1, 5000], ["rlf-h", "h", 1, 5000], ["rlf-depth", "depth", 0.01, 200], ["rlf-base", "base", 0, 500], ["rlf-smooth", "smooth", 0, 50],
       ["rlf-contrast", "contrast", 0.2, 5], ["rlf-gamma", "gamma", 0.2, 5], ["rlf-border", "border", 0, 500], ["rlf-fade", "fade", 0, 500]],
     preview: o => grayToField(small, pw, ph, jobOpts(o, PREVIEW_CELLS)),
@@ -367,14 +292,6 @@ export function openReliefFromSelection(log: (s: string) => void) {
   const opts = (o: Vals, long: number) => ({ height: o.vHeight, profile: o.vProfile, width: o.vWidth, pad: o.vPad, smooth: o.vSmooth, long });
   openDialog({
     kind: "vector", title: "rlf.titleVector", name: t("rlf.vectorName"), hint: "",
-    form: num => `
-      <div class="dlg-hint">${t("rlf.vectorHint")}</div>
-      ${num("rlf-vheight", t("rlf.vHeight"))}${num("rlf-base", t("rlf.base"), "mm", "0.5", t("rlf.baseTip"))}
-      <div class="dlg-row"><span>${t("rlf.profile")}</span><select id="rlf-profile" class="prop-input" style="width:auto;">
-        <option value="round">${t("rlf.profile.round")}</option><option value="slope">${t("rlf.profile.slope")}</option><option value="dome">${t("rlf.profile.dome")}</option></select></div>
-      ${num("rlf-vwidth", t("rlf.vWidth"), "mm", "0.1", t("rlf.vWidthTip"))}
-      ${num("rlf-vsmooth", t("rlf.smooth"), "mm", "0.1", t("rlf.vSmoothTip"))}
-      ${num("rlf-vpad", t("rlf.vPad"), "mm", "0.5", t("rlf.vPadTip"))}`,
     fields: [["rlf-vheight", "vHeight", 0.01, 200], ["rlf-base", "base", 0, 500], ["rlf-vwidth", "vWidth", 0, 500], ["rlf-vsmooth", "vSmooth", 0, 50], ["rlf-vpad", "vPad", 0, 500]],
     preview: o => loopsToField(loops, opts(o, PREVIEW_CELLS)),
     full: o => ({ kind: "vector", loops, opts: opts(o, DETAIL[o.detail]) }),

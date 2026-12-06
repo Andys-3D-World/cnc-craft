@@ -4,7 +4,6 @@
  * also genau das, was der Knopf sonst auch tut.
  */
 import { t } from "../i18n/i18n";
-import { options } from "../editor/editorState";
 import { rustUiNow } from "../rustUi";
 import { searchItems, SearchItem } from "../commandSearch";
 import { labelOf } from "./flyout";
@@ -75,38 +74,12 @@ export function openCommandPalette() {
   const render = () => {
     shown = searchItems(all, input.value);
     cur = 0;
-    // Schalter „Rust“: die Trefferliste zeichnet Rust (src-ui/menuw.rs)
-    const ui = options.rust2d ? rustUiNow() : null;
-    if (ui?.mount_cmdk_rows) {
-      list.id = "cmdk-list"; // Platz für Rust, danach ohne Kennung wie bisher
-      try {
-        ui.mount_cmdk_rows(list, JSON.stringify({ rows: shown.map(e => ({ name: e.name, key: e.key })), none: t("cmdk.none") }),
-          { go: (i: number) => go(shown[i]), hover: (i: number) => { if (cur !== i) { cur = i; mark(); } } });
-        list.removeAttribute("id");
-        mark();
-        return;
-      } catch (err) { console.warn("Rust search list", err); list.removeAttribute("id"); }
-    }
-    list.textContent = "";
-    if (!shown.length) {
-      const none = document.createElement("div");
-      none.className = "cmdk-none";
-      none.textContent = t("cmdk.none");
-      list.appendChild(none);
-      return;
-    }
-    shown.forEach((e, i) => {
-      const row = document.createElement("button");
-      row.type = "button";
-      row.className = "cmdk-row";
-      const name = document.createElement("span");
-      name.textContent = e.name;
-      row.appendChild(name);
-      if (e.key) { const k = document.createElement("kbd"); k.textContent = e.key; row.appendChild(k); }
-      row.addEventListener("click", () => go(e));
-      row.addEventListener("mousemove", () => { if (cur !== i) { cur = i; mark(); } });
-      list.appendChild(row);
-    });
+    // die Trefferliste zeichnet Rust (src-ui/menuw.rs)
+    list.id = "cmdk-list"; // Platz für Rust, danach ohne Kennung wie bisher
+    try {
+      rustUiNow()!.mount_cmdk_rows(list, JSON.stringify({ rows: shown.map(e => ({ name: e.name, key: e.key })), none: t("cmdk.none") }),
+        { go: (i: number) => go(shown[i]), hover: (i: number) => { if (cur !== i) { cur = i; mark(); } } });
+    } finally { list.removeAttribute("id"); }
     mark();
   };
   input.addEventListener("input", render);

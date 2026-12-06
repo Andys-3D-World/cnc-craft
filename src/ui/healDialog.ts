@@ -4,7 +4,6 @@
  * Ein Rückgängig-Schritt. Was offen bleibt, wird gemeldet und ausgewählt, damit man es sieht.
  */
 import { t, keysWithPrefix } from "../i18n/i18n";
-import { options } from "../editor/editorState";
 import { loadRustUi } from "../rustUi";
 import { state } from "../main";
 import { pts as rustPts } from "../editor/pathOpsRust";
@@ -31,7 +30,7 @@ function healable(s: any): boolean {
 }
 
 /** Offene Pfade verbinden (Lücke tol mm, schon geprüft): ersetzt sie, wählt aus, was offen blieb (sonst die neuen),
- *  schreibt ins Protokoll und gibt den Ergebnis-Text zurück – für beide Fenster */
+ *  schreibt ins Protokoll und gibt den Ergebnis-Text zurück – für das Fenster */
 function healRun(open: any[], tol: number, log: (s: string) => void, onChange: () => void): string {
   try { localStorage.setItem(KEY, String(tol)); } catch { /* nur Komfort */ }
   const items = open.map((s: any) => ({ ref: s, pts: shapeToPaths(s)[0]?.pts || [] }));
@@ -62,57 +61,11 @@ export function openHealDialog(log: (s: string) => void, onChange: () => void) {
   const scope = sel.length ? sel : state.shapes;
   const open = scope.filter(healable);
 
-  // Schalter „Rust“: das Fenster in Rust (src-ui/heal.rs); ohne Rust das bisherige Fenster
-  if (options.rust2d) {
-    void loadRustUi().then(ui => {
-      if (!ui?.open_heal_dialog) { openHealTs(sel, open, log, onChange); return; }
-      document.getElementById("heal-overlay")?.remove();
-      const texts = Object.fromEntries(keysWithPrefix("heal.").map(k => [k, t(k)]));
-      ui.open_heal_dialog(JSON.stringify(texts), JSON.stringify({ tol: String(savedTol()), n: open.length, sel: sel.length > 0 }),
-        { run: (tol: number) => healRun(open, tol, log, onChange) });
-    });
-    return;
-  }
-  openHealTs(sel, open, log, onChange);
-}
-
-function openHealTs(sel: any[], open: any[], log: (s: string) => void, onChange: () => void) {
-  document.getElementById("heal-overlay")?.remove();
-  const ov = document.createElement("div");
-  ov.id = "heal-overlay";
-  ov.className = "dlg-overlay";
-  ov.innerHTML = `
-    <div class="dlg-box" role="dialog" style="width:440px;">
-      <h3>${t("heal.title")}</h3>
-      <div class="dlg-hint" id="heal-scope"></div>
-      <label class="dlg-row"><span>${t("heal.tol")}</span>
-        <span class="dlg-num"><input id="heal-tol" type="number" min="${MIN_TOL}" max="${MAX_TOL}" step="0.01"><em>mm</em></span></label>
-      <div class="dlg-hint">${t("heal.hint")}</div>
-      <div class="dlg-hint" id="heal-result" style="white-space:pre-line;"></div>
-      <div class="dlg-buttons">
-        <button type="button" class="btn-secondary" id="heal-cancel">${t("heal.close")}</button>
-        <button type="button" class="btn-primary" id="heal-ok">${t("heal.run")}</button>
-      </div>
-    </div>`;
-  document.body.appendChild(ov);
-  const q = <T extends HTMLElement>(id: string) => ov.querySelector<T>("#" + id)!;
-  q("heal-scope").textContent = t(sel.length ? "heal.scopeSel" : "heal.scopeAll", { n: open.length });
-  const input = q<HTMLInputElement>("heal-tol");
-  input.value = String(savedTol());
-  const run = q<HTMLButtonElement>("heal-ok");
-  run.disabled = !open.length;
-
-  const close = () => ov.remove();
-  ov.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") close(); });
-  ov.addEventListener("mousedown", e => { if (e.target === ov) close(); });
-  q("heal-cancel").onclick = close;
-  run.onclick = async () => {
-    const tol = parseFloat(input.value);
-    const res = q("heal-result");
-    if (!(tol >= MIN_TOL && tol <= MAX_TOL)) { res.textContent = t("heal.badTol", { min: MIN_TOL, max: MAX_TOL }); return; }
-    run.disabled = true;
-    res.textContent = healRun(open, tol, log, onChange);
-  };
-  input.focus();
-  input.select();
+  // das Fenster in Rust (src-ui/heal.rs)
+  void loadRustUi().then(ui => {
+    document.getElementById("heal-overlay")?.remove();
+    const texts = Object.fromEntries(keysWithPrefix("heal.").map(k => [k, t(k)]));
+    ui!.open_heal_dialog(JSON.stringify(texts), JSON.stringify({ tol: String(savedTol()), n: open.length, sel: sel.length > 0 }),
+      { run: (tol: number) => healRun(open, tol, log, onChange) });
+  });
 }

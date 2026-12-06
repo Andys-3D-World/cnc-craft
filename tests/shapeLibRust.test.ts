@@ -1,5 +1,5 @@
 // Formen-Bibliothek: Pfade und Vorschaubilder kommen jetzt aus Rust (src-wasm/shapelib.rs, Befehl shape_lib; das Fenster
-// src-ui/slw.rs nutzt dieselbe Rechnung). Muss Zeichen für Zeichen SHAPES / shapeSvg aus src/editor/shapeLibrary.ts geben.
+// src-ui/slw.rs nutzt dieselbe Rechnung). Muss Zeichen für Zeichen SHAPES aus src/editor/shapeLibrary.ts geben.
 // Der Umriss (bisher vom Browser gemessen) wird in Rust genau gerechnet – hier gegen von Hand bekannte Werte geprüft;
 // der Vergleich mit getBBox läuft in der Vorschau (32-Bit-Zahlen des Browsers).
 import "./rustGen.ts"; // lädt das WebAssembly
@@ -35,7 +35,7 @@ const G = globalThis as any;
 G.localStorage ??= { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v), removeItem: (k: string) => store.delete(k) };
 G.window ??= { dispatchEvent() {}, addEventListener() {}, cncState: { shapes: [] } };
 
-const { SHAPES, CATS, shapeSvg } = await import("../src/editor/shapeLibrary.ts");
+const { SHAPES, CATS } = await import("../src/editor/shapeLibrary.ts");
 
 test("shape paths from Rust equal the library's", () => {
   const r = rustNow<{ shapes: { id: string; cat: string; d: string }[]; cats: string[] }>("shape_lib", {});
@@ -58,5 +58,4 @@ test("shape outline and insert file", () => {
   assert.equal(box(""), null);
   const f = rustNow<{ svg: string }>("shape_lib", { d: "M0 0 L10 0 L10 5 Z", size: 20, bedW: 300, bedH: 200 })?.svg;
   assert.equal(f, `<svg xmlns="http://www.w3.org/2000/svg" width="300mm" height="200mm" viewBox="0 0 300 200"><path transform="translate(140 95) scale(2)" d="M0 0 L10 0 L10 5 Z" fill="none" stroke="black"/></svg>`);
-  assert.ok(shapeSvg(SHAPES[0]).startsWith('<svg viewBox="-2 -2 104 104" width="46"'));
 });

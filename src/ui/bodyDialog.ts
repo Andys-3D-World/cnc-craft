@@ -12,7 +12,7 @@ import { save } from "@tauri-apps/plugin-dialog";
 import { writeFile } from "@tauri-apps/plugin-fs";
 import { t, keysWithPrefix } from "../i18n/i18n";
 import { loadRustUi } from "../rustUi";
-import { app, options } from "../editor/editorState";
+import { app } from "../editor/editorState";
 import { selectedShapes } from "../editor/selection";
 import { MM_TO_PIXEL, createPolyline, isClosedShape, newId } from "../shapeTransform";
 import { Viewer3D } from "../view3d/viewer3d";
@@ -53,7 +53,7 @@ type BodyRow = { no: number; on: boolean; op: FeatOp; z0: string; h: string; edg
 type BodyStatus = { info: string; stlOff: boolean; millOff: boolean };
 
 /**
- * Rechnung und Daten des Fensters (für das bisherige Fenster und das Rust-Fenster gleich): Zeilen und Stand gehen an
+ * Rechnung und Daten des Rust-Fensters: Zeilen und Stand gehen an
  * show, die Aktionen arbeiten auf den Schritten der zuletzt gezeigten Liste (Nummer = Platz in dieser Liste).
  */
 function bodyCtl(log: (s: string) => void, redraw: () => void, viewer: () => Viewer3D | null,
@@ -141,12 +141,8 @@ function bodyCtl(log: (s: string) => void, redraw: () => void, viewer: () => Vie
 export function openBodyDialog(log: (s: string) => void, addSelection: boolean, redraw: () => void) {
   if (addSelection && !addFromSelection(log)) { if (!allFeatures().length) return; }
   else if (!addSelection && !allFeatures().length && !selectedShapes().some(isClosedShape)) { log(t("body.none")); return; }
-  if (options.rust2d) {
-    // Rust-Fenster (src-ui/body.rs); ohne Rust das bisherige
-    void loadRustUi().then(ui => (ui?.open_body ? openBodyRust(ui, log, redraw) : openBodyTs(log, redraw)));
-    return;
-  }
-  openBodyTs(log, redraw);
+  // Rust-Fenster (src-ui/body.rs)
+  void loadRustUi().then(ui => openBodyRust(ui, log, redraw));
 }
 
 function openBodyRust(ui: any, log: (s: string) => void, redraw: () => void) {
@@ -169,100 +165,6 @@ function openBodyRust(ui: any, log: (s: string) => void, redraw: () => void) {
     mill: () => void ctl.mill(), stl: () => void ctl.stl(),
     close: () => { viewer?.destroy(); checkpoint(); },
   });
-}
-
-function openBodyTs(log: (s: string) => void, redraw: () => void) {
-  document.getElementById("body-dialog-overlay")?.remove();
-  const ov = document.createElement("div");
-  ov.id = "body-dialog-overlay";
-  ov.className = "dlg-overlay";
-  ov.innerHTML = `
-    <div class="dlg-box" role="dialog" style="width:min(960px, calc(100vw - 32px));">
-      <h3>🧊 ${t("body.title")}</h3>
-      <div class="dlg-hint">${t("body.desc")}</div>
-      <div style="display:grid;grid-template-columns:minmax(300px, 400px) 1fr;gap:12px;align-items:start;">
-        <div style="display:flex;flex-direction:column;gap:6px;">
-          <div id="body-list" style="display:flex;flex-direction:column;gap:6px;max-height:min(380px, calc(100vh - 320px));overflow:auto;"></div>
-          <button id="body-add" class="btn-secondary">＋ ${t("body.add")}</button>
-          <div class="dlg-hint">${t("body.hint")}</div>
-        </div>
-        <div style="display:flex;flex-direction:column;gap:6px;">
-          <canvas id="body-cv" style="width:100%;height:min(420px, calc(100vh - 300px));border-radius:10px;cursor:grab;display:block;"></canvas>
-          <div id="body-info" class="dlg-hint"></div>
-        </div>
-      </div>
-      <div class="dlg-buttons">
-        <button id="body-close" class="btn-secondary">${t("dlg.close")}</button>
-        <button id="body-mill" class="btn-secondary" title="${t("body.millTip")}">⚙ ${t("body.mill")}</button>
-        <button id="body-stl" class="btn-primary">💾 ${t("body.save")}</button>
-      </div>
-    </div>`;
-  document.body.appendChild(ov);
-  const $ = <E extends HTMLElement>(id: string) => ov.querySelector("#" + id) as E;
-  const viewer = new Viewer3D($<HTMLCanvasElement>("body-cv"));
-  const ctl = bodyCtl(log, redraw, () => viewer, {
-    status: st => {
-      $<HTMLElement>("body-info").textContent = st.info;
-      $<HTMLButtonElement>("body-stl").disabled = st.stlOff;
-      $<HTMLButtonElement>("body-mill").disabled = st.millOff;
-    },
-    rows: rows => {
-      const box = $<HTMLElement>("body-list");
-      box.textContent = "";
-      rows.forEach((r, i) => {
-        const row = document.createElement("div");
-        row.className = "dlg-row";
-        row.style.cssText = "flex-wrap:wrap;gap:6px;padding:6px;border:1px solid var(--border-color);border-radius:8px;";
-        row.innerHTML = `
-        <label style="display:flex;align-items:center;gap:6px;flex:1;min-width:0;">
-          <input type="checkbox" class="b-on" title="${t("body.onTip")}"> <b>${r.no}.</b>
-          <select class="b-op" style="width:auto;min-width:130px;"><option value="join">${t("body.op.join")}</option><option value="cut">${t("body.op.cut")}</option></select>
-        </label>
-        <button class="b-del btn-secondary" title="${t("body.delete")}" style="padding:2px 8px;margin-left:auto;">✕</button>
-        <span style="display:flex;gap:10px;flex-basis:100%;">
-          <span class="dlg-num">${t("body.from")} <input class="b-z0" type="number" step="0.5" style="width:70px;"><em style="width:auto;">mm</em></span>
-          <span class="dlg-num">${t("body.h")} <input class="b-h" type="number" step="0.5" style="width:70px;"><em style="width:auto;">mm</em></span>
-        </span>
-        <span style="display:flex;gap:10px;flex-basis:100%;align-items:center;" title="${t("body.edgeTip")}">
-          <span class="dlg-num">${t("body.edge")} <select class="b-edge" style="width:auto;"><option value="">${t("body.edge.none")}</option><option value="chamfer">${t("body.edge.chamfer")}</option><option value="round">${t("body.edge.round")}</option></select></span>
-          <span class="dlg-num b-esize-wrap"><input class="b-esize" type="number" min="0.1" step="0.5" style="width:60px;"><em style="width:auto;">mm</em></span>
-        </span>
-        <span class="dlg-hint" style="flex-basis:100%;margin:0;">${r.hint}</span>`;
-        const q = <E extends HTMLElement>(c: string) => row.querySelector("." + c) as E;
-        q<HTMLInputElement>("b-on").checked = r.on;
-        q<HTMLSelectElement>("b-op").value = r.op;
-        q<HTMLInputElement>("b-z0").value = r.z0;
-        q<HTMLInputElement>("b-h").value = r.h;
-        q<HTMLSelectElement>("b-edge").value = r.edge;
-        q<HTMLInputElement>("b-esize").value = r.esize;
-        q<HTMLElement>("b-esize-wrap").style.visibility = r.edge ? "visible" : "hidden";
-        const setEdge = () => {
-          const has = ctl.edge(i, q<HTMLSelectElement>("b-edge").value, q<HTMLInputElement>("b-esize").value);
-          q<HTMLElement>("b-esize-wrap").style.visibility = has ? "visible" : "hidden";
-        };
-        q<HTMLSelectElement>("b-edge").onchange = setEdge;
-        q<HTMLInputElement>("b-esize").addEventListener("input", setEdge);
-        q<HTMLInputElement>("b-on").onchange = () => ctl.on(i, q<HTMLInputElement>("b-on").checked);
-        q<HTMLSelectElement>("b-op").onchange = () => ctl.op(i, q<HTMLSelectElement>("b-op").value);
-        q<HTMLInputElement>("b-z0").addEventListener("input", () => ctl.num(i, "z0", q<HTMLInputElement>("b-z0").value));
-        q<HTMLInputElement>("b-h").addEventListener("input", () => ctl.num(i, "h", q<HTMLInputElement>("b-h").value));
-        q<HTMLButtonElement>("b-del").onclick = () => ctl.del(i);
-        box.appendChild(row);
-      });
-    },
-  });
-
-  $<HTMLButtonElement>("body-add").disabled = !selectedShapes().some(isClosedShape);
-  $<HTMLButtonElement>("body-add").onclick = ctl.add;
-  ctl.list();
-  ctl.rebuild();
-
-  const close = () => { viewer.destroy(); ov.remove(); checkpoint(); };
-  ov.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") close(); });
-  ov.addEventListener("mousedown", e => { if (e.target === ov) close(); });
-  $<HTMLElement>("body-close").onclick = close;
-  $<HTMLElement>("body-mill").onclick = () => void ctl.mill();
-  $<HTMLElement>("body-stl").onclick = () => void ctl.stl();
 }
 
 /** Neuer Schritt aus der Auswahl: erster = Aufbauen in Materialdicke, sonst Ausschneiden 5 mm ab Oberkante */

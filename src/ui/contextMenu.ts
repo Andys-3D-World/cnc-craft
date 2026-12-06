@@ -6,12 +6,12 @@
  * Auswahl exportieren. Auf leerer Fläche: Einfügen, Importieren, Alles auswählen, Alles exportieren, Alles zeigen.
  *
  * Die Einträge rufen dieselben Befehle wie die Knöpfe (editor/commands.ts, data-cmd) – keine eigene Logik.
- * Das Menü wird nur mit textContent gebaut (Ebenen-Namen kommen aus Importen/Bibliotheken).
+ * Die Einträge zeichnet Rust (src-ui/menuw.rs); Ebenen-Namen kommen aus Importen/Bibliotheken – nur als Text.
  * Öffnen: tools.ts merkt beim Rechtsklick, ob gerade nichts gezeichnet wird (live.menuOk), mouseEngine.ts zeigt es.
  */
 import { t } from "../i18n/i18n";
 import { icon } from "./icons";
-import { app, options } from "../editor/editorState";
+import { app } from "../editor/editorState";
 import { rustUiNow } from "../rustUi";
 import { hitTest, clickSelect, selectedShapes, insideSelectionBox } from "../editor/selection";
 import { commands, hasClipboard } from "../editor/commands";
@@ -134,43 +134,16 @@ function buildMenu(entries: MenuEntry[], level: number): HTMLElement {
     closeMenus();
     e.run?.();
   };
-  // Schalter „Rust“: die Einträge zeichnet Rust (src-ui/menuw.rs), es meldet Maus und Klick mit der Nummer des Eintrags
-  const ui = options.rust2d ? rustUiNow() : null;
-  if (ui?.mount_ctx_menu) {
-    const at = (i: number) => m.children[i] as HTMLButtonElement;
-    const data = list.map(e => e === "sep" ? { sep: true } : { label: e.label, key: e.key ?? "", ico: !e.swatch && e.ico ? icon(e.ico, 16) : "", swatch: e.swatch || undefined, disabled: off(e), sub: !!e.sub });
-    m.id = "ctx-menu-" + level; // Platz für Rust (je Ebene einer), danach wieder ohne Kennung wie bisher
-    try {
-      ui.mount_ctx_menu(m, JSON.stringify(data), {
-        enter: (i: number) => { const e = list[i]; if (e !== "sep") enter(e, at(i)); },
-        click: (i: number) => { const e = list[i]; if (e !== "sep") click(e, at(i)); },
-      });
-      m.removeAttribute("id");
-      return m;
-    } catch (err) { console.warn("Rust menu", err); m.removeAttribute("id"); m.textContent = ""; }
-  }
-  for (const e of list) {
-    if (e === "sep") { const s = document.createElement("div"); s.className = "ctx-sep"; m.appendChild(s); continue; }
-    const b = document.createElement("button");
-    b.type = "button";
-    b.className = "ctx-item" + (e.sub ? " has-sub" : "");
-    b.setAttribute("role", "menuitem");
-    b.disabled = off(e);
-    const ico = document.createElement("span");
-    ico.className = "ctx-ico";
-    if (e.swatch) { const sw = document.createElement("span"); sw.className = "ctx-swatch"; sw.style.background = /^#[0-9a-f]{3,8}$/i.test(e.swatch) ? e.swatch : "#888"; ico.appendChild(sw); }
-    else if (e.ico) ico.innerHTML = icon(e.ico, 16); // eigene Symbole, kein fremder Text
-    const lbl = document.createElement("span");
-    lbl.className = "ctx-label";
-    lbl.textContent = e.label;
-    const key = document.createElement("span");
-    key.className = "ctx-key";
-    key.textContent = e.sub ? "▸" : e.key || "";
-    b.append(ico, lbl, key);
-    b.addEventListener("mouseenter", () => enter(e, b));
-    b.addEventListener("click", () => click(e, b));
-    m.appendChild(b);
-  }
+  // die Einträge zeichnet Rust (src-ui/menuw.rs), es meldet Maus und Klick mit der Nummer des Eintrags
+  const at = (i: number) => m.children[i] as HTMLButtonElement;
+  const data = list.map(e => e === "sep" ? { sep: true } : { label: e.label, key: e.key ?? "", ico: !e.swatch && e.ico ? icon(e.ico, 16) : "", swatch: e.swatch || undefined, disabled: off(e), sub: !!e.sub });
+  m.id = "ctx-menu-" + level; // Platz für Rust (je Ebene einer), danach wieder ohne Kennung wie bisher
+  try {
+    rustUiNow()!.mount_ctx_menu(m, JSON.stringify(data), {
+      enter: (i: number) => { const e = list[i]; if (e !== "sep") enter(e, at(i)); },
+      click: (i: number) => { const e = list[i]; if (e !== "sep") click(e, at(i)); },
+    });
+  } finally { m.removeAttribute("id"); }
   return m;
 }
 

@@ -6,13 +6,13 @@
  *  - Fenster „Einrichten“: Rohteil, Wenderichtung, Z-Nullpunkt, Passstifte – mit Live-Vorschau auf der Zeichenfläche
  *  - Zeichenfläche: Rohteil, Wendelinie, Stifte und die andere Seite blass und gespiegelt
  *
- * Hier wird nichts an die Maschine geschickt. Texte aus Werkzeug-Namen gehen durch esc().
+ * Hier wird nichts an die Maschine geschickt. Fenster und Knöpfe zeichnet Rust (src-ui/twow.rs, twosidedw.rs).
  */
 import { dropLinks } from "../editor/linked";
 import { isLinked, unlinkShapes } from "../linkedCopies";
 import { t, keysWithPrefix } from "../i18n/i18n";
 import { loadRustUi, rustUiNow } from "../rustUi";
-import { app, bedSizeMm, options } from "../editor/editorState";
+import { app, bedSizeMm } from "../editor/editorState";
 import { bedSetup, hiddenShapes, setBedSetup, setHiddenShapes, showSide, sideShapes, twoSidedOn, viewSide } from "../editor/beds";
 import { putHistory } from "../editor/history";
 import { selectedShapes } from "../editor/selection";
@@ -23,8 +23,7 @@ import { MM_TO_PIXEL, cloneShape, groupBounds } from "../shapeTransform";
 import { getTools, activeTool, cutDiameter } from "../toolLibrary";
 import { updateDimensionInputs } from "../uiInputs";
 import { fmtLenShort, unitName } from "../units";
-import { esc } from "../setupSheet";
-import { openToolPanel, rowCss, checkCss, type ToolPanel } from "./toolPanel";
+import { openToolPanel, type ToolPanel } from "./toolPanel";
 import {
   cloneSetup, defaultPins, defaultSetup, flipLine, mirrorPoint, mirrorShape, remapBackShape, MAX_PINS,
   type Side, type TwoSidedSetup,
@@ -81,73 +80,24 @@ function fitStock(s: TwoSidedSetup) {
 // FENSTER „EINRICHTEN“
 // =====================================================================
 
-function pinRowsHtml(s: TwoSidedSetup): string {
-  return s.pins.map((p, i) => `
-    <div class="two-pin" style="display:flex;gap:6px;align-items:center;font-size:0.82rem;">
-      <span style="width:18px;color:var(--text-muted);">${i + 1}</span>
-      X <input type="number" data-unit="mm" class="prop-input two-px" data-i="${i}" value="${+p.x.toFixed(3)}" step="1" style="width:74px;">
-      Y <input type="number" data-unit="mm" class="prop-input two-py" data-i="${i}" value="${+p.y.toFixed(3)}" step="1" style="width:74px;">
-      <button type="button" class="btn-secondary two-pin-del" data-i="${i}" style="padding:1px 7px;" title="${esc(t("two.pinDel"))}">×</button>
-    </div>`).join("");
-}
-
 export function openTwoSidedDialog() {
   const before = bedSetup() ? cloneSetup(bedSetup()!) : null;
   let cur: TwoSidedSetup = before ? cloneSetup(before) : firstSetup();
   if (!before) applySetup(cloneSetup(cur));
   let kept = false;
-  const num = (label: string, id: string, v: number, min: number, step = 1) =>
-    `<label style="${rowCss}">${label}<input type="number" id="${id}" data-unit="mm" class="prop-input" value="${+v.toFixed(3)}" min="${min}" step="${step}" style="width:84px;"></label>`;
   const tools = getTools();
-  const toolOpts = `<option value="">${esc(t("two.pinToolStd", { name: activeTool ? activeTool.name : "–" }))}</option>`
-    + tools.map(tl => `<option value="${esc(tl.id)}"${tl.id === cur.pinToolId ? " selected" : ""}>${esc(tl.name)} (Ø ${cutDiameter(tl)})</option>`).join("");
-
   const readPins = (p: ToolPanel) => {
     const xs = p.el.querySelectorAll<HTMLInputElement>(".two-px"), ys = p.el.querySelectorAll<HTMLInputElement>(".two-py");
     return Array.from(xs).map((x, i) => ({ x: parseFloat(x.value), y: parseFloat(ys[i].value) })).filter(q => Number.isFinite(q.x) && Number.isFinite(q.y));
   };
-  // Schalter „Rust“ (Fenster von Rust gezeichnet): die Stift-Zeilen zeichnet Rust (src-ui/twow.rs)
+  // die Stift-Zeilen zeichnet Rust (src-ui/twow.rs)
   const pinData = () => ({ pins: cur.pins.map(q => [String(+q.x.toFixed(3)), String(+q.y.toFixed(3))]), del: t("two.pinDel") });
   const showPins = (p: ToolPanel) => {
-    const ui = (p.el as any).__rust ? rustUiNow() : null;
-    if (ui) ui.mount_two_pins(p.$<HTMLElement>("#two-pins"), JSON.stringify(pinData()));
-    else p.$<HTMLElement>("#two-pins").innerHTML = pinRowsHtml(cur);
+    rustUiNow()!.mount_two_pins(p.$<HTMLElement>("#two-pins"), JSON.stringify(pinData()));
   };
 
   const panel = openToolPanel({
     id: "two-sided-panel", ico: "mirrorH", title: t("two.title"), ok: "✔ " + t("two.apply"), redraw: () => redraw(),
-    body: `
-      <label style="${checkCss}"><input type="checkbox" id="two-on" ${cur.on ? "checked" : ""}> ${t("two.on")}</label>
-      <label style="${rowCss}">${t("two.flip")}
-        <select id="two-flip" class="prop-input" style="width:170px;">
-          <option value="lr"${cur.flip === "lr" ? " selected" : ""}>${t("two.turnLr")}</option>
-          <option value="fb"${cur.flip === "fb" ? " selected" : ""}>${t("two.turnFb")}</option>
-        </select></label>
-      <div style="font-size:0.78rem;color:var(--text-muted);" id="two-flip-note"></div>
-      <b style="font-size:0.85rem;">${t("two.stock")}</b>
-      ${num(t("two.stockX"), "two-sx", cur.stock.x, -100000)}
-      ${num(t("two.stockY"), "two-sy", cur.stock.y, -100000)}
-      ${num(t("two.stockW"), "two-sw", cur.stock.w, 1)}
-      ${num(t("two.stockH"), "two-sh", cur.stock.h, 1)}
-      ${num(t("two.thickness"), "two-t", cur.thickness, 0.1, 0.5)}
-      <button type="button" class="btn-secondary btn-compact" id="two-fit">${t("two.fit")}</button>
-      <label style="${rowCss}">${t("two.zRef")}
-        <select id="two-zref" class="prop-input" style="width:170px;">
-          <option value="spoil"${cur.zRef === "spoil" ? " selected" : ""}>${t("two.zRef.spoil")}</option>
-          <option value="top"${cur.zRef === "top" ? " selected" : ""}>${t("two.zRef.top")}</option>
-        </select></label>
-      <div style="font-size:0.78rem;color:var(--text-muted);" id="two-z-note"></div>
-      <b style="font-size:0.85rem;">${t("two.pins")}</b>
-      <label style="${checkCss}"><input type="checkbox" id="two-pins-on" ${cur.pinsOn ? "checked" : ""}> ${t("two.pinsOn")}</label>
-      ${num(t("two.pinDia"), "two-pd", cur.pinDia, 0.5, 0.5)}
-      ${num(t("two.pinDepth"), "two-pz", cur.pinDepth, 0, 0.5)}
-      <label style="${rowCss}">${t("two.pinTool")}<select id="two-ptool" class="prop-input" style="width:170px;">${toolOpts}</select></label>
-      <div id="two-pins" style="display:flex;flex-direction:column;gap:4px;">${pinRowsHtml(cur)}</div>
-      <div style="display:flex;gap:6px;">
-        <button type="button" class="btn-secondary btn-compact" id="two-pin-add" style="flex:1;">＋ ${t("two.pinAdd")}</button>
-        <button type="button" class="btn-secondary btn-compact" id="two-pin-auto" style="flex:1;">${t("two.pinAuto")}</button>
-      </div>
-      <div id="two-warn" style="font-size:0.78rem;color:var(--lt-amber, #ffb454);white-space:pre-line;"></div>`,
     rust: { body: "twoSided", data: {
       tx: Object.fromEntries(keysWithPrefix("two.").map(k => [k, t(k)])), on: cur.on, flip: cur.flip, zRef: cur.zRef, pinsOn: cur.pinsOn,
       v: [cur.stock.x, cur.stock.y, cur.stock.w, cur.stock.h, cur.thickness, cur.pinDia, cur.pinDepth].map(v => String(+v.toFixed(3))),
@@ -247,79 +197,21 @@ export function refreshTwoSided(force = false) {
   document.getElementById("two-show-back")?.classList.toggle("btn-secondary", side !== "back");
 }
 
-/** Auswahl gespiegelt auf die andere Seite legen (kopieren oder verschieben) */
-function toOtherSide(move: boolean) {
-  const s = activeSetup();
-  if (!s) return;
-  const sel = selectedShapes();
-  if (!sel.length) { log(t("two.selectFirst")); return; }
-  const st = app();
-  // Gruppen bleiben zusammen
-  const groups = new Set(sel.filter((x: any) => x.groupId).map((x: any) => x.groupId));
-  const all = st.shapes.filter((x: any) => sel.includes(x) || (x.groupId && groups.has(x.groupId)));
-  const copies = (move ? all.map(cloneShape) : makeCopies(all, 0)).map((c: any) => mirrorShape(c, s));
-  // mirrored onto the other side: no linked copies there, and copies of a moved original become normal shapes
-  dropLinks(copies);
-  if (move) {
-    const ids = new Set(all.map((x: any) => x.id));
-    unlinkShapes(st.shapes.filter((x: any) => isLinked(x) && ids.has(x.link.of)));
-    const gone = new Set(all);
-    st.shapes = st.shapes.filter((x: any) => !gone.has(x));
-    st.selectedShapeIds = [];
-  }
-  const other: Side = viewSide() === "front" ? "back" : "front";
-  setHiddenShapes([...hiddenShapes(), ...copies]);
-  log(t(move ? "two.moved" : "two.copied", { n: partCount(copies), side: sideName(other) }));
-  redraw();
-}
-
 export function initTwoSidedPanel(onRedraw: () => void, onLog: (s: string) => void) {
   redraw = onRedraw;
   log = onLog;
-  // Schalter „Rust“: die Knöpfe verdrahtet src-ui/twosidedw.rs; Spiegeln, Kopieren und Prüfen rechnen weiter wie bisher
-  if (options.rust2d) {
-    const host = {
-      t: (k: string, v?: Record<string, string | number>) => t(k, v), log: (s: string) => log(s), redraw: () => redraw(),
-      refresh: (f: boolean) => refreshTwoSided(f), openDialog: () => openTwoSidedDialog(), showSide: (x: Side) => showSide(x),
-      activeSetup: () => activeSetup(), selected: () => selectedShapes(), state: () => app(), cloneShape: (x: any) => cloneShape(x),
-      makeCopies: (l: any[], off: number) => makeCopies(l, off), mirrorShape: (c: any, s: TwoSidedSetup) => mirrorShape(c, s),
-      dropLinks: (l: any[]) => dropLinks(l), isLinked: (x: any) => isLinked(x), unlink: (l: any[]) => unlinkShapes(l),
-      viewSide: () => viewSide(), hiddenShapes: () => hiddenShapes(), setHiddenShapes: (l: any[]) => setHiddenShapes(l),
-      setThroughDepth: (l: any[]) => setThroughDepth(l), updateDims: () => updateDimensionInputs(null),
-      pinWarnings: (s: TwoSidedSetup) => pinWarnings(s), depthWarnings: (s: TwoSidedSetup) => depthWarnings(s),
-    };
-    void loadRustUi().then(ui => ui?.two_sided_panel_init ? ui.two_sided_panel_init(host) : initTwoSidedPanelTs());
-    return;
-  }
-  initTwoSidedPanelTs();
-}
-
-function initTwoSidedPanelTs() {
-  const on = (id: string, fn: () => void) => document.getElementById(id)?.addEventListener("click", fn);
-  on("two-setup", openTwoSidedDialog);
-  on("two-show-front", () => { showSide("front"); log(t("two.viewFront")); });
-  on("two-show-back", () => { showSide("back"); log(t("two.viewBack")); });
-  on("two-copy", () => toOtherSide(false));
-  on("two-move", () => toOtherSide(true));
-  on("two-through", () => {
-    const s = activeSetup();
-    if (!s) return;
-    const sel = selectedShapes();
-    if (!sel.length) { log(t("two.selectFirst")); return; }
-    const n = setThroughDepth(sel);
-    updateDimensionInputs(null);
-    log(t("two.throughDone", { n, d: Math.abs(sel[0].millingDepth), t: s.thickness }));
-    redraw();
-  });
-  on("two-check", () => {
-    const s = activeSetup();
-    if (!s) return;
-    const list = [...pinWarnings(s), ...depthWarnings(s)];
-    if (!list.length) log(t("two.checkOk"));
-    list.forEach(w => log(`${t("log.warning")} ${w}`));
-  });
-  window.addEventListener("cnc-language-changed", () => refreshTwoSided(true));
-  refreshTwoSided(true);
+  // die Knöpfe verdrahtet src-ui/twosidedw.rs; Spiegeln, Kopieren und Prüfen rechnen weiter hier
+  const host = {
+    t: (k: string, v?: Record<string, string | number>) => t(k, v), log: (s: string) => log(s), redraw: () => redraw(),
+    refresh: (f: boolean) => refreshTwoSided(f), openDialog: () => openTwoSidedDialog(), showSide: (x: Side) => showSide(x),
+    activeSetup: () => activeSetup(), selected: () => selectedShapes(), state: () => app(), cloneShape: (x: any) => cloneShape(x),
+    makeCopies: (l: any[], off: number) => makeCopies(l, off), mirrorShape: (c: any, s: TwoSidedSetup) => mirrorShape(c, s),
+    dropLinks: (l: any[]) => dropLinks(l), isLinked: (x: any) => isLinked(x), unlink: (l: any[]) => unlinkShapes(l),
+    viewSide: () => viewSide(), hiddenShapes: () => hiddenShapes(), setHiddenShapes: (l: any[]) => setHiddenShapes(l),
+    setThroughDepth: (l: any[]) => setThroughDepth(l), updateDims: () => updateDimensionInputs(null),
+    pinWarnings: (s: TwoSidedSetup) => pinWarnings(s), depthWarnings: (s: TwoSidedSetup) => depthWarnings(s),
+  };
+  void loadRustUi().then(ui => ui!.two_sided_panel_init(host));
 }
 
 // =====================================================================

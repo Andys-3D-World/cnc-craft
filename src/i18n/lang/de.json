@@ -2201,7 +2201,7 @@
   "gc.spinUp": "Spindel hochlaufen lassen",
   "stream.toolChange": "[Werkzeugwechsel] Job angehalten: {note}. Danach „Fortsetzen“ drücken.",
   "tip.showTools": "Werkzeug-Ansicht: Fräserbreite und Werkzeug-Marken (T1, T2 …) anzeigen. Rot gestrichelt = Werkzeug passt nicht.",
-  "tip.rust2d": "„Rust“ (Standard): Oberfläche und Zeichnung kommen aus Rust – die 2D- und 3D-Ansicht über die Grafikkarte, schneller bei großen Zeichnungen. Ausschalten nimmt das bisherige Zeichnen, zum Beispiel wenn etwas falsch aussieht.",
+  "tip.rust2d": "„Rust“ (Standard): Die Zeichnung kommt aus Rust – die 2D- und 3D-Ansicht über die Grafikkarte, schneller bei großen Zeichnungen. Ausschalten nimmt das bisherige Zeichnen, zum Beispiel wenn etwas falsch aussieht. Fenster und Bedienfelder laufen immer in Rust.",
   "mode.mill": "Fräse",
   "mode.laser": "Laser",
   "mode.millTip": "Fräsen: Werkzeuge, Bahn-Korrektur außen/innen, Frästiefe",
@@ -8034,5 +8034,6 @@
   "plt.send.usbBusy": "Der USB-Plotter wird von einem anderen Programm benutzt (z. B. einer Druckerwarteschlange oder der Plotter-Software). Das schließen und neu versuchen.",
   "plt.send.usbNoPrinter": "Dieses USB-Gerät hat keinen Drucker-Anschluss.",
   "plt.send.usbStuck": "Der Plotter nimmt keine Daten mehr an (Pause?). Senden abgebrochen.",
-  "rust.missing": "Die Rechen-Module (Rust/WebAssembly) konnten nicht geladen werden. Ohne sie rechnet CNC Craft nicht. Bitte das Programm neu starten oder neu installieren."
+  "rust.missing": "Die Rechen-Module (Rust/WebAssembly) konnten nicht geladen werden. Ohne sie rechnet CNC Craft nicht. Bitte das Programm neu starten oder neu installieren.",
+  "rust.uiMissing": "Die Oberfläche (Rust/WebAssembly) konnte nicht geladen werden. Ohne sie fehlen Fenster und Bedienfelder. Bitte das Programm neu starten oder neu installieren."
 }

@@ -1,4 +1,4 @@
-// Etikett, Schlüsselanhänger, Fotorahmen, Perforation, Vorlagen – läuft mit `npm test`
+// Etikett, Schlüsselanhänger, Fotorahmen, Perforation – läuft mit `npm test`
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { rowLayout } from "../src/smallParts.ts";
@@ -6,7 +6,6 @@ import { labelPart, keychainPart, framePart } from "./rustGen.ts"; // the parts 
 import { bounds } from "../src/nameConnect.ts";
 import { thinnestWeb } from "../src/genCheck.ts";
 import { perforate, spotsOnPath } from "../src/editor/perforate.ts";
-import { addPreset, removePreset, sanitizePresets, cleanName, MAX_PRESETS, MAX_NAME } from "../src/genPresets.ts";
 
 const web = (m: any, limit: number) => thinnestWeb(m.flat().map((r: any) => ({ closed: true, pts: r.slice(0, -1).map(([x, y]: number[]) => ({ x, y })) })), limit);
 
@@ -83,23 +82,6 @@ test("Verteilen: offen Anfang bis Ende, geschlossen ohne Doppelung, Richtung sti
   assert.deepEqual(sq.map(s => [s.x, s.y]), [[0, 0], [10, 0], [10, 10], [0, 10]]);
   assert.ok(Math.abs(sq[1].angle - Math.PI / 2) < 1e-9);
   assert.deepEqual(spotsOnPath([{ x: 0, y: 0 }, { x: 0, y: 0 }], false, 3), []);
-});
-
-test("Vorlagen: gleicher Name ersetzt, sortiert, Grenze, kaputte Daten fallen weg", () => {
-  let l = addPreset([], "Box klein", { w: "10" });
-  l = addPreset(l, "Anhänger", { w: "20" });
-  l = addPreset(l, "box KLEIN", { w: "30" });
-  assert.deepEqual(l.map(p => p.name), ["Anhänger", "box KLEIN"]);
-  assert.equal(addPreset(l, "   ", {}).length, 2);
-  assert.equal(removePreset(l, "Anhänger").length, 1);
-  assert.equal(cleanName("x".repeat(99)).length, MAX_NAME);
-  let many: any[] = [];
-  for (let i = 0; i < MAX_PRESETS + 5; i++) many = addPreset(many, "n" + i, {});
-  assert.equal(many.length, MAX_PRESETS);
-  const s = sanitizePresets([{ name: "ok", values: { a: "1", b: true, c: { x: 1 } } }, { name: 5 }, null, "x"]);
-  assert.equal(s.length, 1);
-  assert.equal(s[0].values.c, undefined);
-  assert.deepEqual(sanitizePresets("kaputt"), []);
 });
 
 test("Teile aufs Bett: eine Reihe mittig wie bisher, zu breit -> neue Reihe, nichts überlappt", () => {

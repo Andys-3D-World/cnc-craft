@@ -2201,7 +2201,7 @@
   "gc.spinUp": "let the spindle spin up",
   "stream.toolChange": "[Tool change] Job paused: {note}. Then press \"Resume\".",
   "tip.showTools": "Tool view: show cutter width and tool markers (T1, T2 …). Red dashed = tool does not fit.",
-  "tip.rust2d": "\"Rust\" (default): the interface and the drawing come from Rust – the 2D and 3D view on the graphics card, faster with large drawings. Switching it off uses the previous drawing, for example if something looks wrong.",
+  "tip.rust2d": "\"Rust\" (default): the drawing comes from Rust – the 2D and 3D view on the graphics card, faster with large drawings. Switching it off uses the previous drawing, for example if something looks wrong. Windows and panels always run in Rust.",
   "mode.mill": "Router",
   "mode.laser": "Laser",
   "mode.millTip": "Milling: tools, cut side outside/inside, cut depth",
@@ -8034,5 +8034,6 @@
   "plt.send.usbBusy": "The USB plotter is used by another program (e.g. a print queue or the plotter's own software). Close it and try again.",
   "plt.send.usbNoPrinter": "This USB device has no printer interface.",
   "plt.send.usbStuck": "The plotter takes no more data (paused?). Sending cancelled.",
-  "rust.missing": "The calculation modules (Rust/WebAssembly) could not be loaded. CNC Craft cannot calculate without them. Please restart or reinstall the program."
+  "rust.missing": "The calculation modules (Rust/WebAssembly) could not be loaded. CNC Craft cannot calculate without them. Please restart or reinstall the program.",
+  "rust.uiMissing": "The interface (Rust/WebAssembly) could not be loaded. Without it, windows and panels are missing. Please restart or reinstall the program."
 }

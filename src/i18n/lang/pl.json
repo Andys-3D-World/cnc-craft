@@ -2201,7 +2201,7 @@
   "gc.spinUp": "rozpędzenie wrzeciona",
   "stream.toolChange": "[Wymiana narzędzia] Zadanie wstrzymane: {note}. Następnie kliknij „Wznów”.",
   "tip.showTools": "Widok narzędzia: pokaż szerokość frezu i oznaczenia (T1, T2 …). Czerwona przerywana = narzędzie się nie mieści.",
-  "tip.rust2d": "„Rust” (domyślnie): interfejs i rysunek pochodzą z Rust – widok 2D i 3D przez kartę graficzną, szybciej przy dużych rysunkach. Wyłączenie przywraca dotychczasowe rysowanie, na przykład gdy coś wygląda źle.",
+  "tip.rust2d": "„Rust” (domyślnie): rysunek pochodzi z Rust – widok 2D i 3D przez kartę graficzną, szybciej przy dużych rysunkach. Wyłączenie przywraca dotychczasowe rysowanie, na przykład gdy coś wygląda źle. Okna i panele zawsze działają w Rust.",
   "mode.mill": "Frezarka",
   "mode.laser": "Laser",
   "mode.millTip": "Frezowanie: narzędzia, strona cięcia zewn./wewn., głębokość",
@@ -8034,5 +8034,6 @@
   "plt.send.usbBusy": "Ploter USB jest używany przez inny program (np. kolejkę wydruku lub oprogramowanie plotera). Zamknij go i spróbuj ponownie.",
   "plt.send.usbNoPrinter": "To urządzenie USB nie ma interfejsu drukarki.",
   "plt.send.usbStuck": "Ploter nie przyjmuje już danych (pauza?). Wysyłanie przerwane.",
-  "rust.missing": "Nie udało się wczytać modułów obliczeniowych (Rust/WebAssembly). Bez nich CNC Craft nie może liczyć. Uruchom program ponownie lub zainstaluj go ponownie."
+  "rust.missing": "Nie udało się wczytać modułów obliczeniowych (Rust/WebAssembly). Bez nich CNC Craft nie może liczyć. Uruchom program ponownie lub zainstaluj go ponownie.",
+  "rust.uiMissing": "Nie udało się wczytać interfejsu (Rust/WebAssembly). Bez niego brakuje okien i paneli. Uruchom program ponownie lub zainstaluj go ponownie."
 }

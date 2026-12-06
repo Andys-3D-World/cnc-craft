@@ -17,7 +17,7 @@
 import { icon } from "../ui/icons";
 import { loadSettings, matchDefaults, saveSettings, editContext } from "./genRun";
 import polygonClipping, { MultiPolygon, Polygon, Ring } from "polygon-clipping";
-import { app, bedSizeMm, options } from "./editorState";
+import { app, bedSizeMm } from "./editorState";
 import { MM_TO_PIXEL, Pt, newId, makeRectPoints, makeEllipsePoints, createPolyline } from "../shapeTransform";
 import { toShapes } from "./shapeOps";
 import { traceTextWithFont, traceGlyphsWithFont, TracedText, TextParams } from "./textTool";
@@ -285,22 +285,6 @@ function load(): NameOptions {
   } catch { return { ...DEF }; }
 }
 
-function previewSvg(r: NameResult, sel: number): string {
-  const ln = (l: ScoreLine) => l.pts.map(([x, y], i) => `${i ? "L" : "M"}${(x - b.x0 + pad).toFixed(2)},${(b.y1 - y + pad).toFixed(2)}`).join("") + (l.closed ? "Z" : "");
-  const b = bounds(union([r.cut, r.engrave, r.top]));
-  if (!isFinite(b.x0)) return "";
-  const pad = Math.max(b.x1 - b.x0, b.y1 - b.y0) * 0.04 + 1;
-  const d = (m: MultiPolygon) => m.map(poly => poly.map(rg => rg.map(([x, y], i) => `${i ? "L" : "M"}${(x - b.x0 + pad).toFixed(2)},${(b.y1 - y + pad).toFixed(2)}`).join("") + "Z").join("")).join("");
-  const sw = Math.max(b.x1 - b.x0, b.y1 - b.y0) / 400;
-  return `<svg viewBox="0 0 ${(b.x1 - b.x0 + 2 * pad).toFixed(2)} ${(b.y1 - b.y0 + 2 * pad).toFixed(2)}" style="width:100%;height:240px;">
-    <path d="${d(r.cut)}" fill="#c98a4b" fill-rule="evenodd" stroke="#ffd28a" stroke-width="${sw.toFixed(2)}"/>
-    <path d="${d(r.engrave)}" fill="#5a3a1c" fill-rule="evenodd"/>
-    <path d="${d(r.top)}" fill="#efdcb4" fill-rule="evenodd" stroke="#5a3a1c" stroke-width="${(sw * 1.5).toFixed(2)}"/>
-    <path d="${r.lines.map(ln).join("")}" fill="none" stroke="#3ccf4e" stroke-width="${(sw * 1.6).toFixed(2)}" stroke-linecap="round"/>
-    ${r.syms.map((m, i) => `<path class="ng-sym" data-i="${i}" d="${d(m)}" fill="rgba(255,255,255,0.01)" fill-rule="evenodd" style="cursor:move;"
-      stroke="${i === sel ? "#4ea8ff" : "none"}" stroke-width="${(sw * 2).toFixed(2)}" stroke-dasharray="${(sw * 6).toFixed(2)}"/>`).join("")}</svg>`;
-}
-
 /** Texte für das Rust-Fenster */
 function rustTexts(): Record<string, string> {
   const out: Record<string, string> = Object.fromEntries([...keysWithPrefix("ng."), "ngen.title", "text.font", "text.bold", "dlg.cancel"].map(k => [k, t(k)]));
@@ -317,237 +301,42 @@ function insertName(o: NameOptions, r: Pick<NameResult, "cut" | "engrave" | "top
 }
 
 export function openNameGenerator(log: (s: string) => void, done: () => void) {
-  if (options.rust2d) {
-    const inEdit = editContext(); // beim Bearbeiten: Werte des alten Laufs (das Fenster öffnet erst gleich)
-    void loadRustUi().then(ui => inEdit(() => {
-      if (!ui?.open_name_dialog) { openNameGeneratorTs(log, done); return; }
-      // Schrift, Symbol-Pfade, eigenes SVG und die Mausposition bleiben beim Fenster
-      const host = {
-        traceGlyphs: (tp: string, cb: (json: string) => void) => {
-          void traceGlyphsWithFont(JSON.parse(tp)).then(g => cb(JSON.stringify(g ? g.map(textRegion) : null)), () => cb("null"));
-        },
-        traceText: (tp: string, cb: (json: string) => void) => {
-          void traceTextWithFont(JSON.parse(tp)).then(r => cb(JSON.stringify({ area: textRegion(r.traced), openFont: !!r.traced.closed?.some(c => !c) })), () => cb("{}"));
-        },
-        symbolArea: (id: string) => JSON.stringify(symbolArea(id)),
-        pickOwn: (cb: (json: string) => void) => {
-          const inp = document.createElement("input");
-          inp.type = "file";
-          inp.accept = ".svg,image/svg+xml";
-          inp.onchange = async () => {
-            const f = inp.files?.[0];
-            if (!f) return;
-            let own: XY[][] = [];
-            try { own = svgRings(await f.text()); } catch { own = []; }
-            if (!own.length) log(t("ng.ownNone"));
-            cb(JSON.stringify(own));
-          };
-          inp.click();
-        },
-        svgPoint: (svg: SVGSVGElement, x: number, y: number) => { const p = new DOMPoint(x, y).matrixTransform(svg.getScreenCTM()?.inverse()); return [p.x, p.y]; },
-        fontPicker: (el: HTMLElement, font: string, cb: (f: string) => void) => { createFontPicker(el, font, cb); },
-      };
-      const tiles = [...NAME_ICONS.map(s => ({ id: s.id, label: t("ng.ic." + s.id) })), ...NAME_SYMBOLS.map(s => ({ id: s, label: t("sl." + s) }))]
-        .map(q => ({ ...q, d: symbolPath(q.id) }));
-      try {
-        ui.open_name_dialog(JSON.stringify(rustTexts()), JSON.stringify(load()), JSON.stringify({ tiles, ownLabel: t("ng.ownSym") }), host, (json: string) => {
-          const { o, r } = JSON.parse(json) as { o: NameOptions; r: Pick<NameResult, "cut" | "engrave" | "top" | "lines" | "linesTop" | "w" | "h"> };
-          insertName(o, r, log, done);
-        });
-      } catch (e) { console.warn("name window in Rust failed:", e); openNameGeneratorTs(log, done); }
-    }));
-    return;
-  }
-  openNameGeneratorTs(log, done);
-}
-
-function openNameGeneratorTs(log: (s: string) => void, done: () => void) {
-  const init = load();
-  document.getElementById("name-dialog-overlay")?.remove();
-  const ov = document.createElement("div");
-  ov.id = "name-dialog-overlay";
-  ov.className = "dlg-overlay";
-  const sel = (id: string, key: string, opts: [string, string][]) =>
-    `<label class="dlg-row"><span>${t(key)}</span><select id="${id}" style="width:auto;max-width:190px;">${opts.map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</select></label>`;
-  const num = (id: string, key: string, step: string, min = "0") =>
-    `<label class="dlg-row"><span>${t(key)}</span><span class="dlg-num"><input id="${id}" type="number" min="${min}" step="${step}"><em>mm</em></span></label>`;
-  // Symbol-Raster: Bilder statt Namen (Name nur als Tooltip); die Pfade sind unsere eigenen Daten
-  const tile = (id: string, label: string, inner: string) =>
-    `<button type="button" class="ng-tile" data-id="${id}" title="${label}" style="width:36px;height:36px;padding:4px;display:flex;align-items:center;justify-content:center;">${inner}</button>`;
-  const grid = [...NAME_ICONS.map(s => [s.id, t("ng.ic." + s.id)]), ...NAME_SYMBOLS.map(s => [s, t("sl." + s)])]
-    .map(([id, label]) => tile(id, label, `<svg viewBox="0 0 100 100" width="26" height="26"><path d="${symbolPath(id)}" fill="currentColor" fill-rule="evenodd"/></svg>`)).join("")
-    + tile("own", t("ng.ownSym"), `<span style="font-size:0.62rem;line-height:1;">SVG<br>+</span>`);
-  ov.innerHTML = `
-    <div class="dlg-box" role="dialog" style="width:min(860px, calc(100vw - 32px));">
-      <h3>${icon("nameGen", 20)}${t("ngen.title")}</h3>
-      <div class="dlg-hint">${t("ng.desc")}</div>
-      <div style="display:grid;grid-template-columns:300px 1fr;gap:12px;align-items:start;">
-        <div class="box-fields">
-          <input id="ng-text" type="text" maxlength="60" style="width:100%;box-sizing:border-box;font-size:1rem;">
-          <label class="dlg-row"><span>${t("text.font")}</span><div id="ng-font" style="width:170px;"></div></label>
-          <label class="dlg-row" style="cursor:pointer;"><span>${t("text.bold")}</span><input id="ng-bold" type="checkbox" style="width:auto;"></label>
-          ${num("ng-h", "ng.height", "1", "3")}
-          ${num("ng-w", "ng.width", "1")}
-          ${num("ng-sp", "ng.spacing", "0.1", "-20")}
-          ${num("ng-thick", "ng.thicken", "0.1")}
-          <label class="dlg-row" style="cursor:pointer;" title="${t("ng.scoreTip")}"><span>${t("ng.score")}</span><input id="ng-score" type="checkbox" style="width:auto;"></label>
-          <div>
-            ${sel("ng-con", "ng.connect", [["none", t("ng.con.none")], ["baseline", t("ng.con.baseline")], ["outline", t("ng.con.outline")]])}
-            <div class="ng-only-bar">${num("ng-bar", "ng.bar", "0.5")}</div>
-            <div class="ng-only-outline">${num("ng-out", "ng.outline", "0.5")}</div>
-            <div class="dlg-row" style="margin-top:6px;"><span>${t("ng.symbols")}</span></div>
-            <div id="ng-grid" style="display:flex;flex-wrap:wrap;gap:4px;max-height:120px;overflow-y:auto;">${grid}</div>
-            <input id="ng-own-file" type="file" accept=".svg,image/svg+xml" style="display:none;">
-            <div class="dlg-hint" style="margin:4px 0;">${t("ng.symHint")}</div>
-            <div id="ng-symsel" style="display:none;">
-              <label class="dlg-row"><span>${t("ng.symSize")}</span><span class="dlg-num"><input id="ng-ss" type="number" min="10" max="400" step="5"><em>%</em></span></label>
-              <label class="dlg-row"><span>${t("ng.symRot")}</span><span class="dlg-num"><input id="ng-sr" type="number" step="15"><em>°</em></span></label>
-              <div class="dlg-row"><span></span><button id="ng-sdel" type="button" class="btn-secondary">🗑 ${t("ng.symDel")}</button></div>
-            </div>
-          </div>
-          <div class="ng-only-inner">${sel("ng-inner", "ng.inner", [["engrave", t("ng.inner.engrave")], ["cut", t("ng.inner.cut")], ["layer", t("ng.inner.layer")], ["score", t("ng.inner.score")]])}</div>
-          ${sel("ng-hang", "ng.hanger", [["none", t("ng.hang.none")], ["ringLeft", t("ng.hang.ringLeft")], ["ringTop", t("ng.hang.ringTop")], ["hole", t("ng.hang.hole")]])}
-          <div class="ng-only-hole">${num("ng-hd", "ng.holeD", "0.5", "1")}</div>
-        </div>
-        <div class="box-prev" style="min-height:280px;"><div id="ng-svg" style="flex:1;display:flex;align-items:center;"></div>
-          <div id="ng-info" class="dlg-hint"></div><div id="ng-warn" class="dlg-hint" style="color:var(--lt-amber, #ffb454);"></div></div>
-      </div>
-      <div class="dlg-buttons">
-        <button id="ng-cancel" class="btn-secondary">${t("dlg.cancel")}</button>
-        <button id="ng-ok" class="btn-primary">✔ ${t("ng.place")}</button>
-      </div>
-    </div>`;
-  document.body.appendChild(ov);
-  const $ = <E extends HTMLElement = HTMLInputElement>(id: string) => ov.querySelector("#" + id) as E;
-  let font = init.font;
-  createFontPicker($<HTMLElement>("ng-font"), font, f => { font = f; schedule(); });
-  // Werte per value setzen (der Name ist fremder Text – nie ins innerHTML)
-  $("ng-text").value = init.text;
-  $("ng-bold").checked = init.bold;
-  $("ng-h").value = String(init.height); $("ng-sp").value = String(init.spacing);
-  $("ng-w").value = String(init.width); $("ng-thick").value = String(init.thicken); $("ng-score").checked = init.score;
-  let own: XY[][] = Array.isArray(init.own) ? init.own : [];
-  $<HTMLSelectElement>("ng-con").value = init.connect;
-  $("ng-bar").value = String(init.bar); $("ng-out").value = String(init.outline);
-  let syms: NameSym[] = init.syms.map(q => ({ ...q })), selSym = -1;
-  $<HTMLSelectElement>("ng-inner").value = init.inner;
-  $<HTMLSelectElement>("ng-hang").value = init.hanger; $("ng-hd").value = String(init.holeD);
-
-  const read = (): NameOptions => {
-    const n = (id: string, d: number, min: number) => { const v = parseFloat($(id).value); return Number.isFinite(v) ? Math.max(min, v) : d; };
-    const v = (id: string) => $<HTMLSelectElement>(id).value;
-    return {
-      text: $("ng-text").value, font, bold: $("ng-bold").checked, height: n("ng-h", DEF.height, 3), spacing: n("ng-sp", 0, -20),
-      connect: v("ng-con") as Connect, bar: n("ng-bar", DEF.bar, 0.5), outline: n("ng-out", DEF.outline, 0.3),
-      inner: v("ng-inner") as Inner, syms: syms.map(q => ({ ...q })), hanger: v("ng-hang") as Hanger,
-      holeD: n("ng-hd", DEF.holeD, 1),
-      score: $("ng-score").checked, thicken: Math.min(5, n("ng-thick", 0, 0)), width: n("ng-w", 0, 0), own
+  // das Fenster selbst läuft in Rust (src-ui/name.rs)
+  const inEdit = editContext(); // beim Bearbeiten: Werte des alten Laufs (das Fenster öffnet erst gleich)
+  void loadRustUi().then(ui => inEdit(() => {
+    // Schrift, Symbol-Pfade, eigenes SVG und die Mausposition bleiben beim Fenster
+    const host = {
+      traceGlyphs: (tp: string, cb: (json: string) => void) => {
+        void traceGlyphsWithFont(JSON.parse(tp)).then(g => cb(JSON.stringify(g ? g.map(textRegion) : null)), () => cb("null"));
+      },
+      traceText: (tp: string, cb: (json: string) => void) => {
+        void traceTextWithFont(JSON.parse(tp)).then(r => cb(JSON.stringify({ area: textRegion(r.traced), openFont: !!r.traced.closed?.some(c => !c) })), () => cb("{}"));
+      },
+      symbolArea: (id: string) => JSON.stringify(symbolArea(id)),
+      pickOwn: (cb: (json: string) => void) => {
+        const inp = document.createElement("input");
+        inp.type = "file";
+        inp.accept = ".svg,image/svg+xml";
+        inp.onchange = async () => {
+          const f = inp.files?.[0];
+          if (!f) return;
+          let own: XY[][] = [];
+          try { own = svgRings(await f.text()); } catch { own = []; }
+          if (!own.length) log(t("ng.ownNone"));
+          cb(JSON.stringify(own));
+        };
+        inp.click();
+      },
+      svgPoint: (svg: SVGSVGElement, x: number, y: number) => { const p = new DOMPoint(x, y).matrixTransform(svg.getScreenCTM()?.inverse()); return [p.x, p.y]; },
+      fontPicker: (el: HTMLElement, font: string, cb: (f: string) => void) => { createFontPicker(el, font, cb); },
     };
-  };
-  const sync = (o: NameOptions) => {
-    const show = (cls: string, on: boolean) => ov.querySelectorAll<HTMLElement>("." + cls).forEach(el => { el.style.display = on ? "" : "none"; });
-    show("ng-only-bar", o.connect === "baseline");
-    show("ng-only-outline", o.connect === "outline");
-    show("ng-only-inner", o.connect === "outline");
-    show("ng-only-hole", o.hanger !== "none");
-    $<HTMLElement>("ng-symsel").style.display = syms[selSym] ? "" : "none";
-    if (syms[selSym]) {
-      const ss = $("ng-ss"), sr = $("ng-sr");
-      if (document.activeElement !== ss) ss.value = String(Math.round(syms[selSym].s * 100));
-      if (document.activeElement !== sr) sr.value = String(Math.round(syms[selSym].r));
-    }
-    $<HTMLInputElement>("ng-h").disabled = o.width > 0; // fertige Breite bestimmt dann die Höhe
-  };
-
-  // Symbol hinzufügen: hinten an den Namen bzw. hinter das letzte Symbol, leicht überlappend
-  const addSym = (id: string) => {
-    let x = -0.06;
-    if (last && last.unit > 0) {
-      const b = bounds(union([last.cut, last.top]));
-      x = (b.x1 - last.originR) / last.unit - 0.12;
-    }
-    syms.push({ id, a: 1, x, y: 0, s: 1, r: 0 });
-    selSym = syms.length - 1;
-    schedule();
-  };
-  $<HTMLElement>("ng-grid").addEventListener("click", e => {
-    const id = (e.target as HTMLElement).closest<HTMLElement>(".ng-tile")?.dataset.id;
-    if (!id) return;
-    if (id === "own") $<HTMLInputElement>("ng-own-file").click();
-    else addSym(id);
-  });
-  // Eigenes Symbol: SVG lesen (nur die Pfade, nichts davon kommt ins innerHTML), geschlossene Konturen als Ringe
-  $<HTMLInputElement>("ng-own-file").onchange = async () => {
-    const f = $<HTMLInputElement>("ng-own-file").files?.[0];
-    if (!f) return;
-    try { own = svgRings(await f.text()); } catch { own = []; }
-    $<HTMLInputElement>("ng-own-file").value = "";
-    if (!own.length) { log(t("ng.ownNone")); return; }
-    addSym("own");
-  };
-  $("ng-ss").addEventListener("input", () => { const v = parseFloat($("ng-ss").value); if (syms[selSym] && v >= 10) { syms[selSym].s = Math.min(4, v / 100); schedule(); } });
-  $("ng-sr").addEventListener("input", () => { const v = parseFloat($("ng-sr").value); if (syms[selSym] && Number.isFinite(v)) { syms[selSym].r = v; schedule(); } });
-  $<HTMLElement>("ng-sdel").onclick = () => { if (syms[selSym]) { syms.splice(selSym, 1); selSym = -1; schedule(); } };
-
-  // Symbole in der Vorschau anklicken (auswählen) und ziehen (verschieben)
-  const prev = $<HTMLElement>("ng-svg");
-  prev.addEventListener("pointerdown", e => {
-    const el = (e.target as Element).closest?.(".ng-sym") as SVGPathElement | null;
-    const svg = prev.querySelector("svg");
-    if (!el || !svg || !last) { if (selSym >= 0) { selSym = -1; schedule(); } return; }
-    e.preventDefault();
-    const i = +(el.dataset.i || -1), q = syms[i];
-    if (!q) return;
-    selSym = i;
-    prev.querySelectorAll(".ng-sym").forEach(p => p.setAttribute("stroke", p === el ? "#4ea8ff" : "none"));
-    const ctm = svg.getScreenCTM()?.inverse();
-    const at = (ev: PointerEvent) => { const p = new DOMPoint(ev.clientX, ev.clientY).matrixTransform(ctm); return [p.x, p.y]; };
-    const [sx, sy] = at(e), unit = last.unit;
-    let dx = 0, dy = 0;
-    const move = (ev: PointerEvent) => {
-      const [x, y] = at(ev);
-      dx = x - sx; dy = y - sy;
-      el.setAttribute("transform", `translate(${dx} ${dy})`);
-    };
-    const up = () => {
-      window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up);
-      if (Math.abs(dx) + Math.abs(dy) > 0.01) { q.x += dx / unit; q.y -= dy / unit; } // Vorschau: y nach unten
-      schedule();
-    };
-    window.addEventListener("pointermove", move); window.addEventListener("pointerup", up);
-  });
-
-  let last: NameResult | null = null, run = 0, timer = 0;
-  const update = async () => {
-    const o = read(), my = ++run;
-    sync(o);
-    const r = o.text.trim() ? await buildName(o) : null;
-    if (my !== run) return; // inzwischen neu eingegeben
-    last = r;
-    $<HTMLElement>("ng-svg").innerHTML = r ? previewSvg(r, selSym) : "";
-    $<HTMLElement>("ng-info").textContent = r && r.cut.length ? t("ng.info", { w: r.w.toFixed(1), h: r.h.toFixed(1) })
-      + (r.lines.length ? " · " + t("ng.lines", { n: r.lines.length }) : "") : "";
-    $<HTMLElement>("ng-warn").textContent = !r ? "" : r.openFont ? t("ng.openFont") : r.pieces > 1 ? t("ng.pieces", { n: r.pieces }) : "";
-    $<HTMLButtonElement>("ng-ok").disabled = !r || !r.cut.length;
-  };
-  const schedule = () => { clearTimeout(timer); timer = window.setTimeout(update, 160); };
-  ov.querySelectorAll("input, select").forEach(i => i.addEventListener(i.tagName === "SELECT" || (i as HTMLInputElement).type === "checkbox" ? "change" : "input", schedule));
-  update();
-
-  const close = () => { clearTimeout(timer); run++; ov.remove(); };
-  ov.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") close(); });
-  ov.addEventListener("mousedown", e => { if (e.target === ov) close(); });
-  $<HTMLElement>("ng-cancel").onclick = close;
-  $<HTMLElement>("ng-ok").onclick = async () => {
-    clearTimeout(timer);
-    await update();
-    const r = last;
-    if (!r || !r.cut.length) return;
-    const o = read();
-    close();
-    insertName(o, r, log, done);
-  };
-  setTimeout(() => { const i = $("ng-text"); i.focus(); i.select(); }, 0);
+    const tiles = [...NAME_ICONS.map(s => ({ id: s.id, label: t("ng.ic." + s.id) })), ...NAME_SYMBOLS.map(s => ({ id: s, label: t("sl." + s) }))]
+      .map(q => ({ ...q, d: symbolPath(q.id) }));
+    ui!.open_name_dialog(JSON.stringify(rustTexts()), JSON.stringify(load()), JSON.stringify({ tiles, ownLabel: t("ng.ownSym") }), host, (json: string) => {
+      const { o, r } = JSON.parse(json) as { o: NameOptions; r: Pick<NameResult, "cut" | "engrave" | "top" | "lines" | "linesTop" | "w" | "h"> };
+      insertName(o, r, log, done);
+    });
+  }));
 }
 
 /**

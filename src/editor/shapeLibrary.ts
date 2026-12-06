@@ -7,8 +7,7 @@
  * Alle Pfade sind hier selbst gezeichnet oder berechnet – keine fremden Grafiken.
  */
 import { keysWithPrefix, t } from "../i18n/i18n";
-import { slDlgHtml, slGridHtml } from "../ui/smallDlgHtml";
-import { bedSizeMm, options } from "./editorState";
+import { bedSizeMm } from "./editorState";
 import { loadRustUi } from "../rustUi";
 
 export interface LibShape { id: string; cat: string; d: string }
@@ -92,37 +91,6 @@ export const SHAPES: LibShape[] = [
 
 export const CATS = ["basic", "stars", "symbols", "maker"];
 
-/** Kleines Vorschaubild (eigene Pfade, keine fremden Daten) */
-export function shapeSvg(s: LibShape, size = 46): string {
-  return `<svg viewBox="-2 -2 104 104" width="${size}" height="${size}"><path d="${s.d}" fill="currentColor" fill-opacity="0.18" fill-rule="evenodd" stroke="currentColor" stroke-width="2.5"/></svg>`;
-}
-
-/** Umriss eines Pfads (vom Browser gemessen, Bögen und Kurven genau) */
-function pathBox(d: string): { x: number; y: number; w: number; h: number } {
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("style", "position:absolute;left:-9999px;width:0;height:0;");
-  const p = document.createElementNS("http://www.w3.org/2000/svg", "path");
-  p.setAttribute("d", d);
-  svg.appendChild(p);
-  document.body.appendChild(svg);
-  try {
-    const b = p.getBBox();
-    return b.width > 0 ? { x: b.x, y: b.y, w: b.width, h: b.height } : { x: 0, y: 0, w: 100, h: 100 };
-  } finally { svg.remove(); }
-}
-
-/** SVG-Datei: Form mit sizeMm Breite mitten auf dem Bett */
-export function shapeFile(s: LibShape, sizeMm: number): string {
-  const bed = bedSizeMm();
-  const b = pathBox(s.d);
-  const k = sizeMm / b.w;
-  const tx = bed.w / 2 - (b.x + b.w / 2) * k, ty = bed.h / 2 - (b.y + b.h / 2) * k;
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${bed.w}mm" height="${bed.h}mm" viewBox="0 0 ${bed.w} ${bed.h}">`
-    + `<path transform="translate(${f(tx)} ${f(ty)}) scale(${k})" d="${s.d}" fill="none" stroke="black"/></svg>`;
-}
-
-export function shapeName(s: LibShape): string { return t("sl." + s.id); }
-
 // =====================================================================
 // FENSTER: Form anklicken = einfügen
 // =====================================================================
@@ -135,7 +103,7 @@ function savedSize(): number {
   return size;
 }
 function saveSize(v: number) { try { localStorage.setItem(KEY_SIZE, String(v)); } catch { /* egal */ } }
-/** Form einlesen (Datei kommt fertig aus Rust oder aus shapeFile) und melden */
+/** Form einlesen (Datei kommt fertig aus Rust) und melden */
 async function insertShape(file: string, svg: string, name: string, size: number, log: (s: string) => void) {
   const { importBytes } = await import("../importers/importManager");
   await importBytes(file, new TextEncoder().encode(svg));
@@ -143,57 +111,14 @@ async function insertShape(file: string, svg: string, name: string, size: number
 }
 
 export function openShapeLibrary(log: (s: string) => void) {
-  // Schalter „Rust“: Fenster, Formen und Datei aus Rust (src-ui/slw.rs, src-wasm/shapelib.rs); ohne Rust das bisherige
-  if (options.rust2d) {
-    void loadRustUi().then(ui => {
-      if (!ui?.open_shape_lib) { openShapeLibraryTs(log); return; }
-      document.getElementById("sl-dialog-overlay")?.remove();
-      const texts = Object.fromEntries([...keysWithPrefix("sl."), "dlg.close"].map(k => [k, t(k)]));
-      const bed = bedSizeMm();
-      ui.open_shape_lib(JSON.stringify(texts), JSON.stringify({ size: savedSize(), bedW: bed.w, bedH: bed.h }), {
-        insert: (file: string, svg: string, name: string, size: number) => { void insertShape(file, svg, name, size, log); },
-        size: (v: number) => saveSize(v),
-      });
+  // Fenster, Formen und Datei aus Rust (src-ui/slw.rs, src-wasm/shapelib.rs)
+  void loadRustUi().then(ui => {
+    document.getElementById("sl-dialog-overlay")?.remove();
+    const texts = Object.fromEntries([...keysWithPrefix("sl."), "dlg.close"].map(k => [k, t(k)]));
+    const bed = bedSizeMm();
+    ui!.open_shape_lib(JSON.stringify(texts), JSON.stringify({ size: savedSize(), bedW: bed.w, bedH: bed.h }), {
+      insert: (file: string, svg: string, name: string, size: number) => { void insertShape(file, svg, name, size, log); },
+      size: (v: number) => saveSize(v),
     });
-    return;
-  }
-  openShapeLibraryTs(log);
-}
-
-function openShapeLibraryTs(log: (s: string) => void) {
-  document.getElementById("sl-dialog-overlay")?.remove();
-  let size = savedSize();
-  let cat = CATS[0];
-  const ov = document.createElement("div");
-  ov.id = "sl-dialog-overlay";
-  ov.className = "dlg-overlay";
-  // HTML aus Rust (src-wasm/smalldlg.rs), bisherige Fassung als Ersatz in ui/smallDlgHtml.ts
-  ov.innerHTML = slDlgHtml(k => t(k), { size, cats: CATS });
-  document.body.appendChild(ov);
-  const grid = ov.querySelector("#sl-grid") as HTMLElement;
-  const render = () => {
-    ov.querySelectorAll<HTMLElement>(".sl-cat").forEach(b => b.classList.toggle("active", b.dataset.cat === cat));
-    grid.innerHTML = slGridHtml(SHAPES.filter(s => s.cat === cat).map(s => ({ id: s.id, name: shapeName(s), svg: shapeSvg(s) })));
-  };
-  ov.querySelector(".sl-cats")!.addEventListener("click", e => {
-    const b = (e.target as HTMLElement).closest<HTMLElement>("[data-cat]");
-    if (b) { cat = b.dataset.cat!; render(); }
   });
-  const sizeIn = ov.querySelector("#sl-size") as HTMLInputElement;
-  sizeIn.addEventListener("change", () => {
-    const v = parseFloat(sizeIn.value);
-    if (v > 0) { size = v; saveSize(v); } else sizeIn.value = String(size);
-  });
-  const close = () => ov.remove();
-  grid.addEventListener("click", async e => {
-    const b = (e.target as HTMLElement).closest<HTMLElement>("[data-id]");
-    const s = b && SHAPES.find(x => x.id === b.dataset.id);
-    if (!s) return;
-    await insertShape(shapeName(s).replace(/[^\p{L}\p{N} _-]/gu, "") + ".svg", shapeFile(s, size), shapeName(s), size, log);
-    close();
-  });
-  ov.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") close(); });
-  ov.addEventListener("mousedown", e => { if (e.target === ov) close(); });
-  (ov.querySelector("#sl-close") as HTMLElement).onclick = close;
-  render();
 }

@@ -12,12 +12,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { t } from "../i18n/i18n";
 import { machine, sendAndWait, MACHINE_EVENT } from "../machine";
 import { analyze, planWifi, WifiFw, WifiMode, WifiPlan, parseApList, signalBars, ApInfo, hostSlug, isDefaultHost, hostLine } from "../wifiCodec";
-import { options } from "../editor/editorState";
 import { loadRustUi } from "../rustUi";
 
-function esc(s: string): string {
-  return s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c] as string));
-}
 const KEY_HOST = "cnc_craft_wifi_web_host";
 const KEY_BOARD = "cnc_craft_wifi_board";
 
@@ -234,15 +230,10 @@ type WifiStart = ReturnType<typeof wifiStart>;
 
 export function openWifiSetup(log: (s: string) => void) {
   document.getElementById("wifi-overlay")?.remove();
-  if (!options.rust2d) { wifiTs(log); return; }
-  void loadRustUi().then(ui => {
-    // Schalter inzwischen aus oder Rust fehlt: das bisherige Fenster
-    if (!ui?.open_wifi_setup || !options.rust2d) { wifiTs(log); return; }
-    wifiRust(ui, log);
-  });
+  void loadRustUi().then(ui => wifiRust(ui, log));
 }
 
-/** WLAN-Fenster in Rust (Schalter „Rust“): Rust zeichnet nur, alles andere macht wifiRun wie bisher */
+/** WLAN-Fenster in Rust: Rust zeichnet nur, alles andere (Senden, Suchen, Prüfen) macht wifiRun */
 function wifiRust(ui: any, log: (s: string) => void) {
   const s = wifiStart();
   let push: ((json: string) => void) | null = null;
@@ -252,87 +243,8 @@ function wifiRust(ui: any, log: (s: string) => void) {
   wifiRun(ov, s, m => push?.(JSON.stringify(m)), () => { push = null; ui.close_wifi_setup(); }, log);
 }
 
-/** bisheriges WLAN-Fenster (innerHTML) */
-function wifiTs(log: (s: string) => void) {
-  const s = wifiStart(), tx = s.tx;
-  const ov = document.createElement("div");
-  ov.id = "wifi-overlay";
-  ov.className = "dlg-overlay";
-  ov.innerHTML = `
-    <div class="dlg-box wifi-box" role="dialog">
-      <h3>${esc(tx.title)}</h3>
-      <div class="wifi-board">${esc(tx.board)}</div>
-      <label class="dlg-row"><span>${esc(tx.bLabel)}</span>
-        <select id="wifi-board-sel" data-tip="${esc(tx.bTip)}">
-          ${tx.boards.map(b => `<option value="${b.value}" ${b.selected ? "selected" : ""}>${esc(b.label)}</option>`).join("")}
-        </select></label>
-      <div class="wifi-modes">
-        <label><input type="radio" name="wifi-mode" value="sta" checked>${esc(tx.sta)}</label>
-        <label><input type="radio" name="wifi-mode" value="ap">${esc(tx.ap)}</label>
-      </div>
-      <label class="dlg-row"><span>${esc(tx.ssid)}</span>
-        <span class="wifi-pw"><input id="wifi-ssid" type="text" autocomplete="off" spellcheck="false"><button type="button" id="wifi-scan" class="btn-secondary" data-tip="${esc(tx.scanTip)}">📡</button></span></label>
-      <div id="wifi-aps" class="wifi-aps" style="display:none;"></div>
-      <label class="dlg-row"><span>${esc(tx.pw)}</span>
-        <span class="wifi-pw"><input id="wifi-pw" type="password" autocomplete="new-password" spellcheck="false"><button type="button" id="wifi-eye" class="btn-secondary" data-tip="${esc(tx.showPw)}">👁</button></span></label>
-      <div id="wifi-check" class="wifi-check"></div>
-      <label class="dlg-row"><span>${esc(tx.name)}</span>
-        <input id="wifi-name" type="text" autocomplete="off" spellcheck="false" maxlength="40" placeholder="${esc(tx.namePh)}" data-tip="${esc(tx.nameTip)}"></label>
-      <div id="wifi-name-hint" class="wifi-note"></div>
-      <div id="wifi-guide" class="wifi-guide" style="display:none;"></div>
-      <label class="dlg-row" id="wifi-host-row" style="display:none;"><span>${esc(tx.host)}</span>
-        <span class="wifi-pw"><input id="wifi-host" type="text" placeholder="192.168.4.1" spellcheck="false"><button type="button" id="wifi-ping" class="btn-secondary" data-tip="${esc(tx.pingTip)}">🔎</button></span></label>
-      <div id="wifi-ping-res" class="wifi-note"></div>
-      <details class="wifi-cmds"><summary>${esc(tx.cmds)}</summary><pre id="wifi-cmds"></pre></details>
-      <div id="wifi-result" class="wifi-result"></div>
-      <div class="dlg-buttons">
-        <button id="wifi-cancel" class="btn-secondary" style="flex:1;">${esc(tx.cancel)}</button>
-        <button id="wifi-send" class="btn-primary" style="flex:2;">${esc(tx.send)}</button>
-      </div>
-    </div>`;
-  document.body.appendChild(ov);
-  const q = <T extends HTMLElement = HTMLElement>(id: string) => ov.querySelector("#" + id) as T;
-  // Bereiche mit Knöpfen nur neu schreiben, wenn sich etwas geändert hat (sonst geht ein Klick mitten im Neuzeichnen verloren)
-  const last: Record<string, string> = {};
-  const html = (id: string, h: string) => { if (last[id] !== h) { last[id] = h; q(id).innerHTML = h; } };
-  const shown = (id: string, on: boolean) => { q(id).style.display = on ? "" : "none"; };
-  const line = (c: Cls) => `<div class="${c.cls}">${esc(c.text)}</div>`;
-  const paint = (m: WifiModel) => {
-    html("wifi-check", (m.check.chips ? `<div class="wifi-chips">${m.check.chips.map(c => `<span class="${c.cls}">${esc(c.text)}</span>`).join("")}</div>` : "")
-      + (m.check.line ? line(m.check.line) : "") + m.check.notes.map(n => `<div class="wifi-note">${esc(n)}</div>`).join(""));
-    const nh = q("wifi-name-hint"); nh.className = m.hint.cls; nh.textContent = m.hint.text;
-    shown("wifi-guide", m.guideShown);
-    if (m.guide) {
-      const g = m.guide;
-      html("wifi-guide", `
-      ${g.full ? `<b>${esc(g.title)}</b>` : ""}
-      ${line(g.now)}
-      ${g.full ? `<ol>${g.steps.map(x => `<li>${esc(x)}</li>`).join("")}</ol>` : ""}
-      <div class="wifi-g-btns">
-        <button type="button" id="wifi-ap-on" class="btn-secondary" data-tip="${esc(g.tip)}">${esc(g.btn)}</button>
-      </div>`);
-    }
-    shown("wifi-host-row", m.hostRow);
-    const pr = q("wifi-ping-res"); pr.className = m.ping.cls; pr.textContent = m.ping.text;
-    q("wifi-cmds").textContent = m.cmds;
-    q<HTMLButtonElement>("wifi-send").disabled = m.send;
-    const sb = q<HTMLButtonElement>("wifi-scan"); sb.disabled = m.scanBusy; sb.style.display = m.scanShown ? "" : "none";
-    shown("wifi-aps", m.apsShown);
-    const a = m.aps;
-    html("wifi-aps", a.busy ? `<div class="net-find-busy"><span class="net-spin"></span>${esc(a.busy)}</div>`
-      : a.list.map(x => `<button type="button" class="wifi-ap" data-ssid="${esc(x.ssid)}">
-            <span class="wifi-ap-bars" title="${esc(x.tip)}">${x.bars}</span>
-            <span class="wifi-ap-name">${esc(x.ssid)}</span>
-            <span class="wifi-ap-lock">${esc(x.lock)}</span></button>`).join("") + (a.note ? `<div class="wifi-note">${esc(a.note)}</div>` : ""));
-    const r = m.result, res = q("wifi-result");
-    res.className = r.cls;
-    html("wifi-result", esc(r.text) + (r.btn ? `<button id="wifi-restart" class="btn-secondary">${esc(r.btn)}</button>` : "") + (r.join ? line(r.join) : ""));
-  };
-  wifiRun(ov, s, paint, () => ov.remove(), log);
-}
-
 /**
- * Bedienung des WLAN-Fensters – gleich für beide Fenster. Liest die Felder über ihre Kennung (Wert, Auswahl), hört auf
+ * Bedienung des WLAN-Fensters (gezeichnet von src-ui/wifiw.rs). Liest die Felder über ihre Kennung (Wert, Auswahl), hört auf
  * Eingaben und Klicks im Fenster und schickt den neuen Stand an paint. Senden, Suchen, Prüfen bleiben hier.
  */
 function wifiRun(ov: HTMLElement, s: WifiStart, paint: (m: WifiModel) => void, closeView: () => void, log: (s: string) => void) {

@@ -7,7 +7,6 @@ import { readInRust } from "../importers/importRust";
 import { save } from "@tauri-apps/plugin-dialog";
 import { writeFile } from "@tauri-apps/plugin-fs";
 import { t, currentLanguage, keysWithPrefix } from "../i18n/i18n";
-import { options } from "../editor/editorState";
 import { loadRustUi } from "../rustUi";
 import { state } from "../main";
 import { streamState } from "../machineStream";
@@ -25,7 +24,7 @@ import { cutForShape } from "../plasmaCuts";
 import { isKeepOut, keepValues } from "../keepOut";
 import { zonesFromShapes } from "../keepOutShapes";
 import { limitReport } from "./limitGuard";
-import { jobSvg, sheetDocument, sheetHtml, summarizeJob, zeroPosition, SheetData, SheetMarks, SheetSide, SheetTool, SheetTwo, SHEET_CSS } from "../setupSheet";
+import { jobSvg, sheetDocument, summarizeJob, zeroPosition, SheetData, SheetMarks, SheetSide, SheetTool, SheetTwo, SHEET_CSS } from "../setupSheet";
 import { activeSetup, depthWarnings, pinTool, pinWarnings } from "../twoSidedJob";
 import { skinInfo } from "../skinNotes";
 import { sideShapes, bedPiece } from "../editor/beds";
@@ -232,25 +231,16 @@ export async function openSetupSheet(log: (s: string) => void) {
     ...(two ? { two: two.part } : {}),
     ...(drawing ? (() => { const a = assemblySheet(); return a ? { assembly: a } : {}; })() : {}),
   };
-  // Schalter „Rust“: Rust schreibt die Seite (sheet_html, gleiche Zeichen wie sheetHtml) und zeichnet das Fenster
-  const ui = options.rust2d ? await loadRustUi() : null;
-  const rust = !!(ui?.sheet_html && ui?.mount_setup_sheet && options.rust2d);
-  const body: string = rust ? ui.sheet_html(JSON.stringify(data), JSON.stringify(Object.fromEntries(keysWithPrefix("sheet.").map(k => [k, t(k)])))) : sheetHtml(data, t);
+  // Rust schreibt die Seite (sheet_html) und zeichnet das Fenster
+  const ui = (await loadRustUi())!;
+  const body: string = ui.sheet_html(JSON.stringify(data), JSON.stringify(Object.fromEntries(keysWithPrefix("sheet.").map(k => [k, t(k)]))));
 
   document.getElementById("setup-sheet-overlay")?.remove();
   const ov = document.createElement("div");
   ov.id = "setup-sheet-overlay";
   // direkt unter body: beim Drucken blendet styles.css alles andere aus
   document.body.appendChild(ov);
-  if (rust) ui.mount_setup_sheet(ov, [t("sheet.print"), t("sheet.save"), t("sheet.close")], SHEET_CSS, body);
-  else ov.innerHTML = `
-    <style>${SHEET_CSS}</style>
-    <div class="sheet-bar">
-      <button type="button" class="btn-primary" id="sheet-print">🖨 ${t("sheet.print")}</button>
-      <button type="button" class="btn-secondary" id="sheet-save">💾 ${t("sheet.save")}</button>
-      <button type="button" class="btn-secondary" id="sheet-close">${t("sheet.close")}</button>
-    </div>
-    <div class="setup-sheet">${body}</div>`;
+  ui.mount_setup_sheet(ov, [t("sheet.print"), t("sheet.save"), t("sheet.close")], SHEET_CSS, body);
   const close = () => { ov.remove(); document.removeEventListener("keydown", onKey, true); };
   const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); } };
   document.addEventListener("keydown", onKey, true);

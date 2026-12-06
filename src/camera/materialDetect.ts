@@ -1,5 +1,5 @@
 /**
- * MATERIAL ERKENNEN (Beta) – aus dem entzerrten Kamerabild (Bett von oben, siehe cameraWarp.ts „bed“)
+ * MATERIAL ERKENNEN (Beta) – aus dem entzerrten Kamerabild (Bett von oben, siehe src-ui/camwarp.rs „bed“)
  *
  * Am zuverlässigsten mit einem Bild vom LEEREN Bett (Vergleichsbild):
  *   1. Unterschied je Pixel zwischen leerem Bett und Bett mit Material (Helligkeit vorher angeglichen,

@@ -7,13 +7,12 @@
  */
 import { t } from "../i18n/i18n";
 import { machine, MACHINE_EVENT } from "../machine";
-import { probeSettings as s, saveProbe, ProbeSettings } from "../probe";
+import { probeSettings as s, saveProbe } from "../probe";
 import { openMagazine } from "./magazineDialog";
 import { tcFloatHtml } from "./toolChangeHtml";
-import { tc, TcState, onToolChange, tcAnswer, tcAbort, tcClose, tcManualPlate, tcManualResume, tcWaiting,
+import { tc, onToolChange, tcAnswer, tcAbort, tcClose, tcManualPlate, tcManualResume, tcWaiting,
   measureReference, toolLabel, toolChangeBusy, initToolChange } from "../toolChange";
 import { panelHtml } from "./panelTpl";
-import { options } from "../editor/editorState";
 import { rustUiNow } from "../rustUi";
 
 export { toolChangeBusy };
@@ -23,143 +22,12 @@ export function toolChangeSettingsHtml(): string {
   return panelHtml("tcSettings", t);
 }
 
-/** Schalter „Rust“: Einstellungen und Ablauf-Fenster laufen in Rust (src-ui/tcdlgw.rs). Den Ablauf (fahren, senden)
- *  steuert weiter toolChange.ts – Rust schickt nur die Antworten zurück. Ohne Rust: initToolChangeSettingsTs. */
+/** Einstellungen und Ablauf-Fenster laufen in Rust (src-ui/tcdlgw.rs). Den Ablauf (fahren, senden)
+ *  steuert weiter toolChange.ts – Rust schickt nur die Antworten zurück. */
 export function initToolChangeSettings(log: (s: string) => void) {
-  const ui = options.rust2d ? rustUiNow() : null;
-  if (!ui?.tc_settings_init) { initToolChangeSettingsTs(log); return; }
   initToolChange(log);
-  ui.tc_settings_init({
+  rustUiNow()!.tc_settings_init({
     t, log, machine, MACHINE_EVENT, s, saveProbe, tc, onToolChange, tcAnswer, tcAbort, tcClose, tcManualPlate, tcManualResume,
     tcWaiting, measureReference, toolLabel, toolChangeBusy, openMagazine, floatHtml: tcFloatHtml, confirm: (q: string) => window.confirm(q),
   });
-}
-
-export function initToolChangeSettingsTs(log: (s: string) => void) {
-  const $ = <E extends HTMLElement = HTMLInputElement>(id: string) => document.getElementById(id) as E | null;
-  initToolChange(log);
-  const fields: [string, keyof ProbeSettings][] = [
-    ["tc-safe", "tcSafe"], ["tc-workz", "tcWorkZ"], ["tc-travel", "tcTravel"], ["tc-sz", "tcSz"], ["tc-x", "tcX"], ["tc-y", "tcY"], ["tc-feed", "tcFeed"],
-    ["dr-min", "drMin"]
-  ];
-  const show = () => {
-    fields.forEach(([id, k]) => { const el = $(id); if (el) el.value = String(s[k]); });
-    const mode = $<HTMLSelectElement>("tc-mode"), pos = $<HTMLSelectElement>("tc-pos"), m6 = $("tc-m6");
-    if (mode) mode.value = String(s.tcMode);
-    if (pos) pos.value = String(s.tcPos);
-    const lift = $<HTMLSelectElement>("tc-lift");
-    if (lift) lift.value = String(s.tcLift);
-    if (m6) m6.checked = !!s.tcM6;
-    const dr = $("dr-on");
-    if (dr) dr.checked = s.drOn === 1;
-    const vis = (id: string, on: boolean) => { const el = $(id); if (el) el.style.display = on ? "" : "none"; };
-    // Nachmessen mit Handtaster braucht Wechselposition und Antast-Weg auch beim Wechsel „von Hand“
-    vis("tc-auto", s.tcMode !== 0 || s.drOn === 1);
-    // „ganz nach oben“ braucht die Höhe nur als Ersatz (ohne Referenzfahrt); „nicht anheben“ gilt nur von Hand
-    vis("tc-safe-row", s.tcLift === 0 || (s.tcLift === 2 && s.tcMode !== 0));
-    vis("tc-workz-row", s.tcLift === 1 || s.tcLift === 3);
-    vis("tc-sensor-only", s.tcMode === 1);
-    vis("tc-ref-box", s.tcMode === 1);
-    vis("tc-pos-box", s.tcPos === 1);
-    vis("dr-box", s.drOn === 1);
-    // Nachmessen: fester Sensor allein, sonst Handtaster an der Wechselposition
-    const how = $("dr-how");
-    if (how) how.textContent = s.tcMode === 1 ? t("dr.howSensor", { x: s.sx, y: s.sy })
-      : s.tcPos ? t("dr.howPlate", { x: s.tcX, y: s.tcY }) : t("dr.howNoSpot");
-    const reuse = $("tc-reuse");
-    if (reuse) reuse.textContent = s.tcMode === 1
-      ? t("tc.reuseSensor", { x: s.sx, y: s.sy, f: s.fast, sl: s.slow })
-      : t("tc.reusePlate", { d: s.plate, f: s.fast, sl: s.slow });
-    const ref = $("tc-ref");
-    if (ref) ref.textContent = tc.ref === null ? t("tc.refNone") : t("tc.refSet", { z: tc.ref.toFixed(3) });
-    const go = $<HTMLButtonElement>("tc-ref-go");
-    if (go) go.disabled = !machine.connected || machine.protocol !== "grbl" || machine.job.active || toolChangeBusy();
-  };
-  fields.forEach(([id, k]) => $(id)?.addEventListener("change", () => {
-    const v = parseFloat(($(id) as HTMLInputElement).value);
-    if (Number.isFinite(v)) {
-      s[k] = k === "drMin" ? Math.min(600, Math.max(5, Math.round(v))) : k === "tcWorkZ" ? Math.min(500, Math.max(0, v)) : k === "tcTravel" ? Math.min(300, Math.max(1, v)) : k === "tcFeed" ? Math.min(10000, Math.max(100, v)) : v;
-      saveProbe();
-    }
-    show();
-  }));
-  $<HTMLSelectElement>("tc-mode")?.addEventListener("change", e => { s.tcMode = +(e.target as HTMLSelectElement).value; saveProbe(); show(); });
-  $<HTMLSelectElement>("tc-lift")?.addEventListener("change", e => { s.tcLift = +(e.target as HTMLSelectElement).value; saveProbe(); show(); });
-  $<HTMLSelectElement>("tc-pos")?.addEventListener("change", e => { s.tcPos = +(e.target as HTMLSelectElement).value; saveProbe(); show(); });
-  $("tc-m6")?.addEventListener("change", e => { s.tcM6 = (e.target as HTMLInputElement).checked ? 1 : 0; saveProbe(); });
-  $("dr-on")?.addEventListener("change", e => { s.drOn = (e.target as HTMLInputElement).checked ? 1 : 0; saveProbe(); show(); });
-  $("tc-here")?.addEventListener("click", () => {
-    if (!machine.connected) { log(t("conn.connectFirst")); return; }
-    s.tcX = +machine.status.mpos[0].toFixed(3); s.tcY = +machine.status.mpos[1].toFixed(3);
-    saveProbe(); show();
-    log(t("tc.hereDone", { x: s.tcX, y: s.tcY }));
-  });
-  $("tc-mag")?.addEventListener("click", () => openMagazine(log));
-  $("tc-ref-go")?.addEventListener("click", () => { measureReference(); });
-  // Sensor-Platz/Platte stehen weiter oben im Abschnitt – Hinweis aktuell halten
-  ["pr-sx", "pr-sy", "pr-plate", "pr-fast", "pr-slow"].forEach(id => $(id)?.addEventListener("change", show));
-  onToolChange(() => { show(); render(); });
-  window.addEventListener(MACHINE_EVENT, (e: Event) => {
-    const { type } = (e as CustomEvent).detail || {};
-    if (type === "status") live();
-    if (type === "connected" || type === "disconnected" || type === "job-progress" || type === "job-done" || type === "switched") show();
-  });
-  window.addEventListener("cnc-language-changed", () => { show(); render(); });
-  show();
-}
-
-// ---------------------------------------------------------------------
-// Ablauf-Fenster
-// ---------------------------------------------------------------------
-
-function render() {
-  let box = document.getElementById("tc-float");
-  if (tc.state === TcState.Idle) { box?.remove(); return; }
-  if (!box) {
-    box = document.createElement("div");
-    box.id = "tc-float";
-    box.className = "dlg-box tc-float";
-    box.setAttribute("role", "dialog");
-    document.body.appendChild(box);
-  }
-  const st = tc.state;
-  const params = {
-    travel: s.tcTravel, plate: s.plate, x: s.tcPos ? s.tcX : "-", y: s.tcPos ? s.tcY : "-",
-    d: tc.delta !== null ? tc.delta.toFixed(3) : "-", z: tc.zSet !== null ? tc.zSet.toFixed(2) : "-", s: tc.spindle
-  };
-  // Nachmessen (Wärmegang) nutzt denselben Ablauf mit eigenen Texten
-  const drift = tc.kind === "drift";
-  const k = (key: string) => (drift ? key.replace(/^tc\./, "dr.") : key);
-  // Knöpfe und Hinweise je Schritt: Rust (toolChangeHtml.ts), sonst die bisherige Fassung
-  box.innerHTML = tcFloatHtml({
-    st, drift, grbl: machine.protocol === "grbl", delta: tc.delta !== null, zSet: tc.zSet !== null, spindle: !!tc.spindle, msg: tc.msg || "",
-    tx: {
-      title: t(k("tc.dlgTitle")), tool: drift ? t("dr.sub", { m: s.drMin }) : toolLabel(), step: t(k("tc.st." + st), params),
-      resDelta: t(k("tc.resDelta"), params), resPlate: t("tc.resPlate", params), resSpindle: t("tc.resSpindle", params),
-      stepText: tc.stepText, stepHint: t("mag.stepHint"),
-      stop: t("tc.b.stop"), plateNow: t("tc.b.plateNow"), resume: t("tc.b.resume"), measure: t("tc.b.measure"), skip: t(k("tc.b.skip")),
-      probe: t("tc.b.probe"), retry: t("tc.b.retry"), removed: t("tc.b.removed"), magStep: t("mag.b.step"), close: t("tc.b.close"),
-    },
-  });
-  const on = (id: string, fn: () => void) => document.getElementById(id)?.addEventListener("click", fn);
-  on("tc-b-go", () => { if (tcWaiting()) tcAnswer("go"); });
-  on("tc-b-skip", () => { if (tcWaiting() && window.confirm(t(k("tc.skipConfirm")))) tcAnswer("skip"); });
-  on("tc-b-stop", () => { if (tc.kind === "fetch" || window.confirm(t("tc.stopConfirm"))) tcAbort(t("tc.why.user"), true); });
-  on("tc-b-close", () => tcClose());
-  on("tc-b-plate", () => tcManualPlate());
-  on("tc-b-mresume", () => { if (window.confirm(t("tc.manualConfirm"))) tcManualResume(); });
-  liveShown = "";
-  live();
-}
-
-/** Taster live im Fenster (ob die Klemme Kontakt hat) */
-let liveShown = "";
-function live() {
-  const el = document.getElementById("tc-live");
-  if (!el) return;
-  const st = (machine.status.pins || "").includes("P") ? "on" : "open";
-  if (st === liveShown) return;
-  liveShown = st;
-  el.className = "pr-live pr-live-" + st;
-  el.textContent = st === "on" ? "● " + t("pr.liveOn") : "○ " + t("pr.liveOpen");
 }

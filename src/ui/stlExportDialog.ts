@@ -10,7 +10,7 @@
 import { save } from "@tauri-apps/plugin-dialog";
 import { writeFile } from "@tauri-apps/plugin-fs";
 import { t, keysWithPrefix } from "../i18n/i18n";
-import { app, options } from "../editor/editorState";
+import { app } from "../editor/editorState";
 import { loadRustUi } from "../rustUi";
 import { selectedShapes } from "../editor/selection";
 import { isClosedShape } from "../shapeTransform";
@@ -27,7 +27,6 @@ const KEY = "cnc_craft_stl";
 const KINDS: Kind[] = ["body", "recess", "raise", "skip"];
 const DEF_VALUE: Record<Kind, number> = { body: 3, recess: 0.6, raise: 1, skip: 0 };
 
-const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c] as string));
 const MILL_NAME: Record<string, string> = { "on-line": "mode.engrave", pocket: "mode.pocket", vcarve: "mode.vcarve", drill: "mode.drill" };
 
 /** Formen in Gruppen einteilen, mit Vorschlag für die Art */
@@ -65,7 +64,7 @@ function makeGroups(shapes: any[]): Group[] {
   return [...map.values()];
 }
 
-/** Rechnen, Anzeige-Text, Merken und Speichern – für beide Fenster */
+/** Rechnen, Anzeige-Text, Merken und Speichern – für das Fenster aus Rust */
 function stlBuilder(groups: Group[], log: (s: string) => void) {
   let viewer: Viewer3D | null = null;
   let shells: Shell[] = [];
@@ -120,89 +119,24 @@ export function openStlExport(log: (s: string) => void) {
   const sel = selectedShapes();
   const groups = makeGroups(sel.length ? sel : app().shapes);
   if (!groups.length) { log(t("stl.none")); return; }
-  if (options.rust2d) {
-    void loadRustUi().then(ui => {
-      if (!ui?.open_stl_export) { openStlTs(groups, sel.length > 0, log); return; }
-      document.getElementById("stlx-dialog-overlay")?.remove();
-      const texts = Object.fromEntries([...keysWithPrefix("stl.kind."), "stlx.title", "stl.kindHint", "stl.save", "dlg.close"].map(k => [k, t(k)]));
-      const b = stlBuilder(groups, log);
-      let attached = false;
-      ui.open_stl_export(JSON.stringify(texts), JSON.stringify({
-        desc: t(sel.length ? "stl.descSel" : "stl.descAll", { n: groups.reduce((a, g) => a + g.shapes.length, 0) }),
-        groups: groups.map(g => ({ name: g.name, color: g.color, n: g.shapes.length, kind: g.kind, value: String(g.value) })),
-      }), {
-        build: (kinds: string, vals: string) => {
-          const cv = document.getElementById("stl-cv") as HTMLCanvasElement | null;
-          if (!cv) return "{}";
-          if (!attached) { attached = true; b.attach(cv); }
-          return JSON.stringify(b.build(JSON.parse(kinds), JSON.parse(vals)));
-        },
-        save: (done: () => void) => b.save(done),
-        close: () => b.destroy(),
-      });
+  // das Fenster zeichnet Rust (src-ui/stl.rs); Rechnen, 3D-Vorschau und Speichern bleiben hier
+  void loadRustUi().then(ui => {
+    document.getElementById("stlx-dialog-overlay")?.remove();
+    const texts = Object.fromEntries([...keysWithPrefix("stl.kind."), "stlx.title", "stl.kindHint", "stl.save", "dlg.close"].map(k => [k, t(k)]));
+    const b = stlBuilder(groups, log);
+    let attached = false;
+    ui!.open_stl_export(JSON.stringify(texts), JSON.stringify({
+      desc: t(sel.length ? "stl.descSel" : "stl.descAll", { n: groups.reduce((a, g) => a + g.shapes.length, 0) }),
+      groups: groups.map(g => ({ name: g.name, color: g.color, n: g.shapes.length, kind: g.kind, value: String(g.value) })),
+    }), {
+      build: (kinds: string, vals: string) => {
+        const cv = document.getElementById("stl-cv") as HTMLCanvasElement | null;
+        if (!cv) return "{}";
+        if (!attached) { attached = true; b.attach(cv); }
+        return JSON.stringify(b.build(JSON.parse(kinds), JSON.parse(vals)));
+      },
+      save: (done: () => void) => b.save(done),
+      close: () => b.destroy(),
     });
-    return;
-  }
-  openStlTs(groups, sel.length > 0, log);
-}
-
-function openStlTs(groups: Group[], hasSel: boolean, log: (s: string) => void) {
-  document.getElementById("stlx-dialog-overlay")?.remove();
-  const ov = document.createElement("div");
-  ov.id = "stlx-dialog-overlay";
-  ov.className = "dlg-overlay";
-  const row = (g: Group, i: number) => `
-    <div class="dlg-row" style="gap:6px;">
-      <span style="display:flex;align-items:center;gap:6px;min-width:0;flex:1;">
-        <i style="flex:none;width:10px;height:10px;border-radius:2px;background:${esc(g.color)};"></i>
-        <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${esc(g.name)}">${esc(g.name)} <em style="font-style:normal;color:var(--text-muted);">(${g.shapes.length})</em></span></span>
-      <select data-g="${i}" class="stl-kind" style="width:auto;">${KINDS.map(k => `<option value="${k}">${t("stl.kind." + k)}</option>`).join("")}</select>
-      <span class="dlg-num"><input data-g="${i}" class="stl-val" type="number" min="0" step="0.1" style="width:64px;"><em style="width:auto;">mm</em></span>
-    </div>`;
-  ov.innerHTML = `
-    <div class="dlg-box" role="dialog" style="width:min(900px, calc(100vw - 32px));">
-      <h3>🖨 ${t("stlx.title")}</h3>
-      <div class="dlg-hint">${t(hasSel ? "stl.descSel" : "stl.descAll", { n: groups.reduce((a, g) => a + g.shapes.length, 0) })}</div>
-      <div style="display:grid;grid-template-columns:minmax(280px, 360px) 1fr;gap:12px;align-items:start;">
-        <div style="display:flex;flex-direction:column;gap:6px;">
-          ${groups.map(row).join("")}
-          <div class="dlg-hint">${t("stl.kindHint")}</div>
-        </div>
-        <div style="display:flex;flex-direction:column;gap:6px;">
-          <canvas id="stl-cv" style="width:100%;height:min(420px, calc(100vh - 300px));border-radius:10px;cursor:grab;display:block;"></canvas>
-          <div id="stl-info" class="dlg-hint"></div>
-        </div>
-      </div>
-      <div class="dlg-buttons">
-        <button id="stl-cancel" class="btn-secondary">${t("dlg.close")}</button>
-        <button id="stl-ok" class="btn-primary">💾 ${t("stl.save")}</button>
-      </div>
-    </div>`;
-  document.body.appendChild(ov);
-  const $ = <E extends HTMLElement>(id: string) => ov.querySelector("#" + id) as E;
-  const b = stlBuilder(groups, log);
-  b.attach($<HTMLCanvasElement>("stl-cv"));
-  const kinds = [...ov.querySelectorAll<HTMLSelectElement>(".stl-kind")];
-  const vals = [...ov.querySelectorAll<HTMLInputElement>(".stl-val")];
-  groups.forEach((g, i) => { kinds[i].value = g.kind; vals[i].value = String(g.value); });
-
-  const build = () => {
-    const r = b.build(kinds.map(k => k.value), vals.map(v => v.value));
-    groups.forEach((g, i) => { vals[i].disabled = g.kind === "skip"; });
-    $<HTMLElement>("stl-info").textContent = r.info;
-    $<HTMLButtonElement>("stl-ok").disabled = !r.n;
-  };
-  kinds.forEach((k, i) => k.addEventListener("change", () => {
-    // neue Art: passenden Standardwert vorschlagen
-    vals[i].value = String(DEF_VALUE[k.value as Kind] || vals[i].value);
-    build();
-  }));
-  vals.forEach(v => v.addEventListener("input", build));
-  build();
-
-  const close = () => { b.destroy(); ov.remove(); };
-  ov.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") close(); });
-  ov.addEventListener("mousedown", e => { if (e.target === ov) close(); });
-  $<HTMLElement>("stl-cancel").onclick = close;
-  $<HTMLElement>("stl-ok").onclick = () => b.save(close);
+  });
 }

@@ -2,14 +2,13 @@
  * SCHWEBENDES WERKZEUG-FENSTER
  *
  * Für Werkzeuge mit Live-Vorschau auf der Zeichenfläche: kein abgedunkelter Hintergrund, die Zeichnung bleibt sichtbar.
- * Beim Schließen verschwindet die Vorschau. `body` wird als HTML eingesetzt: fremde Texte vorher mit esc() behandeln.
+ * Beim Schließen verschwindet die Vorschau. Den Inhalt zeichnet Rust (src-ui/toolpw.rs) aus `rust` bzw. `items`.
  */
 import { icon } from "./icons";
 import { t } from "../i18n/i18n";
 import { clearLivePreview } from "../editor/livePreview";
-import { options } from "../editor/editorState";
 import { rustUiNow } from "../rustUi";
-import { itemsHtml, type TItem } from "./toolForm";
+import type { TItem } from "./toolForm";
 
 export interface ToolPanel {
   el: HTMLElement;
@@ -24,7 +23,7 @@ export interface ToolPanelOptions {
   id: string;
   ico: string;
   title: string;
-  /** Inhalt als HTML – oder als Bausteine (items, toolForm.ts), die mit dem Schalter „Rust“ Rust zeichnet */
+  /** früherer Inhalt als HTML – wird nicht mehr benutzt (Rust zeichnet aus `rust` bzw. `items`), bleibt für die Aufrufer */
   body?: string;
   items?: TItem[];
   ok: string;
@@ -32,7 +31,7 @@ export interface ToolPanelOptions {
   onOk: (p: ToolPanel) => boolean | void | Promise<boolean | void>; // false = Fenster bleibt offen
   onClose?: () => void;
   redraw: () => void;
-  /** Schalter „Rust“: Inhalt zeichnet Rust (mount_tool_panel in src-ui/toolpw.rs) – welches Fenster und dessen Stand */
+  /** Inhalt zeichnet Rust (mount_tool_panel in src-ui/toolpw.rs) – welches Fenster und dessen Stand; ohne: Bausteine aus items */
   rust?: { body: string; data: unknown };
 }
 
@@ -47,24 +46,10 @@ export function openToolPanel(o: ToolPanelOptions): ToolPanel {
   el.style.cssText = "position:fixed;right:300px;top:96px;z-index:4000;width:320px;max-width:calc(100vw - 16px);max-height:calc(100vh - 110px);overflow:auto;box-sizing:border-box;"
     + "background:var(--bg-panel);border:1px solid var(--border-color);border-radius:12px;padding:16px;color:var(--text-main);display:flex;flex-direction:column;gap:10px;"
     + "font-family:var(--font-ui);box-shadow:0 12px 40px rgba(0,0,0,0.55);";
-  const rust = o.rust ?? (o.items ? { body: "form", data: o.items } : undefined);
-  const body = o.items ? itemsHtml(o.items) : o.body ?? "";
-  const ui = rust && options.rust2d ? rustUiNow() : null;
-  // Rust zeichnet; klappt das nicht (z. B. unbekannter Inhalt), bleibt es beim bisherigen Fenster
-  if (ui?.mount_tool_panel) {
-    try {
-      ui.mount_tool_panel(el, JSON.stringify({ icon: icon(o.ico, 18), title: o.title, ok: o.ok, cancel: t("dlg.cancel") }), rust!.body, JSON.stringify(rust!.data));
-      (el as any).__rust = true;
-    } catch (e) { console.warn("Rust tool panel", e); }
-  }
-  if (!(el as any).__rust) el.innerHTML = `
-    <h3 style="margin:0;font-size:1rem;display:flex;gap:8px;align-items:center;">${icon(o.ico, 18)}<span>${o.title}</span></h3>
-    ${body}
-    <div class="tp-info" style="font-size:0.78rem;color:var(--text-muted);min-height:1em;"></div>
-    <div style="display:flex;gap:8px;">
-      <button class="btn-secondary tp-cancel" style="flex:1;">${t("dlg.cancel")}</button>
-      <button class="btn-primary tp-ok" style="flex:2;">${o.ok}</button>
-    </div>`;
+  // den Inhalt zeichnet Rust (mount_tool_panel in src-ui/toolpw.rs); body (HTML) wird nicht mehr gebraucht
+  const rust = o.rust ?? { body: "form", data: o.items ?? [] };
+  rustUiNow()!.mount_tool_panel(el, JSON.stringify({ icon: icon(o.ico, 18), title: o.title, ok: o.ok, cancel: t("dlg.cancel") }), rust.body, JSON.stringify(rust.data));
+  (el as any).__rust = true;
   document.body.appendChild(el);
 
   let closed = false;

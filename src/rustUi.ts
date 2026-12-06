@@ -1,6 +1,7 @@
 /**
  * OBERFLÄCHE IN RUST LADEN (src-ui, Weg A): einmal laden, danach für alle Teile dasselbe Modul – die 2D-Ansicht
- * (view2dRust.ts) und die Fenster in Rust (z. B. der Mandala-Generator). null = nicht da (dann bleibt alles wie bisher).
+ * (view2dRust.ts) und alle Fenster und Bedienfelder. main.ts wartet beim Start darauf, bevor die Oberfläche gebaut wird;
+ * null = nicht da (dann zeigt main.ts eine rote Meldung – eine alte Fassung der Fenster gibt es nicht mehr).
  */
 import { t } from "./i18n/i18n";
 import { setUiTools } from "./toolRust.ts";
@@ -8,7 +9,7 @@ import { setUiTools } from "./toolRust.ts";
 let mod: Promise<any | null> | null = null;
 let ready: any | null = null;
 
-/** schon geladenes Modul (oder null) – für Fenster, die sofort aufgehen müssen; bis dahin zeichnen sie wie bisher */
+/** schon geladenes Modul – nach dem Start (main.ts wartet darauf) immer da, außer das Laden ist gescheitert */
 export function rustUiNow(): any | null { return ready; }
 
 export function loadRustUi(): Promise<any | null> {

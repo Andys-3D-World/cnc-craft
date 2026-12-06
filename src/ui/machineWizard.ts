@@ -21,7 +21,6 @@ import { machine, sendAndWait, setRuidaOptionsProvider, syncRuidaOptions } from 
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { selectBundledGrbl } from "./flashPage";
 import { fmtLenShort, unitName } from "../units";
-import { options } from "../editor/editorState";
 import { loadRustUi } from "../rustUi";
 
 const KEY = "cnc_craft_machine_profile";
@@ -241,8 +240,6 @@ export function machineLineHtml(): string {
 // Dialog
 // ---------------------------------------------------------------------
 
-const supportBadge = (s: string) => `<span class="mw-sup mw-sup-${s}">${t("mw.sup." + s)}</span>`;
-
 /** Erster Start ohne gewählte Maschine: Assistent einmal von selbst öffnen. Liegt schon ein Fenster offen, beim nächsten Start */
 export function welcomeOnFirstStart() {
   const FIRST_KEY = "cnc_craft_first_start_done";
@@ -255,7 +252,7 @@ export function welcomeOnFirstStart() {
   openMachineWizard(true);
 }
 
-// Zustand und Bedienung – gleich für beide Fenster (bisher und Rust)
+// Zustand und Bedienung des Fensters (Rust)
 interface WizSt { kind: MachineMode; brand: string; current: MachineProfile; filter: string; welcome: boolean }
 
 function wizStart(welcome: boolean): WizSt {
@@ -339,7 +336,7 @@ async function wizApply(st: WizSt, close: () => void) {
   if (st.welcome) document.querySelector<HTMLElement>('.rp-tab[data-rp="rp-machine"]')?.click();
 }
 
-/** Alles, was das Rust-Fenster zeichnet: Texte aus den Sprachpaketen (stehen als HTML da wie bisher), Namen als Text */
+/** Alles, was das Rust-Fenster zeichnet: Texte aus den Sprachpaketen (stehen als HTML da), Namen als Text */
 function wizModel(st: WizSt) {
   const { brands, models } = wizLists(st);
   const p = st.current, { val, bauds, board, canSend } = wizVals(p);
@@ -366,17 +363,14 @@ function wizModel(st: WizSt) {
 }
 
 export function openMachineWizard(welcome = false) {
-  if (!options.rust2d) { wizardTs(welcome); return; }
   void loadRustUi().then(ui => {
-    // Schalter inzwischen aus oder Rust fehlt: das bisherige Fenster
-    if (!ui?.open_machine_wizard || !options.rust2d) { wizardTs(welcome); return; }
     $("mw-overlay")?.remove();
     const st = wizStart(welcome);
     let push: ((json: string) => void) | null = null;
     const again = () => push?.(JSON.stringify(wizModel(st)));
-    const close = () => { push = null; ui.close_machine_wizard(); };
+    const close = () => { push = null; ui!.close_machine_wizard(); };
     const texts = Object.fromEntries([...keysWithPrefix("mw."), "mw.welcomeTitle", "mw.title"].map(k => [k, t(k)]));
-    ui.open_machine_wizard(JSON.stringify(texts), welcome, JSON.stringify(wizModel(st)), {
+    ui!.open_machine_wizard(JSON.stringify(texts), welcome, JSON.stringify(wizModel(st)), {
       bind: (cb: (json: string) => void) => { push = cb; },
       tab: (k: string) => { wizTab(st, k as MachineMode); again(); },
       brand: (id: string) => { wizBrand(st, id); again(); },
@@ -389,113 +383,6 @@ export function openMachineWizard(welcome = false) {
       close,
     });
   });
-}
-
-function wizardTs(welcome: boolean) {
-  $("mw-overlay")?.remove();
-  const st = wizStart(welcome);
-
-  const ov = document.createElement("div");
-  ov.id = "mw-overlay";
-  ov.className = "dlg-overlay";
-  ov.innerHTML = `
-    <div class="dlg-box mw-box" role="dialog">
-      <h3>🧭 ${t(welcome ? "mw.welcomeTitle" : "mw.title")}</h3>
-      <div class="mw-tabs" role="tablist">
-        ${KINDS.map(k => `<button class="mw-tab" data-kind="${k}">${KIND_ICON[k]} ${t("mode." + k)}</button>`).join("")}
-      </div>
-      <div class="dlg-hint">${t("mw.intro")}</div>
-      <input type="search" id="mw-search" class="mw-search" placeholder="${esc(t("mw.search"))}">
-      <div class="mw-lists">
-        <div class="mw-list" id="mw-brands"></div>
-        <div class="mw-list" id="mw-models"></div>
-      </div>
-      <div class="mw-detail" id="mw-detail"></div>
-      <div class="dlg-buttons">
-        <button id="mw-apply" class="btn-primary" style="flex:1;">✔ ${t("mw.apply")}</button>
-        <button id="mw-cancel" class="btn-secondary">${t("mw.cancel")}</button>
-      </div>
-    </div>`;
-  document.body.appendChild(ov);
-
-  const renderLists = () => {
-    const { brands, models } = wizLists(st);
-    ($("mw-brands") as HTMLElement).innerHTML = brands.map(b =>
-      `<button class="mw-item ${b.id === st.brand ? "active" : ""}" data-brand="${b.id}">${b.icon} ${esc(brandName(b.id))}</button>`).join("")
-      || `<div class="dlg-hint">${t("mw.nothing")}</div>`;
-    ov.querySelectorAll<HTMLElement>(".mw-tab").forEach(b => b.classList.toggle("active", b.dataset.kind === st.kind));
-    ($("mw-models") as HTMLElement).innerHTML = models.map(p =>
-      `<button class="mw-item ${p.id === st.current.id ? "active" : ""}" data-id="${p.id}">${esc(modelName(p))}<span class="mw-dot mw-dot-${p.support}"></span></button>`).join("");
-    ov.querySelectorAll<HTMLElement>("[data-brand]").forEach(b => b.onclick = () => {
-      wizBrand(st, b.dataset.brand!); renderLists(); renderDetail();
-    });
-    ov.querySelectorAll<HTMLElement>("[data-id]").forEach(b => b.onclick = () => {
-      st.current = profileById(b.dataset.id!) || st.current; renderLists(); renderDetail();
-    });
-  };
-
-  const renderDetail = () => {
-    const p = st.current;
-    const { val, bauds, board, canSend } = wizVals(p);
-    const notes = (p.notes || []).map(k => `<li>${t(k)}</li>`).join("");
-    ($("mw-detail") as HTMLElement).innerHTML = `
-      <div class="mw-head"><b>${esc(profileName(p))}</b>${supportBadge(p.support)}</div>
-      ${notes ? `<ul class="mw-notes">${notes}</ul>` : ""}
-      ${!canSend ? `<div class="mw-warn">${t("mw.noSend")}</div>` : ""}
-      <div class="mw-grid">
-        <label>${t("mw.area")}<span class="mw-pair"><input type="number" id="mw-w" data-unit="mm" min="1" value="${val.w}"> × <input type="number" id="mw-h" data-unit="mm" min="1" value="${val.h}"> mm</span></label>
-        <label class="mw-mill">${t("mw.zTravel")}<span class="mw-pair"><input type="number" id="mw-z" min="0" value="${val.z}"> mm</span></label>
-        <label>${t("mw.baud")}<select id="mw-baud">${bauds.map(b => `<option value="${b}" ${b === val.baud ? "selected" : ""}>${b}</option>`).join("")}</select></label>
-        <label class="mw-laser" ${tip("laser.sMaxTip")}>${t("mw.sMax")}<input type="number" id="mw-smax" min="1" value="${val.sMax}"></label>
-        <label class="mw-laser mw-check" ${tip("laser.dynamicTip")}>${t("mw.dynamic")}<input type="checkbox" id="mw-dyn" ${val.dynamic ? "checked" : ""}></label>
-        <label>${t("mw.origin")}<select id="mw-origin">
-          ${ORIGINS.map(o => `<option value="${o}" ${o === val.origin ? "selected" : ""}>${t(originKey(o))}</option>`).join("")}
-        </select></label>
-      </div>
-      ${p.protocol === "k40" ? `<div class="mw-grid"><label>${t("mw.k40board")}<select id="mw-board">
-          ${K40_BOARDS.map(b => `<option value="${b}" ${board === b ? "selected" : ""}>${k40Label(b)}</option>`).join("")}
-        </select></label></div>` : ""}
-      ${p.action === "flash-grbl" ? `<button id="mw-flash" class="btn-secondary">⚡ ${t("mw.flashGrbl")}</button>` : ""}
-      ${p.grbl ? `<label class="mw-write"><input type="checkbox" id="mw-write"> <span>${t("mw.writeGrbl")}</span></label>
-        <div class="dlg-hint" id="mw-write-hint"></div>` : ""}
-      <div class="dlg-hint">${t("mw.verify", { btn: t("rp.syncBed") })}${p.src ? ` <a href="#" class="mw-src" data-url="${esc(p.src)}">${t("mw.source")}</a>` : ""}</div>`;
-    const syncKind = () => {
-      const k = p.kind;
-      ov.querySelectorAll<HTMLElement>(".mw-laser").forEach(e => e.style.display = k === "laser" ? "" : "none");
-      ov.querySelectorAll<HTMLElement>(".mw-mill").forEach(e => e.style.display = k === "laser" ? "none" : "");
-      const hint = $("mw-write-hint");
-      if (hint) hint.textContent = writeHint(k, ($("mw-smax") as HTMLInputElement).value);
-      const wr = $("mw-write") as HTMLInputElement | null;
-      if (wr) { wr.disabled = !machine.connected; if (!machine.connected) wr.checked = false; wr.parentElement!.title = machine.connected ? "" : t("mw.writeOffline"); }
-    };
-    ($("mw-smax") as HTMLInputElement).oninput = syncKind;
-    syncKind();
-    $("mw-flash")?.addEventListener("click", () => wizFlash(p));
-    ov.querySelector<HTMLElement>(".mw-src")?.addEventListener("click", (e) => {
-      e.preventDefault();
-      wizSrc((e.currentTarget as HTMLElement).dataset.url!);
-    });
-    ($("mw-apply") as HTMLButtonElement).disabled = p.support === "no";
-    ($("mw-apply") as HTMLButtonElement).title = p.support === "no" ? t("mw.noSend") : "";
-  };
-
-  const search = $("mw-search") as HTMLInputElement;
-  search.oninput = () => { st.filter = search.value.trim().toLowerCase(); renderLists(); renderDetail(); };
-  // Art umschalten (Laser / Fräse / Plasma)
-  ov.querySelectorAll<HTMLElement>(".mw-tab").forEach(b => b.onclick = () => {
-    wizTab(st, b.dataset.kind as MachineMode);
-    renderLists(); renderDetail();
-  });
-
-  const close = () => ov.remove();
-  ov.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") close(); });
-  ov.addEventListener("mousedown", e => { if (e.target === ov) close(); });
-  ($("mw-cancel") as HTMLElement).onclick = close;
-  ($("mw-apply") as HTMLElement).onclick = () => wizApply(st, close);
-
-  renderLists();
-  renderDetail();
-  setTimeout(() => search.focus(), 0);
 }
 
 function originKey(o: Origin): string {

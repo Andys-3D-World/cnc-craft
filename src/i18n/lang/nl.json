@@ -2201,7 +2201,7 @@
   "gc.spinUp": "spindel laten opstarten",
   "stream.toolChange": "[Gereedschapswissel] Job gepauzeerd: {note}. Druk daarna op „Hervatten“.",
   "tip.showTools": "Gereedschapsweergave: freesbreedte en gereedschapsmarkeringen (T1, T2 …) tonen. Rood gestreept = gereedschap past niet.",
-  "tip.rust2d": "„Rust” (standaard): de interface en de tekening komen uit Rust – de 2D- en 3D-weergave via de grafische kaart, sneller bij grote tekeningen. Uitzetten gebruikt de vorige tekenwijze, bijvoorbeeld als iets er verkeerd uitziet.",
+  "tip.rust2d": "„Rust” (standaard): de tekening komt uit Rust – de 2D- en 3D-weergave via de grafische kaart, sneller bij grote tekeningen. Uitzetten gebruikt de vorige tekenwijze, bijvoorbeeld als iets er verkeerd uitziet. Vensters en panelen draaien altijd in Rust.",
   "mode.mill": "Frees",
   "mode.laser": "Laser",
   "mode.millTip": "Frezen: gereedschappen, freeszijde buiten/binnen, freesdiepte",
@@ -8034,5 +8034,6 @@
   "plt.send.usbBusy": "De USB-plotter wordt door een ander programma gebruikt (bijv. een afdrukwachtrij of de plottersoftware). Sluit dat en probeer opnieuw.",
   "plt.send.usbNoPrinter": "Dit USB-apparaat heeft geen printeraansluiting.",
   "plt.send.usbStuck": "De plotter neemt geen gegevens meer aan (pauze?). Verzenden afgebroken.",
-  "rust.missing": "De rekenmodules (Rust/WebAssembly) konden niet worden geladen. Zonder deze kan CNC Craft niet rekenen. Start het programma opnieuw of installeer het opnieuw."
+  "rust.missing": "De rekenmodules (Rust/WebAssembly) konden niet worden geladen. Zonder deze kan CNC Craft niet rekenen. Start het programma opnieuw of installeer het opnieuw.",
+  "rust.uiMissing": "De interface (Rust/WebAssembly) kon niet worden geladen. Zonder deze ontbreken vensters en panelen. Start het programma opnieuw of installeer het opnieuw."
 }

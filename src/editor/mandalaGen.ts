@@ -8,9 +8,7 @@ import { loadSettings, saveSettings, editContext } from "./genRun";
 import { app, bedSizeMm } from "./editorState";
 import { createPolyline, MM_TO_PIXEL } from "../shapeTransform";
 import { t } from "../i18n/i18n";
-import { MandalaOptions, MandalaEdge, MandalaCenter, Motif, Pt, MOTIFS, MANDALA_EDGES, MANDALA_CENTERS, type Mandala } from "../mandala";
-import { dialogCalc, rustOnly } from "../dialogCalc";
-import { options } from "./editorState";
+import { MandalaOptions, Motif, Pt, MOTIFS, MANDALA_EDGES, MANDALA_CENTERS, type Mandala } from "../mandala";
 import { loadRustUi } from "../rustUi";
 
 const KEY = "cnc_craft_mandala";
@@ -43,7 +41,7 @@ function rustTexts(): Record<string, string> {
   return out;
 }
 
-/** Fertiges Mandala in die Zeichnung setzen (für beide Fenster gleich) */
+/** Fertiges Mandala in die Zeichnung setzen */
 function insertMandala(res: Mandala, m: Opts, log: (s: string) => void, done: () => void) {
   saveSettings(KEY, m);
   // links unten aufs Bett (10 mm Rand) wie beim Box-Generator; größer als das Bett: Hinweis
@@ -62,102 +60,12 @@ function insertMandala(res: Mandala, m: Opts, log: (s: string) => void, done: ()
 }
 
 export function openMandalaDialog(log: (s: string) => void, done: () => void) {
-  // Test-Schalter „Rust“: das Fenster selbst in Rust (src-ui/mandala.rs); ohne Rust das bisherige Fenster
-  if (options.rust2d) {
-    const inEdit = editContext(); // beim Bearbeiten: Werte und Bilder des alten Laufs (das Fenster öffnet erst gleich)
-    void loadRustUi().then(ui => inEdit(() => {
-      if (!ui?.open_mandala_dialog) { openMandalaDialogTs(log, done); return; }
-      try {
-        ui.open_mandala_dialog(JSON.stringify(rustTexts()), JSON.stringify(load()), (json: string) => {
-          const got = JSON.parse(json) as { o: Opts; r: Mandala };
-          insertMandala(got.r, got.o, log, done);
-        });
-      } catch (e) { console.warn("mandala window in Rust failed:", e); openMandalaDialogTs(log, done); }
-    }));
-    return;
-  }
-  openMandalaDialogTs(log, done);
-}
-
-function openMandalaDialogTs(log: (s: string) => void, done: () => void) {
-  const o = load();
-  document.getElementById("mandala-dialog-overlay")?.remove();
-  const ov = document.createElement("div");
-  ov.id = "mandala-dialog-overlay";
-  ov.className = "dlg-overlay";
-  const num = (id: string, key: string, v: number, step = "1", min = "0") =>
-    `<label class="prop-row">${t(key)}<input id="${id}" type="number" step="${step}" min="${min}" value="${v}" class="prop-input"></label>`;
-  const sel = (id: string, key: string, list: string[], prefix: string) =>
-    `<label class="prop-row">${t(key)}<select id="${id}" class="prop-input" style="width:auto;">${list.map(k => `<option value="${k}">${t(prefix + k)}</option>`).join("")}</select></label>`;
-  ov.innerHTML = `
-    <div class="dlg-box" role="dialog" style="width:560px;">
-      <h3>${icon("mandala", 20)}${t("mand.title")}</h3>
-      <div class="dlg-hint">${t("mand.desc")}</div>
-      <div class="box-grid">
-        <div class="box-fields">
-          ${num("mand-d", "mand.d", o.d, "5", "20")}
-          ${num("mand-n", "mand.n", o.n, "1", "3")}
-          ${num("mand-rings", "mand.rings", o.rings, "1", "1")}
-          ${num("mand-web", "mand.web", o.web, "0.1", "0.3")}
-          ${sel("mand-motif", "mand.motif", STYLES, "mand.motif.")}
-          ${sel("mand-edge", "mand.edge", EDGES, "mand.edge.")}
-          ${sel("mand-center", "mand.center", CENTERS, "mand.center.")}
-          <label class="prop-row" style="cursor:pointer;"><span>${t("mand.engrave")}</span><input id="mand-engrave" type="checkbox" ${o.engrave ? "checked" : ""} style="width:auto;"></label>
-          <button id="mand-dice" class="btn-secondary" type="button" style="width:100%;margin-top:6px;">🎲 ${t("mand.dice")}</button>
-        </div>
-        <div class="box-prev"><svg id="mand-svg" viewBox="0 0 100 100"></svg><div id="mand-info" class="dlg-hint"></div></div>
-      </div>
-      <div class="dlg-hint">${t("mand.hint")}</div>
-      <div class="dlg-buttons">
-        <button id="mand-cancel" class="btn-secondary">${t("dlg.cancel")}</button>
-        <button id="mand-ok" class="btn-primary">✔ ${t("mand.create")}</button>
-      </div>
-    </div>`;
-  document.body.appendChild(ov);
-  const $ = <E extends HTMLElement = HTMLInputElement>(id: string) => ov.querySelector("#" + id) as E;
-  $<HTMLSelectElement>("mand-edge").value = o.edge;
-  $<HTMLSelectElement>("mand-center").value = o.center;
-  $<HTMLSelectElement>("mand-motif").value = o.motif || "mixed";
-
-  const read = (): Opts => {
-    const n = (id: string, d: number, min: number, max: number) => { const v = parseFloat($(id).value); return Number.isFinite(v) ? Math.min(max, Math.max(min, v)) : d; };
-    return {
-      d: n("mand-d", o.d, 20, 2000), n: Math.round(n("mand-n", o.n, 3, 36)), rings: Math.round(n("mand-rings", o.rings, 1, 8)),
-      web: n("mand-web", o.web, 0.3, 20), edge: $<HTMLSelectElement>("mand-edge").value as MandalaEdge,
-      center: $<HTMLSelectElement>("mand-center").value as MandalaCenter, seed: o.seed, engrave: $("mand-engrave").checked,
-      motif: $<HTMLSelectElement>("mand-motif").value as Motif | "mixed",
-    };
-  };
-  // in der App rechnet Rust (generators.rs), sonst mandala.ts
-  const calc = dialogCalc<Opts, Mandala>("gen_check", m => ({ job: { kind: "mandala", mandala: m } }), rustOnly("gen_check"), (r, m) => show(r, m));
-  const preview = () => calc.request(read());
-  const show = (res: Mandala, m: Opts) => {
-    const R = m.d / 2;
-    const ring = (pts: Pt[]) => pts.map((q, k) => `${k ? "L" : "M"}${q.x.toFixed(2)},${(-q.y).toFixed(2)}`).join("") + "Z";
-    const svg = $<HTMLElement>("mand-svg") as unknown as SVGSVGElement;
-    svg.setAttribute("viewBox", `${-R - 2} ${-R - 2} ${m.d + 4} ${m.d + 4}`);
-    svg.innerHTML = m.engrave
-      ? `<path d="${ring(res.outer)}" class="box-panel"/><path d="${res.holes.map(ring).join("")}" class="box-cut"/>`
-      : `<path d="${ring(res.outer)}${res.holes.map(ring).join("")}" fill-rule="evenodd" class="box-panel"/>`;
-    $<HTMLElement>("mand-info").textContent = t("mand.info", { n: res.holes.length, d: m.d, s: m.seed });
-  };
-  ov.querySelectorAll("input, select").forEach(i => i.addEventListener("input", preview));
-  $<HTMLElement>("mand-dice").onclick = () => { o.seed = 1 + Math.floor(Math.random() * 99999); preview(); };
-  preview();
-
-  const close = () => { calc.close(); ov.remove(); };
-  ov.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") close(); if (e.key === "Enter") $<HTMLElement>("mand-ok").click(); });
-  ov.addEventListener("mousedown", e => { if (e.target === ov) close(); });
-  $<HTMLElement>("mand-cancel").onclick = close;
-  let inserting = false;
-  $<HTMLElement>("mand-ok").onclick = async () => {
-    if (inserting) return;
-    preview();
-    inserting = true;
-    const got = await calc.settle().finally(() => { inserting = false; });
-    if (!got || !ov.isConnected) return;
-    const { r: res, o: m } = got;
-    close();
-    insertMandala(res, m, log, done);
-  };
+  // das Fenster selbst läuft in Rust (src-ui/mandala.rs)
+  const inEdit = editContext(); // beim Bearbeiten: Werte und Bilder des alten Laufs (das Fenster öffnet erst gleich)
+  void loadRustUi().then(ui => inEdit(() => {
+    ui!.open_mandala_dialog(JSON.stringify(rustTexts()), JSON.stringify(load()), (json: string) => {
+      const got = JSON.parse(json) as { o: Opts; r: Mandala };
+      insertMandala(got.r, got.o, log, done);
+    });
+  }));
 }

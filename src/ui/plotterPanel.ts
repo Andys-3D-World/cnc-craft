@@ -1,7 +1,7 @@
 /**
  * PLOTTER SECTION (right panel, machine type "Plotter") – settings, pen of the selected shapes, preview, save file
  *
- * All calculation is in Rust (src-tauri/src/plotter.rs, via plotterJob.ts). Here: the fields, the result line, the
+ * All calculation is in Rust (src-tauri/src/plotter.rs, via plotterJob.ts). The fields are wired in src-ui/plotw.rs. Here: the result line, the
  * preview drawn on the canvas (knife path with its swivel loops in orange, pen-up moves dashed) and saving the file.
  * HPGL (.plt) is saved here; G-code also goes the usual way (simulation, „To machine“, „Save G-code“ – cam.ts asks Rust).
  * Browser preview: no Rust → the section says „only in the app“.
@@ -9,13 +9,13 @@
  * question; Stop here and in the job bar ends the sending after one small piece (then knife up).
  */
 import { t } from "../i18n/i18n";
-import { MODE_CHANGED, isPlotter } from "../machineMode";
-import { app, bedSizeMm, options } from "../editor/editorState";
+import { isPlotter } from "../machineMode";
+import { app, bedSizeMm } from "../editor/editorState";
 import { MM_TO_PIXEL } from "../shapeTransform";
 import { fmtLenU } from "../units";
 import {
   plotterSettings, setPlotterSettings, plotterJob, askPlotter, plotterWarnTexts, plotterInApp, penOf,
-  PLOTTER_CHANGED, type PlotterOutput, type PlotterSettings
+  PLOTTER_CHANGED, type PlotterOutput
 } from "../plotterJob";
 import { sendBlock } from "../plotterCore";
 import { sendSettings, setSendSettings, sendState, startSend, stopSend, initPlotterSend, PLOTTER_SEND_EVENT, listUsbPlotters, isUsbPort } from "../plotterSend";
@@ -27,7 +27,6 @@ import { panelHtml } from "./panelTpl";
 import { loadRustUi } from "../rustUi";
 
 const K = MM_TO_PIXEL;
-const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
 
 /** last result for the canvas preview (null = none shown) */
 let shown: PlotterOutput | null = null;
@@ -49,41 +48,6 @@ export function plotterSettingsHtml(): string {
 
 const el = <E extends HTMLElement>(id: string) => document.getElementById(id) as E | null;
 
-function fill() {
-  const s = plotterSettings;
-  const set = (id: string, v: string | number) => { const e = el<HTMLInputElement>(id); if (e && document.activeElement !== e) e.value = String(v); };
-  const box = (id: string, v: boolean) => { const e = el<HTMLInputElement>(id); if (e) e.checked = v; };
-  set("plt-kind", s.kind); set("plt-format", s.format); set("plt-speed", s.speed);
-  set("plt-knife", s.knifeOffset); set("plt-overcut", s.overcut); set("plt-swivel", s.swivelAngle);
-  box("plt-inner", s.innerFirst); box("plt-optimize", s.optimize); box("plt-join", s.join);
-  box("plt-mirror", s.mirror); box("plt-swap", s.swapXy); box("plt-origin", s.toOrigin); box("plt-turn", s.turn); box("plt-onlysel", onlySel);
-  set("plt-travel", s.travelSpeed); set("plt-penmode", s.penMode);
-  set("plt-zup", s.zUp); set("plt-zdown", s.zDown); set("plt-zfeed", s.zFeed);
-  set("plt-upcmd", s.upCmd); set("plt-downcmd", s.downCmd); set("plt-dwell", s.dwell);
-  const show = (sel: string, on: boolean) => document.querySelectorAll<HTMLElement>(sel).forEach(e => { e.style.display = on ? "" : "none"; });
-  show(".plt-cut", s.kind === "cut");
-  show(".plt-gcode", s.format === "gcode");
-  show(".plt-z", s.penMode === "z");
-  show(".plt-cmd", s.penMode === "cmd");
-  show("#plt-pen-sec", s.kind === "pen");
-  show(".plt-send", s.format === "hpgl");
-  const save = el<HTMLButtonElement>("plt-save");
-  if (save) save.textContent = `💾 ${t(s.format === "gcode" ? "plt.saveGcode" : "plt.save")}`;
-}
-
-function read(): Partial<PlotterSettings> {
-  const v = (id: string) => el<HTMLInputElement>(id)?.value ?? "";
-  const n = (id: string) => parseFloat(v(id).replace(",", "."));
-  const b = (id: string) => !!el<HTMLInputElement>(id)?.checked;
-  return {
-    kind: v("plt-kind") as PlotterSettings["kind"], format: v("plt-format") as PlotterSettings["format"], speed: n("plt-speed"),
-    knifeOffset: n("plt-knife"), overcut: n("plt-overcut"), swivelAngle: n("plt-swivel"),
-    innerFirst: b("plt-inner"), optimize: b("plt-optimize"), join: b("plt-join"), mirror: b("plt-mirror"), swapXy: b("plt-swap"),
-    toOrigin: b("plt-origin"), turn: b("plt-turn"), travelSpeed: n("plt-travel"), penMode: v("plt-penmode") as PlotterSettings["penMode"],
-    zUp: n("plt-zup"), zDown: n("plt-zdown"), zFeed: n("plt-zfeed"), upCmd: v("plt-upcmd"), downCmd: v("plt-downcmd"), dwell: n("plt-dwell")
-  };
-}
-
 // window-only choice (not part of the job for Rust): cut only the selected shapes
 const ONLY_SEL_KEY = "cnc_craft_plotter_only_sel";
 let onlySel = (() => { try { return localStorage.getItem(ONLY_SEL_KEY) === "1"; } catch { return false; } })();
@@ -104,8 +68,8 @@ function showResult(lines: string[], bad = false) {
   const r = el("plt-result");
   if (!r) return;
   r.style.color = bad ? "var(--color-warning)" : "";
-  // Schalter „Rust“: Zeilen zeichnet src-ui/jobw.rs
-  if (!rustDraw("mount_lines", r, lines.map(text => ({ text })))) r.innerHTML = lines.map(esc).join("<br>");
+  // Zeilen zeichnet src-ui/jobw.rs
+  rustDraw("mount_lines", r, lines.map(text => ({ text })));
 }
 
 /** Ask Rust; shows the result line and keeps the preview. Returns the output or null. */
@@ -215,61 +179,15 @@ async function sendNow() {
 export function initPlotterPanel(redraw: () => void, log: (s: string) => void) {
   redrawFn = redraw;
   logFn = log;
-  // Schalter „Rust“: die Einstellungen verdrahtet src-ui/plotw.rs (gleiches Verhalten); Senden bleibt hier
-  if (options.rust2d) {
-    const clear = (withRedraw: boolean) => { if (shown) { shown = null; showResult([]); if (withRedraw) redraw(); } };
-    const host = {
-      settings: () => plotterSettings, set: setPlotterSettings, t: (k: string) => t(k), isPlotter, profiles: PROFILES,
-      onlySel: () => onlySel, setOnlySel: (b: boolean) => { onlySel = b; }, clear, calc: () => { void calc(); }, save: () => { void saveFile(); },
-      selected, redraw, inApp: plotterInApp, showResult: (lines: string[]) => showResult(lines),
-    };
-    void loadRustUi().then(ui => ui?.plotter_panel_init ? ui.plotter_panel_init(host) : initSettingsTs(redraw));
-  } else initSettingsTs(redraw);
-  initSendUi(log);
-}
-
-function initSettingsTs(redraw: () => void) {
-  fill();
-  const ids = ["plt-kind", "plt-format", "plt-speed", "plt-knife", "plt-overcut", "plt-swivel", "plt-inner", "plt-optimize", "plt-join",
-    "plt-mirror", "plt-swap", "plt-origin", "plt-turn", "plt-travel", "plt-penmode", "plt-zup", "plt-zdown", "plt-zfeed", "plt-upcmd", "plt-downcmd", "plt-dwell"];
-  for (const id of ids) el(id)?.addEventListener("change", () => {
-    setPlotterSettings(read());
-    // an old preview would show the wrong path
-    if (shown) { shown = null; showResult([]); redraw(); }
-  });
-  window.addEventListener(PLOTTER_CHANGED, fill);
-  // cutting plotter (HPGL): hide what only a GRBL machine / G-code uses
-  const syncCut = () => {
-    const cut = isPlotter() && plotterSettings.format === "hpgl";
-    document.body.classList.toggle("plotter-cut", cut);
-    if (!cut) return;
-    // a hidden tab must not stay open
-    if (document.querySelector('.rp-tab.active[data-rp="rp-machine"]')) document.querySelector<HTMLElement>('.rp-tab[data-rp="rp-cam"]')?.click();
-    if (document.querySelector('.tab-navigation .active[data-tab="tab-sim"]')) document.querySelector<HTMLElement>('.tab-navigation [data-tab="tab-cam"]')?.click();
+  // die Einstellungen verdrahtet src-ui/plotw.rs; Senden bleibt hier
+  const clear = (withRedraw: boolean) => { if (shown) { shown = null; showResult([]); if (withRedraw) redraw(); } };
+  const host = {
+    settings: () => plotterSettings, set: setPlotterSettings, t: (k: string) => t(k), isPlotter, profiles: PROFILES,
+    onlySel: () => onlySel, setOnlySel: (b: boolean) => { onlySel = b; }, clear, calc: () => { void calc(); }, save: () => { void saveFile(); },
+    selected, redraw, inApp: plotterInApp, showResult: (lines: string[]) => showResult(lines),
   };
-  for (const ev of [PLOTTER_CHANGED, MODE_CHANGED]) window.addEventListener(ev, syncCut);
-  syncCut();
-  // a plotter profile from the machine wizard sets cutter (HPGL) or pen plotter (G-code)
-  window.addEventListener("cnc-machine-profile-changed", (e: Event) => {
-    const id = (e as CustomEvent).detail?.id;
-    const p = PROFILES.find(x => x.id === id);
-    if (p?.kind === "plotter" && p.plotter) setPlotterSettings({ kind: p.plotter.kind, format: p.plotter.format });
-  });
-  el("plt-onlysel")?.addEventListener("change", () => {
-    onlySel = !!el<HTMLInputElement>("plt-onlysel")?.checked;
-    try { localStorage.setItem(ONLY_SEL_KEY, onlySel ? "1" : "0"); } catch { /* not saved */ }
-    if (shown) { shown = null; showResult([]); redrawFn(); }
-  });
-  el("plt-preview")?.addEventListener("click", () => { void calc(); });
-  el("plt-save")?.addEventListener("click", () => { void saveFile(); });
-  el("plt-pen")?.addEventListener("change", () => {
-    const n = Math.round(Number(el<HTMLSelectElement>("plt-pen")!.value));
-    for (const s of selected()) s.plotPen = n;
-    if (shown) { shown = null; showResult([]); }
-    redraw();
-  });
-  window.addEventListener(MODE_CHANGED, () => { if (!isPlotter() && shown) { shown = null; showResult([]); } fill(); });
-  if (!plotterInApp()) showResult([t("plt.onlyApp")]);
+  void loadRustUi().then(ui => ui!.plotter_panel_init(host));
+  initSendUi(log);
 }
 
 function initSendUi(log: (s: string) => void) {

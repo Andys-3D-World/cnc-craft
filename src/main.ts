@@ -40,6 +40,7 @@ import { initDrawingZero } from "./drawingZero";
 import { design3dOn, initDesign3d, paintDesign3d } from "./editor/design3d";
 import { applySavedMachine, initMachineWizard, welcomeOnFirstStart } from "./ui/machineWizard";
 import { initJobTools } from "./ui/jobTools";
+import { loadRustUi } from "./rustUi";
 import { initSpindlePanel } from "./ui/spindlePanel";
 import { initProbePanel } from "./ui/probePanel";
 import { initWorkshopPanel } from "./ui/workshopPanel";
@@ -161,12 +162,12 @@ function appendToConsole(text: string) {
 }
 
 /** Rust (WebAssembly) fehlt: deutlich sagen, statt still falsch zu rechnen (nur eigener, übersetzter Text) */
-function showRustMissing() {
+function showRustMissing(key = "rust.missing") {
   const d = document.createElement("div");
-  d.id = "rust-missing";
+  d.id = key === "rust.missing" ? "rust-missing" : "rust-ui-missing";
   d.setAttribute("role", "alert");
   d.style.cssText = "position:fixed;left:0;right:0;top:0;z-index:99999;padding:10px 14px;background:#b3261e;color:#fff;font-weight:600";
-  d.textContent = "⚠ " + t("rust.missing");
+  d.textContent = "⚠ " + t(key);
   document.body.appendChild(d);
 }
 
@@ -179,6 +180,8 @@ window.addEventListener("DOMContentLoaded", async () => {
   initI18n();
   // Rechen-Module als WebAssembly (wasm/rustNow.ts): ohne sie rechnet das Programm nicht mehr – erst laden, dann weiter
   if (!await loadRustNow()) showRustMissing();
+  // Oberfläche in Rust (src-ui): Fenster und Bedienfelder gibt es nur noch dort – erst laden, dann die Oberfläche bauen
+  if (!await loadRustUi()) showRustMissing("rust.uiMissing");
   initUnits();         // mm oder Zoll (nur Anzeige und Eingabe – innen bleibt alles mm)
   initMachineMode();   // Fräse oder Laser (setzt die CSS-Klasse am <body>)
   initLaserLayers();

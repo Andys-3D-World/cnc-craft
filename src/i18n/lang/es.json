@@ -2201,7 +2201,7 @@
   "gc.spinUp": "dejar que el husillo acelere",
   "stream.toolChange": "[Cambio de herramienta] Trabajo en pausa: {note}. Luego pulsa «Continuar».",
   "tip.showTools": "Vista de herramienta: mostrar el ancho de la fresa y las marcas (T1, T2 …). Rojo discontinuo = la herramienta no cabe.",
-  "tip.rust2d": "«Rust» (predeterminado): la interfaz y el dibujo vienen de Rust – la vista 2D y 3D con la tarjeta gráfica, más rápida con dibujos grandes. Al desactivarlo se usa el dibujo anterior, por ejemplo si algo se ve mal.",
+  "tip.rust2d": "«Rust» (predeterminado): el dibujo viene de Rust – la vista 2D y 3D con la tarjeta gráfica, más rápida con dibujos grandes. Al desactivarlo se usa el dibujo anterior, por ejemplo si algo se ve mal. Las ventanas y los paneles siempre funcionan en Rust.",
   "mode.mill": "Fresadora",
   "mode.laser": "Láser",
   "mode.millTip": "Fresado: herramientas, lado de corte exterior/interior, profundidad",
@@ -8034,5 +8034,6 @@
   "plt.send.usbBusy": "Otro programa usa el plóter USB (p. ej. una cola de impresión o el software del plóter). Ciérrelo e inténtelo de nuevo.",
   "plt.send.usbNoPrinter": "Este dispositivo USB no tiene interfaz de impresora.",
   "plt.send.usbStuck": "El plóter ya no acepta datos (¿en pausa?). Envío cancelado.",
-  "rust.missing": "No se pudieron cargar los módulos de cálculo (Rust/WebAssembly). Sin ellos, CNC Craft no puede calcular. Reinicie o reinstale el programa."
+  "rust.missing": "No se pudieron cargar los módulos de cálculo (Rust/WebAssembly). Sin ellos, CNC Craft no puede calcular. Reinicie o reinstale el programa.",
+  "rust.uiMissing": "No se pudo cargar la interfaz (Rust/WebAssembly). Sin ella faltan ventanas y paneles. Reinicie o reinstale el programa."
 }

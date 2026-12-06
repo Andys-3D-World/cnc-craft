@@ -10,18 +10,15 @@
 import { t } from "../i18n/i18n";
 import {
   getStock, hasUsedArea, usedPercent, newPlate, undoLastMark, markFromGcode, cutWidthFor,
-  setStockPose, newOwnPlate, resetPlate, findFreeSpot, stockOptions, saveStockOptions, drawStockPreview, STOCK_CHANGED, plateSnapshot, loadPlateSnapshot
+  setStockPose, newOwnPlate, resetPlate, findFreeSpot, stockOptions, saveStockOptions, drawStockPreview, plateSnapshot, loadPlateSnapshot
 } from "../stock";
-import { cleanRemnants, dropRemnant, freeArea, putRemnant, type Remnant } from "../remnants";
-import { getMachineMode, MODE_CHANGED, MachineMode } from "../machineMode";
-import { translateShape, groupBounds, MM_TO_PIXEL } from "../shapeTransform";
+import { getMachineMode, MachineMode } from "../machineMode";
+import { translateShape, groupBounds } from "../shapeTransform";
 import { updateDimensionInputs } from "../uiInputs";
 import { checkpoint } from "../editor/history";
 import { generateGcodeFull } from "../cam";
-import { drawOptions, rustDraw } from "./rustLists";
 import { panelHtml } from "./panelTpl";
-import { options } from "../editor/editorState";
-import { loadRustUi } from "../rustUi";
+import { loadRustUi, rustUiNow } from "../rustUi";
 
 function state(): any { return (window as any).cncState; }
 function esc(s: string): string {
@@ -38,187 +35,14 @@ export function stockSectionHtml(): string {
 const asked = new Set<MachineMode>();
 
 export function initStockPanel(redraw: () => void, log: (s: string) => void) {
-  // Schalter „Rust“: den Abschnitt verdrahtet src-ui/stockw.rs (gleiches Verhalten); ohne Rust-Teil wie bisher
-  if (options.rust2d) {
-    const host = {
-      t: (k: string, v?: Record<string, string | number>) => t(k, v), log, state, mode: getMachineMode,
-      getStock, hasUsedArea, usedPercent, newPlate, undoLastMark, markFromGcode, cutWidthFor, setStockPose, newOwnPlate, resetPlate,
-      plateSnapshot, loadPlateSnapshot, stockOptions, saveStockOptions, groupBounds, updateDimensionInputs, checkpoint, redraw,
-      gcode: (shapes: any[]) => generateGcodeFull(shapes, { preview: true }), place: () => placeSelection(redraw, log), ask: askIfNeeded,
-    };
-    void loadRustUi().then(ui => ui?.stock_panel_init ? ui.stock_panel_init(host) : initStockPanelTs(redraw, log));
-    return;
-  }
-  initStockPanelTs(redraw, log);
-}
-
-function initStockPanelTs(redraw: () => void, log: (s: string) => void) {
-  const $ = (id: string) => document.getElementById(id) as HTMLInputElement | null;
-
-  const refresh = () => {
-    const s = getStock();
-    const st = $("stock-status");
-    if (st) {
-      const last = s.jobs[s.jobs.length - 1];
-      st.textContent = hasUsedArea()
-        ? t("stock.status", { w: s.w, h: s.h, p: usedPercent(s).toFixed(1), n: s.jobs.length }) + (last ? " · " + fmtDate(last.date) : "")
-        : t("stock.statusFree", { w: s.w, h: s.h });
-    }
-    if ($("stock-w") && document.activeElement !== $("stock-w")) $("stock-w")!.value = String(s.w);
-    if ($("stock-h") && document.activeElement !== $("stock-h")) $("stock-h")!.value = String(s.h);
-    for (const [id, v] of [["stock-thick", s.thick || ""], ["stock-x", s.x], ["stock-y", s.y]] as const)
-      if ($(id) && document.activeElement !== $(id)) $(id)!.value = String(v);
-    const through = $("stock-through") as HTMLButtonElement | null;
-    if (through) through.disabled = !(s.thick > 0);
-    if ($("stock-margin")) $("stock-margin")!.value = String(stockOptions.margin);
-    if ($("stock-show")) $("stock-show")!.checked = stockOptions.show;
-    if ($("stock-skip-used")) $("stock-skip-used")!.checked = stockOptions.skipUsed;
-    const undo = $("stock-undo") as HTMLButtonElement | null;
-    // auch ohne gespeicherten Schritt klickbar, solange etwas markiert ist: dann fragt der Knopf, ob alles frei werden soll
-    if (undo) undo.disabled = !s.undo && !hasUsedArea();
-    refreshRemnants();
+  // den Abschnitt verdrahtet src-ui/stockw.rs; Rechnen, Speichern und Platzieren bleiben hier
+  const host = {
+    t: (k: string, v?: Record<string, string | number>) => t(k, v), log, state, mode: getMachineMode,
+    getStock, hasUsedArea, usedPercent, newPlate, undoLastMark, markFromGcode, cutWidthFor, setStockPose, newOwnPlate, resetPlate,
+    plateSnapshot, loadPlateSnapshot, stockOptions, saveStockOptions, groupBounds, updateDimensionInputs, checkpoint, redraw,
+    gcode: (shapes: any[]) => generateGcodeFull(shapes, { preview: true }), place: () => placeSelection(redraw, log), ask: askIfNeeded,
   };
-
-  // ---- Reststücke: Platte unter einem Namen ablegen und später wieder auflegen ----
-  const REM_KEY = "cnc_craft_remnants";
-  const remnants = (): Remnant[] => { try { return cleanRemnants(JSON.parse(localStorage.getItem(REM_KEY) || "[]")); } catch { return []; } };
-  const mine = () => remnants().filter(r => r.mode === getMachineMode());
-  const refreshRemnants = () => {
-    const sel = document.getElementById("rem-list") as HTMLSelectElement | null;
-    if (!sel) return;
-    const keep = sel.value, list = mine();
-    // Schalter „Rust“: Einträge zeichnet src-ui/jobw.rs
-    drawOptions(sel, list.length
-      ? list.map(r => ({ v: r.name, l: `${r.name} · ${t("rem.item", { w: r.w, h: r.h, a: freeArea(r).toFixed(2) })}` }))
-      : [{ v: "", l: t("rem.none") }]);
-    if (list.some(r => r.name === keep)) sel.value = keep;
-    for (const id of ["rem-load", "rem-delete"]) { const b = document.getElementById(id) as HTMLButtonElement | null; if (b) b.disabled = !list.length; }
-  };
-  const picked = () => mine().find(r => r.name === (document.getElementById("rem-list") as HTMLSelectElement | null)?.value);
-  document.getElementById("rem-save")?.addEventListener("click", () => {
-    const name = ($("rem-name")?.value || "").trim();
-    if (!name) { log(t("rem.needName")); $("rem-name")?.focus(); return; }
-    const all = remnants();
-    if (all.some(r => r.name === name && r.mode === getMachineMode()) && !window.confirm(t("rem.confirmReplace", { name }))) return;
-    const next = putRemnant(all, { name, mode: getMachineMode(), ...plateSnapshot(), date: new Date().toISOString() });
-    if (!next) { log(t("rem.full")); return; }
-    try { localStorage.setItem(REM_KEY, JSON.stringify(next)); } catch { log(t("rem.full")); return; }
-    $("rem-name")!.value = "";
-    refreshRemnants();
-    (document.getElementById("rem-list") as HTMLSelectElement).value = name;
-    log(t("rem.saved", { name }));
-  });
-  document.getElementById("rem-load")?.addEventListener("click", () => {
-    const r = picked();
-    if (!r) return;
-    if (hasUsedArea() && !window.confirm(t("rem.confirmLoad", { name: r.name }))) return;
-    if (!loadPlateSnapshot(r, r.name)) { log(t("rem.bad", { name: r.name })); return; }
-    log(t("rem.loaded", { name: r.name, w: r.w, h: r.h, p: r.percent.toFixed(1) }));
-  });
-  document.getElementById("rem-delete")?.addEventListener("click", () => {
-    const r = picked();
-    if (!r || !window.confirm(t("rem.confirmDelete", { name: r.name }))) return;
-    try { localStorage.setItem(REM_KEY, JSON.stringify(dropRemnant(remnants(), r.name, r.mode))); } catch { /* egal */ }
-    refreshRemnants();
-    log(t("rem.deleted", { name: r.name }));
-  });
-
-  // ---- Größe ----
-  const resize = () => {
-    const w = parseFloat($("stock-w")!.value), h = parseFloat($("stock-h")!.value);
-    const s = getStock();
-    if (!(w > 0 && h > 0) || (w === s.w && h === s.h)) { refresh(); return; }
-    if (hasUsedArea() && !window.confirm(t("stock.confirmResize"))) { refresh(); return; }
-    newOwnPlate(w, h);
-    log(t("stock.resized", { w, h }));
-  };
-  // ---- Dicke und Lage (die verbrauchte Fläche bleibt) ----
-  const pose = (id: string, key: "x" | "y" | "thick") => $(id)?.addEventListener("change", () => {
-    const raw = $(id)!.value.trim(), v = raw === "" ? 0 : parseFloat(raw);
-    if (Number.isFinite(v)) setStockPose({ [key]: key === "thick" ? Math.max(0, v) : v });
-    refresh();
-  });
-  pose("stock-thick", "thick"); pose("stock-x", "x"); pose("stock-y", "y");
-  document.getElementById("stock-fit")?.addEventListener("click", () => {
-    const b = groupBounds((state().shapes as any[]).filter(sh => !sh.keepOut));
-    if (!b) { log(t("gcw.noObjects")); return; }
-    if (hasUsedArea() && !window.confirm(t("stock.confirmResize"))) return;
-    const mm = (v: number) => Math.round((v / MM_TO_PIXEL) * 100) / 100, x = mm(b.minX), y = mm(b.minY), w = mm(b.maxX) - x, h = mm(b.maxY) - y;
-    if (!(w > 0 && h > 0)) return;
-    newOwnPlate(Math.round(w * 100) / 100, Math.round(h * 100) / 100);
-    setStockPose({ x, y });
-    log(t("stock.resized", { w: getStock().w, h: getStock().h }));
-  });
-  document.getElementById("stock-reset")?.addEventListener("click", () => {
-    if (hasUsedArea() && !window.confirm(t("stock.confirmNew"))) return;
-    resetPlate();
-    log(t("stock.resized", { w: getStock().w, h: getStock().h }));
-  });
-  document.getElementById("stock-through")?.addEventListener("click", () => {
-    const st = state(), s = getStock();
-    const sel = st.shapes.filter((sh: any) => st.selectedShapeIds.includes(sh.id) && !sh.keepOut && sh.type !== "image");
-    if (!sel.length) { log(t("stock.throughSelect")); return; }
-    if (!(s.thick > 0)) return;
-    sel.forEach((sh: any) => { sh.millingDepth = -s.thick; });
-    updateDimensionInputs(null); checkpoint(); redraw();
-    log(t("stock.throughDone", { n: sel.length, t: s.thick }));
-  });
-  $("stock-w")?.addEventListener("change", resize);
-  $("stock-h")?.addEventListener("change", resize);
-  $("stock-margin")?.addEventListener("change", () => {
-    const v = parseFloat($("stock-margin")!.value);
-    stockOptions.margin = Number.isFinite(v) && v >= 0 ? v : stockOptions.margin;
-    saveStockOptions();
-  });
-  $("stock-show")?.addEventListener("change", () => { stockOptions.show = $("stock-show")!.checked; saveStockOptions(); });
-  $("stock-skip-used")?.addEventListener("change", () => { stockOptions.skipUsed = $("stock-skip-used")!.checked; saveStockOptions(); });
-
-  // ---- Knöpfe ----
-  document.getElementById("stock-mark")?.addEventListener("click", async () => {
-    const st = state();
-    if (!st.shapes.length) { log(t("gcw.noObjects")); return; }
-    const res = await generateGcodeFull(st.shapes, { preview: true }), g = res.gcode;
-    if (!g) { log(res.none); return; }
-    const added = await markFromGcode(g.split("\n"), t("stock.designLabel"), cutWidthFor(st.shapes));
-    log(t("stock.marked", { p: added.toFixed(1), total: usedPercent().toFixed(1) }));
-  });
-  document.getElementById("stock-undo")?.addEventListener("click", () => {
-    if (undoLastMark()) { log(t("stock.undone")); return; }
-    // ältere Markierungen ohne gespeicherten Schritt (z. B. aus früheren Versionen): nur ganz freigeben geht
-    if (hasUsedArea() && window.confirm(t("stock.undoAllConfirm"))) { newPlate(); log(t("stock.newDone")); return; }
-    if (!hasUsedArea()) log(t("stock.undoNone"));
-  });
-  document.getElementById("stock-new")?.addEventListener("click", () => {
-    if (hasUsedArea() && !window.confirm(t("stock.confirmNew"))) return;
-    newPlate();
-    log(t("stock.newDone"));
-  });
-  document.getElementById("btn-place-free")?.addEventListener("click", () => placeSelection(redraw, log));
-
-  // ---- Job an der Maschine fertig -> Fläche markieren ----
-  window.addEventListener("cnc-job-done", async (e: Event) => {
-    const d = (e as CustomEvent).detail || {};
-    if (!d.lines || !d.lines.length) return;
-    if (d.simulated) { log(t("stock.demoNotMarked")); return; }
-    const width = cutWidthFor(state()?.shapes || []);
-    if (d.aborted) {
-      if (d.line > 0 && window.confirm(t("stock.confirmPartial", { n: d.line, total: d.lines.length }))) {
-        const added = await markFromGcode(d.lines, (d.label || "Job") + " (" + t("stock.partial") + ")", width, d.line, d.mode, d.bed);
-        log(t("stock.marked", { p: added.toFixed(1), total: usedPercent(getStock(d.mode, d.bed)).toFixed(1) }));
-      }
-      return;
-    }
-    const added = await markFromGcode(d.lines, d.label || "Job", width, Infinity, d.mode, d.bed);
-    log(t("stock.markedJob", { p: added.toFixed(1), total: usedPercent(getStock(d.mode, d.bed)).toFixed(1) }));
-  });
-
-  window.addEventListener(STOCK_CHANGED, refresh);
-  window.addEventListener(MODE_CHANGED, () => { refresh(); askIfNeeded(); });
-  window.addEventListener("cnc-language-changed", refresh);
-  refresh();
-
-  // Beim Start fragen (kurz warten, bis alles gezeichnet ist)
-  setTimeout(askIfNeeded, 400);
+  void loadRustUi().then(ui => ui!.stock_panel_init(host));
 }
 
 function fmtDate(iso: string): string {
@@ -247,18 +71,8 @@ export function openPlateQuestion(mode: MachineMode) {
     mode: t("mode." + mode), w: s.w, h: s.h, p: usedPercent(s).toFixed(1),
     date: last ? fmtDate(last.date) : "–", label: last ? esc(last.label) : "–"
   });
-  // Schalter „Rust“: das Gerüst zeichnet src-ui/jobdlg.rs (Übersetzungen mit <b>, der Name ist oben geschützt); Bild und Klicks bleiben hier
-  if (!rustDraw("mount_plate_question", ov, { title: t("stock.askTitle"), text: askText, hint: t("stock.askHint"), keep: t("stock.keep"), fresh: t("stock.fresh") })) ov.innerHTML = `
-    <div class="dlg-box" role="dialog" style="width:400px;">
-      <h3>🧱 ${t("stock.askTitle")}</h3>
-      <canvas id="stock-preview" width="360" height="200" class="stock-preview"></canvas>
-      <div style="font-size:0.84rem;line-height:1.45;">${askText}</div>
-      <div class="dlg-hint">${t("stock.askHint")}</div>
-      <div class="dlg-buttons" style="flex-direction:column;">
-        <button id="stock-keep" class="btn-primary">✔ ${t("stock.keep")}</button>
-        <button id="stock-fresh" class="btn-secondary">🆕 ${t("stock.fresh")}</button>
-      </div>
-    </div>`;
+  // das Gerüst zeichnet src-ui/jobdlg.rs (Übersetzungen mit <b>, der Name ist oben geschützt); Bild und Klicks bleiben hier
+  rustUiNow()!.mount_plate_question(ov, JSON.stringify({ title: t("stock.askTitle"), text: askText, hint: t("stock.askHint"), keep: t("stock.keep"), fresh: t("stock.fresh") }));
   document.body.appendChild(ov);
   drawStockPreview(ov.querySelector("#stock-preview") as HTMLCanvasElement, mode);
   const close = () => ov.remove();

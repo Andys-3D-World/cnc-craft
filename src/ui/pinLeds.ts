@@ -28,8 +28,7 @@
  */
 import { t } from "../i18n/i18n";
 import { machine, MACHINE_EVENT, send, sendAndWait, errorText, realtime, RT } from "../machine";
-import { options } from "../editor/editorState";
-import { loadRustUi } from "../rustUi";
+import { rustUiNow } from "../rustUi";
 import { panelHtml } from "./panelTpl";
 
 const KEY_TEST = "cnc_craft_limit_test"; // Anschluss, an dem $21 für den Test ausgeschaltet ist
@@ -80,28 +79,18 @@ export function initPinLeds(log: (s: string) => void) {
     return new Set((machine.status.pins || "").toUpperCase().replace(/[^A-Z]/g, "").split("").filter(Boolean));
   };
 
-  /** ein Lämpchen als Daten (für beide Zeichnungen gleich) */
+  /** ein Lämpchen als Daten (für Rust) */
   const ledData = (p: string, st: Set<string> | null, warnOnly = false): Led => {
     const on = st ? st.has(p) : false;
     const cls = !st ? "pin-unknown" : on ? (warnOnly ? "pin-warnstate" : "pin-hit") : "pin-ok";
     const state = !st ? t("pin.unknown") : on ? t("pin.triggered") : t("pin.free");
     return { p, cls: `pin-led ${cls}`, tip: `${longName(p)}: ${state}`, label: label(p) };
   };
-  const ledHtml = (l: Led) => l.sep ? `<span class="pin-sep"></span>`
-    : `<span class="${l.cls}" data-pin="${l.p}" data-tip="${l.tip}"><i></i>${l.label}</span>`;
-  // Schalter „Rust“: Rust zeichnet die Lämpchen (nur bei Änderungen – der Statusbericht kommt mehrmals pro Sekunde)
-  let ui: any = null, loading = false;
+  // Rust zeichnet die Lämpchen (nur bei Änderungen – der Statusbericht kommt mehrmals pro Sekunde)
   const drawn: Record<string, string> = {};
   const paintRow = (el: HTMLElement, items: Led[]) => {
-    if (options.rust2d && ui?.mount_pin_row) {
-      const json = JSON.stringify(items);
-      if (drawn[el.id] !== json) { drawn[el.id] = json; ui.mount_pin_row(el, json); }
-      return;
-    }
-    // Schalter an, Rust noch nicht geladen: einmal laden, bis dahin wie bisher
-    if (options.rust2d && !loading) { loading = true; void loadRustUi().then(u => { ui = u; render(); }); }
-    drawn[el.id] = "";
-    el.innerHTML = items.map(ledHtml).join("");
+    const json = JSON.stringify(items);
+    if (drawn[el.id] !== json) { drawn[el.id] = json; rustUiNow()!.mount_pin_row(el, json); }
   };
 
   const render = () => {

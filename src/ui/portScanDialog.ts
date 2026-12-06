@@ -2,15 +2,14 @@
  * USB-SUCHE: Fenster für die Suche nach GRBL-Steuerungen an den USB-Ports.
  *
  * Startet erst nach dem Klick im Fenster (mit Hinweis): Das Öffnen eines Ports setzt viele Boards zurück.
- * Portnamen kommen vom Gerät → nur als Text einsetzen.
+ * Portnamen kommen vom Gerät → nur als Text einsetzen. Das Fenster zeichnet Rust (src-ui).
  */
 import { listen } from "@tauri-apps/api/event";
 import { t, keysWithPrefix } from "../i18n/i18n";
 import { portScan, portScanCancel, PortHit } from "../machine";
-import { options } from "../editor/editorState";
 import { loadRustUi } from "../rustUi";
 
-/** Was das Fenster anzeigt – im bisherigen Fenster das DOM, im Rust-Fenster eine Meldung an Rust */
+/** Was das Fenster anzeigt – eine Meldung an das Rust-Fenster */
 type POut = {
   status(text: string): void;
   clear(): void;
@@ -19,7 +18,7 @@ type POut = {
   remove(): void;
 };
 
-/** Suchen, Abbrechen, Verwenden – für beide Fenster gleich */
+/** Suchen, Abbrechen, Verwenden */
 function portCtl(bauds: number[], log: (s: string) => void, use: (hit: PortHit) => void, out: POut) {
   let running = false;
   const hits: PortHit[] = [];
@@ -72,12 +71,10 @@ function portCtl(bauds: number[], log: (s: string) => void, use: (hit: PortHit) 
 }
 
 export async function openPortScanDialog(bauds: number[], log: (s: string) => void, use: (hit: PortHit) => void) {
-  const ui = options.rust2d ? await loadRustUi() : null;
-  if (ui?.open_port_scan && options.rust2d) return openPortScanRust(ui, bauds, log, use);
-  return openPortScanTs(bauds, log, use);
+  return openPortScanRust((await loadRustUi())!, bauds, log, use);
 }
 
-/** Rust-Fenster (Schalter „Rust“): Rust zeichnet, Suchen und Verbinden bleiben hier */
+/** Rust-Fenster: Rust zeichnet, Suchen und Verbinden bleiben hier */
 function openPortScanRust(ui: any, bauds: number[], log: (s: string) => void, use: (hit: PortHit) => void) {
   document.getElementById("usb-find-overlay")?.remove();
   let cb: ((json: string) => void) | null = null;
@@ -93,52 +90,4 @@ function openPortScanRust(ui: any, bauds: number[], log: (s: string) => void, us
     bind: (f: (json: string) => void) => { cb = f; },
     start: () => void ctl.start(), use: ctl.use, cancel: ctl.cancel, close: ctl.close,
   });
-}
-
-function openPortScanTs(bauds: number[], log: (s: string) => void, use: (hit: PortHit) => void) {
-  document.getElementById("usb-find-overlay")?.remove();
-  const ov = document.createElement("div");
-  ov.id = "usb-find-overlay";
-  ov.className = "dlg-overlay";
-  ov.innerHTML = `
-    <div class="dlg-box" role="dialog" style="width:460px;">
-      <h3>${t("usb.title")}</h3>
-      <div class="dlg-hint" style="color:var(--lt-amber, #ffb454);">${t("usb.warn")}</div>
-      <div class="dlg-hint" id="usb-status"></div>
-      <div id="usb-list" style="display:flex;flex-direction:column;gap:4px;"></div>
-      <div class="dlg-buttons">
-        <button type="button" class="btn-secondary" id="usb-close">${t("usb.close")}</button>
-        <button type="button" class="btn-primary" id="usb-start">${t("usb.start")}</button>
-      </div>
-    </div>`;
-  document.body.appendChild(ov);
-  const status = ov.querySelector<HTMLElement>("#usb-status")!;
-  const list = ov.querySelector<HTMLElement>("#usb-list")!;
-  const start = ov.querySelector<HTMLButtonElement>("#usb-start")!;
-  const closeBtn = ov.querySelector<HTMLButtonElement>("#usb-close")!;
-  let n = 0;
-  const ctl = portCtl(bauds, log, use, {
-    status: text => { status.textContent = text; },
-    clear: () => { list.textContent = ""; n = 0; },
-    hit: text => {
-      const i = n++;
-      const row = document.createElement("div");
-      row.style.cssText = "display:flex;gap:8px;align-items:center;";
-      const label = document.createElement("span");
-      label.style.flex = "1";
-      label.textContent = text;
-      const b = document.createElement("button");
-      b.type = "button";
-      b.className = "btn-primary btn-compact";
-      b.textContent = t("usb.use");
-      b.onclick = () => ctl.use(i);
-      row.append(label, b);
-      list.appendChild(row);
-    },
-    running: on => { start.disabled = on; closeBtn.textContent = t(on ? "usb.cancel" : "usb.close"); },
-    remove: () => ov.remove(),
-  });
-  ov.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") ctl.close(); });
-  closeBtn.onclick = ctl.cancel;
-  start.onclick = () => void ctl.start();
 }

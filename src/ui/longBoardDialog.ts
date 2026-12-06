@@ -21,12 +21,10 @@ import { loadGcodeFromText } from "../machineStream";
 import { withPost, postedText, postFileName, postExtensions } from "../post/postExport";
 import { Axis, checkLong, cutBounds, holeLines, LongOpts, pinHits, Section, sections, SplitProgram, splitProgram, unsupported } from "../longBoard";
 import { dialogCalc } from "../dialogCalc";
-import { options } from "../editor/editorState";
 import { loadRustUi } from "../rustUi";
 import { smallStart } from "../rustSmallPaint";
 
 const KEY = "cnc_craft_longboard", SAFE_Z = 5.0;
-const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
 
 /** ganzes Programm der Zeichnung, ohne Nachmess-Punkte und Sperrzonen (die gehören zum Bett, nicht zur Platte) */
 function wholeProgram(): Promise<GcodeResult> {
@@ -193,7 +191,7 @@ export async function openLongBoard(log: (s: string) => void) {
   const keepVals = () => { try { localStorage.setItem(KEY, JSON.stringify({ overlap: o.overlap, pinD: o.pinD, thick: o.thick, spoil: o.spoil, tool: o.tool })); } catch { /* egal */ } };
   let timer = 0;
   const later = () => { keepVals(); clearTimeout(timer); timer = window.setTimeout(() => { if (out.alive()) refresh(); }, 200); };
-  /** Eingaben aus dem Fenster – für beide Fenster gleich */
+  /** Eingaben aus dem Fenster */
   const ctl = {
     input: (id: string, value: string) => {
       const f = fields.find(x => x[0] === id);
@@ -217,12 +215,11 @@ export async function openLongBoard(log: (s: string) => void) {
     close: () => { clearTimeout(timer); calc.close(); out.remove(); },
   };
 
-  const ui = options.rust2d ? await loadRustUi() : null;
-  const out: LOut = ui?.open_long_board && options.rust2d ? longRust(ui, ctl) : longTs(ctl, fields.map(x => x[0]));
+  const out: LOut = longRust(await loadRustUi(), ctl);
   refresh();
 }
 
-/** Was das Fenster anzeigt – im bisherigen Fenster das DOM, im Rust-Fenster eine Meldung an Rust */
+/** Was das Fenster anzeigt – eine Meldung an Rust */
 type LOut = {
   alive(): boolean;
   /** Feldwerte (ein Feld mit dem Cursor bleibt, wie es ist), Achse, Werkzeuge für die Stifte */
@@ -236,7 +233,7 @@ type LCtl = { input(id: string, v: string): void; change(): void; axis(v: string
 
 const longTexts = () => Object.fromEntries([...keysWithPrefix("long."), "dlg.close", "c3d.load", "c3d.save"].map(k => [k, t(k)]));
 
-/** Rust-Fenster (Schalter „Rust“): Rust zeichnet das Formular und die Liste, Rechnen, Bild, Laden und Speichern bleiben hier */
+/** Rust zeichnet das Formular und die Liste, Rechnen, Bild, Laden und Speichern bleiben hier */
 function longRust(ui: any, ctl: LCtl): LOut {
   document.getElementById("long-overlay")?.remove();
   let cb: ((json: string) => void) | null = null, open = true;
@@ -252,71 +249,5 @@ function longRust(ui: any, ctl: LCtl): LOut {
     rows: rows => tell({ rows }),
     canvas: () => document.getElementById("lb-cv") as HTMLCanvasElement | null,
     remove: () => { open = false; ui.close_long_board(); },
-  };
-}
-
-function longTs(ctl: LCtl, ids: string[]): LOut {
-  const num = (id: string, label: string, step = "1", tipKey = "") => `<div class="dlg-row"${tipKey ? ` data-tip="${esc(t(tipKey))}"` : ""}><span>${esc(t(label))}</span><span class="dlg-num"><input id="${id}" type="number" step="${step}" class="prop-input"><em>mm</em></span></div>`;
-  document.getElementById("long-overlay")?.remove();
-  const ov = document.createElement("div");
-  ov.id = "long-overlay";
-  ov.className = "dlg-overlay";
-  ov.innerHTML = `
-    <div class="dlg-box" role="dialog" style="width:min(1040px, calc(100vw - 32px));">
-      <h3>📐 ${esc(t("long.title"))}</h3>
-      <div class="dlg-hint">${esc(t("long.intro"))}</div>
-      <div class="c3d-grid">
-        <div class="c3d-form">
-          <div class="dlg-row"><span>${esc(t("long.axis"))}</span><select id="lb-axis" class="prop-input" style="width:auto;"><option value="x">X</option><option value="y">Y</option></select></div>
-          ${num("lb-shift", "long.shift", "1", "long.shiftTip")}${num("lb-start", "long.start", "1", "long.startTip")}${num("lb-overlap", "long.overlap", "0.5", "long.overlapTip")}
-          <div class="c3d-sec">${esc(t("long.pins"))}</div>
-          ${num("lb-pind", "long.pinD", "0.1")}${num("lb-pa", "long.pinAlong", "1", "long.pinAlongTip")}${num("lb-p1", "long.pin1")}${num("lb-p2", "long.pin2")}
-          ${num("lb-thick", "long.thick", "0.5")}${num("lb-spoil", "long.spoil", "0.5", "long.spoilTip")}
-          <div class="dlg-row"><span>${esc(t("long.pinTool"))}</span><select id="lb-tool" class="prop-input" style="width:170px;"></select></div>
-          <div class="dlg-hint" id="lb-warn" style="color:var(--lt-amber, #ffb454);white-space:pre-line;"></div>
-        </div>
-        <div>
-          <canvas id="lb-cv" width="900" height="420" style="width:100%;border-radius:6px;display:block;background:#16161c;"></canvas>
-          <div id="lb-list" style="margin-top:8px;display:flex;flex-direction:column;gap:6px;max-height:190px;overflow:auto;"></div>
-          <ol class="dlg-hint" style="margin:8px 0 0 18px;padding:0;">${[1, 2, 3, 4, 5].map(i => `<li>${esc(t("long.step" + i))}</li>`).join("")}</ol>
-        </div>
-      </div>
-      <div class="dlg-buttons"><button id="lb-close" class="btn-secondary" style="margin-left:auto;">${esc(t("dlg.close"))}</button></div>
-    </div>`;
-  document.body.appendChild(ov);
-  const $ = <E extends HTMLElement = HTMLInputElement>(id: string) => ov.querySelector("#" + id) as E;
-  for (const id of ids) {
-    $(id).addEventListener("input", () => ctl.input(id, $(id).value));
-    $(id).addEventListener("change", () => { $(id).blur(); ctl.change(); });
-  }
-  $<HTMLSelectElement>("lb-axis").addEventListener("change", () => ctl.axis($<HTMLSelectElement>("lb-axis").value));
-  $<HTMLSelectElement>("lb-tool").addEventListener("change", () => ctl.tool($<HTMLSelectElement>("lb-tool").value));
-  ov.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") ctl.close(); });
-  $<HTMLButtonElement>("lb-close").onclick = ctl.close;
-  return {
-    alive: () => ov.isConnected,
-    fill: (vals, axis, tools) => {
-      for (const id of ids) if (document.activeElement !== $(id)) $(id).value = vals[id];
-      $<HTMLSelectElement>("lb-axis").value = axis;
-      $<HTMLSelectElement>("lb-tool").innerHTML = tools.map(x => `<option value="${esc(x.id)}"${x.sel ? " selected" : ""}${x.off ? " disabled" : ""}>${esc(x.label)}</option>`).join("");
-    },
-    warn: text => { $<HTMLElement>("lb-warn").textContent = text; },
-    rows: rows => {
-      const list = $<HTMLElement>("lb-list");
-      list.textContent = "";
-      rows.forEach(({ label, info, ok }, i) => {
-        const r = document.createElement("div");
-        r.className = "dlg-row";
-        const tx = document.createElement("span"); const b = document.createElement("b"); b.textContent = label; const sm = document.createElement("small"); sm.textContent = " " + info; sm.style.color = "var(--text-muted)"; tx.append(b, sm);
-        const bt = document.createElement("span"); bt.style.cssText = "display:flex;gap:6px;flex:none;";
-        const load = document.createElement("button"); load.type = "button"; load.className = "btn-primary btn-compact"; load.textContent = t("c3d.load"); load.disabled = !ok;
-        load.onclick = () => ctl.load(i);
-        const sv = document.createElement("button"); sv.type = "button"; sv.className = "btn-secondary btn-compact"; sv.textContent = "💾"; sv.setAttribute("aria-label", t("c3d.save")); sv.title = t("c3d.save"); sv.disabled = !ok;
-        sv.onclick = () => void ctl.save(i);
-        bt.append(load, sv); r.append(tx, bt); list.append(r);
-      });
-    },
-    canvas: () => $<HTMLCanvasElement>("lb-cv"),
-    remove: () => ov.remove(),
   };
 }

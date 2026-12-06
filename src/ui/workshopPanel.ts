@@ -10,7 +10,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { t, T, tip, keysWithPrefix } from "../i18n/i18n";
-import { options } from "../editor/editorState";
 import { loadRustUi } from "../rustUi";
 import { panelHtml, WS_PRESET_KEYS } from "./panelTpl";
 
@@ -102,68 +101,19 @@ export function workshopPanelHtml(): string {
     </div>`;
 }
 
-function field(k: keyof WorkshopDevice, labelKey: string, d: WorkshopDevice, type = "text", ph = "") {
-  return `<label class="ws-field" ${tip(labelKey + "Tip")}><span>${T(labelKey)}</span>` +
-    `<input type="${type}" data-k="${k}" value="${esc(String(d[k] ?? ""))}" ${ph ? `placeholder="${esc(ph)}"` : ""} ${type === "password" ? `autocomplete="off"` : ""} spellcheck="false"></label>`;
-}
-
-function deviceHtml(d: WorkshopDevice, i: number): string {
-  const http = `
-    <label class="ws-field"><span>${T("ws.method")}</span><select data-k="method">
-      ${["GET", "POST", "PUT"].map(m => `<option ${d.method === m ? "selected" : ""}>${m}</option>`).join("")}
-    </select></label>
-    ${field("onUrl", "ws.onUrl", d, "text", "http://192.168.1.50/relay/0?turn=on")}
-    ${d.method !== "GET" ? field("onBody", "ws.onBody", d) : ""}
-    ${field("offUrl", "ws.offUrl", d, "text", "http://192.168.1.50/relay/0?turn=off")}
-    ${d.method !== "GET" ? field("offBody", "ws.offBody", d) : ""}
-    ${field("token", "ws.token", d, "password")}`;
-  const mqtt = `
-    <div class="ws-hostport">${field("host", "ws.host", d, "text", "192.168.1.10")}${field("port", "ws.port", d, "number")}</div>
-    <div class="ws-hostport">${field("user", "ws.user", d)}${field("password", "ws.password", d, "password")}</div>
-    ${field("topic", "ws.topic", d, "text", "cmnd/tasmota/POWER")}
-    <div class="ws-hostport">${field("onPayload", "ws.onPayload", d)}${field("offPayload", "ws.offPayload", d)}</div>`;
-  return `
-    <div class="ws-dev ${d.enabled ? "" : "ws-off"}" data-i="${i}">
-      <div class="ws-head">
-        <input type="checkbox" data-k="enabled" ${d.enabled ? "checked" : ""} ${tip("ws.enabledTip")}>
-        <input type="text" data-k="name" class="ws-name" value="${esc(d.name)}" placeholder="${esc(t("ws.namePh"))}" data-i18n-ph="ws.namePh">
-        <select data-k="kind" ${tip("ws.kindTip")}>
-          <option value="http" ${d.kind === "http" ? "selected" : ""}>HTTP</option>
-          <option value="mqtt" ${d.kind === "mqtt" ? "selected" : ""}>MQTT</option>
-        </select>
-        <button class="btn-secondary btn-compact" data-act="del" ${tip("ws.delTip")}>🗑</button>
-      </div>
-      ${d.kind === "mqtt" ? mqtt : http}
-      <label class="prop-row" ${tip("ws.delayTip")}>${T("ws.delay")}<input type="number" data-k="delay" class="prop-input" min="0" max="3600" step="5" value="${esc(String(d.delay))}"></label>
-      <div class="rp-grid2">
-        <button class="btn-secondary btn-compact" data-act="on">⚡ ${T("ws.testOn")}</button>
-        <button class="btn-secondary btn-compact" data-act="off">⭘ ${T("ws.testOff")}</button>
-      </div>
-    </div>`;
-}
-
 const FIELDS: (keyof WorkshopDevice)[] = ["onUrl", "onBody", "offUrl", "offBody", "token", "host", "port", "user", "password", "topic", "onPayload", "offPayload", "delay"];
 
+/** Liste zeichnet Rust (src-ui/wsw.rs); Klicks und Eingaben werden unten in initWorkshopPanel gelesen */
 function render() {
   const list = document.getElementById("ws-list");
   if (!list) return;
-  if (options.rust2d) {
-    void loadRustUi().then(ui => {
-      // Schalter inzwischen aus oder Rust fehlt: die bisherige Liste
-      if (!ui?.mount_ws_list || !options.rust2d) { renderTs(list); return; }
-      const texts = Object.fromEntries(keysWithPrefix("ws.").map(k => [k, t(k)]));
-      // Felder als Text, wie sie im bisherigen Feld standen; nur in die Felder, nie in die Konsole
-      const data = devices.map(d => ({ name: d.name, kind: d.kind, enabled: d.enabled, method: d.method,
-        f: Object.fromEntries(FIELDS.map(k => [k, String(d[k] ?? "")])) }));
-      ui.mount_ws_list(list, JSON.stringify(texts), JSON.stringify(data));
-    });
-    return;
-  }
-  renderTs(list);
-}
-
-function renderTs(list: HTMLElement) {
-  list.innerHTML = devices.length ? devices.map(deviceHtml).join("") : `<div class="tool-scope">${T("ws.none")}</div>`;
+  void loadRustUi().then(ui => {
+    const texts = Object.fromEntries(keysWithPrefix("ws.").map(k => [k, t(k)]));
+    // Felder als Text; nur in die Felder, nie in die Konsole
+    const data = devices.map(d => ({ name: d.name, kind: d.kind, enabled: d.enabled, method: d.method,
+      f: Object.fromEntries(FIELDS.map(k => [k, String(d[k] ?? "")])) }));
+    ui!.mount_ws_list(list, JSON.stringify(texts), JSON.stringify(data));
+  });
 }
 
 function readField(el: HTMLInputElement | HTMLSelectElement, d: WorkshopDevice): boolean {
