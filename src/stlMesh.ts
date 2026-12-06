@@ -170,26 +170,14 @@ function openStl(mesh: WeldedMesh) {
   openMesh = mesh;
 }
 
-export function stlRun<T>(mesh: WeldedMesh, job: Record<string, unknown> & { op: string }): T {
+export function stlRun<T>(mesh: WeldedMesh, job: Record<string, unknown> & { op: string }, retried = false): T {
   openStl(mesh);
   const r = rustNow<T>("stl_run", job);
   if (r !== null) return r;
-  // nach einem Absturz lädt die WebAssembly-Datei neu und hat das Netz vergessen: einmal neu schicken
-  if (openMesh === mesh) { openMesh = null; return stlRun(mesh, job); }
+  // nach einem Absturz lädt die WebAssembly-Datei neu und hat das Netz vergessen: einmal neu schicken (nur einmal –
+  // lehnt Rust den Auftrag selbst ab, lief das sonst endlos bis zum Stapelüberlauf)
+  if (!retried && openMesh === mesh) { openMesh = null; return stlRun(mesh, job, true); }
   throw new Error(`stl_run ${job.op}: Rust (WebAssembly) is not available`);
-}
-
-export interface StlShade { fit: { scale: number; cx: number; cy: number; cu: number; cv: number; cw: number }; w: number; h: number; rgba: Uint8ClampedArray<ArrayBuffer> }
-
-/** Schattiertes Bild für den STL-Dialog aus Rust (stlshade.rs): Leinwand W × H, Bild in doppelter Größe. null = Rust nicht da */
-export function stlShade(mesh: WeldedMesh, view: string, W: number, H: number): StlShade | null {
-  try { openStl(mesh); } catch { return null; }
-  let r = rustNowBin("stl_shade", new TextEncoder().encode(JSON.stringify({ view, w: W, h: H })));
-  // nach einem Absturz lädt die WebAssembly-Datei neu und hat das Netz vergessen: einmal neu schicken
-  if (!r) { openMesh = null; try { openStl(mesh); } catch { return null; } r = rustNowBin("stl_shade", new TextEncoder().encode(JSON.stringify({ view, w: W, h: H }))); }
-  if (!r || r.body.byteLength !== r.head.w * r.head.h * 4) return null;
-  const { w, h, ...fit } = r.head;
-  return { fit, w, h, rgba: new Uint8ClampedArray(r.body) };
 }
 
 export function sliceMesh(mesh: WeldedMesh, vc: ViewCoords, height: number): SliceResult {

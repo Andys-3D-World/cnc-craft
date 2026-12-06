@@ -45,6 +45,12 @@ mod askw;
 mod layerw;
 mod cmdkw;
 mod recipew;
+mod stlw;
+#[path = "../src-tauri/src/stlslice.rs"]
+#[allow(dead_code)]
+mod stlslice;
+#[path = "../src-wasm/stlshade.rs"]
+mod stlshade;
 // HTML der Fenster „Laser-Ebene“ / „Plasma-Schnitt“ (dieselbe Datei wie in src-wasm, dort mit Zeichen-Test)
 #[path = "../src-wasm/layerdlg.rs"]
 mod layerdlg;

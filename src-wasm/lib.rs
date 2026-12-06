@@ -1097,31 +1097,6 @@ fn dispatch_bin(cmd: &str, data: &[u8]) -> Result<Vec<u8>, String> {
             })
         }
         "rotary_wrap" => rotary_wrap(data),
-        // Schattiertes Bild der offenen STL-Sitzung (stlshade.rs): JSON { view, w, h } (Leinwand). Antwort: Kopf mit der
-        // Einpassung { scale, cx, cy, cu, cv, cw, w, h } (w, h = doppelte Größe), dann RGBA
-        "stl_shade" => {
-            let a: Value = serde_json::from_slice(data).map_err(|e| e.to_string())?;
-            let view: String = parse(&a, "view")?;
-            let (w, h): (usize, usize) = (parse(&a, "w")?, parse(&a, "h")?);
-            if w == 0 || h == 0 || w > 4000 || h > 4000 {
-                return Err("stl_shade: size".into());
-            }
-            STL.with(|s| {
-                let mut g = s.borrow_mut();
-                let ses = g.as_mut().ok_or("stl: no mesh open")?;
-                if !ses.views.contains_key(&view) {
-                    let vc = stlslice::view_coords(&ses.mesh, &view)?;
-                    let slab = stlslice::slab_index(&ses.mesh, &vc);
-                    ses.views.insert(view.clone(), (vc, slab));
-                }
-                let (fit, px) = stlshade::shade(&ses.mesh, &ses.views[&view].0, w, h);
-                let head = json!({ "scale": fit.scale, "cx": fit.cx, "cy": fit.cy, "cu": fit.cu, "cv": fit.cv, "cw": fit.cw, "w": w * 2, "h": h * 2 }).to_string();
-                let mut out = (head.len() as u32).to_le_bytes().to_vec();
-                out.extend(head.as_bytes());
-                out.extend(px);
-                Ok(out)
-            })
-        }
         // Fräsergebnis als Netz (carvemesh.rs): Kopf (u32 Länge + JSON { nx, ny, x0, y0, cs, t, smooth, cyl?, shift? }), dann die Höhen als f32.
         // Antwort: Kopf { verts, n }, dann je Eckpunkt 8 × f32, dann n Eckennummern als u32
         "carve_surface" => {

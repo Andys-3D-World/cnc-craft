@@ -1,4 +1,5 @@
-//! SCHATTIERTES 3D-BILD FÜR DEN STL-DIALOG – wie project() und rasterize() in src/stlPreview.ts, jetzt in Rust:
+//! SCHATTIERTES 3D-BILD FÜR DEN STL-DIALOG – früher project() und rasterize() in src/stlPreview.ts (gelöscht); das Fenster
+//! (src-ui/stlw.rs) ruft es direkt auf:
 //! schräg von oben gesehen, eigener Tiefenpuffer (z-Buffer) in doppelter Auflösung, je Dreieck ein Grauton aus dem
 //! Licht. Kein Sortieren: auch Millionen Dreiecke dauern nur Sekundenbruchteile. Das Verkleinern (glatte Kanten) macht
 //! das Fenster. Zahlen wie im Fenster: Bildschirm-Lage und Tiefenpuffer als f32 (dort Float32Array).
