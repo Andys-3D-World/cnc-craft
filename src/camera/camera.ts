@@ -27,6 +27,10 @@ import { cameraUnderlay } from "./cameraOverlay";
 import { openAlignWizard } from "./cameraAlign";
 import { openMaterialDialog } from "./materialDialog";
 import { clampCentre, parseOffsetValue } from "./cameraOffset";
+import { options } from "../editor/editorState";
+import { loadRustUi } from "../rustUi";
+import { rustNow } from "../wasm/rustNow";
+import { camWire } from "./camWinState";
 import { crosshairHtml, initCameraZero, positionCrosshair, wireCameraZero, zeroPanelHtml, syncCameraZero, stopCrosshairAdjust } from "./cameraZero";
 
 export interface CamCalib {
@@ -91,6 +95,8 @@ let recTimer: ReturnType<typeof setInterval> | null = null;
 let overlayTimer: ReturnType<typeof setTimeout> | null = null;
 let ipRefresh: ReturnType<typeof setInterval> | null = null;
 const warper = new Warper();
+/** Rust-Oberfläche, wenn das Fenster aus Rust kommt (src-ui/camw.rs); null = bisheriges Fenster */
+let rui: any = null;
 
 function esc(s: string): string {
   return s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c] as string));
@@ -99,9 +105,14 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getEleme
 
 /** Einzelbild-Adresse (…/capture, snapshot.jpg) statt Videostrom? Dann muss die Anzeige erneuert werden */
 function isStreamUrl(u: string): boolean {
+  const r = rustNow<{ stream: boolean }>("cam_win", { url: u });
+  if (r && typeof r.stream === "boolean") return r.stream;
   return /stream|mjpe?g|video|action=stream|:81\b/i.test(u);
 }
+/** Adresse der IP-Kamera – Rechnung in Rust (src-wasm/camwin.rs), sonst wie bisher */
 function normUrl(u: string): string {
+  const r = rustNow<{ norm: string }>("cam_win", { url: u });
+  if (r && typeof r.norm === "string") return r.norm;
   const s = u.trim();
   if (!s) return "";
   return /^[a-z]+:\/\//i.test(s) ? s : "http://" + s;
@@ -331,6 +342,7 @@ function stopRecording(keep = true) {
 }
 
 function syncRec() {
+  if (rui) { rui.camera_window_rec(recorder ? Math.floor((Date.now() - recStart) / 1000) : -1); return; }
   const el = $("cam-rec");
   if (!el) return;
   if (!recorder) { el.style.display = "none"; return; }
@@ -344,6 +356,7 @@ function syncRec() {
 // ---------------------------------------------------------------------
 
 export function setStatus(text: string, warn = false) {
+  if (rui) { rui.camera_window_status(text, warn); return; }
   const el = $("cam-status");
   if (!el) return;
   el.textContent = text;
@@ -373,6 +386,12 @@ function showView() {
   if (ipRefresh) { clearInterval(ipRefresh); ipRefresh = null; }
   box.querySelectorAll("video, img").forEach(e => e.remove());
   const empty = $("cam-empty")!;
+  // Hinweis im Bild: im Rust-Fenster über camera_window_empty (Text = undefined: bleibt)
+  const setEmpty = (show: boolean, text?: string) => {
+    if (rui) { rui.camera_window_empty(show, text); return; }
+    empty.style.display = show ? "" : "none";
+    if (text !== undefined) empty.textContent = text;
+  };
   const tf = `${cam.rot180 ? "rotate(180deg) " : ""}${cam.mirror ? "scaleX(-1)" : ""}`.trim();
   if (cam.source === "device" && stream) {
     const v = document.createElement("video");
@@ -382,14 +401,14 @@ function showView() {
     v.addEventListener("loadedmetadata", positionCrosshair);
     box.prepend(v);
     void v.play().catch(() => {});
-    empty.style.display = "none";
+    setEmpty(false);
   } else if (cam.source === "ip" && cam.url) {
     const img = document.createElement("img");
     const url = normUrl(cam.url);
     img.style.transform = tf;
     img.alt = "";
-    img.onerror = () => { empty.style.display = ""; empty.textContent = t("cam.ipNoView"); };
-    img.onload = () => { empty.style.display = "none"; positionCrosshair(); };
+    img.onerror = () => setEmpty(true, t("cam.ipNoView"));
+    img.onload = () => { setEmpty(false); positionCrosshair(); };
     img.src = url;
     if (!isStreamUrl(url)) {
       // Einzelbild-Adresse: regelmäßig neu laden
@@ -397,8 +416,7 @@ function showView() {
     }
     box.prepend(img);
   } else {
-    empty.style.display = "";
-    empty.textContent = t("cam.pickSource");
+    setEmpty(true, t("cam.pickSource"));
   }
   positionCrosshair();
 }
@@ -444,6 +462,16 @@ async function selectSource(val: string) {
 /** Knöpfe/Anzeigen an den Zustand anpassen */
 function syncWindow() {
   if (!win) return;
+  if (rui) {
+    // welche Knöpfe gehen und was sie zeigen, rechnet Rust (src-wasm/camwin.rs) aus den Werten
+    const st = camWire({ rot180: cam.rot180, mirror: cam.mirror, overlay: cam.overlay, xh: cam.xh, live: cam.live, opacity: cam.opacity,
+      source: cam.source, url: cam.url, stream: !!stream, rec: !!recorder });
+    if (st !== null) rui.camera_window_sync(st);
+    $("camera-btn")?.classList.toggle("active", win.style.display !== "none");
+    syncRec();
+    syncCameraZero();
+    return;
+  }
   const on = (id: string, v: boolean) => $(id)?.classList.toggle("active", v);
   on("cam-rot", cam.rot180); on("cam-mir", cam.mirror); on("cam-ovl", cam.overlay); on("cam-xh-btn", cam.xh);
   const rec = $<HTMLButtonElement>("cam-recbtn");
@@ -469,6 +497,7 @@ function syncWindow() {
 
 function placeWindow() {
   if (!win) return;
+  if (rui) { rui.camera_window_place(camWire(cam.win) ?? "null"); return; }
   const vw = window.innerWidth, vh = window.innerHeight;
   const w = Math.min(Math.max(cam.win?.w || 420, 300), vw - 20);
   const h = Math.min(Math.max(cam.win?.h || 380, 240), vh - 20);
@@ -574,8 +603,43 @@ function rememberWin() {
   }, 300);
 }
 
+/** Schalter „Rust“: Fenster aus Rust (src-ui/camw.rs). Bild, Foto, Aufnahme und Überlagerung bleiben hier: Klicks
+ *  kommen über act(), der Zustand geht mit syncWindow/setStatus/syncRec zurück. Ohne Rust das bisherige Fenster */
+async function buildWindowRust(): Promise<boolean> {
+  if (!options.rust2d) return false;
+  const ui = await loadRustUi();
+  if (win) return true; // zweimal schnell geklickt: schon gebaut
+  if (!ui?.open_camera_window) return false;
+  const texts = Object.fromEntries(["cam.title", "cam.srcTip", "upd.close", "cam.urlTip", "cam.photoTip", "cam.photo", "cam.recTip", "cam.rec",
+    "cam.recStop", "cam.rotTip", "cam.mirTip", "camz.xhTip", "camz.xh", "cam.ovlTip", "cam.ovl", "cam.alignTip", "cam.align", "mat.btnTip",
+    "mat.btn", "cam.opacity", "cam.liveTip", "cam.live", "cam.still", "cam.refreshTip"].map(k => [k, t(k)]));
+  const applyUrl = (v: string) => { cam.url = v; saveCam(); showView(); setStatus(cam.url ? calibText() : t("cam.ipHint")); syncWindow(); if (cam.overlay) startOverlayLoop(); };
+  const acts: Record<string, (v: any) => void> = {
+    close: () => closeWindow(),
+    src: (v: string) => void selectSource(v),
+    url: (v: string) => applyUrl(v),
+    photo: () => void takePhoto(),
+    rec: () => (recorder ? stopRecording(true) : startRecording()),
+    rot: () => { cam.rot180 = !cam.rot180; saveCam(); showView(); syncWindow(); if (cam.overlay) void renderOverlay(); },
+    mir: () => { cam.mirror = !cam.mirror; saveCam(); showView(); syncWindow(); if (cam.overlay) void renderOverlay(); },
+    ovl: () => setOverlay(!cam.overlay),
+    align: () => openAlign(),
+    mat: () => openMaterialDialog(log),
+    opacity: (v: number) => { cam.opacity = v; cameraUnderlay.opacity = cam.opacity; saveCam(); window.dispatchEvent(new Event("cnc-redraw")); },
+    live: () => { cam.live = !cam.live; saveCam(); syncWindow(); if (cam.live) startOverlayLoop(); else stopOverlayLoop(); },
+    refresh: () => { void renderOverlay(); },
+    win: (v: { x: number; y: number; w: number; h: number }) => { cam.win = v; saveCam(); },
+  };
+  rui = ui;
+  ui.open_camera_window(JSON.stringify(texts), cam.url, zeroPanelHtml(), crosshairHtml(), { act: (name: string, v: unknown) => acts[name]?.(v) });
+  win = $("cam-win");
+  if (!win) { rui = null; return false; }
+  wireCameraZero();
+  return true;
+}
+
 export async function openWindow() {
-  if (!win) buildWindow();
+  if (!win && !(await buildWindowRust())) buildWindow();
   win!.style.display = "";
   placeWindow();
   await fillSources();
@@ -622,7 +686,7 @@ function openAlign() {
 function rebuild() {
   if (!win) return;
   const open = win.style.display !== "none";
-  win.remove();
+  if (rui) { rui.camera_window_drop(); rui = null; } else win.remove();
   win = null;
   if (open) void openWindow();
 }

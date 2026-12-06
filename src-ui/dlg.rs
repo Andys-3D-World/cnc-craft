@@ -106,6 +106,14 @@ pub fn close_slot(slot: &'static str) {
     );
 }
 
+/// Fenster auf einem eigenen Platz sofort wegnehmen (nicht aus einem Klick des Fensters selbst heraus)
+pub fn drop_slot(slot: &'static str) {
+    if let Some((handle, el)) = SLOTS.with(|s| s.borrow_mut().remove(slot)) {
+        drop(handle);
+        el.remove();
+    }
+}
+
 /// übersetzte Texte (Schlüssel → Text) – fehlt einer, steht der Schlüssel da (wie t() im Fenster)
 #[derive(Clone, Copy)]
 pub struct Texts(StoredValue<HashMap<String, String>>);

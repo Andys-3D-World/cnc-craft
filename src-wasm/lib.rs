@@ -32,6 +32,7 @@ pub mod smalldlg;
 pub mod connlist;
 pub mod shapelib;
 pub mod tcread;
+pub mod camwin;
 
 #[path = "../src-tauri/src/jsmath.rs"] pub mod jsmath;
 #[path = "../src-tauri/src/gcodesim.rs"] pub mod gcodesim;
@@ -211,6 +212,7 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
         // Formen-Bibliothek: Pfade, Umriss, Datei zum Einfügen (shapelib.rs, früher in shapeLibrary.ts)
         "shape_lib" => shapelib::run(a)?,
         "tc_read" => tcread::run(a)?,
+        "cam_win" => camwin::run(a)?,
         "facing_gcode" => {
             let texts = a["texts"].as_object().ok_or("facing_gcode: texts")?.iter().map(|(k, v)| (k.clone(), v.as_str().unwrap_or("").to_string())).collect();
             let num = |k: &str| a.get(k).and_then(|v| v.as_f64()).unwrap_or(f64::NAN);

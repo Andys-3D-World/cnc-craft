@@ -73,6 +73,10 @@ mod jobdlg;
 mod smallw;
 mod slw;
 mod tcw;
+mod camw;
+#[path = "../src-wasm/camwin.rs"]
+#[allow(dead_code)]
+mod camcalc;
 #[path = "../src-wasm/tcread.rs"]
 #[allow(dead_code)]
 mod tcread;
