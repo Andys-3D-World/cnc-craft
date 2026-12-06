@@ -92,6 +92,7 @@ mod rotaryw;
 mod laserw;
 mod placesw;
 mod opsw;
+mod panelsw;
 #[path = "../src-tauri/src/remnants.rs"]
 mod remnants;
 #[path = "../src-wasm/serialtext.rs"]

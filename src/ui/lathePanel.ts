@@ -8,6 +8,8 @@ import { machine, canCommand, sendAndWait } from "../machine";
 import { probeRunning } from "../probe";
 import { streamState } from "../machineStream";
 import { panelHtml } from "./panelTpl";
+import { options } from "../editor/editorState";
+import { loadRustUi } from "../rustUi";
 
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
 
@@ -21,6 +23,32 @@ export function latheZeroHtml(): string {
 }
 
 export function initLathePanel(log: (s: string) => void, redraw: () => void) {
+  // Schalter „Rust“: Übersicht und Knöpfe verdrahtet src-ui/panelsw.rs; Prüfen und Senden des Nullpunkts bleiben hier (latheZero)
+  if (options.rust2d) {
+    const host = {
+      t: (k: string, v?: Record<string, string | number>) => t(k, v), log, redraw, state: () => state, isLathe: () => isLathe(), settings: latheSettings,
+      open: (done: () => void) => openLatheDialog(log, done), save: () => saveLathe(), plan: (shapes: any[]) => planFromDesign(shapes),
+      issues: (p: any) => issueTexts(p), zero: (axis: "X" | "Z") => { void latheZero(axis, log); }, modeEvent: MODE_CHANGED,
+    };
+    void loadRustUi().then(ui => ui?.lathe_panel_init ? ui.lathe_panel_init(host) : initLathePanelTs(log, redraw));
+    return;
+  }
+  initLathePanelTs(log, redraw);
+}
+
+/** Nullpunkt der Drehbank: setzt nur den Wert der jetzigen Stelle, es fährt nichts */
+async function latheZero(axis: "X" | "Z", log: (s: string) => void) {
+  const v = parseFloat((document.getElementById(axis === "X" ? "lathe-zx" : "lathe-zz") as HTMLInputElement | null)?.value as string);
+  if (!Number.isFinite(v) || (axis === "X" && !(v > 0))) { log(t("lathe.zeroBad")); return; }
+  if (!machine.connected) { log(t("conn.connectFirst")); return; }
+  if (probeRunning()) { log(t("pr.running")); return; }
+  if (!canCommand() || (machine.job.active && !machine.job.paused) || (streamState.isRunning && !machine.job.paused) || /^(Run|Jog|Home|Alarm)/.test(machine.status.state || "")) { log(t("m.jogNotIdle", { s: esc(machine.status.state || "") })); return; }
+  const o = latheSettings.out, val = axis === "X" ? (o.xMode === "dia" || o.xMode === "g7" ? v : v / 2) * o.xSign : v;
+  const a = await sendAndWait(`G21 G10 L20 P0 ${axis}${val.toFixed(3)}`, 4000, true);
+  log(a.ok ? t("lathe.zeroDone", { a: axis, v: val.toFixed(3) }) : t("lathe.zeroFailed"));
+}
+
+function initLathePanelTs(log: (s: string) => void, redraw: () => void) {
   const $ = (id: string) => document.getElementById(id) as any;
   const refresh = () => {
     const info = $("lathe-info");
@@ -38,19 +66,8 @@ export function initLathePanel(log: (s: string) => void, redraw: () => void) {
     m.hard.slice(0, 2).forEach(x => log(`${t("log.warning")} ${x}`));
     refresh(); redraw();
   });
-  // Nullpunkt: setzt nur den Wert der jetzigen Stelle, es fährt nichts
-  const zero = async (axis: "X" | "Z") => {
-    const v = parseFloat($(axis === "X" ? "lathe-zx" : "lathe-zz").value);
-    if (!Number.isFinite(v) || (axis === "X" && !(v > 0))) { log(t("lathe.zeroBad")); return; }
-    if (!machine.connected) { log(t("conn.connectFirst")); return; }
-    if (probeRunning()) { log(t("pr.running")); return; }
-    if (!canCommand() || (machine.job.active && !machine.job.paused) || (streamState.isRunning && !machine.job.paused) || /^(Run|Jog|Home|Alarm)/.test(machine.status.state || "")) { log(t("m.jogNotIdle", { s: esc(machine.status.state || "") })); return; }
-    const o = latheSettings.out, val = axis === "X" ? (o.xMode === "dia" || o.xMode === "g7" ? v : v / 2) * o.xSign : v;
-    const a = await sendAndWait(`G21 G10 L20 P0 ${axis}${val.toFixed(3)}`, 4000, true);
-    log(a.ok ? t("lathe.zeroDone", { a: axis, v: val.toFixed(3) }) : t("lathe.zeroFailed"));
-  };
-  $("lathe-zx-set")?.addEventListener("click", () => zero("X"));
-  $("lathe-zz-set")?.addEventListener("click", () => zero("Z"));
+  $("lathe-zx-set")?.addEventListener("click", () => latheZero("X", log));
+  $("lathe-zz-set")?.addEventListener("click", () => latheZero("Z", log));
   window.addEventListener(MODE_CHANGED, refresh);
   window.addEventListener("cnc-lathe-changed", refresh);
   setInterval(() => { if (isLathe() && !document.hidden) refresh(); }, 1500);
