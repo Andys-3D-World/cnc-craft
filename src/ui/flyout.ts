@@ -12,48 +12,17 @@
  * editor/commands.ts verbunden.
  */
 import { icon } from "./icons";
-import { tip, t } from "../i18n/i18n";
+import { t } from "../i18n/i18n";
+import type { FlyItem } from "./toolbarTpl";
 
 const KEY = "cnc_craft_fly";
 let last: Record<string, string> = {};
 try { last = JSON.parse(localStorage.getItem(KEY) || "{}") || {}; } catch { last = {}; }
 const remember = () => { try { localStorage.setItem(KEY, JSON.stringify(last)); } catch { /* egal */ } };
 
-type Item = [id: string, ico: string, tipKey: string];
-
-/** Gruppe mit Zeichen-Werkzeugen (data-tool) */
-export function flyTools(group: string, items: Item[], size = 20): string {
-  const cur = items.find(i => i[0] === last[group]) || items[0];
-  return `<div class="fly fly-left" data-fly="${group}">
-    <button class="btn-tool-icon fly-btn" data-tool="${cur[0]}" data-fly-btn ${tip("fly." + group)}>${icon(cur[1], size)}<i class="fly-tri"></i></button>
-    <div class="fly-menu">${items.map(([id, ico, k]) =>
-      `<button class="btn-tool-icon fly-item" data-tool="${id}" data-ico="${ico}" ${tip(k)}><span class="fly-chip">${icon(ico, 18)}</span><span class="fly-lbl"></span><kbd class="fly-kbd"></kbd></button>`).join("")}</div>
-  </div>`;
-}
-
-/** Gruppe mit Befehlen (data-cmd); side = wohin die Liste aufklappt */
-export function flyCmds(group: string, ico: string, items: Item[], side: "down" | "left" = "down", size = 18, more: { label?: string; extra?: string } = {}): string {
-  const btnCls = side === "left" ? "btn-tool-icon" : "btn-cmd";
-  return `<div class="fly fly-${side}" data-fly="${group}">
-    <button class="${btnCls} fly-btn${more.label ? " fly-btn-text" : ""}" data-fly-btn ${tip("fly." + group)}>${icon(ico, size)}${more.label || ""}<i class="fly-tri"></i></button>
-    <div class="fly-menu">${items.map(([id, i, k]) =>
-      `<button class="btn-cmd fly-item" data-cmd="${id}" ${tip(k)}><span class="fly-chip">${icon(i, 18)}</span><span class="fly-lbl"></span><kbd class="fly-kbd"></kbd></button>`).join("")}${more.extra || ""}</div>
-  </div>`;
-}
-
-/**
- * Große Befehls-Gruppe als Tafel: Spalten mit Überschrift, jeder Eintrag mit farbigem Symbol. Die Knöpfe bleiben .fly-item mit data-cmd,
- * Name und Hinweis kommen wie sonst aus dem Hinweis-Text. Spalten-Überschrift: fly.grp.<Spalte>.
- */
-export function flyGroups(group: string, ico: string, cols: [string, Item[]][], size = 20, side: "down" | "left" = "left"): string {
-  const btnCls = side === "left" ? "btn-tool-icon" : "btn-cmd";
-  return `<div class="fly fly-${side}" data-fly="${group}">
-    <button class="${btnCls} fly-btn" data-fly-btn ${tip("fly." + group)}>${icon(ico, size)}<i class="fly-tri"></i></button>
-    <div class="fly-menu fly-board">${cols.map(([col, items]) => `<div class="fly-col fly-col-${col}">
-      <div class="fly-col-head" data-grp="${col}">${t("fly.grp." + col)}</div>
-      ${items.map(([id, i, k]) => `<button class="btn-cmd fly-item" data-cmd="${id}" ${tip(k)}><span class="fly-chip">${icon(i, 20)}</span><span class="fly-lbl"></span><kbd class="fly-kbd"></kbd></button>`).join("")}
-    </div>`).join("")}</div>
-  </div>`;
+/** zuletzt benutztes Werkzeug einer Gruppe (sonst das erste); die Knöpfe selbst baut toolbarTpl.ts */
+export function flyCur(group: string, items: FlyItem[]): string {
+  return (items.find(i => i[0] === last[group]) || items[0])[0];
 }
 
 /** Name + Tastenkürzel aus dem Hinweis: "Rechteck (R) – Shift = Quadrat" → "Rechteck", "R" */

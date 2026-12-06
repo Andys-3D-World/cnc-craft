@@ -17,6 +17,7 @@ import { LAYER_COLORS } from "./laserLayers";
 import { stamp, noteRemoved, noteOrder, sortByOrder } from "./syncStamp";
 import { SPOT_MS_MIN, SPOT_MS_MAX } from "./plasmaSpot";
 import { cleanListInRust } from "./layerCutsRust";
+import { cutDlgHtml } from "./ui/layerDlgHtml";
 
 export interface PlasmaCut {
   id: string;
@@ -295,9 +296,6 @@ export function cutInfo(c: PlasmaCut): string {
   return t("plasma.info", { f: c.speed, k: c.kerf, d: c.pierceDelay });
 }
 
-function esc(s: string): string {
-  return s.replace(/[&<>"]/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch] as string));
-}
 
 // ---------------------------------------------------------------------
 // Dialog
@@ -312,30 +310,8 @@ export function openCutDialog(cut: PlasmaCut | null, onDone?: (c: PlasmaCut | nu
   const ov = document.createElement("div");
   ov.id = "tool-dialog-overlay";
   ov.className = "dlg-overlay";
-  const row = (key: string, id: string, value: number, step: string, unit: string) => `
-      <label class="dlg-row"><span>${t(key)}</span>
-        <span class="dlg-num"><input id="${id}" type="number" value="${value}" min="0" step="${step}"><em>${unit}</em></span></label>`;
-  ov.innerHTML = `
-    <div class="dlg-box" role="dialog">
-      <h3>🔥 ${t(isNew ? "plasma.newTitle" : "plasma.editTitle")}</h3>
-      <label class="dlg-row"><span>${t("laser.name")}</span>
-        <input id="pc-name" type="text" value="${esc(src.name)}" placeholder="${esc(t("plasma.namePh"))}" style="width:180px;"></label>
-      <div class="dlg-row"><span>${t("laser.color")}</span>
-        <span class="ll-colors">${LAYER_COLORS.map(c => `<button type="button" class="ll-color${c === src.color ? " active" : ""}" data-color="${c}" style="background:${c}"></button>`).join("")}</span></div>
-      ${row("laser.speed", "pc-speed", src.speed, "100", "mm/min")}
-      ${row("plasma.kerf", "pc-kerf", src.kerf, "0.1", "mm")}
-      ${row("plasma.pierceHeight", "pc-ph", src.pierceHeight, "0.1", "mm")}
-      ${row("plasma.pierceDelay", "pc-pd", src.pierceDelay, "0.1", "s")}
-      ${row("plasma.cutHeight", "pc-ch", src.cutHeight, "0.1", "mm")}
-      ${row("plasma.leadIn", "pc-lead", src.leadIn, "0.5", "mm")}
-      ${row("plasma.leadOut", "pc-leadout", src.leadOut, "0.5", "mm")}
-      <div class="dlg-hint">${t("plasma.dlgHint")}</div>
-      <div class="dlg-buttons">
-        ${!isNew && cuts.length > 1 ? `<button id="pc-del" class="btn-secondary dlg-danger">🗑</button>` : ""}
-        <button id="pc-cancel" class="btn-secondary" style="flex:1;">${t("dlg.cancel")}</button>
-        <button id="pc-ok" class="btn-primary" style="flex:2;">✔ ${t(isNew ? "tool.create" : "tool.save")}</button>
-      </div>
-    </div>`;
+  // HTML aus Rust (src-wasm/layerdlg.rs), bisherige Fassung als Ersatz in ui/layerDlgHtml.ts
+  ov.innerHTML = cutDlgHtml(t, { isNew, canDelete: !isNew && cuts.length > 1, colors: LAYER_COLORS, c: src });
   document.body.appendChild(ov);
 
   const q = (id: string) => ov.querySelector("#" + id) as HTMLInputElement;

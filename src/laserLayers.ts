@@ -16,6 +16,7 @@ import { rustOnly } from "./wasm/rustNow";
 import { stamp, noteRemoved, noteOrder, sortByOrder } from "./syncStamp";
 import { cleanScanPoints, type ScanPoint } from "./scanOffset";
 import { cleanListInRust } from "./layerCutsRust";
+import { layerDlgHtml } from "./ui/layerDlgHtml";
 
 export type LaserMode = "line" | "fill" | "fill+line";
 /** Füllen: Linien in eine Richtung, über Kreuz (zweites Mal um 90° gedreht) oder Ringe entlang der Kontur (ringFill.ts) */
@@ -357,9 +358,6 @@ export function layerInfo(l: LaserLayer): string {
     + (l.passes > 1 ? ` · ${l.passes}×` : "");
 }
 
-function esc(s: string): string {
-  return s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c] as string));
-}
 
 // ---------------------------------------------------------------------
 // Dialog: Ebene anlegen / bearbeiten
@@ -377,42 +375,8 @@ export function openLayerDialog(layer: LaserLayer | null, onDone?: (l: LaserLaye
   const ov = document.createElement("div");
   ov.id = "tool-dialog-overlay"; // gleiche ID wie der Werkzeug-Dialog -> Tastenkürzel ruhen
   ov.className = "dlg-overlay";
-  const row = (key: string, id: string, value: number, step: string, unit: string, extra = "") => `
-      <label class="dlg-row" ${extra}><span>${t(key)}</span>
-        <span class="dlg-num"><input id="${id}" type="number" value="${value}" step="${step}"><em>${unit}</em></span></label>`;
-  ov.innerHTML = `
-    <div class="dlg-box" role="dialog">
-      <h3>🔦 ${t(isNew ? "laser.newTitle" : "laser.editTitle")}</h3>
-      <label class="dlg-row"><span>${t("laser.name")}</span>
-        <input id="ll-name" type="text" value="${esc(src.name)}" style="width:180px;"></label>
-      <div class="dlg-row"><span>${t("laser.color")}</span>
-        <span class="ll-colors">${LAYER_COLORS.map(c => `<button type="button" class="ll-color${c === src.color ? " active" : ""}" data-color="${c}" style="background:${c}"></button>`).join("")}</span></div>
-      <label class="dlg-row"><span>${t("laser.modeLabel")}</span>
-        <select id="ll-mode" style="width:150px;">
-          <option value="line" ${src.mode === "line" ? "selected" : ""}>${t("laser.mode.line")}</option>
-          <option value="fill" ${src.mode === "fill" ? "selected" : ""}>${t("laser.mode.fill")}</option>
-          <option value="fill+line" ${src.mode === "fill+line" ? "selected" : ""}>${t("laser.mode.fill+line")}</option>
-        </select></label>
-      ${row("laser.power", "ll-power", src.power, "1", "%")}
-      ${row("laser.speed", "ll-speed", src.speed, "100", "mm/min")}
-      ${row("laser.passes", "ll-passes", src.passes, "1", "×")}
-      ${row("laser.interval", "ll-interval", src.interval, "0.01", "mm", 'data-fill="1"')}
-      ${row("laser.angle", "ll-angle", src.angle, "15", "°", 'data-fill="1"')}
-      <label class="dlg-row" data-fill="1" data-tip="${esc(t("laser.fillKindTip"))}"><span>${t("laser.fillKind")}</span>
-        <select id="ll-fillkind" style="width:150px;">${FILL_KINDS.map(k => `<option value="${k}" ${src.fillKind === k ? "selected" : ""}>${t("laser.fillKind." + k)}</option>`).join("")}</select></label>
-      ${row("laser.fillPower", "ll-fill-power", src.fillPower, "1", "%", 'data-both="1"')}
-      ${row("laser.fillSpeed", "ll-fill-speed", src.fillSpeed, "100", "mm/min", 'data-both="1"')}
-      ${row("laser.leadIn", "ll-leadin", src.leadIn, "0.5", "mm", `data-line="1" data-tip="${esc(t("laser.leadInTip"))}"`)}
-      ${row("laser.overcut", "ll-overcut", src.overcut, "0.5", "mm", `data-line="1" data-tip="${esc(t("laser.overcutTip"))}"`)}
-      ${row("laser.zStep", "ll-zstep", src.zStep, "0.1", "mm", `data-line="1" data-tip="${esc(t("laser.zStepTip"))}"`)}
-      <label class="dlg-row"><span>${t("laser.air")}</span><input id="ll-air" type="checkbox" ${src.air ? "checked" : ""} style="width:auto;"></label>
-      <div class="dlg-hint">${t("laser.dlgHint")}</div>
-      <div class="dlg-buttons">
-        ${!isNew && layers.length > 1 ? `<button id="ll-del" class="btn-secondary dlg-danger">🗑</button>` : ""}
-        <button id="ll-cancel" class="btn-secondary" style="flex:1;">${t("dlg.cancel")}</button>
-        <button id="ll-ok" class="btn-primary" style="flex:2;">✔ ${t(isNew ? "tool.create" : "tool.save")}</button>
-      </div>
-    </div>`;
+  // HTML aus Rust (src-wasm/layerdlg.rs), bisherige Fassung als Ersatz in ui/layerDlgHtml.ts
+  ov.innerHTML = layerDlgHtml(t, { isNew, canDelete: !isNew && layers.length > 1, colors: LAYER_COLORS, kinds: FILL_KINDS, l: src });
   document.body.appendChild(ov);
 
   const q = (id: string) => ov.querySelector("#" + id) as HTMLInputElement;

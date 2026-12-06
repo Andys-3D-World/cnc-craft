@@ -15,6 +15,7 @@ import { POSTS } from "../post/posts.ts";
 import { MAX_NAME } from "../remnants.ts";
 import { WCS_LIST } from "../wcs.ts";
 import { XY_LIMITS } from "../xyProbe.ts";
+import { TOOLBAR_TS } from "./toolbarTpl.ts";
 
 export type Tr = (key: string) => string;
 type S = Record<string, string>;
@@ -721,13 +722,14 @@ function workshopPanel(tr: Tr): string {
 
 // ---------------------------------------------------------------------------------------------------------------------
 
-/** alle Abschnitte in ihrer bisherigen TS-Fassung */
-export const PANELS_TS = {
+/** alle Abschnitte in ihrer bisherigen TS-Fassung, dazu die Werkzeugleisten (toolbarTpl.ts) */
+const SECTIONS = {
   modeSwitch, laserLayers, laserSettings, plasmaCuts, plasmaSettings, lathePanel, latheZero, plotterPen, plotterSettings,
   toolPicker, toolSummary, opsPanel, millProfilePicker, postRows, stockSection, placesSection, twoSidedSection, rotarySection,
   pinLeds, wcsRow, macroPanel, spindlePanel, probePanel, xyProbe, tcSettings, workshopPanel,
 } satisfies Record<string, (tr: Tr, s: S) => string>;
-export type PanelName = keyof typeof PANELS_TS;
+export const PANELS_TS: Record<string, (tr: Tr, s: S) => string> = { ...SECTIONS, ...TOOLBAR_TS };
+export type PanelName = keyof typeof SECTIONS | "leftBar" | "editorBar" | "placeButton" | `flyBtn.${string}`;
 
 /** Teile, die nicht aus Rust kommen dürfen, wenn sie fehlen (Stopp-Knöpfe) */
 const MUST: Partial<Record<PanelName, string>> = {

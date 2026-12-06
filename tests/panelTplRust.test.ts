@@ -1,4 +1,5 @@
-// Kleine Abschnitte der rechten Seite (Spindel, Antasten, Laser, Plasma, Drehbank, Plotter, Rohteil, Orte …): ihr HTML
+// Kleine Abschnitte der rechten Seite (Spindel, Antasten, Laser, Plasma, Drehbank, Plotter, Rohteil, Orte …) und die
+// Werkzeugleisten links und oben (toolbarTpl.ts): ihr HTML
 // kommt jetzt aus Rust (src-wasm/panels.rs, Befehl ui_panel, erzeugt von scripts/genPanelTpl.mjs). Nur Markup – die
 // Knöpfe binden weiterhin die einzelnen Module. Muss genau das geben, was PANELS_TS in src/ui/panelTpl.ts gibt:
 // alle sieben Sprachen, Texte mit & < > " ' und leere Texte.
@@ -16,6 +17,8 @@ const pick = <T>(a: T[]): T => a[Math.floor(rnd() * a.length)];
 const SLOTS: Record<string, Record<string, string>> = {
   spindlePanel: { ovMin: "10", ovMax: "200" },
   probePanel: { xyProbe: `<div id="xy">&"'</div>`, tcSettings: "" },
+  leftBar: { "fly.shapes": "<b>s</b>", "fly.curves": "", "fly.measure": "&amp;" },
+  editorBar: { matOpts: `<optgroup label="Holz"><option value="oak">Eiche</option></optgroup>` },
 };
 
 test("right-panel sections from Rust equal the window's", () => {
@@ -29,7 +32,8 @@ test("right-panel sections from Rust equal the window's", () => {
     trs.push(k => { if (!m.has(k)) m.set(k, pick(["&", "<b>", "\"x\"", "it's", "😀", k, "", "{T:x}", "a>b"]) + pick(["", "a", "<", "'"])); return m.get(k)!; });
   }
   const names = Object.keys(PANELS_TS) as PanelName[];
-  assert.equal(names.length, 26);
+  // 26 Abschnitte rechts, 3 Leisten/Knöpfe, 19 Gruppen-Knöpfe (je Werkzeug einer Werkzeug-Gruppe)
+  assert.equal(names.length, 48);
   let n = 0;
   for (const name of names) {
     const keys = rustNow<{ keys: string[] }>("ui_panel", { name, keys: true })?.keys;
@@ -48,7 +52,7 @@ test("right-panel sections from Rust equal the window's", () => {
       n++;
     }
   }
-  assert.equal(n, 26 * trs.length);
+  assert.equal(n, 48 * trs.length);
 });
 
 test("missing parts fall back to the window's own version", () => {

@@ -32,8 +32,9 @@ function template(name, f) {
 const list = Object.entries(PANELS_TS).map(([n, f]) => `    ("${n}", r##"${template(n, f)}"##),`).join("\n");
 
 const rs = `//! KLEINE ABSCHNITTE DER RECHTEN SEITE (Spindel, Antasten, Laser-Ebenen, Plasma, Drehbank, Plotter, Rohteil, Orte …)
-//! als HTML – wie PANELS_TS in src/ui/panelTpl.ts bisher (vorher direkt in den einzelnen src/ui/*Panel.ts), Zeichen
-//! für Zeichen (tests/panelTplRust.test.ts vergleicht beide).
+//! und die WERKZEUGLEISTEN (links, oben) als HTML – wie PANELS_TS in src/ui/panelTpl.ts bzw. toolbarTpl.ts bisher
+//! (vorher direkt in den einzelnen src/ui/*Panel.ts, camPanel.ts, flyout.ts), Zeichen für Zeichen
+//! (tests/panelTplRust.test.ts vergleicht beide).
 //!
 //! ERZEUGT von scripts/genPanelTpl.mjs aus src/ui/panelTpl.ts – nicht von Hand ändern, sondern dort und neu erzeugen.
 //!
@@ -73,7 +74,7 @@ mod tests {
     fn panels_build_and_stop_buttons_are_there() {
         for (name, _) in PANELS {
             let mut s = Map::new();
-            for k in ["ovMin", "ovMax", "xyProbe", "tcSettings"] {
+            for k in ["ovMin", "ovMax", "xyProbe", "tcSettings", "fly.shapes", "fly.curves", "fly.measure", "matOpts"] {
                 s.insert(k.into(), json!(""));
             }
             let h = run(&json!({ "name": name, "tx": {}, "s": s })).unwrap();

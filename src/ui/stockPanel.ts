@@ -7,7 +7,7 @@
  *  - Abfrage beim Start / beim Wechsel der Maschinenart: "Liegt die Platte noch drauf?"
  *  - Nach einem Job an der Maschine: verbrauchte Fläche automatisch markieren
  */
-import { t, tip } from "../i18n/i18n";
+import { t } from "../i18n/i18n";
 import {
   getStock, hasUsedArea, usedPercent, newPlate, undoLastMark, markFromGcode, cutWidthFor,
   setStockPose, newOwnPlate, resetPlate, findFreeSpot, stockOptions, saveStockOptions, drawStockPreview, STOCK_CHANGED, plateSnapshot, loadPlateSnapshot
@@ -18,7 +18,6 @@ import { translateShape, groupBounds, MM_TO_PIXEL } from "../shapeTransform";
 import { updateDimensionInputs } from "../uiInputs";
 import { checkpoint } from "../editor/history";
 import { generateGcodeFull } from "../cam";
-import { icon } from "./icons";
 import { drawOptions, rustDraw } from "./rustLists";
 import { panelHtml } from "./panelTpl";
 
@@ -33,9 +32,6 @@ export function stockSectionHtml(): string {
 }
 
 /** Knopf für die Werkzeugleiste */
-export function placeButtonHtml(): string {
-  return `<button id="btn-place-free" class="btn-cmd" ${tip("stock.placeTip")}>${icon("placeFree")}</button>`;
-}
 
 const asked = new Set<MachineMode>();
 
