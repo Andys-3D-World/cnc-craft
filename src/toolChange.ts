@@ -41,6 +41,7 @@ import { postCtx } from "./post/postContext";
 import { reportsInches } from "./units";
 import { needsSteps, rackRules, runsOn, slotForTool, slotOf, type Magazine, type RackBlock, type Slot, type Step } from "./magazine";
 import { rustNow } from "./wasm/rustNow";
+import { parseToolNoteWith } from "./toolNote";
 import { magazine, rackOn, saveMagazine, setInSpindle, slotNumber } from "./magazineStore";
 
 export enum TcState {
@@ -131,23 +132,7 @@ const must = (ok: boolean, why: string) => { if (cancelled || guard.tripped) thr
 
 /** Kommentar „WERKZEUGWECHSEL {i}: {name}, Durchmesser {d} mm …“ in irgendeiner Sprache → Name/Ø; null = kein Werkzeugwechsel */
 export function parseToolNote(note: string): { name: string; d: number | null } | null {
-  for (const tpl of allBuiltinTexts("gc.toolChange")) {
-    const parts = ascii(tpl).split(/(\{i\}|\{name\}|\{d\})/);
-    const keys: string[] = [];
-    const re = parts.map(p => {
-      if (p === "{i}") { keys.push("i"); return "(\\d+)"; }
-      if (p === "{d}") { keys.push("d"); return "([\\d.]+)"; }
-      if (p === "{name}") { keys.push("name"); return "(.+?)"; }
-      return p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    }).join("");
-    const m = note.match(new RegExp("^" + re + "$", "i"));
-    if (m) {
-      const g = (k: string) => m[keys.indexOf(k) + 1];
-      const d = parseFloat(g("d"));
-      return { name: g("name") || "", d: Number.isFinite(d) ? d : null };
-    }
-  }
-  return null;
+  return parseToolNoteWith(note, allBuiltinTexts("gc.toolChange").map(ascii));
 }
 
 function toolInfo(note: string, num: number | null): TcTool {

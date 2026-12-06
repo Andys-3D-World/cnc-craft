@@ -15,6 +15,7 @@
  * Während ein Job pausiert ist, schaltet "aus/an" die Spindel mit dem Spindel-Stopp-
  * Override (0x9E) – GRBL fährt sie beim Fortsetzen von selbst wieder hoch.
  */
+import { laserFire } from "../laserFire";
 import { latheSettings } from "../lathe/latheJob";
 import { isLathe } from "../machineMode";
 import { t, T, tip } from "../i18n/i18n";
@@ -114,17 +115,6 @@ function boardMaxSpindle(): number {
   const m = currentMachine();
   if (m && m.sMax > 0) return m.sMax;
   return 1000;
-}
-
-/** Laser-Testleistung in % → S-Wert */
-export function laserTestS(percent: number, sMax = maxSpindle()): number {
-  const p = Math.max(0, Math.min(100, percent));
-  return Math.round(p / 100 * sMax * 10) / 10;
-}
-
-/** Befehle zum Feuern im Stillstand (GRBL-Lasermodus feuert mit M3 nur im G1-Modus) */
-export function fireLines(s: number): string[] {
-  return machine.protocol === "grbl" ? ["G1 F100", `M3 S${s}`] : [`M3 S${s}`];
 }
 
 /** Befehle, um die THC von Hand frei-/zu sperren (null = keine THC eingestellt) */
@@ -272,9 +262,9 @@ export function initSpindlePanel(log: (s: string) => void) {
   holdButton("lf-fire", (btn) => {
     const p = parseFloat(lfPower?.value || "1") || 1;
     const maxMs = Math.max(1, Math.min(30, parseFloat(lfMax?.value || "5") || 5)) * 1000;
-    const s = laserTestS(p);
-    log(t("lf.firing", { p, s }));
-    startFire(btn, fireLines(s), maxMs);
+    const f = laserFire(p, maxSpindle(), machine.protocol === "grbl");
+    log(t("lf.firing", { p, s: f.s }));
+    startFire(btn, f.lines, maxMs);
   });
   let torchConfirmed = false;
   holdButton("pl-fire", (btn) => {

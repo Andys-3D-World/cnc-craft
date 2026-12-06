@@ -129,6 +129,25 @@ pub fn gcode(p: &Params, texts: &HashMap<String, String>, name: &str, dia: f64, 
     if res.lines.is_empty() {
         return None;
     }
+    let head = [("d", js_num(p.depth)), ("w", js_num(p.w)), ("h", js_num(p.h))];
+    Some(wrap(texts, "face.gcHead", &head, name, dia, rpm, spindle, res.lines))
+}
+
+/// Ein ganzes Fräsprogramm um fertige Bahnen (Planfräsen, Foto-V-Carve, Leisten – wie bisher in den Fenstern):
+/// Überschrift, Werkzeug, mm/absolut/XY-Ebene, sichere Höhe, Spindel an und warten, Bahnen, Spindel aus, Parken, Ende.
+/// texts = übersetzt und in ASCII (Platzhalter bleiben); head = Schlüssel der Überschrift und ihre Werte (in dieser
+/// Reihenfolge eingesetzt, wie tMm im Fenster)
+#[allow(clippy::too_many_arguments)]
+pub fn wrap(
+    texts: &HashMap<String, String>,
+    head_key: &str,
+    head: &[(&str, String)],
+    name: &str,
+    dia: f64,
+    rpm: f64,
+    spindle: &str,
+    body: Vec<String>,
+) -> String {
     let c = |key: &str, v: &[(&str, String)]| {
         let mut s = texts.get(key).cloned().unwrap_or_else(|| key.to_string());
         for (k, x) in v {
@@ -138,7 +157,7 @@ pub fn gcode(p: &Params, texts: &HashMap<String, String>, name: &str, dia: f64, 
     };
     let rpm = js_num(js_round(rpm));
     let mut out = vec![
-        c("face.gcHead", &[("d", js_num(p.depth)), ("w", js_num(p.w)), ("h", js_num(p.h))]),
+        c(head_key, head),
         c("gc.tool", &[("name", name.to_string()), ("d", to_fixed(dia, 1))]),
         format!("G21 {}", c("gc.unitMm", &[])),
         format!("G90 {}", c("gc.absolute", &[])),
@@ -147,11 +166,49 @@ pub fn gcode(p: &Params, texts: &HashMap<String, String>, name: &str, dia: f64, 
         format!("{spindle} S{rpm} {}", c("gc.spindleOn", &[("rpm", rpm.clone())])),
         format!("G4 P3 {}", c("gc.spinUp", &[])),
     ];
-    out.extend(res.lines);
+    out.extend(body);
     out.push(format!("M5 {}", c("gc.spindleOff", &[])));
     out.push(format!("G0 X0 Y0 {}", c("gc.park", &[])));
     out.push(format!("M30 {}", c("gc.end", &[])));
-    Some(out.join("\n") + "\n")
+    out.join("\n") + "\n"
+}
+
+/// Befehl "gc_wrap": {texts, head: {key, vals: [[name, Zahl oder Text]…]}, name, d, rpm, spindle, lines} → {g}
+pub fn wrap_json(a: &Value) -> Result<Value, String> {
+    let texts: HashMap<String, String> = a
+        .get("texts")
+        .and_then(|v| v.as_object())
+        .ok_or("gc_wrap: texts")?
+        .iter()
+        .map(|(k, v)| {
+            v.as_str()
+                .map(|x| (k.clone(), x.to_string()))
+                .ok_or_else(|| "gc_wrap: texts".to_string())
+        })
+        .collect::<Result<_, _>>()?;
+    let h = a.get("head").ok_or("gc_wrap: head")?;
+    let key = h.get("key").and_then(|v| v.as_str()).ok_or("gc_wrap: head")?;
+    let mut vals: Vec<(String, String)> = vec![];
+    for pair in h.get("vals").and_then(|v| v.as_array()).ok_or("gc_wrap: head")? {
+        let k = pair.get(0).and_then(|v| v.as_str()).ok_or("gc_wrap: head")?;
+        let x = match pair.get(1) {
+            Some(Value::String(s)) => s.clone(),
+            Some(v) if v.is_number() => js_num(v.as_f64().unwrap_or(f64::NAN)),
+            _ => return Err("gc_wrap: head".into()),
+        };
+        vals.push((k.to_string(), x));
+    }
+    let head: Vec<(&str, String)> = vals.iter().map(|(k, x)| (k.as_str(), x.clone())).collect();
+    let num = |k: &str| a.get(k).and_then(|v| v.as_f64()).ok_or_else(|| format!("gc_wrap: {k}"));
+    let str_ = |k: &str| a.get(k).and_then(|v| v.as_str()).ok_or_else(|| format!("gc_wrap: {k}"));
+    let lines: Vec<String> = a
+        .get("lines")
+        .and_then(|v| v.as_array())
+        .ok_or("gc_wrap: lines")?
+        .iter()
+        .map(|v| v.as_str().map(String::from).ok_or_else(|| "gc_wrap: lines".to_string()))
+        .collect::<Result<_, _>>()?;
+    Ok(json!({ "g": wrap(&texts, key, &head, str_("name")?, num("d")?, num("rpm")?, str_("spindle")?, lines) }))
 }
 
 /// Parameter aus JSON (FacingParams des Fensters)

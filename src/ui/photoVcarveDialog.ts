@@ -2,6 +2,7 @@
  * DIALOG „Foto mit dem V-Stichel“ (Fräse): Bild → parallele V-Nuten, deren Breite die Helligkeit nachbildet.
  * Gerechnet wird in photoVcarve.ts. Hier: Werte, Vorschau, G-Code als Auftrag laden oder speichern – gestartet wird nichts.
  */
+import { wrapProgram, WRAP_TEXTS } from "../gcWrap";
 import { isLathe } from "../machineMode";
 import { save } from "@tauri-apps/plugin-dialog";
 import { writeFile } from "@tauri-apps/plugin-fs";
@@ -31,7 +32,16 @@ function photoMinutes(r: PhotoOut, tool: MillingTool): number {
   return r.cut / feed + r.air / 3000 + r.plan.segs.length * 2 / plunge;
 }
 
+/** G-Code des Fotos – der Rahmen um die Bahnen kommt aus Rust (gc_wrap), sonst wie bisher (photoGcodeTs) */
 function photoGcode(r: PhotoOut, o: PhotoOpts, tool: MillingTool): string {
+  const head = { key: "pvc.gcHead", vals: [["w", o.w], ["h", o.h], ["s", o.spacing]] as [string, number][] };
+  return wrapProgram({
+    texts: Object.fromEntries([head.key, ...WRAP_TEXTS].map(k => [k, ascii(tMm(k))])), head, name: ascii(String(tool.name)),
+    d: tool.diameter, rpm: Math.round(tool.rpm || 12000), spindle: spindleCode("M3"), lines: r.lines
+  }) ?? photoGcodeTs(r, o, tool);
+}
+
+export function photoGcodeTs(r: PhotoOut, o: PhotoOpts, tool: MillingTool): string {
   const c = (key: string, v?: Record<string, string | number>) => `(${ascii(tMm(key, v))})`;
   const rpm = Math.round(tool.rpm || 12000);
   return [

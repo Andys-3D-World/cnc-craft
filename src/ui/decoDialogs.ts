@@ -2,6 +2,7 @@
  * ZIER-FRÄSEN: Flächenmuster, erhabene Schrift mit Grat, Profilleiste entlang einer Bahn. Gerechnet wird in src/deco/.
  * Muster und Grat fügen normale Formen ein bzw. stellen sie ein; die Profilleiste baut einen Auftrag. Gestartet wird nichts.
  */
+import { wrapProgram, WRAP_TEXTS } from "../gcWrap";
 import { save } from "@tauri-apps/plugin-dialog";
 import { writeFile } from "@tauri-apps/plugin-fs";
 import { t, ascii, tMm } from "../i18n/i18n";
@@ -309,6 +310,15 @@ export async function openMoulding(log: (s: string) => void) {
   const calc = dialogCalc<MouldIn, MouldRes>("mould_check", m => ({ job: m.job }), rustOnly("mould_check"), (r, m) => showMould(r, m), { usable: r => Array.isArray(r.lines) && Number.isFinite(r.cut) && Number.isFinite(r.air) && Number.isFinite(r.lost) });
   /** G-Code-Text aus den Bahnen */
   const gcodeOf = (r: MouldRes, m: MouldIn) => {
+    // der Rahmen um die Bahnen kommt aus Rust (gc_wrap), sonst wie bisher (gcodeOfTs)
+    const x = getTool(m.toolId)!, j = m.job as any;
+    const head = { key: "deco.gcMould", vals: [["w", j.opts.width], ["h", j.opts.height]] as [string, number][] };
+    return wrapProgram({
+      texts: Object.fromEntries([head.key, ...WRAP_TEXTS].map(k => [k, ascii(tMm(k))])), head, name: ascii(String(x.name)),
+      d: x.diameter, rpm: Math.round(x.rpm || 12000), spindle: spindleCode("M3"), lines: r.lines
+    }) ?? gcodeOfTs(r, m);
+  };
+  const gcodeOfTs = (r: MouldRes, m: MouldIn) => {
     const x = getTool(m.toolId)!, rpm = Math.round(x.rpm || 12000), j = m.job as any;
     const c = (k: string, v?: Record<string, string | number>) => `(${ascii(tMm(k, v))})`;
     return [c("deco.gcMould", { w: j.opts.width, h: j.opts.height }), c("gc.tool", { name: x.name, d: x.diameter.toFixed(1) }), `G21 ${c("gc.unitMm")}`, `G90 ${c("gc.absolute")}`, "G17", `G0 Z${SAFE_Z.toFixed(2)} ${c("gc.safeZ")}`,
