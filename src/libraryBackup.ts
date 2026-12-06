@@ -20,6 +20,7 @@
  *   Hinzufügen – fehlende Einträge kommen dazu, gleiche werden übersprungen, Einstellungen bleiben
  *   Ersetzen   – Liste, Einstellungen und Standard-Eintrag werden durch die aus der Datei ersetzt
  */
+import { loadRustUi } from "./rustUi";
 import { save, open } from "@tauri-apps/plugin-dialog";
 import { writeFile, readTextFile, readFile } from "@tauri-apps/plugin-fs";
 import { t } from "./i18n/i18n";
@@ -202,34 +203,10 @@ export async function importLibrary(kinds: LibKind[], log: (s: string) => void) 
 
 /** Kleines Fenster: Hinzufügen / Ersetzen / Abbrechen. true = ersetzen, false = hinzufügen, null = Abbruch */
 function askImportMode(f: LibFile, kinds: LibKind[]): Promise<boolean | null> {
-  return new Promise(resolve => {
-    document.getElementById("lib-import-overlay")?.remove();
-    const now: Record<LibKind, number> = { tools: getTools().length, laser: getLayers().length, plasma: getCuts().length, lathe: latheTools.length };
-    const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c] as string));
-    const date = f.created ? new Date(f.created) : null;
-    const ov = document.createElement("div");
-    ov.id = "lib-import-overlay";
-    ov.className = "dlg-overlay";
-    ov.innerHTML = `
-      <div class="dlg-box lib-io-box" role="dialog">
-        <h3>⬆ ${esc(t("lib.io.askTitle"))}</h3>
-        <div class="lib-io-file">${esc(t("lib.io.inFile", { what: countsText(libCounts(f), kinds) }))}
-          ${f.app || date ? `<small>${esc([f.app, date && !isNaN(+date) ? date.toLocaleString() : ""].filter(Boolean).join(" · "))}</small>` : ""}</div>
-        <button id="lib-io-add" class="lib-io-choice">
-          <b>＋ ${esc(t("lib.io.add"))}</b><span>${esc(t("lib.io.addDesc"))}</span></button>
-        <button id="lib-io-replace" class="lib-io-choice lib-io-danger">
-          <b>♻ ${esc(t("lib.io.replace"))}</b><span>${esc(t("lib.io.replaceDesc", { what: countsText(now, kinds) }))}</span></button>
-        <div class="dlg-buttons"><button id="lib-io-cancel" class="btn-secondary" style="flex:1;">${esc(t("dlg.cancel"))}</button></div>
-      </div>`;
-    document.body.appendChild(ov);
-    const done = (v: boolean | null) => { ov.remove(); resolve(v); };
-    ov.addEventListener("mousedown", e => { if (e.target === ov) done(null); });
-    ov.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") done(null); });
-    ov.querySelector<HTMLButtonElement>("#lib-io-add")!.onclick = () => done(false);
-    ov.querySelector<HTMLButtonElement>("#lib-io-replace")!.onclick = () => {
-      if (window.confirm(t("lib.io.replaceConfirm"))) done(true);
-    };
-    ov.querySelector<HTMLButtonElement>("#lib-io-cancel")!.onclick = () => done(null);
-    setTimeout(() => ov.querySelector<HTMLButtonElement>("#lib-io-add")?.focus(), 0);
-  });
+  // das Fenster ist ein Rust-Teil (src-ui/askw.rs); hier nur die Zählungen
+  const now: Record<LibKind, number> = { tools: getTools().length, laser: getLayers().length, plasma: getCuts().length, lathe: latheTools.length };
+  return new Promise(resolve => void loadRustUi().then(ui => ui!.lib_ask_open({
+    t, inFile: t("lib.io.inFile", { what: countsText(libCounts(f), kinds) }), replaceDesc: t("lib.io.replaceDesc", { what: countsText(now, kinds) }),
+    app: f.app, created: f.created, resolve
+  })));
 }

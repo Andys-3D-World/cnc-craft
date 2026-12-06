@@ -13,6 +13,7 @@
  *   - alles landet als Gruppe im Arbeitsbereich (liegt es außerhalb des Betts,
  *     wird es nach X10/Y10 verschoben)
  */
+import { loadRustUi } from "../rustUi";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { readFile, writeFile } from "@tauri-apps/plugin-fs";
 import { ImportResult, ImpOrigin, ImpPath, Pt, joinPaths, resultBounds, decodeText } from "./common";
@@ -219,29 +220,8 @@ async function importFresh(name: string, bytes: Uint8Array) {
 
 /** Kleines Fenster: Bild gravieren oder nachzeichnen? */
 function chooseImageUse(name: string): Promise<"engrave" | "trace" | "relief" | "vcarve" | null> {
-  return new Promise(resolve => {
-    document.getElementById("imguse-overlay")?.remove();
-    const ov = document.createElement("div");
-    ov.id = "imguse-overlay";
-    ov.className = "dlg-overlay";
-    ov.innerHTML = `
-      <div class="dlg-box" role="dialog" style="width:420px;">
-        <h3>🖼️ ${t("img.choose")}</h3>
-        <div class="dlg-hint imguse-file"></div>
-        <button type="button" class="imguse-btn" data-how="engrave"><b>${t("img.engrave")}</b><span>${t("img.engraveD")}</span></button>
-        <button type="button" class="imguse-btn" data-how="trace"><b>${t("img.trace")}</b><span>${t("img.traceD")}</span></button>
-        ${!isMill() ? "" : `<button type="button" class="imguse-btn" data-how="relief"><b>${t("img.relief")}</b><span>${t("img.reliefD")}</span></button>
-        <button type="button" class="imguse-btn" data-how="vcarve"><b>${t("img.vcarve")}</b><span>${t("img.vcarveD")}</span></button>`}
-        <div class="dlg-buttons"><button type="button" class="btn-secondary" data-how="">${t("dlg.cancel")}</button></div>
-      </div>`;
-    (ov.querySelector(".imguse-file") as HTMLElement).textContent = name;
-    document.body.appendChild(ov);
-    const done = (v: "engrave" | "trace" | "relief" | "vcarve" | null) => { ov.remove(); resolve(v); };
-    ov.querySelectorAll<HTMLElement>("[data-how]").forEach(b => b.addEventListener("click", () => done((b.dataset.how || null) as any)));
-    ov.addEventListener("mousedown", e => { if (e.target === ov) done(null); });
-    ov.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") done(null); });
-    (ov.querySelector(".imguse-btn") as HTMLElement).focus();
-  });
+  // das Fenster ist ein Rust-Teil (src-ui/askw.rs)
+  return new Promise(resolve => void loadRustUi().then(ui => ui!.imguse_open({ t, name, mill: isMill(), resolve })));
 }
 
 /** Bild als Gravur-Form einfügen (unten links mit 10 mm Rand, höchstens halb so breit wie das Bett) und Einstellungen öffnen */
