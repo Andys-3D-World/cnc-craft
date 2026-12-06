@@ -375,7 +375,7 @@ export function openLayerDialog(layer: LaserLayer | null, onDone?: (l: LaserLaye
   const ov = document.createElement("div");
   ov.id = "tool-dialog-overlay"; // gleiche ID wie der Werkzeug-Dialog -> Tastenkürzel ruhen
   ov.className = "dlg-overlay";
-  // HTML aus Rust (src-wasm/layerdlg.rs), bisherige Fassung als Ersatz in ui/layerDlgHtml.ts
+  // HTML nur aus Rust (src-wasm/layerdlg.rs über ui/layerDlgHtml.ts); ohne Antwort öffnet sich der Dialog nicht
   ov.innerHTML = layerDlgHtml(t, { isNew, canDelete: !isNew && layers.length > 1, colors: LAYER_COLORS, kinds: FILL_KINDS, l: src });
   document.body.appendChild(ov);
 

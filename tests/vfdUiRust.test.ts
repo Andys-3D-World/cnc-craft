@@ -1,14 +1,16 @@
 // VFD window (frequency converter over Modbus): the section's HTML, reading register fields ("0x2000", "2000h", 8192),
 // the error texts, the speed/fault display and the number fields now come from Rust (src-wasm/vfdui.rs, commands
-// vfd_panel and vfd_ui). They must give exactly what the *Ts versions in src/ui/vfdUi.ts give – JavaScript's Number(),
+// vfd_panel and vfd_ui). The panel must give exactly what vfdPanelHtmlTs (its emergency version) gives; the small decisions must give what the
+// former TypeScript gave (pinned in fixtures/vfdnum- and vfdstatus-pinned.json.gz) – JavaScript's Number(),
 // parseInt(…, 16), Math.round/min/max and toFixed included, also for nonsense input, -0, huge numbers and odd spaces.
 import "./rustGen.ts"; // loads the WebAssembly
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { rustNow } from "../src/wasm/rustNow.ts";
+import { pinned } from "./pinned.ts";
 import {
-  vfdPanelHtmlTs, vfdPanelHtmlWith, vfdRegTs, vfdErrTs, vfdStatusViewTs, vfdFieldTs, vfdSetRpmTs, VFD_FIELDS,
+  vfdPanelHtmlTs, vfdPanelHtmlWith,
   vfdReg, vfdErr, vfdStatusView, vfdField, vfdSetRpm, type VfdStatus,
 } from "../src/ui/vfdUi.ts";
 
@@ -21,19 +23,9 @@ const same = (a: unknown, b: unknown, why: string) => {
   if (typeof a === "number") assert.ok(Object.is(a, b), why + " (-0)");
 };
 
-const SP = [" ", "\t", "\n", " ", "﻿", " ", "\u0085", "　", "᠎", ""];
 const BITS = ["0", "1", "9", "12", "2000", "8192", "65535", "65536", "0x", "0X", "x", "h", "H", "-", "+", ".", "e", "E", "e+3",
   "e-1", "Infinity", "infinity", "NaN", "0b", "0B", "0o", "0O", "7", "f", "F", "g", "z", "_", "1_0", "00", "ff", "FFFF", "10000",
   "İ", "K", "ß", "😀", ",", "5.", ".5", "1e400", "1e-400", "1".repeat(30), "f".repeat(20), "f".repeat(300), "1".repeat(1100), "-0"];
-function word(): string {
-  let s = "";
-  const n = 1 + Math.floor(rnd() * 4);
-  for (let i = 0; i < n; i++) s += pick(BITS);
-  return pick(SP) + s + pick(SP);
-}
-const FIXED = ["", " ", "0x2000", "2000h", "0x 12", "0x0x12", "0x-12", "-0", "0x-0", "-0h", "+5", "+0x1", "0x12zz", "12zz", "1.e2",
-  ".5e1", "0b101", "0o17", "0B101", "1e3", "65535.0000000000001", "0.1e1", "Infinity", "-Infinity", "1e", "1e+", ".", "..",
-  "0x" + "f".repeat(256), "0x" + "f".repeat(255) + "e", "0x1" + "0".repeat(256), "0b" + "1".repeat(1100), "  ﻿8192 "];
 
 test("VFD panel HTML from Rust equals the window's", () => {
   const dir = new URL("../src/i18n/lang/", import.meta.url);
@@ -55,46 +47,45 @@ test("VFD panel HTML from Rust equals the window's", () => {
   assert.deepEqual([...used].sort(), [...new Set(keys)].sort());
 });
 
-test("VFD register fields, number fields and set speed from Rust equal the window's", () => {
-  const inputs = [...FIXED];
-  for (let i = 0; i < 6000; i++) inputs.push(word());
+interface NumPin { v: string; reg: number | null; f: { id: string; maxRpm: number; v: unknown }[]; setMax: number; set: unknown }
+
+test("VFD register fields, number fields and set speed from Rust equal the former window's", () => {
+  const pins = pinned<NumPin[]>("vfdnum");
+  assert.ok(pins.length > 6000);
   let valid = 0;
-  for (const v of inputs) {
-    const want = vfdRegTs(v);
-    same(rustNow<{ n: number | null }>("vfd_ui", { op: "reg", v })?.n, want, "reg " + JSON.stringify(v));
-    same(vfdReg(v), want, "reg " + JSON.stringify(v));
-    if (want !== null) valid++;
-    for (const id of [...Object.keys(VFD_FIELDS), "vfd-rpm"]) {
-      const maxRpm = pick([24000, 1, 0, 100000, 12345.6]);
-      const f = vfdFieldTs(id, v, maxRpm);
-      same(rustNow<{ v: number }>("vfd_ui", { op: "field", id, v, maxRpm })?.v, f, id + " " + JSON.stringify(v));
+  for (const p of pins) {
+    const v = p.v;
+    same(rustNow<{ n: number | null }>("vfd_ui", { op: "reg", v })?.n, p.reg, "reg " + JSON.stringify(v));
+    same(vfdReg(v), p.reg, "reg " + JSON.stringify(v));
+    if (p.reg !== null) valid++;
+    for (const { id, maxRpm, v: f } of p.f) {
+            same(rustNow<{ v: number }>("vfd_ui", { op: "field", id, v, maxRpm })?.v, f, id + " " + JSON.stringify(v));
       same(vfdField(id, v, maxRpm), f, id);
     }
-    const maxRpm = pick([24000, 0, 18000.5]);
-    same(rustNow<{ v: number }>("vfd_ui", { op: "setRpm", v, maxRpm })?.v, vfdSetRpmTs(v, maxRpm), "setRpm " + JSON.stringify(v));
-    same(vfdSetRpm(v, maxRpm), vfdSetRpmTs(v, maxRpm), "setRpm");
+    const want = p.set;
+    same(rustNow<{ v: number }>("vfd_ui", { op: "setRpm", v, maxRpm: p.setMax })?.v, want, "setRpm " + JSON.stringify(v));
+    same(vfdSetRpm(v, p.setMax), want, "setRpm");
   }
   assert.ok(valid > 300, "enough valid register texts: " + valid);
 });
 
-test("VFD error texts and status display from Rust equal the window's", () => {
-  const ERR = ["modbus-timeout", "modbus-timeout: 500 ms", "modbus-crc", "modbus-exception: 2", "modbus-exception:", "modbus-exception:   :x",
-    "modbus-exception", "modbus-frame x", "modbus-io: port gone ", "modbus-io", "modbus-io:", "vfd-unit", "vfd-range", "vfd-profile",
-    "not connected", "not connected ", "Error: x", "", "😀:a:b", "modbus-iox: y"];
-  for (let i = 0; i < 2000; i++) ERR.push(pick(["modbus-exception", "modbus-io", "modbus-crc", "x", ""]) + pick([":", ": ", "", "::"]) + word());
-  for (const m of ERR) {
-    assert.deepEqual(rustNow("vfd_ui", { op: "err", m }), vfdErrTs(m), JSON.stringify(m));
-    assert.deepEqual(vfdErr(m), vfdErrTs(m));
+interface StPin { err: { m: string; want: unknown }[]; st: { st: VfdStatus | null; want: unknown }[] }
+
+test("VFD error texts and status display from Rust equal the former window's", () => {
+  const p = pinned<StPin>("vfdstatus");
+  assert.ok(p.err.length > 2000 && p.st.length > 4000);
+  for (const { m, want } of p.err) {
+    assert.deepEqual(rustNow("vfd_ui", { op: "err", m }), want, JSON.stringify(m));
+    assert.deepEqual(vfdErr(m), want);
   }
-  const NUM = [null, 0, -0, 0.05, 0.0500001, 0.25, 0.35, -0.25, 1.05, 12000.5, -0.4, -0.5, -1.5, 2.5, 399.95, 1e21, 1e22, -1e21, 123456.789, 3];
-  const sts: (VfdStatus | null)[] = [null];
-  for (let i = 0; i < 4000; i++) sts.push({ rpm: pick(NUM), hz: pick([...NUM, rnd() * 500 - 50]), fault: pick([null, 0, -0, 3, 17, 65535]) });
-  for (const s0 of sts) {
-    // the status always arrives from the app as JSON, where -0 is already 0 – compare what both really get
-    const st = JSON.parse(JSON.stringify(s0)) as VfdStatus | null;
-    const want = vfdStatusViewTs(st);
-    const r = rustNow("vfd_ui", { op: "status", st });
-    assert.deepEqual(r, want, JSON.stringify(st));
+  for (const { st, want } of p.st) {
+    assert.deepEqual(rustNow("vfd_ui", { op: "status", st }), want, JSON.stringify(st));
     assert.deepEqual(vfdStatusView(st), want);
   }
+});
+
+test("nonsense input never sets a speed or guesses a register", () => {
+  assert.equal(vfdSetRpm("abc", 24000), 0);
+  assert.equal(vfdField("vfd-rpm", "x", 24000), 0);
+  assert.equal(vfdReg("zz"), null);
 });

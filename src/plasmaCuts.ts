@@ -310,7 +310,7 @@ export function openCutDialog(cut: PlasmaCut | null, onDone?: (c: PlasmaCut | nu
   const ov = document.createElement("div");
   ov.id = "tool-dialog-overlay";
   ov.className = "dlg-overlay";
-  // HTML aus Rust (src-wasm/layerdlg.rs), bisherige Fassung als Ersatz in ui/layerDlgHtml.ts
+  // HTML nur aus Rust (src-wasm/layerdlg.rs über ui/layerDlgHtml.ts); ohne Antwort öffnet sich der Dialog nicht
   ov.innerHTML = cutDlgHtml(t, { isNew, canDelete: !isNew && cuts.length > 1, colors: LAYER_COLORS, c: src });
   document.body.appendChild(ov);
 

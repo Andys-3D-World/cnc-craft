@@ -1,7 +1,8 @@
 /**
  * GERÜST DER RECHTEN SEITE (Job-Leiste, drei Reiter, Konsole) als HTML – für ui/rightPanel.ts, ohne Fenster, damit es
  * auch in Tests läuft. Gebaut wird es in Rust (src-wasm/rightpanel.rs, Befehl right_panel); rightPanelHtmlTs ist das
- * bisherige Gerüst und springt ein, wenn Rust nicht antwortet. Das Rechen-Modul ist beim Aufbau schon geladen (main.ts
+ * bisherige Gerüst und bleibt als Notfassung, weil hier der Stopp-Knopf der Job-Leiste sitzt: es springt ein, wenn Rust
+ * nicht antwortet oder der Stopp-Knopf in Rusts Fassung fehlt. Das Rechen-Modul ist beim Aufbau schon geladen (main.ts
  * wartet darauf), die Leiste samt Stopp-Knopf steht also sofort – nichts wartet auf das spätere Laden der Fenster.
  * Die Teile darin (Spindel, Antasten, Laser-Ebenen …) kommen fertig als s.<name>. tests/rightPanelRust.test.ts
  */
@@ -24,7 +25,8 @@ export function rightPanelHtml(tr: Tr, s: RpSlots): string {
       const tx: Record<string, string> = {};
       for (const k of keys) tx[k] = tr(k);
       const r = rustNow<{ html: string }>("right_panel", { tx, s });
-      if (r && typeof r.html === "string") return r.html;
+      // Sicherheitsnetz: ohne den Stopp-Knopf der Job-Leiste nimmt das Fenster das bisherige Gerüst
+      if (r && typeof r.html === "string" && r.html.includes('id="btn-job-stop"')) return r.html;
     }
   } catch { /* bisheriges Gerüst */ }
   return rightPanelHtmlTs(tr, s);

@@ -1,7 +1,8 @@
 /**
  * FREQUENZUMRICHTER-FENSTER (VFD): Oberfläche und kleine Entscheidungen ohne Fenster – für ui/vfdPanel.ts, damit es
- * auch in Tests läuft. Gerechnet und gebaut wird in Rust (src-wasm/vfdui.rs, Befehle vfd_panel und vfd_ui); die
- * *Ts-Fassungen sind die bisherigen und springen ein, wenn Rust nicht antwortet – kein Knopf wartet auf Rust.
+ * auch in Tests läuft. Gerechnet und gebaut wird in Rust (src-wasm/vfdui.rs, Befehle vfd_panel und vfd_ui). Nur das
+ * Fenster selbst (mit dem Stopp-Knopf) behält vfdPanelHtmlTs als Notfassung; die kleinen Entscheidungen geben ohne
+ * Rust die sichere Antwort (Drehzahl 0, kein Register) – kein Knopf wartet auf Rust.
  * Die Verbindung zum Umrichter selbst (Modbus) läuft wie bisher in der App (src-tauri/src/vfd.rs, modbus.rs).
  * tests/vfdUiRust.test.ts
  */
@@ -117,56 +118,28 @@ export function vfdPanelHtmlTs(tr: Tr): string {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// kleine Entscheidungen (Rust zuerst, sonst die bisherige Rechnung)
+// kleine Entscheidungen – nur in Rust; antwortet Rust nicht, gilt die sichere Antwort (keine Drehzahl, kein Register)
 
 function ui<T>(args: Record<string, unknown>): T | null {
   try { return rustNowIfKnown<T>("vfd_ui", args); } catch { return null; }
 }
 
-/** Register-Eingabe "0x2000", "2000h" oder dezimal -> Zahl 0 … 65535 (null = leer/ungültig) */
+/** Register-Eingabe "0x2000", "2000h" oder dezimal -> Zahl 0 … 65535 (null = leer/ungültig oder keine Antwort) */
 export function vfdReg(v: string): number | null {
   const r = ui<{ n: number | null }>({ op: "reg", v });
-  return r && (r.n === null || typeof r.n === "number") ? r.n : vfdRegTs(v);
-}
-export function vfdRegTs(v: string): number | null {
-  const x = v.trim().toLowerCase();
-  if (!x) return null;
-  const n = x.startsWith("0x") ? parseInt(x.slice(2), 16) : x.endsWith("h") ? parseInt(x.slice(0, -1), 16) : Number(x);
-  return Number.isInteger(n) && n >= 0 && n <= 0xFFFF ? n : null;
+  return r && (r.n === null || typeof r.n === "number") ? r.n : null;
 }
 
 /** Fehler aus Rust (modbus.rs / vfd.rs) -> Text-Schlüssel (raw = Meldung unverändert zeigen) */
 export function vfdErr(m: string): KeyText | { raw: string } {
   const r = ui<KeyText | { raw: string }>({ op: "err", m });
-  return r && ("k" in r || "raw" in r) ? r : vfdErrTs(m);
-}
-export function vfdErrTs(m: string): KeyText | { raw: string } {
-  if (m.startsWith("modbus-timeout")) return { k: "vfd.err.timeout" };
-  if (m.startsWith("modbus-crc")) return { k: "vfd.err.crc" };
-  if (m.startsWith("modbus-exception")) return { k: "vfd.err.exception", p: { code: m.split(":")[1]?.trim() || "?" } };
-  if (m.startsWith("modbus-frame")) return { k: "vfd.err.frame" };
-  if (m.startsWith("modbus-io")) return { k: "vfd.err.io", p: { e: m.slice(m.indexOf(":") + 1).trim() } };
-  if (m === "vfd-unit") return { k: "vfd.err.unit" };
-  if (m === "vfd-range") return { k: "vfd.err.range" };
-  if (m === "vfd-profile") return { k: "vfd.err.profile" };
-  if (m === "not connected") return { k: "vfd.err.notConnected" };
-  return { raw: m };
+  return r && ("k" in r || "raw" in r) ? r : { raw: m };
 }
 
 /** Anzeige von Ist-Drehzahl und Störung (st = null: keine Antwort) */
 export function vfdStatusView(st: VfdStatus | null): VfdStatusView {
   const r = ui<VfdStatusView>({ op: "status", st });
-  return r && r.state && typeof r.state.k === "string" ? r : vfdStatusViewTs(st);
-}
-export function vfdStatusViewTs(st: VfdStatus | null): VfdStatusView {
-  if (!st) return { state: { k: "vfd.noAnswer" }, on: false };
-  const running = (st.hz ?? 0) > 0.05;
-  return {
-    state: st.rpm === null ? { k: "vfd.noActual" } : { k: "vfd.actual", p: { rpm: Math.round(st.rpm), hz: (st.hz ?? 0).toFixed(1) } },
-    on: running,
-    fault: st.fault === null ? null : st.fault === 0 ? { k: "vfd.faultNone" } : { k: "vfd.fault", p: { code: st.fault } },
-    danger: !!st.fault,
-  };
+  return r && r.state && typeof r.state.k === "string" ? r : { state: { k: "vfd.noAnswer" }, on: false };
 }
 
 /** Zahlenfelder des Fensters: Eingabe -> gespeicherter Wert (ungültig/zu klein = Standard, zu groß = Grenze) */
@@ -175,21 +148,11 @@ export const VFD_FIELDS: Record<string, [number, number, number]> = {
 };
 export function vfdField(id: string, v: string, maxRpm: number): number {
   const r = ui<{ v: number }>({ op: "field", id, v, maxRpm });
-  return r && typeof r.v === "number" ? r.v : vfdFieldTs(id, v, maxRpm);
-}
-export function vfdFieldTs(id: string, v: string, maxRpm: number): number {
-  const n = (v: string, min: number, max: number, def: number) => { const x = Number(v); return Number.isFinite(x) && x >= min ? Math.min(max, x) : def; };
-  if (id === "vfd-rpm") return n(v, 0, maxRpm, 0);
-  const [min, max, def] = VFD_FIELDS[id] ?? [0, 0, 0];
-  const x = n(v, min, max, def);
-  return id === "vfd-unit" ? Math.round(x) : x;
+  return r && typeof r.v === "number" ? r.v : (VFD_FIELDS[id]?.[2] ?? 0);
 }
 
-/** Drehzahl für „Setzen“: 0 … maxRpm, Unsinn = 0 */
+/** Drehzahl für „Setzen“: 0 … maxRpm, Unsinn (oder keine Antwort) = 0 */
 export function vfdSetRpm(v: string, maxRpm: number): number {
   const r = ui<{ v: number }>({ op: "setRpm", v, maxRpm });
-  return r && typeof r.v === "number" ? r.v : vfdSetRpmTs(v, maxRpm);
-}
-export function vfdSetRpmTs(v: string, maxRpm: number): number {
-  return Math.max(0, Math.min(maxRpm, Number(v) || 0));
+  return r && typeof r.v === "number" ? r.v : 0;
 }
