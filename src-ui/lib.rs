@@ -85,6 +85,9 @@ mod flyw;
 mod serialw;
 mod rpwire;
 mod postw;
+mod stockw;
+#[path = "../src-tauri/src/remnants.rs"]
+mod remnants;
 #[path = "../src-wasm/serialtext.rs"]
 #[allow(dead_code, unused_imports)]
 mod serialtext;

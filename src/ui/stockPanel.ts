@@ -20,6 +20,8 @@ import { checkpoint } from "../editor/history";
 import { generateGcodeFull } from "../cam";
 import { drawOptions, rustDraw } from "./rustLists";
 import { panelHtml } from "./panelTpl";
+import { options } from "../editor/editorState";
+import { loadRustUi } from "../rustUi";
 
 function state(): any { return (window as any).cncState; }
 function esc(s: string): string {
@@ -36,6 +38,21 @@ export function stockSectionHtml(): string {
 const asked = new Set<MachineMode>();
 
 export function initStockPanel(redraw: () => void, log: (s: string) => void) {
+  // Schalter „Rust“: den Abschnitt verdrahtet src-ui/stockw.rs (gleiches Verhalten); ohne Rust-Teil wie bisher
+  if (options.rust2d) {
+    const host = {
+      t: (k: string, v?: Record<string, string | number>) => t(k, v), log, state, mode: getMachineMode,
+      getStock, hasUsedArea, usedPercent, newPlate, undoLastMark, markFromGcode, cutWidthFor, setStockPose, newOwnPlate, resetPlate,
+      plateSnapshot, loadPlateSnapshot, stockOptions, saveStockOptions, groupBounds, updateDimensionInputs, checkpoint, redraw,
+      gcode: (shapes: any[]) => generateGcodeFull(shapes, { preview: true }), place: () => placeSelection(redraw, log), ask: askIfNeeded,
+    };
+    void loadRustUi().then(ui => ui?.stock_panel_init ? ui.stock_panel_init(host) : initStockPanelTs(redraw, log));
+    return;
+  }
+  initStockPanelTs(redraw, log);
+}
+
+function initStockPanelTs(redraw: () => void, log: (s: string) => void) {
   const $ = (id: string) => document.getElementById(id) as HTMLInputElement | null;
 
   const refresh = () => {

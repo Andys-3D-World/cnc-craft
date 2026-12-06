@@ -89,6 +89,9 @@ mod barcode;
 mod materialdetect;
 mod body3d;
 mod inputs;
+/// Reststücke (Material-Platten): nur das Fenster (src-ui) nutzt es, hier für cargo test
+#[allow(dead_code)]
+mod remnants;
 mod splitpieces;
 mod earcut;
 mod solid;
