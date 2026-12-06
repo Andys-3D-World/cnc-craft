@@ -107,6 +107,8 @@ mod probew;
 mod xyprobew;
 mod vfdw;
 mod tcdlgw;
+mod gamepadw;
+mod startchkw;
 #[path = "../src-tauri/src/remnants.rs"]
 mod remnants;
 #[path = "../src-wasm/serialtext.rs"]

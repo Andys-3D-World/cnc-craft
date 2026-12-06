@@ -7,6 +7,8 @@ import { rustNow } from "../wasm/rustNow";
 import { magazine, rackOn, setInSpindle } from "../magazineStore";
 import { atcBlocked, atcManual } from "../toolChange";
 import { askChoice } from "./unsavedDialog";
+import { options } from "../editor/editorState";
+import { rustUiNow } from "../rustUi";
 
 /** Hat der Nutzer seit dem Verbinden bestätigt, was in der Spindel steckt? (von Hand getauscht sieht das Programm nicht) */
 let sure = "";
@@ -37,7 +39,20 @@ export async function confirmSpindle(): Promise<boolean> {
 /** Nach einem eigenen Wechsel weiß das Programm es wieder sicher */
 export function spindleKnown() { sure = `${machine.port}|${magazine().inSpindle}`; }
 
+/** Schalter „Rust“: die Prüfung läuft in Rust (src-ui/startchkw.rs); was in der Spindel steckt (sure) und das Holen
+ *  bleiben hier und werden über host gerufen. Wirft der Rust-Teil, startet der Job nicht. Ohne Rust: magazineAllowsStartTs */
 export async function magazineAllowsStart(lines: string[], firstTool: string, resume: boolean, log: (s: string) => void): Promise<boolean> {
+  const ui = options.rust2d ? rustUiNow() : null;
+  if (!ui?.magazine_allows_start) return magazineAllowsStartTs(lines, firstTool, resume, log);
+  const host = {
+    t, log, machine, rackOn, magazine, getTools, atcBlocked, atcManual, confirmSpindle, spindleKnown, askChoice,
+    spindleText: () => spindleText(),
+    magStart: (a: unknown) => rustNow("magazine_start", JSON.parse(JSON.stringify(a))),
+  };
+  try { return (await ui.magazine_allows_start(host, lines, firstTool, resume)) === true; } catch { log(`⛔ ${t("mag.err.noRust")}`); return false; }
+}
+
+export async function magazineAllowsStartTs(lines: string[], firstTool: string, resume: boolean, log: (s: string) => void): Promise<boolean> {
   if (!rackOn() || machine.protocol !== "grbl") return true;
   const m = magazine(), tools = getTools();
   // only Rust reads the tool numbers and finds the slots (magazine.rs, magazine_start as WebAssembly); without an answer
