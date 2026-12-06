@@ -76,6 +76,10 @@ mod tcw;
 mod camw;
 mod camtech;
 mod camwarp;
+mod camalign;
+#[path = "../src-tauri/src/cameramath.rs"]
+#[allow(dead_code, unused_imports)]
+mod cameramath;
 mod jsval;
 #[path = "../src-wasm/camwin.rs"]
 #[allow(dead_code)]

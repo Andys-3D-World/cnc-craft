@@ -1,8 +1,9 @@
 //! KAMERA-MATHEMATIK – Zwilling von `src/camera/cameraMath.ts`: Linsen-Verzeichnung, Gleichungssystem, Homographie aus
 //! 4 Punktpaaren, Prüfung des Vierecks, Positionen und G-Code der Laser-Kreuze zum Ausrichten.
 //!
-//! Folgt dem TypeScript Zeile für Zeile. Nur Vergleich: gespeichert und gebrannt wird weiter, was das Fenster rechnet
-//! (cameraAlign.ts). Gemeinsame Fälle: `tests/fixtures/cameramath-cases.json.gz`.
+//! Folgt dem TypeScript Zeile für Zeile. Gespeichert und gebrannt wird, was diese Datei rechnet: im Assistenten aus Rust
+//! (src-ui/camalign.rs) direkt, im bisherigen (cameraAlign.ts) über camera_check. Gemeinsame Fälle:
+//! `tests/fixtures/cameramath-cases.json.gz`.
 
 use crate::gcodesim::{mn, mx};
 use crate::jsmath::{js_num, js_round};

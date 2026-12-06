@@ -1,5 +1,5 @@
 //! KAMERABILD ENTZERREN IN RUST (WebGL, schnell genug für das Live-Bild) – dieselben Shader und Schritte wie
-//! src/camera/cameraWarp.ts (dort bleibt die alte Fassung als Ersatz und für Ausrichten/Material).
+//! src/camera/cameraWarp.ts (dort bleibt die alte Fassung als Ersatz und für Material).
 //! "lens": nur die Linsen-Verzeichnung herausrechnen (Form des Kamerabilds);
 //! "bed": Bild genau aufs Bett (Linse + Perspektive), links unten = Nullpunkt.
 //! Für jeden Ausgabe-Pixel wird zurückgerechnet, wo er im Kamerabild liegt; Drehen und Spiegeln beim Lesen.

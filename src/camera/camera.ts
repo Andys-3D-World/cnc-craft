@@ -25,6 +25,10 @@ import { Mat3 } from "./cameraMath";
 import { Warper } from "./cameraWarp";
 import { cameraUnderlay } from "./cameraOverlay";
 import { openAlignWizard } from "./cameraAlign";
+import { machine } from "../machine";
+import { getMachineMode } from "../machineMode";
+import { laserSettings } from "../laserLayers";
+import { loadGcodeFromText, startStreaming, streamState } from "../machineStream";
 import { openMaterialDialog } from "./materialDialog";
 import { clampCentre, parseOffsetValue } from "./cameraOffset";
 import { options } from "../editor/editorState";
@@ -595,8 +599,9 @@ function rememberWin() {
 }
 
 /** Schalter „Rust“: Kamera, Fenster und Bild auf der Arbeitsfläche aus Rust (src-ui/camtech.rs, Fenster camw.rs, Entzerren
- *  camwarp.rs). Hier bleiben nur Ausrichten, Material, das Fadenkreuz-Feld und was Tauri braucht (Speichern, Bild der
- *  IP-Kamera) – Rust ruft sie über host. Einmal gewählt, bleibt es dabei (lief schon die Fassung hier, bleibt die). */
+ *  camwarp.rs, Ausrichten camalign.rs). Hier bleiben nur Material, das Fadenkreuz-Feld, der Zustand der Maschine (Kreuze
+ *  lasern) und was Tauri braucht (Speichern, Bild der IP-Kamera) – Rust ruft sie über host. Einmal gewählt, bleibt es
+ *  dabei (lief schon die Fassung hier, bleibt die). */
 async function rustCam(): Promise<any> {
   if (rui) return rui;
   if (!options.rust2d || win || stream) return null;
@@ -621,15 +626,22 @@ async function rustCam(): Promise<any> {
       else if (cmd === "wire") wireCameraZero();
     },
     html: () => [zeroPanelHtml(), crosshairHtml()],
-    align: () => openAlign(),
     mat: () => openMaterialDialog(log),
+    // Ausrichten (camalign.rs): Zustand der Maschine und Laser-Kreuze laden + starten – wie bisher in cameraAlign.ts
+    machine: () => ({ mode: getMachineMode(), connected: machine.connected, running: streamState.isRunning, sMax: laserSettings.sMax, dynamic: laserSettings.dynamic }),
+    burn: async (code: string) => {
+      if (!loadGcodeFromText(code, t("camw.jobName"), log)) return false;
+      await startStreaming(() => machine.connected, log);
+      return true;
+    },
   });
   rui = ui;
   return rui;
 }
 /** Texte für Rust (Kamera-Fenster und Meldungen) */
 function camTexts(): string {
-  const keys = [...keysWithPrefix("cam."), "camz.xh", "camz.xhTip", "upd.close", "mat.btn", "mat.btnTip", "log.error"];
+  const keys = [...keysWithPrefix("cam."), ...keysWithPrefix("camw."), "camz.xh", "camz.xhTip", "upd.close", "mat.btn", "mat.btnTip", "log.error",
+    "dlg.cancel", "laser.power", "laser.speed"];
   return JSON.stringify(Object.fromEntries(keys.map(k => [k, t(k)])));
 }
 
@@ -660,6 +672,7 @@ export function closeWindow() {
 }
 
 function openAlign() {
+  if (rui) { rui.camera_align(); return; }
   openAlignWizard({
     grab: grabStill,
     hasSource: () => rui ? rui.camera_has_source() : cam.source === "device" ? !!stream : cam.source === "ip" && !!cam.url,

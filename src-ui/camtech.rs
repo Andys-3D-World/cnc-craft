@@ -17,7 +17,8 @@ type Timer = (i32, Closure<dyn FnMut()>);
 struct Eng {
     /// die Einstellungen (Objekt `cam` des Programms)
     cam: JsValue,
-    /// saveCam, log, save, snapshot, zero, html, align, mat, underlay (Bild unter der Zeichnung, cameraOverlay.ts)
+    /// saveCam, log, save, snapshot, zero, html, mat, machine/burn (Ausrichten: Laser-Kreuze), underlay (Bild unter der
+    /// Zeichnung, cameraOverlay.ts)
     host: JsValue,
     tx: Texts,
     tx_json: String,
@@ -50,14 +51,14 @@ fn eng<R>(f: impl FnOnce(&mut Eng) -> R) -> Option<R> {
 fn cam() -> JsValue {
     eng(|e| e.cam.clone()).unwrap_or(JsValue::UNDEFINED)
 }
-fn get(k: &str) -> JsValue {
+pub(crate) fn get(k: &str) -> JsValue {
     let c = cam();
     if !c.is_object() {
         return JsValue::UNDEFINED;
     }
     Reflect::get(&c, &k.into()).unwrap_or(JsValue::UNDEFINED)
 }
-fn set(k: &str, v: &JsValue) {
+pub(crate) fn set(k: &str, v: &JsValue) {
     let c = cam();
     if c.is_object() {
         let _ = Reflect::set(&c, &k.into(), v);
@@ -67,18 +68,18 @@ fn set(k: &str, v: &JsValue) {
 fn src_is(s: &str) -> bool {
     get("source").as_string().as_deref() == Some(s)
 }
-fn t(k: &str) -> String {
+pub(crate) fn t(k: &str) -> String {
     eng(|e| e.tx)
         .map(|x| x.t(k))
         .unwrap_or_else(|| k.to_string())
 }
-fn tv(k: &str, vars: &[(&str, String)]) -> String {
+pub(crate) fn tv(k: &str, vars: &[(&str, String)]) -> String {
     eng(|e| e.tx)
         .map(|x| x.tv(k, vars))
         .unwrap_or_else(|| k.to_string())
 }
 /// String(v) wie in JavaScript
-fn js_str(v: &JsValue) -> String {
+pub(crate) fn js_str(v: &JsValue) -> String {
     if let Some(s) = v.as_string() {
         return s;
     }
@@ -89,15 +90,15 @@ fn js_str(v: &JsValue) -> String {
         .and_then(|s| s.as_string())
         .unwrap_or_default()
 }
-fn host_call(name: &str, args: &[JsValue]) -> Result<JsValue, JsValue> {
+pub(crate) fn host_call(name: &str, args: &[JsValue]) -> Result<JsValue, JsValue> {
     let h = eng(|e| e.host.clone()).unwrap_or(JsValue::UNDEFINED);
     let f: Function = Reflect::get(&h, &name.into())?.dyn_into()?;
     f.apply(&h, &args.iter().collect::<Array>())
 }
-fn save_cam() {
+pub(crate) fn save_cam() {
     let _ = host_call("saveCam", &[]);
 }
-fn log(s: &str) {
+pub(crate) fn log(s: &str) {
     let _ = host_call("log", &[s.into()]);
 }
 /// Fadenkreuz-Feld (cameraZero.ts): position, sync, stopAdjust, wire
@@ -117,13 +118,13 @@ fn overlay(cmd: &str) {
         _ => {}
     }
 }
-fn status(text: String, warn: bool) {
+pub(crate) fn status(text: String, warn: bool) {
     camw::camera_window_status(text, warn);
 }
-fn window() -> web_sys::Window {
+pub(crate) fn window() -> web_sys::Window {
     web_sys::window().expect("window")
 }
-fn document() -> web_sys::Document {
+pub(crate) fn document() -> web_sys::Document {
     window().document().expect("document")
 }
 fn redraw() {
@@ -547,7 +548,7 @@ fn sync_rec() {
 // Fenster
 // ---------------------------------------------------------------------
 
-fn calib_text() -> String {
+pub(crate) fn calib_text() -> String {
     let c = get("calib");
     if !c.is_truthy() {
         return t("cam.notAligned");
@@ -836,7 +837,7 @@ fn on_act(name: String, v: JsValue) {
         "mir" => flip("mirror"),
         "ovl" => overlay("toggle"),
         "align" => {
-            let _ = host_call("align", &[]);
+            crate::camalign::open();
         }
         "mat" => {
             let _ = host_call("mat", &[]);
@@ -944,14 +945,15 @@ fn close() {
 // ---------------------------------------------------------------------
 
 /// Bild der Quelle (für Überlagerung und Standbild)
-struct Frame {
-    src: JsValue,
-    w: f64,
-    h: f64,
+#[derive(Clone)]
+pub(crate) struct Frame {
+    pub(crate) src: JsValue,
+    pub(crate) w: f64,
+    pub(crate) h: f64,
 }
 
 /// Number(v) wie in JavaScript
-fn jnum(v: &JsValue) -> f64 {
+pub(crate) fn jnum(v: &JsValue) -> f64 {
     if let Some(n) = v.as_f64() {
         return n;
     }
@@ -962,7 +964,7 @@ fn jnum(v: &JsValue) -> f64 {
         .and_then(|n| n.as_f64())
         .unwrap_or(f64::NAN)
 }
-fn field(o: &JsValue, k: &str) -> JsValue {
+pub(crate) fn field(o: &JsValue, k: &str) -> JsValue {
     if o.is_object() {
         Reflect::get(o, &k.into()).unwrap_or(JsValue::UNDEFINED)
     } else {
@@ -1035,7 +1037,7 @@ async fn current_frame() -> Option<Frame> {
 }
 
 /// Standbild (eigene Kopie, ändert sich nicht mehr) – für Ausrichten und Material
-async fn grab_still() -> Option<Frame> {
+pub(crate) async fn grab_still() -> Option<Frame> {
     let f = current_frame().await?;
     if let Some(v) = f.src.dyn_ref::<web_sys::HtmlVideoElement>() {
         let c: web_sys::HtmlCanvasElement =
@@ -1054,7 +1056,7 @@ async fn grab_still() -> Option<Frame> {
 }
 
 /// Bettgröße aus den Feldern (wie angezeigt, in mm)
-fn bed_size() -> (f64, f64) {
+pub(crate) fn bed_size() -> (f64, f64) {
     let one = |id: &str| {
         let v = document()
             .get_element_by_id(id)
@@ -1173,10 +1175,10 @@ async fn overlay_tick() {
     }
 }
 
-fn set_overlay(on: bool) {
+pub(crate) fn set_overlay(on: bool) {
     if on && !get("calib").is_truthy() {
         log(&t("cam.needAlign"));
-        let _ = host_call("align", &[]);
+        crate::camalign::open();
         return;
     }
     set("overlay", &on.into());
