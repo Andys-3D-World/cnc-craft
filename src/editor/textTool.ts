@@ -8,13 +8,14 @@
  *   3. Überflüssige Punkte werden entfernt, Löcher (z.B. im "o") erkannt.
  *   4. Ergebnis: geschlossene Konturen in mm, als Gruppe eingefügt.
  *
- * Doppelklick auf einen Text (Auswahl-Werkzeug) öffnet ihn wieder zum Bearbeiten.
+ * Doppelklick auf einen Text (Auswahl-Werkzeug) öffnet ihn wieder zum Bearbeiten. Das Fenster ist ein Rust-Teil (src-ui/txtw.rs).
  */
 import { app } from "./editorState";
 import { Pt, createPolyline, groupBounds, newId, MM_TO_PIXEL } from "../shapeTransform";
 import { updateDimensionInputs } from "../uiInputs";
 import { rustNowRaw } from "../wasm/rustNow";
 import { smallStart } from "../rustSmallPaint";
+import { loadRustUi } from "../rustUi";
 import { t } from "../i18n/i18n";
 import { FALLBACK_FONT, resolveFont } from "./fonts";
 import { createFontPicker } from "./fontPicker";
@@ -260,159 +261,10 @@ function insertText(p: TextParams, traced: TracedText, x0: number, y0: number, m
   redrawHook();
 }
 
+/** Fenster – ein Rust-Teil (src-ui/txtw.rs); hier nur die Schriftauswahl, das Umwandeln und die Einheiten */
 function showDialog(initial: TextParams, onOk: (p: TextParams, t: TracedText) => void) {
-  document.getElementById("text-dialog-overlay")?.remove();
-  const ov = document.createElement("div");
-  ov.id = "text-dialog-overlay";
-  ov.innerHTML = `
-    <div class="txt-dlg">
-      <h3>🔤 ${t("text.title")}</h3>
-      <textarea id="txt-text" rows="3" placeholder="${t("text.placeholder")}">${escapeHtml(initial.text)}</textarea>
-      <div class="txt-grid">
-        <label>${t("text.font")}
-          <div id="txt-font"></div>
-        </label>
-        <label>${t("text.height")}
-          <input id="txt-height" type="number" min="0.5" step="0.5" value="${initial.heightMm}">
-        </label>
-        <label>${t("text.lineSpacing")}
-          <input id="txt-line" type="number" min="50" step="5" value="${initial.lineSpacing}">
-        </label>
-        <label>${t("text.letterSpacing")}
-          <input id="txt-letter" type="number" step="0.1" value="${initial.letterSpacing}">
-        </label>
-      </div>
-      <div class="txt-row">
-        <label class="txt-check"><input id="txt-bold" type="checkbox" ${initial.bold ? "checked" : ""}> <b>${t("text.bold")}</b></label>
-        <label class="txt-check"><input id="txt-italic" type="checkbox" ${initial.italic ? "checked" : ""}> <i>${t("text.italic")}</i></label>
-        <span style="flex:1"></span>
-        <select id="txt-align">
-          <option value="left" ${initial.align === "left" ? "selected" : ""}>${t("text.alignLeft")}</option>
-          <option value="center" ${initial.align === "center" ? "selected" : ""}>${t("text.alignCenter")}</option>
-          <option value="right" ${initial.align === "right" ? "selected" : ""}>${t("text.alignRight")}</option>
-        </select>
-      </div>
-      <canvas id="txt-preview" width="520" height="150"></canvas>
-      <div id="txt-warn" class="txt-warn" hidden></div>
-      <div id="txt-info" class="txt-info"></div>
-      <div class="txt-row">
-        <button id="txt-cancel" class="txt-btn-cancel">${t("dlg.cancel")}</button>
-        <button id="txt-ok" class="txt-btn-ok">✔ ${t("dlg.insert")}</button>
-      </div>
-    </div>
-    <style>
-      #text-dialog-overlay { position: fixed; inset: 0; z-index: 5000; background: rgba(0,0,0,0.7);
-        display: flex; align-items: center; justify-content: center; font-family: var(--font-ui, sans-serif); }
-      .txt-dlg { background: var(--bg-panel, #1f1f26); border: 1px solid var(--border-color, #35353f); border-radius: 12px;
-        padding: 18px; width: 560px; max-width: 96vw; color: var(--text-main, #e6e6ee); box-shadow: 0 20px 60px rgba(0,0,0,0.7);
-        display: flex; flex-direction: column; gap: 10px; }
-      .txt-dlg h3 { margin: 0; font-size: 1.05rem; }
-      .txt-dlg textarea { width: 100%; box-sizing: border-box; background: var(--bg-input, #191920); color: var(--text-main, #e6e6ee);
-        border: 1px solid var(--border-color, #35353f); border-radius: 6px; padding: 8px; font-size: 1rem; resize: vertical; }
-      .txt-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-      .txt-grid label { display: flex; flex-direction: column; gap: 3px; font-size: 0.75rem; color: var(--text-muted, #8d8d9c); }
-      .txt-grid input { width: 100%; box-sizing: border-box; }
-      .txt-row { display: flex; gap: 10px; align-items: center; }
-      .txt-check { display: flex; gap: 5px; align-items: center; font-size: 0.85rem; cursor: pointer; }
-      #txt-preview { width: 100%; height: auto; background: #121216; border: 1px solid var(--border-color, #35353f); border-radius: 8px; }
-      .txt-warn { font-size: 0.78rem; color:var(--lt-amber, #ffb454); background: rgba(255,180,84,0.08); border: 1px solid rgba(255,180,84,0.35);
-        border-radius: 6px; padding: 6px 8px; }
-      .txt-info { font-size: 0.78rem; color: var(--text-muted, #8d8d9c); font-family: monospace; min-height: 1em; }
-      .txt-btn-cancel { flex: 1; padding: 9px; border-radius: 6px; border: 1px solid var(--border-color, #35353f); background: transparent;
-        color: var(--text-muted, #8d8d9c); cursor: pointer; }
-      .txt-btn-ok { flex: 2; padding: 9px; border-radius: 6px; border: none; font-weight: 700; cursor: pointer;
-        background: var(--accent-color, #6d4aff); color: #fff; }
-    </style>
-  `;
-  document.body.appendChild(ov);
-  const $ = <T extends HTMLElement>(id: string) => ov.querySelector("#" + id) as T;
-
-  let timer = 0;
-  const later = () => { clearTimeout(timer); timer = window.setTimeout(update, 120); };
-  const picker = createFontPicker($<HTMLDivElement>("txt-font"), initial.font, later);
-
-  const read = (): TextParams => ({
-    text: $<HTMLTextAreaElement>("txt-text").value,
-    font: picker.get() || FALLBACK_FONT,
-    heightMm: Math.max(0.5, parseFloat($<HTMLInputElement>("txt-height").value) || TEXT_DEFAULTS.heightMm),
-    bold: $<HTMLInputElement>("txt-bold").checked,
-    italic: $<HTMLInputElement>("txt-italic").checked,
-    align: $<HTMLSelectElement>("txt-align").value as TextParams["align"],
-    lineSpacing: Math.max(50, parseFloat($<HTMLInputElement>("txt-line").value) || TEXT_DEFAULTS.lineSpacing),
-    letterSpacing: parseFloat($<HTMLInputElement>("txt-letter").value) || 0
-  });
-
-  let traced: TracedText = { loops: [], holes: [], width: 0, height: 0 };
-  let run = 0;
-  async function update() {
-    const p = read();
-    const my = ++run;
-    let res: TextResult = { traced: { loops: [], holes: [], width: 0, height: 0 }, missing: false };
-    try {
-      res = await traceTextWithFont(p);
-    } catch { /* Schrift nicht lesbar -> leere Vorschau */ }
-    if (my !== run) return; // inzwischen neuere Eingabe
-    traced = p.text.trim() ? res.traced : { loops: [], holes: [], width: 0, height: 0 };
-    picker.setMissing(res.missing);
-    const warn = $<HTMLDivElement>("txt-warn");
-    warn.hidden = !res.missing;
-    warn.textContent = res.missing ? t("text.fontMissing", { font: p.font, fallback: FALLBACK_FONT }) : "";
-    drawPreview($<HTMLCanvasElement>("txt-preview"), traced);
-    $<HTMLDivElement>("txt-info").textContent = traced.loops.length
-      ? `${fmtLen(traced.width, 1)} × ${fmtLen(traced.height, 1)} ${unitName()} · ${t("text.contours", { n: traced.loops.length })}`
-      : t("text.empty");
-  }
-  ov.querySelectorAll("input:not(.fp-search), textarea, select").forEach(el => {
-    el.addEventListener("input", later);
-    el.addEventListener("change", later);
-  });
-
-  const close = () => ov.remove();
-  $("txt-cancel").addEventListener("click", close);
-  ov.addEventListener("mousedown", e => { if (e.target === ov) close(); });
-  ov.addEventListener("keydown", e => {
-    e.stopPropagation(); // Tastenkürzel des Editors nicht auslösen
-    if (e.key === "Escape") close();
-    if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) $("txt-ok").click();
-  });
-  $("txt-ok").addEventListener("click", async () => {
-    clearTimeout(timer);
-    await update();
-    const p = read();
-    close();
-    onOk(p, traced);
-  });
-
-  update();
-  setTimeout(() => { const t = $<HTMLTextAreaElement>("txt-text"); t.focus(); t.select(); }, 0);
+  void loadRustUi().then(ui => ui!.text_open({
+    t, initial, onOk, traceTextWithFont, smallStart, fmtLen, unitName, FALLBACK_FONT, TEXT_DEFAULTS,
+    fontPicker: (el: HTMLElement, font: string, change: () => void) => createFontPicker(el, font, change)
+  }));
 }
-
-function drawPreview(canvas: HTMLCanvasElement, t: TracedText) {
-  const sm = smallStart(canvas, 1, () => drawPreview(canvas, t));
-  paintPreview(sm.ctx, canvas.width, canvas.height, t);
-  sm.end();
-}
-
-function paintPreview(ctx: CanvasRenderingContext2D, W: number, H: number, t: TracedText) {
-  ctx.fillStyle = "#121216";
-  ctx.fillRect(0, 0, W, H);
-  if (!t.loops.length) return;
-  const pad = 14;
-  const s = Math.min((W - pad * 2) / Math.max(t.width, 1e-6), (H - pad * 2) / Math.max(t.height, 1e-6));
-  const ox = (W - t.width * s) / 2, oy = (H + t.height * s) / 2;
-  ctx.beginPath();
-  t.loops.forEach((l, k) => {
-    l.forEach((q, i) => (i === 0 ? ctx.moveTo(ox + q.x * s, oy - q.y * s) : ctx.lineTo(ox + q.x * s, oy - q.y * s)));
-    if (t.closed?.[k] ?? true) ctx.closePath();
-  });
-  ctx.fillStyle = "rgba(0, 255, 204, 0.12)";
-  if (!t.closed) ctx.fill("evenodd"); // Einzellinien nicht füllen
-  ctx.strokeStyle = "#00ffcc";
-  ctx.lineWidth = 1.2;
-  ctx.stroke();
-}
-
-function escapeHtml(s: string): string {
-  return s.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
-}
-
