@@ -12,7 +12,7 @@
  * (Fusion 360 ist eine Marke von Autodesk; CNC Craft liest nur das Dateiformat.)
  */
 import { rustNow } from "./wasm/rustNow.ts";
-import { inflateLimited } from "./importers/inflateLimit.ts";
+import { unzipFiles } from "./zipRead.ts";
 
 /** Liste lesen – nur in Rust (fusiontools.rs, sofort als WebAssembly; in der App fusionToolsRust.ts über die Brücke) */
 function fusionNow(data: unknown, material: string): { isLibrary: boolean; tools: any[]; skipped: number } {
@@ -37,32 +37,11 @@ export function fusionToTools(data: any, material = "softwood"): FusionImport {
   return { tools: r.tools, skipped: r.skipped } as FusionImport;
 }
 
-/**
- * Erste .json-Datei aus einer ZIP-Datei (.tools) als Text. Liest das Inhaltsverzeichnis am Dateiende,
- * entpackt mit dem eingebauten DecompressionStream („deflate-raw“). Wirft Error("lib-invalid").
- */
+/** Erste .json-Datei aus einer ZIP-Datei (.tools) als Text – entpackt in Rust (zipRead.ts, mit Obergrenze: eine winzige
+ * präparierte Datei darf den Speicher nicht füllen). Wirft Error("lib-invalid"). */
 export async function unzipJson(bytes: Uint8Array): Promise<string> {
-  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const u16 = (o: number) => dv.getUint16(o, true), u32 = (o: number) => dv.getUint32(o, true);
-  let eocd = -1;
-  for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 65557); i--) if (u32(i) === 0x06054b50) { eocd = i; break; }
-  if (eocd < 0) throw new Error("lib-invalid");
-  let p = u32(eocd + 16);
-  const count = u16(eocd + 10);
-  for (let e = 0; e < count && p + 46 <= bytes.length; e++) {
-    if (u32(p) !== 0x02014b50) break;
-    const method = u16(p + 10), size = u32(p + 20), nameLen = u16(p + 28), extraLen = u16(p + 30), commLen = u16(p + 32);
-    const local = u32(p + 42);
-    const name = new TextDecoder().decode(bytes.subarray(p + 46, p + 46 + nameLen));
-    p += 46 + nameLen + extraLen + commLen;
-    if (!/\.json$/i.test(name) || u32(local) !== 0x04034b50) continue;
-    const start = local + 30 + u16(local + 26) + u16(local + 28);
-    const raw = bytes.subarray(start, start + size);
-    if (method === 0) return new TextDecoder().decode(raw);
-    if (method !== 8 || typeof DecompressionStream === "undefined") throw new Error("lib-invalid");
-    // Obergrenze beim Entpacken: eine winzige präparierte Datei darf den Speicher nicht füllen
-    const out = await inflateLimited(raw, "deflate-raw").catch(() => { throw new Error("lib-invalid"); });
-    return new TextDecoder().decode(out);
-  }
-  throw new Error("lib-invalid");
+  const max = 64 * 1024 * 1024;
+  const got = await unzipFiles(bytes, n => /\.json$/i.test(n), { maxFiles: 1, maxFile: max, maxTotal: max }).catch(() => []);
+  if (!got.length) throw new Error("lib-invalid");
+  return new TextDecoder().decode(got[0].data);
 }

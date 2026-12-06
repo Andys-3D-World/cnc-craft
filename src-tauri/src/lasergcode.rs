@@ -1,5 +1,5 @@
-//! LASER-G-CODE – Zwilling von `generateLaserGcode` in `src/laserCam.ts` samt der Bildgravur (`imageGcode` in
-//! `src/raster/imageShape.ts`: Zeile für Zeile, abwechselnd hin und zurück). Die gerasterten Bildpunkte kommen als
+//! LASER-G-CODE – Zwilling von `generateLaserGcode` in `src/laserCam.ts`, dazu die Bildgravur (nur hier; früher auch
+//! `imageGcode` in `src/raster/imageShape.ts`: Zeile für Zeile, abwechselnd hin und zurück). Die gerasterten Bildpunkte kommen als
 //! Rohdaten neben dem Auftrag (ein Byte je Punkt für an/aus, vier Bytes je Punkt für Graustufen).
 //!
 //! Der Auftrag kommt fertig gesammelt aus dem Fenster (`src/laserJob.ts`): Ebenen in ihrer Reihenfolge, die Bahnen der
@@ -249,7 +249,7 @@ fn dist(a: P, b: P) -> f64 {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Bildgravur (imageGcode in raster/imageShape.ts)
+// Bildgravur (früher auch imageGcode in raster/imageShape.ts)
 // ---------------------------------------------------------------------------------------------------------------
 
 /// Bildzeilen als G-Code: (Text, Zahl der Zeilen mit Laser). Zeilen laufen entlang der unteren Bildkante; leere

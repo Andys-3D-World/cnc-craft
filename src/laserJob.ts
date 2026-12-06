@@ -56,7 +56,7 @@ export function laserJob(shapes: any[]): Record<string, unknown> | { no: string 
   let offset = 0;
   for (let li = 0; li < order.length; li++) {
     const layer = order[li], list = byLayer.get(layer.id)!;
-    // ---- Bilder (Bildgravur): Lage in mm und die gerasterten Punkte (wie imageGcode in raster/imageShape.ts) ----
+    // ---- Bilder (Bildgravur): Lage in mm und die gerasterten Punkte (gerastert und als G-Code nur in Rust: lasergcode.rs) ----
     const images: unknown[] = [];
     for (const s of list) {
       if (s.type !== "image") continue;
