@@ -11,8 +11,8 @@
 import { dropLinks } from "../editor/linked";
 import { isLinked, unlinkShapes } from "../linkedCopies";
 import { t, keysWithPrefix } from "../i18n/i18n";
-import { rustUiNow } from "../rustUi";
-import { app, bedSizeMm } from "../editor/editorState";
+import { loadRustUi, rustUiNow } from "../rustUi";
+import { app, bedSizeMm, options } from "../editor/editorState";
 import { bedSetup, hiddenShapes, setBedSetup, setHiddenShapes, showSide, sideShapes, twoSidedOn, viewSide } from "../editor/beds";
 import { putHistory } from "../editor/history";
 import { selectedShapes } from "../editor/selection";
@@ -276,6 +276,25 @@ function toOtherSide(move: boolean) {
 export function initTwoSidedPanel(onRedraw: () => void, onLog: (s: string) => void) {
   redraw = onRedraw;
   log = onLog;
+  // Schalter „Rust“: die Knöpfe verdrahtet src-ui/twosidedw.rs; Spiegeln, Kopieren und Prüfen rechnen weiter wie bisher
+  if (options.rust2d) {
+    const host = {
+      t: (k: string, v?: Record<string, string | number>) => t(k, v), log: (s: string) => log(s), redraw: () => redraw(),
+      refresh: (f: boolean) => refreshTwoSided(f), openDialog: () => openTwoSidedDialog(), showSide: (x: Side) => showSide(x),
+      activeSetup: () => activeSetup(), selected: () => selectedShapes(), state: () => app(), cloneShape: (x: any) => cloneShape(x),
+      makeCopies: (l: any[], off: number) => makeCopies(l, off), mirrorShape: (c: any, s: TwoSidedSetup) => mirrorShape(c, s),
+      dropLinks: (l: any[]) => dropLinks(l), isLinked: (x: any) => isLinked(x), unlink: (l: any[]) => unlinkShapes(l),
+      viewSide: () => viewSide(), hiddenShapes: () => hiddenShapes(), setHiddenShapes: (l: any[]) => setHiddenShapes(l),
+      setThroughDepth: (l: any[]) => setThroughDepth(l), updateDims: () => updateDimensionInputs(null),
+      pinWarnings: (s: TwoSidedSetup) => pinWarnings(s), depthWarnings: (s: TwoSidedSetup) => depthWarnings(s),
+    };
+    void loadRustUi().then(ui => ui?.two_sided_panel_init ? ui.two_sided_panel_init(host) : initTwoSidedPanelTs());
+    return;
+  }
+  initTwoSidedPanelTs();
+}
+
+function initTwoSidedPanelTs() {
   const on = (id: string, fn: () => void) => document.getElementById(id)?.addEventListener("click", fn);
   on("two-setup", openTwoSidedDialog);
   on("two-show-front", () => { showSide("front"); log(t("two.viewFront")); });
