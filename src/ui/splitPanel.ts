@@ -11,8 +11,8 @@
  * Hier wird nichts an die Maschine geschickt. Es stehen nur eigene Texte und Zahlen im HTML.
  */
 import { t, keysWithPrefix } from "../i18n/i18n";
-import { rustUiNow } from "../rustUi";
-import { app, bedSizeMm } from "../editor/editorState";
+import { loadRustUi, rustUiNow } from "../rustUi";
+import { app, bedSizeMm, options } from "../editor/editorState";
 import { activeBed, bedName, bedPiece, bedSplit, pieceBeds, setBedSplit, splitSource, switchBed, twoSidedOn } from "../editor/beds";
 import { MM_TO_PIXEL, groupBounds, newId } from "../shapeTransform";
 import { fmtLenShort, fmtLenU, unitName } from "../units";
@@ -85,40 +85,11 @@ function drawingBox() {
 // FENSTER
 // =====================================================================
 
-export function openSplitPanel() {
-  const blocked = splitBlocked();
-  if (blocked) { log(t(blocked)); return; }
-  // auf einem Stück-Bett: zum Original wechseln, dort stehen die Fugen
-  const piece = bedPiece();
-  if (piece) {
-    const src = splitSource(piece.of);
-    if (src < 0) { log(t("seam.sourceGone", { name: piece.name })); return; }
-    switchBed(src);
-    log(t("seam.toSource", { name: bedName(src) }));
-  }
-  if (twoSidedOn()) { log(t("seam.noTwoSided")); return; }
-  if (!app().shapes.length) { log(t("seam.empty")); return; }
-  const stored = bedSplit();
-  draft = stored ? cloneSplit(stored) : { id: newId(), seams: [] };
-  draftBed = activeBed();
-  sel = 0;
-  ready = false;
-  recompute();
-  if (res && !res.bounds) { log(issueText(res.issues.find(i => i.level === "error") ?? { code: "noOutline", level: "error" })); draft = null; res = null; return; }
-  // erstes Öffnen: gleich so teilen, dass jedes Stück passt
-  if (!stored) {
-    const g = fitGrid(app().shapes, template(), splitOptions(app().shapes, draft));
-    if (g) draft.seams = g.seams;
-    recompute();
-  }
-  const bed = bedSizeMm();
-  const b = drawingBox()!;
-  const kind = splitKind();
+/** Inhalt des Fensters als HTML (ohne Rust bzw. wenn Rust ihn nicht zeichnen kann) */
+function bodyHtml(kind: SplitKind, stored: boolean, hint: string): string {
   const numRow = (label: string, id: string, attrs: string) => `<label style="${rowCss}">${label}<input type="number" id="${id}" class="prop-input" style="width:84px;" ${attrs}></label>`;
-  panel = openToolPanel({
-    id: "seam-split-panel", ico: "seamSplit", title: t("seam.title"), ok: "✔ " + t(stored && pieceBeds(stored.id).length ? "seam.remake" : "seam.make"), redraw: () => redraw(),
-    body: `
-      <div style="font-size:0.78rem;color:var(--text-muted);">${esc(t("seam.hint", { w: fmtLenShort(b.maxX - b.minX, 1), h: fmtLenShort(b.maxY - b.minY, 1), bw: fmtLenShort(bed.w, 1), bh: fmtLenShort(bed.h, 1), u: unitName() }))}</div>
+  return `
+      <div style="font-size:0.78rem;color:var(--text-muted);">${esc(hint)}</div>
       ${kind === "laser" ? `<div style="font-size:0.78rem;display:flex;flex-direction:column;gap:4px;border:1px solid var(--border-color);border-radius:8px;padding:6px 8px;">
         <b style="font-size:0.82rem;">${esc(t("seam.cutLayers"))}</b>
         <div id="ss-cut" style="display:flex;flex-wrap:wrap;gap:4px 12px;"></div>
@@ -156,10 +127,50 @@ export function openSplitPanel() {
       <div id="ss-pieces" style="display:flex;flex-wrap:wrap;gap:4px;font-size:0.8rem;"></div>
       <div id="ss-issues" style="font-size:0.78rem;display:flex;flex-direction:column;gap:3px;"></div>
       <div style="font-size:0.75rem;color:var(--text-muted);">${esc(t(kind === "laser" ? "seam.testNoteLaser" : kind === "plasma" ? "seam.testNotePlasma" : "seam.testNote"))}</div>
-      ${stored ? `<button type="button" class="btn-secondary btn-compact" data-act="remove">${esc(t("seam.remove"))}</button>` : ""}`,
+      ${stored ? `<button type="button" class="btn-secondary btn-compact" data-act="remove">${esc(t("seam.remove"))}</button>` : ""}`;
+}
+
+export function openSplitPanel() {
+  if (rustSplit) { rustSplit.open(); return; }
+  openSplitPanelTs();
+}
+
+function openSplitPanelTs() {
+  const blocked = splitBlocked();
+  if (blocked) { log(t(blocked)); return; }
+  // auf einem Stück-Bett: zum Original wechseln, dort stehen die Fugen
+  const piece = bedPiece();
+  if (piece) {
+    const src = splitSource(piece.of);
+    if (src < 0) { log(t("seam.sourceGone", { name: piece.name })); return; }
+    switchBed(src);
+    log(t("seam.toSource", { name: bedName(src) }));
+  }
+  if (twoSidedOn()) { log(t("seam.noTwoSided")); return; }
+  if (!app().shapes.length) { log(t("seam.empty")); return; }
+  const stored = bedSplit();
+  draft = stored ? cloneSplit(stored) : { id: newId(), seams: [] };
+  draftBed = activeBed();
+  sel = 0;
+  ready = false;
+  recompute();
+  if (res && !res.bounds) { log(issueText(res.issues.find(i => i.level === "error") ?? { code: "noOutline", level: "error" })); draft = null; res = null; return; }
+  // erstes Öffnen: gleich so teilen, dass jedes Stück passt
+  if (!stored) {
+    const g = fitGrid(app().shapes, template(), splitOptions(app().shapes, draft));
+    if (g) draft.seams = g.seams;
+    recompute();
+  }
+  const bed = bedSizeMm();
+  const b = drawingBox()!;
+  const kind = splitKind();
+  const hint = t("seam.hint", { w: fmtLenShort(b.maxX - b.minX, 1), h: fmtLenShort(b.maxY - b.minY, 1), bw: fmtLenShort(bed.w, 1), bh: fmtLenShort(bed.h, 1), u: unitName() });
+  panel = openToolPanel({
+    id: "seam-split-panel", ico: "seamSplit", title: t("seam.title"), ok: "✔ " + t(stored && pieceBeds(stored.id).length ? "seam.remake" : "seam.make"), redraw: () => redraw(),
+    body: bodyHtml(kind, !!stored, hint),
     rust: { body: "split", data: {
       tx: Object.fromEntries(keysWithPrefix("seam.").map(k => [k, t(k)])), kind, stored: !!stored, maxSeams: MAX_SEAMS,
-      hint: t("seam.hint", { w: fmtLenShort(b.maxX - b.minX, 1), h: fmtLenShort(b.maxY - b.minY, 1), bw: fmtLenShort(bed.w, 1), bh: fmtLenShort(bed.h, 1), u: unitName() }),
+      hint,
       joints: SEAM_JOINTS.map(j => [j, t("seam.joint." + j)]),
     } },
     onChange: p => { if (!ready) return; readFields(p); recompute(); show(p, false); },
@@ -337,6 +348,11 @@ async function create(): Promise<boolean> {
 
 /** Wird nach dem normalen Zeichnen aufgerufen (main.ts) – ohne Fugen passiert nichts */
 export function drawSplit(ctx: CanvasRenderingContext2D) {
+  if (rustSplit) { rustSplit.draw(ctx); return; }
+  drawSplitTs(ctx);
+}
+
+function drawSplitTs(ctx: CanvasRenderingContext2D) {
   const live = panel && draft && draftBed === activeBed();
   const setup = live ? draft! : bedSplit();
   if (!setup || !setup.seams.length) return;
@@ -418,9 +434,38 @@ function label(ctx: CanvasRenderingContext2D, name: string, at: [number, number]
 // FUGEN ZIEHEN
 // =====================================================================
 
+/** Schalter „Rust“: Fenster, Ziehen und Zeichnen macht src-ui/splitpw.rs */
+let rustSplit: { open: () => void; draw: (ctx: CanvasRenderingContext2D) => void } | null = null;
+
 export function initSplitPanel(onRedraw: () => void, onLog: (s: string) => void) {
   redraw = onRedraw;
   log = onLog;
+  if (options.rust2d) {
+    const host = {
+      t, log: (s: string) => log(s), redraw: () => redraw(), K, app: () => app(), bedSizeMm: () => bedSizeMm(),
+      activeBed: () => activeBed(), bedName: (i: number) => bedName(i), bedPiece: () => bedPiece(), bedSplit: () => bedSplit(),
+      pieceBeds: (id: string) => pieceBeds(id), setBedSplit: (s: SplitSetup | null) => setBedSplit(s), splitSource: (of: string) => splitSource(of),
+      switchBed: (i: number) => switchBed(i), twoSidedOn: () => twoSidedOn(), groupBounds: (l: any[]) => groupBounds(l), newId: () => newId(),
+      fmtLenShort: (v: number, d: number) => fmtLenShort(v, d), fmtLenU: (v: number, d: number) => fmtLenU(v, d), unitName: () => unitName(),
+      openToolPanel: (o: any) => openToolPanel(o), bodyHtml: (kind: SplitKind, stored: boolean, hint: string) => bodyHtml(kind, stored, hint),
+      tx: () => Object.fromEntries(keysWithPrefix("seam.").map(k => [k, t(k)])), joints: () => SEAM_JOINTS.map(j => [j, t("seam.joint." + j)]), maxSeams: MAX_SEAMS,
+      cloneSplit: (s: SplitSetup) => cloneSplit(s), defaultSeam: (a: SeamAxis, p: number, k: SplitKind) => defaultSeam(a, p, k), cleanSeam: (r: any) => cleanSeam(r),
+      fitGrid: (l: any[], like: Seam, o: any) => fitGrid(l, like, o), gridSeams: (b: any, c: number, r: number, like: Seam) => gridSeams(b, c, r, like),
+      computeSplit: (l: any[], s: SplitSetup) => computeSplit(l, s), makePieces: (s: SplitSetup, l: any[], r: SplitResult) => makePieces(s, l, r),
+      splitBlocked: () => splitBlocked(), splitKind: () => splitKind(), splitOptions: (l: any[], s: SplitSetup) => splitOptions(l, s),
+      laserCutLayers: (l: any[], s: SplitSetup) => laserCutLayers(l, s), confirm: (s: string) => window.confirm(s),
+      ev: { mode: MODE_CHANGED, layers: LAYERS_CHANGED, plasma: PLASMA_CHANGED },
+    };
+    void loadRustUi().then(ui => {
+      if (ui?.split_panel_init) rustSplit = ui.split_panel_init(host);
+      else initSplitPanelTs();
+    });
+    return;
+  }
+  initSplitPanelTs();
+}
+
+function initSplitPanelTs() {
   const canvas = document.getElementById("cnc-canvas") as HTMLCanvasElement | null;
   if (!canvas) return;
   const world = (e: MouseEvent) => {
