@@ -23,6 +23,8 @@ import { activeSetup } from "../twoSidedJob";
 import { loadedJobSide } from "../jobFlow";
 import { viewSide } from "../editor/beds";
 import { ruleSure } from "../ruleCheckRust";
+import { options } from "../editor/editorState";
+import { loadRustUi } from "../rustUi";
 
 const JOB_ANCHOR_KEY = "cnc_craft_job_anchor";
 
@@ -185,7 +187,25 @@ export async function saveRdFile(log: (s: string) => void) {
   }
 }
 
+/** Schalter „Rust“: Prüfen, Rahmen, Bezugspunkt-Fenster und .rd-Ablauf laufen in Rust (src-ui/jobtoolw.rs).
+ *  Senden, G-Code des Auftrags, Dateidialog und .rd-Export bleiben hier und werden über diesen host gerufen. */
+export function jobToolsHost(log: (s: string) => void) {
+  return {
+    t, log, machine, rotary, rowCss, esc, canCommand, sendAndWait, exportRd, isLaser, isLathe, isPlasma, openToolPanel, save,
+    currentLines,
+    backSide: () => !!activeSetup() && (streamState.loadedLines.length ? loadedJobSide() : viewSide()) === "back",
+    hereCmd: (b: Bounds, anchor: JobAnchor) => ruleSure(["jobHereCommand", { x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1 }, anchor], () => jobHereCommand(b, anchor)),
+    redraw: () => window.dispatchEvent(new Event("cnc-redraw")),
+    openSetupSheet: () => openSetupSheet(log)
+  };
+}
+
 export function initJobTools(log: (s: string) => void) {
+  if (!options.rust2d) { initJobToolsTs(log); return; }
+  void loadRustUi().then(ui => ui?.job_tools_init ? ui.job_tools_init(jobToolsHost(log)) : initJobToolsTs(log));
+}
+
+export function initJobToolsTs(log: (s: string) => void) {
   document.getElementById("btn-job-frame")?.addEventListener("click", () => runFrame(log));
   document.getElementById("btn-job-here")?.addEventListener("click", () => openJobHereDialog(log, () => window.dispatchEvent(new Event("cnc-redraw"))));
   document.getElementById("btn-save-rd")?.addEventListener("click", () => saveRdFile(log));

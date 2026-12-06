@@ -109,6 +109,7 @@ mod vfdw;
 mod tcdlgw;
 mod gamepadw;
 mod startchkw;
+mod jobtoolw;
 #[path = "../src-tauri/src/remnants.rs"]
 mod remnants;
 #[path = "../src-wasm/serialtext.rs"]
