@@ -23,6 +23,7 @@ import it from "./lang/it.json";
 import nl from "./lang/nl.json";
 import pl from "./lang/pl.json";
 import { unitTemplate } from "../units";
+import { escapeHtml, escapeAttr } from "./htmlEsc";
 
 export type Dict = Record<string, string>;
 
@@ -210,9 +211,3 @@ export function ascii(s: string): string {
     .replace(/[()]/g, "");
 }
 
-function escapeHtml(s: string): string {
-  return s.replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]!));
-}
-function escapeAttr(s: string): string {
-  return s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
-}

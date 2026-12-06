@@ -9,14 +9,11 @@ import { t, T, tip } from "../i18n/i18n";
 import { machine, MACHINE_EVENT } from "../machine";
 import { probeSettings as s, saveProbe, ProbeSettings } from "../probe";
 import { openMagazine } from "./magazineDialog";
+import { tcFloatHtml } from "./toolChangeHtml";
 import { tc, TcState, onToolChange, tcAnswer, tcAbort, tcClose, tcManualPlate, tcManualResume, tcWaiting,
   measureReference, toolLabel, toolChangeBusy, initToolChange } from "../toolChange";
 
 export { toolChangeBusy };
-
-function esc(v: string): string {
-  return v.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c] as string));
-}
 
 export function toolChangeSettingsHtml(): string {
   // unit "mm": Länge ohne Einheit in der Beschriftung (mit "(mm)" im Text stellt sich das Feld von selbst um, siehe unitFields.ts)
@@ -132,8 +129,6 @@ export function initToolChangeSettings(log: (s: string) => void) {
 // Ablauf-Fenster
 // ---------------------------------------------------------------------
 
-const BUSY = [TcState.Atc, TcState.Parking, TcState.MeasureRef, TcState.Travel, TcState.Probing, TcState.Returning];
-
 function render() {
   let box = document.getElementById("tc-float");
   if (tc.state === TcState.Idle) { box?.remove(); return; }
@@ -152,33 +147,17 @@ function render() {
   // Nachmessen (Wärmegang) nutzt denselben Ablauf mit eigenen Texten
   const drift = tc.kind === "drift";
   const k = (key: string) => (drift ? key.replace(/^tc\./, "dr.") : key);
-  const btn = (id: string, label: string, cls = "btn-secondary") => `<button id="${id}" class="${cls}">${label}</button>`;
-  const stop = btn("tc-b-stop", "⏹ " + t("tc.b.stop"), "btn-secondary dlg-danger");
-  let buttons = "";
-  switch (st) {
-    case TcState.Manual:
-      buttons = (machine.protocol === "grbl" ? btn("tc-b-plate", "⊥ " + t("tc.b.plateNow")) : "") + btn("tc-b-mresume", "▶ " + t("tc.b.resume"), "btn-primary") + stop; break;
-    case TcState.WaitSwap: buttons = btn("tc-b-go", "📏 " + t("tc.b.measure"), "btn-primary") + btn("tc-b-skip", t(k("tc.b.skip"))) + stop; break;
-    case TcState.WaitPlate: buttons = btn("tc-b-go", "⊥ " + t("tc.b.probe"), "btn-primary") + btn("tc-b-skip", t(k("tc.b.skip"))) + stop; break;
-    case TcState.Failed: buttons = btn("tc-b-go", "↻ " + t("tc.b.retry"), "btn-primary") + btn("tc-b-skip", t(k("tc.b.skip"))) + stop; break;
-    case TcState.WaitRemovePlate: buttons = btn("tc-b-go", "✓ " + t("tc.b.removed"), "btn-primary") + stop; break;
-    case TcState.WaitResume: buttons = btn("tc-b-go", "▶ " + t("tc.b.resume"), "btn-primary") + stop; break;
-    case TcState.AtcStep: buttons = btn("tc-b-go", "▶ " + t("mag.b.step"), "btn-primary") + stop; break;
-    case TcState.Aborted: buttons = btn("tc-b-close", t("tc.b.close")); break;
-    default: buttons = stop;
-  }
-  const extra = st === TcState.WaitResume
-    ? (tc.delta !== null ? `<div class="tc-result">${esc(t(k("tc.resDelta"), params))}</div>` : tc.zSet !== null ? `<div class="tc-result">${esc(t("tc.resPlate", params))}</div>` : "")
-      + (tc.spindle ? `<div class="dlg-hint">${esc(t("tc.resSpindle", params))}</div>` : "")
-    : st === TcState.AtcStep ? `<div class="tc-result">${esc(tc.stepText)}</div><div class="dlg-hint">${esc(t("mag.stepHint"))}</div>` : "";
-  box.innerHTML = `
-    <h3>${drift ? "🌡" : "🔧"} ${esc(t(k("tc.dlgTitle")))}</h3>
-    <div class="tc-tool">${esc(drift ? t("dr.sub", { m: s.drMin }) : toolLabel())}</div>
-    <div class="tc-step${BUSY.includes(st) ? " tc-busy" : ""}">${esc(t(k("tc.st." + st), params))}</div>
-    ${tc.msg ? `<div class="tc-msg">⚠ ${esc(tc.msg)}</div>` : ""}
-    ${extra}
-    ${st === TcState.WaitPlate || st === TcState.WaitSwap || st === TcState.Failed ? `<div class="pr-live" id="tc-live"></div>` : ""}
-    <div class="dlg-buttons tc-buttons">${buttons}</div>`;
+  // Knöpfe und Hinweise je Schritt: Rust (toolChangeHtml.ts), sonst die bisherige Fassung
+  box.innerHTML = tcFloatHtml({
+    st, drift, grbl: machine.protocol === "grbl", delta: tc.delta !== null, zSet: tc.zSet !== null, spindle: !!tc.spindle, msg: tc.msg || "",
+    tx: {
+      title: t(k("tc.dlgTitle")), tool: drift ? t("dr.sub", { m: s.drMin }) : toolLabel(), step: t(k("tc.st." + st), params),
+      resDelta: t(k("tc.resDelta"), params), resPlate: t("tc.resPlate", params), resSpindle: t("tc.resSpindle", params),
+      stepText: tc.stepText, stepHint: t("mag.stepHint"),
+      stop: t("tc.b.stop"), plateNow: t("tc.b.plateNow"), resume: t("tc.b.resume"), measure: t("tc.b.measure"), skip: t(k("tc.b.skip")),
+      probe: t("tc.b.probe"), retry: t("tc.b.retry"), removed: t("tc.b.removed"), magStep: t("mag.b.step"), close: t("tc.b.close"),
+    },
+  });
   const on = (id: string, fn: () => void) => document.getElementById(id)?.addEventListener("click", fn);
   on("tc-b-go", () => { if (tcWaiting()) tcAnswer("go"); });
   on("tc-b-skip", () => { if (tcWaiting() && window.confirm(t(k("tc.skipConfirm")))) tcAnswer("skip"); });
