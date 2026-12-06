@@ -20,6 +20,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { save } from "@tauri-apps/plugin-dialog";
 import { writeFile } from "@tauri-apps/plugin-fs";
 import { t } from "../i18n/i18n";
+import { camSrcHtml } from "../ui/smallDlgHtml";
 import { Mat3 } from "./cameraMath";
 import { Warper } from "./cameraWarp";
 import { cameraUnderlay } from "./cameraOverlay";
@@ -359,10 +360,8 @@ async function fillSources() {
   const sel = $<HTMLSelectElement>("cam-src");
   if (!sel) return;
   const cams = await listCameras();
-  const opts = [`<option value="">${esc(t("cam.choose"))}</option>`];
-  cams.forEach((d, i) => opts.push(`<option value="dev:${esc(d.deviceId)}">🎥 ${esc(d.label || t("cam.cameraN", { n: i + 1 }))}</option>`));
-  opts.push(`<option value="ip">🌐 ${esc(t("cam.ipCam"))}</option>`);
-  sel.innerHTML = opts.join("");
+  // HTML aus Rust (src-wasm/smalldlg.rs), bisherige Fassung als Ersatz in ui/smallDlgHtml.ts
+  sel.innerHTML = camSrcHtml(k => t(k), cams.map((d, i) => ({ id: d.deviceId, label: d.label || t("cam.cameraN", { n: i + 1 }) })));
   sel.value = cam.source === "ip" ? "ip" : cam.source === "device" ? `dev:${cam.deviceId}` : "";
   if (cam.source === "device" && sel.value === "" && cams.length) sel.value = `dev:${cams[0].deviceId}`;
 }

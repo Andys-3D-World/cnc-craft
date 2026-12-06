@@ -9,17 +9,14 @@ import { addOwnPreset } from "../ownPresets";
 import { setLaserSettings } from "../laserLayers";
 import { formatScanText } from "../scanOffset";
 import { t } from "../i18n/i18n";
+import { tcDivHtml, tcDlgHtml, tcHelpHtml, tcTableHtml } from "../ui/smallDlgHtml";
 import { presetFromCell, presetName, readCells, withKerf, type ReadCell } from "../testCard";
 
 export const CARD_TYPE = "testCard";
 
-function esc(s: string): string {
-  return String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
-}
-
-/** Kurze Hilfe, gleich im Generator und beim Ablesen */
+/** Kurze Hilfe, gleich im Generator und beim Ablesen. HTML aus Rust (src-wasm/smalldlg.rs), Ersatz in ui/smallDlgHtml.ts */
 export function helpHtml(): string {
-  return `<ul class="tc-help-list">${[1, 2, 3, 4, 5, 6].map(i => `<li>${esc(t("tcard.help." + i))}</li>`).join("")}</ul>`;
+  return tcHelpHtml(k => t(k));
 }
 
 /** Die zuletzt erstellte Karte auf diesem Bett */
@@ -45,13 +42,7 @@ function pickTable(cells: ReadCell[], text: (c: ReadCell) => string, rowHead: (c
   const sel = new Map<number, ReadCell>();
   const wrap = document.createElement("div");
   wrap.className = "tc-table";
-  const rows = [...new Set(cells.map(c => c.r))];
-  wrap.innerHTML = rows.map(r => {
-    const inRow = cells.filter(c => c.r === r);
-    const head = rowHead(inRow[0]);
-    return `<div class="tc-row">${head ? `<span class="tc-head">${esc(head)}</span>` : ""}${inRow.map(c =>
-      `<button type="button" class="tc-cell" data-r="${c.r}" data-c="${c.c}" style="--a:${tint(c).toFixed(2)}">${esc(text(c))}</button>`).join("")}</div>`;
-  }).join("");
+  wrap.innerHTML = tcTableHtml(cells.map(c => ({ r: c.r, c: c.c, text: text(c), head: rowHead(c), tint: tint(c) })));
   wrap.addEventListener("click", e => {
     const b = (e.target as HTMLElement).closest(".tc-cell") as HTMLElement | null;
     if (!b) return;
@@ -74,16 +65,8 @@ export function openTestCardRead(shapes: any[], settings: Record<string, any>, l
   ov.className = "dlg-overlay";
   const material = typeof settings.material === "string" ? settings.material.slice(0, 60) : "";
   const thickness = Number.isFinite(settings.thickness) ? Number(settings.thickness) : 0;
-  ov.innerHTML = `
-    <div class="dlg-box" role="dialog" style="width:680px;">
-      <h3>🔍 ${esc(t("tcard.readTitle"))}</h3>
-      <div class="dlg-hint">${esc(t("tcard.readDesc"))}</div>
-      <label class="dlg-row"><span>${esc(t("tcard.material"))}</span><input id="tcr-material" type="text" maxlength="60" value="${esc(material)}" style="width:200px;"></label>
-      <label class="dlg-row"><span>${esc(t("tcard.thickness"))}</span><span class="dlg-num"><input id="tcr-thickness" type="number" step="0.5" min="0" value="${thickness}"><em>mm</em></span></label>
-      <div id="tcr-body"></div>
-      <details class="tc-help"><summary>${esc(t("tcard.helpTitle"))}</summary>${helpHtml()}</details>
-      <div class="dlg-buttons"><button id="tcr-close" class="btn-primary">${esc(t("tcard.close"))}</button></div>
-    </div>`;
+  // HTML aus Rust (src-wasm/smalldlg.rs), bisherige Fassung als Ersatz in ui/smallDlgHtml.ts
+  ov.innerHTML = tcDlgHtml(k => t(k), { material, thickness });
   document.body.appendChild(ov);
   const body = ov.querySelector("#tcr-body") as HTMLElement;
   const matInput = ov.querySelector("#tcr-material") as HTMLInputElement, thInput = ov.querySelector("#tcr-thickness") as HTMLInputElement;
@@ -92,7 +75,7 @@ export function openTestCardRead(shapes: any[], settings: Record<string, any>, l
   const section = (titleKey: string) => {
     const s = document.createElement("div");
     s.className = "tc-read-sect";
-    s.innerHTML = `<div class="tc-sect">${esc(t(titleKey))}</div>`;
+    s.innerHTML = tcDivHtml("tc-sect", t(titleKey));
     body.appendChild(s);
     return s;
   };
@@ -170,7 +153,7 @@ export function openTestCardRead(shapes: any[], settings: Record<string, any>, l
       use.disabled = true;
     };
   }
-  if (!body.children.length) body.innerHTML = `<div class="dlg-hint">${esc(t("tcard.nothing"))}</div>`;
+  if (!body.children.length) body.innerHTML = tcDivHtml("dlg-hint", t("tcard.nothing"));
 
   const close = () => ov.remove();
   ov.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") close(); });

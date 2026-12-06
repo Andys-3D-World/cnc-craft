@@ -7,6 +7,7 @@
  * Alle Pfade sind hier selbst gezeichnet oder berechnet – keine fremden Grafiken.
  */
 import { t } from "../i18n/i18n";
+import { slDlgHtml, slGridHtml } from "../ui/smallDlgHtml";
 import { bedSizeMm } from "./editorState";
 
 export interface LibShape { id: string; cat: string; d: string }
@@ -135,21 +136,13 @@ export function openShapeLibrary(log: (s: string) => void) {
   const ov = document.createElement("div");
   ov.id = "sl-dialog-overlay";
   ov.className = "dlg-overlay";
-  ov.innerHTML = `
-    <div class="dlg-box" role="dialog" style="width:560px;">
-      <h3>🔷 ${t("sl.title")}</h3>
-      <div class="sl-cats">${CATS.map(c => `<button type="button" class="sl-cat" data-cat="${c}">${t("sl.cat." + c)}</button>`).join("")}</div>
-      <div class="sl-grid" id="sl-grid"></div>
-      <label class="prop-row">${t("sl.size")}<input type="number" id="sl-size" min="1" step="1" class="prop-input" value="${size}"></label>
-      <div class="dlg-hint">${t("sl.hint")}</div>
-      <div class="dlg-buttons"><button id="sl-close" class="btn-secondary" style="margin-left:auto;">${t("dlg.close")}</button></div>
-    </div>`;
+  // HTML aus Rust (src-wasm/smalldlg.rs), bisherige Fassung als Ersatz in ui/smallDlgHtml.ts
+  ov.innerHTML = slDlgHtml(k => t(k), { size, cats: CATS });
   document.body.appendChild(ov);
   const grid = ov.querySelector("#sl-grid") as HTMLElement;
   const render = () => {
     ov.querySelectorAll<HTMLElement>(".sl-cat").forEach(b => b.classList.toggle("active", b.dataset.cat === cat));
-    grid.innerHTML = SHAPES.filter(s => s.cat === cat)
-      .map(s => `<button type="button" class="sl-item" data-id="${s.id}" title="${shapeName(s)}">${shapeSvg(s)}<span>${shapeName(s)}</span></button>`).join("");
+    grid.innerHTML = slGridHtml(SHAPES.filter(s => s.cat === cat).map(s => ({ id: s.id, name: shapeName(s), svg: shapeSvg(s) })));
   };
   ov.querySelector(".sl-cats")!.addEventListener("click", e => {
     const b = (e.target as HTMLElement).closest<HTMLElement>("[data-cat]");

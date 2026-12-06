@@ -37,6 +37,7 @@ import { isRuidaMachine, isMarlinMachine, isK40Machine, currentMachine } from ".
 import { openWifiSetup, wifiFirmware } from "./ui/wifiSetup";
 import { openPortScanDialog } from "./ui/portScanDialog";
 import { analyze, isDefaultHost } from "./wifiCodec";
+import { k40OptsHtml, netFindHtml, portOptsHtml, slotStateClass, slotsHtml } from "./ui/connListHtml";
 import { releaseMachine } from "./ui/pinLeds";
 import { fmtLen, fmtFeed, isInch, unitName, jogStepsMm, jogStepLabels, jogStepIndex } from "./units";
 
@@ -155,7 +156,7 @@ export function initConnection(appendToConsole: (text: string) => void) {
         if (ips.length < 2) return "";
         const names = ips.map(ip => g.find(d => d.ip === ip)?.host || "");
         const unclear = names.some(n => !n || isDefaultHost(n)) || new Set(names).size < names.length;
-        return unclear ? `<div class="net-find-dup">${esc(t("net.dupHint"))}</div>` : "";
+        return unclear ? t("net.dupHint") : "";
       };
       const label = (d: NetDevice) => {
         const parts = [d.firmware, d.name, d.host && isDefaultHost(d.host) ? d.host : ""].filter(Boolean);
@@ -167,18 +168,15 @@ export function initConnection(appendToConsole: (text: string) => void) {
         return i >= 0 ? t("net.connectedAs", { n: i + 1 }) : t("net.connectedShort");
       };
       const portHint = (p: number) => p === 23 ? "Telnet" : p === 8080 ? "MKS" : p === 8780 ? "xTool" : "";
-      findList.innerHTML = `
-        <div class="net-find-head"><span>${esc(net ? t("net.foundIn", { net, n: devs.length }) : t("net.found", { n: devs.length }))}</span>
-          <button class="net-find-x" data-tip="${esc(t("upd.close"))}">✕</button></div>
-        ${devs.length ? devs.map(d => `
-          <button class="net-find-item${d.kind === "grbl" ? " grbl" : ""}${d.kind === "connected" ? " busy" : ""}" data-addr="${esc(d.ip + ":" + d.port)}"${d.kind === "connected" ? " disabled" : ""}>
-            <span class="net-find-dot"></span>
-            <span class="net-find-txt">${d.host && !isDefaultHost(d.host)
-              ? `<b><span class="net-host">${esc(d.host)}</span><span class="net-ipline">${esc(d.ip)}:${d.port}</span></b>`
-              : `<b>${esc(d.ip)}<em>:${d.port}</em></b>`}<small>${esc(label(d))}${portHint(d.port) ? " · " + portHint(d.port) : ""}</small></span>
-            <span class="net-find-use">${esc(d.kind === "connected" ? busyLabel(d) : t("net.use"))}</span>
-          </button>`).join("") : `<div class="net-find-none">${esc(t("net.none"))}</div>`}
-        ${dupHint(devs)}`;
+      // HTML aus Rust (src-wasm/connlist.rs), bisherige Fassung als Ersatz in ui/connListHtml.ts
+      findList.innerHTML = netFindHtml({
+        head: net ? t("net.foundIn", { net, n: devs.length }) : t("net.found", { n: devs.length }),
+        closeTip: t("upd.close"), none: t("net.none"), dup: dupHint(devs),
+        devs: devs.map(d => ({
+          ip: d.ip, port: d.port, kind: d.kind, host: d.host && !isDefaultHost(d.host) ? d.host : "", label: label(d),
+          hint: portHint(d.port), use: d.kind === "connected" ? busyLabel(d) : t("net.use"),
+        })),
+      });
       findList.querySelector(".net-find-x")?.addEventListener("click", hideFind);
       findList.querySelectorAll<HTMLButtonElement>(".net-find-item").forEach(b => b.addEventListener("click", () => pick(b.dataset.addr!)));
       const grbl = devs.filter(d => d.kind === "grbl");
@@ -201,9 +199,7 @@ export function initConnection(appendToConsole: (text: string) => void) {
       // K40-Original-Board ist kein serieller Port, sondern ein USB-Gerät (CH341, 1a86:5512)
       const n = await k40Count();
       ports = [];
-      portSelect.innerHTML = n
-        ? Array.from({ length: n }, (_, i) => `<option value="k40:${i}">🔌 ${t("m.k40Usb")}${n > 1 ? " " + (i + 1) : ""}</option>`).join("")
-        : `<option value="k40:0">🔌 ${t("m.k40Usb")} – ${t("m.k40NotFound")}</option>`;
+      portSelect.innerHTML = k40OptsHtml({ n, usb: t("m.k40Usb"), notFound: t("m.k40NotFound") });
       syncIpField();
       showInfo();
       return;
@@ -216,15 +212,14 @@ export function initConnection(appendToConsole: (text: string) => void) {
     // Ruida: USB-Kabel = serieller Port mit FTDI-Chip – den zuerst anbieten, wenn noch nichts gewählt war
     const ftdi = ports.find(p => p.chip === "FTDI")?.name;
     const keep = ruida ? (last || ftdi || NET) : (last === NET && net ? NET : (cur || last));
-    const list = ports.map(p => {
-      const extra = [p.chip, p.product].filter(Boolean).join(" · ");
-      const hint = ruida ? "" : chipHint(p);
-      // Namen kommen vom USB-Gerät selbst – nie ungeprüft als HTML einsetzen
-      return `<option value="${escHtml(p.name)}" title="${escHtml(hint)}">${ruida ? "🔌 USB: " : ""}${escHtml(p.name)}${extra ? " – " + escHtml(extra) : ""}${hint ? " (" + escHtml(hint) + ")" : ""}</option>`;
-    }).join("");
-    // Ruida ohne USB-Port: trotzdem zeigen, dass USB geht (Kabel einstecken, Laser einschalten, 🔄)
-    const none = ruida ? `<option value="" disabled>🔌 USB: ${escHtml(t("m.ruidaUsbNone"))}</option>` : `<option value="">${t("m.noPorts")}</option>`;
-    portSelect.innerHTML = (net ? `<option value="${NET}">🌐 ${t("m.ruidaNet")}</option>` : "") + (list || none);
+    // Namen kommen vom USB-Gerät selbst – werden beim Bauen maskiert. Ruida ohne USB-Port: trotzdem zeigen, dass USB
+    // geht (Kabel einstecken, Laser einschalten, 🔄). HTML aus Rust (src-wasm/connlist.rs), Ersatz in ui/connListHtml.ts
+    const list = ports.length > 0;
+    portSelect.innerHTML = portOptsHtml({
+      ruida, net, netVal: NET,
+      ports: ports.map(p => ({ name: p.name, extra: [p.chip, p.product].filter(Boolean).join(" · "), hint: ruida ? "" : chipHint(p) })),
+      ruidaNet: t("m.ruidaNet"), ruidaUsbNone: t("m.ruidaUsbNone"), noPorts: t("m.noPorts"),
+    });
     if (keep && (ports.some(p => p.name === keep) || (net && keep === NET))) portSelect.value = keep;
     else if (!ruida && net && list) portSelect.value = ports[0].name;
     else if (ruida) portSelect.value = NET;
@@ -429,13 +424,7 @@ export function initConnection(appendToConsole: (text: string) => void) {
   }
 
   // ---------------- Status-Anzeige ----------------
-  const stateClass = (s: string) => {
-    if (s === "Idle") return "m-state-idle";
-    if (s === "Run" || s === "Jog" || s === "Home") return "m-state-run";
-    if (s === "Hold" || s === "Door" || s === "Check" || s === "Sleep") return "m-state-hold";
-    if (s === "Alarm") return "m-state-alarm";
-    return "m-state-off";
-  };
+  const stateClass = slotStateClass;
   const setStateBadge = (s: string) => {
     const el = $("machine-state");
     if (!el) return;
@@ -508,7 +497,6 @@ export function initConnection(appendToConsole: (text: string) => void) {
   // ---------------- Mehrere Maschinen ----------------
   // Liste aller Verbindungen: anklicken = auswählen (Befehle und Jobs gehen an die ausgewählte),
   // „+“ = weiteren Platz zum Verbinden, „Alle stoppen“ = laufende Jobs überall anhalten
-  const MODE_ICON: Record<string, string> = { mill: "🛠️", laser: "🔦", plasma: "🔥" };
   const shortPort = (p: string) => p.replace(/^tcp:\/\//, "").replace(/^\/dev\/(cu\.|tty\.?)?/, "");
   const slotsBox = $("m-slots");
   function renderSlots() {
@@ -520,18 +508,16 @@ export function initConnection(appendToConsole: (text: string) => void) {
       const st = s.connected ? (s.state || "Idle") : "Offline";
       const pct = s.job.total ? Math.round((s.job.acked / s.job.total) * 100) : 0;
       const sub = s.connected ? [s.info.host || s.info.name || s.firmware, shortPort(s.port)].filter(Boolean).join(" · ") : t("ms.notConnected");
-      return `<button type="button" class="m-slot${s.active ? " active" : ""}" data-id="${escHtml(s.id)}" data-tip="${escHtml(t("ms.selectTip"))}">
-          <span class="m-slot-dot ${stateClass(st)}"></span>
-          <span class="m-slot-text"><b>${MODE_ICON[s.mode] || ""} ${escHtml(t("ms.machineN", { n: i + 1 }))} · ${escHtml(t("mode." + s.mode))}</b>
-            <small>${escHtml(sub)}</small></span>
-          ${s.job.active ? `<span class="m-slot-job">${pct} %${s.job.paused ? " ⏸" : ""}</span>` : ""}
-        </button>`;
-    }).join("");
-    slotsBox.innerHTML = `<div class="m-slots-title">${escHtml(t("ms.title"))}</div>${rows}
-      <div class="m-slots-btns">
-        ${machine.connected ? `<button type="button" id="m-slot-add" class="btn-secondary btn-compact">➕ ${escHtml(t("ms.add"))}</button>` : ""}
-        ${n >= 2 ? `<button type="button" id="m-stop-all" class="btn-secondary btn-compact btn-danger-outline" data-tip="${escHtml(t("ms.stopAllTip"))}">⛔ ${escHtml(t("ms.stopAll"))}</button>` : ""}
-      </div>`;
+      return { id: s.id, active: !!s.active, state: st, mode: s.mode, name: t("ms.machineN", { n: i + 1 }), modeText: t("mode." + s.mode), sub,
+        job: s.job.active ? { pct, paused: !!s.job.paused } : null };
+    });
+    // HTML aus Rust (src-wasm/connlist.rs), bisherige Fassung als Ersatz in ui/connListHtml.ts. „Alle stoppen“ ist
+    // Pflicht, wenn zwei oder mehr verbunden sind: ohne den Knopf im Rust-Ergebnis baut slotsHtml die Liste selbst
+    slotsBox.innerHTML = slotsHtml({
+      title: t("ms.title"), selectTip: t("ms.selectTip"), rows,
+      add: machine.connected ? t("ms.add") : null,
+      stopAll: n >= 2 ? { label: t("ms.stopAll"), tip: t("ms.stopAllTip") } : null,
+    });
     slotsBox.querySelectorAll<HTMLButtonElement>(".m-slot").forEach(b => b.addEventListener("click", () => { void selectMachine(b.dataset.id!); }));
     slotsBox.querySelector("#m-slot-add")?.addEventListener("click", async () => {
       await newMachineSlot();

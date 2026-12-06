@@ -28,6 +28,8 @@ pub mod vfdui;
 pub mod gamepadui;
 pub mod panels;
 pub mod layerdlg;
+pub mod smalldlg;
+pub mod connlist;
 
 #[path = "../src-tauri/src/jsmath.rs"] pub mod jsmath;
 #[path = "../src-tauri/src/gcodesim.rs"] pub mod gcodesim;
@@ -191,6 +193,19 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
         // Dialoge Laser-Ebene / Plasma-Schnitt (layerdlg.rs, früher in laserLayers.ts / plasmaCuts.ts) – nur HTML
         "layer_dlg" => layerdlg::layer(a)?,
         "cut_dlg" => layerdlg::cut(a)?,
+        // kleine Fenster und Listen (smalldlg.rs, früher in shapeLibrary.ts, testCardRead.ts, camera.ts) – nur HTML
+        "sl_dlg" => smalldlg::sl_dlg(a)?,
+        "sl_grid" => smalldlg::sl_grid(a)?,
+        "tc_dlg" => smalldlg::tc_dlg(a)?,
+        "tc_help" => smalldlg::tc_help(a)?,
+        "tc_table" => smalldlg::tc_table(a)?,
+        "tc_div" => smalldlg::tc_div(a)?,
+        "cam_src" => smalldlg::cam_src(a)?,
+        // Listen beim Verbinden (connlist.rs, früher in connection.ts) – nur HTML; „Alle stoppen“ prüft das Fenster
+        "net_find" => connlist::net_find(a)?,
+        "k40_opts" => connlist::k40_opts(a)?,
+        "port_opts" => connlist::port_opts(a)?,
+        "m_slots" => connlist::m_slots(a)?,
         "facing_gcode" => {
             let texts = a["texts"].as_object().ok_or("facing_gcode: texts")?.iter().map(|(k, v)| (k.clone(), v.as_str().unwrap_or("").to_string())).collect();
             let num = |k: &str| a.get(k).and_then(|v| v.as_f64()).unwrap_or(f64::NAN);
