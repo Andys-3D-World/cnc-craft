@@ -7,7 +7,7 @@
  */
 import { t } from "../i18n/i18n";
 import { machine, MACHINE_EVENT, sendAndWait } from "../machine";
-import { app } from "../editor/editorState";
+import { app, options } from "../editor/editorState";
 import { checkpoint } from "../editor/history";
 import { viewSide } from "../editor/beds";
 import { activeSetup } from "../twoSidedJob";
@@ -31,6 +31,7 @@ import { fromZeroNow, placesNow, zeroBlockedNow } from "../placesRust";
 import { askChoice } from "./unsavedDialog";
 import { drawOptions, rustDraw } from "./rustLists";
 import { panelHtml } from "./panelTpl";
+import { loadRustUi } from "../rustUi";
 
 let log: (s: string) => void = () => {};
 let redraw = () => {};
@@ -65,6 +66,26 @@ async function needSettings() {
 
 export function initPlacesPanel(redrawFn: () => void, logFn: (s: string) => void) {
   redraw = redrawFn; log = logFn;
+  // Schalter „Rust“: Liste, Info-Zeilen und das Fenster „Platz“ verdrahtet src-ui/placesw.rs.
+  // „Nullpunkt hierher“ (G10) und „Backen einfügen“ bleiben hier und werden nur gerufen
+  if (options.rust2d) {
+    const host = {
+      t: (k: string, v?: Record<string, string | number>) => t(k, v), log: (s: string) => log(s), places: () => places(), active: () => activePlace(),
+      setActive: (id: string) => setActivePlace(id), drop: (id: string) => dropPlace(id), put: (p: Place) => putPlace(p),
+      calc: (p: Place) => calc(p), blocked: () => blocked(), stock: () => getStock(), fmt: (v: number) => fmtLenU(v), machine,
+      wcsAvailable: () => wcsAvailable(), homed: () => homed(), zeroHere: () => { void zeroHere(); }, insertJaws: () => insertJaws(),
+      confirm: (m: string) => window.confirm(m), needSettings: () => needSettings(), mpos: () => mposXY(),
+      fromZero: (c: Corner) => fromZeroNow(currentZero(), getStock(), c), newId: () => newId(), mode: () => getMachineMode(),
+      machineKey: () => machineKey(), corners: CORNERS, wcsList: WCS_LIST, maxName: MAX_PLACE_NAME, jawDefaults: JAW_DEFAULTS,
+      ev: { places: PLACES_CHANGED, mode: MODE_CHANGED, stock: STOCK_CHANGED, machine: MACHINE_EVENT },
+    };
+    void loadRustUi().then(ui => ui?.places_panel_init ? ui.places_panel_init(host) : initPlacesPanelTs());
+    return;
+  }
+  initPlacesPanelTs();
+}
+
+function initPlacesPanelTs() {
   const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T | null;
   const sel = $<HTMLSelectElement>("place-list");
   if (!sel) return;
@@ -75,7 +96,7 @@ export function initPlacesPanel(redrawFn: () => void, logFn: (s: string) => void
     // Schalter „Rust“: Einträge und Info-Zeilen zeichnet src-ui/jobw.rs
     drawOptions(sel, [{ v: "", l: t(places().length ? "place.none" : "place.empty") }, ...places().map(p => ({ v: p.id, l: p.name }))]);
     sel.value = a?.id || "";
-    shown = "";
+    shown = "\0"; // nie gleich einem echten Inhalt: auch leere Info-Zeilen neu zeichnen
     refresh();
   };
   const refresh = () => {
