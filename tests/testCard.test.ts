@@ -15,7 +15,7 @@ import { buildCard, focusAllowed, kerfSlots, packPanels, wrapText } from "./camP
 import { kerfFromFit } from "./camParts.ts"; // only in Rust (testcard.rs)
 import { cleanScanPoints, formatScanText, parseScanText, scanOffsetAt } from "../src/scanOffset.ts";
 import { shiftSeg } from "./camParts.ts"; // only in Rust (lasergcode.rs)
-import { layoutTest, step } from "../src/materialGrid.ts";
+import { layoutTest, step } from "./materialGridRef.ts";
 import { addOwnPreset, ownPresets } from "../src/ownPresets.ts";
 
 const tr = (k: string) => (k.startsWith("tcard.read.") ? "Lesehilfe mit ein paar Worten zum Ablesen" : k.split(".").pop()!);

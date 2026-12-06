@@ -12,7 +12,7 @@ import { gunzipSync } from "node:zlib";
 import { DEFAULT_CARD, PANEL_IDS, type TestCardOptions } from "../src/testCard.ts";
 import { buildCard, focusAllowed, kerfFromFit, kerfSlots, packPanels, scanSpeeds, wrapText } from "./camParts.ts"; // only in Rust
 import { near } from "./rustGen.ts";
-import { step } from "../src/materialGrid.ts";
+import { step } from "./materialGridRef.ts";
 
 const file = new URL("./fixtures/testcard-cases.json.gz", import.meta.url);
 const de: Record<string, string> = JSON.parse(readFileSync(new URL("../src/i18n/lang/de.json", import.meta.url), "utf8"));

@@ -1,5 +1,6 @@
 //! LASER-TESTKARTE – Zwilling von `src/testCard.ts` (buildCard mit allen Feldern, packPanels, wrapText, sortByStage,
-//! scanSpeeds, kerfSlots, kerfFromFit, focusAllowed) und `src/materialGrid.ts` (step, layoutTest).
+//! scanSpeeds, kerfSlots, kerfFromFit, focusAllowed) und früher `src/materialGrid.ts` (step, layoutTest – das Raster rechnet
+//! jetzt nur noch Rust, auch für die Vorschau im Materialtest-Fenster src-ui/mtestw.rs).
 //!
 //! Ein Stück Material, einmal lasern, viele Felder – jedes trägt seine Werte (Leistung, Geschwindigkeit, Abstand, Stufe).
 //! Die übersetzten Texte bringt das Fenster mit (Schlüssel → Text). Folgt dem TypeScript Zeile für Zeile. Nur Vergleich:
@@ -172,36 +173,36 @@ pub fn step(a: f64, b: f64, i: f64, n: f64, digits: i32) -> f64 {
     js_round(v * f) / f
 }
 
-struct GridCell {
-    x: f64,
-    y: f64,
-    power: f64,
-    speed: f64,
-    interval: f64,
+pub(crate) struct GridCell {
+    pub(crate) x: f64,
+    pub(crate) y: f64,
+    pub(crate) power: f64,
+    pub(crate) speed: f64,
+    pub(crate) interval: f64,
 }
-struct GridLabel {
-    text: String,
-    x: f64,
-    y: f64,
-    align: &'static str,
-    rot: Option<bool>,
+pub(crate) struct GridLabel {
+    pub(crate) text: String,
+    pub(crate) x: f64,
+    pub(crate) y: f64,
+    pub(crate) align: &'static str,
+    pub(crate) rot: Option<bool>,
 }
-struct MatOpts {
-    fill: bool,
-    row_speed: bool,
-    cols: f64,
-    pmin: f64,
-    pmax: f64,
-    rows: f64,
-    rmin: f64,
-    rmax: f64,
-    speed: f64,
-    interval: f64,
-    cell: f64,
-    gap: f64,
-    text_h: f64,
+pub(crate) struct MatOpts {
+    pub(crate) fill: bool,
+    pub(crate) row_speed: bool,
+    pub(crate) cols: f64,
+    pub(crate) pmin: f64,
+    pub(crate) pmax: f64,
+    pub(crate) rows: f64,
+    pub(crate) rmin: f64,
+    pub(crate) rmax: f64,
+    pub(crate) speed: f64,
+    pub(crate) interval: f64,
+    pub(crate) cell: f64,
+    pub(crate) gap: f64,
+    pub(crate) text_h: f64,
 }
-fn layout_test(o: &MatOpts) -> (Vec<GridCell>, Vec<GridLabel>, f64, f64) {
+pub(crate) fn layout_test(o: &MatOpts) -> (Vec<GridCell>, Vec<GridLabel>, f64, f64) {
     let pitch = o.cell + o.gap;
     let h = o.rows * pitch - o.gap;
     let w = o.cols * pitch - o.gap;
