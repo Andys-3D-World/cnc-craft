@@ -17,7 +17,7 @@ type Timer = (i32, Closure<dyn FnMut()>);
 struct Eng {
     /// die Einstellungen (Objekt `cam` des Programms)
     cam: JsValue,
-    /// saveCam, log, save, snapshot, overlay, zero, html, align, mat
+    /// saveCam, log, save, snapshot, zero, html, align, mat, underlay (Bild unter der Zeichnung, cameraOverlay.ts)
     host: JsValue,
     tx: Texts,
     tx_json: String,
@@ -33,6 +33,9 @@ struct Eng {
     view: Option<(web_sys::HtmlElement, Vec<Closure<dyn FnMut()>>)>,
     /// Klicks aus dem Fenster (camw.rs → host.act)
     act: Option<Closure<dyn FnMut(JsValue, JsValue)>>,
+    /// nächstes Bild auf der Arbeitsfläche (setTimeout)
+    overlay_timer: Option<i32>,
+    warper: Option<std::rc::Rc<crate::camwarp::Warper>>,
 }
 
 thread_local! {
@@ -101,9 +104,18 @@ fn log(s: &str) {
 fn zero(cmd: &str) {
     let _ = host_call("zero", &[cmd.into()]);
 }
-/// Bild auf der Arbeitsfläche (camera.ts): start, stop, render, toggle, opacity
+/// Bild auf der Arbeitsfläche: start, stop, render, toggle, opacity
 fn overlay(cmd: &str) {
-    let _ = host_call("overlay", &[cmd.into()]);
+    match cmd {
+        "start" => start_overlay_loop(),
+        "stop" => stop_overlay_loop(),
+        "render" => spawn_local(async {
+            render_overlay(None).await;
+        }),
+        "toggle" => set_overlay(!get("overlay").is_truthy()),
+        "opacity" => underlay_set("opacity", &get("opacity")),
+        _ => {}
+    }
 }
 fn status(text: String, warn: bool) {
     camw::camera_window_status(text, warn);
@@ -928,6 +940,266 @@ fn close() {
 }
 
 // ---------------------------------------------------------------------
+// Bild auf der Arbeitsfläche
+// ---------------------------------------------------------------------
+
+/// Bild der Quelle (für Überlagerung und Standbild)
+struct Frame {
+    src: JsValue,
+    w: f64,
+    h: f64,
+}
+
+/// Number(v) wie in JavaScript
+fn jnum(v: &JsValue) -> f64 {
+    if let Some(n) = v.as_f64() {
+        return n;
+    }
+    Reflect::get(&js_sys::global(), &"Number".into())
+        .ok()
+        .and_then(|f| f.dyn_into::<Function>().ok())
+        .and_then(|f| f.call1(&JsValue::NULL, v).ok())
+        .and_then(|n| n.as_f64())
+        .unwrap_or(f64::NAN)
+}
+fn field(o: &JsValue, k: &str) -> JsValue {
+    if o.is_object() {
+        Reflect::get(o, &k.into()).unwrap_or(JsValue::UNDEFINED)
+    } else {
+        JsValue::UNDEFINED
+    }
+}
+fn underlay_set(k: &str, v: &JsValue) {
+    let u = field(
+        &eng(|e| e.host.clone()).unwrap_or(JsValue::UNDEFINED),
+        "underlay",
+    );
+    if u.is_object() {
+        let _ = Reflect::set(&u, &k.into(), v);
+    }
+}
+
+/// Fehlertext der IP-Kamera
+fn ip_err(e: &JsValue) -> String {
+    let m = js_str(e);
+    let k = format!("cam.ipErr.{m}");
+    let s = t(&k);
+    if s != k {
+        s
+    } else {
+        m
+    }
+}
+
+/// Aktuelles Bild der Quelle. None = noch keins
+async fn current_frame() -> Option<Frame> {
+    if src_is("device") {
+        let v = camera_video();
+        if v.is_null() {
+            return None;
+        }
+        let v: web_sys::HtmlVideoElement = v.unchecked_into();
+        let (w, h) = (v.video_width() as f64, v.video_height() as f64);
+        return Some(Frame {
+            src: v.into(),
+            w,
+            h,
+        });
+    }
+    if src_is("ip") && get("url").is_truthy() {
+        let run = async {
+            let p: Promise = host_call("snapshot", &[url_now().into()])?.dyn_into()?;
+            let buf = JsFuture::from(p).await?;
+            let opts = web_sys::BlobPropertyBag::new();
+            opts.set_type("image/jpeg");
+            let blob = web_sys::Blob::new_with_buffer_source_sequence_and_options(
+                &Array::of1(&buf),
+                &opts,
+            )?;
+            let cib: Function =
+                Reflect::get(&js_sys::global(), &"createImageBitmap".into())?.dyn_into()?;
+            let bmp =
+                JsFuture::from(cib.call1(&JsValue::NULL, &blob)?.dyn_into::<Promise>()?).await?;
+            let (w, h) = (jnum(&field(&bmp, "width")), jnum(&field(&bmp, "height")));
+            Ok::<_, JsValue>(Frame { src: bmp, w, h })
+        };
+        return match run.await {
+            Ok(f) => Some(f),
+            Err(e) => {
+                status(tv("cam.err.ip", &[("e", ip_err(&e))]), true);
+                None
+            }
+        };
+    }
+    None
+}
+
+/// Standbild (eigene Kopie, ändert sich nicht mehr) – für Ausrichten und Material
+async fn grab_still() -> Option<Frame> {
+    let f = current_frame().await?;
+    if let Some(v) = f.src.dyn_ref::<web_sys::HtmlVideoElement>() {
+        let c: web_sys::HtmlCanvasElement =
+            document().create_element("canvas").ok()?.dyn_into().ok()?;
+        c.set_width(f.w as u32);
+        c.set_height(f.h as u32);
+        let g: web_sys::CanvasRenderingContext2d = c.get_context("2d").ok()??.dyn_into().ok()?;
+        let _ = g.draw_image_with_html_video_element(v, 0.0, 0.0);
+        return Some(Frame {
+            src: c.into(),
+            w: f.w,
+            h: f.h,
+        });
+    }
+    Some(f)
+}
+
+/// Bettgröße aus den Feldern (wie angezeigt, in mm)
+fn bed_size() -> (f64, f64) {
+    let one = |id: &str| {
+        let v = document()
+            .get_element_by_id(id)
+            .and_then(|e| Reflect::get(&e, &"value".into()).ok())
+            .map(|v| js_str(&v))
+            .unwrap_or_default();
+        let n = js_sys::parse_float(&v);
+        if n != 0.0 && !n.is_nan() {
+            n
+        } else {
+            300.0
+        }
+    };
+    (one("bed-w"), one("bed-h"))
+}
+
+fn warper() -> Option<std::rc::Rc<crate::camwarp::Warper>> {
+    if let Some(w) = eng(|e| e.warper.clone()).flatten() {
+        return Some(w);
+    }
+    let w = std::rc::Rc::new(crate::camwarp::Warper::new().ok()?);
+    eng(|e| e.warper = Some(w.clone()));
+    Some(w)
+}
+
+/// Ein Bild entzerrt auf das Bett rechnen und anzeigen
+async fn render_overlay(frame: Option<Frame>) -> bool {
+    let c = get("calib");
+    if !c.is_truthy() {
+        return false;
+    }
+    let f = match frame {
+        Some(f) => f,
+        None => match current_frame().await {
+            Some(f) => f,
+            None => return false,
+        },
+    };
+    // anderes Bildformat als beim Ausrichten (andere Kamera/Auflösung) -> passt nicht mehr
+    let (sw, sh) = (jnum(&field(&c, "srcW")), jnum(&field(&c, "srcH")));
+    if (f.w / f.h - sw / sh).abs() > 0.02 {
+        status(t("cam.formatChanged"), true);
+        return false;
+    }
+    let (bw, bh) = bed_size();
+    let long = 1400.0;
+    let round = crate::jsmath::js_round;
+    let out_w = if bw >= bh {
+        long
+    } else {
+        (64f64).max(round(long * bw / bh))
+    };
+    let out_h = if bw >= bh {
+        (64f64).max(round(long * bh / bw))
+    } else {
+        long
+    };
+    let hv = field(&c, "H");
+    let h = if hv.is_truthy() {
+        let mut m = [0.0; 9];
+        for (i, x) in m.iter_mut().enumerate() {
+            *x = jnum(&Reflect::get(&hv, &(i as u32).into()).unwrap_or(JsValue::UNDEFINED));
+        }
+        Some(m)
+    } else {
+        None
+    };
+    let o = crate::camwarp::WarpOptions {
+        bed: true,
+        k1: jnum(&field(&c, "k1")),
+        rot180: get("rot180").is_truthy(),
+        mirror: get("mirror").is_truthy(),
+        h,
+        bed_w: bw,
+        bed_h: bh,
+        out_w: out_w as u32,
+        out_h: out_h as u32,
+    };
+    let Some(w) = warper() else { return false };
+    if !w.render(&f.src, f.w, f.h, &o) {
+        return false;
+    }
+    underlay_set("image", &w.canvas);
+    redraw();
+    true
+}
+
+fn stop_overlay_loop() {
+    if let Some(id) = eng(|e| e.overlay_timer.take()).flatten() {
+        window().clear_timeout_with_handle(id);
+    }
+}
+
+fn start_overlay_loop() {
+    stop_overlay_loop();
+    if !get("overlay").is_truthy() || !get("calib").is_truthy() {
+        return;
+    }
+    spawn_local(overlay_tick());
+}
+
+async fn overlay_tick() {
+    eng(|e| e.overlay_timer = None);
+    if !get("overlay").is_truthy() {
+        return;
+    }
+    render_overlay(None).await;
+    if get("overlay").is_truthy() && get("live").is_truthy() {
+        let ms = if src_is("ip") { 900 } else { 120 };
+        let cb = Closure::once_into_js(|| spawn_local(overlay_tick()));
+        if let Ok(id) =
+            window().set_timeout_with_callback_and_timeout_and_arguments_0(cb.unchecked_ref(), ms)
+        {
+            eng(|e| e.overlay_timer = Some(id));
+        }
+    }
+}
+
+fn set_overlay(on: bool) {
+    if on && !get("calib").is_truthy() {
+        log(&t("cam.needAlign"));
+        let _ = host_call("align", &[]);
+        return;
+    }
+    set("overlay", &on.into());
+    underlay_set("on", &on.into());
+    underlay_set("opacity", &get("opacity"));
+    save_cam();
+    if on {
+        start_overlay_loop();
+    } else {
+        stop_overlay_loop();
+        redraw();
+    }
+    sync_window();
+}
+
+fn frame_obj(f: Option<Frame>) -> JsValue {
+    match f {
+        Some(f) => obj(&[("src", f.src), ("w", f.w.into()), ("h", f.h.into())]).into(),
+        None => JsValue::NULL,
+    }
+}
+
+// ---------------------------------------------------------------------
 // Aufrufe aus dem Programm (src/camera/camera.ts)
 // ---------------------------------------------------------------------
 
@@ -963,6 +1235,8 @@ pub fn camera_init(cam: JsValue, texts: &str, host: JsValue) -> Result<(), JsVal
             ip_refresh: None,
             view: None,
             act: Some(act),
+            overlay_timer: None,
+            warper: None,
         })
     });
     Ok(())
@@ -1043,5 +1317,46 @@ pub fn camera_has_source() -> bool {
         has_stream()
     } else {
         src_is("ip") && get("url").is_truthy()
+    }
+}
+
+/// Bild auf der Arbeitsfläche an/aus (Knopf, nach dem Ausrichten)
+#[wasm_bindgen]
+pub fn camera_set_overlay(on: bool) {
+    set_overlay(on);
+}
+
+/// Bild auf der Arbeitsfläche: "start", "stop", "render" (z. B. Bettgröße geändert)
+#[wasm_bindgen]
+pub fn camera_overlay(cmd: &str) {
+    overlay(cmd);
+}
+
+/// Standbild {src, w, h} oder null – für Ausrichten und Material
+#[wasm_bindgen]
+pub fn camera_grab_still() -> Promise {
+    wasm_bindgen_futures::future_to_promise(async { Ok(frame_obj(grab_still().await)) })
+}
+
+/// Beim Start: war das Bild auf der Arbeitsfläche beim letzten Mal an, Kamera wieder starten (USB still versuchen)
+#[wasm_bindgen]
+pub fn camera_restore() {
+    if !get("overlay").is_truthy() || !get("calib").is_truthy() {
+        return;
+    }
+    underlay_set("on", &true.into());
+    if src_is("device") {
+        let id = js_str(&get("deviceId"));
+        spawn_local(async move {
+            if start_device(id).await.is_ok() {
+                start_overlay_loop();
+            } else {
+                underlay_set("on", &false.into());
+                set("overlay", &false.into());
+                save_cam();
+            }
+        });
+    } else if src_is("ip") {
+        start_overlay_loop();
     }
 }

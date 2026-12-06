@@ -194,6 +194,7 @@ function ipErr(e: unknown): string {
 
 /** Standbild (eigene Kopie, ändert sich nicht mehr) – für Ausrichten und Fotos */
 export async function grabStill(): Promise<Frame | null> {
+  if (rui) return rui.camera_grab_still();
   const f = await currentFrame();
   if (!f) return null;
   if (f.src instanceof HTMLVideoElement) {
@@ -235,10 +236,12 @@ async function renderOverlay(frame?: Frame | null): Promise<boolean> {
 }
 
 function stopOverlayLoop() {
+  if (rui) { rui.camera_overlay("stop"); return; }
   if (overlayTimer) { clearTimeout(overlayTimer); overlayTimer = null; }
 }
 
 function startOverlayLoop() {
+  if (rui) { rui.camera_overlay("start"); return; }
   stopOverlayLoop();
   if (!cam.overlay || !cam.calib) return;
   const tick = async () => {
@@ -251,6 +254,7 @@ function startOverlayLoop() {
 }
 
 export function setOverlay(on: boolean) {
+  if (rui) { rui.camera_set_overlay(on); return; }
   if (on && !cam.calib) { log(t("cam.needAlign")); openAlign(); return; }
   cam.overlay = on;
   cameraUnderlay.on = on;
@@ -590,9 +594,9 @@ function rememberWin() {
   }, 300);
 }
 
-/** Schalter „Rust“: Kamera und Fenster aus Rust (src-ui/camtech.rs, Fenster camw.rs). Hier bleiben nur das Bild auf der
- *  Arbeitsfläche, Ausrichten, Material, das Fadenkreuz-Feld und was Tauri braucht (Speichern, Bild der IP-Kamera) – Rust
- *  ruft sie über host. Einmal gewählt, bleibt es dabei (lief schon die Fassung hier, bleibt die). */
+/** Schalter „Rust“: Kamera, Fenster und Bild auf der Arbeitsfläche aus Rust (src-ui/camtech.rs, Fenster camw.rs, Entzerren
+ *  camwarp.rs). Hier bleiben nur Ausrichten, Material, das Fadenkreuz-Feld und was Tauri braucht (Speichern, Bild der
+ *  IP-Kamera) – Rust ruft sie über host. Einmal gewählt, bleibt es dabei (lief schon die Fassung hier, bleibt die). */
 async function rustCam(): Promise<any> {
   if (rui) return rui;
   if (!options.rust2d || win || stream) return null;
@@ -609,13 +613,7 @@ async function rustCam(): Promise<any> {
       return String(p);
     },
     snapshot: (url: string) => invoke<ArrayBuffer>("camera_snapshot", { url }),
-    overlay: (cmd: string) => {
-      if (cmd === "start") startOverlayLoop();
-      else if (cmd === "stop") stopOverlayLoop();
-      else if (cmd === "render") void renderOverlay();
-      else if (cmd === "toggle") setOverlay(!cam.overlay);
-      else if (cmd === "opacity") cameraUnderlay.opacity = cam.opacity;
-    },
+    underlay: cameraUnderlay,
     zero: (cmd: string) => {
       if (cmd === "position") positionCrosshair();
       else if (cmd === "sync") syncCameraZero();
@@ -703,13 +701,15 @@ export function initCamera(logFn: (s: string) => void) {
   window.addEventListener("cnc-language-changed", () => { if (rui) rui.camera_rebuild(camTexts()); else rebuild(); });
   window.addEventListener("resize", () => { if (rui) rui.camera_place(); else if (win && win.style.display !== "none") placeWindow(); });
   // Bettgröße geändert -> Überlagerung neu rechnen
-  ["bed-w", "bed-h"].forEach(id => $(id)?.addEventListener("change", () => { if (cam.overlay) void renderOverlay(); }));
+  ["bed-w", "bed-h"].forEach(id => $(id)?.addEventListener("change", () => { if (cam.overlay) { if (rui) rui.camera_overlay("render"); else void renderOverlay(); } }));
   // Überlagerung war beim letzten Mal an: Kamera wieder starten (USB braucht die Erlaubnis – still versuchen)
   if (cam.overlay && cam.calib) {
-    cameraUnderlay.on = true;
-    if (cam.source === "device") {
-      rustCam().then(r => (r ? r.camera_start_device(String(cam.deviceId ?? "")) : startDevice(cam.deviceId)))
-        .then(() => startOverlayLoop()).catch(() => { cameraUnderlay.on = false; cam.overlay = false; saveCam(); });
-    } else if (cam.source === "ip") startOverlayLoop();
+    void rustCam().then(r => {
+      if (r) { r.camera_restore(); return; }
+      cameraUnderlay.on = true;
+      if (cam.source === "device") {
+        startDevice(cam.deviceId).then(() => startOverlayLoop()).catch(() => { cameraUnderlay.on = false; cam.overlay = false; saveCam(); });
+      } else if (cam.source === "ip") startOverlayLoop();
+    });
   }
 }

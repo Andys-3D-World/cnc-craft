@@ -75,6 +75,7 @@ mod slw;
 mod tcw;
 mod camw;
 mod camtech;
+mod camwarp;
 mod jsval;
 #[path = "../src-wasm/camwin.rs"]
 #[allow(dead_code)]
