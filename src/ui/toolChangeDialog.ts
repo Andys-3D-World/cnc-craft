@@ -13,6 +13,8 @@ import { tcFloatHtml } from "./toolChangeHtml";
 import { tc, TcState, onToolChange, tcAnswer, tcAbort, tcClose, tcManualPlate, tcManualResume, tcWaiting,
   measureReference, toolLabel, toolChangeBusy, initToolChange } from "../toolChange";
 import { panelHtml } from "./panelTpl";
+import { options } from "../editor/editorState";
+import { rustUiNow } from "../rustUi";
 
 export { toolChangeBusy };
 
@@ -21,7 +23,19 @@ export function toolChangeSettingsHtml(): string {
   return panelHtml("tcSettings", t);
 }
 
+/** Schalter „Rust“: Einstellungen und Ablauf-Fenster laufen in Rust (src-ui/tcdlgw.rs). Den Ablauf (fahren, senden)
+ *  steuert weiter toolChange.ts – Rust schickt nur die Antworten zurück. Ohne Rust: initToolChangeSettingsTs. */
 export function initToolChangeSettings(log: (s: string) => void) {
+  const ui = options.rust2d ? rustUiNow() : null;
+  if (!ui?.tc_settings_init) { initToolChangeSettingsTs(log); return; }
+  initToolChange(log);
+  ui.tc_settings_init({
+    t, log, machine, MACHINE_EVENT, s, saveProbe, tc, onToolChange, tcAnswer, tcAbort, tcClose, tcManualPlate, tcManualResume,
+    tcWaiting, measureReference, toolLabel, toolChangeBusy, openMagazine, floatHtml: tcFloatHtml, confirm: (q: string) => window.confirm(q),
+  });
+}
+
+export function initToolChangeSettingsTs(log: (s: string) => void) {
   const $ = <E extends HTMLElement = HTMLInputElement>(id: string) => document.getElementById(id) as E | null;
   initToolChange(log);
   const fields: [string, keyof ProbeSettings][] = [

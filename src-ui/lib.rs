@@ -106,6 +106,7 @@ mod spindlew;
 mod probew;
 mod xyprobew;
 mod vfdw;
+mod tcdlgw;
 #[path = "../src-tauri/src/remnants.rs"]
 mod remnants;
 #[path = "../src-wasm/serialtext.rs"]
