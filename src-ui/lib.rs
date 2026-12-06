@@ -104,6 +104,7 @@ mod exportw;
 mod photow;
 mod spindlew;
 mod probew;
+mod xyprobew;
 #[path = "../src-tauri/src/remnants.rs"]
 mod remnants;
 #[path = "../src-wasm/serialtext.rs"]

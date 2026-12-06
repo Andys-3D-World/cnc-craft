@@ -15,7 +15,7 @@ import { recordXY } from "../xyProbeRec";
 import { checkImport, importInApp } from "../importers/importRust";
 import { checkAfterNow, rustOnly } from "../wasm/rustNow";
 import { options } from "../editor/editorState";
-import { loadRustUi } from "../rustUi";
+import { loadRustUi, rustUiNow } from "../rustUi";
 import { panelHtml, XYP_KINDS, type XypKind } from "./panelTpl";
 
 /**
@@ -65,19 +65,102 @@ export interface XYHost {
   log(s: string): void;
 }
 
+/** Was zwischen den Messungen bleibt: gemessene Seiten, Ergebnis-Zeile, Referenzfahrt beim Messen */
+interface XyState { sides: Sides; result: string; homeAt: string }
+const n = (v: number, d = 2) => v.toFixed(d);
+
+/** Nullpunkt setzen: gemessen wurde found, die Spitze steht still; Versatz aus der frischen Position */
+async function setZero(found: { x?: number; y?: number }, val: { x: number; y: number }): Promise<boolean> {
+  if (!await settled()) return false;
+  await freshStatus();
+  const pos = { x: machine.status.mpos[0], y: machine.status.mpos[1] };
+  // Nullpunkt-Befehl: nur Rust (xyprobe). Ohne Antwort ein Fehler – der Ablauf fängt ihn ab, es wird nichts gesendet
+  const line = rustOnly<string | null>("xy_probe_check", { job: { kind: "zero", pos, found, val } }, "zeroLine", (r: unknown) => r, (x: unknown) => x === null || typeof x === "string");
+  return !!line && await step("G21") && await step(line);
+}
+
+/** Der Ablauf, der die Maschine fährt (gleich für beide Fassungen des Abschnitts) */
+async function xyWhat(st: XyState, log: (s: string) => void): Promise<boolean> {
+  const val = { x: o.vx, y: o.vy };
+  const opts: XYOpts = { tip: o.tip, side: o.side, search: o.search, along: o.along };
+  if (o.kind === "outer" || o.kind === "inner") {
+    const corner = { ...o.corner }, kind = o.kind;
+    const r = await checked({ kind, corner, opts }, io => kind === "outer" ? probeOuterCorner(io, corner, opts) : probeInnerCorner(io, corner, opts));
+    if (!await setZero(r, val)) return false;
+    st.result = t("xyp.doneCorner", { x: n(o.vx), y: n(o.vy) });
+  } else if (o.kind === "hole") {
+    const r = await checked({ kind: "hole", opts }, io => probeHole(io, opts));
+    if (!await setZero(r, val)) return false;
+    st.result = t("xyp.doneHole", { w: n(r.w), h: n(r.h), x: n(o.vx), y: n(o.vy) });
+  } else {
+    const dir = o.dir;
+    const e = await checked({ kind: "edge", dir, opts }, io => probeEdge(io, dir, opts));
+    const isX = o.dir[0] === "x";
+    if (o.kind === "edge") {
+      if (!await setZero(isX ? { x: e } : { y: e }, val)) return false;
+      st.result = t("xyp.doneEdge", { axis: isX ? "X" : "Y", v: n(isX ? o.vx : o.vy) });
+    } else {
+      // neu referenziert: die alten Maschinen-Koordinaten gelten nicht mehr
+      if (st.homeAt !== machine.homeState) st.sides = {};
+      st.homeAt = machine.homeState;
+      st.sides[SIDE_OF[o.dir]] = e;
+      const c = rustOnly<ReturnType<typeof sidesCentre>>("xy_probe_check", { job: { kind: "sides", s: { ...st.sides } } }, "sidesCentre", (r: unknown) => r, () => true);
+      // sobald zwei gegenüberliegende Seiten da sind, ist diese Achse fertig
+      const done = isX ? c.x : c.y;
+      if (done !== undefined && !await setZero(isX ? { x: c.x } : { y: c.y }, val)) return false;
+      if (done === undefined && (isX ? st.sides.left !== undefined && st.sides.right !== undefined : st.sides.front !== undefined && st.sides.back !== undefined)) {
+        delete st.sides[SIDE_OF[o.dir]];
+        throw new XYFail("size");
+      }
+      st.result = done === undefined ? t("xyp.sideOk", { side: t("xyp.side." + SIDE_OF[o.dir]) })
+        : t("xyp.doneMid", { axis: isX ? "X" : "Y", w: n((isX ? c.w : c.h)!), v: n(isX ? o.vx : o.vy) });
+      // nächste noch fehlende Seite vorschlagen
+      const next = (["xp", "xn", "yp", "yn"] as XYDir[]).find(d => st.sides[SIDE_OF[d]] === undefined);
+      if (next) o.dir = next;
+    }
+  }
+  log("[X/Y] " + st.result);
+  return true;
+}
+
+/** Ein Antast-Versuch mit eigenem Wächter; Fehler werden zur Ergebnis-Zeile */
+async function xyAttempt(st: XyState, log: (s: string) => void): Promise<boolean> {
+  guard.own = true;
+  try { return await xyWhat(st, log); }
+  catch (e) {
+    st.result = e instanceof XYFail ? t("xyp.err." + e.code) : String(e);
+    log("[X/Y] " + st.result);
+    return false;
+  } finally { guard.own = false; }
+}
+
+/**
+ * Mit dem Schalter „Rust“ verbindet src-ui/xyprobew.rs den Abschnitt (Art, Ecke/Seite, Felder, Rückfrage, Knöpfe,
+ * Skizze); der Ablauf, der fährt (xyAttempt), und der Stopp (abortProbe) bleiben hier. Gibt refresh zurück.
+ */
 export function initXyProbe(h: XYHost): () => void {
+  const ui = options.rust2d ? rustUiNow() : null;
+  if (!ui?.xy_probe_init) return initXyProbeTs(h);
+  const st: XyState = { sides: {}, result: "", homeAt: "" };
+  return ui.xy_probe_init({
+    t, h, machine, MACHINE_EVENT, o, st, save, cleanXY, holdSupported, abortProbe, SIDE_OF, kinds: KINDS,
+    confirm: (q: string) => window.confirm(q),
+    attempt: () => xyAttempt(st, h.log),
+  });
+}
+
+function initXyProbeTs(h: XYHost): () => void {
   const $ = <E extends HTMLElement = HTMLInputElement>(id: string) => document.getElementById(id) as E | null;
   const fields: [string, "tip" | "side" | "search" | "along" | "vx" | "vy"][] = [["xyp-tip", "tip"], ["xyp-side", "side"], ["xyp-search", "search"], ["xyp-along", "along"], ["xyp-vx", "vx"], ["xyp-vy", "vy"]];
-  let sides: Sides = {};
+  const st: XyState = { sides: {}, result: "", homeAt: "" };
   let running = false;
-  let result = "", drawn = "", homeAt = "";
+  let drawn = "";
   let rustUi: any = null, rustLoading = false;
-  const n = (v: number, d = 2) => v.toFixed(d);
 
   const draw = () => {
     const box = $<HTMLElement>("xyp-draw");
     // nur bei Änderungen neu zeichnen (refresh läuft bei jedem Statusbericht – sonst ginge ein Klick verloren)
-    const sig = JSON.stringify([o.kind, o.corner, o.dir, Object.keys(sides), document.documentElement.lang, t("xyp.kind.hole")]);
+    const sig = JSON.stringify([o.kind, o.corner, o.dir, Object.keys(st.sides), document.documentElement.lang, t("xyp.kind.hole")]);
     if (!box || sig === drawn) return;
     drawn = sig;
     // Schalter „Rust“: Rust rechnet und zeichnet die Skizze (draw_xyp in src-ui/machw.rs), Klicks bleiben hier
@@ -86,7 +169,7 @@ export function initXyProbe(h: XYHost): () => void {
         const lab = (d: XYDir) => t("xyp.side." + SIDE_OF[d]);
         rustUi.draw_xyp(box, JSON.stringify({
           kind: o.kind, cx: o.corner.cx, cy: o.corner.cy, dir: o.dir,
-          got: (["xp", "xn", "yp", "yn"] as XYDir[]).filter(d => sides[SIDE_OF[d]] !== undefined),
+          got: (["xp", "xn", "yp", "yn"] as XYDir[]).filter(d => st.sides[SIDE_OF[d]] !== undefined),
           corners: { fl: t("xyp.corner.fl"), fr: t("xyp.corner.fr"), bl: t("xyp.corner.bl"), br: t("xyp.corner.br") },
           sides: { xp: lab("xp"), xn: lab("xn"), yp: lab("yp"), yn: lab("yn") }, hole: t("xyp.kind.hole"),
         }));
@@ -116,7 +199,7 @@ export function initXyProbe(h: XYHost): () => void {
     } else {
       const at: [XYDir, number, number, number, number][] = [["xp", R.x0 - 18, 60, 1, 0], ["xn", R.x1 + 18, 60, -1, 0], ["yp", 110, R.y1 + 14, 0, -1], ["yn", 110, R.y0 - 14, 0, 1]];
       for (const [d, x, y, dx, dy] of at) {
-        const on = o.dir === d, got = o.kind === "part" && sides[SIDE_OF[d]] !== undefined;
+        const on = o.dir === d, got = o.kind === "part" && st.sides[SIDE_OF[d]] !== undefined;
         spots += spot(x, y, on, `data-dir="${d}"`, t("xyp.side." + SIDE_OF[d])) + (got ? `<text x="${x + (dx ? -dx * 22 : 20)}" y="${y + 4}" class="xyp-ok">✓</text>` : "");
         if (on) arrows += arrow(x, y, dx, dy);
       }
@@ -134,12 +217,12 @@ export function initXyProbe(h: XYHost): () => void {
     show("xyp-along-row", o.kind === "outer");
     show("xyp-vx-row", o.kind !== "edge" || o.dir[0] === "x");
     show("xyp-vy-row", o.kind !== "edge" || o.dir[0] === "y");
-    show("xyp-reset", o.kind === "part" && Object.keys(sides).length > 0 && !running);
+    show("xyp-reset", o.kind === "part" && Object.keys(st.sides).length > 0 && !running);
     for (const [id, k] of fields) { const el = $(id); if (el && document.activeElement !== el) el.value = String(o[k]); }
     const hint = $<HTMLElement>("xyp-hint");
     if (hint) hint.textContent = t("xyp.hint." + o.kind);
     const res = $<HTMLElement>("xyp-result");
-    if (res) res.textContent = result;
+    if (res) res.textContent = st.result;
     const go = $<HTMLButtonElement>("xyp-go");
     if (go) {
       go.disabled = !running && (!machine.connected || machine.protocol !== "grbl" || !holdSupported(machine.protocol, machine.firmware) || h.busy() || machine.job.active);
@@ -159,66 +242,13 @@ export function initXyProbe(h: XYHost): () => void {
   };
   $<HTMLElement>("xyp-draw")?.addEventListener("click", e => pick(e.target as Element));
   $<HTMLElement>("xyp-draw")?.addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(e.target as Element); } });
-  document.querySelectorAll<HTMLElement>(".xyp-kind").forEach(b => b.addEventListener("click", () => { if (running) return; o.kind = b.dataset.kind as Kind; sides = {}; result = ""; save(); refresh(); }));
+  document.querySelectorAll<HTMLElement>(".xyp-kind").forEach(b => b.addEventListener("click", () => { if (running) return; o.kind = b.dataset.kind as Kind; st.sides = {}; st.result = ""; save(); refresh(); }));
   for (const [id, k] of fields) $(id)?.addEventListener("change", () => {
     const v = parseFloat($(id)!.value);
     if (Number.isFinite(v)) { if (k === "vx" || k === "vy") o[k] = Math.max(-9999, Math.min(9999, v)); else o[k] = cleanXY({ ...o, [k]: v })[k]; save(); }
     $(id)!.blur(); refresh();
   });
-  $<HTMLButtonElement>("xyp-reset")?.addEventListener("click", () => { sides = {}; result = ""; refresh(); });
-
-  /** Nullpunkt setzen: gemessen wurde found, die Spitze steht still; Versatz aus der frischen Position */
-  const setZero = async (found: { x?: number; y?: number }, val: { x: number; y: number }): Promise<boolean> => {
-    if (!await settled()) return false;
-    await freshStatus();
-    const pos = { x: machine.status.mpos[0], y: machine.status.mpos[1] };
-    // Nullpunkt-Befehl: nur Rust (xyprobe). Ohne Antwort ein Fehler – der Ablauf fängt ihn ab, es wird nichts gesendet
-    const line = rustOnly<string | null>("xy_probe_check", { job: { kind: "zero", pos, found, val } }, "zeroLine", (r: unknown) => r, (x: unknown) => x === null || typeof x === "string");
-    return !!line && await step("G21") && await step(line);
-  };
-
-  const what = async (): Promise<boolean> => {
-    const val = { x: o.vx, y: o.vy };
-    const opts: XYOpts = { tip: o.tip, side: o.side, search: o.search, along: o.along };
-    if (o.kind === "outer" || o.kind === "inner") {
-      const corner = { ...o.corner }, kind = o.kind;
-      const r = await checked({ kind, corner, opts }, io => kind === "outer" ? probeOuterCorner(io, corner, opts) : probeInnerCorner(io, corner, opts));
-      if (!await setZero(r, val)) return false;
-      result = t("xyp.doneCorner", { x: n(o.vx), y: n(o.vy) });
-    } else if (o.kind === "hole") {
-      const r = await checked({ kind: "hole", opts }, io => probeHole(io, opts));
-      if (!await setZero(r, val)) return false;
-      result = t("xyp.doneHole", { w: n(r.w), h: n(r.h), x: n(o.vx), y: n(o.vy) });
-    } else {
-      const dir = o.dir;
-      const e = await checked({ kind: "edge", dir, opts }, io => probeEdge(io, dir, opts));
-      const isX = o.dir[0] === "x";
-      if (o.kind === "edge") {
-        if (!await setZero(isX ? { x: e } : { y: e }, val)) return false;
-        result = t("xyp.doneEdge", { axis: isX ? "X" : "Y", v: n(isX ? o.vx : o.vy) });
-      } else {
-        // neu referenziert: die alten Maschinen-Koordinaten gelten nicht mehr
-        if (homeAt !== machine.homeState) sides = {};
-        homeAt = machine.homeState;
-        sides[SIDE_OF[o.dir]] = e;
-        const c = rustOnly<ReturnType<typeof sidesCentre>>("xy_probe_check", { job: { kind: "sides", s: { ...sides } } }, "sidesCentre", (r: unknown) => r, () => true);
-        // sobald zwei gegenüberliegende Seiten da sind, ist diese Achse fertig
-        const done = isX ? c.x : c.y;
-        if (done !== undefined && !await setZero(isX ? { x: c.x } : { y: c.y }, val)) return false;
-        if (done === undefined && (isX ? sides.left !== undefined && sides.right !== undefined : sides.front !== undefined && sides.back !== undefined)) {
-          delete sides[SIDE_OF[o.dir]];
-          throw new XYFail("size");
-        }
-        result = done === undefined ? t("xyp.sideOk", { side: t("xyp.side." + SIDE_OF[o.dir]) })
-          : t("xyp.doneMid", { axis: isX ? "X" : "Y", w: n((isX ? c.w : c.h)!), v: n(isX ? o.vx : o.vy) });
-        // nächste noch fehlende Seite vorschlagen
-        const next = (["xp", "xn", "yp", "yn"] as XYDir[]).find(d => sides[SIDE_OF[d]] === undefined);
-        if (next) o.dir = next;
-      }
-    }
-    h.log("[X/Y] " + result);
-    return true;
-  };
+  $<HTMLButtonElement>("xyp-reset")?.addEventListener("click", () => { st.sides = {}; st.result = ""; refresh(); });
 
   $<HTMLButtonElement>("xyp-go")?.addEventListener("click", () => {
     if (running) { abortProbe(true); return; }
@@ -228,23 +258,15 @@ export function initXyProbe(h: XYHost): () => void {
     if (machine.status.acc !== null ? /[SC]/.test(machine.status.acc) : machine.status.spindle > 0) { h.log(t("xyp.spindleOn")); return; }
     const key = o.kind === "outer" ? "xyp.confirm.outer" : o.kind === "inner" ? "xyp.confirm.inner" : o.kind === "hole" ? "xyp.confirm.hole" : "xyp.confirm.edge";
     if (!window.confirm(t(key, { s: o.search, a: o.along, tip: o.tip, where: o.kind === "outer" || o.kind === "inner" ? t(`xyp.corner.${o.corner.cy < 0 ? "f" : "b"}${o.corner.cx < 0 ? "l" : "r"}`) : t("xyp.side." + SIDE_OF[o.dir]) }) + "\n\n" + t("xyp.confirm.z"))) return;
-    running = true; result = t("xyp.running"); refresh();
-    void h.run(async () => {
-      guard.own = true;
-      try { return await what(); }
-      catch (e) {
-        result = e instanceof XYFail ? t("xyp.err." + e.code) : String(e);
-        h.log("[X/Y] " + result);
-        return false;
-      } finally { guard.own = false; }
-    }).finally(() => { running = false; refresh(); });
+    running = true; st.result = t("xyp.running"); refresh();
+    void h.run(() => xyAttempt(st, h.log)).finally(() => { running = false; refresh(); });
   });
 
   window.addEventListener(MACHINE_EVENT, (e: Event) => {
     const { type } = (e as CustomEvent).detail || {};
     // Maschinen-Koordinaten gelten danach nicht mehr: gemerkte Seiten verwerfen
-    if (type === "disconnected" || type === "switched" || type === "welcome") { sides = {}; if (!running) result = ""; refresh(); }
-    if (type === "state" && /^(Alarm|Home)/.test(machine.status.state)) { sides = {}; refresh(); }
+    if (type === "disconnected" || type === "switched" || type === "welcome") { st.sides = {}; if (!running) st.result = ""; refresh(); }
+    if (type === "state" && /^(Alarm|Home)/.test(machine.status.state)) { st.sides = {}; refresh(); }
   });
   window.addEventListener("cnc-language-changed", refresh);
   refresh();
