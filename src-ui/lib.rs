@@ -34,6 +34,7 @@ mod fold;
 mod gear;
 mod gref;
 mod heal;
+mod fixw;
 mod hinge;
 mod joint;
 mod keepw;

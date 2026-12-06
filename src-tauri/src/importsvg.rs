@@ -1,6 +1,6 @@
-//! SVG-PFADE – Zwilling von `parsePathData` und `parseTransform` in `src/importers/svgPath.ts`.
+//! SVG-PFADE – früher Zwilling von `parsePathData` und `parseTransform` im TypeScript (jetzt `src/importers/svgImport.ts`).
 //!
-//! Das SVG selbst liest der Browser (DOMParser) – das bleibt im Fenster. Hier wird gerechnet: Pfad-Daten ("d") mit allen
+//! Die SVG-Datei selbst (XML, Elemente, Einheiten) liest `src-wasm/svgdoc.rs`; die Teile hier rechnet es mit. Hier: Pfad-Daten ("d") mit allen
 //! Befehlen M L H V C S Q T A Z (absolut/relativ, Bogen-Flags ohne Trennzeichen) in Linienzüge, transform-Angaben in eine
 //! Matrix. Folgt dem TypeScript Zeile für Zeile; Kurven gehen über Sinus/Kosinus/Wurzel, darum vergleicht der Test Zahlen
 //! auf 1e-9 genau. Gemeinsame Fälle: `tests/fixtures/importsvg-cases.json` (festgehalten von `tests/importSvgRust.test.ts`).
