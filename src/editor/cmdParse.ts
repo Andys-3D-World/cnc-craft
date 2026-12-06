@@ -1,5 +1,6 @@
 /**
- * BEFEHLSZEILE – nur Lesen der Eingabe, ohne Oberfläche (mit `npm test` prüfbar). Die Zeile selbst: cmdLine.ts
+ * BEFEHLSZEILE – nur Lesen der Eingabe, ohne Oberfläche (mit `npm test` prüfbar). Die Zeile selbst: src-ui/cmdl.rs
+ * (ruft inputs.rs direkt); diese Hüllen nutzen Tests und inputsRust.ts
  *
  * Punkte (Zahlen in der eingestellten Einheit, gerechnet und mit Einheit wie bei den Feldern an der Maus):
  *   100,50      absolut (X,Y) – wie unten in der Statuszeile
@@ -20,34 +21,6 @@ export type CmdName =
   | "line" | "rect" | "circle" | "ellipse" | "polygon" | "star" | "slot" | "ring" | "arc" | "arcCenter" | "text" | "measure"
   | "move" | "copy" | "rotate" | "erase" | "undo" | "redo" | "offset" | "corner" | "chamfer" | "extend" | "extrude" | "body" | "join" | "explode" | "stretch" | "scale" | "ortho" | "trim" | "mirror" | "zoom" | "select" | "help";
 
-const ALIASES: Record<string, CmdName> = {
-  l: "line", line: "line", pl: "line", pline: "line",
-  rec: "rect", rect: "rect", rectangle: "rect", rectang: "rect",
-  c: "circle", ci: "circle", circle: "circle",
-  el: "ellipse", ellipse: "ellipse",
-  pol: "polygon", polygon: "polygon",
-  star: "star", slot: "slot", ring: "ring", donut: "ring",
-  a: "arc", arc: "arc", arcc: "arcCenter", arccenter: "arcCenter",
-  t: "text", text: "text", dt: "text", mtext: "text",
-  di: "measure", dist: "measure", measure: "measure",
-  m: "move", move: "move",
-  co: "copy", cp: "copy", copy: "copy",
-  ro: "rotate", rotate: "rotate",
-  e: "erase", erase: "erase", del: "erase", delete: "erase",
-  u: "undo", undo: "undo", redo: "redo",
-  o: "offset", offset: "offset",
-  f: "corner", fillet: "corner", cha: "chamfer", chamfer: "chamfer",
-  ex: "extend", extend: "extend",
-  ext: "extrude", extrude: "extrude", body: "body", bodies: "body",
-  j: "join", join: "join", x: "explode", explode: "explode", s: "stretch", stretch: "stretch",
-  sc: "scale", scale: "scale", ortho: "ortho",
-  tr: "trim", trim: "trim",
-  mi: "mirror", mirror: "mirror",
-  z: "zoom", zoom: "zoom",
-  v: "select", select: "select",
-  "?": "help", help: "help"
-};
-
 /** Befehlswort -> Befehl (null = unbekannt). Ein vorangestellter Unterstrich ist erlaubt (_LINE) */
 export const parseCommand = (word: string): CmdName | null => cmdLineNow(word, null, null, false).command as CmdName | null;
 
@@ -55,10 +28,6 @@ export const parseCommand = (word: string): CmdName | null => cmdLineNow(word, n
 export type ConWord = "h" | "v" | "par" | "perp" | "eq" | "len" | "ang" | "coin" | "on" | "fix" | "tan" | "conc";
 export const parseConKind = (word: string): ConWord | null => cmdLineNow(word, null, null, false).con as ConWord | null;
 
-/** Alle Kurzformen eines Befehls (für die Hilfe) */
-export function aliasesOf(cmd: CmdName): string[] {
-  return Object.keys(ALIASES).filter(k => ALIASES[k] === cmd).map(k => k.toUpperCase());
-}
 
 /**
  * Getippten Punkt lesen. Ergebnis in Millimetern, null = kein Punkt.

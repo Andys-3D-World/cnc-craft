@@ -2,7 +2,7 @@
 import "./rustGen.ts"; // loads the WebAssembly (typed values and small shapes are read only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { aliasesOf, parseCommand, parsePoint } from "../src/editor/cmdParse.ts";
+import { parseCommand, parsePoint } from "../src/editor/cmdParse.ts";
 
 const near = (a: number, b: number, e = 1e-9) => assert.ok(Math.abs(a - b) < e, `${a} ≠ ${b}`);
 const at = (p: { x: number; y: number } | null, x: number, y: number) => { assert.ok(p, "kein Punkt"); near(p!.x, x); near(p!.y, y); };
@@ -18,7 +18,6 @@ test("Befehle: Kurzformen, Groß/klein, Unterstrich", () => {
   assert.equal(parseCommand("?"), "help");
   assert.equal(parseCommand("quatsch"), null);
   assert.equal(parseCommand(""), null);
-  assert.ok(aliasesOf("line").includes("L"));
 });
 
 test("Absolute Punkte: Komma, Semikolon, Leerzeichen", () => {

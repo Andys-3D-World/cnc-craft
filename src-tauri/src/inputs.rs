@@ -326,6 +326,11 @@ pub fn parse_command(word: &str) -> Option<&'static str> {
     let w = word_key(word);
     ALIASES.iter().find(|(k, _)| *k == w).map(|(_, v)| *v)
 }
+/// Erste Kurzform eines Befehls in Großbuchstaben (Meldung der Befehlszeile „… gestartet“), None = unbekannter Befehl
+#[allow(dead_code)] // nur das Fenster (src-ui/cmdl.rs)
+pub fn first_alias(cmd: &str) -> Option<String> {
+    ALIASES.iter().find(|(_, v)| *v == cmd).map(|(k, _)| k.to_uppercase())
+}
 pub fn parse_con_kind(word: &str) -> Option<&'static str> {
     let w = word_key(word);
     CONS.iter().find(|(k, _)| *k == w).map(|(_, v)| *v)
@@ -742,6 +747,20 @@ mod tests {
         name: String,
         job: Value,
         want: Value,
+    }
+
+    #[test]
+    fn first_alias_of_commands() {
+        assert_eq!(first_alias("line").as_deref(), Some("L"));
+        assert_eq!(first_alias("rect").as_deref(), Some("REC"));
+        assert_eq!(first_alias("arcCenter").as_deref(), Some("ARCC"));
+        assert_eq!(first_alias("measure").as_deref(), Some("DI"));
+        assert_eq!(first_alias("help").as_deref(), Some("?"));
+        assert_eq!(first_alias("nothing"), None);
+        // jede Kurzform führt zurück zu ihrem Befehl
+        for (_, cmd) in ALIASES {
+            assert_eq!(parse_command(&first_alias(cmd).unwrap()), Some(*cmd));
+        }
     }
 
     #[test]
