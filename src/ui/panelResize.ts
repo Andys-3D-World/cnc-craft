@@ -9,6 +9,8 @@
  *     Die Zeichenfläche passt sich über ihren ResizeObserver von selbst an.
  */
 import { t } from "../i18n/i18n";
+import { options } from "../editor/editorState";
+import { loadRustUi } from "../rustUi";
 
 const MIN_W = 320;            // schmaler wird es unübersichtlich
 const MIN_CANVAS = 360;       // so viel Platz bleibt mindestens für die Zeichenfläche
@@ -51,6 +53,15 @@ function apply(layout: HTMLElement, panel: HTMLElement, w: number) {
  * @param key     Name zum Speichern ("cam", "sim")
  */
 export function attachPanelResizer(layout: HTMLElement | null, panel: HTMLElement | null, key: string) {
+  // Schalter „Rust“: den Griff baut src-ui/resizew.rs (gleiches Verhalten); ohne Rust-Teil wie bisher
+  if (options.rust2d) {
+    void loadRustUi().then(ui => ui?.panel_resizer ? ui.panel_resizer(layout, panel, key, () => t("panel.resizeTip")) : panelResizerTs(layout, panel, key));
+    return;
+  }
+  panelResizerTs(layout, panel, key);
+}
+
+function panelResizerTs(layout: HTMLElement | null, panel: HTMLElement | null, key: string) {
   if (!layout || !panel || panel.querySelector(":scope > .panel-resizer")) return;
   panel.classList.add("has-resizer");
   const grip = document.createElement("div");
@@ -117,6 +128,14 @@ const PANEL_KEEP = 180;        // so viel bleibt oben mindestens für die Einste
 const CON_KEY = "cnc_craft_console_h";
 
 export function attachConsoleResizer(con: HTMLElement | null) {
+  if (options.rust2d) {
+    void loadRustUi().then(ui => ui?.console_resizer ? ui.console_resizer(con, () => t("panel.consoleResizeTip")) : consoleResizerTs(con));
+    return;
+  }
+  consoleResizerTs(con);
+}
+
+function consoleResizerTs(con: HTMLElement | null) {
   if (!con || con.querySelector(":scope > .console-resizer")) return;
   const panel = con.parentElement as HTMLElement | null;
   if (!panel) return;
