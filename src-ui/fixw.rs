@@ -1,5 +1,5 @@
-//! DOGBONES UND MATERIALSTÄRKE ALS RUST-FENSTER (Bearbeiten → Dogbones / Materialstärke) – vorher die Fenster in
-//! src/editor/dogbone.ts und src/editor/thickness.ts (gleiche Kennungen, Klassen, Vorschau, gemerkte Werte).
+//! DOGBONES, MATERIALSTÄRKE UND INLAY ALS RUST-FENSTER (Bearbeiten → Dogbones / Materialstärke, Fräse → Inlay) – vorher
+//! die Fenster in src/editor/dogbone.ts, src/editor/thickness.ts und src/editor/inlay.ts (gleiche Kennungen, Klassen, Vorschau, gemerkte Werte).
 //! Hier: welche Formen in Frage kommen, Felder, Werte merken, das Vorschau-Bild, Hinweise und am Ende die geänderten
 //! Formen in die Zeichnung. Gerechnet wird in Rust (editops.rs: dogbone_check, thickness_check) über dialogCalc des
 //! Fensters; das Fenster gibt nur seine Werkzeuge (Zeichnung, Auswahl, Formen in Linien, Werkzeug einer Form).
@@ -45,7 +45,7 @@ fn fixed(v: f64, d: u8) -> String {
 }
 /// `String(v)`
 fn js_str(v: f64) -> String {
-    js_sys::Number::from(v).to_string(10).map(String::from).unwrap_or_default()
+    js_sys::Number::from(v).to_string_with_radix(10).map(String::from).unwrap_or_default()
 }
 /// Math.max (NaN bleibt NaN)
 fn jmax(a: f64, b: f64) -> f64 {
@@ -794,6 +794,186 @@ pub fn thickness_open(host: JsValue) -> Result<(), JsValue> {
                     <div class="dlg-buttons">
                         <button id="th-cancel" class="btn-secondary" on:click=move |_| close.with_value(|c| c())>{cancel}</button>
                         <button id="th-ok" class="btn-primary" prop:disabled=move || off.get() on:click=move |_| ok.with_value(|f| f())>"✔ "{apply}</button>
+                    </div>
+                </div>
+            </div>
+        }
+    })
+}
+
+// ------------------------------------------------------------------ Inlay
+
+const INLAY_KEY: &str = "cnc_craft_inlay";
+
+/// Set.has: SameValueZero
+fn same_value_zero(a: &JsValue, b: &JsValue) -> bool {
+    match (a.as_f64(), b.as_f64()) {
+        (Some(x), Some(y)) => x == y || (x.is_nan() && y.is_nan()),
+        _ => Object::is(a, b),
+    }
+}
+/// `Number(v) || d`
+#[allow(deprecated)]
+fn num_or(v: &JsValue, d: f64) -> f64 {
+    let n = js_sys::Number::new(v).value_of();
+    if n == 0.0 || n.is_nan() {
+        d
+    } else {
+        n
+    }
+}
+/// Tiefe und Leimspalt aus den Feldern: `max(0.5, parseFloat || 3)`, `max(0, parseFloat || 0)`
+fn inlay_vals(depth: &str, gap: &str) -> (f64, f64) {
+    let pf = |s: &str, d: f64| {
+        let v = js_sys::parse_float(s);
+        if v == 0.0 || v.is_nan() {
+            d
+        } else {
+            v
+        }
+    };
+    (pf(depth, 3.0).max(0.5), pf(gap, 0.0).max(0.0))
+}
+fn inlay_info(h: &Host, depth: f64, gap: f64) -> String {
+    let s = (depth - gap).max(0.0);
+    h.tv(
+        "inlay.info",
+        &[("p", fixed(depth, 1).into()), ("s", fixed(s, 1).into()), ("w", fixed(s + depth, 1).into())],
+    )
+}
+
+/// Fräse → Inlay: aus der Auswahl Tasche + Stecker. host: { t, log, redraw, state, isClosedShape, cloneShape, newId,
+/// ruleSure, inlayParts }. Gerechnet wird wie vorher über ruleSure (inlayParts im Fenster, Rust rechnet nach)
+#[wasm_bindgen]
+pub fn inlay_open(host: JsValue) -> Result<(), JsValue> {
+    let h = Host(host);
+    let st = get(&h.0, "state");
+    let ids = arr(&get(&st, "selectedShapeIds"));
+    let sel: Vec<JsValue> = arr(&get(&st, "shapes"))
+        .into_iter()
+        .filter(|s| {
+            let id = get(s, "id");
+            ids.iter().any(|i| same_value_zero(i, &id))
+                && h.call("isClosedShape", &[s.clone()]).is_truthy()
+                && matches!(get(s, "type").as_string().as_deref(), Some("polyline" | "circle"))
+        })
+        .collect();
+    if sel.is_empty() {
+        h.log(&h.t("inlay.selectFirst"));
+        return Ok(());
+    }
+    // gemerkte Werte: { depth: 3, gap: 0.5, ...gespeichert }, dann Number(…) || 3 bzw. || 0
+    let (mut d0, mut g0) = (JsValue::from_f64(3.0), JsValue::from_f64(0.5));
+    if let Some(s) = saved(INLAY_KEY) {
+        for (k, slot) in [("depth", &mut d0), ("gap", &mut g0)] {
+            let v = get(&s, k);
+            if !v.is_undefined() {
+                *slot = v;
+            }
+        }
+    }
+    let (depth0, gap0) = (js_str(num_or(&d0, 3.0)), js_str(num_or(&g0, 0.0)));
+    let (dv, gv) = inlay_vals(&depth0, &gap0);
+    let (info, set_info) = signal(inlay_info(&h, dv, gv));
+    let (d_in, g_in) = (NodeRef::<Input>::new(), NodeRef::<Input>::new());
+    let read = move || inlay_vals(&val(d_in), &val(g_in));
+    let h4 = h.clone();
+    let update = move || {
+        let (d, g) = read();
+        set_info.set(inlay_info(&h4, d, g));
+    };
+    let update = StoredValue::new_local(Rc::new(update) as Rc<dyn Fn()>);
+    let close = StoredValue::new_local(Rc::new(dlg::close) as Rc<dyn Fn()>);
+    let sel: Array = sel.into_iter().collect();
+    let h5 = h.clone();
+    let ok = move || {
+        let (depth, gap) = read();
+        let v = obj(&[("depth", depth.into()), ("gap", gap.into())]);
+        store(INLAY_KEY, &v);
+        close.with_value(|c| c());
+        let h = &h5;
+        let start = (depth - gap).max(0.0);
+        // Frästiefen der Tasche und der Stecker: das Fenster rechnet (inlayParts auf Kopien), Rust rechnet nach (ruleSure)
+        let new_ids: Array = sel.iter().map(|_| h.call("newId", &[])).collect();
+        let call: Array = [
+            JsValue::from("inlayParts"),
+            h.call("cloneShape", &[sel.clone().into()]),
+            v.clone(),
+            new_ids.clone().into(),
+        ]
+        .into_iter()
+        .collect();
+        let (hf, self_, vf, idsf) = (h.clone(), sel.clone(), v.clone(), new_ids.clone());
+        let ts = Closure::once_into_js(move || -> JsValue {
+            let c = hf.call("cloneShape", &[self_.into()]);
+            let q = Rc::new(RefCell::new(idsf.iter().collect::<std::collections::VecDeque<_>>()));
+            let hn = hf.clone();
+            let make_id = Closure::<dyn FnMut() -> JsValue>::new(move || q.borrow_mut().pop_front().unwrap_or_else(|| hn.call("newId", &[])))
+                .into_js_value();
+            let p = hf.call("inlayParts", &[c.clone(), vf, make_id]);
+            if !p.is_truthy() {
+                return p;
+            }
+            obj(&[("plugs", p), ("sel", c)])
+        });
+        let r = h.call("ruleSure", &[call.into(), ts]);
+        if !r.is_truthy() {
+            return;
+        }
+        let rsel = arr(&get(&r, "sel"));
+        for (i, s) in sel.iter().enumerate() {
+            let ri = rsel.get(i).cloned().unwrap_or(JsValue::UNDEFINED);
+            let _ = Reflect::set(&s, &"millingMode".into(), &get(&ri, "millingMode"));
+            let _ = Reflect::set(&s, &"millingDepth".into(), &get(&ri, "millingDepth"));
+            if let Some(o) = s.dyn_ref::<Object>() {
+                let _ = Reflect::delete_property(o, &"vStart".into());
+            }
+        }
+        let plugs = arr(&get(&r, "plugs"));
+        let st = get(&h.0, "state");
+        let all: Array = arr(&get(&st, "shapes")).into_iter().chain(plugs.iter().cloned()).collect();
+        let _ = Reflect::set(&st, &"shapes".into(), &all);
+        let pid: Array = plugs.iter().map(|p| get(p, "id")).collect();
+        let _ = Reflect::set(&st, &"selectedShapeIds".into(), &pid);
+        h.log(&h.tv(
+            "inlay.done",
+            &[("n", (sel.length() as f64).into()), ("p", fixed(depth, 1).into()), ("s", fixed(start, 1).into())],
+        ));
+        h.call("redraw", &[]);
+    };
+    let ok = StoredValue::new_local(Rc::new(ok) as Rc<dyn Fn()>);
+    let hv = h.clone();
+    dlg::open(move || {
+        let h = hv;
+        let (title, desc, l_depth, l_gap, howto, cancel, create) = (
+            h.t("inlay.title"),
+            h.t("inlay.desc"),
+            h.t("inlay.depth"),
+            h.t("inlay.gap"),
+            h.t("inlay.howto"),
+            h.t("dlg.cancel"),
+            h.t("inlay.create"),
+        );
+        view! {
+            <div id="inlay-overlay" class="dlg-overlay"
+                on:keydown=move |ev| {
+                    ev.stop_propagation();
+                    if ev.key() == "Escape" { close.with_value(|c| c()); }
+                    if ev.key() == "Enter" { ok.with_value(|f| f()); }
+                }
+                on:mousedown=move |ev| { if ev.target() == ev.current_target() { close.with_value(|c| c()); } }>
+                <div class="dlg-box" role="dialog" style="width:440px;">
+                    <h3>"🧩 "{title}</h3>
+                    <div class="dlg-hint">{desc}</div>
+                    <label class="prop-row">{l_depth}<input id="inlay-depth" type="number" min="0.5" step="0.5" class="prop-input"
+                        value=depth0 node_ref=d_in on:input=move |_| update.with_value(|u| u())/></label>
+                    <label class="prop-row">{l_gap}<input id="inlay-gap" type="number" min="0" step="0.1" class="prop-input"
+                        value=gap0 node_ref=g_in on:input=move |_| update.with_value(|u| u())/></label>
+                    <div id="inlay-info" class="dlg-hint">{move || info.get()}</div>
+                    <div class="dlg-hint">{howto}</div>
+                    <div class="dlg-buttons">
+                        <button id="inlay-cancel" class="btn-secondary" on:click=move |_| close.with_value(|c| c())>{cancel}</button>
+                        <button id="inlay-ok" class="btn-primary" on:click=move |_| ok.with_value(|f| f())>"✔ "{create}</button>
                     </div>
                 </div>
             </div>
