@@ -12,6 +12,8 @@ import { isPrism, type StockShape } from "../rotaryStock";
 import { MACHINE_EVENT } from "../machine";
 import { openView3D } from "./view3dDialog";
 import { panelHtml } from "./panelTpl";
+import { options } from "../editor/editorState";
+import { loadRustUi } from "../rustUi";
 
 // HTML aus Rust (src-wasm/panels.rs), Vorlage und Ersatz in panelTpl.ts
 export function rotarySectionHtml(): string {
@@ -19,6 +21,16 @@ export function rotarySectionHtml(): string {
 }
 
 export function initRotaryPanel(redraw: () => void) {
+  if (options.rust2d) {
+    const host = { rotary, set: setRotary, t: (k: string, v?: Record<string, string | number>) => t(k, v), circumference: () => circumference(),
+      check: () => rotaryCheck(), isPrism, preview: openRotaryPreview, redraw };
+    void loadRustUi().then(ui => ui?.rotary_panel_init ? ui.rotary_panel_init(host) : initRotaryPanelTs(redraw));
+    return;
+  }
+  initRotaryPanelTs(redraw);
+}
+
+function initRotaryPanelTs(redraw: () => void) {
   const $ = <E extends HTMLElement>(id: string) => document.getElementById(id) as E | null;
   const num = (id: string) => parseFloat($<HTMLInputElement>(id)?.value || "");
   const sync = () => {
