@@ -1,13 +1,14 @@
 // Gamepad section: its HTML and the live display (status line, speed, axis bars) now come from Rust
 // (src-wasm/gamepadui.rs, commands gp_panel and gp_view). Display only – whether the machine may move (deadman, block
-// reasons) is still decided by gamepad.ts / jogrules.rs. Must give exactly what the *Ts versions in src/ui/gamepadUi.ts
-// give: all seven languages, every status, speed levels, odd feeds, axes beyond ±1, NaN/Infinity axes, -0.
+// reasons) is still decided by gamepad.ts / jogrules.rs. Must give exactly what the former TypeScript versions gave
+// (pinned in fixtures/gppanel- and gpview-pinned.json.gz): all seven languages, every status, speed levels, odd feeds, axes beyond ±1, NaN/Infinity axes, -0.
 import "./rustGen.ts"; // loads the WebAssembly
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { rustNow } from "../src/wasm/rustNow.ts";
-import { gamepadPanelHtmlTs, gamepadPanelHtmlWith, gpView, gpViewTs, type GpViewIn } from "../src/ui/gamepadUi.ts";
+import { gamepadPanelHtmlWith, gpView, type GpViewIn } from "../src/ui/gamepadUi.ts";
+import { pinned } from "./pinned.ts";
 
 let seed = 9;
 const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
@@ -21,38 +22,27 @@ test("gamepad section HTML from Rust equals the window's", () => {
   const trs: ((k: string) => string)[] = langs.map(d => (k: string) => d[k] ?? k);
   trs.push(k => k);
   for (let i = 0; i < 20; i++) { const m = new Map<string, string>(); trs.push(k => { if (!m.has(k)) m.set(k, pick(["&", "<b>", "\"x\"", "it's", "😀", k, ""]) + pick(["", "a", "<"])); return m.get(k)!; }); }
-  for (const tr of trs) {
-    const want = gamepadPanelHtmlTs(tr);
-    const tx: Record<string, string> = {};
-    for (const k of keys) tx[k] = tr(k);
-    assert.equal(rustNow<{ html: string }>("gp_panel", { tx })?.html, want);
-    assert.equal(gamepadPanelHtmlWith(tr), want);
+  // the texts per language and the HTML pinned together (fixtures/gppanel-pinned.json.gz)
+  const P = pinned<{ keys: string[]; cases: { tx: Record<string, string>; html: string }[] }>("gppanel");
+  for (const { tx, html } of P.cases) {
+    assert.equal(rustNow<{ html: string }>("gp_panel", { tx })?.html, html);
+    assert.equal(gamepadPanelHtmlWith(k => tx[k] ?? k), html);
   }
-  const used = new Set<string>();
-  gamepadPanelHtmlTs(k => { used.add(k); return k; });
-  assert.deepEqual([...used].sort(), [...new Set(keys)].sort());
+  assert.deepEqual([...new Set(keys)].sort(), P.keys, "Rust still asks for the same texts");
 });
 
 test("gamepad live display from Rust equals the window's", () => {
   const AX = [0, -0, 0.5, -0.5, 1, -1, 1.5, -7, 0.123456789, -0.3333333333, 1e-9, -1e-9, 5e-324, NaN, Infinity, -Infinity, 0.1, 0.7];
   const REASONS = [null, "", "notConnected", "protocol", "alarm", "job", "busy", "dialog", "focus", "state"];
-  let n = 0;
-  for (let i = 0; i < 6000; i++) {
-    const pad = rnd() < 0.2 ? null : { standard: rnd() < 0.7, axes: Array.from({ length: Math.floor(rnd() * 6) }, () => pick(AX)) };
-    const v = rnd() < 0.1 ? null : { api: rnd() < 0.9, pad, reason: pick(REASONS), driving: rnd() < 0.5, level: pick([0, 1, 2, 3]) };
-    const inp: GpViewIn = { v, enabled: rnd() < 0.8, deadman: pick([0, 4, 16, 17, 19, -1, 2.5]), maxFeed: pick([2000, 10, 12345.5, 0, 7]),
-      maxFeedZ: pick([500, 10, 333.3, 0.4, 1]) };
-    // the window gives Rust the values as JSON (NaN and Infinity become null there) – compare what both really get
-    const j = JSON.parse(JSON.stringify(inp)) as GpViewIn;
-    const want = gpViewTs(j);
+  const P = pinned<{ j: GpViewIn; want: unknown }[]>("gpview");
+  for (const { j, want } of P) {
     assert.deepEqual(rustNow("gp_view", j), want, JSON.stringify(j));
     assert.deepEqual(gpView(j), want);
-    // the axes as the window has them (NaN/Infinity, -0) end up the same on screen
-    assert.deepEqual(gpView(inp).axes, gpViewTs(inp).axes);
-    n++;
   }
-  assert.equal(n, 6000);
-  // odd level or feed: the window's own way, without asking Rust
+  assert.equal(P.length, 6000);
+  // odd level or feed: cleaned before asking Rust (feed 0, level 1), the display stays usable
   const odd: GpViewIn = { v: { api: true, pad: null, reason: null, driving: false, level: 7 }, enabled: true, deadman: 4, maxFeed: NaN, maxFeedZ: 1 };
-  assert.deepEqual(gpView(odd), gpViewTs(odd));
+  const o = gpView(odd);
+  assert.equal(o.key, "gp.st.noPad");
+  assert.ok(Number.isFinite(o.speed.f) && Number.isFinite(o.speed.p));
 });

@@ -53,96 +53,17 @@ export function taperHeight(g: Pick<ToolGeom, "diameter" | "angle" | "tipDia">, 
   return r <= rt ? tip - Math.sqrt(Math.max(0, tip * tip - r * r)) : tip - tip * Math.sin(half) + (r - rt) / Math.tan(half);
 }
 
-/** Höhe des kegeligen Teils bei V/Fase/Senker/Bohrer (in mm) – aus Rust (toolprofile.rs), sonst hier gerechnet */
+/** Höhe des kegeligen Teils bei V/Fase/Senker/Bohrer (in mm) – aus Rust (toolprofile.rs); ohne Antwort 0 */
 export function coneHeight(g: ToolGeom): number {
-  return profileRust(g)?.cone ?? coneHeightTs(g);
-}
-
-export function coneHeightTs(g: ToolGeom): number {
-  const R = g.diameter / 2;
-  const half = Math.max(1, Math.min(179, g.angle)) / 2 * Math.PI / 180;
-  if (g.type === "vbit" || g.type === "chamfer" || g.type === "countersink") return Math.max(0, (R - g.tipDia / 2)) / Math.tan(half);
-  if (g.type === "drill" || g.type === "spotdrill") return R / Math.tan(half);
-  if (g.type === "taper") return taperHeight(g, R);
-  return 0;
-}
-
-/** Rechte Hälfte der Schneiden-Kontur, von der Spitze (y = 0) bis oben an die Schneiden */
-function cutterProfile(g: ToolGeom): { pts: P[]; top: number } {
-  const R = g.diameter / 2;
-  const pts: P[] = [];
-  let top = Math.max(g.fluteLen, 0.1);
-  switch (g.type) {
-    case "ball": {
-      for (let i = 0; i <= 12; i++) { const a = i / 12 * Math.PI / 2; pts.push([R * Math.sin(a), R - R * Math.cos(a)]); }
-      top = Math.max(top, R);
-      pts.push([R, top]);
-      break;
-    }
-    case "bullnose": {
-      const r = Math.min(Math.max(g.cornerR, 0), R);
-      pts.push([0, 0], [R - r, 0]);
-      for (let i = 1; i <= 8; i++) { const a = i / 8 * Math.PI / 2; pts.push([R - r + r * Math.sin(a), r - r * Math.cos(a)]); }
-      top = Math.max(top, r);
-      pts.push([R, top]);
-      break;
-    }
-    case "vbit": case "chamfer": case "countersink": {
-      const h = coneHeightTs(g);
-      pts.push([0, 0], [g.tipDia / 2, 0], [R, h]);
-      top = Math.max(top, h);
-      if (top > h + 1e-6) pts.push([R, top]);
-      break;
-    }
-    case "taper": {
-      const h = coneHeightTs(g), tip = Math.min(R, Math.max(0, g.tipDia / 2));
-      const rt = tip * Math.cos(Math.max(0.25, Math.min(85, g.angle / 2)) * Math.PI / 180);
-      if (rt > 1e-6) for (let i = 0; i <= 8; i++) { const x = rt * Math.sin(i / 8 * Math.PI / 2); pts.push([x, taperHeight(g, x)]); }
-      else pts.push([0, 0]);
-      pts.push([R, h]);
-      top = Math.max(top, h);
-      if (top > h + 1e-6) pts.push([R, top]);
-      break;
-    }
-    case "drill": case "spotdrill": {
-      const h = coneHeightTs(g);
-      pts.push([0, 0], [R, h]);
-      top = Math.max(top, h);
-      pts.push([R, top]);
-      break;
-    }
-    case "threadmill": {
-      if (g.threadSingle) {
-        // Einzahn: ein 60°-Zahn unten, darüber der dünnere Hals bis zur Schulterlänge (siehe fullProfile)
-        const Rn = Math.min(R * 0.95, Math.max(R * 0.3, (g.neckDia || R * 1.4) / 2));
-        const h = (R - Rn) * Math.tan(Math.max(10, Math.min(170, g.angle || 60)) / 2 * Math.PI / 180) * 2;
-        pts.push([0, 0], [Rn, 0], [R, h / 2], [Rn, h]);
-        top = h;
-        break;
-      }
-      // Zähne wie ein Gewinde: Flankenwinkel = angle (meist 60°), Zahnhöhe aus der Steigung
-      const P = Math.max(0.2, g.pitch || 1);
-      const half = Math.max(10, Math.min(170, g.angle || 60)) / 2 * Math.PI / 180;
-      const Ri = Math.max(R * 0.35, R - (P / 2) / Math.tan(half));
-      const teeth = Math.max(1, Math.floor(Math.max(g.fluteLen, P) / P));
-      pts.push([0, 0], [Ri, 0]);
-      for (let k = 0; k < teeth && k < 60; k++) pts.push([R, k * P + P / 2], [Ri, (k + 1) * P]);
-      top = Math.max(top, teeth * P);
-      if (top > teeth * P + 1e-6) pts.push([Ri, top]);
-      break;
-    }
-    default: // endmill, facemill, reamer
-      pts.push([0, 0], [R, 0], [R, top]);
-  }
-  return { pts, top };
+  return profileRust(g)?.cone ?? 0;
 }
 
 type Profile = { cut: P[]; all: P[]; top: number; total: number };
 const GEOM_NUMS = ["diameter", "shankDia", "fluteLen", "length", "angle", "tipDia", "cornerR", "pitch", "neckDia"] as const;
 
 /**
- * Umriss aus Rust (src-wasm/toolprofile.rs, gleiche Rechnung Zahl für Zahl); null = nicht geladen oder Maße, die JSON
- * nicht tragen kann (NaN/Unendlich/Text) – dann rechnet das Fenster selbst (fullProfileTs)
+ * Umriss aus Rust (src-wasm/toolprofile.rs); null = keine Antwort oder Maße, die JSON nicht tragen kann
+ * (NaN/Unendlich/Text, z. B. ein leeres Feld beim Tippen) – dann zeigt das Bild einen kleinen Platzhalter
  */
 export function profileRust(g: ToolGeom): (Profile & { cone: number }) | null {
   const send: Record<string, unknown> = { type: g.type, threadSingle: !!g.threadSingle };
@@ -158,26 +79,9 @@ export function profileRust(g: ToolGeom): (Profile & { cone: number }) | null {
   return r && pts(r.cut) && pts(r.all) && ok(r.top) && ok(r.total) && ok(r.cone) ? r : null;
 }
 
-/** Komplette rechte Hälfte (Schneiden + Übergang + Schaft) */
+/** Komplette rechte Hälfte (Schneiden + Übergang + Schaft) – aus Rust, sonst ein kleiner gerader Platzhalter */
 function fullProfile(g: ToolGeom): Profile {
-  return profileRust(g) ?? fullProfileTs(g);
-}
-
-/** dieselbe Rechnung in TypeScript (Vorschau ohne WebAssembly, Tests) */
-export function fullProfileTs(g: ToolGeom): Profile {
-  const { pts, top } = cutterProfile(g);
-  const R = g.diameter / 2, Rs = Math.max(0.1, g.shankDia / 2);
-  const conical = g.type === "vbit" || g.type === "chamfer" || g.type === "countersink";
-  const neck = Math.abs(R - Rs) < 1e-6 ? 0 : (conical && R > Rs ? 0.6 : Math.min(Math.abs(R - Rs) * 0.8, 4));
-  const total = Math.max(g.length, Math.max(top, g.type === "threadmill" && g.threadSingle ? g.fluteLen : 0) + neck + Math.max(4, Rs * 2));
-  const all = pts.slice();
-  // Einzahn-Gewindefräser: Hals mit kleinerem Ø bis zur Schulterlänge
-  let top2 = top;
-  if (g.type === "threadmill" && g.threadSingle && g.fluteLen > top) { all.push([all[all.length - 1][0], g.fluteLen]); top2 = g.fluteLen; }
-  const lastX = all[all.length - 1][0];
-  if (Math.abs(lastX - Rs) > 1e-6) all.push([Rs, top2 + neck]);
-  all.push([Rs, total]);
-  return { cut: pts, all, top, total };
+  return profileRust(g) ?? { cut: [[0, 0], [1, 0], [1, 2]], all: [[0, 0], [1, 0], [1, 6]], top: 2, total: 6 };
 }
 
 function mirror(half: P[]): P[] {

@@ -34,34 +34,16 @@ function pickTool(tools: MillingTool[]): MillingTool | null {
 
 const FACE_TEXTS = ["face.gcHead", "gc.tool", "gc.unitMm", "gc.absolute", "gc.safeZ", "gc.spindleOn", "gc.spinUp", "gc.spindleOff", "gc.park", "gc.end"];
 
-/** G-Code für eine Seite (für beide Seiten derselbe) – aus Rust (src-wasm/facing.rs), sonst hier gerechnet */
+/** G-Code für eine Seite (für beide Seiten derselbe) – aus Rust (src-wasm/facing.rs); null = keine Bahn oder keine Antwort */
 export function facingGcode(p: FacingParams, tool: MillingTool, rpm: number): string | null {
-  if (facingJsonOk(p) && Number.isFinite(tool.diameter) && Number.isFinite(rpm)) {
+  if (!(facingJsonOk(p) && Number.isFinite(tool.diameter) && Number.isFinite(rpm))) return null;
+  try {
     const r = rustNow<{ g: string | null }>("facing_gcode", {
       p, texts: Object.fromEntries(FACE_TEXTS.map(k => [k, ascii(tMm(k))])), name: ascii(String(tool.name)), d: tool.diameter, rpm, spindle: spindleCode("M3"),
     });
     if (r && (r.g === null || typeof r.g === "string")) return r.g;
-  }
-  return facingGcodeTs(p, tool, rpm);
-}
-
-/** dieselbe Rechnung in TypeScript (Ersatz ohne WebAssembly) */
-export function facingGcodeTs(p: FacingParams, tool: MillingTool, rpm: number): string | null {
-  const res = facingPath(p);
-  if (!res.lines.length) return null;
-  const c = (key: string, v?: Record<string, string | number>) => `(${ascii(tMm(key, v))})`;
-  return [
-    c("face.gcHead", { d: p.depth, w: p.w, h: p.h }),
-    c("gc.tool", { name: tool.name, d: tool.diameter.toFixed(1) }),
-    `G21 ${c("gc.unitMm")}`, `G90 ${c("gc.absolute")}`, "G17",
-    `G0 Z${SAFE_Z.toFixed(2)} ${c("gc.safeZ")}`,
-    `${spindleCode("M3")} S${Math.round(rpm)} ${c("gc.spindleOn", { rpm: Math.round(rpm) })}`,
-    `G4 P3 ${c("gc.spinUp")}`,
-    ...res.lines,
-    `M5 ${c("gc.spindleOff")}`,
-    `G0 X0 Y0 ${c("gc.park")}`,
-    `M30 ${c("gc.end")}`,
-  ].join("\n") + "\n";
+  } catch { /* unten */ }
+  return null;
 }
 
 /**

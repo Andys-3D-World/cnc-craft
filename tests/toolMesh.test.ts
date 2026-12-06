@@ -1,4 +1,5 @@
 // Cutter picture for the simulation: must stay true to scale (diameter, flute length) and small enough for old computers
+import "./rustGen.ts"; // loads the WebAssembly (tool outline comes from Rust)
 import test from "node:test";
 import assert from "node:assert/strict";
 import { cutterLook, cutterMesh, fluteSection, millToolMesh, sweep } from "../src/sim/toolMesh.ts";

@@ -1,12 +1,13 @@
 // Import: joining open lines into outlines now happens in Rust (src-wasm/importjoin.rs, command import_join). It must
 // give the same outlines, point for point and in the same order, with the same file keys and layers as the
-// TypeScript joinPathsTs in src/importers/common.ts: squares cut into shuffled and reversed segments, gaps just inside
+// former TypeScript calculation (pinned in fixtures/importjoin-pinned.json.gz): squares cut into shuffled and reversed segments, gaps just inside
 // and outside the tolerance, several lines meeting at one point (ties), duplicate and invalid points, closed paths,
 // mixed layers, keys that sort differently in UTF-16 and UTF-8, and a big drawing with thousands of segments.
 import "./rustGen.ts"; // loads the WebAssembly
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { joinPaths, joinPathsTs, type ImpPath } from "../src/importers/common.ts";
+import { joinPaths, type ImpPath } from "../src/importers/common.ts";
+import { pinned } from "./pinned.ts";
 
 let seed = 7;
 const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
@@ -39,10 +40,11 @@ test("import join from Rust equals the window's", () => {
     [{ pts: [{ x: -0.000001, y: -0 }, { x: 3, y: 0 }], closed: false }, { pts: [{ x: 0, y: 0 }, { x: 0, y: -3 }], closed: false }, { pts: [{ x: 1e9, y: 1e9 }, { x: 1e9 + 0.005, y: 1e9 }], closed: false }],
     [],
   ];
+  // only the answers are pinned (the drawings above are made the same way each run); compared through JSON like the file
+  const wants = pinned<unknown[]>("importjoin");
   let n = 0;
   for (const c of cases) for (const tol of [0.01, 0.0001, 0.5]) {
-    const a = joinPathsTs(c, tol), b = joinPaths(c, tol);
-    assert.deepEqual(b, a, `case ${n} tol ${tol}`);
+    assert.deepEqual(JSON.parse(JSON.stringify(joinPaths(c, tol))), wants[n], `case ${n} tol ${tol}`);
     n++;
   }
   assert.equal(n, cases.length * 3);

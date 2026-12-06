@@ -1,4 +1,5 @@
 // Photo-like tool picture for the tool library: true to scale, and without a screen it falls back to the line drawing
+import "./rustGen.ts"; // loads the WebAssembly (tool outline comes from Rust)
 import test from "node:test";
 import assert from "node:assert/strict";
 import { libraryMesh, rasterize, toolImageTag } from "../src/toolRender.ts";

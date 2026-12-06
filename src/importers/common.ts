@@ -81,11 +81,14 @@ export function arcSegments(r: number, sweep: number, tol: number): number {
 }
 
 /**
- * Offene Linien zu Konturen verbinden – in Rust (src-wasm/importjoin.rs, Befehl import_join), sonst hier (joinPathsTs).
- * Kennungen/Ebenen sind fremder Text aus der Datei: sie gehen nur hin und zurück.
+ * Offene Linien zu Konturen verbinden – nur in Rust (src-wasm/importjoin.rs, Befehl import_join); ohne Antwort ein Fehler.
+ * Kennungen/Ebenen sind fremder Text aus der Datei: sie gehen nur hin und zurück. Ohne gültige Toleranz bleibt alles, wie es ist.
  */
 export function joinPaths(paths: ImpPath[], tol: number): ImpPath[] {
-  return joinPathsRust(paths, tol) ?? joinPathsTs(paths, tol);
+  if (!Number.isFinite(tol)) return paths;
+  const r = joinPathsRust(paths, tol);
+  if (!r) throw new Error("import_join: no answer from Rust (WebAssembly)");
+  return r;
 }
 
 function joinPathsRust(paths: ImpPath[], tol: number): ImpPath[] | null {
@@ -115,121 +118,6 @@ function joinPathsRust(paths: ImpPath[], tol: number): ImpPath[] | null {
     for (let i = 0; i < p.n; i++, k += 2) pts.push({ x: f[k], y: f[k + 1] });
     return { pts, closed: p.closed, ...(p.keys ? { keys: p.keys } : {}), ...(p.layer !== undefined ? { layer: p.layer } : {}) };
   });
-}
-
-/** dieselbe Rechnung in TypeScript (Ersatz ohne WebAssembly, Vergleich in tests/importJoinRust.test.ts) */
-export function joinPathsTs(paths: ImpPath[], tol: number): ImpPath[] {
-  const done: ImpPath[] = [];
-  let open: Pt[][] = [];
-  const from: ImpOrigin[] = []; // Herkunft zu open[i]
-
-  for (const p of paths) {
-    const pts = dedupe(p.pts, tol * 0.01);
-    if (pts.length < 2) continue;
-    if (p.closed) { done.push({ pts, closed: true, ...originOf([p]) }); continue; }
-    // Offene Linie, deren Enden sich treffen -> geschlossen
-    if (pts.length > 2 && dist(pts[0], pts[pts.length - 1]) <= tol) {
-      pts.pop();
-      done.push({ pts, closed: true, ...originOf([p]) });
-      continue;
-    }
-    open.push(pts);
-    from.push(p);
-  }
-
-  // Raster über die Endpunkte, damit es auch bei tausenden Linien schnell bleibt
-  const cell = Math.max(tol * 4, 1e-6);
-  const key = (p: Pt) => `${Math.floor(p.x / cell)},${Math.floor(p.y / cell)}`;
-  const index = new Map<string, Set<number>>();
-  const addIdx = (i: number) => {
-    for (const p of [open[i][0], open[i][open[i].length - 1]]) {
-      const k = key(p);
-      if (!index.has(k)) index.set(k, new Set());
-      index.get(k)!.add(i);
-    }
-  };
-  const delIdx = (i: number) => {
-    for (const p of [open[i][0], open[i][open[i].length - 1]]) index.get(key(p))?.delete(i);
-  };
-  open.forEach((_, i) => addIdx(i));
-  const alive = open.map(() => true);
-
-  const findNear = (p: Pt, self: number): { j: number; atStart: boolean } | null => {
-    const cx = Math.floor(p.x / cell), cy = Math.floor(p.y / cell);
-    let best: { j: number; atStart: boolean } | null = null;
-    let bestD = tol;
-    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
-      const set = index.get(`${cx + dx},${cy + dy}`);
-      if (!set) continue;
-      for (const j of set) {
-        if (j === self || !alive[j]) continue;
-        const a = open[j][0], b = open[j][open[j].length - 1];
-        const da = dist(p, a), db = dist(p, b);
-        if (da <= bestD) { bestD = da; best = { j, atStart: true }; }
-        if (db <= bestD) { bestD = db; best = { j, atStart: false }; }
-      }
-    }
-    return best;
-  };
-
-  for (let i = 0; i < open.length; i++) {
-    if (!alive[i]) continue;
-    let chain = open[i];
-    const parts = [from[i]];
-    delIdx(i);
-    alive[i] = false;
-    let grew = true;
-    while (grew) {
-      grew = false;
-      // am Ende anhängen
-      const e = findNear(chain[chain.length - 1], -1);
-      if (e) {
-        let seg = open[e.j];
-        delIdx(e.j); alive[e.j] = false;
-        parts.push(from[e.j]);
-        if (!e.atStart) seg = seg.slice().reverse();
-        chain = chain.concat(seg.slice(1));
-        grew = true;
-        continue;
-      }
-      // vorne anhängen
-      const s = findNear(chain[0], -1);
-      if (s) {
-        let seg = open[s.j];
-        delIdx(s.j); alive[s.j] = false;
-        parts.push(from[s.j]);
-        if (s.atStart) seg = seg.slice().reverse();
-        chain = seg.slice(0, -1).concat(chain);
-        grew = true;
-      }
-    }
-    if (chain.length > 2 && dist(chain[0], chain[chain.length - 1]) <= tol) {
-      chain.pop();
-      done.push({ pts: chain, closed: true, ...originOf(parts) });
-    } else {
-      done.push({ pts: chain, closed: false, ...originOf(parts) });
-    }
-  }
-  return done;
-}
-
-/** Herkunft einer verbundenen Kontur: alle Kennungen; Ebene nur, wenn alle Stücke auf derselben liegen */
-function originOf(parts: ImpOrigin[]): ImpOrigin {
-  const keys = [...new Set(parts.flatMap(p => p.keys ?? []))].sort();
-  const layer = parts[0]?.layer;
-  return { ...(keys.length ? { keys } : {}), ...(layer && parts.every(p => p.layer === layer) ? { layer } : {}) };
-}
-
-function dist(a: Pt, b: Pt) { return Math.hypot(a.x - b.x, a.y - b.y); }
-
-function dedupe(pts: Pt[], eps: number): Pt[] {
-  const out: Pt[] = [];
-  for (const p of pts) {
-    if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) continue;
-    const l = out[out.length - 1];
-    if (!l || dist(l, p) > eps) out.push({ x: p.x, y: p.y });
-  }
-  return out;
 }
 
 export function resultBounds(r: ImportResult) {

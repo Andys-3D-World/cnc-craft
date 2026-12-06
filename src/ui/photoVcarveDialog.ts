@@ -20,36 +20,16 @@ import { fBtn, fCheck, fNum, fSel, openFrame } from "./formWindow";
 import { smallStart } from "../rustSmallPaint";
 import { loadRustUi } from "../rustUi";
 
-const SAFE_Z = 5.0; // wie cam.ts
-
-/** G-Code aus dem Plan */
 /** Bahnen und Plan eines Fotos – in der App von Rust (photovcarve.rs, photo_check), sonst von photoVcarve.ts */
 interface PhotoOut { plan: PhotoPlan; lines: string[]; cut: number; air: number; width: number }
 
-/** G-Code des Fotos – der Rahmen um die Bahnen kommt aus Rust (gc_wrap), sonst wie bisher (photoGcodeTs) */
+/** G-Code des Fotos – der Rahmen um die Bahnen kommt aus Rust (gc_wrap) */
 function photoGcode(r: PhotoOut, o: PhotoOpts, tool: MillingTool): string {
   const head = { key: "pvc.gcHead", vals: [["w", o.w], ["h", o.h], ["s", o.spacing]] as [string, number][] };
   return wrapProgram({
     texts: Object.fromEntries([head.key, ...WRAP_TEXTS].map(k => [k, ascii(tMm(k))])), head, name: ascii(String(tool.name)),
     d: tool.diameter, rpm: Math.round(tool.rpm || 12000), spindle: spindleCode("M3"), lines: r.lines
-  }) ?? photoGcodeTs(r, o, tool);
-}
-
-export function photoGcodeTs(r: PhotoOut, o: PhotoOpts, tool: MillingTool): string {
-  const c = (key: string, v?: Record<string, string | number>) => `(${ascii(tMm(key, v))})`;
-  const rpm = Math.round(tool.rpm || 12000);
-  return [
-    c("pvc.gcHead", { w: o.w, h: o.h, s: o.spacing }),
-    c("gc.tool", { name: tool.name, d: tool.diameter.toFixed(1) }),
-    `G21 ${c("gc.unitMm")}`, `G90 ${c("gc.absolute")}`, "G17",
-    `G0 Z${SAFE_Z.toFixed(2)} ${c("gc.safeZ")}`,
-    `${spindleCode("M3")} S${rpm} ${c("gc.spindleOn", { rpm })}`,
-    `G4 P3 ${c("gc.spinUp")}`,
-    ...r.lines,
-    `M5 ${c("gc.spindleOff")}`,
-    `G0 X0 Y0 ${c("gc.park")}`,
-    `M30 ${c("gc.end")}`
-  ].join("\n") + "\n";
+  });
 }
 
 /** Fenster öffnen – ein Rust-Teil (src-ui/photow.rs) */

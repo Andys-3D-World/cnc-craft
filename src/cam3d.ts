@@ -15,9 +15,6 @@ import { toolChangeGcode } from "./toolChange";
 import { postCtx } from "./post/postContext";
 import { rustNowBin } from "./wasm/rustNow.ts";
 
-const SAFE_Z = 5.0;     // wie cam.ts
-const CLEAR = 1.0;      // so weit über dem Material im Eilgang anfahren, dann eintauchen
-
 /**
  * Bahn im Vorschub: kind 0 = Schruppen, 1 = Schlichten; top = höchstens bis hier steht noch Material;
  * a = Drehachse von mehreren Seiten: vorher A auf diesen Winkel (Grad) drehen
@@ -118,12 +115,6 @@ export function decodePaths3d(buf: ArrayBuffer): Path3D[] {
   return out;
 }
 
-const pathLen = (p: Path3D) => {
-  let L = 0;
-  for (let i = 3; i < p.pts.length; i += 3) L += Math.hypot(p.pts[i] - p.pts[i - 3], p.pts[i + 1] - p.pts[i - 2], p.pts[i + 2] - p.pts[i - 1]);
-  return L;
-};
-
 /** Texte im G-Code (übersetzt, ASCII) – Rust setzt die Platzhalter selbst ein */
 const GC3D_TEXTS = ["c3d.gcHead", "gc.unitMm", "gc.absolute", "gc.safeZ", "gc.toolList", "gc.toolListItem", "gc.spindleOff", "gc.toolLoad",
   "gc.toolChange", "gc.tool", "gc.spindleOn", "gc.spinUp", "gc.feed", "c3d.gcRough", "c3d.gcFinish", "c3d.gcLayer", "r3d.gcSide", "gc.park", "gc.end"];
@@ -167,129 +158,20 @@ export function packGcode3d(paths: Path3D[], job: Job3D, opts: Gcode3dOpts, stat
   return buf;
 }
 
-/** Länge (m) je Art und grobe Laufzeit (min) – aus Rust, sonst hier gerechnet */
+/** Länge (m) je Art und grobe Laufzeit (min) – aus Rust (src-wasm/gcode3d.rs); ohne Antwort alles 0 */
 export function stats3d(paths: Path3D[], job: Job3D): { rough: number; finish: number; minutes: number } {
   const buf = packGcode3d(paths, job, {}, true);
   const r = buf && rustNowBin("cam3d_gcode", buf);
   const h = r?.head;
   if (h && typeof h.rough === "number" && typeof h.finish === "number" && typeof h.minutes === "number") return { rough: h.rough, finish: h.finish, minutes: h.minutes };
-  return stats3dTs(paths, job);
+  return { rough: 0, finish: 0, minutes: 0 };
 }
 
-/** dieselbe Rechnung in TypeScript (Ersatz ohne WebAssembly, Vergleich in tests/gcode3dRust.test.ts) */
-export function stats3dTs(paths: Path3D[], job: Job3D): { rough: number; finish: number; minutes: number } {
-  let r = 0, f = 0;
-  for (const p of paths) { if (p.kind === 0) r += pathLen(p); else f += pathLen(p); }
-  const feed = (o: Op3D | null) => Math.max(10, o?.tool.feedrate || 600);
-  // + etwa 3 s je Bahn für Hochfahren, Anfahren, Eintauchen
-  const minutes = r / feed(job.rough) + f / feed(job.finish) + paths.length * 0.05;
-  return { rough: r / 1000, finish: f / 1000, minutes };
-}
-
-/** G-Code für Schruppen + Schlichten – aus Rust (src-wasm/gcode3d.rs), sonst hier gerechnet */
+/** G-Code für Schruppen + Schlichten – nur aus Rust (src-wasm/gcode3d.rs); wirft, wenn Rust nicht antwortet */
 export function gcode3d(paths: Path3D[], job: Job3D, opts: Gcode3dOpts = {}): string {
   const buf = packGcode3d(paths, job, opts, false);
   const r = buf && rustNowBin("cam3d_gcode", buf);
   if (r && typeof r.head?.n === "number" && r.body.byteLength === r.head.n) return new TextDecoder().decode(r.body);
-  return gcode3dTs(paths, job, opts);
+  throw new Error("cam3d_gcode: no answer from Rust (WebAssembly)");
 }
 
-/** dieselbe Rechnung in TypeScript (Ersatz ohne WebAssembly, Vergleich in tests/gcode3dRust.test.ts) */
-export function gcode3dTs(paths: Path3D[], job: Job3D, opts: Gcode3dOpts = {}): string {
-  const c = (key: string, p?: Record<string, string | number>) => `(${ascii(tMm(key, p))})`;
-  const f3 = (v: number) => v.toFixed(3);
-  const ops = ([[job.rough, 0], [job.finish, 1]] as [Op3D | null, number][])
-    .filter(([o, k]) => o && paths.some(p => p.kind === k)) as [Op3D, number][];
-  let g = `${c("c3d.gcHead", { name: job.name })}\n`;
-  g += `G21 ${c("gc.unitMm")}\n`;
-  g += `G90 ${c("gc.absolute")}\n`;
-  g += `G0 Z${SAFE_Z.toFixed(2)} ${c("gc.safeZ")}\n`;
-  if (ops.length > 1) {
-    g += `${c("gc.toolList", { n: ops.length })}\n`;
-    ops.forEach(([o], i) => { g += `${c("gc.toolListItem", { i: i + 1, name: o.tool.name, d: o.tool.diameter.toFixed(1) })}\n`; });
-  }
-  // nur geänderte Achsen schreiben (kürzerer G-Code)
-  let lx = NaN, ly = NaN, lz = NaN, la = 0;
-  const move = (cmd: "G0" | "G1", x: number | null, y: number | null, z: number | null, extra = "") => {
-    let s = cmd;
-    if (x !== null && f3(x) !== f3(lx)) { s += ` X${f3(x)}`; lx = x; }
-    if (y !== null && f3(y) !== f3(ly)) { s += ` Y${f3(y)}`; ly = y; }
-    if (z !== null && f3(z) !== f3(lz)) { s += ` Z${f3(z)}`; lz = z; }
-    if (s !== cmd || extra) g += s + extra + "\n";
-  };
-  ops.forEach(([o, kind], gi) => {
-    const tl = o.tool;
-    const feed = Math.max(10, Math.round(tl.feedrate || 600));
-    const plunge = Math.max(10, Math.round(tl.plungeFeed || DEFAULT_PLUNGE));
-    const rpm = Math.round(tl.rpm || 10000);
-    if (gi > 0) {
-      g += `\nG0 Z${SAFE_Z.toFixed(2)}\n`; lz = SAFE_Z;
-      g += `M5 ${c("gc.spindleOff")}\n`;
-      g += `${toolChangeGcode(toolNumber(tl), c(postCtx.toolTable ? "gc.toolLoad" : "gc.toolChange", { i: gi + 1, name: tl.name, d: tl.diameter.toFixed(1) }))}\n`;
-    } else if (postCtx.toolTable) {
-      // Datei für eine Steuerung mit Werkzeugtabelle (post/postContext.ts): auch das erste Werkzeug mit Nummer
-      g += `${toolChangeGcode(toolNumber(tl), c("gc.toolLoad", { i: gi + 1, name: tl.name, d: tl.diameter.toFixed(1) }))}\n`;
-    }
-    g += `\n${c("gc.tool", { name: tl.name, d: tl.diameter.toFixed(1) })}\n`;
-    g += `${spindleCode("M3")} S${rpm} ${c("gc.spindleOn", { rpm })}\n`;
-    if (gi > 0) g += `G4 P2 ${c("gc.spinUp")}\n`;
-    g += `F${feed} ${c("gc.feed", { f: feed })}\n`;
-    g += kind === 0 ? `${c("c3d.gcRough", { a: o.allowance, z: o.stepDown })}\n` : `${c("c3d.gcFinish")}\n`;
-    lz = SAFE_Z;
-    let layer = -1;
-    for (const p of paths) {
-      if (p.kind !== kind || p.pts.length < 3) continue;
-      const P = p.pts, n = P.length / 3;
-      if (kind === 0 && p.layer !== layer) { layer = p.layer; g += `${c("c3d.gcLayer", { z: P[2].toFixed(2) })}\n`; }
-      // hoch, hinfahren, bis knapp über das Material, eintauchen
-      move("G0", null, null, SAFE_Z);
-      // mehrere Seiten: oben die Drehachse auf die nächste Seite drehen
-      if (p.a !== undefined && Math.abs(p.a - la) > 1e-6) { la = p.a; g += `G0 A${+p.a.toFixed(4)} ${c("r3d.gcSide", { a: +p.a.toFixed(1) })}\n`; }
-      move("G0", P[0], P[1], null);
-      const approach = Math.min(SAFE_Z, p.top + CLEAR);
-      if (approach < SAFE_Z - 1e-6) move("G0", null, null, approach);
-      // rundum: Bahnen folgen der Oberfläche – die Rampe (gerade schräg nach unten) könnte ins Modell fahren
-      const ramp = kind === 0 && !opts.rotary && (tl.rampAngle ?? 0) > 0 && approach - P[2] > 0.2;
-      if (ramp) rampIn(P, approach, Math.min(45, tl.rampAngle!), Math.max(1, tl.diameter), plunge, move);
-      else move("G1", null, null, P[2], ` F${plunge}`);
-      let first = true;
-      for (let i = 1; i < n; i++) {
-        move("G1", P[i * 3], P[i * 3 + 1], P[i * 3 + 2], first ? ` F${feed}` : "");
-        first = false;
-      }
-    }
-    move("G0", null, null, SAFE_Z);
-  });
-  // rundum: A nicht zurückdrehen (stünde nach vielen Umdrehungen sonst lange); mehrere Seiten: A wieder auf 0
-  const park = opts.rotary === "wrap" ? "G0 X0" : opts.rotary === "index" ? "G0 X0 Y0 A0" : "G0 X0 Y0";
-  g += `\nG0 Z${SAFE_Z.toFixed(2)}\nM5 ${c("gc.spindleOff")}\n${park} ${c("gc.park")}\nM30 ${c("gc.end")}\n`;
-  return g;
-}
-
-/**
- * Rampe: auf dem ersten Stück der Bahn (bis 3 × Ø) hin und her, dabei schräg nach unten – endet genau am Startpunkt
- * auf Tiefe. Das Stück liegt in der Fläche, die in dieser Schicht ohnehin ausgeräumt wird.
- */
-function rampIn(P: Float32Array, zTop: number, angle: number, dia: number, plunge: number,
-  move: (cmd: "G0" | "G1", x: number | null, y: number | null, z: number | null, extra?: string) => void) {
-  const z0 = P[2], n = P.length / 3;
-  const stretch: [number, number][] = [[P[0], P[1]]];
-  let L = 0;
-  for (let i = 1; i < n && L < 3 * dia; i++) {
-    const d = Math.hypot(P[i * 3] - stretch[stretch.length - 1][0], P[i * 3 + 1] - stretch[stretch.length - 1][1]);
-    if (d < 1e-6) continue;
-    L += d; stretch.push([P[i * 3], P[i * 3 + 1]]);
-  }
-  if (L < 0.5) { move("G1", null, null, z0, ` F${plunge}`); return; }
-  const drop = zTop - z0;
-  const trips = Math.max(1, Math.ceil(drop / Math.tan(angle * Math.PI / 180) / (2 * L)));
-  const slope = drop / (2 * L * trips);
-  let travelled = 0, first = true;
-  const back = [...stretch].reverse();
-  for (let k = 0; k < trips; k++) for (const seq of [stretch, back]) for (let i = 1; i < seq.length; i++) {
-    travelled += Math.hypot(seq[i][0] - seq[i - 1][0], seq[i][1] - seq[i - 1][1]);
-    move("G1", seq[i][0], seq[i][1], Math.max(z0, zTop - slope * travelled), first ? ` F${plunge}` : "");
-    first = false;
-  }
-  move("G1", null, null, z0);
-}

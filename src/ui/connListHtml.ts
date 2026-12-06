@@ -2,14 +2,14 @@
  * LISTEN BEIM VERBINDEN – ohne Fenster, damit es auch in Tests läuft:
  * 📡-Suche (gefundene Geräte), Port-Auswahl (USB/seriell, K40) und die Maschinen-Plätze mit „Alle stoppen“.
  * Gebaut in Rust (src-wasm/connlist.rs) – samt Beschriftung: Gerätename, Telnet/MKS/xTool, Doppel-Hinweis, welche
- * Maschine schon verbunden ist, Zeile unter jeder Maschine, Fortschritt in %. Die *Ts-Fassungen sind die bisherigen
- * (vorher direkt in src/connection.ts) und springen ein, wenn Rust nicht antwortet, ein Wert nicht passt oder ein
- * wichtiger Knopf fehlt. NUR DIE LISTEN: Suchen, Verbinden, Auswählen und Stoppen bleiben in connection.ts.
- * SICHERHEIT: Sind zwei oder mehr Maschinen verbunden, nimmt slotsHtml das Rust-Ergebnis nur mit id="m-stop-all".
+ * Maschine schon verbunden ist, Zeile unter jeder Maschine, Fortschritt in %. Werte, die JSON nicht tragen kann, werden
+ * vorher bereinigt. Antwortet Rust nicht, gibt es nur eine schlichte Notfassung. NUR DIE LISTEN: Suchen, Verbinden,
+ * Auswählen und Stoppen bleiben in connection.ts.
+ * SICHERHEIT: Sind zwei oder mehr Maschinen verbunden, nimmt slotsHtml das Rust-Ergebnis nur mit id="m-stop-all";
+ * sonst baut slotsEmergency eine schlichte Liste, in der „Alle stoppen“ nie fehlt.
  * tests/connListRust.test.ts
  */
 import { rustNow } from "../wasm/rustNow.ts";
-import { isDefaultHostTs } from "../wifiCodec.ts";
 
 export type Tr = (key: string, params?: Record<string, string | number>) => string;
 
@@ -17,10 +17,10 @@ export type Tr = (key: string, params?: Record<string, string | number>) => stri
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c] as string));
 /** wie escHtml() in connection.ts (5 Zeichen) */
 const escHtml = (s: string) => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] as string));
-const fin = (x: unknown) => typeof x === "number" && Number.isFinite(x);
-const str = (x: unknown) => typeof x === "string";
-const optStr = (x: unknown) => x === undefined || typeof x === "string";
-const bool = (x: unknown) => typeof x === "boolean";
+/** Werte so bereinigen, dass JSON sie trägt (Rust lehnt sonst ab) */
+const num = (x: unknown) => (typeof x === "number" && Number.isFinite(x) ? x : 0);
+const txt = (x: unknown) => (typeof x === "string" ? x : x === undefined || x === null ? "" : String(x));
+const opt = (x: unknown) => (x === undefined || x === null ? undefined : txt(x));
 
 /** Texte für Rust: die Vorlagen roh (Rust setzt {n}, {net} selbst ein, wie t() in mm) */
 function texts(tr: Tr, keys: string[]): Record<string, string> {
@@ -32,7 +32,8 @@ function ask(cmd: string, a: unknown, must: string[]): string | null {
   try {
     const r = rustNow<{ html: string }>(cmd, a);
     if (r && typeof r.html === "string" && must.every(m => r.html.includes(m))) return r.html;
-  } catch { /* bisherige Fassung */ }
+  } catch { /* Notfassung */ }
+  console.warn(cmd + ": keine Antwort von Rust – schlichte Notfassung");
   return null;
 }
 
@@ -46,64 +47,22 @@ const NET_KEYS = ["net.foundIn", "net.found", "upd.close", "net.none", "net.dupH
   "net.connectedAs", "net.use"];
 
 export function netFindHtml(t: Tr, d: NetFindIn): string {
-  if (str(d.own) && d.devs.every(v => fin(v.port) && str(v.ip) && str(v.kind) && optStr(v.host) && optStr(v.firmware) && optStr(v.name))
-    && d.slots.every(s => bool(s.connected) && str(s.port))) {
-    const h = ask("net_find", { ...d, tx: texts(t, NET_KEYS) }, ['class="net-find-x"']);
-    if (h !== null) return h;
-  }
-  return netFindTs(t, d);
-}
-export function netFindTs(t: Tr, x: NetFindIn): string {
-  const isDefaultHost = isDefaultHostTs;
-  const devs = x.devs;
-  const net = x.own ? x.own.replace(/\.\d+$/, ".x") : "";
-  // mehrere Maschinen, die man nicht auseinanderhalten kann (gleicher oder Standard-Name)?
-  const dupHint = (list: NetDev[]) => {
-    const g = list.filter(d => d.kind === "grbl");
-    const ips = [...new Set(g.map(d => d.ip))];
-    if (ips.length < 2) return "";
-    const names = ips.map(ip => g.find(d => d.ip === ip)?.host || "");
-    const unclear = names.some(n => !n || isDefaultHost(n)) || new Set(names).size < names.length;
-    return unclear ? `<div class="net-find-dup">${esc(t("net.dupHint"))}</div>` : "";
+  const x: NetFindIn = {
+    own: txt(d.own),
+    devs: d.devs.map(v => ({ ip: txt(v.ip), port: num(v.port), kind: txt(v.kind), host: opt(v.host), firmware: opt(v.firmware), name: opt(v.name) })),
+    slots: d.slots.map(m => ({ connected: !!m.connected, port: txt(m.port) })),
   };
-  const label = (d: NetDev) => {
-    const parts = [d.firmware, d.name, d.host && isDefaultHost(d.host) ? d.host : ""].filter(Boolean);
-    return parts.length ? parts.join(" · ") : t(d.kind === "grbl" ? "net.grblUnknown" : d.kind === "connected" ? "net.connectedShort" : "net.openPort");
-  };
-  // schon verbunden (die Suche hat dort nicht angeklopft): welche Maschine ist es?
-  const busyLabel = (d: NetDev) => {
-    const i = x.slots.findIndex(m => m.connected && m.port.includes(d.ip));
-    return i >= 0 ? t("net.connectedAs", { n: i + 1 }) : t("net.connectedShort");
-  };
-  const portHint = (p: number) => p === 23 ? "Telnet" : p === 8080 ? "MKS" : p === 8780 ? "xTool" : "";
-  return `
-        <div class="net-find-head"><span>${esc(net ? t("net.foundIn", { net, n: devs.length }) : t("net.found", { n: devs.length }))}</span>
-          <button class="net-find-x" data-tip="${esc(t("upd.close"))}">✕</button></div>
-        ${devs.length ? devs.map(d => `
-          <button class="net-find-item${d.kind === "grbl" ? " grbl" : ""}${d.kind === "connected" ? " busy" : ""}" data-addr="${esc(d.ip + ":" + d.port)}"${d.kind === "connected" ? " disabled" : ""}>
-            <span class="net-find-dot"></span>
-            <span class="net-find-txt">${d.host && !isDefaultHost(d.host)
-              ? `<b><span class="net-host">${esc(d.host)}</span><span class="net-ipline">${esc(d.ip)}:${d.port}</span></b>`
-              : `<b>${esc(d.ip)}<em>:${d.port}</em></b>`}<small>${esc(label(d))}${portHint(d.port) ? " · " + portHint(d.port) : ""}</small></span>
-            <span class="net-find-use">${esc(d.kind === "connected" ? busyLabel(d) : t("net.use"))}</span>
-          </button>`).join("") : `<div class="net-find-none">${esc(t("net.none"))}</div>`}
-        ${dupHint(devs)}`;
+  return ask("net_find", { ...x, tx: texts(t, NET_KEYS) }, ['class="net-find-x"'])
+    ?? `<div class="net-find-head"><span></span><button class="net-find-x" data-tip="${esc(t("upd.close"))}">✕</button></div><div class="net-find-none">${esc(t("net.none"))}</div>`;
 }
 
 // ---------------------------------------------------------------- Port-Auswahl
 
 /** K40 (USB-Gerät, kein serieller Port): n gefundene Boards; Texte roh wie bisher */
 export function k40OptsHtml(t: Tr, n: number): string {
-  if (Number.isInteger(n) && n >= 0 && n <= 1000) {
-    const h = ask("k40_opts", { n, usb: t("m.k40Usb"), notFound: t("m.k40NotFound") }, ['value="k40:0"']);
-    if (h !== null) return h;
-  }
-  return k40OptsTs(t, n);
-}
-export function k40OptsTs(t: Tr, n: number): string {
-  return n
-    ? Array.from({ length: n }, (_, i) => `<option value="k40:${i}">🔌 ${t("m.k40Usb")}${n > 1 ? " " + (i + 1) : ""}</option>`).join("")
-    : `<option value="k40:0">🔌 ${t("m.k40Usb")} – ${t("m.k40NotFound")}</option>`;
+  const k = Number.isInteger(n) && n >= 0 && n <= 1000 ? n : 0;
+  return ask("k40_opts", { n: k, usb: t("m.k40Usb"), notFound: t("m.k40NotFound") }, ['value="k40:0"'])
+    ?? `<option value="k40:0">🔌 ${escHtml(t("m.k40Usb"))}</option>`;
 }
 
 /** Ein serieller Port, wie listPorts ihn liefert. Namen kommen vom USB-Gerät selbst – werden maskiert */
@@ -125,23 +84,9 @@ export function chipHint(t: Tr, chip: string | undefined): string {
 }
 
 export function portOptsHtml(t: Tr, d: PortsIn): string {
-  if (bool(d.ruida) && bool(d.net) && str(d.netVal) && d.ports.every(p => str(p.name) && optStr(p.chip) && optStr(p.product))) {
-    const h = ask("port_opts", { ...d, tx: texts(t, ["m.ruidaNet", "m.ruidaUsbNone", "m.noPorts", ...HINT_KEYS]) }, []);
-    if (h !== null) return h;
-  }
-  return portOptsTs(t, d);
-}
-export function portOptsTs(t: Tr, d: PortsIn): string {
-  const ruida = d.ruida, NET = d.netVal;
-  const list = d.ports.map(p => {
-    const extra = [p.chip, p.product].filter(Boolean).join(" · ");
-    const hint = ruida ? "" : chipHint(t, p.chip);
-    // Namen kommen vom USB-Gerät selbst – nie ungeprüft als HTML einsetzen
-    return `<option value="${escHtml(p.name)}" title="${escHtml(hint)}">${ruida ? "🔌 USB: " : ""}${escHtml(p.name)}${extra ? " – " + escHtml(extra) : ""}${hint ? " (" + escHtml(hint) + ")" : ""}</option>`;
-  }).join("");
-  // Ruida ohne USB-Port: trotzdem zeigen, dass USB geht (Kabel einstecken, Laser einschalten, 🔄)
-  const none = ruida ? `<option value="" disabled>🔌 USB: ${escHtml(t("m.ruidaUsbNone"))}</option>` : `<option value="">${t("m.noPorts")}</option>`;
-  return (d.net ? `<option value="${NET}">🌐 ${t("m.ruidaNet")}</option>` : "") + (list || none);
+  const x: PortsIn = { ruida: !!d.ruida, net: !!d.net, netVal: txt(d.netVal), ports: d.ports.map(p => ({ name: txt(p.name), chip: opt(p.chip), product: opt(p.product) })) };
+  return ask("port_opts", { ...x, tx: texts(t, ["m.ruidaNet", "m.ruidaUsbNone", "m.noPorts", ...HINT_KEYS]) }, [])
+    ?? x.ports.map(p => `<option value="${escHtml(p.name)}">${escHtml(p.name)}</option>`).join("") + (x.net ? `<option value="${escHtml(x.netVal)}">🌐</option>` : "");
 }
 
 // ---------------------------------------------------------------- Maschinen-Plätze
@@ -154,9 +99,6 @@ export function slotStateClass(s: string): string {
   if (s === "Alarm") return "m-state-alarm";
   return "m-state-off";
 }
-const MODE_ICON: Record<string, string> = { mill: "🛠️", laser: "🔦", plasma: "🔥" };
-/** Port kurz: ohne tcp:// und /dev/cu. bzw. /dev/tty */
-export const shortPort = (p: string) => p.replace(/^tcp:\/\//, "").replace(/^\/dev\/(cu\.|tty\.?)?/, "");
 
 /** Ein Platz, wie machineSlots() ihn liefert */
 export interface SlotIn {
@@ -168,37 +110,32 @@ export interface SlotIn {
 export interface SlotsIn { slots: SlotIn[]; canAdd: boolean }
 
 export function slotsHtml(t: Tr, d: SlotsIn): string {
-  const ok = bool(d.canAdd) && d.slots.every(s => [s.id, s.state, s.mode, s.port, s.firmware].every(str) && bool(s.active) && bool(s.connected)
-    && !!s.info && optStr(s.info.host) && optStr(s.info.name) && !!s.job && bool(s.job.active) && bool(s.job.paused) && fin(s.job.acked) && fin(s.job.total));
-  if (ok) {
-    const n = d.slots.filter(s => s.connected).length;
-    const must = ['<div class="m-slots-btns">'];
-    if (n >= 2) must.push('<button type="button" id="m-stop-all"');
-    if (d.canAdd) must.push('id="m-slot-add"');
-    const keys = ["ms.title", "ms.selectTip", "ms.notConnected", "ms.machineN", "ms.add", "ms.stopAll", "ms.stopAllTip", ...d.slots.map(s => "mode." + s.mode)];
-    const h = ask("m_slots", { ...d, tx: texts(t, keys) }, must);
-    // jeder Platz muss da sein (Auswählen geht über data-id), „Alle stoppen“ genau dann, wenn zwei oder mehr verbunden sind
-    if (h !== null && h.split('<button type="button" class="m-slot').length - 1 === d.slots.length && h.includes('id="m-stop-all"') === n >= 2) return h;
-  }
-  return slotsTs(t, d);
+  const x: SlotsIn = {
+    canAdd: !!d.canAdd,
+    slots: d.slots.map(s => ({
+      id: txt(s.id), active: !!s.active, connected: !!s.connected, state: txt(s.state), mode: txt(s.mode), port: txt(s.port), firmware: txt(s.firmware),
+      info: { host: opt(s.info?.host), name: opt(s.info?.name) },
+      job: { active: !!s.job?.active, acked: num(s.job?.acked), total: num(s.job?.total), paused: !!s.job?.paused },
+    })),
+  };
+  const n = x.slots.filter(s => s.connected).length;
+  const must = ['<div class="m-slots-btns">'];
+  if (n >= 2) must.push('<button type="button" id="m-stop-all"');
+  if (x.canAdd) must.push('id="m-slot-add"');
+  const keys = ["ms.title", "ms.selectTip", "ms.notConnected", "ms.machineN", "ms.add", "ms.stopAll", "ms.stopAllTip", ...x.slots.map(s => "mode." + s.mode)];
+  const h = ask("m_slots", { ...x, tx: texts(t, keys) }, must);
+  // jeder Platz muss da sein (Auswählen geht über data-id), „Alle stoppen“ genau dann, wenn zwei oder mehr verbunden sind
+  if (h !== null && h.split('<button type="button" class="m-slot').length - 1 === x.slots.length && h.includes('id="m-stop-all"') === n >= 2) return h;
+  return slotsEmergency(t, x, n);
 }
-export function slotsTs(t: Tr, d: SlotsIn): string {
-  const n = d.slots.filter(s => s.connected).length;
-  const rows = d.slots.map((s, i) => {
-    const st = s.connected ? (s.state || "Idle") : "Offline";
-    const pct = s.job.total ? Math.round((s.job.acked / s.job.total) * 100) : 0;
-    const sub = s.connected ? [s.info.host || s.info.name || s.firmware, shortPort(s.port)].filter(Boolean).join(" · ") : t("ms.notConnected");
-    const icon = Object.prototype.hasOwnProperty.call(MODE_ICON, s.mode) ? MODE_ICON[s.mode] : "";
-    return `<button type="button" class="m-slot${s.active ? " active" : ""}" data-id="${escHtml(s.id)}" data-tip="${escHtml(t("ms.selectTip"))}">
-          <span class="m-slot-dot ${slotStateClass(st)}"></span>
-          <span class="m-slot-text"><b>${icon} ${escHtml(t("ms.machineN", { n: i + 1 }))} · ${escHtml(t("mode." + s.mode))}</b>
-            <small>${escHtml(sub)}</small></span>
-          ${s.job.active ? `<span class="m-slot-job">${pct} %${s.job.paused ? " ⏸" : ""}</span>` : ""}
-        </button>`;
-  }).join("");
-  return `<div class="m-slots-title">${escHtml(t("ms.title"))}</div>${rows}
-      <div class="m-slots-btns">
-        ${d.canAdd ? `<button type="button" id="m-slot-add" class="btn-secondary btn-compact">➕ ${escHtml(t("ms.add"))}</button>` : ""}
-        ${n >= 2 ? `<button type="button" id="m-stop-all" class="btn-secondary btn-compact btn-danger-outline" data-tip="${escHtml(t("ms.stopAllTip"))}">⛔ ${escHtml(t("ms.stopAll"))}</button>` : ""}
-      </div>`;
+
+/** Notfassung ohne Rust: schlicht, aber jeder Platz wählbar und „Alle stoppen“ fehlt nie (Sicherheit) */
+function slotsEmergency(t: Tr, d: SlotsIn, n: number): string {
+  const rows = d.slots.map((s, i) => `<button type="button" class="m-slot${s.active ? " active" : ""}" data-id="${escHtml(s.id)}">`
+    + `<span class="m-slot-dot ${slotStateClass(s.connected ? s.state || "Idle" : "Offline")}"></span>`
+    + `<span class="m-slot-text"><b>${escHtml(t("ms.machineN", { n: i + 1 }))}</b></span></button>`).join("");
+  return `<div class="m-slots-title">${escHtml(t("ms.title"))}</div>${rows}<div class="m-slots-btns">`
+    + (d.canAdd ? `<button type="button" id="m-slot-add" class="btn-secondary btn-compact">➕ ${escHtml(t("ms.add"))}</button>` : "")
+    + (n >= 2 ? `<button type="button" id="m-stop-all" class="btn-secondary btn-compact btn-danger-outline">⛔ ${escHtml(t("ms.stopAll"))}</button>` : "")
+    + "</div>";
 }

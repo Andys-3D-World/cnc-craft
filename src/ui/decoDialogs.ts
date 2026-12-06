@@ -310,19 +310,13 @@ export async function openMoulding(log: (s: string) => void) {
   const calc = dialogCalc<MouldIn, MouldRes>("mould_check", m => ({ job: m.job }), rustOnly("mould_check"), (r, m) => showMould(r, m), { usable: r => Array.isArray(r.lines) && Number.isFinite(r.cut) && Number.isFinite(r.air) && Number.isFinite(r.lost) });
   /** G-Code-Text aus den Bahnen */
   const gcodeOf = (r: MouldRes, m: MouldIn) => {
-    // der Rahmen um die Bahnen kommt aus Rust (gc_wrap), sonst wie bisher (gcodeOfTs)
+    // der Rahmen um die Bahnen kommt aus Rust (gc_wrap)
     const x = getTool(m.toolId)!, j = m.job as any;
     const head = { key: "deco.gcMould", vals: [["w", j.opts.width], ["h", j.opts.height]] as [string, number][] };
     return wrapProgram({
       texts: Object.fromEntries([head.key, ...WRAP_TEXTS].map(k => [k, ascii(tMm(k))])), head, name: ascii(String(x.name)),
       d: x.diameter, rpm: Math.round(x.rpm || 12000), spindle: spindleCode("M3"), lines: r.lines
-    }) ?? gcodeOfTs(r, m);
-  };
-  const gcodeOfTs = (r: MouldRes, m: MouldIn) => {
-    const x = getTool(m.toolId)!, rpm = Math.round(x.rpm || 12000), j = m.job as any;
-    const c = (k: string, v?: Record<string, string | number>) => `(${ascii(tMm(k, v))})`;
-    return [c("deco.gcMould", { w: j.opts.width, h: j.opts.height }), c("gc.tool", { name: x.name, d: x.diameter.toFixed(1) }), `G21 ${c("gc.unitMm")}`, `G90 ${c("gc.absolute")}`, "G17", `G0 Z${SAFE_Z.toFixed(2)} ${c("gc.safeZ")}`,
-      `${spindleCode("M3")} S${rpm} ${c("gc.spindleOn", { rpm })}`, `G4 P3 ${c("gc.spinUp")}`, ...r.lines, `M5 ${c("gc.spindleOff")}`, `G0 X0 Y0 ${c("gc.park")}`, `M30 ${c("gc.end")}`].join("\n") + "\n";
+    });
   };
   let cuts = 0;
   const showMould = (r: MouldRes, m: MouldIn) => {

@@ -1,6 +1,6 @@
 // Simulation: which cutter each section of the program uses (read from the comments) now comes from Rust
-// (src-wasm/carvetools.rs, command carve_tools). It must give exactly what carveHitsTs in src/sim/carveToolsCalc.ts
-// gives: random programs with tool changes and stops (M0, M1, M6, also look-alikes like M016), comments in brackets
+// (src-wasm/carvetools.rs, command carve_tools). It must give exactly what the former TypeScript calculation gave
+// (pinned in fixtures/carvetools-pinned.json.gz): random programs with tool changes and stops (M0, M1, M6, also look-alikes like M016), comments in brackets
 // and after a semicolon, library names (longest first), "D=" in many spellings, the own tool comments in all seven
 // built-in languages with numbers that need backtracking (12.5.3, 007, 0), cutter types, non-ASCII text and line
 // separators.
@@ -9,7 +9,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { rustNowBin } from "../src/wasm/rustNow.ts";
-import { carveHits, carveHitsTs } from "../src/sim/carveToolsCalc.ts";
+import { carveHits, type CarveHit } from "../src/sim/carveToolsCalc.ts";
+import { pinned } from "./pinned.ts";
 
 // the comment templates as the simulation gets them (ASCII, lower case) – a simple stand-in for ascii() in i18n.ts
 const dir = new URL("../src/i18n/lang/", import.meta.url);
@@ -44,11 +45,13 @@ function line(): string {
 test("cutter per section from Rust equals the window's", () => {
   const progs: string[][] = [[], [""], ["M6"], ["(flat 6mm endmill)", "M6 (TOOL CHANGE 2: insert x, diameter 3 mm, re-zero Z)", "G1 X1"]];
   for (let k = 0; k < 1500; k++) progs.push(Array.from({ length: 1 + Math.floor(rnd() * 25) }, line));
+  // programs, the templates and the answers pinned together, so a later change of a language text changes nothing here
+  type C = { lines: string[]; lib: boolean; want: CarveHit[] };
+  const P = pinned<{ tpls: string[]; cases: C[] }>("carvetools");
   let found = 0;
-  for (const lines of progs) {
-    const names = rnd() < 0.2 ? [] : NAMES;
-    const want = carveHitsTs(lines, names, TPLS);
-    const h = new TextEncoder().encode(JSON.stringify({ n: lines.length, names, tpls: TPLS }));
+  for (const { lines, lib, want } of P.cases) {
+    const names = lib ? NAMES : [];
+    const h = new TextEncoder().encode(JSON.stringify({ n: lines.length, names, tpls: P.tpls }));
     const body = new TextEncoder().encode(lines.join("\n"));
     const buf = new Uint8Array(4 + h.length + body.length);
     new DataView(buf.buffer).setUint32(0, h.length, true);
@@ -56,7 +59,7 @@ test("cutter per section from Rust equals the window's", () => {
     const r = rustNowBin("carve_tools", buf);
     assert.ok(r, "Rust answers");
     assert.deepEqual(r.head, want, JSON.stringify(lines));
-    assert.deepEqual(carveHits(lines, names, TPLS), want);
+    assert.deepEqual(carveHits(lines, names, P.tpls), want);
     found += want.filter(Boolean).length;
   }
   assert.ok(found > 1000, "the cases find cutters often enough: " + found);

@@ -1,14 +1,13 @@
 // Listen beim Verbinden: 📡-Suche, Port-Auswahl (seriell, K40), Maschinen-Plätze mit „Alle stoppen“. Sie kommen jetzt
-// samt Beschriftung aus Rust (src-wasm/connlist.rs). Muss genau das geben, was die *Ts-Fassungen in src/ui/connListHtml.ts
-// geben – und die wiederum das, was connection.ts vorher selbst gebaut hat (ORIG unten, wörtlich von dort übernommen).
+// samt Beschriftung aus Rust (src-wasm/connlist.rs). Muss genau das geben, was connection.ts vorher selbst gebaut hat (ORIG unten, wörtlich von dort übernommen).
 import "./rustGen.ts"; // lädt das WebAssembly
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { rustNow } from "../src/wasm/rustNow.ts";
-import { isDefaultHostTs as isDefaultHost } from "../src/wifiCodec.ts";
+import { isDefaultHost } from "../src/wifiCodec.ts";
 import {
-  chipHint as chipHintNew, k40OptsHtml, k40OptsTs, netFindHtml, netFindTs, portOptsHtml, portOptsTs, slotsHtml, slotsTs, slotStateClass,
+  chipHint as chipHintNew, k40OptsHtml, netFindHtml, portOptsHtml, slotsHtml, slotStateClass,
   type NetDev, type SlotIn, type Tr,
 } from "../src/ui/connListHtml.ts";
 
@@ -134,7 +133,6 @@ test("connection lists from Rust equal the old ones from connection.ts", () => {
     const own = pick(["", "192.168.1.23", "10.0.0.5", "fe80::1", "a.b"]);
     const want = netFindOrig(t, own, devs, slots);
     const nf = { own, devs, slots };
-    assert.equal(netFindTs(t, nf), want);
     assert.equal(netFindHtml(t, nf), want);
     const tx = (keys: string[]) => Object.fromEntries(keys.map(k => [k, t(k)]));
     assert.equal(rustNow<{ html: string }>("net_find", { ...nf, tx: tx(["net.foundIn", "net.found", "upd.close", "net.none", "net.dupHint", "net.grblUnknown",
@@ -147,12 +145,10 @@ test("connection lists from Rust equal the old ones from connection.ts", () => {
     }));
     const wantP = portsOrig(t, ruida, withNet, ports);
     const po = { ruida, net: withNet, netVal: NET, ports };
-    assert.equal(portOptsTs(t, po), wantP);
     assert.equal(portOptsHtml(t, po), wantP);
     assert.equal(rustNow<{ html: string }>("port_opts", { ...po, tx: tx(["m.ruidaNet", "m.ruidaUsbNone", "m.noPorts", "m.hint.ch340", "m.hint.esp32",
       "m.hint.esp32s3", "m.hint.arduino", "m.hint.stm32", "m.hint.ftdi"]) })?.html, wantP);
     const n = pick([0, 1, 2, 3]);
-    assert.equal(k40OptsTs(t, n), k40Orig(t, n));
     assert.equal(k40OptsHtml(t, n), k40Orig(t, n));
     // Maschinen-Plätze
     const sl: SlotIn[] = Array.from({ length: 1 + Math.floor(rnd() * 4) }, (_, j) => ({
@@ -163,7 +159,6 @@ test("connection lists from Rust equal the old ones from connection.ts", () => {
     }));
     const canAdd = rnd() < 0.5;
     const wantS = slotsOrig(t, sl, canAdd);
-    assert.equal(slotsTs(t, { slots: sl, canAdd }), wantS);
     assert.equal(slotsHtml(t, { slots: sl, canAdd }), wantS);
     assert.equal(rustNow<{ html: string }>("m_slots", { slots: sl, canAdd, tx: tx(["ms.title", "ms.selectTip", "ms.notConnected", "ms.machineN", "ms.add",
       "ms.stopAll", "ms.stopAllTip", ...sl.map(x => "mode." + x.mode)]) })?.html, wantS);
@@ -177,13 +172,14 @@ test("lists really come from Rust; stop all stays when Rust does not answer prop
     job: { active: false, acked: 0, total: 0, paused: false } });
   const tx = { "ms.stopAll": "Stop" };
   const direct = rustNow<{ html: string }>("m_slots", { slots: [s(true), s(true)], canAdd: false, tx });
-  assert.equal(direct?.html, slotsTs(k => (tx as any)[k] ?? k, { slots: [s(true), s(true)], canAdd: false }));
+  assert.equal(direct?.html, slotsOrig(k => (tx as any)[k] ?? k, [s(true), s(true)], false));
   assert.ok(direct?.html.includes('<button type="button" id="m-stop-all"'));
   assert.ok(rustNow<{ html: string }>("net_find", { own: "", devs: [], slots: [], tx: {} })?.html.includes("net-find-none"));
   assert.equal(chipHintNew(t, "FTDI"), "m.hint.ftdi");
-  // kaputte Werte (NaN geht nicht durch JSON): das Fenster baut selbst, der Knopf bleibt
+  // kaputte Werte (NaN geht nicht durch JSON): werden bereinigt (0), Rust baut die Liste, der Knopf bleibt
   const odd = { slots: [s(true), { ...s(true), job: { active: true, acked: NaN, total: 2, paused: false } }], canAdd: false };
-  assert.equal(slotsHtml(t, odd), slotsTs(t, odd));
+  const fixed = { slots: [s(true), { ...s(true), job: { active: true, acked: 0, total: 2, paused: false } }], canAdd: false };
+  assert.equal(slotsHtml(t, odd), slotsOrig(t, fixed.slots, false));
   assert.ok(slotsHtml(t, odd).includes('id="m-stop-all"'));
   // Rust allein: unbekannte Werte geben einen Fehler statt einer Liste ohne Knopf
   assert.equal(rustNow("m_slots", { slots: [s(true), { id: 5 }], canAdd: false, tx: {} }), null);

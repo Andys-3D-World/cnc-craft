@@ -1,4 +1,5 @@
 // Tests für „Rohteil beidseitig planen“ – laufen mit `npm test`
+import "./rustGen.ts"; // loads the WebAssembly (facing path comes from Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { facingPath, type FacingParams } from "../src/facing.ts";
