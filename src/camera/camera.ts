@@ -19,7 +19,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { save } from "@tauri-apps/plugin-dialog";
 import { writeFile } from "@tauri-apps/plugin-fs";
-import { t } from "../i18n/i18n";
+import { keysWithPrefix, t } from "../i18n/i18n";
 import { camSrcHtml } from "../ui/smallDlgHtml";
 import { Mat3 } from "./cameraMath";
 import { Warper } from "./cameraWarp";
@@ -94,7 +94,7 @@ let recTimer: ReturnType<typeof setInterval> | null = null;
 let overlayTimer: ReturnType<typeof setTimeout> | null = null;
 let ipRefresh: ReturnType<typeof setInterval> | null = null;
 const warper = new Warper();
-/** Rust-Oberfläche, wenn das Fenster aus Rust kommt (src-ui/camw.rs); null = bisheriges Fenster */
+/** Rust, wenn Kamera und Fenster aus Rust kommen (src-ui/camtech.rs + camw.rs); null = bisherige Fassung hier */
 let rui: any = null;
 
 function esc(s: string): string {
@@ -137,7 +137,7 @@ function stopStream() {
 
 async function startDevice(deviceId: string): Promise<void> {
   stopStream();
-  if (!navigator.mediaDevices?.getUserMedia) throw new Error("unsupported");
+  if (!navigator.mediaDevices?.getUserMedia) throw Object.assign(new Error("unsupported"), { name: "unsupported" });
   const want: MediaTrackConstraints = { width: { ideal: 1920 }, height: { ideal: 1080 } };
   if (deviceId) want.deviceId = { exact: deviceId };
   stream = await navigator.mediaDevices.getUserMedia({ video: want, audio: false });
@@ -169,6 +169,7 @@ export interface Frame { src: TexImageSource; w: number; h: number }
 /** Aktuelles Bild der Quelle (für Überlagerung). null = noch keins da */
 async function currentFrame(): Promise<Frame | null> {
   if (cam.source === "device") {
+    if (rui) { const v: HTMLVideoElement | null = rui.camera_video(); return v ? { src: v, w: v.videoWidth, h: v.videoHeight } : null; }
     if (!video || !stream || video.readyState < 2 || !video.videoWidth) return null;
     return { src: video, w: video.videoWidth, h: video.videoHeight };
   }
@@ -341,7 +342,6 @@ function stopRecording(keep = true) {
 }
 
 function syncRec() {
-  if (rui) { rui.camera_window_rec(recorder ? Math.floor((Date.now() - recStart) / 1000) : -1); return; }
   const el = $("cam-rec");
   if (!el) return;
   if (!recorder) { el.style.display = "none"; return; }
@@ -385,9 +385,7 @@ function showView() {
   if (ipRefresh) { clearInterval(ipRefresh); ipRefresh = null; }
   box.querySelectorAll("video, img").forEach(e => e.remove());
   const empty = $("cam-empty")!;
-  // Hinweis im Bild: im Rust-Fenster über camera_window_empty (Text = undefined: bleibt)
   const setEmpty = (show: boolean, text?: string) => {
-    if (rui) { rui.camera_window_empty(show, text); return; }
     empty.style.display = show ? "" : "none";
     if (text !== undefined) empty.textContent = text;
   };
@@ -460,16 +458,8 @@ async function selectSource(val: string) {
 
 /** Knöpfe/Anzeigen an den Zustand anpassen */
 function syncWindow() {
+  if (rui) { rui.camera_sync(); return; }
   if (!win) return;
-  if (rui) {
-    // welche Knöpfe gehen und was sie zeigen, rechnet Rust (src-wasm/camwin.rs) aus den Werten
-    rui.camera_window_sync({ rot180: cam.rot180, mirror: cam.mirror, overlay: cam.overlay, xh: cam.xh, live: cam.live, opacity: cam.opacity,
-      source: cam.source, url: cam.url, stream: !!stream, rec: !!recorder });
-    $("camera-btn")?.classList.toggle("active", win.style.display !== "none");
-    syncRec();
-    syncCameraZero();
-    return;
-  }
   const on = (id: string, v: boolean) => $(id)?.classList.toggle("active", v);
   on("cam-rot", cam.rot180); on("cam-mir", cam.mirror); on("cam-ovl", cam.overlay); on("cam-xh-btn", cam.xh);
   const rec = $<HTMLButtonElement>("cam-recbtn");
@@ -495,7 +485,6 @@ function syncWindow() {
 
 function placeWindow() {
   if (!win) return;
-  if (rui) { rui.camera_window_place(cam.win); return; }
   const vw = window.innerWidth, vh = window.innerHeight;
   const w = Math.min(Math.max(cam.win?.w || 420, 300), vw - 20);
   const h = Math.min(Math.max(cam.win?.h || 380, 240), vh - 20);
@@ -601,43 +590,55 @@ function rememberWin() {
   }, 300);
 }
 
-/** Schalter „Rust“: Fenster aus Rust (src-ui/camw.rs). Bild, Foto, Aufnahme und Überlagerung bleiben hier: Klicks
- *  kommen über act(), der Zustand geht mit syncWindow/setStatus/syncRec zurück. Ohne Rust das bisherige Fenster */
-async function buildWindowRust(): Promise<boolean> {
-  if (!options.rust2d) return false;
+/** Schalter „Rust“: Kamera und Fenster aus Rust (src-ui/camtech.rs, Fenster camw.rs). Hier bleiben nur das Bild auf der
+ *  Arbeitsfläche, Ausrichten, Material, das Fadenkreuz-Feld und was Tauri braucht (Speichern, Bild der IP-Kamera) – Rust
+ *  ruft sie über host. Einmal gewählt, bleibt es dabei (lief schon die Fassung hier, bleibt die). */
+async function rustCam(): Promise<any> {
+  if (rui) return rui;
+  if (!options.rust2d || win || stream) return null;
   const ui = await loadRustUi();
-  if (win) return true; // zweimal schnell geklickt: schon gebaut
-  if (!ui?.open_camera_window) return false;
-  const texts = Object.fromEntries(["cam.title", "cam.srcTip", "upd.close", "cam.urlTip", "cam.photoTip", "cam.photo", "cam.recTip", "cam.rec",
-    "cam.recStop", "cam.rotTip", "cam.mirTip", "camz.xhTip", "camz.xh", "cam.ovlTip", "cam.ovl", "cam.alignTip", "cam.align", "mat.btnTip",
-    "mat.btn", "cam.opacity", "cam.liveTip", "cam.live", "cam.still", "cam.refreshTip"].map(k => [k, t(k)]));
-  const applyUrl = (v: string) => { cam.url = v; saveCam(); showView(); setStatus(cam.url ? calibText() : t("cam.ipHint")); syncWindow(); if (cam.overlay) startOverlayLoop(); };
-  const acts: Record<string, (v: any) => void> = {
-    close: () => closeWindow(),
-    src: (v: string) => void selectSource(v),
-    url: (v: string) => applyUrl(v),
-    photo: () => void takePhoto(),
-    rec: () => (recorder ? stopRecording(true) : startRecording()),
-    rot: () => { cam.rot180 = !cam.rot180; saveCam(); showView(); syncWindow(); if (cam.overlay) void renderOverlay(); },
-    mir: () => { cam.mirror = !cam.mirror; saveCam(); showView(); syncWindow(); if (cam.overlay) void renderOverlay(); },
-    ovl: () => setOverlay(!cam.overlay),
+  if (rui) return rui;
+  if (!ui?.camera_init || win || stream) return null;
+  ui.camera_init(cam, camTexts(), {
+    saveCam,
+    log: (s: string) => log(s),
+    save: async (bytes: Uint8Array, name: string, ext: string, title: string) => {
+      const p = await save({ title, defaultPath: name, filters: [{ name: ext.toUpperCase(), extensions: [ext] }] });
+      if (!p) return null;
+      await writeFile(String(p), bytes);
+      return String(p);
+    },
+    snapshot: (url: string) => invoke<ArrayBuffer>("camera_snapshot", { url }),
+    overlay: (cmd: string) => {
+      if (cmd === "start") startOverlayLoop();
+      else if (cmd === "stop") stopOverlayLoop();
+      else if (cmd === "render") void renderOverlay();
+      else if (cmd === "toggle") setOverlay(!cam.overlay);
+      else if (cmd === "opacity") cameraUnderlay.opacity = cam.opacity;
+    },
+    zero: (cmd: string) => {
+      if (cmd === "position") positionCrosshair();
+      else if (cmd === "sync") syncCameraZero();
+      else if (cmd === "stopAdjust") stopCrosshairAdjust();
+      else if (cmd === "wire") wireCameraZero();
+    },
+    html: () => [zeroPanelHtml(), crosshairHtml()],
     align: () => openAlign(),
     mat: () => openMaterialDialog(log),
-    opacity: (v: number) => { cam.opacity = v; cameraUnderlay.opacity = cam.opacity; saveCam(); window.dispatchEvent(new Event("cnc-redraw")); },
-    live: () => { cam.live = !cam.live; saveCam(); syncWindow(); if (cam.live) startOverlayLoop(); else stopOverlayLoop(); },
-    refresh: () => { void renderOverlay(); },
-    win: (v: { x: number; y: number; w: number; h: number }) => { cam.win = v; saveCam(); },
-  };
+  });
   rui = ui;
-  ui.open_camera_window(JSON.stringify(texts), cam.url, zeroPanelHtml(), crosshairHtml(), { act: (name: string, v: unknown) => acts[name]?.(v) });
-  win = $("cam-win");
-  if (!win) { rui = null; return false; }
-  wireCameraZero();
-  return true;
+  return rui;
+}
+/** Texte für Rust (Kamera-Fenster und Meldungen) */
+function camTexts(): string {
+  const keys = [...keysWithPrefix("cam."), "camz.xh", "camz.xhTip", "upd.close", "mat.btn", "mat.btnTip", "log.error"];
+  return JSON.stringify(Object.fromEntries(keys.map(k => [k, t(k)])));
 }
 
 export async function openWindow() {
-  if (!win && !(await buildWindowRust())) buildWindow();
+  const r = await rustCam();
+  if (r) { r.camera_open(); return; }
+  if (!win) buildWindow();
   win!.style.display = "";
   placeWindow();
   await fillSources();
@@ -663,7 +664,7 @@ export function closeWindow() {
 function openAlign() {
   openAlignWizard({
     grab: grabStill,
-    hasSource: () => cam.source === "device" ? !!stream : cam.source === "ip" && !!cam.url,
+    hasSource: () => rui ? rui.camera_has_source() : cam.source === "device" ? !!stream : cam.source === "ip" && !!cam.url,
     k1: cam.calib?.k1 ?? cam.k1,
     rot180: cam.rot180,
     mirror: cam.mirror,
@@ -684,7 +685,7 @@ function openAlign() {
 function rebuild() {
   if (!win) return;
   const open = win.style.display !== "none";
-  if (rui) { rui.camera_window_drop(); rui = null; } else win.remove();
+  win.remove();
   win = null;
   if (open) void openWindow();
 }
@@ -694,18 +695,21 @@ export function initCamera(logFn: (s: string) => void) {
   load();
   initCameraZero(logFn);
   cameraUnderlay.opacity = cam.opacity;
-  $("camera-btn")?.addEventListener("click", () => {
-    if (win && win.style.display !== "none") closeWindow(); else void openWindow();
+  $("camera-btn")?.addEventListener("click", async () => {
+    const r = await rustCam();
+    if (r) r.camera_toggle();
+    else if (win && win.style.display !== "none") closeWindow(); else void openWindow();
   });
-  window.addEventListener("cnc-language-changed", rebuild);
-  window.addEventListener("resize", () => { if (win && win.style.display !== "none") placeWindow(); });
+  window.addEventListener("cnc-language-changed", () => { if (rui) rui.camera_rebuild(camTexts()); else rebuild(); });
+  window.addEventListener("resize", () => { if (rui) rui.camera_place(); else if (win && win.style.display !== "none") placeWindow(); });
   // Bettgröße geändert -> Überlagerung neu rechnen
   ["bed-w", "bed-h"].forEach(id => $(id)?.addEventListener("change", () => { if (cam.overlay) void renderOverlay(); }));
   // Überlagerung war beim letzten Mal an: Kamera wieder starten (USB braucht die Erlaubnis – still versuchen)
   if (cam.overlay && cam.calib) {
     cameraUnderlay.on = true;
     if (cam.source === "device") {
-      startDevice(cam.deviceId).then(() => startOverlayLoop()).catch(() => { cameraUnderlay.on = false; cam.overlay = false; saveCam(); });
+      rustCam().then(r => (r ? r.camera_start_device(String(cam.deviceId ?? "")) : startDevice(cam.deviceId)))
+        .then(() => startOverlayLoop()).catch(() => { cameraUnderlay.on = false; cam.overlay = false; saveCam(); });
     } else if (cam.source === "ip") startOverlayLoop();
   }
 }

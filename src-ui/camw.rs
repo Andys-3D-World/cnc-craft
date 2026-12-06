@@ -1,7 +1,7 @@
 //! KAMERA-FENSTER ALS RUST-FENSTER (Schalter „Rust“). Gleiches Fenster wie `buildWindow` in src/camera/camera.ts
 //! (Kennungen, Klassen): Kopf zum Verschieben, Größe merken, Quelle, Adresse der IP-Kamera, Knöpfe, Deckkraft, Status.
 //! Lage, Verschieben, gemerkte Größe, Aufnahme-Anzeige und welche Knöpfe gehen rechnet Rust (src-wasm/camwin.rs).
-//! Das Bild selbst (Video, IP-Kamera, Foto, Aufnahme, Überlagerung) bleibt beim Fenster: es meldet seinen Zustand mit
+//! Das Bild selbst (Video, IP-Kamera, Foto, Aufnahme) steuert camtech.rs; es meldet den Zustand mit
 //! camera_window_sync / _status / _empty / _rec, Klicks gehen an host.act(name, wert).
 //! Das Fadenkreuz-Feld (Kamera-Nullpunkt, fährt die Maschine) bleibt unverändert in src/camera/cameraZero.ts: sein HTML
 //! wird eingesetzt und dort verbunden.
@@ -33,7 +33,7 @@ const SLOT: &str = "camera";
 fn ui() -> Option<Ui> {
     UI.with(|u| *u.borrow())
 }
-fn root_el() -> Option<web_sys::HtmlElement> {
+pub(crate) fn root_el() -> Option<web_sys::HtmlElement> {
     ui().and_then(|u| u.root.get_untracked()).map(|d| d.into())
 }
 fn style(el: &web_sys::HtmlElement, k: &str, v: f64) {
@@ -225,9 +225,12 @@ pub fn camera_window_place(saved: JsValue) {
 /// Zustand der Knöpfe (wie syncWindow): rot180, mirror, overlay, xh, live, opacity, source, url, stream, rec
 #[wasm_bindgen]
 pub fn camera_window_sync(state: JsValue) {
+    sync_view(&crate::jsval::to_value(&state).unwrap_or(serde_json::Value::Null));
+}
+/// dasselbe aus Rust (camtech.rs)
+pub(crate) fn sync_view(s: &serde_json::Value) {
     let Some(u) = ui() else { return };
-    let s = crate::jsval::to_value(&state).unwrap_or(serde_json::Value::Null);
-    let v = camcalc::view(&s);
+    let v = camcalc::view(s);
     if let Some(el) = u.opacity.get_untracked() {
         let active = document().active_element().is_some_and(|a| a.is_same_node(Some(&el)));
         if !active {
