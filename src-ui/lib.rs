@@ -98,6 +98,7 @@ mod topw;
 mod mprofw;
 mod splitpw;
 mod reimppw;
+mod toolpkw;
 #[path = "../src-tauri/src/remnants.rs"]
 mod remnants;
 #[path = "../src-wasm/serialtext.rs"]

@@ -20,6 +20,8 @@ import { openToolDialog } from "./toolEditor";
 import { orderToolGroups } from "../cam";
 import { drawOptions, rustDraw, type SelOpt } from "./rustLists";
 import { panelHtml } from "./panelTpl";
+import { options } from "../editor/editorState";
+import { loadRustUi } from "../rustUi";
 
 const DEFAULT = "__default__";
 const MIXED = "__mixed__";
@@ -52,9 +54,28 @@ export function toolSummaryHtml(): string {
 }
 
 let lastSig = "";
+/** Schalter „Rust“: Auswahlfeld, Klicks und Liste macht src-ui/toolpkw.rs */
+let rustRefresh: ((force: boolean) => void) | null = null;
 
 /** Einmal beim Start aufrufen (nachdem das rechte Panel gezeichnet ist) */
 export function initToolPicker(redraw: () => void) {
+  if (options.rust2d) {
+    const host = {
+      t, redraw: () => redraw(), getTools: () => getTools(), getTool: (id: any) => getTool(id), activeTool: () => activeTool,
+      setActiveTool: (id: string) => setActiveTool(id), toolForShape: (s: any) => toolForShape(s), toolLabel: (tl: MillingTool) => toolLabel(tl),
+      toolInfo: (tl: MillingTool) => toolInfo(tl), toolColor: (tl: MillingTool) => toolColor(tl), orderToolGroups: (l: any[]) => orderToolGroups(l),
+      openToolDialog: (tl: MillingTool | null, done: (tl: MillingTool | null) => void) => openToolDialog(tl, done), toolsChanged: TOOLS_CHANGED,
+    };
+    void loadRustUi().then(ui => {
+      if (ui?.tool_picker_init) rustRefresh = ui.tool_picker_init(host);
+      else initToolPickerTs(redraw);
+    });
+    return;
+  }
+  initToolPickerTs(redraw);
+}
+
+function initToolPickerTs(redraw: () => void) {
   const sel = document.getElementById("cam-tool-select") as HTMLSelectElement | null;
   if (!sel) return;
 
@@ -132,6 +153,7 @@ function currentShownTool(): MillingTool | null {
  * und macht nur etwas, wenn sich Auswahl/Werkzeuge geändert haben.
  */
 export function refreshToolPicker(force = false) {
+  if (rustRefresh) { rustRefresh(force); return; }
   const st = state();
   const sel = document.getElementById("cam-tool-select") as HTMLSelectElement | null;
   if (!st || !sel) return;
