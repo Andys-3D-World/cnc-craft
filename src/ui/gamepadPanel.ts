@@ -3,46 +3,15 @@
  * Die Steuerung selbst steht in gamepad.ts, die Regeln in gamepadLogic.ts.
  * Der Gamepad-Name kommt vom Gerät: nur über textContent ausgeben.
  */
-import { t, T, tip } from "../i18n/i18n";
+import { t } from "../i18n/i18n";
 import { GamepadView, gamepadConfig, setGamepadConfig, setGamepadListener, initGamepad } from "../gamepad";
-import { ACTIONS, GamepadAction, BUTTON_COUNT, SPEED_LEVELS, assignButton, buttonLabel } from "../gamepadLogic";
+import { GamepadAction, assignButton, buttonLabel } from "../gamepadLogic";
+import { gamepadPanelHtmlWith, gpView } from "./gamepadUi";
 import { jogNow, cfgOk } from "../jogRulesRust";
 
-function options(withNone: boolean): string {
-  let s = withNone ? `<option value="-1">—</option>` : "";
-  for (let i = 0; i < BUTTON_COUNT; i++) s += `<option value="${i}">${buttonLabel(i)}</option>`;
-  return s;
-}
-
+/** Abschnitt im Reiter „Maschine“ – gebaut in Rust (gamepadUi.ts), sonst die bisherige Fassung */
 export function gamepadPanelHtml(): string {
-  const row = (a: GamepadAction) =>
-    `<label class="prop-row">${T("gp.act." + a)}<select class="gp-select" data-gp-action="${a}">${options(true)}</select></label>`;
-  return `
-    <div class="menu-section-unified" id="gp-section">
-      <h3 class="menu-trigger">${T("gp.title")}</h3>
-      <div class="menu-body rp-box">
-        <div class="tool-scope">${T("gp.intro")}</div>
-        <label class="prop-row" style="cursor:pointer;">${T("gp.enable")}<input type="checkbox" id="gp-enabled" style="width:auto;"></label>
-        <div id="gp-status" class="gp-status"></div>
-        <div id="gp-name" class="tool-scope"></div>
-        <div id="gp-live" style="display:none;">
-          <div id="gp-buttons" class="gp-buttons"></div>
-          <div id="gp-axes" class="gp-axes" style="margin-top:4px;"></div>
-        </div>
-        <div id="gp-nonstd" class="tool-scope" style="display:none;">${T("gp.nonStandard")}</div>
-
-        <div class="gp-head">${T("gp.moveHead")}</div>
-        <label class="prop-row" ${tip("gp.deadmanTip")}>${T("gp.deadman")}<select class="gp-select" id="gp-deadman">${options(false)}</select></label>
-        <label class="prop-row" ${tip("gp.maxFeedTip")}>${T("gp.maxFeed")}<input type="number" id="gp-maxfeed" class="prop-input" min="10" step="100"></label>
-        <label class="prop-row" ${tip("gp.maxFeedZTip")}>${T("gp.maxFeedZ")}<input type="number" id="gp-maxfeedz" class="prop-input" min="10" step="50"></label>
-        <label class="prop-row" ${tip("gp.deadzoneTip")}>${T("gp.deadzone")}<input type="number" id="gp-deadzone" class="prop-input" min="5" max="50" step="1"></label>
-        <div id="gp-speed" class="tool-scope"></div>
-
-        <div class="gp-head">${T("gp.buttonsHead")}</div>
-        ${ACTIONS.map(row).join("")}
-        <div class="tool-scope">${T("gp.safety")}</div>
-      </div>
-    </div>`;
+  return gamepadPanelHtmlWith(t);
 }
 
 export function initGamepadPanel(logFn: (s: string) => void) {
@@ -116,28 +85,21 @@ export function initGamepadPanel(logFn: (s: string) => void) {
   const render = (v: GamepadView | null) => {
     const c = gamepadConfig();
     const pad = v?.pad ?? null;
-    let key: string, cls = "gp-status";
-    if (v && !v.api) key = "gp.st.noApi";
-    else if (!pad) key = "gp.st.noPad";
-    else if (!c.enabled) key = "gp.st.off";
-    else if (v?.reason) key = "gp.why." + v.reason;
-    else if (v?.driving) { key = "gp.st.driving"; cls += " gp-driving"; }
-    else { key = "gp.st.ready"; cls += " gp-ready"; }
-    setText(status, t(key, { b: buttonLabel(c.deadman) }));
-    if (status.className !== cls) status.className = cls;
+    // was angezeigt wird, entscheidet Rust (gamepadUi.ts) – nur Anzeige, das Fahren selbst prüft gamepad.ts
+    const g = gpView({ v, enabled: c.enabled, deadman: c.deadman, maxFeed: c.maxFeed, maxFeedZ: c.maxFeedZ });
+    setText(status, t(g.key, { b: g.b }));
+    if (status.className !== g.cls) status.className = g.cls;
 
     setText(nameEl, pad ? pad.id : "");
-    live.style.display = pad ? "" : "none";
-    nonStd.style.display = pad && !pad.standard ? "" : "none";
-    const lv = v?.level ?? 1;
-    setText(speed, t("gp.speed", { p: SPEED_LEVELS[lv] * 100, f: Math.round(SPEED_LEVELS[lv] * c.maxFeed), z: Math.round(SPEED_LEVELS[lv] * c.maxFeedZ) }));
+    live.style.display = g.live ? "" : "none";
+    nonStd.style.display = g.nonStd ? "" : "none";
+    setText(speed, t("gp.speed", g.speed));
     if (!pad) return;
     if (leds.length !== pad.buttons.length || fills.length !== pad.axes.length) build(pad.buttons.length, pad.axes.length);
     pad.buttons.forEach((b, i) => leds[i].classList.toggle("gp-on", b));
-    pad.axes.forEach((a, i) => {
-      const x = Math.max(-1, Math.min(1, Number.isFinite(a) ? a : 0)) * 50;
-      fills[i].style.left = (x < 0 ? 50 + x : 50) + "%";
-      fills[i].style.width = Math.abs(x) + "%";
+    g.axes.forEach(([left, width], i) => {
+      fills[i].style.left = left;
+      fills[i].style.width = width;
     });
   };
   setGamepadListener(render, () => !section.classList.contains("collapsed") && section.getClientRects().length > 0);

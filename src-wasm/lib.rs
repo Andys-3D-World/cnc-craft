@@ -25,6 +25,7 @@ pub mod laserfire;
 pub mod rightpanel;
 pub mod tcfloat;
 pub mod vfdui;
+pub mod gamepadui;
 
 #[path = "../src-tauri/src/jsmath.rs"] pub mod jsmath;
 #[path = "../src-tauri/src/gcodesim.rs"] pub mod gcodesim;
@@ -180,6 +181,9 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
         // Frequenzumrichter-Fenster (vfdui.rs, früher in src/ui/vfdPanel.ts)
         "vfd_panel" => vfdui::panel(a)?,
         "vfd_ui" => vfdui::run(a)?,
+        // Gamepad-Abschnitt (gamepadui.rs, früher in src/ui/gamepadPanel.ts) – nur Anzeige
+        "gp_panel" => gamepadui::panel(a)?,
+        "gp_view" => gamepadui::view(a)?,
         "facing_gcode" => {
             let texts = a["texts"].as_object().ok_or("facing_gcode: texts")?.iter().map(|(k, v)| (k.clone(), v.as_str().unwrap_or("").to_string())).collect();
             let num = |k: &str| a.get(k).and_then(|v| v.as_f64()).unwrap_or(f64::NAN);
