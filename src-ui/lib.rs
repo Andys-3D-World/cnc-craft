@@ -82,6 +82,20 @@ mod fontpick;
 mod typedw;
 mod resizew;
 mod flyw;
+mod serialw;
+#[path = "../src-wasm/serialtext.rs"]
+#[allow(dead_code, unused_imports)]
+mod serialtext;
+/// nur js_trim aus src-wasm/wifiplan.rs (für serialtext.rs) – dieselben Zeilen wie dort, ohne den Rest des WLAN-Plans
+mod wifiplan {
+    /// Leerraum wie `\s` / trim() in JavaScript (ohne U+0085, mit U+FEFF)
+    pub fn js_ws(c: char) -> bool {
+        c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}')
+    }
+    pub fn js_trim(s: &str) -> &str {
+        s.trim_matches(js_ws)
+    }
+}
 #[path = "../src-tauri/src/inputs.rs"]
 #[allow(dead_code, unused_imports)]
 mod inputs;

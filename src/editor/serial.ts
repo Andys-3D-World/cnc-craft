@@ -14,7 +14,9 @@ import { cloneShape, groupBounds, newId, translateShape, MM_TO_PIXEL } from "../
 import { selectedShapes } from "./selection";
 import { traceTextWithFont, textShapes, TextParams } from "./textTool";
 import { qrShapes, QrData } from "./qrTool";
-import { t } from "../i18n/i18n";
+import { t, keysWithPrefix } from "../i18n/i18n";
+import { options } from "./editorState";
+import { loadRustUi, rustUiNow } from "../rustUi";
 import { parseCsv, fillIn, varsFor, placeholderNames, type Csv } from "./serialText";
 
 const KEY = "cnc_craft_serial";
@@ -100,8 +102,42 @@ function placeholdersOf(sel: any[]): string[] {
   return placeholderNames(texts);
 }
 
+/** Kopien bauen und die Vorlage ersetzen (beide Fenster) */
+async function applyCopies(sel: any[], m: SerialOptions, csv: Csv | null, n: number, log: (s: string) => void, done: () => void) {
+  try {
+    const made = await makeCopies(sel, m, csv, n);
+    const st = app();
+    const ids = new Set(sel.map(s => s.id));
+    st.shapes = [...st.shapes.filter((s: any) => !ids.has(s.id)), ...made];
+    st.selectedShapeIds = made.map(s => s.id);
+    log(t("ser.done", { n }));
+  } catch (e) {
+    log(t("ser.error", { e: String((e as Error)?.message || e) }));
+  }
+  done();
+}
+
 export function openSerialDialog(log: (s: string) => void, done: () => void) {
   const sel = selectedShapes();
+  // Schalter „Rust“: das Fenster baut src-ui/serialw.rs (Platzhalter, CSV, Vorschau, Werte merken); hier bleiben
+  // Datei-Dialog, Datei lesen und das Bauen der Kopien
+  const ru = options.rust2d ? rustUiNow() : null;
+  if (options.rust2d && !ru) void loadRustUi();
+  if (ru?.serial_open) {
+    const texts = sel.map(s => s.textData?.text ?? s.qrData?.text).filter((x): x is string => typeof x === "string");
+    const tx = Object.fromEntries([...keysWithPrefix("ser."), "dlg.cancel"].map(k => [k, t(k)]));
+    ru.serial_open(texts, sel.length, JSON.stringify(tx), {
+      log,
+      pickCsv: async () => {
+        const pick = await open({ multiple: false, directory: false, title: t("ser.csvLoad"), filters: [{ name: "CSV", extensions: ["csv", "txt", "tsv"] }] });
+        if (!pick) return null;
+        return typeof pick === "object" && pick !== null ? (pick as any).path : pick; // Pfad unverändert lesen
+      },
+      read: async (path: string) => new TextDecoder("utf-8").decode(await readFile(path)),
+      create: (m: SerialOptions, csv: Csv | null, n: number) => applyCopies(sel, m, csv, n, log, done),
+    });
+    return;
+  }
   const ph = placeholdersOf(sel);
   if (!sel.length || !ph.length) { log(t("ser.needTemplate")); return; }
   let o: SerialOptions = { ...DEF };
@@ -202,16 +238,6 @@ export function openSerialDialog(log: (s: string) => void, done: () => void) {
     try { localStorage.setItem(KEY, JSON.stringify(m)); } catch { /* egal */ }
     const n = total();
     close();
-    try {
-      const made = await makeCopies(sel, m, csv, n);
-      const st = app();
-      const ids = new Set(sel.map(s => s.id));
-      st.shapes = [...st.shapes.filter((s: any) => !ids.has(s.id)), ...made];
-      st.selectedShapeIds = made.map(s => s.id);
-      log(t("ser.done", { n }));
-    } catch (e) {
-      log(t("ser.error", { e: String((e as Error)?.message || e) }));
-    }
-    done();
+    await applyCopies(sel, m, csv, n, log, done);
   };
 }
