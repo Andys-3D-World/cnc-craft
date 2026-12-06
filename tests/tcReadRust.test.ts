@@ -17,9 +17,9 @@ const NUMS: unknown[] = [0, -0, 1, 2, 3, 50, 99, 100, 101, 0.005, 0.01, 0.1, 10,
 const PANELS = ["engrave", "cut", "interval", "kerf", "scan", "focus"];
 const STR = ["", "Pappel", "  Birke  ", "\u{3000}MDF\u{FEFF}", "\u{85}x\u{85}", "😀".repeat(40), "a".repeat(119) + "😀", "Ä<&>\"'", "x".repeat(200)];
 
-/** so schickt das Fenster die Formen nach Rust: nur cardCell/laserOverride, NaN/Infinity als Text */
+/** so liest das Rust-Fenster die Formen (src-ui/jsval.rs): nur cardCell/laserOverride, wie JSON, NaN/Infinity als {"__n": …} */
 const toRust = (shapes: any[]) => JSON.parse(JSON.stringify(shapes.map(s => ({ cardCell: s?.cardCell, laserOverride: s?.laserOverride })),
-  (_k, v) => typeof v === "number" && !Number.isFinite(v) ? String(v) : v));
+  (_k, v) => typeof v === "number" && !Number.isFinite(v) ? { __n: String(v) } : v));
 const codes = (s: string) => Array.from({ length: s.length }, (_, i) => s.charCodeAt(i));
 const fromCodes = (a: number[]) => String.fromCharCode(...a);
 /** Wie die Zelle nach JSON aussieht (-0 wird 0, fehlende Felder fehlen) */

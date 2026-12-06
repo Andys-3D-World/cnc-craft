@@ -71,13 +71,25 @@ fn value16(el: &web_sys::HtmlInputElement) -> Vec<u16> {
     js_sys::Reflect::get(el, &"value".into()).ok().and_then(|v| v.dyn_into::<js_sys::JsString>().ok()).map(|s| s.iter().collect()).unwrap_or_default()
 }
 
-/// Fenster öffnen. cards: JSON-Liste je Form {cardCell, laserOverride} (NaN/Infinity als Text); material und
-/// thickness so, wie sie in den Einstellungen der Karte stehen (beliebige Werte)
+/// Fenster öffnen. shapes: die Formen der Karte (Rust liest nur cardCell und laserOverride); material und thickness so,
+/// wie sie in den Einstellungen der Karte stehen (beliebige Werte)
 #[wasm_bindgen]
-pub fn open_test_card_read(texts: &str, cards: &str, material: JsValue, thickness: JsValue, host: JsValue) -> Result<(), JsValue> {
+pub fn open_test_card_read(texts: &str, shapes: JsValue, material: JsValue, thickness: JsValue, host: JsValue) -> Result<(), JsValue> {
     let tx = Texts::parse(texts)?;
     let t = move |k: &str| tx.t(k);
-    let cards: Vec<serde_json::Value> = serde_json::from_str(cards).map_err(|e| JsValue::from_str(&e.to_string()))?;
+    // wie s?.cardCell / s?.laserOverride im Fenster (fehlt etwas: fällt weg)
+    let cards: Vec<serde_json::Value> = js_sys::Array::from(&shapes)
+        .iter()
+        .map(|s| {
+            let mut m = serde_json::Map::new();
+            for k in ["cardCell", "laserOverride"] {
+                if let Some(v) = crate::jsval::field(&s, k) {
+                    m.insert(k.into(), v);
+                }
+            }
+            serde_json::Value::Object(m)
+        })
+        .collect();
     let get = |k: &str| -> Result<js_sys::Function, JsValue> { js_sys::Reflect::get(&host, &k.into())?.dyn_into() };
     let save_fn = StoredValue::new_local(get("save")?);
     let kerf_fn = StoredValue::new_local(get("kerf")?);

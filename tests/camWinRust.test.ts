@@ -6,7 +6,10 @@ import "./rustGen.ts"; // lädt das WebAssembly
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { rustNow } from "../src/wasm/rustNow.ts";
-import { camWire } from "../src/camera/camWinState.ts";
+
+/** so liest src-ui/jsval.rs die Werte aus dem Fenster: wie JSON, aber NaN/Infinity als {"__n": …} */
+const camWire = (v: unknown): string | null =>
+  JSON.stringify(v, (_k, x) => (typeof x === "number" && !Number.isFinite(x) ? { __n: String(x) } : x)) ?? "null";
 
 // ---- bisher in camera.ts ----
 function placeOrig(vw: number, vh: number, win: any) {

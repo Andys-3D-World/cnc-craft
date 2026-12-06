@@ -209,11 +209,11 @@ pub fn open_camera_window(texts: &str, url: JsValue, zero_html: String, xh_html:
     Ok(())
 }
 
-/// Lage und Größe setzen (beim Öffnen und wenn sich das Programmfenster ändert). saved: gemerkte Lage als JSON
+/// Lage und Größe setzen (beim Öffnen und wenn sich das Programmfenster ändert). saved: gemerkte Lage (cam.win)
 #[wasm_bindgen]
-pub fn camera_window_place(saved: &str) {
+pub fn camera_window_place(saved: JsValue) {
     let (Some(el), Some(w)) = (root_el(), web_sys::window()) else { return };
-    let saved: serde_json::Value = serde_json::from_str(saved).unwrap_or(serde_json::Value::Null);
+    let saved = crate::jsval::to_value(&saved).unwrap_or(serde_json::Value::Null);
     let vw = w.inner_width().ok().and_then(|x| x.as_f64()).unwrap_or(0.0);
     let vh = w.inner_height().ok().and_then(|x| x.as_f64()).unwrap_or(0.0);
     let [x, y, ww, hh] = camcalc::place(vw, vh, &saved);
@@ -224,9 +224,9 @@ pub fn camera_window_place(saved: &str) {
 
 /// Zustand der Knöpfe (wie syncWindow): rot180, mirror, overlay, xh, live, opacity, source, url, stream, rec
 #[wasm_bindgen]
-pub fn camera_window_sync(state: &str) {
+pub fn camera_window_sync(state: JsValue) {
     let Some(u) = ui() else { return };
-    let s: serde_json::Value = serde_json::from_str(state).unwrap_or(serde_json::Value::Null);
+    let s = crate::jsval::to_value(&state).unwrap_or(serde_json::Value::Null);
     let v = camcalc::view(&s);
     if let Some(el) = u.opacity.get_untracked() {
         let active = document().active_element().is_some_and(|a| a.is_same_node(Some(&el)));

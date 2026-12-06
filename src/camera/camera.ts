@@ -30,7 +30,6 @@ import { clampCentre, parseOffsetValue } from "./cameraOffset";
 import { options } from "../editor/editorState";
 import { loadRustUi } from "../rustUi";
 import { rustNow } from "../wasm/rustNow";
-import { camWire } from "./camWinState";
 import { crosshairHtml, initCameraZero, positionCrosshair, wireCameraZero, zeroPanelHtml, syncCameraZero, stopCrosshairAdjust } from "./cameraZero";
 
 export interface CamCalib {
@@ -464,9 +463,8 @@ function syncWindow() {
   if (!win) return;
   if (rui) {
     // welche Knöpfe gehen und was sie zeigen, rechnet Rust (src-wasm/camwin.rs) aus den Werten
-    const st = camWire({ rot180: cam.rot180, mirror: cam.mirror, overlay: cam.overlay, xh: cam.xh, live: cam.live, opacity: cam.opacity,
+    rui.camera_window_sync({ rot180: cam.rot180, mirror: cam.mirror, overlay: cam.overlay, xh: cam.xh, live: cam.live, opacity: cam.opacity,
       source: cam.source, url: cam.url, stream: !!stream, rec: !!recorder });
-    if (st !== null) rui.camera_window_sync(st);
     $("camera-btn")?.classList.toggle("active", win.style.display !== "none");
     syncRec();
     syncCameraZero();
@@ -497,7 +495,7 @@ function syncWindow() {
 
 function placeWindow() {
   if (!win) return;
-  if (rui) { rui.camera_window_place(camWire(cam.win) ?? "null"); return; }
+  if (rui) { rui.camera_window_place(cam.win); return; }
   const vw = window.innerWidth, vh = window.innerHeight;
   const w = Math.min(Math.max(cam.win?.w || 420, 300), vw - 20);
   const h = Math.min(Math.max(cam.win?.h || 380, 240), vh - 20);

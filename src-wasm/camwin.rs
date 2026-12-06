@@ -5,22 +5,9 @@
 //! JavaScript (Wahrheitswert, Number(), `||` und `??`).
 
 use crate::jsmath::{js_num, js_round};
-use crate::tcread::{js_number, js_trim};
+use crate::tcread::{js_number, js_trim, tagged};
 use serde_json::{json, Value};
 
-/// Nicht-endliche Zahl, die das Fenster als {"__n": "NaN"} schickt (JSON kennt NaN/Infinity nicht)
-fn tagged(v: Option<&Value>) -> Option<f64> {
-    let o = v?.as_object()?;
-    if o.len() != 1 {
-        return None;
-    }
-    match o.get("__n")?.as_str()? {
-        "NaN" => Some(f64::NAN),
-        "Infinity" => Some(f64::INFINITY),
-        "-Infinity" => Some(f64::NEG_INFINITY),
-        _ => None,
-    }
-}
 /// Number(v)
 fn num(v: Option<&Value>) -> f64 {
     tagged(v).unwrap_or_else(|| js_number(v))

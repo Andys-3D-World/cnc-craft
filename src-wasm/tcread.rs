@@ -111,8 +111,26 @@ pub fn string_to_number(s: &str) -> f64 {
     }
 }
 
+/// Nicht-endliche Zahl: JSON kennt NaN/Infinity nicht, darum kommen sie als {"__n": "NaN"} (so schreibt sie auch
+/// src-ui/jsval.rs, wenn Rust Werte direkt aus dem Fenster liest)
+pub fn tagged(v: Option<&Value>) -> Option<f64> {
+    let o = v?.as_object()?;
+    if o.len() != 1 {
+        return None;
+    }
+    match o.get("__n")?.as_str()? {
+        "NaN" => Some(f64::NAN),
+        "Infinity" => Some(f64::INFINITY),
+        "-Infinity" => Some(f64::NEG_INFINITY),
+        _ => None,
+    }
+}
+
 /// Text eines Werts wie String(v) – nur für Number([…]) gebraucht
 fn to_str(v: &Value) -> String {
+    if let Some(x) = tagged(Some(v)) {
+        return js_num(x);
+    }
     match v {
         Value::Null => String::new(),
         Value::Bool(b) => b.to_string(),
@@ -125,6 +143,9 @@ fn to_str(v: &Value) -> String {
 
 /// Number(v); fehlt der Wert (undefined), ist es NaN
 pub fn js_number(v: Option<&Value>) -> f64 {
+    if let Some(x) = tagged(v) {
+        return x;
+    }
     match v {
         None => f64::NAN,
         Some(Value::Null) => 0.0,
@@ -387,6 +408,8 @@ mod tests {
         assert!(js_number(Some(&json!({}))).is_nan());
         assert!(js_number(None).is_nan());
         assert_eq!(js_number(Some(&Value::Null)), 0.0);
+        assert!(js_number(Some(&json!({ "__n": "NaN" }))).is_nan());
+        assert_eq!(js_number(Some(&json!([{ "__n": "Infinity" }]))), f64::INFINITY);
     }
 
     #[test]

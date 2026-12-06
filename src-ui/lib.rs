@@ -74,6 +74,7 @@ mod smallw;
 mod slw;
 mod tcw;
 mod camw;
+mod jsval;
 #[path = "../src-wasm/camwin.rs"]
 #[allow(dead_code)]
 mod camcalc;
