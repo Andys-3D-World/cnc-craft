@@ -10,6 +10,8 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { t } from "../i18n/i18n";
 import { MACHINE_EVENT } from "../machine";
 import { rustDraw } from "./rustLists";
+import { options } from "../editor/editorState";
+import { loadRustUi } from "../rustUi";
 
 export const KOFI_URL = "https://ko-fi.com/andys3dworld";
 export const SPONSORS_URL = "https://github.com/sponsors/Andys-3D-World";
@@ -89,6 +91,16 @@ export function showSupportToast(jobs: number) {
 }
 
 export function initSupport() {
+  // Schalter „Rust“: Knopf, kleines Fenster, Hinweis und Job-Zähler macht src-ui/topw.rs
+  if (options.rust2d) {
+    const host = { t, openUrl: (u: string) => open(u), kofi: KOFI_URL, sponsors: SPONSORS_URL, machineEvent: MACHINE_EVENT };
+    void loadRustUi().then(ui => ui?.support_init ? ui.support_init(host) : initSupportTs());
+    return;
+  }
+  initSupportTs();
+}
+
+function initSupportTs() {
   document.getElementById("support-btn")?.addEventListener("click", togglePopover);
   window.addEventListener(MACHINE_EVENT, (e: Event) => {
     const { type, data } = (e as CustomEvent).detail || {};

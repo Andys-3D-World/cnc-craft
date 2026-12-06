@@ -25,6 +25,8 @@ import { SYNC_CHANGED } from "../libSync";
 import { initLatheLibPage, rebuildLatheLibPage } from "./latheLibPage";
 import { initPlasmaLibPage, rebuildPlasmaLibPage } from "./plasmaLibPage";
 import { rustDraw } from "./rustLists";
+import { options } from "../editor/editorState";
+import { loadRustUi } from "../rustUi";
 
 function esc(s: string): string {
   return s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c] as string));
@@ -130,6 +132,23 @@ function syncTips() {
 
 export function initLibraryTab(logFn: (s: string) => void) {
   log = logFn;
+  // Schalter „Rust“: Umschalter, Hinweis und Knopfleiste macht src-ui/topw.rs; Sichern, Laden und die Bibliotheken bleiben hier
+  if (options.rust2d) {
+    const host = {
+      t, kinds: ALL_KINDS, mode: () => getMachineMode(), setMode: (m: MachineMode) => setMachineMode(m),
+      exportLib: (k: LibKind[]) => exportLibrary(k, log), importLib: (k: LibKind[]) => importLibrary(k, log),
+      openSync: () => openSyncDialog(), syncStatus: () => syncStatusText(),
+      initPages: () => { initLaserLibPage(); initPlasmaLibPage(); initLatheLibPage(); },
+      rebuildPages: () => { rebuildLaserLibPage(); rebuildPlasmaLibPage(); rebuildLatheLibPage(); },
+      ev: { mode: MODE_CHANGED, sync: SYNC_CHANGED },
+    };
+    void loadRustUi().then(ui => ui?.lib_tab_init ? ui.lib_tab_init(host) : initLibraryTabTs());
+    return;
+  }
+  initLibraryTabTs();
+}
+
+function initLibraryTabTs() {
   renderSwitch();
   renderBar();
   initLaserLibPage();

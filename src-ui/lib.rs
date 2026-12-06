@@ -94,6 +94,7 @@ mod placesw;
 mod opsw;
 mod panelsw;
 mod twosidedw;
+mod topw;
 #[path = "../src-tauri/src/remnants.rs"]
 mod remnants;
 #[path = "../src-wasm/serialtext.rs"]
