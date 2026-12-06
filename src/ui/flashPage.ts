@@ -29,6 +29,8 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { t, T, tip } from "../i18n/i18n";
 import { machine, MACHINE_EVENT, listPorts, connect, disconnect, sendAndWait, PortInfo, lastBoardInfo, fmtBuildDate } from "../machine";
 import { rustDraw } from "./rustLists";
+import { options } from "../editor/editorState";
+import { loadRustUi } from "../rustUi";
 
 interface FileInfo {
   path: string;
@@ -147,6 +149,41 @@ let pct = 0;
 /** Ergebnis des letzten Flashens (ok: Erfolgs-Text als Programm-HTML, sonst Fehler als Text) */
 let result: { ok: boolean; head: string; after: string } | null = null;
 let log: (s: string) => void = () => {};
+/** Schalter „Rust“: die ganze Seite (Prüfen, Sperren, Abläufe, Zeichnen) läuft in Rust (src-ui/flashpw.rs). Alles, was mit
+ *  Tauri spricht (flash_*, Ports, Senden, Dateidialog, Datei lesen) und die Byte-Prüfung (inspectBin/inspectHex) bleibt
+ *  hier und wird über flashHost gerufen. */
+let rf: any = null;
+let rustUiFlash: any = null;
+/** aus = nur im Zwillings-Test, wenn der Rust-Teil dran ist (die Ereignisse hier tun dann nichts) */
+let tsOn = true;
+
+export function flashHost(logFn: (s: string) => void) {
+  return {
+    t, log: (s: string) => logFn(s), machine, MACHINE_EVENT, lastBoardInfo, fmtBuildDate, listPorts, connect, disconnect, sendAndWait,
+    inspectBin, inspectHex,
+    listen: (ev: string, cb: (e: unknown) => void) => listen(ev, cb),
+    pickDialog: (o: any) => open(o),
+    readFile: (path: string) => readFile(path),
+    openUrl: (url: string) => openUrl(url),
+    bundled: () => invoke<string>("bundled_firmware", { name: "grbl" }),
+    elfInspect: (path: string) => invoke<any>("elf_inspect", { path }),
+    zipInspect: (path: string, expect: string | null) => invoke<any>("fw_zip_inspect", { path, expect }),
+    flashZip: (port: string, path: string, baud: number, usbJtag: boolean, flashSize: number) =>
+      invoke<string>("flash_zip", { port, path, baud, usbJtag, flashSize }),
+    flashFirmware: (port: string, path: string, kind: string, offset: number, baud: number, usbJtag: boolean, flashSize: number) =>
+      invoke<string>("flash_firmware", { port, path, kind, offset, baud, usbJtag, flashSize }),
+    flashCancel: () => invoke("flash_cancel")
+  };
+}
+
+/** Nur für den Zwillings-Test: Rust-Teil an (true) oder die Fassung hier (false) */
+export function pickFlashPage(rust: boolean): boolean {
+  if (!rustUiFlash) return false;
+  rustUiFlash.flash_enable(rust);
+  tsOn = !rust;
+  rf = rust ? rustUiFlash : null;
+  return true;
+}
 
 function esc(s: string): string {
   return s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c] as string));
@@ -537,6 +574,11 @@ function bind() {
 
 /** Mitgelieferte GRBL-1.1h-Datei für Arduino UNO/Nano auswählen (z. B. statt Estlcam-Firmware) */
 export async function selectBundledGrbl(boardId?: "arduino-uno" | "arduino-nano") {
+  if (rf) return rf.flash_bundled(boardId);
+  return selectBundledGrblTs(boardId);
+}
+
+export async function selectBundledGrblTs(boardId?: "arduino-uno" | "arduino-nano") {
   try {
     if (boardId) setBoard(BOARDS.find(b => b.id === boardId) || null);
     else if (!board || board.kind !== "avr") setBoard(BOARDS.find(b => b.id === "arduino-uno") || null);
@@ -699,10 +741,20 @@ async function restoreSettings() {
 }
 
 export async function initFlashPage(logFn: (s: string) => void) {
+  if (!options.rust2d) return initFlashPageTs(logFn);
+  const ui = await loadRustUi();
+  if (!ui?.flash_init) return initFlashPageTs(logFn);
+  rustUiFlash = ui;
+  rf = ui;
+  ui.flash_init(flashHost(logFn));
+}
+
+export async function initFlashPageTs(logFn: (s: string) => void) {
   log = logFn;
   board = guessBoard();
   try {
     await listen("flash-progress", (e: any) => {
+      if (!tsOn) return;
       const p = e.payload || {};
       const key = `fl.stage.${p.stage}`;
       stage = t(key) === key ? String(p.stage) : t(key);
@@ -718,12 +770,13 @@ export async function initFlashPage(logFn: (s: string) => void) {
     });
   } catch { /* Browser-Test */ }
   window.addEventListener(MACHINE_EVENT, (e: Event) => {
+    if (!tsOn) return;
     const { type } = (e as CustomEvent).detail || {};
     if (type === "info" && !board) board = guessBoard();
     if ((type === "connected" || type === "disconnected" || type === "info") && !busy) render();
   });
-  window.addEventListener("cnc-language-changed", render);
+  window.addEventListener("cnc-language-changed", () => { if (tsOn) render(); });
   // Ports erst holen, wenn der Reiter geöffnet wird
-  document.querySelector('[data-tab="tab-flash"]')?.addEventListener("click", async () => { ports = await listPorts(); if (!busy) render(); });
+  document.querySelector('[data-tab="tab-flash"]')?.addEventListener("click", async () => { if (!tsOn) return; ports = await listPorts(); if (!busy) render(); });
   render();
 }
