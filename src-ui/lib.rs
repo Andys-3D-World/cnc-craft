@@ -81,6 +81,7 @@ mod matw;
 mod fontpick;
 mod typedw;
 mod resizew;
+mod flyw;
 #[path = "../src-tauri/src/inputs.rs"]
 #[allow(dead_code, unused_imports)]
 mod inputs;

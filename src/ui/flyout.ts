@@ -14,14 +14,18 @@
 import { icon } from "./icons";
 import { t } from "../i18n/i18n";
 import type { FlyItem } from "./toolbarTpl";
+import { options } from "../editor/editorState";
+import { loadRustUi } from "../rustUi";
 
 const KEY = "cnc_craft_fly";
 let last: Record<string, string> = {};
 try { last = JSON.parse(localStorage.getItem(KEY) || "{}") || {}; } catch { last = {}; }
 const remember = () => { try { localStorage.setItem(KEY, JSON.stringify(last)); } catch { /* egal */ } };
 
-/** zuletzt benutztes Werkzeug einer Gruppe (sonst das erste); die Knöpfe selbst baut toolbarTpl.ts */
+/** zuletzt benutztes Werkzeug einer Gruppe (sonst das erste); die Knöpfe selbst baut toolbarTpl.ts.
+ *  Frisch gelesen: mit dem Schalter „Rust“ merkt es sich src-ui/flyw.rs */
 export function flyCur(group: string, items: FlyItem[]): string {
+  try { last = JSON.parse(localStorage.getItem(KEY) || "{}") || {}; } catch { /* letzter Stand */ }
   return (items.find(i => i[0] === last[group]) || items[0])[0];
 }
 
@@ -79,6 +83,15 @@ function hide(delay = 0) {
 
 /** Nach dem Einfügen der Leisten aufrufen (vor toolsHandler/commands ist egal – die binden data-tool/data-cmd selbst) */
 export function initFlyouts(root: ParentNode = document) {
+  // Schalter „Rust“: Aufklappen, Namen und gemerkte Werkzeuge macht src-ui/flyw.rs; ohne Rust-Teil wie bisher
+  if (options.rust2d && root === document) {
+    void loadRustUi().then(ui => ui?.fly_init ? ui.fly_init((k: string) => t(k)) : initFlyoutsTs(root));
+    return;
+  }
+  initFlyoutsTs(root);
+}
+
+function initFlyoutsTs(root: ParentNode) {
   labelAll(root);
   root.querySelectorAll<HTMLElement>(".fly").forEach(fly => {
     const btn = fly.querySelector<HTMLElement>("[data-fly-btn]")!;
