@@ -33,6 +33,8 @@ import { initXyProbe, xyProbeHtml } from "./xyProbePanel";
 import { toolChangeSettingsHtml, initToolChangeSettings, toolChangeBusy } from "./toolChangeDialog";
 import { smallStart } from "../rustSmallPaint";
 import { panelHtml } from "./panelTpl";
+import { options } from "../editor/editorState";
+import { loadRustUi } from "../rustUi";
 
 const MAP_FEED = 1000;     // Fahrt zwischen den Punkten (mm/min)
 const MAP_MAX = 20;        // höchstens 20 × 20 Punkte
@@ -44,7 +46,120 @@ export function probePanelHtml(): string {
   return panelHtml("probePanel", t, { xyProbe: xyProbeHtml(), tcSettings: toolChangeSettingsHtml() });
 }
 
+/** Ablauf mit Wächter: nie im relativen Modus stehen lassen, nach einem Auslösen den Hinweis */
+async function guarded(what: () => Promise<boolean>, log: (s: string) => void) {
+  startGuard();
+  try { await what(); }
+  catch (e) { log(`${t("log.error")} ${e}`); }
+  finally {
+    stopGuard();
+    // nie im relativen Modus stehen lassen (nach einem Reset ist GRBL ohnehin wieder in G90)
+    if (machine.connected && machine.status.state !== "Alarm" && !guard.tripped) await sendG90Quiet();
+    if (guard.tripped) log(t("pr.unlockHint"));
+  }
+}
+
+/** Tasterplatte: antasten, Z = Plattendicke, hoch */
+async function plateSeq(log: (s: string) => void): Promise<boolean> {
+  const s = probeSettings;
+  log(t("pr.plateStart"));
+  if (!await touch()) return false;
+  if (!await step(`G10 L20 P0 Z${s.plate.toFixed(3)}`)) return false;
+  await liftUp(true);
+  log(t("pr.plateDone", { d: s.plate }));
+  return true;
+}
+
+/** Werkzeuglängensensor: hoch, zum Sensor, antasten, Z setzen, hoch */
+async function sensorSeq(z: number, log: (s: string) => void): Promise<boolean> {
+  const s = probeSettings;
+  log(t("pr.sensorStart"));
+  const lifted = await preLift();
+  if (lifted === null) return false;
+  log(t("pr.phaseTravel", { x: s.sx, y: s.sy }));
+  if (!await step(`G90 G53 G0 X${s.sx.toFixed(3)} Y${s.sy.toFixed(3)}`, 60000)) return false;
+  if (!await settled()) return false;
+  // vorher hochgefahren → um so viel weiter nach unten suchen
+  if (!await touch(lifted)) return false;
+  if (!await step(`G10 L20 P0 Z${z.toFixed(3)}`)) return false;
+  await liftUp(true);
+  log(t("pr.sensorDone", { z: z.toFixed(2) }));
+  return true;
+}
+
+/** Z relativ hochfahren (away = Taster darf dabei noch geschlossen sein) */
+async function up(mm: number, away: boolean): Promise<boolean> {
+  if (!(mm > 0.01)) return true;
+  guard.away = away;
+  try { return await step(`$J=G91 G21 Z${mm.toFixed(3)} F1000`) && await settled(); }
+  finally { guard.away = false; }
+}
+async function moveXY(dx: number, dy: number): Promise<boolean> {
+  if (Math.abs(dx) < 1e-4 && Math.abs(dy) < 1e-4) return true;
+  return await step(`$J=G91 G21 X${dx.toFixed(3)} Y${dy.toFixed(3)} F${MAP_FEED}`, 60000) && await settled();
+}
+
+/** Oberfläche abtasten: Raster ab der aktuellen Position, Schlangenlinie; cancelled() wird vor jedem Punkt gefragt */
+async function mapSeq(nx: number, ny: number, dx: number, dy: number, hop: number, cancelled: () => boolean, log: (s: string) => void): Promise<boolean> {
+  const s = probeSettings;
+  // Lage des ersten Punkts in Werkstück-Koordinaten (zwei frische Berichte, damit der Versatz sicher stimmt)
+  await freshStatus(); await freshStatus();
+  const ox = machine.status.wpos[0], oy = machine.status.wpos[1];
+  log(t("hm.start", { n: nx * ny, x: ox.toFixed(2), y: oy.toFixed(2) }));
+  const z = new Array<number>(nx * ny).fill(NaN);
+  let ci = 0, cj = 0, k = 0, top = -Infinity;
+  for (let j = 0; j < ny; j++) {
+    const cols = Array.from({ length: nx }, (_, i) => (j % 2 ? nx - 1 - i : i)); // Schlangenlinie
+    for (const i of cols) {
+      if (cancelled()) { log(t("hm.cancelled")); await up(Math.max(0, top + hop - machine.status.mpos[2]), false); return false; }
+      if (!await moveXY((i - ci) * dx, (j - cj) * dy)) return false;
+      ci = i; cj = j; k++;
+      // erster Punkt: normaler Suchweg; danach höchstens Abstand + 5 mm (die Oberfläche liegt ja ungefähr gleich hoch)
+      const zc = await touchAt(k === 1 ? Math.max(1, s.travel) : hop + 5, true);
+      if (zc === null) { log(t("hm.failedAt", { k, x: (ox + i * dx).toFixed(1), y: (oy + j * dy).toFixed(1) })); await up(hop, true); return false; }
+      if (k === 1 && s.mzero && !await step("G10 L20 P0 Z0")) return false;
+      z[j * nx + i] = zc;
+      top = Math.max(top, zc);
+      log(t("hm.point", { k, n: nx * ny, z: (zc - z[0]).toFixed(3) }));
+      if (!await up(hop, true)) return false;
+    }
+  }
+  // zurück zum ersten Punkt – vorher über den höchsten gemessenen Punkt
+  if (!await up(Math.max(0, top + hop - machine.status.mpos[2]), false)) return false;
+  if (!await moveXY(-ci * dx, -cj * dy)) return false;
+  const m: HeightMap = { x0: ox, y0: oy, dx, dy, nx, ny, z: z.map(v => +(v - z[0]).toFixed(4)), date: new Date().toISOString() };
+  setHeightMap(m);
+  setHeightMapEnabled(true);
+  const r = heightRange(m);
+  log(t("hm.done", { n: nx * ny, min: r.min.toFixed(3), max: r.max.toFixed(3) }));
+  if (r.max - r.min > hop * 0.8) log(t("hm.bigSpread", { d: (r.max - r.min).toFixed(2) }));
+  if (!s.mzero) log(t("hm.zeroHint"));
+  return true;
+}
+
+/**
+ * Mit dem Schalter „Rust“ verbindet src-ui/probew.rs den Abschnitt (Felder, Prüfen, Bestätigen, Knöpfe, Taster-Anzeige,
+ * Höhenkarten-Bild). Die Abläufe, die die Maschine fahren (guarded, plateSeq, sensorSeq, mapSeq), bleiben hier –
+ * dieselben wie ohne Schalter.
+ */
 export function initProbePanel(log: (s: string) => void) {
+  if (!options.rust2d) { initProbePanelTs(log); return; }
+  void loadRustUi().then(ui => {
+    if (!ui?.probe_init) { initProbePanelTs(log); return; }
+    setProbeLog(log);
+    ui.probe_init({
+      t, log, machine, MACHINE_EVENT, HEIGHTMAP_CHANGED, LIFT_MAX, MAP_MAX, probeSettings, saveProbe, canCommand, macroRunning, toolChangeBusy,
+      initToolChangeSettings, initXyProbe, getHeightMap, setHeightMap, setHeightMapEnabled, heightMapEnabled, heightRange, smallStart,
+      confirm: (s: string) => window.confirm(s),
+      guarded: (what: () => Promise<boolean>) => guarded(what, log),
+      plateSeq: () => plateSeq(log),
+      sensorSeq: (z: number) => sensorSeq(z, log),
+      mapSeq: (nx: number, ny: number, dx: number, dy: number, hop: number, cancelled: () => boolean) => mapSeq(nx, ny, dx, dy, hop, cancelled, log),
+    });
+  });
+}
+
+export function initProbePanelTs(log: (s: string) => void) {
   const $ = <E extends HTMLElement = HTMLInputElement>(id: string) => document.getElementById(id) as E | null;
   setProbeLog(log);
   const s = probeSettings;
@@ -85,16 +200,8 @@ export function initProbePanel(log: (s: string) => void) {
 
   const run = async (what: () => Promise<boolean>) => {
     busy = true; refresh();
-    startGuard();
-    try { await what(); }
-    catch (e) { log(`${t("log.error")} ${e}`); }
-    finally {
-      stopGuard();
-      // nie im relativen Modus stehen lassen (nach einem Reset ist GRBL ohnehin wieder in G90)
-      if (machine.connected && machine.status.state !== "Alarm" && !guard.tripped) await sendG90Quiet();
-      if (guard.tripped) log(t("pr.unlockHint"));
-      busy = false; refresh();
-    }
+    try { await guarded(what, log); }
+    finally { busy = false; refresh(); }
   };
 
 
@@ -105,14 +212,7 @@ export function initProbePanel(log: (s: string) => void) {
   $("pr-plate-go")?.addEventListener("click", () => {
     if (!ready()) return;
     if (!window.confirm(t("pr.plateConfirm", { d: s.plate }))) return;
-    run(async () => {
-      log(t("pr.plateStart"));
-      if (!await touch()) return false;
-      if (!await step(`G10 L20 P0 Z${s.plate.toFixed(3)}`)) return false;
-      await liftUp(true);
-      log(t("pr.plateDone", { d: s.plate }));
-      return true;
-    });
+    run(() => plateSeq(log));
   });
 
   // ---- Werkzeuglängensensor ----
@@ -127,37 +227,13 @@ export function initProbePanel(log: (s: string) => void) {
     if (!s.sensorSet) { log(t("pr.sensorNotSet")); return; }
     const z = s.sensorH - s.material;
     if (!window.confirm(t("pr.sensorConfirm", { x: s.sx, y: s.sy, z: z.toFixed(2) }))) return;
-    run(async () => {
-      log(t("pr.sensorStart"));
-      const lifted = await preLift();
-      if (lifted === null) return false;
-      log(t("pr.phaseTravel", { x: s.sx, y: s.sy }));
-      if (!await step(`G90 G53 G0 X${s.sx.toFixed(3)} Y${s.sy.toFixed(3)}`, 60000)) return false;
-      if (!await settled()) return false;
-      // vorher hochgefahren → um so viel weiter nach unten suchen
-      if (!await touch(lifted)) return false;
-      if (!await step(`G10 L20 P0 Z${z.toFixed(3)}`)) return false;
-      await liftUp(true);
-      log(t("pr.sensorDone", { z: z.toFixed(2) }));
-      return true;
-    });
+    run(() => sensorSeq(z, log));
   });
 
   // ---- Oberfläche abtasten (Höhenkarte) ----
   let mapRunning = false, mapCancel = false;
   const mzero = $("pr-mzero");
   if (mzero) { mzero.checked = !!s.mzero; mzero.addEventListener("change", () => { s.mzero = mzero.checked ? 1 : 0; save(s); }); }
-  /** Z relativ hochfahren (away = Taster darf dabei noch geschlossen sein) */
-  const up = async (mm: number, away: boolean): Promise<boolean> => {
-    if (!(mm > 0.01)) return true;
-    guard.away = away;
-    try { return await step(`$J=G91 G21 Z${mm.toFixed(3)} F1000`) && await settled(); }
-    finally { guard.away = false; }
-  };
-  const moveXY = async (dx: number, dy: number): Promise<boolean> => {
-    if (Math.abs(dx) < 1e-4 && Math.abs(dy) < 1e-4) return true;
-    return await step(`$J=G91 G21 X${dx.toFixed(3)} Y${dy.toFixed(3)} F${MAP_FEED}`, 60000) && await settled();
-  };
   $("pr-map-go")?.addEventListener("click", () => {
     if (mapRunning) { mapCancel = true; log(t("hm.cancelling")); return; }
     if (!ready()) return;
@@ -169,41 +245,7 @@ export function initProbePanel(log: (s: string) => void) {
     if (!window.confirm(t("hm.confirm", { n: nx * ny, w: s.mx, h: s.my, hop }))) return;
     const dx = s.mx / (nx - 1), dy = s.my / (ny - 1);
     mapCancel = false; mapRunning = true;
-    run(async () => {
-      // Lage des ersten Punkts in Werkstück-Koordinaten (zwei frische Berichte, damit der Versatz sicher stimmt)
-      await freshStatus(); await freshStatus();
-      const ox = machine.status.wpos[0], oy = machine.status.wpos[1];
-      log(t("hm.start", { n: nx * ny, x: ox.toFixed(2), y: oy.toFixed(2) }));
-      const z = new Array<number>(nx * ny).fill(NaN);
-      let ci = 0, cj = 0, k = 0, top = -Infinity;
-      for (let j = 0; j < ny; j++) {
-        const cols = Array.from({ length: nx }, (_, i) => (j % 2 ? nx - 1 - i : i)); // Schlangenlinie
-        for (const i of cols) {
-          if (mapCancel) { log(t("hm.cancelled")); await up(Math.max(0, top + hop - machine.status.mpos[2]), false); return false; }
-          if (!await moveXY((i - ci) * dx, (j - cj) * dy)) return false;
-          ci = i; cj = j; k++;
-          // erster Punkt: normaler Suchweg; danach höchstens Abstand + 5 mm (die Oberfläche liegt ja ungefähr gleich hoch)
-          const zc = await touchAt(k === 1 ? Math.max(1, s.travel) : hop + 5, true);
-          if (zc === null) { log(t("hm.failedAt", { k, x: (ox + i * dx).toFixed(1), y: (oy + j * dy).toFixed(1) })); await up(hop, true); return false; }
-          if (k === 1 && s.mzero && !await step("G10 L20 P0 Z0")) return false;
-          z[j * nx + i] = zc;
-          top = Math.max(top, zc);
-          log(t("hm.point", { k, n: nx * ny, z: (zc - z[0]).toFixed(3) }));
-          if (!await up(hop, true)) return false;
-        }
-      }
-      // zurück zum ersten Punkt – vorher über den höchsten gemessenen Punkt
-      if (!await up(Math.max(0, top + hop - machine.status.mpos[2]), false)) return false;
-      if (!await moveXY(-ci * dx, -cj * dy)) return false;
-      const m: HeightMap = { x0: ox, y0: oy, dx, dy, nx, ny, z: z.map(v => +(v - z[0]).toFixed(4)), date: new Date().toISOString() };
-      setHeightMap(m);
-      setHeightMapEnabled(true);
-      const r = heightRange(m);
-      log(t("hm.done", { n: nx * ny, min: r.min.toFixed(3), max: r.max.toFixed(3) }));
-      if (r.max - r.min > hop * 0.8) log(t("hm.bigSpread", { d: (r.max - r.min).toFixed(2) }));
-      if (!s.mzero) log(t("hm.zeroHint"));
-      return true;
-    }).finally(() => { mapRunning = false; refresh(); });
+    run(() => mapSeq(nx, ny, dx, dy, hop, () => mapCancel, log)).finally(() => { mapRunning = false; refresh(); });
   });
   $("pr-map-use")?.addEventListener("change", () => setHeightMapEnabled(($("pr-map-use") as HTMLInputElement).checked));
   $("pr-map-clear")?.addEventListener("click", () => {
