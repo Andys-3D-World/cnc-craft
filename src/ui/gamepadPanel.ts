@@ -8,13 +8,32 @@ import { GamepadView, gamepadConfig, setGamepadConfig, setGamepadListener, initG
 import { GamepadAction, assignButton, buttonLabel } from "../gamepadLogic";
 import { gamepadPanelHtmlWith, gpView } from "./gamepadUi";
 import { jogNow, cfgOk } from "../jogRulesRust";
+import { options } from "../editor/editorState";
+import { loadRustUi } from "../rustUi";
 
 /** Abschnitt im Reiter „Maschine“ – gebaut in Rust (gamepadUi.ts), sonst die bisherige Fassung */
 export function gamepadPanelHtml(): string {
   return gamepadPanelHtmlWith(t);
 }
 
+/** Belegen: Rust prüft sofort (jogNow), eine Antwort mit Doppelbelegung o. Ä. gilt nicht – dann die bisherige Rechnung */
+function assignChecked(target: GamepadAction | "deadman", btn: number) {
+  const before = gamepadConfig();
+  return jogNow(["assignButton", before, target, btn], () => assignButton(before, target, btn),
+    r => cfgOk(r) && r.enabled === before.enabled && r.maxFeed === before.maxFeed && r.maxFeedZ === before.maxFeedZ);
+}
+
+/** Schalter „Rust“: die Oberfläche läuft in Rust (src-ui/gamepadw.rs); Lesen des Gamepads und Fahren bleiben in gamepad.ts */
 export function initGamepadPanel(logFn: (s: string) => void) {
+  if (!options.rust2d) { initGamepadPanelTs(logFn); return; }
+  void loadRustUi().then(ui => {
+    if (!ui?.gp_init) { initGamepadPanelTs(logFn); return; }
+    initGamepad(logFn);
+    ui.gp_init({ t, config: gamepadConfig, setConfig: setGamepadConfig, setListener: setGamepadListener, assign: assignChecked, buttonLabel, gpView });
+  });
+}
+
+export function initGamepadPanelTs(logFn: (s: string) => void) {
   initGamepad(logFn);
   const $ = <E extends HTMLElement>(id: string) => document.getElementById(id) as E | null;
   const section = $("gp-section");
@@ -37,10 +56,7 @@ export function initGamepadPanel(logFn: (s: string) => void) {
   enabled.addEventListener("change", () => setGamepadConfig({ ...gamepadConfig(), enabled: enabled.checked }));
   // belegen: Rust rechnet sofort (WebAssembly), eine Antwort mit Doppelbelegung o. Ä. gilt nicht – dann das Fenster
   const assign = (target: GamepadAction | "deadman", btn: number) => {
-    const before = gamepadConfig();
-    const next = jogNow(["assignButton", before, target, btn], () => assignButton(before, target, btn),
-      r => cfgOk(r) && r.enabled === before.enabled && r.maxFeed === before.maxFeed && r.maxFeedZ === before.maxFeedZ);
-    setGamepadConfig(next);
+    setGamepadConfig(assignChecked(target, btn));
     fill();
   };
   deadman.addEventListener("change", () => assign("deadman", parseInt(deadman.value, 10)));
