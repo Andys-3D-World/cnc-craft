@@ -5,7 +5,9 @@
  * Enter = Punkt/Form setzen, Esc = Felder schließen (die Zeichnung läuft weiter). Ein Klick auf die
  * Zeichenfläche setzt ebenfalls – mit den getippten Werten.
  */
-import { t } from "../i18n/i18n";
+import { t, keysWithPrefix } from "../i18n/i18n";
+import { options } from "./editorState";
+import { loadRustUi, rustUiNow } from "../rustUi";
 import { isInch, unitName } from "../units";
 import { MM_TO_PIXEL } from "../shapeTransform";
 import { fieldsFor, FieldSpec, Lock, typedAngle, typedLen } from "./typedValues";
@@ -20,6 +22,8 @@ let box: HTMLDivElement | null = null;
 let inputs: HTMLInputElement[] = [];
 let specs: FieldSpec[] = [];
 let mouse = { x: 0, y: 0 };
+/** Schalter „Rust“: die Felder baut src-ui/typedw.rs (gleiche Teile und Klassen, Rechnung aus inputs.rs) */
+let rui: any = null;
 
 // Maus-Position auf dem Bildschirm merken (gilt auch in der 3D-Ansicht, die die Maus umrechnet)
 if (typeof window !== "undefined") {
@@ -38,10 +42,11 @@ function placeBox() {
   box.style.top = `${Math.max(4, y)}px`;
 }
 
-export function typedOpen(): boolean { return !!box; }
+export function typedOpen(): boolean { return rui ? !!rui.typed_is_open() : !!box; }
 
 /** Die getippten Werte: Längen in Zeichen-Einheiten (Welt-Pixel), Winkel in Grad */
 export function typedLock(): Lock {
+  if (rui) return rui.typed_lock() as Lock;
   const lock: Lock = {};
   if (!box) return lock;
   specs.forEach((sp, i) => {
@@ -60,6 +65,13 @@ export function openTypedBox(tool: string, first: string, hooks: TypedHooks, foc
   const f = fieldsFor(tool);
   if (!f) return false;
   closeTypedBox();
+  const ru = options.rust2d ? rustUiNow() : null;
+  if (options.rust2d && !ru) void loadRustUi();
+  if (ru?.typed_open) {
+    rui = ru;
+    const texts = Object.fromEntries(keysWithPrefix("typed.").map(k => [k, t(k)]));
+    return ru.typed_open(tool, first, focus, mouse.x, mouse.y, unitName(), JSON.stringify(texts), { ...hooks, inch: () => isInch() });
+  }
   specs = f;
   box = document.createElement("div");
   box.className = "typed-box";
@@ -111,6 +123,8 @@ export function openTypedBox(tool: string, first: string, hooks: TypedHooks, foc
 }
 
 export function closeTypedBox() {
+  rui?.typed_close();
+  rui = null;
   box?.remove();
   box = null;
   inputs = [];

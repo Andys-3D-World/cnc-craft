@@ -79,6 +79,10 @@ mod camwarp;
 mod camalign;
 mod matw;
 mod fontpick;
+mod typedw;
+#[path = "../src-tauri/src/inputs.rs"]
+#[allow(dead_code, unused_imports)]
+mod inputs;
 #[path = "../src-tauri/src/materialdetect.rs"]
 #[allow(dead_code, unused_imports)]
 mod materialdetect;
