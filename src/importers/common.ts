@@ -2,7 +2,7 @@
  * GEMEINSAME HELFER FÜR ALLE DATEI-IMPORTE
  *
  * Alle Importer liefern ihr Ergebnis in Millimetern mit Y nach OBEN
- * (wie an der Maschine). Kurven werden in kurze Geraden zerlegt,
+ * (wie an der Maschine). Kurven werden (in Rust) in kurze Geraden zerlegt,
  * Kreise bleiben als echte Kreise erhalten (werden dann mit G2 gefräst).
  */
 import { rustNowBin } from "../wasm/rustNow.ts";
@@ -26,59 +26,7 @@ export function emptyResult(): ImportResult {
   return { paths: [], circles: [], texts: [], warnings: [], info: "" };
 }
 
-/** Maximale Abweichung beim Zerlegen von Kurven in Geraden (mm) */
-export const CURVE_TOL = 0.01;
-
-// =====================================================================
-// 2D-MATRIX:  x' = a*x + c*y + e,  y' = b*x + d*y + f   (wie in SVG/PDF)
-// =====================================================================
-
-export type Mat = [number, number, number, number, number, number];
-
-
-export function matMul(m: Mat, n: Mat): Mat {
-  // Ergebnis: erst n, dann m anwenden
-  return [
-    m[0] * n[0] + m[2] * n[1],
-    m[1] * n[0] + m[3] * n[1],
-    m[0] * n[2] + m[2] * n[3],
-    m[1] * n[2] + m[3] * n[3],
-    m[0] * n[4] + m[2] * n[5] + m[4],
-    m[1] * n[4] + m[3] * n[5] + m[5]
-  ];
-}
-
-export function matApply(m: Mat, x: number, y: number): Pt {
-  return { x: m[0] * x + m[2] * y + m[4], y: m[1] * x + m[3] * y + m[5] };
-}
-
-export function matTranslate(tx: number, ty: number): Mat { return [1, 0, 0, 1, tx, ty]; }
-export function matScale(sx: number, sy: number): Mat { return [sx, 0, 0, sy, 0, 0]; }
-
-/** Mittlerer Vergrößerungsfaktor einer Matrix (für Kurven-Genauigkeit) */
-export function matScaleFactor(m: Mat): number {
-  return Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2])) || 1;
-}
-
-/** Ist die Matrix ohne Verzerrung (Kreise bleiben Kreise)? */
-export function matIsUniform(m: Mat): boolean {
-  const sx = Math.hypot(m[0], m[1]), sy = Math.hypot(m[2], m[3]);
-  const dot = m[0] * m[2] + m[1] * m[3];
-  return Math.abs(sx - sy) < 1e-6 * Math.max(sx, sy) && Math.abs(dot) < 1e-6 * sx * sy;
-}
-
-// =====================================================================
-// KURVEN ZERLEGEN
-// =====================================================================
-
-
-
-/** Anzahl Teilstücke für einen Bogen mit Radius r und Winkel sweep */
-export function arcSegments(r: number, sweep: number, tol: number): number {
-  if (r <= tol) return Math.max(2, Math.ceil(Math.abs(sweep) / (Math.PI / 4)));
-  const step = 2 * Math.acos(Math.max(-1, 1 - tol / r));
-  return Math.min(2000, Math.max(2, Math.ceil(Math.abs(sweep) / step)));
-}
+// Matrizen und das Zerlegen von Kurven rechnen die Importer in Rust (importsvg.rs, importplt.rs, svgdoc.rs …).
 
 /**
  * Offene Linien zu Konturen verbinden – nur in Rust (src-wasm/importjoin.rs, Befehl import_join); ohne Antwort ein Fehler.

@@ -55,7 +55,7 @@ fn or0(v: Option<f64>) -> f64 {
     v.filter(|v| *v != 0.0 && !v.is_nan()).unwrap_or(0.0)
 }
 /// `s.trim().split(/[\s,]+/)` – Teile zwischen Läufen aus Leerzeichen/Kommas (am Anfang ein leerer Teil, wenn ein Komma vorne steht)
-fn js_split(s: &str) -> Vec<f64> {
+pub(crate) fn js_split(s: &str) -> Vec<f64> {
     let t = s.trim_matches(js_space);
     let mut out = Vec::new();
     let mut cur = String::new();

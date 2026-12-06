@@ -34,6 +34,7 @@ pub mod shapelib;
 pub mod tcread;
 pub mod camwin;
 pub mod zipread;
+pub mod svgdoc;
 
 #[path = "../src-tauri/src/jsmath.rs"] pub mod jsmath;
 #[path = "../src-tauri/src/gcodesim.rs"] pub mod gcodesim;
@@ -1061,6 +1062,15 @@ fn dispatch_bin(cmd: &str, data: &[u8]) -> Result<Vec<u8>, String> {
                 Err(e) => bin_with_head(&json!({ "err": e }), &[]),
             })
         }
+        // SVG-Datei lesen (svgdoc.rs): Kopf { paths: [[n, closed, key, layer]], circles: [[key, layer]], skippedPath,
+        // skippedText, skippedImage, w, h } und alle Punkte als f64 (Pfade, dann Kreise cx, cy, r) – oder { err }
+        "svg_doc" => Ok(match svgdoc::read(&String::from_utf8_lossy(data)) {
+            Ok(d) => {
+                let (head, nums) = svgdoc::to_bin(&d);
+                bin_with_head(&head, &[&nums])
+            }
+            Err(e) => bin_with_head(&json!({ "err": e }), &[]),
+        }),
         // ZIP: Inhaltsverzeichnis (zipread.rs). Antwort: Kopf { names, cand } oder { err: "zip-invalid" }
         "zip_list" => Ok(match zipread::directory(data) {
             Ok(d) => bin_with_head(&json!({ "names": d.iter().map(|i| i.name.as_str()).collect::<Vec<_>>(),
