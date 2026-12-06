@@ -13,6 +13,8 @@ import { openMaterialDb } from "./materialDbDialog";
 import { fmtDia } from "../units";
 import { drawOptions, type SelOpt } from "./rustLists";
 import { panelHtml } from "./panelTpl";
+import { options } from "../editor/editorState";
+import { loadRustUi } from "../rustUi";
 
 const MIXED = "__mixed__";
 const OTHER = "__other__";
@@ -97,6 +99,7 @@ function statusText(shapes: any[]): string {
 
 /** Auswahlliste und Text anpassen – aus der Zeichenschleife, macht nur bei Änderungen etwas */
 export function refreshMillProfilePicker(force = false) {
+  if (rustRefresh) { rustRefresh(force); return; }
   const sel = document.getElementById("mprof-select") as HTMLSelectElement | null;
   if (!sel) return;
   const shapes = selectedShapes();
@@ -129,6 +132,29 @@ export function refreshMillProfilePicker(force = false) {
 
 /** Einmal beim Start (nachdem das rechte Panel gezeichnet ist) */
 export function initMillProfilePicker(redraw: () => void) {
+  // Schalter „Rust“: Liste, Text und Anwenden macht src-ui/mprofw.rs; die Werte rechnet weiter cutdata.rs
+  if (options.rust2d) {
+    const host = {
+      t, redraw, profiles: () => getMillProfiles(), materials: () => MATERIALS, materialName: (id: string) => materialName(id),
+      calcCutData: (tool: any, id: string) => calcCutData(tool, id, toolSettings), toolForShape: (s: any) => toolForShape(s),
+      makeCutData: (tool: any, v: any, label: string, src: string) => makeCutData(tool, v, label, src, toolSettings),
+      cleanCutData: (x: any) => cleanCutData(x), extraOps: (s: any) => extraOps(s), getTool: (id: string) => getTool(id), activeTool: () => activeTool,
+      fmtDia: (d: number) => fmtDia(d), confirm: (s: string) => window.confirm(s), openDb: () => openMaterialDb(),
+      ev: { profiles: MILL_PROFILES_CHANGED, tools: TOOLS_CHANGED },
+    };
+    void loadRustUi().then(ui => {
+      if (ui?.mill_profile_init) rustRefresh = ui.mill_profile_init(host);
+      else initMillProfilePickerTs(redraw);
+    });
+    return;
+  }
+  initMillProfilePickerTs(redraw);
+}
+
+/** Schalter „Rust“: refresh aus src-ui/mprofw.rs */
+let rustRefresh: ((force: boolean) => void) | null = null;
+
+function initMillProfilePickerTs(redraw: () => void) {
   const sel = document.getElementById("mprof-select") as HTMLSelectElement | null;
   if (!sel) return;
   sel.addEventListener("change", () => {
