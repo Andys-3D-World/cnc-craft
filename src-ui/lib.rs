@@ -35,6 +35,7 @@ mod gear;
 mod gref;
 mod heal;
 mod fixw;
+mod qrw;
 mod hinge;
 mod joint;
 mod keepw;

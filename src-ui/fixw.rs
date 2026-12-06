@@ -16,23 +16,23 @@ use wasm_bindgen_futures::{spawn_local, JsFuture};
 
 // ------------------------------------------------------------------ Helfer
 
-fn get(o: &JsValue, k: &str) -> JsValue {
+pub(crate) fn get(o: &JsValue, k: &str) -> JsValue {
     if o.is_null() || o.is_undefined() {
         return JsValue::UNDEFINED;
     }
     Reflect::get(o, &k.into()).unwrap_or(JsValue::UNDEFINED)
 }
-fn num(o: &JsValue, k: &str) -> f64 {
+pub(crate) fn num(o: &JsValue, k: &str) -> f64 {
     get(o, k).as_f64().unwrap_or(f64::NAN)
 }
-fn arr(v: &JsValue) -> Vec<JsValue> {
+pub(crate) fn arr(v: &JsValue) -> Vec<JsValue> {
     if Array::is_array(v) {
         Array::from(v).iter().collect()
     } else {
         vec![]
     }
 }
-fn obj(kv: &[(&str, JsValue)]) -> JsValue {
+pub(crate) fn obj(kv: &[(&str, JsValue)]) -> JsValue {
     let o = Object::new();
     for (k, v) in kv {
         let _ = Reflect::set(&o, &(*k).into(), v);
@@ -40,11 +40,11 @@ fn obj(kv: &[(&str, JsValue)]) -> JsValue {
     o.into()
 }
 /// `x.toFixed(d)`
-fn fixed(v: f64, d: u8) -> String {
+pub(crate) fn fixed(v: f64, d: u8) -> String {
     js_sys::Number::from(v).to_fixed(d).map(String::from).unwrap_or_default()
 }
 /// `String(v)`
-fn js_str(v: f64) -> String {
+pub(crate) fn js_str(v: f64) -> String {
     js_sys::Number::from(v).to_string_with_radix(10).map(String::from).unwrap_or_default()
 }
 /// Math.max (NaN bleibt NaN)
@@ -61,11 +61,11 @@ fn esc(s: &str) -> String {
         .replace('>', "&gt;")
         .replace('"', "&quot;")
 }
-fn storage() -> Option<web_sys::Storage> {
+pub(crate) fn storage() -> Option<web_sys::Storage> {
     web_sys::window()?.local_storage().ok().flatten()
 }
 /// `JSON.parse(localStorage.getItem(key) || "{}")` – None bei Fehlern
-fn saved(key: &str) -> Option<JsValue> {
+pub(crate) fn saved(key: &str) -> Option<JsValue> {
     let s = storage()?
         .get_item(key)
         .ok()
@@ -84,29 +84,29 @@ fn saved_num(s: &JsValue, k: &str) -> Option<f64> {
     let v = js_sys::Number::new(&get(s, k)).value_of();
     (v.is_finite() && v >= 0.0).then_some(v)
 }
-fn store(key: &str, o: &JsValue) {
+pub(crate) fn store(key: &str, o: &JsValue) {
     if let (Some(st), Ok(s)) = (storage(), JSON::stringify(o)) {
         let _ = st.set_item(key, &String::from(s));
     }
 }
 
 #[derive(Clone)]
-struct Host(JsValue);
+pub(crate) struct Host(pub(crate) JsValue);
 impl Host {
-    fn call(&self, k: &str, args: &[JsValue]) -> JsValue {
+    pub(crate) fn call(&self, k: &str, args: &[JsValue]) -> JsValue {
         let Ok(f) = get(&self.0, k).dyn_into::<Function>() else {
             return JsValue::UNDEFINED;
         };
         f.apply(&JsValue::NULL, &args.iter().collect::<Array>())
             .unwrap_or(JsValue::UNDEFINED)
     }
-    fn t(&self, k: &str) -> String {
+    pub(crate) fn t(&self, k: &str) -> String {
         self.call("t", &[k.into()]).as_string().unwrap_or_else(|| k.to_string())
     }
-    fn tv(&self, k: &str, vars: &[(&str, JsValue)]) -> String {
+    pub(crate) fn tv(&self, k: &str, vars: &[(&str, JsValue)]) -> String {
         self.call("t", &[k.into(), obj(vars)]).as_string().unwrap_or_else(|| k.to_string())
     }
-    fn log(&self, s: &str) {
+    pub(crate) fn log(&self, s: &str) {
         self.call("log", &[s.into()]);
     }
 }
@@ -235,7 +235,7 @@ fn make_calc(
         ],
     )
 }
-fn mcall(o: &JsValue, k: &str, args: &[JsValue]) -> JsValue {
+pub(crate) fn mcall(o: &JsValue, k: &str, args: &[JsValue]) -> JsValue {
     match get(o, k).dyn_into::<Function>() {
         Ok(f) => f.apply(o, &args.iter().collect::<Array>()).unwrap_or(JsValue::UNDEFINED),
         Err(_) => JsValue::UNDEFINED,
@@ -806,7 +806,7 @@ pub fn thickness_open(host: JsValue) -> Result<(), JsValue> {
 const INLAY_KEY: &str = "cnc_craft_inlay";
 
 /// Set.has: SameValueZero
-fn same_value_zero(a: &JsValue, b: &JsValue) -> bool {
+pub(crate) fn same_value_zero(a: &JsValue, b: &JsValue) -> bool {
     match (a.as_f64(), b.as_f64()) {
         (Some(x), Some(y)) => x == y || (x.is_nan() && y.is_nan()),
         _ => Object::is(a, b),
