@@ -101,6 +101,7 @@ mod reimppw;
 mod toolpkw;
 mod gendlgw;
 mod exportw;
+mod photow;
 #[path = "../src-tauri/src/remnants.rs"]
 mod remnants;
 #[path = "../src-wasm/serialtext.rs"]

@@ -10,7 +10,7 @@ import { t, ascii, tMm } from "../i18n/i18n";
 import { getTools, MillingTool, DEFAULT_PLUNGE } from "../toolLibrary";
 import { spindleCode } from "../spindleDir";
 import { loadGcodeFromText } from "../machineStream";
-import { bedSizeMm } from "../editor/editorState";
+import { bedSizeMm, options } from "../editor/editorState";
 import { loadImage, toGray } from "../importers/imageTrace";
 import { resampleGray } from "../relief/imageRelief.ts";
 import { withPost, postedText, postFileName, postExtensions } from "../post/postExport";
@@ -18,6 +18,7 @@ import { coneDepth, photoRun, PhotoOpts, PhotoPlan, tooMuch, widthAtDepth } from
 import { dialogCalc } from "../dialogCalc";
 import { Frame, fBtn, fCheck, fNum, fSel, openFrame } from "./formWindow";
 import { smallStart } from "../rustSmallPaint";
+import { loadRustUi } from "../rustUi";
 
 const KEY = "cnc_craft_photo_vcarve";
 const SAFE_Z = 5.0; // wie cam.ts
@@ -58,7 +59,21 @@ export function photoGcodeTs(r: PhotoOut, o: PhotoOpts, tool: MillingTool): stri
   ].join("\n") + "\n";
 }
 
+/** Fenster öffnen – mit dem Schalter „Rust“ als Rust-Teil (src-ui/photow.rs), sonst wie bisher */
 export async function openPhotoVcarve(name: string, bytes: Uint8Array, log: (s: string) => void) {
+  const ui = options.rust2d ? await loadRustUi() : null;
+  if (!ui?.photo_vcarve_open) return openPhotoVcarveTs(name, bytes, log);
+  // Rust hält Werte, Vorschau und Hinweise; Rechnen, Fenster-Rahmen, G-Code, Laden und Speichern bleiben hier
+  const host = {
+    t, isLathe, getTools, loadImage, toGray, bedSizeMm, resampleGray, photoRun, dialogCalc, openFrame, fNum, fSel, fCheck, fBtn, smallStart,
+    DEFAULT_PLUNGE, photoGcode, loadGcodeFromText, postFileName, postExtensions, save,
+    gcodeText: (r: PhotoOut, p: PhotoOpts, tool: MillingTool, lg: (s: string) => void) => postedText(withPost(() => photoGcode(r, p, tool)), lg),
+    writeText: (p: string, text: string) => writeFile(p, new TextEncoder().encode(text)),
+  };
+  return ui.photo_vcarve_open(host, name, bytes, log);
+}
+
+export async function openPhotoVcarveTs(name: string, bytes: Uint8Array, log: (s: string) => void) {
   if (isLathe()) { log(t("deco.onlyMill")); return; }
   document.getElementById("pvc-overlay")?.remove();
   const tools = getTools().filter(x => (x.type === "vbit" || x.type === "chamfer") && x.angle > 0);
