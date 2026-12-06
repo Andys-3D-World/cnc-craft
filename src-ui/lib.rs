@@ -83,6 +83,7 @@ mod typedw;
 mod resizew;
 mod flyw;
 mod serialw;
+mod rpwire;
 #[path = "../src-wasm/serialtext.rs"]
 #[allow(dead_code, unused_imports)]
 mod serialtext;

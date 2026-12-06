@@ -39,6 +39,8 @@ import { arcFit, loadArcFit, saveArcFit, clampArcTol } from "../arcFit";
 import { SKIN_DEFAULT, SKIN_MIN, SKIN_MAX, SKIN_FEED_MIN } from "../onionSkin";
 import { postRowsHtml, initPostPanel } from "./postPanel";
 import { rightPanelHtml } from "./rightPanelHtml";
+import { options } from "../editor/editorState";
+import { loadRustUi } from "../rustUi";
 
 const CONSOLE_KEY = "cnc_craft_console_collapsed";
 const ADV_KEY = "cnc_craft_mill_advanced";
@@ -95,6 +97,20 @@ export function renderRightPanel(container: HTMLElement) {
   // Vorschub in Kurven anpassen (gemerkt, gilt für alle Formen)
   loadFeedAdapt();
   loadArcFit();
+
+  // Post-Prozessor für die gespeicherte Datei (nur Fräse)
+  initPostPanel(container);
+
+  // Schalter „Rust“: die Verdrahtung macht src-ui/rpwire.rs (gleiches Verhalten); ohne Rust-Teil wie bisher
+  if (options.rust2d) {
+    const host = { arcFit, feedAdapt, sectionOpen: (k: string, o: boolean) => setSectionOpen(k, o), t: (k: string) => t(k) };
+    void loadRustUi().then(ui => ui?.right_panel_wire ? ui.right_panel_wire(container, host) : wireRightPanelTs(container));
+    return;
+  }
+  wireRightPanelTs(container);
+}
+
+function wireRightPanelTs(container: HTMLElement) {
   const afOn = container.querySelector<HTMLInputElement>("#arc-fit-on")!, afTol = container.querySelector<HTMLInputElement>("#arc-fit-tol")!;
   const afShow = () => { afOn.checked = arcFit.on; afTol.value = String(arcFit.tol); afTol.disabled = !arcFit.on; };
   afShow();
@@ -105,9 +121,6 @@ export function renderRightPanel(container: HTMLElement) {
   faShow();
   faOn.addEventListener("change", () => { feedAdapt.on = faOn.checked; saveFeedAdapt(); faShow(); });
   faMin.addEventListener("change", () => { const v = parseFloat(faMin.value); if (Number.isFinite(v)) feedAdapt.minPct = clampPct(v); saveFeedAdapt(); faShow(); });
-
-  // Post-Prozessor für die gespeicherte Datei (nur Fräse)
-  initPostPanel(container);
 
   // „Erweitert“ offen oder zu: gemerkt
   const adv = container.querySelector<HTMLDetailsElement>("#rp-adv-mill")!;
