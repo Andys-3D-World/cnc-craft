@@ -102,6 +102,7 @@ mod toolpkw;
 mod gendlgw;
 mod exportw;
 mod photow;
+mod spindlew;
 #[path = "../src-tauri/src/remnants.rs"]
 mod remnants;
 #[path = "../src-wasm/serialtext.rs"]

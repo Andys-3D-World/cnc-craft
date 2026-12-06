@@ -24,6 +24,8 @@ import { currentMachine } from "./machineWizard";
 import { plasmaSettings } from "../plasmaCuts";
 import { spindleCode, spindleInverted, setSpindleInverted } from "../spindleDir";
 import { panelHtml } from "./panelTpl";
+import { options } from "../editor/editorState";
+import { loadRustUi } from "../rustUi";
 
 const KEY_RPM = "cnc_craft_spindle_rpm";
 const KEY_DIR = "cnc_craft_spindle_dir";
@@ -60,7 +62,39 @@ export function thcLines(on: boolean): string | null {
   return null;
 }
 
+/** Befehle nacheinander (Klick-Reihenfolge bleibt erhalten, auch beim schnellen Loslassen) */
+function makeQueue(log: (s: string) => void): (lines: string[]) => Promise<void> {
+  let chain: Promise<void> = Promise.resolve();
+  return (lines: string[]) => {
+    chain = chain.catch(() => {}).then(async () => {
+      for (const l of lines) await send(l);
+    }).catch(e => log(`${t("log.error")} ${e}`));
+    return chain;
+  };
+}
+
+/**
+ * Mit dem Schalter „Rust“ verbindet src-ui/spindlew.rs den Bereich (Anzeige, Prüfen, Halten zum Feuern); gesendet wird
+ * nur hier (queue, realtime, setOverride). fireGuard: zweite Zeitgrenze beim Feuern – schickt M5, falls der Rust-Teil
+ * nicht mehr antwortet (sonst nimmt er sie mit fireUnguard beim Ausschalten weg).
+ */
 export function initSpindlePanel(log: (s: string) => void) {
+  if (!options.rust2d) { initSpindlePanelTs(log); return; }
+  void loadRustUi().then(ui => {
+    if (!ui?.spindle_init) { initSpindlePanelTs(log); return; }
+    const queue = makeQueue(log);
+    let guard = 0;
+    ui.spindle_init({
+      t, log, machine, RT, MACHINE_EVENT, plasmaSettings, latheSettings, isLathe, canCommand, maxSpindle, thcLines,
+      spindleCode, spindleInverted, setSpindleInverted, laserFire, realtime, setOverride, queue,
+      confirm: (s: string) => window.confirm(s),
+      fireGuard: (ms: number) => { clearTimeout(guard); guard = window.setTimeout(() => { guard = 0; if (machine.connected) void queue(["M5"]); }, ms + 250); },
+      fireUnguard: () => { clearTimeout(guard); guard = 0; },
+    });
+  });
+}
+
+export function initSpindlePanelTs(log: (s: string) => void) {
   const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T | null;
   const rpmIn = $<HTMLInputElement>("sp-rpm");
   const lfPower = $<HTMLInputElement>("lf-power");
@@ -102,13 +136,7 @@ export function initSpindlePanel(log: (s: string) => void) {
   }
 
   // Befehle nacheinander (Klick-Reihenfolge bleibt erhalten, auch beim schnellen Loslassen)
-  let chain: Promise<void> = Promise.resolve();
-  const queue = (lines: string[]) => {
-    chain = chain.catch(() => {}).then(async () => {
-      for (const l of lines) await send(l);
-    }).catch(e => log(`${t("log.error")} ${e}`));
-    return chain;
-  };
+  const queue = makeQueue(log);
 
   // ---------------- Spindel ----------------
   let spOn: "" | "M3" | "M4" = ""; // zuletzt selbst geschaltet (falls das Board kein "A:" meldet)
