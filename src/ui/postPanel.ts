@@ -3,7 +3,9 @@
  * the notes next to the choice say what has not run on a real machine.
  */
 import { t } from "../i18n/i18n";
-import { postById } from "../post/posts";
+import { postById, POSTS } from "../post/posts";
+import { options } from "../editor/editorState";
+import { loadRustUi } from "../rustUi";
 import { postSetting, loadPostSetting, savePostSetting } from "../post/postSetting";
 import { panelHtml } from "./panelTpl";
 
@@ -15,6 +17,16 @@ export function postRowsHtml(): string {
 
 export function initPostPanel(root: HTMLElement) {
   loadPostSetting();
+  // Schalter „Rust“: die Zeilen verdrahtet src-ui/postw.rs (gleiches Verhalten); ohne Rust-Teil wie bisher
+  if (options.rust2d) {
+    const host = { posts: POSTS, setting: postSetting, t: (k: string, v?: Record<string, string>) => t(k, v) };
+    void loadRustUi().then(ui => ui?.post_panel_init ? ui.post_panel_init(root, host) : initPostPanelTs(root));
+    return;
+  }
+  initPostPanelTs(root);
+}
+
+function initPostPanelTs(root: HTMLElement) {
   const id = root.querySelector<HTMLSelectElement>("#post-id"), unit = root.querySelector<HTMLSelectElement>("#post-unit");
   const tools = root.querySelector<HTMLSelectElement>("#post-tools"), toolsRow = root.querySelector<HTMLElement>("#post-tools-row");
   const note = root.querySelector<HTMLElement>("#post-note");

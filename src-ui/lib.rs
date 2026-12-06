@@ -84,6 +84,7 @@ mod resizew;
 mod flyw;
 mod serialw;
 mod rpwire;
+mod postw;
 #[path = "../src-wasm/serialtext.rs"]
 #[allow(dead_code, unused_imports)]
 mod serialtext;
