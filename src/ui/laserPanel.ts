@@ -16,6 +16,8 @@ import {
 } from "../laserLayers";
 import { getMachineMode, setMachineMode, MODE_CHANGED, MachineMode } from "../machineMode";
 import { panelHtml } from "./panelTpl";
+import { options } from "../editor/editorState";
+import { loadRustUi } from "../rustUi";
 
 function state(): any {
   return (window as any).cncState;
@@ -51,6 +53,20 @@ export function laserSettingsHtml(): string {
 let lastSig = "";
 
 export function initLaserPanel(redraw: () => void) {
+  // Schalter „Rust“: den Abschnitt verdrahtet src-ui/laserw.rs (gleiches Verhalten); ohne Rust-Teil wie bisher
+  if (options.rust2d) {
+    const host = {
+      t: (k: string, v?: Record<string, string | number>) => t(k, v), mode: getMachineMode, setMode: (m: MachineMode) => setMachineMode(m),
+      getLayer, openLayerDialog, moveLayer, setActiveLayer, settings: laserSettings, set: (p: any) => setLaserSettings(p),
+      selected: selectedShapes, refresh: (f: boolean) => refreshLaserPanel(f), redraw,
+    };
+    void loadRustUi().then(ui => ui?.laser_panel_init ? ui.laser_panel_init(host) : initLaserPanelTs(redraw));
+    return;
+  }
+  initLaserPanelTs(redraw);
+}
+
+function initLaserPanelTs(redraw: () => void) {
   // ---- Umschalter ----
   const syncSwitch = () => {
     const m = getMachineMode();

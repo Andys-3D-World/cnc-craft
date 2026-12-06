@@ -89,6 +89,7 @@ mod stockw;
 mod plotw;
 mod plasmaw;
 mod rotaryw;
+mod laserw;
 #[path = "../src-tauri/src/remnants.rs"]
 mod remnants;
 #[path = "../src-wasm/serialtext.rs"]
