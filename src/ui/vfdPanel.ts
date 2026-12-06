@@ -11,6 +11,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { t, T } from "../i18n/i18n";
 import { listPorts } from "../machine";
 import { VFD_UNITS, vfdEsc as esc, vfdErr, vfdField, vfdPanelHtmlWith, vfdReg, vfdSetRpm, vfdStatusView } from "./vfdUi";
+import { options } from "../editor/editorState";
+import { loadRustUi } from "../rustUi";
 
 const KEY = "cnc_craft_vfd";
 const CUSTOM = "custom";
@@ -250,7 +252,18 @@ async function command(cmd: string, args: Record<string, unknown>, okKey: string
   }
 }
 
+/** Schalter „Rust“: der ganze Abschnitt läuft in Rust (src-ui/vfdw.rs); die Befehle an den Umrichter gehen weiter über
+ *  invoke von hier (dieselben Tauri-Befehle). Ohne Rust: initVfdPanelTs. */
 export function initVfdPanel(appendToConsole: (s: string) => void) {
+  if (!options.rust2d) { initVfdPanelTs(appendToConsole); return; }
+  void loadRustUi().then(ui => ui?.vfd_init ? ui.vfd_init({
+    t, T, log: appendToConsole, esc, errText, listPorts,
+    invoke: (cmd: string, args?: Record<string, unknown>) => invoke(cmd, args),
+    reg: vfdReg, field: vfdField, setRpm: vfdSetRpm, statusView: vfdStatusView,
+  }) : initVfdPanelTs(appendToConsole));
+}
+
+export function initVfdPanelTs(appendToConsole: (s: string) => void) {
   log = appendToConsole;
   load();
   const section = $("vfd-section");
