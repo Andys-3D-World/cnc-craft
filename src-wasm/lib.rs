@@ -24,6 +24,7 @@ pub mod toolnote;
 pub mod laserfire;
 pub mod rightpanel;
 pub mod tcfloat;
+pub mod vfdui;
 
 #[path = "../src-tauri/src/jsmath.rs"] pub mod jsmath;
 #[path = "../src-tauri/src/gcodesim.rs"] pub mod gcodesim;
@@ -176,6 +177,9 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
         "right_panel" => rightpanel::run(a)?,
         // Werkzeugwechsel-Fenster (tcfloat.rs, früher render() in src/ui/toolChangeDialog.ts)
         "tc_float" => tcfloat::run(a)?,
+        // Frequenzumrichter-Fenster (vfdui.rs, früher in src/ui/vfdPanel.ts)
+        "vfd_panel" => vfdui::panel(a)?,
+        "vfd_ui" => vfdui::run(a)?,
         "facing_gcode" => {
             let texts = a["texts"].as_object().ok_or("facing_gcode: texts")?.iter().map(|(k, v)| (k.clone(), v.as_str().unwrap_or("").to_string())).collect();
             let num = |k: &str| a.get(k).and_then(|v| v.as_f64()).unwrap_or(f64::NAN);

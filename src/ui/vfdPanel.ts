@@ -8,8 +8,9 @@
  * Gespeichert unter cnc_craft_vfd (wird über settingsStore.ts mitgesichert).
  */
 import { invoke } from "@tauri-apps/api/core";
-import { t, T, tip } from "../i18n/i18n";
+import { t, T } from "../i18n/i18n";
 import { listPorts } from "../machine";
+import { VFD_UNITS, vfdEsc as esc, vfdErr, vfdField, vfdPanelHtmlWith, vfdReg, vfdSetRpm, vfdStatusView } from "./vfdUi";
 
 const KEY = "cnc_craft_vfd";
 const CUSTOM = "custom";
@@ -32,7 +33,7 @@ interface Settings {
   custom: VfdProfile;
 }
 
-const UNITS: SpeedUnit[] = ["hz100", "hz10", "rpm", "percent100"];
+const UNITS: readonly SpeedUnit[] = VFD_UNITS;
 
 function defaults(): Settings {
   return {
@@ -52,17 +53,9 @@ let polling = false;
 let failCount = 0;
 let log: (s: string) => void = () => {};
 
-function esc(v: string): string {
-  return String(v).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] as string));
-}
 const hex = (n: number) => "0x" + n.toString(16).toUpperCase().padStart(4, "0");
-/** "0x2000", "2000h" oder dezimal -> Zahl 0 … 65535 (null = leer/ungültig) */
-function num(v: string): number | null {
-  const x = v.trim().toLowerCase();
-  if (!x) return null;
-  const n = x.startsWith("0x") ? parseInt(x.slice(2), 16) : x.endsWith("h") ? parseInt(x.slice(0, -1), 16) : Number(x);
-  return Number.isInteger(n) && n >= 0 && n <= 0xFFFF ? n : null;
-}
+/** "0x2000", "2000h" oder dezimal -> Zahl 0 … 65535 (null = leer/ungültig) – Rust (vfdUi.ts) */
+const num = vfdReg;
 
 function load() {
   try {
@@ -76,91 +69,15 @@ function profile(): VfdProfile | undefined {
   return s.profile === CUSTOM ? s.custom : profiles.find(p => p.id === s.profile);
 }
 
-/** Fehler aus Rust (modbus.rs / vfd.rs) -> verständlicher Text */
+/** Fehler aus Rust (modbus.rs / vfd.rs) -> verständlicher Text (welcher Text: vfdUi.ts) */
 function errText(e: unknown): string {
-  const m = String(e);
-  if (m.startsWith("modbus-timeout")) return t("vfd.err.timeout");
-  if (m.startsWith("modbus-crc")) return t("vfd.err.crc");
-  if (m.startsWith("modbus-exception")) return t("vfd.err.exception", { code: m.split(":")[1]?.trim() || "?" });
-  if (m.startsWith("modbus-frame")) return t("vfd.err.frame");
-  if (m.startsWith("modbus-io")) return t("vfd.err.io", { e: m.slice(m.indexOf(":") + 1).trim() });
-  if (m === "vfd-unit") return t("vfd.err.unit");
-  if (m === "vfd-range") return t("vfd.err.range");
-  if (m === "vfd-profile") return t("vfd.err.profile");
-  if (m === "not connected") return t("vfd.err.notConnected");
-  return m;
+  const r = vfdErr(String(e));
+  return "raw" in r ? r.raw : t(r.k, r.p);
 }
 
+/** Abschnitt im Reiter „Maschine“ – gebaut in Rust (vfdUi.ts), sonst die bisherige Fassung */
 export function vfdPanelHtml(): string {
-  const unitOpts = () => UNITS.map(u => `<option value="${u}" data-i18n="vfd.unit.${u}">${esc(t("vfd.unit." + u))}</option>`).join("");
-  const readOpts = `<option value="holding">03</option><option value="input">04</option>`;
-  const reg = (k: string, label: string, extra = "") =>
-    `<label class="ws-field" ${tip(label + "Tip")}><span>${T(label)}</span><input type="text" data-r="${k}" spellcheck="false" ${extra}></label>`;
-  return `
-    <div class="menu-section-unified only-mill" id="vfd-section">
-      <h3 class="menu-trigger">${T("vfd.title")}</h3>
-      <div class="menu-body rp-box">
-        <div class="tool-scope">${T("vfd.intro")}</div>
-
-        <label class="ws-field" ${tip("vfd.linkTip")}><span>${T("vfd.link")}</span><select id="vfd-link">
-          <option value="rtu" data-i18n="vfd.linkRtu">${esc(t("vfd.linkRtu"))}</option>
-          <option value="tcp" data-i18n="vfd.linkTcp">${esc(t("vfd.linkTcp"))}</option>
-        </select></label>
-        <div id="vfd-rtu">
-          <div style="display:flex; gap:6px; align-items:flex-end;">
-            <label class="ws-field" style="flex:1; min-width:0;" ${tip("vfd.portTip")}><span>${T("vfd.port")}</span><select id="vfd-port"></select></label>
-            <button id="vfd-scan" class="btn-secondary btn-compact" style="flex:0 0 auto;" ${tip("vfd.scanTip")}>🔄</button>
-          </div>
-          <div class="ws-hostport">
-            <label class="ws-field"><span>${T("vfd.baud")}</span><select id="vfd-baud">
-              ${[4800, 9600, 19200, 38400, 57600, 115200].map(b => `<option value="${b}">${b}</option>`).join("")}
-            </select></label>
-            <label class="ws-field" ${tip("vfd.parityTip")}><span>${T("vfd.parity")}</span><select id="vfd-parity">
-              <option value="N" data-i18n="vfd.parityN">${esc(t("vfd.parityN"))}</option>
-              <option value="E" data-i18n="vfd.parityE">${esc(t("vfd.parityE"))}</option>
-              <option value="O" data-i18n="vfd.parityO">${esc(t("vfd.parityO"))}</option>
-            </select></label>
-          </div>
-        </div>
-        <label class="ws-field" id="vfd-tcp" ${tip("vfd.hostTip")}><span>${T("vfd.host")}</span><input type="text" id="vfd-host" placeholder="192.168.1.60:502" spellcheck="false"></label>
-        <div class="ws-hostport">
-          <label class="ws-field" ${tip("vfd.unitTip")}><span>${T("vfd.unitAddr")}</span><input type="number" id="vfd-unit" min="1" max="247" step="1"></label>
-          <label class="ws-field" ${tip("vfd.profileTip")}><span>${T("vfd.profile")}</span><select id="vfd-profile"></select></label>
-        </div>
-        <div class="ws-hostport">
-          <label class="ws-field" ${tip("vfd.maxRpmTip")}><span>${T("vfd.maxRpm")}</span><input type="number" id="vfd-max-rpm" min="1" step="1000"></label>
-          <label class="ws-field" ${tip("vfd.maxHzTip")}><span>${T("vfd.maxHz")}</span><input type="number" id="vfd-max-hz" min="1" step="10"></label>
-        </div>
-
-        <details id="vfd-map" class="vfd-map">
-          <summary>${T("vfd.map")}</summary>
-          <div class="tool-scope">${T("vfd.mapHint")}</div>
-          <div class="ws-hostport">${reg("controlReg", "vfd.r.control")}${reg("speedReg", "vfd.r.speed")}</div>
-          <div class="ws-hostport">${reg("cmdFwd", "vfd.r.fwd")}${reg("cmdRev", "vfd.r.rev")}${reg("cmdStop", "vfd.r.stop")}</div>
-          <label class="ws-field"><span>${T("vfd.r.speedUnit")}</span><select data-r="speedUnit">${unitOpts()}</select></label>
-          <div class="ws-hostport">${reg("actualReg", "vfd.r.actual", `placeholder="–"`)}
-            <label class="ws-field" ${tip("vfd.r.readTip")}><span>${T("vfd.r.read")}</span><select data-r="actualRead">${readOpts}</select></label></div>
-          <label class="ws-field"><span>${T("vfd.r.actualUnit")}</span><select data-r="actualUnit">${unitOpts()}</select></label>
-          <div class="ws-hostport">${reg("faultReg", "vfd.r.fault", `placeholder="–"`)}
-            <label class="ws-field" ${tip("vfd.r.readTip")}><span>${T("vfd.r.read")}</span><select data-r="faultRead">${readOpts}</select></label></div>
-          <button id="vfd-copy" class="btn-secondary btn-compact" ${tip("vfd.copyTip")}>⧉ ${T("vfd.copy")}</button>
-        </details>
-
-        <button id="vfd-connect" class="btn-primary"></button>
-
-        <div id="vfd-live" style="display:none;">
-          <div class="sp-state-row"><span id="vfd-state" class="sp-state sp-off"></span></div>
-          <div id="vfd-fault" class="tool-scope"></div>
-          <div class="prop-row" ${tip("vfd.rpmTip")}>${T("vfd.rpm")}<input type="number" id="vfd-rpm" min="0" step="100" class="prop-input">
-            <button id="vfd-set" class="btn-secondary btn-compact">${T("vfd.set")}</button></div>
-          <div class="sp-btns">
-            <button id="vfd-fwd" class="btn-primary" ${tip("vfd.fwdTip")}>↻ ${T("vfd.fwd")}</button>
-            <button id="vfd-rev" class="btn-secondary" ${tip("vfd.revTip")}>↺ ${T("vfd.rev")}</button>
-          </div>
-          <button id="vfd-stop" class="btn-secondary sp-stop" ${tip("vfd.stopTip")}>■ ${T("vfd.stop")}</button>
-        </div>
-      </div>
-    </div>`;
+  return vfdPanelHtmlWith(t);
 }
 
 const $ = <E extends HTMLElement>(id: string) => document.getElementById(id) as E | null;
@@ -263,18 +180,13 @@ function setUi() {
 function showStatus(st: VfdStatus | null) {
   const state = $("vfd-state"), fault = $("vfd-fault");
   if (!state || !fault) return;
-  if (!st) {
-    state.textContent = t("vfd.noAnswer");
-    state.className = "sp-state sp-off";
-    return;
-  }
-  const running = (st.hz ?? 0) > 0.05;
-  state.textContent = st.rpm === null
-    ? t("vfd.noActual")
-    : t("vfd.actual", { rpm: Math.round(st.rpm), hz: (st.hz ?? 0).toFixed(1) });
-  state.className = "sp-state " + (running ? "sp-on" : "sp-off");
-  fault.textContent = st.fault === null ? "" : st.fault === 0 ? t("vfd.faultNone") : t("vfd.fault", { code: st.fault });
-  fault.style.color = st.fault ? "var(--danger, #e5484d)" : "";
+  // was angezeigt wird, entscheidet Rust (vfdUi.ts); ohne Antwort bleibt die Störungszeile stehen
+  const v = vfdStatusView(st);
+  state.textContent = t(v.state.k, v.state.p);
+  state.className = "sp-state " + (v.on ? "sp-on" : "sp-off");
+  if (v.fault === undefined) return;
+  fault.textContent = v.fault === null ? "" : t(v.fault.k, v.fault.p);
+  fault.style.color = v.danger ? "var(--danger, #e5484d)" : "";
 }
 
 function startPoll() {
@@ -353,18 +265,17 @@ export function initVfdPanel(appendToConsole: (s: string) => void) {
 
   section.addEventListener("change", (e) => {
     const el = e.target as HTMLInputElement | HTMLSelectElement;
-    const n = (v: string, min: number, max: number, def: number) => { const x = Number(v); return Number.isFinite(x) && x >= min ? Math.min(max, x) : def; };
     switch (el.id) {
       case "vfd-link": s.link = el.value === "tcp" ? "tcp" : "rtu"; showLink(); break;
       case "vfd-port": s.port = el.value; break;
-      case "vfd-baud": s.baud = n(el.value, 1200, 921600, 9600); break;
+      case "vfd-baud": s.baud = vfdField(el.id, el.value, s.maxRpm); break;
       case "vfd-parity": s.parity = el.value === "E" ? "E" : el.value === "O" ? "O" : "N"; break;
       case "vfd-host": s.host = el.value.trim(); break;
-      case "vfd-unit": s.unit = Math.round(n(el.value, 1, 247, 1)); el.value = String(s.unit); break;
+      case "vfd-unit": s.unit = vfdField(el.id, el.value, s.maxRpm); el.value = String(s.unit); break;
       case "vfd-profile": s.profile = el.value; fillMap(); break;
-      case "vfd-max-rpm": s.maxRpm = n(el.value, 1, 100000, 24000); el.value = String(s.maxRpm); break;
-      case "vfd-max-hz": s.maxHz = n(el.value, 1, 3000, 400); el.value = String(s.maxHz); break;
-      case "vfd-rpm": s.rpm = n(el.value, 0, s.maxRpm, 0); el.value = String(s.rpm); break;
+      case "vfd-max-rpm": s.maxRpm = vfdField(el.id, el.value, s.maxRpm); el.value = String(s.maxRpm); break;
+      case "vfd-max-hz": s.maxHz = vfdField(el.id, el.value, s.maxRpm); el.value = String(s.maxHz); break;
+      case "vfd-rpm": s.rpm = vfdField(el.id, el.value, s.maxRpm); el.value = String(s.rpm); break;
       default: if (el.dataset.r) readMap();
     }
     save();
@@ -386,7 +297,7 @@ export function initVfdPanel(appendToConsole: (s: string) => void) {
     try { await (connected ? doDisconnect() : doConnect()); } finally { btn.disabled = false; }
   });
   $("vfd-set")?.addEventListener("click", () => {
-    const rpm = Math.max(0, Math.min(s.maxRpm, Number($<HTMLInputElement>("vfd-rpm")?.value) || 0));
+    const rpm = vfdSetRpm($<HTMLInputElement>("vfd-rpm")?.value ?? "", s.maxRpm);
     s.rpm = rpm;
     save();
     void command("vfd_set_speed", { rpm }, "vfd.log.speed", { rpm });

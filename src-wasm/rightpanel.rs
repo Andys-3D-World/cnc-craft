@@ -386,22 +386,27 @@ pub fn esc_attr(s: &str) -> String {
     esc_html(s).replace('"', "&quot;")
 }
 
-/// Platzhalter der Vorlage der Reihe nach: (Art, Name)
-fn marks() -> impl Iterator<Item = (usize, usize, &'static str, &'static str)> {
+/// wie esc_attr, dazu ' (für fremde Namen, wie esc() in src/ui/vfdPanel.ts)
+pub fn esc5(s: &str) -> String {
+    esc_attr(s).replace('\'', "&#39;")
+}
+
+/// Platzhalter einer Vorlage der Reihe nach: (Anfang, Ende, Art, Name)
+fn marks(tpl: &'static str) -> impl Iterator<Item = (usize, usize, &'static str, &'static str)> {
     let mut pos = 0;
     std::iter::from_fn(move || {
-        let a = pos + TPL[pos..].find('{')?;
-        let b = a + TPL[a..].find('}')?;
+        let a = pos + tpl[pos..].find('{')?;
+        let b = a + tpl[a..].find('}')?;
         pos = b + 1;
-        let (kind, name) = TPL[a + 1..b].split_once(':')?;
+        let (kind, name) = tpl[a + 1..b].split_once(':')?;
         Some((a, b + 1, kind, name))
     })
 }
 
-/// alle Übersetzungs-Schlüssel der Vorlage (ohne doppelte, in Reihenfolge)
-pub fn keys() -> Vec<&'static str> {
+/// alle Übersetzungs-Schlüssel einer Vorlage (ohne doppelte, in Reihenfolge)
+pub fn keys_of(tpl: &'static str) -> Vec<&'static str> {
     let mut v: Vec<&str> = vec![];
-    for (_, _, kind, name) in marks() {
+    for (_, _, kind, name) in marks(tpl) {
         if kind != "s" && !v.contains(&name) {
             v.push(name);
         }
@@ -409,28 +414,36 @@ pub fn keys() -> Vec<&'static str> {
     v
 }
 
-/// HTML bauen. tx: Schlüssel → Text (fehlt einer, steht der Schlüssel da, wie bei t()); s: Teile
-pub fn build(tx: &Map<String, Value>, s: &Map<String, Value>) -> Result<String, String> {
+/// Vorlage füllen. tx: Schlüssel → Text (fehlt einer, steht der Schlüssel da, wie bei t()); s: Teile.
+/// Arten: {T:key} <span data-i18n>, {t:key} roh, {e:key} maskiert (esc5), {tip:key}/{ph:key} Attribute, {s:name} Teil
+pub fn expand(cmd: &str, tpl: &'static str, tx: &Map<String, Value>, s: &Map<String, Value>) -> Result<String, String> {
     let text = |k: &str| tx.get(k).and_then(|v| v.as_str()).unwrap_or(k).to_string();
-    let mut o = String::with_capacity(TPL.len() * 3);
+    let mut o = String::with_capacity(tpl.len() * 3);
     let mut last = 0;
-    for (a, b, kind, name) in marks() {
-        o.push_str(&TPL[last..a]);
+    for (a, b, kind, name) in marks(tpl) {
+        o.push_str(&tpl[last..a]);
         last = b;
         match kind {
             "T" => o.push_str(&format!(r#"<span data-i18n="{name}">{}</span>"#, esc_html(&text(name)))),
             "t" => o.push_str(&text(name)),
+            "e" => o.push_str(&esc5(&text(name))),
             "tip" => o.push_str(&format!(r#"data-i18n-tip="{name}" data-tip="{}""#, esc_attr(&text(name)))),
             "ph" => o.push_str(&format!(r#"data-i18n-ph="{name}" placeholder="{}""#, esc_attr(&text(name)))),
-            _ => o.push_str(
-                s.get(name)
-                    .and_then(|v| v.as_str())
-                    .ok_or_else(|| format!("right_panel: s.{name}"))?,
-            ),
+            _ => o.push_str(s.get(name).and_then(|v| v.as_str()).ok_or_else(|| format!("{cmd}: s.{name}"))?),
         }
     }
-    o.push_str(&TPL[last..]);
+    o.push_str(&tpl[last..]);
     Ok(o)
+}
+
+/// alle Übersetzungs-Schlüssel der rechten Seite
+pub fn keys() -> Vec<&'static str> {
+    keys_of(TPL)
+}
+
+/// HTML der rechten Seite bauen
+pub fn build(tx: &Map<String, Value>, s: &Map<String, Value>) -> Result<String, String> {
+    expand("right_panel", TPL, tx, s)
 }
 
 /// Befehl "right_panel": {keys: true} → {keys}; {tx, s} → {html}
@@ -450,7 +463,7 @@ mod tests {
 
     #[test]
     fn every_mark_is_known_and_stop_is_there() {
-        for (_, _, kind, _) in marks() {
+        for (_, _, kind, _) in marks(TPL) {
             assert!(matches!(kind, "T" | "t" | "tip" | "ph" | "s"), "{kind}");
         }
         assert!(keys().contains(&"rp.stop"));
@@ -458,7 +471,7 @@ mod tests {
         let mut tx = Map::new();
         tx.insert("rp.stop".into(), json!(r#"Stop <&> "x""#));
         let mut s = Map::new();
-        for (_, _, kind, name) in marks() {
+        for (_, _, kind, name) in marks(TPL) {
             if kind == "s" {
                 s.insert(name.into(), json!(""));
             }
