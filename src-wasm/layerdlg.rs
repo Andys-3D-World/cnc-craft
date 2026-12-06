@@ -1,6 +1,6 @@
-//! DIALOGE „Laser-Ebene“ und „Plasma-Schnitt“ (neu / bearbeiten) als HTML – wie layerDlgTs / cutDlgTs in
-//! src/ui/layerDlgHtml.ts bisher (vorher direkt in src/laserLayers.ts und src/plasmaCuts.ts), Zeichen für Zeichen
-//! (tests/layerDlgRust.test.ts vergleicht beide).
+//! DIALOGE „Laser-Ebene“ und „Plasma-Schnitt“ (neu / bearbeiten) als HTML – wie früher in src/laserLayers.ts und
+//! src/plasmaCuts.ts, Zeichen für Zeichen (tests/layerDlgRust.test.ts, festgehaltene Ausgaben). Das Fenster dazu ist
+//! src-ui/layerw.rs (bindet diese Datei ein).
 //!
 //! NUR DAS HTML: Felder lesen, Farbe wählen, Speichern und Löschen bleiben im Fenster. Texte kommen wie bei t() roh
 //! (eigene Sprachpakete laufen vorher durch safeText); Name und Hinweise in Attributen werden maskiert.

@@ -42,6 +42,13 @@ mod engw;
 mod txtw;
 mod cmdw;
 mod askw;
+mod layerw;
+// HTML der Fenster „Laser-Ebene“ / „Plasma-Schnitt“ (dieselbe Datei wie in src-wasm, dort mit Zeichen-Test)
+#[path = "../src-wasm/layerdlg.rs"]
+mod layerdlg;
+#[allow(dead_code)]
+#[path = "../src-wasm/rightpanel.rs"]
+mod rightpanel;
 mod hinge;
 mod joint;
 mod keepw;

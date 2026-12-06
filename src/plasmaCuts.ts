@@ -13,11 +13,11 @@
  * Änderungen lösen "cnc-plasma-changed" aus.
  */
 import { t } from "./i18n/i18n";
+import { loadRustUi } from "./rustUi";
 import { LAYER_COLORS } from "./laserLayers";
 import { stamp, noteRemoved, noteOrder, sortByOrder } from "./syncStamp";
 import { SPOT_MS_MIN, SPOT_MS_MAX } from "./plasmaSpot";
 import { cleanListInRust } from "./layerCutsRust";
-import { cutDlgHtml } from "./ui/layerDlgHtml";
 
 export interface PlasmaCut {
   id: string;
@@ -302,53 +302,13 @@ export function cutInfo(c: PlasmaCut): string {
 // ---------------------------------------------------------------------
 
 export function openCutDialog(cut: PlasmaCut | null, onDone?: (c: PlasmaCut | null) => void) {
-  document.getElementById("tool-dialog-overlay")?.remove();
-  const isNew = !cut;
+  // das Fenster ist ein Rust-Teil (src-ui/layerw.rs); hier nur Vorlage, Speichern und Löschen
   const used = new Set(cuts.map(c => c.color));
   const src: PlasmaCut = cut || sanitize({ id: "", name: "", color: LAYER_COLORS.find(c => !used.has(c)) || LAYER_COLORS[0] });
-
-  const ov = document.createElement("div");
-  ov.id = "tool-dialog-overlay";
-  ov.className = "dlg-overlay";
-  // HTML nur aus Rust (src-wasm/layerdlg.rs über ui/layerDlgHtml.ts); ohne Antwort öffnet sich der Dialog nicht
-  ov.innerHTML = cutDlgHtml(t, { isNew, canDelete: !isNew && cuts.length > 1, colors: LAYER_COLORS, c: src });
-  document.body.appendChild(ov);
-
-  const q = (id: string) => ov.querySelector("#" + id) as HTMLInputElement;
-  let color = src.color;
-  const close = (r: PlasmaCut | null) => { ov.remove(); onDone?.(r); };
-  ov.querySelectorAll<HTMLButtonElement>(".ll-color").forEach(b => b.addEventListener("click", () => {
-    color = b.dataset.color!;
-    ov.querySelectorAll(".ll-color").forEach(x => x.classList.toggle("active", x === b));
+  void loadRustUi().then(ui => ui!.cut_dlg_open({
+    t, isNew: !cut, canDelete: !!cut && cuts.length > 1, colors: LAYER_COLORS, c: src,
+    save: (data: Partial<PlasmaCut>) => { if (cut) { updateCut(cut.id, data); return getCut(cut.id); } return addCut(data); },
+    remove: () => { if (cut) removeCut(cut.id); },
+    onDone: (r: PlasmaCut | null) => onDone?.(r)
   }));
-  ov.addEventListener("keydown", e => {
-    e.stopPropagation();
-    if (e.key === "Escape") close(null);
-    if (e.key === "Enter") q("pc-ok").click();
-  });
-  ov.addEventListener("mousedown", e => { if (e.target === ov) close(null); });
-  q("pc-cancel").onclick = () => close(null);
-  const del = ov.querySelector("#pc-del") as HTMLElement | null;
-  if (del && cut) del.onclick = () => {
-    if (!window.confirm(t("laser.confirmDelete", { name: cut.name }))) return;
-    removeCut(cut.id);
-    close(null);
-  };
-  q("pc-ok").onclick = () => {
-    const name = q("pc-name").value.trim();
-    if (!name) { q("pc-name").focus(); q("pc-name").classList.add("dlg-invalid"); return; }
-    const data: Partial<PlasmaCut> = {
-      name, color,
-      speed: parseFloat(q("pc-speed").value),
-      kerf: parseFloat(q("pc-kerf").value),
-      pierceHeight: parseFloat(q("pc-ph").value),
-      pierceDelay: parseFloat(q("pc-pd").value),
-      cutHeight: parseFloat(q("pc-ch").value),
-      leadIn: parseFloat(q("pc-lead").value),
-      leadOut: parseFloat(q("pc-leadout").value)
-    };
-    if (cut) { updateCut(cut.id, data); close(getCut(cut.id)); }
-    else close(addCut(data));
-  };
-  setTimeout(() => { const n = q("pc-name"); n.focus(); n.select(); }, 0);
 }

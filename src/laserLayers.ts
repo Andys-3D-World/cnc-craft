@@ -12,11 +12,11 @@
  * Änderungen lösen "cnc-laser-layers-changed" aus.
  */
 import { t } from "./i18n/i18n";
+import { loadRustUi } from "./rustUi";
 import { rustOnly } from "./wasm/rustNow";
 import { stamp, noteRemoved, noteOrder, sortByOrder } from "./syncStamp";
 import { cleanScanPoints, type ScanPoint } from "./scanOffset";
 import { cleanListInRust } from "./layerCutsRust";
-import { layerDlgHtml } from "./ui/layerDlgHtml";
 
 export type LaserMode = "line" | "fill" | "fill+line";
 /** Füllen: Linien in eine Richtung, über Kreuz (zweites Mal um 90° gedreht) oder Ringe entlang der Kontur (ringFill.ts) */
@@ -364,73 +364,16 @@ export function layerInfo(l: LaserLayer): string {
 // ---------------------------------------------------------------------
 
 export function openLayerDialog(layer: LaserLayer | null, onDone?: (l: LaserLayer | null) => void) {
-  document.getElementById("tool-dialog-overlay")?.remove();
-  const isNew = !layer;
+  // das Fenster ist ein Rust-Teil (src-ui/layerw.rs); hier nur Vorlage, Speichern und Löschen
   const used = new Set(layers.map(l => l.color));
   const src: LaserLayer = layer || sanitize({
     id: "", name: "", color: LAYER_COLORS.find(c => !used.has(c)) || LAYER_COLORS[0],
     mode: "line", power: 50, speed: 1000, passes: 1, interval: 0.1, angle: 0
   });
-
-  const ov = document.createElement("div");
-  ov.id = "tool-dialog-overlay"; // gleiche ID wie der Werkzeug-Dialog -> Tastenkürzel ruhen
-  ov.className = "dlg-overlay";
-  // HTML nur aus Rust (src-wasm/layerdlg.rs über ui/layerDlgHtml.ts); ohne Antwort öffnet sich der Dialog nicht
-  ov.innerHTML = layerDlgHtml(t, { isNew, canDelete: !isNew && layers.length > 1, colors: LAYER_COLORS, kinds: FILL_KINDS, l: src });
-  document.body.appendChild(ov);
-
-  const q = (id: string) => ov.querySelector("#" + id) as HTMLInputElement;
-  let color = src.color;
-  const close = (r: LaserLayer | null) => { ov.remove(); onDone?.(r); };
-
-  const syncFill = () => {
-    const fill = q("ll-mode").value !== "line", line = q("ll-mode").value !== "fill";
-    ov.querySelectorAll<HTMLElement>("[data-fill]").forEach(el => { el.style.display = fill ? "" : "none"; });
-    ov.querySelectorAll<HTMLElement>("[data-line]").forEach(el => { el.style.display = line ? "" : "none"; });
-    ov.querySelectorAll<HTMLElement>("[data-both]").forEach(el => { el.style.display = fill && line ? "" : "none"; });
-  };
-  q("ll-mode").addEventListener("change", syncFill);
-  syncFill();
-
-  ov.querySelectorAll<HTMLButtonElement>(".ll-color").forEach(b => b.addEventListener("click", () => {
-    color = b.dataset.color!;
-    ov.querySelectorAll(".ll-color").forEach(x => x.classList.toggle("active", x === b));
+  void loadRustUi().then(ui => ui!.layer_dlg_open({
+    t, isNew: !layer, canDelete: !!layer && layers.length > 1, colors: LAYER_COLORS, kinds: FILL_KINDS, l: src,
+    save: (data: Partial<LaserLayer>) => { if (layer) { updateLayer(layer.id, data); return getLayer(layer.id); } return addLayer(data); },
+    remove: () => { if (layer) removeLayer(layer.id); },
+    onDone: (r: LaserLayer | null) => onDone?.(r)
   }));
-
-  ov.addEventListener("keydown", e => {
-    e.stopPropagation();
-    if (e.key === "Escape") close(null);
-    if (e.key === "Enter") q("ll-ok").click();
-  });
-  ov.addEventListener("mousedown", e => { if (e.target === ov) close(null); });
-  q("ll-cancel").onclick = () => close(null);
-  const del = ov.querySelector("#ll-del") as HTMLElement | null;
-  if (del && layer) del.onclick = () => {
-    if (!window.confirm(t("laser.confirmDelete", { name: layer.name }))) return;
-    removeLayer(layer.id);
-    close(null);
-  };
-  q("ll-ok").onclick = () => {
-    const name = q("ll-name").value.trim();
-    if (!name) { q("ll-name").focus(); q("ll-name").classList.add("dlg-invalid"); return; }
-    const data: Partial<LaserLayer> = {
-      name, color,
-      mode: q("ll-mode").value as LaserMode,
-      power: parseFloat(q("ll-power").value),
-      speed: parseFloat(q("ll-speed").value),
-      passes: parseFloat(q("ll-passes").value),
-      interval: parseFloat(q("ll-interval").value),
-      angle: parseFloat(q("ll-angle").value),
-      leadIn: parseFloat(q("ll-leadin").value) || 0,
-      overcut: parseFloat(q("ll-overcut").value) || 0,
-      zStep: parseFloat(q("ll-zstep").value) || 0,
-      fillKind: q("ll-fillkind").value as FillKind,
-      fillPower: parseFloat(q("ll-fill-power").value),
-      fillSpeed: parseFloat(q("ll-fill-speed").value),
-      air: (q("ll-air") as HTMLInputElement).checked
-    };
-    if (layer) { updateLayer(layer.id, data); close(getLayer(layer.id)); }
-    else close(addLayer(data));
-  };
-  setTimeout(() => { const n = q("ll-name"); n.focus(); n.select(); }, 0);
 }
