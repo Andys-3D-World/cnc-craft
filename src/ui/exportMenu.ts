@@ -9,7 +9,8 @@
 import { save } from "@tauri-apps/plugin-dialog";
 import { writeFile } from "@tauri-apps/plugin-fs";
 import { t } from "../i18n/i18n";
-import { app } from "../editor/editorState";
+import { app, options } from "../editor/editorState";
+import { loadRustUi, rustUiNow } from "../rustUi";
 import { selectedShapes } from "../editor/selection";
 import { MM_TO_PIXEL, arcGeometry, shapeToPaths } from "../shapeTransform";
 import { layerForShape } from "../laserLayers";
@@ -26,6 +27,26 @@ const NAMES: Record<ExportFormat, string> = { svg: "SVG", dxf: "DXF", pdf: "PDF"
 
 /** Formen -> Export-Elemente (mm, Y oben) */
 export function shapesToItems(allShapes: any[]): ExpItem[] {
+  // Schalter „Rust“ (und Rust schon geladen): src-ui/exportw.rs
+  const ui = options.rust2d ? rustUiNow() : null;
+  if (ui?.export_shape_items) return ui.export_shape_items(exportHost(), allShapes);
+  return shapesToItemsTs(allShapes);
+}
+
+/** Was der Rust-Teil braucht: Ebenen, Farben, Pfade, Kurven, Dialog und Schreiben */
+function exportHost() {
+  return {
+    t, K: MM_TO_PIXEL, app: () => app(), selectedShapes: () => selectedShapes(), isLaser: () => isLaser(), isPlasma: () => isPlasma(),
+    layerForShape: (s: any) => layerForShape(s), modeColor: (m: string | undefined) => modeColor(m), arcGeometry: (s: any) => arcGeometry(s),
+    shapeToPaths: (s: any) => shapeToPaths(s), curveItems: (l: ExpItem[]) => curveItems(l), names: NAMES,
+    save: (o: any) => save(o),
+    write: (format: ExportFormat, raw: ExpItem[], items: ExpItem[]) => readInRust<ExpResult>("vector_export", { items: raw, format }, () => WRITERS[format](items),
+      { usable: x => typeof x?.data === "string" && Number.isFinite(x.skippedImages ?? 0) }),
+    writeFile: (p: string, text: string) => writeFile(p, new TextEncoder().encode(text)),
+  };
+}
+
+function shapesToItemsTs(allShapes: any[]): ExpItem[] {
   const shapes = allShapes.filter((s: any) => !s.keepOut); // Sperrzonen sind kein Teil
   const k = 1 / MM_TO_PIXEL;
   const laser = isLaser(), plasma = isPlasma();
@@ -62,9 +83,15 @@ export function formatLabel(f: ExportFormat): string {
 
 /** Auswahl bzw. alles im gewählten Format speichern. all = true: immer alles */
 export async function exportDrawing(format: ExportFormat, all: boolean, log: (s: string) => void) {
+  const ui = options.rust2d ? await loadRustUi() : null;
+  if (ui?.export_drawing) return ui.export_drawing(exportHost(), format, all, log);
+  return exportDrawingTs(format, all, log);
+}
+
+async function exportDrawingTs(format: ExportFormat, all: boolean, log: (s: string) => void) {
   const sel = selectedShapes();
   const shapes = !all && sel.length ? sel : app().shapes;
-  const raw = shapesToItems(shapes);
+  const raw = shapesToItemsTs(shapes);
   const items = curveItems(raw);
   if (!items.length) { log(t("exp.empty")); return; }
   try {
