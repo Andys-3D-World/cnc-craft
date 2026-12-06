@@ -28,8 +28,19 @@ fn doc() -> web_sys::Document {
 fn by_id<T: JsCast>(id: &str) -> Option<T> {
     doc().get_element_by_id(id).and_then(|e| e.dyn_into::<T>().ok())
 }
+/// `o[k]` wie in JS – auch bei Text und Zahlen (`"x".length`), die Reflect.get ablehnt
 fn get(o: &JsValue, k: &str) -> JsValue {
-    Reflect::get(o, &k.into()).unwrap_or(JsValue::UNDEFINED)
+    if o.is_null() || o.is_undefined() {
+        return JsValue::UNDEFINED;
+    }
+    // Object(o): Text/Zahl in ein Objekt packen (Object::from wäre nur ein Umtaufen)
+    let target = if o.is_object() || o.is_function() {
+        o.clone()
+    } else {
+        let f: Function = Reflect::get(&js_sys::global(), &"Object".into()).unwrap().unchecked_into();
+        f.call1(&JsValue::NULL, o).unwrap_or(JsValue::UNDEFINED)
+    };
+    Reflect::get(&target, &k.into()).unwrap_or(JsValue::UNDEFINED)
 }
 fn num(o: &JsValue, k: &str) -> f64 {
     get(o, k).as_f64().unwrap_or(f64::NAN)

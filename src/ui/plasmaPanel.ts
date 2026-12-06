@@ -21,6 +21,8 @@ import { checkpoint } from "../editor/history";
 import { addPierces, loadPierces, resetPierces, setPierceLimit, PIERCES_CHANGED } from "../pierceCount";
 import { ruleNow } from "../ruleCheckRust";
 import { panelHtml } from "./panelTpl";
+import { options } from "../editor/editorState";
+import { loadRustUi } from "../rustUi";
 
 function state(): any { return (window as any).cncState; }
 function selectedShapes(): any[] {
@@ -56,6 +58,22 @@ export function syncThc() {
 }
 
 export function initPlasmaPanel(redraw: () => void, log: (s: string) => void = () => {}) {
+  // Schalter „Rust“: den Abschnitt verdrahtet src-ui/plasmaw.rs (gleiches Verhalten); ohne Rust-Teil wie bisher
+  if (options.rust2d) {
+    const host = {
+      settings: plasmaSettings, set: (p: any) => setPlasmaSettings(p), t: (k: string, v?: Record<string, string | number>) => t(k, v), log, redraw,
+      refresh: (f: boolean) => refreshPlasmaPanel(f), selected: selectedShapes, getCut, openCutDialog, moveCut, setActiveCut, ops: PLASMA_OPS, checkpoint,
+      loadPierces, addPierces, resetPierces, setPierceLimit,
+      countPierces: (lines: string[], from: number, to: number, most: number) =>
+        ruleNow(["countPierces", lines, from, to], 0, r => Number.isInteger(r) && r >= 0 && r <= most),
+    };
+    void loadRustUi().then(ui => ui?.plasma_panel_init ? ui.plasma_panel_init(host) : initPlasmaPanelTs(redraw, log));
+    return;
+  }
+  initPlasmaPanelTs(redraw, log);
+}
+
+function initPlasmaPanelTs(redraw: () => void, log: (s: string) => void) {
   const list = document.getElementById("plasma-cut-list");
   let lastClick = { id: "", time: 0 };
   const edit = (id: string) => {

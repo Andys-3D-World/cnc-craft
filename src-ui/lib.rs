@@ -87,6 +87,7 @@ mod rpwire;
 mod postw;
 mod stockw;
 mod plotw;
+mod plasmaw;
 #[path = "../src-tauri/src/remnants.rs"]
 mod remnants;
 #[path = "../src-wasm/serialtext.rs"]
