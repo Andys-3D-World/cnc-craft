@@ -10,7 +10,7 @@
  */
 import { t } from "../i18n/i18n";
 import { MODE_CHANGED, isPlotter } from "../machineMode";
-import { app, bedSizeMm } from "../editor/editorState";
+import { app, bedSizeMm, options } from "../editor/editorState";
 import { MM_TO_PIXEL } from "../shapeTransform";
 import { fmtLenU } from "../units";
 import {
@@ -24,6 +24,7 @@ import { askChoice } from "./unsavedDialog";
 import { PROFILES } from "../machines/profiles";
 import { rustDraw } from "./rustLists";
 import { panelHtml } from "./panelTpl";
+import { loadRustUi } from "../rustUi";
 
 const K = MM_TO_PIXEL;
 const esc = (s: string) => s.replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
@@ -214,6 +215,20 @@ async function sendNow() {
 export function initPlotterPanel(redraw: () => void, log: (s: string) => void) {
   redrawFn = redraw;
   logFn = log;
+  // Schalter „Rust“: die Einstellungen verdrahtet src-ui/plotw.rs (gleiches Verhalten); Senden bleibt hier
+  if (options.rust2d) {
+    const clear = (withRedraw: boolean) => { if (shown) { shown = null; showResult([]); if (withRedraw) redraw(); } };
+    const host = {
+      settings: () => plotterSettings, set: setPlotterSettings, t: (k: string) => t(k), isPlotter, profiles: PROFILES,
+      onlySel: () => onlySel, setOnlySel: (b: boolean) => { onlySel = b; }, clear, calc: () => { void calc(); }, save: () => { void saveFile(); },
+      selected, redraw, inApp: plotterInApp, showResult: (lines: string[]) => showResult(lines),
+    };
+    void loadRustUi().then(ui => ui?.plotter_panel_init ? ui.plotter_panel_init(host) : initSettingsTs(redraw));
+  } else initSettingsTs(redraw);
+  initSendUi(log);
+}
+
+function initSettingsTs(redraw: () => void) {
   fill();
   const ids = ["plt-kind", "plt-format", "plt-speed", "plt-knife", "plt-overcut", "plt-swivel", "plt-inner", "plt-optimize", "plt-join",
     "plt-mirror", "plt-swap", "plt-origin", "plt-turn", "plt-travel", "plt-penmode", "plt-zup", "plt-zdown", "plt-zfeed", "plt-upcmd", "plt-downcmd", "plt-dwell"];
@@ -255,6 +270,9 @@ export function initPlotterPanel(redraw: () => void, log: (s: string) => void) {
   });
   window.addEventListener(MODE_CHANGED, () => { if (!isPlotter() && shown) { shown = null; showResult([]); } fill(); });
   if (!plotterInApp()) showResult([t("plt.onlyApp")]);
+}
+
+function initSendUi(log: (s: string) => void) {
   // sending
   initPlotterSend(log);
   void fillPorts().then(syncSend);
