@@ -7,7 +7,9 @@
  */
 import { open } from "@tauri-apps/plugin-dialog";
 import { readFile } from "@tauri-apps/plugin-fs";
-import { t } from "../i18n/i18n";
+import { t, keysWithPrefix } from "../i18n/i18n";
+import { options } from "./editorState";
+import { loadRustUi, rustUiNow } from "../rustUi";
 import { BUNDLED, addFontFiles, customFontNames, fontFavs, loadUserFont, previewFamily, systemFonts, userFontList } from "./fonts";
 
 export interface FontPicker {
@@ -18,6 +20,29 @@ export interface FontPicker {
 type Source = "bundled" | "system" | "custom";
 
 export function createFontPicker(host: HTMLElement, initial: string, onChange: (family: string) => void): FontPicker {
+  // Schalter „Rust“: die Auswahl baut src-ui/fontpick.rs (gleiche Teile und Klassen); hier bleibt, was im Browser bzw. in Tauri liegt
+  const rui = options.rust2d ? rustUiNow() : null;
+  if (options.rust2d && !rui) void loadRustUi();
+  if (rui?.font_picker) {
+    const texts = Object.fromEntries([...keysWithPrefix("text.font"), ...keysWithPrefix("text.cat."), "ft.favs"].map(k => [k, t(k)]));
+    return rui.font_picker(host, JSON.stringify({ initial, bundled: BUNDLED.map(b => ({ family: b.family, cat: b.cat })) }), JSON.stringify(texts), {
+      custom: () => customFontNames(),
+      favs: () => fontFavs(),
+      preview: (f: string, s: Source) => previewFamily(f, s),
+      loadUser: (f: string) => { const uf = userFontList().find(x => x.name === f); return uf ? loadUserFont(uf) : null; },
+      system: (refresh: boolean) => systemFonts(refresh).then(m => [...m.keys()]),
+      choose: () => open({
+        multiple: true, directory: false, title: t("text.fontLoadFile"),
+        filters: [{ name: t("text.fontFileFilter"), extensions: ["ttf", "otf", "woff", "woff2", "zip"] }]
+      }),
+      add: async (sel: string | string[]) => {
+        const files: { name: string; data: Uint8Array }[] = [];
+        for (const path of Array.isArray(sel) ? sel : [sel]) files.push({ name: String(path), data: await readFile(String(path)) });
+        return (await addFontFiles(files)).names;
+      },
+      change: onChange,
+    }) as FontPicker;
+  }
   let value = initial;
   host.classList.add("fp");
   host.innerHTML = `

@@ -78,6 +78,7 @@ mod camtech;
 mod camwarp;
 mod camalign;
 mod matw;
+mod fontpick;
 #[path = "../src-tauri/src/materialdetect.rs"]
 #[allow(dead_code, unused_imports)]
 mod materialdetect;
