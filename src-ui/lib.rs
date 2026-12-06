@@ -99,6 +99,7 @@ mod mprofw;
 mod splitpw;
 mod reimppw;
 mod toolpkw;
+mod gendlgw;
 #[path = "../src-tauri/src/remnants.rs"]
 mod remnants;
 #[path = "../src-wasm/serialtext.rs"]

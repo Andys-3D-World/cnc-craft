@@ -10,6 +10,11 @@
  */
 import { t } from "../i18n/i18n";
 import { addPreset, removePreset, sanitizePresets, MAX_NAME, type GenPreset, type PresetValue } from "../genPresets";
+import { options } from "../editor/editorState";
+import { rustUiNow } from "../rustUi";
+
+/** Schalter „Rust“ (und Rust schon geladen): Anordnen und Vorlagen macht src-ui/gendlgw.rs */
+const rustGen = () => (options.rust2d ? rustUiNow() : null);
 
 const PRESET_KEY = "cnc_craft_gen_presets";
 
@@ -115,8 +120,14 @@ function markStage(prev: HTMLElement) {
  * then: danach noch etwas am Fenster tun (z. B. „– bearbeiten“ an den Titel)
  */
 export function polishGenDialogSoon(label: "new" | "edit" = "new", then?: (box: HTMLElement) => void) {
+  const ui = rustGen();
+  if (ui?.gen_dialog_polish_soon) { ui.gen_dialog_polish_soon({ t }, label, then); return; }
+  polishGenDialogSoonTs(label, then);
+}
+
+function polishGenDialogSoonTs(label: "new" | "edit" = "new", then?: (box: HTMLElement) => void) {
   const ready = () => {
-    const polished = polishGenDialog(label);
+    const polished = polishGenDialogTs(label);
     const all = document.querySelectorAll<HTMLElement>(".dlg-overlay");
     const box = all[all.length - 1]?.querySelector<HTMLElement>(":scope > .dlg-box");
     // ein Fenster mit anderem Aufbau bleibt, wie es ist – „then“ bekommt es trotzdem
@@ -132,6 +143,12 @@ export function polishGenDialogSoon(label: "new" | "edit" = "new", then?: (box: 
 
 /** true = das oberste Fenster ist ein Generator-Fenster und jetzt angeordnet */
 export function polishGenDialog(label: "new" | "edit" = "new"): boolean {
+  const ui = rustGen();
+  if (ui?.gen_dialog_polish) return ui.gen_dialog_polish({ t }, label);
+  return polishGenDialogTs(label);
+}
+
+function polishGenDialogTs(label: "new" | "edit" = "new"): boolean {
   const all = document.querySelectorAll<HTMLElement>(".dlg-overlay");
   const ov = all[all.length - 1];
   const box = ov?.querySelector<HTMLElement>(":scope > .dlg-box");
