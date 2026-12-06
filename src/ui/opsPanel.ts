@@ -15,6 +15,8 @@ import { cleanMillDir, type MillDir } from "../millDir";
 import { fmtLenShort, unitName } from "../units";
 import { drawOptions, rustDraw } from "./rustLists";
 import { panelHtml } from "./panelTpl";
+import { options } from "../editor/editorState";
+import { loadRustUi } from "../rustUi";
 
 const MILL_DIRS: MillDir[] = ["", "climb", "conventional"];
 /** Arten, bei denen die Fräsrichtung etwas bedeutet (Gewinde läuft immer im Gleichlauf, siehe threadMill.ts) */
@@ -61,6 +63,21 @@ let logFn: (s: string) => void = () => {};
 export function initOpsPanel(redraw: () => void, log: (s: string) => void) {
   redrawFn = redraw;
   logFn = log;
+  // Schalter „Rust“: Lesen der Zeilen, Klicks und „Werkzeuge zuweisen“ macht src-ui/opsw.rs; die Liste zeichnet weiter refreshOps
+  if (options.rust2d) {
+    const host = {
+      t: (k: string, v?: Record<string, string | number>) => t(k, v), log: (s: string) => logFn(s), redraw: () => redrawFn(),
+      refresh: (f: boolean) => refreshOps(f), targets: () => targets(), extraOps: (s: any) => extraOps(s), screws: CBORE_SCREWS,
+      setFor: (k: string) => { forKind = k; }, state: () => state(), opKinds: OP_KINDS, kindLabel, tools: () => getTools(),
+      toolLabel: (tl: any) => toolLabel(tl), getTool: (id: string) => getTool(id),
+    };
+    void loadRustUi().then(ui => ui?.ops_panel_init ? ui.ops_panel_init(host) : initOpsPanelTs());
+    return;
+  }
+  initOpsPanelTs();
+}
+
+function initOpsPanelTs() {
   const list = document.getElementById("ops-list");
   if (!list) return;
   const apply = (ops: ShapeOp[]) => {
