@@ -9,7 +9,7 @@ import { addOwnPreset } from "../ownPresets";
 import { setLaserSettings } from "../laserLayers";
 import { formatScanText } from "../scanOffset";
 import { t } from "../i18n/i18n";
-import { tcDivHtml, tcDlgHtml, tcHelpHtml, tcTableHtml } from "../ui/smallDlgHtml";
+import { tcDivHtml, tcDlgHtml, tcHelpHtml, tcTableHtml, type TcKind } from "../ui/smallDlgHtml";
 import { presetFromCell, presetName, readCells, withKerf, type ReadCell } from "../testCard";
 
 export const CARD_TYPE = "testCard";
@@ -38,11 +38,12 @@ function kerfIntoGenerators(k: number) {
 }
 
 /** Tabelle zum Anklicken. Bei perRow gilt je Zeile eine eigene Auswahl */
-function pickTable(cells: ReadCell[], text: (c: ReadCell) => string, rowHead: (c: ReadCell) => string, tint: (c: ReadCell) => number, onPick: () => void, perRow = false) {
+function pickTable(cells: ReadCell[], kind: TcKind, onPick: () => void, perRow = false) {
   const sel = new Map<number, ReadCell>();
   const wrap = document.createElement("div");
   wrap.className = "tc-table";
-  wrap.innerHTML = tcTableHtml(cells.map(c => ({ r: c.r, c: c.c, text: text(c), head: rowHead(c), tint: tint(c) })));
+  // Aufschrift, Zeilenkopf und Tönung je Art aus Rust (src-wasm/smalldlg.rs), Ersatz in ui/smallDlgHtml.ts
+  wrap.innerHTML = tcTableHtml(kind, cells);
   wrap.addEventListener("click", e => {
     const b = (e.target as HTMLElement).closest(".tc-cell") as HTMLElement | null;
     if (!b) return;
@@ -92,7 +93,7 @@ export function openTestCardRead(shapes: any[], settings: Record<string, any>, l
     if (!cells.length) return;
     const s = section("tcard.p." + panel);
     let save: HTMLButtonElement;
-    const tb = pickTable(cells, c => `${c.power}`, c => `${c.speed}`, c => 0.1 + 0.8 * c.power / 100, () => { save.disabled = !tb.picked().length; save.textContent = "💾 " + t("tcard.saveBest"); });
+    const tb = pickTable(cells, "grid", () => { save.disabled = !tb.picked().length; save.textContent = "💾 " + t("tcard.saveBest"); });
     s.appendChild(tb.el);
     after?.(s);
     save = button(s, "💾 " + t("tcard.saveBest"));
@@ -113,7 +114,7 @@ export function openTestCardRead(shapes: any[], settings: Record<string, any>, l
     hint.className = "dlg-hint";
     hint.textContent = t("tcard.pickInterval");
     s.appendChild(hint);
-    const tb = pickTable(iv, c => `${c.v ?? c.interval}`, () => "", () => 0.45, () => { /* nur merken */ });
+    const tb = pickTable(iv, "interval", () => { /* nur merken */ });
     s.appendChild(tb.el);
     intervalPick = () => tb.picked()[0];
   } : undefined);
@@ -124,7 +125,7 @@ export function openTestCardRead(shapes: any[], settings: Record<string, any>, l
   if (kerf.length) {
     const s = section("tcard.p.kerf");
     let use: HTMLButtonElement;
-    const tb = pickTable(kerf, c => `${c.v}`, () => "", () => 0.3, () => { use.disabled = !tb.picked().length; });
+    const tb = pickTable(kerf, "kerf", () => { use.disabled = !tb.picked().length; });
     s.appendChild(tb.el);
     use = button(s, "✔ " + t("tcard.useKerf"));
     use.onclick = () => {
@@ -142,7 +143,7 @@ export function openTestCardRead(shapes: any[], settings: Record<string, any>, l
   if (scan.length) {
     const s = section("tcard.p.scan");
     let use: HTMLButtonElement;
-    const tb = pickTable(scan, c => `${c.scanMm}`, c => `${c.speed}`, () => 0.3, () => { use.disabled = !tb.picked().length; }, true);
+    const tb = pickTable(scan, "scan", () => { use.disabled = !tb.picked().length; }, true);
     s.appendChild(tb.el);
     use = button(s, "✔ " + t("tcard.useScan"));
     use.onclick = () => {

@@ -71,6 +71,10 @@ mod menuw;
 mod jobw;
 mod jobdlg;
 mod smallw;
+mod slw;
+#[path = "../src-wasm/shapelib.rs"]
+#[allow(dead_code)]
+mod shapecalc;
 mod flashw;
 mod wiringw;
 mod bedbar;

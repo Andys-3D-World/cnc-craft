@@ -11,6 +11,22 @@ import {
   tcTableHtml, tcTableTs, type TcCell,
 } from "../src/ui/smallDlgHtml.ts";
 
+// so hat testCardRead.ts die Tabelle bisher gebaut (pickTable mit Aufschrift/Kopf/Tönung je Abschnitt)
+function tcTableOrig(kind: string, cells: TcCell[]): string {
+  const esc = (s: string) => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!));
+  const [text, rowHead, tint]: [(c: TcCell) => string, (c: TcCell) => string, (c: TcCell) => number] =
+    kind === "grid" ? [c => `${c.power}`, c => `${c.speed}`, c => 0.1 + 0.8 * c.power / 100]
+      : kind === "interval" ? [c => `${c.v ?? c.interval}`, () => "", () => 0.45]
+        : kind === "kerf" ? [c => `${c.v}`, () => "", () => 0.3] : [c => `${c.scanMm}`, c => `${c.speed}`, () => 0.3];
+  const rows = [...new Set(cells.map(c => c.r))];
+  return rows.map(r => {
+    const inRow = cells.filter(c => c.r === r);
+    const head = rowHead(inRow[0]);
+    return `<div class="tc-row">${head ? `<span class="tc-head">${esc(head)}</span>` : ""}${inRow.map(c =>
+      `<button type="button" class="tc-cell" data-r="${c.r}" data-c="${c.c}" style="--a:${tint(c).toFixed(2)}">${esc(text(c))}</button>`).join("")}</div>`;
+  }).join("");
+}
+
 let seed = 11;
 const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
 const pick = <T>(a: readonly T[]): T => a[Math.floor(rnd() * a.length)];
@@ -41,15 +57,19 @@ test("small dialogs and lists from Rust equal the window's", () => {
     assert.equal(tcHelpHtml(tr), tcHelpTs(tr));
     const tc = { material: pick(ODD), thickness: pick(NUMS) };
     assert.equal(tcDlgHtml(tr, tc), tcDlgTs(tr, tc));
+    const kind = pick(["grid", "interval", "kerf", "scan"] as const);
     const cells: TcCell[] = [];
     const nr = 1 + Math.floor(rnd() * 4), nc = 1 + Math.floor(rnd() * 5);
     for (let r = 0; r < nr; r++) for (let c = 0; c < nc; c++) {
       if (rnd() < 0.15) continue;
-      cells.push({ r: rnd() < 0.1 ? -0 : r, c, text: rnd() < 0.5 ? `${pick(NUMS)}` : pick(ODD), head: rnd() < 0.5 ? "" : pick(ODD), tint: rnd() < 0.5 ? 0.1 + 0.8 * pick(NUMS) / 100 : pick([0.45, 0.3, 0.125, 0.005, 0.995]) });
+      cells.push({ r: rnd() < 0.1 ? -0 : r, c, power: pick(NUMS), speed: pick(NUMS), interval: pick(NUMS), v: rnd() < 0.3 ? undefined : pick(NUMS), scanMm: pick(NUMS) });
     }
     if (rnd() < 0.5) cells.reverse();
-    assert.equal(tcTableHtml(cells), tcTableTs(cells));
-    assert.equal(rustNow<{ html: string }>("tc_table", { cells })?.html, tcTableTs(cells));
+    const want = tcTableOrig(kind, cells);
+    assert.equal(tcTableTs(kind, cells), want);
+    assert.equal(tcTableHtml(kind, cells), want);
+    if (kind !== "kerf" || cells.every(c => c.v !== undefined))
+      assert.equal(rustNow<{ html: string }>("tc_table", { kind, cells: cells.map(c => ({ ...c, v: c.v ?? null })) })?.html, want);
     const txt = tr(pick(["tcard.p.engrave", "tcard.p.kerf", "tcard.nothing"]));
     assert.equal(tcDivHtml("tc-sect", txt), tcDivTs("tc-sect", txt));
     assert.equal(tcDivHtml("dlg-hint", txt), tcDivTs("dlg-hint", txt));
@@ -67,7 +87,7 @@ test("the lists really come from Rust, odd values use the window's own version",
   assert.equal(rustNow<{ html: string }>("sl_dlg", { size: 50, cats: CATS, tx: {} })?.html, slDlgTs(k => k, { size: 50, cats: CATS }));
   // NaN geht nicht durch JSON – dann baut das Fenster selbst
   assert.equal(tcDlgHtml(k => k, { material: "m", thickness: NaN }), tcDlgTs(k => k, { material: "m", thickness: NaN }));
-  const bad: TcCell[] = [{ r: 0, c: 0, text: "a", head: "", tint: NaN }];
-  assert.equal(tcTableHtml(bad), tcTableTs(bad));
-  assert.ok(tcTableTs(bad).includes("--a:NaN"));
+  const bad: TcCell[] = [{ r: 0, c: 0, power: NaN, speed: 1, interval: 1 }];
+  assert.equal(tcTableHtml("grid", bad), tcTableTs("grid", bad));
+  assert.ok(tcTableTs("grid", bad).includes("--a:NaN"));
 });

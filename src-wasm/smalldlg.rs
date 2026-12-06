@@ -7,7 +7,7 @@
 //! Texte der Formen-Bibliothek kommen wie bei t() roh (eigene Sprachpakete laufen vorher durch safeText),
 //! Testkarte maskiert alles wie esc() dort (5 Zeichen), Kamera wie esc() dort (4 Zeichen).
 
-use crate::jsmath;
+use crate::jsmath::{self, js_num};
 use crate::rightpanel::{esc5, esc_attr};
 use serde_json::{json, Map, Value};
 
@@ -132,25 +132,51 @@ pub fn tc_dlg(a: &Value) -> Result<Value, String> {
     )))
 }
 
-/// Befehl "tc_table": {cells: [{r, c, text, head, tint}]} → Zeilen der Auswahl-Tabelle, Zeilen in der Reihenfolge
-/// ihres ersten Feldes, Zeilenkopf vom ersten Feld der Zeile
+/// Befehl "tc_table": {kind: "grid" | "interval" | "kerf" | "scan", cells: [{r, c, power, speed, interval, v, scanMm}]}
+/// → Zeilen der Auswahl-Tabelle. Aufschrift, Zeilenkopf und Tönung je Art (wie bisher in testCardRead.ts): Raster =
+/// Leistung, Kopf Geschwindigkeit, Tönung nach Leistung; Linienabstand = v (sonst interval); Schnittbreite = v;
+/// Versatz = scanMm, Kopf Geschwindigkeit. Zeilen in der Reihenfolge ihres ersten Feldes, Kopf vom ersten Feld der Zeile
 pub fn tc_table(a: &Value) -> Result<Value, String> {
     const C: &str = "tc_table";
-    struct Cell<'a> {
+    struct Cell {
         r: f64,
         c: f64,
-        text: &'a str,
-        head: &'a str,
+        text: String,
+        head: String,
         tint: f64,
     }
+    let kind = s(a, "kind", C)?;
+    let opt = |v: &Value, k: &str| v.get(k).and_then(|x| x.as_f64());
     let mut cells = Vec::new();
     for v in list(a, "cells", C)? {
+        let (text, head, tint) = match kind {
+            "grid" => {
+                let p = num(v, "power", C)?;
+                (
+                    js_num(p),
+                    js_num(num(v, "speed", C)?),
+                    0.1 + 0.8 * p / 100.0,
+                )
+            }
+            "interval" => (
+                js_num(opt(v, "v").map_or_else(|| num(v, "interval", C), Ok)?),
+                String::new(),
+                0.45,
+            ),
+            "kerf" => (js_num(num(v, "v", C)?), String::new(), 0.3),
+            "scan" => (
+                js_num(num(v, "scanMm", C)?),
+                js_num(num(v, "speed", C)?),
+                0.3,
+            ),
+            _ => return Err("tc_table: kind".into()),
+        };
         cells.push(Cell {
             r: num(v, "r", C)?,
             c: num(v, "c", C)?,
-            text: s(v, "text", C)?,
-            head: s(v, "head", C)?,
-            tint: num(v, "tint", C)?,
+            text,
+            head,
+            tint,
         });
     }
     let mut rows: Vec<f64> = Vec::new();
@@ -163,7 +189,7 @@ pub fn tc_table(a: &Value) -> Result<Value, String> {
     for r in rows {
         let in_row: Vec<&Cell> = cells.iter().filter(|c| c.r == r).collect();
         o.push_str(r#"<div class="tc-row">"#);
-        let head = in_row[0].head;
+        let head = &in_row[0].head;
         if !head.is_empty() {
             o.push_str(&format!(r#"<span class="tc-head">{}</span>"#, esc5(head)));
         }
@@ -173,7 +199,7 @@ pub fn tc_table(a: &Value) -> Result<Value, String> {
                 jsmath::js_num(c.r),
                 jsmath::js_num(c.c),
                 jsmath::to_fixed(c.tint, 2),
-                esc5(c.text)
+                esc5(&c.text)
             ));
         }
         o.push_str("</div>");
@@ -224,19 +250,30 @@ mod tests {
     fn small_dialogs_build() {
         let h = sl_dlg(&json!({ "size": 50, "cats": ["basic"], "tx": {} })).unwrap();
         assert!(h["html"].as_str().unwrap().contains(r#"value="50""#));
-        let h = tc_table(&json!({ "cells": [
-            { "r": 0, "c": 0, "text": "a<", "head": "", "tint": 0.125 },
-            { "r": 1, "c": 0, "text": "b", "head": "h", "tint": 0.5 },
-            { "r": 0, "c": 1, "text": "c", "head": "x", "tint": 1 } ] }))
+        let h = tc_table(&json!({ "kind": "scan", "cells": [
+            { "r": 0, "c": 0, "scanMm": 0.125, "speed": 1000 },
+            { "r": 1, "c": 0, "scanMm": -0.0, "speed": 2000 },
+            { "r": 0, "c": 1, "scanMm": 0.2, "speed": 1000 } ] }))
         .unwrap();
         assert_eq!(
             h["html"],
             concat!(
-                r#"<div class="tc-row"><button type="button" class="tc-cell" data-r="0" data-c="0" style="--a:0.13">a&lt;</button>"#,
-                r#"<button type="button" class="tc-cell" data-r="0" data-c="1" style="--a:1.00">c</button></div>"#,
-                r#"<div class="tc-row"><span class="tc-head">h</span><button type="button" class="tc-cell" data-r="1" data-c="0" style="--a:0.50">b</button></div>"#
+                r#"<div class="tc-row"><span class="tc-head">1000</span><button type="button" class="tc-cell" data-r="0" data-c="0" style="--a:0.30">0.125</button>"#,
+                r#"<button type="button" class="tc-cell" data-r="0" data-c="1" style="--a:0.30">0.2</button></div>"#,
+                r#"<div class="tc-row"><span class="tc-head">2000</span><button type="button" class="tc-cell" data-r="1" data-c="0" style="--a:0.30">0</button></div>"#
             )
         );
+        let g = tc_table(
+            &json!({ "kind": "grid", "cells": [{ "r": 0, "c": 0, "power": 50, "speed": 900 }] }),
+        )
+        .unwrap();
+        assert!(g["html"]
+            .as_str()
+            .unwrap()
+            .contains(r#"style="--a:0.50">50<"#));
+        let i = tc_table(&json!({ "kind": "interval", "cells": [{ "r": 0, "c": 0, "interval": 0.1, "v": null }] })).unwrap();
+        assert!(i["html"].as_str().unwrap().contains(">0.1<"));
+        assert!(tc_table(&json!({ "kind": "x", "cells": [{ "r": 0, "c": 0 }] })).is_err());
         assert!(tc_div(&json!({ "cls": "x\"", "text": "" })).is_err());
         let h = cam_src(&json!({ "cams": [{ "id": "a\"b", "label": "it's" }], "tx": {} })).unwrap();
         assert!(h["html"]

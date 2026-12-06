@@ -6,9 +6,10 @@
  * erkennt sie und setzt außen/innen. Eingefügt wird in der gewählten Größe mitten aufs Bett.
  * Alle Pfade sind hier selbst gezeichnet oder berechnet – keine fremden Grafiken.
  */
-import { t } from "../i18n/i18n";
+import { keysWithPrefix, t } from "../i18n/i18n";
 import { slDlgHtml, slGridHtml } from "../ui/smallDlgHtml";
-import { bedSizeMm } from "./editorState";
+import { bedSizeMm, options } from "./editorState";
+import { loadRustUi } from "../rustUi";
 
 export interface LibShape { id: string; cat: string; d: string }
 
@@ -128,10 +129,40 @@ export function shapeName(s: LibShape): string { return t("sl." + s.id); }
 
 const KEY_SIZE = "cnc_craft_shape_lib_size";
 
-export function openShapeLibrary(log: (s: string) => void) {
-  document.getElementById("sl-dialog-overlay")?.remove();
+function savedSize(): number {
   let size = 50;
   try { const v = parseFloat(localStorage.getItem(KEY_SIZE) || ""); if (v > 0) size = v; } catch { /* egal */ }
+  return size;
+}
+function saveSize(v: number) { try { localStorage.setItem(KEY_SIZE, String(v)); } catch { /* egal */ } }
+/** Form einlesen (Datei kommt fertig aus Rust oder aus shapeFile) und melden */
+async function insertShape(file: string, svg: string, name: string, size: number, log: (s: string) => void) {
+  const { importBytes } = await import("../importers/importManager");
+  await importBytes(file, new TextEncoder().encode(svg));
+  log(t("sl.inserted", { name, size }));
+}
+
+export function openShapeLibrary(log: (s: string) => void) {
+  // Schalter „Rust“: Fenster, Formen und Datei aus Rust (src-ui/slw.rs, src-wasm/shapelib.rs); ohne Rust das bisherige
+  if (options.rust2d) {
+    void loadRustUi().then(ui => {
+      if (!ui?.open_shape_lib) { openShapeLibraryTs(log); return; }
+      document.getElementById("sl-dialog-overlay")?.remove();
+      const texts = Object.fromEntries([...keysWithPrefix("sl."), "dlg.close"].map(k => [k, t(k)]));
+      const bed = bedSizeMm();
+      ui.open_shape_lib(JSON.stringify(texts), JSON.stringify({ size: savedSize(), bedW: bed.w, bedH: bed.h }), {
+        insert: (file: string, svg: string, name: string, size: number) => { void insertShape(file, svg, name, size, log); },
+        size: (v: number) => saveSize(v),
+      });
+    });
+    return;
+  }
+  openShapeLibraryTs(log);
+}
+
+function openShapeLibraryTs(log: (s: string) => void) {
+  document.getElementById("sl-dialog-overlay")?.remove();
+  let size = savedSize();
   let cat = CATS[0];
   const ov = document.createElement("div");
   ov.id = "sl-dialog-overlay";
@@ -151,16 +182,14 @@ export function openShapeLibrary(log: (s: string) => void) {
   const sizeIn = ov.querySelector("#sl-size") as HTMLInputElement;
   sizeIn.addEventListener("change", () => {
     const v = parseFloat(sizeIn.value);
-    if (v > 0) { size = v; try { localStorage.setItem(KEY_SIZE, String(v)); } catch { /* egal */ } } else sizeIn.value = String(size);
+    if (v > 0) { size = v; saveSize(v); } else sizeIn.value = String(size);
   });
   const close = () => ov.remove();
   grid.addEventListener("click", async e => {
     const b = (e.target as HTMLElement).closest<HTMLElement>("[data-id]");
     const s = b && SHAPES.find(x => x.id === b.dataset.id);
     if (!s) return;
-    const { importBytes } = await import("../importers/importManager");
-    await importBytes(shapeName(s).replace(/[^\p{L}\p{N} _-]/gu, "") + ".svg", new TextEncoder().encode(shapeFile(s, size)));
-    log(t("sl.inserted", { name: shapeName(s), size }));
+    await insertShape(shapeName(s).replace(/[^\p{L}\p{N} _-]/gu, "") + ".svg", shapeFile(s, size), shapeName(s), size, log);
     close();
   });
   ov.addEventListener("keydown", e => { e.stopPropagation(); if (e.key === "Escape") close(); });

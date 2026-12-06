@@ -100,23 +100,38 @@ export function tcDlgTs(t: Tr, d: TcDlgIn): string {
     </div>`;
 }
 
-/** Ein Feld der Auswahl-Tabelle: Zeile r, Spalte c, Aufschrift, Zeilenkopf (gilt vom ersten Feld der Zeile), Tönung */
-export interface TcCell { r: number; c: number; text: string; head: string; tint: number }
-export function tcTableHtml(cells: TcCell[]): string {
-  if (cells.every(c => fin(c.r) && fin(c.c) && fin(c.tint) && str(c.text) && str(c.head))) {
-    const h = ask("tc_table", { cells });
+/** Ein Feld der Testkarte (ReadCell aus testCard.ts): Zeile r, Spalte c und die Werte */
+export interface TcCell { r: number; c: number; power: number; speed: number; interval: number; v?: number; scanMm?: number }
+/** Art der Tabelle: Raster Leistung × Geschwindigkeit, Linienabstand, Schnittbreite, Versatz hin/zurück */
+export type TcKind = "grid" | "interval" | "kerf" | "scan";
+/** Aufschrift, Zeilenkopf (gilt vom ersten Feld der Zeile) und Tönung je Art – wie bisher in testCardRead.ts */
+const TC_KIND: Record<TcKind, { text: (c: TcCell) => string; head: (c: TcCell) => string; tint: (c: TcCell) => number }> = {
+  grid: { text: c => `${c.power}`, head: c => `${c.speed}`, tint: c => 0.1 + 0.8 * c.power / 100 },
+  interval: { text: c => `${c.v ?? c.interval}`, head: () => "", tint: () => 0.45 },
+  kerf: { text: c => `${c.v}`, head: () => "", tint: () => 0.3 },
+  scan: { text: c => `${c.scanMm}`, head: c => `${c.speed}`, tint: () => 0.3 },
+};
+/** Zahlen, die die Art braucht (NaN/fehlend geht nicht durch JSON → dann baut das Fenster selbst) */
+const tcOk = (k: TcKind, c: TcCell) => fin(c.r) && fin(c.c) && (
+  k === "grid" ? fin(c.power) && fin(c.speed)
+    : k === "interval" ? (c.v === undefined || c.v === null ? fin(c.interval) : fin(c.v))
+      : k === "kerf" ? fin(c.v) : fin(c.scanMm) && fin(c.speed));
+
+export function tcTableHtml(kind: TcKind, cells: TcCell[]): string {
+  if (kind in TC_KIND && cells.every(c => tcOk(kind, c))) {
+    const h = ask("tc_table", { kind, cells: cells.map(c => ({ r: c.r, c: c.c, power: c.power, speed: c.speed, interval: c.interval, v: c.v ?? null, scanMm: c.scanMm ?? null })) });
     if (h !== null) return h;
   }
-  return tcTableTs(cells);
+  return tcTableTs(kind, cells);
 }
-export function tcTableTs(cells: TcCell[]): string {
-  const esc = esc5;
+export function tcTableTs(kind: TcKind, cells: TcCell[]): string {
+  const esc = esc5, k = TC_KIND[kind];
   const rows = [...new Set(cells.map(c => c.r))];
   return rows.map(r => {
     const inRow = cells.filter(c => c.r === r);
-    const head = inRow[0].head;
+    const head = k.head(inRow[0]);
     return `<div class="tc-row">${head ? `<span class="tc-head">${esc(head)}</span>` : ""}${inRow.map(c =>
-      `<button type="button" class="tc-cell" data-r="${c.r}" data-c="${c.c}" style="--a:${c.tint.toFixed(2)}">${esc(c.text)}</button>`).join("")}</div>`;
+      `<button type="button" class="tc-cell" data-r="${c.r}" data-c="${c.c}" style="--a:${k.tint(c).toFixed(2)}">${esc(k.text(c))}</button>`).join("")}</div>`;
   }).join("");
 }
 
