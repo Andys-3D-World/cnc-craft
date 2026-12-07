@@ -99,6 +99,7 @@ mod v3dh;
 mod latlibh;
 mod plibh;
 mod llibh;
+mod workh;
 #[path = "../src-tauri/src/stlslice.rs"]
 #[allow(dead_code)]
 mod stlslice;
