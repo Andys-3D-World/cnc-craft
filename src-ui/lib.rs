@@ -82,6 +82,7 @@ mod trimtool;
 mod linkedw;
 mod serialrun;
 mod mtinsert;
+mod box3dv;
 #[path = "../src-tauri/src/stlslice.rs"]
 #[allow(dead_code)]
 mod stlslice;
