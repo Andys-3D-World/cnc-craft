@@ -93,6 +93,7 @@ mod costctl;
 mod healh;
 mod matdbh;
 mod presetsh;
+mod facingh;
 #[path = "../src-tauri/src/stlslice.rs"]
 #[allow(dead_code)]
 mod stlslice;
