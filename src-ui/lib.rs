@@ -91,6 +91,7 @@ mod tcreadh;
 mod d3rs;
 mod costctl;
 mod healh;
+mod matdbh;
 #[path = "../src-tauri/src/stlslice.rs"]
 #[allow(dead_code)]
 mod stlslice;
