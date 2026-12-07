@@ -74,6 +74,7 @@ mod gens3;
 mod gens4;
 mod gens5;
 mod edtools2;
+mod texttool;
 #[path = "../src-tauri/src/stlslice.rs"]
 #[allow(dead_code)]
 mod stlslice;
