@@ -61,6 +61,7 @@ mod edcmd;
 mod edtools;
 mod drawtools;
 mod bedst;
+mod contool;
 #[path = "../src-tauri/src/stlslice.rs"]
 #[allow(dead_code)]
 mod stlslice;
