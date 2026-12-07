@@ -1,6 +1,6 @@
 //! KLEINE TEILE ALS RUST-OBERFLÄCHE (Schalter „Rust“):
 //! - Reiter „Bibliothek“ (`libraryTab.ts`): Umschalter, Hinweis „andere Bibliothek“, Knopfleiste
-//! - eigene Vorlagen (`ownPresetSection.ts`)
+//! - eigene Vorlagen (Ablauf jetzt in presetsh.rs)
 //! - Unterstützen (`supportTip.ts`): kleines Fenster unter ❤️ und Hinweis nach einem Meilenstein
 //! - Sprachauswahl (`languageMenu.ts`)
 //! Klicks, Speichern und Links bleiben in den Fenstern (über ids, Klassen und data-*). Namen (Vorlagen, Ebenen,

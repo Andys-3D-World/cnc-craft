@@ -1,7 +1,7 @@
 //! MATERIAL-VORLAGEN FÜR LASER UND PLASMA ALS RUST-FENSTER (Schalter „Rust“). Gleiche Fenster wie
 //! `src/ui/laserPresetDialog.ts` und `src/ui/plasmaPresetDialog.ts`, dazu der gemeinsame Abschnitt „Meine Vorlagen“
-//! (`ownPresetSection.ts`). Werte rechnen, Ebenen/Schnitte anlegen, eigene Vorlagen speichern und löschen macht das
-//! Fenster (host) – Rust zeichnet. Namen aus der Bibliothek kommen nur als Text in die Oberfläche.
+//! (jetzt alles in presetsh.rs). Werte rechnen, Ebenen/Schnitte anlegen, eigene Vorlagen speichern und löschen macht
+//! presetsh.rs über host – hier wird gezeichnet. Namen aus der Bibliothek kommen nur als Text in die Oberfläche.
 use crate::dlg::{self, Texts};
 use leptos::prelude::*;
 use serde::Deserialize;
