@@ -80,6 +80,7 @@ mod genedit;
 mod histst;
 mod trimtool;
 mod linkedw;
+mod serialrun;
 #[path = "../src-tauri/src/stlslice.rs"]
 #[allow(dead_code)]
 mod stlslice;
