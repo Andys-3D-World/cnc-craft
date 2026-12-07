@@ -84,6 +84,7 @@ mod serialrun;
 mod mtinsert;
 mod box3dv;
 mod d3gl1;
+mod snapw;
 #[path = "../src-tauri/src/stlslice.rs"]
 #[allow(dead_code)]
 mod stlslice;
