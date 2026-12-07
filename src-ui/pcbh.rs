@@ -113,12 +113,15 @@ fn tool_opts(list: &[JsValue], sel: &JsValue) -> JsValue {
 }
 
 /// Zeichenfläche: Methoden einmal holen, dann direkt rufen
-struct Ctx {
-    ctx: JsValue,
+pub(crate) struct Ctx {
+    pub(crate) ctx: JsValue,
     fns: RefCell<HashMap<&'static str, Function>>,
 }
 impl Ctx {
-    fn c(&self, m: &'static str, a: &[JsValue]) -> R<()> {
+    pub(crate) fn new(ctx: JsValue) -> Self {
+        Ctx { ctx, fns: RefCell::new(HashMap::new()) }
+    }
+    pub(crate) fn c(&self, m: &'static str, a: &[JsValue]) -> R<()> {
         let f = {
             let mut fns = self.fns.borrow_mut();
             match fns.get(m) {
@@ -133,7 +136,7 @@ impl Ctx {
         f.apply(&self.ctx, &a.iter().cloned().collect::<Array>())?;
         Ok(())
     }
-    fn s(&self, k: &str, v: impl Into<JsValue>) {
+    pub(crate) fn s(&self, k: &str, v: impl Into<JsValue>) {
         set(&self.ctx, k, v);
     }
 }
