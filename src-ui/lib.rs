@@ -78,6 +78,8 @@ mod texttool;
 mod cornertool;
 mod genedit;
 mod histst;
+mod trimtool;
+mod linkedw;
 #[path = "../src-tauri/src/stlslice.rs"]
 #[allow(dead_code)]
 mod stlslice;
