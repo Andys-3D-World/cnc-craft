@@ -55,6 +55,7 @@ mod macrun;
 mod hjog;
 mod gpad;
 mod tcflow;
+mod jobrun;
 #[path = "../src-tauri/src/stlslice.rs"]
 #[allow(dead_code)]
 mod stlslice;
