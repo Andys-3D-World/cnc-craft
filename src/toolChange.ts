@@ -29,6 +29,10 @@
  *   Fester Sensor: läuft allein durch (nur bei großer Abweichung fragt es nach).
  *   Handtaster:    an der Wechselposition – Platte dort hinlegen (auf eine Stelle, die nicht gefräst wird),
  *                  antasten, Platte weg, bestätigen. Gemessen wird relativ (gleiche Platte, gleiche Stelle).
+ *
+ * Die Abläufe (Fahrten, Messen, Magazin) laufen in Rust (src-ui/tcflow.rs). Hier bleibt der Zustand für den Dialog (tc),
+ * der sofortige Abbruch (tcAbort – Stopp wartet nie auf Rust), die Antworten aus dem Dialog und die Prüfung jedes
+ * Magazin-Plans (goodStep).
  */
 import { isLathe } from "./machineMode";
 import { t, allBuiltinTexts, ascii } from "./i18n/i18n";
@@ -43,6 +47,7 @@ import { needsSteps, rackRules, runsOn, slotForTool, slotOf, type Magazine, type
 import { rustNow } from "./wasm/rustNow";
 import { parseToolNoteWith } from "./toolNote";
 import { magazine, rackOn, saveMagazine, setInSpindle, slotNumber } from "./magazineStore";
+import { rustUiNow } from "./rustUi";
 
 export enum TcState {
   Idle = "idle",
@@ -88,12 +93,14 @@ export const tc = {
   driftAt: 0                             // Zeitpunkt der letzten Messung (ms)
 };
 
-/** Größere Abweichung beim Nachmessen wird nicht ohne Nachfrage übernommen (mm) */
-const DRIFT_MAX = 0.3;
-
 type Answer = "go" | "skip" | "cancel";
-let pending: ((a: Answer) => void) | null = null;
-let cancelled = false;
+/** Gemeinsame Merker (Rust liest und schreibt mit) */
+const ts = {
+  pending: null as ((a: Answer) => void) | null,   // wartet auf einen Klick im Dialog
+  cancelled: false,
+  manualStart: null as { x: number; y: number; wz: number; gc: string } | null,   // von Hand: Lage vor dem Anheben
+  noTopLogged: false,
+};
 let log: (s: string) => void = () => {};
 const listeners: (() => void)[] = [];
 export function onToolChange(fn: () => void) { listeners.push(fn); }
@@ -109,22 +116,14 @@ export function toolChangeBusy(): boolean {
   return tc.refBusy || ![TcState.Idle, TcState.Manual, TcState.Aborted].includes(tc.state);
 }
 /** Wartet der Ablauf gerade auf einen Klick (dann dürfen die Knöpfe im Dialog etwas tun)? */
-export const tcWaiting = () => pending !== null;
+export const tcWaiting = () => ts.pending !== null;
 
 /** Antwort aus dem Dialog */
 export function tcAnswer(a: "go" | "skip") {
-  const p = pending;
-  pending = null;
+  const p = ts.pending;
+  ts.pending = null;
   p?.(a);
 }
-
-function waitUser(st: TcState, msg = ""): Promise<Answer> {
-  return new Promise(res => { pending = res; set(st, msg); });
-}
-
-class Cancel extends Error {}
-/** Schritt-Ergebnis prüfen: false → Abbruch (Grund im Log) */
-const must = (ok: boolean, why: string) => { if (cancelled || guard.tripped) throw new Cancel(); if (!ok) throw new Error(why); };
 
 // ---------------------------------------------------------------------
 // Werkzeug aus der Meldung erkennen
@@ -144,394 +143,43 @@ function toolInfo(note: string, num: number | null): TcTool {
   return { num, name: p?.name || note, d: p?.d ?? null };
 }
 
-// ---------------------------------------------------------------------
-// Fahrten (alle als Jog in Maschinenkoordinaten)
-// ---------------------------------------------------------------------
-
-const f3 = (v: number) => v.toFixed(3);
-const feed = () => Math.max(100, Math.min(10000, s.tcFeed || 1500));
-
-/**
- * Zielhöhe beim Anheben (Maschinen-Z).
- * „Ganz nach oben“ geht nur mit Referenzfahrt nach oben ($22 an, Z nicht umgekehrt in $23): dann liegt die
- * Endschalter-Stelle bei Maschinen-Z 0 und die Referenzfahrt endet um den Abzug ($27) darunter – genau dorthin
- * (höher würde den Endschalter auslösen). Ohne Referenzfahrt: Höhe über dem Werkstück-Nullpunkt (tcWorkZ).
- * Mit Referenzfahrt wird jede Höhe auf diese oberste Stelle begrenzt.
- */
-let noTopLogged = false;
-async function liftZ(): Promise<number> {
-  // Einstellungen noch nicht gelesen ($$)? Dann jetzt – sonst wüssten wir nichts über die Referenzfahrt
-  if (!machine.settings.has("$22")) await sendAndWait("$$", 5000, true).catch(() => undefined);
-  const num = (k: string) => parseFloat(machine.settings.get(k) || "");
-  const homing = (num("$22") | 0) & 1, zDown = (num("$23") | 0) & 4;
-  const top = homing && !zDown ? -Math.max(1, Number.isFinite(num("$27")) ? num("$27") : 1) : null;
-  if (s.tcLift === 1 && top !== null) return top;
-  if (s.tcLift === 1 && !noTopLogged) { noTopLogged = true; log(t("tc.log.noTop", { z: s.tcWorkZ })); }
-  // Werkstück-Höhe -> Maschinen-Z (Versatz aus dem letzten Statusbericht)
-  const z = s.tcLift === 1 || s.tcLift === 3 ? s.tcWorkZ + (machine.status.mpos[2] - machine.status.wpos[2]) : s.tcSafe;
-  return top !== null ? Math.min(z, top) : z;
-}
-
-/** Z auf die sichere Höhe – nur nach oben, nie runter (ohne Referenzfahrt kann Maschinen-Z irgendwo liegen) */
-async function goSafe(): Promise<boolean> {
-  await freshStatus();
-  const z = await liftZ();
-  if (machine.status.mpos[2] >= z - 0.01) return true;
-  log(t("tc.log.safe", { z: z.toFixed(2) }));
-  return await step(`$J=G53 G21 Z${f3(z)} F${feed()}`) && await settled();
-}
-async function moveXY(x: number, y: number): Promise<boolean> {
-  await freshStatus();
-  if (Math.abs(machine.status.mpos[0] - x) < 0.005 && Math.abs(machine.status.mpos[1] - y) < 0.005) return true;
-  return await step(`$J=G53 G21 X${f3(x)} Y${f3(y)} F${feed()}`, 10000) && await settled(120000);
-}
-
-/** Werkzeug am festen Sensor messen. Rückgabe: Maschinen-Z beim Kontakt oder null (Z dabei nicht verändert) */
-async function measureAtSensor(): Promise<number | null> {
-  if (!s.sensorSet) { log(t("pr.sensorNotSet")); return null; }
-  if (!await goSafe()) return null;
-  log(t("pr.phaseTravel", { x: s.sx, y: s.sy }));
-  if (!await moveXY(s.sx, s.sy)) return null;
-  // zügig bis zur Start-Höhe über dem Sensor (nur wenn tiefer als jetzt; der Wächter hält bei Kontakt an)
-  if (s.tcSz < machine.status.mpos[2] - 0.05) {
-    if (!await step(`$J=G53 G21 Z${f3(s.tcSz)} F${Math.min(feed(), 1000)}`) || !await settled()) return null;
-  }
-  if ((machine.status.pins || "").includes("P")) { log(t("pr.alreadyTriggered")); return null; }
-  const z = await touchAt(Math.max(1, s.tcTravel));
-  if (z === null) return null;
-  if (!await liftUp(true)) return null;
-  if (!await goSafe()) return null;
-  return z;
-}
-
-/** Zustand des G-Code-Programms ($G): Zoll/mm, absolut/relativ, Spindel */
-function parserState(): Promise<string> {
-  return new Promise(res => {
-    let got = "";
-    const on = (e: Event) => {
-      const d = (e as CustomEvent).detail;
-      const m = d?.type === "text" && String(d.data?.text || "").match(/^\[GC:(.*)\]$/);
-      if (m) got = m[1];
-    };
-    window.addEventListener(MACHINE_EVENT, on);
-    sendAndWait("$G", 3000, true).finally(() => { window.removeEventListener(MACHINE_EVENT, on); res(got); });
-  });
-}
-
-// ---------------------------------------------------------------------
-// Ablauf
-// ---------------------------------------------------------------------
-
 /** Ist das der Mess-Punkt „Werkzeug nachmessen“ aus cam.ts (in irgendeiner Sprache)? */
 export function isDriftNote(note: string): boolean {
   return allBuiltinTexts("gc.remeasure").some(tpl => ascii(tpl) === note);
 }
 
-/** Neuer Werkzeugwechsel vom Job (nur die ausgewählte Maschine) */
-function onJobToolChange(p: { note?: string; tool?: number | null; m6?: boolean }) {
-  const note = String(p?.note || "");
-  const m6 = !!p?.m6;
-  if (!m6 && isDriftNote(note)) { onDriftPoint(); return; }
-  tc.kind = "change";
-  // M0 ohne Werkzeugwechsel-Kommentar = gewöhnliche Pause wie bisher (Fortsetzen-Knopf)
-  if (!m6 && !parseToolNote(note)) return;
-  if (toolChangeBusy()) return;
-  // Drehbank: keine Fahrten von selbst (Z hoch, Sensor, Platte) – nur der Hinweis, weiter nach dem Klick
-  if (isLathe()) { tc.tool = toolInfo(note, p?.tool ?? null); tc.note = note; tc.delta = null; tc.zSet = null; tc.spindle = ""; manualStart = null; set(TcState.Manual); return; }
-  tc.tool = toolInfo(note, p?.tool ?? null);
-  tc.note = note;
-  tc.delta = null; tc.zSet = null; tc.spindle = "";
-  manualStart = null;
-  noTopLogged = false;
-  // automatisches Magazin: nur wenn alles stimmt, sonst wie bisher von Hand (mit dem Grund im Protokoll)
-  if (rackOn() && m6) {
-    const tl = p?.tool ? getTools()[p.tool - 1] : undefined, slot = tl ? slotForTool(magazine(), tl.id) : null;
-    if (slot && slot.n === magazine().inSpindle) { log(t("mag.log.same", { n: slot.n })); jobResume().catch(e => log(`${t("log.error")} ${e}`)); return; }
-    const b = atcBlocked();
-    if (slot && !b.why) { run("sensor", null, slot); return; }
-    log(t("mag.log.byHand", { why: b.why ? t("mag.why." + b.why, { n: b.n }) : t("mag.noSlotFor", { tool: toolLabel() }) }));
-    setInSpindle(-1); // von Hand gewechselt: danach sagt der Nutzer, was drin ist
-  } else if (rackOn()) setInSpindle(-1);
-  const auto = machine.protocol === "grbl" && (s.tcMode === 1 || s.tcMode === 2);
-  if (!auto) {
-    if (machine.protocol === "grbl" && s.tcLift !== 2) manualLift();
-    else set(TcState.Manual);
-    return;
+// ---------------------------------------------------------------------
+// Abläufe in Rust (src-ui/tcflow.rs)
+// ---------------------------------------------------------------------
+
+/** Rust-Teil (beim ersten Gebrauch angemeldet) */
+let host: any = null;
+function rs(): any | null {
+  const ui = rustUiNow();
+  if (!ui?.tcf_init) return null;
+  if (!host) {
+    host = {
+      t: (k: string, v?: Record<string, string | number>) => t(k, v), log: (m: string) => log(m), tc, ts, machine, guard,
+      get settings() { return s; }, MACHINE_EVENT,
+      set: (st: TcState, msg?: string) => set(st, msg), changed: () => listeners.forEach(f => f()),
+      step, settled, freshStatus, touchAt, liftUp, sleep, startGuard, stopGuard, sendAndWait, jobResume, tcAbort,
+      isDriftNote, parseToolNote, toolInfo, toolChangeBusy, isLathe, toolLabel,
+      rackOn, getTools, magazine, slotForTool, slotOf, runsOn, needsSteps, setInSpindle, atcBlocked, mark,
+      // nur Rust plant (magazine_check); das Fenster prüft jeden Schritt (goodStep), sonst fährt nichts
+      plan: (m: Magazine, slot: Slot, what: "get" | "put" | "look"): Step[] | null => {
+        const r = rustNow<{ steps: Step[] }>("magazine_check", JSON.parse(JSON.stringify({ m, slot, what, env: atcEnv() })));
+        return r && Array.isArray(r.steps) && r.steps.every(goodStep) ? r.steps : null;
+      },
+    };
+    ui.tcf_init(host);
   }
-  run(s.tcMode === 1 ? "sensor" : "plate");
-}
-
-/** Lage vor dem Wechsel (Maschinen-XY, Werkstück-Z) und Programm-Zustand ($G) */
-interface TcStart { x: number; y: number; wz: number; gc: string }
-/** Von Hand: hier stand die Maschine vor dem Anheben (null = nicht angehoben) */
-let manualStart: TcStart | null = null;
-
-async function readStart(): Promise<TcStart> {
-  // zwei frische Berichte, damit der Versatz sicher stimmt
-  await freshStatus(); await freshStatus();
-  const pos = { x: machine.status.mpos[0], y: machine.status.mpos[1], wz: machine.status.wpos[2] };
-  return { ...pos, gc: await parserState() };
-}
-
-/** Von Hand: erst Z hoch, dann den Hinweis zeigen. Geht das Anheben nicht, bleibt es beim Hinweis (wie früher). */
-async function manualLift() {
-  cancelled = false;
-  set(TcState.Parking);
-  startGuard();
-  try {
-    const st = await readStart();
-    must(await goSafe(), "safe");
-    manualStart = st;
-    stopGuard();
-    set(TcState.Manual);
-  } catch (e) {
-    stopGuard();
-    if (cancelled) return;
-    if (guard.tripped) { tcAbort(t("tc.why.guard"), true); return; }
-    log(t("tc.err.lift", { e: (e as Error).message || String(e) }));
-    set(TcState.Manual);
-  }
+  return ui;
 }
 
 /** Von Hand: doch mit der Tastplatte messen (Knopf im Dialog) */
-export function tcManualPlate() {
-  if (tc.state !== TcState.Manual || machine.protocol !== "grbl" || isLathe()) return;
-  const st = manualStart;
-  manualStart = null;
-  run("plate", st);
-}
+export function tcManualPlate() { rs()?.tcf_manual_plate(); }
 /** Von Hand: Weiter (Nutzer hat selbst genullt) – war angehoben, erst zurück an die alte Stelle */
-export async function tcManualResume() {
-  if (tc.state !== TcState.Manual) return;
-  const st = manualStart;
-  manualStart = null;
-  if (st && machine.protocol === "grbl") {
-    cancelled = false;
-    set(TcState.Returning);
-    startGuard();
-    try {
-      await returnTo(st);
-    } catch (e) {
-      if (!(e instanceof Cancel) && !cancelled) tcAbort(t("tc.err.step", { e: (e as Error).message || String(e) }), true);
-      else if (guard.tripped && (tc.state as TcState) !== TcState.Aborted) tcAbort(t("tc.why.guard"), true);
-      return;
-    } finally {
-      stopGuard();
-    }
-  }
-  set(TcState.Idle);
-  try { await jobResume(); } catch (e) { log(`${t("log.error")} ${e}`); }
-}
-
-/** Zurück: erst sicher hoch, dann XY, dann auf die alte Werkstück-Höhe (mit dem neuen Nullpunkt, nie höher als jetzt) */
-async function returnTo(start: TcStart) {
-  const gc = start.gc;
-  must(await goSafe(), "safe");
-  must(await moveXY(start.x, start.y), "back");
-  await freshStatus(); await freshStatus();
-  const wco = machine.status.mpos[2] - machine.status.wpos[2];
-  const target = Math.min(start.wz + wco, machine.status.mpos[2]);
-  // Stand der Fräser beim Wechsel IM Material (Wechsel ohne Hochfahren, z. B. fremde Datei mit M6), nicht wieder
-  // runter – ein dickerer Fräser stieße in die schmale Nut. Oben bleiben, das Programm fährt selbst runter.
-  // Ausnahme relative Maße (G91): da zählt die genaue Lage.
-  const g91 = /\bG91\b/.test(gc);
-  if (start.wz < 0 && !g91) log(t("tc.log.stayHigh", { z: start.wz.toFixed(2) }));
-  else if (target < machine.status.mpos[2] - 0.05) must(await step(`$J=G53 G21 Z${f3(target)} F${feed()}`) && await settled(), "z");
-  // Programm-Zustand wieder herstellen (die Antast-Routine endet mit G90, G10 brauchte G21)
-  if (g91) must(await step("G91"), "G91");
-  if (/\bG20\b/.test(gc)) must(await step("G20"), "G20");
-}
-
-async function run(mode: "sensor" | "plate", from: TcStart | null = null, slot: Slot | null = null) {
-  cancelled = false;
-  let onward = false;
-  set(TcState.Parking);
-  startGuard();
-  try {
-    // Lage vor dem Wechsel (von Hand schon angehoben: die Lage von davor)
-    const start = from ?? await readStart();
-    const gc = start.gc;
-    const sp = gc.match(/\b(M[34])\b/), sv = gc.match(/\bS([\d.]+)/);
-    tc.spindle = sp ? `${sp[1]} S${sv ? sv[1] : "0"}` : "";
-    log(t("tc.log.start", { tool: toolLabel() }));
-    must(await step("M5"), "M5");
-    if (tc.spindle) await sleep(3000); // auslaufen lassen
-    must(await goSafe(), "safe");
-
-    const swapPos = async () => {
-      set(TcState.Travel);
-      must(await moveXY(s.tcPos ? s.tcX : start.x, s.tcPos ? s.tcY : start.y), "travel");
-    };
-
-    if (mode === "sensor") {
-      if (tc.ref === null) {
-        set(TcState.MeasureRef);
-        log(t("tc.log.ref"));
-        const z = await measureAtSensor();
-        must(z !== null, t("tc.err.ref"));
-        tc.ref = z;
-      }
-      if (slot) { onward = runsOn(magazine(), slot); await atcSwap(slot); set(TcState.Probing); }
-      else await swapPos();
-      let a: Answer = slot ? "go" : await waitUser(TcState.WaitSwap);
-      for (;;) {
-        if (a === "cancel") throw new Cancel();
-        if (a === "skip") { tc.ref = null; tc.driftRef = null; break; } // Nutzer hat selbst genullt – alte Referenz passt nicht mehr
-        set(TcState.Probing);
-        const z = await measureAtSensor();
-        if (cancelled || guard.tripped) throw new Cancel();
-        if (z !== null) {
-          const delta = z - tc.ref!;
-          await freshStatus(); await freshStatus();
-          const v = machine.status.wpos[2] - delta;
-          must(await step("G21") && await step(`G10 L20 P0 Z${f3(v)}`), "G10");
-          tc.ref = z; tc.delta = delta; tc.driftRef = null;
-          log(t("tc.log.delta", { d: delta.toFixed(3) }));
-          break;
-        }
-        onward = false; // etwas war nicht in Ordnung: vor dem Weitermachen fragen
-        a = await waitUser(TcState.Failed, t("tc.err.measure"));
-      }
-    } else {
-      await swapPos();
-      let a = await waitUser(TcState.WaitPlate);
-      for (;;) {
-        if (a === "cancel") throw new Cancel();
-        if (a === "skip") { tc.ref = null; tc.driftRef = null; break; } // Nutzer hat selbst genullt – alte Referenz passt nicht mehr
-        if ((machine.status.pins || "").includes("P")) { a = await waitUser(TcState.WaitPlate, t("pr.alreadyTriggered")); continue; }
-        set(TcState.Probing);
-        const z = await touchAt(Math.max(1, s.tcTravel));
-        if (cancelled || guard.tripped) throw new Cancel();
-        if (z !== null) {
-          must(await step("G21") && await step(`G10 L20 P0 Z${f3(s.plate)}`), "G10");
-          tc.zSet = s.plate;
-          tc.ref = null; // Sensor-Referenz gehört zum alten Werkzeug
-          tc.driftRef = null;
-          log(t("pr.plateDone", { d: s.plate }));
-          must(await liftUp(true), "lift");
-          if ((await waitUser(TcState.WaitRemovePlate)) === "cancel") throw new Cancel();
-          break;
-        }
-        a = await waitUser(TcState.Failed, t("tc.err.measure"));
-      }
-    }
-
-    set(TcState.Returning);
-    if (slot) must(await upTo(magazine().zClear), "up"); // nicht auf Sensor-Höhe quer über die Werkzeugreihe
-    await returnTo(start);
-    stopGuard();
-
-    if (!onward && (await waitUser(TcState.WaitResume)) !== "go") throw new Cancel();
-    if (cancelled || guard.tripped) throw new Cancel();
-    if (tc.spindle) {
-      log(t("tc.log.spindle", { s: tc.spindle }));
-      must(await step(tc.spindle) && await step("G4 P2"), "spindle");
-    }
-    set(TcState.Idle);
-    await jobResume();
-    log(t("tc.log.resumed"));
-  } catch (e) {
-    if (!(e instanceof Cancel) && !cancelled) {
-      // Fehler unterwegs (Fahrt abgelehnt, Antast-Fehler …): Job beenden – nichts halb gemacht weiterlaufen lassen
-      tcAbort(t("tc.err.step", { e: (e as Error).message || String(e) }), true);
-    } else if (guard.tripped && tc.state !== TcState.Aborted) {
-      tcAbort(t("tc.why.guard"), true);
-    }
-  } finally {
-    stopGuard();
-    pending = null;
-  }
-}
-
-/** Mess-Punkt erreicht: messen (wenn fällig) oder gleich weiter */
-function onDriftPoint() {
-  if (toolChangeBusy()) return;
-  const resume = () => jobResume().catch(e => log(`${t("log.error")} ${e}`));
-  if (machine.protocol !== "grbl") { log(t("dr.log.grblOnly")); resume(); return; }
-  const sensor = s.tcMode === 1;
-  if (!sensor && !s.tcPos) { log(t("dr.log.noSpot")); resume(); return; }
-  if (sensor && !s.sensorSet) { log(t("pr.sensorNotSet")); resume(); return; }
-  // Laufzeit-Schätzung im G-Code war zu kurz (z. B. Overrides) – noch nicht fällig, wenn eine Referenz da ist
-  const ref = sensor ? tc.ref : tc.driftRef;
-  if (ref !== null && Date.now() - tc.driftAt < s.drMin * 30_000) { resume(); return; }
-  tc.kind = "drift";
-  tc.tool = { num: null, name: "", d: null };
-  tc.note = ""; tc.delta = null; tc.zSet = null; tc.spindle = "";
-  noTopLogged = false;
-  runDrift(sensor);
-}
-
-/** Nachmessen: Referenz beim ersten Mal, danach Z-Nullpunkt um die Abweichung verschieben */
-async function runDrift(sensor: boolean) {
-  cancelled = false;
-  set(TcState.Parking);
-  startGuard();
-  try {
-    const start = await readStart();
-    const sp = start.gc.match(/\b(M[34])\b/), sv = start.gc.match(/\bS([\d.]+)/);
-    tc.spindle = sp ? `${sp[1]} S${sv ? sv[1] : "0"}` : "";
-    must(await step("M5"), "M5");
-    if (tc.spindle) await sleep(3000); // auslaufen lassen
-    must(await goSafe(), "safe");
-    const ref = sensor ? tc.ref : tc.driftRef;
-    let a: Answer = "go";
-    if (!sensor) {
-      set(TcState.Travel);
-      must(await moveXY(s.tcX, s.tcY), "travel");
-      a = await waitUser(TcState.WaitPlate);
-    }
-    for (;;) {
-      if (a === "cancel") throw new Cancel();
-      if (a === "skip") { log(t("dr.log.skipped")); break; } // Z bleibt, wie es ist
-      if (!sensor && (machine.status.pins || "").includes("P")) { a = await waitUser(TcState.WaitPlate, t("pr.alreadyTriggered")); continue; }
-      set(TcState.Probing);
-      let z: number | null;
-      if (sensor) z = await measureAtSensor();
-      else {
-        z = await touchAt(Math.max(1, s.tcTravel));
-        if (z !== null) must(await liftUp(true), "lift");
-      }
-      if (cancelled || guard.tripped) throw new Cancel();
-      if (z === null) { a = await waitUser(TcState.Failed, t("tc.err.measure")); continue; }
-      tc.driftAt = Date.now();
-      if (ref === null) {
-        if (sensor) tc.ref = z; else tc.driftRef = z;
-        log(t("dr.log.ref", { z: z.toFixed(3) }));
-        break;
-      }
-      const delta = z - ref;
-      tc.delta = delta;
-      // ungewöhnlich viel: nicht einfach übernehmen (falsche Stelle, Span auf dem Sensor …)
-      if (Math.abs(delta) > DRIFT_MAX) {
-        a = await waitUser(TcState.Failed, t("dr.tooBig", { d: delta.toFixed(3), max: DRIFT_MAX }));
-        continue;
-      }
-      await freshStatus(); await freshStatus();
-      const v = machine.status.wpos[2] - delta;
-      must(await step("G21") && await step(`G10 L20 P0 Z${f3(v)}`), "G10");
-      if (sensor) tc.ref = z; else tc.driftRef = z;
-      log(t("dr.log.delta", { d: delta.toFixed(3) }));
-      break;
-    }
-    if (!sensor && (await waitUser(TcState.WaitRemovePlate)) === "cancel") throw new Cancel();
-
-    set(TcState.Returning);
-    await returnTo(start);
-    stopGuard();
-    // Handtaster: man steht ohnehin an der Maschine – erst nach Bestätigung weiter; Sensor: läuft allein weiter
-    if (!sensor && (await waitUser(TcState.WaitResume)) !== "go") throw new Cancel();
-    if (tc.spindle) must(await step(tc.spindle) && await step("G4 P3"), "spindle");
-    set(TcState.Idle);
-    await jobResume();
-    log(t("dr.log.resumed"));
-  } catch (e) {
-    if (!(e instanceof Cancel) && !cancelled) tcAbort(t("tc.err.step", { e: (e as Error).message || String(e) }), true);
-    else if (guard.tripped && tc.state !== TcState.Aborted) tcAbort(t("tc.why.guard"), true);
-  } finally {
-    stopGuard();
-    pending = null;
-  }
-}
+export async function tcManualResume(): Promise<void> { await rs()?.tcf_manual_resume(); }
 
 /**
  * Sofort abbrechen: Fahrt stoppen, kein Fortsetzen. stopJob = den angehaltenen Job auch beenden
@@ -540,12 +188,12 @@ async function runDrift(sensor: boolean) {
 export function tcAbort(reason: string, stopJob: boolean, sendCancel = true) {
   if (tc.state === TcState.Idle && !tc.refBusy) return;
   if (tc.state === TcState.Aborted) return;
-  cancelled = true;
-  manualStart = null;
+  ts.cancelled = true;
+  ts.manualStart = null;
   if (tc.state === TcState.Atc || tc.state === TcState.AtcStep) log(t("mag.log.check"));
   abortProbe(sendCancel);
   stopGuard();
-  const p = pending; pending = null; p?.("cancel");
+  const p = ts.pending; ts.pending = null; p?.("cancel");
   tc.refBusy = false;
   set(TcState.Aborted, reason);
   log(t("tc.log.aborted", { why: reason }));
@@ -555,25 +203,7 @@ export function tcAbort(reason: string, stopJob: boolean, sendCancel = true) {
 export function tcClose() { if (tc.state === TcState.Aborted) set(TcState.Idle); }
 
 /** Knopf „Referenz messen“ (ohne Job): aktuelles Werkzeug am Sensor messen */
-export async function measureReference(): Promise<void> {
-  if (!machine.connected) { log(t("conn.connectFirst")); return; }
-  if (machine.protocol !== "grbl") { log(t("pr.grblOnly")); return; }
-  if (toolChangeBusy() || machine.job.active || guard.on) { log(t("sp.jobRunning")); return; }
-  if (machine.status.state !== "Idle") { log(t("m.jogNotIdle", { s: machine.status.state })); return; }
-  if (!s.sensorSet) { log(t("pr.sensorNotSet")); return; }
-  if (!window.confirm(t("tc.refConfirm", { x: s.sx, y: s.sy }))) return;
-  tc.refBusy = true; cancelled = false; listeners.forEach(f => f());
-  startGuard();
-  try {
-    const z = await measureAtSensor();
-    if (z !== null) { tc.ref = z; log(t("tc.log.refDone", { z: z.toFixed(3) })); }
-  } finally {
-    stopGuard();
-    if (machine.connected && !guard.tripped) await sendAndWait("G90", 3000, true).catch(() => undefined);
-    if (guard.tripped) log(t("pr.unlockHint"));
-    tc.refBusy = false; listeners.forEach(f => f());
-  }
-}
+export async function measureReference(): Promise<void> { await rs()?.tcf_measure_reference(); }
 
 // ---------------------------------------------------------------------
 // Magazin (magazine.ts): ablegen und holen
@@ -601,87 +231,6 @@ function goodStep(x: any): boolean {
   if (x.k === "out") return typeof x.cmd === "string" && (x.what === "open" || x.what === "close") && fin(x.wait);
   return false;
 }
-/**
- * Fahrschritte am Magazin: nur Rust plant (magazine.rs, magazine_check als WebAssembly). Ohne gültigen Plan ein Fehler –
- * dann fährt nichts. Gefahren wird Schritt für Schritt hier im Fenster (atcRun) – mit allen Prüfungen und dem Abbruch
- * zwischen den Schritten.
- */
-function plannedSteps(m: Magazine, slot: Slot, what: "get" | "put" | "look"): Step[] {
-  const r = rustNow<{ steps: Step[] }>("magazine_check", JSON.parse(JSON.stringify({ m, slot, what, env: atcEnv() })));
-  if (!r || !Array.isArray(r.steps) || !r.steps.every(goodStep)) throw new Error(t("mag.err.noRust"));
-  if (cancelled || guard.tripped) throw new Cancel(); // inzwischen abgebrochen: nicht weiterfahren
-  return r.steps;
-}
-
-/** Z nach oben auf diese Maschinen-Höhe – nie nach unten */
-async function upTo(z: number): Promise<boolean> {
-  await freshStatus();
-  if (machine.status.mpos[2] >= z - 0.01) return true;
-  return await step(`$J=G53 G21 Z${f3(z)} F${Math.round(magazine().feedZ)}`) && await settled();
-}
-
-function stepText(x: Step): string {
-  if (x.k === "up") return t("mag.step.up", { z: f3(x.z) });
-  if (x.k === "xy") return t(x.at ? "mag.step.slide" : "mag.step.xy", { x: f3(x.x), y: f3(x.y) });
-  if (x.k === "z") return t("mag.step.z", { z: f3(x.z), f: x.feed });
-  return t("mag.step." + x.what, { cmd: x.cmd });
-}
-
-const near = (a: number, b: number) => Math.abs(a - b) < 0.1;
-/** Warten mit Abbruch */
-async function pause(seconds: number) {
-  const end = performance.now() + seconds * 1000;
-  while (performance.now() < end) { if (cancelled || guard.tripped) throw new Cancel(); await sleep(50); }
-}
-
-async function atcRun(steps: Step[], ask: boolean) {
-  for (const x of steps) {
-    if (ask) {
-      tc.stepText = stepText(x);
-      if ((await waitUser(TcState.AtcStep)) !== "go") throw new Cancel();
-    }
-    if (cancelled || guard.tripped) throw new Cancel();
-    set(TcState.Atc);
-    log(`[${t("mag.title")}] ${stepText(x)}`);
-    if (x.k === "up") { must(await upTo(x.z), "up"); continue; }
-    if (x.k === "out") { must(await step(x.cmd), x.cmd); await pause(x.wait); continue; }
-    await freshStatus(); await freshStatus();
-    const p = machine.status.mpos;
-    if (x.k === "xy") {
-      // quer nur auf der freien Höhe – oder als Einfahrt genau von der vorgesehenen Stelle aus
-      if (x.at) must(near(p[0], x.at.x) && near(p[1], x.at.y) && near(p[2], x.at.z), t("mag.err.place"));
-      else must(p[2] >= magazine().zClear - 0.1, t("mag.err.place"));
-      must(await step(`$J=G53 G21 X${f3(x.x)} Y${f3(x.y)} F${Math.round(x.feed)}`) && await settled(120000), "xy");
-    } else {
-      must(near(p[0], x.at.x) && near(p[1], x.at.y), t("mag.err.place"));
-      must(await step(`$J=G53 G21 Z${f3(x.z)} F${Math.round(x.feed)}`) && await settled(), "z");
-    }
-  }
-}
-
-/** Werkzeug in der Spindel ablegen (falls eins drin ist) und das neue holen. Spindel ist schon aus */
-async function atcSwap(want: Slot | null) {
-  const m = magazine();
-  await pause(Math.max(0, m.spinS));
-  await freshStatus();
-  must(!(machine.status.spindle > 0), t("mag.err.spindle"));
-  const old = m.inSpindle > 0 ? slotOf(m, m.inSpindle) : null;
-  must(m.inSpindle === 0 || !!old, t("mag.why.spindle"));
-  if (old) {
-    const steps = plannedSteps(m, old, "put"); // erst planen: ohne Plan ändert sich nichts und nichts fährt
-    setInSpindle(-1);
-    await atcRun(steps, needsSteps(m, old, "put"));
-    setInSpindle(0);
-    mark(old.n, "okPut");
-  }
-  if (want) {
-    const steps = plannedSteps(m, want, "get");
-    setInSpindle(-1);
-    await atcRun(steps, needsSteps(m, want, "get"));
-    setInSpindle(want.n);
-    mark(want.n, "okGet");
-  }
-}
 /** Ein Vorgang ist ganz durchgelaufen (beim ersten Mal Schritt für Schritt bestätigt) */
 function mark(n: number, what: "okGet" | "okPut") {
   const m = magazine();
@@ -691,62 +240,8 @@ function mark(n: number, what: "okGet" | "okPut") {
 export type AtcJob = "look" | "get" | "put";
 /** Ohne Job: Platz anfahren, Werkzeug holen oder ablegen. Danach startet nichts von selbst. true = fertig */
 export async function atcManual(what: AtcJob, n: number): Promise<boolean> {
-  if (!rackOn()) return false;
-  if (toolChangeBusy() || machine.job.active || guard.on) { log(t("sp.jobRunning")); return false; }
-  if (!machine.settings.has("$22")) await sendAndWait("$$", 5000, true).catch(() => undefined);
-  const b = atcBlocked(), slot = slotOf(magazine(), n);
-  // zum Anfahren muss niemand wissen, was in der Spindel steckt
-  if (b.why && !(what === "look" && (b.why === "spindle" || b.why === "sensor" || b.why === "outputs"))) { log(t("mag.why." + b.why, { n: b.n })); return false; }
-  if (machine.status.state !== "Idle") { log(t("m.jogNotIdle", { s: machine.status.state })); return false; }
-  if (what !== "put" && !slot?.set) return false;
-  if (what === "get" && magazine().inSpindle === n) { log(t("mag.log.same", { n })); return false; }
-  if (what === "put" && magazine().inSpindle <= 0) { log(t("mag.log.empty")); return false; }
-  tc.kind = "fetch"; tc.note = ""; tc.delta = null; tc.zSet = null; tc.spindle = ""; cancelled = false; noTopLogged = false;
-  const tl = slot ? getTools().find(x => x.id === slot.toolId) : undefined;
-  tc.tool = { num: null, name: t("mag.slotN", { n }) + (tl && what !== "put" ? " · " + tl.name : ""), d: what !== "put" ? tl?.diameter ?? null : null };
-  set(TcState.Parking);
-  startGuard();
-  let done = false;
-  try {
-    const gc = (await readStart()).gc;
-    must(await step("M5"), "M5");
-    must(await goSafe(), "safe");
-    if (what === "look") await atcRun(plannedSteps(magazine(), slot!, "look"), true);
-    else if (what === "put") { await atcSwap(null); tc.ref = null; tc.driftRef = null; }
-    else {
-      const had = magazine().inSpindle > 0;
-      // Z-Nullpunkt gehört zum Werkzeug, das noch drin ist: erst messen, dann den Unterschied übernehmen
-      if (had && tc.ref === null) { set(TcState.MeasureRef); const z0 = await measureAtSensor(); must(z0 !== null, t("tc.err.ref")); tc.ref = z0; }
-      const ref = had ? tc.ref : null;
-      await atcSwap(slot);
-      set(TcState.Probing);
-      tc.ref = null; tc.driftRef = null;
-      const z = await measureAtSensor();
-      must(z !== null, t("tc.err.measure"));
-      if (ref !== null) {
-        const delta = z! - ref;
-        await freshStatus(); await freshStatus();
-        must(await step("G21") && await step(`G10 L20 P0 Z${f3(machine.status.wpos[2] - delta)}`), "G10");
-        tc.delta = delta;
-        log(t("tc.log.delta", { d: delta.toFixed(3) }));
-      } else log(t("mag.log.setZ"));
-      tc.ref = z;
-      must(await upTo(magazine().zClear), "up");
-    }
-    if (/\bG91\b/.test(gc)) must(await step("G91"), "G91");
-    if (/\bG20\b/.test(gc)) must(await step("G20"), "G20");
-    done = true;
-    set(TcState.Idle);
-    log(t("mag.log.done"));
-  } catch (e) {
-    if (!(e instanceof Cancel) && !cancelled) tcAbort(t("tc.err.step", { e: (e as Error).message || String(e) }), false);
-    else if (guard.tripped && (tc.state as TcState) !== TcState.Aborted) tcAbort(t("tc.why.guard"), false);
-    else if (!cancelled) tcAbort(t("tc.why.user"), false);
-  } finally {
-    stopGuard();
-    pending = null;
-  }
-  return done;
+  const r = rs();
+  return r ? !!(await r.tcf_atc_manual(what, n)) : false;
 }
 
 export function toolLabel(): string {
@@ -761,7 +256,7 @@ export function initToolChange(logFn: (s: string) => void) {
   setSwitchGuard(() => toolChangeBusy());
   window.addEventListener(MACHINE_EVENT, (e: Event) => {
     const { type, data } = (e as CustomEvent).detail || {};
-    if (type === "job-toolchange") onJobToolChange(data);
+    if (type === "job-toolchange") rs()?.tcf_job_toolchange(data);
     else if (type === "alarm") { tc.ref = null; tc.driftRef = null; tcAbort(t("tc.why.alarm", { code: data?.code ?? "" }), true); }
     else if (type === "disconnected") { tc.ref = null; tc.driftRef = null; tcAbort(t("tc.why.lost"), false, false); }
     else if (type === "welcome") { tc.ref = null; tc.driftRef = null; tcAbort(t("tc.why.reset"), false, false); }
