@@ -100,6 +100,7 @@ mod latlibh;
 mod plibh;
 mod llibh;
 mod workh;
+mod longh;
 #[path = "../src-tauri/src/stlslice.rs"]
 #[allow(dead_code)]
 mod stlslice;
