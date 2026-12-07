@@ -89,6 +89,7 @@ mod cmdlhost;
 mod qrshapes;
 mod tcreadh;
 mod d3rs;
+mod costctl;
 #[path = "../src-tauri/src/stlslice.rs"]
 #[allow(dead_code)]
 mod stlslice;
