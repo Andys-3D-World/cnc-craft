@@ -51,6 +51,7 @@ mod ngw;
 mod simw;
 mod d3w;
 mod pseq;
+mod macrun;
 #[path = "../src-tauri/src/stlslice.rs"]
 #[allow(dead_code)]
 mod stlslice;
