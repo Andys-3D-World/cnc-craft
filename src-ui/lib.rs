@@ -88,6 +88,7 @@ mod snapw;
 mod cmdlhost;
 mod qrshapes;
 mod tcreadh;
+mod d3rs;
 #[path = "../src-tauri/src/stlslice.rs"]
 #[allow(dead_code)]
 mod stlslice;
