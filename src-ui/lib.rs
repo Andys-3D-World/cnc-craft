@@ -48,6 +48,7 @@ mod recipew;
 mod stlw;
 mod cmdl;
 mod ngw;
+mod simw;
 #[path = "../src-tauri/src/stlslice.rs"]
 #[allow(dead_code)]
 mod stlslice;
