@@ -91,7 +91,8 @@ function endHold(why?: HoldBlock | "failed") {
 
 function stopTimer() { if (hs.timer !== null) { clearInterval(hs.timer); hs.timer = null; } }
 function ensureTimer() {
-  if (hs.timer === null) hs.timer = window.setInterval(() => rs()?.hj_tick(), TICK_MS);
+  // wirft der Rust-Takt, hält das Fenster die Fahrt selbst an
+  if (hs.timer === null) hs.timer = window.setInterval(() => { try { rs()?.hj_tick(); } catch { endHold(); } }, TICK_MS);
 }
 
 /** Rust-Teil (beim ersten Gebrauch angemeldet) */

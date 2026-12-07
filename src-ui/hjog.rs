@@ -45,7 +45,7 @@ pub fn hj_init(host: JsValue) {
 }
 
 /// `parseFloat(machine.settings.get(key) ?? "")`, nur wenn endlich und > 0 (sonst undefined)
-fn setting(key: &str) -> JsValue {
+pub(crate) fn setting(key: &str) -> JsValue {
     let raw = mcall(&get(&machine(), "settings"), "get", &[key.into()]);
     let s = if raw.is_null() || raw.is_undefined() { String::new() } else { raw.as_string().unwrap_or_default() };
     let v = js_sys::Number::parse_float(&s);
@@ -57,7 +57,7 @@ fn setting(key: &str) -> JsValue {
 }
 
 /// Ist gerade ein Fenster offen? (Das versteckte im DOM zählt nicht.)
-fn dialog_open() -> bool {
+pub(crate) fn dialog_open() -> bool {
     let Some(doc) = web_sys::window().and_then(|w| w.document()) else { return false };
     let Ok(list) = doc.query_selector_all(".dlg-overlay") else { return false };
     (0..list.length()).filter_map(|i| list.item(i)).any(|n| {

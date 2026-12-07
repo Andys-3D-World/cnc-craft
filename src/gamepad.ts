@@ -4,6 +4,8 @@
  * Liest das Gamepad über Rust (gamepad.rs) – das Fenster meldet Controller auf dem Mac oft nicht – und nur ersatzweise
  * über die Gamepad-Schnittstelle des Fensters. Schickt kurze Jog-Schritte ($J=…), solange der Totmann-Knopf gehalten
  * und ein Stick ausgelenkt ist. Die Regeln und Rechnungen stehen in gamepadLogic.ts.
+ * Lesen, Knöpfe, Sticks und Fahrt laufen in Rust (src-ui/gpad.rs, gpad_tick). Hier bleibt, was anhält (stopDrive,
+ * Stopp-Knopf, Fokus weg, Maschinenwechsel) und die Einstellungen; wirft der Rust-Takt, hält das Fenster die Fahrt an.
  *
  * Sicherheit – die Maschine stoppt sofort (0x85), wenn:
  *   Totmann los · Stick in der Mitte · Fenster verliert den Fokus · Gamepad weg · Job/Alarm/Fenster/Antasten ·
@@ -28,8 +30,9 @@ import { askChoice } from "./ui/unsavedDialog";
 import { holdJogStop, travelEnv } from "./holdJog";
 import { travelBox, planHoldStep } from "./holdJogLogic";
 import { jogBed } from "./jogLimit";
+import { rustUiNow } from "./rustUi";
 import {
-  GamepadConfig, GamepadAction, GamepadCommand, GamepadContext, BlockReason, ACTIONS, SPEED_LEVELS, DEFAULT_LEVEL, TICK_MS, STEP_S, MAX_INFLIGHT,
+  GamepadConfig, BlockReason, ACTIONS, SPEED_LEVELS, DEFAULT_LEVEL, TICK_MS, STEP_S, MAX_INFLIGHT,
   normalizeConfig, stickValue, updateArmed, velocity, limitToMachine, lookahead, blockReason, isDriving, canStartDrive, resolveAction,
 } from "./gamepadLogic";
 
@@ -53,22 +56,28 @@ let cfg: GamepadConfig = normalizeConfig(null);
 let listener: ((v: GamepadView) => void) | null = null;
 let wanted: () => boolean = () => false;   // Anzeige offen? Dann auch bei „aus“ lesen
 
-let level = DEFAULT_LEVEL;
-let prevButtons: boolean[] | null = null;  // für „gerade gedrückt“; null = noch kein Stand bekannt
-let armed = [false, false, false];
-let confirming = false;
-let lastPadKey = "";
-
-// laufende Fahrt
-let driving = false;
-let generation = 0;     // Antworten auf Schritte einer beendeten Fahrt zählen nicht mehr
-let jogEnd: number[] = [0, 0, 0];
-let queuedUntil = 0;    // bis wann die geschickten Schritte reichen
-let inflight = 0;
-let edgeSeen = new Set<string>();
-let cancelAt = -Infinity;
-let cancelRetries = 0;
-let lastRetry = 0;
+/** Zustand (Rust liest und schreibt mit) */
+const gs = {
+  level: DEFAULT_LEVEL,
+  prevButtons: null as boolean[] | null,  // für „gerade gedrückt“; null = noch kein Stand bekannt
+  armed: [false, false, false],
+  confirming: false,
+  lastPadKey: "",
+  // laufende Fahrt
+  driving: false,
+  generation: 0,     // Antworten auf Schritte einer beendeten Fahrt zählen nicht mehr
+  jogEnd: [0, 0, 0] as number[],
+  queuedUntil: 0,    // bis wann die geschickten Schritte reichen
+  inflight: 0,
+  edgeSeen: new Set<string>(),
+  cancelAt: -Infinity,
+  cancelRetries: 0,
+  lastRetry: 0,
+  // Antwort der Rust-Abfrage (gamepad_read)
+  rustPad: null as PadState | null,
+  rustAt: -Infinity,
+  rustBusy: false,
+};
 
 export function gamepadConfig(): GamepadConfig { return cfg; }
 
@@ -82,160 +91,28 @@ export function setGamepadConfig(next: GamepadConfig) {
 export function setGamepadListener(fn: (v: GamepadView) => void, isOpen: () => boolean) { listener = fn; wanted = isOpen; }
 
 const IN_TAURI = "__TAURI_INTERNALS__" in window;
-/** Ältere Antworten von Rust gelten nicht mehr: Hängt etwas, zählt das wie „Gamepad weg“ und die Fahrt stoppt */
-const RUST_MAX_AGE_MS = 300;
-let rustPad: PadState | null = null;
-let rustAt = -Infinity;
-let rustBusy = false;
-
-/** Rust fragen (nie zwei Anfragen gleichzeitig); die Antwort gilt beim nächsten Lesen */
-function pollRust() {
-  if (!IN_TAURI || rustBusy) return;
-  rustBusy = true;
-  invoke<PadState | null>("gamepad_read")
-    .then(p => { rustPad = p; rustAt = performance.now(); })
-    .catch(() => { rustPad = null; })
-    .finally(() => { rustBusy = false; });
-}
-
-function readPad(now: number): PadState | null {
-  pollRust();
-  if (rustPad && now - rustAt <= RUST_MAX_AGE_MS) return rustPad;
-  try {
-    for (const p of navigator.getGamepads?.() ?? []) {
-      if (p && p.connected) return { key: `web:${p.index}`, id: p.id, standard: p.mapping === "standard", buttons: Array.from(p.buttons, b => b.pressed), axes: Array.from(p.axes) };
-    }
-  } catch { /* Schnittstelle gesperrt */ }
-  return null;
-}
-
-/** Ist gerade ein Fenster offen? (Das versteckte im DOM zählt nicht.) */
-function dialogOpen(): boolean {
-  if (confirming) return true;
-  for (const el of Array.from(document.querySelectorAll(".dlg-overlay"))) if (el.getClientRects().length) return true;
-  return false;
-}
-
-function context(): GamepadContext {
-  return {
-    connected: machine.connected,
-    protocol: machine.protocol,
-    state: machine.status.state,
-    jobActive: machine.job.active || streamState.isRunning,
-    jobPaused: machine.job.active ? machine.job.paused : streamState.isPaused,
-    jobLoaded: streamState.loadedLines.length > 0,
-    busy: toolChangeBusy() || probeRunning() || macroRunning(),
-    dialog: dialogOpen(),
-    focused: document.hasFocus() && !document.hidden,
-  };
-}
 
 /** Fahrt sofort beenden. Tut nichts, wenn das Gamepad gerade nicht fährt. */
 function stopDrive() {
-  if (!driving) return;
-  driving = false;
-  generation++;
-  inflight = 0;
-  cancelAt = performance.now();
-  cancelRetries = 0;
+  if (!gs.driving) return;
+  gs.driving = false;
+  gs.generation++;
+  gs.inflight = 0;
+  gs.cancelAt = performance.now();
+  gs.cancelRetries = 0;
   sendCancel();
 }
 
 function sendCancel() {
-  lastRetry = performance.now();
+  gs.lastRetry = performance.now();
   realtime(RT.jogCancel).catch(() => undefined); // Verbindung weg: die Warteschlange läuft von selbst leer
-}
-
-/**
- * Ein Schritt, der schon unterwegs war, kann NACH dem 0x85 ankommen und würde dann noch ausgeführt.
- * Deshalb: meldet die Maschine kurz danach weiter „Jog“, den Abbruch wiederholen (höchstens 5-mal).
- */
-function retryCancel(now: number) {
-  if (driving || cancelRetries >= 5 || cancelAt < 0 || now - lastRetry < 200) return;
-  if (machine.connected && machine.status.state === "Jog") { cancelRetries++; sendCancel(); }
-  else if (now - cancelAt > 1000) cancelRetries = 5;
-}
-
-const setting = (key: string): number | undefined => {
-  const v = parseFloat(machine.settings.get(key) ?? "");
-  return Number.isFinite(v) && v > 0 ? v : undefined;
-};
-
-function drive(stick: number[], now: number) {
-  if (!driving) {
-    if (!canStartDrive(machine.status.state, now, cancelAt)) return;
-    driving = true;
-    jogEnd = machine.status.wpos.slice(0, 3);
-    queuedUntil = now;
-    edgeSeen = new Set();
-    cancelRetries = 5;
-  }
-  // Rust plant sofort (WebAssembly); jede Antwort wird geprüft, sonst plant das Fenster (jogRulesRust.ts)
-  const fc = { maxFeed: cfg.maxFeed, maxFeedZ: cfg.maxFeedZ }, caps = [setting("$110"), setting("$111"), setting("$112")];
-  const vel = jogNow(["velocity", stick, fc, level], () => velocity(stick, cfg, level), r => velOk(r, stick, fc));
-  const v = jogNow(["limitToMachine", vel, caps], () => limitToMachine(vel, caps), r => capOk(r, vel, caps));
-  const feed = Math.hypot(v[0], v[1], v[2]);
-  const moving = [0, 1, 2].filter(i => v[i]);
-  const accels = moving.map(i => setting("$12" + i));
-  const accel = accels.every(a => a) ? Math.min(...(accels as number[])) : undefined;
-  const ahead = lookahead(feed, accel) * 1000;
-
-  // höchstens 3 Schritte je Durchgang, damit nach einer Pause des Fensters nichts auf einmal losgeschickt wird
-  for (let n = 0; n < 3 && queuedUntil - now < ahead && inflight < MAX_INFLIGHT; n++) {
-    // Bett-Grenze nur ohne eigenen Nullpunkt (jogLimit.ts), referenziert dazu die Verfahrwege $130–$132 – wie beim Gedrückt-Halten
-    const bed = jogBed(bedSizeMm(), machine.status.mpos, machine.status.wpos);
-    const env = travelEnv(), box = jogSure(["travelBox", env], () => travelBox(env)), from = jogEnd;
-    const step = jogNow(["planHoldStep", v, from, bed, box], () => planHoldStep(v, from, bed, box), r => holdStepOk(r, v, from, bed, box));
-    for (const e of step.edges) {
-      const key = `${e.axis}${e.why}${e.reached}`;
-      if (edgeSeen.has(key)) continue;
-      edgeSeen.add(key);
-      const axis = "XYZ"[e.axis];
-      if (e.why === "travel") log(t("hj.travelEdge", { axis }));
-      else log(t(e.reached ? "jog.atEdge" : "jog.toEdge", { axis, b: e.axis ? bed.h : bed.w }));
-    }
-    if (!step.line) return; // am Bettrand: nichts schicken, Fahrt bleibt „an“, bis der Stick zurückgeht
-    jogEnd = step.end;
-    queuedUntil = Math.max(queuedUntil, now) + STEP_S * 1000;
-    inflight++;
-    const gen = generation;
-    sendAndWait(step.line, 3000, true).then(ack => {
-      if (gen !== generation) return;
-      inflight--;
-      if (!ack.ok) {
-        // Fehler (z. B. Softlimit) oder keine Antwort: anhalten, Stick muss erst zurück in die Mitte
-        stopDrive();
-        armed = [false, false, false];
-        log(t("gp.jogFailed"));
-      }
-    });
-  }
-}
-
-function run(cmd: GamepadCommand) {
-  const guard = (p: Promise<unknown>) => p.catch(e => log(`${t("log.error")} ${e}`));
-  switch (cmd) {
-    case "speedUp": case "speedDown":
-      level = Math.min(SPEED_LEVELS.length - 1, Math.max(0, level + (cmd === "speedUp" ? 1 : -1)));
-      log(t("gp.speedLog", { p: SPEED_LEVELS[level] * 100, f: Math.round(SPEED_LEVELS[level] * cfg.maxFeed) }));
-      break;
-    case "hold": stopNow(); break;
-    case "pause": case "resume":
-      if (machine.job.active || streamState.isRunning) void pauseStreaming(log);
-      else guard(realtime(RT.resume));
-      break;
-    case "start": void confirmStart(); break;
-    case "home": guard(send("$H")); break;
-    case "zeroXY": if (isLathe()) { log(t("lathe.noMove")); break; } guard(send(zeroCommand("XY"))); break;
-    case "zeroZ": guard(send(zeroCommand("Z"))); break;
-  }
 }
 
 /** Stopp-Knopf: was gerade fährt, hält an – egal woher die Fahrt kommt */
 function stopNow() {
   stopDrive();
   holdJogStop(); // auch ein gedrückt gehaltener Pfeil auf dem Bildschirm
-  armed = [false, false, false];
+  gs.armed = [false, false, false];
   const guard = (p: Promise<unknown>) => p.catch(e => log(`${t("log.error")} ${e}`));
   if (toolChangeBusy()) { tcAbort(t("tc.why.user"), false); return; }
   if (probeRunning()) { abortProbe(true); return; }
@@ -249,8 +126,8 @@ function stopNow() {
 
 /** Job-Start nur nach Bestätigung auf dem Bildschirm (mit Maus oder Tastatur, nicht mit dem Gamepad) */
 async function confirmStart() {
-  if (confirming) return;
-  confirming = true;
+  if (gs.confirming) return;
+  gs.confirming = true;
   const id = activeMachineId();
   let answer: "start" | "cancel" = "cancel";
   try {
@@ -258,64 +135,46 @@ async function confirmStart() {
       { key: "cancel", label: t("dlg.cancel"), cancel: true },
       { key: "start", label: t("rp.start"), primary: true },
     ]);
-  } finally { confirming = false; }
+  } finally { gs.confirming = false; }
   if (answer !== "start") return;
   // Während das Fenster offen war, kann sich alles geändert haben
-  if (id !== activeMachineId() || resolveAction("startPause", context(), true) !== "start") { log(t("gp.startGone")); return; }
+  if (id !== activeMachineId() || resolveAction("startPause", rs()?.gpad_context(), true) !== "start") { log(t("gp.startGone")); return; }
   void startStreaming(() => machine.connected, log);
 }
 
+/** Rust-Teil (beim ersten Gebrauch angemeldet) */
+let host: any = null;
+function rs(): any | null {
+  const ui = rustUiNow();
+  if (!ui?.gpad_init) return null;
+  if (!host) {
+    host = {
+      t: (k: string, v?: Record<string, string | number>) => t(k, v), log: (m: string) => log(m), gs, machine, streamState, IN_TAURI,
+      cfg: () => cfg, wanted: () => wanted(), listener: () => listener,
+      readRust: () => invoke<PadState | null>("gamepad_read"),
+      toolChangeBusy, probeRunning, macroRunning, stopDrive, sendCancel, stopNow, confirmStart: () => void confirmStart(),
+      pause: () => void pauseStreaming(log), realtime, RT, send, zeroCommand, isLathe,
+      blockReason, isDriving, canStartDrive, resolveAction, stickValue, updateArmed, lookahead, ACTIONS, SPEED_LEVELS,
+      jogBed, bedSizeMm, travelEnv, sendAndWait, STEP_S, MAX_INFLIGHT,
+      // Rust plant sofort (WebAssembly); jede Antwort wird geprüft, sonst plant das Fenster (jogRulesRust.ts)
+      vel: (stick: number[], level: number) => {
+        const fc = { maxFeed: cfg.maxFeed, maxFeedZ: cfg.maxFeedZ };
+        return jogNow(["velocity", stick, fc, level], () => velocity(stick, cfg, level), r => velOk(r, stick, fc));
+      },
+      cap: (vel: number[], caps: (number | undefined)[]) => jogNow(["limitToMachine", vel, caps], () => limitToMachine(vel, caps), r => capOk(r, vel, caps)),
+      box: (env: ReturnType<typeof travelEnv>) => jogSure(["travelBox", env], () => travelBox(env)),
+      step: (v: number[], from: number[], bed: { w: number; h: number }, box: ([number, number] | null)[]) =>
+        jogNow(["planHoldStep", v, from, bed, box], () => planHoldStep(v, from, bed, box), r => holdStepOk(r, v, from, bed, box)),
+    };
+    ui.gpad_init(host);
+  }
+  return ui;
+}
+
+/** Ein Takt in Rust; wirft er (oder fehlt Rust), hält das Fenster eine laufende Fahrt sofort an */
 function tick() {
-  const now = performance.now();
-  if (!cfg.enabled && !wanted()) { prevButtons = null; retryCancel(now); return; }
-  const pad = readPad(now);
-  const api = IN_TAURI || typeof navigator.getGamepads === "function";
-  const c = context();
-  const reason = blockReason(c);
-
-  if (!pad) {
-    stopDrive();
-    prevButtons = null;
-    armed = [false, false, false];
-    retryCancel(now);
-    listener?.({ api, pad: null, reason, deadman: false, driving: false, level });
-    return;
-  }
-
-  // anderes Gamepad oder andere Quelle: nichts vom alten Stand übernehmen (sonst falsche „gerade gedrückt“)
-  if (pad.key !== lastPadKey) { lastPadKey = pad.key; stopDrive(); prevButtons = null; armed = [false, false, false]; }
-  const buttons = pad.buttons;
-  const held = (i: number) => i >= 0 && buttons[i] === true;
-  const deadman = cfg.enabled && held(cfg.deadman);
-
-  if (cfg.enabled) {
-    // Knöpfe: nur beim Herunterdrücken. Beim ersten Lesen zählt ein schon gedrückter Knopf nicht.
-    if (prevButtons) {
-      for (const a of ACTIONS as readonly GamepadAction[]) {
-        const b = cfg.buttons[a];
-        if (b < 0 || !buttons[b] || prevButtons[b]) continue;
-        const cmd = resolveAction(a, c, deadman);
-        if (cmd) run(cmd);
-      }
-    }
-
-    // Sticks: Y und Z nach oben = plus (die Schnittstelle meldet oben als -1)
-    const zBtn = (held(cfg.buttons.zUp) ? 1 : 0) - (held(cfg.buttons.zDown) ? 1 : 0);
-    const raw = [pad.axes[0] ?? 0, -(pad.axes[1] ?? 0), -(pad.axes[3] ?? 0)];
-    const values = raw.map(v => stickValue(v, cfg.deadzone));
-    if (zBtn) values[2] = zBtn;
-    armed = updateArmed(armed, values, deadman);
-    const stick = values.map((v, i) => (armed[i] ? v : 0));
-
-    // context() neu: der Knopf eben kann den Zustand geändert haben (z. B. Fenster geöffnet, Stopp)
-    if (isDriving(context(), deadman, stick)) drive(stick, now);
-    else stopDrive();
-  } else {
-    stopDrive();
-  }
-  retryCancel(now);
-  prevButtons = buttons;
-  listener?.({ api, reason, deadman, driving, level, pad });
+  try { if (rs()) { rs().gpad_tick(); return; } } catch (e) { log(`${t("log.error")} ${e}`); }
+  stopDrive();
 }
 
 export function initGamepad(logFn: (s: string) => void) {
@@ -325,7 +184,7 @@ export function initGamepad(logFn: (s: string) => void) {
     cfg = jogNow(["normalizeConfig", raw], () => normalizeConfig(raw), cfgOk);
   } catch { cfg = normalizeConfig(null); }
 
-  const stopAndDisarm = () => { stopDrive(); armed = [false, false, false]; prevButtons = null; };
+  const stopAndDisarm = () => { stopDrive(); gs.armed = [false, false, false]; gs.prevButtons = null; };
   window.addEventListener("blur", stopAndDisarm);
   document.addEventListener("visibilitychange", () => { if (document.hidden) stopAndDisarm(); });
   window.addEventListener("pagehide", stopAndDisarm);
@@ -337,12 +196,12 @@ export function initGamepad(logFn: (s: string) => void) {
   });
   // Abbruch muss noch an die bisherige Maschine gehen
   addBeforeSwitch(async () => {
-    const was = driving;
-    driving = false;
-    generation++;
-    inflight = 0;
-    armed = [false, false, false];
-    if (was) { cancelAt = performance.now(); cancelRetries = 5; await realtime(RT.jogCancel).catch(() => undefined); }
+    const was = gs.driving;
+    gs.driving = false;
+    gs.generation++;
+    gs.inflight = 0;
+    gs.armed = [false, false, false];
+    if (was) { gs.cancelAt = performance.now(); gs.cancelRetries = 5; await realtime(RT.jogCancel).catch(() => undefined); }
   });
   window.setInterval(tick, TICK_MS);
 }
