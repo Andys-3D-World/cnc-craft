@@ -94,6 +94,7 @@ mod healh;
 mod matdbh;
 mod presetsh;
 mod facingh;
+mod stlh;
 #[path = "../src-tauri/src/stlslice.rs"]
 #[allow(dead_code)]
 mod stlslice;
