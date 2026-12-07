@@ -33,7 +33,7 @@ fn set_new(v: bool) {
     IS_NEW.with(|s| *s.borrow_mut() = v);
 }
 
-fn esc(s: &str) -> String {
+pub(crate) fn esc(s: &str) -> String {
     let mut o = String::with_capacity(s.len());
     for c in s.chars() {
         match c {
@@ -47,15 +47,15 @@ fn esc(s: &str) -> String {
     o
 }
 /// `String(v)`
-fn js(v: f64) -> String {
+pub(crate) fn js(v: f64) -> String {
     jstr(&v.into())
 }
 /// `String(Math.round(v * 100) / 100)`
-fn f2(v: f64) -> String {
+pub(crate) fn f2(v: f64) -> String {
     js(Math::round(v * 100.0) / 100.0)
 }
 /// `parseFloat(String(v))`
-fn pf(v: &JsValue) -> f64 {
+pub(crate) fn pf(v: &JsValue) -> f64 {
     js_sys::Number::parse_float(&jstr(v))
 }
 fn nz(v: f64) -> f64 {
