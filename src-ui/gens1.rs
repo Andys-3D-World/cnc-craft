@@ -9,11 +9,11 @@ use std::collections::HashMap;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::{spawn_local, JsFuture};
 
-fn ks(l: &[&str]) -> Vec<String> {
+pub(crate) fn ks(l: &[&str]) -> Vec<String> {
     l.iter().map(|s| s.to_string()).collect()
 }
 /// `load()`: Vorgabe kopieren, gespeicherte Werte prüfen; bei jedem Fehler die Vorgabe
-fn load_with(g: &G, key: &str, def: fn() -> JsValue, f: impl Fn(&JsValue, &JsValue) -> R<()>) -> JsValue {
+pub(crate) fn load_with(g: &G, key: &str, def: fn() -> JsValue, f: impl Fn(&JsValue, &JsValue) -> R<()>) -> JsValue {
     (|| -> R<JsValue> {
         let s = g.raw(key)?;
         let o = def();
@@ -22,12 +22,12 @@ fn load_with(g: &G, key: &str, def: fn() -> JsValue, f: impl Fn(&JsValue, &JsVal
     })()
     .unwrap_or_else(|_| def())
 }
-fn parse(json: &str) -> R<(JsValue, JsValue)> {
+pub(crate) fn parse(json: &str) -> R<(JsValue, JsValue)> {
     let v = JSON::parse(json)?;
     Ok((pget(&v, "o")?, pget(&v, "r")?))
 }
 /// `{x: (x + dx) * k, y: (y + dy) * k}` für jeden Punkt `[x, y]`
-fn px(pts: &JsValue, dx: f64, dy: f64, k: f64) -> R<JsValue> {
+pub(crate) fn px(pts: &JsValue, dx: f64, dy: f64, k: f64) -> R<JsValue> {
     let out = Array::new();
     for q in items(pts)?.iter() {
         let (x, y) = pxy(&q)?;
@@ -36,7 +36,7 @@ fn px(pts: &JsValue, dx: f64, dy: f64, k: f64) -> R<JsValue> {
     Ok(out.into())
 }
 /// Fläche verschieben und in Zeichen-Pixel: `m.map(poly => poly.map(rg => rg.map(([x, y]) => [(x + sx + dx) * k, (y + dy) * k])))`
-fn px_area(m: &JsValue, sx: f64, dx: f64, dy: f64, k: f64) -> R<JsValue> {
+pub(crate) fn px_area(m: &JsValue, sx: f64, dx: f64, dy: f64, k: f64) -> R<JsValue> {
     let out = Array::new();
     for p in items(m)?.iter() {
         let pp = Array::new();
