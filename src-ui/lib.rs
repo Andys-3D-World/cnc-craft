@@ -67,6 +67,8 @@ mod ovdraw;
 mod bezedit;
 mod selst;
 mod namegl;
+mod gglue;
+mod gens1;
 #[path = "../src-tauri/src/stlslice.rs"]
 #[allow(dead_code)]
 mod stlslice;
