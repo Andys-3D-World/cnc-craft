@@ -5,8 +5,7 @@ use crate::edcmd::{jnum, jstr};
 use crate::fixw::{get, obj};
 use crate::gens1::{ks, load_with, parse, px, px_area};
 use crate::gglue::*;
-use crate::polyclip::Multi;
-use js_sys::{Array, Function, JsString, Math, Object, Promise, Reflect, JSON};
+use js_sys::{Array, JsString, Math, Object, Promise, JSON};
 use std::collections::HashMap;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen::JsCast;
@@ -15,17 +14,6 @@ use wasm_bindgen_futures::{spawn_local, JsFuture};
 fn rnd_id() -> R<String> {
     let s: JsString = js_sys::Number::from(Math::random()).to_string_with_radix(36)?;
     Ok(String::from(s.slice(2, 10)))
-}
-fn local_get(k: &str) -> R<JsValue> {
-    let ls = Reflect::get(&js_sys::global(), &"localStorage".into())?;
-    mc(&ls, "getItem", &[k.into()])
-}
-fn local_set(k: &str, v: &str) -> R<()> {
-    let ls = Reflect::get(&js_sys::global(), &"localStorage".into())?;
-    mc(&ls, "setItem", &[k.into(), v.into()]).map(|_| ())
-}
-fn multi_of(v: &JsValue) -> R<Multi> {
-    serde_json::from_str(&stringify(v)?).map_err(|e| JsValue::from(js_sys::Error::new(&e.to_string())))
 }
 /// `Object.fromEntries(keys.map(k => [k, t(k)]))` ohne Bild, als JSON
 fn texts_plain(g: &G, keys: &[String]) -> R<String> {
@@ -49,7 +37,6 @@ fn tag_all(made: &Array, shapes: Array, kv: &[(&str, JsValue)]) {
 // ===================================================================== Vogelhaus (birdhouseGen.ts)
 
 const BH_KEY: &str = "cnc_craft_birdhouse";
-const VIEW_KEY: &str = "cnc_craft_box_view";
 fn bh_def(kind: &str) -> JsValue {
     if kind == "nest" {
         defobj(&[
@@ -154,12 +141,11 @@ fn bh_insert(g: &G, json: &str, lg: &JsValue, dn: &JsValue) -> R<()> {
     for p in list.iter() {
         mw = Math::max(mw, jnum(&pget(&p, "w")?));
     }
-    let pos = g.c("layout", &[ps.clone(), 5.into(), Math::max(bw - 20.0, mw).into()])?;
+    let pos = rows_layout(&ps, 5.0, Math::max(bw - 20.0, mw))?;
     let k = g.mm();
     let made = Array::new();
     for (i, p) in list.iter().enumerate() {
-        let at_i = at(&pos, i as u32)?;
-        let (bx, by) = (jnum(&pget(&at_i, "x")?), jnum(&pget(&at_i, "y")?));
+        let (bx, by) = pos[i];
         let to_w = |pts: &JsValue| -> R<JsValue> {
             let out = Array::new();
             for q in items(pts)?.iter() {
@@ -191,25 +177,8 @@ fn bh_insert(g: &G, json: &str, lg: &JsValue, dn: &JsValue) -> R<()> {
 #[wasm_bindgen]
 pub fn birdhouse_gen_open(host: JsValue, lg: JsValue, dn: JsValue) -> Result<(), JsValue> {
     let g = G(host);
-    let view = if local_get(VIEW_KEY).map(|v| v == JsValue::from("3d")).unwrap_or(false) { "3d" } else { "2d" };
-    // die 3D-Ansicht zeichnet weiter box3d.ts – das Rust-Fenster gibt nur die Leinwand und die Platten
-    let ctor = g.v("Box3DView");
-    let mk3d = Closure::<dyn Fn(JsValue) -> R<JsValue>>::new(move |canvas: JsValue| {
-        let c: Function = ctor.clone().dyn_into()?;
-        let v = Reflect::construct(&c, &Array::of1(&canvas))?;
-        Ok(Closure::<dyn Fn(String, JsValue, JsValue) -> R<JsValue>>::new(move |json: String, th: JsValue, ex: JsValue| {
-            mc(&v, "setPanels", &[JSON::parse(&json)?, th, ex])
-        })
-        .into_js_value())
-    })
-    .into_js_value();
-    let save_view = Closure::<dyn Fn(String)>::new(|m: String| {
-        let _ = local_set(VIEW_KEY, &m);
-    })
-    .into_js_value();
-    let whost = obj(&[("mk3d", mk3d), ("saveView", save_view)]);
     let g2 = g.clone();
-    crate::bh::open_birdhouse_dialog(&bh_texts(&g)?, &stringify(&bh_load(&g))?, view, whost, func(move |j| bh_insert(&g2, &j, &lg, &dn)))
+    crate::bh::open_birdhouse_dialog(&bh_texts(&g)?, &stringify(&bh_load(&g))?, view_mode(), view_host(&g), func(move |j| bh_insert(&g2, &j, &lg, &dn)))
 }
 
 // ===================================================================== Fächer-Einsatz (dividerGen.ts)
@@ -451,20 +420,10 @@ pub fn family_gen_open(host: JsValue, lg: JsValue, dn: JsValue) -> Result<(), Js
     let g = G(host);
     let (bw, bh) = g.bed()?;
     // die Schrift liest weiter das Fenster: Namen nachzeichnen und die Schriftauswahl
-    let tn = g.v("traceName");
-    let trace = Closure::<dyn Fn(JsValue, JsValue, JsValue, JsValue) -> R<()>>::new(move |text, font, bold, cb: JsValue| {
-        let arg = defobj(&[("text", text), ("line2", "".into()), ("font", font), ("bold", bold), ("layers", 1.into())]);
-        let p = fcall(&tn, &JsValue::NULL, &[arg], "traceName")?;
-        spawn_local(async move {
-            let s = match JsFuture::from(Promise::resolve(&p)).await {
-                Ok(r) => stringify(&r),
-                Err(_) => stringify(&defobj(&[("area", Array::new().into()), ("lines", Array::new().into())])),
-            };
-            if let Ok(s) = s {
-                let _ = fcall(&cb, &JsValue::NULL, &[s.into()], "cb");
-            }
-        });
-        Ok(())
+    let gt = g.clone();
+    let trace = Closure::<dyn Fn(JsValue, JsValue, JsValue, JsValue)>::new(move |text, font, bold, cb: JsValue| {
+        let gt = gt.clone();
+        answer(async move { trace_orn(&gt, &text, &"".into(), font, bold, 140.0).await }, cb, EMPTY_TEXT);
     })
     .into_js_value();
     let whost = obj(&[("trace", trace), ("fontPicker", g.v("createFontPicker"))]);

@@ -13,11 +13,10 @@ import { t, keysWithPrefix } from "../i18n/i18n";
 import { loadRustUi } from "../rustUi";
 import { HOLE_SIZES, HANGERS, ENTRANCES, BASES, ROOF_EDGES } from "../birdhouse";
 import { Box3DView } from "./box3d";
-import { layout } from "./boxGen";
 
 function host() {
   return { loadSettings, saveSettings, t, keysWithPrefix, icon, app, bedSizeMm, MM_TO_PIXEL, createPolyline, HOLE_SIZES, HANGERS, ENTRANCES, BASES,
-    ROOF_EDGES, Box3DView, layout };
+    ROOF_EDGES, Box3DView };
 }
 
 export function openBirdhouseDialog(log: (s: string) => void, done: () => void) {

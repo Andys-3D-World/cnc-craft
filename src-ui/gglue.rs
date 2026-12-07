@@ -4,7 +4,9 @@
 //! `G` hält es fest, damit auch spätere Rückrufe („Aufs Bett“) das richtige benutzen.
 use crate::edcmd::{jnum, jstr};
 use crate::fixw::{fixed, get, js_str, obj};
-use js_sys::{Array, Function, JsString, Object, Reflect, JSON};
+use crate::polyclip::{self, Multi, Op};
+use js_sys::{Array, Function, JsString, Math, Object, Promise, Reflect, JSON};
+use wasm_bindgen_futures::{spawn_local, JsFuture};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen::JsCast;
 
@@ -30,7 +32,18 @@ pub(crate) fn pget(o: &JsValue, k: &str) -> R<JsValue> {
             return Ok(s.length().into());
         }
     }
-    Ok(JsValue::UNDEFINED)
+    // einfache Werte: Methoden kommen wie in JS aus String/Number/Boolean.prototype
+    let ctor = if o.is_string() {
+        "String"
+    } else if o.as_f64().is_some() {
+        "Number"
+    } else if o.as_bool().is_some() {
+        "Boolean"
+    } else {
+        return Ok(JsValue::UNDEFINED);
+    };
+    let proto = Reflect::get(&Reflect::get(&js_sys::global(), &ctor.into())?, &"prototype".into())?;
+    Ok(Reflect::get(&proto, &k.into()).unwrap_or(JsValue::UNDEFINED))
 }
 pub(crate) fn mc(o: &JsValue, k: &str, args: &[JsValue]) -> R<JsValue> {
     fcall(&pget(o, k)?, o, args, k)
@@ -246,4 +259,185 @@ impl G {
             Ok(JsValue::NULL)
         }
     }
+}
+
+// ------------------------------------------------------------------ Flächen, Schrift, Reihen (für mehrere Generatoren)
+
+pub(crate) fn multi_js(m: &Multi) -> JsValue {
+    m.iter()
+        .map(|p| -> JsValue { p.iter().map(|r| -> JsValue { r.iter().map(|q| xy(q[0], q[1])).collect::<Array>().into() }).collect::<Array>().into() })
+        .collect::<Array>()
+        .into()
+}
+pub(crate) fn multi_of(v: &JsValue) -> R<Multi> {
+    serde_json::from_str(&stringify(v)?).map_err(|e| JsValue::from(js_sys::Error::new(&e.to_string())))
+}
+/// `rings.length === 1 ? [rings[0]] : polygonClipping.xor(rings[0], ...rings.slice(1))` (jedes Element ein Polygon)
+pub(crate) fn xor_all(rings: Vec<Vec<Vec<[f64; 2]>>>) -> R<Multi> {
+    if rings.len() == 1 {
+        return Ok(rings);
+    }
+    let geoms: Vec<Multi> = rings.into_iter().map(|p| vec![p]).collect();
+    polyclip::run(Op::Xor, &geoms).map_err(|e| JsValue::from(js_sys::Error::new(&e)))
+}
+/// `bounds(m)` aus nameConnect.ts: Rahmen über den Außenringen (`poly[0] || []`)
+pub(crate) fn bounds_js(m: &JsValue) -> R<(f64, f64, f64, f64)> {
+    let (mut x0, mut y0, mut x1, mut y1) = (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
+    for poly in items(m)?.iter() {
+        let r0 = at(&poly, 0)?;
+        if !r0.is_truthy() {
+            continue;
+        }
+        for q in items(&r0)?.iter() {
+            let (x, y) = pxy(&q)?;
+            x0 = Math::min(x0, x);
+            x1 = Math::max(x1, x);
+            y0 = Math::min(y0, y);
+            y1 = Math::max(y1, y);
+        }
+    }
+    Ok((x0, y0, x1, y1))
+}
+/// Fläche Punkt für Punkt umrechnen: `m.map(p => p.map(rg => rg.map(([x, y]) => f(x, y))))`
+pub(crate) fn map_area(m: &JsValue, f: impl Fn(f64, f64) -> (f64, f64)) -> R<JsValue> {
+    let out = Array::new();
+    for p in items(m)?.iter() {
+        let pp = Array::new();
+        for rg in items(&p)?.iter() {
+            let rr = Array::new();
+            for q in items(&rg)?.iter() {
+                let (x, y) = pxy(&q)?;
+                let (a, b) = f(x, y);
+                rr.push(&xy(a, b));
+            }
+            pp.push(&rr);
+        }
+        out.push(&pp);
+    }
+    Ok(out.into())
+}
+/// Punkte `[x, y]` umrechnen in `{x, y}`
+pub(crate) fn map_pts(pts: &JsValue, f: impl Fn(f64, f64) -> (f64, f64)) -> R<JsValue> {
+    let out = Array::new();
+    for q in items(pts)?.iter() {
+        let (x, y) = pxy(&q)?;
+        let (a, b) = f(x, y);
+        out.push(&pt(a, b));
+    }
+    Ok(out.into())
+}
+/// Platten in Reihen (box.ts-Fenster): `layout(panels, gap, maxW)` – Lage jeder Platte in mm
+pub(crate) fn rows_layout(panels: &JsValue, gap: f64, max_w: f64) -> R<Vec<(f64, f64)>> {
+    let mut pos = vec![];
+    let (mut x, mut y, mut row_h) = (0.0f64, 0.0f64, 0.0f64);
+    for p in items(panels)?.iter() {
+        let w = jnum(&pget(&p, "w")?);
+        if x > 0.0 && x + w > max_w {
+            x = 0.0;
+            y += row_h + gap;
+            row_h = 0.0;
+        }
+        pos.push((x, y));
+        x += w + gap;
+        row_h = Math::max(row_h, jnum(&pget(&p, "h")?));
+    }
+    Ok(pos)
+}
+/// Text-Konturen (traceTextWithFont().traced) als Anhänger-Text: geschlossene Konturen als Fläche (Gerade/Ungerade),
+/// Einzellinien-Schrift als Linien
+pub(crate) fn orn_text(tr: &JsValue) -> R<JsValue> {
+    let mut loops: Vec<Vec<[f64; 2]>> = vec![];
+    for l in items(&pget(tr, "loops")?)?.iter() {
+        let mut r = vec![];
+        for p in items(&l)?.iter() {
+            r.push([jnum(&pget(&p, "x")?), jnum(&pget(&p, "y")?)]);
+        }
+        loops.push(r);
+    }
+    let closed = pget(tr, "closed")?;
+    let has_closed = !(closed.is_null() || closed.is_undefined());
+    let ring_js = |r: &Vec<[f64; 2]>| -> JsValue { r.iter().map(|q| xy(q[0], q[1])).collect::<Array>().into() };
+    if has_closed && mc(&closed, "some", &[Closure::<dyn FnMut(JsValue) -> bool>::new(|c: JsValue| !c.is_truthy()).into_js_value()])?.is_truthy() {
+        let lines = Array::new();
+        for (i, l) in loops.iter().filter(|l| l.len() >= 2).enumerate() {
+            let ci = at(&closed, i as u32)?;
+            lines.push(&obj(&[("pts", ring_js(l)), ("closed", (ci != JsValue::FALSE).into())]));
+        }
+        return Ok(obj(&[("area", Array::new().into()), ("lines", lines.into())]));
+    }
+    let rings: Vec<Vec<Vec<[f64; 2]>>> = loops.into_iter().filter(|l| l.len() >= 3).map(|l| vec![l]).collect();
+    let area = if rings.is_empty() { Array::new().into() } else { multi_js(&xor_all(rings)?) };
+    Ok(obj(&[("area", area), ("lines", Array::new().into())]))
+}
+pub(crate) const EMPTY_TEXT: &str = "{\"area\":[],\"lines\":[]}";
+/// `traceName`/`traceText` der Anhänger: Zeilen zuschneiden, nachzeichnen (10 mm), als Anhänger-Text
+pub(crate) async fn trace_orn(g: &G, text: &JsValue, line2: &JsValue, font: JsValue, bold: JsValue, spacing: f64) -> R<JsValue> {
+    let mut l = vec![];
+    for s in [text, line2] {
+        let v = mc(s, "trim", &[])?;
+        if v.is_truthy() {
+            l.push(jstr(&v));
+        }
+    }
+    let text = l.join("\n");
+    if text.is_empty() {
+        return Ok(obj(&[("area", Array::new().into()), ("lines", Array::new().into())]));
+    }
+    let arg = obj(&[
+        ("text", text.into()),
+        ("font", font),
+        ("heightMm", 10.into()),
+        ("bold", bold),
+        ("italic", false.into()),
+        ("align", "center".into()),
+        ("lineSpacing", spacing.into()),
+        ("letterSpacing", 0.into()),
+    ]);
+    let r = JsFuture::from(Promise::resolve(&g.c("traceTextWithFont", &[arg])?)).await?;
+    orn_text(&pget(&r, "traced")?)
+}
+/// Ergebnis eines Nachzeichnens als JSON an `cb` (bei Fehler `fail`)
+pub(crate) fn answer<F: std::future::Future<Output = R<JsValue>> + 'static>(fut: F, cb: JsValue, fail: &'static str) {
+    spawn_local(async move {
+        let s = match fut.await.and_then(|v| stringify(&v)) {
+            Ok(s) => s,
+            Err(_) => fail.to_string(),
+        };
+        let _ = fcall(&cb, &JsValue::NULL, &[s.into()], "cb");
+    });
+}
+
+pub(crate) fn local_get(k: &str) -> R<JsValue> {
+    let ls = Reflect::get(&js_sys::global(), &"localStorage".into())?;
+    mc(&ls, "getItem", &[k.into()])
+}
+pub(crate) fn local_set(k: &str, v: &str) -> R<()> {
+    let ls = Reflect::get(&js_sys::global(), &"localStorage".into())?;
+    mc(&ls, "setItem", &[k.into(), v.into()]).map(|_| ())
+}
+const VIEW_KEY: &str = "cnc_craft_box_view"; // Vorschau der Kisten: "2d" (Platten) oder "3d" (fertige Kiste)
+pub(crate) fn view_mode() -> &'static str {
+    if local_get(VIEW_KEY).map(|v| v == JsValue::from("3d")).unwrap_or(false) {
+        "3d"
+    } else {
+        "2d"
+    }
+}
+/// Rückrufe der Kisten-Fenster: 3D-Ansicht (zeichnet weiter box3d.ts, das Fenster gibt Leinwand und Platten) und Wahl merken
+pub(crate) fn view_host(g: &G) -> JsValue {
+    let ctor = g.v("Box3DView");
+    let mk3d = Closure::<dyn Fn(JsValue) -> R<JsValue>>::new(move |canvas: JsValue| {
+        let c: Function = ctor.clone().dyn_into()?;
+        let v = Reflect::construct(&c, &Array::of1(&canvas))?;
+        Ok(Closure::<dyn Fn(String, JsValue, JsValue) -> R<JsValue>>::new(move |json: String, th: JsValue, ex: JsValue| {
+            mc(&v, "setPanels", &[JSON::parse(&json)?, th, ex])
+        })
+        .into_js_value())
+    })
+    .into_js_value();
+    let save_view = Closure::<dyn Fn(String)>::new(|m: String| {
+        let _ = local_set(VIEW_KEY, &m);
+    })
+    .into_js_value();
+    obj(&[("mk3d", mk3d), ("saveView", save_view)])
 }

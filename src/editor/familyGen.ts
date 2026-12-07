@@ -10,15 +10,15 @@ import { app, bedSizeMm } from "./editorState";
 import { MM_TO_PIXEL, createPolyline, newId } from "../shapeTransform";
 import { toShapes } from "./shapeOps";
 import { createFontPicker } from "./fontPicker";
+import { traceTextWithFont } from "./textTool";
 import { getLayers } from "../laserLayers";
 import { t, keysWithPrefix } from "../i18n/i18n";
 import { loadRustUi } from "../rustUi";
-import { traceName } from "./ornamentGen";
 import { FAMILY_BARS, FAMILY_INNERS, FAMILY_LAYOUTS, FAMILY_MOTIFS } from "../familyDeco";
 
 function host() {
   return { loadSettings, saveSettings, matchDefaults, t, keysWithPrefix, icon, app, bedSizeMm, MM_TO_PIXEL, createPolyline, newId, toShapes,
-    createFontPicker, getLayers, traceName, FAMILY_LAYOUTS, FAMILY_MOTIFS, FAMILY_BARS, FAMILY_INNERS };
+    createFontPicker, getLayers, traceTextWithFont, FAMILY_LAYOUTS, FAMILY_MOTIFS, FAMILY_BARS, FAMILY_INNERS };
 }
 
 export function openFamilyDialog(log: (s: string) => void, done: () => void) {
