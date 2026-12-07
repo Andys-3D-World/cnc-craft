@@ -58,6 +58,7 @@ mod tcflow;
 mod jobrun;
 mod connw;
 mod edcmd;
+mod edtools;
 #[path = "../src-tauri/src/stlslice.rs"]
 #[allow(dead_code)]
 mod stlslice;

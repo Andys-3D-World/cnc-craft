@@ -150,7 +150,7 @@ fn call(k: &str, args: &[JsValue]) -> Result<JsValue, JsValue> {
     f.apply(&JsValue::NULL, &args.iter().collect::<Array>())
 }
 /// `await v`
-async fn aw(v: JsValue) -> Result<JsValue, JsValue> {
+pub(crate) async fn aw(v: JsValue) -> Result<JsValue, JsValue> {
     JsFuture::from(Promise::resolve(&v)).await
 }
 /// `await fn(...)`
@@ -208,72 +208,72 @@ fn app() -> JsValue {
 fn selected() -> Vec<JsValue> {
     arr(&hc("selectedShapes", &[]))
 }
-fn global_fn(name: &str) -> Function {
+pub(crate) fn global_fn(name: &str) -> Function {
     Reflect::get(&js_sys::global(), &name.into()).unwrap_or(JsValue::UNDEFINED).unchecked_into()
 }
 /// `String(v)`
-fn jstr(v: &JsValue) -> String {
+pub(crate) fn jstr(v: &JsValue) -> String {
     v.as_string().unwrap_or_else(|| {
         global_fn("String").call1(&JsValue::NULL, v).ok().and_then(|s| s.as_string()).unwrap_or_default()
     })
 }
 /// `Number(v)`
-fn jnum(v: &JsValue) -> f64 {
+pub(crate) fn jnum(v: &JsValue) -> f64 {
     v.as_f64().unwrap_or_else(|| {
         global_fn("Number").call1(&JsValue::NULL, v).ok().and_then(|n| n.as_f64()).unwrap_or(f64::NAN)
     })
 }
-fn n(o: &JsValue, k: &str) -> f64 {
+pub(crate) fn n(o: &JsValue, k: &str) -> f64 {
     jnum(&get(o, k))
 }
 /// `a || b`
-fn or(a: JsValue, b: JsValue) -> JsValue {
+pub(crate) fn or(a: JsValue, b: JsValue) -> JsValue {
     if a.is_truthy() {
         a
     } else {
         b
     }
 }
-fn sv(o: &JsValue, k: &str, v: impl Into<JsValue>) {
+pub(crate) fn sv(o: &JsValue, k: &str, v: impl Into<JsValue>) {
     if o.is_null() || o.is_undefined() {
         return;
     }
     let _ = Reflect::set(o, &k.into(), &v.into());
 }
-fn del(o: &JsValue, k: &str) {
+pub(crate) fn del(o: &JsValue, k: &str) {
     if let Some(o) = o.dyn_ref::<Object>() {
         let _ = Reflect::delete_property(o, &k.into());
     }
 }
-fn at(o: &JsValue, i: u32) -> JsValue {
+pub(crate) fn at(o: &JsValue, i: u32) -> JsValue {
     if o.is_null() || o.is_undefined() {
         return JsValue::UNDEFINED;
     }
     Reflect::get(o, &JsValue::from(i)).unwrap_or(JsValue::UNDEFINED)
 }
-fn idx(o: &JsValue, i: &JsValue) -> JsValue {
+pub(crate) fn idx(o: &JsValue, i: &JsValue) -> JsValue {
     if o.is_null() || o.is_undefined() {
         return JsValue::UNDEFINED;
     }
     Reflect::get(o, i).unwrap_or(JsValue::UNDEFINED)
 }
-fn len(v: &JsValue) -> f64 {
+pub(crate) fn len(v: &JsValue) -> f64 {
     jnum(&get(v, "length"))
 }
-fn ty(s: &JsValue) -> String {
+pub(crate) fn ty(s: &JsValue) -> String {
     get(s, "type").as_string().unwrap_or_default()
 }
-fn ja(list: &[JsValue]) -> Array {
+pub(crate) fn ja(list: &[JsValue]) -> Array {
     list.iter().collect()
 }
 /// `s.groupId || s.id`
 fn unit_key(s: &JsValue) -> JsValue {
     or(get(s, "groupId"), get(s, "id"))
 }
-fn ids_of(list: &[JsValue]) -> Array {
+pub(crate) fn ids_of(list: &[JsValue]) -> Array {
     list.iter().map(|s| get(s, "id")).collect()
 }
-fn set_of(list: impl IntoIterator<Item = JsValue>) -> Set {
+pub(crate) fn set_of(list: impl IntoIterator<Item = JsValue>) -> Set {
     let s = Set::new(&JsValue::UNDEFINED);
     for v in list {
         s.add(&v);
@@ -281,7 +281,7 @@ fn set_of(list: impl IntoIterator<Item = JsValue>) -> Set {
     s
 }
 /// `[...a, ...b]`
-fn concat(a: &JsValue, b: &[JsValue]) -> Array {
+pub(crate) fn concat(a: &JsValue, b: &[JsValue]) -> Array {
     arr(a).into_iter().chain(b.iter().cloned()).collect()
 }
 fn set_shapes(st: &JsValue, v: Array) {
@@ -294,16 +294,16 @@ fn shapes(st: &JsValue) -> Vec<JsValue> {
     arr(&get(st, "shapes"))
 }
 /// `{ ...a }`
-fn spread(a: &JsValue) -> Object {
+pub(crate) fn spread(a: &JsValue) -> Object {
     Object::assign(&Object::new(), a.unchecked_ref::<Object>())
 }
-fn doc() -> JsValue {
+pub(crate) fn doc() -> JsValue {
     get(&js_sys::global().into(), "document")
 }
-fn byid(id: &str) -> JsValue {
+pub(crate) fn byid(id: &str) -> JsValue {
     mcall(&doc(), "getElementById", &[id.into()])
 }
-fn listen(target: &JsValue, ev: &str, f: impl FnMut(JsValue) + 'static) {
+pub(crate) fn listen(target: &JsValue, ev: &str, f: impl FnMut(JsValue) + 'static) {
     if target.is_null() || target.is_undefined() {
         return;
     }
@@ -316,7 +316,7 @@ fn later(f: impl FnOnce() + 'static) {
     spawn_local(async move { f() });
 }
 /// async-Ablauf sofort bis zum ersten Warten (wie JS); Ergebnis als Promise
-fn go(f: impl Future<Output = Result<(), JsValue>> + 'static) -> JsValue {
+pub(crate) fn go(f: impl Future<Output = Result<(), JsValue>> + 'static) -> JsValue {
     promise_now(async move { f.await.map(|_| JsValue::UNDEFINED) }).into()
 }
 /// readInRust(cmd, args, ts, { usable })
@@ -327,10 +327,10 @@ fn read_in_rust(cmd: &str, args: JsValue, ts: JsValue, usable: Option<JsValue>) 
     }
     call("readInRust", &a)
 }
-fn f0(f: impl Fn() -> JsValue + 'static) -> JsValue {
+pub(crate) fn f0(f: impl Fn() -> JsValue + 'static) -> JsValue {
     Closure::<dyn Fn() -> JsValue>::new(f).into_js_value()
 }
-fn f1(f: impl Fn(JsValue) -> JsValue + 'static) -> JsValue {
+pub(crate) fn f1(f: impl Fn(JsValue) -> JsValue + 'static) -> JsValue {
     Closure::<dyn Fn(JsValue) -> JsValue>::new(f).into_js_value()
 }
 /// Gruppen zählen als ein Teil: Teile in der Reihenfolge des ersten Auftretens
