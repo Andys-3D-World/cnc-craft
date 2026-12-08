@@ -108,6 +108,22 @@ mod rlfh;
 mod ctxh;
 mod pcbh;
 mod decoh;
+// Werkzeug-Editor: Rechnungen und Reiter-Ablauf (vorher src/ui/toolEditor.ts)
+mod toolh;
+// Info & Updates: Ablauf (vorher src/ui/aboutDialog.ts)
+mod abouth;
+// Fehler melden: Ablauf (vorher src/ui/bugReportDialog.ts)
+mod bugh;
+// Sperrzone und USB-Suche: Abläufe (vorher src/ui/keepOutDialog.ts, portScanDialog.ts)
+mod keeph;
+mod porth;
+// Material-Platte: Frage und freie Stelle (vorher src/ui/stockPanel.ts)
+mod stockh;
+// Schwebendes Werkzeug-Fenster: Rahmen und Tasten (vorher src/ui/toolPanel.ts)
+mod toolpanelh;
+mod choiceh;
+mod languageh;
+mod starth;
 #[path = "../src-tauri/src/stlslice.rs"]
 #[allow(dead_code)]
 mod stlslice;
