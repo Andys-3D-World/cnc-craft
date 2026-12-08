@@ -177,6 +177,7 @@ mod unitset;
 mod mousew;
 mod unitfld;
 mod ngview;
+mod recentw;
 #[path = "../src-tauri/src/stlslice.rs"]
 #[allow(dead_code)]
 mod stlslice;
