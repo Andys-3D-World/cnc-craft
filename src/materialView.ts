@@ -6,7 +6,7 @@
  * (Holz/Leder dunkel, Acryl/Schiefer/eloxiertes Alu hell), Schnitte als dunkle Fuge.
  * core = Farbe unter der Oberfläche (gefräste Stellen, Seiten): eloxiertes Alu und Gravurlaminat zeigen dort das
  * blanke Alu bzw. die zweite Farbe, Platinen das Trägermaterial. layers = Leimfugen-Farbe bei Sperrholz.
- * gloss = Glanz (0 matt … 1 spiegelnd) für die 3D-Darstellung in der Simulation (sim/simCarveGl.ts).
+ * gloss = Glanz (0 matt … 1 spiegelnd) für die 3D-Darstellung in der Simulation (src-ui/simmat.rs).
  * Laser: Füll-Ebenen = Fläche graviert, Linien-Ebenen = Linie graviert, starke Linien-Ebenen (ab 70 %) = Schnitt.
  * Fräse: Tasche = vertiefte Fläche, sonst Fräsbahn als Fuge. Plasma: alles Schnitt.
  * Nur Anzeige – am G-Code ändert sich nichts.

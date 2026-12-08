@@ -1,6 +1,6 @@
 /**
  * MASCHINE IN DER SIMULATION – Bett (Opferplatte, Wabe, Lamellen), Portal, Spannpratzen, Futter und Reitstock der Drehachse.
- * Nur gezeichnet, ohne Maße der echten Maschine. Je Punkt 10 Zahlen: Lage, Normale, Farbe mit Deckkraft (wie simCarveGl.ts).
+ * Nur gezeichnet, ohne Maße der echten Maschine. Je Punkt 10 Zahlen: Lage, Normale, Farbe mit Deckkraft (wie src-ui/simmat.rs).
  * Dazu Laserkopf, Plasma-Brenner und Strahl. Zwilling in Rust: src-ui/machmesh.rs (Test: tests/machineMesh.test.ts).
  */
 import earcut from "earcut";

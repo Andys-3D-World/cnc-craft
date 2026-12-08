@@ -21,7 +21,7 @@
  *
  * Drehachse: Das Raster ist die abgewickelte Oberfläche (entlang der Achse × rundherum, schließt sich rundum).
  * Die gewickelten Bahnen (rotarySim.ts, Stücke ≤ 2°) werden dafür zurückgerechnet: Winkel × R und Abstand zur
- * Achse − R. Gezeigt wird es wieder um den Zylinder (simCarveGl.ts).
+ * Achse − R. Gezeigt wird es wieder um den Zylinder (src-ui/simmat.rs).
  * Andere Rohteile: Das Raster ist genauso die Abwicklung, jede Zelle zählt die Tiefe unter der echten Oberfläche
  * (Bahnen im Raster-System aus rotarySim.ts). Eckig: Der Fräser wirkt nur auf der Fläche, auf der er gerade steht –
  * über die Kante hinaus ist Luft (dass er die Nachbarfläche an der Ecke anschneiden kann, ist nicht nachgebildet).

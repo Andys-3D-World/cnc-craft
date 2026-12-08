@@ -42,7 +42,7 @@ const KEY = unit([-0.55, -0.75, 0.2]), RIM = unit([0.85, 0.35, 0.1]), LIGHT = un
 function unit(v: number[]): number[] { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0] / l, v[1] / l, v[2] / l]; }
 const sstep = (a: number, b: number, x: number) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
-/** Licht wie MESH_FS in simCarveGl.ts; V = Richtung zum Betrachter. Ergebnis 0…1 je Farbe */
+/** Licht wie MESH_FS in src-ui/simmat.rs; V = Richtung zum Betrachter. Ergebnis 0…1 je Farbe */
 function shade(nx: number, ny: number, nz: number, V: number[], c: ArrayLike<number>, ci: number, metal: boolean, o: number[]) {
   const l = Math.hypot(nx, ny, nz) || 1;
   nx /= l; ny /= l; nz /= l;

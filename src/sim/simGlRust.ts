@@ -1,10 +1,24 @@
 /**
- * FRÄSBAHNEN DER SIMULATION AUS RUST (Schalter „Rust“; src-ui/simpaths.rs). Gleiche Aufgabe und gleiche Schnittstelle
- * wie PathRenderer in simGl.ts: Rust lädt die Bewegungen einmal hoch und zeichnet sie auf eine eigene Fläche, die
- * simView.ts in sein Bild legt. Geht Rust nicht, liefert render() null – dann nimmt simView.ts den bisherigen Weg.
+ * FRÄSBAHNEN DER SIMULATION AUS RUST (src-ui/simpaths.rs): Rust lädt die Bewegungen einmal hoch und zeichnet sie
+ * auf eine eigene Fläche, die simView.ts in sein Bild legt. Geht Rust nicht, liefert render() null – dann zeichnet
+ * simView.ts die Bahnen mit dem Canvas.
  */
 import type { SimProgram } from "./gcodeParser";
-import type { PathView } from "./simGl";
+
+export interface PathView {
+  W: number; H: number;
+  originX: number; originY: number;
+  center: { x: number; y: number; z: number };
+  yaw: number; pitch: number; scale: number;
+  /** bis hierher gefahren (Bewegungen davor kräftig, danach blass); -1 = noch nicht gestartet */
+  cur: number;
+  /** Bewegungen [0, cur) gelten als gefahren */
+  started: boolean;
+  showRapids: boolean;
+  depthColors: string[];
+  rapidColor: string;
+  travelColor: string;
+}
 
 interface RustSimPaths {
   upload(x0: Float32Array, y0: Float32Array, z0: Float32Array, x1: Float32Array, y1: Float32Array, z1: Float32Array, ty: Uint8Array, depth: Float32Array): void;

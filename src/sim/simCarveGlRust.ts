@@ -1,16 +1,56 @@
 /**
- * MATERIAL, WERKZEUG UND MASCHINE DER SIMULATION AUS RUST (Schalter „Rust“; src-ui/simmat.rs). Gleiche Schnittstelle
- * wie MaterialRenderer in simCarveGl.ts: Rust hält Höhenraster, Oberflächen-Bild, Netze und zeichnet; je Bild rechnet
+ * MATERIAL, WERKZEUG UND MASCHINE DER SIMULATION AUS RUST (src-ui/simmat.rs): Rust hält Höhenraster, Oberflächen-Bild, Netze und zeichnet; je Bild rechnet
  * es Kamera, Drehachse und Werkzeug-Lage selbst. Von hier kommen nur, was das Fenster schon fertig hat: der geänderte
  * Ausschnitt des Rasters und der Fräser (toolMesh); Oberfläche (chunks.rs) und Maschine (machmesh.rs) rechnet Rust selbst.
- * Geht Rust nicht, liefert render() null – dann nimmt simView.ts wieder den bisherigen Weg.
+ * Geht Rust nicht, liefert render() null – dann zeigt simView.ts wieder die Bahnen.
  */
 import { PLASMA_CUT, type LiveCarve } from "./simCarve";
 import { materialTile, isWoody } from "../materialView";
 import { CHUNK, ChunkGrid } from "./carveChunks.ts";
 import { cornerRadius, faces, perimeter } from "../rotaryStock";
 import { bedMesh, carriageMesh, clampMesh, gantryMesh, rollers, rotaryChuck, rotaryFixed } from "./machineMesh";
-import { beamMesh, headMesh, toolMesh, type MaterialView } from "./simCarveGl";
+import { beamMesh, headMesh } from "./machineMesh";
+import type { Material } from "../materialView";
+import type { ToolHolder } from "./simCarve";
+import type { ToolGeom } from "../toolGraphics";
+import { profile } from "../view3d/carveSim";
+import { millToolMesh } from "./toolMesh.ts";
+import { rustMillMesh } from "../toolRust.ts";
+
+export interface MaterialView {
+  W: number; H: number;
+  originX: number; originY: number;
+  center: { x: number; y: number; z: number };
+  yaw: number; pitch: number; scale: number;
+  /** Aussehen des Rohteils (materialView.ts) */
+  look: Material;
+  /** Werkzeug zeigen (Spitze / Fokus bei x, y, z) – null = keins; on = Laser/Plasma an; spin = Fräser dreht sich gerade */
+  tool: { x: number; y: number; z: number; kind: "mill" | "laser" | "plasma"; geom: ToolGeom | null; holder: ToolHolder; on: boolean; spin?: boolean } | null;
+  /** Maschine drumherum zeigen – null = nur Material und Werkzeug */
+  env?: MachineEnv | null;
+}
+export interface MachineEnv { bedW: number; bedH: number; zones: { pts: { x: number; y: number }[]; height: number }[]; rollerDia: number | null }
+
+
+// Laserkopf, Plasma-Brenner und Strahl stehen in machineMesh.ts (Zwilling in Rust: src-ui/machmesh.rs)
+
+/**
+ * Fräser mit Nuten, Schaft, Spannmutter und Spindel; der Umriss ist derselbe, mit dem gefräst wird.
+ * In der App rechnet Rust (toolmesh.rs) – bis die Antwort da ist, fehlt der Fräser für einen Augenblick, dann ruft
+ * es `ready`. Im Browser rechnet toolMesh.ts sofort.
+ */
+export function toolMesh(tl: ToolGeom | null, hd: ToolHolder, ready: () => void): { solid: Float32Array; ghost: Float32Array } {
+  const f = profile(tl), R = hd.R;
+  const outline: [number, number][] = [];
+  for (let k = 0; k <= 14; k++) {
+    const r = (k / 14) * R, z = f(r);
+    outline.push([r, Number.isFinite(z) ? Math.min(z, hd.fluteLen) : 0]);
+  }
+  outline.push([R, hd.fluteLen]);
+  const fast = rustMillMesh(tl, hd, outline, ready);
+  if (fast === "wait") return { solid: new Float32Array(0), ghost: new Float32Array(0) };
+  return fast ?? millToolMesh(tl, hd, outline);
+}
 
 interface RustSimMaterial {
   heights(nx: number, ny: number, h: Float32Array, full: boolean, i0: number, j0: number, i1: number, j1: number): void;
@@ -68,7 +108,7 @@ export class MaterialRendererRust {
     c.dirty = null;
   }
 
-  /** Nummernliste der Oberfläche: neu gebaut wird nur, was der Fräser berührt hat (wie drawSurface in simCarveGl.ts) */
+  /** Nummernliste der Oberfläche: neu gebaut wird nur, was der Fräser berührt hat  */
   private surface(r: RustSimMaterial, c: LiveCarve): Uint32Array {
     // Rust rechnet die Kacheln selbst (chunks.rs); hier nur sagen, welche der Fräser berührt hat
     if (r.surface) {

@@ -5,20 +5,18 @@
  *        links klicken (ohne Ziehen) = Bahn anklicken -> onPick(Zeile)
  * Farben: Schnitte nach Tiefe (hell = flach, dunkel = tief), Eilgänge orange gestrichelt,
  *         Leerfahrten grau. Bereits gefahrene Bahnen kräftig, noch kommende blass.
- * Die Bahnen zeichnet die Grafikkarte (simGl.ts) – flüssig auch bei Millionen Bewegungen. Geht WebGL2 nicht,
- * zeichnet das Canvas sie wie früher selbst.
+ * Die Bahnen zeichnet Rust auf der Grafikkarte (simGlRust.ts, src-ui/simpaths.rs) – flüssig auch bei Millionen
+ * Bewegungen. Geht das nicht, zeichnet das Canvas sie selbst.
  * „Material zeigen“: statt der Bahnen das Rohteil, wie es bis hierher abgetragen ist (simCarve.ts), mit Fräser,
- * Spannmutter und Spindel (simCarveGl.ts). Das Raster rechnet in jedem Bild ein paar Millisekunden weiter.
+ * Spannmutter und Spindel (simCarveGlRust.ts, src-ui/simmat.rs). Das Raster rechnet in jedem Bild ein paar Millisekunden weiter.
+ * Raster, Achsen, Werkzeug und Messen malt Rust auf eigene Ebenen (simPaintRust.ts).
  */
 import { SimProgram, MOVE_CUT, MOVE_RAPID, MOVE_TRAVEL } from "./gcodeParser";
-import { PathRenderer } from "./simGl";
 import { PathRendererRust } from "./simGlRust";
-import { options } from "../editor/editorState";
 import { rustUiNow } from "../rustUi";
 import { sectionAt, cornerRadius, isPrism, type RotaryStock } from "../rotaryStock";
 import type { LiveCarve } from "./simCarve";
 import { MATERIALS, type Material } from "../materialView";
-import { MaterialRenderer } from "./simCarveGl";
 import { MaterialRendererRust } from "./simCarveGlRust";
 import { SimPainterRust } from "./simPaintRust";
 import { measured, rayAt, surfaceHit, type Camera, type MPoint } from "./simMeasure";
@@ -57,17 +55,13 @@ export class SimView {
 
   private dirty = true;
   private drawCtx!: CanvasRenderingContext2D;
-  private bgCanvas: HTMLCanvasElement | null = null;
-  private bgCtx: CanvasRenderingContext2D | null = null;
   /** Bahnen auf der Grafikkarte zeichnen (false = immer mit dem Canvas, z. B. zum Vergleichen) */
   useGpu = true;
-  private gpu = new PathRenderer();
-  /** Schalter „Rust“: Bahnen zeichnet Rust (simGlRust.ts); geht das nicht, bleibt es bei gpu */
+  /** Bahnen zeichnet Rust (simGlRust.ts); geht das nicht, zeichnet das Canvas sie */
   private rustGpu: PathRendererRust | null = null;
-  private matGpu: MaterialRenderer | MaterialRendererRust = new MaterialRenderer();
-  /** Rust hat beim Material versagt: in dieser Simulation nicht noch einmal versuchen */
-  private matRustFailed = false;
-  /** Schalter „Rust“: Raster/Achsen (unten) und Werkzeug/Hervorhebung/Messen (oben) malt Rust (simPaintRust.ts) */
+  /** Material zeichnet Rust (simCarveGlRust.ts) */
+  private matGpu: MaterialRendererRust | null = null;
+  /** Raster/Achsen (unten) und Werkzeug/Hervorhebung/Messen (oben) malt Rust (simPaintRust.ts) */
   private painters: { bg: SimPainterRust; top: SimPainterRust } | null = null;
   private paintRustFailed = false;
   /** während eines Bildes mit Rust: Aufnahme für unten, und die Fläche dazwischen (Bahnen oder Material) */
@@ -84,7 +78,7 @@ export class SimView {
   /** Maschine drumherum (Bett, Portal, Pratzen, Futter der Drehachse) zeigen; Rollen-Drehachse: Durchmesser der Rollen */
   showMachine = true;
   rollerDia: number | null = null;
-  /** Material zeichnen geht nicht (kein WebGL2) – dann wieder Bahnen */
+  /** Material zeichnen geht nicht (kein WebGL2 oder kein Rust) – dann wieder Bahnen */
   materialFailed = false;
   /** wie lange das Zeichnen dauert (ms, geglättet) – danach richtet sich die Bildrate im Live-Betrieb */
   drawMs = 0;
@@ -407,20 +401,6 @@ export class SimView {
     }, { passive: false });
   }
 
-  /** Material als eigene Ebene: unten Raster/Bett, darüber die Grafikkarte, oben dieses Canvas (Hervorhebung, Maus).
-   *  Das Bild nicht mehr von der Grafikkarte ins 2D-Canvas kopieren – das war der größte Bremsklotz. */
-  private layers(on: boolean) {
-    if (on && !this.bgCanvas) {
-      const bg = document.createElement("canvas");
-      bg.style.cssText = "position:absolute;left:0;top:0;pointer-events:none;";
-      this.bgCanvas = bg;
-      this.bgCtx = bg.getContext("2d");
-    }
-    if (on && this.bgCanvas) this.stack([this.bgCanvas, this.matGpu.canvas]);
-    if (this.bgCanvas) this.bgCanvas.style.display = on ? "" : "none";
-    this.matGpu.canvas.style.display = on ? "" : "none";
-  }
-
   /** Ebenen in dieser Reihenfolge direkt unter das Canvas legen (nur umhängen, wenn sie nicht schon so liegen) */
   private stack(list: HTMLCanvasElement[]) {
     const parent = this.canvas.parentElement;
@@ -434,9 +414,9 @@ export class SimView {
     this.canvas.style.position = "relative";
   }
 
-  /** Rust-Flächen für Raster und Werkzeug (Schalter „Rust“); null = aus oder geht nicht */
+  /** Rust-Flächen für Raster und Werkzeug; null = geht nicht */
   private rustPainters() {
-    const rui = options.rust2d && !this.paintRustFailed ? rustUiNow() : null;
+    const rui = !this.paintRustFailed ? rustUiNow() : null;
     if (!rui?.View2d) { this.dropPainters(); return null; }
     return this.painters ??= { bg: new SimPainterRust(rui), top: new SimPainterRust(rui) };
   }
@@ -444,8 +424,8 @@ export class SimView {
     if (!this.painters) return;
     this.painters.bg.dispose(); this.painters.top.dispose();
     this.painters = null;
-    // Bahnen-Flächen lagen als eigene Ebene im Fenster: wieder heraus (der bisherige Weg kopiert sie ins Canvas)
-    for (const c of [this.gpu.canvas, this.rustGpu?.canvas]) c?.remove();
+    // Bahnen- und Material-Flächen lagen als eigene Ebene im Fenster: wieder heraus (ohne Ebenen kopiert das Canvas die Bahnen)
+    for (const c of [this.rustGpu?.canvas, this.matGpu?.canvas]) c?.remove();
   }
 
   draw() {
@@ -468,7 +448,7 @@ export class SimView {
     if (this.again) return;
     // nicht mehr gebrauchte Ebenen verstecken, die übrigen der Reihe nach unter das Canvas
     const mid = this.rustMid as HTMLCanvasElement | null;
-    for (const c of [this.bgCanvas, this.matGpu.canvas, this.gpu.canvas, this.rustGpu?.canvas]) if (c && c !== mid) c.style.display = "none";
+    for (const c of [this.matGpu?.canvas, this.rustGpu?.canvas]) if (c && c !== mid) c.style.display = "none";
     if (mid) mid.style.display = "";
     this.stack(mid ? [pr.bg.canvas, mid, pr.top.canvas] : [pr.bg.canvas, pr.top.canvas]);
     if (!pr.bg.paint(W, H) || !pr.top.paint(W, H)) {
@@ -483,14 +463,7 @@ export class SimView {
     const W = canvas.width, H = canvas.height;
     const rustBg = this.rustBg;
     const layered = this.materialOn;
-    if (!rustBg) this.layers(layered);
-    let ctx = this.ctx;
-    if (rustBg) ctx = rustBg;
-    else if (layered && this.bgCanvas && this.bgCtx) {
-      if (this.bgCanvas.width !== W || this.bgCanvas.height !== H) { this.bgCanvas.width = W; this.bgCanvas.height = H; }
-      this.ctx.clearRect(0, 0, W, H);
-      ctx = this.bgCtx;
-    }
+    let ctx = rustBg ?? this.ctx;
     this.drawCtx = ctx;
     ctx.fillStyle = "#0e0e12";
     ctx.fillRect(0, 0, W, H);
@@ -562,7 +535,7 @@ export class SimView {
     };
     const cur = this.curIdx < 0 ? (this.live ? -1 : p.n) : this.curIdx;
     const mat = this.materialOn ? this.drawMaterial() : false;
-    if (layered && !mat) { this.again = true; return; }   // Grafikkarte geht nicht: noch einmal ohne Material zeichnen
+    if (layered && !mat) { this.again = true; return; }   // Material geht nicht: noch einmal ohne Material zeichnen
     ctx = this.ctx;                                 // alles Weitere liegt über dem Material
     this.drawCtx = ctx;
     const pathView = {
@@ -570,12 +543,11 @@ export class SimView {
       yaw: this.yaw, pitch: this.pitch, scale: s, cur, started: this.curIdx >= 0, showRapids: this.showRapids,
       depthColors: DEPTH_COLORS, rapidColor: RAPID_COLOR, travelColor: TRAVEL_COLOR
     };
-    const rui = options.rust2d ? rustUiNow() : null;
+    const rui = rustUiNow();
     if (rui?.SimPaths && !this.rustGpu) this.rustGpu = new PathRendererRust(rui);
-    const gpuImg = mat || !this.useGpu ? null
-      : (rui?.SimPaths ? this.rustGpu!.render(p, pathView) : null) ?? this.gpu.render(p, pathView);
+    const gpuImg = mat || !this.useGpu || !this.rustGpu ? null : this.rustGpu.render(p, pathView);
     // mit Rust liegt die Fläche der Bahnen (oder des Materials) als eigene Ebene zwischen unten und oben
-    if (rustBg) this.rustMid = mat ? this.matGpu.canvas : gpuImg;
+    if (rustBg) this.rustMid = mat ? this.matGpu!.canvas : gpuImg;
     else if (gpuImg) ctx.drawImage(gpuImg, 0, 0);
     const drawSet = (done: boolean) => {
       if (gpuImg || mat) return;
@@ -675,28 +647,16 @@ export class SimView {
     }
   }
 
-  /** Schalter „Rust“: Material zeichnet Rust (simCarveGlRust.ts), sonst wie bisher – beim Wechsel ein frischer Zeichner
-   *  (der alte hat den geänderten Ausschnitt schon abgeholt) auf derselben Stelle im Fenster */
-  private pickMat() {
-    const rui = options.rust2d && !this.matRustFailed ? rustUiNow() : null;
-    const wantRust = !!rui?.SimMaterial;
-    if (wantRust === this.matGpu instanceof MaterialRendererRust) return;
-    const old = this.matGpu;
-    const next = wantRust ? new MaterialRendererRust(rui) : new MaterialRenderer();
-    next.canvas.style.cssText = old.canvas.style.cssText;
-    if (old.canvas.parentElement) old.canvas.replaceWith(next.canvas);
-    old.dispose();
-    this.matGpu = next;
-  }
-
-  /** Rohteil mit Fräser über die Grafikkarte; false = geht nicht (dann Bahnen wie bisher) */
+  /** Rohteil mit Fräser über die Grafikkarte (Rust, als eigene Ebene); false = geht nicht (dann Bahnen) */
   private drawMaterial(): boolean {
     const m = this.material!;
-    this.pickMat();
-    this.matGpu.onReady ??= () => this.invalidate();
+    const rui = this.rustBg ? rustUiNow() : null;
+    if (!rui?.SimMaterial) { this.materialFailed = true; this.onChange(); return false; }
+    const gpu = this.matGpu ??= new MaterialRendererRust(rui);
+    gpu.onReady ??= () => this.invalidate();
     const W = this.canvas.width, H = this.canvas.height;
     const at = Math.max(0, Math.min(m.program.n - 1, this.curIdx));
-    const img = this.matGpu.render(m, {
+    const img = gpu.render(m, {
       W, H, originX: W / 2 + this.panX, originY: H / 2 + this.panY, center: this.center,
       yaw: this.yaw, pitch: this.pitch, scale: this.scale, look: this.materialLook,
       env: this.showMachine ? { bedW: this.bedW, bedH: this.bedH, zones: this.zones, rollerDia: this.rollerDia } : null,
@@ -706,7 +666,6 @@ export class SimView {
         spin: performance.now() - this.movedAt < 200 && this.curIdx < m.program.n && m.program.type[this.curIdx] !== MOVE_TRAVEL
       } : null
     });
-    if (!img && this.matGpu instanceof MaterialRendererRust) { this.matRustFailed = true; this.pickMat(); return this.drawMaterial(); }
     if (!img) { this.materialFailed = true; this.onChange(); return false; }
     return true;
   }

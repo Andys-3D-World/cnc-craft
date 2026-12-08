@@ -11,7 +11,7 @@
  *   millToolMesh – Fräser + Schaft (fest) und Spannmutter + Spindelnase (halb durchsichtig)
  *
  * Jeder Punkt: 10 Zahlen (Ort, Normale, Farbe, Deckkraft). Deckkraft über 1 heißt „Metall“ (siehe MESH_FS in
- * simCarveGl.ts): 2 = blank und undurchsichtig, 1.5 = blank und halb durchsichtig.
+ * src-ui/simmat.rs): 2 = blank und undurchsichtig, 1.5 = blank und halb durchsichtig.
  * Wird je Werkzeug einmal gebaut (einige tausend Dreiecke), danach nur noch verschoben.
  */
 import type { ToolGeom } from "../toolGraphics";
