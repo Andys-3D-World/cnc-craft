@@ -8,7 +8,7 @@
 //!     vor dem Flashen wird noch einmal geprüft, dazu „auf eigene Gefahr“ und eine Rückfrage mit Datei, Chip und Port.
 //!   - Während des Flashens (busy) geht kein zweiter Start; geflasht wird genau die geprüfte Datei für das geprüfte Board.
 //!   - Alles, was mit Tauri spricht (flash_*, Ports, Senden an die Maschine, Dateidialog, Datei lesen), bleibt im
-//!     TypeScript und wird nur über `host` gerufen. Die Byte-Prüfung von .bin/.hex (inspectBin/inspectHex) auch.
+//!     TypeScript und wird nur über `host` gerufen. Die Byte-Prüfung von .bin/.hex macht flinsp.rs.
 use js_sys::{Array, Function, Object, Promise, Reflect};
 use serde_json::{json, Value};
 use std::cell::RefCell;
@@ -618,7 +618,7 @@ impl Host {
 // ---------------------------------------------------------------------------------------------------------------------
 // Datei prüfen
 
-/// Antwort von inspectBin / inspectHex (TypeScript) übernehmen
+/// Antwort von flash_inspect_bin / flash_inspect_hex (flinsp.rs) übernehmen
 fn file_from_js(o: &JsValue) -> FileInfo {
     let cid = get(o, "chipId");
     FileInfo {
@@ -1225,7 +1225,7 @@ async fn bundled_run(h: &Host, board_id: JsValue) -> Result<(), JsValue> {
         set_board(find_board("arduino-uno"));
     }
     let text = wait(h.call("bundled", &[])?).await?;
-    let mut f = file_from_js(&h.call("inspectHex", &[text, "grbl_v1.1h.20190825.hex".into(), "bundled:grbl".into()])?);
+    let mut f = file_from_js(&crate::flinsp::flash_inspect_hex(get(&h.0, "t"), &jstr(&text), "grbl_v1.1h.20190825.hex", "bundled:grbl")?);
     f.version = "GRBL 1.1h (20190825)".into();
     with(|s| {
         s.file = Some(f);
@@ -1297,9 +1297,9 @@ async fn pick_run(h: &Host, b: &Board) -> Result<(), JsValue> {
         let r = if low.ends_with(".hex") {
             let td = Reflect::construct(&global_fn("TextDecoder"), &Array::new())?;
             let text = mtry(&td, "decode", &[bytes])?;
-            h.call("inspectHex", &[text, name.as_str().into(), path.as_str().into()])?
+            crate::flinsp::flash_inspect_hex(get(&h.0, "t"), &jstr(&text), &name, &path)?
         } else {
-            h.call("inspectBin", &[bytes, name.as_str().into(), path.as_str().into()])?
+            crate::flinsp::flash_inspect_bin(get(&h.0, "t"), &js_sys::Uint8Array::new(&bytes).to_vec(), &name, &path)?
         };
         file_from_js(&r)
     };

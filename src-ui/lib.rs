@@ -157,6 +157,8 @@ mod macroh;
 mod maghx;
 // Plotter-Bereich: Ergebnis, Vorschau, Speichern, Senden vorbereiten (vorher src/ui/plotterPanel.ts)
 mod plotph;
+// Firmware-Datei prüfen: Chip, Komplettdatei, Version (vorher src/ui/flashPage.ts)
+mod flinsp;
 #[path = "../src-tauri/src/stlslice.rs"]
 #[allow(dead_code)]
 mod stlslice;
