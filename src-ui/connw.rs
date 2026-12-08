@@ -1364,6 +1364,78 @@ fn axis(i: &JsValue) -> JsValue {
         _ => JsValue::UNDEFINED,
     }
 }
+/// Demo-Fahren ohne Maschine – vorher handleJogClick in src/jogSimulator.ts (gleiche Prüfungen, gleiche Meldungen).
+/// Nur die angezeigte Position ändert sich; gesendet wird nichts.
+/// host: t, log, liveMachinePos, fmtLen
+#[wasm_bindgen]
+pub fn demo_jog(host: JsValue, btn: JsValue, get_distance: JsValue, get_feed: JsValue, redraw_fn: JsValue) {
+    demo_jog_with(&Host(host), &btn, &get_distance, &get_feed, &redraw_fn);
+}
+fn demo_jog_with(h: &Host, btn: &JsValue, get_distance: &JsValue, get_feed: &JsValue, redraw_fn: &JsValue) {
+    let call0 = |f: &JsValue| f.dyn_ref::<Function>().map(|f| f.call0(&JsValue::NULL).unwrap_or(JsValue::UNDEFINED)).unwrap_or(JsValue::UNDEFINED);
+    let cmd = or(mcall(btn, "getAttribute", &["data-cmd".into()]), "".into());
+    let cmd = JsString::from(jstr(&cmd));
+    if cmd.length() == 0 {
+        return;
+    }
+    let distance = jnum(&call0(get_distance));
+    let feed = call0(get_feed);
+    let parts: Vec<JsString> = cmd.split(" ").iter().map(|p| JsString::from(jstr(&p))).collect();
+    let bed = |id: &str, dflt: f64| {
+        let el = byid(id);
+        if el.is_truthy() {
+            js_sys::parse_float(&gs(&el, "value"))
+        } else {
+            dflt
+        }
+    };
+    let max_w = bed("bed-w", 300.0);
+    let max_h = bed("bed-h", 300.0);
+    let live = get(&h.0, "liveMachinePos");
+    let (mut x, mut y, mut z) = (jnum(&get(&live, "x")), jnum(&get(&live, "y")), jnum(&get(&live, "z")));
+    let split = |p: &JsString| (String::from(p.char_at(0)), js_sys::parse_int(&String::from(p.substring(1, p.length())), 10));
+    for p in &parts {
+        let (a, dir) = split(p);
+        match a.as_str() {
+            "X" => x += dir * distance,
+            "Y" => y += dir * distance,
+            "Z" => z += dir * distance,
+            _ => {}
+        }
+    }
+    if x < 0.0 || x > max_w {
+        h.log(&h.tv("jog.blockedAxis", &[("axis", "X".into()), ("v", fixed(x, 1).into())]));
+        return;
+    }
+    if y < 0.0 || y > max_h {
+        h.log(&h.tv("jog.blockedAxis", &[("axis", "Y".into()), ("v", fixed(y, 1).into())]));
+        return;
+    }
+    if z < -50.0 || z > 100.0 {
+        h.log(&h.t("jog.blockedZ"));
+        return;
+    }
+    sv(&live, "x", x);
+    sv(&live, "y", y);
+    sv(&live, "z", z);
+    let axes: Vec<String> = parts
+        .iter()
+        .map(|p| {
+            let (a, dir) = split(p);
+            format!("{a}{}", fixed(dir * distance, 3))
+        })
+        .collect();
+    let jog = format!("$J=G91 G21 F{} {}", jstr(&feed), axes.join(" "));
+    h.log(&format!("> {jog}"));
+    for (id, k) in [("pos-x", "x"), ("pos-y", "y"), ("pos-z", "z")] {
+        let el = byid(id);
+        if el.is_truthy() {
+            sv(&el, "textContent", h.call("fmtLen", &[get(&live, k), 2.into()]));
+        }
+    }
+    let _ = redraw_fn.dyn_ref::<Function>().map(|f| f.call0(&JsValue::NULL));
+    h.log(&h.t("m.demoJog"));
+}
 async fn jog_click(btn: JsValue) {
     if prefs_hold() {
         return; // im Haltemodus fährt nur das Gedrückthalten
@@ -1371,7 +1443,7 @@ async fn jog_click(btn: JsValue) {
     if !connected() {
         // Demo: Position nur anzeigen
         let (d, f, r) = st(|s| (s.distance_fn.clone(), s.feed_fn.clone(), s.redraw_fn.clone()));
-        hc("handleJogClick", &[btn, d, f, true.into(), get(&host().0, "log"), r]);
+        demo_jog_with(&host(), &btn, &d, &f, &r);
         return;
     }
     if !hb("canCommand") {

@@ -20,7 +20,6 @@ import { state } from "./main";
 import { zeroCommand } from "./wcs";
 import { noteManualLine } from "./wcsSync";
 import { liveMachinePos } from "./render";
-import { handleJogClick } from "./jogSimulator";
 import { clampJog, jogBed } from "./jogLimit";
 import { abortProbe, probeRunning } from "./probe";
 import { holdPress, holdRelease, holdJogStop, travelEnv } from "./holdJog";
@@ -51,7 +50,7 @@ export function initConnection(appendToConsole: (text: string) => void) {
     t, log: appendToConsole, state, machine, MACHINE_EVENT, RT, streamState, liveMachinePos,
     listPorts, connect, connectMarlin, connectRuida, connectK40, k40Count, disconnect, send, sendAndWait, realtime,
     alarmText, canCommand, fmtBuildDate, netScan, machineSlots, selectMachine, newMachineSlot, connectedCount, echoSettingReply,
-    activeMachineId, isLathe, zeroCommand, noteManualLine, handleJogClick, clampJog, jogBed, probeRunning, holdPress, holdRelease,
+    activeMachineId, isLathe, zeroCommand, noteManualLine, clampJog, jogBed, probeRunning, holdPress, holdRelease,
     travelEnv, normalizePrefs, setLevelFeed, holdSupported, dirFromCmd, travelBox, clampAxis, jogNow, prefsOk, bedSizeMm,
     askChoice, autoHomeStep, isRuidaMachine, isMarlinMachine, isK40Machine, currentMachine, openWifiSetup, wifiFirmware,
     openPortScanDialog, analyze, isDefaultHost, chipHint, k40OptsHtml, netFindHtml, portOptsHtml, slotStateClass, slotsHtml,
