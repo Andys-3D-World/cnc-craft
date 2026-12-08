@@ -182,6 +182,7 @@ mod projsafe;
 mod setstore;
 mod updw;
 mod libbak;
+mod lsync;
 #[path = "../src-tauri/src/stlslice.rs"]
 #[allow(dead_code)]
 mod stlslice;
