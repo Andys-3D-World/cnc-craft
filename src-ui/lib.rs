@@ -153,6 +153,8 @@ mod xyph;
 mod probeh;
 // Makro-Knöpfe und Bearbeiten-Fenster: Ablauf (vorher src/ui/macroPanel.ts)
 mod macroh;
+// Werkzeugmagazin: Ablauf des Fensters (vorher src/ui/magazineDialog.ts)
+mod maghx;
 #[path = "../src-tauri/src/stlslice.rs"]
 #[allow(dead_code)]
 mod stlslice;
