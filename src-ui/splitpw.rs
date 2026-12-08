@@ -228,38 +228,7 @@ impl Split {
 
     /// Hinweis als Text – wie `issueText`
     fn issue_text(&self, i: &JsValue) -> String {
-        let h = &self.h;
-        let kind = h.kind();
-        let opt = |k: &str, fmt: &str, d: i32| {
-            let v = get(i, k);
-            if v.is_undefined() {
-                JsValue::from("")
-            } else {
-                h.call(fmt, &[v, d.into()])
-            }
-        };
-        let p = [
-            ("seam", JsValue::from(num(&nn(get(i, "seam"), 0.into())) + 1.0)),
-            ("piece", nn(get(i, "piece"), "".into())),
-            ("n", nn(get(i, "n"), 0.into())),
-            ("v", opt("v", "fmtLenU", 2)),
-            ("w", opt("w", "fmtLenShort", 1)),
-            ("h", opt("h", "fmtLenShort", 1)),
-            ("x", opt("x", "fmtLenShort", 1)),
-            ("y", opt("y", "fmtLenShort", 1)),
-            ("u", h.call("unitName", &[])),
-        ];
-        let code = jstr(&get(i, "code"));
-        let beam = match code.as_str() {
-            "knobSmall" => Some("knobSmallBeam"),
-            "fingerSmall" => Some("fingerSmallBeam"),
-            _ => None,
-        };
-        let key = match (kind != "mill", beam) {
-            (true, Some(b)) => b.to_string(),
-            _ => code,
-        };
-        h.tv(&format!("seam.i.{key}"), &p)
+        issue_text_for(&self.h, i, &self.h.kind())
     }
 
     fn recompute(&self) {
@@ -402,7 +371,7 @@ impl Split {
             ("redraw", redraw),
             (
                 "body",
-                h.call("bodyHtml", &[kind.as_str().into(), stored.is_truthy().into(), hint.as_str().into()]),
+                crate::splith::body_html(|k| h.t(k), &kind, stored.is_truthy(), &hint).into(),
             ),
             ("rust", obj(&[("body", "split".into()), ("data", data)])),
             ("onChange", on_change),
@@ -1231,4 +1200,44 @@ pub fn split_panel_init(host: JsValue) -> JsValue {
         });
     }
     api
+}
+
+/// Hinweis als Text – wie `issueText(i, kind)` bisher (auch fürs Einrichteblatt)
+fn issue_text_for(h: &Host, i: &JsValue, kind: &str) -> String {
+    let opt = |k: &str, fmt: &str, d: i32| {
+        let v = get(i, k);
+        if v.is_undefined() {
+            JsValue::from("")
+        } else {
+            h.call(fmt, &[v, d.into()])
+        }
+    };
+    let p = [
+        ("seam", JsValue::from(num(&nn(get(i, "seam"), 0.into())) + 1.0)),
+        ("piece", nn(get(i, "piece"), "".into())),
+        ("n", nn(get(i, "n"), 0.into())),
+        ("v", opt("v", "fmtLenU", 2)),
+        ("w", opt("w", "fmtLenShort", 1)),
+        ("h", opt("h", "fmtLenShort", 1)),
+        ("x", opt("x", "fmtLenShort", 1)),
+        ("y", opt("y", "fmtLenShort", 1)),
+        ("u", h.call("unitName", &[])),
+    ];
+    let code = jstr(&get(i, "code"));
+    let beam = match code.as_str() {
+        "knobSmall" => Some("knobSmallBeam"),
+        "fingerSmall" => Some("fingerSmallBeam"),
+        _ => None,
+    };
+    let key = match (kind != "mill", beam) {
+        (true, Some(b)) => b.to_string(),
+        _ => code,
+    };
+    h.tv(&format!("seam.i.{key}"), &p)
+}
+
+/// Hinweis als Text für src/ui/splitPanel.ts (`issueText`); host: t, fmtLenShort, fmtLenU, unitName
+#[wasm_bindgen]
+pub fn split_issue_text(host: JsValue, i: JsValue, kind: String) -> String {
+    issue_text_for(&Host(host), &i, &kind)
 }

@@ -137,6 +137,10 @@ mod opsh;
 mod synch;
 // Laser-Ebenen und Plasma-Schnitte: Liste auffrischen (vorher laserPanel.ts / plasmaPanel.ts)
 mod layerh;
+// Emojis in allen Texten durch eigene Symbole ersetzen (vorher src/ui/emojiIcons.ts)
+mod emojih;
+// Großes Teil teilen: Inhalt des Fensters als HTML (vorher bodyHtml in src/ui/splitPanel.ts)
+mod splith;
 #[path = "../src-tauri/src/stlslice.rs"]
 #[allow(dead_code)]
 mod stlslice;
