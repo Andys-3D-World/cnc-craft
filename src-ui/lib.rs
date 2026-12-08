@@ -145,6 +145,8 @@ mod splith;
 mod c3dh;
 // Spannplätze: Sperrgrund, „Nullpunkt hierher“, Backen (vorher src/ui/placesPanel.ts)
 mod placesh;
+// Job fortsetzen: Ablauf des Fensters (vorher src/ui/resumeDialog.ts)
+mod resh;
 #[path = "../src-tauri/src/stlslice.rs"]
 #[allow(dead_code)]
 mod stlslice;
