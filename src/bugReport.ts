@@ -7,6 +7,10 @@
  *
  * Bereinigt werden: IP- und MAC-Adressen, E-Mails, WLAN-Namen und -Passwörter, Hostnamen,
  * Benutzernamen in Dateipfaden. Ohne DOM/Tauri, damit `npm test` es prüfen kann (tests/bugReport.test.ts).
+ *
+ * In der App rechnet Rust (src-ui/bugrep.rs, Fenster-Ablauf src-ui/bugh.rs). Diese Fassung bleibt als Rechen-Zwilling:
+ * tests/bugReport.test.ts schreibt mit ihr tests/fixtures/bugreport-cases.json, `cargo test same_as_typescript` in
+ * src-ui vergleicht Zeichen für Zeichen.
  */
 
 export const ISSUE_REPO = "Andys-3D-World/cnc-craft";

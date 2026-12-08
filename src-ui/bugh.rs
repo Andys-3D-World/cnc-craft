@@ -1,8 +1,9 @@
 //! FEHLER MELDEN: ABLAUF IN RUST – vorher src/ui/bugReportDialog.ts (aus dem ⓘ-Fenster).
 //!
-//! Sammelt Version, System, Maschine und die letzten Konsolenzeilen (bereinigt in bugReport.ts: keine IPs, WLAN-Namen,
+//! Sammelt Version, System, Maschine und die letzten Konsolenzeilen (bereinigt in bugrep.rs: keine IPs, WLAN-Namen,
 //! Benutzernamen), baut den Bericht, kopiert ihn oder öffnet die Seite „Neues Issue“ – abschicken tut der Nutzer dort.
 //! Das Fenster zeichnet bug.rs.
+use crate::bugrep::{self, BugInfo, BugReport};
 use crate::edcmd::{go, jstr};
 use crate::fixw::{get, obj};
 use crate::gglue::*;
@@ -43,18 +44,18 @@ fn starts_ip(p: &str) -> bool {
 }
 
 /// Text der Konsole (rechts unten), so wie er dort steht
-fn console_lines() -> R<JsValue> {
+fn console_lines() -> R<Vec<String>> {
     let doc = web_sys::window().unwrap().document().unwrap();
     let list = doc.query_selector_all("#console-log p")?;
-    let out = js_sys::Array::new();
-    for i in 0..list.length() {
-        let t = list.item(i).and_then(|p| p.text_content()).unwrap_or_default();
-        out.push(&t.into());
-    }
-    Ok(out.into())
+    Ok((0..list.length()).map(|i| list.item(i).and_then(|p| p.text_content()).unwrap_or_default()).collect())
 }
 
-fn current_info(g: &G, version: JsValue, os: JsValue, arch: JsValue) -> R<JsValue> {
+/// Text eines Werts (kein Text: leer)
+fn sv(v: &JsValue) -> String {
+    v.as_string().unwrap_or_default()
+}
+
+fn current_info(g: &G, version: String, os: String, arch: String) -> R<BugInfo> {
     let m = g.v("machine");
     let last = g.c("lastBoardInfo", &[])?;
     let has_last = !(last.is_null() || last.is_undefined());
@@ -91,45 +92,37 @@ fn current_info(g: &G, version: JsValue, os: JsValue, arch: JsValue) -> R<JsValu
     } else {
         ""
     };
-    Ok(obj(&[
-        ("version", version),
-        ("os", os),
-        ("arch", arch),
-        ("mode", g.c("getMachineMode", &[])?),
-        ("board", board),
-        ("firmware", firmware),
-        ("connection", conn.into()),
-    ]))
+    Ok(BugInfo {
+        version,
+        os,
+        arch,
+        mode: sv(&g.c("getMachineMode", &[])?),
+        board: sv(&board),
+        firmware: sv(&firmware),
+        connection: conn.into(),
+    })
 }
 
 /// Felder des Fensters → Bericht
-fn make_report(raw: &JsValue, info: &JsValue, lines: &JsValue) -> R<JsValue> {
+fn make_report(raw: &JsValue, info: &BugInfo, lines: &[String]) -> R<BugReport> {
     let x = JSON::parse(&jstr(raw))?;
-    let sys = get(&x, "sys");
-    let mach = get(&x, "mach");
-    Ok(obj(&[
-        ("title", get(&x, "title")),
-        ("what", get(&x, "what")),
-        ("steps", get(&x, "steps")),
-        ("expected", get(&x, "expected")),
-        ("area", get(&x, "area")),
-        ("severity", get(&x, "sev")),
-        ("info", if sys.is_truthy() { info.clone() } else { JsValue::NULL }),
-        ("machine", if mach.is_truthy() { sys.clone() } else { mach }),
-        (
-            "consoleLines",
-            if get(&x, "con").is_truthy() {
-                lines.clone()
-            } else {
-                js_sys::Array::new().into()
-            },
-        ),
-    ]))
+    let (s, on) = (|k: &str| sv(&get(&x, k)), |k: &str| get(&x, k).is_truthy());
+    Ok(BugReport {
+        title: s("title"),
+        what: s("what"),
+        steps: s("steps"),
+        expected: s("expected"),
+        area: s("area"),
+        severity: s("sev"),
+        info: on("sys").then(|| info.clone()),
+        machine: on("mach") && on("sys"),
+        console_lines: if on("con") { lines.to_vec() } else { Vec::new() },
+    })
 }
 
-async fn copy_report(g: &G, r: &JsValue) -> bool {
+async fn copy_report(r: &BugReport) -> bool {
     let res: R<()> = async {
-        let md = g.c("reportMarkdown", &[r.clone()])?;
+        let md: JsValue = bugrep::report_markdown(r).into();
         let clip = pget(&get(&window(), "navigator"), "clipboard")?;
         aw(mc(&clip, "writeText", &[md])?).await?;
         Ok(())
@@ -157,18 +150,18 @@ impl Bug {
 }
 
 /// „Auf GitHub öffnen“: fehlendes Feld markieren, sonst Seite öffnen (und Fenster schließen)
-fn open_issue(b: Rc<Bug>, r: JsValue) -> JsValue {
+fn open_issue(b: Rc<Bug>, r: BugReport) -> JsValue {
     go(async move {
         let g = b.g.clone();
-        let title = trim(&pget(&r, "title")?)?;
-        if !title.is_truthy() || !trim(&pget(&r, "what")?)?.is_truthy() {
-            b.tell(obj(&[("invalid", (if title.is_truthy() { "bug-what" } else { "bug-title" }).into())]))?;
+        let title = !bugrep::is_blank(&r.title);
+        if !title || bugrep::is_blank(&r.what) {
+            b.tell(obj(&[("invalid", (if title { "bug-what" } else { "bug-title" }).into())]))?;
             return b.say(g.t("bug.need")?);
         }
-        let iu = g.c("issueUrl", &[r.clone()])?;
-        let (url, full) = (pget(&iu, "url")?, get(&iu, "full").is_truthy());
+        let (url, full) = bugrep::issue_url(&r, bugrep::MAX_URL);
+        let url: JsValue = url.into();
         // passt nicht alles in die Adresse: kompletter Bericht liegt in der Zwischenablage
-        if !full && copy_report(&g, &r).await {
+        if !full && copy_report(&r).await {
             b.say(g.t("bug.tooLong")?)?;
         }
         let ok = match g.c("openUrl", &[url.clone()]) {
@@ -192,10 +185,11 @@ pub fn bug_open(host: JsValue, log: JsValue) -> JsValue {
     let g = Rc::new(G(host));
     go(async move {
         let me = aw(g.c("appInfo", &[])?).await?;
-        let (version, os, arch) = (pget(&me, "version")?, get(&me, "os"), get(&me, "arch"));
-        let info = current_info(&g, version.clone(), os.clone(), arch.clone())?;
-        let lines = g.c("consoleTail", &[console_lines()?, 50.into()])?;
-        let mt = g.c("machineText", &[info.clone()])?;
+        let (version, os, arch) = (sv(&pget(&me, "version")?), sv(&get(&me, "os")), sv(&get(&me, "arch")));
+        let sys = format!("({} · {})", bugrep::clean_text(&version), bugrep::os_text(&os, &arch));
+        let info = current_info(&g, version, os, arch)?;
+        let lines = bugrep::console_tail(&console_lines()?, 50);
+        let mt = bugrep::machine_text(&info);
         if let Some(e) = web_sys::window().unwrap().document().unwrap().get_element_by_id("bug-dialog-overlay") {
             e.remove();
         }
@@ -206,13 +200,13 @@ pub fn bug_open(host: JsValue, log: JsValue) -> JsValue {
             let v = g.c("t", &[k.clone()])?;
             let _ = Reflect::set(&texts, &k, &v);
         }
-        let sys = format!("({} · {})", jstr(&g.c("cleanText", &[version])?), jstr(&g.c("osText", &[os, arch])?));
+        let list = |v: &[&str]| v.iter().map(|s| JsValue::from(*s)).collect::<js_sys::Array>();
         let init = obj(&[
-            ("areas", g.v("AREAS")),
-            ("sevs", g.v("SEVERITIES")),
-            ("n", len(&lines)?.into()),
+            ("areas", list(&bugrep::AREAS).into()),
+            ("sevs", list(&bugrep::SEVERITIES).into()),
+            ("n", (lines.len() as u32).into()),
             ("sys", sys.into()),
-            ("mach", (if mt.is_truthy() { format!("({})", jstr(&mt)) } else { String::new() }).into()),
+            ("mach", (if mt.is_empty() { String::new() } else { format!("({mt})") }).into()),
         ]);
         let b = Rc::new(Bug {
             g: g.clone(),
@@ -224,14 +218,14 @@ pub fn bug_open(host: JsValue, log: JsValue) -> JsValue {
             *x.cb.borrow_mut() = f;
             Ok(JsValue::UNDEFINED)
         });
-        let (gp, ip, lp) = (g.clone(), info.clone(), lines.clone());
-        let preview = fr1(move |raw| gp.c("reportMarkdown", &[make_report(&raw, &ip, &lp)?]));
+        let (ip, lp) = (info.clone(), lines.clone());
+        let preview = fr1(move |raw| Ok(bugrep::report_markdown(&make_report(&raw, &ip, &lp)?).into()));
         let (x, ic, lc) = (b.clone(), info.clone(), lines.clone());
         let copy = fr1(move |raw| {
             let (x, ic, lc) = (x.clone(), ic.clone(), lc.clone());
             Ok(go(async move {
                 let r = make_report(&raw, &ic, &lc)?;
-                let ok = copy_report(&x.g, &r).await;
+                let ok = copy_report(&r).await;
                 x.say(x.g.t(if ok { "bug.copied" } else { "bug.copyErr" })?)
             }))
         });

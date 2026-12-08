@@ -25,6 +25,10 @@ libm = "0.2"
 # Fenster und Felder in Rust (Signale, view!-Makro), nur im Browser (csr) – MIT-Lizenz
 leptos = { version = "0.8", features = ["csr"] }
 
+[dev-dependencies]
+# nur für `cargo test` (gepackte Vergleichsfälle der eingebundenen src-tauri-Module), nicht im WebAssembly
+flate2 = "1"
+
 [profile.release]
 opt-level = 3
 lto = true

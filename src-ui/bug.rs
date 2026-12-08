@@ -1,6 +1,6 @@
 //! FEHLER MELDEN ALS RUST-FENSTER (Schalter „Rust“). Gleiches Fenster wie `src/ui/bugReportDialog.ts` (Kennungen, Klassen):
 //! Titel, Bereich, wie schlimm, was passiert ist, Schritte, Erwartung; zum Abwählen System, Maschine, Konsole; Vorschau.
-//! Den Bericht bauen, bereinigen, kopieren und auf GitHub öffnen macht das Fenster (host, bugReport.ts) – Rust zeichnet,
+//! Den Bericht bauen, bereinigen, kopieren und auf GitHub öffnen machen bugh.rs und bugrep.rs – dieses Modul zeichnet,
 //! liest die Felder und zeigt Meldungen. Werte von Board/System kommen nur als Text in die Oberfläche.
 use crate::dlg::{self, Texts};
 use leptos::html::Input;

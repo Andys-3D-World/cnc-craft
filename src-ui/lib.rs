@@ -169,6 +169,7 @@ mod wifih;
 mod settingsh;
 mod simscene;
 mod mattile;
+mod bugrep;
 #[path = "../src-tauri/src/stlslice.rs"]
 #[allow(dead_code)]
 mod stlslice;
