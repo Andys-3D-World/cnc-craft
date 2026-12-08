@@ -121,9 +121,22 @@ mod porth;
 mod stockh;
 // Schwebendes Werkzeug-Fenster: Rahmen und Tasten (vorher src/ui/toolPanel.ts)
 mod toolpanelh;
+// Frage-Fenster: Entscheidung (vorher askChoice in src/ui/unsavedDialog.ts)
 mod choiceh;
+// Sprachpaket laden, Vorlage speichern (vorher src/ui/languageMenu.ts)
 mod languageh;
+// Startseite (vorher src/ui/startPage.ts)
 mod starth;
+// Schriften: Ablauf (vorher src/ui/fontTester.ts)
+mod fonth;
+// 3D-Körper: Ablauf (vorher src/ui/bodyDialog.ts)
+mod bodyh;
+// Bearbeitungen der Auswahl: Liste auffrischen (vorher refreshOps in src/ui/opsPanel.ts)
+mod opsh;
+// Werkstatt-Sync: Fenster-Ablauf (vorher src/ui/syncDialog.ts)
+mod synch;
+// Laser-Ebenen und Plasma-Schnitte: Liste auffrischen (vorher laserPanel.ts / plasmaPanel.ts)
+mod layerh;
 #[path = "../src-tauri/src/stlslice.rs"]
 #[allow(dead_code)]
 mod stlslice;

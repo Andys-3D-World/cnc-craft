@@ -181,6 +181,10 @@ fn editor(
         Value::Object(m).to_string()
     };
     let refresh = move || {
+        // Fenster schon zu (z. B. sofort wieder geschlossen, bevor der erste Auffrisch-Schritt lief): nichts mehr zu tun
+        if ty_sig.try_get_untracked().is_none() {
+            return;
+        }
         let r: Value = serde_json::from_str(&call("refresh", &[s(&read_raw())]).as_string().unwrap_or_default()).unwrap_or_default();
         let _ = single_sig.try_set(checked(&id("single")));
         set_prop(&id("flutelen"), "placeholder", &s(r["flPh"].as_str().unwrap_or("")));

@@ -10,7 +10,6 @@
  *    Anti-Dive und kleine Löcher (ohne THC, langsamer)
  */
 import { t } from "../i18n/i18n";
-import { rustDraw } from "./rustLists";
 import {
   getCuts, activeCut, setActiveCut, cutForShape, getCut, cutInfo, openCutDialog, moveCut,
   plasmaSettings, setPlasmaSettings
@@ -21,7 +20,7 @@ import { checkpoint } from "../editor/history";
 import { addPierces, loadPierces, resetPierces, setPierceLimit } from "../pierceCount";
 import { ruleNow } from "../ruleCheckRust";
 import { panelHtml } from "./panelTpl";
-import { loadRustUi } from "../rustUi";
+import { loadRustUi, rustUiNow } from "../rustUi";
 
 function state(): any { return (window as any).cncState; }
 function selectedShapes(): any[] {
@@ -41,7 +40,8 @@ export function plasmaSettingsHtml(): string {
   return panelHtml("plasmaSettings", t);
 }
 
-let lastSig = "";
+/** was src-ui/layerh.rs zum Auffrischen braucht (merkt sich dort auch die letzte Signatur) */
+const H = { t, state, mode: getMachineMode, items: getCuts, active: () => activeCut, forShape: cutForShape, info: cutInfo, opOf: plasmaOpOf };
 
 export function initPlasmaPanel(redraw: () => void, log: (s: string) => void = () => {}) {
   // den Abschnitt verdrahtet src-ui/plasmaw.rs (Liste, Einstellungen, THC, Einstiche)
@@ -55,36 +55,7 @@ export function initPlasmaPanel(redraw: () => void, log: (s: string) => void = (
   void loadRustUi().then(ui => ui!.plasma_panel_init(host));
 }
 
+/** Liste neu zeichnen, wenn sich Auswahl/Zuordnung geändert hat (aus der Zeichenschleife); rechnet src-ui/layerh.rs */
 export function refreshPlasmaPanel(force = false) {
-  const list = document.getElementById("plasma-cut-list");
-  const st = state();
-  if (!list || !st) return;
-  if (getMachineMode() !== "plasma" && !force) return;
-  const sig = st.selectedShapeIds.join(",") + "|" + st.shapes.length + "|"
-    + st.shapes.map((s: any) => (s.plasmaCutId || "") + (s.plasmaOp || "")).join(",") + "|" + (activeCut?.id || "");
-  if (!force && sig === lastSig) return;
-  lastSig = sig;
-
-  const shapes = selectedShapes();
-  const selCuts = new Set(shapes.map(s => cutForShape(s)?.id));
-  const counts = new Map<string, number>();
-  for (const s of st.shapes) { const c = cutForShape(s); if (c) counts.set(c.id, (counts.get(c.id) || 0) + 1); }
-  const cuts = getCuts();
-  // die Zeilen zeichnet src-ui/jobw.rs; Klicks verdrahtet src-ui/plasmaw.rs (data-cut-id, data-act)
-  rustDraw("mount_layer_rows", list, {
-    kind: "cut", up: t("laser.upTip"), down: t("laser.downTip"), edit: t("plasma.editTip"),
-    rows: cuts.map(c => ({
-      id: c.id, sel: selCuts.has(c.id), tip: t(shapes.length ? "plasma.rowTipAssign" : "plasma.rowTipDefault"), color: c.color,
-      mark: "", name: c.name, def: activeCut && activeCut.id === c.id ? t("laser.default") : "",
-      info: cutInfo(c), count: String(counts.get(c.id) || ""),
-    })),
-  });
-  const scope = document.getElementById("plasma-cut-scope");
-  if (scope) scope.textContent = shapes.length ? t("plasma.scopeSelection", { n: shapes.length }) : t("plasma.scopeDefault");
-  const opRow = document.getElementById("plasma-op-row"), opSel = document.getElementById("plasma-op") as HTMLSelectElement | null;
-  if (opRow && opSel) {
-    opRow.style.display = shapes.length ? "" : "none";
-    const ops = new Set(shapes.map(plasmaOpOf));
-    opSel.value = ops.size === 1 ? [...ops][0] : "";
-  }
+  rustUiNow()?.plasma_refresh(H, force);
 }
