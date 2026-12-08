@@ -439,9 +439,9 @@ fn refresh_results(e: &E) {
         let id = jstr(&get(&n, "id"));
         let Some(el) = e.node_el(&id) else { continue };
         if let Ok(Some(cv)) = el.query_selector("canvas") {
-            e.h.call("draw", &[cv.into(), id.as_str().into(), res.clone()]);
+            crate::ngview::draw(&e.h, &cv.into(), &id, &res);
         }
-        let st = e.h.call("status", &[id.as_str().into(), res.clone()]);
+        let st = crate::ngview::status(&e.h, &id, &res);
         if let Ok(Some(se)) = el.query_selector(".ng-stat") {
             se.set_text_content(Some(&jstr(&get(&st, "text"))));
             se.set_class_name(&format!("ng-stat {}", jstr(&get(&st, "cls"))));
@@ -450,7 +450,7 @@ fn refresh_results(e: &E) {
     let big = e.side.query_selector(".ng-big").ok().flatten();
     if let (Some(big), Some(s)) = (big, e.sel()) {
         if e.node(&s).is_some() {
-            e.h.call("draw", &[big.into(), s.as_str().into(), res]);
+            crate::ngview::draw(&e.h, &big.into(), &s, &res);
         }
     }
 }
@@ -690,9 +690,7 @@ async fn apply(e: E) {
     let Ok(r) = JsFuture::from(p).await else { return };
     *e.results.borrow_mut() = r.clone();
     refresh_results(&e);
-    if let Ok(p) = e.h.call("place", &[r]).dyn_into::<Promise>() {
-        let _ = JsFuture::from(p).await;
-    }
+    let _ = JsFuture::from(crate::ngview::place(&e.h, r)).await;
 }
 
 // ------------------------------------------------------------------ Knoten anlegen, löschen, wählen
