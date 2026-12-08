@@ -184,6 +184,7 @@ mod updw;
 mod libbak;
 mod lsync;
 mod stlins;
+mod impmgr;
 #[path = "../src-tauri/src/stlslice.rs"]
 #[allow(dead_code)]
 mod stlslice;
