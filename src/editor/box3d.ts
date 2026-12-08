@@ -4,7 +4,6 @@
  * zurück. Hier bleibt nur die Hülle, die die Generator-Fenster kennen. Nur Anzeige.
  */
 import type { Panel as BoxPanel } from "../box";
-import { options } from "./editorState";
 import { rustUiNow } from "../rustUi";
 import { OverlayRec } from "../overlayRec";
 
@@ -16,7 +15,7 @@ export class Box3DView {
   private v: any = null;
   constructor(canvas: HTMLCanvasElement) {
     const ui = rustUiNow();
-    if (ui) this.v = new ui.Box3dView(canvas, { rust2d: options.rust2d, OverlayRec });
+    if (ui) this.v = new ui.Box3dView(canvas, { OverlayRec });
   }
   setPanels(panels: Panel[], t: number, explode: number) { this.v?.set_panels(panels, t, explode); }
   draw() { this.v?.draw(); }

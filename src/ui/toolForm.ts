@@ -1,7 +1,6 @@
 /**
  * BAUSTEINE FÜR SCHWEBENDE WERKZEUG-FENSTER (Editor: Anordnen, Perforieren, Vereinfachen …).
- * Ein Fenster beschreibt seinen Inhalt als Liste; ohne Schalter „Rust“ wird daraus HTML (wie bisher), mit Schalter
- * zeichnet Rust dieselbe Liste (src-ui/toolform.rs). Das Fenster liest die Felder danach wie gewohnt über ihre Kennungen.
+ * Ein Fenster beschreibt seinen Inhalt als Liste; Rust zeichnet daraus das Fenster (src-ui/toolform.rs). Das Fenster liest die Felder danach wie gewohnt über ihre Kennungen.
  * Texte kommen nur als Text (maskiert) in die Oberfläche; `icon` ist ein eigenes SVG aus icons.ts.
  */
 import { rowCss, checkCss } from "./toolPanel";

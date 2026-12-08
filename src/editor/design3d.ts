@@ -6,12 +6,12 @@
  * Nur Anzeige und Bearbeitung der Formen – an die Maschine geht von hier nichts.
  */
 import { t } from "../i18n/i18n";
-import { app, bedSizeMm, options } from "./editorState";
+import { app, bedSizeMm } from "./editorState";
 import { currentTool, live, onDoubleClick, onMouseDown, updateCursor } from "./tools";
 import { drawOverlay, drawStatusBar } from "./overlay";
 import { checkpoint } from "./history";
 import { selectedShapes } from "./selection";
-import { drawEverything, modeColor } from "../render";
+import { modeColor } from "../render";
 import { getTools } from "../toolLibrary";
 import { drawTwoSided } from "../ui/twoSidedPanel";
 import { drawSplit } from "../ui/splitPanel";
@@ -31,7 +31,6 @@ import { cutForShape } from "../plasmaCuts";
 import { MATERIALS, materialView } from "../materialView";
 import { carve } from "../view3d/carveSim";
 import { carveScene } from "../view3d/scenes";
-import { lookOn } from "../view3d/look";
 import { fmtLenU } from "../units";
 import { updateDimensionInputs } from "../uiInputs";
 import { setPlaneMouse } from "../mouseEngine";
@@ -57,9 +56,9 @@ export function initDesign3d(canvas: HTMLCanvasElement, redraw: () => void, log:
   api = ui.d3w_open(canvas, {
     t: (k: string, v?: Record<string, string | number>) => t(k, v), log, redraw, modeEvent: MODE_CHANGED,
     isLathe, isLaser, isPlasma, isMill, rotaryOn: () => rotary.on, light: isLight, app, bed: bedSizeMm,
-    // Schalter „Rust“: Rust zeichnet (d3.rs); geht das nicht, wie bisher
+    // Rust zeichnet mit Material-Aussehen (d3.rs); geht das nicht, die einfache Rust-Ausgabe (d3gl1.rs)
     newGl: (c: HTMLCanvasElement) => {
-      const rui = options.rust2d ? rustUiNow() : null;
+      const rui = rustUiNow();
       let gl: Design3dGl | Design3dRust | null = rui?.Design3d ? new Design3dRust(c, rui) : null;
       if (!gl?.ok) { gl?.destroy(); gl = new Design3dGl(c); }
       return gl.ok ? { gl, rust: gl instanceof Design3dRust } : null;
@@ -70,7 +69,7 @@ export function initDesign3d(canvas: HTMLCanvasElement, redraw: () => void, log:
     // Zeichnung, Material, Formen
     isKeepOut, keepHeight: (s: any) => keepValues(s).height, stock: getStock, ownStock, layer: layerForShape, cut: cutForShape,
     bounds: groupBounds, paths: shapeToPaths, isClosed: isClosedShape, modeColor,
-    material: () => materialView() || MATERIALS[0], lookOn, place: activePlace, jaws: (pl: any) => placeView(pl, getStock())?.jaws,
+    material: () => materialView() || MATERIALS[0], place: activePlace, jaws: (pl: any) => placeView(pl, getStock())?.jaws,
     rack: rackParts, fmtLenU,
     // Fräsergebnis und 3D-Körper
     tools: getTools, jobActive: () => machine.job.active, carveScene, carve,
@@ -84,13 +83,11 @@ export function initDesign3d(canvas: HTMLCanvasElement, redraw: () => void, log:
         drawTwoSided(c); drawSplit(c);
         drawOverlay(c, cv, false);
       };
-      // Schalter „Rust“: Rust malt Zeichnung und Überlagerung (sonst wie bisher hier)
+      // Rust malt Zeichnung und Überlagerung; kann es gerade nicht (lädt noch), bleibt das Bild für diesmal leer
       if (!rust2dSheet(canvas, cv, st.shapes, st.selectedShapeIds, st.offsetX + px, st.offsetY + py, st.scale, bed.w, bed.h, over)) {
         const c = cv.getContext("2d")!;
         c.setTransform(1, 0, 0, 1, 0, 0);
         c.clearRect(0, 0, W, H);
-        drawEverything(c, cv, st.shapes, st.selectedShapeIds, st.offsetX + px, st.offsetY + py, st.scale, true);
-        over(c);
       }
     },
     statusBar: (ctx: CanvasRenderingContext2D, c: HTMLCanvasElement) => drawStatusBar(ctx, c, currentTool()),

@@ -1241,66 +1241,6 @@ fn other_beds_look() -> R<JsValue> {
     Ok(obj(&[("beds", ob.into()), ("labels", labels.into())]))
 }
 
-/// Nach dem normalen Zeichnen (main.ts) – nur bei mehr als einem Bett
-fn draw_other_beds(ctx: &JsValue) -> R<()> {
-    let n = blen();
-    if n < 2.0 {
-        return Ok(());
-    }
-    let stt = app()?;
-    let (w, h) = bed_size()?;
-    let (bw, bh, scale) = (w * mm(), h * mm(), jnum(&get(&stt, "scale")));
-    mc(ctx, "save", &[])?;
-    sv(ctx, "lineJoin", "round");
-    sv(ctx, "lineCap", "round");
-    sv(ctx, "font", "600 12px system-ui, sans-serif");
-    sv(ctx, "textAlign", "left");
-    let cv = get(ctx, "canvas");
-    let mut i = 0.0;
-    while i < n {
-        let o = shift_of(i)?;
-        let (ox, oy) = (jnum(&get(&stt, "offsetX")), jnum(&get(&stt, "offsetY")));
-        let sx = move |x: f64| (x + o.0) * scale + ox;
-        let sy = move |y: f64| (bh - y - o.1) * scale + oy;
-        let (x0, x1, y0, y1) = (sx(0.0), sx(bw), sy(bh), sy(0.0));
-        let shapes = bed_shapes(i)?;
-        let label = bed_label(i, &shapes)?;
-        if i != act() {
-            if get(&abed(), "split").is_truthy() {
-                i += 1.0;
-                continue;
-            }
-            if x1 < 0.0 || x0 > jnum(&get(&cv, "width")) || y1 < 0.0 || y0 > jnum(&get(&cv, "height")) {
-                i += 1.0;
-                continue;
-            }
-            let light = c("isLight", &[])?.is_truthy();
-            let (fill, edge, line) = colors(i, light);
-            sv(ctx, "fillStyle", fill);
-            mc(ctx, "fillRect", &[x0.into(), y0.into(), (x1 - x0).into(), (y1 - y0).into()])?;
-            sv(ctx, "strokeStyle", edge);
-            sv(ctx, "lineWidth", 1.2);
-            mc(ctx, "strokeRect", &[x0.into(), y0.into(), (x1 - x0).into(), (y1 - y0).into()])?;
-            sv(ctx, "strokeStyle", line);
-            sv(ctx, "lineWidth", 1);
-            mc(ctx, "beginPath", &[])?;
-            if !get(&bed(i), "split").is_truthy() {
-                let fx = f1(move |x| sx(jnum(&x)).into());
-                let fy = f1(move |y| sy(jnum(&y)).into());
-                for s in arr(&shapes) {
-                    c("tracePath", &[ctx.clone(), s, fx.clone(), fy.clone(), scale.into()])?;
-                }
-            }
-            mc(ctx, "stroke", &[])?;
-        }
-        sv(ctx, "fillStyle", label_color(i)?);
-        mc(ctx, "fillText", &[label.into(), x0.into(), (y0 - 8.0).into()])?;
-        i += 1.0;
-    }
-    mc(ctx, "restore", &[])?;
-    Ok(())
-}
-
 fn init_canvas_mouse(canvas: JsValue) {
     let cv = canvas.clone();
     let world = move |e: &JsValue| -> R<JsValue> {
@@ -1596,8 +1536,4 @@ pub fn bd_relabel() -> Result<(), JsValue> {
 #[wasm_bindgen]
 pub fn bd_other_look() -> Result<JsValue, JsValue> {
     other_beds_look()
-}
-#[wasm_bindgen]
-pub fn bd_draw_other(ctx: JsValue) -> Result<(), JsValue> {
-    draw_other_beds(&ctx)
 }

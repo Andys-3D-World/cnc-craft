@@ -29,7 +29,7 @@
  */
 import { MM_TO_PIXEL, shapeToPaths, Pt } from "./shapeTransform";
 import { offsetPolygon } from "./polyOffset";
-import { cutForShape, plasmaSettings, PlasmaCut } from "./plasmaCuts";
+import { plasmaSettings, PlasmaCut } from "./plasmaCuts";
 import { t } from "./i18n/i18n";
 import { finishPlanRecord, notePlasmaPlan, plain, planRecording, shapeCutData, startPlanRecord } from "./planRust";
 import { rustNow, rustOnly } from "./wasm/rustNow";
@@ -110,8 +110,6 @@ function planInput(shape: any, cut: PlasmaCut): unknown {
   return { cut: shapeCutData(shape), mode, kerf: cut.kerf, leadIn: cut.leadIn, leadOut: cut.leadOut, overcut: plasmaSettings.overcut, smallHole: plasmaSettings.smallHole, paths };
 }
 
-const lastOf = (pts: Pt[]) => pts[pts.length - 1];
-
 /**
  * Plasma-G-Code der Formen – gerechnet nur in Rust (plasmagcode.rs): Auftrag aus plasmaJob.ts, sofort als WebAssembly
  * (in der App fragt cam.ts dieselbe Rechnung über die Brücke). Nur Faltlinien: kein Programm, ein Hinweis.
@@ -128,90 +126,4 @@ export function generatePlasmaGcode(shapes: any[]): { gcode: string | null; warn
   const r = rustNow<{ gcode: string | null; warnings: { key: string; p: [string, string][] }[] }>("plasma_generate", { job });
   if (!r || !Array.isArray(r.warnings)) throw new Error("plasma G-code: no answer from Rust (WebAssembly)");
   return { gcode: r.gcode, warnings: r.warnings.map(w => t(w.key, Object.fromEntries(w.p))) };
-}
-
-export function drawPlasmaLeads(ctx: CanvasRenderingContext2D, shapes: any[], sx: (x: number) => number, sy: (y: number) => number) {
-  ctx.save();
-  ctx.lineWidth = 1.5;
-  const px = (v: number) => v * MM_TO_PIXEL;
-  for (const s of shapes) {
-    const cut = cutForShape(s);
-    if (!cut) continue;
-    const what = shapeOp(s);
-    if (what.op === "skip") continue;
-    if (what.op === "spot") {
-      // Ankörn-Punkt: Kreuz mit Punkt in der Mitte
-      const x = sx(px(what.at.x)), y = sy(px(what.at.y));
-      ctx.strokeStyle = cut.color;
-      ctx.beginPath();
-      ctx.moveTo(x - 6, y); ctx.lineTo(x + 6, y); ctx.moveTo(x, y - 6); ctx.lineTo(x, y + 6);
-      ctx.stroke();
-      ctx.fillStyle = "#fff";
-      ctx.beginPath(); ctx.arc(x, y, 2, 0, Math.PI * 2); ctx.fill();
-      continue;
-    }
-    const sp = planShape(s, cut);
-    for (const p of sp.plans) {
-      const st = p.pts[0];
-      const pierce = p.lead || st;
-      if (p.lead) {
-        ctx.strokeStyle = cut.color;
-        ctx.beginPath();
-        ctx.moveTo(sx(px(p.lead.x)), sy(px(p.lead.y)));
-        ctx.lineTo(sx(px(st.x)), sy(px(st.y)));
-        ctx.stroke();
-      }
-      if (p.out) {
-        const e = p.over.length ? lastOf(p.over) : st;
-        ctx.strokeStyle = cut.color;
-        ctx.setLineDash([4, 3]);
-        ctx.beginPath();
-        ctx.moveTo(sx(px(e.x)), sy(px(e.y)));
-        ctx.lineTo(sx(px(p.out.x)), sy(px(p.out.y)));
-        ctx.stroke();
-        ctx.setLineDash([]);
-      }
-      // Einstich: kleiner Kreis mit Kreuz
-      const x = sx(px(pierce.x)), y = sy(px(pierce.y));
-      ctx.strokeStyle = "#fff";
-      ctx.fillStyle = cut.color;
-      ctx.beginPath();
-      ctx.arc(x, y, 3.2, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-      // Richtungspfeil kurz nach dem Start
-      if (p.pts.length > 1) {
-        const b = p.pts[1];
-        const ax = sx(px(st.x)), ay = sy(px(st.y)), bx = sx(px(b.x)), by = sy(px(b.y));
-        const d = Math.hypot(bx - ax, by - ay);
-        if (d > 12) {
-          const ux = (bx - ax) / d, uy = (by - ay) / d;
-          const tx = ax + ux * Math.min(22, d * 0.5), ty = ay + uy * Math.min(22, d * 0.5);
-          ctx.fillStyle = cut.color;
-          ctx.beginPath();
-          ctx.moveTo(tx + ux * 5, ty + uy * 5);
-          ctx.lineTo(tx - ux * 3 - uy * 4, ty - uy * 3 + ux * 4);
-          ctx.lineTo(tx - ux * 3 + uy * 4, ty - uy * 3 - ux * 4);
-          ctx.closePath();
-          ctx.fill();
-        }
-      }
-    }
-    if (sp.tooSmall) {
-      ctx.save();
-      ctx.strokeStyle = "#ff4d4d";
-      ctx.lineWidth = 2.5;
-      ctx.setLineDash([6, 4]);
-      for (const path of shapeToPaths(s)) {
-        if (path.pts.length < 2) continue;
-        ctx.beginPath();
-        ctx.moveTo(sx(path.pts[0].x), sy(path.pts[0].y));
-        for (let i = 1; i < path.pts.length; i++) ctx.lineTo(sx(path.pts[i].x), sy(path.pts[i].y));
-        if (path.closed) ctx.closePath();
-        ctx.stroke();
-      }
-      ctx.restore();
-    }
-  }
-  ctx.restore();
 }

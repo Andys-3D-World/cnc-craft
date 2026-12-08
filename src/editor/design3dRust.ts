@@ -1,5 +1,5 @@
 /**
- * ENTWURF IN 3D AUS RUST (Schalter „Rust“; src-ui/d3.rs). Gleiche Aufgaben wie design3dGl.ts, aber Rust zeichnet und
+ * ENTWURF IN 3D AUS RUST (src-ui/d3.rs). Gleiche Aufgaben wie design3dGl.ts, aber Rust zeichnet und
  * rechnet Bett, Rohteil-Block, Wände, Backen und Werkzeug-Reihe selbst aus wenigen Angaben. Fertige Netze (Fräsergebnis,
  * 3D-Körper) packt src-ui/d3rs.rs und lädt ihre Bilder einmal hoch. Hier bleibt die Hülle. Nur Anzeige.
  */

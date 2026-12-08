@@ -1,16 +1,17 @@
 /**
- * 2D-ANSICHT AUS RUST (Probestück Weg A, Schalter „GPU“ in der Werkzeugleiste; src-ui/lib.rs)
+ * 2D-ANSICHT AUS RUST (src-ui/lib.rs) – die einzige Zeichnung des Arbeitsbereichs; die frühere in TypeScript (render.ts)
+ * gibt es nicht mehr.
  *
- * Rust zeichnet über die Grafikkarte auf eine eigene Fläche HINTER der bisherigen: Hintergrund, Bett, Raster, Bett-Rand,
- * Lineal-Zahlen, die normalen Formen, die Fräserbreite (auch Plasma-Schnittspalt, Taschen) und die Füllung der
+ * Rust zeichnet über die Grafikkarte auf eine eigene Fläche HINTER der Fläche des Fensters: Hintergrund, Bett, Raster,
+ * Bett-Rand, Lineal-Zahlen, die Formen, die Fräserbreite (auch Plasma-Schnittspalt, Taschen) und die Füllung der
  * Laser-Ebenen, Sperrzonen, Skizzen von 3D-Körpern, den roten Schein auf verbrauchter Fläche, „Werkzeug zu groß“ und das
  * Maschinen-Fadenkreuz, die Material-Platte (verbrauchte Fläche, Umriss), Haltestege, Plasma-Anfahrten (Einstich,
  * Pfeil, Punkt), Spannplatz, Werkzeug-Reihe, Werkzeug-Marken und die weiteren Betten daneben. Auch die Überlagerung
  * (Auswahlrahmen, Griffe, Fangpunkte, Zeichen-Vorschau, Maße, Zweiseitig, Teilen, Neu einlesen, Plotter-Weg, Statuszeile)
- * zeichnet Rust: die Zeichen-Funktionen laufen gegen eine Aufnahme (overlayRec.ts), Rust malt sie. Die bisherige Fläche
- * bleibt dann leer und durchsichtig darüber.
+ * zeichnet Rust: die Zeichen-Funktionen laufen gegen eine Aufnahme (overlayRec.ts), Rust malt sie. Die Fläche des
+ * Fensters bleibt leer und durchsichtig darüber. Stolpert Rust oder verliert es die Grafik, baut es die Fläche neu auf.
  * Bild-Formen und das Kamerabild rastert das Fenster wie bisher; Rust legt das fertige Bild nur auf die Grafikkarte.
- * Auch die Materialansicht (Oberfläche, Brandfarben, Schnittfugen) zeichnet Rust; die Kachel malt das Fenster.
+ * Auch die Materialansicht (Oberfläche, Brandfarben, Schnittfugen) zeichnet Rust; die Kachel kommt aus src-ui/mattile.rs.
  * Hier wird nichts gerechnet: nur nachschlagen, womit eine Form gezeichnet wird (Werkzeug, Ebene), abgleichen, was sich
  * geändert hat, und Rust zeichnen lassen. Nur Anzeige.
  */
@@ -99,9 +100,16 @@ function load(host: HTMLCanvasElement) {
   })();
 }
 
-let losses = 0;
-/** Grafik verloren: alles vergessen, was Rust schon hatte; das nächste Bild baut die Fläche neu auf (nach drei
- * Verlusten zeichnet wieder das Fenster) */
+let losses = 0, lastRebuild = 0;
+/** nach einem Fehler: Fläche neu aufbauen, höchstens einmal je Sekunde (sonst ginge jedes Bild erneut schief) */
+function rebuildSoon() {
+  const now = performance.now();
+  if (now - lastRebuild < 1000) { setTimeout(() => window.dispatchEvent(new Event("cnc-redraw")), 1000); return; }
+  lastRebuild = now;
+  contextLost();
+}
+/** Grafik verloren (oder Rust ist gestolpert): alles vergessen, was Rust schon hatte; das nächste Bild baut die Fläche
+ * neu auf. Eine andere Zeichnung gibt es nicht mehr – darum immer wieder neu, nur nicht öfter als einmal je Sekunde */
 function contextLost() {
   console.warn("Rust 2D view lost its graphics context; building it again");
   try { view?.free?.(); } catch { /* schon weg */ }
@@ -109,17 +117,12 @@ function contextLost() {
   glCanvas?.remove();
   glCanvas = null;
   loading = null;
-  if (++losses > 3) failed = true;
+  losses++;
   sigs.clear();
   queue = []; rebuild = false;
   lastOrder = lastSel = lastTheme = lastStock = lastDeco = lastPics = lastMat = lastBeds = "";
   camShown = false;
   window.dispatchEvent(new Event("cnc-redraw"));
-}
-
-/** Kann Rust dieses Bild zeichnen? (sonst zeichnet das Fenster alles wie bisher) */
-export function rust2dWanted(_shapes: any[]): boolean {
-  return !!options.rust2d && !failed;
 }
 
 /** Formen, die Rust zeichnet (Bild-Formen: Umriss als geschlossene Linie, das Bild selbst über set_images) */
@@ -364,10 +367,10 @@ export function rust2dDraw(host: HTMLCanvasElement, shapes: any[], selected: str
     stats = { checkMs: t1 - t0, drawMs: performance.now() - t1, segments: k[0], calls: k[1] };
     return true;
   } catch (e) {
-    // Rust ist gestolpert: ab jetzt wieder alles im Fenster
-    failed = true;
+    // Rust ist gestolpert: Fläche neu aufbauen (contextLost zeichnet danach neu)
+    console.warn("Rust 2D view failed, building it again:", e);
     rust2dHide();
-    console.warn("Rust 2D view stopped:", e);
+    rebuildSoon();
     return false;
   }
 }
@@ -394,7 +397,8 @@ function pump() {
         rebuild = true;
       }
     } catch (e) {
-      failed = true; pumping = false; rust2dHide(); console.warn("Rust 2D view stopped:", e);
+      pumping = false; rust2dHide(); console.warn("Rust 2D view failed, building it again:", e);
+      rebuildSoon();
       return;
     }
     if (queue.length) { setTimeout(step, 0); return; }
@@ -428,10 +432,10 @@ export function rust2dOverlayDraw() {
  * drawEverything(…, bare)) und darüber die Überlagerung, die `over` gegen eine Aufnahme malt (Griffe, Fang, Vorschau,
  * Zweiseitig, Teilen). Rust malt auf seine (dann versteckte) Fläche in der Größe von `target`, das Bild wird gleich
  * danach hineinkopiert. false = Rust kann gerade nicht (Schalter aus, noch nicht geladen, Materialansicht, viel Neues
- * unterwegs): dann malt das Fenster selbst. Nur Anzeige.
+ * unterwegs): dann bleibt das Bild für diesmal leer. Nur Anzeige.
  */
 export function rust2dSheet(host: HTMLCanvasElement, target: HTMLCanvasElement, shapes: any[], selected: string[], offX: number, offY: number, scale: number, bedW: number, bedH: number, over: (ctx: CanvasRenderingContext2D) => void): boolean {
-  if (!options.rust2d || failed || materialView()) return false;
+  if (failed) return false;
   if (!view || !glCanvas) { load(host); return false; }
   const c = target.getContext("2d");
   if (!c) return false;
@@ -460,7 +464,7 @@ export function rust2dSheet(host: HTMLCanvasElement, target: HTMLCanvasElement, 
   }
 }
 
-/** Rust-Fläche verstecken (Schalter aus, 3D-Entwurf, Fall, den Rust noch nicht kann) */
+/** Rust-Fläche verstecken (3D-Entwurf, noch nicht geladen) */
 export function rust2dHide() {
   if (glCanvas) glCanvas.style.display = "none";
 }

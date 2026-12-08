@@ -153,9 +153,6 @@ fn view_mesh(g: &G, tris: &JsValue, f: &JsValue, top_len: f64, lift: f64) -> R<J
     }
     let arr = |v: &[f64]| -> JsValue { Array::from(&Float64Array::from(v).into()).into() };
     let color: JsValue = [0.78, 0.62, 0.42].iter().map(|&v| JsValue::from(v)).collect::<Array>().into();
-    if !g.c("lookOn", &[])?.is_truthy() {
-        return Ok(Array::of1(&obj(&[("pos", arr(&pos)), ("nrm", arr(&nrm)), ("color", color)])).into());
-    }
     // wie das Fenster „3D-Fräsen“: Material der Materialansicht, sonst Birke
     let mats = items(&g.v("MATERIALS"))?;
     let mut mat = g.c("materialView", &[])?;

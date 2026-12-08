@@ -13,8 +13,7 @@ import { writeFile } from "@tauri-apps/plugin-fs";
 import { t } from "../i18n/i18n";
 import { Viewer3D } from "../view3d/viewer3d";
 import { carve } from "../view3d/carveSim";
-import { carveScene, extrude, materialTop, cylinderCarveScene } from "../view3d/scenes";
-import { lookOn } from "../view3d/look";
+import { carveScene, extrude, cylinderCarveScene } from "../view3d/scenes";
 import { MATERIALS, MATERIAL_GROUPS, materialView } from "../materialView";
 import { getTools, cutDiameter, isBallTip, stepDia } from "../toolLibrary";
 import { loadGcodeFromText } from "../machineStream";
@@ -32,7 +31,7 @@ import { loadRustUi, rustUiNow } from "../rustUi";
 export interface ReliefPreset { x0?: number; y0?: number; thick: number; preview: Float32Array; field: HeightField }
 
 const H = {
-  t, isLathe, save, writeFile, Viewer3D, carve, carveScene, extrude, materialTop, lookOn, MATERIALS, MATERIAL_GROUPS, materialView, getTools,
+  t, isLathe, save, writeFile, Viewer3D, carve, carveScene, extrude, MATERIALS, MATERIAL_GROUPS, materialView, getTools,
   loadGcodeFromText, openFacingDialog, loadModel3d, computePaths3d, cancelPaths3d, gcode3d, stats3d, computeRotaryField, cutterShape,
   cylinderCarveScene, cutDiameter, isBallTip, stepDia, rotary: () => rotary, setRotary, applyRotary, rotaryCheck, axesToMachine, detailLoss,
   meshForRotary, pathsFromRaw, rotaryRun, turnedFromRaw, withPost, postedText, postFileName, postExtensions,

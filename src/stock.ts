@@ -16,7 +16,6 @@
  *   - prüfen, ob eine Form auf verbrauchter Fläche liegt (mit Sicherheitsabstand)
  *   - ausgewählte Formen automatisch auf eine freie Stelle schieben
  */
-import { MM_TO_PIXEL } from "./shapeTransform";
 import { encode, decode, footprintCells, footprintRust, type Footprint } from "./stockCore";
 import { rustOnly } from "./wasm/rustNow";
 import { rustUiNow } from "./rustUi";
@@ -412,34 +411,6 @@ function usedImage(s: Stock): HTMLCanvasElement | null {
   if (!cv) return null;
   imgCache = { version: s.version, canvas: cv };
   return cv;
-}
-
-/** Verbrauchte Fläche + Plattenumriss auf die Zeichenfläche malen (vor den Formen) */
-export function drawStock(ctx: CanvasRenderingContext2D, sx: (x: number) => number, sy: (y: number) => number, scale: number) {
-  const s = getStock();
-  const bed = bedMm();
-  const x0 = sx(s.x * MM_TO_PIXEL), y1 = sy((s.y + s.h) * MM_TO_PIXEL);
-  const w = s.w * MM_TO_PIXEL * scale, h = s.h * MM_TO_PIXEL * scale;
-  if (stockOptions.show && hasUsedArea()) {
-    ctx.save();
-    ctx.imageSmoothingEnabled = false;
-    // Das Raster ist evtl. etwas größer als die Platte (ganze Zellen) -> oben an der Rasterkante ausrichten
-    const yTop = sy((s.y + s.rows * s.cell) * MM_TO_PIXEL);
-    const img = usedImage(s);
-    if (img) ctx.drawImage(img, 0, 0, s.cols, s.rows, x0, yTop, s.cols * s.cell * MM_TO_PIXEL * scale, s.rows * s.cell * MM_TO_PIXEL * scale);
-    ctx.restore();
-  }
-  // Plattenumriss, wenn die Platte kleiner/größer als der Arbeitsraum ist
-  if (s.x || s.y || Math.abs(s.w - bed.w) > 0.01 || Math.abs(s.h - bed.h) > 0.01) {
-    ctx.save();
-    // eingetragenes Rohteil: Fläche leicht tönen, damit man sieht, wo Material liegt
-    if (s.own) { ctx.fillStyle = "rgba(255,176,32,0.07)"; ctx.fillRect(x0, y1, w, h); }
-    ctx.strokeStyle = "#ffb020";
-    ctx.setLineDash([8, 5]);
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(x0, y1, w, h);
-    ctx.restore();
-  }
 }
 
 /** Kleine Vorschau der Platte (für die Abfrage beim Start) – zeichnet Rust (src-ui/mattile.rs) */

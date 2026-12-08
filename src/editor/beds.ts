@@ -122,5 +122,3 @@ export function relabelBeds() { ui()?.bd_relabel(); }
 export function otherBedsLook(): { beds: { r: number[]; fill: string; edge: string; line: string; sx: number; sy: number; shapes: any[] }[]; labels: { t: string; c: string; x: number; y: number }[] } | null {
   return ui()?.bd_other_look() ?? null;
 }
-/** Wird nach dem normalen Zeichnen aufgerufen (main.ts) – nur bei mehr als einem Bett */
-export function drawOtherBeds(ctx: CanvasRenderingContext2D) { ui()?.bd_draw_other(ctx); }

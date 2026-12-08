@@ -2201,7 +2201,6 @@
   "gc.spinUp": "spindel laten opstarten",
   "stream.toolChange": "[Gereedschapswissel] Job gepauzeerd: {note}. Druk daarna op „Hervatten“.",
   "tip.showTools": "Gereedschapsweergave: freesbreedte en gereedschapsmarkeringen (T1, T2 …) tonen. Rood gestreept = gereedschap past niet.",
-  "tip.rust2d": "„Rust” (standaard): de tekening komt uit Rust – de 2D- en 3D-weergave via de grafische kaart, sneller bij grote tekeningen. Uitzetten gebruikt de vorige tekenwijze, bijvoorbeeld als iets er verkeerd uitziet. Vensters en panelen draaien altijd in Rust.",
   "mode.mill": "Frees",
   "mode.laser": "Laser",
   "mode.millTip": "Frezen: gereedschappen, freeszijde buiten/binnen, freesdiepte",

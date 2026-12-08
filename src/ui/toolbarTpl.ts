@@ -173,8 +173,6 @@ function editorBar(tr: Tr, s: S): string {
         </select></label>
       <label class="tb-opt" ${tip("tip.showTools")}>
         <input type="checkbox" id="opt-show-tools">${icon("endmill", 16)}</label>
-      <label class="tb-opt" ${tip("tip.rust2d")}>
-        <input type="checkbox" id="opt-rust2d"><span class="tb-lbl">Rust</span></label>
       <label class="tb-opt" ${tip("tip.snapObjects")}>
         <input type="checkbox" id="opt-snap-objects">${icon("magnet", 16)}</label>
       <label class="tb-opt" ${tip("tip.ortho")}>

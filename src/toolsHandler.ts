@@ -10,7 +10,7 @@ export function setupToolsHandler(_state: any) {
   });
 
   loadOptions();
-  const bindCheck = (id: string, key: "snapObjects" | "snapGrid" | "showTools" | "cornerChamfer" | "ortho" | "rust2d") => {
+  const bindCheck = (id: string, key: "snapObjects" | "snapGrid" | "showTools" | "cornerChamfer" | "ortho") => {
     const el = document.getElementById(id) as HTMLInputElement | null;
     if (!el) return;
     el.checked = options[key];
@@ -34,7 +34,6 @@ export function setupToolsHandler(_state: any) {
   bindCheck("opt-snap-objects", "snapObjects");
   bindCheck("opt-snap-grid", "snapGrid");
   bindCheck("opt-show-tools", "showTools");
-  bindCheck("opt-rust2d", "rust2d");
   bindNum("opt-grid-step", "gridStep", 0.01);
   bindNum("opt-rect-radius", "rectRadius", 0);
   bindNum("opt-poly-sides", "polygonSides", 3);

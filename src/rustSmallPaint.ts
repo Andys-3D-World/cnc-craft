@@ -1,5 +1,5 @@
 /**
- * KLEINE VORSCHAUBILDER AUS RUST (Schalter „Rust“). Viele Fenster haben kleine Bilder (z. B. jeder Knoten im
+ * KLEINE VORSCHAUBILDER AUS RUST. Viele Fenster haben kleine Bilder (z. B. jeder Knoten im
  * Knoten-Editor). Eine eigene Grafikkarten-Fläche je Bild geht nicht: die Mac-App hält nur wenige, die älteste verliert
  * sonst ihre. Darum gibt es hier EINE gemeinsame, unsichtbare Rust-Fläche. Das Fenster malt mit Canvas-Befehlen gegen
  * eine Aufnahme (overlayRec.ts), Rust (View2d.paint in src-ui/lib.rs) malt sie auf die gemeinsame Fläche, und das
@@ -7,7 +7,6 @@
  * malt das Fenster selbst wie bisher. Nur Anzeige.
  */
 import { OverlayRec } from "./overlayRec";
-import { options } from "./editor/editorState";
 import { rustUiNow } from "./rustUi";
 
 interface RustPainter { paint(width: number, height: number, dpr: number, bg: string, nums: Float64Array, strs: string): void; free?(): void }
@@ -37,9 +36,9 @@ function painter(): { cv: HTMLCanvasElement; v: RustPainter } | null {
   }
 }
 
-/** Aufnahme für ein Bild, oder null (Schalter aus / Rust geht nicht: selbst malen) */
+/** Aufnahme für ein Bild, oder null (Rust geht nicht: selbst malen) */
 export function smallBegin(): CanvasRenderingContext2D | null {
-  if (!options.rust2d || !painter()) return null;
+  if (!painter()) return null;
   rec.reset();
   return rec as unknown as CanvasRenderingContext2D;
 }
@@ -74,7 +73,7 @@ export function smallPaint(target: HTMLCanvasElement, dpr: number): boolean {
 }
 
 /**
- * Ein Bild in `cv` malen: Anfang und Ende. ctx ist die Aufnahme (Rust) oder – Schalter aus / Rust geht nicht – das echte
+ * Ein Bild in `cv` malen: Anfang und Ende. ctx ist die Aufnahme (Rust) oder – Rust geht nicht – das echte
  * 2D-Bild. Koordinaten wie bisher im Bild von cv; scale = Geräte-Pixel je Koordinate (1: Code malt schon in Pixeln von
  * cv.width). end() malt die Aufnahme und kopiert sie hinein; ging das schief, malt redraw gleich danach selbst.
  */

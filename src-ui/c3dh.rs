@@ -184,7 +184,6 @@ struct C3 {
     regen: RefCell<JsValue>,
     loss: RefCell<(String, JsValue, JsValue)>,
     rm: RefCell<Option<RmCache>>,
-    tex: RefCell<Option<(String, JsValue)>>,
     preview: RefCell<JsValue>,
     me: RefCell<Weak<C3>>,
 }
@@ -540,14 +539,7 @@ impl C3 {
         let y1v = &y0v + &JsValue::from(jmax(0.01, self.on("sizeY")));
         let (x0, y0, x1, y1) = (jnum(&x0v), jnum(&y0v), jnum(&x1v), jnum(&y1v));
         let b = obj(&[("x0", x0v.clone()), ("y0", y0v.clone()), ("x1", x1v.clone()), ("y1", y1v.clone())]);
-        // Schalter „Rust“: Material wie die Simulation (look.ts) – Modell unter der Oberkante zeigt die gefräste Farbe
-        let look = g.c("lookOn", &[])?.is_truthy();
-        let tex_key = join(&[self.mat.borrow().clone(), x0v.clone(), y0v.clone(), x1v.clone(), y1v.clone()].iter().collect(), "|")?;
-        if !look && self.tex.borrow().as_ref().map(|c| c.0 != tex_key).unwrap_or(true) {
-            let tex = g.c("materialTop", &[mt.clone(), b.clone()])?;
-            *self.tex.borrow_mut() = Some((tex_key, tex));
-        }
-        let tex = if look { JsValue::UNDEFINED } else { self.tex.borrow().as_ref().map(|c| c.1.clone()).unwrap_or(JsValue::UNDEFINED) };
+        // Material wie die Simulation (look.ts) – Modell unter der Oberkante zeigt die gefräste Farbe
         let (bw, bh) = (x1 - x0, y1 - y0);
         let show: &[f64] = self.preview_pts.as_deref().unwrap_or(&self.pos);
         let step = 1usize.max(((show.len() as f64) / 9.0 / 400_000.0).ceil() as usize);
@@ -587,16 +579,11 @@ impl C3 {
             }
             i += 9 * step;
         }
-        let look_v = if look {
-            obj(&[("mat", mt.clone()), ("kind", 0.into()), ("top", tt.into()), ("deep", tt.into())])
-        } else {
-            JsValue::UNDEFINED
-        };
+        let look_v = obj(&[("mat", mt.clone()), ("kind", 0.into()), ("top", tt.into()), ("deep", tt.into())]);
         let m = obj(&[
             ("pos", if plain { arr_f(&pos) } else { pos_js.into() }),
             ("nrm", arr_f(&nrm)),
             ("uv", arr_f(&uv)),
-            ("tex", tex.clone()),
             ("color", arr3(self.mat_color()?)),
             ("look", look_v),
         ]);
@@ -617,9 +604,8 @@ impl C3 {
                 Ok(arr3(a))
             };
             let opt = obj(&[
-                ("tex", tex),
                 ("b", b),
-                ("mat", if look { mt.clone() } else { JsValue::UNDEFINED }),
+                ("mat", mt.clone()),
                 ("surface", tt.into()),
             ]);
             let ex = g.c("extrude", &[rect.into(), 0.into(), floor.into(), opt, c(0.78)?, c(0.8)?, arr3([0.0, 0.0, 0.0])])?;
@@ -1438,7 +1424,6 @@ pub fn cam3d_open(host: JsValue, name: JsValue, pos: JsValue, log: JsValue, reli
             regen: RefCell::new(JsValue::NULL),
             loss: RefCell::new((String::new(), 0.into(), 0.into())),
             rm: RefCell::new(None),
-            tex: RefCell::new(None),
             preview: RefCell::new(JsValue::NULL),
             me: RefCell::new(Weak::new()),
         });

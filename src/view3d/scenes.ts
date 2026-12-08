@@ -11,14 +11,12 @@ import polygonClipping, { MultiPolygon, Polygon } from "polygon-clipping";
 import earcut from "earcut";
 import { Mesh } from "./viewer3d";
 import { MM_TO_PIXEL, groupBounds, shapeToPaths } from "../shapeTransform";
-import { Material, drawMaterialBed, drawMaterialShapes, isWoody } from "../materialView";
+import { Material, drawMaterialShapes, isWoody } from "../materialView";
 import { isLaser, isPlasma } from "../machineMode";
 import { layerForShape } from "../laserLayers";
 import { circumference } from "../rotary";
 import type { CarveResult } from "./carveSim";
 import { carveSurface, carveSurfaceRust, carveSceneRust } from "./carveMesh.ts";
-import { options } from "../editor/editorState";
-import { lookOn } from "./look";
 import { partsRust, type RustBody } from "./partsRust.ts";
 
 type RGB = [number, number, number];
@@ -32,36 +30,17 @@ function isCut(s: any): boolean {
   return s.millingMode === "outside" || s.millingMode === "inside";
 }
 
-/**
- * Gefräste Stelle im Bild: dunkler nach Tiefe (d = 0…1); Materialien mit anderer Farbe darunter (eloxiertes Alu,
- * Laminat, Platine) zeigen schon nach einem Hauch die Kernfarbe
- */
-function shadeCut(px: Uint8ClampedArray, o: number, d: number, m: Material) {
-  const s = 1 - (m.core ? 0.25 : 0.5) * Math.min(1, d);
-  if (m.core) {
-    const k = Math.min(1, d * 8);
-    for (let ch = 0; ch < 3; ch++) px[o + ch] = (px[o + ch] * (1 - k) + m.core[ch] * k) * s;
-  } else { px[o] *= s; px[o + 1] *= s; px[o + 2] *= s; }
-}
-
-/** Oberfläche (Material + Gravur) für den Bereich b (mm) als Bild */
-function topTexture(shapes: any[], m: Material, b: { x0: number; y0: number; x1: number; y1: number }, bare = false): HTMLCanvasElement {
+/** Gravur für den Bereich b (mm) als durchsichtiges Bild – das Material darunter rechnet Rust (look.ts) */
+function topTexture(shapes: any[], m: Material, b: { x0: number; y0: number; x1: number; y1: number }): HTMLCanvasElement {
   const w = b.x1 - b.x0, h = b.y1 - b.y0;
   const k = Math.min(8, 4096 / Math.max(w, h));             // Bildpunkte pro mm
   const tex = document.createElement("canvas");
   tex.width = Math.max(2, Math.round(w * k)); tex.height = Math.max(2, Math.round(h * k));
   const ctx = tex.getContext("2d")!;
   const scale = k / MM_TO_PIXEL;
-  // bare: nur die Gravur (durchsichtig), das Material rechnet Rust darunter
-  if (!bare) drawMaterialBed(ctx, 0, 0, tex.width, tex.height, scale, m);
   drawMaterialShapes(ctx, shapes, new Set(),
     x => (x - b.x0 * MM_TO_PIXEL) * scale, y => (b.y1 * MM_TO_PIXEL - y) * scale, scale, m);
   return tex;
-}
-
-/** Nur die Material-Oberfläche (ohne Zeichnung) für den Bereich b (mm) – für die Vorschau im 3D-Fräsen */
-export function materialTop(m: Material, b: { x0: number; y0: number; x1: number; y1: number }): HTMLCanvasElement {
-  return topTexture([], m, b);
 }
 
 /** Fläche (mehrere Polygone mit Löchern) zu einem Körper von z0 bis z1 */
@@ -98,8 +77,8 @@ export function extrude(mp: MultiPolygon, z0: number, z1: number, top: { tex?: H
 /** leere Netze eines Körpers (Deckel, Boden, Seiten) mit Farbe und Material */
 function bodyShell(z1: number, top: { tex?: HTMLCanvasElement; mat?: Material; surface?: number }, side: RGB, bottom: RGB,
   offset: [number, number, number], sideLook: boolean): [Mesh, Mesh, Mesh] {
-  // Schalter „Rust“: Material wie die Simulation (look.ts); tex ist dann nur noch die Gravur darüber
-  const m = top.mat && lookOn() ? top.mat : undefined;
+  // Material wie die Simulation (look.ts); tex ist nur die Gravur darüber
+  const m = top.mat;
   const T: Mesh = { pos: [], nrm: [], uv: [], tex: top.tex, offset, color: m ? col(m.base, 0.9) : undefined,
     look: m ? { mat: m, kind: 0, top: top.surface ?? z1, deep: top.surface ?? z1 } : undefined };
   const B: Mesh = { pos: [], nrm: [], color: bottom, offset, look: m ? { mat: m, kind: 2 } : undefined };
@@ -126,8 +105,7 @@ export function partsScene(shapes: any[], m: Material, o: PartsOptions): { meshe
   const mm = (v: number) => v / MM_TO_PIXEL;
   const margin = 8;
   const b = { x0: mm(gb.minX) - margin, y0: mm(gb.minY) - margin, x1: mm(gb.maxX) + margin, y1: mm(gb.maxY) + margin };
-  const look = lookOn();
-  const tex = topTexture(shapes, m, b, look);
+  const tex = topTexture(shapes, m, b);
   // Fläche der Teile: alle Schnittkonturen nach Gerade/Ungerade
   const rings: Polygon[] = [];
   for (const s of shapes) if (isCut(s)) for (const p of shapeToPaths(s)) {
@@ -162,8 +140,8 @@ export function partsScene(shapes: any[], m: Material, o: PartsOptions): { meshe
   return { meshes, parts: parts.length };
 }
 
-/** Zeichnung abgewickelt als Bild: Breite = Länge entlang X, Höhe = Umfang (oben = Umfang, unten = 0) */
-export function wrapTexture(shapes: any[], m: Material, pxPerMm: number, along: "x" | "y" = "x", bare = false): { tex: HTMLCanvasElement; lenMm: number; yc: number } {
+/** Gravur abgewickelt als durchsichtiges Bild (das Material rechnet Rust): Breite = Länge entlang X, Höhe = Umfang (oben = Umfang, unten = 0) */
+function wrapTexture(shapes: any[], m: Material, pxPerMm: number, along: "x" | "y" = "x"): { tex: HTMLCanvasElement; lenMm: number; yc: number } {
   const b = groupBounds(shapes);
   const margin = 15;
   // Achse entlang Y: entlang des Teils = Y der Zeichnung, rundherum = X (90° gedreht, nicht gespiegelt)
@@ -177,7 +155,6 @@ export function wrapTexture(shapes: any[], m: Material, pxPerMm: number, along: 
   tex.height = Math.max(2, Math.round(circ * k));
   const ctx = tex.getContext("2d")!;
   const scale = k / MM_TO_PIXEL;
-  if (!bare) drawMaterialBed(ctx, 0, 0, tex.width, tex.height, scale, m);
   const cPx = circ * MM_TO_PIXEL;
   if (ay) {
     // Bild: rechts = Y der Zeichnung, nach unten = X (intern rundherum = Umfang − X)
@@ -194,12 +171,11 @@ export function wrapTexture(shapes: any[], m: Material, pxPerMm: number, along: 
 
 /** Rundes Teil (Achse entlang x), die Mitte der Zeichnung zeigt nach vorn (zur Kamera, −y) */
 export function cylinderScene(shapes: any[], m: Material, diameter: number, along: "x" | "y" = "x"): Mesh[] {
-  const look = lookOn();
-  const { tex, lenMm, yc } = wrapTexture(shapes, m, 6, along, look);
+  const { tex, lenMm, yc } = wrapTexture(shapes, m, 6, along);
   const R = diameter / 2, N = 160, circ = circumference();
   const shift = (yc / circ) * Math.PI * 2;
-  // Schalter „Rust“: Material wie die Simulation, die Zeichnung liegt als Bild darüber
-  const side: Mesh = { pos: [], nrm: [], uv: [], tex, look: look ? { mat: m, kind: 2, uvmm: [lenMm, circ] } : undefined };
+  // Material wie die Simulation, die Zeichnung liegt als Bild darüber
+  const side: Mesh = { pos: [], nrm: [], uv: [], tex, look: { mat: m, kind: 2, uvmm: [lenMm, circ] } };
   const P = (x: number, th: number) => { const a = th - shift; return [x, -R * Math.cos(a), R * Math.sin(a)]; };
   const Nn = (th: number) => { const a = th - shift; return [0, -Math.cos(a), Math.sin(a)]; };
   for (let j = 0; j < N; j++) {
@@ -209,7 +185,7 @@ export function cylinderScene(shapes: any[], m: Material, diameter: number, alon
     const quad: [number, number, number, number][] = [[0, t0, 0, v0], [lenMm, t0, 1, v0], [lenMm, t1, 1, v1], [0, t0, 0, v0], [lenMm, t1, 1, v1], [0, t1, 0, v1]];
     for (const [x, th, u, v] of quad) { side.pos.push(...P(x, th)); side.nrm.push(...Nn(th)); side.uv!.push(u, v); }
   }
-  const caps: Mesh = { pos: [], nrm: [], color: col(m.core ?? m.base, 0.88), look: look ? { mat: m, kind: 1 } : undefined };
+  const caps: Mesh = { pos: [], nrm: [], color: col(m.core ?? m.base, 0.88), look: { mat: m, kind: 1 } };
   for (const [x, nx] of [[0, -1], [lenMm, 1]] as const) for (let j = 0; j < N; j++) {
     const t0 = (j / N) * Math.PI * 2, t1 = ((j + 1) / N) * Math.PI * 2;
     caps.pos.push(x, 0, 0, ...P(x, t0), ...P(x, t1));
@@ -221,7 +197,6 @@ export function cylinderScene(shapes: any[], m: Material, diameter: number, alon
 const MAX_QUADS = 160_000;
 /** Fräsergebnis flach: jede Rasterzelle ein Eckpunkt (Nummernliste, siehe carveMesh.ts) */
 const MAX_CARVE_QUADS = 5_200_000;
-const MAX_TEX = 4096;
 
 /**
  * Fräsergebnis (carveSim.ts) als Körper: Oberfläche mit Holzbild und Schatten nach Tiefe, Unterseite, Seiten.
@@ -229,17 +204,16 @@ const MAX_TEX = 4096;
  */
 export function carveScene(r: CarveResult, m: Material, thickness: number): Mesh[] {
   const T = Math.max(0.2, thickness);
-  // Schalter „Rust“: alles in einem Rust-Aufruf (carvescene.rs) – Mittelwerte, Netz mit glattem Rand, Unterseite, Seiten
-  if (lookOn()) {
-    const rs = carveSceneRust(r, { t: thickness });
-    if (rs) {
-      const bottom: Mesh = { pos: Array.from(rs.a), nrm: [], color: col(m.base, 0.75), look: { mat: m, kind: 2 } };
-      for (let q = 0; q < rs.a.length / 3; q++) bottom.nrm.push(0, 0, -1);
-      const side: Mesh = { pos: Array.from(rs.b), nrm: [], color: col(m.core ?? m.base, 0.8), look: { mat: m, kind: 1, top: T } };
-      for (const [nx2, ny2] of [[0, -1], [1, 0], [0, 1], [-1, 0]]) for (let q = 0; q < 6; q++) side.nrm.push(nx2, ny2, 0);
-      return [{ pos: [], nrm: [], color: col(m.base, 0.9), data: rs.data, index: rs.index, look: { mat: m, kind: 0, top: T, deep: T } }, bottom, side];
-    }
+  // alles in einem Rust-Aufruf (carvescene.rs) – Mittelwerte, Netz mit glattem Rand, Unterseite, Seiten
+  const rs = carveSceneRust(r, { t: thickness });
+  if (rs) {
+    const bottom: Mesh = { pos: Array.from(rs.a), nrm: [], color: col(m.base, 0.75), look: { mat: m, kind: 2 } };
+    for (let q = 0; q < rs.a.length / 3; q++) bottom.nrm.push(0, 0, -1);
+    const side: Mesh = { pos: Array.from(rs.b), nrm: [], color: col(m.core ?? m.base, 0.8), look: { mat: m, kind: 1, top: T } };
+    for (const [nx2, ny2] of [[0, -1], [1, 0], [0, 1], [-1, 0]]) for (let q = 0; q < 6; q++) side.nrm.push(nx2, ny2, 0);
+    return [{ pos: [], nrm: [], color: col(m.base, 0.9), data: rs.data, index: rs.index, look: { mat: m, kind: 0, top: T, deep: T } }, bottom, side];
   }
+  // ohne Antwort aus carvescene.rs: Netz Stück für Stück (Rechen-Ersatz)
   // gröberes Netz, falls das Raster sehr fein ist (Mittelwert je Block – so behalten V-Nuten ihre Form)
   const f = Math.max(1, Math.ceil(Math.sqrt((r.nx * r.ny) / MAX_CARVE_QUADS)));
   const nx = Math.ceil(r.nx / f), ny = Math.ceil(r.ny / f), cs = r.cell * f;
@@ -256,16 +230,12 @@ export function carveScene(r: CarveResult, m: Material, thickness: number): Mesh
   const at = (i: number, j: number) => H[Math.min(ny - 1, Math.max(0, j)) * nx + Math.min(nx - 1, Math.max(0, i))];
   const through = (i: number, j: number) => at(i, j) <= -T + 1e-3;
 
-  // Schalter „Rust“: kein gemaltes Bild – Rust rechnet das Material wie die Simulation (look.ts)
-  const look = lookOn();
-  const tex = look ? undefined : carveTexture(at, nx, ny, cs, T, r.minZ, m);
-
-  // Schalter „Rust“: Rust rechnet das Netz und glättet die Ränder (wie die Simulation); sonst wie bisher mit Treppe
-  const surf = (options.rust2d && carveSurfaceRust(H, nx, ny, X(0), Y(0), cs, T)) || carveSurface(H, nx, ny, X(0), Y(0), cs, T);
-  const top: Mesh = { pos: [], nrm: [], tex, color: col(m.base, 0.9), data: surf.data, index: surf.index,
-    look: look ? { mat: m, kind: 0, top: T, deep: T } : undefined };
-  const bottom: Mesh = { pos: [], nrm: [], color: col(m.base, 0.75), look: look ? { mat: m, kind: 2 } : undefined };
-  const side: Mesh = { pos: [], nrm: [], color: col(m.core ?? m.base, 0.8), look: look ? { mat: m, kind: 1, top: T } : undefined };
+  // Rust rechnet das Netz und glättet die Ränder (wie die Simulation); sonst mit Treppe (carveMesh.ts)
+  const surf = carveSurfaceRust(H, nx, ny, X(0), Y(0), cs, T) || carveSurface(H, nx, ny, X(0), Y(0), cs, T);
+  const top: Mesh = { pos: [], nrm: [], color: col(m.base, 0.9), data: surf.data, index: surf.index,
+    look: { mat: m, kind: 0, top: T, deep: T } };
+  const bottom: Mesh = { pos: [], nrm: [], color: col(m.base, 0.75), look: { mat: m, kind: 2 } };
+  const side: Mesh = { pos: [], nrm: [], color: col(m.core ?? m.base, 0.8), look: { mat: m, kind: 1, top: T } };
   // Unterseite: gröber reicht (man sieht sie selten), Blöcke mit Durchbruch bleiben offen
   const bf = Math.max(1, Math.ceil(Math.sqrt((nx * ny) / MAX_QUADS)));
   for (let j = 0; j + 1 < ny; j += bf) for (let i = 0; i + 1 < nx; i += bf) {
@@ -286,28 +256,6 @@ export function carveScene(r: CarveResult, m: Material, thickness: number): Mesh
   return [top, bottom, side];
 }
 
-/** Bild der Oberfläche ohne Rust: Material (Maserung nur angedeutet – hier zählt die Form) + Schatten nach Tiefe */
-function carveTexture(at: (i: number, j: number) => number, nx: number, ny: number, cs: number, T: number, minZ: number, m: Material): HTMLCanvasElement {
-  const k = Math.min(MAX_TEX / Math.max(nx, ny), Math.max(1, Math.floor(2048 / Math.max(nx, ny))));
-  const tex = document.createElement("canvas");
-  tex.width = Math.max(1, Math.round(nx * k)); tex.height = Math.max(1, Math.round(ny * k));
-  const ctx = tex.getContext("2d")!;
-  // Maserung feiner (eine Kachel = 60 statt 200 mm), sonst wirken die breiten Jahresringe in 3D wie Wellen
-  drawMaterialBed(ctx, 0, 0, tex.width, tex.height, (0.3 * k) / cs / MM_TO_PIXEL, m);
-  ctx.fillStyle = `rgba(${m.base[0]}, ${m.base[1]}, ${m.base[2]}, 0.8)`;
-  ctx.fillRect(0, 0, tex.width, tex.height);
-  const img = ctx.getImageData(0, 0, tex.width, tex.height);
-  // dunkler nach Tiefe, bezogen auf die tiefste gefräste Stelle (sonst sähe man flache Gravuren kaum)
-  const deep = Math.max(0.2, Math.min(T, -minZ));
-  for (let py = 0; py < tex.height; py++) for (let px = 0; px < tex.width; px++) {
-    const d = -at(Math.floor(px / k), ny - 1 - Math.floor(py / k)) / deep;
-    if (d <= 0.001) continue;
-    shadeCut(img.data, (py * tex.width + px) * 4, d, m);
-  }
-  ctx.putImageData(img, 0, 0);
-  return tex;
-}
-
 
 /**
  * Fräsergebnis auf dem runden Teil (Drehachse): das Höhenraster aus carveSim.ts (abgewickelt, Y = mm rundherum)
@@ -316,20 +264,18 @@ function carveTexture(at: (i: number, j: number) => number, nx: number, ny: numb
  */
 export function cylinderCarveScene(r: CarveResult, m: Material, diameter: number): Mesh[] {
   const R = diameter / 2, circ = Math.PI * diameter, margin = 3;
-  // Schalter „Rust“: Tiefe der Abwicklung, Netz mit glattem Rand und Stirnseiten in einem Rust-Aufruf (carvescene.rs)
-  if (lookOn()) {
-    const rs = carveSceneRust(r, { d: diameter });
-    if (rs) {
-      const lenMm = r.nx * r.cell + 2 * margin;
-      const f = Math.max(1, Math.sqrt((lenMm / r.cell) * (circ / r.cell) / MAX_QUADS));
-      const NT = Math.max(24, Math.ceil(circ / (r.cell * f))), ds = circ / NT, NX = Math.max(2, Math.ceil(lenMm / ds) + 1);
-      const side: Mesh = { pos: [], nrm: [], data: rs.data, index: rs.index, color: col(m.base, 0.9),
-        look: { mat: m, kind: 0, cyl: R, deep: R, uvmm: [NX * ds, (NT + 1) * ds] } };
-      const caps: Mesh = { pos: Array.from(rs.a), nrm: [], color: col(m.core ?? m.base, 0.88), look: { mat: m, kind: 1 } };
-      const half = rs.a.length / 18;
-      for (let q = 0; q < rs.a.length / 3; q++) caps.nrm.push(q < half * 3 ? -1 : 1, 0, 0);
-      return [side, caps];
-    }
+  // Tiefe der Abwicklung, Netz mit glattem Rand und Stirnseiten in einem Rust-Aufruf (carvescene.rs)
+  const rs = carveSceneRust(r, { d: diameter });
+  if (rs) {
+    const lenMm = r.nx * r.cell + 2 * margin;
+    const f = Math.max(1, Math.sqrt((lenMm / r.cell) * (circ / r.cell) / MAX_QUADS));
+    const NT = Math.max(24, Math.ceil(circ / (r.cell * f))), ds = circ / NT, NX = Math.max(2, Math.ceil(lenMm / ds) + 1);
+    const side: Mesh = { pos: [], nrm: [], data: rs.data, index: rs.index, color: col(m.base, 0.9),
+      look: { mat: m, kind: 0, cyl: R, deep: R, uvmm: [NX * ds, (NT + 1) * ds] } };
+    const caps: Mesh = { pos: Array.from(rs.a), nrm: [], color: col(m.core ?? m.base, 0.88), look: { mat: m, kind: 1 } };
+    const half = rs.a.length / 18;
+    for (let q = 0; q < rs.a.length / 3; q++) caps.nrm.push(q < half * 3 ? -1 : 1, 0, 0);
+    return [side, caps];
   }
   // Rastergröße: rundherum etwa so fein wie das Fräsraster, insgesamt höchstens MAX_QUADS Vierecke
   const lenMm = r.nx * r.cell + 2 * margin;
@@ -360,16 +306,12 @@ export function cylinderCarveScene(r: CarveResult, m: Material, diameter: number
   const shift = ((r.y0 + (r.ny * r.cell) / 2) / circ) * Math.PI * 2;
   const th = (j: number) => (j / NT) * Math.PI * 2 - shift;
 
-  // Schalter „Rust“: Material wie die Simulation (look.ts) statt eines gemalten Bildes
-  const look = lookOn();
-  // dazu glatte Ränder wie flach (carvemesh.rs): Rust rechnet das Netz auf der Abwicklung und wickelt es um die Achse
-  if (look) {
-    const rs = cylinderCarveRust(depth, R, circ, xL, lenMm, cs, shift, m);
-    if (rs) return rs;
-  }
-  const tex = look ? undefined : cylCarveTexture(at, NX, NT, cs, R, r.minZ, m);
-  const side: Mesh = { pos: [], nrm: [], uv: [], tex, color: col(m.base, 0.9),
-    look: look ? { mat: m, kind: 0, cyl: R, deep: R, uvmm: [lenMm, circ] } : undefined };
+  // Material wie die Simulation (look.ts), dazu glatte Ränder wie flach (carvemesh.rs): Rust rechnet das Netz auf der
+  // Abwicklung und wickelt es um die Achse
+  const rc = cylinderCarveRust(depth, R, circ, xL, lenMm, cs, shift, m);
+  if (rc) return rc;
+  const side: Mesh = { pos: [], nrm: [], uv: [], color: col(m.base, 0.9),
+    look: { mat: m, kind: 0, cyl: R, deep: R, uvmm: [lenMm, circ] } };
   const P = (i: number, j: number) => { const a = th(j), rr = R + at(i, j); return [X(i), -rr * Math.cos(a), rr * Math.sin(a)]; };
   const nrm = (i: number, j: number) => {
     // Neigung entlang der Achse und rundherum → Normale aus der radialen Richtung kippen
@@ -388,7 +330,7 @@ export function cylinderCarveScene(r: CarveResult, m: Material, diameter: number
     vtx(i, j); vtx(i + 1, j); vtx(i + 1, j + 1); vtx(i, j); vtx(i + 1, j + 1); vtx(i, j + 1);
   }
   // Stirnseiten (am Rand wird nicht gefräst)
-  const caps: Mesh = { pos: [], nrm: [], color: col(m.core ?? m.base, 0.88), look: look ? { mat: m, kind: 1 } : undefined };
+  const caps: Mesh = { pos: [], nrm: [], color: col(m.core ?? m.base, 0.88), look: { mat: m, kind: 1 } };
   for (const [i, nx] of [[0, -1], [NX - 1, 1]] as const) for (let j = 0; j < NT; j++) {
     caps.pos.push(X(i), 0, 0, ...P(i, j), ...P(i, j + 1));
     for (let q = 0; q < 3; q++) caps.nrm.push(nx, 0, 0);
@@ -419,26 +361,6 @@ function cylinderCarveRust(depth: (x: number, y: number) => number, R: number, c
     for (let q = 0; q < 3; q++) caps.nrm.push(nx, 0, 0);
   }
   return [side, caps];
-}
-
-/** Bild des runden Fräsergebnisses ohne Rust: Material + Schatten nach Tiefe (wie carveTexture) */
-function cylCarveTexture(at: (i: number, j: number) => number, NX: number, NT: number, cs: number, R: number, minZ: number, m: Material): HTMLCanvasElement {
-  const k = Math.max(1, Math.floor(2048 / Math.max(NX, NT)));
-  const tex = document.createElement("canvas");
-  tex.width = NX * k; tex.height = NT * k;
-  const ctx = tex.getContext("2d")!;
-  drawMaterialBed(ctx, 0, 0, tex.width, tex.height, (0.3 * k) / cs / MM_TO_PIXEL, m);
-  ctx.fillStyle = `rgba(${m.base[0]}, ${m.base[1]}, ${m.base[2]}, 0.8)`;
-  ctx.fillRect(0, 0, tex.width, tex.height);
-  const img = ctx.getImageData(0, 0, tex.width, tex.height);
-  const deep = Math.max(0.2, Math.min(R, -minZ));
-  for (let py = 0; py < tex.height; py++) for (let px = 0; px < tex.width; px++) {
-    const d = -at(Math.floor(px / k), NT - 1 - Math.floor(py / k)) / deep;
-    if (d <= 0.001) continue;
-    shadeCut(img.data, (py * tex.width + px) * 4, d, m);
-  }
-  ctx.putImageData(img, 0, 0);
-  return tex;
 }
 
 /**

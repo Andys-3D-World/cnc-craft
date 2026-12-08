@@ -1,5 +1,5 @@
 /**
- * ÜBERLAGERUNG FÜR RUST (Schalter „Rust“): nimmt die Zeichen-Befehle der Überlagerung auf – Auswahlrahmen, Griffe,
+ * ÜBERLAGERUNG FÜR RUST: nimmt die Zeichen-Befehle der Überlagerung auf – Auswahlrahmen, Griffe,
  * Fangpunkte, Zeichen-Vorschau, Maße, Zweiseitig fräsen, Teilen, Neu einlesen, Plotter-Weg, Statuszeile – statt sie auf
  * die Fläche des Fensters zu malen. Die bisherigen Zeichen-Funktionen laufen unverändert gegen diese Aufnahme; Rust
  * (src-ui/overlay.rs) baut daraus Wege, Striche, Flächen und Texte und zeichnet sie über die Grafikkarte.

@@ -1,6 +1,6 @@
 /**
- * ENTWURF IN 3D: kleine WebGL-Ausgabe (Netze mit Farbe oder Bild, durchsichtige Netze zuletzt, Linien) – der Weg ohne
- * Schalter „Rust“. Gezeichnet wird in Rust (src-ui/d3gl1.rs); hier bleibt die Hülle mit derselben Schnittstelle.
+ * ENTWURF IN 3D: kleine WebGL-Ausgabe (Netze mit Farbe oder Bild, durchsichtige Netze zuletzt, Linien) – der Ersatz, wenn
+ * design3dRust.ts nicht startet. Gezeichnet wird in Rust (src-ui/d3gl1.rs); hier bleibt die Hülle mit derselben Schnittstelle.
  */
 import type { M4 } from "./design3dMath";
 import type { Mesh } from "../view3d/viewer3d";

@@ -1,10 +1,9 @@
 /**
- * MATERIAL-AUSSEHEN DER 3D-ANSICHTEN (Schalter „Rust“): Netze bekommen statt eines fertig gemalten Holzbildes nur
+ * MATERIAL-AUSSEHEN DER 3D-ANSICHTEN: Netze bekommen statt eines fertig gemalten Holzbildes nur
  * die Angaben zum Material; Rust (src-ui/look.rs) rechnet daraus auf der Grafikkarte dasselbe Aussehen wie das Rohteil
  * der Simulation – Maserung, Kernfarbe und Dunkler-nach-Tiefe an gefrästen Stellen, Sperrholz-Lagen, Glanz.
- * Ohne Rust zeigen diese Netze ihre Farbe. Nur Anzeige.
+ * Nur Anzeige.
  */
-import { options } from "../editor/editorState";
 import { Material, isWoody, materialTile } from "../materialView";
 
 /**
@@ -13,9 +12,6 @@ import { Material, isWoody, materialTile } from "../materialView";
  * uvmm = Bild-Koordinaten × uvmm ergeben mm für die Maserung (sonst Lage x, y)
  */
 export interface MeshLook { mat: Material; kind: 0 | 1 | 2; top?: number; deep?: number; cyl?: number; uvmm?: [number, number] }
-
-/** Aussehen aus Rust statt gemalter Bilder? */
-export const lookOn = (): boolean => !!options.rust2d;
 
 const keys = new Map<string, number>();
 /** Nummer der Material-Kachel (gleiches Material = gleiche Nummer) */

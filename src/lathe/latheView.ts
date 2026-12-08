@@ -6,7 +6,7 @@ import type { LatheSettings } from "./latheJob";
 import type { LatheTool } from "./turn";
 import { latheSimJob } from "./latheSimRust";
 import { latheClose, latheFrame, latheOpen, latheOwns } from "../wasm/rustNow";
-import { lookOn, type MeshLook } from "../view3d/look";
+import { type MeshLook } from "../view3d/look";
 import { MATERIALS } from "../materialView";
 
 export interface LatheScene { moves: TurnMove[]; stock: TurnStock; tail: { z: number; d: number } | null; side: -1 | 1; dir: 1 | -1; color: [number, number, number]; material?: string }
@@ -37,9 +37,9 @@ export class LatheView {
     const m = (t: Tri, color: [number, number, number], ghost = false): Mesh => ({ pos: [], nrm: [], data: t.data.length ? t.data : DOT.data, index: t.index.length ? t.index : DOT.index, color, ghost });
     const ch = chuckMeshes(-s.stock.stickOut, s.stock.R), p = pathLines(s.moves, s.side), line = (a: number[], color: [number, number, number]): Mesh => ({ pos: a.length ? a : [0, 0, 0, 0, 0, 0], nrm: new Array(Math.max(6, a.length)).fill(0), color, lines: true, ghost: true });
     const shade = (f: number): [number, number, number] => [s.color[0] * f, s.color[1] * f, s.color[2] * f];
-    // Schalter „Rust“: Material wie die Simulation (look.ts) – Abstand zur Drehachse unter dem Rohteil-Radius = gedreht
-    // (Kernfarbe, glänzend), außen die Oberfläche des Rohteils; ohne Rust die Farben wie bisher
-    const mat = lookOn() ? MATERIALS.find(x => x.id === (LOOK_MAT[s.material ?? ""] ?? "steel")) : undefined;
+    // Material wie die Simulation (look.ts) – Abstand zur Drehachse unter dem Rohteil-Radius = gedreht
+    // (Kernfarbe, glänzend), außen die Oberfläche des Rohteils
+    const mat = MATERIALS.find(x => x.id === (LOOK_MAT[s.material ?? ""] ?? "steel"));
     const look: MeshLook | undefined = mat ? { mat, kind: 0, cyl: s.stock.R, deep: s.stock.R } : undefined;
     this.v.setMeshes([
       { ...m(EMPTY, shade(0.62), true), look }, { ...m(EMPTY, s.color, true), look }, m(EMPTY, [0.86, 0.42, 0.3], true),

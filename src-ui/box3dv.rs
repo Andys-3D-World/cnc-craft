@@ -157,11 +157,11 @@ fn draw_rust(r: &mut RustPaint, c: &HtmlCanvasElement, d: &[f64], dpr: f64) -> R
 
 #[wasm_bindgen]
 impl Box3dView {
-    /// host: { rust2d (Schalter „Rust“), OverlayRec (Aufnahme-Klasse) }
+    /// host: { OverlayRec (Aufnahme-Klasse) }. Geht die Grafikkarte nicht, malt Rust mit dem 2D-Canvas
     #[wasm_bindgen(constructor)]
     pub fn new(canvas: HtmlCanvasElement, host: JsValue) -> Result<Box3dView, JsValue> {
         let mut rust = None;
-        if get(&host, "rust2d").is_truthy() {
+        {
             match View2d::new(canvas.clone()).and_then(|view| {
                 let ctor: Function = get(&host, "OverlayRec").dyn_into()?;
                 Ok(RustPaint { view, rec: Reflect::construct(&ctor, &Array::new())? })

@@ -27,9 +27,7 @@ export const options = {
   cornerChamfer: false, // Werkzeug „Ecke“: Fase statt Rundung
   conKind: "h",        // Werkzeug „Bedingung“: Art (h, v, par, perp, eq, len, coin)
   ortho: false,        // Ortho (F8): vom letzten Punkt aus nur waagerecht oder senkrecht
-  showTools: true,     // Fräserbreite + Werkzeug-Marken auf der Zeichenfläche zeigen
-  rust2d: true,        // Zeichnen über die Grafikkarte aus Rust (view2dRust.ts, src-ui); aus = bisheriges Zeichnen. Fenster immer Rust
-  rustV: 1             // 1 = Standard „Rust an“ schon übernommen (ältere Einstellungen hatten rust2d: false gespeichert)
+  showTools: true      // Fräserbreite + Werkzeug-Marken auf der Zeichenfläche zeigen
 };
 
 const OPTIONS_KEY = "cnc_craft_editor_options";
@@ -39,8 +37,8 @@ export function loadOptions() {
     const raw = localStorage.getItem(OPTIONS_KEY);
     if (raw) {
       const o = JSON.parse(raw);
-      // Rust ist seit 12/2026 Standard: einmal einschalten, danach gilt wieder die eigene Wahl
-      if (o && typeof o === "object" && o.rustV !== 1) { o.rust2d = true; o.rustV = 1; }
+      // früherer Schalter „Rust“ (bis 12/2026): es zeichnet immer Rust, der alte Wert wird nicht mehr gebraucht
+      if (o && typeof o === "object") { delete o.rust2d; delete o.rustV; }
       Object.assign(options, o);
     }
   } catch { /* egal - Standardwerte bleiben */ }

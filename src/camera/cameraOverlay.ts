@@ -10,14 +10,3 @@ export const cameraUnderlay: { image: CanvasImageSource | null; on: boolean; opa
   on: false,
   opacity: 0.85
 };
-
-/** In render.ts: Bild in das Bett-Rechteck (Bildschirm-Pixel) zeichnen */
-export function drawCameraUnderlay(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number) {
-  const u = cameraUnderlay;
-  if (!u.on || !u.image || w <= 0 || h <= 0) return;
-  ctx.save();
-  ctx.globalAlpha = Math.max(0.05, Math.min(1, u.opacity));
-  ctx.imageSmoothingEnabled = true;
-  try { ctx.drawImage(u.image, x, y, w, h); } catch { /* Bild noch nicht bereit */ }
-  ctx.restore();
-}

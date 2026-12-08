@@ -1,4 +1,4 @@
-import { initThemeButton } from "./theme";
+import { canvasColors, initThemeButton } from "./theme";
 import { initConnection } from "./connection";
 import { initMachine } from "./machine";
 import { initStreamEvents } from "./machineStream";
@@ -9,8 +9,7 @@ import { initSimulation, setSimProgram } from "./sim/simulation";
 import { openCostDialog } from "./ui/costCalc";
 import { initOpsPanel, refreshOps } from "./ui/opsPanel";
 import { streamState } from "./machineStream";
-import { drawEverything } from "./render";
-import { rust2dDraw, rust2dHide, rust2dWanted, rust2dOverlayCtx, rust2dOverlayDraw } from "./view2dRust";
+import { rust2dDraw, rust2dHide, rust2dOverlayCtx, rust2dOverlayDraw } from "./view2dRust";
 import { bedSizeMm } from "./editor/editorState";
 import { initCollapsibleMenus } from "./ui";
 import { initLightBurnTooltips } from "./tooltips";
@@ -78,7 +77,7 @@ import { initHistory } from "./editor/history";
 import { setEngraveLog } from "./raster/engraveDialog";
 import { initMaterialView } from "./materialView";
 import { solveConstraints } from "./editor/dims";
-import { initBeds, refreshBeds, relabelBeds, gcodeFileName, drawOtherBeds, setBedGuards } from "./editor/beds";
+import { initBeds, refreshBeds, relabelBeds, gcodeFileName, setBedGuards } from "./editor/beds";
 import { initTwoSidedPanel, refreshTwoSided, drawTwoSided } from "./ui/twoSidedPanel";
 import { initSplitPanel, drawSplit } from "./ui/splitPanel";
 import { installPolyClipCheck } from "./polyClipCheck";
@@ -223,14 +222,13 @@ window.addEventListener("DOMContentLoaded", async () => {
         solveConstraints(); // Maße: abhängige Formen folgen ihrer Bezugsform
         if (design3dOn()) { rust2dHide(); paintDesign3d(ctx, canvas); } // Entwurf in 3D: dieselbe Zeichnung, schräg betrachtet
         else {
-        // Test „GPU“: Rust zeichnet Grund, Bett, Raster und die Formen darunter, das Fenster nur den Rest
+        // Rust zeichnet alles über die Grafikkarte (view2dRust.ts); die Fläche des Fensters bleibt darüber durchsichtig
         const bed = bedSizeMm();
-        const rust = rust2dWanted(state.shapes) && rust2dDraw(canvas, state.shapes, state.selectedShapeIds, state.offsetX, state.offsetY, state.scale, bed.w, bed.h);
-        if (!rust) rust2dHide();
-        drawEverything(ctx, canvas, state.shapes, state.selectedShapeIds, state.offsetX, state.offsetY, state.scale, false, rust);
-        if (!rust) drawOtherBeds(ctx); // weitere Betten blass daneben (wie im Slicer; bei Rust zeichnet sie Rust)
-        // Überlagerung: bei Rust gegen eine Aufnahme, die Rust danach über sein Bild malt
-        const o = rust ? rust2dOverlayCtx() : ctx;
+        const rust = rust2dDraw(canvas, state.shapes, state.selectedShapeIds, state.offsetX, state.offsetY, state.scale, bed.w, bed.h);
+        if (rust) ctx.clearRect(0, 0, canvas.width, canvas.height);
+        else { rust2dHide(); ctx.fillStyle = canvasColors().bg; ctx.fillRect(0, 0, canvas.width, canvas.height); } // lädt noch
+        // Überlagerung gegen eine Aufnahme, die Rust danach über sein Bild malt
+        const o = rust2dOverlayCtx();
         drawTwoSided(o);    // Zweiseitig fräsen: Rohteil, Wendelinie, Stifte, andere Seite blass
         drawSplit(o);       // Großes Teil teilen: Fugen und Stück-Namen
         drawReimport(o);    // Zeichnung neu einlesen: was sich ändern würde

@@ -663,8 +663,6 @@ const PANELS: &[(&str, &str)] = &[
         </select></label>
       <label class="tb-opt" {tip:tip.showTools}>
         <input type="checkbox" id="opt-show-tools"><svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 3h6v6H9z"/><path d="M9.5 9l-.5 9 3 3 3-3-.5-9"/><path d="M9.3 12.5l5.4-2M9.2 16l5.6-2.2"/></svg></label>
-      <label class="tb-opt" {tip:tip.rust2d}>
-        <input type="checkbox" id="opt-rust2d"><span class="tb-lbl">Rust</span></label>
       <label class="tb-opt" {tip:tip.snapObjects}>
         <input type="checkbox" id="opt-snap-objects"><svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 4v8a6 6 0 0012 0V4h-4v8a2 2 0 01-4 0V4z"/><path d="M6 7.5h4M14 7.5h4"/></svg></label>
       <label class="tb-opt" {tip:tip.ortho}>

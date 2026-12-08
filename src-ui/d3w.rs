@@ -1319,8 +1319,8 @@ fn build_block(d: &D, t: f64) {
     if rust {
         // Rust: Rohteil (ganz oder als Rand) rechnet Rust, das Fräsergebnis kommt fertig
         let bx = nums(&r);
-        // Material wie das Fräsergebnis (Schalter „Rust“, look.ts); Plasma zeigt weiter Blech-Grau
-        let look = if d.yes("isPlasma") || !d.yes("lookOn") {
+        // Material wie das Fräsergebnis (look.ts); Plasma zeigt weiter Blech-Grau
+        let look = if d.yes("isPlasma") {
             JsValue::UNDEFINED
         } else {
             obj(&[("mat", mat.clone()), ("kind", 0.into()), ("top", 0.into()), ("deep", t.into())])

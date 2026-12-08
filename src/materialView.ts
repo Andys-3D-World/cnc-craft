@@ -122,25 +122,6 @@ function tile(m: Material): HTMLCanvasElement {
 /** Oberflächen-Kachel (512 × 512 Punkte = 200 mm) – auch als Textur für die Simulation */
 export function materialTile(m: Material): HTMLCanvasElement { return tile(m); }
 
-/** Bett mit Material-Oberfläche füllen (x, y, w, h in Bildschirm-Pixeln) */
-export function drawMaterialBed(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, scale: number, m: Material) {
-  const t = tile(m);
-  const size = 200 * MM_TO_PIXEL * scale; // eine Kachel = 200 mm
-  ctx.save();
-  ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip();
-  // als Muster füllen (nahtlos), Ursprung unten links am Bett, 512 Kachel-Punkte = 200 mm
-  const pat = ctx.createPattern(t, "repeat");
-  if (pat) {
-    pat.setTransform(new DOMMatrix().translate(x, y + h - size).scale(size / t.width));
-    ctx.fillStyle = pat;
-    ctx.fillRect(x, y, w, h);
-  }
-  // Plattenkante
-  ctx.strokeStyle = "rgba(0,0,0,0.45)"; ctx.lineWidth = 2;
-  ctx.strokeRect(x + 1, y + 1, w - 2, h - 2);
-  ctx.restore();
-}
-
 /** Formen und Bilder im Material-Aussehen */
 export function drawMaterialShapes(ctx: CanvasRenderingContext2D, shapes: any[], selected: Set<string>,
   sx: (x: number) => number, sy: (y: number) => number, scale: number, m: Material) {

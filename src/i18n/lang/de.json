@@ -2201,7 +2201,6 @@
   "gc.spinUp": "Spindel hochlaufen lassen",
   "stream.toolChange": "[Werkzeugwechsel] Job angehalten: {note}. Danach „Fortsetzen“ drücken.",
   "tip.showTools": "Werkzeug-Ansicht: Fräserbreite und Werkzeug-Marken (T1, T2 …) anzeigen. Rot gestrichelt = Werkzeug passt nicht.",
-  "tip.rust2d": "„Rust“ (Standard): Die Zeichnung kommt aus Rust – die 2D- und 3D-Ansicht über die Grafikkarte, schneller bei großen Zeichnungen. Ausschalten nimmt das bisherige Zeichnen, zum Beispiel wenn etwas falsch aussieht. Fenster und Bedienfelder laufen immer in Rust.",
   "mode.mill": "Fräse",
   "mode.laser": "Laser",
   "mode.millTip": "Fräsen: Werkzeuge, Bahn-Korrektur außen/innen, Frästiefe",

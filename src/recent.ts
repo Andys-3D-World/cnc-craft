@@ -22,7 +22,7 @@ export function drawThumb(shapes: any[], w = 240, h = 150): string {
   cv.width = w; cv.height = h;
   const real = cv.getContext("2d");
   if (!real) return "";
-  // Rust malt (Schalter „Rust“) und legt das Bild gleich in cv; geht das nicht, malt das 2D-Bild selbst
+  // Rust malt und legt das Bild gleich in cv; geht das nicht, malt das 2D-Bild selbst
   const rec = smallBegin();
   paintThumb(rec ?? real, list, x0, y0, x1, y1, w, h);
   if (rec && !smallPaint(cv, 1)) paintThumb(real, list, x0, y0, x1, y1, w, h);

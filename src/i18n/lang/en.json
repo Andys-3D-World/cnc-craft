@@ -2201,7 +2201,6 @@
   "gc.spinUp": "let the spindle spin up",
   "stream.toolChange": "[Tool change] Job paused: {note}. Then press \"Resume\".",
   "tip.showTools": "Tool view: show cutter width and tool markers (T1, T2 …). Red dashed = tool does not fit.",
-  "tip.rust2d": "\"Rust\" (default): the drawing comes from Rust – the 2D and 3D view on the graphics card, faster with large drawings. Switching it off uses the previous drawing, for example if something looks wrong. Windows and panels always run in Rust.",
   "mode.mill": "Router",
   "mode.laser": "Laser",
   "mode.millTip": "Milling: tools, cut side outside/inside, cut depth",

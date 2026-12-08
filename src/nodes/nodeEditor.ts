@@ -105,7 +105,7 @@ function drawPreview(cv: HTMLCanvasElement, shapes: any[], image: any, value: an
   const ctx = cv.getContext("2d")!;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, W, H);
-  // Schalter „Rust“: Linien und Zahlen malt Rust (eine gemeinsame Fläche für alle Vorschauen), das Bild bleibt hier
+  // Linien und Zahlen malt Rust (eine gemeinsame Fläche für alle Vorschauen), das Bild bleibt hier
   const r = smallBegin();
   const d = r || ctx;
   if (r) r.setTransform(1, 0, 0, 1, 0, 0);
