@@ -16,6 +16,7 @@ import { isLaser, isPlasma } from "./machineMode";
 import { effectiveLayer, layerHasFill } from "./laserLayers";
 import { tracePath } from "./render";
 import { drawImageShape } from "./raster/imageShape";
+import { rustUiNow } from "./rustUi";
 
 type RGB = [number, number, number];
 export type MatKind = "wood" | "plywood" | "mdf" | "cork" | "acrylic" | "plastic" | "foam" | "laminate" | "leather"
@@ -99,80 +100,23 @@ export function initMaterialView(redraw: () => void) {
 const rgb = (c: RGB, a = 1) => `rgba(${c[0]},${c[1]},${c[2]},${a})`;
 
 // ---------------------------------------------------------------------
-// Oberfläche (einmal je Material als Kachel 512 × 512 berechnet)
+// Oberfläche (einmal je Material als Kachel 512 × 512, gerechnet in Rust)
 // ---------------------------------------------------------------------
 
 const tiles = new Map<string, HTMLCanvasElement>();
 
+/** Kachel 512 × 512 aus Rust (src-ui/mattile.rs: Maserung, Körnung, Flecken je Material) */
 function tile(m: Material): HTMLCanvasElement {
   const hit = tiles.get(m.id);
   if (hit) return hit;
-  const N = 512, c = document.createElement("canvas");
-  c.width = N; c.height = N;
-  const ctx = c.getContext("2d")!;
-  const id = ctx.createImageData(N, N);
-  // weiches Muster aus ein paar Sinus-Wellen (kachelbar, weil alle Perioden in N aufgehen) + etwas Körnung
-  const wave = (x: number, y: number, fx: number, fy: number, ph: number) => Math.sin(((x * fx + y * fy) / N) * 2 * Math.PI + ph);
-  let seed = 0;
-  for (const ch of m.id) seed = (seed * 31 + ch.charCodeAt(0)) % 2147483647;
-  seed = seed || 9973;
-  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-  // gebürstet: jede Zeile etwas heller/dunkler (weich, kachelbar über die Zeilen)
-  const rows = new Float32Array(N);
-  for (let y = 0; y < N; y++) rows[y] = rnd() - 0.5;
-  const streak = new Float32Array(N);
-  for (let y = 0; y < N; y++) streak[y] = 0.5 * rows[y] + 0.25 * rows[(y + 1) % N] + 0.25 * rows[(y + N - 1) % N];
-  // Flecken (Kork, Granit): zufällige Punkte, Wert je Pixel aus einem groben Raster
-  const G = 128, blob = new Float32Array(G * G);
-  for (let k = 0; k < blob.length; k++) blob[k] = rnd();
-  const blobAt = (x: number, y: number) => blob[((y >> 2) % G) * G + ((x >> 2) % G)];
-  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-    let v: number;
-    if (m.kind === "wood" || m.kind === "plywood") {
-      // Maserung: gestreckte, leicht gewellte Jahresringe
-      const ring = wave(x, y, 0, 22, 0.9 * wave(x, y, 2, 1, 0) + 0.35 * wave(x, y, 5, 3, 1));
-      v = 0.28 * ring * Math.abs(ring) + 0.18 * wave(x, y, 1, 40, 0.5) + 0.06 * (rnd() - 0.5);
-      if (m.kind === "plywood") v *= 0.7; // Schälfurnier: ruhiger
-    } else if (m.kind === "mdf") {
-      v = 0.035 * wave(x, y, 2, 3, 0.4) + 0.07 * (rnd() - 0.5);
-    } else if (m.kind === "cork") {
-      const b = blobAt(x, y);
-      v = (b > 0.85 ? -0.22 : b < 0.12 ? 0.12 : 0) + 0.16 * (rnd() - 0.5);
-    } else if (m.kind === "stone") {
-      const b = blobAt(x, y);
-      v = (b > 0.8 ? 0.55 : b < 0.18 ? -0.35 : 0) + 0.2 * (rnd() - 0.5);
-    } else if (m.kind === "foam") {
-      v = 0.05 * wave(x, y, 23, 37, 0) * wave(x, y, 41, 19, 2) + 0.06 * (rnd() - 0.5);
-    } else if (m.kind === "plastic" || m.kind === "laminate") {
-      v = 0.02 * wave(x, y, 1, 2, 0.3) + 0.02 * (rnd() - 0.5);
-    } else if (m.kind === "brushed") {
-      // gebürstet: feine Längsstriche + leichte Wolken
-      v = 0.11 * streak[y] + 0.03 * (rnd() - 0.5) + 0.03 * wave(x, y, 2, 1, 0.7);
-    } else if (m.kind === "anodized") {
-      // eloxiert: samtig matt, ganz leicht gebürstet
-      v = 0.035 * streak[y] + 0.035 * (rnd() - 0.5);
-    } else if (m.kind === "pcb") {
-      v = 0.05 * wave(x, y, 3, 2, 0.2) + 0.04 * (rnd() - 0.5);
-    } else if (m.kind === "leather") {
-      v = 0.22 * wave(x, y, 31, 17, 0) * wave(x, y, 13, 29, 1) + 0.18 * (rnd() - 0.5);
-    } else if (m.kind === "slate") {
-      v = 0.16 * wave(x, y, 3, 1, 0) + 0.1 * wave(x, y, 1, 7, 2) + 0.12 * (rnd() - 0.5);
-    } else if (m.kind === "card") {
-      v = 0.08 * wave(x, y, 0, 64, 0) + 0.14 * (rnd() - 0.5);
-    } else if (m.kind === "metal") {
-      // Walzhaut: Wolken + feines Korn
-      v = 0.07 * wave(x, y, 3, 2, 0) * wave(x, y, 1, 4, 1.3) + 0.05 * (rnd() - 0.5);
-    } else {
-      // Acryl: glatt, nur ein weicher, sich wiederholender Glanz
-      v = 0.05 * wave(x, y, 1, 1, 0.8);
-    }
-    const k = (y * N + x) * 4;
-    for (let ch = 0; ch < 3; ch++) id.data[k + ch] = Math.max(0, Math.min(255, m.base[ch] * (1 + v)));
-    id.data[k + 3] = 255;
-  }
-  ctx.putImageData(id, 0, 0);
-  tiles.set(m.id, c);
-  return c;
+  const c = rustUiNow()?.material_tile?.(m) as HTMLCanvasElement | undefined;
+  if (c) { tiles.set(m.id, c); return c; }
+  // ohne Rust (dann fehlt ohnehin die Oberfläche, main.ts meldet es): einfarbig, nicht merken
+  const f = document.createElement("canvas");
+  f.width = f.height = 1;
+  const ctx = f.getContext("2d")!;
+  ctx.fillStyle = rgb(m.base); ctx.fillRect(0, 0, 1, 1);
+  return f;
 }
 
 /** Oberflächen-Kachel (512 × 512 Punkte = 200 mm) – auch als Textur für die Simulation */

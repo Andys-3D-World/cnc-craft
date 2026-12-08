@@ -19,6 +19,7 @@
 import { MM_TO_PIXEL } from "./shapeTransform";
 import { encode, decode, footprintCells, footprintRust, type Footprint } from "./stockCore";
 import { rustOnly } from "./wasm/rustNow";
+import { rustUiNow } from "./rustUi";
 import { getMachineMode, MachineMode } from "./machineMode";
 import { toolForShape, getTools } from "./toolLibrary";
 import { cutForShape, getCuts } from "./plasmaCuts";
@@ -404,23 +405,11 @@ export async function findFreeSpot(selected: any[], others: any[]): Promise<{ dx
 
 let imgCache: { version: number; canvas: HTMLCanvasElement } | null = null;
 
-function usedImage(s: Stock): HTMLCanvasElement {
+/** Verbrauchte Zellen als kleines Bild (Rust, src-ui/mattile.rs: rot gestreift, eine Zelle = ein Bildpunkt) */
+function usedImage(s: Stock): HTMLCanvasElement | null {
   if (imgCache && imgCache.version === s.version) return imgCache.canvas;
-  const cv = document.createElement("canvas");
-  cv.width = s.cols; cv.height = s.rows;
-  const ctx = cv.getContext("2d")!;
-  const img = ctx.createImageData(s.cols, s.rows);
-  for (let r = 0; r < s.rows; r++) {
-    const yImg = s.rows - 1 - r; // Bild-Zeile 0 = oben
-    for (let c = 0; c < s.cols; c++) {
-      if (!s.used[r * s.cols + c]) continue;
-      const o = (yImg * s.cols + c) * 4;
-      const stripe = (c + r) % 8 < 3;
-      img.data[o] = 255; img.data[o + 1] = 90; img.data[o + 2] = 60;
-      img.data[o + 3] = stripe ? 120 : 50;
-    }
-  }
-  ctx.putImageData(img, 0, 0);
+  const cv = rustUiNow()?.stock_used_image?.(s.cols, s.rows, s.used) as HTMLCanvasElement | undefined;
+  if (!cv) return null;
   imgCache = { version: s.version, canvas: cv };
   return cv;
 }
@@ -436,7 +425,8 @@ export function drawStock(ctx: CanvasRenderingContext2D, sx: (x: number) => numb
     ctx.imageSmoothingEnabled = false;
     // Das Raster ist evtl. etwas größer als die Platte (ganze Zellen) -> oben an der Rasterkante ausrichten
     const yTop = sy((s.y + s.rows * s.cell) * MM_TO_PIXEL);
-    ctx.drawImage(usedImage(s), 0, 0, s.cols, s.rows, x0, yTop, s.cols * s.cell * MM_TO_PIXEL * scale, s.rows * s.cell * MM_TO_PIXEL * scale);
+    const img = usedImage(s);
+    if (img) ctx.drawImage(img, 0, 0, s.cols, s.rows, x0, yTop, s.cols * s.cell * MM_TO_PIXEL * scale, s.rows * s.cell * MM_TO_PIXEL * scale);
     ctx.restore();
   }
   // Plattenumriss, wenn die Platte kleiner/größer als der Arbeitsraum ist
@@ -452,18 +442,8 @@ export function drawStock(ctx: CanvasRenderingContext2D, sx: (x: number) => numb
   }
 }
 
-/** Kleine Vorschau der Platte (für die Abfrage beim Start) */
+/** Kleine Vorschau der Platte (für die Abfrage beim Start) – zeichnet Rust (src-ui/mattile.rs) */
 export function drawStockPreview(canvas: HTMLCanvasElement, mode: MachineMode) {
-  const s = getStock(mode);
-  const ctx = canvas.getContext("2d")!;
-  const k = Math.min(canvas.width / s.w, canvas.height / s.h);
-  const w = s.w * k, h = s.h * k, ox = (canvas.width - w) / 2, oy = (canvas.height - h) / 2;
-  ctx.fillStyle = "#16161c";
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.fillStyle = "#24242c";
-  ctx.fillRect(ox, oy, w, h);
-  ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(usedImage(s), 0, 0, s.cols, s.rows, ox, oy + h - s.rows * s.cell * k, s.cols * s.cell * k, s.rows * s.cell * k);
-  ctx.strokeStyle = "#ffb020";
-  ctx.strokeRect(ox + 0.5, oy + 0.5, w - 1, h - 1);
+  const s = getStock(mode), img = usedImage(s);
+  if (img) rustUiNow()?.stock_preview?.(canvas, s.w, s.h, s.cell, s.cols, s.rows, img);
 }
