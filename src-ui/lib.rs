@@ -172,6 +172,7 @@ mod mattile;
 mod bugrep;
 mod propin;
 mod tips;
+mod sections;
 #[path = "../src-tauri/src/stlslice.rs"]
 #[allow(dead_code)]
 mod stlslice;
