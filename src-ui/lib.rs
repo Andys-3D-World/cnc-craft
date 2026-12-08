@@ -149,6 +149,8 @@ mod placesh;
 mod resh;
 // X/Y antasten: Ablauf eines Versuchs (vorher src/ui/xyProbePanel.ts)
 mod xyph;
+// Antasten Z: Tasterplatte, Längensensor, Höhenkarte (vorher src/ui/probePanel.ts)
+mod probeh;
 #[path = "../src-tauri/src/stlslice.rs"]
 #[allow(dead_code)]
 mod stlslice;
