@@ -173,6 +173,8 @@ mod bugrep;
 mod propin;
 mod tips;
 mod sections;
+mod unitset;
+mod mousew;
 #[path = "../src-tauri/src/stlslice.rs"]
 #[allow(dead_code)]
 mod stlslice;
