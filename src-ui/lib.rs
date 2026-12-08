@@ -161,6 +161,10 @@ mod plotph;
 mod flinsp;
 // Eingangs-Lämpchen, Endschalter-Test, Freigeben (vorher src/ui/pinLeds.ts)
 mod pinh;
+// Maschinen-Assistent: Laden, Wechsel der Art, Fenster, Übernehmen (vorher src/ui/machineWizard.ts)
+mod mwflow;
+// WLAN einrichten: Prüfen, Suchen, Senden, Neustart (vorher src/ui/wifiSetup.ts)
+mod wifih;
 #[path = "../src-tauri/src/stlslice.rs"]
 #[allow(dead_code)]
 mod stlslice;
