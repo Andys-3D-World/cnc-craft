@@ -165,6 +165,8 @@ mod pinh;
 mod mwflow;
 // WLAN einrichten: Prüfen, Suchen, Senden, Neustart (vorher src/ui/wifiSetup.ts)
 mod wifih;
+// Reiter „Einstellungen ($$)“: Lesen, Schreiben, Sichern, Werkseinstellung (vorher src/ui/settingsPage.ts)
+mod settingsh;
 #[path = "../src-tauri/src/stlslice.rs"]
 #[allow(dead_code)]
 mod stlslice;
