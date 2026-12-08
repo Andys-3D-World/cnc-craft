@@ -147,6 +147,8 @@ mod c3dh;
 mod placesh;
 // Job fortsetzen: Ablauf des Fensters (vorher src/ui/resumeDialog.ts)
 mod resh;
+// X/Y antasten: Ablauf eines Versuchs (vorher src/ui/xyProbePanel.ts)
+mod xyph;
 #[path = "../src-tauri/src/stlslice.rs"]
 #[allow(dead_code)]
 mod stlslice;
