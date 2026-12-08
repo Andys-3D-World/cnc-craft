@@ -141,6 +141,8 @@ mod layerh;
 mod emojih;
 // Großes Teil teilen: Inhalt des Fensters als HTML (vorher bodyHtml in src/ui/splitPanel.ts)
 mod splith;
+// 3D-Fräsen: Ablauf des Fensters (vorher src/ui/cam3dDialog.ts)
+mod c3dh;
 #[path = "../src-tauri/src/stlslice.rs"]
 #[allow(dead_code)]
 mod stlslice;

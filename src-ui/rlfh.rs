@@ -59,7 +59,7 @@ fn js_round(x: f64) -> f64 {
     }
 }
 /// `Math.hypot(a, b, c)` wie in V8 und JavaScriptCore (auf den größten Wert normiert, Kahan-Summe)
-fn hypot3(a: f64, b: f64, c: f64) -> f64 {
+pub(crate) fn hypot3(a: f64, b: f64, c: f64) -> f64 {
     let v = [a.abs(), b.abs(), c.abs()];
     let (mut max, mut nan) = (0.0f64, false);
     for &x in &v {
