@@ -186,6 +186,7 @@ mod lsync;
 mod stlins;
 mod impmgr;
 mod wcssync;
+mod jobflow;
 #[path = "../src-tauri/src/stlslice.rs"]
 #[allow(dead_code)]
 mod stlslice;
