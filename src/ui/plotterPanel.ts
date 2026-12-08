@@ -1,21 +1,22 @@
 /**
  * PLOTTER SECTION (right panel, machine type "Plotter") – settings, pen of the selected shapes, preview, save file
  *
- * All calculation is in Rust (src-tauri/src/plotter.rs, via plotterJob.ts). The fields are wired in src-ui/plotw.rs. Here: the result line, the
- * preview drawn on the canvas (knife path with its swivel loops in orange, pen-up moves dashed) and saving the file.
- * HPGL (.plt) is saved here; G-code also goes the usual way (simulation, „To machine“, „Save G-code“ – cam.ts asks Rust).
+ * All calculation is in Rust (src-tauri/src/plotter.rs, via plotterJob.ts). The fields are wired in src-ui/plotw.rs, the
+ * rest of the section (result line, canvas preview, saving, ports, asking before sending) in src-ui/plotph.rs.
  * Browser preview: no Rust → the section says „only in the app“.
  * Sending to a cutting plotter over USB/serial (plotterSend.ts, plotsend.rs): only after the button and a yes in the
- * question; Stop here and in the job bar ends the sending after one small piece (then knife up).
+ * question; Stop here and in the job bar ends the sending after one small piece (then knife up). The Stop button is
+ * wired right here to stopSend, so it never depends on the Rust part.
  */
+import { save } from "@tauri-apps/plugin-dialog";
+import { writeFile } from "@tauri-apps/plugin-fs";
 import { t } from "../i18n/i18n";
 import { isPlotter } from "../machineMode";
 import { app, bedSizeMm } from "../editor/editorState";
 import { MM_TO_PIXEL } from "../shapeTransform";
 import { fmtLenU } from "../units";
 import {
-  plotterSettings, setPlotterSettings, plotterJob, askPlotter, plotterWarnTexts, plotterInApp, penOf,
-  PLOTTER_CHANGED, type PlotterOutput
+  plotterSettings, setPlotterSettings, plotterJob, askPlotter, plotterWarnTexts, plotterInApp, penOf, PLOTTER_CHANGED,
 } from "../plotterJob";
 import { sendBlock } from "../plotterCore";
 import { sendSettings, setSendSettings, sendState, startSend, stopSend, initPlotterSend, PLOTTER_SEND_EVENT, listUsbPlotters, isUsbPort } from "../plotterSend";
@@ -24,15 +25,7 @@ import { askChoice } from "./unsavedDialog";
 import { PROFILES } from "../machines/profiles";
 import { rustDraw } from "./rustLists";
 import { panelHtml } from "./panelTpl";
-import { loadRustUi } from "../rustUi";
-
-const K = MM_TO_PIXEL;
-
-/** last result for the canvas preview (null = none shown) */
-let shown: PlotterOutput | null = null;
-let redrawFn: () => void = () => {};
-let logFn: (s: string) => void = () => {};
-
+import { loadRustUi, rustUiNow } from "../rustUi";
 
 /** Tab "Object": pen of the selected shapes (pen plotter only) */
 // HTML aus Rust (src-wasm/panels.rs), Vorlage und Ersatz in panelTpl.ts
@@ -46,192 +39,26 @@ export function plotterSettingsHtml(): string {
   return panelHtml("plotterSettings", t);
 }
 
-const el = <E extends HTMLElement>(id: string) => document.getElementById(id) as E | null;
-
-// window-only choice (not part of the job for Rust): cut only the selected shapes
-const ONLY_SEL_KEY = "cnc_craft_plotter_only_sel";
-let onlySel = (() => { try { return localStorage.getItem(ONLY_SEL_KEY) === "1"; } catch { return false; } })();
-
-function selected(): any[] {
-  const st = app();
-  const ids = new Set(st.selectedShapeIds);
-  return st.shapes.filter((s: any) => ids.has(s.id));
-}
-
-function syncPen() {
-  const sel = selected(), pen = el<HTMLSelectElement>("plt-pen");
-  if (!pen || !sel.length || document.activeElement === pen) return;
-  pen.value = String(penOf(sel[0]));
-}
-
-function showResult(lines: string[], bad = false) {
-  const r = el("plt-result");
-  if (!r) return;
-  r.style.color = bad ? "var(--color-warning)" : "";
-  // Zeilen zeichnet src-ui/jobw.rs
-  rustDraw("mount_lines", r, lines.map(text => ({ text })));
-}
-
-/** Ask Rust; shows the result line and keeps the preview. Returns the output or null. */
-async function calc(): Promise<PlotterOutput | null> {
-  const shapes = onlySel ? selected() : app().shapes;
-  if (onlySel && !shapes.length) { shown = null; showResult([t("plt.noSel")], true); redrawFn(); return null; }
-  const { job, images } = plotterJob(shapes);
-  const res = await askPlotter(job);
-  if (!res.ok) { shown = null; showResult([res.no], true); redrawFn(); return null; }
-  const r = res.r;
-  shown = r;
-  const st = r.stats;
-  const lines = [t("plt.result", { n: st.paths, w: fmtLenU(st.w, 1), h: fmtLenU(st.h, 1), down: fmtLenU(st.downMm, 0) })];
-  if (st.pens.length > 1) lines.push(t("plt.pens", { list: st.pens.join(", ") }));
-  const warns = plotterWarnTexts(r);
-  if (images) warns.unshift(t("plt.w.images", { n: images }));
-  showResult([...lines, ...warns.map(w => "⚠ " + w)], warns.length > 0 && !r.text);
-  redrawFn();
-  return r;
-}
-
-async function saveFile() {
-  const r = await calc();
-  if (!r) return;
-  if (!r.text) { logFn(plotterWarnTexts(r)[0] || t("gcw.noObjects")); return; }
-  try {
-    const { save } = await import("@tauri-apps/plugin-dialog");
-    const { writeFile } = await import("@tauri-apps/plugin-fs");
-    const ext = r.ext;
-    const p = await save({
-      title: t("plt.saveTitle"),
-      defaultPath: `cnc-craft.${ext}`,
-      filters: [{ name: t(ext === "plt" ? "plt.filterHpgl" : "plt.filterGcode"), extensions: ext === "plt" ? ["plt", "hpgl"] : ["gcode", "nc"] }]
-    });
-    if (!p) return;
-    // the path stays exactly as the dialog gave it (only that path is allowed)
-    await writeFile(String(p), new TextEncoder().encode(r.text));
-    logFn(t("plt.saved", { p: String(p) }));
-  } catch (e) {
-    logFn(`${t("log.error")} ${e}`);
-  }
-}
-
-// ---------------------------------------------------------------- sending to the plotter
-
-async function fillPorts() {
-  const sel = el<HTMLSelectElement>("plt-port");
-  if (!sel) return;
-  const [ports, usb] = plotterInApp() ? await Promise.all([listPorts(), listUsbPlotters()]) : [[], []];
-  let want = sendSettings.port;
-  sel.textContent = "";
-  const add = (value: string, text: string) => { const o = document.createElement("option"); o.value = value; o.textContent = text; sel.appendChild(o); };
-  add("", t("plt.send.choosePort"));
-  const hex = (n: number) => n.toString(16).padStart(4, "0");
-  for (const u of usb) add(u.id, t("plt.send.usb", { name: u.product, id: `${hex(u.vid)}:${hex(u.pid)}` }));
-  for (const p of ports) add(p.name, p.chip ? `${p.name} (${p.chip})` : p.name);
-  // a USB plotter plugged in again gets a new address: same VID:PID -> take the new id
-  if (isUsbPort(want) && !usb.some(u => u.id === want)) {
-    const same = usb.find(u => want.startsWith(`usb:${hex(u.vid)}:${hex(u.pid)}:`));
-    if (same) { want = same.id; setSendSettings({ port: want }); }
-  }
-  // the remembered port, even when it is not plugged in now
-  if (want && !ports.some(p => p.name === want) && !usb.some(u => u.id === want)) add(want, `${want} ${t("plt.send.missing")}`);
-  sel.value = want;
-}
-
-/** what the selected port is called in the list */
-function portLabel(): string {
-  const sel = el<HTMLSelectElement>("plt-port");
-  return sel?.selectedOptions[0]?.textContent || sendSettings.port;
-}
-
-function syncSend() {
-  const st = el("plt-send-status"), go = el<HTMLButtonElement>("plt-send"), stop = el<HTMLButtonElement>("plt-send-stop");
-  const block = sendBlock({ inApp: plotterInApp(), sending: sendState.sending, format: plotterSettings.format, port: sendSettings.port });
-  if (go) { go.disabled = block !== null; go.title = block ? t(block) : ""; }
-  if (stop) stop.disabled = !sendState.sending;
-  const b = el<HTMLSelectElement>("plt-baud"), f = el<HTMLSelectElement>("plt-flow");
-  if (b) b.value = String(sendSettings.baud);
-  if (f) f.value = sendSettings.flow;
-  // a USB printer has no baud rate and no flow control setting
-  const usb = isUsbPort(sendSettings.port);
-  for (const e of [b, f]) { const r = e?.closest<HTMLElement>(".prop-row"); if (r) r.style.display = usb ? "none" : ""; }
-  for (const id of ["plt-port", "plt-baud", "plt-flow", "plt-ports"]) { const e = el<HTMLInputElement>(id); if (e) e.disabled = sendState.sending; }
-  if (!st) return;
-  if (sendState.sending) {
-    const pct = sendState.total ? Math.floor((100 * sendState.sent) / sendState.total) : 0;
-    st.textContent = sendState.waiting ? t("plt.send.waiting", { p: pct }) : t("plt.send.progress", { p: pct, a: sendState.sent, b: sendState.total });
-  } else st.textContent = "";
-}
-
-async function sendNow() {
-  const r = await calc();
-  if (!r) return;
-  if (!r.text || r.ext !== "plt") { logFn(plotterWarnTexts(r)[0] || t("plt.send.onlyHpgl")); return; }
-  // nothing starts by itself: ask first
-  const ok = await askChoice(t("plt.send.askTitle"), t("plt.send.ask", { port: portLabel(), w: fmtLenU(r.stats.w, 1), h: fmtLenU(r.stats.h, 1) }), [
-    { key: "cancel", label: t("dlg.cancel"), cancel: true, primary: true },
-    { key: "ok", label: t("plt.send.askOk") }
-  ]);
-  if (ok !== "ok") return;
-  const err = await startSend(r.text);
-  if (err) { logFn(err); showResult([err], true); }
-  syncSend();
-}
+const H = {
+  t, isPlotter, app, bedSizeMm, K: MM_TO_PIXEL, fmtLenU, plotterSettings: () => plotterSettings, setPlotterSettings, plotterJob, askPlotter,
+  plotterWarnTexts, plotterInApp, penOf, PLOTTER_CHANGED, sendBlock, sendSettings: () => sendSettings, setSendSettings, sendState, startSend,
+  initPlotterSend, PLOTTER_SEND_EVENT, listUsbPlotters, isUsbPort, listPorts, askChoice, PROFILES, rustDraw, save, writeFile,
+};
 
 export function initPlotterPanel(redraw: () => void, log: (s: string) => void) {
-  redrawFn = redraw;
-  logFn = log;
-  // die Einstellungen verdrahtet src-ui/plotw.rs; Senden bleibt hier
-  const clear = (withRedraw: boolean) => { if (shown) { shown = null; showResult([]); if (withRedraw) redraw(); } };
-  const host = {
-    settings: () => plotterSettings, set: setPlotterSettings, t: (k: string) => t(k), isPlotter, profiles: PROFILES,
-    onlySel: () => onlySel, setOnlySel: (b: boolean) => { onlySel = b; }, clear, calc: () => { void calc(); }, save: () => { void saveFile(); },
-    selected, redraw, inApp: plotterInApp, showResult: (lines: string[]) => showResult(lines),
-  };
-  void loadRustUi().then(ui => ui!.plotter_panel_init(host));
-  initSendUi(log);
-}
-
-function initSendUi(log: (s: string) => void) {
-  // sending
-  initPlotterSend(log);
-  void fillPorts().then(syncSend);
-  el("plt-ports")?.addEventListener("click", () => { void fillPorts().then(syncSend); });
-  el("plt-port")?.addEventListener("change", () => { setSendSettings({ port: el<HTMLSelectElement>("plt-port")!.value }); syncSend(); });
-  el("plt-baud")?.addEventListener("change", () => { setSendSettings({ baud: Number(el<HTMLSelectElement>("plt-baud")!.value) }); syncSend(); });
-  el("plt-flow")?.addEventListener("change", () => { setSendSettings({ flow: el<HTMLSelectElement>("plt-flow")!.value as any }); syncSend(); });
-  el("plt-send")?.addEventListener("click", () => { void sendNow(); });
-  el("plt-send-stop")?.addEventListener("click", () => stopSend());
-  window.addEventListener(PLOTTER_SEND_EVENT, syncSend);
-  window.addEventListener(PLOTTER_CHANGED, syncSend);
-  syncSend();
+  // Stopp zuerst und ohne Rust
+  document.getElementById("plt-send-stop")?.addEventListener("click", () => stopSend());
+  const now = rustUiNow();
+  if (now) now.plot_init(H, redraw, log);
+  else void loadRustUi().then(ui => ui!.plot_init(H, redraw, log));
 }
 
 /** after every paint: pen field follows the selection */
 export function refreshPlotterPanel() {
-  syncPen();
+  rustUiNow()?.plot_refresh();
 }
 
 /** Canvas: the computed path (knife path with swivel loops) over the shapes; pen-up moves dashed */
 export function drawPlotterPreview(ctx: CanvasRenderingContext2D) {
-  if (!shown || !isPlotter()) return;
-  const st = app(), scale = st.scale, bh = bedSizeMm().h * K;
-  const sx = (x: number) => x * K * scale + st.offsetX, sy = (y: number) => (bh - y * K) * scale + st.offsetY;
-  ctx.save();
-  ctx.lineJoin = "round";
-  ctx.lineCap = "round";
-  ctx.setLineDash([4, 4]);
-  ctx.strokeStyle = "rgba(120,160,255,0.7)";
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  for (const [a, b] of shown.preview.up) { ctx.moveTo(sx(a[0]), sy(a[1])); ctx.lineTo(sx(b[0]), sy(b[1])); }
-  ctx.stroke();
-  ctx.setLineDash([]);
-  ctx.strokeStyle = "rgba(255,150,40,0.95)";
-  ctx.lineWidth = 1.4;
-  ctx.beginPath();
-  for (const l of shown.preview.down) l.forEach((q, i) => (i ? ctx.lineTo(sx(q[0]), sy(q[1])) : ctx.moveTo(sx(q[0]), sy(q[1]))));
-  ctx.stroke();
-  // start of each path: small dot
-  ctx.fillStyle = "rgba(255,150,40,0.95)";
-  for (const l of shown.preview.down) { ctx.beginPath(); ctx.arc(sx(l[0][0]), sy(l[0][1]), 2.5, 0, Math.PI * 2); ctx.fill(); }
-  ctx.restore();
+  rustUiNow()?.plot_preview(ctx);
 }

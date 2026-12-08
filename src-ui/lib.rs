@@ -155,6 +155,8 @@ mod probeh;
 mod macroh;
 // Werkzeugmagazin: Ablauf des Fensters (vorher src/ui/magazineDialog.ts)
 mod maghx;
+// Plotter-Bereich: Ergebnis, Vorschau, Speichern, Senden vorbereiten (vorher src/ui/plotterPanel.ts)
+mod plotph;
 #[path = "../src-tauri/src/stlslice.rs"]
 #[allow(dead_code)]
 mod stlslice;
