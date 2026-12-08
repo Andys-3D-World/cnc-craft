@@ -151,6 +151,8 @@ mod resh;
 mod xyph;
 // Antasten Z: Tasterplatte, Längensensor, Höhenkarte (vorher src/ui/probePanel.ts)
 mod probeh;
+// Makro-Knöpfe und Bearbeiten-Fenster: Ablauf (vorher src/ui/macroPanel.ts)
+mod macroh;
 #[path = "../src-tauri/src/stlslice.rs"]
 #[allow(dead_code)]
 mod stlslice;
