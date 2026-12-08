@@ -178,6 +178,10 @@ mod mousew;
 mod unitfld;
 mod ngview;
 mod recentw;
+mod projsafe;
+mod setstore;
+mod updw;
+mod libbak;
 #[path = "../src-tauri/src/stlslice.rs"]
 #[allow(dead_code)]
 mod stlslice;

@@ -19,8 +19,10 @@
  * Einlesen, zwei Arten:
  *   Hinzufügen – fehlende Einträge kommen dazu, gleiche werden übersprungen, Einstellungen bleiben
  *   Ersetzen   – Liste, Einstellungen und Standard-Eintrag werden durch die aus der Datei ersetzt
+ *
+ * Zusammenstellen, Lesen, Übernehmen, Speichern und Öffnen laufen in Rust (src-ui/libbak.rs); hier nur die Brücke.
  */
-import { loadRustUi } from "./rustUi";
+import { rustUiNow } from "./rustUi";
 import { save, open } from "@tauri-apps/plugin-dialog";
 import { writeFile, readTextFile, readFile } from "@tauri-apps/plugin-fs";
 import { t } from "./i18n/i18n";
@@ -50,163 +52,39 @@ export interface LibFile {
   fusionSkipped?: number;
 }
 
-/** Anzahl Einträge je Teil (für Meldungen) */
-export function libCounts(f: LibFile): Record<LibKind, number> {
-  return {
-    tools: Array.isArray(f.tools?.tools) ? f.tools!.tools.length : 0,
-    laser: Array.isArray(f.laser?.layers) ? f.laser!.layers.length : 0,
-    plasma: Array.isArray(f.plasma?.cuts) ? f.plasma!.cuts.length : 0,
-    lathe: Array.isArray(f.lathe?.tools) ? f.lathe!.tools.length : 0
-  };
-}
+const host = () => ({
+  save, open, writeFile, readTextFile, readFile, t, exportToolLibrary, importToolLibrary, getTools, toolSettings, isFusionLibrary, unzipJson,
+  fusionTools, exportLaserLibrary, importLaserLibrary, getLayers, exportPlasmaLibrary, importPlasmaLibrary, getCuts, exportLatheLibrary,
+  importLatheLibrary, latheTools: () => latheTools, appInfo, exportMillProfiles, importMillProfiles
+});
+const ui = () => rustUiNow();
 
+/** Anzahl Einträge je Teil (für Meldungen) */
+export function libCounts(f: LibFile): Record<LibKind, number> { return ui()?.lib_counts_of(f) ?? { tools: 0, laser: 0, plasma: 0, lathe: 0 }; }
 /** Sicherung der gewünschten Teile zusammenstellen */
 export function buildLibFile(kinds: LibKind[], appName = "CNC Craft"): LibFile {
-  const f: LibFile = { format: LIB_FORMAT, version: 1, app: appName, created: new Date().toISOString() };
-  if (kinds.includes("tools")) f.tools = { ...exportToolLibrary(), profiles: exportMillProfiles() };
-  if (kinds.includes("laser")) f.laser = exportLaserLibrary();
-  if (kinds.includes("plasma")) f.plasma = exportPlasmaLibrary();
-  if (kinds.includes("lathe")) f.lathe = exportLatheLibrary();
-  return f;
+  const u = ui();
+  if (!u) throw new Error("no-rust-ui");
+  return u.lib_build_file(host(), kinds, appName);
 }
-
-/**
- * Datei-Inhalt lesen. Nimmt auch eine nackte Liste (z. B. von Hand gebaut) und errät die Art
- * an den Feldern. Wirft Error("lib-invalid"), wenn nichts Brauchbares drin ist.
- */
+/** Datei-Inhalt lesen (auch nackte Listen und Fusion 360). Wirft Error("lib-invalid"), wenn nichts Brauchbares drin ist */
 export async function parseLibFile(text: string): Promise<LibFile> {
-  let data: any;
-  try { data = JSON.parse(text.replace(/^﻿/, "")); } catch { throw new Error("lib-invalid"); }
-  const f: LibFile = { format: LIB_FORMAT, version: 1 };
-  if (Array.isArray(data)) {
-    const first = data.find(x => x && typeof x === "object") || {};
-    if ("kerf" in first || "pierceDelay" in first) f.plasma = { cuts: data };
-    else if ("power" in first || "interval" in first) f.laser = { layers: data };
-    else if ("kappa" in first && "vcPct" in first) f.lathe = { tools: data };
-    else if ("diameter" in first || "feedrate" in first) f.tools = { tools: data };
-  } else if (isFusionLibrary(data)) {
-    const r = await fusionTools(data, toolSettings.material); // in der App liest Rust die Liste (fusiontools.rs)
-    f.app = "Fusion 360";
-    f.tools = { tools: r.tools };
-    f.fusionSkipped = r.skipped;
-  } else if (data && typeof data === "object") {
-    if (data.format && data.format !== LIB_FORMAT) throw new Error("lib-invalid");
-    f.app = typeof data.app === "string" ? data.app : undefined;
-    f.created = typeof data.created === "string" ? data.created : undefined;
-    if (data.tools && Array.isArray(data.tools.tools)) f.tools = data.tools;
-    if (data.laser && Array.isArray(data.laser.layers)) f.laser = data.laser;
-    if (data.plasma && Array.isArray(data.plasma.cuts)) f.plasma = data.plasma;
-    if (data.lathe && Array.isArray(data.lathe.tools)) f.lathe = data.lathe;
-  }
-  const c = libCounts(f);
-  if (!c.tools && !c.laser && !c.plasma && !c.lathe) throw new Error("lib-invalid");
-  // IDs als Text, sonst verwirft sanitize die Einträge
-  const fixIds = (list: any[], prefix: string) => list.forEach((x, i) => {
-    if (x && typeof x === "object" && typeof x.id !== "string") x.id = x.id != null ? String(x.id) : `${prefix}${i + 1}`;
-  });
-  if (f.tools) fixIds(f.tools.tools, "t");
-  if (f.laser) fixIds(f.laser.layers, "L");
-  if (f.plasma) fixIds(f.plasma.cuts, "P");
-  return f;
+  const u = ui();
+  if (!u) throw new Error("lib-invalid");
+  return await u.lib_parse_file(host(), text);
 }
-
 /** Teile aus der Datei übernehmen. Gibt je Teil die Anzahl übernommener Einträge zurück. */
 export function applyLibFile(f: LibFile, kinds: LibKind[], replace: boolean): Partial<Record<LibKind, number>> {
-  const r: Partial<Record<LibKind, number>> = {};
-  if (kinds.includes("tools") && f.tools) {
-    r.tools = importToolLibrary(f.tools, replace);
-    importMillProfiles(f.tools.profiles, replace); // ältere Dateien haben keine Liste: dann bleibt alles, wie es ist
-  }
-  if (kinds.includes("laser") && f.laser) r.laser = importLaserLibrary(f.laser, replace);
-  if (kinds.includes("plasma") && f.plasma) r.plasma = importPlasmaLibrary(f.plasma, replace);
-  if (kinds.includes("lathe") && f.lathe) r.lathe = importLatheLibrary(f.lathe, replace);
-  return r;
+  return ui()?.lib_apply_file(host(), f, kinds, replace) ?? {};
 }
-
 /** "12 Werkzeuge, 3 Laser-Ebenen" */
 export function countsText(c: Partial<Record<LibKind, number>>, kinds: LibKind[] = ALL_KINDS): string {
-  return kinds.filter(k => (c[k] || 0) > 0).map(k => t("lib.io.n." + k, { n: c[k] || 0 })).join(", ");
+  return ui()?.lib_counts_text(host(), c, kinds) ?? "";
 }
-
-function today() {
-  const d = new Date();
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
-}
-
-// ---------------------------------------------------------------------
-// Bedienung: Datei speichern / öffnen
-// ---------------------------------------------------------------------
-
 /** Bibliothek(en) als Datei speichern */
-export async function exportLibrary(kinds: LibKind[], log: (s: string) => void) {
-  try {
-    const single = kinds.length === 1 ? kinds[0] : null;
-    const name = `cnc-craft-${single ? t("lib.io.file." + single) : t("lib.io.file.all")}-${today()}.json`;
-    const p = await save({
-      title: t(single ? "lib.io.exportTitle." + single : "lib.io.backupTitle"),
-      defaultPath: name,
-      filters: [{ name: t("lib.io.filter"), extensions: ["json"] }]
-    });
-    if (!p) return;
-    let appName = "CNC Craft";
-    try { appName = `CNC Craft ${(await appInfo()).version}`; } catch { /* egal */ }
-    const f = buildLibFile(kinds, appName);
-    await writeFile(String(p), new TextEncoder().encode(JSON.stringify(f, null, 2) + "\n"));
-    log(t("lib.io.saved", { what: countsText(libCounts(f), kinds), p: String(p) }));
-  } catch (e) {
-    log(`${t("log.error")} ${e}`);
-  }
-}
-
+export async function exportLibrary(kinds: LibKind[], log: (s: string) => void) { await ui()?.lib_export(host(), kinds, log); }
 /**
  * Datei wählen und einlesen. kinds = welche Teile hier übernommen werden dürfen
  * (Einzel-Import: nur der Teil der aktuellen Seite, Sicherung laden: alle).
  */
-export async function importLibrary(kinds: LibKind[], log: (s: string) => void) {
-  let f: LibFile;
-  try {
-    const p = await open({
-      multiple: false, directory: false,
-      title: t(kinds.length === 1 ? "lib.io.importTitle." + kinds[0] : "lib.io.restoreTitle"),
-      filters: kinds.includes("tools")
-        ? [{ name: t("lib.io.filterFusion"), extensions: ["json", "tools"] }]
-        : [{ name: t("lib.io.filter"), extensions: ["json"] }]
-    });
-    if (!p) return;
-    const path = String(typeof p === "object" && p !== null ? (p as any).path : p);
-    // Fusion 360 „.tools“ = ZIP mit tools.json
-    const text = /\.tools$/i.test(path) ? await unzipJson(await readFile(path)) : await readTextFile(path);
-    f = await parseLibFile(text);
-    if (f.fusionSkipped) log(t("lib.io.fusionSkipped", { n: f.fusionSkipped }));
-  } catch (e) {
-    const m = e instanceof Error ? e.message : String(e);
-    const text = m === "lib-invalid" ? t("lib.io.invalid") : `${t("log.error")} ${m}`;
-    log(text);
-    window.alert(text);
-    return;
-  }
-  const inFile = libCounts(f);
-  const usable = kinds.filter(k => inFile[k] > 0);
-  if (!usable.length) {
-    const msg = t("lib.io.nothing", { what: t("lib.io.part." + kinds[0]), has: countsText(inFile) });
-    log(msg);
-    window.alert(msg);
-    return;
-  }
-  const replace = await askImportMode(f, usable);
-  if (replace === null) return;
-  const r = applyLibFile(f, usable, replace);
-  const done = countsText(r, usable);
-  log(done ? t(replace ? "lib.io.replaced" : "lib.io.added", { what: done }) : t("lib.io.allKnown"));
-}
-
-/** Kleines Fenster: Hinzufügen / Ersetzen / Abbrechen. true = ersetzen, false = hinzufügen, null = Abbruch */
-function askImportMode(f: LibFile, kinds: LibKind[]): Promise<boolean | null> {
-  // das Fenster ist ein Rust-Teil (src-ui/askw.rs); hier nur die Zählungen
-  const now: Record<LibKind, number> = { tools: getTools().length, laser: getLayers().length, plasma: getCuts().length, lathe: latheTools.length };
-  return new Promise(resolve => void loadRustUi().then(ui => ui!.lib_ask_open({
-    t, inFile: t("lib.io.inFile", { what: countsText(libCounts(f), kinds) }), replaceDesc: t("lib.io.replaceDesc", { what: countsText(now, kinds) }),
-    app: f.app, created: f.created, resolve
-  })));
-}
+export async function importLibrary(kinds: LibKind[], log: (s: string) => void) { await ui()?.lib_import(host(), kinds, log); }

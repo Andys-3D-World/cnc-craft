@@ -8,6 +8,7 @@
  *  - Automatische Sicherung: alle 90 s (nur wenn sich seitdem etwas geändert hat) in den App-Datenordner
  *    (store.rs, recovery.json). Bei normalem Schließen/Speichern wird sie gelöscht – liegt sie beim Start
  *    noch da, ist das Programm abgestürzt -> "Wiederherstellen?"
+ * Der Ablauf läuft in Rust (src-ui/projsafe.rs); hier nur die Brücke zu den Modulen.
  */
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
@@ -17,79 +18,12 @@ import { guardUnsaved, projectName, recoveryText, restoreRecovered } from "./imp
 import { askChoice } from "./ui/unsavedDialog";
 import { openStartPage } from "./ui/startPage";
 import { flushSettings } from "./settingsStore";
-
-const AUTOSAVE_MS = 90_000;
-
-let baseTitle = "CNC Craft";
-let savedSeq = -1;   // Stand der letzten automatischen Sicherung
-let writing = false;
-
-function updateTitle() {
-  const name = projectName();
-  const title = !name && !isDirty() ? baseTitle : `${isDirty() ? "● " : ""}${name || t("proj.untitled")} – ${baseTitle}`;
-  void getCurrentWindow().setTitle(title).catch(() => {});
-}
-
-async function autosave() {
-  if (writing || !isDirty() || changeCount() === savedSeq) return;
-  writing = true;
-  const seq = changeCount();
-  try {
-    await invoke("recovery_write", { data: recoveryText() });
-    savedSeq = seq;
-  } catch (e) {
-    console.warn("[Recovery]", e);
-  } finally {
-    writing = false;
-  }
-}
-
-async function offerRestore(log: (s: string) => void): Promise<boolean> {
-  let rec: { data: string; saved: number } | null = null;
-  try { rec = await invoke("recovery_read"); } catch { return false; }
-  if (!rec) return false;
-  const when = new Date(rec.saved * 1000).toLocaleString(currentLanguage());
-  const r = await askChoice(t("recover.title"), t("recover.text", { time: when }), [
-    { key: "discard", label: t("recover.discard"), cancel: true },
-    { key: "restore", label: t("recover.restore"), primary: true }
-  ]);
-  if (r === "restore") {
-    await restoreRecovered(rec.data);
-    log(t("recover.done"));
-    return true;
-  }
-  await clearRecovery();
-  return false;
-}
+import { loadRustUi, rustUiNow } from "./rustUi";
 
 export async function initProjectSafety(log: (s: string) => void) {
-  const win = getCurrentWindow();
-  try { baseTitle = (await win.title()) || baseTitle; } catch { /* Standardtitel */ }
-  onDirtyChange(updateTitle);
-  updateTitle();
-
-  let closing = false;
-  await win.onCloseRequested(async e => {
-    e.preventDefault(); // selbst schließen (nach der Frage) – sonst schließt Tauri sofort
-    if (closing) return;
-    closing = true;
-    let go = true;
-    try {
-      go = await guardUnsaved(); // Abbrechen (oder Speichern abgebrochen): Programm bleibt offen
-      if (go) {
-        markClean();
-        await clearRecovery();
-        await flushSettings().catch(() => {});
-      }
-    } catch (err) {
-      console.error(err); // im Zweifel trotzdem schließen – nie ein Fenster, das nicht zugeht
-      go = true;
-    } finally {
-      closing = false;
-    }
-    if (go) await win.destroy();
-  });
-
-  window.setInterval(() => { void autosave(); }, AUTOSAVE_MS);
-  if (!await offerRestore(log)) void openStartPage(true);
+  const host = {
+    invoke, getCurrentWindow, t, currentLanguage, isDirty, changeCount, onDirtyChange, markClean, clearRecovery, guardUnsaved, projectName,
+    recoveryText, restoreRecovered, askChoice, openStartPage, flushSettings
+  };
+  await (rustUiNow() ?? await loadRustUi())!.project_safety_init(host, log);
 }
