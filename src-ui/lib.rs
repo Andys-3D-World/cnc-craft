@@ -159,6 +159,8 @@ mod maghx;
 mod plotph;
 // Firmware-Datei prüfen: Chip, Komplettdatei, Version (vorher src/ui/flashPage.ts)
 mod flinsp;
+// Eingangs-Lämpchen, Endschalter-Test, Freigeben (vorher src/ui/pinLeds.ts)
+mod pinh;
 #[path = "../src-tauri/src/stlslice.rs"]
 #[allow(dead_code)]
 mod stlslice;

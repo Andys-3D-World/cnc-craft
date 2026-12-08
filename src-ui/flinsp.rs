@@ -45,7 +45,7 @@ fn mb(n: f64) -> String {
 }
 
 /// Leerzeichen wie in JS (trim, parseInt)
-fn js_ws(c: char) -> bool {
+pub(crate) fn js_ws(c: char) -> bool {
     matches!(c, '\t' | '\n' | '\u{B}' | '\u{C}' | '\r' | ' ' | '\u{A0}' | '\u{1680}' | '\u{2000}'..='\u{200A}' | '\u{2028}' | '\u{2029}' | '\u{202F}' | '\u{205F}' | '\u{3000}' | '\u{FEFF}')
 }
 fn line_term(c: u16) -> bool {
