@@ -11,6 +11,9 @@
  * Marlin-Maschinen (src-tauri/src/marlin.rs – Creality, Anycubic, MPCNC …) und
  * CO₂-Laser mit Ruida-Steuerung (src-tauri/src/ruida.rs) melden dieselben Ereignisse.
  * Dann ist machine.protocol = "ruida": kein $$, kein $I, Aufträge werden als RD-Datei geschickt.
+ *
+ * Board-Infos auswerten und Override-Schritte rechnen macht Rust (src-ui/machinfo.rs). Hier bleibt alles, woran ein
+ * Stopp hängt: Ereignisse empfangen, Antworten zuordnen, senden, Echtzeit-Bytes, Maschinenwechsel – das wartet nie auf Rust.
  */
 import { parseActiveWcs } from "./wcs";
 import { invoke } from "@tauri-apps/api/core";
@@ -20,6 +23,7 @@ import { getMachineMode, setMachineMode, MachineMode } from "./machineMode";
 import { parseHalLine } from "./grblhalInfo";
 import { reportsInches } from "./units";
 import { ruleSure } from "./ruleCheckRust";
+import { rustUiNow } from "./rustUi";
 
 export interface MachineStatus {
   state: string;          // Idle, Run, Hold, Jog, Alarm, Door, Check, Home, Sleep
@@ -47,7 +51,6 @@ export interface BoardInfo {
   host: string;      // Name im Netzwerk (Hostname), z. B. "laser-garage" – aus [ESP800] / $System/Hostname
   raw: string[];     // alle Info-Zeilen
 }
-const INFO_KEY = "cnc_craft_board_info";
 
 export type HomeState = "" | "pending" | "homed" | "lost";
 export type Protocol = "grbl" | "marlin" | "ruida" | "k40";
@@ -75,90 +78,39 @@ export const machine = {
   info: { name: "", version: "", date: "", options: "", rx: 0, fw: "", host: "", raw: [] } as BoardInfo
 };
 
-let infoRequested = false;
-let espInfoRequested = false;
-/** Start message of the board as it arrived ("Grbl 4.1 [FluidNC v4.1.1 (esp32-wifi) '$' for help]") */
-let welcomeRaw = "";
+/**
+ * Merker je Verbindung (Rust liest und schreibt mit, src-ui/machinfo.rs): $I schon gefragt, [ESP800] schon gefragt,
+ * Startmeldung des Boards, wie sie kam ("Grbl 4.1 [FluidNC v4.1.1 (esp32-wifi) '$' for help]")
+ */
+const fl = { infoRequested: false, espInfoRequested: false, welcomeRaw: "" };
 
 function resetInfo() {
   machine.info = { name: "", version: "", date: "", options: "", rx: 0, fw: "", host: "", raw: [] };
-  infoRequested = false;
-  espInfoRequested = false;
+  fl.infoRequested = false;
+  fl.espInfoRequested = false;
 }
 
 /** Board-Infos anfragen ($I) – einmal pro Verbindung */
 function requestInfo() {
-  if (infoRequested || !machine.connected || machine.protocol !== "grbl") return;
-  infoRequested = true;
-  send("$I", true).catch(() => { infoRequested = false; });
+  if (fl.infoRequested || !machine.connected || machine.protocol !== "grbl") return;
+  fl.infoRequested = true;
+  send("$I", true).catch(() => { fl.infoRequested = false; });
 }
 
-/** "20250113" -> lokales Datum */
+/** "20250113" -> lokales Datum (Rust: src-ui/machinfo.rs) */
 export function fmtBuildDate(d: string): string {
-  const m = d.match(/^(\d{4})(\d{2})(\d{2})$/);
-  if (!m) return d;
-  return new Date(+m[1], +m[2] - 1, +m[3]).toLocaleDateString();
+  return rustUiNow()?.mi_build_date(d) ?? d;
 }
 
 /** Zuletzt gesehene Board-Infos (auch ohne Verbindung, z. B. für "Board flashen") */
 export function lastBoardInfo(): (BoardInfo & { firmware: string; port: string; seen: string }) | null {
-  try { const r = localStorage.getItem(INFO_KEY); return r ? JSON.parse(r) : null; } catch { return null; }
+  return rustUiNow()?.mi_last_board_info() ?? null;
 }
 
-/** Info-Zeilen des Boards auswerten. true = etwas Neues erkannt */
+/** Info-Zeilen des Boards auswerten ($I, [ESP800], Hostname – Rust: src-ui/machinfo.rs). true = etwas Neues erkannt */
+const infoHost = { machine, fl, send: (line: string, quiet: boolean) => send(line, quiet), fire: (type: string, data?: any) => fire(type, data) };
 function parseInfoLine(text: string): boolean {
-  const info = machine.info;
-  let hit = false;
-  const ver = text.match(/^\[VER:(.*)\]$/);
-  if (ver) {
-    const parts = ver[1].split(":");
-    const first = parts[0].trim();
-    const rest = parts.slice(1).join(":").trim();
-    if (first.includes(",")) {
-      // MKS: "1.0.10,20250113"
-      const [v, d] = first.split(",");
-      info.version = v.trim(); info.date = (d || "").trim();
-    } else {
-      // GRBL: "1.1h.20190825"
-      const m = first.match(/^(.*)\.(\d{8})$/);
-      if (m) { info.version = m[1]; info.date = m[2]; } else info.version = first;
-    }
-    if (rest) info.name = rest;
-    hit = true;
-  }
-  const opt = text.match(/^\[OPT:(.*)\]$/);
-  if (opt) {
-    const p = opt[1].split(",");
-    info.options = p[0] || "";
-    if (p[2]) info.rx = parseInt(p[2], 10) || 0;
-    hit = true;
-  }
-  const mks = text.match(/MKS[ _]DLC32[ A-Za-z0-9_]*/);
-  if (mks && !info.name) { info.name = mks[0].replace(/_/g, " ").trim(); hit = true; }
-  const fw = text.match(/FW version:\s*([^,#\]]+)/i);
-  if (fw) { info.fw = fw[1].trim(); hit = true; }
-  const host = text.match(/hostname:\s*([A-Za-z0-9_.-]+)/i) || text.match(/^\$(?:System\/Hostname|ESP112|Hostname|300|320)=([A-Za-z0-9_.-]+)\s*$/);
-  if (host) { info.host = host[1]; hit = true; }
-  if (hit || /^\[(VER|OPT|ESP|MSG:.*(MKS|Version))/i.test(text) || /FW (version|target|HW)/i.test(text)) {
-    if (!info.raw.includes(text) && info.raw.length < 40) info.raw.push(text);
-  }
-  if (hit) {
-    try {
-      localStorage.setItem(INFO_KEY, JSON.stringify({ ...info, firmware: `${machine.firmware} ${machine.version}`.trim(), port: machine.port, seen: new Date().toISOString() }));
-    } catch { /* egal */ }
-    // ESP32-Boards (MKS, Grbl_ESP32, FluidNC) kennen zusätzlich [ESP800] mit Firmware-Details
-    // (nicht grblHAL: auch mit grblHAL heißt eine MKS-Platine noch „MKS DLC32 …“ – [ESP800] gäbe dort Fehler 1)
-    // FluidNC knows [ESP800] only in its Wi-Fi build ("esp32-wifi", in 3.x "(wifi)", in the start message and in $I).
-    // The Bluetooth and no-radio builds answer error 3, which looked like a fault on every connect (issue #12).
-    const fluidWifi = machine.firmware === "FluidNC" && /wifi/i.test(`${welcomeRaw} ${info.version} ${info.name}`);
-    const esp = machine.firmware !== "grblHAL" && (/MKS/i.test(info.name) || machine.firmware === "Grbl_ESP32" || fluidWifi);
-    if (esp && !espInfoRequested && machine.connected) {
-      espInfoRequested = true;
-      setTimeout(() => send("[ESP800]", true).catch(() => {}), 100);
-    }
-    fire("info", info);
-  }
-  return hit;
+  return rustUiNow()?.mi_parse_info(infoHost, text) ?? false;
 }
 
 export const MACHINE_EVENT = "cnc-machine";
@@ -184,31 +136,8 @@ export const OV_MIN = 10, OV_MAX = 200;
  * mit genau diesem Verhalten – auch das Abschneiden an den Grenzen wird genutzt).
  */
 export function overrideBytes(kind: "feed" | "spindle", cur: number, target: number): number[] {
-  const c = kind === "feed"
-    ? [RT.feed100, RT.feedPlus10, RT.feedMinus10, RT.feedPlus1, RT.feedMinus1]
-    : [RT.spindle100, RT.spindlePlus10, RT.spindleMinus10, RT.spindlePlus1, RT.spindleMinus1];
-  const clamp = (v: number) => Math.max(OV_MIN, Math.min(OV_MAX, Math.round(v)));
-  const from = clamp(cur), tgt = clamp(target);
-  if (from === tgt) return [];
-  const step = [(_: number) => 100, (v: number) => clamp(v + 10), (v: number) => clamp(v - 10), (v: number) => clamp(v + 1), (v: number) => clamp(v - 1)];
-  const prev = new Map<number, [number, number]>(); // Wert -> [Vorgänger, Byte-Index]
-  prev.set(from, [from, -1]);
-  const q = [from];
-  for (let i = 0; i < q.length; i++) {
-    const v = q[i];
-    for (let k = 0; k < step.length; k++) {
-      const n = step[k](v);
-      if (prev.has(n)) continue;
-      prev.set(n, [v, k]);
-      if (n === tgt) {
-        const out: number[] = [];
-        for (let x = n; x !== from; x = prev.get(x)![0]) out.unshift(c[prev.get(x)![1]]);
-        return out;
-      }
-      q.push(n);
-    }
-  }
-  return [];
+  // Rechnung in Rust (src-ui/machinfo.rs). Ohne Rust-Oberfläche: nichts schicken
+  return rustUiNow()?.mi_override_bytes(kind, cur, target) ?? [];
 }
 
 let ovChain: Promise<void> = Promise.resolve();
@@ -311,15 +240,15 @@ export function connectedCount(): number {
 
 /** Ausgewählte Maschine wegpacken (nur wenn verbunden – leere Plätze verschwinden) */
 function parkActive() {
-  if (machine.connected) others.set(activeId, { id: activeId, mode: getMachineMode(), state: takeState(), infoRequested, espInfoRequested });
+  if (machine.connected) others.set(activeId, { id: activeId, mode: getMachineMode(), state: takeState(), infoRequested: fl.infoRequested, espInfoRequested: fl.espInfoRequested });
 }
 
 async function activate(id: string, s: MachineState, mode: MachineMode | null, flags = { infoRequested: false, espInfoRequested: false }) {
   flushAcks(false); // Antworten der alten Maschine nicht mehr abwarten
   const from = activeId;
   Object.assign(machine, s);
-  infoRequested = flags.infoRequested;
-  espInfoRequested = flags.espInfoRequested;
+  fl.infoRequested = flags.infoRequested;
+  fl.espInfoRequested = flags.espInfoRequested;
   activeId = id;
   try { await invoke("machine_select", { conn: id }); } catch { /* im Browser-Test ohne Tauri */ }
   // gleiche Maschinenart (Fräse/Laser/Plasma) wie beim Verbinden -> Bett, Profil und Werkzeuge passen
@@ -462,7 +391,7 @@ export async function initMachine(logFn: (s: string) => void) {
     if (!own) { log(tag + t("m.welcome", { fw: m.firmware, v: m.version })); return; }
     flushAcks(false);
     resetInfo();
-    welcomeRaw = String(p.raw || "");
+    fl.welcomeRaw = String(p.raw || "");
     if (machine.firmware === "Marlin" && machine.protocol === "marlin") {
       log(t("m.marlinWelcome", { v: p.version || "?" }));
       fire("welcome", p);
