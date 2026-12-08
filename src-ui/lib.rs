@@ -143,6 +143,8 @@ mod emojih;
 mod splith;
 // 3D-Fräsen: Ablauf des Fensters (vorher src/ui/cam3dDialog.ts)
 mod c3dh;
+// Spannplätze: Sperrgrund, „Nullpunkt hierher“, Backen (vorher src/ui/placesPanel.ts)
+mod placesh;
 #[path = "../src-tauri/src/stlslice.rs"]
 #[allow(dead_code)]
 mod stlslice;
