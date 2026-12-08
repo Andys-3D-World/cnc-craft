@@ -1,10 +1,10 @@
 /**
- * RASTER, ACHSEN, WERKZEUG UND MESSEN DER SIMULATION AUS RUST (Schalter „Rust“). simView.ts malt diese Dinge wie
- * bisher mit Canvas-Befehlen – hier gegen eine Aufnahme (overlayRec.ts) statt gegen die Fläche des Fensters. Rust
+ * RASTER, ACHSEN, WERKZEUG UND MESSEN DER SIMULATION AUS RUST. src-ui/simscene.rs malt diese Dinge mit Canvas-Befehlen
+ * gegen eine Aufnahme (overlayRec.ts) statt gegen die Fläche des Fensters. Rust
  * (View2d.paint in src-ui/lib.rs, Zeichnen in src-ui/overlay.rs) malt die Aufnahme auf eine eigene Grafikkarten-Fläche.
  * Die Simulation braucht zwei davon: unter den Bahnen bzw. dem Material (Hintergrund, Raster, Achsen, Sperrzonen,
  * Rohteil der Drehachse) und darüber (Hervorhebung, Werkzeug, Messen). Geht Rust nicht, liefert paint() false –
- * dann malt simView.ts wieder selbst. Nur Anzeige.
+ * dann malt simscene.rs direkt auf die Fläche des Fensters. Nur Anzeige.
  */
 import { OverlayRec } from "../overlayRec";
 

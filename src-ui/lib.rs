@@ -167,6 +167,7 @@ mod mwflow;
 mod wifih;
 // Reiter „Einstellungen ($$)“: Lesen, Schreiben, Sichern, Werkseinstellung (vorher src/ui/settingsPage.ts)
 mod settingsh;
+mod simscene;
 #[path = "../src-tauri/src/stlslice.rs"]
 #[allow(dead_code)]
 mod stlslice;

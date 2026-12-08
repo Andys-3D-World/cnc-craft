@@ -9,24 +9,24 @@
  * Bewegungen. Geht das nicht, zeichnet das Canvas sie selbst.
  * „Material zeigen“: statt der Bahnen das Rohteil, wie es bis hierher abgetragen ist (simCarve.ts), mit Fräser,
  * Spannmutter und Spindel (simCarveGlRust.ts, src-ui/simmat.rs). Das Raster rechnet in jedem Bild ein paar Millisekunden weiter.
- * Raster, Achsen, Werkzeug und Messen malt Rust auf eigene Ebenen (simPaintRust.ts).
+ * Raster, Achsen, Sperrzonen, Drehachsen-Rohteil, Werkzeug, Hervorhebung und Messen zeichnet Rust (src-ui/simscene.rs)
+ * auf eigene Ebenen (simPaintRust.ts).
  */
-import { SimProgram, MOVE_CUT, MOVE_RAPID, MOVE_TRAVEL } from "./gcodeParser";
+import { SimProgram, MOVE_CUT, MOVE_TRAVEL } from "./gcodeParser";
 import { PathRendererRust } from "./simGlRust";
 import { rustUiNow } from "../rustUi";
-import { sectionAt, cornerRadius, isPrism, type RotaryStock } from "../rotaryStock";
+import { sectionAt, cornerRadius } from "../rotaryStock";
 import type { LiveCarve } from "./simCarve";
 import { MATERIALS, type Material } from "../materialView";
 import { MaterialRendererRust } from "./simCarveGlRust";
 import { SimPainterRust } from "./simPaintRust";
-import { measured, rayAt, surfaceHit, type Camera, type MPoint } from "./simMeasure";
+import { rayAt, surfaceHit, type Camera, type MPoint } from "./simMeasure";
 
 export type ViewPreset = "top" | "iso" | "front";
 
 const DEPTH_COLORS = ["#7ff3ff", "#4fd8ff", "#36b3ff", "#3b8cff", "#5a68ff", "#7a4dff", "#9b3dff", "#c03ce0"];
 const RAPID_COLOR = "#ff9a3c";
 const TRAVEL_COLOR = "#9aa0b4";
-const HILITE_COLOR = "#ffd23c";
 /** so nah (Pixel) muss ein Klick an einer Bahn liegen */
 const PICK_PX = 8;
 
@@ -54,7 +54,6 @@ export class SimView {
   hiLine = -1;
 
   private dirty = true;
-  private drawCtx!: CanvasRenderingContext2D;
   /** Bahnen auf der Grafikkarte zeichnen (false = immer mit dem Canvas, z. B. zum Vergleichen) */
   useGpu = true;
   /** Bahnen zeichnet Rust (simGlRust.ts); geht das nicht, zeichnet das Canvas sie */
@@ -112,32 +111,12 @@ export class SimView {
     const dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy, u = l2 > 1e-9 ? Math.max(0, Math.min(1, ((sx - ax) * dx + (sy - ay) * dy) / l2)) : 0;
     return { x: p.x0[i] + (p.x1[i] - p.x0[i]) * u, y: p.y0[i] + (p.y1[i] - p.y0[i]) * u, z: p.z0[i] + (p.z1[i] - p.z0[i]) * u, kind: "path" };
   }
-  private drawMeasure() {
-    if (!this.measuring || !this.measurePts.length) return;
-    const ctx = this.ctx, { PX, PY } = this.projection(), S = (q: MPoint) => [PX(q.x, q.y), PY(q.x, q.y, q.z)] as const;
-    ctx.save();
-    ctx.setLineDash([]);
-    ctx.lineWidth = 2; ctx.strokeStyle = "#ffd23c"; ctx.fillStyle = "#ffd23c";
-    const [a, b] = this.measurePts;
-    if (b) {
-      const [x0, y0] = S(a), [x1, y1] = S(b), label = `${measured(a, b).d3.toFixed(2)} mm`;
-      ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
-      ctx.font = "600 13px system-ui, sans-serif"; ctx.textAlign = "center";
-      const w = ctx.measureText(label).width + 12, mx = (x0 + x1) / 2, my = (y0 + y1) / 2;
-      ctx.fillStyle = "rgba(14,14,18,0.85)"; ctx.fillRect(mx - w / 2, my - 20, w, 20);
-      ctx.fillStyle = "#ffd23c"; ctx.fillText(label, mx, my - 6);
-    }
-    for (const q of this.measurePts) { const [x, y] = S(q); ctx.beginPath(); ctx.arc(x, y, 4, 0, 7); ctx.fill(); }
-    ctx.restore();
-  }
-
   /** Klick auf eine Bahn: Zeile (0-basiert) und Index der nächsten Bewegung, -1 = daneben */
   onPick: (line: number, move: number) => void = () => {};
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
     this.ctx = canvas.getContext("2d")!;
-    this.drawCtx = this.ctx;
     this.bindMouse();
     const loop = () => {
       // Materialabtrag ein Stück weiterrechnen (höchstens ~8 ms je Bild)
@@ -232,43 +211,6 @@ export class SimView {
       if (d < bestD || (d === bestD && best >= 0 && p.type[i] === MOVE_CUT && p.type[best] !== MOVE_CUT)) { bestD = d; best = i; }
     }
     return best;
-  }
-
-  /** Rohteil der Drehachse: Ringe an den Enden und alle 20 mm, Längslinien alle 30°, Achse gestrichelt */
-  private drawCylinder(R: number, stock: RotaryStock, xa: number, xb: number, alongY = false) {
-    const ctx = this.drawCtx;
-    const proj = this.projection();
-    // Achse entlang Y: gleiche Zeichnung mit getauschten Rollen (a = entlang, q = quer)
-    const PX = (a: number, q: number) => alongY ? proj.PX(q, a) : proj.PX(a, q);
-    const PY = (a: number, q: number, z: number) => alongY ? proj.PY(q, a, z) : proj.PY(a, q, z);
-    const pad = Math.max(2, 0.03 * (xb - xa));
-    const x0 = xa - pad, x1 = xb + pad;
-    const pt = (x: number, q: [number, number]) => { const z = q[1] - R; return [PX(x, q[0]), PY(x, q[0], z)]; };
-    ctx.save();
-    ctx.lineWidth = 1;
-    ctx.strokeStyle = "rgba(210, 180, 140, 0.22)";
-    ctx.beginPath();
-    const rings = [x0, x1];
-    for (let x = Math.ceil(x0 / 20) * 20; x < x1; x += 20) if (x > x0 + 1 && x < x1 - 1) rings.push(x);
-    for (const x of rings) {
-      const sec = sectionAt(stock, x);
-      sec.forEach((q, k) => { const [u, v] = pt(x, q); if (k === 0) ctx.moveTo(u, v); else ctx.lineTo(u, v); });
-      const [u, v] = pt(x, sec[0]);
-      ctx.lineTo(u, v);
-    }
-    // Längslinien: an jeder Ecke, beim runden Teil/Kegel alle 30°
-    const s0 = sectionAt(stock, x0), s1 = sectionAt(stock, x1), every = isPrism(stock) ? 1 : 6;
-    for (let k = 0; k < s0.length; k += every) {
-      const [u0, v0] = pt(x0, s0[k]), [u1, v1] = pt(x1, s1[k]);
-      ctx.moveTo(u0, v0); ctx.lineTo(u1, v1);
-    }
-    ctx.stroke();
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.35)";
-    ctx.setLineDash([6, 5]);
-    ctx.beginPath();
-    ctx.moveTo(PX(x0 - pad, 0), PY(x0 - pad, 0, -R)); ctx.lineTo(PX(x1 + pad, 0), PY(x1 + pad, 0, -R));
-    ctx.stroke();
-    ctx.restore();
   }
 
   /** Welt (mm) -> Canvas-Pixel */
@@ -458,193 +400,46 @@ export class SimView {
     }
   }
 
+  /** Was die Szene in Rust (src-ui/simscene.rs) zum Malen braucht */
+  private frame() {
+    const W = this.canvas.width, H = this.canvas.height;
+    return {
+      W, H, ox: W / 2 + this.panX, oy: H / 2 + this.panY, yaw: this.yaw, pitch: this.pitch, scale: this.scale,
+      cx: this.center.x, cy: this.center.y, cz: this.center.z, bedW: this.bedW, bedH: this.bedH, zones: this.zones,
+      cylHidden: this.materialOn && !!this.material?.cyl, cyl: !!this.material?.cyl,
+      curIdx: this.curIdx, live: this.live, showRapids: this.showRapids, hiLine: this.hiLine, tool: this.tool,
+      measuring: this.measuring, measurePts: this.measurePts
+    };
+  }
+
+  /** Unten Raster/Bett/Achsen, dazwischen Bahnen oder Material, oben Werkzeug/Hervorhebung/Messen – gemalt von Rust */
   private drawScene() {
-    const { canvas } = this;
-    const W = canvas.width, H = canvas.height;
+    const ui = rustUiNow();
+    if (!ui?.sim_scene_bg) return;
+    const W = this.canvas.width, H = this.canvas.height;
     const rustBg = this.rustBg;
     const layered = this.materialOn;
-    let ctx = rustBg ?? this.ctx;
-    this.drawCtx = ctx;
-    ctx.fillStyle = "#0e0e12";
-    ctx.fillRect(0, 0, W, H);
-
-    const s = this.scale;
-    const { PX, PY } = this.projection();
-
-    const rp = this.prog?.rotary;
-    // ---- Drehachse: rundes Rohteil als Drahtgitter statt Bett (beim Material zeigt die Grafikkarte das Teil) ----
-    if (rp && this.prog && !(this.materialOn && this.material?.cyl)) {
-      const b = this.prog.bounds;
-      // Kegel: ganz zeichnen, nicht nur um die Bahnen
-      const ext = rp.stock.shape === "cone" ? rp.stock.coneLen : 0;
-      this.drawCylinder(rp.R, rp.stock, Math.min(rp.along === "y" ? b.minY : b.minX, ext ? 0 : Infinity), Math.max(rp.along === "y" ? b.maxY : b.maxX, ext), rp.along === "y");
-    }
-    // ---- Bett mit Raster ----
-    ctx.lineWidth = 1;
-    const step = this.gridStep();
-    if (!rp) {
-    ctx.strokeStyle = "rgba(255,255,255,0.05)";
-    ctx.beginPath();
-    for (let x = 0; x <= this.bedW + 1e-6; x += step) { ctx.moveTo(PX(x, 0), PY(x, 0, 0)); ctx.lineTo(PX(x, this.bedH), PY(x, this.bedH, 0)); }
-    for (let y = 0; y <= this.bedH + 1e-6; y += step) { ctx.moveTo(PX(0, y), PY(0, y, 0)); ctx.lineTo(PX(this.bedW, y), PY(this.bedW, y, 0)); }
-    ctx.stroke();
-    ctx.strokeStyle = "rgba(255, 77, 77, 0.7)";
-    ctx.beginPath();
-    ctx.moveTo(PX(0, 0), PY(0, 0, 0)); ctx.lineTo(PX(this.bedW, 0), PY(this.bedW, 0, 0));
-    ctx.lineTo(PX(this.bedW, this.bedH), PY(this.bedW, this.bedH, 0)); ctx.lineTo(PX(0, this.bedH), PY(0, this.bedH, 0));
-    ctx.closePath(); ctx.stroke();
-    }
-    // ---- Sperrzonen: Umriss auf Z0 und auf Pratzenhöhe ----
-    if (!rp && this.zones.length) {
-      ctx.save();
-      ctx.strokeStyle = "rgba(255, 77, 77, 0.9)";
-      ctx.fillStyle = "rgba(255, 77, 77, 0.12)";
-      for (const zn of this.zones) {
-        ctx.setLineDash([]);
-        ctx.beginPath();
-        zn.pts.forEach((p, i) => { const sx = PX(p.x, p.y), sy = PY(p.x, p.y, zn.height); if (i) ctx.lineTo(sx, sy); else ctx.moveTo(sx, sy); });
-        ctx.closePath(); ctx.fill(); ctx.stroke();
-        ctx.setLineDash([4, 3]);
-        ctx.beginPath();
-        zn.pts.forEach((p, i) => { const sx = PX(p.x, p.y), sy = PY(p.x, p.y, 0); if (i) ctx.lineTo(sx, sy); else ctx.moveTo(sx, sy); });
-        ctx.closePath(); ctx.stroke();
-      }
-      ctx.restore();
-    }
-
-    // Achsen am Nullpunkt
-    const axLen = Math.max(10, step * 2);
-    const axes: [string, number, number, number][] = [["#ff5757", axLen, 0, 0], ["#34d17b", 0, axLen, 0], ["#37a6ff", 0, 0, axLen]];
-    ctx.lineWidth = 2;
-    for (const [col, ax, ay, az] of axes) {
-      ctx.strokeStyle = col; ctx.beginPath();
-      ctx.moveTo(PX(0, 0), PY(0, 0, 0)); ctx.lineTo(PX(ax, ay), PY(ax, ay, az)); ctx.stroke();
-    }
-
-    const p = this.prog;
+    const f = this.frame(), p = this.prog;
+    ui.sim_scene_bg(rustBg ?? this.ctx, f, p, { sectionAt });
     if (!p || p.n === 0) return;
-
-    // ---- Bahnen, sortiert nach Stil ----
-    const zLo = p.cutMinZ, zHi = p.cutMaxZ;
-    // Drehachse: Tiefe = Abstand zur Achse − R (nicht die Höhe im Bild)
-    const depthOf = (i: number) => rp ? rp.depth[i] : Math.min(p.z0[i], p.z1[i]);
-    const bucketOf = (z: number) => {
-      if (zHi - zLo < 1e-6) return 2;
-      const t = (zHi - z) / (zHi - zLo);
-      return Math.max(0, Math.min(DEPTH_COLORS.length - 1, Math.floor(t * DEPTH_COLORS.length)));
-    };
     const cur = this.curIdx < 0 ? (this.live ? -1 : p.n) : this.curIdx;
     const mat = this.materialOn ? this.drawMaterial() : false;
     if (layered && !mat) { this.again = true; return; }   // Material geht nicht: noch einmal ohne Material zeichnen
-    ctx = this.ctx;                                 // alles Weitere liegt über dem Material
-    this.drawCtx = ctx;
     const pathView = {
-      W, H, originX: W / 2 + this.panX, originY: H / 2 + this.panY, center: this.center,
-      yaw: this.yaw, pitch: this.pitch, scale: s, cur, started: this.curIdx >= 0, showRapids: this.showRapids,
+      W, H, originX: f.ox, originY: f.oy, center: this.center,
+      yaw: this.yaw, pitch: this.pitch, scale: this.scale, cur, started: this.curIdx >= 0, showRapids: this.showRapids,
       depthColors: DEPTH_COLORS, rapidColor: RAPID_COLOR, travelColor: TRAVEL_COLOR
     };
-    const rui = rustUiNow();
-    if (rui?.SimPaths && !this.rustGpu) this.rustGpu = new PathRendererRust(rui);
+    if (ui.SimPaths && !this.rustGpu) this.rustGpu = new PathRendererRust(ui);
     const gpuImg = mat || !this.useGpu || !this.rustGpu ? null : this.rustGpu.render(p, pathView);
     // mit Rust liegt die Fläche der Bahnen (oder des Materials) als eigene Ebene zwischen unten und oben
     if (rustBg) this.rustMid = mat ? this.matGpu!.canvas : gpuImg;
-    else if (gpuImg) ctx.drawImage(gpuImg, 0, 0);
-    const drawSet = (done: boolean) => {
-      if (gpuImg || mat) return;
-      const from = done ? 0 : Math.max(0, cur);
-      const to = done ? Math.min(p.n, cur) : p.n;
-      if (to <= from) return;
-      const alpha = done ? 1 : (this.curIdx < 0 ? 0.9 : 0.28);
-      // Eilgänge / Leerfahrten
-      if (this.showRapids) {
-        ctx.setLineDash([4, 4]);
-        ctx.lineWidth = 1;
-        for (const kind of [MOVE_RAPID, 2]) {
-          ctx.strokeStyle = kind === MOVE_RAPID ? RAPID_COLOR : TRAVEL_COLOR;
-          ctx.globalAlpha = alpha * 0.7;
-          ctx.beginPath();
-          for (let i = from; i < to; i++) {
-            if (p.type[i] !== kind) continue;
-            ctx.moveTo(PX(p.x0[i], p.y0[i]), PY(p.x0[i], p.y0[i], p.z0[i]));
-            ctx.lineTo(PX(p.x1[i], p.y1[i]), PY(p.x1[i], p.y1[i], p.z1[i]));
-          }
-          ctx.stroke();
-        }
-        ctx.setLineDash([]);
-      }
-      // Schnitte nach Tiefe
-      ctx.lineWidth = done ? 1.8 : 1.4;
-      ctx.globalAlpha = alpha;
-      for (let b = 0; b < DEPTH_COLORS.length; b++) {
-        ctx.strokeStyle = DEPTH_COLORS[b];
-        ctx.beginPath();
-        let any = false;
-        for (let i = from; i < to; i++) {
-          if (p.type[i] !== MOVE_CUT) continue;
-          if (bucketOf(depthOf(i)) !== b) continue;
-          ctx.moveTo(PX(p.x0[i], p.y0[i]), PY(p.x0[i], p.y0[i], p.z0[i]));
-          ctx.lineTo(PX(p.x1[i], p.y1[i]), PY(p.x1[i], p.y1[i], p.z1[i]));
-          any = true;
-        }
-        if (any) ctx.stroke();
-      }
-      ctx.globalAlpha = 1;
-    };
-    drawSet(false);
-    drawSet(true);
+    else if (gpuImg) this.ctx.drawImage(gpuImg, 0, 0);
+    ui.sim_scene_top(this.ctx, f, p, !!gpuImg, mat);
+  }
 
-    // Aktuelle (halb gefahrene) Bewegung
-    if (!mat && this.curIdx >= 0 && this.curIdx < p.n) {
-      const i = this.curIdx;
-      ctx.strokeStyle = p.type[i] === MOVE_CUT ? "#ffffff" : RAPID_COLOR;
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(PX(p.x0[i], p.y0[i]), PY(p.x0[i], p.y0[i], p.z0[i]));
-      ctx.lineTo(PX(this.tool.x, this.tool.y), PY(this.tool.x, this.tool.y, this.tool.z));
-      ctx.stroke();
-    }
-
-    // Hervorgehobene Zeile (angeklickt in der Bahn oder in der G-Code-Liste)
-    // (nicht beim drehenden Teil der Drehachse – die Bahn liegt dort nicht still)
-    if (this.hiLine >= 0 && !(mat && this.material?.cyl)) {
-      let lo = 0, hi = p.n;
-      while (lo < hi) { const mid = (lo + hi) >> 1; if (p.line[mid] < this.hiLine) lo = mid + 1; else hi = mid; }
-      if (lo < p.n && p.line[lo] === this.hiLine) {
-        ctx.strokeStyle = HILITE_COLOR;
-        ctx.lineWidth = 4;
-        ctx.lineCap = "round";
-        ctx.beginPath();
-        for (let i = lo; i < p.n && p.line[i] === this.hiLine; i++) {
-          ctx.moveTo(PX(p.x0[i], p.y0[i]), PY(p.x0[i], p.y0[i], p.z0[i]));
-          ctx.lineTo(PX(p.x1[i], p.y1[i]), PY(p.x1[i], p.y1[i], p.z1[i]));
-        }
-        ctx.stroke();
-        ctx.lineCap = "butt";
-        // Startpunkt markieren (bei sehr kurzen Stücken sonst kaum zu sehen)
-        ctx.fillStyle = HILITE_COLOR;
-        ctx.beginPath(); ctx.arc(PX(p.x0[lo], p.y0[lo]), PY(p.x0[lo], p.y0[lo], p.z0[lo]), 3.5, 0, Math.PI * 2); ctx.fill();
-      }
-    }
-
-    // ---- Werkzeug ---- (beim Material zeichnet es die Grafikkarte)
-    if (!mat && this.curIdx >= 0) {
-      const t = this.tool;
-      const len = Math.max(8, 25 / Math.max(0.2, s)) ;
-      const tx = PX(t.x, t.y), ty = PY(t.x, t.y, t.z), hx = PX(t.x, t.y), hy = PY(t.x, t.y, t.z + len);
-      ctx.strokeStyle = "rgba(255,255,255,0.85)";
-      ctx.lineWidth = 3;
-      ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(hx, hy); ctx.stroke();
-      ctx.fillStyle = this.live ? "#34d17b" : "#ff4d4d";
-      ctx.beginPath(); ctx.arc(tx, ty, 5, 0, Math.PI * 2); ctx.fill();
-      ctx.strokeStyle = "#0e0e12"; ctx.lineWidth = 1.5; ctx.stroke();
-      // Schatten auf dem Bett (Hilfe für die Tiefe)
-      if (this.pitch > 0.05) {
-        ctx.strokeStyle = "rgba(255,255,255,0.25)";
-        ctx.setLineDash([2, 3]); ctx.lineWidth = 1;
-        ctx.beginPath(); ctx.moveTo(tx, ty); ctx.lineTo(PX(t.x, t.y), PY(t.x, t.y, 0)); ctx.stroke();
-        ctx.setLineDash([]);
-      }
-    }
+  private drawMeasure() {
+    rustUiNow()?.sim_scene_measure?.(this.ctx, this.frame());
   }
 
   /** Rohteil mit Fräser über die Grafikkarte (Rust, als eigene Ebene); false = geht nicht (dann Bahnen) */
@@ -668,12 +463,6 @@ export class SimView {
     });
     if (!img) { this.materialFailed = true; this.onChange(); return false; }
     return true;
-  }
-
-  private gridStep(): number {
-    const pxPerMm = this.scale;
-    for (const st of [1, 5, 10, 20, 50, 100, 200, 500]) if (st * pxPerMm >= 18) return st;
-    return 1000;
   }
 
   /** Farbskala für die Legende */
