@@ -187,6 +187,7 @@ mod stlins;
 mod impmgr;
 mod wcssync;
 mod jobflow;
+mod pltsend;
 #[path = "../src-tauri/src/stlslice.rs"]
 #[allow(dead_code)]
 mod stlslice;

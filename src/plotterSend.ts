@@ -5,9 +5,11 @@
  * job bar) ends the sending after the current small piece; then Rust sends only `PU;` (knife up). What the plotter
  * already has in its own memory it still cuts – that needs the pause key on the plotter. This is not an emergency stop.
  * Only in the app. NOT tried on a real plotter yet.
+ * Starting, Rust's progress events, error texts and the USB list run in Rust (src-ui/pltsend.rs); stopping stays here.
  */
 import { t } from "./i18n/i18n";
 import { cleanSend, type SendSettings } from "./plotterCore";
+import { loadRustUi, rustUiNow } from "./rustUi";
 
 const KEY = "cnc_craft_plotter_send";
 export const PLOTTER_SEND_EVENT = "cnc-plotter-send";
@@ -35,51 +37,37 @@ export function setSendSettings(p: Partial<SendSettings>) {
 
 const inApp = () => typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
-let listening = false;
 let log: (s: string) => void = () => {};
+let inited = false;
 
 function changed() {
   window.dispatchEvent(new Event(PLOTTER_SEND_EVENT));
 }
 
-/** Rust's events: progress and the end of the sending */
-async function listenOnce() {
-  if (listening || !inApp()) return;
-  listening = true;
-  const { listen } = await import("@tauri-apps/api/event");
-  await listen<any>("plotter-send", (e) => {
-    const p = e.payload || {};
-    if (typeof p.sent === "number") {
-      sendState.sent = p.sent; sendState.total = p.total; sendState.waiting = !!p.waiting;
-      changed();
-      return;
-    }
-    sendState.sending = false;
-    sendState.waiting = false;
-    if (p.done) log(t("plt.send.done"));
-    else if (p.stopped) log(t(p.penUp ? "plt.send.stopped" : "plt.send.stoppedNoPu"));
-    else if (p.error) log(sendErrorText(p.error));
-    changed();
-  });
+// Starten, Fortschritt/Ende aus Rusts Ereignissen, Fehlertexte und USB-Liste: src-ui/pltsend.rs
+const host = {
+  t: (k: string, v?: Record<string, string | number>) => t(k, v), log: (s: string) => log(s), inApp, sendState, changed,
+  settings: () => sendSettings,
+  core: () => import("@tauri-apps/api/core"), event: () => import("@tauri-apps/api/event"),
+};
+function ui(): any | null {
+  const u = rustUiNow();
+  if (u && !inited) { inited = true; void u.plt_send_init(host).catch(() => { /* kein Horchen außerhalb der App */ }); }
+  return u;
+}
+async function uiWait(): Promise<any | null> {
+  return ui() ?? (await loadRustUi(), ui());
 }
 
 /** At start: where messages go, and listen to Rust's events */
 export function initPlotterSend(logFn: (s: string) => void) {
   log = logFn;
-  void listenOnce();
+  void loadRustUi().then(() => ui());
 }
 
 /** Rust's refusal as text for the user */
 export function sendErrorText(e: unknown): string {
-  const s = String(e);
-  if (s.includes("already-connected")) return t("plt.send.portUsed");
-  if (s.includes("plotter-busy")) return t("plt.send.busy");
-  if (s.includes("usb-notfound")) return t("plt.send.usbNotFound");
-  if (s.includes("usb-access")) return t("plt.send.usbAccess");
-  if (s.includes("usb-busy")) return t("plt.send.usbBusy");
-  if (s.includes("usb-noprinter")) return t("plt.send.usbNoPrinter");
-  if (s.includes("takes no more data")) return t("plt.send.usbStuck");
-  return t("plt.send.error", { e: s });
+  return ui()?.plt_send_error_text(e) ?? t("plt.send.error", { e: String(e) });
 }
 
 /** A plotter that shows up as a USB printer (no serial port), e.g. the VEVOR cutter */
@@ -89,32 +77,14 @@ export const isUsbPort = (port: string) => port.startsWith("usb:");
 
 /** USB printers Rust finds (empty outside the app) */
 export async function listUsbPlotters(): Promise<UsbPlotter[]> {
-  if (!inApp()) return [];
-  try {
-    const { invoke } = await import("@tauri-apps/api/core");
-    return await invoke<UsbPlotter[]>("plotter_usb_list");
-  } catch { return []; }
+  const u = await uiWait();
+  return u ? await u.plt_usb_list() : [];
 }
 
-/** Start sending (the caller has asked the user before). Returns an error text or null. */
+/** Start sending (the caller has asked the user before). Returns an error text or null. Without the Rust UI: nothing is sent. */
 export async function startSend(text: string): Promise<string | null> {
-  if (!inApp()) return t("plt.onlyApp");
-  if (sendState.sending) return t("plt.send.busy");
-  const s = sendSettings;
-  if (!s.port) return t("plt.send.noPort");
-  await listenOnce();
-  try {
-    const { invoke } = await import("@tauri-apps/api/core");
-    Object.assign(sendState, { sending: true, sent: 0, total: text.length, waiting: false, port: s.port });
-    changed();
-    await invoke("plotter_send", { port: s.port, baud: s.baud, flow: s.flow, text });
-    log(t("plt.send.started", { port: s.port, n: text.length }));
-    return null;
-  } catch (e) {
-    sendState.sending = false;
-    changed();
-    return sendErrorText(e);
-  }
+  const u = await uiWait();
+  return u ? await u.plt_start(text) : t("plt.onlyApp");
 }
 
 /** Stop sending – does nothing harmful when nothing is being sent. Called by the Stop button of the job bar too. */
