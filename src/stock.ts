@@ -16,7 +16,7 @@
  *   - prüfen, ob eine Form auf verbrauchter Fläche liegt (mit Sicherheitsabstand)
  *   - ausgewählte Formen automatisch auf eine freie Stelle schieben
  */
-import { encode, decode, footprintCells, footprintRust, type Footprint } from "./stockCore";
+import { encode, decode, footprintRust, type Footprint } from "./stockCore";
 import { rustOnly } from "./wasm/rustNow";
 import { rustUiNow } from "./rustUi";
 import { getMachineMode, MachineMode } from "./machineMode";
@@ -346,8 +346,8 @@ function footprint(shape: any, s: Stock): Footprint {
   const sig = shapeSig(shape) + "|" + s.cell + "|" + s.x + "|" + s.y + "|" + R + "|" + getMachineMode();
   const c = fpCache.get(shape);
   if (c && c.sig === sig) return c.fp;
-  // Rust rechnet die Zellen (stockgrid.rs); ohne WebAssembly wie bisher hier
-  const fp = footprintRust(shape, s, R) ?? footprintCells(shape, s, R);
+  // Rust rechnet die Zellen (stockgrid.rs); ohne Antwort keine Zellen (dann keine Warnung)
+  const fp = footprintRust(shape, s, R) ?? { cells: [], minC: 0, minR: 0, maxC: -1, maxR: -1 };
   fpCache.set(shape, { sig, fp });
   return fp;
 }

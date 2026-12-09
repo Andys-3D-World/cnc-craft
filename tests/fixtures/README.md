@@ -44,3 +44,7 @@ former TypeScript generators (`laserCam.ts`, `plasmaCam.ts`, removed on 1.12.202
 `lasergcode-make.js` / `plasmagcode-make.js` – see the git history) and are now the pinned reference: `cargo test
 lasergcode`, `cargo test plasmagcode` and `tests/gcodeWasm.test.ts` check the Rust G-code and warnings against them line
 by line.
+
+`stockfootprint-pinned.json` holds, for 63 shape/plate/margin cases, the footprint the former TypeScript `footprintCells`
+(`src/stockCore.ts`, removed 9.12.2026 – in the git history) gave: number of cells, bounds and an FNV-1a checksum of the
+cells in their order. `tests/stockFootprintRust.test.ts` checks the Rust footprint (`stockgrid.rs`) against it.

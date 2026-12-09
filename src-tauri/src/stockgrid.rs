@@ -283,7 +283,7 @@ pub fn footprint_cells(shape: &Value, s: &Grid, big_r: f64) -> Footprint {
 }
 
 /// Fußabdruck für das Fenster (Warnung „liegt auf verbrauchter Fläche“, stockCore.ts): Zellen als c, r nacheinander,
-/// in derselben Reihenfolge wie footprintCells dort
+/// in derselben Reihenfolge wie früher footprintCells dort (festgehalten in tests/fixtures/stockfootprint-pinned.json)
 #[allow(dead_code)] // nur im Fenster (WebAssembly) gebraucht
 pub fn footprint_flat(shape: &Value, s: &Grid, big_r: f64) -> Vec<i32> {
     footprint_cells(shape, s, big_r).cells.iter().flat_map(|&[c, r]| [c as i32, r as i32]).collect()

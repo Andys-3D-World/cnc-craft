@@ -1298,7 +1298,7 @@ fn dispatch_bin(cmd: &str, data: &[u8]) -> Result<Vec<u8>, String> {
             Ok(out)
         }
         // Fußabdruck einer Form auf der Platte (stockgrid.rs): JSON { shape, grid, R }. Antwort: Kopf { n }, dann n Zellen
-        // als i32-Paare (Spalte, Zeile) wie footprintCells in stockCore.ts
+        // als i32-Paare (Spalte, Zeile) für footprintRust in stockCore.ts
         "stock_footprint" => {
             let a: Value = serde_json::from_slice(data).map_err(|e| e.to_string())?;
             let g: stockgrid::Grid = parse(&a, "grid")?;
