@@ -51,6 +51,8 @@ mod milljob;
 #[allow(dead_code)]
 mod twosidedjob;
 #[allow(dead_code)]
+mod toolgroups;
+#[allow(dead_code)]
 mod jobtext;
 mod plotter;
 mod plotsend;

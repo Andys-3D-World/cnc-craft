@@ -419,7 +419,7 @@ impl Lib<'_> {
         self.list[..self.len].iter().position(|t| get(t, "id") == id).map_or(0, |p| p + 1)
     }
     /// Restmaterial-Werkzeug der Form, wenn es passt (kleiner als das eigene, Tasche oder innen)
-    fn rest(&self, s: &Value) -> Option<usize> {
+    pub(crate) fn rest(&self, s: &Value) -> Option<usize> {
         let m = mode_of(s);
         if !matches!(m.as_str(), Some("pocket" | "inside")) {
             return None;

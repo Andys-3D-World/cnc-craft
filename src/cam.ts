@@ -1,8 +1,7 @@
 import { save } from "@tauri-apps/plugin-dialog";
 import { writeFile } from "@tauri-apps/plugin-fs";
-import { toolForShape, getTools, getTool, MillingTool, cutDiameter } from "./toolLibrary";
+import { toolForShape, getTools, activeTool, MillingTool, cutDiameter } from "./toolLibrary";
 import { shapeBounds } from "./shapeTransform";
-import { expandOps } from "./ops";
 import { arcFit, fitArcs } from "./arcFit";
 import { t, ascii, tMm } from "./i18n/i18n";
 import { isLaser, isLathe, isMill, isPlasma, isPlotter } from "./machineMode";
@@ -18,12 +17,12 @@ import { state as appState } from "./main";
 import { twoSidedJob } from "./twoSidedJob";
 import type { Side } from "./twoSided";
 import { withPost, postedText, postFileName, postExtensions } from "./post/postExport";
-import { millJob, jobTools } from "./camJob";
+import { millJob, jobTools, nonFinite } from "./camJob";
 import { askRust, askRustNow, gcodeLog, refusalText, type Asked, type RustWarn } from "./gcodeRust";
 import { runPostSync, runPostRust, RustRefused, type PostGen } from "./camPost";
 import { laserJob, laserBody } from "./laserJob";
 import { plasmaJob } from "./plasmaJob";
-import { rustOnly } from "./wasm/rustNow";
+import { rustOnly, rustNow } from "./wasm/rustNow";
 
 const MM_TO_PIXEL = 2;
 // FIX: TextEncoder wandelt Strings in das Byte-Format um, das writeFile braucht
@@ -45,63 +44,26 @@ export let lastSectionTools: (MillingTool | null)[] = [];
 export interface ToolGroup { tool: MillingTool | null; shapes: any[] }
 
 /**
- * Teilt die Formen nach Werkzeug auf und legt die Reihenfolge fest:
- *  1. Werkzeuge ohne "Außen"-Konturen zuerst (Gravieren, Löcher, Taschen)
- *  2. Werkzeuge, die Teile ausschneiden, zuletzt – sonst liegt das Teil schon lose
- *  3. sonst: kleineres Werkzeug zuerst, dann Reihenfolge in der Bibliothek
+ * Teilt die Formen nach Werkzeug auf und legt die Reihenfolge fest (Übersicht „Werkzeuge im Auftrag“) – gerechnet in
+ * Rust (src-tauri/src/toolgroups.rs, als WebAssembly), dieselbe Ordnung wie im G-Code:
+ *  1. Gewinde zum Schluss, 2. Werkzeuge, die Teile ausschneiden, zuletzt, 3. sonst kleineres Werkzeug zuerst, dann
+ *  Reihenfolge in der Bibliothek; Restmaterial ({ restOf: Form }) als eigener Durchgang mit dem kleineren Werkzeug
  */
 export function orderToolGroups(shapes: any[]): ToolGroup[] {
-  const map = new Map<string, ToolGroup>();
-  // weitere Bearbeitungen je Form (Tasche, Fase, Ausschneiden …) – jede wie eine eigene Form (ops.ts)
-  for (const s of expandOps(shapes)) {
-    const tool = toolForShape(s);
-    const key = tool ? tool.id : "";
-    if (!map.has(key)) map.set(key, { tool, shapes: [] });
-    map.get(key)!.shapes.push(s);
-  }
   const lib = getTools();
-  const cutsOut = (g: ToolGroup) => g.shapes.some(s => (s.millingMode || "outside") === "outside") ? 1 : 0;
-  // Gewinde immer zum Schluss: das Kern-Loch bzw. der Bolzen muss vorher fertig sein
-  const threads = (g: ToolGroup) => g.shapes.some(s => s.millingMode === "thread") ? 1 : 0;
-  const sorted = [...map.values()].sort((a, b) =>
-    threads(a) - threads(b)
-    || cutsOut(a) - cutsOut(b)
-    || (a.tool?.diameter ?? 0) - (b.tool?.diameter ?? 0)
-    || lib.indexOf(a.tool as MillingTool) - lib.indexOf(b.tool as MillingTool));
-  return withRestGroups(sorted);
-}
-
-/** Werkzeug für das Restmaterial dieser Form (kleiner als das eigene), sonst null */
-export function restToolFor(s: any): MillingTool | null {
-  const mode = s.millingMode || "outside";
-  if (mode !== "pocket" && mode !== "inside") return null;
-  const rest = getTool(s.restToolId), own = toolForShape(s);
-  return rest && own && rest.id !== own.id && rest.diameter < own.diameter ? rest : null;
-}
-
-/**
- * RESTMATERIAL: Formen mit restToolId bekommen nach ihrem Werkzeug einen zweiten Durchgang mit dem kleineren
- * Werkzeug (Eintrag { restOf: Form } in dessen Gruppe). Schneidet eine Gruppe auch Teile aus, wird sie geteilt:
- * erst innen (großes Werkzeug), dann Restmaterial, dann ausschneiden – sonst wäre das Teil schon lose.
- */
-function withRestGroups(groups: ToolGroup[]): ToolGroup[] {
-  const out: ToolGroup[] = [];
-  const push = (g: ToolGroup) => {
-    if (!g.shapes.length) return;
-    const last = out[out.length - 1];
-    if (last && last.tool === g.tool) last.shapes.push(...g.shapes); else out.push(g);
+  const at = activeTool ? lib.indexOf(activeTool) : -1;
+  const list: MillingTool[] = activeTool && at < 0 ? [...lib, activeTool] : lib;
+  type Item = { at: number } | { shape: any } | { restOf: Item; id: string };
+  const r = rustNow<{ tool: number | null; shapes: Item[] }[]>("tool_groups",
+    { shapes, lib: list, libLen: lib.length, active: activeTool ? (at < 0 ? lib.length : at) : null }, nonFinite);
+  if (!r) throw new Error("tool groups: no answer from Rust (WebAssembly)");
+  const one = (i: Item): any => {
+    if ("at" in i) return shapes[i.at];
+    if ("shape" in i) return i.shape;
+    const s = one(i.restOf);
+    return { restOf: s, millingMode: s.millingMode, id: i.id };
   };
-  for (const g of groups) {
-    const rests = new Map<MillingTool, any[]>();
-    for (const s of g.shapes) { const r = restToolFor(s); if (r) { if (!rests.has(r)) rests.set(r, []); rests.get(r)!.push({ restOf: s, millingMode: s.millingMode, id: s.id + "#rest" }); } }
-    if (!rests.size) { push({ tool: g.tool, shapes: [...g.shapes] }); continue; }
-    const outer = g.shapes.filter(s => (s.millingMode || "outside") === "outside");
-    push({ tool: g.tool, shapes: g.shapes.filter(s => !outer.includes(s)) });
-    // größeres Restwerkzeug zuerst
-    [...rests.entries()].sort((a, b) => b[0].diameter - a[0].diameter).forEach(([tool, list]) => push({ tool, shapes: list }));
-    push({ tool: g.tool, shapes: outer });
-  }
-  return out;
+  return r.map(g => ({ tool: g.tool === null ? null : list[g.tool], shapes: g.shapes.map(one) }));
 }
 
 /**
