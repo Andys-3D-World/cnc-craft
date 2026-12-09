@@ -8,8 +8,6 @@ import { PLASMA_CUT, type LiveCarve } from "./simCarve";
 import { materialTile, isWoody } from "../materialView";
 import { CHUNK, ChunkGrid } from "./carveChunks.ts";
 import { cornerRadius, faces, perimeter } from "../rotaryStock";
-import { bedMesh, carriageMesh, clampMesh, gantryMesh, rollers, rotaryChuck, rotaryFixed } from "./machineMesh";
-import { beamMesh, headMesh } from "./machineMesh";
 import type { Material } from "../materialView";
 import type { ToolHolder } from "./simCarve";
 import type { ToolGeom } from "../toolGraphics";
@@ -32,7 +30,7 @@ export interface MaterialView {
 export interface MachineEnv { bedW: number; bedH: number; zones: { pts: { x: number; y: number }[]; height: number }[]; rollerDia: number | null }
 
 
-// Laserkopf, Plasma-Brenner und Strahl stehen in machineMesh.ts (Zwilling in Rust: src-ui/machmesh.rs)
+// Laserkopf, Plasma-Brenner und Strahl baut Rust (src-ui/machmesh.rs)
 
 /**
  * Fräser mit Nuten, Schaft, Spannmutter und Spindel; der Umriss ist derselbe, mit dem gefräst wird.
@@ -86,10 +84,10 @@ export class MaterialRendererRust {
 
   constructor(private ui: any) {}
 
-  /** Laserkopf / Brenner: aus Rust (machmesh.rs: zwei Eckenzahlen, dann die Netze), sonst TypeScript */
+  /** Laserkopf / Brenner aus Rust (machmesh.rs: zwei Eckenzahlen, dann die Netze) */
   private head(kind: "laser" | "plasma"): { solid: Float32Array; ghost: Float32Array } {
-    const m: Float32Array | undefined = this.ui.machine_part?.("head", JSON.stringify({ kind }));
-    if (!m || m.length < 2) return headMesh(kind);
+    const m: Float32Array = this.ui.machine_part("head", JSON.stringify({ kind }));
+    if (m.length < 2) return { solid: new Float32Array(0), ghost: new Float32Array(0) };
     const a = 2 + m[0] * 10, b = a + m[1] * 10;
     return { solid: m.subarray(2, a), ghost: m.subarray(a, b) };
   }
@@ -164,7 +162,7 @@ export class MaterialRendererRust {
         const tk = tool.kind, key = tk === "mill" ? tool.holder : tk;
         if (this.meshKey !== key) {
           const ms = tk === "mill" ? toolMesh(tool.geom, tool.holder, () => { this.meshKey = null; this.onReady?.(); }) : this.head(tk);
-          const beam = tk === "mill" ? new Float32Array(0) : this.ui.machine_part ? this.ui.machine_part("beam", JSON.stringify({ kind: tk })) as Float32Array : beamMesh(tk);
+          const beam = tk === "mill" ? new Float32Array(0) : this.ui.machine_part("beam", JSON.stringify({ kind: tk })) as Float32Array;
           const all = new Float32Array(ms.solid.length + ms.ghost.length + beam.length);
           all.set(ms.solid); all.set(ms.ghost, ms.solid.length); all.set(beam, ms.solid.length + ms.ghost.length);
           r.tool_mesh(all, ms.solid.length / 10, ms.ghost.length / 10, beam.length / 10);
@@ -179,22 +177,21 @@ export class MaterialRendererRust {
         const key = JSON.stringify([c.kind, c.T, c.x0, c.nx, c.cell, c.y0, c.ny, !!c.cyl, c.cyl?.R, c.cyl?.alongY, c.cyl?.stock, e, Math.round(head)]);
         if (key !== this.envKey) {
           const parts: Record<string, Float32Array> = {};
-          // Netze aus Rust (src-ui/machmesh.rs, Zwilling von machineMesh.ts); ältere Rust-Fassung: TypeScript
-          const rs: ((name: string, spec: object) => Float32Array) | null = this.ui.machine_part
-            ? (name, spec) => this.ui.machine_part(name, JSON.stringify(spec)) : null;
+          // Netze aus Rust (src-ui/machmesh.rs)
+          const rs = (name: string, spec: object): Float32Array => this.ui.machine_part(name, JSON.stringify(spec));
           if (c.cyl) {
             const R = c.cyl.R, C = cornerRadius(c.cyl.stock), x0 = c.x0, x1 = c.x0 + c.nx * c.cell;
-            if (e.rollerDia) parts.fixed = rs ? rs("rollers", { x0, x1, r: R, dia: e.rollerDia }) : rollers(x0, x1, R, e.rollerDia);
+            if (e.rollerDia) parts.fixed = rs("rollers", { x0, x1, r: R, dia: e.rollerDia });
             else {
-              parts.chuck = rs ? rs("chuck", { x0, r: C }) : rotaryChuck(x0, C);
-              parts.fixed = rs ? rs("fixed", { x0, x1, r: C }) : rotaryFixed(x0, x1, C);
+              parts.chuck = rs("chuck", { x0, r: C });
+              parts.fixed = rs("fixed", { x0, x1, r: C });
             }
           } else {
             const spec = { kind: c.kind, w: e.bedW, h: e.bedH, t: c.T, head, zones: e.zones };
-            parts.bed = rs ? rs("bed", spec) : bedMesh(c.kind, e.bedW, e.bedH, c.T);
-            parts.clamps = rs ? rs("clamps", spec) : clampMesh(e.zones, c.T);
-            parts.gantry = rs ? rs("gantry", spec) : gantryMesh(c.kind, e.bedW, c.T, head);
-            parts.carriage = rs ? rs("carriage", spec) : carriageMesh(c.kind, head);
+            parts.bed = rs("bed", spec);
+            parts.clamps = rs("clamps", spec);
+            parts.gantry = rs("gantry", spec);
+            parts.carriage = rs("carriage", spec);
           }
           let n = 0;
           for (const p of Object.values(parts)) n += p.length;

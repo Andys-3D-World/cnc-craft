@@ -1,7 +1,7 @@
 //! MASCHINE IN DER SIMULATION (Schalter „Rust“): Bett (Opferplatte, Wabe, Lamellen), Portal, Schlitten, Spannpratzen,
 //! Futter und Reitstock oder Rollen der Drehachse, dazu Laserkopf und Plasma-Brenner mit Strahl. Wie
-//! src/sim/machineMesh.ts und headMesh/beamMesh in src/sim/simCarveGl.ts, Punkt für Punkt (Test unten gegen
-//! tests/fixtures/machmesh-cases.json, geschrieben von tests/machineMesh.test.ts).
+//! früher src/sim/machineMesh.ts, Punkt für Punkt (Test unten gegen tests/fixtures/machmesh-cases.json – die festen Zahlen
+//! der alten TypeScript-Fassung; nicht neu schreiben).
 //! Nur gezeichnet, ohne Maße der echten Maschine. Je Punkt 10 Zahlen: Lage, Normale, Farbe mit Deckkraft.
 
 use crate::jsmath::{cos, sin};
@@ -488,6 +488,83 @@ mod tests {
         assert_eq!(m.len(), (6 + 4 * 6) * 10);
         // Wände zeigen nach außen: erste Wand (y = 0) mit Normale −y
         assert_eq!((m[60 + 3], m[60 + 4]), (0.0, -1.0));
+    }
+
+    /// Dreiecke vollständig, Zahlen endlich, Normalen Länge 1, Deckkraft in (0, 1] (früher tests/machineMesh.test.ts)
+    fn check(m: &[f64], name: &str) {
+        assert!(m.len() % 30 == 0 && m.iter().all(|v| v.is_finite()), "{name}");
+        for p in m.chunks_exact(10) {
+            let n = (p[3] * p[3] + p[4] * p[4] + p[5] * p[5]).sqrt();
+            assert!((n - 1.0).abs() < 1e-4, "{name} Normale {n}");
+            assert!(p[9] > 0.0 && p[9] <= 1.0, "{name} Deckkraft {}", p[9]);
+        }
+    }
+    fn range(m: &[f64], k: usize) -> (f64, f64) {
+        m.chunks_exact(10).fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), p| (a.min(p[k]), b.max(p[k])))
+    }
+    const KINDS: [Kind; 3] = [Kind::Mill, Kind::Laser, Kind::Plasma];
+
+    #[test]
+    fn beds_lie_under_the_stock_also_for_very_large_machines() {
+        for k in KINDS {
+            for (w, h) in [(300.0, 180.0), (3000.0, 1500.0), (40.0, 40.0)] {
+                let m = bed(k, w, h, 12.0);
+                check(&m, "bed");
+                assert!(range(&m, 2).1 < -11.9, "{}", range(&m, 2).1);
+                assert!(m.len() < 400000, "zu groß {}", m.len());
+            }
+        }
+    }
+
+    #[test]
+    fn gantry_and_carriage_stay_behind_the_tool_and_above_the_stocks_middle() {
+        for k in KINDS {
+            let (g, c) = (gantry(k, 300.0, 10.0, 60.0), carriage(k, 60.0));
+            check(&g, "gantry");
+            check(&c, "carriage");
+            assert!(range(&g, 1).0 > 10.0 && range(&c, 1).0 > 10.0);
+            assert!(range(&c, 2).0 > 0.0);
+        }
+    }
+
+    #[test]
+    fn clamps_height_winding_and_degenerate_outlines() {
+        let sq = vec![(0.0, 0.0), (20.0, 0.0), (20.0, 10.0), (0.0, 10.0)];
+        let mut rev = sq.clone();
+        rev.reverse();
+        let mut closed = sq.clone();
+        closed.push(sq[0]);
+        let zone = |pts: &[(f64, f64)], height: f64| Zone {
+            pts: pts.iter().map(|&(x, y)| Pt { x, y }).collect(),
+            height,
+        };
+        for pts in [&sq, &rev, &closed] {
+            let m = clamps(&[zone(pts, 15.0)], 8.0);
+            check(&m, "clamp");
+            assert_eq!(range(&m, 2), (-8.0, 15.0));
+            assert_eq!(range(&m, 0), (0.0, 20.0));
+            // Seitenflächen zeigen nach außen
+            for p in m.chunks_exact(10).filter(|p| p[5] == 0.0) {
+                assert!((p[0] - 10.0) * p[3] + (p[1] - 5.0) * p[4] > 0.0);
+            }
+        }
+        assert!(clamps(&[zone(&[(0.0, 0.0), (1.0, 0.0)], 3.0)], 5.0).is_empty());
+        assert!(clamps(&[], 5.0).is_empty());
+    }
+
+    #[test]
+    fn rotary_chuck_holds_outside_the_stock_rollers_touch_it_from_below() {
+        for r in [3.0, 25.0, 120.0] {
+            let c = chuck(0.0, r);
+            check(&c, "chuck");
+            assert!(range(&c, 0).1 <= 0.0);
+            check(&rotary_fixed(0.0, 100.0, r), "fixed");
+            let m = rollers(0.0, 100.0, r, 30.0);
+            check(&m, "rollers");
+            let min = m.chunks_exact(10).map(|p| (p[1] * p[1] + p[2] * p[2]).sqrt()).fold(f64::INFINITY, f64::min);
+            assert!(min >= r - 0.3, "Rolle im Teil: {min} < {r}");
+            assert!(min <= r + 1.5, "Rolle berührt nicht: {min} > {r}");
+        }
     }
 
     #[test]
