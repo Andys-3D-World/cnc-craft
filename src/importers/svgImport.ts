@@ -8,8 +8,7 @@
  * Texte in SVG werden NICHT übernommen (dafür "Objekt in Pfad umwandeln" im Grafikprogramm).
  */
 import { emptyResult, type ImportResult, type Pt } from "./common.ts";
-import { rustNowBin, rustOnly } from "../wasm/rustNow.ts";
-import { subsOk } from "./svgSubs.ts";
+import { rustNowBin } from "../wasm/rustNow.ts";
 
 type Tr = (k: string, p?: Record<string, string | number>) => string;
 type Head = { err?: string; paths: [number, boolean, string | null, string | null][]; circles: [string | null, string | null][];
@@ -45,9 +44,3 @@ export function svgResult(h: Head, body: ArrayBuffer, t: Tr): ImportResult {
   return res;
 }
 
-type SvgSub = { pts: Pt[]; closed: boolean };
-/** Pfad-Daten ("d") in Teilpfade – nur in Rust (importsvg.rs, import_svg als WebAssembly); ohne brauchbare Antwort ein Fehler */
-export function parsePathData(d: string, tol: number): SvgSub[] {
-  return rustOnly<SvgSub[]>("import_svg", { paths: [[d, tol]], transforms: [] }, "svg path",
-    (r: any) => (Array.isArray(r?.paths) && r.paths.length === 1 ? r.paths[0] : null), subsOk);
-}

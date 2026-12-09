@@ -91,29 +91,7 @@ export function cleanCutData(x: any): CutData | null {
   };
 }
 
-/** Gilt das cutData für dieses Werkzeug? (gleiche Kennung und gleicher Ø) */
-export function cutDataFits(cd: CutData, tool: Pick<CutTool, "id" | "diameter"> | null): boolean {
-  return !!tool && cd.toolId === tool.id && Math.abs(cd.d - tool.diameter) < 1e-3;
-}
-
 export type ResolvedCut = { feedrate: number; rpm: number; stepZ: number; plungeFeed: number; label: string };
-
-/**
- * Für den G-Code: die Werte, mit denen diese Form gefräst wird, oder null = Werkzeug-Werte (kein cutData, kaputt oder
- * für ein anderes Werkzeug). Grenzen werden hier noch einmal angewendet: sie können sich seit dem Anwenden geändert
- * haben, und Projektdateien können alles enthalten.
- */
-export function resolveCut(raw: unknown, tool: CutTool | null, st: CutLimits): ResolvedCut | null {
-  if (raw === undefined || raw === null) return null;
-  // nur Rust (cutdata.rs, op "resolve", als WebAssembly) – null = keine eigenen Werte (das Werkzeug gilt)
-  return rustOnly<ResolvedCut | null>("cut_data_check", { job: JSON.parse(JSON.stringify({ op: "resolve", raw, tool, st })) }, "resolveCut", (x: unknown) => x,
-    (x: any) => x === null || (typeof x === "object" && Object.values(x).every(v => typeof v !== "number" || Number.isFinite(v))));
-}
-
-/** Passt das Profil zum Fräser? false = Profil für einen anderen Ø (ohne Ø-Angabe im Profil: keine Warnung) */
-export function profileFitsDiameter(p: Pick<MillProfile, "diameter">, diameter: number): boolean {
-  return !p.diameter || Math.abs(p.diameter - diameter) < 1e-3;
-}
 
 // ---------------------------------------------------------------------
 // Speicher

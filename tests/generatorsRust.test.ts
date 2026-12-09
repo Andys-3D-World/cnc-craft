@@ -6,13 +6,14 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { livingHinge, suggestForThickness, HINGE_PATTERNS, type HingeOptions } from "../src/livingHinge.ts";
+import { HINGE_PATTERNS, type HingeOptions } from "../src/livingHinge.ts";
 import { VENT_PATTERNS, VENT_SHAPES, type VentOptions } from "../src/vent.ts";
 import { vent } from "./rustGen.ts";
 import { type ScaleOptions } from "../src/scales.ts";
 import { scale } from "./rustGen.ts";
 import { MANDALA_CENTERS, MANDALA_EDGES, MOTIFS, type MandalaOptions } from "../src/mandala.ts";
 import { mandala, near } from "./rustGen.ts";
+import { livingHinge, suggestForThickness } from "./camParts.ts";
 
 const file = new URL("./fixtures/generators-cases.json.gz", import.meta.url);
 type Job = { kind: "hinge"; hinge: HingeOptions } | { kind: "vent"; vent: VentOptions } | { kind: "scale"; scale: ScaleOptions } | { kind: "mandala"; mandala: MandalaOptions };

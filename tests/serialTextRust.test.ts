@@ -7,8 +7,9 @@ import "./rustGen.ts"; // loads the WebAssembly
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { rustNow } from "../src/wasm/rustNow.ts";
-import { parseCsv, fillIn, varsFor, placeholderNames, type Csv } from "../src/editor/serialText.ts";
+import { fillIn, varsFor, type Csv } from "../src/editor/serialText.ts";
 import { pinned } from "./pinned.ts";
+import { parseCsv, placeholderNames } from "./camParts.ts";
 
 let seed = 11;
 const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;

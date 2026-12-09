@@ -75,27 +75,6 @@ export function skinFacts(shapes: any[]): SkinFacts[] | null {
   return factsOk(r, shapes.length) ? (r as SkinFacts[]) : null;
 }
 
-/** The same for one shape that goes into a job: without an answer the job is not built (the G-code is Rust anyway) */
-export function skinFactsSure(shape: any): SkinFacts {
-  const f = skinFacts([shape]);
-  if (!f) throw new Error("onion skin: no usable answer from Rust (WebAssembly)");
-  return f[0];
-}
-
-/**
- * Passes of a cut with onion skin – only Rust (the same plan the G-code uses).
- * @param depth       cut depth of the shape (negative, like millingDepth)
- * @param stepZ       depth per pass (positive)
- * @param stockUnder  two-sided milling: material left under the top at this place, positive mm. Missing = the cut depth is the underside
- */
-export function skinPlan(depth: number, stepZ: number, s: SkinSettings, stockUnder?: number): { plan: SkinPlan | null; problem: SkinProblem | null } {
-  const under = typeof stockUnder === "number" && Number.isFinite(stockUnder) ? stockUnder : null;
-  const r = rustNow<any[]>("skin_check", { calls: [["plan", depth, stepZ, { h: s.h, cut: s.cut, feed: s.feed }, under]] })?.[0];
-  if (!r || !("plan" in r) || (r.plan !== null && !(Number.isFinite(r.plan.floor) && Number.isFinite(r.plan.skin) && Array.isArray(r.plan.passes))))
-    throw new Error("onion skin plan: no usable answer from Rust (WebAssembly)");
-  return r;
-}
-
 // ---------------------------------------------------------------------
 // The notes in the G-code – the simulation and the setup sheet read the onion skin from them, so it also works
 // for a program that was saved and loaded again

@@ -55,8 +55,6 @@ export function setBedGuards(running: () => boolean, connected: () => MachineMod
 export function bedName(i?: number): string { return ui()?.bd_name(i) ?? ""; }
 export function bedCount(): number { return ui()?.bd_count() ?? 1; }
 export function activeBed(): number { return ui()?.bd_active() ?? 0; }
-/** Machine type of a bed */
-export function bedMode(i?: number): MachineMode { return ui()?.bd_mode(i) ?? getMachineMode(); }
 /** Next bed after `from` with the same machine type (-1 = none: make a new one) – nesting never spills onto another machine */
 export function nextBedSameMode(from?: number): number { return ui()?.bd_next_same(from) ?? -1; }
 /** All shape lists of all beds and sides (the active bed live) */
@@ -99,7 +97,6 @@ export function applyPieces(id: string, list: { name: string; shapes: any[] }[])
 export function allBedsBounds(): Bounds { return ui()?.bd_all_bounds() ?? { minX: Infinity, minY: Infinity, maxX: -Infinity, maxY: -Infinity }; }
 export function switchBed(i: number): boolean { return !!ui()?.bd_switch(i); }
 export function addBed(): number { return ui()?.bd_add() ?? 0; }
-export function removeBed(i: number) { ui()?.bd_remove(i); }
 /** Formen (mit ihren ganzen Gruppen) vom aktiven Bett auf ein anderes legen – Lage bleibt gleich */
 export function moveToBed(ids: string[], target: number): number { return ui()?.bd_move_to(ids, target) ?? 0; }
 /** Formen eines Bettes (das aktive zählt live) */

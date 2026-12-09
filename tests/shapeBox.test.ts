@@ -2,10 +2,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import polygonClipping from "polygon-clipping";
-import { shapeOutline, sizedArea, packArea, unpackArea, SHAPE_KINDS, type ShapeBoxOptions, type ShapeKind } from "../src/shapeBox.ts";
+import { sizedArea, packArea, SHAPE_KINDS, type ShapeBoxOptions, type ShapeKind } from "../src/shapeBox.ts";
 import { shapeBox } from "./rustGen.ts";
-import { pointInPoly } from "./geomCheck.ts"; // the tests' own reference
-import { bounds } from "../src/nameConnect.ts";
+import { pointInPoly, bounds } from "./geomCheck.ts";
+import { shapeOutline } from "./camParts.ts";
+ // the tests' own reference
 
 type Pt = { x: number; y: number };
 const base = { h: 60, t: 3, kerf: 0, finger: 10, lid: true, rim: 3, bend: 9, tool: 0 };
@@ -136,9 +137,8 @@ test("Fräse: Wandstücke bekommen Dogbones, Flex-Wände nie", () => {
 test("Alle Formen haben eine Kontur; Einstellungen überleben Speichern und Laden", () => {
   for (const k of SHAPE_KINDS) if (k !== "letter" && k !== "custom") assert.ok(shapeOutline(k).length >= 1, k);
   const heart = sizedArea(shapeOutline("heart"), 120);
-  const back = unpackArea(JSON.parse(JSON.stringify(packArea(heart))));
+  // the saved rings, closed again (the window reads them back in Rust, unpack_area in src-ui/orn.rs)
+  const back = packArea(heart).map(r => [[...r, r[0]]]) as any;
   assert.equal(shapeBox({ ...base, wall: "flex", area: back }).error, "");
   assert.ok(JSON.stringify(packArea(heart)).length < 32000);
-  assert.deepEqual(unpackArea("kaputt"), []);
-  assert.deepEqual(unpackArea([[["a", 1]]]), []);
 });

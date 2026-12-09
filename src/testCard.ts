@@ -63,51 +63,11 @@ export interface CardResult { items: Item[]; placed: Placed[]; left: PanelId[]; 
 
 export const KERF_TAB = 4;    // Breite des Stegs am Probestück in mm
 
-/** Blöcke im G-Code: ohne Stufe wie bisher zuerst, danach die Karte nach Stufen. Ohne Karte unverändert */
-export function orderByStage<T extends { cardStage?: number }>(blocks: T[]): T[] {
-  if (!blocks.some(b => b.cardStage !== undefined)) return blocks;
-  const card = blocks.filter(b => b.cardStage !== undefined).map((b, i) => ({ b, i })).sort((a, b) => a.b.cardStage! - b.b.cardStage! || a.i - b.i).map(x => x.b);
-  return [...blocks.filter(b => b.cardStage === undefined), ...card];
-}
-
 // =====================================================================
 // NACH DEM LASERN: bestes Feld ablesen
 // =====================================================================
 
 export interface ReadCell { r: number; c: number; power: number; speed: number; interval: number; air: boolean; v?: number; scanMm?: number; zOff?: number }
-
-/** Felder eines Bereichs aus den Formen der Karte lesen – nur, was wirklich dort liegt. Formen können aus fremden Dateien kommen */
-export function readCells(shapes: any[], panel: string): ReadCell[] {
-  const seen = new Map<string, ReadCell>();
-  const n = (v: any, min: number, max: number) => { const x = Number(v); return Number.isFinite(x) && x >= min && x <= max ? x : NaN; };
-  for (const s of shapes) {
-    const c = s?.cardCell, o = s?.laserOverride;
-    if (!c || !o || c.p !== panel) continue;
-    const power = n(o.power, 0, 100), speed = n(o.speed, 1, 100000), interval = n(o.interval, 0.01, 10), r = n(c.r, 0, 99), col = n(c.c, 0, 99);
-    if ([power, speed, interval, r, col].some(Number.isNaN)) continue;
-    const v = Number(c.v), scan = Number(o.scanMm), z = Number(o.zOff);
-    seen.set(`${r}|${col}`, { r, c: col, power, speed, interval, air: o.air === true,
-      ...(Number.isFinite(v) ? { v } : {}), ...(Number.isFinite(scan) ? { scanMm: scan } : {}), ...(Number.isFinite(z) ? { zOff: z } : {}) });
-  }
-  return [...seen.values()].sort((a, b) => a.r - b.r || a.c - b.c);
-}
-
-/** Werte der Vorlage aus dem gewählten Feld. interval: Wert aus dem Linienabstand-Bereich, falls dort eines gewählt wurde */
-export function presetFromCell(cell: ReadCell, kind: "engrave" | "cut", o: { material: string; thickness: number }, name: string, note: string, interval?: ReadCell): Record<string, unknown> {
-  return {
-    name, mode: kind === "engrave" ? "fill" : "line", power: cell.power, speed: cell.speed, fillPower: cell.power, fillSpeed: cell.speed,
-    passes: 1, interval: interval?.v ?? cell.interval, angle: 0, air: cell.air, leadIn: 0,
-    material: String(o.material).slice(0, 60), thickness: o.thickness, notes: note
-  };
-}
-
-/** Name der Vorlage: Material, Dicke, Art, Werte */
-export function presetName(material: string, thickness: number, kindText: string, cell: ReadCell): string {
-  const m = material.trim() || "?";
-  return `${m} ${thickness > 0 ? thickness + " mm " : ""}${kindText} ${cell.power} % ${cell.speed} mm/min`.slice(0, 120);
-}
-
-
 
 /** Gemessene Schnittbreite in die gespeicherten Werte eines Generators schreiben. nested: Werte liegen je Variante (Vogelhaus) */
 export function withKerf(raw: string | null, kerf: number, nested: string[] = []): string {

@@ -2,8 +2,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { MultiPolygon } from "polygon-clipping";
-import { iconLines, fitLines, dividerLines, ICON_KINDS, MOTIF_KINDS, type Box, type XY } from "../src/birthLetter.ts";
-import { boxFits, makeGrid, placeBox, widestBand } from "./camParts.ts"; // the grid in the letter lives only in Rust (birthletter.rs)
+import { MOTIF_KINDS, type Box, type XY } from "../src/birthLetter.ts";
+import { boxFits, makeGrid, placeBox, widestBand, iconLines, fitLines, dividerLines, ICON_KINDS } from "./camParts.ts"; // the grid in the letter lives only in Rust (birthletter.rs)
 import { layoutBirth } from "./rustGen.ts";
 
 /** Buchstabe L: Stamm 60 breit, Fuß 140 × 60, Höhe 200 */

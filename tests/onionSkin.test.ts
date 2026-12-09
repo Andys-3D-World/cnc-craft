@@ -4,11 +4,8 @@ import "./rustGen.ts"; // loads the WebAssembly (the G-code summary is read only
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import {
-  skinPlan,
-  SKIN_DEFAULT, SKIN_MIN, SKIN_MAX, SKIN_FEED_MIN, type SkinSettings,
-} from "../src/onionSkin.ts";
-import { depthPasses, skinFeed, skinFits, skinFromGcode, skinNotePatterns, skinRole, skinSettings } from "./camParts.ts"; // only in Rust (onionskin.rs)
+import { SKIN_DEFAULT, SKIN_MIN, SKIN_MAX, SKIN_FEED_MIN, type SkinSettings } from "../src/onionSkin.ts";
+import { depthPasses, skinFeed, skinFits, skinFromGcode, skinNotePatterns, skinRole, skinSettings, skinPlan } from "./camParts.ts"; // only in Rust (onionskin.rs)
 import { depthIssues } from "./camParts.ts"; // only in Rust (twosided.rs)
 import type { Removal } from "../src/twoSided.ts";
 import { lintGcode } from "../src/gcodeLint.ts";

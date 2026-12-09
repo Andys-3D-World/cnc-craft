@@ -11,8 +11,9 @@ import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import { rust, near } from "./rustGen.ts";
 import type { MultiPolygon } from "polygon-clipping";
-import { bounds, union, unionMany, grow, overlapScores, clipLines, outlineLines, rotateArea, scaleLines, type ScoreLine, type XY } from "../src/nameConnect.ts";
-import { inRegion } from "./geomCheck.ts"; // the tests' own reference (the program: only Rust)
+import { type ScoreLine, type XY } from "../src/nameConnect.ts";
+import { inRegion, bounds, scaleLines } from "./geomCheck.ts";
+import { union, unionMany, grow, overlapScores, clipLines, outlineLines, rotateArea } from "./camParts.ts"; // the tests' own reference (the program: only Rust)
 
 const file = new URL("./fixtures/nameconnect-cases.json.gz", import.meta.url);
 const ring = (cx: number, cy: number, r: number, n = 32, rx = r): XY[] => { const p = Array.from({ length: n }, (_, i) => [cx + rx * Math.cos(2 * Math.PI * i / n), cy + r * Math.sin(2 * Math.PI * i / n)] as XY); return [...p, p[0]]; };

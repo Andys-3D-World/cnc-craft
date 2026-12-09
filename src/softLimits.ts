@@ -64,17 +64,3 @@ export interface LimitResult {
   noSettings: ("X" | "Y" | "Z")[];  // $13x fehlt
   notHomed: boolean;
 }
-
-/**
- * Erlaubter Maschinen-Bereich einer Achse aus Weg und aktueller Position, oder null, wenn nicht eindeutig.
- * Normal: [−Weg, 0]. Nur mit umgekehrter Achse und positiver Position: [0, +Weg] (Nullpunkt an der Referenz).
- */
-export function axisRange(travel: number, mpos: number, inverted: boolean, pulloff = 1): [number, number] | null {
-  if (!(travel > 0) || !isFinite(mpos)) return null;
-  const tol = Math.max(1, pulloff || 0) + 0.5;
-  if (mpos < -travel - tol || mpos > travel + tol) return null;
-  if (mpos < -tol) return [-travel, 0];
-  if (mpos > tol) return inverted ? [0, travel] : null;
-  return inverted ? null : [-travel, 0]; // nahe 0 mit umgekehrter Achse: beide Lagen möglich
-}
-

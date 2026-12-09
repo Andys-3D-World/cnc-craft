@@ -8,8 +8,9 @@ import "./rustGen.ts"; // loads the WebAssembly (arc fitting runs only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
-import { fitArcs, fitPathArcs, fitCircle } from "../src/arcFit.ts";
+import { fitArcs } from "../src/arcFit.ts";
 import { parseGcodeProgram } from "../src/sim/gcodeParser.ts";
+import { fitPathArcs, fitCircle } from "./camParts.ts";
 
 const dir = new URL("./fixtures/", import.meta.url);
 const read = (name: string) => readFileSync(new URL(name, dir), "utf8");

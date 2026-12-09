@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { cleanMillDir } from "../src/millDir.ts";
 import { wantsCcw, orientLoop, circleCmd, arcNeedsReverse } from "./camParts.ts";
 import { pocketPaths, pocketWallPaths } from "./camParts.ts";
-import { polygonArea } from "../src/polyOffset.ts";
+import { polygonArea } from "./geomCheck.ts";
 
 const ccwSquare = [{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 10 }, { x: 0, y: 10 }];
 

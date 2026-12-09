@@ -18,10 +18,6 @@ export function loadPostSetting() {
   } catch { /* defaults */ }
 }
 
-export function savePostSetting() {
-  try { localStorage.setItem(KEY, JSON.stringify(postSetting)); } catch { /* storage locked */ }
-}
-
 export interface ActivePost { def: PostDef; inch: boolean; toolTable: boolean; plain: boolean }
 
 /** @param router false in laser and plasma mode: there the file is always written as before */

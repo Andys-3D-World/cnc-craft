@@ -1,21 +1,16 @@
-/**
- * POLYGONE VERKNÜPFEN IN RUST – Aufruf für den Zwilling
- *
- * src-tauri/src/polyclip.rs rechnet polygon-clipping 0.15.7 Zeile für Zeile nach (union, intersection, xor,
- * difference). Hier wird ein Aufruf so verpackt, wie Rust ihn liest: Kopf als JSON (Art und Anzahl Punkte je Ring),
- * danach alle Koordinaten als f64 – so kommen auch NaN, ±Unendlich und −0 unverändert an.
- * Benutzt vom Test (tests/polyClipRust.test.ts) und von der Stichprobe in der App (polyClipCheck.ts).
- */
+// How a polygon-clipping call goes to Rust (src-tauri/src/polyclip.rs, command "polyclip"): a JSON head (kind and number of points
+// per ring), then all coordinates as f64 – so NaN, infinity and -0 arrive unchanged. Only tests/polyClipRust.test.ts uses it: the
+// app itself calls polygon-clipping no more (9.12.2026, all areas are worked out inside Rust).
 export type ClipOp = "union" | "intersection" | "xor" | "difference";
 export interface ClipCall { op: ClipOp; geoms: unknown[] }
 export type ClipResult = { ok: unknown } | { err: string };
 
-/** Wie polygon-clipping eine Eingabe liest: ein einzelnes Polygon wird zu einer Liste mit einem Polygon.
- *  null = so seltsam aufgebaut (keine Liste, Punkt ohne zwei Zahlen), dass es nicht verglichen wird */
+/** How polygon-clipping reads an input: a single polygon becomes a list with one polygon.
+ *  null = built so oddly (no list, a point without two numbers) that it is not compared */
 function asMulti(g: unknown): unknown[][][] | null {
   if (!Array.isArray(g)) return null;
   let geom: any = g;
-  try { if (typeof geom[0][0][0] === "number") geom = [geom]; } catch { /* leer oder kaputt: wie in polygon-clipping so lassen */ }
+  try { if (typeof geom[0][0][0] === "number") geom = [geom]; } catch { /* empty or broken: leave it as polygon-clipping does */ }
   for (const poly of geom) {
     if (!Array.isArray(poly)) return null;
     for (const ring of poly) {
@@ -26,7 +21,7 @@ function asMulti(g: unknown): unknown[][][] | null {
   return geom;
 }
 
-/** Rohdaten für den Rust-Befehl polyclip_check; null, wenn eine Eingabe nicht vergleichbar ist */
+/** the raw data for Rust; null if an input cannot be compared */
 export function polyClipBody(calls: ClipCall[]): Uint8Array | null {
   const head: { calls: { op: ClipOp; geoms: number[][][] }[] } = { calls: [] };
   const nums: number[] = [];
@@ -51,14 +46,14 @@ export function polyClipBody(calls: ClipCall[]): Uint8Array | null {
   return out;
 }
 
-/** Fehlermeldung wie Rust sie schreibt: ohne die laufende Nummer der Kante, Zugriffe auf null als "TypeError" */
+/** the error text as Rust writes it: without the running number of the edge, access to null as "TypeError" */
 export function clipError(e: unknown): string {
   if (e instanceof TypeError) return "TypeError";
   if (e instanceof RangeError) return "RangeError";
   return String(e instanceof Error ? e.message : e).replace(/#\d+/g, "#");
 }
 
-/** Ergebnis eines Aufrufs so, wie Rust es zurückgibt (NaN und Unendlich werden null) */
+/** the result of a call as Rust returns it (NaN and infinity become null) */
 export function clipResult(run: () => unknown): ClipResult {
   try { return { ok: JSON.parse(JSON.stringify(run())) }; } catch (e) { return { err: clipError(e) }; }
 }

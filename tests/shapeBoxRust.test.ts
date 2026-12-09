@@ -9,8 +9,9 @@ import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
 import polygonClipping from "polygon-clipping";
-import { shapeOutline, sizedArea, SHAPE_KINDS, type ShapeBoxOptions, type ShapeKind } from "../src/shapeBox.ts";
+import { sizedArea, SHAPE_KINDS, type ShapeBoxOptions, type ShapeKind } from "../src/shapeBox.ts";
 import { shapeBox, near, rust } from "./rustGen.ts";
+import { shapeOutline } from "./camParts.ts";
 
 const file = new URL("./fixtures/shapebox-cases.json.gz", import.meta.url);
 // small boxes without kerf keep the file small; kerf (rounded corners on every tab) in a few cases

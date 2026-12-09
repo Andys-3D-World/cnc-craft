@@ -33,11 +33,6 @@ export function initCanvasMenu(redraw: () => void, appendToConsole: (s: string) 
   rustUiNow()?.ctx_init(redraw, appendToConsole);
 }
 
-/** alle Menüs zu */
-export function closeMenus() {
-  rustUiNow()?.ctx_close_menus();
-}
-
 /**
  * Rechtsklick auf der Zeichenfläche: Form unter der Maus auswählen (falls noch nicht ausgewählt) und das
  * passende Menü zeigen. sx/sy = Canvas-Pixel, wx/wy = Welt-Pixel

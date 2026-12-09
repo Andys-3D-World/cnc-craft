@@ -12,8 +12,6 @@ import { setLaserSettings } from "../laserLayers";
 import { keysWithPrefix, t } from "../i18n/i18n";
 import { withKerf } from "../testCard";
 
-export const CARD_TYPE = "testCard";
-
 function host() { return { app, readGen, addOwnPreset, setLaserSettings, keysWithPrefix, t, withKerf }; }
 
 /** Die zuletzt erstellte Karte auf diesem Bett */

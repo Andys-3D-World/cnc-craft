@@ -1,8 +1,7 @@
 // Maschinengrenzen vor dem Jobstart
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { axisRange } from "../src/softLimits.ts";
-import { checkLimits, scanJobExtents } from "./camParts.ts"; // only in Rust (softlimits.rs)
+import { checkLimits, scanJobExtents, axisRange } from "./camParts.ts"; // only in Rust (softlimits.rs)
 import { rustNow } from "../src/wasm/rustNow.ts";
 
 const start = { wpos: [0, 0, 0], wco: [0, 0, 0], activeWcs: "G54" };

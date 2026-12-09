@@ -50,26 +50,6 @@ export function analyze(s: string): CharReport {
   });
 }
 
-/** FluidNC: Zeichen, die unterwegs verloren gehen, als %HH */
-export function fluidEncode(s: string): string {
-  return wifiRust<string>({ op: "fluidEncode", s: String(s) }, isStr);
-}
-
-/** Umkehrung (zum Prüfen) */
-export function fluidDecode(s: string): string {
-  const bytes: number[] = [];
-  for (let i = 0; i < s.length; i++) {
-    if (s[i] === "%" && /^[0-9a-fA-F]{2}$/.test(s.slice(i + 1, i + 3))) { bytes.push(parseInt(s.slice(i + 1, i + 3), 16)); i += 2; }
-    else for (const b of new TextEncoder().encode(s[i])) bytes.push(b);
-  }
-  return new TextDecoder().decode(new Uint8Array(bytes));
-}
-
-/** Länge in Bytes (WLAN zählt Bytes, nicht Buchstaben) */
-export function byteLen(s: string): number {
-  return new TextEncoder().encode(s).length;
-}
-
 export interface WifiPlan {
   route: "serial" | "web" | "none";
   lines: string[];        // Befehle in Reihenfolge (über die Leitung oder die Weboberfläche)

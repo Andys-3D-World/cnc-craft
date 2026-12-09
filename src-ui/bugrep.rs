@@ -738,6 +738,19 @@ mod tests {
         }
     }
 
+    /// the field names, areas and severities of the GitHub form (.github/ISSUE_TEMPLATE/bug_report.yml)
+    #[test]
+    fn same_fields_as_the_github_form() {
+        let yml = include_str!("../.github/ISSUE_TEMPLATE/bug_report.yml").replace("\r\n", "\n");
+        for id in ["version", "os", "area", "severity", "what", "steps", "expected", "machine", "connection", "console"] {
+            assert!(yml.contains(&format!("id: {id}\n")), "{id}");
+        }
+        let os = [os_option("macos", "aarch64"), os_option("macos", "x86_64")];
+        for v in AREAS.iter().chain(&SEVERITIES).copied().chain(os.iter().map(|s| s.as_str())) {
+            assert!(yml.contains(&format!("- {v}\n")), "{v}");
+        }
+    }
+
     #[test]
     fn hides_the_usual_things() {
         assert_eq!(clean_text("Connected to 192.168.4.1:8080"), "Connected to <ip>:8080");

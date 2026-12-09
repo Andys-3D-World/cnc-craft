@@ -8,9 +8,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { chainRotary, fieldPreview, finishRotary, meshForRotary, roughRotary, rotateX, thin3, type RField } from "../src/rotary3d.ts";
+import { meshForRotary, type RField } from "../src/rotary3d.ts";
 import { meshSummary, pathSummary, previewSummary, unpack, pathsFromRaw, turnedFromRaw } from "../src/rotary3dRust.ts";
 import { f32Hash } from "../src/relief/reliefRust.ts";
+import { chainRotary, fieldPreview, finishRotary, roughRotary, rotateX, thin3 } from "./camParts.ts";
 
 const file = new URL("./fixtures/rotary3d-cases.json.gz", import.meta.url);
 let seed = 1234;

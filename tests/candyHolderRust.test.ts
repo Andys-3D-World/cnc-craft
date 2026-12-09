@@ -9,10 +9,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { suggestSize, CANDY_DEFAULTS, type CandyOptions } from "../src/candyHolder.ts";
+import { CANDY_DEFAULTS, type CandyOptions } from "../src/candyHolder.ts";
 import { candyHolder, near } from "./rustGen.ts";
 import type { OrnamentText } from "../src/ornament.ts";
 import type { XY } from "../src/nameConnect.ts";
+import { suggestSize } from "./camParts.ts";
 
 const file = new URL("./fixtures/candyholder-cases.json.gz", import.meta.url);
 const rect = (x0: number, y0: number, x1: number, y1: number): XY[] => [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]];

@@ -12,9 +12,9 @@ import { near } from "./rustGen.ts";
 import { simplifyPath } from "../src/editor/simplify.ts";
 import { perforate, spotsOnPath } from "../src/editor/perforate.ts";
 import { joinOpen, explodePath, stretchPoints, type Box } from "../src/editor/joinExplode.ts";
-import { joinChains } from "../src/joinPaths.ts";
 import { chainsSummary, dedupeSummary, joinOpenSummary, path, pts, spotsSummary } from "../src/editor/pathOpsRust.ts";
 import { MM_TO_PIXEL as PX } from "../src/shapeTransform.ts";
+import { joinChains } from "./camParts.ts";
 
 const file = new URL("./fixtures/pathops-cases.json.gz", import.meta.url);
 

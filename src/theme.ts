@@ -22,7 +22,6 @@ function apply() {
 if (/Linux/.test(navigator.userAgent) && !/Android/.test(navigator.userAgent)) document.documentElement.classList.add("os-linux");
 apply();
 
-export function currentTheme(): Theme { return current; }
 export function isLight(): boolean { return current === "light"; }
 
 export function setTheme(th: Theme) {

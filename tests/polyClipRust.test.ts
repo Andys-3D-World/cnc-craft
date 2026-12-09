@@ -11,7 +11,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
 import polygonClipping from "polygon-clipping";
 import { orient2d } from "robust-predicates";
-import { clipResult, polyClipBody, type ClipCall, type ClipOp } from "../src/polyClipRust.ts";
+import { clipResult, polyClipBody, type ClipCall, type ClipOp } from "./polyClipCall.ts";
 
 const file = new URL("./fixtures/polyclip-cases.json.gz", import.meta.url);
 const OPS: ClipOp[] = ["union", "intersection", "xor", "difference"];

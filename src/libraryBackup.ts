@@ -37,7 +37,6 @@ import { exportMillProfiles, importMillProfiles } from "./millProfiles";
 
 export type LibKind = "tools" | "laser" | "plasma" | "lathe";
 export const ALL_KINDS: LibKind[] = ["tools", "laser", "plasma", "lathe"];
-export const LIB_FORMAT = "cnc-craft-library";
 
 export interface LibFile {
   format: string;
@@ -59,27 +58,11 @@ const host = () => ({
 });
 const ui = () => rustUiNow();
 
-/** Anzahl Einträge je Teil (für Meldungen) */
-export function libCounts(f: LibFile): Record<LibKind, number> { return ui()?.lib_counts_of(f) ?? { tools: 0, laser: 0, plasma: 0, lathe: 0 }; }
 /** Sicherung der gewünschten Teile zusammenstellen */
 export function buildLibFile(kinds: LibKind[], appName = "CNC Craft"): LibFile {
   const u = ui();
   if (!u) throw new Error("no-rust-ui");
   return u.lib_build_file(host(), kinds, appName);
-}
-/** Datei-Inhalt lesen (auch nackte Listen und Fusion 360). Wirft Error("lib-invalid"), wenn nichts Brauchbares drin ist */
-export async function parseLibFile(text: string): Promise<LibFile> {
-  const u = ui();
-  if (!u) throw new Error("lib-invalid");
-  return await u.lib_parse_file(host(), text);
-}
-/** Teile aus der Datei übernehmen. Gibt je Teil die Anzahl übernommener Einträge zurück. */
-export function applyLibFile(f: LibFile, kinds: LibKind[], replace: boolean): Partial<Record<LibKind, number>> {
-  return ui()?.lib_apply_file(host(), f, kinds, replace) ?? {};
-}
-/** "12 Werkzeuge, 3 Laser-Ebenen" */
-export function countsText(c: Partial<Record<LibKind, number>>, kinds: LibKind[] = ALL_KINDS): string {
-  return ui()?.lib_counts_text(host(), c, kinds) ?? "";
 }
 /** Bibliothek(en) als Datei speichern */
 export async function exportLibrary(kinds: LibKind[], log: (s: string) => void) { await ui()?.lib_export(host(), kinds, log); }

@@ -2,13 +2,14 @@
 import "./rustGen.ts"; // loads the WebAssembly (G-code is read for the simulation only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { gridFor, fieldToMesh, fieldPreviewTris, fieldRange, detailLoss, blur, MAX_NODES, type HeightField } from "../src/relief/heightField.ts";
+import { gridFor, fieldPreviewTris, fieldRange, detailLoss, MAX_NODES, type HeightField } from "../src/relief/heightField.ts";
 import { grayToField, resampleGray, type ImageReliefOpts } from "../src/relief/imageRelief.ts";
-import { loopsToField, insideMask, contourDistance, type VPt } from "../src/relief/vectorRelief.ts";
+import { loopsToField, type VPt } from "../src/relief/vectorRelief.ts";
 import { buildRelief } from "../src/relief/reliefBuild.ts";
 import { parseGcodeProgram } from "../src/sim/gcodeParser.ts";
 import { LiveCarve } from "../src/sim/simCarve.ts";
 import type { ToolGeom } from "../src/toolGraphics.ts";
+import { fieldToMesh, blur, insideMask, contourDistance } from "./camParts.ts";
 
 const opts = (x: Partial<ImageReliefOpts> = {}): ImageReliefOpts => ({
   w: 40, h: 20, nx: 41, ny: 21, depth: 5, invert: false, smooth: 0, contrast: 1, gamma: 1, border: 0, fade: 0, fadeTo: "top", ...x

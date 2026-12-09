@@ -15,7 +15,6 @@
  *      dafür geteilt. F wird nur geschrieben, wenn es sich ändert.
  * Bei G20 (Zoll), G91 (relativ) oder einer anderen Ebene als G17 bleibt der G-Code unverändert.
  */
-import { rustNow } from "./wasm/rustNow.ts";
 
 /** Einstellungen (rechte Seite → Fräsparameter) */
 export const feedAdapt = { on: false, minPct: 50 };
@@ -31,21 +30,4 @@ export function loadFeedAdapt() {
   } catch { /* Standardwerte */ }
 }
 
-export function saveFeedAdapt() {
-  try { localStorage.setItem(KEY, JSON.stringify(feedAdapt)); } catch { /* egal */ }
-}
-
 export const clampPct = (v: number) => Math.max(10, Math.min(100, Math.round(v)));
-
-
-/**
- * Vorschub in engen Kurven und Innenecken senken – rechnet nur Rust (feedadapt.rs, sofort als WebAssembly)
- * @param gcode       G-Code (Ausschnitt einer Form) – Position und F vom Anfang sind nicht bekannt, bis sie gesetzt werden
- * @param toolRadius  Fräserradius in mm
- * @param minPct      kleinster Vorschub in % (10 … 100)
- */
-export function adaptFeed(gcode: string, toolRadius: number, minPct: number): string {
-  const r = rustNow<string>("feed_adapt", { gcode, toolRadius, minPct });
-  if (typeof r !== "string") throw new Error("feed_adapt: Rust (WebAssembly) is not available");
-  return r;
-}

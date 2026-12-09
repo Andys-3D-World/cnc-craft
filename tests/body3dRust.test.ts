@@ -7,8 +7,11 @@ import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
 import type { MultiPolygon } from "polygon-clipping";
-import type { EvalFeat, Edge } from "../src/editor/body3d.ts";
-import { bodySummary, featsForRust } from "../src/editor/body3dRust.ts";
+import { millPlan, topOf, volume, type EvalFeat, type Edge } from "../src/editor/body3d.ts";
+import { slabs } from "./camParts.ts";
+import { featsForRust } from "../src/editor/body3dRust.ts";
+
+const bodySummary = (feats: EvalFeat[]) => JSON.parse(JSON.stringify({ slabs: slabs(feats), volume: volume(feats), top: topOf(feats), plan: millPlan(feats) }));
 
 const file = new URL("./fixtures/body3d-cases.json.gz", import.meta.url);
 const rect = (x0: number, y0: number, x1: number, y1: number): MultiPolygon => [[[[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]]];

@@ -6,21 +6,7 @@
  * Grenzen-Check weiter, und alle wirken gleich wie beim normalen Nullpunkt (dieselbe Art G10 L20, aktives System).
  */
 export type JobAnchor = "tl" | "tc" | "tr" | "ml" | "mc" | "mr" | "bl" | "bc" | "br";
-export const JOB_ANCHORS: JobAnchor[] = ["tl", "tc", "tr", "ml", "mc", "mr", "bl", "bc", "br"];
 
 export interface JobBox { x0: number; y0: number; x1: number; y1: number }
 
-/** Bezugspunkt auf dem Rahmen des Auftrags in mm */
-export function anchorPoint(b: JobBox, a: JobAnchor): { x: number; y: number } {
-  const x = a[1] === "l" ? b.x0 : a[1] === "r" ? b.x1 : (b.x0 + b.x1) / 2;
-  const y = a[0] === "b" ? b.y0 : a[0] === "t" ? b.y1 : (b.y0 + b.y1) / 2;
-  return { x, y };
-}
-
 // Der Befehl dazu (G10 L20 P0 X… Y…) kommt nur aus Rust (rules.rs, jobHereCommand; jobTools.ts fragt es).
-
-/** Wo der Auftrag danach liegt, gemessen ab der Kopfposition (für die Anzeige) */
-export function extentFromHead(b: JobBox, a: JobAnchor): { left: number; right: number; down: number; up: number } {
-  const p = anchorPoint(b, a);
-  return { left: p.x - b.x0, right: b.x1 - p.x, down: p.y - b.y0, up: b.y1 - p.y };
-}

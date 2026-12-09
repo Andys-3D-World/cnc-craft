@@ -4,8 +4,8 @@ import assert from "node:assert/strict";
 import type { MultiPolygon } from "polygon-clipping";
 import { FAMILY_MOTIFS, type FamilyOptions } from "../src/familyDeco.ts";
 import { familyDeco } from "./rustGen.ts";
-import { bounds } from "../src/nameConnect.ts";
-import { inRegion } from "./geomCheck.ts"; // the tests' own reference (the program: only Rust)
+import { inRegion, bounds } from "./geomCheck.ts";
+ // the tests' own reference (the program: only Rust)
 
 const rect = (x0: number, y0: number, x1: number, y1: number): MultiPolygon => [[[[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]]];
 /** Ersatz-Schrift: n breite „Buchstaben“ */

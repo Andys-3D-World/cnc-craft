@@ -16,7 +16,6 @@
 import type { MultiPolygon } from "polygon-clipping";
 import { type ScoreLine, type XY } from "./nameConnect.ts";
 import { type SceneKind } from "./landscape.ts";
-import { rustNow } from "./wasm/rustNow.ts";
 import { SEASON_SHAPES, SEASON_MOTIFS, SEASON_TOPPERS, type SeasonShape, type SeasonMotif, type SeasonTopper } from "./seasonShapes.ts";
 
 export type OrnamentShape = "ball" | "star" | "tree" | "bell" | "heart" | "snowflake" | "arch" | SeasonShape;
@@ -65,41 +64,4 @@ export interface OrnamentResult {
   back: MultiPolygon; backEngrave: MultiPolygon; backLines: ScoreLine[];
 }
 
-/** Abstand vom Loch zum Rand */
-export const holeMargin = (r: number) => Math.max(1.5, r * 0.8);
-
-/** Motivgröße und Steg (Material zwischen den Motiven und zum Rand) */
-export const decoSize = (o: OrnamentOptions) => ({ s: Math.max(4, o.size * 0.11), web: Math.max(1.5, o.size * 0.025) });
-
 // ---------- Helfer, die Rust rechnet (ornament.rs, sofort als WebAssembly) ----------
-
-function orn<T>(op: string, args: Record<string, unknown>): T {
-  const r = rustNow<T>("ornament_parts", { op, ...args });
-  if (r === null || r === undefined) throw new Error(`ornament_parts ${op}: Rust (WebAssembly) is not available`);
-  return r;
-}
-
-/** Form, Loch und Textfeld eines Anhängers (ohne Schrift und Verzierung) */
-export function ornamentBody(o: OrnamentOptions): OrnamentBody {
-  return orn<OrnamentBody>("ornamentBody", { o });
-}
-
-/** Schrift gleichmäßig ins Textfeld einpassen (mittig), Größe in % */
-export function fitText(text: OrnamentText, box: Box, pct = 100): OrnamentText {
-  return orn<OrnamentText>("fitText", { text, box, pct });
-}
-
-/** Rechteck mit runden Ecken (nur Außenkontur) */
-export function roundRect(x0: number, y0: number, x1: number, y1: number, r: number): MultiPolygon {
-  return orn<MultiPolygon>("roundRect", { x0, y0, x1, y1, r });
-}
-
-/** Grundlinien der Zeilen einer Schrift-Fläche (count = so viele Zeilen erwartet, 0 = selbst finden) */
-export function lineBaselines(m: MultiPolygon, count = 0): number[] {
-  return orn<number[]>("lineBaselines", { m, count });
-}
-
-/** Kleines Motiv zum Ausschneiden, Mitte (cx, cy), passt in einen Kreis mit Ø s */
-export function motif(kind: OrnamentDeco, cx: number, cy: number, s: number): MultiPolygon {
-  return orn<MultiPolygon>("motif", { kind, cx, cy, s });
-}

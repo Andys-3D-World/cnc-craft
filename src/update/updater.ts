@@ -50,10 +50,6 @@ export async function appInfo(): Promise<AppInfo> {
   const u = ui();
   return u ? await u.upd_app_info(host()) : { version: "0.0.0", os: "", arch: "" };
 }
-/** >0: a ist neuer als b ("v0.2.0-beta.3" < "0.2.0" < "0.2.1-beta") */
-export function compareVersions(a: string, b: string): number { return ui()?.upd_compare(a, b) ?? 0; }
-/** Passende Datei für dieses System */
-export function pickAsset(assets: Asset[], os: string, arch: string): Asset | null { return ui()?.upd_pick_asset(assets, os, arch) ?? null; }
 /** Releases lesen und das neueste passende heraussuchen */
 export async function checkForUpdate(repo = updateRepo()): Promise<UpdateResult> {
   const u = ui();

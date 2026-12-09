@@ -33,9 +33,6 @@ export function fieldsFor(tool: string): FieldSpec[] | null {
 // Kleiner Rechner: + - * / Klammern, Vorzeichen, Komma oder Punkt
 // ---------------------------------------------------------------------
 
-/** Rechenausdruck auswerten, NaN bei Fehler */
-export const calc = (text: string): number => cmdLineNow(text, null, null, false).calc ?? NaN;
-
 /** Getippte Länge -> Millimeter (NaN = keine Zahl). inch: eingestellte Einheit ist Zoll */
 export const typedLen = (text: string, inch: boolean): number => cmdLineNow(text, null, null, inch).len ?? NaN;
 

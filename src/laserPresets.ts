@@ -32,8 +32,6 @@ export interface LaserPreset {
 export const REF_WATT: Record<LaserKind, number> = { diode: 10, co2: 50, fiber: 30 };
 /** Üblicher Linienabstand beim Gravieren (mm) */
 export const LINE_INTERVAL: Record<LaserKind, number> = { diode: 0.08, co2: 0.1, fiber: 0.03 };
-/** mehr Durchgänge als so viele: zu schwach für diese Arbeit */
-export const MAX_PASSES = 6;
 
 export const PRESETS: LaserPreset[] = [
   { id: "ply3c", mat: "plywood", thick: 3, op: "cut", diode: [100, 300, 1], co2: [60, 900, 1] },

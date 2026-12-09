@@ -4,11 +4,11 @@ import { gerberBox, looksLikeGerber, parseGerber } from "../src/pcb/gerber.ts";
 import "./rustGen.ts"; // loads the WebAssembly (Gerber and Excellon are read only in Rust)
 import { bySize, looksLikeExcellon, parseExcellon } from "../src/pcb/excellon.ts";
 import { cutWidth, isolate } from "../src/pcb/field.ts";
-import { polygonArea } from "../src/polyOffset.ts";
 
 import { boardOf, buildDescs, guessRole, holeMode, holesOff, pickHoleTool, readPcbFile } from "../src/pcb/pcbJob.ts";
 import { outlineLoops, placer, slotOutline } from "./camParts.ts"; // only in Rust (pcbjob.rs)
 import { surelyExcellon } from "../src/pcb/excellon.ts";
+import { polygonArea } from "./geomCheck.ts";
 
 const near = (a: number, b: number, tol = 1e-6) => assert.ok(Math.abs(a - b) <= tol, `${a} ≠ ${b}`);
 const HEAD = "%FSLAX46Y46*%\n%MOMM*%\n%ADD10C,0.5*%\n%ADD11R,2X1*%\n%ADD12O,3X1*%\n%ADD13C,2X1*%\n";

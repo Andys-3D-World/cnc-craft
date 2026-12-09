@@ -26,8 +26,6 @@ const PREFIX = "cnc_craft_";
 
 /** Ordner der Einstellungs-Datei (für das Info-Fenster) */
 export function settingsDir(): string { return rustUiNow()?.settings_dir() ?? ""; }
-/** Wie viele Einträge beim Start aus der Datei zurückgeholt wurden */
-export function settingsRestored(): number { return rustUiNow()?.settings_restored() ?? 0; }
 
 /**
  * Beim Start aufrufen, bevor irgendein Teil Einstellungen liest.

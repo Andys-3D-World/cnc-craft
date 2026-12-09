@@ -95,3 +95,44 @@ export function pointInPoly(px: number, py: number, poly: { x: number; y: number
   }
   return inside;
 }
+
+// ---- 9.12.2026: small helpers that only the tests still used ----
+/** box around an area */
+export function bounds(m: MultiPolygon) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const poly of m) for (const [x, y] of poly[0] || []) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }
+  return { x0, y0, x1, y1 };
+}
+export const scaleArea = (m: MultiPolygon, k: number): MultiPolygon => m.map(p => p.map(r => r.map(([x, y]) => [x * k, y * k] as XY)));
+type ScoreLine = { pts: XY[]; closed: boolean };
+export const scaleLines = (l: ScoreLine[], k: number): ScoreLine[] => l.map(s => ({ closed: s.closed, pts: s.pts.map(([x, y]) => [x * k, y * k] as XY) }));
+export const holeMargin = (r: number) => Math.max(1.5, r * 0.8);
+export const decoSize = (o: { size: number }) => ({ s: Math.max(4, o.size * 0.11), web: Math.max(1.5, o.size * 0.025) });
+/** area of a polygon, > 0 = counterclockwise */
+export function polygonArea(pts: P[]): number {
+  let a = 0;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) a += pts[j].x * pts[i].y - pts[i].x * pts[j].y;
+  return a / 2;
+}
+/** largest distance of an outline to its simplified copy (samples points on every piece) */
+function segDistance(q: P, a: P, b: P): number {
+  const dx = b.x - a.x, dy = b.y - a.y, l2 = dx * dx + dy * dy;
+  if (l2 < 1e-18) return Math.hypot(q.x - a.x, q.y - a.y);
+  const u = Math.max(0, Math.min(1, ((q.x - a.x) * dx + (q.y - a.y) * dy) / l2));
+  return Math.hypot(a.x + u * dx - q.x, a.y + u * dy - q.y);
+}
+export function maxDeviation(original: P[], simplified: P[], closed: boolean, samples = 8): number {
+  const seg = closed ? [...simplified, simplified[0]] : simplified;
+  const src = closed ? [...original, original[0]] : original;
+  let worst = 0;
+  for (let i = 0; i < src.length - 1; i++) {
+    for (let k = 0; k <= samples; k++) {
+      const u = k / samples;
+      const q = { x: src[i].x + (src[i + 1].x - src[i].x) * u, y: src[i].y + (src[i + 1].y - src[i].y) * u };
+      let best = Infinity;
+      for (let j = 0; j < seg.length - 1; j++) best = Math.min(best, segDistance(q, seg[j], seg[j + 1]));
+      worst = Math.max(worst, best);
+    }
+  }
+  return worst;
+}

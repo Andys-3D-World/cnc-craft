@@ -231,17 +231,3 @@ export function probeHole(io: XYIO, o: XYOpts): Promise<Centre> {
 export interface Sides { left?: number; right?: number; front?: number; back?: number }
 /** Kante → Seite: nach +X getastet ist die linke Seite usw. */
 export const SIDE_OF: Record<XYDir, keyof Sides> = { xp: "left", xn: "right", yp: "front", yn: "back" };
-export function sidesCentre(s: Sides): { x?: number; y?: number; w?: number; h?: number } {
-  const out: { x?: number; y?: number; w?: number; h?: number } = {};
-  if (s.left !== undefined && s.right !== undefined && s.right > s.left) { out.x = (s.left + s.right) / 2; out.w = s.right - s.left; }
-  if (s.front !== undefined && s.back !== undefined && s.back > s.front) { out.y = (s.front + s.back) / 2; out.h = s.back - s.front; }
-  return out;
-}
-
-/** Nullpunkt so setzen, dass die gemessene Stelle den Wert val bekommt – die Spitze steht bei pos (beides Maschinen-Koordinaten) */
-export function zeroLine(pos: { x: number; y: number }, found: { x?: number; y?: number }, val = { x: 0, y: 0 }): string | null {
-  const parts: string[] = [];
-  if (found.x !== undefined) parts.push(`X${(pos.x - found.x + val.x).toFixed(3)}`);
-  if (found.y !== undefined) parts.push(`Y${(pos.y - found.y + val.y).toFixed(3)}`);
-  return parts.length ? `G10 L20 P0 ${parts.join(" ")}` : null;
-}

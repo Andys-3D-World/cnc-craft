@@ -9,8 +9,9 @@ import "./rustGen.ts"; // loads the WebAssembly
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync, writeFileSync } from "node:fs";
-import { resample, applyAdjust, rasterize, removeBackground, toGray, curveLut, autoAdjust, stats, NO_ADJUST, type Adjust, type RasterSettings } from "../src/raster/dither.ts";
+import { resample, applyAdjust, toGray, curveLut, autoAdjust, stats, NO_ADJUST, type Adjust, type RasterSettings } from "../src/raster/dither.ts";
 import { decodeBurn, rasterJob } from "../src/raster/rasterRust.ts";
+import { rasterize, removeBackground } from "./camParts.ts";
 
 const dir = new URL("./fixtures/", import.meta.url);
 const read = (name: string) => readFileSync(new URL(name, dir), "utf8");

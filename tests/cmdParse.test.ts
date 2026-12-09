@@ -2,7 +2,7 @@
 import "./rustGen.ts"; // loads the WebAssembly (typed values and small shapes are read only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parseCommand, parsePoint } from "../src/editor/cmdParse.ts";
+import { parseCommand, parsePoint } from "./camParts.ts";
 
 const near = (a: number, b: number, e = 1e-9) => assert.ok(Math.abs(a - b) < e, `${a} ≠ ${b}`);
 const at = (p: { x: number; y: number } | null, x: number, y: number) => { assert.ok(p, "kein Punkt"); near(p!.x, x); near(p!.y, y); };
@@ -65,7 +65,7 @@ test("Unsinn ergibt keinen Punkt", () => {
 });
 
 test("Bedingungs-Wörter", async () => {
-  const { parseConKind } = await import("../src/editor/cmdParse.ts");
+  const { parseConKind } = await import("./camParts.ts");
   assert.equal(parseConKind("HOR"), "h");
   assert.equal(parseConKind("perp"), "perp");
   assert.equal(parseConKind("Coin"), "coin");

@@ -206,11 +206,3 @@ export const PROFILES: MachineProfile[] = [
   { id: "proxxon-ff500", brand: "proxxon", modelKey: "mw.m.ff500", kind: "mill", w: 290, h: 100, z: 220, ...M, support: "check", grbl: true, notes: ["mw.note.proxxon"] },
 
 ];
-
-export function profileById(id: string | null | undefined): MachineProfile | null {
-  return PROFILES.find(p => p.id === id) || null;
-}
-
-export function profilesOf(brand: string): MachineProfile[] {
-  return PROFILES.filter(p => p.brand === brand);
-}

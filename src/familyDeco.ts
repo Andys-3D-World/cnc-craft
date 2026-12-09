@@ -19,10 +19,6 @@ export type FamilyInner = "engrave" | "score";
 export const FAMILY_INNERS: FamilyInner[] = ["engrave", "score"];
 export type FamilyMotif = "ball" | "star" | "heart" | "bell" | "tree" | "arch" | "egg" | "flower" | "mitten" | "stocking" | "hat" | "snowman";
 export const FAMILY_MOTIFS: FamilyMotif[] = ["ball", "star", "heart", "bell", "tree", "arch", "egg", "flower", "mitten", "stocking", "hat", "snowman"];
-export const MAX_FAMILY_NAMES = 12;
-
-/** Text-Schlüssel des Motivs */
-export const motifKey = (m: FamilyMotif) => (m === "hat" ? "fam.motif.hat" : m === "mitten" || m === "stocking" || m === "snowman" ? "fbx.shape." + m : "orn.shape." + m);
 
 export interface FamilyOptions {
   layout: FamilyLayout;

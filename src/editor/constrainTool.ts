@@ -18,7 +18,7 @@
  */
 import { app, options, screenDist, toScreen } from "./editorState";
 import { MM_TO_PIXEL, Pt, arcGeometry, convertToPolyline, makeRectPoints, shapeBounds, updatePolylineBounds } from "../shapeTransform";
-import { CirRef, GCon, PtRef, SegRef, circumcircle, freedom, idsOf, satisfied, solve } from "./sketchSolve";
+import { CirRef, PtRef, SegRef, circumcircle, freedom, idsOf, satisfied, solve } from "./sketchSolve";
 import { readInRust } from "../importers/importRust";
 import { rustNow } from "../wasm/rustNow";
 import { syncPoints } from "./bezier";
@@ -29,8 +29,6 @@ import { typedAngle, typedLen } from "./typedValues";
 import { rustUiNow } from "../rustUi";
 
 export type ConKind = "h" | "v" | "par" | "perp" | "eq" | "len" | "ang" | "coin" | "on" | "fix" | "tan" | "conc";
-export const CON_KINDS: ConKind[] = ["h", "v", "par", "perp", "eq", "len", "ang", "coin", "on", "fix", "tan", "conc"];
-type Stored = GCon & { ns: Record<string, number> };
 type Pick = { t: "seg"; ref: SegRef } | { t: "pt"; ref: PtRef } | { t: "cir"; ref: CirRef };
 
 export const conTool = {
@@ -59,15 +57,11 @@ if (typeof window !== "undefined") window.addEventListener("cnc-con-kind", conRe
 
 /** Kopie der Punktliste (zum Zurücksetzen, wenn das Nachrechnen nicht geht) */
 export const conSnapshot = (s: any): Pt[] => ui()?.con_snapshot(s) ?? [];
-export function allCons(): { owner: any; idx: number; c: Stored }[] { return ui()?.con_all() ?? []; }
-export const hasCons = (id: string): boolean => !!ui()?.con_has(id);
 export function conMove(world: Pt) { ui()?.con_move_at(world); }
 /** Klick mit dem Werkzeug: true = Zeichnung geändert. ask: Wert-Eingabe an der Maus (Text, null = abgebrochen) */
 export async function conClick(world: Pt, ask: (initial: string, done: (text: string | null) => void) => void): Promise<boolean> {
   return (await ui()?.con_click_at(world, ask)) ?? false;
 }
-/** Bedingung setzen und lösen. heavyIds: diese Formen bleiben eher stehen (die zuerst angeklickte) */
-export async function addCon(c: GCon, heavyIds: string[]): Promise<boolean> { return (await ui()?.con_add(c, heavyIds)) ?? false; }
 /** Nach dem Ziehen eines Punkts: die Bedingungen nachrechnen, der gezogene Punkt bleibt bei der Maus */
 export function conAfterNodeMove(id: string, idx: number, prev: Pt[]) { ui()?.con_after_node(id, idx, prev); }
 /** Nach dem Verschieben mit der Auswahl: verbundene Formen folgen (die verschobenen bleiben, wo sie hingelegt wurden) */

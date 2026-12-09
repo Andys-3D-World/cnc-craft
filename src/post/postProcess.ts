@@ -35,13 +35,6 @@ export type PostErrorCode = "rotary" | "unknown" | "relative" | "inchInput" | "n
 export interface PostError { code: PostErrorCode; line: number; text: string }
 export interface PostResult { gcode: string; error?: PostError }
 
-
-/** number with a fixed count of decimals, never "-0.000" */
-export function fixed(v: number, d: number): string {
-  const s = v.toFixed(d);
-  return /^-0\.?0*$/.test(s) ? s.slice(1) : s;
-}
-
 export function postProcess(neutral: string, def: PostDef, o: PostOptions): PostResult {
   // nur Rust (postproc.rs, sofort als WebAssembly; in der App über die Brücke mit Rückprüfung, postExport.ts)
   const r = rustNow<PostResult>("post_parts", { op: "process", neutral, def, o });

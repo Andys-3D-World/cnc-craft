@@ -14,9 +14,7 @@
  * Gerechnet wird nur in Rust (shapebox.rs: die Kiste über shape_box_check, die Grundform über ornament_parts, Maßstab und
  * Packen eigener Umrisse über genhelp_parts). Hier bleiben Arten, Listen und das Lesen gespeicherter Umrisse. Alles in mm, Y nach oben.
  */
-import polygonClipping from "polygon-clipping";
-import type { MultiPolygon, Polygon } from "polygon-clipping";
-import { type XY } from "./joints.ts";
+import type { MultiPolygon } from "polygon-clipping";
 import { type Panel } from "./box.ts";
 import { rustNow } from "./wasm/rustNow.ts";
 
@@ -62,16 +60,6 @@ export const SHAPE_GROUPS: Record<string, ShapeKind[]> = {
   own: ["letter", "custom"],
 };
 export const SHAPE_KINDS: ShapeKind[] = Object.values(SHAPE_GROUPS).flat();
-/** Formen, deren Name schon beim Deko-Anhänger steht */
-const ORNAMENT_NAMED: ShapeKind[] = ["heart", "star", "arch", "tree", "bell", "ball", "egg", "bunny", "pumpkin", "ghost", "flower", "sun", "shell", "leaf", "acorn", "mushroom"];
-export const shapeLabelKey = (k: ShapeKind) => (ORNAMENT_NAMED.includes(k) ? "orn.shape." : "fbx.shape.") + k;
-
-/** Rohform (beliebiger Maßstab). letter und custom kommen von außen – rechnet Rust (shapebox.rs) */
-export function shapeOutline(k: ShapeKind, points = 5): MultiPolygon {
-  const r = rustNow<MultiPolygon>("ornament_parts", { op: "shapeOutline", kind: k, points });
-  if (!Array.isArray(r)) throw new Error("ornament_parts shapeOutline: Rust (WebAssembly) is not available");
-  return r;
-}
 
 const warned = new Set<string>();
 /** Antwort aus Rust (genhelp_parts), ohne brauchbare Antwort eine leere Liste – dann gibt es keine eigene Form */
@@ -90,17 +78,4 @@ export function sizedArea(m: MultiPolygon, w: number, d = 0): MultiPolygon {
 /** Umrisse in Einstellungen speichern (Edit with generator) – gerundet und vereinfacht, damit es klein bleibt; rechnet Rust (pack_area) */
 export function packArea(m: MultiPolygon, maxPts = 700): number[][][] {
   return helper<number[][][]>("packArea", { m, maxPts });
-}
-
-/** Gespeicherten Umriss prüfen und wieder zu einer Fläche machen (kann aus einer fremden Projektdatei stammen) */
-export function unpackArea(raw: unknown): MultiPolygon {
-  if (!Array.isArray(raw)) return [];
-  const rings: Polygon[] = [];
-  for (const r of raw.slice(0, 60)) {
-    if (!Array.isArray(r)) continue;
-    const pts = r.filter(q => Array.isArray(q) && Number.isFinite(q[0]) && Number.isFinite(q[1])).slice(0, 2000).map(q => [q[0], q[1]] as XY);
-    if (pts.length >= 3) rings.push([[...pts, pts[0]]]);
-  }
-  if (!rings.length) return [];
-  try { return rings.length === 1 ? [rings[0]] : polygonClipping.xor(rings[0], ...rings.slice(1)); } catch { return []; }
 }

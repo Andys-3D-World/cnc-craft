@@ -2,8 +2,20 @@
 import "./rustGen.ts"; // loads the WebAssembly (trimming is calculated only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { intersections, nearestStation, normalizePath, pathLength, remainingSpans, slicePath, trimShape, trimSpan } from "../src/editor/trim.ts";
+import { intersections, nearestStation, normalizePath, pathLength, piecesFromSpans, remainingSpans, slicePath, trimSpan, type TrimResult } from "../src/editor/trim.ts";
 import { createArc, createCircle, createPolyline, shapeToPaths } from "../src/shapeTransform.ts";
+
+/** one piece of a line away: the steps the window (src-ui) puts together */
+function trimShape(shape: any, cutterPaths: ReturnType<typeof normalizePath>[], at: { x: number; y: number }, cuts?: number[]): TrimResult | null {
+  const raw = shapeToPaths(shape)[0];
+  if (!raw || raw.pts.length < 2) return null;
+  const path = normalizePath(raw);
+  const stations = cuts ?? intersections(path, cutterPaths);
+  const len = pathLength(path);
+  const span = trimSpan(len, path.closed, stations, nearestStation(path, at).s);
+  if (!span) return null;
+  return { removed: slicePath(path, span), pieces: piecesFromSpans(shape, path, remainingSpans(len, path.closed, span)) };
+}
 
 const near = (a: number, b: number, e = 1e-6) => assert.ok(Math.abs(a - b) < e, `${a} ≠ ${b}`);
 const P = (x: number, y: number) => ({ x, y });

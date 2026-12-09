@@ -12,8 +12,3 @@ export function rustDraw(name: string, el: Element | null, data: unknown): boole
   if (!el) return false;
   try { rustUiNow()![name](el, JSON.stringify(data)); return true; } catch (e) { console.warn("Rust list", name, e); return false; }
 }
-
-/** Einträge einer Auswahl setzen; den Wert setzt danach das Fenster */
-export function drawOptions(sel: HTMLSelectElement, list: SelOpt[]): void {
-  rustDraw("mount_options", sel, list);
-}

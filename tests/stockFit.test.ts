@@ -2,7 +2,7 @@
 import "./rustGen.ts"; // loads the WebAssembly (typed values and small shapes are read only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { countOutside, deepestZ } from "../src/stockFit.ts";
+import { countOutside, deepestZ } from "./camParts.ts";
 
 test("Umrisse über den Rand hinaus", () => {
   const s = { x: 10, y: 0, w: 100, h: 50 };

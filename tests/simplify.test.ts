@@ -2,7 +2,8 @@
 import "./rustGen.ts"; // loads the WebAssembly (these path tools are calculated only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { maxDeviation, simplifyPath } from "../src/editor/simplify.ts";
+import { simplifyPath } from "../src/editor/simplify.ts";
+import { maxDeviation } from "./geomCheck.ts";
 
 const P = (x: number, y: number) => ({ x, y });
 const circle = (r: number, n: number) => Array.from({ length: n }, (_, i) => P(r * Math.cos((i / n) * 2 * Math.PI), r * Math.sin((i / n) * 2 * Math.PI)));

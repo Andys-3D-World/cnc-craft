@@ -30,8 +30,3 @@ function host() {
 export async function openCostDialog(shapes: any[], log: (s: string) => void) {
   await (await loadRustUi())?.cost_open(host(), shapes, log);
 }
-
-/** das Fenster selbst (Laufzeit und Fläche schon bekannt) – getrennt, damit man es auch ohne G-Code prüfen kann */
-export async function openCostWindow(timeS: number, partsM2: number, st: { w: number; h: number }, guess: string, log: (s: string) => void) {
-  (await loadRustUi())?.cost_window(host(), timeS, partsM2, st, guess, log);
-}

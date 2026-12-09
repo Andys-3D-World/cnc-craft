@@ -7,8 +7,60 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { detectMaterial, type Img } from "../src/camera/materialDetect.ts";
-import { detectJob, detectSummary } from "../src/camera/materialRust.ts";
+import { rustNowRaw } from "../src/wasm/rustNow.ts";
+
+// the former window wrappers (src/camera/materialDetect.ts and materialRust.ts, removed on 9.12.2026): the program asks Rust itself (src-ui/matw.rs)
+interface Img { w: number; h: number; data: Uint8ClampedArray | Uint8Array }
+interface DetectResult { w: number; h: number; plate: Uint8Array; holes: Uint8Array; corners: { x: number; y: number }[]; coverage: number; holeCount: number; threshold: number; usedRef: boolean }
+function maskRuns(m: Uint8Array): number[] {
+  const runs: number[] = [];
+  let cur = 0, n = 0;
+  for (let i = 0; i < m.length; i++) {
+    const v = m[i] ? 1 : 0;
+    if (v === cur) { n++; continue; }
+    runs.push(n); cur = v; n = 1;
+  }
+  runs.push(n);
+  return runs;
+}
+function detectSummary(r: DetectResult | null) {
+  if (!r) return null;
+  return { w: r.w, h: r.h, plate: maskRuns(r.plate), holes: maskRuns(r.holes), corners: r.corners.map(p => ({ x: p.x, y: p.y })),
+    coverage: r.coverage, holeCount: r.holeCount, threshold: r.threshold, usedRef: r.usedRef };
+}
+function detectJob(cur: Img, ref: Img | null, mmPerPx: number, sensitivity: number, minHoleMm2: number) {
+  return { w: cur.w, h: cur.h, hasRef: !!ref, mmPerPx, sensitivity, minHoleMm2 };
+}
+function runsToMask(runs: number[], n: number): Uint8Array | null {
+  const m = new Uint8Array(n);
+  let at = 0, v = 0;
+  for (const r of runs) {
+    if (!Number.isInteger(r) || r < 0 || at + r > n) return null;
+    if (v) m.fill(1, at, at + r);
+    at += r; v = 1 - v;
+  }
+  return at === n ? m : null;
+}
+function detectFromSummary(x: any): DetectResult | null {
+  if (!x || !Number.isInteger(x.w) || !Number.isInteger(x.h) || !Array.isArray(x.corners)) return null;
+  const plate = runsToMask(x.plate, x.w * x.h), holes = runsToMask(x.holes, x.w * x.h);
+  if (!plate || !holes || ![x.coverage, x.holeCount, x.threshold].every(Number.isFinite)) return null;
+  return { w: x.w, h: x.h, plate, holes, corners: x.corners.map((p: any) => ({ x: p.x, y: p.y })), coverage: x.coverage, holeCount: x.holeCount, threshold: x.threshold, usedRef: !!x.usedRef };
+}
+function detectMaterial(cur: Img, ref: Img | null, mmPerPx: number, sensitivity = 0, minHoleMm2 = 30): DetectResult | null {
+  const { w, h } = cur;
+  const n = w * h;
+  if (!n || (ref && (ref.w !== w || ref.h !== h))) return null;
+  // nur Rust (materialdetect.rs, sofort als WebAssembly): Kopf mit dem Auftrag, dann das Bild mit Material und das leere Bett
+  const head = new TextEncoder().encode(JSON.stringify({ w, h, hasRef: !!ref, mmPerPx, sensitivity, minHoleMm2 }));
+  const n4 = n * 4, body = new Uint8Array(4 + head.length + (ref ? 2 * n4 : n4));
+  new DataView(body.buffer).setUint32(0, head.length, true);
+  body.set(head, 4);
+  body.set(cur.data.subarray(0, n4), 4 + head.length);
+  if (ref) body.set(ref.data.subarray(0, n4), 4 + head.length + n4);
+  const r = rustNowRaw<any>("material_now", body);
+  return r === null ? null : detectFromSummary(r);
+}
 
 const file = new URL("./fixtures/materialdetect-cases.json.gz", import.meta.url);
 
@@ -86,8 +138,6 @@ test("material detection: pinned result for Rust (materialdetect-cases.json.gz)"
 // In the app Rust's answer (the summary with masks as runs) becomes the result again: from the window's summary it must give
 // back the window's result exactly; runs that do not fit the size are refused.
 test("material detection: the answer is read back to the same result", async () => {
-  const { detectSummary, detectFromSummary, runsToMask } = await import("../src/camera/materialRust.ts");
-  const { detectMaterial } = await import("../src/camera/materialDetect.ts");
   const w = 40, h = 30, data = new Uint8ClampedArray(w * h * 4);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
     const i = (y * w + x) * 4, on = x > 6 && x < 34 && y > 5 && y < 25 && !(x > 15 && x < 20 && y > 12 && y < 17);

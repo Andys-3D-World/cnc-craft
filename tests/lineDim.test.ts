@@ -2,7 +2,8 @@
 import "./rustGen.ts"; // loads the WebAssembly (calculated only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { dimSide, pickSegment, setSegmentLength } from "../src/editor/lineDim.ts";
+import { dimSide, pickSegment } from "../src/editor/lineDim.ts";
+import { setSegmentLength } from "./camParts.ts";
 
 const P = (x: number, y: number) => ({ x, y });
 const near = (a: number, b: number, e = 1e-9) => assert.ok(Math.abs(a - b) < e, `${a} ≠ ${b}`);

@@ -107,15 +107,6 @@ export function resample(src: Float32Array, sw: number, sh: number, gw: number, 
   return inRust({ op: "resample", w: sw, h: sh, gw, gh }, src);
 }
 
-/**
- * Hintergrund entfernen: Farbe des Randes (Median aller Randpunkte) gilt als Hintergrund; von allen Rändern aus
- * werden zusammenhängende Punkte, die höchstens „tol“ (0…100) davon abweichen, weiß (= kein Laser).
- * Innen liegende Flächen in derselben Farbe bleiben erhalten, wenn das Motiv sie umschließt. (Rust: imgraster.rs)
- */
-export function removeBackground(g: Float32Array, w: number, h: number, tol: number): Float32Array {
-  return inRust({ op: "removeBg", w, h, tol }, g);
-}
-
 // ---------------------------------------------------------------------
 // Verbessern
 // ---------------------------------------------------------------------
@@ -174,8 +165,3 @@ export function stats(g: Float32Array, w: number, h: number): { mean: number; co
 // ---------------------------------------------------------------------
 // Rasterverfahren
 // ---------------------------------------------------------------------
-
-/** Rasterverfahren → „burn“ je Bildpunkt 0…1 (1 = Laser voll an) – Rust */
-export function rasterize(g: Float32Array, w: number, h: number, s: RasterSettings): Float32Array {
-  return inRust({ op: "rasterize", w, h, raster: { method: s.method, threshold: s.threshold, cell: s.cell, angle: s.angle } }, g);
-}

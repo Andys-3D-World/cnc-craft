@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { AHEAD_S, cleanXY, probeEdge, probeHole, probeInnerCorner, probeOuterCorner, sidesCentre, TRAVEL, XY_DEF, XYFail, zeroLine, type XYIO } from "../src/xyProbe.ts";
+import { AHEAD_S, cleanXY, probeEdge, probeHole, probeInnerCorner, probeOuterCorner, TRAVEL, XY_DEF, XYFail, type XYIO } from "../src/xyProbe.ts";
+import { sidesCentre, zeroLine } from "./camParts.ts";
 
 /** Simulierte Maschine: fährt die Warteschlange mit echtem Tempo ab; der Taster meldet, wenn der Kreis der Spitze das Teil berührt */
 interface Box { x0: number; y0: number; x1: number; y1: number }

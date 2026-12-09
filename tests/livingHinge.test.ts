@@ -1,8 +1,9 @@
 // Tests für das Flex-Scharnier – laufen mit `npm test`
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { livingHinge, suggestForThickness, HINGE_PATTERNS, type HingeOptions } from "../src/livingHinge.ts";
-import { columnSegments } from "./rustGen.ts"; // the hinge is calculated only in Rust (generators.rs)
+import { HINGE_PATTERNS, type HingeOptions } from "../src/livingHinge.ts";
+import { columnSegments } from "./rustGen.ts";
+import { livingHinge, suggestForThickness } from "./camParts.ts"; // the hinge is calculated only in Rust (generators.rs)
 
 const base: HingeOptions = { pattern: "lines", width: 200, height: 100, panel: true, length: 60, spacing: 2, cut: 20, bridge: 3,
   amplitude: 0.6, slotWidth: 0.8, thickness: 3 };

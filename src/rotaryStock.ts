@@ -55,5 +55,3 @@ export const coneRadius = (s: RotaryStock, along: number): number => stockNow<nu
 export const coneCenter = (s: RotaryStock): number => stockNow<number>("coneCenter", s);
 /** Querschnitt bei A = 0 (y, z um die Achse): Ecken beim Vieleck, sonst Kreis mit n Punkten */
 export const sectionAt = (s: RotaryStock, along: number, n = 72): [number, number][] => stockNow<[number, number][]>("sectionAt", s, { along, n });
-/** Abstand Achse – Oberfläche in Richtung phi (von +Z nach +Y) – für die Tiefe in der Simulation */
-export const surfaceRadius = (s: RotaryStock, along: number, phi: number): number => stockNow<number>("surfaceRadius", s, { along, phi });

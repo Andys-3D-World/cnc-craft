@@ -16,35 +16,15 @@
  *   verbinden + anritzen  überlappende Teile (z. B. Schreibschrift) werden zu einer Schnittkontur vereint;
  *                sichtbare Übergänge (Kanten eines oberen Teils über einem unteren) bleiben als Ritzlinien
  */
-import polygonClipping, { type MultiPolygon, type Polygon, type Ring } from "polygon-clipping";
+import { type MultiPolygon } from "polygon-clipping";
 import { rustNow } from "../wasm/rustNow.ts";
 import { applyFillet, forRust, opFromSummary, patternFromPlan, tilesFromSummary, type FilletRow, type OpSum, type PatternPlanSum, type TileSum } from "./shapeOpsRust.ts";
-import { createPolyline, shapeToPaths, type Pt } from "../shapeTransform.ts";
+import { createPolyline } from "../shapeTransform.ts";
 
 export type BoolOp = "union" | "subtract" | "intersect";
 
 /** diese Eigenschaften übernimmt das Ergebnis von der Ausgangsform */
 const KEEP = ["toolId", "laserLayerId", "plasmaCutId", "millingDepth", "source"];
-
-const ring = (pts: Pt[]): Ring => pts.map(p => [p.x, p.y] as [number, number]);
-/** Auswahl in Teile aufteilen (Gruppe = ein Teil) */
-export function units(shapes: any[]): any[][] {
-  const map = new Map<string, any[]>();
-  for (const s of shapes) {
-    const k = s.groupId || s.id;
-    if (!map.has(k)) map.set(k, []);
-    map.get(k)!.push(s);
-  }
-  return [...map.values()];
-}
-
-/** Fläche eines Teils: alle geschlossenen Konturen nach Gerade/Ungerade (xor) */
-export function region(members: any[]): MultiPolygon | null {
-  const rings: Polygon[] = [];
-  for (const s of members) for (const p of shapeToPaths(s)) if (p.closed && p.pts.length >= 3) rings.push([ring(p.pts)]);
-  if (!rings.length) return null;
-  return rings.length === 1 ? [rings[0]] : polygonClipping.xor(rings[0], ...rings.slice(1));
-}
 
 /** Ergebnis-Flächen → neue Polylinien (je Fläche eine Gruppe, wenn sie Löcher hat) */
 export function toShapes(m: MultiPolygon, like: any): any[] {

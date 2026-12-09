@@ -2,8 +2,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import "./rustGen.ts"; // loads the WebAssembly (the command comes only from Rust, rules.rs)
-import { anchorPoint, extentFromHead, JOB_ANCHORS, type JobAnchor, type JobBox } from "../src/jobOrigin.ts";
+import { type JobAnchor, type JobBox } from "../src/jobOrigin.ts";
 import { rustNow } from "../src/wasm/rustNow.ts";
+import { anchorPoint, extentFromHead, JOB_ANCHORS } from "./camParts.ts";
 
 const jobHereCommand = (b: JobBox, a: JobAnchor) => rustNow<string[]>("rules_check", { calls: [["jobHereCommand", b, a]] })![0];
 

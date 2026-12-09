@@ -345,9 +345,6 @@ function newLayerId() {
 export function layerHasFill(l: LaserLayer) {
   return l.mode === "fill" || l.mode === "fill+line";
 }
-export function layerHasLine(l: LaserLayer) {
-  return l.mode === "line" || l.mode === "fill+line";
-}
 
 /** Kurzinfo: "Füllen · 50 % · 3000 mm/min" */
 export function layerInfo(l: LaserLayer): string {
@@ -357,7 +354,6 @@ export function layerInfo(l: LaserLayer): string {
   return t("laser.info", { mode: t("laser.mode." + l.mode), p: l.power, f: l.speed })
     + (l.passes > 1 ? ` · ${l.passes}×` : "");
 }
-
 
 // ---------------------------------------------------------------------
 // Dialog: Ebene anlegen / bearbeiten

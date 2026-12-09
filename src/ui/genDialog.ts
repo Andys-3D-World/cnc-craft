@@ -21,8 +21,3 @@ import { rustUiNow } from "../rustUi";
 export function polishGenDialogSoon(label: "new" | "edit" = "new", then?: (box: HTMLElement) => void) {
   rustUiNow()!.gen_dialog_polish_soon({ t }, label, then);
 }
-
-/** true = das oberste Fenster ist ein Generator-Fenster und jetzt angeordnet */
-export function polishGenDialog(label: "new" | "edit" = "new"): boolean {
-  return rustUiNow()!.gen_dialog_polish({ t }, label);
-}

@@ -6,8 +6,9 @@ import "./rustGen.ts"; // lädt das WebAssembly
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { rustNow } from "../src/wasm/rustNow.ts";
-import { presetFromCell, presetName, readCells, type ReadCell } from "../src/testCard.ts";
+import { type ReadCell } from "../src/testCard.ts";
 import { formatScanText } from "../src/scanOffset.ts";
+import { presetFromCell, presetName, readCells } from "./testCardRef.ts";
 
 let seed = 5;
 const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;

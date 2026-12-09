@@ -35,8 +35,3 @@ export function initAboutDialog(log: (s: string) => void) {
   if (ui) ui.about_init(host(), log);
   else void loadRustUi().then(u => u?.about_init(host(), log));
 }
-
-/** Fenster aus Rust (src-ui/about.rs + abouth.rs) */
-export async function openAboutDialog(log: (s: string) => void) {
-  await (await loadRustUi())!.about_open(host(), log);
-}

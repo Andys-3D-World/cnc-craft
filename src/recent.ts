@@ -13,8 +13,6 @@ export interface RecentItem { path: string; name: string; folder: string; used: 
 
 const host = () => ({ invoke, allShapes, shapeToPaths, shapeBounds, state, smallBegin, smallPaint });
 
-/** Kleines Bild der Zeichnung (aktuelles Bett, sonst alle); "" = nichts zu zeichnen */
-export function drawThumb(shapes: any[], w = 240, h = 150): string { return rustUiNow()?.recent_thumb(host(), shapes, w, h) ?? ""; }
 /** Nach Öffnen/Speichern merken (im Hintergrund; geht es nicht, fehlt nur der Eintrag) */
 export function noteRecent(path: string) { rustUiNow()?.recent_note(host(), path); }
 export async function recentList(): Promise<RecentItem[]> { return (await rustUiNow()?.recent_list(host())) ?? []; }

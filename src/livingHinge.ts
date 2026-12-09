@@ -14,7 +14,6 @@
  * Gerechnet wird nur in Rust (src-tauri/src/generators.rs) – hier rufen die Fenster es sofort in der WebAssembly-Datei auf.
  * Alles in mm, Y nach oben, Platte links unten bei (0, 0).
  */
-import { rustNow } from "./wasm/rustNow.ts";
 export type XY = [number, number];
 export type HingePattern = "lines" | "wave" | "slots";
 export const HINGE_PATTERNS: HingePattern[] = ["lines", "wave", "slots"];
@@ -45,17 +44,3 @@ export interface HingeResult {
   radius180: number;
   warnings: string[];     // Übersetzungs-Schlüssel
 }
-
-/** sofort in Rust (WebAssembly); ohne Antwort ein Fehler – eine eigene Rechnung hat das Fenster nicht mehr */
-function inRust<T>(cmd: string, args: unknown): T {
-  const r = rustNow<T>(cmd, args);
-  if (r === null || (typeof r === "object" && !Array.isArray(r) && "err" in (r as object))) throw new Error(`${cmd}: Rust (WebAssembly) is not available`);
-  return r;
-}
-
-/** Werte passend zur Materialdicke (Faustregeln, generators.rs) */
-export const suggestForThickness = (t: number): Pick<HingeOptions, "spacing" | "cut" | "bridge" | "amplitude" | "slotWidth"> =>
-  inRust("gen_parts", { op: "suggest", t });
-
-/** Das Scharnier: Platte (auf Wunsch) und Schnitte (generators.rs) */
-export const livingHinge = (o: HingeOptions): HingeResult => inRust("gen_check", { job: { kind: "hinge", hinge: o } });

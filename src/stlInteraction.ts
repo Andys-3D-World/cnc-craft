@@ -28,11 +28,6 @@ const host = (state: any, redraw: () => void, log: (t: string) => void) => ({
   MODEL_EXTENSIONS, meshInRust, openCam3D, isMill, fmtLen, fmtLenShort, fmtLenU, unitName, smallBegin, smallPaint, smallStart
 });
 
-export function setupStlLoader(btn: HTMLElement | null, state: any, redraw: () => void, appendToConsole: (t: string) => void) {
-  if (!btn) return;
-  void loadRustUi().then(ui => ui!.stl_loader_setup(btn, host(state, redraw, appendToConsole)));
-}
-
 /** „Zeichnung neu einlesen“: Konturen nicht einfügen, sondern (in Modell-Koordinaten) übergeben; start = Einstellungen vom letzten Mal */
 export interface ReimportTarget { start: MeshCut | null; take: (shapes: any[]) => void }
 

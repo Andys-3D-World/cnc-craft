@@ -41,7 +41,7 @@ G.localStorage ??= { getItem: (k: string) => store.get(k) ?? null, setItem: (k: 
 
 const sp = await import("../src/stopPlan.ts");
 const sd = await import("../src/spindleDir.ts");
-const jo = await import("../src/jobOrigin.ts");
+const jo = await import("./camParts.ts"); // anchorPoint, extentFromHead: only in Rust (rules.rs)
 const ss = await import("../src/sim/simStops.ts");
 const sel = await import("../src/editor/selectSimilar.ts");
 const { parseGcodeProgram } = await import("../src/sim/gcodeParser.ts");
@@ -50,7 +50,7 @@ G.CustomEvent ??= class { type: string; constructor(type: string) { this.type = 
 const lp = await import("../src/laserPresets.ts");
 const st = await import("../src/shapeTransform.ts");
 const wcs = await import("../src/wcs.ts");
-const sync = await import("../src/syncStamp.ts");
+const sync = { ...await import("../src/syncStamp.ts"), syncFields: jo.syncFields };
 
 const file = new URL("./fixtures/rules-cases.json.gz", import.meta.url);
 const json = (v: unknown) => JSON.parse(JSON.stringify(v === undefined ? null : v));

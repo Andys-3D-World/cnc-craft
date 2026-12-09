@@ -17,7 +17,6 @@
  * von B flach in den Schlitzen von A (x = −t … 0) – so sieht man, wie es zusammengehört.
  */
 import type { MultiPolygon } from "polygon-clipping";
-import { rustNow } from "./wasm/rustNow.ts";
 
 export type XY = [number, number];
 export type JointKind = "finger" | "dovetail";
@@ -40,15 +39,3 @@ export interface JointOptions {
 }
 
 export interface JointResult { a: MultiPolygon; b: MultiPolygon; segments: number; bones: number; warnings: string[] }
-
-let warned = false;
-/** Fläche um d versetzen (> 0 größer, < 0 kleiner) – Außenring und Löcher; rechnet Rust (offset_area). Ohne Antwort: leere Fläche */
-export function offsetArea(m: MultiPolygon, d: number): MultiPolygon {
-  const r = rustNow<MultiPolygon>("genhelp_parts", { op: "offsetArea", m, d });
-  if (Array.isArray(r)) return r;
-  if (!warned) { warned = true; console.warn("offsetArea: no usable answer from Rust (WebAssembly)", r); }
-  return [];
-}
-
-
-

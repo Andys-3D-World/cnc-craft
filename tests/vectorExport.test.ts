@@ -2,7 +2,8 @@
 import "./rustGen.ts"; // loads the WebAssembly (files are written only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { toSvg, toDxf, toPdf, toHpgl, aciColor, dxfLayerName, exportBounds, curveItems, type ExpItem } from "../src/vectorExport.ts";
+import { toSvg, toDxf, toPdf, toHpgl, curveItems, type ExpItem } from "../src/vectorExport.ts";
+import { aciColor, dxfLayerName, exportBounds } from "./camParts.ts";
 
 /** Rechteck 100 × 50 mm, unten links bei (10, 20) */
 const rect = (layer = "Schnitt", color = "#ff0000", group?: string): ExpItem => ({

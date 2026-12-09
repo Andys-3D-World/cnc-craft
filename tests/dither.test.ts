@@ -2,7 +2,8 @@
 import "./rustGen.ts"; // loads the WebAssembly
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { applyAdjust, rasterize, NO_ADJUST } from "../src/raster/dither.ts";
+import { applyAdjust, NO_ADJUST } from "../src/raster/dither.ts";
+import { rasterize } from "./camParts.ts";
 
 const img = (w: number, h: number) => {
   const g = new Float32Array(w * h);

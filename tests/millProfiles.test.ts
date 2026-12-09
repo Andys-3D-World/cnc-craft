@@ -2,10 +2,9 @@ import "./rustGen.ts"; // loads the WebAssembly (stored lists are checked only i
 // Tests für die Fräs-Profile und Schnittwerte je Form – laufen mit `npm test`
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { sanitizeProfile, sanitizeProfiles, makeCutData, cleanCutData, resolveCut, cutDataFits,
-  profileFitsDiameter, importMillProfiles, getMillProfiles, addMillProfile, updateMillProfile, removeMillProfile,
-  exportMillProfiles, type CutTool } from "../src/millProfiles.ts";
-import { clampCut } from "./camParts.ts"; // limits are applied only in Rust (cutdata.rs)
+import { sanitizeProfile, sanitizeProfiles, makeCutData, cleanCutData, importMillProfiles, getMillProfiles, addMillProfile, updateMillProfile, removeMillProfile, exportMillProfiles, type CutTool } from "../src/millProfiles.ts";
+import { clampCut, resolveCut, profileFitsDiameter } from "./camParts.ts";
+ // limits are applied only in Rust (cutdata.rs)
 
 const limits = { minRpm: 5000, maxRpm: 20000, maxFeed: 2000 };
 const tool: CutTool = { id: "t1", type: "endmill", diameter: 6, fluteLen: 10, plungeFeed: 400, feedrate: 1000, rpm: 12000, stepZ: 2 };
@@ -75,7 +74,7 @@ test("cleanCutData nimmt nur bekannte Felder und begrenzt den Namen", () => {
   assert.equal(c.label.length, 60);
   assert.ok(!("extra" in c));
   assert.equal(cleanCutData({ d: 6, feedrate: 100, rpm: 100, stepZ: 1 }), null);
-  assert.ok(cutDataFits(c, { id: "t1", diameter: 6 }));
+  assert.deepEqual([c.toolId, c.d], ["t1", 6]);
 });
 
 test("Warnung bei anderem Fräser-Ø nur, wenn das Profil einen Ø kennt", () => {

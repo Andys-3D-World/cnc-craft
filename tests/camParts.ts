@@ -2,10 +2,37 @@
 // Rust (lasergcode.rs, pocket.rs, millgcode.rs) – called as WebAssembly with the names the tests used for the former
 // TypeScript (rapidAvoid.ts, cornerPower.ts, ringFill.ts, pocket.ts, adaptive.ts, driftPoints.ts; removed 1.12.2026).
 import "./rustGen.ts"; // loads the WebAssembly
-import { rustNow } from "../src/wasm/rustNow.ts";
+import { rustNow, rustNowBin, rustNowRaw } from "../src/wasm/rustNow.ts";
+import type { MultiPolygon } from "polygon-clipping";
+import { cmdLineNow, inputsOnly } from "../src/editor/inputsOnly.ts";
+import { editMathOnly } from "../src/editor/editMathRust.ts";
+import { pathOpNow } from "../src/editor/pathOpsRust.ts";
+import { loadNow } from "../src/calcOpsRust.ts";
+import { pathsFromRaw, rotaryNow } from "../src/rotary3dRust.ts";
+import { shapeToPaths, MM_TO_PIXEL } from "../src/shapeTransform.ts";
+import { cutDirOf, cutStartOf } from "../src/cutSetting.ts";
+import { outline as tabOutline } from "../src/tabs.ts";
+import type { IconKind, Line as BirthLine } from "../src/birthLetter.ts";
+import type { LoadTool } from "../src/cutLoad.ts";
+import type { EvalFeat, Slab } from "../src/editor/body3d.ts";
+import type { JobAnchor, JobBox } from "../src/jobOrigin.ts";
+import type { JoinResult } from "../src/joinPaths.ts";
+import type { HingeOptions, HingeResult } from "../src/livingHinge.ts";
+import type { CutLimits, CutTool, ResolvedCut } from "../src/millProfiles.ts";
+import type { ScoreLine } from "../src/nameConnect.ts";
+import type { OrnamentBody, OrnamentOptions, OrnamentText } from "../src/ornament.ts";
+import type { ShapeKind } from "../src/shapeBox.ts";
+import type { SkinPlan, SkinProblem, SkinSettings } from "../src/onionSkin.ts";
+import type { RasterSettings } from "../src/raster/dither.ts";
+import type { HeightField } from "../src/relief/heightField.ts";
+import type { RField } from "../src/rotary3d.ts";
+import type { Path3D } from "../src/cam3d.ts";
+import type { CarveResult } from "../src/view3d/carveSim.ts";
+import type { RotaryStock } from "../src/rotaryStock.ts";
+import type { ExpBounds, ExpItem } from "../src/vectorExport.ts";
 import type { DepthIssue, PinCut, PinIssue, PinObstacle, Removal, TwoSidedSetup } from "../src/twoSided.ts";
 import type { Mat } from "../src/linkedCopies.ts";
-import { findBestHeight, sliceMesh, viewCoords, weldMesh, type StlMesh, type StlView } from "../src/stlMesh.ts";
+import { weldMesh, type SliceResult, type StlMesh, type StlView, type ViewCoords, type WeldedMesh } from "../src/stlMesh.ts";
 import type { ToolGeom } from "../src/toolGraphics.ts";
 import { readFileSync } from "node:fs";
 
@@ -237,10 +264,25 @@ export const cleanMat = (v: unknown): M6 | null => gen<{ m: M6 | null }>("linkCl
 export const materialize = (src: any, copy: any, m: M6): any => { const r = gen<any>("linkMaterialize", { src, copy, m }); inPlace([copy], [r]); return copy; };
 
 /** Richtung und Startpunkt von Hand (cutplan.rs; früher applyCut… in src/cutSetting.ts) */
-import { shapeCutData } from "../src/planRust.ts";
 const cutPlan = <T>(op: string, args: Record<string, unknown>): T => call("cutplan_parts", { op, ...JSON.parse(JSON.stringify(args)) });
 export const orientClosed = (loop: Pt[], dir: "cw" | "ccw"): Pt[] => cutPlan("orientClosed", { pts: loop.map(xy), dir });
 export const rotateLoopTo = (loop: Pt[], target: Pt): Pt[] => cutPlan("rotateLoopTo", { pts: loop.map(xy), target: xy(target) });
+/** what counts for the planning of one shape (start, direction, tabs) */
+function shapeCutData(shape: any) {
+  const start = cutStartOf(shape);
+  const first = start !== null ? shapeToPaths(shape)[0] : undefined;
+  const manual = shape?.tabMode === "manual";
+  return {
+    dir: cutDirOf(shape), start,
+    path: first ? { pts: first.pts.map(p => ({ x: p.x, y: p.y })), closed: !!first.closed } : null,
+    px: MM_TO_PIXEL,
+    tab: {
+      len: Number(shape?.tabLen) || 0, mode: String(shape?.tabMode ?? ""), n: Number(shape?.tabN) || 0,
+      list: Array.isArray(shape?.tabPts), pts: manual && Array.isArray(shape.tabPts) ? shape.tabPts.map((f: unknown) => Number(f)) : [],
+      outline: manual ? (tabOutline(shape)?.map(p => ({ x: p.x, y: p.y })) ?? null) : null,
+    },
+  };
+}
 const applyOne = (pts: Pt[], closed: boolean, shape: any): Pt[] => cutPlan<Pt[][]>("applyCuts", { paths: [{ pts: pts.map(xy), closed, cut: shapeCutData(shape) }] })[0];
 export const applyCutClosed = (loop: Pt[], shape: any): Pt[] => applyOne(loop, true, shape);
 export const applyCutOpen = (pts: Pt[], shape: any): Pt[] => applyOne(pts, false, shape);
@@ -475,3 +517,200 @@ export const sheetHtml = (data: unknown): string => sheet({ op: "page", data, te
 export const sheetDocument = (body: string, title: string): string => sheet({ op: "document", body, title });
 export const assemblySvg = (pieces: { name: string; region: unknown }[], current: string | null = null): string =>
   sheet({ op: "assembly", pieces: pieces.map(p => ({ name: p.name, region: p.region })), current });
+
+// ---- 9.12.2026: the last functions of src/ that only the tests still called (the app asks Rust itself) ----
+
+const jsonOf = <T>(v: T): T => JSON.parse(JSON.stringify(v));
+
+/** arcs out of points (arcfit.rs; src/arcFit.ts keeps the G-code part) */
+export const fitPathArcs = (pts: Pt[], closed: boolean, tol: number): { pts: Pt[]; bulges: number[] } => call("arcfit_parts", { op: "path", pts: pts.map(xy), closed, tol });
+export const fitCircle = (pts: Pt[], tol: number): { cx: number; cy: number; r: number } | null => call<any>("arcfit_parts", { op: "circle", pts: pts.map(xy), tol }).c;
+
+/** small drawings on the birth letter (birthletter.rs) */
+export const ICON_KINDS: IconKind[] = ["clock", "ruler", "scale", "feet"];
+export const iconLines = (kind: string): BirthLine[] => call("birth_lines", { op: "icon", kind });
+export const dividerLines = (w: number, h: number): BirthLine[] => call("birth_lines", { op: "divider", w, h });
+export const fitLines = (lines: BirthLine[], b: object): BirthLine[] => call("birth_lines", jsonOf({ op: "fit", lines, b }));
+
+/** finished size of a box and the dice tower (boxgen.rs) */
+const boxSize = (o: object) => gen<{ W: number; D: number; H: number; diceMin: number; diceDeg: number }>("boxSize", { o });
+export const outerSize = (o: object): { W: number; D: number; H: number } => { const { W, D, H } = boxSize(o); return { W, D, H }; };
+export const diceMinHeight = (o: object): number => boxSize(o).diceMin;
+export const diceAngle = (o: object): number => boxSize(o).diceDeg;
+
+export const suggestSize = (o: object): number | null => call<{ size: number | null }>("candy_suggest", { o }).size;
+/** cutting load of a tool (cutload in calcops.rs) */
+export const cutLoad = (tl: LoadTool, material: string, rec: { fz: number; stepZ: number }, spindleW = 0, maxRpm = 0) => loadNow(tl, material, rec, spindleW, maxRpm);
+
+/** slices of a body (body3d.rs) */
+export const slabs = (feats: EvalFeat[]): Slab[] =>
+  call<{ slabs: Slab[] }>("body3d_check", { job: { feats: jsonOf(feats.map(f => ({ op: f.op, z0: f.z0, z1: f.z1, region: f.region, ...(f.edge ? { edge: f.edge } : {}) }))) } }).slabs;
+
+/** command line and typed numbers (inputs.rs) */
+export const parseCommand = (word: string) => cmdLineNow(word, null, null, false).command;
+export const parseConKind = (word: string) => cmdLineNow(word, null, null, false).con;
+export const parsePoint = (text: string, last: Pt | null, mouseDir: number | null, inch: boolean): Pt | null => cmdLineNow(text, last, mouseDir, inch).point;
+export const calc = (text: string): number => cmdLineNow(text, null, null, false).calc ?? NaN;
+export const cmdLineSummary = (text: string, last: Pt | null, mouseDir: number | null, inch: boolean) => {
+  const r = cmdLineNow(text, last, mouseDir, inch);
+  return { command: r.command, con: r.con, len: r.len, angle: r.angle, calc: r.calc, point: r.point ? xy(r.point) : null };
+};
+export const starPoints = (cx: number, cy: number, r: number, n: number, inner: number, startAngle: number): Pt[] => inputsOnly({ op: "star", cx, cy, r, n, inner, a: startAngle });
+export const slotPoints = (x0: number, y0: number, x1: number, y1: number): Pt[] => inputsOnly({ op: "slot", x0, y0, x1, y1 });
+/** does the job fit into the stock (inputs.rs) */
+export const countOutside = (boxes: object[], s: { x: number; y: number; w: number; h: number }): number =>
+  inputsOnly<{ outside: number }>({ op: "stockFit", boxes: jsonOf(boxes), stock: { x: s.x, y: s.y, w: s.w, h: s.h }, gcode: "" }).outside;
+export const deepestZ = (gcode: string): number =>
+  inputsOnly<{ deepest: number | null }>({ op: "stockFit", boxes: [], stock: { x: 0, y: 0, w: 0, h: 0 }, gcode }).deepest ?? 0;
+/** one straight piece of an outline gets a typed length (editmath.rs) */
+export const setSegmentLength = (pts: Pt[], closed: boolean, seg: { i: number; j: number; moves: number }, length: number): Pt[] =>
+  editMathOnly({ op: "lineDimSet", pts: pts.map(xy), closed, i: seg.i, j: seg.j, moves: seg.moves, length });
+
+/** CSV and place holders (src-wasm/serialtext.rs) */
+export const parseCsv = (text: string): { header: string[]; rows: string[][] } => call("serial_text", { op: "csv", text });
+export const placeholderNames = (texts: string[]): string[] => call("serial_text", { op: "names", texts });
+
+export const adaptFeed = (gcode: string, toolRadius: number, minPct: number): string => call("feed_adapt", { gcode, toolRadius, minPct });
+
+/** start job here, two-device sync (rules.rs) */
+const rule = <T>(...c: unknown[]): T => call<T[]>("rules_check", { calls: [jsonOf(c)] })[0];
+export const JOB_ANCHORS: JobAnchor[] = ["tl", "tc", "tr", "ml", "mc", "mr", "bl", "bc", "br"];
+export const anchorPoint = (b: JobBox, a: JobAnchor): Pt => rule("anchorPoint", b, a);
+export const extentFromHead = (b: JobBox, a: JobAnchor): { left: number; right: number; down: number; up: number } => rule("extentFromHead", b, a);
+export const syncFields = (x: any): { updated: number; device: string } => rule("syncFields", x ?? null);
+
+/** joining open lines (pathops.rs); the shapes go over as their place in the list */
+export function joinChains<T>(input: { ref: T; pts: Pt[] }[], tol: number, keepGaps = false): JoinResult<T> {
+  const r = pathOpNow<{ closed: { pts: Pt[]; from: number[] }[]; left: { from: number[]; gap: number }[] }>({ op: "joinChains", items: input.map(i => i.pts.map(xy)), tol, keepGaps });
+  const ref = (i: number) => input[i].ref;
+  return { closed: r.closed.map(c => ({ pts: c.pts, from: c.from.map(ref) })), left: r.left.map(l => ({ from: l.from.map(ref), gap: l.gap })) };
+}
+
+/** area grown or shrunk by d (offset_area in joints.rs) */
+export const offsetArea = (m: MultiPolygon, d: number): MultiPolygon => call("genhelp_parts", { op: "offsetArea", m, d });
+/** offset polygons: points left out (polyoffset.rs) */
+const thinned = (pts: Pt[], tol: number, closed: boolean): Pt[] => call<number[]>("polyoffset_parts", { op: "simplify", pts: pts.map(xy), tol, closed }).map(i => pts[i]);
+export const simplifyPolygon = (pts: Pt[], tol: number): Pt[] => pts.length < 8 ? pts : thinned(pts, tol, true);
+export const simplifyPolyline = (pts: Pt[], tol: number): Pt[] => pts.length < 3 ? pts : thinned(pts, tol, false);
+
+/** living hinge (generators.rs) */
+export const suggestForThickness = (t: number): Pick<HingeOptions, "spacing" | "cut" | "bridge" | "amplitude" | "slotWidth"> => call("gen_parts", { op: "suggest", t });
+export const livingHinge = (o: HingeOptions): HingeResult => {
+  const r = call<any>("gen_check", { job: { kind: "hinge", hinge: o } });
+  if ("err" in r) throw new Error(`gen_check hinge: ${r.err}`);
+  return r;
+};
+
+/** own cutting data of a shape (cutdata.rs, op "resolve"); null = the tool's values count */
+export const resolveCut = (raw: unknown, tool: CutTool | null, st: CutLimits): ResolvedCut | null =>
+  raw === undefined || raw === null ? null : rustNow<ResolvedCut | null>("cut_data_check", { job: jsonOf({ op: "resolve", raw, tool, st }) });
+
+/** joining letters into one piece (nameconnect.rs) */
+function nc<T>(fn: string, args: Record<string, unknown>): T {
+  const r = call<any>("nameconnect_parts", { fn, ...args });
+  if (r && typeof r === "object" && !Array.isArray(r) && typeof r.err === "string") throw new Error(r.err);
+  return r as T;
+}
+export const union = (list: MultiPolygon[]): MultiPolygon => nc("union", { list });
+export const unionMany = (parts: MultiPolygon[]): MultiPolygon => nc("unionMany", { parts });
+export const grow = (m: MultiPolygon, d: number, keepHoles = false): MultiPolygon => (d > 0 ? nc("grow", { m, d, keepHoles }) : m);
+export const overlapScores = (parts: MultiPolygon[], margin = 0.3, minLen = 0.8): ScoreLine[] => nc("overlapScores", { parts, margin, minLen });
+export const clipLines = (lines: ScoreLine[], m: MultiPolygon, margin = 0): ScoreLine[] => nc("clipLines", { lines, m, margin });
+export const outlineLines = (m: MultiPolygon): ScoreLine[] => nc("outlineLines", { m });
+export const rotateArea = (m: MultiPolygon, deg: number): MultiPolygon => (!deg || !m.length ? m : nc("rotateArea", { m, deg }));
+
+/** ornaments (ornament.rs) */
+const orn = <T>(op: string, args: Record<string, unknown>): T => call("ornament_parts", { op, ...args });
+export const ornamentBody = (o: OrnamentOptions): OrnamentBody => orn("ornamentBody", { o });
+export const fitText = (text: OrnamentText, box: object, pct = 100): OrnamentText => orn("fitText", { text, box, pct });
+export const lineBaselines = (m: MultiPolygon, count = 0): number[] => orn("lineBaselines", { m, count });
+export const shapeOutline = (k: ShapeKind, points = 5): MultiPolygon => orn("shapeOutline", { kind: k, points });
+
+/** passes of a cut with onion skin (onionskin.rs) */
+export const skinPlan = (depth: number, stepZ: number, s: SkinSettings, stockUnder?: number): { plan: SkinPlan | null; problem: SkinProblem | null } =>
+  call<any[]>("skin_check", { calls: [["plan", depth, stepZ, { h: s.h, cut: s.cut, feed: s.feed }, typeof stockUnder === "number" && Number.isFinite(stockUnder) ? stockUnder : null]] })[0];
+
+/** head as JSON (length in front) and raw numbers after it */
+function withHead(cmd: string, head: object, g: Float32Array): { head: any; body: ArrayBuffer } {
+  const json = new TextEncoder().encode(JSON.stringify(head)), data = new Uint8Array(4 + json.length + g.byteLength);
+  new DataView(data.buffer).setUint32(0, json.length, true);
+  data.set(json, 4);
+  data.set(new Uint8Array(g.buffer, g.byteOffset, g.byteLength), 4 + json.length);
+  const r = rustNowBin(cmd, data);
+  if (!r) throw new Error(`${cmd} ${String((head as any).op)}: no answer from Rust`);
+  return r;
+}
+/** image engraving (imgraster.rs) */
+export const removeBackground = (g: Float32Array, w: number, h: number, tol: number): Float32Array => new Float32Array(withHead("imgraster_parts", { op: "removeBg", w, h, tol }, g).body);
+export const rasterize = (g: Float32Array, w: number, h: number, s: RasterSettings): Float32Array =>
+  new Float32Array(withHead("imgraster_parts", { op: "rasterize", w, h, raster: { method: s.method, threshold: s.threshold, cell: s.cell, angle: s.angle } }, g).body);
+/** relief (relief.rs) */
+const loopsJson = (loops: Pt[][]) => loops.map(l => l.map(xy));
+export const blur = (a: Float32Array, nx: number, ny: number, sigmaX: number, sigmaY: number) => a.set(call<number[]>("relief_parts", { op: "blur", a: Array.from(a), nx, ny, sx: sigmaX, sy: sigmaY }));
+export const fieldToMesh = (f: HeightField): Float32Array =>
+  new Float32Array(withHead("relief_field", { op: "mesh", nx: f.nx, ny: f.ny, w: f.w, h: f.h }, f.z instanceof Float32Array ? f.z : Float32Array.from(f.z)).body);
+export const insideMask = (loops: Pt[][], x0: number, y0: number, dx: number, dy: number, nx: number, ny: number): Uint8Array =>
+  Uint8Array.from(call<number[]>("relief_parts", { op: "insideMask", loops: loopsJson(loops), x0, y0, dx, dy, nx, ny }));
+export const contourDistance = (loops: Pt[][], x0: number, y0: number, dx: number, dy: number, nx: number, ny: number): Float32Array =>
+  Float32Array.from(call<number[]>("relief_parts", { op: "contourDistance", loops: loopsJson(loops), x0, y0, dx, dy, nx, ny }));
+
+/** rotary axis with a model (rotary3d.rs) */
+const fieldHead = (f: RField) => ({ x0: f.x0, dx: f.dx, nx: f.nx, nt: f.nt });
+export const rotateX = (pos: Float32Array, deg: number): Float32Array => rotaryNow({ kind: "rotate", degs: [deg] }, pos).data;
+export const thin3 = (pts: number[][], tol: number): number[][] => pts.length < 3 ? pts : call("rotary3d_parts", { op: "thin", pts: pts.map(p => [p[0], p[1], p[2]]), tol });
+export const roughRotary = (f: RField, R: number, stepDown: number, core: number, tol = 0.01): Path3D[] =>
+  pathsFromRaw(rotaryNow({ kind: "rough", r: R, ...fieldHead(f), stepDown, core, tol }, f.h));
+export const finishRotary = (f: RField, R: number, dir: "x" | "around", stepOver: number, tol: number, levelStep = 0): Path3D[] =>
+  pathsFromRaw(rotaryNow({ kind: "finish", r: R, ...fieldHead(f), dir, stepOver, tol, levelStep }, f.h));
+export function chainRotary(paths: Path3D[], R: number): void {
+  const r = pathsFromRaw(rotaryNow({ kind: "chain", r: R, paths: paths.map(p => ({ kind: p.kind, layer: p.layer, top: p.top, n: p.pts.length })) }, ...paths.map(p => p.pts)));
+  r.forEach((q, k) => { paths[k].pts = q.pts; });
+}
+export function fieldPreview(f: RField, R: number): CarveResult {
+  const r = rotaryNow({ kind: "preview", r: R, ...fieldHead(f) }, f.h);
+  return { nx: r.head.nx, ny: r.head.ny, x0: r.head.x0, y0: r.head.y0, cell: r.head.cell, h: r.data, minZ: r.head.minZ, moves: r.head.moves };
+}
+/** rotary axis: distance axis – surface in the direction phi (rotarystock.rs; numbers that are not finite come as text) */
+export const surfaceRadius = (s: RotaryStock, along: number, phi: number): number => Number(call("rotary_parts", { op: "stock", what: "surfaceRadius", stock: jsonOf(s), along, phi }));
+
+/** vector export (vexport.rs) */
+export const exportBounds = (items: ExpItem[]): ExpBounds | null => call<{ b: ExpBounds | null }>("vexport_parts", { op: "bounds", items }).b;
+export const aciColor = (hex: string): number => call("vexport_parts", { op: "aci", hex });
+export const dxfLayerName = (name: string): string => call("vexport_parts", { op: "layerName", name });
+
+/** X/Y probing: centre from single sides, the line for the zero point (xyprobe.rs) */
+export const sidesCentre = (s: object): { x?: number; y?: number; w?: number; h?: number } => call("xy_probe_check", { job: { kind: "sides", s } });
+export const zeroLine = (pos: Pt, found: { x?: number; y?: number }, val: Pt = { x: 0, y: 0 }): string | null => rustNow("xy_probe_check", { job: { kind: "zero", pos, found, val } });
+
+/** allowed range of a machine axis (softlimits.rs) */
+export const axisRange = (travel: number, mpos: number, inverted: boolean, pulloff = 1): [number, number] | null =>
+  gen<{ r: [number, number] | null }>("axisRange", { travel, mpos, inverted, pulloff }).r;
+
+/** STL session (stlslice.rs): the mesh goes over once, then range, slice, best height, features */
+let openMesh: WeldedMesh | null = null;
+function stlRun<T>(mesh: WeldedMesh, job: Record<string, unknown> & { op: string }): T {
+  if (openMesh !== mesh) {
+    const nv = mesh.vertexCount, nt = mesh.triangleCount;
+    const buf = new ArrayBuffer(8 + nv * 24 + nt * 12), dv = new DataView(buf);
+    dv.setUint32(0, nv, true); dv.setUint32(4, nt, true);
+    new Float64Array(buf, 8, nv).set(mesh.x.subarray(0, nv));
+    new Float64Array(buf, 8 + nv * 8, nv).set(mesh.y.subarray(0, nv));
+    new Float64Array(buf, 8 + nv * 16, nv).set(mesh.z.subarray(0, nv));
+    new Uint32Array(buf, 8 + nv * 24, nt * 3).set(mesh.tris.subarray(0, nt * 3));
+    if (!rustNowRaw<{ ok: boolean }>("stl_open", new Uint8Array(buf))?.ok) throw new Error("stl_open: no answer from Rust");
+    openMesh = mesh;
+  }
+  return call("stl_run", job);
+}
+export const viewCoords = (mesh: WeldedMesh, view: StlView): ViewCoords => {
+  const r = stlRun<{ minW: number | null; maxW: number | null }>(mesh, { op: "range", view });
+  return { view, minW: r.minW ?? Infinity, maxW: r.maxW ?? -Infinity };
+};
+const uv = (r: any) => ({ ...r, minU: r.minU ?? Infinity, minV: r.minV ?? Infinity, maxU: r.maxU ?? -Infinity, maxV: r.maxV ?? -Infinity });
+export const sliceMesh = (mesh: WeldedMesh, vc: ViewCoords, height: number): SliceResult => uv(stlRun(mesh, { op: "slice", view: vc.view, height }));
+export const findBestHeight = (mesh: WeldedMesh, vc: ViewCoords, samples = 40): number => stlRun(mesh, { op: "best", view: vc.view, samples });
+export interface MeshFeature { kind: "outside" | "inside" | "pocket"; depth: number; points: Pt[] }
+export const recognizeFeatures = (mesh: WeldedMesh, vc: ViewCoords): { features: MeshFeature[]; thickness: number; steps: number; fromBelow: number; open: number; minU: number; minV: number; maxU: number; maxV: number } =>
+  uv(stlRun(mesh, { op: "features", view: vc.view }));
+/** does a milling profile fit this diameter (cutdata.rs, op "fits") */
+export const profileFitsDiameter = (profile: object, diameter: number): boolean => call("cut_data_check", { job: { op: "fits", profile, diameter } });

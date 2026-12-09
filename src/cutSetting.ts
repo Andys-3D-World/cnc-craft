@@ -29,15 +29,3 @@ export function cutStartOf(s: any): number | null {
   const v = s?.cutStart;
   return typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 1 ? v : null;
 }
-
-export function hasCutSetting(s: any): boolean {
-  return cutDirOf(s) !== null || cutStartOf(s) !== null;
-}
-
-/** Gesetzte Richtung (cw/ccw) gegen die Gleich-/Gegenlauf-Vorgabe der Form: widerspricht sie? (Gleichlauf: außen im Uhrzeigersinn, innen gegen) */
-export function overridesMillDir(shape: any): boolean {
-  const dir = cutDirOf(shape), md = shape.millDir, mode = shape.millingMode;
-  if ((dir !== "cw" && dir !== "ccw") || (md !== "climb" && md !== "conventional")) return false;
-  if (mode !== "outside" && mode !== "inside") return false;
-  return ((dir === "ccw") === (mode === "inside")) !== (md === "climb");
-}

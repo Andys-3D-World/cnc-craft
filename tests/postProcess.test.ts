@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { POSTS, postById, type PostDef } from "../src/post/posts.ts";
-import { postProcess, fixed } from "../src/post/postProcess.ts";
+import { postProcess } from "../src/post/postProcess.ts";
 import { samePath } from "../src/post/pathCompare.ts";
 import { lintGcode } from "../src/gcodeLint.ts";
 import { parseGcodeProgram } from "../src/sim/gcodeParser.ts";
@@ -324,7 +324,6 @@ test("milliseconds for controllers that want them", () => {
   const ms: PostDef = { ...mach3, id: "ms", dwell: "ms" };
   const c = code(post(ms, false, false, small(false)));
   assert.deepEqual(c.filter(l => /^G4 /.test(l)), ["G4 P2000", "G4 P2000"]);
-  assert.equal(fixed(-0.00001, 4), "0.0000");
 });
 
 test("G-code check: an inch file is checked like a millimetre file", () => {

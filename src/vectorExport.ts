@@ -41,9 +41,6 @@ function expNow<T>(args: Record<string, unknown> & { op: string }): T {
 /** Linienzüge aus vielen Punkten zu Kreisen und Bögen zusammenfassen (tol = größte Abweichung, mm) */
 export const curveItems = (items: ExpItem[], tol = 0.02): ExpItem[] => expNow({ op: "curve", items, tol });
 
-/** Rahmen aller Elemente (mm); null = nichts */
-export const exportBounds = (items: ExpItem[]): ExpBounds | null => expNow<{ b: ExpBounds | null }>({ op: "bounds", items }).b;
-
 const write = (format: string) => (items: ExpItem[]): ExpResult => expNow({ op: "write", format, items });
 /** SVG (Linien 0,1 mm) */
 export const toSvg = write("svg");
@@ -53,9 +50,3 @@ export const toDxf = write("dxf");
 export const toPdf = write("pdf");
 /** HPGL, 40 Einheiten = 1 mm */
 export const toHpgl = write("plt");
-export const HPGL_PER_MM = 40;
-
-/** DXF-Farbe (ACI) zu einer Hex-Farbe */
-export const aciColor = (hex: string): number => expNow({ op: "aci", hex });
-/** gültiger DXF-Ebenenname (ohne Umlaute, höchstens 31 Zeichen, leer = "0") */
-export const dxfLayerName = (name: string): string => expNow({ op: "layerName", name });

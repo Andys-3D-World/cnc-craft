@@ -5,26 +5,6 @@
  * Startpunkt (von Hand oder schärfste Ecke), Anfahrbahn, Haltestege, Überlauf, Ausfahrbahn. Hier steht, was an der Form
  * für die Planung zählt, und für den Test (tests/cutPlanRust.test.ts) das Merken von Auftrag und Plan.
  */
-import { MM_TO_PIXEL, shapeToPaths, type Pt } from "./shapeTransform.ts";
-import { cutDirOf, cutStartOf } from "./cutSetting.ts";
-import { outline } from "./tabs.ts";
-
-/** Was an der Form für die Planung zählt (gesetzte Richtung/Start, Haltestege) – für cutplan.rs */
-export function shapeCutData(shape: any) {
-  const start = cutStartOf(shape);
-  const first = start !== null ? shapeToPaths(shape)[0] : undefined;
-  const manual = shape?.tabMode === "manual";
-  return {
-    dir: cutDirOf(shape), start,
-    path: first ? { pts: first.pts.map(p => ({ x: p.x, y: p.y })), closed: !!first.closed } : null,
-    px: MM_TO_PIXEL,
-    tab: {
-      len: Number(shape?.tabLen) || 0, mode: String(shape?.tabMode ?? ""), n: Number(shape?.tabN) || 0,
-      list: Array.isArray(shape?.tabPts), pts: manual && Array.isArray(shape.tabPts) ? shape.tabPts.map((f: unknown) => Number(f)) : [],
-      outline: manual ? (outline(shape)?.map(p => ({ x: p.x, y: p.y })) ?? null) : null,
-    },
-  };
-}
 
 export interface PlanRecord { plasma: { input: unknown; plan: unknown }[]; laser: { input: unknown; out: unknown }[] }
 let rec: PlanRecord | null = null;
@@ -43,6 +23,3 @@ export function finishPlanRecord() {
   if (!r || (!r.plasma.length && !r.laser.length)) return;
   sink?.(r);
 }
-
-/** Punkte als einfache Objekte (ohne weitere Felder) */
-export const plain = (pts: Pt[]) => pts.map(p => ({ x: p.x, y: p.y }));

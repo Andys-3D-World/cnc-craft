@@ -2,7 +2,8 @@ import "./rustGen.ts"; // loads the WebAssembly (rotary 3D is calculated only in
 // Tests für Drehachse + 3D-Modell (Rundum-Bahnen, Modell auf die Achse legen) – laufen mit `npm test`
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { meshForRotary, rotateX, roughRotary, finishRotary, chainRotary, fieldPreview, thin3, type RField } from "../src/rotary3d.ts";
+import { meshForRotary, type RField } from "../src/rotary3d.ts";
+import { rotateX, roughRotary, finishRotary, chainRotary, fieldPreview, thin3 } from "./camParts.ts";
 
 /** Feld: überall gleicher Spitzenradius, bei x ≥ cut ein Absatz */
 function field(nx: number, nt: number, r: (i: number, j: number) => number): RField {

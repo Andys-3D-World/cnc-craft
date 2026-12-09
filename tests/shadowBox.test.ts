@@ -2,11 +2,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { BOX_SHAPES, SLOT_CLEAR, type ShadowBoxOptions } from "../src/shadowBox.ts";
-import { fillCloseHoles } from "./camParts.ts"; // only in Rust (shadowbox.rs)
+import { fillCloseHoles, grow } from "./camParts.ts"; // only in Rust (shadowbox.rs)
 import { shadowBox } from "./rustGen.ts";
-import { bounds, grow } from "../src/nameConnect.ts";
 import { thinnestWeb } from "../src/genCheck.ts";
-import { inRegion } from "./geomCheck.ts"; // the tests' own reference (the program: only Rust)
+import { inRegion, bounds } from "./geomCheck.ts";
+ // the tests' own reference (the program: only Rust)
 
 const base: ShadowBoxOptions = { shape: "bell", h: 200, layers: 3, frame: 8, scene: "village", seed: 4, sky: "engrave", bow: true, stand: true, t: 3, gap: 6, cable: true };
 

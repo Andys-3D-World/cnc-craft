@@ -13,7 +13,6 @@ function reliefNow<T>(args: Record<string, unknown> & { op: string }): T {
   if (r === null) throw new Error(`relief_parts ${args.op}: Rust (WebAssembly) is not available`);
   return r;
 }
-const loopsJson = (loops: VPt[][]) => loops.map(l => l.map(p => ({ x: p.x, y: p.y })));
 
 export interface VPt { x: number; y: number }
 
@@ -42,17 +41,6 @@ export function loopBounds(loops: VPt[][]): { x0: number; y0: number; x1: number
   const r = reliefNow<Record<"x0" | "y0" | "x1" | "y1", number | string>>({ op: "loopBounds", loops: loops.map(l => l.map(p => ({ x: plain(p.x), y: plain(p.y) }))) });
   return { x0: Number(r.x0), y0: Number(r.y0), x1: Number(r.x1), y1: Number(r.y1) };
 }
-
-/** Knoten innerhalb nach gerade/ungerade: Zeile für Zeile die Kreuzungen sortieren */
-export const insideMask = (loops: VPt[][], x0: number, y0: number, dx: number, dy: number, nx: number, ny: number): Uint8Array =>
-  Uint8Array.from(reliefNow<number[]>({ op: "insideMask", loops: loopsJson(loops), x0, y0, dx, dy, nx, ny }));
-
-/**
- * Abstand jedes Knotens zur nächsten Kontur (mm). Jeder Knoten merkt sich die nächste Strecke und gibt sie an die
- * Nachbarn weiter (zwei Durchläufe in jede Richtung) – geht in linearer Zeit, auch bei vielen Tausend Strecken.
- */
-export const contourDistance = (loops: VPt[][], x0: number, y0: number, dx: number, dy: number, nx: number, ny: number): Float32Array =>
-  Float32Array.from(reliefNow<number[]>({ op: "contourDistance", loops: loopsJson(loops), x0, y0, dx, dy, nx, ny }));
 
 /** Konturen (mm, Y nach oben) → Höhenfeld. (x0, y0) = linke untere Ecke auf dem Bett */
 export function loopsToField(loops: VPt[][], o: VectorReliefOpts): VectorField | null {

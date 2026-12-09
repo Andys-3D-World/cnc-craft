@@ -8,12 +8,9 @@ import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { lockPoint } from "../src/editor/typedValues.ts";
-import { centerArc, ringInner, slotPoints, starPoints } from "../src/editor/drawShapes.ts";
-import { countOutside, deepestZ } from "../src/stockFit.ts";
+import { centerArc, ringInner } from "../src/editor/drawShapes.ts";
 import { rasterPlan } from "../src/editor/toImage.ts";
-import { dialRust } from "./camParts.ts";
-import { cmdLineSummary } from "../src/editor/inputsRust.ts";
-import { parseCommand } from "../src/editor/cmdParse.ts";
+import { dialRust, slotPoints, starPoints, countOutside, deepestZ, cmdLineSummary, parseCommand } from "./camParts.ts";
 
 const file = new URL("./fixtures/inputs-cases.json.gz", import.meta.url);
 const copy = <T>(v: T): T => JSON.parse(JSON.stringify(v ?? null));

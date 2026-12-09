@@ -34,9 +34,6 @@ export function loadArcFit() {
     if (Number.isFinite(+o.tol) && +o.tol > 0) arcFit.tol = clampArcTol(+o.tol);
   } catch { /* Standardwerte */ }
 }
-export function saveArcFit() {
-  try { localStorage.setItem(KEY, JSON.stringify(arcFit)); } catch { /* egal */ }
-}
 
 function arcNow<T>(args: Record<string, unknown> & { op: string }): T {
   const r = rustNow<T>("arcfit_parts", args);
@@ -44,17 +41,7 @@ function arcNow<T>(args: Record<string, unknown> & { op: string }): T {
   return r;
 }
 
-interface Pt { x: number; y: number }
 export interface ArcFitResult { gcode: string; before: number; after: number; arcs: number }
-
 
 /** G1-Ketten, die auf einem Bogen liegen, zu G2/G3 – rechnet nur Rust (arcfit.rs, sofort als WebAssembly) */
 export const fitArcs = (gcode: string, tolerance: number = ARC_TOL_DEFAULT): ArcFitResult => arcNow({ op: "gcode", gcode, tol: tolerance });
-
-/** Linienzug als Geraden und Bögen: pts[i] → pts[i+1] mit Wölbung bulges[i] (0 = Gerade; tan(Winkel/4), + = gegen den Uhrzeigersinn) – Rust */
-export const fitPathArcs = (pts: Pt[], closed: boolean, tol: number): { pts: Pt[]; bulges: number[] } =>
-  arcNow({ op: "path", pts: pts.map(p => ({ x: p.x, y: p.y })), closed, tol });
-
-/** Ist der geschlossene Linienzug ein Kreis (z. B. ein Loch aus vielen Punkten)? Alle Ecken auf einem Kreis, mindestens 20 – Rust */
-export const fitCircle = (pts: Pt[], tol: number): { cx: number; cy: number; r: number } | null =>
-  arcNow<{ c: { cx: number; cy: number; r: number } | null }>({ op: "circle", pts: pts.map(p => ({ x: p.x, y: p.y })), tol }).c;

@@ -2,8 +2,9 @@
 import "./rustGen.ts"; // loads the WebAssembly (typed values and small shapes are read only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { centerArc, ringInner, slotPoints, starPoints } from "../src/editor/drawShapes.ts";
+import { centerArc, ringInner } from "../src/editor/drawShapes.ts";
 import { arcGeometry, createArc, pathArea } from "../src/shapeTransform.ts";
+import { slotPoints, starPoints } from "./camParts.ts";
 
 const P = (x: number, y: number) => ({ x, y });
 const near = (a: number, b: number, e = 1e-6) => assert.ok(Math.abs(a - b) < e, `${a} ≠ ${b}`);

@@ -130,9 +130,6 @@ export function makeCopies(source: any[], offsetPx: number, linked = false): any
 /** Ansicht so zoomen, dass Bett und alle Formen sichtbar sind */
 export function zoomFit() { ui()?.edcmd_zoom_fit(); }
 
-/** Ortho ein/aus (F8, Befehl ORTHO, Haken in der Leiste) */
-export function toggleOrtho() { ui()?.edcmd_toggle_ortho(); }
-
 /** Ist etwas zum Einfügen da? (Rechtsklick-Menü) */
 export function hasClipboard(): boolean { return !!ui()?.edcmd_has_clipboard(); }
 

@@ -1,6 +1,6 @@
 /**
  * KONTUR-VERSATZ (Werkzeugradius-Korrektur) für geschlossene Konturen – gerechnet nur in Rust (polyoffset.rs, hier sofort
- * als WebAssembly). Fläche und „Punkt innen?“ bleiben hier: Einzeiler, die beim Zeichnen tausendfach gefragt werden.
+ * als WebAssembly). „Punkt innen?“ bleibt hier: beim Zeichnen tausendfach gefragt.
  *
  * Außen fräsen  = Kontur um den Werkzeugradius nach außen schieben
  * Innen fräsen  = Kontur um den Werkzeugradius nach innen schieben
@@ -20,17 +20,6 @@ import { rustNow } from "./wasm/rustNow.ts";
 
 export interface P { x: number; y: number; }
 
-export function polygonArea(pts: P[]): number {
-  let a = 0;
-  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) a += pts[j].x * pts[i].y - pts[i].x * pts[j].y;
-  return a / 2;
-}
-
-function inRust<T>(args: Record<string, unknown>): T {
-  const r = rustNow<T>("polyoffset_parts", args);
-  if (r === null) throw new Error(`polyoffset ${String(args.op)}: no answer from Rust (WebAssembly)`);
-  return r;
-}
 const plain = (pts: P[]) => pts.map(p => ({ x: p.x, y: p.y }));
 let offsetWarned = false;
 
@@ -45,19 +34,4 @@ export function offsetPolygon(polygon: P[], d: number, arcTol = 0.01): P[][] {
   if (Array.isArray(r)) return r;
   if (!offsetWarned) { offsetWarned = true; console.warn("offsetPolygon: no answer from Rust (WebAssembly)"); }
   return [];
-}
-
-/**
- * Geschlossene Kontur vereinfachen (Douglas-Peucker): Punkte, die weniger als tol von der Verbindungslinie
- * ihrer Nachbarn abweichen, fallen weg. Für die Anzeige der Fräserbreite – spart bei sehr vielen Punkten viel Zeit.
- */
-export function simplifyPolygon(pts: P[], tol: number): P[] {
-  if (pts.length < 8) return pts;
-  return inRust<number[]>({ op: "simplify", pts: plain(pts), tol, closed: true }).map(i => pts[i]);
-}
-
-/** Offene Linie vereinfachen (Douglas-Peucker): Anfang und Ende bleiben, Abweichung höchstens tol */
-export function simplifyPolyline(pts: P[], tol: number): P[] {
-  if (pts.length < 3) return pts;
-  return inRust<number[]>({ op: "simplify", pts: plain(pts), tol, closed: false }).map(i => pts[i]);
 }

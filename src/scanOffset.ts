@@ -24,20 +24,6 @@ export function cleanScanPoints(raw: any): ScanPoint[] {
   return [...by.entries()].sort((a, b) => a[0] - b[0]).map(([speed, mm]) => ({ speed, mm }));
 }
 
-/** Versatz in mm bei dieser Geschwindigkeit */
-export function scanOffsetAt(points: ScanPoint[] | undefined, speed: number): number {
-  if (!points || !points.length) return 0;
-  if (speed <= points[0].speed) return points[0].mm;
-  for (let i = 1; i < points.length; i++) {
-    if (speed <= points[i].speed) {
-      const a = points[i - 1], b = points[i];
-      return a.mm + ((b.mm - a.mm) * (speed - a.speed)) / (b.speed - a.speed);
-    }
-  }
-  return points[points.length - 1].mm;
-}
-
-
 /** Eingabefeld „Geschwindigkeit:mm, …“ lesen und schreiben */
 export function parseScanText(text: string): ScanPoint[] {
   const out: { speed: number; mm: number }[] = [];

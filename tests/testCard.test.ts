@@ -7,16 +7,14 @@ import ts from "typescript";
 import { readFileSync, existsSync } from "node:fs";
 import { dirname, resolve as pathResolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import {
-  DEFAULT_CARD, KERF_TAB, orderByStage, PANEL_IDS, presetFromCell,
-  presetName, readCells, STAGE, withKerf, type Item, type TestCardOptions
-} from "../src/testCard.ts";
+import { DEFAULT_CARD, KERF_TAB, PANEL_IDS, STAGE, withKerf, type Item, type TestCardOptions } from "../src/testCard.ts";
 import { buildCard, focusAllowed, kerfSlots, packPanels, wrapText } from "./camParts.ts"; // the card is built only in Rust (testcard.rs)
 import { kerfFromFit } from "./camParts.ts"; // only in Rust (testcard.rs)
-import { cleanScanPoints, formatScanText, parseScanText, scanOffsetAt } from "../src/scanOffset.ts";
+import { cleanScanPoints, formatScanText, parseScanText } from "../src/scanOffset.ts";
 import { shiftSeg } from "./camParts.ts"; // only in Rust (lasergcode.rs)
 import { layoutTest, step } from "./materialGridRef.ts";
 import { addOwnPreset, ownPresets } from "../src/ownPresets.ts";
+import { presetFromCell, presetName, readCells } from "./testCardRef.ts";
 
 const tr = (k: string) => (k.startsWith("tcard.read.") ? "Lesehilfe mit ein paar Worten zum Ablesen" : k.split(".").pop()!);
 const card = (over: Partial<TestCardOptions> = {}): TestCardOptions => ({ ...DEFAULT_CARD, ...over });
@@ -93,13 +91,6 @@ test("Reihenfolge: alles Gravierte vor Schnitten, Umriss zuletzt", () => {
   assert.equal(polys.filter(p => p.ov.stage === STAGE.outline).length, 1);
 });
 
-test("orderByStage: ohne Karte unverändert, mit Karte nach Stufen hinter den anderen Formen", () => {
-  const plain = [{ id: 1 }, { id: 2 }];
-  assert.equal(orderByStage(plain as any), plain);
-  const mixed = [{ id: "cut", cardStage: 5 }, { id: "other" }, { id: "eng", cardStage: 2 }];
-  assert.deepEqual(orderByStage(mixed).map(b => b.id), ["other", "eng", "cut"]);
-});
-
 test("Kerf: passender Schlitz ergibt seinen Wert, Rechnung hin und zurück", () => {
   assert.equal(kerfFromFit(4, 3.8), 0.1);
   assert.equal(kerfFromFit(4, 4), 0);
@@ -130,14 +121,9 @@ test("Fokus-Leiter: aus, außer Z bestätigt; nur aufwärts, kleine Schritte, be
   assert.deepEqual(z, [0, 0.5, 1, 1.5, 2]);
 });
 
-test("Versatz: Stützstellen, Rechnung, Text", () => {
-  assert.equal(scanOffsetAt([], 1000), 0);
-  assert.equal(scanOffsetAt(undefined, 1000), 0);
+test("Versatz: Stützstellen, Text, Strecken", () => {
   const pts = cleanScanPoints([{ speed: 3000, mm: 0.2 }, { speed: 1000, mm: 0.1 }, { speed: "x", mm: 1 }]);
   assert.deepEqual(pts, [{ speed: 1000, mm: 0.1 }, { speed: 3000, mm: 0.2 }]);
-  assert.equal(scanOffsetAt(pts, 500), 0.1);
-  assert.equal(scanOffsetAt(pts, 2000), 0.15000000000000002);
-  assert.equal(scanOffsetAt(pts, 9000), 0.2);
   assert.deepEqual(parseScanText(formatScanText(pts)), pts);
   assert.deepEqual(parseScanText("Unsinn, 1000:abc"), []);
   // 0 ändert nichts (dieselbe Strecke), sonst rücken beide Richtungen um den Versatz zusammen

@@ -3,8 +3,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { tileOutline, TILE_GAP, HEART, type TileLayout, type WordTileOptions } from "../src/wordTiles.ts";
 import { layoutWords, bestLayout, parseWords, wordTiles } from "./rustGen.ts"; // the calculation is only in Rust (wordtiles.rs)
-import { bounds } from "../src/nameConnect.ts";
-import { inRegion } from "./geomCheck.ts"; // the tests' own reference (the program: only Rust)
+import { inRegion, bounds } from "./geomCheck.ts";
+ // the tests' own reference (the program: only Rust)
 
 const opts: WordTileOptions = { shape: "round", d: 90, frame: 4, footer: 30, holeD: 4 };
 

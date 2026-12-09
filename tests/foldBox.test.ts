@@ -1,7 +1,7 @@
 // Tests für die Faltschachtel – laufen mit `npm test`
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { foldLayersFirst, perforate, FOLD_END_GAP, PERF_BRIDGE, type FoldBoxOptions, type FoldBoxResult, type XY } from "../src/foldBox.ts";
+import { FOLD_END_GAP, PERF_BRIDGE, type FoldBoxOptions, type FoldBoxResult, type XY } from "../src/foldBox.ts";
 import { foldInnerSizes as innerSizes } from "./camParts.ts"; // only in Rust (foldbox.rs)
 import { foldBox } from "./rustGen.ts";
 
@@ -231,24 +231,10 @@ test("Fehler und Warnungen bei unmöglichen Werten", () => {
 });
 
 test("Perforation: Stücke liegen auf der Linie, an den Enden bleibt ein Steg", () => {
-  const line: [XY, XY] = [[10, 5], [10, 65]];
-  const d = perforate(line);
-  assert.ok(d.length >= 5);
-  near(d[0][0][1] - 5, 65 - d[d.length - 1][1][1], "gleiche Stege an beiden Enden");
-  assert.ok(d[0][0][1] - 5 >= PERF_BRIDGE - 1e-9);
-  let cut = 0;
-  for (const [a, b] of d) { assert.equal(a[0], 10); assert.equal(b[0], 10); cut += Math.abs(b[1] - a[1]); }
-  assert.ok(cut < 60);
-  assert.equal(perforate([[0, 0], [0, 3]]).length, 0, "zu kurz: bleibt ganz");
-  assert.equal(perforate([[0, 0], [0, 6]]).length, 1);
   const r = foldBox(tuck);
+  assert.ok(r.dashes.length >= 5);
   for (const [a, b] of r.dashes) {
     assert.ok(r.folds.some(f => distToSeg(a, f[0], f[1]) < 1e-6 && distToSeg(b, f[0], f[1]) < 1e-6));
     for (const p of [a, b]) assert.ok(distToRing(p, r.outline) >= PERF_BRIDGE, "Perforation läuft nicht in die Schnittkante");
   }
-});
-
-test("Ebenen mit Faltlinien kommen vor alle anderen, sonst bleibt die Reihenfolge", () => {
-  assert.deepEqual(foldLayersFirst(["gravur", "schnitt", "falz"], x => x === "falz"), ["falz", "gravur", "schnitt"]);
-  assert.deepEqual(foldLayersFirst(["a", "b"], () => false), ["a", "b"]);
 });

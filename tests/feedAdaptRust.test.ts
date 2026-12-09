@@ -7,7 +7,7 @@ import "./rustGen.ts"; // loads the WebAssembly (feed adaption runs only in Rust
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
-import { adaptFeed } from "../src/feedAdapt.ts";
+import { adaptFeed } from "./camParts.ts";
 
 const dir = new URL("./fixtures/", import.meta.url);
 const read = (name: string) => readFileSync(new URL(name, dir), "utf8");

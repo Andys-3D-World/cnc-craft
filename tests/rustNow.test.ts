@@ -101,7 +101,8 @@ test("Rust in WebAssembly: the pinned twin cases give the same answers", { skip:
   {
     const svg = JSON.parse(readFileSync(new URL("./fixtures/importsvg-cases.json", import.meta.url), "utf8"));
     check("svg paths", "import_svg", svg.job, svg.want);
-    const { subsOk } = await import("../src/importers/svgSubs.ts");
+    const fin = Number.isFinite;
+    const subsOk = (x: any) => Array.isArray(x) && x.every((s: any) => typeof s?.closed === "boolean" && Array.isArray(s.pts) && s.pts.every((p: any) => fin(p?.x) && fin(p?.y)));
     const r = rustNow<any>("import_svg", svg.job);
     assert.ok(r && r.paths.every(subsOk), "every SVG path answer passes subsOk");
   }

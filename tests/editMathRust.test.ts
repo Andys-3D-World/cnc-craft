@@ -7,13 +7,14 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { flatten, type BezNode } from "../src/editor/bezierCore.ts";
+import { type BezNode } from "../src/editor/bezierCore.ts";
 import { distributeDeltas, type Extent } from "../src/editor/distribute.ts";
-import { nodesForRust, plateSummary, pointsSummary, printCutSummary } from "../src/editor/editMathRust.ts";
-import { dimSide, pickSegment, setSegmentLength } from "../src/editor/lineDim.ts";
+import { flattenNow, nodesForRust, plateSummary, pointsSummary, printCutSummary } from "../src/editor/editMathRust.ts";
+import { dimSide, pickSegment } from "../src/editor/lineDim.ts";
 import { MM_TO_PIXEL as PX, createCircle, createPolyline } from "../src/shapeTransform.ts";
 import { assignPartGroups } from "../src/editor/parts.ts";
 import { applyPartGroups, partSummary } from "../src/editor/editMathRust.ts";
+import { setSegmentLength } from "./camParts.ts";
 
 const file = new URL("./fixtures/editmath-cases.json.gz", import.meta.url);
 const copy = <T>(v: T): T => JSON.parse(JSON.stringify(v));
@@ -24,7 +25,7 @@ test("bezier and distribute: pinned result for Rust (editmath-cases.json.gz)", (
   const cases: { name: string; job: unknown; want: unknown }[] = [];
   const add = (name: string, job: Record<string, unknown>, want: unknown) => cases.push({ name, job: copy(job), want: copy(want) });
 
-  const fl = (name: string, nodes: BezNode[], closed: boolean) => add("flatten: " + name, { op: "flatten", nodes: nodesForRust(nodes), closed }, pointsSummary(flatten(nodes, closed)));
+  const fl = (name: string, nodes: BezNode[], closed: boolean) => add("flatten: " + name, { op: "flatten", nodes: nodesForRust(nodes), closed }, pointsSummary(flattenNow(nodes, closed)));
   fl("straight corners, open", [N(0, 0), N(40, 0), N(40, 20)], false);
   fl("straight corners, closed", [N(0, 0), N(40, 0), N(40, 20), N(0, 20)], true);
   fl("one round node", [N(0, 0, undefined, [10, 0]), N(30, 20, [30, 10])], false);

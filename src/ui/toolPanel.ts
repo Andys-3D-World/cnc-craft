@@ -37,7 +37,6 @@ export interface ToolPanelOptions {
 }
 
 export const rowCss = "display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:0.85rem;";
-export const checkCss = "display:flex;gap:6px;align-items:center;font-size:0.85rem;";
 
 /** Rahmen, Tasten und `panel` baut src-ui/toolpanelh.rs */
 export function openToolPanel(o: ToolPanelOptions): ToolPanel {

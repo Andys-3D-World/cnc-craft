@@ -38,6 +38,7 @@ G.window ??= { dispatchEvent() {}, addEventListener() {} };
 G.CustomEvent ??= class { type: string; constructor(type: string) { this.type = type; } };
 G.Event ??= class { type: string; constructor(type: string) { this.type = type; } };
 
+const { profileFitsDiameter, resolveCut } = await import("./camParts.ts"); // only in Rust (cutdata.rs)
 const tl = await import("../src/toolLibrary.ts");
 const { listForRust } = await import("../src/layerCutsRust.ts");
 const mp = await import("../src/millProfiles.ts");
@@ -130,7 +131,7 @@ test("cutting values: pinned result for Rust (cutdata-cases.json.gz)", () => {
   make("drill share", { ...tool, type: "drill", plungeFeed: 0 }, { feedrate: 333, rpm: 5000, stepZ: 1 }, "x".repeat(80), "s".repeat(100), normal);
   make("plunge share under 10", { ...tool, plungeFeed: 0 }, { feedrate: 10, rpm: 15000, stepZ: 1 }, "Slow", "m:x", normal);
   make("vbit keeps step", { ...tool, type: "vbit", fluteLen: 1 }, { feedrate: 1000, rpm: 15000, stepZ: 3 }, 5, undefined, normal);
-  const resolve = (name: string, raw: any, tl2: any, st: any) => add("resolve: " + name, { op: "resolve", raw, tool: tl2, st }, mp.resolveCut(raw, tl2, st));
+  const resolve = (name: string, raw: any, tl2: any, st: any) => add("resolve: " + name, { op: "resolve", raw, tool: tl2, st }, resolveCut(raw, tl2, st));
   const cd = { toolId: "t2", d: 6, feedrate: 900, rpm: 16000, stepZ: 1.5, label: "Alu", src: "p:p1" };
   resolve("fits", cd, tool, normal);
   resolve("with plunge", { ...cd, plungeFeed: 4000 }, tool, { ...normal, maxFeed: 2000 });
@@ -142,7 +143,7 @@ test("cutting values: pinned result for Rust (cutdata-cases.json.gz)", () => {
   resolve("not an object", "cut", tool, normal);
   resolve("label missing", { toolId: "t2", d: 6, feedrate: 900, rpm: 16000, stepZ: 1.5, label: null }, tool, normal);
   resolve("tool id a number", cd, { ...tool, id: 2 }, normal);
-  const fits = (name: string, profile: any, diameter: number) => add("fits: " + name, { op: "fits", profile, diameter }, mp.profileFitsDiameter(profile, diameter));
+  const fits = (name: string, profile: any, diameter: number) => add("fits: " + name, { op: "fits", profile, diameter }, profileFitsDiameter(profile, diameter));
   fits("same", { diameter: 6 }, 6); fits("other", { diameter: 6 }, 6.01); fits("none", {}, 3); fits("zero", { diameter: 0 }, 3);
 
   assert.ok(cases.length >= 80, "cases: " + cases.length);

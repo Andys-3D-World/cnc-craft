@@ -3,7 +3,7 @@ import "./rustGen.ts"; // loads the WebAssembly (the body is calculated only in 
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { MultiPolygon } from "polygon-clipping";
-import { bodyShells, slabs, topOf, volume, type EvalFeat } from "../src/editor/body3d.ts";
+import { bodyShells, topOf, volume, type EvalFeat } from "../src/editor/body3d.ts";
 import { stlBinary } from "../src/view3d/solid.ts";
 
 const near = (a: number, b: number, e = 1e-6) => assert.ok(Math.abs(a - b) < e, `${a} ≠ ${b}`);
@@ -69,6 +69,7 @@ test("Netz ist wasserdicht: jede Kante gehört zu genau zwei Dreiecken, STL hat 
 
 // ---- Fräsen aus dem Körper ----
 import { millPlan } from "../src/editor/body3d.ts";
+import { slabs } from "./camParts.ts";
 
 test("Platte: nur die Außenkontur in voller Höhe", () => {
   const p = millPlan([join(rect(0, 0, 100, 50), 0, 12)]);

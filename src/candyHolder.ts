@@ -23,10 +23,6 @@ import type { Theme } from "./themes.ts";
 export type CandyFill = "round" | "rect";
 export type CandyInner = "engrave" | "score";
 export type CandyBuild = "flex" | "layers";
-export const CANDY_BUILDS: CandyBuild[] = ["flex", "layers"];
-export const CANDY_HANGERS: OrnamentHanger[] = ["hole", "ring", "none"];
-export const CANDY_INNERS: CandyInner[] = ["engrave", "score"];
-export const CANDY_MAX_COUNT = 6;
 export const CANDY_MAX_MIDDLE = 30;
 
 export interface CandyOptions {
@@ -99,12 +95,4 @@ export interface CandyResult {
   flex?: FlexInfo;
   msgs: CandyMsg[];
   ok: boolean;          // keine Fehler
-}
-
-/** Kleinste Höhe (auf 5 mm gerundet), mit der die Öffnungen passen; null = auch sehr groß nicht. Rechnet nur Rust
- * (candyholder.rs, sofort in der WebAssembly-Datei) – dafür wird der ganze Halter mehrmals gebaut */
-export function suggestSize(o: CandyOptions): number | null {
-  const r = rustNow<{ size: number | null }>("candy_suggest", { o });
-  if (!r || !("size" in r)) throw new Error("candy_suggest: Rust (WebAssembly) is not available");
-  return r.size;
 }

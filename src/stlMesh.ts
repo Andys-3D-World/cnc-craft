@@ -9,11 +9,10 @@
  *                           Dreieckskanten verketten (keine Rate-Toleranz mehr)
  *   4. findBestHeight()  -> optional: Höhe mit dem größten Umriss suchen
  *
- * Diese Datei greift NICHT auf das HTML zu und hat keine Texte (die Meldungen macht stlLoader.ts). Dadurch lässt sie
- * sich auch ohne Oberfläche testen. Zwilling in Rust: src-tauri/src/stlslice.rs (Einlesen, Verschweißen, Schnitt,
- * Höhensuche) – das Fenster lässt Rust beim Einfügen nachrechnen und vergleicht.
+ * Diese Datei greift NICHT auf das HTML zu und hat keine Texte (die Meldungen macht stlLoader.ts). Schnitt (3) und
+ * Höhensuche (4) rechnet nur Rust (src-tauri/src/stlslice.rs).
  */
-import { rustNow, rustNowBin, rustNowRaw } from "./wasm/rustNow.ts";
+import { rustNowBin } from "./wasm/rustNow.ts";
 
 export type StlView = "top" | "bottom" | "front" | "back" | "left" | "right";
 
@@ -129,57 +128,6 @@ export function weldMesh(mesh: StlMesh): WeldedMesh {
 /** Ansicht und ihre Höhe von–bis in mm (leeres Netz: ±Unendlich) */
 export interface ViewCoords { view: StlView; minW: number; maxW: number }
 
-export function viewCoords(mesh: WeldedMesh, view: StlView): ViewCoords {
-  const r = stlRun<{ minW: number | null; maxW: number | null }>(mesh, { op: "range", view });
-  return { view, minW: r.minW ?? Infinity, maxW: r.maxW ?? -Infinity };
-}
-
-// =====================================================================
-// 4. SCHNITT AUF EINER HÖHE
-// =====================================================================
-
-/** Das Netz, das gerade in der Rust-Sitzung liegt (dasselbe Objekt = nicht noch einmal schicken) */
-let openMesh: WeldedMesh | null = null;
-
-/** Auftrag an die STL-Sitzung (stlslice.rs als WebAssembly); öffnet sie mit diesem Netz, wenn nötig */
-function openStl(mesh: WeldedMesh) {
-  if (openMesh === mesh) return;
-  const nv = mesh.vertexCount, nt = mesh.triangleCount;
-  const buf = new ArrayBuffer(8 + nv * 24 + nt * 12), dv = new DataView(buf);
-  dv.setUint32(0, nv, true); dv.setUint32(4, nt, true);
-  new Float64Array(buf, 8, nv).set(mesh.x.subarray(0, nv));
-  new Float64Array(buf, 8 + nv * 8, nv).set(mesh.y.subarray(0, nv));
-  new Float64Array(buf, 8 + nv * 16, nv).set(mesh.z.subarray(0, nv));
-  new Uint32Array(buf, 8 + nv * 24, nt * 3).set(mesh.tris.subarray(0, nt * 3));
-  if (!rustNowRaw<{ ok: boolean }>("stl_open", new Uint8Array(buf))?.ok) throw new Error("stl_open: Rust (WebAssembly) is not available");
-  openMesh = mesh;
-}
-
-export function stlRun<T>(mesh: WeldedMesh, job: Record<string, unknown> & { op: string }, retried = false): T {
-  openStl(mesh);
-  const r = rustNow<T>("stl_run", job);
-  if (r !== null) return r;
-  // nach einem Absturz lädt die WebAssembly-Datei neu und hat das Netz vergessen: einmal neu schicken (nur einmal –
-  // lehnt Rust den Auftrag selbst ab, lief das sonst endlos bis zum Stapelüberlauf)
-  if (!retried && openMesh === mesh) { openMesh = null; return stlRun(mesh, job, true); }
-  throw new Error(`stl_run ${job.op}: Rust (WebAssembly) is not available`);
-}
-
-export function sliceMesh(mesh: WeldedMesh, vc: ViewCoords, height: number): SliceResult {
-  // nur Rust (stlslice.rs, Sitzung in der WebAssembly-Datei: das Netz geht einmal hinüber)
-  const r = stlRun<SliceResult & { minU: number | null; maxU: number | null; minV: number | null; maxV: number | null }>(mesh, { op: "slice", view: vc.view, height });
-  return { ...r, minU: r.minU ?? Infinity, maxU: r.maxU ?? -Infinity, minV: r.minV ?? Infinity, maxV: r.maxV ?? -Infinity };
-}
-
-/**
- * Probiert viele Höhen durch und nimmt die mit der größten Außenfläche.
- * Für die meisten Fräs- und Laserteile ist das genau der Umriss, den man will.
- */
-export function findBestHeight(mesh: WeldedMesh, vc: ViewCoords, samples = 40): number {
-  // nur Rust (stlslice.rs)
-  return stlRun<number>(mesh, { op: "best", view: vc.view, samples });
-}
-
 // =====================================================================
 // HILFSFUNKTIONEN
 // =====================================================================
@@ -216,4 +164,3 @@ export function positionsFromRaw(buf: ArrayBuffer): Float32Array | null {
   measured.set(f, m);
   return f;
 }
-

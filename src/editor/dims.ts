@@ -61,12 +61,6 @@ function ui(): any | null {
 
 /** Lösen (vor jedem Zeichnen, main.ts): true = etwas wurde verschoben */
 export function solveConstraints(): boolean { return !!ui()?.dim_solve(); }
-/** nächster der 9 Bezugspunkte (Ecken, Kantenmitten, Mitte) */
-export function nearestAnchor(s: any, p: Pt): { kx: KX; ky: KY; pt: Pt } | null { return ui()?.dim_nearest(s, p) ?? null; }
-/** Abstandsmaß: Form b hängt an Form a */
-export function addDistance(a: any, ak: { kx: KX; ky: KY }, b: any, bk: { kx: KX; ky: KY }, axis: "x" | "y", pos: number) {
-  ui()?.dim_add_distance(a, ak, b, bk, axis, pos);
-}
 export function addSize(s: any, axis: "x" | "y", pos: number) { ui()?.dim_add_size(s, axis, pos); }
 /** Mittig fixieren: alle Teile außer der Bezugsform bleiben mittig darauf (x und y) */
 export function centerOn(ref: any, others: any[]): number { return ui()?.dim_center_on(ref, others) ?? 0; }
@@ -74,17 +68,11 @@ export function centerOn(ref: any, others: any[]): number { return ui()?.dim_cen
 export function dimAt(sx: number, sy: number): DimRef | null { return ui()?.dim_label_at(sx, sy) ?? null; }
 export function drawDims(ctx: CanvasRenderingContext2D) { ui()?.dim_draw(ctx); }
 export function deleteDim(ref: DimRef): boolean { return !!ui()?.dim_delete(ref); }
-/** Wert einer Maßzahl (mm) */
-export function dimValue(ref: DimRef): number | null { return ui()?.dim_value_of(ref) ?? null; }
-/** Neuen Wert (mm) setzen: Abstand → abhängige Form verschieben, Größe → Form skalieren */
-export function setDimValue(ref: DimRef, mm: number): boolean { return !!ui()?.dim_set_value(ref, mm); }
 /** Was träfe ein Klick? Nur gerade Stücke: Kurven mit Griffen, Texte und Bilder haben keine sinnvolle Einzelstrecke */
 export function lineDimPick(s: any, at: Pt): LineDimPick | null { return ui()?.dim_line_pick(s, at) ?? null; }
 /** Maß an der Linie anlegen (oder das vorhandene nehmen). Liefert die Maßzahl zum Bearbeiten */
 export function addLineDim(s: any, at: Pt, offPx: number): DimRef | null { return ui()?.dim_add_line(s, at, offPx) ?? null; }
 export function dimCancel() { const u = ui(); if (u) u.dim_cancel_tool(); else { dimTool.a = null; dimTool.b = null; } }
-/** Form für die Bemaßung: Kontur unter der Maus, sonst die kleinste geschlossene Form, in der der Punkt liegt */
-export function pickForDim(p: Pt, hit: any | null): any | null { return ui()?.dim_pick_for(p, hit) ?? hit; }
 /** Klick im Bemaßungs-Werkzeug; hit = Form unter der Maus. Gibt true zurück, wenn ein Maß angelegt wurde */
 export function dimClick(world: Pt, hit0: any | null): boolean { return !!ui()?.dim_click_at(world, hit0); }
 /** Vorschau beim Anlegen */

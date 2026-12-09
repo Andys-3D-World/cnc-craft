@@ -3,8 +3,10 @@ import "./rustGen.ts"; // loads the WebAssembly (area building blocks are only i
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { MultiPolygon } from "polygon-clipping";
-import { overlapScores, grow, union, clipLines, outlineLines, bounds, scaleArea, rotateArea, type ScoreLine } from "../src/nameConnect.ts";
-import { inRegion } from "./geomCheck.ts"; // the tests' own reference (the program: only Rust)
+import { type ScoreLine } from "../src/nameConnect.ts";
+import { inRegion, bounds, scaleArea } from "./geomCheck.ts";
+import { overlapScores, grow, union, clipLines, outlineLines, rotateArea } from "./camParts.ts";
+ // the tests' own reference (the program: only Rust)
 
 const rect = (x0: number, y0: number, x1: number, y1: number): MultiPolygon => [[[[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]]];
 /** „o“: Quadrat mit Loch */

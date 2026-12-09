@@ -2,7 +2,7 @@
 import "./rustGen.ts"; // loads the WebAssembly (feed adaption runs only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { adaptFeed } from "../src/feedAdapt.ts";
+import { adaptFeed } from "./camParts.ts";
 
 /** Vorschub je Bewegungszeile (modal) – wie ihn die Maschine fahren würde */
 function feeds(g: string): { line: string; f: number }[] {

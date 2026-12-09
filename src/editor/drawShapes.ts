@@ -5,13 +5,6 @@
 import { inputsOnly } from "./inputsOnly.ts";
 import { type Pt } from "../shapeTransform.ts";
 
-/** Stern: n Zacken, erste Spitze in Richtung startAngle; inner = Innenradius als Anteil von r (0..1) */
-export const starPoints = (cx: number, cy: number, r: number, n: number, inner: number, startAngle: number): Pt[] =>
-  inputsOnly({ op: "star", cx, cy, r, n, inner, a: startAngle });
-
-/** Langloch im gezogenen Rahmen: lange Seiten gerade, kurze Seiten als Halbkreis */
-export const slotPoints = (x0: number, y0: number, x1: number, y1: number): Pt[] => inputsOnly({ op: "slot", x0, y0, x1, y1 });
-
 /** Ring: Innenradius aus Außenradius und Wandstärke; null = Wand zu dick, kein Loch möglich */
 export const ringInner = (outer: number, wall: number): number | null => inputsOnly({ op: "ring", outer, wall });
 

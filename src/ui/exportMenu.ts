@@ -10,7 +10,7 @@ import { save } from "@tauri-apps/plugin-dialog";
 import { writeFile } from "@tauri-apps/plugin-fs";
 import { t } from "../i18n/i18n";
 import { app } from "../editor/editorState";
-import { loadRustUi, rustUiNow } from "../rustUi";
+import { loadRustUi } from "../rustUi";
 import { selectedShapes } from "../editor/selection";
 import { MM_TO_PIXEL, arcGeometry, shapeToPaths } from "../shapeTransform";
 import { layerForShape } from "../laserLayers";
@@ -24,12 +24,6 @@ export const EXPORT_FORMATS: ExportFormat[] = ["svg", "dxf", "pdf", "plt"];
 
 const WRITERS: Record<ExportFormat, (items: ExpItem[]) => ExpResult> = { svg: toSvg, dxf: toDxf, pdf: toPdf, plt: toHpgl };
 const NAMES: Record<ExportFormat, string> = { svg: "SVG", dxf: "DXF", pdf: "PDF", plt: "PLT / HPGL" };
-
-/** Formen -> Export-Elemente (mm, Y oben) */
-export function shapesToItems(allShapes: any[]): ExpItem[] {
-  // src-ui/exportw.rs
-  return rustUiNow()!.export_shape_items(exportHost(), allShapes);
-}
 
 /** Was der Rust-Teil braucht: Ebenen, Farben, Pfade, Kurven, Dialog und Schreiben */
 function exportHost() {

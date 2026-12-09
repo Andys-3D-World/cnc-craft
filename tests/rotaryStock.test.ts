@@ -1,8 +1,9 @@
 // Tests für die Formen des Rohteils – laufen mit `npm test`
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { faces, perimeter, cornerRadius, refRadius, minRadius, sectionAt, surfaceRadius, coneRadius, coneCenter, type RotaryStock } from "../src/rotaryStock.ts";
-import { faceAt } from "./camParts.ts"; // only in Rust (rotarystock.rs)
+import { faces, perimeter, cornerRadius, refRadius, minRadius, sectionAt, coneRadius, coneCenter, type RotaryStock } from "../src/rotaryStock.ts";
+import { faceAt, surfaceRadius } from "./camParts.ts";
+ // only in Rust (rotarystock.rs)
 
 const base: RotaryStock = { shape: "round", diameter: 40, width: 20, height: 40, sides: 6, flats: 30, d0: 40, d1: 20, coneLen: 100 };
 const near = (a: number, b: number, e = 1e-6) => assert.ok(Math.abs(a - b) < e, `${a} ≠ ${b}`);

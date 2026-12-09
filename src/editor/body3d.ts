@@ -32,9 +32,6 @@ export interface Feature { id: string; seq: number; op: FeatOp; z0: number; h: n
 export interface EvalFeat { op: FeatOp; z0: number; z1: number; region: MultiPolygon; edge?: Edge }
 export interface Slab { z0: number; z1: number; region: MultiPolygon }
 
-/** Scheiben gleicher Fläche von unten nach oben (mit Kanten) – rechnet nur Rust (body3d.rs) */
-export const slabs = (feats: EvalFeat[]): Slab[] => bodyNow(feats).slabs;
-
 /** Dreiecke des Körpers (für Anzeige und STL) – rechnet nur Rust (solid.rs) */
 export function bodyShells(feats: EvalFeat[]): Shell[] {
   const r = rustNow<Shell[] | { error: string }>("solid_check", { job: { op: "body", feats: featsJson(feats) } });

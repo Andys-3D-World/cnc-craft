@@ -82,24 +82,8 @@ export function piecesFromSpans(shape: any, path: Path, spans: Span[]): any[] {
 
 export interface TrimResult { removed: Pt[]; pieces: any[] }
 
-/**
- * Ein Klick bei `at` auf die Form `shape`: was fällt weg, was bleibt. cuts = fertige Schnittpunkte (zwischengespeichert,
- * die Maus bewegt sich oft). null = kein Schnittpunkt, dann bleibt die Form, wie sie ist.
- */
-export function trimShape(shape: any, cutterPaths: Path[], at: Pt, cuts?: number[]): TrimResult | null {
-  const raw = shapeToPaths(shape)[0];
-  if (!raw || raw.pts.length < 2) return null;
-  const path = normalizePath(raw);
-  const stations = cuts ?? intersections(path, cutterPaths);
-  const len = pathLength(path);
-  const span = trimSpan(len, path.closed, stations, nearestStation(path, at).s);
-  if (!span) return null;
-  return { removed: slicePath(path, span), pieces: piecesFromSpans(shape, path, remainingSpans(len, path.closed, span)) };
-}
-
 /** Kontur für trimShape holen (die Schnittpunkte rechnet der Aufrufer nur einmal je Form) */
 export function trimTargetPath(shape: any): Path | null {
   const raw = shapeToPaths(shape)[0];
   return raw && raw.pts.length >= 2 ? normalizePath(raw) : null;
 }
-

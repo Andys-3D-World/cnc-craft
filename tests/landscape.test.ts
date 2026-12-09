@@ -3,8 +3,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { SCENE_KINDS, type SceneOptions } from "../src/landscape.ts";
 import { scene } from "./rustGen.ts";
-import { bounds } from "../src/nameConnect.ts";
-import { inRegion } from "./geomCheck.ts"; // the tests' own reference (the program: only Rust)
+import { inRegion, bounds } from "./geomCheck.ts";
+ // the tests' own reference (the program: only Rust)
 
 const base: SceneOptions = { x0: -40, x1: 40, bottom: -30, base: -15, hill: 4, item: 14, kind: "village", seed: 3 };
 

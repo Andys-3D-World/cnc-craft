@@ -7,8 +7,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { cleanXY, probeEdge, probeHole, probeInnerCorner, probeOuterCorner, sidesCentre, XY_DEF, XYFail, zeroLine, type XYDir, type XYIO, type XYOpts } from "../src/xyProbe.ts";
+import { cleanXY, probeEdge, probeHole, probeInnerCorner, probeOuterCorner, XY_DEF, XYFail, type XYDir, type XYIO, type XYOpts } from "../src/xyProbe.ts";
 import { recordXY, type XYCall } from "../src/xyProbeRec.ts";
+import { sidesCentre, zeroLine } from "./camParts.ts";
 
 const file = new URL("./fixtures/xyprobe-cases.json.gz", import.meta.url);
 

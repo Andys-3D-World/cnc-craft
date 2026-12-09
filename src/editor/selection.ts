@@ -30,8 +30,6 @@ export function selectedShapes(): any[] { return ui()?.sel_shapes() ?? []; }
 export function selectionBounds(): Bounds | null { return ui()?.sel_bounds() ?? null; }
 /** Liefert die Form unter der Maus (nächste Kontur innerhalb der Klick-Toleranz) */
 export function hitTest(wx: number, wy: number, tolPx = CLICK_PX): any | null { return ui()?.sel_hit(wx, wy, tolPx) ?? null; }
-/** Erweitert IDs um alle Mitglieder derselben Gruppen */
-export function withGroupMembers(ids: string[]): string[] { return ui()?.sel_with_groups(ids) ?? [...ids]; }
 /** Klick-Auswahl. single = nur dieses Element (Alt), toggle = Shift */
 export function clickSelect(shape: any | null, toggle: boolean, single: boolean) { ui()?.sel_click(shape, !!toggle, !!single); }
 /** Rahmen-Auswahl in Welt-Koordinaten */
@@ -46,7 +44,6 @@ export type HandleName = "nw" | "n" | "ne" | "e" | "se" | "s" | "sw" | "w" | "ro
 export interface Handle { name: HandleName; sx: number; sy: number; }
 
 export const HANDLE_SIZE = 8;
-export const ROTATE_OFFSET = 26;
 
 /** Griffe in Bildschirm-Koordinaten für die aktuelle Auswahl */
 export function selectionHandles(): Handle[] { return ui()?.sel_handles() ?? []; }

@@ -660,6 +660,12 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
             "cutterZ" => json!(deco::mould_cutter_z(parse(a, "u")?, &parse(a, "look")?)),
             "decoOffsetOpen" => json!(deco::offset_open(&parse::<Vec<deco::Pt>>(a, "pts")?, parse(a, "d")?)),
             "hingeHoleD" => json!(boxgen::hinge_hole_d(parse(a, "t")?, parse(a, "kerf")?)),
+            "boxSize" => {
+                let o: boxgen::BoxOptions = parse(a, "o")?;
+                let (w, d, h) = boxgen::outer_size(&o);
+                json!({ "W": w, "D": d, "H": h, "diceMin": boxgen::dice_min_height(&o), "diceDeg": boxgen::dice_angle(&o) })
+            }
+            "axisRange" => json!({ "r": softlimits::axis_range(a["travel"].as_f64().unwrap_or(f64::NAN), a["mpos"].as_f64().unwrap_or(f64::NAN), parse(a, "inverted")?, parse(a, "pulloff")?) }),
             "coatingFromText" => json!(fusiontools::coating_from_text(&parse::<String>(a, "s")?)),
             "resolveSizes" => json!(slotparts::resolve_sizes(&parse::<String>(a, "text")?, parse(a, "count")?, parse(a, "space")?, parse(a, "t")?)),
             "linePositions" => json!(slotparts::line_positions(&parse::<Vec<f64>>(a, "sizes")?, parse(a, "t")?)),

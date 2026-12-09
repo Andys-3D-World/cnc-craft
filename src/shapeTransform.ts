@@ -352,7 +352,7 @@ export function cloneShape(s: any): any {
 // ABSTÄNDE (zum Anklicken)
 // =====================================================================
 
-export function segDist(px: number, py: number, a: Pt, b: Pt): number {
+function segDist(px: number, py: number, a: Pt, b: Pt): number {
   const dx = b.x - a.x, dy = b.y - a.y;
   const l2 = dx * dx + dy * dy;
   let t = l2 > 0 ? ((px - a.x) * dx + (py - a.y) * dy) / l2 : 0;

@@ -10,7 +10,8 @@ import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
 import type { MultiPolygon } from "polygon-clipping";
-import { iconLines, dividerLines, fitLines, ICON_KINDS, MOTIF_KINDS, type LayoutInput, type XY } from "../src/birthLetter.ts";
+import { MOTIF_KINDS, type LayoutInput, type XY } from "../src/birthLetter.ts";
+import { iconLines, dividerLines, fitLines, ICON_KINDS } from "./camParts.ts";
 
 const file = new URL("./fixtures/birthletter-cases.json.gz", import.meta.url);
 const ring = (cx: number, cy: number, r: number, n = 48, rx = r): XY[] => { const p = Array.from({ length: n }, (_, i) => [cx + rx * Math.cos(2 * Math.PI * i / n), cy + r * Math.sin(2 * Math.PI * i / n)] as XY); return [...p, p[0]]; };

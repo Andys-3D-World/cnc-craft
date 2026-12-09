@@ -91,10 +91,6 @@ export async function importWithDialog() { await (await ui()).imp_with_dialog();
 export async function importBytes(name: string, bytes: Uint8Array, fullPath?: string) { await (await ui()).imp_bytes(name, bytes, fullPath); }
 /** Zeichnung neu einlesen: geänderte Datei wählen, mit den Formen von `source` vergleichen und fragen */
 export async function reimportWithDialog(source: string) { await (await ui()).imp_reimport_with_dialog(source); }
-/** Inhalt der geänderten Datei mit den Formen von `source` vergleichen; es wird erst nach der Bestätigung etwas geändert */
-export async function reimportBytes(source: string, name: string, bytes: Uint8Array) { await (await ui()).imp_reimport_bytes(source, name, bytes); }
-/** Alles, was in eine .cncc-Datei gehört (auch für die automatische Sicherung) */
-export function projectData(): any { return now()!.imp_project_data(); }
 /** Automatische Sicherung: Projekt + Pfad der Datei, zu der es gehört */
 export function recoveryText(): string { return now()!.imp_recovery_text(); }
 /** Speichern – true, wenn es geklappt hat (false: Dialog abgebrochen oder Fehler) */

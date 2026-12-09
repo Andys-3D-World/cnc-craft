@@ -39,7 +39,6 @@ test("WLAN text helpers from Rust equal the window's", () => {
     assert.deepEqual(rustNow("wifi", { op: "analyze", s }), w.a, `analyze ${s}`);
     assert.deepEqual(W.analyze(s), w.a);
     assert.equal(rustNow("wifi", { op: "fluidEncode", s }), w.f, `fluidEncode ${s}`);
-    assert.equal(W.fluidEncode(s), w.f);
     assert.equal(rustNow("wifi", { op: "hostSlug", s }), w.h, `hostSlug ${s}`);
     assert.equal(W.hostSlug(s), w.h);
     assert.equal(rustNow("wifi", { op: "isDefaultHost", s }), w.d, `isDefaultHost ${s}`);

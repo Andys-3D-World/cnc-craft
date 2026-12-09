@@ -2,14 +2,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { MultiPolygon } from "polygon-clipping";
-import { candySettings, suggestSize, CANDY_DEFAULTS, CANDY_MAX_MIDDLE, type CandySettings } from "../src/candyHolder.ts";
+import { candySettings, CANDY_DEFAULTS, CANDY_MAX_MIDDLE, type CandySettings } from "../src/candyHolder.ts";
 import { edgeGap, foldAngle, foldProfile, tentGap, holeGap, middleLayers, minWall, safeCornerR, windowOf, windowSize } from "./rustGen.ts"; // the candy holder is calculated only in Rust
 import { candyHolder } from "./rustGen.ts";
 import { ORNAMENT_SHAPES, ORNAMENT_TOPPERS, ORNAMENT_DECOS } from "../src/ornament.ts";
 import { THEMES } from "../src/themes.ts";
-import { sanitizeSettings } from "./camParts.ts"; // only in Rust (genrun.rs)
-import { bounds } from "../src/nameConnect.ts";
-import { inRegion } from "./geomCheck.ts"; // the tests' own reference (the program: only Rust)
+import { sanitizeSettings, suggestSize } from "./camParts.ts"; // only in Rust (genrun.rs)
+import { inRegion, bounds } from "./geomCheck.ts";
+ // the tests' own reference (the program: only Rust)
 
 const opt = (p: Partial<CandySettings> = {}): CandySettings => candySettings({ ...CANDY_DEFAULTS, build: "layers", ...p });
 const flex = (p: Partial<CandySettings> = {}): CandySettings => opt({ build: "flex", ...p });

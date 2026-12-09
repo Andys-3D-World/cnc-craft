@@ -1046,6 +1046,18 @@ pub fn run(a: &Value) -> Result<Value, String> {
 mod tests {
     use super::*;
 
+    /// a direction set by hand against climb/conventional milling is reported (climb: outside clockwise, inside counterclockwise)
+    #[test]
+    fn direction_by_hand_against_climb_milling() {
+        let s = |mode: &str, mill: &str, dir: &str| json!({ "millingMode": mode, "millDir": mill, "cutDir": dir });
+        assert!(overrides_mill_dir(&s("outside", "climb", "ccw")));
+        assert!(!overrides_mill_dir(&s("outside", "climb", "cw")));
+        assert!(!overrides_mill_dir(&s("outside", "", "ccw")));
+        assert!(!overrides_mill_dir(&s("on-line", "climb", "ccw")));
+        assert!(!overrides_mill_dir(&s("inside", "climb", "ccw")));
+        assert!(overrides_mill_dir(&s("inside", "climb", "cw")));
+    }
+
     fn lib() -> Value {
         json!([
             { "id": "t1", "name": "3 mm Fräser", "type": "endmill", "diameter": 3, "stepZ": 1, "feedrate": 800, "rpm": 18000, "rampAngle": 3 },

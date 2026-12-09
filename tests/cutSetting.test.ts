@@ -1,8 +1,8 @@
 // Startpunkt und Richtung einer Kontur – laufen mit `npm test`
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { hasCutSetting, overridesMillDir } from "../src/cutSetting.ts";
 // welche Richtung gilt, Pfeil, Anteil, Gleichlauf: Rust-Tests in src-ui/cutset.rs (`npm run test:rust`)
+import { cutDirOf, cutStartOf } from "../src/cutSetting.ts";
 import { applyCut, applyCutClosed, applyCutOpen, orientClosed, rotateLoopTo } from "./camParts.ts"; // applied only in Rust (cutplan.rs)
 import { createPolyline, scaleShape, MM_TO_PIXEL } from "../src/shapeTransform.ts";
 
@@ -42,11 +42,10 @@ test("Richtung drehen: Start bleibt, Fläche wechselt das Vorzeichen, Umfang gle
 
 test("Ohne Einstellung: genau dieselbe Liste (G-Code bleibt gleich)", () => {
   const s = shape();
-  assert.equal(hasCutSetting(s), false);
   assert.deepEqual(applyCutClosed(square, s), square);
   assert.deepEqual(applyCutOpen(square, s), square);
   assert.deepEqual(applyCut(square, true, s), square);
-  assert.equal(hasCutSetting({ cutStart: "x", cutDir: "quer" }), false);
+  assert.deepEqual([cutStartOf({ cutStart: "x" }), cutDirOf({ cutDir: "quer" })], [null, null]);
 });
 
 test("Start und Richtung auf einer versetzten Bahn: Start ist der nächste Punkt zur gewählten Stelle", () => {
@@ -62,16 +61,6 @@ test("Offene Linie: rückwärts, sonst unverändert", () => {
   const line = [P(0, 0), P(10, 0), P(20, 5)];
   assert.deepEqual(applyCutOpen(line, { cutDir: "reverse" }), [P(20, 5), P(10, 0), P(0, 0)]);
   assert.deepEqual(applyCutOpen(line, { cutDir: "forward" }), line);
-});
-
-test("Von Hand gegen Gleich-/Gegenlauf wird gemeldet", () => {
-  const s = { ...shape(), millDir: "climb", cutDir: "ccw" }; // außen und gegen den Uhrzeigersinn = Gegenlauf
-  assert.equal(overridesMillDir(s), true);
-  assert.equal(overridesMillDir({ ...s, cutDir: "cw" }), false);
-  assert.equal(overridesMillDir({ ...s, millDir: "" }), false);
-  assert.equal(overridesMillDir({ ...s, millingMode: "on-line" }), false);
-  assert.equal(overridesMillDir({ ...s, millingMode: "inside" }), false); // innen gegen den Uhrzeigersinn = Gleichlauf
-  assert.equal(overridesMillDir({ ...s, millingMode: "inside", cutDir: "cw" }), true);
 });
 
 test("Spiegeln dreht die gesetzte Richtung mit, die offene bleibt", () => {

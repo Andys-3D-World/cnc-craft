@@ -11,12 +11,6 @@
  * Linse: radiale Verzeichnung mit k1 (verzerrt = unverzerrt · (1 + k1 · r²); k1 < 0 Tonne, k1 > 0 Kissen).
  * Perspektive: Homographie H (3×3), bildet Bett-mm auf unverzerrte normierte Bildpunkte ab (aus 4 Punktpaaren).
  */
-import { rustOnly } from "../wasm/rustNow.ts";
 
 /** Homographie: 9 Werte, zeilenweise */
 export type Mat3 = number[];
-
-/** Rechnen nur in Rust (cameramath.rs, camera_check als WebAssembly); usable prüft Rusts Antwort, sonst ein Fehler */
-export function calcCamera<R>(job: Record<string, unknown> & { op: string }, usable: (r: R) => boolean): R {
-  return rustOnly<R>("camera_check", { job: JSON.parse(JSON.stringify(job)) }, "camera " + job.op, (r: unknown) => r, usable);
-}

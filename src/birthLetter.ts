@@ -15,14 +15,12 @@
  * Hier nur Typen und Aufrufe (Tests: `npm test`). Alles in mm, Y nach oben.
  */
 import type { MultiPolygon } from "polygon-clipping";
-import { rustNow } from "./wasm/rustNow.ts";
 
 export type XY = [number, number];
 export interface Box { x: number; y: number; w: number; h: number }
 export interface Line { pts: XY[]; closed: boolean }
 
 export type IconKind = "clock" | "ruler" | "scale" | "feet";
-export const ICON_KINDS: IconKind[] = ["clock", "ruler", "scale", "feet"];
 export type MotifKind = "heart" | "star" | "leaf" | "flower" | "butterfly";
 export const MOTIF_KINDS: MotifKind[] = ["heart", "star", "leaf", "flower", "butterfly"];
 
@@ -50,19 +48,3 @@ export interface Layout {
   infos: (Box | null)[]; images: (Box | null)[]; motifs: Box[];
   warnings: string[];
 }
-
-/** gerechnet wird nur in Rust (birthletter.rs, als WebAssembly); ohne Antwort ein Fehler */
-function linesNow(args: Record<string, unknown>): Line[] {
-  const r = rustNow<Line[]>("birth_lines", JSON.parse(JSON.stringify(args)));
-  if (!Array.isArray(r)) throw new Error(`birth letter ${String(args.op)}: no answer from Rust (WebAssembly)`);
-  return r;
-}
-
-/** Symbol (Geburtsdaten) oder Motiv im Feld 0 … 1 */
-export const iconLines = (kind: IconKind | MotifKind): Line[] => linesNow({ op: "icon", kind });
-
-/** Trenner unter dem Datum: Linie – Herz – Linie, im Feld w × h */
-export const dividerLines = (w: number, h: number): Line[] => linesNow({ op: "divider", w, h });
-
-/** Linien ins Rechteck b setzen (Feld 0 … 1 → b) */
-export const fitLines = (lines: Line[], b: Box): Line[] => linesNow({ op: "fit", lines, b });

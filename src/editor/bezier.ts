@@ -23,7 +23,7 @@ import { app, toScreen, screenDist } from "./editorState";
 import { guardLinked } from "./linked";
 import { Pt, createPolyline, convertToPolyline, updatePolylineBounds } from "../shapeTransform";
 import { type BezNode } from "./bezierCore";
-export { flatten, type BezNode } from "./bezierCore";
+export { type BezNode } from "./bezierCore";
 import { flattenNow } from "./editMathRust";
 import { rustUiNow } from "../rustUi";
 

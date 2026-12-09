@@ -33,22 +33,7 @@ export const MAX_NODES = 1_200_000;
 /** Rastergröße für w × h mm: längste Seite bekommt `longSide` Zellen, Zellen nie kleiner als 0,05 mm */
 export const gridFor = (w: number, h: number, longSide: number): { nx: number; ny: number } => reliefNow({ op: "gridFor", w, h, longSide });
 
-/** Weichzeichnen: drei Durchläufe Kastenfilter (fast wie Gauß). sigmaX/Y in Zellen, wirkt direkt auf das Feld. */
-export function blur(a: Float32Array, nx: number, ny: number, sigmaX: number, sigmaY: number) {
-  a.set(reliefNow<number[]>({ op: "blur", a: Array.from(a), nx, ny, sx: sigmaX, sy: sigmaY }));
-}
-
-/** Oberkante genau auf 0 schieben; true = das Feld ist ganz flach (nichts zu fräsen) */
-export function normalizeTop(z: Float32Array): boolean {
-  const r = reliefNow<{ ok: boolean; z: number[] }>({ op: "normalizeTop", z: Array.from(z) });
-  z.set(r.z);
-  return r.ok;
-}
-
 export const fieldRange = (f: HeightField): number => fieldNow(f, { op: "range" }).head.v;
-
-/** Fläche als Dreiecke (9 Werte je Dreieck), x 0…w, y 0…h, z wie im Feld. Nur die Oberfläche: mehr braucht der Drop-Cutter nicht */
-export const fieldToMesh = (f: HeightField): Float32Array => new Float32Array(fieldNow(f, { op: "mesh" }).body);
 
 /** Für die Ansicht: Fläche + Seitenwände hinunter bis `bottom` (mm, negativ) als Dreiecke */
 export const fieldPreviewTris = (f: HeightField, bottom: number): Float32Array => new Float32Array(fieldNow(f, { op: "preview", bottom }).body);

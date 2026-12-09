@@ -11,7 +11,6 @@
  * Gerechnet wird nur in Rust (src-tauri/src/calcops.rs); hier bleiben die Typen.
  */
 import type { ToolType } from "./toolGraphics.ts";
-import { loadNow } from "./calcOpsRust.ts";
 
 /** Arten, für die die Rechnung stimmt: Schneide am Umfang, volle Nut möglich */
 
@@ -24,7 +23,3 @@ export interface CutLoad {
   avail: number;                    // Leistung der Spindel bei dieser Drehzahl (0 = unbekannt)
   warn: LoadWarn[];
 }
-
-/** Belastung beim Vollnut-Fräsen; null = kein Fräser mit Schneiden (Bohrer, V-Stichel …) oder ohne Drehzahl. Rechnet nur Rust */
-export const cutLoad = (tl: LoadTool, material: string, rec: { fz: number; stepZ: number }, spindleW = 0, maxRpm = 0): CutLoad | null =>
-  loadNow(tl, material, rec, spindleW, maxRpm);

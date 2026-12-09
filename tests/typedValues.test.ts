@@ -2,7 +2,8 @@
 import "./rustGen.ts"; // loads the WebAssembly (typed values and small shapes are read only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { calc, fieldsFor, lockPoint, typedAngle, typedLen } from "../src/editor/typedValues.ts";
+import { fieldsFor, lockPoint, typedAngle, typedLen } from "../src/editor/typedValues.ts";
+import { calc } from "./camParts.ts";
 
 const near = (a: number, b: number, e = 1e-9) => assert.ok(Math.abs(a - b) < e, `${a} ≠ ${b}`);
 const P = (x: number, y: number) => ({ x, y });

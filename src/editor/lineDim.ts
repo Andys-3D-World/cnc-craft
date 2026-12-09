@@ -19,10 +19,6 @@ const pts2 = (pts: P[]) => pts.map(q => ({ x: q.x, y: q.y }));
 export const pickSegment = (pts: P[], closed: boolean, at: P): Segment | null =>
   editMathOnly<{ seg: Segment | null }>({ op: "lineDimPick", pts: pts2(pts), closed, at: { x: at.x, y: at.y } }).seg;
 
-/** Punkte nach dem Ändern der Länge des Stücks (rechnet Rust) */
-export const setSegmentLength = (pts: P[], closed: boolean, seg: { i: number; j: number; moves: number }, length: number): P[] =>
-  editMathOnly({ op: "lineDimSet", pts: pts2(pts), closed, i: seg.i, j: seg.j, moves: seg.moves, length });
-
 /** Auf welcher Seite die Maßlinie steht (+1 / −1, rechnet Rust) */
 export const dimSide = (pts: P[], closed: boolean): number =>
   editMathOnly<{ side: number }>({ op: "lineDimPick", pts: pts2(pts), closed, at: pts[0] ? { x: pts[0].x, y: pts[0].y } : { x: 0, y: 0 } }).side;

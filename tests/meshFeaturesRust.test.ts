@@ -7,8 +7,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { meshFromPositions, viewCoords, weldMesh, type StlView } from "../src/stlMesh.ts";
-import { recognizeFeatures } from "../src/meshFeatures.ts";
+import { meshFromPositions, weldMesh, type StlView } from "../src/stlMesh.ts";
+import { viewCoords, recognizeFeatures } from "./camParts.ts";
 
 const file = new URL("./fixtures/meshfeatures-cases.json.gz", import.meta.url);
 type V = [number, number, number];

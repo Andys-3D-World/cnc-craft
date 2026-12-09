@@ -58,22 +58,8 @@ export function getMeta(): SyncMeta {
   return meta;
 }
 
-
 export function saveMeta() {
   try { localStorage.setItem(KEY_META, JSON.stringify(getMeta())); } catch { /* gesperrt */ }
-}
-
-function stampNum(v: any): number {
-  const n = Math.round(+v);
-  return Number.isFinite(n) && n > 0 ? n : 0;
-}
-function cleanDevice(v: any): string {
-  return typeof v === "string" ? v.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 40) : "";
-}
-
-/** Für sanitize der Bibliotheken: Verwaltungsfelder geprüft übernehmen */
-export function syncFields(x: any): { updated: number; device: string } {
-  return { updated: stampNum(x?.updated), device: cleanDevice(x?.device) };
 }
 
 /** Eintrag als „gerade hier geändert“ markieren */
@@ -110,4 +96,3 @@ export function sortByOrder<T extends { id: string }>(list: T[], order: string[]
     r => Array.isArray(r) && r.length === first.size && new Set(r.map((x: any) => x?.id)).size === r.length && r.every((x: any) => first.has(x?.id)));
   return ids ? ids.map(x => first.get(x.id)!) : [...first.values()];
 }
-

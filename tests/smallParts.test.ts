@@ -3,9 +3,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { rowLayout } from "../src/smallParts.ts";
 import { labelPart, keychainPart, framePart } from "./rustGen.ts"; // the parts are calculated only in Rust (smallparts.rs)
-import { bounds } from "../src/nameConnect.ts";
 import { thinnestWeb } from "../src/genCheck.ts";
 import { perforate, spotsOnPath } from "../src/editor/perforate.ts";
+import { bounds } from "./geomCheck.ts";
 
 const web = (m: any, limit: number) => thinnestWeb(m.flat().map((r: any) => ({ closed: true, pts: r.slice(0, -1).map(([x, y]: number[]) => ({ x, y })) })), limit);
 

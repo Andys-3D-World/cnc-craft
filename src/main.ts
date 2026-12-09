@@ -80,7 +80,6 @@ import { solveConstraints } from "./editor/dims";
 import { initBeds, refreshBeds, relabelBeds, gcodeFileName, setBedGuards } from "./editor/beds";
 import { initTwoSidedPanel, refreshTwoSided, drawTwoSided } from "./ui/twoSidedPanel";
 import { initSplitPanel, drawSplit } from "./ui/splitPanel";
-import { installPolyClipCheck } from "./polyClipCheck";
 import { drawReimport } from "./ui/reimportPanel";
 import { initCommands, zoomFit } from "./editor/commands";
 import { setTextRedraw } from "./editor/textTool";
@@ -171,7 +170,6 @@ function showRustMissing(key = "rust.missing") {
 }
 
 window.addEventListener("DOMContentLoaded", async () => {
-  installPolyClipCheck(); // Polygon-Rechnung in Rust (polyclip.rs als WebAssembly), sonst polygon-clipping
   // Zuerst: Einstellungen aus der Datei im App-Datenordner zurückholen, falls sie im Speicher
   // der Oberfläche fehlen (z. B. nach einem Update) – danach jede Änderung in die Datei spiegeln
   const restored = await restoreSettings();

@@ -9,8 +9,9 @@ import "./rustGen.ts"; // loads the WebAssembly (the contour offset is calculate
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
-import { offsetPolygon, polygonArea, simplifyPolygon, simplifyPolyline, type P } from "../src/polyOffset.ts";
-import { pointInPoly } from "./geomCheck.ts"; // the tests' own reference
+import { offsetPolygon, type P } from "../src/polyOffset.ts";
+import { pointInPoly, polygonArea } from "./geomCheck.ts";
+import { simplifyPolygon, simplifyPolyline } from "./camParts.ts"; // the tests' own reference
 
 const dir = new URL("./fixtures/", import.meta.url);
 const read = (name: string) => readFileSync(new URL(name, dir), "utf8");

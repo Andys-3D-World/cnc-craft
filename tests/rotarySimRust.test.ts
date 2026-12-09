@@ -10,10 +10,10 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { parseGcodeProgram } from "../src/sim/gcodeParser.ts";
 import { type WrapSimOpts } from "../src/sim/rotarySim.ts";
-import { faceAt, radialDepth } from "./camParts.ts"; // only in Rust; the fixture was recorded when TypeScript did them too
+import { faceAt, radialDepth, surfaceRadius } from "./camParts.ts"; // only in Rust; the fixture was recorded when TypeScript did them too
 import { wrapSimProgram } from "./rustWrap.ts";
 import { rotarySimBody, rotarySimSummary } from "../src/sim/rotarySimRust.ts";
-import { coneCenter, coneRadius, cornerRadius, faces, minRadius, perimeter, refRadius, sectionAt, surfaceRadius, type RotaryStock } from "../src/rotaryStock.ts";
+import { coneCenter, coneRadius, cornerRadius, faces, minRadius, perimeter, refRadius, sectionAt, type RotaryStock } from "../src/rotaryStock.ts";
 
 const file = new URL("./fixtures/rotarysim-cases.json.gz", import.meta.url);
 const ROUND: RotaryStock = { shape: "round", diameter: 30, width: 0, height: 0, sides: 4, flats: 0, d0: 0, d1: 0, coneLen: 1 };

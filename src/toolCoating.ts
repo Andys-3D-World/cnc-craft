@@ -11,10 +11,3 @@ export const COATINGS: Coating[] = ["none", "tin", "tialn", "altin", "alcrn", "c
 export const COATING_LABEL: Record<Exclude<Coating, "none">, string> = {
   tin: "TiN", tialn: "TiAlN", altin: "AlTiN", alcrn: "AlCrN", crn: "CrN", zrn: "ZrN", dlc: "DLC"
 };
-
-
-/** Farbe des Fräsers je Beschichtung (0…1), für die Bilder in Simulation und Bibliothek – "none" = blankes Hartmetall */
-export const COATING_RGB: Record<Coating, [number, number, number]> = {
-  none: [0.66, 0.68, 0.72], tin: [0.86, 0.68, 0.27], tialn: [0.33, 0.27, 0.37], altin: [0.24, 0.24, 0.27],
-  alcrn: [0.47, 0.5, 0.56], crn: [0.74, 0.75, 0.77], zrn: [0.87, 0.81, 0.55], dlc: [0.15, 0.15, 0.17]
-};

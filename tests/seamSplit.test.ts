@@ -8,10 +8,10 @@ import {
   splitDrawing, defaultSeam, cleanSplit, gridSeams, fitGrid, splitFingerprint,
   type Seam, type SplitOptions, type SplitSetup, type Feature, type Piece,
 } from "../src/seamSplit.ts";
-import { offsetArea, type XY } from "../src/joints.ts";
-import { offsetPolygon, polygonArea } from "../src/polyOffset.ts";
-import { pointInPoly } from "./geomCheck.ts"; // the tests' own reference
-import { clipLine, inArea, pieceName, pocketWallPaths } from "./camParts.ts"; // clipLine/inArea only in Rust (splitpieces.rs)
+import { type XY } from "../src/joints.ts";
+import { offsetPolygon } from "../src/polyOffset.ts";
+import { pointInPoly, polygonArea } from "./geomCheck.ts"; // the tests' own reference
+import { clipLine, inArea, pieceName, pocketWallPaths, offsetArea } from "./camParts.ts"; // clipLine/inArea only in Rust (splitpieces.rs)
 /** Fläche einer MultiPolygon (Löcher abgezogen) – Messwerkzeug der Tests */
 const ringArea = (r: number[][]) => { let a = 0; for (let i = 0, j = r.length - 1; i < r.length; j = i++) a += r[j][0] * r[i][1] - r[i][0] * r[j][1]; return a / 2; };
 const areaOf = (m: number[][][][]) => m.reduce((s, poly) => s + poly.reduce((t, r, i) => t + (i ? -1 : 1) * Math.abs(ringArea(r)), 0), 0);

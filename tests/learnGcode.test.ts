@@ -2,16 +2,16 @@
 import "./rustGen.ts"; // loads the WebAssembly (the cutter load is calculated in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cutLoad } from "../src/cutLoad.ts";
 import { GCODE_REF, lineHtml, refFor, tokenize } from "../src/gcodeRef.ts";
 import { nextStop, scaledTime, stepLine } from "../src/sim/simStops.ts";
-import { haltLines } from "./camParts.ts"; // only in Rust (rules.rs)
+import { haltLines, cutLoad } from "./camParts.ts"; // only in Rust (rules.rs)
 import { EXAMPLES, SNIPPETS } from "../src/sim/examples.ts";
 import { parseGcodeProgram } from "../src/sim/gcodeParser.ts";
 import { lintGcode } from "../src/gcodeLint.ts";
 import { readFileSync } from "node:fs";
 import { coneHeight } from "../src/toolGraphics.ts";
-import { profile } from "./camParts.ts"; // only in Rust (carvesim.rs)
+import { profile } from "./camParts.ts";
+ // only in Rust (carvesim.rs)
 
 const mill = { type: "endmill" as const, diameter: 4, flutes: 1, fluteLen: 12, rpm: 12000, feedrate: 840, stepZ: 1.5 };
 

@@ -128,11 +128,6 @@ export function tip(key: string): string {
   return `data-i18n-tip="${key}" data-tip="${escapeAttr(t(key))}"`;
 }
 
-/** HTML-Helfer: Platzhalter-Attribut mit Übersetzung */
-export function ph(key: string): string {
-  return `data-i18n-ph="${key}" placeholder="${escapeAttr(t(key))}"`;
-}
-
 export interface LanguageInfo { code: string; name: string; custom: boolean; complete: number; }
 
 /** Liste aller Sprachen mit Vollständigkeit in Prozent (gemessen an Deutsch) */
@@ -182,12 +177,6 @@ export function addCustomLanguage(jsonText: string): string {
   return code;
 }
 
-export function removeCustomLanguage(code: string) {
-  delete custom[code];
-  try { localStorage.setItem(STORAGE_CUSTOM, JSON.stringify(custom)); } catch { /* egal */ }
-  if (current === code) setLanguage(BUILTIN[code] ? code : "en");
-}
-
 /** Vorlage für Übersetzer: alle Schlüssel mit deutschem und englischem Text */
 export function translationTemplate(code = "xx", name = "Neue Sprache"): string {
   const out: Record<string, string> = { _code: code, _name: name, _author: "" };
@@ -210,4 +199,3 @@ export function ascii(s: string): string {
     .replace(/[^\x20-\x7E]/g, "?")
     .replace(/[()]/g, "");
 }
-
