@@ -3,8 +3,7 @@
  * rechnet Bett, Rohteil-Block, Wände, Backen und Werkzeug-Reihe selbst aus wenigen Angaben. Fertige Netze (Fräsergebnis,
  * 3D-Körper) packt src-ui/d3rs.rs und lädt ihre Bilder einmal hoch. Hier bleibt die Hülle. Nur Anzeige.
  */
-import type { Mesh3 } from "./design3dGl";
-import type { Cam } from "./design3dMath";
+import type { Cam, Mesh3 } from "./design3dGl";
 import { MeshLook, lookJson, tileKey, tileOf } from "../view3d/look";
 
 const look = { tileKey, tileOf, lookJson };

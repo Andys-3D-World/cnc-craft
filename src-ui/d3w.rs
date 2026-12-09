@@ -7,7 +7,7 @@
 //! Kamera und 2D-Ansicht bleiben gleich: wer den Zoom der Zeichenfläche ändert (Alles zeigen …), ändert auch die Kamera.
 //! Beim Ausschalten kommt die alte 2D-Ansicht wieder.
 //!
-//! Hier: Ein/Aus, Leiste, Kamera (Rechnung wie design3dMath), Maus (drehen, verschieben, Zoom), Tiefen-Griff, Bett, Rohteil,
+//! Hier: Ein/Aus, Leiste, Kamera (Rechnung, vorher design3dMath.ts), Maus (drehen, verschieben, Zoom), Tiefen-Griff, Bett, Rohteil,
 //! Wände, Backen und Werkzeug-Reihe (für die Rust-Ausgabe d3.rs als Angaben, für die bisherige Ausgabe als Netze), wann
 //! neu gerechnet wird und das Bild. Beim Aufrufer (host) bleiben die Editor-Maus, das Malen der Zeichnung, G-Code und
 //! Fräsergebnis (carve, carveScene), der 3D-Körper und die Zeichen-Ausgabe (Design3dRust / Design3dGl).
@@ -31,19 +31,46 @@ const MAX_POINTS: f64 = 150_000.0;
 /// MM_TO_PIXEL aus shapeTransform.ts
 const MM: f64 = 2.0;
 
-// ------------------------------------------------------------------ Rechnung (wie design3dMath.ts)
+// ------------------------------------------------------------------ Rechnung (vorher design3dMath.ts)
 
 const FOV: f64 = 0.6;
 const MIN_EL: f64 = 0.14;
 const MAX_EL: f64 = std::f64::consts::FRAC_PI_2;
 const PI: f64 = std::f64::consts::PI;
 
-/// gleiche Rechnung wie Math.* im Browser (der Zwilling design3dMath.ts bleibt mit seinen Tests)
+/// gleiche Rechnung wie Math.* im Browser. Für `cargo test` (ohne Browser) die Rechnung von Rust selbst – die Tests
+/// (unten, vorher tests/design3d.test.ts) prüfen mit Toleranzen
 mod m {
+    #[cfg(target_arch = "wasm32")]
     pub use js_sys::Math::{cos, hypot, round, sin, tan};
     /// `+x.toFixed(d)`
+    #[cfg(target_arch = "wasm32")]
     pub fn fixed(x: f64, d: u8) -> f64 {
         js_sys::Number::parse_float(&crate::fixw::fixed(x, d))
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    pub use native::*;
+    #[cfg(not(target_arch = "wasm32"))]
+    mod native {
+        pub fn cos(x: f64) -> f64 {
+            x.cos()
+        }
+        pub fn sin(x: f64) -> f64 {
+            x.sin()
+        }
+        pub fn tan(x: f64) -> f64 {
+            x.tan()
+        }
+        pub fn hypot(a: f64, b: f64) -> f64 {
+            a.hypot(b)
+        }
+        /// Math.round
+        pub fn round(x: f64) -> f64 {
+            (x + 0.5).floor()
+        }
+        pub fn fixed(x: f64, d: u8) -> f64 {
+            format!("{:.*}", d as usize, x).parse().unwrap_or(f64::NAN)
+        }
     }
 }
 use m::{cos, hypot, round, sin, tan};
@@ -1943,4 +1970,107 @@ fn paint(d: &Dr, ctx: &JsValue, canvas: &JsValue) {
     mcall(ctx, "clearRect", &[0.into(), (ch - BAR).into(), cw.into(), BAR.into()]);
     d.h.call("statusBar", &[ctx.clone(), canvas.clone()]);
     schedule_carve(d);
+}
+
+/// Die Kamera-Rechnung (vorher tests/design3d.test.ts mit dem Zwilling design3dMath.ts)
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const V: View = View { w: 800.0, h: 600.0 };
+    fn cams() -> [Cam; 3] {
+        [
+            Cam { tx: 150.0, ty: 100.0, dist: 400.0, yaw: 0.0, el: MAX_EL },
+            Cam { tx: 10.0, ty: -20.0, dist: 300.0, yaw: -0.45, el: 0.75 },
+            Cam { tx: 0.0, ty: 0.0, dist: 900.0, yaw: 2.2, el: 0.3 },
+        ]
+    }
+    fn near(a: f64, b: f64, e: f64) {
+        assert!((a - b).abs() < e, "{a} != {b}");
+    }
+
+    #[test]
+    fn screen_to_plane_and_back_hits_the_same_pixel() {
+        for c in cams() {
+            for (x, y) in [(400.0, 300.0), (120.0, 520.0), (700.0, 420.0)] {
+                for z in [0.0, -12.0] {
+                    let Some(p) = on_plane(c, V, x, y, z) else { continue };
+                    let q = project(c, V, p.0, p.1, z).unwrap();
+                    near(q.0, x, 1e-4);
+                    near(q.1, y, 1e-4);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn matrix_matches_project() {
+        for c in cams() {
+            let m = matrix(c, V, 500.0);
+            let p = [c.tx + 37.0, c.ty - 21.0, -8.0, 1.0];
+            let o: Vec<f64> = (0..4).map(|r| (0..4).map(|k| m[k * 4 + r] as f64 * p[k]).sum()).collect();
+            let q = project(c, V, p[0], p[1], p[2]).unwrap();
+            near((o[0] / o[3] + 1.0) / 2.0 * V.w, q.0, 0.01);
+            near((1.0 - o[1] / o[3]) / 2.0 * V.h, q.1, 0.01);
+        }
+    }
+
+    #[test]
+    fn from_above_right_is_plus_x_up_is_plus_y() {
+        let c = cams()[0];
+        let k = px_per_mm(c, V);
+        let q = project(c, V, c.tx + 10.0, c.ty + 20.0, 0.0).unwrap();
+        near(q.0, 400.0 + 10.0 * k, 1e-3);
+        near(q.1, 300.0 - 20.0 * k, 1e-3);
+        near(dist_for(k, V), c.dist, 1e-6);
+    }
+
+    #[test]
+    fn tilted_deeper_is_lower_and_nothing_above_the_horizon() {
+        let c = cams()[1];
+        assert!(project(c, V, c.tx, c.ty, -20.0).unwrap().1 > project(c, V, c.tx, c.ty, 0.0).unwrap().1);
+        assert_eq!(on_plane(Cam { el: MIN_EL, ..c }, V, 400.0, 0.0, 0.0), None);
+    }
+
+    #[test]
+    fn zoom_keeps_the_point_under_the_mouse_and_camera_limits() {
+        for c in cams() {
+            let p = on_plane(c, V, 500.0, 450.0, 0.0).unwrap();
+            let n = zoom_at(c, Some(p), 0.5);
+            let q = project(n, V, p.0, p.1, 0.0).unwrap();
+            near(q.0, 500.0, 1e-3);
+            near(q.1, 450.0, 1e-3);
+        }
+        assert_eq!(clamp_cam(Cam { el: 9.0, ..cams()[0] }).el, MAX_EL);
+        assert_eq!(clamp_cam(Cam { el: -9.0, ..cams()[0] }).el, MIN_EL);
+    }
+
+    #[test]
+    fn drag_depth_down_is_deeper_never_above_zero_rounded() {
+        let c = cams()[1];
+        let k = px_per_mm(c, V) * cos(c.el);
+        near(drag_depth(c, V, -2.0, 3.0 * k, 300.0, 0.1), -5.0, 0.051);
+        assert_eq!(drag_depth(c, V, -2.0, -50.0 * k, 300.0, 0.1), 0.0);
+        assert_eq!(drag_depth(c, V, -2.0, 1e6, 300.0, 0.1), -300.0);
+        assert!(drag_depth(cams()[0], V, -2.0, 10.0, 300.0, 0.1).is_finite());
+    }
+
+    #[test]
+    fn frame_around_the_carved_piece_adds_up() {
+        let (o, i) = ([0.0, 0.0, 100.0, 60.0], [20.0, 10.0, 50.0, 40.0]);
+        let a = |r: &[f64; 4]| (r[2] - r[0]) * (r[3] - r[1]);
+        near(frame_rects(o, i).iter().map(a).sum(), a(&o) - a(&i), 1e-6);
+        assert_eq!(frame_rects(o, [200.0, 0.0, 300.0, 10.0]), vec![o]);
+        assert_eq!(frame_rects(o, [-5.0, -5.0, 105.0, 65.0]).len(), 0);
+    }
+
+    #[test]
+    fn crop_grid_range() {
+        let g = [4.0, 3.0, 0.0, 0.0, 1.0];
+        // Spalten 1..3, Zeilen 1..3 -> 2 × 2, Werte 5, 6, 9, 10 (crop_grid schneidet genau diese aus)
+        assert_eq!(crop_range(g, [1.0, 1.0, 3.0, 3.0]), Some([1.0, 3.0, 1.0, 3.0]));
+        assert_eq!(crop_range(g, [50.0, 0.0, 60.0, 3.0]), None);
+        // alles: ganzes Raster (crop_grid gibt dann das Raster selbst zurück)
+        assert_eq!(crop_range(g, [-9.0, -9.0, 9.0, 9.0]), Some([0.0, 4.0, 0.0, 3.0]));
+    }
 }

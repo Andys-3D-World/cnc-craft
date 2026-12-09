@@ -2,7 +2,7 @@
 //! Eigene WebGL2-Fläche im 3D-Bild des Entwurfs: Bett (Platte, Raster, Rand), Rohteil-Block, Wände der Formen mit
 //! Kanten, Schraubstock-Backen und Werkzeug-Reihe rechnet Rust selbst aus wenigen Angaben; das Fräsergebnis und den
 //! 3D-Körper (Netze, die das Fenster schon für das Fenster „3D-Ansicht“ baut) bekommt es fertig. Die Zeichnung liegt
-//! als durchsichtiges Bild auf der Oberseite. Kamera-Matrix wie design3dMath.ts matrix(). Nur Anzeige.
+//! als durchsichtiges Bild auf der Oberseite. Kamera-Matrix wie matrix() in d3w.rs. Nur Anzeige.
 
 use super::*;
 use serde::Deserialize;
@@ -155,7 +155,7 @@ fn cylinder(x: f64, y: f64, r: f64, z0: f64, z1: f64, color: [f32; 3]) -> Mesh {
     m
 }
 
-/// Rand des Rohteils um das gerechnete Stück (wie frameRects in design3dMath.ts)
+/// Rand des Rohteils um das gerechnete Stück (wie frame_rects in d3w.rs)
 fn frame_rects(o: [f64; 4], i: [f64; 4]) -> Vec<[f64; 4]> {
     let i = [
         o[0].max(i[0]),
@@ -186,7 +186,7 @@ fn rgb(hex: &str) -> [f32; 3] {
     ]
 }
 
-/// Kamera wie design3dMath.ts (Cam): Zielpunkt, Abstand, Drehung, Höhe
+/// Kamera wie Cam in d3w.rs: Zielpunkt, Abstand, Drehung, Höhe
 #[derive(Clone, Copy)]
 struct Cam {
     tx: f64,
