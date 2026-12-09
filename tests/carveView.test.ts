@@ -3,7 +3,10 @@ import "./rustGen.ts"; // loads the WebAssembly (G-code is read for the simulati
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { carve } from "../src/view3d/carveSim.ts";
-import { carveSurface, carveSurfaceRust, diagonal00to11 } from "../src/view3d/carveMesh.ts";
+import { carveSurfaceRust } from "../src/view3d/carveMesh.ts";
+
+// the mesh comes only from Rust (src-wasm/carvemesh.rs); smooth = false: rim stays on the grid
+const carveSurface = (H: Float32Array, nx: number, ny: number, x0: number, y0: number, cs: number, T: number) => carveSurfaceRust(H, nx, ny, x0, y0, cs, T, false)!;
 import { parseGcodeProgram } from "../src/sim/gcodeParser.ts";
 import { LiveCarve } from "../src/sim/simCarve.ts";
 import { ChunkGrid, CHUNK } from "../src/sim/carveChunks.ts";
@@ -29,13 +32,6 @@ test("Kugelfräser: Mitte tief, außen flacher", async () => {
   const at = (x: number, y: number) => r.h[Math.floor((y - r.y0) / r.cell) * r.nx + Math.floor((x - r.x0) / r.cell)];
   assert.ok(Math.abs(at(0, 0) + 3) < 0.01);
   assert.ok(Math.abs(at(2, 0) + (3 - (3 - Math.sqrt(9 - 4)))) < 0.05);
-});
-
-test("Diagonale verbindet die ähnlich hohen Ecken", () => {
-  assert.equal(diagonal00to11(0, -5, -5, 0), true);    // Grat von 00 nach 11 bleibt
-  assert.equal(diagonal00to11(-5, 0, 0, -5), true);    // Tal von 00 nach 11
-  assert.equal(diagonal00to11(0, 0, -5, 0), true);     // Ecke 01 tief: Diagonale bleibt oben, nur die Ecke fällt ab
-  assert.equal(diagonal00to11(-5, 0, 0, 0), false);    // Ecke 00 tief: Diagonale 10–01 bleibt oben
 });
 
 test("Netz: schräge Wand ohne Sägezahn, Durchbruch offen, alle Dreiecke zeigen nach oben", () => {
@@ -105,24 +101,6 @@ test("Ansicht: kein Eckpunkt mitten auf einer fremden Dreieckskante (sonst dunkl
     for (let m = 1; m < g; m++) if (used.has((py + dy / g * m) * nx + px + dx / g * m)) bad++;
   }
   assert.equal(bad, 0);
-});
-
-test("Netz aus Rust ohne Glätten: Zahl für Zahl wie carveSurface", async () => {
-  const grids: [Float32Array, number, number, number, number, number, number][] = [];
-  { const nx = 6, ny = 6, T = 8, H = new Float32Array(nx * ny); for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) if (i + j >= 5) H[j * nx + i] = -T; grids.push([H, nx, ny, 10, 20, 0.5, T]); }
-  { const nx = 120, ny = 90, T = 8, H = new Float32Array(nx * ny); for (let j = 30; j < 60; j++) for (let i = 30; i < 90; i++) H[j * nx + i] = -3; grids.push([H, nx, ny, 0, 0, 1, T]); }
-  for (const [g, tl] of [[["G21", "G90", "G0 X10.013 Y20.037", "G1 Z-2 F100", "G0 Z5"], tool("endmill", 6)], [["G21", "G90", "G0 X0 Y0", "G1 Z-3 F100", "G1 X8 Y3", "G0 Z5"], tool("ball", 6)]] as const) {
-    const r = (await carve([...g], [tl], () => true))!;
-    const T = 2.5, H = new Float32Array(r.nx * r.ny);
-    for (let k = 0; k < H.length; k++) H[k] = Math.max(-T, r.h[k]);
-    grids.push([H, r.nx, r.ny, r.x0 + r.cell / 2, r.y0 + r.cell / 2, r.cell, T]);
-  }
-  for (const [H, nx, ny, x0, y0, cs, T] of grids) {
-    const a = carveSurface(H, nx, ny, x0, y0, cs, T), b = carveSurfaceRust(H, nx, ny, x0, y0, cs, T, false);
-    assert.ok(b, "Rust (WebAssembly) answers");
-    assert.deepEqual(Array.from(b!.index), Array.from(a.index));
-    assert.deepEqual(Array.from(b!.data), Array.from(a.data));
-  }
 });
 
 test("Netz aus Rust mit Glätten: Bohrung rund statt Treppe, Wand-Licht zeigt ins Loch", async () => {

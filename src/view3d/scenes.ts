@@ -16,7 +16,7 @@ import { isLaser, isPlasma } from "../machineMode";
 import { layerForShape } from "../laserLayers";
 import { circumference } from "../rotary";
 import type { CarveResult } from "./carveSim";
-import { carveSurface, carveSurfaceRust, carveSceneRust } from "./carveMesh.ts";
+import { carveSceneRust } from "./carveMesh.ts";
 import { partsRust, type RustBody } from "./partsRust.ts";
 
 type RGB = [number, number, number];
@@ -195,8 +195,6 @@ export function cylinderScene(shapes: any[], m: Material, diameter: number, alon
 }
 
 const MAX_QUADS = 160_000;
-/** Fräsergebnis flach: jede Rasterzelle ein Eckpunkt (Nummernliste, siehe carveMesh.ts) */
-const MAX_CARVE_QUADS = 5_200_000;
 
 /**
  * Fräsergebnis (carveSim.ts) als Körper: Oberfläche mit Holzbild und Schatten nach Tiefe, Unterseite, Seiten.
@@ -206,54 +204,12 @@ export function carveScene(r: CarveResult, m: Material, thickness: number): Mesh
   const T = Math.max(0.2, thickness);
   // alles in einem Rust-Aufruf (carvescene.rs) – Mittelwerte, Netz mit glattem Rand, Unterseite, Seiten
   const rs = carveSceneRust(r, { t: thickness });
-  if (rs) {
-    const bottom: Mesh = { pos: Array.from(rs.a), nrm: [], color: col(m.base, 0.75), look: { mat: m, kind: 2 } };
-    for (let q = 0; q < rs.a.length / 3; q++) bottom.nrm.push(0, 0, -1);
-    const side: Mesh = { pos: Array.from(rs.b), nrm: [], color: col(m.core ?? m.base, 0.8), look: { mat: m, kind: 1, top: T } };
-    for (const [nx2, ny2] of [[0, -1], [1, 0], [0, 1], [-1, 0]]) for (let q = 0; q < 6; q++) side.nrm.push(nx2, ny2, 0);
-    return [{ pos: [], nrm: [], color: col(m.base, 0.9), data: rs.data, index: rs.index, look: { mat: m, kind: 0, top: T, deep: T } }, bottom, side];
-  }
-  // ohne Antwort aus carvescene.rs: Netz Stück für Stück (Rechen-Ersatz)
-  // gröberes Netz, falls das Raster sehr fein ist (Mittelwert je Block – so behalten V-Nuten ihre Form)
-  const f = Math.max(1, Math.ceil(Math.sqrt((r.nx * r.ny) / MAX_CARVE_QUADS)));
-  const nx = Math.ceil(r.nx / f), ny = Math.ceil(r.ny / f), cs = r.cell * f;
-  const H = new Float32Array(nx * ny);
-  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
-    let v = 0, n = 0;
-    for (let b = 0; b < f; b++) for (let a = 0; a < f; a++) {
-      const ii = i * f + a, jj = j * f + b;
-      if (ii < r.nx && jj < r.ny) { v += r.h[jj * r.nx + ii]; n++; }
-    }
-    H[j * nx + i] = Math.max(-T, n ? v / n : 0);
-  }
-  const X = (i: number) => r.x0 + (i + 0.5) * cs, Y = (j: number) => r.y0 + (j + 0.5) * cs;
-  const at = (i: number, j: number) => H[Math.min(ny - 1, Math.max(0, j)) * nx + Math.min(nx - 1, Math.max(0, i))];
-  const through = (i: number, j: number) => at(i, j) <= -T + 1e-3;
-
-  // Rust rechnet das Netz und glättet die Ränder (wie die Simulation); sonst mit Treppe (carveMesh.ts)
-  const surf = carveSurfaceRust(H, nx, ny, X(0), Y(0), cs, T) || carveSurface(H, nx, ny, X(0), Y(0), cs, T);
-  const top: Mesh = { pos: [], nrm: [], color: col(m.base, 0.9), data: surf.data, index: surf.index,
-    look: { mat: m, kind: 0, top: T, deep: T } };
-  const bottom: Mesh = { pos: [], nrm: [], color: col(m.base, 0.75), look: { mat: m, kind: 2 } };
-  const side: Mesh = { pos: [], nrm: [], color: col(m.core ?? m.base, 0.8), look: { mat: m, kind: 1, top: T } };
-  // Unterseite: gröber reicht (man sieht sie selten), Blöcke mit Durchbruch bleiben offen
-  const bf = Math.max(1, Math.ceil(Math.sqrt((nx * ny) / MAX_QUADS)));
-  for (let j = 0; j + 1 < ny; j += bf) for (let i = 0; i + 1 < nx; i += bf) {
-    const i1 = Math.min(nx - 1, i + bf), j1 = Math.min(ny - 1, j + bf);
-    let open = false;
-    for (let b = j; b <= j1 && !open; b++) for (let a = i; a <= i1; a++) if (through(a, b)) { open = true; break; }
-    if (open) continue;
-    bottom.pos.push(X(i), Y(j), 0, X(i1), Y(j1), 0, X(i1), Y(j), 0, X(i), Y(j), 0, X(i), Y(j1), 0, X(i1), Y(j1), 0);
-    for (let q = 0; q < 6; q++) bottom.nrm.push(0, 0, -1);
-  }
-  // Seiten des Blocks (am Rand wird nicht gefräst)
-  const xa = X(0), xb = X(nx - 1), ya = Y(0), yb = Y(ny - 1);
-  const wall = (ax: number, ay: number, bx: number, by: number, nx2: number, ny2: number) => {
-    side.pos.push(ax, ay, 0, bx, by, 0, bx, by, T, ax, ay, 0, bx, by, T, ax, ay, T);
-    for (let q = 0; q < 6; q++) side.nrm.push(nx2, ny2, 0);
-  };
-  wall(xa, ya, xb, ya, 0, -1); wall(xb, ya, xb, yb, 1, 0); wall(xb, yb, xa, yb, 0, 1); wall(xa, yb, xa, ya, -1, 0);
-  return [top, bottom, side];
+  if (!rs) return [];   // Rust antwortet nicht: nichts zeigen
+  const bottom: Mesh = { pos: Array.from(rs.a), nrm: [], color: col(m.base, 0.75), look: { mat: m, kind: 2 } };
+  for (let q = 0; q < rs.a.length / 3; q++) bottom.nrm.push(0, 0, -1);
+  const side: Mesh = { pos: Array.from(rs.b), nrm: [], color: col(m.core ?? m.base, 0.8), look: { mat: m, kind: 1, top: T } };
+  for (const [nx2, ny2] of [[0, -1], [1, 0], [0, 1], [-1, 0]]) for (let q = 0; q < 6; q++) side.nrm.push(nx2, ny2, 0);
+  return [{ pos: [], nrm: [], color: col(m.base, 0.9), data: rs.data, index: rs.index, look: { mat: m, kind: 0, top: T, deep: T } }, bottom, side];
 }
 
 
@@ -266,100 +222,15 @@ export function cylinderCarveScene(r: CarveResult, m: Material, diameter: number
   const R = diameter / 2, circ = Math.PI * diameter, margin = 3;
   // Tiefe der Abwicklung, Netz mit glattem Rand und Stirnseiten in einem Rust-Aufruf (carvescene.rs)
   const rs = carveSceneRust(r, { d: diameter });
-  if (rs) {
-    const lenMm = r.nx * r.cell + 2 * margin;
-    const f = Math.max(1, Math.sqrt((lenMm / r.cell) * (circ / r.cell) / MAX_QUADS));
-    const NT = Math.max(24, Math.ceil(circ / (r.cell * f))), ds = circ / NT, NX = Math.max(2, Math.ceil(lenMm / ds) + 1);
-    const side: Mesh = { pos: [], nrm: [], data: rs.data, index: rs.index, color: col(m.base, 0.9),
-      look: { mat: m, kind: 0, cyl: R, deep: R, uvmm: [NX * ds, (NT + 1) * ds] } };
-    const caps: Mesh = { pos: Array.from(rs.a), nrm: [], color: col(m.core ?? m.base, 0.88), look: { mat: m, kind: 1 } };
-    const half = rs.a.length / 18;
-    for (let q = 0; q < rs.a.length / 3; q++) caps.nrm.push(q < half * 3 ? -1 : 1, 0, 0);
-    return [side, caps];
-  }
-  // Rastergröße: rundherum etwa so fein wie das Fräsraster, insgesamt höchstens MAX_QUADS Vierecke
+  if (!rs) return [];   // Rust antwortet nicht: nichts zeigen
   const lenMm = r.nx * r.cell + 2 * margin;
   const f = Math.max(1, Math.sqrt((lenMm / r.cell) * (circ / r.cell) / MAX_QUADS));
-  const cs = r.cell * f;
-  const NX = Math.max(2, Math.ceil(lenMm / cs) + 1), NT = Math.max(24, Math.ceil(circ / cs));
-  const xL = r.x0 - margin;
-  // Tiefe an einer Stelle der Abwicklung (tiefster Wert im Umkreis einer Zelle – so verschwinden feine Nuten nicht)
-  const cellH = (i: number, j: number) => (i >= 0 && j >= 0 && i < r.nx && j < r.ny ? r.h[j * r.nx + i] : 0);
-  const depth = (x: number, y: number) => {
-    let best = 0;
-    for (const yy of [y, y - circ, y + circ]) {
-      const ci = (x - r.x0) / r.cell, cj = (yy - r.y0) / r.cell;
-      if (ci < -f || cj < -f || ci > r.nx + f || cj > r.ny + f) continue;
-      const s = Math.max(1, Math.ceil(f / 2));
-      const i0 = Math.floor(ci), j0 = Math.floor(cj);
-      let v = 0, n = 0;
-      for (let b = -s + 1; b < s; b++) for (let a = -s + 1; a < s; a++) { v += cellH(i0 + a, j0 + b); n++; }
-      best = Math.min(best, n ? v / n : 0);
-    }
-    return Math.max(-R * 0.98, best);
-  };
-  const H = new Float32Array(NX * NT);
-  for (let j = 0; j < NT; j++) for (let i = 0; i < NX; i++) H[j * NX + i] = depth(xL + (i * lenMm) / (NX - 1), (j / NT) * circ);
-  const at = (i: number, j: number) => H[(((j % NT) + NT) % NT) * NX + Math.min(NX - 1, Math.max(0, i))];
-  const X = (i: number) => xL + (i * lenMm) / (NX - 1);
-  // vorne (zum Betrachter) liegt die Mitte des gefrästen Bereichs
-  const shift = ((r.y0 + (r.ny * r.cell) / 2) / circ) * Math.PI * 2;
-  const th = (j: number) => (j / NT) * Math.PI * 2 - shift;
-
-  // Material wie die Simulation (look.ts), dazu glatte Ränder wie flach (carvemesh.rs): Rust rechnet das Netz auf der
-  // Abwicklung und wickelt es um die Achse
-  const rc = cylinderCarveRust(depth, R, circ, xL, lenMm, cs, shift, m);
-  if (rc) return rc;
-  const side: Mesh = { pos: [], nrm: [], uv: [], color: col(m.base, 0.9),
-    look: { mat: m, kind: 0, cyl: R, deep: R, uvmm: [lenMm, circ] } };
-  const P = (i: number, j: number) => { const a = th(j), rr = R + at(i, j); return [X(i), -rr * Math.cos(a), rr * Math.sin(a)]; };
-  const nrm = (i: number, j: number) => {
-    // Neigung entlang der Achse und rundherum → Normale aus der radialen Richtung kippen
-    const ds = (Math.PI * 2 * R) / NT, dx = lenMm / (NX - 1);
-    const gx = (at(i + 1, j) - at(i - 1, j)) / (2 * dx), gs = (at(i, j + 1) - at(i, j - 1)) / (2 * ds);
-    const a = th(j), rad = [0, -Math.cos(a), Math.sin(a)], tan = [0, Math.sin(a), Math.cos(a)];
-    const v = [rad[0] - gx, rad[1] - gs * tan[1], rad[2] - gs * tan[2]];
-    const l = Math.hypot(v[0], v[1], v[2]);
-    return [v[0] / l, v[1] / l, v[2] / l];
-  };
-  const vtx = (i: number, j: number) => {
-    side.pos.push(...P(i, j)); side.nrm.push(...nrm(i, j));
-    side.uv!.push((i + 0.5) / NX, 1 - (j + 0.5) / NT);
-  };
-  for (let j = 0; j < NT; j++) for (let i = 0; i + 1 < NX; i++) {
-    vtx(i, j); vtx(i + 1, j); vtx(i + 1, j + 1); vtx(i, j); vtx(i + 1, j + 1); vtx(i, j + 1);
-  }
-  // Stirnseiten (am Rand wird nicht gefräst)
-  const caps: Mesh = { pos: [], nrm: [], color: col(m.core ?? m.base, 0.88), look: { mat: m, kind: 1 } };
-  for (const [i, nx] of [[0, -1], [NX - 1, 1]] as const) for (let j = 0; j < NT; j++) {
-    caps.pos.push(X(i), 0, 0, ...P(i, j), ...P(i, j + 1));
-    for (let q = 0; q < 3; q++) caps.nrm.push(nx, 0, 0);
-  }
-  return [side, caps];
-}
-
-/**
- * Rundes Fräsergebnis aus Rust: Abwicklung mit gleichem Abstand längs und rundherum (eine Zeile mehr, damit die Naht
- * schließt), Netz mit glattem Rand wie flach, um die Achse gewickelt. Stirnseiten aus denselben Randpunkten.
- * null = Rust nicht da (dann wie bisher)
- */
-function cylinderCarveRust(depth: (x: number, y: number) => number, R: number, circ: number, xL: number, lenMm: number, cs: number, shift: number, m: Material): Mesh[] | null {
-  const NT = Math.max(24, Math.ceil(circ / cs)), ds = circ / NT;
-  const NX = Math.max(2, Math.ceil(lenMm / ds) + 1), ny = NT + 1;
-  const H = new Float32Array(NX * ny);
-  for (let j = 0; j < NT; j++) for (let i = 0; i < NX; i++) H[j * NX + i] = depth(xL + i * ds, j * ds);
-  H.copyWithin(NT * NX, 0, NX);   // Naht: letzte Zeile = erste
-  const surf = carveSurfaceRust(H, NX, ny, xL, 0, ds, R, true, { r: R, shift });
-  if (!surf) return null;
-  const side: Mesh = { pos: [], nrm: [], data: surf.data, index: surf.index, color: col(m.base, 0.9),
-    look: { mat: m, kind: 0, cyl: R, deep: R, uvmm: [NX * ds, ny * ds] } };
-  // Stirnseiten (am Rand wird nicht gefräst)
-  const caps: Mesh = { pos: [], nrm: [], color: col(m.core ?? m.base, 0.88), look: { mat: m, kind: 1 } };
-  const P = (i: number, j: number) => { const a = (j * ds) / R - shift, rr = R + H[(j % NT) * NX + i]; return [xL + i * ds, -rr * Math.cos(a), rr * Math.sin(a)]; };
-  for (const [i, nx] of [[0, -1], [NX - 1, 1]] as const) for (let j = 0; j < NT; j++) {
-    caps.pos.push(xL + i * ds, 0, 0, ...P(i, j), ...P(i, j + 1));
-    for (let q = 0; q < 3; q++) caps.nrm.push(nx, 0, 0);
-  }
+  const NT = Math.max(24, Math.ceil(circ / (r.cell * f))), ds = circ / NT, NX = Math.max(2, Math.ceil(lenMm / ds) + 1);
+  const side: Mesh = { pos: [], nrm: [], data: rs.data, index: rs.index, color: col(m.base, 0.9),
+    look: { mat: m, kind: 0, cyl: R, deep: R, uvmm: [NX * ds, (NT + 1) * ds] } };
+  const caps: Mesh = { pos: Array.from(rs.a), nrm: [], color: col(m.core ?? m.base, 0.88), look: { mat: m, kind: 1 } };
+  const half = rs.a.length / 18;
+  for (let q = 0; q < rs.a.length / 3; q++) caps.nrm.push(q < half * 3 ? -1 : 1, 0, 0);
   return [side, caps];
 }
 

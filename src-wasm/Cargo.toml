@@ -26,3 +26,7 @@ unicode-normalization = "0.1"
 opt-level = 3
 lto = true
 codegen-units = 1
+
+# Nur für `cargo test` am Rechner: imgraster.rs rechnet dort auf allen Kernen (im Fenster der Reihe nach)
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+rayon = "1"

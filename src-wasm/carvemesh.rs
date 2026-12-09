@@ -708,6 +708,45 @@ mod tests {
     }
 
     #[test]
+    fn diagonal_joins_the_corners_of_similar_height() {
+        // früher in tests/carveView.test.ts (TypeScript-Rechnung)
+        assert!(diagonal00to11(0.0, -5.0, -5.0, 0.0)); // Grat von 00 nach 11 bleibt
+        assert!(diagonal00to11(-5.0, 0.0, 0.0, -5.0)); // Tal von 00 nach 11
+        assert!(diagonal00to11(0.0, 0.0, -5.0, 0.0)); // Ecke 01 tief: Diagonale bleibt oben
+        assert!(!diagonal00to11(-5.0, 0.0, 0.0, 0.0)); // Ecke 00 tief: Diagonale 10–01 bleibt oben
+    }
+
+    #[test]
+    fn slanted_edge_is_one_flat_wall_and_the_through_cut_stays_open() {
+        // diagonale Kante, rechts davon durchgefräst: 9 Wand-Dreiecke statt Stufen, keins im Durchbruch, alle zeigen nach oben
+        let (n, t) = (6usize, 8.0f32);
+        let mut h = vec![0.0f32; n * n];
+        for j in 0..n {
+            for i in 0..n {
+                if i + j >= 5 {
+                    h[j * n + i] = -t;
+                }
+            }
+        }
+        let s = carve_surface(&h, n, n, 10.0, 20.0, 0.5, t as f64, false);
+        assert!(s.data.len() <= n * n * 8);
+        assert!(s.data.chunks(8).any(|o| o[0] == 10.0 && o[1] == 20.0 && o[2] == t));
+        let z = |v: u32| s.data[v as usize * 8 + 2];
+        let mut wall = 0;
+        for tr in s.index.chunks(3) {
+            let p = |k: usize| (s.data[tr[k] as usize * 8], s.data[tr[k] as usize * 8 + 1]);
+            let (a, b, c) = (p(0), p(1), p(2));
+            assert!((b.0 - a.0) * (c.1 - a.1) - (b.1 - a.1) * (c.0 - a.0) > 0.0);
+            assert!(!(z(tr[0]) == 0.0 && z(tr[1]) == 0.0 && z(tr[2]) == 0.0), "Dreieck im Durchbruch");
+            if !(z(tr[0]) == z(tr[1]) && z(tr[1]) == z(tr[2])) {
+                wall += 1;
+            }
+        }
+        assert_eq!(wall, 9);
+        assert!(s.index.len() < (n - 1) * (n - 1) * 6);
+    }
+
+    #[test]
     fn flat_plate_is_two_triangles() {
         let h = vec![0.0f32; 20 * 10];
         for smooth in [false, true] {
