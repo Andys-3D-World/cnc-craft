@@ -1214,7 +1214,7 @@ fn reverse_direction() {
     }
     let kind = hc("machineKind", &[]);
     for s in &list {
-        let e = hc("effectiveDirection", &[s.clone(), kind.clone()]);
+        let e = crate::cutset::cut_effective_direction(s, &at(&hc("shapeToPaths", &[s.clone()]), 0), &kind.as_string().unwrap_or_default());
         let d = if get(&e, "closed").is_truthy() {
             if get(&e, "ccw").is_truthy() {
                 "cw"
@@ -1329,7 +1329,7 @@ fn open_cut_start_dialog() {
             let p = at(&hc("shapeToPaths", &[best.clone()]), 0);
             let pts = get(&p, "pts");
             if get(&p, "closed").is_truthy() {
-                starts.set(&get(&best, "id"), &hc("fractionAt", &[pts, true.into(), at_pt]));
+                starts.set(&get(&best, "id"), &crate::cutset::cut_fraction_at(&pts, true, &at_pt).into());
             } else {
                 // offene Linie: Start = das nähere Ende, daraus folgt die Richtung
                 let a = at(&pts, 0);
@@ -1354,15 +1354,16 @@ fn open_cut_start_dialog() {
             let marks: Array = list
                 .iter()
                 .filter_map(|s| {
-                    let m = hc("cutMark", &[preview(s, &starts, &dirs), kind.clone()]);
+                    let q = preview(s, &starts, &dirs);
+                    let m = crate::cutset::cut_mark_of(&q, &at(&hc("shapeToPaths", &[q.clone()]), 0), &kind.as_string().unwrap_or_default());
                     m.is_truthy().then_some(m)
                 })
                 .collect();
             sv(&l, "marks", marks);
             if kind == "mill" && list.len() == 1 && first_closed(&list[0]).is_truthy() {
                 let copy = preview(&list[0], &starts, &dirs);
-                let ccw = get(&hc("effectiveDirection", &[copy.clone(), "mill".into()]), "ccw");
-                let climb = hc("isClimb", &[or(get(&copy, "millingMode"), "outside".into()), ccw]);
+                let ccw = crate::cutset::cut_effective_direction(&copy, &at(&hc("shapeToPaths", &[copy.clone()]), 0), "mill");
+                let climb = crate::cutset::cut_is_climb(&or(get(&copy, "millingMode"), "outside".into()).as_string().unwrap_or_default(), get(&ccw, "ccw").is_truthy());
                 let text = if climb.is_null() {
                     String::new()
                 } else {

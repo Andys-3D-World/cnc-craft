@@ -190,6 +190,7 @@ mod jobflow;
 mod pltsend;
 mod machinfo;
 mod splitjob;
+mod cutset;
 #[path = "../src-tauri/src/stlslice.rs"]
 #[allow(dead_code)]
 mod stlslice;

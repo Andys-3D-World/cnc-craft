@@ -1,9 +1,10 @@
 // Startpunkt und Richtung einer Kontur – laufen mit `npm test`
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cutMark, effectiveDirection, fractionAt, hasCutSetting, isClimb, overridesMillDir, pointAtFraction } from "../src/cutSetting.ts";
+import { hasCutSetting, overridesMillDir } from "../src/cutSetting.ts";
+// welche Richtung gilt, Pfeil, Anteil, Gleichlauf: Rust-Tests in src-ui/cutset.rs (`npm run test:rust`)
 import { applyCut, applyCutClosed, applyCutOpen, orientClosed, rotateLoopTo } from "./camParts.ts"; // applied only in Rust (cutplan.rs)
-import { createPolyline, createCircle, scaleShape, MM_TO_PIXEL } from "../src/shapeTransform.ts";
+import { createPolyline, scaleShape, MM_TO_PIXEL } from "../src/shapeTransform.ts";
 
 const P = (x: number, y: number) => ({ x, y });
 const near = (a: number, b: number, e = 1e-6) => assert.ok(Math.abs(a - b) < e, `${a} ≠ ${b}`);
@@ -63,37 +64,14 @@ test("Offene Linie: rückwärts, sonst unverändert", () => {
   assert.deepEqual(applyCutOpen(line, { cutDir: "forward" }), line);
 });
 
-test("Anteil und Punkt passen zueinander, auch um die Naht", () => {
-  for (const f of [0, 0.1, 0.25, 0.5, 0.8]) {
-    near(fractionAt(square, true, pointAtFraction(square, true, f)), f);
-  }
-  assert.deepEqual(pointAtFraction(square, true, 0.5), P(100, 100));
-});
-
-test("Automatische Richtung je Maschine", () => {
-  const out = shape();
-  assert.equal(effectiveDirection(out, "laser").ccw, true); // wie gezeichnet
-  assert.equal(effectiveDirection(out, "plasma").ccw, false); // außen im Uhrzeigersinn
-  assert.equal(effectiveDirection({ ...out, millingMode: "inside" }, "plasma").ccw, true);
-  assert.equal(effectiveDirection(out, "mill").ccw, true); // außen gegen den Uhrzeigersinn (Standard)
-  assert.equal(effectiveDirection({ ...out, millDir: "climb" }, "mill").ccw, false);
-  assert.equal(effectiveDirection(createCircle(0, 0, 5), "mill").ccw, false); // G2
-});
-
-test("Von Hand gewinnt über Gleich-/Gegenlauf und wird gemeldet", () => {
+test("Von Hand gegen Gleich-/Gegenlauf wird gemeldet", () => {
   const s = { ...shape(), millDir: "climb", cutDir: "ccw" }; // außen und gegen den Uhrzeigersinn = Gegenlauf
-  assert.equal(effectiveDirection(s, "mill").ccw, true);
-  assert.equal(effectiveDirection(s, "mill").auto, false);
   assert.equal(overridesMillDir(s), true);
   assert.equal(overridesMillDir({ ...s, cutDir: "cw" }), false);
   assert.equal(overridesMillDir({ ...s, millDir: "" }), false);
-});
-
-test("Gleichlauf: außen im Uhrzeigersinn, innen gegen", () => {
-  assert.equal(isClimb("outside", false), true);
-  assert.equal(isClimb("inside", true), true);
-  assert.equal(isClimb("outside", true), false);
-  assert.equal(isClimb("on-line", true), null);
+  assert.equal(overridesMillDir({ ...s, millingMode: "on-line" }), false);
+  assert.equal(overridesMillDir({ ...s, millingMode: "inside" }), false); // innen gegen den Uhrzeigersinn = Gleichlauf
+  assert.equal(overridesMillDir({ ...s, millingMode: "inside", cutDir: "cw" }), true);
 });
 
 test("Spiegeln dreht die gesetzte Richtung mit, die offene bleibt", () => {
@@ -105,14 +83,4 @@ test("Spiegeln dreht die gesetzte Richtung mit, die offene bleibt", () => {
   const o = createPolyline([P(0, 0), P(5, 5)], false, "on-line", { cutDir: "reverse" });
   scaleShape(o, 0, 0, -1, 1);
   assert.equal(o.cutDir, "reverse");
-});
-
-test("Marke: Pfeil am Start in Fahrtrichtung", () => {
-  const m = cutMark(shape({ cutStart: 0.125, cutDir: "cw" }), "laser")!;
-  assert.deepEqual(m.at, P(100, 0)); // Mitte der Unterkante (in Welt-Pixeln)
-  near(m.dir.x, -1); near(m.dir.y, 0); // im Uhrzeigersinn läuft die Unterkante nach links
-  assert.equal(m.fixedStart, true);
-  const o = cutMark(createPolyline([P(0, 0), P(10, 0)], false, "on-line", { cutDir: "reverse" }), "laser")!;
-  assert.deepEqual(o.at, P(10, 0));
-  near(o.dir.x, -1);
 });

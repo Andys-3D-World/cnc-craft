@@ -28,7 +28,7 @@ import { rasterPlan } from "./toImage";
 import { applyFit, fitProblem, orderMarks, plateFit, plateProblem, twoPointFit } from "./printCut";
 import { machine } from "../machine";
 import { isLaser, isPlasma } from "../machineMode";
-import { cutDirOf, cutMark, cutStartOf, effectiveDirection, fractionAt, isClimb } from "../cutSetting";
+import { cutDirOf, cutStartOf } from "../cutSetting";
 import { createPolyline, newId, MM_TO_PIXEL, distanceToShape, groupBounds, rotateShape, shapeBounds, shapeToPaths, shearShape, translateShape, updatePolylineBounds } from "../shapeTransform";
 import { updateDimensionInputs } from "../uiInputs";
 import { t } from "../i18n/i18n";
@@ -45,8 +45,8 @@ function host() {
     perforate, spotsOnPath, app, bedSizeMm, screenDist, toWorld, checkpoint, selectedShapes, snapPoint, makeCopies, prepareLinkSources,
     gridOffsets, gridStep, polarPlacements, simplifyPath, findDuplicates, normalizePath, piecesFromSpans, dedupeSummary, rustPath,
     dialogCalc, gridSummary, polarSummary, machineKind, createImageShape, presetSettings, getLayers, rasterPlan, applyFit, fitProblem,
-    orderMarks, plateFit, plateProblem, twoPointFit, isLaser, isPlasma, cutDirOf, cutMark, cutStartOf, effectiveDirection, fractionAt,
-    isClimb, createPolyline, newId, distanceToShape, groupBounds, rotateShape, shapeBounds, shapeToPaths, shearShape, translateShape,
+    orderMarks, plateFit, plateProblem, twoPointFit, isLaser, isPlasma, cutDirOf, cutStartOf,
+    createPolyline, newId, distanceToShape, groupBounds, rotateShape, shapeBounds, shapeToPaths, shearShape, translateShape,
     updatePolylineBounds, updateDimensionInputs, openToolPanel, icon, esc, rustOnly,
   };
 }

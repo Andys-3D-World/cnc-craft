@@ -19,10 +19,10 @@ import { livePreview } from "./livePreview";
 import { trimHover } from "./trimTool";
 import { cornerHover } from "./cornerTool";
 import { drawConstraints } from "./constrainTool";
-import { cutMark, hasCutSetting, MachineKind } from "../cutSetting";
 import { unitName } from "../units";
 import { drawLinkMarks } from "./linked";
 import { rustUiNow } from "../rustUi";
+import type { MachineKind } from "../cutSetting";
 
 // erst beim ersten Aufruf bauen: viele Module laden einander
 function host() {
@@ -30,7 +30,7 @@ function host() {
     t, MM: MM_TO_PIXEL, HANDLE_SIZE, app, toScreen, toWorld, fmtMm, options, bedSizeMm, live, pick, currentTool, toolHint, dragRect,
     dragPolygonPoints, dragSlotPoints, dragStarPoints, lineDimHover, measureText, previewCenterArc, selectionBounds, selectionHandles,
     selectedShapes, shapeToPaths, makeEllipsePoints, makeRectPoints, arcGeometry, berechne3PunktBogen, drawBezierOverlay, drawDims,
-    drawDimPreview, drawRotaryBand, isPlasma, isLaser, livePreview, trimHover, cornerHover, drawConstraints, cutMark, hasCutSetting,
+    drawDimPreview, drawRotaryBand, isPlasma, isLaser, livePreview, trimHover, cornerHover, drawConstraints,
     unitName, drawLinkMarks,
   };
 }

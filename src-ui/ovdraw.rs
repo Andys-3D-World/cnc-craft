@@ -253,16 +253,17 @@ fn machine_kind() -> R<&'static str> {
     })
 }
 
-/// Startpunkt (Kreis) und Richtung (Pfeil) von Hand gesetzter Konturen, immer sichtbar (cutSetting.ts)
+/// Startpunkt (Kreis) und Richtung (Pfeil) von Hand gesetzter Konturen, immer sichtbar (cutset.rs)
 fn draw_cut_marks(ctx: &JsValue) -> R<()> {
     let kind = machine_kind()?;
     let lp = hv("livePreview");
     let hide = get(&lp, "hideMarksOf");
     for s in arr(&sget(&app()?, "shapes")?) {
-        if !c("hasCutSetting", &[s.clone()])?.is_truthy() || mc(&hide, "has", &[get(&s, "id")])?.is_truthy() {
+        if !crate::cutset::has_cut_setting(&s) || mc(&hide, "has", &[get(&s, "id")])?.is_truthy() {
             continue;
         }
-        let m = c("cutMark", &[s, kind.into()])?;
+        let path0 = js_sys::Reflect::get(&c("shapeToPaths", &[s.clone()])?, &0.into()).unwrap_or(JsValue::UNDEFINED);
+        let m = crate::cutset::cut_mark_of(&s, &path0, &kind);
         if m.is_truthy() {
             draw_cut_mark(ctx, &m)?;
         }
