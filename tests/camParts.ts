@@ -714,3 +714,10 @@ export const recognizeFeatures = (mesh: WeldedMesh, vc: ViewCoords): { features:
   uv(stlRun(mesh, { op: "features", view: vc.view }));
 /** does a milling profile fit this diameter (cutdata.rs, op "fits") */
 export const profileFitsDiameter = (profile: object, diameter: number): boolean => call("cut_data_check", { job: { op: "fits", profile, diameter } });
+
+// ---- Print & Cut und schiefe Platte (editmath.rs) ----
+type AlignPt = { x: number; y: number };
+export interface Align { order?: number[]; fit: { angle: number; lengthError: number }; problem: string; moved: AlignPt[] }
+export const markAlign = (a1: AlignPt, a2: AlignPt, b1: AlignPt, b2: AlignPt, unitsPerMm = 1, probe: AlignPt[] = []): Align =>
+  editMathOnly({ op: "printCut", marks: [a1, a2], b1, b2, unitsPerMm, probe });
+export const plateAlign = (c: AlignPt, e: AlignPt, probe: AlignPt[] = []): Align => editMathOnly({ op: "plate", c, e, unitsPerMm: 1, probe });

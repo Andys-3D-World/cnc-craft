@@ -9,7 +9,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { type BezNode } from "../src/editor/bezierCore.ts";
 import { distributeDeltas, type Extent } from "../src/editor/distribute.ts";
-import { flattenNow, nodesForRust, plateSummary, pointsSummary, printCutSummary } from "../src/editor/editMathRust.ts";
+import { flattenNow, editMathOnly, nodesForRust, pointsSummary } from "../src/editor/editMathRust.ts";
 import { dimSide, pickSegment } from "../src/editor/lineDim.ts";
 import { MM_TO_PIXEL as PX, createCircle, createPolyline } from "../src/shapeTransform.ts";
 import { assignPartGroups } from "../src/editor/parts.ts";
@@ -53,7 +53,7 @@ test("bezier and distribute: pinned result for Rust (editmath-cases.json.gz)", (
   type XY = { x: number; y: number };
   const Q = (x: number, y: number): XY => ({ x: x * PX, y: y * PX });
   const probe = [Q(0, 0), Q(100, 50), Q(-20, 300)];
-  const pc = (name: string, a: [XY, XY], b1: XY, b2: XY) => add("printCut: " + name, { op: "printCut", marks: a, b1, b2, unitsPerMm: PX, probe }, printCutSummary(a, b1, b2, PX, probe));
+  const pc = (name: string, a: [XY, XY], b1: XY, b2: XY) => add("printCut: " + name, { op: "printCut", marks: a, b1, b2, unitsPerMm: PX, probe }, editMathOnly({ op: "printCut", marks: a, b1, b2, unitsPerMm: PX, probe }));
   pc("straight", [Q(20, 20), Q(180, 20)], Q(25, 22), Q(185, 22));
   pc("turned a bit", [Q(20, 20), Q(180, 120)], Q(24, 18), Q(181.5, 124.2));
   pc("marks picked right to left", [Q(180, 20), Q(20, 20)], Q(25, 22), Q(185, 22));
@@ -61,7 +61,7 @@ test("bezier and distribute: pinned result for Rust (editmath-cases.json.gz)", (
   pc("turned past 180°", [Q(20, 20), Q(180, 20)], Q(185, 22), Q(25, 21));
   pc("length off", [Q(20, 20), Q(180, 20)], Q(25, 22), Q(195, 22));
   pc("marks too close", [Q(20, 20), Q(25, 20)], Q(25, 22), Q(30, 22));
-  const pl = (name: string, c: XY, e: XY) => add("plate: " + name, { op: "plate", c, e, unitsPerMm: PX, probe }, plateSummary(c, e, PX, probe));
+  const pl = (name: string, c: XY, e: XY) => add("plate: " + name, { op: "plate", c, e, unitsPerMm: PX, probe }, editMathOnly({ op: "plate", c, e, unitsPerMm: PX, probe }));
   pl("straight plate", Q(5, 5), Q(300, 5));
   pl("plate turned 3°", Q(12.5, 7.25), Q(12.5 + 250 * Math.cos(0.05), 7.25 + 250 * Math.sin(0.05)));
   pl("plate turned too much", Q(0, 0), Q(100, 50));

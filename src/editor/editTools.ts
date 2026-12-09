@@ -25,7 +25,6 @@ import { createImageShape } from "../raster/imageShape";
 import { NO_ADJUST, presetSettings } from "../raster/dither";
 import { getLayers } from "../laserLayers";
 import { rasterPlan } from "./toImage";
-import { applyFit, fitProblem, orderMarks, plateFit, plateProblem, twoPointFit } from "./printCut";
 import { machine } from "../machine";
 import { isLaser, isPlasma } from "../machineMode";
 import { cutDirOf, cutStartOf } from "../cutSetting";
@@ -44,8 +43,7 @@ function host() {
     t, MM: MM_TO_PIXEL, livePreview, NO_ADJUST, get machine() { return machine; },
     perforate, spotsOnPath, app, bedSizeMm, screenDist, toWorld, checkpoint, selectedShapes, snapPoint, makeCopies, prepareLinkSources,
     gridOffsets, gridStep, polarPlacements, simplifyPath, findDuplicates, normalizePath, piecesFromSpans, dedupeSummary, rustPath,
-    dialogCalc, gridSummary, polarSummary, machineKind, createImageShape, presetSettings, getLayers, rasterPlan, applyFit, fitProblem,
-    orderMarks, plateFit, plateProblem, twoPointFit, isLaser, isPlasma, cutDirOf, cutStartOf,
+    dialogCalc, gridSummary, polarSummary, machineKind, createImageShape, presetSettings, getLayers, rasterPlan, isLaser, isPlasma, cutDirOf, cutStartOf,
     createPolyline, newId, distanceToShape, groupBounds, rotateShape, shapeBounds, shapeToPaths, shearShape, translateShape,
     updatePolylineBounds, updateDimensionInputs, openToolPanel, icon, esc, rustOnly,
   };

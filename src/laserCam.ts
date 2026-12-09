@@ -1,7 +1,6 @@
 /**
  * LASER-G-CODE (wie LightBurn, für GRBL im Laser-Modus $32=1) – der G-Code selbst entsteht nur in Rust (lasergcode.rs,
- * Auftrag aus laserJob.ts). Hier bleiben Helfer (Anfahrbahn, Füll-Linien für die Ansicht) und generateLaserGcode als
- * Aufruf von Rust. So entsteht das Programm:
+ * Auftrag aus laserJob.ts). Hier steht nur generateLaserGcode als Aufruf von Rust (für die Tests). So entsteht das Programm:
  *
  * - Ebenen werden in der Reihenfolge der Ebenen-Liste gelasert (oben zuerst).
  * - "Füllen": waagerechte Scanlinien (gedreht um den Ebenen-Winkel) im Abstand "Linienabstand",
@@ -20,8 +19,6 @@ import { rustNowBin } from "./wasm/rustNow";
 import { laserBody, laserJob } from "./laserJob";
 import { finishPlanRecord, startPlanRecord } from "./planRust";
 import { t } from "./i18n/i18n";
-
-export const AVOID_MARGIN = 3; // mm Abstand der Leerfahrt-Umwege zu ausgeschnittenen Teilen
 
 /**
  * Laser-G-Code der Formen – gerechnet nur in Rust (lasergcode.rs): Auftrag aus laserJob.ts, sofort als WebAssembly

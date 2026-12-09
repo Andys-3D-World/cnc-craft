@@ -417,6 +417,7 @@ fn belt(profile: &str) -> Option<Belt> {
 }
 
 /// Riementeilung eines Profils (für den Hinweis im Fenster)
+#[allow(dead_code)] // nur das Fenster (src-ui/gear.rs) fragt danach
 pub fn belt_pitch(profile: &str) -> Option<f64> {
     belt(profile).map(|b| b.pitch)
 }

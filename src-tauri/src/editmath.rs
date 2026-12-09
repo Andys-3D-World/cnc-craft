@@ -1,7 +1,7 @@
 //! BEARBEITEN-RECHNUNGEN – Zwilling von
 //!   `src/editor/bezierCore.ts`  Bézier-Knoten → Punkte (Kurve zeichnen, Punkte bearbeiten)
 //!   `src/editor/distribute.ts`  gleichmäßig verteilen (gleiche Lücken)
-//!   `src/editor/printCut.ts`    Print & Cut und schiefe Platte: Drehung und Verschiebung aus zwei gemessenen Punkten
+//!   (früher printCut.ts)       Print & Cut und schiefe Platte: Drehung und Verschiebung aus zwei gemessenen Punkten
 //!   `src/editor/lineDim.ts`     Linie bemaßen: gerades Stück finden, seine Länge ändern, Seite der Maßlinie
 //!   `src/editor/parts.ts`       Teile erkennen: Außenkontur + Löcher + Gravur darauf werden eine Gruppe
 //!
@@ -126,7 +126,7 @@ pub fn distribute_deltas(items: &[Extent]) -> Option<(Vec<f64>, f64)> {
 }
 
 // =====================================================================
-// PRINT & CUT, SCHIEFE PLATTE (printCut.ts)
+// PRINT & CUT, SCHIEFE PLATTE
 // =====================================================================
 
 /// mm – so weit müssen die Marken auseinander liegen

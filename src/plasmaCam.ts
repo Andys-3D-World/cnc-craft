@@ -33,8 +33,6 @@ import { finishPlanRecord, startPlanRecord } from "./planRust";
 import { rustNow, rustOnly } from "./wasm/rustNow";
 import { plasmaJob } from "./plasmaJob";
 
-export const AVOID_MARGIN = 5; // mm Abstand der Leerfahrt-Umwege zu ausgeschnittenen Teilen
-
 export interface PlasmaPlan {
   pts: Pt[];          // Kontur in Schneid-Richtung, beginnt am Startpunkt (mm)
   closed: boolean;

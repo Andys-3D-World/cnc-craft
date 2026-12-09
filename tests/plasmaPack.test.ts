@@ -9,7 +9,7 @@ import { dirname, resolve as pathResolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { optimizeCutOrder, travelLength, precedence, spreadOrder } from "./cutOrderCall.ts";
 import { countPierces } from "./camParts.ts"; // only in Rust (rules.rs)
-import { applyFit, plateFit, plateProblem } from "../src/editor/printCut.ts";
+import { plateAlign } from "./camParts.ts"; // only in Rust (editmath.rs)
 
 // ---- echter G-Code: plasmaCam.ts läuft hier mit (Pfade ohne Endung, JSON ohne Attribut wie unter Vite) ----
 registerHooks({
@@ -172,14 +172,13 @@ test("Einstiche zählen", () => {
 
 test("schiefe Platte: Nullpunkt auf die Ecke, X an die Kante; falsche Punkte werden abgelehnt", () => {
   const deg = Math.PI / 180, c = { x: 12, y: 34 }, e = { x: 12 + 500 * Math.cos(3 * deg), y: 34 + 500 * Math.sin(3 * deg) };
-  const f = plateFit(c, e);
+  const { fit: f, problem, moved: [o, x, y] } = plateAlign(c, e, [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 0, y: 100 }]);
   assert.ok(Math.abs(f.angle - 3 * deg) < 1e-12);
-  const o = applyFit(f, { x: 0, y: 0 }), x = applyFit(f, { x: 100, y: 0 }), y = applyFit(f, { x: 0, y: 100 });
   assert.ok(Math.hypot(o.x - 12, o.y - 34) < 1e-9);
   assert.ok(Math.hypot(x.x - (12 + 100 * Math.cos(3 * deg)), x.y - (34 + 100 * Math.sin(3 * deg))) < 1e-9);
   assert.ok(Math.hypot(y.x - (12 - 100 * Math.sin(3 * deg)), y.y - (34 + 100 * Math.cos(3 * deg))) < 1e-9);
-  assert.equal(plateProblem(f), "");
-  assert.equal(plateProblem(plateFit(c, { x: 15, y: 34 })), "tooClose");
-  assert.equal(plateProblem(plateFit(e, c)), "angle");
-  assert.equal(plateProblem(plateFit(c, { x: 12, y: 300 })), "angle");
+  assert.equal(problem, "");
+  assert.equal(plateAlign(c, { x: 15, y: 34 }).problem, "tooClose");
+  assert.equal(plateAlign(e, c).problem, "angle");
+  assert.equal(plateAlign(c, { x: 12, y: 300 }).problem, "angle");
 });

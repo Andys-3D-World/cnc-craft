@@ -1729,15 +1729,36 @@ fn move_all(st: &JsValue, fit: &JsValue) {
         hc("translateShape", &[s, get(fit, "dx"), get(fit, "dy")]);
     }
 }
-fn fitted(f: &JsValue, shapes: &[JsValue]) -> Array {
-    shapes
+/// Ausrichten (editmath.rs, im Fenster als WebAssembly): `job` mit den Messpunkten, `probe` = Punkte zum Umrechnen.
+/// Antwort { fit, problem, moved, order? }; ohne brauchbare Antwort keine – dann bewegt sich nichts
+fn align(job: &[(&str, JsValue)], probe: &Array) -> Option<JsValue> {
+    let mut all = job.to_vec();
+    all.push(("unitsPerMm", mm().into()));
+    all.push(("probe", probe.clone().into()));
+    let r = hc("rustOnly", &["edit_math_check".into(), obj(&[("job", obj(&all))]), "align".into()]);
+    (get(&r, "fit").is_truthy() && len(&get(&r, "moved")) == f64::from(probe.length())).then_some(r)
+}
+/// Umrisse der Formen für die Vorschau und alle ihre Punkte in einer Liste (so rechnet Rust sie in einem Aufruf um)
+fn outlines_and_points(shapes: &[JsValue]) -> (Vec<JsValue>, Array) {
+    let outlines: Vec<JsValue> = shapes.iter().flat_map(outline_of).collect();
+    let pts: Array = outlines.iter().flat_map(|q| arr(&get(q, "pts"))).collect();
+    (outlines, pts)
+}
+fn moved_outlines(outlines: &[JsValue], moved: &JsValue) -> Array {
+    let mut it = arr(moved).into_iter();
+    outlines
         .iter()
-        .flat_map(outline_of)
         .map(|q| {
-            let pts: Array = arr(&get(&q, "pts")).into_iter().map(|k| hc("applyFit", &[f.clone(), k])).collect();
-            obj(&[("closed", get(&q, "closed")), ("pts", pts.into())])
+            let pts: Array = it.by_ref().take(len(&get(q, "pts")) as usize).collect();
+            obj(&[("closed", get(q, "closed")), ("pts", pts.into())])
         })
         .collect()
+}
+/// die vier Felder x1 y1 x2 y2 als zwei Punkte (Welt-Pixel); fehlt eins, keine
+fn two_points(p: &JsValue) -> Option<(JsValue, JsValue)> {
+    let m = mm();
+    let v = ["#pc-x1", "#pc-y1", "#pc-x2", "#pc-y2"].map(|id| pf(p, id) * m);
+    v.iter().all(|x| x.is_finite()).then(|| (pt(v[0], v[1]), pt(v[2], v[3])))
 }
 
 fn open_print_cut_dialog() {
@@ -1754,13 +1775,18 @@ fn open_print_cut_dialog() {
         log(&t("pc.select"));
         return;
     }
-    let with_shape = |s: &JsValue| {
-        let o = spread(&center_of(s));
-        let _ = Reflect::set(&o, &"shape".into(), s);
-        JsValue::from(o)
+    let centres = ja(&[center_of(&marks[0]), center_of(&marks[1])]);
+    let job = {
+        let centres = centres.clone();
+        move |b1: JsValue, b2: JsValue, probe: &Array| align(&[("op", "printCut".into()), ("marks", centres.clone().into()), ("b1", b1), ("b2", b2)], probe)
     };
-    let ordered = hc("orderMarks", &[with_shape(&marks[0]), with_shape(&marks[1])]);
-    let (m1, m2) = (at(&ordered, 0), at(&ordered, 1));
+    let job = Rc::new(job);
+    // Reihenfolge der Marken (links vor rechts): auch die weiß Rust
+    let Some(first) = job(at(&centres, 0), at(&centres, 1), &Array::new()) else { return };
+    let swap = at(&get(&first, "order"), 0) == JsValue::from(1.0);
+    let (i1, i2) = if swap { (1, 0) } else { (0, 1) };
+    let (m1, m2) = (at(&centres, i1), at(&centres, i2));
+    let (s1, s2) = (marks[i1 as usize].clone(), marks[i2 as usize].clone());
     let pair = |k: u32, q: &JsValue| {
         item(&[
             ("k", "mark".into()),
@@ -1771,16 +1797,6 @@ fn open_print_cut_dialog() {
             ("read", t("pc.read").into()),
         ])
     };
-    let (r1, r2) = (m1.clone(), m2.clone());
-    let read = move |p: &JsValue| -> Option<JsValue> {
-        let m = mm();
-        let v = [pf(p, "#pc-x1") * m, pf(p, "#pc-y1") * m, pf(p, "#pc-x2") * m, pf(p, "#pc-y2") * m];
-        if !v.iter().all(|x| x.is_finite()) {
-            return None;
-        }
-        Some(hc("twoPointFit", &[r1.clone(), r2.clone(), pt(v[0], v[1]), pt(v[2], v[3])]))
-    };
-    let read = Rc::new(read);
     let items = ja(&[
         hint(&t("pc.steps")),
         item(&[("k", "warnBox".into()), ("text", t("pc.lowPower").into())]),
@@ -1789,20 +1805,23 @@ fn open_print_cut_dialog() {
         check_item(&t("pc.deleteMarks"), "pc-del", true),
     ]);
     let on_change = {
-        let (read, m1, m2) = (read.clone(), m1.clone(), m2.clone());
+        let (job, m1, m2, s1, s2) = (job.clone(), m1.clone(), m2.clone(), s1.clone(), s2.clone());
         f1(move |p| {
             let l = lp();
             sv(&l, "dots", ja(&[m1.clone(), m2.clone()]));
-            let Some(f) = read(&p) else {
+            let answer = two_points(&p).and_then(|(b1, b2)| {
+                let others: Vec<JsValue> = arr(&get(&app(), "shapes")).into_iter().filter(|s| *s != s1 && *s != s2).collect();
+                let (outlines, pts) = outlines_and_points(&others);
+                job(b1, b2, &pts).map(|r| (moved_outlines(&outlines, &get(&r, "moved")), r))
+            });
+            let Some((paths, r)) = answer else {
                 sv(&l, "paths", Array::new());
                 p_info(&p, &t("pc.waiting"), None);
                 return JsValue::UNDEFINED;
             };
-            let (s1, s2) = (get(&m1, "shape"), get(&m2, "shape"));
-            let others: Vec<JsValue> = arr(&get(&app(), "shapes")).into_iter().filter(|s| *s != s1 && *s != s2).collect();
-            sv(&l, "paths", fitted(&f, &others));
+            sv(&l, "paths", paths);
+            let (f, problem) = (get(&r, "fit"), get(&r, "problem"));
             let m = mm();
-            let problem = hc("fitProblem", &[f.clone(), m.into()]);
             let err = n(&f, "lengthError").abs();
             let info = tv(
                 "pc.info",
@@ -1824,37 +1843,22 @@ fn open_print_cut_dialog() {
         })
     };
     let on_ok = {
-        let (marks, m1, m2) = (marks.clone(), m1.clone(), m2.clone());
         f1(move |p| {
-            let Some(f) = read(&p) else {
+            let Some(r) = two_points(&p).and_then(|(b1, b2)| job(b1, b2, &Array::new())) else {
                 p_info(&p, &t("pc.waiting"), Some(true));
                 return false.into();
             };
-            let m = mm();
-            if hc("fitProblem", &[f.clone(), m.into()]).is_truthy() {
+            if get(&r, "problem").is_truthy() {
                 return false.into();
             }
-            // Rust (editmath.rs, im Fenster als WebAssembly) rechnet die Ausrichtung; die Zeichnung dreht und schiebt sich darum
-            let a = ja(&[center_of(&marks[0]), center_of(&marks[1])]);
-            let b1 = pt(pf(&p, "#pc-x1") * m, pf(&p, "#pc-y1") * m);
-            let b2 = pt(pf(&p, "#pc-x2") * m, pf(&p, "#pc-y2") * m);
-            let probe = ja(&[at(&a, 0), at(&a, 1), pt(0.0, 0.0)]);
-            let job = obj(&[
-                ("op", "printCut".into()),
-                ("marks", a.into()),
-                ("b1", b1),
-                ("b2", b2),
-                ("unitsPerMm", m.into()),
-                ("probe", probe.into()),
-            ]);
-            let fit = get(&hc("rustOnly", &["edit_math_check".into(), obj(&[("job", job)]), "printCut".into()]), "fit");
+            let fit = get(&r, "fit");
             let st = app();
-            let gone = set_of(if p_check(&p, "#pc-del") { vec![get(&m1, "shape"), get(&m2, "shape")] } else { vec![] });
+            let gone = set_of(if p_check(&p, "#pc-del") { vec![s1.clone(), s2.clone()] } else { vec![] });
             let keep: Array = arr(&get(&st, "shapes")).into_iter().filter(|s| !gone.has(s)).collect();
             sv(&st, "shapes", keep);
             move_all(&st, &fit);
             sv(&st, "selectedShapeIds", Array::new());
-            log(&tv("pc.done", &[("deg", deg_txt(&f).into())]));
+            log(&tv("pc.done", &[("deg", deg_txt(&fit).into())]));
             commit();
             JsValue::UNDEFINED
         })
@@ -1902,23 +1906,22 @@ fn open_plate_align_dialog() {
             ("read", t("pc.read").into()),
         ])
     };
-    let read = |p: &JsValue| -> Option<JsValue> {
-        let m = mm();
-        let v = [pf(p, "#pc-x1") * m, pf(p, "#pc-y1") * m, pf(p, "#pc-x2") * m, pf(p, "#pc-y2") * m];
-        v.iter().all(|x| x.is_finite()).then(|| hc("plateFit", &[pt(v[0], v[1]), pt(v[2], v[3])]))
-    };
+    let job = |c: JsValue, e: JsValue, probe: &Array| align(&[("op", "plate".into()), ("c", c), ("e", e)], probe);
     let items = ja(&[hint(&t("plate.steps")), item(&[("k", "warnBox".into()), ("text", t("plate.safety").into())]), point(1), point(2)]);
     let on_change = f1(move |p| {
         let l = lp();
-        let Some(f) = read(&p) else {
+        let answer = two_points(&p).and_then(|(c, e)| {
+            let (outlines, pts) = outlines_and_points(&arr(&get(&app(), "shapes")));
+            pts.push(&pt(0.0, 0.0)); // zuletzt der Nullpunkt der Zeichnung (für die Anzeige)
+            job(c, e, &pts).map(|r| (moved_outlines(&outlines, &get(&r, "moved")), at(&get(&r, "moved"), pts.length() - 1), r))
+        });
+        let Some((paths, o, r)) = answer else {
             sv(&l, "paths", Array::new());
             p_info(&p, &t("plate.waiting"), None);
             return JsValue::UNDEFINED;
         };
-        sv(&l, "paths", fitted(&f, &arr(&get(&app(), "shapes"))));
-        let m = mm();
-        let problem = hc("plateProblem", &[f.clone(), m.into()]);
-        let o = hc("applyFit", &[f.clone(), pt(0.0, 0.0)]);
+        sv(&l, "paths", paths);
+        let (f, problem) = (get(&r, "fit"), get(&r, "problem"));
         let deg = deg_txt(&f);
         if problem.is_truthy() {
             let k = if problem == "angle" { "plate.angle" } else { "pc.tooClose" };
@@ -1930,23 +1933,18 @@ fn open_plate_align_dialog() {
         JsValue::UNDEFINED
     });
     let on_ok = f1(move |p| {
-        let Some(f) = read(&p) else {
+        let Some(r) = two_points(&p).and_then(|(c, e)| job(c, e, &Array::new())) else {
             p_info(&p, &t("plate.waiting"), Some(true));
             return false.into();
         };
-        let m = mm();
-        if hc("plateProblem", &[f.clone(), m.into()]).is_truthy() {
+        if get(&r, "problem").is_truthy() {
             return false.into();
         }
-        // wie bei Print & Cut: Rust rechnet, die Zeichnung bewegt sich um Rusts Werte
-        let c = pt(pf(&p, "#pc-x1") * m, pf(&p, "#pc-y1") * m);
-        let e = pt(pf(&p, "#pc-x2") * m, pf(&p, "#pc-y2") * m);
-        let probe = ja(&[pt(0.0, 0.0), c.clone(), e.clone()]);
-        let job = obj(&[("op", "plate".into()), ("c", c), ("e", e), ("unitsPerMm", m.into()), ("probe", probe.into())]);
-        let fit = get(&hc("rustOnly", &["edit_math_check".into(), obj(&[("job", job)]), "plate".into()]), "fit");
+        let m = mm();
+        let fit = get(&r, "fit");
         let st = app();
         move_all(&st, &fit);
-        log(&tv("plate.done", &[("deg", deg_txt(&f).into())]));
+        log(&tv("plate.done", &[("deg", deg_txt(&fit).into())]));
         let bed = hc("bedSizeMm", &[]);
         let (w, hh) = (n(&bed, "w") * m, n(&bed, "h") * m);
         let out = arr(&get(&st, "shapes")).iter().any(|s| {

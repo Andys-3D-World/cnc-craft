@@ -575,6 +575,8 @@ fn chain_pieces(pieces: &[Piece], tol: f64) -> Vec<Vec<P>> {
 struct SegmentGrid<'a> {
     cells: HashMap<i64, Vec<usize>>,
     size: f64,
+    /// Kasten um alle Punkte (kleinstes X, Y, größtes X, Y): Außerhalb gibt es keine Zellen
+    bounds: [f64; 4],
     pts: &'a [P],
 }
 
@@ -590,7 +592,7 @@ impl<'a> SegmentGrid<'a> {
         }
         let span = mx(mx(max_x - min_x, max_y - min_y), 1e-6);
         let size = mx(span / mx(4.0, (pts.len() as f64).sqrt() * 2.0), 1e-4);
-        let mut g = SegmentGrid { cells: HashMap::new(), size, pts };
+        let mut g = SegmentGrid { cells: HashMap::new(), size, bounds: [min_x, min_y, max_x, max_y], pts };
         let n = pts.len();
         for i in 0..n {
             let mut keys = Vec::new();
@@ -638,7 +640,16 @@ impl<'a> SegmentGrid<'a> {
     fn nearer_than(&self, px: f64, py: f64, limit: f64) -> bool {
         let n = self.pts.len();
         let mut hit = false;
-        self.keys_for([px, py], [px, py], limit, |k| {
+        // Nur der Teil des Suchkastens über der Kontur: Bei einer winzigen Form und einem großen Werkzeug wären es sonst
+        // Milliarden leere Zellen, und das Programm hängt (Kreis Ø 0,1 mm um 49,9 mm nach innen).
+        // Liegt der Kasten ganz daneben, sind es keine Zellen (lo > hi). Eine Zelle Luft, damit die letzte Stelle nicht zählt.
+        let (b, s) = (self.bounds, self.size);
+        let lo = [mx(px - limit, b[0] - s), mx(py - limit, b[1] - s)];
+        let hi = [mn(px + limit, b[2] + s), mn(py + limit, b[3] + s)];
+        if limit.is_nan() || limit < 0.0 || lo[0] > hi[0] || lo[1] > hi[1] {
+            return false;
+        }
+        self.keys_for(lo, hi, 0.0, |k| {
             if hit {
                 return;
             }
@@ -688,6 +699,26 @@ mod tests {
 
     fn square(s: f64) -> Vec<P> {
         vec![[0.0, 0.0], [s, 0.0], [s, s], [0.0, s]]
+    }
+
+    /// Früher Milliarden leere Zellen: das Programm blieb hängen
+    #[test]
+    fn a_tiny_shape_far_inward_is_simply_gone() {
+        let c: Vec<P> = (0..64).map(|k| 2.0 * std::f64::consts::PI * k as f64 / 64.0).map(|t| [0.05 * t.cos(), 0.05 * t.sin()]).collect();
+        assert!(offset_polygon(&c, -49.9, 0.01).is_empty());
+    }
+
+    /// Der Suchkasten ist nur verkleinert: dieselbe Antwort wie der Vergleich mit jeder Strecke
+    #[test]
+    fn near_points_are_found_like_without_the_grid() {
+        let sq = square(3.0);
+        let g = SegmentGrid::new(&sq);
+        for i in 0..2000 {
+            let (x, y) = ((i * 37 % 400) as f64 * 0.05 - 8.0, (i * 91 % 400) as f64 * 0.05 - 8.0);
+            let limit = (i * 13 % 120) as f64 * 0.1;
+            let want = (0..4).any(|k| seg_dist(x, y, sq[k], sq[(k + 1) % 4]) < limit);
+            assert_eq!(g.nearer_than(x, y, limit), want, "{x} {y} {limit}");
+        }
     }
 
     #[test]
