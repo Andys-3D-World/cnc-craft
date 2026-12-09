@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { intersect, onCirc, primXY, primsNear, type Circ, type Prim, type Seg } from "../src/editor/snapGeom.ts";
+import { primXY, primsNear, type Circ, type Prim, type Seg } from "../src/editor/snapGeom.ts";
 import { createArc, createCircle, createPolyline } from "../src/shapeTransform.ts";
 import { loadRustNow, rustNow } from "../src/wasm/rustNow.ts";
 
@@ -15,6 +15,8 @@ const snap = (prims: Prim[], from?: Pt2) => {
   return r!;
 };
 const allIntersections = (prims: Prim[]) => snap(prims).ints;
+/** Schnittpunkte zweier Bausteine (eigene Kennungen, damit sie nicht als Nachbarn derselben Form gelten) */
+const intersect = (p: Prim, q: Prim) => allIntersections([{ ...p, id: "p" }, { ...q, id: "q" }]);
 const perpFeet = (prims: Prim[], from: Pt2) => snap(prims, from).perp;
 const tangentPts = (prims: Prim[], from: Pt2) => snap(prims, from).tan;
 /** Rust gibt Viertelpunkte für Bögen (ein voller Kreis hat sie in snap.ts schon als eigene Punkte) */
@@ -55,13 +57,12 @@ test("Zwei Kreise schneiden sich in zwei Punkten", () => {
 
 test("Bogen: nur Punkte auf dem Bogen zählen", () => {
   const upper = circ(0, 0, 10, "a", 0, Math.PI);       // obere Hälfte, gegen den Uhrzeigersinn
-  assert.ok(onCirc(upper, P(0, 10)));
-  assert.ok(!onCirc(upper, P(0, -10)));
   const r = intersect(seg(P(0, -20), P(0, 20)), upper);
   assert.equal(r.length, 1); nearPt(r[0], 0, 10);
   const cw = circ(0, 0, 10, "b", 0, -Math.PI / 2);      // von 0° im Uhrzeigersinn bis -90°
-  assert.ok(onCirc(cw, P(Math.SQRT1_2 * 10, -Math.SQRT1_2 * 10)));
-  assert.ok(!onCirc(cw, P(0, 10)));
+  const d = intersect(seg(P(0, 0), P(20 * Math.SQRT1_2, -20 * Math.SQRT1_2)), cw);   // −45° liegt auf dem Bogen
+  assert.equal(d.length, 1); nearPt(d[0], Math.SQRT1_2 * 10, -Math.SQRT1_2 * 10);
+  assert.equal(intersect(seg(P(0, 0), P(0, 20)), cw).length, 0);                      // 90° nicht
 });
 
 test("Rechteck: Ecken sind keine Schnittpunkte, eine Linie quer schon", () => {
