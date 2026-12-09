@@ -55,6 +55,7 @@
   "jog.blockedAxis": "[CRASH-SCHUTZ] Blockiert! {axis}-Ziel ({v} mm) liegt außerhalb des Arbeitsraums!",
   "jog.blockedZ": "[CRASH-SCHUTZ] Blockiert! Z-Sicherheitsbereich überschritten!",
   "jog.toEdge": "[Schutz] {axis} nur bis zum Bettrand gefahren (Bett {b} mm, Nullpunkt links unten). Bettgröße stimmt nicht? Oben ändern.",
+  "jog.noRust": "[Fahren] Rust (WebAssembly) hat die Fahrt nicht geplant – angehalten, die Maschine fährt nicht.",
   "jog.atEdge": "[Schutz] {axis} steht am Bettrand (Bett {b} mm) – weiter geht es nicht. Bettgröße stimmt nicht? Oben ändern.",
   "stream.dlgTitle": "G-Code laden",
   "stream.dlgFilter": "G-Code-Dateien",

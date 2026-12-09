@@ -145,8 +145,8 @@ test("Rust in WebAssembly: linked copies taken over in place", { skip: !existsSy
   }
 });
 
-// Jog planning from Rust only reaches the machine after these checks (src/jogRulesRust.ts). Every pinned answer must
-// pass – otherwise the window would quietly plan everything itself – and a tampered answer must fail.
+// Jog planning comes only from Rust and only reaches the machine after these checks (src/jogRulesRust.ts). Every pinned
+// answer must pass – otherwise the machine would not move – and a tampered answer must fail.
 test("jog checks: Rust's pinned answers pass, tampered ones fail", async () => {
   const { gunzipSync } = await import("node:zlib");
   const j = await import("../src/jogRulesRust.ts");

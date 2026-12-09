@@ -195,13 +195,22 @@ pub fn hj_tick() {
     }
 }
 
+/// Rust (WebAssembly) hat die Fahrt nicht geplant: anhalten, neu drücken nötig
+fn no_plan(h: &Host) {
+    h.call("endHold", &[]);
+    log_t("jog.noRust", &[]);
+}
+
 fn drive(h: &Host, s: &JsValue, held: &JsValue, t: f64) {
     let feed = mcall(held, "feed", &[]);
     let caps: Array = ["$110", "$111", "$112"].iter().map(|k| setting(k)).collect();
     let accels: Array = ["$120", "$121", "$122"].iter().map(|k| setting(k)).collect();
     let dir = get(held, "dir");
-    // Rust plant sofort (WebAssembly); jede Antwort wird geprüft, sonst plant das Fenster (jogRulesRust.ts)
+    // nur Rust plant (WebAssembly, jogRulesRust.ts prüft jede Antwort); ohne Plan: anhalten, neu drücken nötig
     let v = h.call("vel", &[dir, feed, caps.into()]);
+    if v.is_null() || v.is_undefined() {
+        return no_plan(h);
+    }
     let ahead = h.call("ahead", &[v.clone(), accels.into()]).as_f64().unwrap_or(f64::NAN);
     let max_inflight = num(&h.0, "MAX_INFLIGHT");
     let step_ms = num(&h.0, "STEP_S") * 1000.0;
@@ -214,11 +223,14 @@ fn drive(h: &Host, s: &JsValue, held: &JsValue, t: f64) {
         let st = get(&m, "status");
         // eigener Nullpunkt: keine Bett-Grenze (jogLimit.ts)
         let bed = h.call("jogBed", &[h.call("bedSizeMm", &[]), get(&st, "mpos"), get(&st, "wpos")]);
-        // Verfahrweg-Grenzen: Rust und Fenster rechnen beide, Rusts Antwort gilt nur, wenn sie gleich ist
+        // Verfahrweg-Grenzen (Rust); ohne Antwort plant step nichts
         let env = h.call("travelEnv", &[]);
         let bx = h.call("box", &[env]);
         let from = get(s, "jogEnd");
         let step = h.call("step", &[v.clone(), from, bed.clone(), bx]);
+        if step.is_null() || step.is_undefined() {
+            return no_plan(h);
+        }
         let seen = get(s, "edgeSeen");
         for e in Array::from(&get(&step, "edges")).iter() {
             let axis = num(&e, "axis");

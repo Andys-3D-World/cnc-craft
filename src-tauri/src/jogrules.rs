@@ -587,6 +587,17 @@ pub fn dir_from_cmd(cmd: &str) -> Vec<f64> {
 
 // ---------------- Aufrufe ----------------
 
+/// jogBed (vorher jogLimit.ts): mit eigenem Nullpunkt (Werkstück ≠ Maschine) gilt die Bett-Grenze nicht (0 = keine).
+/// Fehlt eine Lage, zählt sie als 0 (`?? 0`); eine unbekannte (null = NaN) heißt „eigener Nullpunkt“.
+pub fn jog_bed(w: f64, h: f64, mpos: &[Value], wpos: &[Value]) -> (f64, f64) {
+    let own = |i: usize| {
+        let p = |a: &[Value]| if a.len() > i { at(a, i) } else { 0.0 };
+        let off = p(mpos) - p(wpos);
+        !off.is_finite() || off.abs() > 0.001
+    };
+    (if own(0) { 0.0 } else { w }, if own(1) { 0.0 } else { h })
+}
+
 fn box_json(b: Vec<Option<(f64, f64)>>) -> Value {
     Value::Array(b.into_iter().map(|r| r.map(|(a, b)| json!([a, b])).unwrap_or(Value::Null)).collect())
 }
@@ -640,6 +651,19 @@ pub fn call(c: &[Value]) -> Value {
             plan_hold_step(&a(1), &a(2), w, h, &a(4), dt(5))
         }
         "dirFromCmd" => json!(dir_from_cmd(&s(1))),
+        "clampAxis" => json!(clamp_axis(n(1), n(2), n(3), n(4))),
+        "jogBed" => {
+            let (w, h) = bed(1);
+            let (w, h) = jog_bed(w, h, &a(2), &a(3));
+            json!({ "w": w, "h": h })
+        }
+        // Pfeil-Knöpfe: Schritt im Bett halten (cameraoffset.rs rechnet dasselbe für die Kamera)
+        "clampJog" => {
+            let nums = |i: usize| a(i).iter().map(|x| nf(Some(x))).collect::<Vec<_>>();
+            let (w, h) = bed(3);
+            let (delta, clamped) = clamp_jog(&nums(1), &nums(2), w, h);
+            json!({ "delta": delta, "clamped": clamped })
+        }
         _ => Value::Null,
     }
 }
@@ -650,6 +674,44 @@ mod tests {
     use crate::ornament::exact_diff;
     use flate2::read::GzDecoder;
     use std::io::Read;
+
+    /// Zahlen vergleichen wie JavaScript (300 = 300.0)
+    #[derive(Debug)]
+    struct Same(Value);
+    impl PartialEq<Value> for Same {
+        fn eq(&self, o: &Value) -> bool {
+            exact_diff(&self.0, o, "").is_none()
+        }
+    }
+
+    #[test]
+    fn jog_bed_only_without_own_zero() {
+        let c = |v: Value| Same(call(v.as_array().unwrap()));
+        let bed = json!({ "w": 300, "h": 200 });
+        assert_eq!(c(json!(["jogBed", bed, [-300, -200, -5], [-300, -200, -5]])), json!({ "w": 300, "h": 200 }));
+        assert_eq!(c(json!(["jogBed", bed, [-300, -200, -5], [-290, -200, 0]])), json!({ "w": 0, "h": 200 }));
+        assert_eq!(c(json!(["jogBed", bed, [1, 2.0005], [1, 2]])), json!({ "w": 300, "h": 200 }));
+        assert_eq!(c(json!(["jogBed", bed, [null, 2], [1, 2]])), json!({ "w": 0, "h": 200 }));
+        assert_eq!(c(json!(["jogBed", bed, [], []])), json!({ "w": 300, "h": 200 }));
+    }
+
+    #[test]
+    fn click_jog_stays_in_the_bed() {
+        let c = |v: Value| Same(call(v.as_array().unwrap()));
+        let bed = json!({ "w": 300, "h": 200 });
+        assert_eq!(c(json!(["clampJog", [295, 10, 0], [10, 0, 0], bed])), json!({ "delta": [5, 0, 0], "clamped": [0] }));
+        assert_eq!(c(json!(["clampJog", [10, 1, 0], [0, -10, 0], bed])), json!({ "delta": [0, -1, 0], "clamped": [1] }));
+        // schon draußen: nur zurück, nicht weiter weg
+        assert_eq!(c(json!(["clampJog", [310, 10, 0], [10, 0, 0], bed])), json!({ "delta": [0, 0, 0], "clamped": [0] }));
+        assert_eq!(c(json!(["clampJog", [310, 10, 0], [-10, 0, 0], bed])), json!({ "delta": [-10, 0, 0], "clamped": [] }));
+        // Verfahrweg (Pfeil-Knöpfe): kürzen, draußen nur zurück
+        assert_eq!(c(json!(["clampAxis", 75, 10, -5, 79.8])), json!(4.8));
+        assert_eq!(c(json!(["clampAxis", 82, 10, -5, 79.8])), json!(0));
+        assert_eq!(c(json!(["clampAxis", 82, -10, -5, 79.8])), json!(-10));
+        assert_eq!(c(json!(["clampAxis", -4, -3, -5, 79.8])), json!(-1));
+        // Z und Bett 0 (eigener Nullpunkt): nicht begrenzt
+        assert_eq!(c(json!(["clampJog", [10, 10, 0], [500, 0, -50], { "w": 0, "h": 200 }])), json!({ "delta": [500, 0, -50], "clamped": [] }));
+    }
 
     #[test]
     fn same_jog_rules_as_typescript() {

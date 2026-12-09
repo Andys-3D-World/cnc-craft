@@ -55,6 +55,7 @@
   "jog.blockedAxis": "[ANTI-COLLISION] Bloqué ! La cible {axis} ({v} mm) est hors de la zone de travail !",
   "jog.blockedZ": "[ANTI-COLLISION] Bloqué ! Zone de sécurité Z dépassée !",
   "jog.toEdge": "[Sécurité] {axis} déplacé seulement jusqu'au bord du plateau (plateau {b} mm, origine en bas à gauche). Mauvaise taille ? Modifiez-la en haut.",
+  "jog.noRust": "[Déplacement] Rust (WebAssembly) n'a pas planifié le mouvement – arrêté, la machine ne bouge pas.",
   "jog.atEdge": "[Sécurité] {axis} est au bord du plateau ({b} mm) – impossible d'aller plus loin. Mauvaise taille ? Modifiez-la en haut.",
   "stream.dlgTitle": "Charger un G-code",
   "stream.dlgFilter": "Fichiers G-code",

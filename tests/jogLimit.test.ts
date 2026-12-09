@@ -1,7 +1,11 @@
 // Tests für die Grenze beim manuellen Fahren – laufen mit `npm test`
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { clampJog, jogBed } from "../src/jogLimit.ts";
+import "./rustGen.ts"; // loads the WebAssembly
+import { clampJog as clampOrNull, jogBed as bedOrNull } from "../src/jogRulesRust.ts"; // only in Rust (jogrules.rs)
+
+const clampJog = (p: number[], d: number[], b: { w: number; h: number }) => clampOrNull(p, d, b)!;
+const jogBed = (b: { w: number; h: number }, m: number[], w: number[]) => bedOrNull(b, m, w)!;
 
 const bed = { w: 205, h: 300 };
 

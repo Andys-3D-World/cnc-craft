@@ -20,11 +20,10 @@ import { state } from "./main";
 import { zeroCommand } from "./wcs";
 import { noteManualLine } from "./wcsSync";
 import { liveMachinePos } from "./render";
-import { clampJog, jogBed } from "./jogLimit";
 import { abortProbe, probeRunning } from "./probe";
 import { holdPress, holdRelease, holdJogStop, travelEnv } from "./holdJog";
-import { normalizePrefs, setLevelFeed, holdSupported, dirFromCmd, travelBox, clampAxis } from "./holdJogLogic";
-import { jogNow, prefsOk } from "./jogRulesRust";
+import { defaultPrefs } from "./holdJogLogic";
+import { clampJog, jogBed, normalizePrefs, setLevelFeed, holdSupported, dirFromCmd, travelBox, clampAxis } from "./jogRulesRust";
 import { bedSizeMm } from "./editor/editorState";
 import { t } from "./i18n/i18n";
 import {
@@ -51,7 +50,7 @@ export function initConnection(appendToConsole: (text: string) => void) {
     listPorts, connect, connectMarlin, connectRuida, connectK40, k40Count, disconnect, send, sendAndWait, realtime,
     alarmText, canCommand, fmtBuildDate, netScan, machineSlots, selectMachine, newMachineSlot, connectedCount, echoSettingReply,
     activeMachineId, isLathe, zeroCommand, noteManualLine, clampJog, jogBed, probeRunning, holdPress, holdRelease,
-    travelEnv, normalizePrefs, setLevelFeed, holdSupported, dirFromCmd, travelBox, clampAxis, jogNow, prefsOk, bedSizeMm,
+    travelEnv, defaultPrefs, normalizePrefs, setLevelFeed, holdSupported, dirFromCmd, travelBox, clampAxis, bedSizeMm,
     askChoice, autoHomeStep, isRuidaMachine, isMarlinMachine, isK40Machine, currentMachine, openWifiSetup, wifiFirmware,
     openPortScanDialog, analyze, isDefaultHost, chipHint, k40OptsHtml, netFindHtml, portOptsHtml, slotStateClass, slotsHtml,
     releaseMachine, fmtLen, fmtFeed, isInch, unitName, jogStepsMm, jogStepLabels, jogStepIndex,

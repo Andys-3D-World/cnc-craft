@@ -1,5 +1,6 @@
 /**
- * MANUELLES FAHREN NUR INNERHALB DES BETTS
+ * MANUELLES FAHREN NUR INNERHALB DES BETTS – hier nur noch für die Kamera-Rechnung (camera/cameraOffset.ts).
+ * Die Pfeil-Knöpfe, das Gamepad und „gedrückt halten“ fragen Rust (jogRulesRust.ts: clampJog, jogBed).
  *
  * Die Pfeile fahren relativ ($J=G91 …). Ohne Grenze fährt ein 100-mm-Schritt bei einem 205-mm-Bett bis 300 mm –
  * gegen den Endschalter oder den Rahmen. Hier wird jeder Schritt so gekürzt, dass die Werkstück-Position in X/Y
@@ -9,8 +10,8 @@
  *
  * Das Bett liegt nur dann bei Werkstück 0 … Bettgröße, wenn kein eigener Nullpunkt gesetzt ist. Setzt man den
  * Nullpunkt aufs Material (G10 L20), weiß das Programm nicht mehr, wo das Bett liegt – dann gilt die Bett-Grenze
- * für diese Achse nicht (jogBed), sonst ginge es vom neuen Nullpunkt aus nicht mehr ins Minus (Issue #14).
- * Bei einer referenzierten Maschine schützen dann die echten Verfahrwege $130–$132 (holdJogLogic.travelBox).
+ * für diese Achse nicht (jogBed in jogrules.rs), sonst ginge es vom neuen Nullpunkt aus nicht mehr ins Minus (Issue #14).
+ * Bei einer referenzierten Maschine schützen dann die echten Verfahrwege $130–$132 (travelBox in jogrules.rs).
  */
 
 export interface JogClamp { delta: number[]; clamped: number[] } // clamped: Achsen-Index, die gekürzt wurden
@@ -33,16 +34,4 @@ export function clampJog(pos: number[], delta: number[], bed: { w: number; h: nu
     if (ok !== target) { out[i] = +(ok - p).toFixed(3); clamped.push(i); }
   }
   return { delta: out, clamped };
-}
-
-/**
- * Bettgröße für die Fahr-Grenze: 0 (= keine Bett-Grenze) für jede Achse mit eigenem Nullpunkt,
- * also wenn Maschinen- und Werkstück-Position auseinander liegen.
- */
-export function jogBed(bed: { w: number; h: number }, mpos: readonly number[], wpos: readonly number[]): { w: number; h: number } {
-  const own = (i: number) => {
-    const off = (mpos[i] ?? 0) - (wpos[i] ?? 0);
-    return !Number.isFinite(off) || Math.abs(off) > 0.001;
-  };
-  return { w: own(0) ? 0 : bed.w, h: own(1) ? 0 : bed.h };
 }

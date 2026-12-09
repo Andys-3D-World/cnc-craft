@@ -1479,15 +1479,21 @@ async fn jog_click(btn: JsValue) {
     // Mit eigenem Nullpunkt gilt die Bett-Grenze nicht (jogBed), referenziert dann die Verfahrwege $130–$132 (travelBox)
     let jog_end = st(|s| s.jog_end.clone());
     let from = if st_v == "Jog" && jog_end.is_truthy() { jog_end } else { mcall(&get(&s, "wpos"), "slice", &[0.into(), 3.into()]) };
+    // nur Rust rechnet die Grenzen (jogRulesRust.ts); ohne Antwort wird nicht gefahren
     let bed = hc("jogBed", &[hc("bedSizeMm", &[]), get(&s, "mpos"), get(&s, "wpos")]);
-    let r = hc("clampJog", &[from.clone(), want.into(), bed.clone()]);
+    let r = if bed.is_truthy() { hc("clampJog", &[from.clone(), want.into(), bed.clone()]) } else { JsValue::NULL };
+    let bx = hc("travelBox", &[hc("travelEnv", &[])]);
+    if !r.is_truthy() || !bx.is_truthy() {
+        log(&t("jog.noRust"));
+        return;
+    }
     let delta = get(&r, "delta");
     for i in arr(&get(&r, "clamped")) {
         let key = if idx(&delta, &i).is_truthy() { "jog.toEdge" } else { "jog.atEdge" };
         let b = if i.is_truthy() { get(&bed, "h") } else { get(&bed, "w") };
         log(&tv(key, &[("axis", axis(&i)), ("b", b)]));
     }
-    for (i, rr) in arr(&hc("travelBox", &[hc("travelEnv", &[])])).iter().enumerate() {
+    for (i, rr) in arr(&bx).iter().enumerate() {
         let iv = JsValue::from(i as f64);
         if !rr.is_truthy() || !idx(&delta, &iv).is_truthy() {
             continue;
@@ -1733,13 +1739,12 @@ pub fn conn_init(host_v: JsValue) {
     });
 
     // ---------------- Manuelles Fahren ----------------
-    // Tempo-Stufen und „fahren, solange gedrückt“ – werden gemerkt (holdJogLogic.ts prüft die Werte)
-    let mut p = hc("normalizePrefs", &[JsValue::NULL]);
+    // Tempo-Stufen und „fahren, solange gedrückt“ – werden gemerkt; nur Rust prüft die Werte (jogRulesRust.ts),
+    // ohne Antwort gelten die Startwerte
+    let mut p = hc("defaultPrefs", &[]);
     if let Ok(raw) = JSON::parse(&nz(lget(PREFS_KEY), "null")) {
-        let r2 = raw.clone();
-        let ts = fn0(move || hc("normalizePrefs", &[r2.clone()]));
-        // Rust prüft die Werte, sonst das Fenster
-        if let Ok(v) = call("jogNow", &[Array::of2(&"normalizePrefs".into(), &raw).into(), ts, get(&host().0, "prefsOk")]) {
+        let v = hc("normalizePrefs", &[raw]);
+        if v.is_truthy() {
             p = v;
         }
     }
@@ -1752,15 +1757,8 @@ pub fn conn_init(host_v: JsValue) {
         }
         let before = prefs();
         let f = js_sys::parse_int(&gs(&e.slider, "value"), 10);
-        let b2 = before.clone();
-        let ts = fn0(move || hc("setLevelFeed", &[b2.clone(), f.into()]));
-        let b3 = before.clone();
-        let ok = Closure::<dyn FnMut(JsValue) -> JsValue>::new(move |r: JsValue| {
-            (hc("prefsOk", &[r.clone()]).is_truthy() && get(&r, "level") == get(&b3, "level") && get(&r, "hold") == get(&b3, "hold")).into()
-        })
-        .into_js_value();
-        let call_v = Array::of3(&"setLevelFeed".into(), &before, &f.into());
-        let Ok(v) = call("jogNow", &[call_v.into(), ts, ok]) else { return };
+        // nur Rust (jogRulesRust.ts); ohne brauchbare Antwort bleibt alles, wie es war
+        let v = hc("setLevelFeed", &[before, f.into()]);
         st(|s| s.prefs = v);
         save_prefs();
     });

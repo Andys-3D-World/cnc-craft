@@ -55,6 +55,7 @@
   "jog.blockedAxis": "[ANTICOLLISIONE] Bloccato! La destinazione {axis} ({v} mm) è fuori dall'area di lavoro!",
   "jog.blockedZ": "[ANTICOLLISIONE] Bloccato! Superata la zona di sicurezza Z!",
   "jog.toEdge": "[Sicurezza] {axis} spostato solo fino al bordo del piano (piano {b} mm, origine in basso a sinistra). Dimensione errata? Cambiala in alto.",
+  "jog.noRust": "[Movimento] Rust (WebAssembly) non ha pianificato lo spostamento – fermato, la macchina non si muove.",
   "jog.atEdge": "[Sicurezza] {axis} è al bordo del piano ({b} mm) – non può andare oltre. Dimensione errata? Cambiala in alto.",
   "stream.dlgTitle": "Carica G-code",
   "stream.dlgFilter": "File G-code",

@@ -1,10 +1,12 @@
 // Gedrückt halten zum Fahren – läuft mit `npm test`
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import {
-  normalizePrefs, defaultPrefs, setLevelFeed, holdSupported, holdBlock, holdAction, shouldRetryCancel,
-  holdVelocity, aheadMs, travelBox, planHoldStep, dirFromCmd, type HoldContext, FEED_MIN, FEED_MAX, Z_FALLBACK_MAX, TRAVEL_MARGIN,
-} from "../src/holdJogLogic.ts";
+import { defaultPrefs, type HoldContext, FEED_MIN, FEED_MAX, Z_FALLBACK_MAX, TRAVEL_MARGIN } from "../src/holdJogLogic.ts";
+import { jogRust } from "./camParts.ts"; // the rules are only in Rust (jogrules.rs)
+
+const [normalizePrefs, setLevelFeed, holdSupported, holdBlock, holdAction, shouldRetryCancel, holdVelocity, aheadMs, travelBox, planHoldStep, dirFromCmd] =
+  ["normalizePrefs", "setLevelFeed", "holdSupported", "holdBlock", "holdAction", "shouldRetryCancel", "holdVelocity", "aheadMs", "travelBox",
+    "planHoldStep", "dirFromCmd"].map(jogRust);
 
 const ready: HoldContext = { connected: true, protocol: "grbl", firmware: "grblHAL", state: "Idle", jobActive: false, busy: false, dialog: false, focused: true };
 const bed = { w: 400, h: 300 };

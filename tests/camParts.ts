@@ -383,3 +383,13 @@ export function replaceRun(all: any[], oldIds: Set<string>, made: any[], angle =
   for (const m of made) byId.set(m.id, m);
   return r.list.map((x: any) => byId.get(x.id));
 }
+
+// ---- Fahren mit Gamepad, gedrückt halten, Pfeil-Knöpfe (jogrules.rs, jog_rules_check) – roh, ohne die Prüfungen der App ----
+/** NaN wird null, ±Unendlich eine sehr große Zahl – wie in src/jogRulesRust.ts */
+const jogJson = (_k: string, v: unknown) => (typeof v === "number" && !Number.isFinite(v) ? (Number.isNaN(v) ? null : v > 0 ? 1e300 : -1e300) : v);
+/** Eine Regel von Rust, mit den Namen der früheren TypeScript-Fassung (gamepadLogic.ts, holdJogLogic.ts) */
+export const jogRust = (name: string) => (...args: unknown[]): any => {
+  const r = rustNow<unknown[]>("jog_rules_check", { calls: [[name, ...args]] }, jogJson);
+  if (!Array.isArray(r) || r.length !== 1) throw new Error("jog_rules_check " + name + ": no answer");
+  return r[0];
+};

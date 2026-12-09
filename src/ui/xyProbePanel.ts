@@ -10,7 +10,7 @@
 import { t } from "../i18n/i18n";
 import { machine, MACHINE_EVENT } from "../machine";
 import { guard, step, xyIO, abortProbe, settled, freshStatus } from "../probe";
-import { holdSupported } from "../holdJogLogic";
+import { holdSupported } from "../jogRulesRust";
 import {
   cleanXY, Corner, probeEdge, probeHole, probeInnerCorner, probeOuterCorner, Sides, SIDE_OF, XYDir, XYFail, XYOpts,
 } from "../xyProbe";

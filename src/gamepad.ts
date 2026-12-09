@@ -16,7 +16,10 @@
  * Rust liest auch ohne Fokus: Stopp und Pause gehen dann weiter, alles andere sperrt die Fokus-Regel.
  */
 import { isLathe } from "./machineMode";
-import { jogNow, jogSure, velOk, capOk, holdStepOk, cfgOk } from "./jogRulesRust";
+import {
+  normalizeConfig, stickValue, updateArmed, velocity, limitToMachine, lookahead, blockReason, isDriving, canStartDrive, resolveAction,
+  travelBox, planHoldStep, jogBed,
+} from "./jogRulesRust";
 import { invoke } from "@tauri-apps/api/core";
 import { t } from "./i18n/i18n";
 import { zeroCommand } from "./wcs";
@@ -28,12 +31,9 @@ import { toolChangeBusy, tcAbort } from "./toolChange";
 import { probeRunning, abortProbe } from "./probe";
 import { askChoice } from "./ui/unsavedDialog";
 import { holdJogStop, travelEnv } from "./holdJog";
-import { travelBox, planHoldStep } from "./holdJogLogic";
-import { jogBed } from "./jogLimit";
 import { rustUiNow } from "./rustUi";
 import {
-  GamepadConfig, BlockReason, ACTIONS, SPEED_LEVELS, DEFAULT_LEVEL, TICK_MS, STEP_S, MAX_INFLIGHT,
-  normalizeConfig, stickValue, updateArmed, velocity, limitToMachine, lookahead, blockReason, isDriving, canStartDrive, resolveAction,
+  GamepadConfig, BlockReason, ACTIONS, SPEED_LEVELS, DEFAULT_LEVEL, TICK_MS, STEP_S, MAX_INFLIGHT, defaultConfig,
 } from "./gamepadLogic";
 
 const KEY = "cnc_craft_gamepad";
@@ -52,7 +52,7 @@ export interface GamepadView {
 }
 
 let log: (s: string) => void = () => {};
-let cfg: GamepadConfig = normalizeConfig(null);
+let cfg: GamepadConfig = defaultConfig(); // aus, bis Rust die gespeicherten Einstellungen geprüft hat
 let listener: ((v: GamepadView) => void) | null = null;
 let wanted: () => boolean = () => false;   // Anzeige offen? Dann auch bei „aus“ lesen
 
@@ -82,7 +82,7 @@ const gs = {
 export function gamepadConfig(): GamepadConfig { return cfg; }
 
 export function setGamepadConfig(next: GamepadConfig) {
-  cfg = jogNow(["normalizeConfig", next], () => normalizeConfig(next), cfgOk); // Rust prüft die Werte, sonst das Fenster
+  cfg = normalizeConfig(next) ?? { ...cfg, enabled: false }; // nur Rust prüft die Werte; ohne Antwort ist das Gamepad aus
   try { localStorage.setItem(KEY, JSON.stringify(cfg)); } catch { /* egal */ }
   if (!cfg.enabled) stopDrive();
 }
@@ -156,15 +156,9 @@ function rs(): any | null {
       pause: () => void pauseStreaming(log), realtime, RT, send, zeroCommand, isLathe,
       blockReason, isDriving, canStartDrive, resolveAction, stickValue, updateArmed, lookahead, ACTIONS, SPEED_LEVELS,
       jogBed, bedSizeMm, travelEnv, sendAndWait, STEP_S, MAX_INFLIGHT,
-      // Rust plant sofort (WebAssembly); jede Antwort wird geprüft, sonst plant das Fenster (jogRulesRust.ts)
-      vel: (stick: number[], level: number) => {
-        const fc = { maxFeed: cfg.maxFeed, maxFeedZ: cfg.maxFeedZ };
-        return jogNow(["velocity", stick, fc, level], () => velocity(stick, cfg, level), r => velOk(r, stick, fc));
-      },
-      cap: (vel: number[], caps: (number | undefined)[]) => jogNow(["limitToMachine", vel, caps], () => limitToMachine(vel, caps), r => capOk(r, vel, caps)),
-      box: (env: ReturnType<typeof travelEnv>) => jogSure(["travelBox", env], () => travelBox(env)),
-      step: (v: number[], from: number[], bed: { w: number; h: number }, box: ([number, number] | null)[]) =>
-        jogNow(["planHoldStep", v, from, bed, box], () => planHoldStep(v, from, bed, box), r => holdStepOk(r, v, from, bed, box)),
+      // nur Rust plant (WebAssembly, jogRulesRust.ts prüft jede Antwort); ohne Antwort null – dann hält gpad.rs an
+      vel: (stick: number[], level: number) => velocity(stick, cfg, level),
+      cap: limitToMachine, box: travelBox, step: planHoldStep,
     };
     ui.gpad_init(host);
   }
@@ -181,8 +175,8 @@ export function initGamepad(logFn: (s: string) => void) {
   log = logFn;
   try {
     const raw = JSON.parse(localStorage.getItem(KEY) || "null");
-    cfg = jogNow(["normalizeConfig", raw], () => normalizeConfig(raw), cfgOk);
-  } catch { cfg = normalizeConfig(null); }
+    cfg = normalizeConfig(raw) ?? defaultConfig();
+  } catch { cfg = normalizeConfig(null) ?? defaultConfig(); }
 
   const stopAndDisarm = () => { stopDrive(); gs.armed = [false, false, false]; gs.prevButtons = null; };
   window.addEventListener("blur", stopAndDisarm);

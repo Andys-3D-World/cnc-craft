@@ -1,11 +1,13 @@
 // Tests für die Gamepad-Logik – laufen mit `npm test`
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import {
-  stickValue, updateArmed, velocity, limitToMachine, lookahead, planStep, blockReason, isDriving, canStartDrive,
-  resolveAction, assignButton, normalizeConfig, defaultConfig, STEP_S, SETTLE_MS,
-} from "../src/gamepadLogic.ts";
+import { defaultConfig, STEP_S, SETTLE_MS } from "../src/gamepadLogic.ts";
 import type { GamepadContext } from "../src/gamepadLogic.ts";
+import { jogRust } from "./camParts.ts"; // the rules are only in Rust (jogrules.rs)
+
+const [stickValue, updateArmed, velocity, limitToMachine, lookahead, planStep, blockReason, isDriving, canStartDrive, resolveAction, assignButton, normalizeConfig] =
+  ["stickValue", "updateArmed", "velocity", "limitToMachine", "lookahead", "planStep", "blockReason", "isDriving", "canStartDrive", "resolveAction",
+    "assignButton", "normalizeConfig"].map(jogRust);
 
 const idle: GamepadContext = {
   connected: true, protocol: "grbl", state: "Idle", jobActive: false, jobPaused: false, jobLoaded: true,

@@ -17,15 +17,11 @@ import { t } from "./i18n/i18n";
 import { machine, MACHINE_EVENT, RT, sendAndWait, realtime, addBeforeSwitch } from "./machine";
 import { streamState } from "./machineStream";
 import { bedSizeMm } from "./editor/editorState";
-import { jogBed } from "./jogLimit";
 import { toolChangeBusy } from "./toolChange";
 import { probeRunning } from "./probe";
 import { macroRunning } from "./macroRun";
-import { jogNow, jogSure, holdVelOk, aheadOk, holdStepOk } from "./jogRulesRust";
-import {
-  TICK_MS, STEP_S, MAX_INFLIGHT, HoldBlock, holdBlock, holdAction, holdSupported, shouldRetryCancel,
-  holdVelocity, aheadMs, travelBox, planHoldStep,
-} from "./holdJogLogic";
+import { holdBlock, holdAction, holdSupported, shouldRetryCancel, holdVelocity, aheadMs, travelBox, planHoldStep, jogBed } from "./jogRulesRust";
+import { TICK_MS, STEP_S, MAX_INFLIGHT, type HoldBlock } from "./holdJogLogic";
 import { rustUiNow } from "./rustUi";
 
 interface Held { dir: number[]; feed: () => number; onEnd: () => void }
@@ -105,13 +101,8 @@ function rs(): any | null {
       t: (k: string, v?: Record<string, string | number>) => t(k, v), log: (m: string) => log(m), hs, machine, streamState,
       toolChangeBusy, probeRunning, macroRunning, holdBlock, holdAction, shouldRetryCancel, endHold, sendCancel, ensureTimer, stopTimer,
       jogBed, bedSizeMm, travelEnv, sendAndWait, STEP_S, MAX_INFLIGHT,
-      // Rust plant sofort (WebAssembly); jede Antwort wird geprüft, sonst plant das Fenster (jogRulesRust.ts)
-      vel: (dir: number[], feed: number, caps: (number | undefined)[]) =>
-        jogNow(["holdVelocity", dir, feed, caps], () => holdVelocity(dir, feed, caps), r => holdVelOk(r, dir, feed, caps)),
-      ahead: (v: number[], accels: (number | undefined)[]) => jogNow(["aheadMs", v, accels], () => aheadMs(v, accels), aheadOk),
-      box: (env: ReturnType<typeof travelEnv>) => jogSure(["travelBox", env], () => travelBox(env)),
-      step: (v: number[], from: number[], bed: { w: number; h: number }, box: ([number, number] | null)[]) =>
-        jogNow(["planHoldStep", v, from, bed, box], () => planHoldStep(v, from, bed, box), r => holdStepOk(r, v, from, bed, box)),
+      // nur Rust plant (WebAssembly, jogRulesRust.ts prüft jede Antwort); ohne Antwort null – dann hält hjog.rs an
+      vel: holdVelocity, ahead: aheadMs, box: travelBox, step: planHoldStep,
     };
     ui.hj_init(host);
   }

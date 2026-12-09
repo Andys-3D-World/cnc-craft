@@ -189,10 +189,13 @@ fn drive(stick: &JsValue, t: f64) {
         set(&s, "edgeSeen", js_sys::Set::new(&JsValue::UNDEFINED).into());
         set(&s, "cancelRetries", 5.into());
     }
-    // Rust plant sofort (WebAssembly); jede Antwort wird geprüft, sonst plant das Fenster (jogRulesRust.ts)
+    // nur Rust plant (WebAssembly, jogRulesRust.ts prüft jede Antwort); ohne Plan: anhalten
     let caps: Array = ["$110", "$111", "$112"].iter().map(|k| setting(k)).collect();
     let vel = h.call("vel", &[stick.clone(), get(&s, "level")]);
     let v = h.call("cap", &[vel, caps.into()]);
+    if v.is_null() || v.is_undefined() {
+        return no_plan(&h, &s);
+    }
     let vi = |i: u32| Reflect::get(&v, &i.into()).ok().and_then(|x| x.as_f64()).unwrap_or(f64::NAN);
     let hypot: Function = get(&get(&js_sys::global(), "Math"), "hypot").unchecked_into();
     let feed = hypot.call3(&JsValue::NULL, &vi(0).into(), &vi(1).into(), &vi(2).into()).ok().and_then(|x| x.as_f64()).unwrap_or(f64::NAN);
@@ -220,6 +223,9 @@ fn drive(stick: &JsValue, t: f64) {
         let env = h.call("travelEnv", &[]);
         let bx = h.call("box", &[env]);
         let step = h.call("step", &[v.clone(), get(&s, "jogEnd"), bed.clone(), bx]);
+        if step.is_null() || step.is_undefined() {
+            return no_plan(&h, &s);
+        }
         let seen = get(&s, "edgeSeen");
         for e in Array::from(&get(&step, "edges")).iter() {
             let axis = num(&e, "axis");
@@ -317,6 +323,13 @@ fn view(fields: &[(&str, JsValue)]) {
 }
 
 /// Ein Takt (alle TICK_MS): Gamepad lesen, Knöpfe auswerten, fahren oder anhalten
+/// Rust (WebAssembly) hat die Fahrt nicht geplant: anhalten; der Stick muss erst zurück in die Mitte (sonst jede Runde neu)
+fn no_plan(h: &Host, s: &JsValue) {
+    h.call("stopDrive", &[]);
+    set(s, "armed", no_arm());
+    h.log(&h.t("jog.noRust"));
+}
+
 #[wasm_bindgen]
 pub fn gpad_tick() {
     let h = host();
