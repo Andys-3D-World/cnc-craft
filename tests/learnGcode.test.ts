@@ -11,7 +11,7 @@ import { parseGcodeProgram } from "../src/sim/gcodeParser.ts";
 import { lintGcode } from "../src/gcodeLint.ts";
 import { readFileSync } from "node:fs";
 import { coneHeight } from "../src/toolGraphics.ts";
-import { profile } from "../src/view3d/carveSim.ts";
+import { profile } from "./camParts.ts"; // only in Rust (carvesim.rs)
 
 const mill = { type: "endmill" as const, diameter: 4, flutes: 1, fluteLen: 12, rpm: 12000, feedrate: 840, stepZ: 1.5 };
 

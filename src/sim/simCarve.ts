@@ -28,14 +28,13 @@
  * Kegel: Rundherum sind die Zellen am dünnen Ende schmaler (Fräser dort über mehr Zeilen), und entlang der Achse
  * steigt die Oberfläche unter dem waagerechten Fräser an.
  */
-import { profile } from "../view3d/carveSim.ts";
-import { MOVE_CUT, type SimProgram } from "./gcodeParser.ts";
+import type { SimProgram } from "./gcodeParser.ts";
 import type { ToolGeom } from "../toolGraphics.ts";
 import { carveInRust } from "./simCarveRemote.ts";
-import { type RotaryStock, isPrism, perimeter, cornerRadius } from "../rotaryStock.ts";
+import { liveCarveBody } from "./simCarveRust.ts";
+import type { RotaryStock } from "../rotaryStock.ts";
+import { rustNow, rustNowBin } from "../wasm/rustNow.ts";
 
-const MAX_CELLS = 3_000_000;
-const MAX_SIDE = 4096;           // Textur-Größe, die jede Grafikkarte kann
 /** Plasma: Dosis im Schnittspalt (immer „durch“) und daneben (Anlauffarbe) */
 export const PLASMA_CUT = 100, PLASMA_HEAT = 0.6;
 
@@ -57,31 +56,16 @@ export interface ToolHolder {
   spindleH: number;
 }
 
+/** Maße des Fräsers – rechnet Rust (simcarve.rs holder_for); ohne Antwort ein Halter ohne Größe (nichts zu sehen) */
 export function holderFor(tl: ToolGeom | null): ToolHolder {
-  const R = Math.max(0.05, (tl?.diameter || 3) / 2);
-  const cone = profile(tl)(R);
-  const shankR = Math.max(0.5, (tl?.shankDia || tl?.diameter || 3) / 2);
-  const fluteLen = Math.max(0.5, tl?.fluteLen || 4 * R, Number.isFinite(cone) ? cone : 0);
-  const length = Math.max(fluteLen + 5, tl?.length || 38);
-  const stickout = Math.max(fluteLen + 3, length * 0.6);
-  // ER11 / ER16 / ER20 je nach Schaft
-  const holderR = shankR <= 3.6 ? 9.5 : shankR <= 5.1 ? 14 : 17.5;
-  return { R, shankR, fluteLen, stickout, holderR, holderH: 18, spindleR: Math.max(26, holderR + 6), spindleH: 70 };
-}
-
-/** Abschnitt (Werkzeug) je Zeile: nach jedem M0/M1/M6 kommt der nächste Fräser – wie carveSim.ts */
-export function toolSections(lines: string[]): Int32Array {
-  const sect = new Int32Array(lines.length + 1);
-  let k = 0;
-  lines.forEach((l, i) => {
-    sect[i] = k;
-    if (/^\s*M0?[016]\b/i.test(l.replace(/\([^)]*\)/g, ""))) k++;
-  });
-  sect[lines.length] = k;
-  return sect;
+  const h = rustNow<Pick<ToolHolder, "R" | "shankR" | "fluteLen" | "stickout" | "holderR">>("tool_holder", { tool: tl });
+  if (!h) { console.warn("tool_holder: Rust gave no answer"); return { R: 0, shankR: 0, fluteLen: 0, stickout: 0, holderR: 0, holderH: 0, spindleR: 0, spindleH: 0 }; }
+  return { ...h, holderH: 18, spindleR: Math.max(26, h.holderR + 6), spindleH: 70 };
 }
 
 interface Pos { i: number; u: number }
+/** Raster des Materials, wie es Rust festlegt (simcarve.rs grid_for) */
+interface CarveGrid { nx: number; ny: number; x0: number; y0: number; cell: number; T: number; cutDose: number }
 
 export interface LiveCarveOptions {
   kind?: CarveKind;
@@ -140,62 +124,21 @@ export class LiveCarve {
 
   /** null = nichts zu fräsen (keine Bewegung unter Z = 0) */
   static create(p: SimProgram, o: LiveCarveOptions): LiveCarve | null {
-    const kind = o.kind ?? "mill";
-    const sect = toolSections(p.lines);
-    const tools = o.tools.length ? o.tools : [null];
-    const toolOf = (m: number) => tools[Math.min(tools.length - 1, sect[p.line[m]] ?? 0)] ?? null;
-    const spot = kind === "laser" ? Math.max(0.02, (o.beam ?? 0.15) / 2) : Math.max(0.1, (o.kerf ?? 1.5) / 2);
-    const g = rasterMoves(p);
-    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-    for (let m = 0; m < p.n; m++) {
-      if (kind === "mill" ? Math.min(g.Z0[m], g.Z1[m]) >= 0 : p.type[m] !== MOVE_CUT) continue;
-      const R = kind === "mill" ? Math.max(0.05, (toolOf(m)?.diameter || 3) / 2) : spot * (kind === "plasma" ? 2 : 1);
-      x0 = Math.min(x0, g.X0[m] - R, g.X1[m] - R); x1 = Math.max(x1, g.X0[m] + R, g.X1[m] + R);
-      y0 = Math.min(y0, g.Y0[m] - R, g.Y1[m] - R); y1 = Math.max(y1, g.Y0[m] + R, g.Y1[m] + R);
-    }
-    if (!(x1 > x0)) return null;
-    const margin = Math.max(4, 0.06 * Math.max(x1 - x0, y1 - y0));
-    let a = { x0: x0 - margin, y0: y0 - margin, x1: x1 + margin, y1: y1 + margin };
-    // Drehachse: rundherum ganz, entlang der Achse nur um die Bahnen
-    if (g.cyl) {
-      const st = g.cyl.stock, P = perimeter(st);
-      a = isPrism(st) ? { x0: a.x0, x1: a.x1, y0: 0, y1: P } : { x0: a.x0, x1: a.x1, y0: -P / 2, y1: P / 2 };
-      // Kegel: ganz zeigen
-      if (st.shape === "cone") { a.x0 = Math.min(a.x0, 0); a.x1 = Math.max(a.x1, st.coneLen); }
-    }
-    // Rohteil-Platte: kleine Platte ganz zeigen, große nur um die Bahnen (Ränder der Platte bleiben echte Kanten)
-    const s = g.cyl ? null : o.stock;
-    if (s && s.w > 0 && s.h > 0) {
-      const sx = s.x ?? 0, sy = s.y ?? 0, sx1 = sx + s.w, sy1 = sy + s.h;
-      if (s.w * s.h <= 4 * (a.x1 - a.x0) * (a.y1 - a.y0)) {
-        a = { x0: Math.min(sx, x0), y0: Math.min(sy, y0), x1: Math.max(sx1, x1), y1: Math.max(sy1, y1) };
-      } else {
-        const c = { x0: Math.max(a.x0, Math.min(sx, x0)), y0: Math.max(a.y0, Math.min(sy, y0)), x1: Math.min(a.x1, Math.max(sx1, x1)), y1: Math.min(a.y1, Math.max(sy1, y1)) };
-        if (c.x1 > c.x0 && c.y1 > c.y0) a = c;
-      }
-    }
-    const c = new LiveCarve(p, g, kind, tools, sect, a, o);
+    const body = liveCarveBody(p, o, [0, 0], undefined, true); // Zeilen als Text: spart eine JSON-Liste aller Zeilen
+    const r = body && rustNowBin("live_grid", body);
+    if (!r) { console.warn(`live carve: ${body ? "Rust gave no answer" : "program too big"} – no material`); return null; }
+    if (!r.head.grid) return null;
+    const c = new LiveCarve(p, o, r.head.grid, new Int32Array(r.body));
     // den Materialabtrag rechnet Rust (simcarve.rs; App: eigener Faden, Browser und Tests: WebAssembly)
-    carveInRust(c, p, o);
+    carveInRust(c, body);
     return c;
   }
 
-  private constructor(p: SimProgram, g: RasterMoves, kind: CarveKind, tools: (ToolGeom | null)[], sect: Int32Array,
-    a: { x0: number; y0: number; x1: number; y1: number }, o: LiveCarveOptions) {
-    this.p = p; this.tools = tools; this.sect = sect; this.kind = kind; this.cyl = g.cyl;
-    const w = a.x1 - a.x0, hh = a.y1 - a.y0;
-    // Kleine Teile: nicht feiner als nötig (feiner = viel länger rechnen, sieht man aber nicht). Feine Fräser dürfen feiner.
-    const rMin = kind === "mill" ? Math.min(...tools.map(x => Math.max(0.05, (x?.diameter || 3) / 2))) : 0.1;
-    let c = Math.max(Math.min(0.08, Math.max(0.03, rMin / 4)), Math.sqrt((w * hh) / MAX_CELLS));
-    c = Math.max(c, w / MAX_SIDE, hh / MAX_SIDE);
-    // rundherum: ganze Zahl von Zellen, damit sich das Raster genau schließt
-    if (g.cyl) c = hh / Math.max(8, Math.round(hh / c));
-    this.cell = c;
-    this.nx = Math.max(2, Math.ceil(w / c)); this.ny = Math.max(2, g.cyl ? Math.round(hh / c) : Math.ceil(hh / c));
-    this.x0 = a.x0; this.y0 = a.y0;
-    // Fräsen um die Achse: tiefer als bis zur Achse geht nicht
-    this.T = g.cyl && kind === "mill" ? cornerRadius(g.cyl.stock) : Math.max(0.2, Math.min(160, o.thickness));
-    this.cutDose = 0.5 * Math.max(0.2, o.thickness);
+  private constructor(p: SimProgram, o: LiveCarveOptions, g: CarveGrid, sect: Int32Array) {
+    const rot = p.rotary;
+    this.p = p; this.tools = o.tools.length ? o.tools : [null]; this.sect = sect; this.kind = o.kind ?? "mill";
+    this.cyl = rot ? { R: rot.R, alongY: rot.along === "y", stock: rot.stock } : null;
+    this.cell = g.cell; this.nx = g.nx; this.ny = g.ny; this.x0 = g.x0; this.y0 = g.y0; this.T = g.T; this.cutDose = g.cutDose;
     this.h = new Float32Array(this.nx * this.ny);
     this.dirty = [0, 0, this.nx, this.ny]; this.allTouched = true;
   }
@@ -253,43 +196,3 @@ export class LiveCarve {
     return this.remote ? this.remote.pump(this) : false;
   }
 }
-
-interface RasterMoves {
-  X0: ArrayLike<number>; Y0: ArrayLike<number>; Z0: ArrayLike<number>;
-  X1: ArrayLike<number>; Y1: ArrayLike<number>; Z1: ArrayLike<number>;
-  cyl: { R: number; alongY: boolean; stock: RotaryStock } | null;
-  face: Int16Array | null;
-}
-
-/**
- * Bewegungen im Raster-System. Ohne Drehachse die des Programms; um die Achse zurück auf die Abwicklung:
- * x = entlang der Achse, y = Winkel × R (stetig, über die Naht hinaus), z = Abstand zur Achse − R
- */
-function rasterMoves(p: SimProgram): RasterMoves {
-  const rot = p.rotary;
-  if (!rot) return { X0: p.x0, Y0: p.y0, Z0: p.z0, X1: p.x1, Y1: p.y1, Z1: p.z1, cyl: null, face: null };
-  // Nicht rund: schon fertig im Raster-System
-  if (rot.raster) {
-    const q = rot.raster;
-    return { X0: q.x0, Y0: q.y0, Z0: q.z0, X1: q.x1, Y1: q.y1, Z1: q.z1, cyl: { R: rot.R, alongY: rot.along === "y", stock: rot.stock }, face: q.face };
-  }
-  const R = rot.R, ay = rot.along === "y", n = p.n;
-  const X0 = new Float32Array(n), Y0 = new Float32Array(n), Z0 = new Float32Array(n);
-  const X1 = new Float32Array(n), Y1 = new Float32Array(n), Z1 = new Float32Array(n);
-  const P = Math.PI * R;
-  for (let m = 0; m < n; m++) {
-    for (const end of [0, 1]) {
-      const x = end ? p.x1[m] : p.x0[m], y = end ? p.y1[m] : p.y0[m], z = end ? p.z1[m] : p.z0[m];
-      const along = ay ? y : x, q = ay ? -x : y;
-      const v = Math.atan2(q, z + R) * R, d = Math.hypot(q, z + R) - R;
-      if (end) {
-        let w = v;
-        while (w - Y0[m] > P) w -= 2 * P;
-        while (w - Y0[m] < -P) w += 2 * P;
-        X1[m] = along; Y1[m] = w; Z1[m] = d;
-      } else { X0[m] = along; Y0[m] = v; Z0[m] = d; }
-    }
-  }
-  return { X0, Y0, Z0, X1, Y1, Z1, cyl: { R, alongY: ay, stock: rot.stock }, face: null };
-}
-

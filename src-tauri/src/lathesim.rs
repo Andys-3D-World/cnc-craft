@@ -304,6 +304,53 @@ pub fn part_meshes(s: &[f64], bore: &[f64], g: &Grid, r_stock: f64, cut: bool, s
     (raw.done(), done.done(), face.done())
 }
 
+/// Werkzeug aus „T3“ in Kommentar oder Befehl (allein stehend, 1 bis 4 Ziffern; ab 3 Ziffern zählen die ersten zwei)
+#[allow(dead_code)] // nur im Fenster (WebAssembly)
+fn tool_word(line: &str) -> Option<u32> {
+    let b = line.as_bytes();
+    let word = |c: Option<&u8>| c.is_some_and(|c| c.is_ascii_alphanumeric() || *c == b'_');
+    for i in 0..b.len() {
+        if b[i] != b'T' || (i > 0 && word(b.get(i - 1))) {
+            continue;
+        }
+        let n = b[i + 1..].iter().take_while(|c| c.is_ascii_digit()).count();
+        if (1..=4).contains(&n) && !word(b.get(i + 1 + n)) {
+            return line[i + 1..i + 1 + if n > 2 { 2 } else { n }].parse().ok();
+        }
+    }
+    None
+}
+
+/// Werkzeug (Nummer in der Liste, −1 = keins) je Programmzeile; am Ende das letzte. tools: Nummer und „ist ein Drehstahl“
+#[allow(dead_code)] // nur im Fenster (WebAssembly)
+pub fn line_tools<'a>(lines: impl Iterator<Item = &'a str>, tools: &[(f64, bool)]) -> Vec<i32> {
+    let mut cur = tools.iter().position(|t| t.1).or(if tools.is_empty() { None } else { Some(0) });
+    let idx = |c: Option<usize>| c.map_or(-1, |k| k as i32);
+    let mut out = vec![];
+    for l in lines {
+        if let Some(n) = tool_word(l) {
+            cur = tools.iter().position(|t| t.0 == n as f64).or(cur);
+        }
+        out.push(idx(cur));
+    }
+    out.push(idx(cur));
+    out
+}
+
+/// Fahrten direkt aus dem Plan: je Bearbeitung die Ziele [z, r, Eilgang]; jede fängt an der sicheren Stelle an
+#[allow(dead_code)] // nur im Fenster (WebAssembly)
+pub fn plan_moves(runs: &[Vec<(f64, f64, bool)>], z: f64, r: f64) -> Vec<Value> {
+    let mut out = vec![];
+    for (run, moves) in runs.iter().enumerate() {
+        let mut a = (z, r);
+        for &(z1, r1, rapid) in moves {
+            out.push(json!({ "z0": a.0, "r0": a.1, "z1": z1, "r1": r1, "rapid": rapid, "tool": run, "line": 0 }));
+            a = (z1, r1);
+        }
+    }
+    out
+}
+
 /// Bahnen als Linien (Eilgang und Vorschub getrennt) in der Ebene der Schneide
 pub fn path_lines(moves: &[Move], side: f64) -> (Vec<f64>, Vec<f64>) {
     let (mut feed, mut rapid) = (vec![], vec![]);
@@ -370,6 +417,19 @@ pub fn run(job: &Job) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tool_of_each_line() {
+        for (line, want) in [("T3", Some(3)), ("M6 T0303 (x)", Some(3)), ("T123", Some(12)), ("(T12)", Some(12)), ("AT3", None), ("T12345", None), ("T3X", None), ("ÄT3", Some(3)), ("T3_", None), ("T T7", Some(7)), ("TT7", None), ("G1", None)] {
+            assert_eq!(tool_word(line), want, "{line}");
+        }
+        let tools = [(4.0, false), (1.0, true), (3.0, false)];
+        assert_eq!(line_tools(["G0", "T3", "G1", "T9", "T4"].into_iter(), &tools), [1, 2, 2, 2, 0, 0]);
+        assert_eq!(line_tools(["T1"].into_iter(), &[]), [-1, -1]);
+        let m = plan_moves(&[vec![(0.0, 5.0, true), (-3.0, 5.0, false)], vec![(1.0, 2.0, false)]], 4.0, 9.0);
+        assert_eq!(m.len(), 3);
+        assert_eq!(m[2], json!({ "z0": 4.0, "r0": 9.0, "z1": 1.0, "r1": 2.0, "rapid": false, "tool": 1, "line": 0 }));
+    }
     use std::io::Read;
 
     /// Zahlen auf 1e-9, der Rest genau

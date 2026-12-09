@@ -120,9 +120,9 @@ export function removeBackground(g: Float32Array, w: number, h: number, tol: num
 // Verbessern
 // ---------------------------------------------------------------------
 
-/** Ist die Kurve nur die Diagonale (ändert nichts)? */
+/** Ist die Kurve nur die Diagonale (ändert nichts)? (Rust: imgraster.rs) */
 export function curveIsIdentity(c?: number[][]): boolean {
-  return !c || c.length < 2 || c.every(p => Math.abs(p[0] - p[1]) < 1e-4);
+  return info({ op: "identity", pts: c ?? null }, new Uint8Array(0)).head.ok === true;
 }
 
 /**
@@ -141,11 +141,29 @@ export function applyAdjust(src: Float32Array, w: number, h: number, a: Adjust):
 /** Profile für „Automatisch verbessern“: behutsam (natürlich) oder kräftig (mehr Kontrast und Details) */
 export type AutoProfile = "gentle" | "strong";
 
-/** Werte für „Automatisch verbessern“: Tonwerte spreizen, Mitteltöne ausgleichen, etwas schärfen */
+/** Werte für „Automatisch verbessern“: Tonwerte spreizen, Mitteltöne ausgleichen, etwas schärfen (Rust: imgextra.rs) */
 export function autoAdjust(g: Float32Array, base: Partial<Adjust> = {}, profile: AutoProfile = "gentle"): Adjust {
-  const strong = profile === "strong";
-  const a = info({ op: "auto", strong }, new Uint8Array(g.buffer, g.byteOffset, g.length * 4)).head as { black: number; white: number; gamma: number; local: number };
-  return { ...NO_ADJUST, black: a.black, white: a.white, gamma: a.gamma, contrast: strong ? 5 : 0, sharpen: strong ? 35 : 20, local: a.local, ...base };
+  const a = info({ op: "auto", strong: profile === "strong" }, new Uint8Array(g.buffer, g.byteOffset, g.length * 4)).head as Pick<Adjust, "black" | "white" | "gamma" | "local" | "contrast" | "sharpen">;
+  return { ...NO_ADJUST, ...a, ...base };
+}
+
+/**
+ * Vorschau-Pixel (RGBA) des gerasterten Bildes: gebrannt = dunkelbraun, frei = helles Holz; mit tint in dieser Farbe, so
+ * deckend wie gebrannt. In Stücken, damit ein großes Foto nicht auf einmal ganz in den Speicher von Rust muss
+ */
+export function burnPixels(burn: Float32Array, tint?: [number, number, number]): Uint8ClampedArray<ArrayBuffer> {
+  const px = new Uint8ClampedArray(burn.length * 4), STEP = 1 << 18;
+  for (let i = 0; i < burn.length; i += STEP) {
+    const part = burn.subarray(i, i + STEP), head = new TextEncoder().encode(JSON.stringify({ op: "pixels", tint: tint ?? null }));
+    const data = new Uint8Array(4 + head.length + part.length * 4);
+    new DataView(data.buffer).setUint32(0, head.length, true);
+    data.set(head, 4);
+    data.set(new Uint8Array(part.buffer, part.byteOffset, part.length * 4), 4 + head.length);
+    const r = rustNowBin("imgraster_info", data);
+    if (!r) break; // der Rest bleibt durchsichtig
+    px.set(new Uint8Array(r.body), i * 4);
+  }
+  return px;
 }
 
 /** Kennzahlen für die Bewertung vorher/nachher */

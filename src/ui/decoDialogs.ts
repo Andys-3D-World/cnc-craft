@@ -16,7 +16,6 @@ import { checkpoint } from "../editor/history";
 import { spindleCode } from "../spindleDir";
 import { loadGcodeFromText } from "../machineStream";
 import { withPost, postedText, postFileName, postExtensions } from "../post/postExport";
-import { profile } from "../view3d/carveSim";
 import { cutWidth } from "../pcb/field";
 import { TEXTURE_KINDS } from "../deco/texture";
 import { dialogCalc, rustOnly } from "../dialogCalc";
@@ -29,7 +28,7 @@ import { loadRustUi } from "../rustUi";
 function host() {
   return { t, ascii, tMm, state, isMill, isPlasma, getTools, getTool, DEFAULT_PLUNGE, cutDiameter, stepDia, isBallTip, createCircle, createPolyline,
     isClosedShape, makeRectPoints, MM_TO_PIXEL, newId, shapeToPaths, updateDimensionInputs, checkpoint, spindleCode, loadGcodeFromText, withPost, postedText,
-    postFileName, postExtensions, profile, cutWidth, TEXTURE_KINDS, MOULD_KINDS, dialogCalc, rustOnly, rustNowOnly, rustNow, openFrame, fNum, fSel, fCheck,
+    postFileName, postExtensions, cutWidth, TEXTURE_KINDS, MOULD_KINDS, dialogCalc, rustOnly, rustNowOnly, rustNow, openFrame, fNum, fSel, fCheck,
     fHint, fBtn, smallStart, wrapProgram, WRAP_TEXTS, save, writeText: (p: string, text: string) => writeFile(p, new TextEncoder().encode(text)) };
 }
 

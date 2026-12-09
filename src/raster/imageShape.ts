@@ -9,10 +9,11 @@
  * Gerastert wird mit 1 Bildpunkt = Linienabstand (z. B. 0,1 mm = 254 DPI). Das Ergebnis wird je Form
  * zwischengespeichert und neu gerechnet, wenn sich Größe oder Einstellungen ändern.
  */
-import { MM_TO_PIXEL, Pt, newId, updatePolylineBounds } from "../shapeTransform";
+import { Pt, newId, updatePolylineBounds } from "../shapeTransform";
 import { t } from "../i18n/i18n";
-import { maskBurn, burnPixels } from "./burnImage";
-import { Adjust, NO_ADJUST, RasterSettings, EngravePreset, presetSettings, toGray, autoAdjust } from "./dither";
+import { maskBurn } from "./burnImage";
+import { rustNow } from "../wasm/rustNow";
+import { Adjust, NO_ADJUST, RasterSettings, EngravePreset, presetSettings, toGray, autoAdjust, burnPixels } from "./dither";
 import { rasterInRust, rasterJob, rasterNow, rustRasterOn } from "./rasterRust";
 
 export interface ImageSettings {
@@ -31,8 +32,8 @@ export interface ImageSettings {
 
 // Große Bilder auf der Grafikkarte verbessern (fällt von selbst auf die CPU zurück)
 
-/** höchstens so viele Raster-Punkte (sonst wird der Linienabstand für die Rechnung gröber) */
-const MAX_CELLS = 12_000_000;
+/** Rechnung in Rust (src-wasm/imgextra.rs, img_geo); null = keine Antwort oder nichts da */
+const geo = <T>(op: string, args: Record<string, unknown>) => rustNow<T>("img_geo", { op, ...args });
 
 // ---------------------------------------------------------------------
 // Anlegen
@@ -45,8 +46,10 @@ export async function createImageShape(name: string, bytes: Uint8Array, widthMm:
   try {
     const im = await loadImg(url, ext);
     // SVG hat keine feste Pixelgröße – immer auf 1600 px rechnen, damit Linien scharf bleiben
-    const k = ext === "svg" ? 1600 / Math.max(1, im.naturalWidth, im.naturalHeight) : Math.min(1, maxPx / Math.max(im.naturalWidth, im.naturalHeight));
-    const pw = Math.max(1, Math.round(im.naturalWidth * k)), ph = Math.max(1, Math.round(im.naturalHeight * k));
+    const size = geo<{ pw: number; ph: number }>("load", { w: im.naturalWidth, h: im.naturalHeight, svg: ext === "svg", maxPx });
+    const points = size && geo<Pt[]>("place", { widthMm, pw: size.pw, ph: size.ph, x0, y0 });
+    if (!size || !points) throw new Error(t("rust.missing"));
+    const { pw, ph } = size;
     const c = document.createElement("canvas");
     c.width = pw; c.height = ph;
     const ctx = c.getContext("2d")!;
@@ -57,8 +60,7 @@ export async function createImageShape(name: string, bytes: Uint8Array, widthMm:
     const p = presetSettings("photo");
     const img: ImageSettings = { src, pw, ph, preset: "photo", raster: p.raster, adjust: autoAdjust(gray, p.adjust), interval: 0.1, minPower: 0, overscan: 2 };
     sources.set(src, { gray, w: pw, h: ph });
-    const W = widthMm * MM_TO_PIXEL, H = (widthMm * ph / pw) * MM_TO_PIXEL, X = x0 * MM_TO_PIXEL, Y = y0 * MM_TO_PIXEL;
-    const shape = { id: newId(), type: "image", points: [{ x: X, y: Y }, { x: X + W, y: Y }, { x: X + W, y: Y + H }, { x: X, y: Y + H }],
+    const shape = { id: newId(), type: "image", points,
       x: 0, y: 0, w: 0, h: 0, rotation: 0, millingMode: "on-line", millingDepth: -2, source: name, img };
     updatePolylineBounds(shape);
     return shape;
@@ -105,16 +107,14 @@ export function sourceGray(img: ImageSettings): { gray: Float32Array; w: number;
 
 /** Größe der Form in mm (Breite = Kante unten, Höhe = Kante links) */
 export function imageSizeMm(s: any): { w: number; h: number } {
-  const [p0, p1, , p3] = s.points as Pt[];
-  return { w: Math.hypot(p1.x - p0.x, p1.y - p0.y) / MM_TO_PIXEL, h: Math.hypot(p3.x - p0.x, p3.y - p0.y) / MM_TO_PIXEL };
+  const r = geo<{ w: number; h: number }>("size", { points: s.points });
+  if (!r) throw new Error("img_geo size: no answer from Rust");
+  return r;
 }
 
-/** Raster-Größe (Punkte) für Form + Einstellungen; zu groß → gröber rechnen */
-export function gridSize(s: any, img: ImageSettings = s.img): { gw: number; gh: number; step: number } {
-  const { w, h } = imageSizeMm(s);
-  let step = Math.max(0.02, img.interval);
-  while ((w / step) * (h / step) > MAX_CELLS) step *= 1.25;
-  return { gw: Math.max(1, Math.round(w / step)), gh: Math.max(1, Math.round(h / step)), step };
+/** Raster-Größe (Punkte) für Form + Einstellungen; zu groß → gröber rechnen; null = Rust gab keine Antwort (dann kein Bild) */
+export function gridSize(s: any, img: ImageSettings = s.img): { gw: number; gh: number; step: number } | null {
+  return geo<{ gw: number; gh: number; step: number }>("grid", { points: s.points, interval: img.interval });
 }
 
 export interface Processed { burn: Float32Array; gw: number; gh: number; step: number; canvas: HTMLCanvasElement | null; tinted?: Map<string, HTMLCanvasElement> }
@@ -129,8 +129,9 @@ function resultKey(img: ImageSettings, gw: number, gh: number): string {
 /** Gerastertes Bild (burn 0…1 je Punkt, Zeile 0 = oben) – null, solange das Quellbild noch lädt */
 export function processed(s: any, img: ImageSettings = s.img, withCanvas = true): Processed | null {
   const src = sourceGray(img);
-  if (!src) return null;
-  const { gw, gh, step } = gridSize(s, img);
+  const grid = src && gridSize(s, img);
+  if (!src || !grid) return null;
+  const { gw, gh, step } = grid;
   const key = resultKey(img, gw, gh);
   const hit = results.get(s.id);
   if (hit && hit.key === key && (hit.res.canvas || !withCanvas)) return hit.res;
@@ -155,8 +156,9 @@ function displayed(s: any): Processed | null {
   const hit = results.get(s.id);
   const img: ImageSettings = s.img;
   const src = sourceGray(img);
-  if (!src) return null;
-  const { gw, gh, step } = gridSize(s, img);
+  const grid = src && gridSize(s, img);
+  if (!src || !grid) return null;
+  const { gw, gh, step } = grid;
   if (hit?.res.canvas && hit.key === resultKey(img, gw, gh)) { sizeChange.delete(s.id); return hit.res; }
   if (hit?.res.canvas && (hit.res.gw !== gw || hit.res.gh !== gh)) {
     const size = `${gw}x${gh}`, now = performance.now();
@@ -177,8 +179,8 @@ function displayed(s: any): Processed | null {
 export function adoptResult(fromId: string, s: any) {
   const hit = results.get(fromId);
   if (!hit) return;
-  const { gw, gh } = gridSize(s);
-  if (hit.key === resultKey(s.img, gw, gh)) results.set(s.id, hit);
+  const g = gridSize(s);
+  if (g && hit.key === resultKey(s.img, g.gw, g.gh)) results.set(s.id, hit);
 }
 
 // ---- Rastern im Hintergrund: in der App Rust über die Brücke (rasterRust.ts, auf allen Kernen), sonst sofort (processed) ----
@@ -227,8 +229,9 @@ function rasterAsync(id: string, img: ImageSettings, src: { gray: Float32Array; 
  */
 export async function processedAsync(s: any, img: ImageSettings = s.img): Promise<Processed | null> {
   const src = sourceGray(img);
-  if (!src) return null;
-  const { gw, gh, step } = gridSize(s, img);
+  const grid = src && gridSize(s, img);
+  if (!src || !grid) return null;
+  const { gw, gh, step } = grid;
   const hit = results.get(s.id);
   if (hit && hit.key === resultKey(img, gw, gh) && hit.res.canvas) return hit.res;
   const p = rasterAsync(s.id, img, src, gw, gh, step);
@@ -240,13 +243,15 @@ function applyMask(burn: Float32Array, gw: number, gh: number, rings: { u: numbe
   maskBurn(burn, gw, gh, rings);
 }
 
-/** Welt-Punkt → Bild-Anteile (u, v) für eine Bild-Form */
+/** Welt-Punkte → Bild-Anteile (u, v) für eine Bild-Form */
+export function toImageUVs(s: any, q: Pt[]): { u: number; v: number }[] {
+  const r = geo<{ u: number; v: number }[]>("uv", { points: s.points, q: q.map(p => ({ x: p.x, y: p.y })) });
+  if (!r) throw new Error("img_geo uv: no answer from Rust");
+  return r;
+}
+/** ein Welt-Punkt → Bild-Anteile (Fehler, wenn das Bild keine vier Ecken hat oder Rust fehlt) */
 export function toImageUV(s: any, q: Pt): { u: number; v: number } {
-  const [p0, p1, , p3] = s.points as Pt[];
-  const ax = p1.x - p0.x, ay = p1.y - p0.y, bx = p3.x - p0.x, by = p3.y - p0.y;
-  const det = ax * by - ay * bx || 1e-12;
-  const dx = q.x - p0.x, dy = q.y - p0.y;
-  return { u: (dx * by - dy * bx) / det, v: (ax * dy - ay * dx) / det };
+  return toImageUVs(s, [q])[0];
 }
 
 /** Ergebnis als Bild: gebrannt = dunkelbraun, frei = helles Holz */
@@ -270,12 +275,7 @@ function tintCanvas(r: Processed, c: [number, number, number]): HTMLCanvasElemen
   const cv = document.createElement("canvas");
   cv.width = r.gw; cv.height = r.gh;
   const ctx = cv.getContext("2d")!;
-  const id = ctx.createImageData(r.gw, r.gh);
-  for (let i = 0; i < r.burn.length; i++) {
-    id.data[i * 4] = c[0]; id.data[i * 4 + 1] = c[1]; id.data[i * 4 + 2] = c[2];
-    id.data[i * 4 + 3] = Math.round(r.burn[i] * 240);
-  }
-  ctx.putImageData(id, 0, 0);
+  ctx.putImageData(new ImageData(burnPixels(r.burn, c), r.gw, r.gh), 0, 0);
   r.tinted.set(key, cv);
   return cv;
 }
@@ -324,8 +324,9 @@ export function drawImageShape(ctx: CanvasRenderingContext2D, s: any, sx: (x: nu
 export async function splitImage(s: any, cutsU: number[], cutsV: number[]): Promise<any[]> {
   const img: ImageSettings = s.img;
   const im = await loadImg(img.src);
-  const us = [0, ...cutsU.filter(u => u > 0.01 && u < 0.99).sort((a, b) => a - b), 1];
-  const vs = [0, ...cutsV.filter(v => v > 0.01 && v < 0.99).sort((a, b) => a - b), 1];
+  const cuts = geo<{ us: number[]; vs: number[] }>("cuts", { u: cutsU, v: cutsV });
+  if (!cuts) throw new Error(t("rust.missing"));
+  const { us, vs } = cuts;
   const out: any[] = [];
   for (let i = 0; i < us.length - 1; i++) for (let j = 0; j < vs.length - 1; j++) out.push(cutOut(s, im, us[i], us[i + 1], vs[j], vs[j + 1]));
   return out;
@@ -334,20 +335,18 @@ export async function splitImage(s: any, cutsU: number[], cutsV: number[]): Prom
 /** Ausschnitt u0…u1 × v0…v1 (Anteile 0…1) eines Bildes als eigenes Bild mit denselben Gravur-Einstellungen */
 function cutOut(s: any, im: HTMLImageElement, u0: number, u1: number, v0: number, v1: number): any {
   const img: ImageSettings = s.img;
-  const [p0, p1, , p3] = s.points as Pt[];
-  const P = (u: number, v: number) => ({ x: p0.x + u * (p1.x - p0.x) + v * (p3.x - p0.x), y: p0.y + u * (p1.y - p0.y) + v * (p3.y - p0.y) });
-  const W = im.naturalWidth, H = im.naturalHeight;
-  const sx = Math.round(u0 * W), ex = Math.round(u1 * W), sy = Math.round((1 - v1) * H), ey = Math.round((1 - v0) * H);
-  const pw = Math.max(1, ex - sx), ph = Math.max(1, ey - sy);
+  // Ecken des Stücks, Stelle im Bild und die Maske in den Anteilen des Stücks (Rust)
+  const r = geo<{ points: Pt[]; sx: number; sy: number; pw: number; ph: number; mask?: { u: number; v: number }[][] }>("piece",
+    { points: s.points, u0, u1, v0, v1, W: im.naturalWidth, H: im.naturalHeight, ...(img.mask ? { mask: img.mask } : {}) });
+  if (!r) throw new Error(t("rust.missing"));
+  const { sx, sy, pw, ph, mask } = r;
   const c = document.createElement("canvas");
   c.width = pw; c.height = ph;
   const ctx = c.getContext("2d")!;
   ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, pw, ph);
   ctx.drawImage(im, sx, sy, pw, ph, 0, 0, pw, ph);
   const src = pw * ph <= 1_000_000 ? c.toDataURL("image/png") : c.toDataURL("image/jpeg", 0.92);
-  // Maske in die Anteile des Stücks umrechnen
-  const mask = img.mask?.map(r => r.map(q => ({ u: (q.u - u0) / (u1 - u0), v: (q.v - v0) / (v1 - v0) })));
-  const piece = { ...JSON.parse(JSON.stringify(s)), id: newId(), points: [P(u0, v0), P(u1, v0), P(u1, v1), P(u0, v1)],
+  const piece = { ...JSON.parse(JSON.stringify(s)), id: newId(), points: r.points,
     img: { ...JSON.parse(JSON.stringify({ ...img, src: "" })), src, pw, ph, ...(mask ? { mask } : {}) } };
   delete piece.groupId;
   delete piece.gen;
@@ -360,9 +359,6 @@ function cutOut(s: any, im: HTMLImageElement, u0: number, u1: number, v0: number
  * bekommt den Teil des Bildes, der in seinem Rahmen liegt. null = vom Bild liegt dort nichts.
  */
 export async function cropImage(s: any, box: { minX: number; minY: number; maxX: number; maxY: number }): Promise<any | null> {
-  const a = toImageUV(s, { x: box.minX, y: box.minY }), b = toImageUV(s, { x: box.maxX, y: box.maxY });
-  const cl = (v: number) => Math.max(0, Math.min(1, v));
-  const u0 = cl(Math.min(a.u, b.u)), u1 = cl(Math.max(a.u, b.u)), v0 = cl(Math.min(a.v, b.v)), v1 = cl(Math.max(a.v, b.v));
-  if (u1 - u0 < 1e-4 || v1 - v0 < 1e-4) return null;
-  return cutOut(s, await loadImg(s.img.src), u0, u1, v0, v1);
+  const c = geo<{ u0: number; u1: number; v0: number; v1: number }>("crop", { points: s.points, minX: box.minX, minY: box.minY, maxX: box.maxX, maxY: box.maxY });
+  return c && cutOut(s, await loadImg(s.img.src), c.u0, c.u1, c.v0, c.v1);
 }

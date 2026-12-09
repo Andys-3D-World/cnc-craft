@@ -8,7 +8,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { readStl, stlCheck, viewCoords, weldMesh, meshFromPositions, type StlView } from "../src/stlMesh.ts";
+import { stlCheck } from "./camParts.ts";
+import { readStl, viewCoords, weldMesh, meshFromPositions, type StlView } from "../src/stlMesh.ts";
 
 const file = new URL("./fixtures/stlslice-cases.json.gz", import.meta.url);
 type V = [number, number, number];

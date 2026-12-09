@@ -42,17 +42,6 @@ const n = (v: number) => (Math.round(v * 100) / 100).toString();
 const fmt = (v: number) => (Math.round(v * 1000) / 1000).toString();
 let uid = 0;
 
-/**
- * KONISCHER FRÄSER: Höhe der Schneide über der Spitze im Abstand r von der Mitte –
- * erst die Kugelspitze, dann ohne Absatz der Kegel (gleiche Rechnung wie taper_h in cam3d.rs)
- */
-export function taperHeight(g: Pick<ToolGeom, "diameter" | "angle" | "tipDia">, r: number): number {
-  const R = g.diameter / 2, tip = Math.min(R, Math.max(0, g.tipDia / 2));
-  const half = Math.max(0.25, Math.min(85, g.angle / 2)) * Math.PI / 180;
-  const rt = tip * Math.cos(half);
-  return r <= rt ? tip - Math.sqrt(Math.max(0, tip * tip - r * r)) : tip - tip * Math.sin(half) + (r - rt) / Math.tan(half);
-}
-
 /** Höhe des kegeligen Teils bei V/Fase/Senker/Bohrer (in mm) – aus Rust (toolprofile.rs); ohne Antwort 0 */
 export function coneHeight(g: ToolGeom): number {
   return profileRust(g)?.cone ?? 0;

@@ -3,18 +3,13 @@ import "./rustGen.ts"; // loads the WebAssembly (the body is calculated only in 
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { MultiPolygon } from "polygon-clipping";
-import { bodyShells, slabs, topOf, volume, zRange, type EvalFeat } from "../src/editor/body3d.ts";
+import { bodyShells, slabs, topOf, volume, type EvalFeat } from "../src/editor/body3d.ts";
 import { stlBinary } from "../src/view3d/solid.ts";
 
 const near = (a: number, b: number, e = 1e-6) => assert.ok(Math.abs(a - b) < e, `${a} ≠ ${b}`);
 const rect = (x0: number, y0: number, x1: number, y1: number): MultiPolygon => [[[[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]]]];
 const join = (region: MultiPolygon, z0: number, z1: number): EvalFeat => ({ op: "join", z0, z1, region });
 const cut = (region: MultiPolygon, z0: number, z1: number): EvalFeat => ({ op: "cut", z0, z1, region });
-
-test("Von–bis: Höhe nach oben und nach unten", () => {
-  assert.deepEqual(zRange({ z0: 0, h: 10 }), [0, 10]);
-  assert.deepEqual(zRange({ z0: 10, h: -4 }), [6, 10]);
-});
 
 test("Platte: Rauminhalt und eine Scheibe", () => {
   const f = [join(rect(0, 0, 100, 50), 0, 10)];
@@ -185,7 +180,11 @@ test("Ohne Körper: nichts zu fräsen", () => {
 });
 
 // ---- Kanten: Fase und Rundung ----
-import { regionArea } from "../src/editor/body3d.ts";
+const regionArea = (mp: MultiPolygon) => mp.reduce((a, poly) => a + poly.reduce((b, r, i) => {
+  let s = 0;
+  for (let k = 0, j = r.length - 1; k < r.length; j = k++) s += r[j][0] * r[k][1] - r[k][0] * r[j][1];
+  return b + (i === 0 ? 1 : -1) * Math.abs(s / 2);
+}, 0), 0);
 
 test("Platte mit Fase 2 oben: Rauminhalt fast genau (feine Stufen)", () => {
   const plain = 100 * 50 * 10;

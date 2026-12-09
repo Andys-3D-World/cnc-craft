@@ -1,6 +1,5 @@
 /**
- * BILDGRAVUR – Maske anwenden und Vorschau-Pixel bauen.
- * Ohne Oberflächen-Abhängigkeiten (Maske und Vorschau-Pixel des gerasterten Bildes).
+ * BILDGRAVUR – Maske anwenden (die Fläche füllt die Zeichenfläche des Browsers). Ohne Oberflächen-Abhängigkeiten.
  */
 
 /** Zeichenfläche zum Rechnen: im Hintergrund-Thread OffscreenCanvas, sonst ein normales canvas-Element */
@@ -25,18 +24,4 @@ export function maskBurn(burn: Float32Array, gw: number, gh: number, rings: { u:
   const a = ctx.getImageData(0, 0, gw, gh).data;
   for (let i = 0; i < burn.length; i++) if (a[i * 4 + 3] < 128) burn[i] = 0;
   return true;
-}
-
-/** Vorschau-Pixel: gebrannt = dunkelbraun, frei = helles Holz */
-export function burnPixels(burn: Float32Array): Uint8ClampedArray<ArrayBuffer> {
-  const px = new Uint8ClampedArray(burn.length * 4);
-  const L = [236, 222, 196], D = [52, 36, 26];
-  for (let i = 0; i < burn.length; i++) {
-    const b = burn[i];
-    px[i * 4] = L[0] + (D[0] - L[0]) * b;
-    px[i * 4 + 1] = L[1] + (D[1] - L[1]) * b;
-    px[i * 4 + 2] = L[2] + (D[2] - L[2]) * b;
-    px[i * 4 + 3] = 255;
-  }
-  return px;
 }

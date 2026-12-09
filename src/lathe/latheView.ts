@@ -34,7 +34,7 @@ export class LatheView {
     if (opened && Array.isArray(opened.warnings)) this.rust = { job, warnings: opened.warnings };
     else console.warn("lathe simulation: Rust (WebAssembly) did not open the job");
     const m = (t: Tri, color: [number, number, number], ghost = false): Mesh => ({ pos: [], nrm: [], data: t.data.length ? t.data : DOT.data, index: t.index.length ? t.index : DOT.index, color, ghost });
-    const ch = chuckMeshes(-s.stock.stickOut, s.stock.R), p = pathLines(s.moves, s.side), line = (a: number[], color: [number, number, number]): Mesh => ({ pos: a.length ? a : [0, 0, 0, 0, 0, 0], nrm: new Array(Math.max(6, a.length)).fill(0), color, lines: true, ghost: true });
+    const ch = chuckMeshes(-s.stock.stickOut, s.stock.R), p = pathLines(s.moves, s.side), line = (a: Float32Array, color: [number, number, number]): Mesh => ({ pos: a.length ? a : new Float32Array(6), nrm: new Float32Array(Math.max(6, a.length)), color, lines: true, ghost: true });
     const shade = (f: number): [number, number, number] => [s.color[0] * f, s.color[1] * f, s.color[2] * f];
     // Material wie die Simulation (look.ts) – Abstand zur Drehachse unter dem Rohteil-Radius = gedreht
     // (Kernfarbe, glänzend), außen die Oberfläche des Rohteils

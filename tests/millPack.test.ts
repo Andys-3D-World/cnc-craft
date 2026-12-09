@@ -4,12 +4,12 @@ import assert from "node:assert/strict";
 import { fluteFits, fluteSettings, type FluteOpts } from "../src/fluting.ts";
 import { troFits, troSettings } from "../src/trochoid.ts";
 import { fluteFrac, flutePasses, helixZ, trochoidPlan } from "./camParts.ts"; // flute and trochoid paths only in Rust (millgcode.rs)
-import { coneDepth, tooMuch, widthAtDepth, type PhotoOpts } from "../src/photoVcarve.ts";
-import { depthForWidth } from "./camParts.ts"; // only in Rust (photovcarve.rs)
+import type { PhotoOpts } from "../src/photoVcarve.ts";
+import { coneDepth, depthForWidth, widthAtDepth } from "./camParts.ts"; // only in Rust (photovcarve.rs)
 import { photoFromFn } from "./rustGen.ts"; // the photo V-carve is planned only in Rust (photovcarve.rs)
 
-import { coneHeight, taperHeight } from "../src/toolGraphics.ts";
-import { profile } from "../src/view3d/carveSim.ts";
+import { coneHeight } from "../src/toolGraphics.ts";
+import { profile } from "./camParts.ts"; // only in Rust (carvesim.rs)
 import { lintGcode } from "../src/gcodeLint.ts";
 import { distToPath, pointInPoly } from "./geomCheck.ts"; // the tests' own reference (the program: only Rust)
 
@@ -20,13 +20,13 @@ test("taper: ball tip and cone meet without a step, hand-worked height", () => {
   // Ø3,175, Spitze Ø1 (R0,5), 8° ganz = 4° je Seite
   const g = { type: "taper" as const, diameter: 3.175, shankDia: 3.175, fluteLen: 0, length: 38, flutes: 2, helix: "up" as const, angle: 8, tipDia: 1, cornerR: 0 };
   const a = 4 * Math.PI / 180, rt = 0.5 * Math.cos(a), zt = 0.5 - 0.5 * Math.sin(a);
-  near(taperHeight(g, 0), 0);
-  near(taperHeight(g, 0.3), 0.5 - 0.4);
-  near(taperHeight(g, rt - 1e-9), taperHeight(g, rt + 1e-9), 1e-6);
-  near(taperHeight(g, rt), zt);
-  near(coneHeight(g), zt + (1.5875 - rt) / Math.tan(a));
   const p = profile(g);
-  near(p(1), taperHeight(g, 1));
+  near(p(0), 0);
+  near(p(0.3), 0.5 - 0.4);
+  near(p(rt - 1e-9), p(rt + 1e-9), 1e-6);
+  near(p(rt), zt);
+  near(coneHeight(g), zt + (1.5875 - rt) / Math.tan(a));
+  near(p(1), zt + (1 - rt) / Math.tan(a));
   assert.equal(p(2), Infinity);
   for (let r = 0; r < 1.58; r += 0.01) assert.ok(p(r + 0.005) >= p(r));
 });
@@ -163,8 +163,6 @@ test("photo: slanted lines stay inside the picture, depth limit is kept and repo
     assert.ok(p.segs.length > 10 && p.clipped > 0);
     for (const s of p.segs) for (const q of s) assert.ok(q.x >= 10 - 1e-6 && q.x <= 50 + 1e-6 && q.y >= 20 - 1e-6 && q.y <= 50 + 1e-6 && q.d <= 0.2 + 1e-9);
   }
-  assert.ok(tooMuch({ w: 5000, h: 5000, spacing: 0.1 }));
-  assert.ok(!tooMuch({ w: 150, h: 150, spacing: 0.8 }));
 });
 
 test("photo: G-code lifts between pieces, never below the limit, several passes only go deeper", () => {

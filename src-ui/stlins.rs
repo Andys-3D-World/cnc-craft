@@ -2,7 +2,7 @@
 //! Datei lesen -> Modell zusammenfügen -> Fenster (stlw.rs) -> als 2D-Konturen einfügen.
 //! Farben in der Vorschau: Blau = Außenkontur, Gelb = Loch, Rot = offene Linie (Modell undicht).
 //!
-//! Hülle (src/stlInteraction.ts): {t, log, state, redraw, open, readFile, parseStl, weldMesh, viewCoords, stlBody,
+//! Hülle (src/stlInteraction.ts): {t, log, state, redraw, open, readFile, parseStl, weldMesh, stlBody,
 //! importInApp, readInRust, createPolyline, MM_TO_PIXEL, newId, stampImport, updateDimensionInputs,
 //! assignPartGroups, checkedPartGroups, parseStep, MODEL_EXTENSIONS, meshInRust, openCam3D, isMill,
 //! fmtLen, fmtLenShort, fmtLenU, unitName, smallBegin, smallPaint, smallStart}
@@ -419,14 +419,13 @@ fn insert_sync(c: &Rc<Ctx>, job: &JsValue) -> R<Option<Promise>> {
 /// 3D-Fräsen: Dreiecke in der gewählten Ansicht an das 3D-Fräsen-Fenster
 fn cam3d(c: &Ctx, view: JsValue) -> R<()> {
     let h = &c.h;
-    let vc = h.c("viewCoords", &[c.mesh.clone(), view])?;
+    let view = jstr(&view);
     let n = jnum(&get(&c.mesh, "triangleCount"));
     let tris: Vec<u32> = Uint32Array::from(get(&c.mesh, "tris")).to_vec();
-    let (u, v, w) = (
-        Float64Array::from(get(&vc, "u")).to_vec(),
-        Float64Array::from(get(&vc, "v")).to_vec(),
-        Float64Array::from(get(&vc, "w")).to_vec(),
-    );
+    let col = |k: &str| Float64Array::from(get(&c.mesh, k)).to_vec();
+    let m = crate::stlslice::Welded { x: col("x"), y: col("y"), z: col("z"), tris: vec![] };
+    let vc = crate::stlslice::view_coords(&m, &view).map_err(|e| JsValue::from_str(&e))?;
+    let (u, v, w) = (vc.u, vc.v, vc.w);
     let count = (n * 9.0) as usize;
     let mut pos = vec![0f32; count];
     let at = |a: &Vec<f64>, i: usize| a.get(i).copied().unwrap_or(f64::NAN) as f32;

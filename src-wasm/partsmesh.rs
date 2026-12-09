@@ -71,6 +71,48 @@ pub fn extrude(mp: &Multi, z0: f64, z1: f64, b: Rect) -> Body {
     o
 }
 
+/// Rundes Teil (Achse entlang x, Länge len, Radius r) aus 160 Streifen; shift = Drehung (die Mitte der Zeichnung zeigt
+/// nach vorn, −y). Mantel: Punkte, Licht, Bild u/v (Bildzeile oben = großes y der Zeichnung); dann die Stirnseiten (Punkte,
+/// erst links, dann rechts). Früher cylinderScene in src/view3d/scenes.ts
+pub fn cylinder(len: f64, r: f64, shift: f64) -> [Vec<f32>; 4] {
+    const N: usize = 160;
+    let (mut pos, mut nrm, mut uv, mut caps) = (vec![], vec![], vec![], vec![]);
+    let n = N as f64;
+    let t = |j: usize| (j as f64 / n) * PI * 2.0;
+    let p = |x: f64, th: f64| [x, -r * cos(th - shift), r * sin(th - shift)];
+    for j in 0..N {
+        let (t0, t1) = (t(j), t(j + 1));
+        let (v0, v1) = (1.0 - j as f64 / n, 1.0 - (j + 1) as f64 / n);
+        for (x, th, u, v) in [(0.0, t0, 0.0, v0), (len, t0, 1.0, v0), (len, t1, 1.0, v1), (0.0, t0, 0.0, v0), (len, t1, 1.0, v1), (0.0, t1, 0.0, v1)] {
+            let q = p(x, th);
+            push3(&mut pos, q[0], q[1], q[2]);
+            push3(&mut nrm, 0.0, -cos(th - shift), sin(th - shift));
+            uv.extend([u as f32, v as f32]);
+        }
+    }
+    for x in [0.0, len] {
+        for j in 0..N {
+            push3(&mut caps, x, 0.0, 0.0);
+            for th in [t(j), t(j + 1)] {
+                let q = p(x, th);
+                push3(&mut caps, q[0], q[1], q[2]);
+            }
+        }
+    }
+    [pos, nrm, uv, caps]
+}
+
+/// Höhenraster um 90° drehen (Drehachse entlang Y der Zeichnung): Zeile j, Spalte i ← Spalte (nx − 1 − j), Zeile i
+pub fn turn_grid(h: &[f32], nx: usize, ny: usize) -> Vec<f32> {
+    let mut out = Vec::with_capacity(nx * ny);
+    for j in 0..nx {
+        for i in 0..ny {
+            out.push(h[i * nx + (nx - 1 - j)]);
+        }
+    }
+    out
+}
+
 /// Teile (und Restplatte) aus den geschlossenen Schnittkonturen (mm). Antwort: Anzahl Teile und die Körper:
 /// keine Teile = nur die Platte; sonst die Teile, bei sheet dazu die Restplatte (falls etwas übrig bleibt)
 pub fn parts(rings: Vec<Ring>, b: Rect, t: f64, sheet: bool) -> Result<(usize, Vec<Body>), String> {
@@ -199,6 +241,19 @@ pub fn threads(list: &[Thread], top: f64) -> Vec<(Vec<f32>, Vec<f32>, Vec<f32>)>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn round_part_and_turned_grid() {
+        let [pos, nrm, uv, caps] = cylinder(50.0, 10.0, 0.0);
+        assert_eq!([pos.len(), nrm.len(), uv.len(), caps.len()], [160 * 18, 160 * 18, 160 * 12, 2 * 160 * 9]);
+        // erste Ecke: vorne (−y), Bildzeile oben
+        assert_eq!((&pos[..3], &nrm[..3], &uv[..2]), (&[0.0f32, -10.0, 0.0][..], &[0.0f32, -1.0, 0.0][..], &[0.0f32, 1.0][..]));
+        for p in pos.chunks_exact(3) {
+            assert!((hypot2(p[1] as f64, p[2] as f64) - 10.0).abs() < 1e-5 && (p[0] == 0.0 || p[0] == 50.0));
+        }
+        // 3 × 2 Zellen: 1 2 3 / 4 5 6 → 2 × 3
+        assert_eq!(turn_grid(&[1.0, 2.0, 3.0, 4.0, 5.0, 6.0], 3, 2), [3.0, 6.0, 2.0, 5.0, 1.0, 4.0]);
+    }
 
     const B: Rect = Rect {
         x0: -10.0,

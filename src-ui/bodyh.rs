@@ -85,7 +85,7 @@ fn eval_feat(g: &G, f: &JsValue, by_id: &Map) -> R<JsValue> {
             sh.push(&x);
         }
     }
-    let zr = g.c("zRange", &[f.clone()])?;
+    let (z0, z1) = z_range(jnum(&get(f, "z0")), jnum(&get(f, "h")));
     let edge = get(f, "edge");
     let edge = if edge.is_truthy() && jnum(&get(&edge, "size")) > 0.0 {
         edge
@@ -99,12 +99,20 @@ fn eval_feat(g: &G, f: &JsValue, by_id: &Map) -> R<JsValue> {
     };
     Ok(obj(&[
         ("op", get(f, "op")),
-        ("z0", at(&zr, 0)?),
-        ("z1", at(&zr, 1)?),
+        ("z0", z0.into()),
+        ("z1", z1.into()),
         ("region", region),
         ("missing", (len(&prof)? - sh.length() as f64).into()),
         ("edge", edge),
     ]))
+}
+/// Von–bis in mm (unten zuerst); Höhe h nach oben oder (h < 0) nach unten
+fn z_range(z0: f64, h: f64) -> (f64, f64) {
+    if h >= 0.0 {
+        (z0, z0 + h)
+    } else {
+        (z0 + h, z0)
+    }
 }
 fn eval_all(g: &G, list: &[JsValue], by_id: &Map) -> R<Array> {
     let out = Array::new();
@@ -652,4 +660,13 @@ fn open(g: G, lg: JsValue, redraw: JsValue) -> R<()> {
         ("close", close),
     ]);
     crate::body::open_body(&stringify(&texts)?, &stringify(&obj(&[("addOff", add_off.into())]))?, host)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn z_range_up_and_down() {
+        assert_eq!(super::z_range(0.0, 10.0), (0.0, 10.0));
+        assert_eq!(super::z_range(10.0, -4.0), (6.0, 10.0));
+    }
 }

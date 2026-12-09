@@ -8,7 +8,6 @@
  *  - Zylinder: die Zeichnung um ein rundes Teil gewickelt (Drehachse).
  */
 import type { MultiPolygon, Polygon } from "polygon-clipping";
-import earcut from "earcut";
 import { Mesh } from "./viewer3d";
 import { MM_TO_PIXEL, groupBounds, shapeToPaths } from "../shapeTransform";
 import { Material, drawMaterialShapes, isWoody } from "../materialView";
@@ -17,7 +16,7 @@ import { layerForShape } from "../laserLayers";
 import { circumference } from "../rotary";
 import type { CarveResult } from "./carveSim";
 import { carveSceneRust } from "./carveMesh.ts";
-import { partsRust, type RustBody } from "./partsRust.ts";
+import { bodyRust, cylinderRust, partsRust, turnGridRust, type RustBody } from "./partsRust.ts";
 
 type RGB = [number, number, number];
 const col = (c: number[], k: number): RGB => [c[0] / 255 * k, c[1] / 255 * k, c[2] / 255 * k];
@@ -43,35 +42,12 @@ function topTexture(shapes: any[], m: Material, b: { x0: number; y0: number; x1:
   return tex;
 }
 
-/** Fläche (mehrere Polygone mit Löchern) zu einem Körper von z0 bis z1 */
+/** Fläche (mehrere Polygone mit Löchern) zu einem Körper von z0 bis z1 – rechnet Rust (partsmesh.rs) */
 export function extrude(mp: MultiPolygon, z0: number, z1: number, top: { tex?: HTMLCanvasElement; b: { x0: number; y0: number; x1: number; y1: number }; mat?: Material; surface?: number },
   side: RGB, bottom: RGB, offset: [number, number, number], sideLook = true): Mesh[] {
-  const [T, B, S] = bodyShell(z1, top, side, bottom, offset, sideLook);
-  const bw = top.b.x1 - top.b.x0, bh = top.b.y1 - top.b.y0;
-  for (const poly of mp) {
-    const flat: number[] = [], holes: number[] = [];
-    poly.forEach((ring, ri) => {
-      const r = ring.length > 1 && ring[0][0] === ring[ring.length - 1][0] && ring[0][1] === ring[ring.length - 1][1] ? ring.slice(0, -1) : ring;
-      if (ri) holes.push(flat.length / 2);
-      for (const [x, y] of r) flat.push(x, y);
-      // Seitenwände
-      for (let i = 0; i < r.length; i++) {
-        const [ax, ay] = r[i], [bx, by] = r[(i + 1) % r.length];
-        const L = Math.hypot(bx - ax, by - ay);
-        if (L < 1e-9) continue;
-        const nx = (by - ay) / L, ny = -(bx - ax) / L;
-        S.pos.push(ax, ay, z0, bx, by, z0, bx, by, z1, ax, ay, z0, bx, by, z1, ax, ay, z1);
-        for (let k = 0; k < 6; k++) S.nrm.push(nx, ny, 0);
-      }
-    });
-    const tri = earcut(flat, holes.length ? holes : null, 2);
-    for (const i of tri) {
-      const x = flat[i * 2], y = flat[i * 2 + 1];
-      T.pos.push(x, y, z1); T.nrm.push(0, 0, 1); T.uv!.push((x - top.b.x0) / bw, (top.b.y1 - y) / bh);
-      B.pos.push(x, y, z0); B.nrm.push(0, 0, -1);
-    }
-  }
-  return [T, B, S];
+  const o = bodyRust(mp, z0, z1, top.b);
+  if (!o) { console.warn("3D body: Rust gave no answer"); return []; }
+  return rustBody(o, z1, top, side, bottom, offset, sideLook);
 }
 
 /** leere Netze eines Körpers (Deckel, Boden, Seiten) mit Farbe und Material */
@@ -86,13 +62,30 @@ function bodyShell(z1: number, top: { tex?: HTMLCanvasElement; mat?: Material; s
   return [T, B, S];
 }
 
-/** Körper aus Rust (partsmesh.rs) in die Netze wie extrude() */
-function rustBody(o: RustBody, z1: number, top: { tex?: HTMLCanvasElement; mat?: Material }, side: RGB, bottom: RGB,
+/** n Ecken mit demselben Licht (Normale) */
+function flatNormals(n: number, x: number, y: number, z: number): Float32Array {
+  const out = new Float32Array(n * 3);
+  for (let i = 0; i < out.length; i += 3) { out[i] = x; out[i + 1] = y; out[i + 2] = z; }
+  return out;
+}
+
+/** Licht der Stirnseiten: erste Hälfte nach links, zweite nach rechts */
+function capNormals(pos: Float32Array): Float32Array {
+  const nrm = flatNormals(pos.length / 3, 1, 0, 0);
+  for (let i = 0; i < pos.length / 2; i += 3) nrm[i] = -1;
+  return nrm;
+}
+/** Licht der vier Seiten eines Blocks: vorne, rechts, hinten, links (je 6 Ecken) */
+const sideNormals = [[0, -1], [1, 0], [0, 1], [-1, 0]].flatMap(([x, y]) => Array(6).fill([x, y, 0]).flat());
+
+/** Körper aus Rust (partsmesh.rs) als Netze: Deckel, Boden, Seiten */
+function rustBody(o: RustBody, z1: number, top: { tex?: HTMLCanvasElement; mat?: Material; surface?: number }, side: RGB, bottom: RGB,
   offset: [number, number, number], sideLook = true): Mesh[] {
   const [T, B, S] = bodyShell(z1, top, side, bottom, offset, sideLook);
-  T.pos = Array.from(o.top); T.uv = Array.from(o.uv); B.pos = Array.from(o.bottom);
-  S.pos = Array.from(o.side); S.nrm = Array.from(o.sideN);
-  for (let k = 0; k < o.top.length / 3; k++) { T.nrm.push(0, 0, 1); B.nrm.push(0, 0, -1); }
+  const n = o.top.length / 3;
+  T.pos = o.top; T.nrm = flatNormals(n, 0, 0, 1); T.uv = o.uv;
+  B.pos = o.bottom; B.nrm = flatNormals(n, 0, 0, -1);
+  S.pos = o.side; S.nrm = o.sideN;
   return [T, B, S];
 }
 
@@ -156,29 +149,14 @@ function wrapTexture(shapes: any[], m: Material, pxPerMm: number, along: "x" | "
 /** Rundes Teil (Achse entlang x), die Mitte der Zeichnung zeigt nach vorn (zur Kamera, −y) */
 export function cylinderScene(shapes: any[], m: Material, diameter: number, along: "x" | "y" = "x"): Mesh[] {
   const { tex, lenMm, yc } = wrapTexture(shapes, m, 6, along);
-  const R = diameter / 2, N = 160, circ = circumference();
-  const shift = (yc / circ) * Math.PI * 2;
+  const R = diameter / 2, circ = circumference();
+  const rs = cylinderRust(lenMm, R, (yc / circ) * Math.PI * 2);
+  if (!rs) { console.warn("3D cylinder: Rust gave no answer"); return []; }
   // Material wie die Simulation, die Zeichnung liegt als Bild darüber
-  const side: Mesh = { pos: [], nrm: [], uv: [], tex, look: { mat: m, kind: 2, uvmm: [lenMm, circ] } };
-  const P = (x: number, th: number) => { const a = th - shift; return [x, -R * Math.cos(a), R * Math.sin(a)]; };
-  const Nn = (th: number) => { const a = th - shift; return [0, -Math.cos(a), Math.sin(a)]; };
-  for (let j = 0; j < N; j++) {
-    const t0 = (j / N) * Math.PI * 2, t1 = ((j + 1) / N) * Math.PI * 2;
-    // Bildzeile: oben im Bild = großes y der Zeichnung; θ wächst nach oben (vorn), y der Zeichnung auch
-    const v0 = 1 - j / N, v1 = 1 - (j + 1) / N;
-    const quad: [number, number, number, number][] = [[0, t0, 0, v0], [lenMm, t0, 1, v0], [lenMm, t1, 1, v1], [0, t0, 0, v0], [lenMm, t1, 1, v1], [0, t1, 0, v1]];
-    for (const [x, th, u, v] of quad) { side.pos.push(...P(x, th)); side.nrm.push(...Nn(th)); side.uv!.push(u, v); }
-  }
-  const caps: Mesh = { pos: [], nrm: [], color: col(m.core ?? m.base, 0.88), look: { mat: m, kind: 1 } };
-  for (const [x, nx] of [[0, -1], [lenMm, 1]] as const) for (let j = 0; j < N; j++) {
-    const t0 = (j / N) * Math.PI * 2, t1 = ((j + 1) / N) * Math.PI * 2;
-    caps.pos.push(x, 0, 0, ...P(x, t0), ...P(x, t1));
-    for (let k = 0; k < 3; k++) caps.nrm.push(nx, 0, 0);
-  }
+  const side: Mesh = { pos: rs.pos, nrm: rs.nrm, uv: rs.uv, tex, look: { mat: m, kind: 2, uvmm: [lenMm, circ] } };
+  const caps: Mesh = { pos: rs.caps, nrm: capNormals(rs.caps), color: col(m.core ?? m.base, 0.88), look: { mat: m, kind: 1 } };
   return [side, caps];
 }
-
-const MAX_QUADS = 160_000;
 
 /**
  * Fräsergebnis (carveSim.ts) als Körper: Oberfläche mit Holzbild und Schatten nach Tiefe, Unterseite, Seiten.
@@ -189,10 +167,8 @@ export function carveScene(r: CarveResult, m: Material, thickness: number): Mesh
   // alles in einem Rust-Aufruf (carvescene.rs) – Mittelwerte, Netz mit glattem Rand, Unterseite, Seiten
   const rs = carveSceneRust(r, { t: thickness });
   if (!rs) return [];   // Rust antwortet nicht: nichts zeigen
-  const bottom: Mesh = { pos: Array.from(rs.a), nrm: [], color: col(m.base, 0.75), look: { mat: m, kind: 2 } };
-  for (let q = 0; q < rs.a.length / 3; q++) bottom.nrm.push(0, 0, -1);
-  const side: Mesh = { pos: Array.from(rs.b), nrm: [], color: col(m.core ?? m.base, 0.8), look: { mat: m, kind: 1, top: T } };
-  for (const [nx2, ny2] of [[0, -1], [1, 0], [0, 1], [-1, 0]]) for (let q = 0; q < 6; q++) side.nrm.push(nx2, ny2, 0);
+  const bottom: Mesh = { pos: rs.a, nrm: flatNormals(rs.a.length / 3, 0, 0, -1), color: col(m.base, 0.75), look: { mat: m, kind: 2 } };
+  const side: Mesh = { pos: rs.b, nrm: sideNormals, color: col(m.core ?? m.base, 0.8), look: { mat: m, kind: 1, top: T } };
   return [{ pos: [], nrm: [], color: col(m.base, 0.9), data: rs.data, index: rs.index, look: { mat: m, kind: 0, top: T, deep: T } }, bottom, side];
 }
 
@@ -202,18 +178,13 @@ export function carveScene(r: CarveResult, m: Material, thickness: number): Mesh
  * die Oberfläche glatt; links und rechts ein Stück ungefrästes Material.
  */
 export function cylinderCarveScene(r: CarveResult, m: Material, diameter: number): Mesh[] {
-  const R = diameter / 2, circ = Math.PI * diameter, margin = 3;
+  const R = diameter / 2;
   // Tiefe der Abwicklung, Netz mit glattem Rand und Stirnseiten in einem Rust-Aufruf (carvescene.rs)
   const rs = carveSceneRust(r, { d: diameter });
   if (!rs) return [];   // Rust antwortet nicht: nichts zeigen
-  const lenMm = r.nx * r.cell + 2 * margin;
-  const f = Math.max(1, Math.sqrt((lenMm / r.cell) * (circ / r.cell) / MAX_QUADS));
-  const NT = Math.max(24, Math.ceil(circ / (r.cell * f))), ds = circ / NT, NX = Math.max(2, Math.ceil(lenMm / ds) + 1);
   const side: Mesh = { pos: [], nrm: [], data: rs.data, index: rs.index, color: col(m.base, 0.9),
-    look: { mat: m, kind: 0, cyl: R, deep: R, uvmm: [NX * ds, (NT + 1) * ds] } };
-  const caps: Mesh = { pos: Array.from(rs.a), nrm: [], color: col(m.core ?? m.base, 0.88), look: { mat: m, kind: 1 } };
-  const half = rs.a.length / 18;
-  for (let q = 0; q < rs.a.length / 3; q++) caps.nrm.push(q < half * 3 ? -1 : 1, 0, 0);
+    look: { mat: m, kind: 0, cyl: R, deep: R, uvmm: rs.uvmm } };
+  const caps: Mesh = { pos: rs.a, nrm: capNormals(rs.a), color: col(m.core ?? m.base, 0.88), look: { mat: m, kind: 1 } };
   return [side, caps];
 }
 
@@ -222,8 +193,7 @@ export function cylinderCarveScene(r: CarveResult, m: Material, diameter: number
  * rundherum = Umfang − X) – danach wie gewohnt mit cylinderCarveScene zeigen
  */
 export function carveAlongY(r: CarveResult, circ: number): CarveResult {
-  const nx = r.ny, ny = r.nx;
-  const h = new Float32Array(nx * ny);
-  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) h[j * nx + i] = r.h[i * r.nx + (r.nx - 1 - j)];
-  return { ...r, nx, ny, x0: r.y0, y0: circ - (r.x0 + r.nx * r.cell), h };
+  const h = turnGridRust(r.h, r.nx, r.ny);
+  if (!h) throw new Error("grid_turn: Rust (WebAssembly) is not available");
+  return { ...r, nx: r.ny, ny: r.nx, x0: r.y0, y0: circ - (r.x0 + r.nx * r.cell), h };
 }

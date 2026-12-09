@@ -32,22 +32,6 @@ export interface Feature { id: string; seq: number; op: FeatOp; z0: number; h: n
 export interface EvalFeat { op: FeatOp; z0: number; z1: number; region: MultiPolygon; edge?: Edge }
 export interface Slab { z0: number; z1: number; region: MultiPolygon }
 
-/** Von–bis in mm (unten zuerst) */
-export function zRange(f: { z0: number; h: number }): [number, number] {
-  return f.h >= 0 ? [f.z0, f.z0 + f.h] : [f.z0 + f.h, f.z0];
-}
-
-const area = (mp: MultiPolygon) => {
-  let a = 0;
-  for (const poly of mp) poly.forEach((r, i) => {
-    let s = 0;
-    for (let k = 0, j = r.length - 1; k < r.length; j = k++) s += r[j][0] * r[k][1] - r[k][0] * r[j][1];
-    a += (i === 0 ? 1 : -1) * Math.abs(s / 2);
-  });
-  return a;
-};
-export const regionArea = area;
-
 /** Scheiben gleicher Fläche von unten nach oben (mit Kanten) – rechnet nur Rust (body3d.rs) */
 export const slabs = (feats: EvalFeat[]): Slab[] => bodyNow(feats).slabs;
 

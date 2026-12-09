@@ -8,7 +8,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
-import { meshFromPositions, meshSummary, meshBody, positionsFromRaw } from "../src/stlMesh.ts";
+import { meshSummary } from "./camParts.ts";
+import { meshFromPositions, meshBody, positionsFromRaw } from "../src/stlMesh.ts";
 import { rustNowBin } from "../src/wasm/rustNow.ts";
 import { meshErrorText } from "../src/importers/meshRust.ts";
 

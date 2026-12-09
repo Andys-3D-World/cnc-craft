@@ -5,6 +5,8 @@ import "./rustGen.ts"; // loads the WebAssembly
 import { rustNow } from "../src/wasm/rustNow.ts";
 import type { DepthIssue, PinCut, PinIssue, PinObstacle, Removal, TwoSidedSetup } from "../src/twoSided.ts";
 import type { Mat } from "../src/linkedCopies.ts";
+import { findBestHeight, sliceMesh, viewCoords, weldMesh, type StlMesh, type StlView } from "../src/stlMesh.ts";
+import type { ToolGeom } from "../src/toolGraphics.ts";
 import { readFileSync } from "node:fs";
 
 type Pt = { x: number; y: number };
@@ -163,6 +165,9 @@ export const leadAtPoint = (p: Pt, tIn: Pt, tOut: Pt, loop: Pt[], ccw: boolean, 
   call<{ plan: LeadPl | null }>("milllead_parts", { op: "leadAtPoint", p: xy(p), tIn: xy(tIn), tOut: xy(tOut), loop: loop.map(xy), ccw, side, o, free }).plan;
 /** Foto-V-Carve: Tiefe für eine Nutbreite (photovcarve.rs; früher depthForWidth in src/photoVcarve.ts) */
 export const depthForWidth = (w: number, o: object): number => gen("depthForWidth", { w, o });
+/** Nutbreite bei einer Tiefe, Höhe des Kegels (photovcarve.rs; früher in src/photoVcarve.ts) */
+export const widthAtDepth = (d: number, o: object): number => gen("widthAtDepth", { d, o });
+export const coneDepth = (o: object): number => gen("coneDepth", { o });
 /** Steifigkeit der Maschine → Faktor auf Zustellung (ap) und Zahnvorschub (fz) (cutdata.rs; früher rigidK in src/routerDial.ts) */
 export const rigidK = (r: unknown): { ap: number; fz: number } => gen("rigidK", { r });
 /** Striche auf dem Lineal (generators.rs; früher rulerTicks in src/scales.ts) */
@@ -435,3 +440,22 @@ export const pieceName = (col: number, row: number): string => call("seam_parts"
 // ---- Generator-Läufe (genrun.rs, gen_run_check; früher src/editor/genRun.ts) ----
 export const sanitizeSettings = (v: any): Record<string, any> | null => rustNow("gen_run_check", { job: { op: "sanitize", v: v ?? null } });
 export const roleOf = (shape: any): string => call("gen_run_check", { job: { op: "role", shape } });
+
+/** Flächenmuster: Fläche aus Konturen (gerade/ungerade), um inset verkleinert (joints.rs offset_area; früher regionOf in src/deco/texture.ts) */
+export const textureRegion = (loops: Pt[][], inset: number): number[][][][] =>
+  gen("offsetArea", { m: loops.map(l => [[...l, l[0]].map(p => [p.x, p.y])]), d: -inset });
+
+/** STL: Modell (Dreiecke, Größe, verschweißte Ecken), automatische Höhe der Ansicht, der Schnitt – für den Vergleich mit den festen Fällen */
+export function stlCheck(mesh: StlMesh, view: StlView, height: number) {
+  const welded = weldMesh(mesh), vc = viewCoords(welded, view);
+  return { triangles: mesh.triangleCount, min: mesh.min, max: mesh.max, vertices: welded.vertexCount, best: findBestHeight(welded, vc), slice: sliceMesh(welded, vc, height) };
+}
+/** Kurzfassung einer Dreiecksliste: Anzahl, Größe, Prüfsumme (FNV-1a über die f32-Bits, wie summary in meshimport.rs) */
+export function meshSummary(mesh: StlMesh) {
+  const p = mesh.positions, bits = new Uint32Array(p.buffer, p.byteOffset, p.length);
+  let h = 2166136261;
+  for (const b of bits) h = Math.imul(h ^ b, 16777619) >>> 0;
+  return { triangles: mesh.triangleCount, min: mesh.min, max: mesh.max, hash: h };
+}
+/** Höhe der Schneide über der Spitze im Abstand r von der Mitte, Infinity = außerhalb (carvesim.rs; früher profile in src/view3d/carveSim.ts) */
+export const profile = (tool: ToolGeom | null) => (r: number): number => call<(number | null)[]>("tool_height", { tool, r: [r] })[0] ?? Infinity;

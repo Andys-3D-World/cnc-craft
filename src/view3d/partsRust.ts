@@ -40,3 +40,34 @@ export function threadsRust(threads: object[], top: number): { wall: Float32Arra
   const f32 = (k: number) => { const v = new Float32Array(res.body, at, k); at += k * 4; return v; };
   return m.map(l => ({ wall: f32(l[0]), wallN: f32(l[1]), caps: f32(l[2]) }));
 }
+
+/** Antwort mit mehreren Listen (Kopf { n: Anzahl Zahlen je Liste }, dann f32) zerlegen */
+function lists(res: { head: any; body: ArrayBuffer } | null, want: number): Float32Array[] | null {
+  const n: number[] | undefined = res?.head?.n;
+  if (!res || !Array.isArray(n) || n.length !== want || res.body.byteLength !== n.reduce((a, v) => a + v, 0) * 4) return null;
+  let at = 0;
+  return n.map(k => { const v = new Float32Array(res.body, at, k); at += k * 4; return v; });
+}
+
+/** eine Fläche (mehrere Polygone mit Löchern) als Körper von z0 bis z1; b = Bereich des Bildes auf dem Deckel */
+export function bodyRust(mp: number[][][][], z0: number, z1: number, b: { x0: number; y0: number; x1: number; y1: number }): RustBody | null {
+  const l = lists(rustNowBin("extrude_body", new TextEncoder().encode(JSON.stringify({ mp, z0, z1, b: [b.x0, b.y0, b.x1, b.y1] }))), 5);
+  return l && { top: l[0], uv: l[1], bottom: l[2], side: l[3], sideN: l[4] };
+}
+
+/** rundes Teil (Achse entlang x): Mantel (Punkte, Licht, Bild u/v) und Stirnseiten (erst links, dann rechts) */
+export function cylinderRust(len: number, r: number, shift: number): { pos: Float32Array; nrm: Float32Array; uv: Float32Array; caps: Float32Array } | null {
+  const l = lists(rustNowBin("cylinder_body", new TextEncoder().encode(JSON.stringify({ len, r, shift }))), 4);
+  return l && { pos: l[0], nrm: l[1], uv: l[2], caps: l[3] };
+}
+
+/** Höhenraster um 90° drehen (Drehachse entlang Y der Zeichnung) → ny × nx Zellen */
+export function turnGridRust(h: Float32Array, nx: number, ny: number): Float32Array | null {
+  const head = new TextEncoder().encode(JSON.stringify({ nx, ny })), n = nx * ny * 4;
+  const buf = new Uint8Array(4 + head.length + n);
+  new DataView(buf.buffer).setUint32(0, head.length, true);
+  buf.set(head, 4);
+  buf.set(new Uint8Array(h.buffer, h.byteOffset, n), 4 + head.length);
+  const res = rustNowBin("grid_turn", buf);
+  return res?.body.byteLength === n ? new Float32Array(res.body) : null;
+}

@@ -12,7 +12,7 @@
  * nicht geht, rechnet carveHere() hier. Beide liefern dasselbe (tests/carveSimRust.test.ts).
  */
 import { rustNowBin } from "../wasm/rustNow.ts";
-import { taperHeight, type ToolGeom } from "../toolGraphics.ts";
+import type { ToolGeom } from "../toolGraphics.ts";
 import { carveInRust, carveJob, decodeCarve, rustCarveOn } from "./carveRust.ts";
 
 export interface CarveResult {
@@ -25,28 +25,6 @@ export interface CarveResult {
 }
 
 const MAX_CELLS = 5_000_000;
-
-export interface Kernel { di: Int32Array; dj: Int32Array; dz: Float32Array; dist: Float32Array; R: number }
-
-/** Höhe der Schneide über der Spitze im Abstand r von der Mitte (Infinity = außerhalb) */
-export function profile(tool: ToolGeom | null): (r: number) => number {
-  const R = Math.max(0.05, (tool?.diameter ?? 3) / 2);
-  const type = tool?.type ?? "endmill";
-  if (type === "ball") return r => (r > R ? Infinity : R - Math.sqrt(Math.max(0, R * R - r * r)));
-  if (type === "bullnose") {
-    const cr = Math.min(R, Math.max(0, tool?.cornerR ?? 0)), flat = R - cr;
-    return r => (r > R ? Infinity : r <= flat ? 0 : cr - Math.sqrt(Math.max(0, cr * cr - (r - flat) ** 2)));
-  }
-  if (type === "vbit" || type === "chamfer" || type === "countersink" || type === "drill" || type === "spotdrill") {
-    const half = ((tool?.angle || (type === "drill" ? 118 : 90)) * Math.PI) / 360;
-    const tr = Math.min(R, Math.max(0, (tool?.tipDia ?? 0) / 2)), k = 1 / Math.tan(Math.max(0.05, half));
-    return r => (r > R ? Infinity : r <= tr ? 0 : (r - tr) * k);
-  }
-  if (type === "taper" && tool) return r => (r > R ? Infinity : taperHeight(tool, r));
-  return r => (r > R ? Infinity : 0);
-}
-
-
 
 /**
  * @param tools      Fräser je Abschnitt (Abschnitt = zwischen zwei Werkzeugwechseln); fehlt einer: 3-mm-Schaftfräser

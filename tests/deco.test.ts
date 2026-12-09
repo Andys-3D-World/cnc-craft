@@ -1,13 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { regionOf, TEXTURE_KINDS } from "../src/deco/texture.ts";
+import { TEXTURE_KINDS } from "../src/deco/texture.ts";
 import { makeTexture } from "./rustGen.ts";
 import { inradius, mouldLines, ridgeDepth } from "./camParts.ts"; // only in Rust (deco.rs)
 import { MOULD_KINDS, STANDING, type MouldOpts } from "../src/deco/moulding.ts";
-import { cutterZ, decoNesting as nesting, lanes, leftover, offsetOpen, profileZ, ridgeHeight } from "./camParts.ts"; // only in Rust (deco.rs)
+import { cutterZ, decoNesting as nesting, lanes, leftover, offsetOpen, profileZ, ridgeHeight, textureRegion } from "./camParts.ts"; // only in Rust (deco.rs)
 import { offsetPolygon } from "../src/polyOffset.ts";
 
-import { profile } from "../src/view3d/carveSim.ts";
+import { profile } from "./camParts.ts"; // only in Rust (carvesim.rs)
 import { lintGcode } from "../src/gcodeLint.ts";
 import { distToPath, pointInPoly } from "./geomCheck.ts"; // the tests' own reference (the program: only Rust)
 
@@ -36,7 +36,7 @@ test("texture: straight lines have the spacing, same seed gives the same dots, l
   assert.equal(d(3), d(3)); assert.notEqual(d(3), d(4));
   assert.equal(makeTexture([sq(0, 0, 3000, 3000)], { kind: "lines", spacing: 0.1, angle: 0, inset: 0, seed: 1 }).tooMany, true);
   assert.deepEqual(makeTexture([], { kind: "lines", spacing: 1, angle: 0, inset: 0, seed: 1 }), { lines: [], dots: [], tooMany: false });
-  assert.equal(regionOf([sq(0, 0, 4, 4)], 3).length, 0);
+  assert.equal(textureRegion([sq(0, 0, 4, 4)], 3).length, 0);
 });
 
 // ---------- Grat ----------

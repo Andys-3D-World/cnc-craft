@@ -11,9 +11,7 @@
  * rustNow.ts beim Laden mit). Klappt das Öffnen nicht (Rust fehlt, Programm zu groß, andere Rastermaße), rechnet das
  * Fenster nichts mehr selbst: das Material bleibt dann unberührt, die Konsole sagt warum.
  */
-import type { SimProgram } from "./gcodeParser.ts";
-import type { LiveCarve, LiveCarveOptions, RemoteCarve } from "./simCarve.ts";
-import { liveCarveBody } from "./simCarveRust.ts";
+import type { LiveCarve, RemoteCarve } from "./simCarve.ts";
 import { importInApp } from "../importers/importRust.ts";
 import { rustNow, rustNowBin, rustNowRaw, rustNowReady } from "../wasm/rustNow.ts";
 
@@ -221,11 +219,9 @@ const sameGrid = (c: LiveCarve, f: CarveInfo | undefined) =>
 
 /**
  * In der App: Rust rechnet den Materialabtrag dieses LiveCarve. Bis Rust bereit ist, wartet das Raster; geht es nicht,
- * bleibt das Material unberührt.
+ * bleibt das Material unberührt. body = das Programm als Rohdaten (liveCarveBody).
  */
-export function carveInRust(c: LiveCarve, p: SimProgram, o: LiveCarveOptions): void {
-  const body = liveCarveBody(p, o, [0, 0], undefined, true); // Zeilen als Text: spart eine JSON-Liste aller Zeilen
-  if (!body) return;
+export function carveInRust(c: LiveCarve, body: Uint8Array): void {
   if (!importInApp()) {
     // Browser: Sitzung im WebAssembly, sofort
     if (!rustNowReady()) return;

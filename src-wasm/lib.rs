@@ -13,6 +13,7 @@ pub mod carvescene;
 pub mod partsmesh;
 pub mod stlshade;
 pub mod imgextra;
+pub mod shellout;
 pub mod toolprofile;
 pub mod gcode3d;
 pub mod facing;
@@ -253,6 +254,13 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
         "mill_job" => milljob::run(a)?,
         // Umriss eines Fräsers im Werkzeug-Dialog (toolprofile.rs, früher cutterProfile/fullProfile in src/toolGraphics.ts)
         "tool_profile" => toolprofile::run(&a["g"]),
+        // Bild als Form (imgextra.rs, früher in src/raster/imageShape.ts): Größe, Raster, Ausschnitte
+        "img_geo" => imgextra::geo(a)?,
+        // Fläche der geschlossenen Formen nach Gerade/Ungerade (solid.rs): { region } | { error }
+        "solid_region" => match jsmath::with_window(|| solid::region_of(a.get("shapes").and_then(|v| v.as_array()).map(|v| v.as_slice()).unwrap_or(&[]))) {
+            Ok(r) => json!({ "region": r }),
+            Err(e) => json!({ "error": e }),
+        },
         // Planfräsen (facing.rs, früher facingPath in src/facing.ts und facingGcode in src/ui/facingDialog.ts)
         "facing_path" => facing::path_json(&a["p"]),
         // WLAN-Zugangsdaten ans Board (wifiplan.rs, früher src/wifiCodec.ts): { op: plan | analyze | hostSlug | hostLine |
@@ -302,6 +310,17 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
         }
         "lathe_generate" => json!(lathe::generate(&parse(a, "job")?)?),
         "lathe_plan" => json!(lathe::plan_for(&parse(a, "job")?)?),
+        // Drehbank-Ansicht: Fahrten aus dem Plan (lathesim.rs)
+        "lathe_plan_moves" => {
+            let runs: Vec<Vec<(f64, f64, bool)>> = parse(a, "runs")?;
+            json!(lathesim::plan_moves(&runs, parse(a, "z")?, parse(a, "r")?))
+        }
+        // Simulation: Fräser mit Schaft und Spannzange, Höhe der Schneide an den Stellen r (null = außerhalb) – simcarve.rs
+        "tool_holder" => simcarve::holder_json(a.get("tool").and_then(|v| serde_json::from_value(v.clone()).ok()).as_ref()),
+        "tool_height" => {
+            let t: Option<simcarve::ToolGeom> = a.get("tool").and_then(|v| serde_json::from_value(v.clone()).ok());
+            json!(parse::<Vec<f64>>(a, "r")?.iter().map(|&r| simcarve::tool_height(t.as_ref(), r)).collect::<Vec<_>>())
+        }
         "lathe_state" => lathe::material_state(&parse(a, "job")?),
         // Drehbank für die Tests: Raster, Schneidenform, Abtragen (lathe.rs) und die Simulation (lathesim.rs) – früher
         // makeGrid/toolEdge/dilate/sweep in src/lathe/turn.ts und LatheReplay/partMeshes in src/lathe/latheSim.ts
@@ -664,6 +683,8 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
                 };
                 json!({ "m": reimport::fit_similar(&pts("from")?, &pts("to")?, parse(a, "tol")?) })
             }
+            "widthAtDepth" => json!(photovcarve::width_at_depth(parse(a, "d")?, &parse(a, "o")?)),
+            "coneDepth" => json!(photovcarve::cone_depth(&parse(a, "o")?)),
             "depthForWidth" => json!(photovcarve::depth_for_width(parse(a, "w")?, &parse(a, "o")?)),
             "rigidK" => {
                 let (ap, fz) = cutdata::rigid_k(a.get("r").unwrap_or(&Value::Null));
@@ -1030,6 +1051,7 @@ fn stl_run(a: &Value) -> Result<Value, String> {
             Some("best") => Ok(json!(stlslice::find_best_height(m, vc, slab, a.get("samples").and_then(|v| v.as_u64()).unwrap_or(40) as usize))),
             Some("features") => Ok(stlslice::recognize_features(m, vc, slab)),
             Some("levels") => Ok(json!(stlslice::floor_levels(m, vc))),
+            Some("range") => Ok(json!({ "minW": vc.min_w, "maxW": vc.max_w })),
             _ => Err("stl: op".into()),
         }
     })
@@ -1041,6 +1063,8 @@ fn dispatch_raw(cmd: &str, data: &[u8]) -> Result<Value, String> {
         "stl_open" => stl_open(data),
         // Materialabtrag der Simulation (simcarve.rs) wie live_carve_open in der App: das Programm als Rohdaten
         "live_carve_open" => simcarve::session_open(data),
+        // Material-Platte (stockgrid.rs): Raster (ein Byte je Zelle) → Lauflängen-Text
+        "stock_encode" => Ok(json!(stockgrid::encode(data))),
         // PDF sofort im Fenster lesen (Rohdaten hin, { ok: … } zurück)
         // Bild nachzeichnen sofort im Fenster: Auftrag wie traceBody() (Kopf + Graustufen), Antwort { otsu, paths }
         // Text-Werkzeug: Umrisse der gezeichneten Buchstaben (Kopf {w, h, mmPerPx} + Graustufen)
@@ -1189,6 +1213,12 @@ fn bin_with_head(head: &Value, lists: &[&[u8]]) -> Vec<u8> {
     }
     out
 }
+/// Auftrag zerlegen: u32 Kopflänge, Kopf (JSON), dann Rohdaten
+fn head_body(data: &[u8]) -> Result<(Value, &[u8]), String> {
+    let n = u32::from_le_bytes(data.get(..4).ok_or("no header")?.try_into().map_err(|_| "no header")?) as usize;
+    let head = serde_json::from_slice(data.get(4..4 + n).ok_or("header too short")?).map_err(|e| e.to_string())?;
+    Ok((head, &data[4 + n..]))
+}
 fn le_f32(v: &[f32]) -> Vec<u8> {
     v.iter().flat_map(|x| x.to_le_bytes()).collect()
 }
@@ -1284,6 +1314,30 @@ fn dispatch_bin(cmd: &str, data: &[u8]) -> Result<Vec<u8>, String> {
             })
         }
         "rotary_wrap" => rotary_wrap(data),
+        // Material-Platte: Kopf { len } + Lauflängen-Text → ein Byte je Zelle
+        "stock_decode" => {
+            let (head, body) = head_body(data)?;
+            let len = head.get("len").and_then(|v| v.as_u64()).filter(|n| *n <= 1 << 28).ok_or("stock_decode: len")? as usize;
+            Ok(bin_with_head(&json!({}), &[&stockgrid::decode(std::str::from_utf8(body).map_err(|e| e.to_string())?, len)]))
+        }
+        // Dreiecksliste (f32, 9 je Dreieck) prüfen und messen (meshimport.rs): Kopf { ok, min, max } (leer: null-Werte)
+        "mesh_check" => {
+            let f: Vec<f32> = data.chunks_exact(4).map(|c| f32::from_le_bytes(c.try_into().unwrap())).collect();
+            let s = meshimport::summary(&f);
+            let ok = !f.is_empty() && data.len() % 36 == 0 && f.iter().all(|v| v.is_finite());
+            Ok(bin_with_head(&json!({ "ok": ok, "min": s.min, "max": s.max }), &[]))
+        }
+        // Körper für Anzeige und STL-Datei (shellout.rs): Kopf { op: normals | bounds | stl, header? }, dann die Dreiecke als f64
+        "shells" => {
+            let (head, body) = head_body(data)?;
+            let t: Vec<f64> = body.chunks_exact(8).map(|c| f64::from_le_bytes(c.try_into().unwrap())).collect();
+            match head.get("op").and_then(|v| v.as_str()) {
+                Some("normals") => Ok(bin_with_head(&json!({}), &[&le_f32(&shellout::normals(&t))])),
+                Some("bounds") => Ok(bin_with_head(&json!({ "b": shellout::bounds(&t) }), &[])),
+                Some("stl") => Ok(bin_with_head(&json!({}), &[&shellout::stl(&t, head.get("header").and_then(|v| v.as_str()).unwrap_or(""))])),
+                _ => Err("shells: op".into()),
+            }
+        }
         // Fräsergebnis als Netz (carvemesh.rs): Kopf (u32 Länge + JSON { nx, ny, x0, y0, cs, t, smooth, cyl?, shift? }), dann die Höhen als f32.
         // Antwort: Kopf { verts, n }, dann je Eckpunkt 8 × f32, dann n Eckennummern als u32
         "carve_surface" => {
@@ -1361,6 +1415,79 @@ fn dispatch_bin(cmd: &str, data: &[u8]) -> Result<Vec<u8>, String> {
             }
             Ok(out)
         }
+        // eine Fläche als Körper von z0 bis z1 (partsmesh.rs): JSON { mp, z0, z1, b: [x0, y0, x1, y1] (Bild auf dem Deckel) }.
+        // Antwort: Kopf { n: [Deckel, uv, Boden, Seiten, Licht] Anzahl Zahlen }, dann die Zahlen als f32
+        "extrude_body" => {
+            let a: Value = serde_json::from_slice(data).map_err(|e| e.to_string())?;
+            let mp: polyclip::Multi = parse(&a, "mp")?;
+            let b: [f64; 4] = parse(&a, "b")?;
+            let o = partsmesh::extrude(&mp, parse(&a, "z0")?, parse(&a, "z1")?, partsmesh::Rect { x0: b[0], y0: b[1], x1: b[2], y1: b[3] });
+            let l = [&o.top, &o.uv, &o.bottom, &o.side, &o.side_n];
+            Ok(bin_with_head(&json!({ "n": l.map(|v| v.len()) }), &l.map(|v| le_f32(v)).iter().map(|v| v.as_slice()).collect::<Vec<_>>()))
+        }
+        // Relief-Höhenfeld (relief.rs field_op): Kopf { op, nx, ny, w, h, … } + z als f32 → Kopf { v } + Dreiecke als f32
+        "relief_field" => {
+            let (head, body) = head_body(data)?;
+            let (v, tris) = relief::field_op(&head, body)?;
+            Ok(bin_with_head(&v, &[&le_f32(&tris)]))
+        }
+        // Raster des Materialabtrags fürs Fenster (simcarve.rs): Rohdaten wie live_carve_open → Kopf { grid }, Abschnitte i32
+        "live_grid" => {
+            let (head, sect) = simcarve::grid_answer(data)?;
+            Ok(bin_with_head(&head, &[&sect.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>()]))
+        }
+        // Fahrten der Drehbank aus einem gelesenen Programm (lathesim.rs): Kopf { n, k, tools: [[Nummer, Drehstahl?]] }, dann
+        // x0 z0 x1 z1 als f64, Zeile je Bewegung als u32, die Zeilen als Text. Antwort: z0 r0 z1 r1 als f64, Werkzeug als i32
+        "lathe_moves" => {
+            let (head, body) = head_body(data)?;
+            let (n, k): (usize, f64) = (parse(&head, "n")?, parse(&head, "k")?);
+            let tools: Vec<(f64, bool)> = parse(&head, "tools")?;
+            let at = n.checked_mul(36).filter(|at| *at <= body.len()).ok_or("lathe_moves: data")?;
+            let text = std::str::from_utf8(&body[at..]).map_err(|_| "lathe_moves: text")?;
+            let per_line = lathesim::line_tools(text.split('\n'), &tools);
+            let f: Vec<f64> = body[..n * 32].chunks_exact(8).map(|c| f64::from_le_bytes(c.try_into().unwrap())).collect();
+            let mut out = Vec::with_capacity(at);
+            for (list, div) in [(1, 1.0), (0, k), (3, 1.0), (2, k)] {
+                out.extend(f[list * n..(list + 1) * n].iter().flat_map(|v| (v / div).to_le_bytes()));
+            }
+            for c in body[n * 32..at].chunks_exact(4) {
+                let line = u32::from_le_bytes(c.try_into().unwrap()) as usize;
+                out.extend(per_line.get(line).or(per_line.last()).copied().unwrap_or(-1).to_le_bytes());
+            }
+            Ok(bin_with_head(&json!({}), &[&out]))
+        }
+        // Bahnen der Drehbank als Linien (lathesim.rs): Kopf { n, side }, dann z0 r0 z1 r1 als f64, Eilgang als u8. Antwort:
+        // Kopf { feed: Anzahl Zahlen }, dann Vorschub und Eilgang als f32
+        "lathe_lines" => {
+            let (head, body) = head_body(data)?;
+            let n: usize = parse(&head, "n")?;
+            if n.checked_mul(33) != Some(body.len()) {
+                return Err("lathe_lines: data".into());
+            }
+            let f = |list: usize, m: usize| f64::from_le_bytes(body[(list * n + m) * 8..][..8].try_into().unwrap());
+            let moves: Vec<lathesim::Move> = (0..n).map(|m| lathesim::Move { z0: f(0, m), r0: f(1, m), z1: f(2, m), r1: f(3, m), rapid: body[n * 32 + m] != 0, tool: -1, line: 0.0 }).collect();
+            let (feed, rapid) = lathesim::path_lines(&moves, parse(&head, "side")?);
+            let f32s = |v: &[f64]| le_f32(&v.iter().map(|x| *x as f32).collect::<Vec<_>>());
+            Ok(bin_with_head(&json!({ "feed": feed.len() }), &[&f32s(&feed), &f32s(&rapid)]))
+        }
+        // rundes Teil (partsmesh.rs): JSON { len, r, shift }. Antwort: Kopf { n: [Mantel, Licht, uv, Stirnseiten] }, dann f32
+        "cylinder_body" => {
+            let a: Value = serde_json::from_slice(data).map_err(|e| e.to_string())?;
+            let (len, r, shift) = (parse(&a, "len")?, parse(&a, "r")?, parse(&a, "shift")?);
+            jsmath::install_window(&window_trig::TRIG);
+            let l = jsmath::with_window(|| partsmesh::cylinder(len, r, shift));
+            Ok(bin_with_head(&json!({ "n": l.each_ref().map(|v| v.len()) }), &l.each_ref().map(|v| le_f32(v)).iter().map(|v| v.as_slice()).collect::<Vec<_>>()))
+        }
+        // Höhenraster um 90° drehen (partsmesh.rs): Kopf { nx, ny } + f32 → f32 (ny × nx)
+        "grid_turn" => {
+            let (head, body) = head_body(data)?;
+            let (nx, ny): (usize, usize) = (parse(&head, "nx")?, parse(&head, "ny")?);
+            if nx.checked_mul(ny).and_then(|n| n.checked_mul(4)) != Some(body.len()) {
+                return Err("grid_turn: grid".into());
+            }
+            let h: Vec<f32> = body.chunks_exact(4).map(|c| f32::from_le_bytes(c.try_into().unwrap())).collect();
+            Ok(bin_with_head(&json!({}), &[&le_f32(&partsmesh::turn_grid(&h, nx, ny))]))
+        }
         // Gewindeflanken für die 3D-Ansicht (partsmesh.rs): JSON { top, threads: [{ cx, cy, P, length, majorD, minorD,
         // internal, left }] }. Antwort: Kopf { m: [[Flanken, Licht, Ringe] Anzahl Zahlen] }, dann die Zahlen als f32
         "thread_meshes" => {
@@ -1384,14 +1511,18 @@ fn dispatch_bin(cmd: &str, data: &[u8]) -> Result<Vec<u8>, String> {
             }
             Ok(out)
         }
-        // Fußabdruck einer Form auf der Platte (stockgrid.rs): JSON { shape, grid, R }. Antwort: Kopf { n }, dann n Zellen
+        // Fußabdruck einer Form auf der Platte (stockgrid.rs): JSON { shape, grid, R }. Antwort: Kopf { n, c: [von, bis], r: [von, bis] }, dann n Zellen
         // als i32-Paare (Spalte, Zeile) für footprintRust in stockCore.ts
         "stock_footprint" => {
             let a: Value = serde_json::from_slice(data).map_err(|e| e.to_string())?;
             let g: stockgrid::Grid = parse(&a, "grid")?;
             let big_r = a.get("R").and_then(|v| v.as_f64()).unwrap_or(f64::NAN);
             let cells = stockgrid::footprint_flat(a.get("shape").unwrap_or(&Value::Null), &g, big_r);
-            let head = json!({ "n": cells.len() / 2 }).to_string();
+            let range = |k: usize| {
+                let it = || cells.iter().skip(k).step_by(2);
+                json!([it().min(), it().max()])
+            };
+            let head = json!({ "n": cells.len() / 2, "c": range(0), "r": range(1) }).to_string();
             let mut out = (head.len() as u32).to_le_bytes().to_vec();
             out.extend(head.as_bytes());
             for v in &cells {
@@ -1517,7 +1648,7 @@ fn dispatch_bin(cmd: &str, data: &[u8]) -> Result<Vec<u8>, String> {
                 Some("flat") if f("t").is_finite() => carvescene::flat(&r, f("t")),
                 _ => return Err("carve_scene: kind".into()),
             };
-            let head = json!({ "verts": s.surf.data.len() / 8, "n": s.surf.index.len(), "a": s.a.len(), "b": s.b.len() }).to_string();
+            let head = json!({ "verts": s.surf.data.len() / 8, "n": s.surf.index.len(), "a": s.a.len(), "b": s.b.len(), "uvmm": s.uvmm }).to_string();
             let mut out = (head.len() as u32).to_le_bytes().to_vec();
             out.extend(head.as_bytes());
             out.reserve((s.surf.data.len() + s.surf.index.len() + s.a.len() + s.b.len()) * 4);
@@ -1619,13 +1750,19 @@ fn dispatch_bin(cmd: &str, data: &[u8]) -> Result<Vec<u8>, String> {
                 Some("gray") => Ok(floats(&imgextra::to_gray(body))),
                 Some("auto") => {
                     let a = imgextra::auto_adjust(&g()?, head.get("strong").and_then(|v| v.as_bool()).unwrap_or(false));
-                    Ok(answer(json!({ "black": a.black, "white": a.white, "gamma": a.gamma, "local": a.local })))
+                    Ok(answer(json!({ "black": a.black, "white": a.white, "gamma": a.gamma, "local": a.local, "contrast": a.contrast, "sharpen": a.sharpen })))
                 }
                 Some("stats") => {
                     let s = imgextra::stats(&g()?, parse(&head, "w")?, parse(&head, "h")?);
                     Ok(answer(json!({ "mean": s[0], "contrast": s[1], "detail": s[2], "clipped": s[3] })))
                 }
                 Some("lut") => Ok(floats(&imgraster::curve_lut(&parse::<Vec<Vec<f64>>>(&head, "pts")?))),
+                Some("identity") => Ok(answer(json!({ "ok": imgraster::curve_is_identity(parse::<Option<Vec<Vec<f64>>>>(&head, "pts")?.as_ref()) }))),
+                // Vorschau-Pixel (RGBA); tint: [r, g, b] = in dieser Farbe, so deckend wie gebrannt
+                Some("pixels") => {
+                    let tint: Option<[f64; 3]> = head.get("tint").and_then(|v| serde_json::from_value(v.clone()).ok());
+                    Ok(bin_with_head(&json!({}), &[&imgextra::pixels(&g()?, tint)]))
+                }
                 _ => Err("imgraster_info: op".into()),
             }
         }

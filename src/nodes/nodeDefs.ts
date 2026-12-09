@@ -17,7 +17,7 @@ import { getLayers } from "../laserLayers";
 import { app } from "../editor/editorState";
 import { t } from "../i18n/i18n";
 import { RASTER_METHODS, CELL_METHODS, NO_ADJUST } from "../raster/dither";
-import { toImageUV, imageSizeMm } from "../raster/imageShape";
+import { toImageUVs, imageSizeMm } from "../raster/imageShape";
 import { PX, num, fresh, cloneImage } from "./nodeUtil";
 import { MORE_NODES } from "./moreNodes";
 
@@ -454,7 +454,7 @@ const defs: NodeDef[] = [
       if (!i.image) return { image: null };
       const im = imageFor(i.image, ctx.node.id);
       const rings = closedRings(i.shapes);
-      if (rings.length) im.img.mask = rings.map(r => r.map(q => toImageUV(im, q)));
+      if (rings.length) im.img.mask = rings.map(r => toImageUVs(im, r));
       else { delete im.img.mask; if ((i.shapes as any[]).length) ctx.warn("mask.needContour"); }
       return { image: im };
     }

@@ -1,5 +1,5 @@
 /**
- * FOTO MIT DEM V-STICHEL – reine Rechnung, Tests in tests/millPack.test.ts
+ * FOTO MIT DEM V-STICHEL – gerechnet in Rust (photovcarve.rs), Tests in tests/millPack.test.ts
  *
  * Das Bild wird mit parallelen Linien im festen Abstand graviert. Je dunkler eine Stelle, desto tiefer – und damit
  * breiter – schneidet der V-Stichel dort: Nutbreite = Abstand × Dunkelheit, Tiefe = (Breite − Spitze) / (2 · tan(halber Winkel)).
@@ -26,29 +26,6 @@ export interface PhotoPlan {
   clipped: number;
   lines: number;
 }
-
-/** Höhe des Kegels: tiefer kann der Stichel keine V-Nut schneiden */
-export function coneDepth(o: Pick<PhotoOpts, "angle" | "tipDia" | "toolDia">): number {
-  return Math.max(0, (o.toolDia - o.tipDia) / 2 / Math.tan(half(o.angle)));
-}
-const half = (angle: number) => Math.max(10, Math.min(170, angle)) / 2 * Math.PI / 180;
-
-/** Breite der Nut bei dieser Tiefe */
-export function widthAtDepth(d: number, o: Pick<PhotoOpts, "angle" | "tipDia">): number {
-  return d > 0 ? Math.max(0, o.tipDia) + 2 * d * Math.tan(half(o.angle)) : 0;
-}
-
-/** mehr Punkte als das werden nicht gerechnet (riesige Datei) */
-const MAX_POINTS = 3_000_000;
-
-/** Wie fein entlang der Linie abgetastet wird (mm) */
-export const sampleStep = (spacing: number) => Math.max(0.05, Math.min(0.3, spacing / 3));
-
-/** Punkte einer Linie zu groß für einen Job? (Vorschau auf die Menge, ohne zu rechnen) */
-export function tooMuch(o: Pick<PhotoOpts, "w" | "h" | "spacing">): boolean {
-  return !(o.spacing > 0) || o.w * o.h / (o.spacing * sampleStep(o.spacing)) > MAX_POINTS;
-}
-
 
 export interface PhotoOut { plan: PhotoPlan; lines: string[]; cut: number; air: number; width: number }
 

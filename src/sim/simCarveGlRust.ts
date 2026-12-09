@@ -11,7 +11,7 @@ import { cornerRadius, faces, perimeter } from "../rotaryStock";
 import type { Material } from "../materialView";
 import type { ToolHolder } from "./simCarve";
 import type { ToolGeom } from "../toolGraphics";
-import { profile } from "../view3d/carveSim";
+import { rustNow } from "../wasm/rustNow.ts";
 import { rustMillMesh } from "../toolRust.ts";
 
 export interface MaterialView {
@@ -36,12 +36,10 @@ export interface MachineEnv { bedW: number; bedH: number; zones: { pts: { x: num
  * (toolmesh.rs über toolRust.ts); ohne Antwort fehlt nur das Bild des Fräsers.
  */
 export function toolMesh(tl: ToolGeom | null, hd: ToolHolder): { solid: Float32Array; ghost: Float32Array } {
-  const f = profile(tl), R = hd.R;
-  const outline: [number, number][] = [];
-  for (let k = 0; k <= 14; k++) {
-    const r = (k / 14) * R, z = f(r);
-    outline.push([r, Number.isFinite(z) ? Math.min(z, hd.fluteLen) : 0]);
-  }
+  const R = hd.R, at = Array.from({ length: 15 }, (_, k) => (k / 14) * R);
+  // Höhe der Schneide dort (simcarve.rs tool_height; null = außerhalb)
+  const z = rustNow<(number | null)[]>("tool_height", { tool: tl, r: at });
+  const outline: [number, number][] = at.map((r, k) => [r, Math.min(z?.[k] ?? 0, hd.fluteLen)]);
   outline.push([R, hd.fluteLen]);
   return rustMillMesh(tl, hd, outline) ?? { solid: new Float32Array(0), ghost: new Float32Array(0) };
 }

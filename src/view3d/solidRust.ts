@@ -7,7 +7,8 @@
 import { readInRust } from "../importers/importRust.ts";
 import type { Shell, SolidPart } from "./solid.ts";
 
-const lean = (s: any) => Object.fromEntries(Object.entries(s).filter(([, v]) => !(typeof v === "string" && v.length > 10000)));
+/** Form ohne lange Texte (Bilddaten) */
+export const lean = (s: any) => Object.fromEntries(Object.entries(s).filter(([, v]) => !(typeof v === "string" && v.length > 10000)));
 export const partsForRust = (parts: SolidPart[]) => JSON.parse(JSON.stringify(parts.map(p => ({ kind: p.kind, value: p.value, shapes: p.shapes.map(lean) }))));
 export const shellsSummary = (shells: Shell[]) => shells.map(s => ({ kind: s.kind, tris: [...s.tris] }));
 

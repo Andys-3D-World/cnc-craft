@@ -6,7 +6,6 @@
  * tests/carveToolsRust.test.ts vergleicht mit festen Antworten der früheren Rechnung.
  */
 import { rustNowBin } from "../wasm/rustNow.ts";
-import { toolSections } from "./simCarve.ts";
 
 export type CarveKind3 = "ball" | "vbit" | "drill" | "endmill";
 /** je Abschnitt: null = nichts gefunden, lib = Nummer in names, sonst Fräser aus dem Durchmesser */
@@ -26,5 +25,5 @@ export function carveHits(lines: string[], names: string[], tpls: string[]): Car
   const r = rustNowBin("carve_tools", buf);
   if (r && Array.isArray(r.head)) return r.head as CarveHit[];
   console.warn("carve_tools: keine Antwort von Rust – Standard-Fräser");
-  return new Array(toolSections(lines)[lines.length] + 1).fill(null);
+  return [null];
 }

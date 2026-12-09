@@ -18,10 +18,10 @@ export function threadMeshes(threads: ThreadInfo[], top: number, color: [number,
   if (rs) {
     const out: Mesh[] = [];
     for (const t of rs) {
-      const caps: Mesh = { pos: Array.from(t.caps), nrm: [], color };
-      const half = t.caps.length / 6;
-      for (let k = 0; k < t.caps.length / 3; k++) caps.nrm.push(0, 0, k < half ? 1 : -1);
-      out.push({ pos: Array.from(t.wall), nrm: Array.from(t.wallN), color }, caps);
+      // Ringe: erste Hälfte oben (Licht nach oben), zweite unten
+      const nrm = new Float32Array(t.caps.length);
+      for (let k = 2; k < nrm.length; k += 3) nrm[k] = k < nrm.length / 2 ? 1 : -1;
+      out.push({ pos: t.wall, nrm: t.wallN, color }, { pos: t.caps, nrm, color });
     }
     return out;
   }

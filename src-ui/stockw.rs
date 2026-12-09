@@ -332,6 +332,10 @@ pub fn stock_panel_init(host: JsValue) -> Result<(), JsValue> {
                 .and_then(|s| s.as_string())
                 .and_then(|s| serde_json::from_str(&s).ok())
                 .unwrap_or(Value::Null);
+            if !snap.is_object() {
+                h.log(&h.t("rust.missing"));
+                return;
+            }
             let mut r = json!({ "name": name, "mode": mode });
             if let (Some(o), Some(sn)) = (r.as_object_mut(), snap.as_object()) {
                 for (k, v) in sn {

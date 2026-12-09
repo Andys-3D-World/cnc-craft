@@ -128,6 +128,53 @@ pub fn field_to_mesh(f: &HeightField) -> Vec<f32> {
     out
 }
 
+/// Für die Ansicht: Fläche + Seitenwände hinunter bis bottom (mm, negativ) + Boden als Dreiecke
+#[allow(dead_code)] // nur im Fenster (WebAssembly)
+pub fn preview_tris(f: &HeightField, bottom: f64) -> Vec<f32> {
+    let (nx, ny, z) = (f.nx, f.ny, &f.z);
+    let dx = f.w / (nx - 1) as f64;
+    let dy = f.h / (ny - 1) as f64;
+    let mut out = field_to_mesh(f);
+    out.reserve(2 * (nx - 1 + ny - 1) * 18 + 18);
+    let mut wall = |x0: f64, y0: f64, z0: f32, x1: f64, y1: f64, z1: f32| {
+        let (x0, y0, x1, y1, b) = (x0 as f32, y0 as f32, x1 as f32, y1 as f32, bottom as f32);
+        out.extend([x0, y0, z0, x1, y1, z1, x1, y1, b, x0, y0, z0, x1, y1, b, x0, y0, b]);
+    };
+    for i in 0..nx - 1 {
+        let (x0, x1) = (i as f64 * dx, (i + 1) as f64 * dx);
+        wall(x0, 0.0, z[i], x1, 0.0, z[i + 1]);
+        wall(x1, f.h, z[(ny - 1) * nx + i + 1], x0, f.h, z[(ny - 1) * nx + i]);
+    }
+    for j in 0..ny - 1 {
+        let (y0, y1) = (j as f64 * dy, (j + 1) as f64 * dy);
+        wall(f.w, y0, z[j * nx + nx - 1], f.w, y1, z[(j + 1) * nx + nx - 1]);
+        wall(0.0, y1, z[(j + 1) * nx], 0.0, y0, z[j * nx]);
+    }
+    let (w, h, b) = (f.w as f32, f.h as f32, bottom as f32);
+    out.extend([0.0, 0.0, b, w, h, b, w, 0.0, b, 0.0, 0.0, b, 0.0, h, b, w, h, b]);
+    out
+}
+
+/// Rechnungen am Höhenfeld mit Rohdaten: Kopf { op, nx, ny, w, h, … } und z als f32. Antwort: Kopf { v } und Dreiecke
+#[allow(dead_code)] // nur im Fenster (WebAssembly)
+pub fn field_op(head: &serde_json::Value, z: &[u8]) -> Result<(serde_json::Value, Vec<f32>), String> {
+    use serde_json::{json, Value};
+    let num = |k: &str| head.get(k).and_then(Value::as_f64).ok_or_else(|| k.to_string());
+    let (nx, ny) = (num("nx")? as usize, num("ny")? as usize);
+    if nx < 2 || ny < 2 || nx.checked_mul(ny).and_then(|n| n.checked_mul(4)) != Some(z.len()) {
+        return Err("relief field: size".into());
+    }
+    let z = z.chunks_exact(4).map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]])).collect();
+    let f = HeightField { nx, ny, w: num("w")?, h: num("h")?, z };
+    Ok(match head.get("op").and_then(Value::as_str) {
+        Some("range") => (json!({ "v": field_range(&f) }), vec![]),
+        Some("mesh") => (json!({}), field_to_mesh(&f)),
+        Some("preview") => (json!({}), preview_tris(&f, num("bottom")?)),
+        Some("loss") => (json!({ "v": detail_loss(&f, num("sizeX")?, num("sizeY")?, num("height")?, num("ballR")?) }), vec![]),
+        _ => return Err("relief field: op".into()),
+    })
+}
+
 #[derive(Serialize, Debug, Clone, PartialEq)]
 pub struct DetailLoss {
     pub share: f64,
@@ -600,12 +647,6 @@ pub fn parts(a: &serde_json::Value) -> Result<serde_json::Value, String> {
     let floats = |k: &str| -> Result<Vec<f32>, String> {
         a.get(k).and_then(|v| v.as_array()).ok_or_else(|| k.to_string())?.iter().map(|x| Ok(x.as_f64().unwrap_or(f64::NAN) as f32)).collect()
     };
-    let field = || -> Result<HeightField, String> {
-        let f = a.get("f").ok_or("f")?;
-        let g = |k: &str| f.get(k).and_then(|v| v.as_f64()).ok_or_else(|| k.to_string());
-        let z: Vec<f32> = f.get("z").and_then(|v| v.as_array()).ok_or("z")?.iter().map(|x| x.as_f64().unwrap_or(f64::NAN) as f32).collect();
-        Ok(HeightField { nx: g("nx")? as usize, ny: g("ny")? as usize, w: g("w")?, h: g("h")?, z })
-    };
     let loops = || -> Result<Vec<Vec<VPt>>, String> { serde_json::from_value(a.get("loops").cloned().unwrap_or(Value::Null)).map_err(|e| e.to_string()) };
     match a.get("op").and_then(|v| v.as_str()) {
         // Rahmen der Konturen (loopBounds im Fenster): Zahlen wie Number(…) im Fenster, ohne Punkte ±Infinity als Text
@@ -631,9 +672,6 @@ pub fn parts(a: &serde_json::Value) -> Result<serde_json::Value, String> {
             let ok = normalize_top(&mut z);
             Ok(json!({ "ok": ok, "z": z }))
         }
-        Some("fieldRange") => Ok(json!(field_range(&field()?))),
-        Some("fieldToMesh") => Ok(json!(field_to_mesh(&field()?))),
-        Some("detailLoss") => Ok(json!(detail_loss(&field()?, num("sizeX")?, num("sizeY")?, num("height")?, num("ballR")?))),
         Some(op @ ("insideMask" | "contourDistance")) => {
             let l = loops()?;
             let refs: Vec<&Vec<VPt>> = l.iter().collect();
@@ -736,6 +774,20 @@ mod tests {
     use std::io::Read;
 
     #[test]
+    fn preview_has_walls_and_floor() {
+        let f = HeightField { nx: 3, ny: 2, w: 20.0, h: 10.0, z: vec![0.0, -1.0, -2.0, -3.0, -4.0, -5.0] };
+        let (m, p) = (field_to_mesh(&f), preview_tris(&f, -8.0));
+        assert_eq!((m.len(), p.len()), (2 * 18, 2 * 18 + 2 * 3 * 18 + 18));
+        assert_eq!(p[..m.len()], m[..]);
+        assert_eq!(p[m.len()..m.len() + 9], [0.0, 0.0, 0.0, 10.0, 0.0, -1.0, 10.0, 0.0, -8.0]);
+        assert!(p[p.len() - 18..].chunks_exact(3).all(|q| q[2] == -8.0));
+        let z: Vec<u8> = f.z.iter().flat_map(|v| v.to_le_bytes()).collect();
+        let head = serde_json::json!({ "op": "range", "nx": 3, "ny": 2, "w": 20, "h": 10 });
+        assert_eq!(field_op(&head, &z).unwrap().0, serde_json::json!({ "v": 5.0 }));
+        assert!(field_op(&head, &z[4..]).is_err());
+    }
+
+    #[test]
     fn bounds_of_loops() {
         let run = |loops: Value| parts(&serde_json::json!({ "op": "loopBounds", "loops": loops })).unwrap();
         assert_eq!(run(serde_json::json!([[{ "x": 1, "y": 2 }, { "x": -3, "y": 5.5 }], [{ "x": 10, "y": "NaN" }]])), serde_json::json!({ "x0": -3.0, "y0": 2.0, "x1": 10.0, "y1": 5.5 }));
@@ -794,8 +846,6 @@ mod tests {
     fn parts_give_the_helpers() {
         use serde_json::json;
         assert!(parts(&json!({ "op": "gridFor", "w": 100, "h": 50, "longSide": 101 })).unwrap()["nx"].as_u64().unwrap() > 100);
-        let r = parts(&json!({ "op": "fieldRange", "f": { "nx": 2, "ny": 2, "w": 1, "h": 1, "z": [0, -1.5, 0, 0] } })).unwrap();
-        assert!((r.as_f64().unwrap() - 1.5).abs() < 1e-9);
         assert!(parts(&json!({ "op": "x" })).is_err());
     }
     #[test]

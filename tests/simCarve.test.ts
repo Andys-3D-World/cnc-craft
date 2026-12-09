@@ -3,7 +3,7 @@ import "./rustGen.ts"; // loads the WebAssembly (G-code is read for the simulati
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { parseGcodeProgram, positionAt, firstMoveOfLine } from "../src/sim/gcodeParser.ts";
-import { LiveCarve, holderFor, toolSections } from "../src/sim/simCarve.ts";
+import { LiveCarve, holderFor } from "../src/sim/simCarve.ts";
 import type { ToolGeom } from "../src/toolGraphics.ts";
 
 const mill = (d: number, extra: Partial<ToolGeom> = {}): ToolGeom =>
@@ -60,8 +60,9 @@ test("rapid into material and holder collision are reported with the line", () =
 });
 
 test("tool change starts a new section", () => {
-  const s = toolSections(["G0 X0", "M6 T2", "G1 X1", "M0 (change)", "G1 X2"]);
-  assert.deepEqual([...s.slice(0, 5)], [0, 0, 1, 1, 2]);
+  // the sections come from Rust with the grid (simcarve.rs tool_sections)
+  const c = LiveCarve.create(parseGcodeProgram(["G1 X0 Z-1 F100", "M6 T2", "G1 X1", "M0 (change)", "G1 X2"]), { tools: [mill(3), mill(6), mill(8)], thickness: 5 })!;
+  assert.deepEqual([...c["sect"].slice(0, 5)], [0, 0, 1, 1, 2]);
   const hd = holderFor(mill(3, { fluteLen: 12, length: 38 }));
   assert.ok(hd.stickout > hd.fluteLen && hd.holderR > hd.shankR);
 });

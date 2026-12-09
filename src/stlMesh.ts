@@ -90,21 +90,20 @@ export function readStl(buffer: ArrayBuffer): StlMesh | { error: "small" | "noTr
   return mesh;
 }
 
+/** Dreiecksliste in Rust prüfen und messen (meshimport.rs): ok = ganze Dreiecke, alle Zahlen endlich; leere Grenzen = ±Unendlich */
+function meshCheck(p: Float32Array): { ok: boolean; min: [number, number, number]; max: [number, number, number] } {
+  const h = rustNowBin("mesh_check", new Uint8Array(p.buffer, p.byteOffset, p.length * 4))?.head;
+  if (!h) throw new Error("mesh_check: Rust (WebAssembly) is not available");
+  const xyz = (v: (number | null)[], none: number) => v.map(x => x ?? none) as [number, number, number];
+  return { ok: h.ok, min: xyz(h.min, Infinity), max: xyz(h.max, -Infinity) };
+}
+/** Größe, die positionsFromRaw gerade mitgemessen hat (nicht zweimal rechnen) */
+const measured = new WeakMap<Float32Array, ReturnType<typeof meshCheck>>();
+
 /** Dreiecksliste (9 Werte je Dreieck) -> Modell mit Größe */
 export function meshFromPositions(positions: Float32Array, format: MeshFormat): StlMesh {
-  return finishMesh(positions, format);
-}
-
-function finishMesh(positions: Float32Array, format: MeshFormat): StlMesh {
-  // NaN fällt bei den Vergleichen von selbst heraus, ±Unendlich wird ausdrücklich übergangen
-  let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
-  for (let i = 0; i + 2 < positions.length; i += 3) {
-    const x = positions[i], y = positions[i + 1], z = positions[i + 2];
-    if (x < x0 && x > -Infinity) x0 = x; if (x > x1 && x < Infinity) x1 = x;
-    if (y < y0 && y > -Infinity) y0 = y; if (y > y1 && y < Infinity) y1 = y;
-    if (z < z0 && z > -Infinity) z0 = z; if (z > z1 && z < Infinity) z1 = z;
-  }
-  return { positions, triangleCount: positions.length / 9, format, min: [x0, y0, z0], max: [x1, y1, z1] };
+  const m = measured.get(positions) ?? meshCheck(positions);
+  return { positions, triangleCount: positions.length / 9, format, min: m.min, max: m.max };
 }
 
 // =====================================================================
@@ -124,30 +123,16 @@ export function weldMesh(mesh: StlMesh): WeldedMesh {
 }
 
 // =====================================================================
-// 3. BLICKRICHTUNG: u = rechts, v = oben, w = Höhe (zum Betrachter hin)
-//    Die Achsen sind so gewählt, dass nichts gespiegelt wird.
+// 3. BLICKRICHTUNG: u = rechts, v = oben, w = Höhe (zum Betrachter hin) – rechnet nur Rust (view_coords in stlslice.rs)
 // =====================================================================
 
-export function viewCoords(mesh: WeldedMesh, view: StlView) {
-  const n = mesh.vertexCount;
-  const u = new Float64Array(n), v = new Float64Array(n), w = new Float64Array(n);
-  for (let i = 0; i < n; i++) {
-    const x = mesh.x[i], y = mesh.y[i], z = mesh.z[i];
-    switch (view) {
-      case "top":    u[i] = x;  v[i] = y; w[i] = z;  break;
-      case "bottom": u[i] = -x; v[i] = y; w[i] = -z; break;
-      case "front":  u[i] = x;  v[i] = z; w[i] = -y; break;
-      case "back":   u[i] = -x; v[i] = z; w[i] = y;  break;
-      case "left":   u[i] = -y; v[i] = z; w[i] = -x; break;
-      case "right":  u[i] = y;  v[i] = z; w[i] = x;  break;
-    }
-  }
-  let minW = Infinity, maxW = -Infinity;
-  for (let i = 0; i < n; i++) { if (w[i] < minW) minW = w[i]; if (w[i] > maxW) maxW = w[i]; }
-  return { u, v, w, minW, maxW, view };
-}
+/** Ansicht und ihre Höhe von–bis in mm (leeres Netz: ±Unendlich) */
+export interface ViewCoords { view: StlView; minW: number; maxW: number }
 
-export type ViewCoords = ReturnType<typeof viewCoords>;
+export function viewCoords(mesh: WeldedMesh, view: StlView): ViewCoords {
+  const r = stlRun<{ minW: number | null; maxW: number | null }>(mesh, { op: "range", view });
+  return { view, minW: r.minW ?? Infinity, maxW: r.maxW ?? -Infinity };
+}
 
 // =====================================================================
 // 4. SCHNITT AUF EINER HÖHE
@@ -213,25 +198,6 @@ export function stlBody(source: "stl" | "positions", data: Uint8Array | Float32A
   return out;
 }
 
-/** Was Rust nachrechnet: Modell (Dreiecke, Größe, verschweißte Ecken), automatische Höhe der Ansicht, der Schnitt */
-export function stlCheck(mesh: StlMesh, view: StlView, height: number) {
-  const welded = weldMesh(mesh);
-  const vc = viewCoords(welded, view);
-  return {
-    triangles: mesh.triangleCount, min: mesh.min, max: mesh.max, vertices: welded.vertexCount,
-    best: findBestHeight(welded, vc), slice: sliceMesh(welded, vc, height),
-  };
-}
-
-/** Kurzfassung einer Dreiecksliste für den Vergleich mit Rust (meshimport.rs): Anzahl, Größe, Prüfsumme (FNV-1a über die f32-Bits) */
-export function meshSummary(mesh: StlMesh) {
-  const p = mesh.positions;
-  const bits = new Uint32Array(p.buffer, p.byteOffset, p.length);
-  let h = 2166136261;
-  for (let i = 0; i < bits.length; i++) h = Math.imul(h ^ bits[i], 16777619) >>> 0;
-  return { triangles: mesh.triangleCount, min: mesh.min, max: mesh.max, hash: h };
-}
-
 /** Auftrag für Rust (import_mesh): 4 Bytes Länge, JSON mit der Art ("3mf" oder "obj"), dann die Datei */
 export function meshBody(kind: "3mf" | "obj", file: Uint8Array): Uint8Array {
   const head = new TextEncoder().encode(JSON.stringify({ kind }));
@@ -245,9 +211,9 @@ export function meshBody(kind: "3mf" | "obj", file: Uint8Array): Uint8Array {
 /** 3MF/OBJ aus Rust (import_mesh_data, importers/meshRust.ts): Rohdaten von Rust → Dreiecke; null = taugt nicht (leer, nicht durch 9 teilbar, NaN/Unendlich) */
 export function positionsFromRaw(buf: ArrayBuffer): Float32Array | null {
   if (!(buf instanceof ArrayBuffer) || buf.byteLength % 4) return null;
-  const f = new Float32Array(buf.slice(0));
-  if (!f.length || f.length % 9) return null;
-  for (let i = 0; i < f.length; i++) if (!Number.isFinite(f[i])) return null;
+  const f = new Float32Array(buf.slice(0)), m = meshCheck(f);
+  if (!m.ok) return null;
+  measured.set(f, m);
   return f;
 }
 

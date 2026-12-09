@@ -118,18 +118,23 @@ pub fn holder_for(t: Option<&ToolGeom>) -> Holder {
 }
 
 /// Abschnitt (Werkzeug) je Zeile: nach jedem M0/M1/M6 kommt der nächste Fräser
-pub fn tool_sections(lines: &[String]) -> Vec<i32> {
-    let mut out = vec![0i32; lines.len() + 1];
+pub fn tool_sections<'a>(lines: impl Iterator<Item = &'a str>) -> Vec<i32> {
+    let mut out = vec![];
     let mut k = 0;
     let mut buf = vec![];
-    for (i, l) in lines.iter().enumerate() {
-        out[i] = k;
+    for l in lines {
+        out.push(k);
         if is_tool_change(l, &mut buf) {
             k += 1;
         }
     }
-    out[lines.len()] = k;
+    out.push(k);
     out
+}
+/// Höhe der Schneide über der Spitze im Abstand r von der Mitte (Unendlich = außerhalb) – fürs Bild des Fräsers
+#[allow(dead_code)] // nur im Fenster (WebAssembly)
+pub fn tool_height(t: Option<&ToolGeom>, r: f64) -> f64 {
+    prof(t).at(r)
 }
 
 /// Laserleistung je Zeile (S modal, 0…1); ohne S überall 1
@@ -307,34 +312,163 @@ fn raster_moves(p: &Prog) -> Moves {
     if let Some(q) = &rot.raster {
         return Moves { x0: q[0].clone(), y0: q[1].clone(), z0: q[2].clone(), x1: q[3].clone(), y1: q[4].clone(), z1: q[5].clone() };
     }
-    let (r, ay, n) = (rot.r, rot.along_y, p.n);
+    let n = p.n;
     let mut mv = Moves { x0: vec![0.0; n], y0: vec![0.0; n], z0: vec![0.0; n], x1: vec![0.0; n], y1: vec![0.0; n], z1: vec![0.0; n] };
-    let pp = PI * r;
     for m in 0..n {
-        for end in [false, true] {
-            let (x, y, z) = if end { (p.x1[m] as f64, p.y1[m] as f64, p.z1[m] as f64) } else { (p.x0[m] as f64, p.y0[m] as f64, p.z0[m] as f64) };
-            let (along, q) = if ay { (y, -x) } else { (x, y) };
-            let v = jsmath::atan2(q, z + r) * r;
-            let d = hypot2(q, z + r) - r;
-            if end {
-                let mut w = v;
-                while w - mv.y0[m] as f64 > pp {
-                    w -= 2.0 * pp;
-                }
-                while w - (mv.y0[m] as f64) < -pp {
-                    w += 2.0 * pp;
-                }
-                mv.x1[m] = along as f32;
-                mv.y1[m] = w as f32;
-                mv.z1[m] = d as f32;
+        let q = unroll([p.x0[m], p.y0[m], p.z0[m], p.x1[m], p.y1[m], p.z1[m]], rot.r, rot.along_y);
+        (mv.x0[m], mv.y0[m], mv.z0[m], mv.x1[m], mv.y1[m], mv.z1[m]) = (q[0], q[1], q[2], q[3], q[4], q[5]);
+    }
+    mv
+}
+
+/// eine gewickelte Bewegung zurück auf die Abwicklung: x = entlang der Achse, y = Winkel × R (stetig), z = Abstand − R
+fn unroll(p: [f32; 6], r: f64, along_y: bool) -> [f32; 6] {
+    let mut out = [0f32; 6];
+    let pp = PI * r;
+    for end in [0, 3] {
+        let (x, y, z) = (p[end] as f64, p[end + 1] as f64, p[end + 2] as f64);
+        let (along, q) = if along_y { (y, -x) } else { (x, y) };
+        let mut w = jsmath::atan2(q, z + r) * r;
+        if end > 0 {
+            while w - out[1] as f64 > pp {
+                w -= 2.0 * pp;
+            }
+            while w - (out[1] as f64) < -pp {
+                w += 2.0 * pp;
+            }
+        }
+        out[end] = along as f32;
+        out[end + 1] = w as f32;
+        out[end + 2] = (hypot2(q, z + r) - r) as f32;
+    }
+    out
+}
+
+/// Raster des Materials: Zellen, linke untere Ecke, Zellgröße, Tiefe, Dosis zum Durchschneiden
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Grid {
+    pub nx: usize,
+    pub ny: usize,
+    pub x0: f64,
+    pub y0: f64,
+    pub cell: f64,
+    pub t: f64,
+    pub cut_dose: f64,
+}
+
+/// Laserpunkt / Schnittspalt als Radius
+fn spot_of(kind: Kind, o: &Opts) -> f64 {
+    if kind == Kind::Laser { mx(0.02, o.beam.unwrap_or(0.15) / 2.0) } else { mx(0.1, o.kerf.unwrap_or(1.5) / 2.0) }
+}
+fn kind_of(o: &Opts) -> Kind {
+    match o.kind.as_deref() {
+        Some("laser") => Kind::Laser,
+        Some("plasma") => Kind::Plasma,
+        _ => Kind::Mill,
+    }
+}
+
+/// Raster um n Bewegungen: mv(m) = x0 y0 z0 x1 y1 z1 im Raster-System, cut(m) = Schnitt (Laser/Plasma), tool(m) = Fräser.
+/// None = nichts zu fräsen
+fn grid_for(n: usize, o: &Opts, tools: &[Option<ToolGeom>], rot: Option<&RotaryStock>, mv: impl Fn(usize) -> [f32; 6], cut: impl Fn(usize) -> bool, tool: impl Fn(usize) -> usize) -> Option<Grid> {
+    let kind = kind_of(o);
+    let spot = spot_of(kind, o);
+    let (mut x0, mut y0, mut x1, mut y1) = (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
+    for m in 0..n {
+        let [gx0, gy0, gz0, gx1, gy1, gz1] = mv(m).map(f64::from);
+        let skip = if kind == Kind::Mill { mn(gz0, gz1) >= 0.0 } else { !cut(m) };
+        if skip {
+            continue;
+        }
+        let r = if kind == Kind::Mill { mx(0.05, or(tools[tool(m)].as_ref().and_then(|t| t.diameter), 3.0) / 2.0) } else { spot * if kind == Kind::Plasma { 2.0 } else { 1.0 } };
+        let (a, b, c, d) = (gx0, gx1, gy0, gy1);
+        x0 = mn(mn(x0, a - r), b - r);
+        x1 = mx(mx(x1, a + r), b + r);
+        y0 = mn(mn(y0, c - r), d - r);
+        y1 = mx(mx(y1, c + r), d + r);
+    }
+    if !(x1 > x0) {
+        return None;
+    }
+    let margin = mx(4.0, 0.06 * mx(x1 - x0, y1 - y0));
+    let mut a = (x0 - margin, y0 - margin, x1 + margin, y1 + margin);
+    if let Some(st) = rot {
+        let pp = perimeter(st);
+        a = if is_prism(st) { (a.0, 0.0, a.2, pp) } else { (a.0, -pp / 2.0, a.2, pp / 2.0) };
+        if st.shape == "cone" {
+            a.0 = mn(a.0, 0.0);
+            a.2 = mx(a.2, st.cone_len);
+        }
+    }
+    let plate = if rot.is_some() { None } else { o.stock.as_ref() };
+    if let Some(s) = plate {
+        if s.w > 0.0 && s.h > 0.0 {
+            let (sx, sy) = (s.x.unwrap_or(0.0), s.y.unwrap_or(0.0));
+            let (sx1, sy1) = (sx + s.w, sy + s.h);
+            if s.w * s.h <= 4.0 * (a.2 - a.0) * (a.3 - a.1) {
+                a = (mn(sx, x0), mn(sy, y0), mx(sx1, x1), mx(sy1, y1));
             } else {
-                mv.x0[m] = along as f32;
-                mv.y0[m] = v as f32;
-                mv.z0[m] = d as f32;
+                let c = (mx(a.0, mn(sx, x0)), mx(a.1, mn(sy, y0)), mn(a.2, mx(sx1, x1)), mn(a.3, mx(sy1, y1)));
+                if c.2 > c.0 && c.3 > c.1 {
+                    a = c;
+                }
             }
         }
     }
-    mv
+    // Konstruktor
+    let (w, hh) = (a.2 - a.0, a.3 - a.1);
+    let r_min = if kind == Kind::Mill { tools.iter().map(|x| mx(0.05, or(x.as_ref().and_then(|t| t.diameter), 3.0) / 2.0)).fold(f64::INFINITY, mn) } else { 0.1 };
+    let mut c = mx(mn(0.08, mx(0.03, r_min / 4.0)), ((w * hh) / MAX_CELLS).sqrt());
+    c = mx(mx(c, w / MAX_SIDE), hh / MAX_SIDE);
+    if rot.is_some() {
+        c = hh / mx(8.0, js_round(hh / c));
+    }
+    let nx = mx(2.0, (w / c).ceil()) as usize;
+    let ny = mx(2.0, if rot.is_some() { js_round(hh / c) } else { (hh / c).ceil() }) as usize;
+    // Fräsen um die Achse: tiefer als bis zur Achse geht nicht
+    let t = match rot {
+        Some(st) if kind == Kind::Mill => corner_radius(st),
+        _ => mx(0.2, mn(160.0, o.thickness)),
+    };
+    Some(Grid { nx, ny, x0: a.0, y0: a.1, cell: c, t, cut_dose: 0.5 * mx(0.2, o.thickness) })
+}
+
+/// Raster fürs Fenster, ohne das Programm zu kopieren: dieselben Rohdaten wie session_open. Antwort: Raster und Abschnitt
+/// (Fräser) je Zeile; None = nichts zu fräsen
+#[allow(dead_code)] // nur im Fenster (WebAssembly)
+pub fn grid_of(body: &[u8]) -> Result<Option<(Grid, Vec<i32>)>, String> {
+    let hl = u32::from_le_bytes(body.get(..4).ok_or("short body")?.try_into().map_err(|_| "short body")?) as usize;
+    let head: Head = serde_json::from_slice(body.get(4..4 + hl).ok_or("short body")?).map_err(|e| e.to_string())?;
+    let n = head.n;
+    let (raster, face) = head.rotary.as_ref().map_or((false, false), |r| (r.raster, r.face));
+    let first = 9 + usize::from(head.has_plain);
+    let lists = first + if raster { 6 } else { 0 } + usize::from(face);
+    let text = head.lines_bytes.unwrap_or(0);
+    let (at, size) = (4 + hl, n.checked_mul(lists * 4).ok_or("too big")?);
+    if body.len() != at + size + text {
+        return Err(format!("expected {} bytes, got {}", at + size + text, body.len()));
+    }
+    let f = |list: usize, m: usize| -> f32 {
+        let k = at + (list * n + m) * 4;
+        f32::from_le_bytes([body[k], body[k + 1], body[k + 2], body[k + 3]])
+    };
+    let sect = match head.lines_bytes {
+        Some(_) => tool_sections(std::str::from_utf8(&body[at + size..]).map_err(|e| e.to_string())?.split('\n')),
+        None => tool_sections(head.lines.iter().map(|l| l.as_str())),
+    };
+    let one = [None];
+    let tools: &[Option<ToolGeom>] = if head.o.tools.is_empty() { &one } else { &head.o.tools };
+    let base = if raster { first } else { 0 };
+    let mv = |m: usize| -> [f32; 6] {
+        let q = [0, 1, 2, 3, 4, 5].map(|k| f(base + k, m));
+        match &head.rotary {
+            Some(r) if !raster => unroll(q, r.r, r.along.as_deref() == Some("y")),
+            _ => q,
+        }
+    };
+    let tool = |m: usize| (sect.get(f(7, m) as usize).copied().unwrap_or(0) as usize).min(tools.len() - 1);
+    let g = grid_for(n, &head.o, tools, head.rotary.as_ref().map(|r| &r.stock), mv, |m| f(6, m) as u8 == MOVE_CUT, tool);
+    Ok(g.map(|g| (g, sect)))
 }
 
 #[derive(PartialEq, Clone, Copy)]
@@ -391,73 +525,18 @@ fn before(a: (usize, f64), b: (usize, f64)) -> bool {
 impl Live {
     /// LiveCarve.create: None = nichts zu fräsen
     pub fn create(p: std::sync::Arc<Prog>, o: &Opts) -> Option<Live> {
-        let kind = match o.kind.as_deref() {
-            Some("laser") => Kind::Laser,
-            Some("plasma") => Kind::Plasma,
-            _ => Kind::Mill,
-        };
-        let sect = tool_sections(&p.lines);
+        let kind = kind_of(o);
+        let sect = tool_sections(p.lines.iter().map(|l| l.as_str()));
         let tools: Vec<Option<ToolGeom>> = if o.tools.is_empty() { vec![None] } else { o.tools.clone() };
         let tool_idx = |m: usize| -> usize {
             let s = sect.get(p.line[m] as usize).copied().unwrap_or(0) as usize;
             s.min(tools.len() - 1)
         };
-        let spot = if kind == Kind::Laser { mx(0.02, o.beam.unwrap_or(0.15) / 2.0) } else { mx(0.1, o.kerf.unwrap_or(1.5) / 2.0) };
+        let spot = spot_of(kind, o);
         let g = raster_moves(&p);
-        let (mut x0, mut y0, mut x1, mut y1) = (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
-        for m in 0..p.n {
-            let skip = if kind == Kind::Mill { mn(g.z0[m] as f64, g.z1[m] as f64) >= 0.0 } else { p.kind[m] != MOVE_CUT };
-            if skip {
-                continue;
-            }
-            let r = if kind == Kind::Mill { mx(0.05, or(tools[tool_idx(m)].as_ref().and_then(|t| t.diameter), 3.0) / 2.0) } else { spot * if kind == Kind::Plasma { 2.0 } else { 1.0 } };
-            let (a, b, c, d) = (g.x0[m] as f64, g.x1[m] as f64, g.y0[m] as f64, g.y1[m] as f64);
-            x0 = mn(mn(x0, a - r), b - r);
-            x1 = mx(mx(x1, a + r), b + r);
-            y0 = mn(mn(y0, c - r), d - r);
-            y1 = mx(mx(y1, c + r), d + r);
-        }
-        if !(x1 > x0) {
-            return None;
-        }
-        let margin = mx(4.0, 0.06 * mx(x1 - x0, y1 - y0));
-        let mut a = (x0 - margin, y0 - margin, x1 + margin, y1 + margin);
-        if let Some(rot) = &p.rotary {
-            let st = &rot.stock;
-            let pp = perimeter(st);
-            a = if is_prism(st) { (a.0, 0.0, a.2, pp) } else { (a.0, -pp / 2.0, a.2, pp / 2.0) };
-            if st.shape == "cone" {
-                a.0 = mn(a.0, 0.0);
-                a.2 = mx(a.2, st.cone_len);
-            }
-        }
-        let plate = if p.rotary.is_some() { None } else { o.stock.as_ref() };
-        if let Some(s) = plate {
-            if s.w > 0.0 && s.h > 0.0 {
-                let (sx, sy) = (s.x.unwrap_or(0.0), s.y.unwrap_or(0.0));
-                let (sx1, sy1) = (sx + s.w, sy + s.h);
-                if s.w * s.h <= 4.0 * (a.2 - a.0) * (a.3 - a.1) {
-                    a = (mn(sx, x0), mn(sy, y0), mx(sx1, x1), mx(sy1, y1));
-                } else {
-                    let c = (mx(a.0, mn(sx, x0)), mx(a.1, mn(sy, y0)), mn(a.2, mx(sx1, x1)), mn(a.3, mx(sy1, y1)));
-                    if c.2 > c.0 && c.3 > c.1 {
-                        a = c;
-                    }
-                }
-            }
-        }
-        // Konstruktor
-        let (w, hh) = (a.2 - a.0, a.3 - a.1);
-        let r_min = if kind == Kind::Mill { tools.iter().map(|x| mx(0.05, or(x.as_ref().and_then(|t| t.diameter), 3.0) / 2.0)).fold(f64::INFINITY, mn) } else { 0.1 };
-        let mut c = mx(mn(0.08, mx(0.03, r_min / 4.0)), ((w * hh) / MAX_CELLS).sqrt());
-        c = mx(mx(c, w / MAX_SIDE), hh / MAX_SIDE);
-        if p.rotary.is_some() {
-            c = hh / mx(8.0, js_round(hh / c));
-        }
-        let nx = mx(2.0, (w / c).ceil()) as usize;
-        let ny = mx(2.0, if p.rotary.is_some() { js_round(hh / c) } else { (hh / c).ceil() }) as usize;
+        let grid = grid_for(p.n, o, &tools, p.rotary.as_ref().map(|r| &r.stock), |m| [g.x0[m], g.y0[m], g.z0[m], g.x1[m], g.y1[m], g.z1[m]], |m| p.kind[m] == MOVE_CUT, tool_idx)?;
+        let Grid { nx, ny, x0, y0, cell: c, t, cut_dose } = grid;
         let rot = p.rotary.as_ref();
-        let t = if rot.is_some() && kind == Kind::Mill { corner_radius(&rot.unwrap().stock) } else { mx(0.2, mn(160.0, o.thickness)) };
         let face_of = rot.and_then(|r| r.face.clone());
         let face_rows: Vec<(f64, f64)> = match (rot, &face_of) {
             (Some(r), Some(_)) => faces(&r.stock).iter().map(|f| ((f.start / c).floor(), (f.end / c).ceil())).collect(),
@@ -472,11 +551,11 @@ impl Live {
             kind,
             nx,
             ny,
-            x0: a.0,
-            y0: a.1,
+            x0,
+            y0,
             cell: c,
             t,
-            cut_dose: 0.5 * mx(0.2, o.thickness),
+            cut_dose,
             h: vec![0.0; nx * ny],
             warnings: vec![],
             warned: vec![],
@@ -1068,6 +1147,15 @@ pub fn session_open(body: &[u8]) -> Result<Value, String> {
     Ok(json!({ "id": id, "info": info }))
 }
 
+/// Raster und Abschnitte fürs Fenster (Befehl live_grid): Kopf (JSON: grid oder null), dann die Abschnitte je Zeile als i32
+#[allow(dead_code)] // nur im Fenster (WebAssembly)
+pub fn grid_answer(body: &[u8]) -> Result<(Value, Vec<i32>), String> {
+    Ok(match grid_of(body)? {
+        Some((g, sect)) => (json!({ "grid": { "nx": g.nx, "ny": g.ny, "x0": g.x0, "y0": g.y0, "cell": g.cell, "T": g.t, "cutDose": g.cut_dose } }), sect),
+        None => (json!({ "grid": null }), vec![]),
+    })
+}
+
 pub fn session_close(id: u32) {
     if let Ok(mut all) = SESSIONS.lock() {
         all.retain(|(k, _)| *k != id);
@@ -1191,7 +1279,18 @@ mod tests {
         let cases: Vec<Value> = serde_json::from_str(&text).unwrap();
         assert!(cases.len() >= 30);
         for c in &cases {
-            let (head, p) = split_body(&b64(c["body"].as_str().unwrap())).unwrap();
+            let body = b64(c["body"].as_str().unwrap());
+            let (head, p) = split_body(&body).unwrap();
+            // das Raster fürs Fenster (ohne das Programm zu kopieren) und die Abschnitte je Zeile
+            let sect = tool_sections(p.lines.iter().map(|l| l.as_str()));
+            let g = grid_of(&body).unwrap();
+            assert_eq!(g.is_none(), c["want"].is_null(), "{}", c["name"]);
+            if let Some((g, s)) = g {
+                let w = &c["want"];
+                let got = json!({ "nx": g.nx, "ny": g.ny, "x0": g.x0, "y0": g.y0, "cell": g.cell, "T": g.t, "cutDose": g.cut_dose });
+                same(&got, &json!({ "nx": w["nx"], "ny": w["ny"], "x0": w["x0"], "y0": w["y0"], "cell": w["cell"], "T": w["T"], "cutDose": w["cutDose"] }), "grid");
+                assert_eq!(s, sect);
+            }
             same(&run(&head, p), &c["want"], &format!("{}", c["name"]));
         }
         let lines: Vec<String> = ["S100", "G1 X1", "s 50 (S9)", "S.5", "S12.", "M3 S", "S-5 S7", "(S3) ; S4", "S1e3", "x", "S 2000 F10"].iter().map(|s| s.to_string()).collect();

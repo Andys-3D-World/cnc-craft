@@ -39,6 +39,7 @@ export interface Stock {
   undo: string | null;         // Stand vor der letzten Markierung (RLE)
   undos: string[];             // Stände davor (älteste zuerst, höchstens UNDO_STEPS) – „Zurücknehmen“ geht Schritt für Schritt
   version: number;             // ändert sich bei jeder Änderung (für Zwischenspeicher)
+  unread?: boolean;            // die gespeicherte Platte war gerade nicht lesbar (Rust gab keine Antwort): nie speichern
 }
 
 /** skipUsed: Formen auf verbrauchter Fläche nicht in den G-Code übernehmen */
@@ -122,7 +123,9 @@ export function getStock(mode: MachineMode = getMachineMode(), bed = bedIdx): St
       const d = JSON.parse(raw);
       const b = blank(+d.w, +d.h);
       if (b.cell === +d.cell) {
-        b.used = decode(String(d.used || ""), b.cols * b.rows);
+        const used = decode(String(d.used || ""), b.cols * b.rows);
+        if (!used) return { ...b, unread: true }; // nicht merken: beim nächsten Mal noch einmal lesen
+        b.used = used;
         b.jobs = Array.isArray(d.jobs) ? d.jobs.slice(-50) : [];
         b.undo = typeof d.undo === "string" ? d.undo : null;
         b.undos = Array.isArray(d.undos) ? d.undos.filter((u: unknown) => typeof u === "string").slice(-UNDO_STEPS) : [];
@@ -142,9 +145,11 @@ export function getStock(mode: MachineMode = getMachineMode(), bed = bedIdx): St
 function save(mode: MachineMode = getMachineMode(), bed = bedIdx) {
   const s = getStock(mode, bed);
   s.version = versionCounter++;
-  try {
+  const used = encode(s.used);
+  if (used === null || s.unread) console.warn("stock: no answer from Rust (WebAssembly) – the plate is not saved");
+  else try {
     localStorage.setItem(keyFor(mode, bed), JSON.stringify({
-      w: s.w, h: s.h, x: s.x, y: s.y, thick: s.thick, own: s.own, cell: s.cell, used: encode(s.used), jobs: s.jobs, undo: s.undo, undos: s.undos
+      w: s.w, h: s.h, x: s.x, y: s.y, thick: s.thick, own: s.own, cell: s.cell, used, jobs: s.jobs, undo: s.undo, undos: s.undos
     }));
   } catch { /* zu groß / gesperrt – gilt trotzdem bis zum Neustart */ }
   window.dispatchEvent(new CustomEvent(STOCK_CHANGED));
@@ -197,10 +202,10 @@ export function resetPlate() {
   save(mode);
 }
 
-/** Stand der Platte zum Ablegen als Reststück (remnants.ts) */
-export function plateSnapshot(): { w: number; h: number; thick: number; cell: number; used: string; percent: number } {
-  const s = getStock();
-  return { w: s.w, h: s.h, thick: s.thick, cell: s.cell, used: encode(s.used), percent: usedPercent(s) };
+/** Stand der Platte zum Ablegen als Reststück (remnants.ts); null = Rust gab keine Antwort */
+export function plateSnapshot(): { w: number; h: number; thick: number; cell: number; used: string; percent: number } | null {
+  const s = getStock(), used = encode(s.used);
+  return used === null || s.unread ? null : { w: s.w, h: s.h, thick: s.thick, cell: s.cell, used, percent: usedPercent(s) };
 }
 
 /**
@@ -213,7 +218,9 @@ export function loadPlateSnapshot(d: { w: number; h: number; thick?: number; cel
   const s = blank(d.w, d.h);
   if (s.cell !== d.cell) return false;
   s.x = old.x; s.y = old.y; s.thick = d.thick || 0; s.own = old.own;
-  s.used = decode(d.used, s.cols * s.rows);
+  const used = decode(d.used, s.cols * s.rows);
+  if (!used) return false;
+  s.used = used;
   s.jobs = [{ date: new Date().toISOString(), label, percent: usedPercent(s) }];
   stocks.set(mode + ":" + bedIdx, s);
   save(mode);
@@ -257,7 +264,9 @@ export function stockFreeAt(x: number, y: number, s: Stock = getStock()): boolea
 export function undoLastMark(): boolean {
   const s = getStock();
   if (!s.undo) return false;
-  s.used = decode(s.undo, s.cols * s.rows);
+  const used = decode(s.undo, s.cols * s.rows);
+  if (!used) return false;
+  s.used = used;
   s.undo = s.undos.pop() ?? null;
   s.jobs.pop();
   save();
@@ -293,6 +302,7 @@ export async function markFromGcode(lines: string[], label: string, width: numbe
   const s = getStock(mode, bed);
   const grid = { cols: s.cols, rows: s.rows, cell: s.cell, x: s.x, y: s.y }, undo = encode(s.used);
   // nur Rust markiert die Platte (stockgrid.rs, stock_mark_check); ohne Antwort bleibt sie, wie sie ist
+  if (undo === null || s.unread) { console.warn("stock: no answer from Rust (WebAssembly) – the plate is not marked"); return 0; }
   let r: { used: string };
   try {
     r = rustOnly<{ used: string }>("stock_mark_check", { job: { grid, before: undo, text: lines.join("\n"), width,
@@ -300,10 +310,12 @@ export async function markFromGcode(lines: string[], label: string, width: numbe
   } catch (e) { console.warn("stock: Rust did not mark the plate –", e); return 0; }
   // die Platte wurde inzwischen neu angelegt oder anders markiert: nichts überschreiben
   if (s.cols !== grid.cols || s.rows !== grid.rows || encode(s.used) !== undo) return 0;
+  const marked = decode(r.used, s.cols * s.rows);
+  if (!marked) return 0;
   const before = usedPercent(s);
   if (s.undo) { s.undos.push(s.undo); if (s.undos.length > UNDO_STEPS) s.undos.shift(); }
   s.undo = undo;
-  s.used.set(decode(r.used, s.cols * s.rows));
+  s.used.set(marked);
 
   const after = usedPercent(s);
   s.jobs.push({ date: new Date().toISOString(), label, percent: Math.round(after * 10) / 10 });

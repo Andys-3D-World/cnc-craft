@@ -17,6 +17,8 @@ pub struct Scene {
     pub surf: Surface,
     pub a: Vec<f32>,
     pub b: Vec<f32>,
+    /// Größe der Abwicklung in mm (rundes Teil: so groß kachelt das Material), flach [0, 0]
+    pub uvmm: [f64; 2],
 }
 
 /// Höhenraster des Fräsergebnisses: nx × ny Zellen ab (x0, y0), Zellgröße cell, Höhe je Zelle ≤ 0
@@ -92,7 +94,7 @@ pub fn flat(r: &Carve, thickness: f64) -> Scene {
             push3(&mut side, p);
         }
     }
-    Scene { surf, a: bottom, b: side }
+    Scene { surf, a: bottom, b: side, uvmm: [0.0; 2] }
 }
 
 /// rundes Teil (Drehachse) mit Durchmesser d: Abwicklung y = mm rundherum, um die x-Achse gewickelt
@@ -159,7 +161,7 @@ pub fn cylinder(r: &Carve, d: f64) -> Scene {
             push3(&mut caps, p(i, j + 1));
         }
     }
-    Scene { surf, a: caps, b: vec![] }
+    Scene { surf, a: caps, b: vec![], uvmm: [nxx as f64 * ds, (nt + 1) as f64 * ds] }
 }
 
 #[cfg(test)]

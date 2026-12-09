@@ -60,11 +60,11 @@ pub fn decode(s: &str, len: usize) -> Vec<u8> {
     for part in s.split(',') {
         let n = parse_int(part);
         if v == 1 {
-            for k in i..mn(len as f64, (i + n) as f64) as usize {
+            for k in i..i.saturating_add(n).min(len) {
                 a[k] = 1;
             }
         }
-        i += n;
+        i = i.saturating_add(n);
         v = 1 - v;
     }
     a

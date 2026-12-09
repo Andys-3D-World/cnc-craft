@@ -17,7 +17,7 @@ import { selectedShapes } from "../editor/selection";
 import { MM_TO_PIXEL, createPolyline, isClosedShape, newId } from "../shapeTransform";
 import { Viewer3D } from "../view3d/viewer3d";
 import { regionOf, shellBounds, shellMeshes, stlBinary, type Shell } from "../view3d/solid";
-import { bodyShells, topOf, volume, zRange, type Feature } from "../editor/body3d";
+import { bodyShells, topOf, volume, type Feature } from "../editor/body3d";
 import { bodyPlan, featsForRust } from "../editor/body3dRust";
 import { solidInRust } from "../view3d/solidRust";
 import { isMill } from "../machineMode";
@@ -30,7 +30,7 @@ type Entry = { f: Feature; owner: any };
 function host() {
   return {
     t, keysWithPrefix, save, writeFile, app, selectedShapes, MM_TO_PIXEL, createPolyline, isClosedShape, newId, Viewer3D, regionOf, shellBounds, shellMeshes,
-    stlBinary, bodyShells, topOf, volume, zRange, bodyPlan, featsForRust, solidInRust, isMill, getTools, CONE_TYPES, getStock, checkpoint,
+    stlBinary, bodyShells, topOf, volume, bodyPlan, featsForRust, solidInRust, isMill, getTools, CONE_TYPES, getStock, checkpoint,
   };
 }
 

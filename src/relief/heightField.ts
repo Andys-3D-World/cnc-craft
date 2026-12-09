@@ -4,9 +4,9 @@
  * Raster aus Knoten über die Fläche w × h (mm). z[j * nx + i] ist die Höhe in mm: 0 = Oberkante, nach unten negativ,
  * j = 0 ist die untere Kante (Y zeigt nach oben, wie an der Maschine). Daraus wird eine Dreiecksfläche, die durch
  * denselben 3D-Dialog läuft wie ein STL-Modell (cam3dDialog.ts → cam3d.rs).
- * Nur Rechnen, keine Oberfläche: läuft im Worker und in den Tests.
+ * Gerechnet wird nur in Rust (relief.rs, sofort als WebAssembly).
  */
-import { rustNow } from "../wasm/rustNow.ts";
+import { rustNow, rustNowBin } from "../wasm/rustNow.ts";
 
 /** Rechnung nur in Rust (relief.rs, sofort als WebAssembly) */
 function reliefNow<T>(args: Record<string, unknown> & { op: string }): T {
@@ -14,7 +14,17 @@ function reliefNow<T>(args: Record<string, unknown> & { op: string }): T {
   if (r === null) throw new Error(`relief_parts ${args.op}: Rust (WebAssembly) is not available`);
   return r;
 }
-const fieldJson = (f: HeightField) => ({ nx: f.nx, ny: f.ny, w: f.w, h: f.h, z: Array.from(f.z) });
+/** Rechnung am Höhenfeld: Kopf als JSON, die Höhen als Rohdaten (große Felder: keine Zahlenliste als Text) */
+function fieldNow(f: HeightField, args: Record<string, unknown> & { op: string }): { head: any; body: ArrayBuffer } {
+  const head = new TextEncoder().encode(JSON.stringify({ ...args, nx: f.nx, ny: f.ny, w: f.w, h: f.h }));
+  const z = f.z instanceof Float32Array ? f.z : Float32Array.from(f.z), data = new Uint8Array(4 + head.length + z.byteLength);
+  new DataView(data.buffer).setUint32(0, head.length, true);
+  data.set(head, 4);
+  data.set(new Uint8Array(z.buffer, z.byteOffset, z.byteLength), 4 + head.length);
+  const r = rustNowBin("relief_field", data);
+  if (!r) throw new Error(`relief_field ${args.op}: Rust (WebAssembly) is not available`);
+  return r;
+}
 
 export interface HeightField { nx: number; ny: number; w: number; h: number; z: Float32Array }
 
@@ -35,37 +45,13 @@ export function normalizeTop(z: Float32Array): boolean {
   return r.ok;
 }
 
-export const fieldRange = (f: HeightField): number => reliefNow({ op: "fieldRange", f: fieldJson(f) });
+export const fieldRange = (f: HeightField): number => fieldNow(f, { op: "range" }).head.v;
 
 /** Fläche als Dreiecke (9 Werte je Dreieck), x 0…w, y 0…h, z wie im Feld. Nur die Oberfläche: mehr braucht der Drop-Cutter nicht */
-export const fieldToMesh = (f: HeightField): Float32Array => Float32Array.from(reliefNow<number[]>({ op: "fieldToMesh", f: fieldJson(f) }));
+export const fieldToMesh = (f: HeightField): Float32Array => new Float32Array(fieldNow(f, { op: "mesh" }).body);
 
 /** Für die Ansicht: Fläche + Seitenwände hinunter bis `bottom` (mm, negativ) als Dreiecke */
-export function fieldPreviewTris(f: HeightField, bottom: number): Float32Array {
-  const { nx, ny, z } = f;
-  const top = fieldToMesh(f);
-  const dx = f.w / (nx - 1), dy = f.h / (ny - 1);
-  const out = new Float32Array(top.length + 2 * (nx - 1 + ny - 1) * 18 + 18);
-  out.set(top);
-  let o = top.length;
-  const v = (x: number, y: number, h: number) => { out[o++] = x; out[o++] = y; out[o++] = h; };
-  const wall = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number) => {
-    v(x0, y0, z0); v(x1, y1, z1); v(x1, y1, bottom);
-    v(x0, y0, z0); v(x1, y1, bottom); v(x0, y0, bottom);
-  };
-  for (let i = 0; i < nx - 1; i++) {
-    wall(i * dx, 0, z[i], (i + 1) * dx, 0, z[i + 1]);
-    wall((i + 1) * dx, f.h, z[(ny - 1) * nx + i + 1], i * dx, f.h, z[(ny - 1) * nx + i]);
-  }
-  for (let j = 0; j < ny - 1; j++) {
-    wall(f.w, j * dy, z[j * nx + nx - 1], f.w, (j + 1) * dy, z[(j + 1) * nx + nx - 1]);
-    wall(0, (j + 1) * dy, z[(j + 1) * nx], 0, j * dy, z[j * nx]);
-  }
-  // Boden
-  v(0, 0, bottom); v(f.w, f.h, bottom); v(f.w, 0, bottom);
-  v(0, 0, bottom); v(0, f.h, bottom); v(f.w, f.h, bottom);
-  return out;
-}
+export const fieldPreviewTris = (f: HeightField, bottom: number): Float32Array => new Float32Array(fieldNow(f, { op: "preview", bottom }).body);
 
 export interface DetailLoss { share: number; worst: number }
 
@@ -79,4 +65,4 @@ export interface DetailLoss { share: number; worst: number }
  * @returns share = Anteil der Fläche mit Rest über `max(0,1 mm; 3 % der Höhe)`, worst = größter Rest (mm)
  */
 export const detailLoss = (f: HeightField, sizeX: number, sizeY: number, height: number, ballR: number): DetailLoss =>
-  reliefNow({ op: "detailLoss", f: fieldJson(f), sizeX, sizeY, height, ballR });
+  fieldNow(f, { op: "loss", sizeX, sizeY, height, ballR }).head.v;

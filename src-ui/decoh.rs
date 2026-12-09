@@ -1187,7 +1187,6 @@ impl Mould {
         let g = &self.g;
         let x = self.tool()?;
         let r = jnum(&g.c("cutDiameter", &[x.clone()])?) / 2.0;
-        g.c("profile", &[x])?;
         Ok(obj(&[
             ("kind", self.o("kind")),
             ("width", self.o("width")),

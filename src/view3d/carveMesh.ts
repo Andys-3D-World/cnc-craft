@@ -32,8 +32,9 @@ export function carveSurfaceRust(H: Float32Array, nx: number, ny: number, X0: nu
   return { data: new Float32Array(r.body, 0, r.head.verts * 8), index: new Uint32Array(r.body, r.head.verts * 32, r.head.n) };
 }
 
-/** ganzes Fräsergebnis aus Rust (src-wasm/carvescene.rs): Oberfläche + a (flach: Unterseite, rund: Stirnseiten) + b (flach: Seiten) */
-export interface CarveSceneRust extends CarveSurface { a: Float32Array; b: Float32Array }
+/** ganzes Fräsergebnis aus Rust (src-wasm/carvescene.rs): Oberfläche + a (flach: Unterseite, rund: Stirnseiten) + b (flach: Seiten);
+ * uvmm = Größe der Abwicklung in mm (rund) */
+export interface CarveSceneRust extends CarveSurface { a: Float32Array; b: Float32Array; uvmm: [number, number] }
 
 /**
  * Fräsergebnis für die 3D-Ansicht in einem Rust-Aufruf: Mittelwerte bei sehr feinem Raster, beim runden Teil die Tiefe an
@@ -55,5 +56,5 @@ export function carveSceneRust(r: { h: Float32Array; nx: number; ny: number; x0:
   const f32 = (n: number) => { const v = new Float32Array(res.body, o, n); o += n * 4; return v; };
   const data = f32(hd.verts * 8);
   const index = new Uint32Array(res.body, o, hd.n); o += hd.n * 4;
-  return { data, index, a: f32(hd.a), b: f32(hd.b) };
+  return { data, index, a: f32(hd.a), b: f32(hd.b), uvmm: hd.uvmm };
 }

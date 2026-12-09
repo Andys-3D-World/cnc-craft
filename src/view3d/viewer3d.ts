@@ -26,9 +26,9 @@ interface RustViewer {
 const NONE = new Float32Array(0), NO_POS = new Float64Array(0), NO_INDEX = new Uint32Array(0);
 
 export interface Mesh {
-  pos: number[];          // x,y,z je Ecke
-  nrm: number[];          // Normale je Ecke
-  uv?: number[];          // Bild-Koordinaten je Ecke (nur mit Bild)
+  pos: ArrayLike<number>; // x,y,z je Ecke
+  nrm: ArrayLike<number>; // Normale je Ecke
+  uv?: ArrayLike<number>; // Bild-Koordinaten je Ecke (nur mit Bild)
   tex?: HTMLCanvasElement;
   color?: [number, number, number];
   /** große Netze (Fräsergebnis): fertige Eckpunkte (je 8 Werte: Lage, Normale, Bild) + Nummernliste statt pos/nrm/uv */
