@@ -1,13 +1,17 @@
-// grblHAL settings info: TypeScript (src/grblhalInfo.ts) and Rust (src-tauri/src/halinfo.rs) must read the same $EG/$ES/$ESG
-// replies. This test pins the TypeScript answers in tests/fixtures/halinfo-cases.json.gz; `cargo test same_hal_info` reads
-// the same lines in Rust.
+// grblHAL settings info: only Rust (src-tauri/src/halinfo.rs, here in the WebAssembly build through src/grblhalInfo.ts) reads
+// the $EG/$ES/$ESG replies now – the TypeScript reader is deleted. Its answers stay pinned in tests/fixtures/halinfo-cases.json.gz
+// (written when TypeScript still read them); this test reads line by line like the app, `cargo test same_hal_info` reads
+// the same lines in one go.
 // After a wanted change: UPDATE_FIXTURES=1 node --test tests/halinfoRust.test.ts
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { parseHalLine, flushHal, resetHal } from "../src/grblhalInfo.ts";
-import { halSummary } from "../src/halinfoRust.ts";
+import "./rustGen.ts"; // loads the WebAssembly
+import { parseHalLine, flushHal, resetHal, swapHal, hal } from "../src/grblhalInfo.ts";
+
+/** state after reading (like `halinfo::run`) */
+const halSummary = (handled: boolean[]) => JSON.parse(JSON.stringify({ settings: [...hal.settings.values()], groups: [...hal.groups.entries()], handled }));
 
 const file = new URL("./fixtures/halinfo-cases.json.gz", import.meta.url);
 
@@ -77,4 +81,29 @@ test("grblHAL settings info: pinned result for Rust (halinfo-cases.json.gz)", ()
   const out = JSON.stringify(cases) + "\n";
   if (process.env.UPDATE_FIXTURES) writeFileSync(file, gzipSync(out, { level: 9 }));
   assert.equal(gunzipSync(readFileSync(file)).toString(), out, "fixture differs – run UPDATE_FIXTURES=1 node --test tests/halinfoRust.test.ts after a wanted change");
+});
+
+test("grblHAL settings info: each machine keeps its own (swapHal)", () => {
+  resetHal();
+  for (const l of [...EG, ...ES]) parseHalLine(l);
+  hal.loaded = true;
+  const a = halSummary([]);
+  assert.ok(hal.settings.size > 5 && hal.groups.size === 4);
+  swapHal("m1", "m2");
+  assert.equal(hal.loaded, false);
+  assert.equal(hal.settings.size, 0);
+  parseHalLine("[SETTING:7|1|Only on two|||5]");
+  hal.loaded = true;
+  swapHal("m2", "m1");
+  assert.equal(hal.loaded, true);
+  assert.deepEqual(halSummary([]), a);
+  // an open description is closed before switching
+  parseHalLine('"0","Step pulse time","microseconds","open');
+  swapHal("m1", "m2");
+  assert.deepEqual([...hal.settings.keys()], [7]);
+  swapHal(undefined, "m1");
+  assert.equal(hal.settings.get(0)?.desc, "open");
+  resetHal();
+  assert.equal(hal.loaded, false);
+  assert.equal(hal.settings.size, 0);
 });

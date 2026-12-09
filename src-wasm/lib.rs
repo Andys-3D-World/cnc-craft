@@ -317,6 +317,29 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
         "layer_cuts_check" => layercuts::run(&parse(a, "job")?),
         "cut_data_check" => cutdata::run(&parse(a, "job")?),
         "hal_info_check" => halinfo::run(&parse(a, "job")?),
+        // grblHAL-Einstellungen beim Abfragen ($EG/$ES/$ESG) Zeile für Zeile, Stand bleibt hier (je Maschine gemerkt)
+        "hal_line" => json!(HAL.with(|h| h.borrow_mut().0.parse_line(a.get("raw").and_then(|v| v.as_str()).unwrap_or("")))),
+        "hal_flush" => HAL.with(|h| {
+            h.borrow_mut().0.flush();
+            Ok::<Value, String>(json!({ "ok": true }))
+        })?,
+        "hal_reset" => HAL.with(|h| {
+            h.borrow_mut().0 = halinfo::Hal::default();
+            Ok::<Value, String>(json!({ "ok": true }))
+        })?,
+        "hal_swap" => HAL.with(|h| {
+            let mut h = h.borrow_mut();
+            h.0.flush();
+            if let Some(from) = a.get("from").and_then(|v| v.as_str()) {
+                let keep = (a.get("loaded").and_then(|v| v.as_bool()).unwrap_or(false), h.0.clone());
+                h.1.insert(from.to_string(), keep);
+            }
+            let to = a.get("to").and_then(|v| v.as_str()).unwrap_or("");
+            let (loaded, cur) = h.1.get(to).cloned().unwrap_or_default();
+            h.0 = cur;
+            Ok::<Value, String>(json!({ "loaded": loaded }))
+        })?,
+        "hal_state" => HAL.with(|h| h.borrow().0.summary()),
         "calc_check" => calcops::run(&parse(a, "job")?),
         // verpackt ({ r }), damit eine gewollte null („keine Belastung“) keine fehlende Antwort ist
         "calc_wrapped" => json!({ "r": calcops::run(&parse(a, "job")?) }),
@@ -817,6 +840,8 @@ struct StlSession {
     views: HashMap<String, (stlslice::View, stlslice::Slab)>,
 }
 thread_local! {
+    /// grblHAL-Einstellungen der gewählten Maschine und die gemerkten der anderen (Kennung -> geladen, Stand)
+    static HAL: std::cell::RefCell<(halinfo::Hal, HashMap<String, (bool, halinfo::Hal)>)> = std::cell::RefCell::new(Default::default());
     static STL: std::cell::RefCell<Option<StlSession>> = const { std::cell::RefCell::new(None) };
 }
 

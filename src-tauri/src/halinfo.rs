@@ -12,6 +12,7 @@ use serde_json::{json, Value};
 
 const MAX_SETTINGS: usize = 2000;
 
+#[derive(Clone)]
 struct Pending {
     id: f64,
     name: String,
@@ -19,6 +20,7 @@ struct Pending {
     desc: String,
     lines: usize,
 }
+#[derive(Clone)]
 struct Setting {
     id: f64,
     group: f64,
@@ -32,7 +34,7 @@ struct Setting {
     desc: String,
 }
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct Hal {
     settings: Vec<Setting>,
     groups: Vec<(f64, String)>,

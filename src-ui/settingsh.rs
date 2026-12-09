@@ -5,7 +5,7 @@
 //! und Werkseinstellung ($RST=…, nach Rückfrage) laufen hier. Gesendet wird nur über send/sendAndWait aus machine.ts – der
 //! Stopp hängt nicht an diesem Teil. Texte vom Board (Namen, Beschreibungen, Werte) gehen nur als Text in die Oberfläche.
 //! host: t, keysWithPrefix, machine, MACHINE_EVENT, sendAndWait, send, errorText, canCommand, fmtBuildDate, activeMachineId,
-//! hal, resetHal, flushHal, swapHal, startHalRecord, takeHalRecord, halInfoNow, save, open, writeFile, readTextFile.
+//! hal, resetHal, flushHal, swapHal, save, open, writeFile, readTextFile.
 use crate::edcmd::{doc, global_fn, go, jstr};
 use crate::fixw::obj;
 use crate::flinsp::js_ws;
@@ -813,16 +813,13 @@ fn auto_load_hal(c: &C) {
 /// grblHAL nach seinen Einstellungen fragen (Gruppen, Arten, Beschreibungen)
 async fn load_hal_details(c: &C) -> R<()> {
     c.g.c("resetHal", &[])?;
-    c.g.c("startHalRecord", &[])?;
     for cmd in ["$EG", "$ES", "$ESG"] {
         let r = aw(c.g.c("sendAndWait", &[cmd.into(), 10000.into(), true.into()])?).await?;
         if !pget(&r, "ok")?.is_truthy() && cmd == "$ES" && c.hal_size() == 0.0 {
             break; // ältere grblHAL-Version ohne $ES
         }
     }
-    c.g.c("flushHal", &[])?;
-    let rec = c.g.c("takeHalRecord", &[])?;
-    c.g.c("halInfoNow", &[rec])?;
+    c.g.c("flushHal", &[])?; // gelesen hat Rust schon Zeile für Zeile (grblhalInfo.ts)
     let loaded = c.hal_size() > 0.0;
     set(&c.hal(), "loaded", loaded);
     if !loaded && !hal_ready(c) {

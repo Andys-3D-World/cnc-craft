@@ -208,33 +208,6 @@ test("sameJson: same content, key order and undefined do not matter", async () =
   assert.ok(!sameJson({ a: 1 }, { a: 2 }));
 });
 
-// grblHAL settings: after reading $EG/$ES/$ESG the settings come from Rust – the same as the pinned reading
-test("halInfoNow: Rust's reading of the settings replaces the window's", { skip: !existsSync(file) && "public/wasm/cnc_core.wasm not built" }, async () => {
-  const { gunzipSync } = await import("node:zlib");
-  assert.ok(await loadRustNow(readFileSync(file)));
-  const { halInfoNow } = await import("../src/halinfoRust.ts");
-  const { hal } = await import("../src/grblhalInfo.ts");
-  const cases = JSON.parse(gunzipSync(readFileSync(new URL("./fixtures/halinfo-cases.json.gz", import.meta.url))).toString());
-  let n = 0;
-  for (const c of cases) {
-    const rec: [string, boolean][] = c.job.lines.map((l: string, i: number) => [l, c.want.handled[i]]);
-    hal.settings.clear(); hal.groups.clear();
-    assert.ok(halInfoNow(rec), "taken " + c.name);
-    assert.deepEqual(JSON.parse(JSON.stringify([...hal.settings.values()])), c.want.settings, c.name);
-    assert.deepEqual([...hal.groups.entries()], c.want.groups, c.name);
-    // the window saw other lines as settings lines: Rust's reading is not used
-    if (rec.length) {
-      hal.settings.clear();
-      const odd = rec.map(([l, h], i) => [l, i === 0 ? !h : h] as [string, boolean]);
-      const warn = console.warn; console.warn = () => {};
-      try { assert.ok(!halInfoNow(odd), "refused " + c.name); } finally { console.warn = warn; }
-      assert.equal(hal.settings.size, 0);
-    }
-    n++;
-  }
-  assert.ok(n >= 5, "cases " + n);
-});
-
 // joinChains from Rust: every pinned answer passes chainsOk, a shape used twice or an unknown one does not
 test("chainsOk: Rust's joinChains answers pass, broken ones fail", async () => {
   const { gunzipSync } = await import("node:zlib");

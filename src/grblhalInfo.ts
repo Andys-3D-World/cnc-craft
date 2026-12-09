@@ -12,7 +12,12 @@
  * Quelle: grblHAL core report.c (SettingsFormat_MachineReadable / SettingsFormat_Grbl), settings.h.
  *
  * Alle Texte kommen vom Board – in der Oberfläche immer mit esc() einsetzen.
+ *
+ * Gelesen wird nur in Rust (src-tauri/src/halinfo.rs, im Fenster als WebAssembly: Befehle hal_line, hal_flush, hal_reset,
+ * hal_swap, hal_state in src-wasm/lib.rs). Rust behält den Stand, auch je Maschine; `hal` hier ist nur die Ansicht darauf
+ * (wird beim Lesen von settings/groups aus Rust geholt, wenn sich etwas geändert hat).
  */
+import { rustNow } from "./wasm/rustNow.ts";
 
 export interface HalSetting {
   id: number;
@@ -27,118 +32,51 @@ export interface HalSetting {
   desc: string;
 }
 
+const settings = new Map<number, HalSetting>();
+const groups = new Map<number, string>();
+let dirty = true;
+
+/** Stand aus Rust holen (nur wenn sich seit dem letzten Mal etwas geändert hat) */
+function sync() {
+  if (!dirty) return;
+  dirty = false;
+  const r = rustNow<{ settings: HalSetting[]; groups: [number, string][] }>("hal_state", {});
+  settings.clear();
+  groups.clear();
+  for (const s of r?.settings ?? []) settings.set(s.id, s);
+  for (const [k, v] of r?.groups ?? []) groups.set(k, v);
+}
+
 export const hal = {
   loaded: false,
-  settings: new Map<number, HalSetting>(),
-  groups: new Map<number, string>()
+  get settings(): Map<number, HalSetting> { sync(); return settings; },
+  get groups(): Map<number, string> { sync(); return groups; },
 };
-
-/** $ESG: Beschreibung über mehrere Zeilen (manche Texte enthalten echte Zeilenumbrüche) */
-let pending: { id: number; name: string; unit: string; desc: string; lines: number } | null = null;
-
-function storeDesc(id: number, name: string, unit: string, desc: string) {
-  desc = desc.replace(/\\n/g, "\n").slice(0, 1500);
-  const s = hal.settings.get(id);
-  if (s) s.desc = desc;
-  else if (hal.settings.size < MAX_SETTINGS) {
-    hal.settings.set(id, { id, group: 0, name: name.slice(0, 120), unit: unit.slice(0, 30), type: 5, labels: [], min: "", max: "", reboot: false, desc });
-  }
-}
 
 /** Offene mehrzeilige Beschreibung abschließen (nach $ESG oder wenn etwas anderes kommt) */
 export function flushHal() {
-  if (pending) storeDesc(pending.id, pending.name, pending.unit, pending.desc);
-  pending = null;
+  rustNow("hal_flush", {});
+  dirty = true;
 }
 
-/** Mehrere Maschinen: grblHAL-Infos je Maschine merken (Kennung "m1", "m2" …) */
-const perMachine = new Map<string, { loaded: boolean; settings: Map<number, HalSetting>; groups: Map<number, string> }>();
-
-/** Beim Umschalten: Infos der alten Maschine wegpacken, die der neuen zurückholen */
+/** Beim Umschalten (mehrere Maschinen, Kennung "m1", "m2" …): Infos der alten Maschine wegpacken, die der neuen zurückholen */
 export function swapHal(from: string | undefined, to: string) {
-  flushHal();
-  if (from) perMachine.set(from, { loaded: hal.loaded, settings: new Map(hal.settings), groups: new Map(hal.groups) });
-  const c = perMachine.get(to);
-  resetHal();
-  if (c) {
-    hal.loaded = c.loaded;
-    c.settings.forEach((v, k) => hal.settings.set(k, v));
-    c.groups.forEach((v, k) => hal.groups.set(k, v));
-  }
+  const r = rustNow<{ loaded: boolean }>("hal_swap", { from: from ?? null, to, loaded: hal.loaded });
+  hal.loaded = !!r?.loaded;
+  dirty = true;
 }
 
 export function resetHal() {
-  pending = null;
-  record = null;
+  rustNow("hal_reset", {});
   hal.loaded = false;
-  hal.settings.clear();
-  hal.groups.clear();
+  dirty = true;
 }
-
-const MAX_SETTINGS = 2000; // Schutz vor endlosen Antworten
-
-/** Mitschrift für den Vergleich mit Rust (halinfoRust.ts): jede Zeile mit dem, was parseHalLine geantwortet hat */
-let record: [string, boolean][] | null = null;
-const MAX_RECORD = 20000;
-export function startHalRecord() { record = []; }
-export function takeHalRecord(): [string, boolean][] | null { const r = record; record = null; return r; }
 
 /**
  * Antwortzeile von $EG / $ES / $ESG einlesen. true = war eine solche Zeile (nicht in der Konsole zeigen)
  */
 export function parseHalLine(raw: string): boolean {
-  const r = parseLine(raw);
-  if (record) {
-    if (record.length < MAX_RECORD) record.push([raw, r]);
-    else record = null; // zu lang: kein Vergleich
-  }
-  return r;
-}
-
-function parseLine(raw: string): boolean {
-  const line = raw.trim();
-  // Fortsetzung einer mehrzeiligen Beschreibung: bis eine Zeile mit "," bzw. " endet
-  if (pending && !/^\[|^"\d+","/.test(line)) {
-    const end = line.match(/^(.*)",?$/);
-    pending.desc += "\n" + (end ? end[1] : line);
-    if (end || ++pending.lines > 40) flushHal();
-    return true;
-  }
-  flushHal();
-  let m = line.match(/^\[SETTING:(.*)\]$/);
-  if (m) {
-    const f = m[1].split("|");
-    const id = parseInt(f[0], 10);
-    if (!Number.isFinite(id) || hal.settings.size >= MAX_SETTINGS) return true;
-    const type = parseInt(f[4], 10);
-    const old = hal.settings.get(id);
-    hal.settings.set(id, {
-      id,
-      group: parseInt(f[1], 10) || 0,
-      name: (f[2] || "").slice(0, 120),
-      unit: (f[3] || "").slice(0, 30),
-      type: Number.isFinite(type) ? type : 5,
-      labels: type >= 1 && type <= 3 && f[5] ? f[5].split(",").map(s => s.trim()).slice(0, 32) : [],
-      min: (f[6] || "").slice(0, 30),
-      max: (f[7] || "").slice(0, 30),
-      reboot: f[8] === "1",
-      desc: old?.desc || ""
-    });
-    return true;
-  }
-  m = line.match(/^\[SETTINGGROUP:(\d+)\|(\d+)\|(.*)\]$/);
-  if (m) {
-    hal.groups.set(parseInt(m[1], 10), m[3].slice(0, 80));
-    return true;
-  }
-  // $ESG: "id","Name","Einheit","Beschreibung",   (Beschreibung kann über mehrere Zeilen gehen)
-  m = line.match(/^"(\d+)","(.*?)","(.*?)","(.*)$/);
-  if (m) {
-    const id = parseInt(m[1], 10);
-    const end = m[4].match(/^(.*)",?$/);
-    if (end) storeDesc(id, m[2], m[3], end[1]);
-    else pending = { id, name: m[2], unit: m[3], desc: m[4], lines: 0 };
-    return true;
-  }
-  return false;
+  const r = rustNow<boolean>("hal_line", { raw });
+  dirty = true;
+  return r === true;
 }
