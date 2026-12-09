@@ -81,6 +81,13 @@ fn band_offset(polygon: &[P], d: f64, arc_tol: f64) -> Vec<Vec<P>> {
     let r = d.abs();
     let max_step = if r > arc_tol { 2.0 * jsmath::acos(1.0 - arc_tol / r) } else { std::f64::consts::PI / 4.0 };
     let steps = mx(8.0, (2.0 * std::f64::consts::PI / max_step).ceil()) as usize;
+    // Nach innen: Bleibt nachweislich nichts übrig (kein Punkt weiter als der Band-Rand von der Kontur weg), gleich leer
+    // zurück. Sonst gerät die Flächen-Rechnung bei vielen Ecken, deren Kreise sich fast in einem Punkt treffen
+    // (Kreis knapp kleiner als das Werkzeug), in eine endlose Zerlegung und das Programm hängt.
+    // Die Kreise sind Vielecke innen im Kreis: sicher gedeckt ist nur bis r·cos(π/steps).
+    if d < 0.0 && surely_covered(&pts, r * (std::f64::consts::PI / steps as f64).cos() - 1e-9) {
+        return vec![];
+    }
     let ring = |q: Vec<P>| -> Vec<Vec<P>> {
         let mut q = q;
         q.push(q[0]);
@@ -120,6 +127,52 @@ fn band_offset(polygon: &[P], d: f64, arc_tol: f64) -> Vec<Vec<P>> {
             (l.len() >= 3 && polygon_area(&l) > 1e-6).then_some(l)
         })
         .collect()
+}
+
+/// Liegt jeder Punkt der Form höchstens `reach` vom Rand entfernt? Suche in immer kleineren Kästchen (wie „polylabel“):
+/// Der Abstand zum Rand ändert sich höchstens so schnell wie der Weg, also ist Abstand(Mitte) + halbe Diagonale eine
+/// obere Grenze für das ganze Kästchen. `true` nur, wenn das für alle Kästchen bewiesen ist; im Zweifel `false`.
+fn surely_covered(pts: &[P], reach: f64) -> bool {
+    if pts.len() < 3 || reach.is_nan() || reach <= 0.0 {
+        return false;
+    }
+    let n = pts.len();
+    let dist = |x: f64, y: f64| -> f64 {
+        let mut m = f64::INFINITY;
+        for i in 0..n {
+            m = mn(m, seg_dist(x, y, pts[i], pts[(i + 1) % n]));
+        }
+        m
+    };
+    let (mut x0, mut y0, mut x1, mut y1) = (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
+    for p in pts {
+        (x0, y0, x1, y1) = (mn(x0, p[0]), mn(y0, p[1]), mx(x1, p[0]), mx(y1, p[1]));
+    }
+    if !(x1 - x0).is_finite() || !(y1 - y0).is_finite() {
+        return false;
+    }
+    let mut cells: Vec<(f64, f64, f64)> = vec![((x0 + x1) / 2.0, (y0 + y1) / 2.0, mx(x1 - x0, y1 - y0) / 2.0)];
+    let mut budget = 40_000;
+    while let Some((cx, cy, h)) = cells.pop() {
+        let (dc, diag) = (dist(cx, cy), h * std::f64::consts::SQRT_2);
+        if dc + diag <= reach {
+            continue; // ganzes Kästchen nah genug am Rand
+        }
+        let inside = point_in_poly(cx, cy, pts);
+        if !inside && dc > diag {
+            continue; // ganzes Kästchen außerhalb der Form
+        }
+        if inside && dc > reach {
+            return false; // hier bleibt etwas übrig
+        }
+        budget -= 1;
+        if budget == 0 || h < 1e-7 {
+            return false;
+        }
+        let q = h / 2.0;
+        cells.extend([(cx - q, cy - q, q), (cx + q, cy - q, q), (cx - q, cy + q, q), (cx + q, cy + q, q)]);
+    }
+    true
 }
 
 fn offset_once(polygon: &[P], d: f64, arc_tol: f64) -> Vec<Vec<P>> {
@@ -754,5 +807,24 @@ mod tests {
             assert_eq!(probes.iter().map(|q| point_in_poly(q[0], q[1], &poly)).collect::<Vec<_>>(), inside, "{name}: point in contour");
         }
         println!("{} cases, {numbers} coordinates: {exact} identical to the last bit, largest difference {worst:e} mm", cases.len());
+    }
+
+    /// V-Carve auf einem kleinen Kreis (42 Ecken, Radius 3,5 mm) mit Versatz 3,52 mm nach innen: passt nicht mehr hinein.
+    /// Früher fiel das in die Flächen-Rechnung, die sich endlos weiter zerlegte (Programm hing).
+    #[test]
+    fn inward_offset_past_a_small_circle_is_empty_and_quick() {
+        let (cx, cy, r) = (18.180379466237678, 118.2282667924782, 3.4959962361008223);
+        let circle: Vec<P> = (0..42).map(|k| {
+            let a = k as f64 * std::f64::consts::TAU / 42.0;
+            [cx + r * a.cos(), cy + r * a.sin()]
+        }).collect();
+        let t = std::time::Instant::now();
+        assert!(offset_polygon(&circle, -3.52, 0.01).is_empty());
+        assert!(offset_polygon(&circle, -5.0, 0.01).is_empty());
+        assert_eq!(offset_polygon(&circle, -3.3, 0.01).len(), 1);
+        assert!(t.elapsed().as_secs_f64() < 5.0, "took {:?}", t.elapsed());
+        // die Abkürzung greift nur, wenn wirklich nichts übrig bleibt
+        assert!(surely_covered(&circle, 3.51));
+        assert!(!surely_covered(&circle, 3.45));
     }
 }
