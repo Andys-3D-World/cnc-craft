@@ -11,7 +11,7 @@ use crate::gcodesim::{hypot2, mn, mx};
 use crate::joints::offset_area;
 use crate::jsmath::{self, js_round};
 use crate::polyclip::{self, Multi, Op, Poly, Ring};
-use crate::seamsplit::{area_of, box_of, box_of_ring, issue, layout_seam, rect, ring_area, seam_path, seam_profile, to_world, Bx, Feature, Profile, Seam};
+use crate::seamsplit::{area_of, box_of, box_of_ring, grid_seams, issue, layout_seam, rect, ring_area, seam_path, seam_profile, to_world, Bx, Feature, Profile, Seam, MAX_SEAMS};
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use std::collections::HashMap;
@@ -384,6 +384,42 @@ fn pt_bounds(pts: &[XY]) -> Option<Bx> {
     }
     // updatePolylineBounds + shapeBounds: x, w = max − min, maxX = x + w
     Some(Bx { min_x: a, min_y: b, max_x: a + (c - a), max_y: b + (d - b) })
+}
+
+/// Kleinste gleichmäßige Aufteilung, bei der jedes Stück aufs Bett passt (null = geht auch mit MAX_SEAMS Fugen nicht).
+/// Probiert wirklich: erst Spalten, dann Reihen dazu, bis kein Stück mehr zu groß ist. Die Fugen des Auftrags zählen nicht
+#[allow(dead_code)] // nur die WebAssembly-Datei (Fenster)
+pub fn fit_grid(job: &mut Job, like: &Value) -> Result<Value, String> {
+    job.seams.clear();
+    let b = split(job)["bounds"].clone();
+    if b.is_null() {
+        return Ok(Value::Null);
+    }
+    let f = |o: &Value, k: &str| o[k].as_f64().unwrap_or(f64::NAN);
+    let (bed, max) = (job.bed, MAX_SEAMS as f64 + 1.0);
+    let mut cols = mx(1.0, ((f(&b, "maxX") - f(&b, "minX")) / bed.w - 1e-9).ceil());
+    let mut rows = mx(1.0, ((f(&b, "maxY") - f(&b, "minY")) / bed.h - 1e-9).ceil());
+    for _ in 0..2 * MAX_SEAMS {
+        if cols > max || rows > max {
+            return Ok(Value::Null);
+        }
+        let seams = grid_seams(&b, cols, rows, like);
+        job.seams = seams.iter().map(|s| serde_json::from_value(s.clone())).collect::<Result<_, _>>().map_err(|e| e.to_string())?;
+        let r = split(job);
+        let bad: Vec<&Value> = r["pieces"].as_array().into_iter().flatten().filter(|p| p["fits"] != true && !p["extent"].is_null()).map(|p| &p["extent"]).collect();
+        if bad.is_empty() {
+            return Ok(json!({ "cols": cols, "rows": rows, "seams": seams }));
+        }
+        // dort mehr teilen, wo ein Stück übersteht
+        let wide = bad.iter().any(|e| f(e, "maxX") - f(e, "minX") > bed.w + 1e-6);
+        let high = bad.iter().any(|e| f(e, "maxY") - f(e, "minY") > bed.h + 1e-6);
+        if !wide && !high {
+            return Ok(Value::Null);
+        }
+        cols += f64::from(u8::from(wide));
+        rows += f64::from(u8::from(high));
+    }
+    Ok(Value::Null)
 }
 
 pub fn split(job: &Job) -> Value {

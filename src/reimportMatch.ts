@@ -19,8 +19,8 @@
  *
  * Layer names and handles are text from a foreign file: only compared here, never put into HTML.
  */
-import { isLinked, applyRigid, type Mat } from "./linkedCopies.ts";
-import { scaleShape, shapeToPaths } from "./shapeTransform.ts";
+import { isLinked, type Mat } from "./linkedCopies.ts";
+import { shapeToPaths } from "./shapeTransform.ts";
 import { rustNow } from "./wasm/rustNow.ts";
 
 // =====================================================================
@@ -68,16 +68,15 @@ export function stampImport(shape: any, toFile: Mat | null, meta: ImpMeta): void
 // PLACING A SHAPE OF THE FILE
 // =====================================================================
 
-const scaleOf = (m: Mat) => Math.sqrt(Math.abs(m[0] * m[3] - m[1] * m[2]));
-
-export const scaleMat = (k: number): Mat => [k, 0, 0, k, 0, 0];
-
-/** Place a shape of the file with M (in place, with the editor's own functions) */
-export function applySimilar(s: any, m: Mat): any {
-  const k = scaleOf(m);
-  if (Math.abs(k - 1) > 1e-9) scaleShape(s, 0, 0, k, k);
-  applyRigid(s, [m[0] / k, m[1] / k, m[2] / k, m[3] / k, m[4], m[5]]);
-  return s;
+/**
+ * File shape placed on the bed (without id/group/record) – only Rust (reimport.rs, reimport_imp "place"): cluster's
+ * transform M, and grow when the file's larger unit was accepted. null = no answer (nothing is drawn for it)
+ */
+export function placedShape(plan: Plan, cluster: number, nu: number): any {
+  const s = plan.fresh[nu];
+  if (!s) return null;
+  const { img: _img, ...lean } = s; // Bilddaten nie hinüber (Bilder nehmen am Abgleich nicht teil)
+  return rustNow<any>("reimport_imp", { op: "place", shape: lean, m: plan.clusters[cluster]?.m ?? [1, 0, 0, 1, 0, 0], grow: plan.grow });
 }
 
 /** One list of shapes of the project (a bed, or the hidden side of a bed). Pieces of a split part are not given */
@@ -154,9 +153,8 @@ export function candidates(list: any[], source: string): any[] {
 }
 
 
-
+/** Number of entries of each kind – only Rust (reimport.rs); without an answer all 0 */
 export function countKinds(p: Plan, only?: (i: Item) => boolean): Record<ItemKind, number> {
-  const n: Record<ItemKind, number> = { same: 0, changed: 0, new: 0, gone: 0, edited: 0, unclear: 0 };
-  for (const i of p.items) if (!only || only(i)) n[i.kind]++;
-  return n;
+  const r = rustNow<Record<ItemKind, number>>("reimport_imp", { op: "counts", kinds: p.items.filter(i => !only || only(i)).map(i => i.kind) });
+  return r ?? { same: 0, changed: 0, new: 0, gone: 0, edited: 0, unclear: 0 };
 }

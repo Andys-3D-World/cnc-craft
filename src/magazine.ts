@@ -1,5 +1,5 @@
 /**
- * WERKZEUGMAGAZIN (reine Rechnung, Tests in tests/magazine.test.ts)
+ * WERKZEUGMAGAZIN – Angaben und Aufrufe; gerechnet wird nur in Rust (magazine.rs; Tests in tests/magazine.test.ts)
  *
  * Plätze mit Nummer und Werkzeug. Zwei Arten:
  *   hand  nur die Nummer: beim Wechsel steht im Fenster, aus welchem Platz das Werkzeug kommt
@@ -46,10 +46,14 @@ export interface Magazine {
 }
 
 export const MAX_SLOTS = 24;
+
+/** eine Frage an Rust (magazine.rs, magazine_parts als WebAssembly); null = „nichts“ oder keine Antwort */
+const ask = <T>(args: Record<string, unknown>): T | null => rustNow<T>("magazine_parts", args);
+
 /** Nur Schaltbefehle für freie Ausgänge, sonst "" */
 export function cleanOutput(v: any): string {
-  const m = typeof v === "string" ? v.trim().toUpperCase().match(/^M(64|65)\s*P(\d{1,2})$/) : null;
-  return m ? `M${m[1]} P${parseInt(m[2], 10)}` : "";
+  const r = ask<string>({ op: "cleanOutput", v: typeof v === "string" ? v : null });
+  return typeof r === "string" ? r : "";
 }
 
 export function cleanMagazine(raw: any): Magazine {
@@ -59,27 +63,24 @@ export function cleanMagazine(raw: any): Magazine {
   return rustOnly<Magazine>("magazine_clean", { raw: plain }, "cleanMagazine", (x: unknown) => x, (x: any) => !!x && typeof x === "object" && Array.isArray(x.slots));
 }
 
-export function slotOf(m: Magazine, n: number): Slot | null { return m.slots.find(s => s.n === n) || null; }
-/** Platz eines Werkzeugs (null = liegt nicht im Magazin) */
+/** Platz mit dieser Nummer (null = gibt es nicht; ohne Antwort aus Rust auch – dann wechselt nichts von selbst) */
+export function slotOf(m: Magazine, n: number): Slot | null { return ask<Slot>({ op: "slotOf", m, n }); }
+/** Platz eines Werkzeugs (null = liegt nicht im Magazin oder keine Antwort: dann wechselt der Mensch von Hand) */
 export function slotForTool(m: Magazine, toolId: string): Slot | null {
-  return m.kind === "off" || !toolId ? null : m.slots.find(s => s.toolId === toolId) || null;
+  return toolId ? ask<Slot>({ op: "forTool", m, id: toolId }) : null;
 }
 
-/** Wo ein Platz in der Zeichnung liegt: Maschinen-Koordinaten minus Nullpunkt der Zeichnung */
-export function slotInDrawing(s: Slot, zero: { x: number; y: number }): { x: number; y: number } { return { x: s.x - zero.x, y: s.y - zero.y }; }
+type BoxXY = { x0: number; y0: number; x1: number; y1: number };
 /** Rechteck um die ganze Reihe in der Zeichnung (null = noch kein Platz eingetragen). Bei der Gabel mit der Einfahrt */
-export function rackBox(m: Magazine, zero: { x: number; y: number }, withSlide = false): { x0: number; y0: number; x1: number; y1: number } | null {
-  let b: { x0: number; y0: number; x1: number; y1: number } | null = null;
-  for (const s of m.slots) {
-    if (!s.set) continue;
-    const at = [slotInDrawing(s, zero)];
-    if (withSlide && m.entry === "fork") at.push(slotInDrawing({ ...s, ...before(m, s) }, zero));
-    for (const p of at) {
-      const r = m.size / 2, q = { x0: p.x - r, y0: p.y - r, x1: p.x + r, y1: p.y + r };
-      b = b ? { x0: Math.min(b.x0, q.x0), y0: Math.min(b.y0, q.y0), x1: Math.max(b.x1, q.x1), y1: Math.max(b.y1, q.y1) } : q;
-    }
-  }
-  return b;
+export function rackBox(m: Magazine, zero: { x: number; y: number }, withSlide = false): BoxXY | null {
+  return ask<BoxXY>({ op: "box", m, zero: { x: zero.x, y: zero.y }, slide: withSlide });
+}
+/**
+ * Alles für das Bild der Reihe in einer Frage (Maschinen-Koordinaten minus Nullpunkt der Zeichnung): Rahmen, bei der Gabel
+ * der Rahmen mit Einfahrt, und je eingetragenem Platz (in der Reihenfolge von m.slots) Mitte und Anfang der Einfahrt
+ */
+export function rackLook(m: Magazine, zero: { x: number; y: number }): { box: BoxXY; wide: BoxXY | null; slots: { n: number; x: number; y: number; arrow: number[] | null }[] } | null {
+  return ask({ op: "look", m, zero: { x: zero.x, y: zero.y } });
 }
 
 export type MagProblem = "outputs" | "same" | "noSlot" | "unset" | "clear" | "near" | "double" | "";
@@ -94,22 +95,11 @@ export type Step =
   | { k: "z"; z: number; feed: number; at: { x: number; y: number } }
   | { k: "out"; cmd: string; what: "open" | "close"; wait: number };
 
-export const before = (m: Magazine, s: Slot) => {
-  const d = m.slide, v = { "x+": [d, 0], "x-": [-d, 0], "y+": [0, d], "y-": [0, -d] }[m.dir];
-  return { x: s.x + v[0], y: s.y + v[1] };
-};
+/** Muss dieser Vorgang Schritt für Schritt bestätigt werden? Ohne Antwort aus Rust: ja */
+export function needsSteps(m: Magazine, s: Slot, what: "get" | "put"): boolean { return ask<boolean>({ op: "needs", m, slot: s, what }) !== false; }
 
-
-
-
-/** Muss dieser Vorgang Schritt für Schritt bestätigt werden? */
-export function needsSteps(m: Magazine, s: Slot, what: "get" | "put"): boolean { return m.always || !(what === "get" ? s.okGet : s.okPut); }
-
-/** Darf ein Wechsel ohne Klick weiterlaufen? Nur auf Wunsch, und nur wenn beide Plätze schon geprüft sind */
-export function runsOn(m: Magazine, want: Slot): boolean {
-  const old = m.inSpindle > 0 ? slotOf(m, m.inSpindle) : null;
-  return m.auto && !!old && !needsSteps(m, old, "put") && !needsSteps(m, want, "get");
-}
+/** Darf ein Wechsel ohne Klick weiterlaufen? Nur auf Wunsch, und nur wenn beide Plätze schon geprüft sind. Ohne Antwort: nein */
+export function runsOn(m: Magazine, want: Slot): boolean { return ask<boolean>({ op: "runs", m, slot: want }) === true; }
 
 export type RackBlock = "grbl" | "firmware" | "home" | "inch" | "sensor" | "spindle" | "noRust" | MagProblem;
 

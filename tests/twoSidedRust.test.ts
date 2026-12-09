@@ -7,7 +7,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { cleanSetup, defaultPins, depthIssues, mirrorPoint, otherSideDepth, pinCut, pinIssues, throughDepth, type PinObstacle, type Pt, type Removal, type TwoSidedSetup } from "../src/twoSided.ts";
+import { depthIssues, otherSideDepth, pinCut, pinIssues, throughDepth } from "./camParts.ts"; // only in Rust (twosided.rs)
+import { cleanSetup, defaultPins, mirrorPoint, type PinObstacle, type Pt, type Removal, type TwoSidedSetup } from "../src/twoSided.ts";
 
 const file = new URL("./fixtures/twosided-cases.json.gz", import.meta.url);
 const raws: unknown[] = [

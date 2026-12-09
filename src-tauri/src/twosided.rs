@@ -512,6 +512,13 @@ pub fn through_depth(t: f64, other: f64, extra: f64) -> f64 {
     mx(0.0, t - mx(0.0, other)) + extra
 }
 
+/// Wendelinie fürs Fenster: { along: "y"|"x", at }
+#[allow(dead_code)] // nur die WebAssembly-Datei (Fenster)
+pub fn flip_line_json(flip: &str, st: &StockRect) -> Value {
+    let (along_y, at) = flip_line(flip, st);
+    serde_json::json!({ "along": if along_y { "y" } else { "x" }, "at": at })
+}
+
 #[derive(Deserialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct Job {
@@ -570,6 +577,13 @@ mod tests {
             }
             _ => assert_eq!(a, b, "{at}"),
         }
+    }
+
+    #[test]
+    fn turning_line() {
+        let st = StockRect { x: 20.0, y: 10.0, w: 200.0, h: 100.0 };
+        assert_eq!(flip_line_json("lr", &st), serde_json::json!({ "along": "y", "at": 120.0 }));
+        assert_eq!(flip_line_json("fb", &st), serde_json::json!({ "along": "x", "at": 60.0 }));
     }
 
     #[test]

@@ -45,7 +45,7 @@ import type { MultiPolygon, Ring } from "polygon-clipping";
 import { type XY } from "./joints.ts";
 import { shapeToPaths, shapeBounds, createPolyline, cloneShape, newId, translateShape, MM_TO_PIXEL } from "./shapeTransform.ts";
 import { extraOps, chamferSide } from "./ops.ts";
-import { rustNowIfKnown } from "./wasm/rustNow.ts";
+import { rustNow, rustNowIfKnown, rustNowRaw } from "./wasm/rustNow.ts";
 
 export type SeamAxis = "x" | "y";
 /** Womit geschnitten wird: Fräser (Radius), Laser (Spalt, fährt auf der Linie) oder Plasma (Spalt, G-Code gleicht aus) */
@@ -82,41 +82,32 @@ export function defaultSeam(axis: SeamAxis = "x", pos = 0, kind: SplitKind = "mi
   return { axis, pos, joint: "puzzle", size: 24, depth: 12, count: 0, spacing: 120, clearance: DEFAULT_CLEARANCE[kind], alternate: true };
 }
 
-const num = (v: any, d: number, lo: number, hi: number) => { const n = Number(v); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : d; };
+const warned = new Set<string>();
+/** eine Rechnung in Rust (seamsplit.rs, seam_parts als WebAssembly); null = keine Antwort */
+const part = <T>(op: string, args: Record<string, unknown>): T | null => rustNow<T>("seam_parts", { op, ...args }, nan);
+/** NaN und Unendlich bleiben „keine Zahl“ (als JSON würden sie null, und das gilt als 0) */
+const nan = (_k: string, v: unknown) => (typeof v === "number" && !Number.isFinite(v) ? "NaN" : v);
 
-/** Fuge aus einer Projektdatei bereinigen */
+/** Fuge bereinigen (aus einer Projektdatei oder den Feldern des Fensters) – nur Rust; null = unbrauchbar */
 export function cleanSeam(raw: any): Seam | null {
-  if (!raw || (raw.axis !== "x" && raw.axis !== "y") || !Number.isFinite(Number(raw.pos))) return null;
-  const d = defaultSeam();
-  return {
-    axis: raw.axis, pos: Number(raw.pos),
-    joint: SEAM_JOINTS.includes(raw.joint) ? raw.joint : d.joint,
-    size: num(raw.size, d.size, 1, 500), depth: num(raw.depth, d.depth, 0.5, 250),
-    count: Math.round(num(raw.count, 0, 0, 200)), spacing: num(raw.spacing, d.spacing, 2, 5000),
-    clearance: num(raw.clearance, d.clearance, 0, 5), alternate: raw.alternate !== false,
-  };
+  return part<Seam>("seam", { raw: raw ?? null });
 }
 
-/** Aufteilung aus einer Projektdatei bereinigen (null = keine) */
+/**
+ * Aufteilung aus einer Projektdatei bereinigen (null = keine) – nur Rust. Ohne Antwort bleibt die Aufteilung, wie sie
+ * gespeichert ist: ein Projekt verliert nie seine Fugen
+ */
 export function cleanSplit(raw: any): SplitSetup | null {
   if (!raw || !Array.isArray(raw.seams)) return null;
-  const seams = raw.seams.map(cleanSeam).filter((s: Seam | null): s is Seam => !!s);
-  const keep: Seam[] = [];
-  for (const ax of ["x", "y"] as SeamAxis[]) keep.push(...seams.filter((s: Seam) => s.axis === ax).slice(0, MAX_SEAMS));
-  const id = typeof raw.id === "string" && /^[\w-]{1,40}$/.test(raw.id) ? raw.id : newId();
-  // Ebenen-Kennungen landen in HTML-Attributen: nur harmlose Zeichen (wie laserLayers.ts sie vergibt)
-  const cut = Array.isArray(raw.cutLayers) ? [...new Set<string>(raw.cutLayers.filter((x: any) => typeof x === "string" && /^[A-Za-z0-9_.-]{1,64}$/.test(x)))].slice(0, 40) : [];
-  return { id, seams: keep, ...(typeof raw.made === "string" ? { made: raw.made.slice(0, 40) } : {}), ...(cut.length ? { cutLayers: cut } : {}) };
+  const a = part<{ r: SplitSetup | null }>("split", { raw });
+  if (!a) {
+    if (!warned.has("split")) { warned.add("split"); console.warn("cleanSplit: no usable answer from Rust (WebAssembly) – the stored split is kept as it is"); }
+    return raw;
+  }
+  return a.r && { ...a.r, id: a.r.id || newId() };
 }
 
 export const cloneSplit = (s: SplitSetup): SplitSetup => ({ ...s, seams: s.seams.map(m => ({ ...m })), ...(s.cutLayers ? { cutLayers: [...s.cutLayers] } : {}) });
-
-/** Name eines Stücks: Spalte als Buchstabe (links A), Reihe als Zahl (oben 1) */
-export function pieceName(col: number, row: number): string {
-  let s = "", c = col;
-  do { s = String.fromCharCode(65 + (c % 26)) + s; c = Math.floor(c / 26) - 1; } while (c >= 0);
-  return s + (row + 1);
-}
 
 // =====================================================================
 // FORM DER VERBINDUNG
@@ -267,64 +258,42 @@ export function splitDrawing(shapes: any[], setup: SplitSetup, o: SplitOptions):
 
 /**
  * Stück an die Bett-Ecke legen: sein Platzbedarf (mit Fräserbahn bzw. Anfahrbahn) beginnt bei 0 – ist noch Luft,
- * mit 1 mm Abstand. Verschiebt die Formen des Stücks (und den Ausschnitt eines noch nicht zugeschnittenen Bildes).
+ * mit 1 mm Abstand (wie weit, rechnet Rust; ohne Antwort ein Fehler). Verschiebt die Formen des Stücks (und den Ausschnitt eines noch nicht zugeschnittenen Bildes).
  */
 export function placeAtCorner(p: Piece, bed: { w: number; h: number }): void {
   if (!p.extent) return;
-  const w = p.extent.maxX - p.extent.minX, h = p.extent.maxY - p.extent.minY;
-  const dx = -p.extent.minX + (w + 2 <= bed.w ? 1 : 0), dy = -p.extent.minY + (h + 2 <= bed.h ? 1 : 0);
+  const by = part<{ dx: number; dy: number }>("corner", { extent: p.extent, bed });
+  if (!by || !Number.isFinite(by.dx) || !Number.isFinite(by.dy)) throw new Error("placeAtCorner: no answer from Rust (WebAssembly)");
+  const { dx, dy } = by;
   for (const s of p.shapes) {
     translateShape(s, dx * PX, dy * PX);
     if (s.cropMm) s.cropMm = { minX: s.cropMm.minX + dx, minY: s.cropMm.minY + dy, maxX: s.cropMm.maxX + dx, maxY: s.cropMm.maxY + dy };
   }
 }
 
-/** Fugen gleichmäßig: cols Spalten und rows Reihen über den Rahmen, Einstellungen wie `like` */
-export function gridSeams(b: Box, cols: number, rows: number, like: Seam): Seam[] {
-  const out: Seam[] = [];
-  const c = Math.max(1, Math.min(MAX_SEAMS + 1, Math.round(cols))), r = Math.max(1, Math.min(MAX_SEAMS + 1, Math.round(rows)));
-  for (let i = 1; i < c; i++) out.push({ ...like, axis: "x", pos: Math.round((b.minX + ((b.maxX - b.minX) * i) / c) * 100) / 100 });
-  for (let j = 1; j < r; j++) out.push({ ...like, axis: "y", pos: Math.round((b.minY + ((b.maxY - b.minY) * j) / r) * 100) / 100 });
-  return out;
+/** Fugen gleichmäßig: cols Spalten und rows Reihen über den Rahmen, Einstellungen wie `like` – nur Rust; null = keine Antwort */
+export function gridSeams(b: Box, cols: number, rows: number, like: Seam): Seam[] | null {
+  return part<Seam[]>("grid", { b, cols, rows, like });
 }
 
 /**
- * Kleinste gleichmäßige Aufteilung, bei der jedes Stück aufs Bett passt (null = geht auch mit MAX_SEAMS nicht).
- * Probiert wirklich: erst Spalten, dann Reihen dazu, bis kein Stück mehr zu groß ist.
+ * Kleinste gleichmäßige Aufteilung, bei der jedes Stück aufs Bett passt (null = geht auch mit MAX_SEAMS nicht) – nur Rust
+ * (splitpieces.rs fit_grid). Probiert wirklich: erst Spalten, dann Reihen dazu, bis kein Stück mehr zu groß ist.
  */
 export function fitGrid(shapes: any[], like: Seam, o: SplitOptions): { cols: number; rows: number; seams: Seam[] } | null {
-  const first = splitDrawing(shapes, { id: "fit", seams: [] }, o);
-  if (!first.bounds) return null;
-  const b = first.bounds, W = b.maxX - b.minX, H = b.maxY - b.minY;
-  let cols = Math.max(1, Math.ceil(W / o.bed.w - 1e-9)), rows = Math.max(1, Math.ceil(H / o.bed.h - 1e-9));
-  for (let tries = 0; tries < 2 * MAX_SEAMS; tries++) {
-    if (cols > MAX_SEAMS + 1 || rows > MAX_SEAMS + 1) return null;
-    const seams = gridSeams(b, cols, rows, like);
-    const r = splitDrawing(shapes, { id: "fit", seams }, o);
-    const bad = r.pieces.filter(p => !p.fits && p.extent);
-    if (!bad.length) return { cols, rows, seams };
-    // dort mehr teilen, wo ein Stück übersteht
-    const wide = bad.some(p => p.extent!.maxX - p.extent!.minX > o.bed.w + 1e-6), high = bad.some(p => p.extent!.maxY - p.extent!.minY > o.bed.h + 1e-6);
-    if (wide) cols++;
-    if (high) rows++;
-    if (!wide && !high) return null;
-  }
-  return null;
+  return rustNow("seam_fit_grid", { job: splitJobForRust(shapes, { seams: [] }, o), like });
 }
 
-/** Fingerabdruck von Zeichnung und Fugen – ändert er sich, sind die erzeugten Stücke veraltet (Bilddaten zählen nicht) */
-export function splitFingerprint(shapes: any[], setup: SplitSetup, toolInfo = ""): string {
+/**
+ * Fingerabdruck von Zeichnung und Fugen – ändert er sich, sind die erzeugten Stücke veraltet (Bilddaten zählen nicht).
+ * Nur Rust (seamsplit.rs fingerprint): der Text geht roh hinüber, gespeicherte Fingerabdrücke bleiben gültig.
+ * null = keine Antwort (dann gelten die Stücke als veraltet, und neue werden nicht erzeugt)
+ */
+export function splitFingerprint(shapes: any[], setup: SplitSetup, toolInfo = ""): string | null {
   // die gewählten Schneid-Ebenen (Laser) zählen nur, wenn es welche gibt – ältere Fingerabdrücke bleiben gültig
-  const what: any[] = [shapes, setup.seams, toolInfo];
+  const what: any[] = [shapes.map(s => { if (!s?.img) return s; const { img: _img, ...lean } = s; return lean; }), setup.seams, toolInfo];
   if (setup.cutLayers?.length) what.push(setup.cutLayers);
-  const text = JSON.stringify(what, (k, v) => (k === "img" || k === "id" || k === "made" || k === "imp" ? undefined : typeof v === "number" ? Math.round(v * 1000) / 1000 : v));
-  let h1 = 0x811c9dc5, h2 = 0x1b873593;
-  for (let i = 0; i < text.length; i++) {
-    const c = text.charCodeAt(i);
-    h1 = Math.imul(h1 ^ c, 0x01000193);
-    h2 = Math.imul(h2 + c, 0x85ebca6b) ^ (h2 >>> 13);
-  }
-  return (h1 >>> 0).toString(36) + (h2 >>> 0).toString(36) + text.length.toString(36);
+  return rustNowRaw<string>("split_fingerprint", new TextEncoder().encode(JSON.stringify(what)));
 }
 
 // =====================================================================
@@ -340,7 +309,7 @@ export const BEAM_MODES = ["outside", "inside", "on-line", "fill", "face", "pock
 /** Probe-Form: dieselbe Ebene/derselbe Schnitt wie s, aber Bearbeitung m */
 export const beamProbe = (s: any, m: string) => ({ type: "polyline", millingMode: m, closed: true, points: [], laserLayerId: s.laserLayerId, plasmaCutId: s.plasmaCutId, laserOverride: s.laserOverride, source: s.source });
 
-export function splitJobForRust(shapes: any[], setup: SplitSetup, o: SplitOptions) {
+export function splitJobForRust(shapes: any[], setup: Pick<SplitSetup, "seams">, o: SplitOptions) {
   const fallback = o.fallbackDepth ?? -2;
   const kind: SplitKind = o.kind ?? "mill", beam = kind !== "mill";
   const beamOf = (s: any): BeamInfo | null => (beam && o.beam ? o.beam(s) : null);

@@ -9,7 +9,6 @@ import { readFile } from "@tauri-apps/plugin-fs";
 import { parseStl, weldMesh, viewCoords, stlBody } from "./stlLoader";
 import { importInApp, readInRust } from "./importers/importRust";
 import { createPolyline, MM_TO_PIXEL, newId } from "./shapeTransform";
-import { applyPt } from "./linkedCopies";
 import { stampImport, type MeshCut } from "./reimportMatch";
 import { updateDimensionInputs } from "./uiInputs";
 import { assignPartGroups } from "./editor/parts";
@@ -25,7 +24,7 @@ import { smallBegin, smallPaint, smallStart } from "./rustSmallPaint";
 
 const host = (state: any, redraw: () => void, log: (t: string) => void) => ({
   t, log, state, redraw, open, readFile, parseStl, weldMesh, viewCoords, stlBody, importInApp, readInRust, createPolyline,
-  MM_TO_PIXEL, newId, applyPt, stampImport, updateDimensionInputs, assignPartGroups, checkedPartGroups, parseStep,
+  MM_TO_PIXEL, newId, stampImport, updateDimensionInputs, assignPartGroups, checkedPartGroups, parseStep,
   MODEL_EXTENSIONS, meshInRust, openCam3D, isMill, fmtLen, fmtLenShort, fmtLenU, unitName, smallBegin, smallPaint, smallStart
 });
 

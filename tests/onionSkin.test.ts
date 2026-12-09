@@ -9,7 +9,8 @@ import {
   SKIN_DEFAULT, SKIN_MIN, SKIN_MAX, SKIN_FEED_MIN, type SkinSettings,
 } from "../src/onionSkin.ts";
 import { depthPasses, skinFeed, skinFits, skinFromGcode, skinNotePatterns, skinRole, skinSettings } from "./camParts.ts"; // only in Rust (onionskin.rs)
-import { depthIssues, type Removal } from "../src/twoSided.ts";
+import { depthIssues } from "./camParts.ts"; // only in Rust (twosided.rs)
+import type { Removal } from "../src/twoSided.ts";
 import { lintGcode } from "../src/gcodeLint.ts";
 
 const near = (a: number, b: number, tol = 1e-9) => assert.ok(Math.abs(a - b) <= tol, `${a} ≠ ${b}`);

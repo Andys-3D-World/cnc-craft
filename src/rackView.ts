@@ -2,7 +2,7 @@
 import { t } from "./i18n/i18n";
 import { app } from "./editor/editorState";
 import { checkpoint } from "./editor/history";
-import { before, rackBox, slotInDrawing } from "./magazine";
+import { rackBox, rackLook } from "./magazine";
 import { magazine, rackOn } from "./magazineStore";
 import { drawingZero } from "./drawingZero";
 import { probeSettings } from "./probe";
@@ -15,35 +15,35 @@ import { MM_TO_PIXEL, createPolyline, makeRectPoints } from "./shapeTransform";
 
 export interface RackPart { n: number; x: number; y: number; size: number; top: number; dia: number; color: string; inSpindle: boolean; flutes?: number }
 
+/** Lage der Reihe aus Rust (null = Magazin aus, Nullpunkt unbekannt oder noch kein Platz eingetragen) */
+function look() {
+  if (!rackOn() || rotary.on) return null;
+  const z = drawingZero(), m = magazine(), l = z && rackLook(m, z);
+  return l ? { z: z!, m, l } : null;
+}
+
 /** Plätze in Zeichnungs-Koordinaten (leer = Magazin aus oder Nullpunkt unbekannt) */
-export function rackParts(): RackPart[] {
-  if (!rackOn() || rotary.on) return [];
-  const z = drawingZero(), m = magazine();
-  if (!z) return [];
-  return m.slots.filter(s => s.set).map(s => {
+export function rackParts(): RackPart[] { return partsOf(look()); }
+function partsOf(k: ReturnType<typeof look>): RackPart[] {
+  if (!k) return [];
+  const { m, l } = k;
+  return m.slots.filter(s => s.set).map((s, i) => {
     const tl = s.toolId ? getTool(s.toolId) : null, out = m.inSpindle === s.n;
-    return { n: s.n, ...slotInDrawing(s, z), size: m.size, top: m.top, dia: tl?.diameter || 0, color: tl && !out ? toolColor(tl) : "", inSpindle: out, flutes: tl?.flutes };
+    return { n: s.n, x: l.slots[i].x, y: l.slots[i].y, size: m.size, top: m.top, dia: tl?.diameter || 0, color: tl && !out ? toolColor(tl) : "", inSpindle: out, flutes: tl?.flutes };
   });
 }
 
 /** Werkzeug-Reihe für Rust (view2dRust.ts): Rahmen, Plätze, Einfahrten, Überschrift, Längensensor (mm) und Farben – oder null */
 export function rackDeco(): any {
-  const parts = rackParts();
-  if (!parts.length) return null;
-  const m = magazine(), z = drawingZero()!, light = isLight();
-  const b = rackBox(m, z)!, wide = m.entry === "fork" ? rackBox(m, z, true)! : null;
+  const k = look();
+  if (!k) return null;
+  const { z, l } = k, light = isLight();
+  const b = l.box, wide = l.wide;
   const sensor = probeSettings.sensorSet && probeSettings.tcMode === 1
     ? { x: probeSettings.sx - z.x, y: probeSettings.sy - z.y, label: t("mag.sensor") } : null;
   return {
     box: [b.x0, b.y0, b.x1, b.y1], wide: wide ? [wide.x0, wide.y0, wide.x1, wide.y1] : null,
-    parts: parts.map(p => {
-      let arrow: number[] | null = null;
-      if (m.entry === "fork") {
-        const s = m.slots.find(q => q.n === p.n)!, o = slotInDrawing({ ...s, ...before(m, s) }, z);
-        arrow = [o.x, o.y];
-      }
-      return { n: p.n, x: p.x, y: p.y, size: p.size, dia: p.dia, color: p.color, flutes: p.flutes || 2, arrow };
-    }),
+    parts: partsOf(k).map((p, i) => ({ n: p.n, x: p.x, y: p.y, size: p.size, dia: p.dia, color: p.color, flutes: p.flutes || 2, arrow: l.slots[i].arrow })),
     title: t("mag.title"), sensor,
     line: light ? "#5b6472" : "#9aa5b5",
     num: light ? "#22262c" : "#f0f2f5",

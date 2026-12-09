@@ -10,6 +10,7 @@
 use crate::gcodesim::{hypot2, mn, mx};
 use crate::jsmath::{self, js_round};
 use crate::polyclip::{self, Multi, Op};
+use crate::twosided::js_to_number;
 use serde::Deserialize;
 use serde_json::{json, Map, Value};
 use std::f64::consts::PI;
@@ -117,6 +118,253 @@ pub fn geom(a: &Value) -> Result<Value, String> {
         }
         _ => Err("op".into()),
     }
+}
+
+// ---- Fugen und Aufteilungen aus einer Projektdatei, gleichmäßige Fugen, Fingerabdruck (seamSplit.ts ruft es) ----
+
+/// je Richtung höchstens so viele Fugen (auch MAX_SEAMS in seamSplit.ts)
+pub const MAX_SEAMS: usize = 12;
+
+/// Number(v) in [lo, hi], sonst (nicht endlich) d
+fn num_in(v: Option<&Value>, d: f64, lo: f64, hi: f64) -> f64 {
+    let n = js_to_number(v);
+    if n.is_finite() {
+        mx(lo, mn(hi, n))
+    } else {
+        d
+    }
+}
+/// höchstens n UTF-16-Zeichen (wie slice in JavaScript)
+fn cut16(s: &str, n: usize) -> String {
+    let mut len = 0;
+    s.chars()
+        .take_while(|c| {
+            len += c.len_utf16();
+            len <= n
+        })
+        .collect()
+}
+
+/// Fuge aus einer Projektdatei bereinigen (None = unbrauchbar). Die Reihenfolge der Felder bleibt: der Fingerabdruck der
+/// Aufteilung hängt daran
+pub fn clean_seam(raw: &Value) -> Option<Value> {
+    let o = raw.as_object()?;
+    let axis = o.get("axis").and_then(|v| v.as_str()).filter(|a| *a == "x" || *a == "y")?;
+    let pos = js_to_number(o.get("pos"));
+    if !pos.is_finite() {
+        return None;
+    }
+    let joint = o.get("joint").and_then(|v| v.as_str()).filter(|j| ["puzzle", "finger", "butt"].contains(j)).unwrap_or("puzzle");
+    Some(json!({
+        "axis": axis, "pos": pos, "joint": joint,
+        "size": num_in(o.get("size"), 24.0, 1.0, 500.0), "depth": num_in(o.get("depth"), 12.0, 0.5, 250.0),
+        "count": js_round(num_in(o.get("count"), 0.0, 0.0, 200.0)), "spacing": num_in(o.get("spacing"), 120.0, 2.0, 5000.0),
+        "clearance": num_in(o.get("clearance"), 0.1, 0.0, 5.0), "alternate": o.get("alternate") != Some(&Value::Bool(false)),
+    }))
+}
+
+/// Aufteilung aus einer Projektdatei bereinigen (None = keine). id null = keine brauchbare Kennung (das Fenster macht eine)
+pub fn clean_split(raw: &Value) -> Option<Value> {
+    let list = raw.get("seams")?.as_array()?;
+    let seams: Vec<Value> = list.iter().filter_map(clean_seam).collect();
+    let keep: Vec<&Value> = ["x", "y"].iter().flat_map(|ax| seams.iter().filter(move |s| s["axis"] == *ax).take(MAX_SEAMS)).collect();
+    let id = raw.get("id").and_then(|v| v.as_str()).filter(|s| (1..=40).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-'));
+    let mut m = Map::new();
+    m.insert("id".into(), json!(id));
+    m.insert("seams".into(), json!(keep));
+    if let Some(made) = raw.get("made").and_then(|v| v.as_str()) {
+        m.insert("made".into(), json!(cut16(made, 40)));
+    }
+    let mut cut: Vec<&str> = Vec::new();
+    for x in raw.get("cutLayers").and_then(|v| v.as_array()).into_iter().flatten().filter_map(|v| v.as_str()) {
+        let ok = (1..=64).contains(&x.len()) && x.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'));
+        if ok && !cut.contains(&x) && cut.len() < 40 {
+            cut.push(x);
+        }
+    }
+    if !cut.is_empty() {
+        m.insert("cutLayers".into(), json!(cut));
+    }
+    Some(Value::Object(m))
+}
+
+/// Fugen gleichmäßig: cols Spalten und rows Reihen über den Rahmen, Einstellungen wie `like`
+pub fn grid_seams(b: &Value, cols: f64, rows: f64, like: &Value) -> Vec<Value> {
+    let f = |k: &str| b.get(k).and_then(|v| v.as_f64()).unwrap_or(f64::NAN);
+    let cap = |n: f64| mx(1.0, mn(MAX_SEAMS as f64 + 1.0, js_round(n)));
+    let mut out = Vec::new();
+    for (axis, n, lo, hi) in [("x", cap(cols), f("minX"), f("maxX")), ("y", cap(rows), f("minY"), f("maxY"))] {
+        let mut i = 1.0;
+        while i < n {
+            let mut s = like.as_object().cloned().unwrap_or_default();
+            s.insert("axis".into(), json!(axis));
+            s.insert("pos".into(), json!(js_round((lo + ((hi - lo) * i) / n) * 100.0) / 100.0));
+            out.push(Value::Object(s));
+            i += 1.0;
+        }
+    }
+    out
+}
+
+/// Name eines Stücks: Spalte als Buchstabe (links A), Reihe als Zahl (oben 1)
+pub fn piece_name(col: usize, row: usize) -> String {
+    let (mut s, mut c) = (String::new(), col as i64);
+    loop {
+        s.insert(0, (b'A' + (c % 26) as u8) as char);
+        c = c / 26 - 1;
+        if c < 0 {
+            return format!("{s}{}", row + 1);
+        }
+    }
+}
+
+/// Einzelne Rechnungen für das Fenster (seamSplit.ts): op "seam", "split", "grid", "corner", "name"
+#[allow(dead_code)] // nur die WebAssembly-Datei
+pub fn parts(a: &Value) -> Result<Value, String> {
+    let v = |k: &str| a.get(k).unwrap_or(&Value::Null);
+    let f = |k: &str| v(k).as_f64().unwrap_or(f64::NAN);
+    Ok(match v("op").as_str() {
+        Some("seam") => json!(clean_seam(v("raw"))),
+        // verpackt: „keine Aufteilung“ ist etwas anderes als keine Antwort
+        Some("split") => json!({ "r": clean_split(v("raw")) }),
+        Some("grid") => json!(grid_seams(v("b"), f("cols"), f("rows"), v("like"))),
+        Some("name") => json!(piece_name(f("col") as usize, f("row") as usize)),
+        // Stück an die Bett-Ecke: um so viel verschieben (mm), mit 1 mm Abstand, wenn noch Luft ist
+        Some("corner") => {
+            let g = |o: &str, k: &str| v(o).get(k).and_then(|x| x.as_f64()).ok_or(format!("{o}.{k}"));
+            let (x0, y0, x1, y1) = (g("extent", "minX")?, g("extent", "minY")?, g("extent", "maxX")?, g("extent", "maxY")?);
+            let room = |len: f64, bed: f64| if len + 2.0 <= bed { 1.0 } else { 0.0 };
+            json!({ "dx": -x0 + room(x1 - x0, g("bed", "w")?), "dy": -y0 + room(y1 - y0, g("bed", "h")?) })
+        }
+        _ => return Err("op".into()),
+    })
+}
+
+/// Fingerabdruck von Zeichnung und Fugen: text = JSON.stringify([Formen, Fugen, Werkzeuge, …]) aus dem Fenster. Die Felder
+/// img, id, made und imp zählen nicht, Zahlen nur auf 0,001 gerundet. Der Text wird Zeichen für Zeichen durchgegangen
+/// (nicht eingelesen und neu geschrieben): gespeicherte Projekte enthalten Fingerabdrücke, das Ergebnis darf sich nie ändern
+#[allow(dead_code)] // nur die WebAssembly-Datei
+pub fn fingerprint(text: &str) -> Result<String, String> {
+    struct Scan<'a> {
+        t: &'a str,
+        i: usize,
+        out: String,
+    }
+    impl<'a> Scan<'a> {
+        fn at(&self) -> u8 {
+            self.t.as_bytes().get(self.i).copied().unwrap_or(0)
+        }
+        fn eat(&mut self, c: u8) -> Result<(), String> {
+            if self.at() != c {
+                return Err(format!("fingerprint: {} expected at {}", c as char, self.i));
+            }
+            self.i += 1;
+            Ok(())
+        }
+        /// Text mit seinen Anführungszeichen
+        fn text(&mut self) -> Result<&'a str, String> {
+            let start = self.i;
+            self.eat(b'"')?;
+            loop {
+                match self.at() {
+                    0 => return Err("fingerprint: open text".into()),
+                    b'"' => break,
+                    b'\\' => self.i += 2,
+                    _ => self.i += 1,
+                }
+            }
+            self.i += 1;
+            Ok(&self.t[start..self.i])
+        }
+        fn value(&mut self) -> Result<(), String> {
+            match self.at() {
+                b'{' => {
+                    self.eat(b'{')?;
+                    self.out.push('{');
+                    let mut first = true;
+                    while self.at() != b'}' {
+                        let key = self.text()?;
+                        self.eat(b':')?;
+                        let len = self.out.len();
+                        if !first {
+                            self.out.push(',');
+                        }
+                        self.out.push_str(key);
+                        self.out.push(':');
+                        self.value()?;
+                        if matches!(key, "\"img\"" | "\"id\"" | "\"made\"" | "\"imp\"") {
+                            self.out.truncate(len);
+                        } else {
+                            first = false;
+                        }
+                        if self.at() != b'}' {
+                            self.eat(b',')?;
+                        }
+                    }
+                    self.i += 1;
+                    self.out.push('}');
+                }
+                b'[' => {
+                    self.eat(b'[')?;
+                    self.out.push('[');
+                    while self.at() != b']' {
+                        self.value()?;
+                        if self.at() != b']' {
+                            self.eat(b',')?;
+                            self.out.push(',');
+                        }
+                    }
+                    self.i += 1;
+                    self.out.push(']');
+                }
+                b'"' => {
+                    let s = self.text()?;
+                    self.out.push_str(s);
+                }
+                b'-' | b'0'..=b'9' => {
+                    let start = self.i;
+                    while matches!(self.at(), b'-' | b'+' | b'.' | b'e' | b'E' | b'0'..=b'9') {
+                        self.i += 1;
+                    }
+                    let n: f64 = self.t[start..self.i].parse().map_err(|_| format!("fingerprint: number at {start}"))?;
+                    let n = js_round(n * 1000.0) / 1000.0;
+                    if n.is_finite() {
+                        self.out.push_str(&jsmath::js_num(n));
+                    } else {
+                        self.out.push_str("null");
+                    }
+                }
+                _ => {
+                    let word = ["true", "false", "null"].into_iter().find(|w| self.t[self.i..].starts_with(w)).ok_or(format!("fingerprint: {}", self.i))?;
+                    self.i += word.len();
+                    self.out.push_str(word);
+                }
+            }
+            Ok(())
+        }
+    }
+    let mut s = Scan { t: text, i: 0, out: String::with_capacity(text.len()) };
+    s.value()?;
+    if s.i != text.len() {
+        return Err("fingerprint: rest".into());
+    }
+    let (mut h1, mut h2, mut len) = (0x811c9dc5u32, 0x1b873593u32, 0u32);
+    for c in s.out.encode_utf16() {
+        h1 = (h1 ^ u32::from(c)).wrapping_mul(0x01000193);
+        h2 = h2.wrapping_add(u32::from(c)).wrapping_mul(0x85ebca6b) ^ (h2 >> 13);
+        len += 1;
+    }
+    let b36 = |mut n: u32| -> String {
+        let mut d = Vec::new();
+        loop {
+            d.push(std::char::from_digit(n % 36, 36).unwrap_or('0'));
+            n /= 36;
+            if n == 0 {
+                return d.into_iter().rev().collect();
+            }
+        }
+    };
+    Ok(b36(h1) + &b36(h2) + &b36(len))
 }
 
 pub fn seam_profile(seam: &Seam, tool_dia: f64, index: usize, kind: &str) -> Profile {
@@ -533,6 +781,29 @@ pub fn seam_layouts(job: &Job) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stored_seams() {
+        let s = clean_split(&json!({ "id": "ab 1", "made": "é".repeat(50), "seams": [{ "axis": "y", "pos": "7.5", "joint": "nonsense", "size": -5, "clearance": 99 }, { "axis": "z", "pos": 1 }, { "axis": "x", "pos": 1, "count": 2.5, "alternate": false }],
+            "cutLayers": ["a", "a", "b.1", "<b>", 5] })).unwrap();
+        assert_eq!(s.to_string(), format!("{{\"id\":null,\"seams\":[{{\"axis\":\"x\",\"pos\":1.0,\"joint\":\"puzzle\",\"size\":24.0,\"depth\":12.0,\"count\":3.0,\"spacing\":120.0,\"clearance\":0.1,\"alternate\":false}},{{\"axis\":\"y\",\"pos\":7.5,\"joint\":\"puzzle\",\"size\":1.0,\"depth\":12.0,\"count\":0.0,\"spacing\":120.0,\"clearance\":5.0,\"alternate\":true}}],\"made\":\"{}\",\"cutLayers\":[\"a\",\"b.1\"]}}", "é".repeat(40)));
+        assert!(clean_split(&json!({ "seams": "no" })).is_none() && clean_split(&Value::Null).is_none());
+        assert_eq!(grid_seams(&json!({ "minX": 0, "minY": 0, "maxX": 100, "maxY": 50 }), 3.0, 1.0, &json!({ "joint": "butt" })).iter().map(|s| s["pos"].as_f64().unwrap()).collect::<Vec<_>>(), [33.33, 66.67]);
+        assert_eq!((piece_name(0, 0), piece_name(25, 2), piece_name(26, 0), piece_name(701, 0), piece_name(702, 9)), ("A1".into(), "Z3".into(), "AA1".into(), "ZZ1".into(), "AAA10".into()));
+    }
+
+    #[test]
+    fn fingerprint_never_changes() {
+        // Werte aus der früheren TypeScript-Fassung (9.12.2026): so stehen sie in gespeicherten Projekten
+        for (text, want) in [
+            (r#"[[],[],""]"#, "bmotah1qm8dp4a"),
+            (r#"[[{"id":"a","type":"circle","x":1.23456,"w":-0.0001,"img":{"src":"x"},"name":"Ü \"q\" \\ 😀"}],[{"axis":"x","pos":12.5}],"t1:6|t1"]"#, "16b5c6t3jon5i2o"),
+            (r#"[[{"points":[{"x":1e-7,"y":1e+21},{"x":null,"y":true}],"gen":{"id":"b","s":{"made":1,"k":2}},"imp":{}}],[],"",["L1"]]"#, "saf3ni10lml0n2f"),
+        ] {
+            assert_eq!(fingerprint(text).unwrap(), want, "{text}");
+        }
+        assert!(fingerprint("[").is_err() && fingerprint("[1]x").is_err());
+    }
     use crate::ornament::exact_diff;
     use std::io::Read;
 

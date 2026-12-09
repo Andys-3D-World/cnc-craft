@@ -20,65 +20,14 @@
  *   - A new shape that carries a link but is not a rigid image of the original (e.g. the result of offset or a
  *     boolean operation on a copy) loses the link.
  * Keeping copies in step is done only in Rust (linkedcopies.rs, through editor/linkRust.ts); here are the small
- * helpers the window uses (marking, unlinking, matrices). Tests in tests/linkedCopies.test.ts and tests/linkRust.test.ts.
+ * helpers the window uses (marking, unlinking). Tests in tests/linkedCopies.test.ts and tests/linkRust.test.ts.
  */
-import { makeRectPoints, rotateShape, scaleShape, translateShape, type Pt } from "./shapeTransform.ts";
-
 /** Affine 2D transform: x' = a·x + c·y + e, y' = b·x + d·y + f (rigid: [[a,c],[b,d]] is a rotation or a reflection) */
 export type Mat = [number, number, number, number, number, number];
-
-export const IDENT: Mat = [1, 0, 0, 1, 0, 0];
-
-const tidy = (v: number) => (Math.abs(v) < 1e-12 ? 0 : v);
-
-/** p ∘ q (first q, then p) */
-export function compose(p: Mat, q: Mat): Mat {
-  return [
-    tidy(p[0] * q[0] + p[2] * q[1]), tidy(p[1] * q[0] + p[3] * q[1]),
-    tidy(p[0] * q[2] + p[2] * q[3]), tidy(p[1] * q[2] + p[3] * q[3]),
-    p[0] * q[4] + p[2] * q[5] + p[4], p[1] * q[4] + p[3] * q[5] + p[5]
-  ];
-}
-
-export function invert(m: Mat): Mat {
-  const det = m[0] * m[3] - m[1] * m[2];
-  const a = m[3] / det, b = -m[1] / det, c = -m[2] / det, d = m[0] / det;
-  return [tidy(a), tidy(b), tidy(c), tidy(d), -(a * m[4] + c * m[5]), -(b * m[4] + d * m[5])];
-}
-
-export function applyPt(m: Mat, p: Pt): Pt {
-  return { x: m[0] * p.x + m[2] * p.y + m[4], y: m[1] * p.x + m[3] * p.y + m[5] };
-}
 
 /** Is this shape a linked copy? */
 export function isLinked(s: any): boolean {
   return !!s && !!s.link && typeof s.link.of === "string";
-}
-
-/** Points that pin down where a shape lies, in a fixed order (same order before and after move/turn/mirror) */
-export function controlPoints(s: any): Pt[] {
-  switch (s?.type) {
-    case "polyline":
-    case "image":
-      return Array.isArray(s.points) ? s.points : [];
-    case "circle":
-      return [{ x: s.x, y: s.y }];
-    case "arc":
-      return [{ x: s.x, y: s.y }, { x: s.x + s.w, y: s.y + s.h }, { x: s.midX, y: s.midY }];
-    case "rect":
-      return makeRectPoints(s.x, s.y, s.x + s.w, s.y + s.h);
-    default:
-      return [{ x: s?.x ?? 0, y: s?.y ?? 0 }, { x: (s?.x ?? 0) + (s?.w ?? 0), y: (s?.y ?? 0) + (s?.h ?? 0) }];
-  }
-}
-
-/** Move/turn/mirror a shape in place with a rigid transform – with the same functions the editor uses */
-export function applyRigid(s: any, m: Mat) {
-  const mirror = m[0] * m[3] - m[1] * m[2] < 0;
-  const ang = mirror ? Math.atan2(-m[1], -m[0]) : Math.atan2(m[1], m[0]);
-  if (mirror) scaleShape(s, 0, 0, -1, 1);
-  if (Math.abs(ang) > 1e-12) rotateShape(s, 0, 0, ang);
-  if (m[4] || m[5]) translateShape(s, m[4], m[5]);
 }
 
 /** Mark freshly made copies (clones of `sources`, same order) as linked: a copy of a copy links to the same original */

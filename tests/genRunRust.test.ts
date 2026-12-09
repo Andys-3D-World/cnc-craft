@@ -8,8 +8,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { roleOf } from "../src/editor/genRun.ts";
-import { carrySettings, checkRun, replaceRun, tagRun } from "./camParts.ts";
+import { carrySettings, checkRun, replaceRun, roleOf, tagRun } from "./camParts.ts";
 import { createCircle, createPolyline, MM_TO_PIXEL as PX, rotateShape, translateShape } from "../src/shapeTransform.ts";
 
 const file = new URL("./fixtures/genrun-cases.json.gz", import.meta.url);

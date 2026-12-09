@@ -115,6 +115,11 @@ fn to_other_side(h: &Host, mv: bool) {
         arr(h.call("makeCopies", &[all.clone().into(), 0.into()]))
     };
     let copies: Array = base.iter().map(|c| h.call("mirrorShape", &[c, s.clone()])).collect();
+    // eine Form ließ sich nicht spiegeln (keine Antwort aus Rust): nichts ändern
+    if copies.iter().any(|c| !c.is_truthy()) {
+        h.log(&h.t("edit.noRust"));
+        return;
+    }
     // auf die andere Seite gespiegelt: dort keine verknüpften Kopien, Kopien eines verschobenen Originals werden normale Formen
     h.call("dropLinks", &[copies.clone().into()]);
     if mv {

@@ -1,5 +1,5 @@
 /**
- * NOCHMAL MIT DEM GENERATOR BEARBEITEN – die reine Logik (ohne Fenster, damit sie getestet werden kann)
+ * NOCHMAL MIT DEM GENERATOR BEARBEITEN – Angaben und Brücke (ohne Fenster, damit sie getestet werden kann)
  *
  * Jede Form aus einem Generator trägt `gen`: Kennung des Laufs, Art des Generators, Einstellungen und ein paar Merkmale.
  * Das liegt direkt an der Form und ist damit automatisch im Projekt, im Rückgängig-Verlauf und in der Zwischenablage.
@@ -9,9 +9,11 @@
  * f = Punktzahl + Länge (zeigt von Hand geänderte Punkte, ändert sich beim Drehen und Verschieben nicht),
  * p = ein bis zwei Bezugspunkte (zeigen, ob der ganze Lauf nur verschoben/gedreht oder Teile einzeln bewegt wurden).
  *
- * Alles aus `gen` kann aus einer fremden Projektdatei stammen: readGen prüft den Aufbau, sanitizeSettings die Einstellungen,
+ * Alles aus `gen` kann aus einer fremden Projektdatei stammen: readGen prüft den Aufbau und die Einstellungen (Rust),
  * die Fenster prüfen die einzelnen Werte danach noch einmal in ihrem load().
  */
+
+import { rustNow } from "../wasm/rustNow.ts";
 
 export interface GenInfo {
   id: string; type: string;
@@ -31,66 +33,19 @@ export interface RunCheck {
   clean: boolean;     // nichts von Hand geändert
 }
 
-const MAX_SETTINGS = 32_000;   // Zeichen – sonst keine Bearbeitung (schützt auch vor riesigen Fremddaten)
-const MAX_DEPTH = 5;
-const BAD_KEYS = new Set(["__proto__", "constructor", "prototype"]);
-
-/** Nur einfache JSON-Werte; alles andere fällt weg. null = unbrauchbar */
-export function sanitizeSettings(v: any): Record<string, any> | null {
-  const clean = (x: any, depth: number): any => {
-    if (typeof x === "boolean") return x;
-    if (typeof x === "number") return Number.isFinite(x) ? x : undefined;
-    if (typeof x === "string") return x.slice(0, 4000);
-    if (depth >= MAX_DEPTH || !x || typeof x !== "object") return undefined;
-    if (Array.isArray(x)) return x.slice(0, 1000).map(q => clean(q, depth + 1)).filter(q => q !== undefined);
-    const out: Record<string, any> = {};
-    for (const k of Object.keys(x).slice(0, 200)) {
-      if (BAD_KEYS.has(k)) continue;
-      const c = clean(x[k], depth + 1);
-      if (c !== undefined) out[k] = c;
-    }
-    return out;
-  };
-  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
-  const out = clean(v, 0);
-  return JSON.stringify(out).length <= MAX_SETTINGS ? out : null;
-}
-
-/** Nur Felder, die es in den Standardwerten gibt, und nur mit deren Datentyp */
+/** Nur Felder, die es in den Standardwerten gibt, und nur mit deren Datentyp – nur Rust (genrun.rs); ohne Antwort keine */
 export function matchDefaults<T extends Record<string, any>>(def: T, raw: any): Partial<T> {
-  const out: Record<string, any> = {};
-  if (!raw || typeof raw !== "object") return out as Partial<T>;
-  for (const k of Object.keys(def)) {
-    const d = def[k], v = raw[k];
-    if (typeof d === "number") { if (typeof v === "number" && Number.isFinite(v)) out[k] = v; }
-    else if (typeof d === "string") { if (typeof v === "string") out[k] = v.slice(0, 4000); }
-    else if (typeof d === "boolean") { if (typeof v === "boolean") out[k] = v; }
-    else if (Array.isArray(d)) { if (Array.isArray(v)) out[k] = v; }
-  }
-  return out as Partial<T>;
+  if (!raw || typeof raw !== "object") return {};
+  return rustNow<Partial<T>>("gen_run_check", { job: { op: "match", def, raw } }) ?? {};
 }
 
-const nums = (a: any): number[] => (Array.isArray(a) ? a.filter(x => typeof x === "number" && Number.isFinite(x)) : []);
-
-/** `gen` einer Form prüfen; null = keine oder kaputte Daten */
+/** `gen` einer Form prüfen – nur Rust (genrun.rs); null = keine oder kaputte Daten (oder keine Antwort: dann nicht bearbeitbar) */
 export function readGen(shape: any): GenInfo | null {
-  const g = shape?.gen;
-  if (!g || typeof g !== "object") return null;
-  if (typeof g.id !== "string" || !g.id || g.id.length > 40) return null;
-  if (typeof g.type !== "string" || !g.type || g.type.length > 40) return null;
-  if (!Number.isInteger(g.i) || !Number.isInteger(g.n) || g.i < 0 || g.n < 1 || g.n > 200_000) return null;
-  const s = sanitizeSettings(g.s);
-  if (!s) return null;
-  return { id: g.id, type: g.type, i: g.i, n: g.n, s, g: typeof g.g === "string" ? g.g : undefined,
-    r: typeof g.r === "string" ? g.r : "", f: nums(g.f), p: nums(g.p) };
+  const gen = shape?.gen;
+  return gen && typeof gen === "object" ? rustNow<GenInfo>("gen_run_check", { job: { op: "read", gen } }) : null;
 }
 
-/** Rolle einer Form, so wie der Generator sie gemacht hat */
-export function roleOf(s: any): string {
-  return [s.type, s.millingMode, s.isScore ? 1 : 0, s.closed ? 1 : 0].join("|");
-}
-
-// Kennzeichnen (tagRun), Prüfen (checkRun), Einstellungen übertragen (carrySettings) und Ersetzen (replaceRun) rechnet nur
+// Rollen (roleOf), Kennzeichnen (tagRun), Prüfen (checkRun), Einstellungen übertragen (carrySettings) und Ersetzen (replaceRun) rechnet nur
 // Rust (src-tauri/src/genrun.rs; genRunRust.ts ruft es).
 
 // =====================================================================

@@ -183,7 +183,10 @@ impl Re {
             return s;
         }
         let s = self.h.call("placedShape", &[self.plan(), cluster.clone(), nu.clone()]);
-        self.placed.borrow().set(&k, &s);
+        // ohne Antwort aus Rust nichts merken (beim nächsten Bild noch einmal fragen)
+        if s.is_truthy() {
+            self.placed.borrow().set(&k, &s);
+        }
         s
     }
 

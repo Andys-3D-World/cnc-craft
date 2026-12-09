@@ -3,9 +3,9 @@ import "./rustGen.ts"; // loads the WebAssembly (the G-code check runs only in R
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  defaultSetup, cleanSetup, cloneSetup, flipLine, mirrorPoint, mirrorShape, remapBackShape, defaultPins, pinIssues, pinCut,
-  depthIssues, otherSideDepth, throughDepth, pinMargin, MAX_PINS, type TwoSidedSetup, type Removal, type PinObstacle,
+  defaultSetup, cleanSetup, cloneSetup, flipLine, mirrorPoint, mirrorShape, remapBackShape, defaultPins, MAX_PINS, type TwoSidedSetup, type Removal, type PinObstacle,
 } from "../src/twoSided.ts";
+import { depthIssues, otherSideDepth, pinCut, pinIssues, pinMargin, throughDepth } from "./camParts.ts"; // only in Rust (twosided.rs)
 import { shapeBounds } from "../src/shapeTransform.ts";
 
 const near = (a: number, b: number, tol = 1e-9) => assert.ok(Math.abs(a - b) <= tol, `${a} ≠ ${b}`);

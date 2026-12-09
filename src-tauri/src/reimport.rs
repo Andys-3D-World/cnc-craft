@@ -178,8 +178,37 @@ pub fn imp_call(a: &Value) -> Value {
             json!({ "imp": s.get("imp").cloned().unwrap_or(Value::Null) })
         }
         Some("clean") => clean_imp(a.get("v")).map_or(Value::Null, |m| imp_json(&m)),
+        // Form der Datei an ihren Platz auf dem Bett (placedShape im Fenster): m = Abbildung des Teils, grow = größere Einheit
+        Some("place") => {
+            let (Some(mut s), Some(m)) = (a.get("shape").cloned(), a.get("m").and_then(|v| serde_json::from_value::<Mat>(v.clone()).ok())) else { return Value::Null };
+            let Some(grow) = a.get("grow").and_then(|v| v.as_f64()) else { return Value::Null };
+            apply_similar(&mut s, &grown_mat(&m, grow));
+            s
+        }
+        // Einträge des Plans je Art zählen (Zahlen im Fenster)
+        Some("counts") => count_kinds(a.get("kinds")),
         _ => Value::Null,
     }
+}
+
+/// Abbildung eines Teils, wenn die größere Einheit der Datei übernommen wird (grow = 1: unverändert)
+pub fn grown_mat(m: &Mat, grow: f64) -> Mat {
+    if grow == 1.0 {
+        *m
+    } else {
+        compose(m, &[grow, 0.0, 0.0, grow, 0.0, 0.0])
+    }
+}
+
+fn count_kinds(kinds: Option<&Value>) -> Value {
+    let mut n = [0u32; 6];
+    const KINDS: [&str; 6] = ["same", "changed", "new", "gone", "edited", "unclear"];
+    for k in kinds.and_then(|v| v.as_array()).into_iter().flatten() {
+        if let Some(i) = KINDS.iter().position(|x| Some(*x) == k.as_str()) {
+            n[i] += 1;
+        }
+    }
+    Value::Object(KINDS.iter().zip(n).map(|(k, v)| (k.to_string(), json!(v))).collect())
 }
 
 /// Herkunfts-Notiz einer Form schreiben. to_file = Abbildung Bett → Datei (None: die Form liegt schon im Datei-Rahmen)

@@ -17,6 +17,9 @@ pub fn tc_latest_card(host: JsValue) -> Result<JsValue, JsValue> {
     let g = G(host);
     let all = items(&pget(&g.c("app", &[])?, "shapes")?)?;
     for i in (0..all.length()).rev() {
+        if get(&get(&all.get(i), "gen"), "type").as_string().as_deref() != Some(CARD_TYPE) {
+            continue;
+        }
         let gi = g.c("readGen", &[all.get(i)])?;
         if !gi.is_null() && !gi.is_undefined() && get(&gi, "type").as_string().as_deref() == Some(CARD_TYPE) {
             let id = get(&gi, "id");

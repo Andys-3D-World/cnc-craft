@@ -485,10 +485,70 @@ pub fn steps(m: &Magazine, s: &Slot, what: &str) -> Vec<Step> {
     }
 }
 
+/// Lage der Reihe in der Zeichnung: Rahmen (box), Rahmen mit der Gabel-Einfahrt (wide, nur bei der Gabel) und je
+/// eingetragenem Platz die Mitte und (Gabel) der Anfang der Einfahrt (arrow). Ohne eingetragenen Platz: None
+#[allow(dead_code)]
+pub fn rack_look(m: &Magazine, zero: XY) -> Option<Value> {
+    let b = rack_box(m, zero, false)?;
+    let fork = m.entry == "fork";
+    let slots: Vec<Value> = m
+        .slots
+        .iter()
+        .filter(|s| s.set)
+        .map(|s| {
+            let p = before(m, s);
+            serde_json::json!({ "n": s.n, "x": s.x - zero.x, "y": s.y - zero.y, "arrow": if fork { Some([p.x - zero.x, p.y - zero.y]) } else { None } })
+        })
+        .collect();
+    Some(serde_json::json!({ "box": b, "wide": if fork { rack_box(m, zero, true) } else { None }, "slots": slots }))
+}
+
+/// Einzelne Fragen des Fensters an das Magazin (magazine.ts): Schaltbefehl prüfen, Platz suchen, Lage in der Zeichnung,
+/// muss Schritt für Schritt gefragt werden, darf es ohne Klick weitergehen
+#[allow(dead_code)]
+pub fn parts(a: &Value) -> Result<Value, String> {
+    fn arg<T: serde::de::DeserializeOwned>(a: &Value, k: &str) -> Result<T, String> {
+        serde_json::from_value(a.get(k).cloned().unwrap_or(Value::Null)).map_err(|e| format!("{k}: {e}"))
+    }
+    let op = a.get("op").and_then(|v| v.as_str()).unwrap_or("");
+    if op == "cleanOutput" {
+        return Ok(Value::String(clean_output(a.get("v"))));
+    }
+    let m: Magazine = arg(a, "m")?;
+    Ok(match op {
+        "slotOf" => serde_json::json!(slot_of(&m, arg(a, "n")?)),
+        "forTool" => serde_json::json!(slot_for_tool(&m, &arg::<String>(a, "id")?)),
+        "box" => serde_json::json!(rack_box(&m, arg(a, "zero")?, arg(a, "slide")?)),
+        "look" => serde_json::json!(rack_look(&m, arg(a, "zero")?)),
+        "needs" => Value::Bool(needs_steps(&m, &arg(a, "slot")?, &arg::<String>(a, "what")?)),
+        "runs" => Value::Bool(runs_on(&m, &arg(a, "slot")?)),
+        _ => return Err("op".into()),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::io::Read;
+
+    #[test]
+    fn single_questions() {
+        let m = serde_json::json!(clean_magazine(&serde_json::json!({ "kind": "rack", "entry": "fork", "dir": "x+", "slide": 30, "size": 20, "auto": true, "inSpindle": 1,
+            "slots": [{ "n": 1, "toolId": "a", "x": 10, "y": 20, "z": -50, "set": true, "okPut": true }, { "n": 2, "toolId": "b", "x": 60, "y": 20, "z": -50, "set": true, "okGet": true }] })));
+        let ask = |v: Value| parts(&v);
+        assert_eq!(ask(serde_json::json!({ "op": "cleanOutput", "v": "m65p7" })).unwrap(), "M65 P7");
+        assert_eq!(ask(serde_json::json!({ "op": "forTool", "m": m, "id": "b" })).unwrap()["n"], 2.0);
+        assert!(ask(serde_json::json!({ "op": "forTool", "m": m, "id": "" })).unwrap().is_null());
+        let two = ask(serde_json::json!({ "op": "slotOf", "m": m, "n": 2 })).unwrap();
+        assert_eq!(ask(serde_json::json!({ "op": "runs", "m": m, "slot": two })).unwrap(), true);
+        assert_eq!(ask(serde_json::json!({ "op": "needs", "m": m, "slot": two, "what": "put" })).unwrap(), true);
+        // unvollständig: ein Fehler (das Fenster fragt dann bei jedem Schritt), nie ein „ja“
+        assert!(ask(serde_json::json!({ "op": "runs", "m": m, "slot": null })).is_err());
+        assert!(ask(serde_json::json!({ "op": "runs", "m": null, "slot": two })).is_err());
+        let l = ask(serde_json::json!({ "op": "look", "m": m, "zero": { "x": 10, "y": 0 } })).unwrap();
+        assert_eq!(l["box"], serde_json::json!({ "x0": -10.0, "y0": 10.0, "x1": 60.0, "y1": 30.0 }));
+        assert_eq!(l["slots"][1], serde_json::json!({ "n": 2.0, "x": 50.0, "y": 20.0, "arrow": [80.0, 20.0] }));
+    }
 
     /// Zahlen auf 1e-9, der Rest genau
     fn same(a: &Value, b: &Value, at: &str) {

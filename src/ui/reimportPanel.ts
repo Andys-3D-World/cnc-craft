@@ -18,8 +18,8 @@ import { groupBounds, isClosedShape, shapeBounds, shapeToPaths, MM_TO_PIXEL } fr
 import { updateDimensionInputs } from "../uiInputs";
 import { isLinked } from "../linkedCopies";
 import { fmtLenShort, fmtLenU, unitName } from "../units";
-import { candidates, cleanImp, countKinds, type Plan } from "../reimportMatch";
-import { defaultChoices, placedShape, type Choices } from "../reimportApply";
+import { candidates, cleanImp, countKinds, placedShape, type Plan } from "../reimportMatch";
+import { defaultChoices, type Choices } from "../reimportApply";
 import { applyInRust } from "../reimportApplyRust";
 import { reimportWithDialog, REIMPORT_EXTENSIONS } from "../importers/importManager";
 import { noWindowCopy, readInRust } from "../importers/importRust";

@@ -458,10 +458,9 @@ fn refresh(g: &G, force: bool) -> R<()> {
 // =====================================================================
 
 /// Die verdeckte Seite, gespiegelt in die gezeigte (nur neu gerechnet, wenn sich Liste oder Wendelinie ändern)
-fn ghost_shapes(g: &G, s: &JsValue) -> R<JsValue> {
+fn ghost_shapes(g: &G, s: &JsValue, l: &JsValue) -> R<JsValue> {
     let src = g.c("hiddenShapes", &[])?;
-    let l = g.c("flipLine", &[s.clone()])?;
-    let key = format!("{}:{}:{}", jstr(&pget(&l, "along")?), jstr(&pget(&l, "at")?), js(len(&src)?));
+    let key = format!("{}:{}:{}", jstr(&pget(l, "along")?), jstr(&pget(l, "at")?), js(len(&src)?));
     let hit = GHOST.with(|x| x.borrow().as_ref().is_some_and(|(a, k, _)| *a == src && *k == key));
     if !hit {
         let out = Array::new();
@@ -489,10 +488,17 @@ fn draw(g: &G, ctx: &JsValue) -> R<()> {
     let light = g.c("isLight", &[])?.is_truthy();
     let c = |m: &str, a: &[JsValue]| mc(ctx, m, a);
     let dash = |v: &[f64]| -> R<JsValue> { c("setLineDash", &[v.iter().map(|&x| JsValue::from(x)).collect::<Array>().into()]) };
+    // ohne Antwort aus Rust nichts malen (vor save, damit die Zeichenfläche heil bleibt)
+    let l = g.c("flipLine", &[s.clone()])?;
+    if !l.is_truthy() {
+        return Ok(());
+    }
+    let Ok(other) = ghost_shapes(g, &s, &l) else {
+        return Ok(());
+    };
     c("save", &[])?;
     set(ctx, "lineJoin", "round");
     // andere Seite: blass und gestrichelt (liegt unter dem Teil – nur zum Ausrichten)
-    let other = ghost_shapes(g, &s)?;
     if len(&other)? != 0.0 {
         set(ctx, "strokeStyle", if light { "rgba(60,90,160,0.45)" } else { "rgba(130,170,255,0.4)" });
         set(ctx, "lineWidth", 1);
@@ -515,7 +521,6 @@ fn draw(g: &G, ctx: &JsValue) -> R<()> {
     set(ctx, "lineWidth", 1.4);
     c("strokeRect", &[x0.into(), y0.into(), (x1 - x0).into(), (y1 - y0).into()])?;
     // Wendelinie (Strich-Punkt), ein Stück über das Rohteil hinaus
-    let l = g.c("flipLine", &[s.clone()])?;
     let over = 14.0;
     let at = n(&l, "at")?;
     dash(&[12.0, 4.0, 2.0, 4.0])?;
@@ -538,6 +543,9 @@ fn draw(g: &G, ctx: &JsValue) -> R<()> {
         let back = side == JsValue::from("back");
         for (i, p) in items(&pget(&s, "pins")?)?.iter().enumerate() {
             let q = if back { g.c("mirrorPoint", &[p, s.clone()])? } else { p };
+            if !q.is_truthy() {
+                continue;
+            }
             let (cx, cy) = (sx(n(&q, "x")? * k), sy(n(&q, "y")? * k));
             set(ctx, "fillStyle", "rgba(255,180,84,0.25)");
             set(ctx, "strokeStyle", "#ffb454");

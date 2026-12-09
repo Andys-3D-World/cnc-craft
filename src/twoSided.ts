@@ -1,5 +1,5 @@
 /**
- * TWO-SIDED MILLING – the maths (no UI, no DOM; tests in tests/twoSided.test.ts)
+ * TWO-SIDED MILLING – types and calls (no UI, no DOM; tests in tests/twoSided.test.ts). The maths is only in Rust (twosided.rs)
  *
  * Mill one side, turn the stock over, mill the other side. Dowel pins in the spoilboard line both sides up.
  *
@@ -61,20 +61,30 @@ export function cleanSetup(raw: any): TwoSidedSetup | null {
 
 export const cloneSetup = (s: TwoSidedSetup): TwoSidedSetup => ({ ...s, stock: { ...s.stock }, pins: s.pins.map(p => ({ ...p })) });
 
-/** The line the stock is turned about: "lr" → x = at (runs along Y), "fb" → y = at (runs along X) */
-export function flipLine(s: Pick<TwoSidedSetup, "flip" | "stock">): { along: "x" | "y"; at: number } {
-  return s.flip === "lr" ? { along: "y", at: s.stock.x + s.stock.w / 2 } : { along: "x", at: s.stock.y + s.stock.h / 2 };
+/** The line the stock is turned about: "lr" → x = at (runs along Y), "fb" → y = at (runs along X). null = no answer from Rust */
+export function flipLine(s: Pick<TwoSidedSetup, "flip" | "stock">): { along: "x" | "y"; at: number } | null {
+  // nur Rust (twosided.rs)
+  const l = rustNow<{ along: "x" | "y"; at: number }>("two_sided_parts", { op: "flipLine", flip: s.flip, stock: s.stock });
+  return l && (l.along === "x" || l.along === "y") && Number.isFinite(l.at) ? l : null;
 }
 
-/** Where a point of the part lies once the stock is turned over (mm). Applying it twice gives the point back. */
-export function mirrorPoint(p: Pt, s: Pick<TwoSidedSetup, "flip" | "stock">): Pt {
+/** Where a point of the part lies once the stock is turned over (mm). Applying it twice gives the point back. null = no answer */
+export function mirrorPoint(p: Pt, s: Pick<TwoSidedSetup, "flip" | "stock">): Pt | null {
+  // nur Rust (twosided.rs)
+  const q = rustNow<Pt>("two_sided_parts", { op: "mirror", p: { x: p.x, y: p.y }, setup: full({ flip: s.flip, stock: s.stock }) });
+  return q && Number.isFinite(q.x) && Number.isFinite(q.y) ? q : null;
+}
+
+/** Wendelinie oder ein Fehler – nie still ungespiegelt weiter */
+function lineOf(s: Pick<TwoSidedSetup, "flip" | "stock">): { along: "x" | "y"; at: number } {
   const l = flipLine(s);
-  return l.along === "y" ? { x: 2 * l.at - p.x, y: p.y } : { x: p.x, y: 2 * l.at - p.y };
+  if (!l) throw new Error("flipLine: no answer from Rust (WebAssembly)");
+  return l;
 }
 
-/** Mirror a drawing shape (world pixels) in place – the same routine as the editor's own mirror command */
+/** Mirror a drawing shape (world pixels) in place – the same routine as the editor's own mirror command. Throws without Rust */
 export function mirrorShape(shape: any, s: Pick<TwoSidedSetup, "flip" | "stock">): any {
-  const l = flipLine(s), at = l.at * MM_TO_PIXEL;
+  const l = lineOf(s), at = l.at * MM_TO_PIXEL;
   if (l.along === "y") scaleShape(shape, at, 0, -1, 1); else scaleShape(shape, 0, at, 1, -1);
   return shape;
 }
@@ -84,7 +94,7 @@ export function mirrorShape(shape: any, s: Pick<TwoSidedSetup, "flip" | "stock">
  * (turn back with the old line, turn over with the new one). Front shapes never move.
  */
 export function remapBackShape(shape: any, from: Pick<TwoSidedSetup, "flip" | "stock">, to: Pick<TwoSidedSetup, "flip" | "stock">): any {
-  const a = flipLine(from), b = flipLine(to);
+  const a = lineOf(from), b = lineOf(to);
   if (a.along === b.along && Math.abs(a.at - b.at) < 1e-9) return shape;
   return mirrorShape(mirrorShape(shape, from), to);
 }
@@ -104,9 +114,6 @@ const full = (s: Partial<TwoSidedSetup>) => ({ ...BASE, ...s, pinToolId: undefin
 
 export interface Box { minX: number; minY: number; maxX: number; maxY: number }
 
-/** Distance of the pin centres from the stock edge for the automatic layout */
-export const pinMargin = (dia: number) => Math.max(8, dia * 1.5);
-
 /**
  * Sensible positions: two pins on the turning line near both ends of the stock. If one of them would sit in a
  * part (boxes in mm, front frame), four pins in the corners instead (two mirrored pairs).
@@ -122,22 +129,7 @@ export interface PinObstacle { pts: Pt[]; closed: boolean; grow: number }
 export type PinIssueCode = "few" | "asym" | "inPart" | "offStock" | "offBed" | "close";
 export interface PinIssue { code: PinIssueCode; pin: number }  // pin = 1-based number, 0 = all
 
-
-/** Tolerance for "mirrored partner": a hundredth of a millimetre */
-export const PIN_SYM_TOL = 0.01;
-
-export function pinIssues(s: TwoSidedSetup, obstacles: PinObstacle[], bed: { w: number; h: number } | null): PinIssue[] {
-  // nur Rust (twosided.rs)
-  return two<PinIssue[]>("pinIssues", { setup: full(s), obstacles, bed });
-}
-
 export type PinCut = "drill" | "inside" | "pocket" | "tooBig";
-
-/** How the pin hole is made with a given tool: drilled with a matching Ø, milled as a circle with a smaller one */
-export function pinCut(pinDia: number, toolDia: number, toolIsDrill: boolean): PinCut {
-  // nur Rust (twosided.rs)
-  return two<PinCut>("pinCut", { pinDia, toolDia, toolDrill: toolIsDrill });
-}
 
 // ---------------------------------------------------------------------
 // Depths of both sides together
@@ -162,39 +154,3 @@ export interface Removal {
 
 export type DepthIssueCode = "looseFront" | "loose" | "tabsThin" | "through" | "thin";
 export interface DepthIssue { code: DepthIssueCode; front: number; back: number; left: number }
-
-/** A web thinner than this counts as "almost through" */
-export const MIN_WEB = 0.5;
-/** Holding tabs thinner than this no longer hold */
-export const MIN_TAB = 0.3;
-
-
-/**
- * What front and back do together. T = stock thickness.
- *  looseFront: the front alone cuts a part free without tabs – after turning nothing lines it up
- *  loose:      front and back together cut a part free and neither leaves tabs
- *  tabsThin:   the two cuts overlap so far that less than MIN_TAB of the tabs is left
- *  through:    two cuts that each stop inside the material meet – a hole appears
- *  thin:       less than MIN_WEB is left between them
- * Tabs: where one side leaves a tab of height h and the cuts overlap by `over`, h − over of it is left.
- * Onion skin: a cut that leaves a skin on purpose is not "thin" as long as the whole skin is still there.
- */
-export function depthIssues(list: Removal[], T: number): DepthIssue[] {
-  // nur Rust (twosided.rs)
-  return two<DepthIssue[]>("depthIssues", { list, t: T });
-}
-
-/** Deepest cut of the other side at this shape (0 = none) – what a through cut may subtract */
-export function otherSideDepth(shape: Removal, others: Removal[]): number {
-  // nur Rust (twosided.rs)
-  return two<number>("otherSideDepth", { shape, others });
-}
-
-/** Overcut of a through cut: a little more than needed so no skin stays */
-export const THROUGH_EXTRA = 0.2;
-
-/** Depth (positive mm) that just cuts through when the other side already removed `otherDepth` at the same place */
-export function throughDepth(T: number, otherDepth: number, extra = THROUGH_EXTRA): number {
-  // nur Rust (twosided.rs)
-  return two<number>("throughDepth", { t: T, other: otherDepth, extra });
-}

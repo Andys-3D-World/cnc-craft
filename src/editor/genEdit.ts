@@ -13,7 +13,7 @@ import { bedCount, activeBed, bedShapes } from "./beds";
 import { t } from "../i18n/i18n";
 import { rustUiNow } from "../rustUi";
 import { polishGenDialogSoon } from "../ui/genDialog";
-import { imageOfShape, readGen, roleOf, takeSettings, withSettings, type GenInfo } from "./genRun";
+import { imageOfShape, readGen, takeSettings, withSettings, type GenInfo } from "./genRun";
 import { openBoxDialog } from "./boxGen";
 import { relinkGenerated } from "./linked";
 import { checkRunNow, editNow, tagNow } from "./genRunRust";
@@ -59,7 +59,7 @@ const GENERATORS: Record<string, Open> = {
 function host() {
   return {
     GENERATORS, app, bedSizeMm, cleanPoints, minWebFor, outsideBed, thinnestWeb, MM_TO_PIXEL, shapeToPaths, getMachineMode, bedCount,
-    activeBed, bedShapes, t, polishGenDialogSoon, imageOfShape, readGen, roleOf, takeSettings, withSettings, relinkGenerated, checkRunNow,
+    activeBed, bedShapes, t, polishGenDialogSoon, imageOfShape, readGen, takeSettings, withSettings, relinkGenerated, checkRunNow,
     editNow, tagNow
   };
 }

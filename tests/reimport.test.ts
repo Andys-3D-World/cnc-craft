@@ -8,8 +8,8 @@ import { fitSimilar } from "./camParts.ts"; // only in Rust (reimport.rs)
 import { planReimport } from "./rustGen.ts";
 import { defaultChoices, type Choices } from "../src/reimportApply.ts";
 import { applyInRust } from "../src/reimportApplyRust.ts"; // carried out only in Rust (reimportapply.rs)
-import { linkClones, isLinked, applyPt, type Mat } from "../src/linkedCopies.ts";
-import { syncLinks } from "./camParts.ts"; // only in Rust (linkedcopies.rs)
+import { linkClones, isLinked, type Mat } from "../src/linkedCopies.ts";
+import { applyPt, syncLinks } from "./camParts.ts"; // only in Rust (linkedcopies.rs)
 import { createPolyline, createCircle, cloneShape, translateShape, rotateShape, scaleShape, newId, shapeToPaths, MM_TO_PIXEL as PX } from "../src/shapeTransform.ts";
 import { joinPaths } from "../src/importers/common.ts";
 

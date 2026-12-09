@@ -7,7 +7,7 @@ import { edgeGap, foldAngle, foldProfile, tentGap, holeGap, middleLayers, minWal
 import { candyHolder } from "./rustGen.ts";
 import { ORNAMENT_SHAPES, ORNAMENT_TOPPERS, ORNAMENT_DECOS } from "../src/ornament.ts";
 import { THEMES } from "../src/themes.ts";
-import { sanitizeSettings } from "../src/editor/genRun.ts";
+import { sanitizeSettings } from "./camParts.ts"; // only in Rust (genrun.rs)
 import { bounds } from "../src/nameConnect.ts";
 import { inRegion } from "./geomCheck.ts"; // the tests' own reference (the program: only Rust)
 

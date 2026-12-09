@@ -1,13 +1,11 @@
 /**
- * RE-IMPORT A DRAWING – choices and placing for the window. Carrying out the plan of reimportMatch.ts is done only in
+ * RE-IMPORT A DRAWING – choices for the window (placing a shape for the picture: placedShape in reimportMatch.ts). Carrying out the plan of reimportMatch.ts is done only in
  * Rust (reimportapply.rs, through applyInRust in reimportApplyRust.ts):
  * geometry comes from the file, everything set on a shape stays (milling mode, depth, tool, tabs, further operations,
  * laser layer, plasma cut, profile, group, bed and place); new shapes come in like a normal import; linked copies are
  * rebuilt from their originals. The lists given are not changed; the result holds new lists for what changed.
  */
-import { compose, IDENT, type Mat } from "./linkedCopies.ts";
-import { cloneShape } from "./shapeTransform.ts";
-import { applySimilar, scaleMat, type Plan } from "./reimportMatch.ts";
+import { type Plan } from "./reimportMatch.ts";
 
 export interface Choices {
   /** which kinds are carried out */
@@ -30,19 +28,6 @@ export interface Choices {
  */
 export function defaultChoices(plan: Plan): Choices {
   return { changed: !plan.different, added: !plan.different, gone: !plan.different && plan.items.every(i => i.kind !== "gone" || plan.clusters[i.cluster]?.exact), skip: new Set(), off: new Set(), unclear: new Map(), openNew: false };
-}
-
-/** Where the geometry of the file lands for a cluster (grow: the file's larger unit was accepted) */
-export function placeMat(plan: Plan, cluster: number): Mat {
-  const m = plan.clusters[cluster]?.m ?? IDENT;
-  return plan.grow === 1 ? m : compose(m, scaleMat(plan.grow));
-}
-
-/** File shape placed on the bed, without id/group/record */
-export function placedShape(plan: Plan, cluster: number, nu: number): any {
-  const s = cloneShape(plan.fresh[nu]);
-  applySimilar(s, placeMat(plan, cluster));
-  return s;
 }
 
 export interface ApplyResult {

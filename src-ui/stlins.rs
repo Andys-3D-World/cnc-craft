@@ -3,7 +3,7 @@
 //! Farben in der Vorschau: Blau = Außenkontur, Gelb = Loch, Rot = offene Linie (Modell undicht).
 //!
 //! Hülle (src/stlInteraction.ts): {t, log, state, redraw, open, readFile, parseStl, weldMesh, viewCoords, stlBody,
-//! importInApp, readInRust, createPolyline, MM_TO_PIXEL, newId, applyPt, stampImport, updateDimensionInputs,
+//! importInApp, readInRust, createPolyline, MM_TO_PIXEL, newId, stampImport, updateDimensionInputs,
 //! assignPartGroups, checkedPartGroups, parseStep, MODEL_EXTENSIONS, meshInRust, openCam3D, isMill,
 //! fmtLen, fmtLenShort, fmtLenU, unitName, smallBegin, smallPaint, smallStart}
 //! Wie im alten Code läuft alles bis zum ersten Warten sofort (Meldungen, Einlesen einer STL, Einfügen ohne App).
@@ -94,7 +94,15 @@ fn file_frame(h: &H, min_u: f64, min_v: f64, factor: f64) -> JsValue {
     .into()
 }
 
-/// Punkte (u, v) → Bett-Pixel; raw = in Modell-Koordinaten (applyPt mit toFile)
+/// Punkt mit der Abbildung [a, b, c, d, e, f] (x' = a·x + c·y + e, y' = b·x + d·y + f)
+fn on_model(q: &JsValue, m: &JsValue) -> JsValue {
+    let m: Vec<f64> = arr(m).iter().map(|v| jnum(&v)).collect();
+    let (x, y) = (jnum(&get(q, "x")), jnum(&get(q, "y")));
+    let at = |i: usize| m.get(i).copied().unwrap_or(f64::NAN);
+    obj(&[("x", (at(0) * x + at(2) * y + at(4)).into()), ("y", (at(1) * x + at(3) * y + at(5)).into())])
+}
+
+/// Punkte (u, v) → Bett-Pixel; raw = in Modell-Koordinaten (mit to_file)
 fn place(h: &H, pts: &JsValue, min_u: f64, min_v: f64, factor: f64, raw: bool, to_file: &JsValue) -> R<Array> {
     let mm = h.mm();
     let out = Array::new();
@@ -103,7 +111,7 @@ fn place(h: &H, pts: &JsValue, min_u: f64, min_v: f64, factor: f64, raw: bool, t
             ("x", (((jnum(&get(&p, "u")) - min_u) * factor + MARGIN_MM) * mm).into()),
             ("y", (((jnum(&get(&p, "v")) - min_v) * factor + MARGIN_MM) * mm).into()),
         ]);
-        out.push(&if raw { h.c("applyPt", &[to_file.clone(), q])? } else { q });
+        out.push(&if raw { on_model(&q, to_file) } else { q });
     }
     Ok(out)
 }

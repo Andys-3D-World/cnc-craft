@@ -461,6 +461,9 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
             "throughDepth" => json!(twosided::through_depth(parse(a, "t")?, parse(a, "other")?, parse(a, "extra")?)),
             "pinCut" => json!(twosided::pin_cut(parse(a, "pinDia")?, parse(a, "toolDia")?, parse(a, "toolDrill")?)),
             "defaultPins" => json!(twosided::default_pins(&parse(a, "setup")?, &parse::<Vec<twosided::BoxR>>(a, "parts")?)),
+            "flipLine" => twosided::flip_line_json(&parse::<String>(a, "flip")?, &parse(a, "stock")?),
+            "mirror" => json!(twosided::mirror_point(parse(a, "p")?, &parse(a, "setup")?)),
+            "pinMargin" => json!(twosided::pin_margin(parse(a, "dia")?)),
             _ => Value::Null,
         },
         "gen_run_check" => genrun::run(&parse(a, "job")?),
@@ -528,6 +531,10 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
             splitpieces::split(&job)
         }
         "seam_geom" => seamsplit::geom(a)?,
+        // Fugen fürs Fenster (seamSplit.ts): bereinigen, gleichmäßig verteilen, Stück-Name, an die Bett-Ecke
+        "seam_parts" => seamsplit::parts(a)?,
+        // kleinste gleichmäßige Aufteilung, die aufs Bett passt
+        "seam_fit_grid" => splitpieces::fit_grid(&mut parse(a, "job")?, a.get("like").unwrap_or(&Value::Null))?,
         "seam_layout_check" => {
             let job: seamsplit::Job = parse(a, "job")?;
             seamsplit::seam_layouts(&job).unwrap_or_else(|e| json!({ "err": e }))
@@ -876,6 +883,8 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
         "gcode_lint_check" => gcodelint::run(&parse(a, "job")?),
         // Regeln je Maschinenart (lintKindOf in gcodeLint.ts)
         "gcode_lint_kind" => json!(gcodelint::lint_kind_of(&parse::<String>(a, "mode")?)),
+        // Abbildungen der verknüpften Kopien einzeln (Tests)
+        "mat_parts" => linkedcopies::mat_parts(a)?,
         "two_sided_clean" => json!(twosided::clean_setup(a.get("raw").unwrap_or(&Value::Null))),
         // Maschinenart je Bett (beds.ts): Arten aus der Projektdatei, nächstes Bett derselben Art
         "bed_modes_clean" => json!(bedmode::clean_modes(
@@ -888,6 +897,8 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
             json!(bedmode::next_same(&modes, a.get("from").and_then(Value::as_u64).unwrap_or(0) as usize).map_or(-1, |j| j as i64))
         }
         "magazine_clean" => json!(magazine::clean_magazine(a.get("raw").unwrap_or(&Value::Null))),
+        // einzelne Fragen an das Magazin (magazine.ts): Platz suchen, Schritt für Schritt fragen?, Lage in der Zeichnung
+        "magazine_parts" => magazine::parts(a)?,
         "magazine_forget" => {
             let prev: magazine::Magazine = parse(a, "prev")?;
             json!(magazine::forget_tests(&prev, &magazine::clean_magazine(a.get("raw").unwrap_or(&Value::Null))))
@@ -1038,6 +1049,8 @@ fn dispatch_raw(cmd: &str, data: &[u8]) -> Result<Value, String> {
         // Umweg über eine JSON-Liste aller Zeilen (bei großen Programmen sonst gut 0,1 s)
         // Sprungmarken beim Laden eines Jobs (jobresume.rs): der Text roh statt als JSON-Zeichenkette
         "resume_marks_now" => Ok(jobresume::resume_marks(std::str::from_utf8(data).map_err(|e| e.to_string())?)),
+        // Fingerabdruck einer Aufteilung (seamsplit.rs): der Text roh, Zeichen für Zeichen
+        "split_fingerprint" => Ok(json!(seamsplit::fingerprint(std::str::from_utf8(data).map_err(|e| e.to_string())?)?)),
         "halt_lines_now" => Ok(json!(rules::halt_lines_of(std::str::from_utf8(data).map_err(|e| e.to_string())?.split('\n')))),
         "trace_now" => {
             let (o, gray) = imagetrace::split_body(data)?;

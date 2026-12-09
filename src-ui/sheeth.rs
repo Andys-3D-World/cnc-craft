@@ -293,6 +293,9 @@ async fn two_sided_sheet(g: &G, two: &JsValue, log: &JsValue) -> R<Option<(JsVal
         shared.add(&w);
     }
     let line = g.c("flipLine", &[two.clone()])?;
+    if !line.is_truthy() {
+        return Err(terr("flipLine: no answer from Rust"));
+    }
     let mut none = JsValue::from("");
     let pins_on = pget(two, "pinsOn")?.is_truthy();
     for side in ["front", "back"] {

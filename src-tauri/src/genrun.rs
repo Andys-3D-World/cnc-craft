@@ -93,6 +93,20 @@ pub fn sanitize_settings(v: &Value) -> Option<Value> {
     }
 }
 
+/// matchDefaults: nur Felder, die es in den Startwerten gibt, und nur mit deren Datentyp
+pub fn match_defaults(def: &Value, raw: &Value) -> Value {
+    let mut out = Map::new();
+    for (k, d) in def.as_object().into_iter().flatten() {
+        let Some(v) = raw.as_object().and_then(|o| o.get(k)) else { continue };
+        match (d, v) {
+            (Value::String(_), Value::String(s)) => out.insert(k.clone(), json!(slice16(s, 4000))),
+            (Value::Number(_), Value::Number(_)) | (Value::Bool(_), Value::Bool(_)) | (Value::Array(_), Value::Array(_)) => out.insert(k.clone(), v.clone()),
+            _ => None,
+        };
+    }
+    Value::Object(out)
+}
+
 /// readGen: `gen` einer Form prüfen
 pub fn read_gen(shape: &Value) -> Option<Value> {
     let g = shape.get("gen").filter(|g| g.is_object() || g.is_array())?;
@@ -383,7 +397,31 @@ pub enum Job {
     #[serde(rename = "replace")]
     Replace { all: Vec<Value>, #[serde(rename = "oldIds")] old_ids: Vec<Value>, made: Vec<Value>, angle: f64 },
     #[serde(rename = "edit")]
-    Edit { old: Vec<Value>, made: Vec<Value>, all: Vec<Value>, angle: f64, #[serde(rename = "type")] ty: String, settings: Value, roles: Vec<Value>, id: Value },
+    Edit {
+        old: Vec<Value>,
+        made: Vec<Value>,
+        all: Vec<Value>,
+        angle: f64,
+        #[serde(rename = "type")]
+        ty: String,
+        settings: Value,
+        /// fehlt = die Rollen von made vor dem Übertragen
+        #[serde(default)]
+        roles: Option<Vec<Value>>,
+        id: Value,
+    },
+    /// `gen` einer Form prüfen (null = keine oder kaputte Daten)
+    #[serde(rename = "read")]
+    Read { gen: Value },
+    /// Einstellungen prüfen: nur einfache JSON-Werte (null = unbrauchbar)
+    #[serde(rename = "sanitize")]
+    Sanitize { v: Value },
+    /// nur Felder, die es in den Startwerten gibt, und nur mit deren Datentyp
+    #[serde(rename = "match")]
+    Match { def: Value, raw: Value },
+    /// Rolle einer Form
+    #[serde(rename = "role")]
+    Role { shape: Value },
 }
 
 pub fn run(job: &Job) -> Value {
@@ -406,11 +444,12 @@ pub fn run(job: &Job) -> Value {
         }
         Job::Edit { old, made, all, angle, ty, settings, roles, id } => {
             let mut m = made.clone();
+            let roles: Vec<Value> = roles.clone().unwrap_or_else(|| made.iter().map(|s| json!(role_of(s))).collect());
             carry_settings(old, &mut m);
             let ids: Vec<Value> = old.iter().map(|s| s.get("id").cloned().unwrap_or(Value::Null)).collect();
             // replaceRun dreht und schiebt made; gekennzeichnet wird danach (Bezugspunkte an der neuen Stelle)
             let mut out = replace_run(all, &ids, &mut m, *angle);
-            let got = if truthy(Some(settings)) { tag_run(&mut m, ty, settings, Some(roles), id)? } else { Value::Null };
+            let got = if truthy(Some(settings)) { tag_run(&mut m, ty, settings, Some(&roles), id)? } else { Value::Null };
             // die Formen von made in der Liste sind dieselben wie made
             let made_ids: Vec<Value> = m.iter().map(|s| s.get("id").cloned().unwrap_or(Value::Null)).collect();
             for s in out.iter_mut() {
@@ -420,6 +459,10 @@ pub fn run(job: &Job) -> Value {
             }
             Ok(json!({ "list": out, "made": m, "id": got }))
         }
+        Job::Read { gen } => Ok(json!(read_gen(&json!({ "gen": gen })))),
+        Job::Sanitize { v } => Ok(json!(sanitize_settings(v))),
+        Job::Match { def, raw } => Ok(match_defaults(def, raw)),
+        Job::Role { shape } => Ok(json!(role_of(shape))),
     })();
     r.unwrap_or_else(|_| json!({ "error": true }))
 }
@@ -436,6 +479,15 @@ mod tests {
         name: String,
         job: Value,
         want: Value,
+    }
+
+    #[test]
+    fn stored_settings() {
+        assert_eq!(match_defaults(&json!({ "n": 1, "t": "", "b": true, "l": [], "x": null }), &json!({ "n": "2", "t": "ab", "b": false, "l": [1], "x": 5, "other": 1 })), json!({ "t": "ab", "b": false, "l": [1] }));
+        assert_eq!(match_defaults(&json!({ "n": 1 }), &Value::Null), json!({}));
+        assert_eq!(sanitize_settings(&json!({ "a": null, "__proto__": { "x": 1 }, "c": [1, null, "x"] })), Some(json!({ "c": [1, "x"] })));
+        assert!(read_gen(&json!({ "gen": { "id": "a", "type": "box", "i": 0.5, "n": 1, "s": {} } })).is_none());
+        assert_eq!(role_of(&json!({ "type": "circle", "closed": true })), "circle||0|1");
     }
 
     #[test]

@@ -442,7 +442,12 @@ impl Split {
             "even" => {
                 let cols = mcall(p, "num", &["#ss-cols".into(), 1.into()]);
                 let rows = mcall(p, "num", &["#ss-rows".into(), 1.into()]);
-                set(&draft, "seams", &h.call("gridSeams", &[bx, cols, rows, like]));
+                let seams = h.call("gridSeams", &[bx, cols, rows, like]);
+                // ohne Antwort aus Rust bleiben die Fugen, wie sie sind
+                if !Array::is_array(&seams) {
+                    return;
+                }
+                set(&draft, "seams", &seams);
                 self.sel.set(0.0);
             }
             "addx" | "addy" => {

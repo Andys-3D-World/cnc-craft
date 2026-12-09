@@ -277,6 +277,10 @@ async fn make_pieces(h: Host, setup: JsValue, shapes: JsValue, mut r: JsValue) -
     let seams: Array = arr(&get(&setup, "seams")).iter().map(spread).collect();
     set(&made, "seams", seams.into());
     let fp = fingerprint(&h, &shapes, &setup)?;
+    // ohne Fingerabdruck keine Stücke (sie gälten sofort als veraltet)
+    if fp.as_string().is_none() {
+        return Err(JsValue::from_str("split: no fingerprint (Rust)"));
+    }
     set(&made, "made", fp);
     c(&h, "setBedSplit", &[made.clone()])?;
     let list: Array = arr(&get(&r, "pieces"))

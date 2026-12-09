@@ -10,8 +10,8 @@
 //! Nur Vergleich: übernommen wird das Ergebnis des Fensters. Fälle: `tests/fixtures/reimportapply-cases.json.gz`.
 
 use crate::gcodesim::{hypot2, mn, mx};
-use crate::linkedcopies::{canon, clean_mat, compose, invert, is_linked, js_json, link_of, materialize, placement_of, source_stamp, without_link, Mat, IDENT};
-use crate::reimport::{apply_similar, clean_imp, stamp_import, Imp};
+use crate::linkedcopies::{canon, clean_mat, invert, is_linked, js_json, link_of, materialize, placement_of, source_stamp, without_link, Mat, IDENT};
+use crate::reimport::{apply_similar, clean_imp, grown_mat, stamp_import, Imp};
 use crate::shapes::{is_closed_shape, shape_to_paths, Pt};
 use crate::twosided::js_to_number;
 use serde::Deserialize;
@@ -143,13 +143,7 @@ impl Run<'_> {
     /// placeMat: wohin die Geometrie der Datei für ein Teil kommt
     fn place_mat(&self, c: usize) -> Mat {
         let m = self.cluster(c).and_then(|cl| cl.get("m")).filter(|m| !m.is_null()).map(|m| mat_of(Some(m))).unwrap_or(IDENT);
-        let grow = self.plan.get("grow").and_then(|g| g.as_f64());
-        if grow == Some(1.0) {
-            m
-        } else {
-            let k = grow.unwrap_or(f64::NAN);
-            compose(&m, &[k, 0.0, 0.0, k, 0.0, 0.0])
-        }
+        grown_mat(&m, self.plan.get("grow").and_then(|g| g.as_f64()).unwrap_or(f64::NAN))
     }
     /// placedShape: Form der Datei auf dem Bett
     fn placed_shape(&self, c: usize, nu: usize) -> Value {

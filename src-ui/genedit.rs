@@ -120,6 +120,11 @@ pub fn gen_run_in_selection(host: JsValue, sel: JsValue) -> Result<JsValue, JsVa
     let g = G(host);
     let mut list = vec![];
     for s in items(&sel)?.iter() {
+        // dieselbe Kennung und Art wie schon gefunden: sagt nichts Neues (spart bei vielen Formen das Prüfen)
+        let raw = get(&s, "gen");
+        if list.first().is_some_and(|f: &JsValue| get(f, "id") == get(&raw, "id") && get(f, "type") == get(&raw, "type")) {
+            continue;
+        }
         let gi = g.c("readGen", &[s])?;
         if gi.is_truthy() && known(&g, &pget(&gi, "type")?) {
             list.push(gi);
@@ -231,10 +236,9 @@ pub fn gen_edit(host: JsValue, gen: JsValue, lg: JsValue, finish: JsValue) -> Re
             check_made(g, &made, &lg4)?;
             let old = parts_now()?;
             if made.length() > 0 && old.length() > 0 {
-                let roles: Array = made.iter().map(|s| g.c("roleOf", &[s]).unwrap_or(JsValue::UNDEFINED)).collect();
                 // nur Rust: übertragen, ersetzen, kennzeichnen (genRunRust.ts editNow); ohne Antwort bleibt die Zeichnung wie vorher
                 let s_or_null = if settings.is_truthy() { settings.clone() } else { JsValue::NULL };
-                let r = g.c("editNow", &[old.clone().into(), made.clone().into(), pget(st, "shapes")?, ang4.clone(), ty4.clone(), s_or_null, roles.into()])?;
+                let r = g.c("editNow", &[old.clone().into(), made.clone().into(), pget(st, "shapes")?, ang4.clone(), ty4.clone(), s_or_null])?;
                 if !r.is_truthy() {
                     let all: Array = items(&pget(st, "shapes")?)?.iter().filter(|s| !made.iter().any(|m| get(&m, "id") == get(s, "id"))).collect();
                     set(st, "shapes", JsValue::from(all));

@@ -699,6 +699,29 @@ pub fn run(job: &Value) -> Result<Value, String> {
     }
 }
 
+/// Einzelne Rechnungen mit Abbildungen (für die Tests): compose, invert, point, rigid, control
+#[allow(dead_code)]
+pub fn mat_parts(a: &Value) -> Result<Value, String> {
+    let mat = |k: &str| a.get(k).and_then(|v| serde_json::from_value::<Mat>(v.clone()).ok()).ok_or(k.to_string());
+    let s = || a.get("s").cloned().ok_or("s".to_string());
+    Ok(match a.get("op").and_then(|v| v.as_str()) {
+        Some("compose") => mat_json(&compose(&mat("p")?, &mat("q")?)),
+        Some("invert") => mat_json(&invert(&mat("m")?)),
+        Some("point") => {
+            let p = a.get("p").cloned().unwrap_or(Value::Null);
+            let q = apply_pt(&mat("m")?, Pt { x: num(&p, "x"), y: num(&p, "y") });
+            json!({ "x": q.x, "y": q.y })
+        }
+        Some("rigid") => {
+            let mut v = s()?;
+            apply_rigid(&mut v, &mat("m")?);
+            v
+        }
+        Some("control") => json!(control_points(&s()?).iter().map(|p| json!({ "x": p.x, "y": p.y })).collect::<Vec<_>>()),
+        _ => return Err("op".into()),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

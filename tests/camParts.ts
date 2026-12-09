@@ -3,6 +3,8 @@
 // TypeScript (rapidAvoid.ts, cornerPower.ts, ringFill.ts, pocket.ts, adaptive.ts, driftPoints.ts; removed 1.12.2026).
 import "./rustGen.ts"; // loads the WebAssembly
 import { rustNow } from "../src/wasm/rustNow.ts";
+import type { DepthIssue, PinCut, PinIssue, PinObstacle, Removal, TwoSidedSetup } from "../src/twoSided.ts";
+import type { Mat } from "../src/linkedCopies.ts";
 import { readFileSync } from "node:fs";
 
 type Pt = { x: number; y: number };
@@ -407,3 +409,29 @@ export const camRust = (name: string) => (...args: unknown[]): any => {
 /** Stufe am Wählrad der Oberfräse (inputs.rs; früher dialTable/dialFor in src/routerDial.ts): null ohne brauchbare Tabelle */
 export const dialRust = (model: string, own: string, rpm: number): { pos: number; rpm: number; out: string } | null =>
   rustNow("inputs_check", { job: { op: "dial", model, own, rpm } });
+
+// ---- Zweiseitig fräsen (twosided.rs, two_sided_parts; früher src/twoSided.ts) ----
+/** was der Test nicht angibt, ändert die Antwort nicht */
+const twoFull = (s: Partial<TwoSidedSetup>) => ({ on: false, flip: "lr", stock: { x: 0, y: 0, w: 0, h: 0 }, thickness: 0, zRef: "spoil", pinsOn: true, pinDia: 0, pinDepth: 0, pins: [], pinsAuto: true, ...s, pinToolId: undefined });
+export const pinMargin = (dia: number): number => call("two_sided_parts", { op: "pinMargin", dia });
+export const pinIssues = (s: TwoSidedSetup, obstacles: PinObstacle[], bed: { w: number; h: number } | null): PinIssue[] => call("two_sided_parts", { op: "pinIssues", setup: twoFull(s), obstacles, bed });
+export const pinCut = (pinDia: number, toolDia: number, toolDrill: boolean): PinCut => call("two_sided_parts", { op: "pinCut", pinDia, toolDia, toolDrill });
+export const depthIssues = (list: Removal[], t: number): DepthIssue[] => call("two_sided_parts", { op: "depthIssues", list, t });
+export const otherSideDepth = (shape: Removal, others: Removal[]): number => call("two_sided_parts", { op: "otherSideDepth", shape, others });
+export const throughDepth = (t: number, other: number, extra = 0.2): number => call("two_sided_parts", { op: "throughDepth", t, other, extra });
+
+// ---- Abbildungen der verknüpften Kopien (linkedcopies.rs, mat_parts; früher src/linkedCopies.ts) ----
+export const IDENT: Mat = [1, 0, 0, 1, 0, 0];
+export const compose = (p: Mat, q: Mat): Mat => call("mat_parts", { op: "compose", p, q });
+export const invert = (m: Mat): Mat => call("mat_parts", { op: "invert", m });
+export const applyPt = (m: Mat, p: Pt): Pt => call("mat_parts", { op: "point", m, p: xy(p) });
+/** verschiebt/dreht/spiegelt s an Ort und Stelle */
+export const applyRigid = (s: any, m: Mat): void => { Object.assign(s, call<any>("mat_parts", { op: "rigid", s, m })); };
+export const controlPoints = (s: any): Pt[] => call("mat_parts", { op: "control", s });
+
+/** Name eines Stücks (seamsplit.rs; früher src/seamSplit.ts) */
+export const pieceName = (col: number, row: number): string => call("seam_parts", { op: "name", col, row });
+
+// ---- Generator-Läufe (genrun.rs, gen_run_check; früher src/editor/genRun.ts) ----
+export const sanitizeSettings = (v: any): Record<string, any> | null => rustNow("gen_run_check", { job: { op: "sanitize", v: v ?? null } });
+export const roleOf = (shape: any): string => call("gen_run_check", { job: { op: "role", shape } });

@@ -28,10 +28,10 @@ export function checkRunNow<T>(parts: any[]): T {
 
 /**
  * OK beim Bearbeiten: Einstellungen der alten Teile auf die neuen übertragen, den Lauf in der Liste ersetzen (gedreht um
- * angle, an die Stelle der alten) und neu kennzeichnen (settings null = nicht). Antwort: die neue Liste (dieselben
+ * angle, an die Stelle der alten) und neu kennzeichnen (settings null = nicht; roles fehlt = Rust bestimmt sie). Antwort: die neue Liste (dieselben
  * Objekte) und die Kennung; null = keine brauchbare Antwort (dann bleibt alles, wie es ist)
  */
-export function editNow(old: any[], made: any[], all: any[], angle: number, type: string, settings: unknown, roles: unknown[]):
+export function editNow(old: any[], made: any[], all: any[], angle: number, type: string, settings: unknown, roles?: unknown[]):
   { list: any[]; id: string | null } | null {
   const oldIds = new Set(old.map(s => s.id));
   const id = newId();
