@@ -18,11 +18,11 @@ import { isLaser, isLathe, isPlasma } from "../machineMode";
 import { openSetupSheet } from "./setupSheetDialog";
 import { openToolPanel, rowCss } from "./toolPanel";
 import { esc } from "../setupSheet";
-import { type JobAnchor, jobHereCommand } from "../jobOrigin";
+import { type JobAnchor } from "../jobOrigin";
 import { activeSetup } from "../twoSidedJob";
 import { loadedJobSide } from "../jobFlow";
 import { viewSide } from "../editor/beds";
-import { ruleSure } from "../ruleCheckRust";
+import { ruleMust } from "../ruleCheckRust";
 import { loadRustUi } from "../rustUi";
 
 interface Bounds { x0: number; y0: number; x1: number; y1: number }
@@ -41,7 +41,7 @@ function jobToolsHost(log: (s: string) => void) {
     t, log, machine, rotary, rowCss, esc, canCommand, sendAndWait, exportRd, isLaser, isLathe, isPlasma, openToolPanel, save,
     currentLines,
     backSide: () => !!activeSetup() && (streamState.loadedLines.length ? loadedJobSide() : viewSide()) === "back",
-    hereCmd: (b: Bounds, anchor: JobAnchor) => ruleSure(["jobHereCommand", { x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1 }, anchor], () => jobHereCommand(b, anchor)),
+    hereCmd: (b: Bounds, anchor: JobAnchor) => ruleMust<string>(["jobHereCommand", { x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1 }, anchor], r => typeof r === "string" && /^G10 L20 P0 X-?\d+\.\d{3} Y-?\d+\.\d{3}$/.test(r)),
     redraw: () => window.dispatchEvent(new Event("cnc-redraw")),
     openSetupSheet: () => openSetupSheet(log)
   };

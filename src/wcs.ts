@@ -9,28 +9,10 @@
 export const WCS_LIST = ["G54", "G55", "G56", "G57", "G58", "G59"] as const;
 export type Wcs = typeof WCS_LIST[number];
 
-/** Aktives System aus einer $G-Antwort; "" = keine $G-Antwort oder kein System darin */
-export function parseActiveWcs(line: string): Wcs | "" {
-  const m = line.trim().match(/^\[GC:(.*)\]$/);
-  if (!m) return "";
-  const w = m[1].toUpperCase().split(/\s+/).find(g => (WCS_LIST as readonly string[]).includes(g));
-  return (w as Wcs) || "";
-}
-
 /** Nullpunkt im AKTIVEN System setzen, z. B. zeroCommand("XY") → "G10 L20 P0 X0 Y0" */
 export function zeroCommand(axes: string): string {
   return "G10 L20 P0 " + axes.toUpperCase().split("").map(a => a + "0").join(" ");
 }
 
-/** Letztes in einer von Hand geschickten Zeile gewähltes System ("" = keins). G54.1 u. Ä. zählen nicht. */
-export function wcsInLine(line: string): Wcs | "" {
-  const code = line.replace(/\([^)]*\)/g, " ").replace(/;.*$/, "").toUpperCase();
-  const all = [...code.matchAll(/G\s*0*(5[4-9])(?![.\d])/g)];
-  return all.length ? (("G" + all[all.length - 1][1]) as Wcs) : "";
-}
-
-/** Setzt diese Zeile das System zurück? (Programmende M2/M30) */
-export function lineResetsWcs(line: string): boolean {
-  const code = line.replace(/\([^)]*\)/g, " ").replace(/;.*$/, "").toUpperCase();
-  return /M\s*0*(2|30)(?![.\d])/.test(code);
-}
+// Welches System eine $G-Antwort oder eine Handzeile nennt und ob eine Zeile es zurücksetzt (M2/M30), rechnet nur Rust
+// (src-tauri/src/rules.rs: parseActiveWcs, wcsInLine, lineResetsWcs – machine.ts und wcsSync.ts fragen es).

@@ -253,11 +253,8 @@ fn laser_rows(g: &G, k: &JsValue, w: &JsValue, added: &HashSet<String>) -> R<Str
 
 /// Ebene aus einer Vorlage anlegen (Gravieren vor Schneiden); false = passt nicht
 fn laser_add(g: &G, p: &JsValue, kind: &JsValue, watt: &JsValue, on_added: &JsValue) -> R<bool> {
-    // Laserleistung und Tempo: Rust und Fenster rechnen beide, Rusts Werte gelten nur, wenn sie gleich sind (ruleSure)
-    let (g1, p1, k1, w1) = (g.clone(), p.clone(), kind.clone(), watt.clone());
-    let ts = Closure::<dyn Fn() -> R<JsValue>>::new(move || g1.c("presetValues", &[p1.clone(), k1.clone(), w1.clone()])).into_js_value();
-    let call: Array = ["presetValues".into(), p.clone(), kind.clone(), watt.clone()].iter().collect();
-    let v = g.c("ruleSure", &[call.into(), ts])?;
+    // Laserleistung und Tempo: nur Rust (rules.rs über presetValues des Fensters); keine Antwort = passt nicht
+    let v = g.c("presetValues", &[p.clone(), kind.clone(), watt.clone()])?;
     if !v.is_truthy() {
         return Ok(false);
     }
@@ -328,7 +325,7 @@ fn laser_host(g: &G, on_added: &JsValue) -> JsValue {
     host
 }
 
-/// host: { t, keysWithPrefix, LASER_KINDS, REF_WATT, LINE_INTERVAL, PRESETS, presetValues, fmtFeed, ruleSure, addLayer,
+/// host: { t, keysWithPrefix, LASER_KINDS, REF_WATT, LINE_INTERVAL, PRESETS, presetValues, fmtFeed, addLayer,
 /// getLayers, moveLayer, ownPresets, addOwnPreset, removeOwnPreset }
 #[wasm_bindgen]
 pub fn laser_presets_open(host: JsValue, on_added: JsValue) -> Result<(), JsValue> {

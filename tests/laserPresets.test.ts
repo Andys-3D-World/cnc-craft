@@ -1,7 +1,12 @@
 // Tests für die Laser-Material-Vorlagen (auch Faserlaser) – laufen mit `npm test`
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { PRESETS, LASER_KINDS, presetValues } from "../src/laserPresets.ts";
+import "./rustGen.ts"; // loads the WebAssembly (the values for the own laser come only from Rust, rules.rs)
+import { PRESETS, LASER_KINDS, type LaserKind, type LaserPreset, type PresetValues } from "../src/laserPresets.ts";
+import { rustNow } from "../src/wasm/rustNow.ts";
+
+const presetValues = (p: LaserPreset, kind: LaserKind, watt: number) =>
+  rustNow<(PresetValues | null)[]>("rules_check", { calls: [["presetValues", p, kind, watt]] })![0];
 
 test("jede Vorlage passt zu mindestens einer Laserart, Kennungen eindeutig", () => {
   assert.equal(new Set(PRESETS.map(p => p.id)).size, PRESETS.length);

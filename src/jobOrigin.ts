@@ -17,11 +17,7 @@ export function anchorPoint(b: JobBox, a: JobAnchor): { x: number; y: number } {
   return { x, y };
 }
 
-/** Befehl: die aktuelle Kopfposition bekommt die Koordinate des Bezugspunkts */
-export function jobHereCommand(b: JobBox, a: JobAnchor): string {
-  const p = anchorPoint(b, a);
-  return `G10 L20 P0 X${p.x.toFixed(3)} Y${p.y.toFixed(3)}`;
-}
+// Der Befehl dazu (G10 L20 P0 X… Y…) kommt nur aus Rust (rules.rs, jobHereCommand; jobTools.ts fragt es).
 
 /** Wo der Auftrag danach liegt, gemessen ab der Kopfposition (für die Anzeige) */
 export function extentFromHead(b: JobBox, a: JobAnchor): { left: number; right: number; down: number; up: number } {

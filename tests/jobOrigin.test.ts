@@ -1,7 +1,11 @@
 // Auftrag hier starten – laufen mit `npm test`
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { anchorPoint, extentFromHead, jobHereCommand, JOB_ANCHORS } from "../src/jobOrigin.ts";
+import "./rustGen.ts"; // loads the WebAssembly (the command comes only from Rust, rules.rs)
+import { anchorPoint, extentFromHead, JOB_ANCHORS, type JobAnchor, type JobBox } from "../src/jobOrigin.ts";
+import { rustNow } from "../src/wasm/rustNow.ts";
+
+const jobHereCommand = (b: JobBox, a: JobAnchor) => rustNow<string[]>("rules_check", { calls: [["jobHereCommand", b, a]] })![0];
 
 const box = { x0: 10, y0: 20, x1: 110, y1: 70 };
 

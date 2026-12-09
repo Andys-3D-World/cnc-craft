@@ -6,8 +6,8 @@
 //! Nach Jobende (M30) und Reset steht GRBL wieder auf G54. Hat der Nutzer z. B. G55 gewählt, wird es hier wieder
 //! eingestellt – sonst liefe der nächste Job an der falschen Stelle. Nur GRBL-Familie, nie während Job (auch
 //! pausiert), Antasten, Werkzeugwechsel, Makro oder wenn die Maschine nicht still steht. Gesendet wird nur über
-//! sendAndWait aus machine.ts – wie bisher. Welches System eine Handzeile wählt, rechnen weiter Fenster und Rust
-//! beide (ruleSure im Fenster, hier nur `inLine` / `resets` des Aufrufers).
+//! sendAndWait aus machine.ts – wie bisher. Welches System eine Handzeile wählt, rechnet nur
+//! Rust (rules.rs über `inLine` / `resets` des Aufrufers; ohne Antwort gilt die Zeile als „setzt zurück“).
 use crate::fixw::{get, Host};
 use crate::tcflow::promise_now;
 use js_sys::{Function, Promise, Reflect};

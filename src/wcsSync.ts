@@ -6,17 +6,17 @@
  *
  * Nach Jobende (M30) und Reset steht GRBL wieder auf G54. Hat der Nutzer z. B. G55 gewählt, wird es wieder
  * eingestellt – sonst liefe der nächste Job an der falschen Stelle.
- * Der Ablauf ist in Rust (src-ui/wcssync.rs); hier nur die Brücke. Welches System eine Handzeile wählt, rechnen
- * Fenster und Rust weiter beide (ruleSure). Solange die Rust-Oberfläche fehlt, gilt alles als gesperrt und ein
+ * Der Ablauf ist in Rust (src-ui/wcssync.rs); hier nur die Brücke. Welches System eine Handzeile wählt, rechnet
+ * nur Rust (rules.rs, ruleNow); ohne Antwort gilt das System danach als unbekannt und wird neu gelesen. Solange die Rust-Oberfläche fehlt, gilt alles als gesperrt und ein
  * Job startet nicht (ensureWcsForJob = false).
  */
 import { t } from "./i18n/i18n";
 import { machine, MACHINE_EVENT, sendAndWait, muteNextParserReply } from "./machine";
-import { lineResetsWcs, wcsInLine, type Wcs } from "./wcs";
+import { WCS_LIST, type Wcs } from "./wcs";
 import { toolChangeBusy } from "./toolChange";
 import { probeRunning } from "./probe";
 import { macroRunning } from "./macroRun";
-import { ruleSure } from "./ruleCheckRust";
+import { ruleNow } from "./ruleCheckRust";
 import { loadRustUi, rustUiNow } from "./rustUi";
 
 let log: (s: string) => void = () => {};
@@ -25,8 +25,9 @@ let inited = false;
 const host = {
   t: (k: string, v?: Record<string, string | number>) => t(k, v), log: (s: string) => log(s), machine, sendAndWait, muteNextParserReply,
   toolChangeBusy, probeRunning, macroRunning, event: MACHINE_EVENT,
-  inLine: (line: string) => ruleSure(["wcsInLine", line], () => wcsInLine(line)),
-  resets: (line: string) => ruleSure(["lineResetsWcs", line], () => lineResetsWcs(line)),
+  inLine: (line: string) => ruleNow<string>(["wcsInLine", line], "", r => r === "" || (WCS_LIST as readonly string[]).includes(r)),
+  // ohne Antwort: „setzt zurück“ – dann wird das System neu gelesen statt geraten
+  resets: (line: string) => ruleNow<boolean>(["lineResetsWcs", line], true, r => typeof r === "boolean"),
 };
 
 function ui(): any | null {

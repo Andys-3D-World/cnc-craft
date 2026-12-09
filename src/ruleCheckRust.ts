@@ -3,8 +3,8 @@
  *
  * ruleNow(): Rust rechnet sofort, eine Antwort gilt nur, wenn sie die Prüfung des Aufrufers besteht – sonst rechnet das
  * Fenster wie bisher (auch ohne WebAssembly, in der Vorschau und in den Tests).
- * ruleSure(): für Regeln, bei denen eine falsche, aber gültig aussehende Antwort Schaden machen könnte (Drehrichtung,
- * Nullpunkt, Laserwerte, Frästiefen): beide rechnen, Rusts Antwort gilt nur, wenn sie gleich ist.
+ * ruleMust(): für Regeln, bei denen eine falsche Antwort Schaden machen könnte (Drehrichtung, Nullpunkt, Laserwerte,
+ * Frästiefen): nur Rust; ohne brauchbare Antwort eine Ausnahme – dann wird nichts gesendet und kein G-Code erzeugt.
  * checkNow(): nur der Stopp-Knopf. Er entscheidet im Fenster und sendet sofort; Rust rechnet erst danach nach.
  * Rust schickt nichts an die Maschine. Eine Abweichung steht in der Konsole (einmal je Rechnung).
  */
@@ -37,15 +37,13 @@ export function ruleNow<T>(call: unknown[], none: T, ok: (r: any) => boolean): T
 }
 
 /**
- * Beide rechnen; Rusts Antwort gilt nur, wenn sie genau gleich ist – sonst die des Fensters, und die Konsole sagt es.
- * Für Regeln, bei denen eine falsche, aber gültig aussehende Antwort Schaden machen könnte (Drehrichtung, Nullpunkt).
+ * Nur Rust; nur eine Antwort, die ok() besteht, gilt – sonst eine Ausnahme (der Aufrufer sendet dann nichts und erzeugt
+ * keinen G-Code). Für Regeln, bei denen eine falsche Antwort Schaden machen könnte (Drehrichtung, Nullpunkt, Laserwerte).
  */
-export function ruleSure<T>(call: unknown[], ts: () => T): T {
-  const w = ts(), x = callNow("rules_check", call);
-  if (x === undefined) return w;
-  if (sameJson(x, w)) return x as T;
-  differs(call, w, x);
-  return w;
+export function ruleMust<T>(call: unknown[], ok: (r: any) => boolean): T {
+  const x = callNow("rules_check", call);
+  if (x !== undefined && ok(x)) return x as T;
+  throw new Error(`rule ${String(call[0])}: no usable answer from Rust (WebAssembly)`);
 }
 
 const differs = (call: unknown[], w: unknown, x: unknown) => warnDiffers(String(call[0]), { call, window: w, rust: x });

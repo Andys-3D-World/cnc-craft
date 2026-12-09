@@ -15,14 +15,14 @@
  * Board-Infos auswerten und Override-Schritte rechnen macht Rust (src-ui/machinfo.rs). Hier bleibt alles, woran ein
  * Stopp hängt: Ereignisse empfangen, Antworten zuordnen, senden, Echtzeit-Bytes, Maschinenwechsel – das wartet nie auf Rust.
  */
-import { parseActiveWcs } from "./wcs";
+import { WCS_LIST, type Wcs } from "./wcs";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { t } from "./i18n/i18n";
 import { getMachineMode, setMachineMode, MachineMode } from "./machineMode";
 import { parseHalLine } from "./grblhalInfo";
 import { reportsInches } from "./units";
-import { ruleSure } from "./ruleCheckRust";
+import { ruleNow } from "./ruleCheckRust";
 import { rustUiNow } from "./rustUi";
 
 export interface MachineStatus {
@@ -478,8 +478,8 @@ export async function initMachine(logFn: (s: string) => void) {
         if (parseHalLine(String(p.text || ""))) { fire("text", p); break; }
         {
           // $G-Antwort: aktives Koordinatensystem merken (die eigenen Abfragen nicht in die Konsole)
-          // Rust und Fenster lesen beide; Rusts Antwort gilt nur, wenn sie gleich ist (ruleSure)
-          const text = String(p.text || ""), wcs = ruleSure(["parseActiveWcs", text], () => parseActiveWcs(text));
+          // nur Rust liest es (rules.rs); ohne brauchbare Antwort gilt das System als unbekannt ("")
+          const text = String(p.text || ""), wcs = ruleNow<string>(["parseActiveWcs", text], "", r => r === "" || (WCS_LIST as readonly string[]).includes(r)) as Wcs | "";
           if (wcs) {
             machine.wcs = wcs;
             fire("wcs", wcs);

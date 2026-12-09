@@ -843,7 +843,7 @@ fn inlay_info(h: &Host, depth: f64, gap: f64) -> String {
 }
 
 /// Fräse → Inlay: aus der Auswahl Tasche + Stecker. host: { t, log, redraw, state, isClosedShape, cloneShape, newId,
-/// ruleSure, inlayParts }. Gerechnet wird wie vorher über ruleSure (inlayParts im Fenster, Rust rechnet nach)
+/// inlayRust }. Gerechnet wird nur in Rust (rules.rs inlayParts; inlayRust des Fensters ruft es)
 #[wasm_bindgen]
 pub fn inlay_open(host: JsValue) -> Result<(), JsValue> {
     let h = Host(host);
@@ -893,7 +893,7 @@ pub fn inlay_open(host: JsValue) -> Result<(), JsValue> {
         close.with_value(|c| c());
         let h = &h5;
         let start = (depth - gap).max(0.0);
-        // Frästiefen der Tasche und der Stecker: das Fenster rechnet (inlayParts auf Kopien), Rust rechnet nach (ruleSure)
+        // Frästiefen der Tasche und der Stecker: nur Rust (rules.rs, inlayParts über inlayRust des Fensters; null = nichts tun)
         let new_ids: Array = sel.iter().map(|_| h.call("newId", &[])).collect();
         let call: Array = [
             JsValue::from("inlayParts"),
@@ -903,20 +903,7 @@ pub fn inlay_open(host: JsValue) -> Result<(), JsValue> {
         ]
         .into_iter()
         .collect();
-        let (hf, self_, vf, idsf) = (h.clone(), sel.clone(), v.clone(), new_ids.clone());
-        let ts = Closure::once_into_js(move || -> JsValue {
-            let c = hf.call("cloneShape", &[self_.into()]);
-            let q = Rc::new(RefCell::new(idsf.iter().collect::<std::collections::VecDeque<_>>()));
-            let hn = hf.clone();
-            let make_id = Closure::<dyn FnMut() -> JsValue>::new(move || q.borrow_mut().pop_front().unwrap_or_else(|| hn.call("newId", &[])))
-                .into_js_value();
-            let p = hf.call("inlayParts", &[c.clone(), vf, make_id]);
-            if !p.is_truthy() {
-                return p;
-            }
-            obj(&[("plugs", p), ("sel", c)])
-        });
-        let r = h.call("ruleSure", &[call.into(), ts]);
+        let r = h.call("inlayRust", &[call.into()]);
         if !r.is_truthy() {
             return;
         }

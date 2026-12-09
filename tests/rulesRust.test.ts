@@ -1,5 +1,6 @@
-// Small rules: TypeScript (src/stopPlan.ts, spindleDir.ts, jobOrigin.ts, sim/simStops.ts, editor/selectSimilar.ts,
-// pierceCount.ts, laserPresets.ts, editor/inlay.ts) and Rust (src-tauri/src/rules.rs) must decide the same. Calls are [name, ...args]; the answers are pinned
+// Small rules: TypeScript (src/stopPlan.ts, jobOrigin.ts anchorPoint/extentFromHead, sim/simStops.ts,
+// editor/selectSimilar.ts, syncStamp.ts) and Rust (src-tauri/src/rules.rs) must decide the same. Spindle direction, the
+// "start job here" command, laser preset values, inlay parts and the WCS rules are only in Rust now (pinned answers). Calls are [name, ...args]; the answers are pinned
 // in tests/fixtures/rules-cases.json.gz; `cargo test same_rules` runs the same calls in Rust. The simulation stops get the
 // moves of a program as the window has them (line, start, duration, kind).
 // After a wanted change: UPDATE_FIXTURES=1 node --test tests/rulesRust.test.ts
@@ -15,7 +16,7 @@ import { existsSync } from "node:fs";
 import { dirname, resolve as pathResolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-// Pfade ohne Endung und JSON ohne Attribut wie unter Vite (wie in nodeGraph.test.ts) – für editor/inlay.ts
+// Pfade ohne Endung und JSON ohne Attribut wie unter Vite (wie in nodeGraph.test.ts) – für die src-Module ohne Endungen
 registerHooks({
   resolve(spec, ctx, next) {
     if (spec.startsWith(".") && ctx.parentURL?.includes("/src/") && !/\.\w+$/.test(spec)) {
@@ -47,7 +48,6 @@ const { parseGcodeProgram } = await import("../src/sim/gcodeParser.ts");
 G.window ??= { dispatchEvent() {}, addEventListener() {} };
 G.CustomEvent ??= class { type: string; constructor(type: string) { this.type = type; } };
 const lp = await import("../src/laserPresets.ts");
-const inl = await import("../src/editor/inlay.ts");
 const st = await import("../src/shapeTransform.ts");
 const wcs = await import("../src/wcs.ts");
 const sync = await import("../src/syncStamp.ts");
@@ -78,7 +78,8 @@ test("small rules: pinned result for Rust (rules-cases.json.gz)", () => {
   // ---- Spindel M3/M4 ----
   for (const inv of [false, true]) for (const want of ["M3", "M4"] as const) {
     store.set("cnc_craft_spindle_invert", inv ? "1" : "0");
-    add(["spindleCode", want, inv], sd.spindleCode(want));
+    assert.equal(sd.spindleCode(want), fromPin(["spindleCode", want, inv]));   // the window asks Rust only
+    add(["spindleCode", want, inv], fromPin(["spindleCode", want, inv]));
   }
   store.delete("cnc_craft_spindle_invert");
 
@@ -86,7 +87,7 @@ test("small rules: pinned result for Rust (rules-cases.json.gz)", () => {
   const boxes = [{ x0: 0, y0: 0, x1: 120, y1: 80 }, { x0: -10.5, y0: 3.25, x1: 40.0004, y1: 77.7777 }, { x0: 5, y0: 5, x1: 5, y1: 5 }, { x0: 1e21, y0: -0.0004, x1: 1e21, y1: 0.0006 }];
   for (const b of boxes) for (const a of [...jo.JOB_ANCHORS, "xx", "t", ""] as any[]) {
     add(["anchorPoint", b, a], jo.anchorPoint(b, a));
-    add(["jobHereCommand", b, a], jo.jobHereCommand(b, a));
+    add(["jobHereCommand", b, a], fromPin(["jobHereCommand", b, a]));
     add(["extentFromHead", b, a], jo.extentFromHead(b, a));
   }
 
@@ -133,10 +134,10 @@ test("small rules: pinned result for Rust (rules-cases.json.gz)", () => {
 
   // ---- Laser-Vorlagen: jede Vorlage, jede Laserart, viele Leistungen ----
   for (const p of lp.PRESETS) for (const kind of lp.LASER_KINDS) for (const watt of [0, 0.3, 2, 5, 10, 20, 40, 50, 80, 130, 30, 100, 1e6])
-    add(["presetValues", p, kind, watt], lp.presetValues(p, kind, watt));
+    add(["presetValues", p, kind, watt], fromPin(["presetValues", p, kind, watt]));
   for (const p of [{ id: "x", mat: "m", thick: 0, op: "cut", diode: [100, 50, 1] }, { id: "y", mat: "m", thick: 0, op: "engrave", co2: [5, 23000, 1] },
     { id: "z", mat: "m", thick: 0, op: "cut", fiber: [100, 2000, 7] }] as any[]) for (const kind of lp.LASER_KINDS) for (const watt of [1, 10, 60])
-    add(["presetValues", p, kind, watt], lp.presetValues(p, kind, watt));
+    add(["presetValues", p, kind, watt], fromPin(["presetValues", p, kind, watt]));
 
   // ---- Inlay: Tasche + Stecker ----
   const PX = st.MM_TO_PIXEL;
@@ -151,19 +152,18 @@ test("small rules: pinned result for Rust (rules-cases.json.gz)", () => {
     []
   ];
   for (const sel of sets) for (const v of [{ depth: 3, gap: 0.5 }, { depth: 0.5, gap: 2 }, { depth: 6.25, gap: 0 }]) {
-    const copy = JSON.parse(JSON.stringify(sel)), ids: string[] = [];
-    const plugs = inl.inlayParts(copy, v, () => { const id = "I" + cases.length + "_" + ids.length; ids.push(id); return id; });
-    add(["inlayParts", sel, v, ids], plugs ? { plugs, sel: copy } : null);
+    const ids = sel.map((_, i) => "I" + cases.length + "_" + i);
+    add(["inlayParts", sel, v, ids], fromPin(["inlayParts", sel, v, ids]));
   }
 
   // ---- Koordinatensystem ----
   for (const l of ["[GC:G0 G54 G17 G21 G90 G94 M5 M9 T0 F0 S0]", "[GC:G1 G55 G17]", "[gc:g0 g59]", "  [GC:G0 G56 G17]  ", "[GC:G0 G54.1 G17]", "[GC:G0 G17]", "[GC:]", "[GC:G57]x",
-    "ok", "", "[GC:G0  G58\tG17]", "[GC:G0 G59\nG54]", "[GC:G0 g55]", "[GC:G54 G55]", "[GC:G0 G5 4]", "[GCG54]", "x[GC:G55]"]) add(["parseActiveWcs", l], wcs.parseActiveWcs(l));
+    "ok", "", "[GC:G0  G58\tG17]", "[GC:G0 G59\nG54]", "[GC:G0 g55]", "[GC:G54 G55]", "[GC:G0 G5 4]", "[GCG54]", "x[GC:G55]"]) add(["parseActiveWcs", l], fromPin(["parseActiveWcs", l]));
   for (const a of ["XY", "Z", "XYZ", "xy", "", "A", "xyzab", "ß"]) add(["zeroCommand", a], wcs.zeroCommand(a));
   for (const l of ["G55", "g56", "G0 G54 X1", "G55 G56", "G54.1 P2", "G054", "G 57", "G0054", "G545", "G59.", "(G55) G0", "G0 ; G57", "G55 (G56", "G5 4", "X1 Y2", "G1G58X5", "G549", "G58G59",
     "M30", "M2", "M02", "M030", "M300", "M20", "M 30", "M2.5", "(M30) G0", "G0 ; M2", "m30", "M3", "M02.", "G1 X5 M30"]) {
-    add(["wcsInLine", l], wcs.wcsInLine(l));
-    add(["lineResetsWcs", l], wcs.lineResetsWcs(l));
+    add(["wcsInLine", l], fromPin(["wcsInLine", l]));
+    add(["lineResetsWcs", l], fromPin(["lineResetsWcs", l]));
   }
 
   // ---- Werkstatt-Sync: Stempel ----

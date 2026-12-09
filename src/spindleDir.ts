@@ -7,7 +7,7 @@
  * überall, wo CNC Craft die Spindel einschaltet (Handsteuerung und erzeugter Fräs-G-Code).
  * Nur Fräse – im GRBL-Lasermodus ist M4 der dynamische Laser.
  */
-import { ruleSure } from "./ruleCheckRust";
+import { ruleMust } from "./ruleCheckRust";
 
 const KEY = "cnc_craft_spindle_invert";
 
@@ -21,7 +21,6 @@ export function setSpindleInverted(v: boolean) {
 
 /** M-Befehl für die gewünschte Richtung (M3 = rechts, M4 = links), bei falscher Verkabelung vertauscht */
 export function spindleCode(want: "M3" | "M4"): "M3" | "M4" {
-  // Drehrichtung: Rust und Fenster rechnen beide, Rusts Antwort gilt nur, wenn sie gleich ist (ruleSure)
-  const inv = spindleInverted();
-  return ruleSure(["spindleCode", want, inv], () => inv ? (want === "M3" ? "M4" : "M3") : want);
+  // Drehrichtung: nur Rust (rules.rs); ohne Antwort eine Ausnahme – dann gibt es keinen G-Code und keinen Befehl
+  return ruleMust(["spindleCode", want, spindleInverted()], r => r === "M3" || r === "M4");
 }
