@@ -6535,6 +6535,7 @@
   "camz.why.alarm": "Vergrendeld: de machine staat in alarm.",
   "camz.why.busy": "Vergrendeld: er loopt iets anders (tasten, gereedschapswissel, macro of beweging).",
   "camz.why.notIdle": "Wacht tot de machine stilstaat.",
+  "camz.why.noRust": "Rust (WebAssembly) antwoordt niet – voor de veiligheid geblokkeerd.",
   "camz.w1": "Stap 1: maak met de frees of laser een klein merkteken op het materiaal (bijv. een korte laserpunt of een lichte kras). Beweeg X en Y daarna niet; Z mag omhoog. Druk dan op de knop.",
   "camz.w1btn": "Positie onthouden",
   "camz.w2": "Stap 2: rijd nu met de pijlen tot het dradenkruis precies op het merkteken staat. Zet Z op de hoogte waarop je de camera later gebruikt – bij een schuine camera verandert de offset met de hoogte.",

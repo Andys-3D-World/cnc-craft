@@ -6535,6 +6535,7 @@
   "camz.why.alarm": "Zablokowane: maszyna jest w stanie alarmu.",
   "camz.why.busy": "Zablokowane: trwa inna operacja (sondowanie, zmiana narzędzia, makro lub ruch).",
   "camz.why.notIdle": "Poczekaj, aż maszyna się zatrzyma.",
+  "camz.why.noRust": "Rust (WebAssembly) nie odpowiada – zablokowano dla bezpieczeństwa.",
   "camz.w1": "Krok 1: zrób frezem lub laserem mały znak na materiale (np. krótki punkt laserem lub lekką rysę). Nie ruszaj potem X i Y; Z może iść w górę. Następnie naciśnij przycisk.",
   "camz.w1btn": "Zapamiętaj pozycję",
   "camz.w2": "Krok 2: strzałkami ustaw celownik dokładnie na znaku. Ustaw Z na wysokość, na której później użyjesz kamery – przy pochylonej kamerze przesunięcie zmienia się z wysokością.",

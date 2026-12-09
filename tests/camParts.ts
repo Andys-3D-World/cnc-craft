@@ -393,3 +393,11 @@ export const jogRust = (name: string) => (...args: unknown[]): any => {
   if (!Array.isArray(r) || r.length !== 1) throw new Error("jog_rules_check " + name + ": no answer");
   return r[0];
 };
+
+// ---- Kamera-Offset und Fadenkreuz (cameraoffset.rs, camera_offset_check) – roh, ohne die Prüfungen der App ----
+/** Eine Rechnung von Rust, mit den Namen der früheren TypeScript-Fassung (camera/cameraOffset.ts) */
+export const camRust = (name: string) => (...args: unknown[]): any => {
+  const r = rustNow<unknown[]>("camera_offset_check", { calls: [[name, ...args]] }, jogJson);
+  if (!Array.isArray(r) || r.length !== 1) throw new Error("camera_offset_check " + name + ": no answer");
+  return r[0];
+};

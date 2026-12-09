@@ -6535,6 +6535,7 @@
   "camz.why.alarm": "Locked: the machine is in alarm.",
   "camz.why.busy": "Locked: something else is running (probing, tool change, macro or a move).",
   "camz.why.notIdle": "Wait until the machine has stopped.",
+  "camz.why.noRust": "Rust (WebAssembly) does not answer – blocked to be safe.",
   "camz.w1": "Step 1: Make a small mark on the material with the cutter or laser (e.g. a short laser dot or a light scratch). Don’t move X and Y afterwards; Z may go up. Then press the button.",
   "camz.w1btn": "Remember position",
   "camz.w2": "Step 2: Now use the jog arrows until the crosshair sits exactly on the mark. Put Z at the height you will use the camera at later – with a tilted camera the offset changes with height.",

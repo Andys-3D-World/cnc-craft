@@ -1,11 +1,9 @@
 /**
  * KAMERA-OFFSET IN RUST (src-tauri/src/cameraoffset.rs)
  *
- * Die Fahrt „Nullpunkt mit der Kamera anfahren“ plant in der App Rust (drivePlanInRust); gefahren wird nach seinem Plan.
- * Ohne Rust oder wenn Rust scheitert, plant das Fenster (cameraOffset.ts). Rust schickt selbst nichts an die Maschine.
- * Mit Rust im Fenster (WebAssembly) rechnen Rust und das Fenster sofort beide (camNow): Messen, Versatz prüfen, der
- * Nullpunkt-Befehl, der Fahrplan, „angekommen?“ – Rusts Antwort gilt nur, wenn sie gleich ist. checkCamera bleibt für
- * den Fall ohne WebAssembly (dann vergleicht Rust in der App später).
+ * Alles rund um Kamera-Offset und Fadenkreuz rechnet nur Rust: Messen, Versatz prüfen, der Nullpunkt-Befehl, der Fahrplan
+ * („Nullpunkt mit der Kamera anfahren“, drivePlanInRust), „angekommen?“, Sperrgrund, Fadenkreuz im Bild. Ohne Antwort gilt
+ * das Sichere: kein Plan (nichts fährt), Offset „nicht eingestellt“, gesperrt. Rust schickt selbst nichts an die Maschine.
  */
 
 /** Sofort in Rust (cameraoffset.rs als WebAssembly, Aufruf [Name, Argumente …]); ohne Antwort ein Fehler */
@@ -16,6 +14,33 @@ export function camNow<T>(call: unknown[]): T {
 import { importInApp, readInRust } from "../importers/importRust";
 import { rustNowReady, rustOnly } from "../wasm/rustNow";
 import { type DrivePlan, type Offset } from "./cameraOffset";
+
+const num = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
+const xyOk = (r: any) => !!r && num(r.x) && num(r.y);
+/** Rust, und ohne brauchbare Antwort `none` */
+function camOr<T>(call: unknown[], none: T, ok: (r: any) => boolean): T {
+  try {
+    const r = camNow<unknown>(call);
+    if (ok(r)) return r as T;
+  } catch { /* unten */ }
+  console.warn(`camera ${String(call[0])}: no usable answer from Rust (WebAssembly)`);
+  return none;
+}
+
+/** Fadenkreuz-Mitte im Bild (−0,5 … 0,5); ohne Antwort die Bildmitte */
+export const clampCentre = (v: unknown): number => camOr(["clampCentre", v ?? null], 0, r => num(r) && r >= -0.5 && r <= 0.5);
+/** Offset aus Eingabe oder Datei: Zahl oder null (= nicht eingestellt); ohne Antwort null – dann muss neu gemessen werden */
+export const parseOffsetValue = (v: unknown): number | null => camOr(["parseOffsetValue", v ?? null], null, r => r === null || num(r));
+/** Warum gerade kein Nullpunkt mit der Kamera gesetzt werden darf ("" = es darf); ohne Antwort gesperrt */
+export const zeroBlockReason = (m: { connected: boolean; protocol: string; jobActive: boolean; state: string; otherBusy: boolean }): string =>
+  camOr(["zeroBlockReason", m], "noRust", r => typeof r === "string");
+/** Fadenkreuz → Bildschirm-Punkt in der Anzeige; ohne Antwort null (dann wird es nicht gezeichnet) */
+export const crosshairToPixel = (cx: number, cy: number, viewW: number, viewH: number, imgW: number, imgH: number, rot180: boolean, mirror: boolean) =>
+  camOr<{ x: number; y: number } | null>(["crosshairToPixel", cx, cy, viewW, viewH, imgW, imgH, rot180, mirror], null, xyOk);
+/** Klick in der Anzeige → gespeicherte Mitte; ohne Antwort null (dann bleibt sie, wo sie war) */
+export const pixelToCrosshair = (px: number, py: number, viewW: number, viewH: number, imgW: number, imgH: number, rot180: boolean, mirror: boolean) =>
+  camOr<{ x: number; y: number } | null>(["pixelToCrosshair", px, py, viewW, viewH, imgW, imgH, rot180, mirror], null,
+    r => xyOk(r) && Math.abs(r.x) <= 0.5 && Math.abs(r.y) <= 0.5);
 
 /** die Einstellungen, die topZFromSettings liest */
 export function topZSettings(s: { get(k: string): string | undefined }): Record<string, string> {

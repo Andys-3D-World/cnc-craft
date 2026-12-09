@@ -30,7 +30,7 @@ import { getMachineMode } from "../machineMode";
 import { laserSettings } from "../laserLayers";
 import { loadGcodeFromText, startStreaming, streamState } from "../machineStream";
 import { applyPlateFromCamera, hasUsedArea } from "../stock";
-import { clampCentre, parseOffsetValue } from "./cameraOffset";
+import { clampCentre, parseOffsetValue } from "./cameraOffsetRust";
 import { loadRustUi } from "../rustUi";
 import { crosshairHtml, initCameraZero, positionCrosshair, wireCameraZero, zeroPanelHtml, syncCameraZero, stopCrosshairAdjust } from "./cameraZero";
 

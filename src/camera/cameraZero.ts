@@ -14,9 +14,8 @@ import { macroRunning } from "../macroRun";
 import { freshStatus, probeRunning } from "../probe";
 import { toolChangeBusy } from "../toolChange";
 import { cam, saveCam, setStatus } from "./camera";
-import { camNow, drivePlanInRust, topZSettings } from "./cameraOffsetRust";
+import { camNow, crosshairToPixel, drivePlanInRust, pixelToCrosshair, topZSettings, zeroBlockReason } from "./cameraOffsetRust";
 import { stopCount } from "../stopSignal";
-import { crosshairToPixel, pixelToCrosshair, zeroBlockReason } from "./cameraOffset";
 import { rustUiNow } from "../rustUi";
 
 let log: (s: string) => void = () => {};

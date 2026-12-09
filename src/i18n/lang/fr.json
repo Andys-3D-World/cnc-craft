@@ -6535,6 +6535,7 @@
   "camz.why.alarm": "Verrouillé : la machine est en alarme.",
   "camz.why.busy": "Verrouillé : une autre opération est en cours (palpage, changement d’outil, macro ou déplacement).",
   "camz.why.notIdle": "Attendez que la machine soit à l’arrêt.",
+  "camz.why.noRust": "Rust (WebAssembly) ne répond pas – bloqué par sécurité.",
   "camz.w1": "Étape 1 : faites une petite marque sur le matériau avec la fraise ou le laser (p. ex. un bref point laser ou une légère rayure). Ne bougez plus X et Y ; Z peut monter. Puis appuyez sur le bouton.",
   "camz.w1btn": "Mémoriser la position",
   "camz.w2": "Étape 2 : avec les flèches, placez le réticule exactement sur la marque. Mettez Z à la hauteur où vous utiliserez la caméra ensuite – avec une caméra inclinée, le décalage change selon la hauteur.",

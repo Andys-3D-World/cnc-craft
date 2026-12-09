@@ -3,10 +3,14 @@
 import "./rustGen.ts"; // loads the WebAssembly (arc fitting runs only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import {
-  parseOffsetValue, offsetProblem, zeroAtCrosshairCommand, measureOffset, measureIsPlausible, drivePlan, hasArrived,
-  topZFromSettings, zeroBlockReason, clampCentre, flipCentre, fittedRect, crosshairToPixel, pixelToCrosshair
-} from "../src/camera/cameraOffset.ts";
+import { camRust } from "./camParts.ts"; // only in Rust (cameraoffset.rs)
+
+const [parseOffsetValue, offsetProblem, zeroAtCrosshairCommand, measureOffset, measureIsPlausible, drivePlan, hasArrived, zeroBlockReason,
+  clampCentre, flipCentre, fittedRect, crosshairToPixel, pixelToCrosshair] =
+  ["parseOffsetValue", "offsetProblem", "zeroAtCrosshairCommand", "measureOffset", "measureIsPlausible", "drivePlan", "hasArrived", "zeroBlockReason",
+    "clampCentre", "flipCentre", "fittedRect", "crosshairToPixel", "pixelToCrosshair"].map(camRust);
+/** Rust bekommt die Einstellungen als einfaches Objekt (wie topZSettings in cameraOffsetRust.ts) */
+const topZFromSettings = (m: Map<string, string>) => camRust("topZFromSettings")(Object.fromEntries(m));
 
 // ---- kleine Nachbildung von GRBL: nur das Nötigste, damit die Tests die WIRKUNG prüfen und nicht nur den Text ----
 

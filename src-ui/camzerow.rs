@@ -292,6 +292,11 @@ pub fn camz_position() {
             ],
         )
         .unwrap_or(JsValue::UNDEFINED);
+    // ohne Antwort von Rust (cameraOffsetRust.ts): kein Fadenkreuz statt eines falschen
+    if p.is_null() || p.is_undefined() {
+        style(&xh, "display", "none");
+        return;
+    }
     style(&xh, "display", "");
     let st = get(&xh, "style");
     let _ = mtry(&st, "setProperty", &["--xh-x".into(), format!("{}px", jstr(&get(&p, "x"))).into()]);
@@ -324,6 +329,10 @@ fn set_centre_from_pointer(e: &JsValue) {
             ],
         )
         .unwrap_or(JsValue::UNDEFINED);
+    // ohne Antwort von Rust bleibt die Mitte, wo sie war
+    if p.is_null() || p.is_undefined() {
+        return;
+    }
     set(&c, "xhX", &get(&p, "x"));
     set(&c, "xhY", &get(&p, "y"));
     h.save_cam();

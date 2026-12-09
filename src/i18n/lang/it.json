@@ -6535,6 +6535,7 @@
   "camz.why.alarm": "Bloccato: la macchina è in allarme.",
   "camz.why.busy": "Bloccato: è in corso un’altra operazione (tastatura, cambio utensile, macro o movimento).",
   "camz.why.notIdle": "Attendi che la macchina si fermi.",
+  "camz.why.noRust": "Rust (WebAssembly) non risponde – bloccato per sicurezza.",
   "camz.w1": "Passo 1: fai un piccolo segno sul materiale con la fresa o il laser (ad es. un breve punto laser o un leggero graffio). Poi non muovere X e Y; Z può salire. Quindi premi il pulsante.",
   "camz.w1btn": "Memorizza posizione",
   "camz.w2": "Passo 2: con le frecce porta il mirino esattamente sul segno. Metti Z all’altezza a cui userai poi la camera: con una camera inclinata l’offset cambia con l’altezza.",

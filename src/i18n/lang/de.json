@@ -6535,6 +6535,7 @@
   "camz.why.alarm": "Gesperrt: Die Maschine ist im Alarm.",
   "camz.why.busy": "Gesperrt: Es läuft gerade etwas anderes (Antasten, Werkzeugwechsel, Makro oder Fahrt).",
   "camz.why.notIdle": "Warte, bis die Maschine steht.",
+  "camz.why.noRust": "Rust (WebAssembly) antwortet nicht – zum Schutz gesperrt.",
   "camz.w1": "Schritt 1: Mach mit dem Fräser oder Laser eine kleine Marke auf dem Material (z. B. kurzer Laserpunkt oder leicht anritzen). X und Y danach nicht bewegen, Z darf hoch. Dann drücke auf den Knopf.",
   "camz.w1btn": "Position merken",
   "camz.w2": "Schritt 2: Fahre jetzt mit den Pfeilen, bis das Fadenkreuz genau auf der Marke sitzt. Stelle Z auf die Höhe, in der du die Kamera später benutzt – bei schräger Kamera ändert sich der Offset mit der Höhe.",

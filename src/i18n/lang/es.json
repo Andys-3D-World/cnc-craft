@@ -6535,6 +6535,7 @@
   "camz.why.alarm": "Bloqueado: la máquina está en alarma.",
   "camz.why.busy": "Bloqueado: hay otra operación en curso (palpado, cambio de herramienta, macro o movimiento).",
   "camz.why.notIdle": "Espera a que la máquina se detenga.",
+  "camz.why.noRust": "Rust (WebAssembly) no responde: bloqueado por seguridad.",
   "camz.w1": "Paso 1: haz una pequeña marca en el material con la fresa o el láser (por ejemplo, un punto breve de láser o un ligero rayado). No muevas X ni Y después; Z puede subir. Luego pulsa el botón.",
   "camz.w1btn": "Recordar posición",
   "camz.w2": "Paso 2: con las flechas, lleva la retícula justo sobre la marca. Pon Z a la altura a la que usarás luego la cámara: con una cámara inclinada, el desfase cambia con la altura.",
