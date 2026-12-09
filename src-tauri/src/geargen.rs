@@ -325,7 +325,7 @@ fn gear(o: &Opts) -> Result<(Vec<Part>, Vec<XY>), String> {
 }
 
 /// noUndercutShift: Profilverschiebung, ab der kein Unterschnitt mehr entsteht
-fn no_undercut_shift(z: f64, alpha_deg: f64) -> f64 {
+pub(crate) fn no_undercut_shift(z: f64, alpha_deg: f64) -> f64 {
     1.0 - z * jsmath::pow(sin(rad(alpha_deg)), 2.0) / 2.0
 }
 

@@ -1,17 +1,13 @@
-//! KNOTENGRAPH – Zwilling von `evaluate` in `src/nodes/graph.ts` und der Form- und Zahlen-Knoten aus `nodeDefs.ts` und
-//! `moreNodes.ts`: Reihenfolge, Eingänge, Zahlen-Eingänge statt Einstellungen, und je Knoten dieselbe Rechnung.
+//! KNOTENGRAPH – die Knoten des Knoten-Editors. Das Fenster (src/nodes/graph.ts) legt die Reihenfolge fest und merkt sich
+//! Ergebnisse; jeden einzelnen Knoten rechnet `node` hier, „Aufs Bett“ macht `put`. Nur im Fenster bleiben: Text in
+//! Umriss-Schriften und Verschachteln (beide brauchen die Zeichenfläche des Browsers).
 //!
-//! Knoten, die Rust noch nicht rechnet (Text in Umriss-Schriften, Verschachteln, „Vom Bett“ mit „live“), bringt
-//! der Auftrag als fertiges Ergebnis des Fensters mit (`given`). Verglichen wird das Ergebnis jedes Knotens, den Rust selbst
-//! rechnet: Bahnen der Formen, Art, Tiefe, Ebene, Werkzeug, Gruppen (nach erstem Auftreten), Hinweise; bei Bildern die
-//! Ecken und alle Bild-Einstellungen außer den Bilddaten. Fälle: `tests/fixtures/nodegraph-cases.json.gz`.
-//!
-//! „Aufs Bett“ (`place`): je Ausgabe-Knoten die fertigen Formen mit den Kennungen, die das Fenster vergeben hat. Das Fenster
-//! nimmt sie, wenn sie genau seine sind (src/nodes/nodeRust.ts). Fälle: `tests/fixtures/nodegraph-place.json.gz`.
+//! `evaluate` und `place` rechnen einen ganzen Graphen (für die Tests: `tests/fixtures/nodegraph-cases.json.gz` und
+//! `nodegraph-place.json.gz`); Knoten, die hier nicht gerechnet werden, bringt der Auftrag fertig mit (`given`).
 
 use crate::gcodesim::{mn, mx};
 use crate::editops::{dogbones_for_node, BoneOptions};
-use crate::geargen::{gear_with_warnings, Opts as GearOpts};
+use crate::geargen::{gear_with_warnings, no_undercut_shift, Opts as GearOpts};
 use crate::importsvg::parse_path_data;
 use crate::singleline::{self, SINGLE_LINE_FONT};
 use crate::generators::{living_hinge, mandala, suggest_for_thickness, vent, HingeOptions, MandalaOptions, VentOptions};
@@ -26,7 +22,7 @@ use crate::shapeops::{clip_open, mp_area, region, round_corners, units};
 use crate::shapes::{self, group_bounds, make_ellipse_points, make_polygon_points, make_rect_points, path_area, point_in_path, rotate_shape, scale_shape, shape_to_paths, translate_shape, update_polyline_bounds, Pt};
 use crate::trim;
 use crate::twosided::js_to_number;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 use std::collections::{HashMap, HashSet};
 use std::f64::consts::PI;
@@ -138,14 +134,14 @@ fn pick(p: &Map<String, Value>, k: &str, list: &[&str], d: &str) -> String {
 }
 
 struct Ctx {
-    calls: usize,
     warn: Option<String>,
+    /// Werte für den Hinweis-Text (`t(key, vars)`)
+    vars: Option<Value>,
 }
 impl Ctx {
     /// fresh(): Kopien, Gruppen bekommen je Aufruf neue Kennungen
     fn fresh(&mut self, list: &[Value]) -> Vec<Value> {
-        self.calls += 1;
-        let call = self.calls;
+        let mut groups: HashMap<String, String> = HashMap::new();
         list.iter()
             .map(|s| {
                 let mut c = s.clone();
@@ -156,16 +152,13 @@ impl Ctx {
                     o.remove("linkFrame");
                     let g = o.get("groupId").cloned();
                     if truthy(g.as_ref()) {
-                        o.insert("groupId".into(), json!(format!("f{call}:{}", g.unwrap())));
+                        let id = groups.entry(g.unwrap().to_string()).or_insert_with(|| new_id("grp-")).clone();
+                        o.insert("groupId".into(), json!(id));
                     }
                 }
                 c
             })
             .collect()
-    }
-    fn token(&mut self, prefix: &str) -> String {
-        self.calls += 1;
-        format!("{prefix}{}", self.calls)
     }
 }
 
@@ -445,6 +438,88 @@ fn one(k: &str, v: Value) -> Out {
     m
 }
 
+/// Eine Kopie der Formen am Eingang: verschieben um [dx, dy], danach drehen um [x, y, Winkel]
+#[derive(Serialize, Default)]
+struct Step {
+    by: Option<[f64; 2]>,
+    turn: Option<[f64; 3]>,
+}
+/// Kopien-Knoten (array, polar, onPath): wo jede Kopie hinkommt; path = der Pfad am Eingang kommt zuerst dazu
+#[derive(Serialize)]
+struct Copies {
+    path: bool,
+    steps: Vec<Step>,
+}
+/// None = keine Formen am Eingang
+fn copy_plan(kind: &str, src: &[Value], path_in: &[Value], p: &Map<String, Value>, cx: &mut Ctx) -> Option<Copies> {
+    let asis = || Some(Copies { path: false, steps: vec![Step::default()] });
+    let n = src.len() as f64;
+    let b = group_bounds(src);
+    let mut steps = Vec::new();
+    if kind == "onPath" {
+        let paths: Vec<shapes::Path> = path_in.iter().flat_map(shape_to_paths).filter(|q| q.pts.len() >= 2).collect();
+        let (Some(b), false) = (&b, paths.is_empty()) else {
+            if !src.is_empty() || !path_in.is_empty() {
+                cx.warn = Some("pathcopy.selectFirst".into());
+            }
+            return asis();
+        };
+        let count = js_round(clamp(num(p.get("count"), 8.0), 1.0, 1000.0));
+        if count * n * paths.len() as f64 > MAX_OUT {
+            cx.warn = Some("ng.w.tooMany".into());
+            return asis();
+        }
+        let from = pt((b.min_x + b.max_x) / 2.0, (b.min_y + b.max_y) / 2.0);
+        let turn = truthy(p.get("turn"));
+        for q in &paths {
+            let spots = spots_on_path(&q.pts.iter().map(tp).collect::<Vec<_>>(), q.closed, count);
+            let f = |s: &Value, k: &str| s[k].as_f64().unwrap_or(f64::NAN);
+            let a0 = spots.first().map(|s| f(s, "angle")).unwrap_or(f64::NAN);
+            for s in &spots {
+                let (x, y) = (f(s, "x"), f(s, "y"));
+                steps.push(Step { by: Some([x - from.x, y - from.y]), turn: turn.then(|| [x, y, f(s, "angle") - a0]) });
+            }
+        }
+        return Some(Copies { path: truthy(p.get("keepPath")), steps });
+    }
+    let b = b?;
+    if kind == "polar" {
+        let count = js_round(clamp(num(p.get("count"), 8.0), 1.0, 360.0));
+        if count * n > MAX_OUT {
+            cx.warn = Some("ng.w.tooMany".into());
+            return asis();
+        }
+        let from = trim::Pt { x: (b.min_x + b.max_x) / 2.0, y: (b.min_y + b.max_y) / 2.0 };
+        let (ccx, ccy) = (from.x, from.y - mx(0.0, num(p.get("radius"), 40.0)) * PX);
+        let total = (clamp(num(p.get("total"), 360.0), -360.0, 360.0) * PI) / 180.0;
+        let turn = truthy(p.get("turn"));
+        steps.push(Step::default());
+        for pl in polar_placements(count, ccx, ccy, from, total) {
+            let f = |k: &str| pl[k].as_f64().unwrap_or(f64::NAN);
+            steps.push(if turn { Step { by: None, turn: Some([ccx, ccy, f("angle")]) } } else { Step { by: Some([f("dx"), f("dy")]), turn: None } });
+        }
+        return Some(Copies { path: false, steps });
+    }
+    let cols = js_round(mn(100.0, mx(1.0, num(p.get("cols"), 1.0))));
+    let rows = js_round(mn(100.0, mx(1.0, num(p.get("rows"), 1.0))));
+    if cols * rows * n > MAX_OUT {
+        cx.warn = Some("ng.w.tooMany".into());
+        return asis();
+    }
+    let sx = b.max_x - b.min_x + num(p.get("gapX"), 0.0) * PX;
+    let sy = b.max_y - b.min_y + num(p.get("gapY"), 0.0) * PX;
+    let mut r = 0.0;
+    while r < rows {
+        let mut c = 0.0;
+        while c < cols {
+            steps.push(Step { by: Some([c * sx, r * sy]), turn: None });
+            c += 1.0;
+        }
+        r += 1.0;
+    }
+    Some(Copies { path: false, steps })
+}
+
 /// Einen Knoten rechnen wie sein `run` im Fenster
 fn run_node(kind: &str, node_id: &str, i: &Map<String, Value>, p: &Map<String, Value>, layers: &[String], cx: &mut Ctx) -> Result<Out, String> {
     // Bild-Knoten: ohne Bild am Eingang kommt kein Bild heraus
@@ -485,7 +560,7 @@ fn run_node(kind: &str, node_id: &str, i: &Map<String, Value>, p: &Map<String, V
             }
             let mut list = vec![create_polyline(&pts, true, "outside", Map::new())];
             to_origin(&mut list);
-            one("shapes", json!(list))
+            one("shapes", Value::Array(list))
         }
         "number" => one("value", json!(num(p.get("value"), 0.0))),
         "math" => {
@@ -502,7 +577,8 @@ fn run_node(kind: &str, node_id: &str, i: &Map<String, Value>, p: &Map<String, V
                 Some("max") => mx(a, b),
                 _ => a + b,
             };
-            one("value", json!(v))
+            // unendlich gibt es in JSON nicht: als Text (das Fenster macht wieder eine Zahl daraus)
+            one("value", if v.is_finite() { json!(v) } else { json!(jsmath::js_num(v)) })
         }
         "transform" => {
             let mut list = cx.fresh(&shapes_in("shapes"));
@@ -524,7 +600,7 @@ fn run_node(kind: &str, node_id: &str, i: &Map<String, Value>, p: &Map<String, V
                 }
                 translate_shape(s, num(p.get("dx"), 0.0) * PX, num(p.get("dy"), 0.0) * PX);
             }
-            one("shapes", json!(list))
+            one("shapes", Value::Array(list))
         }
         "place" => {
             let mut list = cx.fresh(&shapes_in("shapes"));
@@ -534,7 +610,7 @@ fn run_node(kind: &str, node_id: &str, i: &Map<String, Value>, p: &Map<String, V
             for s in list.iter_mut() {
                 translate_shape(s, num(p.get("x"), 0.0) * PX - ax, num(p.get("y"), 0.0) * PX - ay);
             }
-            one("shapes", json!(list))
+            one("shapes", Value::Array(list))
         }
         "offset" => {
             let src = shapes_in("shapes");
@@ -542,7 +618,7 @@ fn run_node(kind: &str, node_id: &str, i: &Map<String, Value>, p: &Map<String, V
             let areas: Vec<f64> = paths.iter().map(|q| path_area(q).abs()).collect();
             let d = mx(0.01, num(p.get("dist"), 0.0)) * PX;
             let mut out: Vec<Value> = if truthy(p.get("keep")) { cx.fresh(&src) } else { Vec::new() };
-            let gid = cx.token("offs-");
+            let gid = new_id("offs-");
             for (a, q) in paths.iter().enumerate() {
                 let mut depth = 0;
                 for (b, o) in paths.iter().enumerate() {
@@ -565,7 +641,7 @@ fn run_node(kind: &str, node_id: &str, i: &Map<String, Value>, p: &Map<String, V
             if paths.is_empty() && !src.is_empty() {
                 cx.warn = Some("ng.w.needClosed".into());
             }
-            one("shapes", json!(out))
+            one("shapes", Value::Array(out))
         }
         "fillet" => {
             let mut list = cx.fresh(&shapes_in("shapes"));
@@ -573,39 +649,30 @@ fn run_node(kind: &str, node_id: &str, i: &Map<String, Value>, p: &Map<String, V
             for s in list.iter_mut() {
                 round_corners(s, r, truthy(p.get("chamfer")));
             }
-            one("shapes", json!(list))
+            one("shapes", Value::Array(list))
         }
-        "array" => {
-            let src = shapes_in("shapes");
-            let Some(b) = group_bounds(&src) else { return Ok(one("shapes", json!([]))) };
-            let cols = js_round(mn(100.0, mx(1.0, num(p.get("cols"), 1.0))));
-            let rows = js_round(mn(100.0, mx(1.0, num(p.get("rows"), 1.0))));
-            if cols * rows * src.len() as f64 > 20000.0 {
-                cx.warn = Some("ng.w.tooMany".into());
-                return Ok(one("shapes", json!(cx.fresh(&src))));
-            }
-            let sx = b.max_x - b.min_x + num(p.get("gapX"), 0.0) * PX;
-            let sy = b.max_y - b.min_y + num(p.get("gapY"), 0.0) * PX;
-            let mut out = Vec::new();
-            let mut r = 0.0;
-            while r < rows {
-                let mut c = 0.0;
-                while c < cols {
-                    for mut s in cx.fresh(&src) {
-                        translate_shape(&mut s, c * sx, r * sy);
-                        out.push(s);
+        "array" | "polar" | "onPath" => {
+            let (src, path) = (shapes_in("shapes"), shapes_in("path"));
+            let Some(plan) = copy_plan(kind, &src, &path, p, cx) else { return Ok(one("shapes", json!([]))) };
+            let mut out: Vec<Value> = if plan.path { cx.fresh(&path) } else { Vec::new() };
+            for st in &plan.steps {
+                for mut s in cx.fresh(&src) {
+                    if let Some([dx, dy]) = st.by {
+                        translate_shape(&mut s, dx, dy);
                     }
-                    c += 1.0;
+                    if let Some([ccx, ccy, a]) = st.turn {
+                        rotate_shape(&mut s, ccx, ccy, a);
+                    }
+                    out.push(s);
                 }
-                r += 1.0;
             }
-            one("shapes", json!(out))
+            one("shapes", Value::Array(out))
         }
         "merge" => {
             let mut out = cx.fresh(&shapes_in("a"));
             out.extend(cx.fresh(&shapes_in("b")));
             out.extend(cx.fresh(&shapes_in("c")));
-            one("shapes", json!(out))
+            one("shapes", Value::Array(out))
         }
         "layer" => {
             let mut list = cx.fresh(&shapes_in("shapes"));
@@ -622,68 +689,7 @@ fn run_node(kind: &str, node_id: &str, i: &Map<String, Value>, p: &Map<String, V
                     s["millingDepth"] = json!(-num(p.get("depth"), 0.0).abs());
                 }
             }
-            one("shapes", json!(list))
-        }
-        "polar" => {
-            let src = shapes_in("shapes");
-            let Some(b) = group_bounds(&src) else { return Ok(one("shapes", json!([]))) };
-            let count = js_round(clamp(num(p.get("count"), 8.0), 1.0, 360.0));
-            if count * src.len() as f64 > MAX_OUT {
-                cx.warn = Some("ng.w.tooMany".into());
-                return Ok(one("shapes", json!(cx.fresh(&src))));
-            }
-            let from = trim::Pt { x: (b.min_x + b.max_x) / 2.0, y: (b.min_y + b.max_y) / 2.0 };
-            let (ccx, ccy) = (from.x, from.y - mx(0.0, num(p.get("radius"), 40.0)) * PX);
-            let total = (clamp(num(p.get("total"), 360.0), -360.0, 360.0) * PI) / 180.0;
-            let mut out = cx.fresh(&src);
-            for pl in polar_placements(count, ccx, ccy, from, total) {
-                let f = |k: &str| pl[k].as_f64().unwrap_or(f64::NAN);
-                for mut s in cx.fresh(&src) {
-                    if truthy(p.get("turn")) {
-                        rotate_shape(&mut s, ccx, ccy, f("angle"));
-                    } else {
-                        translate_shape(&mut s, f("dx"), f("dy"));
-                    }
-                    out.push(s);
-                }
-            }
-            one("shapes", json!(out))
-        }
-        "onPath" => {
-            let src = shapes_in("shapes");
-            let path_in = shapes_in("path");
-            let paths: Vec<crate::shapes::Path> = path_in.iter().flat_map(shape_to_paths).filter(|q| q.pts.len() >= 2).collect();
-            let b = group_bounds(&src);
-            if b.is_none() || paths.is_empty() {
-                if !src.is_empty() || !path_in.is_empty() {
-                    cx.warn = Some("pathcopy.selectFirst".into());
-                }
-                return Ok(one("shapes", json!(cx.fresh(&src))));
-            }
-            let b = b.unwrap();
-            let count = js_round(clamp(num(p.get("count"), 8.0), 1.0, 1000.0));
-            if count * src.len() as f64 * paths.len() as f64 > MAX_OUT {
-                cx.warn = Some("ng.w.tooMany".into());
-                return Ok(one("shapes", json!(cx.fresh(&src))));
-            }
-            let from = pt((b.min_x + b.max_x) / 2.0, (b.min_y + b.max_y) / 2.0);
-            let mut out: Vec<Value> = if truthy(p.get("keepPath")) { cx.fresh(&path_in) } else { Vec::new() };
-            for q in &paths {
-                let qp: Vec<trim::Pt> = q.pts.iter().map(tp).collect();
-                let spots = spots_on_path(&qp, q.closed, count);
-                let a0 = spots.first().and_then(|s| s["angle"].as_f64()).unwrap_or(f64::NAN);
-                for spot in &spots {
-                    let f = |k: &str| spot[k].as_f64().unwrap_or(f64::NAN);
-                    for mut s in cx.fresh(&src) {
-                        translate_shape(&mut s, f("x") - from.x, f("y") - from.y);
-                        if truthy(p.get("turn")) {
-                            rotate_shape(&mut s, f("x"), f("y"), f("angle") - a0);
-                        }
-                        out.push(s);
-                    }
-                }
-            }
-            one("shapes", json!(out))
+            one("shapes", Value::Array(list))
         }
         "perforate" => {
             let src = shapes_in("shapes");
@@ -697,7 +703,7 @@ fn run_node(kind: &str, node_id: &str, i: &Map<String, Value>, p: &Map<String, V
                 let parts: Vec<Vec<trim::Pt>> = shape_to_paths(s).iter().flat_map(|q| perforate(&q.pts.iter().map(tp).collect::<Vec<_>>(), q.closed, cut, gap)).collect();
                 if (out.len() + parts.len()) as f64 > MAX_OUT {
                     cx.warn = Some("ng.w.tooMany".into());
-                    return Ok(one("shapes", json!(cx.fresh(&src))));
+                    return Ok(one("shapes", Value::Array(cx.fresh(&src))));
                 }
                 let mut keep = Map::new();
                 if truthy(s.get("laserLayerId")) {
@@ -709,13 +715,13 @@ fn run_node(kind: &str, node_id: &str, i: &Map<String, Value>, p: &Map<String, V
                 if truthy(s.get("toolId")) {
                     keep.insert("toolId".into(), s["toolId"].clone());
                 }
-                keep.insert("groupId".into(), json!(cx.token("perf-")));
+                keep.insert("groupId".into(), json!(new_id("perf-")));
                 for pts in parts {
                     let q: Vec<Pt> = pts.iter().map(|c| pt(c.x, c.y)).collect();
                     out.push(create_polyline(&q, false, "on-line", keep.clone()));
                 }
             }
-            one("shapes", json!(out))
+            one("shapes", Value::Array(out))
         }
         "simplify" => {
             let tol = clamp(num(p.get("tolerance"), 0.1), 0.01, 5.0) * PX;
@@ -731,7 +737,7 @@ fn run_node(kind: &str, node_id: &str, i: &Map<String, Value>, p: &Map<String, V
                 s["points"] = json!(r.iter().map(|q| json!({ "x": q.x, "y": q.y })).collect::<Vec<_>>());
                 update_polyline_bounds(s);
             }
-            one("shapes", json!(list))
+            one("shapes", Value::Array(list))
         }
         "frame" => {
             let src = shapes_in("shapes");
@@ -739,7 +745,7 @@ fn run_node(kind: &str, node_id: &str, i: &Map<String, Value>, p: &Map<String, V
             let m = num(p.get("margin"), 8.0) * PX;
             let (x0, y0, x1, y1) = (b.min_x - m, b.min_y - m, b.max_x + m, b.max_y + m);
             if x1 - x0 < 0.1 * PX || y1 - y0 < 0.1 * PX {
-                return Ok(one("shapes", json!(cx.fresh(&src))));
+                return Ok(one("shapes", Value::Array(cx.fresh(&src))));
             }
             let pts = if s_eq(p, "frameShape", "oval") {
                 make_ellipse_points((x0 + x1) / 2.0, (y0 + y1) / 2.0, ((x1 - x0) / 2.0) * std::f64::consts::SQRT_2, ((y1 - y0) / 2.0) * std::f64::consts::SQRT_2)
@@ -748,7 +754,7 @@ fn run_node(kind: &str, node_id: &str, i: &Map<String, Value>, p: &Map<String, V
             };
             let mut out = if truthy(p.get("keepIn")) { cx.fresh(&src) } else { Vec::new() };
             out.push(create_polyline(&pts, true, "outside", Map::new()));
-            one("shapes", json!(out))
+            one("shapes", Value::Array(out))
         }
         "filter" => {
             let src = shapes_in("shapes");
@@ -772,7 +778,7 @@ fn run_node(kind: &str, node_id: &str, i: &Map<String, Value>, p: &Map<String, V
             if list.is_empty() && !src.is_empty() {
                 cx.warn = Some("ng.w.filterEmpty".into());
             }
-            one("shapes", json!(cx.fresh(&list)))
+            one("shapes", Value::Array(cx.fresh(&list)))
         }
         "measure" => {
             let src = shapes_in("shapes");
@@ -798,7 +804,7 @@ fn run_node(kind: &str, node_id: &str, i: &Map<String, Value>, p: &Map<String, V
             let mut list: Vec<Value> = m.holes.iter().map(|h| create_polyline(&px(h), true, "inside", group_extra(&gid))).collect();
             list.push(create_polyline(&px(&m.outer), true, "outside", group_extra(&gid)));
             to_origin(&mut list);
-            one("shapes", json!(list))
+            one("shapes", Value::Array(list))
         }
         "puzzle" => {
             let r = puzzle(&PuzzleOptions {
@@ -816,7 +822,7 @@ fn run_node(kind: &str, node_id: &str, i: &Map<String, Value>, p: &Map<String, V
             let mut list: Vec<Value> = r["lines"].as_array().map(|a| a.iter().map(|l| mm_shape(&xy_list(&l["pts"]), false, "on-line", group_extra(&gid))).collect()).unwrap_or_default();
             list.push(mm_shape(&xy_list(&r["outline"]), true, "on-line", group_extra(&gid)));
             to_origin(&mut list);
-            one("shapes", json!(list))
+            one("shapes", Value::Array(list))
         }
         "vent" => {
             let r = vent(&VentOptions {
@@ -846,7 +852,7 @@ fn run_node(kind: &str, node_id: &str, i: &Map<String, Value>, p: &Map<String, V
                 list.push(mm_shape(o, true, "outside", group_extra(&gid)));
             }
             to_origin(&mut list);
-            one("shapes", json!(list))
+            one("shapes", Value::Array(list))
         }
         "hinge" => {
             let thick = mx(0.5, num(p.get("thick"), 3.0));
@@ -878,7 +884,7 @@ fn run_node(kind: &str, node_id: &str, i: &Map<String, Value>, p: &Map<String, V
                 list.push(mm_shape(o, true, "outside", group_extra(&gid)));
             }
             to_origin(&mut list);
-            one("shapes", json!(list))
+            one("shapes", Value::Array(list))
         }
         "boolean" => {
             let (a, b) = (shapes_in("a"), shapes_in("b"));
@@ -894,12 +900,12 @@ fn run_node(kind: &str, node_id: &str, i: &Map<String, Value>, p: &Map<String, V
                 }
                 let res = if list.len() < 2 { None } else { Some(polyclip::run(Op::Union, &list.iter().map(|x| x.1.clone()).collect::<Vec<_>>())?) };
                 return Ok(match res {
-                    Some(r) if !r.is_empty() => one("shapes", json!(to_shapes(&r, Some(&a[list[0].0[0]])))),
+                    Some(r) if !r.is_empty() => one("shapes", Value::Array(to_shapes(&r, Some(&a[list[0].0[0]])))),
                     _ => {
                         if !a.is_empty() {
                             cx.warn = Some(if list.len() < 2 { "ops.needTwo" } else { "ops.empty" }.into());
                         }
-                        one("shapes", json!(cx.fresh(&a)))
+                        one("shapes", Value::Array(cx.fresh(&a)))
                     }
                 });
             }
@@ -917,7 +923,7 @@ fn run_node(kind: &str, node_id: &str, i: &Map<String, Value>, p: &Map<String, V
             let (ra, rb) = (regions(&a)?, regions(&b)?);
             if ra.is_empty() || rb.is_empty() {
                 cx.warn = Some("ops.needTwo".into());
-                return Ok(one("shapes", json!(cx.fresh(&a))));
+                return Ok(one("shapes", Value::Array(cx.fresh(&a))));
             }
             let ua = if ra.len() > 1 { polyclip::run(Op::Union, &ra)? } else { ra[0].clone() };
             let ub = if rb.len() > 1 { polyclip::run(Op::Union, &rb)? } else { rb[0].clone() };
@@ -931,7 +937,7 @@ fn run_node(kind: &str, node_id: &str, i: &Map<String, Value>, p: &Map<String, V
             if res.is_empty() {
                 cx.warn = Some(if s_eq(p, "op", "intersect") { "ops.noOverlap" } else { "ops.empty" }.into());
             }
-            one("shapes", json!(to_shapes(&res, a.first())))
+            one("shapes", Value::Array(to_shapes(&res, a.first())))
         }
         "tiles" => {
             let src = shapes_in("shapes");
@@ -959,7 +965,7 @@ fn run_node(kind: &str, node_id: &str, i: &Map<String, Value>, p: &Map<String, V
                     out.push(s);
                 }
             }
-            one("shapes", json!(out))
+            one("shapes", Value::Array(out))
         }
         "pattern" => {
             let mut area = cx.fresh(&shapes_in("area"));
@@ -1093,7 +1099,7 @@ fn run_node(kind: &str, node_id: &str, i: &Map<String, Value>, p: &Map<String, V
             if corners == 0 {
                 cx.warn = Some(if tight > 0 { "ng.w.boneTight" } else { "bone.found0" }.into());
             }
-            one("shapes", json!(cx.fresh(&shapes)))
+            one("shapes", Value::Array(cx.fresh(&shapes)))
         }
         "libShape" => {
             // die Pfad-Daten der gewählten Vorlage schickt das Fenster mit (`libD`, die Bibliothek ist eine Liste von Texten)
@@ -1116,7 +1122,7 @@ fn run_node(kind: &str, node_id: &str, i: &Map<String, Value>, p: &Map<String, V
                 })
                 .collect();
             to_origin(&mut list);
-            one("shapes", json!(list))
+            one("shapes", Value::Array(list))
         }
         "gear" => {
             let bore = mx(0.0, num(p.get("bore"), 0.0));
@@ -1144,11 +1150,12 @@ fn run_node(kind: &str, node_id: &str, i: &Map<String, Value>, p: &Map<String, V
             let (area, warnings) = gear_with_warnings(&o)?;
             if let Some(w) = warnings.first() {
                 cx.warn = Some(w.clone());
+                cx.vars = Some(json!({ "x": jsmath::to_fixed(mx(0.0, no_undercut_shift(o.teeth, o.pressure_angle)), 2) }));
             }
             let area: Multi = area.iter().map(|poly| poly.iter().map(|ring| ring.iter().map(|&[x, y]| [x * PX, y * PX]).collect()).collect()).collect();
             let mut list = to_shapes(&area, None);
             to_origin(&mut list);
-            one("shapes", json!(list))
+            one("shapes", Value::Array(list))
         }
         "text" => {
             let text = match p.get("text") {
@@ -1178,10 +1185,19 @@ fn run_node(kind: &str, node_id: &str, i: &Map<String, Value>, p: &Map<String, V
                 .map(|(i, l)| create_polyline(&l.iter().map(|q| pt(q[0] * PX, q[1] * PX)).collect::<Vec<_>>(), t.closed.get(i).copied().unwrap_or(true), "on-line", extra.clone()))
                 .collect();
             to_origin(&mut list);
-            one("shapes", json!(list))
+            one("shapes", Value::Array(list))
         }
         _ => return Err(format!("node {kind} is not done in Rust")),
     })
+}
+
+/// `run_node`, vorher die Formen-Eingänge (`lists`) geprüft: eine Zahl an einem Formen-Eingang (Leitung aus einer fremden
+/// Datei) ist ein Fehler; die Ausgabe reicht nur weiter, die Maske prüft erst das Bild
+fn run_checked(kind: &str, node_id: &str, i: &Map<String, Value>, p: &Map<String, Value>, layers: &[String], lists: &[&str], cx: &mut Ctx) -> Result<Out, String> {
+    if kind != "output" && kind != "mask" && lists.iter().any(|k| !i.get(*k).is_some_and(|v| v.is_array())) {
+        return Err("shapes input is not a list".into());
+    }
+    run_node(kind, node_id, i, p, layers, cx)
 }
 
 /// Formen zum Vergleichen: Bahnen, Art, Tiefe, Ebene, Gruppen nach erstem Auftreten
@@ -1270,7 +1286,7 @@ struct Res {
 /// Alle Knoten in der Reihenfolge von `order` rechnen
 fn run(job: &Job) -> HashMap<String, Res> {
     let mut res: HashMap<String, Res> = HashMap::new();
-    let mut cx = Ctx { calls: 0, warn: None };
+    let mut cx = Ctx { warn: None, vars: None };
     for k in order(job) {
         let n = &job.nodes[k];
         let Some(d) = job.defs.get(&n.kind) else { continue };
@@ -1301,14 +1317,10 @@ fn run(job: &Job) -> HashMap<String, Res> {
         }
         if RUST_NODES.contains(&n.kind.as_str()) {
             cx.warn = None;
-            // eine Zahl an einem Formen-Eingang (Leitung aus einer fremden Datei): im Fenster bricht der Knoten ab
-            // (`fresh(3)`, `for (const s of 3)` …); die Ausgabe reicht nur weiter, die Maske prüft erst das Bild
-            let r = if n.kind != "output" && n.kind != "mask" && d.inputs.iter().any(|p| p.kind == "shapes" && !inp.get(&p.name).is_some_and(|v| v.is_array())) {
-                Err("shapes input is not a list".to_string())
-            } else {
-                run_node(&n.kind, &n.id, &inp, &params, &job.layers, &mut cx)
-            };
+            let lists: Vec<&str> = d.inputs.iter().filter(|p| p.kind == "shapes").map(|p| p.name.as_str()).collect();
+            let r = run_checked(&n.kind, &n.id, &inp, &params, &job.layers, &lists, &mut cx);
             let warn = cx.warn.take();
+            cx.vars = None;
             // im Fenster geht der Hinweis bei einem Fehler verloren
             res.insert(n.id.clone(), match r {
                 Ok(out) => Res { out, error: false, warn, own: true },
@@ -1345,7 +1357,50 @@ fn to_int32(x: f64) -> i64 {
     (if m >= 2_147_483_648.0 { m - 4_294_967_296.0 } else { m }) as i64
 }
 
-/// Kennungen aus dem Vorrat des Fensters, der Reihe nach; reicht er nicht, steht „?“ darin (dann gilt das Fenster)
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct NodeJob {
+    kind: String,
+    node_id: String,
+    /// Werte an den Eingängen (`shapes_in`: Namen der Formen-Eingänge)
+    inputs: Map<String, Value>,
+    shapes_in: Vec<String>,
+    /// Einstellungen (Zahlen-Eingänge sind schon eingesetzt); libShape: `libD` = Pfad-Daten der Vorlage
+    params: Map<String, Value>,
+    /// Kennungen der Laser-Ebenen
+    layers: Vec<String>,
+}
+
+/// Einen Knoten rechnen (src/nodes/nodeRust.ts): `{ out, warn: { key, vars } | null }` oder `{ error }` (steht am Knoten).
+/// Kopien-Knoten antworten mit `copies` (Copies): das Fenster kopiert selbst – bei Tausenden Formen sonst viel zu langsam
+pub fn node(a: &Value) -> Result<Value, String> {
+    let j = NodeJob::deserialize(a).map_err(|e| e.to_string())?;
+    let lists: Vec<&str> = j.shapes_in.iter().map(|s| s.as_str()).collect();
+    let mut cx = Ctx { warn: None, vars: None };
+    let mut m = Map::new();
+    let copies = ["array", "polar", "onPath"].contains(&j.kind.as_str());
+    let lists_ok = lists.iter().all(|k| j.inputs.get(*k).is_some_and(|v| v.is_array()));
+    if copies && lists_ok {
+        let list = |k: &str| j.inputs.get(k).and_then(|v| v.as_array()).map(|v| v.as_slice()).unwrap_or(&[]);
+        m.insert("copies".into(), json!(copy_plan(&j.kind, list("shapes"), list("path"), &j.params, &mut cx).unwrap_or(Copies { path: false, steps: Vec::new() })));
+    } else {
+        match run_checked(&j.kind, &j.node_id, &j.inputs, &j.params, &j.layers, &lists, &mut cx) {
+            Ok(out) => m.insert("out".into(), Value::Object(out)),
+            Err(e) => m.insert("error".into(), json!(e)),
+        };
+    }
+    m.insert("warn".into(), cx.warn.map(|k| json!({ "key": k, "vars": cx.vars })).unwrap_or(Value::Null));
+    Ok(Value::Object(m))
+}
+
+/// „Aufs Bett“ für einen Ausgabe-Knoten: `{ out, nodeId, ids }` → fertige Formen und Bett-Nummern (siehe place_output)
+pub fn put(a: &Value) -> Result<Value, String> {
+    let out: Out = a["out"].as_object().cloned().ok_or("no output")?;
+    let ids: Vec<String> = serde_json::from_value(a["ids"].clone()).map_err(|e| e.to_string())?;
+    place_output(&out, a["nodeId"].as_str().ok_or("no node id")?, &mut Pool { ids: ids.iter() }).ok_or_else(|| "shapes input is not a list".into())
+}
+
+/// Kennungen aus dem Vorrat des Fensters, der Reihe nach; reicht er nicht, steht „?“ darin
 struct Pool<'a> {
     ids: std::slice::Iter<'a, String>,
 }
@@ -1355,9 +1410,9 @@ impl Pool<'_> {
     }
 }
 
-/// Zwilling von `placeOutput` in nodeRust.ts (was „Aufs Bett“ mit dem Ergebnis eines Ausgabe-Knotens macht): Bild und Formen
+/// Was „Aufs Bett“ mit dem Ergebnis eines Ausgabe-Knotens macht: Bild und Formen
 /// kopieren (neue Kennungen und Gruppen aus dem Vorrat, ohne gen/link/linkFrame), `ngOut` = Knoten, Kacheln um `ngShift`
-/// zurückschieben; `beds` = Bett-Nummer je Form (`ngBed | 0`). None = geht so nicht (dann rechnet das Fenster).
+/// zurückschieben; `beds` = Bett-Nummer je Form (`ngBed | 0`). None = geht so nicht.
 fn place_output(out: &Out, node_id: &str, pool: &mut Pool) -> Option<Value> {
     let mut list: Vec<Value> = Vec::new();
     match out.get("image") {
@@ -1486,6 +1541,34 @@ mod tests {
         assert_eq!(r["placed"]["o"]["shapes"][0]["id"], "?");
         assert_eq!(r["placed"]["o"]["beds"], json!([0]));
         assert_eq!(r["placed"]["o"]["shapes"][0]["ngOut"], "o");
+    }
+
+    /// Einzelne Knoten: Ergebnis, Hinweis mit Werten, Fehler; Kopien bekommen eigene Kennungen und Gruppen
+    #[test]
+    fn single_node_and_put() {
+        let run = |kind: &str, inputs: Value, shapes_in: Value, params: Value| node(&json!({ "kind": kind, "nodeId": "n1", "inputs": inputs, "shapesIn": shapes_in, "params": params, "layers": [] })).unwrap();
+        let r = run("rect", json!({}), json!([]), json!({ "w": 10, "h": 5, "r": 0 }));
+        assert_eq!(r["warn"], Value::Null);
+        let mut a = r["out"]["shapes"][0].clone();
+        a["groupId"] = json!("g");
+        let mut b = a.clone();
+        b["id"] = json!("b");
+        let m = run("merge", json!({ "a": [a, b], "b": [a], "c": [] }), json!(["a", "b", "c"]), json!({}));
+        let l = m["out"]["shapes"].as_array().unwrap();
+        assert_eq!(l.len(), 3);
+        assert!(l[0]["groupId"] == l[1]["groupId"] && l[0]["groupId"] != l[2]["groupId"] && l[0]["id"] != l[1]["id"]);
+        let g = run("gear", json!({}), json!([]), json!({ "teeth": 8, "module": 1.5, "bore": 4 }));
+        assert_eq!(g["warn"]["key"], "gear.warnUndercut");
+        assert_eq!(g["warn"]["vars"]["x"], "0.53");
+        assert_eq!(run("merge", json!({ "a": 3, "b": [], "c": [] }), json!(["a", "b", "c"]), json!({}))["error"], "shapes input is not a list");
+        let c = run("array", json!({ "shapes": m["out"]["shapes"] }), json!(["shapes"]), json!({ "cols": 2, "rows": 1, "gapX": 1, "gapY": 0 }));
+        assert_eq!(c["copies"], json!({ "path": false, "steps": [{ "by": [0.0, 0.0], "turn": null }, { "by": [22.0, 0.0], "turn": null }] }));
+        assert_eq!(run("polar", json!({ "shapes": [] }), json!(["shapes"]), json!({}))["copies"]["steps"], json!([]));
+        assert_eq!(run("math", json!({}), json!([]), json!({ "a": 1e308, "op": "mul", "b": 1e10 }))["out"]["value"], "Infinity");
+        let p = put(&json!({ "out": m["out"], "nodeId": "o", "ids": ["i1", "i2", "i3", "i4", "i5"] })).unwrap();
+        assert_eq!(p["shapes"][2]["groupId"], "grp-i5");
+        assert_eq!(p["beds"], json!([0, 0, 0]));
+        assert!(put(&json!({ "out": { "shapes": 3 }, "nodeId": "o", "ids": [] })).is_err());
     }
 
     #[test]

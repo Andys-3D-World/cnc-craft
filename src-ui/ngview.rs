@@ -1,8 +1,8 @@
 //! KNOTEN-EDITOR: Vorschaubild, Zeile darunter und „Aufs Bett“ – vorher in src/nodes/nodeEditor.ts.
-//! Das Fenster selbst ist ngw.rs; der Graph-Kern (graph.ts, nodeDefs.ts, nodeRust.ts) bleibt in TypeScript und kommt
+//! Das Fenster selbst ist ngw.rs; die Knoten rechnet nodegraph.rs (src-wasm, gerufen von nodeRust.ts); der Graph kommt
 //! mit den Zeichen- und Bett-Funktionen über die Hülle herein:
 //! {g, t, log, groupBounds, shapeToPaths, layerForShape, drawImageShape, smallBegin, smallPaint, missingInputs,
-//!  imageSizeMm, fmtLen, unitName, MM_TO_PIXEL, placeOutputs, getLayers, app, bedCount, activeBed, bedShapes, addBed,
+//!  imageSizeMm, fmtLen, unitName, MM_TO_PIXEL, placeOutputs, app, bedCount, activeBed, bedShapes, addBed,
 //!  moveToBed, fresh, updateDimensionInputs}, checkpoint.
 //! Die Vorschau ist nur Anzeige; „Aufs Bett“ legt Formen in die Zeichnung (nichts geht an die Maschine).
 use crate::edcmd::{jnum, jstr};
@@ -10,7 +10,7 @@ use crate::fixw::{arr, get, obj, Host};
 use js_sys::{Array, Function, JsString, Map, Math, Object, Promise, Reflect, Set};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen::JsCast;
-use wasm_bindgen_futures::{future_to_promise, JsFuture};
+use wasm_bindgen_futures::future_to_promise;
 
 type R<T> = Result<T, JsValue>;
 
@@ -248,10 +248,8 @@ pub(crate) fn status(h: &Host, id: &str, results: &JsValue) -> JsValue {
 async fn place_run(h: Host, results: JsValue) -> R<()> {
     let g = get(&h.0, "g");
     let outs: Vec<JsValue> = arr(&get(&g, "nodes")).into_iter().filter(|n| get(n, "type") == JsValue::from("output")).collect();
-    // Formen je Ausgabe: Rusts, wenn sie genau die des Fensters sind (nodeRust.ts), sonst die des Fensters
-    let ids: Array = arr(&hc(&h, "getLayers", &[])?).iter().map(|l| get(l, "id")).collect();
-    let p = hc(&h, "placeOutputs", &[g.clone(), results, ids.into()])?;
-    let ready = JsFuture::from(Promise::resolve(&p)).await?;
+    // Formen je Ausgabe (nodeRust.ts → nodegraph.rs `put`); ohne Antwort fehlt die Ausgabe, dann bleibt alles, wie es ist
+    let ready = hc(&h, "placeOutputs", &[g.clone(), results])?;
     let st = hc(&h, "app", &[])?;
     let shapes = |st: &JsValue| arr(&get(st, "shapes"));
     let num = |k: &str| -> R<f64> { Ok(jnum(&hc(&h, k, &[])?)) };

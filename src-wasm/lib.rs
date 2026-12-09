@@ -903,6 +903,13 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
                 _ => shapebox::shape_box(&job.o),
             }
         }
+        // Knoten-Editor: ein Knoten, „Aufs Bett“ (src/nodes/nodeRust.ts); die ganzen Graphen darunter nur für Tests
+        "node_graph_node" => match a["kind"].as_str() {
+            // Winkelfunktionen des Fensters, wo die Punkte früher dort gerechnet wurden
+            Some("rect" | "polygon" | "star" | "frame" | "transform") => jsmath::with_window(|| nodegraph::node(a))?,
+            _ => nodegraph::node(a)?,
+        },
+        "node_graph_put" => nodegraph::put(a)?,
         "node_graph_check" => nodegraph::evaluate(&parse(a, "job")?),
         "node_graph_place" => nodegraph::place(&parse(a, "job")?),
         "gcode_lint_check" => gcodelint::run(&parse(a, "job")?),
@@ -994,13 +1001,16 @@ pub unsafe extern "C" fn wasm_call(cmd_ptr: *const u8, cmd_len: usize, arg_ptr: 
     let cmd = std::str::from_utf8(std::slice::from_raw_parts(cmd_ptr, cmd_len)).unwrap_or("");
     let args = std::slice::from_raw_parts(arg_ptr, arg_len);
     let out = match serde_json::from_slice::<Value>(args) {
-        Ok(a) => match dispatch(cmd, &a) {
-            Ok(v) => json!({ "ok": v }),
-            Err(e) => json!({ "err": e }),
-        },
-        Err(e) => json!({ "err": format!("args: {e}") }),
+        Ok(a) => dispatch(cmd, &a).map_err(|e| json!(e)),
+        Err(e) => Err(json!(format!("args: {e}"))),
     };
-    let text = serde_json::to_vec(&out).unwrap_or_else(|_| b"{\"err\":\"answer\"}".to_vec());
+    // die Antwort gleich hineinschreiben (json!({ "ok": v }) würde sie erst ganz kopieren)
+    let mut text = if out.is_ok() { b"{\"ok\":".to_vec() } else { b"{\"err\":".to_vec() };
+    let written = serde_json::to_writer(&mut text, match &out { Ok(v) | Err(v) => v });
+    text.push(b'}');
+    if written.is_err() {
+        text = b"{\"err\":\"answer\"}".to_vec();
+    }
     let o = &mut *std::ptr::addr_of_mut!(OUT);
     *o = text;
     o.len()

@@ -2,7 +2,7 @@
  * KNOTEN-EDITOR: Abläufe zusammenstecken statt Schritt für Schritt klicken.
  * Das Fenster selbst – Knoten, Leitungen, Ziehen, Suche, Einstellungen, Tasten – ist ein Rust-Teil (src-ui/ngw.rs).
  * Vorschaubilder, die Zeile darunter und „Aufs Bett“ sind auch Rust (src-ui/ngview.rs). Hier bleibt, was an den
- * Knoten-Beschreibungen in TypeScript hängt (Graph-Kern graph.ts) und die Funktionen, die Rust dafür bekommt.
+ * Knoten-Beschreibungen in TypeScript hängt (Graph-Kern graph.ts; jeden Knoten rechnet Rust: nodeRust.ts) und die Funktionen, die Rust dafür bekommt.
  *
  * Der Graph wird beim Arbeiten gemerkt (localStorage); im Projekt gespeichert wird er später.
  */
@@ -22,7 +22,7 @@ import { activeBed, addBed, bedCount, bedShapes, moveToBed } from "../editor/bed
 import { MM_TO_PIXEL, groupBounds, shapeToPaths } from "../shapeTransform";
 import { drawImageShape, imageSizeMm } from "../raster/imageShape";
 import { smallBegin, smallPaint } from "../rustSmallPaint";
-import { getLayers, layerForShape } from "../laserLayers";
+import { layerForShape } from "../laserLayers";
 import { placeOutputs } from "./nodeRust";
 import { updateDimensionInputs } from "../uiInputs";
 import { fmtLen, unitName } from "../units";
@@ -77,7 +77,7 @@ export function openNodeEditor(log: (s: string) => void): Promise<void> {
     evaluate: () => evaluate(g, cache),
     // Vorschau, Zeile darunter und „Aufs Bett“ (src-ui/ngview.rs)
     groupBounds, shapeToPaths, layerForShape, drawImageShape, smallBegin, smallPaint, missingInputs, imageSizeMm, fmtLen, unitName,
-    MM_TO_PIXEL, placeOutputs, getLayers, app, bedCount, activeBed, bedShapes, addBed, moveToBed, fresh, updateDimensionInputs, checkpoint,
+    MM_TO_PIXEL, placeOutputs, app, bedCount, activeBed, bedShapes, addBed, moveToBed, fresh, updateDimensionInputs, checkpoint,
     selFresh,
     recipe: (box: HTMLElement, onLoad: (ng: Graph, name: string) => void) => openRecipePanel(box, () => g, onLoad, log),
     closeRecipe: () => closeRecipePanel(),

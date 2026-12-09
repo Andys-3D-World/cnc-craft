@@ -109,6 +109,7 @@ mod remnants;
 mod splitpieces;
 mod earcut;
 mod solid;
+#[allow(dead_code)] // Knoten rechnet das Fenster (WebAssembly), hier nur die Tests
 mod nodegraph;
 mod singleline;
 mod places;
@@ -2068,20 +2069,6 @@ fn solid_check(job: solid::Job) -> serde_json::Value {
     solid::run(&job)
 }
 
-/// KNOTENGRAPH (nodegraph.rs): Knoten, Leitungen und die fertigen Ergebnisse der Knoten, die Rust noch nicht rechnet. Das
-/// Antwort: Zusammenfassung je Knoten, den Rust selbst rechnet (zum Vergleichen; „Aufs Bett“ nimmt node_graph_place).
-#[tauri::command(async)]
-fn node_graph_check(job: nodegraph::Job) -> serde_json::Value {
-    nodegraph::evaluate(&job)
-}
-
-/// „Aufs Bett“ im Knotengraphen (nodegraph.rs): wie node_graph_check, dazu je Ausgabe-Knoten die fertigen Formen mit den
-/// Kennungen aus `job.ids`. Das Fenster nimmt sie, wenn sie genau seine sind (src/nodes/nodeRust.ts)
-#[tauri::command(async)]
-fn node_graph_place(job: nodegraph::Job) -> serde_json::Value {
-    nodegraph::place(&job)
-}
-
 /// EINZELLINIEN-SCHRIFT (singleline.rs): Text in offene Linien wie singleLine.ts. Das Fenster vergleicht (nur Vergleich).
 #[tauri::command(async)]
 fn single_line_check(p: singleline::TextParams) -> serde_json::Value {
@@ -2668,8 +2655,6 @@ pub fn run() {
             inputs_check,
             split_pieces_check,
             solid_check,
-            node_graph_check,
-            node_graph_place,
             single_line_check,
             places_check,
             skin_check,
