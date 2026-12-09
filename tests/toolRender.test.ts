@@ -14,9 +14,9 @@ test("without a screen: no picture, the drawing falls back to lines", () => {
   assert.ok(toolEndSvg(g, 80).includes("<circle"));
 });
 
-// Without the Rust UI (as here) the picture, the mill mesh and the drill come from the Rust core (src-wasm, toolmesh.rs)
+// Without the Rust UI (as here) the picture and the mill mesh come from the Rust core (src-wasm, toolmesh.rs)
 test("Rust core: side picture true to scale with the colour ring, end picture round", async () => {
-  const { rustPictureNow, rustMillMesh, rustCutter, toolJob } = await import("../src/toolRust.ts");
+  const { rustPictureNow, rustMillMesh, toolJob } = await import("../src/toolRust.ts");
   const job = (view: "side" | "end", frame: [number, number, number, number], w: number, h: number) =>
     ({ tool: toolJob(g), cut: [[0, 0], [3, 0], [3, 20]] as [number, number][], rest: [[3, 20], [3, 50]] as [number, number][], ring: [1, 0, 0] as [number, number, number], view, frame, w, h });
   const W = 60, H = 500, px = rustPictureNow(job("side", [-3, 3, 0, 50], W, H))!;
@@ -33,6 +33,4 @@ test("Rust core: side picture true to scale with the colour ring, end picture ro
   assert.equal(end[((S / 2) * S + S / 2) * 4 + 3], 255, "centre is filled");
   const m = rustMillMesh(g, { R: 3, shankR: 3, fluteLen: 20, stickout: 30, holderR: 9.5, holderH: 18, spindleR: 26, spindleH: 70 }, [[0, 0], [3, 0], [3, 20]])!;
   assert.ok(m.solid.length > 0 && m.solid.length % 30 === 0 && m.ghost.length % 30 === 0);
-  const c = rustCutter([[0, 0], [3, 2], [3, 30]], { flutes: 2, core: 0.34, rate: 0.2, split: Infinity })!;
-  assert.ok(c.length > 0 && c.length % 30 === 0 && c.every(Number.isFinite));
 });

@@ -335,6 +335,8 @@ const nums = (v: (number | null)[]) => Float64Array.from(v, x => x ?? NaN);
 export const latheGrid = (zMin: number, zMax: number, h: number): LatheGrid => lp("grid", { zMin, zMax, h });
 /** Werkzeug-Unterkante über dem tiefsten Punkt an den Stellen dz (1e9 = nie) */
 export const latheEdge = (t: LatheTool, dz: number[]): number[] => lp("edge", { tool: latheToolForRust(t), dz });
+/** Umriss der gezeichneten Schneide (src-ui/lathemesh.rs, früher insertOutline in latheSim.ts) */
+export const latheOutline = (t: LatheTool): [number, number][] => call("lathe_outline", { tool: { type: t.type, hand: t.hand, nose: t.nose, kappa: t.kappa, eps: t.eps, width: t.width, dia: t.dia } });
 export const latheRefDz = (t: LatheTool): number => lp("refDz", { tool: latheToolForRust(t) });
 export const latheDilate = (p: ArrayLike<number>, grid: LatheGrid, t: LatheTool): Float64Array => nums(lp("dilate", { p: Array.from(p), grid, tool: latheToolForRust(t) }));
 /** Restmaterial nach einer geraden Fahrt des tiefsten Punkts (ändert S) */

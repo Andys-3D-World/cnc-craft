@@ -303,6 +303,20 @@ pub fn tool(t: &Tool, side: f64) -> (Tri, Tri) {
     (ins.done(), hol.done())
 }
 
+/// Werkzeug aus JSON { type, hand, nose, kappa, eps, width, dia } (fehlende Zahlen = NaN)
+fn tool_of(t: &Value) -> Tool {
+    let f = |k: &str| t.get(k).and_then(|x| x.as_f64()).unwrap_or(f64::NAN);
+    let s = |k: &str| t.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
+    Tool { kind: s("type"), hand: s("hand"), nose: f("nose"), kappa: f("kappa"), eps: f("eps"), width: f("width"), dia: f("dia") }
+}
+
+/// Umriss der Schneide (insert_outline, Größe 9) für ein Werkzeug als JSON – damit prüfen die Tests, dass die gezeichnete
+/// Schneide die gerechnete ist
+#[allow(dead_code)]
+pub fn outline_of(t: &Value) -> Vec<[f64; 2]> {
+    insert_outline(&tool_of(t), 9.0)
+}
+
 /// Teil nach Namen: "chuck" { front, R } → Körper, Backen; "tail" { front, dia }; "tool" { tool, side } → Platte, Halter
 pub fn part(name: &str, spec: &str) -> Result<Vec<Tri>, String> {
     let v: Value = serde_json::from_str(spec).map_err(|e| e.to_string())?;
@@ -314,18 +328,7 @@ pub fn part(name: &str, spec: &str) -> Result<Vec<Tri>, String> {
         }
         "tail" => Ok(vec![tail(f(&v, "front"), f(&v, "dia"))]),
         "tool" => {
-            let t = v.get("tool").ok_or("tool")?;
-            let s = |k: &str| t.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
-            let tl = Tool {
-                kind: s("type"),
-                hand: s("hand"),
-                nose: f(t, "nose"),
-                kappa: f(t, "kappa"),
-                eps: f(t, "eps"),
-                width: f(t, "width"),
-                dia: f(t, "dia"),
-            };
-            let (a, b) = tool(&tl, if f(&v, "side") < 0.0 { -1.0 } else { 1.0 });
+            let (a, b) = tool(&tool_of(v.get("tool").ok_or("tool")?), if f(&v, "side") < 0.0 { -1.0 } else { 1.0 });
             Ok(vec![a, b])
         }
         _ => Err(format!("unknown lathe part {name}")),
@@ -349,12 +352,6 @@ pub fn part_bytes(name: &str, spec: &str) -> Result<Vec<u8>, String> {
         }
     }
     Ok(out)
-}
-
-#[cfg(target_arch = "wasm32")]
-#[wasm_bindgen::prelude::wasm_bindgen]
-pub fn lathe_part(name: &str, spec: &str) -> Result<Vec<u8>, wasm_bindgen::JsValue> {
-    part_bytes(name, spec).map_err(|e| wasm_bindgen::JsValue::from_str(&e))
 }
 
 #[cfg(test)]

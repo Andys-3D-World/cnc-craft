@@ -1,9 +1,9 @@
 /**
  * WERKZEUG-BILDER AUS RUST (src-tauri/src/toolmesh.rs)
  *
- * Rust rechnet die Form der Fräser (Spannuten), die Bohrer-Schneide der Drehbank und die Bilder für die Bibliothek –
+ * Rust rechnet die Form der Fräser (Spannuten), die Teile der Drehbank (Futter, Reitstock, Werkzeug) und die Bilder für die Bibliothek –
  * sofort: aus der Rust-Oberfläche (rustUi.ts → setUiTools, src-ui/toolmeshw.rs), solange sie noch nicht geladen ist
- * (und in den Tests) aus dem Rechenkern (src-wasm, toolmesh_*). Eine eigene TypeScript-Rechnung gibt es nicht mehr.
+ * (und in den Tests) aus dem Rechenkern (src-wasm: toolmesh_*, lathe_part). Eine eigene TypeScript-Rechnung gibt es nicht mehr.
  */
 import type { ToolGeom } from "./toolGraphics";
 import { rustNowBin } from "./wasm/rustNow.ts";
@@ -51,22 +51,6 @@ export function rustMillMesh(tl: ToolGeom | null, hd: HolderJob, outline: Pt[]):
   return m;
 }
 
-export interface LookJob { flutes: number; core: number; rate: number; split: number }
-const cutters = new Map<string, Float32Array>();
-
-/** Nur der Schneidenteil (Bohrer an der Drehbank), Farbe weiß – je Ecke 10 Zahlen (null = Rust antwortet nicht) */
-export function rustCutter(outline: Pt[], look: LookJob): Float32Array | null {
-  const job = { outline, look: { flutes: look.flutes, core: look.core, rate: look.rate, split: Number.isFinite(look.split) ? look.split : null } };
-  const key = JSON.stringify(job), hit = cutters.get(key);
-  if (hit) return hit;
-  const b = bytes("tool_cutter", "toolmesh_cutter", key);
-  if (!b) return null;
-  const v = new Float32Array(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength));
-  if (cutters.size > 60) cutters.clear();
-  cutters.set(key, v);
-  return v;
-}
-
 export interface PictureJob { tool: ReturnType<typeof toolJob>; cut: Pt[]; rest: Pt[]; ring: [number, number, number] | null; view: "side" | "end"; frame: [number, number, number, number]; w: number; h: number }
 
 /** Bild für die Bibliothek sofort: RGBA-Bytes, w × h (null = Rust antwortet nicht) */
@@ -80,22 +64,21 @@ export function rustPictureNow(job: PictureJob): Uint8ClampedArray | null {
 export interface LatheTri { data: Float32Array; index: Uint32Array }
 
 /**
- * Futter, Reitstock und Werkzeug der Drehbank sofort aus der Rust-Oberfläche (src-ui/lathemesh.rs):
- * "chuck" { front, R } → Körper, Backen; "tail" { front, dia }; "tool" { tool, side } → Platte, Halter. null = nicht geladen
+ * Futter, Reitstock und Werkzeug der Drehbank sofort aus Rust (src-ui/lathemesh.rs; Oberfläche, sonst der Rechenkern):
+ * "chuck" { front, R } → Körper, Backen; "tail" { front, dia }; "tool" { tool, side } → Platte, Halter. null = Rust antwortet nicht
  */
 export function rustLathePart(name: "chuck" | "tail" | "tool", spec: object): LatheTri[] | null {
-  return uiNow(m => {
-    if (typeof m.lathe_part !== "function") return null;
-    const b: Uint8Array = m.lathe_part(name, JSON.stringify(spec));
-    const buf = b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength), dv = new DataView(buf);
-    const n = dv.getUint32(0, true), out: LatheTri[] = [];
-    let at = 4 + n * 8;
-    for (let i = 0; i < n; i++) {
-      const nd = dv.getUint32(4 + i * 8, true), ni = dv.getUint32(8 + i * 8, true);
-      out.push({ data: new Float32Array(buf, at, nd), index: new Uint32Array(buf, at + nd * 4, ni) });
-      at += (nd + ni) * 4;
-    }
-    if (at !== buf.byteLength) throw new Error("lathe_part: size");
-    return out;
-  });
+  const key = JSON.stringify(spec);
+  let b: Uint8Array | null = uiNow(m => typeof m.lathe_part === "function" ? m.lathe_part(name, key) as Uint8Array : null);
+  if (!b) { const r = rustNowBin("lathe_part", enc.encode(JSON.stringify({ name, spec }))); b = r ? new Uint8Array(r.body) : null; }
+  if (!b || b.byteLength < 4) return null;
+  const buf = b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength), dv = new DataView(buf);
+  const n = dv.getUint32(0, true), out: LatheTri[] = [];
+  let at = 4 + n * 8;
+  for (let i = 0; i < n; i++) {
+    const nd = dv.getUint32(4 + i * 8, true), ni = dv.getUint32(8 + i * 8, true);
+    out.push({ data: new Float32Array(buf, at, nd), index: new Uint32Array(buf, at + nd * 4, ni) });
+    at += (nd + ni) * 4;
+  }
+  return at === buf.byteLength ? out : null;
 }

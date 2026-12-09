@@ -1,8 +1,8 @@
 import "./rustGen.ts"; // loads the WebAssembly (G-code is read for the simulation only in Rust)
 import test from "node:test";
 import assert from "node:assert/strict";
-import { chuckMeshes, insertOutline, movesFromProgram, tailMesh, toolMeshes, type Tri, type TurnMove } from "../src/lathe/latheSim.ts";
-import { latheEdge, latheReplay, type LatheGrid } from "./camParts.ts"; // the simulation runs only in Rust (lathesim.rs)
+import { chuckMeshes, movesFromProgram, tailMesh, toolMeshes, type Tri, type TurnMove } from "../src/lathe/latheSim.ts";
+import { latheEdge, latheOutline, latheReplay, type LatheGrid } from "./camParts.ts"; // the simulation runs only in Rust (lathesim.rs)
 import { DEFAULT_LATHE_TOOLS as T, refDz, type LatheJob, type LatheOp, type Pt } from "../src/lathe/turn.ts";
 import { latheGcode, planLathe, simText } from "./latheHelp.ts";
 import { parseGcodeProgram } from "../src/sim/gcodeParser.ts";
@@ -53,6 +53,8 @@ test("a foreign program with a rapid through the part is reported with its line"
 });
 
 const valid = (t: Tri, name: string) => { assert.ok(t.index.length % 3 === 0, name); const n = t.data.length / 8; for (const i of t.index) assert.ok(i < n, name); for (const v of t.data) assert.ok(Number.isFinite(v), name); };
+/** chuck, tail and tool come from Rust (src-ui/lathemesh.rs via the core): never empty */
+const full = (t: Tri, name: string) => { assert.ok(t.index.length > 0 && t.data.length > 0, name + " empty"); valid(t, name); };
 /** Rauminhalt eines geschlossenen Netzes */
 const volume = (ts: Tri[]) => { let v = 0; for (const t of ts) for (let i = 0; i < t.index.length; i += 3) { const q = [0, 1, 2].map(k => t.index[i + k] * 8), P = (k: number, a: number) => t.data[q[k] + a]; v += (P(0, 0) * (P(1, 1) * P(2, 2) - P(1, 2) * P(2, 1)) - P(0, 1) * (P(1, 0) * P(2, 2) - P(1, 2) * P(2, 0)) + P(0, 2) * (P(1, 0) * P(2, 1) - P(1, 1) * P(2, 0))) / 6; } return Math.abs(v); };
 
@@ -67,15 +69,15 @@ test("meshes: valid, closed, the volume matches the profile, the cut view leaves
   assert.ok(c.face.index.length > 0 && m.face.index.length === 0);
   // vorne oben (y < 0, z > 0) ist offen
   for (const t of [c.raw, c.done]) for (let i = 0; i < t.data.length; i += 8) assert.ok(!(t.data[i + 1] < -0.5 && t.data[i + 2] > 0.5));
-  const ch = chuckMeshes(-60, 15); valid(ch.body, "chuck"); valid(ch.jaws, "jaws"); valid(tailMesh(0, 12), "tail");
+  const ch = chuckMeshes(-60, 15); full(ch.body, "chuck"); full(ch.jaws, "jaws"); full(tailMesh(0, 12), "tail");
   for (let i = 0; i < ch.jaws.data.length; i += 8) assert.ok(ch.jaws.data[i] <= -60 + 1e-4 && Math.hypot(ch.jaws.data[i + 1], ch.jaws.data[i + 2]) >= 15 - 0.01);
 });
 
 test("the drawn cutting edge is the edge that is calculated with", () => {
   for (const p of [...LATHE_PRESETS.map((q, i) => ({ ...q.tool, id: "p" + i, num: i, name: q.name })), ...T]) {
-    for (const side of [-1, 1] as const) { const q = toolMeshes(p, side); valid(q.insert, p.name); valid(q.holder, p.name); }
+    for (const side of [-1, 1] as const) { const q = toolMeshes(p, side); full(q.insert, p.name); full(q.holder, p.name); }
     if (p.type !== "turn") continue;
-    const dz = refDz(p), o = insertOutline(p), E = latheEdge(p, o.map(([z]) => z + dz));
+    const dz = refDz(p), o = latheOutline(p), E = latheEdge(p, o.map(([z]) => z + dz));
     let low = Infinity;
     o.forEach(([z, r], k) => { low = Math.min(low, r); const e = E[k]; if (e < 1e6) assert.ok(r >= e - 0.02, `${p.name}: ${z} ${r} < ${e}`); });
     near(low, 0, 0.03, p.name);

@@ -1,7 +1,6 @@
 /** DREHTEIL IN 3D: Material mit Abtrag, Futter, Meißel, Reitstock und Bahnen. Für die Simulation und das Dreh-Fenster. */
 import { Viewer3D, type Mesh } from "../view3d/viewer3d";
-import { rustCutter } from "../toolRust";
-import { chuckMeshes, drillSpec, pathLines, tailMesh, toolMeshes, type Tri, type TurnMove, type TurnStock } from "./latheSim";
+import { chuckMeshes, pathLines, tailMesh, toolMeshes, type Tri, type TurnMove, type TurnStock } from "./latheSim";
 import type { LatheSettings } from "./latheJob";
 import type { LatheTool } from "./turn";
 import { latheSimJob } from "./latheSimRust";
@@ -71,10 +70,7 @@ export class LatheView {
     const m = this.i >= 0 ? s.moves[Math.min(this.i, s.moves.length - 1)] : undefined, t = m?.tool ?? null;
     if (t !== this.tool) {
       this.tool = t;
-      // Bohrer: die Nuten rechnet Rust (toolmesh.rs)
-      let drill: Float32Array | undefined;
-      if (t?.type === "drill") { const d = drillSpec(t); drill = rustCutter(d.outline, d.look) ?? new Float32Array(0); }
-      const q = t ? toolMeshes(t, s.side, drill) : { insert: EMPTY, holder: EMPTY };
+      const q = t ? toolMeshes(t, s.side) : { insert: EMPTY, holder: EMPTY };
       this.v.replace(IX.insert, q.insert.data, q.insert.index); this.v.replace(IX.holder, q.holder.data, q.holder.index);
     }
     if (m && t) {

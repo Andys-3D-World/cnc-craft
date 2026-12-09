@@ -150,6 +150,7 @@ pub mod svgdoc;
 #[path = "../src-tauri/src/twosidedjob.rs"] pub mod twosidedjob;
 #[path = "../src-tauri/src/toolgroups.rs"] pub mod toolgroups;
 #[path = "../src-tauri/src/toolmesh.rs"] pub mod toolmesh;
+#[path = "../src-ui/lathemesh.rs"] pub mod lathemesh;
 #[path = "../src-tauri/src/testcard.rs"] pub mod testcard;
 #[path = "../src-tauri/src/cameramath.rs"] pub mod cameramath;
 #[path = "../src-tauri/src/splitbeam.rs"] pub mod splitbeam;
@@ -211,6 +212,8 @@ mod window_trig {
 fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
     jsmath::install_window(&window_trig::TRIG);
     Ok(match cmd {
+        // Umriss der Drehmeißel-Schneide (src-ui/lathemesh.rs) { tool } → [[z, r], …]
+        "lathe_outline" => json!(lathemesh::outline_of(a.get("tool").ok_or("tool")?)),
         // G-Code der Formen wie in der App (millgcode_make / plasma_generate / lathe_generate in lib.rs) – Fräse, Plasma, Drehbank
         "millgcode_make" => {
             let full = millgcode::generate_full(&parse(a, "job")?)?;
@@ -1138,10 +1141,17 @@ fn rotary_wrap(data: &[u8]) -> Result<Vec<u8>, String> {
 
 fn dispatch_bin(cmd: &str, data: &[u8]) -> Result<Vec<u8>, String> {
     match cmd {
-        // Fräser-Netz, Bohrer-Schneide und Werkzeug-Bild (toolmesh.rs) wie tool_mill / tool_cutter / tool_picture der
+        // Fräser-Netz und Werkzeug-Bild (toolmesh.rs) wie tool_mill / tool_picture der
         // Rust-Oberfläche – hier für den Fall ohne Oberfläche (Tests). Eingabe: der Auftrag als JSON, Antwort: {} und die Bytes
         "toolmesh_mill" => Ok(bin_with_head(&json!({}), &[&toolmesh::mill_bytes(&serde_json::from_slice(data).map_err(|e| e.to_string())?)])),
-        "toolmesh_cutter" => Ok(bin_with_head(&json!({}), &[&toolmesh::cutter_bytes(&serde_json::from_slice(data).map_err(|e| e.to_string())?)])),
+        // Futter, Reitstock, Werkzeug der Drehbank (src-ui/lathemesh.rs, wie lathe_part der Oberfläche).
+        // Eingabe { name, spec }; Antwort {} und die Bytes von lathemesh::part_bytes. "lathe_outline" { tool }: Kopf { pts } = Umriss der Schneide
+        "lathe_part" => {
+            let v: Value = serde_json::from_slice(data).map_err(|e| e.to_string())?;
+            let name = v.get("name").and_then(|x| x.as_str()).ok_or("name")?;
+            let spec = v.get("spec").map(|x| x.to_string()).unwrap_or_default();
+            Ok(bin_with_head(&json!({}), &[&lathemesh::part_bytes(name, &spec)?]))
+        }
         "toolmesh_picture" => Ok(bin_with_head(&json!({}), &[&toolmesh::picture(&serde_json::from_slice(data).map_err(|e| e.to_string())?)?])),
         // 3MF / OBJ einlesen (meshimport.rs, wie import_mesh_data in der App): meshBody aus stlMesh.ts. Antwort: Kopf
         // { err } (Fehler-Art, z. B. "badIndex line 3"; dann keine Daten) oder {}, dann die Eckpunkte als f32

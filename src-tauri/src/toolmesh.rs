@@ -82,12 +82,6 @@ pub struct MillJob {
 }
 
 #[derive(Deserialize, Clone, Debug)]
-pub struct CutterJob {
-    pub outline: Vec<[f64; 2]>,
-    pub look: Look,
-}
-
-#[derive(Deserialize, Clone, Debug)]
 pub struct PictureJob {
     pub tool: Tool,
     pub cut: Vec<[f64; 2]>,
@@ -423,12 +417,6 @@ pub fn mill_bytes(job: &MillJob) -> Vec<u8> {
     out
 }
 
-pub fn cutter_bytes(job: &CutterJob) -> Vec<u8> {
-    let mut v = Vec::new();
-    cutter_mesh(&mut v, &job.outline, &job.look, [1.0, 1.0, 1.0], 1.0);
-    bytes(&v)
-}
-
 /// Bild für die Bibliothek: RGBA, w × h (höchstens 2000 × 2000)
 pub fn picture(job: &PictureJob) -> Result<Vec<u8>, String> {
     if job.w == 0 || job.h == 0 || job.w > 2000 || job.h > 2000 {
@@ -549,8 +537,6 @@ mod tests {
         assert!(mill_bytes(&mill).len() > 1000);
         let none: MillJob = serde_json::from_str(r#"{"tool":null,"holder":{"r":1.5,"shankR":1.5,"fluteLen":12,"stickout":20,"holderR":9.5,"holderH":18,"spindleR":26,"spindleH":70},"outline":[[0,0],[1.5,0],[1.5,12]]}"#).unwrap();
         assert!(none.tool.is_none());
-        let cut: CutterJob = serde_json::from_str(r#"{"outline":[[0,0],[2.5,1.5],[2.5,31.5]],"look":{"flutes":2,"core":0.34,"rate":0.21,"split":null}}"#).unwrap();
-        assert!(cut.look.split.is_none() && cutter_bytes(&cut).len() % 40 == 0);
         let pic: PictureJob = serde_json::from_str(
             r#"{"tool":{"type":"endmill","diameter":3,"flutes":1,"helix":"up","coating":null},"cut":[[0,0],[1.5,0],[1.5,12]],
                 "rest":[[1.5,12],[1.5875,12.07],[1.5875,38]],"ring":null,"view":"end","frame":[-1.5,1.5,-1.5,1.5],"w":40,"h":40}"#,
