@@ -166,6 +166,20 @@ use std::collections::HashMap;
 fn parse<T: serde::de::DeserializeOwned>(v: &Value, key: &str) -> Result<T, String> {
     serde_json::from_value(v.get(key).cloned().unwrap_or(Value::Null)).map_err(|e| format!("{key}: {e}"))
 }
+/// Breite und Höhe eines Teils (layoutParts)
+#[derive(serde::Deserialize)]
+struct Wh {
+    w: f64,
+    h: f64,
+}
+/// Rahmen eines Teils (rowLayout)
+#[derive(serde::Deserialize)]
+struct Bx {
+    x0: f64,
+    y0: f64,
+    x1: f64,
+    y1: f64,
+}
 
 /// Dieselben Befehle wie in der App (lib.rs), gleiche Namen und Argumente
 /// „want“ im Auftrag (nicht null): dann soll Rust rechnen und vergleichen
@@ -679,6 +693,27 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
             "ridgeDepth" => deco::ridge_depth(parse(a, "inr")?, &parse(a, "o")?),
             "addBones" => match joints::add_bones(parse(a, "m")?, parse(a, "r")?, &parse::<String>(a, "kind")?) {
                 Ok((area, n)) => json!({ "area": area, "n": n }),
+                Err(e) => json!({ "err": e }),
+            },
+            // Teile aufs Bett legen (Steckregal, Fachteiler: layoutParts; kleine Teile: rowLayout)
+            "layoutParts" => {
+                let sizes: Vec<(f64, f64)> = parse::<Vec<Wh>>(a, "sizes")?.into_iter().map(|s| (s.w, s.h)).collect();
+                let (at, w, h) = slotparts::layout_parts(&sizes, parse(a, "maxW")?, parse(a, "gap")?);
+                json!({ "at": at, "w": w, "h": h })
+            }
+            "rowLayout" => {
+                let boxes: Vec<[f64; 4]> = parse::<Vec<Bx>>(a, "parts")?.into_iter().map(|b| [b.x0, b.y0, b.x1, b.y1]).collect();
+                let at = smallparts::row_layout(&boxes, parse(a, "bedW")?, parse(a, "bedH")?, parse(a, "gap")?, parse(a, "margin")?);
+                json!(at.iter().map(|p| json!({ "x": p[0], "y": p[1] })).collect::<Vec<_>>())
+            }
+            // Fachteiler: Maße aus dem Box-Generator ({ box: null } = passt nicht)
+            "dividerFromBox" => json!({ "box": slotparts::from_box(a.get("b").unwrap_or(&Value::Null)) }),
+            // Formbox / Anhänger: eigene Form auf Breite bringen und zum Speichern packen
+            "sizedArea" => json!(shapebox::sized_area(&parse(a, "m")?, parse(a, "w")?, parse(a, "d")?)),
+            "packArea" => json!(shapebox::pack_area(&parse(a, "m")?, parse(a, "maxPts")?)),
+            // Fläche versetzen (> 0 größer, < 0 kleiner), Außenring und Löcher
+            "offsetArea" => match joints::offset_area(&parse(a, "m")?, parse(a, "d")?) {
+                Ok(m) => json!(m),
                 Err(e) => json!({ "err": e }),
             },
             _ => return Err("op".into()),

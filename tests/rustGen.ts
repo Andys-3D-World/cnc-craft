@@ -132,7 +132,7 @@ export function wordTiles(o: WordTileOptions & { words: string }, seed = 0): { r
   return { r: w.r, lay: toLayout(w.lay) };
 }
 
-// ---- small parts (smallparts.rs; src/smallParts.ts keeps types and the row layout on the bed) ----
+// ---- small parts (smallparts.rs, also the row layout on the bed; src/smallParts.ts keeps types) ----
 import type { SmallResult, LabelOptions, KeychainOptions, FrameOptions } from "../src/smallParts.ts";
 const smallPart = (kind: string, v: object) => rust<SmallResult>("small_parts_check", { job: { kind, v } });
 export const labelPart = (o: LabelOptions) => smallPart("label", o);

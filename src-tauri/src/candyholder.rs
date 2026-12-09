@@ -1051,8 +1051,84 @@ pub fn parts(a: &Value) -> Result<Value, String> {
         Some("foldAngle") => Ok(json!({ "a": fold_angle(num("floor")?, num("band")?, num("panel")?) })),
         Some("foldProfile") => Ok(json!(fold_profile(num("floor")?, num("band")?, num("panel")?, num("angle")?))),
         Some("tentGap") => Ok(json!(tent_gap(&xys("profile")?, num("thickness")?, &xys("pts")?))),
+        Some("settings") => Ok(candy_settings(a.get("raw").unwrap_or(&Value::Null))),
         _ => Err("op".into()),
     }
+}
+
+/// Auswahllisten wie ORNAMENT_SHAPES / ORNAMENT_TOPPERS / ORNAMENT_DECOS (ornament.ts, seasonShapes.ts) und THEMES (themes.ts)
+const SETTINGS_SHAPES: [&str; 19] = ["ball", "star", "tree", "bell", "heart", "snowflake", "arch", "egg", "bunny", "pumpkin", "ghost", "bat", "flower",
+    "butterfly", "sun", "shell", "leaf", "acorn", "mushroom"];
+const SETTINGS_TOPPERS: [&str; 9] = ["none", "antlers", "bow", "cap", "bunny", "witch", "cat", "leaves", "flower"];
+const SETTINGS_DECOS: [&str; 14] = ["none", "stars", "flakes", "trees", "hearts", "dots", "mixed", "eggs", "flowers", "bats", "pumpkins", "leaves", "suns",
+    "butterflies"];
+const SETTINGS_THEMES: [&str; 8] = ["christmas", "easter", "halloween", "spring", "summer", "autumn", "love", "all"];
+
+/// Start-Werte wie CANDY_DEFAULTS in candyHolder.ts
+fn candy_defaults() -> Map<String, Value> {
+    let v = json!({ "build": "flex", "bandLen": 14.0, "theme": "christmas", "shape": "ball", "points": 5.0, "topper": "none", "deco": "none", "size": 90.0,
+        "thickness": 3.0, "fill": "round", "diameter": 30.0, "fillW": 40.0, "fillH": 20.0, "depth": 9.0, "clearance": 0.5, "count": 1.0, "bar": false,
+        "barH": 6.0, "hanger": "hole", "holeD": 4.0, "inner": "engrave", "textSize": 100.0, "router": false, "text": "", "line2": "", "font": "Pacifico",
+        "bold": false });
+    match v {
+        Value::Object(m) => m,
+        _ => Map::new(),
+    }
+}
+
+/// slice(0, n) in UTF-16-Einheiten wie in JavaScript
+fn utf16_cut(s: &str, n: usize) -> String {
+    let u: Vec<u16> = s.encode_utf16().take(n).collect();
+    String::from_utf16_lossy(&u)
+}
+
+/// Einstellungen prüfen (können aus einer fremden Projektdatei stammen): nur bekannte Schlüssel mit der Art des Start-Werts
+/// (wie matchDefaults in genRun.ts), Zahlen in ihren Grenzen, Listenwerte nur aus den Listen. Früher candySettings in candyHolder.ts
+#[allow(dead_code)] // die App braucht es nicht (WebAssembly, Tests)
+pub fn candy_settings(raw: &Value) -> Value {
+    let mut o = candy_defaults();
+    if let Value::Object(r) = raw {
+        for (k, d) in candy_defaults() {
+            let Some(v) = r.get(&k) else { continue };
+            let take = match (&d, v) {
+                (Value::Number(_), Value::Number(n)) => n.as_f64().is_some_and(f64::is_finite),
+                (Value::Bool(_), Value::Bool(_)) => true,
+                (Value::String(_), Value::String(_)) => true,
+                _ => false,
+            };
+            if take {
+                let v = match v {
+                    Value::String(x) => json!(utf16_cut(x, 4000)),
+                    _ => v.clone(),
+                };
+                o.insert(k, v);
+            }
+        }
+    }
+    let f = |o: &Map<String, Value>, k: &str| o.get(k).and_then(|v| v.as_f64()).unwrap_or(f64::NAN);
+    let clamp = |v: f64, lo: f64, hi: f64| mn(hi, mx(lo, v));
+    let limits: [(&str, f64, f64, bool); 13] = [("points", 5.0, 12.0, true), ("size", 20.0, 1000.0, false), ("thickness", 0.5, 30.0, false),
+        ("diameter", 3.0, 500.0, false), ("fillW", 3.0, 500.0, false), ("fillH", 3.0, 500.0, false), ("depth", 0.5, 200.0, false),
+        ("clearance", 0.0, 5.0, false), ("count", 1.0, 6.0, true), ("barH", 1.0, 100.0, false), ("bandLen", 4.0, 100.0, false),
+        ("holeD", 1.0, 30.0, false), ("textSize", 20.0, 100.0, false)];
+    for (k, lo, hi, round) in limits {
+        let v = clamp(f(&o, k), lo, hi);
+        o.insert(k.into(), json!(if round { js_round(v) } else { v }));
+    }
+    let s = |o: &Map<String, Value>, k: &str| o.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let lists: [(&str, &[&str], &str); 8] = [("build", &["flex", "layers"], "flex"), ("shape", &SETTINGS_SHAPES, "ball"), ("topper", &SETTINGS_TOPPERS, "none"),
+        ("deco", &SETTINGS_DECOS, "none"), ("theme", &SETTINGS_THEMES, "christmas"), ("fill", &["round", "rect"], "round"),
+        ("hanger", &["hole", "ring", "none"], "hole"), ("inner", &["engrave", "score"], "engrave")];
+    for (k, list, d) in lists {
+        if !list.contains(&s(&o, k).as_str()) {
+            o.insert(k.into(), json!(d));
+        }
+    }
+    for k in ["text", "line2", "font"] {
+        let v = utf16_cut(&s(&o, k), 60);
+        o.insert(k.into(), json!(v));
+    }
+    Value::Object(o)
 }
 
 /// Für das Fenster (WebAssembly): kleinste passende Höhe, verpackt ({ size: Zahl oder null = auch sehr groß nicht })
@@ -1105,5 +1181,30 @@ mod tests {
             assert_eq!(exact_diff(&got, &c["want"], ""), None, "suggest {}", c["name"]);
         }
         println!("{} candy holders and {} size suggestions the same as candyHolder.ts", cases.len(), sizes.len());
+    }
+
+    #[test]
+    fn settings_are_checked() {
+        assert_eq!(candy_settings(&Value::Null), Value::Object(candy_defaults()));
+        assert_eq!(candy_settings(&json!([1, 2])), Value::Object(candy_defaults()));
+        let bad = candy_settings(&json!({ "shape": "<img>", "thickness": -3, "size": 1e9, "count": 99, "fill": "x", "hanger": "y", "theme": "z",
+            "inner": 5, "depth": "9", "text": "x".repeat(99), "points": 7.6, "other": 1 }));
+        assert_eq!(bad["shape"], "ball");
+        assert_eq!(bad["thickness"], 0.5);
+        assert_eq!(bad["size"], 1000.0);
+        assert_eq!(bad["count"], 6.0);
+        assert_eq!(bad["points"], 8.0);
+        assert_eq!(bad["fill"], "round");
+        assert_eq!(bad["hanger"], "hole");
+        assert_eq!(bad["theme"], "christmas");
+        assert_eq!(bad["inner"], "engrave");
+        assert_eq!(bad["depth"], 9.0);
+        assert_eq!(bad["text"].as_str().unwrap().len(), 60);
+        assert!(bad.get("other").is_none());
+        let good = candy_settings(&json!({ "shape": "mushroom", "topper": "witch", "deco": "butterflies", "theme": "love", "build": "layers", "bar": true }));
+        assert_eq!((good["shape"].as_str(), good["topper"].as_str(), good["deco"].as_str()), (Some("mushroom"), Some("witch"), Some("butterflies")));
+        assert_eq!((good["theme"].as_str(), good["build"].as_str(), good["bar"].as_bool()), (Some("love"), Some("layers"), Some(true)));
+        // halbe Zeichen (UTF-16) wie in JavaScript gezählt
+        assert_eq!(candy_settings(&json!({ "text": "😀".repeat(40) }))["text"].as_str().unwrap().chars().count(), 30);
     }
 }

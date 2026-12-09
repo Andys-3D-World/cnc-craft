@@ -1,8 +1,8 @@
 /**
  * HOLZVERBINDUNGEN für die Fräse (und den Laser): zwei Bretter, die genau ineinanderpassen (Fenster: editor/jointGen.ts)
  *
- * Die Verbindung selbst rechnet nur noch Rust (src-tauri/src/joints.rs – in der App und als WebAssembly). Hier bleiben
- * Arten, Freistiche (Dogbones), Ecken und der Versatz von Flächen, die andere Teile noch brauchen.
+ * Die Verbindung selbst und der Versatz von Flächen rechnet nur noch Rust (src-tauri/src/joints.rs – in der App und als
+ * WebAssembly). Hier bleiben Arten und Typen.
  *
  *   finger    Fingerzinken für eine Ecke (90°): Teil A und B haben abwechselnd Finger und Schlitze, Tiefe = Materialdicke.
  *             Innenecken bekommen Dogbones (Kreis mit Fräser-Radius auf der Winkelhalbierenden) oder T-Bones (Kreis
@@ -16,9 +16,8 @@
  * Teil A liegt links (x < 0), Teil B rechts (x > 0); Längen gelten ab der Fuge. Beim Fingerzinken liegen die Finger
  * von B flach in den Schlitzen von A (x = −t … 0) – so sieht man, wie es zusammengehört.
  */
-import polygonClipping from "polygon-clipping";
-import type { MultiPolygon, Polygon } from "polygon-clipping";
-import { offsetPolygon } from "./polyOffset.ts";
+import type { MultiPolygon } from "polygon-clipping";
+import { rustNow } from "./wasm/rustNow.ts";
 
 export type XY = [number, number];
 export type JointKind = "finger" | "dovetail";
@@ -42,24 +41,13 @@ export interface JointOptions {
 
 export interface JointResult { a: MultiPolygon; b: MultiPolygon; segments: number; bones: number; warnings: string[] }
 
-const close = (pts: XY[]): XY[] => [...pts, [pts[0][0], pts[0][1]]];
-
-/** Fläche um d versetzen (> 0 größer, < 0 kleiner) – Außenring und Löcher */
+let warned = false;
+/** Fläche um d versetzen (> 0 größer, < 0 kleiner) – Außenring und Löcher; rechnet Rust (offset_area). Ohne Antwort: leere Fläche */
 export function offsetArea(m: MultiPolygon, d: number): MultiPolygon {
-  if (Math.abs(d) < 1e-9) return m;
-  const parts: MultiPolygon[] = [];
-  for (const poly of m) {
-    const outer = offsetPolygon(poly[0].slice(0, -1).map(([x, y]) => ({ x, y })), d, 0.01).map(l => close(l.map(p => [p.x, p.y] as XY)));
-    if (!outer.length) continue;
-    const polys = outer.map(r => [r] as Polygon);
-    let res: MultiPolygon = polygonClipping.union(polys[0], ...polys.slice(1));
-    for (const hole of poly.slice(1)) {
-      const h = offsetPolygon(hole.slice(0, -1).map(([x, y]) => ({ x, y })), -d, 0.01).map(l => close(l.map(p => [p.x, p.y] as XY)));
-      if (h.length) res = polygonClipping.difference(res, ...h.map(r => [r] as Polygon));
-    }
-    parts.push(res);
-  }
-  return parts.length ? polygonClipping.union(parts[0], ...parts.slice(1)) : [];
+  const r = rustNow<MultiPolygon>("genhelp_parts", { op: "offsetArea", m, d });
+  if (Array.isArray(r)) return r;
+  if (!warned) { warned = true; console.warn("offsetArea: no usable answer from Rust (WebAssembly)", r); }
+  return [];
 }
 
 

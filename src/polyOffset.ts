@@ -32,15 +32,19 @@ function inRust<T>(args: Record<string, unknown>): T {
   return r;
 }
 const plain = (pts: P[]) => pts.map(p => ({ x: p.x, y: p.y }));
+let offsetWarned = false;
 
 /**
  * @param polygon  geschlossene Kontur in mm (letzter Punkt != erster Punkt)
  * @param d        > 0 nach außen, < 0 nach innen, 0 = unverändert
  * @param arcTol   maximale Abweichung der Bögen in mm
- * @returns Konturen, gegen den Uhrzeigersinn orientiert
+ * @returns Konturen, gegen den Uhrzeigersinn orientiert; ohne Antwort aus Rust keine (dann entsteht nichts)
  */
 export function offsetPolygon(polygon: P[], d: number, arcTol = 0.01): P[][] {
-  return inRust({ op: "offset", pts: plain(polygon), d, tol: arcTol });
+  const r = rustNow<P[][]>("polyoffset_parts", { op: "offset", pts: plain(polygon), d, tol: arcTol });
+  if (Array.isArray(r)) return r;
+  if (!offsetWarned) { offsetWarned = true; console.warn("offsetPolygon: no answer from Rust (WebAssembly)"); }
+  return [];
 }
 
 /**

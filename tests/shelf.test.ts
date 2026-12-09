@@ -56,7 +56,7 @@ test("Dogbones an den Schlitz-Gründen (Fräse), Fuß-Bogen ohne Dogbones", () =
 test("Hinweise und Anordnung", () => {
   assert.ok(shelf({ ...base, shelves: 10, height: 300 }).warnings.includes("shelf.warnSpacing"));
   assert.ok(shelf({ ...base, tool: 25 }).warnings.includes("shelf.warnTool"));
-  const l = layoutParts([{ w: 100, h: 50 }, { w: 100, h: 60 }, { w: 100, h: 40 }], 250, 10);
+  const l = layoutParts([{ w: 100, h: 50 }, { w: 100, h: 60 }, { w: 100, h: 40 }], 250, 10)!; // rechnet Rust (slotparts.rs)
   assert.deepEqual(l.at, [[0, 0], [110, 0], [0, 70]]);
   assert.equal(l.h, 110);
 });

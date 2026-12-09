@@ -1,8 +1,8 @@
 /**
  * STECKREGAL: Regal aus Platten, das ohne Leim und Schrauben zusammengesteckt wird (Fenster: editor/shelfGen.ts)
  *
- * Die Teile rechnet nur noch Rust (src-tauri/src/slotparts.rs – in der App und als WebAssembly). Hier bleiben
- * Einstellungen, Bretthöhen und das Anordnen der Teile.
+ * Die Teile und ihr Anordnen aufs Bett rechnet nur noch Rust (src-tauri/src/slotparts.rs – in der App und als WebAssembly).
+ * Hier bleiben Einstellungen und Typen.
  *
  * Zwei Seitenwände (Tiefe × Höhe) und mehrere Böden (Breite × Tiefe). Kreuzschlitze, je halb so tief wie das Regal:
  *   Seitenwand: Schlitze von hinten bis zur Mitte, je Boden einer
@@ -16,6 +16,7 @@
  */
 import type { MultiPolygon } from "polygon-clipping";
 import type { Relief, XY } from "./joints.ts";
+import { rustNow } from "./wasm/rustNow.ts";
 
 export interface ShelfOptions {
   width: number;       // Breite der Böden (mm)
@@ -36,14 +37,14 @@ export interface ShelfPart { kind: "side" | "shelf"; area: MultiPolygon; w: numb
 export interface ShelfResult { parts: ShelfPart[]; levels: number[]; slotX: number[]; slotW: number; spacing: number; warnings: string[] }
 
 
-/** Teile in Reihen auf eine Fläche legen (links nach rechts, dann nächste Reihe) – gibt die linke untere Ecke je Teil */
-export function layoutParts(sizes: { w: number; h: number }[], maxW: number, gap = 6): { at: XY[]; w: number; h: number } {
-  const at: XY[] = [];
-  let x = 0, y = 0, rowH = 0, w = 0;
-  for (const s of sizes) {
-    if (x > 0 && x + s.w > maxW) { x = 0; y += rowH + gap; rowH = 0; }
-    at.push([x, y]);
-    x += s.w + gap; rowH = Math.max(rowH, s.h); w = Math.max(w, x - gap);
-  }
-  return { at, w, h: y + rowH };
+let warned = false;
+/**
+ * Teile in Reihen auf eine Fläche legen (links nach rechts, dann nächste Reihe) – gibt die linke untere Ecke je Teil.
+ * Rechnet nur Rust (layout_parts in slotparts.rs); ohne brauchbare Antwort null – dann wird nichts aufs Bett gelegt.
+ */
+export function layoutParts(sizes: { w: number; h: number }[], maxW: number, gap = 6): { at: XY[]; w: number; h: number } | null {
+  const r = rustNow<{ at: XY[]; w: number; h: number }>("genhelp_parts", { op: "layoutParts", sizes: sizes.map(s => ({ w: s.w, h: s.h })), maxW, gap });
+  if (r && Array.isArray(r.at) && r.at.length === sizes.length) return r;
+  if (!warned) { warned = true; console.warn("layoutParts: no usable answer from Rust (WebAssembly)"); }
+  return null;
 }

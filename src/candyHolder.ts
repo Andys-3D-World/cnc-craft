@@ -17,10 +17,8 @@
 import { rustNow } from "./wasm/rustNow.ts";
 import type { MultiPolygon } from "polygon-clipping";
 import { type ScoreLine, type XY } from "./nameConnect.ts";
-import { ORNAMENT_DECOS, ORNAMENT_SHAPES, ORNAMENT_TOPPERS, type OrnamentDeco, type OrnamentHanger,
-  type OrnamentShape, type OrnamentTopper } from "./ornament.ts";
-import { THEMES, type Theme } from "./themes.ts";
-import { matchDefaults } from "./editor/genRun.ts";
+import type { OrnamentDeco, OrnamentHanger, OrnamentShape, OrnamentTopper } from "./ornament.ts";
+import type { Theme } from "./themes.ts";
 
 export type CandyFill = "round" | "rect";
 export type CandyInner = "engrave" | "score";
@@ -62,34 +60,17 @@ export const CANDY_DEFAULTS: CandySettings = { build: "flex", bandLen: 14, theme
   fillW: 40, fillH: 20, depth: 9, clearance: 0.5, count: 1, bar: false, barH: 6, hanger: "hole", holeD: 4, inner: "engrave", textSize: 100, router: false,
   text: "", line2: "", font: "Pacifico", bold: false };
 
-const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
-
-/** Einstellungen prüfen (können aus einer fremden Projektdatei stammen) */
+let warned = false;
+/**
+ * Einstellungen prüfen (können aus einer fremden Projektdatei stammen): Grenzen und Listen prüft nur Rust (candy_settings in
+ * candyholder.rs). Ohne brauchbare Antwort gelten die Start-Werte.
+ */
 export function candySettings(raw: any): CandySettings {
-  const o: CandySettings = { ...CANDY_DEFAULTS, ...matchDefaults(CANDY_DEFAULTS, raw) };
-  o.points = Math.round(clamp(o.points, 5, 12));
-  o.size = clamp(o.size, 20, 1000);
-  o.thickness = clamp(o.thickness, 0.5, 30);
-  o.diameter = clamp(o.diameter, 3, 500);
-  o.fillW = clamp(o.fillW, 3, 500);
-  o.fillH = clamp(o.fillH, 3, 500);
-  o.depth = clamp(o.depth, 0.5, 200);
-  o.clearance = clamp(o.clearance, 0, 5);
-  o.count = Math.round(clamp(o.count, 1, CANDY_MAX_COUNT));
-  o.barH = clamp(o.barH, 1, 100);
-  o.bandLen = clamp(o.bandLen, 4, 100);
-  if (!CANDY_BUILDS.includes(o.build)) o.build = "flex";
-  o.holeD = clamp(o.holeD, 1, 30);
-  o.textSize = clamp(o.textSize, 20, 100);
-  if (!ORNAMENT_SHAPES.includes(o.shape)) o.shape = CANDY_DEFAULTS.shape;
-  if (!ORNAMENT_TOPPERS.includes(o.topper)) o.topper = "none";
-  if (!ORNAMENT_DECOS.includes(o.deco)) o.deco = "none";
-  if (!THEMES.includes(o.theme)) o.theme = CANDY_DEFAULTS.theme;
-  if (o.fill !== "rect") o.fill = "round";
-  if (!CANDY_HANGERS.includes(o.hanger)) o.hanger = "hole";
-  if (!CANDY_INNERS.includes(o.inner)) o.inner = "engrave";
-  for (const k of ["text", "line2", "font"] as const) o[k] = o[k].slice(0, 60);
-  return o;
+  let r: CandySettings | null = null;
+  try { r = rustNow<CandySettings>("candy_parts", { op: "settings", raw: raw ?? null }); } catch { r = null; } // z. B. Kreis im Objekt
+  if (r && typeof r === "object" && typeof r.shape === "string" && Number.isFinite(r.size)) return r;
+  if (!warned) { warned = true; console.warn("candySettings: no usable answer from Rust (WebAssembly)"); }
+  return { ...CANDY_DEFAULTS };
 }
 
 // ---------- Abstände: eine Öffnung ist ein abgerundetes Rechteck = „Kern“ (Rechteck, auch zu Strecke/Punkt entartet) + Radius ----------

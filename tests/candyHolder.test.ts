@@ -5,7 +5,8 @@ import type { MultiPolygon } from "polygon-clipping";
 import { candySettings, suggestSize, CANDY_DEFAULTS, CANDY_MAX_MIDDLE, type CandySettings } from "../src/candyHolder.ts";
 import { edgeGap, foldAngle, foldProfile, tentGap, holeGap, middleLayers, minWall, safeCornerR, windowOf, windowSize } from "./rustGen.ts"; // the candy holder is calculated only in Rust
 import { candyHolder } from "./rustGen.ts";
-import { ORNAMENT_SHAPES } from "../src/ornament.ts";
+import { ORNAMENT_SHAPES, ORNAMENT_TOPPERS, ORNAMENT_DECOS } from "../src/ornament.ts";
+import { THEMES } from "../src/themes.ts";
 import { sanitizeSettings } from "../src/editor/genRun.ts";
 import { bounds } from "../src/nameConnect.ts";
 import { inRegion } from "./geomCheck.ts"; // the tests' own reference (the program: only Rust)
@@ -212,6 +213,13 @@ test("Einstellungen: Speichern + Neu öffnen ergibt denselben Halter; fremde Wer
   assert.equal(bad.fill, "round");
   assert.equal(bad.depth, CANDY_DEFAULTS.depth);
   assert.equal(bad.text.length, 60);
+  // nur Rust prüft (candyholder.rs): ohne Werte die Start-Werte, jede Form/jeder Aufsatz/jede Verzierung/jedes Thema der Listen bleibt
+  assert.deepEqual(candySettings({}), CANDY_DEFAULTS);
+  assert.deepEqual(candySettings(null), CANDY_DEFAULTS);
+  for (const shape of ORNAMENT_SHAPES) assert.equal(candySettings({ shape }).shape, shape);
+  for (const topper of ORNAMENT_TOPPERS) assert.equal(candySettings({ topper }).topper, topper);
+  for (const deco of ORNAMENT_DECOS) assert.equal(candySettings({ deco }).deco, deco);
+  for (const theme of THEMES) assert.equal(candySettings({ theme }).theme, theme);
 });
 
 test("Faltstreifen: ein Teil, Reihenfolge Vorderseite – Biegezone – Boden – Biegezone – Rückseite", () => {

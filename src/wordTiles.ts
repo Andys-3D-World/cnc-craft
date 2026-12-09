@@ -12,13 +12,13 @@
  * Regeln wie beim Kreuzworträtsel: Wörter kreuzen sich nur an gleichen Buchstaben, sonst berühren sie sich nicht.
  * Mit „seed“ ≠ 0 wird unter gleich guten Stellen zufällig gewählt (andere Anordnung).
  *
- * Gerechnet wird nur in Rust (src-tauri/src/wordtiles.rs); hier bleiben Typen, Punktwerte und der Umriss eines Plättchens
- * fürs Zeichnen. Alles in mm, Y nach oben, Mitte der Platte bei (0, 0).
+ * Gerechnet wird nur in Rust (src-tauri/src/wordtiles.rs, der Umriss eines Plättchens über round_rect in ornament.rs); hier
+ * bleiben Typen und Punktwerte. Alles in mm, Y nach oben, Mitte der Platte bei (0, 0).
  * Raster der Plättchen: x nach rechts, y nach UNTEN (Zeilen wie beim Lesen).
  */
 import type { MultiPolygon } from "polygon-clipping";
 import { type XY } from "./nameConnect.ts";
-import { roundRect } from "./ornament.ts";
+import { rustNow } from "./wasm/rustNow.ts";
 
 export type Dir = "h" | "v";
 export interface Placed { word: string; x: number; y: number; dir: Dir }
@@ -59,5 +59,12 @@ export interface WordTileResult {
 /** Lücke zwischen den Plättchen in Teilen der Seitenlänge */
 export const TILE_GAP = 0.1;
 
-/** Umriss eines Plättchens (Quadrat mit leicht runden Ecken) */
-export const tileOutline = (t: Tile): XY[] => roundRect(t.cx - t.s / 2, t.cy - t.s / 2, t.cx + t.s / 2, t.cy + t.s / 2, t.s * 0.08)[0][0].slice(0, -1) as XY[];
+let warned = false;
+/** Umriss eines Plättchens (Quadrat mit leicht runden Ecken, round_rect in ornament.rs); ohne Antwort aus Rust null – dann wird nichts gelegt */
+export function tileOutline(t: Tile): XY[] | null {
+  const m = rustNow<MultiPolygon>("ornament_parts", { op: "roundRect", x0: t.cx - t.s / 2, y0: t.cy - t.s / 2, x1: t.cx + t.s / 2, y1: t.cy + t.s / 2, r: t.s * 0.08 });
+  const ring = Array.isArray(m) && Array.isArray(m[0]) ? m[0][0] : undefined;
+  if (Array.isArray(ring) && ring.length > 3) return ring.slice(0, -1) as XY[];
+  if (!warned) { warned = true; console.warn("tileOutline: no usable answer from Rust (WebAssembly)"); }
+  return null;
+}

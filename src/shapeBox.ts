@@ -11,15 +11,13 @@
  *
  * Flex-Streifen: Die Seite, die auf dem Bett oben liegt, zeigt nach außen, die Oberkante bleibt oben.
  *
- * Gerechnet wird nur in Rust (shapebox.rs: die Kiste über shape_box_check, die Grundform über ornament_parts).
- * Hier bleiben Arten, Listen, Maßstab und das Speichern eigener Umrisse. Alles in mm, Y nach oben.
+ * Gerechnet wird nur in Rust (shapebox.rs: die Kiste über shape_box_check, die Grundform über ornament_parts, Maßstab und
+ * Packen eigener Umrisse über genhelp_parts). Hier bleiben Arten, Listen und das Lesen gespeicherter Umrisse. Alles in mm, Y nach oben.
  */
 import polygonClipping from "polygon-clipping";
 import type { MultiPolygon, Polygon } from "polygon-clipping";
-import { simplifyPolygon } from "./polyOffset.ts";
 import { type XY } from "./joints.ts";
 import { type Panel } from "./box.ts";
-import { bounds } from "./nameConnect.ts";
 import { rustNow } from "./wasm/rustNow.ts";
 
 type P = { x: number; y: number };
@@ -75,27 +73,23 @@ export function shapeOutline(k: ShapeKind, points = 5): MultiPolygon {
   return r;
 }
 
-/** Form auf Breite w (und Tiefe d; d = 0: Seitenverhältnis behalten) bringen, unten links auf (0, 0) */
-export function sizedArea(m: MultiPolygon, w: number, d = 0): MultiPolygon {
-  const b = bounds(m);
-  const kx = w / Math.max(1e-6, b.x1 - b.x0), ky = d > 0 ? d / Math.max(1e-6, b.y1 - b.y0) : kx;
-  return m.map(p => p.map(r => r.map(([x, y]) => [(x - b.x0) * kx, (y - b.y0) * ky] as XY)));
+const warned = new Set<string>();
+/** Antwort aus Rust (genhelp_parts), ohne brauchbare Antwort eine leere Liste – dann gibt es keine eigene Form */
+function helper<T>(op: string, args: Record<string, unknown>): T | [] {
+  const r = rustNow<T>("genhelp_parts", { op, ...args });
+  if (Array.isArray(r)) return r;
+  if (!warned.has(op)) { warned.add(op); console.warn(`${op}: no usable answer from Rust (WebAssembly)`); }
+  return [];
 }
 
-// ---------- Hilfen ----------
+/** Form auf Breite w (und Tiefe d; d = 0: Seitenverhältnis behalten) bringen, unten links auf (0, 0) – rechnet Rust (sized_area) */
+export function sizedArea(m: MultiPolygon, w: number, d = 0): MultiPolygon {
+  return helper<MultiPolygon>("sizedArea", { m, w, d });
+}
 
-const ringPts = (r: number[][]): P[] => {
-  const q = r.map(([x, y]) => ({ x, y })), a = q[0], z = q[q.length - 1];
-  return q.length > 1 && Math.hypot(a.x - z.x, a.y - z.y) < 1e-9 ? q.slice(0, -1) : q;
-};
-/** Umrisse in Einstellungen speichern (Edit with generator) – gerundet und vereinfacht, damit es klein bleibt */
+/** Umrisse in Einstellungen speichern (Edit with generator) – gerundet und vereinfacht, damit es klein bleibt; rechnet Rust (pack_area) */
 export function packArea(m: MultiPolygon, maxPts = 700): number[][][] {
-  const rings = m.flatMap(p => p.map(ringPts));
-  const total = rings.reduce((a, r) => a + r.length, 0);
-  let tol = 0.02;
-  let out = rings;
-  for (let k = 0; k < 12 && out.reduce((a, r) => a + r.length, 0) > maxPts && total > maxPts; k++) { tol *= 1.8; out = rings.map(r => simplifyPolygon(r, tol)); }
-  return out.map(r => r.map(q => [Math.round(q.x * 100) / 100, Math.round(q.y * 100) / 100]));
+  return helper<number[][][]>("packArea", { m, maxPts });
 }
 
 /** Gespeicherten Umriss prüfen und wieder zu einer Fläche machen (kann aus einer fremden Projektdatei stammen) */

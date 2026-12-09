@@ -196,6 +196,44 @@ pub fn build(job: &Job) -> Result<Value, String> {
     }
 }
 
+/// Teile aufs Bett legen: nebeneinander, mittig. Ist die Reihe breiter als das Bett, in weitere Reihen umbrechen (erste
+/// Reihe oben). Teile als [x0, y0, x1, y1]; Antwort: linke untere Ecke je Teil in mm. Passt alles in eine Reihe, liegt jedes
+/// Teil mittig in der Höhe. Früher rowLayout in smallParts.ts
+#[allow(dead_code)] // die App braucht es nicht (WebAssembly, Tests)
+pub fn row_layout(parts: &[[f64; 4]], bed_w: f64, bed_h: f64, gap: f64, margin: f64) -> Vec<XY> {
+    struct Row {
+        items: Vec<usize>,
+        w: f64,
+        h: f64,
+    }
+    let mut rows: Vec<Row> = Vec::new();
+    for (i, b) in parts.iter().enumerate() {
+        let (w, h) = (b[2] - b[0], b[3] - b[1]);
+        match rows.last_mut() {
+            Some(row) if row.w + gap + w <= bed_w - 2.0 * margin => {
+                row.items.push(i);
+                row.w += gap + w;
+                row.h = mx(row.h, h);
+            }
+            _ => rows.push(Row { items: vec![i], w, h }),
+        }
+    }
+    let total = rows.iter().fold(0.0, |s, r| s + r.h) + gap * mx(0.0, rows.len() as f64 - 1.0);
+    let mut top = if total <= bed_h - 2.0 * margin { (bed_h + total) / 2.0 } else { margin + total };
+    let mut out = vec![[f64::NAN, f64::NAN]; parts.len()];
+    for row in &rows {
+        let mut x = mx(margin, (bed_w - row.w) / 2.0);
+        for &i in &row.items {
+            let b = parts[i];
+            let h = b[3] - b[1];
+            out[i] = [x, top - row.h + (row.h - h) / 2.0];
+            x += b[2] - b[0] + gap;
+        }
+        top -= row.h + gap;
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -238,5 +276,22 @@ mod tests {
             same(&build(&job).unwrap_or_else(|e| json!({ "err": e })), &c["want"], &format!("{}", c["name"]));
         }
         println!("{} small parts the same as smallParts.ts", cases.len());
+    }
+
+    #[test]
+    fn parts_on_the_bed_in_rows() {
+        let b = |w: f64, h: f64| [0.0, 0.0, w, h];
+        // passt in eine Reihe: mittig, jedes Teil mittig in der Höhe
+        assert_eq!(row_layout(&[b(80.0, 30.0), b(40.0, 20.0)], 300.0, 300.0, 5.0, 5.0), vec![[87.5, 135.0], [172.5, 140.0]]);
+        // drei Teile je 140 mm auf 300 mm: zwei oben, eins darunter, alles auf dem Bett
+        let three = row_layout(&[b(140.0, 100.0); 3], 300.0, 300.0, 5.0, 5.0);
+        assert_eq!(three[0][1], three[1][1]);
+        assert!(three[2][1] < three[0][1] - 100.0 + 1e-9);
+        for p in &three {
+            assert!(p[0] >= 5.0 && p[0] + 140.0 <= 295.0 && p[1] >= 5.0 && p[1] + 100.0 <= 295.0);
+        }
+        // breiter als das Bett: eigene Reihe, links am Rand
+        assert_eq!(row_layout(&[b(400.0, 50.0)], 300.0, 300.0, 5.0, 5.0), vec![[5.0, 125.0]]);
+        assert!(row_layout(&[], 300.0, 300.0, 5.0, 5.0).is_empty());
     }
 }

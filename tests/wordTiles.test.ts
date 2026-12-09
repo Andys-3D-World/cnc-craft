@@ -74,7 +74,7 @@ for (const shape of ["round", "rect"] as const) test(`${shape}: Plättchen liege
     const tb = r.textBox;
     for (const [x, y] of [[tb.x0, tb.y0], [tb.x1, tb.y0], [tb.x0, tb.y1], [tb.x1, tb.y1]]) assert.ok(inRegion(r.front, x, y), "Textfeld außerhalb");
     assert.ok(r.tiles.length > 0 && r.tiles[0].s > 6, `Plättchen zu klein: ${r.tiles[0]?.s}`);
-    for (const t of r.tiles) for (const [x, y] of tileOutline(t)) {
+    for (const t of r.tiles) for (const [x, y] of tileOutline(t)!) {
       assert.ok(inRegion(r.back, x, y), "Plättchen ragt über die Grundplatte");
       assert.ok(!inRegion(r.front, x, y), "Plättchen liegt unter dem Rahmen");
     }

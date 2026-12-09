@@ -158,14 +158,33 @@ pub fn shape_outline(kind: &str, points: f64) -> Result<Multi, String> {
     })
 }
 
-/// Form auf Breite w (und Tiefe d; d = 0: Seitenverhältnis behalten) bringen, unten links auf (0, 0) – rechnet das Fenster;
-/// hier für den Test, der so auch die Rohformen prüft
+/// Form auf Breite w (und Tiefe d; d = 0: Seitenverhältnis behalten) bringen, unten links auf (0, 0) – für das Fenster
+/// (WebAssembly, sizedArea in shapeBox.ts; das Rust-Fenster fbx.rs) und den Test, der so auch die Rohformen prüft
 #[cfg_attr(not(test), allow(dead_code))]
 pub fn sized_area(m: &Multi, w: f64, d: f64) -> Multi {
     let b = bounds(m);
     let kx = w / mx(1e-6, b.x1 - b.x0);
     let ky = if d > 0.0 { d / mx(1e-6, b.y1 - b.y0) } else { kx };
     m.iter().map(|p| p.iter().map(|r| r.iter().map(|&[x, y]| [(x - b.x0) * kx, (y - b.y0) * ky]).collect()).collect()).collect()
+}
+
+/// Umrisse in Einstellungen speichern (Edit with generator): Ringe ohne doppelten Schlusspunkt, so lange stärker vereinfacht,
+/// bis höchstens max_pts Punkte bleiben (höchstens 12 Mal), auf 1/100 mm gerundet. Früher packArea in shapeBox.ts
+#[allow(dead_code)] // die App braucht es nicht (WebAssembly, Tests)
+pub fn pack_area(m: &Multi, max_pts: f64) -> Vec<Vec<XY>> {
+    let rings: Vec<Vec<P>> = m.iter().flat_map(|p| p.iter().map(|r| ring_pts(r))).collect();
+    let count = |l: &[Vec<P>]| l.iter().map(|r| r.len()).sum::<usize>() as f64;
+    let total = count(&rings);
+    let mut tol = 0.02;
+    let mut out = rings.clone();
+    let mut k = 0;
+    while k < 12 && count(&out) > max_pts && total > max_pts {
+        tol *= 1.8;
+        out = rings.iter().map(|r| simplify_polygon(r, tol)).collect();
+        k += 1;
+    }
+    let r2 = |v: f64| js_round(v * 100.0) / 100.0;
+    out.iter().map(|r| r.iter().map(|q| [r2(q[0]), r2(q[1])]).collect()).collect()
 }
 
 // ---------- Hilfen ----------
@@ -906,5 +925,19 @@ mod tests {
             assert_eq!(crate::ornament::same_keys(&got, &c["want"], ""), None, "{}: fields", c["name"]);
         }
         println!("{} outlines and {} shape boxes the same as shapeBox.ts ({exact} point for point)", outlines.len(), boxes.len());
+    }
+
+    #[test]
+    fn packed_outline_stays_small() {
+        let heart = sized_area(&shape_outline("heart", 5.0).unwrap(), 120.0, 0.0);
+        let n: usize = heart.iter().flat_map(|p| p.iter().map(|r| r.len())).sum();
+        let packed = pack_area(&heart, 700.0);
+        let m: usize = packed.iter().map(|r| r.len()).sum();
+        assert!(m <= n && m >= 3, "{m} of {n}");
+        assert!(packed.iter().flatten().all(|q| (q[0] * 100.0 - (q[0] * 100.0).round()).abs() < 1e-6));
+        // kleine Umrisse bleiben ganz (nur ohne Schlusspunkt, gerundet)
+        let sq: Multi = vec![vec![vec![[0.0, 0.0], [10.004, 0.0], [10.004, 5.0], [0.0, 5.0], [0.0, 0.0]]]];
+        assert_eq!(pack_area(&sq, 700.0), vec![vec![[0.0, 0.0], [10.0, 0.0], [10.0, 5.0], [0.0, 5.0]]]);
+        assert!(pack_area(&vec![], 700.0).is_empty());
     }
 }

@@ -381,6 +381,64 @@ pub fn divider(o: &DividerOptions) -> Result<Value, String> {
         "xLines": x_lines, "yLines": y_lines, "slotW": sw, "slotDepth": part_h / 2.0, "partH": part_h, "errors": errors, "warnings": warnings }))
 }
 
+/// Teile in Reihen auf eine Fläche legen (links nach rechts, dann nächste Reihe) – linke untere Ecke je Teil, Breite, Höhe
+/// (Steckregal und Fachteiler beim Ablegen aufs Bett; früher layoutParts in shelf.ts)
+#[allow(dead_code)] // die App braucht es nicht (WebAssembly, Tests)
+pub fn layout_parts(sizes: &[(f64, f64)], max_w: f64, gap: f64) -> (Vec<[f64; 2]>, f64, f64) {
+    let (mut at, mut x, mut y, mut row_h, mut w) = (Vec::with_capacity(sizes.len()), 0.0, 0.0, 0.0, 0.0);
+    for &(sw, sh) in sizes {
+        if x > 0.0 && x + sw > max_w {
+            x = 0.0;
+            y += row_h + gap;
+            row_h = 0.0;
+        }
+        at.push([x, y]);
+        x += sw + gap;
+        row_h = mx(row_h, sh);
+        w = mx(w, x - gap);
+    }
+    (at, w, y + row_h)
+}
+
+/// Wahrheitswert wie in JavaScript (`if (v)`)
+fn truthy(v: &Value) -> bool {
+    match v {
+        Value::Null => false,
+        Value::Bool(b) => *b,
+        Value::Number(n) => n.as_f64().is_some_and(|x| x != 0.0 && !x.is_nan()),
+        Value::String(s) => !s.is_empty(),
+        _ => true,
+    }
+}
+
+/// Maße aus dem Box-Generator übernehmen (immer als Innenmaße); None = diese Box passt nicht. b sind die gespeicherten
+/// Einstellungen des Box-Generators (können aus einer alten Datei stammen: fehlende Zahlen = passt nicht). Früher fromBox in divider.ts.
+#[allow(dead_code)] // die App braucht es nicht (WebAssembly, Tests)
+pub fn from_box(b: &Value) -> Option<Value> {
+    // Box-Arten mit rechteckigem, oben offenem oder ganz normalem Innenraum – die anderen haben Einbauten oder andere Formen
+    const BOX_OK: [&str; 10] = ["closed", "open", "handle", "drawer", "lidbox", "planter", "scoop", "coin", "tissue", "lantern"];
+    let ty = if truthy(&b["type"]) { b["type"].as_str()?.to_string() } else if truthy(&b["lid"]) { "closed".into() } else { "open".into() };
+    let num = |k: &str| b[k].as_f64().unwrap_or(f64::NAN);
+    let t = num("t");
+    if !BOX_OK.contains(&ty.as_str()) || !(t > 0.0) {
+        return None;
+    }
+    // Außenmaße wie outer_size in boxgen.rs (für diese Arten)
+    let (w0, d0, h0) = (num("w"), num("d"), num("h"));
+    let lidded = matches!(ty.as_str(), "closed" | "lantern" | "coin" | "tissue");
+    let (ow, od, oh) = if truthy(&b["inner"]) {
+        let tt = mx(0.1, t);
+        (w0 + 2.0 * tt, d0 + 2.0 * tt, h0 + if lidded { 2.0 } else { 1.0 } * tt)
+    } else {
+        (w0, d0, h0)
+    };
+    let (w, d, h) = (ow - 2.0 * t, od - 2.0 * t, oh - if lidded { 2.0 } else { 1.0 } * t);
+    if !(w > 0.0) || !(d > 0.0) || !(h > 0.0) {
+        return None;
+    }
+    Some(json!({ "width": w, "depth": d, "height": h, "outside": false, "thickness": t }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -430,5 +488,47 @@ mod tests {
         }
         assert!(shelves >= 12 && dividers >= 25);
         println!("{shelves} shelves and {dividers} dividers the same as shelf.ts and divider.ts");
+    }
+
+    #[test]
+    fn parts_in_rows() {
+        let (at, w, h) = layout_parts(&[(100.0, 50.0), (100.0, 60.0), (100.0, 40.0)], 250.0, 10.0);
+        assert_eq!(at, vec![[0.0, 0.0], [110.0, 0.0], [0.0, 70.0]]);
+        assert_eq!((w, h), (210.0, 110.0));
+        assert_eq!(layout_parts(&[], 100.0, 6.0), (vec![], 0.0, 0.0));
+        // ein Teil breiter als die Fläche bleibt allein in seiner Reihe
+        let (at, w, _) = layout_parts(&[(300.0, 10.0), (20.0, 10.0)], 250.0, 6.0);
+        assert_eq!(at, vec![[0.0, 0.0], [0.0, 16.0]]);
+        assert_eq!(w, 300.0);
+    }
+
+    #[test]
+    fn sizes_from_the_box_generator() {
+        let b = json!({ "w": 100, "d": 80, "h": 50, "inner": false, "t": 3, "finger": 9, "lid": false, "kerf": 0.1, "type": "open" });
+        let with = |k: &str, v: Value| {
+            let mut x = b.clone();
+            x[k] = v;
+            x
+        };
+        let dims = |w: f64, d: f64, h: f64| Some(json!({ "width": w, "depth": d, "height": h, "outside": false, "thickness": 3.0 }));
+        assert_eq!(from_box(&b), dims(94.0, 74.0, 47.0));
+        assert_eq!(from_box(&with("type", json!("closed"))), dims(94.0, 74.0, 44.0));
+        let mut drawer = with("type", json!("drawer"));
+        drawer["inner"] = json!(true);
+        assert_eq!(from_box(&drawer), dims(100.0, 80.0, 50.0));
+        assert_eq!(from_box(&with("type", json!("hex"))), None);
+        assert_eq!(from_box(&with("type", json!("tray"))), None);
+        // ohne Art: Deckel → geschlossen, sonst offen
+        let mut lid = with("type", json!(""));
+        lid["lid"] = json!(true);
+        assert_eq!(from_box(&lid), dims(94.0, 74.0, 44.0));
+        assert_eq!(from_box(&with("type", Value::Null)), dims(94.0, 74.0, 47.0));
+        // kaputte oder alte Einstellungen
+        assert_eq!(from_box(&with("t", json!(0))), None);
+        assert_eq!(from_box(&with("w", Value::Null)), None);
+        assert_eq!(from_box(&with("type", json!(5))), None);
+        assert_eq!(from_box(&json!(null)), None);
+        assert_eq!(from_box(&with("h", json!(3))), None);
+        assert_eq!(from_box(&with("h", json!(5))), dims(94.0, 74.0, 2.0));
     }
 }

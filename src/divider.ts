@@ -13,11 +13,12 @@
  * Nur Geometrie (Tests: `npm test`). Alles in mm, Y nach oben. Teil: x = Länge, y = Höhe.
  *
  * Die Teile selbst rechnet nur noch Rust (src-tauri/src/slotparts.rs – in der App und als WebAssembly, dividerGen.ts über
- * dialogCalc). Hier bleiben Einstellungen, Maße und das Lesen der eigenen Fachbreiten.
+ * dialogCalc), ebenso die Maße aus dem Box-Generator. Hier bleiben Einstellungen und Typen.
  */
 import type { MultiPolygon } from "polygon-clipping";
 import type { Relief } from "./joints.ts";
-import { outerSize, type BoxOptions, type BoxType } from "./box.ts";
+import type { BoxOptions } from "./box.ts";
+import { rustNow } from "./wasm/rustNow.ts";
 
 export type DividerOuter = "none" | "frame" | "tray"; // nur Stege / mit Rahmen / Rahmen + Boden
 export const DIVIDER_OUTERS: DividerOuter[] = ["none", "frame", "tray"];
@@ -75,16 +76,14 @@ export interface DividerResult {
 
 
 
-/** Box-Arten mit rechteckigem, oben offenem oder ganz normalem Innenraum – die anderen haben Einbauten oder andere Formen */
-const BOX_OK: BoxType[] = ["closed", "open", "handle", "drawer", "lidbox", "planter", "scoop", "coin", "tissue", "lantern"];
-
-/** Maße aus dem Box-Generator übernehmen (immer als Innenmaße) */
+let warned = false;
+/**
+ * Maße aus dem Box-Generator übernehmen (immer als Innenmaße); null = diese Box passt nicht. Rechnet nur Rust (from_box in
+ * slotparts.rs); ohne Antwort null – dann bietet das Fenster keine Box an.
+ */
 export function fromBox(b: BoxOptions): Pick<DividerOptions, "width" | "depth" | "height" | "outside" | "thickness"> | null {
-  const type = b.type || (b.lid ? "closed" : "open");
-  if (!BOX_OK.includes(type) || !(b.t > 0)) return null;
-  const { W, D, H } = outerSize(b);
-  const lidded = type === "closed" || type === "lantern" || type === "coin" || type === "tissue";
-  const w = W - 2 * b.t, d = D - 2 * b.t, h = H - (lidded ? 2 : 1) * b.t;
-  if (!(w > 0) || !(d > 0) || !(h > 0)) return null;
-  return { width: w, depth: d, height: h, outside: false, thickness: b.t };
+  const r = rustNow<{ box: Pick<DividerOptions, "width" | "depth" | "height" | "outside" | "thickness"> | null }>("genhelp_parts", { op: "dividerFromBox", b });
+  if (r && typeof r === "object" && "box" in r) return r.box;
+  if (!warned) { warned = true; console.warn("fromBox: no usable answer from Rust (WebAssembly)"); }
+  return null;
 }
