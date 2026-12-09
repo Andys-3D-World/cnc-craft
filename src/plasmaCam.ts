@@ -1,7 +1,6 @@
 /**
- * PLASMA-G-CODE – der G-Code selbst entsteht nur in Rust (plasmagcode.rs, Auftrag aus plasmaJob.ts). Hier bleiben die
- * Planung je Form (planShape: Spalt, Richtung, Startecke, Anfahrbahn – Rust prüft sie, cutplan.rs), das Zeichnen der
- * Anfahrbahnen und generatePlasmaGcode als Aufruf von Rust. So entsteht das Programm:
+ * PLASMA-G-CODE – Auftrag (plasmajob.rs) und G-Code (plasmagcode.rs) entstehen nur in Rust. Hier bleiben planShape und
+ * shapeOp fürs Zeichnen der Anfahrbahnen (beides fragt Rust) und generatePlasmaGcode als Aufruf von Rust. So entsteht das Programm:
  *
  * Pro Kontur:
  *   1. Schnittspalt-Ausgleich: außen um Spalt/2 nach außen, innen (Löcher) nach innen,
@@ -27,11 +26,10 @@
  * Mit "Reihenfolge optimieren": innerhalb eines Schnitts die Reihenfolge mit den kürzesten
  * Leerfahrten, Löcher weiter vor ihrem Teil, Einstichpunkte unverändert (siehe cutOrder.ts).
  */
-import { MM_TO_PIXEL, shapeToPaths, Pt } from "./shapeTransform";
-import { offsetPolygon } from "./polyOffset";
+import { Pt } from "./shapeTransform";
 import { plasmaSettings, PlasmaCut } from "./plasmaCuts";
 import { t } from "./i18n/i18n";
-import { finishPlanRecord, notePlasmaPlan, plain, planRecording, shapeCutData, startPlanRecord } from "./planRust";
+import { finishPlanRecord, startPlanRecord } from "./planRust";
 import { rustNow, rustOnly } from "./wasm/rustNow";
 import { plasmaJob } from "./plasmaJob";
 
@@ -53,21 +51,20 @@ interface ShapePlan { plans: PlasmaPlan[]; tooSmall: boolean; leadShort: boolean
 
 /**
  * Was mit einer Form geschieht (plasmaSpot.ts): schneiden, nur die Mitte ankörnen (dann der Punkt in mm) oder auslassen.
+ * Entschieden wird nur in Rust (plasmajob.rs / plasmaspot.rs); ohne brauchbare Antwort wird nicht gezündet.
  */
 export function shapeOp(shape: any): { op: "cut" | "skip" } | { op: "spot"; at: Pt } {
-  const paths = shapeToPaths(shape).filter(p => p.pts.length >= 2);
-  // entschieden wird nur in Rust (plasmaspot.rs); ohne brauchbare Antwort wird nicht gezündet, der Job wird nicht gebaut
-  const r = rustNow<any[]>("plasma_spot_check", { calls: [["shapeOp", { plasmaOp: shape.plasmaOp, millingMode: shape.millingMode }, paths, plasmaSettings.spotMax * MM_TO_PIXEL]] })?.[0];
+  const r = rustNow<any>("plasma_shape_op", { shape, settings: plasmaSettings });
   if (r?.op === "cut" || r?.op === "skip") return { op: r.op };
-  if (r?.op === "spot" && Number.isFinite(r.at?.x) && Number.isFinite(r.at?.y)) return { op: "spot", at: { x: r.at.x / MM_TO_PIXEL, y: r.at.y / MM_TO_PIXEL } };
+  if (r?.op === "spot" && Number.isFinite(r.at?.x) && Number.isFinite(r.at?.y)) return { op: "spot", at: { x: r.at.x, y: r.at.y } };
   throw new Error("plasma spot: no usable answer from Rust (WebAssembly)");
 }
 
 // ---------------------------------------------------------------------
-// Planung (mit Zwischenspeicher – wird auch fürs Zeichnen benutzt)
+// Planung fürs Zeichnen der Anfahrbahnen (mit Zwischenspeicher); der Auftrag plant in Rust selbst (plasmaJob.ts)
 // ---------------------------------------------------------------------
 
-const cache = new WeakMap<object, { sig: string; plan: ShapePlan; input: unknown }>();
+const cache = new WeakMap<object, { sig: string; plan: ShapePlan }>();
 
 function sigOf(shape: any, cut: PlasmaCut): string {
   let a = 0, b = 0;
@@ -78,36 +75,16 @@ function sigOf(shape: any, cut: PlasmaCut): string {
     shape.tabMode, shape.tabN, shape.tabLen, JSON.stringify(shape.tabPts || []), shape.cutStart, shape.cutDir].join("|");
 }
 
+/** Plan einer Form: Spalt, Richtung, Startecke, Anfahrbahn – nur in Rust (plasmajob.rs, cutplan.rs) */
 export function planShape(shape: any, cut: PlasmaCut): ShapePlan {
   const sig = sigOf(shape, cut);
   let c = cache.get(shape);
   if (!c || c.sig !== sig) {
-    const input = planInput(shape, cut);
-    // geplant wird nur in Rust (cutplan.rs, im Fenster als WebAssembly)
-    const plan = rustOnly<ShapePlan>("plan_check", { job: { plasma: [input], laser: [] } }, "plasmaPlan", (r: any) => r?.plasma?.[0], (x: any) => !!x && Array.isArray(x.plans));
-    c = { sig, plan, input };
+    const plan = rustOnly<ShapePlan>("plasma_shape_plan", { shape, cut, settings: plasmaSettings }, "plasmaPlan", (r: any) => r?.plan, (x: any) => !!x && Array.isArray(x.plans));
+    c = { sig, plan };
     cache.set(shape, c);
   }
-  // beim Erzeugen des G-Codes: für den festgehaltenen Test merken (planRust.ts)
-  if (planRecording()) notePlasmaPlan(c.input, c.plan);
   return c.plan;
-}
-
-/** Womit Rust plant: die Bahnen der Form in mm, bei Konturen dazu die um den halben Schnittspalt versetzten Schleifen */
-function planInput(shape: any, cut: PlasmaCut): unknown {
-  const mode = shape.millingMode || "outside";
-  const paths: { closed: boolean; pts: Pt[]; loops: Pt[][] | null }[] = [];
-  for (const path of shapeToPaths(shape)) {
-    if (path.pts.length < 2) continue;
-    const pts = path.pts.map(p => ({ x: p.x / MM_TO_PIXEL, y: p.y / MM_TO_PIXEL }));
-    if (!path.closed || mode === "on-line") { paths.push({ closed: path.closed, pts: plain(pts), loops: null }); continue; }
-    let loops: Pt[][] = [pts];
-    if (cut.kerf > 0) {
-      try { loops = offsetPolygon(pts, (mode === "outside" ? 1 : -1) * (cut.kerf / 2), 0.02); } catch { loops = []; }
-    }
-    paths.push({ closed: true, pts: plain(pts), loops: loops.map(plain) });
-  }
-  return { cut: shapeCutData(shape), mode, kerf: cut.kerf, leadIn: cut.leadIn, leadOut: cut.leadOut, overcut: plasmaSettings.overcut, smallHole: plasmaSettings.smallHole, paths };
 }
 
 /**

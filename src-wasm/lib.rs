@@ -143,6 +143,8 @@ pub mod svgdoc;
 #[path = "../src-tauri/src/millgcode.rs"] pub mod millgcode;
 #[path = "../src-tauri/src/lasergcode.rs"] pub mod lasergcode;
 #[path = "../src-tauri/src/plasmagcode.rs"] pub mod plasmagcode;
+#[path = "../src-tauri/src/plasmajob.rs"] pub mod plasmajob;
+#[path = "../src-tauri/src/jobtext.rs"] pub mod jobtext;
 #[path = "../src-tauri/src/testcard.rs"] pub mod testcard;
 #[path = "../src-tauri/src/cameramath.rs"] pub mod cameramath;
 #[path = "../src-tauri/src/splitbeam.rs"] pub mod splitbeam;
@@ -173,6 +175,14 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
             json!({ "gcode": full.gcode, "warnings": full.warnings, "threads": full.threads, "sectionTools": full.section_tools })
         }
         "plasma_generate" => json!(plasmagcode::generate(&parse(a, "job")?)?),
+        // Plasma-Auftrag aus der Zeichnung (plasmajob.rs, früher src/plasmaJob.ts): { job } | { no }, mit record die Pläne je Form
+        "plasma_job" => plasmajob::run(a)?,
+        // eine Form planen und entscheiden (planShape/shapeOp in plasmaCam.ts – fürs Zeichnen der Anfahrbahnen)
+        "plasma_shape_plan" => {
+            let (input, plan) = plasmajob::plan_shape(&a["shape"], &a["cut"], &a["settings"])?;
+            json!({ "input": input, "plan": plan })
+        }
+        "plasma_shape_op" => plasmajob::shape_op(&a["shape"], &a["settings"]),
         // Umriss eines Fräsers im Werkzeug-Dialog (toolprofile.rs, früher cutterProfile/fullProfile in src/toolGraphics.ts)
         "tool_profile" => toolprofile::run(&a["g"]),
         // Planfräsen (facing.rs, früher facingPath in src/facing.ts und facingGcode in src/ui/facingDialog.ts)

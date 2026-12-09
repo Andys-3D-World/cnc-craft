@@ -42,6 +42,10 @@ mod keepout;
 mod lasergcode;
 mod lathe;
 mod plasmagcode;
+#[allow(dead_code)] // Auftrag wird im Fenster gebaut (WebAssembly), hier nur die Tests
+mod plasmajob;
+#[allow(dead_code)]
+mod jobtext;
 mod plotter;
 mod plotsend;
 mod importplt;
