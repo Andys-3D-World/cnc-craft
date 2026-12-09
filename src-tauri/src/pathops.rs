@@ -749,6 +749,14 @@ pub enum Job {
         dx: f64,
         dy: f64,
     },
+    /// Liegt der Punkt im Rechteck (Rand zählt mit)? Zahlen wie im Fenster (Number(…): fehlt = NaN, keine endliche als Text)
+    #[serde(rename = "inBox")]
+    InBox {
+        #[serde(default)]
+        p: Value,
+        #[serde(rename = "box", default)]
+        bx: Value,
+    },
 }
 
 /// Rechnung für einen Auftrag; die Antwort hat dieselbe Form wie die Zusammenfassung in `src/editor/pathOpsRust.ts`
@@ -764,6 +772,10 @@ pub fn run(job: &Job) -> Value {
         Job::JoinChains { items, tol, keep_gaps } => join_chains(items, *tol, *keep_gaps),
         Job::JoinOpen { items, tol } => json!(join_open(items, *tol)),
         Job::Explode { list } => json!(list.iter().map(|q| explode_path(&q.pts, q.closed)).collect::<Vec<_>>()),
+        Job::InBox { p, bx } => {
+            let n = |v: &Value, k: &str| crate::jobtext::js_number(v.get(k));
+            json!(in_box(Pt { x: n(p, "x"), y: n(p, "y") }, BoxR { x0: n(bx, "x0"), y0: n(bx, "y0"), x1: n(bx, "x1"), y1: n(bx, "y1") }))
+        }
         Job::Stretch { list, bx, dx, dy } => json!(list.iter().map(|q| stretch_points(q, *bx, *dx, *dy)).collect::<Vec<_>>()),
     }
 }
@@ -780,6 +792,19 @@ mod tests {
         name: String,
         job: Value,
         want: Value,
+    }
+
+    #[test]
+    fn point_in_box() {
+        let inb = |p: Value, b: Value| run(&serde_json::from_value(json!({ "op": "inBox", "p": p, "box": b })).unwrap());
+        assert_eq!(inb(json!({ "x": 5, "y": 5 }), json!({ "x0": 10, "y0": 10, "x1": 0, "y1": 0 })), json!(true));
+        assert_eq!(inb(json!({ "x": 10, "y": 0 }), json!({ "x0": 0, "y0": 0, "x1": 10, "y1": 10 })), json!(true));
+        assert_eq!(inb(json!({ "x": 10.001, "y": 0 }), json!({ "x0": 0, "y0": 0, "x1": 10, "y1": 10 })), json!(false));
+        assert_eq!(inb(json!({ "x": "NaN", "y": 0 }), json!({ "x0": 0, "y0": 0, "x1": 10, "y1": 10 })), json!(false));
+        assert_eq!(inb(json!({ "y": 5 }), json!({ "x0": 0, "y0": 0, "x1": 10, "y1": 10 })), json!(false));
+        assert_eq!(inb(json!({ "x": 5, "y": 5 }), json!({ "x0": "NaN", "y0": 0, "x1": 10, "y1": 10 })), json!(false));
+        assert_eq!(inb(json!({ "x": 5, "y": 5 }), json!({ "x0": "-Infinity", "y0": 0, "x1": 0, "y1": 10 })), json!(false));
+        assert_eq!(inb(json!({ "x": -5, "y": 5 }), json!({ "x0": "-Infinity", "y0": 0, "x1": 0, "y1": 10 })), json!(true));
     }
 
     #[test]

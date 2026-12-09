@@ -36,10 +36,11 @@ export interface VectorReliefOpts {
 
 export interface VectorField { field: HeightField; x0: number; y0: number; flat: boolean }
 
-export function loopBounds(loops: VPt[][]) {
-  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-  for (const l of loops) for (const p of l) { if (p.x < x0) x0 = p.x; if (p.x > x1) x1 = p.x; if (p.y < y0) y0 = p.y; if (p.y > y1) y1 = p.y; }
-  return { x0, y0, x1, y1 };
+/** Rahmen der Konturen – rechnet nur Rust (relief.rs; keine endliche Zahl hin und zurück als Text). Ohne Antwort ein Fehler */
+export function loopBounds(loops: VPt[][]): { x0: number; y0: number; x1: number; y1: number } {
+  const plain = (v: unknown) => (typeof v === "number" && !Number.isFinite(v) ? String(v) : v);
+  const r = reliefNow<Record<"x0" | "y0" | "x1" | "y1", number | string>>({ op: "loopBounds", loops: loops.map(l => l.map(p => ({ x: plain(p.x), y: plain(p.y) }))) });
+  return { x0: Number(r.x0), y0: Number(r.y0), x1: Number(r.x1), y1: Number(r.y1) };
 }
 
 /** Knoten innerhalb nach gerade/ungerade: Zeile für Zeile die Kreuzungen sortieren */

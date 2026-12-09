@@ -519,6 +519,14 @@ mod tests {
     use serde_json::Value;
     use std::io::Read;
 
+    #[test]
+    fn circle_through_three_points() {
+        let p = |x: f64, y: f64| P { x, y };
+        let (c, r) = circumcircle(p(10.0, 0.0), p(0.0, 10.0), p(-10.0, 0.0)).unwrap();
+        assert!(c.x.abs() < 1e-12 && c.y.abs() < 1e-12 && (r - 10.0).abs() < 1e-12);
+        assert!(circumcircle(p(0.0, 0.0), p(5.0, 5.0), p(9.0, 9.0)).is_none());
+    }
+
     /// Zahlen auf 1e-9, der Rest genau
     fn same(a: &Value, b: &Value, at: &str) {
         match (a, b) {

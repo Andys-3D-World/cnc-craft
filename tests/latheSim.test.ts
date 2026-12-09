@@ -2,8 +2,8 @@ import "./rustGen.ts"; // loads the WebAssembly (G-code is read for the simulati
 import test from "node:test";
 import assert from "node:assert/strict";
 import { chuckMeshes, movesFromProgram, tailMesh, toolMeshes, type Tri, type TurnMove } from "../src/lathe/latheSim.ts";
-import { latheEdge, latheOutline, latheReplay, type LatheGrid } from "./camParts.ts"; // the simulation runs only in Rust (lathesim.rs)
-import { DEFAULT_LATHE_TOOLS as T, refDz, type LatheJob, type LatheOp, type Pt } from "../src/lathe/turn.ts";
+import { latheEdge, latheOutline, latheRefDz, latheReplay, type LatheGrid } from "./camParts.ts"; // the simulation runs only in Rust (lathesim.rs)
+import { DEFAULT_LATHE_TOOLS as T, type LatheJob, type LatheOp, type Pt } from "../src/lathe/turn.ts";
 import { latheGcode, planLathe, simText } from "./latheHelp.ts";
 import { parseGcodeProgram } from "../src/sim/gcodeParser.ts";
 import { LATHE_PRESETS } from "../src/lathe/lathePresets.ts";
@@ -77,7 +77,7 @@ test("the drawn cutting edge is the edge that is calculated with", () => {
   for (const p of [...LATHE_PRESETS.map((q, i) => ({ ...q.tool, id: "p" + i, num: i, name: q.name })), ...T]) {
     for (const side of [-1, 1] as const) { const q = toolMeshes(p, side); full(q.insert, p.name); full(q.holder, p.name); }
     if (p.type !== "turn") continue;
-    const dz = refDz(p), o = latheOutline(p), E = latheEdge(p, o.map(([z]) => z + dz));
+    const dz = latheRefDz(p), o = latheOutline(p), E = latheEdge(p, o.map(([z]) => z + dz));
     let low = Infinity;
     o.forEach(([z, r], k) => { low = Math.min(low, r); const e = E[k]; if (e < 1e6) assert.ok(r >= e - 0.02, `${p.name}: ${z} ${r} < ${e}`); });
     near(low, 0, 0.03, p.name);

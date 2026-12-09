@@ -608,6 +608,15 @@ pub fn parts(a: &serde_json::Value) -> Result<serde_json::Value, String> {
     };
     let loops = || -> Result<Vec<Vec<VPt>>, String> { serde_json::from_value(a.get("loops").cloned().unwrap_or(Value::Null)).map_err(|e| e.to_string()) };
     match a.get("op").and_then(|v| v.as_str()) {
+        // Rahmen der Konturen (loopBounds im Fenster): Zahlen wie Number(…) im Fenster, ohne Punkte ±Infinity als Text
+        Some("loopBounds") => {
+            let raw: Vec<Vec<Value>> = serde_json::from_value(a.get("loops").cloned().unwrap_or(Value::Null)).map_err(|e| e.to_string())?;
+            let n = |p: &Value, k: &str| crate::jobtext::js_number(p.get(k));
+            let pts: Vec<Vec<VPt>> = raw.iter().map(|l| l.iter().map(|p| VPt { x: n(p, "x"), y: n(p, "y") }).collect()).collect();
+            let (x0, y0, x1, y1) = loop_bounds(&pts.iter().collect::<Vec<_>>());
+            let t = |v: f64| if v.is_finite() { json!(v) } else { json!(crate::jsmath::js_num(v)) };
+            Ok(json!({ "x0": t(x0), "y0": t(y0), "x1": t(x1), "y1": t(y1) }))
+        }
         Some("gridFor") => {
             let (nx, ny) = grid_for(num("w")?, num("h")?, num("longSide")?);
             Ok(json!({ "nx": nx, "ny": ny }))
@@ -725,6 +734,13 @@ mod tests {
     use super::*;
     use serde_json::Value;
     use std::io::Read;
+
+    #[test]
+    fn bounds_of_loops() {
+        let run = |loops: Value| parts(&serde_json::json!({ "op": "loopBounds", "loops": loops })).unwrap();
+        assert_eq!(run(serde_json::json!([[{ "x": 1, "y": 2 }, { "x": -3, "y": 5.5 }], [{ "x": 10, "y": "NaN" }]])), serde_json::json!({ "x0": -3.0, "y0": 2.0, "x1": 10.0, "y1": 5.5 }));
+        assert_eq!(run(serde_json::json!([])), serde_json::json!({ "x0": "Infinity", "y0": "Infinity", "x1": "-Infinity", "y1": "-Infinity" }));
+    }
 
     fn b64(s: &str) -> Vec<u8> {
         let val = |c: u8| match c {

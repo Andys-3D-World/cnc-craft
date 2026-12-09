@@ -478,12 +478,31 @@ pub fn run(job: &Job) -> Value {
     lint_gcode(&job.code, &job.o)
 }
 
+/// Welche Regeln zur Maschinenart passen. Plotter: nichts einzuschalten (keine Spindel, kein Laser, kein Brenner) – wie die
+/// Drehbank-Regeln (keine Werkzeug-Prüfungen; Vorschub, Ende und Bett bleiben). Andere Arten unverändert.
+#[allow(dead_code)] // nur im Fenster (src-wasm, gcode_lint_kind)
+pub fn lint_kind_of(mode: &str) -> &str {
+    if mode == "plotter" {
+        "lathe"
+    } else {
+        mode
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::ornament::exact_diff;
     use flate2::read::GzDecoder;
     use std::io::Read;
+
+    #[test]
+    fn kind_of_a_machine() {
+        assert_eq!(lint_kind_of("plotter"), "lathe");
+        for m in ["mill", "laser", "plasma", "lathe"] {
+            assert_eq!(lint_kind_of(m), m);
+        }
+    }
 
     #[derive(Deserialize)]
     struct Case {

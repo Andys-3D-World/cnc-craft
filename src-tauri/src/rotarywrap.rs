@@ -302,7 +302,7 @@ pub fn map_surface_y(y: f64, o: &Options) -> f64 {
 }
 
 /// Wörter X/Y/I/J umbenennen (mit Vorzeichen) – eine Drehung um 90° um Z. `to_machine`: intern → Maschine
-fn remap_axes(src: &[String], to_machine: bool) -> Vec<String> {
+pub fn remap_axes(src: &[String], to_machine: bool) -> Vec<String> {
     src.iter()
         .map(|line| {
             let raw: Vec<char> = line.chars().collect();

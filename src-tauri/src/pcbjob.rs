@@ -3,7 +3,7 @@
 //! Platine, Werkzeug für ein Loch, Langloch als Vieleck und alle Formen (Isolation, Löcher, Kontur) auf dem Bett.
 //! Aufrufe [Name, Argumente …], wie das Fenster sie schickt (pcbJob.ts). Fälle: `tests/fixtures/pcbjob-cases.json.gz`.
 //! Rechnet wie JavaScript (Math.hypot, Math.cos/sin, stabile Sortierung), damit die Formen gleich bleiben.
-use crate::gcodesim::hypot2;
+use crate::gcodesim::{hypot2, mn, mx};
 use crate::jsmath;
 use serde_json::{json, Map, Value};
 
@@ -518,6 +518,20 @@ pub fn build_descs(b: &Value, o: &Value) -> Value {
     json!({ "descs": out, "skipped": skipped })
 }
 
+/// Breite der Nut, die ein V-Stichel in dieser Tiefe schneidet (Schaftfräser: sein Ø). Werkzeug: type, diameter, angle, tipDia
+/// Im Fenster mit dessen Tangens (jsmath::with_window): die Breite geht in die Isolationsbahnen und soll Stelle für Stelle gleich bleiben
+pub fn cut_width(tool: &Value, depth: f64) -> f64 {
+    // Zahlen wie im Fenster (Number(…): fehlt = NaN, keine endliche als Text)
+    let n = |k: &str| crate::jobtext::js_number(get(tool, k));
+    match get(tool, "type").and_then(|v| v.as_str()) {
+        Some("vbit" | "chamfer" | "countersink") => mn(
+            n("diameter"),
+            mx(0.0, n("tipDia")) + 2.0 * depth.abs() * jsmath::with_window(|| jsmath::tan(mx(1.0, mn(170.0, n("angle"))) * std::f64::consts::PI / 360.0)),
+        ),
+        _ => n("diameter"),
+    }
+}
+
 /// Ein Aufruf [Name, Argumente …]; unbekannt oder unbrauchbar = null
 pub fn call(c: &[Value]) -> Value {
     let a = |i: usize| c.get(i).unwrap_or(&Value::Null);
@@ -538,6 +552,15 @@ pub fn call(c: &[Value]) -> Value {
         Some("pickHoleTool") => pick_hole_tool(f(Some(a(1))), &arr(2)),
         Some("slotOutline") => slot_outline(&pts(Some(a(1))), f(Some(a(2)))).map_or(Value::Null, |l| json!(l.iter().map(|&p| obj_xy(p)).collect::<Vec<_>>())),
         Some("build") => build_descs(a(1), a(2)),
+        // Datei erkennen (pcbparse.rs) und Breite der Nut: ["looksLikeExcellon", Text] …, ["cutWidth", Werkzeug, Tiefe]
+        Some("looksLikeExcellon") => json!(crate::pcbparse::looks_like_excellon(a(1).as_str().unwrap_or(""))),
+        Some("surelyExcellon") => json!(crate::pcbparse::surely_excellon(a(1).as_str().unwrap_or(""))),
+        Some("looksLikeGerber") => json!(crate::pcbparse::looks_like_gerber(a(1).as_str().unwrap_or(""))),
+        Some("cutWidth") => {
+            // keine endliche Zahl als Text wie String() im Fenster
+            let w = cut_width(a(1), crate::jobtext::js_number(c.get(2)));
+            if w.is_finite() { json!(w) } else { json!(jsmath::js_num(w)) }
+        }
         _ => Value::Null,
     }
 }
@@ -548,6 +571,19 @@ mod tests {
     use crate::ornament::exact_diff;
     use flate2::read::GzDecoder;
     use std::io::Read;
+
+    #[test]
+    fn cut_width_of_tools() {
+        use serde_json::json;
+        assert_eq!(cut_width(&json!({ "type": "endmill", "diameter": 0.8, "angle": 30, "tipDia": 0.1 }), 0.1), 0.8);
+        let v = cut_width(&json!({ "type": "vbit", "diameter": 3.175, "angle": 30, "tipDia": 0.1 }), -0.1);
+        assert!((v - (0.1 + 0.2 * (30f64 * std::f64::consts::PI / 360.0).tan())).abs() < 1e-12);
+        assert_eq!(cut_width(&json!({ "type": "vbit", "diameter": 1, "angle": 90, "tipDia": 0 }), 5.0), 1.0);
+        // ohne Spitzen-Ø (undefined im Fenster) keine Zahl
+        assert!(cut_width(&json!({ "type": "chamfer", "diameter": 1, "angle": 90 }), 0.1).is_nan());
+        assert_eq!(call(&[json!("cutWidth"), json!({ "type": "countersink", "diameter": 6, "angle": 90 }), json!(0.1)]), json!("NaN"));
+        assert_eq!(call(&[json!("looksLikeGerber"), json!("%MOMM*%")]), json!(true));
+    }
 
     #[test]
     fn same_pcbjob_as_pinned() {

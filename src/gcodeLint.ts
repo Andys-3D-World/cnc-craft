@@ -14,12 +14,12 @@
  * Leistung, und eine Kontur mit einem S0-Stück ist keine Gerade. Es gibt keine Markierung im G-Code, die die Regel
  * abschaltet – nur die Form zählt, also auch bei G-Code aus anderen Programmen.
  */
-import { rustNow } from "./wasm/rustNow.ts";
+import { rustNow, rustOnly } from "./wasm/rustNow.ts";
 export type LintKind = "mill" | "laser" | "plasma" | "lathe";
-/** Which rules fit the machine type. Plotter: no spindle/laser/torch to switch on – like the lathe rules (no tool
- *  checks; feed, end and bed checks stay). Keeps the Rust twin (gcodelint.rs) unchanged. */
+/** Which rules fit the machine type (plotter: like the lathe rules) – decided only in Rust (gcodelint.rs, lint_kind_of).
+ *  Without an answer an error: a wrong kind would leave out checks, so the job is not handed over. */
 export function lintKindOf(mode: "mill" | "laser" | "plasma" | "lathe" | "plotter"): LintKind {
-  return mode === "plotter" ? "lathe" : mode;
+  return rustOnly<LintKind>("gcode_lint_kind", { mode }, "lintKindOf", r => r, x => typeof x === "string");
 }
 export interface LintOptions { kind: LintKind; bedW?: number; bedH?: number; sMax?: number; maxLine?: number }
 export interface LintIssue { rule: string; line: number; text: string }

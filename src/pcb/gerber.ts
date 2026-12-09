@@ -25,8 +25,8 @@ export interface GerberFile {
 }
 
 
-/** Sieht der Text wie Gerber aus? */
-export const looksLikeGerber = (t: string) => /%FS[LTD]?[AI]X\d\d/.test(t.slice(0, 20000)) || /%MO(MM|IN)\*%/.test(t.slice(0, 20000)) || (/%ADD\d+/.test(t.slice(0, 20000)) && /D0?[123]\*/.test(t));
+/** Sieht der Text wie Gerber aus? Erkennt nur Rust (pcbparse.rs); ohne Antwort nein */
+export const looksLikeGerber = (t: string): boolean => pcbNow<boolean>(["looksLikeGerber", String(t ?? "")]) === true;
 
 /** Gerber lesen – nur in Rust (src-tauri/src/pcbparse.rs, sofort als WebAssembly) */
 export const parseGerber = (text: string): GerberFile => readNow("pcb_parse_now", { kind: "gerber", text });

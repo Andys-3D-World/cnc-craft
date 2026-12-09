@@ -33,13 +33,18 @@ export interface PtRef { id: string; i: number }
 /** Kreis: id einer Kreis-Form (Punktliste [Mitte, {x: r, y: 0}]) oder eines Bogens (arc: [Start, Ende, Mitte des Bogens]) */
 export interface CirRef { id: string; arc?: boolean }
 
-/** Umkreis durch drei Punkte (null = auf einer Geraden) */
+let warned = false;
+/** Umkreis durch drei Punkte (null = auf einer Geraden) – rechnet nur Rust (sketchsolve.rs; keine endliche Zahl hin und
+ *  zurück als Text). Ohne Antwort null: dann gibt es hier keinen Kreis */
 export function circumcircle(a: P, b: P, c: P): { c: P; r: number } | null {
-  const d = 2 * (a.x * (b.y - c.y) + b.x * (c.y - a.y) + c.x * (a.y - b.y));
-  if (Math.abs(d) < 1e-12) return null;
-  const a2 = a.x * a.x + a.y * a.y, b2 = b.x * b.x + b.y * b.y, c2 = c.x * c.x + c.y * c.y;
-  const x = (a2 * (b.y - c.y) + b2 * (c.y - a.y) + c2 * (a.y - b.y)) / d, y = (a2 * (c.x - b.x) + b2 * (a.x - c.x) + c2 * (b.x - a.x)) / d;
-  return { c: { x, y }, r: Math.hypot(a.x - x, a.y - y) };
+  const plain = (v: unknown) => (typeof v === "number" && !Number.isFinite(v) ? String(v) : v);
+  const p = (q: P) => ({ x: plain(q.x), y: plain(q.y) });
+  type N = number | string;
+  let r: { k: { c: { x: N; y: N }; r: N } | null } | null = null;
+  try { r = rustNow("sketch_circumcircle", { a: p(a), b: p(b), c: p(c) }); } catch { r = null; }
+  if (r && typeof r === "object" && "k" in r) return r.k ? { c: { x: Number(r.k.c.x), y: Number(r.k.c.y) }, r: Number(r.k.r) } : null;
+  if (!warned) { warned = true; console.warn("circumcircle: no usable answer from Rust (WebAssembly)"); }
+  return null;
 }
 export type GCon =
   | { k: "h" | "v"; a: SegRef }
@@ -85,11 +90,6 @@ function sketchNow<T>(cmd: string, args: Record<string, unknown>): T {
 
 /** Gilt die Bedingung? (tol für Längen in Zeichen-Einheiten, Winkel ~ tol/100) – rechnet Rust */
 export const satisfied = (c: GCon, shapes: Shapes, tol = 1e-3): boolean => sketchNow("sketch_satisfied", { c, shapes: [...shapes], tol });
-
-/** Sind alle Punkte der Bedingung vorhanden? */
-export function valid(c: GCon, shapes: Shapes): boolean {
-  return refsOf(c).every(r => { const s = shapes.get(r.id); return !!s && r.i >= 0 && r.i < s.length; });
-}
 
 export interface SolveResult { ok: boolean; shapes: Shapes; iterations: number }
 

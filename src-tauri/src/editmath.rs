@@ -493,6 +493,14 @@ pub enum Job {
     /// Teile erkennen: die Formen, wie sie vor dem Gruppieren waren
     #[serde(rename = "partGroups")]
     PartGroups { shapes: Vec<Value> },
+    /// Ortho: liegt der Punkt eher waagerecht (true) oder senkrecht (false) zum Bezugspunkt?
+    #[serde(rename = "ortho")]
+    Ortho {
+        #[serde(default)]
+        from: Value,
+        #[serde(default)]
+        p: Value,
+    },
     /// Schiefe Platte: Ecke und Punkt auf der Kante
     #[serde(rename = "plate")]
     Plate {
@@ -502,6 +510,11 @@ pub enum Job {
         units_per_mm: f64,
         probe: Vec<Pt>,
     },
+}
+
+/// Ortho: Punkt waagerecht (true: Y vom Bezugspunkt) oder senkrecht (false: X vom Bezugspunkt) ausrichten – was näher liegt
+pub fn ortho_horizontal(fx: f64, fy: f64, px: f64, py: f64) -> bool {
+    (px - fx).abs() >= (py - fy).abs()
 }
 
 pub fn run(job: &Job) -> Value {
@@ -526,6 +539,11 @@ pub fn run(job: &Job) -> Value {
             renumber(&mut groups);
             json!({ "groups": groups, "parts": parts })
         }
+        Job::Ortho { from, p } => {
+            // Zahlen wie im Fenster (Number(…): fehlt = NaN, keine endliche als Text)
+            let n = |v: &Value, k: &str| crate::jobtext::js_number(v.get(k));
+            json!(ortho_horizontal(n(from, "x"), n(from, "y"), n(p, "x"), n(p, "y")))
+        }
         Job::Plate { c, e, units_per_mm, probe } => {
             let f = plate_fit(*c, *e);
             json!({ "fit": fit_json(&f), "problem": plate_problem(&f, *units_per_mm), "moved": probe.iter().map(|&q| apply_fit(&f, q)).collect::<Vec<_>>() })
@@ -545,6 +563,16 @@ mod tests {
         name: String,
         job: Value,
         want: Value,
+    }
+
+    #[test]
+    fn ortho_picks_the_nearer_axis() {
+        assert!(ortho_horizontal(0.0, 0.0, 10.0, 3.0));
+        assert!(!ortho_horizontal(0.0, 0.0, 3.0, -10.0));
+        assert!(ortho_horizontal(1.0, 1.0, 4.0, 4.0)); // gleich weit: waagerecht
+        assert!(!ortho_horizontal(0.0, 0.0, f64::NAN, 1.0));
+        let j: Job = serde_json::from_value(json!({ "op": "ortho", "from": { "x": 0, "y": 0 }, "p": { "x": 2, "y": "NaN" } })).unwrap();
+        assert_eq!(run(&j), json!(false));
     }
 
     #[test]

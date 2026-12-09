@@ -84,6 +84,8 @@ fn paths_of(v: Option<&Value>) -> Vec<(Vec<XY>, bool)> {
 pub fn call(c: &[Value]) -> Value {
     match c.first().and_then(|n| n.as_str()) {
         Some("shapeOp") => shape_op(c.get(1).unwrap_or(&Value::Null), &paths_of(c.get(2)), num(c.get(3))),
+        // Einstellung einer Form (plasmaOpOf im Fenster): ["opOf", Form]
+        Some("opOf") => Value::from(plasma_op_of(c.get(1).unwrap_or(&Value::Null))),
         _ => Value::Null,
     }
 }
@@ -94,6 +96,15 @@ mod tests {
     use crate::ornament::exact_diff;
     use flate2::read::GzDecoder;
     use std::io::Read;
+
+    #[test]
+    fn op_of_a_shape() {
+        use serde_json::json;
+        for (shape, want) in [(json!({ "plasmaOp": "spot" }), "spot"), (json!({ "plasmaOp": "cut" }), "cut"), (json!({ "plasmaOp": "skip" }), "skip"),
+            (json!({ "plasmaOp": "SPOT" }), "auto"), (json!({ "plasmaOp": 3 }), "auto"), (json!({}), "auto"), (Value::Null, "auto")] {
+            assert_eq!(call(&[json!("opOf"), shape]), json!(want));
+        }
+    }
 
     #[test]
     fn same_plasma_spot_as_pinned() {

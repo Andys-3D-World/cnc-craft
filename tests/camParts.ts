@@ -337,6 +337,8 @@ export const latheGrid = (zMin: number, zMax: number, h: number): LatheGrid => l
 export const latheEdge = (t: LatheTool, dz: number[]): number[] => lp("edge", { tool: latheToolForRust(t), dz });
 /** Umriss der gezeichneten Schneide (src-ui/lathemesh.rs, früher insertOutline in latheSim.ts) */
 export const latheOutline = (t: LatheTool): [number, number][] => call("lathe_outline", { tool: { type: t.type, hand: t.hand, nose: t.nose, kappa: t.kappa, eps: t.eps, width: t.width, dia: t.dia } });
+/** Maschine (Drehachse entlang Y) → intern (entlang X): remap_axes in rotarywrap.rs */
+export const axesToInternal = (src: string[]): string[] => call("rotary_parts", { op: "axes", lines: src, toMachine: false });
 export const latheRefDz = (t: LatheTool): number => lp("refDz", { tool: latheToolForRust(t) });
 export const latheDilate = (p: ArrayLike<number>, grid: LatheGrid, t: LatheTool): Float64Array => nums(lp("dilate", { p: Array.from(p), grid, tool: latheToolForRust(t) }));
 /** Restmaterial nach einer geraden Fahrt des tiefsten Punkts (ändert S) */

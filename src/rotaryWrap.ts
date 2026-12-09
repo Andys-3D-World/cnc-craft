@@ -10,7 +10,7 @@
  * Was nicht sicher umzurechnen ist (G91 relativ, G20 Zoll, G92/G10, Bögen außerhalb G17), wird abgelehnt.
  *
  * LAGE DER DREHACHSE: Gerechnet wird immer so, als läge die Achse entlang X („intern“). Liegt sie an der Maschine
- * entlang Y, wird vorher und nachher um 90° gedreht (axesToInternal / axesToMachine) – eine Drehung, keine
+ * entlang Y, wird vorher und nachher um 90° gedreht (remap_axes in Rust / axesToMachine) – eine Drehung, keine
  * Spiegelung: X_intern = Y, Y_intern = −X. A dreht dann (rechte Hand) um +Y statt um +X.
  * Andersherum drehende Achse („Drehrichtung umkehren“): der Wert für die Drehung bekommt ein Minus.
  *
@@ -48,20 +48,12 @@ export type WrapError = "relative" | "inch" | "offset" | "plane" | "arc" | "cros
 export type WrapResult = { ok: true; lines: string[] } | { ok: false; error: WrapError; line: number };
 
 
-/** Wörter X/Y/I/J umbenennen (mit Vorzeichen), Kommentare bleiben – eine Drehung um 90° um Z */
-function remapAxes(src: string[], map: Record<string, [string, number]>): string[] {
-  const n4 = (v: number) => (Math.abs(v) < 5e-5 ? "0" : String(+v.toFixed(4)));
-  return src.map(line => /^\s*\$/.test(line) ? line : line.replace(/(\([^)]*\)|;.*$)|(?<![A-Z])([XYIJ])\s*([-+]?(?:\d+\.?\d*|\.\d+))/gi,
-    (m, comment, l, v) => {
-      if (comment) return m;
-      const [nl, sg] = map[l.toUpperCase()];
-      return nl + n4(sg * parseFloat(v));
-    }));
+/** intern → Maschine (Achse entlang Y): X = −Y_i, Y = X_i – nur Rust (remap_axes in rotarywrap.rs); ohne Antwort ein Fehler */
+export function axesToMachine(src: string[]): string[] {
+  const r = rustNow<string[]>("rotary_parts", { op: "axes", lines: src, toMachine: true });
+  if (!Array.isArray(r) || r.length !== src.length) throw new Error("axesToMachine: no answer from Rust (WebAssembly)");
+  return r;
 }
-/** Maschine (Achse entlang Y) → intern (Achse entlang X): X_i = Y, Y_i = −X */
-export const axesToInternal = (src: string[]) => remapAxes(src, { X: ["Y", -1], Y: ["X", 1], I: ["J", -1], J: ["I", 1] });
-/** intern → Maschine (Achse entlang Y): X = −Y_i, Y = X_i */
-export const axesToMachine = (src: string[]) => remapAxes(src, { X: ["Y", 1], Y: ["X", -1], I: ["J", 1], J: ["I", -1] });
 
 export function wrapGcode(src: string[], o: WrapOptions): WrapResult {
   // nur Rust (rotarywrap.rs; App: post_rotary, sonst sofort als WebAssembly) – ohne Antwort ein Fehler, dann kein G-Code

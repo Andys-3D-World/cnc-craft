@@ -2,7 +2,8 @@
 import "./rustGen.ts"; // loads the WebAssembly (the rotary wrap runs only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { wrapGcode, axesToInternal, axesToMachine, type WrapOptions } from "../src/rotaryWrap.ts";
+import { wrapGcode, axesToMachine, type WrapOptions } from "../src/rotaryWrap.ts";
+import { axesToInternal } from "./camParts.ts";
 import { mapSurfaceY } from "./camParts.ts"; // only in Rust (rotarywrap.rs)
 
 // Ø 360/π mm → Umfang 360 mm → 1 mm rundherum = 1°

@@ -104,6 +104,15 @@ pub fn reachable(mask: &[u8], w: usize, h: usize, r: f64, dist: &[f64]) -> f64 {
     n as f64 / area as f64
 }
 
+/// kleinste Schrifthöhe (mm, Höhe der Großbuchstaben), bei der ein Fräser mit d mm durchpasst; unendlich = passt nie
+pub fn min_height(d: f64, tool_px: f64, cap_px: f64) -> f64 {
+    if tool_px > 0.5 && cap_px > 0.0 {
+        d * cap_px / tool_px
+    } else {
+        f64::INFINITY
+    }
+}
+
 /// größter Durchmesser (Pixel), der mindestens `share` der Fläche erreicht
 pub fn largest_tool(mask: &[u8], w: usize, h: usize, share: f64) -> f64 {
     let dist = distance2(mask, w, h, 1);
@@ -310,6 +319,17 @@ pub enum Job {
     /// Maske als Lauflängen (from_runs), w × h Pixel
     #[serde(rename = "largestTool")]
     LargestTool { w: usize, h: usize, runs: Vec<usize>, share: f64 },
+    /// kleinste Schrifthöhe für einen Fräser mit d mm (Ø in Pixeln toolPx, Großbuchstaben capPx hoch)
+    #[serde(rename = "minHeight")]
+    /// Zahlen wie im Fenster (`Number(…)`: fehlt = NaN, keine endliche als Text)
+    MinHeight {
+        #[serde(default)]
+        d: Option<Value>,
+        #[serde(rename = "toolPx", default)]
+        tool_px: Option<Value>,
+        #[serde(rename = "capPx", default)]
+        cap_px: Option<Value>,
+    },
     #[serde(rename = "cutLoad")]
     CutLoad {
         tool: LoadTool,
@@ -337,6 +357,12 @@ pub fn run(job: &Job) -> Value {
             Some(mask) => json!(largest_tool(&mask, *w, *h, *share)),
             None => json!({ "error": "runs do not match w × h" }),
         },
+        // keine endliche Zahl (passt nie: Infinity) als Text wie String() im Fenster
+        Job::MinHeight { d, tool_px, cap_px } => {
+            let n = |v: &Option<Value>| crate::jobtext::js_number(v.as_ref());
+            let v = min_height(n(d), n(tool_px), n(cap_px));
+            if v.is_finite() { json!(v) } else { json!(jsmath::js_num(v)) }
+        }
         Job::CutLoad { tool, material, rec, spindle_w, max_rpm } => cut_load(tool, material, rec, *spindle_w, *max_rpm),
         Job::Cost { time_s, area_m2, o } => calc_cost(*time_s, *area_m2, o),
     }
@@ -354,6 +380,18 @@ mod tests {
         name: String,
         job: Value,
         want: Value,
+    }
+
+    #[test]
+    fn min_height_of_a_font() {
+        assert_eq!(min_height(3.0, 20.0, 100.0), 15.0);
+        assert_eq!(min_height(3.0, 0.5, 100.0), f64::INFINITY);
+        assert_eq!(min_height(3.0, 20.0, 0.0), f64::INFINITY);
+        assert!(min_height(f64::NAN, 20.0, 100.0).is_nan());
+        let j: Job = serde_json::from_value(json!({ "op": "minHeight", "d": 2, "toolPx": 0, "capPx": 9 })).unwrap();
+        assert_eq!(run(&j), json!("Infinity"));
+        let j: Job = serde_json::from_value(json!({ "op": "minHeight", "d": "NaN", "toolPx": 4, "capPx": 9 })).unwrap();
+        assert_eq!(run(&j), json!("NaN"));
     }
 
     #[test]

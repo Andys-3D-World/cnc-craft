@@ -578,7 +578,8 @@ pub fn deepest_z(gcode: &str) -> f64 {
 // IN BILD UMWANDELN (toImage.ts), WÄHLRAD (routerDial.ts)
 // =====================================================================
 
-pub fn raster_plan(min_x: f64, min_y: f64, max_x: f64, max_y: f64, want_dpi: f64, max_px: f64) -> Value {
+/// Bildgröße: (Breite, Höhe in mm, Bildpunkte je mm, verkleinert?, Bildpunkte waagerecht, senkrecht)
+fn raster_size(min_x: f64, min_y: f64, max_x: f64, max_y: f64, want_dpi: f64, max_px: f64) -> (f64, f64, f64, bool, f64, f64) {
     let px = 2.0;
     let w_mm = mx(0.01, (max_x - min_x) / px);
     let h_mm = mx(0.01, (max_y - min_y) / px);
@@ -588,12 +589,42 @@ pub fn raster_plan(min_x: f64, min_y: f64, max_x: f64, max_y: f64, want_dpi: f64
     if limited {
         ppm = max_px / longest;
     }
-    let pw = mx(1.0, js_round(w_mm * ppm));
-    let ph = mx(1.0, js_round(h_mm * ppm));
-    let (sx, sy) = (pw / w_mm / px, ph / h_mm / px);
+    (w_mm, h_mm, ppm, limited, mx(1.0, js_round(w_mm * ppm)), mx(1.0, js_round(h_mm * ppm)))
+}
+
+/// Bildpunkte je Welt-Pixel (x, y): toPixel(x, y) = ((x − minX) · sx, (maxY − y) · sy)
+pub fn raster_scale(min_x: f64, min_y: f64, max_x: f64, max_y: f64, want_dpi: f64, max_px: f64) -> (f64, f64) {
+    let (w_mm, h_mm, _, _, pw, ph) = raster_size(min_x, min_y, max_x, max_y, want_dpi, max_px);
+    (pw / w_mm / 2.0, ph / h_mm / 2.0)
+}
+
+pub fn raster_plan(min_x: f64, min_y: f64, max_x: f64, max_y: f64, want_dpi: f64, max_px: f64) -> Value {
+    let (w_mm, _, ppm, limited, pw, ph) = raster_size(min_x, min_y, max_x, max_y, want_dpi, max_px);
+    let (sx, sy) = raster_scale(min_x, min_y, max_x, max_y, want_dpi, max_px);
     let to_pixel = |x: f64, y: f64| pj((x - min_x) * sx, (max_y - y) * sy);
     json!({ "pw": pw, "ph": ph, "dpi": ppm * 25.4, "intervalMm": w_mm / pw, "limited": limited,
         "corners": [to_pixel(min_x, min_y), to_pixel(max_x, max_y), to_pixel((min_x + max_x) / 2.0, (min_y + max_y) / 2.0)] })
+}
+
+/// Felder, die ein Zeichenwerkzeug zum Tippen hat (Schlüssel der Beschriftung, Art); null = kein Tippen möglich
+pub fn fields_for(tool: &str) -> Value {
+    let f = |list: &[(&str, &str)]| json!(list.iter().map(|(key, kind)| json!({ "key": key, "kind": kind })).collect::<Vec<_>>());
+    match tool {
+        "line" => f(&[("typed.len", "len"), ("typed.angle", "angle")]),
+        "rect" | "ellipse" | "slot" => f(&[("typed.w", "len"), ("typed.h", "len")]),
+        "polygon" | "star" | "ring" => f(&[("typed.dia", "len"), ("typed.angle", "angle")]),
+        "circle" => f(&[("typed.dia", "len")]),
+        _ => Value::Null,
+    }
+}
+
+/// Fräsrichtung aus Einstellung oder Projektdatei: "climb", "conventional" oder "" (wie bisher)
+pub fn clean_mill_dir(v: &Value) -> &'static str {
+    match v.as_str() {
+        Some("climb") => "climb",
+        Some("conventional") => "conventional",
+        _ => "",
+    }
 }
 
 const DIAL_MAKITA: [f64; 6] = [10000.0, 12000.0, 17000.0, 22000.0, 27000.0, 30000.0];
@@ -701,6 +732,21 @@ pub enum Job {
         dpi: f64,
         #[serde(rename = "maxPx")]
         max_px: f64,
+        /// auch den Maßstab Welt-Pixel → Bildpunkt (sx, sy) mitgeben (toPixel im Fenster)
+        #[serde(default)]
+        scale: bool,
+    },
+    /// Felder zum Tippen beim Zeichnen (fieldsFor in typedValues.ts); null = kein Tippen möglich
+    #[serde(rename = "fields")]
+    Fields {
+        #[serde(default)]
+        tool: Value,
+    },
+    /// Fräsrichtung einer Bearbeitung, gesäubert (cleanMillDir in millDir.ts)
+    #[serde(rename = "millDir")]
+    MillDir {
+        #[serde(default)]
+        v: Value,
     },
     #[serde(rename = "dial")]
     Dial { model: String, own: String, rpm: f64 },
@@ -727,7 +773,19 @@ pub fn run(job: &Job) -> Value {
         Job::Ring { outer, wall } => json!(ring_inner(*outer, *wall)),
         Job::CenterArc { c, start, mouse, ccw, snap_rad } => center_arc(*c, *start, *mouse, *ccw, *snap_rad),
         Job::StockFit { boxes, stock, gcode } => json!({ "outside": count_outside(boxes, *stock, 0.05), "deepest": deepest_z(gcode) }),
-        Job::RasterPlan { min_x, min_y, max_x, max_y, dpi, max_px } => raster_plan(*min_x, *min_y, *max_x, *max_y, *dpi, *max_px),
+        Job::RasterPlan { min_x, min_y, max_x, max_y, dpi, max_px, scale } => {
+            let mut r = raster_plan(*min_x, *min_y, *max_x, *max_y, *dpi, *max_px);
+            if *scale {
+                let (sx, sy) = raster_scale(*min_x, *min_y, *max_x, *max_y, *dpi, *max_px);
+                // keine endliche Zahl als Text wie String() im Fenster
+                let t = |v: f64| if v.is_finite() { json!(v) } else { json!(jsmath::js_num(v)) };
+                r["sx"] = t(sx);
+                r["sy"] = t(sy);
+            }
+            r
+        }
+        Job::Fields { tool } => fields_for(tool.as_str().unwrap_or("")),
+        Job::MillDir { v } => json!(clean_mill_dir(v)),
         Job::Dial { model, own, rpm } => match dial_table(model, own) {
             Some(t) if *rpm > 0.0 => dial_for(*rpm, &t),
             _ => Value::Null,
@@ -761,6 +819,26 @@ mod tests {
         for (_, cmd) in ALIASES {
             assert_eq!(parse_command(&first_alias(cmd).unwrap()), Some(*cmd));
         }
+    }
+
+    #[test]
+    fn typed_fields_mill_dir_and_raster_scale() {
+        assert_eq!(fields_for("line"), json!([{ "key": "typed.len", "kind": "len" }, { "key": "typed.angle", "kind": "angle" }]));
+        assert_eq!(fields_for("slot"), json!([{ "key": "typed.w", "kind": "len" }, { "key": "typed.h", "kind": "len" }]));
+        assert_eq!(fields_for("circle"), json!([{ "key": "typed.dia", "kind": "len" }]));
+        assert_eq!(fields_for("select"), Value::Null);
+        assert_eq!(clean_mill_dir(&json!("climb")), "climb");
+        assert_eq!(clean_mill_dir(&json!("conventional")), "conventional");
+        for v in [json!("Climb"), json!(1), Value::Null, json!({ "x": 1 })] {
+            assert_eq!(clean_mill_dir(&v), "");
+        }
+        // Maßstab: die Ecken landen auf dem Bildrand
+        let (sx, sy) = raster_scale(0.0, 0.0, 420.0, 594.0, 254.0, 8000.0);
+        let p = raster_plan(0.0, 0.0, 420.0, 594.0, 254.0, 8000.0);
+        assert!((420.0 * sx - p["pw"].as_f64().unwrap()).abs() < 1e-9);
+        assert!((594.0 * sy - p["ph"].as_f64().unwrap()).abs() < 1e-9);
+        let j: Job = serde_json::from_value(json!({ "op": "rasterPlan", "minX": 0, "minY": 0, "maxX": 10, "maxY": 10, "dpi": 254, "maxPx": 8000, "scale": true })).unwrap();
+        assert!(run(&j)["sx"].is_number());
     }
 
     #[test]

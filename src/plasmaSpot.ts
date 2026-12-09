@@ -11,6 +11,8 @@
  * The decision is worked out only in Rust (plasmaspot.rs, via plasmaCam.ts shapeOp); here the setting and its limits.
  * No machine code in here – plasmaCam.ts writes the G-code.
  */
+import { rustNow } from "./wasm/rustNow.ts";
+
 export type PlasmaOp = "auto" | "cut" | "spot" | "skip";
 export const PLASMA_OPS: PlasmaOp[] = ["auto", "cut", "spot", "skip"];
 export interface XY { x: number; y: number }
@@ -18,8 +20,14 @@ export interface XY { x: number; y: number }
 /** Spot time: at least 20 ms (shorter and no arc starts), at most 2 s (longer burns a hole) */
 export const SPOT_MS_MIN = 20, SPOT_MS_MAX = 2000;
 
-/** Setting of the shape, cleaned (it can come from a project file) */
+let warned = false;
+/** Setting of the shape, cleaned (it can come from a project file) – only Rust decides (plasmaspot.rs); without an answer "auto" */
 export function plasmaOpOf(shape: any): PlasmaOp {
   const v = shape?.plasmaOp;
-  return v === "cut" || v === "spot" || v === "skip" ? v : "auto";
+  let r: unknown[] | null = null;
+  try { r = rustNow<unknown[]>("plasma_spot_check", { calls: [["opOf", { plasmaOp: typeof v === "string" ? v : null }]] }); } catch { r = null; }
+  const x = Array.isArray(r) ? r[0] : null;
+  if (typeof x === "string" && (PLASMA_OPS as string[]).includes(x)) return x as PlasmaOp;
+  if (!warned) { warned = true; console.warn("plasmaOpOf: no usable answer from Rust (WebAssembly)"); }
+  return "auto";
 }

@@ -1521,10 +1521,171 @@ fn arc_to(d: &mut Drill, x0: f64, y0: f64, s: &[char], cw: bool) {
     d.path.push([x1, y1]);
 }
 
+// ---------------------------------------------------------------------------------------------------------------------
+// ERKENNEN: Ist der Text eine Bohrdatei oder Gerber? (Muster wie looksLikeExcellon / surelyExcellon / looksLikeGerber im
+// Fenster, von Hand nachgebaut: `\s` = Leerzeichen wie in JavaScript, `\b` = Wortgrenze, `\d` = 0–9)
+// ---------------------------------------------------------------------------------------------------------------------
+
+/// die ersten n UTF-16-Einheiten (wie `t.slice(0, n)`; ein Zeichen, das die Grenze überspannt, bleibt ganz – es ist nie
+/// Teil eines Musters)
+fn head_utf16(t: &str, n: usize) -> Vec<char> {
+    let mut used = 0;
+    t.chars().take_while(|c| {
+        let ok = used < n;
+        used += c.len_utf16();
+        ok
+    }).collect()
+}
+/// Stellen, an denen `(^|\n)` passt
+fn line_starts(c: &[char]) -> impl Iterator<Item = usize> + '_ {
+    std::iter::once(0).chain(c.iter().enumerate().filter(|(_, &x)| x == '\n').map(|(i, _)| i + 1))
+}
+fn has_at(c: &[char], i: usize, lit: &str) -> bool {
+    let mut k = i;
+    for x in lit.chars() {
+        if c.get(k) != Some(&x) {
+            return false;
+        }
+        k += 1;
+    }
+    true
+}
+fn digit(c: &[char], i: usize) -> bool {
+    c.get(i).is_some_and(|x| x.is_ascii_digit())
+}
+/// `\d+` ab i: Stelle dahinter, None = keine Ziffer
+fn digits(c: &[char], i: usize) -> Option<usize> {
+    let mut k = i;
+    while digit(c, k) {
+        k += 1;
+    }
+    (k > i).then_some(k)
+}
+/// Wortgrenze nach einem Wortzeichen an i − 1
+fn boundary(c: &[char], i: usize) -> bool {
+    !c.get(i).is_some_and(|&x| crate::gcodesim::word_char(x))
+}
+/// `(^|\n)\s*` gefolgt von etwas, das `rest` an der Stelle nach den Leerzeichen prüft
+fn line_ws(c: &[char], rest: impl Fn(usize) -> bool) -> bool {
+    line_starts(c).any(|s| {
+        let mut k = s;
+        while c.get(k).is_some_and(|&x| js_space(x)) {
+            k += 1;
+        }
+        rest(k)
+    })
+}
+/// `(^|\n)\s*M48\b`
+fn m48(c: &[char]) -> bool {
+    line_ws(c, |k| has_at(c, k, "M48") && boundary(c, k + 3))
+}
+
+/// Sieht der Text wie eine Bohrdatei (Excellon) aus?
+pub fn looks_like_excellon(t: &str) -> bool {
+    let h = head_utf16(t, 20000);
+    if m48(&h) {
+        return true;
+    }
+    // (^|\n)T\d+C[\d.] im Kopf und (^|\n)X[-+\d.] irgendwo
+    let tool = line_starts(&h).any(|s| h.get(s) == Some(&'T') && digits(&h, s + 1).is_some_and(|k| h.get(k) == Some(&'C') && h.get(k + 1).is_some_and(|x| x.is_ascii_digit() || *x == '.')));
+    if !tool {
+        return false;
+    }
+    let all: Vec<char> = t.chars().collect();
+    let found = line_starts(&all).any(|s| all.get(s) == Some(&'X') && all.get(s + 1).is_some_and(|x| x.is_ascii_digit() || matches!(x, '-' | '+' | '.')));
+    found
+}
+
+/// Für mehrdeutige Endungen (.nc, .tap): G-Code kennt M48 auch – hier muss ein Bohr-Kopf mit Einheit oder Werkzeug-Ø stehen
+pub fn surely_excellon(t: &str) -> bool {
+    let h = head_utf16(t, 4000);
+    // T\d+(F\d+)?(S\d+)?C[\d.]+
+    let tool = |k: usize| -> bool {
+        if h.get(k) != Some(&'T') {
+            return false;
+        }
+        let Some(mut i) = digits(&h, k + 1) else { return false };
+        for l in ['F', 'S'] {
+            if h.get(i) == Some(&l) {
+                match digits(&h, i + 1) {
+                    Some(j) => i = j,
+                    None => return false,
+                }
+            }
+        }
+        h.get(i) == Some(&'C') && h.get(i + 1).is_some_and(|x| x.is_ascii_digit() || *x == '.')
+    };
+    m48(&h)
+        && line_ws(&h, |k| ["METRIC", "INCH", "M71", "M72"].iter().any(|w| has_at(&h, k, w)) || tool(k))
+        && !line_ws(&h, |k| (has_at(&h, k, "G20") || has_at(&h, k, "G21")) && boundary(&h, k + 3))
+}
+
+/// Sieht der Text wie Gerber aus?
+pub fn looks_like_gerber(t: &str) -> bool {
+    let h = head_utf16(t, 20000);
+    let n = h.len();
+    // %FS[LTD]?[AI]X\d\d
+    let fs = (0..n).any(|i| {
+        if !has_at(&h, i, "%FS") {
+            return false;
+        }
+        let mut k = i + 3;
+        if h.get(k).is_some_and(|x| matches!(x, 'L' | 'T' | 'D')) {
+            k += 1;
+        }
+        h.get(k).is_some_and(|x| matches!(x, 'A' | 'I')) && h.get(k + 1) == Some(&'X') && digit(&h, k + 2) && digit(&h, k + 3)
+    });
+    if fs || (0..n).any(|i| has_at(&h, i, "%MOMM*%") || has_at(&h, i, "%MOIN*%")) {
+        return true;
+    }
+    // %ADD\d+ im Kopf und D0?[123]\* irgendwo
+    if !(0..n).any(|i| has_at(&h, i, "%ADD") && digit(&h, i + 4)) {
+        return false;
+    }
+    let all: Vec<char> = t.chars().collect();
+    (0..all.len()).any(|i| {
+        if all[i] != 'D' {
+            return false;
+        }
+        let d = |k: usize| all.get(k).is_some_and(|x| matches!(x, '1' | '2' | '3')) && all.get(k + 1) == Some(&'*');
+        d(i + 1) || (all.get(i + 1) == Some(&'0') && d(i + 2))
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::Value;
+
+    #[test]
+    fn recognise_drill_and_gerber_files() {
+        assert!(looks_like_excellon("M48\nMETRIC\nT1C0.8\n%\n"));
+        assert!(looks_like_excellon("; x\n  \t M48\n"));
+        assert!(!looks_like_excellon("M480\n"));
+        assert!(!looks_like_excellon("G0 M48\n"));
+        assert!(looks_like_excellon("T01C0.8\nX1Y2\n"));
+        assert!(!looks_like_excellon("T01C0.8\nY1X2\n"));
+        assert!(!looks_like_excellon("T01CX\nX1\n"));
+        assert!(looks_like_excellon(&("T1C.5\n".to_string() + &"a".repeat(30000) + "\nX-1")));
+        assert!(!looks_like_excellon(&("a".repeat(20000) + "\nM48\n")));
+        assert!(surely_excellon("M48\nMETRIC,TZ\nT1C0.8\n%\n"));
+        assert!(surely_excellon("M48\n T12F200S3C0.35\n"));
+        assert!(!surely_excellon("M48\nT12FC0.35\n"));
+        assert!(!surely_excellon("M48\nG21\nMETRIC\n"));
+        assert!(surely_excellon("M48\nG210\nMETRIC\n"));
+        assert!(!surely_excellon("G21\nM48\n"));
+        assert!(looks_like_gerber("%FSLAX24Y24*%"));
+        assert!(looks_like_gerber("%FSAX24Y24*%"));
+        assert!(!looks_like_gerber("%FSLX24Y24*%"));
+        assert!(looks_like_gerber("G04*\n%MOIN*%"));
+        assert!(looks_like_gerber("%ADD10C,0.5*%\nX1D01*"));
+        assert!(looks_like_gerber("%ADD10C,0.5*%\nX1D3*"));
+        assert!(!looks_like_gerber("%ADD10C,0.5*%\nX1D0*"));
+        assert!(!looks_like_gerber("%ADDX*%\nD01*"));
+        // Zeichen jenseits von UTF-16-Einheit 4000 zählen nicht (ein Emoji zählt doppelt)
+        assert!(!surely_excellon(&("M48\n".to_string() + &"😀".repeat(1998) + "\nMETRIC")));
+        assert!(surely_excellon(&("M48\n".to_string() + &"😀".repeat(1990) + "\nMETRIC")));
+    }
 
     #[test]
     fn small_pieces() {

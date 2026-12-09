@@ -221,6 +221,20 @@ fn num(v: f64) -> String {
     to_fixed(js_round(v * 1000.0) / 1000.0, 3)
 }
 
+/// Start-Werte einer Sperrzone (Höhe der Pratze, Luft darüber), wie KEEP_HEIGHT / KEEP_MARGIN im Fenster
+#[allow(dead_code)] // nur im Fenster (src-wasm, keep_out_values)
+pub const KEEP_HEIGHT: f64 = 15.0;
+#[allow(dead_code)]
+pub const KEEP_MARGIN: f64 = 5.0;
+
+/// Höhe und Luft einer Sperrzone aus der Datei abgesichert (wie `Number(…)` im Fenster; fehlt = NaN): Höhe keine endliche
+/// Zahl → Start-Wert, Luft keine endliche Zahl oder negativ → Start-Wert
+#[allow(dead_code)]
+pub fn keep_values(height: Option<&serde_json::Value>, margin: Option<&serde_json::Value>) -> (f64, f64) {
+    let (h, m) = (crate::jobtext::js_number(height), crate::jobtext::js_number(margin));
+    (if h.is_finite() { h } else { KEEP_HEIGHT }, if m.is_finite() && m >= 0.0 { m } else { KEEP_MARGIN })
+}
+
 /// Sperrzonen auf den fertigen G-Code anwenden. `radius` = Fräser-Radius (die Zone wird um ihn größer),
 /// `note` = Kommentar hinter jedem eingefügten Hub
 pub fn apply_keep_outs(gcode: &str, zones_in: &[Zone], radius: f64, note: &str) -> KeepResult {
@@ -432,6 +446,17 @@ mod tests {
 
     fn rect(x0: f64, y0: f64, x1: f64, y1: f64) -> Zone {
         Zone { pts: vec![Pt { x: x0, y: y0 }, Pt { x: x1, y: y0 }, Pt { x: x1, y: y1 }, Pt { x: x0, y: y1 }], height: 10.0, margin: 5.0 }
+    }
+
+    #[test]
+    fn keep_out_values() {
+        use serde_json::{json, Value};
+        assert_eq!(keep_values(Some(&json!(12)), Some(&json!(3))), (12.0, 3.0));
+        assert_eq!(keep_values(Some(&json!("8")), Some(&json!(-1))), (8.0, KEEP_MARGIN));
+        assert_eq!(keep_values(None, None), (KEEP_HEIGHT, KEEP_MARGIN));
+        // null wie Number(null) = 0, "NaN"/"Infinity" (keine endliche Zahl aus dem Fenster) = Start-Wert
+        assert_eq!(keep_values(Some(&Value::Null), Some(&json!("Infinity"))), (0.0, KEEP_MARGIN));
+        assert_eq!(keep_values(Some(&json!("NaN")), Some(&json!({}))), (KEEP_HEIGHT, KEEP_MARGIN));
     }
 
     /// von Hand: Pratze 40…60 × −10…10, 10 hoch, 5 Luft. Die Eilfahrt von X0 nach X100 auf Z5 geht mitten durch:

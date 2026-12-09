@@ -10,6 +10,7 @@
 import type { GObj } from "./gerber.ts";
 import type { P } from "../polyOffset.ts";
 import { rustNow } from "../wasm/rustNow.ts";
+import { pcbNow } from "./pcbRust.ts";
 
 export interface Bridge { x: number; y: number; gap: number }
 export interface IsoJob { objs: GObj[]; box: { x0: number; y0: number; x1: number; y1: number }; width: number; passes: number; overlap: number; step?: number }
@@ -25,8 +26,12 @@ export function isolate(job: IsoJob): IsoResult {
   return { ...r, minGap: r.minGap ?? Infinity };
 }
 
-/** Breite der Nut, die ein V-Stichel in dieser Tiefe schneidet (Schaftfräser: sein Ø) */
+/** für JSON: eine Zahl, die keine endliche ist, als Text (wie String()) – Rust liest sie mit Number() wie das Fenster */
+const plain = (v: unknown) => (typeof v === "number" && !Number.isFinite(v) ? String(v) : v);
+/** Breite der Nut, die ein V-Stichel in dieser Tiefe schneidet (Schaftfräser: sein Ø) – rechnet nur Rust (pcbjob.rs; keine
+ *  endliche Zahl kommt als Text). Ohne Antwort ein Fehler: dann entstehen keine Bahnen */
 export function cutWidth(tool: { type: string; diameter: number; angle: number; tipDia: number }, depth: number): number {
-  if (tool.type === "vbit" || tool.type === "chamfer" || tool.type === "countersink") return Math.min(tool.diameter, Math.max(0, tool.tipDia) + 2 * Math.abs(depth) * Math.tan(Math.max(1, Math.min(170, tool.angle)) * Math.PI / 360));
-  return tool.diameter;
+  const r = pcbNow<number | string>(["cutWidth", { type: tool?.type, diameter: plain(tool?.diameter), angle: plain(tool?.angle), tipDia: plain(tool?.tipDia) }, plain(depth)]);
+  if (typeof r !== "number" && typeof r !== "string") throw new Error("cutWidth: no answer from Rust (WebAssembly)");
+  return Number(r);
 }

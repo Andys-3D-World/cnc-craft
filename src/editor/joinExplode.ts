@@ -7,6 +7,7 @@
  *   Strecken (Stretch) alle Punkte in einem Rechteck wandern um (dx, dy), die anderen bleiben – Formen werden länger/kürzer.
  */
 import { path, pathOpNow, pts } from "./pathOpsRust.ts";
+import { rustNow } from "../wasm/rustNow.ts";
 
 export interface P { x: number; y: number }
 export interface Chain<T> { pts: P[]; closed: boolean; from: T[] }
@@ -21,18 +22,30 @@ export function joinOpen<T>(items: { ref: T; pts: P[] }[], tol: number): Chain<T
 export const explodePath = (p: P[], closed: boolean): [P, P][] => pathOpNow<[P, P][][]>({ op: "explode", list: [path({ pts: p, closed })] })[0];
 
 export interface Box { x0: number; y0: number; x1: number; y1: number }
-export const inBox = (p: P, b: Box) => p.x >= Math.min(b.x0, b.x1) && p.x <= Math.max(b.x0, b.x1) && p.y >= Math.min(b.y0, b.y1) && p.y <= Math.max(b.y0, b.y1);
+/** für JSON: eine Zahl, die keine endliche ist, als Text (wie String()) – Rust liest sie mit Number() wie das Fenster */
+const plain = (v: unknown) => (typeof v === "number" && !Number.isFinite(v) ? String(v) : v);
+const warned = new Set<string>();
+const noAnswer = (name: string) => { if (!warned.has(name)) { warned.add(name); console.warn(`${name}: no usable answer from Rust (WebAssembly)`); } };
+
+/** Liegt der Punkt im Rechteck (Rand zählt mit)? Sagt nur Rust (pathops.rs); ohne Antwort nein – dann wird nichts gestreckt */
+export function inBox(p: P, b: Box): boolean {
+  let r: unknown = null;
+  try { r = rustNow<boolean>("path_op_check", { job: { op: "inBox", p: { x: plain(p?.x), y: plain(p?.y) }, box: { x0: plain(b?.x0), y0: plain(b?.y0), x1: plain(b?.x1), y1: plain(b?.y1) } } }); } catch { r = null; }
+  if (typeof r === "boolean") return r;
+  noAnswer("inBox");
+  return false;
+}
 
 /** Punkte im Rechteck um (dx, dy) schieben; null = kein Punkt drin – rechnet nur Rust (pathops.rs) */
 export const stretchPoints = (p: P[], box: Box, dx: number, dy: number): P[] | null =>
   pathOpNow<(P[] | null)[]>({ op: "stretch", list: [pts(p)], box, dx, dy })[0];
 
-/** Skalieren mit Bezugsmaß: Faktor aus alter und neuer Länge (null = ungültig) */
-export function refFactor(refLen: number, newLen: number): number | null {
-  return refLen > 1e-12 && newLen > 0 && Number.isFinite(refLen) && Number.isFinite(newLen) ? newLen / refLen : null;
-}
-
-/** Ortho: Punkt waagerecht oder senkrecht zum Bezugspunkt ausrichten (je nachdem, was näher liegt) */
+/** Ortho: Punkt waagerecht oder senkrecht zum Bezugspunkt ausrichten (je nachdem, was näher liegt) – welche Richtung, sagt nur
+ *  Rust (editmath.rs); ohne Antwort bleibt der Punkt, wie er ist */
 export function orthoPoint(from: P, p: P): P {
-  return Math.abs(p.x - from.x) >= Math.abs(p.y - from.y) ? { x: p.x, y: from.y } : { x: from.x, y: p.y };
+  let h: unknown = null;
+  try { h = rustNow<boolean>("edit_math_check", { job: { op: "ortho", from: { x: plain(from?.x), y: plain(from?.y) }, p: { x: plain(p?.x), y: plain(p?.y) } } }); } catch { h = null; }
+  if (typeof h === "boolean") return h ? { x: p.x, y: from.y } : { x: from.x, y: p.y };
+  noAnswer("orthoPoint");
+  return { x: p.x, y: p.y };
 }

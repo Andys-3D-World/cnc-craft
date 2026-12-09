@@ -281,6 +281,34 @@ pub(crate) fn shape_of(t: &Tool) -> Shape {
 fn mirror(s: &Shape) -> Shape {
     Shape { a_l: s.a_r, a_r: s.a_l, t_l: s.t_r, t_r: s.t_l, ..*s }
 }
+/// Werkzeugform aus den Angaben der Platte (shapeOf im Fenster): (flache Breite, Schneidenradius, Kantenwinkel links,
+/// rechts in Grad; 90 = senkrecht). Stechen/Bohren flach, Drehmeißel nach Einstell- und Spitzenwinkel und Richtung.
+#[allow(clippy::too_many_arguments, dead_code)] // nur im Fenster (src-wasm, lathe_parts)
+pub fn tool_shape(kind: &str, hand: &str, nose: f64, kappa: f64, eps: f64, width: f64, dia: f64) -> (f64, f64, f64, f64) {
+    match kind {
+        "groove" => (width / 2.0, 0.0, 90.0, 90.0),
+        "drill" => (dia / 2.0, 0.0, 90.0, 90.0),
+        _ => {
+            let main = mn(90.0, kappa);
+            let back = mx(1.0, mn(90.0, 180.0 - kappa - eps));
+            match hand {
+                "N" => {
+                    let a = mn(90.0, (180.0 - eps) / 2.0);
+                    (0.0, nose, a, a)
+                }
+                "R" => (0.0, nose, main, back),
+                _ => (0.0, nose, back, main),
+            }
+        }
+    }
+}
+
+/// benötigte Leistung in W (Schruppen)
+#[allow(dead_code)]
+pub fn power_w(vc: f64, ap: f64, f: f64, kc: f64) -> f64 {
+    vc * ap * f * kc / 60.0
+}
+
 /// Abstand der programmierten Spitze von der Mitte des Schneidenradius
 pub(crate) fn ref_dz(t: &Tool) -> f64 {
     match t.kind.as_str() {
@@ -432,7 +460,7 @@ fn simplify(pts: &[P2], tol: f64) -> Vec<P2> {
 }
 
 /// Drehzahl aus Schnittgeschwindigkeit, begrenzt
-fn rpm_for(vc: f64, d: f64, max: f64) -> f64 {
+pub(crate) fn rpm_for(vc: f64, d: f64, max: f64) -> f64 {
     mx(1.0, js_round(mn(max, vc * 1000.0 / (std::f64::consts::PI * mx(0.5, d)))))
 }
 
@@ -1127,6 +1155,21 @@ mod tests {
         // 90 m/min an Ø 30: 90 000 / (π · 30) = 954,9 → 955 U/min; begrenzt auf 800
         assert_eq!(rpm_for(90.0, 30.0, 1500.0), 955.0);
         assert_eq!(rpm_for(90.0, 30.0, 800.0), 800.0);
+        assert!(rpm_for(90.0, 30.0, f64::NAN).is_nan());
+        assert_eq!(power_w(90.0, 0.5, 0.1, 2000.0), 150.0);
+    }
+
+    /// von Hand: CCMT 95°/80° rechts → hinten 180 − 95 − 80 = 5°; links gespiegelt; neutral (180 − 35) / 2 = 72,5°
+    #[test]
+    fn tool_shapes() {
+        assert_eq!(tool_shape("turn", "R", 0.4, 95.0, 80.0, 0.0, 0.0), (0.0, 0.4, 90.0, 5.0));
+        assert_eq!(tool_shape("turn", "L", 0.4, 95.0, 80.0, 0.0, 0.0), (0.0, 0.4, 5.0, 90.0));
+        assert_eq!(tool_shape("turn", "N", 0.2, 93.0, 35.0, 0.0, 0.0), (0.0, 0.2, 72.5, 72.5));
+        assert_eq!(tool_shape("groove", "N", 0.0, 90.0, 0.0, 2.0, 0.0), (1.0, 0.0, 90.0, 90.0));
+        assert_eq!(tool_shape("drill", "N", 0.0, 90.0, 0.0, 0.0, 5.0), (2.5, 0.0, 90.0, 90.0));
+        // sehr spitze Platte: hinten mindestens 1°; fehlender Winkel bleibt keine Zahl (wie Math.min im Fenster)
+        assert_eq!(tool_shape("turn", "R", 0.4, 95.0, 90.0, 0.0, 0.0).3, 1.0);
+        assert!(tool_shape("turn", "R", 0.4, f64::NAN, 80.0, 0.0, 0.0).2.is_nan());
     }
 
     /// Vergleich mit turn.ts: dieselben Fälle wie tests/latheRust.test.ts – Meldungen und G-Code genau gleich

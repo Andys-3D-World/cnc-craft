@@ -9,5 +9,17 @@ import { calcNow, maskRuns } from "../calcOpsRust.ts";
 export const largestTool = (mask: Uint8Array, w: number, h: number, share = 0.93): number =>
   calcNow({ op: "largestTool", w, h, runs: maskRuns(mask), share });
 
-/** kleinste Schrifthöhe (mm, Höhe der Großbuchstaben), bei der ein Fräser mit d mm durchpasst */
-export const minHeight = (d: number, toolPx: number, capPx: number) => (toolPx > 0.5 && capPx > 0 ? d * capPx / toolPx : Infinity);
+/** für JSON: eine Zahl, die keine endliche ist, als Text (wie String()) – Rust liest sie mit Number() wie das Fenster */
+const plain = (v: unknown) => (typeof v === "number" && !Number.isFinite(v) ? String(v) : v);
+let warned = false;
+/**
+ * kleinste Schrifthöhe (mm, Höhe der Großbuchstaben), bei der ein Fräser mit d mm durchpasst – rechnet nur Rust (calcops.rs,
+ * min_height; Infinity und NaN kommen als Text). Ohne Antwort Infinity: dann passt der Fräser nicht.
+ */
+export function minHeight(d: number, toolPx: number, capPx: number): number {
+  let r: unknown = null;
+  try { r = calcNow<unknown>({ op: "minHeight", d: plain(d), toolPx: plain(toolPx), capPx: plain(capPx) }); } catch { r = null; }
+  if (typeof r === "number" || typeof r === "string") return Number(r);
+  if (!warned) { warned = true; console.warn("minHeight: no usable answer from Rust (WebAssembly)"); }
+  return Infinity;
+}

@@ -19,20 +19,14 @@ export type FieldKind = "len" | "angle";
 /** key = Übersetzungs-Schlüssel der Feld-Beschriftung */
 export interface FieldSpec { key: string; kind: FieldKind }
 
-const LEN_ANGLE: FieldSpec[] = [{ key: "typed.len", kind: "len" }, { key: "typed.angle", kind: "angle" }];
-const W_H: FieldSpec[] = [{ key: "typed.w", kind: "len" }, { key: "typed.h", kind: "len" }];
-const DIA_ANGLE: FieldSpec[] = [{ key: "typed.dia", kind: "len" }, { key: "typed.angle", kind: "angle" }];
-const DIA: FieldSpec[] = [{ key: "typed.dia", kind: "len" }];
-
-/** Welche Felder ein Werkzeug hat – null: kein Tippen möglich */
+let fieldsWarned = false;
+/** Welche Felder ein Werkzeug hat – null: kein Tippen möglich. Sagt nur Rust (inputs.rs); ohne Antwort null */
 export function fieldsFor(tool: string): FieldSpec[] | null {
-  switch (tool) {
-    case "line": return LEN_ANGLE;
-    case "rect": case "ellipse": case "slot": return W_H;
-    case "polygon": case "star": case "ring": return DIA_ANGLE;
-    case "circle": return DIA;
-    default: return null;
-  }
+  let r: FieldSpec[] | null | undefined;
+  try { r = inputsOnly<FieldSpec[] | null>({ op: "fields", tool: typeof tool === "string" ? tool : null }); } catch { r = undefined; }
+  if (r === null || (Array.isArray(r) && r.every(f => typeof f?.key === "string" && (f.kind === "len" || f.kind === "angle")))) return r;
+  if (!fieldsWarned) { fieldsWarned = true; console.warn("fieldsFor: no usable answer from Rust (WebAssembly)"); }
+  return null;
 }
 
 // ---------------------------------------------------------------------

@@ -2,7 +2,7 @@
 import "./rustGen.ts"; // loads the WebAssembly (joining is calculated only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { explodePath, joinOpen, orthoPoint, refFactor, stretchPoints } from "../src/editor/joinExplode.ts";
+import { explodePath, joinOpen, orthoPoint, stretchPoints } from "../src/editor/joinExplode.ts";
 
 const P = (x: number, y: number) => ({ x, y });
 
@@ -38,9 +38,7 @@ test("Strecken: nur Punkte im Rechteck wandern", () => {
   assert.equal(stretchPoints([P(0, 0)], { x0: 5, y0: 5, x1: 6, y1: 6 }, 1, 1), null);
 });
 
-test("Bezugsmaß und Ortho", () => {
-  assert.equal(refFactor(50, 100), 2);
-  assert.equal(refFactor(0, 100), null);
+test("Ortho", () => {
   assert.deepEqual(orthoPoint(P(0, 0), P(10, 3)), P(10, 0));
   assert.deepEqual(orthoPoint(P(0, 0), P(2, -9)), P(0, -9));
 });

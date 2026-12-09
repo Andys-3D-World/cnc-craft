@@ -181,6 +181,11 @@ struct Bx {
     y1: f64,
 }
 
+/// Zahl für das Fenster: keine endliche (NaN, ±Infinity) als Text wie String() – JSON kennt sie nicht, Number() liest sie
+fn js_or_text(v: f64) -> Value {
+    if v.is_finite() { json!(v) } else { json!(jsmath::js_num(v)) }
+}
+
 /// Dieselben Befehle wie in der App (lib.rs), gleiche Namen und Argumente
 /// „want“ im Auftrag (nicht null): dann soll Rust rechnen und vergleichen
 fn want_of(a: &Value) -> Option<&Value> {
@@ -314,6 +319,23 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
                     json!(arr("dz")?.iter().map(|&d| lathe::tool_edge(&s, d)).collect::<Vec<_>>())
                 }
                 "refDz" => json!(lathe::ref_dz(&parse(a, "tool")?)),
+                // Werkzeugform, Drehzahl und Leistung für das Fenster (turn.ts); keine endliche Zahl als Text wie String()
+                "shape" => {
+                    // Zahlen wie im Fenster (Number(…): fehlt = NaN, keine endliche als Text)
+                    let t = &a["tool"];
+                    let n = |k: &str| jobtext::js_number(t.get(k));
+                    let s = |k: &str| t.get(k).and_then(Value::as_str).unwrap_or("");
+                    let (flat, nose, a_l, a_r) = lathe::tool_shape(s("type"), s("hand"), n("nose"), n("kappa"), n("eps"), n("width"), n("dia"));
+                    json!({ "flat": js_or_text(flat), "nose": js_or_text(nose), "aL": js_or_text(a_l), "aR": js_or_text(a_r) })
+                }
+                "rpm" => {
+                    let n = |k: &str| jobtext::js_number(a.get(k));
+                    js_or_text(lathe::rpm_for(n("vc"), n("d"), n("max")))
+                }
+                "power" => {
+                    let n = |k: &str| jobtext::js_number(a.get(k));
+                    js_or_text(lathe::power_w(n("vc"), n("ap"), n("f"), n("kc")))
+                }
                 "dilate" => json!(lathe::dilate(&arr("p")?, &grid()?, &shape()?)),
                 "sweep" => {
                     let mut s = arr("s")?;
@@ -380,6 +402,11 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
                 return Err("sketch_satisfied: invalid reference".into());
             }
             json!(sketchsolve::satisfied(&c, &shapes, a.get("tol").and_then(|v| v.as_f64()).unwrap_or(1e-3)))
+        }
+        // Umkreis durch drei Punkte (circumcircle im Fenster): k = null auf einer Geraden; keine endliche Zahl als Text
+        "sketch_circumcircle" => {
+            let p = |k: &str| sketchsolve::P { x: jobtext::js_number(a[k].get("x")), y: jobtext::js_number(a[k].get("y")) };
+            json!({ "k": sketchsolve::circumcircle(p("a"), p("b"), p("c")).map(|(c, r)| json!({ "c": { "x": js_or_text(c.x), "y": js_or_text(c.y) }, "r": js_or_text(r) })) })
         }
         "sketch_freedom" => {
             let shapes: sketchsolve::Shapes = parse(a, "shapes")?;
@@ -729,6 +756,11 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
                 let (i, center) = rotarystock::face_at(&fs, parse(a, "u")?);
                 json!({ "k": fs[i].k, "center": center })
             }
+            // Lage der Drehachse: Wörter X/Y/I/J für Achse entlang Y (toMachine) bzw. zurück (axesToMachine im Fenster)
+            "axes" => {
+                let lines: Vec<String> = parse(a, "lines")?;
+                json!(rotarywrap::remap_axes(&lines, a.get("toMachine").and_then(Value::as_bool).unwrap_or(true)))
+            }
             "mapSurfaceY" => json!(rotarywrap::map_surface_y(parse(a, "y")?, &parse(a, "o")?)),
             // Form des Rohteils für das Fenster (rotaryStock.ts): Zahlen, die keine endlichen sind, als Text
             "stock" => {
@@ -759,6 +791,11 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
         "post_keepouts" => {
             let zones: Vec<keepout::Zone> = parse(a, "zones")?;
             json!(keepout::apply_keep_outs(&parse::<String>(a, "gcode")?, &zones, parse(a, "radius")?, &parse::<String>(a, "note")?))
+        }
+        // Sperrzone: Höhe und Luft abgesichert (keepValues in keepOut.ts)
+        "keep_out_values" => {
+            let (height, margin) = keepout::keep_values(a.get("height"), a.get("margin"));
+            json!({ "height": height, "margin": margin })
         }
         // Vorschub in engen Kurven senken (G-Code einer Form)
         "feed_adapt" => json!(feedadapt::adapt_feed(&parse::<String>(a, "gcode")?, parse(a, "toolRadius")?, parse(a, "minPct")?)),
@@ -837,6 +874,8 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
         "node_graph_check" => nodegraph::evaluate(&parse(a, "job")?),
         "node_graph_place" => nodegraph::place(&parse(a, "job")?),
         "gcode_lint_check" => gcodelint::run(&parse(a, "job")?),
+        // Regeln je Maschinenart (lintKindOf in gcodeLint.ts)
+        "gcode_lint_kind" => json!(gcodelint::lint_kind_of(&parse::<String>(a, "mode")?)),
         "two_sided_clean" => json!(twosided::clean_setup(a.get("raw").unwrap_or(&Value::Null))),
         // Maschinenart je Bett (beds.ts): Arten aus der Projektdatei, nächstes Bett derselben Art
         "bed_modes_clean" => json!(bedmode::clean_modes(
