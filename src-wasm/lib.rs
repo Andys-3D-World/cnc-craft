@@ -149,6 +149,7 @@ pub mod svgdoc;
 #[path = "../src-tauri/src/milljob.rs"] pub mod milljob;
 #[path = "../src-tauri/src/twosidedjob.rs"] pub mod twosidedjob;
 #[path = "../src-tauri/src/toolgroups.rs"] pub mod toolgroups;
+#[path = "../src-tauri/src/toolmesh.rs"] pub mod toolmesh;
 #[path = "../src-tauri/src/testcard.rs"] pub mod testcard;
 #[path = "../src-tauri/src/cameramath.rs"] pub mod cameramath;
 #[path = "../src-tauri/src/splitbeam.rs"] pub mod splitbeam;
@@ -1137,6 +1138,11 @@ fn rotary_wrap(data: &[u8]) -> Result<Vec<u8>, String> {
 
 fn dispatch_bin(cmd: &str, data: &[u8]) -> Result<Vec<u8>, String> {
     match cmd {
+        // Fräser-Netz, Bohrer-Schneide und Werkzeug-Bild (toolmesh.rs) wie tool_mill / tool_cutter / tool_picture der
+        // Rust-Oberfläche – hier für den Fall ohne Oberfläche (Tests). Eingabe: der Auftrag als JSON, Antwort: {} und die Bytes
+        "toolmesh_mill" => Ok(bin_with_head(&json!({}), &[&toolmesh::mill_bytes(&serde_json::from_slice(data).map_err(|e| e.to_string())?)])),
+        "toolmesh_cutter" => Ok(bin_with_head(&json!({}), &[&toolmesh::cutter_bytes(&serde_json::from_slice(data).map_err(|e| e.to_string())?)])),
+        "toolmesh_picture" => Ok(bin_with_head(&json!({}), &[&toolmesh::picture(&serde_json::from_slice(data).map_err(|e| e.to_string())?)?])),
         // 3MF / OBJ einlesen (meshimport.rs, wie import_mesh_data in der App): meshBody aus stlMesh.ts. Antwort: Kopf
         // { err } (Fehler-Art, z. B. "badIndex line 3"; dann keine Daten) oder {}, dann die Eckpunkte als f32
         "import_mesh" => {

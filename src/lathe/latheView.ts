@@ -71,12 +71,9 @@ export class LatheView {
     const m = this.i >= 0 ? s.moves[Math.min(this.i, s.moves.length - 1)] : undefined, t = m?.tool ?? null;
     if (t !== this.tool) {
       this.tool = t;
-      // Bohrer: in der App rechnet Rust die Nuten – bis die Antwort da ist, fehlt er kurz, dann wird neu gezeichnet
+      // Bohrer: die Nuten rechnet Rust (toolmesh.rs)
       let drill: Float32Array | undefined;
-      if (t?.type === "drill") {
-        const d = drillSpec(t), r = rustCutter(d.outline, d.look, () => { this.tool = null; this.update(false); });
-        drill = r === "wait" ? new Float32Array(0) : r ?? undefined;
-      }
+      if (t?.type === "drill") { const d = drillSpec(t); drill = rustCutter(d.outline, d.look) ?? new Float32Array(0); }
       const q = t ? toolMeshes(t, s.side, drill) : { insert: EMPTY, holder: EMPTY };
       this.v.replace(IX.insert, q.insert.data, q.insert.index); this.v.replace(IX.holder, q.holder.data, q.holder.index);
     }

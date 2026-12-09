@@ -12,7 +12,6 @@ import type { Material } from "../materialView";
 import type { ToolHolder } from "./simCarve";
 import type { ToolGeom } from "../toolGraphics";
 import { profile } from "../view3d/carveSim";
-import { millToolMesh } from "./toolMesh.ts";
 import { rustMillMesh } from "../toolRust.ts";
 
 export interface MaterialView {
@@ -33,11 +32,10 @@ export interface MachineEnv { bedW: number; bedH: number; zones: { pts: { x: num
 // Laserkopf, Plasma-Brenner und Strahl baut Rust (src-ui/machmesh.rs)
 
 /**
- * Fräser mit Nuten, Schaft, Spannmutter und Spindel; der Umriss ist derselbe, mit dem gefräst wird.
- * In der App rechnet Rust (toolmesh.rs) – bis die Antwort da ist, fehlt der Fräser für einen Augenblick, dann ruft
- * es `ready`. Im Browser rechnet toolMesh.ts sofort.
+ * Fräser mit Nuten, Schaft, Spannmutter und Spindel; der Umriss ist derselbe, mit dem gefräst wird. Rust rechnet sofort
+ * (toolmesh.rs über toolRust.ts); ohne Antwort fehlt nur das Bild des Fräsers.
  */
-export function toolMesh(tl: ToolGeom | null, hd: ToolHolder, ready: () => void): { solid: Float32Array; ghost: Float32Array } {
+export function toolMesh(tl: ToolGeom | null, hd: ToolHolder): { solid: Float32Array; ghost: Float32Array } {
   const f = profile(tl), R = hd.R;
   const outline: [number, number][] = [];
   for (let k = 0; k <= 14; k++) {
@@ -45,9 +43,7 @@ export function toolMesh(tl: ToolGeom | null, hd: ToolHolder, ready: () => void)
     outline.push([r, Number.isFinite(z) ? Math.min(z, hd.fluteLen) : 0]);
   }
   outline.push([R, hd.fluteLen]);
-  const fast = rustMillMesh(tl, hd, outline, ready);
-  if (fast === "wait") return { solid: new Float32Array(0), ghost: new Float32Array(0) };
-  return fast ?? millToolMesh(tl, hd, outline);
+  return rustMillMesh(tl, hd, outline) ?? { solid: new Float32Array(0), ghost: new Float32Array(0) };
 }
 
 interface RustSimMaterial {
@@ -161,7 +157,7 @@ export class MaterialRendererRust {
       if (tool) {
         const tk = tool.kind, key = tk === "mill" ? tool.holder : tk;
         if (this.meshKey !== key) {
-          const ms = tk === "mill" ? toolMesh(tool.geom, tool.holder, () => { this.meshKey = null; this.onReady?.(); }) : this.head(tk);
+          const ms = tk === "mill" ? toolMesh(tool.geom, tool.holder) : this.head(tk);
           const beam = tk === "mill" ? new Float32Array(0) : this.ui.machine_part("beam", JSON.stringify({ kind: tk })) as Float32Array;
           const all = new Float32Array(ms.solid.length + ms.ghost.length + beam.length);
           all.set(ms.solid); all.set(ms.ghost, ms.solid.length); all.set(beam, ms.solid.length + ms.ghost.length);

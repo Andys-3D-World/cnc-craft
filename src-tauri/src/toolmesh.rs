@@ -485,9 +485,30 @@ mod tests {
         assert!((r - 3.0).abs() < 1e-5, "radius {r}");
         assert_eq!(z0, 0.0);
         assert!((z1 - 22.0).abs() < 1e-5);
-        // dieselben Zahlen prüft tests/toolMesh.test.ts für die TypeScript-Rechnung
+        // dieselben Zahlen wie früher die TypeScript-Rechnung (sim/toolMesh.ts)
         assert_eq!(n, 7488);
         assert!((sum - 100366.57).abs() < 0.5, "sum {sum}");
+    }
+
+    #[test]
+    fn flutes_run_out_at_the_top_the_last_ring_is_a_full_circle() {
+        let mut out = Vec::new();
+        cutter_mesh(&mut out, &FLAT, &cutter_look(Some(&tool("endmill", 3.0, "up")), 3.0, 22.0), [1.0, 1.0, 1.0], 2.0);
+        for v in out.chunks_exact(10).filter(|v| (v[2] as f64 - 22.0).abs() < 1e-5) {
+            assert!(((v[0] as f64).hypot(v[1] as f64) - 3.0).abs() < 1e-5);
+        }
+    }
+
+    #[test]
+    fn sweep_without_flutes_is_a_plain_body_of_revolution() {
+        let mut out = Vec::new();
+        sweep(&mut out, &[[2.0, 0.0], [2.0, 5.0]], 12, [1.0, 1.0, 1.0], 1.0, None);
+        assert_eq!(out.len(), 12 * 6 * 10);
+        for v in out.chunks_exact(10) {
+            assert!(((v[0] as f64).hypot(v[1] as f64) - 2.0).abs() < 1e-5);
+            assert!(v[5].abs() < 1e-6, "wall normal is level");
+            assert!(v[0] * v[3] + v[1] * v[4] > 1.99, "normal points outwards");
+        }
     }
 
     #[test]

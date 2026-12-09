@@ -3,9 +3,8 @@
  * und das Drehteil rechnet nur Rust (src-tauri/src/lathesim.rs, im Fenster als WebAssembly). Tests: tests/latheSim.test.ts.
  * Welt der 3D-Ansicht: x = Drehachse (rechts = Reitstock), −y = vorne beim Bediener, z = oben.
  */
-import { cutterMesh } from "../sim/toolMesh.ts";
 import { refDz, type LathePlan, type LatheTool } from "./turn.ts";
-import { rustLathePart } from "../toolRust.ts";
+import { rustCutter, rustLathePart } from "../toolRust.ts";
 
 export interface TurnMove { z0: number; r0: number; z1: number; r1: number; rapid: boolean; tool: LatheTool | null; line: number }
 export interface TurnStock { R: number; front: number; stickOut: number }
@@ -71,7 +70,7 @@ class Builder {
       this.poly([[a[0], a[1], z0], [b[0], b[1], z0], [b[0], b[1], z1], [a[0], a[1], z1]], [(b[1] - a[1]) / l, -(b[0] - a[0]) / l, 0]);
     }
   }
-  /** Dreiecke aus sim/toolMesh.ts (je Ecke 10 Zahlen, Achse entlang z) übernehmen – hier liegt die Achse entlang x */
+  /** Dreiecke aus toolmesh.rs (je Ecke 10 Zahlen, Achse entlang z) übernehmen – hier liegt die Achse entlang x */
   swept(v: ArrayLike<number>) {
     const o = this.d.length / 8;
     for (let i = 0; i < v.length; i += 10) { this.d.push(v[i + 2], v[i], v[i + 1], v[i + 5], v[i + 3], v[i + 4], 0, 0); this.ix.push(o + i / 10); }
@@ -144,10 +143,9 @@ export function toolMeshes(t: LatheTool, side: -1 | 1, drill?: ArrayLike<number>
   if (rs?.length === 2) return { insert: rs[0], holder: rs[1] };
   const ins = new Builder(), hol = new Builder();
   if (t.type === "drill") {
-    // drill = fertig gerechneter Bohrer (in der App aus Rust), sonst hier rechnen
-    const d = drillSpec(t), v: number[] = [];
-    if (!drill) cutterMesh(v, d.outline, d.look, [1, 1, 1], 1);
-    ins.swept(drill ?? v);
+    // drill = fertig gerechneter Bohrer, sonst hier aus Rust (toolmesh.rs) holen
+    const d = drillSpec(t);
+    ins.swept(drill ?? rustCutter(d.outline, d.look) ?? []);
     const x = d.len; hol.turn(x, 0, x, d.R + 8, 40); hol.turn(x, d.R + 8, x + 34, d.R + 8, 40);
     return { insert: ins.done(), holder: hol.done() };
   }
