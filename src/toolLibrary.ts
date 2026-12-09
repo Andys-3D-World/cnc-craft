@@ -22,9 +22,8 @@ import { Coating } from "./toolCoating";
 import { stamp, noteRemoved, noteOrder, sortByOrder } from "./syncStamp";
 import { fmtDia } from "./units";
 import { dialFor, dialTable, RIGIDITIES, ROUTER_MODELS, type DialPos, type Rigidity, type RouterModel } from "./routerDial";
-import { checkCutData } from "./cutDataRust";
 import { cleanListInRust } from "./layerCutsRust";
-import { rustOnly } from "./wasm/rustNow";
+import { rustNow, rustOnly } from "./wasm/rustNow";
 
 export type { ToolType, Helix } from "./toolGraphics";
 export type ToolMat = "carbide" | "hss";
@@ -126,37 +125,35 @@ const BUILTIN_MATERIALS: Material[] = [
 ];
 const KEY_MATERIALS = "cnc_craft_materials";
 
-/** Werte in sinnvolle Grenzen bringen (auch für Daten aus Dateien) */
-function cleanValues(x: any, d: MaterialValues): MaterialValues {
-  const n = (v: any, def: number, min: number, max: number) => (Number.isFinite(+v) && +v > 0 ? Math.min(max, Math.max(min, +v)) : def);
-  return { vc: n(x?.vc, d.vc, 5, 3000), fzK: n(x?.fzK, d.fzK, 0.0005, 0.2), fzMax: n(x?.fzMax, d.fzMax, 0.002, 1), ap: n(x?.ap, d.ap, 0.02, 3) };
-}
-
 function readMaterialsData(): any {
   let data: any = {};
   try { data = JSON.parse(localStorage.getItem(KEY_MATERIALS) || "{}") || {}; } catch { /* egal */ }
   return data;
 }
 
-/** Material-Liste aus dem gespeicherten Stand { edits, custom } (eingebaute mit Änderungen, eigene dazu) */
-export function materialsFrom(data: any): Material[] {
-  data = data || {};
-  const edits = data.edits && typeof data.edits === "object" ? data.edits : {};
-  const list: Material[] = BUILTIN_MATERIALS.map(m => ({ ...m, ...(edits[m.id] ? cleanValues(edits[m.id], m) : {}) }));
-  if (Array.isArray(data.custom)) {
-    for (const c of data.custom.slice(0, 100)) {
-      const id = String(c?.id || "").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 40);
-      if (!id.startsWith("c_") || list.some(m => m.id === id)) continue;
-      list.push({ id, name: String(c.name || "?").slice(0, 60), custom: true, ...cleanValues(c, BUILTIN_MATERIALS[0]) });
-    }
-  }
-  return list;
+/**
+ * Material-Liste aus dem gespeicherten Stand { edits, custom } (eingebaute mit Änderungen, eigene dazu) – nur Rust
+ * (src-tauri/src/cutdata.rs, op materials). null = keine Antwort
+ */
+export function materialsFrom(data: any): Material[] | null {
+  const r = rustNow<Material[]>("cut_data_check", { job: { op: "materials", data: JSON.parse(JSON.stringify(data ?? null)) } });
+  if (!Array.isArray(r) || !r.every(m => typeof m?.id === "string" && [m.vc, m.fzK, m.fzMax, m.ap].every(Number.isFinite))) return null;
+  // Felder in der gewohnten Reihenfolge (so bleiben gespeicherte Stände und Vergleiche gleich)
+  return r.map(m => ({ id: m.id, ...(m.custom ? { name: m.name, custom: true } : {}), vc: m.vc, fzK: m.fzK, fzMax: m.fzMax, ap: m.ap }));
 }
 
-/** Alle Materialien (eingebaut + eigene) – wird an Ort und Stelle geändert, Importe bleiben gültig */
-export const MATERIALS: Material[] = materialsFrom(readMaterialsData());
-// Rust liest denselben Stand (nur Vergleich)
-checkCutData({ op: "materials", data: readMaterialsData() }, MATERIALS);
+/**
+ * Alle Materialien (eingebaut + eigene) – wird an Ort und Stelle geändert, Importe bleiben gültig. Beim Laden der Datei
+ * gibt es Rust noch nicht: zuerst die eingebauten, initToolLibrary() liest dann den gespeicherten Stand über Rust
+ */
+export const MATERIALS: Material[] = BUILTIN_MATERIALS.map(m => ({ ...m }));
+
+/** Gespeicherten Stand über Rust lesen (nach dem Laden des WebAssembly); ohne Antwort bleiben die eingebauten */
+function loadMaterials() {
+  const list = materialsFrom(readMaterialsData());
+  if (list) MATERIALS.splice(0, MATERIALS.length, ...list);
+  else console.warn("materials: no answer from Rust (WebAssembly) – only the built-in materials");
+}
 
 function saveMaterials() {
   const edits: Record<string, MaterialValues> = {};
@@ -183,7 +180,10 @@ export function materialEdited(id: string): boolean {
 export function setMaterial(id: string, v: Partial<MaterialValues> & { name?: string }) {
   const m = MATERIALS.find(x => x.id === id);
   if (!m) return;
-  Object.assign(m, cleanValues({ ...m, ...v }, m));
+  // Werte in sinnvolle Grenzen bringen, ungültige Felder behalten den bisherigen Wert – nur Rust (cutdata.rs, op clean)
+  const c = rustNow<MaterialValues>("cut_data_check", { job: { op: "clean", x: JSON.parse(JSON.stringify({ ...m, ...v })), d: [m.vc, m.fzK, m.fzMax, m.ap] } });
+  if (!c || ![c.vc, c.fzK, c.fzMax, c.ap].every(Number.isFinite)) { console.warn("materials: no answer from Rust (WebAssembly) – values not changed"); return; }
+  Object.assign(m, c);
   if (m.custom && typeof v.name === "string") m.name = v.name.trim().slice(0, 60) || m.name;
   saveMaterials();
 }
@@ -250,6 +250,7 @@ let tools: MillingTool[] = [];
 // ---------------------------------------------------------------------
 
 export function initToolLibrary() {
+  loadMaterials();
   try {
     const raw = localStorage.getItem(KEY_SETTINGS);
     if (raw) Object.assign(toolSettings, JSON.parse(raw));

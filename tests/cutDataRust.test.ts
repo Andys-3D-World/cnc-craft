@@ -1,7 +1,8 @@
 import "./rustGen.ts"; // loads the WebAssembly (stored lists are checked only in Rust)
-// Cutting values: TypeScript (src/toolLibrary.ts: calcCutData, materialsFrom, sanitize; src/millProfiles.ts) and Rust
+// Cutting values: TypeScript (src/toolLibrary.ts: calcCutData, sanitize; src/millProfiles.ts) and Rust
 // (src-tauri/src/cutdata.rs) must give the same values. This test pins the TypeScript answers in
-// tests/fixtures/cutdata-cases.json.gz; `cargo test same_cut_data` runs the same jobs in Rust.
+// tests/fixtures/cutdata-cases.json.gz; `cargo test same_cut_data` runs the same jobs in Rust. The material list
+// (materialsFrom) is only in Rust now: its pinned answers stay, materialsFrom asks the WebAssembly.
 // After a wanted change: UPDATE_FIXTURES=1 node --test tests/cutDataRust.test.ts
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -79,7 +80,7 @@ test("cutting values: pinned result for Rust (cutdata-cases.json.gz)", () => {
 
   // ---- Rechner ----
   // der Rechner nimmt immer die Liste des Fensters (MATERIALS) – ein eigenes Material kommt dort dazu
-  tl.MATERIALS.push(...tl.materialsFrom({ custom: [{ id: "c_test", vc: 420, fzK: 0.019, fzMax: 0.18, ap: 0.7 }] }).filter(m => m.custom));
+  tl.MATERIALS.push(...tl.materialsFrom({ custom: [{ id: "c_test", vc: 420, fzK: 0.019, fzMax: 0.18, ap: 0.7 }] })!.filter(m => m.custom));
   const list = tl.MATERIALS;
   const calc = (name: string, tool: any, material: string, st: any) => add("calc: " + name, { op: "calc", tool, materials: list, material, st }, tl.calcCutData(tool, material, st));
   const normal = { minRpm: 0, maxRpm: 24000, maxFeed: 3000, rigid: "normal" };

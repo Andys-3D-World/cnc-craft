@@ -580,6 +580,9 @@ pub enum Job {
     Resolve { raw: Value, tool: Value, st: Limits },
     #[serde(rename = "fits")]
     Fits { profile: Value, diameter: f64 },
+    /// Werte eines Materials von Hand geändert: x = neue Werte, d = bisherige (vc, fzK, fzMax, ap) für ungültige Felder
+    #[serde(rename = "clean")]
+    Clean { x: Value, d: [f64; 4] },
 }
 
 pub fn run(job: &Job) -> Value {
@@ -591,6 +594,10 @@ pub fn run(job: &Job) -> Value {
         Job::Make { tool, v, st, rest } => make_cut_data(tool, v, rest.get("label"), rest.get("src"), st),
         Job::Resolve { raw, tool, st } => resolve_cut(raw, tool, st),
         Job::Fits { profile, diameter } => json!(profile_fits_diameter(profile, *diameter)),
+        Job::Clean { x, d } => {
+            let v = clean_values(Some(x), *d);
+            json!({ "vc": v[0], "fzK": v[1], "fzMax": v[2], "ap": v[3] })
+        }
     }
 }
 
@@ -606,6 +613,17 @@ mod tests {
         name: String,
         job: Value,
         want: Value,
+    }
+
+    #[test]
+    fn clean_keeps_good_values_clamps_and_falls_back_to_the_old_ones() {
+        let job = |x: Value| serde_json::from_value::<Job>(json!({ "op": "clean", "x": x, "d": [500.0, 0.02, 0.2, 0.6] })).unwrap();
+        // gültig: bleibt; zu groß / zu klein: an die Grenze
+        assert_eq!(run(&job(json!({ "vc": 700, "fzK": 0.03, "fzMax": 0.3, "ap": 1.2 }))), json!({ "vc": 700.0, "fzK": 0.03, "fzMax": 0.3, "ap": 1.2 }));
+        assert_eq!(run(&job(json!({ "vc": 99999, "fzK": 0.0001, "fzMax": "5", "ap": 0.001 }))), json!({ "vc": 3000.0, "fzK": 0.0005, "fzMax": 1.0, "ap": 0.02 }));
+        // keine Zahl, 0, negativ, fehlend: der bisherige Wert
+        assert_eq!(run(&job(json!({ "vc": "x", "fzK": 0, "fzMax": -1 }))), json!({ "vc": 500.0, "fzK": 0.02, "fzMax": 0.2, "ap": 0.6 }));
+        assert_eq!(run(&job(json!(null))), json!({ "vc": 500.0, "fzK": 0.02, "fzMax": 0.2, "ap": 0.6 }));
     }
 
     #[test]
