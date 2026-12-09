@@ -103,10 +103,8 @@ pub fn gen_open(host: JsValue, ty: JsValue, lg: JsValue, finish: JsValue) -> Res
         let made = new_shapes(g, &before)?;
         check_made(g, &made, &l2)?;
         if settings.is_truthy() {
-            // Rust kennzeichnet (genRunRust.ts)
-            let (g3, m3, t3, s3) = (g.clone(), made.clone(), t2.clone(), settings.clone());
-            let ts = Closure::<dyn Fn() -> R<JsValue>>::new(move || g3.c("tagRun", &[m3.clone().into(), t3.clone(), s3.clone()])).into_js_value();
-            g.c("tagNow", &[made.into(), t2.clone(), settings, ts])?;
+            // nur Rust kennzeichnet (genRunRust.ts tagNow)
+            g.c("tagNow", &[made.into(), t2.clone(), settings])?;
         }
         fcall(&finish, &JsValue::NULL, &[], "finish").map(|_| ())
     })
@@ -190,11 +188,8 @@ pub fn gen_edit(host: JsValue, gen: JsValue, lg: JsValue, finish: JsValue) -> Re
     if parts.length() == 0 || !known(&g, &ty) {
         return Ok(());
     }
-    // Rust und Fenster prüfen beide (genRunRust.ts)
-    let p2 = parts.clone();
-    let g2 = g.clone();
-    let ts = Closure::<dyn Fn() -> R<JsValue>>::new(move || g2.c("checkRun", &[p2.clone().into()])).into_js_value();
-    let check = g.c("checkRunNow", &[parts.clone().into(), ts])?;
+    // nur Rust prüft (genRunRust.ts checkRunNow)
+    let check = g.c("checkRunNow", &[parts.clone().into()])?;
     let mut elsewhere = 0.0;
     let (n, act) = (jnum(&g.c("bedCount", &[])?), g.c("activeBed", &[])?);
     let mut i = 0.0;
@@ -237,32 +232,16 @@ pub fn gen_edit(host: JsValue, gen: JsValue, lg: JsValue, finish: JsValue) -> Re
             let old = parts_now()?;
             if made.length() > 0 && old.length() > 0 {
                 let roles: Array = made.iter().map(|s| g.c("roleOf", &[s]).unwrap_or(JsValue::UNDEFINED)).collect();
-                let copy = |v: JsValue| g.c("copy", &[v]);
-                let all = pget(st, "shapes")?;
-                let job = if g.c("importInApp", &[])?.is_truthy() && !g.c("tooBig", &[all.clone()])?.is_truthy() {
-                    let s_or_null = if settings.is_undefined() || settings.is_null() { JsValue::NULL } else { settings.clone() };
-                    Some(obj(&[
-                        ("op", "edit".into()),
-                        ("old", copy(old.clone().into())?),
-                        ("made", copy(made.clone().into())?),
-                        ("all", copy(all.clone())?),
-                        ("angle", ang4.clone()),
-                        ("type", ty4.clone()),
-                        ("settings", copy(s_or_null)?),
-                        ("roles", roles.clone().into()),
-                    ]))
-                } else {
-                    None
-                };
-                g.c("carrySettings", &[old.clone().into(), made.clone().into()])?;
-                let replaced = g.c("replaceRun", &[pget(st, "shapes")?, ids_of(&old)?.into(), made.clone().into(), ang4.clone()])?;
-                set(st, "shapes", replaced);
-                let id = if settings.is_truthy() { g.c("tagRun", &[made.clone().into(), ty4.clone(), settings.clone(), roles.into()])? } else { JsValue::NULL };
-                if let Some(job) = job {
-                    // Rust rechnet nach (nur Vergleich)
-                    let want = obj(&[("list", copy(pget(st, "shapes")?)?), ("made", copy(made.clone().into())?), ("id", id.clone())]);
-                    g.c("checkGenRun", &[spread_with(&job, &[("id", id)]), want])?;
+                // nur Rust: übertragen, ersetzen, kennzeichnen (genRunRust.ts editNow); ohne Antwort bleibt die Zeichnung wie vorher
+                let s_or_null = if settings.is_truthy() { settings.clone() } else { JsValue::NULL };
+                let r = g.c("editNow", &[old.clone().into(), made.clone().into(), pget(st, "shapes")?, ang4.clone(), ty4.clone(), s_or_null, roles.into()])?;
+                if !r.is_truthy() {
+                    let all: Array = items(&pget(st, "shapes")?)?.iter().filter(|s| !made.iter().any(|m| get(&m, "id") == get(s, "id"))).collect();
+                    set(st, "shapes", JsValue::from(all));
+                    log(&lg4, g.tw("edit.noRust", &[])?)?;
+                    return fcall(&fin4, &JsValue::NULL, &[], "finish").map(|_| ());
                 }
+                set(st, "shapes", pget(&r, "list")?);
                 g.c("relinkGenerated", &[old.clone().into(), made.clone().into()])?; // verknüpfte Kopien zeigen die neuen Teile
                 set(st, "selectedShapeIds", made.iter().map(|s| get(&s, "id")).collect::<Array>());
                 log(&lg4, g.tw("gen.replaced", &[("old", old.length().into()), ("n", made.length().into())])?)?;

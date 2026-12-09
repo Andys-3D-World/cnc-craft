@@ -370,23 +370,40 @@ pub fn replace_run(all: &[Value], old_ids: &[Value], made: &mut [Value], angle: 
 #[derive(Deserialize)]
 #[serde(tag = "op")]
 pub enum Job {
+    /// roles: Rollen von vor dem Übertragen der Einstellungen (fehlt = die Rolle der Form selbst)
     #[serde(rename = "tag")]
-    Tag { made: Vec<Value>, #[serde(rename = "type")] ty: String, settings: Value, id: Value },
+    Tag { made: Vec<Value>, #[serde(rename = "type")] ty: String, settings: Value, id: Value, #[serde(default)] roles: Option<Vec<Value>> },
     #[serde(rename = "check")]
     Check { parts: Vec<Value> },
     /// OK beim Bearbeiten: übertragen, ersetzen, kennzeichnen (settings null = nicht kennzeichnen)
+    /// Einstellungen der alten Formen auf die neuen übertragen (Antwort: made)
+    #[serde(rename = "carry")]
+    Carry { old: Vec<Value>, made: Vec<Value> },
+    /// Lauf in der Liste ersetzen, ohne Übertragen und Kennzeichnen (Antwort: { list, made })
+    #[serde(rename = "replace")]
+    Replace { all: Vec<Value>, #[serde(rename = "oldIds")] old_ids: Vec<Value>, made: Vec<Value>, angle: f64 },
     #[serde(rename = "edit")]
     Edit { old: Vec<Value>, made: Vec<Value>, all: Vec<Value>, angle: f64, #[serde(rename = "type")] ty: String, settings: Value, roles: Vec<Value>, id: Value },
 }
 
 pub fn run(job: &Job) -> Value {
     let r: Result<Value, String> = (|| match job {
-        Job::Tag { made, ty, settings, id } => {
+        Job::Tag { made, ty, settings, id, roles } => {
             let mut m = made.clone();
-            let got = tag_run(&mut m, ty, settings, None, id)?;
+            let got = tag_run(&mut m, ty, settings, roles.as_deref(), id)?;
             Ok(json!({ "id": got, "made": m }))
         }
         Job::Check { parts } => check_run(parts),
+        Job::Carry { old, made } => {
+            let mut m = made.clone();
+            carry_settings(old, &mut m);
+            Ok(json!(m))
+        }
+        Job::Replace { all, old_ids, made, angle } => {
+            let mut m = made.clone();
+            let list = replace_run(all, old_ids, &mut m, *angle);
+            Ok(json!({ "list": list, "made": m }))
+        }
         Job::Edit { old, made, all, angle, ty, settings, roles, id } => {
             let mut m = made.clone();
             carry_settings(old, &mut m);

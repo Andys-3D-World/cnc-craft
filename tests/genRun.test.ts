@@ -1,7 +1,8 @@
 // Tests für „Mit Generator bearbeiten“ – laufen mit `npm test`
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { carrySettings, checkRun, imageOfShape, loadSettings, matchDefaults, readGen, replaceRun, roleOf, sanitizeSettings, saveSettings, tagRun, takeSettings, withSettings } from "../src/editor/genRun.ts";
+import { imageOfShape, loadSettings, matchDefaults, readGen, roleOf, sanitizeSettings, saveSettings, takeSettings, withSettings } from "../src/editor/genRun.ts";
+import { carrySettings, checkRun, replaceRun, tagRun } from "./camParts.ts"; // only in Rust (genrun.rs)
 import { createCircle, createPolyline, groupBounds, rotateShape, translateShape } from "../src/shapeTransform.ts";
 
 const rect = (x: number, y: number, w: number, h: number, mode = "outside", extra: any = {}) =>

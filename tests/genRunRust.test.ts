@@ -1,5 +1,6 @@
-// Editing a generator run again: TypeScript (src/editor/genRun.ts) and Rust (src-tauri/src/genrun.rs) must tag runs, check
-// them and carry settings over / replace them the same way. The run id is random in the window (newId); here it is replaced
+// Editing a generator run again: tagging, checking, carrying settings over and replacing are only in Rust now
+// (src-tauri/src/genrun.rs; the window asks it in genRunRust.ts). The pinned answers were recorded from the former
+// TypeScript (src/editor/genRun.ts, removed 9.12.2026); tests/camParts.ts gives the old names on Rust. The run id is random in the window (newId); here it is replaced
 // by a fixed one after each run, so the pinned file stays the same. Pinned in tests/fixtures/genrun-cases.json.gz;
 // `cargo test same_generator_runs` runs the same jobs in Rust.
 // After a wanted change: UPDATE_FIXTURES=1 node --test tests/genRunRust.test.ts
@@ -7,7 +8,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { carrySettings, checkRun, replaceRun, roleOf, tagRun } from "../src/editor/genRun.ts";
+import { roleOf } from "../src/editor/genRun.ts";
+import { carrySettings, checkRun, replaceRun, tagRun } from "./camParts.ts";
 import { createCircle, createPolyline, MM_TO_PIXEL as PX, rotateShape, translateShape } from "../src/shapeTransform.ts";
 
 const file = new URL("./fixtures/genrun-cases.json.gz", import.meta.url);

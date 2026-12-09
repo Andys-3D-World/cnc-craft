@@ -13,11 +13,10 @@ import { bedCount, activeBed, bedShapes } from "./beds";
 import { t } from "../i18n/i18n";
 import { rustUiNow } from "../rustUi";
 import { polishGenDialogSoon } from "../ui/genDialog";
-import { carrySettings, checkRun, imageOfShape, readGen, replaceRun, roleOf, tagRun, takeSettings, withSettings, type GenInfo } from "./genRun";
+import { imageOfShape, readGen, roleOf, takeSettings, withSettings, type GenInfo } from "./genRun";
 import { openBoxDialog } from "./boxGen";
 import { relinkGenerated } from "./linked";
-import { checkGenRun, checkRunNow, copy, tagNow, tooBig } from "./genRunRust";
-import { importInApp } from "../importers/importRust";
+import { checkRunNow, editNow, tagNow } from "./genRunRust";
 import { openMandalaDialog } from "./mandalaGen";
 import { openBirdhouseDialog } from "./birdhouseGen";
 import { openOrnamentDialog } from "./ornamentGen";
@@ -60,8 +59,8 @@ const GENERATORS: Record<string, Open> = {
 function host() {
   return {
     GENERATORS, app, bedSizeMm, cleanPoints, minWebFor, outsideBed, thinnestWeb, MM_TO_PIXEL, shapeToPaths, getMachineMode, bedCount,
-    activeBed, bedShapes, t, polishGenDialogSoon, carrySettings, checkRun, imageOfShape, readGen, replaceRun, roleOf, tagRun, takeSettings,
-    withSettings, relinkGenerated, checkGenRun, checkRunNow, copy, tagNow, tooBig, importInApp
+    activeBed, bedShapes, t, polishGenDialogSoon, imageOfShape, readGen, roleOf, takeSettings, withSettings, relinkGenerated, checkRunNow,
+    editNow, tagNow
   };
 }
 

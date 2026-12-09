@@ -351,3 +351,35 @@ export function latheReplay(moves: TurnMove[], stock: TurnStock, targets: [numbe
 }
 /** Zusammenfassung mit Prüfsummen (lathesim::run) */
 export const latheSimRun = (job: unknown): unknown => lp("run", { job });
+
+// ---- Generator noch einmal bearbeiten (genrun.rs, gen_run_check) – die Namen der früheren TypeScript-Fassung (genRun.ts) ----
+/** Rusts Fassung an Ort und Stelle übernehmen (dieselben Objekte, wie im Fenster: takeOver.ts) */
+function takeInPlace(list: any[], got: any[]) {
+  if (!Array.isArray(got) || got.length !== list.length) throw new Error("gen_run_check: wrong answer");
+  list.forEach((s, i) => { for (const k of Object.keys(s)) if (!(k in got[i])) delete s[k]; Object.assign(s, got[i]); });
+}
+let genRunNo = 0;
+/** Lauf kennzeichnen; die Kennung ist fest („RUN-n“) statt zufällig */
+export function tagRun(made: any[], type: string, settings: any, roles?: string[]): string | null {
+  const id = "RUN-" + ++genRunNo;
+  const r = call<any>("gen_run_check", { job: { op: "tag", made: jcopy(made), type, settings: jcopy(settings), id, ...(roles ? { roles } : {}) } });
+  if (r.error) throw new Error("gen_run_check tag: error");
+  takeInPlace(made, r.made);
+  return r.id;
+}
+export const checkRun = (parts: any[]): any => {
+  const r = call<any>("gen_run_check", { job: { op: "check", parts: jcopy(parts) } });
+  if (r && r.error) throw new Error("gen_run_check check: error");
+  return r;
+};
+export function carrySettings(old: any[], made: any[]) {
+  takeInPlace(made, call<any[]>("gen_run_check", { job: { op: "carry", old: jcopy(old), made: jcopy(made) } }));
+}
+/** Lauf ersetzen: neue Liste aus denselben Objekten (die neuen gedreht/verschoben an Ort und Stelle) */
+export function replaceRun(all: any[], oldIds: Set<string>, made: any[], angle = 0): any[] {
+  const r = call<any>("gen_run_check", { job: { op: "replace", all: jcopy(all), oldIds: [...oldIds], made: jcopy(made), angle } });
+  takeInPlace(made, r.made);
+  const byId = new Map<unknown, any>(all.map(s => [s.id, s]));
+  for (const m of made) byId.set(m.id, m);
+  return r.list.map((x: any) => byId.get(x.id));
+}

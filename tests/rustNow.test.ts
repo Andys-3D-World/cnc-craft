@@ -226,31 +226,40 @@ test("chainsOk: Rust's joinChains answers pass, broken ones fail", async () => {
   assert.ok(n >= 3, "joinChains cases " + n);
 });
 
-// Generators: tagNow writes Rust's tags into the very same shapes; checkRunNow gives the window's check
-test("generator runs: tagged and checked by Rust in place", { skip: !existsSync(file) && "public/wasm/cnc_core.wasm not built" }, async () => {
+// Generators: tagNow writes Rust's tags into the very same shapes; checkRunNow gives the window's check; editNow replaces
+// the run with the same objects in Rust's order
+test("generator runs: tagged, checked and replaced by Rust in place", { skip: !existsSync(file) && "public/wasm/cnc_core.wasm not built" }, async () => {
   const { gunzipSync } = await import("node:zlib");
   assert.ok(await loadRustNow(readFileSync(file)));
-  const { tagNow, checkRunNow } = await import("../src/editor/genRunRust.ts");
+  const { tagNow, checkRunNow, editNow } = await import("../src/editor/genRunRust.ts");
   const cases = JSON.parse(gunzipSync(readFileSync(new URL("./fixtures/genrun-cases.json.gz", import.meta.url))).toString());
-  let tags = 0, checks = 0;
+  let tags = 0, checks = 0, edits = 0;
   for (const c of cases) {
     if (c.job.op === "tag" && c.want.id) {
       const made = JSON.parse(JSON.stringify(c.job.made)), objs = [...made];
-      let window = false;
-      const id = tagNow(made, c.job.type, c.job.settings, () => { window = true; return null; });
-      assert.ok(!window && typeof id === "string", "from Rust " + c.name);
+      const id = tagNow(made, c.job.type, c.job.settings);
+      assert.ok(typeof id === "string", "from Rust " + c.name);
       assert.ok(made.every((s: unknown, i: number) => s === objs[i]), "same objects " + c.name);
       // the same as the pinned tags, with this run's id
       assert.deepEqual(made, JSON.parse(JSON.stringify(c.want.made).split(JSON.stringify(c.want.id)).join(JSON.stringify(id))), c.name);
       tags++;
     }
     if (c.job.op === "check") {
-      let window = 0;
-      const got = checkRunNow(c.job.parts, () => { window++; return c.want; });
-      assert.deepEqual(got, c.want, c.name);
-      assert.equal(window, 0, "only Rust checks " + c.name);
+      assert.deepEqual(checkRunNow(c.job.parts), c.want, c.name);
       checks++;
     }
+    if (c.job.op === "edit" && c.want && !c.want.error) {
+      const j = JSON.parse(JSON.stringify(c.job));
+      const old = j.all.filter((s: any) => j.old.some((o: any) => o.id === s.id)), made = j.made, objs = [...made];
+      const r = editNow(old.length === j.old.length ? old : j.old, made, j.all, j.angle, j.type, j.settings, j.roles);
+      assert.ok(r, "answer " + c.name);
+      const want = c.want.id ? JSON.parse(JSON.stringify(c.want).split(JSON.stringify(c.want.id)).join(JSON.stringify(r!.id))) : c.want;
+      assert.ok(made.every((s: unknown, i: number) => s === objs[i]), "same objects " + c.name);
+      assert.deepEqual(JSON.parse(JSON.stringify(r!.list)), want.list, c.name);
+      assert.deepEqual(JSON.parse(JSON.stringify(made)), want.made, c.name);
+      assert.ok(r!.list.every((s: any) => objs.includes(s) || j.all.includes(s)), "same objects in the list " + c.name);
+      edits++;
+    }
   }
-  assert.ok(tags >= 3 && checks >= 5, `${tags} tags, ${checks} checks`);
+  assert.ok(tags >= 3 && checks >= 5 && edits >= 5, `${tags} tags, ${checks} checks, ${edits} edits`);
 });
