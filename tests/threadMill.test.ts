@@ -82,14 +82,3 @@ test("Fehler: Fräser zu groß / passt nicht ins Kernloch / keine Länge", () =>
   assert.deepEqual(threadPath({ ...base, length: 0 }), { ok: false, why: "length" });
 });
 
-test("3D-Gewindefläche: innen zwischen Kernloch und Nenn-Ø, Gang steigt mit dem Winkel", async () => {
-  const { threadRadius } = await import("../src/view3d/threadMesh.ts");
-  const r = threadPath(base);
-  if (!r.ok) return assert.fail();
-  const t = r.info;
-  const rs = Array.from({ length: 200 }, (_, i) => threadRadius(t, -i * 0.05, 0));
-  assert.ok(Math.min(...rs) >= 3.4 - 1e-9 && Math.max(...rs) <= 4 + 1e-9);
-  assert.ok(rs.some(v => Math.abs(v - 4) < 1e-6) && rs.some(v => Math.abs(v - 3.4) < 1e-6));
-  // eine Viertelumdrehung weiter liegt derselbe Gang P/4 höher (Rechtsgewinde)
-  assert.ok(Math.abs(threadRadius(t, -5, 0) - threadRadius(t, -5 + t.P / 4, Math.PI / 2)) < 1e-9);
-});

@@ -7,7 +7,7 @@
  *    Auf Wunsch die Restplatte mit den Löchern dazu, die Teile herausgehoben.
  *  - Zylinder: die Zeichnung um ein rundes Teil gewickelt (Drehachse).
  */
-import polygonClipping, { MultiPolygon, Polygon } from "polygon-clipping";
+import type { MultiPolygon, Polygon } from "polygon-clipping";
 import earcut from "earcut";
 import { Mesh } from "./viewer3d";
 import { MM_TO_PIXEL, groupBounds, shapeToPaths } from "../shapeTransform";
@@ -115,29 +115,13 @@ export function partsScene(shapes: any[], m: Material, o: PartsOptions): { meshe
   const laserBurn = isLaser() && isWoody(m);
   const edge: RGB = laserBurn ? col(m.burn, 0.85) : col(m.core ?? m.base, 0.78);
   const bottom = col(m.base, 0.8);
-  // Rust (partsmesh.rs): Gerade/Ungerade, Körper und Restplatte in einem Aufruf; sonst wie bisher im Fenster
+  // Rust (partsmesh.rs): Gerade/Ungerade, Körper und Restplatte in einem Aufruf
   const rs = partsRust(rings.map(p => p[0]), b, o.thickness, o.sheet);
-  if (rs && "parts" in rs) {
-    if (!rs.parts) return { meshes: rustBody(rs.bodies[0], T, { tex, mat: m }, col(m.core ?? m.base, 0.78), bottom, [0, 0, 0]), parts: 0 };
-    const meshes = rustBody(rs.bodies[0], T, { tex, mat: m }, edge, bottom, [0, 0, o.sheet ? o.lift : 0], !laserBurn);
-    if (rs.bodies[1]) meshes.push(...rustBody(rs.bodies[1], T, { tex, mat: m }, edge, bottom, [0, 0, 0], !laserBurn));
-    return { meshes, parts: rs.parts };
-  }
-  const parts: MultiPolygon = rings.length ? (rings.length === 1 ? [rings[0]] : polygonClipping.xor(rings[0], ...rings.slice(1))) : [];
-  const rect: MultiPolygon = [[[[b.x0, b.y0], [b.x1, b.y0], [b.x1, b.y1], [b.x0, b.y1]]]];
-  const meshes: Mesh[] = [];
-  if (!parts.length) {
-    // nichts wird ausgeschnitten: nur die Platte mit der Gravur
-    meshes.push(...extrude(rect, 0, T, { tex, b, mat: m }, col(m.core ?? m.base, 0.78), bottom, [0, 0, 0]));
-    return { meshes, parts: 0 };
-  }
-  // Laser auf Holz: angekohlte Schnittkante bleibt als Farbe
-  meshes.push(...extrude(parts, 0, T, { tex, b, mat: m }, edge, bottom, [0, 0, o.sheet ? o.lift : 0], !laserBurn));
-  if (o.sheet) {
-    const rest = polygonClipping.difference(rect, parts);
-    if (rest.length) meshes.push(...extrude(rest, 0, T, { tex, b, mat: m }, edge, bottom, [0, 0, 0], !laserBurn));
-  }
-  return { meshes, parts: parts.length };
+  if (!rs || "error" in rs) { console.warn("3D parts: Rust gave no answer", rs && rs.error); return { meshes: [], parts: 0 }; }
+  if (!rs.parts) return { meshes: rustBody(rs.bodies[0], T, { tex, mat: m }, col(m.core ?? m.base, 0.78), bottom, [0, 0, 0]), parts: 0 };
+  const meshes = rustBody(rs.bodies[0], T, { tex, mat: m }, edge, bottom, [0, 0, o.sheet ? o.lift : 0], !laserBurn);
+  if (rs.bodies[1]) meshes.push(...rustBody(rs.bodies[1], T, { tex, mat: m }, edge, bottom, [0, 0, 0], !laserBurn));
+  return { meshes, parts: rs.parts };
 }
 
 /** Gravur abgewickelt als durchsichtiges Bild (das Material rechnet Rust): Breite = Länge entlang X, Höhe = Umfang (oben = Umfang, unten = 0) */
@@ -211,7 +195,6 @@ export function carveScene(r: CarveResult, m: Material, thickness: number): Mesh
   for (const [nx2, ny2] of [[0, -1], [1, 0], [0, 1], [-1, 0]]) for (let q = 0; q < 6; q++) side.nrm.push(nx2, ny2, 0);
   return [{ pos: [], nrm: [], color: col(m.base, 0.9), data: rs.data, index: rs.index, look: { mat: m, kind: 0, top: T, deep: T } }, bottom, side];
 }
-
 
 /**
  * Fräsergebnis auf dem runden Teil (Drehachse): das Höhenraster aus carveSim.ts (abgewickelt, Y = mm rundherum)

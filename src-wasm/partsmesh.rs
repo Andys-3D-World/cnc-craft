@@ -248,6 +248,17 @@ mod tests {
     }
 
     #[test]
+    fn thread_radius_reaches_both_diameters_and_rises_with_the_angle() {
+        // früher in tests/threadMill.test.ts (TypeScript-Rechnung): M8 innen, Kernloch 6,8
+        let t = Thread { cx: 0.0, cy: 0.0, p: 1.25, length: 10.0, major_d: 8.0, minor_d: 6.8, internal: true, left: false };
+        let rs: Vec<f64> = (0..200).map(|i| thread_radius(&t, -(i as f64) * 0.05, 0.0)).collect();
+        assert!(rs.iter().all(|&v| v >= 3.4 - 1e-9 && v <= 4.0 + 1e-9));
+        assert!(rs.iter().any(|&v| (v - 4.0).abs() < 1e-6) && rs.iter().any(|&v| (v - 3.4).abs() < 1e-6));
+        // eine Viertelumdrehung weiter liegt derselbe Gang P/4 höher (Rechtsgewinde)
+        assert!((thread_radius(&t, -5.0, 0.0) - thread_radius(&t, -5.0 + t.p / 4.0, PI / 2.0)).abs() < 1e-9);
+    }
+
+    #[test]
     fn thread_flanks_stay_between_core_and_nominal_diameter() {
         let t = Thread {
             cx: 5.0,

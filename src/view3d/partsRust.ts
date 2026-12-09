@@ -1,6 +1,6 @@
 /**
  * Teile und Gewinde für die 3D-Ansicht aus Rust (src-wasm/partsmesh.rs): Schnittkonturen nach Gerade/Ungerade, jede
- * Fläche als Körper (Deckel, Boden, Seiten), Restplatte; Gewindeflanken. null = Rust nicht da (dann rechnet das Fenster)
+ * Fläche als Körper (Deckel, Boden, Seiten), Restplatte; Gewindeflanken. null = Rust nicht da (dann zeigt die Ansicht nichts)
  */
 import { rustNowBin } from "../wasm/rustNow.ts";
 
