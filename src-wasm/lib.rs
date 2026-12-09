@@ -145,6 +145,7 @@ pub mod svgdoc;
 #[path = "../src-tauri/src/plasmagcode.rs"] pub mod plasmagcode;
 #[path = "../src-tauri/src/plasmajob.rs"] pub mod plasmajob;
 #[path = "../src-tauri/src/jobtext.rs"] pub mod jobtext;
+#[path = "../src-tauri/src/laserjob.rs"] pub mod laserjob;
 #[path = "../src-tauri/src/testcard.rs"] pub mod testcard;
 #[path = "../src-tauri/src/cameramath.rs"] pub mod cameramath;
 #[path = "../src-tauri/src/splitbeam.rs"] pub mod splitbeam;
@@ -183,6 +184,8 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
             json!({ "input": input, "plan": plan })
         }
         "plasma_shape_op" => plasmajob::shape_op(&a["shape"], &a["settings"]),
+        // Laser-Auftrag aus der Zeichnung (laserjob.rs, früher src/laserJob.ts): { job, blobOrder } | { no }
+        "laser_job" => laserjob::run(a)?,
         // Umriss eines Fräsers im Werkzeug-Dialog (toolprofile.rs, früher cutterProfile/fullProfile in src/toolGraphics.ts)
         "tool_profile" => toolprofile::run(&a["g"]),
         // Planfräsen (facing.rs, früher facingPath in src/facing.ts und facingGcode in src/ui/facingDialog.ts)

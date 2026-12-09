@@ -158,13 +158,14 @@ test("per-shape planning: pinned result for Rust (cutplan-cases.json.gz)", () =>
   for (const kind of ["plasma", "laser"] as const) for (let i = 0; i < pinned.names[kind].length; i++) {
     const name = pinned.names[kind][i], a = [pinned.job[kind][i], pinned.want[kind][i]], b = [now.job[kind][i], now.want[kind][i]];
     if (JSON.stringify(a) === JSON.stringify(b)) continue;
-    // Since the plasma job is built in Rust (plasmajob.rs), circle points come from Rust's sine/cosine (libm), which
-    // differ from the window's Math.sin/cos in the last digit (measured 2026-12-09: 32 numbers, at most 9e-16 relative,
-    // only these cases; the G-code text stays the same). The pinned file keeps the old window numbers for cargo.
-    assert.ok(kind === "plasma" && LOOSE.includes(name) && near(a, b), `${kind} "${name}": fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change`);
+    // Since the plasma and laser jobs are built in Rust (plasmajob.rs, laserjob.rs), circle points come from Rust's
+    // sine/cosine (libm), which differ from the window's Math.sin/cos in the last digit (measured 2026-12-09: 34 numbers,
+    // at most 9e-16 relative, only these cases; the G-code text stays the same). The pinned file keeps the old window
+    // numbers for cargo.
+    assert.ok(LOOSE.includes(name) && near(a, b), `${kind} "${name}": fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change`);
   }
 });
-const LOOSE = ["L shape and circle", "hand start point"];
+const LOOSE = ["L shape and circle", "hand start point", "laser: hand direction and start"];
 const near = (a: unknown, b: unknown): boolean => {
   if (typeof a === "number" && typeof b === "number") return a === b || Math.abs(a - b) <= 2e-15 * Math.max(1, Math.abs(a));
   if (Array.isArray(a)) return Array.isArray(b) && a.length === b.length && a.every((x, i) => near(x, b[i]));

@@ -28,7 +28,7 @@ const enc = new TextEncoder(), dec = new TextDecoder();
 async function instantiate(): Promise<boolean> {
   if (!mod) return false;
   // die Uhr des Browsers für Rust (simcarve.rs rechnet je Schritt nur ein paar Millisekunden)
-  const inst = await WebAssembly.instantiate(mod, { env: { cnc_now_ms: () => performance.now() } });
+  const inst = await WebAssembly.instantiate(mod, { env: { cnc_now_ms: () => performance.now(), cnc_cos: Math.cos, cnc_sin: Math.sin } });
   ex = inst.exports as unknown as Exports;
   return true;
 }

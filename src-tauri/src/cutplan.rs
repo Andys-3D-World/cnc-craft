@@ -658,6 +658,18 @@ fn with_lead_in(pts: &[Pt], me: usize, all: &[Vec<Pt>], len: f64, fixed_start: b
 }
 
 
+/// Richtung und Startpunkt von Hand auf eine Bahn anwenden (laserjob.rs, op "applyCuts"): geschlossen wie
+/// apply_cut_closed, offen rückwärts bei „reverse“
+pub fn apply_cut(pts: Vec<Pt>, closed: bool, cut: &ShapeCut) -> Vec<Pt> {
+    if closed {
+        apply_cut_closed(pts, cut)
+    } else if cut_dir(cut) == Some("reverse") {
+        pts.into_iter().rev().collect()
+    } else {
+        pts
+    }
+}
+
 /// Für die Tests im Fenster (WebAssembly cutplan_parts): op "cornerIndex" { pts: [{x, y}] } → Nummer der Startecke
 #[allow(dead_code)]
 pub fn parts(a: &serde_json::Value) -> Result<serde_json::Value, String> {
@@ -685,13 +697,7 @@ pub fn parts(a: &serde_json::Value) -> Result<serde_json::Value, String> {
             for p in list {
                 let pts: Vec<Pt> = serde_json::from_value(p["pts"].clone()).map_err(|e| e.to_string())?;
                 let cut: ShapeCut = serde_json::from_value(p["cut"].clone()).map_err(|e| e.to_string())?;
-                out.push(if p["closed"].as_bool().unwrap_or(false) {
-                    apply_cut_closed(pts, &cut)
-                } else if cut_dir(&cut) == Some("reverse") {
-                    pts.into_iter().rev().collect()
-                } else {
-                    pts
-                });
+                out.push(apply_cut(pts, p["closed"].as_bool().unwrap_or(false), &cut));
             }
             Ok(serde_json::json!(out))
         }
