@@ -28,7 +28,7 @@ const enc = new TextEncoder(), dec = new TextDecoder();
 async function instantiate(): Promise<boolean> {
   if (!mod) return false;
   // die Uhr des Browsers für Rust (simcarve.rs rechnet je Schritt nur ein paar Millisekunden)
-  const inst = await WebAssembly.instantiate(mod, { env: { cnc_now_ms: () => performance.now(), cnc_cos: Math.cos, cnc_sin: Math.sin } });
+  const inst = await WebAssembly.instantiate(mod, { env: { cnc_now_ms: () => performance.now(), cnc_cos: Math.cos, cnc_sin: Math.sin, cnc_tan: Math.tan, cnc_acos: Math.acos, cnc_asin: Math.asin, cnc_atan: Math.atan, cnc_atan2: Math.atan2 } });
   ex = inst.exports as unknown as Exports;
   return true;
 }
@@ -58,8 +58,8 @@ function put(x: Exports, bytes: Uint8Array): number {
 }
 
 /** Sofort in Rust rechnen; null = nicht verfügbar oder gescheitert (dann rechnet der Aufrufer selbst) */
-export function rustNow<T>(cmd: string, args: unknown): T | null {
-  return call<T>(cmd, enc.encode(JSON.stringify(args)), false);
+export function rustNow<T>(cmd: string, args: unknown, replacer?: (k: string, v: unknown) => unknown): T | null {
+  return call<T>(cmd, enc.encode(JSON.stringify(args, replacer)), false);
 }
 
 /** wie rustNow, aber ein Befehl, den die WebAssembly-Datei nicht kennt, ist kein Fehler (null, ohne Meldung) */

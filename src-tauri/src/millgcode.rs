@@ -818,7 +818,7 @@ pub struct Other {
     pub owner: usize,
 }
 
-/// Das Format, das diese Datei versteht (gleiche Zahl wie MILL_JOB_VERSION in camJob.ts)
+/// Das Format, das diese Datei versteht (milljob.rs schreibt es in den Auftrag)
 pub const JOB_VERSION: u32 = 19;
 
 struct Gen<'a> {

@@ -9,26 +9,60 @@
 //! Der Test unten prüft gegen Werte aus node (tests/fixtures/jsmath.json, geschrieben von tests/jsMath.test.ts).
 #![allow(dead_code)]
 
+/// Winkelfunktionen des Fensters (Math.sin … in WebAssembly, beim Laden mitgegeben). Die Auftrags-Bauer (Laser,
+/// Plasma, Fräse) rechnen Kreise und Bögen damit, wie früher im Fenster: so bleibt jeder Punkt Stelle für Stelle gleich.
+pub struct Trig {
+    pub sin: fn(f64) -> f64,
+    pub cos: fn(f64) -> f64,
+    pub tan: fn(f64) -> f64,
+    pub acos: fn(f64) -> f64,
+    pub asin: fn(f64) -> f64,
+    pub atan: fn(f64) -> f64,
+    pub atan2: fn(f64, f64) -> f64,
+}
+thread_local! {
+    static WINDOW: std::cell::Cell<Option<&'static Trig>> = const { std::cell::Cell::new(None) };
+    static ACTIVE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+/// Die Winkelfunktionen des Fensters bereitlegen (nur src-wasm; sonst bleibt es bei libm)
+pub fn install_window(t: &'static Trig) {
+    WINDOW.with(|w| w.set(Some(t)));
+}
+/// `f` mit den Winkelfunktionen des Fensters rechnen (wenn bereitgelegt) – nur für Stücke, die früher im Fenster liefen
+pub fn with_window<R>(f: impl FnOnce() -> R) -> R {
+    let before = ACTIVE.with(|a| a.replace(true));
+    let r = f();
+    ACTIVE.with(|a| a.set(before));
+    r
+}
+fn win() -> Option<&'static Trig> {
+    if ACTIVE.with(|a| a.get()) {
+        WINDOW.with(|w| w.get())
+    } else {
+        None
+    }
+}
+
 pub fn sin(x: f64) -> f64 {
-    libm::sin(x)
+    win().map_or_else(|| libm::sin(x), |t| (t.sin)(x))
 }
 pub fn cos(x: f64) -> f64 {
-    libm::cos(x)
+    win().map_or_else(|| libm::cos(x), |t| (t.cos)(x))
 }
 pub fn tan(x: f64) -> f64 {
-    libm::tan(x)
+    win().map_or_else(|| libm::tan(x), |t| (t.tan)(x))
 }
 pub fn acos(x: f64) -> f64 {
-    libm::acos(x)
+    win().map_or_else(|| libm::acos(x), |t| (t.acos)(x))
 }
 pub fn asin(x: f64) -> f64 {
-    libm::asin(x)
+    win().map_or_else(|| libm::asin(x), |t| (t.asin)(x))
 }
 pub fn atan(x: f64) -> f64 {
-    libm::atan(x)
+    win().map_or_else(|| libm::atan(x), |t| (t.atan)(x))
 }
 pub fn atan2(y: f64, x: f64) -> f64 {
-    libm::atan2(y, x)
+    win().map_or_else(|| libm::atan2(y, x), |t| (t.atan2)(y, x))
 }
 /// Potenz: hier nimmt node (und das Fenster) die Funktion des Betriebssystems – also wir auch. Gemessen: damit
 /// 0 von 1500 Werten anders, mit libm 126. Auf einem anderen Betriebssystem kann die letzte Stelle abweichen,

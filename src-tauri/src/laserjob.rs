@@ -19,30 +19,14 @@ use serde_json::{json, Map, Value};
 /// gleiche Zahl wie JOB_VERSION in lasergcode.rs
 const JOB_VERSION: u32 = 2;
 
-/// Winkel der Füll-Linien: im Fenster (WebAssembly) mit dem Kosinus/Sinus des Fensters gerechnet (Math.cos/Math.sin,
-/// beim Laden in rustNow.ts als `env.cnc_cos`/`env.cnc_sin` mitgegeben) – so bleibt die Füllung Stelle für Stelle wie
-/// früher. Sonst (Tests) libm, die letzte Stelle kann dann abweichen.
-#[cfg(target_arch = "wasm32")]
-mod win {
-    #[link(wasm_import_module = "env")]
-    extern "C" {
-        fn cnc_cos(x: f64) -> f64;
-        fn cnc_sin(x: f64) -> f64;
-    }
-    pub fn cos(x: f64) -> f64 {
-        unsafe { cnc_cos(x) }
-    }
-    pub fn sin(x: f64) -> f64 {
-        unsafe { cnc_sin(x) }
-    }
-}
-#[cfg(not(target_arch = "wasm32"))]
+/// Winkel der Füll-Linien: im Fenster (WebAssembly) mit dem Kosinus/Sinus des Fensters gerechnet (jsmath::with_window,
+/// Math.cos/Math.sin aus rustNow.ts) – so bleibt die Füllung Stelle für Stelle wie früher. Sonst (Tests) libm.
 mod win {
     pub fn cos(x: f64) -> f64 {
-        crate::jsmath::cos(x)
+        crate::jsmath::with_window(|| crate::jsmath::cos(x))
     }
     pub fn sin(x: f64) -> f64 {
-        crate::jsmath::sin(x)
+        crate::jsmath::with_window(|| crate::jsmath::sin(x))
     }
 }
 
@@ -231,7 +215,7 @@ pub fn run(a: &Value) -> Result<Value, String> {
         // ---- Bahnen in mm, Richtung/Startpunkt von Hand (cutplan.rs) ----
         let mut raws: Vec<(&Value, bool, Vec<Pt>, Value)> = vec![];
         for (_, s) in list {
-            for p in shapes::shape_to_paths(s) {
+            for p in crate::jsmath::with_window(|| shapes::shape_to_paths(s)) {
                 if p.pts.len() < 2 {
                     continue;
                 }

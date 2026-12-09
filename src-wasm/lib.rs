@@ -146,6 +146,7 @@ pub mod svgdoc;
 #[path = "../src-tauri/src/plasmajob.rs"] pub mod plasmajob;
 #[path = "../src-tauri/src/jobtext.rs"] pub mod jobtext;
 #[path = "../src-tauri/src/laserjob.rs"] pub mod laserjob;
+#[path = "../src-tauri/src/milljob.rs"] pub mod milljob;
 #[path = "../src-tauri/src/testcard.rs"] pub mod testcard;
 #[path = "../src-tauri/src/cameramath.rs"] pub mod cameramath;
 #[path = "../src-tauri/src/splitbeam.rs"] pub mod splitbeam;
@@ -168,7 +169,44 @@ fn want_of(a: &Value) -> Option<&Value> {
     a.get("want").filter(|w| !w.is_null())
 }
 
+/// Winkelfunktionen des Fensters (Math.sin … aus rustNow.ts): nur wo jsmath::with_window sie verlangt (Auftrags-Bauer)
+mod window_trig {
+    #[link(wasm_import_module = "env")]
+    extern "C" {
+        fn cnc_sin(x: f64) -> f64;
+        fn cnc_cos(x: f64) -> f64;
+        fn cnc_tan(x: f64) -> f64;
+        fn cnc_acos(x: f64) -> f64;
+        fn cnc_asin(x: f64) -> f64;
+        fn cnc_atan(x: f64) -> f64;
+        fn cnc_atan2(y: f64, x: f64) -> f64;
+    }
+    fn sin(x: f64) -> f64 {
+        unsafe { cnc_sin(x) }
+    }
+    fn cos(x: f64) -> f64 {
+        unsafe { cnc_cos(x) }
+    }
+    fn tan(x: f64) -> f64 {
+        unsafe { cnc_tan(x) }
+    }
+    fn acos(x: f64) -> f64 {
+        unsafe { cnc_acos(x) }
+    }
+    fn asin(x: f64) -> f64 {
+        unsafe { cnc_asin(x) }
+    }
+    fn atan(x: f64) -> f64 {
+        unsafe { cnc_atan(x) }
+    }
+    fn atan2(y: f64, x: f64) -> f64 {
+        unsafe { cnc_atan2(y, x) }
+    }
+    pub static TRIG: crate::jsmath::Trig = crate::jsmath::Trig { sin, cos, tan, acos, asin, atan, atan2 };
+}
+
 fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
+    jsmath::install_window(&window_trig::TRIG);
     Ok(match cmd {
         // G-Code der Formen wie in der App (millgcode_make / plasma_generate / lathe_generate in lib.rs) – Fräse, Plasma, Drehbank
         "millgcode_make" => {
@@ -186,6 +224,8 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
         "plasma_shape_op" => plasmajob::shape_op(&a["shape"], &a["settings"]),
         // Laser-Auftrag aus der Zeichnung (laserjob.rs, früher src/laserJob.ts): { job, blobOrder } | { no }
         "laser_job" => laserjob::run(a)?,
+        // Fräs-Auftrag aus der Zeichnung (milljob.rs, früher millJob in src/camJob.ts): { job, toolIdx } | { no }
+        "mill_job" => milljob::run(a)?,
         // Umriss eines Fräsers im Werkzeug-Dialog (toolprofile.rs, früher cutterProfile/fullProfile in src/toolGraphics.ts)
         "tool_profile" => toolprofile::run(&a["g"]),
         // Planfräsen (facing.rs, früher facingPath in src/facing.ts und facingGcode in src/ui/facingDialog.ts)

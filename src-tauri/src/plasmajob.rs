@@ -50,7 +50,7 @@ fn outline(s: &Value) -> Value {
     match get(s, "type").and_then(|t| t.as_str()) {
         Some("circle") => {
             let r = shapes::num(s, "w").abs();
-            json!(shapes::make_ellipse_points(shapes::num(s, "x"), shapes::num(s, "y"), r, r)
+            json!(crate::jsmath::with_window(|| shapes::make_ellipse_points(shapes::num(s, "x"), shapes::num(s, "y"), r, r))
                 .iter()
                 .map(xy)
                 .collect::<Vec<_>>())
@@ -67,7 +67,7 @@ fn outline(s: &Value) -> Value {
 pub fn shape_cut_data(s: &Value) -> Value {
     let start = cut_start_of(s);
     let first = if start.is_some() {
-        shapes::shape_to_paths(s).into_iter().next()
+        crate::jsmath::with_window(|| shapes::shape_to_paths(s)).into_iter().next()
     } else {
         None
     };
@@ -100,7 +100,7 @@ pub fn plan_input(s: &Value, kerf: f64, lead_in: &Value, lead_out: &Value, overc
         _ => return Err("millingMode is not a text".into()),
     };
     let mut paths = vec![];
-    for path in shapes::shape_to_paths(s) {
+    for path in crate::jsmath::with_window(|| shapes::shape_to_paths(s)) {
         if path.pts.len() < 2 {
             continue;
         }
@@ -146,7 +146,7 @@ pub fn plan_shape(s: &Value, cut: &Value, settings: &Value) -> Result<(Value, cu
 
 /// Was mit der Form geschieht (shapeOp in plasmaCam.ts): {op} oder {op: "spot", at} in mm
 pub fn shape_op(s: &Value, settings: &Value) -> Value {
-    let paths: Vec<(Vec<[f64; 2]>, bool)> = shapes::shape_to_paths(s)
+    let paths: Vec<(Vec<[f64; 2]>, bool)> = crate::jsmath::with_window(|| shapes::shape_to_paths(s))
         .into_iter()
         .filter(|p| p.pts.len() >= 2)
         .map(|p| (p.pts.iter().map(|q| [q.x, q.y]).collect(), p.closed))

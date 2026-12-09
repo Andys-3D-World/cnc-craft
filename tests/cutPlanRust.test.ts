@@ -155,26 +155,10 @@ test("per-shape planning: pinned result for Rust (cutplan-cases.json.gz)", () =>
   const pinned = JSON.parse(gunzipSync(readFileSync(file)).toString());
   const now = JSON.parse(text);
   assert.deepEqual(now.names, pinned.names, "fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change");
-  for (const kind of ["plasma", "laser"] as const) for (let i = 0; i < pinned.names[kind].length; i++) {
-    const name = pinned.names[kind][i], a = [pinned.job[kind][i], pinned.want[kind][i]], b = [now.job[kind][i], now.want[kind][i]];
-    if (JSON.stringify(a) === JSON.stringify(b)) continue;
-    // Since the plasma and laser jobs are built in Rust (plasmajob.rs, laserjob.rs), circle points come from Rust's
-    // sine/cosine (libm), which differ from the window's Math.sin/cos in the last digit (measured 2026-12-09: 34 numbers,
-    // at most 9e-16 relative, only these cases; the G-code text stays the same). The pinned file keeps the old window
-    // numbers for cargo.
-    assert.ok(LOOSE.includes(name) && near(a, b), `${kind} "${name}": fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change`);
-  }
+  // Exact: the plasma and laser jobs are built in Rust, but the circle points there use the window's Math.sin/cos
+  // (jsmath::with_window), so they match the old window numbers to the last digit.
+  assert.deepEqual([now.job, now.want], [pinned.job, pinned.want], "fixture differs – run UPDATE_FIXTURES=1 npm test after a wanted change");
 });
-const LOOSE = ["L shape and circle", "hand start point", "laser: hand direction and start"];
-const near = (a: unknown, b: unknown): boolean => {
-  if (typeof a === "number" && typeof b === "number") return a === b || Math.abs(a - b) <= 2e-15 * Math.max(1, Math.abs(a));
-  if (Array.isArray(a)) return Array.isArray(b) && a.length === b.length && a.every((x, i) => near(x, b[i]));
-  if (a && typeof a === "object") {
-    const ka = Object.keys(a), kb = Object.keys((b ?? {}) as object);
-    return ka.join() === kb.join() && ka.every(k => near((a as any)[k], (b as any)[k]));
-  }
-  return a === b;
-};
 
 // With the Rust core in the window (WebAssembly) the plans come from Rust when they are exactly the window's
 // (plasmaCam.ts planShape, laserCam.ts): the G-code must stay the same, character for character.

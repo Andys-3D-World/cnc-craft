@@ -1,0 +1,1109 @@
+//! FRÄS-AUFTRAG – baut aus der Zeichnung den Auftrag für millgcode.rs (früher millJob in src/camJob.ts).
+//!
+//! Das Fenster schickt die Formen, die Werkzeug-Bibliothek (mit dem gewählten Werkzeug), die Einstellungen und die
+//! Texte der Sprache. Hier: weitere Bearbeitungen als eigene Formen (ops.ts), je Form Werkzeug, Restmaterial-Werkzeug,
+//! eigene Schnittwerte (cutdata.rs), Haltestege, An-/Wegfahren, Zwiebelhaut (onionskin.rs), Trochoidal, Flöte, Gewinde,
+//! Planfräsen, Fase, Startpunkt/Richtung von Hand – und alles wie bisher zum Auftrag. Was Rust nicht fräsen kann, gibt
+//! keinen Auftrag, sondern { no: Grund } (cam.ts zeigt dann eine Meldung).
+//!
+//! Zahlen, die im Fenster nicht endlich waren (NaN, Unendlich), kommen als { "$nf": "NaN" } an – JSON kennt sie nicht,
+//! und das Fenster prüfte sie selbst (Formen mit solchen Werten geben keinen Auftrag).
+
+use crate::cutdata;
+use crate::inputs;
+use crate::jobtext::{ascii, fill, js_number, js_string};
+use crate::jsmath::{self, js_num, js_round};
+use crate::onionskin;
+use crate::shapes;
+use serde_json::{json, Map, Value};
+
+use crate::millgcode::JOB_VERSION;
+const PX: f64 = 2.0;
+
+const MODES: [&str; 11] = [
+    "outside", "inside", "on-line", "pocket", "drill", "face", "chamfer", "thread", "cbore", "vcarve", "vplug",
+];
+const OP_KINDS: [&str; 10] = [
+    "outside", "inside", "pocket", "on-line", "vcarve", "drill", "chamfer", "thread", "face", "cbore",
+];
+/// Werkzeugarten, die nicht für Konturen mit Fräser-Versatz und Taschen taugen (Hinweis gcw.toolType in cam.ts)
+const NO_CONTOUR: [&str; 7] = ["vbit", "drill", "spotdrill", "reamer", "countersink", "threadmill", "taper"];
+/// CONE_TYPES (toolLibrary.ts)
+const CONE_TYPES: [&str; 5] = ["vbit", "chamfer", "countersink", "drill", "spotdrill"];
+const DEFAULT_PLUNGE: f64 = 300.0;
+const LEAD_DEFAULT_LEN: f64 = 3.0;
+const LEAD_MIN: f64 = 0.1;
+const LEAD_MAX: f64 = 50.0;
+
+fn get<'a>(v: &'a Value, k: &str) -> Option<&'a Value> {
+    v.as_object().and_then(|o| o.get(k))
+}
+fn s_of<'a>(v: &'a Value, k: &str) -> Option<&'a str> {
+    get(v, k).and_then(|x| x.as_str())
+}
+fn is(v: &Value, k: &str, want: &str) -> bool {
+    s_of(v, k) == Some(want)
+}
+
+// ---------------------------------------------------------------------
+// Werte wie in JavaScript (mit den nicht endlichen Zahlen des Fensters)
+// ---------------------------------------------------------------------
+
+/// { "$nf": "NaN" | "Infinity" | "-Infinity" } = eine nicht endliche Zahl aus dem Fenster
+fn nf(v: &Value) -> Option<f64> {
+    let o = v.as_object()?;
+    if o.len() != 1 {
+        return None;
+    }
+    match o.get("$nf")?.as_str()? {
+        "NaN" => Some(f64::NAN),
+        "Infinity" => Some(f64::INFINITY),
+        "-Infinity" => Some(f64::NEG_INFINITY),
+        _ => None,
+    }
+}
+/// typeof v === "number"
+fn numv(v: Option<&Value>) -> Option<f64> {
+    let v = v?;
+    v.as_f64().or_else(|| nf(v))
+}
+/// Number(v)
+fn jn(v: Option<&Value>) -> f64 {
+    match v.and_then(nf) {
+        Some(f) => f,
+        None => js_number(v),
+    }
+}
+/// !!v
+fn tr(v: Option<&Value>) -> bool {
+    match v {
+        Some(x) => match nf(x) {
+            Some(f) => !f.is_nan() && f != 0.0,
+            None => shapes::truthy(Some(x)),
+        },
+        None => false,
+    }
+}
+/// String(v)
+fn js(v: Option<&Value>) -> String {
+    match v {
+        None => "undefined".into(),
+        Some(x) => match nf(x) {
+            Some(f) => js_num(f),
+            None => js_string(x),
+        },
+    }
+}
+/// Number(v) || d
+fn or(v: Option<&Value>, d: f64) -> f64 {
+    let x = jn(v);
+    if x == 0.0 || x.is_nan() {
+        d
+    } else {
+        x
+    }
+}
+/// v || d (Wert selbst)
+fn or_raw(v: Option<&Value>, d: f64, ok: &mut bool) -> Value {
+    if tr(v) {
+        raw(v.unwrap(), ok)
+    } else {
+        json!(d)
+    }
+}
+/// Math.max/Math.min mit NaN wie in JavaScript
+fn js_max(a: f64, b: f64) -> f64 {
+    if a.is_nan() || b.is_nan() {
+        f64::NAN
+    } else if a == b {
+        if a.is_sign_positive() {
+            a
+        } else {
+            b
+        }
+    } else {
+        a.max(b)
+    }
+}
+fn js_min(a: f64, b: f64) -> f64 {
+    if a.is_nan() || b.is_nan() {
+        f64::NAN
+    } else if a == b {
+        if a.is_sign_negative() {
+            a
+        } else {
+            b
+        }
+    } else {
+        a.min(b)
+    }
+}
+fn has_nf(v: &Value) -> bool {
+    match v {
+        Value::Object(o) => nf(v).is_some() || o.values().any(has_nf),
+        Value::Array(a) => a.iter().any(has_nf),
+        _ => false,
+    }
+}
+/// Wert unverändert in den Auftrag; eine nicht endliche Zahl darin = kein Auftrag
+fn raw(v: &Value, ok: &mut bool) -> Value {
+    if has_nf(v) {
+        *ok = false;
+        return Value::Null;
+    }
+    v.clone()
+}
+/// Zahl in den Auftrag; keine endliche Zahl = kein Auftrag (JSON überträgt sie nicht)
+fn n(v: f64, ok: &mut bool) -> Value {
+    if !v.is_finite() {
+        *ok = false;
+    }
+    json!(v)
+}
+/// Wie JSON.parse(JSON.stringify(v)) im Fenster: nicht endliche Zahlen werden null
+fn json_clone(v: &Value) -> Value {
+    if nf(v).is_some() {
+        return Value::Null;
+    }
+    match v {
+        Value::Object(o) => Value::Object(o.iter().map(|(k, x)| (k.clone(), json_clone(x))).collect()),
+        Value::Array(a) => Value::Array(a.iter().map(json_clone).collect()),
+        x => x.clone(),
+    }
+}
+fn set(m: &mut Map<String, Value>, k: &str, v: Option<Value>) {
+    match v {
+        Some(v) => {
+            m.insert(k.into(), v);
+        }
+        None => {
+            m.shift_remove(k);
+        }
+    }
+}
+
+// ---------------------------------------------------------------------
+// Felder der Form
+// ---------------------------------------------------------------------
+
+/// s.millingMode || "outside"
+fn mode_of(s: &Value) -> Value {
+    match get(s, "millingMode") {
+        Some(m) if tr(Some(m)) => m.clone(),
+        _ => json!("outside"),
+    }
+}
+/// cutDirOf (cutSetting.ts)
+fn cut_dir_of(s: &Value) -> Option<&str> {
+    s_of(s, "cutDir").filter(|d| matches!(*d, "cw" | "ccw" | "forward" | "reverse"))
+}
+/// cutStartOf (cutSetting.ts)
+fn cut_start_of(s: &Value) -> Option<f64> {
+    get(s, "cutStart")
+        .and_then(|v| v.as_f64())
+        .filter(|v| v.is_finite() && (0.0..=1.0).contains(v))
+}
+fn has_cut_setting(s: &Value) -> bool {
+    cut_dir_of(s).is_some() || cut_start_of(s).is_some()
+}
+/// overridesMillDir (cutSetting.ts): gesetzte Richtung widerspricht Gleich-/Gegenlauf
+fn overrides_mill_dir(s: &Value) -> bool {
+    let dir = cut_dir_of(s);
+    let md = s_of(s, "millDir");
+    if !matches!(dir, Some("cw" | "ccw")) || !matches!(md, Some("climb" | "conventional")) {
+        return false;
+    }
+    let inside = is(s, "millingMode", "inside");
+    if !inside && !is(s, "millingMode", "outside") {
+        return false;
+    }
+    ((dir == Some("ccw")) == inside) != (md == Some("climb"))
+}
+/// chamferSide (ops.ts): +1 außen, −1 innen, 0 auf der Linie
+fn chamfer_side(s: &Value) -> f64 {
+    match mode_of(s).as_str() {
+        Some("outside") => 1.0,
+        Some("inside" | "pocket" | "drill") => -1.0,
+        _ => 0.0,
+    }
+}
+
+/// Eine weitere Bearbeitung (extraOps in ops.ts, bereinigt)
+struct Op {
+    kind: String,
+    tool_id: Option<Value>,
+    depth: f64,
+    chamfer_w: f64,
+    finish_allow: f64,
+    mill_dir: Option<&'static str>,
+    thread: Option<[Value; 5]>,
+    cbore_d: Option<f64>,
+}
+fn num_or(v: Option<&Value>, d: f64) -> f64 {
+    let x = jn(v);
+    if x.is_finite() {
+        x
+    } else {
+        d
+    }
+}
+fn extra_ops(s: &Value) -> Vec<Op> {
+    let Some(list) = get(s, "ops").and_then(|v| v.as_array()) else {
+        return vec![];
+    };
+    list.iter()
+        .filter(|o| tr(Some(o)) && s_of(o, "kind").is_some_and(|k| OP_KINDS.contains(&k)))
+        .take(20)
+        .map(|o| {
+            let kind = s_of(o, "kind").unwrap().to_string();
+            let thread = (kind == "thread").then(|| {
+                [
+                    json!(js_max(0.0, js_min(500.0, num_or(get(o, "threadD"), 0.0)))),
+                    json!(get(o, "threadLeft") == Some(&Value::Bool(true))),
+                    json!(js_max(0.0, js_min(10.0, num_or(get(o, "threadPitch"), 0.0)))),
+                    json!(js_max(1.0, js_min(10.0, js_round(num_or(get(o, "threadPasses"), 1.0))))),
+                    json!(get(o, "threadSpring") == Some(&Value::Bool(true))),
+                ]
+            });
+            let cbore_d = (kind == "cbore").then(|| js_max(0.5, js_min(200.0, num_or(get(o, "cboreD"), 11.0))));
+            Op {
+                tool_id: get(o, "toolId").filter(|v| v.is_string()).cloned(),
+                depth: js_min(0.0, num_or(get(o, "depth"), -1.0)),
+                chamfer_w: js_max(0.05, num_or(get(o, "chamferW"), 1.0)),
+                finish_allow: js_max(0.0, num_or(get(o, "finishAllow"), 0.0)),
+                mill_dir: match s_of(o, "millDir") {
+                    Some("climb") => Some("climb"),
+                    Some("conventional") => Some("conventional"),
+                    _ => None,
+                },
+                thread,
+                cbore_d,
+                kind,
+            }
+        })
+        .collect()
+}
+
+/// Die Form plus je weiterer Bearbeitung eine Kopie (expandOps in ops.ts); dazu je Eintrag die Nummer des Originals
+fn expand_ops(shapes_in: &[Value]) -> (Vec<Value>, Vec<Option<usize>>) {
+    let (mut all, mut bases) = (vec![], vec![]);
+    for s in shapes_in {
+        let at = all.len();
+        all.push(s.clone());
+        bases.push(None);
+        if tr(get(s, "opOf")) || tr(get(s, "restOf")) {
+            continue;
+        }
+        for (i, o) in extra_ops(s).into_iter().enumerate() {
+            let mut m = s.as_object().cloned().unwrap_or_default();
+            m.shift_remove("opOf");
+            set(&mut m, "id", Some(json!(format!("{}#op{}", js(get(s, "id")), i + 1))));
+            set(&mut m, "millingMode", Some(json!(o.kind)));
+            set(&mut m, "toolId", o.tool_id.clone());
+            set(&mut m, "millingDepth", Some(json!(o.depth)));
+            set(&mut m, "finishAllow", (o.finish_allow != 0.0).then(|| json!(o.finish_allow)));
+            set(&mut m, "millDir", o.mill_dir.map(|d| json!(d)));
+            set(&mut m, "chamferW", Some(json!(o.chamfer_w)));
+            set(&mut m, "chamferSide", Some(json!(chamfer_side(s))));
+            let t = o.thread.clone();
+            for (k, key) in ["threadD", "threadLeft", "threadPitch", "threadPasses", "threadSpring"]
+                .iter()
+                .enumerate()
+            {
+                set(&mut m, key, t.as_ref().map(|t| t[k].clone()));
+            }
+            set(&mut m, "restToolId", None);
+            set(&mut m, "parentChainId", None);
+            set(&mut m, "ops", None);
+            if let Some(d) = o.cbore_d {
+                set(&mut m, "cbore", Some(json!(true)));
+                set(&mut m, "cboreD", Some(json!(d)));
+                if is(s, "type", "circle") {
+                    set(&mut m, "millingMode", Some(json!("pocket")));
+                    set(&mut m, "w", Some(json!((d / 2.0) * PX)));
+                    set(&mut m, "h", Some(json!((d / 2.0) * PX)));
+                }
+            }
+            all.push(Value::Object(m));
+            bases.push(Some(at));
+        }
+    }
+    (all, bases)
+}
+
+/// Nur was die Zwiebelhaut-Regeln ansehen (slim in onionSkin.ts) – wie über JSON aus dem Fenster
+fn slim(s: &Value, op_of: Option<&Value>) -> Value {
+    let Some(o) = s.as_object() else { return json_clone(s) };
+    let mut m = Map::new();
+    for k in ["type", "closed", "millingMode", "millingDepth", "skinH", "skinCut", "skinFeed"] {
+        if let Some(v) = o.get(k) {
+            m.insert(k.into(), json_clone(v));
+        }
+    }
+    if let Some(p) = o.get("points") {
+        m.insert(
+            "points".into(),
+            json_clone(
+                &p.as_array()
+                    .map(|a| json!(a.iter().take(3).collect::<Vec<_>>()))
+                    .unwrap_or(p.clone()),
+            ),
+        );
+    }
+    if let Some(ops) = o.get("ops") {
+        let v = match ops.as_array() {
+            Some(a) => json!(a
+                .iter()
+                .map(|x| match (x.as_object(), get(x, "depth").and_then(nf)) {
+                    (Some(xo), Some(_)) => {
+                        let mut c = json_clone(&Value::Object(xo.clone()));
+                        c["depth"] = json!("NaN");
+                        c
+                    }
+                    _ => json_clone(x),
+                })
+                .collect::<Vec<_>>()),
+            None => json_clone(ops),
+        };
+        m.insert("ops".into(), v);
+    }
+    if let Some(r) = o.get("restOf") {
+        m.insert("restOf".into(), json!(tr(Some(r))));
+    }
+    match op_of {
+        Some(b) => {
+            m.insert("opOf".into(), slim(b, None));
+        }
+        None => {
+            if let Some(v) = o.get("opOf") {
+                m.insert("opOf".into(), json_clone(v));
+            }
+        }
+    }
+    Value::Object(m)
+}
+
+/// Bahnen der Form wie shapeToPaths im Fenster (Kreise und Bögen mit dessen Winkelfunktionen)
+fn paths_of(s: &Value) -> Vec<shapes::Path> {
+    jsmath::with_window(|| shapes::shape_to_paths(s))
+}
+
+// ---------------------------------------------------------------------
+// Werkzeuge
+// ---------------------------------------------------------------------
+
+struct Lib<'a> {
+    /// getTools(), dahinter das gewählte Werkzeug, wenn es nicht in der Liste steht
+    list: &'a [Value],
+    len: usize,
+    active: Option<usize>,
+}
+impl Lib<'_> {
+    /// getTool: erstes Werkzeug mit dieser Kennung
+    fn get(&self, id: Option<&Value>) -> Option<usize> {
+        if !tr(id) {
+            return None;
+        }
+        self.list[..self.len].iter().position(|t| get(t, "id") == id)
+    }
+    /// toolForShape: eigenes Werkzeug, sonst das gewählte, sonst das erste
+    fn for_shape(&self, s: &Value) -> Option<usize> {
+        self.get(get(s, "toolId")).or(self.active).or((self.len > 0).then_some(0))
+    }
+    fn t(&self, i: usize) -> &Value {
+        &self.list[i]
+    }
+    /// toolNumber: Platz in der Liste + 1 (nach Kennung), 0 = keiner
+    fn number(&self, i: usize) -> usize {
+        let id = get(&self.list[i], "id");
+        self.list[..self.len].iter().position(|t| get(t, "id") == id).map_or(0, |p| p + 1)
+    }
+    /// Restmaterial-Werkzeug der Form, wenn es passt (kleiner als das eigene, Tasche oder innen)
+    fn rest(&self, s: &Value) -> Option<usize> {
+        let m = mode_of(s);
+        if !matches!(m.as_str(), Some("pocket" | "inside")) {
+            return None;
+        }
+        let (r, own) = (self.get(get(s, "restToolId"))?, self.for_shape(s)?);
+        let (rt, ot) = (self.t(r), self.t(own));
+        let smaller = matches!((numv(get(rt, "diameter")), numv(get(ot, "diameter"))), (Some(a), Some(b)) if a < b);
+        (get(rt, "id") != get(ot, "id") && smaller).then_some(r)
+    }
+}
+fn type_of(t: &Value) -> &str {
+    s_of(t, "type").unwrap_or("")
+}
+/// cutDiameter (toolLibrary.ts)
+fn cut_diameter(t: &Value, ok: &mut bool) -> Value {
+    let ty = type_of(t);
+    if CONE_TYPES.contains(&ty) || ty == "taper" {
+        return get(t, "diameter").map_or(Value::Null, |v| raw(v, ok));
+    }
+    let wear = if tr(get(t, "wearOffset")) { jn(get(t, "wearOffset")) } else { 0.0 };
+    n(js_max(0.01, jn(get(t, "diameter")) - wear), ok)
+}
+
+/// routerDial (toolLibrary.ts, inputs.rs): Stufe am Wählrad der Oberfräse – null ohne Tabelle
+fn router_dial(st: &Value, rpm: Option<&Value>) -> Value {
+    let txt = |k: &str| match get(st, k) {
+        None | Some(Value::Null) => String::new(),
+        v => js(v),
+    };
+    let Some(rpm) = rpm.and_then(|v| v.as_f64()) else {
+        return Value::Null;
+    };
+    match inputs::dial_table(&txt("router"), &txt("dial")) {
+        Some(t) if rpm > 0.0 => inputs::dial_for(rpm, &t),
+        _ => Value::Null,
+    }
+}
+
+/// Der Auftrag (millJob in camJob.ts). Antwort { job, toolIdx } oder { no: Grund }; toolIdx = Werkzeuge des Auftrags
+/// als Platz in `lib` (für jobTools im Fenster)
+pub fn run(a: &Value) -> Result<Value, String> {
+    let nul = Value::Null;
+    let empty: Vec<Value> = vec![];
+    let input: &[Value] = get(a, "shapes").and_then(|v| v.as_array()).map(|v| v.as_slice()).unwrap_or(&empty);
+    let lib_list: &[Value] = get(a, "lib").and_then(|v| v.as_array()).map(|v| v.as_slice()).unwrap_or(&empty);
+    let lib = Lib {
+        list: lib_list,
+        len: get(a, "libLen")
+            .and_then(|v| v.as_u64())
+            .map_or(lib_list.len(), |l| (l as usize).min(lib_list.len())),
+        active: get(a, "active")
+            .and_then(|v| v.as_u64())
+            .map(|i| i as usize)
+            .filter(|i| *i < lib_list.len()),
+    };
+    let st = get(a, "toolSettings").unwrap_or(&nul);
+    let foreign = tr(get(a, "foreign"));
+    let txt = |k: &str| s_of(a, k).unwrap_or("").to_string();
+    let changes: Vec<String> = get(a, "changes")
+        .and_then(|v| v.as_array())
+        .map(|l| l.iter().map(|c| js(Some(c))).collect())
+        .unwrap_or_default();
+    let change = |num: usize| changes.get(num).cloned().unwrap_or_default();
+    let mut ok = true;
+
+    // Bilder gibt es nur beim Laser: weglassen und zählen
+    let images = numv(get(a, "images")).unwrap_or(0.0) + input.iter().filter(|s| is(s, "type", "image")).count() as f64;
+    let shapes_in: Vec<Value> = input.iter().filter(|s| !is(s, "type", "image")).cloned().collect();
+    if shapes_in.iter().any(|s| tr(get(s, "restOf")) || tr(get(s, "opOf"))) {
+        return Ok(json!({ "no": "shapes that are already copies" }));
+    }
+    let (all, bases) = expand_ops(&shapes_in);
+    let rest_ignored = shapes_in
+        .iter()
+        .filter(|s| lib.get(get(s, "restToolId")).is_some() && lib.rest(s).is_none())
+        .count();
+    let stock_under = get(a, "stockUnder").filter(|v| v.is_object());
+
+    let mut tools: Vec<usize> = vec![];
+    let mut out: Vec<Value> = vec![];
+    for (i, s) in all.iter().enumerate() {
+        let base = bases[i].map(|b| &all[b]);
+        // Restmaterial (restToolFor in cam.ts): kleineres Werkzeug für Taschen und Innenkonturen
+        let rest = lib.rest(s);
+        if let Some(r) = rest {
+            if !tools.contains(&r) {
+                tools.push(r);
+            }
+        }
+        let mode_v = mode_of(s);
+        let mode = mode_v.as_str().unwrap_or("\u{1}");
+        if !MODES.contains(&mode) {
+            return Ok(json!({ "no": format!("mode {}", js(Some(&mode_v))) }));
+        }
+        let ty = s_of(s, "type").unwrap_or("\u{1}");
+        if !matches!(ty, "polyline" | "circle" | "line" | "arc") {
+            return Ok(json!({ "no": format!("shape {}", js(get(s, "type"))) }));
+        }
+        if ty == "polyline" && !get(s, "points").and_then(|p| p.as_array()).is_some_and(|p| !p.is_empty()) {
+            return Ok(json!({ "no": "polyline without points" }));
+        }
+        // Startpunkt/Richtung von Hand: Kreis, Bogen und Linie als Linienzug (Punkte von hier)
+        let cut_set = has_cut_setting(s) && matches!(mode, "on-line" | "outside" | "inside" | "chamfer");
+        let cut_points = if cut_set && ty != "polyline" {
+            let mut copy = json_clone(s);
+            jsmath::with_window(|| shapes::convert_to_polyline(&mut copy));
+            let pts: Vec<Value> = get(&copy, "points")
+                .and_then(|p| p.as_array())
+                .map(|l| {
+                    l.iter()
+                        .map(|p| json!([raw(get(p, "x").unwrap_or(&nul), &mut ok), raw(get(p, "y").unwrap_or(&nul), &mut ok)]))
+                        .collect()
+                })
+                .unwrap_or_default();
+            json!({ "pts": pts, "closed": tr(get(&copy, "closed")) })
+        } else {
+            Value::Null
+        };
+        // Zwiebelhaut (onionskin.rs): nur der Schnitt, der sie bekommt
+        let facts = onionskin::call(&[json!("facts"), json!([slim(s, base)])]);
+        let f = facts.get(0).filter(|f| {
+            matches!(s_of(f, "role"), Some("skin" | "plain" | "ignored"))
+                && get(f, "fits").is_some_and(|v| v.is_boolean())
+                && get(f, "settings").is_some_and(|x| {
+                    x.is_null()
+                        || (numv(get(x, "h")).is_some_and(f64::is_finite)
+                            && get(x, "cut").is_some_and(|v| v.is_boolean())
+                            && numv(get(x, "feed")).is_some_and(f64::is_finite))
+                })
+        });
+        let Some(f) = f else {
+            return Err("onion skin: no usable answer from Rust".into());
+        };
+        let role = s_of(f, "role").unwrap_or("");
+        let skin = if role == "skin" { f["settings"].clone() } else { Value::Null };
+        let under = if skin.is_null() {
+            None
+        } else {
+            stock_under.and_then(|m| get(m, &js(get(s, "id"))))
+        };
+        // Trochoidal (trochoid.ts) und Flöte (fluting.ts): Einstellungen, wenn sie an dieser Form wirken
+        let sided = matches!(mode, "outside" | "inside");
+        let closed_shape = ty == "circle" || (ty == "polyline" && tr(get(s, "closed")));
+        let clamp = |k: &str, d: f64, lo: f64, hi: f64| match get(s, k).and_then(|v| v.as_f64()) {
+            Some(v) => js_max(lo, js_min(hi, v)),
+            None => d,
+        };
+        let tro = if sided
+            && (ty == "circle" || (ty == "polyline" && get(s, "closed") == Some(&Value::Bool(true))))
+            && get(s, "tro") == Some(&Value::Bool(true))
+        {
+            json!({ "w": clamp("troW", 160.0, 120.0, 200.0), "step": clamp("troStep", 10.0, 2.0, 40.0), "down": clamp("troDown", 0.0, 0.0, 200.0) })
+        } else {
+            Value::Null
+        };
+        let flute_fits = mode == "on-line"
+            && (ty == "line"
+                || ty == "arc"
+                || (ty == "polyline"
+                    && !tr(get(s, "closed"))
+                    && get(s, "points").and_then(|p| p.as_array()).is_some_and(|p| p.len() >= 2)));
+        let flute = if flute_fits && get(s, "flute") == Some(&Value::Bool(true)) {
+            json!({ "in": clamp("fluteIn", 20.0, 0.0, 5000.0), "out": clamp("fluteOut", 20.0, 0.0, 5000.0),
+                "start": clamp("fluteStart", 0.0, 0.0, 100.0), "end": clamp("fluteEnd", 0.0, 0.0, 100.0),
+                "linear": is(s, "fluteEase", "linear") })
+        } else {
+            Value::Null
+        };
+        // An-/Wegfahren (leadOptions in millLead.ts)
+        let lead_in = get(s, "leadIn") == Some(&Value::Bool(true));
+        let lead_out = get(s, "leadOut") == Some(&Value::Bool(true));
+        let lead = if sided && closed_shape && (lead_in || lead_out) {
+            let l = jn(get(s, "leadLen"));
+            json!({ "in": lead_in, "out": lead_out, "type": if is(s, "leadType", "line") { "line" } else { "arc" },
+                "len": if l.is_finite() && l > 0.0 { js_max(LEAD_MIN, js_min(LEAD_MAX, l)) } else { LEAD_DEFAULT_LEN } })
+        } else {
+            Value::Null
+        };
+        let allow = jn(get(s, "finishAllow"));
+        let tool = lib.for_shape(s);
+        if let Some(t) = tool {
+            if !tools.contains(&t) {
+                tools.push(t);
+            }
+        }
+        let bx = if ty == "arc" {
+            jsmath::with_window(|| shapes::shape_bounds(s))
+        } else {
+            None
+        };
+        // Planfräsen: Fläche der Form in mm (Rahmen um alle Punkte der Bahn)
+        let face = if mode == "face" {
+            let fp: Vec<(f64, f64)> = paths_of(s)
+                .iter()
+                .flat_map(|q| q.pts.iter().map(|p| (p.x / 2.0, p.y / 2.0)).collect::<Vec<_>>())
+                .collect();
+            if fp.is_empty() {
+                Value::Null
+            } else {
+                let (mut x0, mut y0, mut x1, mut y1) = (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
+                for (x, y) in &fp {
+                    x0 = js_min(x0, *x);
+                    y0 = js_min(y0, *y);
+                    x1 = js_max(x1, *x);
+                    y1 = js_max(y1, *y);
+                }
+                json!([n(x0, &mut ok), n(y0, &mut ok), n(x1 - x0, &mut ok), n(y1 - y0, &mut ok)])
+            }
+        } else {
+            Value::Null
+        };
+        // Fase oder Flöte an einem Bogen: die Bahn als Punkte in mm
+        let paths = if (mode == "chamfer" || !flute.is_null()) && ty == "arc" {
+            json!(paths_of(s)
+                .iter()
+                .map(|q| json!({ "pts": q.pts.iter().map(|p| json!([n(p.x / 2.0, &mut ok), n(p.y / 2.0, &mut ok)])).collect::<Vec<_>>(), "closed": q.closed }))
+                .collect::<Vec<_>>())
+        } else {
+            Value::Null
+        };
+        // Gewinde: Länge wie millThread in cam.ts (ohne Tiefe an der Form 0)
+        let depth_v = numv(get(s, "millingDepth"));
+        if mode == "thread" && depth_v.is_some_and(|d| !d.is_finite()) {
+            return Ok(json!({ "no": "thread without a length" }));
+        }
+        let thread = if mode == "thread" {
+            json!({ "len": n(depth_v.unwrap_or(0.0).abs(), &mut ok), "d": n(or(get(s, "threadD"), 0.0), &mut ok),
+                "pitch": n(or(get(s, "threadPitch"), 0.0), &mut ok), "left": tr(get(s, "threadLeft")),
+                "passes": n(or(get(s, "threadPasses"), 1.0), &mut ok), "spring": tr(get(s, "threadSpring")) })
+        } else {
+            Value::Null
+        };
+        // eigene Schnittwerte (cutdata.rs): null = die des Werkzeugs
+        let cut_raw = get(s, "cutData").filter(|v| !v.is_null());
+        let cut = match cut_raw {
+            None => Value::Null,
+            Some(r) => {
+                let job: cutdata::Job = serde_json::from_value(json!({ "op": "resolve", "raw": json_clone(r),
+                    "tool": tool.map_or(Value::Null, |t| json_clone(lib.t(t))), "st": json_clone(st) }))
+                .map_err(|e| format!("resolveCut: {e}"))?;
+                let c = cutdata::run(&job);
+                if !(c.is_null()
+                    || c.as_object()
+                        .is_some_and(|o| o.values().all(|v| !v.is_number() || v.as_f64().is_some_and(f64::is_finite))))
+                {
+                    return Err("resolveCut: no answer from Rust".into());
+                }
+                c
+            }
+        };
+        // Material-Profil für ein anderes Werkzeug: cam.ts nimmt die Werkzeug-Werte und sagt es
+        let cut_off = if cut.is_null() && base.is_none() {
+            get(s, "cutData")
+                .and_then(|r| cutdata::clean_cut_data(&json_clone(r)))
+                .map_or(Value::Null, |c| json!(js(get(&c, "label"))))
+        } else {
+            Value::Null
+        };
+        // Gewinde in ein Loch, das nur als Kontur „Innen“ gefräst wird: Werkzeug jener Kontur
+        let first_tool = if mode == "thread" && base.is_some_and(|b| is(b, "millingMode", "inside")) {
+            lib.for_shape(base.unwrap())
+        } else {
+            None
+        };
+        // Stege: Kreis nur außen/innen; Linienzug nur geschlossen außen/innen
+        let manual = is(s, "tabMode", "manual");
+        let tab = if sided && closed_shape {
+            let (len, h) = (or(get(s, "tabLen"), 0.0), or(get(s, "tabH"), 0.0));
+            let tab_n = js_round(or(get(s, "tabN"), 0.0));
+            let has = len > 0.0
+                && h > 0.0
+                && if manual {
+                    get(s, "tabPts").and_then(|p| p.as_array()).is_some_and(|p| !p.is_empty())
+                } else {
+                    tab_n > 0.0
+                };
+            if has {
+                let pts: Vec<Value> = if manual {
+                    get(s, "tabPts")
+                        .and_then(|p| p.as_array())
+                        .map(|l| l.iter().map(|f| n(jn(Some(f)), &mut ok)).collect())
+                        .unwrap_or_default()
+                } else {
+                    vec![]
+                };
+                json!({ "len": n(len, &mut ok), "h": n(h, &mut ok), "manual": manual, "n": n(tab_n, &mut ok), "pts": pts })
+            } else {
+                Value::Null
+            }
+        } else {
+            Value::Null
+        };
+
+        let pos_of = |t: usize| tools.iter().position(|x| *x == t);
+        let mut o = Map::new();
+        o.insert("type".into(), json!(ty));
+        for k in ["x", "y", "w", "h"] {
+            if let Some(v) = get(s, k) {
+                o.insert(k.into(), raw(v, &mut ok));
+            }
+        }
+        let points: Vec<Value> = if ty == "polyline" {
+            let mut l = vec![];
+            for p in get(s, "points").and_then(|p| p.as_array()).unwrap() {
+                if p.is_null() {
+                    return Err("a point of a polyline is missing".into());
+                }
+                l.push(json!([
+                    raw(get(p, "x").unwrap_or(&nul), &mut ok),
+                    raw(get(p, "y").unwrap_or(&nul), &mut ok)
+                ]));
+            }
+            l
+        } else {
+            vec![]
+        };
+        o.insert("points".into(), json!(points));
+        o.insert(
+            "closed".into(),
+            json!(if ty == "polyline" { tr(get(s, "closed")) } else { ty == "circle" }),
+        );
+        o.insert("mode".into(), json!(mode));
+        let depth = match depth_v.filter(|d| d.is_finite()) {
+            Some(d) => d,
+            None => numv(get(a, "fallbackDepth")).unwrap_or(f64::NAN),
+        };
+        o.insert("depth".into(), n(depth, &mut ok));
+        o.insert(
+            "millDir".into(),
+            json!(s_of(s, "millDir").filter(|d| matches!(*d, "climb" | "conventional")).unwrap_or("")),
+        );
+        o.insert(
+            "cut".into(),
+            if cut.is_null() {
+                Value::Null
+            } else {
+                json!({ "feedrate": cut["feedrate"], "rpm": cut["rpm"], "stepZ": cut["stepZ"], "plungeFeed": cut["plungeFeed"],
+                    "label": ascii(&js(get(&cut, "label"))) })
+            },
+        );
+        o.insert("tab".into(), tab);
+        o.insert(
+            "parentChainId".into(),
+            if tr(get(s, "parentChainId")) {
+                json!(js(get(s, "parentChainId")))
+            } else {
+                Value::Null
+            },
+        );
+        o.insert("tool".into(), tool.and_then(pos_of).map_or(Value::Null, |p| json!(p)));
+        o.insert("lead".into(), lead);
+        o.insert("face".into(), face);
+        o.insert("paths".into(), paths);
+        o.insert("thread".into(), thread);
+        o.insert("cutDir".into(), json!(if cut_set { cut_dir_of(s).unwrap_or("") } else { "" }));
+        o.insert(
+            "cutStart".into(),
+            if cut_set {
+                cut_start_of(s).map_or(Value::Null, |v| json!(v))
+            } else {
+                Value::Null
+            },
+        );
+        o.insert("cutPoints".into(), cut_points);
+        o.insert("skin".into(), skin);
+        o.insert("flute".into(), flute);
+        o.insert("tro".into(), tro);
+        o.insert(
+            "stockUnder".into(),
+            under
+                .and_then(|v| v.as_f64())
+                .filter(|v| v.is_finite())
+                .map_or(Value::Null, |v| json!(v)),
+        );
+        o.insert("cutOff".into(), cut_off);
+        o.insert(
+            "cutWarn".into(),
+            json!(if !has_cut_setting(s) {
+                ""
+            } else if !cut_set {
+                "ignored"
+            } else if overrides_mill_dir(s) {
+                "millDir"
+            } else {
+                ""
+            }),
+        );
+        o.insert("skinIgnored".into(), json!(role == "ignored"));
+        o.insert(
+            "threadFirst".into(),
+            match first_tool {
+                Some(t) => json!([
+                    cut_diameter(lib.t(t), &mut ok),
+                    get(lib.t(t), "diameter").map_or(Value::Null, |v| raw(v, &mut ok))
+                ]),
+                None => Value::Null,
+            },
+        );
+        o.insert("restTool".into(), rest.and_then(pos_of).map_or(Value::Null, |p| json!(p)));
+        let v_start = if mode == "vplug" {
+            match get(s, "vStart") {
+                None | Some(Value::Null) => 0.0,
+                v => js_max(0.0, jn(v)),
+            }
+        } else {
+            0.0
+        };
+        o.insert("vStart".into(), n(v_start, &mut ok));
+        o.insert("base".into(), bases[i].map_or(Value::Null, |b| json!(b)));
+        let cbore = if tr(get(s, "cbore")) {
+            let d = jn(get(s, "cboreD"));
+            let hole = match base {
+                Some(b) if is(b, "type", "circle") => (2.0 * jn(get(b, "w")).abs()) / 2.0,
+                _ => 0.0,
+            };
+            json!([n(d, &mut ok), n(hole, &mut ok)])
+        } else {
+            Value::Null
+        };
+        o.insert("cbore".into(), cbore);
+        o.insert(
+            "pinMark".into(),
+            if tr(get(s, "pin")) {
+                json!(format!("(--- {} ---)", ascii(&fill(&txt("pinText"), &[("n", js(get(s, "pin")))]))))
+            } else {
+                Value::Null
+            },
+        );
+        o.insert("chamferW".into(), n(or(get(s, "chamferW"), 0.0), &mut ok));
+        o.insert("chamferSide".into(), n(or(get(s, "chamferSide"), 0.0), &mut ok));
+        o.insert(
+            "id".into(),
+            json!(match get(s, "id") {
+                None | Some(Value::Null) => String::new(),
+                v => js(v),
+            }),
+        );
+        o.insert("noIsland".into(), json!(tr(get(s, "noIsland"))));
+        o.insert(
+            "islandFor".into(),
+            get(s, "islandFor")
+                .and_then(|v| v.as_array())
+                .map_or(Value::Null, |l| json!(l.iter().map(|v| js(Some(v))).collect::<Vec<_>>())),
+        );
+        let fa = if (mode == "pocket" || (sided && closed_shape)) && allow.is_finite() && allow > 0.0 {
+            js_min(allow, 5.0)
+        } else {
+            0.0
+        };
+        o.insert("finishAllow".into(), json!(fa));
+        if ty == "arc" {
+            for k in ["midX", "midY"] {
+                if let Some(v) = get(s, k) {
+                    o.insert(k.into(), raw(v, &mut ok));
+                }
+            }
+            o.insert(
+                "bounds".into(),
+                bx.map_or(Value::Null, |b| {
+                    json!([n(b.min_x, &mut ok), n(b.min_y, &mut ok), n(b.max_x, &mut ok), n(b.max_y, &mut ok)])
+                }),
+            );
+        }
+        out.push(Value::Object(o));
+    }
+
+    // An-/Wegfahren: die Bahnen aller Formen in mm – daran muss die Anfahrbahn vorbeikommen
+    let mut lead_others = vec![];
+    if out.iter().any(|o| tr(get(o, "lead")) || tr(get(o, "tro"))) {
+        for (i, s) in all.iter().enumerate() {
+            if bases[i].is_some() {
+                continue;
+            }
+            for p in paths_of(s) {
+                let pts: Vec<Value> = p
+                    .pts
+                    .iter()
+                    .map(|q| json!([n(q.x / 2.0, &mut ok), n(q.y / 2.0, &mut ok)]))
+                    .collect();
+                lead_others.push(json!({ "pts": pts, "closed": p.closed, "owner": i }));
+            }
+        }
+    }
+
+    // ohne Werkzeug in der Bibliothek ("Standard", 12000 U/min): Wählrad-Stufe und Werkzeugwechsel-Zeile
+    let dial_text = |d: &Value| ascii(&fill(&txt("dialText"), &[("pos", js(get(d, "pos"))), ("rpm", js(get(d, "rpm")))]));
+    let no_dial = if foreign {
+        Value::Null
+    } else {
+        router_dial(st, Some(&json!(12000)))
+    };
+    let no_tool = json!({
+        "change": change(0),
+        "dial": if no_dial.is_null() { Value::Null } else { json!(dial_text(&no_dial)) },
+        "dialOut": if tr(get(&no_dial, "out")) { raw(&no_dial["out"], &mut ok) } else { Value::Null },
+        "dialRpm": if no_dial.is_null() { json!(0) } else { raw(&no_dial["rpm"], &mut ok) },
+    });
+    let type_names = get(a, "typeNames").unwrap_or(&nul);
+    let tan = |x: f64| jsmath::with_window(|| jsmath::tan(x));
+    let mut tools_out = vec![];
+    for &ti in &tools {
+        let t = lib.t(ti);
+        let ty = type_of(t);
+        let cone = CONE_TYPES.contains(&ty);
+        let dial = if foreign { Value::Null } else { router_dial(st, get(t, "rpm")) };
+        let ra = if cone {
+            0.0
+        } else {
+            match get(t, "rampAngle") {
+                None | Some(Value::Null) => 0.0,
+                v => jn(v),
+            }
+        };
+        let ramp_tan = if ra > 0.0 {
+            tan((js_min(45.0, ra) * std::f64::consts::PI) / 180.0)
+        } else {
+            0.0
+        };
+        let chamfer_tan = tan(((jn(get(t, "angle")) / 2.0) * std::f64::consts::PI) / 180.0);
+        let pf = match get(t, "plungeFeed") {
+            None | Some(Value::Null) => json!(DEFAULT_PLUNGE),
+            Some(v) => raw(v, &mut ok),
+        };
+        let mut m = Map::new();
+        m.insert("name".into(), json!(ascii(&js(get(t, "name")))));
+        m.insert("rawName".into(), json!(js(get(t, "name"))));
+        m.insert(
+            "dialOut".into(),
+            if tr(get(&dial, "out")) {
+                raw(&dial["out"], &mut ok)
+            } else {
+                Value::Null
+            },
+        );
+        m.insert("dialRpm".into(), if dial.is_null() { json!(0) } else { raw(&dial["rpm"], &mut ok) });
+        m.insert("spot".into(), json!(ty == "spotdrill"));
+        m.insert(
+            "typeText".into(),
+            if NO_CONTOUR.contains(&ty) {
+                json!(js(get(type_names, ty)))
+            } else {
+                Value::Null
+            },
+        );
+        m.insert("threadSingle".into(), json!(tr(get(t, "threadSingle"))));
+        m.insert("fluteLen".into(), n(or(get(t, "fluteLen"), 0.0), &mut ok));
+        m.insert("diameter".into(), cut_diameter(t, &mut ok));
+        let rd = get(t, "diameter").map(|v| raw(v, &mut ok));
+        set(&mut m, "rawDiameter", rd);
+        m.insert("libIndex".into(), if ti < lib.len { json!(ti) } else { json!(-1) });
+        for k in ["stepZ", "feedrate", "rpm"] {
+            let v = get(t, k).map(|v| raw(v, &mut ok));
+            set(&mut m, k, v);
+        }
+        m.insert("plungeFeed".into(), pf);
+        m.insert("rampTan".into(), n(ramp_tan, &mut ok));
+        m.insert("dial".into(), if dial.is_null() { Value::Null } else { json!(dial_text(&dial)) });
+        m.insert("change".into(), json!(change(lib.number(ti))));
+        m.insert("reamer".into(), json!(ty == "reamer"));
+        m.insert("noTro".into(), json!(cone || matches!(ty, "reamer" | "threadmill" | "taper")));
+        m.insert("cone".into(), json!(cone));
+        m.insert("angle".into(), n(or(get(t, "angle"), 0.0), &mut ok));
+        m.insert("tipDia".into(), or_raw(get(t, "tipDia"), 0.0, &mut ok));
+        m.insert(
+            "chamferTan".into(),
+            json!(if chamfer_tan == 0.0 || chamfer_tan.is_nan() {
+                0.0
+            } else {
+                chamfer_tan
+            }),
+        );
+        if !chamfer_tan.is_nan() && !chamfer_tan.is_finite() {
+            ok = false;
+        }
+        m.insert(
+            "threadPitch".into(),
+            if ty == "threadmill" {
+                if tr(get(t, "threadSingle")) {
+                    json!(0)
+                } else {
+                    or_raw(get(t, "pitch"), 1.0, &mut ok)
+                }
+            } else {
+                Value::Null
+            },
+        );
+        tools_out.push(Value::Object(m));
+    }
+
+    let fa = get(a, "feedAdapt").unwrap_or(&nul);
+    let probe = get(a, "probe").unwrap_or(&nul);
+    let is_one = |v: Option<&Value>| v.and_then(|x| x.as_f64()) == Some(1.0);
+    let drift = if is_one(get(probe, "drOn")) && !foreign {
+        json!({ "everyMin": get(probe, "drMin").map_or(Value::Null, |v| raw(v, &mut ok)),
+            "marker": format!("M0 ({})", ascii(&txt("remeasure"))),
+            "noSpot": !is_one(get(probe, "tcMode")) && !tr(get(probe, "tcPos")) })
+    } else {
+        Value::Null
+    };
+    let job = json!({
+        "version": JOB_VERSION,
+        "images": n(images, &mut ok),
+        "toolTable": tr(get(a, "toolTable")),
+        "noTool": no_tool,
+        "tools": tools_out,
+        "spindle": get(a, "spindle").cloned().unwrap_or(Value::Null),
+        "texts": get(a, "texts").cloned().unwrap_or(Value::Null),
+        "shapes": out,
+        "pocketStrategy": get(a, "pocketStrategy").map_or(Value::Null, |v| raw(v, &mut ok)),
+        "feedAdapt": if tr(get(fa, "on")) { get(fa, "minPct").map_or(Value::Null, |v| raw(v, &mut ok)) } else { Value::Null },
+        "drift": drift,
+        "helixTan": n(tan((3.0 * std::f64::consts::PI) / 180.0), &mut ok),
+        "leadOthers": lead_others,
+        "warnTexts": get(a, "warnTexts").cloned().unwrap_or(Value::Null),
+        "restIgnored": rest_ignored,
+    });
+    if !ok {
+        return Ok(json!({ "no": "a value is not a number" }));
+    }
+    Ok(json!({ "job": job, "toolIdx": tools }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn lib() -> Value {
+        json!([
+            { "id": "t1", "name": "3 mm Fräser", "type": "endmill", "diameter": 3, "stepZ": 1, "feedrate": 800, "rpm": 18000, "rampAngle": 3 },
+            { "id": "t2", "name": "V 60°", "type": "vbit", "diameter": 6, "angle": 60, "tipDia": 0.2, "stepZ": 0.5, "feedrate": 600, "rpm": 16000 }
+        ])
+    }
+    fn args(shapes: Value) -> Value {
+        json!({ "shapes": shapes, "lib": lib(), "libLen": 2, "active": 0, "fallbackDepth": -3, "pocketStrategy": "offset",
+            "toolSettings": { "router": "none" }, "changes": ["M0 ", "M0 ", "M0 "], "spindle": "M3", "texts": {}, "warnTexts": {},
+            "typeNames": { "vbit": "V-Fräser" }, "dialText": "Stufe {pos} ({rpm})", "pinText": "Stift {n}", "remeasure": "messen" })
+    }
+
+    #[test]
+    fn circle_with_a_chamfer_op_becomes_two_shapes() {
+        let r = run(&args(
+            json!([{ "id": "c", "type": "circle", "x": 20, "y": 20, "w": 10, "h": 10, "millingMode": "inside",
+            "ops": [{ "kind": "chamfer", "toolId": "t2", "chamferW": 0.5 }] }]),
+        ))
+        .unwrap();
+        let job = &r["job"];
+        assert_eq!(job["shapes"].as_array().unwrap().len(), 2);
+        assert_eq!(job["shapes"][1]["mode"], "chamfer");
+        assert_eq!(job["shapes"][1]["base"], 0);
+        assert_eq!(job["shapes"][1]["chamferSide"], -1.0);
+        assert_eq!(job["tools"].as_array().unwrap().len(), 2);
+        assert_eq!(job["tools"][1]["typeText"], "V-Fräser");
+        assert_eq!(r["toolIdx"], json!([0, 1]));
+    }
+
+    #[test]
+    fn not_a_number_gives_no_job() {
+        let r = run(&args(
+            json!([{ "id": "p", "type": "polyline", "closed": true, "x": { "$nf": "NaN" }, "y": 0, "w": 1, "h": 1,
+            "points": [{ "x": 0, "y": 0 }, { "x": 2, "y": 0 }, { "x": 2, "y": 2 }] }]),
+        ))
+        .unwrap();
+        assert_eq!(r["no"], "a value is not a number");
+        let r = run(&args(
+            json!([{ "id": "t", "type": "circle", "x": 0, "y": 0, "w": 5, "h": 5, "millingMode": "thread",
+            "millingDepth": { "$nf": "NaN" } }]),
+        ))
+        .unwrap();
+        assert_eq!(r["no"], "thread without a length");
+    }
+
+    #[test]
+    fn unknown_mode_and_copies_are_refused() {
+        assert_eq!(
+            run(&args(json!([{ "type": "circle", "millingMode": "laser" }]))).unwrap()["no"],
+            "mode laser"
+        );
+        assert_eq!(
+            run(&args(json!([{ "type": "rect", "millingMode": "outside" }]))).unwrap()["no"],
+            "shape rect"
+        );
+        assert_eq!(
+            run(&args(json!([{ "type": "circle", "opOf": {} }]))).unwrap()["no"],
+            "shapes that are already copies"
+        );
+    }
+}
