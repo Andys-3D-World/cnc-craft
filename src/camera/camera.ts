@@ -23,7 +23,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { save } from "@tauri-apps/plugin-dialog";
 import { writeFile } from "@tauri-apps/plugin-fs";
 import { keysWithPrefix, t } from "../i18n/i18n";
-import type { Mat3 } from "./cameraMath";
+import type { Mat3 } from "./cameraRust";
 import { cameraUnderlay } from "./cameraOverlay";
 import { machine } from "../machine";
 import { getMachineMode } from "../machineMode";

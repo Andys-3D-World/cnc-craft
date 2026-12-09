@@ -401,3 +401,7 @@ export const camRust = (name: string) => (...args: unknown[]): any => {
   if (!Array.isArray(r) || r.length !== 1) throw new Error("camera_offset_check " + name + ": no answer");
   return r[0];
 };
+
+/** Stufe am Wählrad der Oberfräse (inputs.rs; früher dialTable/dialFor in src/routerDial.ts): null ohne brauchbare Tabelle */
+export const dialRust = (model: string, own: string, rpm: number): { pos: number; rpm: number; out: string } | null =>
+  rustNow("inputs_check", { job: { op: "dial", model, own, rpm } });

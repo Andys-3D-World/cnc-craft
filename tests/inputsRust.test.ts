@@ -1,4 +1,4 @@
-// Typed values, command line, small shapes, stock fit, image size and router dial: TypeScript and Rust
+// Typed values, command line, small shapes, stock fit, image size and router dial (the dial only in Rust): TypeScript and Rust
 // (src-tauri/src/inputs.rs) must read and compute the same. This test pins the TypeScript answers in
 // tests/fixtures/inputs-cases.json.gz; `cargo test same_inputs` runs the same jobs in Rust.
 // After a wanted change: UPDATE_FIXTURES=1 node --test tests/inputsRust.test.ts
@@ -11,7 +11,7 @@ import { lockPoint } from "../src/editor/typedValues.ts";
 import { centerArc, ringInner, slotPoints, starPoints } from "../src/editor/drawShapes.ts";
 import { countOutside, deepestZ } from "../src/stockFit.ts";
 import { rasterPlan } from "../src/editor/toImage.ts";
-import { dialFor, dialTable } from "../src/routerDial.ts";
+import { dialRust } from "./camParts.ts";
 import { cmdLineSummary } from "../src/editor/inputsRust.ts";
 import { parseCommand } from "../src/editor/cmdParse.ts";
 
@@ -88,8 +88,8 @@ test("inputs: pinned result for Rust (inputs-cases.json.gz)", () => {
 
   for (const [model, own] of [["makita", ""], ["dewalt", ""], ["own", "10000, 15000;20000 25000"], ["own", "9000 8000"], ["own", "100 200"], ["own", "1.5.2 20000"], ["own", "10000 70000"], ["own", "500 60000"], ["own", "10000 10000 20000"], ["none", ""]]) {
     for (const rpm of [8000, 9690, 9800, 10000, 11000, 12000, 14500, 22000, 26999, 30000, 31000, 0, 18200]) {
-      const tb = dialTable(model, own);
-      add(`dial ${model} ${own} ${rpm}`, { op: "dial", model, own, rpm }, tb && rpm > 0 ? dialFor(rpm, tb) : null);
+      // only in Rust now (routerDial.ts lost dialFor/dialTable on 9.12.2026): Rust's answer must match the pinned one
+      add(`dial ${model} ${own} ${rpm}`, { op: "dial", model, own, rpm }, dialRust(model, own, rpm));
     }
   }
 

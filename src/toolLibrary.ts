@@ -21,7 +21,7 @@ import { ToolType, ToolGeom } from "./toolGraphics";
 import { Coating } from "./toolCoating";
 import { stamp, noteRemoved, noteOrder, sortByOrder } from "./syncStamp";
 import { fmtDia } from "./units";
-import { dialFor, dialTable, RIGIDITIES, ROUTER_MODELS, type DialPos, type Rigidity, type RouterModel } from "./routerDial";
+import { RIGIDITIES, ROUTER_MODELS, type DialPos, type Rigidity, type RouterModel } from "./routerDial";
 import { cleanListInRust } from "./layerCutsRust";
 import { rustNow, rustOnly } from "./wasm/rustNow";
 
@@ -229,10 +229,16 @@ export function setToolSettings(s: Partial<ToolSettings>) {
 
 /** Wählrad-Stufe für eine Drehzahl; null = keine Oberfräse eingestellt */
 export function routerDial(rpm: number): DialPos | null {
-  const ts = () => { const tb = dialTable(toolSettings.router, toolSettings.dial); return tb && rpm > 0 ? dialFor(rpm, tb) : null; };
-  // die Stufe am Rad stellt man danach von Hand ein: Rust (inputs.rs) und Fenster beide, Rusts nur, wenn sie gleich ist
-  void ts;
+  // nur Rust (inputs.rs); die Stufe am Rad stellt man danach von Hand ein
   return rustOnly("inputs_check", { job: { op: "dial", model: String(toolSettings.router ?? ""), own: String(toolSettings.dial ?? ""), rpm } }, "routerDial", (r: unknown) => r, () => true);
+}
+
+/** Eigene Wählrad-Tabelle („10000, 12000, 17000“) brauchbar? (2–12 Werte, aufsteigend, 500–60 000) – nur Rust; ohne Antwort nein */
+export function dialTextOk(text: unknown): boolean {
+  try {
+    const r = rustNow<unknown>("inputs_check", { job: { op: "dial", model: "own", own: String(text ?? ""), rpm: 1 } });
+    return r !== null && typeof r === "object";
+  } catch { return false; }
 }
 
 export const TOOLS_CHANGED = "cnc-tools-changed";

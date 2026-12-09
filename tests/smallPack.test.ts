@@ -2,8 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { CBORE_SCREWS, expandOps, extraOps } from "../src/ops.ts";
 import { measured, rayAt, surfaceHit, type Camera } from "../src/sim/simMeasure.ts";
-import { dialFor, DIALS, dialTable, parseDial } from "../src/routerDial.ts";
-import { rigidK } from "./camParts.ts"; // only in Rust (cutdata.rs)
+import { dialRust, rigidK } from "./camParts.ts"; // only in Rust (inputs.rs, cutdata.rs)
 
 const near = (a: number, b: number, tol = 1e-6) => assert.ok(Math.abs(a - b) <= tol, `${a} ≠ ${b}`);
 
@@ -57,16 +56,19 @@ test("measuring: beside the part, through a hole and in the exact front view the
 
 // ---------- Wählrad und Steifigkeit ----------
 test("router dial: steps, half steps, range and own table", () => {
-  assert.deepEqual(dialFor(17000, DIALS.makita), { pos: 3, rpm: 17000, out: "" });
-  assert.deepEqual(dialFor(14500, DIALS.makita), { pos: 2.5, rpm: 14500, out: "" });
-  assert.deepEqual(dialFor(8000, DIALS.makita), { pos: 1, rpm: 10000, out: "low" });
-  assert.deepEqual(dialFor(40000, DIALS.makita), { pos: 6, rpm: 30000, out: "high" });
-  assert.deepEqual(dialFor(30000, DIALS.makita), { pos: 6, rpm: 30000, out: "" });
-  assert.deepEqual(dialFor(26900, DIALS.dewalt), { pos: 6, rpm: 27000, out: "" });
-  for (const tb of [DIALS.makita, DIALS.dewalt]) for (let r = 9000; r < 32000; r += 137) { const d = dialFor(r, tb); assert.ok(d.pos >= 1 && d.pos <= 6 && Number.isInteger(d.pos * 2)); if (!d.out) assert.ok(Math.abs(d.rpm - r) <= 1400, `${r} → ${d.rpm}`); }
-  assert.deepEqual(parseDial("10000, 12000; 17000"), [10000, 12000, 17000]);
-  for (const bad of ["", "10000", "20000 10000", "abc", "1,2", "10000 10000"]) assert.equal(parseDial(bad), null);
-  assert.equal(dialTable("none", "10000 20000"), null); assert.equal(dialTable("<b>", ""), null);
-  assert.deepEqual(dialTable("own", "8000 16000 24000"), [8000, 16000, 24000]);
+  const mk = (rpm: number) => dialRust("makita", "", rpm);
+  assert.deepEqual(mk(17000), { pos: 3, rpm: 17000, out: "" });
+  assert.deepEqual(mk(14500), { pos: 2.5, rpm: 14500, out: "" });
+  assert.deepEqual(mk(8000), { pos: 1, rpm: 10000, out: "low" });
+  assert.deepEqual(mk(40000), { pos: 6, rpm: 30000, out: "high" });
+  assert.deepEqual(mk(30000), { pos: 6, rpm: 30000, out: "" });
+  assert.deepEqual(dialRust("dewalt", "", 26900), { pos: 6, rpm: 27000, out: "" });
+  for (const m of ["makita", "dewalt"]) for (let r = 9000; r < 32000; r += 137) { const d = dialRust(m, "", r)!; assert.ok(d.pos >= 1 && d.pos <= 6 && Number.isInteger(d.pos * 2)); if (!d.out) assert.ok(Math.abs(d.rpm - r) <= 1400, `${r} → ${d.rpm}`); }
+  // eigene Tabelle: Trenner egal, aufsteigend, 2 bis 12 Werte
+  assert.deepEqual(dialRust("own", "10000, 12000; 17000", 17000), { pos: 3, rpm: 17000, out: "" });
+  for (const bad of ["", "10000", "20000 10000", "abc", "1,2", "10000 10000"]) assert.equal(dialRust("own", bad, 15000), null);
+  assert.equal(dialRust("none", "10000 20000", 15000), null); assert.equal(dialRust("<b>", "", 15000), null);
+  assert.deepEqual(dialRust("own", "8000 16000 24000", 16000), { pos: 2, rpm: 16000, out: "" });
+  assert.equal(dialRust("makita", "", 0), null);
   assert.deepEqual(rigidK("normal"), { ap: 1, fz: 1 }); assert.deepEqual(rigidK("???"), { ap: 1, fz: 1 }); assert.equal(rigidK("weak").ap, 0.5);
 });
