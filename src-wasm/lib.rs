@@ -147,6 +147,7 @@ pub mod svgdoc;
 #[path = "../src-tauri/src/jobtext.rs"] pub mod jobtext;
 #[path = "../src-tauri/src/laserjob.rs"] pub mod laserjob;
 #[path = "../src-tauri/src/milljob.rs"] pub mod milljob;
+#[path = "../src-tauri/src/twosidedjob.rs"] pub mod twosidedjob;
 #[path = "../src-tauri/src/testcard.rs"] pub mod testcard;
 #[path = "../src-tauri/src/cameramath.rs"] pub mod cameramath;
 #[path = "../src-tauri/src/splitbeam.rs"] pub mod splitbeam;
@@ -402,6 +403,8 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
         "import_svg" => json!(importsvg::run(&importsvg::Job { paths: parse(a, "paths")?, transforms: parse(a, "transforms")? })),
         "places_check" => places::run(&parse(a, "job")?),
         "two_sided" => twosided::run(&parse(a, "job")?),
+        // zweiseitig fräsen: Stift-Löcher, Programmkopf, Warnungen, Zwiebelhaut-Material (twosidedjob.rs, früher twoSidedJob.ts)
+        "two_sided_job" => twosidedjob::run(a)?,
         // die einzelnen Rechnungen für das Fenster (Panel, Einrichteblatt, „durchfräsen“) und die Tests
         "two_sided_parts" => match a.get("op").and_then(|v| v.as_str()).unwrap_or("") {
             "pinIssues" => json!(twosided::pin_issues(&parse(a, "setup")?, &parse::<Vec<twosided::Obstacle>>(a, "obstacles")?, parse(a, "bed")?)),

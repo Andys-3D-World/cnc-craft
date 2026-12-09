@@ -49,6 +49,8 @@ mod laserjob;
 #[allow(dead_code)]
 mod milljob;
 #[allow(dead_code)]
+mod twosidedjob;
+#[allow(dead_code)]
 mod jobtext;
 mod plotter;
 mod plotsend;

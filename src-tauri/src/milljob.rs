@@ -29,19 +29,19 @@ const OP_KINDS: [&str; 10] = [
 /// Werkzeugarten, die nicht für Konturen mit Fräser-Versatz und Taschen taugen (Hinweis gcw.toolType in cam.ts)
 const NO_CONTOUR: [&str; 7] = ["vbit", "drill", "spotdrill", "reamer", "countersink", "threadmill", "taper"];
 /// CONE_TYPES (toolLibrary.ts)
-const CONE_TYPES: [&str; 5] = ["vbit", "chamfer", "countersink", "drill", "spotdrill"];
+pub(crate) const CONE_TYPES: [&str; 5] = ["vbit", "chamfer", "countersink", "drill", "spotdrill"];
 const DEFAULT_PLUNGE: f64 = 300.0;
 const LEAD_DEFAULT_LEN: f64 = 3.0;
 const LEAD_MIN: f64 = 0.1;
 const LEAD_MAX: f64 = 50.0;
 
-fn get<'a>(v: &'a Value, k: &str) -> Option<&'a Value> {
+pub(crate) fn get<'a>(v: &'a Value, k: &str) -> Option<&'a Value> {
     v.as_object().and_then(|o| o.get(k))
 }
-fn s_of<'a>(v: &'a Value, k: &str) -> Option<&'a str> {
+pub(crate) fn s_of<'a>(v: &'a Value, k: &str) -> Option<&'a str> {
     get(v, k).and_then(|x| x.as_str())
 }
-fn is(v: &Value, k: &str, want: &str) -> bool {
+pub(crate) fn is(v: &Value, k: &str, want: &str) -> bool {
     s_of(v, k) == Some(want)
 }
 
@@ -50,7 +50,7 @@ fn is(v: &Value, k: &str, want: &str) -> bool {
 // ---------------------------------------------------------------------
 
 /// { "$nf": "NaN" | "Infinity" | "-Infinity" } = eine nicht endliche Zahl aus dem Fenster
-fn nf(v: &Value) -> Option<f64> {
+pub(crate) fn nf(v: &Value) -> Option<f64> {
     let o = v.as_object()?;
     if o.len() != 1 {
         return None;
@@ -63,19 +63,19 @@ fn nf(v: &Value) -> Option<f64> {
     }
 }
 /// typeof v === "number"
-fn numv(v: Option<&Value>) -> Option<f64> {
+pub(crate) fn numv(v: Option<&Value>) -> Option<f64> {
     let v = v?;
     v.as_f64().or_else(|| nf(v))
 }
 /// Number(v)
-fn jn(v: Option<&Value>) -> f64 {
+pub(crate) fn jn(v: Option<&Value>) -> f64 {
     match v.and_then(nf) {
         Some(f) => f,
         None => js_number(v),
     }
 }
 /// !!v
-fn tr(v: Option<&Value>) -> bool {
+pub(crate) fn tr(v: Option<&Value>) -> bool {
     match v {
         Some(x) => match nf(x) {
             Some(f) => !f.is_nan() && f != 0.0,
@@ -85,7 +85,7 @@ fn tr(v: Option<&Value>) -> bool {
     }
 }
 /// String(v)
-fn js(v: Option<&Value>) -> String {
+pub(crate) fn js(v: Option<&Value>) -> String {
     match v {
         None => "undefined".into(),
         Some(x) => match nf(x) {
@@ -112,7 +112,7 @@ fn or_raw(v: Option<&Value>, d: f64, ok: &mut bool) -> Value {
     }
 }
 /// Math.max/Math.min mit NaN wie in JavaScript
-fn js_max(a: f64, b: f64) -> f64 {
+pub(crate) fn js_max(a: f64, b: f64) -> f64 {
     if a.is_nan() || b.is_nan() {
         f64::NAN
     } else if a == b {
@@ -125,7 +125,7 @@ fn js_max(a: f64, b: f64) -> f64 {
         a.max(b)
     }
 }
-fn js_min(a: f64, b: f64) -> f64 {
+pub(crate) fn js_min(a: f64, b: f64) -> f64 {
     if a.is_nan() || b.is_nan() {
         f64::NAN
     } else if a == b {
@@ -161,7 +161,7 @@ fn n(v: f64, ok: &mut bool) -> Value {
     json!(v)
 }
 /// Wie JSON.parse(JSON.stringify(v)) im Fenster: nicht endliche Zahlen werden null
-fn json_clone(v: &Value) -> Value {
+pub(crate) fn json_clone(v: &Value) -> Value {
     if nf(v).is_some() {
         return Value::Null;
     }
@@ -187,7 +187,7 @@ fn set(m: &mut Map<String, Value>, k: &str, v: Option<Value>) {
 // ---------------------------------------------------------------------
 
 /// s.millingMode || "outside"
-fn mode_of(s: &Value) -> Value {
+pub(crate) fn mode_of(s: &Value) -> Value {
     match get(s, "millingMode") {
         Some(m) if tr(Some(m)) => m.clone(),
         _ => json!("outside"),
@@ -285,7 +285,7 @@ fn extra_ops(s: &Value) -> Vec<Op> {
 }
 
 /// Die Form plus je weiterer Bearbeitung eine Kopie (expandOps in ops.ts); dazu je Eintrag die Nummer des Originals
-fn expand_ops(shapes_in: &[Value]) -> (Vec<Value>, Vec<Option<usize>>) {
+pub(crate) fn expand_ops(shapes_in: &[Value]) -> (Vec<Value>, Vec<Option<usize>>) {
     let (mut all, mut bases) = (vec![], vec![]);
     for s in shapes_in {
         let at = all.len();
@@ -332,7 +332,7 @@ fn expand_ops(shapes_in: &[Value]) -> (Vec<Value>, Vec<Option<usize>>) {
 }
 
 /// Nur was die Zwiebelhaut-Regeln ansehen (slim in onionSkin.ts) – wie über JSON aus dem Fenster
-fn slim(s: &Value, op_of: Option<&Value>) -> Value {
+pub(crate) fn slim(s: &Value, op_of: Option<&Value>) -> Value {
     let Some(o) = s.as_object() else { return json_clone(s) };
     let mut m = Map::new();
     for k in ["type", "closed", "millingMode", "millingDepth", "skinH", "skinCut", "skinFeed"] {
@@ -384,7 +384,7 @@ fn slim(s: &Value, op_of: Option<&Value>) -> Value {
 }
 
 /// Bahnen der Form wie shapeToPaths im Fenster (Kreise und Bögen mit dessen Winkelfunktionen)
-fn paths_of(s: &Value) -> Vec<shapes::Path> {
+pub(crate) fn paths_of(s: &Value) -> Vec<shapes::Path> {
     jsmath::with_window(|| shapes::shape_to_paths(s))
 }
 
@@ -392,25 +392,25 @@ fn paths_of(s: &Value) -> Vec<shapes::Path> {
 // Werkzeuge
 // ---------------------------------------------------------------------
 
-struct Lib<'a> {
+pub(crate) struct Lib<'a> {
     /// getTools(), dahinter das gewählte Werkzeug, wenn es nicht in der Liste steht
-    list: &'a [Value],
-    len: usize,
-    active: Option<usize>,
+    pub(crate) list: &'a [Value],
+    pub(crate) len: usize,
+    pub(crate) active: Option<usize>,
 }
 impl Lib<'_> {
     /// getTool: erstes Werkzeug mit dieser Kennung
-    fn get(&self, id: Option<&Value>) -> Option<usize> {
+    pub(crate) fn get(&self, id: Option<&Value>) -> Option<usize> {
         if !tr(id) {
             return None;
         }
         self.list[..self.len].iter().position(|t| get(t, "id") == id)
     }
     /// toolForShape: eigenes Werkzeug, sonst das gewählte, sonst das erste
-    fn for_shape(&self, s: &Value) -> Option<usize> {
+    pub(crate) fn for_shape(&self, s: &Value) -> Option<usize> {
         self.get(get(s, "toolId")).or(self.active).or((self.len > 0).then_some(0))
     }
-    fn t(&self, i: usize) -> &Value {
+    pub(crate) fn t(&self, i: usize) -> &Value {
         &self.list[i]
     }
     /// toolNumber: Platz in der Liste + 1 (nach Kennung), 0 = keiner
@@ -430,7 +430,7 @@ impl Lib<'_> {
         (get(rt, "id") != get(ot, "id") && smaller).then_some(r)
     }
 }
-fn type_of(t: &Value) -> &str {
+pub(crate) fn type_of(t: &Value) -> &str {
     s_of(t, "type").unwrap_or("")
 }
 /// cutDiameter (toolLibrary.ts)

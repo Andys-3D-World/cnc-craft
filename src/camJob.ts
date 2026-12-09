@@ -39,7 +39,7 @@ export const jobTools = new WeakMap<object, MillingTool[]>();
 export interface MillExtra { images?: number; stockUnder?: Map<string, number> | null }
 
 /** Zahlen, die JSON nicht kennt (NaN, Unendlich), als { $nf } – Rust lehnt den Auftrag dann ab wie früher das Fenster */
-const nonFinite = (_k: string, v: unknown) => typeof v === "number" && !Number.isFinite(v) ? { $nf: String(v) } : v;
+export const nonFinite = (_k: string, v: unknown) => typeof v === "number" && !Number.isFinite(v) ? { $nf: String(v) } : v;
 
 /** Der Auftrag für diese Formen – oder { no: Grund }, wenn Rust das nicht kann */
 export function millJob(shapes: any[], fallbackDepth: number, pocketStrategy: string, extra: MillExtra = {}): MillJob | { no: string } {
