@@ -281,6 +281,9 @@ mod jobtoolw;
 mod wiringpw;
 mod camzerow;
 mod flashpw;
+#[path = "../src-tauri/src/sheetpage.rs"]
+#[allow(dead_code)]
+mod sheetpage;
 #[path = "../src-tauri/src/remnants.rs"]
 mod remnants;
 #[path = "../src-wasm/serialtext.rs"]

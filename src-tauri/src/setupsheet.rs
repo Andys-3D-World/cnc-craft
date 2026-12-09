@@ -2,11 +2,12 @@
 //! `(--- Name ---)`, tiefstes Z und größter Vorschub je Bearbeitung, Werkzeugwechsel und Pausen M6/M0/M1 mit ihrer Notiz,
 //! G20/G21) und `zeroPosition` (wo X0 Y0 am Teil liegt). Die regulären Ausdrücke sind von Hand nachgebaut.
 //!
-//! Nur Vergleich beim Öffnen des Einrichteblatts (setupSheetDialog.ts); das Blatt selbst (HTML/SVG) macht das Fenster.
+//! Das Blatt selbst (HTML, Bilder) schreibt sheetpage.rs.
 //! Fälle: `tests/fixtures/setupsheet-cases.json.gz`.
 
 use crate::gcodelint::{js_space, js_trim};
 use crate::jsmath::js_num;
+use crate::sheetpage;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -217,6 +218,24 @@ pub enum Job {
         #[serde(default = "two")]
         tol: f64,
     },
+    /// Bild der Schnitte (segs: je Schnitt x0, y0, x1, y1)
+    #[serde(rename = "picture")]
+    Picture {
+        segs: Vec<[f64; 4]>,
+        #[serde(default)]
+        zones: Vec<sheetpage::Zone>,
+        #[serde(rename = "maxSegs")]
+        max_segs: f64,
+        marks: Option<sheetpage::Marks>,
+    },
+    /// Bild „Zusammenbau“ eines geteilten Teils
+    #[serde(rename = "assembly")]
+    Assembly { pieces: Vec<sheetpage::AsmPiece>, current: Option<String> },
+    /// Die Seite (data wie SheetData, texts sheet.*) und als ganze Datei
+    #[serde(rename = "page")]
+    Page { data: Box<sheetpage::Data>, texts: sheetpage::Texts },
+    #[serde(rename = "document")]
+    Document { body: String, title: String },
 }
 fn two() -> f64 {
     2.0
@@ -226,6 +245,10 @@ pub fn run(job: &Job) -> Value {
     match job {
         Job::Summarize { lines } => summarize_job(lines),
         Job::Zero { min_x, min_y, max_x, max_y, tol } => json!(zero_position(*min_x, *min_y, *max_x, *max_y, *tol)),
+        Job::Picture { segs, zones, max_segs, marks } => json!(sheetpage::job_svg(segs, zones, *max_segs, marks.as_ref())),
+        Job::Assembly { pieces, current } => json!(sheetpage::assembly_svg(pieces, current.as_deref())),
+        Job::Page { data, texts } => json!(sheetpage::html(data, texts)),
+        Job::Document { body, title } => json!(sheetpage::document(body, title)),
     }
 }
 

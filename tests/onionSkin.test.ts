@@ -322,20 +322,19 @@ test("the simulation and the setup sheet read the skin back from a program in an
 // Setup sheet
 // ---------------------------------------------------------------------
 
-import { sheetHtml } from "../src/setupSheet.ts";
+import { sheetHtml } from "./camParts.ts";
 
 test("setup sheet: the onion skin has its own row, only when there is one, and foreign text stays harmless", () => {
   const base = {
     title: "t", date: "d", tools: [], toolsNote: "", stock: "300 × 300", partSize: "", time: "", timeBasis: "", zero: "", zeroZ: "", wcs: "",
     ops: [], changes: [], warnings: [], zones: [], svg: ""
   };
-  const tr = (k: string) => k;
-  assert.ok(!sheetHtml(base, tr).includes("sheet.skin"));
-  const html = sheetHtml({ ...base, skin: "0.30 mm stay <b>" }, tr);
+  assert.ok(!sheetHtml(base).includes("sheet.skin"));
+  const html = sheetHtml({ ...base, skin: "0.30 mm stay <b>" });
   assert.ok(html.includes("<th>sheet.skin</th><td>0.30 mm stay &lt;b&gt;</td>"));
   // two-sided: the row belongs to the side whose program leaves the skin
   const side = (name: string, skin?: string) => ({ name, time: "", partSize: "", tools: [], ops: [], changes: [], warnings: [], svg: "", ...(skin ? { skin } : {}) });
-  const two = sheetHtml({ ...base, two: { rows: [], pins: [], steps: [], sides: [side("FRONT", "0.30 mm stay"), side("BACK")] } }, tr);
+  const two = sheetHtml({ ...base, two: { rows: [], pins: [], steps: [], sides: [side("FRONT", "0.30 mm stay"), side("BACK")] } });
   assert.equal((two.match(/sheet\.skin/g) || []).length, 1);
   assert.ok(two.indexOf("sheet.skin") > two.indexOf("FRONT") && two.indexOf("sheet.skin") < two.indexOf("BACK"));
 });

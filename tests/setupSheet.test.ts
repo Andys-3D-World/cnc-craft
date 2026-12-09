@@ -2,7 +2,8 @@
 import "./rustGen.ts"; // loads the WebAssembly (the G-code summary is read only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { esc, jobSvg, sheetDocument, sheetHtml, summarizeJob, zeroPosition } from "../src/setupSheet.ts";
+import { esc, summarizeJob, zeroPosition } from "../src/setupSheet.ts";
+import { jobSvg, sheetDocument, sheetHtml } from "./camParts.ts";
 
 test("Bearbeitungen: Tiefe und Vorschub je Form, Werkzeugwechsel", () => {
   const { ops, changes } = summarizeJob([
@@ -38,7 +39,7 @@ test("Fremde Namen werden entschärft", () => {
     stock: evil, partSize: evil, time: evil, timeBasis: evil, zero: evil, zeroZ: evil, wcs: evil,
     ops: [{ label: evil, depth: -1, feed: 100, line: 0 }], changes: [{ line: 0, code: "M0", note: evil }],
     warnings: [evil], zones: [evil], svg: ""
-  }, k => k);
+  });
   assert.ok(!html.includes("<img"));
   assert.ok(html.includes("&lt;img"));
   assert.ok(!sheetDocument(html, evil).includes("<title><img"));
@@ -60,14 +61,14 @@ test("Two-sided: both sides, pins and steps on the sheet; foreign names stay har
     title: "t", date: "d", tools: [], toolsNote: "", stock: "160 × 110", partSize: "", time: "", timeBasis: "", zero: "", zeroZ: "", wcs: "",
     ops: [], changes: [], warnings: ["both sides"], zones: [], svg: ""
   };
-  const html = sheetHtml({ ...base, two: { rows: [["Turn over", evil]], pins: [{ no: "1", x: "100", y: "29" }, { no: "2", x: "100", y: evil }], steps: ["one", evil], sides: [side("FRONT-1"), side("BACK-2")] } }, k => k);
+  const html = sheetHtml({ ...base, two: { rows: [["Turn over", evil]], pins: [{ no: "1", x: "100", y: "29" }, { no: "2", x: "100", y: evil }], steps: ["one", evil], sides: [side("FRONT-1"), side("BACK-2")] } });
   assert.ok(!html.includes("<img"));
   assert.ok(html.indexOf("FRONT-1") > 0 && html.indexOf("BACK-2") > html.indexOf("FRONT-1"));
   assert.ok(html.includes("<td>100</td><td>29</td>"));
   assert.ok(html.includes("<ol><li>one</li>"));
   assert.ok(html.includes("both sides"));
   // without `two` the sheet is the single-sided one
-  assert.ok(!sheetHtml(base, k => k).includes("<ol>"));
+  assert.ok(!sheetHtml(base).includes("<ol>"));
 });
 
 test("Two-sided: the picture shows stock, turning line and pins even without cuts", () => {

@@ -15,8 +15,7 @@ import { clipLine, inArea, pieceName, pocketWallPaths } from "./camParts.ts"; //
 /** Fläche einer MultiPolygon (Löcher abgezogen) – Messwerkzeug der Tests */
 const ringArea = (r: number[][]) => { let a = 0; for (let i = 0, j = r.length - 1; i < r.length; j = i++) a += r[j][0] * r[i][1] - r[i][0] * r[j][1]; return a / 2; };
 const areaOf = (m: number[][][][]) => m.reduce((s, poly) => s + poly.reduce((t, r, i) => t + (i ? -1 : 1) * Math.abs(ringArea(r)), 0), 0);
-import { assemblySvg } from "../src/splitSheet.ts";
-import { sheetHtml, SHEET_CSS } from "../src/setupSheet.ts";
+import { assemblySvg, sheetDocument, sheetHtml } from "./camParts.ts";
 import { createPolyline, createCircle, MM_TO_PIXEL as PX } from "../src/shapeTransform.ts";
 
 const near = (a: number, b: number, tol: number, what = "") => assert.ok(Math.abs(a - b) <= tol, `${what} ${a} ≠ ${b} (±${tol})`);
@@ -539,10 +538,10 @@ test("assembly picture: every piece with its name, the piece of this sheet highl
 test("assembly page in the sheet: texts are escaped, the picture is kept, the page starts on a new sheet", () => {
   const evil = `<img src=x onerror=alert(1)>`;
   const base = { title: "T", date: "D", tools: [], toolsNote: "", stock: "", partSize: "", time: "", timeBasis: "", zero: "", zeroZ: "", wcs: "", ops: [], changes: [], warnings: [], zones: [], svg: "" };
-  const html = sheetHtml({ ...base, assembly: { title: "Assembly " + evil, intro: evil, svg: "<svg id=\"asm\"></svg>", head: ["Piece", "Size", "Joint"], rows: [["A1", "200 × 150", evil]], steps: ["one", evil], notes: [evil] } }, k => k);
+  const html = sheetHtml({ ...base, assembly: { title: "Assembly " + evil, intro: evil, svg: "<svg id=\"asm\"></svg>", head: ["Piece", "Size", "Joint"], rows: [["A1", "200 × 150", evil]], steps: ["one", evil], notes: [evil] } });
   assert.ok(!html.includes("<img"));
   assert.ok(html.includes('<svg id="asm"></svg>'));
   assert.ok(html.includes('<div class="asm">'));
-  assert.ok(SHEET_CSS.includes(".setup-sheet .asm{break-before:page"));
-  assert.ok(!sheetHtml(base, k => k).includes("asm"));
+  assert.ok(sheetDocument("", "").includes(".setup-sheet .asm{break-before:page"));
+  assert.ok(!sheetHtml(base).includes("asm"));
 });

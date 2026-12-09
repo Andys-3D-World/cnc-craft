@@ -459,3 +459,19 @@ export function meshSummary(mesh: StlMesh) {
 }
 /** Höhe der Schneide über der Spitze im Abstand r von der Mitte, Infinity = außerhalb (carvesim.rs; früher profile in src/view3d/carveSim.ts) */
 export const profile = (tool: ToolGeom | null) => (r: number): number => call<(number | null)[]>("tool_height", { tool, r: [r] })[0] ?? Infinity;
+
+// ---- Einrichteblatt: Seite und Bilder (sheetpage.rs; früher src/setupSheet.ts und src/splitSheet.ts) ----
+const sheet = <T>(job: Record<string, unknown>): T => call("setup_sheet_check", { job: JSON.parse(JSON.stringify(job)) });
+export const jobSvg = (
+  m: { n: number; x0: ArrayLike<number>; y0: ArrayLike<number>; x1: ArrayLike<number>; y1: ArrayLike<number>; cut: (i: number) => boolean },
+  zones: { pts: Pt[] }[] = [], maxSegs = 6000, marks?: unknown
+): string => {
+  const segs: number[][] = [];
+  for (let i = 0; i < m.n; i++) if (m.cut(i)) segs.push([m.x0[i], m.y0[i], m.x1[i], m.y1[i]]);
+  return sheet({ op: "picture", segs, zones, maxSegs, marks });
+};
+/** Texte sheet.*: alle Schlüssel als sie selbst (Rust setzt fehlende Texte als Schlüssel ein) */
+export const sheetHtml = (data: unknown): string => sheet({ op: "page", data, texts: {} });
+export const sheetDocument = (body: string, title: string): string => sheet({ op: "document", body, title });
+export const assemblySvg = (pieces: { name: string; region: unknown }[], current: string | null = null): string =>
+  sheet({ op: "assembly", pieces: pieces.map(p => ({ name: p.name, region: p.region })), current });

@@ -6,6 +6,7 @@
 use crate::edcmd::{jnum, jstr};
 use crate::fixw::{get, obj};
 use crate::gglue::*;
+use crate::sheetpage;
 use js_sys::{Array, Function, Math, Object, Promise, Set};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen::JsCast;
@@ -173,6 +174,14 @@ fn f32s(v: &JsValue) -> Vec<f64> {
         .unwrap_or_default()
 }
 
+/// Wert aus dem Fenster als Rust-Daten; null/undefined = None
+fn from_js<T: serde::de::DeserializeOwned>(v: &JsValue) -> R<Option<T>> {
+    if v.is_null() || v.is_undefined() {
+        return Ok(None);
+    }
+    serde_json::from_str(&stringify(v)?).map(Some).map_err(|e| terr(&e.to_string()))
+}
+
 async fn program_info(g: &G, lines: &JsValue, zones: &JsValue, marks: &JsValue) -> R<Info> {
     let motion = g.c("motionLimits", &[])?;
     let prog = g.c("parseGcodeProgram", &[lines.clone(), obj(&[("motion", motion.clone())])])?;
@@ -246,21 +255,13 @@ async fn program_info(g: &G, lines: &JsValue, zones: &JsValue, marks: &JsValue) 
         "–".into()
     };
     let time = format!("~ {}", fmt_time(jnum(&get(&prog, "totalTime"))));
-    let types2: Vec<u8> = get(&prog, "type").dyn_ref::<js_sys::Uint8Array>().map(|a| a.to_vec()).unwrap_or_default();
-    let cutf = Closure::<dyn Fn(JsValue) -> bool>::new(move |i: JsValue| {
-        let k = jnum(&i);
-        k >= 0.0 && k.fract() == 0.0 && types2.get(k as usize).map(|&t| f64::from(t) == cut).unwrap_or(false)
-    });
-    let job = obj(&[
-        ("n", get(&prog, "n")),
-        ("x0", get(&prog, "x0")),
-        ("y0", get(&prog, "y0")),
-        ("x1", get(&prog, "x1")),
-        ("y1", get(&prog, "y1")),
-        ("cut", cutf.as_ref().clone()),
-    ]);
-    let svg = g.c("jobSvg", &[job, zones.clone(), 6000.into(), marks.clone()])?;
-    drop(cutf);
+    let segs: Vec<[f64; 4]> = (0..n as usize)
+        .filter(|&i| is_cut(i))
+        .map(|i| [at(&x0, i), at(&y0, i), at(&x1, i), at(&y1, i)])
+        .collect();
+    let zones: Vec<sheetpage::Zone> = from_js(zones)?.unwrap_or_default();
+    let marks: Option<sheetpage::Marks> = from_js(marks)?;
+    let svg: JsValue = sheetpage::job_svg(&segs, &zones, 6000.0, marks.as_ref()).into();
     Ok(Info {
         prog,
         motion,
@@ -511,7 +512,12 @@ fn assembly_sheet(g: &G) -> R<Option<JsValue>> {
             ("n", pieces.length().into()),
         ],
     )?;
-    let svg = g.c("assemblySvg", &[pieces.clone().into(), piece.clone()])?;
+    let ps = Array::new();
+    for p in pieces.iter() {
+        ps.push(&obj(&[("name", pget(&p, "name")?), ("region", pget(&p, "region")?)]));
+    }
+    let ps: Vec<sheetpage::AsmPiece> = from_js(&ps.into())?.unwrap_or_default();
+    let svg: JsValue = sheetpage::assembly_svg(&ps, piece.as_string().as_deref()).into();
     let head: Array = [g.t("sheet.asm.piece")?, g.t("sheet.asm.size")?, g.t("sheet.asm.joints")?]
         .into_iter()
         .collect();
@@ -742,7 +748,7 @@ async fn open(g: G, log: JsValue) -> R<()> {
     // direkt unter body: beim Drucken blendet styles.css alles andere aus
     doc.body().ok_or_else(|| terr("no body"))?.append_child(&ov)?;
     let bar = vec![jstr(&g.t("sheet.print")?), jstr(&g.t("sheet.save")?), jstr(&g.t("sheet.close")?)];
-    crate::sheetw::mount_setup_sheet(ov.clone(), bar, jstr(&g.v("SHEET_CSS")), body.clone());
+    crate::sheetw::mount_setup_sheet(ov.clone(), bar, body.clone());
     let on_key: std::rc::Rc<std::cell::RefCell<JsValue>> = Default::default();
     let close = {
         let (ov, on_key, doc) = (ov.clone(), on_key.clone(), doc.clone());
@@ -803,8 +809,8 @@ async fn open(g: G, log: JsValue) -> R<()> {
                     if !path.is_truthy() {
                         return Ok(());
                     }
-                    let html = g.c("sheetDocument", &[body.clone().into(), title.clone()])?;
-                    let bytes = js_sys::Uint8Array::from(jstr(&html).as_bytes());
+                    let html = sheetpage::document(&body, &jstr(&title));
+                    let bytes = js_sys::Uint8Array::from(html.as_bytes());
                     wait(g.c("writeFile", &[path.clone(), bytes.into()])?).await?;
                     say(g.tw("sheet.saved", &[("p", path)])?);
                     Ok(())

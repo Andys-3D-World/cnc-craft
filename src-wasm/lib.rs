@@ -15,6 +15,7 @@ pub mod stlshade;
 pub mod imgextra;
 pub mod shellout;
 pub mod toolprofile;
+pub mod toolsvg;
 pub mod gcode3d;
 pub mod facing;
 pub mod wifiplan;
@@ -75,6 +76,7 @@ pub mod svgdoc;
 #[path = "../src-tauri/src/cutplan.rs"] pub mod cutplan;
 #[path = "../src-tauri/src/pathops.rs"] pub mod pathops;
 #[path = "../src-tauri/src/setupsheet.rs"] pub mod setupsheet;
+#[path = "../src-tauri/src/sheetpage.rs"] pub mod sheetpage;
 #[path = "../src-tauri/src/jobresume.rs"] pub mod jobresume;
 #[path = "../src-tauri/src/lathe.rs"] pub mod lathe;
 #[path = "../src-tauri/src/lathesim.rs"] pub mod lathesim;
@@ -254,6 +256,8 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
         "mill_job" => milljob::run(a)?,
         // Umriss eines Fräsers im Werkzeug-Dialog (toolprofile.rs, früher cutterProfile/fullProfile in src/toolGraphics.ts)
         "tool_profile" => toolprofile::run(&a["g"]),
+        // Werkzeug-Zeichnung als SVG (toolsvg.rs, früher toolSideSvg/toolEndSvg in src/toolGraphics.ts)
+        "tool_svg" => jsmath::with_window(|| toolsvg::run(a)),
         // Bild als Form (imgextra.rs, früher in src/raster/imageShape.ts): Größe, Raster, Ausschnitte
         "img_geo" => imgextra::geo(a)?,
         // Fläche der geschlossenen Formen nach Gerade/Ungerade (solid.rs): { region } | { error }
