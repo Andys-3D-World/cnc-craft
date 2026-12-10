@@ -1,5 +1,5 @@
 /**
- * KNOTENGRAPH – Rechen-Kern (ohne Oberfläche)
+ * KNOTENGRAPH – der lebende Graph (ohne Oberfläche)
  *
  * Ein Graph besteht aus Knoten (Typ + Einstellungen + Platz im Editor) und Verbindungen
  * (Ausgang eines Knotens → Eingang eines anderen). Werte, die durch die Leitungen fließen:
@@ -8,10 +8,12 @@
  *   - "number": eine Zahl
  * Jeder Eingang hat höchstens eine Leitung, ein Ausgang beliebig viele. Kreise sind verboten.
  *
- * Gerechnet wird der Reihe nach (erst die Knoten, von denen ein anderer abhängt). Jeder Knoten merkt
- * sich sein Ergebnis zusammen mit einem Schlüssel aus Einstellungen + Eingangs-Schlüsseln – ändert sich
+ * Die Regeln (Leitungen, Anhängen, Reihenfolge, gespeicherte Graphen prüfen) rechnet Rust (src-wasm/noderules.rs) auf
+ * einem mageren Graphen ohne Einstellungen; hier stehen der Graph selbst, „Rückgängig“ und das Rechnen der Reihe nach:
+ * Jeder Knoten merkt sich sein Ergebnis zusammen mit einem Schlüssel aus Einstellungen + Eingangs-Schlüsseln – ändert sich
  * nichts davor, wird nicht neu gerechnet. Knoten verändern ihre Eingänge nie (immer erst kopieren).
  */
+import { rustNow, rustOnly } from "../wasm/rustNow.ts";
 
 export type PortType = "shapes" | "image" | "number";
 
@@ -21,20 +23,16 @@ export interface PortDef { name: string; type: PortType; need?: boolean }
 /** data = nicht sichtbar (z. B. übernommene Formen), button = Knopf ohne eigenen Wert, text = freier Text */
 export type ParamKind = "number" | "select" | "check" | "button" | "data" | "text";
 
-/** längster Text in einer Text-Einstellung (auch aus fremden Dateien) */
-export const MAX_TEXT = 400;
-
 export interface ParamDef {
   key: string;
   kind: ParamKind;
   def: any;
   min?: number; max?: number; step?: number;
-  /** feste Auswahl (Werte, Text über t("ng.p.<key>.<wert>")) oder dynamisch (fertiger Text) */
-  options?: string[] | (() => { value: string; label: string }[]);
+  /** Auswahl: Text über t(key); more = Liste, die das Fenster anhängt (nodeDefs.ts, optionList) */
+  options?: { value: string; key: string }[];
+  more?: "layers" | "fonts";
   /** Zahl lässt sich auch über einen Eingang (Typ number) setzen */
   port?: boolean;
-  /** nur zeigen, wenn diese Bedingung zutrifft */
-  when?: (p: Record<string, any>) => boolean;
   /** Beschriftung: Schlüssel für t() – fehlt er, gilt "ng.p.<key>" */
   label?: string;
 }
@@ -52,6 +50,8 @@ export interface NodeDef {
   inputs: PortDef[];
   outputs: PortDef[];
   params: ParamDef[];
+  /** manche Einstellungen sind nicht immer zu sehen (nodeDefs.ts, shownParams) */
+  anyWhen?: boolean;
   /** Quelle, die sich von außen ändern kann (Formen auf dem Bett): Schlüssel aus dem aktuellen Stand */
   sourceKey?: (p: Record<string, any>) => string;
   run: (inp: Record<string, any>, p: Record<string, any>, ctx: RunCtx) => Record<string, any> | Promise<Record<string, any>>;
@@ -79,120 +79,56 @@ export function createNode(type: string, x: number, y: number): GraphNode | null
   return { id: newNodeId(), type, x, y, params };
 }
 
-/** Eingänge eines Knotens: feste + Zahlen-Eingänge für Einstellungen mit port */
-export function nodeInputs(d: NodeDef): PortDef[] {
-  return [...d.inputs, ...d.params.filter(p => p.port).map(p => ({ name: p.key, type: "number" as PortType }))];
+// ---------------------------------------------------------------------
+// Regeln (nur Rust; ohne Antwort ein Fehler – am Graphen ändert sich dann nichts)
+// ---------------------------------------------------------------------
+
+const ask = <T>(op: string, args: Record<string, unknown>): T => rustOnly<T>("node_rules", { op, ...args }, "node_rules " + op);
+const lean = (n: GraphNode) => ({ id: n.id, type: n.type });
+/** der Graph ohne Einstellungen (die können große Bilder enthalten) */
+const leanGraph = (g: Graph) => ({ nodes: g.nodes.map(lean), links: g.links });
+
+/** Regel, die Leitungen ändert: bei ok gelten die neuen */
+function wire(g: Graph, op: string, args: Record<string, unknown>): { ok: boolean; moved?: string | null } {
+  const r = ask<{ ok: boolean; moved?: string | null; links: GraphLink[] }>(op, { g: leanGraph(g), ...args });
+  if (r.ok) g.links = r.links;
+  return r;
 }
 
-export function portType(g: Graph, nodeId: string, port: string, dir: "in" | "out"): PortType | null {
-  const n = g.nodes.find(x => x.id === nodeId);
-  const d = n && defs.get(n.type);
-  if (!d) return null;
-  const list = dir === "in" ? nodeInputs(d) : d.outputs;
-  return list.find(p => p.name === port)?.type || null;
-}
-
-/** Würde die Leitung from → to einen Kreis schließen? (von to aus kommt man schon zu from) */
-export function makesCycle(g: Graph, from: string, to: string): boolean {
-  if (from === to) return true;
-  const seen = new Set<string>();
-  const stack = [to];
-  while (stack.length) {
-    const id = stack.pop()!;
-    if (id === from) return true;
-    if (seen.has(id)) continue;
-    seen.add(id);
-    for (const l of g.links) if (l.from === id) stack.push(l.to);
-  }
-  return false;
-}
+/** Würde die Leitung from → to einen Kreis schließen? */
+export const makesCycle = (g: Graph, from: string, to: string): boolean => ask("cycle", { g: leanGraph(g), from, to });
 
 /** Leitung setzen (ersetzt eine alte am selben Eingang). false = Typ passt nicht oder Kreis */
-export function connect(g: Graph, from: string, out: string, to: string, inp: string): boolean {
-  const a = portType(g, from, out, "out"), b = portType(g, to, inp, "in");
-  if (!a || a !== b || makesCycle(g, from, to)) return false;
-  g.links = g.links.filter(l => !(l.to === to && l.inp === inp));
-  g.links.push({ from, out, to, inp });
-  return true;
-}
+export const connect = (g: Graph, from: string, out: string, to: string, inp: string): boolean => wire(g, "connect", { from, out, to, inp }).ok;
 
 /** Erster freier Eingang von `to`, der zum Ausgang passt (sonst der erste passende, auch wenn er belegt ist) */
-export function fittingInput(g: Graph, from: string, out: string, to: string): string | null {
-  const ty = portType(g, from, out, "out");
-  const n = g.nodes.find(x => x.id === to);
-  const d = n && defs.get(n.type);
-  if (!ty || !d || makesCycle(g, from, to)) return null;
-  const fits = nodeInputs(d).filter(p => p.type === ty);
-  const free = fits.find(p => !g.links.some(l => l.to === to && l.inp === p.name));
-  return (free || fits[0])?.name ?? null;
-}
+export const fittingInput = (g: Graph, from: string, out: string, to: string): string | null =>
+  ask<{ inp: string | null }>("fitting", { g: leanGraph(g), from, out, to }).inp;
 
 /**
- * Neuen Knoten hinter einen vorhandenen hängen: der erste Ausgang von `after`, zu dem der neue einen Eingang hat,
- * wird verbunden. Ging dieser Ausgang bisher an genau einen Knoten und gibt der neue denselben Typ wieder aus,
- * kommt der neue dazwischen (Quelle → neu → Rest). Der Knoten muss schon in g.nodes stehen.
- * Ergebnis: null = passt nicht, sonst { moved } = Knoten, der jetzt hinter dem neuen hängt (oder null).
+ * Neuen Knoten (schon in g.nodes) hinter einen vorhandenen hängen, wenn es geht zwischen ihn und das, was bisher folgte.
+ * null = passt nicht, sonst { moved } = Knoten, der jetzt hinter dem neuen hängt (oder null).
  */
 export function attachAfter(g: Graph, after: string, node: GraphNode): { moved: string | null } | null {
-  const a = g.nodes.find(x => x.id === after);
-  const da = a && defs.get(a.type), dn = defs.get(node.type);
-  if (!a || !da || !dn || a.id === node.id) return null;
-  for (const o of da.outputs) {
-    // feste Eingänge zuerst – Zahlen-Eingänge der Einstellungen nur, wenn sonst nichts passt
-    const inp = [...dn.inputs, ...nodeInputs(dn).slice(dn.inputs.length)].find(p => p.type === o.type);
-    if (!inp) continue;
-    const old = g.links.filter(l => l.from === a.id && l.out === o.name);
-    if (!connect(g, a.id, o.name, node.id, inp.name)) continue;
-    const back = dn.outputs.find(p => p.type === o.type);
-    if (old.length === 1 && back) {
-      const l = old[0];
-      // connect ersetzt die alte Leitung am selben Eingang
-      if (connect(g, node.id, back.name, l.to, l.inp)) return { moved: l.to };
-    }
-    return { moved: null };
-  }
-  return null;
+  const r = wire(g, "after", { id: after, node: lean(node) });
+  return r.ok ? { moved: r.moved ?? null } : null;
 }
 
-/**
- * Neuen Knoten vor einen vorhandenen hängen: sein erster Ausgang geht an einen noch freien, passenden Eingang
- * von `before` (z. B. Rechteck → freier Eingang „Formen“ der Ausgabe).
- */
-export function attachBefore(g: Graph, before: string, node: GraphNode): boolean {
-  const b = g.nodes.find(x => x.id === before);
-  const db = b && defs.get(b.type), dn = defs.get(node.type);
-  if (!b || !db || !dn || b.id === node.id) return false;
-  for (const o of dn.outputs) {
-    const free = db.inputs.find(p => p.type === o.type && !g.links.some(l => l.to === b.id && l.inp === p.name));
-    if (free && connect(g, node.id, o.name, b.id, free.name)) return true;
-  }
-  return false;
-}
+/** Neuen Knoten vor einen vorhandenen hängen (z. B. Rechteck → freier Eingang „Formen“ der Ausgabe) */
+export const attachBefore = (g: Graph, before: string, node: GraphNode): boolean => wire(g, "before", { id: before, node: lean(node) }).ok;
 
 /** Alle Knoten, die (über Leitungen) hinter diesem hängen – der Knoten selbst zählt mit */
-export function downstream(g: Graph, id: string): Set<string> {
-  const seen = new Set<string>(), stack = [id];
-  while (stack.length) {
-    const x = stack.pop()!;
-    if (seen.has(x)) continue;
-    seen.add(x);
-    for (const l of g.links) if (l.from === x) stack.push(l.to);
-  }
-  return seen;
-}
+export const downstream = (g: Graph, id: string): Set<string> => new Set(ask<string[]>("downstream", { g: leanGraph(g), id }));
 
-/**
- * Eingänge, an denen noch eine Leitung fehlt: alle mit `need`, und der erste feste Eingang,
- * wenn an keinem festen Eingang etwas hängt. Leer = nichts zu melden.
- */
-export function missingInputs(g: Graph, n: GraphNode): string[] {
-  const d = defs.get(n.type);
-  if (!d || !d.inputs.length) return [];
-  const has = (name: string) => g.links.some(l => l.to === n.id && l.inp === name);
-  const out = d.inputs.filter(p => p.need && !has(p.name)).map(p => p.name);
-  if (!out.length && !d.inputs.some(p => has(p.name))) out.push(d.inputs[0].name);
-  return out;
-}
+/** Eingänge, an denen noch eine Leitung fehlt (leer = nichts zu melden) */
+export const missingInputs = (g: Graph, n: GraphNode): string[] => ask("missing", { g: leanGraph(g), node: lean(n) });
+
+/** Mitgelieferte Vorlage (src-wasm/nodedefs.rs) als neuer Graph; "start" = Quelle → Ausgabe */
+export const recipeGraph = (id: string): Graph => ask("recipe", { id, ids: Array.from({ length: 12 }, newNodeId) });
+
+// ---------------------------------------------------------------------
+// Knoten kopieren
+// ---------------------------------------------------------------------
 
 /** Kopie eines Knotens (ohne Leitungen), etwas versetzt */
 export function cloneNode(n: GraphNode): GraphNode {
@@ -254,23 +190,6 @@ export function removeNode(g: Graph, id: string) {
   g.links = g.links.filter(l => l.from !== id && l.to !== id);
 }
 
-/** Reihenfolge: jeder Knoten nach allen, von denen er abhängt */
-export function order(g: Graph): GraphNode[] {
-  const byId = new Map(g.nodes.map(n => [n.id, n]));
-  const done = new Set<string>(), out: GraphNode[] = [];
-  const visit = (id: string, path: Set<string>) => {
-    if (done.has(id) || path.has(id)) return;
-    path.add(id);
-    for (const l of g.links) if (l.to === id) visit(l.from, path);
-    path.delete(id);
-    done.add(id);
-    const n = byId.get(id);
-    if (n) out.push(n);
-  };
-  for (const n of g.nodes) visit(n.id, new Set());
-  return out;
-}
-
 /** Leerer Wert je Typ (offener Eingang) */
 function empty(t: PortType): any { return t === "shapes" ? [] : t === "image" ? null : undefined; }
 
@@ -279,21 +198,22 @@ function empty(t: PortType): any { return t === "shapes" ? [] : t === "image" ? 
  * Ein Fehler in einem Knoten hält den Rest nicht auf – dahinter kommen dann leere Werte an.
  */
 export async function evaluate(g: Graph, cache: Map<string, NodeResult>): Promise<Map<string, NodeResult>> {
-  const res = new Map<string, NodeResult>();
-  for (const n of order(g)) {
-    const d = defs.get(n.type);
+  const res = new Map<string, NodeResult>(), nodes = [...g.nodes];
+  // Rust: Reihenfolge, je Eingang die Leitung daran, und welche Eingänge eine Einstellung ersetzen
+  type Step = { node: number; inputs: { name: string; type: PortType; from?: string; out?: string }[]; ports: string[] };
+  for (const step of ask<Step[]>("plan", { g: leanGraph(g) })) {
+    const n = nodes[step.node], d = defs.get(n.type);
     if (!d) continue;
     const inp: Record<string, any> = {};
     const keys: string[] = [];
-    for (const p of nodeInputs(d)) {
-      const l = g.links.find(x => x.to === n.id && x.inp === p.name);
-      const src = l && res.get(l.from);
-      inp[p.name] = src && !src.error && l ? src.out[l.out] ?? empty(p.type) : empty(p.type);
-      keys.push(src && l ? `${l.from}.${l.out}:${src.key}` : "-");
+    for (const p of step.inputs) {
+      const src = p.from === undefined ? undefined : res.get(p.from);
+      inp[p.name] = src && !src.error ? src.out[p.out!] ?? empty(p.type) : empty(p.type);
+      keys.push(src ? `${p.from}.${p.out}:${src.key}` : "-");
     }
     // Zahlen-Eingänge ersetzen die Einstellung
     const params = { ...n.params };
-    for (const p of d.params) if (p.port && typeof inp[p.key] === "number" && Number.isFinite(inp[p.key])) params[p.key] = inp[p.key];
+    for (const k of step.ports) if (Number.isFinite(inp[k])) params[k] = inp[k];
     const key = hash(JSON.stringify([n.type, params, keys, d.sourceKey ? d.sourceKey(params) : ""]));
     const old = cache.get(n.id);
     if (old && old.key === key) { res.set(n.id, old); continue; }
@@ -312,7 +232,7 @@ export async function evaluate(g: Graph, cache: Map<string, NodeResult>): Promis
 }
 
 /** Kurzer Schlüssel aus einem langen Text (FNV-1a, zwei Varianten für weniger Zufallstreffer) */
-export function hash(s: string): string {
+function hash(s: string): string {
   let a = 0x811c9dc5, b = 0x01000193 ^ s.length;
   for (let i = 0; i < s.length; i++) {
     const c = s.charCodeAt(i);
@@ -322,28 +242,22 @@ export function hash(s: string): string {
   return (a >>> 0).toString(36) + (b >>> 0).toString(36);
 }
 
-/** Gespeicherten Graphen prüfen (unbekannte Knoten und kaputte Leitungen fallen weg) */
+/**
+ * Gespeicherten Graphen prüfen (unbekannte Knoten und kaputte Leitungen fallen weg). Übernommene Formen (kind "data")
+ * gehen nicht durch Rust – sie können große Bilder enthalten; dort steht nur, zu welchem Knoten der Datei sie gehören.
+ */
 export function sanitizeGraph(x: any): Graph {
-  const g: Graph = { nodes: [], links: [] };
-  if (!x || typeof x !== "object") return g;
-  for (const n of Array.isArray(x.nodes) ? x.nodes : []) {
-    const d = n && typeof n.type === "string" && defs.get(n.type);
-    if (!d || typeof n.id !== "string" || !/^[\w-]{1,40}$/.test(n.id) || g.nodes.some(q => q.id === n.id)) continue;
-    const params: Record<string, any> = {};
-    for (const p of d.params) {
-      if (p.kind === "button") continue;
-      const v = n.params?.[p.key];
-      if (p.kind === "number") params[p.key] = Number.isFinite(+v) && v !== null && v !== "" ? +v : p.def;
-      else if (p.kind === "check") params[p.key] = typeof v === "boolean" ? v : p.def;
-      else if (p.kind === "text") params[p.key] = typeof v === "string" ? v.slice(0, MAX_TEXT) : p.def;
-      else params[p.key] = v !== undefined && typeof v === typeof p.def ? structuredClone(v) : structuredClone(p.def);
-    }
-    g.nodes.push({ id: n.id, type: n.type, x: +n.x || 0, y: +n.y || 0, params });
-  }
-  for (const l of Array.isArray(x.links) ? x.links : []) {
-    if (l && typeof l.from === "string" && typeof l.to === "string" && typeof l.out === "string" && typeof l.inp === "string") {
-      connect(g, l.from, l.out, l.to, l.inp);
-    }
+  const list: any[] = Array.isArray(x?.nodes) ? x.nodes : [];
+  const data = (type: string) => (defs.get(type)?.params ?? []).filter(p => p.kind === "data").map(p => p.key);
+  const nodes = list.map((n, from) => {
+    const big = data(n?.type).filter(k => typeof n.params?.[k] === "object");
+    return big.length ? { ...n, params: { ...n.params, ...Object.fromEntries(big.map(k => [k, { from }])) } } : n;
+  });
+  // halbe Sonderzeichen (kann JSON, aber nicht Rust) vorher ersetzen
+  const g = rustNow<Graph>("node_rules", { op: "sanitize", x: { nodes, links: x?.links } }, (_k, v) => typeof v === "string" ? v.replace(/[\ud800-\udfff]/gu, "\ufffd") : v);
+  if (!g) throw new Error("node_rules sanitize: no answer from Rust (WebAssembly)");
+  for (const n of g.nodes) for (const k of data(n.type)) {
+    if (Number.isInteger(n.params[k]?.from)) n.params[k] = structuredClone(list[n.params[k].from].params[k]);
   }
   return g;
 }

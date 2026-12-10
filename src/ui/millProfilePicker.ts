@@ -5,10 +5,10 @@
  * eine Kopie der Werte (shape.cutData), das Werkzeug selbst bleibt unverändert. „Werte vom Werkzeug“ nimmt sie wieder weg.
  * Ablauf und Regeln: millProfiles.ts. Eingebaute Materialien werden je Form für ihr Werkzeug gerechnet (calcCutData).
  */
+import { rustOnly } from "../wasm/rustNow";
 import { t } from "../i18n/i18n";
 import { MATERIALS, materialName, calcCutData, toolForShape, toolSettings, TOOLS_CHANGED, getTool, activeTool } from "../toolLibrary";
 import { getMillProfiles, makeCutData, cleanCutData, MILL_PROFILES_CHANGED } from "../millProfiles";
-import { extraOps } from "../ops";
 import { openMaterialDb } from "./materialDbDialog";
 import { fmtDia } from "../units";
 import { panelHtml } from "./panelTpl";
@@ -31,7 +31,7 @@ export function initMillProfilePicker(redraw: () => void) {
     t, redraw, profiles: () => getMillProfiles(), materials: () => MATERIALS, materialName: (id: string) => materialName(id),
     calcCutData: (tool: any, id: string) => calcCutData(tool, id, toolSettings), toolForShape: (s: any) => toolForShape(s),
     makeCutData: (tool: any, v: any, label: string, src: string) => makeCutData(tool, v, label, src, toolSettings),
-    cleanCutData: (x: any) => cleanCutData(x), extraOps: (s: any) => extraOps(s), getTool: (id: string) => getTool(id), activeTool: () => activeTool,
+    cleanCutData: (x: any) => cleanCutData(x), extraOps: (s: any): any[] => rustOnly("mill_ops", { ops: s?.ops ?? null }, "mill ops"), getTool: (id: string) => getTool(id), activeTool: () => activeTool,
     fmtDia: (d: number) => fmtDia(d), confirm: (s: string) => window.confirm(s), openDb: () => openMaterialDb(),
     ev: { profiles: MILL_PROFILES_CHANGED, tools: TOOLS_CHANGED },
   };

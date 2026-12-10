@@ -7,16 +7,15 @@
  *
  * So geht es: Jedes Teil wird auf ein Raster gezeichnet, dabei um den halben Abstand „dicker“ gemacht.
  * Zwei dicke Teile, die sich nicht überlappen, haben also mindestens den ganzen Abstand.
- * Die Platzsuche rechnet Rust (src-tauri/src/nest.rs): jedes Teil (größtes zuerst) an die unterste, dann linkeste
- * freie Stelle. Das Fenster zeichnet nur die Raster (Canvas) und legt die Teile danach hin (nestApply).
- * Formen, die nicht verschachtelt werden, bleiben liegen und sind Hindernisse.
+ * Rust bildet die Teile und rechnet alles drumherum (src-wasm/nestprep.rs), sucht die Plätze (src-tauri/src/nest.rs):
+ * jedes Teil (größtes zuerst) an die unterste, dann linkeste freie Stelle. Das Fenster zeichnet nur die Raster (Canvas)
+ * und legt die Teile danach hin (nestApply). Formen, die nicht verschachtelt werden, bleiben liegen und sind Hindernisse.
  */
 import { app, bedSizeMm } from "./editorState";
-import { getStock, hasUsedArea, stockFreeAt, stockClearance } from "../stock";
-import {
-  MM_TO_PIXEL, Bounds, Pt, groupBounds, translateShape, rotateShape, shapeToPaths, shapeBounds, pointInPath, pathArea
-} from "../shapeTransform";
-import { rustNowIfKnown } from "../wasm/rustNow";
+import { getStock, hasUsedArea, stockClearance } from "../stock";
+import { encode } from "../stockCore";
+import { MM_TO_PIXEL, Bounds, Path, Pt, translateShape, rotateShape, shapeToPaths, shapeBounds } from "../shapeTransform";
+import { rustNowIfKnown, rustOnly } from "../wasm/rustNow";
 import { nestInRust, nestJob, type NestAnswer, type NestRecord } from "./nestRust";
 
 export interface NestOptions {
@@ -35,78 +34,10 @@ export type NestAnchor = "tl" | "tc" | "tr" | "ml" | "mc" | "mr" | "bl" | "bc" |
 export type NestDir = "right" | "left" | "up" | "down";
 export const NEST_ANCHORS: NestAnchor[] = ["tl", "tc", "tr", "ml", "mc", "mr", "bl", "bc", "br"];
 
-/** Richtung, die von diesem Startpunkt aus in die Wand zeigen würde, ist nicht erlaubt */
-export function nestDirAllowed(a: NestAnchor, d: NestDir): boolean {
-  return !((a[1] === "l" && d === "left") || (a[1] === "r" && d === "right") || (a[0] === "t" && d === "up") || (a[0] === "b" && d === "down"));
-}
-
 /** failedIds: Formen der Teile, die nicht mehr aufs Bett gepasst haben (sie bleiben, wo sie waren) */
 export interface NestResult { placed: number; failed: number; total: number; failedIds: string[] }
 
-/** Diese Formen lassen sich ohne Verlust drehen (Bilder z. B. nicht) */
-const ROTATABLE = new Set(["polyline", "circle", "arc", "line", "rect"]);
-
-/** hint: Kennung der Maske – gleiche Teile (Kopien) teilen sich eine Maske und in Rust die letzte Fundstelle */
-interface Mask {
-  cols: number; rows: number; runs: [number, number][][]; ox: number; oy: number; cells: number;
-  hint: { x: number; y: number; none: boolean };
-}
-interface Unit { members: any[]; canRotate: boolean }
-type Paths = { pts: Pt[]; closed: boolean }[];
-
-// ---------------------------------------------------------------------
-// Teile bilden: Gruppen bleiben zusammen, Formen in Löchern gehören zum Teil drumherum
-// ---------------------------------------------------------------------
-
-function closedPaths(members: any[]): Pt[][] {
-  const out: Pt[][] = [];
-  for (const s of members) for (const p of shapeToPaths(s)) if (p.closed && p.pts.length >= 3) out.push(p.pts);
-  return out;
-}
-
-function inside(a: Bounds, b: Bounds) {
-  return a.minX >= b.minX && a.maxX <= b.maxX && a.minY >= b.minY && a.maxY <= b.maxY;
-}
-
-function buildUnits(list: any[]): Unit[] {
-  const byKey = new Map<string, any[]>();
-  for (const s of list) {
-    const k = s.groupId || s.id;
-    if (!byKey.has(k)) byKey.set(k, []);
-    byKey.get(k)!.push(s);
-  }
-  const units: { members: any[]; b: Bounds; area: number }[] = [];
-  byKey.forEach(members => {
-    const b = groupBounds(members);
-    if (b) units.push({ members, b, area: (b.maxX - b.minX) * (b.maxY - b.minY) });
-  });
-
-  // Kleines Teil liegt ganz in einer geschlossenen Kontur eines größeren → gehört dazu (Loch, Gravur …)
-  units.sort((a, b) => a.area - b.area);
-  const merged = new Set<number>();
-  for (let i = 0; i < units.length; i++) {
-    const u = units[i];
-    const probe = shapeToPaths(u.members[0])[0]?.pts[0] || { x: u.b.minX, y: u.b.minY };
-    for (let j = i + 1; j < units.length; j++) {
-      const v = units[j];
-      // gleich große Teile (z. B. Kopien übereinander) gehören nicht ineinander
-      if (merged.has(j) || u.area >= v.area * 0.999 || !inside(u.b, v.b) || pathAreaMax(v.members) <= 0) continue;
-      if (closedPaths(v.members).some(pts => pointInPath(probe.x, probe.y, pts))) {
-        v.members.push(...u.members);
-        merged.add(i);
-        break;
-      }
-    }
-  }
-  return units.filter((_, i) => !merged.has(i)).map(u => ({
-    members: u.members,
-    canRotate: u.members.every(s => ROTATABLE.has(s.type))
-  }));
-}
-
-function pathAreaMax(members: any[]): number {
-  return closedPaths(members).reduce((m, pts) => Math.max(m, Math.abs(pathArea(pts))), 0);
-}
+interface Mask { cols: number; rows: number; runs: [number, number][][]; ox: number; oy: number; cells: number }
 
 // ---------------------------------------------------------------------
 // Raster
@@ -115,7 +46,7 @@ function pathAreaMax(members: any[]): number {
 let rc: HTMLCanvasElement | null = null;
 
 /** Zeichnet Formen (Welt-Pixel, schon gedreht) als Maske – um halfGap dicker */
-function rasterize(paths: Paths, boxes: Bounds[], cell: number, halfGap: number, holes: boolean): Mask | null {
+function rasterize(paths: Path[], boxes: Bounds[], cell: number, halfGap: number, holes: boolean): Mask | null {
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
   const grow = (x: number, y: number) => {
     if (x < minX) minX = x; if (x > maxX) maxX = x; if (y < minY) minY = y; if (y > maxY) maxY = y;
@@ -141,7 +72,7 @@ function rasterize(paths: Paths, boxes: Bounds[], cell: number, halfGap: number,
   ctx.lineJoin = "round"; ctx.lineCap = "round";
   ctx.lineWidth = Math.max(1, (2 * halfGap) / cell);
 
-  const trace = (p: { pts: Pt[]; closed: boolean }) => {
+  const trace = (p: Path) => {
     p.pts.forEach((q, i) => i ? ctx.lineTo(X(q.x), Y(q.y)) : ctx.moveTo(X(q.x), Y(q.y)));
     if (p.closed) ctx.closePath();
   };
@@ -170,21 +101,21 @@ function rasterize(paths: Paths, boxes: Bounds[], cell: number, halfGap: number,
     }
     runs.push(row);
   }
-  return { cols, rows, runs, ox, oy, cells, hint: { x: 0, y: 0, none: false } };
+  return { cols, rows, runs, ox, oy, cells };
 }
 
-function unitGeometry(members: any[]): { paths: Paths; boxes: Bounds[] } {
-  const paths: Paths = [];
-  const boxes: Bounds[] = [];
+/** Punktezüge der Formen; Formen ohne Punkte (z. B. Bilder) als Kasten */
+function unitGeometry(members: any[]): { paths: Path[]; boxes: Bounds[] } {
+  const paths: Path[] = [], boxes: Bounds[] = [];
   for (const s of members) {
-    const ps = shapeToPaths(s);
-    if (ps.length) paths.push(...ps.map(p => ({ pts: p.pts.map(q => ({ x: q.x, y: q.y })), closed: p.closed })));
-    else { const b = shapeBounds(s); if (b) boxes.push(b); }
+    const ps = shapeToPaths(s), b = ps.length ? null : shapeBounds(s);
+    paths.push(...ps);
+    if (b) boxes.push(b);
   }
   return { paths, boxes };
 }
 
-function rotatePaths(paths: Paths, cx: number, cy: number, a: number): Paths {
+function rotatePaths(paths: Path[], cx: number, cy: number, a: number): Path[] {
   if (!a) return paths;
   const c = Math.cos(a), s = Math.sin(a);
   return paths.map(p => ({
@@ -193,48 +124,10 @@ function rotatePaths(paths: Paths, cx: number, cy: number, a: number): Paths {
   }));
 }
 
-/** Drehwinkel, bei dem das Teil den kleinsten Kasten braucht (eine Kante der konvexen Hülle liegt dann waagerecht) */
-function minBoxAngle(paths: Paths): number {
-  const pts = paths.flatMap(p => p.pts).slice().sort((a, b) => a.x - b.x || a.y - b.y);
-  if (pts.length < 3) return 0;
-  const cross = (o: Pt, a: Pt, b: Pt) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
-  const lower: Pt[] = [], upper: Pt[] = [];
-  for (const p of pts) { while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], p) <= 0) lower.pop(); lower.push(p); }
-  for (let i = pts.length - 1; i >= 0; i--) { const p = pts[i]; while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], p) <= 0) upper.pop(); upper.push(p); }
-  const hull = lower.slice(0, -1).concat(upper.slice(0, -1));
-  let bestA = 0, bestArea = Infinity;
-  for (let i = 0; i < hull.length; i++) {
-    const p = hull[i], q = hull[(i + 1) % hull.length];
-    const a = -Math.atan2(q.y - p.y, q.x - p.x);
-    const c = Math.cos(a), s = Math.sin(a);
-    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
-    for (const h of hull) {
-      const x = h.x * c - h.y * s, y = h.x * s + h.y * c;
-      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
-    }
-    const area = (x1 - x0) * (y1 - y0);
-    if (area < bestArea - 1e-6) { bestArea = area; bestA = a; }
-  }
-  return bestA;
-}
-
-/** belegte Zellen als Läufe [Anfang, Länge] über das ganze Raster (für den Vergleich mit Rust) */
-function runsOf(m: Uint8Array): [number, number][] {
-  const out: [number, number][] = [];
-  for (let i = 0; i < m.length; i++) {
-    if (!m[i]) continue;
-    const a = i;
-    while (i + 1 < m.length && m[i + 1]) i++;
-    out.push([a, i - a + 1]);
-  }
-  return out;
-}
-
 // ---------------------------------------------------------------------
 // Hauptfunktion
 // ---------------------------------------------------------------------
 
-/** only: diese Formen verschachteln (sonst Auswahl, sonst alles) */
 /**
  * only: diese Formen verschachteln (sonst Auswahl, sonst alles).
  * sets: mehrere Sätze (z. B. Original + Kopien, die noch übereinander liegen) – Teile werden je Satz gebildet,
@@ -261,8 +154,8 @@ export async function nestShapesAsync(opts: NestOptions, only?: any[], sets?: an
 
 /** Passt Rusts Antwort zu den Teilen? (jedes Teil genau einmal, Zahlen endlich) */
 function answerFits(c: Prep, res: NestAnswer | null): res is NestAnswer {
-  return !!res && Array.isArray(res.placed) && res.placed.length === c.prepared.length && res.placed.every(q => Number.isInteger(q.unit) && c.prepared[q.unit]
-    && (!q.placed || [q.a, q.dx, q.dy].every(Number.isFinite))) && new Set(res.placed.map(q => q.unit)).size === c.prepared.length;
+  return !!res && Array.isArray(res.placed) && res.placed.length === c.units.length && res.placed.every(q => Number.isInteger(q.unit) && c.units[q.unit]
+    && (!q.placed || [q.a, q.dx, q.dy].every(Number.isFinite))) && new Set(res.placed.map(q => q.unit)).size === c.units.length;
 }
 
 /** Platzsuche sofort in Rust (WebAssembly); ohne Antwort ein Fehler – das Fenster hat keine eigene Suche mehr */
@@ -280,142 +173,79 @@ export function nestWithAnswer(opts: NestOptions, only: any[] | undefined, sets:
 
 type Prep = NonNullable<ReturnType<typeof nestPrepare>>;
 
-/** Teile bilden, Raster zeichnen (Hindernisse, Platte, eigene Kontur, Masken je Drehung) – noch nichts verschoben */
+/** was Rust vorbereitet (nest_prepare): Auftrag ohne Raster, halber Abstand, gesperrte Zellen der Platte, die Teile */
+interface Plan {
+  rec: Omit<NestRecord, "sets" | "masks" | "obstacles" | "stock" | "outline" | "units">;
+  half: number;
+  stockCells: [number, number][] | null;
+  outline: NestRecord["outline"];
+  /** at: Formen [Satz, Nummer]; same: gleiche Form wie Teil Nr. …, dessen Masken um (sx, sy) verschoben; sonst angles */
+  units: { at: [number, number][]; cx: number; cy: number; same?: number; sx: number; sy: number; angles: number[] }[];
+}
+
+/** Form ohne Bilddaten, als Kopie */
+const lean = ({ img, ...rest }: any): any => JSON.parse(JSON.stringify(rest));
+
+/** Teile bilden (Rust), Raster zeichnen (Hindernisse, Masken je Drehung) – noch nichts verschoben */
 function nestPrepare(opts: NestOptions, only: any[] | undefined, sets: any[][] | undefined) {
   const st = app();
   const selIds = new Set<string>(st.selectedShapeIds);
   const list = only || (selIds.size ? st.shapes.filter((s: any) => selIds.has(s.id)) : st.shapes);
-  const units = sets ? sets.flatMap(buildUnits) : buildUnits(list);
-  // für Rust: die Formen, aus denen die Teile entstehen (ohne Bilddaten) – Rust bildet die Teile zur Kontrolle noch einmal
-  const setsIn = (sets ?? [list]).map(l => l.map((s: any) => { const { img, ...rest } = s; return JSON.parse(JSON.stringify(rest)); }));
-  if (!units.length) return null;
+  const live: any[][] = sets ?? [list], setsIn = live.map(l => l.map(lean));
+  const bed = bedSizeMm(), BW = bed.w * MM_TO_PIXEL, BH = bed.h * MM_TO_PIXEL;
+  // Material-Platte: verbrauchte Fläche (Jobs, Kamera-Erkennung) und alles außerhalb der Platte meiden
+  const { x, y, w, h, cell: plateCell, cols, rows, used } = getStock();
+  const stock = hasUsedArea() || x || y || w < bed.w - 0.01 || h < bed.h - 0.01 ? { x, y, w, h, cell: plateCell, cols, rows, used: encode(used) } : null;
+  const plan = rustOnly<Plan>("nest_prepare", {
+    sets: setsIn, bed: [bed.w, bed.h], gapMm: opts.gapMm, marginMm: opts.marginMm, rotate: opts.rotate, anchor: opts.anchor, dir: opts.dir,
+    container: opts.container ? lean(opts.container) : null, stock
+  });
+  if (!plan.units.length) return null;
+  const units = plan.units.map(u => ({ members: u.at.map(([k, i]) => live[k][i]), cx: u.cx, cy: u.cy }));
 
-  const bed = bedSizeMm();
-  const BW = bed.w * MM_TO_PIXEL, BH = bed.h * MM_TO_PIXEL;
-
-  // Gerechnet wird immer „ab unten links, nach rechts“ in einem gedachten Bett. Für andere Startpunkte und
-  // Richtungen wird das Bett dafür gespiegelt (mx, my) bzw. über Eck gedreht (tr = erst nach oben/unten).
-  // „Mitte“: von einer Seite aus legen, danach den fertigen Block mittig schieben.
-  const anchor: NestAnchor = NEST_ANCHORS.includes(opts.anchor) ? opts.anchor : "bl";
-  const dir: NestDir = nestDirAllowed(anchor, opts.dir) ? opts.dir : (anchor[1] === "r" ? "left" : "right");
-  const tr = dir === "up" || dir === "down";
-  const mx = anchor[1] === "r" || (anchor[1] === "c" && dir === "left");
-  const my = anchor[0] === "t" || (anchor[0] === "m" && dir === "down");
-  const centerX = anchor[1] === "c", centerY = anchor[0] === "m";
+  // Auftrag für die Platzsuche (nestRust.ts). Das Raster zeichnet nur das Fenster (Canvas)
+  const rec: NestRecord = { sets: setsIn, ...plan.rec, masks: [], obstacles: [], stock: null, outline: plan.outline, units: [] };
+  const { cell, tr, mx, my } = rec;
+  // Welt → gedachtes Bett (gespiegelt bzw. über Eck gedreht)
   const tp = (q: Pt): Pt => {
     const x = mx ? BW - q.x : q.x, y = my ? BH - q.y : q.y;
     return tr ? { x: y, y: x } : { x, y };
   };
-  const tPaths = (ps: Paths): Paths => ps.map(p => ({ closed: p.closed, pts: p.pts.map(tp) }));
-  const tBoxes = (bs: Bounds[]): Bounds[] => bs.map(b => {
+  const draw = (ps: Path[], bs: Bounds[]) => rasterize(ps.map(p => ({ closed: p.closed, pts: p.pts.map(tp) })), bs.map(b => {
     const a = tp({ x: b.minX, y: b.minY }), c = tp({ x: b.maxX, y: b.maxY });
     return { minX: Math.min(a.x, c.x), minY: Math.min(a.y, c.y), maxX: Math.max(a.x, c.x), maxY: Math.max(a.y, c.y) };
-  });
-
-  // Raster: höchstens ca. 600 Zellen je Seite, aber nicht feiner als 0,25 mm
-  const cell = Math.max(0.25, Math.max(bed.w, bed.h) / 600) * MM_TO_PIXEL;
-  // + 0,05 mm je Seite: Rundung im Raster, damit der Abstand nie kleiner als eingestellt wird
-  const half = (Math.max(0, opts.gapMm) / 2 + 0.05) * MM_TO_PIXEL;
-  const VW = tr ? BH : BW, VH = tr ? BW : BH;
-  const grid = { cols: Math.floor(VW / cell), rows: Math.floor(VH / cell) };
-  // Die Maske ist schon um den halben Abstand dicker → Rand entsprechend kleiner
-  const lo = Math.max(0, Math.ceil((Math.max(0, opts.marginMm) * MM_TO_PIXEL - half) / cell));
-  const hiX = grid.cols - lo, hiY = grid.rows - lo;
-  // Auftrag für Rust (nestRust.ts): was die Platzsuche bekommt. Das Raster zeichnet nur das Fenster (Canvas)
-  const rec: NestRecord = {
-    sets: setsIn, cols: grid.cols, rows: grid.rows, lo, hiX, hiY, cell, tr, mx, my, cx: tr ? centerY : centerX, cy: tr ? centerX : centerY,
-    masks: [], obstacles: [], stock: null, outline: null, units: []
-  };
+  }), cell, plan.half, opts.holes);
+  // Nummer der Maske – gleiche Teile (Kopien) teilen sich eine Maske und in Rust die letzte Fundstelle
   const maskIds = new Map<object, number>();
   const maskId = (m: Mask) => {
-    let id = maskIds.get(m.hint);
-    if (id === undefined) { id = maskIds.size; maskIds.set(m.hint, id); rec.masks.push({ cols: m.cols, rows: m.rows, runs: m.runs, cells: m.cells }); }
+    let id = maskIds.get(m.runs);
+    if (id === undefined) { id = maskIds.size; maskIds.set(m.runs, id); rec.masks.push({ cols: m.cols, rows: m.rows, runs: m.runs, cells: m.cells }); }
     return id;
   };
 
-  // Formen, die liegen bleiben, sind Hindernisse (die Umrandung selbst nicht – sie wird unten als „außen“ gesperrt)
+  // Formen, die liegen bleiben, sind Hindernisse (die Umrandung selbst nicht – sie wird als „außen“ gesperrt)
   const moving = new Set(units.flatMap(u => u.members.map(s => s.id)));
   for (const s of (opts.ignoreBed ? [] : st.shapes) as any[]) {
     if (moving.has(s.id) || s === opts.container) continue;
-    const g = unitGeometry([s]);
-    const m = rasterize(tPaths(g.paths), tBoxes(g.boxes), cell, half, opts.holes);
-    if (!m) continue;
+    const g = unitGeometry([s]), m = draw(g.paths, g.boxes);
     // liegt nicht genau auf dem Raster → Rust trägt es auf beiden Nachbarzellen ein (lieber etwas zu viel Abstand)
-    const gx = Math.floor(m.ox / cell), gy = Math.floor(m.oy / cell);
-    rec.obstacles.push({ mask: maskId(m), x: gx, y: gy });
+    if (m) rec.obstacles.push({ mask: maskId(m), x: Math.floor(m.ox / cell), y: Math.floor(m.oy / cell) });
   }
-
-  // Material-Platte: verbrauchte Fläche (Jobs, Kamera-Erkennung) und alles außerhalb der Platte meiden
-  const stock = getStock();
-  const bedMm = bedSizeMm();
-  if (hasUsedArea() || stock.x || stock.y || stock.w < bedMm.w - 0.01 || stock.h < bedMm.h - 0.01) {
-    const used = new Uint8Array(grid.cols * grid.rows);
-    for (let r = 0; r < grid.rows; r++) for (let c = 0; c < grid.cols; c++) {
-      const vx = (c + 0.5) * cell, vy = (r + 0.5) * cell;
-      const [px, py] = tr ? [vy, vx] : [vx, vy];
-      const x = (mx ? BW - px : px) / MM_TO_PIXEL, y = (my ? BH - py : py) / MM_TO_PIXEL;
-      if (!stockFreeAt(x, y, stock)) used[r * grid.cols + c] = 1;
-    }
+  if (plan.stockCells) {
     // Abstand wie bei der Material-Platte einhalten (die Teile sind schon um den halben Abstand dicker; Rust macht dicker)
     const clear = stockClearance(units.flatMap(u => u.members)); // Werkzeug + Sicherheitsabstand
-    const grow = Math.ceil((clear * MM_TO_PIXEL - half) / cell);
-    rec.stock = { cells: runsOf(used), grow };
+    rec.stock = { cells: plan.stockCells, grow: Math.ceil((clear * MM_TO_PIXEL - plan.half) / cell) };
   }
 
-  // Eigene Kontur: alles außerhalb sperren, mit dem Rand-Abstand nach innen (Löcher darin sind normale Hindernisse)
-  const outline = opts.container ? shapeToPaths(opts.container).find(p => p.closed && p.pts.length >= 3)?.pts : null;
-  if (outline) {
-    const out = new Uint8Array(grid.cols * grid.rows);
-    for (let r = 0; r < grid.rows; r++) for (let c = 0; c < grid.cols; c++) {
-      const vx = (c + 0.5) * cell, vy = (r + 0.5) * cell;
-      const [px, py] = tr ? [vy, vx] : [vx, vy];
-      if (!pointInPath(mx ? BW - px : px, my ? BH - py : py, outline)) out[r * grid.cols + c] = 1;
-    }
-    const grow = Math.ceil((Math.max(0, opts.marginMm) * MM_TO_PIXEL - half) / cell);
-    rec.outline = { cells: runsOf(out), grow };
-  }
-
-  const steps = opts.rotate === "auto" ? 24 : opts.rotate === "45" ? 8 : opts.rotate === "90" ? 4 : 1;
-  // Gleiche Teile (z. B. Kopien vom Duplizieren) nur einmal rastern: Schlüssel = Form relativ zur Box-Ecke
-  const cache = new Map<string, { b: Bounds; masks: { a: number; m: Mask }[] }>();
-  const vShift = (dx: number, dy: number) => {
-    const x = mx ? -dx : dx, y = my ? -dy : dy;
-    return tr ? { x: y, y: x } : { x, y };
-  };
-  const prepared = units.map(u => {
-    const g = unitGeometry(u.members);
-    const b = groupBounds(u.members)!;
-    const cx = (b.minX + b.maxX) / 2, cy = (b.minY + b.maxY) / 2;
-    const r3 = (v: number) => Math.round(v * 1000);
-    const key = u.members.map(s => s.type).join(",") + "|" + g.boxes.map(q => [q.minX - b.minX, q.minY - b.minY, q.maxX - b.minX, q.maxY - b.minY].map(r3).join(",")).join(";")
-      + "|" + g.paths.map(p => (p.closed ? "c" : "o") + p.pts.map(q => r3(q.x - b.minX) + "," + r3(q.y - b.minY)).join(" ")).join(";");
-    const hit = cache.get(key);
-    if (hit) {
-      const v = vShift(b.minX - hit.b.minX, b.minY - hit.b.minY);
-      const masks = hit.masks.map(({ a, m }) => ({ a, m: { ...m, ox: m.ox + v.x, oy: m.oy + v.y } }));
-      return { u, cx, cy, masks, size: masks[0]?.m.cells || 0 };
-    }
-    const masks: { a: number; m: Mask }[] = [];
-    const angles: number[] = [];
-    for (let i = 0; i < (u.canRotate ? steps : 1); i++) angles.push((i * 2 * Math.PI) / steps);
-    if (u.canRotate && opts.rotate === "auto") {
-      const best = minBoxAngle(g.paths);
-      for (let k = 0; k < 4; k++) {
-        const a = ((best + (k * Math.PI) / 2) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI);
-        if (angles.every(b => Math.abs(b - a) > 0.01)) angles.push(a);
-      }
-    }
-    // ein einzelner Kreis sieht gedreht genauso aus
-    if (u.members.length === 1 && u.members[0].type === "circle") angles.length = 1;
-    for (const a of angles) {
-      const m = rasterize(tPaths(rotatePaths(g.paths, cx, cy, a)), tBoxes(g.boxes), cell, half, opts.holes);
-      if (m) masks.push({ a, m });
-    }
-    cache.set(key, { b, masks });
-    return { u, cx, cy, masks, size: masks[0]?.m.cells || 0 };
+  const masks: { a: number; m: Mask }[][] = [];
+  plan.units.forEach((u, k) => {
+    const g = u.same === undefined ? unitGeometry(units[k].members) : null;
+    masks.push(g
+      ? u.angles.flatMap(a => { const m = draw(rotatePaths(g.paths, u.cx, u.cy, a), g.boxes); return m ? [{ a, m }] : []; })
+      : masks[u.same!].map(({ a, m }) => ({ a, m: { ...m, ox: m.ox + u.sx, oy: m.oy + u.sy } })));
   });
-  rec.units = prepared.map(p => ({ size: p.size, masks: p.masks.map(({ a, m }) => ({ a, mask: maskId(m), ox: m.ox, oy: m.oy })) }));
-  return { units, prepared, rec };
+  rec.units = masks.map(l => ({ size: l[0]?.m.cells || 0, masks: l.map(({ a, m }) => ({ a, mask: maskId(m), ox: m.ox, oy: m.oy })) }));
+  return { units, rec };
 }
 
 /** Rusts Antwort übernehmen: je Teil drehen (um seine Mitte) und verschieben, dann ggf. der ganze Block mittig */
@@ -424,11 +254,11 @@ function nestApply(c: Prep, res: NestAnswer): NestResult {
   let failed = 0, placed = 0;
   const done: any[][] = [];
   for (const q of res.placed) {
-    const p = c.prepared[q.unit];
-    if (!q.placed) { failed++; failedIds.push(...p.u.members.map(s => s.id)); continue; }
-    if (q.a) p.u.members.forEach(s => rotateShape(s, p.cx, p.cy, q.a!));
-    p.u.members.forEach(s => translateShape(s, q.dx!, q.dy!));
-    done.push(p.u.members);
+    const u = c.units[q.unit];
+    if (!q.placed) { failed++; failedIds.push(...u.members.map(s => s.id)); continue; }
+    if (q.a) u.members.forEach(s => rotateShape(s, u.cx, u.cy, q.a!));
+    u.members.forEach(s => translateShape(s, q.dx!, q.dy!));
+    done.push(u.members);
     placed++;
   }
   const ce = res.centre;

@@ -29,9 +29,11 @@ import { initLaserPanel, refreshLaserPanel } from "./ui/laserPanel";
 import { initPlasmaCuts } from "./plasmaCuts";
 import { initLathePanel } from "./ui/lathePanel";
 import { openLatheDialog } from "./ui/latheDialog";
+import { initLathe } from "./lathe/latheJob";
 import { initPlasmaPanel, refreshPlasmaPanel } from "./ui/plasmaPanel";
 import { initPlotterPanel, refreshPlotterPanel, drawPlotterPreview } from "./ui/plotterPanel";
 import { stopSend } from "./plotterSend";
+import { initPlotter } from "./plotterJob";
 import { initStock } from "./stock";
 import { initStockPanel } from "./ui/stockPanel";
 import { initPlacesPanel } from "./ui/placesPanel";
@@ -194,6 +196,8 @@ window.addEventListener("DOMContentLoaded", async () => {
   if (!await loadRustNow()) { showRustMissing(); return; }
   // Oberfläche in Rust (src-ui): Fenster und Bedienfelder gibt es nur noch dort – erst laden, dann die Oberfläche bauen
   if (!await loadRustUi()) showRustMissing("rust.uiMissing");
+  initLathe();         // Drehbank: gespeicherte Einstellungen und Werkzeuge (Rust räumt sie auf)
+  initPlotter();       // Plotter: gespeicherte Einstellungen
   initUnits();         // mm oder Zoll (nur Anzeige und Eingabe – innen bleibt alles mm)
   initMachineMode();   // Fräse oder Laser (setzt die CSS-Klasse am <body>)
   initLaserLayers();

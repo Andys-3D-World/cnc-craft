@@ -1,10 +1,16 @@
-//! X/Y ANTASTEN – Zwilling von `src/xyProbe.ts` (Kante, Außenecke, Innenecke, Mitte einer Bohrung; dazu cleanXY,
-//! sidesCentre, zeroLine).
+//! X/Y ANTASTEN – Rechnung und Ablauf ohne Oberfläche (Kante, Außenecke, Innenecke, Mitte einer Bohrung; dazu clean_xy,
+//! sides_centre, zero_line). Früher src/xyProbe.ts. Gefahren wird über `Io`: im Fenster die Maschine (src-ui/xyph.rs),
+//! in den Tests eine nachgebaute Maschine bzw. aufgezeichnete Antworten (`tests/fixtures/xyprobe-cases.json.gz`).
 //!
-//! Der Ablauf fährt die Maschine. Rust fährt hier NICHTS: Das Fenster zeichnet jeden Aufruf an die Maschine samt Antwort
-//! auf (src/xyProbeRec.ts), Rust spielt den Ablauf mit genau diesen Antworten nach und prüft dabei, dass es dieselben
-//! Fahrten in derselben Reihenfolge geschickt hätte, und am Ende dasselbe Ergebnis (bzw. denselben Fehler) hat.
-//! Weicht ein Aufruf ab, steht im Ergebnis, an welcher Stelle. Fälle: `tests/fixtures/xyprobe-cases.json.gz`.
+//! SICHERHEIT
+//!  - Z wird NIE bewegt: Man stellt die Spitze selbst auf die richtige Höhe neben (bzw. in) das Teil. Alles bleibt auf dieser Höhe.
+//!  - Jede Fahrt ist überwacht: Meldet der Taster unterwegs Kontakt, wird sofort angehalten.
+//!  - Gefahren wird in kurzen Stücken ($J=G91 …), von denen nie mehr als AHEAD_S Sekunden in der Maschine liegen. Reißt die
+//!    Verbindung ab oder schläft das Fenster ein, bleibt sie nach diesem kleinen Rest von selbst stehen.
+//!  - Nichts geht weiter als der eingestellte Suchweg; wird nichts gefunden, geht es zurück zum Anfang.
+//!  - Nach einem Abbruch kommt keine Fahrt mehr.
+//!  - Der Nullpunkt wird erst gesetzt, wenn alle Messungen zusammenpassen – und zwar dort, wo die Spitze gerade steht
+//!    (kein Anfahren der Ecke nötig).
 
 use crate::gcodesim::{hypot2, mn, mx};
 use crate::jsmath::to_fixed;
@@ -25,116 +31,30 @@ pub struct XYState {
     pub state: String,
 }
 
-/// Ein Aufruf an die Maschine und was zurückkam (err = der Aufruf warf einen Fehler)
-#[derive(Deserialize, Clone, Debug)]
-#[serde(tag = "c", rename_all = "lowercase")]
-pub enum Call {
-    Jog {
-        #[serde(deserialize_with = "nan_num")]
-        dx: f64,
-        #[serde(deserialize_with = "nan_num")]
-        dy: f64,
-        #[serde(deserialize_with = "nan_num")]
-        feed: f64,
-        #[serde(default)]
-        r: Option<bool>,
-        #[serde(default)]
-        err: bool,
-    },
-    Status {
-        #[serde(default)]
-        r: Option<XYState>,
-        #[serde(default)]
-        err: bool,
-    },
-    Cancel {
-        #[serde(default)]
-        err: bool,
-    },
-    Aborted {
-        r: bool,
-    },
-    Now {
-        #[serde(deserialize_with = "nan_num")]
-        r: f64,
-    },
-}
-
 #[derive(Debug, Clone, PartialEq)]
 pub enum Fail {
     /// XYFail mit Code (wie im Fenster)
     Code(&'static str),
     /// anderer Fehler (ein Aufruf an die Maschine warf)
     Other,
-    /// Nachspielen weicht ab: Rust hätte etwas anderes geschickt
+    /// nur in den Tests: Nachspielen weicht ab, Rust hätte etwas anderes geschickt
+    #[allow(dead_code)]
     Replay(String),
 }
-type R<T> = Result<T, Fail>;
+pub type R<T> = Result<T, Fail>;
 
-/// Die aufgezeichneten Antworten der Maschine, in der Reihenfolge der Aufrufe
-pub struct Replay<'a> {
-    log: &'a [Call],
-    at: usize,
-}
-fn kind(c: &Call) -> &'static str {
-    match c {
-        Call::Jog { .. } => "jog",
-        Call::Status { .. } => "status",
-        Call::Cancel { .. } => "cancel",
-        Call::Aborted { .. } => "aborted",
-        Call::Now { .. } => "now",
-    }
-}
-fn close(a: f64, b: f64) -> bool {
-    a == b || (a - b).abs() <= 1e-9 * (1.0 + a.abs()) || (a.is_nan() && b.is_nan())
-}
-impl<'a> Replay<'a> {
-    pub fn new(log: &'a [Call]) -> Self {
-        Replay { log, at: 0 }
-    }
-    fn next(&mut self, want: &str) -> R<&'a Call> {
-        let Some(c) = self.log.get(self.at) else {
-            return Err(Fail::Replay(format!("call {}: Rust calls {want}, the window made no more calls", self.at)));
-        };
-        if kind(c) != want {
-            return Err(Fail::Replay(format!("call {}: Rust calls {want}, the window called {}", self.at, kind(c))));
-        }
-        self.at += 1;
-        Ok(c)
-    }
-    fn jog(&mut self, dx: f64, dy: f64, feed: f64) -> R<bool> {
-        let at = self.at;
-        let Call::Jog { dx: x, dy: y, feed: f, r, err } = self.next("jog")? else { unreachable!() };
-        if !close(dx, *x) || !close(dy, *y) || !close(feed, *f) {
-            return Err(Fail::Replay(format!("call {at}: Rust jogs {dx} {dy} F{feed}, the window jogged {x} {y} F{f}")));
-        }
-        if *err {
-            return Err(Fail::Other);
-        }
-        Ok(r.unwrap_or(false))
-    }
-    fn status(&mut self) -> R<Option<XYState>> {
-        let Call::Status { r, err } = self.next("status")? else { unreachable!() };
-        if *err {
-            return Err(Fail::Other);
-        }
-        Ok(r.clone())
-    }
-    fn cancel(&mut self) -> R<()> {
-        let Call::Cancel { err } = self.next("cancel")? else { unreachable!() };
-        if *err {
-            return Err(Fail::Other);
-        }
-        Ok(())
-    }
-    fn aborted(&mut self) -> R<bool> {
-        let Call::Aborted { r } = self.next("aborted")? else { unreachable!() };
-        Ok(*r)
-    }
-    fn now(&mut self) -> R<f64> {
-        let Call::Now { r } = self.next("now")? else { unreachable!() };
-        Ok(*r)
-    }
+/// Verbindung zur Maschine. Fehler eines Aufrufs = Fail::Other
+#[allow(async_fn_in_trait)]
+pub trait Io {
+    /// kurze relative Fahrt; true, wenn die Maschine sie angenommen hat (false = Fehler/Alarm)
+    async fn jog(&mut self, dx: f64, dy: f64, feed: f64) -> R<bool>;
+    /// frischer Statusbericht (None = Verbindung weg oder kein Bericht)
+    async fn status(&mut self) -> R<Option<XYState>>;
+    /// Jog-Abbruch
+    async fn cancel(&mut self) -> R<()>;
+    fn aborted(&mut self) -> R<bool>;
+    /// Uhr in ms
+    fn now(&mut self) -> R<f64>;
 }
 
 #[derive(Deserialize, Clone, Copy, Debug)]
@@ -159,7 +79,7 @@ struct Dir {
     y: f64,
 }
 
-fn good(io: &mut Replay, s: Option<XYState>) -> R<XYState> {
+fn good<I: Io>(io: &mut I, s: Option<XYState>) -> R<XYState> {
     if io.aborted()? {
         return Err(Fail::Code("aborted"));
     }
@@ -171,11 +91,11 @@ fn good(io: &mut Replay, s: Option<XYState>) -> R<XYState> {
 }
 
 /// Warten, bis die Maschine steht (zwei Berichte „Idle“)
-fn still(io: &mut Replay) -> R<XYState> {
+async fn still<I: Io>(io: &mut I) -> R<XYState> {
     let end = io.now()? + 10000.0;
     let mut idle = 0;
     loop {
-        let st = io.status()?;
+        let st = io.status().await?;
         let s = good(io, st)?;
         idle = if s.state.starts_with("Idle") { idle + 1 } else { 0 };
         if idle >= 2 {
@@ -194,9 +114,9 @@ enum Until {
     Free,
 }
 
-/// Überwachte Fahrt (siehe drive in xyProbe.ts)
-fn drive(io: &mut Replay, d: Dir, dist: f64, feed: f64, until: Until) -> R<(bool, XYState)> {
-    let from = still(io)?;
+/// Überwachte Fahrt
+async fn drive<I: Io>(io: &mut I, d: Dir, dist: f64, feed: f64, until: Until) -> R<(bool, XYState)> {
+    let from = still(io).await?;
     if !(dist > 1e-4) {
         return Ok((false, from));
     }
@@ -215,8 +135,8 @@ fn drive(io: &mut Replay, d: Dir, dist: f64, feed: f64, until: Until) -> R<(bool
             if io.aborted()? {
                 return Err(Fail::Code("aborted"));
             }
-            if !io.jog(d.x * c, d.y * c, feed)? {
-                io.cancel()?;
+            if !io.jog(d.x * c, d.y * c, feed).await? {
+                io.cancel().await?;
                 return Err(Fail::Code(if io.aborted()? { "aborted" } else { "jog" }));
             }
             sent += c;
@@ -226,11 +146,15 @@ fn drive(io: &mut Replay, d: Dir, dist: f64, feed: f64, until: Until) -> R<(bool
             }
         }
         // ein Fehler beim Bericht: erst Jog-Abbruch (dessen Fehler zählt nicht), dann weiterreichen
-        let st = match io.status().and_then(|st| good(io, st)) {
+        let st = match io.status().await {
+            Ok(st) => good(io, st),
+            Err(e) => Err(e),
+        };
+        let st = match st {
             Ok(s) => s,
             Err(Fail::Replay(m)) => return Err(Fail::Replay(m)),
             Err(e) => {
-                match io.cancel() {
+                match io.cancel().await {
                     Err(Fail::Replay(m)) => return Err(Fail::Replay(m)),
                     _ => {}
                 }
@@ -242,18 +166,18 @@ fn drive(io: &mut Replay, d: Dir, dist: f64, feed: f64, until: Until) -> R<(bool
         let want = if until == Until::Free { !s.contact } else { s.contact };
         hits = if want { hits + 1 } else { 0 };
         if hits >= 2 {
-            io.cancel()?;
-            let at = still(io)?;
+            io.cancel().await?;
+            let at = still(io).await?;
             if until != Until::End {
                 return Ok((true, at));
             }
             return Err(Fail::Code("contactOnWay"));
         }
         if sent >= dist - 1e-6 && s.state.starts_with("Idle") && (done(&s) > dist - 0.05 || io.now()? - begun > (dist / v) * 1000.0 + 3000.0) {
-            return Ok((false, still(io)?));
+            return Ok((false, still(io).await?));
         }
         if io.now()? > limit {
-            io.cancel()?;
+            io.cancel().await?;
             return Err(Fail::Code("timeout"));
         }
     }
@@ -271,74 +195,76 @@ fn sign(v: f64) -> f64 {
 }
 
 /// Überwachte Fahrt zu einer Stelle, erst X, dann Y oder umgekehrt
-fn go_to(io: &mut Replay, x: f64, y: f64, x_first: bool) -> R<()> {
+async fn go_to<I: Io>(io: &mut I, x: f64, y: f64, x_first: bool) -> R<()> {
     for a_is_x in if x_first { [true, false] } else { [false, true] } {
-        let s = still(io)?;
+        let s = still(io).await?;
         let diff = if a_is_x { x - s.x } else { y - s.y };
         let d = if a_is_x { Dir { x: sign(diff), y: 0.0 } } else { Dir { x: 0.0, y: sign(diff) } };
-        drive(io, d, diff.abs(), TRAVEL, Until::End)?;
+        drive(io, d, diff.abs(), TRAVEL, Until::End).await?;
     }
     Ok(())
 }
 
 /// Weg vom Kontakt: 2 mm, ist der Taster dann noch zu, weiter bis höchstens 8 mm
-fn back_off(io: &mut Replay, d: Dir) -> R<f64> {
-    let a = still(io)?;
+async fn back_off<I: Io>(io: &mut I, d: Dir) -> R<f64> {
+    let a = still(io).await?;
     let away = Dir { x: -d.x, y: -d.y };
-    if !drive(io, away, BACK_MAX, TRAVEL / 2.0, Until::Free)?.0 {
+    if !drive(io, away, BACK_MAX, TRAVEL / 2.0, Until::Free).await?.0 {
         return Err(Fail::Code("stuck"));
     }
-    let r = match drive(io, away, BACK, TRAVEL / 2.0, Until::End) {
+    let r = match drive(io, away, BACK, TRAVEL / 2.0, Until::End).await {
         Err(Fail::Code("contactOnWay")) => return Err(Fail::Code("stuck")),
         x => x?,
     };
     Ok(hypot2(r.1.x - a.x, r.1.y - a.y))
 }
 
-/// Schnell suchen, zurück, langsam messen. Rückgabe: Lage der Spitzen-MITTE beim Kontakt
-fn touch(io: &mut Replay, d: Dir, dist: f64) -> R<XYState> {
-    let seek = |io: &mut Replay, len: f64, feed: f64| -> R<Option<XYState>> {
-        let mut left = len;
-        let mut glitch = 0;
-        while glitch < 10 && left > 0.02 {
-            let a = still(io)?;
-            let (hit, at) = drive(io, d, left, feed, Until::Contact)?;
-            if !hit {
-                return Ok(None);
-            }
-            let st = io.status()?;
-            let s1 = good(io, st)?;
-            let st = io.status()?;
-            let s2 = good(io, st)?;
-            if s1.contact && s2.contact {
-                return Ok(Some(at));
-            }
-            left -= mx(0.0, (at.x - a.x) * d.x + (at.y - a.y) * d.y);
-            glitch += 1;
+/// Suchen bis Kontakt. Störimpuls: hielt an, der Taster ist aber offen → mit dem Rest weitersuchen
+async fn seek<I: Io>(io: &mut I, d: Dir, len: f64, feed: f64) -> R<Option<XYState>> {
+    let mut left = len;
+    let mut glitch = 0;
+    while glitch < 10 && left > 0.02 {
+        let a = still(io).await?;
+        let (hit, at) = drive(io, d, left, feed, Until::Contact).await?;
+        if !hit {
+            return Ok(None);
         }
-        Ok(None)
-    };
-    let Some(p1) = seek(io, dist, FAST)? else { return Err(Fail::Code("noContact")) };
-    let back = back_off(io, d)?;
-    let Some(p2) = seek(io, back + 1.0, SLOW)? else { return Err(Fail::Code("unstable")) };
+        let st = io.status().await?;
+        let s1 = good(io, st)?;
+        let st = io.status().await?;
+        let s2 = good(io, st)?;
+        if s1.contact && s2.contact {
+            return Ok(Some(at));
+        }
+        left -= mx(0.0, (at.x - a.x) * d.x + (at.y - a.y) * d.y);
+        glitch += 1;
+    }
+    Ok(None)
+}
+
+/// Schnell suchen, zurück, langsam messen. Rückgabe: Lage der Spitzen-MITTE beim Kontakt
+async fn touch<I: Io>(io: &mut I, d: Dir, dist: f64) -> R<XYState> {
+    let Some(p1) = seek(io, d, dist, FAST).await? else { return Err(Fail::Code("noContact")) };
+    let back = back_off(io, d).await?;
+    let Some(p2) = seek(io, d, back + 1.0, SLOW).await? else { return Err(Fail::Code("unstable")) };
     if (p2.x - p1.x) * d.x + (p2.y - p1.y) * d.y > 0.5 || hypot2(p2.x - p1.x, p2.y - p1.y) > 3.0 {
         return Err(Fail::Code("unstable"));
     }
-    back_off(io, d)?;
+    back_off(io, d).await?;
     Ok(p2)
 }
 
 /// Wird nichts gefunden, zurück zum Anfang (die zuletzt gefahrene Achse zuerst)
-fn with_return<T>(io: &mut Replay, f: impl FnOnce(&mut Replay, &XYState) -> R<T>) -> R<T> {
-    let s0 = still(io)?;
-    let r = f(io, &s0);
+async fn with_return<I: Io, T>(io: &mut I, f: impl AsyncFnOnce(&mut I, &XYState) -> R<T>) -> R<T> {
+    let s0 = still(io).await?;
+    let r = f(io, &s0).await;
     if let Err(Fail::Code(c)) = &r {
         if matches!(*c, "noContact" | "unstable" | "size") && !io.aborted()? {
             // Fehler auf dem Rückweg zählen nicht (bleibt stehen) – nur ein abweichendes Nachspielen
-            let back = (|| -> R<()> {
-                let s = still(io)?;
-                go_to(io, s0.x, s0.y, !((s.x - s0.x).abs() < (s.y - s0.y).abs()))
-            })();
+            let back = match still(io).await {
+                Ok(s) => go_to(io, s0.x, s0.y, !((s.x - s0.x).abs() < (s.y - s0.y).abs())).await,
+                Err(e) => Err(e),
+            };
             if let Err(Fail::Replay(m)) = back {
                 return Err(Fail::Replay(m));
             }
@@ -357,13 +283,13 @@ fn dir_of(name: &str) -> Option<Dir> {
     })
 }
 
-pub fn probe_edge(io: &mut Replay, dir: &str, o: &XYOpts) -> R<f64> {
+pub async fn probe_edge<I: Io>(io: &mut I, dir: &str, o: &XYOpts) -> R<f64> {
     let d = dir_of(dir).ok_or_else(|| Fail::Replay(format!("unknown direction {dir}")))?;
-    with_return(io, |io, s0| {
-        let p = touch(io, d, o.search)?;
-        go_to(io, s0.x, s0.y, true)?;
+    with_return(io, async |io, s0| {
+        let p = touch(io, d, o.search).await?;
+        go_to(io, s0.x, s0.y, true).await?;
         Ok(if d.x != 0.0 { p.x + d.x * (o.tip / 2.0 + o.side) } else { p.y + d.y * (o.tip / 2.0 + o.side) })
-    })
+    }).await
 }
 
 #[derive(Deserialize, Clone, Copy, Debug)]
@@ -372,48 +298,48 @@ pub struct Corner {
     pub cy: f64,
 }
 
-pub fn probe_outer_corner(io: &mut Replay, c: Corner, o: &XYOpts) -> R<(f64, f64)> {
-    with_return(io, |io, s0| {
+pub async fn probe_outer_corner<I: Io>(io: &mut I, c: Corner, o: &XYOpts) -> R<(f64, f64)> {
+    with_return(io, async |io, s0| {
         let (ix, iy, off) = (-c.cx, -c.cy, o.tip / 2.0 + o.side);
-        drive(io, Dir { x: 0.0, y: iy }, o.along, TRAVEL, Until::End)?;
-        let px = touch(io, Dir { x: ix, y: 0.0 }, o.search)?;
-        go_to(io, s0.x, s0.y, true)?;
-        drive(io, Dir { x: ix, y: 0.0 }, o.along, TRAVEL, Until::End)?;
-        let py = touch(io, Dir { x: 0.0, y: iy }, o.search)?;
-        go_to(io, s0.x, s0.y, false)?;
+        drive(io, Dir { x: 0.0, y: iy }, o.along, TRAVEL, Until::End).await?;
+        let px = touch(io, Dir { x: ix, y: 0.0 }, o.search).await?;
+        go_to(io, s0.x, s0.y, true).await?;
+        drive(io, Dir { x: ix, y: 0.0 }, o.along, TRAVEL, Until::End).await?;
+        let py = touch(io, Dir { x: 0.0, y: iy }, o.search).await?;
+        go_to(io, s0.x, s0.y, false).await?;
         Ok((px.x + ix * off, py.y + iy * off))
-    })
+    }).await
 }
 
-pub fn probe_inner_corner(io: &mut Replay, c: Corner, o: &XYOpts) -> R<(f64, f64)> {
-    with_return(io, |io, s0| {
-        let px = touch(io, Dir { x: c.cx, y: 0.0 }, o.search)?;
-        go_to(io, s0.x, s0.y, true)?;
-        let py = touch(io, Dir { x: 0.0, y: c.cy }, o.search)?;
-        go_to(io, s0.x, s0.y, false)?;
+pub async fn probe_inner_corner<I: Io>(io: &mut I, c: Corner, o: &XYOpts) -> R<(f64, f64)> {
+    with_return(io, async |io, s0| {
+        let px = touch(io, Dir { x: c.cx, y: 0.0 }, o.search).await?;
+        go_to(io, s0.x, s0.y, true).await?;
+        let py = touch(io, Dir { x: 0.0, y: c.cy }, o.search).await?;
+        go_to(io, s0.x, s0.y, false).await?;
         Ok((px.x + c.cx * o.tip / 2.0, py.y + c.cy * o.tip / 2.0))
-    })
+    }).await
 }
 
-pub fn probe_hole(io: &mut Replay, o: &XYOpts) -> R<(f64, f64, f64, f64)> {
-    with_return(io, |io, s0| {
-        let l = touch(io, Dir { x: -1.0, y: 0.0 }, o.search)?;
-        go_to(io, s0.x, s0.y, true)?;
-        let r = touch(io, Dir { x: 1.0, y: 0.0 }, o.search)?;
+pub async fn probe_hole<I: Io>(io: &mut I, o: &XYOpts) -> R<(f64, f64, f64, f64)> {
+    with_return(io, async |io, s0| {
+        let l = touch(io, Dir { x: -1.0, y: 0.0 }, o.search).await?;
+        go_to(io, s0.x, s0.y, true).await?;
+        let r = touch(io, Dir { x: 1.0, y: 0.0 }, o.search).await?;
         let x = (l.x + r.x) / 2.0;
         let w = r.x - l.x + o.tip;
-        go_to(io, x, s0.y, true)?;
-        let f = touch(io, Dir { x: 0.0, y: -1.0 }, o.search)?;
-        go_to(io, x, s0.y, false)?;
-        let b = touch(io, Dir { x: 0.0, y: 1.0 }, o.search)?;
+        go_to(io, x, s0.y, true).await?;
+        let f = touch(io, Dir { x: 0.0, y: -1.0 }, o.search).await?;
+        go_to(io, x, s0.y, false).await?;
+        let b = touch(io, Dir { x: 0.0, y: 1.0 }, o.search).await?;
         let y = (f.y + b.y) / 2.0;
         let h = b.y - f.y + o.tip;
         if !(w > o.tip && h > o.tip) {
             return Err(Fail::Code("size"));
         }
-        go_to(io, x, y, false)?;
+        go_to(io, x, y, false).await?;
         Ok((x, y, w, h))
-    })
+    }).await
 }
 
 // ---------------------------------------------------------------------
@@ -481,75 +407,150 @@ pub fn zero_line(pos: (f64, f64), found: (Option<f64>, Option<f64>), val: (f64, 
     }
 }
 
-// ---------------------------------------------------------------------
-// Auftrag des Fensters
-// ---------------------------------------------------------------------
-
-#[derive(Deserialize, Debug)]
-#[serde(tag = "kind", rename_all = "lowercase")]
-pub enum Job {
-    Edge { dir: String, opts: XYOpts },
-    Outer { corner: Corner, opts: XYOpts },
-    Inner { corner: Corner, opts: XYOpts },
-    Hole { opts: XYOpts },
-    /// gespeicherte Einstellungen säubern (cleanXY)
-    Clean {
-        #[serde(default)]
-        o: Value,
-    },
-    /// Mitte aus einzelnen Kanten (sidesCentre)
-    Sides { s: SidesIn },
-    /// Zeile für den Nullpunkt (zeroLine)
-    Zero { pos: P2, found: Found, val: P2 },
-}
-#[derive(Deserialize, Debug, Default)]
-pub struct SidesIn {
-    pub left: Option<f64>,
-    pub right: Option<f64>,
-    pub front: Option<f64>,
-    pub back: Option<f64>,
-}
-#[derive(Deserialize, Debug, Clone, Copy)]
-pub struct P2 {
-    pub x: f64,
-    pub y: f64,
-}
-#[derive(Deserialize, Debug, Default)]
-pub struct Found {
-    pub x: Option<f64>,
-    pub y: Option<f64>,
-}
-
-/// Ablauf mit den aufgezeichneten Antworten nachspielen: {ok: Ergebnis} oder {err: Code}; "error" = ein Aufruf warf.
-/// Weicht ein Aufruf ab oder bleiben Aufrufe übrig: {replay: wo}
-pub fn run(job: &Job, log: &[Call]) -> Value {
-    match job {
-        Job::Clean { o } => return clean_xy(o),
-        Job::Sides { s } => return sides_centre(s.left, s.right, s.front, s.back),
-        Job::Zero { pos, found, val } => return json!(zero_line((pos.x, pos.y), (found.x, found.y), (val.x, val.y))),
-        _ => {}
-    }
-    let mut io = Replay::new(log);
-    let r = match job {
-        Job::Edge { dir, opts } => probe_edge(&mut io, dir, opts).map(|v| json!(v)),
-        Job::Outer { corner, opts } => probe_outer_corner(&mut io, *corner, opts).map(|(x, y)| json!({ "x": x, "y": y })),
-        Job::Inner { corner, opts } => probe_inner_corner(&mut io, *corner, opts).map(|(x, y)| json!({ "x": x, "y": y })),
-        Job::Hole { opts } => probe_hole(&mut io, opts).map(|(x, y, w, h)| json!({ "x": x, "y": y, "w": w, "h": h })),
-        Job::Clean { .. } | Job::Sides { .. } | Job::Zero { .. } => unreachable!(),
-    };
-    match r {
-        Err(Fail::Replay(m)) => json!({ "replay": m }),
-        _ if io.at != log.len() => json!({ "replay": format!("Rust stops after {} calls, the window made {}", io.at, log.len()) }),
-        Ok(v) => json!({ "ok": v }),
-        Err(Fail::Code(c)) => json!({ "err": c }),
-        Err(Fail::Other) => json!({ "err": "error" }),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::io::Read;
+
+    /// Ein Aufruf an die Maschine und was zurückkam (err = der Aufruf warf einen Fehler)
+    #[derive(Deserialize, Clone, Debug)]
+    #[serde(tag = "c", rename_all = "lowercase")]
+    pub enum Call {
+        Jog {
+            #[serde(deserialize_with = "nan_num")]
+            dx: f64,
+            #[serde(deserialize_with = "nan_num")]
+            dy: f64,
+            #[serde(deserialize_with = "nan_num")]
+            feed: f64,
+            #[serde(default)]
+            r: Option<bool>,
+            #[serde(default)]
+            err: bool,
+        },
+        Status {
+            #[serde(default)]
+            r: Option<XYState>,
+            #[serde(default)]
+            err: bool,
+        },
+        Cancel {
+            #[serde(default)]
+            err: bool,
+        },
+        Aborted {
+            r: bool,
+        },
+        Now {
+            #[serde(deserialize_with = "nan_num")]
+            r: f64,
+        },
+    }
+
+    /// Die aufgezeichneten Antworten der Maschine, in der Reihenfolge der Aufrufe
+    struct Replay<'a> {
+        log: &'a [Call],
+        at: usize,
+    }
+    fn kind(c: &Call) -> &'static str {
+        match c {
+            Call::Jog { .. } => "jog",
+            Call::Status { .. } => "status",
+            Call::Cancel { .. } => "cancel",
+            Call::Aborted { .. } => "aborted",
+            Call::Now { .. } => "now",
+        }
+    }
+    fn close(a: f64, b: f64) -> bool {
+        a == b || (a - b).abs() <= 1e-9 * (1.0 + a.abs()) || (a.is_nan() && b.is_nan())
+    }
+    impl<'a> Replay<'a> {
+        fn new(log: &'a [Call]) -> Self {
+            Replay { log, at: 0 }
+        }
+        fn next(&mut self, want: &str) -> R<&'a Call> {
+            let Some(c) = self.log.get(self.at) else {
+                return Err(Fail::Replay(format!("call {}: Rust calls {want}, the window made no more calls", self.at)));
+            };
+            if kind(c) != want {
+                return Err(Fail::Replay(format!("call {}: Rust calls {want}, the window called {}", self.at, kind(c))));
+            }
+            self.at += 1;
+            Ok(c)
+        }
+    }
+    impl Io for Replay<'_> {
+        async fn jog(&mut self, dx: f64, dy: f64, feed: f64) -> R<bool> {
+            let at = self.at;
+            let Call::Jog { dx: x, dy: y, feed: f, r, err } = self.next("jog")? else { unreachable!() };
+            if !close(dx, *x) || !close(dy, *y) || !close(feed, *f) {
+                return Err(Fail::Replay(format!("call {at}: Rust jogs {dx} {dy} F{feed}, the window jogged {x} {y} F{f}")));
+            }
+            if *err {
+                return Err(Fail::Other);
+            }
+            Ok(r.unwrap_or(false))
+        }
+        async fn status(&mut self) -> R<Option<XYState>> {
+            let Call::Status { r, err } = self.next("status")? else { unreachable!() };
+            if *err {
+                return Err(Fail::Other);
+            }
+            Ok(r.clone())
+        }
+        async fn cancel(&mut self) -> R<()> {
+            let Call::Cancel { err } = self.next("cancel")? else { unreachable!() };
+            if *err {
+                return Err(Fail::Other);
+            }
+            Ok(())
+        }
+        fn aborted(&mut self) -> R<bool> {
+            let Call::Aborted { r } = self.next("aborted")? else { unreachable!() };
+            Ok(*r)
+        }
+        fn now(&mut self) -> R<f64> {
+            let Call::Now { r } = self.next("now")? else { unreachable!() };
+            Ok(*r)
+        }
+    }
+
+    #[derive(Deserialize, Debug)]
+    #[serde(tag = "kind", rename_all = "lowercase")]
+    enum Move {
+        Edge { dir: String, opts: XYOpts },
+        Outer { corner: Corner, opts: XYOpts },
+        Inner { corner: Corner, opts: XYOpts },
+        Hole { opts: XYOpts },
+    }
+    async fn go<I: Io>(io: &mut I, m: &Move) -> R<Value> {
+        match m {
+            Move::Edge { dir, opts } => probe_edge(io, dir, opts).await.map(|v| json!(v)),
+            Move::Outer { corner, opts } => probe_outer_corner(io, *corner, opts).await.map(|(x, y)| json!({ "x": x, "y": y })),
+            Move::Inner { corner, opts } => probe_inner_corner(io, *corner, opts).await.map(|(x, y)| json!({ "x": x, "y": y })),
+            Move::Hole { opts } => probe_hole(io, opts).await.map(|(x, y, w, h)| json!({ "x": x, "y": y, "w": w, "h": h })),
+        }
+    }
+    /// in den Tests wartet nie etwas: einmal anstoßen genügt
+    fn now<T>(f: impl std::future::Future<Output = T>) -> T {
+        let mut f = std::pin::pin!(f);
+        match f.as_mut().poll(&mut std::task::Context::from_waker(std::task::Waker::noop())) {
+            std::task::Poll::Ready(v) => v,
+            std::task::Poll::Pending => panic!("a test machine never waits"),
+        }
+    }
+    /// Ablauf mit den aufgezeichneten Antworten nachspielen: {ok: Ergebnis} oder {err: Code}; "error" = ein Aufruf warf.
+    /// Weicht ein Aufruf ab oder bleiben Aufrufe übrig: {replay: wo}
+    fn replay(m: &Move, log: &[Call]) -> Value {
+        let mut io = Replay::new(log);
+        match now(go(&mut io, m)) {
+            Err(Fail::Replay(m)) => json!({ "replay": m }),
+            _ if io.at != log.len() => json!({ "replay": format!("Rust stops after {} calls, the log has {}", io.at, log.len()) }),
+            Ok(v) => json!({ "ok": v }),
+            Err(Fail::Code(c)) => json!({ "err": c }),
+            Err(Fail::Other) => json!({ "err": "error" }),
+        }
+    }
 
     /// Zahlen auf 1e-9, der Rest genau
     fn same(a: &Value, b: &Value, at: &str) {
@@ -578,7 +579,7 @@ mod tests {
     }
 
     #[test]
-    fn same_moves_as_typescript() {
+    fn same_moves_as_recorded() {
         let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures");
         let mut text = String::new();
         flate2::read::GzDecoder::new(std::fs::File::open(dir.join("xyprobe-cases.json.gz")).unwrap()).read_to_string(&mut text).unwrap();
@@ -586,9 +587,9 @@ mod tests {
         let cases = all["cases"].as_array().unwrap();
         assert!(cases.len() >= 40);
         for c in cases {
-            let job: Job = serde_json::from_value(c["job"].clone()).unwrap();
+            let job: Move = serde_json::from_value(c["job"].clone()).unwrap();
             let log: Vec<Call> = serde_json::from_value(c["log"].clone()).unwrap();
-            same(&run(&job, &log), &c["want"], &format!("{}", c["name"]));
+            same(&replay(&job, &log), &c["want"], &format!("{}", c["name"]));
         }
         for c in all["cleans"].as_array().unwrap() {
             same(&clean_xy(&c["o"]), &c["want"], &format!("cleanXY {}", c["o"]));
@@ -605,19 +606,251 @@ mod tests {
         }
         // ein Aufruf anders als im Fenster: das Nachspielen meldet die Stelle
         let c = &cases[0];
-        let job: Job = serde_json::from_value(c["job"].clone()).unwrap();
+        let job: Move = serde_json::from_value(c["job"].clone()).unwrap();
         let mut log: Vec<Call> = serde_json::from_value(c["log"].clone()).unwrap();
         let k = log.iter().position(|e| matches!(e, Call::Jog { .. })).unwrap();
         if let Call::Jog { dx, .. } = &mut log[k] {
             *dx += 0.01;
         }
-        assert!(run(&job, &log)["replay"].as_str().unwrap().contains(&format!("call {k}:")));
+        assert!(replay(&job, &log)["replay"].as_str().unwrap().contains(&format!("call {k}:")));
         log.truncate(k);
-        assert!(run(&job, &log)["replay"].is_string());
+        assert!(replay(&job, &log)["replay"].is_string());
         // der Fenster-Ablauf rief danach noch etwas auf: auch das meldet das Nachspielen
         let mut log: Vec<Call> = serde_json::from_value(c["log"].clone()).unwrap();
         log.push(Call::Aborted { r: false });
-        assert!(run(&job, &log)["replay"].as_str().unwrap().contains("Rust stops after"));
-        println!("{} probing runs replayed the same as xyProbe.ts", cases.len());
+        assert!(replay(&job, &log)["replay"].as_str().unwrap().contains("Rust stops after"));
+    }
+
+    /// Nachgebaute Maschine: fährt die Warteschlange mit echtem Tempo ab; der Taster meldet, wenn der Kreis der Spitze
+    /// das Teil (solids) bzw. die Wand der Bohrung (hole) berührt
+    #[derive(Default)]
+    struct Fake {
+        x: f64,
+        y: f64,
+        t: f64,
+        /// Richtung x/y, Rest in mm, mm je Sekunde
+        queue: std::collections::VecDeque<(f64, f64, f64, f64)>,
+        solids: Vec<[f64; 4]>,
+        hole: Option<[f64; 4]>,
+        latency: f64,
+        n: usize,
+        glitch: Vec<usize>,
+        stop: bool,
+        dead: bool,
+        alarm: bool,
+        /// beim n-ten Bericht passiert etwas
+        at: Option<(usize, fn(&mut Fake))>,
+        stuck: bool,
+        closed: bool,
+        max_queue: f64,
+        deepest: f64,
+        far: f64,
+    }
+    const PART: [f64; 4] = [100.0, 50.0, 180.0, 110.0];
+    const HOLE: [f64; 4] = [20.0, 30.0, 70.0, 60.0];
+    const O: XYOpts = XYOpts { tip: 3.0, side: 0.0, search: 15.0, along: 10.0 };
+    impl Fake {
+        fn new(x: f64, y: f64, solids: &[[f64; 4]]) -> Fake {
+            Fake { x, y, solids: solids.to_vec(), latency: 30.0, far: x, ..Default::default() }
+        }
+        fn in_hole(x: f64, y: f64) -> Fake {
+            Fake { hole: Some(HOLE), ..Fake::new(x, y, &[]) }
+        }
+        fn depth(&self) -> f64 {
+            let (r, mut d) = (O.tip / 2.0, 0.0f64);
+            for [x0, y0, x1, y1] in &self.solids {
+                let (px, py) = (self.x.clamp(*x0, *x1), self.y.clamp(*y0, *y1));
+                let dist = if px == self.x && py == self.y {
+                    -(self.x - x0).min(x1 - self.x).min(self.y - y0).min(y1 - self.y)
+                } else {
+                    (px - self.x).hypot(py - self.y)
+                };
+                d = d.max(r - dist);
+            }
+            if let Some([x0, y0, x1, y1]) = self.hole {
+                d = d.max(r - (self.x - x0).min(x1 - self.x).min(self.y - y0).min(y1 - self.y));
+            }
+            d
+        }
+        fn run(&mut self, ms: f64) {
+            let end = self.t + ms;
+            while self.t < end {
+                let dt = (end - self.t).min(2.0);
+                self.t += dt;
+                let mut left = dt / 1000.0;
+                while left > 1e-12 {
+                    let Some(q) = self.queue.front_mut() else { break };
+                    let s = q.2.min(q.3 * left);
+                    self.x += q.0 * s;
+                    self.y += q.1 * s;
+                    q.2 -= s;
+                    left -= s / q.3;
+                    if q.2 <= 1e-9 {
+                        self.queue.pop_front();
+                    }
+                }
+                self.deepest = self.deepest.max(self.depth());
+                self.far = self.far.max(self.x);
+            }
+        }
+    }
+    impl Io for Fake {
+        async fn jog(&mut self, dx: f64, dy: f64, feed: f64) -> R<bool> {
+            assert!(!self.stop, "jog after abort");
+            self.run(5.0);
+            if self.alarm {
+                return Ok(false);
+            }
+            let l = dx.hypot(dy);
+            self.queue.push_back((dx / l, dy / l, l, feed / 60.0));
+            self.max_queue = self.max_queue.max(self.queue.iter().map(|q| q.2 / q.3).sum());
+            Ok(true)
+        }
+        async fn status(&mut self) -> R<Option<XYState>> {
+            self.run(self.latency);
+            self.n += 1;
+            if let Some((n, f)) = self.at.filter(|(n, _)| *n == self.n) {
+                let _ = n;
+                f(self);
+            }
+            if self.dead {
+                return Ok(None);
+            }
+            let touching = self.depth() > 0.0;
+            self.closed |= touching;
+            let contact = touching || self.glitch.contains(&self.n) || (self.stuck && self.closed);
+            let state = if self.alarm {
+                "Alarm"
+            } else if self.queue.is_empty() {
+                "Idle"
+            } else {
+                "Jog"
+            };
+            Ok(Some(XYState { x: self.x, y: self.y, contact, state: state.into() }))
+        }
+        async fn cancel(&mut self) -> R<()> {
+            self.queue.clear();
+            Ok(())
+        }
+        fn aborted(&mut self) -> R<bool> {
+            Ok(self.stop)
+        }
+        fn now(&mut self) -> R<f64> {
+            Ok(self.t)
+        }
+    }
+    #[track_caller]
+    fn near(a: f64, b: f64, tol: f64) {
+        assert!((a - b).abs() <= tol, "{a} vs {b}");
+    }
+    fn fail<T>(r: R<T>) -> Fail {
+        r.err().expect("should fail")
+    }
+
+    #[test]
+    fn edge_from_all_sides() {
+        for (dir, x, y, want) in [("xp", 92.0, 80.0, 100.0), ("xn", 190.0, 80.0, 180.0), ("yp", 140.0, 40.0, 50.0), ("yn", 140.0, 120.0, 110.0)] {
+            let mut f = Fake::new(x, y, &[PART]);
+            near(now(probe_edge(&mut f, dir, &O)).unwrap(), want, 0.06);
+            // wieder am Anfang, nie fest ins Teil gedrückt
+            near(f.x, x, 0.01);
+            near(f.y, y, 0.01);
+            assert!(f.deepest < 0.4, "pressed {}", f.deepest);
+        }
+        // Platte 5 mm vor dem Teil: die Kante des TEILS kommt heraus
+        let mut f = Fake::new(85.0, 80.0, &[[95.0, 50.0, 100.0, 110.0]]);
+        near(now(probe_edge(&mut f, "xp", &XYOpts { side: 5.0, ..O })).unwrap(), 100.0, 0.06);
+    }
+
+    #[test]
+    fn corners_and_hole() {
+        for cx in [-1.0, 1.0] {
+            for cy in [-1.0, 1.0] {
+                let pick = |v: f64, a: f64, b: f64| if v < 0.0 { a } else { b };
+                let (x, y) = (pick(cx, 94.0, 186.0), pick(cy, 44.0, 116.0));
+                let mut f = Fake::new(x, y, &[PART]);
+                let r = now(probe_outer_corner(&mut f, Corner { cx, cy }, &O)).unwrap();
+                near(r.0, pick(cx, 100.0, 180.0), 0.06);
+                near(r.1, pick(cy, 50.0, 110.0), 0.06);
+                near(f.x, x, 0.01);
+                near(f.y, y, 0.01);
+                assert!(f.deepest < 0.4);
+                let mut f = Fake::in_hole(pick(cx, 30.0, 60.0), pick(cy, 38.0, 52.0));
+                let r = now(probe_inner_corner(&mut f, Corner { cx, cy }, &O)).unwrap();
+                near(r.0, pick(cx, 20.0, 70.0), 0.06);
+                near(r.1, pick(cy, 30.0, 60.0), 0.06);
+            }
+        }
+        let mut f = Fake::in_hole(41.0, 48.0);
+        let r = now(probe_hole(&mut f, &XYOpts { search: 40.0, ..O })).unwrap();
+        near(r.0, 45.0, 0.06);
+        near(r.1, 45.0, 0.06);
+        near(r.2, 50.0, 0.12);
+        near(r.3, 30.0, 0.12);
+        // steht in der Mitte
+        near(f.x, 45.0, 0.06);
+        near(f.y, 45.0, 0.06);
+    }
+
+    #[test]
+    fn nothing_found_goes_back_contact_on_the_way_stops() {
+        let mut f = Fake::new(50.0, 80.0, &[]);
+        assert_eq!(fail(now(probe_edge(&mut f, "xp", &O))), Fail::Code("noContact"));
+        assert!(f.far <= 50.0 + O.search + 0.01);
+        near(f.x, 50.0, 0.01);
+        // Spitze steht zu nah: beim Fahren am Teil entlang liegt ein Klotz im Weg
+        let mut f = Fake::new(94.0, 44.0, &[PART, [90.0, 50.0, 98.0, 60.0]]);
+        assert_eq!(fail(now(probe_outer_corner(&mut f, Corner { cx: -1.0, cy: -1.0 }, &O))), Fail::Code("contactOnWay"));
+        assert!(f.deepest < 0.6 && f.queue.is_empty(), "pressed {}", f.deepest);
+    }
+
+    /// Stopp zu jedem Zeitpunkt: danach wird keine Fahrt mehr geschickt (Fake::jog prüft das)
+    #[test]
+    fn stop_at_any_moment() {
+        for k in 1..400 {
+            let mut f = Fake::new(94.0, 44.0, &[PART]);
+            f.at = Some((k, |f| {
+                f.stop = true;
+                f.queue.clear();
+            }));
+            match now(probe_outer_corner(&mut f, Corner { cx: -1.0, cy: -1.0 }, &O)) {
+                Ok(_) => assert!(f.n < k),
+                Err(e) => {
+                    assert_eq!(e, Fail::Code("aborted"));
+                    assert!(f.queue.is_empty());
+                }
+            }
+        }
+    }
+
+    /// Verbindung weg oder Alarm: es liegt nur ein kleiner Rest in der Maschine
+    #[test]
+    fn lost_or_alarm_leaves_little_to_drive() {
+        let mut f = Fake::new(50.0, 80.0, &[]);
+        f.at = Some((60, |f| f.dead = true));
+        assert_eq!(fail(now(probe_edge(&mut f, "xp", &XYOpts { search: 60.0, ..O }))), Fail::Code("lost"));
+        let at = f.x;
+        f.run(5000.0);
+        assert!(f.x - at <= AHEAD_S * TRAVEL / 60.0 + 0.01);
+        let mut a = Fake::new(50.0, 80.0, &[]);
+        a.at = Some((60, |f| {
+            f.alarm = true;
+            f.queue.clear();
+        }));
+        assert_eq!(fail(now(probe_edge(&mut a, "xp", &O))), Fail::Code("alarm"));
+        assert!(f.max_queue <= AHEAD_S + 0.05 && a.max_queue <= AHEAD_S + 0.05);
+    }
+
+    #[test]
+    fn noise_is_ignored_a_stuck_probe_is_reported() {
+        for glitch in [vec![20, 40, 55, 90, 130], vec![30, 31]] {
+            let mut f = Fake { glitch, ..Fake::new(92.0, 80.0, &[PART]) };
+            near(now(probe_edge(&mut f, "xp", &O)).unwrap(), 100.0, 0.06);
+        }
+        let mut slow = Fake { latency: 150.0, ..Fake::new(92.0, 80.0, &[PART]) };
+        near(now(probe_edge(&mut slow, "xp", &O)).unwrap(), 100.0, 0.2);
+        assert!(slow.deepest < 1.0);
+        let mut f = Fake { stuck: true, ..Fake::new(92.0, 80.0, &[PART]) };
+        assert_eq!(fail(now(probe_edge(&mut f, "xp", &O))), Fail::Code("stuck"));
     }
 }

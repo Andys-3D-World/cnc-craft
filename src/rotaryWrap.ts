@@ -22,10 +22,9 @@
  *    `overrun` über die Kante, wird abgelehnt.
  *  - Kegel (wrapCone): rundherum zählt die Oberfläche am örtlichen Durchmesser (Winkel = Weg / örtlicher Radius),
  *    Z folgt der Schräge; Stücke höchstens 1 mm, weil der Winkel sich entlang der Achse ändert.
-  * Umgerechnet wird nur in Rust (src-tauri/src/rotarywrap.rs; App: post_rotary, sonst sofort als WebAssembly).
+  * Umgerechnet wird nur in Rust (src-tauri/src/rotarywrap.rs, Befehl gcode_finish).
  */
 import { rustNow } from "./wasm/rustNow.ts";
-import { wrapJob } from "./rotaryRust.ts";
 import { type RotaryStock } from "./rotaryStock.ts";
 
 export interface WrapOptions {
@@ -45,19 +44,11 @@ export interface WrapOptions {
 }
 
 export type WrapError = "relative" | "inch" | "offset" | "plane" | "arc" | "crossing" | "cycle";
-export type WrapResult = { ok: true; lines: string[] } | { ok: false; error: WrapError; line: number };
 
 
 /** intern → Maschine (Achse entlang Y): X = −Y_i, Y = X_i – nur Rust (remap_axes in rotarywrap.rs); ohne Antwort ein Fehler */
 export function axesToMachine(src: string[]): string[] {
   const r = rustNow<string[]>("rotary_parts", { op: "axes", lines: src, toMachine: true });
   if (!Array.isArray(r) || r.length !== src.length) throw new Error("axesToMachine: no answer from Rust (WebAssembly)");
-  return r;
-}
-
-export function wrapGcode(src: string[], o: WrapOptions): WrapResult {
-  // nur Rust (rotarywrap.rs; App: post_rotary, sonst sofort als WebAssembly) – ohne Antwort ein Fehler, dann kein G-Code
-  const r = rustNow<WrapResult>("post_rotary", { lines: src, options: wrapJob(o) });
-  if (!r || typeof r.ok !== "boolean") throw new Error("post_rotary: Rust (WebAssembly) is not available");
   return r;
 }

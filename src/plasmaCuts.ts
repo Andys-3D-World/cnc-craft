@@ -14,10 +14,9 @@
  */
 import { t } from "./i18n/i18n";
 import { loadRustUi } from "./rustUi";
-import { LAYER_COLORS } from "./laserLayers";
+import { LAYER_COLORS, freeColor } from "./laserLayers";
 import { stamp, noteRemoved, noteOrder, sortByOrder } from "./syncStamp";
-import { SPOT_MS_MIN, SPOT_MS_MAX } from "./plasmaSpot";
-import { cleanListInRust } from "./layerCutsRust";
+import { cleanListInRust, listRust, sameInRust } from "./layerCutsRust";
 
 export interface PlasmaCut {
   id: string;
@@ -88,12 +87,8 @@ export function initPlasmaCuts() {
     }
   } catch { cuts = []; }
   if (cuts.length === 0) {
-    // Richtwerte für ein 40-A-Gerät, Baustahl – bitte an Gerät/Tabelle anpassen
-    cuts = [
-      sanitize({ id: "P1", name: t("plasma.def2"), color: LAYER_COLORS[0], speed: 2500, kerf: 1.5, pierceHeight: 3.8, pierceDelay: 0.3, cutHeight: 1.5, leadIn: 3, thickness: 2, amps: 40 }),
-      sanitize({ id: "P2", name: t("plasma.def4"), color: LAYER_COLORS[1], speed: 1500, kerf: 1.7, pierceHeight: 3.8, pierceDelay: 0.6, cutHeight: 1.5, leadIn: 4, thickness: 4, amps: 40 }),
-      sanitize({ id: "P3", name: t("plasma.def6"), color: LAYER_COLORS[2], speed: 900, kerf: 1.9, pierceHeight: 4.0, pierceDelay: 1.0, cutHeight: 1.5, leadIn: 5, thickness: 6, amps: 40 })
-    ];
+    // Richtwerte aus Rust (layercuts.rs) für ein 40-A-Gerät, Baustahl – bitte an Gerät/Tabelle anpassen
+    cuts = listRust("layer_cuts_check", { op: "plasmaDefaults", names: [t("plasma.def2"), t("plasma.def4"), t("plasma.def6")] }, "plasmaCuts");
     save();
   }
   let activeId: string | null = null;
@@ -109,11 +104,6 @@ export function initPlasmaCuts() {
 export function sanitizeList(list: any): PlasmaCut[] {
   if (!Array.isArray(list)) return [];
   return cleanListInRust<PlasmaCut>("layer_cuts_check", { op: "plasma", raw: list }, "plasmaCuts");
-}
-
-function num(v: any, d: number, min: number, max: number) {
-  const n = +v;
-  return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : d;
 }
 
 /** Einen Schnitt prüfen – nur in Rust (wie sanitizeList) */
@@ -156,8 +146,7 @@ export function setActiveCut(id: string) {
 }
 
 export function addCut(data: Partial<PlasmaCut>): PlasmaCut {
-  const used = new Set(cuts.map(c => c.color));
-  const color = data.color || LAYER_COLORS.find(c => !used.has(c)) || LAYER_COLORS[cuts.length % LAYER_COLORS.length];
+  const color = data.color || freeColor(cuts) || LAYER_COLORS[cuts.length % LAYER_COLORS.length];
   const c = stamp(sanitize({ ...data, color, id: newCutId() }));
   cuts.push(c);
   changed();
@@ -193,9 +182,7 @@ export function moveCut(id: string, dir: -1 | 1) {
 export function duplicateCut(id: string): PlasmaCut | null {
   const src = getCut(id);
   if (!src) return null;
-  const used = new Set(cuts.map(c => c.color));
-  const color = LAYER_COLORS.find(c => !used.has(c)) || src.color;
-  const copy = stamp(sanitize({ ...src, id: newCutId(), color, name: t("lib.copyName", { name: src.name }) }));
+  const copy = stamp(sanitize({ ...src, id: newCutId(), color: freeColor(cuts) || src.color, name: t("lib.copyName", { name: src.name }) }));
   cuts.splice(cuts.indexOf(src) + 1, 0, copy);
   noteOrder("plasma");
   changed();
@@ -224,31 +211,17 @@ export function importPlasmaLibrary(data: any, replace: boolean): number {
 }
 
 export function setPlasmaSettings(s: Partial<PlasmaSettings>, notify = true) {
-  if (s.safeZ !== undefined) plasmaSettings.safeZ = num(s.safeZ, plasmaSettings.safeZ, 0, 200);
-  if (s.useZ !== undefined) plasmaSettings.useZ = !!s.useZ;
-  if (s.probe !== undefined) plasmaSettings.probe = !!s.probe;
-  if (s.probeOffset !== undefined) plasmaSettings.probeOffset = num(s.probeOffset, plasmaSettings.probeOffset, -20, 20);
-  if (s.probeDist !== undefined) plasmaSettings.probeDist = num(s.probeDist, plasmaSettings.probeDist, 5, 500);
-  if (s.overcut !== undefined) plasmaSettings.overcut = num(s.overcut, plasmaSettings.overcut, 0, 20);
-  if (s.thc !== undefined) plasmaSettings.thc = (["none", "external", "grblhal"] as const).includes(s.thc as ThcMode) ? s.thc as ThcMode : plasmaSettings.thc;
-  if (s.thcOut !== undefined) plasmaSettings.thcOut = s.thcOut === "M7" ? "M7" : "M8";
-  if (s.antiDive !== undefined) plasmaSettings.antiDive = num(s.antiDive, plasmaSettings.antiDive, 0, 100);
-  if (s.smallHole !== undefined) plasmaSettings.smallHole = num(s.smallHole, plasmaSettings.smallHole, 0, 500);
-  if (s.holeSpeed !== undefined) plasmaSettings.holeSpeed = num(s.holeSpeed, plasmaSettings.holeSpeed, 10, 100);
-  if (s.avoidCut !== undefined) plasmaSettings.avoidCut = !!s.avoidCut;
-  if (s.optimizeOrder !== undefined) plasmaSettings.optimizeOrder = !!s.optimizeOrder;
-  if (s.spotMax !== undefined) plasmaSettings.spotMax = num(s.spotMax, plasmaSettings.spotMax, 0, 100);
-  if (s.spotTime !== undefined) plasmaSettings.spotTime = num(s.spotTime, plasmaSettings.spotTime, SPOT_MS_MIN, SPOT_MS_MAX);
-  if (s.probeSkip !== undefined) plasmaSettings.probeSkip = num(s.probeSkip, plasmaSettings.probeSkip, 0, 1000);
-  if (s.spread !== undefined) plasmaSettings.spread = !!s.spread;
+  // Grenzen und erlaubte Werte: Rust (layercuts.rs) gibt nur die Felder zurück, die übernommen werden
+  Object.assign(plasmaSettings, listRust("layer_cuts_check", { op: "plasmaSet", s }, "plasmaSettings"));
   if (notify) changed();
 }
 
 export function mergeProjectCuts(list: any, shapes: any[]): number {
   const incoming = sanitizeList(list);
   let added = 0;
-  for (const c of incoming) {
-    const same = cuts.find(x => x.name === c.name && x.speed === c.speed && x.kerf === c.kerf && x.pierceDelay === c.pierceDelay && x.leadOut === c.leadOut);
+  const at = sameInRust("plasma", cuts, incoming);
+  incoming.forEach((c, i) => {
+    const same = cuts[at[i]];
     let newId = c.id;
     if (same) newId = same.id;
     else {
@@ -257,7 +230,7 @@ export function mergeProjectCuts(list: any, shapes: any[]): number {
       added++;
     }
     if (newId !== c.id) shapes.forEach(s => { if (s.plasmaCutId === c.id) s.plasmaCutId = newId; });
-  }
+  });
   if (added) changed();
   return added;
 }
@@ -303,8 +276,7 @@ export function cutInfo(c: PlasmaCut): string {
 
 export function openCutDialog(cut: PlasmaCut | null, onDone?: (c: PlasmaCut | null) => void) {
   // das Fenster ist ein Rust-Teil (src-ui/layerw.rs); hier nur Vorlage, Speichern und Löschen
-  const used = new Set(cuts.map(c => c.color));
-  const src: PlasmaCut = cut || sanitize({ id: "", name: "", color: LAYER_COLORS.find(c => !used.has(c)) || LAYER_COLORS[0] });
+  const src: PlasmaCut = cut || sanitize({ id: "", name: "", color: freeColor(cuts) || LAYER_COLORS[0] });
   void loadRustUi().then(ui => ui!.cut_dlg_open({
     t, isNew: !cut, canDelete: !!cut && cuts.length > 1, colors: LAYER_COLORS, c: src,
     save: (data: Partial<PlasmaCut>) => { if (cut) { updateCut(cut.id, data); return getCut(cut.id); } return addCut(data); },

@@ -8,7 +8,7 @@
 import { t, keysWithPrefix } from "../i18n/i18n";
 import { loadRustUi } from "../rustUi";
 import { addLayer, getLayers, moveLayer } from "../laserLayers";
-import { PRESETS, REF_WATT, LASER_KINDS, LINE_INTERVAL, type LaserKind, type LaserPreset, type PresetValues } from "../laserPresets";
+import { laserPresets, refWatt, LASER_KINDS, lineInterval, type LaserKind, type LaserPreset, type PresetValues } from "../laserPresets";
 import { ownPresets, addOwnPreset, removeOwnPreset } from "../ownPresets";
 import { fmtFeed } from "../units";
 import { ruleNow } from "../ruleCheckRust";
@@ -18,7 +18,7 @@ const fine = (v: any) => v === null || (!!v && typeof v === "object" && [v.power
 const presetValues = (p: LaserPreset, kind: LaserKind, watt: number) => ruleNow<PresetValues | null>(["presetValues", p, kind, watt], null, fine);
 
 function host() {
-  return { t, keysWithPrefix, LASER_KINDS, REF_WATT, LINE_INTERVAL, PRESETS, presetValues, fmtFeed, addLayer, getLayers, moveLayer,
+  return { t, keysWithPrefix, LASER_KINDS, REF_WATT: refWatt(), LINE_INTERVAL: lineInterval(), PRESETS: laserPresets(), presetValues, fmtFeed, addLayer, getLayers, moveLayer,
     ownPresets, addOwnPreset, removeOwnPreset };
 }
 

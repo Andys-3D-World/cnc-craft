@@ -1118,7 +1118,7 @@ mod tests {
         assert!(std::fs::read_to_string(&path).unwrap() == text, "plotter-sample.gcode is not what generate() gives now");
     }
 
-    /// The job exactly as the window builds it (tests/fixtures/plotter-job.json, pinned by tests/plotterJob.test.ts):
+    /// The job exactly as the window builds it (tests/fixtures/plotter-job.json, pinned by src-wasm/plotset.rs):
     /// field names and the HPGL that comes out. Rect 10..50 × 10..40 with a pen-2 hole and an open line; cutting plotter
     /// (pens ignored), no knife offset, no overcut, not moved to the origin.
     #[test]

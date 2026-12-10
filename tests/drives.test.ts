@@ -3,9 +3,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import polygonClipping from "polygon-clipping";
 import type { MultiPolygon } from "polygon-clipping";
-import { BELTS, BELT_PROFILES, CHAINS } from "../src/drives.ts";
+// the belt and chain tables are Rust data (geargen.rs, command table "drives"; they were src/drives.ts)
 import type { XY } from "../src/gear.ts";
-import { rackOutline, rackPinion, pulleyOD, pulleyArea, sprocketDims, sprocketArea } from "./rustGen.ts"; // calculated only in Rust (geargen.rs)
+import { rust, rackOutline, rackPinion, pulleyOD, pulleyArea, sprocketDims, sprocketArea } from "./rustGen.ts"; // calculated only in Rust (geargen.rs)
+const { belts: BELTS, beltProfiles: BELT_PROFILES, chains: CHAINS } = rust<{ belts: Record<string, { pitch: number; pld2: number; depth: number; wTop: number; wBot: number; r: number }>; beltProfiles: string[]; chains: { id: string; p: number; d1: number }[] }>("table", { name: "drives" });
 
 /** a roller of the chain as a ring of points */
 function circle(cx: number, cy: number, r: number): XY[] {

@@ -6,8 +6,8 @@ import { open, save } from "@tauri-apps/plugin-dialog";
 import { readFile, writeFile } from "@tauri-apps/plugin-fs";
 import { t } from "../i18n/i18n";
 import { loadRustUi } from "../rustUi";
-import { Graph } from "./graph";
-import { RECIPES } from "./recipes";
+import { Graph, recipeGraph } from "./graph";
+import { RECIPES } from "./nodeDefs";
 import { deleteRecipe, ownRecipes, parseRecipeFile, recipeFileText, saveRecipe } from "./graphStore";
 
 const pathOf = (sel: any): string => (typeof sel === "object" && sel !== null ? sel.path : sel);
@@ -28,7 +28,7 @@ export function openRecipePanel(box: HTMLElement, current: () => Graph, load: (g
   void loadRustUi().then(ui => ui!.recipe_open({
     t, box, log, builtins: RECIPES.map(r => ({ id: r.id, icon: r.icon })),
     own: () => ownRecipes().map(r => r.name),
-    loadBuiltin: (id: string) => { const r = RECIPES.find(x => x.id === id); if (r) load(r.make(), t("ng.tpl." + r.id)); },
+    loadBuiltin: (id: string) => load(recipeGraph(id), t("ng.tpl." + id)),
     loadOwn: (i: number) => { const r = ownRecipes()[i]; if (r) load(r.graph, r.name); },
     del: (name: string) => deleteRecipe(name),
     save: (name: string) => saveRecipe(name, current()),

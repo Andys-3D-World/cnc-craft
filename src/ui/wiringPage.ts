@@ -8,16 +8,11 @@
  *   - Profi: Pin-Tabelle (Beschriftung, Controller-Pin, Funktion) + technische Hinweise
  *   - Übersicht: alle Stecker farbig nach Bauteil, Klick wählt das Bauteil
  * Die Zeichnung zoomt automatisch auf Board + Bauteile.
- * Die ganze Seite (Plan, Klicks, gemerkte Wahl) läuft in Rust (src-ui/wiringpw.rs); Daten: src/wiring/boards.ts
+ * Alles läuft in Rust: die Seite in src-ui/wiringpw.rs, die Boards und ihre Pläne in src-ui/boards.rs
  */
 import { t } from "../i18n/i18n";
-import { BOARDS, COMPS, OPTIONAL_COMPS, getBoard, sensorHookup } from "../wiring/boards";
-import { DRIVERS, getDriver, msFor } from "../wiring/drivers";
 import { loadRustUi } from "../rustUi";
 
-/** die Board- und Treiber-Daten gehen roh an Rust */
 export function initWiringPage() {
-  void loadRustUi().then(ui => ui!.wiring_init({
-    t, boards: BOARDS, comps: COMPS, optional: OPTIONAL_COMPS, drivers: DRIVERS, getBoard, sensorHookup, getDriver, msFor,
-  }));
+  void loadRustUi().then(ui => ui!.wiring_init({ t }));
 }

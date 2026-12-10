@@ -7,33 +7,17 @@
  *
  * Die Werte misst die Testkarte auf der eigenen Maschine, je Geschwindigkeit eine Stützstelle. Dazwischen wird gerade
  * gerechnet, außerhalb gilt der Randwert. 0 oder keine Werte = alles wie vorher (es wird dann nichts gerechnet).
- * Ohne Laufzeit-Importe, damit die Tests direkt laufen.
+ * Geprüft und gelesen wird nur in Rust (layercuts.rs, der Text in tcread.rs).
  */
+import { rustOnly } from "./wasm/rustNow.ts";
+
 export interface ScanPoint { speed: number; mm: number }
-
-export const SCAN_MAX_MM = 2;
-
-/** Werte aus Datei oder Eingabe prüfen: nach Geschwindigkeit sortiert, jede Geschwindigkeit nur einmal */
-export function cleanScanPoints(raw: any): ScanPoint[] {
-  if (!Array.isArray(raw)) return [];
-  const by = new Map<number, number>();
-  for (const p of raw.slice(0, 50)) {
-    const speed = Number(p?.speed), mm = Number(p?.mm);
-    if (Number.isFinite(speed) && speed > 0 && speed <= 100000 && Number.isFinite(mm)) by.set(speed, Math.max(-SCAN_MAX_MM, Math.min(SCAN_MAX_MM, mm)));
-  }
-  return [...by.entries()].sort((a, b) => a[0] - b[0]).map(([speed, mm]) => ({ speed, mm }));
-}
 
 /** Eingabefeld „Geschwindigkeit:mm, …“ lesen und schreiben */
 export function parseScanText(text: string): ScanPoint[] {
-  const out: { speed: number; mm: number }[] = [];
-  for (const part of text.split(/[,;\n]+/)) {
-    const m = /^\s*([\d.]+)\s*[:=]\s*(-?[\d.]+)\s*$/.exec(part);
-    if (m) out.push({ speed: parseFloat(m[1]), mm: parseFloat(m[2]) });
-  }
-  return cleanScanPoints(out);
+  return rustOnly("layer_cuts_check", { job: { op: "scanParse", text } }, "parseScanText", (r: unknown) => r, Array.isArray);
 }
 
 export function formatScanText(points: ScanPoint[] | undefined): string {
-  return (points || []).map(p => `${p.speed}:${+p.mm.toFixed(3)}`).join(", ");
+  return rustOnly("tc_read", { scan: (points || []).map(p => [p.speed, p.mm]) }, "formatScanText", r => r.text, x => typeof x === "string");
 }

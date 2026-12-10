@@ -7,9 +7,8 @@ import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
 import en from "../src/i18n/lang/en.json" with { type: "json" };
-import { DEFAULT_LATHE_TOOLS as T, type LatheJob, type LatheOp, type LatheOut, type LatheTool, type Pt } from "../src/lathe/turn.ts";
-import { latheGcode, planLathe } from "./latheHelp.ts";
-import { latheRustJob } from "../src/lathe/latheRust.ts";
+import type { LatheJob, LatheOp, LatheOut, LatheTool, Pt } from "../src/lathe/turn.ts";
+import { DEFAULT_LATHE_TOOLS as T, latheGcode, latheRustJob, planLathe } from "./latheHelp.ts";
 
 const file = new URL("./fixtures/lathe-cases.json.gz", import.meta.url);
 const EN = en as Record<string, string>;

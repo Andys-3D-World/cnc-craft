@@ -2,7 +2,8 @@
 import "./rustGen.ts"; // loads the WebAssembly (arc fitting runs only in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fitArcs, clampArcTol } from "../src/arcFit.ts";
+import { clampArcTol } from "../src/arcFit.ts";
+import { fitArcs } from "./camParts.ts"; // only in Rust (gcodefinish.rs)
 
 const head = "G21\nG90\nG0 X0 Y0\nG1 Z-1 F300\nG1 F1000\n";
 const f3 = (v: number) => v.toFixed(3);

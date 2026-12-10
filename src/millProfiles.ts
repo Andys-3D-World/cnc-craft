@@ -15,7 +15,7 @@
  * Reine Logik ohne Oberfläche – Tests: tests/millProfiles.test.ts
  */
 
-import { cleanListInRust } from "./layerCutsRust.ts";
+import { cleanListInRust, sameInRust } from "./layerCutsRust.ts";
 import { rustOnly } from "./wasm/rustNow.ts";
 
 export const MILL_PROFILES_CHANGED = "cnc-mill-profiles-changed";
@@ -52,13 +52,6 @@ export interface CutData extends CutValues {
   src: string;     // Herkunft für die Auswahlliste: "p:<Profil>" oder "m:<Material>"
 }
 
-/** Zahl > 0 in Grenzen, sonst null (nie raten: fehlende Werte machen den Eintrag ungültig) */
-function pos(v: unknown, max: number): number | null {
-  if (v === null || v === undefined || v === "" || typeof v === "boolean") return null;
-  const n = Number(v);
-  return Number.isFinite(n) && n > 0 ? Math.min(max, n) : null;
-}
-
 /** Profil aus Speicher/Datei prüfen: nur bekannte Felder; Pflichtwert kaputt = null */
 /** Ein Profil prüfen – nur in Rust (wie sanitizeProfiles); null = nicht brauchbar */
 export function sanitizeProfile(x: any): MillProfile | null {
@@ -82,13 +75,8 @@ export function makeCutData(tool: CutTool, v: CutValues, label: string, src: str
 /** cutData von der Form prüfen (kann aus einer Projektdatei kommen); null = keine brauchbaren Werte */
 export function cleanCutData(x: any): CutData | null {
   if (!x || typeof x !== "object" || typeof x.toolId !== "string") return null;
-  const feedrate = pos(x.feedrate, 100000), rpm = pos(x.rpm, 100000), stepZ = pos(x.stepZ, 100), d = pos(x.d, 1000);
-  if (feedrate === null || rpm === null || stepZ === null || d === null) return null;
-  const plungeFeed = pos(x.plungeFeed, 100000);
-  return {
-    toolId: x.toolId, d, feedrate, rpm, stepZ, ...(plungeFeed !== null ? { plungeFeed } : {}),
-    label: String(x.label ?? "?").slice(0, 60), src: String(x.src ?? "").slice(0, 80)
-  };
+  // nur Rust (cutdata.rs); fehlende Werte machen den Eintrag ungültig (null) – nie raten
+  return rustOnly<CutData | null>("cut_data_check", { job: { op: "cleanCut", x } }, "cleanCutData", (r: unknown) => r, () => true);
 }
 
 export type ResolvedCut = { feedrate: number; rpm: number; stepZ: number; plungeFeed: number; label: string };
@@ -151,11 +139,6 @@ export function exportMillProfiles(): MillProfile[] {
   return getMillProfiles().map(p => ({ ...p }));
 }
 
-function sameValues(a: MillProfile, b: MillProfile) {
-  return a.name === b.name && a.feedrate === b.feedrate && a.rpm === b.rpm && a.stepZ === b.stepZ
-    && (a.plungeFeed || 0) === (b.plungeFeed || 0) && (a.diameter || 0) === (b.diameter || 0);
-}
-
 /**
  * Aus einer Sicherung übernehmen (alles wird geprüft). replace: Liste ersetzen – aber nur, wenn die Datei überhaupt eine
  * Profil-Liste hat (ältere Sicherungen kennen keine und dürfen nichts löschen). Sonst: fehlende kommen dazu.
@@ -171,11 +154,12 @@ export function importMillProfiles(data: unknown, replace: boolean): number {
     return incoming.length;
   }
   let added = 0;
-  for (const p of incoming) {
-    if (list.some(x => sameValues(x, p)) || list.length >= MAX_PROFILES) continue;
+  const at = sameInRust("profiles", list, incoming);
+  incoming.forEach((p, i) => {
+    if (at[i] >= 0 || list.length >= MAX_PROFILES) return;
     list.push(list.some(x => x.id === p.id) ? { ...p, id: newId() } : p);
     added++;
-  }
+  });
   if (added) changed();
   return added;
 }

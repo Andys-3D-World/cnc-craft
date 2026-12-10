@@ -8,10 +8,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { CHAINS, BELT_PROFILES, BELTS, type BeltProfile } from "../src/drives.ts";
+import type { BeltProfile } from "./rustGen.ts";
 import type { GearOptions } from "../src/gear.ts";
 interface GearGenOptions extends GearOptions { kind: "spur" | "rack" | "pulley" | "sprocket"; rackBack: number; belt: BeltProfile; flanges: boolean; chain: string }
-import { near } from "./rustGen.ts";
+import { near, rust } from "./rustGen.ts";
+// the belt and chain tables are Rust data (geargen.rs, command table "drives"; they were src/drives.ts)
+const { belts: BELTS, beltProfiles: BELT_PROFILES, chains: CHAINS } = rust<{ belts: Record<BeltProfile, { pitch: number; pld2: number; depth: number; wTop: number; wBot: number; r: number }>; beltProfiles: BeltProfile[]; chains: { id: string; p: number; d1: number }[] }>("table", { name: "drives" });
 import { rustNow } from "../src/wasm/rustNow.ts";
 /** what the dialog gets from Rust (an error as { err }) */
 const gearFacts = (o: GearGenOptions) => rustNow<any>("gear_check", { o });

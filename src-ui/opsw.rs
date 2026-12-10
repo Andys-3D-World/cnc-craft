@@ -2,6 +2,7 @@
 //! Zeilen der weiteren Bearbeitungen lesen (Art, Werkzeug, Tiefe, Fasenbreite, Gewinde, Senkung, Fräsrichtung – mit denselben
 //! Grenzen und Ersatzwerten wie bisher), auf die Formen übertragen, ✕ entfernen, ＋ hinzufügen, „Gilt für“ und das Fenster
 //! „Werkzeuge zuweisen“. Die Liste zeichnet weiter `refreshOps` (src-ui/jobw.rs im Rust-Modus); „Gilt für“ bleibt dort gemerkt.
+use crate::opsh::{OP_KINDS, SCREWS};
 use js_sys::{Array, Function, Math, Object, Reflect};
 use serde_json::{json, Value};
 use std::rc::Rc;
@@ -91,9 +92,6 @@ impl Host {
     }
     fn targets(&self) -> Array {
         self.call("targets", &[]).dyn_into().unwrap_or_default()
-    }
-    fn screws(&self) -> Array {
-        get(&self.0, "screws").dyn_into().unwrap_or_default()
     }
     fn refresh(&self) {
         self.call("refresh", &[true.into()]);
@@ -244,7 +242,7 @@ impl Host {
                 );
             }
             if kind == "cbore" {
-                let def = get(&self.screws().get(2), "d");
+                let def: JsValue = SCREWS[2].1.into();
                 set(
                     &o,
                     "cboreD",
@@ -279,8 +277,8 @@ fn at(ops: &Array, i: f64) -> JsValue {
     }
 }
 
-/// Bearbeitungen verdrahten. host = { t, log, redraw, refresh(force), targets(), extraOps(s), screws, setFor(k), state(),
-/// opKinds, kindLabel(k), tools(), toolLabel(tl), getTool(id) }
+/// Bearbeitungen verdrahten. host = { t, log, redraw, refresh(force), targets(), extraOps(s), setFor(k), state(),
+/// kindLabel(k), tools(), toolLabel(tl), getTool(id) }
 #[wasm_bindgen]
 pub fn ops_panel_init(host: JsValue) {
     let h = Rc::new(Host(host));
@@ -295,13 +293,13 @@ pub fn ops_panel_init(host: JsValue) {
             let value = jstr(&get(&el, "value"));
             if el.class_list().contains("ops-screw") {
                 // Schraube gewählt: Ø und Tiefe eintragen
-                let x = h.screws().iter().find(|c| jstr(&get(c, "id")) == value);
+                let x = SCREWS.iter().find(|c| c.0 == value);
                 let ops = h.read_rows();
                 let o = at(&ops, row_index(&row));
                 if let Some(x) = x {
                     if o.is_truthy() {
-                        set(&o, "cboreD", &get(&x, "d"));
-                        set(&o, "depth", &(-jnum(&get(&x, "depth"))).into());
+                        set(&o, "cboreD", &x.1.into());
+                        set(&o, "depth", &(-x.2).into());
                         h.apply(&ops);
                     }
                 }
@@ -311,9 +309,8 @@ pub fn ops_panel_init(host: JsValue) {
                 let ops = h.read_rows();
                 let o = at(&ops, row_index(&row));
                 if o.is_truthy() {
-                    let s = h.screws().get(2);
-                    set(&o, "cboreD", &get(&s, "d"));
-                    set(&o, "depth", &(-jnum(&get(&s, "depth"))).into());
+                    set(&o, "cboreD", &SCREWS[2].1.into());
+                    set(&o, "depth", &(-SCREWS[2].2).into());
                 }
                 h.apply(&ops);
                 return;
@@ -413,9 +410,9 @@ fn open_assign(h: &Rc<Host>) {
             add(jstr(&get(&o, "kind")));
         }
     }
-    let kinds: Vec<String> = Array::from(&get(&h.0, "opKinds"))
+    let kinds: Vec<String> = OP_KINDS
         .iter()
-        .map(|k| jstr(&k))
+        .map(|k| k.to_string())
         .filter(|k| count.iter().any(|(x, _)| x == k))
         .collect();
     if let Some(old) = doc().get_element_by_id("assign-overlay") {

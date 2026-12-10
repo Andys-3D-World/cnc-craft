@@ -7,7 +7,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { readFile } from "@tauri-apps/plugin-fs";
 import { icon } from "./icons";
 import { t, keysWithPrefix } from "../i18n/i18n";
-import { addFontFiles, BUNDLED, customFontNames, fontFavs, loadUserFont, previewFamily, removeUserFont, resolveFont, SINGLE_LINE_FONT, systemFonts, toggleFontFav, userFontList, userFontsReady } from "../editor/fonts";
+import { addFontFiles, bundledFonts, customFontNames, fontFavs, loadUserFont, previewFamily, removeUserFont, resolveFont, SINGLE_LINE_FONT, systemFonts, toggleFontFav, userFontList, userFontsReady } from "../editor/fonts";
 import { largestTool, minHeight } from "../editor/fontFit";
 import { setNextTextFont } from "../editor/textTool";
 import { getTools } from "../toolLibrary";
@@ -15,7 +15,7 @@ import { loadRustUi } from "../rustUi";
 
 export function openFontTester(log: (s: string) => void) {
   const host = {
-    t, keysWithPrefix, icon, open, readFile, getTools, addFontFiles, BUNDLED, customFontNames, fontFavs, loadUserFont, previewFamily, removeUserFont,
+    t, keysWithPrefix, icon, open, readFile, getTools, addFontFiles, BUNDLED: bundledFonts(), customFontNames, fontFavs, loadUserFont, previewFamily, removeUserFont,
     resolveFont, SINGLE_LINE_FONT, systemFonts: () => systemFonts(), toggleFontFav, userFontList, userFontsReady, largestTool: (m: Uint8Array, w: number, h: number) => largestTool(m, w, h),
     minHeight, setNextTextFont,
   };

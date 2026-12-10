@@ -133,7 +133,7 @@ test("small rules: pinned result for Rust (rules-cases.json.gz)", () => {
   add(["countPierces", []], fromPin(["countPierces", []]));
 
   // ---- Laser-Vorlagen: jede Vorlage, jede Laserart, viele Leistungen ----
-  for (const p of lp.PRESETS) for (const kind of lp.LASER_KINDS) for (const watt of [0, 0.3, 2, 5, 10, 20, 40, 50, 80, 130, 30, 100, 1e6])
+  for (const p of lp.laserPresets()) for (const kind of lp.LASER_KINDS) for (const watt of [0, 0.3, 2, 5, 10, 20, 40, 50, 80, 130, 30, 100, 1e6])
     add(["presetValues", p, kind, watt], fromPin(["presetValues", p, kind, watt]));
   for (const p of [{ id: "x", mat: "m", thick: 0, op: "cut", diode: [100, 50, 1] }, { id: "y", mat: "m", thick: 0, op: "engrave", co2: [5, 23000, 1] },
     { id: "z", mat: "m", thick: 0, op: "cut", fiber: [100, 2000, 7] }] as any[]) for (const kind of lp.LASER_KINDS) for (const watt of [1, 10, 60])

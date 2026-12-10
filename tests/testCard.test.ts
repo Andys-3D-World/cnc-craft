@@ -10,7 +10,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { DEFAULT_CARD, KERF_TAB, PANEL_IDS, STAGE, withKerf, type Item, type TestCardOptions } from "../src/testCard.ts";
 import { buildCard, focusAllowed, kerfSlots, packPanels, wrapText } from "./camParts.ts"; // the card is built only in Rust (testcard.rs)
 import { kerfFromFit } from "./camParts.ts"; // only in Rust (testcard.rs)
-import { cleanScanPoints, formatScanText, parseScanText } from "../src/scanOffset.ts";
+import { formatScanText, parseScanText, type ScanPoint } from "../src/scanOffset.ts";
+import { rustNow } from "../src/wasm/rustNow.ts";
 import { shiftSeg } from "./camParts.ts"; // only in Rust (lasergcode.rs)
 import { layoutTest, step } from "./materialGridRef.ts";
 import { addOwnPreset, ownPresets } from "../src/ownPresets.ts";
@@ -122,7 +123,7 @@ test("Fokus-Leiter: aus, außer Z bestätigt; nur aufwärts, kleine Schritte, be
 });
 
 test("Versatz: Stützstellen, Text, Strecken", () => {
-  const pts = cleanScanPoints([{ speed: 3000, mm: 0.2 }, { speed: 1000, mm: 0.1 }, { speed: "x", mm: 1 }]);
+  const pts = rustNow<ScanPoint[]>("layer_cuts_check", { job: { op: "scanClean", raw: [{ speed: 3000, mm: 0.2 }, { speed: 1000, mm: 0.1 }, { speed: "x", mm: 1 }] } })!;
   assert.deepEqual(pts, [{ speed: 1000, mm: 0.1 }, { speed: 3000, mm: 0.2 }]);
   assert.deepEqual(parseScanText(formatScanText(pts)), pts);
   assert.deepEqual(parseScanText("Unsinn, 1000:abc"), []);

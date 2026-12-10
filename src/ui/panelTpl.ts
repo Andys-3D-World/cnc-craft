@@ -10,9 +10,6 @@ import { rustOnly } from "../wasm/rustNow.ts";
 export type Tr = (key: string) => string;
 type S = Record<string, string>;
 
-/** Antast-Arten (xyProbePanel.ts) */
-export type XypKind = "outer" | "inner" | "edge" | "hole" | "part";
-export const XYP_KINDS: XypKind[] = ["outer", "inner", "edge", "hole", "part"];
 
 export type FlyItem = [id: string, ico: string, tipKey: string];
 

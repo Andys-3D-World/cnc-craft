@@ -2,11 +2,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
-import { EMOJI_ICONS, splitEmoji, stripEmoji } from "../src/ui/emojiMap.ts";
+import { emojiIcons, splitEmoji, stripEmoji } from "../src/ui/emojiMap.ts";
+import "./rustGen.ts"; // loads the WebAssembly (the icons are a Rust table)
 import { hasIcon } from "../src/ui/icons.ts";
 
 test("Jedes Emoji zeigt auf ein Symbol, das es wirklich gibt", () => {
-  for (const [ch, name] of Object.entries(EMOJI_ICONS)) assert.ok(hasIcon(name), `${ch} → ${name}`);
+  for (const [ch, name] of Object.entries(emojiIcons())) assert.ok(hasIcon(name), `${ch} → ${name}`);
 });
 
 test("Zerlegen: Text bleibt, Emoji wird zum Symbol, auch mit Bunt-Zusatz", () => {
@@ -37,7 +38,7 @@ test("In der App bleibt kein buntes Emoji ohne Symbol übrig", () => {
       if (!/\.(ts|json)$/.test(e.name) || e.name === "emojiMap.ts") continue;
       for (const line of readFileSync(p, "utf8").split("\n")) {
         if (/^\s*(\/\/|\*|\/\*)/.test(line)) continue;
-        for (const ch of line) if (pict.test(ch) && !EMOJI_ICONS[ch] && !keep.has(ch)) missing.add(ch);
+        for (const ch of line) if (pict.test(ch) && !emojiIcons()[ch] && !keep.has(ch)) missing.add(ch);
       }
     }
   };

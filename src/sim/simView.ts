@@ -17,7 +17,7 @@ import { PathRendererRust } from "./simGlRust";
 import { rustUiNow } from "../rustUi";
 import { sectionAt, cornerRadius } from "../rotaryStock";
 import type { LiveCarve } from "./simCarve";
-import { MATERIALS, type Material } from "../materialView";
+import { materials, type Material } from "../materialView";
 import { MaterialRendererRust } from "./simCarveGlRust";
 import { SimPainterRust } from "./simPaintRust";
 import { rayAt, surfaceHit, type Camera, type MPoint } from "./simMeasure";
@@ -73,7 +73,7 @@ export class SimView {
   /** Material statt Bahnen zeigen */
   showMaterial = false;
   /** Aussehen des Rohteils (materialView.ts) */
-  materialLook: Material = MATERIALS[0];
+  materialLook: Material = materials()[0];
   /** Maschine drumherum (Bett, Portal, Pratzen, Futter der Drehachse) zeigen; Rollen-Drehachse: Durchmesser der Rollen */
   showMachine = true;
   rollerDia: number | null = null;

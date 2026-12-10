@@ -214,9 +214,198 @@ pub fn effective_layer(l: &Value, o: Option<&Value>) -> Value {
     Value::Object(m)
 }
 
+// =====================================================================
+// Einstellungen, Vorgaben, „gibt es den Eintrag schon?“ (früher in laserLayers.ts, plasmaCuts.ts, scanOffset.ts)
+// =====================================================================
+
+/// Versatz hin/zurück prüfen: höchstens 50 Werte, Geschwindigkeit 0 … 100 000, Versatz ±2 mm, nach Geschwindigkeit
+/// sortiert, jede nur einmal (die letzte gilt)
+fn scan_points(raw: impl Iterator<Item = (f64, f64)>) -> Vec<Value> {
+    let mut out: Vec<(f64, f64)> = Vec::new();
+    for (speed, mm) in raw.take(50) {
+        if !(speed.is_finite() && speed > 0.0 && speed <= 100000.0 && mm.is_finite()) {
+            continue;
+        }
+        let mm = mx(-2.0, mn(2.0, mm));
+        match out.iter_mut().find(|p| p.0 == speed) {
+            Some(p) => p.1 = mm,
+            None => out.push((speed, mm)),
+        }
+    }
+    out.sort_by(|a, b| a.0.total_cmp(&b.0));
+    out.iter().map(|&(speed, mm)| json!({ "speed": speed, "mm": mm })).collect()
+}
+fn clean_scan(raw: &Value) -> Vec<Value> {
+    let list = raw.as_array().map(|a| a.as_slice()).unwrap_or(&[]);
+    scan_points(list.iter().map(|p| (js_to_number(p.get("speed")), js_to_number(p.get("mm")))))
+}
+/// `\s` in JavaScript
+fn js_space(c: char) -> bool {
+    matches!(c, '\t'..='\r' | ' ' | '\u{a0}' | '\u{1680}' | '\u{2000}'..='\u{200a}' | '\u{2028}' | '\u{2029}' | '\u{202f}' | '\u{205f}' | '\u{3000}' | '\u{feff}')
+}
+/// parseFloat eines Textes aus Ziffern und Punkten: bis zum zweiten Punkt
+fn digits(s: &str) -> f64 {
+    let end = s.match_indices('.').nth(1).map_or(s.len(), |x| x.0);
+    s[..end].parse().unwrap_or(f64::NAN)
+}
+/// Eingabefeld „Geschwindigkeit:mm, …“ lesen; was nicht passt, fällt weg
+fn parse_scan(text: &str) -> Vec<Value> {
+    let num = |s: &str, minus: bool| {
+        let s = s.trim_matches(js_space);
+        let d = s.strip_prefix('-').filter(|_| minus).unwrap_or(s);
+        let ok = !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit() || b == b'.');
+        ok.then(|| if d.len() < s.len() { -digits(d) } else { digits(d) })
+    };
+    scan_points(text.split([',', ';', '\n']).filter_map(|part| {
+        let (a, b) = part.split_once([':', '='])?;
+        Some((num(a, false)?, num(b, true)?))
+    }))
+}
+
+/// Änderungen an den Laser-Einstellungen in Grenzen – nur die Felder, die übernommen werden. load = gespeicherter Stand
+/// (Ja/Nein nur als echtes Ja/Nein, S-Wert ungerundet)
+fn laser_settings(s: &Value, load: bool) -> Value {
+    let mut m = Map::new();
+    let n = |k: &str, from: f64| Some(js_to_number(s.get(k))).filter(|n| n.is_finite() && *n >= from);
+    if let Some(v) = n("sMax", f64::MIN_POSITIVE) {
+        m.insert("sMax".into(), json!(if load { v } else { js_round(v) }));
+    }
+    for k in ["dynamic", "avoidCut", "optimizeOrder"] {
+        match s.get(k) {
+            Some(Value::Bool(b)) => m.insert(k.into(), json!(b)),
+            Some(v) if !load => m.insert(k.into(), json!(truthy(Some(v)))),
+            _ => None,
+        };
+    }
+    if let Some(Value::Bool(b)) = s.get("cornerPower") {
+        m.insert("cornerPower".into(), json!(b));
+    }
+    if let Some(v) = n("cornerAccel", f64::MIN_POSITIVE) {
+        m.insert("cornerAccel".into(), json!(mn(50000.0, mx(50.0, v))));
+    }
+    if let Some(v) = n("cornerMin", 0.0) {
+        m.insert("cornerMin".into(), json!(mn(100.0, v)));
+    }
+    if let Some(v) = n("kerf", 0.0) {
+        m.insert("kerf".into(), json!(mn(2.0, v)));
+    }
+    if let Some(v) = s.get("scanOffsets") {
+        m.insert("scanOffsets".into(), json!(clean_scan(v)));
+    }
+    Value::Object(m)
+}
+
+/// Änderungen an den Plasma-Einstellungen in Grenzen – nur die Felder, die übernommen werden
+fn plasma_settings(s: &Value) -> Value {
+    let mut m = Map::new();
+    for (k, lo, hi) in [
+        ("safeZ", 0.0, 200.0),
+        ("probeOffset", -20.0, 20.0),
+        ("probeDist", 5.0, 500.0),
+        ("overcut", 0.0, 20.0),
+        ("antiDive", 0.0, 100.0),
+        ("smallHole", 0.0, 500.0),
+        ("holeSpeed", 10.0, 100.0),
+        ("spotMax", 0.0, 100.0),
+        // ankörnen: unter 20 ms zündet kein Lichtbogen, über 2 s brennt es ein Loch
+        ("spotTime", 20.0, 2000.0),
+        ("probeSkip", 0.0, 1000.0),
+    ] {
+        let n = js_to_number(s.get(k));
+        if n.is_finite() {
+            m.insert(k.into(), json!(mn(hi, mx(lo, n))));
+        }
+    }
+    for k in ["useZ", "probe", "avoidCut", "optimizeOrder", "spread"] {
+        if let Some(v) = s.get(k) {
+            m.insert(k.into(), json!(truthy(Some(v))));
+        }
+    }
+    if let Some(v) = s.get("thc").filter(|v| v.as_str().is_some_and(|x| ["none", "external", "grblhal"].contains(&x))) {
+        m.insert("thc".into(), v.clone());
+    }
+    if let Some(v) = s.get("thcOut") {
+        m.insert("thcOut".into(), json!(if v.as_str() == Some("M7") { "M7" } else { "M8" }));
+    }
+    Value::Object(m)
+}
+
+/// Ebenen eines neuen Programms (names: gravieren, markieren, schneiden) – die Reihenfolge ist die Laser-Reihenfolge:
+/// erst gravieren, zuletzt ausschneiden
+fn laser_defaults(names: &[String; 3]) -> Vec<Value> {
+    [
+        json!({ "id": "L2", "name": names[0], "color": "#3d8bff", "mode": "fill", "power": 50, "speed": 3000, "passes": 1, "interval": 0.1 }),
+        json!({ "id": "L3", "name": names[1], "color": "#2ecc71", "mode": "line", "power": 30, "speed": 1500, "passes": 1 }),
+        json!({ "id": "L1", "name": names[2], "color": LAYER_COLOR0, "mode": "line", "power": 100, "speed": 300, "passes": 1, "air": true }),
+    ]
+    .iter()
+    .map(laser_sanitize)
+    .collect()
+}
+/// Schnitte eines neuen Programms: Richtwerte für ein 40-A-Gerät, Baustahl 2, 4 und 6 mm
+fn plasma_defaults(names: &[String; 3]) -> Vec<Value> {
+    [
+        json!({ "id": "P1", "name": names[0], "color": LAYER_COLOR0, "speed": 2500, "kerf": 1.5, "pierceHeight": 3.8, "pierceDelay": 0.3, "cutHeight": 1.5, "leadIn": 3, "thickness": 2, "amps": 40 }),
+        json!({ "id": "P2", "name": names[1], "color": "#3d8bff", "speed": 1500, "kerf": 1.7, "pierceHeight": 3.8, "pierceDelay": 0.6, "cutHeight": 1.5, "leadIn": 4, "thickness": 4, "amps": 40 }),
+        json!({ "id": "P3", "name": names[2], "color": "#2ecc71", "speed": 900, "kerf": 1.9, "pierceHeight": 4.0, "pierceDelay": 1.0, "cutHeight": 1.5, "leadIn": 5, "thickness": 6, "amps": 40 }),
+    ]
+    .iter()
+    .map(plasma_sanitize)
+    .collect()
+}
+
+/// Projekt oder Sicherung übernehmen: je neuem Eintrag die Stelle in der Liste, die schon dieselben Werte hat, sonst -1.
+/// Ein Eintrag mit -1 hängt danach selbst hinten an der Liste (spätere gleiche Einträge finden ihn dort)
+fn same_entries(kind: &str, own: &[Value], inc: &[Value]) -> Vec<i64> {
+    // gleich · bis auf 1e-6 gleich · gleich, wobei fehlend und 0 dasselbe sind
+    let (exact, near, or_zero): (&[&str], &[&str], &[&str]) = match kind {
+        "laser" => (&["name", "mode", "power", "speed", "passes", "fillKind", "overcut", "zStep"], &[], &[]),
+        "plasma" => (&["name", "speed", "kerf", "pierceDelay", "leadOut"], &[], &[]),
+        "tools" => (&["name", "type", "flutes", "feedrate", "rpm"], &["diameter", "stepZ"], &[]),
+        _ => (&["name", "feedrate", "rpm", "stepZ"], &[], &["plungeFeed", "diameter"]),
+    };
+    let n = |x: &Value, k: &str| x.get(k).and_then(Value::as_f64);
+    let same = |a: &Value, b: &Value| {
+        exact.iter().all(|k| match (n(a, k), n(b, k)) {
+            (Some(x), Some(y)) => x == y,
+            _ => a.get(k) == b.get(k),
+        }) && near.iter().all(|k| (n(a, k).unwrap_or(f64::NAN) - n(b, k).unwrap_or(f64::NAN)).abs() < 1e-6)
+            && or_zero.iter().all(|k| n(a, k).unwrap_or(0.0) == n(b, k).unwrap_or(0.0))
+    };
+    let mut list: Vec<&Value> = own.iter().collect();
+    inc.iter()
+        .map(|x| match list.iter().position(|o| same(o, x)) {
+            Some(i) => i as i64,
+            None => {
+                list.push(x);
+                -1
+            }
+        })
+        .collect()
+}
+
 #[derive(Deserialize)]
 #[serde(tag = "op")]
 pub enum Job {
+    /// Laser-/Plasma-Einstellungen: nur die Felder, die sich ändern
+    #[serde(rename = "laserSet")]
+    LaserSet {
+        s: Value,
+        #[serde(default)]
+        load: bool,
+    },
+    #[serde(rename = "plasmaSet")]
+    PlasmaSet { s: Value },
+    #[serde(rename = "laserDefaults")]
+    LaserDefaults { names: [String; 3] },
+    #[serde(rename = "plasmaDefaults")]
+    PlasmaDefaults { names: [String; 3] },
+    #[serde(rename = "scanClean")]
+    ScanClean { raw: Value },
+    #[serde(rename = "scanParse")]
+    ScanParse { text: String },
+    #[serde(rename = "same")]
+    Same { kind: String, own: Vec<Value>, inc: Vec<Value> },
     #[serde(rename = "laser")]
     Laser { raw: Value },
     #[serde(rename = "plasma")]
@@ -232,6 +421,13 @@ pub enum Job {
 
 pub fn run(job: &Job) -> Value {
     match job {
+        Job::LaserSet { s, load } => laser_settings(s, *load),
+        Job::PlasmaSet { s } => plasma_settings(s),
+        Job::LaserDefaults { names } => json!(laser_defaults(names)),
+        Job::PlasmaDefaults { names } => json!(plasma_defaults(names)),
+        Job::ScanClean { raw } => json!(clean_scan(raw)),
+        Job::ScanParse { text } => json!(parse_scan(text)),
+        Job::Same { kind, own, inc } => json!(same_entries(kind, own, inc)),
         Job::Laser { raw } => json!(sanitize_list(raw, laser_sanitize)),
         Job::Plasma { raw } => json!(sanitize_list(raw, plasma_sanitize)),
         Job::Effective { layer, rest } => effective_layer(layer, rest.get("override")),

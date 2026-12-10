@@ -13,7 +13,7 @@ import { twoSidedOn } from "../editor/beds";
 import { bedSizeMm } from "../editor/editorState";
 import { getTools, DEFAULT_PLUNGE, toolForShape, cutDiameter, toolNumber } from "../toolLibrary";
 import { probeSettings } from "../probe";
-import { expandOps } from "../ops";
+import { rustOnly } from "../wasm/rustNow";
 import { generateGcode, generateGcodeFull } from "../cam";
 import { spindleCode } from "../spindleDir";
 import { toolChangeGcode } from "../toolChange";
@@ -27,7 +27,7 @@ import { smallStart } from "../rustSmallPaint";
 
 function host() {
   return { t, ascii, tMm, keysWithPrefix, state, isMill, rotary, twoSidedOn, bedSizeMm, getTools, DEFAULT_PLUNGE, toolForShape, cutDiameter,
-    toolNumber, probeSettings, expandOps, generateGcode, generateGcodeFull, spindleCode, toolChangeGcode, postCtx, loadGcodeFromText, withPost,
+    toolNumber, probeSettings, extraOps: (s: any): any[] => rustOnly("mill_ops", { ops: s?.ops ?? null }, "mill ops"), generateGcode, generateGcodeFull, spindleCode, toolChangeGcode, postCtx, loadGcodeFromText, withPost,
     postedText, postFileName, postExtensions, unsupported, cutBounds, holeLines, pinHits, sections, splitProgram, checkLong, dialogCalc, smallStart,
     save, writeFile };
 }

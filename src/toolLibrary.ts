@@ -21,8 +21,8 @@ import { ToolType, ToolGeom } from "./toolGraphics";
 import { Coating } from "./toolCoating";
 import { stamp, noteRemoved, noteOrder, sortByOrder } from "./syncStamp";
 import { fmtDia } from "./units";
-import { RIGIDITIES, ROUTER_MODELS, type DialPos, type Rigidity, type RouterModel } from "./routerDial";
-import { cleanListInRust } from "./layerCutsRust";
+import type { DialPos, Rigidity, RouterModel } from "./routerDial";
+import { cleanListInRust, listRust, sameInRust } from "./layerCutsRust";
 import { rustNow, rustOnly } from "./wasm/rustNow";
 
 export type { ToolType, Helix } from "./toolGraphics";
@@ -53,27 +53,15 @@ export const stepDia = (tl: { type: ToolType; diameter: number; tipDia: number }
 /** Arten mit Kegel-Spitze (Winkel zählt) */
 export const CONE_TYPES: ToolType[] = ["vbit", "chamfer", "countersink", "drill", "spotdrill"];
 
-/** Typische Maße je Art – für neue Werkzeuge und die Bilder auf den Art-Knöpfen */
-export const TYPE_DEFAULTS: Record<ToolType, Omit<ToolGeom, "type">> = {
-  endmill:     { diameter: 3,  shankDia: 3.175, fluteLen: 12, length: 38, flutes: 2, helix: "up",       angle: 0,   tipDia: 0,   cornerR: 0 },
-  ball:        { diameter: 3,  shankDia: 3.175, fluteLen: 12, length: 38, flutes: 2, helix: "up",       angle: 0,   tipDia: 0,   cornerR: 0 },
-  bullnose:    { diameter: 6,  shankDia: 6,     fluteLen: 15, length: 50, flutes: 4, helix: "up",       angle: 0,   tipDia: 0,   cornerR: 1 },
-  vbit:        { diameter: 6,  shankDia: 6,     fluteLen: 0,  length: 40, flutes: 2, helix: "straight", angle: 60,  tipDia: 0.2, cornerR: 0 },
-  chamfer:     { diameter: 12, shankDia: 6,     fluteLen: 0,  length: 50, flutes: 2, helix: "straight", angle: 90,  tipDia: 1,   cornerR: 0 },
-  countersink: { diameter: 12, shankDia: 6,     fluteLen: 0,  length: 45, flutes: 3, helix: "straight", angle: 90,  tipDia: 0,   cornerR: 0 },
-  drill:       { diameter: 3,  shankDia: 3,     fluteLen: 20, length: 61, flutes: 2, helix: "up",       angle: 118, tipDia: 0,   cornerR: 0 },
-  spotdrill:   { diameter: 6,  shankDia: 6,     fluteLen: 10, length: 50, flutes: 2, helix: "straight", angle: 90,  tipDia: 0,   cornerR: 0 },
-  reamer:      { diameter: 6,  shankDia: 6,     fluteLen: 26, length: 93, flutes: 6, helix: "straight", angle: 0,   tipDia: 0,   cornerR: 0 },
-  facemill:    { diameter: 25, shankDia: 8,     fluteLen: 3,  length: 45, flutes: 2, helix: "straight", angle: 0,   tipDia: 0,   cornerR: 0 },
-  // Gewindefräser – Einzahn für M8 (Ø6,5, Hals Ø4,7, Schulterlänge 24): schneidet jede Steigung.
-  // angle = Flankenwinkel (metrisch 60°), pitch = Steigung (nur mehrzahnige Fräser)
-  threadmill:  { diameter: 6.5, shankDia: 8,    fluteLen: 24, length: 60, flutes: 3, helix: "straight", angle: 60,  tipDia: 0,   cornerR: 0, pitch: 1.25, threadSingle: true, neckDia: 4.7 },
-  // Konischer Fräser mit Kugelspitze (R0,5): angle = ganzer Kegelwinkel (4° je Seite)
-  taper:       { diameter: 3.175, shankDia: 3.175, fluteLen: 0, length: 38, flutes: 2, helix: "up",     angle: 8,   tipDia: 1,   cornerR: 0 }
-};
+type TypeDefaults = Record<ToolType, Omit<ToolGeom, "type">>;
+let typeDefs: TypeDefaults | null = null;
+/** Typische Maße je Art (aus Rust, cutdata.rs, einmal geholt) – für neue Werkzeuge und die Bilder auf den Art-Knöpfen */
+export function typeDefaults(): TypeDefaults {
+  return typeDefs ??= listRust<TypeDefaults>("cut_data_check", { op: "types" }, "tool types");
+}
 
 export function typeGeom(type: ToolType): ToolGeom {
-  return { type, ...TYPE_DEFAULTS[type] };
+  return { type, ...typeDefaults()[type] };
 }
 
 // ---------------------------------------------------------------------
@@ -105,24 +93,13 @@ export const toolSettings: ToolSettings = { minRpm: 0, maxRpm: 24000, maxFeed: 3
 export interface Material { id: string; vc: number; fzK: number; fzMax: number; ap: number; name?: string; custom?: boolean }
 export type MaterialValues = Pick<Material, "vc" | "fzK" | "fzMax" | "ap">;
 
-const BUILTIN_MATERIALS: Material[] = [
-  { id: "softwood", vc: 600, fzK: 0.025, fzMax: 0.25, ap: 1.0 },
-  { id: "hardwood", vc: 500, fzK: 0.018, fzMax: 0.2, ap: 0.5 },
-  { id: "mdf", vc: 600, fzK: 0.022, fzMax: 0.22, ap: 0.75 },
-  { id: "plywood", vc: 500, fzK: 0.02, fzMax: 0.2, ap: 0.6 },
-  { id: "acrylic", vc: 300, fzK: 0.015, fzMax: 0.15, ap: 0.5 },
-  { id: "softplastic", vc: 400, fzK: 0.02, fzMax: 0.2, ap: 0.75 },
-  { id: "pom", vc: 300, fzK: 0.02, fzMax: 0.2, ap: 0.75 },
-  { id: "hdpe", vc: 400, fzK: 0.025, fzMax: 0.25, ap: 1.0 },
-  { id: "foam", vc: 800, fzK: 0.03, fzMax: 0.3, ap: 2.0 },
-  { id: "pcb", vc: 200, fzK: 0.008, fzMax: 0.05, ap: 0.3 },
-  { id: "alu", vc: 250, fzK: 0.006, fzMax: 0.06, ap: 0.2 },
-  { id: "brass", vc: 150, fzK: 0.005, fzMax: 0.05, ap: 0.15 },
-  { id: "steel", vc: 80, fzK: 0.003, fzMax: 0.04, ap: 0.1 },
-  { id: "copper", vc: 150, fzK: 0.005, fzMax: 0.05, ap: 0.15 },
-  { id: "stainless", vc: 50, fzK: 0.0025, fzMax: 0.03, ap: 0.08 },
-  { id: "composite", vc: 200, fzK: 0.008, fzMax: 0.08, ap: 0.3 }
-];
+let builtin: Material[] | null = null;
+/** Eingebaute Materialien mit ihren Werten ab Werk (aus Rust, cutdata.rs, einmal geholt); ohne Antwort ein Fehler */
+function builtinMaterials(): Material[] {
+  builtin ??= materialsFrom({});
+  if (!builtin) throw new Error("materials: no answer from Rust (WebAssembly)");
+  return builtin;
+}
 const KEY_MATERIALS = "cnc_craft_materials";
 
 function readMaterialsData(): any {
@@ -144,20 +121,20 @@ export function materialsFrom(data: any): Material[] | null {
 
 /**
  * Alle Materialien (eingebaut + eigene) – wird an Ort und Stelle geändert, Importe bleiben gültig. Beim Laden der Datei
- * gibt es Rust noch nicht: zuerst die eingebauten, initToolLibrary() liest dann den gespeicherten Stand über Rust
+ * gibt es Rust noch nicht: die Liste ist leer, bis initToolLibrary() sie füllt
  */
-export const MATERIALS: Material[] = BUILTIN_MATERIALS.map(m => ({ ...m }));
+export const MATERIALS: Material[] = [];
 
-/** Gespeicherten Stand über Rust lesen (nach dem Laden des WebAssembly); ohne Antwort bleiben die eingebauten */
+/** Gespeicherten Stand über Rust lesen (nach dem Laden des WebAssembly) */
 function loadMaterials() {
   const list = materialsFrom(readMaterialsData());
   if (list) MATERIALS.splice(0, MATERIALS.length, ...list);
-  else console.warn("materials: no answer from Rust (WebAssembly) – only the built-in materials");
+  else console.warn("materials: no answer from Rust (WebAssembly)");
 }
 
 function saveMaterials() {
   const edits: Record<string, MaterialValues> = {};
-  for (const b of BUILTIN_MATERIALS) {
+  for (const b of builtinMaterials()) {
     const m = MATERIALS.find(x => x.id === b.id);
     if (m && materialEdited(m.id)) edits[m.id] = { vc: m.vc, fzK: m.fzK, fzMax: m.fzMax, ap: m.ap };
   }
@@ -174,7 +151,7 @@ export function materialName(id: string): string {
 }
 /** Eingebautes Material mit geänderten Werten? */
 export function materialEdited(id: string): boolean {
-  const b = BUILTIN_MATERIALS.find(x => x.id === id), m = MATERIALS.find(x => x.id === id);
+  const b = builtinMaterials().find(x => x.id === id), m = MATERIALS.find(x => x.id === id);
   return !!b && !!m && (b.vc !== m.vc || b.fzK !== m.fzK || b.fzMax !== m.fzMax || b.ap !== m.ap);
 }
 export function setMaterial(id: string, v: Partial<MaterialValues> & { name?: string }) {
@@ -188,7 +165,7 @@ export function setMaterial(id: string, v: Partial<MaterialValues> & { name?: st
   saveMaterials();
 }
 export function resetMaterial(id: string) {
-  const b = BUILTIN_MATERIALS.find(x => x.id === id), m = MATERIALS.find(x => x.id === id);
+  const b = builtinMaterials().find(x => x.id === id), m = MATERIALS.find(x => x.id === id);
   if (b && m) { Object.assign(m, { vc: b.vc, fzK: b.fzK, fzMax: b.fzMax, ap: b.ap }); saveMaterials(); }
 }
 /** Neues eigenes Material (Werte von `from` übernommen) – Rückgabe: Kennung */
@@ -214,15 +191,8 @@ export function calcCutData(tool: ToolGeom & { toolMat?: ToolMat }, materialId: 
 }
 
 export function setToolSettings(s: Partial<ToolSettings>) {
-  const num = (v: any, d: number, min: number, max: number) => (Number.isFinite(+v) ? Math.min(max, Math.max(min, +v)) : d);
-  if (s.minRpm !== undefined) toolSettings.minRpm = num(s.minRpm, toolSettings.minRpm, 0, 100000);
-  if (s.maxRpm !== undefined) toolSettings.maxRpm = num(s.maxRpm, toolSettings.maxRpm, 100, 100000);
-  if (s.maxFeed !== undefined) toolSettings.maxFeed = num(s.maxFeed, toolSettings.maxFeed, 10, 100000);
-  if (s.spindleW !== undefined) toolSettings.spindleW = num(s.spindleW, toolSettings.spindleW, 0, 30000);
-  if (s.rigid !== undefined && RIGIDITIES.includes(s.rigid)) toolSettings.rigid = s.rigid;
-  if (s.router !== undefined && ROUTER_MODELS.includes(s.router)) toolSettings.router = s.router;
-  if (s.dial !== undefined) toolSettings.dial = String(s.dial).slice(0, 120);
-  if (s.material !== undefined && MATERIALS.some(m => m.id === s.material)) toolSettings.material = s.material;
+  // Grenzen und erlaubte Werte: Rust (cutdata.rs) gibt nur die Felder zurück, die übernommen werden
+  Object.assign(toolSettings, listRust("cut_data_check", { op: "toolSet", s, materials: MATERIALS.map(m => m.id) }, "toolSettings"));
   try { localStorage.setItem(KEY_SETTINGS, JSON.stringify(toolSettings)); } catch { /* egal */ }
   window.dispatchEvent(new CustomEvent(TOOLS_CHANGED));
 }
@@ -270,10 +240,7 @@ export function initToolLibrary() {
   } catch { tools = []; }
 
   if (tools.length === 0) {
-    tools = [
-      sanitize({ id: "t1", name: t("lib.default1"), type: "endmill", diameter: 3.0, shankDia: 3.175, flutes: 1, stepZ: 1.5, feedrate: 1200, rpm: 18000, plungeFeed: 300, rampAngle: DEFAULT_RAMP }),
-      sanitize({ id: "t2", name: t("lib.default2"), type: "endmill", diameter: 6.0, shankDia: 6, flutes: 2, fluteLen: 22, length: 50, stepZ: 2.0, feedrate: 1500, rpm: 12000, plungeFeed: 400, rampAngle: DEFAULT_RAMP })
-    ];
+    tools = listRust("cut_data_check", { op: "defaultTools", names: [t("lib.default1"), t("lib.default2")], ramp: DEFAULT_RAMP }, "tools");
     saveToStorage();
   }
 
@@ -373,8 +340,9 @@ export function removeTool(id: string) {
 export function mergeProjectTools(list: any, shapes: any[]): number {
   const incoming = sanitizeList(list);
   let added = 0;
-  for (const tool of incoming) {
-    const same = tools.find(x => sameTool(x, tool));
+  const at = sameInRust("tools", tools, incoming);
+  incoming.forEach((tool, i) => {
+    const same = tools[at[i]];
     let newId = tool.id;
     if (same) newId = same.id;
     else {
@@ -386,7 +354,7 @@ export function mergeProjectTools(list: any, shapes: any[]): number {
       if (s.toolId === tool.id) s.toolId = newId;
       if (s.cutData?.toolId === tool.id) s.cutData.toolId = newId; // Schnittwerte der Form (millProfiles.ts)
     });
-  }
+  });
   if (added) changed();
   return added;
 }
@@ -396,11 +364,6 @@ export function toolsUsedBy(shapes: any[]): MillingTool[] {
   const ids = new Set<string>();
   shapes.forEach(s => { const tl = toolForShape(s); if (tl) ids.add(tl.id); });
   return tools.filter(x => ids.has(x.id));
-}
-
-function sameTool(a: MillingTool, b: MillingTool) {
-  return a.name === b.name && a.type === b.type && a.flutes === b.flutes && Math.abs(a.diameter - b.diameter) < 1e-6
-    && Math.abs(a.stepZ - b.stepZ) < 1e-6 && a.feedrate === b.feedrate && a.rpm === b.rpm;
 }
 
 /** Werkzeug kopieren (gleiche Werte, neuer Name "… (Kopie)") */

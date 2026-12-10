@@ -1,13 +1,12 @@
 // Laser-Testkarte ablesen: die Rechnungen kommen jetzt aus Rust (src-wasm/tcread.rs, Befehl tc_read; das Fenster
 // src-ui/tcw.rs nutzt dieselbe Rechnung). Muss genau readCells, presetName, presetFromCell aus src/testCard.ts und
-// formatScanText aus src/scanOffset.ts geben – auch bei Unsinn aus fremden Dateien (Texte, Listen, null, NaN, -0)
+// den Versatz-Text (früher formatScanText im Fenster) geben – auch bei Unsinn aus fremden Dateien (Texte, Listen, null, NaN, -0)
 // und bei Namen mit Emoji und Sonderleerzeichen (UTF-16 wie JavaScript).
 import "./rustGen.ts"; // lädt das WebAssembly
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { rustNow } from "../src/wasm/rustNow.ts";
 import { type ReadCell } from "../src/testCard.ts";
-import { formatScanText } from "../src/scanOffset.ts";
 import { presetFromCell, presetName, readCells } from "./testCardRef.ts";
 
 let seed = 5;
@@ -69,7 +68,7 @@ test("test card cells, preset name and scan text from Rust equal the window's", 
       }
     }
     const pts = Array.from({ length: Math.floor(rnd() * 4) }, () => ({ speed: pick([100, 1000, 2500.5]), mm: pick([0, -0, 0.12345, -0.0005, 0.0005, 1.0005, -0.1235, 0.30000000000000004, 12]) }));
-    assert.equal(rustNow<{ text: string }>("tc_read", { scan: pts.map(p => [p.speed, p.mm]) })?.text, formatScanText(pts));
+    assert.equal(rustNow<{ text: string }>("tc_read", { scan: pts.map(p => [p.speed, p.mm]) })?.text, pts.map(p => `${p.speed}:${+p.mm.toFixed(3)}`).join(", "));
   }
   assert.ok(cellsSeen > 5000, `${cellsSeen} cells`);
 });

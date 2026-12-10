@@ -4,12 +4,13 @@ import "./rustGen.ts"; // loads the WebAssembly (the G-code check runs only in R
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { POSTS, postById, type PostDef } from "../src/post/posts.ts";
+import { posts, postById, type PostDef } from "../src/post/posts.ts";
 import { postProcess } from "../src/post/postProcess.ts";
 import { samePath } from "../src/post/pathCompare.ts";
 import { lintGcode } from "../src/gcodeLint.ts";
 import { parseGcodeProgram } from "../src/sim/gcodeParser.ts";
 
+const POSTS = posts(); // Rust table (src-wasm/posts.rs)
 const grbl = postById("grbl"), linuxcnc = postById("linuxcnc"), mach3 = postById("mach3"), mach4 = postById("mach4");
 
 /** kleines Programm in der neutralen Form (so schreibt es cam.ts): zwei Werkzeuge, Bogen, Vollkreis, Rampe */

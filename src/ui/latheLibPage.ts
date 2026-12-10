@@ -5,12 +5,12 @@
 import { t, keysWithPrefix } from "../i18n/i18n";
 import { loadRustUi } from "../rustUi";
 import { latheSettings, latheTools, setLatheTools } from "../lathe/latheJob";
-import { LATHE_PRESETS } from "../lathe/lathePresets";
+import { lathePresets } from "../lathe/lathePresets";
 import { rpmFor } from "../lathe/turn";
 import { toolImageTag } from "../toolRender";
 
 function host() {
-  return { t, keysWithPrefix, latheSettings: () => latheSettings, latheTools: () => latheTools, setLatheTools, LATHE_PRESETS, rpmFor, toolImageTag };
+  return { t, keysWithPrefix, latheSettings: () => latheSettings, latheTools: () => latheTools, setLatheTools, LATHE_PRESETS: lathePresets(), rpmFor, toolImageTag };
 }
 
 export function initLatheLibPage() {

@@ -10,6 +10,10 @@ use js_sys::{Array, Object, Set};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen::JsCast;
 
+/// Arten der Bearbeitungen (milljob.rs OP_KINDS)
+pub const OP_KINDS: [&str; 10] = ["outside", "inside", "pocket", "on-line", "vcarve", "drill", "chamfer", "thread", "face", "cbore"];
+/// Senkungen für Zylinderkopfschrauben (DIN 912): Name, Ø nach DIN 974-1 Reihe 1, Tiefe = Kopfhöhe + 0,4 mm Luft
+pub const SCREWS: [(&str, f64, f64); 7] = [("M3", 6.5, 3.4), ("M4", 8.0, 4.4), ("M5", 10.0, 5.4), ("M6", 11.0, 6.4), ("M8", 15.0, 8.4), ("M10", 18.0, 10.4), ("M12", 20.0, 12.4)];
 const MILL_DIRS: [&str; 3] = ["", "climb", "conventional"];
 /// Arten, bei denen die Fräsrichtung etwas bedeutet (Gewinde läuft immer im Gleichlauf)
 const DIR_KINDS: [&str; 4] = ["outside", "inside", "pocket", "chamfer"];
@@ -190,14 +194,12 @@ pub fn ops_refresh(host: JsValue, force: bool) -> Result<(), JsValue> {
         jstr(&g.c("fmtLenShort", &[jnum(&depth0).into(), 3.into()])?),
         jstr(&g.c("unitName", &[])?)
     );
-    let op_kinds = items(&g.v("OP_KINDS"))?;
-    let screws = items(&g.v("CBORE_SCREWS"))?;
     let rows = Array::new();
     for o in items(&g.c("extraOps", &[s0.clone()])?)?.iter() {
         let kind = get(&o, "kind");
         let kinds_a = Array::new();
-        for k in op_kinds.iter() {
-            kinds_a.push(&Array::of3(&k, &kind_label(&g, &jstr(&k))?, &(k == kind).into()));
+        for k in OP_KINDS {
+            kinds_a.push(&Array::of3(&s(k), &kind_label(&g, k)?, &(kind == s(k)).into()));
         }
         let tools_a = Array::new();
         tools_a.push(&Array::of3(&s(""), &g.t("ops.toolDefault")?, &false.into()));
@@ -222,9 +224,9 @@ pub fn ops_refresh(host: JsValue, force: bool) -> Result<(), JsValue> {
             ("cd", jstr(&get(&o, "cboreD")).into()),
         ]);
         let screws_a = Array::new();
-        for c in screws.iter() {
-            let on = get(&c, "d") == get(&o, "cboreD") && (jnum(&get(&c, "depth")) + jnum(&get(&o, "depth"))).abs() < 0.01;
-            screws_a.push(&Array::of2(&get(&c, "id"), &on.into()));
+        for (id, d, depth) in SCREWS {
+            let on = get(&o, "cboreD") == JsValue::from(d) && (depth + jnum(&get(&o, "depth"))).abs() < 0.01;
+            screws_a.push(&Array::of2(&s(id), &on.into()));
         }
         let dirs = Array::new();
         if DIR_KINDS.iter().any(|k| kind == s(k)) {

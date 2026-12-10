@@ -28,7 +28,7 @@ import { placeView } from "../placesRust";
 import { rackParts } from "../rackView";
 import { layerForShape } from "../laserLayers";
 import { cutForShape } from "../plasmaCuts";
-import { MATERIALS, materialView } from "../materialView";
+import { materials, materialView } from "../materialView";
 import { carve } from "../view3d/carveSim";
 import { carveScene } from "../view3d/scenes";
 import { fmtLenU } from "../units";
@@ -69,7 +69,7 @@ export function initDesign3d(canvas: HTMLCanvasElement, redraw: () => void, log:
     // Zeichnung, Material, Formen
     isKeepOut, keepHeight: (s: any) => keepValues(s).height, stock: getStock, ownStock, layer: layerForShape, cut: cutForShape,
     bounds: groupBounds, paths: shapeToPaths, isClosed: isClosedShape, modeColor,
-    material: () => materialView() || MATERIALS[0], place: activePlace, jaws: (pl: any) => placeView(pl, getStock())?.jaws,
+    material: () => materialView() || materials()[0], place: activePlace, jaws: (pl: any) => placeView(pl, getStock())?.jaws,
     rack: rackParts, fmtLenU,
     // Fräsergebnis und 3D-Körper
     tools: getTools, jobActive: () => machine.job.active, carveScene, carve,

@@ -28,6 +28,9 @@ import type { HeightField } from "../src/relief/heightField.ts";
 import type { RField } from "../src/rotary3d.ts";
 import type { Path3D } from "../src/cam3d.ts";
 import type { CarveResult } from "../src/view3d/carveSim.ts";
+import type { KeepHit, KeepZone } from "../src/keepOut.ts";
+import type { WrapError, WrapOptions } from "../src/rotaryWrap.ts";
+import { wrapJob } from "../src/rotaryRust.ts";
 import type { RotaryStock } from "../src/rotaryStock.ts";
 import type { ExpBounds, ExpItem } from "../src/vectorExport.ts";
 import type { DepthIssue, PinCut, PinIssue, PinObstacle, Removal, TwoSidedSetup } from "../src/twoSided.ts";
@@ -678,9 +681,6 @@ export const exportBounds = (items: ExpItem[]): ExpBounds | null => call<{ b: Ex
 export const aciColor = (hex: string): number => call("vexport_parts", { op: "aci", hex });
 export const dxfLayerName = (name: string): string => call("vexport_parts", { op: "layerName", name });
 
-/** X/Y probing: centre from single sides, the line for the zero point (xyprobe.rs) */
-export const sidesCentre = (s: object): { x?: number; y?: number; w?: number; h?: number } => call("xy_probe_check", { job: { kind: "sides", s } });
-export const zeroLine = (pos: Pt, found: { x?: number; y?: number }, val: Pt = { x: 0, y: 0 }): string | null => rustNow("xy_probe_check", { job: { kind: "zero", pos, found, val } });
 
 /** allowed range of a machine axis (softlimits.rs) */
 export const axisRange = (travel: number, mpos: number, inverted: boolean, pulloff = 1): [number, number] | null =>
@@ -721,3 +721,22 @@ export interface Align { order?: number[]; fit: { angle: number; lengthError: nu
 export const markAlign = (a1: AlignPt, a2: AlignPt, b1: AlignPt, b2: AlignPt, unitsPerMm = 1, probe: AlignPt[] = []): Align =>
   editMathOnly({ op: "printCut", marks: [a1, a2], b1, b2, unitsPerMm, probe });
 export const plateAlign = (c: AlignPt, e: AlignPt, probe: AlignPt[] = []): Align => editMathOnly({ op: "plate", c, e, unitsPerMm: 1, probe });
+
+/** Steps after the G-code (gcodefinish.rs): arc fitting, keep-out zones, rotary axis – one step alone */
+const finishStep = (gcode: string, steps: object) => {
+  const r = rustNow<any>("gcode_finish", { gcode, steps });
+  if (!r) throw new Error("gcode_finish: no answer from Rust");
+  return r;
+};
+export function fitArcs(gcode: string, tol = 0.01): { gcode: string; before: number; after: number; arcs: number } {
+  const r = finishStep(gcode, { arc: { tol } });
+  return { gcode: r.gcode, ...r.arc };
+}
+export function applyKeepOuts(gcode: string, zones: KeepZone[], o: { radius: number; note: string }): { gcode: string; raised: number; hits: KeepHit[]; unsure: boolean } {
+  const r = finishStep(gcode, { keep: { zones, ...o } });
+  return { gcode: r.gcode, ...r.keep };
+}
+export function wrapGcode(src: string[], o: WrapOptions): { ok: true; lines: string[] } | { ok: false; error: WrapError; line: number } {
+  const r = finishStep(src.join("\n"), { rotary: { options: wrapJob(o), head: [] } });
+  return r.gcode === null ? { ok: false, ...r.rotaryError } : { ok: true, lines: r.gcode.split("\n") };
+}

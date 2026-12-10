@@ -83,11 +83,6 @@ test("Rust in WebAssembly: the pinned twin cases give the same answers", { skip:
     check(f, f === "rules" ? "rules_check" : "jog_rules_check", { calls: pairs.map(p => p[0]) }, pairs.map(p => p[1]));
   }
   // X/Y probing (replayed with the recorded machine answers), camera offset, height map
-  const xy = load("xyprobe-cases.json.gz");
-  for (const c of xy.cases) check("xy probe " + c.name, "xy_probe_check", { job: c.job, log: c.log }, c.want);
-  for (const c of xy.cleans) check("xy clean " + n, "xy_probe_check", { job: { kind: "clean", o: c.o } }, c.want);
-  for (const c of xy.sides) check("xy sides " + n, "xy_probe_check", { job: { kind: "sides", s: c.s } }, c.want);
-  for (const c of xy.zeros) if (c.want !== null) check("xy zero " + n, "xy_probe_check", { job: { kind: "zero", pos: c.pos, found: c.found, val: c.val } }, c.want);
   const cams = load("cameraoffset-cases.json.gz") as [unknown[], unknown][];
   n += cams.length - 1;
   check("camera offset", "camera_offset_check", { calls: cams.map(p => p[0]) }, cams.map(p => p[1]));

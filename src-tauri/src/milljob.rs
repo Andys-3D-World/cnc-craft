@@ -284,6 +284,27 @@ fn extra_ops(s: &Value) -> Vec<Op> {
         .collect()
 }
 
+/// Die weiteren Bearbeitungen einer Form für die Fenster: [{ kind, depth, … }]
+pub fn ops_of(s: &Value) -> Value {
+    let one = |o: Op| {
+        let mut m = Map::new();
+        m.insert("kind".into(), json!(o.kind));
+        set(&mut m, "toolId", o.tool_id);
+        m.insert("depth".into(), json!(o.depth));
+        m.insert("chamferW".into(), json!(o.chamfer_w));
+        m.insert("finishAllow".into(), json!(o.finish_allow));
+        set(&mut m, "millDir", o.mill_dir.map(|d| json!(d)));
+        if let Some(t) = o.thread {
+            for (k, v) in ["threadD", "threadLeft", "threadPitch", "threadPasses", "threadSpring"].iter().zip(t) {
+                m.insert((*k).into(), v);
+            }
+        }
+        set(&mut m, "cboreD", o.cbore_d.map(|d| json!(d)));
+        Value::Object(m)
+    };
+    Value::Array(extra_ops(s).into_iter().map(one).collect())
+}
+
 /// Die Form plus je weiterer Bearbeitung eine Kopie (expandOps in ops.ts); dazu je Eintrag die Nummer des Originals
 pub(crate) fn expand_ops(shapes_in: &[Value]) -> (Vec<Value>, Vec<Option<usize>>) {
     let (mut all, mut bases) = (vec![], vec![]);
@@ -1085,6 +1106,34 @@ mod tests {
         assert_eq!(job["tools"].as_array().unwrap().len(), 2);
         assert_eq!(job["tools"][1]["typeText"], "V-Fräser");
         assert_eq!(r["toolIdx"], json!([0, 1]));
+    }
+
+    #[test]
+    fn ops_for_the_windows_are_cleaned() {
+        let o = ops_of(&json!({ "ops": [{ "kind": "cbore", "depth": 5, "cboreD": -3 }, { "kind": "weld" }, null,
+            { "kind": "thread", "depth": -4, "toolId": 5, "millDir": "climb", "threadPasses": 2.4, "threadLeft": 1 }] }));
+        assert_eq!(
+            o,
+            json!([{ "kind": "cbore", "depth": 0.0, "chamferW": 1.0, "finishAllow": 0.0, "cboreD": 0.5 },
+                { "kind": "thread", "depth": -4.0, "chamferW": 1.0, "finishAllow": 0.0, "millDir": "climb", "threadD": 0.0,
+                  "threadLeft": false, "threadPitch": 0.0, "threadPasses": 2.0, "threadSpring": false }])
+        );
+        assert_eq!(ops_of(&json!({ "ops": "x" })), json!([]));
+    }
+
+    /// Stufenbohrung: runde Tasche in eigener Größe um das Loch, andere Formen bleiben, wie sie sind
+    #[test]
+    fn counterbore_becomes_a_round_pocket() {
+        let hole = json!({ "id": "h", "type": "circle", "x": 40, "y": 60, "w": 6.6, "h": 6.6, "millingMode": "drill",
+            "ops": [{ "kind": "cbore", "toolId": "e", "depth": -6.4, "cboreD": 11 }] });
+        let (all, bases) = expand_ops(&[hole.clone(), json!({ "id": "p", "type": "polyline", "ops": [{ "kind": "cbore", "depth": -5 }] })]);
+        assert_eq!(all[0], hole);
+        assert_eq!(bases, [None, Some(0), None, Some(2)]);
+        let b = &all[1];
+        assert_eq!((&b["id"], &b["millingMode"], &b["w"], &b["millingDepth"], &b["toolId"], &b["cbore"]), (&json!("h#op1"), &json!("pocket"), &json!(11.0), &json!(-6.4), &json!("e"), &json!(true)));
+        assert_eq!((&all[3]["millingMode"], &all[3]["cbore"]), (&json!("cbore"), &json!(true)));
+        let (chamfer, _) = expand_ops(&[json!({ "type": "circle", "ops": [{ "kind": "chamfer", "depth": -1 }] })]);
+        assert!(chamfer[1].get("cbore").is_none());
     }
 
     #[test]

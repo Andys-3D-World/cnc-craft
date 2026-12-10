@@ -1,35 +1,12 @@
 /**
- * DREHEN: der Auftrag für Rust (src-tauri/src/lathe.rs) – dort entstehen Plan (Bahnen, Kontur, Rohteil, Laufzeit) und
- * G-Code; planFromRust macht aus Rusts Plan den LathePlan, den das Drehbank-Fenster zeichnet.
- * Was hier mit Winkelfunktionen gerechnet wird (Sinus, Kosinus, Tangens der beiden Schneidkanten je Werkzeug), geht
- * fertig mit – die letzte Stelle kann zwischen dem Fenster und Rust abweichen. Texte und Werkzeugnamen gehen schon ohne
- * Umlaute und Klammern mit (asc = ascii aus i18n.ts, in den Tests eine einfache Fassung).
+ * DREHEN: Antworten aus Rust (src-tauri/src/lathe.rs) für das Fenster – planFromRust macht aus Rusts Plan den LathePlan,
+ * den das Drehbank-Fenster zeichnet. Den Auftrag (Kontur, Werkzeuge, Winkel der Schneide) baut src-wasm/latheset.rs.
  */
-import { shapeOf, type LatheJob, type LathePlan, type LatheOut, type LatheTool, type Pt } from "./turn.ts";
+import type { LatheJob, LathePlan, LatheTool } from "./turn.ts";
+import { rustOnly } from "../wasm/rustNow.ts";
 
-/** gleiche Zahl wie JOB_VERSION in lathe.rs */
-export const LATHE_JOB_VERSION = 1;
-
-export const LATHE_TEXT_KEYS = ["title", "mm", "abs", "feedMin", "g7", "g8", "off", "on", "spinUp", "tool", "hand", "handOff", "end",
-  "op.face", "op.rough", "op.finish", "op.drill", "op.groove", "op.part"];
-
-const trig = (deg: number) => { const a = deg * Math.PI / 180; return [Math.sin(a), Math.cos(a), Math.tan(a)]; };
-
-/** Ein Werkzeug so, wie Rust es liest (Winkel der Schneide und ihre Winkelfunktionen fertig gerechnet) */
-export function latheToolForRust(t: LatheTool, asc: (s: string) => string = s => s) {
-  const s = shapeOf(t);
-  return { id: t.id, num: t.num, name: asc(t.name), type: t.type, hand: t.hand, nose: t.nose, width: t.width, dia: t.dia, ap: t.ap, feed: t.feed, vcPct: t.vcPct,
-    aL: s.aL, aR: s.aR, trigL: trig(s.aL), trigR: trig(s.aR) };
-}
-
-/** text(key) = Vorlage des Kommentars lathe.gc.<key> mit Platzhaltern, asc = Text ohne Umlaute und Klammern */
-export function latheRustJob(job: LatheJob, tools: LatheTool[], profile: Pt[][], out: LatheOut, text: (key: string) => string, asc: (s: string) => string) {
-  return {
-    version: LATHE_JOB_VERSION, job, profile, out,
-    tools: tools.map(t => latheToolForRust(t, asc)),
-    texts: Object.fromEntries(LATHE_TEXT_KEYS.map(k => [k, asc(text(k))])),
-  };
-}
+/** Ein Werkzeug so, wie lathe.rs es liest (Winkel der Schneide und ihre Winkelfunktionen fertig gerechnet) */
+export const latheToolForRust = (tool: LatheTool): Record<string, unknown> => rustOnly("lathe_set", { op: "tool", tool }, "lathe tool");
 
 /** Rusts Plan (lathe_plan): Bearbeitung und Werkzeug als Nummer, Zahlenreihen als Listen (null = keine Zahl) */
 export interface RustLathePlan {

@@ -16,13 +16,13 @@
  * Fräse: Z = 0 oben auf dem Teil, der Fräser steht über der Mitte der Drehachse; Tiefe = in den Zylinder hinein.
  * Die Umrechnung selbst (Bögen zerlegen, Vorschub) steht in rotaryWrap.ts.
  */
-import { runPostSync, type PostGen } from "./camPost";
 import { wrapJob } from "./rotaryRust";
 import { MM_TO_PIXEL } from "./shapeTransform";
 import { t, ascii, tMm } from "./i18n/i18n";
 import { machine } from "./machine";
 import { isLaser } from "./machineMode";
-import { wrapGcode, WrapOptions } from "./rotaryWrap";
+import type { WrapError, WrapOptions } from "./rotaryWrap";
+import { rustOnly } from "./wasm/rustNow";
 import { type RotaryStock, type StockShape, perimeter, faces, isPrism, refRadius, cornerRadius, coneRadius, coneCenter, minRadius } from "./rotaryStock";
 
 export interface RotarySettings extends RotaryStock {
@@ -120,25 +120,25 @@ export function wrapOptions(s: RotarySettings = rotary): WrapOptions {
     stock: s, overrun: isLaser() ? 15 : 5, laser: isLaser(), faceLabel: k => ascii(tMm("rot.gcFace", { k: k + 1 })) };
 }
 
-/**
- * G-Code für die Drehachse umrechnen (Laser und Fräse): Y → Drehung, Bögen → Geraden, Vorschub auf der
- * Oberfläche. Gibt bei Code, der sich nicht sicher umrechnen lässt, eine Meldung statt G-Code zurück.
- */
-export function applyRotary(gcode: string, s: RotarySettings = rotary, input: "machine" | "internal" = "machine"): { gcode: string } | { error: string } {
-  return runPostSync(rotaryGen(gcode, s, input));
-}
-
-/** applyRotary als Schritt (camPost.ts): die Umrechnung selbst rechnet Rust (post_rotary) oder rotaryWrap.ts */
-export function* rotaryGen(gcode: string, s: RotarySettings = rotary, input: "machine" | "internal" = "machine"): PostGen<{ gcode: string } | { error: string }> {
-  const src = gcode.split("\n"), opts = { ...wrapOptions(s), input };
-  const r: ReturnType<typeof wrapGcode> = yield { cmd: "post_rotary", args: { lines: src, options: wrapJob(opts) }, ts: () => wrapGcode(src, opts) };
-  if (!r.ok) return { error: t("rot.err." + r.error, { n: r.line }) };
+/** Der Schritt „Drehachse“ für gcode_finish (gcodefinish.rs): Umrechnung und Kommentarzeilen über dem Programm */
+export function rotaryStep(s: RotarySettings = rotary, input: "machine" | "internal" = "machine"): { options: Record<string, unknown>; head: string[] } {
   const port = s.axis === "a" ? "A" : s.along === "y" ? "X" : "Y";
   const head = [`(${ascii(tMm("rot.gcHeader", { d: +(refRadius(s) * 2).toFixed(2), axis: port, kind: t("rot.kind." + kindOf(s)).replace(/\s*\(.*\)\s*/, "") }))})`];
   if (s.along === "y" || s.reverse) head.push(`(${ascii(tMm("rot.gcLayout", { along: s.along.toUpperCase(), dir: t(s.reverse ? "rot.dirRev" : "rot.dirNormal") }))})`);
   if (s.shape !== "round") head.push(`(${ascii(tMm("rot.gcStock", { name: t("rot.shape." + s.shape).replace(/\s*\(.*\)\s*/, ""), z: isPrism(s) ? tMm("rot.gcFace", { k: 1 }) : "X 0" }))})`);
   if (!isLaser()) head.push(`(${ascii(tMm("rot.gcMill"))})`);
-  return { gcode: [...head, ...r.lines].join("\n") };
+  return { options: wrapJob({ ...wrapOptions(s), input }), head };
+}
+/** Meldung, wenn sich der G-Code nicht sicher umrechnen lässt */
+export const rotaryRefusal = (e: { error: WrapError; line: number }): string => t("rot.err." + e.error, { n: e.line });
+
+/**
+ * G-Code für die Drehachse umrechnen (Laser und Fräse): Y → Drehung, Bögen → Geraden, Vorschub auf der
+ * Oberfläche. Gibt bei Code, der sich nicht sicher umrechnen lässt, eine Meldung statt G-Code zurück.
+ */
+export function applyRotary(gcode: string, s: RotarySettings = rotary, input: "machine" | "internal" = "machine"): { gcode: string } | { error: string } {
+  const r = rustOnly<{ gcode: string | null; rotaryError?: { error: WrapError; line: number } }>("gcode_finish", { gcode, steps: { rotary: rotaryStep(s, input) } }, "rotary wrap");
+  return r.gcode === null ? { error: r.rotaryError ? rotaryRefusal(r.rotaryError) : t("gcw.rustNo", { why: "gcode_finish" }) } : { gcode: r.gcode };
 }
 
 /** Band für Vieleck (Flächen mit Trennlinien und A-Winkel) und Kegel (läuft mit dem Durchmesser) */
@@ -222,44 +222,21 @@ export function drawRotaryBand(ctx: CanvasRenderingContext2D, toScreen: (x: numb
   ctx.restore();
 }
 
+type Box = { minX: number; maxX: number; minY: number; maxY: number } | null;
+/** Wie viele Formen nicht aufs Rohteil passen – Rust (rotarystock.rs): außerhalb des Bands, über einer Kante, außerhalb der Länge */
+function fit(shapes: any[], bounds: (s: any) => Box): { outside: number; across: number; beyond: number } {
+  return rustOnly("rotary_parts", { op: "fit", stock: rotary, ay: rotary.along === "y", boxes: shapes.map(bounds) }, "rotary fit");
+}
+
 /** Teile außerhalb des Umfangs? (Warnung beim Erzeugen) */
-export function outsideBand(shapes: any[], bounds: (s: any) => { minX: number; maxX: number; minY: number; maxY: number } | null): number {
-  const c = circumference() * MM_TO_PIXEL;
-  const y = rotary.along === "y";
-  let n = 0;
-  for (const s of shapes) {
-    const b = bounds(s);
-    if (!b) continue;
-    const lo = (y ? b.minX : b.minY) / MM_TO_PIXEL, hi = (y ? b.maxX : b.maxY) / MM_TO_PIXEL;
-    if (rotary.shape === "cone") {
-      // Kegel: das Band ist dort am schmalsten, wo das Teil am dünnen Ende liegt
-      const a0 = (y ? b.minY : b.minX) / MM_TO_PIXEL, a1 = (y ? b.maxY : b.maxX) / MM_TO_PIXEL;
-      const half = Math.PI * Math.min(coneRadius(rotary, a0), coneRadius(rotary, a1)), m = coneCenter(rotary);
-      if (lo < m - half - 0.01 || hi > m + half + 0.01) n++;
-    } else if (lo * MM_TO_PIXEL < -0.01 || hi * MM_TO_PIXEL > c + 0.01) n++;
-  }
-  return n;
+export function outsideBand(shapes: any[], bounds: (s: any) => Box): number {
+  return fit(shapes, bounds).outside;
 }
 
 /** Hinweise zur Form beim Erzeugen: Teile über einer Kante (eckig), außerhalb der Länge (Kegel) */
-export function stockShapeWarnings(shapes: any[], bounds: (s: any) => { minX: number; maxX: number; minY: number; maxY: number } | null): string[] {
-  const y = rotary.along === "y", out: string[] = [];
-  if (isPrism(rotary)) {
-    const fs = faces(rotary);
-    const n = shapes.filter(s => {
-      const b = bounds(s);
-      if (!b) return false;
-      const lo = (y ? b.minX : b.minY) / MM_TO_PIXEL, hi = (y ? b.maxX : b.maxY) / MM_TO_PIXEL;
-      return fs.some(f => lo < f.end - 0.01 && hi > f.end + 0.01);
-    }).length;
-    if (n) out.push(t("rot.acrossFaces", { n }));
-  } else if (rotary.shape === "cone") {
-    const n = shapes.filter(s => {
-      const b = bounds(s);
-      if (!b) return false;
-      return (y ? b.minY : b.minX) / MM_TO_PIXEL < -0.01 || (y ? b.maxY : b.maxX) / MM_TO_PIXEL > rotary.coneLen + 0.01;
-    }).length;
-    if (n) out.push(t("rot.coneBeyond", { n, l: rotary.coneLen }));
-  }
+export function stockShapeWarnings(shapes: any[], bounds: (s: any) => Box): string[] {
+  const { across, beyond } = fit(shapes, bounds), out: string[] = [];
+  if (across) out.push(t("rot.acrossFaces", { n: across }));
+  if (beyond) out.push(t("rot.coneBeyond", { n: beyond, l: rotary.coneLen }));
   return out;
 }

@@ -1,24 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { CBORE_SCREWS, expandOps, extraOps } from "../src/ops.ts";
 import { measured, rayAt, surfaceHit, type Camera } from "../src/sim/simMeasure.ts";
 import { dialRust, rigidK } from "./camParts.ts"; // only in Rust (inputs.rs, cutdata.rs)
 
 const near = (a: number, b: number, tol = 1e-6) => assert.ok(Math.abs(a - b) <= tol, `${a} ≠ ${b}`);
-
-// ---------- Stufenbohrung ----------
-test("counterbore: becomes a round pocket of its own size round the hole, other shapes are left alone", () => {
-  const hole = { id: "h", type: "circle", x: 40, y: 60, w: 6.6, h: 6.6, millingMode: "drill", millingDepth: -10, toolId: "d", ops: [{ kind: "cbore", toolId: "e", depth: -6.4, cboreD: 11 }] };
-  const [a, b] = expandOps([hole]);
-  assert.equal(a, hole);
-  assert.deepEqual([b.type, b.millingMode, b.x, b.y, b.w, b.millingDepth, b.toolId, b.cbore, b.opOf === hole], ["circle", "pocket", 40, 60, 11, -6.4, "e", true, true]);
-  const poly = expandOps([{ id: "p", type: "polyline", closed: true, points: [], ops: [{ kind: "cbore", depth: -5 }] }])[1];
-  assert.equal(poly.millingMode, "cbore"); assert.equal(poly.cbore, true);
-  // andere Bearbeitungen bekommen nichts davon
-  assert.equal("cbore" in expandOps([{ ...hole, ops: [{ kind: "chamfer", depth: -1 }] }])[1], false);
-  assert.deepEqual(extraOps({ ops: [{ kind: "cbore", depth: 5, cboreD: -3 }] })[0], { kind: "cbore", toolId: undefined, depth: 0, chamferW: 1, finishAllow: 0, millDir: undefined, cboreD: 0.5 });
-  for (const s of CBORE_SCREWS) assert.ok(s.d > s.hole && s.depth > Number(s.id.slice(1)), s.id);
-});
 
 // ---------- Messen ----------
 const cam = (yaw: number, pitch: number): Camera => ({ yaw, pitch, scale: 10, ox: 400, oy: 300, cx: 20, cy: 15, cz: -2 });

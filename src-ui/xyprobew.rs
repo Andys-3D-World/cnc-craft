@@ -1,8 +1,8 @@
-//! X/Y ANTASTEN (Abschnitt „Antasten“, Reiter „Maschine“) – ALS RUST-TEIL (Schalter „Rust“) – wie `src/ui/xyProbePanel.ts`:
+//! X/Y ANTASTEN (Abschnitt „Antasten“, Reiter „Maschine“) – vorher `src/ui/xyProbePanel.ts`:
 //! Art (Außenecke, Innenecke, Loch, Kante, Teil), Ecke bzw. Seite in der Skizze wählen, Felder prüfen und merken, die
 //! Rückfrage, die sagt, was die Maschine fährt, Knopf Start/Stopp, Ergebnis-Zeile, Skizze (machw.rs, draw_xyp).
-//! Der Ablauf, der fährt (`host.attempt` = xyAttempt), und der Stopp (`host.abortProbe`) bleiben im TypeScript.
-//! Gemeinsame Werte: `host.o` (gemerkte Einstellungen, wie im TypeScript) und `host.st` (gemessene Seiten, Ergebnis).
+//! Der Ablauf, der fährt, steht in xyph.rs; der Stopp (`host.abortProbe`) bleibt im TypeScript.
+//! Gemeinsame Werte: `host.o` (gemerkte Einstellungen) und `host.st` (gemessene Seiten, Ergebnis).
 use js_sys::{Array, Function, Object, Reflect};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -126,7 +126,7 @@ impl H {
         (num(&get(&c, "cx")), num(&get(&c, "cy")))
     }
     fn side_of(&self, d: &str) -> String {
-        jstr(&get(&get(&self.0, "SIDE_OF"), d))
+        crate::xyph::side_of(d).into()
     }
     fn has_side(&self, d: &str) -> bool {
         !get(&get(&self.st(), "sides"), &self.side_of(d)).is_undefined()
@@ -370,6 +370,36 @@ fn go_click(s: &S) {
     });
 }
 
+const KEY: &str = "cnc_craft_xyprobe";
+const KINDS: [&str; 5] = ["outer", "inner", "edge", "hole", "part"];
+fn store() -> Option<web_sys::Storage> {
+    web_sys::window()?.local_storage().ok().flatten()
+}
+/// Gemerktes laden (bereinigt). Ecke und Richtung werden nicht gemerkt: nach dem Start immer vorne links
+fn load(h: &H) {
+    let raw: serde_json::Value = store().and_then(|l| l.get_item(KEY).ok().flatten()).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    let o = h.o();
+    if let Some(c) = crate::xyprobe::clean_xy(&raw).as_object() {
+        for (k, v) in c {
+            set(&o, k, &v.as_f64().unwrap_or(0.0).into());
+        }
+    }
+    let kind = raw["kind"].as_str().filter(|k| KINDS.contains(k)).unwrap_or(KINDS[0]);
+    set(&o, "kind", &kind.into());
+    for k in ["vx", "vy"] {
+        set(&o, k, &raw[k].as_f64().filter(|v| v.abs() < 10000.0).unwrap_or(0.0).into());
+    }
+    set(&o, "corner", &obj(&[("cx", (-1).into()), ("cy", (-1).into())]));
+    set(&o, "dir", &"xp".into());
+}
+fn save(h: &H) {
+    let o = h.o();
+    let keep: Vec<(&str, JsValue)> = ["tip", "side", "search", "along", "kind", "vx", "vy"].into_iter().map(|k| (k, get(&o, k))).collect();
+    if let Some(l) = store() {
+        let _ = l.set_item(KEY, &stringify(&obj(&keep)));
+    }
+}
+
 fn init(host: JsValue) -> JsValue {
     let s: S = Rc::new(RefCell::new(St {
         host,
@@ -377,6 +407,7 @@ fn init(host: JsValue) -> JsValue {
         drawn: String::new(),
     }));
     let hh = h(&s);
+    load(&hh);
     if let Some(bx) = by_id("xyp-draw") {
         let s1 = s.clone();
         listen(&bx, "click", move |e| pick(&s1, e.target()));
@@ -404,7 +435,7 @@ fn init(host: JsValue) -> JsValue {
                 set(&h.o(), "kind", &data(&b1, "kind").map(JsValue::from).unwrap_or(JsValue::UNDEFINED));
                 h.clear_sides();
                 h.set_result("");
-                mcall(&h.0, "save", &[]);
+                save(&h);
                 refresh(&s1);
             });
         }
@@ -421,13 +452,13 @@ fn init(host: JsValue) -> JsValue {
                 if k == "vx" || k == "vy" {
                     set(&h.o(), k, &js_sys::Math::max(-9999.0, js_sys::Math::min(9999.0, v)).into());
                 } else {
-                    // cleanXY({ ...o, [k]: v })[k]
-                    let copy = Object::assign(&Object::new(), h.o().unchecked_ref::<Object>());
-                    set(&copy, k, &v.into());
-                    let clean = mcall(&h.0, "cleanXY", &[copy.into()]);
-                    set(&h.o(), k, &get(&clean, k));
+                    // in die erlaubten Grenzen (xyprobe.rs)
+                    let mut one = serde_json::Map::new();
+                    one.insert(k.into(), v.into());
+                    let clean = crate::xyprobe::clean_xy(&one.into());
+                    set(&h.o(), k, &clean[k].as_f64().unwrap_or(v).into());
                 }
-                mcall(&h.0, "save", &[]);
+                save(&h);
             }
             let _ = e1.blur();
             refresh(&s1);

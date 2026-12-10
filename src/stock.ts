@@ -17,7 +17,7 @@
  *   - ausgewählte Formen automatisch auf eine freie Stelle schieben
  */
 import { encode, decode, footprintRust, type Footprint } from "./stockCore";
-import { rustOnly } from "./wasm/rustNow";
+import { rustNow, rustOnly } from "./wasm/rustNow";
 import { rustUiNow } from "./rustUi";
 import { getMachineMode, MachineMode } from "./machineMode";
 import { toolForShape, getTools } from "./toolLibrary";
@@ -73,20 +73,24 @@ export function removeStockBed(i: number, countBefore: number) {
   stocks.clear();
 }
 let versionCounter = 1;
-const MAX_POS = 20000, MAX_THICK = 1000, UNDO_STEPS = 20;
+const UNDO_STEPS = 20;
 
 // ---------------------------------------------------------------------
 // Anlegen / Laden / Speichern
 // ---------------------------------------------------------------------
 
-function cellFor(w: number, h: number) {
-  return Math.max(0.5, Math.ceil((Math.max(w, h) / 1200) * 10) / 10);
-}
+type Plate = Omit<Stock, "used" | "version" | "unread">;
+const full = (p: Plate, used: Uint8Array): Stock => ({ ...p, used, version: versionCounter++ });
 
+/** Neue Platte, alles frei – Raster aus Rust (stockgrid.rs); null = keine brauchbaren Maße oder keine Antwort */
+function blankOrNull(w: number, h: number): Stock | null {
+  const p = rustNow<Plate>("stock_plate", { w, h });
+  return p && full(p, new Uint8Array(p.cols * p.rows));
+}
 function blank(w: number, h: number): Stock {
-  const cell = cellFor(w, h);
-  const cols = Math.max(1, Math.ceil(w / cell)), rows = Math.max(1, Math.ceil(h / cell));
-  return { w, h, x: 0, y: 0, thick: 0, own: false, cell, cols, rows, used: new Uint8Array(cols * rows), jobs: [], undo: null, undos: [], version: versionCounter++ };
+  const s = blankOrNull(w, h);
+  if (!s) throw new Error("stock: no answer from Rust (WebAssembly)");
+  return s;
 }
 
 export function initStock() {
@@ -119,25 +123,19 @@ export function getStock(mode: MachineMode = getMachineMode(), bed = bedIdx): St
   if (s) return s;
   try {
     const raw = localStorage.getItem(keyFor(mode, bed));
-    if (raw) {
-      const d = JSON.parse(raw);
-      const b = blank(+d.w, +d.h);
-      if (b.cell === +d.cell) {
-        const used = decode(String(d.used || ""), b.cols * b.rows);
-        if (!used) return { ...b, unread: true }; // nicht merken: beim nächsten Mal noch einmal lesen
-        b.used = used;
-        b.jobs = Array.isArray(d.jobs) ? d.jobs.slice(-50) : [];
-        b.undo = typeof d.undo === "string" ? d.undo : null;
-        b.undos = Array.isArray(d.undos) ? d.undos.filter((u: unknown) => typeof u === "string").slice(-UNDO_STEPS) : [];
-        if (Math.abs(+d.x) <= MAX_POS) b.x = +d.x;
-        if (Math.abs(+d.y) <= MAX_POS) b.y = +d.y;
-        if (+d.thick > 0 && +d.thick <= MAX_THICK) b.thick = +d.thick;
-        b.own = d.own === true;
-        s = b;
-      }
+    const d = raw ? rustNow<Plate & { used: string }>("stock_plate", { text: raw, undos: UNDO_STEPS }) : null;
+    if (d) {
+      const used = decode(d.used, d.cols * d.rows);
+      if (!used) return { ...full(d, new Uint8Array(d.cols * d.rows)), unread: true }; // nicht merken: beim nächsten Mal noch einmal lesen
+      s = full(d, used);
     }
   } catch { /* defekt -> neue Platte */ }
-  if (!s) { const bed = bedMm(); s = blank(bed.w, bed.h); }
+  if (!s) {
+    const { w, h } = bedMm();
+    s = blankOrNull(w, h) ?? undefined;
+    // Rust gibt gerade keine Antwort: freie Platte nur für jetzt, nicht merken und nie speichern
+    if (!s) return full({ w, h, x: 0, y: 0, thick: 0, own: false, cell: Math.max(w, h), cols: 1, rows: 1, jobs: [], undo: null, undos: [], unread: true } as Plate, new Uint8Array(1));
+  }
   stocks.set(mode + ":" + bed, s);
   return s;
 }
@@ -182,9 +180,8 @@ export function newPlate(w?: number, h?: number) {
 /** Rohteil-Maße vom Nutzer: Lage und Dicke (die verbrauchte Fläche liegt auf der Platte und wandert mit) */
 export function setStockPose(p: { x?: number; y?: number; thick?: number }) {
   const s = getStock();
-  if (p.x !== undefined && Math.abs(p.x) <= MAX_POS) s.x = p.x;
-  if (p.y !== undefined && Math.abs(p.y) <= MAX_POS) s.y = p.y;
-  if (p.thick !== undefined && p.thick >= 0 && p.thick <= MAX_THICK) s.thick = p.thick;
+  // Grenzen: Rust gibt nur die Felder zurück, die gelten
+  Object.assign(s, rustOnly<Partial<Stock>>("stock_plate", { pose: p }, "stock pose"));
   s.own = true;
   save();
 }
@@ -215,8 +212,8 @@ export function plateSnapshot(): { w: number; h: number; thick: number; cell: nu
 export function loadPlateSnapshot(d: { w: number; h: number; thick?: number; cell: number; used: string }, label: string): boolean {
   const mode = getMachineMode();
   const old = getStock(mode);
-  const s = blank(d.w, d.h);
-  if (s.cell !== d.cell) return false;
+  const s = blankOrNull(d.w, d.h);
+  if (!s || s.cell !== d.cell) return false;
   s.x = old.x; s.y = old.y; s.thick = d.thick || 0; s.own = old.own;
   const used = decode(d.used, s.cols * s.rows);
   if (!used) return false;

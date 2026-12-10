@@ -11,12 +11,16 @@
 //! Haltestege, Plasma-Anfahrten, Spannplatz, Werkzeug-Reihe und Werkzeug-Marken (deco.rs). Den Rest (Auswahlrahmen,
 //! Griffe) zeichnet das Fenster darüber.
 //! Nur Anzeige – nichts geht an die Maschine.
+// die Tabellen der Anschlusspläne (boards.rs) sind ein langes json!
+#![recursion_limit = "512"]
+
 #[path = "../src-tauri/src/generators.rs"]
 #[allow(dead_code, unused_imports)]
 mod generators;
 mod about;
 mod bh;
 mod birth;
+mod boards;
 mod boxw;
 mod bug;
 mod ch;
@@ -334,6 +338,9 @@ mod themes;
 mod vent;
 mod view3d;
 mod wt;
+#[path = "../src-tauri/src/xyprobe.rs"]
+#[allow(dead_code)]
+mod xyprobe;
 #[path = "../src-tauri/src/gcodesim.rs"]
 #[allow(dead_code, unused_imports)]
 mod gcodesim;

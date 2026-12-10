@@ -2,8 +2,8 @@
 //! Board/Stufe/Bauteil/Treiber/Sensor laden und merken (cnc_craft_wiring_*), Bauteile um das Board legen, den ganzen
 //! Anschlussplan (SVG: Platine, Stecker, Optik, Bauteile, Kabel) rechnen, die rechte Spalte füllen, Klicks und das
 //! Hervorheben der Kabel. Den Rahmen zeichnet weiter `wiringw.rs` (mount_wiring_page).
-//! Die Board- und Treiber-Daten bleiben in TypeScript (`src/wiring/boards.ts`, `drivers.ts`) und kommen roh über `host`
-//! (boards, comps, optional, getBoard, sensorHookup, getDriver, msFor, t). Zahlen im SVG genau wie String(x) im TypeScript.
+//! Die Board- und Treiber-Daten stehen in `boards.rs`; vom Fenster kommt nur `t`. Zahlen im SVG genau wie String(x) im Browser.
+use crate::boards;
 use js_sys::{Array, Function, Object, Reflect};
 use serde::Deserialize;
 use serde_json::json;
@@ -76,7 +76,7 @@ fn comp_icon(c: &str) -> &'static str {
     }
 }
 
-/// Funktions-Texte der Pins (in boards.ts deutsch) -> Übersetzungs-Schlüssel
+/// Funktions-Texte der Pins (in boards.rs deutsch) -> Übersetzungs-Schlüssel
 const FN_KEYS: [(&str, &str); 34] = [
     ("Spindel-Richtung", "wr.fn.spdir"),
     ("Spindel/Laser PWM (GRBL 1.1)", "wr.fn.pwm11"),
@@ -181,13 +181,6 @@ fn assign(parts: &[JsValue]) -> JsValue {
     }
     target
 }
-fn list(v: &JsValue) -> Vec<JsValue> {
-    if Array::is_array(v) {
-        v.clone().unchecked_into::<Array>().iter().collect()
-    } else {
-        Vec::new()
-    }
-}
 fn store_get(k: &str) -> Option<String> {
     web_sys::window()
         .and_then(|w| w.local_storage().ok().flatten())
@@ -256,7 +249,7 @@ fn ulen(s: &str) -> f64 {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
-// Daten (roh aus boards.ts über JSON)
+// Daten (aus boards.rs)
 // ---------------------------------------------------------------------------------------------------------------------
 
 #[derive(Deserialize, Default, Clone)]
@@ -405,8 +398,8 @@ struct MsView {
     clone: String,
 }
 
-fn parse_js<T: for<'a> Deserialize<'a> + Default>(v: &JsValue) -> T {
-    json_str(v).and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+fn parse<T: serde::de::DeserializeOwned + Default>(v: &serde_json::Value) -> T {
+    serde_json::from_value(v.clone()).unwrap_or_default()
 }
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -442,8 +435,16 @@ impl Host {
         }
     }
     /// Liste von Schritten/Hinweisen ({k, p}) übersetzt
-    fn steps(&self, v: &JsValue) -> Vec<String> {
-        list(v).iter().map(|s| self.tj(&get(s, "k"), &get(s, "p"))).collect()
+    fn steps(&self, v: &serde_json::Value) -> Vec<String> {
+        v.as_array()
+            .map(Vec::as_slice)
+            .unwrap_or(&[])
+            .iter()
+            .map(|s| {
+                let p = if s["p"].is_null() { JsValue::UNDEFINED } else { js_sys::JSON::parse(&s["p"].to_string()).unwrap_or(JsValue::UNDEFINED) };
+                self.tj(&s["k"].as_str().unwrap_or("").into(), &p)
+            })
+            .collect()
     }
 }
 
@@ -1613,12 +1614,8 @@ fn sen_json(st: &State) -> String {
     format!(r#"{{"type":"{}","volt":{}}}"#, st.sen_type, fs(st.sen_volt))
 }
 
-fn board_ids(host: &Host) -> Vec<JsValue> {
-    list(&get(&host.0, "boards"))
-}
-
 /// Board aus dem, was das Programm schon weiß (zuletzt verbundenes Board / Flash-Seite)
-fn guess_board(host: &Host) -> String {
+fn guess_board() -> String {
     let re = |p: &str, s: &str| js_sys::RegExp::new(p, "i").test(s);
     let name = match store_get("cnc_craft_board_info") {
         Some(raw) if !raw.is_empty() => match js_sys::JSON::parse(&raw) {
@@ -1641,7 +1638,7 @@ fn guess_board(host: &Host) -> String {
         return "mks-dlc32-v21".into();
     }
     let fl = store_get("cnc_craft_flash_board").unwrap_or_default();
-    if board_ids(host).iter().any(|b| get(b, "id") == JsValue::from_str(&fl)) {
+    if boards::boards().iter().any(|b| b["id"] == fl) {
         return fl; // gleiche Kennung im Reiter „Board flashen“ (6pack, jackpot, mega-ramps …)
     }
     if fl == "mks-dlc32-max" {
@@ -1675,37 +1672,27 @@ fn render(cx: &Ctx) {
             s.sen_volt,
         )
     };
-    let comps: Vec<String> = list(&get(&h.0, "comps")).iter().map(jstr).collect();
-    let optional: Vec<String> = list(&get(&h.0, "optional")).iter().map(jstr).collect();
-    let bjs = h.call("getBoard", &[board_id.as_str().into()]);
-    let b: Board = parse_js(&bjs);
+    let comps: Vec<String> = boards::COMPS.iter().map(|s| s.to_string()).collect();
+    let optional = boards::OPTIONAL_COMPS;
+    let bv = boards::board(&board_id);
+    let b: Board = parse(bv);
     if comp != "overview" && !comps.contains(&comp) {
         comp = "overview".into();
         cx.st.borrow_mut().comp = comp.clone();
     }
-    let mut hk_js = if comp == "overview" {
-        JsValue::NULL
-    } else {
-        get(&get(&bjs, "hookups"), &comp)
-    };
-    if !hk_js.is_truthy() {
-        hk_js = JsValue::NULL;
-    }
-    let mut hk: Option<Hookup> = if hk_js.is_null() { None } else { Some(parse_js(&hk_js)) };
+    // Plan als Daten (leer: Übersicht oder gibt es auf diesem Board nicht)
+    let mut hkv = if comp == "overview" { serde_json::Value::Null } else { bv["hookups"][&comp].clone() };
+    let mut hk: Option<Hookup> = if hkv.is_null() { None } else { Some(parse(&hkv)) };
     // Endschalter / Längensensor: induktiver Sensor statt Schalter
     let sen_comp = hk.as_ref().is_some_and(|x| !tr(&x.unavailable)) && (comp == "limits" || comp == "probe");
     if sen_comp && sen_type != "mech" {
-        hk_js = h.call(
-            "sensorHookup",
-            &[bjs.clone(), hk_js.clone(), sen_type.as_str().into(), JsValue::from_f64(sen_volt)],
-        );
-        hk = if hk_js.is_truthy() { Some(parse_js(&hk_js)) } else { None };
+        hkv = boards::sensor_hookup(bv, &hkv, &sen_type, sen_volt);
+        hk = Some(parse(&hkv));
     }
     // Mikroschritte / A-Klon nur in der Ansicht „Schrittmotoren“ zeichnen
-    let drv = h.call("getDriver", &[get(&ms, "drv")]);
-    let st = h.call("msFor", &[drv.clone(), get(&ms, "div")]);
-    let st_div = get(&st, "div").as_f64().unwrap_or(f64::NAN);
-    let st_m: Vec<bool> = (0..3).map(|k| get(&get(&st, "m"), &k.to_string()).is_truthy()).collect();
+    let drv = boards::driver(&jstr(&get(&ms, "drv")));
+    let (st_div, st_m) = drv.ms(get(&ms, "div").as_f64().unwrap_or(f64::NAN));
+    let st_div = f64::from(st_div);
     let is_shield = b.id == "cnc-shield-v3";
     let has_sockets = b.deco.iter().any(|d| d.kind == "shsock" || d.kind == "socket");
     let ms_clone = get(&ms, "clone");
@@ -1716,7 +1703,7 @@ fn render(cx: &Ctx) {
             (false, String::new())
         };
         Some(MsView {
-            m: [st_m[0], st_m[1], st_m[2]],
+            m: st_m,
             clone_on: on,
             clone: txt,
         })
@@ -1755,10 +1742,10 @@ fn render(cx: &Ctx) {
     }
 
     // Auswahlliste wie beim Board-Flashen – nach Hersteller gruppiert
-    let boards = board_ids(h);
+    let boards = boards::boards();
     let mut makers: Vec<String> = Vec::new();
-    for x in &boards {
-        let mk = jstr(&get(x, "maker"));
+    for x in boards {
+        let mk = x["maker"].as_str().unwrap_or("").to_string();
         if !makers.contains(&mk) {
             makers.push(mk);
         }
@@ -1814,15 +1801,8 @@ fn render(cx: &Ctx) {
             .collect::<Vec<_>>()
             .join(" + ");
         let div_name = |d: f64| if d == 1.0 { h.t("wr.ms.full") } else { format!("1/{}", fs(d)) };
-        let drv_id = get(&drv, "id");
-        let drivers: Vec<serde_json::Value> = list(&get(&h.0, "drivers"))
-            .iter()
-            .map(|d| json!([jstr(&get(d, "id")), jstr(&get(d, "name")), get(d, "id") == drv_id]))
-            .collect();
-        let mut divs: Vec<f64> = list(&get(&drv, "steps"))
-            .iter()
-            .map(|x| get(x, "div").as_f64().unwrap_or(f64::NAN))
-            .collect();
+        let drivers: Vec<serde_json::Value> = boards::DRIVERS.iter().map(|d| json!([d.id, d.name, d.id == drv.id])).collect();
+        let mut divs: Vec<f64> = drv.steps.iter().map(|x| f64::from(x.0)).collect();
         divs.sort_by(|a, c| (a - c).partial_cmp(&0.0).unwrap_or(std::cmp::Ordering::Equal));
         let clone = if is_shield {
             let cl: Vec<serde_json::Value> = ["", "X", "Y", "Z"]
@@ -1860,7 +1840,7 @@ fn render(cx: &Ctx) {
             "divs": divs.iter().map(|d| json!([fs(*d), div_name(*d), *d == st_div])).collect::<Vec<_>>(),
             "clone": clone,
             "res": res,
-            "tmc": if get(&drv, "tmc").is_truthy() { json!(h.t("wr.ms.tmc")) } else { serde_json::Value::Null },
+            "tmc": if drv.id.starts_with("tmc") { json!(h.t("wr.ms.tmc")) } else { serde_json::Value::Null },
             "clone_on": if is_shield && ms_clone.is_truthy() { json!(h.tv("wr.ms.cloneOn", &[("axis", ms_clone.clone())])) } else { serde_json::Value::Null },
             "steps": h.tv("wr.ms.steps", &[
                 ("div", fs(st_div).into()),
@@ -1910,12 +1890,12 @@ fn render(cx: &Ctx) {
                     json!(h.t(if b.maker == "Ruida" { "wr.test.ruida" } else { "wr.test" }))
                 };
                 json!({
-                    "kind": "full", "head": head, "sen": sen, "notes": h.steps(&get(&hk_js, "notes")),
+                    "kind": "full", "head": head, "sen": sen, "notes": h.steps(&hkv["notes"]),
                     "ms": if ms_view.is_some() { ms_data() } else { serde_json::Value::Null },
-                    "beginner": level == "beginner", "steps_t": h.t("wr.steps"), "steps": h.steps(&get(&hk_js, "steps")),
+                    "beginner": level == "beginner", "steps_t": h.t("wr.steps"), "steps": h.steps(&hkv["steps"]),
                     "pin_t": h.t("wr.pinTable"),
                     "cols": [h.t("wr.col.part"), h.t("wr.col.board"), h.t("wr.col.mcu"), h.t("wr.col.fn")], "rows": rows,
-                    "pro_t": h.t("wr.proNotes"), "pro": h.steps(&get(&hk_js, "pro")), "settings_t": h.t("wr.settings"),
+                    "pro_t": h.t("wr.proNotes"), "pro": h.steps(&hkv["pro"]), "settings_t": h.t("wr.settings"),
                     "settings": hk.settings,
                     "test": test,
                 })
@@ -1929,7 +1909,7 @@ fn render(cx: &Ctx) {
     .chain(
         comps
             .iter()
-            .filter(|c| (!optional.contains(c) && !b.only()) || b.hookups.contains_key(*c))
+            .filter(|c| (!optional.contains(&c.as_str()) && !b.only()) || b.hookups.contains_key(*c))
             .map(|c| {
                 let hc = b.hookups.get(c);
                 json!({
@@ -1943,9 +1923,9 @@ fn render(cx: &Ctx) {
         "board_l": h.t("wr.board"),
         "makers": makers.iter().map(|mk| json!({
             "group": mk,
-            "items": boards.iter().filter(|x| jstr(&get(x, "maker")) == *mk).map(|x| {
-                let id = jstr(&get(x, "id"));
-                json!([id, format!("{} – {}", jstr(&get(x, "name")), jstr(&get(x, "mcu"))), id == b.id])
+            "items": boards.iter().filter(|x| x["maker"] == *mk).map(|x| {
+                let s = |k: &str| x[k].as_str().unwrap_or("");
+                json!([s("id"), format!("{} – {}", s("name"), s("mcu")), s("id") == b.id])
             }).collect::<Vec<_>>(),
         })).collect::<Vec<_>>(),
         "facts": format!("{} · {} · {}", b.mcu, b.volt, h.t(&b.fw)),
@@ -2072,8 +2052,7 @@ fn on_change(cx: &Ctx, t: &JsValue) {
         if id == "wr-drv" {
             let v = value();
             set(&ms, "drv", &v.as_str().into());
-            let std = get(&cx.host.call("getDriver", &[v.as_str().into()]), "std");
-            set(&ms, "div", &std);
+            set(&ms, "div", &JsValue::from_f64(f64::from(boards::driver(&v).std)));
         }
         if id == "wr-div" {
             let d = parse_int(&value());
@@ -2132,8 +2111,8 @@ pub fn wiring_init(host: JsValue) {
     let root: HtmlElement = root.unchecked_into();
     let host = Host(host);
     let mut board = lget(KEY_BOARD, "");
-    if !board_ids(&host).iter().any(|b| get(b, "id") == JsValue::from_str(&board)) {
-        board = guess_board(&host);
+    if !boards::boards().iter().any(|b| b["id"] == board) {
+        board = guess_board();
     }
     let level = if lget(KEY_LEVEL, "beginner") == "pro" { "pro" } else { "beginner" };
     let comp = lget(KEY_COMP, "overview");

@@ -1,8 +1,8 @@
 /**
  * KNOTEN-EDITOR: Abläufe zusammenstecken statt Schritt für Schritt klicken.
  * Das Fenster selbst – Knoten, Leitungen, Ziehen, Suche, Einstellungen, Tasten – ist ein Rust-Teil (src-ui/ngw.rs).
- * Vorschaubilder, die Zeile darunter und „Aufs Bett“ sind auch Rust (src-ui/ngview.rs). Hier bleibt, was an den
- * Knoten-Beschreibungen in TypeScript hängt (Graph-Kern graph.ts; jeden Knoten rechnet Rust: nodeRust.ts) und die Funktionen, die Rust dafür bekommt.
+ * Vorschaubilder, die Zeile darunter und „Aufs Bett“ sind auch Rust (src-ui/ngview.rs). Hier bleibt, was am
+ * lebenden Graphen hängt (graph.ts), und die Funktionen, die Rust dafür bekommt.
  *
  * Der Graph wird beim Arbeiten gemerkt (localStorage); im Projekt gespeichert wird er später.
  */
@@ -11,8 +11,7 @@ import {
   Graph, GraphNode, GraphHistory, NodeResult, allNodeDefs, attachAfter, attachBefore, cloneNode, connect, createNode,
   downstream, evaluate, fittingInput, makesCycle, missingInputs, nodeDef, removeNode
 } from "./graph";
-import { registerAllNodes, NODE_CATS, fresh } from "./nodeDefs";
-import { preloadNodeData } from "./moreNodes";
+import { registerAllNodes, NODE_CATS, fresh, optionList, shownParams } from "./nodeDefs";
 import { currentGraph, rememberGraph } from "./graphStore";
 import { openRecipePanel, closeRecipePanel } from "./recipePanel";
 import { app } from "../editor/editorState";
@@ -48,16 +47,15 @@ export function openNodeEditor(log: (s: string) => void): Promise<void> {
       inputs: d.inputs.map(p => ({ name: p.name, type: p.type })),
       outputs: d.outputs.map(p => ({ name: p.name, type: p.type })),
       params: d.params.map(p => ({ key: p.key, kind: p.kind, min: p.min, max: p.max, step: p.step, port: !!p.port, label: p.label || "" })),
-      anyWhen: d.params.some(x => x.when),
+      anyWhen: !!d.anyWhen,
     })),
     shownParams: (id: string) => {
-      const n = byId(id), d = n && nodeDef(n.type);
-      return n && d ? d.params.filter(p => p.kind !== "data" && (!p.when || p.when(n.params))).map(p => p.key) : [];
+      const n = byId(id);
+      return n ? shownParams(n) : [];
     },
     options: (id: string, key: string) => {
       const p = nodeDef(byId(id)?.type || "")?.params.find(x => x.key === key);
-      if (!p) return [];
-      return typeof p.options === "function" ? p.options() : (p.options || []).map(o => ({ value: o, label: t(`ng.p.${p.key}.${o}`) }));
+      return p ? optionList(p) : [];
     },
     create: (type: string) => createNode(type, 0, 0),
     clone: (id: string) => { const n = byId(id); return n ? cloneNode(n) : null; },
@@ -81,7 +79,6 @@ export function openNodeEditor(log: (s: string) => void): Promise<void> {
     selFresh,
     recipe: (box: HTMLElement, onLoad: (ng: Graph, name: string) => void) => openRecipePanel(box, () => g, onLoad, log),
     closeRecipe: () => closeRecipePanel(),
-    preload: () => preloadNodeData(),
   }));
 }
 

@@ -1,8 +1,8 @@
 /**
  * PLOTTER JOB FOR RUST (src-tauri/src/plotter.rs) – pen plotters and cutting (vinyl) plotters
  *
- * The window only collects the shapes as paths in mm (with the pen number of each shape) and the plotter settings.
- * Rust does everything else: order, joining lines, inner shapes first, drag-knife offset, overcut, mirroring,
+ * The window only keeps the plotter settings; the job (paths in mm with the pen of each shape), cleaning the settings
+ * and the send rule are in src-wasm/plotset.rs. plotter.rs does everything else: order, joining lines, inner shapes first, drag-knife offset, overcut, mirroring,
  * swap X/Y, HPGL or G-code. There is NO TypeScript twin: plotter output exists only in the app. In the browser
  * preview askPlotter() says so (`no`), and the plotter section shows that message.
  *
@@ -10,29 +10,41 @@
  */
 import { t, ascii } from "./i18n/i18n";
 import { bedSizeMm } from "./editor/editorState";
-import { cleanPlotter, buildPlotterJob, PLOTTER_DEFAULTS, type PlotterSettings, type PlotterJob } from "./plotterCore";
+import { rustOnly } from "./wasm/rustNow";
 
-export * from "./plotterCore";
+export type PlotterFormat = "hpgl" | "gcode";
+/** all settings with their meaning: src-wasm/plotset.rs */
+export interface PlotterSettings { kind: "cut" | "pen"; format: PlotterFormat; [k: string]: unknown }
+export type PlotterJob = Record<string, unknown>;
 
+const ask = <T>(op: string, args: object): T => rustOnly<T>("plotter_set", { op, ...args }, "plotter " + op);
 export const PLOTTER_CHANGED = "cnc-plotter-changed";
 const KEY = "cnc_craft_plotter";
 
-export let plotterSettings: PlotterSettings = load();
-
-function load(): PlotterSettings {
-  try { return cleanPlotter(JSON.parse(localStorage.getItem(KEY) || "null")); } catch { return { ...PLOTTER_DEFAULTS }; }
+/** filled by initPlotter() at start */
+export let plotterSettings: PlotterSettings;
+/** at start, once Rust is loaded (main.ts) */
+export function initPlotter() {
+  let raw: unknown = null;
+  try { raw = JSON.parse(localStorage.getItem(KEY) || "null"); } catch { /* defaults */ }
+  plotterSettings = ask("clean", { raw });
 }
 
-export function setPlotterSettings(p: Partial<PlotterSettings>) {
-  plotterSettings = cleanPlotter({ ...plotterSettings, ...p });
+export function setPlotterSettings(p: Record<string, unknown>) {
+  plotterSettings = ask("clean", { raw: { ...plotterSettings, ...p } });
   try { localStorage.setItem(KEY, JSON.stringify(plotterSettings)); } catch { /* not saved */ }
-  if (typeof window !== "undefined") window.dispatchEvent(new Event(PLOTTER_CHANGED));
+  window.dispatchEvent(new Event(PLOTTER_CHANGED));
 }
 
 /** The job for Rust from the shapes, with the G-code comments in the language of the user interface */
 export function plotterJob(all: any[], bed: { w: number; h: number } = bedSizeMm(), s: PlotterSettings = plotterSettings): { job: PlotterJob; images: number } {
-  return buildPlotterJob(all, bed, s, { header: ascii(t("plt.gc.header")), pen: ascii(t("plt.gc.pen")), end: ascii(t("plt.gc.end")) });
+  return ask("job", { shapes: all, bed: [bed.w, bed.h], s, texts: { header: ascii(t("plt.gc.header")), pen: ascii(t("plt.gc.pen")), end: ascii(t("plt.gc.end")) } });
 }
+
+/** pen of a shape (1–8); pen plotters only */
+export const penOf = (shape: any): number => ask("pen", { shape: { plotPen: shape?.plotPen ?? null } });
+/** Why the send button is off (translation key), or null = may send. Only HPGL to a cutting plotter. */
+export const sendBlock = (o: { inApp: boolean; sending: boolean; format: string; port: string }): string | null => ask<{ why: string | null }>("block", { o }).why;
 
 export interface PlotterWarn { key: string; p: [string, string][] }
 export interface PlotterOutput {

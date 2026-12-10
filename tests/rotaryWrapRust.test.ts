@@ -8,7 +8,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { wrapGcode, type WrapOptions } from "../src/rotaryWrap.ts";
+import type { WrapOptions } from "../src/rotaryWrap.ts";
+import { wrapGcode } from "./camParts.ts";
 import { wrapJob } from "../src/rotaryRust.ts";
 
 const dir = new URL("./fixtures/", import.meta.url);

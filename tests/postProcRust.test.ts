@@ -9,7 +9,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
-import { POSTS, postById, type PostDef } from "../src/post/posts.ts";
+import { posts, postById, type PostDef } from "../src/post/posts.ts";
 import { postProcess, type PostOptions, type PostResult } from "../src/post/postProcess.ts";
 import { samePath } from "../src/post/pathCompare.ts";
 
@@ -108,6 +108,7 @@ prog("error: comment after the end", "G21\nM30\n\n(late)\n");
 prog("error: empty", "");
 
 // ---- posts: the real ones and made-up ones that use every field ----
+const POSTS = posts(); // Rust table (src-wasm/posts.rs)
 const [grbl, linuxcnc, mach3, mach4] = ["grbl", "linuxcnc", "mach3", "mach4"].map(postById);
 const defs: Record<string, PostDef> = { grbl, linuxcnc, mach3, mach4 };
 defs["semicolon, N10"] = { ...mach3, id: "own1", comment: "semicolon", lineNumbers: 10, start: ["{info}", "{units} G90"], end: ["M30"] };

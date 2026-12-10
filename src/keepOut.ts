@@ -9,14 +9,13 @@
  *  - Schnitt in eine Zone unter ihrer Höhe lässt sich nicht umgehen: Warnung mit der Form, der G-Code bleibt, wie er ist
  *  - Lage unbekannt (Anfang, nach Werkzeugwechsel, G53): die Eilfahrt zählt, als ginge sie durch alle Zonen
  * Die Zone wird um den Fräser-Radius vergrößert (der Fräser hat eine Breite).
- * Gerechnet wird nur in Rust (keepout.rs, sofort als WebAssembly). Tests: `npm test`.
+ * Gerechnet wird nur in Rust (keepout.rs, Befehl gcode_finish). Tests: `npm test`.
  */
-import { rustNow, rustOnly } from "./wasm/rustNow.ts";
+import { rustOnly } from "./wasm/rustNow.ts";
 
 export interface Pt2 { x: number; y: number }
 export interface KeepZone { pts: Pt2[]; height: number; margin: number }
 export interface KeepHit { zone: number; label: string; line: number; kind: "cut" | "rapid" }
-export interface KeepResult { gcode: string; raised: number; hits: KeepHit[]; unsure: boolean }
 
 export const KEEP_HEIGHT = 15, KEEP_MARGIN = 5;
 
@@ -34,14 +33,3 @@ export function keepValues(s: any): { height: number; margin: number } {
   return rustOnly("keep_out_values", { height: plain(s?.keepOut?.height), margin: plain(s?.keepOut?.margin) }, "keepValues",
     r => ({ height: r.height, margin: r.margin }), v => Number.isFinite(v?.height) && Number.isFinite(v?.margin));
 }
-
-/**
- * Sperrzonen (Spanner, Anschläge) über den fertigen G-Code: Eilgänge darüber werden angehoben, Schnitte hinein gemeldet.
- */
-export function applyKeepOuts(gcode: string, zonesIn: KeepZone[], opts: { radius: number; note: string }): KeepResult {
-  // nur Rust (keepout.rs; App: post_keepouts, sonst sofort als WebAssembly) – ohne Antwort ein Fehler, dann gibt es keinen G-Code
-  const r = rustNow<KeepResult>("post_keepouts", { gcode, zones: zonesIn.map(z => ({ pts: z.pts.map(p => ({ x: p.x, y: p.y })), height: z.height, margin: z.margin })), radius: opts.radius, note: opts.note });
-  if (!r || typeof r.gcode !== "string") throw new Error("post_keepouts: Rust (WebAssembly) is not available");
-  return r;
-}
-

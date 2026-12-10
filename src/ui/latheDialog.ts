@@ -12,7 +12,7 @@ import { loadGcodeFromText } from "../machineStream";
 import * as job from "../lathe/latheJob";
 import { LatheView, latheScene } from "../lathe/latheView";
 import { planMoves } from "../lathe/latheSim";
-import { LATHE_MATERIALS, powerW, rpmFor } from "../lathe/turn";
+import { rpmFor } from "../lathe/turn";
 import { latheToolForRust } from "../lathe/latheRust";
 import { rustNow } from "../wasm/rustNow";
 import { loadRustUi } from "../rustUi";
@@ -22,7 +22,7 @@ function host() {
   const { issueTexts, latheGcodeFromDesign, planFromDesign, saveLathe, setLatheSettings, setLatheTools } = job;
   return { t, keysWithPrefix, state, isLathe, loadGcodeFromText, issueTexts, latheGcodeFromDesign, planFromDesign, saveLathe, setLatheSettings, setLatheTools,
     get latheSettings() { return job.latheSettings; }, get latheTools() { return job.latheTools; },
-    newView: (cv: HTMLCanvasElement) => new LatheView(cv), latheScene, planMoves, LATHE_MATERIALS, powerW, rpmFor, latheToolForRust, rustNow, smallStart, save, writeFile };
+    newView: (cv: HTMLCanvasElement) => new LatheView(cv), latheScene, planMoves, rpmFor, latheToolForRust, rustNow, smallStart, save, writeFile };
 }
 
 export async function openLatheDialog(log: (s: string) => void, onClose?: () => void) {

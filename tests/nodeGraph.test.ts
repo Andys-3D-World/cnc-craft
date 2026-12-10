@@ -38,8 +38,8 @@ G.Event ??= class { type: string; constructor(type: string) { this.type = type; 
 const rn = await import("../src/wasm/rustNow.ts");
 assert.ok(await rn.loadRustNow(readFileSync(new URL("../public/wasm/cnc_core.wasm", import.meta.url))), "public/wasm/cnc_core.wasm");
 const gr = await import("../src/nodes/graph.ts");
-const { registerAllNodes, NODE_CATS } = await import("../src/nodes/nodeDefs.ts");
-const { RECIPES } = await import("../src/nodes/recipes.ts");
+const nd = await import("../src/nodes/nodeDefs.ts");
+const { registerAllNodes, NODE_CATS } = nd;
 const store2 = await import("../src/nodes/graphStore.ts");
 const { groupBounds, shapeToPaths, MM_TO_PIXEL: PX } = await import("../src/shapeTransform.ts");
 registerAllNodes();
@@ -105,7 +105,7 @@ test("unbekannte Knoten und kaputte Daten fallen weg, ohne Absturz", () => {
     links: [{ from: "a", out: "shapes", to: "b", inp: "shapes" }, { from: "a", out: "shapes", to: "a", inp: "w" }, "x"] });
   assert.deepEqual(g.nodes.map((n: any) => n.id), ["a", "t"]);
   assert.equal(g.nodes[0].params.w, 80);
-  assert.equal(g.nodes[1].params.text.length, gr.MAX_TEXT);
+  assert.equal(g.nodes[1].params.text.length, 400);
   assert.equal(g.nodes[1].params.font, "Open Sans");
   assert.equal(g.links.length, 0);
   assert.equal(store2.parseRecipeFile("kaputt"), null);
@@ -113,8 +113,8 @@ test("unbekannte Knoten und kaputte Daten fallen weg, ohne Absturz", () => {
 });
 
 test("mitgelieferte Vorlagen: laufen ohne Fehler, die ohne Quelle liefern Formen", async () => {
-  for (const r of RECIPES) {
-    const g = r.make();
+  for (const r of nd.RECIPES) {
+    const g = gr.recipeGraph(r.id);
     const res = await run(g);
     for (const n of g.nodes) {
       if (n.type === "text") continue; // Text braucht die Zeichenfläche der Oberfläche
@@ -139,10 +139,10 @@ test("jeder Knoten hat Name, Beschreibung und Beschriftungen in allen 7 Sprachen
     for (const p of d.params) {
       if (p.kind === "data") continue;
       need.add(p.label || "ng.p." + p.key);
-      if (p.kind === "select" && Array.isArray(p.options)) for (const o of p.options) need.add(`ng.p.${p.key}.${o}`);
+      for (const o of p.options ?? []) need.add(o.key);
     }
   }
-  for (const r of RECIPES) { need.add("ng.tpl." + r.id); need.add("ng.tpl." + r.id + ".d"); }
+  for (const r of nd.RECIPES) { need.add("ng.tpl." + r.id); need.add("ng.tpl." + r.id + ".d"); }
   for (const k of need) langs.forEach((l, i) => assert.equal(typeof l[k], "string", `${k} fehlt in Sprache ${i}`));
 });
 

@@ -1502,7 +1502,7 @@ fn shell_html(e_t: &dyn Fn(&str) -> String, defs: &[Def], cats: &[String]) -> St
 ///   cycle(from, to) → bool, attachAfter(id, Knoten) → { moved }|null, attachBefore(id, Knoten) → bool, downstream(id) → [id],
 ///   mark(tag), undo() / redo() → bool, canUndo(), canRedo(), remember(), evaluate() → Promise<Ergebnisse>,
 ///   place(Ergebnisse) → Promise (aufs Bett), draw(canvas, id, Ergebnisse), status(id, Ergebnisse) → { text, cls },
-///   selFresh() → [Formen], recipe(box, onLoad(graph, name)), closeRecipe() → bool, preload() → Promise }
+///   selFresh() → [Formen], recipe(box, onLoad(graph, name)), closeRecipe() → bool }
 #[wasm_bindgen]
 pub fn ng_open(host: JsValue) -> Result<(), JsValue> {
     let h = Host(host);
@@ -1786,15 +1786,6 @@ pub fn ng_open(host: JsValue) -> Result<(), JsValue> {
             let _ = Reflect::set(&get(&sources[0], "params"), &"shapes".into(), &pre);
             e.h.log(&e.tv("ng.ui.autoTook", &[("n", (n as u32).into())]));
         }
-    }
-    // Auswahlliste der Formen-Bibliothek: nachladen und die Einstellungen danach neu zeigen
-    if let Ok(p) = e.h.call("preload", &[]).dyn_into::<Promise>() {
-        let e2 = e.clone();
-        spawn_local(async move {
-            if JsFuture::from(p).await.is_ok() && e2.ov.is_connected() {
-                render_side(&e2);
-            }
-        });
     }
     sync_undo(&e);
     apply_cam(&e);

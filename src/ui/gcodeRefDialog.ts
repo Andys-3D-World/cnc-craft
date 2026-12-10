@@ -3,7 +3,7 @@
  * Daten: gcodeRef.ts, Texte: „gref.…“ in den Sprachdateien.
  */
 import { t, keysWithPrefix } from "../i18n/i18n";
-import { GCODE_REF, type RefEntry } from "../gcodeRef";
+import { gcodeRefList, type RefEntry } from "../gcodeRef";
 import { loadRustUi } from "../rustUi";
 
 /** Erklärung in einer Zeile (Hinweis an der G-Code-Liste) */
@@ -16,6 +16,6 @@ export function openGcodeRef(start = "") {
   void loadRustUi().then(ui => {
     document.getElementById("gref-overlay")?.remove();
     const texts = Object.fromEntries([...keysWithPrefix("gref."), "dlg.close"].map(k => [k, t(k)]));
-    ui!.open_gcode_ref(JSON.stringify(texts), JSON.stringify(GCODE_REF), start);
+    ui!.open_gcode_ref(JSON.stringify(texts), JSON.stringify(gcodeRefList()), start);
   });
 }

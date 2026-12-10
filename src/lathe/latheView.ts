@@ -6,7 +6,7 @@ import type { LatheTool } from "./turn";
 import { latheSimJob } from "./latheSimRust";
 import { latheClose, latheFrame, latheOpen, latheOwns } from "../wasm/rustNow";
 import { type MeshLook } from "../view3d/look";
-import { MATERIALS } from "../materialView";
+import { materials } from "../materialView";
 
 export interface LatheScene { moves: TurnMove[]; stock: TurnStock; tail: { z: number; d: number } | null; side: -1 | 1; dir: 1 | -1; color: [number, number, number]; material?: string }
 const EMPTY: Tri = { data: new Float32Array(0), index: new Uint32Array(0) };
@@ -38,7 +38,7 @@ export class LatheView {
     const shade = (f: number): [number, number, number] => [s.color[0] * f, s.color[1] * f, s.color[2] * f];
     // Material wie die Simulation (look.ts) – Abstand zur Drehachse unter dem Rohteil-Radius = gedreht
     // (Kernfarbe, glänzend), außen die Oberfläche des Rohteils
-    const mat = MATERIALS.find(x => x.id === (LOOK_MAT[s.material ?? ""] ?? "steel"));
+    const mat = materials().find(x => x.id === (LOOK_MAT[s.material ?? ""] ?? "steel"));
     const look: MeshLook | undefined = mat ? { mat, kind: 0, cyl: s.stock.R, deep: s.stock.R } : undefined;
     this.v.setMeshes([
       { ...m(EMPTY, shade(0.62), true), look }, { ...m(EMPTY, s.color, true), look }, m(EMPTY, [0.86, 0.42, 0.3], true),

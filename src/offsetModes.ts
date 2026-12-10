@@ -8,7 +8,7 @@
  * geschlossenen Kontur verbunden. Ein einzelner Bogen kann außen/innen gefräst werden (weg vom bzw. hin zum
  * Mittelpunkt). Was sonst noch offen ist, wird auf der Linie (Mitte) gefräst.
  */
-import { isClosedShape, shapeToPaths, pathArea, pointInPath, createPolyline, cloneShape, MM_TO_PIXEL, Pt } from "./shapeTransform";
+import { isClosedShape, shapeToPaths, createPolyline, cloneShape, MM_TO_PIXEL, Pt } from "./shapeTransform";
 import { t } from "./i18n/i18n";
 import { openInlayDialog } from "./editor/inlay";
 import { chainsOk, pts as rustPts } from "./editor/pathOpsRust";
@@ -74,24 +74,13 @@ export function bindOffsetModes(state: any, redraw: () => void, appendToConsole:
         if (onLine) appendToConsole(t("mode.openLeft", { n: onLine }));
       }
 
-      const closed = sel.filter(isClosedShape);
-      const depth = nestingDepths(closed);
-
-      sel.forEach((s: any) => {
-        // Planfräsen nimmt das umgebende Rechteck – geht mit jeder Form
-        if (mode === "face") { s.millingMode = "face"; return; }
-        if (!isClosedShape(s)) {
-          if (mode === "drill") return; // Bohren nur bei geschlossenen Formen (Mitte)
-          s.millingMode = s.type === "arc" && mode === "part" ? "outside" : s.type === "arc" && mode === "hole" ? "inside" : "on-line";
-          return;
-        }
-        const d = depth.get(s.id) || 0;
-        if (mode === "part") s.millingMode = d % 2 === 0 ? "outside" : "inside";
-        if (mode === "hole") s.millingMode = "inside";
-        if (mode === "engrave") s.millingMode = "on-line";
-        if (mode === "pocket") s.millingMode = "pocket";
-        if (mode === "vcarve") { s.millingMode = "vcarve"; delete s.vStart; }
-        if (mode === "drill") s.millingMode = "drill";
+      // welche Bahn jede Form bekommt, sagt Rust (src-wasm/millmode.rs); ohne Antwort ein Fehler – dann ändert sich nichts
+      const shapes = sel.map(({ type, closed, points, x, y, w, h, midX, midY }: any) => ({ type, closed, points, x, y, w, h, midX, midY }));
+      const modes = rustOnly<(string | null)[]>("mill_modes", { mode, shapes }, "mill_modes", r => r, r => Array.isArray(r) && r.length === sel.length);
+      sel.forEach((s: any, i: number) => {
+        if (!modes[i]) return;
+        s.millingMode = modes[i];
+        if (modes[i] === "vcarve") delete s.vStart;
       });
       if (mode === "drill" && sel.some((s: any) => !isClosedShape(s))) appendToConsole(t("mode.drillOpen", { n: sel.filter((s: any) => !isClosedShape(s)).length }));
 
@@ -99,22 +88,4 @@ export function bindOffsetModes(state: any, redraw: () => void, appendToConsole:
       redraw();
     });
   });
-}
-
-/** Wie tief liegt jede Kontur in anderen? 0 = außen, 1 = Loch, 2 = Insel im Loch ... */
-function nestingDepths(shapes: any[]): Map<string, number> {
-  const paths = shapes.map(s => shapeToPaths(s)[0]?.pts || []);
-  const areas = paths.map(p => Math.abs(pathArea(p)));
-  const out = new Map<string, number>();
-  shapes.forEach((s, i) => {
-    const probe = paths[i][0];
-    let d = 0;
-    if (probe) {
-      paths.forEach((q, j) => {
-        if (j !== i && areas[j] > areas[i] && pointInPath(probe.x, probe.y, q)) d++;
-      });
-    }
-    out.set(s.id, d);
-  });
-  return out;
 }

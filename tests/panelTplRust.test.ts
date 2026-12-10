@@ -6,12 +6,11 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { rustNow } from "../src/wasm/rustNow.ts";
-import { FLY_TOOLS, PANEL_NAMES, panelHtml, XYP_KINDS, type PanelName } from "../src/ui/panelTpl.ts";
-import { PLASMA_OPS, SPOT_MS_MAX, SPOT_MS_MIN } from "../src/plasmaSpot.ts";
-import { MAX_PENS, SEND_BAUDS } from "../src/plotterCore.ts";
-import { POSTS } from "../src/post/posts.ts";
+import { FLY_TOOLS, PANEL_NAMES, panelHtml, type PanelName } from "../src/ui/panelTpl.ts";
+import { PLASMA_OPS } from "../src/plasmaSpot.ts";
+import { posts } from "../src/post/posts.ts";
 import { WCS_LIST } from "../src/wcs.ts";
-import { XY_LIMITS } from "../src/xyProbe.ts";
+const POSTS = posts(); // Rust table (src-wasm/posts.rs)
 
 const SLOTS: Record<string, Record<string, string>> = {
   spindlePanel: { ovMin: "10", ovMax: "200" },
@@ -77,18 +76,19 @@ test("the lists in the templates are the window's", () => {
   const src = readFileSync(new URL("../src/ui/workshopPanel.ts", import.meta.url), "utf8");
   const body = /const PRESETS[^=]*= \{([\s\S]*?)\n\};/.exec(src)![1];
   assert.deepEqual(options(html("workshopPanel"), "ws-preset"), [...body.matchAll(/^  (\w+): \{/gm)].map(x => x[1]));
-  assert.deepEqual(options(html("plotterPen"), "plt-pen"), Array.from({ length: MAX_PENS }, (_, i) => String(i + 1)));
-  assert.deepEqual(options(html("plotterSettings"), "plt-baud"), SEND_BAUDS.map(String));
+  assert.deepEqual(options(html("plotterPen"), "plt-pen"), Array.from({ length: 8 }, (_, i) => String(i + 1)));
+  assert.deepEqual(options(html("plotterSettings"), "plt-baud"), ["9600", "19200", "38400", "57600", "115200"]);
   assert.deepEqual(options(html("postRows"), "post-id"), POSTS.map(p => p.id));
   const plasma = NAMES.map(n => html(n)).find(h => h.includes('id="plasma-spottime"'))!;
-  assert.ok(plasma.includes(`id="plasma-spottime" min="${SPOT_MS_MIN}" max="${SPOT_MS_MAX}"`));
+  const spotMs = (spotTime: number) => rustNow<{ spotTime: number }>("layer_cuts_check", { job: { op: "plasmaSet", s: { spotTime } } })!.spotTime;
+  assert.ok(plasma.includes(`id="plasma-spottime" min="${spotMs(-1)}" max="${spotMs(1e9)}"`));
   assert.deepEqual(options(html("plasmaCuts"), "plasma-op").filter(Boolean), PLASMA_OPS);
   const wcs = html("wcsRow");
   for (const w of WCS_LIST) assert.ok(wcs.includes(`<option value="${w}">${w}</option>`), w);
   const xy = html("xyProbe");
-  assert.deepEqual([...xy.matchAll(/data-kind="(\w+)"/g)].map(x => x[1]), XYP_KINDS);
-  assert.match(xy, new RegExp(`id="xyp-search"[^>]* min="${XY_LIMITS.search[0]}"`));
-  assert.match(xy, new RegExp(`id="xyp-along"[^>]* min="${XY_LIMITS.along[0]}"`));
+  assert.deepEqual([...xy.matchAll(/data-kind="(\w+)"/g)].map(x => x[1]), ["outer", "inner", "edge", "hole", "part"]);
+  assert.match(xy, /id="xyp-search"[^>]* min="2"/); // limits: clean_xy in xyprobe.rs
+  assert.match(xy, /id="xyp-along"[^>]* min="3"/);
   // every tool of a group is in the left bar
   const left = html("leftBar");
   for (const items of Object.values(FLY_TOOLS)) for (const [tool] of items) assert.ok(left.includes(`fly-item" data-tool="${tool}"`), tool);

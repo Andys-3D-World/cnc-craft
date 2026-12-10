@@ -11,12 +11,11 @@
  *  - mindestens MIN_SEGS Stücke, nicht gerade, gleichbleibende Drehrichtung, höchstens MAX_SWEEP Grad je Bogen
  *  - Abstand zwischen alter Bahn und Bogen nirgends größer als die Toleranz (Ecken, Kantenmitten, Lot auf die Kante)
  *
- * Gerechnet wird nur in Rust (src-tauri/src/arcfit.rs; App: post_arcfit, sonst sofort als WebAssembly).
+ * Gerechnet wird nur in Rust (src-tauri/src/arcfit.rs, Befehl gcode_finish).
  * Reihenfolge in cam.ts: NACH der Vorschub-Anpassung und den Nachmess-Punkten. Bei eingeschalteter Drehachse gar nicht:
  * dort wird Y zum Winkel, ein Bogen wäre auf der Maschine kein Bogen mehr. Nur Fräse (am Laser hängt die Leistung
  * an den Zeilen). Die Höhenkarte zerlegt Bögen beim Senden wieder in Geraden – das bleibt korrekt.
  */
-import { rustNow } from "./wasm/rustNow.ts";
 export const ARC_TOL_DEFAULT = 0.01;
 export const ARC_TOL_MIN = 0.001;
 export const ARC_TOL_MAX = 0.1;
@@ -34,14 +33,3 @@ export function loadArcFit() {
     if (Number.isFinite(+o.tol) && +o.tol > 0) arcFit.tol = clampArcTol(+o.tol);
   } catch { /* Standardwerte */ }
 }
-
-function arcNow<T>(args: Record<string, unknown> & { op: string }): T {
-  const r = rustNow<T>("arcfit_parts", args);
-  if (r === null) throw new Error(`arcfit_parts ${args.op}: Rust (WebAssembly) is not available`);
-  return r;
-}
-
-export interface ArcFitResult { gcode: string; before: number; after: number; arcs: number }
-
-/** G1-Ketten, die auf einem Bogen liegen, zu G2/G3 – rechnet nur Rust (arcfit.rs, sofort als WebAssembly) */
-export const fitArcs = (gcode: string, tolerance: number = ARC_TOL_DEFAULT): ArcFitResult => arcNow({ op: "gcode", gcode, tol: tolerance });

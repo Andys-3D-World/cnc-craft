@@ -17,6 +17,7 @@ import { effectiveLayer, layerHasFill } from "./laserLayers";
 import { tracePath } from "./render";
 import { drawImageShape } from "./raster/imageShape";
 import { rustUiNow } from "./rustUi";
+import { rustNow } from "./wasm/rustNow";
 
 type RGB = [number, number, number];
 export type MatKind = "wood" | "plywood" | "mdf" | "cork" | "acrylic" | "plastic" | "foam" | "laminate" | "leather"
@@ -28,53 +29,23 @@ export interface Material {
   core?: RGB; layers?: RGB; gloss?: number;
 }
 
-const ALU: RGB = [214, 218, 224];   // blankes Alu unter der Eloxalschicht
-export const MATERIALS: Material[] = [
-  // Holz
-  { id: "birch", group: "wood", kind: "wood", base: [232, 211, 176], burn: [64, 38, 22] },
-  { id: "beech", group: "wood", kind: "wood", base: [222, 184, 142], burn: [66, 38, 20] },
-  { id: "oak", group: "wood", kind: "wood", base: [196, 160, 112], burn: [58, 36, 20] },
-  { id: "walnut", group: "wood", kind: "wood", base: [128, 84, 54], burn: [36, 20, 11] },
-  { id: "plywood", group: "wood", kind: "plywood", base: [228, 206, 166], burn: [62, 38, 22], layers: [176, 146, 98] },
-  { id: "mdf", group: "wood", kind: "mdf", base: [176, 134, 92], burn: [42, 26, 15], core: [158, 116, 78] },
-  { id: "cork", group: "wood", kind: "cork", base: [186, 142, 98], burn: [52, 32, 18] },
-  // Kunststoff
-  { id: "acrylBlack", group: "plastic", kind: "acrylic", base: [20, 20, 23], burn: [226, 226, 230], gloss: 0.85 },
-  { id: "acrylWhite", group: "plastic", kind: "acrylic", base: [238, 238, 234], burn: [206, 206, 202], gloss: 0.8 },
-  { id: "acrylClear", group: "plastic", kind: "acrylic", base: [196, 222, 234], burn: [246, 250, 252], gloss: 0.9 },
-  { id: "acrylRed", group: "plastic", kind: "acrylic", base: [190, 30, 38], burn: [238, 168, 168], gloss: 0.85 },
-  { id: "laminate", group: "plastic", kind: "laminate", base: [26, 26, 28], burn: [240, 240, 238], core: [240, 240, 238], gloss: 0.45 },
-  { id: "pom", group: "plastic", kind: "plastic", base: [236, 234, 226], burn: [196, 176, 146], gloss: 0.4 },
-  { id: "hdpe", group: "plastic", kind: "plastic", base: [242, 242, 238], burn: [208, 202, 186], gloss: 0.25 },
-  { id: "pvcFoam", group: "plastic", kind: "foam", base: [245, 245, 243], burn: [150, 128, 96] },
-  { id: "xpsFoam", group: "plastic", kind: "foam", base: [150, 198, 128], burn: [96, 120, 70] },
-  // Metall
-  { id: "aluRaw", group: "metal", kind: "brushed", base: [198, 202, 208], burn: [120, 122, 126], core: ALU, gloss: 0.7 },
-  { id: "aluE6EV1", group: "metal", kind: "anodized", base: [184, 188, 192], burn: [238, 240, 242], core: ALU, gloss: 0.3 },
-  { id: "aluE6C4", group: "metal", kind: "anodized", base: [114, 86, 58], burn: [230, 228, 222], core: ALU, gloss: 0.3 },
-  { id: "anodized", group: "metal", kind: "anodized", base: [32, 34, 38], burn: [218, 218, 218], core: ALU, gloss: 0.3 },
-  { id: "brass", group: "metal", kind: "brushed", base: [200, 166, 82], burn: [92, 72, 40], core: [216, 182, 98], gloss: 0.75 },
-  { id: "copper", group: "metal", kind: "brushed", base: [192, 114, 74], burn: [82, 42, 26], core: [216, 136, 92], gloss: 0.75 },
-  { id: "steel", group: "metal", kind: "metal", base: [128, 132, 138], burn: [62, 62, 66], core: [178, 182, 188], gloss: 0.45 },
-  { id: "stainless", group: "metal", kind: "brushed", base: [178, 182, 188], burn: [42, 38, 42], core: [198, 202, 208], gloss: 0.75 },
-  // Sonstiges
-  { id: "pcb", group: "other", kind: "pcb", base: [186, 118, 74], burn: [44, 32, 22], core: [196, 188, 120], gloss: 0.55 },
-  { id: "leather", group: "other", kind: "leather", base: [166, 110, 70], burn: [56, 32, 18] },
-  { id: "slate", group: "other", kind: "slate", base: [58, 63, 68], burn: [205, 205, 205] },
-  { id: "granite", group: "other", kind: "stone", base: [86, 86, 90], burn: [222, 222, 222], gloss: 0.35 },
-  { id: "cardboard", group: "other", kind: "card", base: [201, 168, 121], burn: [72, 46, 26] }
-];
+let table: Material[] | null = null;
+/** Alle Materialien – Tabelle aus Rust (src-wasm/mattable.rs), einmal geholt; nur Anzeige, ohne Antwort leer */
+export function materials(): Material[] {
+  table ??= rustNow<Material[]>("material_table", {});
+  return table ?? [];
+}
 
 export const MATERIAL_GROUPS: MatGroup[] = ["wood", "plastic", "metal", "other"];
 
 /** Auswahl-Liste (nach Gruppen) – für Werkzeugleiste, 3D-Ansicht und 3D-Fräsen */
 export function materialOptionsHtml(t: (k: string) => string, selected = ""): string {
-  return MATERIAL_GROUPS.map(g => `<optgroup label="${t("mat3d.g." + g)}">${MATERIALS.filter(m => m.group === g)
+  return MATERIAL_GROUPS.map(g => `<optgroup label="${t("mat3d.g." + g)}">${materials().filter(m => m.group === g)
     .map(m => `<option value="${m.id}"${m.id === selected ? " selected" : ""}>${t("mat3d." + m.id)}</option>`).join("")}</optgroup>`).join("");
 }
 
 /** Material nach Kennung (sonst null) */
-export function materialById(id: string): Material | null { return MATERIALS.find(m => m.id === id) || null; }
+export function materialById(id: string): Material | null { return materials().find(m => m.id === id) || null; }
 
 /** Holz-artig (brennt beim Lasern dunkel, Maserung) */
 export function isWoody(m: Material): boolean { return ["wood", "plywood", "mdf", "cork", "card", "leather"].includes(m.kind); }
@@ -83,7 +54,7 @@ const KEY = "cnc_craft_material_view";
 let current = "off";
 try { current = localStorage.getItem(KEY) || "off"; } catch { /* egal */ }
 
-export function materialView(): Material | null { return MATERIALS.find(m => m.id === current) || null; }
+export function materialView(): Material | null { return current === "off" ? null : materialById(current); }
 
 /** Auswahlfeld in der Werkzeugleiste anbinden */
 export function initMaterialView(redraw: () => void) {

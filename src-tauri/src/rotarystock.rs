@@ -143,6 +143,47 @@ pub fn cone_center(s: &RotaryStock) -> f64 {
     perimeter(s) / 2.0
 }
 
+/// Rahmen einer Form in Zeichen-Einheiten (2 je mm)
+#[derive(Deserialize, Clone, Copy, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct FitBox {
+    #[serde(deserialize_with = "nan_num")]
+    pub min_x: f64,
+    #[serde(deserialize_with = "nan_num")]
+    pub min_y: f64,
+    #[serde(deserialize_with = "nan_num")]
+    pub max_x: f64,
+    #[serde(deserialize_with = "nan_num")]
+    pub max_y: f64,
+}
+
+/// Hinweise beim Erzeugen, Anzahl Formen: außerhalb des Bands (Umfang), über einer Kante (eckig), außerhalb der Länge
+/// (Kegel). ay = Drehachse entlang Y; None = Form ohne Maße
+#[allow(dead_code)] // nur im Fenster (WebAssembly)
+pub fn fit(s: &RotaryStock, ay: bool, boxes: &[Option<FitBox>]) -> (usize, usize, usize) {
+    const PX: f64 = 2.0;
+    let c = perimeter(s) * PX;
+    let fs = faces(s);
+    let cone = s.shape == "cone";
+    let (mut outside, mut across, mut beyond) = (0, 0, 0);
+    for b in boxes.iter().flatten() {
+        // lo/hi rundherum, a0/a1 entlang der Achse (mm)
+        let (lo, hi, a0, a1) = if ay { (b.min_x, b.max_x, b.min_y, b.max_y) } else { (b.min_y, b.max_y, b.min_x, b.max_x) };
+        let (lo, hi, a0, a1) = (lo / PX, hi / PX, a0 / PX, a1 / PX);
+        let out = if cone {
+            // Kegel: das Band ist dort am schmalsten, wo das Teil am dünnen Ende liegt
+            let (half, m) = (PI * mn(cone_radius(s, a0), cone_radius(s, a1)), cone_center(s));
+            lo < m - half - 0.01 || hi > m + half + 0.01
+        } else {
+            lo * PX < -0.01 || hi * PX > c + 0.01
+        };
+        outside += usize::from(out);
+        across += usize::from(fs.iter().any(|f| lo < f.end - 0.01 && hi > f.end + 0.01));
+        beyond += usize::from(cone && (a0 < -0.01 || a1 > s.cone_len + 0.01));
+    }
+    (outside, across, beyond)
+}
+
 /// Fläche zu einer Stelle im Band und Lage ihrer Mitte (auch außerhalb 0 … Umfang)
 #[allow(dead_code)] // im Fenster anderswo gebraucht (Einstellungen, Ansicht): nur vom Test verglichen
 pub fn face_at(fs: &[Face], u: f64) -> (usize, f64) {

@@ -12,7 +12,8 @@
 //! Abbruch von außen (pseq_abort): Jog-Abbruch, danach schickt die Routine nichts mehr (step() gibt false zurück).
 //! Gesendet wird nur über den Aufrufer (sendAndWait, realtime aus machine.ts) – wie bisher. Der Wächter-Zustand
 //! (guard) und die Einstellungen bleiben JS-Objekte in probe.ts, weil andere Teile sie mitlesen.
-use crate::fixw::{fixed, get, js_str, num, obj, Host};
+use crate::xyprobe::{Fail, Io, XYState};
+use crate::fixw::{fixed, get, js_str, num, Host};
 use js_sys::{Function, Promise, Reflect};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -531,7 +532,7 @@ pub fn pseq_pre_lift() -> Promise {
     })
 }
 
-// ------------------------------------------------------------------ X/Y antasten (xyProbe.ts)
+// ------------------------------------------------------------------ X/Y antasten (Ablauf: xyprobe.rs)
 
 /// Frischer Statusbericht oder false (drei Anfragen ohne Antwort = Verbindung weg)
 async fn got_status() -> bool {
@@ -559,38 +560,49 @@ async fn got_status() -> bool {
     }
     false
 }
-#[wasm_bindgen]
-pub fn pseq_xy_jog(dx: f64, dy: f64, feed: f64) -> Promise {
-    future_to_promise(async move {
+/// Verbindung zur Maschine für den Ablauf in xyprobe.rs. err = der Fehler des letzten Aufrufs, der schiefging
+pub struct Machine {
+    pub err: JsValue,
+}
+impl Io for Machine {
+    async fn jog(&mut self, dx: f64, dy: f64, feed: f64) -> Result<bool, Fail> {
         let axes: Vec<String> =
             [("X", dx), ("Y", dy)].iter().filter(|(_, v)| v.abs() > 5e-4).map(|(a, v)| format!("{a}{}", fixed(*v, 3))).collect();
         let axes = axes.join(" ");
         if aborted() {
-            return Ok(false.into());
+            return Ok(false);
         }
         if axes.is_empty() {
-            return Ok(true.into());
+            return Ok(true);
         }
         let a = send_and_wait(&format!("$J=G91 G21 {axes} F{}", js_str(js_sys::Math::round(feed))), 10000.0, true).await;
         let ok = get(&a, "ok").is_truthy();
         if !ok && !aborted() {
             log(&tv("pr.failed", &[("cmd", format!("$J {axes}").into()), ("e", err_of(&a).into())]));
         }
-        Ok((ok && !aborted()).into())
-    })
-}
-#[wasm_bindgen]
-pub fn pseq_xy_status() -> Promise {
-    future_to_promise(async move {
+        Ok(ok && !aborted())
+    }
+    async fn status(&mut self) -> Result<Option<XYState>, Fail> {
         if !connected() || !got_status().await {
-            return Ok(JsValue::NULL);
+            return Ok(None);
         }
-        Ok(obj(&[("x", mpos(0).into()), ("y", mpos(1).into()), ("contact", contact().into()), ("state", state().into())]))
-    })
-}
-#[wasm_bindgen]
-pub fn pseq_xy_aborted() -> bool {
-    aborted() || get(&guard(), "tripped").is_truthy()
+        Ok(Some(XYState { x: mpos(0), y: mpos(1), contact: contact(), state: state() }))
+    }
+    async fn cancel(&mut self) -> Result<(), Fail> {
+        match JsFuture::from(realtime(rt_code("jogCancel"))).await {
+            Ok(_) => Ok(()),
+            Err(e) => {
+                self.err = e;
+                Err(Fail::Other)
+            }
+        }
+    }
+    fn aborted(&mut self) -> Result<bool, Fail> {
+        Ok(aborted() || get(&guard(), "tripped").is_truthy())
+    }
+    fn now(&mut self) -> Result<f64, Fail> {
+        Ok(now())
+    }
 }
 
 /// G90 ohne Konsolen-Zeile (nach jedem Ablauf: nie im relativen Modus stehen lassen)

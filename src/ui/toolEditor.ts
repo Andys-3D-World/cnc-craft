@@ -15,7 +15,7 @@ import { RIGIDITIES, ROUTER_MODELS } from "../routerDial";
 import { t, keysWithPrefix } from "../i18n/i18n";
 import { loadRustUi, rustUiNow } from "../rustUi";
 import {
-  MillingTool, TOOL_TYPES, CONE_TYPES, cutDiameter, materialName, TYPE_DEFAULTS, typeGeom, MATERIALS,
+  MillingTool, TOOL_TYPES, CONE_TYPES, cutDiameter, materialName, typeDefaults, typeGeom, MATERIALS,
   calcCutData, dialTextOk, routerDial, toolSettings, setToolSettings, getTools, getTool, addTool, updateTool, removeTool,
   duplicateTool, swapTools, activeTool, setActiveTool, toolNumber, toolColor, toolTypeName, fmt,
   sanitize, DEFAULT_PLUNGE, DEFAULT_RAMP, TOOLS_CHANGED
@@ -27,7 +27,7 @@ import { toolSideSvg, toolEndSvg, toolIconSvg, coneHeight } from "../toolGraphic
 import { fmtDia, fmtFeed, isInch } from "../units";
 
 function host() {
-  return { t, keysWithPrefix, parseDial: dialTextOk, RIGIDITIES, ROUTER_MODELS, TOOL_TYPES, CONE_TYPES, cutDiameter, materialName, TYPE_DEFAULTS, typeGeom,
+  return { t, keysWithPrefix, parseDial: dialTextOk, RIGIDITIES, ROUTER_MODELS, TOOL_TYPES, CONE_TYPES, cutDiameter, materialName, TYPE_DEFAULTS: typeDefaults(), typeGeom,
     MATERIALS, calcCutData, routerDial, toolSettings, setToolSettings, getTools, getTool, addTool, updateTool, removeTool, duplicateTool, swapTools,
     activeTool: () => activeTool, setActiveTool, toolNumber, toolColor, toolTypeName, fmt, sanitize, DEFAULT_PLUNGE, DEFAULT_RAMP, TOOLS_CHANGED,
     COATINGS, COATING_LABEL, openMaterialDb, loadNow, toolSideSvg, toolEndSvg, toolIconSvg, coneHeight, fmtDia, fmtFeed, isInch };

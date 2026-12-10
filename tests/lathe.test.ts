@@ -1,10 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { LATHE_PRESETS } from "../src/lathe/lathePresets.ts";
-import { DEFAULT_LATHE_TOOLS as T, powerW, rpmFor, shapeOf, type LatheJob, type LatheOp, type LatheTool, type Pt } from "../src/lathe/turn.ts";
-import { latheGcode, planLathe } from "./latheHelp.ts";
+import { lathePresets } from "../src/lathe/lathePresets.ts";
+import { rpmFor, type LatheJob, type LatheOp, type LatheTool, type Pt } from "../src/lathe/turn.ts";
+import { DEFAULT_LATHE_TOOLS as T, latheGcode, planLathe, powerW, shapeOf } from "./latheHelp.ts";
 import { latheDilate as dilate, latheEdge, latheGrid as makeGrid, latheRefDz as refDz, latheSweep as sweep } from "./camParts.ts"; // only in Rust (lathe.rs)
 
+const LATHE_PRESETS = lathePresets(); // Rust table (src-wasm/lathepresets.rs)
 const near = (a: number, b: number, tol = 1e-6, m = "") => assert.ok(Math.abs(a - b) <= tol, `${m} ${a} ≠ ${b}`);
 const ops = (o: Partial<Record<LatheOp["kind"], Partial<LatheOp>>>): LatheOp[] => ([["face", "l1"], ["rough", "l1"], ["finish", "l2"], ["drill", "l4"], ["groove", "l3"], ["part", "l3"]] as [LatheOp["kind"], string][])
   .map(([kind, tool]) => ({ kind, tool, on: kind in o, ...(o[kind] || {}) }));

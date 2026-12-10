@@ -80,8 +80,8 @@ test("cutting values: pinned result for Rust (cutdata-cases.json.gz)", () => {
   mats("number", 5);
 
   // ---- Rechner ----
-  // der Rechner nimmt immer die Liste des Fensters (MATERIALS) – ein eigenes Material kommt dort dazu
-  tl.MATERIALS.push(...tl.materialsFrom({ custom: [{ id: "c_test", vc: 420, fzK: 0.019, fzMax: 0.18, ap: 0.7 }] })!.filter(m => m.custom));
+  // der Rechner nimmt immer die Liste des Fensters (MATERIALS; leer, bis das Programm startet) – hier mit einem eigenen Material
+  tl.MATERIALS.push(...tl.materialsFrom({ custom: [{ id: "c_test", vc: 420, fzK: 0.019, fzMax: 0.18, ap: 0.7 }] })!);
   const list = tl.MATERIALS;
   const calc = (name: string, tool: any, material: string, st: any) => add("calc: " + name, { op: "calc", tool, materials: list, material, st }, tl.calcCutData(tool, material, st));
   const normal = { minRpm: 0, maxRpm: 24000, maxFeed: 3000, rigid: "normal" };

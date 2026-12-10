@@ -15,8 +15,8 @@ import { t } from "./i18n/i18n";
 import { loadRustUi } from "./rustUi";
 import { rustOnly } from "./wasm/rustNow";
 import { stamp, noteRemoved, noteOrder, sortByOrder } from "./syncStamp";
-import { cleanScanPoints, type ScanPoint } from "./scanOffset";
-import { cleanListInRust } from "./layerCutsRust";
+import type { ScanPoint } from "./scanOffset";
+import { cleanListInRust, listRust, sameInRust } from "./layerCutsRust";
 
 export type LaserMode = "line" | "fill" | "fill+line";
 /** Füllen: Linien in eine Richtung, über Kreuz (zweites Mal um 90° gedreht) oder Ringe entlang der Kontur (ringFill.ts) */
@@ -73,6 +73,9 @@ export const LAYER_COLORS = [
   "#ff6ec7", "#a0d911", "#ff8a3d", "#8a8fff", "#e0e0e0", "#b08960"
 ];
 
+/** erste Farbe, die noch kein Eintrag hat */
+export const freeColor = (list: { color: string }[]): string | undefined => LAYER_COLORS.find(c => !list.some(x => x.color === c));
+
 export let activeLayer: LaserLayer | null = null;
 let layers: LaserLayer[] = [];
 export const laserSettings: LaserSettings = { sMax: 1000, dynamic: true, avoidCut: false, optimizeOrder: true, cornerPower: false, cornerAccel: 1000, cornerMin: 20, kerf: 0, scanOffsets: [] };
@@ -90,12 +93,8 @@ export function initLaserLayers() {
     }
   } catch { layers = []; }
   if (layers.length === 0) {
-    // Reihenfolge = Laser-Reihenfolge: erst gravieren, zuletzt ausschneiden
-    layers = [
-      sanitize({ id: "L2", name: t("laser.defEngrave"), color: LAYER_COLORS[1], mode: "fill", power: 50, speed: 3000, passes: 1, interval: 0.1 }),
-      sanitize({ id: "L3", name: t("laser.defMark"), color: LAYER_COLORS[2], mode: "line", power: 30, speed: 1500, passes: 1 }),
-      sanitize({ id: "L1", name: t("laser.defCut"), color: LAYER_COLORS[0], mode: "line", power: 100, speed: 300, passes: 1, air: true })
-    ];
+    // Vorgaben aus Rust (layercuts.rs), Reihenfolge = Laser-Reihenfolge
+    layers = listRust("layer_cuts_check", { op: "laserDefaults", names: [t("laser.defEngrave"), t("laser.defMark"), t("laser.defCut")] }, "laserLayers");
     save();
   }
   let activeId: string | null = null;
@@ -105,12 +104,7 @@ export function initLaserLayers() {
   try {
     const raw = localStorage.getItem(KEY_SETTINGS);
     if (raw) {
-      const s = JSON.parse(raw);
-      if (Number.isFinite(+s.sMax) && +s.sMax > 0) laserSettings.sMax = +s.sMax;
-      if (typeof s.dynamic === "boolean") laserSettings.dynamic = s.dynamic;
-      if (typeof s.avoidCut === "boolean") laserSettings.avoidCut = s.avoidCut;
-      if (typeof s.optimizeOrder === "boolean") laserSettings.optimizeOrder = s.optimizeOrder;
-      setCorner(s);
+      Object.assign(laserSettings, listRust("layer_cuts_check", { op: "laserSet", s: JSON.parse(raw), load: true }, "laserSettings"));
     }
   } catch { /* Standardwerte */ }
 }
@@ -182,8 +176,7 @@ export function setActiveLayer(id: string) {
 }
 
 export function addLayer(data: Partial<LaserLayer>): LaserLayer {
-  const used = new Set(layers.map(l => l.color));
-  const color = data.color || LAYER_COLORS.find(c => !used.has(c)) || LAYER_COLORS[layers.length % LAYER_COLORS.length];
+  const color = data.color || freeColor(layers) || LAYER_COLORS[layers.length % LAYER_COLORS.length];
   const l = stamp(sanitize({ ...data, color, id: newLayerId() }));
   layers.push(l);
   changed();
@@ -213,8 +206,7 @@ export function removeLayer(id: string) {
 export function ensureLayerBefore(id: string, data: Partial<LaserLayer> & { name: string }, beforeId: string): LaserLayer {
   let l = getLayer(id) || layers.find(x => x.name === data.name) || null;
   if (!l) {
-    const used = new Set(layers.map(x => x.color));
-    l = stamp(sanitize({ ...data, mode: "line", color: data.color || LAYER_COLORS.find(c => !used.has(c)) || LAYER_COLORS[3], id }));
+    l = stamp(sanitize({ ...data, mode: "line", color: data.color || freeColor(layers) || LAYER_COLORS[3], id }));
     layers.push(l);
   } else if (l.mode !== "line") {
     updateLayer(l.id, { mode: "line" });
@@ -244,9 +236,7 @@ export function moveLayer(id: string, dir: -1 | 1) {
 export function duplicateLayer(id: string): LaserLayer | null {
   const src = getLayer(id);
   if (!src) return null;
-  const used = new Set(layers.map(l => l.color));
-  const color = LAYER_COLORS.find(c => !used.has(c)) || src.color;
-  const copy = stamp(sanitize({ ...src, id: newLayerId(), color, name: t("lib.copyName", { name: src.name }) }));
+  const copy = stamp(sanitize({ ...src, id: newLayerId(), color: freeColor(layers) || src.color, name: t("lib.copyName", { name: src.name }) }));
   layers.splice(layers.indexOf(src) + 1, 0, copy);
   noteOrder("laser");
   changed();
@@ -275,31 +265,19 @@ export function importLaserLibrary(data: any, replace: boolean): number {
 }
 
 export function setLaserSettings(s: Partial<LaserSettings>) {
-  if (s.sMax !== undefined && Number.isFinite(+s.sMax) && +s.sMax > 0) laserSettings.sMax = Math.round(+s.sMax);
-  if (s.dynamic !== undefined) laserSettings.dynamic = !!s.dynamic;
-  if (s.avoidCut !== undefined) laserSettings.avoidCut = !!s.avoidCut;
-  if (s.optimizeOrder !== undefined) laserSettings.optimizeOrder = !!s.optimizeOrder;
-  setCorner(s);
+  // Grenzen und erlaubte Werte: Rust (layercuts.rs) gibt nur die Felder zurück, die übernommen werden
+  Object.assign(laserSettings, listRust("layer_cuts_check", { op: "laserSet", s }, "laserSettings"));
   save();
   window.dispatchEvent(new CustomEvent(LAYERS_CHANGED));
-}
-
-/** Ecken-Leistung übernehmen (geprüft – kommt auch aus Dateien) */
-function setCorner(s: any) {
-  if (typeof s.cornerPower === "boolean") laserSettings.cornerPower = s.cornerPower;
-  if (Number.isFinite(+s.cornerAccel) && +s.cornerAccel > 0) laserSettings.cornerAccel = Math.min(50000, Math.max(50, +s.cornerAccel));
-  if (Number.isFinite(+s.cornerMin) && +s.cornerMin >= 0) laserSettings.cornerMin = Math.min(100, +s.cornerMin);
-  if (Number.isFinite(+s.kerf) && +s.kerf >= 0) laserSettings.kerf = Math.min(2, +s.kerf);
-  if (s.scanOffsets !== undefined) laserSettings.scanOffsets = cleanScanPoints(s.scanOffsets);
 }
 
 /** Projekt öffnen: fehlende Ebenen übernehmen (wie bei den Fräswerkzeugen) */
 export function mergeProjectLayers(list: any, shapes: any[]): number {
   const incoming = sanitizeList(list);
   let added = 0;
-  for (const l of incoming) {
-    const same = layers.find(x => x.name === l.name && x.mode === l.mode && x.power === l.power && x.speed === l.speed && x.passes === l.passes
-      && x.fillKind === l.fillKind && x.overcut === l.overcut && x.zStep === l.zStep);
+  const at = sameInRust("laser", layers, incoming);
+  incoming.forEach((l, i) => {
+    const same = layers[at[i]];
     let newId = l.id;
     if (same) newId = same.id;
     else {
@@ -308,7 +286,7 @@ export function mergeProjectLayers(list: any, shapes: any[]): number {
       added++;
     }
     if (newId !== l.id) shapes.forEach(s => { if (s.laserLayerId === l.id) s.laserLayerId = newId; });
-  }
+  });
   if (added) changed();
   return added;
 }
@@ -361,9 +339,8 @@ export function layerInfo(l: LaserLayer): string {
 
 export function openLayerDialog(layer: LaserLayer | null, onDone?: (l: LaserLayer | null) => void) {
   // das Fenster ist ein Rust-Teil (src-ui/layerw.rs); hier nur Vorlage, Speichern und Löschen
-  const used = new Set(layers.map(l => l.color));
   const src: LaserLayer = layer || sanitize({
-    id: "", name: "", color: LAYER_COLORS.find(c => !used.has(c)) || LAYER_COLORS[0],
+    id: "", name: "", color: freeColor(layers) || LAYER_COLORS[0],
     mode: "line", power: 50, speed: 1000, passes: 1, interval: 0.1, angle: 0
   });
   void loadRustUi().then(ui => ui!.layer_dlg_open({

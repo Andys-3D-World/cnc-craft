@@ -31,12 +31,30 @@ pub mod gamepadui;
 pub mod panels;
 pub mod layerdlg;
 pub mod smalldlg;
+pub mod mattable;
 pub mod connlist;
+pub mod latheset;
+pub mod plotset;
 pub mod shapelib;
+pub mod tables;
+pub mod icons;
+pub mod profiles;
+pub mod fonttable;
+pub mod posts;
+pub mod lathepresets;
+pub mod laserpresets;
+pub mod plasmapresets;
+pub mod nameicons;
+pub mod gcoderef;
+pub mod emojimap;
 pub mod tcread;
 pub mod camwin;
 pub mod zipread;
 pub mod svgdoc;
+pub mod nodedefs;
+pub mod noderules;
+pub mod nestprep;
+pub mod millmode;
 
 #[path = "../src-tauri/src/jsmath.rs"] pub mod jsmath;
 #[path = "../src-tauri/src/gcodesim.rs"] pub mod gcodesim;
@@ -65,7 +83,6 @@ pub mod svgdoc;
 #[path = "../src-tauri/src/cameraoffset.rs"] pub mod cameraoffset;
 #[path = "../src-tauri/src/heightmap.rs"] pub mod heightmap;
 #[path = "../src-tauri/src/softlimits.rs"] pub mod softlimits;
-#[path = "../src-tauri/src/xyprobe.rs"] pub mod xyprobe;
 #[path = "../src-tauri/src/jogrules.rs"] pub mod jogrules;
 #[path = "../src-tauri/src/rules.rs"] pub mod rules;
 #[path = "../src-tauri/src/onionskin.rs"] pub mod onionskin;
@@ -132,6 +149,7 @@ pub mod svgdoc;
 #[path = "../src-tauri/src/earcut.rs"] pub mod earcut;
 #[path = "../src-tauri/src/solid.rs"] pub mod solid;
 #[path = "../src-tauri/src/arcfit.rs"] pub mod arcfit;
+#[path = "../src-tauri/src/gcodefinish.rs"] pub mod gcodefinish;
 #[path = "../src-tauri/src/vexport.rs"] pub mod vexport;
 #[path = "../src-tauri/src/importpdf.rs"] pub mod importpdf;
 #[path = "../src-tauri/src/pcbparse.rs"] pub mod pcbparse;
@@ -254,6 +272,8 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
         "laser_job" => laserjob::run(a)?,
         // Fräs-Auftrag aus der Zeichnung (milljob.rs, früher millJob in src/camJob.ts): { job, toolIdx } | { no }
         "mill_job" => milljob::run(a)?,
+        // weitere Bearbeitungen einer Form (milljob.rs, früher extraOps in src/ops.ts)
+        "mill_ops" => milljob::ops_of(a),
         // Umriss eines Fräsers im Werkzeug-Dialog (toolprofile.rs, früher cutterProfile/fullProfile in src/toolGraphics.ts)
         "tool_profile" => toolprofile::run(&a["g"]),
         // Werkzeug-Zeichnung als SVG (toolsvg.rs, früher toolSideSvg/toolEndSvg in src/toolGraphics.ts)
@@ -304,6 +324,8 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
         "m_slots" => connlist::m_slots(a)?,
         // Formen-Bibliothek: Pfade, Umriss, Datei zum Einfügen (shapelib.rs, früher in shapeLibrary.ts)
         "shape_lib" => shapelib::run(a)?,
+        // Tabellen (Symbole, Maschinenprofile, Schriften, Steuerungen …): tables.rs
+        "table" => tables::get(a)?,
         "tc_read" => tcread::run(a)?,
         "cam_win" => camwin::run(a)?,
         "facing_gcode" => {
@@ -312,6 +334,10 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
             let g = facing::gcode(&facing::params(&a["p"]), &texts, a["name"].as_str().unwrap_or(""), num("d"), num("rpm"), a["spindle"].as_str().unwrap_or("M3"));
             json!({ "g": g })
         }
+        // Drehbank-Einstellungen, Werkzeuge, Kontur, Auftrag (latheset.rs, früher in src/lathe/latheJob.ts)
+        // Plotter: Einstellungen, Auftrag, Senden erlaubt? (plotset.rs, früher in src/plotterCore.ts)
+        "plotter_set" => plotset::run(a)?,
+        "lathe_set" => latheset::run(a)?,
         "lathe_generate" => json!(lathe::generate(&parse(a, "job")?)?),
         "lathe_plan" => json!(lathe::plan_for(&parse(a, "job")?)?),
         // Drehbank-Ansicht: Fahrten aus dem Plan (lathesim.rs)
@@ -615,6 +641,18 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
         // Materialtest-Raster mit Beschriftung (testcard.rs) wie material_test_check in der App
         "material_test_check" => testcard::material_test(&parse(a, "o")?),
         // Rohteil-Platte (stockgrid.rs): verbrauchte Fläche aus dem G-Code, freie Stelle für die Auswahl
+        // Material-Platte (stockgrid.rs): Lage { pose }, gespeicherter Text { text, undos }, sonst neue Platte { w, h }
+        "stock_plate" => {
+            if let Some(p) = a.get("pose") {
+                stockgrid::plate_pose(p)
+            } else if let Some(t) = a.get("text").and_then(Value::as_str) {
+                stockgrid::plate_read(t, parse(a, "undos")?)
+            } else {
+                stockgrid::plate_new(twosided::js_to_number(a.get("w")), twosided::js_to_number(a.get("h")))
+            }
+        }
+        // Materialien der Anzeige (mattable.rs)
+        "material_table" => mattable::table(),
         "stock_mark_check" => stockgrid::mark(&parse(a, "job")?),
         "free_spot_check" => stockgrid::spot(&parse(a, "job")?),
         // Werkzeugmagazin (magazine.rs) wie magazine_check in der App: die Fahrschritte für Holen/Ablegen/Anfahren
@@ -794,6 +832,12 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
                 let (i, center) = rotarystock::face_at(&fs, parse(a, "u")?);
                 json!({ "k": fs[i].k, "center": center })
             }
+            // Hinweise beim Erzeugen: wie viele Formen nicht aufs Rohteil passen (rotary.ts)
+            "fit" => {
+                let boxes: Vec<Option<rotarystock::FitBox>> = parse(a, "boxes")?;
+                let (outside, across, beyond) = rotarystock::fit(&parse(a, "stock")?, a["ay"] == true, &boxes);
+                json!({ "outside": outside, "across": across, "beyond": beyond })
+            }
             // Lage der Drehachse: Wörter X/Y/I/J für Achse entlang Y (toMachine) bzw. zurück (axesToMachine im Fenster)
             "axes" => {
                 let lines: Vec<String> = parse(a, "lines")?;
@@ -825,11 +869,8 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
         "setup_sheet_check" => setupsheet::run(&parse(a, "job")?),
         "body3d_check" => body3d::run(&parse(a, "job")?),
         "solid_check" => solid::run(&parse(a, "job")?),
-        // Sperrzonen über den fertigen G-Code (gleiche Argumente wie der App-Befehl post_keepouts)
-        "post_keepouts" => {
-            let zones: Vec<keepout::Zone> = parse(a, "zones")?;
-            json!(keepout::apply_keep_outs(&parse::<String>(a, "gcode")?, &zones, parse(a, "radius")?, &parse::<String>(a, "note")?))
-        }
+        // Schritte nach dem G-Code (gleiche Argumente wie der App-Befehl gcode_finish)
+        "gcode_finish" => gcodefinish::finish(parse(a, "gcode")?, &parse(a, "steps")?),
         // Sperrzone: Höhe und Luft abgesichert (keepValues in keepOut.ts)
         "keep_out_values" => {
             let (height, margin) = keepout::keep_values(a.get("height"), a.get("margin"));
@@ -837,14 +878,6 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
         }
         // Vorschub in engen Kurven senken (G-Code einer Form)
         "feed_adapt" => json!(feedadapt::adapt_feed(&parse::<String>(a, "gcode")?, parse(a, "toolRadius")?, parse(a, "minPct")?)),
-        // Drehachse: fertigen G-Code auf die Walze umrechnen (gleiche Argumente wie der App-Befehl post_rotary)
-        "post_rotary" => {
-            let lines: Vec<String> = parse(a, "lines")?;
-            match rotarywrap::wrap_gcode(&lines, &parse(a, "options")?) {
-                Ok(out) => json!({ "ok": true, "lines": out }),
-                Err((error, line)) => json!({ "ok": false, "error": error, "line": line }),
-            }
-        }
         // Post-Prozessor: Datei für eine andere Steuerung schreiben (ohne Rückprüfung) und die Rückprüfung allein
         "post_parts" => match a.get("op").and_then(|v| v.as_str()) {
             Some("process") => json!(postproc::post_process(&parse::<String>(a, "neutral")?, &parse(a, "def")?, &parse(a, "o")?)),
@@ -863,6 +896,10 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
         // Helfer der Anhänger und Kisten (Schrift einpassen, Motiv, Grundform …): {op, …}
         "ornament_parts" => ornament::parts(a)?,
         "stl_run" => stl_run(a)?,
+        // Bahn-Korrektur: außen/innen/Mitte … je Form der Auswahl (millmode.rs, src/offsetModes.ts)
+        "mill_modes" => millmode::run(a)?,
+        // Verschachteln: Teile, Rastermaße, gesperrte Zellen, Drehungen (nestprep.rs, src/editor/nest.ts)
+        "nest_prepare" => jsmath::with_window(|| nestprep::run(a))?,
         "nest_check" => {
             let job: nest::Job = parse(a, "job")?;
             nest::run(&job)
@@ -913,8 +950,20 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
         "node_graph_node" => match a["kind"].as_str() {
             // Winkelfunktionen des Fensters, wo die Punkte früher dort gerechnet wurden
             Some("rect" | "polygon" | "star" | "frame" | "transform") => jsmath::with_window(|| nodegraph::node(a))?,
+            // Formen-Bibliothek: die Pfad-Daten der gewählten Vorlage kommen von hier
+            Some("libShape") => {
+                let mut a = a.clone();
+                let d = shapelib::shapes().into_iter().find(|s| a["params"]["shape"].as_str() == Some(s.id)).map(|s| s.d);
+                if let Some(p) = a["params"].as_object_mut() {
+                    p.insert("libD".into(), json!(d));
+                }
+                nodegraph::node(&a)?
+            }
             _ => nodegraph::node(a)?,
         },
+        // Knoten-Editor: Tabelle der Knoten und Vorlagen (nodedefs.rs), Regeln des Graphen (noderules.rs)
+        "node_defs" => nodedefs::run(a),
+        "node_rules" => noderules::run(a)?,
         "node_graph_put" => nodegraph::put(a)?,
         "node_graph_check" => nodegraph::evaluate(&parse(a, "job")?),
         "node_graph_place" => nodegraph::place(&parse(a, "job")?),
@@ -976,10 +1025,6 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
             let ext = softlimits::scan_job_extents(&lines, &parse(a, "start")?);
             let res = softlimits::check_limits(&ext, &parse(a, "env")?);
             json!({ "ext": ext, "res": res })
-        }
-        "xy_probe_check" => {
-            let log: Option<Vec<xyprobe::Call>> = parse(a, "log")?;
-            xyprobe::run(&parse(a, "job")?, &log.unwrap_or_default())
         }
         _ => return Err(format!("unknown command {cmd}")),
     })

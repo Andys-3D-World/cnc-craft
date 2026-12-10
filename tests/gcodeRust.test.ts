@@ -31,31 +31,6 @@ test("G-code from Rust: no job, an error, no answer or an unusable answer – no
   assert.equal((await askRust<{ gcode: string }>("laser_generate", { a: 1 }, j => j, r => r.gcode.trim() !== "")).ok, false);
 });
 
-test("steps after the G-code: written once, answered by the window or by Rust; strict = no stand-in", async () => {
-  const { runPostSync, runPostRust, RustRefused } = await import("../src/camPost.ts");
-  // two steps: the second gets what the first gave
-  function* steps(g: string) {
-    const a: { gcode: string } = yield { cmd: "post_arcfit", args: { gcode: g }, ts: () => ({ gcode: g + "|fit-ts" }) };
-    const b: { gcode: string } = yield { cmd: "post_keepouts", args: { gcode: a.gcode }, ts: () => ({ gcode: a.gcode + "|zones-ts" }) };
-    return b.gcode;
-  }
-  assert.equal(runPostSync(steps("G")), "G|fit-ts|zones-ts");
-
-  const asked: string[] = [];
-  handler = async (cmd, args) => { asked.push(cmd); return { gcode: args.gcode + "|" + cmd + "-rust" }; };
-  assert.equal(await runPostRust(steps("G")), "G|post_arcfit-rust|post_keepouts-rust");
-  assert.deepEqual(asked, ["post_arcfit", "post_keepouts"]);
-
-  // Rust fails at one step: the window does that one, Rust the next
-  const fell: string[] = [];
-  handler = async (cmd, args) => { if (cmd === "post_arcfit") throw new Error("gone"); return { gcode: args.gcode + "|" + cmd + "-rust" }; };
-  assert.equal(await runPostRust(steps("G"), cmd => fell.push(cmd)), "G|fit-ts|post_keepouts-rust");
-  assert.deepEqual(fell, ["post_arcfit"]);
-
-  // strict (the lathe): no stand-in from the window, the reason comes back
-  await assert.rejects(runPostRust(steps("G"), () => {}, true), (e: unknown) => e instanceof RustRefused && e.cmd === "post_arcfit" && /gone/.test(e.why));
-});
-
 test("the message when Rust cannot: image still loading, not a number, else the reason without foreign characters", async () => {
   const { refusalText } = await import("../src/gcodeRust.ts");
   const t = (key: string, p?: Record<string, string | number>) => key + (p ? " " + JSON.stringify(p) : "");

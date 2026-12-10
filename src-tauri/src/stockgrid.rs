@@ -8,6 +8,7 @@
 use crate::gcodesim::{self, hypot2, mn, mx, MOVE_CUT};
 use crate::jsmath::js_round;
 use crate::shapes::shape_to_paths;
+use crate::twosided::js_to_number;
 use serde::{Deserialize, Deserializer};
 use serde_json::{json, Value};
 use std::collections::HashSet;
@@ -45,6 +46,62 @@ pub fn encode(a: &[u8]) -> String {
     }
     runs.push(n);
     runs.iter().map(|r| r.to_string()).collect::<Vec<_>>().join(",")
+}
+
+/// Raster einer Platte: 0,5 mm je Zelle, bei großen gröber (höchstens etwa 1200 Zellen je Seite). None = keine Maße
+fn plate_grid(w: f64, h: f64) -> Option<(f64, u64, u64)> {
+    let cell = mx(0.5, (mx(w, h) / 1200.0 * 10.0).ceil() / 10.0);
+    let (cols, rows) = (mx(1.0, (w / cell).ceil()), mx(1.0, (h / cell).ceil()));
+    (cell.is_finite() && cols.is_finite() && rows.is_finite()).then_some((cell, cols as u64, rows as u64))
+}
+/// Neue Platte, alles frei: Maße, Raster, Lage 0/0. null = keine Maße
+#[allow(dead_code)] // nur im Fenster (WebAssembly)
+pub fn plate_new(w: f64, h: f64) -> Value {
+    match plate_grid(w, h) {
+        Some((cell, cols, rows)) => json!({ "w": w, "h": h, "x": 0, "y": 0, "thick": 0, "own": false, "cell": cell, "cols": cols, "rows": rows, "jobs": [], "undo": null, "undos": [] }),
+        None => Value::Null,
+    }
+}
+const MAX_POS: f64 = 20000.0;
+const MAX_THICK: f64 = 1000.0;
+/// Gespeicherte Platte lesen und prüfen (used bleibt Text). null = nicht zu gebrauchen, dann gibt es eine neue
+#[allow(dead_code)] // nur im Fenster (WebAssembly)
+pub fn plate_read(text: &str, undo_steps: usize) -> Value {
+    let Ok(d) = serde_json::from_str::<Value>(text) else { return Value::Null };
+    let n = |k: &str| js_to_number(d.get(k));
+    let mut p = plate_new(n("w"), n("h"));
+    if p.is_null() || p["cell"].as_f64() != Some(n("cell")) {
+        return Value::Null;
+    }
+    let last = |k: &str, keep: usize, ok: fn(&Value) -> bool| -> Vec<Value> {
+        let all: Vec<Value> = d.get(k).and_then(Value::as_array).map(|a| a.iter().filter(|x| ok(x)).cloned().collect()).unwrap_or_default();
+        all[all.len().saturating_sub(keep)..].to_vec()
+    };
+    p["used"] = json!(d.get("used").and_then(Value::as_str).unwrap_or(""));
+    p["jobs"] = json!(last("jobs", 50, |_| true));
+    p["undo"] = d.get("undo").filter(|u| u.is_string()).cloned().unwrap_or(Value::Null);
+    p["undos"] = json!(last("undos", undo_steps, Value::is_string));
+    for k in ["x", "y"] {
+        if n(k).abs() <= MAX_POS {
+            p[k] = json!(n(k));
+        }
+    }
+    if n("thick") > 0.0 && n("thick") <= MAX_THICK {
+        p["thick"] = json!(n("thick"));
+    }
+    p["own"] = json!(d.get("own") == Some(&Value::Bool(true)));
+    p
+}
+/// Lage und Dicke vom Nutzer: nur, was in den Grenzen liegt
+#[allow(dead_code)] // nur im Fenster (WebAssembly)
+pub fn plate_pose(p: &Value) -> Value {
+    let mut out = json!({});
+    for k in ["x", "y", "thick"] {
+        if let Some(v) = p.get(k).and_then(Value::as_f64).filter(|v| if k == "thick" { (0.0..=MAX_THICK).contains(v) } else { v.abs() <= MAX_POS }) {
+            out[k] = json!(v);
+        }
+    }
+    out
 }
 
 /// parseInt(part, 10) || 0

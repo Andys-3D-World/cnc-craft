@@ -13,7 +13,6 @@
 import { t } from "./i18n/i18n";
 import { machine, MACHINE_EVENT, sendAndWait, errorText, realtime, RT, addBeforeSwitch } from "./machine";
 import { rustUiNow } from "./rustUi";
-import type { XYIO } from "./xyProbe";
 
 const KEY = "cnc_craft_probe";
 export const LIFT_MAX = 30;
@@ -73,7 +72,7 @@ export const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 
 /** probing = gerade läuft die Suche nach unten (dann darf Z nicht steigen, Kontakt beendet die Fahrt selbst) */
 /** away = gerade weg vom Kontakt hochfahren (Taster darf da noch geschlossen sein) */
-export const guard = { on: false, probing: false, away: false, /** X/Y antasten (xyProbe.ts): reagiert selbst auf jeden Kontakt */ own: false, z0: 0, hits: 0, tripped: "" as "" | "noStop" | "wrongDir", timer: 0 };
+export const guard = { on: false, probing: false, away: false, /** X/Y antasten (xyprobe.rs): reagiert selbst auf jeden Kontakt */ own: false, z0: 0, hits: 0, tripped: "" as "" | "noStop" | "wrongDir", timer: 0 };
 
 /** Rust-Teil (beim ersten Gebrauch angemeldet – beim Laden dieser Datei gibt es die Rust-Oberfläche noch nicht) */
 let host: any = null;
@@ -121,14 +120,8 @@ export const liftUp = (fromContact = false): Promise<boolean> => rs()?.pseq_lift
 /** Vor der Fahrt zum Sensor knapp unter die obere Grenze: gefahrene mm oder null bei Fehler */
 export const preLift = (): Promise<number | null> => rs()?.pseq_pre_lift() ?? Promise.resolve(null);
 
-/** Anschluss an die Maschine für X/Y antasten (xyProbe.ts) */
-export const xyIO: XYIO = {
-  jog: (dx, dy, feed) => rs()?.pseq_xy_jog(dx, dy, feed) ?? Promise.resolve(false),
-  status: () => rs()?.pseq_xy_status() ?? Promise.resolve(null),
-  cancel: () => realtime(RT.jogCancel),
-  aborted: () => rs()?.pseq_xy_aborted() ?? true,
-  now: () => performance.now(),
-};
+/** Rust-Teil bereit (für X/Y antasten, src-ui/xyph.rs) */
+export const probeReady = () => !!rs();
 
 /** G90 ohne Konsolen-Zeile (nach jedem Ablauf: nie im relativen Modus stehen lassen) */
 export const sendG90Quiet = (): Promise<void> => rs()?.pseq_g90_quiet() ?? Promise.resolve();

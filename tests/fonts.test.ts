@@ -8,16 +8,18 @@ import { isFontBytes, pickFromZip, readFontInfo } from "../src/editor/fontFile.t
 import { unzipFiles } from "../src/zipRead.ts";
 
 const near = (a: number, b: number, t: number) => assert.ok(Math.abs(a - b) <= t, `${a} ≠ ${b}`);
-const src = readFileSync(new URL("../src/editor/fonts.ts", import.meta.url), "utf8");
-const BUNDLED = [...src.matchAll(/^ {2}\{ family: (?:"([^"]+)"|SINGLE_LINE_FONT), cat: "(\w+)", file: "([^"]+)"([^}]*)\}/gm)].map(m => ({ family: m[1] ?? "Relief SingleLine", cat: m[2], file: m[3], rest: m[4] }));
+import { rust } from "./rustGen.ts";
+// the font table is Rust data (src-wasm/fonttable.rs); the old test read the TypeScript source with a regex
+type Bundled = { family: string; cat: string; file: string; bold?: string; variable?: boolean; apache?: boolean; noPl?: boolean };
+const BUNDLED = rust<Bundled[]>("table", { name: "fonts" });
 
 test("every bundled font exists, is readable, has a licence file and German letters", () => {
   assert.ok(BUNDLED.length >= 110, String(BUNDLED.length));
   assert.equal(new Set(BUNDLED.map(b => b.family.toLowerCase())).size, BUNDLED.length);
   let total = 0;
   for (const b of BUNDLED) {
-    const dir = new URL(`../public/fonts/${b.file.split("/")[0]}/`, import.meta.url), apache = /apache: true/.test(b.rest);
-    const files = [b.file, ...(/bold: "([^"]+)"/.exec(b.rest)?.slice(1) ?? [])];
+    const dir = new URL(`../public/fonts/${b.file.split("/")[0]}/`, import.meta.url), apache = b.apache === true;
+    const files = [b.file, ...(b.bold ? [b.bold] : [])];
     for (const f of files) {
       const u = new URL(`../public/fonts/${f}`, import.meta.url);
       assert.ok(existsSync(u), f);
@@ -25,7 +27,7 @@ test("every bundled font exists, is readable, has a licence file and German lett
       const data = readFileSync(u);
       assert.ok(isFontBytes(data), f);
       const i = readFontInfo(data);
-      if (!/woff2$/.test(f)) { assert.ok(i && i.family, f); assert.ok(i!.de, "ohne äöüß: " + f); assert.equal(i!.pl, !/noPl: true/.test(b.rest), "pl: " + f); }
+      if (!/woff2$/.test(f)) { assert.ok(i && i.family, f); assert.ok(i!.de, "ohne äöüß: " + f); assert.equal(i!.pl, b.noPl !== true, "pl: " + f); }
     }
     const lic = readFileSync(new URL(apache ? "LICENSE.txt" : "OFL.txt", dir), "utf8");
     assert.match(lic, apache ? /Apache License/ : /SIL OPEN FONT LICENSE/i, b.family);

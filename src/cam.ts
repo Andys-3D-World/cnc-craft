@@ -2,27 +2,26 @@ import { save } from "@tauri-apps/plugin-dialog";
 import { writeFile } from "@tauri-apps/plugin-fs";
 import { toolForShape, getTools, activeTool, MillingTool, cutDiameter } from "./toolLibrary";
 import { shapeBounds } from "./shapeTransform";
-import { arcFit, fitArcs } from "./arcFit";
+import { arcFit } from "./arcFit";
 import { t, ascii, tMm } from "./i18n/i18n";
 import { isLaser, isLathe, isMill, isPlasma, isPlotter } from "./machineMode";
-import { latheGcodeFromDesign, latheGen } from "./lathe/latheJob";
-import { rotary, rotaryGen, outsideBand, circumference, rotaryCheck, stockShapeWarnings } from "./rotary";
+import { latheGcode, latheGcodeFromDesign, type LatheResult } from "./lathe/latheJob";
+import { rotary, rotaryStep, rotaryRefusal, outsideBand, circumference, rotaryCheck, stockShapeWarnings } from "./rotary";
 import { minRadius } from "./rotaryStock";
 import { stockWarnings, stockOptions, hasUsedArea, shapeOnUsedArea, ownStock } from "./stock";
 import { groupBounds } from "./shapeTransform";
 import { ThreadInfo } from "./threadMill";
-import { applyKeepOuts, isKeepOut } from "./keepOut";
+import { isKeepOut, type KeepHit } from "./keepOut";
 import { zonesFromShapes } from "./keepOutShapes";
 import { state as appState } from "./main";
 import { twoSidedJob } from "./twoSidedJob";
 import type { Side } from "./twoSided";
 import { withPost, postedText, postFileName, postExtensions } from "./post/postExport";
 import { millJob, jobTools, nonFinite } from "./camJob";
-import { askRust, askRustNow, gcodeLog, refusalText, type Asked, type RustWarn } from "./gcodeRust";
-import { runPostSync, runPostRust, RustRefused, type PostGen } from "./camPost";
+import { askRust, askRustNow, buildJob as build, gcodeLog, refusalText, type Asked, type RustWarn } from "./gcodeRust";
 import { laserJob, laserBody } from "./laserJob";
 import { plasmaJob } from "./plasmaJob";
-import { rustOnly, rustNow } from "./wasm/rustNow";
+import { rustNow } from "./wasm/rustNow";
 
 const MM_TO_PIXEL = 2;
 // FIX: TextEncoder wandelt Strings in das Byte-Format um, das writeFile braucht
@@ -75,19 +74,16 @@ export function orderToolGroups(shapes: any[]): ToolGroup[] {
  * G-Code erzeugen (Fräse / Laser / Plasma je nach Maschinenart).
  * Zusätzlich: Warnung, wenn Formen auf bereits verbrauchter Fläche der Platte liegen.
  */
-/** flat: Drehachse nicht umrechnen (Simulation zeigt die abgewickelte Fläche) */
-let flatOnly = false;
-/** Zweiseitig: Sperrzonen der Seite, deren Programm gerade entsteht (null = die gezeigte Zeichnung) */
-let zoneSource: any[] | null = null;
-/** Zweiseitig: wie viel Material an der Stelle einer Form noch unter der Oberseite liegt (für die Zwiebelhaut), je Form-Kennung */
-let skinStock: Map<string, number> | null = null;
 /**
+ * flat: Drehachse nicht umrechnen (Simulation zeigt die abgewickelte Fläche)
  * side: nur bei „Zweiseitig fräsen“ (twoSidedJob.ts) – Programm dieser Seite statt der gezeigten.
  * Ohne Zweiseitig ändert sich nichts: derselbe G-Code wie immer.
  */
 export const generateGcode = (allShapes: any, opts: { flat?: boolean; side?: Side } = {}): string | null => {
-  const run = gcodeRun(allShapes, opts);
-  return "done" in run ? run.done : run.finish(run.inner);
+  const p = gcodePrep(allShapes, opts);
+  if ("done" in p) return p.done;
+  const g = generateGcodeInner(p.forInner, p.stockUnder), steps = g ? p.steps() : null;
+  return p.finish(g, steps ? finished(askRustNow<Finished>("gcode_finish", { gcode: g, steps }, j => j)) : null);
 };
 
 /** Wo der Fräs-G-Code des letzten generateGcodeChecked() herkam: "rust" = aus Rust, mit cam.ts geprüft; sonst der Grund für cam.ts */
@@ -136,27 +132,27 @@ async function generateGcodeFullNow(allShapes: any, opts: { flat?: boolean; side
   });
   // DREHBANK: Bahnen und G-Code aus Rust (lathe.rs); kann Rust nicht, gibt es eine Meldung statt G-Code
   if (isLathe()) {
-    let r: { gcode: string | null; warnings: string[]; notes: string[] };
-    try { r = await runPostRust(latheGen(allShapes), () => {}, true); } catch (e) {
-      if (!(e instanceof RustRefused)) throw e;
-      refuse(e.cmd + ": " + e.why);
-      return result(null);
-    }
-    lastGcodeWarnings = r.warnings; lastGcodeNotes = r.notes; lastThreads = []; lastSectionTools = []; allSkipped = false;
+    const r = await latheGcode(allShapes);
+    if (r.refused) { refuse(r.refused); return result(null); }
+    latheDone(r);
     lastGcodeSource = "rust";
     gcodeLog(`gcode: lathe G-code (${r.gcode ? r.gcode.split("\n").length : 0} lines)`);
     return result(r.gcode);
   }
   // Fräse, Laser, Plasma: der G-Code der Formen kommt allein aus Rust (App: über die Brücke, sonst als WebAssembly);
   // kann Rust ihn nicht, gibt es eine Meldung statt G-Code. Die Schritte danach (Bogen-Glättung, Sperrzonen, Drehachse)
-  // ebenfalls in Rust; scheitert einer, rechnet ihn das Fenster (dessen Fassung ruft dieselbe Rechnung als WebAssembly)
+  // ebenfalls in Rust (gcode_finish); geht es über die Brücke nicht, dieselbe Rechnung als WebAssembly
   const prep = gcodePrep(allShapes, opts);
   if ("done" in prep) return result(prep.done);
-  const inner = takeInner(await innerInRust(prep.forInner), prep.forInner);
+  const inner = takeInner(await innerInRust(prep.forInner, prep.stockUnder), prep.forInner);
   if (inner === null) return result(null);
-  if (inner === "empty") return result(prep.finish(null));
-  const g = await runPostRust(prep.finishGen(inner), (cmd, why) => { console.warn(`${cmd}: Rust could not, the window does –`, why); gcodeLog(`${cmd}: Rust could not (${why}) – the window did this step`); });
-  return result(g);
+  if (inner === "empty") return result(prep.finish(null, null));
+  const steps = prep.steps();
+  if (!steps) return result(prep.finish(inner, null));
+  const ask = { gcode: inner, steps };
+  let a = await askRust<Finished>("gcode_finish", ask, j => j);
+  if (!a.ok) { gcodeLog(`gcode_finish: ${a.no} – asking the WebAssembly`); a = askRustNow<Finished>("gcode_finish", ask, j => j); }
+  return result(prep.finish(inner, finished(a)));
 }
 
 /**
@@ -193,21 +189,31 @@ function refuse(why: string) {
   lastGcodeSource = "refused: " + why;
 }
 
-/**
- * Die Schritte von generateGcode(), in zwei Hälften: inner = Fräs-/Laser-/Plasma-G-Code der Formen (generateGcodeInner),
- * finish(g) = alles danach (Bogen-Glättung, Sperrzonen, Drehachse, Hinweise zur Platte, Kopf für zweiseitiges Fräsen).
- * { done } = schon fertig (Drehbank).
- */
-function gcodeRun(allShapes: any, opts: { flat?: boolean; side?: Side }): { done: string | null } | { inner: string | null; finish: (g: string | null) => string | null } {
-  const p = gcodePrep(allShapes, opts);
-  return "done" in p ? p : { inner: generateGcodeInner(p.forInner), finish: p.finish };
+const latheDone = (r: LatheResult) => { lastGcodeWarnings = r.warnings; lastGcodeNotes = r.notes; lastThreads = []; lastSectionTools = []; allSkipped = false; };
+
+/** Antwort von Rust (gcodefinish.rs): der fertige Text und was die Schritte gefunden haben */
+interface Finished {
+  gcode: string | null; arc?: { before: number; after: number; arcs: number }; keep?: { raised: number; unsure: boolean; hits: KeepHit[] };
+  rotary?: boolean; rotaryError?: Parameters<typeof rotaryRefusal>[0]; fit?: { outside: number; deepest: number };
+}
+/** ohne Antwort kein G-Code: die Schritte (Sperrzonen!) dürfen nicht einfach fehlen */
+function finished(a: Asked<Finished>): Finished {
+  if (!a.ok) throw new Error(a.no);
+  return a.r;
+}
+interface Prep {
+  /** die Formen, aus denen der G-Code entsteht */
+  forInner: any[];
+  /** Zweiseitig: wie viel Material an der Stelle einer Form noch unter der Oberseite liegt (Zwiebelhaut), je Form-Kennung */
+  stockUnder: Map<string, number> | null;
+  /** was Rust nach dem G-Code noch rechnen soll (gcodefinish.rs); null = nichts */
+  steps: () => Record<string, unknown> | null;
+  /** Hinweise dazu; r = Antwort auf steps */
+  finish: (g: string | null, r: Finished | null) => string | null;
 }
 
-/**
- * Vorbereitung von gcodeRun ohne den G-Code der Formen: forInner = die Formen, aus denen er entsteht (Fenster:
- * generateGcodeInner, App: Rust – innerInRust), finish = alles danach. { done } = Drehbank/Plotter (schon fertig).
- */
-function gcodePrep(allShapes: any, opts: { flat?: boolean; side?: Side }): { done: string | null } | { forInner: any[]; finish: (g: string | null) => string | null; finishGen: (g: string | null) => PostGen<string | null> } {
+/** Vorbereitung ohne den G-Code der Formen. { done } = Drehbank/Plotter (schon fertig) */
+function gcodePrep(allShapes: any, opts: { flat?: boolean; side?: Side }): { done: string | null } | Prep {
   // DREHBANK: ganz eigenes Programm (X/Z), nichts von den Fräs-Schritten unten gilt dort
   // PLOTTER: only Rust writes it (plotter.rs) and that needs waiting – generateGcodeFull() asks it, this quick path has none
   if (isPlotter()) {
@@ -216,14 +222,11 @@ function gcodePrep(allShapes: any, opts: { flat?: boolean; side?: Side }): { don
   }
   if (isLathe()) {
     const res = latheGcodeFromDesign(allShapes);
-    lastGcodeWarnings = res.warnings; lastGcodeNotes = res.notes; lastThreads = []; lastSectionTools = []; allSkipped = false;
+    latheDone(res);
     return { done: res.gcode };
   }
-  flatOnly = !!opts.flat;
   const two = twoSidedJob(allShapes, opts.side);
   if (two) allShapes = two.shapes;
-  zoneSource = two ? two.shapes : null;
-  skinStock = two ? two.stockUnder : null;
   // Sperrzonen werden nie geschnitten; sie gelten auch, wenn nur ein Teil der Zeichnung erzeugt wird.
   // noMill: Skizze eines 3D-Körpers (bodyDialog.ts) – gefräst werden die daraus erzeugten Formen, nicht die Skizze
   const shapes = allShapes.filter((s: any) => !isKeepOut(s) && !s.noMill);
@@ -235,33 +238,46 @@ function gcodePrep(allShapes: any, opts: { flat?: boolean; side?: Side }): { don
   lastGcodeNotes = [];
   // Zweiseitig: das Programm der Vorderseite bohrt die Löcher für die Passstifte mit
   const forInner = two && two.pins.length ? [...used, ...two.pins] : used;
-  /**
-   * Alles nach dem G-Code der Formen, als Schritte (camPost.ts): Bogen-Glättung, Sperrzonen und Drehachse fragen mit
-   * `yield` – das Fenster (runPostSync) oder in der App Rust (runPostRust) antwortet.
-   */
-  function* finishGen(g: string | null): PostGen<string | null> {
-  // nach einem await (generateGcodeChecked) können andere Aufrufe diese Werte geändert haben
-  flatOnly = !!opts.flat;
-  zoneSource = two ? two.shapes : null;
-  allSkipped = skipped.size > 0 && skipped.size === shapes.length;
-  // Arc Fitting: nach Vorschub-Anpassung und Nachmess-Punkten, nur Fräse, nicht mit Drehachse (arcFit.ts)
-  if (g && arcFit.on && isMill() && !rotary.on) {
-    const src: string = g, tol = arcFit.tol;
-    const r: ReturnType<typeof fitArcs> = yield { cmd: "post_arcfit", args: { gcode: src, tol }, ts: () => fitArcs(src, tol) };
-    g = r.gcode;
-    if (r.arcs) lastGcodeNotes.push(t("arc.result", { before: r.before, after: r.after, arcs: r.arcs, pct: Math.round((1 - r.after / r.before) * 100) }));
-  }
-  if (g && isMill()) g = yield* zonesGen(g, used);
-  if (g && rotary.on && !flatOnly && !isPlasma() && !isLathe()) g = yield* rotaryGcodeGen(g, used);
-  if (skipped.size && !allSkipped) lastGcodeWarnings.push(t("stock.skipped", { n: skipped.size }));
-  else if (g && !two) lastGcodeWarnings.push(...stockWarnings(shapes, n => t("stock.gcodeWarn", { n })));
-  if (g && !two) lastGcodeWarnings.push(...fitWarnings(g, used));
-  if (g && two) { g = two.header + g; lastGcodeWarnings.push(...two.warnings); }
-  return g;
-  }
-  const finish = (g: string | null): string | null => runPostSync(finishGen(g));
-  return { forInner, finish, finishGen };
+  // Drehachse (Laser und Fräse); fest für diesen Auftrag, auch wenn sie während des Rechnens umgestellt wird
+  const wraps = rotary.on && !opts.flat && !isPlasma();
+  const steps = (): Record<string, unknown> | null => {
+    const zones = isMill() && !rotary.on ? zonesFromShapes(two ? two.shapes : appState.shapes) : [];
+    const s = {
+      // Arc Fitting: nach Vorschub-Anpassung und Nachmess-Punkten, nur Fräse, nicht mit Drehachse (arcFit.ts)
+      arc: arcFit.on && isMill() && !rotary.on ? { tol: arcFit.tol } : null,
+      // Sperrzonen (keepOut.ts): Eilfahrten anheben, Schnitte hinein melden
+      keep: zones.length ? { zones, radius: widest(used) / 2, note: `(${ascii(tMm("gc.keepOut"))})` } : null,
+      // Drehachse (Laser und Fräse): Y auf den Umfang oder in eine A-Achse umrechnen – siehe rotary.ts
+      rotary: wraps && !rotaryCheck().block ? rotaryStep() : null,
+      fit: two ? null : stockBoxes(used),
+    };
+    return Object.values(s).some(Boolean) ? s : null;
+  };
+  const finish = (g: string | null, r: Finished | null): string | null => {
+    // nach einem await (generateGcodeChecked) können andere Aufrufe diesen Wert geändert haben
+    allSkipped = skipped.size > 0 && skipped.size === shapes.length;
+    if (g) {
+      const { arc, keep } = r ?? {};
+      if (arc?.arcs) lastGcodeNotes.push(t("arc.result", { before: arc.before, after: arc.after, arcs: arc.arcs, pct: Math.round((1 - arc.after / arc.before) * 100) }));
+      // mit Drehachse gibt es keine feste Fläche → nur Hinweis
+      if (isMill() && rotary.on && zonesFromShapes(two ? two.shapes : appState.shapes).length) lastGcodeWarnings.push(t("ko.rotary"));
+      if (keep?.raised) lastGcodeNotes.push(t("ko.raised", { n: keep.raised }));
+      if (keep?.unsure) lastGcodeWarnings.push(t("ko.unsure"));
+      for (const h of keep?.hits ?? []) lastGcodeWarnings.push(t(h.kind === "cut" ? "ko.hitCut" : "ko.hitRapid", { zone: h.zone + 1, form: h.label || "?" }));
+      if (wraps) g = rotaryNotes(used, r);
+      else if (r) g = r.gcode;
+    }
+    if (skipped.size && !allSkipped) lastGcodeWarnings.push(t("stock.skipped", { n: skipped.size }));
+    else if (g && !two) lastGcodeWarnings.push(...stockWarnings(shapes, n => t("stock.gcodeWarn", { n })));
+    if (g && r?.fit) lastGcodeWarnings.push(...fitWarnings(r.fit));
+    if (g && two) { g = two.header + g; lastGcodeWarnings.push(...two.warnings); }
+    return g;
+  };
+  return { forInner, stockUnder: two ? two.stockUnder : null, steps, finish };
 }
+
+/** dickster Fräser der Formen (für Sperrzonen) */
+const widest = (shapes: any[]) => Math.max(0, ...shapes.map((s: any) => { const tl = toolForShape(s); return tl ? cutDiameter(tl) : 3; }));
 
 type RustInner = { ok: true; gcode: string | null; warnings: string[]; threads: ThreadInfo[]; sectionTools: (MillingTool | null)[]; what: string; ms: number } | { ok: false; no: string };
 
@@ -274,24 +290,23 @@ type InnerQ = { cmd: string; job: Record<string, unknown> | { no: string }; args
 const innerQ = <X>(cmd: string, job: Record<string, unknown> | { no: string }, args: InnerQ["args"], good: (r: X) => boolean): InnerQ => ({ cmd, job, args, good });
 
 /** Der G-Code der Formen in Rust – App: über die Brücke (warten), sonst und für generateGcode() sofort als WebAssembly */
-async function innerInRust(shapes: any[]): Promise<RustInner> {
-  const it = innerGen(shapes);
+async function innerInRust(shapes: any[], stockUnder: Map<string, number> | null): Promise<RustInner> {
+  const it = innerGen(shapes, stockUnder);
   let r = it.next(undefined as unknown as Asked<any>);
   while (!r.done) { const q = r.value; r = it.next(await askRust(q.cmd, q.job, q.args, q.good)); }
   return r.value;
 }
-function innerNow(shapes: any[]): RustInner {
-  const it = innerGen(shapes);
+function innerNow(shapes: any[], stockUnder: Map<string, number> | null): RustInner {
+  const it = innerGen(shapes, stockUnder);
   let r = it.next(undefined as unknown as Asked<any>);
   while (!r.done) { const q = r.value; r = it.next(askRustNow(q.cmd, q.job, q.args, q.good)); }
   return r.value;
 }
 
 /** Auftrag bauen und Rust fragen (yield), Antwort in Hinweise/Gewinde/Werkzeuge übersetzen */
-function* innerGen(shapes: any[]): Generator<InnerQ, RustInner, Asked<any>> {
+function* innerGen(shapes: any[], stockUnder: Map<string, number> | null): Generator<InnerQ, RustInner, Asked<any>> {
   if (shapes.length === 0) return { ok: false, no: "no shapes" };
   const tr = (ws: RustWarn[]) => ws.map(w => t(w.key, Object.fromEntries(w.p)));
-  const build = <J>(make: () => J): J | { no: string } => { try { return make(); } catch (e) { return { no: "job failed: " + String(e) }; } };
   const someText = (g: unknown) => typeof g === "string" && g.trim() !== "";
   if (isLaser()) {
     const job = build(() => laserJob(shapes));
@@ -315,7 +330,7 @@ function* innerGen(shapes: any[]): Generator<InnerQ, RustInner, Asked<any>> {
   const fallbackDepth = depthInput && Number.isFinite(parseFloat(depthInput.value)) ? parseFloat(depthInput.value) : -2.0;
   const pocketSel = document.getElementById("dim-pocket-strategy") as HTMLSelectElement | null;
   const pocketStrategy = pocketSel?.value === "spiral" || pocketSel?.value === "adaptive" ? pocketSel.value : "linear";
-  const job = build(() => millJob(rest, fallbackDepth, pocketStrategy, { images, stockUnder: skinStock }));
+  const job = build(() => millJob(rest, fallbackDepth, pocketStrategy, { images, stockUnder }));
   const tools = "no" in job ? [] : jobTools.get(job) || [];
   type Reply = { gcode: string; warnings: RustWarn[]; threads: unknown[]; sectionTools: (number | null)[] };
   const a: Asked<Reply> = yield innerQ<Reply>("millgcode_make", job, j => ({ job: j }), r => someText(r.gcode) && Array.isArray(r.warnings) && Array.isArray(r.sectionTools));
@@ -326,50 +341,27 @@ function* innerGen(shapes: any[]): Generator<InnerQ, RustInner, Asked<any>> {
   };
 }
 
-/** Passt der Auftrag ins eingetragene Rohteil? Nur Hinweise – ohne eingetragene Maße passiert hier nichts */
-function fitWarnings(g: string, used: any[]): string[] {
+/** Passt der Auftrag ins eingetragene Rohteil? null = keine Maße eingetragen */
+function stockBoxes(used: any[]) {
   const s = ownStock();
-  if (!s || (rotary.on && !isPlasma())) return [];
-  const out: string[] = [], mm = (v: number) => +v.toFixed(2);
+  if (!s || (rotary.on && !isPlasma())) return null;
   const boxes = used.map((sh: any) => groupBounds([sh])).filter((b): b is NonNullable<typeof b> => !!b)
     .map(b => ({ x0: b.minX / MM_TO_PIXEL, y0: b.minY / MM_TO_PIXEL, x1: b.maxX / MM_TO_PIXEL, y1: b.maxY / MM_TO_PIXEL }));
-  // at once in Rust (inputs.rs as WebAssembly) – not for very big programs (the text would have to go over); else the window
-  const fit = g.length <= 2_000_000
-    ? rustOnly<{ outside: number; deepest: number }>("inputs_check", { job: { op: "stockFit", boxes, stock: { x: s.x, y: s.y, w: s.w, h: s.h }, gcode: g } }, "stockFit",
-      (x: unknown) => x, (x: any) => Number.isInteger(x?.outside) && Number.isFinite(x.deepest))
-    : rustOnly<{ outside: number; deepest: number }>("inputs_check", { job: { op: "stockFit", boxes, stock: { x: s.x, y: s.y, w: s.w, h: s.h }, gcode: g } }, "stockFit",
-      (x: unknown) => x, (x: any) => Number.isInteger(x?.outside) && Number.isFinite(x.deepest));
-  const n = fit.outside;
-  if (n) out.push(t("stock.outside", { n, w: mm(s.w), h: mm(s.h) }));
-  if (isMill() && s.thick > 0) {
-    const deep = -fit.deepest;
-    // bis 1 mm in die Opferplatte ist beim Durchfräsen üblich
-    if (deep > s.thick + 1) out.push(t("stock.tooDeep", { z: mm(deep), t: mm(s.thick), d: mm(deep - s.thick) }));
-  }
+  return { boxes, stock: { x: s.x, y: s.y, w: s.w, h: s.h } };
+}
+/** Nur Hinweise */
+function fitWarnings(fit: { outside: number; deepest: number }): string[] {
+  const s = ownStock(), out: string[] = [], mm = (v: number) => +v.toFixed(2);
+  if (!s) return out;
+  if (fit.outside) out.push(t("stock.outside", { n: fit.outside, w: mm(s.w), h: mm(s.h) }));
+  const deep = -fit.deepest;
+  // bis 1 mm in die Opferplatte ist beim Durchfräsen üblich
+  if (isMill() && s.thick > 0 && deep > s.thick + 1) out.push(t("stock.tooDeep", { z: mm(deep), t: mm(s.thick), d: mm(deep - s.thick) }));
   return out;
 }
 
-/** Sperrzonen (keepOut.ts): Eilfahrten anheben, Schnitte hinein melden. Mit Drehachse gibt es keine feste Fläche → nur Hinweis */
-function* zonesGen(g: string, used: any[]): PostGen<string> {
-  const zones = zonesFromShapes(zoneSource ?? appState.shapes);
-  if (!zones.length) return g;
-  if (rotary.on) { lastGcodeWarnings.push(t("ko.rotary")); return g; }
-  const dia = Math.max(0, ...used.map((s: any) => { const tl = toolForShape(s); return tl ? cutDiameter(tl) : 3; }));
-  const note = `(${ascii(tMm("gc.keepOut"))})`;
-  const r: ReturnType<typeof applyKeepOuts> = yield { cmd: "post_keepouts", args: { gcode: g, zones, radius: dia / 2, note }, ts: () => applyKeepOuts(g, zones, { radius: dia / 2, note }) };
-  if (r.raised) lastGcodeNotes.push(t("ko.raised", { n: r.raised }));
-  if (r.unsure) lastGcodeWarnings.push(t("ko.unsure"));
-  for (const h of r.hits) {
-    lastGcodeWarnings.push(t(h.kind === "cut" ? "ko.hitCut" : "ko.hitRapid", { zone: h.zone + 1, form: h.label || "?" }));
-  }
-  return r.gcode;
-}
-
-/**
- * Drehachse (Laser und Fräse): Y auf den Umfang umrechnen (Y-Anschluss) oder in eine A-Achse (Grad),
- * Bögen in Geraden, Vorschub auf der Oberfläche – siehe rotary.ts / rotaryWrap.ts
- */
-function* rotaryGcodeGen(gcode: string, shapes: any[]): PostGen<string | null> {
+/** Drehachse: Hinweise; null = so geht es nicht (Meldung ganz vorne) */
+function rotaryNotes(shapes: any[], r: Finished | null): string | null {
   const chk = rotaryCheck();
   if (chk.block) { lastGcodeWarnings.unshift(chk.block); return null; }
   if (chk.warn) lastGcodeWarnings.push(chk.warn);
@@ -381,9 +373,9 @@ function* rotaryGcodeGen(gcode: string, shapes: any[]): PostGen<string | null> {
     const deep = Math.max(0, ...shapes.map((s: any) => Math.abs(Number(s.millingDepth) || 0)));
     if (deep >= minRadius(rotary)) lastGcodeWarnings.push(t("rot.tooDeep", { d: deep, r: +minRadius(rotary).toFixed(2) }));
   }
-  const r: { gcode: string } | { error: string } = yield* rotaryGen(gcode);
-  if ("error" in r) { lastGcodeWarnings.unshift(r.error); return null; }
-  return r.gcode;
+  if (r?.rotaryError) lastGcodeWarnings.unshift(rotaryRefusal(r.rotaryError));
+  // nur ein wirklich umgerechnetes Programm
+  return r?.rotary ? r.gcode : null;
 }
 
 /** Alle Formen auf der verbrauchten Fläche lagen -> nichts zu schneiden */
@@ -403,9 +395,9 @@ function usedAreaShapes(shapes: any[]): Set<any> {
 }
 
 /** Der G-Code der Formen, sofort (generateGcode ohne Warten): Rust als WebAssembly – dieselbe Rechnung wie in der App */
-const generateGcodeInner = (shapes: any): string | null => {
+const generateGcodeInner = (shapes: any, stockUnder: Map<string, number> | null): string | null => {
   lastGcodeWarnings = []; lastThreads = []; lastSectionTools = [];
-  const g = takeInner(innerNow(shapes), shapes);
+  const g = takeInner(innerNow(shapes, stockUnder), shapes);
   return g === "empty" ? null : g;
 };
 

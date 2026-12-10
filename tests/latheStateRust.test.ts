@@ -8,9 +8,9 @@ import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import { createHash } from "node:crypto";
 import { rustNow } from "../src/wasm/rustNow.ts";
-import { DEFAULT_LATHE_TOOLS as T, type LatheJob, type LatheOp, type Pt } from "../src/lathe/turn.ts";
+import type { LatheJob, LatheOp, Pt } from "../src/lathe/turn.ts";
 import { latheToolForRust } from "../src/lathe/latheRust.ts";
-import { planLathe } from "./latheHelp.ts";
+import { DEFAULT_LATHE_TOOLS as T, planLathe } from "./latheHelp.ts";
 
 const pinned: any[] = JSON.parse(gunzipSync(readFileSync(new URL("./fixtures/lathestate-cases.json.gz", import.meta.url))).toString());
 const ops = (o: any): LatheOp[] => ([["face", "l1"], ["rough", "l1"], ["finish", "l2"], ["drill", "l4"], ["groove", "l3"], ["part", "l3"]] as any[]).map(([kind, tool]) => ({ kind, tool, on: kind in o, ...(o[kind] || {}) }));

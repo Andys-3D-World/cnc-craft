@@ -16,6 +16,9 @@ use wasm_bindgen_futures::{future_to_promise, spawn_local, JsFuture};
 thread_local! {
     static CURRENT: RefCell<Option<Rc<Lt>>> = const { RefCell::new(None) };
 }
+/// vorsichtige Schnittgeschwindigkeiten (m/min) für Wendeplatten auf kleinen Drehbänken: Kennung, vc, kc
+const MATERIALS: [(&str, f64, f64); 5] = [("alu", 150.0, 800.0), ("brass", 120.0, 900.0), ("steel", 90.0, 2000.0), ("stainless", 60.0, 2400.0), ("plastic", 150.0, 300.0)];
+
 const KEY3D: &str = "cnc_craft_lathe_3d";
 const FIELDS: [&str; 13] = [
     "stockD",
@@ -544,18 +547,12 @@ impl Lt {
             }
         }
         let mat = pget(s, "material")?;
-        let found = items(&g.v("LATHE_MATERIALS"))?.iter().find(|x| get(x, "id") == mat);
-        let kc = match found {
-            Some(f) => nn(get(&f, "kc"), 2000.into()),
-            None => 2000.into(),
-        };
+        let kc = MATERIALS.iter().find(|x| mat == x.0).map_or(2000.0, |x| x.2);
         let soft = pget(&m, "soft")?;
         let watt = n(s, "watt");
         for x in &ops {
-            let p = jnum(&g.c(
-                "powerW",
-                &[(n(j, "vc") * n(x, "vcPct") / 100.0).into(), get(x, "ap"), get(x, "feed"), kc.clone()],
-            )?);
+            // benötigte Leistung in W (Schruppen)
+            let p = n(j, "vc") * n(x, "vcPct") / 100.0 * n(x, "ap") * n(x, "feed") * kc / 60.0;
             if p > watt * 0.6 {
                 mc(&soft, "push", &[g.tw("lathe.power", &[("p", Math::round(p).into()), ("w", pget(s, "watt")?)])?])?;
             }
@@ -846,11 +843,9 @@ impl Lt {
             "xSign" => set(&out, "xSign", if *v == JsValue::from("-1") { -1 } else { 1 }),
             "material" => {
                 set(s, "material", v.clone());
-                let m = items(&self.g.v("LATHE_MATERIALS"))?
-                    .iter()
-                    .find(|x| get(x, "id") == *v)
-                    .unwrap_or(JsValue::UNDEFINED);
-                set(j, "vc", pget(&m, "vc")?);
+                if let Some(m) = MATERIALS.iter().find(|x| *v == x.0) {
+                    set(j, "vc", m.1);
+                }
                 self.tell(obj(&[("val", Array::of2(&"vc".into(), &jstr(&get(j, "vc")).into()).into())]))?;
                 self.draw_ops()?;
             }
@@ -1258,7 +1253,7 @@ fn open(g: G, log: JsValue, on_close: JsValue) -> R<()> {
         ("post", get(&s, "post")),
         ("xSign", jstr(&get(&out, "xSign")).into()),
     ]);
-    let mats: Array = items(&g.v("LATHE_MATERIALS"))?.iter().map(|m| get(&m, "id")).collect();
+    let mats: Array = MATERIALS.iter().map(|m| JsValue::from(m.0)).collect();
     let init = obj(&[("vals", vals.into()), ("sels", sels), ("tailOn", get(&j, "tailOn")), ("materials", mats.into())]);
     crate::lathew::open_lathe(&stringify(&tx.into())?, &stringify(&init)?, window_host(&l))?;
     l.show3d()?;

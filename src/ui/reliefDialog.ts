@@ -9,7 +9,7 @@ import { isMill } from "../machineMode";
 import { isClosedShape, shapeToPaths, MM_TO_PIXEL } from "../shapeTransform";
 import { loadImage, toGray } from "../importers/imageTrace";
 import { Viewer3D } from "../view3d/viewer3d";
-import { MATERIALS, materialView } from "../materialView";
+import { materials, materialView } from "../materialView";
 import { openCam3D } from "./cam3dDialog";
 import { fieldPreviewTris, fieldRange, gridFor } from "../relief/heightField.ts";
 import { grayToField, resampleGray, DEFAULT_IMAGE_RELIEF } from "../relief/imageRelief.ts";
@@ -21,7 +21,7 @@ import { loadRustUi } from "../rustUi";
 
 function host() {
   return { t, keysWithPrefix, state, isMill, isClosedShape, shapeToPaths, MM_TO_PIXEL, loadImage, toGray, newViewer: (cv: HTMLCanvasElement) => new Viewer3D(cv),
-    MATERIALS, materialView, openCam3D, fieldPreviewTris, fieldRange, gridFor, grayToField, resampleGray, DEFAULT_IMAGE_RELIEF, loopBounds, loopsToField,
+    MATERIALS: materials(), materialView, openCam3D, fieldPreviewTris, fieldRange, gridFor, grayToField, resampleGray, DEFAULT_IMAGE_RELIEF, loopBounds, loopsToField,
     buildRelief, reliefBody, reliefFromRaw, importInApp,
     invoke: async (cmd: string, body: Uint8Array) => (await import("@tauri-apps/api/core")).invoke<ArrayBuffer>(cmd, body) };
 }

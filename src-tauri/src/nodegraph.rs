@@ -37,15 +37,15 @@ pub const RUST_NODES: [&str; 39] = [
     "simplify", "frame", "filter", "measure", "mandala", "puzzle", "vent", "hinge", "boolean", "tiles", "pattern", "output", "source", "bgRemove", "curve", "adjust", "engrave", "imgSize", "mask", "dogbone", "libShape", "gear", "text",
 ];
 /// Gravurverfahren (RASTER_METHODS in raster/dither.ts)
-const RASTER_METHODS: [&str; 14] =
+pub const RASTER_METHODS: [&str; 14] =
     ["jarvis", "floyd", "stucki", "atkinson", "sierra", "bayer", "halftone", "lines", "threshold", "gray", "stipple", "spiral", "waves", "crosshatch"];
 /// Auswahllisten der Generatoren (MANDALA_EDGES, MANDALA_CENTERS, MOTIFS, PUZZLE_SHAPES, VENT_PATTERNS, HINGE_PATTERNS)
-const MANDALA_EDGES: [&str; 5] = ["round", "wavy", "petals", "zigzag", "lace"];
-const MANDALA_CENTERS: [&str; 5] = ["hole", "flower", "none", "star", "dots"];
-const MOTIFS: [&str; 10] = ["petal", "drop", "circle", "diamond", "arch", "spike", "onion", "hourglass", "capsule", "fan"];
-const PUZZLE_SHAPES: [&str; 4] = ["rect", "rounded", "oval", "heart"];
-const VENT_PATTERNS: [&str; 4] = ["hex", "round", "square", "slot"];
-const HINGE_PATTERNS: [&str; 3] = ["lines", "wave", "slots"];
+pub const MANDALA_EDGES: [&str; 5] = ["round", "wavy", "petals", "zigzag", "lace"];
+pub const MANDALA_CENTERS: [&str; 5] = ["hole", "flower", "none", "star", "dots"];
+pub const MOTIFS: [&str; 10] = ["petal", "drop", "circle", "diamond", "arch", "spike", "onion", "hourglass", "capsule", "fan"];
+pub const PUZZLE_SHAPES: [&str; 4] = ["rect", "rounded", "oval", "heart"];
+pub const VENT_PATTERNS: [&str; 4] = ["hex", "round", "square", "slot"];
+pub const HINGE_PATTERNS: [&str; 3] = ["lines", "wave", "slots"];
 /// Eigenschaften, die neue Flächen von der Vorlage übernehmen (KEEP in shapeOps.ts)
 const KEEP: [&str; 5] = ["toolId", "laserLayerId", "plasmaCutId", "millingDepth", "source"];
 

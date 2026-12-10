@@ -1,7 +1,8 @@
 // Sperrzonen für Spannpratzen
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { applyKeepOuts, isKeepOut, keepValues } from "../src/keepOut.ts";
+import { isKeepOut, keepValues } from "../src/keepOut.ts";
+import { applyKeepOuts } from "./camParts.ts"; // only in Rust (gcodefinish.rs)
 import "./rustGen.ts"; // loads the WebAssembly (keep-out zones are applied only in Rust)
 
 const rect = (x0: number, y0: number, x1: number, y1: number, height = 10, margin = 5) =>

@@ -2,7 +2,7 @@
 import "./rustGen.ts"; // loads the WebAssembly (the cutter load is calculated in Rust)
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { GCODE_REF, lineHtml, refFor, tokenize } from "../src/gcodeRef.ts";
+import { gcodeRefList, lineHtml, refFor, tokenize } from "../src/gcodeRef.ts";
 import { nextStop, scaledTime, stepLine } from "../src/sim/simStops.ts";
 import { haltLines, cutLoad } from "./camParts.ts"; // only in Rust (rules.rs)
 import { EXAMPLES, SNIPPETS } from "../src/sim/examples.ts";
@@ -43,13 +43,13 @@ test("Nachschlagen: Schreibweisen und Gruppen", () => {
   assert.equal(refFor("G", "92.1")!.id, "G92_1");
   assert.equal(refFor("X", "-3")!.id, "X");
   assert.equal(refFor("G", "187"), null);
-  assert.equal(new Set(GCODE_REF.map(r => r.id)).size, GCODE_REF.length);
+  assert.equal(new Set(gcodeRefList().map(r => r.id)).size, gcodeRefList().length);
 });
 
 test("Nachschlagen: jeder Eintrag hat in jeder Sprache einen Text", () => {
   for (const l of ["de", "en", "es", "fr", "it", "nl", "pl"]) {
     const d = JSON.parse(readFileSync(new URL(`../src/i18n/lang/${l}.json`, import.meta.url), "utf8"));
-    for (const r of GCODE_REF) assert.ok(d["gref." + r.id], `${l} gref.${r.id}`);
+    for (const r of gcodeRefList()) assert.ok(d["gref." + r.id], `${l} gref.${r.id}`);
     for (const x of EXAMPLES) assert.ok(d["sim.ex." + x.id], `${l} ${x.id}`);
     for (const x of SNIPPETS) assert.ok(d["sim.sn." + x.id], `${l} ${x.id}`);
   }

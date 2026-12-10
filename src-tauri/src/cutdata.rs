@@ -53,6 +53,22 @@ fn type_default(t: &str) -> Def {
     }
 }
 
+/// Typische Maße je Art für neue Werkzeuge und die Bilder auf den Art-Knöpfen: { art: { diameter, … } }
+fn type_defaults() -> Value {
+    let all = TOOL_TYPES.iter().map(|t| {
+        let d = type_default(t);
+        let mut m = json!({ "diameter": d.diameter, "shankDia": d.shank, "fluteLen": d.flute_len, "length": d.length, "flutes": d.flutes, "helix": d.helix, "angle": d.angle, "tipDia": d.tip, "cornerR": d.corner });
+        // Gewindefräser: Einzahn für M8 (schneidet jede Steigung); pitch zählt nur bei mehrzahnigen
+        if let (Some(p), Some(n)) = (d.pitch, d.neck) {
+            m["pitch"] = json!(p);
+            m["threadSingle"] = json!(true);
+            m["neckDia"] = json!(n);
+        }
+        (t.to_string(), m)
+    });
+    Value::Object(all.collect())
+}
+
 // ---- JavaScript-Regeln ----
 
 fn truthy(v: Option<&Value>) -> bool {
@@ -178,6 +194,40 @@ pub fn sanitize_tools(list: &Value) -> Vec<Value> {
     list.as_array()
         .map(|a| a.iter().filter(|x| truthy(Some(x)) && x.get("id").is_some_and(|i| i.is_string())).map(sanitize_tool).collect())
         .unwrap_or_default()
+}
+
+/// Werkzeuge eines neuen Programms; ramp = Eintauchwinkel (°)
+fn default_tools(names: &[String; 2], ramp: f64) -> Vec<Value> {
+    [
+        json!({ "id": "t1", "name": names[0], "type": "endmill", "diameter": 3, "shankDia": 3.175, "flutes": 1, "stepZ": 1.5, "feedrate": 1200, "rpm": 18000, "plungeFeed": 300, "rampAngle": ramp }),
+        json!({ "id": "t2", "name": names[1], "type": "endmill", "diameter": 6, "shankDia": 6, "flutes": 2, "fluteLen": 22, "length": 50, "stepZ": 2, "feedrate": 1500, "rpm": 12000, "plungeFeed": 400, "rampAngle": ramp }),
+    ]
+    .iter()
+    .map(sanitize_tool)
+    .collect()
+}
+
+/// Änderungen an den Werkzeug-Einstellungen in Grenzen – nur die Felder, die übernommen werden (materials = Kennungen)
+fn tool_settings(s: &Value, materials: &[Value]) -> Value {
+    let mut m = Map::new();
+    for (k, lo, hi) in [("minRpm", 0.0, 100000.0), ("maxRpm", 100.0, 100000.0), ("maxFeed", 10.0, 100000.0), ("spindleW", 0.0, 30000.0)] {
+        let n = plus(s.get(k));
+        if n.is_finite() {
+            m.insert(k.into(), json!(mn(hi, mx(lo, n))));
+        }
+    }
+    for (k, list) in [("rigid", ["weak", "light", "normal", "stiff"]), ("router", ["none", "makita", "dewalt", "own"])] {
+        if let Some(v) = str_in(s.get(k), &list) {
+            m.insert(k.into(), json!(v));
+        }
+    }
+    if let Some(v) = s.get("dial") {
+        m.insert("dial".into(), json!(slice16(&js_str(Some(v)), 120)));
+    }
+    if let Some(v) = s.get("material").filter(|v| materials.contains(v)) {
+        m.insert("material".into(), v.clone());
+    }
+    Value::Object(m)
 }
 
 // =====================================================================
@@ -583,6 +633,15 @@ pub enum Job {
     /// Werte eines Materials von Hand geändert: x = neue Werte, d = bisherige (vc, fzK, fzMax, ap) für ungültige Felder
     #[serde(rename = "clean")]
     Clean { x: Value, d: [f64; 4] },
+    #[serde(rename = "types")]
+    Types,
+    #[serde(rename = "defaultTools")]
+    DefaultTools { names: [String; 2], ramp: f64 },
+    #[serde(rename = "toolSet")]
+    ToolSet { s: Value, materials: Vec<Value> },
+    /// Schnittwerte einer Form prüfen (null = keine brauchbaren)
+    #[serde(rename = "cleanCut")]
+    CleanCut { x: Value },
 }
 
 pub fn run(job: &Job) -> Value {
@@ -598,6 +657,10 @@ pub fn run(job: &Job) -> Value {
             let v = clean_values(Some(x), *d);
             json!({ "vc": v[0], "fzK": v[1], "fzMax": v[2], "ap": v[3] })
         }
+        Job::Types => type_defaults(),
+        Job::DefaultTools { names, ramp } => json!(default_tools(names, *ramp)),
+        Job::ToolSet { s, materials } => tool_settings(s, materials),
+        Job::CleanCut { x } => json!(clean_cut_data(x)),
     }
 }
 

@@ -1,7 +1,7 @@
 /**
  * KNOTENGRAPH IN RUST (src-tauri/src/nodegraph.rs, sofort im Fenster als WebAssembly)
  *
- * Jeder Knoten ohne eigene `run`-Funktion (nodeDefs.ts, moreNodes.ts) rechnet hier in Rust. „Aufs Bett“ ebenso: Rust macht
+ * Jeder Knoten ohne eigene `run`-Funktion (nodeDefs.ts) rechnet hier in Rust. „Aufs Bett“ ebenso: Rust macht
  * aus dem Ergebnis eines Ausgabe-Knotens die fertigen Formen mit den Kennungen, die das Fenster vergibt.
  * Bilddaten gehen nicht durch Rust (zu lang); dort steht nur eine Nummer, danach setzt das Fenster sie wieder ein.
  * Ohne Antwort aus Rust: am Knoten steht ein Fehler, aufs Bett kommt nichts.
@@ -13,7 +13,7 @@ import { fresh } from "./nodeUtil.ts";
 import { rustNow } from "../wasm/rustNow.ts";
 
 /** Knoten-Beschreibung: ohne `run` rechnet Rust; forRust = was an den Einstellungen dafür noch dazukommt */
-export type NodeSpec = Omit<NodeDef, "run"> & { run?: NodeDef["run"]; forRust?: (p: Record<string, any>) => Record<string, any> | Promise<Record<string, any>> };
+export type NodeSpec = Omit<NodeDef, "run"> & { run?: NodeDef["run"]; forRust?: (p: Record<string, any>) => Record<string, any> };
 
 /** Bilddaten herausnehmen und wieder einsetzen; Zahlen, die JSON nicht kennt (NaN, unendlich), gehen als Text hinein */
 function pictures() {
@@ -43,7 +43,7 @@ export async function runInRust(d: NodeSpec, inp: Record<string, any>, p: Record
   const pic = pictures();
   const r = rustNow<{ out?: Record<string, any>; copies?: Copies; warn?: { key: string; vars: Record<string, any> | null } | null; error?: string }>("node_graph_node", {
     kind: d.type, nodeId: ctx.node.id, inputs: pic.lean(inp), shapesIn: d.inputs.filter(q => q.type === "shapes").map(q => q.name),
-    params: pic.lean(d.forRust ? await d.forRust(p) : p), layers: getLayers().map(l => l.id)
+    params: pic.lean(d.forRust ? d.forRust(p) : p), layers: getLayers().map(l => l.id)
   });
   if (r?.copies) r.out = { shapes: copied(r.copies, inp) };
   if (!r?.out) throw new Error(r?.error || "Rust (WebAssembly) gave no answer");

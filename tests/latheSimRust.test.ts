@@ -10,8 +10,8 @@ import assert from "node:assert/strict";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { movesFromProgram, planMoves, type TurnMove, type TurnStock } from "../src/lathe/latheSim.ts";
-import { DEFAULT_LATHE_TOOLS as T, type LatheJob, type LatheOp, type Pt } from "../src/lathe/turn.ts";
-import { latheGcode, planLathe, simText } from "./latheHelp.ts";
+import type { LatheJob, LatheOp, Pt } from "../src/lathe/turn.ts";
+import { DEFAULT_LATHE_TOOLS as T, latheGcode, planLathe, simText } from "./latheHelp.ts";
 import { parseGcodeProgram, MOVE_RAPID } from "../src/sim/gcodeParser.ts";
 import { latheSimJob } from "../src/lathe/latheSimRust.ts";
 import { latheReplay, latheSimRun } from "./camParts.ts"; // only in Rust (lathesim.rs)

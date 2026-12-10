@@ -8,7 +8,8 @@ import "./rustGen.ts"; // loads the WebAssembly (keep-out zones are applied only
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
-import { applyKeepOuts, type KeepZone } from "../src/keepOut.ts";
+import type { KeepZone } from "../src/keepOut.ts";
+import { applyKeepOuts } from "./camParts.ts"; // only in Rust (gcodefinish.rs)
 
 const dir = new URL("./fixtures/", import.meta.url);
 const read = (name: string) => readFileSync(new URL(name, dir), "utf8");

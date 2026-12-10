@@ -44,8 +44,7 @@ import { fluteFits, fluteSettings } from "./fluting.ts";
 import type { MultiPolygon, Ring } from "polygon-clipping";
 import { type XY } from "./joints.ts";
 import { shapeToPaths, shapeBounds, createPolyline, cloneShape, newId, translateShape, MM_TO_PIXEL } from "./shapeTransform.ts";
-import { extraOps, chamferSide } from "./ops.ts";
-import { rustNow, rustNowIfKnown, rustNowRaw } from "./wasm/rustNow.ts";
+import { rustNow, rustNowIfKnown, rustNowRaw, rustOnly } from "./wasm/rustNow.ts";
 
 export type SeamAxis = "x" | "y";
 /** Womit geschnitten wird: Fräser (Radius), Laser (Spalt, fährt auf der Linie) oder Plasma (Spalt, G-Code gleicht aus) */
@@ -223,9 +222,12 @@ interface Virt { src: any; op: number; mode: string; out?: string; toolId?: stri
 
 function virtuals(s: any, fallback: number): Virt[] {
   const out: Virt[] = [{ src: s, op: -1, mode: s.millingMode || "outside", toolId: s.toolId, depth: typeof s.millingDepth === "number" && Number.isFinite(s.millingDepth) ? s.millingDepth : fallback, finishAllow: s.finishAllow, millDir: s.millDir }];
-  extraOps(s).forEach((o, i) => out.push({
+  const ops = Array.isArray(s.ops) && s.ops.length ? rustOnly<any[]>("mill_ops", { ops: s.ops }, "mill ops") : [];
+  // Fase: +1 außen, −1 innen, 0 auf der Linie – aus der ersten Bearbeitung
+  const m = s.millingMode || "outside", chamferSide = m === "outside" ? 1 : ["inside", "pocket", "drill"].includes(m) ? -1 : 0;
+  ops.forEach((o, i) => out.push({
     src: s, op: i, mode: o.kind, toolId: o.toolId, depth: o.depth, finishAllow: o.finishAllow || undefined, millDir: o.millDir,
-    extra: { chamferW: o.chamferW, chamferSide: chamferSide(s), threadD: o.threadD, threadLeft: o.threadLeft, threadPitch: o.threadPitch, threadPasses: o.threadPasses, threadSpring: o.threadSpring, ...(o.kind === "cbore" ? { cboreD: o.cboreD } : {}) },
+    extra: { chamferW: o.chamferW, chamferSide, threadD: o.threadD, threadLeft: o.threadLeft, threadPitch: o.threadPitch, threadPasses: o.threadPasses, threadSpring: o.threadSpring, ...(o.kind === "cbore" ? { cboreD: o.cboreD } : {}) },
   }));
   return out;
 }

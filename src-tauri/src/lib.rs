@@ -37,6 +37,7 @@ mod vcarve;
 mod imgraster;
 mod pocket;
 mod arcfit;
+mod gcodefinish;
 mod milllead;
 mod millgcode;
 mod feedadapt;
@@ -187,6 +188,7 @@ mod update;
 mod usb_k40;
 mod vfd;
 mod workshop;
+#[allow(dead_code)] // gefahren wird im Fenster (src-ui/xyph.rs), hier nur die Tests
 mod xyprobe;
 
 use controller::MachineController;
@@ -1193,14 +1195,14 @@ fn dev_log(text: String) {
     }
 }
 
-/// SPERRZONEN (keepout.rs): derselbe Schritt, den das Fenster über den fertigen G-Code laufen lässt (applyKeepOuts in
-/// keepOut.ts). Das Fenster vergleicht die Antwort mit seinem eigenen Ergebnis (checkPost in camPost.ts).
+/// SCHRITTE NACH DEM G-CODE (gcodefinish.rs): Bogen-Glättung, Sperrzonen, Drehachse, passt es ins Rohteil?
 #[tauri::command(async)]
-fn post_keepouts(gcode: String, zones: Vec<keepout::Zone>, radius: f64, note: String) -> keepout::KeepResult {
+fn gcode_finish(gcode: String, steps: gcodefinish::Steps) -> serde_json::Value {
     let start = std::time::Instant::now();
-    let r = keepout::apply_keep_outs(&gcode, &zones, radius, &note);
+    let n = gcode.len();
+    let r = gcodefinish::finish(gcode, &steps);
     if cfg!(debug_assertions) {
-        eprintln!("keepout: {} zone(s), {} lines, {} lift(s), {} report(s) ({:.1} ms)", zones.len(), gcode.split('\n').count(), r.raised, r.hits.len(), start.elapsed().as_secs_f64() * 1000.0);
+        eprintln!("gcode finish: {n} bytes ({:.1} ms)", start.elapsed().as_secs_f64() * 1000.0);
     }
     r
 }
@@ -1731,13 +1733,6 @@ async fn rotary3d_run(request: tauri::ipc::Request<'_>) -> Result<tauri::ipc::Re
     .await
     .map_err(|e| e.to_string())??;
     Ok(tauri::ipc::Response::new(bytes))
-}
-
-/// X/Y ANTASTEN (xyprobe.rs): Ablauf und aufgezeichnete Aufrufe an die Maschine (xyProbeRec.ts). Rust fährt nichts, es spielt
-/// den Ablauf mit den Antworten nach; das Fenster vergleicht (xyProbePanel.ts).
-#[tauri::command(async)]
-fn xy_probe_check(job: xyprobe::Job, log: Option<Vec<xyprobe::Call>>) -> serde_json::Value {
-    xyprobe::run(&job, &log.unwrap_or_default())
 }
 
 /// SIMULATION MIT DREHACHSE (rotarysim.rs): das gelesene Programm als Rohdaten (rotarySimRust.ts). Das Fenster vergleicht
@@ -2404,36 +2399,6 @@ fn lathe_generate(job: lathe::Job) -> Result<lathe::Output, String> {
     Ok(out)
 }
 
-/// BOGEN-GLÄTTUNG (arcfit.rs): derselbe Schritt, den das Fenster über den fertigen Fräs-G-Code laufen lässt (fitArcs in
-/// arcFit.ts): G1-Ketten, die auf einem Bogen liegen, werden zu G2/G3.
-#[tauri::command(async)]
-fn post_arcfit(gcode: String, tol: f64) -> serde_json::Value {
-    let start = std::time::Instant::now();
-    let r = arcfit::fit_arcs(&gcode, tol);
-    if cfg!(debug_assertions) {
-        eprintln!("arcfit: {} lines -> {} lines, {} arc(s) ({:.1} ms)", r.before, r.after, r.arcs, start.elapsed().as_secs_f64() * 1000.0);
-    }
-    serde_json::json!({ "gcode": r.gcode, "before": r.before, "after": r.after, "arcs": r.arcs })
-}
-
-/// DREHACHSE (rotarywrap.rs): derselbe Schritt, den das Fenster über den fertigen G-Code laufen lässt (wrapGcode in
-/// rotaryWrap.ts). Antwort wie dort: { ok: true, lines } oder { ok: false, error, line }.
-#[tauri::command(async)]
-fn post_rotary(lines: Vec<String>, options: rotarywrap::Options) -> serde_json::Value {
-    let start = std::time::Instant::now();
-    let r = rotarywrap::wrap_gcode(&lines, &options);
-    if cfg!(debug_assertions) {
-        match &r {
-            Ok(out) => eprintln!("rotarywrap: {} lines -> {} lines ({:.1} ms)", lines.len(), out.len(), start.elapsed().as_secs_f64() * 1000.0),
-            Err((error, line)) => eprintln!("rotarywrap: refused ({error}, line {line})"),
-        }
-    }
-    match r {
-        Ok(out) => serde_json::json!({ "ok": true, "lines": out }),
-        Err((error, line)) => serde_json::json!({ "ok": false, "error": error, "line": line }),
-    }
-}
-
 /// FRÄS-G-CODE NUR AUS RUST („nur Rust“, Schritt 3): rechnet den Auftrag (millJob in camJob.ts) ohne Vergleich. Antwort:
 /// G-Code, Hinweise (Schlüssel + Werte), Gewinde, Werkzeug je Abschnitt. Fehler = Rust kann den Auftrag nicht → das
 /// Fenster rechnet selbst (gcodeRust.ts, innerInRust in cam.ts).
@@ -2559,9 +2524,7 @@ pub fn run() {
             imgraster_run,
             millgcode_make,
             dev_log,
-            post_keepouts,
-            post_rotary,
-            post_arcfit,
+            gcode_finish,
             laser_generate,
             plasma_generate,
             plotter_generate,
@@ -2603,7 +2566,6 @@ pub fn run() {
             test_card,
             snap_check,
             rotary3d_check,
-            xy_probe_check,
             rotary_sim_check,
             shape_check,
             link_check,

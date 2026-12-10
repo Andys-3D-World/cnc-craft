@@ -3,12 +3,13 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { chuckMeshes, movesFromProgram, tailMesh, toolMeshes, type Tri, type TurnMove } from "../src/lathe/latheSim.ts";
 import { latheEdge, latheOutline, latheRefDz, latheReplay, type LatheGrid } from "./camParts.ts"; // the simulation runs only in Rust (lathesim.rs)
-import { DEFAULT_LATHE_TOOLS as T, type LatheJob, type LatheOp, type Pt } from "../src/lathe/turn.ts";
-import { latheGcode, planLathe, simText } from "./latheHelp.ts";
+import type { LatheJob, LatheOp, Pt } from "../src/lathe/turn.ts";
+import { DEFAULT_LATHE_TOOLS as T, latheGcode, planLathe, simText } from "./latheHelp.ts";
 import { parseGcodeProgram } from "../src/sim/gcodeParser.ts";
-import { LATHE_PRESETS } from "../src/lathe/lathePresets.ts";
+import { lathePresets } from "../src/lathe/lathePresets.ts";
 import * as GP from "../src/sim/gcodeParser.ts";
 
+const LATHE_PRESETS = lathePresets(); // Rust table (src-wasm/lathepresets.rs)
 const near = (a: number, b: number, t = 1e-6, m = "") => assert.ok(Math.abs(a - b) <= t, `${m} ${a} ≠ ${b}`);
 const OPS: LatheOp[] = [{ kind: "face", on: true, tool: "l1" }, { kind: "rough", on: true, tool: "l1" }, { kind: "finish", on: true, tool: "l2" }, { kind: "drill", on: true, tool: "l4", depth: 12 }, { kind: "groove", on: true, tool: "l3", z: -28, width: 4, d: 14 }];
 const JOB: LatheJob = { stockD: 30, faceAllow: 1, stickOut: 60, margin: 3, allowX: 0.2, allowZ: 0.05, vc: 90, maxRpm: 1500, safeX: 3, safeZ: 5, clear: 0.5, tailOn: false, tailD: 8, tailZ: 0, ops: OPS };

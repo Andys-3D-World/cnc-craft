@@ -769,7 +769,13 @@ async fn open(g: G, log: JsValue) -> R<()> {
         return Ok(());
     }
     let mut max_r = f64::NEG_INFINITY;
-    for s in items(&g.c("expandOps", &[get(&g.v("state"), "shapes")])?)?.iter() {
+    let mut each = vec![];
+    for s in items(&get(&g.v("state"), "shapes"))?.iter() {
+        // die Form selbst und ihre weiteren Bearbeitungen (jede mit eigenem Werkzeug)
+        each.extend(items(&g.c("extraOps", &[s.clone()])?)?.iter());
+        each.push(s);
+    }
+    for s in each {
         let x = g.c("toolForShape", &[s])?;
         let r = if x.is_truthy() { jnum(&g.c("cutDiameter", &[x])?) / 2.0 } else { 1.5 };
         max_r = Math::max(max_r, r);
@@ -923,7 +929,7 @@ async fn open(g: G, log: JsValue) -> R<()> {
 }
 
 /// host: { t, ascii, tMm, keysWithPrefix, state, isMill, rotary, twoSidedOn, bedSizeMm, getTools, DEFAULT_PLUNGE, toolForShape,
-/// cutDiameter, toolNumber, probeSettings, expandOps, generateGcode, generateGcodeFull, spindleCode, toolChangeGcode, postCtx,
+/// cutDiameter, toolNumber, probeSettings, extraOps, generateGcode, generateGcodeFull, spindleCode, toolChangeGcode, postCtx,
 /// loadGcodeFromText, withPost, postedText, postFileName, postExtensions, unsupported, cutBounds, holeLines, pinHits, sections,
 /// splitProgram, checkLong, dialogCalc, smallStart, save, writeFile }
 #[wasm_bindgen]

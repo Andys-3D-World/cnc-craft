@@ -10,7 +10,7 @@ import { partsScene, cylinderScene, carveScene, cylinderCarveScene, carveAlongY 
 import { carve } from "../view3d/carveSim";
 import { generateGcodeFull } from "../cam";
 import { threadMeshes } from "../view3d/threadMesh";
-import { MATERIALS, MATERIAL_GROUPS, materialView } from "../materialView";
+import { materials, MATERIAL_GROUPS, materialView } from "../materialView";
 import { rotary } from "../rotary";
 import { isLaser, isLathe, isMill, isPlasma } from "../machineMode";
 
@@ -18,7 +18,7 @@ type Mode = "parts" | "cylinder" | "carve" | "cylCarve";
 
 function host() {
   return { t, keysWithPrefix, Viewer3D, partsScene, cylinderScene, carveScene, cylinderCarveScene, carveAlongY, carve, generateGcodeFull,
-    threadMeshes, MATERIALS, MATERIAL_GROUPS, materialView, rotary, isLaser, isLathe, isMill, isPlasma };
+    threadMeshes, MATERIALS: materials(), MATERIAL_GROUPS, materialView, rotary, isLaser, isLathe, isMill, isPlasma };
 }
 
 export function openView3D(want: "auto" | Mode = "auto") {

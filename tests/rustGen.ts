@@ -139,7 +139,7 @@ export const labelPart = (o: LabelOptions) => smallPart("label", o);
 export const keychainPart = (o: KeychainOptions) => smallPart("keychain", o);
 export const framePart = (o: FrameOptions) => smallPart("frame", o);
 
-// ---- gears (geargen.rs; src/gear.ts and src/drives.ts keep types and tables) ----
+// ---- gears (geargen.rs; src/gear.ts keeps types and tables, the belt and chain tables are Rust data) ----
 import type { GearOptions, GearResult, GearDims, XY as GearXY } from "../src/gear.ts";
 const gearPart = <T>(op: string, a: object) => rust<T>("gear_parts", { op, ...a });
 /** one or two gears like gear() used to give in the window */
@@ -152,7 +152,8 @@ export const keyFor = (d: number) => gearPart<{ key: { b: number; t2: number } |
 export const noUndercutShift = (z: number, alpha: number) => gearPart<number>("undercut", { z, alpha });
 export const boreArea = (o: Pick<GearOptions, "bore" | "boreD" | "keyAuto" | "keyW" | "keyDepth" | "flat">) =>
   gearPart<{ area: [number, number][][][]; reach: number; key: { b: number; t2: number } | null }>("bore", { o: { teeth: 20, module: 1, pressureAngle: 20, backlash: 0, shift: 0, holes: 0, pair: false, teeth2: 20, ...o } });
-import type { BeltProfile, RackOptions } from "../src/drives.ts";
+export type BeltProfile = "gt2" | "htd3m" | "htd5m" | "t5";
+export interface RackOptions { module: number; pressureAngle: number; backlash: number; teeth: number; back: number }
 export const rackOutline = (o: RackOptions) => gearPart<{ pts: GearXY[]; rootGap: number; length: number; height: number }>("rack", o);
 /** pinion on a rack: gear outline turned so a gap meets the first tooth, centre m·z/2 above the pitch line */
 export function rackPinion(o: RackOptions, z: number): { pts: GearXY[]; at: GearXY } {

@@ -6,7 +6,7 @@
  *  - Vorlagen (eigene in localStorage cnc_craft_nodegraph_tpl, Dateien *.cncgraph): nur der Ablauf –
  *    übernommene Formen werden weggelassen, damit Vorlagen klein bleiben und zu jedem Motiv passen
  */
-import { Graph, connect, createNode, sanitizeGraph } from "./graph";
+import { Graph, recipeGraph, sanitizeGraph } from "./graph";
 import { registerAllNodes } from "./nodeDefs";
 
 const KEY = "cnc_craft_nodegraph";
@@ -14,29 +14,33 @@ const TPL_KEY = "cnc_craft_nodegraph_tpl";
 export const GRAPH_FILE_FORMAT = "cnc-craft-nodegraph";
 
 let graph: Graph | null = null;
+/** Graph eines Projekts, den Rust (noch) nicht prüfen konnte: geht beim Speichern unverändert zurück in die Datei */
+let unread: any;
 
 /** Startpunkt: Quelle → Ausgabe */
 export function defaultGraph(): Graph {
   registerAllNodes();
-  const g: Graph = { nodes: [], links: [] };
-  const a = createNode("source", 40, 60)!, b = createNode("output", 420, 60)!;
-  g.nodes.push(a, b);
-  connect(g, a.id, "shapes", b.id, "shapes");
-  connect(g, a.id, "image", b.id, "image");
-  return g;
+  return recipeGraph("start");
+}
+
+/** gemerkter Graph, noch ungeprüft */
+function stored(): any {
+  if (unread !== undefined) return unread;
+  try { return JSON.parse(localStorage.getItem(KEY) || "null"); } catch { return null; } // beschädigt: neu anfangen
 }
 
 export function currentGraph(): Graph {
   if (graph) return graph;
   registerAllNodes();
-  try { graph = sanitizeGraph(JSON.parse(localStorage.getItem(KEY) || "null")); } catch { graph = { nodes: [], links: [] }; }
-  if (!graph.nodes.length) graph = defaultGraph();
+  const g = sanitizeGraph(stored());
+  graph = g.nodes.length ? g : defaultGraph();
   return graph;
 }
 
 /** Graph ersetzen (Projekt geöffnet, Vorlage geladen) */
 export function setGraph(g: Graph) {
   graph = g;
+  unread = undefined;
   rememberGraph();
 }
 
@@ -51,15 +55,22 @@ function isDefault(g: Graph): boolean {
 
 /** Fürs Projekt: der Graph oder undefined, wenn nichts gebaut wurde */
 export function graphForProject(): Graph | undefined {
-  const g = currentGraph();
+  let g: Graph;
+  try { g = currentGraph(); } catch (e) { console.warn("node graph:", e); return stored() ?? undefined; } // Speichern muss immer gehen
   return isDefault(g) ? undefined : g;
 }
 
 /** Aus dem Projekt: ohne Graph → wieder der leere Startpunkt (der Graph gehört zum Projekt) */
 export function loadProjectGraph(x: any) {
-  registerAllNodes();
-  const g = sanitizeGraph(x);
-  setGraph(g.nodes.length ? g : defaultGraph());
+  try {
+    registerAllNodes();
+    const g = sanitizeGraph(x);
+    setGraph(g.nodes.length ? g : defaultGraph());
+  } catch (e) {
+    console.warn("node graph:", e);
+    graph = null;
+    unread = x ?? null;
+  }
 }
 
 /** Kopie ohne übernommene Formen (für Vorlagen) */
@@ -74,12 +85,11 @@ export function recipeOf(g: Graph): Graph {
 export interface Recipe { name: string; graph: Graph }
 
 export function ownRecipes(): Recipe[] {
-  registerAllNodes();
-  try {
-    const list = JSON.parse(localStorage.getItem(TPL_KEY) || "[]");
-    if (!Array.isArray(list)) return [];
-    return list.filter(r => r && typeof r.name === "string").map(r => ({ name: r.name.slice(0, 80), graph: sanitizeGraph(r.graph) }));
-  } catch { return []; }
+  let list: any;
+  try { list = JSON.parse(localStorage.getItem(TPL_KEY) || "[]"); } catch { return []; }
+  if (!Array.isArray(list)) return [];
+  registerAllNodes(); // ohne Rust ein Fehler – sonst würde saveRecipe die alten Vorlagen überschreiben
+  return list.filter(r => r && typeof r.name === "string").map(r => ({ name: r.name.slice(0, 80), graph: sanitizeGraph(r.graph) }));
 }
 
 function writeRecipes(list: Recipe[]): boolean {

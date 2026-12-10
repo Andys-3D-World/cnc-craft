@@ -16,7 +16,7 @@
  * src-ui/mwflow.rs, das Fenster zeichnet src-ui/mwz.rs. Hier bleibt die gewählte Maschine (andere Teile lesen sie sofort).
  */
 import { t, T, tip, keysWithPrefix } from "../i18n/i18n";
-import { BRANDS, PROFILES, Origin } from "../machines/profiles";
+import { brands, profiles, Origin } from "../machines/profiles";
 import { setMachineMode, getMachineMode, MachineMode, MODE_CHANGED } from "../machineMode";
 import { setLaserSettings, laserSettings } from "../laserLayers";
 import { hasUsedArea, newPlate, getStock } from "../stock";
@@ -45,8 +45,10 @@ let saved: SavedMachine | null = null;
 let log: (s: string) => void = () => {};
 let redraw: () => void = () => {};
 
-const H = {
-  t, keysWithPrefix, BRANDS, PROFILES, getMachineMode, setMachineMode, MODE_CHANGED, setLaserSettings, laserSettings: () => laserSettings,
+let hostObj: Record<string, unknown> | null = null;
+/** Brücke zu Rust; erst beim ersten Gebrauch gebaut (die Tabellen kommen aus dem WebAssembly, das beim Laden der Datei noch fehlt) */
+const host = () => hostObj ??= {
+  t, keysWithPrefix, BRANDS: brands(), PROFILES: profiles(), getMachineMode, setMachineMode, MODE_CHANGED, setLaserSettings, laserSettings: () => laserSettings,
   hasUsedArea, newPlate, getStock, machine, sendAndWait, syncRuidaOptions, openUrl, selectBundledGrbl, fmtLenShort, unitName,
   getSaved: () => saved, setSaved: (m: SavedMachine | null) => { saved = m; }, log: (s: string) => log(s), redraw: () => redraw(),
 };
@@ -83,15 +85,15 @@ setRuidaOptionsProvider(() => {
  * stellt die gespeicherte Maschine wieder ein.
  */
 export function applySavedMachine() {
-  rustUiNow()?.mw_restore(H);
+  rustUiNow()?.mw_restore(host());
 }
 
 export function initMachineWizard(redrawFn: () => void, logFn: (s: string) => void) {
   redraw = redrawFn;
   log = logFn;
   const now = rustUiNow();
-  if (now) now.mw_init(H);
-  else void loadRustUi().then(ui => ui?.mw_init(H));
+  if (now) now.mw_init(host());
+  else void loadRustUi().then(ui => ui?.mw_init(host()));
 }
 
 /** Abschnitt für die rechte Seite (Reiter Fräsen/Laser/Plasma → Arbeitsbereich und Maschine → Verbindung) */
@@ -101,5 +103,5 @@ export function machineLineHtml(): string {
 
 /** Erster Start ohne gewählte Maschine: Assistent einmal von selbst öffnen. Liegt schon ein Fenster offen, beim nächsten Start */
 export function welcomeOnFirstStart() {
-  rustUiNow()?.mw_welcome(H);
+  rustUiNow()?.mw_welcome(host());
 }

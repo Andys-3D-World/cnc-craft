@@ -4,6 +4,7 @@
  * ausgegeben (styles.css @media print). Die gespeicherte Datei geht in jedem Browser, falls Drucken hier nicht klappt.
  * Was aufs Blatt kommt und das Fenster: src-ui/sheeth.rs (Ablauf), src-ui/sheetw.rs und src-tauri/src/sheetpage.rs (Seite).
  */
+import { rustOnly } from "../wasm/rustNow";
 import { readInRust } from "../importers/importRust";
 import { save } from "@tauri-apps/plugin-dialog";
 import { writeFile } from "@tauri-apps/plugin-fs";
@@ -19,7 +20,6 @@ import { parseGcodeProgram, MOVE_CUT } from "../sim/gcodeParser";
 import { motionLimits } from "../sim/motionLimits";
 import { getTool, toolForShape, toolNumber } from "../toolLibrary";
 import { slotNumber } from "../magazineStore";
-import { extraOps } from "../ops";
 import { layersUsedBy } from "../laserLayers";
 import { cutForShape } from "../plasmaCuts";
 import { isKeepOut, keepValues } from "../keepOut";
@@ -36,7 +36,7 @@ import { fmtLenU } from "../units";
 
 function host() {
   return { t, currentLanguage, keysWithPrefix, state, streamState, generateGcodeFull, machine, getMachineMode, getStock, parseGcodeProgram, MOVE_CUT,
-    motionLimits, getTool, toolForShape, toolNumber, slotNumber, extraOps, layersUsedBy, cutForShape, isKeepOut, keepValues, zonesFromShapes, limitReport,
+    motionLimits, getTool, toolForShape, toolNumber, slotNumber, extraOps: (s: any): any[] => rustOnly("mill_ops", { ops: s?.ops ?? null }, "mill ops"), layersUsedBy, cutForShape, isKeepOut, keepValues, zonesFromShapes, limitReport,
     summarizeJob, zeroPosition, activeSetup, depthWarnings, pinTool, pinWarnings, skinInfo, sideShapes, bedPiece,
     flipLine, mirrorPoint, computeSplit, splitOfBed, issueText, fmtLenU, readInRust, save, writeFile };
 }

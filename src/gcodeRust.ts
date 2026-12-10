@@ -54,6 +54,9 @@ export function askRustNow<T>(cmd: string, job: Record<string, unknown> | { no: 
   return { ok: true, r, ms: performance.now() - t0 };
 }
 
+/** Den Auftrag bauen; geht es nicht, der Grund */
+export const buildJob = <J>(make: () => J): J | { no: string } => { try { return make(); } catch (e) { return { no: "job failed: " + String(e) }; } };
+
 /** Meldung, wenn Rust einen Auftrag nicht rechnen kann (ein Bild lädt noch, ein Wert ist keine Zahl, sonst der Grund – gefiltert);
  *  t = die Übersetzung (i18n.ts), hier hereingereicht, damit diese Datei ohne die Sprachdateien läuft (Tests) */
 export function refusalText(why: string, t: (key: string, p?: Record<string, string | number>) => string): string {

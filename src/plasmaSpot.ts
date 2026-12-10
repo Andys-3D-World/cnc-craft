@@ -8,16 +8,13 @@
  *   automatic:      closed holes (cut on the inside) up to `spotMax` mm are spotted, everything else is cut.
  *                   spotMax 0 = automatic spotting off, so drawings without these settings give the same G-code as before.
  *
- * The decision is worked out only in Rust (plasmaspot.rs, via plasmaCam.ts shapeOp); here the setting and its limits.
+ * The decision is worked out only in Rust (plasmaspot.rs, via plasmaCam.ts shapeOp); here the setting of a shape.
  * No machine code in here – plasmaCam.ts writes the G-code.
  */
 import { rustNow } from "./wasm/rustNow.ts";
 
 export type PlasmaOp = "auto" | "cut" | "spot" | "skip";
 export const PLASMA_OPS: PlasmaOp[] = ["auto", "cut", "spot", "skip"];
-
-/** Spot time: at least 20 ms (shorter and no arc starts), at most 2 s (longer burns a hole) */
-export const SPOT_MS_MIN = 20, SPOT_MS_MAX = 2000;
 
 let warned = false;
 /** Setting of the shape, cleaned (it can come from a project file) – only Rust decides (plasmaspot.rs); without an answer "auto" */

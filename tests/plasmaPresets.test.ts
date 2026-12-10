@@ -1,7 +1,9 @@
 // Tests für die Plasma-Material-Vorlagen – laufen mit `npm test`
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { PLASMA_PRESETS, PLASMA_AMPS } from "../src/plasmaPresets.ts";
+import "./rustGen.ts"; // loads the WebAssembly (the preset table is Rust data)
+import { plasmaPresets, plasmaAmps } from "../src/plasmaPresets.ts";
+const PLASMA_PRESETS = plasmaPresets(), PLASMA_AMPS = plasmaAmps();
 
 test("Kennungen eindeutig, alle Werte sinnvoll", () => {
   assert.equal(new Set(PLASMA_PRESETS.map(p => p.id)).size, PLASMA_PRESETS.length);

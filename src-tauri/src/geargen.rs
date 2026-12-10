@@ -416,6 +416,29 @@ fn belt(profile: &str) -> Option<Belt> {
     Some(Belt { pitch, pld2, depth, w_top, w_bot, r })
 }
 
+/// Die Antriebs-Tabellen fürs Fenster (früher src/drives.ts): Riemenprofile, ihre Maße und die Rollenketten.
+/// Riemen: Teilung P, 2u (Außen-Ø = Teilkreis − 2u, u = Abstand Teillinie–Riemen-Unterseite), Rillentiefe h, halbe Breite
+/// oben/unten, Rundung im Grund. Die Rillen sind eine Näherung des Riemenprofils (Flanken + gerundeter Grund) – für
+/// Lasern/Fräsen genau genug, vorher eine Probe mit dem eigenen Riemen machen. Auf Wunsch zwei Bordscheiben (Ø + 4 mm).
+/// Kettenrad (Rollenkette nach ISO 606): Teilkreis D = p / sin(180°/z), Rollenbett-Radius ri = 0,505·d1 + 0,069·∛d1,
+/// Kopfkreis ≈ p·(0,6 + cot(180°/z)); Zahnflanken: Kreis um die Nachbarrolle mit Radius p − ri.
+#[allow(dead_code)] // nur das Fenster (Befehl `table`) fragt danach
+pub fn drives_table() -> Value {
+    let mut belts = serde_json::Map::new();
+    for name in BELT_PROFILES {
+        let b = belt(name).expect("Riemenprofil");
+        belts.insert(
+            name.to_string(),
+            json!({ "pitch": b.pitch, "pld2": b.pld2, "depth": b.depth, "wTop": b.w_top, "wBot": b.w_bot, "r": b.r }),
+        );
+    }
+    let chains: Vec<Value> = CHAINS.iter().map(|c| json!({ "id": c.0, "p": c.1, "d1": c.2 })).collect();
+    json!({ "beltProfiles": BELT_PROFILES, "belts": belts, "chains": chains })
+}
+
+/// Riemenprofile in der Reihenfolge der Liste im Fenster
+pub const BELT_PROFILES: [&str; 4] = ["gt2", "htd3m", "htd5m", "t5"];
+
 /// Riementeilung eines Profils (für den Hinweis im Fenster)
 #[allow(dead_code)] // nur das Fenster (src-ui/gear.rs) fragt danach
 pub fn belt_pitch(profile: &str) -> Option<f64> {
@@ -459,7 +482,7 @@ fn pulley_area(b: &Belt, z: f64) -> Result<Multi, String> {
     clip(Op::Difference, &geoms)
 }
 
-/// Kette: Kennung, Teilung p, Rollen-Ø d1 (CHAINS in drives.ts)
+/// Kette: Kennung, Teilung p, Rollen-Ø d1 – gängige Rollenketten (ISO 606 / DIN 8187/8188), früher src/drives.ts
 pub const CHAINS: [(&str, f64, f64); 10] = [
     ("04C", 6.35, 3.3),
     ("05B", 8.0, 5.0),

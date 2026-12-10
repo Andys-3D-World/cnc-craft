@@ -8,7 +8,7 @@
  * Starting, Rust's progress events, error texts and the USB list run in Rust (src-ui/pltsend.rs); stopping stays here.
  */
 import { t } from "./i18n/i18n";
-import { cleanSend, type SendSettings } from "./plotterCore";
+import { rustOnly } from "./wasm/rustNow";
 import { loadRustUi, rustUiNow } from "./rustUi";
 
 const KEY = "cnc_craft_plotter_send";
@@ -24,11 +24,11 @@ export interface SendState {
 
 export const sendState: SendState = { sending: false, sent: 0, total: 0, waiting: false, port: "" };
 
-export let sendSettings: SendSettings = loadSend();
-
-function loadSend(): SendSettings {
-  try { return cleanSend(JSON.parse(localStorage.getItem(KEY) || "null")); } catch { return cleanSend(null); }
-}
+export interface SendSettings { port: string; baud: number; flow: "software" | "hardware" | "none" }
+/** port, baud and flow control: checked in src-wasm/plotset.rs */
+const cleanSend = (raw: unknown): SendSettings => rustOnly("plotter_set", { op: "send", raw }, "plotter send");
+/** filled by initPlotterSend() at start */
+export let sendSettings: SendSettings = { port: "", baud: 9600, flow: "software" };
 
 export function setSendSettings(p: Partial<SendSettings>) {
   sendSettings = cleanSend({ ...sendSettings, ...p });
@@ -62,6 +62,7 @@ async function uiWait(): Promise<any | null> {
 /** At start: where messages go, and listen to Rust's events */
 export function initPlotterSend(logFn: (s: string) => void) {
   log = logFn;
+  try { sendSettings = cleanSend(JSON.parse(localStorage.getItem(KEY) || "null")); } catch { sendSettings = cleanSend(null); }
   void loadRustUi().then(() => ui());
 }
 

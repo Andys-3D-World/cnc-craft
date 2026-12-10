@@ -2,9 +2,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import "./rustGen.ts"; // loads the WebAssembly (the values for the own laser come only from Rust, rules.rs)
-import { PRESETS, LASER_KINDS, type LaserKind, type LaserPreset, type PresetValues } from "../src/laserPresets.ts";
+import { laserPresets, LASER_KINDS, type LaserKind, type LaserPreset, type PresetValues } from "../src/laserPresets.ts";
 import { rustNow } from "../src/wasm/rustNow.ts";
 
+const PRESETS = laserPresets(); // Rust table (src-wasm/laserpresets.rs)
 const presetValues = (p: LaserPreset, kind: LaserKind, watt: number) =>
   rustNow<(PresetValues | null)[]>("rules_check", { calls: [["presetValues", p, kind, watt]] })![0];
 

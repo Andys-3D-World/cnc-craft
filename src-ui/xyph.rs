@@ -1,184 +1,152 @@
-//! X/Y ANTASTEN: ABLAUF EINES VERSUCHS IN RUST – vorher xyWhat/xyAttempt/setZero in src/ui/xyProbePanel.ts.
+//! X/Y ANTASTEN: ABLAUF EINES VERSUCHS.
 //!
 //! Ein Versuch: Ecke außen/innen, Bohrung, Kante oder Mitte aus zwei Seiten antasten, danach den Nullpunkt setzen.
-//! Die Fahrten selbst (probeEdge, probeHole, probe…Corner in xyProbe.ts) und der Stopp (abortProbe) bleiben in TS und
-//! werden nur gerufen – der Stopp wartet nie auf Rust. Jede Messung wird aufgezeichnet und von xyprobe.rs nachgespielt
-//! (nur Vergleich). Den Nullpunkt-Befehl rechnet xyprobe.rs; ohne Antwort wird nichts gesendet.
+//! Die Fahrten rechnet xyprobe.rs, gesendet wird über pseq.rs (Machine). Der Stopp (abortProbe in src/probe.ts) wartet
+//! nicht auf diesen Ablauf: er schickt den Jog-Abbruch sofort, danach kommt hier keine Fahrt mehr.
 //! Gestartet wird ein Versuch nur aus dem Abschnitt nach der Rückfrage (xyprobew.rs).
-//! host: t, machine, guard, step, xyIO, settled, freshStatus, probeEdge, probeHole, probeInnerCorner, probeOuterCorner,
-//! SIDE_OF, XYFail, recordXY, checkAfterNow, importInApp, checkImport, rustOnly, o (Einstellungen des Abschnitts).
-use crate::edcmd::{aw, jstr};
-use crate::fixw::{get, obj};
+//! host: t, machine, guard, step, settled, freshStatus, probeReady, o (Einstellungen des Abschnitts).
+use crate::edcmd::{aw, jnum, jstr};
+use crate::fixw::{fixed, get};
 use crate::gglue::*;
-use js_sys::{Array, Object, Reflect};
+use crate::pseq::Machine;
+use crate::xyprobe::{self, Corner, Fail, XYOpts};
+use js_sys::{Object, Reflect};
 use wasm_bindgen::prelude::*;
 
-/// `e instanceof cls`
-fn instance_of(e: &JsValue, cls: &JsValue) -> bool {
-    if !(e.is_object() || e.is_function()) || !cls.is_function() {
-        return false;
+/// Warum ein Versuch nicht klappte: ein Grund mit eigenem Text (xyp.err.…) oder ein Fehler aus dem Fenster
+enum Err {
+    Why(&'static str),
+    Js(JsValue),
+}
+impl From<JsValue> for Err {
+    fn from(e: JsValue) -> Self {
+        Err::Js(e)
     }
-    let proto = get(cls, "prototype");
-    let mut p: JsValue = Object::get_prototype_of(e).into();
-    while !p.is_null() && !p.is_undefined() {
-        if p == proto {
-            return true;
-        }
-        p = Object::get_prototype_of(&p).into();
-    }
-    false
 }
-/// `v.toFixed(2)`
-fn n2(v: &JsValue) -> R<JsValue> {
-    mc(v, "toFixed", &[2.into()])
-}
-fn f1(f: impl Fn(JsValue) -> JsValue + 'static) -> JsValue {
-    Closure::<dyn Fn(JsValue) -> JsValue>::new(f).into_js_value()
-}
+type X<T> = Result<T, Err>;
 
-fn check_run(g: &G, args: JsValue, want: JsValue) -> R<()> {
-    let ok = g.c("checkAfterNow", &["xy_probe_check".into(), args.clone(), want.clone(), "xyProbe".into()])?;
-    if !ok.is_truthy() && g.c("importInApp", &[])?.is_truthy() {
-        g.c("checkImport", &["xy_probe_check".into(), args, want])?;
+/// Fahrten über die echte Verbindung (pseq.rs)
+async fn drive<T>(g: &G, run: impl AsyncFnOnce(&mut Machine) -> Result<T, Fail>) -> X<T> {
+    // der Antast-Teil (pseq.rs) meldet sich beim ersten Gebrauch an
+    if !g.c("probeReady", &[])?.is_truthy() {
+        return Err(Err::Why("lost"));
     }
-    Ok(())
-}
-/// Antasten mit Aufzeichnung: jeder Aufruf geht unverändert an die Maschine; danach vergleicht Rust (nur Vergleich)
-async fn checked(g: &G, job: JsValue, run: impl FnOnce(JsValue) -> R<JsValue>) -> R<JsValue> {
-    let rec = g.c("recordXY", &[g.v("xyIO")])?;
-    let r: R<JsValue> = async { aw(run(pget(&rec, "io")?)?).await }.await;
-    let args = || -> R<JsValue> { Ok(obj(&[("job", job.clone()), ("log", pget(&rec, "log")?)])) };
-    match r {
-        Ok(v) => {
-            match args().and_then(|a| check_run(g, a, obj(&[("ok", v.clone())]))) {
-                Ok(()) => Ok(v),
-                // wie bisher: ein Fehler beim Vergleich landet im catch-Zweig
-                Err(e) => {
-                    check_run(g, args()?, obj(&[("err", fail_code(g, &e)?)]))?;
-                    Err(e)
-                }
-            }
-        }
-        Err(e) => {
-            check_run(g, args()?, obj(&[("err", fail_code(g, &e)?)]))?;
-            Err(e)
-        }
-    }
-}
-fn fail_code(g: &G, e: &JsValue) -> R<JsValue> {
-    Ok(if instance_of(e, &g.v("XYFail")) { pget(e, "code")? } else { "error".into() })
+    let mut m = Machine { err: JsValue::UNDEFINED };
+    run(&mut m).await.map_err(|e| match e {
+        Fail::Code(c) => Err::Why(c),
+        Fail::Other => Err::Js(m.err.clone()),
+        Fail::Replay(t) => Err::Js(t.into()),
+    })
 }
 fn mpos(g: &G, i: u32) -> R<JsValue> {
     at(&pget(&pget(&g.v("machine"), "status")?, "mpos")?, i)
 }
 /// Nullpunkt setzen: gemessen wurde found, die Spitze steht still; Versatz aus der frischen Position
-async fn set_zero(g: &G, found: JsValue, val: &JsValue) -> R<bool> {
+async fn set_zero(g: &G, found: (Option<f64>, Option<f64>), val: (f64, f64)) -> R<bool> {
     if !aw(g.c("settled", &[])?).await?.is_truthy() {
         return Ok(false);
     }
     aw(g.c("freshStatus", &[])?).await?;
-    let pos = obj(&[("x", mpos(g, 0)?), ("y", mpos(g, 1)?)]);
-    // Nullpunkt-Befehl: nur Rust (xyprobe). Ohne Antwort ein Fehler – der Ablauf fängt ihn ab, es wird nichts gesendet
-    let job = obj(&[("job", obj(&[("kind", "zero".into()), ("pos", pos), ("found", found), ("val", val.clone())]))]);
-    let ok = f1(|x: JsValue| (x.is_null() || x.is_string()).into());
-    let line = g.c("rustOnly", &["xy_probe_check".into(), job, "zeroLine".into(), f1(|r| r), ok])?;
-    if !line.is_truthy() {
+    let pos = (jnum(&mpos(g, 0)?), jnum(&mpos(g, 1)?));
+    // ohne gültige Lage wird nichts gesendet
+    if !(pos.0.is_finite() && pos.1.is_finite() && val.0.is_finite() && val.1.is_finite()) {
         return Ok(false);
     }
+    let Some(line) = xyprobe::zero_line(pos, found, val) else { return Ok(false) };
     if !aw(g.c("step", &["G21".into()])?).await?.is_truthy() {
         return Ok(false);
     }
-    Ok(aw(g.c("step", &[line])?).await?.is_truthy())
+    Ok(aw(g.c("step", &[line.into()])?).await?.is_truthy())
 }
-fn side_key(g: &G, dir: &JsValue) -> JsValue {
-    Reflect::get(&g.v("SIDE_OF"), dir).unwrap_or(JsValue::UNDEFINED)
+/// Kante → Seite: nach +X getastet ist die linke Seite usw.
+pub fn side_of(dir: &str) -> &'static str {
+    match dir {
+        "xp" => "left",
+        "xn" => "right",
+        "yp" => "front",
+        "yn" => "back",
+        _ => "",
+    }
 }
 
 /// Der Ablauf, der die Maschine fährt
-async fn what(g: &G, st: &JsValue, log: &JsValue) -> R<bool> {
+async fn what(g: &G, st: &JsValue, log: &JsValue) -> X<bool> {
     let o = g.v("o");
-    let val = obj(&[("x", pget(&o, "vx")?), ("y", pget(&o, "vy")?)]);
-    let opts = obj(&[("tip", pget(&o, "tip")?), ("side", pget(&o, "side")?), ("search", pget(&o, "search")?), ("along", pget(&o, "along")?)]);
-    let kind = pget(&o, "kind")?;
-    if kind == JsValue::from("outer") || kind == JsValue::from("inner") {
-        let corner: JsValue = Object::assign(&Object::new(), &Object::from(pget(&o, "corner")?)).into();
-        let job = obj(&[("kind", kind.clone()), ("corner", corner.clone()), ("opts", opts.clone())]);
-        let f = if kind == JsValue::from("outer") { "probeOuterCorner" } else { "probeInnerCorner" };
-        let r = checked(g, job, |io| g.c(f, &[io, corner, opts])).await?;
-        if !set_zero(g, r, &val).await? {
+    let of = |k: &str| jnum(&get(&o, k));
+    let val = (of("vx"), of("vy"));
+    let opts = XYOpts { tip: of("tip"), side: of("side"), search: of("search"), along: of("along") };
+    let kind = jstr(&get(&o, "kind"));
+    let n2 = |v: f64| JsValue::from(fixed(v, 2));
+    if kind == "outer" || kind == "inner" {
+        let c = get(&o, "corner");
+        let corner = Corner { cx: jnum(&get(&c, "cx")), cy: jnum(&get(&c, "cy")) };
+        let outer = kind == "outer";
+        let (x, y) = drive(g, async |m| {
+            if outer {
+                xyprobe::probe_outer_corner(m, corner, &opts).await
+            } else {
+                xyprobe::probe_inner_corner(m, corner, &opts).await
+            }
+        })
+        .await?;
+        if !set_zero(g, (Some(x), Some(y)), val).await? {
             return Ok(false);
         }
-        set(st, "result", g.tw("xyp.doneCorner", &[("x", n2(&pget(&o, "vx")?)?), ("y", n2(&pget(&o, "vy")?)?)])?);
-    } else if kind == JsValue::from("hole") {
-        let job = obj(&[("kind", "hole".into()), ("opts", opts.clone())]);
-        let r = checked(g, job, |io| g.c("probeHole", &[io, opts])).await?;
-        if !set_zero(g, r.clone(), &val).await? {
+        set(st, "result", g.tw("xyp.doneCorner", &[("x", n2(of("vx"))), ("y", n2(of("vy")))])?);
+    } else if kind == "hole" {
+        let (x, y, w, h) = drive(g, async |m| xyprobe::probe_hole(m, &opts).await).await?;
+        if !set_zero(g, (Some(x), Some(y)), val).await? {
             return Ok(false);
         }
-        let text = g.tw(
-            "xyp.doneHole",
-            &[("w", n2(&pget(&r, "w")?)?), ("h", n2(&pget(&r, "h")?)?), ("x", n2(&pget(&o, "vx")?)?), ("y", n2(&pget(&o, "vy")?)?)],
-        )?;
-        set(st, "result", text);
+        set(st, "result", g.tw("xyp.doneHole", &[("w", n2(w)), ("h", n2(h)), ("x", n2(of("vx"))), ("y", n2(of("vy")))])?);
     } else {
-        let dir = pget(&o, "dir")?;
-        let job = obj(&[("kind", "edge".into()), ("dir", dir.clone()), ("opts", opts.clone())]);
-        let e = checked(g, job, |io| g.c("probeEdge", &[io, dir, opts])).await?;
-        let d = pget(&o, "dir")?;
-        // o.dir[0] === "x"
-        let is_x = d.is_string() && jstr(&d).starts_with('x');
+        let dir = jstr(&get(&o, "dir"));
+        let e = drive(g, async |m| xyprobe::probe_edge(m, &dir, &opts).await).await?;
+        // die Richtung kann inzwischen eine andere sein (Klick in die Skizze ist beim Fahren gesperrt)
+        let is_x = dir.starts_with('x');
         let axis: JsValue = if is_x { "X" } else { "Y" }.into();
-        let v_of = |o: &JsValue| pget(o, if is_x { "vx" } else { "vy" });
-        if pget(&o, "kind")? == JsValue::from("edge") {
-            let found = obj(&[(if is_x { "x" } else { "y" }, e)]);
-            if !set_zero(g, found, &val).await? {
+        let v_key = if is_x { "vx" } else { "vy" };
+        let on_axis = |v: f64| if is_x { (Some(v), None) } else { (None, Some(v)) };
+        if jstr(&get(&o, "kind")) == "edge" {
+            if !set_zero(g, on_axis(e), val).await? {
                 return Ok(false);
             }
-            set(st, "result", g.tw("xyp.doneEdge", &[("axis", axis), ("v", n2(&v_of(&o)?)?)])?);
+            set(st, "result", g.tw("xyp.doneEdge", &[("axis", axis), ("v", n2(of(v_key)))])?);
         } else {
             // neu referenziert: die alten Maschinen-Koordinaten gelten nicht mehr
             let home = pget(&g.v("machine"), "homeState")?;
             if pget(st, "homeAt")? != home {
                 set(st, "sides", Object::new());
             }
-            set(st, "homeAt", pget(&g.v("machine"), "homeState")?);
-            let sides = pget(st, "sides")?;
-            Reflect::set(&sides, &side_key(g, &pget(&o, "dir")?), &e)?;
-            let copy: JsValue = Object::assign(&Object::new(), &Object::from(pget(st, "sides")?)).into();
-            let job = obj(&[("job", obj(&[("kind", "sides".into()), ("s", copy)]))]);
-            let c = g.c("rustOnly", &["xy_probe_check".into(), job, "sidesCentre".into(), f1(|r| r), f1(|_| true.into())])?;
+            set(st, "homeAt", home);
+            let side = side_of(&dir);
+            set(&get(st, "sides"), side, e);
+            let s_of = |k: &str| get(&get(st, "sides"), k).as_f64();
+            let c = xyprobe::sides_centre(s_of("left"), s_of("right"), s_of("front"), s_of("back"));
             // sobald zwei gegenüberliegende Seiten da sind, ist diese Achse fertig
-            let done = pget(&c, if is_x { "x" } else { "y" })?;
-            if !done.is_undefined() {
-                let found = obj(&[(if is_x { "x" } else { "y" }, pget(&c, if is_x { "x" } else { "y" })?)]);
-                if !set_zero(g, found, &val).await? {
+            let done = c[if is_x { "x" } else { "y" }].as_f64();
+            if let Some(v) = done {
+                if !set_zero(g, on_axis(v), val).await? {
                     return Ok(false);
                 }
-            }
-            if done.is_undefined() {
-                let s = pget(st, "sides")?;
-                let both = if is_x {
-                    !pget(&s, "left")?.is_undefined() && !pget(&s, "right")?.is_undefined()
-                } else {
-                    !pget(&s, "front")?.is_undefined() && !pget(&s, "back")?.is_undefined()
-                };
+            } else {
+                let both = if is_x { ["left", "right"] } else { ["front", "back"] }.iter().all(|k| s_of(k).is_some());
                 if both {
-                    Reflect::delete_property(&Object::from(pget(st, "sides")?), &side_key(g, &pget(&o, "dir")?))?;
-                    return Err(Reflect::construct(&g.v("XYFail").into(), &Array::of1(&"size".into()))?);
+                    Reflect::delete_property(&Object::from(pget(st, "sides")?), &side.into())?;
+                    return Err(Err::Why("size"));
                 }
             }
-            let text = if done.is_undefined() {
-                let side = g.t(&format!("xyp.side.{}", jstr(&side_key(g, &pget(&o, "dir")?))))?;
+            let text = if done.is_none() {
+                let side = g.t(&format!("xyp.side.{side}"))?;
                 g.tw("xyp.sideOk", &[("side", side)])?
             } else {
-                let w = pget(&c, if is_x { "w" } else { "h" })?;
-                g.tw("xyp.doneMid", &[("axis", axis), ("w", n2(&w)?), ("v", n2(&v_of(&o)?)?)])?
+                let w = c[if is_x { "w" } else { "h" }].as_f64().unwrap_or(f64::NAN);
+                g.tw("xyp.doneMid", &[("axis", axis), ("w", n2(w)), ("v", n2(of(v_key)))])?
             };
             set(st, "result", text);
             // nächste noch fehlende Seite vorschlagen
-            let s = pget(st, "sides")?;
             for d in ["xp", "xn", "yp", "yn"] {
-                if Reflect::get(&s, &side_key(g, &d.into()))?.is_undefined() {
+                if s_of(side_of(d)).is_none() {
                     set(&o, "dir", d);
                     break;
                 }
@@ -200,7 +168,10 @@ pub fn xyp_attempt(host: JsValue, st: JsValue, log: JsValue) -> JsValue {
         let r = match what(&g, &st, &log).await {
             Ok(b) => Ok(JsValue::from(b)),
             Err(e) => (|| -> R<JsValue> {
-                let text = if instance_of(&e, &g.v("XYFail")) { g.t(&format!("xyp.err.{}", jstr(&pget(&e, "code")?)))? } else { jstr(&e).into() };
+                let text = match &e {
+                    Err::Why(c) => g.t(&format!("xyp.err.{c}"))?,
+                    Err::Js(e) => jstr(e).into(),
+                };
                 set(&st, "result", text);
                 let msg = format!("[X/Y] {}", jstr(&pget(&st, "result")?));
                 fcall(&log, &JsValue::NULL, &[msg.into()], "log")?;
