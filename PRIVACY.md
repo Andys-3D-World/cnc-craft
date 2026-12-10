@@ -9,7 +9,7 @@ user or the person installing or operating it. The only exceptions are:
 
 - **Update check:** once a day CNC Craft asks the public GitHub API (`api.github.com`) for the latest release
   version. No data about the user, their drawings or machines is sent; GitHub only sees the usual connection data
-  (IP address). It can be turned off in the app: ⓘ (top right) → “Check automatically on start”.
+  (IP address). It can be turned off in the app: ⓘ (top right) → “Check automatically at start”.
 - **The user's own devices:** connections to CNC machines (USB, Telnet/Wi-Fi), cameras and the 📡 network search
   only go to devices in the user's own local network and only when the user starts them.
 - **Installing an update:** only when the user clicks “Update now”, the new version is downloaded from

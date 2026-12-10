@@ -2,20 +2,25 @@
 
 🇬🇧 [English](README.md) · 🇩🇪 **Deutsch** · 🌐 **Webseite: [andys-3d-world.github.io/cnc-craft/de](https://andys-3d-world.github.io/cnc-craft/de/)**
 
-Open-Source-Programm für **Laser, CNC-Fräse und Plasma** – Design, CAM und Maschinensteuerung in einem
-(kein Wechseln mehr zwischen drei Programmen). Läuft auf macOS, Windows und Linux.
+Open-Source-Programm für **Laser, CNC-Fräse und Plasma** (auch für Schneide- und Stiftplotter und, als erste Stufe, für
+die Drehbank) – Design, CAM und Maschinensteuerung in einem, kein Wechseln mehr zwischen drei Programmen.
+Läuft auf macOS, Windows und Linux. Größtenteils in Rust geschrieben.
 
 **Status: 0.5.1 Beta (Vorabversion für Tester; letzte reguläre Version 0.4.10)** – bitte testen, Fehler melden, und Maschinen zuerst ohne Werkstück / mit wenig Leistung ausprobieren.
+Die Bilder zeigen den aktuellen Entwicklungsstand.
 
 ![CNC Craft – Zeichnen und Fräsbahnen](docs/screenshots/01-design-fraese.png)
 
 ## Was es kann
 
 **Zeichnen & Import**
-- Zeichenwerkzeuge mit Bézier-Kurven und Knotenbearbeitung, Text mit 26+ Schriften, Einlinien-Schriften und allen
+- Zeichenwerkzeuge mit Bézier-Kurven und Knotenbearbeitung, Text mit 110+ Schriften, Einlinien-Schriften und allen
   Systemschriften, Maße und Bedingungen, Verschmelzen und Ritzen, Muster, Vervielfältigen / „Bett füllen“,
   verknüpfte Kopien, die dem Original folgen, Verschachteln (auch in Reststücke)
-- Formen-Bibliothek, QR-Codes, Strichcodes, Seriennummern und variabler Text, mehrere Betten pro Projekt (wie Druckplatten im Slicer)
+- Wie im CAD-Programm: genaue Maße beim Zeichnen eintippen, Befehlszeile, Fangpunkte, Skizzen-Bedingungen, Verbinden,
+  Strecken, Ecken- und Versatz-Werkzeuge
+- Formen-Bibliothek, QR-Codes, Strichcodes, Seriennummern und variabler Text
+- Mehrere Betten pro Projekt (wie Druckplatten im Slicer), jedes mit eigener Maschinenart
 - **Generatoren:** Boxen mit Fingerzinken (20 Arten, mit 3D-Ansicht), Puzzles, Deko-Anhänger für jede Jahreszeit
   (Weihnachten, Ostern, Halloween, Frühling, Sommer, Herbst, Liebe – auch zweilagig mit Landschaft),
   3D-Steckanhänger, Wort-Kachel-Anhänger, Schattenboxen / Lichterbögen mit LED-Ausschnitten und Ständer, Buchstaben-Topper,
@@ -28,7 +33,8 @@ Open-Source-Programm für **Laser, CNC-Fräse und Plasma** – Design, CAM und M
 - Großes Teil in Stücke mit Fugen teilen (Puzzle, Finger oder stumpf) – Fräse, Laser und Plasma
 - Lange Platten in Abschnitten fräsen und an Passstiften weiterschieben (Fräse)
 - Rohteil mit eigenen Maßen und feste Spannplätze (Schraubstock, Anschlag): Nullpunkt mit einem Klick, ohne Fahrt
-- Entwurf auch in 3D, mit dem Fräsergebnis unter der Zeichnung; Werkzeugmagazin mit Plätzen (automatisch noch ungetestet)
+- Entwurf auch in 3D, mit dem Fräsergebnis unter der Zeichnung; einfache 3D-Körper aus der Zeichnung (Extrudieren)
+- Werkzeugmagazin mit Plätzen (automatisch noch ungetestet)
 - Drehbank (erste Stufe, noch an keiner echten Drehbank getestet): Planen, Schruppen, Schlichten, Einstiche, Bohren, Abstechen
 - 3D-Ansicht der fertigen Teile, Node-Graph für wiederverwendbare Abläufe
 
@@ -62,6 +68,9 @@ Open-Source-Programm für **Laser, CNC-Fräse und Plasma** – Design, CAM und M
   abtasten, Höhenregelung (THC), Ausfahrbahnen, Wärme verteilen, Einstichzähler, schiefe Platten ausrichten
 - Kürzeste Schnittreihenfolge, Eilfahrten umfahren fertige Teile, Restplatten-Verwaltung (verbrauchte Fläche wird
   nicht nochmal geschnitten)
+
+**Plotter**
+- Schneideplotter mit Schleppmesser (Versatz und Eindrehen an Ecken werden gerechnet) und Stiftplotter, über HPGL oder G-Code
 
 **Simulation**
 - 3D-Simulation auf der Grafikkarte – flüssig auch mit Millionen Bewegungen – mit Zeit, Weg und Kostenrechner
@@ -153,13 +162,15 @@ sudo usermod -aG uucp $USER        # Arch, CachyOS, Manjaro
 
 | | |
 |---|---|
-| ![3D-Simulation](docs/screenshots/02-simulation.png) <br> **Simulation** – Fräsbahnen in 3D, Zeit und G-Code | ![Laser](docs/screenshots/03-laser.png) <br> **Laser** – Ebenen: Gravieren (Fläche) und Schneiden |
+| ![3D-Simulation](docs/screenshots/02-simulation.png) <br> **Simulation** – zusehen, wie das Material weggefräst wird, mit Zeit und G-Code | ![Laser](docs/screenshots/03-laser.png) <br> **Laser** – Ebenen: Gravieren (Fläche) und Schneiden |
 | ![Plasma](docs/screenshots/04-plasma.png) <br> **Plasma** – Schnitte, Einstichpunkte und Anfahrbahnen | ![Anschlussplan](docs/screenshots/05-anschluesse.png) <br> **Anschlussplan** – Jumper für Mikroschritte und zweiten Y-Motor |
 | ![MKS DLC32 MAX](docs/screenshots/06-mks-max.png) <br> **MKS DLC32 MAX** – wie das echte Board | ![Externe Treiber](docs/screenshots/07-extern.png) <br> **Externe Treiber** – TB6600 / DM542, Maus aufs Kabel hebt es hervor |
 | ![Bildgravur](docs/screenshots/08-bildgravur.png) <br> **Bildgravur** – Fotos mit Vorher/Nachher-Vorschau | ![Materialansicht](docs/screenshots/09-materialansicht.png) <br> **Materialansicht** – Ergebnis auf Holz, Schiefer oder Acryl |
-| ![Formen-Werkzeuge](docs/screenshots/10-formen.png) <br> **Formen-Werkzeuge** – Verschmelzen, Maße, Bézier-Kurven | ![Mehrere Betten](docs/screenshots/11-betten.png) <br> **Mehrere Betten** – ein Projekt, mehrere Platten |
+| ![Formen-Werkzeuge](docs/screenshots/10-formen.png) <br> **Formen-Werkzeuge** – Verschmelzen, Maße, Bézier-Kurven | ![Mehrere Betten](docs/screenshots/11-betten.png) <br> **Mehrere Betten** – ein Projekt, jedes Bett mit eigener Maschinenart |
+| ![Entwurf in 3D](docs/screenshots/12-entwurf-3d.png) <br> **Entwurf in 3D** – auf dem Material zeichnen, mit Fräsergebnis | ![Drehbank](docs/screenshots/13-drehbank.png) <br> **Drehbank** (erste Stufe, noch an keiner echten Drehbank getestet) |
+| ![Knoten-Editor](docs/screenshots/14-knoten.png) <br> **Knoten-Editor** – wiederverwendbare Abläufe | |
 
-Download (Windows-Version signiert über die [SignPath Foundation](https://signpath.org), siehe [Code Signing Policy](#code-signing-policy)): [Releases](https://github.com/Andys-3D-World/cnc-craft/releases) · Was sich geändert hat: [CHANGELOG.md](CHANGELOG.md)
+Download: [Releases](https://github.com/Andys-3D-World/cnc-craft/releases) · Was sich geändert hat: [CHANGELOG.md](CHANGELOG.md)
 
 ## ⚠️ Sicherheit und Haftung
 
@@ -204,9 +215,11 @@ Release-Text. Commits, an denen die KI mitgeschrieben hat, sind mit „Co-Author
 ## Selbst bauen
 
 Voraussetzungen: [Node.js](https://nodejs.org) (LTS), [Rust](https://rustup.rs) und die
-[Tauri-Voraussetzungen](https://v2.tauri.app/start/prerequisites/) für dein System.
+[Tauri-Voraussetzungen](https://v2.tauri.app/start/prerequisites/) für dein System. Fenster und Rechnungen sind Rust
+als WebAssembly, dafür braucht Rust noch dieses Ziel:
 
 ```bash
+rustup target add wasm32-unknown-unknown   # einmalig
 npm install            # einmalig
 npm run tauri dev      # zum Entwickeln (Fenster mit Live-Neuladen)
 npm run tauri build    # Installationsdatei bauen
@@ -224,11 +237,12 @@ CNC Craft ist freie Software: Du darfst es benutzen, weitergeben und verändern 
 **GNU General Public License Version 3** (oder einer späteren Version), siehe [LICENSE](LICENSE).
 Copyright © 2026 Andys 3D World.
 
-Mitgelieferte Teile anderer Projekte (alle Open Source) stehen in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md):
-die GRBL-Firmware (`src-tauri/firmware/`, GPLv3) und der STEP-Import mit
+Teile anderer Projekte (alle Open Source) stehen in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), die vollen
+Lizenztexte aller eingebauten Bibliotheken im Programm unter ⓘ → „Lizenzen“. Enthalten sind die GRBL-Firmware (`src-tauri/firmware/`, GPLv3) und der STEP-Import mit
 [occt-import-js](https://github.com/kovacsv/occt-import-js) und [Open CASCADE Technology](https://www.opencascade.com)
 (`public/occt/`, LGPL 2.1), dazu 112 freie Schriften für das Text-Werkzeug (`public/fonts/`, SIL Open Font License 1.1
-oder Apache 2.0, Lizenztexte neben den Dateien). Das Text-Werkzeug kann außerdem jede auf dem Rechner installierte Schrift nutzen.
+oder Apache 2.0, Lizenztexte neben den Dateien). Einige Dateien sind Rust-Übersetzungen von Open-Source-Bibliotheken oder
+nach solchen geschrieben (polygon-clipping, earcut, MeerK40t – MIT- und ISC-Lizenz). Das Text-Werkzeug kann außerdem jede auf dem Rechner installierte Schrift nutzen.
 
 Genannte Produkt- und Firmennamen (z. B. LightBurn, Estlcam, OpenBuilds, MKS, BIGTREETECH, Sienci Labs,
 V1 Engineering, Keyestudio, Arduino, xTool, Ruida) gehören ihren
@@ -237,14 +251,16 @@ bzw. kompatibel ist. CNC Craft ist mit keinem dieser Hersteller verbunden.
 
 ## Datenschutz
 
-CNC Craft sammelt keine Daten und hat keine Telemetrie. Es gibt nur diese Netzwerk-Verbindungen:
+CNC Craft sammelt keine Daten und hat keine Telemetrie. Das sind die Netzwerk-Verbindungen:
 
 - **Update-Prüfung:** einmal am Tag eine Anfrage an die GitHub-API (`api.github.com`), welche Version die neueste
   ist. Dabei werden keine Daten über dich, deine Zeichnungen oder Maschinen gesendet – GitHub sieht nur die
-  üblichen Verbindungsdaten (IP-Adresse). Abschalten: ⓘ oben rechts → „Automatisch nach Updates suchen“.
+  üblichen Verbindungsdaten (IP-Adresse). Abschalten: ⓘ oben rechts → „Beim Start automatisch prüfen“.
 - **Deine eigenen Geräte im Heimnetz:** Maschinen (Telnet/WLAN), Kameras und die 📡-Suche verbinden sich nur mit
   Geräten in deinem lokalen Netzwerk und nur, wenn du das auslöst.
-- **Links** (Firmware-Downloads, Hilfe) öffnen sich nur auf Klick in deinem Browser.
+- **Update installieren:** nur wenn du auf „Jetzt aktualisieren“ klickst, wird die neue Version von GitHub geladen.
+- **Smarte Werkstatt und Werkstatt-Sync:** nur wenn du sie einrichtest (Shelly, Tasmota, Home Assistant …, Sync-Ordner).
+- **Links** (Firmware-Downloads, Hilfe, Fehler melden) öffnen sich nur auf Klick in deinem Browser.
 
 Einstellungen und Bibliotheken bleiben auf deinem Rechner (App-Datenordner, siehe ⓘ).
 
@@ -252,7 +268,9 @@ Ausführlich (Deutsch/English): [PRIVACY.md](PRIVACY.md)
 
 ## Code Signing Policy
 
-Die Windows-Installationsdateien werden signiert.
+**Stand:** Die kostenlose Signierung für Windows ist bei der [SignPath Foundation](https://signpath.org) beantragt. Bis zur
+Zusage sind die Windows-Dateien **nicht signiert**, und SmartScreen zeigt eine Warnung. Die Updates im Programm sind mit dem
+eigenen Schlüssel des Projekts unterschrieben. Sobald die Signierung läuft, gilt:
 
 *Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by
 [SignPath Foundation](https://signpath.org).*
@@ -265,6 +283,6 @@ Die Windows-Installationsdateien werden signiert.
 
 **Privacy policy (English):** This program will not transfer any information to other networked systems unless
 specifically requested by the user or the person installing or operating it. The only automatic connection is a
-daily update check against the public GitHub API, which can be turned off in the app (ⓘ → “Automatically check
-for updates”). Connections to machines, cameras and the 📡 network search only go to devices in the user's local
+daily update check against the public GitHub API, which can be turned off in the app (ⓘ → “Check automatically
+at start”). Connections to machines, cameras and the 📡 network search only go to devices in the user's local
 network and only when the user starts them.

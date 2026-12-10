@@ -2,10 +2,12 @@
 
 🇬🇧 **English** · 🇩🇪 [Deutsch](README.de.md) · 🌐 **Website: [andys-3d-world.github.io/cnc-craft](https://andys-3d-world.github.io/cnc-craft/)**
 
-Free, open-source software for **laser engravers, CNC routers and plasma cutters** – design, CAM and machine control
-in one app, so you no longer switch between three programs. Runs on macOS, Windows and Linux.
+Free, open-source software for **laser engravers, CNC routers and plasma cutters** (also for vinyl and pen plotters and,
+as a first stage, lathes) – design, CAM and machine control in one app, so you no longer switch between three programs.
+Runs on macOS, Windows and Linux. Mostly written in Rust.
 
 **Status: 0.5.1 Beta (pre-release for testers; latest regular version 0.4.10)** – please test, report bugs, and try machines without a workpiece / at low power first.
+The pictures show the current development version.
 
 ![CNC Craft – drawing and toolpaths](docs/screenshots/en/01-design-router.png)
 
@@ -15,7 +17,10 @@ in one app, so you no longer switch between three programs. Runs on macOS, Windo
 - Drawing tools with Bézier curves and node editing, text with 110+ included fonts, single-line fonts and all system fonts,
   dimensions and constraints, booleans (weld, score), patterns, duplicate / “fill the bed”, linked copies
   that follow their original, nesting (also into offcuts)
-- Shape library, QR codes, barcodes, serial numbers and variable text, several beds per project (like build plates in a slicer)
+- Like in a CAD program: type exact sizes while drawing, command line, snap points, sketch constraints, join, stretch,
+  corner and offset tools
+- Shape library, QR codes, barcodes, serial numbers and variable text
+- Several beds per project (like build plates in a slicer), each with its own machine type
 - **Generators:** boxes with finger joints (20 types, with 3D view), jigsaw puzzles, decoration ornaments for every
   season (Christmas, Easter, Halloween, spring, summer, autumn, love – also with two layers and a landscape), 3D slot
   ornaments, word tile ornaments, shadow boxes / light arches with LED cut-outs and stand, letter
@@ -28,7 +33,8 @@ in one app, so you no longer switch between three programs. Runs on macOS, Windo
 - Split a large part into pieces with joints (puzzle knobs, fingers or butt joint) – router, laser and plasma
 - Mill long boards in sections and move them along on locating pins (router)
 - Material with its own dimensions and fixed clamping places (vise, stop): zero with one click, nothing moves
-- Design in 3D too, with the milled result under the drawing; tool magazine with places (automatic not tested yet)
+- Design in 3D too, with the milled result under the drawing; simple 3D bodies from the drawing (extrude)
+- Tool magazine with places (automatic not tested yet)
 - Lathe (first stage, not tried on a real lathe yet): facing, roughing, finishing, grooves, drilling, parting off
 - 3D view of the finished parts, node graph for reusable workflows
 
@@ -60,6 +66,9 @@ in one app, so you no longer switch between three programs. Runs on macOS, Windo
 - Kerf compensation, lead-ins, pierce points, material presets (40 A / 60 A air plasma), sheet height probing,
   torch height control (THC), lead-outs, heat spreading, pierce counter, alignment of tilted sheets
 - Shortest cut order, rapids go around parts already cut, remnant sheet management (used areas are not cut again)
+
+**Plotter**
+- Vinyl cutters with a drag knife (offset and corner swivel are calculated) and pen plotters, over HPGL or G-code
 
 **Simulation**
 - 3D simulation on the graphics card – smooth even with millions of moves – with time, distance, cost calculator
@@ -146,13 +155,15 @@ sudo usermod -aG uucp $USER        # Arch, CachyOS, Manjaro
 
 | | |
 |---|---|
-| ![3D simulation](docs/screenshots/en/02-simulation.png) <br> **Simulation** – toolpaths in 3D, time and G-code | ![Laser](docs/screenshots/en/03-laser.png) <br> **Laser** – layers: engrave (fill) and cut |
+| ![3D simulation](docs/screenshots/en/02-simulation.png) <br> **Simulation** – watch the material being milled away, with time and G-code | ![Laser](docs/screenshots/en/03-laser.png) <br> **Laser** – layers: engrave (fill) and cut |
 | ![Plasma](docs/screenshots/en/04-plasma.png) <br> **Plasma** – cuts, pierce points and lead-ins | ![Wiring diagram](docs/screenshots/en/05-wiring.png) <br> **Wiring diagram** – jumpers for microsteps and a second Y motor |
 | ![MKS DLC32 MAX](docs/screenshots/en/06-mks-max.png) <br> **MKS DLC32 MAX** – drawn like the real board | ![External drivers](docs/screenshots/en/07-external-drivers.png) <br> **External drivers** – TB6600 / DM542, hover a wire to highlight it |
 | ![Image engraving](docs/screenshots/en/08-image-engraving.png) <br> **Image engraving** – photos with before/after preview | ![Material view](docs/screenshots/en/09-material-view.png) <br> **Material view** – see the result on wood, slate or acrylic |
-| ![Shape tools](docs/screenshots/en/10-shape-tools.png) <br> **Shape tools** – booleans, dimensions, Bézier curves | ![Several beds](docs/screenshots/en/11-beds.png) <br> **Several beds** – one project, several plates |
+| ![Shape tools](docs/screenshots/en/10-shape-tools.png) <br> **Shape tools** – booleans, dimensions, Bézier curves | ![Several beds](docs/screenshots/en/11-beds.png) <br> **Several beds** – one project, each bed with its own machine type |
+| ![Design in 3D](docs/screenshots/en/12-design-3d.png) <br> **Design in 3D** – draw on the material, with the milled result | ![Lathe](docs/screenshots/en/13-lathe.png) <br> **Lathe** (first stage, not tried on a real lathe yet) |
+| ![Node graph](docs/screenshots/en/14-node-graph.png) <br> **Node graph** – reusable workflows | |
 
-Download (Windows version signed via the [SignPath Foundation](https://signpath.org), see [Code Signing Policy](#code-signing-policy)): [Releases](https://github.com/Andys-3D-World/cnc-craft/releases) · What changed: [CHANGELOG.md](CHANGELOG.md)
+Download: [Releases](https://github.com/Andys-3D-World/cnc-craft/releases) · What changed: [CHANGELOG.md](CHANGELOG.md)
 
 ## ⚠️ Safety and liability
 
@@ -196,9 +207,11 @@ Commits co-written by the AI are marked with “Co-Authored-By: Claude”.
 ## Building from source
 
 Requirements: [Node.js](https://nodejs.org) (LTS), [Rust](https://rustup.rs) and the
-[Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your system.
+[Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your system. The windows and the calculations
+are Rust compiled to WebAssembly, so Rust needs that target too:
 
 ```bash
+rustup target add wasm32-unknown-unknown   # once
 npm install            # once
 npm run tauri dev      # for development (window with live reload)
 npm run tauri build    # build the installer
@@ -216,11 +229,12 @@ CNC Craft is free software: you may use, share and modify it under the terms of 
 **GNU General Public License version 3** (or any later version), see [LICENSE](LICENSE).
 Copyright © 2026 Andys 3D World.
 
-Bundled parts of other projects (all open source) are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md):
-the GRBL firmware (`src-tauri/firmware/`, GPLv3) and the STEP import with
+Parts of other projects (all open source) are listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), and the full
+licence texts of all built-in libraries are in the app: ⓘ → “Licences”. Included are the GRBL firmware (`src-tauri/firmware/`, GPLv3) and the STEP import with
 [occt-import-js](https://github.com/kovacsv/occt-import-js) and [Open CASCADE Technology](https://www.opencascade.com)
 (`public/occt/`, LGPL 2.1), plus 112 free fonts for the text tool (`public/fonts/`, SIL Open Font License 1.1 or
-Apache 2.0, licence texts next to the files). The text tool can also use every font installed on your computer.
+Apache 2.0, licence texts next to the files). Some files are Rust translations of open-source libraries or were written
+after one (polygon-clipping, earcut, MeerK40t – MIT and ISC licences). The text tool can also use every font installed on your computer.
 
 Product and company names mentioned (e.g. LightBurn, Estlcam, OpenBuilds, MKS, BIGTREETECH, Sienci Labs,
 V1 Engineering, Keyestudio, Arduino, xTool, Ruida) belong to their
@@ -229,14 +243,16 @@ with. CNC Craft is not affiliated with any of these manufacturers.
 
 ## Privacy
 
-CNC Craft collects no data and has no telemetry. These are the only network connections:
+CNC Craft collects no data and has no telemetry. These are the network connections:
 
 - **Update check:** once a day a request to the GitHub API (`api.github.com`) asking which version is the newest.
   No data about you, your drawings or machines is sent – GitHub only sees the usual connection data (IP address).
-  Turn off: ⓘ top right → “Automatically check for updates”.
+  Turn off: ⓘ top right → “Check automatically at start”.
 - **Your own devices on your home network:** machines (Telnet/Wi-Fi), cameras and the 📡 search only connect to
   devices on your local network and only when you start it.
-- **Links** (firmware downloads, help) only open in your browser when you click them.
+- **Installing an update:** only when you click “Update now”, the new version is downloaded from GitHub.
+- **Smart workshop and workshop sync:** only if you set them up (Shelly, Tasmota, Home Assistant …, sync folder).
+- **Links** (firmware downloads, help, bug report) only open in your browser when you click them.
 
 Settings and libraries stay on your computer (app data folder, see ⓘ).
 
@@ -244,7 +260,9 @@ Details (German/English): [PRIVACY.md](PRIVACY.md)
 
 ## Code Signing Policy
 
-The Windows installers are signed.
+**Status:** free code signing for Windows has been applied for at the [SignPath Foundation](https://signpath.org). Until it is
+approved, the Windows installers are **not signed** and SmartScreen shows a warning. The updates inside the app are signed
+with the project's own key. As soon as code signing is active, the following applies:
 
 *Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by
 [SignPath Foundation](https://signpath.org).*
@@ -257,6 +275,6 @@ The Windows installers are signed.
 
 **Privacy policy:** This program will not transfer any information to other networked systems unless
 specifically requested by the user or the person installing or operating it. The only automatic connection is a
-daily update check against the public GitHub API, which can be turned off in the app (ⓘ → “Automatically check
-for updates”). Connections to machines, cameras and the 📡 network search only go to devices in the user's local
+daily update check against the public GitHub API, which can be turned off in the app (ⓘ → “Check automatically
+at start”). Connections to machines, cameras and the 📡 network search only go to devices in the user's local
 network and only when the user starts them.

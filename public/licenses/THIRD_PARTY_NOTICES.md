@@ -141,14 +141,19 @@ The complete list of all Rust crates and npm packages in the program, with their
 | Library | Licence |
 |---|---|
 | Tauri (incl. plugins dialog, fs, opener, updater) | MIT or Apache-2.0 |
-| serde, serde_json, flate2, rayon, tokio, ttf-parser | MIT or Apache-2.0 / MIT |
+| Leptos (windows and panels, compiled to WebAssembly) | MIT |
+| wasm-bindgen, wasm-bindgen-futures, js-sys, web-sys (incl. the generated loader script of the WebAssembly part) | MIT or Apache-2.0 |
+| serde, serde_json, flate2, rayon, tokio, ttf-parser, unicode-normalization | MIT or Apache-2.0 / MIT |
+| libm (mathematical functions, derived from musl / FreeBSD msun) | MIT |
+| gilrs (gamepads) | Apache-2.0 or MIT |
+| Rust standard library | MIT or Apache-2.0 |
 | serialport | MPL-2.0 |
 | cssparser, selectors, dtoa-short, option-ext (via Tauri) | MPL-2.0 |
 | ICU4X crates (icu_*, zerovec, …, via Tauri) | Unicode-3.0 |
 | rusb | MIT |
 | libusb (compiled in from the sources vendored by rusb/libusb1-sys) | LGPL-2.1-or-later |
-| polygon-clipping 0.15.7 with splaytree and robust-predicates | MIT / MIT / Unlicense |
-| earcut 3.0.2 | ISC |
+| polygon-clipping 0.15.7 with splaytree and robust-predicates (translated to Rust, see below) | MIT / MIT / Unlicense |
+| earcut 3.0.2 (translated to Rust, see below) | ISC |
 | Vite, TypeScript, lightningcss (build tools only, not part of the program) | MIT / Apache-2.0 / MPL-2.0 |
 
 libusb is linked statically. occt-import-js and Open CASCADE are included as separate files in `public/occt/`.
@@ -156,6 +161,8 @@ Because the complete source code of CNC Craft is public, anyone can rebuild the 
 occt-import-js or Open CASCADE (LGPL-2.1 section 6).
 
 ## Code written after other open-source projects
+
+### Machine drivers
 
 The K40 driver (`src-tauri/src/k40.rs`, `usb_k40.rs`) and the Ruida driver (`src-tauri/src/ruida.rs`) are new Rust
 code written after the Python sources of **MeerK40t** (https://github.com/meerk40t/meerk40t, MIT licence): the
@@ -185,6 +192,56 @@ LHYMICRO-GL commands and speed codes of the Lihuiyu boards, the CH341 access, an
 
 Facts about the Ruida protocol also come from the protocol description in https://github.com/jnweiger/ruida-laser
 (documentation only, no code was taken over).
+
+### Polygon clipping and triangulation
+
+Two Rust files are line-by-line translations of JavaScript libraries:
+
+- `src-tauri/src/polyclip.rs` after **polygon-clipping** 0.15.7 (https://github.com/mfogel/polygon-clipping, MIT licence,
+  Copyright (c) 2018 Mike Fogel; parts from martinez, Copyright (c) 2016 Alexander Milevski), **splaytree** 3.2.3
+  (https://github.com/w8r/splay-tree, MIT licence, Copyright (c) 2019 Alexander Milevski) and `orient2d` from
+  **robust-predicates** 3 (https://github.com/mourner/robust-predicates, Unlicense / public domain). The text of the
+  MIT licence is printed above.
+- `src-tauri/src/earcut.rs` after **earcut** 3.0.2 (https://github.com/mapbox/earcut, ISC licence):
+
+> ISC License
+>
+> Copyright (c) 2024, Mapbox
+>
+> Permission to use, copy, modify, and/or distribute this software for any purpose
+> with or without fee is hereby granted, provided that the above copyright notice
+> and this permission notice appear in all copies.
+>
+> THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH
+> REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND
+> FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT,
+> INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING FROM LOSS
+> OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER
+> TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF
+> THIS SOFTWARE.
+
+### 1-Wire checksum
+
+The small checksum table in `src-tauri/src/k40.rs` is by Arjen Lentz
+(https://lentz.com.au/blog/calculating-crc-with-a-tiny-32-entry-lookup-table), used under the 2-clause BSD licence:
+
+> Copyright (C) 1992-2017 Arjen Lentz
+>
+> Redistribution and use in source and binary forms, with or without modification, are permitted provided that the
+> following conditions are met:
+>
+> 1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following
+>    disclaimer.
+> 2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the
+>    following disclaimer in the documentation and/or other materials provided with the distribution.
+>
+> THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES,
+> INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+> DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+> SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR
+> SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY,
+> WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+> OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ## Trademarks
 

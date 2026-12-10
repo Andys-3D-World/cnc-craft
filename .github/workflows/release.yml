@@ -41,7 +41,7 @@ jobs:
             cat > body.md <<'BODY'
           Beta von CNC Craft – bitte testen und Fehler melden. Was neu ist: siehe CHANGELOG.md im Repository.
           Schon Version 0.2.6 oder neuer installiert? Einfach in CNC Craft oben rechts ⓘ → „Jetzt aktualisieren“ – kein Download nötig.
-          Kostenlos & Open Source (GPL-3.0). Windows: Free code signing provided by SignPath.io, certificate by SignPath Foundation.
+          Kostenlos & Open Source (GPL-3.0). Die Windows-Dateien sind noch nicht signiert (bei der SignPath Foundation beantragt).
           Code Signing Policy: https://github.com/Andys-3D-World/cnc-craft#code-signing-policy · Privacy: https://github.com/Andys-3D-World/cnc-craft/blob/main/PRIVACY.md
 
           macOS: .dmg öffnen und CNC Craft in „Programme“ ziehen. Beim ersten Start meldet macOS „nicht verifiziert“:

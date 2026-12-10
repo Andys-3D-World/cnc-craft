@@ -22,7 +22,7 @@ final class Runner: NSObject, WKNavigationDelegate {
     let cfg = WKWebViewConfiguration()
     cfg.websiteDataStore = .nonPersistent()
     if #available(macOS 14.0, *) { cfg.preferences.inactiveSchedulingPolicy = .none }
-    let seed = "localStorage.setItem('cnc_craft_language','\(lang)');localStorage.setItem('cnc_craft_first_start_done','1');"
+    let seed = "localStorage.setItem('cnc_craft_language','\(lang)');localStorage.setItem('cnc_craft_first_start_done','1');localStorage.setItem('cnc_craft_update_last_check',String(Date.now()));"
     cfg.userContentController.addUserScript(WKUserScript(source: seed, injectionTime: .atDocumentStart, forMainFrameOnly: true))
     let w = WKWebView(frame: NSRect(origin: .zero, size: size), configuration: cfg)
     w.navigationDelegate = self

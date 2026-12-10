@@ -3,8 +3,12 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
 const $ = s => document.querySelector(s);
 const { state: st } = await import("/src/main.ts");
 const redraw = () => window.dispatchEvent(new Event("cnc-redraw"));
-const mode = i => { document.querySelectorAll(".ms-btn")[i].click(); };
-const MILL = 0, LASER = 1, PLASMA = 2;
+const mode = m => { $(`.ms-btn[data-mode="${m}"]`).click(); };
+const MILL = "mill", LASER = "laser", PLASMA = "plasma", LATHE = "lathe", PLOTTER = "plotter";
+const slide = (id, f) => { const e = $(id); e.value = String(Number(e.max) * f); e.dispatchEvent(new Event("input", { bubbles: true })); };
+/** Wait until the window is complete (the Rust part is loaded and a click on a generator works) */
+async function ready() { for (let i = 0; i < 100 && !($(".ms-btn") && $("#bed-tabs .bed-tab")); i++) await wait(200); await wait(800); }
+async function load(name, text) { const { importBytes } = await import("/src/importers/importManager.ts"); importBytes(name, new TextEncoder().encode(text)); await wait(900); }
 const rp = id => $(`.rp-tab[data-rp="${id}"]`).click();
 const setDim = (id, v) => { const e = $("#" + id); e.value = String(v); e.dispatchEvent(new Event("input", { bubbles: true })); e.dispatchEvent(new Event("change", { bubbles: true })); };
 
@@ -59,6 +63,7 @@ async function wiring(board, partKey) {
 
 async function __scene(name) {
   document.head.insertAdjacentHTML("beforeend", "<style>#update-pill{display:none!important}</style>");
+  await ready();
   if (name === "design") {
     mode(MILL); await wait(100);
     await gen("gear", 80, 150, 110);
@@ -70,9 +75,38 @@ async function __scene(name) {
     mode(MILL); await wait(100);
     await gen("gear", 80, 150, 110);
     await gen("vent", 215, 150, 110);
-    $("#btn-to-machine").click();
+    none();
+    $('[data-click="btn-simulate"]').click();
     await wait(2500);
-    return document.getElementById("job-progress-label").textContent;
+    $("#sim-mat-on").click(); await wait(300);
+    slide("#sim-slider", 0.62); await wait(3500);
+    return $("#sim-time").textContent;
+  }
+  if (name === "lathe") {
+    mode(LATHE); await wait(300);
+    await load("profile.svg", '<svg xmlns="http://www.w3.org/2000/svg" width="54mm" height="13mm" viewBox="0 0 58 13" preserveAspectRatio="none"><path fill="none" stroke="black" d="M0 13 V0 H14 L20 4 H32 C36 4 36 7 40 7 H48 C54 7 58 9 58 13 Z"/></svg>');
+    $(".dlg-overlay .btn-primary")?.click(); await wait(500);
+    $("#lathe-open").click(); await wait(1500);
+    [...document.querySelectorAll("#lathe-overlay button")].find(b => b.textContent.trim() === "3D").click(); await wait(1200);
+    slide("#lt-pos", 0.72); await wait(1500);
+    return $("#lt-msg").textContent;
+  }
+  if (name === "nodes") {
+    mode(LASER); await wait(200);
+    $('[data-cmd="nodeGraph"]').click(); await wait(1200);
+    $("#ng-tpl-btn").click(); await wait(400);
+    $('.ng-tpl [data-builtin="mandalaSet"]').click(); await wait(2000);
+    $("#ng-fit").click(); await wait(1200);
+    return document.querySelectorAll(".dlg-overlay").length;
+  }
+  if (name === "design3d") {
+    mode(MILL); await wait(100);
+    await gen("gear", 80, 150, 110);
+    await gen("vent", 215, 150, 110);
+    none();
+    $("#btn-design3d").click();
+    await wait(5000);
+    return 1;
   }
   if (name === "laser") {
     mode(LASER); await wait(100);
@@ -98,7 +132,7 @@ async function __scene(name) {
     await gen("nameGen", 150, 225, 240);
     await gen("mandala", 150, 90, 150);
     none(); await fit();
-    const m = $("#opt-material"); m.value = [...m.options].find(o => o.value !== "off")?.value; m.dispatchEvent(new Event("change", { bubbles: true }));
+    const m = $("#opt-material"); m.value = "slate"; m.dispatchEvent(new Event("change", { bubbles: true }));
     await wait(1200);
     return m.value;
   }
@@ -115,8 +149,9 @@ async function __scene(name) {
     mode(LASER); await wait(100);
     await gen("mandala", 90, 150, 130);
     await gen("gear", 220, 150, 110);
-    for (const [cmd, w] of [["boxgen", 240], ["puzzle", 220]]) {
-      $('#bed-tabs [data-act="add"]').click(); await wait(300);
+    for (const [kind, cmd, w] of [[MILL, "boxgen", 240], [PLOTTER, "nameGen", 240]]) {
+      $('#bed-tabs [data-act="add"]').click(); await wait(400);
+      mode(kind); await wait(400);
       await gen(cmd, 150, 150, w);
     }
     $('#bed-tabs .bed-tab[data-bed="0"]')?.click(); await wait(300);
