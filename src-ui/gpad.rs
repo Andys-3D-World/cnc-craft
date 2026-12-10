@@ -219,9 +219,10 @@ fn drive(stick: &JsValue, t: f64) {
         }
         let st = get(&machine(), "status");
         // Bett-Grenze nur ohne eigenen Nullpunkt (jogLimit.ts), referenziert dazu die Verfahrwege $130–$132
-        let bed = h.call("jogBed", &[h.call("bedSizeMm", &[]), get(&st, "mpos"), get(&st, "wpos")]);
         let env = h.call("travelEnv", &[]);
         let bx = h.call("box", &[env]);
+        // Liegt der Verfahrweg ganz außerhalb von 0 … Bett, gilt nur er (Issue #16)
+        let bed = h.call("jogBed", &[h.call("bedSizeMm", &[]), get(&st, "mpos"), get(&st, "wpos"), bx.clone()]);
         let step = h.call("step", &[v.clone(), get(&s, "jogEnd"), bed.clone(), bx]);
         if step.is_null() || step.is_undefined() {
             return no_plan(&h, &s);

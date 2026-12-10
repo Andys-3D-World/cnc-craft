@@ -971,6 +971,12 @@ async fn apply_machine(h: &H, m: JsValue, write: bool) -> R<()> {
         } else {
             vec![("$32", "0".into())]
         };
+        // FluidNC nimmt $32/$30 nicht an (Fehler 162, nur lesbar): gar nicht erst schicken, sondern sagen, wo es geht (Issue #16)
+        if pget(&h.0.v("machine"), "firmware")? == JsValue::from("FluidNC") {
+            let keys = lines.iter().map(|(k, _)| *k).collect::<Vec<_>>().join(", ");
+            h.log(h.0.tw("mw.fluidnc", &[("keys", keys.as_str().into())])?)?;
+            return Ok(());
+        }
         for (key, v) in lines {
             let ack = JsFuture::from(Promise::resolve(&h.0.c("sendAndWait", &[format!("{key}={v}").into(), 4000.into(), false.into()])?)).await?;
             if pget(&ack, "ok")?.is_truthy() {

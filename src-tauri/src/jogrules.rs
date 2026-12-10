@@ -493,6 +493,10 @@ pub fn travel_box(env: &Value) -> Vec<Option<(f64, f64)>> {
                 return None;
             }
             let r = axis_range(at(&travel, i), at(&mpos, i), (mask >> i) & 1 != 0, pulloff)?;
+            // Referenzfahrt nur vermutet (FluidNC startet ohne Alarm, Issue #16): nahe 0 kann das der Einschaltpunkt sein – unbekannt
+            if truthy(env.get("unsure")) && at(&mpos, i).abs() <= mx(1.0, if pulloff.is_nan() { 0.0 } else { pulloff }) + 0.5 {
+                return None;
+            }
             let wco = at(&mpos, i) - at(&wpos, i);
             Some((r.0 - wco + TRAVEL_MARGIN, r.1 - wco - TRAVEL_MARGIN))
         })
@@ -589,13 +593,18 @@ pub fn dir_from_cmd(cmd: &str) -> Vec<f64> {
 
 /// jogBed (vorher jogLimit.ts): mit eigenem Nullpunkt (Werkstück ≠ Maschine) gilt die Bett-Grenze nicht (0 = keine).
 /// Fehlt eine Lage, zählt sie als 0 (`?? 0`); eine unbekannte (null = NaN) heißt „eigener Nullpunkt“.
-pub fn jog_bed(w: f64, h: f64, mpos: &[Value], wpos: &[Value]) -> (f64, f64) {
+/// Liegt der Verfahrweg (boxes, aus travel_box) ganz außerhalb von 0 … Bett – referenzierte Maschine mit −Weg … 0 –,
+/// gilt nur er: beide Grenzen zusammen ließen sonst keine Richtung übrig (Issue #16).
+pub fn jog_bed(w: f64, h: f64, mpos: &[Value], wpos: &[Value], boxes: &[Value]) -> (f64, f64) {
     let own = |i: usize| {
         let p = |a: &[Value]| if a.len() > i { at(a, i) } else { 0.0 };
         let off = p(mpos) - p(wpos);
         !off.is_finite() || off.abs() > 0.001
     };
-    (if own(0) { 0.0 } else { w }, if own(1) { 0.0 } else { h })
+    let elsewhere = |i: usize, size: f64| {
+        boxes.get(i).and_then(|x| x.as_array()).is_some_and(|r| at(r, 1) <= 0.0 || at(r, 0) >= size)
+    };
+    (if own(0) || elsewhere(0, w) { 0.0 } else { w }, if own(1) || elsewhere(1, h) { 0.0 } else { h })
 }
 
 fn box_json(b: Vec<Option<(f64, f64)>>) -> Value {
@@ -654,7 +663,7 @@ pub fn call(c: &[Value]) -> Value {
         "clampAxis" => json!(clamp_axis(n(1), n(2), n(3), n(4))),
         "jogBed" => {
             let (w, h) = bed(1);
-            let (w, h) = jog_bed(w, h, &a(2), &a(3));
+            let (w, h) = jog_bed(w, h, &a(2), &a(3), &a(4));
             json!({ "w": w, "h": h })
         }
         // Pfeil-Knöpfe: Schritt im Bett halten (cameraoffset.rs rechnet dasselbe für die Kamera)
@@ -693,6 +702,33 @@ mod tests {
         assert_eq!(c(json!(["jogBed", bed, [1, 2.0005], [1, 2]])), json!({ "w": 300, "h": 200 }));
         assert_eq!(c(json!(["jogBed", bed, [null, 2], [1, 2]])), json!({ "w": 0, "h": 200 }));
         assert_eq!(c(json!(["jogBed", bed, [], []])), json!({ "w": 300, "h": 200 }));
+    }
+
+    /// Issue #16: bei Y = 0 sperrte der Verfahrweg (−500 … 0) das Plus und das Bett (0 … 500) das Minus
+    #[test]
+    fn bed_and_travel_never_block_both_ways() {
+        let c = |v: Value| call(v.as_array().unwrap());
+        let bed = json!({ "w": 500, "h": 500 });
+        let env = |y: f64, unsure: bool| json!({ "travel": [500, 500, 80], "homeDirMask": 1, "pulloff": null, "homed": true, "unsure": unsure, "mpos": [0, y, 0], "wpos": [0, y, 0] });
+        for y in [-300.0, -1.0, 0.0, 1.0, 200.0] {
+            for unsure in [false, true] {
+                let bx = c(json!(["travelBox", env(y, unsure)]));
+                let b = c(json!(["jogBed", bed, [0, y, 0], [0, y, 0], bx]));
+                let step = |v: f64| c(json!(["planHoldStep", [0, v, 0], [0, y, 0], b, bx]))["delta"][1].as_f64().unwrap();
+                assert!(step(600.0) > 0.0 || step(-600.0) < 0.0, "Y = {y}, unsure {unsure}");
+            }
+        }
+        // referenziert: nur der Verfahrweg – am oberen Ende geht es weg vom Schalter, nicht hinein
+        let bx = c(json!(["travelBox", env(0.0, false)]));
+        assert_eq!(c(json!(["jogBed", bed, [0, 0, 0], [0, 0, 0], bx]))["h"], 0.0);
+        assert_eq!(bx[1], json!([-499.8, -0.2]));
+        // nur vermutet und nahe 0: Verfahrweg unbekannt, das Bett gilt; weiter weg bleibt der Verfahrweg
+        let bx = c(json!(["travelBox", env(0.0, true)]));
+        assert!(bx[1].is_null());
+        assert_eq!(c(json!(["jogBed", bed, [0, 0, 0], [0, 0, 0], bx]))["h"], 500.0);
+        assert!(!c(json!(["travelBox", env(-300.0, true)]))[1].is_null());
+        // Verfahrweg über dem Bett (0 … 500): das Bett bleibt als engere Grenze
+        assert_eq!(c(json!(["jogBed", { "w": 300, "h": 200 }, [9, 9, 0], [9, 9, 0], [[0.2, 499.8], [0.2, 499.8], null]])), json!({ "w": 300.0, "h": 200.0 }));
     }
 
     #[test]

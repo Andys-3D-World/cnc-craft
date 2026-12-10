@@ -182,9 +182,9 @@ export const dirFromCmd = (cmd: string): number[] => jogRule(["dirFromCmd", cmd]
 /** Ein Wert gegen den Verfahrweg kürzen: nie weiter, nie in die andere Richtung; ohne Antwort 0 (nicht fahren) */
 export const clampAxis = (p: number, d: number, lo: number, hi: number): number =>
   jogRule(["clampAxis", p, d, lo, hi], 0, r => num(r) && sameSign(r, d) && Math.abs(r) <= Math.abs(d) + EPS);
-/** Bett-Grenze: mit eigenem Nullpunkt keine (0); ohne Antwort null – dann wird nicht gefahren */
-export const jogBed = (bed: Bed, mpos: readonly number[], wpos: readonly number[]): Bed | null =>
-  jogRule(["jogBed", bed, mpos, wpos], null, r => r && (r.w === 0 || r.w === bed.w) && (r.h === 0 || r.h === bed.h));
+/** Bett-Grenze: keine (0) mit eigenem Nullpunkt oder wenn der Verfahrweg (box) ganz woanders liegt; ohne Antwort null – dann wird nicht gefahren */
+export const jogBed = (bed: Bed, mpos: readonly number[], wpos: readonly number[], box: Box | null = null): Bed | null =>
+  jogRule(["jogBed", bed, mpos, wpos, box], null, r => r && (r.w === 0 || r.w === bed.w) && (r.h === 0 || r.h === bed.h));
 /** Pfeil-Knopf-Schritt im Bett halten: nie weiter, nie in die andere Richtung; ohne Antwort null (nicht fahren) */
 export const clampJog = (pos: number[], delta: number[], bed: Bed): { delta: number[]; clamped: number[] } | null =>
   jogRule(["clampJog", pos, delta, bed], null, r => r && Array.isArray(r.delta) && r.delta.length === delta.length &&

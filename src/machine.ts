@@ -430,6 +430,8 @@ export async function initMachine(logFn: (s: string) => void) {
     s.pins = p.pins || "";
     // Referenzfahrt verfolgen (klassisches GRBL meldet „Home“ nicht, darum am $H festgemacht); Alarm = Position unsicher
     if (s.state === "Alarm") m.homeState = "lost";
+    // FluidNC meldet „Home“: auch eine Fahrt, die nicht von hier kam (Startzeile, Taster), zählt – nach einem Alarm aber nicht
+    else if (s.state === "Home" && m.homeState === "" && m.firmware === "FluidNC") m.homeState = "pending";
     else if (s.state === "Idle" && m.homeState === "pending") m.homeState = "homed";
     if (prev !== s.state) fire("slots");
     if (!own) return;

@@ -67,6 +67,7 @@ export interface TravelEnv {
   homeDirMask: number;  // $23
   pulloff: number;      // $27
   homed: boolean;       // referenziert? Sonst ist die Maschinen-Position nur ein Zählerstand
+  unsure?: boolean;     // Referenzfahrt nur vermutet (FluidNC): nahe 0 gilt der Verfahrweg als unbekannt
   mpos: number[];
   wpos: number[];
 }

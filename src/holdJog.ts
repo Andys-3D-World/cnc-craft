@@ -52,6 +52,8 @@ export function travelEnv() {
     homeDirMask: num("$23") | 0,
     pulloff: num("$27"),
     homed: ((num("$22") | 0) & 1) === 1 && machine.homeState !== "lost",
+    // FluidNC startet je nach Einstellung ohne Alarm: ohne gesehene Referenzfahrt ist 0 vielleicht nur der Einschaltpunkt (#16)
+    unsure: machine.firmware === "FluidNC" && machine.homeState !== "homed",
     mpos, wpos,
   };
 }

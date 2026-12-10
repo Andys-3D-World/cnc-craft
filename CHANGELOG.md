@@ -6,6 +6,8 @@
 - **Button "Home and zero (XY = 0)"** (tab Machine, Status & Position): runs the homing cycle and then sets X and Y to 0 there, so the display no longer shows negative values or an old offset after homing. Z is never touched. If homing is stopped, ends in an alarm, the connection is lost or the machine is moved, the old zero point stays. Only for GRBL boards, not in lathe mode and not during a job. Not tried on a real machine yet.
 
 **Fixed**
+- **An axis could not be moved by hand in either direction (#16):** on a machine standing at (or just below) 0 without its own work zero, two limits blocked each other: the travel limit (-500 to 0) stopped plus, the bed limit (0 to 500) stopped minus. When the machine's travel lies completely outside 0 to bed size, only the travel limit counts now, for the arrows, hold-to-jog and the gamepad. On FluidNC, which can start without an alarm, a position near 0 only counts as homed after a homing run the program has seen. Tested with the jog rules on the computer, not yet on a machine.
+- **FluidNC:** applying a machine profile no longer tries to write `$32` and `$30`, which FluidNC does not allow (error 162); the console now says to check config.yaml instead.
 - **Homing on classic GRBL boards:** these boards are silent while homing, and after 5 seconds the program counted their answer as lost. Now it waits for it.
 
 ## 0.5.2 Beta

@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import "./rustGen.ts"; // loads the WebAssembly
-import { clampJog as clampOrNull, jogBed as bedOrNull } from "../src/jogRulesRust.ts"; // only in Rust (jogrules.rs)
+import { clampJog as clampOrNull, jogBed as bedOrNull, travelBox, clampAxis } from "../src/jogRulesRust.ts"; // only in Rust (jogrules.rs)
 
 const clampJog = (p: number[], d: number[], b: { w: number; h: number }) => clampOrNull(p, d, b)!;
 const jogBed = (b: { w: number; h: number }, m: number[], w: number[]) => bedOrNull(b, m, w)!;
@@ -43,4 +43,22 @@ test("eigener Nullpunkt: diese Achse ohne Bett-Grenze, ins Minus fahren geht (Is
 test("ohne eigenen Nullpunkt bleibt die Bett-Grenze, Z-Versatz zählt nicht", () => {
   assert.deepEqual(jogBed(bed, [10, 20, 3], [10, 20, -7]), bed);
   assert.deepEqual(jogBed(bed, [10.0004, 20, 0], [10, 20, 0]), bed); // Rundung der Anzeige
+});
+
+test("Verfahrweg ganz außerhalb des Betts: nur der Verfahrweg gilt, nie beide Richtungen gesperrt (Issue #16)", () => {
+  const b5 = { w: 500, h: 500 };
+  const env = (y: number, unsure = false) => ({ travel: [500, 500, 80], homeDirMask: 1, pulloff: NaN, homed: true, unsure, mpos: [0, y, 0], wpos: [0, y, 0] });
+  const move = (y: number, d: number, unsure: boolean) => {
+    const box = travelBox(env(y, unsure))!, p = [0, y, 0];
+    const v = clampJog(p, [0, d, 0], bedOrNull(b5, p, p, box)!).delta[1];
+    return box[1] && v ? clampAxis(y, v, box[1][0], box[1][1]) : v;
+  };
+  // referenziert (−500 … 0): am Ende weg vom Schalter, nie hinein
+  assert.equal(move(0, 10, false), 0);
+  assert.equal(move(0, -10, false), -10);
+  // FluidNC ohne gesehene Referenzfahrt: nahe 0 gilt das Bett 0 … 500
+  assert.equal(move(0, 10, true), 10);
+  assert.equal(move(0, -10, true), 0);
+  // deutlich im Minus: auch dann bleibt der Verfahrweg
+  assert.equal(move(-5, 10, true), 4.8);
 });

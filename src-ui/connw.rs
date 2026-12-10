@@ -1535,9 +1535,9 @@ async fn jog_click(btn: JsValue) {
     let jog_end = st(|s| s.jog_end.clone());
     let from = if st_v == "Jog" && jog_end.is_truthy() { jog_end } else { mcall(&get(&s, "wpos"), "slice", &[0.into(), 3.into()]) };
     // nur Rust rechnet die Grenzen (jogRulesRust.ts); ohne Antwort wird nicht gefahren
-    let bed = hc("jogBed", &[hc("bedSizeMm", &[]), get(&s, "mpos"), get(&s, "wpos")]);
-    let r = if bed.is_truthy() { hc("clampJog", &[from.clone(), want.into(), bed.clone()]) } else { JsValue::NULL };
     let bx = hc("travelBox", &[hc("travelEnv", &[])]);
+    let bed = hc("jogBed", &[hc("bedSizeMm", &[]), get(&s, "mpos"), get(&s, "wpos"), bx.clone()]);
+    let r = if bed.is_truthy() { hc("clampJog", &[from.clone(), want.into(), bed.clone()]) } else { JsValue::NULL };
     if !r.is_truthy() || !bx.is_truthy() {
         log(&t("jog.noRust"));
         return;

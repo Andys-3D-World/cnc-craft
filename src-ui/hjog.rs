@@ -222,10 +222,11 @@ fn drive(h: &Host, s: &JsValue, held: &JsValue, t: f64) {
         let m = machine();
         let st = get(&m, "status");
         // eigener Nullpunkt: keine Bett-Grenze (jogLimit.ts)
-        let bed = h.call("jogBed", &[h.call("bedSizeMm", &[]), get(&st, "mpos"), get(&st, "wpos")]);
         // Verfahrweg-Grenzen (Rust); ohne Antwort plant step nichts
         let env = h.call("travelEnv", &[]);
         let bx = h.call("box", &[env]);
+        // Liegt der Verfahrweg ganz außerhalb von 0 … Bett, gilt nur er (Issue #16)
+        let bed = h.call("jogBed", &[h.call("bedSizeMm", &[]), get(&st, "mpos"), get(&st, "wpos"), bx.clone()]);
         let from = get(s, "jogEnd");
         let step = h.call("step", &[v.clone(), from, bed.clone(), bx]);
         if step.is_null() || step.is_undefined() {
