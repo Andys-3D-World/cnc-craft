@@ -72,7 +72,7 @@ export interface ToolSettings {
   minRpm: number;    // kleinste Drehzahl der Spindel (0 = egal)
   maxRpm: number;    // größte Drehzahl der Spindel
   maxFeed: number;   // größter sinnvoller Vorschub der Maschine (mm/min)
-  spindleW: number;  // Leistung der Spindel in Watt (0 = unbekannt) – nur für die Belastungs-Anzeige (cutLoad.ts)
+  spindleW: number;  // Leistung der Spindel in Watt (0 = unbekannt) – nur für die Belastungs-Anzeige (calcops.rs)
   material: string;  // Material, das der Rechner vorschlägt
   rigid: Rigidity;   // Steifigkeit der Maschine („normal“ = Rechner wie bisher)
   router: RouterModel; // Oberfräse mit Wählrad („none“ = Spindel mit S-Wert)

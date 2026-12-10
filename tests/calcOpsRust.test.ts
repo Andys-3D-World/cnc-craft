@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { largestTool } from "../src/editor/fontFit.ts";
-import { type LoadTool } from "../src/cutLoad.ts";
+import { type LoadTool } from "../src/calcOpsRust.ts";
 import { calcCost, type CostOptions } from "../src/costCore.ts";
 import { maskRuns } from "../src/calcOpsRust.ts";
 import { near } from "./rustGen.ts";

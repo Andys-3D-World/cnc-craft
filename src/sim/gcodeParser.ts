@@ -8,7 +8,7 @@
  * G90/G91, G90.1/G91.1 (Mittelpunkt absolut/relativ), G92 bis G92.3 (Nullpunkt im Job verschieben),
  * F (Vorschub), M3/M4/M5 (Spindel/Laser/Plasma an/aus, S0 = aus), G4 (Warten, zählt zur Zeit),
  * G38.x (Antasten – wird nicht nachgebildet), Kommentare ( ) und ;
- * A (Drehachse, Grad): nur gemerkt (a0/a1) – die Anzeige um den Zylinder macht sim/rotarySim.ts
+ * A (Drehachse, Grad): nur gemerkt (a0/a1) – die Anzeige um den Zylinder macht rotarysim.rs
  * Bohrzyklen G73/G74/G81–G85/G89 (G98/G99, R/Z/Q/P bleiben gültig bis G80) – so, wie cycles.rs sie
  * vor dem Senden in G0/G1 umwandelt
  * Alles andere kommt in „notes“ (simNotes.ts) – die Bahn wird dann nicht stillschweigend falsch gezeigt
@@ -49,7 +49,7 @@ export interface SimProgram {
   notes?: SimNote[];
   /** nur wenn der G-Code eine A-Achse hat: Winkel (Grad) am Anfang/Ende jeder Bewegung */
   a0?: Float32Array; a1?: Float32Array;
-  /** um die Drehachse gewickelt (rotarySim.ts): Achse bei y = 0, z = −R; flat = Maße vor dem Wickeln */
+  /** um die Drehachse gewickelt (rotarysim.rs): Achse bei y = 0, z = −R; flat = Maße vor dem Wickeln */
   rotary?: {
     R: number; flat: SimProgram["bounds"]; aMin: number; aMax: number; along: "x" | "y";
     stock: import("../rotaryStock").RotaryStock;

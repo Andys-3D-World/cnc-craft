@@ -197,7 +197,7 @@ fn loc_w(v: f64) -> R<String> {
     loc(v, if v < 10.0 { 1 } else { 0 })
 }
 
-/// Belastung bei voller Nutbreite (cutLoad.ts) als HTML, null = nichts zeigen
+/// Belastung bei voller Nutbreite (calcops.rs) als HTML, null = nichts zeigen
 fn load_html(g: &G, t: &JsValue, mat: &JsValue) -> R<JsValue> {
     let st = g.v("toolSettings");
     let cd = g.c("calcCutData", &[t.clone(), mat.clone()])?;

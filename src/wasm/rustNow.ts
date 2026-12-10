@@ -103,14 +103,6 @@ export function rustOnly<T>(cmd: string, args: unknown, label = cmd, pick: (r: a
   return x as T;
 }
 
-/** Nach einer Rechnung des Fensters gleich in Rust nachrechnen (nur Konsole). false = WebAssembly nicht bereit */
-export function checkAfterNow(cmd: string, args: unknown, want: unknown, label = cmd): boolean {
-  if (!ex) return false;
-  const r = rustNow<unknown>(cmd, args);
-  if (r !== null && !sameJson(r, want)) warnDiffers(label, { args, window: want, rust: r });
-  return true;
-}
-
 /** wie rustNow, der Auftrag als Rohdaten (z. B. Koordinaten bitgenau für polyclip) */
 export function rustNowRaw<T>(cmd: string, data: Uint8Array): T | null {
   return call<T>(cmd, data, true);

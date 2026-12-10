@@ -4,6 +4,13 @@
 //! Folgt dem TypeScript Zeile für Zeile. Gespeichert und gebrannt wird, was diese Datei rechnet: im Assistenten aus Rust
 //! (src-ui/camalign.rs) direkt, im bisherigen (cameraAlign.ts) über camera_check. Gemeinsame Fälle:
 //! `tests/fixtures/cameramath-cases.json.gz`.
+//!
+//! Koordinaten:
+//!   Bild (u, v)        0…1 von links oben, so wie das Bild angezeigt wird (nach Drehen/Spiegeln)
+//!   normiert (nx, ny)  Bildmitte = 0, ny = -1 … +1 (oben … unten), nx = -ar … +ar (ar = Breite/Höhe)
+//!   Bett (x, y)        mm, Nullpunkt links unten wie auf der Arbeitsfläche
+//! Linse: radiale Verzeichnung mit k1 (verzerrt = unverzerrt · (1 + k1 · r²); k1 < 0 Tonne, k1 > 0 Kissen).
+//! Perspektive: Homographie H (3×3), bildet Bett-mm auf unverzerrte normierte Bildpunkte ab (aus 4 Punktpaaren).
 
 use crate::gcodesim::{mn, mx};
 use crate::jsmath::{js_num, js_round};

@@ -6,8 +6,15 @@
  * Bits jeder Liste). Angezeigt wird weiter das Ergebnis aus dem TypeScript. Nur Rechnen, läuft auch in den Tests.
  */
 import type { SimProgram } from "./gcodeParser.ts";
-import type { WrapSimOpts } from "./rotarySim.ts";
+import type { RotaryStock } from "../rotaryStock.ts";
 import { rustNowBin } from "../wasm/rustNow.ts";
+
+export interface WrapSimOpts {
+  aScale?: number;        // Teil-Drehung je Grad A (Rollen-Drehachse: Rolle Ø / Teil Ø, sonst 1)
+  along?: "x" | "y";      // Lage der Drehachse
+  reverse?: boolean;      // Drehrichtung umgekehrt
+  stock?: RotaryStock;    // Form des Rohteils (fehlt = rund mit Radius R)
+}
 
 /** FNV-1a, 32 bit, über die Bytes (little-endian) einer Liste */
 function hb(v: ArrayBufferView): number {

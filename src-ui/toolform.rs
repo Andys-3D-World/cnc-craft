@@ -1,5 +1,5 @@
 //! BAUSTEINE FÜR SCHWEBENDE WERKZEUG-FENSTER ALS RUST-OBERFLÄCHE (Schalter „Rust“): zeichnet die Liste aus
-//! `src/ui/toolForm.ts` (Hinweis, Zahl, Auswahl, Haken, Knopf, Schieber, Gruppe, Leinwand, Passmarke, Textfeld,
+//! `src/ui/toolPanel.ts` (Hinweis, Zahl, Auswahl, Haken, Knopf, Schieber, Gruppe, Leinwand, Passmarke, Textfeld,
 //! Schrift-Platz). Das Fenster liest die Felder danach selbst über ihre Kennungen und rechnet dort. Texte nur als Text;
 //! `icon` ist ein eigenes SVG des Programms.
 use crate::toolpw::{CHECK_CSS, ROW_CSS};

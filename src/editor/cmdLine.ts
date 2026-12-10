@@ -13,9 +13,12 @@ import { syncPoints } from "./bezier";
 import { app, options, saveOptions } from "./editorState";
 import { addShapes, cancelCurrent, currentTool, drawingBase, finishLine, live, pick, placePoint, setTool } from "./tools";
 import { selectedShapes } from "./selection";
-import type { CmdName } from "./cmdParse";
 import { commands, makeCopies } from "./commands";
 import { rustUiNow } from "../rustUi";
+
+export type CmdName =
+  | "line" | "rect" | "circle" | "ellipse" | "polygon" | "star" | "slot" | "ring" | "arc" | "arcCenter" | "text" | "measure"
+  | "move" | "copy" | "rotate" | "erase" | "undo" | "redo" | "offset" | "corner" | "chamfer" | "extend" | "extrude" | "body" | "join" | "explode" | "stretch" | "scale" | "ortho" | "trim" | "mirror" | "zoom" | "select" | "help";
 
 function raw(redraw: () => void) {
   return {

@@ -249,14 +249,6 @@ export function applyPlateFromCamera(w: number, h: number, isUsed: (x: number, y
   return percent;
 }
 
-/** Ist diese Stelle (mm) frei – auf der Platte und nicht verbraucht? (für das Verschachteln) */
-export function stockFreeAt(x: number, y: number, s: Stock = getStock()): boolean {
-  x -= s.x; y -= s.y;
-  if (x < 0 || y < 0 || x >= s.w || y >= s.h) return false;
-  const c = Math.floor(x / s.cell), r = Math.floor(y / s.cell);
-  return !s.used[r * s.cols + c];
-}
-
 /** Letzte Markierung zurücknehmen */
 export function undoLastMark(): boolean {
   const s = getStock();

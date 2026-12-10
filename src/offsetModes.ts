@@ -17,7 +17,7 @@ import { rustOnly } from "./wasm/rustNow";
 /** Enden gelten als verbunden, wenn sie höchstens so weit auseinander liegen (0,05 mm) */
 const JOIN_TOL = 0.05 * MM_TO_PIXEL;
 
-/** Verbindet offene Formen (Linien, Bögen, offene Polylinien), deren Enden sich treffen (siehe joinPaths.ts) */
+/** Verbindet offene Formen (Linien, Bögen, offene Polylinien), deren Enden sich treffen (Rechnung: pathops.rs) */
 function joinOpenShapes(open: any[]): { closed: { pts: Pt[]; from: any[] }[]; left: any[] } {
   const items = open.map(s => ({ ref: s, pts: shapeToPaths(s)[0]?.pts || [] }));
   // nur Rust (pathops.rs, im Fenster als WebAssembly) verbindet; es nennt die Formen mit ihrer Stelle in der Liste

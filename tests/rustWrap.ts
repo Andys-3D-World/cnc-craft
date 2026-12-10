@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { loadRustNow } from "../src/wasm/rustNow.ts";
 import { wrapFromRust } from "../src/sim/rotarySimRust.ts";
 import type { SimProgram } from "../src/sim/gcodeParser.ts";
-import type { WrapSimOpts } from "../src/sim/rotarySim.ts";
+import type { WrapSimOpts } from "../src/sim/rotarySimRust.ts";
 
 assert.ok(await loadRustNow(readFileSync(new URL("../public/wasm/cnc_core.wasm", import.meta.url))), "public/wasm/cnc_core.wasm – npm test builds it");
 

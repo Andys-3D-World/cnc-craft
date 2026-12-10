@@ -7,7 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
-import type { QrEcc } from "../src/editor/qrcode.ts";
+import type { QrEcc } from "../src/editor/qrTool.ts";
 import { encodeQr, qrPenalty, near } from "./rustGen.ts";
 
 const file = new URL("./fixtures/qrcode-cases.json.gz", import.meta.url);

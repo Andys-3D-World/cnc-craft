@@ -8,11 +8,18 @@
  */
 import { rustNow } from "../wasm/rustNow.ts";
 import type { DedupeItem, DedupeResult } from "./dedupe.ts";
-import type { JoinResult } from "../joinPaths.ts";
 import type { Chain } from "./joinExplode.ts";
 import type { PathSpot } from "./perforate.ts";
 
 interface XY { x: number; y: number }
+
+/** Offene Pfade verbunden: was sich schließt, und was offen bleibt */
+export interface JoinResult<T> {
+  closed: { pts: XY[]; from: T[] }[];
+  /** offen geblieben: Formen der Kette und Abstand ihrer Enden */
+  left: { from: T[]; gap: number }[];
+}
+
 const xy = (p: XY) => ({ x: p.x, y: p.y });
 export const pts = (list: XY[]) => list.map(xy);
 export const path = (q: { pts: XY[]; closed?: boolean }) => ({ pts: pts(q.pts), closed: !!q.closed });

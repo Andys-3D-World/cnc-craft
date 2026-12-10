@@ -8,13 +8,15 @@
 import { icon } from "../ui/icons";
 import { app } from "./editorState";
 import { createPolyline, groupBounds, newId, MM_TO_PIXEL } from "../shapeTransform";
-import type { QrEcc, QrCode } from "./qrcode";
-import type { Bars } from "./barcode";
 import { t } from "../i18n/i18n";
 import { rustNow } from "../wasm/rustNow";
 import { dialogCalc, rustOnly } from "../dialogCalc";
 import { loadRustUi, rustUiNow } from "../rustUi";
 
+export type QrEcc = "L" | "M" | "Q" | "H";
+export interface QrCode { version: number; size: number; modules: boolean[][] }
+/** Strichcode: Striche in Modulen von links, ohne Ruhezone */
+export interface Bars { width: number; bars: { x: number; w: number }[]; text: string }
 export type CodeKind = "qr" | "code128" | "ean13";
 /** size = Kantenlänge (QR) oder Breite (Strichcode) in mm, height nur Strichcode */
 export interface QrData { text: string; size: number; ecc: QrEcc; kind: CodeKind; height: number }

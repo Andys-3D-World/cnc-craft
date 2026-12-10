@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { parseGcodeProgram } from "../src/sim/gcodeParser.ts";
-import { type WrapSimOpts } from "../src/sim/rotarySim.ts";
+import { type WrapSimOpts } from "../src/sim/rotarySimRust.ts";
 import { faceAt, radialDepth, surfaceRadius } from "./camParts.ts"; // only in Rust; the fixture was recorded when TypeScript did them too
 import { wrapSimProgram } from "./rustWrap.ts";
 import { rotarySimBody, rotarySimSummary } from "../src/sim/rotarySimRust.ts";
