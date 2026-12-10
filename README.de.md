@@ -6,7 +6,7 @@ Open-Source-Programm für **Laser, CNC-Fräse und Plasma** (auch für Schneide- 
 die Drehbank) – Design, CAM und Maschinensteuerung in einem, kein Wechseln mehr zwischen drei Programmen.
 Läuft auf macOS, Windows und Linux. Größtenteils in Rust geschrieben.
 
-**Status: 0.5.1 Beta (Vorabversion für Tester; letzte reguläre Version 0.4.10)** – bitte testen, Fehler melden, und Maschinen zuerst ohne Werkstück / mit wenig Leistung ausprobieren.
+**Status: 0.5.2 Beta (Vorabversion für Tester; letzte reguläre Version 0.4.10)** – bitte testen, Fehler melden, und Maschinen zuerst ohne Werkstück / mit wenig Leistung ausprobieren.
 Die Bilder zeigen den aktuellen Entwicklungsstand.
 
 ![CNC Craft – Zeichnen und Fräsbahnen](docs/screenshots/01-design-fraese.png)
