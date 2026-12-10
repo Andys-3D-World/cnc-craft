@@ -912,6 +912,7 @@ body.mode-plasma #cam-mode-pocket { display: none !important; }   /* Tasche gibt
 .m-wcs select { width: 66px; flex: none; }
 .m-wcs button { flex: none; padding: 5px 8px; font-size: 0.72rem; white-space: nowrap; }
 .m-wcs button:disabled, .m-wcs select:disabled { opacity: 0.4; cursor: default; }
+.m-btn-grid #m-zero-home { grid-column: 1 / -1; }
 .m-btn-grid button:disabled, .m-ov-row button:disabled { opacity: 0.4; cursor: default; }
 .m-attention { border-color: #ffb020 !important; color: var(--lt-amber, #ffb020) !important; box-shadow: 0 0 0 1px #ffb020 inset; }
 .m-ov-row { display: flex; align-items: center; gap: 4px; font-size: 0.75rem; }

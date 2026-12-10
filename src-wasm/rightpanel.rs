@@ -319,6 +319,7 @@ const TPL: &str = r#"
               <button id="m-zero-xy" class="btn-secondary not-lathe not-ruida not-k40" {tip:m.zeroXYTip}>◎ XY=0</button>
               <button id="m-zero-z" class="btn-secondary not-ruida not-k40" {tip:m.zeroZTip}>⊥ Z=0</button>
               <button id="m-goto-zero" class="btn-secondary not-lathe" {tip:m.gotoZeroTip}>➜ 0,0</button>
+              <button id="m-zero-home" class="btn-secondary not-lathe not-ruida not-k40 not-marlin" {tip:m.zeroHomeTip}>⌂ {T:m.zeroHome}</button>
             </div>
             {s:wcsRow}
           </div>

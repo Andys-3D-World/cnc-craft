@@ -11,6 +11,7 @@
 //! „Alle stoppen“ – die warten nie auf Rust. Namen von Geräten und Antworten des Boards nur maskiert ins HTML.
 use crate::fixw::{arr, fixed, get, mcall, obj, Host};
 use crate::tcflow::{promise_now, run_now};
+use crate::zerohome::{zero_home_step, ZeroHome, ZERO_HOME_TIMEOUT};
 use js_sys::{Array, Function, JsString, Object, Promise, Reflect, RegExp, JSON};
 use std::cell::{Cell, RefCell};
 use std::future::Future;
@@ -175,6 +176,12 @@ fn fn0(f: impl FnMut() -> JsValue + 'static) -> JsValue {
 }
 fn set_timeout(f: impl FnOnce() + 'static, ms: f64) {
     mcall(&win(), "setTimeout", &[Closure::once_into_js(f), ms.into()]);
+}
+async fn sleep(ms: f64) {
+    let p = Promise::new(&mut |res, _| {
+        mcall(&win(), "setTimeout", &[res.into(), ms.into()]);
+    });
+    let _ = JsFuture::from(p).await;
 }
 fn new_event(ctor: &str, name: &str) -> JsValue {
     Reflect::construct(&global_fn(ctor), &Array::of1(&name.into())).unwrap_or(JsValue::UNDEFINED)
@@ -869,8 +876,8 @@ fn show_pos() {
 fn update_buttons() {
     let can = hb("canCommand");
     let alarm = get(&status(), "state") == "Alarm";
-    for b in qsa(&get(&win(), "document"), "#m-home, #m-zero-xy, #m-zero-z, #m-goto-zero") {
-        sv(&b, "disabled", !can || (alarm && gs(&b, "id") != "m-home"));
+    for b in qsa(&get(&win(), "document"), "#m-home, #m-zero-home, #m-zero-xy, #m-zero-z, #m-goto-zero") {
+        sv(&b, "disabled", !can || (alarm && !matches!(gs(&b, "id").as_str(), "m-home" | "m-zero-home")));
     }
     let unlock = byid("m-unlock");
     if unlock.is_truthy() {
@@ -1054,6 +1061,54 @@ where
 }
 async fn send(line: &str) -> Result<(), JsValue> {
     acall("send", &[line.into()]).await.map(|_| ())
+}
+
+// ------------------------------------------------------------------ Nullfahrt: Referenzfahrt, dann dort X/Y = 0
+
+thread_local! {
+    static ZERO_HOME: Cell<bool> = const { Cell::new(false) };
+}
+/// $H abwarten und erst, wenn das Board sie bestätigt hat und die Maschine wirklich steht, X/Y dort auf 0 setzen.
+/// Bei allem anderen (Stopp, Alarm, getrennt, gefahren, andere Maschine) bleibt der Nullpunkt, wie er war. Z wird nie gesetzt.
+async fn zero_home() -> Result<(), JsValue> {
+    if hb("isLathe") {
+        log(&t("lathe.noMove"));
+        return Ok(());
+    }
+    if !is_grbl() || ZERO_HOME.get() {
+        return Ok(());
+    }
+    if zero_home_job() {
+        log(&t("m.why.job running"));
+        return Ok(());
+    }
+    ZERO_HOME.set(true);
+    let r = zero_home_run().await;
+    ZERO_HOME.set(false);
+    log(&t(if r { "m.zeroHomeDone" } else { "m.zeroHomeFail" }));
+    Ok(())
+}
+fn zero_home_job() -> bool {
+    get(&get(&mach(), "job"), "active").is_truthy() || get(&get(&host().0, "streamState"), "isRunning").is_truthy()
+}
+async fn zero_home_run() -> bool {
+    let id = hc("activeMachineId", &[]);
+    let ok = |a: Result<JsValue, JsValue>| a.is_ok_and(|a| get(&a, "ok").is_truthy());
+    if !ok(acall("sendAndWait", &["$H".into(), ZERO_HOME_TIMEOUT.into()]).await) {
+        return false;
+    }
+    let mut waited = 0.0;
+    loop {
+        let same = connected() && id == hc("activeMachineId", &[]) && !zero_home_job() && !hb("probeRunning");
+        match zero_home_step(same, &jstr(&get(&status(), "state")), waited) {
+            ZeroHome::Stop => return false,
+            ZeroHome::Zero => break,
+            ZeroHome::Wait => {}
+        }
+        sleep(100.0).await;
+        waited += 100.0;
+    }
+    ok(acall("sendAndWait", &[hc("zeroCommand", &["XY".into()])]).await)
 }
 
 // ------------------------------------------------------------------ Bettgröße aus $130/$131
@@ -1654,6 +1709,7 @@ pub fn conn_init(host_v: JsValue) {
     // (Reset bleibt im Fenster)
     listen(&byid("m-unlock"), "click", guard(|| async { acall("releaseMachine", &[]).await.map(|_| ()) }));
     listen(&byid("m-home"), "click", no_probe(|| send("$H")));
+    listen(&byid("m-zero-home"), "click", no_probe(zero_home));
     listen(
         &byid("m-zero-xy"),
         "click",

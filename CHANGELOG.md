@@ -2,6 +2,12 @@
 
 ## Next version (unreleased)
 
+**New**
+- **Button "Home and zero (XY = 0)"** (tab Machine, Status & Position): runs the homing cycle and then sets X and Y to 0 there, so the display no longer shows negative values or an old offset after homing. Z is never touched. If homing is stopped, ends in an alarm, the connection is lost or the machine is moved, the old zero point stays. Only for GRBL boards, not in lathe mode and not during a job. Not tried on a real machine yet.
+
+**Fixed**
+- **Homing on classic GRBL boards:** these boards are silent while homing, and after 5 seconds the program counted their answer as lost. Now it waits for it.
+
 ## 0.5.2 Beta
 
 Pre-release for testers. In short: nearly the whole program (windows, calculations, drawing) now runs in Rust and the old versions behind the test switch "Rust" are gone; every bed has its own machine type. X/Y probing and the gamepad have not been tried on a real machine yet, nor has this version on Windows or Linux.

@@ -30,6 +30,8 @@ pub const RT_RESET: u8 = 0x18;
 pub const RT_JOG_CANCEL: u8 = 0x85;
 /// Wartet eine Handzeile länger als das auf "ok", obwohl die Maschine steht, ging die Antwort verloren
 pub const STALE_MANUAL: Duration = Duration::from_secs(5);
+/// Älter ist ein Statusbericht nicht mehr „jetzt“: die Maschine schweigt
+const STATUS_FRESH: Duration = Duration::from_millis(1500);
 /// Live-Bearbeitung: so viele Zeilen hinter der nächsten zu sendenden bleiben gesperrt (Sicherheitsabstand)
 pub const PATCH_MARGIN: usize = 5;
 
@@ -55,6 +57,7 @@ struct Inner {
     state: String,
     sub: Option<i32>,
     status_after_ack: bool,  // kam nach der letzten Bestätigung schon ein Statusbericht?
+    last_status: Instant,    // wann kam der letzte Statusbericht?
     poll: bool,              // Statusabfrage (bei Marlin aus)
     last_progress: Instant,
     next_id: u64,            // Nummer für die nächste Handzeile
@@ -123,6 +126,7 @@ impl Machine {
                 state: String::new(),
                 sub: None,
                 status_after_ack: false,
+                last_status: Instant::now(),
                 poll: true,
                 last_progress: Instant::now(),
                 next_id: 1,
@@ -249,6 +253,7 @@ impl Machine {
             inner.state = st.state.clone();
             inner.sub = st.sub;
             inner.status_after_ack = true;
+            inner.last_status = Instant::now();
             json = format!(
                 "{{\"state\":{},\"sub\":{},\"mpos\":{},\"wpos\":{},\"feed\":{},\"spindle\":{},\"planner\":{},\"rx\":{},\"ov\":{},\"pins\":{},\"acc\":{}}}",
                 jstr(&st.state),
@@ -481,8 +486,9 @@ impl Machine {
         let mut stale: Vec<u64> = Vec::new();
         {
             let mut inner = self.sh.inner.lock().unwrap();
-            // Verlorene Antworten aufräumen (nur ohne Job und wenn die Maschine steht)
-            if inner.job.is_none() && inner.state == "Idle" {
+            // Verlorene Antworten aufräumen (nur ohne Job und wenn die Maschine steht). Klassisches GRBL schweigt während
+            // der Referenzfahrt ganz, dann ist das „Idle“ alt und die Antwort kommt noch
+            if inner.job.is_none() && inner.state == "Idle" && inner.last_status.elapsed() < STATUS_FRESH {
                 while let Some(id) = inner.counter.drop_stale_manual(STALE_MANUAL) { stale.push(id); }
             }
             let idle = inner.state == "Idle";
@@ -639,8 +645,11 @@ mod tests {
             let mut used = 0usize;
             let mut running = 0u32;
             let mut hold = false;
+            let mut homing: Option<Instant> = None; // $H: klassisches GRBL schweigt, bis die Referenzfahrt fertig ist
             loop {
+                if homing.is_some_and(|t| Instant::now() >= t) { homing = None; send("ok\r\n"); }
                 match to_board_rx.recv_timeout(Duration::from_millis(2)) {
+                    Ok(b'?') if homing.is_some() => {}
                     Ok(b'?') => {
                         let st = if hold { "Hold:0" } else if running > 0 || !queue.is_empty() { "Run" } else { "Idle" };
                         send(&format!("<{}|MPos:1.000,2.000,3.000|FS:0,0|WCO:1.000,1.000,1.000>\r\n", st));
@@ -661,11 +670,12 @@ mod tests {
                     Err(_) => {}
                 }
                 // eine Zeile "ausführen"
-                if !hold {
+                if !hold && homing.is_none() {
                     if let Some(l) = queue.pop_front() {
                         used -= l.len() + 1;
                         running = 3;
-                        if board.silent_on.as_deref() == Some(l.as_str()) { /* Antwort geht verloren */ }
+                        if l == "$H" { homing = Some(Instant::now() + STALE_MANUAL + Duration::from_secs(2)); }
+                        else if board.silent_on.as_deref() == Some(l.as_str()) { /* Antwort geht verloren */ }
                         else if board.error_on.as_deref() == Some(l.as_str()) { send("error:20\r\n"); } else { send("ok\r\n"); }
                     } else if running > 0 { running -= 1; }
                 }
@@ -918,6 +928,27 @@ mod tests {
         }
         assert!(ok_for_id2, "answer must carry the right id");
         assert_eq!(m.send_line("(nur Kommentar)").unwrap(), 0);
+        m.shutdown();
+    }
+
+    /// Klassisches GRBL antwortet während der Referenzfahrt gar nicht: das lange Warten ist keine verlorene Antwort
+    #[test]
+    fn long_silent_homing_still_gets_its_ok() {
+        let (r, w) = spawn_board(Board { max_used: Arc::new(Mutex::new(0)), received: Arc::new(Mutex::new(Vec::new())), error_on: None, silent_on: None });
+        let (emit, ev) = collect();
+        let m = Machine::start(r, w, emit);
+        wait_for(&ev, "machine-status", 2).unwrap();
+        let id = m.send_line("$H").unwrap();
+        let ok = format!("\"id\":{}", id);
+        let t0 = Instant::now();
+        let mut got = false;
+        while t0.elapsed() < STALE_MANUAL + Duration::from_secs(4) && !got {
+            got = ev.lock().unwrap().iter().any(|(n, j)| n == "machine-line" && j.contains("\"kind\":\"ok\"") && j.contains(&ok));
+            thread::sleep(Duration::from_millis(20));
+        }
+        assert!(got, "homing must be confirmed");
+        assert!(t0.elapsed() > STALE_MANUAL);
+        assert!(!ev.lock().unwrap().iter().any(|(n, j)| n == "machine-line" && j.contains("timeout")));
         m.shutdown();
     }
 

@@ -61,6 +61,7 @@ mod gpad;
 mod tcflow;
 mod jobrun;
 mod connw;
+mod zerohome;
 mod edcmd;
 mod edtools;
 mod drawtools;
