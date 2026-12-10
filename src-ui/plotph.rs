@@ -322,7 +322,9 @@ fn sync_send(c: &Ctx) -> R<()> {
         };
         set(&st, "textContent", text);
     } else {
-        set(&st, "textContent", "");
+        // der Knopf steht jetzt weit weg von der Port-Auswahl: sagen, warum er grau ist
+        let no_port = block == JsValue::from("plt.send.noPort");
+        set(&st, "textContent", if no_port { g.t("plt.send.noPort")? } else { "".into() });
     }
     Ok(())
 }

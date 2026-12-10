@@ -4,8 +4,9 @@
  *   Job-Leiste – Zustand, Fortschritt, „Zur Maschine“, Start/Pause/Stopp: egal, welcher Reiter offen ist
  *   Objekt     – Lage/Größe der Auswahl, Werkzeug, Bahn-Korrektur, Frästiefe; Selteneres unter „Erweitert“
  *   Auftrag    – Simulation, G-Code speichern/laden, Werkzeuge im Auftrag, alles was für alle Formen gilt, Nullpunkt, Arbeitsraum
- *   Maschine   – Position, Verbindung (klappt nach dem Verbinden zu), manuelle Fahrt, Maschine (Entsperren, Referenzfahrt …),
- *                Spindel/Laser/Brenner mit Overrides (spindlePanel.ts), Antasten
+ *   Maschine   – Position (bleibt oben stehen), Verbindung, manuelle Fahrt, Maschine (Entsperren, Referenzfahrt …),
+ *                Spindel/Laser/Brenner mit Overrides (spindlePanel.ts), Antasten, Makros …
+ *   Jeder Reiter hat Unter-Reiter (src-ui/rpsub.rs), damit nicht alles auf einmal zu sehen ist.
  *   Objekt ohne Auswahl: nur Ebenen + Hinweis (Abschnitte .needs-sel sind dann versteckt)
  */
 import { FLUTE_DEFAULT } from "../fluting";

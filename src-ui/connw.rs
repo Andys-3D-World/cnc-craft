@@ -911,6 +911,7 @@ fn on_machine(ev: &JsValue) {
                 let f = |i| fmt(jnum(&at(&mpos, i)));
                 sv(&mp, "textContent", tv("m.mpos", &[("x", f(0)), ("y", f(1)), ("z", f(2))]));
             }
+            extax::show(&get(&s, "ext"));
             let fs = byid("machine-fs");
             if fs.is_truthy() {
                 let state = get(&s, "state");
@@ -1491,6 +1492,12 @@ fn demo_jog_with(h: &Host, btn: &JsValue, get_distance: &JsValue, get_feed: &JsV
     let _ = redraw_fn.dyn_ref::<Function>().map(|f| f.call0(&JsValue::NULL));
     h.log(&h.t("m.demoJog"));
 }
+// Achsen A, B, C und Fahren mit der Tastatur
+#[path = "extax.rs"]
+mod extax;
+#[path = "keyjog.rs"]
+mod keyjog;
+
 async fn jog_click(btn: JsValue) {
     if prefs_hold() {
         return; // im Haltemodus fährt nur das Gedrückthalten
@@ -1892,6 +1899,7 @@ pub fn conn_init(host_v: JsValue) {
         listen(&btn, "click", move |_| run_now(jog_click(b4.clone())));
     }
 
+    keyjog::init();
     // Tooltips der neuen Knöpfe beim Sprachwechsel mitziehen
     listen(&w, "cnc-language-changed", |_| {
         set_connected_ui(connected());

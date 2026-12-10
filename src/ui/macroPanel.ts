@@ -7,7 +7,7 @@
 import { save, open } from "@tauri-apps/plugin-dialog";
 import { writeFile, readTextFile } from "@tauri-apps/plugin-fs";
 import { t, keysWithPrefix } from "../i18n/i18n";
-import { machine, MACHINE_EVENT } from "../machine";
+import { machine, MACHINE_EVENT, activeMachineId } from "../machine";
 import { MACRO_MAX, MACRO_NAME_MAX, macroLines, macroProblem, macroBlock, sanitizeMacros, buildMacroFile, parseMacroFile } from "../macros";
 import { macroRunning, runningMacroId, runMacro, cancelMacro } from "../macroRun";
 import { toolChangeBusy } from "../toolChange";
@@ -24,7 +24,7 @@ export function macroPanelHtml(): string {
 }
 
 const H = {
-  t, keysWithPrefix, machine, MACHINE_EVENT, MACRO_MAX, MACRO_NAME_MAX, macroLines, macroProblem, macroBlock, sanitizeMacros, buildMacroFile,
+  t, keysWithPrefix, machine, MACHINE_EVENT, activeMachineId, MACRO_MAX, MACRO_NAME_MAX, macroLines, macroProblem, macroBlock, sanitizeMacros, buildMacroFile,
   parseMacroFile, macroRunning, runningMacroId, runMacro, cancelMacro, toolChangeBusy, probeRunning, askChoice, save, open, writeFile, readTextFile, newId,
 };
 

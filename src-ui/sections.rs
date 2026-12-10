@@ -11,10 +11,8 @@ use web_sys::{Element, HtmlElement};
 
 const KEY: &str = "cnc_craft_sections";
 /// zu Beginn zugeklappt, bis man sie einmal öffnet
-const START_CLOSED: [&str; 11] = [
-    "rp.origin", "rp.workArea", "rot.title", "stock.title", "pr.title", "ws.title", "gp.title", "macro.section", "vfd.title",
-    "rp.tabsTitle", "rp.gcodeAdv",
-];
+const START_CLOSED: [&str; 8] =
+    ["rot.title", "stock.title", "pr.title", "ws.title", "gp.title", "vfd.title", "watch.title", "rem.title"];
 
 thread_local! {
     /// gemerkter Zustand je Abschnitt (true = offen), einmal beim ersten Gebrauch gelesen

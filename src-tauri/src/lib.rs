@@ -15,12 +15,14 @@
 //!   cycles.rs  – Bohrzyklen (G81/G83/G84 …) vor dem Senden in G0/G1 umwandeln (GRBL kennt sie nicht)
 //!   controller.rs – gemeinsame Schnittstelle aller Steuerungen (MachineController)
 //!   modbus.rs  – Modbus TCP/RTU (async, Zeitlimit + Wiederholen) – Rahmen/CRC mit Tests
+//!   remote.rs  – Handy-Ansicht im Heimnetz (Stand, Pause, Stopp)
+//!   watchdir.rs – überwachter Ordner (G-Code-Dateien anderer Programme)
 //!   vfd.rs     – Frequenzumrichter (Spindel) per Modbus: Drehzahl, Richtung, Störung – Profile
 //!
 //! Die Oberfläche ruft die Befehle unten per invoke(...) auf und bekommt Ereignisse:
 //!   machine-welcome, machine-status, machine-line, machine-alarm, machine-disconnected,
 //!   machine-job-progress, machine-job-error, machine-job-toolchange, machine-job-done,
-//!   flash-progress, workshop-action
+//!   flash-progress, workshop-action, remote-stop, remote-pause
 //! GRBL und Ruida melden dieselben Ereignisse – die Oberfläche muss kaum unterscheiden.
 
 mod awake;
@@ -188,6 +190,8 @@ mod update;
 mod usb_k40;
 mod vfd;
 mod workshop;
+mod remote;
+mod watchdir;
 #[allow(dead_code)] // gefahren wird im Fenster (src-ui/xyph.rs), hier nur die Tests
 mod xyprobe;
 
@@ -372,6 +376,7 @@ fn emitter(app: &AppHandle, id: &str) -> Emit {
         if let serde_json::Value::Object(map) = &mut value {
             map.insert("conn".into(), serde_json::Value::String(id.clone()));
         }
+        remote::note(&id, name, &value);
         let _ = app2.emit(name, value);
     })
 }
@@ -655,6 +660,118 @@ async fn machine_job_start(lines: Vec<String>) -> Result<usize, String> {
     let n = current()?.start_job(lines)?;
     workshop::job_started(&id); // Werkstatt-Geräte ein (eigene Threads, blockiert den Job nicht)
     Ok(n)
+}
+
+// ---------------------------------------------------------------- phone view (remote.rs)
+
+/// Switch the phone view on (or give it the texts in another language)
+#[tauri::command]
+async fn remote_start(app: AppHandle, texts: remote::Texts) -> Result<remote::Info, String> {
+    tauri::async_runtime::spawn_blocking(move || remote::start(texts, Box::new(move |a| remote_act(&app, a)))).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn remote_stop() {
+    remote::stop();
+}
+
+#[tauri::command]
+async fn remote_info() -> Option<remote::Info> {
+    remote::info()
+}
+
+/// Pause or Stop was pressed on the phone. Pause: every running job. Stop: every machine, also without a job – here first,
+/// so it works even when the window hangs; then the window ends whatever it was doing (macro, probing, tool change …).
+fn remote_act(app: &AppHandle, act: remote::Act) {
+    let all: Vec<(String, Conn)> = MACHINES.lock().map(|g| g.iter().filter(|s| s.conn.is_alive()).map(|s| (s.id.clone(), s.conn.clone())).collect()).unwrap_or_default();
+    for (id, c) in all {
+        match act {
+            remote::Act::Pause => { let _ = c.pause_job(); }
+            remote::Act::Stop => remote_halt(&id, &c),
+        }
+    }
+    if act == remote::Act::Stop { plotsend::request_stop(); }
+    let _ = app.emit(if act == remote::Act::Stop { "remote-stop" } else { "remote-pause" }, ());
+}
+
+/// Like the Stop button: a job is ended properly, any other move braked and then cleared (src/stopPlan.ts)
+fn remote_halt(id: &str, c: &Conn) {
+    let Conn::Grbl(m) = c else {
+        // Marlin, Ruida and K40 know no state from here: ending the job does no harm when nothing runs
+        let _ = c.stop_job();
+        return;
+    };
+    if m.has_job() {
+        let _ = m.stop_job();
+        return;
+    }
+    match remote::state_of(id).as_str() {
+        "Run" => {
+            let _ = m.realtime(0x21);
+            let (m, id) = (m.clone(), id.to_string());
+            std::thread::spawn(move || {
+                let t0 = std::time::Instant::now();
+                loop {
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                    // "Hold" also while braking: give it the time a job stop gets, at most
+                    let s = remote::state_of(&id);
+                    if (s != "Run" && s != "Hold") || t0.elapsed() > std::time::Duration::from_millis(2500) { break; }
+                }
+                let _ = m.realtime(0x18);
+            });
+        }
+        "Hold" | "Home" => { let _ = m.realtime(0x18); }
+        "Jog" => { let _ = m.realtime(0x85); }
+        _ => {}
+    }
+}
+
+// ---------------------------------------------------------------- watched folder (watchdir.rs)
+
+#[derive(Serialize)]
+struct WatchState {
+    /// name of the folder, only to show it
+    dir: Option<String>,
+    files: Vec<watchdir::File>,
+    error: Option<String>,
+}
+
+fn watch_state_of(app: &AppHandle) -> Result<WatchState, String> {
+    let Some(dir) = watchdir::load(&store_dir(app)?) else { return Ok(WatchState { dir: None, files: vec![], error: None }) };
+    let (files, error) = match watchdir::list(&dir, std::time::SystemTime::now()) {
+        Ok(f) => (f, None),
+        Err(e) => (vec![], Some(e)),
+    };
+    Ok(WatchState { dir: Some(dir.to_string_lossy().into_owned()), files, error })
+}
+
+#[tauri::command]
+async fn watch_state(app: AppHandle) -> Result<WatchState, String> {
+    watch_state_of(&app)
+}
+
+/// Choose the folder in a dialog (cancelled: nothing changes)
+#[tauri::command]
+async fn watch_choose(app: AppHandle) -> Result<WatchState, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let a2 = app.clone();
+    let picked = tauri::async_runtime::spawn_blocking(move || a2.dialog().file().blocking_pick_folder()).await.map_err(|e| e.to_string())?;
+    if let Some(p) = picked.and_then(|p| p.into_path().ok()) {
+        watchdir::save(&store_dir(&app)?, Some(p))?;
+    }
+    watch_state_of(&app)
+}
+
+#[tauri::command]
+async fn watch_clear(app: AppHandle) -> Result<WatchState, String> {
+    watchdir::save(&store_dir(&app)?, None)?;
+    watch_state_of(&app)
+}
+
+#[tauri::command]
+async fn watch_read(app: AppHandle, name: String) -> Result<String, String> {
+    let dir = watchdir::load(&store_dir(&app)?).ok_or("no folder")?;
+    tauri::async_runtime::spawn_blocking(move || watchdir::read(&dir, &name)).await.map_err(|e| e.to_string())?
 }
 
 /// Werkstatt-Geräte aus den Einstellungen übernehmen
@@ -2699,6 +2816,13 @@ pub fn run() {
             cam3d_cancel,
             workshop_set_devices,
             workshop_test,
+            remote_start,
+            remote_stop,
+            remote_info,
+            watch_state,
+            watch_choose,
+            watch_clear,
+            watch_read,
             cycles::gcode_expand_cycles,
             vfd::vfd_profiles,
             vfd::vfd_connect,

@@ -13,7 +13,7 @@
 //! Der Port ist hier nur "etwas zum Lesen/Schreiben" – so lässt sich alles ohne Hardware testen.
 //! Ereignisse gehen über `emit(name, json)` an die Oberfläche (siehe lib.rs).
 
-use crate::grbl::{classify, clean_line, comment_of, is_m6, is_tool_change, tool_word, CharCounter, Incoming, Sender, Status};
+use crate::grbl::{self, classify, clean_line, comment_of, is_m6, is_tool_change, tool_word, CharCounter, Incoming, Sender, Status};
 use std::io::{ErrorKind, Read, Write};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -54,6 +54,8 @@ struct Inner {
     counter: CharCounter,
     job: Option<Job>,
     wco: [f64; 3],
+    wco_ext: Vec<f64>,   // the same for A, B, C
+    axes: String,        // names of the axes after Z, if the board told them ([AXS:…])
     state: String,
     sub: Option<i32>,
     status_after_ack: bool,  // kam nach der letzten Bestätigung schon ein Statusbericht?
@@ -107,6 +109,19 @@ fn jnum(v: Option<f64>) -> String {
     }
 }
 
+/// Axes A, B, C: {"names":"A","mpos":[…],"wpos":[…]}, or null with three axes
+fn ext_json(st: &Status, inner: &mut Inner) -> String {
+    if !st.wco_ext.is_empty() { inner.wco_ext = st.wco_ext.clone(); }
+    let n = st.mpos_ext.len().max(st.wpos_ext.len());
+    if n == 0 { return "null".into(); }
+    let off = |i: usize| inner.wco_ext.get(i).copied().unwrap_or(0.0);
+    let m: Vec<f64> = if st.mpos_ext.is_empty() { st.wpos_ext.iter().enumerate().map(|(i, v)| v + off(i)).collect() } else { st.mpos_ext.clone() };
+    let w: Vec<f64> = if st.wpos_ext.is_empty() { st.mpos_ext.iter().enumerate().map(|(i, v)| v - off(i)).collect() } else { st.wpos_ext.clone() };
+    let names: String = if inner.axes.len() == n { inner.axes.clone() } else { "ABC".chars().take(n).collect() };
+    let list = |v: &[f64]| v.iter().map(|x| jnum(Some(*x))).collect::<Vec<_>>().join(",");
+    format!("{{\"names\":{},\"mpos\":[{}],\"wpos\":[{}]}}", jstr(&names), list(&m), list(&w))
+}
+
 fn jxyz(v: Option<[f64; 3]>) -> String {
     match v {
         Some(a) => format!("[{},{},{}]", jnum(Some(a[0])), jnum(Some(a[1])), jnum(Some(a[2]))),
@@ -123,6 +138,8 @@ impl Machine {
                 counter: CharCounter::new(128),
                 job: None,
                 wco: [0.0; 3],
+                wco_ext: Vec::new(),
+                axes: String::new(),
                 state: String::new(),
                 sub: None,
                 status_after_ack: false,
@@ -210,6 +227,9 @@ impl Machine {
     // -----------------------------------------------------------------
 
     fn handle_line(&self, line: &str) {
+        if let Some(names) = grbl::parse_axes(line) {
+            if let Ok(mut i) = self.sh.inner.lock() { i.axes = names; }
+        }
         match classify(line) {
             Incoming::Status(st) => self.on_status(st),
             Incoming::Ok => self.on_ack(None),
@@ -250,12 +270,13 @@ impl Machine {
             let wco = inner.wco;
             let mpos = st.mpos.or_else(|| st.wpos.map(|w| [w[0] + wco[0], w[1] + wco[1], w[2] + wco[2]]));
             let wpos = st.wpos.or_else(|| st.mpos.map(|m| [m[0] - wco[0], m[1] - wco[1], m[2] - wco[2]]));
+            let ext = ext_json(&st, &mut inner);
             inner.state = st.state.clone();
             inner.sub = st.sub;
             inner.status_after_ack = true;
             inner.last_status = Instant::now();
             json = format!(
-                "{{\"state\":{},\"sub\":{},\"mpos\":{},\"wpos\":{},\"feed\":{},\"spindle\":{},\"planner\":{},\"rx\":{},\"ov\":{},\"pins\":{},\"acc\":{}}}",
+                "{{\"state\":{},\"sub\":{},\"mpos\":{},\"wpos\":{},\"feed\":{},\"spindle\":{},\"planner\":{},\"rx\":{},\"ov\":{},\"pins\":{},\"acc\":{},\"ext\":{}}}",
                 jstr(&st.state),
                 st.sub.map(|s| s.to_string()).unwrap_or_else(|| "null".into()),
                 jxyz(mpos), jxyz(wpos), jnum(st.feed), jnum(st.spindle),
@@ -263,7 +284,8 @@ impl Machine {
                 st.rx.map(|s| s.to_string()).unwrap_or_else(|| "null".into()),
                 st.ov.map(|o| format!("[{},{},{}]", o[0], o[1], o[2])).unwrap_or_else(|| "null".into()),
                 st.pins.as_deref().map(jstr).unwrap_or_else(|| "null".into()),
-                st.acc.as_deref().map(jstr).unwrap_or_else(|| "null".into())
+                st.acc.as_deref().map(jstr).unwrap_or_else(|| "null".into()),
+                ext
             );
         }
         self.emit("machine-status", json);

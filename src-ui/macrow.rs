@@ -169,6 +169,7 @@ pub fn open_macro_editor(texts: &str, data: &str, host: JsValue) -> Result<(), J
                 <div class="dlg-box" role="dialog" style="width:520px;">
                     <h3>{ts("macro.edit")}</h3>
                     <div class="dlg-hint">{ts("macro.editHint")}</div>
+                    <details class="dlg-hint macro-calc"><summary>{ts("macro.calcTitle")}</summary><div data-i18n="macro.calcHint" style="white-space: pre-line;">{t("macro.calcHint")}</div></details>
                     <div id="macro-rows" class="macro-rows">
                         <For each=move || rows.get() key=|r| r.id.get_value() children=row_view/>
                     </div>

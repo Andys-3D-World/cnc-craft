@@ -32,7 +32,7 @@ import { openLatheDialog } from "./ui/latheDialog";
 import { initLathe } from "./lathe/latheJob";
 import { initPlasmaPanel, refreshPlasmaPanel } from "./ui/plasmaPanel";
 import { initPlotterPanel, refreshPlotterPanel, drawPlotterPreview } from "./ui/plotterPanel";
-import { stopSend } from "./plotterSend";
+import { sendState, stopSend } from "./plotterSend";
 import { initPlotter } from "./plotterJob";
 import { initStock } from "./stock";
 import { initStockPanel } from "./ui/stockPanel";
@@ -42,6 +42,8 @@ import { design3dOn, initDesign3d, paintDesign3d } from "./editor/design3d";
 import { applySavedMachine, initMachineWizard, welcomeOnFirstStart } from "./ui/machineWizard";
 import { initJobTools } from "./ui/jobTools";
 import { loadRustUi } from "./rustUi";
+import { invoke } from "@tauri-apps/api/core";
+import { listen } from "@tauri-apps/api/event";
 import { initSpindlePanel } from "./ui/spindlePanel";
 import { initProbePanel } from "./ui/probePanel";
 import { initWorkshopPanel } from "./ui/workshopPanel";
@@ -70,7 +72,7 @@ import { initCommandPalette } from "./ui/commandPalette";
 import { setupToolsHandler } from "./toolsHandler";
 import { initMouseEngine } from "./mouseEngine";
 import { bindOffsetModes } from "./offsetModes";
-import { loadGcodeFromFile, startStreaming, pauseStreaming, stopStreaming } from "./machineStream";
+import { loadGcodeFromFile, loadGcodeFromText, startStreaming, pauseStreaming, stopStreaming } from "./machineStream";
 import { noteStop as noteStopPressed } from "./stopSignal";
 import { loadRustNow } from "./wasm/rustNow";
 import { openResumeDialog } from "./ui/resumeDialog";
@@ -93,7 +95,7 @@ import { initLibSync } from "./libSync";
 import { initCamera } from "./camera/camera";
 import { restoreSettings, startSettingsMirror } from "./settingsStore";
 import type { ToolName } from "./editor/editorState";
-import { t, initI18n, applyTranslations } from "./i18n/i18n";
+import { t, keysWithPrefix, initI18n, applyTranslations } from "./i18n/i18n";
 import { initUnits, initUnitButton } from "./unitSetting";
 import { fmtLenShort, unitName } from "./units";
 
@@ -346,6 +348,7 @@ window.addEventListener("DOMContentLoaded", async () => {
     initSpindlePanel(appendToConsole); // Spindel an/aus, Laser-Testschuss, THC, Override-Regler
     initProbePanel(appendToConsole);   // Antasten: Tasterplatte, Werkzeuglängensensor
     initWorkshopPanel(appendToConsole); // Werkstatt: Absaugung/Kompressor mit dem Job schalten
+    void loadRustUi().then(ui => ui?.extras_init({ t, keysWithPrefix, invoke, listen, loadGcodeFromText, log: appendToConsole })); // überwachter Ordner, Handy-Ansicht (src-ui/extras.rs)
     initVfdPanel(appendToConsole); // Frequenzumrichter der Spindel per Modbus
     initMacroPanel(appendToConsole);   // eigene G-Code-Knöpfe
     initWcsPanel(appendToConsole);     // Koordinatensystem G54–G59
@@ -392,7 +395,7 @@ window.addEventListener("DOMContentLoaded", async () => {
       toMachineBtn?.classList.toggle("btn-secondary", hasJob);
       jobStartBtn?.classList.toggle("btn-primary", hasJob);
       jobStartBtn?.classList.toggle("btn-secondary", !hasJob);
-      if (headerStop) headerStop.style.display = streamState.isRunning ? "" : "none";
+      if (headerStop) headerStop.style.display = streamState.isRunning || sendState.sending ? "" : "none";
     }, 300);
     document.getElementById("btn-simulate")?.addEventListener("click", async () => {
       if (isLathe()) { openLatheDialog(appendToConsole, redraw); return; } // Drehen hat seine eigene Simulation

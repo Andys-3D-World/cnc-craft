@@ -1,10 +1,10 @@
 //! RECHTE SEITE VERDRAHTEN ALS RUST-TEIL (Schalter „Rust“) – wie der zweite Teil von `src/ui/rightPanel.ts`:
 //! - Bögen (G2/G3) und Vorschub in Kurven: Haken + Wert, gemerkt (cnc_craft_arc_fit / cnc_craft_feed_adapt). Rust ändert
 //!   die Einstellungs-Objekte von arcFit.ts / feedAdapt.ts direkt, die G-Code-Erzeugung liest sie wie bisher
-//! - „Erweitert“ offen oder zu (gemerkt), Reiter umschalten
+//! - „Erweitert“ offen oder zu (gemerkt); die Reiter bindet rpsub.rs
 //! - Konsole ein-/ausklappen (gemerkt). Zugeklappt: Zähler für neue Meldungen, bei Fehlern/Alarm geht sie von selbst auf;
 //!   die letzte Meldung steht (nur als Text) in der Kopfzeile
-//! - Verbindung nach dem Verbinden zuklappen, nach dem Trennen aufklappen; Aktiv-Markierung der Bahn-Korrektur-Knöpfe
+//! - Verbindung nach dem Trennen aufklappen; Aktiv-Markierung der Bahn-Korrektur-Knöpfe
 use crate::gcodelint::js_trim;
 use crate::jsmath::{js_num, js_round};
 use js_sys::{Function, Reflect};
@@ -131,29 +131,8 @@ pub fn right_panel_wire(container: HtmlElement, host: JsValue) -> Result<(), JsV
         });
     }
 
-    // Reiter umschalten
-    let tabs = root.query_selector_all(".rp-tab")?;
-    for i in 0..tabs.length() {
-        let Some(tab) = tabs.item(i).and_then(|n| n.dyn_into::<HtmlElement>().ok()) else {
-            continue;
-        };
-        let (tabs, root, tab2) = (tabs.clone(), container.clone(), tab.clone());
-        on(&tab, "click", move |_: web_sys::MouseEvent| {
-            for j in 0..tabs.length() {
-                if let Some(x) = tabs.item(j).and_then(|n| n.dyn_into::<Element>().ok()) {
-                    let _ = x.class_list().toggle_with_force("active", &x == AsRef::<Element>::as_ref(&tab2));
-                }
-            }
-            let want = tab2.dataset().get("rp");
-            if let Ok(pages) = root.query_selector_all(".rp-page") {
-                for j in 0..pages.length() {
-                    if let Some(p) = pages.item(j).and_then(|n| n.dyn_into::<Element>().ok()) {
-                        let _ = p.class_list().toggle_with_force("active", want.as_deref() == Some(p.id().as_str()));
-                    }
-                }
-            }
-        });
-    }
+    // Reiter und Unter-Reiter umschalten
+    crate::rpsub::wire(root)?;
 
     // Konsole ein-/ausklappen (gemerkt). Zugeklappt: Zähler für neue Meldungen, bei Fehlern/Alarm geht sie von selbst auf
     let con: Element = root.query_selector("#rp-console")?.ok_or("#rp-console")?;
@@ -221,16 +200,14 @@ pub fn right_panel_wire(container: HtmlElement, host: JsValue) -> Result<(), JsV
         obs.observe_with_options(&log, &init)?;
     }
 
-    // Verbindung: nach dem Verbinden zuklappen, nach dem Trennen wieder aufklappen (nicht gemerkt)
+    // Verbindung: nach dem Trennen aufklappen (nicht gemerkt). Zuklappen nach dem Verbinden ist nicht mehr nötig: sie hat
+    // ihren eigenen Unter-Reiter – und so rutscht nach „Verbinden“ nichts anderes unter die Maus
     let section: Function = get(&host, "sectionOpen").dyn_into()?;
     on(&web_sys::window().unwrap(), MACHINE_EVENT, move |e: web_sys::CustomEvent| {
         let ty = get(&e.detail(), "type").as_string();
-        let open = match ty.as_deref() {
-            Some("connected") => false,
-            Some("disconnected") => true,
-            _ => return,
-        };
-        let _ = section.call2(&JsValue::NULL, &"rp.connection".into(), &JsValue::from_bool(open));
+        if ty.as_deref() == Some("disconnected") {
+            let _ = section.call2(&JsValue::NULL, &"rp.connection".into(), &JsValue::TRUE);
+        }
     });
 
     // Aktiv-Markierung für die Bahn-Korrektur-Knöpfe

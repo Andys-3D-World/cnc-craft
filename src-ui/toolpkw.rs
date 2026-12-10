@@ -434,12 +434,7 @@ pub fn tool_picker_init(host: JsValue) -> JsValue {
                 .collect();
             set(&st, "selectedShapeIds", &ids);
             // zum Reiter „Objekt“ wechseln, dort sieht man die Auswahl
-            if let Some(tab) = web_sys::window()
-                .and_then(|w| w.document())
-                .and_then(|d| d.query_selector(r#".rp-tab[data-rp="rp-object"]"#).ok().flatten())
-            {
-                tab.unchecked_ref::<HtmlElement>().click();
-            }
+            crate::rpsub::open("o-edit");
             m.redraw();
         });
     }

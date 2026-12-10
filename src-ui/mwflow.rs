@@ -916,10 +916,7 @@ async fn wiz_apply(o: Rc<Open>) -> R<()> {
     apply_machine(&h, result, write).await?;
     // Erster Start: als Nächstes kommt das Verbinden
     if welcome {
-        let t = mc(&doc(), "querySelector", &[".rp-tab[data-rp=\"rp-machine\"]".into()])?;
-        if t.is_truthy() {
-            mc(&t, "click", &[])?;
-        }
+        crate::rpsub::open("m-connect");
     }
     Ok(())
 }

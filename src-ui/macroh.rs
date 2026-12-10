@@ -16,6 +16,10 @@ use std::rc::Rc;
 use wasm_bindgen::prelude::*;
 use wasm_bindgen_futures::JsFuture;
 
+// Makros nach Ereignissen (Verbinden, Referenzfahrt, Job fertig)
+#[path = "macroev.rs"]
+mod macroev;
+
 const KEY: &str = "cnc_craft_macros";
 
 struct Ctx {
@@ -82,6 +86,7 @@ fn render(c: &Rc<Ctx>) -> R<()> {
     if empty.is_truthy() {
         set(&pget(&empty, "style")?, "display", if list.length() > 0 { "none" } else { "" });
     }
+    macroev::render(c)?;
     update(c)
 }
 
@@ -169,6 +174,10 @@ async fn click(c: Rc<Ctx>, id: JsValue) -> R<()> {
     if problem.is_truthy() {
         return lg(&c, g.tw(&format!("macro.err.{}", jstr(&problem)), &[("line", line), ("name", pget(&m, "name")?)])?);
     }
+    let bad = calc_error(g, &m)?;
+    if bad.is_truthy() {
+        return lg(&c, bad);
+    }
     if !pget(&m, "confirmed")?.is_truthy() {
         let lines = g.c("macroLines", &[pget(&m, "gcode")?])?;
         let title = g.tw("macro.confirmTitle", &[("name", pget(&m, "name")?)])?;
@@ -235,6 +244,19 @@ fn save_error(c: &Ctx, list: &Array) -> R<JsValue> {
         let problem = pget(&pr, "problem")?;
         if problem.is_truthy() {
             return c.g.tw(&format!("macro.err.{}", jstr(&problem)), &[("line", pget(&pr, "line")?), ("name", pget(&m, "name")?)]);
+        }
+        let bad = calc_error(&c.g, &m)?;
+        if bad.is_truthy() {
+            return Ok(bad);
+        }
+    }
+    Ok("".into())
+}
+/// Rechnung, die sich nicht lesen lässt (macrocalc.rs): Meldung, sonst ""
+fn calc_error(g: &G, m: &JsValue) -> R<JsValue> {
+    for l in items(&g.c("macroLines", &[pget(m, "gcode")?])?)?.iter() {
+        if crate::macrocalc::check(&jstr(&l)).is_err() {
+            return g.tw("macro.err.calc", &[("line", l), ("name", pget(m, "name")?)]);
         }
     }
     Ok("".into())
@@ -410,8 +432,25 @@ pub fn macro_init(host: JsValue, log: JsValue) -> Result<(), JsValue> {
         mc(&edit, "addEventListener", &["click".into(), cb])?;
     }
     let c1 = c.clone();
-    let upd = Closure::<dyn Fn() -> R<()>>::new(move || update(&c1)).into_js_value();
+    let upd = Closure::<dyn Fn(JsValue) -> R<()>>::new(move |ev: JsValue| {
+        let d = pget(&ev, "detail")?;
+        if some(&d) {
+            let ty = jstr(&pget(&d, "type")?);
+            // Verbindung weg oder Board neu gestartet: gemerkte Positionen gelten nicht mehr
+            if ty == "disconnected" || ty == "welcome" {
+                let data = pget(&d, "data")?;
+                let id = if some(&data) { pget(&data, "conn")?.as_string() } else { None };
+                crate::macrun::forget(id.as_deref());
+            }
+        }
+        update(&c1)?;
+        macroev::on_machine(&c1, &ev)
+    })
+    .into_js_value();
     let w: JsValue = web_sys::window().unwrap().into();
     mc(&w, "addEventListener", &[c.g.v("MACHINE_EVENT"), upd])?;
+    let c1 = c.clone();
+    let lang = Closure::<dyn Fn() -> R<()>>::new(move || macroev::render(&c1)).into_js_value();
+    mc(&w, "addEventListener", &["cnc-language-changed".into(), lang])?;
     render(&c)
 }

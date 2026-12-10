@@ -555,7 +555,11 @@ impl K40 {
     }
 
     /// Pause/Weiter/Stopp wirken sofort (am Auftrag vorbei)
-    pub fn pause_job(&self) -> Result<(), String> { self.sh.paused.store(true, Ordering::SeqCst); self.post(Cmd::Pause) }
+    /// Nur einmal: das Board schaltet mit demselben Befehl um – ein zweites „Pause“ ließe den Laser weiterlaufen
+    pub fn pause_job(&self) -> Result<(), String> {
+        if !self.sh.busy.load(Ordering::SeqCst) || self.sh.paused.swap(true, Ordering::SeqCst) { return Ok(()); }
+        self.post(Cmd::Pause)
+    }
     pub fn resume_job(&self) -> Result<(), String> { self.sh.paused.store(false, Ordering::SeqCst); self.post(Cmd::Resume) }
     pub fn stop_job(&self) -> Result<(), String> { self.sh.cancel.store(true, Ordering::SeqCst); self.post(Cmd::Stop) }
 

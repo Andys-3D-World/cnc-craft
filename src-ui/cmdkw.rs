@@ -165,11 +165,7 @@ fn run(el: &HtmlElement) {
         if let Some(b) = qs(r#".tab-navigation [data-tab="tab-cam"]"#) {
             b.click();
         }
-        if let Some(page) = el.closest(".rp-page").ok().flatten() {
-            if let Some(b) = qs(&format!(r#".rp-tab[data-rp="{}"]"#, page.id())) {
-                b.click();
-            }
-        }
+        crate::rpsub::reveal(el);
     }
     el.click();
 }

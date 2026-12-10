@@ -42,6 +42,8 @@ tokio = { version = "1", features = ["net", "time", "io-util", "rt", "sync"] }
 # Winkelfunktionen wie im Fenster (jsmath.rs): reines Rust, auf jedem Rechner dieselben Zahlen – die Rechen-Zwillinge
 # (polyoffset.rs …) müssen bis zur letzten Stelle dasselbe liefern wie das TypeScript
 libm = "0.2"
+# Handy-Ansicht (remote.rs): Zugangscode und Sitzungen aus dem Zufall des Betriebssystems
+getrandom = "0.3"
 # DXF-Ebenennamen wie im Fenster (vexport.rs): Umlaute zerlegen (NFKD), damit „Fräsen“ zu „FRASEN“ wird
 unicode-normalization = "0.1"
 

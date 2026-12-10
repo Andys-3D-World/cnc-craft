@@ -36,6 +36,8 @@ export interface MachineStatus {
   pins: string;
   /** Zubehör aus "A:" – S/C = Spindel rechts/links an, F = Kühlung M8, M = M7; null = unbekannt */
   acc: string | null;
+  /** Achsen A, B, C (nur wenn die Steuerung sie meldet) */
+  ext?: { names: string; mpos: number[]; wpos: number[] } | null;
 }
 
 export interface PortInfo { name: string; vid: number | null; pid: number | null; chip: string; product: string; manufacturer: string }
@@ -423,6 +425,7 @@ export async function initMachine(logFn: (s: string) => void) {
     s.sub = p.sub ?? null;
     if (Array.isArray(p.mpos)) s.mpos = p.mpos;
     if (Array.isArray(p.wpos)) s.wpos = p.wpos;
+    s.ext = p.ext ?? null;
     if (typeof p.feed === "number") s.feed = p.feed;
     if (typeof p.spindle === "number") s.spindle = p.spindle;
     if (Array.isArray(p.ov)) s.ov = p.ov;
@@ -745,7 +748,7 @@ function takeSettingEcho(key: string, value: string): string | null {
 
 /** $H (alle Achsen) geschickt: nach dem nächsten „Idle“ gilt die Maschine als referenziert */
 function noteHomeCommand(line: string) {
-  if (/^\s*\$H\s*$/i.test(line)) machine.homeState = "pending";
+  if (/^\s*\$H\s*$/i.test(line)) { machine.homeState = "pending"; fire("homing"); }
 }
 
 /** Zeile senden (ohne auf die Antwort zu warten). Fehler der Maschine erscheinen in der Konsole. */

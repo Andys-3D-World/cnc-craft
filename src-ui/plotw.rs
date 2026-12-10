@@ -208,7 +208,7 @@ fn sync_cut(h: &Host) {
         .flatten()
         .is_some()
     {
-        click(".rp-tab[data-rp=\"rp-cam\"]");
+        crate::rpsub::open("c-output");
     }
     if doc()
         .query_selector(".tab-navigation .active[data-tab=\"tab-sim\"]")

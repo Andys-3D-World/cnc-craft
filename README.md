@@ -85,6 +85,9 @@ The pictures show the current development version.
 - Spindle inverter (VFD) over Modbus RTU/TCP, smart workshop (dust extractor, compressor … switch with the job),
   the computer stays awake during a job
 - Camera (USB webcam or IP camera): watch, photo/video, camera image under the drawing
+- Macros that calculate and can be offered after connecting, homing or a finished job; watched folder for G-code
+  from other programs; jogging with buttons, gamepad or keyboard, also axes A–C
+- Phone view in the home network (position, progress, Pause, Stop) – off by default, protected by a code
 
 **Setup help**
 - Network search for machines on Wi-Fi/LAN, Wi-Fi setup right from the app (incl. the board's own Wi-Fi)
@@ -250,6 +253,8 @@ CNC Craft collects no data and has no telemetry. These are the network connectio
   Turn off: ⓘ top right → “Check automatically at start”.
 - **Your own devices on your home network:** machines (Telnet/Wi-Fi), cameras and the 📡 search only connect to
   devices on your local network and only when you start it.
+- **Phone view:** only while you have switched it on, CNC Craft offers a small page to devices on your local network
+  (code needed, not encrypted). Never open its port (8470–8479) to the internet.
 - **Installing an update:** only when you click “Update now”, the new version is downloaded from GitHub.
 - **Smart workshop and workshop sync:** only if you set them up (Shelly, Tasmota, Home Assistant …, sync folder).
 - **Links** (firmware downloads, help, bug report) only open in your browser when you click them.

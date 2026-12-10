@@ -167,10 +167,8 @@ const PANELS: &[(&str, &str)] = &[
           <div class="prop-row" {tip:plt.send.baudTip}>{T:plt.send.baud}<select id="plt-baud" class="prop-input" style="width: 150px;"><option value="9600">9600</option><option value="19200">19200</option><option value="38400">38400</option><option value="57600">57600</option><option value="115200">115200</option></select></div>
           <div class="prop-row" {tip:plt.send.flowTip}>{T:plt.send.flow}<select id="plt-flow" class="prop-input" style="width: 150px;"><option value="software">{T:plt.send.flow.software}</option><option value="hardware">{T:plt.send.flow.hardware}</option><option value="none">{T:plt.send.flow.none}</option></select></div>
           <div style="display:flex;gap:6px;margin-top:6px;">
-            <button id="plt-send" type="button" class="btn-primary" style="flex:1;" {tip:plt.send.tip}>▶ {T:plt.send.button}</button>
-            <button id="plt-send-stop" type="button" class="btn-secondary job-stop" {tip:plt.send.stopTip}>⏹ {T:rp.stop}</button>
+            <button id="plt-send-stop" type="button" class="btn-secondary job-stop" style="flex:1;" {tip:plt.send.stopTip}>⏹ {T:rp.stop}</button>
           </div>
-          <div id="plt-send-status" class="tool-scope"></div>
           <div class="tool-scope">{T:plt.send.note}</div>
         </div>
         <div class="tool-scope">{T:plt.untested}</div>
@@ -367,6 +365,7 @@ const PANELS: &[(&str, &str)] = &[
         <div id="macro-buttons" class="m-btn-grid"></div>
         <div id="macro-empty" class="dlg-hint">{T:macro.empty}</div>
         <button id="macro-edit" class="btn-secondary btn-compact" {tip:macro.editTip}>✎ {T:macro.edit}</button>
+        <div id="macro-events"></div>
       </div>
     </div>"##),
     ("spindlePanel", r##"

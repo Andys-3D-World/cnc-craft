@@ -30,6 +30,22 @@ pub struct Status {
     /// GRBL schickt das Feld nur zusammen mit "Ov:" und lässt es weg, wenn alles aus ist:
     /// None = diesmal nicht gemeldet, Some("") = alles aus.
     pub acc: Option<String>,
+    /// further axes (A, B, C) of MPos / WPos / WCO – empty with three axes
+    pub mpos_ext: Vec<f64>,
+    pub wpos_ext: Vec<f64>,
+    pub wco_ext: Vec<f64>,
+}
+
+/// values from the fourth on (axes A, B, C); a broken value ends the list, so no axis gets another one's number
+fn parse_ext(s: &str) -> Vec<f64> {
+    s.split(',').skip(3).take(3).map_while(|x| x.trim().parse::<f64>().ok().filter(|v| v.is_finite())).collect()
+}
+
+/// Names of the axes after Z from grblHAL's `[AXS:4:XYZA]` (answer to $I) → "A"
+pub fn parse_axes(line: &str) -> Option<String> {
+    let l = line.trim().strip_prefix("[AXS:")?.strip_suffix(']')?;
+    let names = l.split(':').nth(1)?.strip_prefix("XYZ")?;
+    (names.len() <= 3 && names.chars().all(|c| "ABCUVW".contains(c))).then(|| names.to_string())
 }
 
 fn parse_xyz(s: &str) -> Option<[f64; 3]> {
@@ -53,9 +69,9 @@ pub fn parse_status(line: &str) -> Option<Status> {
         let k = kv.next().unwrap_or("");
         let v = kv.next().unwrap_or("");
         match k {
-            "MPos" => st.mpos = parse_xyz(v),
-            "WPos" => st.wpos = parse_xyz(v),
-            "WCO" => st.wco = parse_xyz(v),
+            "MPos" => { st.mpos = parse_xyz(v); st.mpos_ext = parse_ext(v); }
+            "WPos" => { st.wpos = parse_xyz(v); st.wpos_ext = parse_ext(v); }
+            "WCO" => { st.wco = parse_xyz(v); st.wco_ext = parse_ext(v); }
             "FS" => {
                 let mut it = v.split(',');
                 st.feed = it.next().and_then(|x| x.parse().ok());
@@ -310,6 +326,22 @@ impl CharCounter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn more_than_three_axes() {
+        let st = parse_status("<Idle|MPos:1.000,2.000,3.000,45.500,-9.000|WCO:0,0,0,5.5,1|FS:0,0>").unwrap();
+        assert_eq!(st.mpos, Some([1.0, 2.0, 3.0]));
+        assert_eq!(st.mpos_ext, vec![45.5, -9.0]);
+        assert_eq!(st.wco_ext, vec![5.5, 1.0]);
+        assert!(parse_status("<Idle|MPos:1,2,3|FS:0,0>").unwrap().mpos_ext.is_empty());
+        // a broken value must not move the values behind it to another axis
+        assert!(parse_status("<Idle|MPos:1,2,3,x,7|FS:0,0>").unwrap().mpos_ext.is_empty());
+        assert_eq!(parse_axes("[AXS:4:XYZA]").as_deref(), Some("A"));
+        assert_eq!(parse_axes("[AXS:5:XYZBC]").as_deref(), Some("BC"));
+        assert_eq!(parse_axes("[AXS:3:XYZ]").as_deref(), Some(""));
+        assert_eq!(parse_axes("[AXS:4:XYZ<]"), None);
+        assert_eq!(parse_axes("[OPT:V,15,128]"), None);
+    }
 
     #[test]
     fn status_grbl11() {

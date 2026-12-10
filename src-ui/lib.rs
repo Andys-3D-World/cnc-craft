@@ -56,6 +56,9 @@ mod simw;
 mod d3w;
 mod pseq;
 mod macrun;
+mod macrocalc;
+// Überwachter Ordner und Handy-Ansicht
+mod extras;
 mod hjog;
 mod gpad;
 mod tcflow;
@@ -257,6 +260,7 @@ mod resizew;
 mod flyw;
 mod serialw;
 mod rpwire;
+mod rpsub;
 mod postw;
 mod stockw;
 mod plotw;

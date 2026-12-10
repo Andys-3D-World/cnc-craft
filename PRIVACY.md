@@ -12,6 +12,9 @@ user or the person installing or operating it. The only exceptions are:
   (IP address). It can be turned off in the app: ⓘ (top right) → “Check automatically at start”.
 - **The user's own devices:** connections to CNC machines (USB, Telnet/Wi-Fi), cameras and the 📡 network search
   only go to devices in the user's own local network and only when the user starts them.
+- **Phone view:** only while the user has switched it on (off after every program start), CNC Craft offers a small web
+  page with position, progress, Pause and Stop to devices in the same local network. It needs a code, is not encrypted
+  and contacts no outside service; its port (8470–8479) must not be opened to the internet.
 - **Installing an update:** only when the user clicks “Update now”, the new version is downloaded from
   `github.com` (the project's release page).
 - **Smart workshop devices:** if the user adds devices (e.g. Shelly, Tasmota, Home Assistant) under *Workshop (dust extractor, compressor …)*,
@@ -34,7 +37,8 @@ Maschinen, Kameras und die 📡-Suche gehen nur zu Geräten im eigenen Heimnetz 
 Einstellungen und Bibliotheken bleiben auf deinem Rechner. „Jetzt aktualisieren“ lädt die neue Version von github.com.
 Geräte der smarten Werkstatt (Shelly, Tasmota, Home Assistant …) bekommen unverschlüsselte HTTP-/MQTT-Nachrichten –
 nur im eigenen Netz nutzen; ihre Passwörter/Schlüssel liegen unverschlüsselt in der Einstellungsdatei. Liegt der
-Sync-Ordner der Werkstatt in einer Cloud (Dropbox, OneDrive …), lädt dieser Dienst die Bibliotheken hoch.
+Sync-Ordner der Werkstatt in einer Cloud (Dropbox, OneDrive …), lädt dieser Dienst die Bibliotheken hoch. Die Handy-Ansicht bietet nur, solange du sie
+eingeschaltet hast, Geräten im selben Heimnetz eine kleine Seite an (mit Code, nicht verschlüsselt, ohne fremden Dienst).
 
 The privacy policy of the website is at https://andys-3d-world.github.io/cnc-craft/privacy.html
 (Datenschutzerklärung der Webseite: https://andys-3d-world.github.io/cnc-craft/de/datenschutz.html).

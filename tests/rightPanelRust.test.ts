@@ -20,8 +20,10 @@ test("right panel skeleton builds in all languages with its parts and buttons", 
   for (const d of LANGS) {
     for (const k of keys) assert.ok(k in d, k);
     const h = rightPanelHtml(k => d[k] ?? k, s);
-    for (const b of ["btn-to-machine", "btn-job-start", "btn-job-pause", "btn-job-stop", "btn-job-resume"]) assert.equal(h.split(`id="${b}"`).length, 2, b);
+    for (const b of ["btn-to-machine", "btn-job-start", "btn-job-pause", "btn-job-stop", "btn-job-resume", "plt-send"]) assert.equal(h.split(`id="${b}"`).length, 2, b);
     for (const n of RP_SLOTS) assert.ok(h.includes(s[n]), n);
+    // cutting plotter: Send sits in the job bar, right before Stop – and only there
+    assert.match(h, /id="plt-send"[^\n]*\n\s*<button id="btn-job-stop"/);
     assert.ok(!/\{(T|t|tip|ph|s):/.test(h));
   }
 });

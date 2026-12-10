@@ -1,4 +1,4 @@
-//! GERÜST DER RECHTEN SEITE (Job-Leiste, Reiter Objekt/Auftrag/Maschine, Konsole) als HTML (tests/rightPanelRust.test.ts).
+//! GERÜST DER RECHTEN SEITE (Job-Leiste, Reiter Objekt/Auftrag/Maschine mit Unter-Reitern, Konsole) als HTML (tests/rightPanelRust.test.ts).
 //!
 //! Läuft im Rechen-Modul (src-wasm), das beim Start vor dem Aufbau der Oberfläche geladen ist: Stopp, Start und die
 //! Fahr-Knöpfe stehen damit sofort da, ohne auf das größere Fenster-Modul (src-ui) zu warten. Die Knöpfe bindet
@@ -26,20 +26,40 @@ const TPL: &str = r#"
         <button id="btn-to-machine" class="btn-primary job-main not-cut" {tip:rp.toMachineTip}>🚀 {T:rp.toMachine}</button>
         <button id="btn-job-start" class="btn-secondary not-cut">▶ {T:rp.start}</button>
         <button id="btn-job-pause" class="btn-secondary job-icon not-cut" {tip:m.pauseTip}>⏸</button>
+        <!-- Schneideplotter: fester Platz über Stopp, egal welcher Reiter offen ist (verdrahtet in src-ui/plotph.rs) -->
+        <button id="plt-send" type="button" class="btn-primary only-cut" {tip:plt.send.tip}>▶ {T:plt.send.button}</button>
         <button id="btn-job-stop" class="btn-secondary job-stop" {tip:rp.stopTip}>⏹ {T:rp.stop}</button>
         <button id="btn-job-resume" class="btn-secondary job-icon not-lathe not-cut" {tip:res.btnTip}>⏭</button>
       </div>
+      <div id="plt-send-status" class="tool-scope only-cut"></div>
     </div>
     <div class="rp-tabs">
       <button class="rp-tab active" data-rp="rp-object">{T:rp.tabObject}</button>
       <button class="rp-tab" data-rp="rp-cam">{T:rp.tabJob}</button>
       <button class="rp-tab" data-rp="rp-machine">{T:rp.tabMachine}</button>
     </div>
+    <!-- Unter-Reiter: welche Leiste zu sehen ist und welche Knöpfe leer wären, regelt src-ui/rpsub.rs -->
+    <div class="rp-subtabs active" data-for="rp-object">
+      <button class="rp-subtab active" data-sub="o-edit">{T:rp.sub.edit}</button>
+      <button class="rp-subtab" data-sub="o-more">{T:rp.sub.tabs}</button>
+    </div>
+    <div class="rp-subtabs" data-for="rp-cam">
+      <button class="rp-subtab active" data-sub="c-output">{T:rp.sub.output}</button>
+      <button class="rp-subtab" data-sub="c-material">{T:rp.sub.material}</button>
+      <button class="rp-subtab" data-sub="c-settings">{T:rp.sub.settings}</button>
+    </div>
+    <div class="rp-subtabs" data-for="rp-machine">
+      <button class="rp-subtab active" data-sub="m-connect">{T:rp.sub.connect}</button>
+      <button class="rp-subtab" data-sub="m-move">{T:rp.sub.move}</button>
+      <button class="rp-subtab" data-sub="m-tool">{T:rp.sub.tool}</button>
+      <button class="rp-subtab" data-sub="m-extra">{T:rp.sub.extra}</button>
+    </div>
 
     <div class="rp-scroll">
 
       <!-- ================= REITER: OBJEKT ================= -->
       <div id="rp-object" class="rp-page active">
+        <div class="rp-sub active" data-sub="o-edit">
         {s:laserLayers}
         {s:plasmaCuts}
         {s:lathePanel}
@@ -47,7 +67,7 @@ const TPL: &str = r#"
         <div class="rp-nosel">{T:rp.noSel}</div>
         <div class="menu-section-unified needs-sel">
           <h3 class="menu-trigger">{T:rp.properties}</h3>
-          <div class="menu-body rp-box">
+          <div class="menu-body rp-box rp-dims">
             <div class="prop-row">{T:rp.centerX}<input type="number" id="dim-x" class="prop-input"></div>
             <div class="prop-row">{T:rp.centerY}<input type="number" id="dim-y" class="prop-input"></div>
             <div class="prop-row">{T:rp.width}<input type="number" id="dim-w" class="prop-input"></div>
@@ -72,8 +92,6 @@ const TPL: &str = r#"
             <button id="cam-inlay" class="btn-secondary only-mill" {tip:rp.inlayTip}>🧩 {T:rp.inlay}</button>
           </div>
         </div>
-
-        {s:opsPanel}
 
         <div class="menu-section-unified only-mill">
           <h3 class="menu-trigger">{T:rp.millParams}</h3>
@@ -128,6 +146,11 @@ const TPL: &str = r#"
           </div>
         </div>
 
+        </div>
+        <div class="rp-sub" data-sub="o-more">
+        <div class="rp-nosel">{T:rp.noSel}</div>
+        {s:opsPanel}
+
         <!-- Haltestege: Fräse (mit Höhe), Laser und Plasma (Werkzeug über dem Steg aus) -->
         <div class="menu-section-unified not-lathe not-plotter needs-sel">
           <h3 class="menu-trigger">{T:rp.tabsTitle}</h3>
@@ -153,10 +176,12 @@ const TPL: &str = r#"
             <div class="prop-row only-mill" id="dim-skin-feed-row" {tip:rp.skinFeedTip}>{T:rp.skinFeed}<input type="number" id="dim-skin-feed" min="{s:skinFeedMin}" step="50" class="prop-input" {ph:rp.skinAuto}></div>
           </div>
         </div>
+        </div>
       </div>
 
-      <!-- ================= REITER: FRÄSEN ================= -->
+      <!-- ================= REITER: AUFTRAG ================= -->
       <div id="rp-cam" class="rp-page">
+        <div class="rp-sub active" data-sub="c-output">
         {s:plotterSettings}
         <div class="menu-section-unified not-cut">
           <h3 class="menu-trigger">{T:rp.gcode}</h3>
@@ -174,11 +199,15 @@ const TPL: &str = r#"
         </div>
 
         {s:toolSummary}
+        </div>
+        <div class="rp-sub" data-sub="c-material">
         {s:stockSection}
         {s:placesSection}
         {s:twoSidedSection}
-        {s:laserSettings}
         {s:rotarySection}
+        </div>
+        <div class="rp-sub" data-sub="c-settings">
+        {s:laserSettings}
         {s:plasmaSettings}
 
         <div class="menu-section-unified only-mill">
@@ -220,6 +249,7 @@ const TPL: &str = r#"
             <button id="btn-sync-bed" class="btn-secondary btn-compact" style="font-size: 0.75rem;">🤖 {T:rp.syncBed}</button>
           </div>
         </div>
+        </div>
       </div>
 
       <!-- ================= REITER: MASCHINE ================= -->
@@ -233,6 +263,7 @@ const TPL: &str = r#"
             </div>
         </div>
 
+        <div class="rp-sub active" data-sub="m-connect">
         <div class="menu-section-unified">
           <h3 class="menu-trigger">{T:rp.connection}</h3>
           <div class="menu-body rp-box">
@@ -265,6 +296,23 @@ const TPL: &str = r#"
           </div>
         </div>
 
+        <div class="menu-section-unified" id="rem-section">
+          <h3 class="menu-trigger">{T:rem.title}</h3>
+          <div class="menu-body rp-box">
+            <div class="tool-scope">{T:rem.intro}</div>
+            <label class="prop-row" style="cursor:pointer;" {tip:rem.onTip}><span>📱 {T:rem.on}</span><input type="checkbox" id="rem-on" style="width:auto;"></label>
+            <div id="rem-box" class="rem-box" style="display: none;">
+              <div id="rem-qr" class="rem-qr"></div>
+              <div id="rem-url" class="rem-url"></div>
+              <div>{T:rem.code} <b id="rem-code" class="rem-code"></b></div>
+              <div class="dlg-hint">{T:rem.hint}</div>
+            </div>
+          </div>
+        </div>
+
+        {s:gamepadPanel}
+        </div>
+        <div class="rp-sub" data-sub="m-move">
         <div class="menu-section-unified">
           <h3 class="menu-trigger">{T:rp.jog}</h3>
           <div class="menu-body">
@@ -276,6 +324,7 @@ const TPL: &str = r#"
               <input type="number" id="jog-step-custom" data-unit="mm" placeholder="mm" style="width: 48px; padding: 2px; font-size: 0.75rem; text-align: center;">
             </div>
             <label class="prop-row" style="cursor:pointer; margin-bottom: 4px;" {tip:hj.holdTip}><span>✋ {T:hj.hold}</span><input type="checkbox" id="jog-hold" style="width:auto;"></label>
+            <label class="prop-row not-ruida not-k40" style="cursor:pointer; margin-bottom: 4px;" {tip:hj.keysTip}><span>⌨ {T:hj.keys}</span><input type="checkbox" id="jog-keys" style="width:auto;"></label>
             <div id="jog-hold-note" class="jog-hold-note" style="display: none;">{T:hj.unsupported}</div>
             <div id="jog-pad" style="display: flex; gap: 14px; align-items: center; justify-content: center; margin-bottom: 5px;">
               <div style="width: 140px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px;">
@@ -295,6 +344,7 @@ const TPL: &str = r#"
                 <button class="btn-jog btn-z" data-cmd="Z-1">Z−</button>
               </div>
             </div>
+            <div id="jog-ext" class="not-ruida not-k40" style="display: none;"></div>
             <div class="jog-levels" {tip:hj.levelTip}>
               <button type="button" class="btn-step jog-level" data-level="slow">{T:hj.slow}</button>
               <button type="button" class="btn-step jog-level active" data-level="medium">{T:hj.medium}</button>
@@ -336,18 +386,32 @@ const TPL: &str = r#"
           </div>
         </div>
 
-        {s:macroPanel}
-
+        </div>
+        <div class="rp-sub" data-sub="m-tool">
         {s:spindlePanel}
-
-        {s:vfdPanel}
 
         {s:probePanel}
 
+        {s:vfdPanel}
+        </div>
+        <div class="rp-sub" data-sub="m-extra">
+        {s:macroPanel}
+
         {s:workshopPanel}
 
-        {s:gamepadPanel}
-
+        <div class="menu-section-unified" id="watch-section">
+          <h3 class="menu-trigger">{T:watch.title}</h3>
+          <div class="menu-body rp-box">
+            <div class="tool-scope">{T:watch.intro}</div>
+            <div id="watch-dir" class="watch-dir"></div>
+            <div id="watch-list" class="watch-list"></div>
+            <div class="m-btn-grid">
+              <button id="watch-choose" class="btn-secondary btn-compact">📁 {T:watch.choose}</button>
+              <button id="watch-clear" class="btn-secondary btn-compact" style="display: none;">✕ {T:watch.clear}</button>
+            </div>
+          </div>
+        </div>
+        </div>
       </div>
     </div>
 
@@ -462,6 +526,25 @@ pub fn run(a: &Value) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Jeder Unter-Reiter hat genau eine Seite, jede Seite genau einen Knopf; je Reiter ist am Anfang einer offen
+    #[test]
+    fn every_sub_tab_has_its_page() {
+        // (Name, am Anfang offen) aller Stellen, die so anfangen
+        let find = |start: &str| -> Vec<(&str, bool)> {
+            TPL.split(start)
+                .skip(1)
+                .filter(|t| t.starts_with('"') || t.starts_with(" active\""))
+                .map(|t| (t.split("data-sub=\"").nth(1).unwrap().split('"').next().unwrap(), t.starts_with(" active")))
+                .collect()
+        };
+        let tabs = find("<button class=\"rp-subtab");
+        assert_eq!(tabs, find("<div class=\"rp-sub"));
+        assert_eq!(tabs.iter().map(|t| t.0).collect::<Vec<_>>(), ["o-edit", "o-more", "c-output", "c-material", "c-settings", "m-connect", "m-move", "m-tool", "m-extra"]);
+        assert_eq!(tabs.iter().filter(|t| t.1).map(|t| t.0).collect::<Vec<_>>(), ["o-edit", "c-output", "m-connect"]);
+        // gleich viele <div> wie </div>: keine Seite steckt versehentlich in einer anderen
+        assert_eq!(TPL.matches("<div").count(), TPL.matches("</div>").count());
+    }
 
     #[test]
     fn every_mark_is_known_and_stop_is_there() {

@@ -89,6 +89,9 @@ Die Bilder zeigen den aktuellen Entwicklungsstand.
 - Frequenzumrichter (VFD) über Modbus RTU/TCP, smarte Werkstatt (Absaugung, Kompressor … schalten mit dem Job),
   der Computer bleibt während des Jobs wach
 - Kamera (USB-Webcam oder IP-Kamera): zuschauen, Foto/Video, Kamerabild unter der Zeichnung
+- Makros, die rechnen und nach dem Verbinden, der Referenzfahrt oder einem fertigen Job angeboten werden;
+  überwachter Ordner für G-Code aus anderen Programmen; Fahren mit Knöpfen, Gamepad oder Tastatur, auch Achsen A–C
+- Handy-Ansicht im Heimnetz (Position, Fortschritt, Pause, Stopp) – ab Werk aus, mit Code geschützt
 
 **Einrichtungshilfe**
 - Netzwerk-Suche für Maschinen im WLAN/LAN, WLAN einrichten direkt aus der App (auch über das WLAN des Boards)
@@ -258,6 +261,8 @@ CNC Craft sammelt keine Daten und hat keine Telemetrie. Das sind die Netzwerk-Ve
   üblichen Verbindungsdaten (IP-Adresse). Abschalten: ⓘ oben rechts → „Beim Start automatisch prüfen“.
 - **Deine eigenen Geräte im Heimnetz:** Maschinen (Telnet/WLAN), Kameras und die 📡-Suche verbinden sich nur mit
   Geräten in deinem lokalen Netzwerk und nur, wenn du das auslöst.
+- **Handy-Ansicht:** nur solange du sie eingeschaltet hast, bietet CNC Craft Geräten im Heimnetz eine kleine Seite an
+  (mit Code, nicht verschlüsselt). Den Port (8470–8479) nie ins Internet freigeben.
 - **Update installieren:** nur wenn du auf „Jetzt aktualisieren“ klickst, wird die neue Version von GitHub geladen.
 - **Smarte Werkstatt und Werkstatt-Sync:** nur wenn du sie einrichtest (Shelly, Tasmota, Home Assistant …, Sync-Ordner).
 - **Links** (Firmware-Downloads, Hilfe, Fehler melden) öffnen sich nur auf Klick in deinem Browser.

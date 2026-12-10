@@ -396,6 +396,9 @@ input[type="radio"] { accent-color: var(--accent-color); width: auto; }
   color: #fff;
 }
 #jog-steps.jog-steps-off { opacity: 0.4; }
+.jog-keys-on { outline: 2px solid var(--accent-color); outline-offset: 2px; border-radius: 6px; }
+.jog-ext-row { display: flex; gap: 4px; align-items: center; justify-content: center; margin-bottom: 4px; }
+.jog-ext-pos { font-family: var(--font-mono); font-size: 0.75rem; min-width: 84px; }
 .jog-hold-note {
   font-size: 0.72rem;
   color: var(--color-warning);
@@ -606,8 +609,23 @@ body.drop-active .canvas-holder { outline: 2px dashed var(--accent-color); outli
 .rp-tab:hover { color: var(--text-main); }
 .rp-tab.active { color: var(--text-main); border-bottom-color: var(--accent-color); }
 .rp-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 8px; }
-.rp-page { display: none; flex-direction: column; gap: 4px; }
-.rp-page.active { display: flex; }
+.rp-page, .rp-sub { display: none; flex-direction: column; gap: 4px; }
+.rp-page.active, .rp-sub.active { display: flex; }
+.rp-sub > .menu-section-unified + .menu-section-unified { border-top: 1px solid var(--border-subtle); }
+/* sub-tabs below the main tabs (src-ui/rpsub.rs) */
+.rp-subtabs { display: none; flex-shrink: 0; gap: 2px; margin: 8px 8px 0; padding: 2px; border-radius: var(--radius-md); background: var(--bg-input); }
+.rp-subtabs.active { display: flex; }
+.rp-subtabs.solo { display: none; }
+.rp-subtab {
+  flex: 1 1 auto; min-width: 0; padding: 5px 4px; border: none; border-radius: var(--radius-sm); background: transparent; color: var(--text-muted);
+  font-family: var(--font-ui); font-size: 0.73rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer;
+}
+.rp-subtab:hover { color: var(--text-main); }
+.rp-subtab.active { color: var(--text-main); background: var(--bg-panel-2); }
+.rp-box.rp-dims { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; }
+.rp-dims > .prop-row { min-width: 0; }
+.rp-dims > .prop-row:nth-child(n+5) { grid-column: 1 / -1; }
+.rp-dims .prop-input { width: 62px; flex-shrink: 0; }
 .rp-box { display: flex; flex-direction: column; gap: 6px; padding: 8px; border-radius: var(--radius-md); background: var(--bg-input); }
 .rp-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .dro {
@@ -846,7 +864,8 @@ body.mode-plotter .not-plotter { display: none !important; }
    The Stop button of the job bar stays: it also stops sending to the plotter. */
 body.plotter-cut .not-cut,
 body.plotter-cut .rp-tab[data-rp="rp-machine"],
-body.plotter-cut .tab-navigation [data-tab="tab-sim"] { display: none !important; }
+body.plotter-cut .tab-navigation [data-tab="tab-sim"],
+body:not(.plotter-cut) .only-cut { display: none !important; }
 body:not(.mode-lathe) .only-lathe { display: none !important; }
 body.mode-lathe .not-lathe { display: none !important; }
 body:not(.mode-mill):not(.mode-lathe) .mill-lathe { display: none !important; }
@@ -1198,6 +1217,14 @@ body:not(.proto-marlin) .only-marlin { display: none !important; }
 .prop-row select.gp-select { width: 130px; font-size: 0.75rem; height: 24px; }
 
 /* Werkstatt (workshopPanel.ts) */
+.watch-dir { font-size: 0.72rem; color: var(--text-muted); overflow-wrap: anywhere; }
+.watch-list { display: flex; flex-direction: column; gap: 4px; margin: 4px 0; }
+.watch-file { text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rem-box { display: flex; flex-direction: column; gap: 6px; align-items: center; text-align: center; }
+.rem-qr svg { width: 150px; height: 150px; background: #fff; border-radius: 6px; display: block; }
+.rem-url { font-family: var(--font-mono); user-select: text; -webkit-user-select: text; }
+.rem-code { font-family: var(--font-mono); font-size: 1.1rem; letter-spacing: 0.15em; user-select: text; -webkit-user-select: text; }
+.macro-calc summary { cursor: pointer; }
 .ws-list { display: flex; flex-direction: column; gap: 8px; }
 .ws-dev { display: flex; flex-direction: column; gap: 5px; padding: 6px; border: 1px solid var(--border-color); border-radius: 6px; }
 .ws-dev.ws-off { opacity: 0.6; }
@@ -2042,6 +2069,9 @@ html.os-linux {
 .job-bar-btns .job-main { flex: 2 1 auto; }
 .job-bar-btns #btn-job-start, .job-bar-btns .job-stop { flex: 1 1 auto; }
 .job-bar-btns .job-icon { flex: 0 0 auto; }
+.job-bar-btns #plt-send { flex: 1 0 100%; padding: 8px 7px; } /* cutting plotter: a row of its own above Stop */
+body.plotter-cut .job-bar-btns .job-stop { padding: 8px 7px; }
+#plt-send-status:empty { display: none; }
 .job-bar-btns .job-stop { color: var(--color-danger); border-color: var(--color-danger); }
 
 /* „Erweitert“ in einem Abschnitt */
