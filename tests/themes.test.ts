@@ -1,13 +1,48 @@
 // Tests für die Themen der Deko-Generatoren – laufen mit `npm test`
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { THEMES, THEME_SETS, themeList, themeSky } from "../src/themes.ts";
-import { ORNAMENT_SHAPES, ORNAMENT_DECOS, ORNAMENT_TOPPERS } from "../src/ornament.ts";
+import { THEMES, type Theme } from "../src/themes.ts";
+import { type OrnamentShape, type OrnamentDeco, type OrnamentTopper, ORNAMENT_SHAPES, ORNAMENT_DECOS, ORNAMENT_TOPPERS } from "../src/ornament.ts";
 import { ornament } from "./rustGen.ts";
-import { SCENE_KINDS } from "../src/landscape.ts";
+import { type SceneKind, SCENE_KINDS } from "../src/landscape.ts";
 import { scene } from "./rustGen.ts";
 import { BOX_SHAPES } from "../src/shadowBox.ts";
 import { shadowBox } from "./rustGen.ts";
+
+// what belongs to which theme (the windows take it from src-ui/themes.rs)
+interface ThemeSet {
+  shapes: OrnamentShape[];
+  decos: OrnamentDeco[];
+  toppers: OrnamentTopper[];
+  scenes: SceneKind[];
+  sky: { motifs: OrnamentDeco[]; body: "crescent" | "full" | "sun" };  // Schattenbox: Motive am Himmel und Mond/Sonne
+}
+
+const THEME_SETS: Record<Exclude<Theme, "all">, ThemeSet> = {
+  christmas: { shapes: ["ball", "star", "tree", "bell", "snowflake", "arch", "heart"], decos: ["stars", "flakes", "trees", "hearts", "dots", "mixed"],
+    toppers: ["antlers", "bow", "cap"], scenes: ["trees", "village", "gifts", "hills"], sky: { motifs: ["stars", "flakes"], body: "crescent" } },
+  easter: { shapes: ["egg", "bunny", "flower", "arch", "heart"], decos: ["eggs", "flowers", "butterflies", "dots"],
+    toppers: ["bunny", "bow", "flower"], scenes: ["easter", "spring", "hills"], sky: { motifs: ["butterflies", "flowers"], body: "sun" } },
+  halloween: { shapes: ["pumpkin", "ghost", "bat", "arch", "ball"], decos: ["bats", "pumpkins", "stars", "dots"],
+    toppers: ["witch", "cat"], scenes: ["halloween", "hills"], sky: { motifs: ["bats", "stars"], body: "full" } },
+  spring: { shapes: ["flower", "butterfly", "egg", "arch", "heart"], decos: ["flowers", "butterflies", "hearts", "dots"],
+    toppers: ["flower", "bow"], scenes: ["spring", "easter", "hills"], sky: { motifs: ["butterflies", "flowers"], body: "sun" } },
+  summer: { shapes: ["sun", "shell", "flower", "arch", "ball"], decos: ["suns", "flowers", "stars", "dots"],
+    toppers: ["flower", "bow"], scenes: ["summer", "hills"], sky: { motifs: ["suns", "butterflies"], body: "sun" } },
+  autumn: { shapes: ["leaf", "acorn", "mushroom", "pumpkin", "arch", "ball"], decos: ["leaves", "pumpkins", "dots"],
+    toppers: ["leaves", "bow"], scenes: ["autumn", "hills"], sky: { motifs: ["leaves"], body: "crescent" } },
+  love: { shapes: ["heart", "ball", "arch", "flower"], decos: ["hearts", "flowers", "dots", "stars"],
+    toppers: ["bow", "flower"], scenes: ["spring", "hills"], sky: { motifs: ["hearts", "stars"], body: "crescent" } },
+};
+
+/** Liste für ein Thema („alle“ = alles aus allen Themen, ohne Doppelte, in der Reihenfolge der Themen) */
+function themeList<K extends keyof Omit<ThemeSet, "sky">>(theme: Theme, key: K): ThemeSet[K] {
+  if (theme !== "all") return THEME_SETS[theme][key];
+  return [...new Set(Object.values(THEME_SETS).flatMap(s => s[key] as string[]))] as ThemeSet[K];
+}
+
+/** Himmel einer Schattenbox nach Thema */
+const themeSky = (theme: Theme) => THEME_SETS[theme === "all" ? "christmas" : theme].sky;
 
 test("jedes Thema nennt nur vorhandene Formen, Verzierungen, Aufsätze und Landschaften", () => {
   for (const [name, set] of Object.entries(THEME_SETS)) {

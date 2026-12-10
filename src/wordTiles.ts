@@ -29,13 +29,6 @@ export interface TileLayout {
   x0: number; y0: number; x1: number; y1: number; // belegte Zellen (einschließlich)
 }
 
-/** Punktwerte (wie bei den bekannten Brettspielen); ♥ und unbekannte Zeichen: keine Zahl */
-export const POINTS: Record<"de" | "en", Record<string, number>> = {
-  de: { A: 1, B: 3, C: 4, D: 1, E: 1, F: 4, G: 2, H: 2, I: 1, J: 6, K: 4, L: 2, M: 3, N: 1, O: 2, P: 4, Q: 10, R: 1, S: 1, T: 1,
-    U: 1, V: 6, W: 3, X: 8, Y: 10, Z: 3, Ä: 6, Ö: 8, Ü: 6 },
-  en: { A: 1, B: 3, C: 3, D: 2, E: 1, F: 4, G: 2, H: 4, I: 1, J: 8, K: 5, L: 1, M: 3, N: 1, O: 1, P: 3, Q: 10, R: 1, S: 1, T: 1,
-    U: 1, V: 4, W: 4, X: 8, Y: 4, Z: 10 },
-};
 export const HEART = "♥";
 
 export type TileShape = "round" | "rect";

@@ -43,8 +43,3 @@ export interface LayoutInput {
   motifSize: number;             // Größe der Motive (mm)
 }
 
-export interface Layout {
-  name: Box | null; date: Box | null; divider: Box | null;
-  infos: (Box | null)[]; images: (Box | null)[]; motifs: Box[];
-  warnings: string[];
-}

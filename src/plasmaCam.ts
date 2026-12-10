@@ -1,6 +1,6 @@
 /**
  * PLASMA-G-CODE – Auftrag (plasmajob.rs) und G-Code (plasmagcode.rs) entstehen nur in Rust. Hier bleiben planShape und
- * shapeOp fürs Zeichnen der Anfahrbahnen (beides fragt Rust) und generatePlasmaGcode als Aufruf von Rust. So entsteht das Programm:
+ * shapeOp fürs Zeichnen der Anfahrbahnen (beides fragt Rust). So entsteht das Programm:
  *
  * Pro Kontur:
  *   1. Schnittspalt-Ausgleich: außen um Spalt/2 nach außen, innen (Löcher) nach innen,
@@ -28,10 +28,7 @@
  */
 import { Pt } from "./shapeTransform";
 import { plasmaSettings, PlasmaCut } from "./plasmaCuts";
-import { t } from "./i18n/i18n";
-import { finishPlanRecord, startPlanRecord } from "./planRust";
 import { rustNow, rustOnly } from "./wasm/rustNow";
-import { plasmaJob } from "./plasmaJob";
 
 export interface PlasmaPlan {
   pts: Pt[];          // Kontur in Schneid-Richtung, beginnt am Startpunkt (mm)
@@ -83,22 +80,4 @@ export function planShape(shape: any, cut: PlasmaCut): ShapePlan {
     cache.set(shape, c);
   }
   return c.plan;
-}
-
-/**
- * Plasma-G-Code der Formen – gerechnet nur in Rust (plasmagcode.rs): Auftrag aus plasmaJob.ts, sofort als WebAssembly
- * (in der App fragt cam.ts dieselbe Rechnung über die Brücke). Nur Faltlinien: kein Programm, ein Hinweis.
- * Kann Rust nicht: Fehler mit dem Grund.
- */
-export function generatePlasmaGcode(shapes: any[]): { gcode: string | null; warnings: string[] } {
-  const folds = shapes.filter(s => s.foldLine).length;
-  if (folds === shapes.length) return { gcode: null, warnings: folds ? [t("fold.plasmaSkipped", { n: folds })] : [] };
-  // die Planung je Form (planShape) für tests/cutPlanRust.test.ts festhalten (planRust.ts)
-  startPlanRecord();
-  let job: ReturnType<typeof plasmaJob>;
-  try { job = plasmaJob(shapes); } finally { finishPlanRecord(); }
-  if ("no" in job) throw new Error("plasma G-code: " + job.no);
-  const r = rustNow<{ gcode: string | null; warnings: { key: string; p: [string, string][] }[] }>("plasma_generate", { job });
-  if (!r || !Array.isArray(r.warnings)) throw new Error("plasma G-code: no answer from Rust (WebAssembly)");
-  return { gcode: r.gcode, warnings: r.warnings.map(w => t(w.key, Object.fromEntries(w.p))) };
 }

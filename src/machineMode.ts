@@ -4,7 +4,7 @@
  * Die Art bestimmt:
  *  - welche Abschnitte rechts sichtbar sind (Fräswerkzeuge / Laser-Ebenen / Plasma-Schnitte)
  *  - wie die Formen gezeichnet werden (Fräserbreite / Ebenen-Farben / Schnittspalt + Einstiche)
- *  - welcher G-Code erzeugt wird (cam.ts / laserCam.ts / plasmaCam.ts)
+ *  - welcher G-Code erzeugt wird (cam.ts / laserJob.ts / plasmaJob.ts)
  *
  * Gespeichert in localStorage und in der Projektdatei. Bei Änderung: Ereignis
  * "cnc-machine-mode-changed" und die CSS-Klasse "mode-mill" / "mode-laser" / "mode-plasma" am <body>.

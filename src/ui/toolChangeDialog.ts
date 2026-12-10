@@ -17,7 +17,7 @@ import { rustUiNow } from "../rustUi";
 
 export { toolChangeBusy };
 
-// HTML aus Rust (src-wasm/panels.rs), Vorlage und Ersatz in panelTpl.ts
+// HTML aus Rust (src-wasm/panels.rs)
 export function toolChangeSettingsHtml(): string {
   return panelHtml("tcSettings", t);
 }

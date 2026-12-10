@@ -17,18 +17,3 @@ export interface MotionLimits {
   source?: "machine" | "saved" | "default";
 }
 
-export interface PlanInput {
-  n: number;
-  x0: ArrayLike<number>; y0: ArrayLike<number>; z0: ArrayLike<number>;
-  x1: ArrayLike<number>; y1: ArrayLike<number>; z1: ArrayLike<number>;
-  /** gewünschter Vorschub in mm/min; 0 = Eilgang (so schnell, wie die Achsen dürfen) */
-  rate: ArrayLike<number>;
-  /** Weglänge (mit Drehachse länger als die XYZ-Strecke) */
-  len: ArrayLike<number>;
-  /** 1 = davor steht die Maschine (G4, M3, M5 …) */
-  stop: ArrayLike<number>;
-  dwell: ArrayLike<number>;
-  /** Bogen: Radius (0 = gerade); arcIn = 1: Stück innerhalb des Bogens (nicht das erste) */
-  arcR?: ArrayLike<number>;
-  arcIn?: ArrayLike<number>;
-}

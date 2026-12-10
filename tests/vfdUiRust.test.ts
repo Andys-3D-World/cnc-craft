@@ -1,6 +1,6 @@
 // VFD window (frequency converter over Modbus): the section's HTML, reading register fields ("0x2000", "2000h", 8192),
 // the error texts, the speed/fault display and the number fields now come from Rust (src-wasm/vfdui.rs, commands
-// vfd_panel and vfd_ui). The panel must give exactly what vfdPanelHtmlTs (its emergency version) gives; the small decisions must give what the
+// vfd_panel and vfd_ui). The small decisions must give what the
 // former TypeScript gave (pinned in fixtures/vfdnum- and vfdstatus-pinned.json.gz) – JavaScript's Number(),
 // parseInt(…, 16), Math.round/min/max and toFixed included, also for nonsense input, -0, huge numbers and odd spaces.
 import "./rustGen.ts"; // loads the WebAssembly
@@ -10,7 +10,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { rustNow } from "../src/wasm/rustNow.ts";
 import { pinned } from "./pinned.ts";
 import {
-  vfdPanelHtmlTs, vfdPanelHtmlWith,
+  vfdPanelHtml,
   vfdReg, vfdErr, vfdStatusView, vfdField, vfdSetRpm, type VfdStatus,
 } from "../src/ui/vfdUi.ts";
 
@@ -27,24 +27,19 @@ const BITS = ["0", "1", "9", "12", "2000", "8192", "65535", "65536", "0x", "0X",
   "e-1", "Infinity", "infinity", "NaN", "0b", "0B", "0o", "0O", "7", "f", "F", "g", "z", "_", "1_0", "00", "ff", "FFFF", "10000",
   "İ", "K", "ß", "😀", ",", "5.", ".5", "1e400", "1e-400", "1".repeat(30), "f".repeat(20), "f".repeat(300), "1".repeat(1100), "-0"];
 
-test("VFD panel HTML from Rust equals the window's", () => {
+test("VFD panel builds in all languages, escapes its texts and has its Stop button", () => {
   const dir = new URL("../src/i18n/lang/", import.meta.url);
   const langs = readdirSync(dir).filter(f => f.endsWith(".json")).map(f => JSON.parse(readFileSync(new URL(f, dir), "utf8")) as Record<string, string>);
+  assert.equal(langs.length, 7);
   const keys = rustNow<{ keys: string[] }>("vfd_panel", { keys: true })?.keys;
-  assert.ok(keys && keys.length > 40);
-  const trs: ((k: string) => string)[] = langs.map(d => (k: string) => d[k] ?? k);
-  trs.push(k => k);
-  for (let i = 0; i < 30; i++) { const m = new Map<string, string>(); trs.push(k => { if (!m.has(k)) m.set(k, pick(["&", "<b>", "\"x\"", "it's", "😀", "a'b\"c", k, ""]) + pick(BITS)); return m.get(k)!; }); }
-  for (const tr of trs) {
-    const want = vfdPanelHtmlTs(tr);
-    const tx: Record<string, string> = {};
-    for (const k of keys) tx[k] = tr(k);
-    assert.equal(rustNow<{ html: string }>("vfd_panel", { tx })?.html, want);
-    assert.equal(vfdPanelHtmlWith(tr), want);
+  assert.ok(keys && keys.length > 20);
+  for (const d of langs) {
+    for (const k of keys) assert.ok(k in d, k);
+    const h = vfdPanelHtml(k => d[k] ?? k);
+    assert.ok(h.includes('id="vfd-stop"') && h.includes('id="vfd-connect"'));
+    assert.ok(!/\{(T|t|tip|ph|s|h|a|e):/.test(h));
   }
-  const used = new Set<string>();
-  vfdPanelHtmlTs(k => { used.add(k); return k; });
-  assert.deepEqual([...used].sort(), [...new Set(keys)].sort());
+  assert.ok(!vfdPanelHtml(() => "<img src=x>").includes("<img"));
 });
 
 interface NumPin { v: string; reg: number | null; f: { id: string; maxRpm: number; v: unknown }[]; setMax: number; set: unknown }

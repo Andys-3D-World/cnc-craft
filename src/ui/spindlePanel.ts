@@ -26,7 +26,7 @@ import { spindleCode, spindleInverted, setSpindleInverted } from "../spindleDir"
 import { panelHtml } from "./panelTpl";
 import { loadRustUi } from "../rustUi";
 
-// HTML aus Rust (src-wasm/panels.rs), Vorlage und Ersatz in panelTpl.ts
+// HTML aus Rust (src-wasm/panels.rs)
 export function spindlePanelHtml(): string {
   return panelHtml("spindlePanel", t, { ovMin: String(OV_MIN), ovMax: String(OV_MAX) });
 }

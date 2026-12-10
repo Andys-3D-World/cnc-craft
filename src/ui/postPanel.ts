@@ -9,7 +9,7 @@ import { postSetting, loadPostSetting } from "../post/postSetting";
 import { panelHtml } from "./panelTpl";
 
 
-// HTML aus Rust (src-wasm/panels.rs), Vorlage und Ersatz in panelTpl.ts
+// HTML aus Rust (src-wasm/panels.rs)
 export function postRowsHtml(): string {
   return panelHtml("postRows", t);
 }

@@ -33,7 +33,7 @@ import { machine, MACHINE_EVENT, send, sendAndWait, errorText, realtime, RT } fr
 import { loadRustUi, rustUiNow } from "../rustUi";
 import { panelHtml } from "./panelTpl";
 
-// HTML aus Rust (src-wasm/panels.rs), Vorlage und Ersatz in panelTpl.ts
+// HTML aus Rust (src-wasm/panels.rs)
 export function pinLedsHtml(): string {
   return panelHtml("pinLeds", t);
 }

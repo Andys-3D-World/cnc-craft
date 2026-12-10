@@ -65,11 +65,6 @@ export function initPlotterSend(logFn: (s: string) => void) {
   void loadRustUi().then(() => ui());
 }
 
-/** Rust's refusal as text for the user */
-export function sendErrorText(e: unknown): string {
-  return ui()?.plt_send_error_text(e) ?? t("plt.send.error", { e: String(e) });
-}
-
 /** A plotter that shows up as a USB printer (no serial port), e.g. the VEVOR cutter */
 export interface UsbPlotter { id: string; vid: number; pid: number; product: string }
 

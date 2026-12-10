@@ -12,12 +12,8 @@
 import { bedSizeMm } from "./editor/editorState";
 import { getLayers, activeLayer, laserSettings } from "./laserLayers";
 import { t, tMm } from "./i18n/i18n";
-import { noteLaserLayer, planRecording } from "./planRust";
 import { rustNow } from "./wasm/rustNow";
 import { processed } from "./raster/imageShape";
-
-/** gleiche Zahl wie JOB_VERSION in lasergcode.rs – ändern, wenn sich der Auftrag ändert */
-export const LASER_JOB_VERSION = 2;
 
 /** Bildpunkte der Bilder eines Auftrags, in der Reihenfolge ihrer `offset`-Angaben */
 const jobBlobs = new WeakMap<object, Uint8Array[]>();
@@ -28,7 +24,8 @@ const TEXTS = ["gc.unitMm", "gc.absolute", "lgc.header", "lgc.m4", "lgc.m3", "lg
 const WARN_KEYS = ["lgw.openNoFill", "lgw.ringRest", "lgw.tooManyLines", "lgw.zStep", "cut.startInTab", "tcard.w.zJob"];
 const MODES = ["line", "fill", "fill+line"];
 
-export function laserJob(shapes: any[]): Record<string, unknown> | { no: string } {
+/** onPlan: nur für den Test (tests/cutPlanRust.test.ts) – bekommt die Planung je Ebene */
+export function laserJob(shapes: any[], onPlan?: (input: unknown, out: unknown) => void): Record<string, unknown> | { no: string } {
   if (!shapes.length) return { no: "no shapes" };
   // Bilder: die gerasterten Punkte bleiben hier (Rohdaten für laserBody), Rust bekommt nur ihre Maße
   const blobs = new Map<number, Uint8Array>();
@@ -46,7 +43,6 @@ export function laserJob(shapes: any[]): Record<string, unknown> | { no: string 
     return { ...s, img: { gw: r.gw, gh: r.gh, gray, len: blob.length, overscan: s.img.overscan, minPower: s.img.minPower } };
   });
   if (sent.includes(null)) return { no: "an image is not loaded yet" };
-  const rec = planRecording();
   const r = rustNow<{ job?: Record<string, unknown>; blobOrder?: number[]; no?: string; record?: { input: unknown; out: unknown }[] }>("laser_job", {
     shapes: sent, layers: getLayers(), active: activeLayer, settings: laserSettings,
     // Arbeitsfläche: Umwege bleiben darauf (ohne Seite, z. B. in Tests, keine Grenze)
@@ -54,11 +50,10 @@ export function laserJob(shapes: any[]): Record<string, unknown> | { no: string 
     tmm: Object.fromEntries(TEXTS.map(k => [k, tMm(k)])),
     t: Object.fromEntries(MODES.map(m => ["laser.mode." + m, t("laser.mode." + m)])),
     warnTexts: Object.fromEntries(WARN_KEYS.map(k => [k, t(k)])),
-    record: rec,
+    record: !!onPlan,
   });
   if (!r) throw new Error("laser job: no answer from Rust (WebAssembly)");
-  // beim Erzeugen des G-Codes: die Planung je Ebene für den festgehaltenen Test merken (planRust.ts)
-  if (rec) for (const x of r.record ?? []) noteLaserLayer(x.input, x.out);
+  if (onPlan) for (const x of r.record ?? []) onPlan(x.input, x.out);
   if (!r.job) return { no: r.no ?? "no job" };
   jobBlobs.set(r.job, (r.blobOrder ?? []).map(i => blobs.get(i)!));
   return r.job;

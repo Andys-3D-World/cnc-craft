@@ -51,14 +51,6 @@ export interface OpResult { remove: any[]; add: any[]; error?: string; scores?: 
 
 export interface PatternOptions { gapX: number; gapY: number; brick: boolean; clip: boolean } // Abstände in mm
 
-/**
- * Die größte ausgewählte geschlossene Form (mit ihrer Gruppe) ist die Fläche, der Rest ist das Motiv.
- * Kopien im Raster (Motiv-Größe + Abstand, auf Wunsch jede zweite Reihe um eine halbe Breite versetzt), mittig.
- * clip = false: nur Kopien, die ganz drin liegen; clip = true: geschlossene Motiv-Teile am Rand abschneiden.
- */
-/** Plan einer Musterfüllung: das Motiv, je ganze Kopie die Verschiebung, am Rand die zugeschnittenen Stücke (wie shapeops.rs, plan) */
-export interface PatternPlan { error?: string; motif: any[]; steps: ({ dx: number; dy: number } | { pieces: any[] })[] }
-
 // ---------------------------------------------------------------------
 // Verbinden und Anritzen
 // ---------------------------------------------------------------------

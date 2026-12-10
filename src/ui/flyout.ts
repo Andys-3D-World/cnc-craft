@@ -12,14 +12,14 @@
  * editor/commands.ts verbunden.
  */
 import { t } from "../i18n/i18n";
-import type { FlyItem } from "./toolbarTpl";
+import type { FlyItem } from "./panelTpl";
 import { loadRustUi } from "../rustUi";
 
 const KEY = "cnc_craft_fly";
 let last: Record<string, string> = {};
 try { last = JSON.parse(localStorage.getItem(KEY) || "{}") || {}; } catch { last = {}; }
 
-/** zuletzt benutztes Werkzeug einer Gruppe (sonst das erste); die Knöpfe selbst baut toolbarTpl.ts.
+/** zuletzt benutztes Werkzeug einer Gruppe (sonst das erste); die Knöpfe selbst baut Rust (src-wasm/panels.rs).
  *  Frisch gelesen: gemerkt wird es in src-ui/flyw.rs */
 export function flyCur(group: string, items: FlyItem[]): string {
   try { last = JSON.parse(localStorage.getItem(KEY) || "{}") || {}; } catch { /* letzter Stand */ }

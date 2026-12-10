@@ -38,7 +38,7 @@ import { loadRustUi } from "../rustUi";
 const MAP_MAX = 20;        // höchstens 20 × 20 Punkte
 
 
-// HTML aus Rust (src-wasm/panels.rs), Vorlage und Ersatz in panelTpl.ts
+// HTML aus Rust (src-wasm/panels.rs)
 export function probePanelHtml(): string {
   return panelHtml("probePanel", t, { xyProbe: xyProbeHtml(), tcSettings: toolChangeSettingsHtml() });
 }

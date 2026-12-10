@@ -188,7 +188,7 @@ test("random parts: with a bed no detour point is outside, and detours that were
   assert.ok(same > 100 && changed > 5, `same ${same}, changed ${changed}, straight ${straight}`);
 });
 
-// ---- real G-code: plasmaCam.ts and laserCam.ts run here (paths without extension, JSON without attribute, as under Vite) ----
+// ---- real G-code: the laser and plasma jobs run here (paths without extension, JSON without attribute, as under Vite) ----
 registerHooks({
   resolve(spec, ctx, next) {
     if (spec.startsWith(".") && ctx.parentURL?.includes("/src/") && !/\.\w+$/.test(spec)) {
@@ -223,8 +223,8 @@ async function cam() {
   g.Event ??= class { type: string; constructor(type: string) { this.type = type; } };
   const LL = await import("../src/laserLayers.ts");
   const PC = await import("../src/plasmaCuts.ts");
-  const LC = await import("../src/laserCam.ts");
-  const PCam = await import("../src/plasmaCam.ts");
+  const LC = await import("./beamGcode.ts");
+  const PCam = await import("./beamGcode.ts");
   const { lintGcode } = await import("../src/gcodeLint.ts");
   const { createPolyline, MM_TO_PIXEL: PX } = await import("../src/shapeTransform.ts");
   /** rot: the rectangle's points start that many corners later (the cut starts at the first of equally sharp corners) */

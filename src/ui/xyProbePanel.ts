@@ -34,7 +34,7 @@ try {
 // Ecke und Richtung werden nicht gemerkt: nach dem Start immer vorne links
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ tip: o.tip, side: o.side, search: o.search, along: o.along, kind: o.kind, vx: o.vx, vy: o.vy })); } catch { /* egal */ } };
 
-// HTML aus Rust (src-wasm/panels.rs), Vorlage und Ersatz in panelTpl.ts
+// HTML aus Rust (src-wasm/panels.rs)
 export function xyProbeHtml(): string {
   return panelHtml("xyProbe", t);
 }

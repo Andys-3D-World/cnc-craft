@@ -1,5 +1,4 @@
-//! WERKZEUGWECHSEL-FENSTER (schwebt unten rechts) als HTML – wie tcFloatHtmlTs in src/ui/toolChangeHtml.ts bisher
-//! (vorher render() in src/ui/toolChangeDialog.ts), Zeichen für Zeichen (tests/tcFloatRust.test.ts vergleicht beide).
+//! WERKZEUGWECHSEL-FENSTER (schwebt unten rechts) als HTML (tests/tcFloatRust.test.ts).
 //!
 //! WICHTIG: Bis auf „Abgebrochen“ hat jeder Schritt den Stopp-Knopf (tc-b-stop). Die Knöpfe bindet weiterhin
 //! toolChangeDialog.ts über ihre ids; den Ablauf selbst steuert toolChange.ts. Die Texte kommen fertig übersetzt

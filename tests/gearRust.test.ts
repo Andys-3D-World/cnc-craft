@@ -9,7 +9,8 @@ import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { CHAINS, BELT_PROFILES, BELTS, type BeltProfile } from "../src/drives.ts";
-import type { GearGenOptions } from "../src/gearFacts.ts";
+import type { GearOptions } from "../src/gear.ts";
+interface GearGenOptions extends GearOptions { kind: "spur" | "rack" | "pulley" | "sprocket"; rackBack: number; belt: BeltProfile; flanges: boolean; chain: string }
 import { near } from "./rustGen.ts";
 import { rustNow } from "../src/wasm/rustNow.ts";
 /** what the dialog gets from Rust (an error as { err }) */

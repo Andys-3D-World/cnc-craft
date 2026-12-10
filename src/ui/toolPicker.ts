@@ -22,13 +22,13 @@ import { panelHtml } from "./panelTpl";
 import { loadRustUi } from "../rustUi";
 
 /** HTML für den Abschnitt im Reiter "Objekt" */
-// HTML aus Rust (src-wasm/panels.rs), Vorlage und Ersatz in panelTpl.ts
+// HTML aus Rust (src-wasm/panels.rs)
 export function toolPickerHtml(): string {
   return panelHtml("toolPicker", t);
 }
 
 /** HTML für den Abschnitt im Reiter "Fräsen" */
-// HTML aus Rust (src-wasm/panels.rs), Vorlage und Ersatz in panelTpl.ts
+// HTML aus Rust (src-wasm/panels.rs)
 export function toolSummaryHtml(): string {
   return panelHtml("toolSummary", t);
 }

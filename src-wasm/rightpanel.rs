@@ -1,6 +1,4 @@
-//! GERÜST DER RECHTEN SEITE (Job-Leiste, Reiter Objekt/Auftrag/Maschine, Konsole) als HTML – wie rightPanelHtmlTs in
-//! src/ui/rightPanelHtml.ts bisher (vorher direkt in src/ui/rightPanel.ts), Zeichen für Zeichen
-//! (tests/rightPanelRust.test.ts vergleicht beide).
+//! GERÜST DER RECHTEN SEITE (Job-Leiste, Reiter Objekt/Auftrag/Maschine, Konsole) als HTML (tests/rightPanelRust.test.ts).
 //!
 //! Läuft im Rechen-Modul (src-wasm), das beim Start vor dem Aufbau der Oberfläche geladen ist: Stopp, Start und die
 //! Fahr-Knöpfe stehen damit sofort da, ohne auf das größere Fenster-Modul (src-ui) zu warten. Die Knöpfe bindet

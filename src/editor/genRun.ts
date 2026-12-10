@@ -23,16 +23,6 @@ export interface GenInfo {
   r: string; f: number[]; p: number[];
 }
 
-export interface RunCheck {
-  missing: number;    // fehlende Teile (gelöscht, kaputt kopiert oder auf einem anderen Bett)
-  extra: number;      // doppelte Teile
-  edited: number;     // Punkte geändert, skaliert, umgewandelt
-  moved: boolean;     // Teile einzeln bewegt oder gespiegelt
-  ungrouped: number;  // Gruppe aufgelöst oder geändert
-  angle: number;      // der ganze Lauf wurde um diesen Winkel gedreht (Bogenmaß)
-  clean: boolean;     // nichts von Hand geändert
-}
-
 /** Nur Felder, die es in den Standardwerten gibt, und nur mit deren Datentyp – nur Rust (genrun.rs); ohne Antwort keine */
 export function matchDefaults<T extends Record<string, any>>(def: T, raw: any): Partial<T> {
   if (!raw || typeof raw !== "object") return {};

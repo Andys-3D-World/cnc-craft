@@ -1,7 +1,7 @@
 //! AUFKLAPPENDE GRUPPEN IN DEN WERKZEUGLEISTEN ALS RUST-TEIL (Schalter „Rust“) – wie `src/ui/flyout.ts`:
 //! Maus drüber (oder Klick bei Befehls-Gruppen) klappt die Liste auf, mit Symbol, Namen und Tastenkürzel (aus dem
 //! Hinweis-Text, so gibt es keine zweite Übersetzung). Werkzeug-Gruppen zeigen das zuletzt benutzte Werkzeug (gemerkt in
-//! cnc_craft_fly), auch nach einem Tastenkürzel. Die Knöpfe selbst baut die Leiste (toolbarTpl.ts); data-tool/data-cmd
+//! cnc_craft_fly), auch nach einem Tastenkürzel. Die Knöpfe selbst baut die Leiste (src-wasm/panels.rs); data-tool/data-cmd
 //! verbinden toolsHandler.ts bzw. commands.ts wie bisher.
 use crate::gcodelint::{js_space, js_trim};
 use crate::jsmath::{js_num, js_round};

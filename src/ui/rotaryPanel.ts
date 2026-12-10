@@ -14,7 +14,7 @@ import { openView3D } from "./view3dDialog";
 import { panelHtml } from "./panelTpl";
 import { loadRustUi } from "../rustUi";
 
-// HTML aus Rust (src-wasm/panels.rs), Vorlage und Ersatz in panelTpl.ts
+// HTML aus Rust (src-wasm/panels.rs)
 export function rotarySectionHtml(): string {
   return panelHtml("rotarySection", t);
 }

@@ -94,9 +94,6 @@ export function loadGcodeFromText(content: string, label: string, appendToConsol
 
 // ---------------- Live-Bearbeitung eines laufenden Jobs ----------------
 
-/** Sicherheitsabstand hinter der nächsten zu sendenden Zeile (wie PATCH_MARGIN in machine.rs) */
-export const PATCH_MARGIN = 5;
-
 /**
  * Erste Original-Zeile, die im laufenden Job noch geändert werden darf.
  * 0 = kein Job läuft (alles frei), null = Live-Bearbeitung hier nicht möglich (Höhenkarte, kein GRBL).

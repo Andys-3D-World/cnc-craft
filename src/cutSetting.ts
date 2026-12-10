@@ -15,7 +15,7 @@
 /*
  * Die Rechnung für Ansicht und Werkzeuge (welche Richtung gilt, Pfeil am Start, nächster Anteil, Gleichlauf) ist in Rust:
  * src-ui/cutset.rs (mit `cargo test`). Gefahren wird, wie cutplan.rs im App-Kern entscheidet. Hier bleiben die Leser der
- * Felder für den Auftrag an Rust (camJob.ts, laserJob.ts, planRust.ts).
+ * Felder für den Auftrag an Rust (camJob.ts, laserJob.ts).
  */
 
 export type CutDir = "cw" | "ccw" | "forward" | "reverse";

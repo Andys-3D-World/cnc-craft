@@ -9,7 +9,6 @@
  */
 
 export interface P { x: number; y: number }
-export interface JoinItem<T> { ref: T; pts: P[] }
 export interface JoinResult<T> {
   closed: { pts: P[]; from: T[] }[];
   /** offen geblieben: Formen der Kette und Abstand ihrer Enden */

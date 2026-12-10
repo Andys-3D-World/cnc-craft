@@ -79,18 +79,6 @@ export function placedShape(plan: Plan, cluster: number, nu: number): any {
   return rustNow<any>("reimport_imp", { op: "place", shape: lean, m: plan.clusters[cluster]?.m ?? [1, 0, 0, 1, 0, 0], grow: plan.grow });
 }
 
-/** One list of shapes of the project (a bed, or the hidden side of a bed). Pieces of a split part are not given */
-export interface ReList { shapes: any[] }
-
-/** Shapes of the new file in the file frame: like a normal import, `groupId` = part, `imp` = key/layer (stampImport) */
-export interface PlanOptions {
-  source: string;
-  /** curve tolerance in pixels (3D models are cut into new triangles every time) */
-  tol?: number;
-  /** factor of the new file against the old one (unit in the file changed) and what to do about it */
-  unit?: "before" | "file";
-}
-
 export type ItemKind = "same" | "changed" | "new" | "gone" | "edited" | "unclear";
 
 export interface Item {

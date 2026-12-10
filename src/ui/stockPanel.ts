@@ -23,7 +23,7 @@ import { loadRustUi, rustUiNow } from "../rustUi";
 
 function state(): any { return (window as any).cncState; }
 
-// HTML aus Rust (src-wasm/panels.rs), Vorlage und Ersatz in panelTpl.ts
+// HTML aus Rust (src-wasm/panels.rs)
 export function stockSectionHtml(): string {
   return panelHtml("stockSection", t);
 }

@@ -11,10 +11,6 @@ import { getCuts, activeCut, plasmaSettings } from "./plasmaCuts";
 import { t, tMm } from "./i18n/i18n";
 import { bedSizeMm } from "./editor/editorState";
 import { rustNow } from "./wasm/rustNow";
-import { notePlasmaPlan, planRecording } from "./planRust";
-
-/** gleiche Zahl wie JOB_VERSION in plasmagcode.rs – ändern, wenn sich der Auftrag ändert */
-export const PLASMA_JOB_VERSION = 1;
 
 // die Texte, die der G-Code braucht (Rust macht sie kommentar-tauglich), und die Hinweise
 const TEXTS = ["gc.unitMm", "gc.absolute", "pgc.torchOffStart", "pgc.thcOff", "pgc.thcHal", "pgc.header", "gc.safeZ", "gc.avoid",
@@ -36,11 +32,10 @@ export function plasmaJobArgs(all: any[], record = false) {
   };
 }
 
-export function plasmaJob(all: any[]): Record<string, unknown> | { no: string } {
-  const rec = planRecording();
-  const r = rustNow<{ job?: Record<string, unknown>; no?: string; record?: { input: unknown; plan: unknown }[] }>("plasma_job", plasmaJobArgs(all, rec));
+/** onPlan: nur für den Test (tests/cutPlanRust.test.ts) – bekommt die Planung je Form */
+export function plasmaJob(all: any[], onPlan?: (input: unknown, plan: unknown) => void): Record<string, unknown> | { no: string } {
+  const r = rustNow<{ job?: Record<string, unknown>; no?: string; record?: { input: unknown; plan: unknown }[] }>("plasma_job", plasmaJobArgs(all, !!onPlan));
   if (!r) throw new Error("plasma job: no answer from Rust (WebAssembly)");
-  // beim Erzeugen des G-Codes: die Planung je Form für den festgehaltenen Test merken (planRust.ts)
-  if (rec) for (const x of r.record ?? []) notePlasmaPlan(x.input, x.plan);
+  if (onPlan) for (const x of r.record ?? []) onPlan(x.input, x.plan);
   return r.job ?? { no: r.no ?? "no job" };
 }

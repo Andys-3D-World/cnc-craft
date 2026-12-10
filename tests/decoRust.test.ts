@@ -1,4 +1,4 @@
-// Decoration milling: TypeScript (src/deco/texture.ts, src/deco/ridge.ts) and Rust (src-tauri/src/deco.rs) must give the
+// Decoration milling: the former TypeScript and Rust (src-tauri/src/deco.rs) must give the
 // same textures – lines, cross, diamond, waves, zigzag, brick, hex, scales, basket, rays, rings, dots and hammer, at several
 // angles and spacings, with inset, in areas with holes, too fine – the same raised-letter plan: nesting of the
 // contours, the widest inner distance, the depth plan (cone limit, flat top) and the heights at the edge – and the same
@@ -11,7 +11,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { TEXTURE_KINDS, type Pt, type TextureOpts } from "../src/deco/texture.ts";
 import { makeTexture, near } from "./rustGen.ts";
-import { type RidgeOpts } from "../src/deco/ridge.ts";
+interface RidgeOpts { angle: number; tipDia: number; toolDia: number; maxDepth: number }
 import { MOULD_KINDS, type MouldKind } from "../src/deco/moulding.ts";
 import { decoNesting as nesting, inradius, mouldLines, profileZ, ridgeDepth, ridgeHeight } from "./camParts.ts"; // only in Rust now; the fixture was recorded when TypeScript did them too
 

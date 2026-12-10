@@ -28,7 +28,6 @@ import { fmtLenShort, fmtLenU, isInch } from "../units";
 import { typedAngle, typedLen } from "./typedValues";
 import { rustUiNow } from "../rustUi";
 
-export type ConKind = "h" | "v" | "par" | "perp" | "eq" | "len" | "ang" | "coin" | "on" | "fix" | "tan" | "conc";
 type Pick = { t: "seg"; ref: SegRef } | { t: "pt"; ref: PtRef } | { t: "cir"; ref: CirRef };
 
 export const conTool = {

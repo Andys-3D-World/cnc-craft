@@ -131,8 +131,6 @@ export function holdJogStop(): boolean {
   return was;
 }
 
-export function holdJogActive(): boolean { return !!hs.held; }
-
 export function initHoldJog(logFn: (s: string) => void) {
   log = logFn;
   window.addEventListener("blur", () => holdRelease());

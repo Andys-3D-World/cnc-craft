@@ -2,7 +2,7 @@
 // TypeScript (plasmaCam.ts, laserCam.ts, tabs.ts, cutSetting.ts); the pinned cases were recorded then. It must plan:
 // direction, start point, lead-in, holding tabs, overcut, lead-out. This test builds the real laser and plasma jobs
 // (laserJob.ts, plasmaJob.ts – their G-code comes from Rust) for many drawings, takes what was planned per shape
-// (setPlanSink in src/planRust.ts) and pins it in fixtures/cutplan-cases.json.gz;
+// and pins it in fixtures/cutplan-cases.json.gz;
 // `cargo test cutplan` plans the same inputs in Rust and compares (numbers to 1e-9, the rest exactly).
 // After a wanted change:  UPDATE_FIXTURES=1 npm test   then   cd src-tauri && cargo test cutplan
 import { test } from "node:test";
@@ -45,9 +45,8 @@ g.Event ??= class { type: string; constructor(type: string) { this.type = type; 
 }
 const LL = await import("../src/laserLayers.ts");
 const PC = await import("../src/plasmaCuts.ts");
-const LC = await import("../src/laserCam.ts");
-const PCam = await import("../src/plasmaCam.ts");
-const { setPlanSink } = await import("../src/planRust.ts");
+const LC = await import("./beamGcode.ts");
+const PCam = await import("./beamGcode.ts");
 const { createPolyline, MM_TO_PIXEL: PX } = await import("../src/shapeTransform.ts");
 
 const file = new URL("./fixtures/cutplan-cases.json.gz", import.meta.url);
@@ -68,10 +67,7 @@ const spiky: P[] = [{ x: 0, y: 0 }, { x: 30, y: 0 }, { x: 30, y: 0.02 }, { x: 30
 const names: { plasma: string[]; laser: string[] } = { plasma: [], laser: [] };
 const job: { plasma: unknown[]; laser: unknown[] } = { plasma: [], laser: [] };
 const want: { plasma: unknown[]; laser: unknown[] } = { plasma: [], laser: [] };
-setPlanSink(r => {
-  for (const x of r.plasma) { job.plasma.push(x.input); want.plasma.push(x.plan); names.plasma.push(current); }
-  for (const x of r.laser) { job.laser.push(x.input); want.laser.push(x.out); names.laser.push(current); }
-});
+const note = (k: "plasma" | "laser") => (input: unknown, plan: unknown) => { job[k].push(input); want[k].push(structuredClone(plan)); names[k].push(current); };
 let current = "";
 
 // every run with its own copy of the drawing, to make the same G-code again with Rust (WebAssembly) planning
@@ -83,7 +79,7 @@ const plasma = (name: string, shapes: any[], cut: Record<string, number> = {}, s
   PC.updateCut("P1", { kerf: 1.5, leadIn: 3, leadOut: 0, ...cut } as any);
   PC.setPlasmaSettings({ overcut: 0, smallHole: 0, avoidCut: false, ...settings } as any, false);
   for (const s of shapes) s.plasmaCutId = "P1";
-  runs.push({ kind: "plasma", name, shapes: copy, a: cut, b: settings, out: PCam.generatePlasmaGcode(shapes) });
+  runs.push({ kind: "plasma", name, shapes: copy, a: cut, b: settings, out: PCam.generatePlasmaGcode(shapes, note("plasma")) });
 };
 const laser = (name: string, shapes: any[], layer: Record<string, unknown> = {}) => {
   current = name;
@@ -92,7 +88,7 @@ const laser = (name: string, shapes: any[], layer: Record<string, unknown> = {})
   const id = "L1"; // the cut layer (line)
   LL.updateLayer(id, { leadIn: 0, ...layer } as any);
   for (const s of shapes) s.laserLayerId = id;
-  runs.push({ kind: "laser", name, shapes: copy, a: layer, b: null, out: LC.generateLaserGcode(shapes) });
+  runs.push({ kind: "laser", name, shapes: copy, a: layer, b: null, out: LC.generateLaserGcode(shapes, note("laser")) });
 };
 
 // ---- plasma ----
@@ -161,11 +157,10 @@ test("per-shape planning: pinned result for Rust (cutplan-cases.json.gz)", () =>
 });
 
 // With the Rust core in the window (WebAssembly) the plans come from Rust when they are exactly the window's
-// (plasmaCam.ts planShape, laserCam.ts): the G-code must stay the same, character for character.
+// (plasmaCam.ts planShape, laserJob.ts): the G-code must stay the same, character for character.
 const wasm = new URL("../public/wasm/cnc_core.wasm", import.meta.url);
 test("Rust plans in the window: the very same G-code", { skip: !existsSync(wasm) && "public/wasm/cnc_core.wasm not built" }, async () => {
   const { loadRustNow, rustNowReady } = await import("../src/wasm/rustNow.ts");
-  setPlanSink(null);
   assert.ok(await loadRustNow(readFileSync(wasm)) && rustNowReady());
   const warn = console.warn, warned: unknown[] = [];
   console.warn = (...a: unknown[]) => { warned.push(a); };

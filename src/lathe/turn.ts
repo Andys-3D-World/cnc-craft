@@ -77,11 +77,8 @@ export function rpmFor(vc: number, d: number, max: number): number {
 
 export interface LathePlan { runs: OpRun[]; issues: LatheIssue[]; grid: Grid; profile: Float64Array; stock: Float64Array; left: Float64Array; seconds: number; partLen: number }
 
-export interface PlanInput { job: LatheJob; tools: LatheTool[]; profile: Pt[][] } // Kontur: rechtes Ende bei z = 0
-
 // ---------------- G-Code ----------------
 export interface LatheOut { xMode: "radius" | "dia" | "g8" | "g7"; xSign: 1 | -1; spindle: "auto" | "m8" | "hand"; dir: "M3" | "M4" }
-export interface LatheText { (key: string, v?: Record<string, string | number>): string } // fertiger Kommentar ohne Klammern
 // ---------------- Vorgaben ----------------
 export const DEFAULT_LATHE_TOOLS: LatheTool[] = [
   { id: "l1", num: 1, name: "CCMT 80 R0.4", type: "turn", hand: "R", nose: 0.4, kappa: 95, eps: 80, width: 0, dia: 0, ap: 0.5, feed: 0.1, vcPct: 100 },

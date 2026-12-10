@@ -185,7 +185,7 @@ test("wrapText bricht nach Breite um", () => {
 
 test("alle Bereichsnamen bekannt", () => assert.equal(new Set(PANEL_IDS).size, PANEL_IDS.length));
 
-// ---- echter G-Code: laserCam.ts läuft hier mit (Pfade ohne Endung, JSON ohne Attribut wie unter Vite) ----
+// ---- echter G-Code: laserJob.ts läuft hier mit (Pfade ohne Endung, JSON ohne Attribut wie unter Vite) ----
 registerHooks({
   resolve(spec, ctx, next) {
     if (spec.startsWith(".") && ctx.parentURL?.includes("/src/") && !/\.\w+$/.test(spec)) {
@@ -213,7 +213,7 @@ async function cam() {
   g.CustomEvent ??= class { type: string; constructor(type: string) { this.type = type; } };
   g.Event ??= class { type: string; constructor(type: string) { this.type = type; } };
   const ll = await import("../src/laserLayers.ts");
-  const lc = await import("../src/laserCam.ts");
+  const lc = await import("./beamGcode.ts");
   const st = await import("../src/shapeTransform.ts");
   ll.initLaserLayers();
   ll.setLaserSettings({ scanOffsets: [], dynamic: true });

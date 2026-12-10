@@ -16,8 +16,6 @@
 import { rustOnly } from "./wasm/rustNow.ts";
 
 export type MillDir = "" | "climb" | "conventional";
-/** Wo liegt der Fräser? outside = außerhalb des Fertigteils, inside = in Loch oder Tasche */
-export type MillSide = "outside" | "inside";
 
 /**
  * Einstellung gesäubert (kann aus einer Projektdatei kommen) – prüft nur Rust (inputs.rs). Ohne Antwort ein Fehler: ein

@@ -38,7 +38,7 @@ async function cam() {
   g.CustomEvent ??= class { type: string; constructor(type: string) { this.type = type; } };
   g.Event ??= class { type: string; constructor(type: string) { this.type = type; } };
   const PC = await import("../src/plasmaCuts.ts");
-  const PCam = await import("../src/plasmaCam.ts");
+  const PCam = await import("./beamGcode.ts");
   const { lintGcode } = await import("../src/gcodeLint.ts");
   const { createPolyline, createCircle, MM_TO_PIXEL: PX } = await import("../src/shapeTransform.ts");
   PC.initPlasmaCuts();

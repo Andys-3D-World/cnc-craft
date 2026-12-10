@@ -14,21 +14,9 @@
  * Nicht zu verwechseln mit dem Parameter `lead` von millPath/millTabbed: das ist die Schrupp-Bahn, auf der der
  * Schlichtgang eintaucht.
  */
-import type { P } from "./polyOffset.ts";
 
 export type LeadType = "arc" | "line";
 export interface LeadOpts { in: boolean; out: boolean; type: LeadType; len: number }
-export type MillSide = "outside" | "inside";
-
-export interface LeadMove {
-  from: P;
-  to: P;
-  /** Punkte der Bewegung (von from bis to) – für die Prüfung und zum Rampen */
-  pts: P[];
-  /** nur beim Bogen: Befehl und Mittelpunkt relativ zu from */
-  arc?: { cmd: "G2" | "G3"; i: number; j: number };
-}
-export interface LeadPlan { start: P; in: LeadMove | null; out: LeadMove | null }
 
 export const LEAD_DEFAULT_LEN = 3;
 export const LEAD_MIN = 0.1;

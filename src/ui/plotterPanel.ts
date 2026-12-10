@@ -28,13 +28,13 @@ import { panelHtml } from "./panelTpl";
 import { loadRustUi, rustUiNow } from "../rustUi";
 
 /** Tab "Object": pen of the selected shapes (pen plotter only) */
-// HTML aus Rust (src-wasm/panels.rs), Vorlage und Ersatz in panelTpl.ts
+// HTML aus Rust (src-wasm/panels.rs)
 export function plotterPenHtml(): string {
   return panelHtml("plotterPen", t);
 }
 
 /** Tab "Job": the plotter settings and the output */
-// HTML aus Rust (src-wasm/panels.rs), Vorlage und Ersatz in panelTpl.ts
+// HTML aus Rust (src-wasm/panels.rs)
 export function plotterSettingsHtml(): string {
   return panelHtml("plotterSettings", t);
 }

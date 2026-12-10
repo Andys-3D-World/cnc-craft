@@ -7,4 +7,3 @@ export interface Pt { x: number; y: number }
 export type TextureKind = "lines" | "cross" | "diamond" | "waves" | "zigzag" | "brick" | "hex" | "scales" | "basket" | "rays" | "rings" | "dots" | "hammer";
 export const TEXTURE_KINDS: TextureKind[] = ["lines", "cross", "diamond", "waves", "zigzag", "brick", "hex", "scales", "basket", "rays", "rings", "dots", "hammer"];
 export interface TextureOpts { kind: TextureKind; spacing: number; angle: number; inset: number; seed: number }
-export interface Texture { lines: { pts: Pt[]; closed: boolean }[]; dots: Pt[]; tooMany: boolean }

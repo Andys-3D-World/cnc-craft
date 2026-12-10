@@ -32,7 +32,7 @@ import { loadRustUi } from "../rustUi";
 let log: (s: string) => void = () => {};
 let redraw = () => {};
 
-// HTML aus Rust (src-wasm/panels.rs), Vorlage und Ersatz in panelTpl.ts
+// HTML aus Rust (src-wasm/panels.rs)
 export function placesSectionHtml(): string {
   return panelHtml("placesSection", t);
 }

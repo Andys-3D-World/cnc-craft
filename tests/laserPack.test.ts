@@ -97,7 +97,7 @@ test("EAN-13: Prüfziffer, Breite 95, falsche Eingaben", () => {
   assert.equal(ean13("123"), null); assert.equal(ean13("40063813339x"), null);
 });
 
-// ---- echter G-Code: laserCam.ts läuft hier mit (Pfade ohne Endung, JSON ohne Attribut wie unter Vite) ----
+// ---- echter G-Code: laserJob.ts läuft hier mit (Pfade ohne Endung, JSON ohne Attribut wie unter Vite) ----
 registerHooks({
   resolve(spec, ctx, next) {
     if (spec.startsWith(".") && ctx.parentURL?.includes("/src/") && !/\.\w+$/.test(spec)) {
@@ -124,7 +124,7 @@ async function cam() {
   g.CustomEvent ??= class { type: string; constructor(type: string) { this.type = type; } };
   g.Event ??= class { type: string; constructor(type: string) { this.type = type; } };
   const L = await import("../src/laserLayers.ts");
-  const { generateLaserGcode } = await import("../src/laserCam.ts");
+  const { generateLaserGcode } = await import("./beamGcode.ts");
   const { lintGcode } = await import("../src/gcodeLint.ts");
   const { createPolyline, createCircle, MM_TO_PIXEL: PX } = await import("../src/shapeTransform.ts");
   L.initLaserLayers();

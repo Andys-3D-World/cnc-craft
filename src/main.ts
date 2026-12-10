@@ -166,6 +166,21 @@ function showRustMissing(key = "rust.missing") {
   d.setAttribute("role", "alert");
   d.style.cssText = "position:fixed;left:0;right:0;top:0;z-index:99999;padding:10px 14px;background:#b3261e;color:#fff;font-weight:600";
   d.textContent = "⚠ " + t(key);
+  if (key === "rust.missing") {
+    // ohne Rust wird die Oberfläche nicht gebaut – ein Stopp muss trotzdem da sein (z. B. neu geladen, während ein Job
+    // läuft): Job abbrechen (bremst und setzt selbst zurück); läuft keiner, bremsen und danach zurücksetzen
+    const b = document.createElement("button");
+    b.textContent = "⏹ " + t("rp.stop");
+    b.style.cssText = "margin-left:14px;padding:6px 18px;font-weight:700;cursor:pointer";
+    b.addEventListener("click", () => {
+      jobStop().catch(async () => {
+        await realtime(RT.hold);
+        await new Promise(r => setTimeout(r, 2500));
+        await realtime(RT.reset);
+      }).catch(e => console.error(e));
+    });
+    d.appendChild(b);
+  }
   document.body.appendChild(d);
 }
 
@@ -175,8 +190,8 @@ window.addEventListener("DOMContentLoaded", async () => {
   const restored = await restoreSettings();
   startSettingsMirror();
   initI18n();
-  // Rechen-Module als WebAssembly (wasm/rustNow.ts): ohne sie rechnet das Programm nicht mehr – erst laden, dann weiter
-  if (!await loadRustNow()) showRustMissing();
+  // Rechen-Module als WebAssembly (wasm/rustNow.ts): ohne sie gibt es weder Rechnung noch Bedienfelder – erst laden, dann weiter
+  if (!await loadRustNow()) { showRustMissing(); return; }
   // Oberfläche in Rust (src-ui): Fenster und Bedienfelder gibt es nur noch dort – erst laden, dann die Oberfläche bauen
   if (!await loadRustUi()) showRustMissing("rust.uiMissing");
   initUnits();         // mm oder Zoll (nur Anzeige und Eingabe – innen bleibt alles mm)

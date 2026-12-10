@@ -1,5 +1,4 @@
-//! FREQUENZUMRICHTER-FENSTER (VFD): Oberfläche und kleine Entscheidungen – wie die *Ts-Fassungen in src/ui/vfdUi.ts
-//! bisher (vorher direkt in src/ui/vfdPanel.ts), Zeichen für Zeichen (tests/vfdUiRust.test.ts vergleicht beide).
+//! FREQUENZUMRICHTER-FENSTER (VFD): Oberfläche und kleine Entscheidungen (tests/vfdUiRust.test.ts).
 //!
 //! Der Abschnitt steht im Reiter „Maschine“ (Teil des Gerüsts aus rightpanel.rs); die Knöpfe bindet weiterhin
 //! vfdPanel.ts über ihre ids, die Verbindung zum Umrichter läuft in der App (src-tauri/src/vfd.rs, modbus.rs).

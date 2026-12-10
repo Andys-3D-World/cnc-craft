@@ -47,7 +47,7 @@ export interface LaserLayer {
   device?: string;    // Werkstatt-Sync: Rechner der letzten Änderung
   cardStage?: number; // nur Testkarte (laserOverride): Reihenfolge, siehe testCard.ts
   scanMm?: number;    // nur Testkarte: fester Versatz hin/zurück statt des Werts aus den Einstellungen
-  zOff?: number;      // nur Testkarte, Fokus-Leiter: so viel mm über der Starthöhe, siehe laserCam.ts
+  zOff?: number;      // nur Testkarte, Fokus-Leiter: so viel mm über der Starthöhe, siehe lasergcode.rs
 }
 
 export interface LaserSettings {

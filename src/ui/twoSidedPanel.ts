@@ -32,7 +32,7 @@ import { panelHtml } from "./panelTpl";
 let redraw = () => {};
 let log: (s: string) => void = () => {};
 
-// HTML aus Rust (src-wasm/panels.rs), Vorlage und Ersatz in panelTpl.ts
+// HTML aus Rust (src-wasm/panels.rs)
 export function twoSidedSectionHtml(): string {
   return panelHtml("twoSidedSection", t);
 }

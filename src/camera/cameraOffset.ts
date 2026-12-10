@@ -17,15 +17,6 @@
  */
 export interface Offset { x: number; y: number }
 
-/** Größter sinnvoller Betrag: Eingabefehler (Komma vergessen …) werden so nicht zu einem Nullpunkt weit weg */
-export const OFFSET_MAX = 2000;
-/** Darunter gilt ein gemessener Offset als „nicht gemessen“ (Kopf wurde zwischen den Schritten kaum bewegt) */
-export const MEASURE_MIN = 0.05;
-/** So nah muss der Kopf nach der Fahrt am Ziel stehen, sonst wird kein Nullpunkt gesetzt */
-export const ARRIVE_TOLERANCE = 0.02;
-
-export type OffsetProblem = "" | "unset" | "zero";
-
 export interface DrivePlan {
   /** Fahrweg in X/Y (= Offset) */
   dx: number;

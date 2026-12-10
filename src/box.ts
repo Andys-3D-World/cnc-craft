@@ -86,5 +86,3 @@ export interface Panel {
 export type V3 = [number, number, number];
 export interface Place { o: V3; u: V3; v: V3; n: V3 }
 
-export type Seg = { a: number; b: number; out: boolean };
-

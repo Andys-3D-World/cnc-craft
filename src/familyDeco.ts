@@ -8,8 +8,6 @@
  * Die Anhänger entstehen mit ornament(), die Schrift kommt fertig nachgezeichnet aus dem Fenster.
  * Nur Geometrie (Tests: tests/familyDeco.test.ts). Alles in mm, Y nach oben, Teile liegen schon an ihrem Platz.
  */
-import type { MultiPolygon } from "polygon-clipping";
-import { type ScoreLine, type XY } from "./nameConnect.ts";
 
 export type FamilyLayout = "branch" | "joined" | "tree";
 export const FAMILY_LAYOUTS: FamilyLayout[] = ["branch", "joined", "tree"];
@@ -29,10 +27,3 @@ export interface FamilyOptions {
   inner: FamilyInner;
 }
 
-export interface FamilyPart { cut: MultiPolygon; engrave: MultiPolygon; lines: ScoreLine[] }
-export interface FamilyResult {
-  parts: FamilyPart[];
-  threads: [XY, XY][];  // nur Vorschau: Fäden zwischen den Löchern
-  error: string;        // Text-Schlüssel, leer = passt
-  w: number; h: number;
-}

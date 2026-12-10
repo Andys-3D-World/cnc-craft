@@ -3232,7 +3232,6 @@ export function getBoard(id: string): Board {
 // Induktive Sensoren (NPN/PNP, 3 Drähte) statt Schalter bzw. Längensensor
 // =====================================================================
 
-export type SensorType = "mech" | "npn" | "pnp";
 export type SensorVolt = 5 | 12 | 24;
 const BRN = "#8b5a2b";
 

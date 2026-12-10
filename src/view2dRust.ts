@@ -37,7 +37,6 @@ import { OverlayRec } from "./overlayRec";
 
 interface RustView {
   add(changed: string): number;
-  too_big(): string;
   sync(changed: string, order: string): number;
   set_selected(json: string): void;
   set_theme(json: string, light: boolean): void;
@@ -53,7 +52,6 @@ interface RustView {
   overlay(nums: Float64Array, strs: string): void;
   set_stock(info: string, used: Uint8Array): void;
   draw(width: number, height: number, offX: number, offY: number, scale: number, bedW: number, bedH: number, inch: boolean, dpr: number, finish: boolean): void;
-  last_stats(): Int32Array | number[];
   free?(): void;
 }
 
@@ -67,12 +65,6 @@ let lastOrder = "", lastSel = "", lastTheme = "", lastStock = "", lastDeco = "",
 let queue: any[] = [], rebuild = false, pumping = false;
 /** bis zu so vielen Punkten geht Neues sofort nach Rust, darüber in Häppchen im Hintergrund */
 const SYNC_NOW_POINTS = 20_000;
-let stats = { checkMs: 0, drawMs: 0, segments: 0, calls: 0 };
-let tooBig = new Set<string>();
-/** Formen, in die das Werkzeug nicht passt (Rust hat es beim Versetzen gemerkt; das Fenster markiert sie rot) */
-export const rust2dTooBig = () => tooBig;
-/** Messwerte des letzten Bildes (Abgleich, Zeichnen, Linienstücke, Zeichen-Aufrufe) */
-export const rust2dStats = () => ({ ...stats });
 
 /** Rust-Teil laden (einmal, im Hintergrund); danach neu zeichnen lassen */
 function load(host: HTMLCanvasElement) {
@@ -291,7 +283,6 @@ function syncView(view: RustView, shapes: any[], selected: string[], bedW: numbe
     view.sync("[]", JSON.stringify(order));
     lastOrder = orderKey;
     rebuild = false;
-    tooBig = new Set(JSON.parse(view.too_big()) as string[]);
   }
   const selKey = selected.join("\n");
   if (selKey !== lastSel) { view.set_selected(JSON.stringify(selected)); lastSel = selKey; }
@@ -358,13 +349,9 @@ export function rust2dDraw(host: HTMLCanvasElement, shapes: any[], selected: str
   st.width = host.clientWidth + "px"; st.height = host.clientHeight + "px";
   if (!radius) radius = getComputedStyle(host).borderRadius || "0";
   st.borderRadius = radius;
-  const t0 = performance.now();
   try {
     if (!syncView(view, shapes, selected, bedW, bedH)) return false;
-    const t1 = performance.now();
     view.draw(gw, gh, offX, offY, scale, bedW, bedH, isInch(), gw / host.width, false);
-    const k = view.last_stats();
-    stats = { checkMs: t1 - t0, drawMs: performance.now() - t1, segments: k[0], calls: k[1] };
     return true;
   } catch (e) {
     // Rust ist gestolpert: Fläche neu aufbauen (contextLost zeichnet danach neu)

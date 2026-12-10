@@ -10,7 +10,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { t, T } from "../i18n/i18n";
 import { listPorts } from "../machine";
-import { vfdEsc as esc, vfdErr, vfdField, vfdPanelHtmlWith, vfdReg, vfdSetRpm, vfdStatusView } from "./vfdUi";
+import { vfdEsc as esc, vfdErr, vfdField, vfdPanelHtml as vfdHtml, vfdReg, vfdSetRpm, vfdStatusView } from "./vfdUi";
 import { loadRustUi } from "../rustUi";
 
 /** Fehler aus Rust (modbus.rs / vfd.rs) -> verständlicher Text (welcher Text: vfdUi.ts) */
@@ -21,7 +21,7 @@ function errText(e: unknown): string {
 
 /** Abschnitt im Reiter „Maschine“ – gebaut in Rust (vfdUi.ts) */
 export function vfdPanelHtml(): string {
-  return vfdPanelHtmlWith(t);
+  return vfdHtml(t);
 }
 
 /** Der ganze Abschnitt läuft in Rust (src-ui/vfdw.rs, Einstellungen unter cnc_craft_vfd); die Befehle an den Umrichter

@@ -18,7 +18,7 @@ import { panelHtml } from "./panelTpl";
 
 const newId = () => "mc" + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
 
-// HTML aus Rust (src-wasm/panels.rs), Vorlage und Ersatz in panelTpl.ts
+// HTML aus Rust (src-wasm/panels.rs)
 export function macroPanelHtml(): string {
   return panelHtml("macroPanel", t);
 }

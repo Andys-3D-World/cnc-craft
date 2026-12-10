@@ -30,12 +30,12 @@ function selectedShapes(): any[] {
   return st.shapes.filter((s: any) => ids.has(s.id));
 }
 
-// HTML aus Rust (src-wasm/panels.rs), Vorlage und Ersatz in panelTpl.ts
+// HTML aus Rust (src-wasm/panels.rs)
 export function plasmaCutsHtml(): string {
   return panelHtml("plasmaCuts", t);
 }
 
-// HTML aus Rust (src-wasm/panels.rs), Vorlage und Ersatz in panelTpl.ts
+// HTML aus Rust (src-wasm/panels.rs)
 export function plasmaSettingsHtml(): string {
   return panelHtml("plasmaSettings", t);
 }

@@ -4,9 +4,6 @@
  */
 import { rustUiNow } from "../rustUi";
 
-/** Eintrag einer Auswahl: Wert, Name, gesperrt – oder eine Gruppe */
-export type SelOpt = { v: string; l: string; dis?: boolean } | { group: string; items: SelOpt[] };
-
 /** im Rust-Teil zeichnen */
 export function rustDraw(name: string, el: Element | null, data: unknown): boolean {
   if (!el) return false;

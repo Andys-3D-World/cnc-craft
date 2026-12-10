@@ -21,7 +21,7 @@ const kindLabel = (k: string) => t("ops.kind." + k);
 const H = { t, state: () => (window as any).cncState, getTools, toolForShape, toolLabel, CBORE_SCREWS, OP_KINDS, extraOps, fmtLenShort, unitName };
 
 /** HTML für den Abschnitt im Reiter „Objekt“ */
-// HTML aus Rust (src-wasm/panels.rs), Vorlage und Ersatz in panelTpl.ts
+// HTML aus Rust (src-wasm/panels.rs)
 export function opsPanelHtml(): string {
   return panelHtml("opsPanel", t);
 }

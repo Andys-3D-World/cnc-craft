@@ -15,7 +15,6 @@ import { rustNow } from "./wasm/rustNow.ts";
 
 export type PlasmaOp = "auto" | "cut" | "spot" | "skip";
 export const PLASMA_OPS: PlasmaOp[] = ["auto", "cut", "spot", "skip"];
-export interface XY { x: number; y: number }
 
 /** Spot time: at least 20 ms (shorter and no arc starts), at most 2 s (longer burns a hole) */
 export const SPOT_MS_MIN = 20, SPOT_MS_MAX = 2000;

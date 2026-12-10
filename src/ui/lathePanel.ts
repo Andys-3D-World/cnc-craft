@@ -12,11 +12,11 @@ import { loadRustUi } from "../rustUi";
 
 const esc = (s: string) => s.replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]!));
 
-// HTML aus Rust (src-wasm/panels.rs), Vorlage und Ersatz in panelTpl.ts
+// HTML aus Rust (src-wasm/panels.rs)
 export function lathePanelHtml(): string {
   return panelHtml("lathePanel", t);
 }
-// HTML aus Rust (src-wasm/panels.rs), Vorlage und Ersatz in panelTpl.ts
+// HTML aus Rust (src-wasm/panels.rs)
 export function latheZeroHtml(): string {
   return panelHtml("latheZero", t);
 }

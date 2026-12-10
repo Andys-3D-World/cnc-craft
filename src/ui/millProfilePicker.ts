@@ -14,7 +14,7 @@ import { fmtDia } from "../units";
 import { panelHtml } from "./panelTpl";
 import { loadRustUi } from "../rustUi";
 
-// HTML aus Rust (src-wasm/panels.rs), Vorlage und Ersatz in panelTpl.ts
+// HTML aus Rust (src-wasm/panels.rs)
 export function millProfilePickerHtml(): string {
   return panelHtml("millProfilePicker", t);
 }

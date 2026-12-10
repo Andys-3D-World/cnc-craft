@@ -28,10 +28,6 @@ import { rustUiNow } from "../rustUi";
 
 type KX = "l" | "c" | "r";
 type KY = "b" | "c" | "t";
-export interface Cons { axis: "x" | "y"; ref: string; rk: KX | KY; ok: KX | KY; value: number; pos: number; lastRef?: number; force?: boolean; center?: boolean }
-export interface SizeDim { axis: "x" | "y"; pos: number }
-/** Längenmaß an einer Linie („Linie bemaßen“): Punkt-Nummern, n = Punktzahl beim Anlegen (ändert sie sich, gilt das Maß nicht mehr) */
-export interface LineDim { i: number; j: number; moves: number; n: number; off: number }
 export interface DimRef { kind: "cons" | "size" | "line"; shapeId: string; idx: number }
 export type LineDimPick = { seg: Segment; a: Pt; b: Pt; moved: Pt } | { why: "curve" | "text" | "image" };
 

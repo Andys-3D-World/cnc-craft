@@ -202,7 +202,7 @@ export function resetPlate() {
   save(mode);
 }
 
-/** Stand der Platte zum Ablegen als Reststück (remnants.ts); null = Rust gab keine Antwort */
+/** Stand der Platte zum Ablegen als Reststück; null = Rust gab keine Antwort */
 export function plateSnapshot(): { w: number; h: number; thick: number; cell: number; used: string; percent: number } | null {
   const s = getStock(), used = encode(s.used);
   return used === null || s.unread ? null : { w: s.w, h: s.h, thick: s.thick, cell: s.cell, used, percent: usedPercent(s) };

@@ -95,7 +95,6 @@ export function abortProbe(sendCancel = true) {
   try { const r = rs(); if (r) { r.pseq_abort(sendCancel); return; } } catch { /* unten selbst abbrechen */ }
   if (sendCancel && machine.connected) realtime(RT.jogCancel).catch(() => undefined);
 }
-export const probeAborted = (): boolean => rs()?.pseq_aborted() ?? true;
 // andere Maschine ausgewählt: die Fahrten gingen sonst dorthin
 addBeforeSwitch(async () => { if (guard.on) abortProbe(true); });
 

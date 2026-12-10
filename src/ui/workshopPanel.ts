@@ -10,9 +10,9 @@
  */
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { t, T, tip, keysWithPrefix } from "../i18n/i18n";
+import { t, keysWithPrefix } from "../i18n/i18n";
 import { loadRustUi } from "../rustUi";
-import { panelHtml, WS_PRESET_KEYS } from "./panelTpl";
+import { panelHtml } from "./panelTpl";
 
 interface WorkshopDevice {
   kind: "http" | "mqtt";
@@ -33,27 +33,9 @@ const PRESETS: Record<string, Partial<WorkshopDevice>> = {
   mqtt: { kind: "mqtt", port: 1883 },
 };
 
-function esc(s: string): string {
-  return String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] as string));
-}
-
-// HTML aus Rust (src-wasm/panels.rs), Vorlage und Ersatz in panelTpl.ts – Rust kennt die Vorlagen-Liste von dort;
-// weicht PRESETS hier davon ab, baut es weiter die Fassung hier
+// HTML aus Rust (src-wasm/panels.rs); die Vorlagen-Liste dort muss PRESETS entsprechen (tests/panelTplRust.test.ts)
 export function workshopPanelHtml(): string {
-  if (Object.keys(PRESETS).join() === WS_PRESET_KEYS.join()) return panelHtml("workshopPanel", t);
-  const opt = (k: string) => `<option value="${k}" data-i18n="ws.preset.${k}">${esc(t("ws.preset." + k))}</option>`;
-  return `
-    <div class="menu-section-unified" id="ws-section">
-      <h3 class="menu-trigger">${T("ws.title")}</h3>
-      <div class="menu-body rp-box">
-        <div class="tool-scope">${T("ws.intro")}</div>
-        <div id="ws-list" class="ws-list"></div>
-        <div class="ws-add">
-          <select id="ws-preset" ${tip("ws.presetTip")}>${Object.keys(PRESETS).map(opt).join("")}</select>
-          <button id="ws-add" class="btn-secondary btn-compact">＋ ${T("ws.add")}</button>
-        </div>
-      </div>
-    </div>`;
+  return panelHtml("workshopPanel", t);
 }
 
 export function initWorkshopPanel(appendToConsole: (s: string) => void) {

@@ -9,7 +9,7 @@ import { initWcsSync, selectWcs, wcsLocked } from "../wcsSync";
 import { panelHtml } from "./panelTpl";
 import { loadRustUi } from "../rustUi";
 
-// HTML aus Rust (src-wasm/panels.rs), Vorlage und Ersatz in panelTpl.ts
+// HTML aus Rust (src-wasm/panels.rs)
 export function wcsRowHtml(): string {
   return panelHtml("wcsRow", t);
 }

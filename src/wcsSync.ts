@@ -45,11 +45,6 @@ export function wcsLocked(): boolean {
   return ui()?.wcs_locked() ?? true;
 }
 
-/** System lesen und, falls nötig, die Wahl des Nutzers wieder herstellen */
-export async function syncWcs(): Promise<void> {
-  await ui()?.wcs_sync();
-}
-
 /** Vom Nutzer gewählt (Auswahlfeld) */
 export async function selectWcs(w: Wcs): Promise<void> {
   await ui()?.wcs_select(w);

@@ -11,8 +11,6 @@
  */
 import { makeEllipsePoints, type Pt } from "./shapeTransform.ts";
 
-export interface TabSettings { len: number; h: number }
-
 /** Kontur der Form in Welt-Pixeln (nur geschlossene Formen) */
 export function outline(shape: any): Pt[] | null {
   if (shape.type === "circle") return makeEllipsePoints(shape.x, shape.y, Math.abs(shape.w), Math.abs(shape.w));

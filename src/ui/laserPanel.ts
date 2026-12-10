@@ -29,19 +29,19 @@ function selectedShapes(): any[] {
 }
 
 /** Umschalter ganz oben im rechten Panel */
-// HTML aus Rust (src-wasm/panels.rs), Vorlage und Ersatz in panelTpl.ts
+// HTML aus Rust (src-wasm/panels.rs)
 export function modeSwitchHtml(): string {
   return panelHtml("modeSwitch", t);
 }
 
 /** Reiter "Objekt" im Laser-Modus */
-// HTML aus Rust (src-wasm/panels.rs), Vorlage und Ersatz in panelTpl.ts
+// HTML aus Rust (src-wasm/panels.rs)
 export function laserLayersHtml(): string {
   return panelHtml("laserLayers", t);
 }
 
 /** Reiter "Fräsen" im Laser-Modus */
-// HTML aus Rust (src-wasm/panels.rs), Vorlage und Ersatz in panelTpl.ts
+// HTML aus Rust (src-wasm/panels.rs)
 export function laserSettingsHtml(): string {
   return panelHtml("laserSettings", t);
 }

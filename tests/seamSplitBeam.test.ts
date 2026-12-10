@@ -10,7 +10,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import polygonClipping from "polygon-clipping";
 import type { MultiPolygon, Polygon } from "polygon-clipping";
 
-// laserCam.ts / plasmaCam.ts run here for real (paths without extension, JSON without attribute, as under Vite)
+// the laser and plasma jobs run here for real (paths without extension, JSON without attribute, as under Vite)
 registerHooks({
   resolve(spec, ctx, next) {
     if (spec.startsWith(".") && ctx.parentURL?.includes("/src/") && !/\.\w+$/.test(spec)) {
@@ -40,8 +40,8 @@ const S = await import("../src/seamSplit.ts");
 const SB = await import("../src/splitBeamRust.ts"); // the laser/plasma values per shape come only from Rust (splitbeam.rs)
 const LL = await import("../src/laserLayers.ts");
 const PC = await import("../src/plasmaCuts.ts");
-const LC = await import("../src/laserCam.ts");
-const PCam = await import("../src/plasmaCam.ts");
+const LC = await import("./beamGcode.ts");
+const PCam = { ...await import("../src/plasmaCam.ts"), ...await import("./beamGcode.ts") };
 const { offsetArea } = await import("./camParts.ts");
 const { lintGcode } = await import("../src/gcodeLint.ts");
 const { createPolyline, createCircle, MM_TO_PIXEL: PX } = await import("../src/shapeTransform.ts");

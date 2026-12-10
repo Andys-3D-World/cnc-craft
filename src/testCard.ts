@@ -8,7 +8,7 @@
  * Jedes Feld trägt seine Werte in shape.laserOverride (wie beim Testraster) und cardCell = wo es auf der Karte liegt.
  * Reihenfolge: stage in laserOverride (siehe STAGE) – gilt unabhängig davon, wie die Ebenen in der Liste stehen.
  *
- * Fokus-Leiter: fährt Z selbst. Nur aufwärts, kleine Schritte, jeder Schritt fährt danach zurück auf den Start (laserCam.ts).
+ * Fokus-Leiter: fährt Z selbst. Nur aufwärts, kleine Schritte, jeder Schritt fährt danach zurück auf den Start (lasergcode.rs).
  */
 import type { GridLabel } from "./materialGrid.ts";
 
@@ -57,7 +57,6 @@ export type Item =
   | { kind: "poly"; pts: Pt[]; closed: boolean; role: Role; ov: Ov; cell?: Cell }
   | { kind: "text"; text: string; x: number; y: number; h: number; align: GridLabel["align"]; rot?: boolean; ov: Ov };
 
-export interface Panel { id: PanelId; w: number; h: number; items: Item[] }
 export interface Placed { id: PanelId; x: number; y: number; w: number; h: number }
 export interface CardResult { items: Item[]; placed: Placed[]; left: PanelId[]; scale: number; focusRefused: boolean }
 
