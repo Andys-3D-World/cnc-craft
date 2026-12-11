@@ -17,6 +17,9 @@ use serde::Deserialize;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+#[path = "cam3dwater.rs"]
+mod water;
+
 pub type Tri = [[f64; 3]; 3];
 type P2 = [f64; 2];
 type P3 = [f64; 3];
@@ -821,7 +824,7 @@ pub struct ToolOp {
     /// Aufmaß (nur Schruppen)
     #[serde(default)]
     pub allowance: f64,
-    /// "x", "y", "xy" oder "angle" (nur Schlichten)
+    /// "x", "y", "xy", "angle" oder "z" = Höhenlinien (nur Schlichten)
     #[serde(default)]
     pub dir: String,
     /// Toleranz beim Ausdünnen (mm)
@@ -948,7 +951,18 @@ pub fn compute(src: &[Tri], job: &Job, cancel: &AtomicBool, prog: Progress) -> R
                 None => c,
             });
         }
-        out.extend(finish(&model, b, margin, f, job.rough.as_ref(), zone.as_ref(), cancel, &|x, s| prog(w0 + x * (1.0 - w0), s))?);
+        if f.dir == "z" {
+            // steile Stellen in Höhenlinien, flache in Zeilen. Ohne Schruppen stünde an der Wand noch das ganze Material
+            let Some(ro) = &job.rough else { return Err("waterline needs roughing".into()) };
+            let (lines, flat) = water::waterline(&model, b, margin, f, ro, zone.as_ref(), cancel, &|x| prog(w0 + x * 0.6 * (1.0 - w0), "finish"))?;
+            out.extend(lines);
+            if flat.ok.iter().any(|v| *v) {
+                let rows = ToolOp { dir: "x".into(), ..f.clone() };
+                out.extend(finish(&model, b, margin, &rows, Some(ro), Some(&flat), cancel, &|x, s| prog(w0 + (0.6 + x * 0.4) * (1.0 - w0), s))?);
+            }
+        } else {
+            out.extend(finish(&model, b, margin, f, job.rough.as_ref(), zone.as_ref(), cancel, &|x, s| prog(w0 + x * (1.0 - w0), s))?);
+        }
     }
     prog(1.0, "done");
     Ok(out)
@@ -1455,6 +1469,13 @@ fn refine_row(m: &Model, c: Cutter, sc: &mut Scratch, row: Vec<P3>, tol: f64) ->
     out
 }
 
+/// Bis hierhin kann nach dem Schruppen über (x, y) noch Material stehen
+fn stock_top(m: &Model, ro: &ToolOp, x: f64, y: f64, sc: &mut Scratch) -> f64 {
+    let a = ro.allowance.max(0.0);
+    let d = m.drop(x, y, ro.cutter().grown(a), sc) + a;
+    layers(m.top, ro.step_down, m.floor + a).into_iter().filter(|&z| z >= d - 1e-6).fold(m.top, f64::min)
+}
+
 /// SCHLICHTEN: Zeilen über das Modell, Fräser folgt der Oberfläche (Drop-Cutter).
 /// Ohne Schruppen in Schichten (Zustellung) von oben, damit der Fräser nie die volle Tiefe auf einmal nimmt.
 #[allow(clippy::too_many_arguments)]
@@ -1534,12 +1555,7 @@ pub fn finish(m: &Model, bounds: [f64; 4], margin: bool, op: &ToolOp, rough: Opt
     // Nach dem Schruppen steht über (x, y) noch Material bis zur tiefsten Schicht, in der der Schrupp-Fräser
     // dort hin durfte (gleiche Rechnung wie beim Schruppen); kam er nie hin: bis zur Oberkante
     let mut sc = m.scratch();
-    let mut rough_top = |x: f64, y: f64| -> Option<f64> {
-        let ro = rough?;
-        let a = ro.allowance.max(0.0);
-        let d = m.drop(x, y, ro.cutter().grown(a), &mut sc) + a;
-        Some(layers(m.top, ro.step_down, m.floor + a).into_iter().filter(|&z| z >= d - 1e-6).fold(m.top, f64::min))
-    };
+    let mut rough_top = |x: f64, y: f64| -> Option<f64> { Some(stock_top(m, rough?, x, y, &mut sc)) };
     for (pass, lines) in lines_all {
         let full: Vec<P3> = lines.into_iter().flatten().collect();
         if full.is_empty() {
@@ -2392,6 +2408,119 @@ mod tests {
         // wenige Anfahrten: Zeilen hängen zusammen
         assert!(fin.len() < 5, "{}", fin.len());
         no_gouge(&p, &j);
+    }
+
+    /// Höhenlinien: quadratischer Turm (senkrechte Wände) neben einem Kegel (60° steil) auf einer Platte
+    #[test]
+    fn waterline_goes_round_steep_walls() {
+        let bx = |x: f64, y: f64, w: f64, z0: f64, z1: f64| -> Vec<Tri> {
+            let c = [[x, y], [x + w, y], [x + w, y + w], [x, y + w]];
+            let p = |k: usize, z: f64| [c[k % 4][0], c[k % 4][1], z];
+            let mut t: Vec<Tri> = (0..4).flat_map(|k| [[p(k, z0), p(k + 1, z0), p(k + 1, z1)], [p(k, z0), p(k + 1, z1), p(k, z1)]]).collect();
+            t.extend([[p(0, z1), p(1, z1), p(2, z1)], [p(0, z1), p(2, z1), p(3, z1)]]);
+            t
+        };
+        let mut tris = bx(0.0, 0.0, 60.0, 0.0, 0.0);
+        tris.extend(bx(10.0, 20.0, 12.0, 0.0, 10.0));
+        let (cx, cy, rc, h) = (42.0, 30.0, 10.0, 10.0);
+        for k in 0..72 {
+            let a = |k: usize| std::f64::consts::TAU * k as f64 / 72.0;
+            let q = |k: usize, r: f64, z: f64| [cx + r * a(k).cos(), cy + r * a(k).sin(), z];
+            // Kegelstumpf: unten 10, oben 4 mm Radius, 10 mm hoch (59°)
+            tris.push([q(k, rc, 0.0), q(k + 1, rc, 0.0), q(k + 1, 4.0, h)]);
+            tris.push([q(k, rc, 0.0), q(k + 1, 4.0, h), q(k, 4.0, h)]);
+            tris.push([[cx, cy, h], q(k, 4.0, h), q(k + 1, 4.0, h)]);
+        }
+        for ball in [true, false] {
+            let j = Job {
+                place: Place { x0: 0.0, y0: 0.0, size_x: 60.0, size_y: 60.0, height: 10.0 },
+                margin: false,
+                rough: Some(ToolOp { diameter: 6.0, step_down: 2.0, step_over: 2.5, allowance: 0.4, ..Default::default() }),
+                finish: Some(ToolOp { ball, diameter: 3.0, step_over: 0.5, dir: "z".into(), tolerance: 0.01, ..Default::default() }),
+                stock_top: 0.0, floor: None, bounds: None, faces: vec![], faces_more: 0.0,
+            };
+            let p = compute(&tris, &j, &AtomicBool::new(false), &|_, _| {}).unwrap();
+            let m = Model::new(place(&tris, &j.place), -10.0);
+            let mut sc = m.scratch();
+            let cut = if ball { Cutter::Ball(1.5) } else { Cutter::Flat(1.5) };
+            let fin: Vec<&Path> = p.iter().filter(|p| p.kind == 1).collect();
+            // nie ins Modell: überall auf den Bahnen, seitlich auf 0,02 mm genau
+            for path in &fin {
+                for w in path.pts.windows(2) {
+                    let n = ((w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]) / 0.2).ceil().max(1.0) as usize;
+                    for k in 0..=n {
+                        let t = k as f64 / n as f64;
+                        let q = [0, 1, 2].map(|a| w[0][a] + (w[1][a] - w[0][a]) * t);
+                        let free = (0..8).any(|a| {
+                            let e = 0.02 * ((a > 0) as u8 as f64);
+                            let (sa, ca) = (a as f64 * 0.785).sin_cos();
+                            m.drop(q[0] + e * ca, q[1] + e * sa, cut, &mut sc) <= q[2] + 0.02
+                        });
+                        assert!(free, "gouge at {q:?} ball {ball}");
+                    }
+                    // Höhe ändert sich nur in kleinen Stufen oder auf der Oberfläche
+                    assert!(w[1][2] >= -10.0 - 1e-9 && w[1][2] <= 1e-9);
+                }
+                assert!(path.top >= path.pts[0][2] - 1e-9);
+            }
+            // rund um den Turm: in jeder Höhe eine Runde, 1,5 mm neben der Wand
+            for z in [-2.0, -5.0, -8.0] {
+                let round: f64 = fin
+                    .iter()
+                    .flat_map(|p| p.pts.windows(2))
+                    .filter(|w| w[0][2] == w[1][2] && (w[0][2] - z).abs() < 0.26 && w[0][0] < 25.0)
+                    .map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]))
+                    .sum();
+                assert!(round > 4.0 * 12.0, "z {z}: {round}");
+            }
+            // Wände werden nicht in Zeilen überklettert: ohne abzuheben geht es nie mehr als eine Stufe senkrecht
+            let climb = fin.iter().flat_map(|p| p.pts.windows(2)).map(|w| (w[1][2] - w[0][2]).abs()).fold(0.0, f64::max);
+            assert!(climb < 1.2, "{climb} ball {ball}");
+            // wenige Anfahrten: die Runden hängen zusammen
+            assert!(fin.len() < 60, "{} ball {ball}", fin.len());
+            // Boden und Deckflächen kommen in Zeilen dran
+            let rows: f64 = fin.iter().flat_map(|p| p.pts.windows(2)).filter(|w| w[0][1] == w[1][1]).map(|w| (w[1][0] - w[0][0]).abs()).sum();
+            assert!(rows > 60.0 * 60.0 / 0.5 * 0.7, "{rows}");
+            // Nichts bleibt stehen: was der Fräser übrig lässt, verglichen mit dem Besten, was dieser Fräser kann
+            const N: usize = 240;
+            let stamp = |map: &mut Vec<f64>, q: [f64; 3]| {
+                let at = |v: f64| ((v / 0.25).round().max(0.0) as usize).min(N);
+                for jj in at(q[1] - 1.5)..=at(q[1] + 1.5) {
+                    for ii in at(q[0] - 1.5)..=at(q[0] + 1.5) {
+                        let d2 = (ii as f64 * 0.25 - q[0]).powi(2) + (jj as f64 * 0.25 - q[1]).powi(2);
+                        if d2 <= 2.25 {
+                            let z = q[2] + if ball { 1.5 - (2.25 - d2).sqrt() } else { 0.0 };
+                            let e = &mut map[jj * (N + 1) + ii];
+                            *e = e.min(z);
+                        }
+                    }
+                }
+            };
+            let (mut got, mut best) = (vec![0.0; (N + 1) * (N + 1)], vec![0.0; (N + 1) * (N + 1)]);
+            for w in fin.iter().flat_map(|p| p.pts.windows(2)) {
+                let n = ((w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1]) / 0.2).ceil().max(1.0) as usize;
+                for k in 0..=n {
+                    stamp(&mut got, [0, 1, 2].map(|a| w[0][a] + (w[1][a] - w[0][a]) * k as f64 / n as f64));
+                }
+            }
+            for jj in 0..=2 * N {
+                for ii in 0..=2 * N {
+                    let (x, y) = (ii as f64 * 0.125, jj as f64 * 0.125);
+                    stamp(&mut best, [x, y, m.drop(x, y, cut, &mut sc)]);
+                }
+            }
+            let mut left: Vec<(f64, usize)> = got.iter().zip(&best).enumerate().map(|(k, (g, b))| (g - b, k)).collect();
+            left.sort_by(|a, b| b.0.total_cmp(&a.0));
+            // Kugel: nur die Rillen zwischen den Bahnen; Schaftfräser: Stufen so hoch wie der Abstand
+            assert!(left[0].0 < if ball { 0.35 } else { 0.52 }, "{:?}", left[0]);
+            // Fräserspitze am Fuß der Turmwand: so nah wie möglich
+            let foot = fin.iter().flat_map(|p| &p.pts).filter(|q| q[2] < -9.9 && q[1] > 19.9 && q[1] < 32.1 && q[0] < 10.0).map(|q| q[0]).fold(0.0, f64::max);
+            assert!((foot - 8.5).abs() < 0.02, "{foot}");
+        }
+        // ohne Schruppen geht es nicht
+        let mut j = job(false, true);
+        j.finish.as_mut().unwrap().dir = "z".into();
+        assert!(compute(&tris, &j, &AtomicBool::new(false), &|_, _| {}).unwrap_err().contains("roughing"));
     }
 
     #[test]

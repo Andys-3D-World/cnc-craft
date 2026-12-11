@@ -119,6 +119,30 @@ fn id_of(l: &Value) -> String {
 
 /// Der Auftrag (laserJob in laserJob.ts). Antwort { job, blobOrder } oder { no: Grund }; mit `record` dazu je Ebene
 /// mit Linie { input, out } der Planung für tests/cutPlanRust.test.ts
+/// Neighbours share a cut: what an earlier contour of the layer already cuts is left out (pathops::shared_cuts)
+fn share(paths: &mut Vec<(f64, Value)>) {
+    let line = |v: &Value| -> Vec<[f64; 2]> { v.as_array().map(|l| l.iter().map(|q| [js_number(q.get(0)), js_number(q.get(1))]).collect()).unwrap_or_default() };
+    let cuts: Vec<(Vec<Vec<[f64; 2]>>, bool)> = paths
+        .iter()
+        .map(|(_, p)| match p["runs"].as_array() {
+            Some(r) => (r.iter().map(line).collect(), false),
+            None => (vec![line(&p["pts"])], truthy(p.get("closed"))),
+        })
+        .collect();
+    let left = crate::pathops::shared_cuts(&cuts, SHARE_TOL);
+    let mut ok = true;
+    for ((_, p), l) in paths.iter_mut().zip(&left) {
+        if let Some(l) = l {
+            p["runs"] = json!(l.iter().map(|r| json!(r.iter().map(|q| json!([n(q[0], &mut ok), n(q[1], &mut ok)])).collect::<Vec<_>>())).collect::<Vec<_>>());
+            p["lead"] = Value::Null;
+        }
+    }
+    let mut left = left.into_iter();
+    paths.retain(|_| left.next().flatten().is_none_or(|l| !l.is_empty()));
+}
+/// how close two lines have to lie to count as the same cut (mm)
+const SHARE_TOL: f64 = 0.05;
+
 pub fn run(a: &Value) -> Result<Value, String> {
     let nul = Value::Null;
     let shapes_in: &[Value] = get(a, "shapes").and_then(|v| v.as_array()).map(|v| v.as_slice()).unwrap_or(&[]);
@@ -275,6 +299,9 @@ pub fn run(a: &Value) -> Result<Value, String> {
                 .collect();
             plans.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
             paths.extend(plans);
+            if truthy(get(settings, "shareCuts")) {
+                share(&mut paths);
+            }
             if record {
                 rec.push(json!({ "input": input, "out": serde_json::to_value(&r).map_err(|e| e.to_string())? }));
             }
@@ -393,6 +420,21 @@ mod tests {
         assert_eq!(ls[1]["hasFill"], true);
         let parsed: crate::lasergcode::Job = serde_json::from_value(r["job"].clone()).unwrap();
         assert_eq!(parsed.layers.len(), 2);
+    }
+
+    #[test]
+    fn neighbours_share_a_cut_only_when_asked() {
+        let shapes = vec![rect(0.0, 0.0, 40.0, 30.0), rect(40.0, 0.0, 80.0, 30.0)];
+        let mut a = args(shapes);
+        let before = run(&a).unwrap();
+        assert!(before["job"]["layers"][0]["paths"].as_array().unwrap().iter().all(|p| p["runs"].is_null()));
+        a["settings"]["shareCuts"] = json!(true);
+        let r = run(&a).unwrap();
+        let p = r["job"]["layers"][0]["paths"].as_array().unwrap().clone();
+        assert!(p[0]["runs"].is_null());
+        assert_eq!(p[1]["runs"], json!([[[40.0, 0.0], [80.0, 0.0], [80.0, 30.0], [40.0, 30.0]]]));
+        let parsed: crate::lasergcode::Job = serde_json::from_value(r["job"].clone()).unwrap();
+        assert!(crate::lasergcode::generate(&parsed, &[]).is_ok());
     }
 
     #[test]

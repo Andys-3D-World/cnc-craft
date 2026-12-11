@@ -1,0 +1,99 @@
+# Clock wheel with cycloidal teeth, and its lantern pinion (pins held between two discs).
+# Each tooth flank is the path of a pin centre rolling round the wheel, moved in by the pin radius.
+title "@tpl.part.clockgear"
+slider m = 3, 0.5, 20, 0.05, "@tpl.p.module"
+slider nw = 48, 12, 200, 1, "@tpl.p.wheelt"
+slider np = 8, 5, 40, 1, "@tpl.p.pins"
+slider pin = 4, 0.3, 60, 0.1, "@tpl.p.pind"
+slider bore = 6, 0, 200, 0.1, "@tpl.p.bore"
+slider spokes = 5, 0, 12, 1, "@tpl.p.spokes"
+switch pinion = 1, "@tpl.p.pinion"
+
+rw = m * nw / 2
+rp = m * np / 2
+q = min(pin, 0.8 * pi * m) / 2
+cp = pi * m
+ga = 360 / nw
+# half a tooth (degrees) on the pitch circle; the gap takes the pin and 10 % of the pitch as play
+tau = max(0.05 * cp, (cp - 2 * q - 0.1 * cp) / 2) / rw * 180 / pi
+b = -tau - q / rw * 180 / pi
+ra = rw + 1.4 * m
+rr = max(rw - q - 0.25 * m, 0.5 * rw)
+# how far the rolling circle goes until the pin centre is above the tooth tips
+sm = 1.1 * acos(max(-1, min(1, ((rw + rp) ^ 2 + rp ^ 2 - (ra + q) ^ 2) / (2 * rp * (rw + rp))))) * rp / rw
+# points per flank: fewer on wheels with many teeth (a template may only take so many steps)
+ns = max(8, min(24, floor((40000 / nw - 30) / 18)))
+rim = max(2 * m, 3)
+hub = max(bore + 4 * m, 0.3 * rr)
+join
+  path
+    for z = 0 to nw - 1
+      turn ga * z
+      to rr * cos(-tau), rr * sin(-tau)
+      to rw * cos(-tau), rw * sin(-tau)
+      jl = 0
+      on = 1
+      for j = 1 to ns
+        s = sm * j / ns
+        px = (rw + rp) * cos(b + s) - rp * cos(b + s * (rw + rp) / rp)
+        py = (rw + rp) * sin(b + s) - rp * sin(b + s * (rw + rp) / rp)
+        kx = rw * cos(b + s) - px
+        ky = rw * sin(b + s) - py
+        kl = max(sqrt(kx ^ 2 + ky ^ 2), 0.000001)
+        qx = px + q * kx / kl
+        qy = py + q * ky / kl
+        if on = 1 and qy < 0 and qx ^ 2 + qy ^ 2 < ra ^ 2
+          to qx, qy
+          jl = j
+        else
+          on = 0
+        end
+      end
+      # the other flank is the mirror image, from the tip down
+      for j = jl to 1 step -1
+        s = sm * j / ns
+        px = (rw + rp) * cos(b + s) - rp * cos(b + s * (rw + rp) / rp)
+        py = (rw + rp) * sin(b + s) - rp * sin(b + s * (rw + rp) / rp)
+        kx = rw * cos(b + s) - px
+        ky = rw * sin(b + s) - py
+        kl = max(sqrt(kx ^ 2 + ky ^ 2), 0.000001)
+        to px + q * kx / kl, -(py + q * ky / kl)
+      end
+      to rw * cos(tau), rw * sin(tau)
+      to rr * cos(tau), rr * sin(tau)
+      for j = 1 to 5
+        g = tau + (ga - 2 * tau) * j / 6
+        to rr * cos(g), rr * sin(g)
+      end
+    end
+  end
+  if spokes > 0 and rr - rim - hub / 2 > 3 * m
+    minus ring 0, 0, 2 * (rr - rim), hub
+    for i = 1 to spokes
+      turn 360 * i / spokes + 90
+      rect (hub / 2 + rr - rim) / 2, 0, rr - rim - hub / 2 + 2, max(1.5 * m, 3)
+    end
+  end
+  minus circle 0, 0, bore
+end
+if pinion = 1
+  dd = 2 * rp + 3 * q * 2
+  x = ra + 6 + dd / 2
+  outside circle x, 0, dd
+  for i = 1 to np
+    inside circle x + rp * cos(360 * i / np), rp * sin(360 * i / np), 2 * q
+  end
+  inside circle x, 0, bore
+  if rp - q - bore / 2 < 2
+    warn "@tpl.warn.holes"
+  end
+end
+if rp - 1.4 * m < bore / 2 + 1
+  warn "@tpl.warn.pinion"
+end
+if pin > 2 * q
+  warn "@tpl.warn.pin"
+end
+dist = round(rw + rp, 2)
+ratio = round(nw / np, 3)
+warn "@tpl.warn.gearinfo|a={dist}|i={ratio}"

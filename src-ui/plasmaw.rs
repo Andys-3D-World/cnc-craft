@@ -27,12 +27,13 @@ const NUMS: [(&str, &str); 10] = [
     ("plasma-spotmax", "spotMax"),
     ("plasma-spottime", "spotTime"),
 ];
-const CHECKS: [(&str, &str); 5] = [
+const CHECKS: [(&str, &str); 6] = [
     ("plasma-spread", "spread"),
     ("plasma-usez", "useZ"),
     ("plasma-probe", "probe"),
     ("plasma-avoid", "avoidCut"),
     ("plasma-order", "optimizeOrder"),
+    ("plasma-share", "shareCuts"),
 ];
 
 fn win() -> web_sys::Window {
@@ -186,6 +187,7 @@ fn sync_fields(h: &Host) {
         ("plasma-probe", "probe"),
         ("plasma-avoid", "avoidCut"),
         ("plasma-order", "optimizeOrder"),
+        ("plasma-share", "shareCuts"),
         ("plasma-spread", "spread"),
     ] {
         if let Some(e) = by_id::<HtmlInputElement>(id) {

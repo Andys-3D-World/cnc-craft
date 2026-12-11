@@ -1,0 +1,39 @@
+# Spirograph pattern: the line a pen draws in a toothed wheel that rolls inside (or around) a ring
+title "@tpl.part.spiro"
+slider d = 120, 10, 1500, 1, "@tpl.p.d"
+slider big = 96, 10, 200, 1, "@tpl.p.ringt"
+slider small = 30, 4, 199, 1, "@tpl.p.wheelt"
+slider pen = 80, 0, 100, 1, "@tpl.p.pen"
+switch out = 0, "@tpl.p.around"
+
+if out = 0 and small >= big
+  warn "@tpl.warn.spiro"
+else
+  # the line closes after small / gcd(big, small) rounds
+  k = 0
+  for j = 1 to small
+    if k = 0 and abs(big * j / small - round(big * j / small)) < 0.000001
+      k = j
+    end
+  end
+  if pen = 0
+    k = 1
+  end
+  q = small / big
+  c = pen / 100 * q
+  a = 1 - q
+  sx = 1
+  if out = 1
+    a = 1 + q
+    sx = -1
+  end
+  s = d / 2 / (a + c)
+  # enough points for every loop, also on big patterns
+  n = min(40000, ceil(k * max(180, 2 * d) * max(1, big / small / 3)))
+  engrave path
+    for i = 0 to n - 1
+      t = 360 * k * i / n
+      to s * (a * cos(t) + sx * c * cos(a / q * t)), s * (a * sin(t) - c * sin(a / q * t))
+    end
+  end
+end

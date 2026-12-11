@@ -22,6 +22,7 @@ use crate::cutorder;
 use crate::gcodesim::{hypot2, hypot3, mn, mx};
 use crate::jsmath::{self, js_num, to_fixed};
 use crate::milllead::{dist_to_path, lead_at_point, plan_lead, plan_lead_at_start, LeadMove, LeadOpts, LeadPlan};
+use crate::startheight::{by_stage, resolve, sink, Found, Item as StartItem, Start};
 use crate::pocket::{pocket_paths, pocket_wall_paths, PocketPath};
 use crate::vcarve::{vcarve_paths, VOptions};
 use crate::polyoffset::{offset_polygon, point_in_poly, polygon_area, simplify_polygon, simplify_polyline, P};
@@ -712,6 +713,26 @@ pub struct Shape {
     /// Gewinde in ein Loch, das als Kontur „Innen“ gefräst wird: Schneiden-Ø und Ø jenes Fräsers (gcw.threadCore)
     #[serde(default)]
     pub thread_first: Option<[f64; 2]>,
+    /// Starthöhe (startheight.rs): mm unter der Oberseite, 0 = oben
+    #[serde(default)]
+    pub start: f64,
+    /// Starthöhe: am Boden der Tasche darunter
+    #[serde(default)]
+    pub start_auto: bool,
+}
+impl Shape {
+    fn start_of(&self) -> Start {
+        if matches!(self.mode.as_str(), "face" | "vplug") || self.pin_mark.is_some() {
+            return Start::Top;
+        }
+        if self.start_auto {
+            Start::Pocket
+        } else if self.start > 0.0 && self.start.is_finite() {
+            Start::At(self.start)
+        } else {
+            Start::Top
+        }
+    }
 }
 
 #[derive(Deserialize, Clone, Debug)]
@@ -2608,6 +2629,8 @@ fn closed_mm(s: &Shape) -> Option<Vec<P>> {
 /// Inseln = geschlossene Formen direkt in der Tasche (was in einer Insel liegt, zählt nicht extra)
 fn islands_of(job: &Job, k: usize, outer: &[P]) -> Vec<Vec<P>> {
     let shape = &job.shapes[k];
+    // was auf dem Boden einer Tasche anfängt, ist dort keine Insel
+    let starts = starts_of(job);
     let area = polygon_area(outer).abs();
     let inf = f64::INFINITY;
     let (mut min_x, mut min_y, mut max_x, mut max_y) = (inf, inf, -inf, -inf);
@@ -2628,7 +2651,7 @@ fn islands_of(job: &Job, k: usize, outer: &[P]) -> Vec<Vec<P>> {
     let mut cand: Vec<(Vec<P>, f64)> = Vec::new();
     for (i, s) in job.shapes.iter().enumerate() {
         // Kopien (weitere Bearbeitungen) sind keine Formen der Zeichnung; Stufenbohrung: das Loch in der Mitte ist keine Insel
-        if i == k || s.no_island || s.base.is_some() || (shape.cbore.is_some() && shape.base == Some(i)) {
+        if i == k || s.no_island || s.base.is_some() || (s.start_of() != Start::Top && starts.get(i).is_some_and(|f| f.start > 0.0)) || (shape.cbore.is_some() && shape.base == Some(i)) {
             continue;
         }
         // Insel nur für bestimmte Taschen
@@ -2759,9 +2782,25 @@ fn order(all: &[Shape], mut idx: Vec<usize>, from: &mut P) -> Vec<usize> {
 
 /// Formen nach Werkzeug aufteilen und die Werkzeuge ordnen (orderToolGroups in cam.ts): Werkzeuge, die Teile
 /// ausschneiden (außen), zuletzt; sonst kleineres Werkzeug zuerst, dann die Reihenfolge in der Bibliothek
-fn tool_groups(job: &Job) -> Vec<(Option<usize>, Vec<usize>)> {
+///
+/// Jede Gruppe hat ihre Formen in Abschnitten, die nacheinander kommen (Starthöhe: erst die Taschen, dann was auf ihrem
+/// Boden liegt). Ohne Starthöhen ist es ein einziger Abschnitt je Gruppe.
+fn tool_groups(job: &Job, starts: &[Found]) -> Vec<(Option<usize>, Vec<Vec<usize>>)> {
+    let mut out: Vec<(Option<usize>, Vec<Vec<usize>>)> = Vec::new();
+    for list in by_stage(starts, |k| job.shapes[k].mode == "outside") {
+        for (tool, list) in stage_groups(job, &list) {
+            match out.last_mut() {
+                Some(last) if last.0 == tool => last.1.push(list),
+                _ => out.push((tool, vec![list])),
+            }
+        }
+    }
+    out
+}
+fn stage_groups(job: &Job, list: &[usize]) -> Vec<(Option<usize>, Vec<usize>)> {
     let mut groups: Vec<(Option<usize>, Vec<usize>)> = Vec::new();
-    for (k, s) in job.shapes.iter().enumerate() {
+    for &k in list {
+        let s = &job.shapes[k];
         match groups.iter_mut().find(|g| g.0 == s.tool) {
             Some(g) => g.1.push(k),
             None => groups.push((s.tool, vec![k])),
@@ -2822,6 +2861,43 @@ fn tool_groups(job: &Job) -> Vec<(Option<usize>, Vec<usize>)> {
     out
 }
 
+/// Starthöhe jeder Form (und was vorher gefräst sein muss)
+fn starts_of(job: &Job) -> Vec<Found> {
+    if job.shapes.iter().all(|s| s.start_of() == Start::Top) {
+        return vec![Found::default(); job.shapes.len()];
+    }
+    let items: Vec<StartItem> = job
+        .shapes
+        .iter()
+        .map(|s| {
+            let ring = outline(s);
+            let closed = ring.is_some();
+            let pts = ring.unwrap_or_else(|| match (s.kind.as_str(), s.bounds) {
+                ("polyline", _) => s.points.clone(),
+                // Bogen: sein Rahmen
+                ("arc", Some(b)) => vec![[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]],
+                _ => vec![[s.x, s.y], [s.x + s.w, s.y + s.h]],
+            });
+            let r = s.tool.map_or(1.5, |t| job.tools[t].diameter / 2.0);
+            StartItem {
+                pts: pts.iter().map(|p| to_machine(p[0], p[1])).collect(),
+                closed,
+                pocket: s.mode == "pocket",
+                depth: -s.depth,
+                start: s.start_of(),
+                island: closed && !s.no_island && s.base.is_none() && s.start_of() == Start::Top,
+                base: s.base,
+                reach: match s.mode.as_str() {
+                    "outside" => 2.0 * r,
+                    "on-line" => r,
+                    _ => 0.0,
+                },
+            }
+        })
+        .collect();
+    resolve(&items)
+}
+
 /// G-Code für den Auftrag. Err = der Auftrag passt nicht zu dieser Datei
 #[cfg(test)]
 pub fn generate(job: &Job) -> Result<String, String> {
@@ -2849,7 +2925,8 @@ pub fn generate_full(job: &Job) -> Result<Output, String> {
     // ---- Kopf ----
     let head = format!("G21 {}\nG90 {}\nG0 Z{} {}\n", g.c("gc.unitMm", &[]), g.c("gc.absolute", &[]), f2(SAFE_Z), g.c("gc.safeZ", &[]));
     g.push(&head);
-    let groups = tool_groups(job);
+    let starts = starts_of(job);
+    let groups = tool_groups(job, &starts);
     if job.rest_ignored > 0 {
         g.w("gcw.restIgnored", &[("n", job.rest_ignored.to_string())]);
     }
@@ -2869,7 +2946,7 @@ pub fn generate_full(job: &Job) -> Result<Output, String> {
     let mut chained: HashSet<String> = HashSet::new();
     let mut order_from: P = [0.0, 0.0];
     // Reihenfolge der Formen je Werkzeug zuerst für alle Werkzeuge (der Startpunkt wird von Werkzeug zu Werkzeug weitergetragen)
-    let ordered: Vec<Vec<usize>> = groups.iter().map(|grp| order(&job.shapes, grp.1.clone(), &mut order_from)).collect();
+    let ordered: Vec<Vec<usize>> = groups.iter().map(|grp| grp.1.iter().flat_map(|list| order(&job.shapes, list.clone(), &mut order_from)).collect()).collect();
 
     for (gi, grp) in groups.iter().enumerate() {
         g.start_tool(grp.0, gi, gi > 0);
@@ -2891,6 +2968,7 @@ pub fn generate_full(job: &Job) -> Result<Output, String> {
                 g.push("\n");
             }
             let mark = g.out.len();
+            let feed_before = g.feed_xy;
             let adapts = job.feed_adapt.is_some() && !g.tool.is_some_and(|t| t.no_tro) && (k >= job.shapes.len() || {
                 let sh = &job.shapes[k];
                 sh.tro.is_none() && sh.flute.is_none() && !matches!(sh.mode.as_str(), "drill" | "vcarve" | "vplug" | "chamfer" | "face") && !(sh.mode == "pocket" && job.pocket_strategy == "adaptive")
@@ -3078,7 +3156,7 @@ pub fn generate_full(job: &Job) -> Result<Output, String> {
                     .filter(|&o| o < job.shapes.len())
                     .filter(|&o| {
                         let sh = &job.shapes[o];
-                        sh.mode == mode && sh.depth == shape.depth && cut_key(sh) == cut_key(shape) && (mode != "vplug" || sh.v_start == shape.v_start)
+                        sh.mode == mode && sh.depth == shape.depth && starts[o].start == starts[k].start && starts[o].stage == starts[k].stage && cut_key(sh) == cut_key(shape) && (mode != "vplug" || sh.v_start == shape.v_start)
                     })
                     .collect();
                 v_done.extend(same.iter().copied());
@@ -3170,6 +3248,18 @@ pub fn generate_full(job: &Job) -> Result<Output, String> {
                 let own = g.out.split_off(mark);
                 let adapted = crate::feedadapt::adapt_feed(&own, g.tool_radius, job.feed_adapt.unwrap_or(100.0));
                 g.push(&adapted);
+            }
+            // Starthöhe: was diese Form gerade gefräst hat, tiefer setzen
+            let from = starts[k % job.shapes.len()];
+            if from.start > 0.0 && g.out.len() > mark {
+                let own = g.out.split_off(mark);
+                let line = format!("\n{}", g.c("gc.start", &[("z", f2(from.start))]));
+                g.push(&line);
+                let sunk = sink(&own, from.start, g.plunge, feed_before, SAFE_Z);
+                g.push(&sunk);
+            }
+            if k < job.shapes.len() && (from.missing || from.wall) {
+                g.w(if from.missing { "gcw.startNoPocket" } else { "gcw.startWall" }, &[("n", form_counter.to_string())]);
             }
         }
     }
@@ -3424,6 +3514,33 @@ mod tests {
         let out = generate_full(&j).unwrap();
         assert_eq!(out.warnings.iter().map(|w| w.key.as_str()).collect::<Vec<_>>(), ["img.onlyLaser", "gcw.restIgnored"]);
         assert_eq!(out.warnings[0].text, "2 image(s) left out");
+    }
+
+    /// Starthöhe: Linie im Boden einer Tasche – erst die Tasche, dann die Linie 3 mm tiefer, ausgeschnitten wird zuletzt
+    #[test]
+    fn start_at_the_floor_of_a_pocket() {
+        let line = |auto: bool| Shape {
+            kind: "line".into(), x: 40.0, y: 50.0, w: 40.0, h: 0.0, bounds: None, mode: "on-line".into(), depth: -1.0, tool: Some(0), start_auto: auto, ..Default::default()
+        };
+        let mut out = square("outside");
+        out.points = vec![[0.0, 0.0], [200.0, 0.0], [200.0, 200.0], [0.0, 200.0]];
+        out.depth = -8.0;
+        // Reihenfolge in der Zeichnung: Ausschneiden, Linie, Tasche
+        let with = generate_full(&job(vec![out.clone(), line(true), square("pocket")])).unwrap();
+        assert!(with.warnings.is_empty(), "{:?}", with.warnings.iter().map(|w| &w.key).collect::<Vec<_>>());
+        let g = &with.gcode;
+        let at = |t: &str| g.find(t).unwrap_or_else(|| panic!("{t} fehlt:\n{g}"));
+        assert!(at("POLYLINE pocket") < at("LINE on-line") && at("LINE on-line") < at("POLYLINE outside"));
+        let part = &g[at("LINE on-line")..at("POLYLINE outside")];
+        assert!(part.contains("G1 Z-4.000 F672\n"), "{part}");
+        assert!(!part.contains("Z-1.0"), "{part}");
+        // nie im Eilgang unter die Oberseite
+        assert!(!part.lines().any(|l| l.starts_with("G0") && l.contains("Z-")), "{part}");
+        // ohne Tasche darunter: von oben, mit Hinweis
+        let alone = generate_full(&job(vec![line(true)])).unwrap();
+        assert_eq!(alone.warnings.iter().map(|w| w.key.as_str()).collect::<Vec<_>>(), ["gcw.startNoPocket"]);
+        assert!(alone.gcode.contains("G1 Z-1.000 F672\n"));
+        assert_eq!(alone.gcode, generate_full(&job(vec![line(false)])).unwrap().gcode);
     }
 
     #[test]

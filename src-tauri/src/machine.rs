@@ -50,9 +50,43 @@ struct Job {
     errors: usize,
 }
 
+/// A job the board reads from its own SD card (sdjob.rs). Started from here, or found running when connecting.
+struct Card {
+    lines: usize,       // lines in the file (100 when it is not known: percent)
+    pct: f64,
+    ours: bool,         // started from here
+    stopping: bool,
+    paused: bool,
+    seen: bool,         // the board has reported "SD:…" at least once
+    ran: bool,          // the machine has moved at least once
+    failed: bool,       // the board reported an error in the file
+    started: Instant,
+    idle: Option<Instant>, // standing without "SD:…" since
+}
+
+impl Card {
+    fn new(lines: usize, ours: bool) -> Card {
+        Card { lines, pct: 0.0, ours, stopping: false, paused: false, seen: false, ran: false, failed: false, started: Instant::now(), idle: None }
+    }
+    fn acked(&self) -> usize { (self.pct / 100.0 * self.lines as f64).round() as usize }
+    fn kind(&self) -> &'static str { if self.ours { "ours" } else { "found" } }
+}
+
+/// After its start line a file must have begun within this time
+const CARD_START: Duration = Duration::from_secs(5);
+/// Standing without "SD:…" for this long: the file is through
+const CARD_END: Duration = Duration::from_millis(600);
+/// After a stop the last status reports may still name the file
+const CARD_QUIET: Duration = Duration::from_millis(1500);
+
 struct Inner {
     counter: CharCounter,
     job: Option<Job>,
+    card: Option<Card>,
+    card_quiet: Option<Instant>, // no card job is taken over before this moment
+    uploading: bool,             // a file is being written to the card: nothing else may reach the board
+    wait_state: Option<Instant>, // just connected: lines wait until here for the first status report
+
     wco: [f64; 3],
     wco_ext: Vec<f64>,   // the same for A, B, C
     axes: String,        // names of the axes after Z, if the board told them ([AXS:…])
@@ -137,6 +171,10 @@ impl Machine {
             inner: Mutex::new(Inner {
                 counter: CharCounter::new(128),
                 job: None,
+                card: None,
+                card_quiet: None,
+                uploading: false,
+                wait_state: None,
                 wco: [0.0; 3],
                 wco_ext: Vec::new(),
                 axes: String::new(),
@@ -201,7 +239,13 @@ impl Machine {
 
     /// Läuft gerade ein Job? (für sicheres Trennen/Beenden)
     pub fn has_job(&self) -> bool {
-        self.sh.inner.lock().map(|i| i.job.is_some()).unwrap_or(false)
+        self.sh.inner.lock().map(|i| i.job.is_some() || i.card.is_some()).unwrap_or(false)
+    }
+
+    /// Right after connecting: the first line waits (at most 2 s) for the first status report. A board may be running a
+    /// file from its SD card, and Grbl_ESP32 gets out of step when a line comes in then.
+    pub fn wait_for_state(&self) {
+        if let Ok(mut i) = self.sh.inner.lock() { i.wait_state = Some(Instant::now() + Duration::from_secs(2)); }
     }
 
     pub fn is_alive(&self) -> bool {
@@ -257,15 +301,28 @@ impl Machine {
             Incoming::Setting(k, v) => {
                 self.emit("machine-line", format!("{{\"kind\":\"setting\",\"key\":{},\"value\":{},\"text\":{}}}", jstr(&k), jstr(&v), jstr(line)));
             }
-            Incoming::Msg(t) => self.emit("machine-line", format!("{{\"kind\":\"msg\",\"text\":{}}}", jstr(&t))),
-            Incoming::Text(t) => self.emit("machine-line", format!("{{\"kind\":\"text\",\"text\":{}}}", jstr(&t))),
+            Incoming::Msg(t) => {
+                if t.contains("MSG:ERR") { self.card_failed(); } // FluidNC
+                self.emit("machine-line", format!("{{\"kind\":\"msg\",\"text\":{}}}", jstr(&t)));
+            }
+            Incoming::Text(t) => {
+                if t.to_lowercase().contains("error") { self.card_failed(); }
+                self.emit("machine-line", format!("{{\"kind\":\"text\",\"text\":{}}}", jstr(&t)));
+            }
         }
+    }
+
+    /// The board reports an error while it runs the file on the card ("error:20 in SD file at line 12")
+    fn card_failed(&self) {
+        if let Ok(mut i) = self.sh.inner.lock() { if let Some(c) = i.card.as_mut() { c.failed = true; } }
     }
 
     fn on_status(&self, st: Status) {
         let json;
+        let mut found = false;
         {
             let mut inner = self.sh.inner.lock().unwrap();
+            found |= card_status(&mut inner, &st);
             if let Some(w) = st.wco { inner.wco = w; }
             let wco = inner.wco;
             let mpos = st.mpos.or_else(|| st.wpos.map(|w| [w[0] + wco[0], w[1] + wco[1], w[2] + wco[2]]));
@@ -288,6 +345,7 @@ impl Machine {
                 ext
             );
         }
+        if found { self.progress(true); } // first: the window must know of the job before it asks the board anything
         self.emit("machine-status", json);
     }
 
@@ -299,6 +357,9 @@ impl Machine {
         {
             let mut inner = self.sh.inner.lock().unwrap();
             inner.status_after_ack = false;
+            if code.is_some() {
+                if let Some(c) = inner.card.as_mut() { c.failed = true; }
+            }
             match inner.counter.pop() {
                 Some(Sender::Job(idx)) => {
                     if let Some(job) = inner.job.as_mut() {
@@ -386,7 +447,7 @@ impl Machine {
         let n = lines.len();
         {
             let mut inner = self.sh.inner.lock().unwrap();
-            if inner.job.is_some() { return Err("busy".into()); }
+            if inner.job.is_some() || inner.card.is_some() || inner.uploading { return Err("busy".into()); }
             if inner.state == "Alarm" { return Err("alarm".into()); }
             inner.job = Some(Job { lines, notes, next: 0, acked: 0, paused: false, tool_change: None, tc_tool: None, tc_m6: false, last_t: None, tc_announced: false, stopping: false, errors: 0 });
             inner.last_progress = Instant::now() - Duration::from_secs(1);
@@ -436,8 +497,8 @@ impl Machine {
     pub fn pause_job(&self) -> Result<(), String> {
         {
             let mut inner = self.sh.inner.lock().unwrap();
-            let job = inner.job.as_mut().ok_or("no job")?;
-            job.paused = true;
+            if let Some(c) = inner.card.as_mut() { c.paused = true; }
+            else { inner.job.as_mut().ok_or("no job")?.paused = true; }
         }
         self.write_raw(&[RT_HOLD])?;
         self.progress(true);
@@ -448,6 +509,14 @@ impl Machine {
         let was_tool_change;
         {
             let mut inner = self.sh.inner.lock().unwrap();
+            if let Some(c) = inner.card.as_mut() {
+                if c.stopping { return Ok(()); }
+                c.paused = false;
+                drop(inner);
+                self.write_raw(&[RT_RESUME])?;
+                self.progress(true);
+                return Ok(());
+            }
             let job = inner.job.as_mut().ok_or("no job")?;
             was_tool_change = job.tool_change.is_some() && job.tc_announced;
             if job.tool_change.is_some() && !job.tc_announced { return Err("tool change pending".into()); }
@@ -466,10 +535,17 @@ impl Machine {
     pub fn stop_job(&self) -> Result<(), String> {
         {
             let mut inner = self.sh.inner.lock().unwrap();
-            let job = inner.job.as_mut().ok_or("no job")?;
-            if job.stopping { return Ok(()); }
-            job.stopping = true;
-            job.paused = true;
+            if let Some(c) = inner.card.as_mut() {
+                // a file on the card ends the same way: all three firmwares drop it at a reset
+                if c.stopping { return Ok(()); }
+                c.stopping = true;
+                c.paused = true;
+            } else {
+                let job = inner.job.as_mut().ok_or("no job")?;
+                if job.stopping { return Ok(()); }
+                job.stopping = true;
+                job.paused = true;
+            }
         }
         self.write_raw(&[RT_HOLD])?;
         let m = self.clone();
@@ -490,15 +566,57 @@ impl Machine {
     }
 
     fn abort_job_internal(&self, reason: &str) {
-        let done = {
+        let (done, card) = {
             let mut inner = self.sh.inner.lock().unwrap();
             inner.counter.clear();
-            inner.job.take()
+            let card = inner.card.take();
+            if card.is_some() { inner.card_quiet = Some(Instant::now() + CARD_QUIET); }
+            (inner.job.take(), card)
         };
+        if let Some(c) = card { self.card_done(&c, Some(reason)); }
         if let Some(job) = done {
             self.emit("machine-job-done", format!("{{\"aborted\":true,\"reason\":{},\"acked\":{},\"sent\":{},\"total\":{},\"errors\":{}}}",
                 jstr(reason), job.acked, job.next, job.lines.len(), job.errors));
         }
+    }
+
+    fn card_done(&self, c: &Card, aborted: Option<&str>) {
+        let n = if aborted.is_some() { c.acked() } else { c.lines };
+        self.emit("machine-job-done", format!("{{\"aborted\":{},\"reason\":{},\"acked\":{},\"sent\":{},\"total\":{},\"errors\":0,\"card\":\"{}\"}}",
+            aborted.is_some(), jstr(aborted.unwrap_or("done")), n, n, c.lines, c.kind()));
+    }
+
+    /// Start the file on the SD card. `command` = start line for this firmware (sdjob.rs), `lines` = lines in the file.
+    /// It must have been written before; the click on start is the user's.
+    pub fn run_card(&self, command: &str, lines: usize) -> Result<(), String> {
+        {
+            let mut inner = self.sh.inner.lock().unwrap();
+            if inner.job.is_some() || inner.card.is_some() || inner.uploading { return Err("busy".into()); }
+            if inner.state == "Alarm" { return Err("alarm".into()); }
+            // from the card the board refuses to start while anything is still moving
+            if inner.state != "Idle" || inner.last_status.elapsed() > STATUS_FRESH || !inner.counter.is_empty() { return Err("busy".into()); }
+            // written past the counter: Grbl_ESP32 never answers this line with "ok", FluidNC only when the file is through
+            let mut w = self.sh.writer.lock().map_err(|_| "writer lock".to_string())?;
+            w.write_all(format!("{command}\n").as_bytes()).and_then(|_| w.flush()).map_err(|e| e.to_string())?;
+            drop(w);
+            inner.card = Some(Card::new(lines.max(1), true));
+        }
+        self.progress(true);
+        Ok(())
+    }
+
+    /// A file is being written to the card: until it is over nothing else may reach the board. Err = not now.
+    pub fn begin_upload(&self) -> Result<(), String> {
+        let mut inner = self.sh.inner.lock().unwrap();
+        if inner.job.is_some() || inner.card.is_some() || inner.uploading { return Err("busy".into()); }
+        if inner.state == "Alarm" { return Err("alarm".into()); }
+        if inner.state != "Idle" || !inner.counter.is_empty() { return Err("busy".into()); }
+        inner.uploading = true;
+        Ok(())
+    }
+
+    pub fn end_upload(&self) {
+        if let Ok(mut i) = self.sh.inner.lock() { i.uploading = false; }
     }
 
     /// Takt: Werkzeugwechsel ankündigen, Job-Ende erkennen, Fortschritt melden
@@ -506,8 +624,13 @@ impl Machine {
         let mut announce: Option<(String, Option<u32>, bool)> = None;
         let mut finished: Option<(usize, usize)> = None;
         let mut stale: Vec<u64> = Vec::new();
+        let mut card: Option<(Card, Option<&str>)> = None;
         {
             let mut inner = self.sh.inner.lock().unwrap();
+            if let Some(end) = card_end(&inner) {
+                inner.counter.clear();
+                card = inner.card.take().map(|c| (c, end));
+            }
             // Verlorene Antworten aufräumen (nur ohne Job und wenn die Maschine steht). Klassisches GRBL schweigt während
             // der Referenzfahrt ganz, dann ist das „Idle“ alt und die Antwort kommt noch
             if inner.job.is_none() && inner.state == "Idle" && inner.last_status.elapsed() < STATUS_FRESH {
@@ -529,6 +652,7 @@ impl Machine {
             }
             if finished.is_some() { inner.job = None; }
         }
+        if let Some((c, why)) = card { self.card_done(&c, why); }
         for id in stale {
             self.emit("machine-line", format!("{{\"kind\":\"timeout\",\"id\":{}}}", id));
         }
@@ -550,11 +674,14 @@ impl Machine {
             if !force && inner.last_progress.elapsed() < Duration::from_millis(250) { return; }
             inner.last_progress = Instant::now();
             let buf = inner.counter.used();
-            match inner.job.as_ref() {
+            if let Some(c) = inner.card.as_ref() {
+                format!("{{\"sent\":{n},\"acked\":{n},\"total\":{},\"paused\":{},\"toolChange\":false,\"stopping\":{},\"buffer\":0,\"card\":\"{}\"}}",
+                    c.lines, c.paused, c.stopping, c.kind(), n = c.acked())
+            } else { match inner.job.as_ref() {
                 Some(j) => format!("{{\"sent\":{},\"acked\":{},\"total\":{},\"paused\":{},\"toolChange\":{},\"stopping\":{},\"buffer\":{}}}",
                     j.next, j.acked, j.lines.len(), j.paused, j.tool_change.is_some(), j.stopping, buf),
                 None => return,
-            }
+            } }
         };
         self.emit("machine-job-progress", json);
     }
@@ -577,6 +704,15 @@ impl Machine {
                 let mut inner = self.sh.inner.lock().unwrap();
                 if let Some(j) = inner.job.as_ref() {
                     if !j.paused { return Err("job running".into()); }
+                }
+                // a file from the card: no line at all, not even while paused (Grbl_ESP32 answers with an error and
+                // may lose track of the file)
+                if inner.card.is_some() { return Err("job running".into()); }
+                if inner.uploading { return Err("busy".into()); }
+                if inner.state.is_empty() && inner.wait_state.is_some_and(|t| Instant::now() < t) {
+                    drop(inner);
+                    thread::sleep(Duration::from_millis(10));
+                    continue;
                 }
                 if jog_gen.is_some_and(|g| g != self.sh.jog_cancels.load(Ordering::SeqCst)) { return Err("jog cancelled".into()); }
                 if inner.counter.can_send(len) {
@@ -617,6 +753,42 @@ impl Machine {
         }
         self.write_raw(&[byte])
     }
+}
+
+/// A status report and the job on the SD card: follow it, and take one over that nobody here has started (the board's own
+/// screen, or the connection was lost meanwhile). True = just taken over.
+fn card_status(inner: &mut Inner, st: &Status) -> bool {
+    let now = Instant::now();
+    let Some(pct) = st.sd else {
+        if let Some(c) = inner.card.as_mut() {
+            if st.state == "Idle" { c.idle.get_or_insert(now); } else { c.idle = None; c.ran |= st.state == "Run"; }
+        }
+        return false;
+    };
+    let quiet = inner.card_quiet.is_some_and(|t| now < t);
+    let found = inner.card.is_none() && inner.job.is_none() && !quiet;
+    if found { inner.card = Some(Card::new(100, false)); }
+    if let Some(c) = inner.card.as_mut() {
+        c.seen = true;
+        c.idle = None;
+        c.ran |= st.state == "Run";
+        c.pct = pct;
+        if !c.stopping { c.paused = matches!(st.state.as_str(), "Hold" | "Door"); }
+    }
+    found
+}
+
+/// Is the job on the SD card over? Some(None) = finished, Some(Some(reason)) = ended early
+fn card_end(inner: &Inner) -> Option<Option<&'static str>> {
+    let c = inner.card.as_ref()?;
+    if c.stopping { return None; } // the stop ends it itself
+    if inner.state == "Alarm" { return Some(Some("alarm")); }
+    if inner.state != "Idle" || inner.last_status.elapsed() > STATUS_FRESH { return None; }
+    if !c.seen && !c.ran { return (c.failed || c.started.elapsed() > CARD_START).then_some(Some("cardstart")); }
+    if !c.idle.is_some_and(|t| t.elapsed() > CARD_END) { return None; }
+    // a long file whose end never came into sight: the board has given up on it
+    let short = c.seen && c.lines > 2000 && c.pct < 80.0;
+    Some((c.failed || short).then_some("card"))
 }
 
 // =====================================================================
@@ -1043,5 +1215,148 @@ mod tests {
         assert_eq!(jstr("a\"b\\c\n"), "\"a\\\"b\\\\c\\n\"");
         assert_eq!(jnum(Some(1.23456)), "1.235");
         assert_eq!(jnum(None), "null");
+    }
+
+    // ------------------------------------------------------------ job from the SD card
+
+    /// A Grbl_ESP32 board running files from its card: `steps` status reports long (0 = there is no file), and when
+    /// connecting `already` runs. Every line that comes while a file runs is noted as "BAD …".
+    fn spawn_card_board(steps: u32, already: bool, fail: bool) -> (Box<dyn Read + Send>, Box<dyn Write + Send>, Arc<Mutex<Vec<String>>>) {
+        let (to_tx, to_rx) = channel::<u8>();
+        let (from_tx, from_rx) = channel::<u8>();
+        let log: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+        let l2 = log.clone();
+        thread::spawn(move || {
+            let send = |s: &str| for b in s.bytes() { let _ = from_tx.send(b); };
+            let (mut line, mut left, mut hold) = (Vec::new(), if already { steps } else { 0 }, false);
+            while let Ok(b) = to_rx.recv() {
+                match b {
+                    b'?' => {
+                        if left > 0 {
+                            let st = if hold { "Hold:0" } else { left -= 1; "Run" };
+                            send(&format!("<{st}|MPos:1.000,2.000,3.000|FS:0,0|SD:{:.2},/cnccraft.nc>\r\n", 100.0 - left as f64 * 100.0 / steps as f64));
+                            if left == 0 && fail { send("error:33 in SD file at line 7\r\n"); }
+                        } else {
+                            send("<Idle|MPos:1.000,2.000,3.000|FS:0,0>\r\n");
+                        }
+                    }
+                    b'!' => { hold = true; l2.lock().unwrap().push("!".into()); }
+                    b'~' => { hold = false; l2.lock().unwrap().push("~".into()); }
+                    0x18 => { left = 0; hold = false; l2.lock().unwrap().push("reset".into()); send("\r\nGrbl 1.3a ['$' for help]\r\n"); }
+                    b'\n' => {
+                        let l = String::from_utf8_lossy(&line).to_string();
+                        line.clear();
+                        if left > 0 { l2.lock().unwrap().push(format!("BAD {l}")); continue; }
+                        l2.lock().unwrap().push(l.clone());
+                        if l.starts_with("[ESP220]") && steps > 0 { left = steps; } else { send("ok\r\n"); }
+                    }
+                    b => line.push(b),
+                }
+            }
+        });
+        (Box::new(FakeReader { rx: from_rx }), Box::new(FakeWriter { tx: to_tx }), log)
+    }
+
+    fn last_of(ev: &Arc<Mutex<Vec<(String, String)>>>, name: &str) -> String {
+        ev.lock().unwrap().iter().rev().find(|(n, _)| n == name).map(|(_, j)| j.clone()).unwrap_or_default()
+    }
+
+    #[test]
+    fn card_job_runs_on_the_board_and_blocks_everything_else() {
+        let (r, w, log) = spawn_card_board(8, false, false);
+        let (emit, ev) = collect();
+        let m = Machine::start(r, w, emit);
+        wait_for(&ev, "machine-status", 2).expect("status");
+        m.run_card("[ESP220]/cnccraft.nc", 500).unwrap();
+        assert!(m.has_job());
+        assert_eq!(m.run_card("[ESP220]/cnccraft.nc", 500), Err("busy".into()));
+        assert_eq!(m.start_job(job(3)), Err("busy".into()));
+        assert_eq!(m.begin_upload(), Err("busy".into()));
+        thread::sleep(Duration::from_millis(700));
+        assert_eq!(m.send_line("G0 X10"), Err("job running".into()));
+        let p = last_of(&ev, "machine-job-progress");
+        assert!(p.contains("\"card\":\"ours\"") && p.contains("\"total\":500"), "{p}");
+        let done = wait_for(&ev, "machine-job-done", 6).expect("done");
+        assert!(done.contains("\"aborted\":false") && done.contains("\"acked\":500"), "{done}");
+        assert!(!m.has_job());
+        m.send_line("G0 X10").unwrap();
+        thread::sleep(Duration::from_millis(50));
+        assert_eq!(*log.lock().unwrap(), vec!["[ESP220]/cnccraft.nc".to_string(), "G0 X10".to_string()]);
+        m.shutdown();
+    }
+
+    #[test]
+    fn card_job_pauses_and_stops() {
+        let (r, w, log) = spawn_card_board(100, false, false);
+        let (emit, ev) = collect();
+        let m = Machine::start(r, w, emit);
+        wait_for(&ev, "machine-status", 2).expect("status");
+        m.run_card("[ESP220]/cnccraft.nc", 500).unwrap();
+        thread::sleep(Duration::from_millis(500));
+        m.pause_job().unwrap();
+        thread::sleep(Duration::from_millis(500));
+        assert!(last_of(&ev, "machine-job-progress").contains("\"paused\":true"));
+        m.resume_job().unwrap();
+        thread::sleep(Duration::from_millis(500));
+        assert!(last_of(&ev, "machine-job-progress").contains("\"paused\":false"));
+        m.stop_job().unwrap();
+        let done = wait_for(&ev, "machine-job-done", 5).expect("stopped");
+        assert!(done.contains("\"aborted\":true") && done.contains("stopped"), "{done}");
+        assert!(!m.has_job());
+        // feed hold first, then the reset that closes the file
+        assert_eq!(log.lock().unwrap()[1..], ["!".to_string(), "~".to_string(), "!".to_string(), "reset".to_string()]);
+        m.shutdown();
+    }
+
+    #[test]
+    fn card_job_found_when_connecting_is_not_disturbed() {
+        let (r, w, log) = spawn_card_board(6, true, false);
+        let (emit, ev) = collect();
+        let m = Machine::start(r, w, emit);
+        m.wait_for_state();
+        // the window asks the board at once – that would disturb the running file
+        assert_eq!(m.send_line("$I"), Err("job running".into()));
+        assert!(wait_for(&ev, "machine-job-progress", 2).expect("taken over").contains("\"card\":\"found\""));
+        assert!(wait_for(&ev, "machine-job-done", 6).expect("done").contains("\"aborted\":false"));
+        m.send_line("$I").unwrap();
+        thread::sleep(Duration::from_millis(50));
+        assert_eq!(*log.lock().unwrap(), vec!["$I".to_string()]);
+        m.shutdown();
+    }
+
+    #[test]
+    fn card_job_that_fails_or_never_starts_is_reported() {
+        let (r, w, _) = spawn_card_board(4, false, true);
+        let (emit, ev) = collect();
+        let m = Machine::start(r, w, emit);
+        wait_for(&ev, "machine-status", 2).expect("status");
+        m.run_card("[ESP220]/cnccraft.nc", 500).unwrap();
+        let done = wait_for(&ev, "machine-job-done", 6).expect("done");
+        assert!(done.contains("\"aborted\":true") && done.contains("\"reason\":\"card\""), "{done}");
+        m.shutdown();
+        let (r, w, _) = spawn_card_board(0, false, false);
+        let (emit, ev) = collect();
+        let m = Machine::start(r, w, emit);
+        wait_for(&ev, "machine-status", 2).expect("status");
+        m.run_card("[ESP220]/cnccraft.nc", 500).unwrap();
+        let done = wait_for(&ev, "machine-job-done", 8).expect("done");
+        assert!(done.contains("cardstart"), "{done}");
+        m.shutdown();
+    }
+
+    #[test]
+    fn nothing_reaches_the_board_while_a_file_is_written() {
+        let (r, w, log) = spawn_card_board(0, false, false);
+        let (emit, ev) = collect();
+        let m = Machine::start(r, w, emit);
+        wait_for(&ev, "machine-status", 2).expect("status");
+        m.begin_upload().unwrap();
+        assert_eq!(m.send_line("G0 X1"), Err("busy".into()));
+        assert_eq!(m.start_job(job(2)), Err("busy".into()));
+        m.end_upload();
+        m.send_line("G0 X1").unwrap();
+        thread::sleep(Duration::from_millis(50));
+        assert_eq!(*log.lock().unwrap(), vec!["G0 X1".to_string()]);
+        m.shutdown();
     }
 }

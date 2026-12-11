@@ -57,6 +57,7 @@ export interface PlasmaSettings {
   holeSpeed: number;    // Geschwindigkeit für kleine Löcher in % der Schnittgeschwindigkeit
   avoidCut: boolean;    // Leerfahrten um schon ausgeschnittene Teile herum (gekippte Teile, siehe rapidAvoid.ts)
   optimizeOrder: boolean; // Reihenfolge mit kürzesten Leerfahrten (siehe cutOrder.ts)
+  shareCuts: boolean;   // Nachbarn teilen sich einen Schnitt (pathops::shared_cuts)
   spotMax: number;      // Löcher bis zu diesem Durchmesser nur ankörnen statt schneiden (0 = aus, siehe plasmaSpot.ts)
   spotTime: number;     // so lange brennt der Brenner beim Ankörnen (ms)
   probeSkip: number;    // nicht neu abtasten, wenn der letzte Messpunkt höchstens so viele mm weg ist (0 = immer abtasten)
@@ -74,7 +75,7 @@ export let activeCut: PlasmaCut | null = null;
 let cuts: PlasmaCut[] = [];
 export const plasmaSettings: PlasmaSettings = {
   safeZ: 10, useZ: true, probe: false, probeOffset: 0, probeDist: 100, overcut: 1,
-  thc: "none", thcOut: "M8", antiDive: 5, smallHole: 25, holeSpeed: 60, avoidCut: true, optimizeOrder: true,
+  thc: "none", thcOut: "M8", antiDive: 5, smallHole: 25, holeSpeed: 60, avoidCut: true, optimizeOrder: true, shareCuts: false,
   spotMax: 0, spotTime: 100, probeSkip: 0, spread: false
 };
 

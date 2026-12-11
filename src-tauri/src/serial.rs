@@ -133,7 +133,9 @@ pub fn open_machine_tcp(addr: &str, emit: Emit) -> Result<Machine, String> {
     let _ = stream.set_nodelay(true);
     stream.set_read_timeout(Some(Duration::from_millis(50))).map_err(|e| e.to_string())?;
     let reader = stream.try_clone().map_err(|e| e.to_string())?;
-    Ok(Machine::start(Box::new(TcpReader(reader)), Box::new(stream), emit))
+    let m = Machine::start(Box::new(TcpReader(reader)), Box::new(stream), emit);
+    m.wait_for_state(); // the board may be running a file from its SD card
+    Ok(m)
 }
 
 /// Port öffnen für eine Marlin-Maschine (Creality, Anycubic, MPCNC …)

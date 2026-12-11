@@ -1,0 +1,84 @@
+# Clock escapement to try out: escape wheel, anchor and pendulum.
+# The anchor arms lie on the two tangents that touch the wheel "span" teeth apart; the wheel turns anticlockwise.
+title "@tpl.part.escapement"
+slider d = 100, 30, 1000, 1, "@tpl.p.d"
+slider n = 30, 12, 120, 1, "@tpl.p.teeth"
+slider span = 7.5, 2.5, 30, 0.5, "@tpl.p.span"
+slider eng = 50, 10, 90, 1, "@tpl.p.engage"
+slider bore = 6, 0, 100, 0.1, "@tpl.p.bore"
+slider pl = 250, 0, 3000, 1, "@tpl.p.pendulum"
+slider bob = 60, 10, 400, 1, "@tpl.p.bob"
+
+re = d / 2
+pt = pi * d / n
+tt = min(0.5 * pt, 0.2 * d)
+rr = re - tt
+lean = 10
+k = re * cos(lean) - sqrt(max(0, rr ^ 2 - (re * sin(lean)) ^ 2))
+outside path
+  for i = 0 to n - 1
+    a = 360 * i / n
+    to re * cos(a), re * sin(a)
+    to re * cos(a) - k * cos(a + lean), re * sin(a) - k * sin(a + lean)
+  end
+end
+inside circle 0, 0, bore
+
+th = min(span * 180 / n, 70)
+dp = re / cos(th)
+rho = re * tan(th)
+e = eng / 100 * tt
+w = 0.4 * pt
+aw = max(6, 0.1 * d)
+hub = max(bore + 8, 2.2 * aw)
+# drawn higher up, so that it doesn't overlap the wheel; the real distance is in the hint
+up = (e + 6) / cos(th)
+join
+  circle 0, dp + up, hub
+  # right pallet: the teeth come from outside towards the pivot, stop at the steep face, push on the slope
+  group
+    move re * sin(th), re * cos(th) + up
+    turn -th
+    rect (w / 2 + aw / 2 - rho) / 2, aw / 2, rho + w / 2 + aw / 2, aw
+    path
+      to w / 2, aw / 2
+      to w / 2, -e
+      to -w / 2, 0
+      to -w / 2, aw / 2
+    end
+  end
+  # left pallet: the teeth come from the pivot side and leave outwards
+  group
+    move -re * sin(th), re * cos(th) + up
+    turn 180 + th
+    rect (w / 2 + aw / 2 - rho) / 2, -aw / 2, rho + w / 2 + aw / 2, aw
+    path
+      to -w / 2, -aw / 2
+      to -w / 2, e
+      to w / 2, 0
+      to w / 2, -aw / 2
+    end
+  end
+  minus circle 0, dp + up, bore
+end
+if pl > 0
+  x = re + max(hub, bob) / 2 + 15
+  join
+    circle x, dp + up, hub
+    slot x, dp + up, x, dp + up - pl, max(6, min(0.03 * pl, 30))
+    circle x, dp + up - pl, bob
+    minus circle x, dp + up, bore
+  end
+end
+warn "@tpl.warn.clockfit"
+dist = round(dp, 2)
+if pl > 0
+  per = round(2 * pi * sqrt(pl / 9810), 2)
+  rev = round(n * 2 * pi * sqrt(pl / 9810), 0)
+  warn "@tpl.warn.pendinfo|a={dist}|t={per}|u={rev}"
+else
+  warn "@tpl.warn.anchorinfo|a={dist}"
+end
+if span * 180 / n > 70
+  warn "@tpl.warn.span"
+end

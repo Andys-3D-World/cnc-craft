@@ -1,0 +1,54 @@
+# Wooden toy train track: a straight or curved piece, with a peg at one end and a socket at the other.
+# The sizes are a starting point: measure your own track and adjust.
+title "@tpl.part.track"
+switch bent = 0, "@tpl.p.curved"
+slider l = 144, 30, 1000, 1, "@tpl.p.len"
+slider rc = 180, 60, 2000, 1, "@tpl.p.bendr"
+slider ang = 45, 5, 180, 1, "@tpl.p.angle"
+slider w = 40, 20, 200, 0.5, "@tpl.p.w"
+slider gs = 25, 5, 190, 0.5, "@tpl.p.gauge"
+slider head = 11.5, 4, 60, 0.1, "@tpl.p.peg"
+slider neck = 7, 1, 60, 0.1, "@tpl.p.neck"
+slider nw = 6, 2, 60, 0.1, "@tpl.p.neckw"
+slider p = 0.5, 0, 5, 0.05, "@tpl.p.play"
+
+e = neck + head / 2
+join
+  if bent = 1
+    ring 0, 0, 2 * rc + w, 2 * rc - w, 0, ang
+  else
+    rect l / 2, 0, l, w
+  end
+  # the peg at the end
+  group
+    if bent = 1
+      move rc * cos(ang), rc * sin(ang)
+      turn ang + 90
+    else
+      move l, 0
+    end
+    rect (e - 1) / 2, 0, e + 1, nw
+    circle e, 0, head
+  end
+  # the socket at the start, as big as the peg plus the play
+  group
+    if bent = 1
+      move rc, 0
+      turn 90
+    end
+    minus rect (e - 1) / 2, 0, e + 1, nw + 2 * p
+    minus circle e, 0, head + 2 * p
+  end
+end
+# the two grooves for the wheels, milled on their lines
+if bent = 1
+  online arc 0, 0, 2 * rc - gs, 0, ang
+  online arc 0, 0, 2 * rc + gs, 0, ang
+else
+  online line 0, -gs / 2, l, -gs / 2
+  online line 0, gs / 2, l, gs / 2
+end
+warn "@tpl.warn.fit"
+if head / 2 + p > gs / 2 - 3 or head + 2 * p > w - 6 or gs > w - 6
+  warn "@tpl.warn.track"
+end

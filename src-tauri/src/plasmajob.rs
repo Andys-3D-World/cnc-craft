@@ -186,6 +186,72 @@ fn warn(key: &str, p: &[(&str, String)]) -> Value {
     json!({ "key": key, "p": p.iter().map(|(k, v)| json!([k, v])).collect::<Vec<_>>() })
 }
 
+/// Neighbours share a cut: an approach that would start in the neighbour moves to another place, and what an earlier
+/// contour already cuts is left out
+fn share_cuts(plans: &[(&Value, cutplan::PlasmaPlan)], cut: &Value, settings: &Value) -> Result<Vec<cutplan::PlasmaPlan>, String> {
+    let polys: Vec<Vec<[f64; 2]>> = plans.iter().map(|(_, p)| p.pts.iter().map(|q| [q.x, q.y]).collect()).collect();
+    // in the material of another part (inside an odd number of the other contours)
+    let in_part = |me: usize, q: &cutplan::Pt| {
+        (0..polys.len()).filter(|&k| k != me && plans[k].1.closed && polyoffset::point_in_poly(q.x, q.y, &polys[k])).count() % 2 == 1
+    };
+    let mut out: Vec<cutplan::PlasmaPlan> = vec![];
+    for (i, (s, p)) in plans.iter().enumerate() {
+        let mut p = p.clone();
+        let outside = p.closed && !p.hole;
+        if outside && p.runs.is_none() && p.lead.as_ref().is_some_and(|q| in_part(i, q)) {
+            let mut best = None;
+            if plans.iter().filter(|o| std::ptr::eq(o.0, *s)).count() == 1 {
+                for k in 0..48 {
+                    let mut moved = (*s).clone();
+                    moved["cutStart"] = json!((k as f64 + 0.5) / 48.0);
+                    let (_, sp) = plan_shape(&moved, cut, settings)?;
+                    if let [q] = &sp.plans[..] {
+                        if q.lead.as_ref().is_some_and(|l| !in_part(i, l)) {
+                            best = Some(q.clone());
+                            break;
+                        }
+                    }
+                }
+            }
+            match best {
+                Some(q) => p = q,
+                None => p.lead = None,
+            }
+        }
+        if outside && p.out.as_ref().is_some_and(|q| in_part(i, q)) {
+            p.out = None;
+        }
+        out.push(p);
+    }
+    let plain = |l: &[cutplan::Pt]| -> Vec<[f64; 2]> { l.iter().map(|q| [q.x, q.y]).collect() };
+    let cuts: Vec<(Vec<Vec<[f64; 2]>>, bool)> = out
+        .iter()
+        .map(|p| match &p.runs {
+            Some(r) => (r.iter().map(|r| plain(r)).collect(), false),
+            None => (vec![plain(&p.pts)], p.closed),
+        })
+        .collect();
+    let left = crate::pathops::shared_cuts(&cuts, SHARE_TOL);
+    Ok(out
+        .into_iter()
+        .zip(left)
+        .filter_map(|(mut p, l)| {
+            if let Some(l) = l {
+                if l.is_empty() {
+                    return None;
+                }
+                p.runs = Some(l.iter().map(|r| r.iter().map(|q| cutplan::Pt { x: q[0], y: q[1] }).collect()).collect());
+                p.lead = None;
+                p.out = None;
+                p.over = vec![];
+            }
+            Some(p)
+        })
+        .collect())
+}
+/// how close two lines have to lie to count as the same cut (mm)
+const SHARE_TOL: f64 = 0.05;
+
 /// Der Auftrag (plasmaJob in plasmaJob.ts). Antwort { job } oder { no: Grund }; mit `record` dazu je geplanter Form
 /// { input, plan } für tests/cutPlanRust.test.ts
 pub fn run(a: &Value) -> Result<Value, String> {
@@ -197,6 +263,7 @@ pub fn run(a: &Value) -> Result<Value, String> {
     let empty = Map::new();
     let tmm = get(a, "tmm").and_then(|v| v.as_object()).unwrap_or(&empty);
     let record = truthy(get(a, "record"));
+    let share = truthy(get(settings, "shareCuts"));
     let text = |k: &str| {
         tmm.get(k)
             .and_then(|v| v.as_str())
@@ -241,6 +308,7 @@ pub fn run(a: &Value) -> Result<Value, String> {
         let name = get(cut, "name").map(js_string).unwrap_or_else(|| "undefined".into());
         let kerf = get(cut, "kerf").map(js_string).unwrap_or_else(|| "undefined".into());
         let (mut plans, mut spots, mut warns, mut skipped) = (vec![], vec![], vec![], 0usize);
+        let mut shared: Vec<(&Value, cutplan::PlasmaPlan)> = vec![];
         for (si, s) in list.iter().enumerate() {
             let what = shape_op(s, settings);
             match what["op"].as_str() {
@@ -272,10 +340,19 @@ pub fn run(a: &Value) -> Result<Value, String> {
                 warns.push(warn("cut.startInTab", &[]));
             }
             for p in &sp.plans {
-                plans.push(plan_json(p, &mut ok));
+                if share {
+                    shared.push((*s, p.clone()));
+                } else {
+                    plans.push(plan_json(p, &mut ok));
+                }
             }
             if record {
                 rec.push(json!({ "input": input, "plan": serde_json::to_value(&sp).map_err(|e| e.to_string())? }));
+            }
+        }
+        if share {
+            for p in share_cuts(&shared, cut, settings)? {
+                plans.push(plan_json(&p, &mut ok));
             }
         }
         let num_s = |k: &str| get(cut, k).map(js_string).unwrap_or_else(|| "undefined".into());
@@ -374,6 +451,33 @@ mod tests {
     fn only_folds_or_nothing() {
         let a = json!({ "shapes": [json!({ "type": "line", "foldLine": true })], "cuts": [cut("A", "x")], "settings": settings() });
         assert_eq!(run(&a).unwrap(), json!({ "no": "no shapes" }));
+    }
+
+    #[test]
+    fn neighbours_share_a_cut_and_start_outside_each_other() {
+        // two plates exactly one kerf apart; the approach of the second would start in the first one
+        let mut right = rect(41.5, 0.0, 81.5, 30.0, "outside");
+        right["cutStart"] = json!(0.0);
+        let mut a = json!({ "shapes": [rect(0.0, 0.0, 40.0, 30.0, "outside"), right], "cuts": [cut("A", "x")], "settings": settings(), "tmm": {} });
+        let free = run(&a).unwrap();
+        assert_eq!(free["job"]["cuts"][0]["plans"].as_array().unwrap().len(), 2);
+        a["settings"]["shareCuts"] = json!(true);
+        let r = run(&a).unwrap();
+        let p = r["job"]["cuts"][0]["plans"].as_array().unwrap().clone();
+        // the first one whole, with its approach in the waste
+        assert!(p[0]["runs"].is_null() && !p[0]["lead"].is_null(), "{}", p[0]);
+        let l = [p[0]["lead"][0].as_f64().unwrap(), p[0]["lead"][1].as_f64().unwrap()];
+        assert!(!(l[0] > 41.5 && l[0] < 81.5 && l[1] > 0.0 && l[1] < 30.0), "{l:?}");
+        // the second one without the common side
+        let runs = p[1]["runs"].as_array().unwrap();
+        assert_eq!(runs.len(), 1);
+        for q in runs[0].as_array().unwrap() {
+            let (x, y) = (q[0].as_f64().unwrap(), q[1].as_f64().unwrap());
+            assert!((x - 40.75).abs() > 0.05 || y <= 0.2 || y >= 29.8, "{q}");
+        }
+        assert!(p[1]["lead"].is_null() && p[1]["out"].is_null());
+        let parsed: crate::plasmagcode::Job = serde_json::from_value(r["job"].clone()).unwrap();
+        assert!(crate::plasmagcode::generate(&parsed).unwrap().gcode.is_some());
     }
 
     #[test]

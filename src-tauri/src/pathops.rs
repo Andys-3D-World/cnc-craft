@@ -274,6 +274,128 @@ pub fn find_duplicates(paths: &[Path], tol: f64) -> Value {
 }
 
 // =====================================================================
+// SHARED CUTS: what an earlier cut already covers is not cut again
+// =====================================================================
+
+/// `cuts` = for each contour the stretches that are cut (closed = the whole contour, first point not repeated).
+/// Answer for each contour: None = leave it as it is, Some(stretches) = only these are left (empty = nothing)
+pub fn shared_cuts(cuts: &[(Vec<Vec<[f64; 2]>>, bool)], tol: f64) -> Vec<Option<Vec<Vec<[f64; 2]>>>> {
+    let to = |l: &Vec<Vec<[f64; 2]>>| -> Vec<Vec<Pt>> { l.iter().map(|r| r.iter().map(|q| p(q[0], q[1])).collect()).collect() };
+    let cuts: Vec<(Vec<Vec<Pt>>, bool)> = cuts.iter().map(|(l, c)| (to(l), *c)).collect();
+    shared(&cuts, tol).into_iter().map(|x| x.map(|l| l.iter().map(|r| r.iter().map(|q| [q.x, q.y]).collect()).collect())).collect()
+}
+
+fn shared(cuts: &[(Vec<Vec<Pt>>, bool)], tol: f64) -> Vec<Option<Vec<Vec<Pt>>>> {
+    let mut size = 1.0;
+    let path = |pts: &[Pt], closed: bool| {
+        let mut l = pts.to_vec();
+        if closed && l.len() > 1 && hypot2(l[0].x - l[l.len() - 1].x, l[0].y - l[l.len() - 1].y) > 1e-9 {
+            l.push(l[0]);
+        }
+        Path { pts: l, closed: false }
+    };
+    for (l, _) in cuts {
+        for pts in l.iter().filter(|p| !p.is_empty()) {
+            let b = bbox_of(&Path { pts: pts.clone(), closed: false });
+            size = mx(size, mx(b.max_x - b.min_x, b.max_y - b.min_y));
+        }
+    }
+    let mut grid = SegGrid::new(size);
+    let mut out = vec![];
+    for (stretches, closed) in cuts {
+        let mut left: Vec<Vec<Pt>> = vec![];
+        let mut changed = false;
+        for pts in stretches {
+            let full = path(pts, *closed);
+            let len = path_length(&full);
+            let covered = covered_spans(&full, &grid, tol);
+            if covered.is_empty() {
+                left.push(pts.clone());
+                continue;
+            }
+            changed = true;
+            let mut keep: Vec<Span> = vec![];
+            let mut at = 0.0;
+            for s in &covered {
+                if s.from - at > 4.0 * tol {
+                    keep.push(Span { from: at, to: s.from });
+                }
+                at = mx(at, s.to);
+            }
+            if len - at > 4.0 * tol {
+                keep.push(Span { from: at, to: len });
+            }
+            let mut got: Vec<Vec<Pt>> = keep.iter().map(|s| slice_path(&full, *s)).filter(|l| l.len() >= 2).collect();
+            // round the start of a closed contour the cut goes on: one stretch, not two
+            if *closed && got.len() > 1 && keep[0].from < 1e-9 && len - keep[keep.len() - 1].to < 1e-9 {
+                let first = got.remove(0);
+                if let Some(last) = got.last_mut() {
+                    last.extend(first.into_iter().skip(1));
+                }
+            }
+            left.extend(got);
+        }
+        for pts in &left {
+            for s in segs_of(&path(pts, *closed && !changed)) {
+                grid.add(s);
+            }
+        }
+        out.push(changed.then_some(left));
+    }
+    out
+}
+
+#[cfg(test)]
+mod shared_tests {
+    use super::*;
+
+    fn sq(x: f64, y: f64, w: f64, h: f64) -> (Vec<Vec<Pt>>, bool) {
+        (vec![vec![p(x, y), p(x + w, y), p(x + w, y + h), p(x, y + h)]], true)
+    }
+    fn total(l: &[Vec<Pt>]) -> f64 {
+        l.iter().map(|q| path_length(&Path { pts: q.clone(), closed: false })).sum()
+    }
+
+    #[test]
+    fn neighbours_cut_their_common_edge_once() {
+        let r = shared(&[sq(0.0, 0.0, 40.0, 30.0), sq(40.0, 0.0, 40.0, 30.0), sq(100.0, 0.0, 10.0, 10.0)], 0.05);
+        assert!(r[0].is_none() && r[2].is_none());
+        let l = r[1].as_ref().unwrap();
+        // three sides in one go, round the start of the contour
+        assert_eq!(l.len(), 1, "{l:?}");
+        assert!((total(l) - 110.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn a_part_of_an_edge_and_the_inner_one_of_a_block() {
+        // longer neighbour: only the common half goes
+        let r = shared(&[sq(0.0, 0.0, 40.0, 30.0), sq(40.0, 10.0, 40.0, 40.0)], 0.05);
+        assert!((total(r[1].as_ref().unwrap()) - 140.0).abs() < 1e-6);
+        // last one of nine: all four sides are cut already
+        let mut l: Vec<_> = (0..9).filter(|&k| k != 4).map(|k| sq((k % 3) as f64 * 10.0, (k / 3) as f64 * 10.0, 10.0, 10.0)).collect();
+        l.push(sq(10.0, 10.0, 10.0, 10.0));
+        let r = shared(&l, 0.05);
+        assert_eq!(r[8].as_ref().map(|x| x.len()), Some(0));
+    }
+
+    #[test]
+    fn a_tab_in_the_first_cut_stays_one() {
+        // the left part leaves a tab from y 12 to 18 in the common edge: the second one must not close that gap unasked
+        let a = (vec![vec![p(40.0, 18.0), p(40.0, 30.0), p(0.0, 30.0), p(0.0, 0.0), p(40.0, 0.0), p(40.0, 12.0)]], false);
+        let b = (vec![vec![p(40.0, 12.0), p(40.0, 0.0), p(80.0, 0.0), p(80.0, 30.0), p(40.0, 30.0), p(40.0, 18.0)]], false);
+        let r = shared(&[a, b], 0.05);
+        let l = r[1].as_ref().unwrap();
+        assert!((total(l) - 110.0).abs() < 1e-6, "{l:?}");
+    }
+
+    #[test]
+    fn crossing_and_close_lines_are_left_alone() {
+        let r = shared(&[(vec![vec![p(0.0, 5.0), p(20.0, 5.0)]], false), (vec![vec![p(10.0, 0.0), p(10.0, 10.0)]], false), (vec![vec![p(0.0, 5.5), p(20.0, 5.5)]], false)], 0.05);
+        assert!(r.iter().all(|x| x.is_none()));
+    }
+}
+
+// =====================================================================
 // FORM VEREINFACHEN (simplify.ts)
 // =====================================================================
 

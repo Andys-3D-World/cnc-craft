@@ -885,7 +885,7 @@ pub fn bounds(shapes: &[Shape]) -> Option<[f64; 4]> {
 }
 
 /// Die eingebauten Teile: (Kennung, Vorlage)
-pub const PARTS: [(&str, &str); 14] = [
+pub const PARTS: [(&str, &str); 23] = [
     ("boltcircle", include_str!("parts/boltcircle.txt")),
     ("corners", include_str!("parts/corners.txt")),
     ("panel", include_str!("parts/panel.txt")),
@@ -900,6 +900,15 @@ pub const PARTS: [(&str, &str); 14] = [
     ("archwindow", include_str!("parts/archwindow.txt")),
     ("scurve", include_str!("parts/scurve.txt")),
     ("spiral", include_str!("parts/spiral.txt")),
+    ("board", include_str!("parts/board.txt")),
+    ("ratchet", include_str!("parts/ratchet.txt")),
+    ("camclamp", include_str!("parts/camclamp.txt")),
+    ("bowtie", include_str!("parts/bowtie.txt")),
+    ("track", include_str!("parts/track.txt")),
+    ("maze", include_str!("parts/maze.txt")),
+    ("spiro", include_str!("parts/spiro.txt")),
+    ("clockgear", include_str!("parts/clockgear.txt")),
+    ("escapement", include_str!("parts/escapement.txt")),
 ];
 
 /// Text der Schrift auf der Einzellinie
@@ -965,13 +974,16 @@ mod tests {
                 }
             }
             for s in &base.shapes {
-                assert!(!crosses(&s.pts, s.closed), "{id}: a line crosses itself");
+                // an engraved pattern may cross itself (spirograph): nothing is offset there
+                assert!(s.mode == "engrave" || !crosses(&s.pts, s.closed), "{id}: a line crosses itself");
                 assert!(s.closed || s.mode == "on-line", "{id}: open line");
                 assert!(!s.closed || area(s) > 1.0, "{id}: tiny leftover");
             }
             // die Vorgabe warnt nicht vor zu dünnen Stellen (Hinweise zum Nacharbeiten sind erlaubt)
             for w in &base.warnings {
-                assert!(["@tpl.warn.clamp", "@tpl.warn.fit"].contains(&w.as_str()), "{id}: {w}");
+                let key = w.split('|').next().unwrap_or("");
+                let hint = ["@tpl.warn.clamp", "@tpl.warn.fit", "@tpl.warn.clockfit", "@tpl.warn.gearinfo", "@tpl.warn.pendinfo"];
+                assert!(hint.contains(&key), "{id}: {w}");
             }
         }
     }
@@ -1208,5 +1220,107 @@ mod tests {
         for s in ["\"", "=", "= =", "slider", "slider =", "for", "for i =", "path", "join", "minus", "open", "inside minus", "äöü 1", "text \"\"", "\u{0}", "for i = 1 to 2 step"] {
             let _ = go(s);
         }
+    }
+
+    /// by hand: tip at (40 | 0); the front face leans back 10° and ends on the root circle (r 34), behind the tip
+    #[test]
+    fn ratchet_teeth_hook_forward() {
+        let o = go(part("ratchet"));
+        let (t, f) = (o.shapes[0].pts[0], o.shapes[0].pts[1]);
+        assert!((t[0] - 40.0).abs() < 1e-9 && t[1].abs() < 1e-9, "{t:?}");
+        let k = 40.0 * 10f64.to_radians().cos() - (34f64.powi(2) - (40.0 * 10f64.to_radians().sin()).powi(2)).sqrt();
+        assert!((k - 6.1089).abs() < 1e-3);
+        assert!((f[0].hypot(f[1]) - 34.0).abs() < 1e-9 && f[1] < -1.0, "{f:?}");
+        // the pawl lies 4 mm beside the tips
+        assert!((bounds(&o.shapes[2..3]).unwrap()[0] - 44.0).abs() < 0.01);
+    }
+
+    /// a perfect maze: n cells joined by n - 1 passages, nothing twice: area = n·c² + (n-1)·c·wall
+    #[test]
+    fn maze_is_a_tree() {
+        for (nx, ny, seed) in [(8.0, 8.0, 1.0), (5.0, 3.0, 7.0), (16.0, 12.0, 999.0)] {
+            let o = with(part("maze"), &[("nx", nx), ("ny", ny), ("seed", seed)]);
+            let ch: Vec<&Shape> = o.shapes.iter().filter(|s| s.mode == "inside").collect();
+            assert_eq!(ch.len(), 1, "{nx}x{ny}");
+            let n = nx * ny;
+            assert!((area(ch[0]) - (n * 196.0 + (n - 1.0) * 14.0 * 6.0)).abs() < 0.01, "{nx}x{ny}: {}", area(ch[0]));
+        }
+    }
+
+    /// every edge of the pocket lies exactly the play away from the key (no rounding): 60 x 30, waist 12, play 0.5
+    #[test]
+    fn bowtie_pocket_is_the_key_plus_play() {
+        let o = with(part("bowtie"), &[("r", 0.0), ("p", 0.5)]);
+        let (key, hole) = (&o.shapes[0], &o.shapes[1]);
+        assert_eq!((key.mode, hole.mode), ("outside", "inside"));
+        let b = bounds(std::slice::from_ref(hole)).unwrap();
+        assert!((b[2] - b[0] - 61.0).abs() < 1e-6);
+        let mid = (b[1] + b[3]) / 2.0;
+        // the waist of the pocket, measured across from the slanted side of the key
+        let w = hole.pts.iter().filter(|p| p[0].abs() < 1e-6 && p[1] < mid).map(|p| p[1] - mid).fold(f64::NAN, f64::min);
+        let (a, c) = ([-30.0, -15.0], [0.0, -6.0]);
+        let d = ((c[0] - a[0]) * (a[1] - w) - (a[0] - 0.0) * (c[1] - a[1])).abs() / (c[0] - a[0]).hypot(c[1] - a[1]);
+        assert!((d - 0.5).abs() < 1e-6, "{d}");
+    }
+
+    /// by hand: peg 7 + 11.5 beyond the end; socket of the same size at the start; two grooves 25 apart
+    #[test]
+    fn track_has_peg_and_socket() {
+        let o = go(part("track"));
+        let b = bounds(&o.shapes[..1]).unwrap();
+        assert!((b[0]).abs() < 1e-6 && (b[2] - 162.5).abs() < 0.01 && (b[3] - b[1] - 40.0).abs() < 1e-6, "{b:?}");
+        // the socket: no outline point inside the piece further in than 7 + 5.75 + 6.25
+        let deep = o.shapes[0].pts.iter().filter(|p| p[0] < 50.0 && p[1].abs() < 6.0).map(|p| p[0]).fold(0.0, f64::max);
+        assert!((deep - 19.0).abs() < 0.01, "{deep}");
+        let lines: Vec<&Shape> = o.shapes.iter().filter(|s| !s.closed).collect();
+        assert_eq!(lines.len(), 2);
+        assert!((lines[0].pts[0][1] + 12.5).abs() < 1e-9 && (lines[1].pts[0][1] - 12.5).abs() < 1e-9);
+    }
+
+    /// cycloidal wheel 48 teeth, module 3, pin 4: pitch circle 72, tips at most 76.2; a gap of 4 + 0.94 mm per tooth
+    #[test]
+    fn clock_wheel_fits_its_pins() {
+        let o = go(part("clockgear"));
+        let wheel = &o.shapes[0];
+        let r: Vec<f64> = wheel.pts.iter().map(|p| p[0].hypot(p[1])).collect();
+        let hi = r.iter().cloned().fold(0.0, f64::max);
+        assert!(hi < 76.2 && hi > 75.0, "{hi}");
+        assert!((r.iter().cloned().fold(f64::MAX, f64::min) - 69.25).abs() < 1e-3);
+        // the tooth meets the pitch circle 2.2412 mm either side of its middle (points of a joined area lie on a 0.0001 mm grid)
+        let tau = (3.0 * std::f64::consts::PI * 0.9 - 4.0) / 2.0 / 72.0;
+        let n = wheel.pts.len();
+        let mut cut = vec![];
+        for i in 0..n {
+            let (a, b) = (wheel.pts[i], wheel.pts[(i + 1) % n]);
+            let (ra, rb) = (a[0].hypot(a[1]) - 72.0, b[0].hypot(b[1]) - 72.0);
+            if ra * rb < 0.0 {
+                let f = ra / (ra - rb);
+                let ang = (a[1] + f * (b[1] - a[1])).atan2(a[0] + f * (b[0] - a[0]));
+                if ang.abs() < 0.05 {
+                    cut.push(ang);
+                }
+            }
+        }
+        cut.sort_by(f64::total_cmp);
+        // within 0.01 mm: the corner point on the pitch circle is dropped as nearly in line, the outline cuts it by a hair
+        assert!(cut.len() == 2 && (cut[0] + tau).abs() < 1.4e-4 && (cut[1] - tau).abs() < 1.4e-4, "{cut:?} {tau}");
+        // the pins of the pinion: 8 on radius 12 around (100.2 | 0)
+        let pins: Vec<&Shape> = o.shapes.iter().filter(|s| s.mode == "inside" && (area(s) - 12.5).abs() < 0.3).collect();
+        assert_eq!(pins.len(), 8);
+        assert!(pins.iter().all(|s| {
+            let b = bounds(std::slice::from_ref(*s)).unwrap();
+            (((b[0] + b[2]) / 2.0 - 100.2).hypot((b[1] + b[3]) / 2.0) - 12.0).abs() < 1e-6
+        }));
+        assert!(o.warnings.contains(&"@tpl.warn.gearinfo|a=84|i=6".to_string()), "{:?}", o.warnings);
+    }
+
+    /// by hand: 30 teeth, anchor across 7.5 teeth = 90°: pivot 50 / cos 45° = 70.71 above the wheel; pendulum 250 mm ≈ 1 s
+    #[test]
+    fn escapement_numbers() {
+        let o = go(part("escapement"));
+        assert!(o.warnings.contains(&"@tpl.warn.pendinfo|a=70.71|t=1|u=30".to_string()), "{:?}", o.warnings);
+        // the anchor (drawn higher up) and the wheel don't overlap
+        let anchor = o.shapes.iter().find(|s| s.mode == "outside" && bounds(std::slice::from_ref(*s)).unwrap()[1] > 40.0).unwrap();
+        assert!(anchor.pts.iter().all(|p| p[0].hypot(p[1]) > 50.0 + 5.0));
     }
 }

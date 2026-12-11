@@ -210,7 +210,8 @@ pub fn open_cam3d(spec: &str, host: JsValue) -> Result<(), JsValue> {
         <div id="c3d-finish-box">
             {select("c3d-ftool", "width:100%;", tool_opts(&finish_tool))}
             {num("c3d-fover", t("c3d.stepOver"), "mm", "0.05")}
-            <div class="dlg-row" id="c3d-dir-row"><span>{t("c3d.dir")}</span>{select("c3d-dir", "width:auto;", opts(&[("x", t("c3d.dirX")), ("y", t("c3d.dirY")), ("xy", t("c3d.dirXY")), ("angle", t("c3d.dirAngle"))]))}</div>
+            <div class="dlg-row" id="c3d-dir-row"><span>{t("c3d.dir")}</span>{select("c3d-dir", "width:auto;", opts(&[("x", t("c3d.dirX")), ("y", t("c3d.dirY")), ("xy", t("c3d.dirXY")), ("angle", t("c3d.dirAngle")), ("z", t("c3d.dirZ"))]))}</div>
+            <div id="c3d-z-hint" class="dlg-hint">{t("c3d.dirZHint")}</div>
             <div id="c3d-angle-row">{num("c3d-angle", t("c3d.angle"), "°", "5")}</div>
             <div id="c3d-curved-row">{check("c3d-curved", "eng-ck", Some(t("c3d.curvedTip")), t("c3d.curved"))}</div>
             <div class="dlg-row" id="c3d-rdir-row"><span>{t("c3d.dir")}</span>{select("c3d-rdir", "width:auto;", opts(&[("x", t("r3d.dirX")), ("around", t("r3d.dirAround"))]))}</div>

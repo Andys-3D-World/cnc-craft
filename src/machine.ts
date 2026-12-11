@@ -70,7 +70,7 @@ export const machine = {
   firmware: "",
   version: "",
   status: { state: "", sub: null, mpos: [0, 0, 0], wpos: [0, 0, 0], feed: 0, spindle: 0, ov: [100, 100, 100], pins: "", acc: null } as MachineStatus,
-  job: { active: false, sent: 0, acked: 0, total: 0, paused: false, toolChange: false, stopping: false },
+  job: { active: false, sent: 0, acked: 0, total: 0, paused: false, toolChange: false, stopping: false, card: "" }, // card: von der SD-Karte
   settings: new Map<string, string>(),  // "$110" -> "5000.000"
   /** Referenzfahrt: "" = nicht gesehen, "pending" = $H geschickt, "homed" = fertig, "lost" = Alarm (Position nicht mehr sicher) */
   homeState: "" as HomeState,
@@ -209,7 +209,7 @@ function emptyState(): MachineState {
   return {
     protocol: "grbl", ruidaBed: null, connected: false, port: "", firmware: "", version: "",
     status: { state: "", sub: null, mpos: [0, 0, 0], wpos: [0, 0, 0], feed: 0, spindle: 0, ov: [100, 100, 100], pins: "", acc: null },
-    job: { active: false, sent: 0, acked: 0, total: 0, paused: false, toolChange: false, stopping: false },
+    job: { active: false, sent: 0, acked: 0, total: 0, paused: false, toolChange: false, stopping: false, card: "" }, // card: von der SD-Karte
     settings: new Map(), homeState: "", lastAlarm: 0, wcs: "", wcsWanted: "",
     info: { name: "", version: "", date: "", options: "", rx: 0, fw: "", host: "", raw: [] }
   };
@@ -438,7 +438,8 @@ export async function initMachine(logFn: (s: string) => void) {
     else if (s.state === "Idle" && m.homeState === "pending") m.homeState = "homed";
     if (prev !== s.state) fire("slots");
     if (!own) return;
-    if (!machine.firmware && s.state && machine.protocol === "grbl") {
+    // (läuft gerade ein Job von der SD-Karte, nimmt das Board keine Fragen an – dann erst danach)
+    if (!machine.firmware && s.state && machine.protocol === "grbl" && !(machine.job.active && machine.job.card)) {
       // Board lief schon (keine Startmeldung) – trotzdem Infos holen
       machine.firmware = "GRBL";
       fire("welcome", { firmware: "GRBL", version: "" });
@@ -528,7 +529,7 @@ export async function initMachine(logFn: (s: string) => void) {
     const r = route(p); if (!r) return;
     const { m, own } = r;
     const was = m.job.active;
-    Object.assign(m.job, { active: true, sent: p.sent, acked: p.acked, total: p.total, paused: p.paused, toolChange: p.toolChange, stopping: p.stopping });
+    Object.assign(m.job, { active: true, sent: p.sent, acked: p.acked, total: p.total, paused: p.paused, toolChange: p.toolChange, stopping: p.stopping, card: p.card || "" });
     if (!was || !own) fire("slots");
     if (own) fire("job-progress", machine.job);
   });
@@ -558,6 +559,8 @@ export async function initMachine(logFn: (s: string) => void) {
     m.job.active = false;
     m.job.paused = false;
     m.job.toolChange = false;
+    if (p.card === "found") m.firmware = ""; // jetzt erst nach Einstellungen und Infos fragen (beim nächsten Status)
+    m.job.card = "";
     m.wcs = ""; // M30 oder Abbruch-Reset stellen GRBL wieder auf G54 → neu lesen
     if (p.aborted) log(tag + t("m.jobAborted", { reason: t("m.reason." + (p.reason || "stopped")), n: p.acked, total: p.total }));
     else log(tag + t("m.jobDone", { total: p.total, errors: p.errors }));
@@ -792,7 +795,7 @@ export async function realtime(code: number): Promise<void> {
 export async function jobStart(lines: string[]): Promise<number> {
   await syncRuidaOptions();
   const n = await invoke<number>("machine_job_start", { lines });
-  Object.assign(machine.job, { active: true, sent: 0, acked: 0, total: n, paused: false, toolChange: false, stopping: false });
+  Object.assign(machine.job, { active: true, sent: 0, acked: 0, total: n, paused: false, toolChange: false, stopping: false, card: "" });
   fire("job-progress", machine.job);
   return n;
 }
@@ -808,5 +811,5 @@ export async function jobStop() { await invoke("machine_job_stop"); }
 
 /** Darf man gerade von Hand fahren / Befehle schicken? */
 export function canCommand(): boolean {
-  return machine.connected && (!machine.job.active || machine.job.paused);
+  return machine.connected && (!machine.job.active || (machine.job.paused && !machine.job.card));
 }

@@ -34,8 +34,10 @@ import { openMoulding, openRidge, openTexture } from "../ui/decoDialogs";
 import { openReliefFromSelection } from "../ui/reliefDialog";
 import { openKeepOutDialog } from "../ui/keepOutDialog";
 import { combine, splitByLines, roundCorners, patternFill, weldAndScore, tileShapes } from "./shapeOps";
-import { effectiveLayer, getLayers } from "../laserLayers";
-import { cutForShape } from "../plasmaCuts";
+import { effectiveLayer, getLayers, setLaserSettings } from "../laserLayers";
+import { cutForShape, setPlasmaSettings } from "../plasmaCuts";
+import { toolForShape } from "../toolLibrary";
+import { getStock } from "../stock";
 import { centerOn } from "./dims";
 import { toImageUV, splitImage } from "../raster/imageShape";
 import { selectedShapes, selectionBounds } from "./selection";
@@ -105,7 +107,7 @@ function host() {
     openCutStartDialog, openDedupeDialog, openPrintCutDialog, openShearDialog, openSimplifyDialog, openToImageDialog,
     reverseDirection, isOpenShape, shapesWithSameKey, openTextOnPathDialog, initTextOnPath, setTrimLog, distributeDeltas,
     initLinks, markLinked, prepareLinkSources, selectFamily, selectOriginal, unlinkSelection, ruleNow, openExportMenu,
-    initCanvasMenu, openBodyDialog,
+    initCanvasMenu, openBodyDialog, setLaserSettings, setPlasmaSettings, toolForShape, getStock,
   };
 }
 

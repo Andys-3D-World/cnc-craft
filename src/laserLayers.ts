@@ -55,6 +55,7 @@ export interface LaserSettings {
   dynamic: boolean;   // M4 = Leistung passt sich der Geschwindigkeit an (empfohlen)
   avoidCut: boolean;  // Leerfahrten um schon ausgeschnittene Teile herum (siehe rapidAvoid.ts)
   optimizeOrder: boolean; // Linien-Reihenfolge mit kürzesten Leerfahrten (siehe cutOrder.ts)
+  shareCuts: boolean; // was eine Kontur schon geschnitten hat, nicht noch einmal (pathops::shared_cuts)
   cornerPower: boolean;   // ohne M4: Leistung in Ecken nach der Bremsfahrt senken (siehe cornerPower.ts)
   cornerAccel: number;    // Beschleunigung der Maschine (mm/s²) für die Ecken-Leistung
   cornerMin: number;      // Ecken-Leistung: höchstens bis auf so viel % senken
@@ -78,7 +79,7 @@ export const freeColor = (list: { color: string }[]): string | undefined => LAYE
 
 export let activeLayer: LaserLayer | null = null;
 let layers: LaserLayer[] = [];
-export const laserSettings: LaserSettings = { sMax: 1000, dynamic: true, avoidCut: false, optimizeOrder: true, cornerPower: false, cornerAccel: 1000, cornerMin: 20, kerf: 0, scanOffsets: [] };
+export const laserSettings: LaserSettings = { sMax: 1000, dynamic: true, avoidCut: false, optimizeOrder: true, shareCuts: false, cornerPower: false, cornerAccel: 1000, cornerMin: 20, kerf: 0, scanOffsets: [] };
 
 // ---------------------------------------------------------------------
 // Laden / Speichern

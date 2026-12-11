@@ -1,0 +1,43 @@
+# Bowtie key (butterfly) that holds a crack in wood together, and the pocket it goes into
+title "@tpl.part.bowtie"
+slider l = 60, 10, 600, 0.5, "@tpl.p.len"
+slider bw = 30, 4, 300, 0.5, "@tpl.p.endw"
+slider ww = 12, 2, 300, 0.5, "@tpl.p.waist"
+slider r = 1.6, 0, 50, 0.1, "@tpl.p.roundbit"
+slider p = 0.1, 0, 2, 0.05, "@tpl.p.play"
+switch hole = 1, "@tpl.p.pocket"
+
+join
+  path
+    to -l / 2, -bw / 2
+    to 0, -ww / 2
+    to l / 2, -bw / 2
+    to l / 2, bw / 2
+    to 0, ww / 2
+    to -l / 2, bw / 2
+  end
+  round r
+end
+if hole = 1
+  # every edge moved out by the play: the ends get longer, the slanted sides move by p across
+  f = atan((bw - ww) / l)
+  l2 = l + 2 * p
+  w2 = ww + 2 * p / cos(f)
+  b2 = bw + 2 * p * (1 / cos(f) + tan(f))
+  y0 = -(bw + b2) / 2 - 8
+  inside join
+    path
+      to -l2 / 2, y0 - b2 / 2
+      to 0, y0 - w2 / 2
+      to l2 / 2, y0 - b2 / 2
+      to l2 / 2, y0 + b2 / 2
+      to 0, y0 + w2 / 2
+      to -l2 / 2, y0 + b2 / 2
+    end
+    round r
+  end
+end
+warn "@tpl.warn.fit"
+if ww >= bw
+  warn "@tpl.warn.bowtie"
+end

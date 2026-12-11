@@ -276,7 +276,7 @@ pub fn nest_open(host: JsValue) -> Result<(), JsValue> {
                     <h3 style="margin:0;font-size:1rem;">{format!("▦ {}", t("nest.title"))}</h3>
                     <div style="font-size:0.8rem;color:var(--text-muted);">{scope}</div>
                     <label style=ROW>{t("nest.gap")}
-                        <input id="nest-gap" type="number" value=jstr(&get(&o2, "gapMm")) min="0" step="0.5" style="width:90px;"/></label>
+                        <input id="nest-gap" type="number" value=jstr(&get(&o2, "gapMm")) min="0" step="0.5" style="width:90px;" disabled=get(&o2, "share").is_truthy()/></label>
                     <label style=ROW>{t("nest.margin")}
                         <input id="nest-margin" type="number" value=jstr(&get(&o2, "marginMm")) min="0" step="0.5" style="width:90px;"/></label>
                     <label style=ROW>{t("nest.rotate")}
@@ -291,6 +291,9 @@ pub fn nest_open(host: JsValue) -> Result<(), JsValue> {
                     {container.then(|| view! {
                         <label style=CHECK title=h.t("nest.insideTip")><input id="nest-inside" type="checkbox" checked=true/>{format!(" {}", h.t("nest.inside"))}</label>
                     })}
+                    <label style=CHECK title=t("nest.shareTip")><input id="nest-share" type="checkbox" checked=get(&o2, "share").is_truthy()
+                        on:change=|_| if let Some(i) = input("nest-gap") { i.set_disabled(checked("nest-share")) }/>{format!(" {}", t("nest.share"))}</label>
+                    <label style=CHECK title=t("nest.stripsTip")><input id="nest-strips" type="checkbox" checked=get(&o2, "strips").is_truthy()/>{format!(" {}", t("nest.strips"))}</label>
                     <div style="display:flex;justify-content:space-between;gap:12px;font-size:0.85rem;">
                         <div style="display:flex;flex-direction:column;gap:6px;">{t("nest.start")}
                             <div style="display:grid;grid-template-columns:repeat(3,28px);gap:4px;padding:5px;border:1px dashed var(--border-color);border-radius:6px;width:max-content;">
@@ -314,6 +317,8 @@ pub fn nest_open(host: JsValue) -> Result<(), JsValue> {
                                 ("marginMm", num0("nest-margin").into()),
                                 ("rotate", sel_val("nest-rot").into()),
                                 ("holes", checked("nest-holes").into()),
+                                ("share", checked("nest-share").into()),
+                                ("strips", checked("nest-strips").into()),
                                 ("anchor", anchor.into()),
                                 ("dir", dir.into()),
                             ]);
@@ -337,6 +342,54 @@ pub fn nest_open(host: JsValue) -> Result<(), JsValue> {
     }
     nest_paint(&pick);
     select_later("nest-gap");
+    Ok(())
+}
+
+// ---------------------------------------------------------------- Verbindungsstege
+
+/// host: { t, o: {width, height, count}, n (selected shapes), mill, run(opts) }
+pub fn strips_open(host: JsValue) -> Result<(), JsValue> {
+    let h = Host(host);
+    let o = get(&h.0, "o");
+    let n = num(&h.0, "n");
+    let mill = get(&h.0, "mill").is_truthy();
+    let hv = StoredValue::new_local(h.clone());
+    dlg::open(move || {
+        let t = |k: &str| h.t(k);
+        let scope = if n > 0.0 { h.tv("strips.scopeSel", &[("n", n.into())]) } else { t("strips.scopeAll") };
+        let old_height = get(&o, "height");
+        view! {
+            <div id="strips-dialog-overlay" on:keydown=|e| keys(e, "strips-ok") on:mousedown=bg>
+                <div style=boxs(360)>
+                    <h3 style="margin:0;font-size:1rem;">{t("strips.title")}</h3>
+                    <div style="font-size:0.8rem;color:var(--text-muted);">{scope}</div>
+                    <label style=ROW title=t("strips.widthTip")>{t("strips.width")}
+                        <input id="strips-width" type="number" value=jstr(&get(&o, "width")) min="0.2" step="0.5" style="width:90px;"/></label>
+                    {mill.then(|| view! {
+                        <label style=ROW title=h.t("strips.heightTip")>{h.t("strips.height")}
+                            <input id="strips-height" type="number" value=jstr(&get(&o, "height")) min="0.1" step="0.5" style="width:90px;"/></label>
+                    })}
+                    <label style=ROW>{t("strips.count")}
+                        <input id="strips-count" type="number" value=jstr(&get(&o, "count")) min="1" max="12" step="1" style="width:90px;"/></label>
+                    <div style="font-size:0.78rem;color:var(--text-muted);">{t("strips.hint")}</div>
+                    <div style="display:flex;gap:8px;">
+                        <button id="strips-cancel" class="btn-secondary" style="flex:1;" on:click=|_| dlg::close()>{t("dlg.cancel")}</button>
+                        <button id="strips-ok" class="btn-primary" style="flex:2;" on:click=move |_| {
+                            let opts = obj(&[
+                                ("width", num0("strips-width").into()),
+                                ("height", if mill { num0("strips-height").into() } else { old_height.clone() }),
+                                ("count", num0("strips-count").into()),
+                            ]);
+                            dlg::close();
+                            hv.with_value(|h| h.call("run", &[opts]));
+                        }>{format!("✔ {}", t("strips.run"))}</button>
+                    </div>
+                </div>
+            </div>
+        }
+    })?;
+    overlay_css("strips-dialog-overlay");
+    select_later("strips-width");
     Ok(())
 }
 

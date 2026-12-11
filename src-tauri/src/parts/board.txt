@@ -1,0 +1,36 @@
+# Cutting board with a juice groove and a handle hole
+title "@tpl.part.board"
+slider w = 380, 100, 2000, 1, "@tpl.p.w"
+slider h = 250, 80, 2000, 1, "@tpl.p.h"
+slider r = 20, 0, 300, 1, "@tpl.p.r"
+slider g = 18, 0, 200, 0.5, "@tpl.p.groove"
+slider hl = 90, 0, 600, 1, "@tpl.p.handle"
+slider hw = 28, 5, 200, 1, "@tpl.p.handlew"
+
+r = min(r, min(w, h) / 2)
+outside rect 0, 0, w, h, r
+# the handle hole sits at the right end, between the groove and the edge
+m = max(g, 10)
+right = w / 2
+if hl > 0
+  hx = w / 2 - m - hw / 2
+  if hl > hw
+    inside slot hx, (hw - hl) / 2, hx, (hl - hw) / 2, hw
+  else
+    inside circle hx, 0, hw
+  end
+  right = hx - hw / 2
+end
+# the groove is milled on its line: a round-nose bit makes the channel
+if g > 0
+  x0 = -w / 2 + g
+  x1 = right - g
+  if x1 - x0 > 10 and h - 2 * g > 10
+    online rect (x0 + x1) / 2, 0, x1 - x0, h - 2 * g, max(0, min(r - g, (x1 - x0) / 2, h / 2 - g))
+  else
+    warn "@tpl.warn.board"
+  end
+end
+if hl > h - 2 * m
+  warn "@tpl.warn.edge"
+end

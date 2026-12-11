@@ -319,6 +319,7 @@ impl C3 {
         set(&show, "c3d-flats-row", flat);
         set(&show, "c3d-curved-row", flat);
         set(&show, "c3d-angle-row", flat && self.ov("dir") == JsValue::from("angle"));
+        set(&show, "c3d-z-hint", flat && self.ov("dir") == JsValue::from("z"));
         for (id, k) in [("c3d-tside", "side"), ("c3d-tflip", "flip"), ("c3d-ttabs", "tabs")] {
             set(&sels, id, jstr(&self.ov(k)));
         }
@@ -357,7 +358,8 @@ impl C3 {
     fn job(&self) -> R<JsValue> {
         let flat = self.rot()? == "flat";
         let angled = self.ov("dir") == JsValue::from("angle");
-        let dir = if angled && !flat { "x".into() } else { self.ov("dir") };
+        // Winkel und Höhenlinien gibt es nur beim flachen Fräsen
+        let dir = if !flat && (angled || self.ov("dir") == JsValue::from("z")) { "x".into() } else { self.ov("dir") };
         let op = |on: &str, id: &str, down: &str, over: &str, allow: JsValue| -> JsValue {
             // was nur beim flachen Fräsen gilt
             let more = Object::new();
@@ -1305,6 +1307,10 @@ impl C3 {
         if self.rot()? == "flat" {
             if self.two_error()?.is_some() {
                 return self.show_warn(vec![]);
+            }
+            let fin = get(&j, "finish");
+            if fin.is_truthy() && get(&fin, "dir") == JsValue::from("z") && !get(&j, "rough").is_truthy() {
+                return self.show_warn(vec![self.t("c3d.zRough")?]);
             }
             if self.ov("facesOn").is_truthy() && self.picked.borrow().is_empty() {
                 return self.show_warn(vec![self.t("c3d.noFaces")?]);

@@ -27,7 +27,7 @@ export interface Op3D {
   stepDown: number;
   stepOver: number;
   allowance: number;
-  dir: "x" | "y" | "xy" | "angle";
+  dir: "x" | "y" | "xy" | "angle" | "z";
   tolerance: number;
   /** weitere Angaben für den Rechenkern (cam3d.rs → ToolOp), z. B. Winkel der Zeilen – kommen fertig aus Rust */
   more?: object;

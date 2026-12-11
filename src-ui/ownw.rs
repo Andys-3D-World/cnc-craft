@@ -40,10 +40,16 @@ struct Saved {
 fn t(k: &str) -> String {
     dlg::tr(k, &[])
 }
-/// Beschriftung aus einer Vorlage: "@tpl.…" ist ein übersetzter Text, alles andere steht so da
+/// Beschriftung aus einer Vorlage: "@tpl.…" ist ein übersetzter Text, alles andere steht so da.
+/// "@tpl.key|a=84|i=6" setzt Zahlen aus der Vorlage in den Text ein (angezeigt wird immer als Text, nie als HTML)
 fn label(s: &str) -> String {
     match s.strip_prefix('@') {
-        Some(k) if k.starts_with("tpl.") => t(k),
+        Some(k) if k.starts_with("tpl.") => {
+            let mut parts = k.split('|');
+            let key = parts.next().unwrap_or_default();
+            let vars: Vec<(&str, String)> = parts.take(8).filter_map(|p| p.split_once('=')).map(|(n, v)| (n, v.chars().take(24).collect())).collect();
+            dlg::tr(key, &vars)
+        }
         _ => s.to_string(),
     }
 }

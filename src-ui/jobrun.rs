@@ -201,6 +201,19 @@ fn emit_done(aborted: bool, simulated: bool, s: &JsValue, mode: JsValue) {
 #[wasm_bindgen]
 pub fn jr_event(ty: String, data: JsValue) {
     let st = ss();
+    if ty != "status" {
+        card_box();
+    }
+    // a job from the SD card nobody here has started (the board's screen, or the connection was lost meanwhile):
+    // Pause and Stop must work for it as well
+    if ty == "job-progress" && get(&data, "card").as_string().as_deref() == Some("found") && !get(&st, "isRunning").is_truthy() {
+        set(&st, "isRunning", true.into());
+        set(&st, "onMachine", true.into());
+        set(&st, "card", "found".into());
+        set(&st, "sentOrigin", JsValue::NULL);
+        host().call("log", &[t("card.found").into()]);
+    }
+    let found = get(&st, "card").as_string().as_deref() == Some("found");
     let parked: js_sys::Map = get(&host().0, "parked").unchecked_into();
     if ty == "switched" {
         // Job-Zustand der alten Maschine wegpacken, den der neuen holen
@@ -214,7 +227,7 @@ pub fn jr_event(ty: String, data: JsValue) {
         if next.is_truthy() {
             js_sys::Object::assign(st.unchecked_ref::<js_sys::Object>(), next.unchecked_ref());
         } else {
-            let d = obj(&[("isRunning", false.into()), ("isPaused", false.into()), ("shouldStop", false.into()), ("currentLine", 0.into()), ("onMachine", false.into())]);
+            let d = obj(&[("isRunning", false.into()), ("isPaused", false.into()), ("shouldStop", false.into()), ("currentLine", 0.into()), ("onMachine", false.into()), ("card", false.into())]);
             js_sys::Object::assign(st.unchecked_ref::<js_sys::Object>(), d.unchecked_ref());
         }
         let job = get(&machine(), "job");
@@ -259,20 +272,33 @@ pub fn jr_event(ty: String, data: JsValue) {
     }
     match ty.as_str() {
         "job-progress" => {
-            set(&st, "currentLine", orig_done(&get(&data, "acked"), &st));
+            // a found job counts in percent
+            let line = if found { js_sys::Math::round(num(&data, "acked") / num(&data, "total") * num(&st, "totalLines")).into() } else { orig_done(&get(&data, "acked"), &st) };
+            set(&st, "currentLine", line);
             set(&st, "isPaused", get(&data, "paused").is_truthy().into());
             emit_progress();
         }
         "job-done" => {
             let aborted = get(&data, "aborted").is_truthy();
-            set(&st, "currentLine", if aborted { orig_done(&get(&data, "acked"), &st) } else { get(&st, "totalLines") });
+            if !found {
+                set(&st, "currentLine", if aborted { orig_done(&get(&data, "acked"), &st) } else { get(&st, "totalLines") });
+            }
             set(&st, "isRunning", false.into());
             set(&st, "isPaused", false.into());
             set(&st, "onMachine", false.into());
+            set(&st, "card", false.into());
             emit_progress();
+            if found {
+                return; // whatever it was, it need not be the job shown here
+            }
             emit_done(aborted, false, &st, mode());
         }
         "disconnected" => {
+            if get(&st, "card").is_truthy() {
+                // the window cannot know whether the machine is still moving – it probably is
+                host().call("log", &[t("card.lost").into()]);
+                set(&st, "card", false.into());
+            }
             set(&st, "isRunning", false.into());
             set(&st, "isPaused", false.into());
             set(&st, "onMachine", false.into());
@@ -371,7 +397,8 @@ pub fn jr_floor() -> JsValue {
         return js_sys::Math::min(total, num(&st, "currentLine") + PATCH_MARGIN).into(); // Demo
     }
     let job = get(&machine(), "job");
-    if get(&st, "compensated").is_truthy() || !grbl() || get(&job, "stopping").is_truthy() {
+    // on the SD card: the board has the file, nothing in it can change any more
+    if get(&st, "card").is_truthy() || get(&st, "compensated").is_truthy() || !grbl() || get(&job, "stopping").is_truthy() {
         return JsValue::NULL;
     }
     let sent_floor = num(&job, "sent") + PATCH_MARGIN;
@@ -475,12 +502,68 @@ async fn patch(edited: JsValue) -> Result<String, JsValue> {
 #[wasm_bindgen]
 pub fn jr_start(append: Function, resume_from: f64) -> Promise {
     promise_now(async move {
-        start(&append, resume_from).await?;
+        start(&append, resume_from, To::Machine).await?;
         Ok(JsValue::UNDEFINED)
     })
 }
 
-async fn start(append: &Function, resume_from: f64) -> Result<(), JsValue> {
+/// Where the finished lines go: straight to the machine, into a file on the board's SD card (nothing starts), or they are
+/// only compared with that file and the file is started (sdjob.rs)
+#[derive(Clone, Copy, PartialEq)]
+enum To {
+    Machine,
+    CardWrite,
+    CardRun,
+}
+
+/// SD card: write the job (`run` = false) or start the one written before
+#[wasm_bindgen]
+pub fn jr_card(append: Function, run: bool) -> Promise {
+    promise_now(async move {
+        if !(connected() && grbl() && over_wifi()) {
+            say(&append, &t("card.needWifi"));
+        } else if lathe() {
+            say(&append, &t("card.noLathe"));
+        } else {
+            start(&append, -1.0, if run { To::CardRun } else { To::CardWrite }).await?;
+        }
+        Ok(JsValue::UNDEFINED)
+    })
+}
+
+fn over_wifi() -> bool {
+    get(&machine(), "port").as_string().is_some_and(|p| p.starts_with("tcp://"))
+}
+
+/// Text for what the board or the card answered
+fn card_why(e: &JsValue) -> String {
+    let es = jstr(e);
+    let (k, v) = es.split_once(':').unwrap_or((&es, ""));
+    let key = format!("card.err.{k}");
+    let w = tv(&key, &[("v", v.into())]);
+    if w != key {
+        return w;
+    }
+    let key = format!("m.why.{es}");
+    let w = t(&key);
+    if w != key { w } else { es }
+}
+
+/// The SD card section: only with a machine connected over the network
+fn card_box() {
+    let Some(doc) = web_sys::window().and_then(|w| w.document()) else { return };
+    if let Some(b) = doc.get_element_by_id("sd-box") {
+        let on = connected() && grbl() && over_wifi() && !lathe();
+        let _ = b.unchecked_ref::<web_sys::HtmlElement>().style().set_property("display", if on { "" } else { "none" });
+    }
+}
+
+fn firmware() -> String {
+    let m = machine();
+    format!("{} {}", jstr(&get(&m, "firmware")), jstr(&get(&get(&m, "info"), "fw")))
+}
+
+async fn start(append: &Function, resume_from: f64, to: To) -> Result<(), JsValue> {
     let h = host();
     let st = ss();
     // Stopp zwischen dem Klick auf Start und dem eigentlichen Start: der Job startet dann nicht mehr (stopSignal.ts)
@@ -645,8 +728,9 @@ async fn start(append: &Function, resume_from: f64) -> Result<(), JsValue> {
             }
         }
         // Maschinengrenzen: geprüft wird genau das, was gleich gesendet wird
-        // Werkzeugmagazin: Plätze und Werkzeug in der Spindel (fährt höchstens nach einer Frage und startet nie den Job)
-        if !hcall("magazineAllowsStart", &[send.clone(), get(&st, "firstTool"), (resume_from > 0.0).into(), append.clone().into()]).await?.is_truthy() {
+        // Werkzeugmagazin: Plätze und Werkzeug in der Spindel (fährt höchstens nach einer Frage und startet nie den Job).
+        // Von der SD-Karte gibt es keinen Werkzeugwechsel (sdjob.rs lehnt solche Jobs ab)
+        if to == To::Machine && !hcall("magazineAllowsStart", &[send.clone(), get(&st, "firstTool"), (resume_from > 0.0).into(), append.clone().into()]).await?.is_truthy() {
             return Ok(());
         }
         if !hcall("limitsAllowStart", &[send.clone(), append.clone().into()]).await?.is_truthy() {
@@ -658,11 +742,38 @@ async fn start(append: &Function, resume_from: f64) -> Result<(), JsValue> {
         if !js_sys::Object::is(&epoch, &h.call("stopCount", &[])) {
             return Ok(()); // inzwischen Stopp gedrückt: nicht mehr starten
         }
+        if to == To::CardWrite {
+            say(&t("card.writing"));
+            match hcall("invoke", &["card_upload".into(), obj(&[("lines", send)])]).await {
+                Ok(proven) => say(&t(if proven.is_truthy() { "card.written" } else { "card.writtenBlind" })),
+                Err(e) => say(&tv("card.failed", &[("e", card_why(&e).into())])),
+            }
+            return Ok(());
+        }
+        if to == To::CardRun {
+            set(&st, "currentLine", 0.into());
+            set(&st, "isRunning", true.into());
+            set(&st, "isPaused", false.into());
+            set(&st, "onMachine", true.into());
+            set(&st, "card", "ours".into());
+            match hcall("invoke", &["card_run".into(), obj(&[("lines", send), ("firmware", firmware().into())])]).await {
+                Ok(n) => say(&tv("card.started", &[("n", n)])),
+                Err(e) => {
+                    set(&st, "isRunning", false.into());
+                    set(&st, "onMachine", false.into());
+                    set(&st, "card", false.into());
+                    say(&tv("card.failed", &[("e", card_why(&e).into())]));
+                }
+            }
+            emit_progress();
+            return Ok(());
+        }
         let r: Result<(), JsValue> = async {
             set(&st, "currentLine", js_sys::Math::max(0.0, resume_from).into());
             set(&st, "isRunning", true.into());
             set(&st, "isPaused", false.into());
             set(&st, "onMachine", true.into());
+            set(&st, "card", false.into());
             let n = hcall("jobStart", &[send.clone()]).await?;
             say(&tv("m.jobStarted", &[("n", n)]));
             emit_progress();

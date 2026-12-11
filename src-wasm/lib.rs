@@ -167,6 +167,8 @@ pub mod millmode;
 #[path = "../src-tauri/src/pocket.rs"] pub mod pocket;
 #[path = "../src-tauri/src/vcarve.rs"] pub mod vcarve;
 #[path = "../src-tauri/src/millgcode.rs"] pub mod millgcode;
+#[path = "../src-tauri/src/startheight.rs"] pub mod startheight;
+#[path = "../src-tauri/src/joinstrips.rs"] pub mod joinstrips;
 #[path = "../src-tauri/src/lasergcode.rs"] pub mod lasergcode;
 #[path = "../src-tauri/src/plasmagcode.rs"] pub mod plasmagcode;
 #[path = "../src-tauri/src/plasmajob.rs"] pub mod plasmajob;
@@ -914,6 +916,8 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
         "mill_modes" => millmode::run(a)?,
         // Verschachteln: Teile, Rastermaße, gesperrte Zellen, Drehungen (nestprep.rs, src/editor/nest.ts)
         "nest_prepare" => jsmath::with_window(|| nestprep::run(a))?,
+        // Verbindungsstege und Zusammenschieben enger Teile (joinstrips.rs)
+        "join_strips" => jsmath::with_window(|| joinstrips::run(a))?,
         "nest_check" => {
             let job: nest::Job = parse(a, "job")?;
             nest::run(&job)

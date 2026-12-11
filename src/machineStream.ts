@@ -56,6 +56,7 @@ export const streamState = {
   fromFile: false,            // aus einer Datei (auch danach bearbeitet): fremder G-Code
   fileIssues: [] as LintIssue[], // was an der Datei auffällt (fileCheck.ts) – nur Hinweis, gestartet wird weiter von Hand
   marks: [] as ResumeMark[],  // Formen/Ebenen im Job (zum Fortsetzen)
+  card: false as false | "ours" | "found", // Job läuft von der SD-Karte des Boards ("found" = nicht von hier gestartet)
   abortLine: -1               // nach einem Abbruch: so viele Zeilen hatte die Maschine bestätigt (-1 = kein Abbruch)
 };
 
@@ -71,7 +72,7 @@ function rs(): any | null {
   if (!ui?.jr_init) return null;
   if (!host) {
     host = {
-      t: (k: string, v?: Record<string, string | number>) => t(k, v), streamState, machine, parked,
+      t: (k: string, v?: Record<string, string | number>) => t(k, v), log: (s: string) => logFn(s), streamState, machine, parked,
       get laserSettings() { return laserSettings; },
       getMachineMode, isLathe, jobLines, marksNow, stockBed, lintKindOf, checkFileLines, openDialog: open, readTextFile, invoke,
       probeRunning, stopCount, latheStartOk, ensureWcsForJob, resumeInRust, macroRunning, aAxisRefused,
@@ -129,6 +130,12 @@ export function initStreamEvents(appendToConsole: (t: string) => void) {
 export async function startStreaming(_isConnected: () => boolean, appendToConsole: (t: string) => void, resumeFrom = -1) {
   logFn = appendToConsole;
   await rs()?.jr_start(appendToConsole, resumeFrom);
+}
+
+/** SD-Karte des Boards: Job schreiben (startet nichts) oder den geschriebenen starten (Rust: jr_card) */
+export async function cardJob(appendToConsole: (t: string) => void, run: boolean) {
+  logFn = appendToConsole;
+  await rs()?.jr_card(appendToConsole, run);
 }
 
 export async function pauseStreaming(appendToConsole: (t: string) => void) {

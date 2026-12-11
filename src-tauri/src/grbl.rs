@@ -30,6 +30,8 @@ pub struct Status {
     /// GRBL schickt das Feld nur zusammen mit "Ov:" und lässt es weg, wenn alles aus ist:
     /// None = diesmal nicht gemeldet, Some("") = alles aus.
     pub acc: Option<String>,
+    /// "SD:12.5,/file.nc" – the board is running a file from its card: how far, in %
+    pub sd: Option<f64>,
     /// further axes (A, B, C) of MPos / WPos / WCO – empty with three axes
     pub mpos_ext: Vec<f64>,
     pub wpos_ext: Vec<f64>,
@@ -90,6 +92,8 @@ pub fn parse_status(line: &str) -> Option<Status> {
             "Pn" => st.pins = Some(v.to_string()),
             "Ln" => st.line = v.parse().ok(),
             "A" => st.acc = Some(v.to_string()),
+            // grblHAL's "SD:Pending" (waiting to be started once more) is no running job
+            "SD" => st.sd = v.split(',').next().and_then(|x| x.trim().parse::<f64>().ok()).filter(|x| x.is_finite()).map(|x| x.clamp(0.0, 100.0)),
             _ => {}
         }
     }

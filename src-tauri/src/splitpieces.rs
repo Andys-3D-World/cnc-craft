@@ -337,7 +337,7 @@ fn carry(v: &Virt, s: &Value, contour: bool) -> Map<String, Value> {
             out.insert(k.into(), x.clone());
         }
     };
-    for k in ["laserLayerId", "plasmaCutId", "source", "laserOverride", "foldLine"] {
+    for k in ["laserLayerId", "plasmaCutId", "source", "laserOverride", "foldLine", "millStart"] {
         take(&mut out, k);
     }
     if v.op < 0.0 {

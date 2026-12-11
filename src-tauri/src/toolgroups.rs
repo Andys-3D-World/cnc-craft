@@ -9,6 +9,7 @@
 //!     Gruppe auch aus, wird sie geteilt: erst innen, dann Restmaterial, dann ausschneiden
 
 use crate::milljob::{expand_ops, get, jn, js, mode_of, Lib};
+use crate::startheight::{by_stage, resolve, Item as StartItem, Start};
 use serde_json::{json, Value};
 use std::cmp::Ordering;
 
@@ -105,6 +106,48 @@ fn outside_any(g: &(Option<usize>, Vec<usize>), outside: &impl Fn(usize) -> bool
     g.1.iter().any(|&k| outside(k)) as i32 as f64
 }
 
+/// Formen in Stufen nach ihrer Starthöhe (startheight.rs); ohne Starthöhen eine Stufe mit allem
+fn stages(all: &[Value], bases: &[Option<usize>]) -> Vec<Vec<usize>> {
+    let n = |v: Option<&Value>| v.and_then(|x| x.as_f64()).unwrap_or(0.0);
+    let start = |s: &Value| match get(s, "millStart") {
+        _ if matches!(mode_of(s).as_str(), Some("face" | "vplug")) => Start::Top,
+        Some(Value::String(p)) if p == "pocket" => Start::Pocket,
+        v if n(v) > 0.0 => Start::At(n(v)),
+        _ => Start::Top,
+    };
+    if all.iter().all(|s| start(s) == Start::Top) {
+        return vec![(0..all.len()).collect()];
+    }
+    let items: Vec<StartItem> = all
+        .iter()
+        .zip(bases)
+        .map(|(s, base)| {
+            let closed = get(s, "type").and_then(|t| t.as_str()) == Some("circle") || get(s, "closed") == Some(&Value::Bool(true));
+            let pts: Vec<[f64; 2]> = match get(s, "points").and_then(|p| p.as_array()) {
+                Some(l) if !l.is_empty() => l.iter().map(|p| [n(get(p, "x")), n(get(p, "y"))]).collect(),
+                _ => {
+                    let (x, y, r) = (n(get(s, "x")), n(get(s, "y")), n(get(s, "w")).abs());
+                    (0..48)
+                        .map(|i| (i as f64 * std::f64::consts::TAU / 48.0).sin_cos())
+                        .map(|(a, b)| if closed { [x + r * b, y + r * a] } else { [x, y] })
+                        .collect()
+                }
+            };
+            StartItem {
+                pts,
+                closed,
+                pocket: mode_of(s).as_str() == Some("pocket"),
+                depth: n(get(s, "millingDepth")).abs(),
+                start: start(s),
+                island: closed && base.is_none() && start(s) == Start::Top,
+                base: *base,
+                reach: 0.0,
+            }
+        })
+        .collect();
+    by_stage(&resolve(&items), |k| mode_of(&all[k]).as_str() == Some("outside"))
+}
+
 /// Befehl `tool_groups`: { shapes, lib, libLen, active } (Werkzeuge wie beim Fräs-Auftrag) →
 /// [{ tool: Nummer in lib | null, shapes: [Eintrag] }], Eintrag = { at: Nummer in shapes } (die Form selbst),
 /// { shape: Form } (weitere Bearbeitung einer Form, ops) oder { restOf: Eintrag, id } (Restmaterial-Durchgang)
@@ -138,7 +181,22 @@ pub fn run(a: &Value) -> Result<Value, String> {
         Some(i) => json!({ "at": i }),
         None => json!({ "shape": all[k] }),
     };
-    let groups: Vec<Value> = order(&lib, &all)
+    // Starthöhe: erst die Taschen, dann was auf ihrem Boden liegt, Ausschneiden zuletzt (wie im G-Code)
+    let mut ordered: Vec<(Option<usize>, Vec<Item>)> = vec![];
+    for stage in stages(&all, &bases) {
+        let part: Vec<Value> = stage.iter().map(|&k| all[k].clone()).collect();
+        for (tool, list) in order(&lib, &part) {
+            let list = list.into_iter().map(|it| match it {
+                Item::Shape(k) => Item::Shape(stage[k]),
+                Item::Rest(k) => Item::Rest(stage[k]),
+            });
+            match ordered.last_mut() {
+                Some(last) if last.0 == tool => last.1.extend(list),
+                _ => ordered.push((tool, list.collect())),
+            }
+        }
+    }
+    let groups: Vec<Value> = ordered
         .into_iter()
         .map(|(tool, list)| {
             let shapes: Vec<Value> = list

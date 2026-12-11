@@ -34,6 +34,9 @@ mod gcodesim;
 mod carvesim;
 mod cutorder;
 mod jsmath;
+// CNC Craft's own window calls it through the WebAssembly; here it is only tested
+#[cfg(test)]
+mod joinstrips;
 mod polyoffset;
 mod vcarve;
 mod imgraster;
@@ -44,6 +47,8 @@ mod gcodefinish;
 mod gcodelines;
 mod milllead;
 mod millgcode;
+mod startheight;
+mod sdjob;
 mod feedadapt;
 mod keepout;
 mod lasergcode;
@@ -675,6 +680,55 @@ async fn machine_job_start(lines: Vec<String>) -> Result<usize, String> {
     let id = active_id();
     let n = current()?.start_job(lines)?;
     workshop::job_started(&id); // Werkstatt-Geräte ein (eigene Threads, blockiert den Job nicht)
+    Ok(n)
+}
+
+// ---------------------------------------------------------------- job from the SD card (sdjob.rs)
+
+/// The file last written to a card: (connection target, checksum, lines). Only this one can be started.
+static CARD_FILE: Mutex<Option<(String, u64, usize)>> = Mutex::new(None);
+
+fn checksum(s: &str) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    s.hash(&mut h);
+    h.finish()
+}
+
+/// The selected machine, if it speaks GRBL over the network: (connection, target, host)
+fn card_machine() -> Result<(machine::Machine, String, String), String> {
+    let id = active_id();
+    let guard = MACHINES.lock().map_err(|_| "lock".to_string())?;
+    let slot = guard.iter().find(|s| s.id == id && s.conn.is_alive()).ok_or("not connected")?;
+    let Conn::Grbl(m) = &slot.conn else { return Err("no-wifi".into()) };
+    let host = sdjob::host_of(&slot.target).ok_or("no-wifi")?;
+    Ok((m.clone(), slot.target.clone(), host))
+}
+
+/// Write the job to the board's SD card. Starts nothing. true = read back and identical
+#[tauri::command]
+async fn card_upload(lines: Vec<String>) -> Result<bool, String> {
+    let (m, target, host) = card_machine()?;
+    let (text, n) = sdjob::file_text(&lines)?;
+    if let Ok(mut f) = CARD_FILE.lock() { *f = None; }
+    m.begin_upload()?;
+    let sum = checksum(&text);
+    let done = tauri::async_runtime::spawn_blocking(move || sdjob::upload(&host, 80, &text, &|_, _| {})).await;
+    m.end_upload();
+    let proven = done.map_err(|e| e.to_string())??;
+    if let Ok(mut f) = CARD_FILE.lock() { *f = Some((target, sum, n)); }
+    Ok(proven)
+}
+
+/// Start the file on the card – only if it is exactly this job. "changed" = it has to be written again
+#[tauri::command]
+async fn card_run(lines: Vec<String>, firmware: String) -> Result<usize, String> {
+    let (m, target, _) = card_machine()?;
+    let (text, n) = sdjob::file_text(&lines)?;
+    let there = CARD_FILE.lock().ok().and_then(|f| f.clone());
+    if there != Some((target, checksum(&text), n)) { return Err("changed".into()); }
+    m.run_card(&sdjob::run_line(&firmware), n)?;
+    workshop::job_started(&active_id());
     Ok(n)
 }
 
@@ -2795,6 +2849,8 @@ pub fn run() {
             machine_send,
             machine_realtime,
             machine_job_start,
+            card_upload,
+            card_run,
             machine_job_patch,
             machine_job_pause,
             machine_job_resume,

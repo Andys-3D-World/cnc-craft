@@ -118,7 +118,7 @@ function collect() {
   const S0 = { ...pc.plasmaSettings };
   put("plasma defaults", S0);
   for (const v of [...odd, "external", "grblhal", "none", "M7", "M8", "m7"]) {
-    for (const k of Object.keys(S0)) {
+    for (const k of Object.keys(S0).filter(k => !ADDED.includes(k))) {
       if (typeof v === "number" && !Number.isFinite(v) && ["useZ", "probe", "avoidCut", "optimizeOrder", "spread"].includes(k)) continue;
       pc.setPlasmaSettings(S0, false);
       pc.setPlasmaSettings({ [k]: v } as any, false);
@@ -235,9 +235,13 @@ function collect() {
   return out;
 }
 
+// settings added since the fixture was written: off by default, so an answer with them switched off means the same
+const ADDED = ["shareCuts"];
 const want = pinned<Record<string, unknown[]>>("library", process.env.PIN_OLD ? collect : undefined);
 const got = collect();
+const drop = (v: unknown): unknown =>
+  Array.isArray(v) ? v.map(drop) : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).filter(([k, x]) => !(ADDED.includes(k) && x === false)).map(([k, x]) => [k, drop(x)])) : v;
 for (const g of Object.keys(want)) test(`library in Rust: ${g} (${want[g].length} pinned answers)`, () => {
   assert.equal(got[g]?.length, want[g].length);
-  want[g].forEach((w, i) => assert.deepStrictEqual(JSON.parse(JSON.stringify(got[g][i])), JSON.parse(JSON.stringify(w)), `${g} ${i}`));
+  want[g].forEach((w, i) => assert.deepStrictEqual(drop(JSON.parse(JSON.stringify(got[g][i]))), JSON.parse(JSON.stringify(w)), `${g} ${i}`));
 });

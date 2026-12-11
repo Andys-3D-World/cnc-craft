@@ -15,10 +15,11 @@ const MODE_CHANGED: &str = "cnc-machine-mode-changed";
 const LANG: &str = "cnc-language-changed";
 /// Doppelklick: zweiter Klick auf dieselbe Zeile innerhalb dieser Zeit (ms)
 const DOUBLE_MS: f64 = 450.0;
-const CHECKS: [(&str, &str); 3] = [
+const CHECKS: [(&str, &str); 4] = [
     ("laser-dynamic", "dynamic"),
     ("laser-avoid", "avoidCut"),
     ("laser-order", "optimizeOrder"),
+    ("laser-share", "shareCuts"),
 ];
 
 fn win() -> web_sys::Window {

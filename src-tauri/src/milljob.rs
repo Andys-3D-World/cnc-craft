@@ -575,6 +575,9 @@ pub fn run(a: &Value) -> Result<Value, String> {
             return Err("onion skin: no usable answer from Rust".into());
         };
         let role = s_of(f, "role").unwrap_or("");
+        // wer tiefer anfängt, lässt keine Haut stehen (die Dicke zählt von der Unterseite aus)
+        let deep = matches!(get(s, "millStart"), Some(Value::String(p)) if p == "pocket") || numv(get(s, "millStart")).is_some_and(|d| d > 0.0);
+        let role = if deep && role == "skin" { "ignored" } else { role };
         let skin = if role == "skin" { f["settings"].clone() } else { Value::Null };
         let under = if skin.is_null() {
             None
@@ -849,6 +852,17 @@ pub fn run(a: &Value) -> Result<Value, String> {
             0.0
         };
         o.insert("vStart".into(), n(v_start, &mut ok));
+        // Starthöhe (startheight.rs): nur dazuschreiben, wenn die Form eine hat
+        match get(s, "millStart") {
+            Some(Value::String(p)) if p == "pocket" => {
+                o.insert("startAuto".into(), json!(true));
+            }
+            v => {
+                if let Some(d) = numv(v).filter(|d| *d > 0.0 && d.is_finite()) {
+                    o.insert("start".into(), json!(js_min(d, 500.0)));
+                }
+            }
+        }
         o.insert("base".into(), bases[i].map_or(Value::Null, |b| json!(b)));
         let cbore = if tr(get(s, "cbore")) {
             let d = jn(get(s, "cboreD"));

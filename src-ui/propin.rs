@@ -251,6 +251,26 @@ impl Host {
         self.redraw()
     }
 
+    /// Starthöhe je Form: oben (keine Angabe), Boden der Tasche ("pocket") oder eigene Tiefe in mm
+    fn start(&self) -> R<()> {
+        let st = state();
+        if no_state(&st) {
+            return Ok(());
+        }
+        let kind = value("dim-start");
+        let mm = field("dim-start-mm");
+        let mm = if mm > 0.0 && mm.is_finite() { clamp(0.05, 500.0, mm) } else { 2.0 };
+        for s in selected(&st)? {
+            match kind.as_str() {
+                "pocket" => put(&s, "millStart", "pocket"),
+                "own" => put(&s, "millStart", mm),
+                _ => del(&s, "millStart"),
+            }
+        }
+        self.update()?;
+        self.redraw()
+    }
+
     /// An-/Wegfahren je Form (beides aus = keine Angaben an der Form, alles wie bisher)
     fn lead(&self) -> R<()> {
         let st = state();
@@ -415,6 +435,17 @@ impl Host {
             let d = get(s, "millingDepth");
             if d.as_f64().is_some() {
                 put(&e, "value", text(&d));
+            }
+        }
+        if let (Some(e), Some(s)) = (el("dim-start"), &s0) {
+            let v = get(s, "millStart");
+            let own = v.as_f64().filter(|n| *n > 0.0);
+            put(&e, "value", if own.is_some() { "own" } else if v == JsValue::from("pocket") { "pocket" } else { "" });
+            if let (Some(n), Some(i)) = (own, el("dim-start-mm")) {
+                put(&i, "value", text(&n.into()));
+            }
+            if let Some(r) = doc().get_element_by_id("dim-start-row") {
+                let _ = r.unchecked_ref::<web_sys::HtmlElement>().style().set_property("display", if own.is_some() { "" } else { "none" });
             }
         }
         if let (Some(e), Some(s)) = (el("dim-finish"), &s0) {
@@ -587,6 +618,10 @@ pub fn prop_inputs_setup(host: JsValue, redraw: JsValue) {
         let v = e.target().map(|t| get(&t.into(), "value")).unwrap_or(JsValue::UNDEFINED);
         report(x.mill_dir(v))
     });
+    for id in ["dim-start", "dim-start-mm"] {
+        let x = h.clone();
+        on(id, "change", move |_| report(x.start()));
+    }
     for id in ["dim-lead-in", "dim-lead-out", "dim-lead-type", "dim-lead-len"] {
         let x = h.clone();
         on(id, "change", move |_| report(x.lead()));

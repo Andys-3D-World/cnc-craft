@@ -72,7 +72,7 @@ import { initCommandPalette } from "./ui/commandPalette";
 import { setupToolsHandler } from "./toolsHandler";
 import { initMouseEngine } from "./mouseEngine";
 import { bindOffsetModes } from "./offsetModes";
-import { loadGcodeFromFile, loadGcodeFromText, startStreaming, pauseStreaming, stopStreaming } from "./machineStream";
+import { loadGcodeFromFile, loadGcodeFromText, startStreaming, pauseStreaming, stopStreaming, cardJob } from "./machineStream";
 import { noteStop as noteStopPressed } from "./stopSignal";
 import { loadRustNow } from "./wasm/rustNow";
 import { openResumeDialog } from "./ui/resumeDialog";
@@ -299,6 +299,10 @@ window.addEventListener("DOMContentLoaded", async () => {
     if (loadGcodeBtn) loadGcodeBtn.addEventListener("click", () => loadGcodeFromFile(appendToConsole));
     if (jobStartBtn) jobStartBtn.addEventListener("click", async () => {
       if (await okToStart(state.shapes, appendToConsole, showBuiltJob)) startStreaming(() => state.isDeviceConnected, appendToConsole);
+    });
+    // SD-Karte des Boards: schreiben und starten sind zwei getrennte Klicks
+    for (const run of [false, true]) document.getElementById(run ? "btn-sd-run" : "btn-sd-write")?.addEventListener("click", async () => {
+      if (await okToStart(state.shapes, appendToConsole, showBuiltJob)) cardJob(appendToConsole, run);
     });
     document.getElementById("btn-job-resume")?.addEventListener("click", () => openResumeDialog(appendToConsole));
     if (jobPauseBtn) jobPauseBtn.addEventListener("click", () => pauseStreaming(appendToConsole));

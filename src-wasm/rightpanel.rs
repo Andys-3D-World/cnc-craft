@@ -98,6 +98,15 @@ const TPL: &str = r#"
           <div class="menu-body rp-box">
             {s:millProfilePicker}
             <div class="prop-row" style="color: var(--color-warning); font-weight: 700;">{T:rp.depth}<input type="number" id="dim-depth" data-unit="mm" value="-2.0" step="0.5" class="prop-input" style="border-color: var(--color-warning);"></div>
+            <!-- Starthöhe (startheight.rs): oben, Boden der Tasche darunter oder eigene Tiefe -->
+            <div class="prop-row" {tip:rp.startHTip}>{T:rp.startH}
+              <select id="dim-start" class="prop-input" style="width: 110px;">
+                <option value="" data-i18n="rp.startH.top">{t:rp.startH.top}</option>
+                <option value="pocket" data-i18n="rp.startH.pocket">{t:rp.startH.pocket}</option>
+                <option value="own" data-i18n="rp.startH.own">{t:rp.startH.own}</option>
+              </select>
+            </div>
+            <div class="prop-row" id="dim-start-row" style="display:none;" {tip:rp.startHTip}>{T:rp.startHMm}<input type="number" id="dim-start-mm" value="2" min="0.05" max="500" step="0.5" class="prop-input"></div>
             <details class="rp-adv needs-sel" id="rp-adv-mill">
               <summary>{T:rp.advanced}</summary>
               <div class="rp-adv-body">
@@ -196,6 +205,16 @@ const TPL: &str = r#"
               <button id="btn-load-gcode" class="btn-secondary" style="flex: 1;" {tip:rp.loadGcodeTip}>📂 {T:rp.loadGcode}</button>
               <button id="btn-sim-job" class="btn-secondary" {tip:rp.simJobTip}>🎬</button>
             </div>
+          </div>
+        </div>
+
+        <!-- SD-Karte des Boards (sdjob.rs): nur mit einer Maschine im WLAN, sichtbar macht es src-ui/jobrun.rs -->
+        <div class="menu-section-unified not-cut" id="sd-box" style="display: none;">
+          <h3 class="menu-trigger">{T:card.title}</h3>
+          <div class="menu-body" style="display: flex; flex-direction: column; gap: 6px;">
+            <button id="btn-sd-write" class="btn-secondary" {tip:card.writeTip}>📥 {T:card.write}</button>
+            <button id="btn-sd-run" class="btn-secondary" {tip:card.runTip}>▶ {T:card.run}</button>
+            <p style="margin: 0; font-size: 11px; line-height: 1.4; color: var(--text-muted);">{T:card.hint}</p>
           </div>
         </div>
 

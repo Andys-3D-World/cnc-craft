@@ -1,0 +1,43 @@
+# Marble maze: channels without loops, milled into a board (or cut through a top layer)
+title "@tpl.part.maze"
+slider nx = 8, 2, 16, 1, "@tpl.p.cols"
+slider ny = 8, 2, 12, 1, "@tpl.p.rows"
+slider c = 14, 2, 100, 0.5, "@tpl.p.channel"
+slider wall = 6, 1, 100, 0.5, "@tpl.p.wall"
+slider rim = 15, 0, 300, 1, "@tpl.p.rimm"
+slider seed = 1, 1, 999, 1, "@tpl.p.seed"
+
+p = c + wall
+x0 = -(nx - 1) * p / 2
+y0 = -(ny - 1) * p / 2
+# chance from whole numbers only (Park-Miller): the same pattern number gives the same maze on every computer
+mm = 2147483647
+z = seed * 48271 + 11
+inside join
+  # every row is cut into runs, every run gets one way up (the "sidewinder" maze)
+  for j = 0 to ny - 2
+    s = 0
+    for i = 0 to nx - 1
+      z = z * 16807
+      z = z - mm * floor(z / mm)
+      if i = nx - 1 or z / mm < 0.5
+        z = z * 16807
+        z = z - mm * floor(z / mm)
+        kk = s + floor(z / mm * (i - s + 1))
+        rect x0 + (s + i) * p / 2, y0 + j * p, (i - s) * p + c, c
+        rect x0 + kk * p, y0 + (j + 0.5) * p, c, p
+        s = i + 1
+      end
+    end
+  end
+  rect 0, y0 + (ny - 1) * p, (nx - 1) * p + c, c
+end
+if rim > 0
+  outside rect 0, 0, (nx - 1) * p + c + 2 * rim, (ny - 1) * p + c + 2 * rim, min(rim, 10)
+  # start bottom left, goal bottom right
+  if rim >= 6
+    engrave circle x0 - c / 2 - rim / 2, y0, min(c, rim) * 0.5
+    engrave circle -x0 + c / 2 + rim / 2, y0, min(c, rim) * 0.5
+    engrave circle -x0 + c / 2 + rim / 2, y0, min(c, rim) * 0.25
+  end
+end

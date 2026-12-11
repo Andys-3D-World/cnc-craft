@@ -1,0 +1,41 @@
+# Ratchet wheel with hooked teeth, and a pawl
+title "@tpl.part.ratchet"
+slider d = 80, 15, 1500, 1, "@tpl.p.d"
+slider n = 18, 4, 120, 1, "@tpl.p.teeth"
+slider t = 6, 0.5, 200, 0.5, "@tpl.p.toothh"
+slider lean = 10, 0, 30, 1, "@tpl.p.hook"
+slider bore = 8, 0, 400, 0.1, "@tpl.p.bore"
+switch pawl = 1, "@tpl.p.pawl"
+
+re = d / 2
+# deeper than about the width of a tooth, the teeth would run into each other
+tt = min(t, 0.8 * pi * d / n, 0.4 * d)
+rr = re - tt
+# front face: from the tip down to the root circle, leaning back by "lean" so the tip hooks forward
+k = re * cos(lean) - sqrt(max(0, rr ^ 2 - (re * sin(lean)) ^ 2))
+outside path
+  for i = 0 to n - 1
+    a = 360 * i / n
+    to re * cos(a), re * sin(a)
+    to re * cos(a) - k * cos(a + lean), re * sin(a) - k * sin(a + lean)
+  end
+end
+inside circle 0, 0, bore
+if pawl = 1
+  # the pawl: round around its pivot, tapering to the tip
+  pd = max(8, 2 * tt + 4)
+  pl = max(1.6 * pd, 0.45 * d)
+  px = re + 4 + pd / 2
+  b = acos(pd / 2 / pl)
+  outside path
+    arc px, 0, pd, b, 360 - b
+    to px + pl, 0
+  end
+  inside circle px, 0, 0.4 * pd
+end
+if t > tt
+  warn "@tpl.warn.teeth"
+end
+if rr - bore / 2 < 4
+  warn "@tpl.warn.web"
+end

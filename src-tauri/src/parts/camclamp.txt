@@ -1,0 +1,24 @@
+# Eccentric cam lever: turned over, it presses down by twice the offset of its hole
+title "@tpl.part.camclamp"
+slider d = 60, 15, 600, 1, "@tpl.p.d"
+slider e = 4, 0.5, 100, 0.5, "@tpl.p.ecc"
+slider bore = 8, 1, 200, 0.1, "@tpl.p.bore"
+slider l = 110, 0, 1500, 1, "@tpl.p.lever"
+slider lw = 22, 4, 300, 0.5, "@tpl.p.leverw"
+slider r = 8, 0, 100, 0.5, "@tpl.p.round"
+
+join
+  circle 0, 0, d
+  if l > 0
+    slot 0, 0, d / 2 + l - lw / 2, 0, lw
+  end
+  round r
+  minus circle 0, e, bore
+end
+# it only stays put under load when the offset is small (friction)
+if e > 0.08 * d
+  warn "@tpl.warn.cam"
+end
+if d / 2 - e - bore / 2 < 4
+  warn "@tpl.warn.web"
+end

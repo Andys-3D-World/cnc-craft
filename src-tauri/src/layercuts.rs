@@ -270,7 +270,7 @@ fn laser_settings(s: &Value, load: bool) -> Value {
     if let Some(v) = n("sMax", f64::MIN_POSITIVE) {
         m.insert("sMax".into(), json!(if load { v } else { js_round(v) }));
     }
-    for k in ["dynamic", "avoidCut", "optimizeOrder"] {
+    for k in ["dynamic", "avoidCut", "optimizeOrder", "shareCuts"] {
         match s.get(k) {
             Some(Value::Bool(b)) => m.insert(k.into(), json!(b)),
             Some(v) if !load => m.insert(k.into(), json!(truthy(Some(v)))),
@@ -316,7 +316,7 @@ fn plasma_settings(s: &Value) -> Value {
             m.insert(k.into(), json!(mn(hi, mx(lo, n))));
         }
     }
-    for k in ["useZ", "probe", "avoidCut", "optimizeOrder", "spread"] {
+    for k in ["useZ", "probe", "avoidCut", "optimizeOrder", "spread", "shareCuts"] {
         if let Some(v) = s.get(k) {
             m.insert(k.into(), json!(truthy(Some(v))));
         }

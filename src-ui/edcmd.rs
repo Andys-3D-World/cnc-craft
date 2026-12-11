@@ -92,7 +92,7 @@ const NAMES: &[&str] = &[
     "keepOut", "heal", "relief", "texture", "ridge", "moulding", "ungroup", "toFront", "toBack", "toPath", "splitParts",
     "mirrorH", "mirrorV", "rotateLeft", "rotateRight", "alignLeft", "alignCenterH", "alignRight", "alignTop",
     "alignCenterV", "alignBottom", "distributeH", "distributeV", "offset", "boolUnion", "boolSubtract", "boolIntersect",
-    "splitByLine", "fillet", "imageMask", "imageSplit", "patternFill", "weldScore", "centerFix", "nest", "boxgen",
+    "splitByLine", "fillet", "imageMask", "imageSplit", "patternFill", "weldScore", "centerFix", "nest", "strips", "boxgen",
     "mandala", "birdhouse", "ornament", "gear", "hinge", "scale", "joint", "shelf", "divider", "foldBox", "vent", "own", "birth",
     "letterTopper", "puzzle", "wordTiles", "shadowBox", "slotOrnament", "candyHolder", "shapeBox", "family", "surface",
     "shapeLib", "nameGen", "materialTest", "testCard", "testCardRead", "qrCode", "editGenerator", "serial", "thickness",
@@ -523,6 +523,7 @@ fn run(name: &str) -> JsValue {
         "weldScore" => return go(weld_score()),
         "centerFix" => center_fix(),
         "nest" => open_nest_dialog(),
+        "strips" => open_strips_dialog(),
         "surface" => {
             if hc("getMachineMode", &[]) != "mill" {
                 log(&t("face.spoil.millOnly"));
@@ -1380,6 +1381,8 @@ fn load_nest_options() -> JsValue {
             ("holes", false.into()),
             ("anchor", "bl".into()),
             ("dir", "right".into()),
+            ("share", false.into()),
+            ("strips", false.into()),
         ])
     };
     let Some(s) = crate::fixw::saved(NEST_KEY) else {
@@ -1407,6 +1410,8 @@ fn load_nest_options() -> JsValue {
         ("holes", get(&s, "holes").is_truthy().into()),
         ("anchor", anchor),
         ("dir", dir),
+        ("share", get(&s, "share").is_truthy().into()),
+        ("strips", get(&s, "strips").is_truthy().into()),
     ])
 }
 
@@ -1491,6 +1496,17 @@ fn open_nest_dialog() {
         let run = Closure::<dyn Fn(JsValue, JsValue, JsValue) -> JsValue>::new(move |opts: JsValue, overflow: JsValue, inside: JsValue| {
             let (container, st) = (c2.clone(), st2.clone());
             go(async move {
+                // what is nested: the selection, otherwise everything (nest.ts decides the same way)
+                let sel = selected();
+                let list = if sel.is_empty() { shapes(&st) } else { sel };
+                let share = get(&opts, "share").is_truthy();
+                let opts: JsValue = if share {
+                    let o = spread(&opts);
+                    let _ = Reflect::set(&o, &"gapMm".into(), &cut_width(&list).into());
+                    o.into()
+                } else {
+                    opts
+                };
                 // In eigener Kontur: die größte ausgewählte geschlossene Form ist die Umrandung, der Rest wird hineingelegt
                 if inside.is_truthy() && container.is_truthy() {
                     let cg = get(&container, "groupId");
@@ -1500,7 +1516,7 @@ fn open_nest_dialog() {
                     let parts: Array = selected().into_iter().filter(|s| !keep.has(s)).collect();
                     let o = spread(&opts);
                     let _ = Reflect::set(&o, &"container".into(), &container);
-                    let r = acall("nestShapesAsync", &[o.into(), parts.into()]).await?;
+                    let r = acall("nestShapesAsync", &[o.into(), parts.clone().into()]).await?;
                     if !get(&r, "total").is_truthy() {
                         log(&t("nest.empty"));
                     } else if get(&r, "failed").is_truthy() {
@@ -1511,6 +1527,8 @@ fn open_nest_dialog() {
                     } else {
                         log(&tv("nest.insideDone", &[("n", get(&r, "placed"))]));
                     }
+                    let parts: Vec<JsValue> = parts.iter().collect();
+                    after_nest(&parts, &get(&r, "failedIds"), &opts);
                     done();
                     checkpoint();
                     return Ok(());
@@ -1520,7 +1538,7 @@ fn open_nest_dialog() {
                     log(&t("nest.empty"));
                 } else if get(&r, "failed").is_truthy() && overflow.is_truthy() {
                     checkpoint();
-                    spill_to_beds(opts, get(&r, "failedIds"), get(&r, "placed")).await?;
+                    spill_to_beds(opts.clone(), get(&r, "failedIds"), get(&r, "placed")).await?;
                 } else if get(&r, "failed").is_truthy() {
                     log(&tv(
                         "nest.partial",
@@ -1529,6 +1547,7 @@ fn open_nest_dialog() {
                 } else {
                     log(&tv("nest.done", &[("n", get(&r, "placed"))]));
                 }
+                after_nest(&list, &get(&r, "failedIds"), &opts);
                 done();
                 checkpoint();
                 Ok(())
@@ -1544,6 +1563,185 @@ fn open_nest_dialog() {
             ("run", run),
         ]));
     });
+}
+
+// ------------------------------------------------------------------ Verbindungsstege, gemeinsame Schnitte (joinstrips.rs)
+
+/// Width of the cut in mm for these shapes: the cutter, the kerf of the plasma cut; the laser cuts on the line
+fn cut_width(list: &[JsValue]) -> f64 {
+    let mode = hc("getMachineMode", &[]);
+    if mode == "laser" {
+        return 0.0;
+    }
+    let one = |s: &JsValue| {
+        let v = if mode == "plasma" { get(&hc("cutForShape", &[s.clone()]), "kerf") } else { get(&hc("toolForShape", &[s.clone()]), "diameter") };
+        v.as_f64().filter(|v| v.is_finite()).unwrap_or(0.0)
+    };
+    let sided = |s: &&JsValue| ["outside", "inside"].contains(&jstr(&or(get(s, "millingMode"), "outside".into())).as_str());
+    list.iter().filter(sided).map(one).fold(0.0, f64::max)
+}
+/// The sheet (stock) in mm
+fn sheet() -> JsValue {
+    let s = hc("getStock", &[]);
+    Array::of4(&get(&s, "x"), &get(&s, "y"), &get(&s, "w"), &get(&s, "h")).into()
+}
+
+/// After nesting: push the parts together so that neighbours share one cut, then join them with strips
+fn after_nest(list: &[JsValue], failed: &JsValue, opts: &JsValue) {
+    let st = app();
+    let failed = set_of(arr(failed));
+    let here = set_of(shapes(&st));
+    let parts: Vec<JsValue> = list.iter().filter(|s| here.has(s) && !failed.has(&get(s, "id"))).cloned().collect();
+    if parts.is_empty() {
+        return;
+    }
+    if get(opts, "share").is_truthy() {
+        let mine = set_of(parts.iter().cloned());
+        let others: Vec<JsValue> = shapes(&st).into_iter().filter(|s| !mine.has(s)).collect();
+        let anchor = jstr(&get(opts, "anchor"));
+        let to = Array::of2(&JsValue::from(if anchor.ends_with('r') { 1 } else { -1 }), &JsValue::from(if anchor.starts_with('t') { 1 } else { -1 }));
+        let gap = cut_width(&parts);
+        let r = hc(
+            "rustNow",
+            &[
+                "join_strips".into(),
+                obj(&[
+                    ("op", "snug".into()),
+                    ("shapes", hc("forRust", &[ja(&parts).into()])),
+                    ("others", hc("forRust", &[ja(&others).into()])),
+                    ("gap", gap.into()),
+                    ("margin", get(opts, "marginMm")),
+                    ("sheet", sheet()),
+                    ("to", to.into()),
+                ]),
+            ],
+        );
+        for m in arr(&get(&r, "moves")) {
+            let d = get(&m, "d");
+            let (dx, dy) = (at(&d, 0), at(&d, 1));
+            for i in arr(&get(&m, "i")) {
+                if let Some(s) = i.as_f64().and_then(|i| parts.get(i as usize)) {
+                    hc("translateShape", &[s.clone(), dx.clone(), dy.clone()]);
+                }
+            }
+        }
+        // laser and plasma cut the common line only once (the router goes along it twice, the second time through air)
+        let on = obj(&[("shareCuts", true.into())]);
+        let mode = hc("getMachineMode", &[]);
+        if mode == "laser" {
+            hc("setLaserSettings", &[on]);
+        } else if mode == "plasma" {
+            hc("setPlasmaSettings", &[on]);
+        }
+        log(&tv("nest.shared", &[("mm", gap.into())]));
+    }
+    if get(opts, "strips").is_truthy() {
+        place_strips(&parts, &strip_options());
+    }
+}
+
+fn strips_key() -> String {
+    format!("cnc_craft_strips_{}", jstr(&hc("getMachineMode", &[])))
+}
+/// Strips: width and height in mm, how many per part (remembered for each kind of machine)
+fn strip_options() -> JsValue {
+    let mode = hc("getMachineMode", &[]);
+    let wide = if mode == "laser" { 1.0 } else if mode == "plasma" { 4.0 } else { 5.0 };
+    let s = crate::fixw::saved(&strips_key()).unwrap_or(JsValue::NULL);
+    let num = |k: &str, d: f64, lo: f64, hi: f64| get(&s, k).as_f64().filter(|v| v.is_finite()).unwrap_or(d).clamp(lo, hi);
+    obj(&[("width", num("width", wide, 0.2, 50.0).into()), ("height", num("height", 1.5, 0.1, 50.0).into()), ("count", num("count", 2.0, 1.0, 12.0).into())])
+}
+
+/// Holding strips between neighbouring parts and to the sheet (joinstrips.rs): sets the tabs of the shapes by hand
+fn place_strips(list: &[JsValue], o: &JsValue) {
+    let st = app();
+    let mode = hc("getMachineMode", &[]);
+    let mine = set_of(list.iter().cloned());
+    let all = shapes(&st);
+    let roles: Array = all
+        .iter()
+        .map(|s| -> JsValue {
+            if get(s, "foldLine").is_truthy() || (mode == "plasma" && get(s, "plasmaOp") == "skip") {
+                return "none".into();
+            }
+            if mode == "laser" {
+                // only what the laser cuts; what it engraves doesn't matter here
+                let lines = jstr(&get(&hc("effectiveLayer", &[s.clone()]), "mode")).contains("line");
+                return if !lines { "none" } else if mine.has(s) { "auto" } else { "other" }.into();
+            }
+            let how = jstr(&or(get(s, "millingMode"), "outside".into()));
+            match how.as_str() {
+                "outside" if mine.has(s) => "outer",
+                "inside" if mine.has(s) => "hole",
+                _ => "other",
+            }
+            .into()
+        })
+        .collect();
+    let cut = if mode == "laser" { 0.05 } else { cut_width(list) };
+    let r = hc(
+        "rustNow",
+        &[
+            "join_strips".into(),
+            obj(&[
+                ("op", "strips".into()),
+                ("shapes", hc("forRust", &[ja(&all).into()])),
+                ("roles", roles.into()),
+                ("strip", get(o, "width")),
+                ("cut", cut.into()),
+                ("count", get(o, "count")),
+                ("sheet", sheet()),
+            ]),
+        ],
+    );
+    let tabs = arr(&get(&r, "tabs"));
+    for t in &tabs {
+        let Some(s) = get(t, "i").as_f64().and_then(|i| all.get(i as usize)) else { continue };
+        sv(s, "tabMode", "manual");
+        sv(s, "tabPts", get(t, "pts"));
+        sv(s, "tabLen", get(o, "width"));
+        if mode == "mill" || !(n(s, "tabH") > 0.0) {
+            sv(s, "tabH", get(o, "height"));
+        }
+    }
+    if tabs.is_empty() {
+        log(&t("strips.none"));
+    } else {
+        log(&tv("strips.done", &[("n", get(&r, "parts")), ("k", get(&r, "links")), ("f", get(&r, "toSheet"))]));
+    }
+    let loose = len(&get(&r, "loose"));
+    if loose > 0.0 && !tabs.is_empty() {
+        log(&tv("strips.loose", &[("n", loose.into())]));
+    }
+    for (k, key) in [("island", "strips.island"), ("close", "strips.close")] {
+        if get(&r, k).is_truthy() {
+            log(&tv(key, &[("n", get(&r, k))]));
+        }
+    }
+}
+
+fn open_strips_dialog() {
+    let st = app();
+    if len(&get(&st, "shapes")) == 0.0 {
+        log(&t("nest.empty"));
+        return;
+    }
+    let run = Closure::<dyn Fn(JsValue)>::new(move |o: JsValue| {
+        crate::fixw::store(&strips_key(), &o);
+        let sel = selected();
+        let list = if sel.is_empty() { shapes(&app()) } else { sel };
+        place_strips(&list, &strip_options());
+        done();
+        checkpoint();
+    })
+    .into_js_value();
+    let _ = crate::cmdw::strips_open(obj(&[
+        ("t", hv("t")),
+        ("o", strip_options()),
+        ("n", len(&get(&st, "selectedShapeIds")).into()),
+        ("mill", (hc("getMachineMode", &[]) == "mill").into()),
+        ("run", run),
+    ]));
 }
 
 // ------------------------------------------------------------------ Kombinieren / Zerschneiden / Abrunden

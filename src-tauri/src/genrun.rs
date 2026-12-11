@@ -18,7 +18,7 @@ use serde_json::{json, Map, Value};
 const MAX_SETTINGS: usize = 32_000;
 const MAX_DEPTH: usize = 5;
 const BAD_KEYS: [&str; 3] = ["__proto__", "constructor", "prototype"];
-const KEEP: [&str; 11] = ["millingMode", "millingDepth", "toolId", "laserLayerId", "plasmaCutId", "tabN", "tabLen", "tabH", "skinH", "skinCut", "skinFeed"];
+const KEEP: [&str; 12] = ["millingMode", "millingDepth", "toolId", "laserLayerId", "plasmaCutId", "tabN", "tabLen", "tabH", "skinH", "skinCut", "skinFeed", "millStart"];
 
 fn truthy(v: Option<&Value>) -> bool {
     match v {

@@ -56,6 +56,7 @@ pub const ICONS: &[(&str, &str)] = &[
     ("birdhouse", r#"<path d="M3.5 11L12 4l8.5 7"/><path d="M6 9.200V20h12V9.2"/><circle cx="12" cy="11.5" r="2.2"/><path d="M10 16.5h4"/>"#),
     ("nameGen", r#"<path d="M3 14c2-5 4-8 5.2-8 1.6 0-.8 8 1 8 1.6 0 2.6-4 3.8-4 1.4 0-.4 4 1.2 4 1.4 0 2.8-2 4.8-3"/><path d="M3 19h18"/>"#),
     ("nest", r#"<rect x="2.5" y="2.5" width="19" height="19" rx="1.5" stroke-dasharray="3 2.5"/><rect x="5.5" y="5.5" width="6" height="8" rx=".5"/><circle cx="16" cy="9" r="3"/><path d="M5.5 16.5h7l-2 2.5h-5zM14.5 15h4v4h-4z"/>"#),
+    ("strips", r#"<rect x="3" y="4.5" width="7" height="15" rx="1"/><rect x="14" y="4.5" width="7" height="15" rx="1"/><path d="M10 9h4M10 15h4"/>"#),
 
     // ---- Datei ----
     ("recent", r#"<circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3.5 2"/>"#),
@@ -269,7 +270,7 @@ mod tests {
 
     #[test]
     fn table_is_complete_and_unique() {
-        assert_eq!(ICONS.len(), 231);
+        assert_eq!(ICONS.len(), 232);
         let mut names: Vec<&str> = ICONS.iter().map(|i| i.0).collect();
         names.sort();
         names.dedup();
@@ -279,6 +280,6 @@ mod tests {
         for (n, v) in ICONS {
             assert!(!v.is_empty() && v.starts_with('<') && v.ends_with('>'), "{n}");
         }
-        assert_eq!(all().as_object().unwrap().len(), 231);
+        assert_eq!(all().as_object().unwrap().len(), 232);
     }
 }
