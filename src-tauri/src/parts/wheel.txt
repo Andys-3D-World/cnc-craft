@@ -6,26 +6,35 @@ slider hub = 40, 4, 800, 1, "@tpl.p.hub"
 slider bore = 8, 0, 400, 0.1, "@tpl.p.bore"
 slider n = 6, 2, 36, 1, "@tpl.p.spokes"
 slider s = 10, 1, 200, 0.5, "@tpl.p.spokew"
+slider s2 = 0, 0, 120, 0.5, "@tpl.p.spokeo"
 slider lean = 0, -100, 100, 1, "@tpl.p.lean"
 slider r = 4, 0, 60, 0.5, "@tpl.p.round"
 
 l = (d - rim) / 2
 # leaning spokes leave the hub beside its centre: at 100 % along its edge
 k = lean / 100 * max(0, (hub - s) / 2)
+# wider at the rim: from the hub (x) to s2, at most until the neighbours meet
+w = s
+if s2 > 0
+  w = min(s2, 2 * l * sin(min(45, 180 / n)))
+end
+x = min(0.4 * l, sqrt(max(0, hub ^ 2 / 4 - k ^ 2)))
 join
   ring 0, 0, d, d - 2 * rim
   circle 0, 0, hub
   for i = 1 to n
     turn 360 / n * i + 90
-    if k = 0
+    if k = 0 and w = s
       rect l / 2, 0, l, s
     else
       path
         to 0, -k - s / 2
-        for j = -1 to 1
-          y = j * s / 2 - k
+        to x, -k - s / 2
+        for j = -8 to 8
+          y = max(-0.9 * l, min(0.9 * l, j * w / 16 - k))
           to sqrt(max(0, l ^ 2 - y ^ 2)), y
         end
+        to x, s / 2 - k
         to 0, s / 2 - k
       end
     end

@@ -1,0 +1,36 @@
+# Clamp for two pipes side by side, in two halves. Both halves are the same: turn one of them over
+title "@tpl.part.clamp2"
+slider d1 = 32, 3, 500, 0.5, "@tpl.p.pipe1"
+slider d2 = 20, 3, 500, 0.5, "@tpl.p.pipe2"
+slider mid = 18, 1, 500, 0.5, "@tpl.p.between"
+slider wall = 8, 2, 100, 0.5, "@tpl.p.wall"
+slider ear = 18, 4, 200, 0.5, "@tpl.p.ear"
+slider eh = 8, 2, 100, 0.5, "@tpl.p.earh"
+slider gap = 2, 0, 20, 0.1, "@tpl.p.gap"
+slider r = 2, 0, 30, 0.5, "@tpl.p.round"
+switch two = 1, "@tpl.p.two"
+
+# the first pipe is at 0, the second at c
+c = d1 / 2 + mid + d2 / 2
+left = -d1 / 2 - wall - ear
+right = c + d2 / 2 + wall + ear
+m = (left + right) / 2
+big = max(d1, d2) + 2 * wall
+eh = min(eh, min(d1, d2) / 2 + wall - gap / 2)
+for k = 0 to two
+  move 0, -k * (big / 2 + 8)
+  join
+    circle 0, 0, d1 + 2 * wall
+    circle c, 0, d2 + 2 * wall
+    rect m, gap / 2 + eh / 2, right - left, eh
+    minus rect m, gap / 2 - big, right - left + 2 * big, 2 * big
+    round r
+    minus circle 0, 0, d1
+    minus circle c, 0, d2
+  end
+end
+
+warn "@tpl.warn.clamp"
+if min(d1, d2) / 2 <= gap / 2 or mid < 4
+  warn "@tpl.warn.web"
+end

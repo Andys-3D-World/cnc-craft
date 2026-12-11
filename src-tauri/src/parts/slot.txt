@@ -1,0 +1,37 @@
+# Slots, straight or bent along a circle: for screws that need room to move
+title "@tpl.part.slot"
+slider way = 40, 0, 1000, 0.5, "@tpl.p.travel"
+slider d = 6, 0.5, 200, 0.1, "@tpl.p.slotw"
+slider n = 1, 1, 60, 1, "@tpl.p.slots"
+slider gap = 20, 1, 1000, 0.5, "@tpl.p.slotgap"
+switch curved = 0, "@tpl.p.curved"
+slider r = 50, 2, 1000, 0.5, "@tpl.p.bendr"
+
+n = round(n)
+if curved
+  r = max(r, d / 2 + 0.5)
+  # the angle of the way, and what fits between the neighbours
+  a = way / r * 180 / pi
+  most = max(0, 360 / n - (d + 1) / r * 180 / pi)
+  if a > most
+    warn "@tpl.warn.slot"
+  end
+  a = min(a, most)
+  for i = 1 to n
+    v = 90 + 360 / n * (i - 1) - a / 2
+    inside path
+      arc 0, 0, 2 * r + d, v, v + a
+      arc r * cos(v + a), r * sin(v + a), d, v + a, v + a + 180
+      arc 0, 0, 2 * r - d, v + a, v
+      arc r * cos(v), r * sin(v), d, v + 180, v + 360
+    end
+  end
+else
+  for i = 1 to n
+    y = gap * (i - (n + 1) / 2)
+    inside slot -way / 2, y, way / 2, y, d
+  end
+  if n > 1 and gap < d + 1
+    warn "@tpl.warn.holes"
+  end
+end

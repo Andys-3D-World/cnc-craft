@@ -1,0 +1,46 @@
+# Frame with three, six, eight … corners and a hole in each corner
+title "@tpl.part.polyframe"
+slider n = 6, 3, 16, 1, "@tpl.p.sides"
+slider d = 140, 10, 1500, 1, "@tpl.p.pitch"
+slider hole = 4, 0, 100, 0.1, "@tpl.p.hole"
+slider rim = 7, 1, 200, 0.5, "@tpl.p.rimh"
+slider f = 14, 0, 500, 0.5, "@tpl.p.frame"
+
+n = round(n)
+s = 180 / n
+# the opening: f inside of the outer edge (0 = none)
+q = 0
+if f > 0
+  q = d / 2 + (rim - f) / cos(s)
+end
+for i = 1 to n
+  a = s - 90 + 2 * s * (i - 1)
+  inside circle d / 2 * cos(a), d / 2 * sin(a), hole
+end
+if q > 1
+  inside path
+    for i = 1 to n
+      a = s - 90 + 2 * s * (i - 1)
+      to q * cos(a), q * sin(a)
+    end
+  end
+end
+outside path
+  for i = 1 to n
+    a = s - 90 + 2 * s * (i - 1)
+    arc d / 2 * cos(a), d / 2 * sin(a), 2 * rim, a - s, a + s
+  end
+end
+
+if rim < hole / 2 + 1
+  warn "@tpl.warn.edge"
+end
+if d * sin(s) < hole + 1
+  warn "@tpl.warn.holes"
+end
+if f > 0 and q <= 1
+  warn "@tpl.warn.frame"
+end
+if q > 1 and f - rim < hole / 2 + 1
+  warn "@tpl.warn.window"
+end

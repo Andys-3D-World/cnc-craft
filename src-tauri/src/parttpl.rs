@@ -885,13 +885,16 @@ pub fn bounds(shapes: &[Shape]) -> Option<[f64; 4]> {
 }
 
 /// Die eingebauten Teile: (Kennung, Vorlage)
-pub const PARTS: [(&str, &str); 11] = [
+pub const PARTS: [(&str, &str); 14] = [
     ("boltcircle", include_str!("parts/boltcircle.txt")),
     ("corners", include_str!("parts/corners.txt")),
     ("panel", include_str!("parts/panel.txt")),
+    ("polyframe", include_str!("parts/polyframe.txt")),
+    ("slot", include_str!("parts/slot.txt")),
     ("belt", include_str!("parts/belt.txt")),
     ("wheel", include_str!("parts/wheel.txt")),
     ("clamp", include_str!("parts/clamp.txt")),
+    ("clamp2", include_str!("parts/clamp2.txt")),
     ("tongue", include_str!("parts/tongue.txt")),
     ("dome", include_str!("parts/dome.txt")),
     ("archwindow", include_str!("parts/archwindow.txt")),
@@ -1036,6 +1039,77 @@ mod tests {
             assert_eq!(o.shapes.iter().filter(|s| s.mode == "inside").count(), 7, "{v:?}");
             assert!(o.shapes.iter().all(|s| !crosses(&s.pts, s.closed) && area(s) > 1.0), "{v:?}");
         }
+    }
+
+    /// Speichen mit breitem Ende, von Hand: 10 mm an der Nabe, 40 mm am Kranz; die senkrechte Speiche endet bei x = ±20
+    #[test]
+    fn flared_spokes() {
+        let o = with(part("wheel"), &[("s2", 40.0), ("r", 0.0)]);
+        let n = |m: &str| o.shapes.iter().filter(|s| s.mode == m).count();
+        assert_eq!((n("outside"), n("inside")), (1, 7));
+        // Feld rechts von der senkrechten Speiche: an der Nabe ab x = 5 (dort y = 19,36), am Kranz (Ø 126) kurz vor x = 20
+        let field = o.shapes.iter().find(|s| s.mode == "inside" && s.pts.iter().all(|p| p[0] > 4.0 && p[1] > 0.0)).unwrap();
+        let low = field.pts.iter().map(|p| p[0]).fold(f64::MAX, f64::min);
+        let top = field.pts.iter().copied().max_by(|a, b| a[1].total_cmp(&b[1])).unwrap();
+        assert!((low - 5.0).abs() < 0.05 && top[0] > 17.5 && top[0] < 20.0, "{low} {top:?}");
+        // breiter als der Platz: die Speichen treffen sich, mehr nicht
+        for v in [[120.0, 6.0, 0.0], [120.0, 2.0, 0.0], [60.0, 5.0, 100.0], [4.0, 6.0, -50.0]] {
+            let o = with(part("wheel"), &[("s2", v[0]), ("n", v[1]), ("lean", v[2])]);
+            let b = bounds(&o.shapes).unwrap();
+            assert!((b[2] - 75.0).abs() < 0.02 && (b[0] + 75.0).abs() < 0.02, "{v:?} {b:?}");
+            assert!(o.shapes.iter().all(|s| !crosses(&s.pts, s.closed)), "{v:?}");
+        }
+    }
+
+    /// Langloch, von Hand: Weg 40, Breite 6 → 46 × 6 mm; gebogen: Radius 50, Weg 50 · π / 2 = ein Viertelkreis
+    #[test]
+    fn slots() {
+        let o = go(part("slot"));
+        let b = bounds(&o.shapes).unwrap();
+        assert!(o.shapes.len() == 1 && (b[2] - 23.0).abs() < 0.01 && (b[3] - 3.0).abs() < 0.01, "{b:?}");
+        let o = with(part("slot"), &[("n", 3.0)]);
+        let b = bounds(&o.shapes).unwrap();
+        assert!(o.shapes.len() == 3 && (b[1] + 23.0).abs() < 0.01 && (b[3] - 23.0).abs() < 0.01, "{b:?}");
+        let o = with(part("slot"), &[("curved", 1.0), ("way", 50.0 * std::f64::consts::FRAC_PI_2)]);
+        let s = &o.shapes[0];
+        // Fläche: Viertelring (53² - 47²) · π / 4 + zwei halbe Kappen 3² · π
+        let want = std::f64::consts::PI * ((53.0f64.powi(2) - 47.0f64.powi(2)) / 4.0 + 9.0);
+        assert!(s.closed && s.mode == "inside" && (area(s) - want).abs() < want * 0.002, "{} {want}", area(s));
+        assert!(s.pts.iter().all(|p| (p[0].hypot(p[1]) - 50.0).abs() < 3.01) && !crosses(&s.pts, true));
+        assert!((bounds(&o.shapes).unwrap()[3] - 53.0).abs() < 0.02 && o.warnings.is_empty());
+        // zu lang für den Kreis: gewarnt, und die Schlitze laufen nicht ineinander
+        let o = with(part("slot"), &[("curved", 1.0), ("n", 4.0), ("way", 900.0)]);
+        assert!(o.warnings == ["@tpl.warn.slot"] && o.shapes.len() == 4 && o.shapes.iter().all(|s| !crosses(&s.pts, true)));
+        let right = o.shapes[0].pts.iter().map(|p| p[0]).fold(f64::MIN, f64::max);
+        let left = o.shapes[3].pts.iter().map(|p| p[1]).fold(f64::MIN, f64::max);
+        assert!(right < 50.0 && left < 50.0, "{right} {left}");
+    }
+
+    /// Doppel-Rohrschelle, von Hand: Rohr 32 und 20, Steg 18 → Mitten 44 auseinander; links -16 - 8 - 18, rechts 44 + 10 + 8 + 18
+    #[test]
+    fn double_clamp() {
+        let o = go(part("clamp2"));
+        assert_eq!(o.shapes.len(), 2);
+        let b = bounds(&o.shapes[..1]).unwrap();
+        assert!((b[0] + 42.0).abs() < 0.02 && (b[2] - 80.0).abs() < 0.02 && (b[1] - 1.0).abs() < 0.02 && (b[3] - 24.0).abs() < 0.02, "{b:?}");
+        assert!((area(&o.shapes[0]) - area(&o.shapes[1])).abs() < 0.01);
+        // beide Rohre bleiben frei
+        for (x, r) in [(0.0, 16.0), (44.0, 10.0)] {
+            assert!(o.shapes[0].pts.iter().all(|p| (p[0] - x).hypot(p[1]) > r - 0.05), "pipe at {x}");
+        }
+    }
+
+    /// Vieleck-Rahmen, von Hand: Sechseck, Lochkreis 140, Rand 7 → Kante unten bei -70 · cos 30° - 7; Öffnung 14 weiter innen
+    #[test]
+    fn polygon_frame() {
+        let o = go(part("polyframe"));
+        assert_eq!(o.shapes.iter().map(|s| s.mode).collect::<Vec<_>>(), [["inside"; 7].as_slice(), &["outside"]].concat());
+        let (hole, open, out) = (bounds(&o.shapes[..1]).unwrap(), bounds(&o.shapes[6..7]).unwrap(), bounds(&o.shapes[7..]).unwrap());
+        assert!((out[1] + 67.6218).abs() < 0.02 && (out[2] - 77.0).abs() < 0.02, "{out:?}");
+        assert!((open[1] + 53.6218).abs() < 0.001 && (hole[2] + hole[0] - 70.0).abs() < 0.01 && (hole[1] + hole[3] + 121.2436).abs() < 0.01, "{open:?} {hole:?}");
+        assert_eq!(with(part("polyframe"), &[("f", 0.0)]).shapes.len(), 7);
+        let o = with(part("polyframe"), &[("n", 3.0), ("f", 200.0)]);
+        assert!(o.shapes.len() == 4 && o.warnings == ["@tpl.warn.frame"]);
     }
 
     /// Bogenfenster: ein Stück; 3 × 3 Felder unten, 4 im Bogen
