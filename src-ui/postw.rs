@@ -110,6 +110,11 @@ fn select(root: &Element, sel: &str) -> Option<HtmlSelectElement> {
 #[wasm_bindgen]
 pub fn post_panel_init(root: HtmlElement, host: JsValue) -> Result<(), JsValue> {
     let r: &Element = root.as_ref();
+    // „Eigene G-Code-Zeilen“ (alle Maschinen-Arten mit G-Code)
+    if let Some(b) = r.query_selector("#btn-own-lines").ok().flatten() {
+        let h = host.clone();
+        on(&b, "click", move |_: web_sys::Event| crate::ownlines::open(h.clone()));
+    }
     let (Some(id), Some(unit), Some(tools)) = (select(r, "#post-id"), select(r, "#post-unit"), select(r, "#post-tools")) else {
         return Ok(());
     };

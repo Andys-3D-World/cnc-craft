@@ -28,6 +28,8 @@ Die Bilder zeigen den aktuellen Entwicklungsstand.
   mit Symbolen, Zahnräder (Stirnräder, Zahnstangen, Riemenscheiben, Kettenräder – mit Bohrung und Passfedernut),
   Flex-Scharniere, Lineale und Zifferblätter, Holzverbindungen (Fingerzinken, Schwalbenschwanz), Steckregale,
   Lüftungsgitter, Schilder, Schlüsselanhänger und dreilagige Bilderrahmen
+- 3D-Modelle: reparieren, durchschneiden, Körper verbinden oder abziehen, oder in Schichten zum Ausschneiden und
+  Aufeinanderkleben zerlegen
 - Import von SVG, DXF, PDF, PLT und Bildern (Umriss oder Mittellinie nachzeichnen), 3D-Modelle als STL, 3MF, OBJ und STEP –
   große Dateien werden im Hintergrund gelesen; geänderte Zeichnung neu einlesen, alle Einstellungen der Formen bleiben
 - Großes Teil in Stücke mit Fugen teilen (Puzzle, Finger oder stumpf) – Fräse, Laser und Plasma
@@ -44,10 +46,10 @@ Die Bilder zeigen den aktuellen Entwicklungsstand.
 - Außen / Innen / Auf der Linie, Taschen, adaptives Räumen, Schlichtgang, Rampe, Haltestege, Zwiebelhaut, Dogbones, Bohren, Stufenbohrung, Fasen,
   Planfräsen und Opferplatte planen, V-Carve & Inlay, Foto mit V-Stichel, Flöten, Flächenmuster, erhabene Schrift, Profilleisten, trochoidale Konturen, Restmaterial, Gewindefräsen (innen/außen), mehrere
   Bearbeitungen pro Form
-- Zweiseitig fräsen: Vorderseite, Werkstück auf Passstiften wenden, Rückseite (2,5D)
-- G-Code-Dateien für GRBL, LinuxCNC, Mach3 und Mach4, in Millimeter oder Zoll
+- Zweiseitig fräsen: Vorderseite, Werkstück auf Passstiften wenden, Rückseite (2,5D und 3D-Modelle)
+- G-Code-Dateien für GRBL, LinuxCNC, Mach3 und Mach4, in Millimeter oder Zoll; eigene G-Code-Zeilen am Anfang, dazwischen und am Ende
 - Platinen aus Gerber- und Bohrdateien: Isolationsbahnen, Löcher, Kontur
-- 3D-Fräsen aus 3D-Modellen und Reliefs aus Bildern oder Text (Schruppen und Schlichten), automatisch in Ausschnitte, Löcher und Taschen zerlegen,
+- 3D-Fräsen aus 3D-Modellen und Reliefs aus Bildern oder Text (Schruppen und Schlichten, ganz oder nur gewählte Flächen), automatisch in Ausschnitte, Löcher und Taschen zerlegen,
   Rohteil beidseitig planen
 - **Drehachse beim Fräsen** (entlang X oder Y): Gravieren, Konturen, Taschen, V-Carve und Bohren auf runden Teilen;
   3D-Modelle rundherum (4. Achse simultan) oder von mehreren Seiten (Indexieren)

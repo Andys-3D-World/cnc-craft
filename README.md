@@ -28,6 +28,7 @@ The pictures show the current development version.
   symbols, gears (spur gears, racks, belt pulleys, chain sprockets – with bore and keyway), living hinges, rulers and
   clock faces, wood joints (finger joints, dovetails), slot-together shelves, vent grilles,
   labels, keychains and three-layer photo frames
+- 3D models: repair, cut in two, join or subtract bodies, or split into layers to cut out and glue together
 - Import SVG, DXF, PDF, PLT and images (trace outlines or centerlines), 3D models as STL, 3MF, OBJ and STEP – big files
   are read in background threads; re-import a changed drawing and keep all settings of its shapes
 - Split a large part into pieces with joints (puzzle knobs, fingers or butt joint) – router, laser and plasma
@@ -44,10 +45,10 @@ The pictures show the current development version.
 - Outside / inside / on-line, pockets, adaptive clearing, finishing pass, ramp entry, holding tabs, onion skin, dogbones,
   drilling, counterbores, chamfers, facing and spoilboard surfacing, V-carve & inlay, photo with a V-bit, flutes, surface patterns, raised lettering, mouldings, trochoidal contours, rest machining, thread milling
   (internal/external), several operations per shape
-- Two-sided milling: front, turn the workpiece over on dowel pins, back (2.5D)
-- G-code files for GRBL, LinuxCNC, Mach3 and Mach4, in millimetres or inches
+- Two-sided milling: front, turn the workpiece over on dowel pins, back (2.5D and 3D models)
+- G-code files for GRBL, LinuxCNC, Mach3 and Mach4, in millimetres or inches; own G-code lines at the start, in between and at the end
 - Circuit boards from Gerber and drill files: isolation paths, holes, outline
-- 3D milling from 3D models and reliefs from images or text (roughing and finishing), automatic split into cut-outs, holes and pockets,
+- 3D milling from 3D models and reliefs from images or text (roughing and finishing, whole or selected faces only), automatic split into cut-outs, holes and pockets,
   face stock on both sides
 - **Rotary axis for milling** (along X or Y): engrave, contours, pockets, V-carve and drilling on round parts;
   3D models all around (4th axis simultaneous) or from several sides (indexing)

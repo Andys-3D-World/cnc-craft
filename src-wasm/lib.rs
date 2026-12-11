@@ -150,6 +150,8 @@ pub mod millmode;
 #[path = "../src-tauri/src/solid.rs"] pub mod solid;
 #[path = "../src-tauri/src/arcfit.rs"] pub mod arcfit;
 #[path = "../src-tauri/src/gcodefinish.rs"] pub mod gcodefinish;
+#[allow(dead_code)]
+#[path = "../src-tauri/src/gcodelines.rs"] pub mod gcodelines;
 #[path = "../src-tauri/src/vexport.rs"] pub mod vexport;
 #[path = "../src-tauri/src/importpdf.rs"] pub mod importpdf;
 #[path = "../src-tauri/src/pcbparse.rs"] pub mod pcbparse;
@@ -871,6 +873,15 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
         "solid_check" => solid::run(&parse(a, "job")?),
         // Schritte nach dem G-Code (gleiche Argumente wie der App-Befehl gcode_finish)
         "gcode_finish" => gcodefinish::finish(parse(a, "gcode")?, &parse(a, "steps")?),
+        // eigene G-Code-Zeilen: Gespeichertes prüfen; { bad } = nicht brauchbar, null = keine
+        "own_lines" => match gcodelines::stored(&parse::<String>(a, "raw")?, &parse::<String>(a, "mode")?) {
+            Ok(None) => Value::Null,
+            Ok(Some(mut o)) => {
+                o.notes = parse(a, "notes")?;
+                json!(o)
+            }
+            Err(()) => json!({ "bad": true }),
+        },
         // Sperrzone: Höhe und Luft abgesichert (keepValues in keepOut.ts)
         "keep_out_values" => {
             let (height, margin) = keepout::keep_values(a.get("height"), a.get("margin"));

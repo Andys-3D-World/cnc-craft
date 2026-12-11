@@ -9,6 +9,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { ascii, tMm } from "./i18n/i18n";
+import { withOwnLines } from "./gcodeRust";
 import { spindleCode } from "./spindleDir";
 import { DEFAULT_PLUNGE, MillingTool, toolNumber, cutDiameter } from "./toolLibrary";
 import { toolChangeGcode } from "./toolChange";
@@ -26,8 +27,10 @@ export interface Op3D {
   stepDown: number;
   stepOver: number;
   allowance: number;
-  dir: "x" | "y" | "xy";
+  dir: "x" | "y" | "xy" | "angle";
   tolerance: number;
+  /** weitere Angaben für den Rechenkern (cam3d.rs → ToolOp), z. B. Winkel der Zeilen – kommen fertig aus Rust */
+  more?: object;
 }
 
 export interface Job3D {
@@ -41,6 +44,8 @@ export interface Job3D {
   stockTop?: number;
   floor?: number;
   bounds?: [number, number, number, number];
+  /** weitere Angaben für den Rechenkern (cam3d.rs → Job), z. B. gewählte Flächen – kommen fertig aus Rust */
+  more?: object;
 }
 
 /** G-Code-Varianten für die Drehachse: rundum (keine Rampe, am Ende nur X parken) / mehrere Seiten (A zurück auf 0) */
@@ -75,12 +80,12 @@ export interface CutterShape { ball: boolean; diameter: number; taperAngle: numb
 export async function computePaths3d(job: Job3D, onProgress: (f: number, stage: string) => void): Promise<Path3D[]> {
   const op = (o: Op3D | null) => o && {
     ...cutterShape(o.tool), stepDown: o.stepDown, stepOver: o.stepOver,
-    allowance: o.allowance, dir: o.dir, tolerance: o.tolerance
+    allowance: o.allowance, dir: o.dir, tolerance: o.tolerance, ...o.more
   };
   const un = await listen<{ p: number; stage: string }>("cam3d-progress", e => onProgress(e.payload.p, e.payload.stage));
   try {
     const buf = await invoke<ArrayBuffer>("cam3d_compute", {
-      job: { place: job.place, margin: job.margin, rough: op(job.rough), finish: op(job.finish), stockTop: job.stockTop ?? 0, floor: job.floor ?? null, bounds: job.bounds ?? null }
+      job: { place: job.place, margin: job.margin, rough: op(job.rough), finish: op(job.finish), stockTop: job.stockTop ?? 0, floor: job.floor ?? null, bounds: job.bounds ?? null, ...job.more }
     });
     return decodePaths3d(buf);
   } finally { un(); }
@@ -171,7 +176,7 @@ export function stats3d(paths: Path3D[], job: Job3D): { rough: number; finish: n
 export function gcode3d(paths: Path3D[], job: Job3D, opts: Gcode3dOpts = {}): string {
   const buf = packGcode3d(paths, job, opts, false);
   const r = buf && rustNowBin("cam3d_gcode", buf);
-  if (r && typeof r.head?.n === "number" && r.body.byteLength === r.head.n) return new TextDecoder().decode(r.body);
+  if (r && typeof r.head?.n === "number" && r.body.byteLength === r.head.n) return withOwnLines(new TextDecoder().decode(r.body), "mill", [`(${ascii(tMm("gc.own"))})`, `(${ascii(tMm("gc.ownEnd"))})`]).gcode;
   throw new Error("cam3d_gcode: no answer from Rust (WebAssembly)");
 }
 

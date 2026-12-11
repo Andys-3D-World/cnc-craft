@@ -4,7 +4,7 @@
  * Die Zeichnung ist die halbe Kontur von der Seite: waagerecht = Drehachse, rechts = Planfläche (Z0), links = Futter.
  */
 import { t, ascii, keysWithPrefix, tMm } from "../i18n/i18n";
-import { askRust, askRustNow, buildJob, refusalText, type Asked } from "../gcodeRust";
+import { askRust, askRustNow, buildJob, refusalText, withOwnLines, type Asked } from "../gcodeRust";
 import { planFromRust, type RustLathePlan } from "./latheRust";
 import { rustNow, rustOnly } from "../wasm/rustNow";
 import type { LatheJob, LatheOut, LathePlan, LatheTool } from "./turn";
@@ -60,7 +60,10 @@ const made = (a: Asked<Made>, s: LatheSettings): LatheResult => {
   if (!a.ok) return { gcode: null, warnings: [refusalText(a.no, t)], notes: [], refused: a.no };
   const issues = a.r.issues.map(i => ({ ...i, v: i.v ?? undefined }));
   const txt = issueTexts({ issues } as unknown as LathePlan, s), hard = issues.some(i => i.hard);
-  return { gcode: a.r.gcode, warnings: hard ? txt.hard : !a.r.runs ? [t("lathe.nothing")] : txt.soft, notes: [] };
+  // eigene G-Code-Zeilen (gcodelines.rs)
+  const { gcode, own } = a.r.gcode ? withOwnLines(a.r.gcode, "lathe", [`(${ascii(tMm("gc.own"))})`, `(${ascii(tMm("gc.ownEnd"))})`]) : { gcode: null, own: null };
+  if (own?.bad) txt.soft.push(t("glines.bad"));
+  return { gcode, warnings: hard ? txt.hard : !a.r.runs ? [t("lathe.nothing")] : txt.soft, notes: own && !own.bad ? [t("glines.in")] : [] };
 };
 const jobNow = (shapes: any[], s: LatheSettings) => buildJob(() => ({ job: rustJob(shapes, s, latheTools) }));
 /** Drehbank-G-Code sofort (Rust als WebAssembly) */

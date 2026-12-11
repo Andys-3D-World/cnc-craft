@@ -1737,6 +1737,7 @@ body.panel-resizing-v, body.panel-resizing-v * { cursor: row-resize !important; 
 .c3d-grid { display: grid; grid-template-columns: 300px 1fr; gap: 14px; align-items: start; min-height: 0; }
 .c3d-form { display: flex; flex-direction: column; gap: 5px; max-height: calc(100vh - 200px); overflow: auto; padding-right: 4px; }
 .c3d-form .dlg-num input { width: 80px; }
+.c3d-form .dlg-row select { min-width: 0; flex: 0 1 auto; text-overflow: ellipsis; }
 .c3d-sec { font-size: 0.8rem; font-weight: 700; color: var(--text-muted); margin-top: 8px; }
 #c3d-rough-box, #c3d-finish-box { display: flex; flex-direction: column; gap: 5px; }
 .c3d-view { display: flex; flex-direction: column; gap: 8px; min-width: 0; }

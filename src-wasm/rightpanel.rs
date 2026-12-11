@@ -190,6 +190,7 @@ const TPL: &str = r#"
             <button id="btn-cost" class="btn-secondary" {tip:cost.tip}>💶 {T:cost.button}</button>
             <button id="btn-save-gcode" class="btn-secondary" {tip:rp.saveGcodeTip}>💾 {T:rp.saveGcode}</button>
             {s:postRows}
+            <button id="btn-own-lines" class="btn-secondary" {tip:glines.tip}>🧩 {T:glines.btn}</button>
             <button id="btn-save-rd" class="btn-secondary only-ruida" {tip:rd.saveTip}>💾 {T:rd.save}</button>
             <div style="display: flex; gap: 5px;">
               <button id="btn-load-gcode" class="btn-secondary" style="flex: 1;" {tip:rp.loadGcodeTip}>📂 {T:rp.loadGcode}</button>

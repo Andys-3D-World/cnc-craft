@@ -30,6 +30,9 @@ struct Fill {
     checks: HashMap<String, bool>,
     show: HashMap<String, bool>,
     rhint: Option<String>,
+    /// Hinweistexte: Kennung → Text
+    #[serde(default)]
+    texts: HashMap<String, String>,
 }
 #[derive(Deserialize, Default)]
 struct Tell {
@@ -66,7 +69,7 @@ pub fn close_cam3d() {
 }
 
 /// Fenster öffnen. spec: CSpec aus cam3dDialog.ts. host: bind(cb), num(id, v), check(id, on), sel(id, v), face(), run(), stop(),
-/// load(), save(), close()
+/// load(), save(), close(), clear()
 #[wasm_bindgen]
 pub fn open_cam3d(spec: &str, host: JsValue) -> Result<(), JsValue> {
     let Spec {
@@ -102,6 +105,9 @@ pub fn open_cam3d(spec: &str, host: JsValue) -> Result<(), JsValue> {
             }
             for (id, on) in &f.show {
                 show(id, *on);
+            }
+            for (id, v) in &f.texts {
+                set_prop(id, "textContent", &s(v));
             }
             if let Some(h) = f.rhint {
                 set_prop("c3d-rhint", "textContent", &s(&h));
@@ -171,6 +177,24 @@ pub fn open_cam3d(spec: &str, host: JsValue) -> Result<(), JsValue> {
             {check("c3d-keep", "eng-ck", None, t("c3d.keep"))}
             {num("c3d-h", t("c3d.height"), "mm", "0.1")}{num("c3d-t", t("c3d.thick"), "mm", "0.1")}
             {check("c3d-margin", "eng-ck", Some(t("c3d.marginTip")), t("c3d.margin"))}
+            <div id="c3d-two-all">
+                {check("c3d-two", "c3d-sec eng-ck", Some(t("c3d.twoTip")), t("c3d.two"))}
+                <div id="c3d-two-box">
+                    <div class="dlg-row"><span>{t("c3d.twoSide")}</span>{select("c3d-tside", "width:auto;", opts(&[("front", t("c3d.twoFront")), ("back", t("c3d.twoBack"))]))}</div>
+                    <div class="dlg-row"><span>{t("c3d.twoFlip")}</span>{select("c3d-tflip", "width:auto;", opts(&[("lr", t("c3d.twoLr")), ("fb", t("c3d.twoFb"))]))}</div>
+                    {num("c3d-tunder", t("c3d.twoUnder"), "mm", "0.1")}{num("c3d-tpart", t("c3d.twoPart"), "mm", "0.1")}
+                    <div class="dlg-row"><span>{t("c3d.twoTabs")}</span>{select("c3d-ttabs", "width:auto;", opts(&[("0", "0".into()), ("2", "2".into()), ("4", "4".into())]))}</div>
+                    {num("c3d-ttabw", t("c3d.twoTabW"), "mm", "0.5")}{num("c3d-ttabh", t("c3d.twoTabH"), "mm", "0.5")}
+                    {num("c3d-tpin", t("c3d.twoPin"), "mm", "0.1")}{num("c3d-tpind", t("c3d.twoPinDepth"), "mm", "0.5")}
+                    <div class="dlg-hint" id="c3d-thint"></div>
+                </div>
+            </div>
+            {check("c3d-faces", "c3d-sec eng-ck", Some(t("c3d.facesTip")), t("c3d.faces"))}
+            <div id="c3d-faces-box">
+                <div class="dlg-hint" id="c3d-fcount"></div>
+                {num("c3d-fang", t("c3d.facesAngle"), "°", "1")}{num("c3d-fmore", t("c3d.facesMore"), "mm", "0.5")}
+                <button id="c3d-fclear" class="btn-secondary" style="width:100%;" on:click=move |_| { call("clear", &[]); }>{t("c3d.facesClear")}</button>
+            </div>
         </div>
     };
     let rough = view! {
@@ -178,6 +202,7 @@ pub fn open_cam3d(spec: &str, host: JsValue) -> Result<(), JsValue> {
         <div id="c3d-rough-box">
             {select("c3d-rtool", "width:100%;", tool_opts(&rough_tool))}
             {num("c3d-rdown", t("c3d.stepDown"), "mm", "0.1")}{num("c3d-rover", t("c3d.stepOver"), "mm", "0.1")}{num("c3d-allow", t("c3d.allow"), "mm", "0.05")}
+            <div id="c3d-flats-row">{check("c3d-flats", "eng-ck", Some(t("c3d.flatsTip")), t("c3d.flats"))}</div>
         </div>
     };
     let finish = view! {
@@ -185,7 +210,9 @@ pub fn open_cam3d(spec: &str, host: JsValue) -> Result<(), JsValue> {
         <div id="c3d-finish-box">
             {select("c3d-ftool", "width:100%;", tool_opts(&finish_tool))}
             {num("c3d-fover", t("c3d.stepOver"), "mm", "0.05")}
-            <div class="dlg-row" id="c3d-dir-row"><span>{t("c3d.dir")}</span>{select("c3d-dir", "width:auto;", opts(&[("x", t("c3d.dirX")), ("y", t("c3d.dirY")), ("xy", t("c3d.dirXY"))]))}</div>
+            <div class="dlg-row" id="c3d-dir-row"><span>{t("c3d.dir")}</span>{select("c3d-dir", "width:auto;", opts(&[("x", t("c3d.dirX")), ("y", t("c3d.dirY")), ("xy", t("c3d.dirXY")), ("angle", t("c3d.dirAngle"))]))}</div>
+            <div id="c3d-angle-row">{num("c3d-angle", t("c3d.angle"), "°", "5")}</div>
+            <div id="c3d-curved-row">{check("c3d-curved", "eng-ck", Some(t("c3d.curvedTip")), t("c3d.curved"))}</div>
             <div class="dlg-row" id="c3d-rdir-row"><span>{t("c3d.dir")}</span>{select("c3d-rdir", "width:auto;", opts(&[("x", t("r3d.dirX")), ("around", t("r3d.dirAround"))]))}</div>
             {num("c3d-tol", t("c3d.tol"), "mm", "0.005")}
             <div id="c3d-fdown-row">{num("c3d-fdown", t("c3d.stepDown"), "mm", "0.1")}<div class="dlg-hint">{t("c3d.finishStepHint")}</div></div>

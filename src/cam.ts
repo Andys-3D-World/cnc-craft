@@ -4,7 +4,7 @@ import { toolForShape, getTools, activeTool, MillingTool, cutDiameter } from "./
 import { shapeBounds } from "./shapeTransform";
 import { arcFit } from "./arcFit";
 import { t, ascii, tMm } from "./i18n/i18n";
-import { isLaser, isLathe, isMill, isPlasma, isPlotter } from "./machineMode";
+import { getMachineMode, isLaser, isLathe, isMill, isPlasma, isPlotter } from "./machineMode";
 import { latheGcode, latheGcodeFromDesign, type LatheResult } from "./lathe/latheJob";
 import { rotary, rotaryStep, rotaryRefusal, outsideBand, circumference, rotaryCheck, stockShapeWarnings } from "./rotary";
 import { minRadius } from "./rotaryStock";
@@ -18,7 +18,7 @@ import { twoSidedJob } from "./twoSidedJob";
 import type { Side } from "./twoSided";
 import { withPost, postedText, postFileName, postExtensions } from "./post/postExport";
 import { millJob, jobTools, nonFinite } from "./camJob";
-import { askRust, askRustNow, buildJob as build, gcodeLog, refusalText, type Asked, type RustWarn } from "./gcodeRust";
+import { askRust, askRustNow, buildJob as build, gcodeLog, ownLines, refusalText, type Asked, type RustWarn } from "./gcodeRust";
 import { laserJob, laserBody } from "./laserJob";
 import { plasmaJob } from "./plasmaJob";
 import { rustNow } from "./wasm/rustNow";
@@ -212,6 +212,9 @@ interface Prep {
   finish: (g: string | null, r: Finished | null) => string | null;
 }
 
+/** eigene G-Code-Zeilen für die gewählte Maschinen-Art (Fenster: src-ui/ownlines.rs) */
+const ownNow = () => ownLines(getMachineMode(), [`(${ascii(tMm("gc.own"))})`, `(${ascii(tMm("gc.ownEnd"))})`]);
+
 /** Vorbereitung ohne den G-Code der Formen. { done } = Drehbank/Plotter (schon fertig) */
 function gcodePrep(allShapes: any, opts: { flat?: boolean; side?: Side }): { done: string | null } | Prep {
   // DREHBANK: ganz eigenes Programm (X/Z), nichts von den Fräs-Schritten unten gilt dort
@@ -240,6 +243,7 @@ function gcodePrep(allShapes: any, opts: { flat?: boolean; side?: Side }): { don
   const forInner = two && two.pins.length ? [...used, ...two.pins] : used;
   // Drehachse (Laser und Fräse); fest für diesen Auftrag, auch wenn sie während des Rechnens umgestellt wird
   const wraps = rotary.on && !opts.flat && !isPlasma();
+  const own = ownNow();
   const steps = (): Record<string, unknown> | null => {
     const zones = isMill() && !rotary.on ? zonesFromShapes(two ? two.shapes : appState.shapes) : [];
     const s = {
@@ -250,6 +254,7 @@ function gcodePrep(allShapes: any, opts: { flat?: boolean; side?: Side }): { don
       // Drehachse (Laser und Fräse): Y auf den Umfang oder in eine A-Achse umrechnen – siehe rotary.ts
       rotary: wraps && !rotaryCheck().block ? rotaryStep() : null,
       fit: two ? null : stockBoxes(used),
+      own: own && !own.bad ? own : null,
     };
     return Object.values(s).some(Boolean) ? s : null;
   };
@@ -270,6 +275,7 @@ function gcodePrep(allShapes: any, opts: { flat?: boolean; side?: Side }): { don
     if (skipped.size && !allSkipped) lastGcodeWarnings.push(t("stock.skipped", { n: skipped.size }));
     else if (g && !two) lastGcodeWarnings.push(...stockWarnings(shapes, n => t("stock.gcodeWarn", { n })));
     if (g && r?.fit) lastGcodeWarnings.push(...fitWarnings(r.fit));
+    if (g && own) (own.bad ? lastGcodeWarnings : lastGcodeNotes).push(t(own.bad ? "glines.bad" : "glines.in"));
     if (g && two) { g = two.header + g; lastGcodeWarnings.push(...two.warnings); }
     return g;
   };
@@ -310,6 +316,8 @@ function* innerGen(shapes: any[], stockUnder: Map<string, number> | null): Gener
   const someText = (g: unknown) => typeof g === "string" && g.trim() !== "";
   if (isLaser()) {
     const job = build(() => laserJob(shapes));
+    const own = ownNow();
+    if (own?.between?.length && !("no" in job)) (job as Record<string, unknown>).between = [own.notes[0], ...own.between, own.notes[1]];
     const a: Asked<{ gcode: string; warnings: RustWarn[] }> = yield innerQ<{ gcode: string; warnings: RustWarn[] }>("laser_generate", job, j => laserBody(j), r => someText(r.gcode) && Array.isArray(r.warnings));
     return a.ok ? { ok: true, gcode: a.r.gcode, warnings: tr(a.r.warnings), threads: [], sectionTools: [], what: "laser", ms: a.ms } : a;
   }

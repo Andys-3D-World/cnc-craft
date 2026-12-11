@@ -199,6 +199,21 @@ mod pltsend;
 mod machinfo;
 mod splitjob;
 mod cutset;
+mod stllayw;
+mod mesheditw;
+mod ownlines;
+#[allow(dead_code)]
+#[path = "../src-tauri/src/gcodelines.rs"]
+mod gcodelines;
+#[allow(dead_code)]
+#[path = "../src-tauri/src/twoside3d.rs"]
+mod twoside3d;
+#[path = "../src-tauri/src/facepick.rs"]
+mod facepick;
+#[path = "../src-tauri/src/meshfix.rs"]
+mod meshfix;
+#[path = "../src-tauri/src/meshlayers.rs"]
+mod meshlayers;
 #[path = "../src-tauri/src/stlslice.rs"]
 #[allow(dead_code)]
 mod stlslice;

@@ -54,6 +54,19 @@ export function askRustNow<T>(cmd: string, job: Record<string, unknown> | { no: 
   return { ok: true, r, ms: performance.now() - t0 };
 }
 
+/** eigene G-Code-Zeilen für diese Maschinen-Art (gcodelines.rs); null = keine, bad = von Hand verändert und nicht brauchbar */
+export interface OwnLines { start: string[]; between: string[]; end: string[]; notes: string[]; bad?: boolean }
+export function ownLines(mode: string, notes: string[]): OwnLines | null {
+  const raw = typeof localStorage === "undefined" ? null : localStorage.getItem("cnc_craft_gcode_lines");
+  return raw ? rustNowIfKnown<OwnLines | null>("own_lines", { raw, mode, notes }) : null;
+}
+/** … gleich in ein fertiges Programm einsetzen (Drehbank, 3D-Fräsen) */
+export function withOwnLines(gcode: string, mode: string, notes: string[]): { gcode: string; own: OwnLines | null } {
+  const own = ownLines(mode, notes);
+  const r = own && !own.bad ? rustNowIfKnown<{ gcode: string }>("gcode_finish", { gcode, steps: { own } }) : null;
+  return { gcode: r?.gcode ?? gcode, own };
+}
+
 /** Den Auftrag bauen; geht es nicht, der Grund */
 export const buildJob = <J>(make: () => J): J | { no: string } => { try { return make(); } catch (e) { return { no: "job failed: " + String(e) }; } };
 

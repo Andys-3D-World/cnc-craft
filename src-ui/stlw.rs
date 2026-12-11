@@ -94,7 +94,7 @@ fn num_or(v: &Value, k: &str, d: f64) -> f64 {
 
 struct St {
     h: Host,
-    mesh: Welded,
+    mesh: Rc<Welded>,
     views: RefCell<HashMap<String, (View, Slab)>>,
     view: RefCell<String>,
     slice: RefCell<Option<stlslice::Slice>>,
@@ -567,6 +567,7 @@ fn html(h: &Host, file: &str, size: &[String], cam3d: bool, re: bool) -> String 
       <div class="stl-dlg-row" style="margin-top:14px;">
         <button id="stl-cancel" class="stl-btn-cancel">{cancel}</button>
         {cam}
+        {more}
         <button id="stl-insert" class="stl-btn-ok">✔ {ok}</button>
       </div>
     </div>
@@ -620,6 +621,17 @@ fn html(h: &Host, file: &str, size: &[String], cam3d: bool, re: bool) -> String 
         feattip = esc(&t("stl.autoFeatTip")),
         feat = t("stl.autoFeat"),
         cancel = t("dlg.cancel"),
+        more = if re {
+            String::new()
+        } else {
+            format!(
+                r#"<button id="stl-layers" class="stl-btn-cancel" data-tip="{}">📚 {}</button><button id="stl-edit" class="stl-btn-cancel" data-tip="{}">🔧 {}</button>"#,
+                esc(&t("stl.lay.openTip")),
+                t("stl.lay.btn"),
+                esc(&t("mesh.btnTip")),
+                t("mesh.btn")
+            )
+        },
         ok = t(if re { "reimp.compare" } else { "stl.insert" }),
     )
 }
@@ -656,12 +668,12 @@ pub fn stl_open(host: JsValue) -> Result<(), JsValue> {
     if tris.iter().any(|&t| t as usize >= nv) {
         return Err("stl_open: corner out of range".into());
     }
-    let mesh = Welded {
+    let mesh = Rc::new(Welded {
         x: f64s("x"),
         y: f64s("y"),
         z: f64s("z"),
         tris,
-    };
+    });
     let re = get(&h.0, "re").is_truthy();
     let size: Vec<String> = arr(&get(&h.0, "size")).iter().map(jstr).collect();
     let file = jstr(&get(&h.0, "fileName"));
@@ -790,6 +802,43 @@ pub fn stl_open(host: JsValue) -> Result<(), JsValue> {
             Box::new(move |_| {
                 s.close();
                 s.h.call("cam3d", &[s.view.borrow().as_str().into()]);
+            }),
+        )?;
+    }
+    // Modell reparieren und bearbeiten
+    if let Some(b) = ov.query_selector("#stl-edit")? {
+        let s = st.clone();
+        on(
+            &b,
+            "click",
+            Box::new(move |_| {
+                // das Import-Fenster bleibt darunter offen, bis „Übernehmen“ es durch das neue Modell ersetzt
+                let s2 = s.clone();
+                let close = Closure::once_into_js(move || s2.close());
+                s.h.call("edit", &[close]);
+            }),
+        )?;
+    }
+    // In Schichten (Laser): Modell in Platten der Materialdicke
+    if let Some(b) = ov.query_selector("#stl-layers")? {
+        let s = st.clone();
+        on(
+            &b,
+            "click",
+            Box::new(move |_| {
+                let Ok(view) = stlslice::view_coords(&s.mesh, &s.view.borrow()) else { return };
+                let s2 = s.clone();
+                let r = crate::stllayw::open(crate::stllayw::Ask {
+                    host: get(&s.h.0, "full"),
+                    file: get(&s.h.0, "fileName"),
+                    mesh: s.mesh.clone(),
+                    view: Rc::new(view),
+                    scale: s.pct() / 100.0,
+                    done: Box::new(move || s2.close()),
+                });
+                if let Err(e) = r {
+                    s.h.log(&jstr(&e));
+                }
             }),
         )?;
     }

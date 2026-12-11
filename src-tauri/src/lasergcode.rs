@@ -160,6 +160,9 @@ pub struct Job {
     /// Fokus-Leiter: der Job fährt Z von selbst (Hinweis tcard.w.zJob)
     #[serde(default)]
     pub z_job: bool,
+    /// eigene G-Code-Zeilen zwischen zwei Ebenen (gcodelines.rs)
+    #[serde(default)]
+    pub between: Vec<String>,
     pub layers: Vec<Layer>,
     /// Textbausteine der Kommentare, schon ohne Umlaute, mit Platzhaltern {n}
     pub texts: HashMap<String, String>,
@@ -1033,7 +1036,11 @@ pub fn generate(job: &Job, data: &[u8]) -> Result<Output, String> {
     );
     x.g.push_str(&head);
 
-    for layer in &job.layers {
+    for (li, layer) in job.layers.iter().enumerate() {
+        if li > 0 && !job.between.is_empty() {
+            // erst Leistung 0: mit M3 bliebe der Strahl sonst an, während die eigenen Zeilen laufen (z. B. Warten mit G4)
+            x.g.push_str(&format!("\nS0\n{}\n", job.between.join("\n")));
+        }
         // „Füllen + Linie“: Fläche und Linie haben eigene Leistung/Geschwindigkeit
         let both = layer.both;
         let s_line = s_of(layer.power);
@@ -1443,6 +1450,27 @@ mod tests {
             panic!("different at line {:?} ({} / {} lines)", first.map(|i| i + 1), out.gcode.split('\n').count(), want.split('\n').count());
         }
         println!("{} MB of data, job read in {parsed:.0} ms; {} lines, {} MB of G-code in {ms:.0} ms – the same as laserCam.ts", body.len() / 1_000_000, want.split('\n').count(), want.len() / 1_000_000);
+    }
+
+    /// von Hand: zwei Ebenen mit je einer Linie, Dauerstrahl (M3). Vor den eigenen Zeilen steht die Leistung auf 0,
+    /// sonst brennt der Strahl, während sie laufen – und danach beginnt die nächste Ebene mit Laser aus
+    #[test]
+    fn own_lines_between_layers_run_with_the_beam_off() {
+        let layer = |y: f64| serde_json::json!({ "head": "(L)", "name": "L", "hasFill": false, "hasLine": true, "both": false, "power": 50, "speed": 600,
+            "fillPower": 0, "fillSpeed": 0, "passes": 1, "interval": 0.1, "ca": 1, "sa": 0, "ca90": 0, "sa90": 1, "closed": [],
+            "paths": [{ "pts": [[0.0, y], [10.0, y]], "closed": false }] });
+        let mut job = serde_json::json!({ "version": JOB_VERSION, "sMax": 1000, "dynamic": false, "layers": [layer(1.0), layer(2.0)], "texts": {} });
+        let plain = generate(&serde_json::from_value(job.clone()).unwrap(), &[]).unwrap().gcode;
+        job["between"] = serde_json::json!(["G4 P1"]);
+        let own = generate(&serde_json::from_value(job).unwrap(), &[]).unwrap().gcode;
+        let lines: Vec<&str> = own.lines().filter(|l| !l.trim().is_empty()).collect();
+        let k = lines.iter().position(|l| *l == "G4 P1").unwrap();
+        assert!(lines[..k].iter().any(|l| l.starts_with("G1 X10") && l.ends_with("S500")), "{own}");
+        assert_eq!(lines[k - 1], "S0");
+        let move_after = lines[k..].iter().find(|l| l.contains('X')).unwrap();
+        assert!(move_after.starts_with("G0") && move_after.ends_with("S0"), "{move_after}");
+        // sonst ändert sich nichts
+        assert_eq!(own.replacen("\nS0\nG4 P1\n", "", 1), plain);
     }
 
     /// Rohdaten wie aus laserBody(): Länge, Auftrag, Bildpunkte – und was nicht passt, wird abgelehnt statt falsch gelesen

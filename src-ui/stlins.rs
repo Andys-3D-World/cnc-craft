@@ -214,6 +214,14 @@ fn features_to_shapes(h: &H, f: &JsValue, factor: f64, file: &JsValue, run: &JsV
     Ok(shapes)
 }
 
+/// dasselbe für das Schichten-Fenster (stllayw.rs): einfügen, Maße auffrischen, neu zeichnen
+pub(crate) fn add_made(host: &JsValue, shapes: &Array) -> R<()> {
+    let h = H(host.clone());
+    add_shapes(&h, shapes)?;
+    h.c("updateDimensionInputs", &[JsValue::NULL])?;
+    h.c("redraw", &[])?;
+    Ok(())
+}
 /// Neue Formen in die Zeichnung, ausgewählt
 fn add_shapes(h: &H, shapes: &Array) -> R<()> {
     let st = get(&h.0, "state");
@@ -440,6 +448,18 @@ fn cam3d(c: &Ctx, view: JsValue) -> R<()> {
     Ok(())
 }
 
+/// verschweißtes Netz → Dreiecksliste (9 Zahlen je Dreieck)
+fn positions(mesh: &JsValue) -> Vec<f32> {
+    let n = jnum(&get(mesh, "triangleCount"));
+    let tris: Vec<u32> = Uint32Array::from(get(mesh, "tris")).to_vec();
+    let col = |k: &str| Float64Array::from(get(mesh, k)).to_vec();
+    let (x, y, z) = (col("x"), col("y"), col("z"));
+    tris.iter()
+        .take(n as usize * 3)
+        .flat_map(|&i| [&x, &y, &z].map(|a| a.get(i as usize).copied().unwrap_or(f64::NAN) as f32))
+        .collect()
+}
+
 /// Fenster öffnen (wie `void loadRustUi().then(ui => ui.stl_open({...}))`: einen Takt später)
 fn show_dialog(c: Rc<Ctx>, size: JsValue) {
     // Fehler bleiben wie früher eine unbehandelte Ablehnung
@@ -453,6 +473,7 @@ fn dialog_host(c: Rc<Ctx>, size: JsValue) -> R<JsValue> {
     let re = c.re.clone();
     let mut kv: Vec<(&str, JsValue)> = vec![
         ("t", get(&h.0, "t")),
+        ("full", h.0.clone()),
         ("fileName", c.file.clone()),
         ("size", size),
         ("mesh", c.mesh.clone()),
@@ -487,6 +508,11 @@ fn dialog_host(c: Rc<Ctx>, size: JsValue) -> R<JsValue> {
     kv.push((
         "cam3d",
         Closure::<dyn FnMut(JsValue) -> Result<(), JsValue>>::new(move |v: JsValue| cam3d(&c1, v)).into_js_value(),
+    ));
+    let c3 = c.clone();
+    kv.push((
+        "edit",
+        Closure::<dyn FnMut(JsValue) -> Result<(), JsValue>>::new(move |done: JsValue| crate::mesheditw::open(c3.h.0.clone(), c3.file.clone(), positions(&c3.mesh), done)).into_js_value(),
     ));
     let c2 = c.clone();
     kv.push((
@@ -543,6 +569,24 @@ fn after_mesh(h: &H, file: &JsValue, binary: &JsValue, mesh: JsValue, re: &JsVal
     });
     show_dialog(c, size.into());
     Ok(())
+}
+
+/// Import-Fenster mit einem bearbeiteten Modell neu öffnen (mesheditw.rs): pos = 9 Zahlen je Dreieck
+pub(crate) fn reopen(host: &JsValue, file: &JsValue, pos: &[f32]) -> R<()> {
+    let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+    for (i, v) in pos.iter().enumerate() {
+        lo[i % 3] = lo[i % 3].min(*v as f64);
+        hi[i % 3] = hi[i % 3].max(*v as f64);
+    }
+    let three = |a: [f64; 3]| -> JsValue { a.iter().map(|v| JsValue::from(*v)).collect::<Array>().into() };
+    let mesh = obj(&[
+        ("positions", Float32Array::from(pos).into()),
+        ("triangleCount", (pos.len() as f64 / 9.0).into()),
+        ("min", three(lo)),
+        ("max", three(hi)),
+        ("format", "3d".into()),
+    ]);
+    after_mesh(&H(host.clone()), file, &JsValue::NULL, mesh, &JsValue::NULL)
 }
 
 /// `positions.every(Number.isFinite)`

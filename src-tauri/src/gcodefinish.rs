@@ -1,8 +1,8 @@
 //! SCHRITTE NACH DEM G-CODE in einem Aufruf: Bogen-Glättung (arcfit.rs), Sperrzonen (keepout.rs), Drehachse
-//! (rotarywrap.rs), danach „passt es ins Rohteil?“ (inputs.rs). Ein Schritt ohne Angaben fällt weg; der Text geht nur
+//! (rotarywrap.rs), eigene Zeilen (gcodelines.rs), danach „passt es ins Rohteil?“ (inputs.rs). Ein Schritt ohne Angaben fällt weg; der Text geht nur
 //! einmal hin und zurück. Die Sätze dazu macht das Fenster (src/cam.ts), hier stehen nur Zahlen.
 
-use crate::{arcfit, inputs, keepout, rotarywrap};
+use crate::{arcfit, gcodelines, inputs, keepout, rotarywrap};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -33,6 +33,9 @@ pub struct Steps {
     keep: Option<Keep>,
     rotary: Option<Rotary>,
     fit: Option<Fit>,
+    /// eigene G-Code-Zeilen (Anfang, zwischen, Ende)
+    #[serde(default)]
+    own: Option<gcodelines::Own>,
 }
 
 /// { gcode (null = die Drehachse geht nicht), arc, keep, rotary (umgerechnet), rotaryError, fit } – nur für die Schritte, die es gab
@@ -65,6 +68,10 @@ pub fn finish(gcode: String, s: &Steps) -> Value {
     }
     if let Some(f) = &s.fit {
         out["fit"] = json!({ "outside": inputs::count_outside(&f.boxes, f.stock, 0.05), "deepest": inputs::deepest_z(&g) });
+    }
+    // erst hier: eigene Fahrten sollen bei „passt es ins Rohteil?“ nicht mitzählen
+    if let Some(o) = &s.own {
+        g = gcodelines::insert(&g, o);
     }
     out["gcode"] = json!(g);
     out
@@ -106,6 +113,12 @@ mod tests {
         assert_eq!(all["keep"]["raised"], json!(k.raised));
         assert_eq!(all["rotary"], json!(true));
         assert_eq!(all["fit"], json!({ "outside": 1, "deepest": -3.0 }));
+    }
+
+    #[test]
+    fn own_lines_come_last() {
+        let s = steps(json!({ "own": { "start": ["M7"], "end": ["M9"], "notes": ["(own)", "(end)"] } }));
+        assert_eq!(finish(G.into(), &s)["gcode"], json!("G21\nG90\n(own)\nM7\n(end)\nG0 Z5\nG0 X0 Y0\nG0 X50 Y0 Z2\nG1 Z-3 F100\nG1 X60 Y5\n(own)\nM9\n(end)"));
     }
 
     #[test]

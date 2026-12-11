@@ -40,6 +40,8 @@ mod imgraster;
 mod pocket;
 mod arcfit;
 mod gcodefinish;
+#[allow(dead_code)]
+mod gcodelines;
 mod milllead;
 mod millgcode;
 mod feedadapt;
@@ -67,6 +69,16 @@ mod importsvg;
 mod importpdf;
 mod imagetrace;
 mod stlslice;
+// im Fenster gerechnet (src-ui/stllayw.rs) – hier nur für die Tests
+#[allow(dead_code)]
+mod meshlayers;
+// im Fenster gerechnet (src-ui/mesheditw.rs) – hier nur für die Tests
+#[allow(dead_code)]
+mod meshfix;
+#[allow(dead_code)]
+mod twoside3d;
+#[allow(dead_code)]
+mod facepick;
 mod meshimport;
 mod cutplan;
 mod deco;

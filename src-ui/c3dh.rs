@@ -8,7 +8,9 @@
 //! Das Fenster zeichnet cam3dw.rs. Geladen wird nur, gestartet wird nichts.
 use crate::edcmd::{aw, jnum, jstr};
 use crate::fixw::{get, obj};
+use crate::facepick;
 use crate::gglue::*;
+use crate::twoside3d::{self, Two};
 use js_sys::{Array, Float32Array, Float64Array, Object, Promise, Reflect, Uint8Array};
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
@@ -20,7 +22,7 @@ const KEY: &str = "cnc_craft_cam3d";
 /// Ab diesem Flächenanteil warnt das Fenster: der Kugelfräser ist zu grob für das Relief
 const COARSE_SHARE: f64 = 0.03;
 /// Felder ↔ Werte
-const FIELDS: [(&str, &str); 15] = [
+const FIELDS: [(&str, &str); 24] = [
     ("c3d-x0", "x0"),
     ("c3d-y0", "y0"),
     ("c3d-sx", "sizeX"),
@@ -36,9 +38,18 @@ const FIELDS: [(&str, &str); 15] = [
     ("c3d-rlen", "rlen"),
     ("c3d-rcore", "rcore"),
     ("c3d-rsides", "rsides"),
+    ("c3d-angle", "angle"),
+    ("c3d-fang", "fang"),
+    ("c3d-fmore", "fmore"),
+    ("c3d-tunder", "under"),
+    ("c3d-tpart", "part"),
+    ("c3d-ttabw", "tabW"),
+    ("c3d-ttabh", "tabH"),
+    ("c3d-tpin", "pinDia"),
+    ("c3d-tpind", "pinDepth"),
 ];
 /// Texte des Fensters (für cam3dw.rs übersetzt mitgegeben)
-const CTEXTS: [&str; 42] = [
+const CTEXTS: [&str; 68] = [
     "c3d.title",
     "rot.title",
     "r3d.mode.flat",
@@ -81,6 +92,32 @@ const CTEXTS: [&str; 42] = [
     "face.btnTip",
     "face.btn",
     "dlg.close",
+    "c3d.dirAngle",
+    "c3d.angle",
+    "c3d.curved",
+    "c3d.curvedTip",
+    "c3d.flats",
+    "c3d.flatsTip",
+    "c3d.faces",
+    "c3d.facesTip",
+    "c3d.facesAngle",
+    "c3d.facesMore",
+    "c3d.facesClear",
+    "c3d.two",
+    "c3d.twoTip",
+    "c3d.twoSide",
+    "c3d.twoFront",
+    "c3d.twoBack",
+    "c3d.twoFlip",
+    "c3d.twoLr",
+    "c3d.twoFb",
+    "c3d.twoUnder",
+    "c3d.twoPart",
+    "c3d.twoTabs",
+    "c3d.twoTabW",
+    "c3d.twoTabH",
+    "c3d.twoPin",
+    "c3d.twoPinDepth",
 ];
 
 // ------------------------------------------------------------------ Helfer wie in JS
@@ -185,6 +222,9 @@ struct C3 {
     loss: RefCell<(String, JsValue, JsValue)>,
     rm: RefCell<Option<RmCache>>,
     preview: RefCell<JsValue>,
+    /// gewählte Dreiecke (sortiert) und die Nachbarschaft dazu (beim ersten Klick gerechnet)
+    picked: RefCell<Vec<u32>>,
+    near: RefCell<Option<Rc<facepick::Mesh>>>,
     me: RefCell<Weak<C3>>,
 }
 type C = Rc<C3>;
@@ -272,6 +312,17 @@ impl C3 {
         }
         let flat = self.rot()? == "flat";
         set(&show, "c3d-flatbox", flat);
+        let two = self.two()?;
+        set(&show, "c3d-two-all", !self.relief.is_truthy());
+        set(&show, "c3d-two-box", two.is_some());
+        set(&show, "c3d-faces-box", self.ov("facesOn"));
+        set(&show, "c3d-flats-row", flat);
+        set(&show, "c3d-curved-row", flat);
+        set(&show, "c3d-angle-row", flat && self.ov("dir") == JsValue::from("angle"));
+        for (id, k) in [("c3d-tside", "side"), ("c3d-tflip", "flip"), ("c3d-ttabs", "tabs")] {
+            set(&sels, id, jstr(&self.ov(k)));
+        }
+        let texts = obj(&[("c3d-fcount", self.faces_text()?), ("c3d-thint", self.two_hint()?)]);
         set(&show, "c3d-dir-row", flat);
         set(&show, "c3d-rdir-row", self.rot()? == "wrap");
         set(&show, "c3d-face", flat);
@@ -280,13 +331,17 @@ impl C3 {
             ("c3d-margin", self.ov("margin")),
             ("c3d-rough", self.ov("rough")),
             ("c3d-finish", self.ov("finish")),
+            ("c3d-flats", self.ov("flats").is_truthy().into()),
+            ("c3d-curved", self.ov("curved").is_truthy().into()),
+            ("c3d-faces", self.ov("facesOn").is_truthy().into()),
+            ("c3d-two", self.ov("two").is_truthy().into()),
         ]);
         set(&sels, "c3d-dir", self.ov("dir"));
         set(&sels, "c3d-mat", self.mat.borrow().clone());
         set(&show, "c3d-rough-box", self.ov("rough"));
         set(&show, "c3d-finish-box", self.ov("finish"));
         set(&show, "c3d-fdown-row", !self.ov("rough").is_truthy());
-        let v = obj(&[("vals", vals.into()), ("sels", sels.into()), ("checks", checks), ("show", show.into()), ("rhint", rhint)]);
+        let v = obj(&[("vals", vals.into()), ("sels", sels.into()), ("checks", checks), ("show", show.into()), ("rhint", rhint), ("texts", texts)]);
         self.tell(obj(&[("fill", v)]))
     }
     fn save_(&self) {
@@ -300,7 +355,23 @@ impl C3 {
         }
     }
     fn job(&self) -> R<JsValue> {
+        let flat = self.rot()? == "flat";
+        let angled = self.ov("dir") == JsValue::from("angle");
+        let dir = if angled && !flat { "x".into() } else { self.ov("dir") };
         let op = |on: &str, id: &str, down: &str, over: &str, allow: JsValue| -> JsValue {
+            // was nur beim flachen Fräsen gilt
+            let more = Object::new();
+            if flat && on == "rough" && self.ov("flats").is_truthy() {
+                set(&more, "flats", true);
+            }
+            if flat && on == "finish" {
+                if self.ov("curved").is_truthy() {
+                    set(&more, "curved", true);
+                }
+                if angled {
+                    set(&more, "angle", self.on("angle"));
+                }
+            }
             let tl = self.tool(&self.ov(id));
             if self.ov(on).is_truthy() && tl.is_truthy() {
                 obj(&[
@@ -308,8 +379,9 @@ impl C3 {
                     ("stepDown", self.ov(down)),
                     ("stepOver", self.ov(over)),
                     ("allowance", allow),
-                    ("dir", self.ov("dir")),
+                    ("dir", dir.clone()),
                     ("tolerance", self.ov("tol")),
+                    ("more", more.into()),
                 ])
             } else {
                 JsValue::NULL
@@ -322,13 +394,199 @@ impl C3 {
             ("sizeY", self.ov("sizeY")),
             ("height", self.ov("height")),
         ]);
+        let more = Object::new();
+        if flat && self.ov("facesOn").is_truthy() {
+            let list: Array = self.picked.borrow().iter().map(|t| JsValue::from(*t)).collect();
+            set(&more, "faces", list);
+            set(&more, "facesMore", self.on("fmore"));
+        }
         Ok(obj(&[
+            ("more", more.into()),
             ("place", place),
             ("margin", self.ov("margin")),
             ("rough", op("rough", "roughTool", "roughDown", "roughOver", jmax(0.0, self.on("allow")).into())),
             ("finish", op("finish", "finishTool", "finishDown", "finishOver", 0.into())),
-            ("name", self.name.clone()),
+            ("name", self.job_name()?),
         ]))
+    }
+
+    // ---- von beiden Seiten
+    /// eingestellt und gerade möglich (flach gefräst, kein Relief)?
+    fn two(&self) -> R<Option<Two>> {
+        if !self.ov("two").is_truthy() || self.relief.is_truthy() || self.rot()? != "flat" {
+            return Ok(None);
+        }
+        let mut reach: f64 = 0.0;
+        if self.ov("margin").is_truthy() {
+            for (on, id) in [("rough", "roughTool"), ("finish", "finishTool")] {
+                let tl = self.tool(&self.ov(id));
+                if self.ov(on).is_truthy() && tl.is_truthy() {
+                    reach = reach.max(jnum(&self.g.c("cutDiameter", &[tl])?));
+                }
+            }
+        }
+        Ok(Some(Two {
+            back: self.ov("side") == JsValue::from("back"),
+            lr: self.ov("flip") != JsValue::from("fb"),
+            thick: self.on("thick"),
+            under: self.on("under"),
+            part: self.on("part"),
+            overlap: 0.5,
+            tabs: self.on("tabs") as u32,
+            tab_w: self.on("tabW"),
+            tab_h: self.on("tabH"),
+            reach,
+        }))
+    }
+    fn at(&self) -> [f64; 5] {
+        ["x0", "y0", "sizeX", "sizeY", "height"].map(|k| self.on(k))
+    }
+    /// Vorschlag: Modell mittig im Material, Trennhöhe in seiner Mitte
+    fn two_defaults(&self) -> R<()> {
+        let (h, t) = (self.on("height"), self.on("thick"));
+        let under = jmax(0.0, (t - h) / 2.0);
+        self.so("under", fixed_num(&under.into(), 2)?);
+        self.so("part", fixed_num(&(under + h / 2.0).into(), 2)?);
+        Ok(())
+    }
+    /// Name des Auftrags, bei zwei Seiten mit der Seite dahinter
+    fn job_name(&self) -> R<JsValue> {
+        Ok(match self.two()? {
+            Some(t) => format!("{} - {}", jstr(&self.name), jstr(&self.t(if t.back { "c3d.twoBack" } else { "c3d.twoFront" })?)).into(),
+            None => self.name.clone(),
+        })
+    }
+    /// Löcher für die Passstifte: nur auf der Vorderseite; Fräser = der zum Schruppen
+    fn pins_on(&self, t: &Two) -> bool {
+        !t.back && self.on("pinDia") > 0.0
+    }
+    fn pin_paths(&self, t: &Two) -> R<Option<Vec<Vec<[f64; 3]>>>> {
+        let tl = self.tool(&self.ov("roughTool"));
+        if !self.ov("rough").is_truthy() || !tl.is_truthy() {
+            return Ok(None);
+        }
+        let d = jnum(&self.g.c("cutDiameter", &[tl])?);
+        let bottom = -t.thick - jmax(0.0, self.on("pinDepth"));
+        let p = twoside3d::pins(self.at(), t.lr, t.reach, self.on("pinDia"));
+        Ok(p.iter().map(|c| twoside3d::pin_hole(*c, self.on("pinDia"), d, self.on("roughDown"), bottom)).collect())
+    }
+    /// was der Auftrag so nicht kann (Text) – dann wird nicht gerechnet
+    fn two_error(&self) -> R<Option<JsValue>> {
+        let Some(t) = self.two()? else { return Ok(None) };
+        if let Err(e) = twoside3d::check(self.at(), &t) {
+            return Ok(Some(self.t(&format!("c3d.twoErr.{e}"))?));
+        }
+        if self.pins_on(&t) && self.pin_paths(&t)?.is_none() {
+            return Ok(Some(self.tw("c3d.twoErr.pin", &[("d", jstr(&self.ov("pinDia")).into())])?));
+        }
+        Ok(None)
+    }
+    fn two_hint(&self) -> R<JsValue> {
+        let Some(t) = self.two()? else { return Ok("".into()) };
+        let f = |v: f64| fixed_str(v, 1);
+        let line = |p: [f64; 2]| -> R<String> { Ok(format!("X {} Y {}", jstr(&f(p[0])?), jstr(&f(p[1])?))) };
+        let p = twoside3d::pins(self.at(), t.lr, t.reach, self.on("pinDia"));
+        Ok(if t.back {
+            self.t(if t.lr { "c3d.twoHintLr" } else { "c3d.twoHintFb" })?
+        } else if self.pins_on(&t) {
+            self.tw("c3d.twoHintPins", &[("a", line(p[0])?.into()), ("b", line(p[1])?.into())])?
+        } else {
+            self.t("c3d.twoHintFront")?
+        })
+    }
+    /// das Modell so, wie es für diese Seite im Material liegt
+    fn side(&self) -> R<Option<twoside3d::Side>> {
+        let Some(t) = self.two()? else { return Ok(None) };
+        Ok(twoside3d::side(&self.pos, self.at(), &t).ok())
+    }
+
+    // ---- nur gewählte Flächen
+    fn faces_text(&self) -> R<JsValue> {
+        let n = self.picked.borrow().len();
+        if n == 0 {
+            self.t("c3d.facesHint")
+        } else {
+            self.tw("c3d.facesN", &[("n", (n as f64).into())])
+        }
+    }
+    /// Dreiecke an ihrer Stelle in der Ansicht (unten Z 0, Material-Oberkante = Dicke), 9 Zahlen je Dreieck
+    fn view_pos(&self) -> R<Vec<f64>> {
+        if let Some(s) = self.side()? {
+            let t = self.on("thick");
+            let n = self.pos.len() / 9;
+            return Ok(s.tris.iter().take(n).flatten().flat_map(|p| [p[0], p[1], p[2] + t]).collect());
+        }
+        let tt = jmax(self.on("thick"), self.on("height"));
+        let k = [self.on("sizeX") / self.span[0], self.on("sizeY") / self.span[1], self.on("height") / self.span[2]];
+        let (x0, y0) = (self.on("x0"), self.on("y0"));
+        Ok(self
+            .pos
+            .chunks_exact(3)
+            .flat_map(|p| [(p[0] - self.lo[0]) * k[0] + x0, (p[1] - self.lo[1]) * k[1] + y0, (p[2] - self.hi[2]) * k[2] + tt])
+            .collect())
+    }
+    /// Klick ins Bild (Stelle von −1 bis 1): Fläche dazu oder wieder weg
+    fn pick(&self, aspect: f64, nx: f64, ny: f64) -> R<()> {
+        if !self.ov("facesOn").is_truthy() || self.running.get() || self.rot()? != "flat" {
+            return Ok(());
+        }
+        // im Bild steht das Fräsergebnis: erst wieder das Modell zeigen
+        if !self.gcode.borrow().is_empty() {
+            return self.stale();
+        }
+        let v = self.viewer.borrow().clone();
+        let n = |k: &str| jnum(&get(&v, k));
+        let c = nums(&get(&v, "center"));
+        if c.len() != 3 {
+            return Ok(());
+        }
+        let (o, d) = facepick::ray(n("yaw"), n("pitch"), n("dist"), [n("panX"), n("panY")], [c[0], c[1], c[2]], aspect, nx, ny);
+        let Some(t) = facepick::hit(&self.view_pos()?, o, d) else { return Ok(()) };
+        let mesh = self.near.borrow_mut().get_or_insert_with(|| Rc::new(facepick::Mesh::new(&self.pos))).clone();
+        let patch = mesh.patch(t, self.on("fang"));
+        facepick::toggle(&mut self.picked.borrow_mut(), t as u32, &patch);
+        self.fill()?;
+        self.stale()
+    }
+    fn clear_faces(&self) -> R<()> {
+        self.picked.borrow_mut().clear();
+        self.fill()?;
+        self.stale()
+    }
+    /// gewählte Flächen farbig, eine Spur vor dem Modell
+    fn picked_mesh(&self) -> R<Option<JsValue>> {
+        if !self.ov("facesOn").is_truthy() || self.picked.borrow().is_empty() {
+            return Ok(None);
+        }
+        let p = self.view_pos()?;
+        let out = (self.on("sizeX").max(self.on("sizeY")) * 0.0008).max(0.03);
+        let mut list = vec![];
+        for &t in self.picked.borrow().iter() {
+            let Some(q) = p.get(t as usize * 9..t as usize * 9 + 9) else { continue };
+            let (u, v) = ([q[3] - q[0], q[4] - q[1], q[5] - q[2]], [q[6] - q[0], q[7] - q[1], q[8] - q[2]]);
+            let n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+            let l = hypot3(n[0], n[1], n[2]).max(1e-12);
+            for k in 0..9 {
+                list.push(q[k] + n[k % 3] / l * out);
+            }
+        }
+        Ok(Some(self.tri_mesh(&Float64Array::from(&list[..]).into(), arr3([1.0, 0.55, 0.1]))))
+    }
+    /// Ansicht bei zwei Seiten: Modell mit Stegen im umgedrehten oder noch nicht umgedrehten Material
+    fn show_side(&self, s: &twoside3d::Side, keep_view: bool, quiet: bool) -> R<()> {
+        let t = self.on("thick");
+        let p: Vec<f64> = s.tris.iter().flatten().flat_map(|p| [p[0], p[1], p[2] + t]).collect();
+        let meshes = Array::of1(&self.tri_mesh(&Float64Array::from(&p[..]).into(), arr3(self.mat_color()?)));
+        let b = s.bounds.map(JsValue::from);
+        meshes.push(&self.stock_box(&b[0], &b[1], &b[2], &b[3], t)?);
+        if let Some(m) = self.picked_mesh()? {
+            meshes.push(&m);
+        }
+        self.set_meshes(meshes.into(), keep_view)?;
+        if !quiet {
+            self.info(self.t("c3d.hintView")?)?;
+        }
+        Ok(())
     }
     /// Relief: taugt der Schlicht-Fräser für die Details? (zwischengespeichert, Rechnung dauert einen Moment)
     fn relief_warnings(&self) -> R<Vec<JsValue>> {
@@ -397,6 +655,9 @@ impl C3 {
         }
         if self.on("height") > self.on("thick") + 1e-6 {
             w.push(self.t("c3d.warnThick")?);
+        }
+        if let Some(e) = self.two_error()? {
+            w.push(e);
         }
         let mut used: Vec<JsValue> = vec![];
         for (on, id) in [("rough", "roughTool"), ("finish", "finishTool")] {
@@ -528,6 +789,9 @@ impl C3 {
             }
             return Ok(());
         }
+        if let Some(s) = self.side()? {
+            return self.show_side(&s, keep_view, quiet);
+        }
         let (lo, hi, span) = (self.lo, self.hi, self.span);
         let (kx, ky, kz) = (self.on("sizeX") / span[0], self.on("sizeY") / span[1], self.on("height") / span[2]);
         let tt = jmax(self.on("thick"), self.on("height"));
@@ -612,6 +876,9 @@ impl C3 {
             for e in items(&ex)?.iter() {
                 meshes.push(&e);
             }
+        }
+        if let Some(m) = self.picked_mesh()? {
+            meshes.push(&m);
         }
         self.set_meshes(meshes.into(), keep_view)?;
         if !quiet {
@@ -959,7 +1226,30 @@ impl C3 {
             return self.simulate(false).await;
         }
         self.info(self.t("c3d.progLoad")?)?;
-        aw(g.c("loadModel3d", &[self.pos_js.clone()])?).await?;
+        // von beiden Seiten: das Modell für diese Seite (gedreht, mit Stegen) und seine Werte
+        let two = self.two()?;
+        let side = self.side()?;
+        let send = match &side {
+            Some(s) => {
+                let p: Vec<f32> = s.tris.iter().flatten().flatten().map(|v| *v as f32).collect();
+                Float32Array::from(&p[..]).into()
+            }
+            None => self.pos_js.clone(),
+        };
+        aw(g.c("loadModel3d", &[send])?).await?;
+        let calc = match &side {
+            Some(s) => {
+                let p = s.place;
+                let place = obj(&[("x0", p[0].into()), ("y0", p[1].into()), ("sizeX", p[2].into()), ("sizeY", p[3].into()), ("height", p[4].into())]);
+                let c: JsValue = Object::assign(&Object::new(), j.unchecked_ref()).into();
+                set(&c, "place", place);
+                set(&c, "stockTop", s.stock_top);
+                set(&c, "floor", s.floor);
+                set(&c, "bounds", arr_f(&s.bounds));
+                c
+            }
+            None => j.clone(),
+        };
         let me = self.rc();
         let cb = Closure::<dyn Fn(JsValue, JsValue)>::new(move |f: JsValue, stage: JsValue| {
             if my == me.run.get() && !me.closed.get() {
@@ -970,9 +1260,25 @@ impl C3 {
             }
         })
         .into_js_value();
-        let res = aw(g.c("computePaths3d", &[j.clone(), cb])?).await?;
+        let mut res = aw(g.c("computePaths3d", &[calc, cb])?).await?;
         if !self.alive(my) {
             return Ok(());
+        }
+        if let (Some(s), Some(t)) = (&side, &two) {
+            // Höhen: Modell-Oberkante → Z 0 = Material-Oberkante; vorneweg die Löcher für die Passstifte
+            let all = Array::new();
+            if self.pins_on(t) {
+                for (k, pts) in self.pin_paths(t)?.unwrap_or_default().iter().enumerate() {
+                    let p: Vec<f32> = pts.iter().flatten().map(|v| *v as f32).collect();
+                    all.push(&obj(&[("kind", 0.into()), ("layer", (20_000 + k as u32).into()), ("top", 0.into()), ("pts", Float32Array::from(&p[..]).into())]));
+                }
+            }
+            for p in items(&res)?.iter() {
+                add_z(&pget(&p, "pts")?, -s.stock_top)?;
+                set(&p, "top", jnum(&pget(&p, "top")?) - s.stock_top);
+                all.push(&p);
+            }
+            res = all.into();
         }
         *self.paths.borrow_mut() = res.clone();
         *self.gcode.borrow_mut() = jstr(&g.c("gcode3d", &[res.clone(), j.clone()])?);
@@ -996,6 +1302,14 @@ impl C3 {
         if !get(&j, "rough").is_truthy() && !get(&j, "finish").is_truthy() {
             return self.show_warn(vec![self.t("c3d.noOp")?]);
         }
+        if self.rot()? == "flat" {
+            if self.two_error()?.is_some() {
+                return self.show_warn(vec![]);
+            }
+            if self.ov("facesOn").is_truthy() && self.picked.borrow().is_empty() {
+                return self.show_warn(vec![self.t("c3d.noFaces")?]);
+            }
+        }
         self.running.set(true);
         *self.paths.borrow_mut() = JsValue::NULL;
         *self.gcode.borrow_mut() = String::new();
@@ -1017,6 +1331,8 @@ impl C3 {
                 self.t("c3d.cancelled")?
             } else if !in_app {
                 self.t("c3d.needApp")?
+            } else if msg.contains("no area") {
+                self.t("c3d.errArea")?
             } else {
                 self.tw("c3d.error", &[("e", msg.into())])?
             };
@@ -1052,7 +1368,8 @@ impl C3 {
         }
         let min = match k {
             "x0" | "y0" => -1e6,
-            "allow" | "rcore" => 0.0,
+            "angle" => -360.0,
+            "allow" | "rcore" | "fang" | "fmore" | "under" | "pinDia" | "pinDepth" => 0.0,
             "rsides" => 2.0,
             _ => 0.001,
         };
@@ -1061,13 +1378,16 @@ impl C3 {
         }
         let old = self.on(k);
         self.so(k, v);
+        if k == "height" || k == "thick" {
+            self.two_defaults()?;
+        }
         // Seitenverhältnis halten
         if self.ov("keep").is_truthy() && (k == "sizeX" || k == "sizeY") {
             let f = v / old;
             let other = if k == "sizeX" { "sizeY" } else { "sizeX" };
             self.so(other, fixed_num(&(self.on(other) * f).into(), 2)?);
-            self.fill()?;
         }
+        self.fill()?;
         self.save_();
         self.stale()
     }
@@ -1077,6 +1397,10 @@ impl C3 {
             "c3d-margin" => "margin",
             "c3d-rough" => "rough",
             "c3d-finish" => "finish",
+            "c3d-flats" => "flats",
+            "c3d-curved" => "curved",
+            "c3d-faces" => "facesOn",
+            "c3d-two" => "two",
             _ => return Ok(()),
         };
         self.so(k, on);
@@ -1137,6 +1461,12 @@ impl C3 {
             self.stale()
         } else if id == "c3d-dir" {
             self.so("dir", v);
+            self.fill()?;
+            self.save_();
+            self.stale()
+        } else if let Some(k) = [("c3d-tside", "side"), ("c3d-tflip", "flip"), ("c3d-ttabs", "tabs")].iter().find(|x| x.0 == id).map(|x| x.1) {
+            self.so(k, v);
+            self.fill()?;
             self.save_();
             self.stale()
         } else if id == "c3d-mat" {
@@ -1161,6 +1491,7 @@ impl C3 {
         let done = Closure::<dyn Fn(JsValue) -> R<()>>::new(move |depth: JsValue| {
             let t = jmax(0.1, me.on("thick") - 2.0 * jnum(&depth));
             me.so("thick", fixed_num(&t.into(), 2)?);
+            me.two_defaults()?;
             me.fill()?;
             me.save_();
             me.stale()
@@ -1181,7 +1512,7 @@ impl C3 {
         if gcode.is_empty() {
             return Ok(());
         }
-        let name = self.tw("c3d.jobName", &[("name", self.name.clone())])?;
+        let name = self.tw("c3d.jobName", &[("name", self.job_name()?)])?;
         if self.g.c("loadGcodeFromText", &[gcode.as_str().into(), name, self.log.clone()])?.is_truthy() {
             let n = gcode.split('\n').count() as f64;
             self.log(self.tw("c3d.loaded", &[("n", n.into())])?)?;
@@ -1203,7 +1534,12 @@ impl C3 {
         }
         let r: R<()> = async {
             let base = mc(&self.name, "replace", &[js_sys::RegExp::new("\\.[^.]+$", "").into(), "".into()])?;
-            let def = g.c("postFileName", &[format!("{}-3d.gcode", jstr(&base)).into()])?;
+            let part = match self.two()? {
+                Some(t) if t.back => "-2",
+                Some(_) => "-1",
+                None => "",
+            };
+            let def = g.c("postFileName", &[format!("{}-3d{part}.gcode", jstr(&base)).into()])?;
             let filters = Array::of1(&obj(&[("name", self.t("stream.dlgFilter")?), ("extensions", g.c("postExtensions", &[])?)]));
             let opts = obj(&[("title", self.t("rp.saveGcode")?), ("defaultPath", def), ("filters", filters.into())]);
             let path = aw(g.c("save", &[opts])?).await?;
@@ -1353,13 +1689,29 @@ pub fn cam3d_open(host: JsValue, name: JsValue, pos: JsValue, log: JsValue, reli
             ("rcore", 6.into()),
             ("rsides", 2.into()),
             ("rdir", "x".into()),
+            ("angle", 45.into()),
+            ("curved", false.into()),
+            ("flats", false.into()),
+            ("facesOn", false.into()),
+            ("fang", 12.into()),
+            ("fmore", 0.into()),
+            ("two", false.into()),
+            ("side", "front".into()),
+            ("flip", "lr".into()),
+            ("under", 0.into()),
+            ("part", 0.into()),
+            ("tabs", "2".into()),
+            ("tabW", 8.into()),
+            ("tabH", 3.into()),
+            ("pinDia", 0.into()),
+            ("pinDepth", 8.into()),
         ]);
         set(&o, "rlen", fixed_num(&span[raxis as usize].into(), 2)?);
         // Werte vom letzten Mal (ohne die Maße – die gehören zum Modell)
         let saved = storage().and_then(|s| s.get_item(KEY).ok().flatten()).filter(|s| !s.is_empty()).unwrap_or_else(|| "{}".into());
         if let Ok(sv) = js_sys::JSON::parse(&saved) {
             if is_obj(&sv) {
-                for k in ["x0", "y0", "keep", "margin", "rough", "allow", "finish", "dir", "tol", "rmode", "rcore", "rsides", "rdir"] {
+                for k in ["x0", "y0", "keep", "margin", "rough", "allow", "finish", "dir", "tol", "rmode", "rcore", "rsides", "rdir", "angle", "curved", "flats", "fang", "fmore", "flip", "tabs", "tabW", "tabH", "pinDia", "pinDepth"] {
                     if Reflect::has(&sv, &k.into()).unwrap_or(false) {
                         set(&o, k, get(&sv, k));
                     }
@@ -1425,11 +1777,14 @@ pub fn cam3d_open(host: JsValue, name: JsValue, pos: JsValue, log: JsValue, reli
             loss: RefCell::new((String::new(), 0.into(), 0.into())),
             rm: RefCell::new(None),
             preview: RefCell::new(JsValue::NULL),
+            picked: RefCell::new(vec![]),
+            near: RefCell::new(None),
             me: RefCell::new(Weak::new()),
         });
         *c.me.borrow_mut() = Rc::downgrade(&c);
         c.tool_defaults(true)?;
         c.tool_defaults(false)?;
+        c.two_defaults()?;
         let mv = g.c("materialView", &[])?;
         let mid = get(&mv, "id");
         *c.mat.borrow_mut() = if mid.is_truthy() { mid } else { "birch".into() };
@@ -1510,6 +1865,8 @@ pub fn cam3d_open(host: JsValue, name: JsValue, pos: JsValue, log: JsValue, reli
             });
             let u = up.clone();
             let close = c0(move || u().map(|c| c.close()).unwrap_or(Ok(())).map(|_| JsValue::UNDEFINED));
+            let u = up.clone();
+            let clear = c0(move || u().map(|c| c.clear_faces()).unwrap_or(Ok(())).map(|_| JsValue::UNDEFINED));
             obj(&[
                 ("bind", bind),
                 ("num", num),
@@ -1521,6 +1878,7 @@ pub fn cam3d_open(host: JsValue, name: JsValue, pos: JsValue, log: JsValue, reli
                 ("load", load),
                 ("save", save),
                 ("close", close),
+                ("clear", clear),
             ])
         };
         crate::cam3dw::open_cam3d(&spec, ctl_host)?;
@@ -1530,6 +1888,38 @@ pub fn cam3d_open(host: JsValue, name: JsValue, pos: JsValue, log: JsValue, reli
         let class = g.v("Viewer3D");
         let viewer = Reflect::construct(class.unchecked_ref::<js_sys::Function>(), &Array::of1(&cv))?;
         *c.viewer.borrow_mut() = viewer;
+        // Klick (ohne zu ziehen) ins Bild: Fläche wählen
+        let down = Rc::new(Cell::new((f64::NAN, f64::NAN)));
+        let at = |e: &JsValue| (jnum(&get(e, "clientX")), jnum(&get(e, "clientY")));
+        {
+            let down = down.clone();
+            crate::edcmd::listen(&cv, "mousedown", move |e| {
+                let plain = jnum(&get(&e, "button")) == 0.0 && !get(&e, "shiftKey").is_truthy();
+                down.set(if plain { at(&e) } else { (f64::NAN, f64::NAN) });
+            });
+        }
+        {
+            let (u, cv2) = (up.clone(), cv.clone());
+            crate::edcmd::listen(&cv, "mouseup", move |e| {
+                let (a, b) = (down.replace((f64::NAN, f64::NAN)), at(&e));
+                let Some(c) = u() else { return };
+                if !((a.0 - b.0).hypot(a.1 - b.1) < 4.0) || c.closed.get() {
+                    return;
+                }
+                let r = (|| -> R<()> {
+                    let q = mc(&cv2, "getBoundingClientRect", &[])?;
+                    let n = |k: &str| jnum(&get(&q, k));
+                    let (w, h) = (n("width"), n("height"));
+                    if !(w > 0.0 && h > 0.0) {
+                        return Ok(());
+                    }
+                    c.pick(w / h, (b.0 - n("left")) / w * 2.0 - 1.0, 1.0 - (b.1 - n("top")) / h * 2.0)
+                })();
+                if let Err(e) = r {
+                    wasm_bindgen::throw_val(e);
+                }
+            });
+        }
         c.fill()?;
         c.show_warn(vec![])?;
         c.show_model(false, false)?;

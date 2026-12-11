@@ -808,7 +808,7 @@ fn thin<const N: usize>(pts: &[[f64; N]], tol: f64) -> Vec<[f64; N]> {
 // 4. AUFTRAG: Schruppen + Schlichten
 // =====================================================================
 
-#[derive(Deserialize, Clone, Debug)]
+#[derive(Deserialize, Clone, Debug, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct ToolOp {
     /// true = Kugelfräser, sonst wie ein Schaftfräser gerechnet
@@ -821,7 +821,7 @@ pub struct ToolOp {
     /// Aufmaß (nur Schruppen)
     #[serde(default)]
     pub allowance: f64,
-    /// "x", "y" oder "xy" (nur Schlichten)
+    /// "x", "y", "xy" oder "angle" (nur Schlichten)
     #[serde(default)]
     pub dir: String,
     /// Toleranz beim Ausdünnen (mm)
@@ -832,6 +832,15 @@ pub struct ToolOp {
     pub taper_angle: f64,
     #[serde(default)]
     pub tip_dia: f64,
+    /// Winkel der Zeilen in Grad gegen X (nur Schlichten mit dir "angle")
+    #[serde(default)]
+    pub angle: f64,
+    /// nur Rundungen, Schrägen und Wände schlichten, ebene Flächen auslassen (nur Schlichten)
+    #[serde(default)]
+    pub curved: bool,
+    /// nach den Schichten die ebenen Flächen genau auf Maß räumen (nur Schruppen)
+    #[serde(default)]
+    pub flats: bool,
 }
 
 impl ToolOp {
@@ -864,6 +873,12 @@ pub struct Job {
     /// Fräsbereich [x0, y0, x1, y1]; fehlt = Lage des Modells
     #[serde(default)]
     pub bounds: Option<[f64; 4]>,
+    /// nur diese Dreiecke fräsen (Nummern wie im Modell); leer = alles
+    #[serde(default)]
+    pub faces: Vec<u32>,
+    /// so weit über den Rand der gewählten Flächen hinaus (mm)
+    #[serde(default)]
+    pub faces_more: f64,
 }
 
 /// Eine zusammenhängende Bahn im Vorschub. kind 0 = Schruppen, 1 = Schlichten.
@@ -891,15 +906,359 @@ pub fn compute(src: &[Tri], job: &Job, cancel: &AtomicBool, prog: Progress) -> R
         .unwrap_or([p.x0, p.y0, p.x0 + p.size_x, p.y0 + p.size_y]);
     let mut out = Vec::new();
     let both = job.rough.is_some() && job.finish.is_some();
+    // gewählte Flächen: nur über ihnen fräsen; das Schruppen räumt mindestens so weit wie der Schlicht-Fräser braucht
+    let radius = |o: &Option<ToolOp>| o.as_ref().map(|o| o.cutter().r());
+    let more = if job.faces_more.is_finite() { job.faces_more.clamp(0.0, 1000.0) } else { 0.0 };
+    let reach = |o: &ToolOp, plus: f64| -> Result<Option<Zone>, String> {
+        if job.faces.is_empty() {
+            return Ok(None);
+        }
+        let r = o.cutter().r();
+        let b = if job.margin { expand(bounds, r) } else { bounds };
+        let z = face_zone(&model, &job.faces, b, r, more + plus);
+        if z.ok.iter().any(|v| *v) {
+            Ok(Some(z))
+        } else {
+            Err("no area".into())
+        }
+    };
     if let Some(r) = &job.rough {
+        check(r)?;
+        let plus = match (radius(&job.finish), radius(&job.rough)) {
+            (Some(f), Some(r)) => (f - r).max(0.0),
+            _ => 0.0,
+        };
         let w = if both { 0.6 } else { 1.0 };
-        out.extend(rough(&model, bounds, job.margin, r, cancel, &|f, s| prog(f * w, s))?);
+        let zone = reach(r, plus)?;
+        let (b, margin) = zone.as_ref().map(|z| (z.area, false)).unwrap_or((bounds, job.margin));
+        out.extend(rough(&model, b, margin, r, zone.as_ref(), cancel, &|f, s| prog(f * w, s))?);
+        if r.flats {
+            out.extend(flats(&model, b, margin, r, zone.as_ref(), cancel)?);
+        }
     }
     if let Some(f) = &job.finish {
+        check(f)?;
         let w0 = if both { 0.6 } else { 0.0 };
-        out.extend(finish(&model, bounds, job.margin, f, job.rough.as_ref(), cancel, &|x, s| prog(w0 + x * (1.0 - w0), s))?);
+        let mut zone = reach(f, 0.0)?;
+        let (b, margin) = zone.as_ref().map(|z| (z.area, false)).unwrap_or((bounds, job.margin));
+        if f.curved {
+            let c = curved_zone(&model, b, if margin { f.cutter().r() } else { 0.0 }, job.margin, f.cutter().r());
+            zone = Some(match zone {
+                Some(z) => z.and(&c),
+                None => c,
+            });
+        }
+        out.extend(finish(&model, b, margin, f, job.rough.as_ref(), zone.as_ref(), cancel, &|x, s| prog(w0 + x * (1.0 - w0), s))?);
     }
     prog(1.0, "done");
+    Ok(out)
+}
+
+// ---------------------------------------------------------------------
+// Bereiche: gewählte Flächen, Rundungen, ebene Flächen (von oben gesehen)
+// ---------------------------------------------------------------------
+
+/// ab hier zählt eine Fläche als waagerecht
+const FLAT_NZ: f64 = 1.0 - 1e-6;
+const NO_FACET: u32 = u32::MAX;
+
+/// Wo der Fräser mit seiner Mitte hin darf
+pub struct Zone {
+    g: Grid,
+    ok: Vec<bool>,
+    /// Rechteck, in dem der Bereich liegt
+    area: [f64; 4],
+}
+impl Zone {
+    fn at(&self, x: f64, y: f64) -> bool {
+        let (i, j) = (((x - self.g.x0) / self.g.cell).round(), ((y - self.g.y0) / self.g.cell).round());
+        i >= 0.0 && j >= 0.0 && (i as usize) < self.g.nx && (j as usize) < self.g.ny && self.ok[j as usize * self.g.nx + i as usize]
+    }
+    /// beides zugleich
+    fn and(mut self, o: &Zone) -> Zone {
+        for j in 0..self.g.ny {
+            for i in 0..self.g.nx {
+                let [x, y] = self.g.xy(i, j);
+                let k = j * self.g.nx + i;
+                self.ok[k] = self.ok[k] && o.at(x, y);
+            }
+        }
+        self
+    }
+}
+/// Bereich um `by` mm größer machen
+fn dilate(ok: &[bool], g: &Grid, by: f64) -> Vec<bool> {
+    if by <= 0.0 {
+        return ok.to_vec();
+    }
+    let out: Vec<bool> = ok.iter().map(|v| !v).collect();
+    distance_field(&out, g.nx, g.ny).iter().map(|d| d * g.cell <= by + 1e-9).collect()
+}
+/// Von oben gesehen: welches Dreieck liegt an jedem Rasterpunkt ganz oben, und wie hoch
+fn top_map(m: &Model, g: &Grid) -> (Vec<u32>, Vec<f64>) {
+    let (mut id, mut z) = (vec![NO_FACET; g.nx * g.ny], vec![f64::NEG_INFINITY; g.nx * g.ny]);
+    for (k, f) in m.facets.iter().enumerate() {
+        if f.n[2] < 1e-9 {
+            continue;
+        }
+        let zmin = f.p[0][2].min(f.p[1][2]).min(f.p[2][2]);
+        let j0 = ((f.lo[1] - g.y0) / g.cell - 1e-9).ceil().max(0.0) as usize;
+        let j1 = ((f.hi[1] - g.y0) / g.cell + 1e-9).floor();
+        if j1 < 0.0 {
+            continue;
+        }
+        for j in j0..=(j1 as usize).min(g.ny - 1) {
+            let y = g.y0 + j as f64 * g.cell;
+            // Stück des Dreiecks auf dieser Zeile
+            let (mut a, mut b) = (f64::INFINITY, f64::NEG_INFINITY);
+            for e in 0..3 {
+                let (p, q) = (f.p[e], f.p[(e + 1) % 3]);
+                let (lo, hi) = (p[1].min(q[1]), p[1].max(q[1]));
+                if y < lo - 1e-9 || y > hi + 1e-9 {
+                    continue;
+                }
+                if hi - lo < 1e-9 {
+                    a = a.min(p[0].min(q[0]));
+                    b = b.max(p[0].max(q[0]));
+                } else {
+                    let x = p[0] + (q[0] - p[0]) * ((y - p[1]) / (q[1] - p[1])).clamp(0.0, 1.0);
+                    a = a.min(x);
+                    b = b.max(x);
+                }
+            }
+            let i0 = ((a - g.x0) / g.cell - 1e-6).ceil().max(0.0);
+            let i1 = ((b - g.x0) / g.cell + 1e-6).floor();
+            if !(i0.is_finite() && i1 >= i0) {
+                continue;
+            }
+            for i in i0 as usize..=(i1 as usize).min(g.nx - 1) {
+                let h = plane_z(f, g.x0 + i as f64 * g.cell, y).clamp(zmin, f.zmax);
+                let c = j * g.nx + i;
+                if h > z[c] {
+                    z[c] = h;
+                    id[c] = k as u32;
+                }
+            }
+        }
+    }
+    (id, z)
+}
+/// Rasterweite der Bereiche: fein genug für den Fräser
+fn zone_cell(r: f64) -> f64 {
+    (r / 8.0).clamp(0.05, 0.4)
+}
+/// Bereich über den gewählten Flächen; steile Wände: ein Streifen so breit wie der Fräser auf beiden Seiten
+fn face_zone(m: &Model, faces: &[u32], b: [f64; 4], r: f64, more: f64) -> Zone {
+    let mut want = vec![false; m.facets.len()];
+    for &f in faces {
+        if let Some(w) = want.get_mut(f as usize) {
+            *w = true;
+        }
+    }
+    // Rechteck um die Auswahl (nie über den Fräsbereich hinaus)
+    let mut a = [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
+    for (f, _) in m.facets.iter().zip(&want).filter(|x| *x.1) {
+        a = [a[0].min(f.lo[0]), a[1].min(f.lo[1]), a[2].max(f.hi[0]), a[3].max(f.hi[1])];
+    }
+    let a = expand(a, more + r + 0.5);
+    let area = [a[0].max(b[0]), a[1].max(b[1]), a[2].min(b[2]), a[3].min(b[3])];
+    if !(area[2] > area[0] && area[3] > area[1]) {
+        return Zone { g: Grid::over(b, 1e9, 4.0), ok: vec![false; 16], area: b };
+    }
+    let g = Grid::over(area, zone_cell(r), 2e6);
+    let (id, _) = top_map(m, &g);
+    let flat: Vec<bool> = id.iter().map(|&k| k != NO_FACET && want[k as usize]).collect();
+    let mut wall = vec![false; g.nx * g.ny];
+    for (f, _) in m.facets.iter().zip(&want).filter(|x| *x.1 && x.0.n[2] < 0.2) {
+        for e in 0..3 {
+            let (p, q) = (f.p[e], f.p[(e + 1) % 3]);
+            let n = ((q[0] - p[0]).hypot(q[1] - p[1]) / g.cell).ceil().max(1.0) as usize;
+            for k in 0..=n {
+                let t = k as f64 / n as f64;
+                let (i, j) = (((p[0] + (q[0] - p[0]) * t - g.x0) / g.cell).round(), ((p[1] + (q[1] - p[1]) * t - g.y0) / g.cell).round());
+                if i >= 0.0 && j >= 0.0 && (i as usize) < g.nx && (j as usize) < g.ny {
+                    wall[j as usize * g.nx + i as usize] = true;
+                }
+            }
+        }
+    }
+    let mut ok = dilate(&flat, &g, more);
+    if wall.iter().any(|v| *v) {
+        for (o, w) in ok.iter_mut().zip(dilate(&wall, &g, more + r + 0.1)) {
+            *o |= w;
+        }
+    }
+    // der äußere Ring des Rasters liegt schon außerhalb
+    for j in 0..g.ny {
+        for i in 0..g.nx {
+            if g.border(i, j) {
+                ok[j * g.nx + i] = false;
+            }
+        }
+    }
+    Zone { g, ok, area }
+}
+/// Alles, was nicht eben ist (Rundungen, Schrägen, Wände), um den Fräserradius größer.
+/// out: so weit fährt der Fräser über `b` hinaus; walls_out: zählt die Außenwand des Modells mit
+fn curved_zone(m: &Model, b: [f64; 4], out: f64, walls_out: bool, r: f64) -> Zone {
+    let area = expand(b, out);
+    let g = Grid::over(area, zone_cell(r), 2e6);
+    let (id, z) = top_map(m, &g);
+    let h = |k: usize| if id[k] == NO_FACET { m.floor } else { z[k] };
+    let inner = |i: usize, j: usize| {
+        let [x, y] = g.xy(i, j);
+        x > b[0] + 1e-9 && x < b[2] - 1e-9 && y > b[1] + 1e-9 && y < b[3] - 1e-9
+    };
+    let step = (g.cell * 0.5).max(0.05);
+    let mut ok = vec![false; g.nx * g.ny];
+    for j in 0..g.ny {
+        for i in 0..g.nx {
+            let k = j * g.nx + i;
+            if id[k] != NO_FACET && m.facets[id[k] as usize].n[2] < FLAT_NZ {
+                ok[k] = true;
+                continue;
+            }
+            // Sprung zum Nachbarn = Wand
+            for (di, dj) in [(1i32, 0i32), (-1, 0), (0, 1), (0, -1)] {
+                let (a, c) = (i as i32 + di, j as i32 + dj);
+                if a < 0 || c < 0 || a as usize >= g.nx || c as usize >= g.ny {
+                    continue;
+                }
+                let (a, c) = (a as usize, c as usize);
+                let q = c * g.nx + a;
+                if !walls_out && ((id[q] == NO_FACET && !inner(a, c)) || (id[k] == NO_FACET && !inner(i, j))) {
+                    continue;
+                }
+                if (h(q) - h(k)).abs() > step {
+                    ok[k] = true;
+                    break;
+                }
+            }
+        }
+    }
+    let ok = dilate(&ok, &g, r + g.cell);
+    Zone { g, ok, area }
+}
+
+/// Raster fürs Ausräumen (Schruppen und ebene Flächen gleich)
+fn clear_grid(bounds: [f64; 4], margin: bool, r: f64, s: f64) -> Grid {
+    let b = if margin { expand(bounds, r) } else { bounds };
+    Grid::over(b, (s / 4.0).min(r / 4.0).max(0.05), 3e6)
+}
+/// Ringe zum Ausräumen einer Fläche: Rand (Feld f0 = 0, mit refine genau), dann nach innen im Abstand s
+fn area_rings(g: &Grid, f0: &[f64], inside: &[bool], s: f64, refine: &mut dyn FnMut(P2, P2, f64) -> f64) -> Vec<Vec<P2>> {
+    let mut rings: Vec<Vec<P2>> = Vec::new();
+    for mut lp in contours(f0, g, 0.0, refine) {
+        orient(&mut lp, f0, g);
+        rings.push(lp);
+    }
+    // weitere Ringe nach innen im Abstand s
+    let dist: Vec<f64> = distance_field(inside, g.nx, g.ny).iter().map(|v| v * g.cell).collect();
+    let dmax = dist.iter().cloned().fold(0.0, f64::max);
+    let mut lvl = s + 0.5 * g.cell;
+    while lvl < dmax {
+        for mut lp in contours(&dist, g, lvl, &mut |_, _, t| t) {
+            orient(&mut lp, &dist, g);
+            rings.push(lp);
+        }
+        lvl += s;
+    }
+    rings
+        .into_iter()
+        .map(|mut lp| {
+            lp.push(lp[0]);
+            let mut t = thin(&lp, (g.cell * 0.2).min(0.02));
+            t.pop();
+            t
+        })
+        .filter(|lp| lp.len() >= 2)
+        .collect()
+}
+
+/// höchstens so viele verschiedene Höhen ebener Flächen (die größten)
+const MAX_FLATS: usize = 120;
+
+/// EBENE FLÄCHEN nach dem Schruppen mit demselben Werkzeug genau auf Maß räumen (dort bleibt sonst das Aufmaß stehen)
+pub fn flats(m: &Model, bounds: [f64; 4], margin: bool, op: &ToolOp, zone: Option<&Zone>, cancel: &AtomicBool) -> Result<Vec<Path>, String> {
+    let r = op.cutter().r();
+    let a = op.allowance.max(0.0);
+    let s = op.step_over.min(0.9 * r).max(0.01);
+    let g = clear_grid(bounds, margin, r, s);
+    // eine Spur dicker gerechnet: so weit darf eine Bahn abweichen (Ausdünnen, gerade Stücke um eine Ecke)
+    let c = op.cutter().grown(0.025 + g.cell * g.cell / (8.0 * r));
+    let d = height_field(m, &g, c, 0.0, cancel, &|_| {})?;
+    let (id, z) = top_map(m, &g);
+    // Höhe der ebenen Fläche an jedem Rasterpunkt (NaN = keine)
+    let flat: Vec<f64> = (0..g.nx * g.ny)
+        .map(|k| {
+            let [x, y] = g.xy(k % g.nx, k / g.nx);
+            if g.border(k % g.nx, k / g.nx) || zone.is_some_and(|q| !q.at(x, y)) {
+                f64::NAN
+            } else if id[k] == NO_FACET {
+                m.floor
+            } else if m.facets[id[k] as usize].n[2] >= FLAT_NZ && z[k] >= m.floor - 1e-9 {
+                z[k]
+            } else {
+                f64::NAN
+            }
+        })
+        .collect();
+    // gleiche Höhen zusammenfassen: Höhe in Tausendstel → Anzahl Punkte
+    let mut count: HashMap<i64, usize> = HashMap::new();
+    let key = |v: f64| (v * 200.0).round() as i64;
+    for &v in flat.iter().filter(|v| v.is_finite()) {
+        *count.entry(key(v)).or_insert(0) += 1;
+    }
+    let min = (0.25 * r * r / (g.cell * g.cell)).max(1.0) as usize;
+    let mut list: Vec<(i64, usize)> = count.into_iter().filter(|x| x.1 >= min).collect();
+    list.sort_by(|x, y| y.1.cmp(&x.1).then(x.0.cmp(&y.0)));
+    list.truncate(MAX_FLATS);
+    list.sort_by(|x, y| y.0.cmp(&x.0));
+    let zs = layers(m.top, op.step_down, m.floor + a);
+    let mut sc = m.scratch();
+    let mut out = Vec::new();
+    for (n, &(kk, _)) in list.iter().enumerate() {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(CANCELLED.into());
+        }
+        // die genaue Höhe: die höchste dieser Gruppe (nie ins Modell)
+        let h = flat.iter().copied().filter(|v| v.is_finite() && key(*v) == kk).fold(f64::NEG_INFINITY, f64::max);
+        if h >= m.top - 1e-6 {
+            continue;
+        }
+        let inside: Vec<bool> = flat.iter().zip(&d).map(|(v, d)| v.is_finite() && key(*v) == kk && *d <= h + 1e-6).collect();
+        if !inside.iter().any(|b| *b) {
+            continue;
+        }
+        let f0: Vec<f64> = inside.iter().map(|&b| if b { 1.0 } else { -1.0 }).collect();
+        let mut refine = |pa: P2, pb: P2, t: f64| -> f64 {
+            let ok = |u: f64, sc: &mut Scratch| m.drop(pa[0] + (pb[0] - pa[0]) * u, pa[1] + (pb[1] - pa[1]) * u, c, sc) <= h + 1e-6;
+            let a_in = ok(0.0, &mut sc);
+            let (mut lo, mut hi) = (0.0, 1.0);
+            if a_in == ok(1.0, &mut sc) {
+                // Rand der Fläche ohne Wand: auf dem letzten Punkt der Fläche bleiben
+                return if t > 0.0 && sample(&f0, &g, pa[0], pa[1]) > 0.0 { 0.0 } else { 1.0 };
+            }
+            for _ in 0..10 {
+                let mid = (lo + hi) / 2.0;
+                if ok(mid, &mut sc) == a_in {
+                    lo = mid;
+                } else {
+                    hi = mid;
+                }
+            }
+            if a_in {
+                lo
+            } else {
+                hi
+            }
+        };
+        let rings = area_rings(&g, &f0, &inside, s, &mut refine);
+        let dl: Vec<f64> = inside.iter().map(|&b| if b { h } else { BLOCKED }).collect();
+        // darüber steht nach dem Schruppen höchstens noch Material bis zur letzten Schicht über dem Aufmaß
+        let top = zs.iter().copied().filter(|q| *q >= h + a - 1e-6).fold(m.top, f64::min);
+        out.extend(link(rings, &dl, &g, h, top, 10_000 + n as u32));
+    }
     Ok(out)
 }
 
@@ -933,7 +1292,7 @@ fn layers(top: f64, step: f64, bottom: f64) -> Vec<f64> {
 }
 
 /// SCHRUPPEN: je Schicht die erlaubte Fläche (Drop-Cutter mit Aufmaß ≤ Schicht) in Ringen ausräumen
-pub fn rough(m: &Model, bounds: [f64; 4], margin: bool, op: &ToolOp, cancel: &AtomicBool, prog: Progress) -> Result<Vec<Path>, String> {
+pub fn rough(m: &Model, bounds: [f64; 4], margin: bool, op: &ToolOp, zone: Option<&Zone>, cancel: &AtomicBool, prog: Progress) -> Result<Vec<Path>, String> {
     check(op)?;
     if !(op.step_down.is_finite() && op.step_down > 0.0) {
         return Err("invalid step down".into());
@@ -943,11 +1302,18 @@ pub fn rough(m: &Model, bounds: [f64; 4], margin: bool, op: &ToolOp, cancel: &At
     let a = op.allowance.max(0.0);
     // Abstand der Ringe: höchstens 0,9 × Radius, sonst bleiben zwischen den Ringen Reste stehen
     let s = op.step_over.min(0.9 * r).max(0.01);
-    let b = if margin { expand(bounds, r) } else { bounds };
-    let g = Grid::over(b, (s / 4.0).min(r / 4.0).max(0.05), 3e6);
+    let g = clear_grid(bounds, margin, r, s);
     // Aufmaß rundherum: Fräser um a dicker und a höher
     let cg = c.grown(a);
-    let d = height_field(m, &g, cg, a, cancel, &|f| prog(f * 0.5, "rough"))?;
+    let mut d = height_field(m, &g, cg, a, cancel, &|f| prog(f * 0.5, "rough"))?;
+    if let Some(q) = zone {
+        for (k, h) in d.iter_mut().enumerate() {
+            let [x, y] = g.xy(k % g.nx, k / g.nx);
+            if !q.at(x, y) {
+                *h = BLOCKED;
+            }
+        }
+    }
     let zs = layers(m.top, op.step_down, m.floor + a);
     let mut sc = m.scratch();
     let mut out = Vec::new();
@@ -984,32 +1350,7 @@ pub fn rough(m: &Model, bounds: [f64; 4], margin: bool, op: &ToolOp, cancel: &At
                 hi
             }
         };
-        let mut rings: Vec<Vec<P2>> = Vec::new();
-        for mut lp in contours(&f0, &g, 0.0, &mut refine) {
-            orient(&mut lp, &f0, &g);
-            rings.push(lp);
-        }
-        // weitere Ringe nach innen im Abstand s
-        let dist: Vec<f64> = distance_field(&inside, g.nx, g.ny).iter().map(|v| v * g.cell).collect();
-        let dmax = dist.iter().cloned().fold(0.0, f64::max);
-        let mut lvl = s + 0.5 * g.cell;
-        while lvl < dmax {
-            for mut lp in contours(&dist, &g, lvl, &mut |_, _, t| t) {
-                orient(&mut lp, &dist, &g);
-                rings.push(lp);
-            }
-            lvl += s;
-        }
-        let rings: Vec<Vec<P2>> = rings
-            .into_iter()
-            .map(|mut lp| {
-                lp.push(lp[0]);
-                let mut t = thin(&lp, (g.cell * 0.2).min(0.02));
-                t.pop();
-                t
-            })
-            .filter(|lp| lp.len() >= 2)
-            .collect();
+        let rings = area_rings(&g, &f0, &inside, s, &mut refine);
         let top = if k == 0 { m.top } else { zs[k - 1] };
         out.extend(link(rings, &d, &g, z, top, k as u32));
     }
@@ -1116,7 +1457,8 @@ fn refine_row(m: &Model, c: Cutter, sc: &mut Scratch, row: Vec<P3>, tol: f64) ->
 
 /// SCHLICHTEN: Zeilen über das Modell, Fräser folgt der Oberfläche (Drop-Cutter).
 /// Ohne Schruppen in Schichten (Zustellung) von oben, damit der Fräser nie die volle Tiefe auf einmal nimmt.
-pub fn finish(m: &Model, bounds: [f64; 4], margin: bool, op: &ToolOp, rough: Option<&ToolOp>, cancel: &AtomicBool, prog: Progress) -> Result<Vec<Path>, String> {
+#[allow(clippy::too_many_arguments)]
+pub fn finish(m: &Model, bounds: [f64; 4], margin: bool, op: &ToolOp, rough: Option<&ToolOp>, zone: Option<&Zone>, cancel: &AtomicBool, prog: Progress) -> Result<Vec<Path>, String> {
     check(op)?;
     let c = op.cutter();
     let r = c.r();
@@ -1127,6 +1469,7 @@ pub fn finish(m: &Model, bounds: [f64; 4], margin: bool, op: &ToolOp, rough: Opt
     let dirs: &[usize] = match op.dir.as_str() {
         "y" => &[1],
         "xy" => &[0, 1],
+        "angle" => &[],
         _ => &[0],
     };
     let mut lines_all: Vec<(usize, Vec<Vec<P3>>)> = Vec::new();
@@ -1184,6 +1527,9 @@ pub fn finish(m: &Model, bounds: [f64; 4], margin: bool, op: &ToolOp, rough: Opt
         }
         lines_all.push((pass, lines));
     }
+    if dirs.is_empty() {
+        lines_all.push((0, angled(m, c, b, s, sample, tol, op.angle, cancel, prog)?));
+    }
     let mut out = Vec::new();
     // Nach dem Schruppen steht über (x, y) noch Material bis zur tiefsten Schicht, in der der Schrupp-Fräser
     // dort hin durfte (gleiche Rechnung wie beim Schruppen); kam er nie hin: bis zur Oberkante
@@ -1199,7 +1545,13 @@ pub fn finish(m: &Model, bounds: [f64; 4], margin: bool, op: &ToolOp, rough: Opt
         if full.is_empty() {
             continue;
         }
-        let zmin = full.iter().map(|p| p[2]).fold(f64::INFINITY, f64::min);
+        // nur im Bereich: in Stücke teilen und die nächstgelegenen verbinden
+        let chains: Vec<Vec<P3>> = match zone {
+            None => vec![full],
+            Some(q) => chain(runs(&full, q), m, c, q, s, sample),
+        };
+        let Some(_) = chains.first() else { continue };
+        let zmin = chains.iter().flatten().map(|p| p[2]).fold(f64::INFINITY, f64::min);
         // Schichten: mit Schruppen nur eine (die Fläche), sonst von oben in Zustellungen
         let levels: Vec<f64> = match rough {
             Some(_) => vec![f64::NEG_INFINITY],
@@ -1214,14 +1566,166 @@ pub fn finish(m: &Model, bounds: [f64; 4], margin: bool, op: &ToolOp, rough: Opt
         };
         let mut prev_level = m.top;
         for (li, &lv) in levels.iter().enumerate() {
-            let pts: Vec<P3> = full.iter().map(|p| [p[0], p[1], p[2].max(lv)]).collect();
-            let pts = thin(&pts, tol);
-            let top = rough_top(pts[0][0], pts[0][1]).unwrap_or(prev_level).max(pts[0][2]);
-            out.push(Path { kind: 1, layer: (pass * 1000 + li) as u32, top, pts });
+            for full in &chains {
+                let pts: Vec<P3> = full.iter().map(|p| [p[0], p[1], p[2].max(lv)]).collect();
+                let pts = thin(&pts, tol);
+                let top = rough_top(pts[0][0], pts[0][1]).unwrap_or(prev_level).max(pts[0][2]);
+                out.push(Path { kind: 1, layer: (pass * 1000 + li) as u32, top, pts });
+            }
             prev_level = lv;
         }
     }
     Ok(out)
+}
+
+/// Zeilen in einem beliebigen Winkel (Grad gegen X): jede Zeile auf das Rechteck b gekürzt, Zickzack
+#[allow(clippy::too_many_arguments)]
+fn angled(m: &Model, c: Cutter, b: [f64; 4], s: f64, sample: f64, tol: f64, deg: f64, cancel: &AtomicBool, prog: Progress) -> Result<Vec<Vec<P3>>, String> {
+    let w = if deg.is_finite() { deg } else { 0.0 }.to_radians();
+    let (sn, cs) = w.sin_cos();
+    // u = entlang der Zeile, v = quer dazu
+    let quer = |x: f64, y: f64| -x * sn + y * cs;
+    let ends = [quer(b[0], b[1]), quer(b[2], b[1]), quer(b[2], b[3]), quer(b[0], b[3])];
+    let (v0, v1) = (ends.iter().copied().fold(f64::INFINITY, f64::min), ends.iter().copied().fold(f64::NEG_INFINITY, f64::max));
+    let nl = ((v1 - v0) / s).ceil().max(0.0) as usize + 1;
+    let sl = if nl > 1 { (v1 - v0) / (nl - 1) as f64 } else { 0.0 };
+    // Anfang und Ende der Zeile k im Rechteck (schon im Zickzack gedreht)
+    let line = |k: usize| -> Option<(P2, P2)> {
+        let v = v0 + k as f64 * sl;
+        let (ox, oy) = (-v * sn, v * cs);
+        let (mut t0, mut t1) = (f64::NEG_INFINITY, f64::INFINITY);
+        for (o, d, lo, hi) in [(ox, cs, b[0], b[2]), (oy, sn, b[1], b[3])] {
+            if d.abs() < 1e-12 {
+                if o < lo - 1e-9 || o > hi + 1e-9 {
+                    return None;
+                }
+            } else {
+                let (a, z) = ((lo - o) / d, (hi - o) / d);
+                t0 = t0.max(a.min(z));
+                t1 = t1.min(a.max(z));
+            }
+        }
+        if !(t1 - t0 > 1e-6) {
+            return None;
+        }
+        let p = |t: f64| [(ox + t * cs).clamp(b[0], b[2]), (oy + t * sn).clamp(b[1], b[3])];
+        Some(if k % 2 == 0 { (p(t0), p(t1)) } else { (p(t1), p(t0)) })
+    };
+    let done = std::sync::atomic::AtomicUsize::new(0);
+    let rows: Vec<Option<Vec<P3>>> = (0..nl)
+        .into_par_iter()
+        .map_init(
+            || m.scratch(),
+            |sc, k| {
+                if cancel.load(Ordering::Relaxed) {
+                    return None;
+                }
+                let Some((p, q)) = line(k) else { return Some(vec![]) };
+                let mut along = |p: P2, q: P2, from: usize| -> Vec<P3> {
+                    let n = ((q[0] - p[0]).hypot(q[1] - p[1]) / sample).ceil().max(1.0) as usize;
+                    let row = (from..=n)
+                        .map(|i| {
+                            let t = i as f64 / n as f64;
+                            let (x, y) = (p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t);
+                            [x, y, m.drop(x, y, c, sc)]
+                        })
+                        .collect();
+                    refine_row(m, c, sc, row, tol)
+                };
+                let mut row = along(p, q, 0);
+                if let Some((n, _)) = (k + 1 < nl).then(|| line(k + 1)).flatten() {
+                    let l = along(q, n, 1);
+                    row.extend(l);
+                }
+                let d = done.fetch_add(1, Ordering::Relaxed) + 1;
+                if d % 8 == 0 {
+                    prog(d as f64 / nl as f64, "finish");
+                }
+                Some(row)
+            },
+        )
+        .collect();
+    rows.into_iter().map(|r| r.ok_or_else(|| CANCELLED.to_string())).collect()
+}
+/// Bahn am Rand des Bereichs teilen
+fn runs(full: &[P3], z: &Zone) -> Vec<Vec<P3>> {
+    let mut out: Vec<Vec<P3>> = Vec::new();
+    let mut cur: Vec<P3> = Vec::new();
+    for p in full {
+        if z.at(p[0], p[1]) {
+            cur.push(*p);
+        } else if !cur.is_empty() {
+            out.push(std::mem::take(&mut cur));
+        }
+    }
+    out.push(cur);
+    out.retain(|r| r.len() > 1);
+    out
+}
+/// Stücke in kurzer Reihenfolge; wo das nächste gleich nebenan anfängt, auf der Oberfläche weiterfahren statt abheben
+fn chain(mut runs: Vec<Vec<P3>>, m: &Model, c: Cutter, z: &Zone, s: f64, sample: f64) -> Vec<Vec<P3>> {
+    const GREEDY: usize = 6000;
+    let near = 2.0 * s + 2.0 * sample;
+    let mut sc = m.scratch();
+    let mut out: Vec<Vec<P3>> = Vec::new();
+    let greedy = runs.len() <= GREEDY;
+    if !greedy {
+        runs.reverse();
+    }
+    let d2 = |a: &P3, b: &P3| (a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2);
+    while !runs.is_empty() {
+        let next = match out.last().and_then(|r| r.last()) {
+            Some(e) if greedy => {
+                // nächster Anfang oder nächstes Ende
+                let (mut best, mut bi, mut rev) = (f64::INFINITY, 0, false);
+                for (i, r) in runs.iter().enumerate() {
+                    for (p, back) in [(&r[0], false), (&r[r.len() - 1], true)] {
+                        let d = d2(e, p);
+                        if d < best - 1e-12 {
+                            (best, bi, rev) = (d, i, back);
+                        }
+                    }
+                }
+                let mut r = runs.remove(bi);
+                if rev {
+                    r.reverse();
+                }
+                r
+            }
+            _ if greedy => runs.remove(0),
+            _ => runs.pop().unwrap(),
+        };
+        let join = out.last().and_then(|r| r.last()).copied().and_then(|e| {
+            let l = d2(&e, &next[0]).sqrt();
+            if l > near {
+                return None;
+            }
+            let n = (l / sample).ceil().max(1.0) as usize;
+            let mut mid = Vec::new();
+            for k in 1..n {
+                let t = k as f64 / n as f64;
+                let (x, y) = (e[0] + (next[0][0] - e[0]) * t, e[1] + (next[0][1] - e[1]) * t);
+                if !z.at(x, y) {
+                    return None;
+                }
+                mid.push([x, y, m.drop(x, y, c, &mut sc)]);
+            }
+            Some(mid)
+        });
+        match (join, out.last_mut()) {
+            (Some(mid), Some(l)) => {
+                // der Übergang selbst: an steilen Stellen genau
+                let mut part = vec![*l.last().unwrap()];
+                part.extend(mid);
+                part.push(next[0]);
+                let part = refine_row(m, c, &mut sc, part, 0.01);
+                l.extend(&part[1..]);
+                l.extend(&next[1..]);
+            }
+            _ => out.push(next),
+        }
+    }
+    out
 }
 
 // =====================================================================
@@ -1597,11 +2101,13 @@ mod tests {
         Job {
             place: Place { x0: 10.0, y0: 10.0, size_x: 40.0, size_y: 40.0, height: 10.0 },
             margin: true,
-            rough: rough.then(|| ToolOp { ball: false, diameter: 6.0, step_down: 3.0, step_over: 2.5, allowance: 0.5, dir: String::new(), tolerance: 0.01, taper_angle: 0.0, tip_dia: 0.0 }),
-            finish: finish.then(|| ToolOp { ball: true, diameter: 3.0, step_down: 2.0, step_over: 0.5, allowance: 0.0, dir: "x".into(), tolerance: 0.01, taper_angle: 0.0, tip_dia: 0.0 }),
+            rough: rough.then(|| ToolOp { ball: false, diameter: 6.0, step_down: 3.0, step_over: 2.5, allowance: 0.5, dir: String::new(), tolerance: 0.01, taper_angle: 0.0, tip_dia: 0.0, ..Default::default() }),
+            finish: finish.then(|| ToolOp { ball: true, diameter: 3.0, step_down: 2.0, step_over: 0.5, allowance: 0.0, dir: "x".into(), tolerance: 0.01, taper_angle: 0.0, tip_dia: 0.0, ..Default::default() }),
             stock_top: 0.0,
             floor: None,
             bounds: None,
+            faces: vec![],
+            faces_more: 0.0,
         }
     }
 
@@ -1675,11 +2181,13 @@ mod tests {
         let j = Job {
             place: Place { x0: 0.0, y0: 0.0, size_x: w, size_y: h, height: depth },
             margin: false,
-            rough: Some(ToolOp { ball: false, diameter: 4.0, step_down: 1.5, step_over: 1.6, allowance: 0.3, dir: String::new(), tolerance: 0.0, taper_angle: 0.0, tip_dia: 0.0 }),
-            finish: Some(ToolOp { ball: true, diameter: 2.0 * r, step_down: 0.0, step_over: 0.4, allowance: 0.0, dir: "x".into(), tolerance: 0.02, taper_angle: 0.0, tip_dia: 0.0 }),
+            rough: Some(ToolOp { ball: false, diameter: 4.0, step_down: 1.5, step_over: 1.6, allowance: 0.3, dir: String::new(), tolerance: 0.0, taper_angle: 0.0, tip_dia: 0.0, ..Default::default() }),
+            finish: Some(ToolOp { ball: true, diameter: 2.0 * r, step_down: 0.0, step_over: 0.4, allowance: 0.0, dir: "x".into(), tolerance: 0.02, taper_angle: 0.0, tip_dia: 0.0, ..Default::default() }),
             stock_top: 0.0,
             floor: None,
             bounds: None,
+            faces: vec![],
+            faces_more: 0.0,
         };
         // Wie im Dialog: Oberkante 0, Unterkante wird von place() genau auf `height` gestreckt
         let cancel = AtomicBool::new(false);
@@ -1751,5 +2259,221 @@ mod tests {
         let tris = hemisphere(20.0, 64, 24);
         let cancel = AtomicBool::new(true);
         assert_eq!(compute(&tris, &job(true, true), &cancel, &|_, _| {}).unwrap_err(), CANCELLED);
+    }
+
+    // ---- Flächen wählen, Rundungen, ebene Flächen, Winkel
+
+    fn quad(a: P3, b: P3, c: P3, d: P3) -> [Tri; 2] {
+        [[a, b, c], [a, c, d]]
+    }
+    /// Platte 40 × 20: links eben auf 0, in der Mitte (x 15…25) schräg auf −6, rechts eben auf −6; Boden bei −10
+    fn ramp_model() -> Vec<Tri> {
+        let strip = |x0: f64, z0: f64, x1: f64, z1: f64| quad([x0, 0.0, z0], [x1, 0.0, z1], [x1, 20.0, z1], [x0, 20.0, z0]);
+        let mut t = vec![];
+        t.extend(strip(0.0, 0.0, 15.0, 0.0)); // 0, 1
+        t.extend(strip(15.0, 0.0, 25.0, -6.0)); // 2, 3
+        t.extend(strip(25.0, -6.0, 40.0, -6.0)); // 4, 5
+        t.extend(strip(0.0, -10.0, 40.0, -10.0)); // 6, 7 Boden
+        t
+    }
+    fn ramp_job() -> Job {
+        Job {
+            place: Place { x0: 0.0, y0: 0.0, size_x: 40.0, size_y: 20.0, height: 10.0 },
+            margin: false,
+            rough: Some(ToolOp { diameter: 4.0, step_down: 2.5, step_over: 1.5, allowance: 0.5, ..Default::default() }),
+            finish: Some(ToolOp { ball: true, diameter: 3.0, step_over: 0.5, dir: "x".into(), tolerance: 0.01, ..Default::default() }),
+            stock_top: 0.0,
+            floor: None,
+            bounds: None,
+            faces: vec![],
+            faces_more: 0.0,
+        }
+    }
+    fn run(j: &Job) -> Vec<Path> {
+        compute(&ramp_model(), j, &AtomicBool::new(false), &|_, _| {}).unwrap()
+    }
+    /// kein Punkt (und keine Zwischenstelle) tiefer als das Modell
+    fn no_gouge(paths: &[Path], j: &Job) {
+        let m = Model::new(place(&ramp_model(), &j.place), -j.place.height);
+        let mut sc = m.scratch();
+        for p in paths {
+            // eine Spur dünner geprüft: genau am Rand berührt der Fräser eine Wand nur (kein Eingriff)
+            let c = if p.kind == 0 { j.rough.as_ref().unwrap().cutter() } else { j.finish.as_ref().unwrap().cutter() }.grown(-0.005);
+            for w in p.pts.windows(2) {
+                for k in 0..=4 {
+                    let t = k as f64 / 4.0;
+                    let q = [0, 1, 2].map(|a| w[0][a] + (w[1][a] - w[0][a]) * t);
+                    let h = m.drop(q[0], q[1], c, &mut sc);
+                    assert!(q[2] >= h - 0.06, "{q:?} unter {h} (Art {})", p.kind);
+                }
+            }
+        }
+    }
+
+    /// Von beiden Seiten (twoside3d.rs): jede Seite bleibt über dem Modell und den Stegen, zusammen wird das Teil bis auf
+    /// die Stege frei
+    #[test]
+    fn both_sides_free_the_part() {
+        use crate::twoside3d::{side, Two};
+        // Doppelpyramide 30 × 20 × 12, breiteste Stelle auf halber Höhe
+        let ring = [[0.0, 0.0, 6.0], [30.0, 0.0, 6.0], [30.0, 20.0, 6.0], [0.0, 20.0, 6.0]];
+        let (top, low) = ([15.0, 10.0, 12.0], [15.0, 10.0, 0.0]);
+        let mut pos = vec![];
+        for i in 0..4 {
+            let (a, b) = (ring[i], ring[(i + 1) % 4]);
+            pos.extend([a, b, top, b, a, low].iter().flatten());
+        }
+        let at = [100.0, 50.0, 30.0, 20.0, 12.0];
+        let (thick, part, over) = (16.0, 8.0, 0.5);
+        for lr in [true, false] {
+            let two = Two { back: false, lr, thick, under: 2.0, part, overlap: over, tabs: 2, tab_w: 6.0, tab_h: 3.0, reach: 4.0 };
+            let mut depth = vec![];
+            for back in [false, true] {
+                let s = side(&pos, at, &Two { back, ..two.clone() }).unwrap();
+                assert_eq!(s.tabs, 2);
+                let mut j = ramp_job();
+                let p = s.place;
+                j.place = Place { x0: p[0], y0: p[1], size_x: p[2], size_y: p[3], height: p[4] };
+                (j.margin, j.stock_top, j.floor, j.bounds) = (true, s.stock_top, Some(s.floor), Some(s.bounds));
+                let paths = compute(&s.tris, &j, &AtomicBool::new(false), &|_, _| {}).unwrap();
+                let m = Model::new(place(&s.tris, &j.place), s.floor);
+                let mut sc = m.scratch();
+                let (fine, thick_tool) = (Cutter::Ball(1.495), Cutter::Flat(1.995));
+                let mut deepest = f64::INFINITY;
+                for q in paths.iter().flat_map(|p| p.pts.iter().map(move |q| (p.kind, q))) {
+                    let c = if q.0 == 0 { thick_tool } else { fine };
+                    assert!(q.1[2] >= m.drop(q.1[0], q.1[1], c, &mut sc) - 0.06, "{q:?}");
+                    // höchstens einen Fräser breit neben dem Modell (und etwas Raster)
+                    assert!(q.1[0] > 100.0 - 2.3 && q.1[0] < 130.0 + 2.3 && q.1[1] > 50.0 - 2.3 && q.1[1] < 70.0 + 2.3, "{q:?}");
+                    deepest = deepest.min(q.1[2] - s.stock_top);
+                }
+                depth.push(-deepest);
+            }
+            // beide Seiten zusammen gehen durch das Material
+            assert!((depth[0] - (part + over)).abs() < 1e-6 && (depth[1] - (thick - part + over)).abs() < 1e-6, "{depth:?}");
+        }
+    }
+
+    #[test]
+    fn flat_areas_are_cleared_to_size() {
+        let mut j = ramp_job();
+        let before = run(&j);
+        j.rough.as_mut().unwrap().flats = true;
+        let after = run(&j);
+        let extra: Vec<&Path> = after.iter().filter(|p| p.layer >= 10_000 && p.kind == 0).collect();
+        assert!(!extra.is_empty());
+        assert_eq!(after.len(), before.len() + extra.len());
+        for p in &extra {
+            // nur die untere Ebene (die obere liegt auf Z 0 = Material-Oberkante), Fräser bleibt vor der Schräge
+            assert!(p.pts.iter().all(|q| (q[2] + 6.0).abs() < 1e-9 && q[0] >= 25.0 && q[0] <= 40.5), "{:?}", p.pts);
+            // Schruppen ging bis −5: dort steht noch Material
+            assert!((p.top + 5.0).abs() < 1e-9, "{}", p.top);
+        }
+        let xmin = extra.iter().flat_map(|p| &p.pts).map(|q| q[0]).fold(f64::INFINITY, f64::min);
+        // Schaftfräser Ø 4 stößt erst an der Schräge an: Mitte bei 25 + 2
+        assert!((xmin - 27.0).abs() < 0.3, "{xmin}");
+        no_gouge(&after, &j);
+    }
+
+    #[test]
+    fn only_the_slope_is_finished() {
+        let mut j = ramp_job();
+        j.finish.as_mut().unwrap().curved = true;
+        let p = run(&j);
+        let fin: Vec<&Path> = p.iter().filter(|p| p.kind == 1).collect();
+        assert!(!fin.is_empty());
+        for q in fin.iter().flat_map(|p| &p.pts) {
+            // Schräge 15…25, dazu der Fräserradius 1,5 und etwas Raster
+            assert!(q[0] > 15.0 - 1.5 - 0.8 && q[0] < 25.0 + 1.5 + 0.8, "{q:?}");
+        }
+        // jede Stelle der Schräge kommt dran (Zeilenabstand 0,5)
+        let l: f64 = fin.iter().flat_map(|p| p.pts.windows(2)).filter(|w| (w[1][1] - w[0][1]).abs() < 1e-9).map(|w| (w[1][0] - w[0][0]).abs()).sum();
+        assert!(l > 41.0 * 10.0, "{l}");
+        // wenige Anfahrten: Zeilen hängen zusammen
+        assert!(fin.len() < 5, "{}", fin.len());
+        no_gouge(&p, &j);
+    }
+
+    #[test]
+    fn only_selected_faces_are_milled() {
+        let mut j = ramp_job();
+        j.faces = vec![4, 5];
+        let p = run(&j);
+        assert!(p.iter().any(|q| q.kind == 0) && p.iter().any(|q| q.kind == 1));
+        for q in p.iter().flat_map(|p| &p.pts) {
+            assert!(q[0] > 24.5 && q[0] < 40.5 && q[1] > -0.5 && q[1] < 20.5, "{q:?}");
+        }
+        no_gouge(&p, &j);
+        // 3 mm über den Rand hinaus
+        j.faces_more = 3.0;
+        let x = run(&j).iter().flat_map(|p| p.pts.clone()).map(|q| q[0]).fold(f64::INFINITY, f64::min);
+        assert!((x - 22.0).abs() < 0.6, "{x}");
+        // größerer Schlicht-Fräser: das Schruppen räumt ihm den Platz frei
+        j.faces_more = 0.0;
+        j.finish.as_mut().unwrap().diameter = 8.0;
+        let p = run(&j);
+        let min = |k: u32| p.iter().filter(|p| p.kind == k).flat_map(|p| &p.pts).map(|q| q[0]).fold(f64::INFINITY, f64::min);
+        assert!((min(1) - min(0) - 2.0).abs() < 0.6, "{} {}", min(1), min(0));
+        // was nicht zu sehen ist (Boden unter dem Modell), geht nicht
+        j.faces = vec![6, 7];
+        assert_eq!(compute(&ramp_model(), &j, &AtomicBool::new(false), &|_, _| {}).unwrap_err(), "no area");
+    }
+
+    #[test]
+    fn rows_at_an_angle() {
+        let mut j = ramp_job();
+        j.finish.as_mut().unwrap().dir = "angle".into();
+        for deg in [0.0, 30.0, 90.0, -45.0, 135.0] {
+            j.finish.as_mut().unwrap().angle = deg;
+            let p = run(&j);
+            let f: Vec<&Path> = p.iter().filter(|p| p.kind == 1).collect();
+            assert_eq!(f.len(), 1, "{deg}");
+            for q in &f[0].pts {
+                assert!(q[0] >= -1e-9 && q[0] <= 40.0 + 1e-9 && q[1] >= -1e-9 && q[1] <= 20.0 + 1e-9, "{q:?}");
+            }
+            // die langen Stücke laufen in der gewünschten Richtung
+            let (s, c) = f64::to_radians(deg).sin_cos();
+            let (mut along, mut other) = (0.0, 0.0);
+            for w in f[0].pts.windows(2) {
+                let (dx, dy) = (w[1][0] - w[0][0], w[1][1] - w[0][1]);
+                let l = dx.hypot(dy);
+                if (dx * s - dy * c).abs() < 1e-6 * l.max(1e-9) + 1e-9 {
+                    along += l;
+                } else {
+                    other += l;
+                }
+            }
+            // 40 × 20 mm bei 0,5 mm Abstand: etwa 1600 mm
+            assert!(along > 1500.0 && along < 1750.0, "{deg}: {along}");
+            assert!(other < 160.0, "{deg}: {other}");
+            no_gouge(&p, &j);
+        }
+        // 0 Grad = Zeilen in X
+        j.finish.as_mut().unwrap().angle = 0.0;
+        let a = run(&j);
+        j.finish.as_mut().unwrap().dir = "x".into();
+        let b = run(&j);
+        let len = |p: &[Path]| p.iter().filter(|p| p.kind == 1).flat_map(|p| p.pts.windows(2)).map(|w| (w[1][0] - w[0][0]).hypot(w[1][1] - w[0][1])).sum::<f64>();
+        assert!((len(&a) - len(&b)).abs() < 0.5, "{} {}", len(&a), len(&b));
+    }
+
+    #[test]
+    fn all_options_together() {
+        let mut j = ramp_job();
+        j.margin = true;
+        j.rough.as_mut().unwrap().flats = true;
+        let f = j.finish.as_mut().unwrap();
+        f.curved = true;
+        f.dir = "angle".into();
+        f.angle = 25.0;
+        let p = run(&j);
+        assert!(p.iter().filter(|p| p.kind == 1).all(|p| p.pts.len() > 1));
+        no_gouge(&p, &j);
+        // nur Schlichten, in Schichten von oben
+        j.rough = None;
+        j.finish.as_mut().unwrap().step_down = 2.0;
+        let p = run(&j);
+        assert!(p.iter().all(|p| p.kind == 1));
+        assert!(p.iter().map(|p| p.layer).max().unwrap() >= 2);
     }
 }
