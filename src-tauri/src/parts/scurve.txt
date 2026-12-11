@@ -1,0 +1,24 @@
+# S-curve: two arcs that run into each other
+title "@tpl.part.scurve"
+slider w = 150, 5, 2000, 1, "@tpl.p.w"
+slider h = 80, 5, 2000, 1, "@tpl.p.h"
+slider t = 15, 0, 300, 0.5, "@tpl.p.band"
+
+r = (w ^ 2 + h ^ 2) / (4 * h)
+a = 2 * atan(h / w)
+if t = 0
+  online open path
+    arc 0, r, 2 * r, -90, -90 + a
+    arc w, h - r, 2 * r, 90 + a, 90
+  end
+else
+  outside path
+    arc 0, r, 2 * r + t, -90, -90 + a
+    arc w, h - r, 2 * r - t, 90 + a, 90
+    arc w, h - r, 2 * r + t, 90, 90 + a
+    arc 0, r, 2 * r - t, -90 + a, -90
+  end
+end
+if t >= 2 * r
+  warn "@tpl.warn.curve"
+end

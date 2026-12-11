@@ -2215,3 +2215,21 @@ svg.gen-stage, canvas.gen-stage { width: 100%; height: auto !important; }
 .mag-table .btn-compact { width: auto; }
 .mag-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 8px 22px; }
 .mag-cols > div { display: flex; flex-direction: column; gap: 7px; }
+
+/* Parts and own generators: slider rows, template editor */
+.own-dlg .gen-right > .box-prev { min-height: 220px !important; }
+.own-dlg .own-row > span { flex: 1 1 0; min-width: 0; }
+.own-dlg .own-range { flex: 0 1 110px; width: 110px; min-width: 60px; padding: 0; }
+.gen-left .dlg-row > input.own-num { flex: 0 0 72px; width: 72px !important; text-align: right; }
+.own-btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.own-btns input { flex: 1 1 140px; min-width: 0; }
+.own-editor textarea.macro-code { width: 100%; height: 170px; min-height: 90px; padding: 8px 10px; tab-size: 2; font-size: 0.8rem; line-height: 1.45; text-align: left; white-space: pre; overflow: auto; background: var(--bg-input); color: inherit; border: 1px solid var(--border-color); border-radius: 6px; }
+.own-help pre { white-space: pre-wrap; font-family: var(--font-mono); font-size: 0.74rem; line-height: 1.5; margin: 6px 0 0; max-height: 220px; overflow-y: auto; }
+.own-msg:empty { display: none; }
+
+/* Calculating in number fields */
+input.calc-on { outline: 2px solid var(--accent-color); outline-offset: -1px; }
+#calc-hint { position: fixed; z-index: 100000; padding: 3px 8px; border-radius: 6px; background: var(--accent-color); color: #fff; font-size: 0.78rem; pointer-events: none; white-space: nowrap; }
+#calc-hint.bad { background: #b3261e; }
+.names-list { display: flex; flex-direction: column; gap: 4px; max-height: 45vh; overflow-y: auto; }
+.names-new input { min-width: 0; flex: 1 1 0; }

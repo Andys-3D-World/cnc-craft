@@ -29,6 +29,7 @@ export interface TextParams {
   align: "left" | "center" | "right";
   lineSpacing: number;   // Zeilenabstand in % der Großbuchstaben-Höhe
   letterSpacing: number; // zusätzlicher Buchstabenabstand in mm
+  widthMm?: number;      // feste Breite, längere Zeilen brechen um (0 = aus)
 }
 
 export const TEXT_DEFAULTS: TextParams = {
@@ -39,7 +40,8 @@ export const TEXT_DEFAULTS: TextParams = {
   italic: false,
   align: "left",
   lineSpacing: 170,
-  letterSpacing: 0
+  letterSpacing: 0,
+  widthMm: 0
 };
 
 let redrawHook: () => void = () => {};

@@ -1,0 +1,28 @@
+# Pipe clamp in two halves. The screws go through the ears: drill those holes by hand from the side
+title "@tpl.part.clamp"
+slider d = 32, 3, 500, 0.5, "@tpl.p.pipe"
+slider wall = 8, 2, 100, 0.5, "@tpl.p.wall"
+slider ear = 18, 4, 200, 0.5, "@tpl.p.ear"
+slider eh = 8, 2, 100, 0.5, "@tpl.p.earh"
+slider gap = 2, 0, 20, 0.1, "@tpl.p.gap"
+slider r = 2, 0, 30, 0.5, "@tpl.p.round"
+switch two = 1, "@tpl.p.two"
+
+do = d + 2 * wall
+w = do + 2 * ear
+eh = min(eh, do / 2 - gap / 2)
+for k = 0 to two
+  move 0, -k * (do / 2 + 8)
+  join
+    circle 0, 0, do
+    rect 0, gap / 2 + eh / 2, w, eh
+    minus rect 0, gap / 2 - do, w + 20, 2 * do
+    round r
+    minus circle 0, 0, d
+  end
+end
+
+warn "@tpl.warn.clamp"
+if d / 2 <= gap / 2
+  warn "@tpl.warn.web"
+end

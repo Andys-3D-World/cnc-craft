@@ -1174,7 +1174,7 @@ fn run_node(kind: &str, node_id: &str, i: &Map<String, Value>, p: &Map<String, V
             // Text-Einstellungen an jeder Form (wie textShapes in textTool.ts mit TEXT_DEFAULTS)
             let data = json!({ "text": text, "font": SINGLE_LINE_FONT, "heightMm": height_mm, "bold": truthy(p.get("bold")), "italic": false,
                 "align": "left", "lineSpacing": 170, "letterSpacing": letter_spacing });
-            let t = singleline::trace(&singleline::TextParams { text, height_mm, italic: false, align: "left".into(), line_spacing: 170.0, letter_spacing });
+            let t = singleline::trace(&singleline::TextParams { text, height_mm, width_mm: 0.0, italic: false, align: "left".into(), line_spacing: 170.0, letter_spacing });
             let gid = new_id("text-");
             let mut extra = group_extra(&gid);
             extra.insert("textData".into(), data);

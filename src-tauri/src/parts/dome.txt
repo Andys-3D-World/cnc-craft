@@ -1,0 +1,28 @@
+# Arch: straight below, half round on top
+title "@tpl.part.dome"
+slider w = 80, 5, 2000, 1, "@tpl.p.w"
+slider h = 120, 5, 3000, 1, "@tpl.p.h"
+slider r = 5, 0, 200, 0.5, "@tpl.p.rbottom"
+slider frame = 0, 0, 500, 0.5, "@tpl.p.frame"
+
+s = max(h - w / 2, 0)
+r = min(r, min(s, w / 2))
+outside path
+  arc w / 2 - r, r, 2 * r, 270, 360
+  arc 0, s, w, 0, 180
+  arc -w / 2 + r, r, 2 * r, 180, 270
+end
+if frame > 0 and frame < min(w / 2, s)
+  inside path
+    to w / 2 - frame, frame
+    arc 0, s, w - 2 * frame, 0, 180
+    to -w / 2 + frame, frame
+  end
+end
+
+if h < w / 2
+  warn "@tpl.warn.arch"
+end
+if frame > 0 and frame >= min(w / 2, s)
+  warn "@tpl.warn.frame"
+end

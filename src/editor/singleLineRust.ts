@@ -9,7 +9,7 @@ import type { TextParams, TracedText } from "./textTool";
 
 /** Einstellungen, die Rust braucht (wie `singleline::TextParams`) */
 export const singleLineParams = (p: TextParams) =>
-  ({ text: p.text, heightMm: p.heightMm, italic: !!p.italic, align: p.align, lineSpacing: p.lineSpacing, letterSpacing: p.letterSpacing });
+  ({ text: p.text, heightMm: p.heightMm, italic: !!p.italic, align: p.align, lineSpacing: p.lineSpacing, letterSpacing: p.letterSpacing, ...(p.widthMm ? { widthMm: p.widthMm } : {}) });
 
 /** Ergebnis zum Vergleichen: die Linien so, wie sie als JSON aussehen */
 export const singleLineSummary = (t: TracedText) => JSON.parse(JSON.stringify(t));

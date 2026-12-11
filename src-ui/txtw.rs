@@ -75,6 +75,7 @@ struct Els {
     height: HtmlInputElement,
     line: HtmlInputElement,
     letter: HtmlInputElement,
+    width: HtmlInputElement,
     bold: HtmlInputElement,
     italic: HtmlInputElement,
     align: HtmlSelectElement,
@@ -117,6 +118,7 @@ fn read(x: &X) -> JsValue {
             50f64.max(pf_or(&e.line.value(), num(&x.defaults, "lineSpacing"))).into(),
         ),
         ("letterSpacing", pf_or(&e.letter.value(), 0.0).into()),
+        ("widthMm", 0f64.max(pf_or(&e.width.value(), 0.0)).into()),
     ])
 }
 
@@ -270,6 +272,7 @@ pub fn text_open(host: JsValue) -> Result<(), JsValue> {
     };
     let ch = move |_| xv.with_value(later);
     let font0 = get(&init, "font");
+    let width0 = jstr(&JsValue::from(Some(num(&init, "widthMm")).filter(|v| v.is_finite()).unwrap_or(0.0)));
     dlg::open(move || {
         let t = |k: &str| h.t(k);
         view! {
@@ -293,6 +296,8 @@ pub fn text_open(host: JsValue) -> Result<(), JsValue> {
                             <input id="txt-line" type="number" min="50" step="5" value=jstr(&get(&init, "lineSpacing")) on:input=ch on:change=ch/></label>
                         <label>{t("text.letterSpacing")}
                             <input id="txt-letter" type="number" step="0.1" value=jstr(&get(&init, "letterSpacing")) on:input=ch on:change=ch/></label>
+                        <label data-tip=t("text.widthTip")>{t("text.width")}
+                            <input id="txt-width" type="number" min="0" step="5" value=width0 on:input=ch on:change=ch/></label>
                     </div>
                     <div class="txt-row">
                         <label class="txt-check"><input id="txt-bold" type="checkbox" checked=get(&init, "bold").is_truthy() on:input=ch on:change=ch/>" "<b>{t("text.bold")}</b></label>
@@ -323,6 +328,7 @@ pub fn text_open(host: JsValue) -> Result<(), JsValue> {
             height: el("txt-height")?,
             line: el("txt-line")?,
             letter: el("txt-letter")?,
+            width: el("txt-width")?,
             bold: el("txt-bold")?,
             italic: el("txt-italic")?,
             align: el("txt-align")?,

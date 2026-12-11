@@ -30,7 +30,7 @@ import { openFoldBoxDialog } from "./foldBoxGen";
 import { openShapeBoxDialog } from "./shapeBoxGen";
 import { openFamilyDialog } from "./familyGen";
 import { openCandyHolderDialog } from "./candyHolderGen";
-import { openVentDialog } from "./ventGen";
+import { openVentDialog, openOwnDialog } from "./ventGen";
 import { openBirthLetterDialog } from "./birthLetterGen";
 import { openLetterTopperDialog } from "./letterTopperGen";
 import { openPuzzleDialog } from "./puzzleGen";
@@ -49,7 +49,7 @@ type Open = (log: Log, done: () => void) => void;
 const GENERATORS: Record<string, Open> = {
   box: openBoxDialog, mandala: openMandalaDialog, birdhouse: openBirdhouseDialog, ornament: openOrnamentDialog,
   gear: openGearDialog, hinge: openHingeDialog, scale: openScaleDialog, joint: openJointDialog, shelf: openShelfDialog,
-  divider: openDividerDialog, vent: openVentDialog, birth: openBirthLetterDialog, letterTopper: openLetterTopperDialog,
+  divider: openDividerDialog, vent: openVentDialog, own: openOwnDialog, birth: openBirthLetterDialog, letterTopper: openLetterTopperDialog,
   puzzle: openPuzzleDialog, wordTiles: openWordTilesDialog, shadowBox: openShadowBoxDialog, slotOrnament: openSlotOrnamentDialog,
   name: openNameGenerator, materialTest: openMaterialTestDialog, foldBox: openFoldBoxDialog, candyHolder: openCandyHolderDialog,
   testCard: openTestCardDialog, shapeBox: openShapeBoxDialog, family: openFamilyDialog,

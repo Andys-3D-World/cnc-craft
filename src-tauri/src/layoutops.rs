@@ -259,6 +259,26 @@ pub fn grid_offsets(cols: f64, rows: f64, step_x: f64, step_y: f64) -> Vec<Value
     out
 }
 
+/// Versetzt: jede zweite Reihe um einen halben Schritt nach rechts (Ziegel, Waben)
+pub fn staggered_offsets(cols: f64, rows: f64, step_x: f64, step_y: f64) -> Vec<Value> {
+    let mut out = grid_offsets(cols, rows, step_x, step_y);
+    for q in &mut out {
+        if q["row"].as_f64().unwrap_or(0.0) % 2.0 == 1.0 {
+            q["dx"] = json!(q["dx"].as_f64().unwrap_or(0.0) + step_x / 2.0);
+        }
+    }
+    out
+}
+
+/// Waben: Reihen so dicht, dass sich runde Teile in den Lücken der Reihe davor berühren würden (bei Abstand 0).
+/// Höhere Teile (Sechseck mit Spitze nach oben) brauchen drei Viertel ihrer Höhe.
+fn honey_steps(spacing: &str, size_x: f64, size_y: f64, gap: f64) -> (f64, f64) {
+    let k = 3f64.sqrt() / 2.0;
+    let step = grid_step(spacing, size_x, gap);
+    let row = step * k;
+    (step, if spacing == "gap" { row.max(size_y * 0.75 + gap * k) } else { row })
+}
+
 /// Winkelschritt: voller Kreis = gleichmäßig verteilt ohne Doppel am Ende, Teilkreis = von Anfang bis Ende
 fn polar_step(count: f64, total_rad: f64) -> f64 {
     if count < 2.0 {
@@ -310,6 +330,34 @@ pub enum Job {
         cols: f64,
         rows: f64,
     },
+    /// jede zweite Reihe versetzt, Abstand in X und Y wie beim Raster
+    #[serde(rename = "brick")]
+    Brick {
+        spacing: String,
+        #[serde(rename = "sizeX")]
+        size_x: f64,
+        #[serde(rename = "sizeY")]
+        size_y: f64,
+        #[serde(rename = "gapX")]
+        gap_x: f64,
+        #[serde(rename = "gapY")]
+        gap_y: f64,
+        cols: f64,
+        rows: f64,
+    },
+    /// jede zweite Reihe versetzt, der Abstand der Reihen ergibt sich aus gapX
+    #[serde(rename = "honey")]
+    Honey {
+        spacing: String,
+        #[serde(rename = "sizeX")]
+        size_x: f64,
+        #[serde(rename = "sizeY")]
+        size_y: f64,
+        #[serde(rename = "gapX")]
+        gap_x: f64,
+        cols: f64,
+        rows: f64,
+    },
     #[serde(rename = "polar")]
     Polar {
         count: f64,
@@ -341,6 +389,13 @@ pub fn run(job: &Job) -> Value {
         Job::Grid { spacing, size_x, size_y, gap_x, gap_y, cols, rows } => {
             json!(grid_offsets(*cols, *rows, grid_step(spacing, *size_x, *gap_x), grid_step(spacing, *size_y, *gap_y)))
         }
+        Job::Brick { spacing, size_x, size_y, gap_x, gap_y, cols, rows } => {
+            json!(staggered_offsets(*cols, *rows, grid_step(spacing, *size_x, *gap_x), grid_step(spacing, *size_y, *gap_y)))
+        }
+        Job::Honey { spacing, size_x, size_y, gap_x, cols, rows } => {
+            let (sx, sy) = honey_steps(spacing, *size_x, *size_y, *gap_x);
+            json!(staggered_offsets(*cols, *rows, sx, sy))
+        }
         Job::Polar { count, cx, cy, from, total_rad } => json!(polar_placements(*count, *cx, *cy, *from, *total_rad)),
     }
 }
@@ -351,6 +406,32 @@ mod tests {
     use crate::ornament::exact_diff;
     use flate2::read::GzDecoder;
     use std::io::Read;
+
+    fn spots(job: Value) -> Vec<(f64, f64)> {
+        let r = run(&serde_json::from_value::<Job>(job).unwrap());
+        r.as_array().unwrap().iter().map(|q| (q["dx"].as_f64().unwrap(), q["dy"].as_f64().unwrap())).collect()
+    }
+
+    /// von Hand: Teile 10 × 4 mit 2 mm Luft, 2 Spalten, 3 Reihen → Schritt 12 und 6, die mittlere Reihe um 6 versetzt
+    #[test]
+    fn bricks_shift_every_second_row() {
+        let j = json!({ "op": "brick", "spacing": "gap", "sizeX": 10, "sizeY": 4, "gapX": 2, "gapY": 2, "cols": 2, "rows": 3 });
+        assert_eq!(spots(j), vec![(12.0, 0.0), (6.0, 6.0), (18.0, 6.0), (0.0, 12.0), (12.0, 12.0)]);
+    }
+
+    /// von Hand: Kreise Ø 10 mit 2 mm Luft → alle Nachbarn sind 12 mm auseinander, auch schräg
+    #[test]
+    fn honeycomb_neighbours_have_the_same_distance() {
+        let j = json!({ "op": "honey", "spacing": "gap", "sizeX": 10, "sizeY": 10, "gapX": 2, "cols": 2, "rows": 2 });
+        let s = spots(j);
+        assert_eq!(s[0], (12.0, 0.0));
+        for (x, y) in [(s[1].0, s[1].1), (s[1].0 - 12.0, s[1].1)] {
+            assert!((x.hypot(y) - 12.0).abs() < 1e-9, "{x} {y}");
+        }
+        // Sechseck mit Spitze nach oben: 10 breit, 11,547 hoch – die Reihen greifen ineinander, ohne sich zu berühren
+        let j = json!({ "op": "honey", "spacing": "gap", "sizeX": 10, "sizeY": 10.0 * 2.0 / 3f64.sqrt(), "gapX": 0, "cols": 1, "rows": 2 });
+        assert!((spots(j)[0].1 - 8.660254).abs() < 1e-5);
+    }
 
     #[derive(Deserialize)]
     struct Case {

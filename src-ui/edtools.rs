@@ -376,13 +376,13 @@ fn array_job(p: &JsValue, sel: &[JsValue]) -> JsValue {
     let kind = p_val(p, "#arr-kind");
     let old = load_array_options();
     let (sx, sy) = (n(&b, "maxX") - n(&b, "minX"), n(&b, "maxY") - n(&b, "minY"));
-    if kind == "grid" {
+    if kind != "polar" {
         let cols = Math::max(1.0, round(p_num(p, "#arr-cols", Some(1.0))));
         let rows = Math::max(1.0, round(p_num(p, "#arr-rows", Some(1.0))));
         let spacing = p_val(p, "#arr-spacing");
         let (gx, gy) = (p_num(p, "#arr-gapx", None), p_num(p, "#arr-gapy", None));
         let job = obj(&[
-            ("op", "grid".into()),
+            ("op", kind.clone()),
             ("spacing", spacing.clone()),
             ("sizeX", sx.into()),
             ("sizeY", sy.into()),
@@ -392,7 +392,11 @@ fn array_job(p: &JsValue, sel: &[JsValue]) -> JsValue {
             ("rows", rows.into()),
         ]);
         let sp = spacing.clone();
+        let grid = kind == "grid";
         let ts = f0(move || {
+            if !grid {
+                return Array::new().into(); // versetzt gibt es nur in Rust
+            }
             let step_x = hc("gridStep", &[sp.clone(), sx.into(), (gx * m).into()]);
             let step_y = hc("gridStep", &[sp.clone(), sy.into(), (gy * m).into()]);
             hc("gridSummary", &[hc("gridOffsets", &[cols.into(), rows.into(), step_x, step_y])])
@@ -449,7 +453,7 @@ fn array_job(p: &JsValue, sel: &[JsValue]) -> JsValue {
 
 /// eine geklonte Form an ihren Platz bringen
 fn place(aj: &JsValue, q: &JsValue, s: &JsValue) {
-    if get(aj, "kind") == "grid" {
+    if get(aj, "kind") != "polar" {
         hc("translateShape", &[s.clone(), get(q, "dx"), get(q, "dy")]);
         return;
     }
@@ -492,7 +496,7 @@ fn open_array_dialog() {
             ("label", t("array.kind").into()),
             ("id", "arr-kind".into()),
             ("w", "150px".into()),
-            ("opts", opts2(&[("grid", t("array.grid")), ("polar", t("array.polar"))])),
+            ("opts", opts2(&[("grid", t("array.grid")), ("brick", t("array.brick")), ("honey", t("array.honey")), ("polar", t("array.polar"))])),
         ]),
         item(&[
             ("k", "group".into()),
@@ -512,6 +516,12 @@ fn open_array_dialog() {
                     ]),
                     num_item(&t("array.gapX"), "arr-gapx", &gs("gapX"), "0.5", None, None),
                     num_item(&t("array.gapY"), "arr-gapy", &gs("gapY"), "0.5", None, None),
+                    item(&[
+                        ("k", "group".into()),
+                        ("id", "arr-honeyhint".into()),
+                        ("style", "display:none;".into()),
+                        ("items", ja(&[hint(&t("array.honeyHint"))]).into()),
+                    ]),
                 ])
                 .into(),
             ),
@@ -567,7 +577,10 @@ fn open_array_dialog() {
         f1(move |p| {
             *tp.borrow_mut() = p.clone();
             let kind = p_val(&p, "#arr-kind");
-            sv(&get(&p_el(&p, "#arr-grid"), "style"), "display", if kind == "grid" { "flex" } else { "none" });
+            sv(&get(&p_el(&p, "#arr-grid"), "style"), "display", if kind != "polar" { "flex" } else { "none" });
+            // Waben: der Abstand der Reihen ergibt sich von selbst
+            sv(&p_el(&p, "#arr-gapy"), "disabled", kind == "honey");
+            sv(&get(&p_el(&p, "#arr-honeyhint"), "style"), "display", if kind == "honey" { "block" } else { "none" });
             sv(&get(&p_el(&p, "#arr-polar"), "style"), "display", if kind == "polar" { "flex" } else { "none" });
             mcall(&calc, "request", &[array_job(&p, &sel)]);
             JsValue::UNDEFINED

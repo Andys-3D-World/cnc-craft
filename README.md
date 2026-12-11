@@ -28,6 +28,9 @@ The pictures show the current development version.
   symbols, gears (spur gears, racks, belt pulleys, chain sprockets – with bore and keyway), living hinges, rulers and
   clock faces, wood joints (finger joints, dovetails), slot-together shelves, vent grilles,
   labels, keychains and three-layer photo frames
+- **Parts and your own generators:** bolt circle, front panel, belt shape, spoked wheel, pipe clamp, arched window and
+  more with sliders – each is a short template you can change, save and pass on as a file
+- Calculate in every number field (`100/3`) and give sizes a name
 - 3D models: repair, cut in two, join or subtract bodies, or split into layers to cut out and glue together
 - Import SVG, DXF, PDF, PLT and images (trace outlines or centerlines), 3D models as STL, 3MF, OBJ and STEP – big files
   are read in background threads; re-import a changed drawing and keep all settings of its shapes

@@ -276,6 +276,7 @@ fn rem_init(g: &G) -> R<()> {
 
 #[wasm_bindgen]
 pub fn extras_init(host: JsValue) -> Result<(), JsValue> {
+    crate::calcfld::init(); // Rechnen in Zahlenfeldern
     let g = G(host);
     watch_init(&g)?;
     rem_init(&g)

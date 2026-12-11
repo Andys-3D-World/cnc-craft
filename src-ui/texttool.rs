@@ -101,6 +101,19 @@ fn trace_text(g: &G, p: &JsValue, family: &str) -> R<JsValue> {
     probe.set_font(&font_css(p, family, 100.0));
     let cap = or_num(probe.measure_text("H")?.actual_bounding_box_ascent(), 72.0) / 100.0;
 
+    // feste Breite: zu lange Zeilen an den Leerzeichen umbrechen (gemessen bei 100 Pixeln Schriftgröße)
+    let width_mm = or_num(jnum(&get(p, "widthMm")), 0.0);
+    let lines: Vec<String> = if width_mm > 0.0 {
+        let ls = letter * (100.0 * cap) / height_mm;
+        let mut w = |s: &str| -> f64 {
+            let extra = if ls.is_nan() { 0.0 } else { ls * s.chars().count() as f64 };
+            probe.measure_text(s).map(|m| m.width()).unwrap_or(0.0) + extra
+        };
+        lines.iter().flat_map(|l| crate::textwrap::wrap(l, width_mm * (100.0 * cap) / height_mm, &mut w)).collect()
+    } else {
+        lines
+    };
+
     let mut font_px = 220.0;
     let measure = |px: f64| -> R<Vec<f64>> {
         probe.set_font(&font_css(p, family, px));

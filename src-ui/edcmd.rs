@@ -65,6 +65,7 @@ fn generator(name: &str) -> Option<&'static str> {
         "divider" => "divider",
         "foldBox" => "foldBox",
         "vent" => "vent",
+        "own" => "own",
         "birth" => "birth",
         "letterTopper" => "letterTopper",
         "puzzle" => "puzzle",
@@ -92,11 +93,11 @@ const NAMES: &[&str] = &[
     "mirrorH", "mirrorV", "rotateLeft", "rotateRight", "alignLeft", "alignCenterH", "alignRight", "alignTop",
     "alignCenterV", "alignBottom", "distributeH", "distributeV", "offset", "boolUnion", "boolSubtract", "boolIntersect",
     "splitByLine", "fillet", "imageMask", "imageSplit", "patternFill", "weldScore", "centerFix", "nest", "boxgen",
-    "mandala", "birdhouse", "ornament", "gear", "hinge", "scale", "joint", "shelf", "divider", "foldBox", "vent", "birth",
+    "mandala", "birdhouse", "ornament", "gear", "hinge", "scale", "joint", "shelf", "divider", "foldBox", "vent", "own", "birth",
     "letterTopper", "puzzle", "wordTiles", "shadowBox", "slotOrnament", "candyHolder", "shapeBox", "family", "surface",
     "shapeLib", "nameGen", "materialTest", "testCard", "testCardRead", "qrCode", "editGenerator", "serial", "thickness",
     "dogbone", "view3d", "stlExport", "nodeGraph", "tiles", "seamSplit", "longBoard", "duplicateDialog", "array",
-    "copiesOnPath", "perforate", "stencilBridge", "fontTest", "label", "keychain", "frame", "textOnPath", "simplify",
+    "copiesOnPath", "perforate", "stencilBridge", "fontTest", "dimNames", "label", "keychain", "frame", "textOnPath", "simplify",
     "dedupe", "cutStart", "reverseDir", "importFile", "reimport", "openProject", "recentProjects", "saveProject",
     "saveProjectAs", "zoomFit", "cmdLine", "joinLines", "explode", "stretch", "scaleRef", "ortho", "body3d", "extrude",
     "exportVector", "toolSelect", "toolPan", "toolLine", "toolRect", "toolEllipse", "toolPolygon", "toolArc", "toolText",
@@ -575,6 +576,10 @@ fn run(name: &str) -> JsValue {
         "perforate" => return hc("openPerforateDialog", &[]),
         "stencilBridge" => return hc("openStencilDialog", &[log_fn(), redraw_fn(), done_ck()]),
         "fontTest" => return hc("openFontTester", &[log_fn()]),
+        "dimNames" => {
+            let _ = crate::calcfld::open_names();
+            return JsValue::UNDEFINED;
+        }
         "textOnPath" => return hc("openTextOnPathDialog", &[]),
         "simplify" => return hc("openSimplifyDialog", &[]),
         "dedupe" => return hc("openDedupeDialog", &[]),

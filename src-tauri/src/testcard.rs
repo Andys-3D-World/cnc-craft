@@ -290,6 +290,7 @@ pub fn material_test(o: &MaterialTestOptions) -> Value {
                 align: "left".into(),
                 line_spacing: 170.0,
                 letter_spacing: 0.0,
+                width_mm: 0.0,
             });
             if tr.loops.is_empty() {
                 continue;

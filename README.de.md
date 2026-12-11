@@ -28,6 +28,9 @@ Die Bilder zeigen den aktuellen Entwicklungsstand.
   mit Symbolen, Zahnräder (Stirnräder, Zahnstangen, Riemenscheiben, Kettenräder – mit Bohrung und Passfedernut),
   Flex-Scharniere, Lineale und Zifferblätter, Holzverbindungen (Fingerzinken, Schwalbenschwanz), Steckregale,
   Lüftungsgitter, Schilder, Schlüsselanhänger und dreilagige Bilderrahmen
+- **Teile und eigene Generatoren:** Lochkreis, Frontplatte, Riemenform, Speichenrad, Rohrschelle, Bogenfenster und mehr
+  mit Reglern – jedes ist eine kurze Vorlage, die du ändern, speichern und als Datei weitergeben kannst
+- In jedem Zahlenfeld rechnen (`100/3`) und Maßen einen Namen geben
 - 3D-Modelle: reparieren, durchschneiden, Körper verbinden oder abziehen, oder in Schichten zum Ausschneiden und
   Aufeinanderkleben zerlegen
 - Import von SVG, DXF, PDF, PLT und Bildern (Umriss oder Mittellinie nachzeichnen), 3D-Modelle als STL, 3MF, OBJ und STEP –

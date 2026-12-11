@@ -152,6 +152,19 @@ fn frac(c: &[char]) -> Option<(bool, Option<String>, String, String)> {
     tail(s0).map(|(a, b)| (neg, None, a, b))
 }
 
+/// Eine Rechnung, die nur auf eine Art zu lesen ist? Nur Ziffern und „/“ (1/2/3) oder „1-1/2+1/8“ (anderthalb oder
+/// minus ein halb?) sind es nicht – lieber keine Länge als eine falsche.
+fn is_sum(s: &str) -> bool {
+    if !s.starts_with(|c: char| c.is_ascii_digit() || c == '(') || !s.contains(['+', '-', '*', '(', '^', '%']) {
+        return false;
+    }
+    let c: Vec<char> = s.chars().filter(|c| !c.is_whitespace()).collect();
+    !c.iter().enumerate().any(|(i, ch)| {
+        let n = digits(&c, i + 1);
+        *ch == '-' && i > 0 && c[i - 1].is_ascii_digit() && n > 0 && c.get(i + 1 + n) == Some(&'/')
+    })
+}
+
 /// parseLen: getippte Länge → mm (NaN, wenn es keine Zahl ist)
 pub fn parse_len(text: &Value, inch: bool) -> f64 {
     let raw = match text {
@@ -187,8 +200,11 @@ pub fn parse_len(text: &Value, inch: bool) -> f64 {
         } else {
             f64::NAN
         }
-    } else {
+    } else if !is_sum(&s) {
         f64::NAN
+    } else {
+        // gerechnet: 1/2+1/8, 3*0.25
+        crate::calc::eval(&s, &|_| None).unwrap_or(f64::NAN)
     };
     if !v.is_finite() {
         return f64::NAN;
@@ -344,5 +360,18 @@ mod tests {
             }
         }
         assert!(bad.is_empty(), "{} of {} differ:\n{}", bad.len(), cases.len(), bad.join("\n"));
+    }
+
+    #[test]
+    fn sums_in_a_length() {
+        let v = |t: &str| parse_len(&Value::from(t), true) / MM_PER_IN;
+        assert!((v("1/2+1/8") - 0.625).abs() < 1e-12);
+        assert!((v("3*0.25") - 0.75).abs() < 1e-12);
+        assert!((v("(2+1)/4") - 0.75).abs() < 1e-12);
+        assert!((v("5-0.5") - 4.5).abs() < 1e-12);
+        assert!((v("1-1/2") - 1.5).abs() < 1e-12);
+        for bad in ["1/2/3", "1-1/2+1/8", "1 1/2+1/8", "2*1 - 3/4", "1.234,5", "3+x"] {
+            assert!(v(bad).is_nan(), "{bad}");
+        }
     }
 }

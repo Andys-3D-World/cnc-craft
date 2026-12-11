@@ -1,0 +1,27 @@
+# Holes on a circle, with or without a disc around them
+title "@tpl.part.boltcircle"
+slider d = 80, 5, 1000, 1, "@tpl.p.pitch"
+slider n = 6, 1, 72, 1, "@tpl.p.holes"
+slider hole = 6, 0.5, 100, 0.1, "@tpl.p.hole"
+slider start = 0, 0, 360, 1, "@tpl.p.start"
+slider mid = 20, 0, 500, 0.5, "@tpl.p.mid"
+slider rim = 12, 0, 300, 0.5, "@tpl.p.rim"
+
+inside circle 0, 0, mid
+for i = 1 to n
+  turn start + 360 / n * (i - 1)
+  inside circle d / 2, 0, hole
+end
+if rim > 0
+  outside circle 0, 0, d + 2 * rim
+end
+
+if n > 1 and d * sin(180 / n) < hole + 1
+  warn "@tpl.warn.holes"
+end
+if mid > 0 and d - mid < hole + 2
+  warn "@tpl.warn.holes"
+end
+if rim > 0 and rim < hole / 2 + 1
+  warn "@tpl.warn.edge"
+end

@@ -414,7 +414,7 @@ impl Tp {
 async fn trace_for_path(g: &G, p: &JsValue) -> R<JsValue> {
     let rf = JsFuture::from(Promise::resolve(&g.c("resolveFont", &[pget(p, "font")?, pget(p, "bold")?, pget(p, "italic")?])?)).await?;
     let re = js_sys::RegExp::new("\\s*\\n\\s*", "g");
-    let flat = spread_with(p, &[("text", mc(&pget(p, "text")?, "replace", &[re.into(), " ".into()])?), ("letterSpacing", 0.into())]);
+    let flat = spread_with(p, &[("text", mc(&pget(p, "text")?, "replace", &[re.into(), " ".into()])?), ("letterSpacing", 0.into()), ("widthMm", 0.into())]); // auf dem Pfad ist es immer eine Zeile
     let k = g.mm();
     let scale = |l: &JsValue| -> R<JsValue> {
         let out = Array::new();

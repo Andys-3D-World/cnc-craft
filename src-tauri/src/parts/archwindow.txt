@@ -1,0 +1,43 @@
+# Arched window with bars, one piece
+title "@tpl.part.archwindow"
+slider w = 120, 20, 2000, 1, "@tpl.p.w"
+slider h = 180, 20, 3000, 1, "@tpl.p.h"
+slider f = 8, 1, 200, 0.5, "@tpl.p.frame"
+slider bar = 4, 0.5, 100, 0.5, "@tpl.p.bar"
+slider cols = 3, 1, 20, 1, "@tpl.p.cols"
+slider rows = 3, 1, 20, 1, "@tpl.p.rows"
+slider rays = 4, 1, 24, 1, "@tpl.p.rays"
+slider hub = 30, 0, 500, 1, "@tpl.p.hubw"
+slider r = 1, 0, 20, 0.5, "@tpl.p.round"
+
+s = h - w / 2
+iw = w - 2 * f
+if s > f + bar and iw > bar
+  join
+    rect 0, s / 2, w, s
+    ring 0, s, w, 0, 0, 180
+    minus rect 0, (f + s) / 2, iw, s - f
+    minus ring 0, s - 0.01, iw, 0, 0, 180
+    rect 0, s, w - f, bar
+    for i = 1 to cols - 1
+      rect -iw / 2 + iw * i / cols, (s + f / 2) / 2, bar, s - f / 2
+    end
+    for j = 1 to rows - 1
+      rect 0, f + (s - f) * j / rows, w - f, bar
+    end
+    for k = 1 to rays - 1
+      group
+        move 0, s
+        turn 180 * k / rays
+        rect (w - f) / 4, 0, (w - f) / 2, bar
+      end
+    end
+    ring 0, s, hub, 0, 0, 180
+    round r
+  end
+else
+  warn "@tpl.warn.arch"
+end
+if bar < 2
+  warn "@tpl.warn.web"
+end

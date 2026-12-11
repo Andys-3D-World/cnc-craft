@@ -238,6 +238,7 @@ fn number_lines(no: usize, at: Pt, room: f64) -> Vec<Vec<Pt>> {
             text: text.clone(),
             height_mm: h,
             letter_spacing: 0.0,
+            width_mm: 0.0,
             line_spacing: 140.0,
             align: "left".into(),
             italic: false,

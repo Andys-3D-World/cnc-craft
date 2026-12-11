@@ -1,0 +1,39 @@
+# Front plate: screw holes all around and an opening in the middle
+title "@tpl.part.panel"
+slider w = 160, 20, 2000, 1, "@tpl.p.w"
+slider h = 100, 20, 2000, 1, "@tpl.p.h"
+slider r = 6, 0, 200, 0.5, "@tpl.p.r"
+slider hole = 4, 0.5, 50, 0.1, "@tpl.p.hole"
+slider inset = 7, 1, 200, 0.5, "@tpl.p.inset"
+slider nx = 4, 2, 60, 1, "@tpl.p.nx"
+slider ny = 3, 2, 60, 1, "@tpl.p.ny"
+slider ww = 110, 0, 2000, 1, "@tpl.p.ww"
+slider wh = 55, 0, 2000, 1, "@tpl.p.wh"
+slider wr = 4, 0, 200, 0.5, "@tpl.p.wr"
+
+nx = round(nx)
+ny = round(ny)
+lx = w - 2 * inset
+ly = h - 2 * inset
+for i = 0 to nx - 1
+  x = -lx / 2 + lx * i / (nx - 1)
+  inside circle x, ly / 2, hole
+  inside circle x, -ly / 2, hole
+end
+for j = 1 to ny - 2
+  y = -ly / 2 + ly * j / (ny - 1)
+  inside circle lx / 2, y, hole
+  inside circle -lx / 2, y, hole
+end
+inside rect 0, 0, ww, wh, wr
+outside rect 0, 0, w, h, r
+
+if inset < hole / 2 + 1
+  warn "@tpl.warn.edge"
+end
+if min(lx / (nx - 1), ly / (ny - 1)) < hole + 1
+  warn "@tpl.warn.holes"
+end
+if ww > 0 and wh > 0 and (lx - ww < hole + 2 or ly - wh < hole + 2)
+  warn "@tpl.warn.window"
+end

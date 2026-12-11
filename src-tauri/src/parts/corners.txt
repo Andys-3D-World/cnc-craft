@@ -1,0 +1,24 @@
+# A hole in each corner, with or without the plate
+title "@tpl.part.corners"
+slider w = 120, 10, 2000, 1, "@tpl.p.w"
+slider h = 80, 10, 2000, 1, "@tpl.p.h"
+slider inset = 10, 1, 500, 0.5, "@tpl.p.inset"
+slider hole = 5, 0.5, 100, 0.1, "@tpl.p.hole"
+slider r = 5, 0, 200, 0.5, "@tpl.p.r"
+switch plate = 1, "@tpl.p.plate"
+
+for x = -1 to 1 step 2
+  for y = -1 to 1 step 2
+    inside circle x * (w / 2 - inset), y * (h / 2 - inset), hole
+  end
+end
+if plate
+  outside rect 0, 0, w, h, r
+end
+
+if inset < hole / 2 + 1
+  warn "@tpl.warn.edge"
+end
+if min(w, h) - 2 * inset < hole + 1
+  warn "@tpl.warn.holes"
+end

@@ -19,6 +19,11 @@ test("machine profiles and brands", () => {
 
 test("icons (names in the same order, every svg body the same)", () => {
   const got = table("icons");
+  // icons added since the fixture was written
+  for (const name of ["own", "dimNames"]) {
+    assert.match(got[name], /^<(path|circle)/);
+    delete got[name];
+  }
   assert.deepEqual(Object.keys(got), Object.keys(want.icons));
   assert.deepEqual(got, want.icons);
 });

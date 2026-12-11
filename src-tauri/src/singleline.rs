@@ -189,6 +189,9 @@ pub struct TextParams {
     pub align: String,
     pub line_spacing: f64,
     pub letter_spacing: f64,
+    /// feste Breite in mm, längere Zeilen brechen um; 0 = aus
+    #[serde(default)]
+    pub width_mm: f64,
 }
 
 /// Fertige Linien wie TracedText
@@ -211,9 +214,7 @@ pub fn trace(p: &TextParams) -> Traced {
     let fallback = font.by_char.get("?").copied();
     let space_adv = font.by_char.get(" ").map(|&i| font.glyphs[i].adv).unwrap_or(font.def_adv);
     let text: String = p.text.chars().filter(|&c| c != '\r').collect();
-    let lines: Vec<(Vec<(usize, f64)>, f64)> = text
-        .split('\n')
-        .map(|line| {
+    let lay = |line: &str| -> (Vec<(usize, f64)>, f64) {
             let mut items: Vec<(usize, f64)> = Vec::new();
             let mut x = 0.0;
             let mut prev: Option<usize> = None;
@@ -233,8 +234,9 @@ pub fn trace(p: &TextParams) -> Traced {
             }
             // Math.max(0, x - ls): NaN bleibt NaN
             (items, crate::gcodesim::mx(0.0, x - ls))
-        })
-        .collect();
+    };
+    let lines: Vec<(Vec<(usize, f64)>, f64)> =
+        text.split('\n').flat_map(|l| crate::textwrap::wrap(l, p.width_mm / s, &mut |t| lay(t).1)).map(|l| lay(&l)).collect();
     // Math.max(0, ...widths): NaN gewinnt
     let mut max_w = 0.0f64;
     for l in &lines {

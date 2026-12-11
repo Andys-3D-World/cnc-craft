@@ -159,6 +159,14 @@ pub fn bind(el: leptos::web_sys::Element, val: ReadSignal<String>) {
     });
 }
 
+/// Text zu einem Schlüssel, ohne dass das Fenster ihn mitgeben muss (über t() im Fenster)
+pub fn tr(k: &str, vars: &[(&str, String)]) -> String {
+    let map: serde_json::Map<String, serde_json::Value> = vars.iter().map(|(n, v)| (n.to_string(), serde_json::Value::String(v.clone()))).collect();
+    FORMAT
+        .with(|f| f.borrow().as_ref().and_then(|f| f.call2(&JsValue::NULL, &JsValue::from_str(k), &JsValue::from_str(&serde_json::Value::Object(map).to_string())).ok()?.as_string()))
+        .unwrap_or_else(|| k.to_string())
+}
+
 /// Hilfe zum Einsetzen der Platzhalter setzen: f(key, varsJson) → Text (rustUi.ts nach dem Laden)
 #[wasm_bindgen]
 pub fn set_text_format(f: js_sys::Function) {

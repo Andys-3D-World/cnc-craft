@@ -127,6 +127,10 @@ mod solid;
 #[allow(dead_code)] // Knoten rechnet das Fenster (WebAssembly), hier nur die Tests
 mod nodegraph;
 mod singleline;
+mod textwrap;
+mod calc;
+#[allow(dead_code)] // rechnet im Fenster (WebAssembly)
+mod parttpl;
 mod places;
 mod fusiontools;
 mod halinfo;

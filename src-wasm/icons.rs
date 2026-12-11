@@ -41,6 +41,8 @@ pub const ICONS: &[(&str, &str)] = &[
     ("family", r#"<path d="M3 4.5h18M7 4.5V8M12 4.5V11M17 4.5V8"/><circle cx="7" cy="10.6" r="2.6"/><circle cx="17" cy="10.6" r="2.6"/><circle cx="12" cy="13.6" r="2.6"/><path d="M5 18.5h14"/>"#),
     ("letterTopper", r#"<rect x="5" y="2.5" width="14" height="13" rx="6"/><path d="M9.5 12L12 6l2.5 6M10.4 10h3.200M12 15.5V22"/>"#),
     ("birth", r#"<path d="M5 15.5V4l7 8.5L19 4v11.5"/><path d="M12 21.5c-1.7-1.3-3-2.2-3-3.5a1.5 1.5 0 0 1 3-.5 1.5 1.5 0 0 1 3 .5c0 1.3-1.3 2.2-3 3.5z"/>"#),
+    ("own", r#"<path d="M4 7h9M17 7h3M4 12h3M11 12h9M4 17h11M19 17h1"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="17" r="2"/>"#),
+    ("dimNames", r#"<path d="M3 8v8M21 8v8M3 12h18M6 9.5L3 12l3 2.5M18 9.5l3 2.5-3 2.5"/><path d="M9 6h6"/>"#),
     ("vent", r#"<rect x="3" y="3.5" width="18" height="17" rx="2"/><circle cx="8" cy="8.5" r="1.5"/><circle cx="16" cy="8.5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="8" cy="15.5" r="1.5"/><circle cx="16" cy="15.5" r="1.5"/>"#),
     ("shelf", r#"<path d="M5 3v18M19 3v18M5 8h14M5 15h14"/>"#),
     ("candyHolder", r#"<circle cx="12" cy="12" r="5"/><path d="M7.7 9.5L3 7v10l4.7-2.5M16.3 9.5L21 7v10l-4.7-2.5"/>"#),
@@ -267,7 +269,7 @@ mod tests {
 
     #[test]
     fn table_is_complete_and_unique() {
-        assert_eq!(ICONS.len(), 229);
+        assert_eq!(ICONS.len(), 231);
         let mut names: Vec<&str> = ICONS.iter().map(|i| i.0).collect();
         names.sort();
         names.dedup();
@@ -277,6 +279,6 @@ mod tests {
         for (n, v) in ICONS {
             assert!(!v.is_empty() && v.starts_with('<') && v.ends_with('>'), "{n}");
         }
-        assert_eq!(all().as_object().unwrap().len(), 229);
+        assert_eq!(all().as_object().unwrap().len(), 231);
     }
 }

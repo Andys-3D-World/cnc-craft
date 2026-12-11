@@ -1,0 +1,27 @@
+# Two circles with a belt around them: levers, links, belt guards
+title "@tpl.part.belt"
+slider d1 = 50, 2, 1000, 1, "@tpl.p.d1"
+slider d2 = 30, 2, 1000, 1, "@tpl.p.d2"
+slider dist = 90, 5, 2000, 1, "@tpl.p.dist"
+slider h1 = 20, 0, 900, 0.5, "@tpl.p.h1"
+slider h2 = 12, 0, 900, 0.5, "@tpl.p.h2"
+
+# the belt touches both circles under this angle
+k = max(-1, min(1, (d1 - d2) / 2 / dist))
+a = acos(k)
+outside path
+  arc 0, 0, d1, a, 360 - a
+  arc dist, 0, d2, -a, a
+end
+inside circle 0, 0, h1
+inside circle dist, 0, h2
+
+if abs(d1 - d2) / 2 >= dist
+  warn "@tpl.warn.belt"
+end
+if d1 - h1 < 4 or d2 - h2 < 4
+  warn "@tpl.warn.web"
+end
+if h1 + h2 > 2 * dist - 4
+  warn "@tpl.warn.holes"
+end

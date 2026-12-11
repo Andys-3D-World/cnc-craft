@@ -1,0 +1,28 @@
+# Wheel with spokes
+title "@tpl.part.wheel"
+slider d = 150, 20, 1500, 1, "@tpl.p.d"
+slider rim = 12, 2, 300, 0.5, "@tpl.p.rimw"
+slider hub = 40, 4, 800, 1, "@tpl.p.hub"
+slider bore = 8, 0, 400, 0.1, "@tpl.p.bore"
+slider n = 6, 2, 36, 1, "@tpl.p.spokes"
+slider s = 10, 1, 200, 0.5, "@tpl.p.spokew"
+slider r = 4, 0, 60, 0.5, "@tpl.p.round"
+
+l = (d - rim) / 2
+join
+  ring 0, 0, d, d - 2 * rim
+  circle 0, 0, hub
+  for i = 1 to n
+    turn 360 / n * i + 90
+    rect l / 2, 0, l, s
+  end
+  round r
+  minus circle 0, 0, bore
+end
+
+if hub - bore < 6
+  warn "@tpl.warn.web"
+end
+if hub >= d - 2 * rim
+  warn "@tpl.warn.wheel"
+end

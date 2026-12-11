@@ -203,6 +203,16 @@ mod stllayw;
 mod mesheditw;
 mod ownlines;
 #[allow(dead_code)]
+#[path = "../src-tauri/src/textwrap.rs"]
+mod textwrap;
+#[path = "../src-tauri/src/calc.rs"]
+#[allow(dead_code)]
+mod calc;
+mod calcfld;
+#[path = "../src-tauri/src/parttpl.rs"]
+#[allow(dead_code)]
+mod parttpl;
+mod ownw;
 #[path = "../src-tauri/src/gcodelines.rs"]
 mod gcodelines;
 #[allow(dead_code)]
