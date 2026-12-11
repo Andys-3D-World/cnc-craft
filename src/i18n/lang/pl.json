@@ -8352,6 +8352,7 @@
   "tpl.p.bore": "Otwór osi Ø (0 = brak)",
   "tpl.p.spokes": "Liczba szprych",
   "tpl.p.spokew": "Szerokość szprych",
+  "tpl.p.lean": "Pochylenie szprych (%)",
   "tpl.p.round": "Zaokrąglone rogi",
   "tpl.p.pipe": "Rura Ø",
   "tpl.p.wall": "Grubość ścianki",

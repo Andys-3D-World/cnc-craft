@@ -8352,6 +8352,7 @@
   "tpl.p.bore": "Asgat Ø (0 = geen)",
   "tpl.p.spokes": "Aantal spaken",
   "tpl.p.spokew": "Breedte van de spaken",
+  "tpl.p.lean": "Schuine stand van de spaken (%)",
   "tpl.p.round": "Afgeronde hoeken",
   "tpl.p.pipe": "Buis Ø",
   "tpl.p.wall": "Wanddikte",

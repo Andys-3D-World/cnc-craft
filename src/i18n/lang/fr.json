@@ -8352,6 +8352,7 @@
   "tpl.p.bore": "Alésage Ø (0 = aucun)",
   "tpl.p.spokes": "Nombre de rayons",
   "tpl.p.spokew": "Largeur des rayons",
+  "tpl.p.lean": "Inclinaison des rayons (%)",
   "tpl.p.round": "Coins arrondis",
   "tpl.p.pipe": "Tuyau Ø",
   "tpl.p.wall": "Épaisseur de paroi",

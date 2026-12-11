@@ -8352,6 +8352,7 @@
   "tpl.p.bore": "Bore Ø (0 = none)",
   "tpl.p.spokes": "Number of spokes",
   "tpl.p.spokew": "Spoke width",
+  "tpl.p.lean": "Lean of the spokes (%)",
   "tpl.p.round": "Round corners",
   "tpl.p.pipe": "Pipe Ø",
   "tpl.p.wall": "Wall thickness",

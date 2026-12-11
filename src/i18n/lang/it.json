@@ -8352,6 +8352,7 @@
   "tpl.p.bore": "Foro albero Ø (0 = nessuno)",
   "tpl.p.spokes": "Numero di raggi",
   "tpl.p.spokew": "Larghezza dei raggi",
+  "tpl.p.lean": "Inclinazione dei raggi (%)",
   "tpl.p.round": "Angoli arrotondati",
   "tpl.p.pipe": "Tubo Ø",
   "tpl.p.wall": "Spessore parete",

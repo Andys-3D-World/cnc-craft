@@ -8352,6 +8352,7 @@
   "tpl.p.bore": "Agujero del eje Ø (0 = ninguno)",
   "tpl.p.spokes": "Número de radios",
   "tpl.p.spokew": "Ancho de los radios",
+  "tpl.p.lean": "Inclinación de los radios (%)",
   "tpl.p.round": "Esquinas redondeadas",
   "tpl.p.pipe": "Tubo Ø",
   "tpl.p.wall": "Grosor de pared",

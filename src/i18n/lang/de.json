@@ -8352,6 +8352,7 @@
   "tpl.p.bore": "Bohrung Ø (0 = keine)",
   "tpl.p.spokes": "Anzahl Speichen",
   "tpl.p.spokew": "Speichenbreite",
+  "tpl.p.lean": "Speichen neigen (%)",
   "tpl.p.round": "Ecken runden",
   "tpl.p.pipe": "Rohr-Ø",
   "tpl.p.wall": "Wandstärke",

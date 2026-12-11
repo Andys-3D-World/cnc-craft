@@ -464,7 +464,9 @@ impl Run<'_> {
                 let (area, _) = self.join.take().unwrap();
                 r?;
                 for poly in &area {
-                    for (i, ring) in poly.iter().enumerate() {
+                    // wo sich zwei Formen nur berühren, bleiben manchmal Splitter ohne Fläche übrig
+                    let solid = |r: &&Ring| polyoffset::polygon_area(r).abs() > 0.01;
+                    for (i, ring) in poly.iter().enumerate().filter(|(_, r)| solid(r)) {
                         let mode = match (*m, i) {
                             ("", 0) => "outside",
                             ("", _) => "inside",
@@ -1003,6 +1005,37 @@ mod tests {
         let o = go(part("wheel"));
         let n = |m: &str| o.shapes.iter().filter(|s| s.mode == m).count();
         assert_eq!((n("outside"), n("inside")), (1, 7));
+    }
+
+    /// Geneigte Speichen, von Hand: Nabe Ø 40, Speiche 10 breit, 100 % → Mitte 15 mm neben der Achse. Die senkrechte Speiche
+    /// deckt bei y = 40 also x = 10 … 20 statt -5 … 5 (Minus: spiegelbildlich)
+    #[test]
+    fn leaning_spokes() {
+        let hit = |o: &Out, x: f64, y: f64| {
+            // Material: im Umriss, in keinem Feld
+            let within = |p: &[[f64; 2]]| {
+                (0..p.len()).fold(false, |c, i| {
+                    let (a, b) = (p[i], p[(i + 1) % p.len()]);
+                    c ^ ((a[1] > y) != (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0])
+                })
+            };
+            o.shapes.iter().filter(|s| within(&s.pts)).count() == 1
+        };
+        for (lean, side) in [(0.0, 0.0), (100.0, 15.0), (-100.0, -15.0)] {
+            let o = with(part("wheel"), &[("lean", lean), ("r", 0.0)]);
+            for x in [-25.0, -15.0, 0.0, 15.0, 25.0] {
+                assert_eq!(hit(&o, x, 40.0), x == side, "lean {lean}, x {x}");
+            }
+        }
+        // bleibt ein Stück, gleich groß, und keine Speiche ragt aus dem Kranz – auch breit, mit schmalem Kranz
+        for v in [[67.0, 10.0, 12.0], [100.0, 10.0, 12.0], [-100.0, 2.0, 2.0], [60.0, 30.0, 2.0]] {
+            let o = with(part("wheel"), &[("lean", v[0]), ("s", v[1]), ("rim", v[2])]);
+            let outer: Vec<_> = o.shapes.iter().filter(|s| s.mode == "outside").cloned().collect();
+            let b = bounds(&outer).unwrap();
+            assert!(outer.len() == 1 && (b[2] - 75.0).abs() < 0.02 && (b[3] - 75.0).abs() < 0.02, "{v:?} {b:?}");
+            assert_eq!(o.shapes.iter().filter(|s| s.mode == "inside").count(), 7, "{v:?}");
+            assert!(o.shapes.iter().all(|s| !crosses(&s.pts, s.closed) && area(s) > 1.0), "{v:?}");
+        }
     }
 
     /// Bogenfenster: ein Stück; 3 × 3 Felder unten, 4 im Bogen
