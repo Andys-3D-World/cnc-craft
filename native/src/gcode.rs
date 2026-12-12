@@ -10,12 +10,12 @@
 //! Zahlen (2.0 wird 2, -0 wird 0), sonst lesen die Module manche Werte anders.
 //!
 //! Was das Probestück noch nicht genauso kann, gibt KEINEN G-Code (Refusal) – nie einen anderen als die App:
-//! Drehbank, Plotter, Sperrzonen, Drehachse, zweiseitig fräsen, Bildgravur, andere Steuerungen als GRBL, Zoll,
+//! Drehbank, Plotter, Drehachse, zweiseitig fräsen, Bildgravur, andere Steuerungen als GRBL, Zoll,
 //! eine Datei je Werkzeug. Vergleich mit der App: Test unten gegen tests/fixtures/gcode-twins.json (gcode-fixtures.ts).
 use crate::project::{is_back, Project, MM_TO_PX};
 use crate::settings::Settings;
 use crate::texts::Texts;
-use crate::{cutdata, gcodefinish, gcodelines, jobtext, jsmath, lasergcode, laserjob, layercuts, magazine, millgcode, milljob};
+use crate::{cutdata, gcodefinish, gcodelines, jobtext, jsmath, keepout, lasergcode, laserjob, layercuts, magazine, millgcode, milljob};
 use crate::{plasmagcode, plasmajob, shapes, stockgrid, twosided};
 use serde_json::{json, Map, Number, Value};
 use unicode_normalization::UnicodeNormalization;
@@ -25,8 +25,6 @@ use unicode_normalization::UnicodeNormalization;
 pub enum Refusal {
     /// Drehbank, Plotter: eigene Programme (lathe.rs, plotter.rs) – noch nicht eingebaut
     Mode(String),
-    /// Sperrzonen (Spannpratzen): Eilfahrten anheben, Treffer melden – noch nicht eingebaut
-    KeepOut,
     /// Drehachse (rotarywrap.rs und ihre Hinweise)
     Rotary,
     /// zweiseitig fräsen (Kopf, Passstifte, Zwiebelhaut-Material)
@@ -44,7 +42,6 @@ impl Refusal {
     pub fn what(&self, tx: &Texts) -> String {
         match self {
             Refusal::Mode(m) => tx.t(&format!("mode.{m}")),
-            Refusal::KeepOut => tx.t("sheet.zones"),
             Refusal::Rotary => tx.t("rot.title"),
             Refusal::TwoSided => tx.t("two.title"),
             Refusal::Images => tx.t("eng.title"),
@@ -331,6 +328,46 @@ impl Plate {
     }
 }
 
+/// Sperrzonen aus den Formen (zonesFromShapes in keepOutShapes.ts): erster Pfad der Form in mm, Höhe und Luft abgesichert
+fn keep_zones(view: &[Value]) -> Vec<Value> {
+    view.iter()
+        .filter(|s| truthy(s.get("keepOut")))
+        .map(|s| {
+            let pts: Vec<Value> = shapes::shape_to_paths(s)
+                .first()
+                .map(|p| p.pts.iter().map(|q| json!({ "x": q.x / MM_TO_PX, "y": q.y / MM_TO_PX })).collect())
+                .unwrap_or_default();
+            let ko = s.get("keepOut");
+            let (height, margin) = keepout::keep_values(ko.and_then(|k| k.get("height")), ko.and_then(|k| k.get("margin")));
+            json!({ "pts": pts, "height": height, "margin": margin })
+        })
+        .collect()
+}
+
+/// Dickster Fräser der Formen (widest in cam.ts): Werkzeug der Form, sonst das gewählte, sonst das erste; ohne 3 mm
+fn widest(used: &[Value], tools: &Lib) -> f64 {
+    const CONE: [&str; 6] = ["vbit", "chamfer", "countersink", "drill", "spotdrill", "taper"];
+    let mut m = 0.0f64;
+    for s in used {
+        let tl = tools.get(str_of(s, "toolId")).or_else(|| tools.active.map(|i| &tools.items[i])).or(tools.items.first());
+        let d = match tl {
+            None => 3.0,
+            Some(t) => {
+                let dia = jobtext::js_number(t.get("diameter"));
+                if CONE.contains(&str_of(t, "type").unwrap_or("")) {
+                    dia
+                } else {
+                    let wear = if truthy(t.get("wearOffset")) { jobtext::js_number(t.get("wearOffset")) } else { 0.0 };
+                    milljob::js_max(0.01, dia - wear)
+                }
+            }
+        };
+        // Math.max: NaN gewinnt
+        m = if d.is_nan() || m.is_nan() { f64::NAN } else { m.max(d) };
+    }
+    m
+}
+
 /// +v.toFixed(2) als Text (fitWarnings)
 fn mm2(v: f64) -> String {
     num_s(jsmath::to_fixed(v, 2).parse::<f64>().unwrap_or(f64::NAN))
@@ -439,10 +476,8 @@ impl Job<'_> {
         let start: usize = p.beds[..p.active].iter().map(Vec::len).sum();
         let view: Vec<Value> = all[start..start + p.beds[p.active].len()].iter().filter(|s| !is_back(s)).cloned().collect();
 
-        // Sperrzonen werden nie geschnitten; beim Fräsen heben sie Eilfahrten an – das fehlt hier noch
-        if mill && view.iter().any(|s| truthy(s.get("keepOut"))) {
-            return Err(Refusal::KeepOut);
-        }
+        // Sperrzonen werden nie geschnitten; beim Fräsen ohne Drehachse heben sie Eilfahrten an (zonesFromShapes)
+        let zones: Vec<Value> = if mill && !rotary_on { keep_zones(&view) } else { vec![] };
         let shapes: Vec<Value> = view.into_iter().filter(|s| !truthy(s.get("keepOut")) && !truthy(s.get("noMill"))).collect();
 
         // ---- verbrauchte Fläche (Material-Platte)
@@ -548,9 +583,14 @@ impl Job<'_> {
             let arc_on = mill && arc.get("on") == Some(&Value::Bool(true));
             let tol = Some(jobtext::js_number(arc.get("tol"))).filter(|t| t.is_finite() && *t > 0.0).map_or(0.01, |t| t.clamp(0.001, 0.1));
             let own_ok = own.as_ref().and_then(|o| o.as_ref().ok());
+            let keep = if zones.is_empty() {
+                Value::Null
+            } else {
+                json!({ "zones": zones, "radius": widest(&used, &tools) / 2.0, "note": format!("({})", jobtext::ascii(&self.t("gc.keepOut"))) })
+            };
             let steps = json!({
                 "arc": if arc_on { json!({ "tol": tol }) } else { Value::Null },
-                "keep": null,
+                "keep": keep,
                 "rotary": null,
                 "fit": fit.clone().unwrap_or(Value::Null),
                 "own": own_ok.map(|o| json!(o)).unwrap_or(Value::Null),
@@ -582,6 +622,21 @@ impl Job<'_> {
                         "arc.result",
                         &[("before", num_s(before)), ("after", num_s(after)), ("arcs", num_s(a["arcs"].as_f64().unwrap_or(0.0))), ("pct", num_s(pct))],
                     ));
+                }
+                // Sperrzonen: Hinweise wie in finish (gcodePrep)
+                let k = &r["keep"];
+                let raised = k["raised"].as_f64().unwrap_or(0.0);
+                if raised != 0.0 {
+                    made.notes.push(tp(self.tx, "ko.raised", &[("n", num_s(raised))]));
+                }
+                if k["unsure"].as_bool() == Some(true) {
+                    made.warnings.push(self.t("ko.unsure"));
+                }
+                for h in k["hits"].as_array().map(Vec::as_slice).unwrap_or(&[]) {
+                    let key = if str_of(h, "kind") == Some("cut") { "ko.hitCut" } else { "ko.hitRapid" };
+                    let label = str_of(h, "label").filter(|l| !l.is_empty()).unwrap_or("?").to_string();
+                    let zone = h["zone"].as_f64().unwrap_or(0.0) + 1.0;
+                    made.warnings.push(tp(self.tx, key, &[("zone", num_s(zone)), ("form", label)]));
                 }
                 out = r["gcode"].as_str().map(String::from);
             }
@@ -958,7 +1013,8 @@ mod tests {
         assert_eq!(run(&proj("lathe", ""), &[]), Some(Refusal::Mode("lathe".into())));
         assert_eq!(run(&proj("plotter", ""), &[]), Some(Refusal::Mode("plotter".into())));
         let zone = r#",{"type":"polyline","points":[{"x":100,"y":0},{"x":140,"y":0},{"x":140,"y":40}],"closed":true,"x":100,"y":0,"w":40,"h":40,"keepOut":true}"#;
-        assert_eq!(run(&proj("mill", zone), &[]), Some(Refusal::KeepOut));
+        // Sperrzonen: Eilfahrten angehoben (Zwilling mill-keep-out*)
+        assert_eq!(run(&proj("mill", zone), &[]), None);
         // beim Laser wird die Sperrzone nur weggelassen, wie in der App
         assert_eq!(run(&proj("laser", zone), &[]), None);
         assert_eq!(run(&proj("mill", ""), &[("cnc_craft_rotary", r#"{"on":true}"#)]), Some(Refusal::Rotary));

@@ -112,6 +112,15 @@ const CASES: Case[] = [
   { name: "mill-only-image", lang: "en", settings: {}, project: project("mill", [image]) },
   { name: "plasma-with-image", lang: "en", settings: {}, project: project("plasma", [image, circle("q8", 30, 30, 10, "outside")]) },
   { name: "empty-bed", lang: "en", settings: {}, project: project("mill", []) },
+  // keep-out zones (clamps): rapids over a zone are raised, cuts into a zone are reported
+  { name: "mill-keep-out", lang: "en", settings: {}, project: project("mill", [
+    poly("k1", rectPts(10, 10, 40, 40), true, "outside"), poly("k2", rectPts(120, 10, 150, 40), true, "outside", { millingDepth: -4 }),
+    poly("z1", rectPts(70, 0, 90, 60), true, "outside", { keepOut: { height: 20, margin: 5 } })]) },
+  { name: "mill-keep-out-hits-de", lang: "de", settings: custom, project: project("mill", [
+    poly("k3", rectPts(10, 10, 60, 50), true, "outside"), circle("k4", 100, 30, 8, "pocket", { toolId: "a2" }),
+    circle("z2", 55, 30, 10, "outside", { keepOut: true }), poly("z3", rectPts(70, 20, 80, 40), true, "outside", { keepOut: { height: "x", margin: -1 } })]) },
+  { name: "laser-keep-out", lang: "en", settings: {}, project: project("laser", [
+    poly("k5", rectPts(10, 10, 40, 40), true, "outside", { laserLayerId: "L1" }), poly("z4", rectPts(50, 10, 60, 40), true, "outside", { keepOut: { height: 10, margin: 2 } })]) },
 ];
 
 // ------------------------------------------------------------------ one case in this process

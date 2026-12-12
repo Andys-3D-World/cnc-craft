@@ -15,7 +15,7 @@ use eframe::egui::{self, Color32, RichText, Stroke};
 use serde_json::Value;
 
 /// Befehle aus diesem Teil (WORKS in editwin.rs nimmt sie mit)
-pub const WORKS2: &[&str] = &["heal", "stencilBridge", "textOnPath", "tiles"];
+pub const WORKS2: &[&str] = &["heal", "stencilBridge", "textOnPath", "tiles", "keepOut"];
 
 /// Vektoren schließen
 struct HealWin {
@@ -45,6 +45,15 @@ struct TpWin {
     err: Option<Msg>,
 }
 
+/// Sperrzone: gewählte geschlossene Formen (Kennungen), Felder wie eingegeben, war schon eine dabei, Meldung im Fenster
+struct KoWin {
+    ids: Vec<Value>,
+    h: String,
+    m: String,
+    any_on: bool,
+    bad: bool,
+}
+
 pub struct EdWin2 {
     pub(crate) open: Option<&'static str>,
     /// Bett, auf dem das Fenster aufging (anderes Bett oder anderes Projekt = Fenster zu)
@@ -55,11 +64,14 @@ pub struct EdWin2 {
     stb_o: StbOpts,
     tp: Option<TpWin>,
     tile: Option<TileOpts>,
+    ko: Option<KoWin>,
+    /// zuletzt übernommene Höhe und Luft (die App merkt sie in cnc_craft_keepout_defaults – das Probestück liest nur)
+    ko_last: Option<(f64, f64)>,
 }
 
 impl EdWin2 {
     pub fn new() -> Self {
-        EdWin2 { open: None, bed: 0, heal: None, heal_tol: e2::HEAL_TOL, stb: None, stb_o: StbOpts::default(), tp: None, tile: None }
+        EdWin2 { open: None, bed: 0, heal: None, heal_tol: e2::HEAL_TOL, stb: None, stb_o: StbOpts::default(), tp: None, tile: None, ko: None, ko_last: None }
     }
 }
 
@@ -127,6 +139,18 @@ impl App {
                     return true;
                 }
             },
+            "keepOut" => {
+                let usable: Vec<usize> = sel.iter().copied().filter(|&i| shapes.get(i).is_some_and(crate::shapes::is_closed_shape)).collect();
+                if usable.is_empty() {
+                    self.log(self.tx.t("ko.selectFirst"));
+                    return true;
+                }
+                let stored = crate::settings::Settings::load().json("cnc_craft_keepout_defaults");
+                let (h, m) = ko_start(&shapes[usable[0]], w.ko_last, stored.as_ref());
+                let any_on = usable.iter().any(|&i| ko_is(&shapes[i]));
+                let ids = usable.iter().map(|&i| shapes[i]["id"].clone()).collect();
+                w.ko = Some(KoWin { ids, h: crate::jsmath::js_num(h), m: crate::jsmath::js_num(m), any_on, bad: false });
+            }
             "tiles" => {
                 if sel.is_empty() {
                     self.log(self.tx.t("tile.select"));
@@ -165,6 +189,7 @@ impl App {
             "stencilBridge" => self.win_stencil(ctx),
             "textOnPath" => self.win_text_on_path(ctx),
             "tiles" => self.win_tiles(ctx),
+            "keepOut" => self.win_keep_out(ctx),
             _ => true,
         };
         if close {
@@ -173,6 +198,7 @@ impl App {
             w.heal = None;
             w.stb = None;
             w.tp = None;
+            w.ko = None;
         }
     }
 
@@ -186,6 +212,7 @@ impl App {
             Some("textOnPath") => w.tp.as_ref().is_some_and(|t| t.init.old.iter().all(has) && t.init.curve.as_ref().is_none_or(has)),
             Some("heal") => w.heal.as_ref().is_some_and(|h| h.locked || h.ids.iter().all(has)),
             Some("tiles") => true,
+            Some("keepOut") => w.ko.as_ref().is_some_and(|k| k.ids.iter().all(has)),
             _ => false,
         }
     }
@@ -282,6 +309,30 @@ impl App {
             return true;
         }
         close
+    }
+
+    fn win_keep_out(&mut self, ctx: &egui::Context) -> bool {
+        let Some(k) = self.edw.more.ko.as_mut() else { return true };
+        let (act, close) = keep_out_ui(ctx, &self.tx, k);
+        match act {
+            Some(KoAct::Apply) => {
+                let (h, m) = (crate::importdxf::parse_float(&k.h), crate::importdxf::parse_float(&k.m));
+                if !h.is_finite() || !m.is_finite() || m < 0.0 {
+                    k.bad = true;
+                    return close;
+                }
+                let ids = k.ids.clone();
+                self.edw.more.ko_last = Some((h, m));
+                self.edit_run(|s, _, _| ko_apply(s, &ids, Some((h, m))));
+                true
+            }
+            Some(KoAct::Remove) => {
+                let ids = k.ids.clone();
+                self.edit_run(|s, _, _| ko_apply(s, &ids, None));
+                true
+            }
+            None => close,
+        }
     }
 
     /// Vorschau in der Zeichenfläche: neue Konturen und Stege, Punkte auf losen Mittelstücken, gesetzte Buchstaben
@@ -443,6 +494,97 @@ fn tp_ui(ctx: &egui::Context, tx: &Texts, tw: &mut TpWin) -> (bool, bool) {
     r
 }
 
+/// Sperrzone? (isKeepOut in keepOut.ts)
+fn ko_is(s: &Value) -> bool {
+    crate::shapes::truthy(s.get("keepOut"))
+}
+
+/// Startwerte (keeph.rs): ist die erste gewählte Form schon eine Zone, ihre Werte (keepValues); sonst die zuletzt
+/// übernommenen, sonst die gemerkten der App (beide endliche Zahlen), sonst 15 / 5
+fn ko_start(first: &Value, last: Option<(f64, f64)>, stored: Option<&Value>) -> (f64, f64) {
+    if ko_is(first) {
+        let k = first.get("keepOut");
+        return crate::keepout::keep_values(k.and_then(|k| k.get("height")), k.and_then(|k| k.get("margin")));
+    }
+    if let Some(l) = last {
+        return l;
+    }
+    let fin = |k: &str| stored.and_then(|d| d.get(k)).and_then(Value::as_f64).filter(|v| v.is_finite());
+    match (fin("height"), fin("margin")) {
+        (Some(h), Some(m)) => (h, m),
+        _ => (crate::keepout::KEEP_HEIGHT, crate::keepout::KEEP_MARGIN),
+    }
+}
+
+/// Zonen setzen (Some(Höhe, Luft)) oder wieder normale Formen (None); Meldung ko.applied / ko.removed
+fn ko_apply(shapes: &mut [Value], ids: &[Value], v: Option<(f64, f64)>) -> Vec<Msg> {
+    for s in shapes.iter_mut().filter(|s| ids.contains(&s["id"])) {
+        let Some(o) = s.as_object_mut() else { continue };
+        match v {
+            Some((h, m)) => {
+                o.insert("keepOut".into(), serde_json::json!({ "height": h, "margin": m }));
+            }
+            None => {
+                o.remove("keepOut");
+            }
+        }
+    }
+    let n = ids.len().to_string();
+    match v {
+        Some((h, m)) => vec![Msg { key: "ko.applied".into(), vars: vec![("n", n), ("z", crate::jsmath::to_fixed(h + m, 1))] }],
+        None => vec![Msg { key: "ko.removed".into(), vars: vec![("n", n)] }],
+    }
+}
+
+#[derive(Debug, PartialEq)]
+enum KoAct {
+    Apply,
+    Remove,
+}
+
+/// Fenster der Sperrzone (keepw.rs): Höhe, Luft, sichere Höhe; Abbrechen, „wieder normal“ (nur wenn schon eine Zone dabei
+/// ist), übernehmen. Antwort: (Aktion, schließen)
+fn keep_out_ui(ctx: &egui::Context, tx: &Texts, k: &mut KoWin) -> (Option<KoAct>, bool) {
+    let (mut open, mut act, mut shut) = (true, None, false);
+    let before = (k.h.clone(), k.m.clone());
+    egui::Window::new(tx.t("ko.title")).id(egui::Id::unique(("edwin2", "keepOut"))).open(&mut open).default_width(440.0).resizable(false).collapsible(false).show(ctx, |ui| {
+        muted(ui, crate::texts::plain(&tx.t("ko.hint")));
+        grid(ui, "keepOut", |ui| {
+            for (key, v) in [("ko.height", &mut k.h), ("ko.margin", &mut k.m)] {
+                ui.label(tx.t(key));
+                ui.horizontal(|ui| {
+                    ui.add(egui::TextEdit::singleline(v).desired_width(80.0));
+                    ui.label("mm");
+                });
+                ui.end_row();
+            }
+        });
+        let (a, b) = (crate::importdxf::parse_float(&k.h), crate::importdxf::parse_float(&k.m));
+        if k.bad {
+            info(ui, tx.t("ko.bad"), true);
+        } else if a.is_finite() && b.is_finite() {
+            muted(ui, tx.tv("ko.safe", &[("z", crate::jsmath::to_fixed(a + b, 1))]));
+        }
+        ui.separator();
+        ui.horizontal(|ui| {
+            if ui.button(tx.t("ko.cancel")).clicked() {
+                shut = true;
+            }
+            if k.any_on && ui.button(tx.t("ko.remove")).clicked() {
+                act = Some(KoAct::Remove);
+            }
+            if ui.button(format!("✓ {}", tx.t("ko.apply"))).clicked() {
+                act = Some(KoAct::Apply);
+            }
+        });
+    });
+    if (k.h.clone(), k.m.clone()) != before {
+        k.bad = false;
+    }
+    let esc = ctx.input(|i| i.key_pressed(egui::Key::Escape)) && !ctx.egui_wants_keyboard_input();
+    (act, !open || shut || esc)
+}
+
 /// `size` = Größe der Auswahl in mm (ohne Auswahl kein „Teilen“)
 fn tiles_ui(ctx: &egui::Context, tx: &Texts, o: &mut TileOpts, bed: [f64; 2], size: Option<(f64, f64)>) -> (bool, bool) {
     let (sw, sh) = size.unwrap_or((0.0, 0.0));
@@ -491,7 +633,8 @@ pub const KEYS_USED2: &[&str] = &[
     "topath.overflow", "topath.empty", "topath.done", "text.placeholder", "text.font", "text.height", "text.bold", "text.italic",
     "text.fontMissing", "text.fontLoadError", "text.fontLoading", "nat.fontsMissing", "tile.title", "tile.desc", "tile.w", "tile.h",
     "tile.useBed", "tile.beds", "tile.marks", "tile.info", "tile.run", "tile.select", "tile.tooMany", "tile.doneBeds", "tile.done",
-    "nat.tileImages", "ops.empty", "dlg.cancel",
+    "nat.tileImages", "ops.empty", "dlg.cancel", "ko.title", "ko.hint", "ko.height", "ko.margin", "ko.safe", "ko.bad", "ko.apply",
+    "ko.remove", "ko.cancel", "ko.selectFirst", "ko.applied", "ko.removed",
 ];
 
 #[cfg(test)]
@@ -543,5 +686,31 @@ mod tests {
         let mut o = TileOpts { w: 100.0, h: 100.0, beds: true, marks: true };
         frame(&mut |c| assert_eq!(tiles_ui(c, &tx, &mut o, [300.0, 200.0], Some((150.0, 50.0))), (false, false)));
         assert_eq!((o.w, o.h), (100.0, 100.0));
+        let mut k = KoWin { ids: vec![json!("a")], h: "15".into(), m: "5".into(), any_on: true, bad: false };
+        frame(&mut |c| assert_eq!(keep_out_ui(c, &tx, &mut k), (None, false)));
+    }
+
+    /// Sperrzone wie keeph.rs: Startwerte, setzen, wieder normal, Meldungen
+    #[test]
+    fn keep_out_zones_like_the_app() {
+        use serde_json::json;
+        let plain = json!({ "id": "a", "type": "rect", "x": 0, "y": 0, "w": 10, "h": 10 });
+        let zone = json!({ "id": "b", "type": "circle", "x": 0, "y": 0, "w": 5, "h": 5, "keepOut": { "height": 30, "margin": -2 } });
+        assert_eq!(ko_start(&plain, None, None), (15.0, 5.0));
+        assert_eq!(ko_start(&plain, None, Some(&json!({ "height": 22, "margin": 3 }))), (22.0, 3.0));
+        assert_eq!(ko_start(&plain, None, Some(&json!({ "height": 22, "margin": "3" }))), (15.0, 5.0));
+        assert_eq!(ko_start(&plain, Some((40.0, 1.0)), Some(&json!({ "height": 22, "margin": 3 }))), (40.0, 1.0));
+        // schon eine Zone: ihre Werte, abgesichert (Luft negativ → 5)
+        assert_eq!(ko_start(&zone, Some((40.0, 1.0)), None), (30.0, 5.0));
+        assert_eq!(ko_start(&json!({ "keepOut": true }), None, None), (15.0, 5.0));
+        let mut shapes = vec![plain.clone(), zone.clone(), json!({ "id": "c", "type": "rect" })];
+        let m = ko_apply(&mut shapes, &[json!("a"), json!("b")], Some((12.0, 3.25)));
+        assert_eq!(shapes[0]["keepOut"], json!({ "height": 12.0, "margin": 3.25 }));
+        assert_eq!(shapes[1]["keepOut"], json!({ "height": 12.0, "margin": 3.25 }));
+        assert!(shapes[2].get("keepOut").is_none());
+        assert_eq!(m, vec![Msg { key: "ko.applied".into(), vars: vec![("n", "2".into()), ("z", "15.3".into())] }]);
+        let m = ko_apply(&mut shapes, &[json!("b")], None);
+        assert!(shapes[1].get("keepOut").is_none() && shapes[0].get("keepOut").is_some());
+        assert_eq!(m[0].key, "ko.removed");
     }
 }

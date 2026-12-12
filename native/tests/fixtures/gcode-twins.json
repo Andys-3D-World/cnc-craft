@@ -1424,5 +1424,336 @@
   "notes": [],
   "none": "[System] Nothing to cut. Draw or import something first!",
   "sections": 0
+ },
+ {
+  "name": "mill-keep-out",
+  "lang": "en",
+  "settings": {},
+  "project": {
+   "format": "cnc-craft-project",
+   "version": 1,
+   "bed": {
+    "w": 300,
+    "h": 200
+   },
+   "shapes": [
+    {
+     "id": "k1",
+     "type": "polyline",
+     "points": [
+      {
+       "x": 20,
+       "y": 20
+      },
+      {
+       "x": 80,
+       "y": 20
+      },
+      {
+       "x": 80,
+       "y": 80
+      },
+      {
+       "x": 20,
+       "y": 80
+      }
+     ],
+     "closed": true,
+     "x": 20,
+     "y": 20,
+     "w": 60,
+     "h": 60,
+     "rotation": 0,
+     "millingMode": "outside",
+     "millingDepth": -2
+    },
+    {
+     "id": "k2",
+     "type": "polyline",
+     "points": [
+      {
+       "x": 240,
+       "y": 20
+      },
+      {
+       "x": 300,
+       "y": 20
+      },
+      {
+       "x": 300,
+       "y": 80
+      },
+      {
+       "x": 240,
+       "y": 80
+      }
+     ],
+     "closed": true,
+     "x": 240,
+     "y": 20,
+     "w": 60,
+     "h": 60,
+     "rotation": 0,
+     "millingMode": "outside",
+     "millingDepth": -4
+    },
+    {
+     "id": "z1",
+     "type": "polyline",
+     "points": [
+      {
+       "x": 140,
+       "y": 0
+      },
+      {
+       "x": 180,
+       "y": 0
+      },
+      {
+       "x": 180,
+       "y": 120
+      },
+      {
+       "x": 140,
+       "y": 120
+      }
+     ],
+     "closed": true,
+     "x": 140,
+     "y": 0,
+     "w": 40,
+     "h": 120,
+     "rotation": 0,
+     "millingMode": "outside",
+     "millingDepth": -2,
+     "keepOut": {
+      "height": 20,
+      "margin": 5
+     }
+    }
+   ],
+   "machineMode": "mill"
+  },
+  "gcode": "G21 (units mm)\nG90 (absolute positioning)\nG0 Z5.00 (safe height)\n\n(tool: 3 mm general purpose end mill, diameter 3.0 mm)\nM3 S18000 (spindle on, 18000 RPM)\nF1200 (feed 1200 mm/min)\n\n(--- shape 1: POLYLINE outside ---)\nG0 Z5.00\nG0 Z25.000 (keep-out zone: Z lift)\nG0 X8.500 Y10.000\nG0 Z5.000 (keep-out zone: Z lift)\nG1 Z0.000 F300 (Ramp entry)\nG1 X8.538 Y9.666 Z-0.018 F1200\nG1 X8.649 Y9.349 Z-0.035\nG1 X8.827 Y9.065 Z-0.053\nG1 X9.065 Y8.827 Z-0.070\nG1 X9.349 Y8.649 Z-0.088\nG1 X9.666 Y8.538 Z-0.106\nG1 X10.000 Y8.500 Z-0.123\nG1 X21.960 Y8.500 Z-0.750\nG1 X10.000 Y8.500 Z-1.377\nG1 X9.666 Y8.538 Z-1.394\nG1 X9.349 Y8.649 Z-1.412\nG1 X9.065 Y8.827 Z-1.430\nG1 X8.827 Y9.065 Z-1.447\nG1 X8.649 Y9.349 Z-1.465\nG1 X8.538 Y9.666 Z-1.482\nG1 X8.500 Y10.000 Z-1.500\nG1 X8.538 Y9.666\nG1 X8.649 Y9.349\nG1 X8.827 Y9.065\nG1 X9.065 Y8.827\nG1 X9.349 Y8.649\nG1 X9.666 Y8.538\nG1 X10.000 Y8.500\nG1 X40.000 Y8.500\nG1 X40.334 Y8.538\nG1 X40.651 Y8.649\nG1 X40.935 Y8.827\nG1 X41.173 Y9.065\nG1 X41.351 Y9.349\nG1 X41.462 Y9.666\nG1 X41.500 Y10.000\nG1 X41.500 Y40.000\nG1 X41.462 Y40.334\nG1 X41.351 Y40.651\nG1 X41.173 Y40.935\nG1 X40.935 Y41.173\nG1 X40.651 Y41.351\nG1 X40.334 Y41.462\nG1 X40.000 Y41.500\nG1 X10.000 Y41.500\nG1 X9.666 Y41.462\nG1 X9.349 Y41.351\nG1 X9.065 Y41.173\nG1 X8.827 Y40.935\nG1 X8.649 Y40.651\nG1 X8.538 Y40.334\nG1 X8.500 Y40.000\nG1 X8.500 Y10.000\nG1 Z-1.500 F300 (Ramp entry)\nG1 X8.538 Y9.666 Z-1.518 F1200\nG1 X8.649 Y9.349 Z-1.535\nG1 X8.827 Y9.065 Z-1.553\nG1 X9.065 Y8.827 Z-1.570\nG1 X9.349 Y8.649 Z-1.588\nG1 X9.666 Y8.538 Z-1.606\nG1 X10.000 Y8.500 Z-1.623\nG1 X12.419 Y8.500 Z-1.750\nG1 X10.000 Y8.500 Z-1.877\nG1 X9.666 Y8.538 Z-1.894\nG1 X9.349 Y8.649 Z-1.912\nG1 X9.065 Y8.827 Z-1.930\nG1 X8.827 Y9.065 Z-1.947\nG1 X8.649 Y9.349 Z-1.965\nG1 X8.538 Y9.666 Z-1.982\nG1 X8.500 Y10.000 Z-2.000\nG1 X8.538 Y9.666\nG1 X8.649 Y9.349\nG1 X8.827 Y9.065\nG1 X9.065 Y8.827\nG1 X9.349 Y8.649\nG1 X9.666 Y8.538\nG1 X10.000 Y8.500\nG1 X40.000 Y8.500\nG1 X40.334 Y8.538\nG1 X40.651 Y8.649\nG1 X40.935 Y8.827\nG1 X41.173 Y9.065\nG1 X41.351 Y9.349\nG1 X41.462 Y9.666\nG1 X41.500 Y10.000\nG1 X41.500 Y40.000\nG1 X41.462 Y40.334\nG1 X41.351 Y40.651\nG1 X41.173 Y40.935\nG1 X40.935 Y41.173\nG1 X40.651 Y41.351\nG1 X40.334 Y41.462\nG1 X40.000 Y41.500\nG1 X10.000 Y41.500\nG1 X9.666 Y41.462\nG1 X9.349 Y41.351\nG1 X9.065 Y41.173\nG1 X8.827 Y40.935\nG1 X8.649 Y40.651\nG1 X8.538 Y40.334\nG1 X8.500 Y40.000\nG1 X8.500 Y10.000\nG0 Z5.00\n\n(--- shape 2: POLYLINE outside ---)\nG0 Z5.00\nG0 Z25.000 (keep-out zone: Z lift)\nG0 X118.500 Y10.000\nG0 Z5.000 (keep-out zone: Z lift)\nG1 Z0.000 F300 (Ramp entry)\nG1 X118.538 Y9.666 Z-0.018 F1200\nG1 X118.649 Y9.349 Z-0.035\nG1 X118.827 Y9.065 Z-0.053\nG1 X119.065 Y8.827 Z-0.070\nG1 X119.349 Y8.649 Z-0.088\nG1 X119.666 Y8.538 Z-0.106\nG1 X120.000 Y8.500 Z-0.123\nG1 X131.960 Y8.500 Z-0.750\nG1 X120.000 Y8.500 Z-1.377\nG1 X119.666 Y8.538 Z-1.394\nG1 X119.349 Y8.649 Z-1.412\nG1 X119.065 Y8.827 Z-1.430\nG1 X118.827 Y9.065 Z-1.447\nG1 X118.649 Y9.349 Z-1.465\nG1 X118.538 Y9.666 Z-1.482\nG1 X118.500 Y10.000 Z-1.500\nG1 X118.538 Y9.666\nG1 X118.649 Y9.349\nG1 X118.827 Y9.065\nG1 X119.065 Y8.827\nG1 X119.349 Y8.649\nG1 X119.666 Y8.538\nG1 X120.000 Y8.500\nG1 X150.000 Y8.500\nG1 X150.334 Y8.538\nG1 X150.651 Y8.649\nG1 X150.935 Y8.827\nG1 X151.173 Y9.065\nG1 X151.351 Y9.349\nG1 X151.462 Y9.666\nG1 X151.500 Y10.000\nG1 X151.500 Y40.000\nG1 X151.462 Y40.334\nG1 X151.351 Y40.651\nG1 X151.173 Y40.935\nG1 X150.935 Y41.173\nG1 X150.651 Y41.351\nG1 X150.334 Y41.462\nG1 X150.000 Y41.500\nG1 X120.000 Y41.500\nG1 X119.666 Y41.462\nG1 X119.349 Y41.351\nG1 X119.065 Y41.173\nG1 X118.827 Y40.935\nG1 X118.649 Y40.651\nG1 X118.538 Y40.334\nG1 X118.500 Y40.000\nG1 X118.500 Y10.000\nG1 Z-1.500 F300 (Ramp entry)\nG1 X118.538 Y9.666 Z-1.518 F1200\nG1 X118.649 Y9.349 Z-1.535\nG1 X118.827 Y9.065 Z-1.553\nG1 X119.065 Y8.827 Z-1.570\nG1 X119.349 Y8.649 Z-1.588\nG1 X119.666 Y8.538 Z-1.606\nG1 X120.000 Y8.500 Z-1.623\nG1 X131.960 Y8.500 Z-2.250\nG1 X120.000 Y8.500 Z-2.877\nG1 X119.666 Y8.538 Z-2.894\nG1 X119.349 Y8.649 Z-2.912\nG1 X119.065 Y8.827 Z-2.930\nG1 X118.827 Y9.065 Z-2.947\nG1 X118.649 Y9.349 Z-2.965\nG1 X118.538 Y9.666 Z-2.982\nG1 X118.500 Y10.000 Z-3.000\nG1 X118.538 Y9.666\nG1 X118.649 Y9.349\nG1 X118.827 Y9.065\nG1 X119.065 Y8.827\nG1 X119.349 Y8.649\nG1 X119.666 Y8.538\nG1 X120.000 Y8.500\nG1 X150.000 Y8.500\nG1 X150.334 Y8.538\nG1 X150.651 Y8.649\nG1 X150.935 Y8.827\nG1 X151.173 Y9.065\nG1 X151.351 Y9.349\nG1 X151.462 Y9.666\nG1 X151.500 Y10.000\nG1 X151.500 Y40.000\nG1 X151.462 Y40.334\nG1 X151.351 Y40.651\nG1 X151.173 Y40.935\nG1 X150.935 Y41.173\nG1 X150.651 Y41.351\nG1 X150.334 Y41.462\nG1 X150.000 Y41.500\nG1 X120.000 Y41.500\nG1 X119.666 Y41.462\nG1 X119.349 Y41.351\nG1 X119.065 Y41.173\nG1 X118.827 Y40.935\nG1 X118.649 Y40.651\nG1 X118.538 Y40.334\nG1 X118.500 Y40.000\nG1 X118.500 Y10.000\nG1 Z-3.000 F300 (Ramp entry)\nG1 X118.538 Y9.666 Z-3.018 F1200\nG1 X118.649 Y9.349 Z-3.035\nG1 X118.827 Y9.065 Z-3.053\nG1 X119.065 Y8.827 Z-3.070\nG1 X119.349 Y8.649 Z-3.088\nG1 X119.666 Y8.538 Z-3.106\nG1 X120.000 Y8.500 Z-3.123\nG1 X127.189 Y8.500 Z-3.500\nG1 X120.000 Y8.500 Z-3.877\nG1 X119.666 Y8.538 Z-3.894\nG1 X119.349 Y8.649 Z-3.912\nG1 X119.065 Y8.827 Z-3.930\nG1 X118.827 Y9.065 Z-3.947\nG1 X118.649 Y9.349 Z-3.965\nG1 X118.538 Y9.666 Z-3.982\nG1 X118.500 Y10.000 Z-4.000\nG1 X118.538 Y9.666\nG1 X118.649 Y9.349\nG1 X118.827 Y9.065\nG1 X119.065 Y8.827\nG1 X119.349 Y8.649\nG1 X119.666 Y8.538\nG1 X120.000 Y8.500\nG1 X150.000 Y8.500\nG1 X150.334 Y8.538\nG1 X150.651 Y8.649\nG1 X150.935 Y8.827\nG1 X151.173 Y9.065\nG1 X151.351 Y9.349\nG1 X151.462 Y9.666\nG1 X151.500 Y10.000\nG1 X151.500 Y40.000\nG1 X151.462 Y40.334\nG1 X151.351 Y40.651\nG1 X151.173 Y40.935\nG1 X150.935 Y41.173\nG1 X150.651 Y41.351\nG1 X150.334 Y41.462\nG1 X150.000 Y41.500\nG1 X120.000 Y41.500\nG1 X119.666 Y41.462\nG1 X119.349 Y41.351\nG1 X119.065 Y41.173\nG1 X118.827 Y40.935\nG1 X118.649 Y40.651\nG1 X118.538 Y40.334\nG1 X118.500 Y40.000\nG1 X118.500 Y10.000\nG0 Z5.00\n\nG0 Z5.00\nM5 (spindle off)\nG0 Z25.000 (keep-out zone: Z lift)\nG0 X0 Y0 (park position)\nG0 Z5.000 (keep-out zone: Z lift)\nM30 (program end)\n",
+  "warnings": [],
+  "notes": [
+   "Keep-out zones: 3 rapid moves go over the safe height."
+  ],
+  "none": "",
+  "sections": 1
+ },
+ {
+  "name": "mill-keep-out-hits-de",
+  "lang": "de",
+  "settings": {
+   "cnc_craft_tool_library": "[{\"id\":\"a1\",\"name\":\"Flat 6 mm\",\"type\":\"endmill\",\"diameter\":6,\"shankDia\":6,\"flutes\":2,\"stepZ\":2,\"feedrate\":1500,\"rpm\":16000,\"plungeFeed\":400,\"rampAngle\":3},{\"id\":\"a2\",\"name\":\"Flat 2 mm\",\"type\":\"endmill\",\"diameter\":2,\"shankDia\":3.175,\"flutes\":2,\"stepZ\":0.5,\"feedrate\":600,\"rpm\":20000,\"plungeFeed\":200},{\"id\":\"a3\",\"name\":\"V 90°\",\"type\":\"vbit\",\"diameter\":6,\"angle\":90,\"tipDia\":0.1,\"flutes\":1,\"stepZ\":1,\"feedrate\":800,\"rpm\":18000}]",
+   "cnc_craft_active_tool_id": "a1",
+   "cnc_craft_tool_settings": "{\"minRpm\":0,\"maxRpm\":18000,\"maxFeed\":3000,\"material\":\"alu\"}",
+   "cnc_craft_arc_fit": "{\"on\":true,\"tol\":0.02}",
+   "cnc_craft_feed_adapt": "{\"on\":true,\"minPct\":60}",
+   "cnc_craft_spindle_invert": "1",
+   "cnc_craft_mill_spindle": "{\"m8\":true,\"wait\":5}",
+   "cnc_craft_gcode_lines": "{\"mill\":{\"start\":\"M7\",\"end\":\"M9\"},\"laser\":{\"start\":\"M8\",\"between\":\"G4 P0.5\",\"end\":\"M9\"}}",
+   "cnc_craft_post": "{\"id\":\"grbl\",\"inch\":false,\"toolTable\":true}",
+   "cnc_craft_laser_settings": "{\"sMax\":255,\"dynamic\":false,\"avoidCut\":true,\"optimizeOrder\":true,\"cornerPower\":true,\"cornerAccel\":800,\"cornerMin\":30,\"kerf\":0.1}",
+   "cnc_craft_plasma_settings": "{\"safeZ\":12,\"useZ\":true,\"probe\":true,\"probeOffset\":-2,\"probeDist\":50,\"overcut\":2,\"thc\":\"none\",\"antiDive\":5,\"smallHole\":30,\"holeSpeed\":50}",
+   "cnc_craft_active_plasma_cut": "P2"
+  },
+  "project": {
+   "format": "cnc-craft-project",
+   "version": 1,
+   "bed": {
+    "w": 300,
+    "h": 200
+   },
+   "shapes": [
+    {
+     "id": "k3",
+     "type": "polyline",
+     "points": [
+      {
+       "x": 20,
+       "y": 20
+      },
+      {
+       "x": 120,
+       "y": 20
+      },
+      {
+       "x": 120,
+       "y": 100
+      },
+      {
+       "x": 20,
+       "y": 100
+      }
+     ],
+     "closed": true,
+     "x": 20,
+     "y": 20,
+     "w": 100,
+     "h": 80,
+     "rotation": 0,
+     "millingMode": "outside",
+     "millingDepth": -2
+    },
+    {
+     "id": "k4",
+     "type": "circle",
+     "x": 200,
+     "y": 60,
+     "w": 16,
+     "h": 16,
+     "rotation": 0,
+     "millingMode": "pocket",
+     "millingDepth": -2,
+     "toolId": "a2"
+    },
+    {
+     "id": "z2",
+     "type": "circle",
+     "x": 110,
+     "y": 60,
+     "w": 20,
+     "h": 20,
+     "rotation": 0,
+     "millingMode": "outside",
+     "millingDepth": -2,
+     "keepOut": true
+    },
+    {
+     "id": "z3",
+     "type": "polyline",
+     "points": [
+      {
+       "x": 140,
+       "y": 40
+      },
+      {
+       "x": 160,
+       "y": 40
+      },
+      {
+       "x": 160,
+       "y": 80
+      },
+      {
+       "x": 140,
+       "y": 80
+      }
+     ],
+     "closed": true,
+     "x": 140,
+     "y": 40,
+     "w": 20,
+     "h": 40,
+     "rotation": 0,
+     "millingMode": "outside",
+     "millingDepth": -2,
+     "keepOut": {
+      "height": "x",
+      "margin": -1
+     }
+    }
+   ],
+   "machineMode": "mill"
+  },
+  "gcode": "G21 (Einheit mm)\nG90 (Absolute Positionierung)\n(eigene Zeilen)\nM7\n(Ende eigene Zeilen)\nG0 Z5.00 (Sicherheitshoehe)\n(Werkzeuge in diesem Programm: 2)\n(  1. Flat 2 mm, Durchmesser 2.0 mm)\n(  2. Flat 6 mm, Durchmesser 6.0 mm)\n\n(Werkzeug: Flat 2 mm, Durchmesser 2.0 mm)\nM4 S20000 (Spindel an, 20000 U/min)\nM8 (Umrichter ein)\nG4 P5 (Spindel hochlaufen lassen)\nF600 (Vorschub 600 mm/min)\n\n(--- Form 1: CIRCLE pocket ---)\nG0 Z5.00\nG0 Z20.000 (Sperrzone: Z-Hub)\nG0 X99.826 Y23.003\nG0 Z5.000 (Sperrzone: Z-Hub)\nG1 Z-0.500 F200\nG1 F600\nG1 X99.826 Y23.003\nG1 X103.208 Y23.781 F360\nG1 X101.198 Y23.781\nG1 X98.819 Y23.781 F600\nG1 X96.809 Y23.781 F360\nG1 X95.613 Y24.558\nG1 X97.623 Y24.558\nG1 X102.388 Y24.558 F600\nG1 X104.398 Y24.558 F360\nG1 X105.208 Y25.336\nG1 X103.198 Y25.336\nG1 X96.799 Y25.336 F600\nG1 X94.789 Y25.336 F360\nG1 X94.190 Y26.113\nG1 X96.200 Y26.113\nG1 X103.807 Y26.113 F600\nG1 X105.817 Y26.113 F360\nG1 X106.261 Y26.890\nG1 X104.251 Y26.890\nG1 X95.744 Y26.890 F600\nG1 X93.734 Y26.890 F360\nG1 X93.404 Y27.668\nG1 X95.414 Y27.668\nG1 X104.580 Y27.668 F600\nG1 X106.590 Y27.668 F360\nG1 X106.817 Y28.445\nG1 X104.807 Y28.445\nG1 X95.193 Y28.445 F600\nG1 X93.183 Y28.445 F360\nG1 X93.053 Y29.223\nG1 X95.063 Y29.223\nG1 X104.942 Y29.223 F600\nG1 X106.952 Y29.223 F360\nG1 X106.999 Y30.000\nG1 X104.989 Y30.000\nG1 X95.020 Y30.000 F600\nG1 X93.010 Y30.000 F360\nG1 X93.053 Y30.777\nG1 X95.063 Y30.777\nG1 X104.942 Y30.777 F600\nG1 X106.952 Y30.777 F360\nG1 X106.817 Y31.555\nG1 X104.807 Y31.555\nG1 X95.193 Y31.555 F600\nG1 X93.183 Y31.555 F360\nG1 X93.404 Y32.332\nG1 X95.414 Y32.332\nG1 X104.580 Y32.332 F600\nG1 X106.590 Y32.332 F360\nG1 X106.261 Y33.110\nG1 X104.251 Y33.110\nG1 X95.744 Y33.110 F600\nG1 X93.734 Y33.110 F360\nG1 X94.190 Y33.887\nG1 X96.200 Y33.887\nG1 X103.807 Y33.887 F600\nG1 X105.817 Y33.887 F360\nG1 X105.208 Y34.664\nG1 X103.198 Y34.664\nG1 X96.799 Y34.664 F600\nG1 X94.789 Y34.664 F360\nG1 X95.613 Y35.442\nG1 X97.623 Y35.442\nG1 X102.388 Y35.442 F600\nG1 X104.398 Y35.442 F360\nG1 X103.208 Y36.219\nG1 X101.198 Y36.219\nG1 X98.819 Y36.219 F600\nG1 X96.809 Y36.219 F360\nG1 X99.826 Y36.997\nG1 X99.826 Y36.997 F600\nG0 Z5.00\nG0 X106.999 Y30.000\nG1 Z-0.500 F200\nG1 F600\nG3 X99.826 Y23.003 I-6.999 J0.000 F480\nG3 X106.999 Y30.000 I0.173 J6.998\nG0 Z5.00\nG0 X99.826 Y23.003\nG1 Z-1.000 F200\nG1 F600\nG1 X99.826 Y23.003\nG1 X103.208 Y23.781 F360\nG1 X101.198 Y23.781\nG1 X98.819 Y23.781 F600\nG1 X96.809 Y23.781 F360\nG1 X95.613 Y24.558\nG1 X97.623 Y24.558\nG1 X102.388 Y24.558 F600\nG1 X104.398 Y24.558 F360\nG1 X105.208 Y25.336\nG1 X103.198 Y25.336\nG1 X96.799 Y25.336 F600\nG1 X94.789 Y25.336 F360\nG1 X94.190 Y26.113\nG1 X96.200 Y26.113\nG1 X103.807 Y26.113 F600\nG1 X105.817 Y26.113 F360\nG1 X106.261 Y26.890\nG1 X104.251 Y26.890\nG1 X95.744 Y26.890 F600\nG1 X93.734 Y26.890 F360\nG1 X93.404 Y27.668\nG1 X95.414 Y27.668\nG1 X104.580 Y27.668 F600\nG1 X106.590 Y27.668 F360\nG1 X106.817 Y28.445\nG1 X104.807 Y28.445\nG1 X95.193 Y28.445 F600\nG1 X93.183 Y28.445 F360\nG1 X93.053 Y29.223\nG1 X95.063 Y29.223\nG1 X104.942 Y29.223 F600\nG1 X106.952 Y29.223 F360\nG1 X106.999 Y30.000\nG1 X104.989 Y30.000\nG1 X95.020 Y30.000 F600\nG1 X93.010 Y30.000 F360\nG1 X93.053 Y30.777\nG1 X95.063 Y30.777\nG1 X104.942 Y30.777 F600\nG1 X106.952 Y30.777 F360\nG1 X106.817 Y31.555\nG1 X104.807 Y31.555\nG1 X95.193 Y31.555 F600\nG1 X93.183 Y31.555 F360\nG1 X93.404 Y32.332\nG1 X95.414 Y32.332\nG1 X104.580 Y32.332 F600\nG1 X106.590 Y32.332 F360\nG1 X106.261 Y33.110\nG1 X104.251 Y33.110\nG1 X95.744 Y33.110 F600\nG1 X93.734 Y33.110 F360\nG1 X94.190 Y33.887\nG1 X96.200 Y33.887\nG1 X103.807 Y33.887 F600\nG1 X105.817 Y33.887 F360\nG1 X105.208 Y34.664\nG1 X103.198 Y34.664\nG1 X96.799 Y34.664 F600\nG1 X94.789 Y34.664 F360\nG1 X95.613 Y35.442\nG1 X97.623 Y35.442\nG1 X102.388 Y35.442 F600\nG1 X104.398 Y35.442 F360\nG1 X103.208 Y36.219\nG1 X101.198 Y36.219\nG1 X98.819 Y36.219 F600\nG1 X96.809 Y36.219 F360\nG1 X99.826 Y36.997\nG1 X99.826 Y36.997 F600\nG0 Z5.00\nG0 X106.999 Y30.000\nG1 Z-1.000 F200\nG1 F600\nG3 X99.826 Y23.003 I-6.999 J0.000 F480\nG3 X106.999 Y30.000 I0.173 J6.998\nG0 Z5.00\nG0 X99.826 Y23.003\nG1 Z-1.500 F200\nG1 F600\nG1 X99.826 Y23.003\nG1 X103.208 Y23.781 F360\nG1 X101.198 Y23.781\nG1 X98.819 Y23.781 F600\nG1 X96.809 Y23.781 F360\nG1 X95.613 Y24.558\nG1 X97.623 Y24.558\nG1 X102.388 Y24.558 F600\nG1 X104.398 Y24.558 F360\nG1 X105.208 Y25.336\nG1 X103.198 Y25.336\nG1 X96.799 Y25.336 F600\nG1 X94.789 Y25.336 F360\nG1 X94.190 Y26.113\nG1 X96.200 Y26.113\nG1 X103.807 Y26.113 F600\nG1 X105.817 Y26.113 F360\nG1 X106.261 Y26.890\nG1 X104.251 Y26.890\nG1 X95.744 Y26.890 F600\nG1 X93.734 Y26.890 F360\nG1 X93.404 Y27.668\nG1 X95.414 Y27.668\nG1 X104.580 Y27.668 F600\nG1 X106.590 Y27.668 F360\nG1 X106.817 Y28.445\nG1 X104.807 Y28.445\nG1 X95.193 Y28.445 F600\nG1 X93.183 Y28.445 F360\nG1 X93.053 Y29.223\nG1 X95.063 Y29.223\nG1 X104.942 Y29.223 F600\nG1 X106.952 Y29.223 F360\nG1 X106.999 Y30.000\nG1 X104.989 Y30.000\nG1 X95.020 Y30.000 F600\nG1 X93.010 Y30.000 F360\nG1 X93.053 Y30.777\nG1 X95.063 Y30.777\nG1 X104.942 Y30.777 F600\nG1 X106.952 Y30.777 F360\nG1 X106.817 Y31.555\nG1 X104.807 Y31.555\nG1 X95.193 Y31.555 F600\nG1 X93.183 Y31.555 F360\nG1 X93.404 Y32.332\nG1 X95.414 Y32.332\nG1 X104.580 Y32.332 F600\nG1 X106.590 Y32.332 F360\nG1 X106.261 Y33.110\nG1 X104.251 Y33.110\nG1 X95.744 Y33.110 F600\nG1 X93.734 Y33.110 F360\nG1 X94.190 Y33.887\nG1 X96.200 Y33.887\nG1 X103.807 Y33.887 F600\nG1 X105.817 Y33.887 F360\nG1 X105.208 Y34.664\nG1 X103.198 Y34.664\nG1 X96.799 Y34.664 F600\nG1 X94.789 Y34.664 F360\nG1 X95.613 Y35.442\nG1 X97.623 Y35.442\nG1 X102.388 Y35.442 F600\nG1 X104.398 Y35.442 F360\nG1 X103.208 Y36.219\nG1 X101.198 Y36.219\nG1 X98.819 Y36.219 F600\nG1 X96.809 Y36.219 F360\nG1 X99.826 Y36.997\nG1 X99.826 Y36.997 F600\nG0 Z5.00\nG0 X106.999 Y30.000\nG1 Z-1.500 F200\nG1 F600\nG3 X99.826 Y23.003 I-6.999 J0.000 F480\nG3 X106.999 Y30.000 I0.173 J6.998\nG0 Z5.00\nG0 X99.826 Y23.003\nG1 Z-2.000 F200\nG1 F600\nG1 X99.826 Y23.003\nG1 X103.208 Y23.781 F360\nG1 X101.198 Y23.781\nG1 X98.819 Y23.781 F600\nG1 X96.809 Y23.781 F360\nG1 X95.613 Y24.558\nG1 X97.623 Y24.558\nG1 X102.388 Y24.558 F600\nG1 X104.398 Y24.558 F360\nG1 X105.208 Y25.336\nG1 X103.198 Y25.336\nG1 X96.799 Y25.336 F600\nG1 X94.789 Y25.336 F360\nG1 X94.190 Y26.113\nG1 X96.200 Y26.113\nG1 X103.807 Y26.113 F600\nG1 X105.817 Y26.113 F360\nG1 X106.261 Y26.890\nG1 X104.251 Y26.890\nG1 X95.744 Y26.890 F600\nG1 X93.734 Y26.890 F360\nG1 X93.404 Y27.668\nG1 X95.414 Y27.668\nG1 X104.580 Y27.668 F600\nG1 X106.590 Y27.668 F360\nG1 X106.817 Y28.445\nG1 X104.807 Y28.445\nG1 X95.193 Y28.445 F600\nG1 X93.183 Y28.445 F360\nG1 X93.053 Y29.223\nG1 X95.063 Y29.223\nG1 X104.942 Y29.223 F600\nG1 X106.952 Y29.223 F360\nG1 X106.999 Y30.000\nG1 X104.989 Y30.000\nG1 X95.020 Y30.000 F600\nG1 X93.010 Y30.000 F360\nG1 X93.053 Y30.777\nG1 X95.063 Y30.777\nG1 X104.942 Y30.777 F600\nG1 X106.952 Y30.777 F360\nG1 X106.817 Y31.555\nG1 X104.807 Y31.555\nG1 X95.193 Y31.555 F600\nG1 X93.183 Y31.555 F360\nG1 X93.404 Y32.332\nG1 X95.414 Y32.332\nG1 X104.580 Y32.332 F600\nG1 X106.590 Y32.332 F360\nG1 X106.261 Y33.110\nG1 X104.251 Y33.110\nG1 X95.744 Y33.110 F600\nG1 X93.734 Y33.110 F360\nG1 X94.190 Y33.887\nG1 X96.200 Y33.887\nG1 X103.807 Y33.887 F600\nG1 X105.817 Y33.887 F360\nG1 X105.208 Y34.664\nG1 X103.198 Y34.664\nG1 X96.799 Y34.664 F600\nG1 X94.789 Y34.664 F360\nG1 X95.613 Y35.442\nG1 X97.623 Y35.442\nG1 X102.388 Y35.442 F600\nG1 X104.398 Y35.442 F360\nG1 X103.208 Y36.219\nG1 X101.198 Y36.219\nG1 X98.819 Y36.219 F600\nG1 X96.809 Y36.219 F360\nG1 X99.826 Y36.997\nG1 X99.826 Y36.997 F600\nG0 Z5.00\nG0 X106.999 Y30.000\nG1 Z-2.000 F200\nG1 F600\nG3 X99.826 Y23.003 I-6.999 J0.000 F480\nG3 X106.999 Y30.000 I0.173 J6.998\nG0 Z5.00\nF600\n\nG0 Z5.00\nM9 (Umrichter aus)\nM5 (Spindel aus)\nM0 (WERKZEUGWECHSEL 2: Flat 6 mm, Durchmesser 6.0 mm einsetzen, Z neu nullen)\n\n(Werkzeug: Flat 6 mm, Durchmesser 6.0 mm)\nM4 S16000 (Spindel an, 16000 U/min)\nM8 (Umrichter ein)\nG4 P5 (Spindel hochlaufen lassen)\nF1500 (Vorschub 1500 mm/min)\n\n(--- Form 2: POLYLINE outside ---)\nG0 Z5.00\nG0 Z20.000 (Sperrzone: Z-Hub)\nG0 X7.000 Y10.000\nG0 Z5.000 (Sperrzone: Z-Hub)\nG1 Z0.000 F400 (Rampe eintauchen)\nG1 X7.037 Y9.531 Z-0.025 F1500\nG1 X7.147 Y9.073 Z-0.049\nG1 X7.327 Y8.638 Z-0.074\nG1 X7.573 Y8.237 Z-0.099\nG1 X7.879 Y7.879 Z-0.123\nG1 X8.237 Y7.573 Z-0.148\nG1 X8.638 Y7.327 Z-0.173\nG1 X9.073 Y7.147 Z-0.197\nG1 X9.531 Y7.037 Z-0.222\nG1 X10.000 Y7.000 Z-0.247\nG1 X24.374 Y7.000 Z-1.000\nG1 X10.000 Y7.000 Z-1.753\nG1 X9.531 Y7.037 Z-1.778\nG1 X9.073 Y7.147 Z-1.803\nG1 X8.638 Y7.327 Z-1.827\nG1 X8.237 Y7.573 Z-1.852\nG1 X7.879 Y7.879 Z-1.877\nG1 X7.573 Y8.237 Z-1.901\nG1 X7.327 Y8.638 Z-1.926\nG1 X7.147 Y9.073 Z-1.951\nG1 X7.037 Y9.531 Z-1.975\nG1 X7.000 Y10.000 Z-2.000\nG3 X10.000 Y7.000 I3.001 J0.001 F900\nG1 X16.010 Y7.000\nG1 X53.990 Y7.000 F1500\nG1 X60.000 Y7.000 F900\nG3 X63.000 Y10.000 I-0.001 J3.001\nG1 X63.000 Y16.010\nG1 X63.000 Y43.990 F1500\nG1 X63.000 Y50.000 F900\nG3 X60.000 Y53.000 I-3.001 J-0.001\nG1 X53.990 Y53.000\nG1 X16.010 Y53.000 F1500\nG1 X10.000 Y53.000 F900\nG3 X7.000 Y50.000 I0.001 J-3.001\nG1 X7.000 Y43.990\nG1 X7.000 Y16.010 F1500\nG1 X7.000 Y10.000 F900\nG0 Z5.00\nF1500\n\nG0 Z5.00\nM9 (Umrichter aus)\nM5 (Spindel aus)\nG0 X0 Y0 (Parkposition)\n(eigene Zeilen)\nM9\n(Ende eigene Zeilen)\nM30 (Programmende)\n",
+  "warnings": [
+   "Sperrzone 1: Schnitt in die Zone bei „Form 2: POLYLINE outside“. Das lässt sich nicht automatisch umgehen – Form oder Pratze verschieben."
+  ],
+  "notes": [
+   "Arc Fitting: 678 → 398 Zeilen (41 % weniger), 12 Bögen.",
+   "Sperrzonen: 2 Eilfahrten fahren über die Sicherheitshöhe.",
+   "Eigene G-Code-Zeilen sind im Auftrag dabei."
+  ],
+  "none": "",
+  "sections": 2
+ },
+ {
+  "name": "laser-keep-out",
+  "lang": "en",
+  "settings": {},
+  "project": {
+   "format": "cnc-craft-project",
+   "version": 1,
+   "bed": {
+    "w": 300,
+    "h": 200
+   },
+   "shapes": [
+    {
+     "id": "k5",
+     "type": "polyline",
+     "points": [
+      {
+       "x": 20,
+       "y": 20
+      },
+      {
+       "x": 80,
+       "y": 20
+      },
+      {
+       "x": 80,
+       "y": 80
+      },
+      {
+       "x": 20,
+       "y": 80
+      }
+     ],
+     "closed": true,
+     "x": 20,
+     "y": 20,
+     "w": 60,
+     "h": 60,
+     "rotation": 0,
+     "millingMode": "outside",
+     "millingDepth": -2,
+     "laserLayerId": "L1"
+    },
+    {
+     "id": "z4",
+     "type": "polyline",
+     "points": [
+      {
+       "x": 100,
+       "y": 20
+      },
+      {
+       "x": 120,
+       "y": 20
+      },
+      {
+       "x": 120,
+       "y": 80
+      },
+      {
+       "x": 100,
+       "y": 80
+      }
+     ],
+     "closed": true,
+     "x": 100,
+     "y": 20,
+     "w": 20,
+     "h": 60,
+     "rotation": 0,
+     "millingMode": "outside",
+     "millingDepth": -2,
+     "keepOut": {
+      "height": 10,
+      "margin": 2
+     }
+    }
+   ],
+   "machineMode": "laser"
+  },
+  "gcode": "G21 (units mm)\nG90 (absolute positioning)\n(laser program: 1 layers, S max 1000)\nM4 S0 (laser dynamic, still off)\n\n(--- layer 1: Cut - Line, 100 %, 300 mm/min, passes: 1 ---)\nM8 (air on)\nF300\nG0 X10 Y10 S0\nG1 X40 Y10 S1000\nG1 X40 Y40\nG1 X10 Y40\nG1 X10 Y10\nM9 (air off)\n\nS0\nM5 (laser off)\nG0 X0 Y0 S0 (park position)\nM30 (program end)\n",
+  "warnings": [],
+  "notes": [],
+  "none": "",
+  "sections": 0
  }
 ]
