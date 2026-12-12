@@ -1,0 +1,1138 @@
+//! FENSTER „GROSSES TEIL TEILEN“ (Probestück) – wie src-ui/splitpw.rs: Fugen anlegen, verschieben (auch auf der
+//! Zeichenfläche ziehen), Verbindung einstellen, Stücke prüfen und als eigene Betten erzeugen. Gerechnet wird in
+//! seamcore.rs. Die Aufteilung steht wie in der App im Bett (`beds[i].split`, Stück-Betten mit `piece`), Projektdateien
+//! gehen also hin und zurück. Wie die App merkt sich das Fenster die zuletzt benutzte Verbindung je Maschinen-Art
+//! (cnc_craft_seam…, hier in der Ablage des Probestücks).
+//!
+//! Rückgängig: Fugen ändern nichts an den Formen (die App macht dafür auch keinen Schritt). Stücke erzeugen legt Betten an
+//! oder entfernt welche – wie beim Verschieben auf ein anderes Bett beginnt der Verlauf danach neu.
+use crate::project::Project;
+use crate::seamcore::{self as sc, Kit, Split, JOINTS, MAX_SEAMS, PX};
+use crate::settings::Settings;
+use crate::texts::Texts;
+use crate::{jsmath, theme, App};
+use eframe::egui::{self, Color32, Pos2, RichText, Stroke};
+use serde_json::{json, Value};
+
+/// Frage vor dem Ausführen
+#[derive(Clone, Debug, PartialEq)]
+pub enum Ask {
+    /// Stücke passen nicht aufs Bett: trotzdem? (Namen)
+    NoFit(String),
+    /// Stück-Betten werden neu gemacht (Anzahl)
+    Remake(usize),
+    /// Aufteilung entfernen (Anzahl Stück-Betten)
+    Remove(usize),
+}
+
+/// Was im Fenster getan wurde
+#[derive(Clone, Debug, PartialEq)]
+pub enum Act {
+    Fit,
+    Even,
+    AddX,
+    AddY,
+    Del,
+    All,
+    Remove,
+    Sel(usize),
+    /// Felder der gewählten Fuge geändert (roh, wie gelesen)
+    Field(Value),
+    /// Schneid-Ebenen (Laser) angehakt
+    Cut(Vec<String>),
+    Make,
+    /// Frage beantwortet: ja
+    Yes,
+    No,
+}
+
+#[derive(Default)]
+pub struct SeamWin {
+    pub open: bool,
+    /// Bett, auf dem das Fenster aufging
+    pub bed: usize,
+    st: Option<Settings>,
+    kind: &'static str,
+    /// Aufteilung im Fenster: {id, seams, made?, cutLayers?}
+    pub draft: Value,
+    pub sel: usize,
+    pub res: Option<Split>,
+    err: Option<String>,
+    stored: bool,
+    remake: bool,
+    hint: String,
+    pub cols: u32,
+    pub rows: u32,
+    /// Hinweis aus einer Aktion (statt des Prüf-Ergebnisses), true = Warnung
+    note: Option<(String, bool)>,
+    pub ask: Option<Ask>,
+    drag: Option<usize>,
+    /// beim nächsten Bild auf die Zeichnung legen: Ergebnis veraltet, neu rechnen
+    dirty: bool,
+}
+
+impl SeamWin {
+    fn settings(&self) -> &Settings {
+        self.st.as_ref().expect("settings")
+    }
+    fn seams(&self) -> &[Value] {
+        self.draft["seams"].as_array().map(|a| a.as_slice()).unwrap_or(&[])
+    }
+    fn cur(&self) -> Option<&Value> {
+        self.seams().get(self.sel)
+    }
+    fn template(&self) -> Value {
+        sc::template(self.kind, self.settings().get(sc::store_key(self.kind)).as_deref())
+    }
+    fn kit(&self, p: &Project, tx: &Texts) -> Kit {
+        Kit::of(p, self.settings(), tx)
+    }
+    /// neu teilen (recompute)
+    pub fn recompute(&mut self, p: &Project, tx: &Texts, seed: &mut u64) {
+        let kit = self.kit(p, tx);
+        match kit.compute(&self.draft, seed) {
+            Ok(r) => {
+                self.res = Some(r);
+                self.err = None;
+            }
+            Err(e) => {
+                self.res = None;
+                self.err = Some(e);
+            }
+        }
+        self.dirty = false;
+    }
+    /// Rahmen der Zeichnung in mm (für neue Fugen und die Grenzen beim Ziehen)
+    fn drawing_box(&self, p: &Project) -> Option<[f64; 4]> {
+        if let Some(b) = self.res.as_ref().and_then(Split::bounds) {
+            return Some(b);
+        }
+        let g = crate::shapes::group_bounds(p.shapes())?;
+        Some([g.min_x / PX, g.min_y / PX, g.max_x / PX, g.max_y / PX])
+    }
+
+    /// Fenster öffnen (open in splitpw.rs). Gibt die Meldungen fürs Protokoll; das Fenster ist danach offen oder nicht
+    pub fn open(&mut self, p: &mut Project, st: Settings, tx: &Texts, seed: &mut u64) -> Vec<String> {
+        let mut log = Vec::new();
+        self.open = false;
+        if crate::gcodesteps::Rotary::load(&st).on {
+            log.push(tx.t("seam.noRotary"));
+            return log;
+        }
+        // auf einem Stück-Bett: zum Original wechseln, dort stehen die Fugen
+        if let Some((of, name)) = sc::bed_piece(p, p.active) {
+            let Some(src) = sc::split_source(p, &of) else {
+                log.push(tx.tv("seam.sourceGone", &[("name", name)]));
+                return log;
+            };
+            p.set_active(src);
+            log.push(tx.tv("seam.toSource", &[("name", bed_name(p, tx, src))]));
+        }
+        let two = p.bed_entry(p.active).and_then(|b| b.get("twoSided")).and_then(crate::twosided::clean_setup).is_some_and(|s| s.on);
+        if two {
+            log.push(tx.t("seam.noTwoSided"));
+            return log;
+        }
+        if p.shapes().iter().all(crate::project::is_back) {
+            log.push(tx.t("seam.empty"));
+            return log;
+        }
+        self.kind = sc::kind_of(p.bed_mode(p.active));
+        self.st = Some(st);
+        let stored = sc::bed_split(p, p.active);
+        let mut draft = stored.clone().unwrap_or_else(|| json!({ "id": crate::edit::new_id(seed), "seams": [] }));
+        if draft["id"].is_null() {
+            draft["id"] = crate::edit::new_id(seed).into();
+        }
+        self.draft = draft;
+        self.bed = p.active;
+        self.sel = 0;
+        self.note = None;
+        self.ask = None;
+        self.drag = None;
+        self.recompute(p, tx, seed);
+        if self.res.as_ref().is_none_or(|r| r.bounds().is_none()) {
+            let err = self.res.as_ref().and_then(|r| r.issues().iter().find(|i| i["level"] == "error").cloned());
+            let err = err.unwrap_or_else(|| json!({ "code": "noOutline", "level": "error" }));
+            log.push(sc::issue_text(tx, &err, self.kind));
+            self.res = None;
+            return log;
+        }
+        // erstes Öffnen: gleich so teilen, dass jedes Stück passt
+        if stored.is_none() {
+            let kit = self.kit(p, tx);
+            if let Some(g) = kit.fit_grid(&self.template(), &self.draft) {
+                self.draft["seams"] = g["seams"].clone();
+            }
+            self.recompute(p, tx, seed);
+        }
+        let b = self.drawing_box(p).unwrap_or([0.0; 4]);
+        let short = |v: f64| short1(v);
+        self.hint = tx.tv(
+            "seam.hint",
+            &[("w", short(b[2] - b[0])), ("h", short(b[3] - b[1])), ("bw", short(p.bed[0])), ("bh", short(p.bed[1])), ("u", "mm".into())],
+        );
+        self.stored = stored.is_some();
+        self.remake = stored.as_ref().is_some_and(|s| !sc::piece_beds(p, s["id"].as_str().unwrap_or("")).is_empty());
+        let r = self.res.as_ref();
+        self.cols = r.and_then(|r| r.sum["cols"].as_u64()).unwrap_or(1) as u32;
+        self.rows = r.and_then(|r| r.sum["rows"].as_u64()).unwrap_or(1) as u32;
+        self.open = true;
+        log
+    }
+
+    /// eine Aktion ausführen (act / read_fields in splitpw.rs). Gibt Meldungen fürs Protokoll und ob Stücke zu machen sind
+    pub fn act(&mut self, a: Act, p: &mut Project, tx: &Texts, seed: &mut u64) -> (Vec<String>, bool) {
+        let mut log = Vec::new();
+        let Some(bx) = self.drawing_box(p) else { return (log, false) };
+        let like = self.cur().cloned().unwrap_or_else(|| self.template());
+        self.note = None;
+        match a {
+            Act::Fit => {
+                let kit = self.kit(p, tx);
+                match kit.fit_grid(&like, &self.draft) {
+                    Some(g) => {
+                        self.draft["seams"] = g["seams"].clone();
+                        self.sel = 0;
+                        self.cols = g["cols"].as_f64().unwrap_or(1.0) as u32;
+                        self.rows = g["rows"].as_f64().unwrap_or(1.0) as u32;
+                    }
+                    None => {
+                        self.note = Some((tx.t("seam.fitNone"), true));
+                        return (log, false);
+                    }
+                }
+            }
+            Act::Even => {
+                self.draft["seams"] = json!(sc::grid_seams(bx, self.cols as f64, self.rows as f64, &like));
+                self.sel = 0;
+            }
+            Act::AddX | Act::AddY => {
+                let axis = if a == Act::AddX { "x" } else { "y" };
+                let mut seams = self.seams().to_vec();
+                match sc::add_seam(&mut seams, axis, bx, &like) {
+                    Some(i) => {
+                        self.draft["seams"] = json!(seams);
+                        self.sel = i;
+                    }
+                    None => {
+                        self.note = Some((tx.tv("seam.max", &[("n", MAX_SEAMS.to_string())]), true));
+                        return (log, false);
+                    }
+                }
+            }
+            Act::Del => {
+                if self.cur().is_none() {
+                    return (log, false);
+                }
+                if let Some(a) = self.draft["seams"].as_array_mut() {
+                    a.remove(self.sel);
+                    self.sel = self.sel.min(a.len().saturating_sub(1));
+                }
+            }
+            Act::All => {
+                let Some(cur) = self.cur().cloned() else { return (log, false) };
+                let list: Vec<Value> = self
+                    .seams()
+                    .iter()
+                    .map(|s| {
+                        let mut o = cur.clone();
+                        o["axis"] = s["axis"].clone();
+                        o["pos"] = s["pos"].clone();
+                        o
+                    })
+                    .collect();
+                self.draft["seams"] = json!(list);
+            }
+            Act::Sel(i) => {
+                if i < self.seams().len() {
+                    self.sel = i;
+                }
+                return (log, false);
+            }
+            Act::Field(raw) => {
+                let Some(next) = crate::seamsplit::clean_seam(&raw) else { return (log, false) };
+                if self.cur().is_none() {
+                    return (log, false);
+                }
+                self.draft["seams"][self.sel] = next.clone();
+                self.remember(&next, &mut log, tx);
+            }
+            Act::Cut(ids) => {
+                if self.kind != "laser" {
+                    return (log, false);
+                }
+                match self.draft.as_object_mut() {
+                    Some(o) if !ids.is_empty() => {
+                        o.insert("cutLayers".into(), json!(ids));
+                    }
+                    Some(o) => {
+                        o.shift_remove("cutLayers");
+                    }
+                    None => {}
+                }
+            }
+            Act::Remove => {
+                let Some(stored) = sc::bed_split(p, p.active) else { return (log, false) };
+                let n = sc::piece_beds(p, stored["id"].as_str().unwrap_or("")).len();
+                if n > 0 && self.ask.is_none() {
+                    self.ask = Some(Ask::Remove(n));
+                    return (log, false);
+                }
+                return (self.remove(p, tx), false);
+            }
+            Act::Make => return self.check_make(p, tx, seed),
+            Act::Yes => match self.ask.take() {
+                Some(Ask::Remove(_)) => return (self.remove(p, tx), false),
+                Some(Ask::NoFit(_)) => return self.check_remake(p, tx),
+                Some(Ask::Remake(_)) => return (log, true),
+                None => return (log, false),
+            },
+            Act::No => {
+                self.ask = None;
+                return (log, false);
+            }
+        }
+        self.recompute(p, tx, seed);
+        (log, false)
+    }
+
+    fn remember(&mut self, s: &Value, log: &mut Vec<String>, tx: &Texts) {
+        let key = sc::store_key(self.kind);
+        let text = sc::remember_text(s);
+        if let Some(st) = self.st.as_mut() {
+            st.set(key, text.clone());
+        }
+        if cfg!(test) {
+            return;
+        }
+        let mut own = crate::natstore::Store::load();
+        own.set(key, text);
+        if let Err(e) = own.save() {
+            log.push(tx.tv("nat.lib.saveErr", &[("e", e)]));
+        }
+    }
+
+    fn remove(&mut self, p: &mut Project, tx: &Texts) -> Vec<String> {
+        sc::set_split(p, None);
+        self.open = false;
+        vec![tx.t("seam.removed")]
+    }
+
+    /// OK gedrückt: prüfen (create in splitpw.rs) – Fragen stellt das Fenster, ja führt weiter
+    fn check_make(&mut self, p: &mut Project, tx: &Texts, seed: &mut u64) -> (Vec<String>, bool) {
+        self.recompute(p, tx, seed);
+        let Some(r) = &self.res else { return (vec![], false) };
+        if !r.ok() {
+            self.note = Some((tx.t("seam.fixFirst"), true));
+            return (vec![], false);
+        }
+        if self.seams().is_empty() || r.pieces.len() < 2 {
+            self.note = Some((tx.t("seam.needSeam"), true));
+            return (vec![], false);
+        }
+        let bad: Vec<String> = r.pieces.iter().filter(|pc| !pc.fits).map(|pc| pc.name.clone()).collect();
+        if !bad.is_empty() {
+            self.ask = Some(Ask::NoFit(bad.join(", ")));
+            return (vec![], false);
+        }
+        self.check_remake(p, tx)
+    }
+    fn check_remake(&mut self, p: &Project, _tx: &Texts) -> (Vec<String>, bool) {
+        let old = sc::bed_split(p, p.active).map(|s| sc::piece_beds(p, s["id"].as_str().unwrap_or("")).len()).unwrap_or(0);
+        if old > 0 {
+            self.ask = Some(Ask::Remake(old));
+            return (vec![], false);
+        }
+        (vec![], true)
+    }
+
+    /// Stücke erzeugen (make_pieces in splitjob.rs): an die Bett-Ecke, Aufteilung mit Fingerabdruck ins Bett, Stück-Betten
+    /// füllen. Gibt die Meldungen fürs Protokoll
+    pub fn make(&mut self, p: &mut Project, tx: &Texts) -> Result<Vec<String>, String> {
+        let kit = self.kit(p, tx);
+        let r = self.res.as_ref().ok_or("split")?;
+        let mut pieces = r.pieces.clone();
+        for pc in &mut pieces {
+            sc::place_at_corner(pc, kit.bed)?;
+            // Bilder zuschneiden kann das Probestück nicht: ein Bild über einer Fuge bleibt ganz (wie in der App, wenn
+            // das Zuschneiden nicht geht)
+            for s in &mut pc.shapes {
+                if let Some(o) = s.as_object_mut() {
+                    o.shift_remove("cropMm");
+                }
+            }
+            kit.unmap(p, &mut pc.shapes);
+        }
+        let fp = kit.fingerprint(&self.draft).ok_or("split: no fingerprint (Rust)")?;
+        let mut made = self.draft.clone();
+        made["made"] = fp.into();
+        let id = made["id"].as_str().unwrap_or("").to_string();
+        sc::set_split(p, Some(made));
+        let names: Vec<String> = pieces.iter().map(|pc| pc.name.clone()).collect();
+        let n = sc::apply_pieces(p, &id, pieces.into_iter().map(|pc| (pc.name, pc.shapes)).collect());
+        let mut log = vec![tx.tv("seam.made", &[("n", n.to_string()), ("names", names.join(", "))])];
+        for i in r.issues() {
+            if i["code"] != "noFit" {
+                log.push(format!("{} {}", tx.t("log.warning"), sc::issue_text(tx, i, self.kind)));
+            }
+        }
+        self.open = false;
+        self.res = None;
+        Ok(log)
+    }
+
+    /// Fuge unter dem Punkt (mm), tol in mm
+    fn hit(&self, x: f64, y: f64, tol: f64) -> Option<usize> {
+        let (mut best, mut bd) = (None, tol);
+        for (i, m) in self.seams().iter().enumerate() {
+            let d = ((if m["axis"] == "x" { x } else { y }) - m["pos"].as_f64().unwrap_or(f64::NAN)).abs();
+            if d <= bd {
+                bd = d;
+                best = Some(i);
+            }
+        }
+        best
+    }
+    /// gezogene Fuge auf (x, y) mm: halbe Millimeter, mit Umschalt frei; innerhalb des Rahmens. true = verschoben
+    fn drag_to(&mut self, p: &Project, i: usize, x: f64, y: f64, free: bool) -> bool {
+        let Some(bx) = self.drawing_box(p) else { return false };
+        let Some(s) = self.draft["seams"].get_mut(i) else { return false };
+        let xa = s["axis"] == "x";
+        let (lo, hi) = if xa { (bx[0] + 1.0, bx[2] - 1.0) } else { (bx[1] + 1.0, bx[3] - 1.0) };
+        let raw = if xa { x } else { y };
+        let snapped = if free { jsmath::js_round(raw * 100.0) / 100.0 } else { jsmath::js_round(raw * 2.0) / 2.0 };
+        let v = snapped.min(hi).max(lo);
+        if s["pos"].as_f64() == Some(v) {
+            return false;
+        }
+        s["pos"] = json!(v);
+        true
+    }
+}
+
+/// String(Number(v.toFixed(1)))
+fn short1(v: f64) -> String {
+    jsmath::js_num(jsmath::to_fixed(v, 1).parse::<f64>().unwrap_or(f64::NAN))
+}
+fn len_u(v: f64, d: usize) -> String {
+    format!("{} mm", jsmath::to_fixed(v, d))
+}
+fn bed_name(p: &Project, tx: &Texts, i: usize) -> String {
+    let b = &p.infos()[i];
+    if b.name.is_empty() {
+        tx.tv("bed.name", &[("n", (i + 1).to_string())])
+    } else {
+        b.name.clone()
+    }
+}
+
+/// das Fenster zeichnen; Antwort: Aktionen und ob es geschlossen wurde
+pub fn seam_ui(ctx: &egui::Context, tx: &Texts, w: &SeamWin, p: &Project) -> (Vec<Act>, bool) {
+    let mut acts = Vec::new();
+    let (mut open, mut shut) = (true, false);
+    let kind = w.kind;
+    egui::Window::new(tx.t("seam.title")).id(egui::Id::unique("native-seam-split")).open(&mut open).default_width(400.0).resizable(false).collapsible(false).show(ctx, |ui| {
+        egui::ScrollArea::vertical().max_height(ctx.content_rect().height() * 0.75).show(ui, |ui| {
+            ui.label(RichText::new(&w.hint).color(theme::MUTED).size(11.5));
+            if kind == "laser" {
+                ui.group(|ui| {
+                    ui.label(RichText::new(tx.t("seam.cutLayers")).strong());
+                    let kit = Kit::of(p, w.settings(), tx);
+                    let (list, auto) = kit.cut_layers(&w.draft);
+                    ui.horizontal_wrapped(|ui| {
+                        let mut on: Vec<(String, bool)> = list.iter().map(|c| (c["id"].as_str().unwrap_or("").to_string(), c["on"] == true)).collect();
+                        let mut changed = false;
+                        for (i, c) in list.iter().enumerate() {
+                            let col = color_of(c["color"].as_str().unwrap_or(""));
+                            let (r, _) = ui.allocate_exact_size(egui::vec2(10.0, 10.0), egui::Sense::hover());
+                            ui.painter().rect_filled(r, 2.0, col);
+                            if ui.checkbox(&mut on[i].1, c["name"].as_str().unwrap_or("")).changed() {
+                                changed = true;
+                            }
+                        }
+                        if changed {
+                            acts.push(Act::Cut(on.into_iter().filter(|x| x.1).map(|x| x.0).collect()));
+                        }
+                    });
+                    let mut rule = tx.t("seam.ruleLaser");
+                    if auto && !list.is_empty() {
+                        rule = format!("{rule} {}", tx.t("seam.cutAuto"));
+                    }
+                    ui.label(RichText::new(rule).color(theme::MUTED).size(11.0));
+                });
+            } else if kind == "plasma" {
+                ui.label(RichText::new(tx.t("seam.rulePlasma")).color(theme::MUTED).size(11.0));
+            }
+            ui.horizontal(|ui| {
+                let tip = tx.t(if kind == "mill" { "seam.fitTip" } else { "seam.fitTipBeam" });
+                if ui.button(tx.t("seam.fit")).on_hover_text(tip).clicked() {
+                    acts.push(Act::Fit);
+                }
+                let (mut c, mut r) = (w.cols, w.rows);
+                let top = MAX_SEAMS as u32 + 1;
+                let a = ui.add(egui::DragValue::new(&mut c).range(1..=top)).on_hover_text(tx.t("seam.cols"));
+                ui.label("×");
+                let b = ui.add(egui::DragValue::new(&mut r).range(1..=top)).on_hover_text(tx.t("seam.rows"));
+                if a.changed() || b.changed() {
+                    acts.push(Act::Field(json!({ "__grid": [c, r] })));
+                }
+                if ui.button(tx.t("seam.even")).on_hover_text(tx.t("seam.evenTip")).clicked() {
+                    acts.push(Act::Even);
+                }
+            });
+            ui.label(RichText::new(tx.t("seam.list")).strong());
+            if w.seams().is_empty() {
+                ui.label(RichText::new(tx.t("seam.none")).color(theme::MUTED));
+            }
+            for (i, m) in w.seams().iter().enumerate() {
+                let key = if m["axis"] == "x" { "seam.rowX" } else { "seam.rowY" };
+                let label = tx.tv(
+                    key,
+                    &[
+                        ("n", (i + 1).to_string()),
+                        ("pos", len_u(m["pos"].as_f64().unwrap_or(f64::NAN), 1)),
+                        ("joint", tx.t(&format!("seam.joint.{}", m["joint"].as_str().unwrap_or("")))),
+                    ],
+                );
+                if ui.selectable_label(i == w.sel, label).clicked() {
+                    acts.push(Act::Sel(i));
+                }
+            }
+            ui.horizontal(|ui| {
+                if ui.button(format!("+ {}", tx.t("seam.addX"))).clicked() {
+                    acts.push(Act::AddX);
+                }
+                if ui.button(format!("+ {}", tx.t("seam.addY"))).clicked() {
+                    acts.push(Act::AddY);
+                }
+                if ui.add_enabled(w.cur().is_some(), egui::Button::new("−")).on_hover_text(tx.t("seam.del")).clicked() {
+                    acts.push(Act::Del);
+                }
+            });
+            if let Some(s) = w.cur() {
+                if let Some(raw) = seam_fields(ui, tx, s) {
+                    acts.push(Act::Field(raw));
+                }
+                if ui.button(tx.t("seam.toAll")).clicked() {
+                    acts.push(Act::All);
+                }
+            }
+            if let Some(r) = &w.res {
+                let gap = gap_text(tx, kind, w.cur(), r, w.sel);
+                if !gap.is_empty() {
+                    ui.label(RichText::new(gap).color(theme::MUTED).size(11.0));
+                }
+                ui.label(RichText::new(tx.t(if kind == "mill" { "seam.pieces" } else { "seam.piecesBeam" })).strong());
+                ui.horizontal_wrapped(|ui| {
+                    for pc in &r.pieces {
+                        let (ww, hh) = extent_size(&pc.extent);
+                        let text = format!("{} {} × {}{}", pc.name, short1(ww), short1(hh), if pc.fits { " ✓" } else { "" });
+                        let col = if pc.fits { theme::SUCCESS } else { theme::DANGER };
+                        ui.label(RichText::new(text).color(col)).on_hover_text(tx.t(if pc.fits { "seam.fits" } else { "seam.noFits" }));
+                    }
+                });
+                for i in r.issues().iter().filter(|i| i["code"] != "noFit") {
+                    let col = if i["level"] == "error" { theme::DANGER } else { theme::WARNING };
+                    ui.label(RichText::new(sc::issue_text(tx, i, kind)).color(col).size(11.0));
+                }
+            }
+            if let Some(e) = &w.err {
+                ui.label(RichText::new(e).color(theme::DANGER).size(11.0));
+            }
+            let key = match kind {
+                "laser" => "seam.testNoteLaser",
+                "plasma" => "seam.testNotePlasma",
+                _ => "seam.testNote",
+            };
+            ui.label(RichText::new(tx.t(key)).color(theme::MUTED).size(10.5));
+            if w.stored && ui.button(tx.t("seam.remove")).clicked() {
+                acts.push(Act::Remove);
+            }
+        });
+        ui.separator();
+        let (text, warn) = info_text(tx, w);
+        if !text.is_empty() {
+            ui.label(RichText::new(text).color(if warn { theme::WARNING } else { theme::MUTED }));
+        }
+        ui.horizontal(|ui| {
+            if ui.button(tx.t("dlg.close")).clicked() {
+                shut = true;
+            }
+            if ui.button(format!("✓ {}", tx.t(if w.remake { "seam.remake" } else { "seam.make" }))).clicked() {
+                acts.push(Act::Make);
+            }
+        });
+    });
+    // Frage
+    if let Some(a) = &w.ask {
+        let (msg, yes) = match a {
+            Ask::NoFit(names) => (tx.tv("seam.confirmNoFit", &[("names", names.clone())]), tx.t("seam.make")),
+            Ask::Remake(n) => (tx.tv("seam.confirmRemake", &[("n", n.to_string())]), tx.t("seam.remake")),
+            Ask::Remove(n) => (tx.tv("seam.confirmRemove", &[("n", n.to_string())]), tx.t("seam.remove")),
+        };
+        egui::Modal::new(egui::Id::unique("native-seam-ask")).show(ctx, |ui| {
+            ui.set_max_width(380.0);
+            ui.add(egui::Label::new(msg).wrap());
+            ui.add_space(10.0);
+            ui.horizontal(|ui| {
+                if ui.button(tx.t("dlg.cancel")).clicked() {
+                    acts.push(Act::No);
+                }
+                if ui.button(RichText::new(yes).color(theme::WARNING)).clicked() {
+                    acts.push(Act::Yes);
+                }
+            });
+        });
+    }
+    let esc = w.ask.is_none() && ctx.input(|i| i.key_pressed(egui::Key::Escape)) && !ctx.egui_wants_keyboard_input();
+    (acts, !open || shut || esc)
+}
+
+/// Felder der gewählten Fuge; Some = geändert (roh wie gelesen, cleanSeam bereinigt)
+fn seam_fields(ui: &mut egui::Ui, tx: &Texts, s: &Value) -> Option<Value> {
+    let f = |k: &str| s[k].as_f64().unwrap_or(0.0);
+    let (mut pos, mut size, mut depth, mut count, mut spacing, mut clear) = (f("pos"), f("size"), f("depth"), f("count"), f("spacing"), f("clearance"));
+    let mut joint = s["joint"].as_str().unwrap_or("puzzle").to_string();
+    let mut alt = s["alternate"] != false;
+    let mut changed = false;
+    egui::Grid::new("native-seam-fields").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
+        let row = |ui: &mut egui::Ui, key: &str, v: &mut f64, lo: f64, hi: f64, speed: f64| -> bool {
+            ui.label(tx.t(key));
+            let c = ui.add(egui::DragValue::new(v).range(lo..=hi).speed(speed).max_decimals(3)).changed();
+            ui.end_row();
+            c
+        };
+        changed |= row(ui, "seam.pos", &mut pos, -1e6, 1e6, 0.5);
+        ui.label(tx.t("seam.joint"));
+        egui::ComboBox::from_id_salt("native-seam-joint").selected_text(tx.t(&format!("seam.joint.{joint}"))).show_ui(ui, |ui| {
+            for j in JOINTS {
+                if ui.selectable_label(joint == j, tx.t(&format!("seam.joint.{j}"))).clicked() && joint != j {
+                    joint = j.to_string();
+                    changed = true;
+                }
+            }
+        });
+        ui.end_row();
+        let j = joint.as_str();
+        if j == "puzzle" {
+            changed |= row(ui, "seam.sizeKnob", &mut size, 1.0, 500.0, 0.5);
+        }
+        if j == "finger" {
+            changed |= row(ui, "seam.sizeFinger", &mut size, 1.0, 500.0, 0.5);
+            changed |= row(ui, "seam.depth", &mut depth, 0.5, 250.0, 0.5);
+        }
+        if j != "butt" {
+            changed |= row(ui, "seam.count", &mut count, 0.0, 200.0, 0.2);
+        }
+        if j == "puzzle" {
+            changed |= row(ui, "seam.spacing", &mut spacing, 2.0, 5000.0, 1.0);
+        }
+        if j != "butt" {
+            changed |= row(ui, "seam.clear", &mut clear, 0.0, 5.0, 0.01);
+        }
+    });
+    if joint == "puzzle" && ui.checkbox(&mut alt, tx.t("seam.alt")).changed() {
+        changed = true;
+    }
+    changed.then(|| {
+        json!({ "axis": s["axis"], "pos": pos, "joint": joint, "size": size, "depth": depth, "count": count, "spacing": spacing, "clearance": clear, "alternate": alt })
+    })
+}
+
+fn extent_size(e: &Value) -> (f64, f64) {
+    let f = |k: &str| e[k].as_f64().unwrap_or(0.0);
+    if e.is_object() {
+        (f("maxX") - f("minX"), f("maxY") - f("minY"))
+    } else {
+        (0.0, 0.0)
+    }
+}
+
+/// Spalt und Fräser bzw. Schnittspalt (#ss-gap)
+fn gap_text(tx: &Texts, kind: &str, s: Option<&Value>, r: &Split, sel: usize) -> String {
+    let joined = s.is_some_and(|s| s["joint"] != "butt");
+    let clear2 = 2.0 * s.and_then(|s| s["clearance"].as_f64()).unwrap_or(0.0);
+    let tool = r.sum["toolDia"].as_f64().unwrap_or(f64::NAN);
+    match kind {
+        "laser" if tool > 0.0 => tx.tv(
+            if joined { "seam.gapLaser" } else { "seam.toolLaser" },
+            &[("g", len_u(clear2, 2)), ("k", len_u(tool, 2)), ("h", len_u(r.sum["kerfShift"].as_f64().unwrap_or(f64::NAN), 3))],
+        ),
+        "laser" => String::new(),
+        "plasma" => {
+            let rho = r.seams.iter().find(|l| l["index"].as_u64() == Some(sel as u64)).and_then(|l| l["profile"]["rho"].as_f64()).unwrap_or(0.0);
+            tx.tv(if joined { "seam.gapPlasma" } else { "seam.toolPlasma" }, &[("g", len_u(clear2, 2)), ("k", len_u(tool, 2)), ("r", len_u(rho, 1))])
+        }
+        _ if joined => tx.tv("seam.gap", &[("g", len_u(clear2, 2)), ("d", len_u(tool, 2))]),
+        _ => tx.tv("seam.tool", &[("d", len_u(tool, 2))]),
+    }
+}
+
+/// Zeile unten: alles passt / zu groß / erst Fehler beheben (oder der Hinweis einer Aktion)
+fn info_text(tx: &Texts, w: &SeamWin) -> (String, bool) {
+    if let Some(n) = &w.note {
+        return n.clone();
+    }
+    let Some(r) = &w.res else { return (String::new(), false) };
+    let bad: Vec<&str> = r.pieces.iter().filter(|p| !p.fits).map(|p| p.name.as_str()).collect();
+    if !r.ok() {
+        (tx.t("seam.fixFirst"), true)
+    } else if !bad.is_empty() {
+        (tx.tv("seam.someNoFit", &[("names", bad.join(", "))]), true)
+    } else {
+        (tx.tv("seam.allFit", &[("n", r.pieces.len().to_string())]), false)
+    }
+}
+
+fn color_of(hex: &str) -> Color32 {
+    let h = hex.trim_start_matches('#');
+    let v = u32::from_str_radix(h, 16).ok().filter(|_| h.len() == 6).unwrap_or(0x888888);
+    Color32::from_rgb((v >> 16) as u8, (v >> 8) as u8, v as u8)
+}
+
+impl App {
+    /// Befehl „Großes Teil teilen“
+    pub(crate) fn seam_open(&mut self) {
+        let before = self.project.active;
+        let mut w = std::mem::take(&mut self.edw.seam);
+        let log = w.open(&mut self.project, Settings::load(), &self.tx, &mut self.ed.seed);
+        self.edw.seam = w;
+        if self.project.active != before {
+            self.ed.sel.clear();
+            self.ed.line.clear();
+            self.refresh(true);
+        }
+        for m in log {
+            self.log(m);
+        }
+    }
+
+    pub(crate) fn seam_window(&mut self, ctx: &egui::Context) {
+        if !self.edw.seam.open {
+            return;
+        }
+        if self.edw.seam.bed != self.project.active {
+            self.edw.seam.open = false;
+            return;
+        }
+        if self.edw.seam.dirty {
+            self.edw.seam.recompute(&self.project, &self.tx, &mut self.ed.seed);
+        }
+        let (acts, close) = seam_ui(ctx, &self.tx, &self.edw.seam, &self.project);
+        for a in acts {
+            let a = match a {
+                // Spalten × Reihen: nur die Felder
+                Act::Field(v) if v.get("__grid").is_some() => {
+                    let w = &mut self.edw.seam;
+                    w.cols = v["__grid"][0].as_u64().unwrap_or(1) as u32;
+                    w.rows = v["__grid"][1].as_u64().unwrap_or(1) as u32;
+                    continue;
+                }
+                a => a,
+            };
+            let (log, make) = self.edw.seam.act(a, &mut self.project, &self.tx, &mut self.ed.seed);
+            for m in log {
+                self.log(m);
+            }
+            if make {
+                self.seam_make();
+            }
+        }
+        if close {
+            let w = &mut self.edw.seam;
+            w.open = false;
+            w.res = None;
+            w.ask = None;
+            w.drag = None;
+        }
+    }
+
+    fn seam_make(&mut self) {
+        match self.edw.seam.make(&mut self.project, &self.tx) {
+            Ok(log) => {
+                // wie nach dem Verschieben auf ein anderes Bett: der Verlauf beginnt neu (Betten kamen dazu oder fielen weg)
+                let tool = self.ed.tool;
+                self.ed.reset();
+                self.ed.tool = tool;
+                self.refresh(false);
+                for m in log {
+                    self.log(m);
+                }
+            }
+            Err(e) => self.log(format!("{} {e}", self.tx.t("log.warning"))),
+        }
+    }
+
+    /// Fugen auf der Zeichenfläche ziehen (vor dem normalen Klick). true = die Maus gehört den Fugen
+    pub(crate) fn seam_input(&mut self, ui: &egui::Ui, resp: &egui::Response, vr: egui::Rect) -> bool {
+        let w = &self.edw.seam;
+        if !w.open || w.bed != self.project.active || w.ask.is_some() {
+            return false;
+        }
+        let tol = 6.0 / (self.view.scale.max(1e-6) as f64 * PX);
+        let mm = |me: &App, p: Pos2| {
+            let a = me.view.to_world(vr, p);
+            (a[0] / PX, a[1] / PX)
+        };
+        if let Some(i) = self.edw.seam.drag {
+            if let Some(pos) = resp.interact_pointer_pos().filter(|_| resp.dragged()) {
+                let (x, y) = mm(self, pos);
+                let free = ui.input(|i| i.modifiers.shift);
+                if self.edw.seam.drag_to(&self.project, i, x, y, free) {
+                    self.edw.seam.dirty = true;
+                }
+            }
+            if !resp.dragged() || resp.drag_stopped() {
+                self.edw.seam.drag = None;
+                self.edw.seam.dirty = true;
+            }
+            ui.ctx().set_cursor_icon(self.seam_cursor(i));
+            return true;
+        }
+        let at = |p: Option<Pos2>| p.map(|p| mm(self, p)).and_then(|(x, y)| self.edw.seam.hit(x, y, tol));
+        if let Some(i) = at(resp.hover_pos()) {
+            ui.ctx().set_cursor_icon(self.seam_cursor(i));
+        }
+        let press = ui.input(|i| i.pointer.press_origin());
+        if resp.drag_started_by(egui::PointerButton::Primary) {
+            if let Some(i) = at(press) {
+                let w = &mut self.edw.seam;
+                w.drag = Some(i);
+                w.sel = i;
+                return true;
+            }
+        }
+        if resp.clicked_by(egui::PointerButton::Primary) {
+            if let Some(i) = at(resp.interact_pointer_pos()) {
+                self.edw.seam.sel = i;
+                return true;
+            }
+        }
+        false
+    }
+    fn seam_cursor(&self, i: usize) -> egui::CursorIcon {
+        if self.edw.seam.seams().get(i).is_some_and(|s| s["axis"] == "x") {
+            egui::CursorIcon::ResizeHorizontal
+        } else {
+            egui::CursorIcon::ResizeVertical
+        }
+    }
+
+    /// Fugen und Stücke auf der Zeichenfläche (draw in splitpw.rs)
+    pub(crate) fn seam_overlay(&self, p: &egui::Painter, vr: egui::Rect) {
+        let w = &self.edw.seam;
+        let live = w.open && w.bed == self.project.active;
+        let stored;
+        let setup = if live {
+            &w.draft
+        } else {
+            match sc::bed_split(&self.project, self.project.active) {
+                Some(s) => {
+                    stored = s;
+                    &stored
+                }
+                None => return,
+            }
+        };
+        let seams = setup["seams"].as_array().map(|a| a.as_slice()).unwrap_or(&[]);
+        if seams.is_empty() {
+            return;
+        }
+        let scr = |x: f64, y: f64| self.view.to_screen(vr, (x * PX) as f32, (y * PX) as f32);
+        let pt = |q: &Value| scr(q[0].as_f64().unwrap_or(0.0), q[1].as_f64().unwrap_or(0.0));
+        let orange = Color32::from_rgb(0xff, 0xb4, 0x54);
+        if let Some(r) = w.res.as_ref().filter(|r| live && r.bounds().is_some()) {
+            // Stücke einfärben: grün passt, rot passt nicht
+            for pc in &r.pieces {
+                let (fill, line) = if pc.fits {
+                    (Color32::from_rgba_unmultiplied(52, 209, 123, 26), Color32::from_rgba_unmultiplied(52, 209, 123, 230))
+                } else {
+                    (Color32::from_rgba_unmultiplied(255, 90, 90, 51), Color32::from_rgba_unmultiplied(255, 90, 90, 242))
+                };
+                for poly in pc.region.as_array().into_iter().flatten() {
+                    fill_poly(p, poly, &pt, fill);
+                    for ring in poly.as_array().into_iter().flatten() {
+                        let l: Vec<Pos2> = ring.as_array().into_iter().flatten().map(pt).collect();
+                        if l.len() > 2 {
+                            p.add(egui::Shape::closed_line(l, Stroke::new(1.3, line)));
+                        }
+                    }
+                }
+            }
+            // Fugen (Trennlinie mit Verbindung), die gewählte dicker
+            for l in &r.seams {
+                let line: Vec<Pos2> = l["line"].as_array().into_iter().flatten().map(pt).collect();
+                if line.len() < 2 {
+                    continue;
+                }
+                if l["index"].as_u64() == Some(w.sel as u64) {
+                    p.add(egui::Shape::line(line, Stroke::new(2.4, orange)));
+                } else {
+                    p.extend(egui::Shape::dashed_line(&line, Stroke::new(1.2, orange), 7.0, 4.0));
+                }
+            }
+            for pc in &r.pieces {
+                if let Some(c) = centre(&pc.region) {
+                    label(p, &pc.name, scr(c.0, c.1), pc.fits);
+                }
+            }
+            return;
+        }
+        // gespeicherte Fugen: gerade gestrichelte Linien und die Namen der Zellen
+        let Some(g) = crate::shapes::group_bounds(self.project.shapes()) else { return };
+        let (x0, y0, x1, y1) = (g.min_x / PX, g.min_y / PX, g.max_x / PX, g.max_y / PX);
+        let st = Stroke::new(1.2, Color32::from_rgba_unmultiplied(255, 180, 84, 217));
+        for m in seams {
+            let pos = m["pos"].as_f64().unwrap_or(f64::NAN);
+            let (a, b) = if m["axis"] == "x" {
+                (scr(pos, y0) + egui::vec2(0.0, 10.0), scr(pos, y1) - egui::vec2(0.0, 10.0))
+            } else {
+                (scr(x0, pos) - egui::vec2(10.0, 0.0), scr(x1, pos) + egui::vec2(10.0, 0.0))
+            };
+            p.extend(egui::Shape::dashed_line(&[a, b], st, 7.0, 4.0));
+        }
+        let cuts = |axis: &str, lo: f64, hi: f64| {
+            let mut v: Vec<f64> = seams.iter().filter(|m| m["axis"] == axis).filter_map(|m| m["pos"].as_f64()).filter(|p| *p > lo && *p < hi).collect();
+            v.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+            let mut out = vec![lo];
+            out.extend(v);
+            out.push(hi);
+            out
+        };
+        let (xs, ys) = (cuts("x", x0, x1), cuts("y", y0, y1));
+        for col in 0..xs.len() - 1 {
+            for row in 0..ys.len() - 1 {
+                let name = crate::seamsplit::piece_name(col, ys.len() - 2 - row);
+                label(p, &name, scr((xs[col] + xs[col + 1]) / 2.0, (ys[row] + ys[row + 1]) / 2.0), true);
+            }
+        }
+    }
+}
+
+/// Fläche mit Löchern füllen (earcut wie im Fenster)
+fn fill_poly(p: &egui::Painter, poly: &Value, pt: &dyn Fn(&Value) -> Pos2, col: Color32) {
+    let (mut data, mut holes, mut pts) = (Vec::new(), Vec::new(), Vec::new());
+    for (k, ring) in poly.as_array().into_iter().flatten().enumerate() {
+        if k > 0 {
+            holes.push(pts.len());
+        }
+        for q in ring.as_array().into_iter().flatten() {
+            let s = pt(q);
+            data.push(s.x as f64);
+            data.push(s.y as f64);
+            pts.push(s);
+        }
+    }
+    if pts.len() < 3 {
+        return;
+    }
+    let mut m = egui::Mesh::default();
+    for q in &pts {
+        m.colored_vertex(*q, col);
+    }
+    for i in crate::earcut::earcut(&data, &holes, 2) {
+        m.indices.push(i as u32);
+    }
+    p.add(egui::Shape::mesh(m));
+}
+
+/// Mitte des Rahmens der Außenringe
+fn centre(region: &Value) -> Option<(f64, f64)> {
+    let (mut x0, mut y0, mut x1, mut y1) = (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
+    for poly in region.as_array()? {
+        for q in poly[0].as_array().into_iter().flatten() {
+            let (x, y) = (q[0].as_f64().unwrap_or(f64::NAN), q[1].as_f64().unwrap_or(f64::NAN));
+            x0 = x0.min(x);
+            x1 = x1.max(x);
+            y0 = y0.min(y);
+            y1 = y1.max(y);
+        }
+    }
+    x0.is_finite().then_some(((x0 + x1) / 2.0, (y0 + y1) / 2.0))
+}
+
+/// Name eines Stücks im runden Kästchen
+fn label(p: &egui::Painter, name: &str, at: Pos2, ok: bool) {
+    let font = theme::font(14.0, theme::W::Bold);
+    let g = p.layout_no_wrap(name.to_string(), font, Color32::from_rgb(0xff, 0xcf, 0x8f));
+    let w = g.size().x + 14.0;
+    let r = egui::Rect::from_center_size(at, egui::vec2(w, 24.0));
+    p.rect_filled(r, 7.0, if ok { Color32::from_rgba_unmultiplied(20, 24, 30, 199) } else { Color32::from_rgba_unmultiplied(120, 20, 20, 217) });
+    p.galley(at - g.size() / 2.0, g, Color32::WHITE);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn case(name: &str) -> Value {
+        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/seam-twins.json")).unwrap();
+        let all: Vec<Value> = serde_json::from_str(&text).unwrap();
+        all.into_iter().find(|c| c["name"] == name).unwrap()
+    }
+    fn setup(name: &str) -> (Project, Settings, Texts) {
+        let c = case(name);
+        let st: std::collections::HashMap<String, String> = c["settings"].as_object().unwrap().iter().map(|(k, v)| (k.clone(), v.as_str().unwrap().to_string())).collect();
+        let Ok(p) = Project::parse(&c["project"].to_string()) else { panic!("project") };
+        (p, Settings::from_map(st), Texts::new("en"))
+    }
+
+    #[test]
+    fn every_language_has_the_seam_texts() {
+        for l in ["de", "en", "fr", "es", "it", "nl", "pl"] {
+            let tx = Texts::new(l);
+            for k in ["seam.title", "seam.hint", "seam.made", "seam.i.noOutline", "seam.confirmRemake", "seam.joint.butt", "dlg.close", "dlg.cancel", "log.warning"] {
+                assert!(tx.has_key(k), "{l}: {k}");
+            }
+        }
+    }
+
+    #[test]
+    fn opens_fits_the_bed_and_makes_pieces_on_their_own_beds() {
+        let (mut p, st, tx) = setup("mill-board");
+        let mut seed = 5u64;
+        let mut w = SeamWin::default();
+        let log = w.open(&mut p, st, &tx, &mut seed);
+        assert!(log.is_empty() && w.open, "{log:?}");
+        assert_eq!(w.seams().len(), 1);
+        assert_eq!((w.cols, w.rows), (2, 1));
+        let shapes_before = p.shapes().to_vec();
+        // eine Fuge dazu, wieder weg
+        let (_, make) = w.act(Act::AddY, &mut p, &tx, &mut seed);
+        assert!(!make && w.seams().len() == 2 && w.sel == 1);
+        w.act(Act::Del, &mut p, &tx, &mut seed);
+        assert_eq!(w.seams().len(), 1);
+        // Verbindung ändern: bereinigt und gemerkt
+        let mut raw = w.cur().unwrap().clone();
+        raw["joint"] = "butt".into();
+        raw["clearance"] = json!(99);
+        w.act(Act::Field(raw), &mut p, &tx, &mut seed);
+        assert_eq!(w.cur().unwrap()["joint"], "butt");
+        assert_eq!(w.cur().unwrap()["clearance"], json!(5.0));
+        assert!(w.settings().get("cnc_craft_seam").unwrap().contains("\"butt\""));
+        // Stücke machen
+        let (_, make) = w.act(Act::Make, &mut p, &tx, &mut seed);
+        assert!(make && w.ask.is_none());
+        let log = w.make(&mut p, &tx).unwrap();
+        assert!(log[0].contains("A1, B1"), "{log:?}");
+        assert_eq!(p.beds.len(), 3);
+        assert_eq!(p.shapes(), &shapes_before[..], "the original stays");
+        let split = sc::bed_split(&p, 0).unwrap();
+        assert!(split["made"].is_string());
+        let id = split["id"].as_str().unwrap().to_string();
+        assert_eq!(sc::piece_beds(&p, &id), vec![1, 2]);
+        assert_eq!(sc::bed_piece(&p, 1), Some((id.clone(), "A1".to_string())));
+        // in die Datei und zurück
+        let back = Project::parse(&p.to_text()).ok().unwrap();
+        assert_eq!(back.beds.len(), 3);
+        assert_eq!(sc::bed_split(&back, 0).unwrap()["made"], split["made"]);
+        assert_eq!(back.bed_entry(2).unwrap()["piece"]["name"], "B1");
+        assert_eq!(back.beds[1], p.beds[1]);
+        // noch einmal: fragt, dann dieselben Betten neu
+        let mut w = SeamWin::default();
+        w.open(&mut p, Settings::from_map(Default::default()), &tx, &mut seed);
+        assert!(w.remake && w.stored);
+        let (_, make) = w.act(Act::Make, &mut p, &tx, &mut seed);
+        assert!(!make && w.ask == Some(Ask::Remake(2)));
+        let (_, make) = w.act(Act::Yes, &mut p, &tx, &mut seed);
+        assert!(make);
+        w.make(&mut p, &tx).unwrap();
+        assert_eq!(p.beds.len(), 3);
+        // vom Stück-Bett aus: zurück zum Original
+        p.set_active(2);
+        let mut w = SeamWin::default();
+        let log = w.open(&mut p, Settings::from_map(Default::default()), &tx, &mut seed);
+        assert_eq!(p.active, 0);
+        assert!(log[0].contains("Bed 1"), "{log:?}");
+        // entfernen: fragt, dann sind die Stück-Betten normale Betten
+        w.act(Act::Remove, &mut p, &tx, &mut seed);
+        assert_eq!(w.ask, Some(Ask::Remove(2)));
+        let (log, _) = w.act(Act::Yes, &mut p, &tx, &mut seed);
+        assert_eq!(log, vec![tx.t("seam.removed")]);
+        assert!(sc::bed_split(&p, 0).is_none() && sc::bed_piece(&p, 1).is_none());
+        assert_eq!(p.beds.len(), 3);
+    }
+
+    #[test]
+    fn fewer_pieces_drop_their_beds() {
+        let (mut p, st, tx) = setup("mill-grid-own-de");
+        let mut seed = 5u64;
+        let mut w = SeamWin::default();
+        w.open(&mut p, st, &tx, &mut seed);
+        w.cols = 3;
+        w.rows = 2;
+        w.act(Act::Even, &mut p, &tx, &mut seed);
+        let (_, make) = w.act(Act::Make, &mut p, &tx, &mut seed);
+        let make = make || matches!(w.ask, Some(Ask::NoFit(_))) && w.act(Act::Yes, &mut p, &tx, &mut seed).1;
+        assert!(make);
+        w.make(&mut p, &tx).unwrap();
+        assert_eq!(p.beds.len(), 7);
+        let mut w = SeamWin::default();
+        w.open(&mut p, Settings::from_map(Default::default()), &tx, &mut seed);
+        w.cols = 2;
+        w.rows = 1;
+        w.act(Act::Even, &mut p, &tx, &mut seed);
+        let (_, mut make) = w.act(Act::Make, &mut p, &tx, &mut seed);
+        while !make && w.ask.is_some() {
+            make = w.act(Act::Yes, &mut p, &tx, &mut seed).1;
+        }
+        assert!(make);
+        w.make(&mut p, &tx).unwrap();
+        assert_eq!(p.beds.len(), 3);
+        let names: Vec<String> = (1..3).map(|i| sc::bed_piece(&p, i).unwrap().1).collect();
+        assert_eq!(names, ["A1", "B1"]);
+    }
+
+    #[test]
+    fn refuses_like_the_app() {
+        let (mut p, st, tx) = setup("mill-no-outline");
+        let mut w = SeamWin::default();
+        let log = w.open(&mut p, st, &tx, &mut 5);
+        assert!(!w.open);
+        assert_eq!(log, vec![tx.t("seam.i.noOutline")]);
+        let mut p = Project::empty();
+        let log = w.open(&mut p, Settings::from_map(Default::default()), &tx, &mut 5);
+        assert_eq!(log, vec![tx.t("seam.empty")]);
+    }
+
+    #[test]
+    fn seams_are_dragged_in_half_millimetres_inside_the_drawing() {
+        let (mut p, st, tx) = setup("mill-board");
+        let mut w = SeamWin::default();
+        w.open(&mut p, st, &tx, &mut 5);
+        let pos = w.seams()[0]["pos"].as_f64().unwrap();
+        assert_eq!(w.hit(pos + 0.5, 80.0, 1.0), Some(0));
+        assert_eq!(w.hit(pos + 5.0, 80.0, 1.0), None);
+        assert!(w.drag_to(&p, 0, 200.26, 0.0, false));
+        assert_eq!(w.seams()[0]["pos"], json!(200.5));
+        assert!(w.drag_to(&p, 0, 200.26, 0.0, true));
+        assert_eq!(w.seams()[0]["pos"], json!(200.26));
+        w.drag_to(&p, 0, 9999.0, 0.0, false);
+        let b = w.drawing_box(&p).unwrap();
+        assert_eq!(w.seams()[0]["pos"].as_f64(), Some(b[2] - 1.0));
+    }
+
+    #[test]
+    fn the_window_draws() {
+        for name in ["mill-board", "laser", "plasma"] {
+            let (mut p, st, tx) = setup(name);
+            let mut w = SeamWin::default();
+            w.open(&mut p, st, &tx, &mut 5);
+            assert!(w.open, "{name}");
+            let ctx = egui::Context::default();
+            for _ in 0..2 {
+                let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1400.0, 900.0))), ..Default::default() };
+                let _ = ctx.run_ui(input, |ui| {
+                    let (acts, close) = seam_ui(ui.ctx(), &tx, &w, &p);
+                    assert!(acts.is_empty() && !close);
+                });
+            }
+            w.ask = Some(Ask::Remake(2));
+            let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1400.0, 900.0))), ..Default::default() };
+            let _ = ctx.run_ui(input, |ui| {
+                let _ = seam_ui(ui.ctx(), &tx, &w, &p);
+            });
+        }
+    }
+}

@@ -28,6 +28,7 @@ pub enum Source {
     Broken(PathBuf, String),
 }
 
+#[derive(Clone)]
 pub struct Settings {
     data: HashMap<String, String>,
     pub source: Source,
@@ -98,6 +99,11 @@ impl Settings {
     #[cfg(test)]
     pub fn from_map(data: HashMap<String, String>) -> Self {
         Settings { data, source: Source::Missing(None) }
+    }
+
+    /// localStorage.setItem(key, value) – nur für diese Rechnung (wird nicht gespeichert)
+    pub fn set(&mut self, key: &str, value: String) {
+        self.data.insert(key.to_string(), value);
     }
 
     /// localStorage.getItem(key)

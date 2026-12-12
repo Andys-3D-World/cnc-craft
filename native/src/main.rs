@@ -401,6 +401,23 @@ mod photowin;
 mod reliefcam;
 mod reliefwin;
 
+// Lange Platte: fertiges Fräsprogramm in Abschnitte mit Passstiften teilen (longwin.rs)
+#[path = "../../src-tauri/src/longboard.rs"]
+#[allow(dead_code)]
+mod longboard;
+// Großes Teil in Stücke teilen (seamcore.rs, seamwin.rs)
+#[path = "../../src-tauri/src/seamsplit.rs"]
+#[allow(dead_code)]
+mod seamsplit;
+#[path = "../../src-tauri/src/splitpieces.rs"]
+#[allow(dead_code)]
+mod splitpieces;
+#[path = "../../src-tauri/src/splitbeam.rs"]
+#[allow(dead_code)]
+mod splitbeam;
+#[path = "../../src-tauri/src/linkedcopies.rs"]
+#[allow(dead_code)]
+mod linkedcopies;
 #[path = "../../src-tauri/src/plotter.rs"]
 #[allow(dead_code)]
 mod plotter;
@@ -441,6 +458,9 @@ mod jobtab;
 mod libdata;
 mod libpresets;
 mod libtab;
+mod longwin;
+mod seamcore;
+mod seamwin;
 mod setuptab;
 mod wiredraw;
 mod natstore;
