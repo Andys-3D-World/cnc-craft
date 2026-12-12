@@ -8738,6 +8738,7 @@
   "nat.errSave": "Zapis nie powiódł się: {e}",
   "nat.lang": "Język",
   "nat.machUntested": "Wersja próbna: sterowanie maszyną nie było jeszcze sprawdzone na prawdziwej maszynie. Najpierw testuj bez materiału, z ręką na wyłączniku awaryjnym. Program nie jest wyłącznikiem awaryjnym.",
+  "nat.fontsMissing": "Nie znaleziono dołączonych czcionek (folder public/fonts). Uruchom wersję próbną z folderu CNC Craft – czcionki systemowe nadal działają.",
   "nat.simOpenTip": "Wczytaj plik G-code i odtwórz go tutaj. Jest tylko wyświetlany i nigdy nie jest wysyłany do maszyny.",
   "nat.simTooBig": "{name} jest większy niż {mb} MB – za duży dla symulacji.",
   "nat.notYet": "Jeszcze nie w wersji próbnej – dostępne w zwykłej aplikacji.",

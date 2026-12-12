@@ -60,7 +60,7 @@ const EDIT: Board = &[
 /// Befehle, die das Probestück schon kann
 const WORKING: [&str; 16] =
     ["importFile", "openProject", "saveProject", "gear", "rotateLeft", "rotateRight", "mirrorH", "mirrorV", "alignLeft", "alignCenterH", "alignRight", "alignTop", "alignCenterV", "alignBottom", "line", "rect"];
-const WORKING_TOOLS: [&str; 4] = ["line", "rect", "circle", "ellipse"];
+const WORKING_TOOLS: [&str; 5] = ["line", "rect", "circle", "ellipse", "text"];
 
 /// Bahn-Arten im rechten Feld: Wert, Text, Hinweis, Zeichen
 const PATH_MODES: [(&str, &str, &str, &str); 7] = [
@@ -348,8 +348,11 @@ impl App {
                 }
             }
         });
-        let resp = theme::icon_button(ui, &mut self.icons, Look::Strip, at(147.0), "text", 20.0, false, false, None);
-        resp.on_hover_text(self.not_yet("tip.tool.text"));
+        let text_ok = WORKING_TOOLS.contains(&"text");
+        let resp = theme::icon_button(ui, &mut self.icons, Look::Strip, at(147.0), "text", 20.0, tool == Tool::Text, text_ok, None);
+        if resp.on_hover_text(self.tx.t("tip.tool.text")).clicked() {
+            self.set_tool(Tool::Text);
+        }
         for (dy, icon, fly, items) in [
             (189.0, "pen", "fly.curves", &["pen", "node", "trim", "extend", "corner"][..]),
             (231.0, "measure", "fly.measure", &["measure", "dim", "lineDim", "constrain"][..]),
@@ -812,6 +815,12 @@ impl App {
                 Tool::Select => self.select_input(&resp, vr, mods, origin, tol),
                 Tool::Line => self.line_input(ui, &resp, vr),
                 Tool::Rect | Tool::Circle | Tool::Ellipse => self.shape_input(&resp, vr, mods, origin),
+                Tool::Text => {
+                    if let (true, Some(pos)) = (resp.clicked(), resp.interact_pointer_pos()) {
+                        let at = self.snap(self.view.to_world(vr, pos));
+                        self.text_click(at);
+                    }
+                }
                 Tool::Pan => {}
             }
         }
@@ -820,6 +829,8 @@ impl App {
                 if resp.dragged() { egui::CursorIcon::Grabbing } else { egui::CursorIcon::Grab }
             } else if self.ed.tool.draws() {
                 egui::CursorIcon::Crosshair
+            } else if self.ed.tool == Tool::Text {
+                egui::CursorIcon::Text
             } else {
                 egui::CursorIcon::Default
             };
@@ -879,6 +890,15 @@ impl App {
                     self.ed.sel.clear();
                 }
                 self.ed.click(&self.project, hit, mods.shift, mods.alt);
+            }
+        }
+        // Doppelklick auf einen Text: im Text-Fenster bearbeiten
+        if resp.double_clicked() {
+            if let Some(pos) = resp.interact_pointer_pos() {
+                let a = world(self, pos);
+                if let Some(i) = edit::hit(&self.project, a[0], a[1], tol) {
+                    self.text_edit(i);
+                }
             }
         }
     }
@@ -1434,8 +1454,8 @@ impl App {
     // ------------------------------------------------------------------ Tastatur
 
     fn keys(&mut self, ctx: &egui::Context) {
-        // Textfeld hat den Fokus oder eine Ausklapp-Liste ist offen (die schließt selbst mit Escape)
-        if ctx.egui_wants_keyboard_input() || egui::Popup::is_any_open(ctx) {
+        // Textfeld hat den Fokus, eine Ausklapp-Liste ist offen (die schließt selbst mit Escape) oder das Text-Fenster
+        if ctx.egui_wants_keyboard_input() || egui::Popup::is_any_open(ctx) || self.text.is_open() {
             return;
         }
         let cmd = Modifiers::COMMAND;
@@ -1480,7 +1500,7 @@ impl App {
             if i.consume_key(Modifiers::NONE, Key::Escape) {
                 todo.push("escape");
             }
-            for (k, t) in [(Key::V, "tool:select"), (Key::H, "tool:pan"), (Key::L, "tool:line"), (Key::R, "tool:rect"), (Key::C, "tool:circle"), (Key::E, "tool:ellipse"), (Key::F, "zoomFit")] {
+            for (k, t) in [(Key::V, "tool:select"), (Key::H, "tool:pan"), (Key::L, "tool:line"), (Key::R, "tool:rect"), (Key::C, "tool:circle"), (Key::E, "tool:ellipse"), (Key::T, "tool:text"), (Key::F, "zoomFit")] {
                 if i.consume_key(Modifiers::NONE, k) {
                     todo.push(t);
                 }
@@ -1574,6 +1594,7 @@ mod tests {
             "rp.sub.tool", "rp.sub.extra", "rp.noSel", "rp.properties", "rp.centerX", "rp.centerY", "rp.width", "rp.height", "rp.lockRatio", "rp.rotate", "rp.rotateTip", "rp.pathMode",
             "rp.inlay", "rp.inlayTip", "rp.millParams", "tool.section", "rp.depth", "rp.startH", "rp.startH.top", "rp.startHTip", "rp.console", "rp.consoleTip", "rp.ready", "mode.applied", "mode.part",
             "mode.hole", "mode.engrave", "mode.pocket", "mode.vcarve", "mode.drill", "mode.face", "hint.select", "hint.pan", "hint.line", "hint.rect", "hint.circle", "hint.ellipse",
+            "hint.text",
         ] {
             keys.push(k.to_string());
         }

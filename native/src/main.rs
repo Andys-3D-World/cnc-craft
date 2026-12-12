@@ -264,6 +264,15 @@ mod edit;
 mod editcmd;
 mod editwin;
 mod gcode;
+// Text-Werkzeug: Systemschriften (nur gefundene Dateien) und die Tabelle der mitgelieferten Schriften
+#[path = "../../src-tauri/src/fonts.rs"]
+#[allow(dead_code)]
+mod fonts;
+#[path = "../../src-wasm/fonttable.rs"]
+#[allow(dead_code)]
+mod fonttable;
+
+mod fontlib;
 mod gearwin;
 mod gens;
 mod gpu;
@@ -278,6 +287,8 @@ mod shell;
 mod sim3d;
 mod simtab;
 mod texts;
+mod textshape;
+mod textwin;
 mod theme;
 mod view2d;
 
@@ -351,6 +362,7 @@ struct App {
     sim: simtab::SimTab,
     /// Fenster der Bearbeiten-Befehle (editwin.rs)
     edw: editwin::EdWin,
+    text: textwin::TextWin,
 }
 
 impl App {
@@ -391,6 +403,7 @@ impl App {
             st: shell::UiState::new(),
             sim: simtab::SimTab::load(get(simtab::STORE_KEY)),
             edw: editwin::EdWin::new(),
+            text: textwin::TextWin::default(),
         };
         if let Some(n) = std::env::var("CNC_NATIVE_BENCH").ok().and_then(|v| v.parse::<usize>().ok()) {
             app.bench_fill(n);
@@ -660,6 +673,7 @@ impl eframe::App for App {
             self.log(p.done);
         }
         self.edit_windows(&ctx);
+        self.text_ui(&ctx);
         self.gpu_window(&ctx);
         self.bench_step(&ctx, frame);
     }

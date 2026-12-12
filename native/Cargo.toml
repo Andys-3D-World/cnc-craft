@@ -27,6 +27,8 @@ resvg = { version = "0.48", default-features = false }
 flate2 = "1"
 # Maschine über USB (serial.rs der App)
 serialport = "4"
+# Text-Werkzeug: Umrisse der Buchstaben aus der Schrift (gleiche Version wie src-tauri, dort fonts.rs)
+ttf-parser = "0.25"
 
 [profile.release]
 opt-level = 3
