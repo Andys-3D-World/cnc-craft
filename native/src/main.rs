@@ -37,12 +37,66 @@ mod appicons;
 #[path = "../../src-ui/histkind.rs"]
 #[allow(dead_code)]
 mod histkind;
+// Einlesen von Dateien (Import): dieselben Leser wie die App
+#[path = "../../src-tauri/src/importplt.rs"]
+#[allow(dead_code)]
+mod importplt;
+#[path = "../../src-tauri/src/importdxf.rs"]
+#[allow(dead_code)]
+mod importdxf;
+#[path = "../../src-tauri/src/importsvg.rs"]
+#[allow(dead_code)]
+mod importsvg;
+#[path = "../../src-tauri/src/importpdf.rs"]
+#[allow(dead_code)]
+mod importpdf;
+#[path = "../../src-wasm/svgdoc.rs"]
+#[allow(dead_code)]
+mod svgdoc;
+#[path = "../../src-wasm/importjoin.rs"]
+#[allow(dead_code)]
+mod importjoin;
+// Teile erkennen (jedes Teil eine Gruppe) wie nach dem Import in der App
+#[path = "../../src-tauri/src/trim.rs"]
+#[allow(dead_code)]
+mod trim;
+#[path = "../../src-tauri/src/jobtext.rs"]
+#[allow(dead_code)]
+mod jobtext;
+#[path = "../../src-tauri/src/editmath.rs"]
+#[allow(dead_code)]
+mod editmath;
+/// nur für die Tests von editmath.rs (dort `crate::ornament::exact_diff`): dieselbe Zahlenprüfung wie in der App
+#[cfg(test)]
+mod ornament {
+    use serde_json::Value;
+    pub(crate) fn exact_diff(a: &Value, b: &Value, at: &str) -> Option<String> {
+        match (a, b) {
+            (Value::Number(x), Value::Number(y)) => {
+                let (x, y) = (x.as_f64().unwrap_or(f64::NAN), y.as_f64().unwrap_or(f64::NAN));
+                ((x - y).abs() > 1e-9 * (1.0 + x.abs())).then(|| format!("{at}: {x} vs {y}"))
+            }
+            (Value::Array(x), Value::Array(y)) => {
+                if x.len() != y.len() {
+                    return Some(format!("{at}: {} vs {} entries", x.len(), y.len()));
+                }
+                x.iter().zip(y).enumerate().find_map(|(k, (p, q))| exact_diff(p, q, &format!("{at}[{k}]")))
+            }
+            (Value::Object(x), Value::Object(y)) => x
+                .keys()
+                .chain(y.keys())
+                .find_map(|k| exact_diff(x.get(k).unwrap_or(&Value::Null), y.get(k).unwrap_or(&Value::Null), &format!("{at}.{k}"))),
+            _ => (a != b).then(|| format!("{at}: {a} vs {b}")),
+        }
+    }
+}
 
 mod edit;
 mod gearwin;
 mod gens;
 mod gpu;
 mod icons;
+mod import;
 mod project;
 mod shell;
 mod texts;
@@ -190,6 +244,59 @@ impl App {
         }
     }
 
+    /// Import: Dateien wählen (alle Formate, die das Probestück kann) und einlesen
+    fn import_dialog(&mut self) {
+        let vector = import::dialog_exts(&import::VECTOR);
+        let gcode = import::dialog_exts(&import::GCODE);
+        let all: Vec<String> = vector.iter().chain(&gcode).cloned().chain(import::dialog_exts(&["cncc"])).collect();
+        fn list(v: &[String]) -> Vec<&str> {
+            v.iter().map(String::as_str).collect()
+        }
+        let files = rfd::FileDialog::new()
+            .set_title(self.tx.t("imp.dlgTitle"))
+            .add_filter(self.tx.t("imp.fAll"), &list(&all))
+            .add_filter(self.tx.t("imp.fVector"), &list(&vector))
+            .add_filter(self.tx.t("rp.gcode"), &list(&gcode))
+            .add_filter(self.tx.t("imp.fProject"), &["cncc", "CNCC"])
+            .pick_files();
+        for p in files.unwrap_or_default() {
+            self.import_path(p);
+        }
+    }
+
+    /// Eine Datei einlesen (Dialog oder Ziehen ins Fenster): .cncc öffnet das Projekt, sonst werden Formen eingefügt
+    fn import_path(&mut self, p: PathBuf) {
+        let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        if import::ext_of(&name) == "cncc" {
+            self.open_path(p);
+            return;
+        }
+        let err = |me: &mut App, e: String| {
+            let m = format!("{} {name}: {e}", me.tx.t("imp.error"));
+            me.log(m);
+        };
+        let size = std::fs::metadata(&p).map(|m| m.len()).unwrap_or(0);
+        if size > import::MAX_FILE {
+            return err(self, self.tx.t("svg.errTooBig"));
+        }
+        let bytes = match std::fs::read(&p) {
+            Ok(b) => b,
+            Err(e) => return err(self, e.to_string()),
+        };
+        match import::import(&self.tx, &name, &bytes, self.project.bed, &mut self.seed) {
+            Ok(out) => {
+                if !out.shapes.is_empty() {
+                    self.ed.add(&mut self.project, out.shapes);
+                    self.refresh(false);
+                }
+                for l in out.lines {
+                    self.log(l);
+                }
+            }
+            Err(e) => err(self, e),
+        }
+    }
+
     fn save_as(&mut self) {
         let name = self.path.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "cnc-craft.cncc".into());
         let mut d = rfd::FileDialog::new().add_filter("CNC Craft", &["cncc"]).set_file_name(&name);
@@ -330,9 +437,9 @@ impl eframe::App for App {
             self.frame_ms = self.frame_ms * 0.8 + c * 1000.0 * 0.2;
         }
         // Datei ins Fenster gezogen
-        let dropped: Option<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).find(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("cncc"))));
-        if let Some(p) = dropped {
-            self.open_path(p);
+        let dropped: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());
+        for p in dropped {
+            self.import_path(p);
         }
         egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| self.shell(ui));
         let mode = self.project.bed_mode(self.project.active).to_string();

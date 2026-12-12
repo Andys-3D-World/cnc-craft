@@ -58,8 +58,8 @@ const EDIT: Board = &[
     ("paths", ACCENT, &["joinLines", "explode", "textOnPath", "simplify", "perforate", "stencilBridge", "dedupe", "cutStart", "reverseDir"]),
 ];
 /// Befehle, die das Probestück schon kann
-const WORKING: [&str; 15] =
-    ["openProject", "saveProject", "gear", "rotateLeft", "rotateRight", "mirrorH", "mirrorV", "alignLeft", "alignCenterH", "alignRight", "alignTop", "alignCenterV", "alignBottom", "line", "rect"];
+const WORKING: [&str; 16] =
+    ["importFile", "openProject", "saveProject", "gear", "rotateLeft", "rotateRight", "mirrorH", "mirrorV", "alignLeft", "alignCenterH", "alignRight", "alignTop", "alignCenterV", "alignBottom", "line", "rect"];
 const WORKING_TOOLS: [&str; 4] = ["line", "rect", "circle", "ellipse"];
 
 /// Bahn-Arten im rechten Feld: Wert, Text, Hinweis, Zeichen
@@ -432,6 +432,7 @@ impl App {
             return;
         }
         match name {
+            "importFile" => self.import_dialog(),
             "openProject" => self.open_dialog(),
             "saveProject" => self.save_as(),
             "gear" => self.gear.open = true,

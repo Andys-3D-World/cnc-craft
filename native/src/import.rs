@@ -1,0 +1,528 @@
+//! DATEI-IMPORT im Probestück – dasselbe wie die Import-Zentrale der App (src-ui/impmgr.rs, build_shapes/insert_result),
+//! nur ohne Fenster: Bytes oder Text hinein, fertige Formen (Welt-Pixel, mm × 2, Y nach oben) und Meldungen heraus.
+//! - Leser: DXF (importdxf.rs), SVG (svgdoc.rs), PDF/AI (importpdf.rs), HPGL/PLT und G-Code (importplt.rs) – unverändert aus der App
+//! - Linien zu Konturen verbinden (importjoin.rs, Toleranz 0,01 mm), Außen/Innen nach Verschachtelung (G-Code: „auf der Linie“),
+//!   jedes Teil eine Gruppe (editmath.rs, Teile erkennen), liegt etwas außerhalb des Betts: alles nach X10/Y10
+//! - Bilder, 3D-Modelle, Platinen und Schrift (DXF-Texte) gibt es im Probestück noch nicht: Meldung `nat.notYet`
+//! Fremde Dateien: kein unwrap auf Leser-Ergebnissen, Punkte ohne Zahl fallen weg; Dateinamen stehen nur im Feld `source`
+//! und in Meldungen, nie in etwas Ausführbarem.
+use crate::edit::{circle, new_id, polyline};
+use crate::importjoin::{self, ImpPath, Origin};
+use crate::texts::Texts;
+use crate::{editmath, importdxf, importpdf, importplt, shapes, svgdoc};
+use serde_json::{json, Value};
+
+/// Welt-Pixel je Millimeter (MM_TO_PIXEL der App)
+const MM_TO_PX: f64 = 2.0;
+/// Toleranz beim Verbinden offener Linien (mm), wie `joinPaths(res.paths, 0.01)`
+const JOIN_TOL: f64 = 0.01;
+/// größte Datei, die das Probestück einliest (die App hat keine feste Grenze; das hier schützt vor Speicherüberlauf)
+pub const MAX_FILE: u64 = 256 * 1024 * 1024;
+
+pub const VECTOR: [&str; 7] = ["svg", "dxf", "pdf", "ai", "plt", "hpgl", "hpg"];
+pub const GCODE: [&str; 6] = ["nc", "gcode", "gc", "tap", "ngc", "cnc"];
+const IMAGE: [&str; 7] = ["png", "jpg", "jpeg", "bmp", "gif", "webp", "avif"];
+const MODEL: [&str; 5] = ["stl", "3mf", "obj", "step", "stp"];
+const PCB: [&str; 17] = ["gbr", "ger", "gtl", "gbl", "gko", "gm1", "gm3", "gml", "cmp", "sol", "pho", "drl", "xln", "exc", "drd", "zip", "txt"];
+
+/// Ergebnis eines Imports: fertige Formen und die Meldungen für die Konsole (schon übersetzt, in der Reihenfolge der App)
+pub struct Out {
+    pub shapes: Vec<Value>,
+    pub lines: Vec<String>,
+}
+
+/// Was ein Leser findet (mm, Y nach oben), noch ohne Formen
+struct Res {
+    paths: Vec<(Vec<[f64; 2]>, bool)>,
+    circles: Vec<[f64; 3]>,
+    texts: usize,
+    warnings: Vec<String>,
+    info: String,
+}
+
+/// Endung klein, ohne Punkt (`name.split(".").pop().toLowerCase()`)
+pub fn ext_of(name: &str) -> String {
+    name.rsplit('.').next().unwrap_or("").to_lowercase()
+}
+
+/// Endungen für den Dateidialog (klein und groß, wie die App)
+pub fn dialog_exts(list: &[&str]) -> Vec<String> {
+    list.iter().flat_map(|e| [e.to_string(), e.to_uppercase()]).collect()
+}
+
+/// Text einer Datei: erst UTF-8 (eine Marke am Anfang fällt weg), sonst Windows-1252 (ältere DXF-Dateien)
+pub fn decode_text(bytes: &[u8]) -> String {
+    match std::str::from_utf8(bytes) {
+        Ok(s) => s.strip_prefix('\u{feff}').unwrap_or(s).to_string(),
+        Err(_) => bytes.iter().map(|&b| cp1252(b)).collect(),
+    }
+}
+
+fn cp1252(b: u8) -> char {
+    const HIGH: [char; 32] = [
+        '€', '\u{81}', '‚', 'ƒ', '„', '…', '†', '‡', 'ˆ', '‰', 'Š', '‹', 'Œ', '\u{8d}', 'Ž', '\u{8f}', '\u{90}', '‘', '’', '“', '”', '•', '–', '—', '˜',
+        '™', 'š', '›', 'œ', '\u{9d}', 'ž', 'Ÿ',
+    ];
+    match b {
+        0x80..=0x9f => HIGH[(b - 0x80) as usize],
+        _ => b as char,
+    }
+}
+
+fn fixed1(x: f64) -> String {
+    format!("{x:.1}")
+}
+
+fn to_pts(list: &[importplt::Pt]) -> Vec<[f64; 2]> {
+    list.iter().map(|p| [p.x, p.y]).collect()
+}
+
+// =====================================================================
+// LESER (je Format eine Funktion: Text/Bytes → Res oder Fehlertext)
+// =====================================================================
+
+fn read_dxf(tx: &Texts, text: &str) -> Result<Res, String> {
+    let p = importdxf::parse_dxf(text)?;
+    if p.binary {
+        return Err(tx.t("dxf.errBinary"));
+    }
+    let unit = |u: f64| -> String {
+        let (key, name): (&str, &str) = match u as i64 {
+            1 => ("dxf.unit.inch", ""),
+            2 => ("dxf.unit.feet", ""),
+            4 => ("", "mm"),
+            5 => ("", "cm"),
+            6 => ("", "m"),
+            8 => ("", "µin"),
+            9 => ("", "mil"),
+            10 => ("", "yd"),
+            13 => ("", "µm"),
+            14 => ("", "dm"),
+            _ => ("dxf.unit.none", ""),
+        };
+        if key.is_empty() { name.to_string() } else { tx.t(key) }
+    };
+    let skipped: Vec<&str> = p.skipped.iter().map(|(k, _)| k.as_str()).collect();
+    let list = |v: &[(String, usize)], skip: bool| -> String {
+        v.iter().filter(|(k, _)| !skip || !skipped.contains(&k.as_str())).map(|(k, n)| format!("{n}× {k}")).collect::<Vec<_>>().join(", ")
+    };
+    let mut warnings = Vec::new();
+    let skipped_list = list(&p.skipped, false);
+    if !skipped_list.is_empty() {
+        warnings.push(tx.tv("dxf.skipped", &[("list", skipped_list)]));
+    }
+    if p.units == 0.0 {
+        warnings.push(tx.t("dxf.noUnits"));
+    }
+    Ok(Res {
+        paths: p.paths.iter().map(|q| (to_pts(&q.pts), q.closed)).collect(),
+        circles: p.circles.iter().map(|c| [c.cx, c.cy, c.r]).collect(),
+        texts: p.texts.len(),
+        warnings,
+        info: format!("DXF ({}): {}", unit(p.units), list(&p.counts, true)),
+    })
+}
+
+fn read_svg(tx: &Texts, text: &str) -> Result<Res, String> {
+    let d = svgdoc::read(text).map_err(|e| tx.t(if e == "tooBig" { "svg.errTooBig" } else { "svg.errInvalid" }))?;
+    let mut warnings = Vec::new();
+    for (n, key) in [(d.skipped_path, "svg.pathSkipped"), (d.skipped_text, "svg.textSkipped"), (d.skipped_image, "svg.imageSkipped")] {
+        if n > 0 {
+            warnings.push(tx.tv(key, &[("n", n.to_string())]));
+        }
+    }
+    let res_paths = d.paths.len();
+    let res_circles = d.circles.len();
+    let mut info = tx.tv("svg.info", &[("paths", res_paths.to_string()), ("circles", res_circles.to_string())]);
+    // Größe laut Datei (0 oder fehlend: Pixel zu 96 DPI)
+    match d.w_mm.filter(|w| *w != 0.0 && !w.is_nan()) {
+        Some(w) => info.push_str(&format!(", {}", tx.tv("svg.doc", &[("w", fixed1(w)), ("h", fixed1(d.h_mm.unwrap_or(0.0)))]))),
+        None => info.push_str(&format!(", {}", tx.t("svg.px"))),
+    }
+    Ok(Res {
+        paths: d.paths.iter().map(|s| (s.pts.iter().map(|&(x, y)| [x, y]).collect(), s.closed)).collect(),
+        circles: d.circles.iter().map(|c| c.c).collect(),
+        texts: 0,
+        warnings,
+        info,
+    })
+}
+
+fn read_pdf(tx: &Texts, bytes: &[u8]) -> Result<Res, String> {
+    let p = importpdf::parse_pdf(bytes);
+    match p.kind {
+        "postscript" => return Err(tx.t("pdf.errPostscript")),
+        "notpdf" => return Err(tx.t("pdf.errNotPdf")),
+        _ => {}
+    }
+    if p.contents == 0 {
+        return Err(tx.t("pdf.errNoVectors"));
+    }
+    let mut warnings = Vec::new();
+    if p.text_blocks > 0 {
+        warnings.push(tx.t("pdf.textSkipped"));
+    }
+    if p.skipped_filters > 0 {
+        warnings.push(tx.tv("pdf.filterSkipped", &[("n", p.skipped_filters.to_string())]));
+    }
+    if p.contents > 1 {
+        warnings.push(tx.tv("pdf.multiple", &[("n", p.contents.to_string())]));
+    }
+    Ok(Res {
+        info: tx.tv("pdf.info", &[("n", p.paths.len().to_string())]),
+        paths: p.paths.iter().map(|q| (to_pts(&q.pts), q.closed)).collect(),
+        circles: vec![],
+        texts: 0,
+        warnings,
+    })
+}
+
+fn read_plot(tx: &Texts, text: &str, gcode: bool) -> Res {
+    let p = if gcode { importplt::parse_gcode(text) } else { importplt::parse_hpgl(text) };
+    let mut warnings = Vec::new();
+    let info = if gcode {
+        if !p.paths.is_empty() {
+            warnings.push(tx.t("gcodeImp.warn"));
+        }
+        tx.tv("gcodeImp.info", &[("n", p.paths.len().to_string()), ("lines", p.n.to_string())])
+    } else {
+        tx.tv("hpgl.info", &[("paths", p.paths.len().to_string()), ("circles", p.circles.len().to_string()), ("n", p.n.to_string())])
+    };
+    Res {
+        paths: p.paths.iter().map(|q| (to_pts(&q.pts), q.closed)).collect(),
+        circles: p.circles.iter().map(|c| [c.cx, c.cy, c.r]).collect(),
+        texts: 0,
+        warnings,
+        info,
+    }
+}
+
+// =====================================================================
+// FORMEN BAUEN (wie build_shapes + insert_result der App)
+// =====================================================================
+
+struct Closed {
+    idx: usize,
+    area: f64,
+    probe: [f64; 2],
+    bx: [f64; 4],
+    /// Punkte (Kontur) oder Kreis (cx, cy, r)
+    pts: Option<Vec<shapes::Pt>>,
+    circ: [f64; 3],
+}
+impl Closed {
+    fn inside(&self, q: [f64; 2]) -> bool {
+        match &self.pts {
+            Some(p) => shapes::point_in_path(q[0], q[1], p),
+            None => (q[0] - self.circ[0]).hypot(q[1] - self.circ[1]) < self.circ[2],
+        }
+    }
+}
+
+/// Verschachtelungstiefe je geschlossener Kontur/Kreis: Schlüssel (false = Pfad, true = Kreis) und Nummer → Tiefe
+fn depths(paths: &[(Vec<[f64; 2]>, bool)], circles: &[[f64; 3]]) -> std::collections::HashMap<(bool, usize), f64> {
+    let mut closed: Vec<(bool, Closed)> = Vec::new();
+    for (idx, (pts, cl)) in paths.iter().enumerate() {
+        if !*cl || pts.len() < 3 {
+            continue;
+        }
+        let sp: Vec<shapes::Pt> = pts.iter().map(|p| shapes::Pt { x: p[0], y: p[1] }).collect();
+        let (mut x0, mut y0, mut x1, mut y1) = (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
+        for p in pts {
+            x0 = x0.min(p[0]);
+            y0 = y0.min(p[1]);
+            x1 = x1.max(p[0]);
+            y1 = y1.max(p[1]);
+        }
+        closed.push((false, Closed { idx, area: shapes::path_area(&sp).abs(), probe: pts[0], bx: [x0, y0, x1, y1], pts: Some(sp), circ: [0.0; 3] }));
+    }
+    for (idx, c) in circles.iter().enumerate() {
+        closed.push((
+            true,
+            Closed { idx, area: std::f64::consts::PI * c[2] * c[2], probe: [c[0] + c[2], c[1]], bx: [c[0] - c[2], c[1] - c[2], c[0] + c[2], c[1] + c[2]], pts: None, circ: *c },
+        ));
+    }
+    // größte zuerst (stabil wie Array.sort in der App)
+    closed.sort_by(|a, b| b.1.area.partial_cmp(&a.1.area).unwrap_or(std::cmp::Ordering::Equal));
+    let mut depth = std::collections::HashMap::new();
+    for i in 0..closed.len() {
+        let cl = &closed[i].1;
+        let mut d = 0.0;
+        for (_, o) in &closed[..i] {
+            let [x0, y0, x1, y1] = o.bx;
+            if cl.probe[0] < x0 || cl.probe[0] > x1 || cl.probe[1] < y0 || cl.probe[1] > y1 {
+                continue;
+            }
+            if o.area > cl.area && o.inside(cl.probe) {
+                d += 1.0;
+            }
+        }
+        depth.insert((closed[i].0, cl.idx), d);
+    }
+    depth
+}
+
+/// Jedes Teil (Außenkontur + Löcher) eine eigene Gruppe „part-…“ – wie `assignPartGroups` in der App (editmath::part_groups)
+fn assign_parts(list: &mut [Value], seed: &mut u64) -> usize {
+    let Ok(job) = serde_json::from_value::<editmath::Job>(json!({ "op": "partGroups", "shapes": list.to_vec() })) else { return 0 };
+    let r = editmath::run(&job);
+    let groups = r["groups"].as_array().cloned().unwrap_or_default();
+    if groups.len() != list.len() {
+        return 0;
+    }
+    let mut ids: std::collections::HashMap<u64, String> = std::collections::HashMap::new();
+    for (s, g) in list.iter_mut().zip(&groups) {
+        if g.as_str() == Some("same") {
+            continue;
+        }
+        match g.as_u64() {
+            Some(n) => {
+                let id = ids.entry(n).or_insert_with(|| format!("part-{}", new_id(seed))).clone();
+                s["groupId"] = id.into();
+            }
+            None => {
+                if let Some(o) = s.as_object_mut() {
+                    o.remove("groupId");
+                }
+            }
+        }
+    }
+    r["parts"].as_u64().unwrap_or(0) as usize
+}
+
+fn build(tx: &Texts, res: Res, name: &str, auto_modes: bool, bed: [f64; 2], seed: &mut u64) -> Out {
+    let mut lines = Vec::new();
+    let note = |lines: &mut Vec<String>, res: &Res| {
+        for w in &res.warnings {
+            lines.push(format!("{} {w}", tx.t("log.note")));
+        }
+    };
+    // verbinden (Punkte ohne Zahl fallen dabei weg), Kreise ohne Zahl lassen wir gleich weg
+    let raw: Vec<ImpPath> = res.paths.iter().map(|(pts, closed)| ImpPath { pts: pts.clone(), closed: *closed, origin: Origin::default() }).collect();
+    let joined = importjoin::join(&raw, JOIN_TOL);
+    let paths: Vec<(Vec<[f64; 2]>, bool)> = joined.into_iter().map(|p| (p.pts, p.closed)).collect();
+    let circles: Vec<[f64; 3]> = res.circles.iter().copied().filter(|c| c.iter().all(|v| v.is_finite()) && c[2] > 0.0).collect();
+
+    let (mut min_x, mut min_y, mut max_x, mut max_y) = (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
+    for p in paths.iter().flat_map(|(pts, _)| pts) {
+        min_x = min_x.min(p[0]);
+        max_x = max_x.max(p[0]);
+        min_y = min_y.min(p[1]);
+        max_y = max_y.max(p[1]);
+    }
+    for c in &circles {
+        min_x = min_x.min(c[0] - c[2]);
+        max_x = max_x.max(c[0] + c[2]);
+        min_y = min_y.min(c[1] - c[2]);
+        max_y = max_y.max(c[1] + c[2]);
+    }
+    if min_x == f64::INFINITY {
+        lines.push(tx.tv("imp.noShapes", &[("name", name.to_string())]));
+        note(&mut lines, &res);
+        return Out { shapes: Vec::new(), lines };
+    }
+
+    // Platzierung: liegt alles auf dem Bett, bleibt es, wo es ist; sonst nach X10/Y10
+    let inside = min_x >= -1e-6 && min_y >= -1e-6 && max_x <= bed[0] + 1e-6 && max_y <= bed[1] + 1e-6;
+    let (dx, dy) = if inside { (0.0, 0.0) } else { (10.0 - min_x, 10.0 - min_y) };
+    let depth = depths(&paths, &circles);
+    let mode_for = |circle: bool, idx: usize| -> &'static str {
+        if !auto_modes {
+            return "on-line";
+        }
+        if depth.get(&(circle, idx)).copied().unwrap_or(0.0) % 2.0 == 0.0 { "outside" } else { "inside" }
+    };
+    let source: String = name.chars().take(120).collect();
+    let mut made: Vec<Value> = Vec::new();
+    for (idx, (pts, closed)) in paths.iter().enumerate() {
+        if pts.len() < 2 {
+            continue;
+        }
+        let px: Vec<shapes::Pt> = pts.iter().map(|p| shapes::Pt { x: (p[0] + dx) * MM_TO_PX, y: (p[1] + dy) * MM_TO_PX }).collect();
+        let mode = if *closed { mode_for(false, idx) } else { "on-line" };
+        let mut s = polyline(seed, &px, *closed, mode);
+        s["source"] = source.clone().into();
+        made.push(s);
+    }
+    for (idx, c) in circles.iter().enumerate() {
+        let mut s = circle(seed, (c[0] + dx) * MM_TO_PX, (c[1] + dy) * MM_TO_PX, c[2] * MM_TO_PX);
+        s["millingMode"] = mode_for(true, idx).into();
+        s["source"] = source.clone().into();
+        made.push(s);
+    }
+    let parts = assign_parts(&mut made, seed);
+
+    let open = paths.iter().filter(|(_, c)| !*c).count();
+    lines.push(format!("[Import] {name}: {}", res.info));
+    let mut msg = tx.tv(
+        "imp.inserted",
+        &[("parts", parts.to_string()), ("n", made.len().to_string()), ("w", fixed1(max_x - min_x)), ("h", fixed1(max_y - min_y))],
+    );
+    if open > 0 {
+        msg.push_str(", ");
+        msg.push_str(&tx.tv("imp.openLines", &[("n", open.to_string())]));
+    }
+    if !inside {
+        msg.push(' ');
+        msg.push_str(&tx.t("imp.moved"));
+    }
+    lines.push(msg);
+    if res.texts > 0 {
+        // Schrift (Texte in DXF) gibt es im Probestück noch nicht
+        lines.push(format!("{} {}", tx.t("log.note"), tx.t("nat.notYet")));
+    }
+    if max_x - min_x > bed[0] || max_y - min_y > bed[1] {
+        lines.push(tx.t("imp.tooLarge"));
+    }
+    note(&mut lines, &res);
+    Out { shapes: made, lines }
+}
+
+/// Eine Datei einlesen und als Formen für das Bett (Größe in mm) liefern. Fehler: fertiger Text (ohne Dateinamen).
+/// `.cncc` (Projekt) macht der Aufrufer selbst.
+pub fn import(tx: &Texts, name: &str, bytes: &[u8], bed: [f64; 2], seed: &mut u64) -> Result<Out, String> {
+    let ext = ext_of(name);
+    let e = ext.as_str();
+    let res = if VECTOR.contains(&e) {
+        match e {
+            "svg" => read_svg(tx, &decode_text(bytes))?,
+            "dxf" => read_dxf(tx, &decode_text(bytes))?,
+            "pdf" | "ai" => read_pdf(tx, bytes)?,
+            _ => read_plot(tx, &decode_text(bytes), false),
+        }
+    } else if GCODE.contains(&e) {
+        read_plot(tx, &decode_text(bytes), true)
+    } else if IMAGE.contains(&e) || MODEL.contains(&e) || PCB.contains(&e) {
+        return Err(tx.t("nat.notYet"));
+    } else if e == "dwg" {
+        return Err(tx.t("imp.errDwg"));
+    } else if e == "eps" {
+        return Err(tx.t("imp.errEps"));
+    } else {
+        return Err(tx.tv("imp.errType", &[("ext", ext.clone())]));
+    };
+    // Vektoren: Außen/Innen nach Verschachtelung; G-Code-Bahnen bleiben „auf der Linie“
+    Ok(build(tx, res, name, !GCODE.contains(&e), bed, seed))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const BED: [f64; 2] = [300.0, 200.0];
+
+    fn run(name: &str, bytes: &[u8]) -> Out {
+        let tx = Texts::new("en");
+        let mut seed = 12345u64;
+        match import(&tx, name, bytes, BED, &mut seed) {
+            Ok(o) => o,
+            Err(e) => panic!("{name}: {e}"),
+        }
+    }
+    fn pts(s: &Value) -> Vec<(f64, f64)> {
+        s["points"].as_array().unwrap().iter().map(|p| (p["x"].as_f64().unwrap(), p["y"].as_f64().unwrap())).collect()
+    }
+    fn near(a: f64, b: f64) -> bool {
+        (a - b).abs() < 1e-6
+    }
+
+    /// DXF: ein geschlossenes Rechteck 40 × 30 mm (LWPOLYLINE) und ein Kreis r 5 darin
+    #[test]
+    fn dxf() {
+        let text = "0\nSECTION\n2\nHEADER\n9\n$INSUNITS\n70\n4\n0\nENDSEC\n0\nSECTION\n2\nENTITIES\n\
+            0\nLWPOLYLINE\n8\n0\n90\n4\n70\n1\n10\n10\n20\n20\n10\n50\n20\n20\n10\n50\n20\n50\n10\n10\n20\n50\n\
+            0\nCIRCLE\n8\n0\n10\n30\n20\n35\n40\n5\n0\nENDSEC\n0\nEOF\n";
+        let o = run("part.dxf", text.as_bytes());
+        assert_eq!(o.shapes.len(), 2, "{:?}", o.lines);
+        let poly = &o.shapes[0];
+        assert_eq!(poly["type"], "polyline");
+        assert_eq!(poly["closed"], true);
+        assert_eq!(poly["millingMode"], "outside");
+        assert!(pts(poly).iter().any(|&(x, y)| near(x, 20.0) && near(y, 40.0)), "{:?}", pts(poly)); // 10/20 mm × 2
+        let c = &o.shapes[1];
+        assert_eq!((c["type"].as_str(), c["millingMode"].as_str()), (Some("circle"), Some("inside")));
+        assert!(near(c["x"].as_f64().unwrap(), 60.0) && near(c["w"].as_f64().unwrap(), 10.0));
+        // Teil: Außenkontur und Loch in einer Gruppe
+        assert_eq!(poly["groupId"], c["groupId"]);
+        assert!(o.lines.iter().any(|l| l.starts_with("[Import] part.dxf: DXF (mm)")), "{:?}", o.lines);
+    }
+
+    /// SVG: Rechteck 20 × 10 mm in einem Dokument 100 × 50 mm; Y wird gedreht (oben = 50)
+    #[test]
+    fn svg() {
+        let text = r#"<svg xmlns="http://www.w3.org/2000/svg" width="100mm" height="50mm" viewBox="0 0 100 50">
+            <rect x="10" y="10" width="20" height="10"/><circle cx="60" cy="25" r="5"/></svg>"#;
+        let o = run("logo.svg", text.as_bytes());
+        assert_eq!(o.shapes.len(), 2, "{:?}", o.lines);
+        let r = &o.shapes[0];
+        assert_eq!(r["closed"], true);
+        let p = pts(r);
+        assert!(p.iter().any(|&(x, y)| near(x, 20.0) && near(y, 80.0)), "{p:?}"); // x 10 mm, y 50 - 10 = 40 mm
+        assert!(p.iter().any(|&(x, y)| near(x, 60.0) && near(y, 60.0)), "{p:?}"); // x 30 mm, y 30 mm
+        assert_eq!(o.shapes[1]["type"], "circle");
+        assert!(o.lines.iter().any(|l| l.contains("document 100.0 × 50.0 mm")), "{:?}", o.lines);
+    }
+
+    /// Kaputte SVG: Fehlertext statt Absturz
+    #[test]
+    fn svg_broken() {
+        let tx = Texts::new("en");
+        let mut seed = 1;
+        let e = import(&tx, "x.svg", b"<svg><g></svg>", BED, &mut seed).err().unwrap();
+        assert_eq!(e, tx.t("svg.errInvalid"));
+        assert!(import(&tx, "x.dxf", &[0xff, 0xfe, 0x00, 0x41, 0x80], BED, &mut seed).is_ok());
+        assert!(import(&tx, "x.pdf", b"nope", BED, &mut seed).is_err());
+    }
+
+    /// PDF: ein Quadrat von 10 bis 82 pt (= 3,53 … 28,93 mm), Seitenursprung unten links
+    #[test]
+    fn pdf() {
+        let body = "10 10 m 82 10 l 82 82 l 10 82 l h S";
+        let text = format!("%PDF-1.4\n1 0 obj\n<< /Length {} >>\nstream\n{body}\nendstream\nendobj\n%%EOF\n", body.len());
+        let o = run("drawing.pdf", text.as_bytes());
+        assert_eq!(o.shapes.len(), 1, "{:?}", o.lines);
+        assert_eq!(o.shapes[0]["closed"], true);
+        let mm = 25.4 / 72.0;
+        assert!(pts(&o.shapes[0]).iter().any(|&(x, y)| near(x, 10.0 * mm * 2.0) && near(y, 10.0 * mm * 2.0)), "{:?}", pts(&o.shapes[0]));
+    }
+
+    /// HPGL: Quadrat 10 mm (400 Einheiten zu 0,025 mm) – die Enden treffen sich, also geschlossen
+    #[test]
+    fn hpgl() {
+        let o = run("cut.plt", b"IN;SP1;PU0,0;PD400,0,400,400,0,400,0,0;PU;");
+        assert_eq!(o.shapes.len(), 1, "{:?}", o.lines);
+        assert_eq!(o.shapes[0]["closed"], true);
+        let p = pts(&o.shapes[0]);
+        assert!(p.iter().any(|&(x, y)| near(x, 20.0) && near(y, 20.0)), "{p:?}"); // 10 mm
+        // liegt am Bettrand (x ab 0): bleibt, wo es ist
+        assert!(p.iter().any(|&(x, y)| near(x, 0.0) && near(y, 0.0)), "{p:?}");
+    }
+
+    /// G-Code: Bahn als Konturen, immer „auf der Linie“; außerhalb des Betts → nach X10/Y10 mit Hinweis
+    #[test]
+    fn gcode() {
+        let o = run("part.nc", b"G21\nG90\nG0 X-5 Y-5\nG1 Z-1 F100\nG1 X15 Y-5\nG1 X15 Y15\nG1 X-5 Y15\nG1 X-5 Y-5\nG0 Z5\n");
+        assert_eq!(o.shapes.len(), 1, "{:?}", o.lines);
+        assert_eq!(o.shapes[0]["millingMode"], "on-line");
+        assert_eq!(o.shapes[0]["closed"], true);
+        let p = pts(&o.shapes[0]);
+        assert!(p.iter().any(|&(x, y)| near(x, 20.0) && near(y, 20.0)), "{p:?}"); // (-5,-5) mm + Verschiebung (15,15) = 10 mm = 20 px
+        assert!(o.lines.iter().any(|l| l.contains("(moved to X10/Y10)")), "{:?}", o.lines);
+    }
+
+    #[test]
+    fn unsupported() {
+        let tx = Texts::new("en");
+        let mut seed = 1;
+        assert_eq!(import(&tx, "a.png", b"x", BED, &mut seed).err(), Some(tx.t("nat.notYet")));
+        assert_eq!(import(&tx, "a.stl", b"x", BED, &mut seed).err(), Some(tx.t("nat.notYet")));
+        assert_eq!(import(&tx, "a.dwg", b"x", BED, &mut seed).err(), Some(tx.t("imp.errDwg")));
+        assert!(import(&tx, "a.xyz", b"x", BED, &mut seed).is_err());
+    }
+
+    #[test]
+    fn windows_1252() {
+        assert_eq!(decode_text(&[0x4d, 0xfc, 0x80]), "Mü€");
+        assert_eq!(decode_text("\u{feff}ab".as_bytes()), "ab");
+    }
+}

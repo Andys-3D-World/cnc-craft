@@ -21,10 +21,13 @@ pollster = "1"
 libm = "0.2"
 # Symbole der App (src-wasm/icons.rs, SVG) als Bilder; ohne Text und Systemschriften
 resvg = { version = "0.48", default-features = false }
+# PDF-Import: Streams entpacken (importpdf.rs aus src-tauri/src)
+flate2 = "1"
+# Text-Vergleich in jobtext.rs (editmath.rs braucht es)
+unicode-normalization = "0.1"
 
 [dev-dependencies]
 # für die mitbenutzten Tests aus src-tauri/src (Vergleichsdateien sind gepackt, Kommazahlen genau)
-flate2 = "1"
 serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
 
 [profile.release]
