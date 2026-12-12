@@ -30,6 +30,7 @@ pub mod scale;
 pub mod shadow_box;
 pub mod slot_orn;
 pub mod smallpart;
+pub mod test_card;
 pub mod vent;
 
 use crate::edit::new_id;
@@ -130,8 +131,81 @@ pub trait Generator {
     fn reset(&mut self);
     /// Felder (in einem zweispaltigen Raster: Beschriftung, Eingabe)
     fn fields(&mut self, ui: &mut egui::Ui, c: &Ctx);
-    /// rechnen (wird nur gerufen, wenn sich `save()` geändert hat)
+    /// rechnen (wird nur gerufen, wenn sich `cache_key()` geändert hat)
     fn build(&self, c: &Ctx) -> Out;
+    /// Schlüssel für die zwischengespeicherte Rechnung (Standard: die gespeicherten Werte)
+    fn cache_key(&self) -> String {
+        self.save()
+    }
+    /// Maschine: `no_z` = das verbundene Board meldet keine Z-Strecke (`$132`, siehe `test_card::no_z`); vor jedem Bild
+    fn machine(&mut self, _no_z: bool) {}
+    /// eigenes Einfügen statt `place()`: Formen mit eigenen Ebenen und Werten (Testkarte). `None` = wie immer
+    fn own_place(&self, _c: &Ctx) -> Option<OwnPlace> {
+        None
+    }
+}
+
+/// eine Form für `place_own` (mm, Y nach oben) – wie `createPolyline(pts, closed, mode, extra)` der App
+#[derive(Clone, Debug, PartialEq)]
+pub struct OwnShape {
+    pub pts: Vec<XY>,
+    pub closed: bool,
+    /// `millingMode`
+    pub mode: &'static str,
+    /// Laser-Ebene (Name, Werte): wird mit `Project::ensure_layer` geholt oder angelegt, Kennung -> `laserLayerId`
+    pub layer: Option<(String, serde_json::Map<String, Value>)>,
+    /// weitere Felder der Form in dieser Reihenfolge (z. B. `laserOverride`, `cardCell`)
+    pub extra: serde_json::Map<String, Value>,
+}
+
+/// Ergebnis von `own_place`: alle Formen eine Gruppe, um `offset` (mm) verschoben
+#[derive(Clone, Debug, PartialEq)]
+pub struct OwnPlace {
+    pub shapes: Vec<OwnShape>,
+    /// Anfang der Gruppen-Kennung (`{prefix}-…`)
+    pub prefix: &'static str,
+    /// `source` jeder Form
+    pub source: String,
+    pub offset: XY,
+    /// Meldung in der Konsole
+    pub done: String,
+}
+
+/// Formen aus `own_place` (Welt-Pixel). Ebenen werden beim ersten Gebrauch je Name geholt oder angelegt (in der
+/// Reihenfolge der Formen); Feld-Reihenfolge wie createPolyline: id, type, points, closed, x, y, w, h, rotation,
+/// millingMode, millingDepth (-2), groupId, source, laserLayerId, dann `extra`. Punkte werden nicht verändert.
+pub fn place_own(op: &OwnPlace, project: &mut crate::project::Project, seed: &mut u64) -> Vec<Value> {
+    let gid = format!("{}-{}", op.prefix, new_id(seed));
+    let mut ids: Vec<(String, String)> = Vec::new();
+    let mut made = Vec::new();
+    for sh in &op.shapes {
+        let lid = sh.layer.as_ref().map(|(name, data)| match ids.iter().find(|(n, _)| n == name) {
+            Some((_, id)) => id.clone(),
+            None => {
+                let id = project.ensure_layer(name, data, seed);
+                ids.push((name.clone(), id.clone()));
+                id
+            }
+        });
+        let mut s = json!({
+            "id": new_id(seed), "type": "polyline",
+            "points": sh.pts.iter().map(|q| json!({ "x": (q[0] + op.offset[0]) * MM_TO_PX, "y": (q[1] + op.offset[1]) * MM_TO_PX })).collect::<Vec<_>>(),
+            "closed": sh.closed, "x": 0, "y": 0, "w": 0, "h": 0, "rotation": 0,
+            "millingMode": sh.mode, "millingDepth": -2.0,
+            "groupId": gid, "source": op.source,
+        });
+        if let Some(l) = lid {
+            s["laserLayerId"] = l.into();
+        }
+        if let Some(m) = s.as_object_mut() {
+            for (k, v) in &sh.extra {
+                m.insert(k.clone(), v.clone());
+            }
+        }
+        update_polyline_bounds(&mut s);
+        made.push(s);
+    }
+    made
 }
 
 /// alle Generatoren des Probestücks
@@ -159,6 +233,7 @@ pub fn all() -> Vec<Box<dyn Generator>> {
         Box::new(slot_orn::SlotOrnament::default()),
         Box::new(shadow_box::ShadowBox::default()),
         Box::new(family::Family::default()),
+        Box::new(test_card::TestCard::default()),
     ]
 }
 
@@ -330,6 +405,8 @@ pub fn place(out: &Out, bed: XY, layer: Option<&str>, prefix: &str, seed: &mut u
 pub struct Placed {
     pub shapes: Vec<Value>,
     pub done: String,
+    /// eigenes Einfügen: `place_own` mit dem Projekt rufen (dann ist `shapes` leer)
+    pub own: Option<OwnPlace>,
 }
 
 pub struct GenWin {
@@ -338,6 +415,8 @@ pub struct GenWin {
     cache: Option<(usize, String, Out)>,
     /// geänderte gespeicherte Werte (Schlüssel, Text) – main.rs schreibt sie beim Speichern
     pub stored: Vec<(&'static str, String)>,
+    /// verbundenes Board ohne Z-Strecke (`set_no_z`)
+    no_z: bool,
 }
 
 impl GenWin {
@@ -349,7 +428,12 @@ impl GenWin {
                 g.load(&s);
             }
         }
-        GenWin { gens, open: None, cache: None, stored: Vec::new() }
+        GenWin { gens, open: None, cache: None, stored: Vec::new(), no_z: false }
+    }
+
+    /// Maschine ohne Z-Strecke? (main.rs vor jedem Bild, aus `$132` der Verbindung)
+    pub fn set_no_z(&mut self, no_z: bool) {
+        self.no_z = no_z;
     }
 
     pub fn has(&self, key: &str) -> bool {
@@ -362,7 +446,7 @@ impl GenWin {
     }
 
     fn result(&mut self, i: usize, c: &Ctx) -> Out {
-        let now = self.gens[i].save();
+        let now = self.gens[i].cache_key();
         if let Some((k, s, o)) = &self.cache {
             if *k == i && *s == now {
                 return o.clone();
@@ -375,6 +459,7 @@ impl GenWin {
 
     pub fn ui(&mut self, ctx: &egui::Context, c: &Ctx, layer: Option<&str>, seed: &mut u64) -> Option<Placed> {
         let i = self.open?;
+        self.gens[i].machine(self.no_z);
         let tx = c.tx;
         let mut placed = None;
         let (mut open, mut close) = (true, false);
@@ -387,7 +472,10 @@ impl GenWin {
             ui.horizontal_top(|ui| {
                 ui.vertical(|ui| {
                     ui.set_width(330.0);
-                    egui::Grid::new(("gen-fields", i)).num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| self.gens[i].fields(ui, c));
+                    // lange Fenster (Testkarte) rollen; kurze bleiben, wie sie sind
+                    egui::ScrollArea::vertical().id_salt(("gen-scroll", i)).max_height(560.0).auto_shrink([false, true]).show(ui, |ui| {
+                        egui::Grid::new(("gen-fields", i)).num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| self.gens[i].fields(ui, c));
+                    });
                 });
                 ui.add_space(14.0);
                 let out = self.result(i, c);
@@ -406,8 +494,10 @@ impl GenWin {
             ui.horizontal(|ui| {
                 let out = self.result(i, c);
                 if ui.add_enabled(out.ok(), egui::Button::new(format!("✓ {}", tx.t(self.gens[i].place_key())))).clicked() {
-                    let shapes = place(&out, c.bed, layer, self.gens[i].key(), seed);
-                    placed = Some(Placed { shapes, done: out.done.clone() });
+                    placed = Some(match self.gens[i].own_place(c) {
+                        Some(op) => Placed { shapes: Vec::new(), done: op.done.clone(), own: Some(op) },
+                        None => Placed { shapes: place(&out, c.bed, layer, self.gens[i].key(), seed), done: out.done.clone(), own: None },
+                    });
                     close = true;
                 }
                 if ui.button(tx.t("dlg.cancel")).clicked() {

@@ -136,6 +136,9 @@ mod shadowbox;
 #[path = "../../src-tauri/src/familydeco.rs"]
 #[allow(dead_code)]
 mod familydeco;
+#[path = "../../src-tauri/src/testcard.rs"]
+#[allow(dead_code)]
+mod testcard;
 #[path = "../../src-ui/themes.rs"]
 #[allow(dead_code)]
 mod themes;
@@ -687,8 +690,14 @@ impl eframe::App for App {
         }
         let gc = gens::Ctx { tx: &self.tx, bed: self.project.bed, mode: &mode, tool_d: None };
         let layer = self.project.cut_layer();
+        self.gens.set_no_z(gens::test_card::no_z(self.link.connected(), self.link.settings.get("$132").map(String::as_str)));
         if let Some(p) = self.gens.ui(&ctx, &gc, layer.as_deref(), &mut self.seed) {
-            self.ed.add(&mut self.project, p.shapes);
+            // eigenes Einfügen (Testkarte): Ebenen anlegen, Formen mit ihren Werten
+            let shapes = match &p.own {
+                Some(op) => gens::place_own(op, &mut self.project, &mut self.seed),
+                None => p.shapes,
+            };
+            self.ed.add(&mut self.project, shapes);
             self.refresh(false);
             self.log(p.done);
         }
