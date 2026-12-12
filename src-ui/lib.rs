@@ -222,6 +222,8 @@ pub(crate) mod spindlestart;
 #[allow(dead_code)]
 #[path = "../src-tauri/src/twoside3d.rs"]
 mod twoside3d;
+#[path = "../src-tauri/src/undercut.rs"]
+mod undercut;
 #[path = "../src-tauri/src/facepick.rs"]
 mod facepick;
 #[path = "../src-tauri/src/meshfix.rs"]

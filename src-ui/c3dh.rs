@@ -22,7 +22,7 @@ const KEY: &str = "cnc_craft_cam3d";
 /// Ab diesem Flächenanteil warnt das Fenster: der Kugelfräser ist zu grob für das Relief
 const COARSE_SHARE: f64 = 0.03;
 /// Felder ↔ Werte
-const FIELDS: [(&str, &str); 24] = [
+const FIELDS: [(&str, &str); 28] = [
     ("c3d-x0", "x0"),
     ("c3d-y0", "y0"),
     ("c3d-sx", "sizeX"),
@@ -47,9 +47,13 @@ const FIELDS: [(&str, &str); 24] = [
     ("c3d-ttabh", "tabH"),
     ("c3d-tpin", "pinDia"),
     ("c3d-tpind", "pinDepth"),
+    ("c3d-smin", "slopeMin"),
+    ("c3d-smax", "slopeMax"),
+    ("c3d-edepth", "engraveDepth"),
+    ("c3d-edown", "engraveDown"),
 ];
 /// Texte des Fensters (für cam3dw.rs übersetzt mitgegeben)
-const CTEXTS: [&str; 68] = [
+const CTEXTS: [&str; 85] = [
     "c3d.title",
     "rot.title",
     "r3d.mode.flat",
@@ -118,6 +122,23 @@ const CTEXTS: [&str; 68] = [
     "c3d.twoTabH",
     "c3d.twoPin",
     "c3d.twoPinDepth",
+    "c3d.dirZ",
+    "c3d.dirZHint",
+    "c3d.dirSpiral",
+    "c3d.dirRadial",
+    "c3d.dirScallop",
+    "c3d.dirPencil",
+    "c3d.adaptive",
+    "c3d.adaptiveTip",
+    "c3d.restAfter",
+    "c3d.restNone",
+    "c3d.restTip",
+    "c3d.slopeMin",
+    "c3d.slopeMax",
+    "c3d.slopeHint",
+    "c3d.engrave",
+    "c3d.engraveTip",
+    "c3d.engraveDepth",
 ];
 
 // ------------------------------------------------------------------ Helfer wie in JS
@@ -194,6 +215,26 @@ struct RmCache {
     m: JsValue,
     rust: bool,
 }
+/// Linien zum Gravieren: gewählte Formen der Zeichnung in mm (Zeichnung: 2 Pixel je mm, Y wie auf dem Bett);
+/// geschlossene Formen wieder bis zum Anfang
+fn engrave_lines() -> Vec<Vec<[f64; 2]>> {
+    let Ok(sel) = crate::selst::sel_shapes() else { return vec![] };
+    let Ok(list) = items(&sel) else { return vec![] };
+    let mut out = Vec::new();
+    for sh in list.iter() {
+        let Some(v) = js_sys::JSON::stringify(&sh).ok().and_then(|s| s.as_string()).and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok()) else { continue };
+        for p in crate::shapes::shape_to_paths(&v) {
+            let mut l: Vec<[f64; 2]> = p.pts.iter().filter(|q| q.x.is_finite() && q.y.is_finite()).map(|q| [q.x / 2.0, q.y / 2.0]).collect();
+            if p.closed && l.len() > 2 {
+                l.push(l[0]);
+            }
+            if l.len() >= 2 {
+                out.push(l);
+            }
+        }
+    }
+    out
+}
 struct C3 {
     g: G,
     log: JsValue,
@@ -225,6 +266,8 @@ struct C3 {
     /// gewählte Dreiecke (sortiert) und die Nachbarschaft dazu (beim ersten Klick gerechnet)
     picked: RefCell<Vec<u32>>,
     near: RefCell<Option<Rc<facepick::Mesh>>>,
+    /// verdeckte Dreiecke (Hinterschnitt), einmal gesucht – die Fläche folgt der Größe
+    uc: RefCell<Option<Vec<u32>>>,
     me: RefCell<Weak<C3>>,
 }
 type C = Rc<C3>;
@@ -323,7 +366,17 @@ impl C3 {
         for (id, k) in [("c3d-tside", "side"), ("c3d-tflip", "flip"), ("c3d-ttabs", "tabs")] {
             set(&sels, id, jstr(&self.ov(k)));
         }
-        let texts = obj(&[("c3d-fcount", self.faces_text()?), ("c3d-thint", self.two_hint()?)]);
+        let texts = obj(&[("c3d-fcount", self.faces_text()?), ("c3d-thint", self.two_hint()?), ("c3d-ecount", self.engrave_text()?)]);
+        // nur beim flachen Fräsen: adaptiv, Reste, Neigung, Gravieren (nicht von beiden Seiten)
+        set(&show, "c3d-adaptive-row", flat);
+        set(&show, "c3d-rrest-row", flat);
+        set(&show, "c3d-slope-row", flat);
+        set(&show, "c3d-frest-row", flat);
+        set(&show, "c3d-engrave-all", flat && two.is_none());
+        set(&show, "c3d-engrave-box", self.ov("engrave").is_truthy());
+        for (id, k) in [("c3d-rrest", "roughRest"), ("c3d-frest", "finishRest"), ("c3d-etool", "engraveTool")] {
+            set(&sels, id, self.ov(k));
+        }
         set(&show, "c3d-dir-row", flat);
         set(&show, "c3d-rdir-row", self.rot()? == "wrap");
         set(&show, "c3d-face", flat);
@@ -336,6 +389,8 @@ impl C3 {
             ("c3d-curved", self.ov("curved").is_truthy().into()),
             ("c3d-faces", self.ov("facesOn").is_truthy().into()),
             ("c3d-two", self.ov("two").is_truthy().into()),
+            ("c3d-adaptive", self.ov("adaptive").is_truthy().into()),
+            ("c3d-engrave", self.ov("engrave").is_truthy().into()),
         ]);
         set(&sels, "c3d-dir", self.ov("dir"));
         set(&sels, "c3d-mat", self.mat.borrow().clone());
@@ -358,13 +413,31 @@ impl C3 {
     fn job(&self) -> R<JsValue> {
         let flat = self.rot()? == "flat";
         let angled = self.ov("dir") == JsValue::from("angle");
-        // Winkel und Höhenlinien gibt es nur beim flachen Fräsen
-        let dir = if !flat && (angled || self.ov("dir") == JsValue::from("z")) { "x".into() } else { self.ov("dir") };
+        // Winkel, Höhenlinien und die Arten aus cam3dmore.rs gibt es nur beim flachen Fräsen
+        let only_flat = ["angle", "z", "spiral", "radial", "scallop", "pencil"].iter().any(|d| self.ov("dir") == JsValue::from(*d));
+        let dir = if !flat && only_flat { "x".into() } else { self.ov("dir") };
         let op = |on: &str, id: &str, down: &str, over: &str, allow: JsValue| -> JsValue {
             // was nur beim flachen Fräsen gilt
             let more = Object::new();
             if flat && on == "rough" && self.ov("flats").is_truthy() {
                 set(&more, "flats", true);
+            }
+            if flat && on == "rough" && self.ov("adaptive").is_truthy() {
+                set(&more, "adaptive", true);
+            }
+            // Reste nach einem größeren Fräser
+            let rest = self.tool(&self.ov(if on == "rough" { "roughRest" } else { "finishRest" }));
+            if flat && rest.is_truthy() {
+                if let Ok(sh) = self.g.c("cutterShape", &[rest]) {
+                    set(&more, "rest", sh);
+                }
+            }
+            if flat && on == "finish" {
+                let (lo, hi) = (self.on("slopeMin"), self.on("slopeMax"));
+                if lo > 0.0 || hi < 90.0 {
+                    set(&more, "slopeMin", lo);
+                    set(&more, "slopeMax", hi);
+                }
             }
             if flat && on == "finish" {
                 if self.ov("curved").is_truthy() {
@@ -402,8 +475,33 @@ impl C3 {
             set(&more, "faces", list);
             set(&more, "facesMore", self.on("fmore"));
         }
+        // Gravieren auf der Fläche: Linien der gewählten Formen (mm), Werkzeug und Tiefe; für den G-Code als eigene Arbeit
+        let mut engrave = JsValue::NULL;
+        let et = self.tool(&self.ov("engraveTool"));
+        if self.engrave_on()? && et.is_truthy() {
+            let e: JsValue = Object::assign(&Object::new(), self.g.c("cutterShape", &[et.clone()])?.unchecked_ref()).into();
+            set(&e, "depth", self.ov("engraveDepth"));
+            set(&e, "stepDown", self.ov("engraveDown"));
+            set(&e, "tolerance", self.ov("tol"));
+            let lines = Array::new();
+            for l in engrave_lines() {
+                lines.push(&l.iter().map(|p| Array::of2(&p[0].into(), &p[1].into())).collect::<Array>());
+            }
+            set(&e, "paths", lines);
+            set(&more, "engrave", e);
+            engrave = obj(&[
+                ("tool", et),
+                ("stepDown", self.ov("engraveDown")),
+                ("stepOver", 0.into()),
+                ("allowance", self.ov("engraveDepth")),
+                ("dir", "x".into()),
+                ("tolerance", self.ov("tol")),
+                ("more", Object::new().into()),
+            ]);
+        }
         Ok(obj(&[
             ("more", more.into()),
+            ("engrave", engrave),
             ("place", place),
             ("margin", self.ov("margin")),
             ("rough", op("rough", "roughTool", "roughDown", "roughOver", jmax(0.0, self.on("allow")).into())),
@@ -679,8 +777,31 @@ impl C3 {
         }
         if self.relief.is_truthy() {
             w.extend(self.relief_warnings()?);
+        } else if self.two()?.is_none() {
+            // Hinterschnitt: von oben nicht erreichbar, bleibt stehen
+            let k = crate::undercut::scale_of(&self.pos, [self.on("sizeX"), self.on("sizeY"), self.on("height")]);
+            if self.uc.borrow().is_none() {
+                *self.uc.borrow_mut() = Some(crate::undercut::hidden(&self.pos, k));
+            }
+            let a = self.uc.borrow().as_ref().map_or(0.0, |idx| crate::undercut::area_of(&self.pos, idx, k));
+            if a > 1.0 {
+                w.push(self.tw("c3d.warnUndercut", &[("a", fixed_str(a, 0)?.into())])?);
+            }
         }
         Ok(w)
+    }
+    /// Gravieren eingeschaltet und hier möglich (flach, nicht von beiden Seiten)?
+    fn engrave_on(&self) -> R<bool> {
+        Ok(self.ov("engrave").is_truthy() && self.rot()? == "flat" && self.two()?.is_none())
+    }
+    /// Anzahl der Linien zum Gravieren (aus den gewählten Formen der Zeichnung)
+    fn engrave_text(&self) -> R<JsValue> {
+        let n = engrave_lines().len();
+        if n == 0 {
+            self.t("c3d.engraveNone")
+        } else {
+            self.tw("c3d.engraveN", &[("n", (n as f64).into())])
+        }
     }
     fn show_warn(&self, extra: Vec<JsValue>) -> R<()> {
         let mut w = self.warnings()?;
@@ -946,9 +1067,11 @@ impl C3 {
         let my = self.run.get();
         let j = self.job()?;
         let tl = Array::new();
-        for k in ["rough", "finish"] {
+        // Werkzeuge in der Reihenfolge des G-Codes: nur Arbeiten mit Bahnen (Rest-Schruppen kann leer sein)
+        let kinds: Vec<f64> = items(&self.paths.borrow().clone())?.iter().map(|p| jnum(&get(&p, "kind"))).collect();
+        for (k, kind) in [("rough", 0.0), ("finish", 1.0), ("engrave", 2.0)] {
             let x = get(&j, k);
-            if x.is_truthy() {
+            if x.is_truthy() && kinds.contains(&kind) {
                 tl.push(&pget(&x, "tool")?);
             }
         }
@@ -1315,6 +1438,25 @@ impl C3 {
             if self.ov("facesOn").is_truthy() && self.picked.borrow().is_empty() {
                 return self.show_warn(vec![self.t("c3d.noFaces")?]);
             }
+            let (lo, hi) = (self.on("slopeMin"), self.on("slopeMax"));
+            if fin.is_truthy() && (lo > 0.0 || hi < 90.0) && lo >= hi {
+                return self.show_warn(vec![self.t("c3d.slopeBad")?]);
+            }
+            if self.engrave_on()? {
+                if engrave_lines().is_empty() {
+                    return self.show_warn(vec![self.t("c3d.engraveNone")?]);
+                }
+                // Gravieren beginnt an der fertigen Fläche: Schlichten überall vorher
+                let full = fin.is_truthy()
+                    && get(&fin, "dir") != JsValue::from("pencil")
+                    && !self.ov("curved").is_truthy()
+                    && !self.ov("facesOn").is_truthy()
+                    && !self.tool(&self.ov("finishRest")).is_truthy()
+                    && !(lo > 0.0 || hi < 90.0);
+                if !full {
+                    return self.show_warn(vec![self.t("c3d.engraveNeedsFinish")?]);
+                }
+            }
         }
         self.running.set(true);
         *self.paths.borrow_mut() = JsValue::NULL;
@@ -1339,6 +1481,10 @@ impl C3 {
                 self.t("c3d.needApp")?
             } else if msg.contains("no area") {
                 self.t("c3d.errArea")?
+            } else if msg.contains("engrave needs") {
+                self.t("c3d.engraveNeedsFinish")?
+            } else if msg.contains("invalid slope") {
+                self.t("c3d.slopeBad")?
             } else {
                 self.tw("c3d.error", &[("e", msg.into())])?
             };
@@ -1375,11 +1521,11 @@ impl C3 {
         let min = match k {
             "x0" | "y0" => -1e6,
             "angle" => -360.0,
-            "allow" | "rcore" | "fang" | "fmore" | "under" | "pinDia" | "pinDepth" => 0.0,
+            "allow" | "rcore" | "fang" | "fmore" | "under" | "pinDia" | "pinDepth" | "slopeMin" | "slopeMax" => 0.0,
             "rsides" => 2.0,
             _ => 0.001,
         };
-        if !v.is_finite() || v < min || (k == "rsides" && v > 12.0) {
+        if !v.is_finite() || v < min || (k == "rsides" && v > 12.0) || ((k == "slopeMin" || k == "slopeMax") && v > 90.0) {
             return self.tell(obj(&[("val", Array::of2(&id.into(), &jstr(&self.ov(k)).into()).into())]));
         }
         let old = self.on(k);
@@ -1407,6 +1553,8 @@ impl C3 {
             "c3d-curved" => "curved",
             "c3d-faces" => "facesOn",
             "c3d-two" => "two",
+            "c3d-adaptive" => "adaptive",
+            "c3d-engrave" => "engrave",
             _ => return Ok(()),
         };
         self.so(k, on);
@@ -1470,7 +1618,11 @@ impl C3 {
             self.fill()?;
             self.save_();
             self.stale()
-        } else if let Some(k) = [("c3d-tside", "side"), ("c3d-tflip", "flip"), ("c3d-ttabs", "tabs")].iter().find(|x| x.0 == id).map(|x| x.1) {
+        } else if let Some(k) = [("c3d-tside", "side"), ("c3d-tflip", "flip"), ("c3d-ttabs", "tabs"), ("c3d-rrest", "roughRest"), ("c3d-frest", "finishRest"), ("c3d-etool", "engraveTool")]
+            .iter()
+            .find(|x| x.0 == id)
+            .map(|x| x.1)
+        {
             self.so(k, v);
             self.fill()?;
             self.save_();
@@ -1711,13 +1863,22 @@ pub fn cam3d_open(host: JsValue, name: JsValue, pos: JsValue, log: JsValue, reli
             ("tabH", 3.into()),
             ("pinDia", 0.into()),
             ("pinDepth", 8.into()),
+            ("adaptive", false.into()),
+            ("roughRest", "".into()),
+            ("slopeMin", 0.into()),
+            ("slopeMax", 90.into()),
+            ("finishRest", "".into()),
+            ("engrave", false.into()),
+            ("engraveTool", pick(&["vbit", "taper", "chamfer", "ball"])),
+            ("engraveDepth", 0.5.into()),
+            ("engraveDown", 0.25.into()),
         ]);
         set(&o, "rlen", fixed_num(&span[raxis as usize].into(), 2)?);
         // Werte vom letzten Mal (ohne die Maße – die gehören zum Modell)
         let saved = storage().and_then(|s| s.get_item(KEY).ok().flatten()).filter(|s| !s.is_empty()).unwrap_or_else(|| "{}".into());
         if let Ok(sv) = js_sys::JSON::parse(&saved) {
             if is_obj(&sv) {
-                for k in ["x0", "y0", "keep", "margin", "rough", "allow", "finish", "dir", "tol", "rmode", "rcore", "rsides", "rdir", "angle", "curved", "flats", "fang", "fmore", "flip", "tabs", "tabW", "tabH", "pinDia", "pinDepth"] {
+                for k in ["x0", "y0", "keep", "margin", "rough", "allow", "finish", "dir", "tol", "rmode", "rcore", "rsides", "rdir", "angle", "curved", "flats", "fang", "fmore", "flip", "tabs", "tabW", "tabH", "pinDia", "pinDepth", "adaptive", "slopeMin", "slopeMax", "engrave", "engraveDepth", "engraveDown"] {
                     if Reflect::has(&sv, &k.into()).unwrap_or(false) {
                         set(&o, k, get(&sv, k));
                     }
@@ -1729,7 +1890,7 @@ pub fn cam3d_open(host: JsValue, name: JsValue, pos: JsValue, log: JsValue, reli
                 if !(rs >= 2.0 && rs <= 12.0) {
                     set(&o, "rsides", 2);
                 }
-                for k in ["roughTool", "finishTool"] {
+                for k in ["roughTool", "finishTool", "roughRest", "finishRest", "engraveTool"] {
                     let v = get(&sv, k);
                     if tools.iter().any(|x| get(x, "id") == v) {
                         set(&o, k, v);
@@ -1785,6 +1946,7 @@ pub fn cam3d_open(host: JsValue, name: JsValue, pos: JsValue, log: JsValue, reli
             preview: RefCell::new(JsValue::NULL),
             picked: RefCell::new(vec![]),
             near: RefCell::new(None),
+            uc: RefCell::new(None),
             me: RefCell::new(Weak::new()),
         });
         *c.me.borrow_mut() = Rc::downgrade(&c);

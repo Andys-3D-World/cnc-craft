@@ -27,7 +27,7 @@ export interface Op3D {
   stepDown: number;
   stepOver: number;
   allowance: number;
-  dir: "x" | "y" | "xy" | "angle" | "z";
+  dir: "x" | "y" | "xy" | "angle" | "z" | "spiral" | "radial" | "scallop" | "pencil";
   tolerance: number;
   /** weitere Angaben für den Rechenkern (cam3d.rs → ToolOp), z. B. Winkel der Zeilen – kommen fertig aus Rust */
   more?: object;
@@ -39,6 +39,8 @@ export interface Job3D {
   margin: boolean;
   rough: Op3D | null;
   finish: Op3D | null;
+  /** Gravieren auf der Modellfläche: Werkzeug für den G-Code, allowance = Tiefe (die Linien gehen über more an Rust) */
+  engrave?: Op3D | null;
   name: string;
   /** Drehachse (rotary3d.ts): Rohteil höher als das Modell, tiefste Höhe, Fräsbereich */
   stockTop?: number;
@@ -122,7 +124,7 @@ export function decodePaths3d(buf: ArrayBuffer): Path3D[] {
 
 /** Texte im G-Code (übersetzt, ASCII) – Rust setzt die Platzhalter selbst ein */
 const GC3D_TEXTS = ["c3d.gcHead", "gc.unitMm", "gc.absolute", "gc.safeZ", "gc.toolList", "gc.toolListItem", "gc.spindleOff", "gc.toolLoad",
-  "gc.toolChange", "gc.tool", "gc.spindleOn", "gc.spinUp", "gc.feed", "c3d.gcRough", "c3d.gcFinish", "c3d.gcLayer", "r3d.gcSide", "gc.park", "gc.end"];
+  "gc.toolChange", "gc.tool", "gc.spindleOn", "gc.spinUp", "gc.feed", "c3d.gcRough", "c3d.gcFinish", "c3d.gcEngrave", "c3d.gcLayer", "r3d.gcSide", "gc.park", "gc.end"];
 
 /** Auftrag für Rust (src-wasm/gcode3d.rs, Befehl cam3d_gcode); null = Werte, die JSON nicht tragen kann → Fenster rechnet selbst */
 export function packGcode3d(paths: Path3D[], job: Job3D, opts: Gcode3dOpts, stats: boolean): Uint8Array | null {
@@ -138,15 +140,15 @@ export function packGcode3d(paths: Path3D[], job: Job3D, opts: Gcode3dOpts, stat
       allowance: o.allowance, stepDown: o.stepDown,
     };
   };
-  const rough = op(job.rough), finish = op(job.finish);
-  if (rough === undefined || finish === undefined) return null;
+  const rough = op(job.rough), finish = op(job.finish), engrave = op(job.engrave ?? null);
+  if (rough === undefined || finish === undefined || engrave === undefined) return null;
   let size = 0;
   for (const p of paths) {
     if (p.pts.length % 3 || !fin(p.top) || !(p.a === undefined || fin(p.a))) return null;
     size += 28 + p.pts.length * 4;
   }
   const head = new TextEncoder().encode(JSON.stringify({
-    name: ascii(String(job.name)), rough, finish, spindle: spindleCode("M3"), toolTable: !!postCtx.toolTable, defaultPlunge: DEFAULT_PLUNGE,
+    name: ascii(String(job.name)), rough, finish, engrave, spindle: spindleCode("M3"), toolTable: !!postCtx.toolTable, defaultPlunge: DEFAULT_PLUNGE,
     rotary: opts.rotary ?? "", stats, texts: stats ? {} : Object.fromEntries(GC3D_TEXTS.map(k => [k, ascii(tMm(k))])),
   }));
   const buf = new Uint8Array(4 + head.length + size), dv = new DataView(buf.buffer);

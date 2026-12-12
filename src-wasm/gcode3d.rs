@@ -44,6 +44,8 @@ pub struct Job {
     pub name: String,
     pub rough: Option<Op>,
     pub finish: Option<Op>,
+    /// Gravieren auf der Modellfläche (Art 2); allowance = Tiefe ab der Fläche
+    pub engrave: Option<Op>,
     pub texts: HashMap<String, String>,
     /// „M3“ oder „M4“ (Drehrichtung aus den Einstellungen)
     pub spindle: String,
@@ -105,7 +107,7 @@ impl W<'_> {
 /// G-Code für Schruppen + Schlichten
 pub fn gcode(paths: &[Path], job: &Job) -> String {
     let f2 = |v: f64| to_fixed(v, 2);
-    let ops: Vec<(&Op, u32)> = [(&job.rough, 0u32), (&job.finish, 1u32)]
+    let ops: Vec<(&Op, u32)> = [(&job.rough, 0u32), (&job.finish, 1u32), (&job.engrave, 2u32)]
         .into_iter()
         .filter_map(|(o, k)| o.as_ref().filter(|_| paths.iter().any(|p| p.kind == k)).map(|o| (o, k)))
         .collect();
@@ -172,10 +174,10 @@ pub fn gcode(paths: &[Path], job: &Job) -> String {
         }
         let s = format!("F{} {}\n", js_num(feed), w.c("gc.feed", &[("f", js_num(feed))]));
         w.g += &s;
-        let s = if *kind == 0 {
-            w.c("c3d.gcRough", &[("a", js_num(o.allowance)), ("z", js_num(o.step_down))])
-        } else {
-            w.c("c3d.gcFinish", &[])
+        let s = match *kind {
+            0 => w.c("c3d.gcRough", &[("a", js_num(o.allowance)), ("z", js_num(o.step_down))]),
+            1 => w.c("c3d.gcFinish", &[]),
+            _ => w.c("c3d.gcEngrave", &[("d", js_num(o.allowance))]),
         };
         w.g += &s;
         w.g.push('\n');
@@ -303,20 +305,21 @@ fn path_len(p: &Path) -> f64 {
     l
 }
 
-/// Länge (m) je Art und grobe Laufzeit (min); feed_rough/feed_finish = Vorschub der Werkzeuge (NaN = fehlt)
-pub fn stats(paths: &[Path], feed_rough: f64, feed_finish: f64) -> [f64; 3] {
-    let (mut r, mut f) = (0.0, 0.0);
+/// Länge (m) je Art und grobe Laufzeit (min); feed_* = Vorschub der Werkzeuge (NaN = fehlt). Gravieren zählt bei der
+/// Länge zum Schlichten
+pub fn stats(paths: &[Path], feed_rough: f64, feed_finish: f64, feed_engrave: f64) -> [f64; 3] {
+    let (mut r, mut f, mut e) = (0.0, 0.0, 0.0);
     for p in paths {
-        if p.kind == 0 {
-            r += path_len(p);
-        } else {
-            f += path_len(p);
+        match p.kind {
+            0 => r += path_len(p),
+            1 => f += path_len(p),
+            _ => e += path_len(p),
         }
     }
     let feed = |v: f64| mx(10.0, or(v, 600.0));
     // + etwa 3 s je Bahn für Hochfahren, Anfahren, Eintauchen
-    let minutes = r / feed(feed_rough) + f / feed(feed_finish) + paths.len() as f64 * 0.05;
-    [r / 1000.0, f / 1000.0, minutes]
+    let minutes = r / feed(feed_rough) + f / feed(feed_finish) + e / feed(feed_engrave) + paths.len() as f64 * 0.05;
+    [r / 1000.0, (f + e) / 1000.0, minutes]
 }
 
 /// Bahnen aus dem Binärteil: je Bahn u32 kind, u32 layer, f64 top, f64 a, u32 n, n × f32
@@ -381,6 +384,7 @@ mod tests {
                 allowance: 0.0,
                 step_down: 1.0,
             }),
+            engrave: None,
             texts: texts.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
             spindle: "M3".into(),
             tool_table: false,
@@ -433,12 +437,32 @@ mod tests {
     }
 
     #[test]
+    fn engraving_is_its_own_tool_after_finishing() {
+        let mut j = job(false, true);
+        j.texts.insert("c3d.gcEngrave".into(), "engrave {d} deep".into());
+        j.engrave = Some(Op { tool: tool("vbit"), allowance: 0.4, step_down: 0.2 });
+        let mut e = path(2, 0, &[[1.0, 1.0, -3.4], [5.0, 1.0, -3.6]]);
+        e.top = -3.0;
+        let paths = vec![path(1, 0, &[[0.0, 0.0, -1.0], [10.0, 0.0, -1.5]]), e];
+        let g = gcode(&paths, &j);
+        assert!(g.contains("M0 (change to 2: vbit)
+"), "{g}");
+        assert!(g.contains("(engrave 0.4 deep)
+"), "{g}");
+        // Gravieren nach dem Schlichten; ohne Gravierbahnen kein Wechsel
+        assert!(g.find("(engrave").unwrap() > g.find("ball").unwrap());
+        assert!(!gcode(&paths[..1], &j).contains("vbit"));
+        let s = stats(&paths, f64::NAN, 1000.0, 2000.0);
+        assert!((s[1] - (paths[0..1].iter().map(path_len).sum::<f64>() + 4.0f64.hypot(0.2)) / 1000.0).abs() < 1e-6);
+    }
+
+    #[test]
     fn stats_and_binary_paths() {
         let paths = vec![
             path(0, 0, &[[0.0, 0.0, 0.0], [3.0, 4.0, 0.0]]),
             path(1, 0, &[[0.0, 0.0, 0.0], [0.0, 0.0, 12.0]]),
         ];
-        let s = stats(&paths, 1000.0, f64::NAN);
+        let s = stats(&paths, 1000.0, f64::NAN, f64::NAN);
         assert_eq!(s[0], 0.005);
         assert_eq!(s[1], 0.012);
         assert!((s[2] - (5.0 / 1000.0 + 12.0 / 600.0 + 0.1)).abs() < 1e-12);

@@ -153,6 +153,8 @@ pub fn open_cam3d(spec: &str, host: JsValue) -> Result<(), JsValue> {
         }
     };
     let tool_opts = |sel: &str| tools.iter().map(|(id, l)| (id.clone(), l.clone(), *id == sel)).collect::<Vec<_>>();
+    // Restbearbeitung: „—“ = alles, sonst der größere Fräser von vorher
+    let rest_opts = || std::iter::once((String::new(), t("c3d.restNone"), true)).chain(tool_opts("").into_iter()).collect::<Vec<_>>();
 
     let rot = if rotary_on {
         view! {
@@ -203,6 +205,8 @@ pub fn open_cam3d(spec: &str, host: JsValue) -> Result<(), JsValue> {
             {select("c3d-rtool", "width:100%;", tool_opts(&rough_tool))}
             {num("c3d-rdown", t("c3d.stepDown"), "mm", "0.1")}{num("c3d-rover", t("c3d.stepOver"), "mm", "0.1")}{num("c3d-allow", t("c3d.allow"), "mm", "0.05")}
             <div id="c3d-flats-row">{check("c3d-flats", "eng-ck", Some(t("c3d.flatsTip")), t("c3d.flats"))}</div>
+            <div id="c3d-adaptive-row">{check("c3d-adaptive", "eng-ck", Some(t("c3d.adaptiveTip")), t("c3d.adaptive"))}</div>
+            <div class="dlg-row" id="c3d-rrest-row" data-tip=t("c3d.restTip")><span>{t("c3d.restAfter")}</span>{select("c3d-rrest", "width:auto;max-width:60%;", rest_opts())}</div>
         </div>
     };
     let finish = view! {
@@ -210,13 +214,28 @@ pub fn open_cam3d(spec: &str, host: JsValue) -> Result<(), JsValue> {
         <div id="c3d-finish-box">
             {select("c3d-ftool", "width:100%;", tool_opts(&finish_tool))}
             {num("c3d-fover", t("c3d.stepOver"), "mm", "0.05")}
-            <div class="dlg-row" id="c3d-dir-row"><span>{t("c3d.dir")}</span>{select("c3d-dir", "width:auto;", opts(&[("x", t("c3d.dirX")), ("y", t("c3d.dirY")), ("xy", t("c3d.dirXY")), ("angle", t("c3d.dirAngle")), ("z", t("c3d.dirZ"))]))}</div>
+            <div class="dlg-row" id="c3d-dir-row"><span>{t("c3d.dir")}</span>{select("c3d-dir", "width:auto;", opts(&[("x", t("c3d.dirX")), ("y", t("c3d.dirY")), ("xy", t("c3d.dirXY")), ("angle", t("c3d.dirAngle")), ("z", t("c3d.dirZ")), ("spiral", t("c3d.dirSpiral")), ("radial", t("c3d.dirRadial")), ("scallop", t("c3d.dirScallop")), ("pencil", t("c3d.dirPencil"))]))}</div>
             <div id="c3d-z-hint" class="dlg-hint">{t("c3d.dirZHint")}</div>
             <div id="c3d-angle-row">{num("c3d-angle", t("c3d.angle"), "°", "5")}</div>
             <div id="c3d-curved-row">{check("c3d-curved", "eng-ck", Some(t("c3d.curvedTip")), t("c3d.curved"))}</div>
             <div class="dlg-row" id="c3d-rdir-row"><span>{t("c3d.dir")}</span>{select("c3d-rdir", "width:auto;", opts(&[("x", t("r3d.dirX")), ("around", t("r3d.dirAround"))]))}</div>
             {num("c3d-tol", t("c3d.tol"), "mm", "0.005")}
             <div id="c3d-fdown-row">{num("c3d-fdown", t("c3d.stepDown"), "mm", "0.1")}<div class="dlg-hint">{t("c3d.finishStepHint")}</div></div>
+            <div id="c3d-slope-row">
+                {num("c3d-smin", t("c3d.slopeMin"), "°", "5")}{num("c3d-smax", t("c3d.slopeMax"), "°", "5")}
+                <div class="dlg-hint">{t("c3d.slopeHint")}</div>
+            </div>
+            <div class="dlg-row" id="c3d-frest-row" data-tip=t("c3d.restTip")><span>{t("c3d.restAfter")}</span>{select("c3d-frest", "width:auto;max-width:60%;", rest_opts())}</div>
+        </div>
+    };
+    let engrave = view! {
+        <div id="c3d-engrave-all">
+            {check("c3d-engrave", "c3d-sec eng-ck", Some(t("c3d.engraveTip")), t("c3d.engrave"))}
+            <div id="c3d-engrave-box">
+                {select("c3d-etool", "width:100%;", tool_opts(&finish_tool))}
+                {num("c3d-edepth", t("c3d.engraveDepth"), "mm", "0.05")}{num("c3d-edown", t("c3d.stepDown"), "mm", "0.05")}
+                <div class="dlg-hint" id="c3d-ecount"></div>
+            </div>
         </div>
     };
     let mats = mats
@@ -249,6 +268,7 @@ pub fn open_cam3d(spec: &str, host: JsValue) -> Result<(), JsValue> {
                             {flat}
                             {rough}
                             {finish}
+                            {engrave}
                             <div class="dlg-hint">{tool_hint}</div>
                         </div>
                         <div class="c3d-view">

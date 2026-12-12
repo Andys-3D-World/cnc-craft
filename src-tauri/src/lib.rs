@@ -84,6 +84,9 @@ mod meshlayers;
 mod meshfix;
 #[allow(dead_code)]
 mod twoside3d;
+// im 3D-Fenster gerechnet (src-ui/c3dh.rs) – hier nur für die Tests
+#[allow(dead_code)]
+mod undercut;
 #[allow(dead_code)]
 mod facepick;
 mod meshimport;

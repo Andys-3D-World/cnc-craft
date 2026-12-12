@@ -19,6 +19,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 #[path = "cam3dwater.rs"]
 mod water;
+#[path = "cam3dmore.rs"]
+mod more;
 
 pub type Tri = [[f64; 3]; 3];
 type P2 = [f64; 2];
@@ -844,6 +846,17 @@ pub struct ToolOp {
     /// nach den Schichten die ebenen Flächen genau auf Maß räumen (nur Schruppen)
     #[serde(default)]
     pub flats: bool,
+    /// nur Stellen schlichten, die so steil sind (Grad; 0 und 0 = alle, nur Schlichten)
+    #[serde(default)]
+    pub slope_min: f64,
+    #[serde(default)]
+    pub slope_max: f64,
+    /// Restbearbeitung: nur wo dieser (größere) Fräser vorher nicht hinkam
+    #[serde(default)]
+    pub rest: Option<more::Shape>,
+    /// adaptiv schruppen: Schleifen statt voller Breite (nur Schruppen)
+    #[serde(default)]
+    pub adaptive: bool,
 }
 
 impl ToolOp {
@@ -882,6 +895,9 @@ pub struct Job {
     /// so weit über den Rand der gewählten Flächen hinaus (mm)
     #[serde(default)]
     pub faces_more: f64,
+    /// zuletzt Linien auf die geschlichtete Modellfläche gravieren (Art 2)
+    #[serde(default)]
+    pub engrave: Option<more::Engrave>,
 }
 
 /// Eine zusammenhängende Bahn im Vorschub. kind 0 = Schruppen, 1 = Schlichten.
@@ -951,6 +967,23 @@ pub fn compute(src: &[Tri], job: &Job, cancel: &AtomicBool, prog: Progress) -> R
                 None => c,
             });
         }
+        // nur ein Neigungsbereich / nur Reste nach einem größeren Fräser
+        let pad = if margin { f.cutter().r() } else { 0.0 };
+        if let Some((lo, hi)) = more::slope_range(f)? {
+            let c = more::slope_zone(&model, expand(b, pad), f.cutter(), lo, hi, cancel)?;
+            zone = Some(match zone {
+                Some(z) => z.and(&c),
+                None => c,
+            });
+        }
+        if let Some(p) = f.rest.as_ref().filter(|p| p.ok()) {
+            let tol = if f.tolerance > 0.0 { f.tolerance.clamp(0.001, 1.0) } else { 0.01 };
+            let c = more::rest_zone(&model, expand(b, pad), f.cutter(), p.cutter(), (3.0 * tol).max(0.05), cancel)?;
+            zone = Some(match zone {
+                Some(z) => z.and(&c),
+                None => c,
+            });
+        }
         if f.dir == "z" {
             // steile Stellen in Höhenlinien, flache in Zeilen. Ohne Schruppen stünde an der Wand noch das ganze Material
             let Some(ro) = &job.rough else { return Err("waterline needs roughing".into()) };
@@ -963,6 +996,16 @@ pub fn compute(src: &[Tri], job: &Job, cancel: &AtomicBool, prog: Progress) -> R
         } else {
             out.extend(finish(&model, b, margin, f, job.rough.as_ref(), zone.as_ref(), cancel, &|x, s| prog(w0 + x * (1.0 - w0), s))?);
         }
+    }
+    if let Some(e) = &job.engrave {
+        // Gravieren geht von der fertigen Fläche aus: nur nach Schlichten überall (sonst stünde dort noch Material)
+        let full = job.finish.as_ref().is_some_and(|f| {
+            job.faces.is_empty() && !f.curved && f.dir != "pencil" && f.rest.is_none() && more::slope_range(f).ok().flatten().is_none()
+        });
+        if !full {
+            return Err("engrave needs finishing everywhere".into());
+        }
+        out.extend(more::engrave(&model, e, cancel)?);
     }
     prog(1.0, "done");
     Ok(out)
@@ -1329,6 +1372,15 @@ pub fn rough(m: &Model, bounds: [f64; 4], margin: bool, op: &ToolOp, zone: Optio
         }
     }
     let zs = layers(m.top, op.step_down, m.floor + a);
+    // Restschruppen: wie tief der größere Fräser vorher kam
+    // (und wie tief dieser hier kommt: was auch er nicht erreicht, ist kein Rest für ihn)
+    let env = match op.rest.as_ref().filter(|p| p.ok()) {
+        Some(p) => {
+            let area = [g.x0, g.y0, g.x0 + (g.nx - 1) as f64 * g.cell, g.y0 + (g.ny - 1) as f64 * g.cell];
+            Some((more::envelope(m, area, p.cutter(), a, cancel)?, more::envelope(m, area, c, a, cancel)?))
+        }
+        None => None,
+    };
     let mut sc = m.scratch();
     let mut out = Vec::new();
     for (k, &z) in zs.iter().enumerate() {
@@ -1337,8 +1389,17 @@ pub fn rough(m: &Model, bounds: [f64; 4], margin: bool, op: &ToolOp, zone: Optio
         }
         prog(0.5 + 0.5 * k as f64 / zs.len() as f64, "rough");
         // (kleine Zugabe: eine Fläche genau auf Schichthöhe gehört noch dazu)
-        let f0: Vec<f64> = d.iter().map(|&h| z + 1e-6 - h).collect();
-        let inside: Vec<bool> = f0.iter().map(|&v| v > 0.0).collect();
+        let mut f0: Vec<f64> = d.iter().map(|&h| z + 1e-6 - h).collect();
+        let mut inside: Vec<bool> = f0.iter().map(|&v| v > 0.0).collect();
+        let rest = env.as_ref().map(|(e, own)| more::rest_layer(e, own, &g, z, r));
+        if let Some(rest) = &rest {
+            for (k, ok) in rest.iter().enumerate() {
+                if !ok {
+                    inside[k] = false;
+                    f0[k] = f0[k].min(-1e-3);
+                }
+            }
+        }
         if !inside.iter().any(|&b| b) {
             continue;
         }
@@ -1364,9 +1425,22 @@ pub fn rough(m: &Model, bounds: [f64; 4], margin: bool, op: &ToolOp, zone: Optio
                 hi
             }
         };
-        let rings = area_rings(&g, &f0, &inside, s, &mut refine);
         let top = if k == 0 { m.top } else { zs[k - 1] };
-        out.extend(link(rings, &d, &g, z, top, k as u32));
+        if op.adaptive {
+            // Material dieser Schicht: was der Fräser von den erlaubten Stellen aus erreicht (beim Restschruppen nur der Rest)
+            let mut mat = dilate(&inside, &g, r);
+            if let Some((e, own)) = &env {
+                for (q, v) in mat.iter_mut().enumerate() {
+                    let [x, y] = g.xy(q % g.nx, q / g.nx);
+                    *v = *v && e.at(x, y) > z.max(own.at(x, y)) + 0.05;
+                }
+            }
+            let rings = area_rings(&g, &f0, &inside, more::adaptive_ring_step(r), &mut refine);
+            out.extend(more::link_open(more::adaptive_layer(&g, &inside, mat, rings, r), &d, &g, z, top, k as u32));
+        } else {
+            let rings = area_rings(&g, &f0, &inside, s, &mut refine);
+            out.extend(link(rings, &d, &g, z, top, k as u32));
+        }
     }
     Ok(out)
 }
@@ -1491,6 +1565,7 @@ pub fn finish(m: &Model, bounds: [f64; 4], margin: bool, op: &ToolOp, rough: Opt
         "y" => &[1],
         "xy" => &[0, 1],
         "angle" => &[],
+        d if more::is_more(d) => &[],
         _ => &[0],
     };
     let mut lines_all: Vec<(usize, Vec<Vec<P3>>)> = Vec::new();
@@ -1548,7 +1623,11 @@ pub fn finish(m: &Model, bounds: [f64; 4], margin: bool, op: &ToolOp, rough: Opt
         }
         lines_all.push((pass, lines));
     }
-    if dirs.is_empty() {
+    // neue Arten (Spirale, Strahlen, gleicher Abstand, Bleistift): einzelne Stücke statt Zeilen am Stück
+    let mut sep: Option<(Vec<Vec<P3>>, bool)> = None;
+    if more::is_more(&op.dir) {
+        sep = Some(more::pieces(m, c, &op.dir, b, s, sample, tol, cancel, &|f| prog(f, "finish"))?);
+    } else if dirs.is_empty() {
         lines_all.push((0, angled(m, c, b, s, sample, tol, op.angle, cancel, prog)?));
     }
     let mut out = Vec::new();
@@ -1556,16 +1635,24 @@ pub fn finish(m: &Model, bounds: [f64; 4], margin: bool, op: &ToolOp, rough: Opt
     // dort hin durfte (gleiche Rechnung wie beim Schruppen); kam er nie hin: bis zur Oberkante
     let mut sc = m.scratch();
     let mut rough_top = |x: f64, y: f64| -> Option<f64> { Some(stock_top(m, rough?, x, y, &mut sc)) };
-    for (pass, lines) in lines_all {
-        let full: Vec<P3> = lines.into_iter().flatten().collect();
-        if full.is_empty() {
+    // Zeilen: alle Zeilen eines Durchgangs sind eine Bahn (mit Übergängen); neue Arten: einzelne Stücke
+    let mut passes: Vec<(usize, Vec<Vec<P3>>, bool)> = lines_all.into_iter().map(|(pass, lines)| (pass, vec![lines.into_iter().flatten().collect()], false)).collect();
+    if let Some((pcs, join)) = sep {
+        passes.push((0, pcs, join));
+    }
+    for (pass, pieces, join) in passes {
+        let pieces: Vec<Vec<P3>> = pieces.into_iter().filter(|p| !p.is_empty()).collect();
+        if pieces.is_empty() {
             continue;
         }
         // nur im Bereich: in Stücke teilen und die nächstgelegenen verbinden
         let chains: Vec<Vec<P3>> = match zone {
-            None => vec![full],
-            Some(q) => chain(runs(&full, q), m, c, q, s, sample),
+            None if join => more::join_free(pieces, m, c, b, s, sample),
+            None => pieces,
+            Some(q) => chain(pieces.iter().flat_map(|p| runs(p, q)).collect(), m, c, q, s, sample),
         };
+        // (neue Arten: einzelne Punkte weglassen; Zeilen bleiben wie bisher)
+        let chains: Vec<Vec<P3>> = if more::is_more(&op.dir) { chains.into_iter().filter(|p| p.len() > 1).collect() } else { chains };
         let Some(_) = chains.first() else { continue };
         let zmin = chains.iter().flatten().map(|p| p[2]).fold(f64::INFINITY, f64::min);
         // Schichten: mit Schruppen nur eine (die Fläche), sonst von oben in Zustellungen
@@ -2124,6 +2211,7 @@ mod tests {
             bounds: None,
             faces: vec![],
             faces_more: 0.0,
+            engrave: None,
         }
     }
 
@@ -2204,6 +2292,7 @@ mod tests {
             bounds: None,
             faces: vec![],
             faces_more: 0.0,
+            engrave: None,
         };
         // Wie im Dialog: Oberkante 0, Unterkante wird von place() genau auf `height` gestreckt
         let cancel = AtomicBool::new(false);
@@ -2303,6 +2392,7 @@ mod tests {
             bounds: None,
             faces: vec![],
             faces_more: 0.0,
+            engrave: None,
         }
     }
     fn run(j: &Job) -> Vec<Path> {
@@ -2437,7 +2527,7 @@ mod tests {
                 margin: false,
                 rough: Some(ToolOp { diameter: 6.0, step_down: 2.0, step_over: 2.5, allowance: 0.4, ..Default::default() }),
                 finish: Some(ToolOp { ball, diameter: 3.0, step_over: 0.5, dir: "z".into(), tolerance: 0.01, ..Default::default() }),
-                stock_top: 0.0, floor: None, bounds: None, faces: vec![], faces_more: 0.0,
+                stock_top: 0.0, floor: None, bounds: None, faces: vec![], faces_more: 0.0, engrave: None,
             };
             let p = compute(&tris, &j, &AtomicBool::new(false), &|_, _| {}).unwrap();
             let m = Model::new(place(&tris, &j.place), -10.0);

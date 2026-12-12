@@ -1702,12 +1702,12 @@ fn dispatch_bin(cmd: &str, data: &[u8]) -> Result<Vec<u8>, String> {
             };
             if a.get("stats").and_then(|v| v.as_bool()).unwrap_or(false) {
                 let feed = |k: &str| a.get(k).and_then(|o| o.get("tool")).map_or(f64::NAN, |t| num(t, "feedrate"));
-                let s = gcode3d::stats(&paths, feed("rough"), feed("finish"));
+                let s = gcode3d::stats(&paths, feed("rough"), feed("finish"), feed("engrave"));
                 return Ok(out(json!({ "rough": s[0], "finish": s[1], "minutes": s[2] }), &[]));
             }
             let texts = a.get("texts").and_then(|v| v.as_object()).ok_or("cam3d_gcode: texts")?
                 .iter().map(|(k, v)| (k.clone(), v.as_str().unwrap_or("").to_string())).collect();
-            let job = gcode3d::Job { name: text(&a, "name"), rough: op("rough"), finish: op("finish"), texts, spindle: text(&a, "spindle"),
+            let job = gcode3d::Job { name: text(&a, "name"), rough: op("rough"), finish: op("finish"), engrave: op("engrave"), texts, spindle: text(&a, "spindle"),
                 tool_table: a.get("toolTable").and_then(|v| v.as_bool()).unwrap_or(false), default_plunge: num(&a, "defaultPlunge"),
                 rotary: text(&a, "rotary") };
             let g = gcode3d::gcode(&paths, &job);
