@@ -100,7 +100,8 @@ pub(super) fn on_machine(c: &Rc<Ctx>, ev: &JsValue) -> R<()> {
     let flag = |k: &str| some(&data) && pget(&data, k).is_ok_and(|v| v.is_truthy());
     match jstr(&pget(&d, "type")?).as_str() {
         "connected" if !flag("switched") => fire(c, 0),
-        "job-done" if !flag("aborted") => fire(c, 2),
+        // a check run in the controller ($C, "check") is no finished job
+        "job-done" if !flag("aborted") && !flag("check") => fire(c, 2),
         // "homing": $H was sent – classic GRBL then reports nothing until it is done
         "status" | "homing" => {
             let m = c.g.v("machine");

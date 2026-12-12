@@ -170,6 +170,7 @@ mod user_fonts;
 mod fwzip;
 mod gamepad;
 mod grbl;
+mod checkmode;
 mod k40;
 mod libsync;
 mod machine;
@@ -679,6 +680,14 @@ async fn machine_realtime(code: u8) -> Result<(), String> {
 #[tauri::command]
 async fn gamepad_read() -> Option<gamepad::PadSnapshot> {
     gamepad::read()
+}
+
+/// Programm im Prüfmodus der Steuerung prüfen (`$C`, nur GRBL-Familie – checkmode.rs). Wartet höchstens 2 s auf die
+/// Bestätigung des Prüfmodus, darum nicht im Haupt-Thread. Werkstatt-Geräte bleiben aus: es fährt und fräst nichts.
+#[tauri::command]
+async fn machine_check_start(lines: Vec<String>) -> Result<usize, String> {
+    let Conn::Grbl(m) = current()? else { return Err("not-grbl".into()) };
+    tauri::async_runtime::spawn_blocking(move || m.check_job(lines)).await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -2855,6 +2864,7 @@ pub fn run() {
             machine_send,
             machine_realtime,
             machine_job_start,
+            machine_check_start,
             card_upload,
             card_run,
             machine_job_patch,

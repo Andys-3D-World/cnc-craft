@@ -13,6 +13,7 @@
 //! Der Port ist hier nur "etwas zum Lesen/Schreiben" – so lässt sich alles ohne Hardware testen.
 //! Ereignisse gehen über `emit(name, json)` an die Oberfläche (siehe lib.rs).
 
+use crate::checkmode::{self, EnterStep};
 use crate::grbl::{self, classify, clean_line, comment_of, is_m6, is_tool_change, tool_word, CharCounter, Incoming, Sender, Status};
 use std::io::{ErrorKind, Read, Write};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -48,6 +49,8 @@ struct Job {
     tc_announced: bool,
     stopping: bool,
     errors: usize,
+    /// Prüf-Lauf im Prüfmodus `$C` (checkmode.rs): Fehler sammeln statt anhalten, Werkzeugwechsel überspringen
+    check: Option<checkmode::Found>,
 }
 
 /// A job the board reads from its own SD card (sdjob.rs). Started from here, or found running when connecting.
@@ -86,6 +89,7 @@ struct Inner {
     card_quiet: Option<Instant>, // no card job is taken over before this moment
     uploading: bool,             // a file is being written to the card: nothing else may reach the board
     wait_state: Option<Instant>, // just connected: lines wait until here for the first status report
+    check_enter: Option<checkmode::Enter>, // `$C` ist unterwegs: wartet auf ok + Status „Check“ (check_job)
 
     wco: [f64; 3],
     wco_ext: Vec<f64>,   // the same for A, B, C
@@ -175,6 +179,7 @@ impl Machine {
                 card_quiet: None,
                 uploading: false,
                 wait_state: None,
+                check_enter: None,
                 wco: [0.0; 3],
                 wco_ext: Vec::new(),
                 axes: String::new(),
@@ -239,7 +244,7 @@ impl Machine {
 
     /// Läuft gerade ein Job? (für sicheres Trennen/Beenden)
     pub fn has_job(&self) -> bool {
-        self.sh.inner.lock().map(|i| i.job.is_some() || i.card.is_some()).unwrap_or(false)
+        self.sh.inner.lock().map(|i| i.job.is_some() || i.card.is_some() || i.check_enter.is_some()).unwrap_or(false)
     }
 
     /// Right after connecting: the first line waits (at most 2 s) for the first status report. A board may be running a
@@ -280,17 +285,25 @@ impl Machine {
             Incoming::Error(code) => self.on_ack(Some(code)),
             Incoming::Alarm(code) => {
                 self.emit("machine-alarm", format!("{{\"code\":{}}}", code));
+                if let Ok(mut i) = self.sh.inner.lock() { if let Some(e) = i.check_enter.as_mut() { e.cancelled = true; } }
                 // Alarm: GRBL hat angehalten und den Puffer verworfen
                 self.abort_job_internal("alarm");
             }
             Incoming::Welcome(w) => {
-                {
+                let check_left = {
                     let mut inner = self.sh.inner.lock().unwrap();
                     inner.counter.clear();
                     inner.counter.rx_size = 128;
                     inner.poll = w.firmware != "Marlin";
+                    if let Some(e) = inner.check_enter.as_mut() { e.cancelled = true; }
+                    // Prüf-Lauf: der Neustart nach dem zweiten `$C` ist das erwartete Ende, kein Abbruch
+                    let leaving = inner.job.as_ref().is_some_and(|j| j.check.as_ref().is_some_and(|f| f.leaving.is_some()));
+                    if leaving { inner.job.take() } else { None }
+                };
+                match check_left {
+                    Some(job) => self.check_done(job, true),
+                    None => self.abort_job_internal("reboot"),
                 }
-                self.abort_job_internal("reboot");
                 self.emit("machine-welcome", format!("{{\"firmware\":{},\"version\":{},\"raw\":{}}}",
                     jstr(&w.firmware), jstr(&w.version), jstr(&w.raw)));
             }
@@ -328,6 +341,7 @@ impl Machine {
             let mpos = st.mpos.or_else(|| st.wpos.map(|w| [w[0] + wco[0], w[1] + wco[1], w[2] + wco[2]]));
             let wpos = st.wpos.or_else(|| st.mpos.map(|m| [m[0] - wco[0], m[1] - wco[1], m[2] - wco[2]]));
             let ext = ext_json(&st, &mut inner);
+            if let Some(e) = inner.check_enter.as_mut() { e.seen_check |= st.state == "Check"; }
             inner.state = st.state.clone();
             inner.sub = st.sub;
             inner.status_after_ack = true;
@@ -366,12 +380,20 @@ impl Machine {
                         job.acked += 1;
                         if let Some(c) = code {
                             job.errors += 1;
-                            job.paused = true; // bei Fehler nicht weitersenden – du entscheidest
-                            job_error = Some((idx, c));
+                            if let Some(f) = job.check.as_mut() {
+                                f.add(idx, c); // Prüf-Lauf: merken und weiter – die Liste kommt am Ende
+                            } else {
+                                job.paused = true; // bei Fehler nicht weitersenden – du entscheidest
+                                job_error = Some((idx, c));
+                            }
                         }
                     }
                 }
-                Some(Sender::Manual(id)) => { manual = true; manual_id = Some(id); }
+                Some(Sender::Manual(id)) => {
+                    manual = true;
+                    manual_id = Some(id);
+                    if let Some(e) = inner.check_enter.as_mut().filter(|e| e.id == id) { e.ack = Some(code); }
+                }
                 None => manual = true, // "ok" ohne gesendete Zeile (z. B. nach Reset) – keiner Zeile zuordnen
             }
         }
@@ -401,11 +423,20 @@ impl Machine {
     fn pump(&self) {
         let mut inner = self.sh.inner.lock().unwrap();
         loop {
-            let Inner { counter, job, .. } = &mut *inner;
+            let Inner { counter, job, state, .. } = &mut *inner;
             let Some(job) = job.as_mut() else { return };
             if job.paused || job.stopping || job.tool_change.is_some() || job.next >= job.lines.len() { return; }
+            // Prüf-Lauf: nur solange die Steuerung „Check“ meldet (sonst würde sie fahren), und nichts nach dem zweiten `$C`
+            if let Some(f) = job.check.as_ref() {
+                if f.leaving.is_some() || !checkmode::may_send(state) { return; }
+            }
             let idx = job.next;
             if let Some(n) = tool_word(&job.lines[idx]) { job.last_t = Some(n); }
+            if job.check.is_some() && is_tool_change(&job.lines[idx]) {
+                // wie beim echten Job geht der Wechsel nicht hinaus – hier hält auch nichts an
+                job.next += 1;
+                continue;
+            }
             if is_tool_change(&job.lines[idx]) {
                 job.tool_change = Some(job.notes[idx].clone());
                 job.tc_m6 = is_m6(&job.lines[idx]);
@@ -449,12 +480,82 @@ impl Machine {
             let mut inner = self.sh.inner.lock().unwrap();
             if inner.job.is_some() || inner.card.is_some() || inner.uploading { return Err("busy".into()); }
             if inner.state == "Alarm" { return Err("alarm".into()); }
-            inner.job = Some(Job { lines, notes, next: 0, acked: 0, paused: false, tool_change: None, tc_tool: None, tc_m6: false, last_t: None, tc_announced: false, stopping: false, errors: 0 });
+            if inner.check_enter.is_some() { return Err("busy".into()); }
+            // noch im Prüfmodus (`$C` von Hand, oder das Verlassen kam nicht an): der Job liefe nur zum Schein durch
+            if inner.state == "Check" { return Err("checkmode".into()); }
+            inner.job = Some(Job { lines, notes, next: 0, acked: 0, paused: false, tool_change: None, tc_tool: None, tc_m6: false, last_t: None, tc_announced: false, stopping: false, errors: 0, check: None });
             inner.last_progress = Instant::now() - Duration::from_secs(1);
         }
         self.pump();
         self.progress(true);
         Ok(n)
+    }
+
+    /// Programm im Prüfmodus der Steuerung durchlaufen lassen (checkmode.rs, Knopf „In der Steuerung prüfen“): erst `$C`,
+    /// dann warten, bis das ok UND ein Statusbericht „Check“ da sind – höchstens `checkmode::CONFIRM`. Erst danach geht
+    /// die erste Zeile hinaus; ohne Bestätigung nichts. Fehler werden gesammelt statt anzuhalten (machine-job-done mit
+    /// "check"), am Ende verlässt ein zweites `$C` den Prüfmodus – die Steuerung startet dabei neu, das ist das erwartete
+    /// Ende. Wartet (blockiert) bis zur Bestätigung; Stopp währenddessen bricht ab (stop_job).
+    pub fn check_job(&self, raw_lines: Vec<String>) -> Result<usize, String> {
+        if let Some((i, why)) = checkmode::refused_line(&raw_lines) { return Err(format!("refused:{i}:{why}")); }
+        let mut lines = Vec::new();
+        let mut notes = Vec::new();
+        for l in &raw_lines {
+            if let Some(c) = clean_line(l) {
+                notes.push(comment_of(l));
+                lines.push(c);
+            }
+        }
+        if lines.is_empty() { return Err("empty".into()); }
+        let n = lines.len();
+        {
+            let mut inner = self.sh.inner.lock().unwrap();
+            if inner.job.is_some() || inner.card.is_some() || inner.uploading || inner.check_enter.is_some() { return Err("busy".into()); }
+            if inner.state == "Alarm" { return Err("alarm".into()); }
+            // `$C` nimmt die Steuerung nur im Leerlauf an (GRBL system.c: sonst error:8)
+            if inner.state != "Idle" || inner.last_status.elapsed() > STATUS_FRESH || !inner.counter.is_empty() { return Err("notidle".into()); }
+            {
+                let mut w = self.sh.writer.lock().map_err(|_| "writer lock".to_string())?;
+                w.write_all(b"$C\n").and_then(|_| w.flush()).map_err(|e| e.to_string())?;
+            }
+            let id = inner.next_id;
+            inner.next_id += 1;
+            inner.counter.push(3, Sender::Manual(id));
+            inner.check_enter = Some(checkmode::Enter::new(id, Instant::now()));
+        }
+        loop {
+            thread::sleep(Duration::from_millis(10));
+            // entscheiden und den Job anlegen unter DERSELBEN Sperre: ein Stopp dazwischen (Reset) darf nicht übersehen werden
+            let mut inner = self.sh.inner.lock().unwrap();
+            let step = inner.check_enter.as_ref().map_or(EnterStep::Cancelled, |e| e.step(Instant::now()));
+            if step == EnterStep::Wait { continue; }
+            inner.check_enter = None;
+            match step {
+                EnterStep::Confirmed => {
+                    inner.job = Some(Job {
+                        lines: std::mem::take(&mut lines), notes: std::mem::take(&mut notes), next: 0, acked: 0, paused: false,
+                        tool_change: None, tc_tool: None, tc_m6: false, last_t: None, tc_announced: false, stopping: false, errors: 0,
+                        check: Some(checkmode::Found::default()),
+                    });
+                    inner.last_progress = Instant::now() - Duration::from_secs(1);
+                    break;
+                }
+                EnterStep::Refused(c) => return Err(format!("enter:{c}")),
+                EnterStep::Timeout => return Err("timeout".into()),
+                _ => return Err("stopped".into()),
+            }
+        }
+        self.pump();
+        self.progress(true);
+        Ok(n)
+    }
+
+    /// Prüf-Lauf zu Ende (alle Zeilen beantwortet, zweites `$C` geschickt): `left` = die Steuerung hat den Prüfmodus verlassen
+    fn check_done(&self, job: Job, left: bool) {
+        let f = job.check.clone().unwrap_or_default();
+        let check = f.json(left, |i| job.lines.get(i).cloned().unwrap_or_default());
+        self.emit("machine-job-done", format!("{{\"aborted\":false,\"reason\":\"done\",\"acked\":{},\"sent\":{},\"total\":{},\"errors\":{},\"check\":{}}}",
+            job.acked, job.next, job.lines.len(), f.count, check));
     }
 
     /// Laufenden Job ändern: Zeilen [from, from+delete) durch `insert` ersetzen.
@@ -474,6 +575,7 @@ impl Machine {
             let mut inner = self.sh.inner.lock().unwrap();
             let job = inner.job.as_mut().ok_or("no job")?;
             if job.stopping { return Err("stopping".into()); }
+            if job.check.is_some() { return Err("check".into()); }
             if job.lines.len() != expect_total { return Err("changed".into()); }
             let end = from.checked_add(delete).ok_or("range")?;
             if end > job.lines.len() { return Err("range".into()); }
@@ -533,8 +635,18 @@ impl Machine {
     /// Job abbrechen: anhalten (!), warten bis die Maschine steht, dann Reset (Puffer leeren).
     /// So gibt es keinen Alarm "Reset während der Fahrt".
     pub fn stop_job(&self) -> Result<(), String> {
+        self.stop_with("stopped")
+    }
+
+    fn stop_with(&self, reason: &'static str) -> Result<(), String> {
         {
             let mut inner = self.sh.inner.lock().unwrap();
+            // Prüfmodus wird gerade eingeschaltet: abbrechen; der Reset beendet ihn, falls er schon an ist (es fährt nichts)
+            if let Some(e) = inner.check_enter.as_mut() {
+                e.cancelled = true;
+                drop(inner);
+                return self.realtime(RT_RESET);
+            }
             if let Some(c) = inner.card.as_mut() {
                 // a file on the card ends the same way: all three firmwares drop it at a reset
                 if c.stopping { return Ok(()); }
@@ -557,10 +669,11 @@ impl Machine {
                     let i = m.sh.inner.lock().unwrap();
                     (i.state.clone(), i.sub)
                 };
-                if (state == "Hold" && sub == Some(0)) || state == "Idle" || t0.elapsed() > Duration::from_millis(2500) { break; }
+                // im Prüfmodus fährt nichts (und GRBL nimmt dort kein „!“ an): gleich zurücksetzen
+                if (state == "Hold" && sub == Some(0)) || state == "Idle" || state == "Check" || t0.elapsed() > Duration::from_millis(2500) { break; }
             }
             let _ = m.write_raw(&[RT_RESET]);
-            m.abort_job_internal("stopped");
+            m.abort_job_internal(reason);
         });
         Ok(())
     }
@@ -575,8 +688,10 @@ impl Machine {
         };
         if let Some(c) = card { self.card_done(&c, Some(reason)); }
         if let Some(job) = done {
-            self.emit("machine-job-done", format!("{{\"aborted\":true,\"reason\":{},\"acked\":{},\"sent\":{},\"total\":{},\"errors\":{}}}",
-                jstr(reason), job.acked, job.next, job.lines.len(), job.errors));
+            // Prüf-Lauf: was bis hierher gefunden wurde; Reset, Neustart und Alarm beenden den Prüfmodus der Steuerung
+            let check = job.check.as_ref().map(|f| format!(",\"check\":{}", f.json(true, |i| job.lines.get(i).cloned().unwrap_or_default()))).unwrap_or_default();
+            self.emit("machine-job-done", format!("{{\"aborted\":true,\"reason\":{},\"acked\":{},\"sent\":{},\"total\":{},\"errors\":{}{}}}",
+                jstr(reason), job.acked, job.next, job.lines.len(), job.errors, check));
         }
     }
 
@@ -591,7 +706,7 @@ impl Machine {
     pub fn run_card(&self, command: &str, lines: usize) -> Result<(), String> {
         {
             let mut inner = self.sh.inner.lock().unwrap();
-            if inner.job.is_some() || inner.card.is_some() || inner.uploading { return Err("busy".into()); }
+            if inner.job.is_some() || inner.card.is_some() || inner.uploading || inner.check_enter.is_some() { return Err("busy".into()); }
             if inner.state == "Alarm" { return Err("alarm".into()); }
             // from the card the board refuses to start while anything is still moving
             if inner.state != "Idle" || inner.last_status.elapsed() > STATUS_FRESH || !inner.counter.is_empty() { return Err("busy".into()); }
@@ -608,7 +723,7 @@ impl Machine {
     /// A file is being written to the card: until it is over nothing else may reach the board. Err = not now.
     pub fn begin_upload(&self) -> Result<(), String> {
         let mut inner = self.sh.inner.lock().unwrap();
-        if inner.job.is_some() || inner.card.is_some() || inner.uploading { return Err("busy".into()); }
+        if inner.job.is_some() || inner.card.is_some() || inner.uploading || inner.check_enter.is_some() { return Err("busy".into()); }
         if inner.state == "Alarm" { return Err("alarm".into()); }
         if inner.state != "Idle" || !inner.counter.is_empty() { return Err("busy".into()); }
         inner.uploading = true;
@@ -625,6 +740,8 @@ impl Machine {
         let mut finished: Option<(usize, usize)> = None;
         let mut stale: Vec<u64> = Vec::new();
         let mut card: Option<(Card, Option<&str>)> = None;
+        let mut check_end: Option<(Job, bool)> = None;
+        let mut check_lost = false;
         {
             let mut inner = self.sh.inner.lock().unwrap();
             if let Some(end) = card_end(&inner) {
@@ -639,9 +756,25 @@ impl Machine {
             let idle = inner.state == "Idle";
             let fresh = inner.status_after_ack;
             let buffer_empty = inner.counter.is_empty();
+            let (state, last_status) = (inner.state.clone(), inner.last_status);
+            let mut leave = false;
+            let mut left: Option<bool> = None;
             if let Some(job) = inner.job.as_mut() {
                 if !job.stopping {
-                    if job.tool_change.is_some() && !job.tc_announced && buffer_empty && fresh && idle {
+                    if let Some(f) = job.check.as_ref() {
+                        // Prüf-Lauf (checkmode.rs)
+                        match f.leaving {
+                            // zweites `$C` ist raus: Leerlauf gemeldet = verlassen (meist kommt vorher die Startmeldung);
+                            // ohne beides nach LEAVE: Ende melden, die Steuerung ist vielleicht noch im Prüfmodus
+                            Some(t0) if state == "Idle" && last_status > t0 => left = Some(true),
+                            Some(t0) if t0.elapsed() > checkmode::LEAVE => left = Some(false),
+                            Some(_) => {}
+                            // nicht mehr im Prüfmodus, obwohl niemand ihn verlassen hat: anhalten wie beim Stopp
+                            None if last_status.elapsed() < STATUS_FRESH && !checkmode::may_send(&state) => check_lost = true,
+                            None if job.next >= job.lines.len() && buffer_empty && fresh && checkmode::must_leave(&state) => leave = true,
+                            None => {}
+                        }
+                    } else if job.tool_change.is_some() && !job.tc_announced && buffer_empty && fresh && idle {
                         job.tc_announced = true;
                         job.paused = true;
                         announce = job.tool_change.clone().map(|n| (n, job.tc_tool, job.tc_m6));
@@ -651,7 +784,23 @@ impl Machine {
                 }
             }
             if finished.is_some() { inner.job = None; }
+            if let Some(l) = left {
+                if let Some(job) = inner.job.take() { check_end = Some((job, l)); }
+            }
+            if leave {
+                // Prüfmodus verlassen – die Steuerung setzt sich dabei selbst zurück (GRBL system.c: mc_reset)
+                let wrote = match self.sh.writer.lock() {
+                    Ok(mut w) => w.write_all(b"$C\n").and_then(|_| w.flush()).is_ok(),
+                    Err(_) => false,
+                };
+                let id = inner.next_id;
+                inner.next_id += 1;
+                if wrote { inner.counter.push(3, Sender::Manual(id)); }
+                if let Some(f) = inner.job.as_mut().and_then(|j| j.check.as_mut()) { f.leaving = Some(Instant::now()); }
+            }
         }
+        if let Some((job, l)) = check_end { self.check_done(job, l); }
+        if check_lost { let _ = self.stop_with("checklost"); }
         if let Some((c, why)) = card { self.card_done(&c, why); }
         for id in stale {
             self.emit("machine-line", format!("{{\"kind\":\"timeout\",\"id\":{}}}", id));
@@ -708,7 +857,7 @@ impl Machine {
                 // a file from the card: no line at all, not even while paused (Grbl_ESP32 answers with an error and
                 // may lose track of the file)
                 if inner.card.is_some() { return Err("job running".into()); }
-                if inner.uploading { return Err("busy".into()); }
+                if inner.uploading || inner.check_enter.is_some() { return Err("busy".into()); }
                 if inner.state.is_empty() && inner.wait_state.is_some_and(|t| Instant::now() < t) {
                     drop(inner);
                     thread::sleep(Duration::from_millis(10));
@@ -1341,6 +1490,211 @@ mod tests {
         m.run_card("[ESP220]/cnccraft.nc", 500).unwrap();
         let done = wait_for(&ev, "machine-job-done", 8).expect("done");
         assert!(done.contains("cardstart"), "{done}");
+        m.shutdown();
+    }
+
+    // ------------------------------------------------------------ check mode ($C, checkmode.rs)
+
+    /// How the simulated board answers `$C`
+    #[derive(Clone, Copy, PartialEq)]
+    enum CheckBoard {
+        /// like GRBL: Idle -> Check with ok, Check -> reset
+        Normal,
+        /// `$C` refused with this error (GRBL: error:8 when not idle)
+        Refuse(i32),
+        /// ok, but the status never says "Check" (a firmware that ignores it)
+        NoCheckState,
+        /// leaves check mode by itself after this many lines (and goes on as Idle)
+        DropsOutAfter(usize),
+    }
+
+    /// A GRBL board with check mode. Log: "$C", every line as "check <line>" (in check mode) or "MOVE <line>" (it would
+    /// move!), "status <state>" when it first reports another state, "reset".
+    fn spawn_check_board(kind: CheckBoard, error_on: &'static str) -> (Box<dyn Read + Send>, Box<dyn Write + Send>, Arc<Mutex<Vec<String>>>) {
+        let (to_tx, to_rx) = channel::<u8>();
+        let (from_tx, from_rx) = channel::<u8>();
+        let log: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+        let l2 = log.clone();
+        thread::spawn(move || {
+            let send = |s: &str| for b in s.bytes() { let _ = from_tx.send(b); };
+            send("Grbl 1.1h ['$' for help]\r\n");
+            let (mut line, mut state, mut reported, mut in_check) = (Vec::new(), "Idle", "Idle", 0usize);
+            while let Ok(b) = to_rx.recv() {
+                match b {
+                    b'?' => {
+                        if state != reported { l2.lock().unwrap().push(format!("status {state}")); reported = state; }
+                        send(&format!("<{state}|MPos:0.000,0.000,0.000|FS:0,0>\r\n"));
+                    }
+                    b'!' => l2.lock().unwrap().push("!".into()),
+                    0x18 => { state = "Idle"; l2.lock().unwrap().push("reset".into()); send("\r\nGrbl 1.1h ['$' for help]\r\n"); }
+                    b'\n' => {
+                        let l = String::from_utf8_lossy(&line).to_string();
+                        line.clear();
+                        if l == "$C" {
+                            l2.lock().unwrap().push(l);
+                            match (kind, state) {
+                                (CheckBoard::Refuse(c), _) => send(&format!("error:{c}\r\n")),
+                                (_, "Check") => { send("[MSG:Disabled]\r\nok\r\n"); state = "Idle"; send("\r\nGrbl 1.1h ['$' for help]\r\n"); }
+                                (CheckBoard::NoCheckState, _) => send("ok\r\n"),
+                                _ => { state = "Check"; send("[MSG:Enabled]\r\nok\r\n"); }
+                            }
+                            continue;
+                        }
+                        if state == "Check" {
+                            l2.lock().unwrap().push(format!("check {l}"));
+                            in_check += 1;
+                            if let CheckBoard::DropsOutAfter(n) = kind { if in_check >= n { state = "Idle"; } }
+                        } else {
+                            l2.lock().unwrap().push(format!("MOVE {l}"));
+                        }
+                        send(if l == error_on { "error:20\r\n" } else { "ok\r\n" });
+                    }
+                    b => line.push(b),
+                }
+            }
+        });
+        (Box::new(FakeReader { rx: from_rx }), Box::new(FakeWriter { tx: to_tx }), log)
+    }
+
+    fn checked_job() -> Vec<String> {
+        let mut v = job(30);
+        v.insert(2, "M3 S12000 (spindle)".into());
+        v.insert(10, "M5".into());
+        v.insert(11, "M0 (TOOL CHANGE 2: 6 mm)".into());
+        v.insert(12, "M6 T2".into());
+        v.insert(13, "G1 X1 Y2 G7 (unsupported)".into());
+        v.push("M30".into());
+        v
+    }
+
+    #[test]
+    fn check_run_enters_check_mode_before_the_first_line_and_leaves_it() {
+        let (r, w, log) = spawn_check_board(CheckBoard::Normal, "G1 X1 Y2 G7");
+        let (emit, ev) = collect();
+        let m = Machine::start(r, w, emit);
+        wait_for(&ev, "machine-status", 2).expect("status");
+        let lines = checked_job();
+        let n = m.check_job(lines.clone()).unwrap();
+        assert_eq!(n, lines.len());
+        let done = wait_for(&ev, "machine-job-done", 10).expect("done");
+        assert!(done.contains("\"aborted\":false") && done.contains("\"check\":{\"left\":true,\"count\":1,"), "{done}");
+        assert!(done.contains("\"index\":13,\"code\":20,\"line\":\"G1 X1 Y2 G7\""), "{done}");
+        // an error in a check run is collected, it does not pause the job and opens no question
+        assert!(!ev.lock().unwrap().iter().any(|(n, _)| n == "machine-job-error"));
+        let got = log.lock().unwrap().clone();
+        // first $C, then every job line in check mode – none would move; then $C again (the board restarts)
+        assert_eq!(got.first().map(String::as_str), Some("$C"));
+        assert!(!got.iter().any(|l| l.starts_with("MOVE")), "{got:?}");
+        assert_eq!(got.iter().filter(|l| l.starts_with("check ")).count(), lines.len() - 2, "all but M0/M6");
+        assert!(!got.iter().any(|l| l == "check M0" || l == "check M6 T2"), "tool change is not sent: {got:?}");
+        // the board reported "Check" before the first line went out
+        let confirmed = got.iter().position(|l| l == "status Check").expect("status Check");
+        let first = got.iter().position(|l| l.starts_with("check ")).expect("lines");
+        assert!(confirmed < first, "{got:?}");
+        assert_eq!(got.iter().filter(|l| *l == "$C").count(), 2);
+        assert_eq!(got.iter().filter(|l| !l.starts_with("status")).last().map(String::as_str), Some("$C"));
+        // the restart after leaving is the expected end, not a "reboot" abort
+        thread::sleep(Duration::from_millis(400));
+        assert_eq!(ev.lock().unwrap().iter().filter(|(n, _)| n == "machine-job-done").count(), 1);
+        assert!(!m.has_job());
+        m.send_line("G0 X1").unwrap();
+        thread::sleep(Duration::from_millis(50));
+        assert_eq!(log.lock().unwrap().last().map(String::as_str), Some("MOVE G0 X1"));
+        m.shutdown();
+    }
+
+    #[test]
+    fn check_run_sends_nothing_without_confirmation() {
+        // refused: error:8
+        let (r, w, log) = spawn_check_board(CheckBoard::Refuse(8), "");
+        let (emit, ev) = collect();
+        let m = Machine::start(r, w, emit);
+        wait_for(&ev, "machine-status", 2).expect("status");
+        assert_eq!(m.check_job(checked_job()), Err("enter:8".into()));
+        thread::sleep(Duration::from_millis(300));
+        assert_eq!(*log.lock().unwrap(), vec!["$C".to_string()]);
+        assert!(!m.has_job());
+        assert!(wait_for(&ev, "machine-job-done", 1).is_none());
+        m.shutdown();
+        // ok, but never "Check" in the status: after 2 s nothing more is sent
+        let (r, w, log) = spawn_check_board(CheckBoard::NoCheckState, "");
+        let (emit, ev) = collect();
+        let m = Machine::start(r, w, emit);
+        wait_for(&ev, "machine-status", 2).expect("status");
+        let t0 = Instant::now();
+        assert_eq!(m.check_job(checked_job()), Err("timeout".into()));
+        assert!(t0.elapsed() >= checkmode::CONFIRM);
+        thread::sleep(Duration::from_millis(300));
+        assert_eq!(*log.lock().unwrap(), vec!["$C".to_string()]);
+        m.shutdown();
+        // lines that would act even in check mode: nothing at all goes out
+        let (r, w, log) = spawn_check_board(CheckBoard::Normal, "");
+        let (emit, ev) = collect();
+        let m = Machine::start(r, w, emit);
+        wait_for(&ev, "machine-status", 2).expect("status");
+        assert_eq!(m.check_job(vec!["G21".into(), "G10 L20 P0 X0".into()]), Err("refused:1:offset".into()));
+        assert_eq!(m.check_job(vec!["G0 X1".into(), "$H".into()]), Err("refused:1:sys".into()));
+        thread::sleep(Duration::from_millis(100));
+        m.shutdown();
+        assert!(log.lock().unwrap().is_empty(), "{:?}", log.lock().unwrap());
+    }
+
+    #[test]
+    fn a_normal_job_does_not_start_in_check_mode() {
+        let (r, w, log) = spawn_check_board(CheckBoard::Normal, "");
+        let (emit, ev) = collect();
+        let m = Machine::start(r, w, emit);
+        wait_for(&ev, "machine-status", 2).expect("status");
+        // `$C` typed by hand: the board is in check mode
+        m.send_line("$C").unwrap();
+        let t0 = Instant::now();
+        while m.sh.inner.lock().unwrap().state != "Check" {
+            assert!(t0.elapsed() < Duration::from_secs(3), "no Check state");
+            thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(m.start_job(job(5)), Err("checkmode".into()));
+        thread::sleep(Duration::from_millis(300));
+        m.shutdown();
+        assert!(!log.lock().unwrap().iter().any(|l| l.starts_with("check ") || l.starts_with("MOVE ")), "{:?}", log.lock().unwrap());
+    }
+
+    #[test]
+    fn stop_during_a_check_run_resets_at_once() {
+        let (r, w, log) = spawn_check_board(CheckBoard::Normal, "");
+        let (emit, ev) = collect();
+        let m = Machine::start(r, w, emit);
+        wait_for(&ev, "machine-status", 2).expect("status");
+        m.check_job(job(20000)).unwrap();
+        thread::sleep(Duration::from_millis(300));
+        let t0 = Instant::now();
+        m.stop_job().unwrap();
+        let done = wait_for(&ev, "machine-job-done", 5).expect("stopped");
+        assert!(t0.elapsed() < Duration::from_millis(1500), "no waiting for a hold that check mode ignores");
+        assert!(done.contains("\"aborted\":true") && done.contains("\"reason\":\"stopped\"") && done.contains("\"check\":{\"left\":true"), "{done}");
+        thread::sleep(Duration::from_millis(300));
+        let got = log.lock().unwrap().clone();
+        assert!(got.iter().any(|l| l == "reset"));
+        assert!(!got.iter().any(|l| l.starts_with("MOVE")), "{got:?}");
+        assert!(!m.has_job());
+        m.shutdown();
+    }
+
+    #[test]
+    fn check_run_stops_when_the_board_leaves_check_mode() {
+        let (r, w, log) = spawn_check_board(CheckBoard::DropsOutAfter(40), "");
+        let (emit, ev) = collect();
+        let m = Machine::start(r, w, emit);
+        wait_for(&ev, "machine-status", 2).expect("status");
+        m.check_job(job(20000)).unwrap();
+        let done = wait_for(&ev, "machine-job-done", 6).expect("stopped");
+        assert!(done.contains("\"reason\":\"checklost\""), "{done}");
+        thread::sleep(Duration::from_millis(200));
+        let got = log.lock().unwrap().clone();
+        // after the board said "Idle" not one more line goes out (only what was already on its way)
+        let seen = got.iter().position(|l| l == "status Idle").expect("reported Idle");
+        let after = got[seen..].iter().filter(|l| l.starts_with("MOVE")).count();
+        assert!(after <= 5, "{after} lines after the state changed: {got:?}");
+        assert!(got.iter().any(|l| l == "reset"));
         m.shutdown();
     }
 

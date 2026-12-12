@@ -63,6 +63,8 @@ mod hjog;
 mod gpad;
 mod tcflow;
 mod jobrun;
+mod startlist;
+mod chkrun;
 mod connw;
 mod zerohome;
 mod edcmd;

@@ -562,8 +562,10 @@ export async function initMachine(logFn: (s: string) => void) {
     if (p.card === "found") m.firmware = ""; // jetzt erst nach Einstellungen und Infos fragen (beim nächsten Status)
     m.job.card = "";
     m.wcs = ""; // M30 oder Abbruch-Reset stellen GRBL wieder auf G54 → neu lesen
-    if (p.aborted) log(tag + t("m.jobAborted", { reason: t("m.reason." + (p.reason || "stopped")), n: p.acked, total: p.total }));
-    else log(tag + t("m.jobDone", { total: p.total, errors: p.errors }));
+    if (!p.check) { // a check run ($C) gets its summary from Rust (src-ui/chkrun.rs)
+      if (p.aborted) log(tag + t("m.jobAborted", { reason: t("m.reason." + (p.reason || "stopped")), n: p.acked, total: p.total }));
+      else log(tag + t("m.jobDone", { total: p.total, errors: p.errors }));
+    }
     fire("slots");
     if (own) fire("job-done", p);
     else fire("bg-job-done", { conn: p.conn, mode: others.get(p.conn)?.mode, data: p });

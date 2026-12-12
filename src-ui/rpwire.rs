@@ -131,6 +131,13 @@ pub fn right_panel_wire(container: HtmlElement, host: JsValue) -> Result<(), JsV
         });
     }
 
+    // Start-Checkliste an/aus (startlist.rs): gemerkt, Standard an
+    if let Ok(sl) = input(root, "#start-list-on") {
+        sl.set_checked(crate::startlist::enabled());
+        let sl2 = sl.clone();
+        on(&sl, "change", move |_: web_sys::Event| crate::startlist::set_enabled(sl2.checked()));
+    }
+
     // Reiter und Unter-Reiter umschalten
     crate::rpsub::wire(root)?;
 

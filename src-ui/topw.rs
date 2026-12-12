@@ -230,7 +230,7 @@ pub fn support_init(host: JsValue) {
     on(&web_sys::window().unwrap(), &h.s("machineEvent"), move |e: web_sys::Event| {
         let detail = get(&e, "detail");
         let (ty, data) = (get(&detail, "type"), get(&detail, "data"));
-        if jstr(&ty) != "job-done" || !ty.is_string() || !data.is_truthy() || get(&data, "aborted").is_truthy() {
+        if jstr(&ty) != "job-done" || !ty.is_string() || !data.is_truthy() || get(&data, "aborted").is_truthy() || get(&data, "check").is_truthy() {
             return;
         }
         let p = js_sys::parse_int(&store_get(KEY_JOBS), 10);

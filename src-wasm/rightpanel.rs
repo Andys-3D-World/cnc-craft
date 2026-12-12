@@ -30,6 +30,9 @@ const TPL: &str = r#"
         <button id="plt-send" type="button" class="btn-primary only-cut" {tip:plt.send.tip}>▶ {T:plt.send.button}</button>
         <button id="btn-job-stop" class="btn-secondary job-stop" {tip:rp.stopTip}>⏹ {T:rp.stop}</button>
         <button id="btn-job-resume" class="btn-secondary job-icon not-lathe not-cut" {tip:res.btnTip}>⏭</button>
+        <!-- check in the controller ($C, GRBL family only): shown by src-ui/jobrun.rs, wired in src/main.ts. Last in the
+             row, so Pause and Stop keep their place when it appears -->
+        <button id="btn-job-check" class="btn-secondary job-icon not-cut" style="display: none;" {tip:chk.btnTip}>🔍</button>
       </div>
       <div id="plt-send-status" class="tool-scope only-cut"></div>
     </div>
@@ -215,6 +218,14 @@ const TPL: &str = r#"
             <button id="btn-sd-write" class="btn-secondary" {tip:card.writeTip}>📥 {T:card.write}</button>
             <button id="btn-sd-run" class="btn-secondary" {tip:card.runTip}>▶ {T:card.run}</button>
             <p style="margin: 0; font-size: 11px; line-height: 1.4; color: var(--text-muted);">{T:card.hint}</p>
+          </div>
+        </div>
+
+        <!-- start checklist (src-ui/startlist.rs): on/off, remembered; wired in src-ui/rpwire.rs -->
+        <div class="menu-section-unified not-cut not-lathe">
+          <h3 class="menu-trigger">{T:scl.section}</h3>
+          <div class="menu-body" style="display: flex; flex-direction: column; gap: 6px;">
+            <label class="prop-row" style="cursor: pointer;" {tip:scl.settingTip}><span>{T:scl.setting}</span><input type="checkbox" id="start-list-on" checked style="width: auto;"></label>
           </div>
         </div>
 

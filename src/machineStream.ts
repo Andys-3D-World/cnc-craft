@@ -138,6 +138,12 @@ export async function cardJob(appendToConsole: (t: string) => void, run: boolean
   await rs()?.jr_card(appendToConsole, run);
 }
 
+/** Check the program in the controller's check mode ($C, GRBL family only – Rust: jr_check, checkmode.rs) */
+export async function checkJob(appendToConsole: (t: string) => void) {
+  logFn = appendToConsole;
+  await rs()?.jr_check(appendToConsole);
+}
+
 export async function pauseStreaming(appendToConsole: (t: string) => void) {
   if (!streamState.isRunning) return;
   if (streamState.onMachine) {

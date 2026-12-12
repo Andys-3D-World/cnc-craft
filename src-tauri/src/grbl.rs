@@ -239,7 +239,7 @@ pub fn is_tool_change(cleaned: &str) -> bool {
 }
 
 /// Wörter einer G-Code-Zeile: Buchstabe + Zahl ("M6 T2" -> [('M', 6.0), ('T', 2.0)]). Leer bei $-Befehlen.
-fn words(cleaned: &str) -> Vec<(char, f64)> {
+pub(crate) fn words(cleaned: &str) -> Vec<(char, f64)> {
     let u: String = cleaned.to_uppercase().chars().filter(|c| !c.is_whitespace()).collect();
     if u.starts_with('$') || u.starts_with('[') { return Vec::new(); }
     let mut out = Vec::new();

@@ -250,6 +250,18 @@ pub fn jr_event(ty: String, data: JsValue) {
         }
         let dd = get(&data, "data");
         let aborted = get(&dd, "aborted").is_truthy();
+        if get(&s, "check").is_truthy() {
+            // Prüf-Lauf im Hintergrund: nur die Zeile in der Konsole, keine Platte markieren, kein Fortsetzen
+            set(&s, "isRunning", false.into());
+            set(&s, "isPaused", false.into());
+            set(&s, "onMachine", false.into());
+            set(&s, "check", false.into());
+            crate::chkrun::finished(&dd, &get(&s, "sentOrigin"), &|m| { host().call("log", &[m.into()]); }, false);
+            if get(&data, "gone").is_truthy() {
+                parked.delete(&conn);
+            }
+            return;
+        }
         if aborted {
             let a = get(&dd, "acked");
             let a = if a.is_null() || a.is_undefined() { 0.into() } else { a };
@@ -278,6 +290,17 @@ pub fn jr_event(ty: String, data: JsValue) {
             set(&st, "isPaused", get(&data, "paused").is_truthy().into());
             emit_progress();
         }
+        "job-done" if get(&st, "check").is_truthy() => {
+            // Prüf-Lauf (`$C`): Ergebnis zeigen – kein „fertig“ für Platte, Makros oder Fortsetzen
+            set(&st, "isRunning", false.into());
+            set(&st, "isPaused", false.into());
+            set(&st, "onMachine", false.into());
+            set(&st, "card", false.into());
+            set(&st, "check", false.into());
+            set(&st, "currentLine", 0.into());
+            emit_progress();
+            crate::chkrun::finished(&data, &get(&st, "sentOrigin"), &|m| { host().call("log", &[m.into()]); }, true);
+        }
         "job-done" => {
             let aborted = get(&data, "aborted").is_truthy();
             if !found {
@@ -292,6 +315,15 @@ pub fn jr_event(ty: String, data: JsValue) {
                 return; // whatever it was, it need not be the job shown here
             }
             emit_done(aborted, false, &st, mode());
+        }
+        "disconnected" if get(&st, "check").is_truthy() => {
+            set(&st, "isRunning", false.into());
+            set(&st, "isPaused", false.into());
+            set(&st, "onMachine", false.into());
+            set(&st, "check", false.into());
+            set(&st, "currentLine", 0.into());
+            host().call("log", &[format!("🔍 {}", t("chk.lost")).into()]);
+            emit_progress();
         }
         "disconnected" => {
             if get(&st, "card").is_truthy() {
@@ -406,8 +438,8 @@ pub fn jr_floor() -> JsValue {
         return js_sys::Math::min(total, num(&st, "currentLine") + PATCH_MARGIN).into(); // Demo
     }
     let job = get(&machine(), "job");
-    // on the SD card: the board has the file, nothing in it can change any more
-    if get(&st, "card").is_truthy() || get(&st, "compensated").is_truthy() || !grbl() || get(&job, "stopping").is_truthy() {
+    // on the SD card: the board has the file, nothing in it can change any more; a check run is not changed either
+    if get(&st, "check").is_truthy() || get(&st, "card").is_truthy() || get(&st, "compensated").is_truthy() || !grbl() || get(&job, "stopping").is_truthy() {
         return JsValue::NULL;
     }
     let sent_floor = num(&job, "sent") + PATCH_MARGIN;
@@ -523,6 +555,60 @@ enum To {
     Machine,
     CardWrite,
     CardRun,
+    /// check mode of the controller (`$C`, checkmode.rs): every line is checked, nothing moves, spindle/laser stay off
+    Check,
+}
+
+/// Firmware with the check mode `$C` (checked in each one's source, see src-tauri/src/checkmode.rs). Not Marlin,
+/// Smoothieware, Ruida, K40 or plotters
+fn check_family() -> bool {
+    let fw = get(&machine(), "firmware").as_string().unwrap_or_default();
+    connected() && grbl() && matches!(fw.as_str(), "GRBL" | "grblHAL" | "FluidNC" | "Grbl_ESP32")
+}
+
+/// „In der Steuerung prüfen“: das Programm im Prüfmodus der Steuerung durchlaufen lassen (sendet `$C`, dann den Job)
+#[wasm_bindgen]
+pub fn jr_check(append: Function) -> Promise {
+    promise_now(async move {
+        if !check_family() {
+            say(&append, &t("chk.needGrbl"));
+        } else {
+            start(&append, -1.0, To::Check).await?;
+        }
+        Ok(JsValue::UNDEFINED)
+    })
+}
+
+/// Text zu einem Fehler beim Start des Prüf-Laufs (machine_check_start)
+fn check_why(e: &JsValue) -> String {
+    let es = jstr(e);
+    let mut p = es.splitn(3, ':');
+    let (k, a, b) = (p.next().unwrap_or(""), p.next().unwrap_or(""), p.next().unwrap_or(""));
+    match k {
+        // Zeile, die im Prüfmodus trotzdem etwas tun würde
+        "refused" => {
+            let st = ss();
+            let o: Vec<f64> = arr(&get(&st, "sentOrigin")).iter().map(|v| v.as_f64().unwrap_or(f64::NAN)).collect();
+            let i = crate::chkrun::origin_of(a.parse().unwrap_or(0), Some(&o));
+            let line = idx(&get(&st, "loadedLines"), i as f64);
+            tv("chk.err.refused", &[("n", (i as f64 + 1.0).into()), ("line", if line.is_truthy() { line } else { "".into() }), ("why", t(&format!("chk.why.{b}")).into())])
+        }
+        "enter" => {
+            let k = format!("grbl.err.{a}");
+            let w = t(&k);
+            tv("chk.err.enter", &[("code", a.into()), ("text", (if w != k { w } else { t("grbl.errUnknown") }).into())])
+        }
+        _ => {
+            let key = format!("chk.err.{k}");
+            let w = t(&key);
+            if w != key {
+                return w;
+            }
+            let key = format!("m.why.{es}");
+            let w = t(&key);
+            if w != key { w } else { es }
+        }
+    }
 }
 
 /// SD card: write the job (`run` = false) or start the one written before
@@ -564,6 +650,10 @@ fn card_box() {
     if let Some(b) = doc.get_element_by_id("sd-box") {
         let on = connected() && grbl() && over_wifi() && !lathe();
         let _ = b.unchecked_ref::<web_sys::HtmlElement>().style().set_property("display", if on { "" } else { "none" });
+    }
+    // „In der Steuerung prüfen“ nur mit einer Steuerung, die den Prüfmodus kennt
+    if let Some(b) = doc.get_element_by_id("btn-job-check") {
+        let _ = b.unchecked_ref::<web_sys::HtmlElement>().style().set_property("display", if check_family() { "" } else { "none" });
     }
 }
 
@@ -634,8 +724,8 @@ async fn start(append: &Function, resume_from: f64, to: To) -> Result<(), JsValu
         }
     }
 
-    // Drehbank: kein Fortsetzen mitten im Programm, und vor jedem Start die Sicherheitsfrage
-    if lathe() {
+    // Drehbank: kein Fortsetzen mitten im Programm, und vor jedem Start die Sicherheitsfrage (der Prüf-Lauf startet nichts)
+    if lathe() && to != To::Check {
         if resume_from > 0.0 {
             say(&t("lathe.noResume"));
             return Ok(());
@@ -745,6 +835,12 @@ async fn start(append: &Function, resume_from: f64, to: To) -> Result<(), JsValu
         if !hcall("limitsAllowStart", &[send.clone(), append.clone().into()]).await?.is_truthy() {
             return Ok(());
         }
+        // Start-Checkliste (startlist.rs): vor dem echten Start, nicht beim Fortsetzen und nicht für den Prüf-Lauf.
+        // Nur „Starten“ mit allen Haken geht weiter – Abbrechen oder Schließen sendet nichts
+        if (to == To::Machine || to == To::CardRun) && resume_from <= 0.0 && !crate::startlist::confirm(&mode().as_string().unwrap_or_default()).await {
+            say(&t("scl.cancelled"));
+            return Ok(());
+        }
         if get(&st, "isRunning").is_truthy() || !connected() || alarm() {
             return Ok(()); // während der Frage geändert
         }
@@ -759,12 +855,36 @@ async fn start(append: &Function, resume_from: f64, to: To) -> Result<(), JsValu
             }
             return Ok(());
         }
+        if to == To::Check {
+            if !check_family() {
+                return Ok(());
+            }
+            set(&st, "currentLine", 0.into());
+            set(&st, "isRunning", true.into());
+            set(&st, "isPaused", false.into());
+            set(&st, "onMachine", true.into());
+            set(&st, "card", false.into());
+            set(&st, "check", true.into());
+            say(&t("chk.entering"));
+            match hcall("invoke", &["machine_check_start".into(), obj(&[("lines", send)])]).await {
+                Ok(n) => say(&tv("chk.started", &[("n", n)])),
+                Err(e) => {
+                    set(&st, "isRunning", false.into());
+                    set(&st, "onMachine", false.into());
+                    set(&st, "check", false.into());
+                    say(&tv("chk.failed", &[("e", check_why(&e).into())]));
+                }
+            }
+            emit_progress();
+            return Ok(());
+        }
         if to == To::CardRun {
             set(&st, "currentLine", 0.into());
             set(&st, "isRunning", true.into());
             set(&st, "isPaused", false.into());
             set(&st, "onMachine", true.into());
             set(&st, "card", "ours".into());
+            set(&st, "check", false.into());
             match hcall("invoke", &["card_run".into(), obj(&[("lines", send), ("firmware", firmware().into())])]).await {
                 Ok(n) => say(&tv("card.started", &[("n", n)])),
                 Err(e) => {
@@ -783,6 +903,7 @@ async fn start(append: &Function, resume_from: f64, to: To) -> Result<(), JsValu
             set(&st, "isPaused", false.into());
             set(&st, "onMachine", true.into());
             set(&st, "card", false.into());
+            set(&st, "check", false.into());
             let n = hcall("jobStart", &[send.clone()]).await?;
             say(&tv("m.jobStarted", &[("n", n)]));
             emit_progress();
