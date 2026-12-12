@@ -111,6 +111,64 @@ impl Project {
             .collect()
     }
 
+    /// Bett-Liste in der Datei anlegen, falls es bisher nur ein Bett gab (wie sheet() in src-ui/bedst.rs)
+    fn ensure_bed_list(&mut self) {
+        if self.split {
+            return;
+        }
+        let mode = self.file_mode().to_string();
+        let list: Vec<Value> = (0..self.beds.len()).map(|_| json!({"name": "", "done": false, "n": 0, "mode": mode})).collect();
+        self.data.insert("beds".into(), Value::Array(list));
+        self.split = true;
+    }
+
+    fn bed_entry_mut(&mut self, i: usize) -> Option<&mut Map<String, Value>> {
+        self.ensure_bed_list();
+        self.data.get_mut("beds")?.as_array_mut()?.get_mut(i)?.as_object_mut()
+    }
+
+    /// neues leeres Bett mit der Art des aktiven (add_bed in src-ui/bedst.rs); gibt seine Nummer
+    pub fn add_bed(&mut self) -> usize {
+        let mode = self.bed_mode(self.active).to_string();
+        self.ensure_bed_list();
+        self.beds.push(Vec::new());
+        if let Some(Value::Array(list)) = self.data.get_mut("beds") {
+            list.push(json!({"name": "", "done": false, "n": 0, "mode": mode}));
+        }
+        self.beds.len() - 1
+    }
+
+    /// Haken „Fertig“ am aktiven Bett umschalten
+    pub fn toggle_done(&mut self) {
+        let i = self.active;
+        if let Some(o) = self.bed_entry_mut(i) {
+            let on = o.get("done").and_then(|v| v.as_bool()) == Some(true);
+            o.insert("done".into(), (!on).into());
+        }
+    }
+
+    /// Formen (nach Nummer im aktiven Bett) auf ein anderes Bett legen; das Ziel ist danach nicht mehr „fertig“
+    /// (move_to_bed in src-ui/bedst.rs). Gibt die Zahl der verschobenen Formen.
+    pub fn move_to_bed(&mut self, idx: &[usize], target: usize) -> usize {
+        if target == self.active || target >= self.beds.len() || idx.is_empty() {
+            return 0;
+        }
+        let mut take: Vec<usize> = idx.iter().copied().filter(|&i| i < self.beds[self.active].len()).collect();
+        take.sort_unstable();
+        take.dedup();
+        let mut moved = Vec::new();
+        for &i in take.iter().rev() {
+            moved.push(self.beds[self.active].remove(i));
+        }
+        moved.reverse();
+        let n = moved.len();
+        self.beds[target].extend(moved);
+        if let Some(o) = self.bed_entry_mut(target) {
+            o.insert("done".into(), false.into());
+        }
+        n
+    }
+
     /// stärkste Linien-Ebene der Datei (cut_layer in src-ui/gglue.rs: Modus „line“, höchste Leistung zuerst)
     pub fn cut_layer(&self) -> Option<String> {
         let layers = self.data.get("laserLayers")?.as_array()?;
@@ -259,6 +317,23 @@ mod tests {
 
     fn back(p: &Project) -> Value {
         serde_json::from_str(&p.to_text()).unwrap()
+    }
+
+    #[test]
+    fn beds_can_be_added_marked_and_filled() {
+        let mut p = Project::parse(&proj(r#","machineMode":"laser""#)).ok().unwrap();
+        let n0 = p.shapes().len();
+        assert!(n0 >= 2 && !p.split);
+        assert_eq!(p.add_bed(), 1);
+        assert_eq!(p.infos()[1].mode, "laser");
+        p.toggle_done();
+        assert!(p.infos()[0].done);
+        assert_eq!(p.move_to_bed(&[1, 0, 1], 1), 2);
+        assert_eq!((p.beds[0].len(), p.beds[1].len()), (n0 - 2, 2));
+        assert!(!p.infos()[1].done);
+        let d: Value = serde_json::from_str(&p.to_text()).unwrap();
+        assert_eq!((d["beds"][0]["n"].as_u64(), d["beds"][1]["n"].as_u64(), d["beds"][0]["done"].as_bool()), (Some((n0 - 2) as u64), Some(2), Some(true)));
+        assert_eq!(p.move_to_bed(&[0], 0), 0);
     }
 
     #[test]

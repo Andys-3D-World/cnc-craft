@@ -411,7 +411,7 @@ impl App {
                     p.line_segment([pos2(hr.min.x + 4.0, hr.max.y - 1.0), pos2(hr.max.x - 4.0, hr.max.y - 1.0)], Stroke::new(1.0, BORDER_SUBTLE));
                     ui.add_space(4.0);
                     for name in items.iter() {
-                        let ok = WORKING.contains(name);
+                        let ok = self.works(name);
                         if self.fly_item(ui, name, &format!("tip.cmd.{name}"), *col, ok, 214.0).clicked() {
                             self.command(name);
                         }
@@ -422,7 +422,15 @@ impl App {
     }
 
     /// Befehl aus einer Leiste oder Liste
+    /// Befehl im Probestück schon bedienbar?
+    fn works(&self, name: &str) -> bool {
+        WORKING.contains(&name) || self.gens.has(name)
+    }
+
     fn command(&mut self, name: &str) {
+        if self.gens.open(name) {
+            return;
+        }
         match name {
             "openProject" => self.open_dialog(),
             "saveProject" => self.save_as(),
@@ -489,7 +497,7 @@ impl App {
         let resp = resp.on_hover_text(self.tx.t("fly.file"));
         egui::Popup::menu(&resp).align(RectAlign::BOTTOM_START).gap(4.0).frame(fly_frame()).show(|ui| {
             for name in ["importFile", "reimport", "openProject", "recentProjects", "saveProject", "exportVector"] {
-                if self.fly_item(ui, name, &format!("tip.cmd.{name}"), ACCENT, WORKING.contains(&name), 250.0).clicked() {
+                if self.fly_item(ui, name, &format!("tip.cmd.{name}"), ACCENT, self.works(name), 250.0).clicked() {
                     self.command(name);
                 }
             }
@@ -566,7 +574,7 @@ impl App {
             theme::fly_tri(ui, resp.rect);
             egui::Popup::menu(&resp).align(RectAlign::BOTTOM_START).gap(4.0).frame(fly_frame()).show(|ui| {
                 for name in items {
-                    let ok = WORKING.contains(name) && has_sel;
+                    let ok = self.works(name) && has_sel;
                     if self.fly_item(ui, name, &format!("tip.cmd.{name}"), ACCENT, ok, 250.0).clicked() {
                         self.command(name);
                     }
@@ -678,25 +686,76 @@ impl App {
             x += w + 6.0;
         }
         let plus = Rect::from_min_size(pos2(x, cy - 11.0), vec2(30.0, 22.0));
-        let resp = ui.allocate_rect(plus, Sense::hover());
-        p.rect_stroke(plus, 6, Stroke::new(1.0, BORDER), StrokeKind::Inside);
-        p.text(plus.center(), Align2::CENTER_CENTER, "+", theme::font(13.0, W::Regular), MUTED.gamma_multiply(0.5));
-        resp.on_hover_text(self.not_yet("bed.addTip"));
+        let resp = ui.allocate_rect(plus, Sense::click());
+        p.rect_stroke(plus, 6, Stroke::new(1.0, if resp.hovered() { ACCENT } else { BORDER }), StrokeKind::Inside);
+        p.text(plus.center(), Align2::CENTER_CENTER, "+", theme::font(13.0, W::Regular), if resp.hovered() { TEXT } else { MUTED });
+        if resp.on_hover_text(self.tx.t("bed.addTip")).clicked() {
+            let i = self.project.add_bed();
+            switch_to = Some(i);
+        }
         // rechts: Bett fertig, Auswahl verschieben
         let mv = Rect::from_min_size(pos2(r.max.x - 8.0 - 155.0, cy - 10.0), vec2(155.0, 20.0));
-        ui.allocate_rect(mv, Sense::hover()).on_hover_text(self.not_yet("bed.moveTip"));
+        let has_sel = !self.ed.sel.is_empty();
+        let resp = ui.allocate_rect(mv, if has_sel { Sense::click() } else { Sense::hover() });
         p.rect_filled(mv, 5, BG_INPUT);
-        p.rect_stroke(mv, 5, Stroke::new(1.0, BORDER), StrokeKind::Inside);
-        p.text(pos2(mv.min.x + 8.0, cy), Align2::LEFT_CENTER, self.tx.t("bed.move"), theme::font(9.75, W::Regular), MUTED.gamma_multiply(0.6));
+        p.rect_stroke(mv, 5, Stroke::new(1.0, if has_sel && resp.hovered() { ACCENT } else { BORDER }), StrokeKind::Inside);
+        p.text(pos2(mv.min.x + 8.0, cy), Align2::LEFT_CENTER, self.tx.t("bed.move"), theme::font(9.75, W::Regular), if has_sel { TEXT } else { MUTED.gamma_multiply(0.6) });
+        let resp = resp.on_hover_text(self.tx.t("bed.moveTip"));
+        let mut move_to = None;
+        if has_sel {
+            let names: Vec<(usize, String)> = infos
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| *i != self.project.active)
+                .map(|(i, b)| (i, if b.name.is_empty() { self.tx.tv("bed.name", &[("n", (i + 1).to_string())]) } else { b.name.clone() }))
+                .collect();
+            let new_label = self.tx.t("bed.moveNew");
+            egui::Popup::menu(&resp).align(egui::RectAlign::BOTTOM_START).gap(4.0).frame(fly_frame()).show(|ui| {
+                ui.set_min_width(150.0);
+                for (i, n) in &names {
+                    if ui.button(n).clicked() {
+                        move_to = Some(Some(*i));
+                    }
+                }
+                if ui.button(format!("+ {new_label}")).clicked() {
+                    move_to = Some(None);
+                }
+            });
+        }
         let done = Rect::from_min_size(pos2(mv.min.x - 8.0 - 56.0, cy - 10.5), vec2(56.0, 21.0));
-        ui.allocate_rect(done, Sense::hover()).on_hover_text(self.not_yet("bed.doneTip"));
-        p.rect_stroke(done, 6, Stroke::new(1.0, BORDER), StrokeKind::Inside);
-        p.text(done.center(), Align2::CENTER_CENTER, format!("✓ {}", self.tx.t("bed.done")), theme::font(9.75, W::Regular), MUTED.gamma_multiply(0.6));
+        let resp = ui.allocate_rect(done, Sense::click());
+        let on = infos.get(self.project.active).is_some_and(|b| b.done);
+        if on {
+            p.rect_filled(done, 6, SUCCESS.gamma_multiply(0.15));
+        }
+        p.rect_stroke(done, 6, Stroke::new(1.0, if on { SUCCESS } else if resp.hovered() { ACCENT } else { BORDER }), StrokeKind::Inside);
+        p.text(done.center(), Align2::CENTER_CENTER, format!("✓ {}", self.tx.t("bed.done")), theme::font(9.75, W::Regular), if on { SUCCESS } else { TEXT });
+        if resp.on_hover_text(self.tx.t("bed.doneTip")).clicked() {
+            self.project.toggle_done();
+        }
+        if let Some(target) = move_to {
+            let target = target.unwrap_or_else(|| self.project.add_bed());
+            let idx: Vec<usize> = edit::Editor::with_groups(&self.project, &self.ed.sel).into_iter().collect();
+            let n = self.project.move_to_bed(&idx, target);
+            if n > 0 {
+                // wie die App: der Verlauf des Betts beginnt danach neu (die Teile liegen jetzt woanders)
+                let tool = self.ed.tool;
+                self.ed.reset();
+                self.ed.tool = tool;
+                    let name = { let b = &self.project.infos()[target]; if b.name.is_empty() { self.tx.tv("bed.name", &[("n", (target + 1).to_string())]) } else { b.name.clone() } };
+                self.log(self.tx.tv("bed.moved", &[("n", n.to_string()), ("name", name)]));
+                self.refresh(false);
+            }
+        }
         if let Some(i) = switch_to {
+            let added = i >= infos.len();
             self.project.set_active(i);
             self.ed.sel.clear();
             self.ed.line.clear();
             self.refresh(true);
+            if added {
+                self.log(self.tx.tv("bed.added", &[("name", self.tx.tv("bed.name", &[("n", (i + 1).to_string())]))]));
+            }
         }
     }
 

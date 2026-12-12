@@ -25,6 +25,9 @@ mod shapes;
 #[path = "../../src-tauri/src/polyclip.rs"]
 #[allow(dead_code)]
 mod polyclip;
+#[path = "../../src-tauri/src/generators.rs"]
+#[allow(dead_code)]
+mod generators;
 #[path = "../../src-tauri/src/geargen.rs"]
 #[allow(dead_code)]
 mod geargen;
@@ -37,6 +40,7 @@ mod histkind;
 
 mod edit;
 mod gearwin;
+mod gens;
 mod gpu;
 mod icons;
 mod project;
@@ -91,6 +95,7 @@ struct App {
     view: view2d::View,
     boxes: usize,
     gear: gearwin::GearWin,
+    gens: gens::GenWin,
     gpu_open: bool,
     /// Karte im Einsatz (Name, Art, Weg)
     gpu_now: Option<wgpu::AdapterInfo>,
@@ -128,6 +133,7 @@ impl App {
             view: view2d::View::new(),
             boxes: 0,
             gear: gearwin::GearWin::new(get(gearwin::STORE_KEY)),
+            gens: gens::GenWin::new(get),
             gpu_open: false,
             gpu_now,
             gpu_list: Vec::new(),
@@ -343,6 +349,13 @@ impl eframe::App for App {
             self.log(m);
             self.gear_saved = Some(gearwin::GearWin::stored(&p.o));
         }
+        let gc = gens::Ctx { tx: &self.tx, bed: self.project.bed, mode: &mode, tool_d: None };
+        let layer = self.project.cut_layer();
+        if let Some(p) = self.gens.ui(&ctx, &gc, layer.as_deref(), &mut self.seed) {
+            self.ed.add(&mut self.project, p.shapes);
+            self.refresh(false);
+            self.log(p.done);
+        }
         self.gpu_window(&ctx);
         self.bench_step(&ctx, frame);
     }
@@ -351,6 +364,9 @@ impl eframe::App for App {
         storage.set_string("lang", self.tx.lang.clone());
         if let Some(g) = &self.gear_saved {
             storage.set_string(gearwin::STORE_KEY, g.clone());
+        }
+        for (k, v) in &self.gens.stored {
+            storage.set_string(k, v.clone());
         }
     }
 }

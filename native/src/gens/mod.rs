@@ -1,0 +1,440 @@
+//! GENERATOREN IM PROBESTÜCK: ein gemeinsames Fenster (Felder links, Vorschau rechts, Hinweise, „Aufs Bett“) für jeden
+//! Generator, der `Generator` erfüllt. Die Rechnung kommt unverändert aus `src-tauri/src/` (dieselbe wie in der App),
+//! hier stehen nur die Felder, die Vorgaben und wie das Ergebnis zu Formen wird.
+//!
+//! Neuen Generator einbauen:
+//! 1. Rechen-Modul in `main.rs` per `#[path]` einhängen (mit allen `crate::…`-Modulen, die es braucht).
+//! 2. Datei `gens/<name>.rs` mit einer Struktur, die `Generator` erfüllt (Vorlage: `vent.rs`).
+//! 3. In `all()` unten eintragen. Der Befehls-Name (`key`) ist der der App (`data-cmd`), dann wird der Knopf in der
+//!    linken Leiste von selbst bedienbar.
+//!
+//! Formen entstehen wie `createPolyline` in src/shapeTransform.ts (Welt-Pixel = mm × 2, Y nach oben), jedes Teil als
+//! eigene Gruppe, auf Laser-Betten mit der stärksten Linien-Ebene, danach ausgewählt.
+pub mod vent;
+
+use crate::edit::new_id;
+use crate::project::MM_TO_PX;
+use crate::shapes::update_polyline_bounds;
+use crate::texts::Texts;
+use crate::theme;
+use eframe::egui::{self, Color32, Rect, Stroke, Vec2};
+use serde_json::{json, Value};
+
+pub type XY = [f64; 2];
+
+/// eine Linie in mm (Y nach oben) mit Bahn-Art (`millingMode` der App: outside, inside, on-line, pocket …)
+#[derive(Clone, Debug, PartialEq)]
+pub struct Line {
+    pub pts: Vec<XY>,
+    pub closed: bool,
+    pub mode: &'static str,
+}
+
+impl Line {
+    pub fn closed(pts: Vec<XY>, mode: &'static str) -> Self {
+        Line { pts, closed: true, mode }
+    }
+    #[allow(dead_code)]
+    pub fn open(pts: Vec<XY>, mode: &'static str) -> Self {
+        Line { pts, closed: false, mode }
+    }
+}
+
+/// ein Teil = eine Gruppe auf dem Bett
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Part {
+    pub lines: Vec<Line>,
+    /// Name des Teils (`source` der Formen, höchstens 40 Zeichen)
+    pub label: String,
+}
+
+/// wie die Teile aufs Bett kommen
+#[derive(Clone, Copy, Debug, PartialEq, Default)]
+pub enum Layout {
+    /// nebeneinander mit 5 mm Abstand, zusammen in der Bettmitte (Zahnrad, Kisten-Teile …)
+    #[default]
+    Row,
+    /// Lage untereinander wie gerechnet, das Ganze in die Bettmitte
+    #[allow(dead_code)]
+    Keep,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Out {
+    pub parts: Vec<Part>,
+    pub layout: Layout,
+    /// graue Zeilen unter der Vorschau
+    pub info: Vec<String>,
+    /// gelbe Hinweise
+    pub warn: Vec<String>,
+    /// Meldung in der Konsole nach „Aufs Bett“
+    pub done: String,
+}
+
+impl Out {
+    /// „Aufs Bett“ geht, sobald es eine Linie gibt
+    pub fn ok(&self) -> bool {
+        self.parts.iter().any(|p| p.lines.iter().any(|l| l.pts.len() >= 2))
+    }
+}
+
+/// was der Generator von der Umgebung wissen darf
+pub struct Ctx<'a> {
+    pub tx: &'a Texts,
+    /// Bett in mm
+    pub bed: XY,
+    /// Maschinen-Art des aktiven Betts (mill, laser, plasma, lathe, plotter)
+    pub mode: &'a str,
+    /// Fräser-Ø beim Fräsen, wenn bekannt
+    pub tool_d: Option<f64>,
+}
+
+pub trait Generator {
+    /// Befehl der App (`data-cmd` in der linken Leiste), z. B. "vent"
+    fn key(&self) -> &'static str;
+    /// Schlüssel der gespeicherten Werte (wie in der App, z. B. "cnc_craft_vent")
+    fn store_key(&self) -> &'static str;
+    /// Text-Schlüssel des Fenstertitels und der Beschreibung
+    fn title_key(&self) -> &'static str;
+    fn desc_key(&self) -> Option<&'static str> {
+        None
+    }
+    /// Text-Schlüssel des Knopfs „Aufs Bett“
+    fn place_key(&self) -> &'static str;
+    /// gespeicherte Werte übernehmen (alles Unbekannte oder Falsche bleibt bei der Vorgabe)
+    fn load(&mut self, saved: &str);
+    fn save(&self) -> String;
+    /// zurück zu den Vorgaben
+    fn reset(&mut self);
+    /// Felder (in einem zweispaltigen Raster: Beschriftung, Eingabe)
+    fn fields(&mut self, ui: &mut egui::Ui, c: &Ctx);
+    /// rechnen (wird nur gerufen, wenn sich `save()` geändert hat)
+    fn build(&self, c: &Ctx) -> Out;
+}
+
+/// alle Generatoren des Probestücks
+pub fn all() -> Vec<Box<dyn Generator>> {
+    vec![Box::new(vent::Vent::default())]
+}
+
+// ------------------------------------------------------------------ Felder
+
+/// Zahlenfeld mit Beschriftung und Einheit
+pub fn num(ui: &mut egui::Ui, label: String, v: &mut f64, min: f64, max: f64, step: f64, unit: &str) -> bool {
+    ui.label(label);
+    let digits = if step >= 1.0 { 0 } else if step >= 0.1 { 1 } else { 2 };
+    let mut d = egui::DragValue::new(v).range(min..=max).speed(step).max_decimals(digits.max(2)).min_decimals(0);
+    if !unit.is_empty() {
+        d = d.suffix(format!(" {unit}"));
+    }
+    let r = ui.add_sized([120.0, 20.0], d).changed();
+    ui.end_row();
+    r
+}
+
+/// Auswahl aus festen Werten; Texte `prefix + wert`
+pub fn pick(ui: &mut egui::Ui, tx: &Texts, id: &str, label: String, v: &mut String, list: &[&str], prefix: &str) -> bool {
+    ui.label(label);
+    let before = v.clone();
+    let shown = tx.t(&format!("{prefix}{v}"));
+    egui::ComboBox::from_id_salt(id).selected_text(shown).width(180.0).show_ui(ui, |ui| {
+        for k in list {
+            ui.selectable_value(v, k.to_string(), tx.t(&format!("{prefix}{k}")));
+        }
+    });
+    ui.end_row();
+    *v != before
+}
+
+/// Haken
+pub fn check(ui: &mut egui::Ui, label: String, v: &mut bool) -> bool {
+    ui.label(label);
+    let r = ui.checkbox(v, "").changed();
+    ui.end_row();
+    r
+}
+
+/// Textfeld
+#[allow(dead_code)]
+pub fn text(ui: &mut egui::Ui, label: String, v: &mut String, max: usize) -> bool {
+    ui.label(label);
+    let r = ui.add_sized([180.0, 20.0], egui::TextEdit::singleline(v).char_limit(max)).changed();
+    ui.end_row();
+    r
+}
+
+// ------------------------------------------------------------------ gespeicherte Werte lesen
+
+/// Zahl aus gespeicherten Werten, nur wenn sie stimmt (endlich und im Bereich)
+pub fn take_num(s: &Value, k: &str, v: &mut f64, min: f64, max: f64) {
+    if let Some(x) = s.get(k).and_then(|x| x.as_f64()).filter(|x| x.is_finite() && *x >= min && *x <= max) {
+        *v = x;
+    }
+}
+pub fn take_enum(s: &Value, k: &str, v: &mut String, list: &[&str]) {
+    if let Some(x) = s.get(k).and_then(|x| x.as_str()).filter(|x| list.contains(x)) {
+        *v = x.to_string();
+    }
+}
+pub fn take_bool(s: &Value, k: &str, v: &mut bool) {
+    if let Some(x) = s.get(k).and_then(|x| x.as_bool()) {
+        *v = x;
+    }
+}
+#[allow(dead_code)]
+pub fn take_text(s: &Value, k: &str, v: &mut String, max: usize) {
+    if let Some(x) = s.get(k).and_then(|x| x.as_str()) {
+        *v = x.chars().take(max).collect();
+    }
+}
+
+// ------------------------------------------------------------------ aufs Bett
+
+fn bounds(lines: &[Line]) -> Option<[f64; 4]> {
+    let mut b = [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
+    for q in lines.iter().flat_map(|l| l.pts.iter()) {
+        b = [b[0].min(q[0]), b[1].min(q[1]), b[2].max(q[0]), b[3].max(q[1])];
+    }
+    (b[0].is_finite() && b[2].is_finite()).then_some(b)
+}
+
+/// Teile als Formen (Welt-Pixel), in die Bettmitte. `prefix` = Anfang der Gruppen-Kennung (wie die App: "vent-…")
+pub fn place(out: &Out, bed: XY, layer: Option<&str>, prefix: &str, seed: &mut u64) -> Vec<Value> {
+    let gap = 5.0;
+    let parts: Vec<(&Part, [f64; 4])> = out.parts.iter().filter_map(|p| bounds(&p.lines).map(|b| (p, b))).collect();
+    if parts.is_empty() {
+        return Vec::new();
+    }
+    // Verschiebung je Teil
+    let shifts: Vec<XY> = match out.layout {
+        Layout::Row => {
+            let total = parts.iter().map(|(_, b)| b[2] - b[0]).sum::<f64>() + gap * (parts.len() as f64 - 1.0);
+            let mut x = bed[0] / 2.0 - total / 2.0;
+            parts
+                .iter()
+                .map(|(_, b)| {
+                    let d = [x - b[0], bed[1] / 2.0 - (b[1] + b[3]) / 2.0];
+                    x += b[2] - b[0] + gap;
+                    d
+                })
+                .collect()
+        }
+        Layout::Keep => {
+            let all: Vec<Line> = parts.iter().flat_map(|(p, _)| p.lines.iter().cloned()).collect();
+            let b = bounds(&all).unwrap_or([0.0; 4]);
+            let d = [bed[0] / 2.0 - (b[0] + b[2]) / 2.0, bed[1] / 2.0 - (b[1] + b[3]) / 2.0];
+            vec![d; parts.len()]
+        }
+    };
+    let mut made = Vec::new();
+    for ((p, _), d) in parts.iter().zip(shifts) {
+        let gid = format!("{prefix}-{}", new_id(seed));
+        for l in &p.lines {
+            let mut pts: Vec<XY> = l.pts.iter().map(|q| [(q[0] + d[0]) * MM_TO_PX, (q[1] + d[1]) * MM_TO_PX]).collect();
+            if l.closed && pts.len() > 1 && pts[0] == pts[pts.len() - 1] {
+                pts.pop();
+            }
+            if pts.len() < 2 || (l.closed && pts.len() < 3) {
+                continue;
+            }
+            let mut s = json!({
+                "id": new_id(seed), "type": "polyline",
+                "points": pts.iter().map(|q| json!({ "x": q[0], "y": q[1] })).collect::<Vec<_>>(),
+                "closed": l.closed, "x": 0, "y": 0, "w": 0, "h": 0, "rotation": 0,
+                "millingMode": l.mode, "millingDepth": -2.0,
+            });
+            if let Some(l) = layer {
+                s["laserLayerId"] = l.into();
+            }
+            s["groupId"] = gid.clone().into();
+            s["source"] = p.label.chars().take(40).collect::<String>().into();
+            update_polyline_bounds(&mut s);
+            made.push(s);
+        }
+    }
+    made
+}
+
+// ------------------------------------------------------------------ Fenster
+
+/// Ergebnis von „Aufs Bett“
+pub struct Placed {
+    pub shapes: Vec<Value>,
+    pub done: String,
+}
+
+pub struct GenWin {
+    gens: Vec<Box<dyn Generator>>,
+    open: Option<usize>,
+    cache: Option<(usize, String, Out)>,
+    /// geänderte gespeicherte Werte (Schlüssel, Text) – main.rs schreibt sie beim Speichern
+    pub stored: Vec<(&'static str, String)>,
+}
+
+impl GenWin {
+    /// `saved`: gespeicherter Text zu einem Schlüssel
+    pub fn new(saved: impl Fn(&str) -> Option<String>) -> Self {
+        let mut gens = all();
+        for g in gens.iter_mut() {
+            if let Some(s) = saved(g.store_key()) {
+                g.load(&s);
+            }
+        }
+        GenWin { gens, open: None, cache: None, stored: Vec::new() }
+    }
+
+    pub fn has(&self, key: &str) -> bool {
+        self.gens.iter().any(|g| g.key() == key)
+    }
+
+    pub fn open(&mut self, key: &str) -> bool {
+        self.open = self.gens.iter().position(|g| g.key() == key);
+        self.open.is_some()
+    }
+
+    fn result(&mut self, i: usize, c: &Ctx) -> Out {
+        let now = self.gens[i].save();
+        if let Some((k, s, o)) = &self.cache {
+            if *k == i && *s == now {
+                return o.clone();
+            }
+        }
+        let o = self.gens[i].build(c);
+        self.cache = Some((i, now, o.clone()));
+        o
+    }
+
+    pub fn ui(&mut self, ctx: &egui::Context, c: &Ctx, layer: Option<&str>, seed: &mut u64) -> Option<Placed> {
+        let i = self.open?;
+        let tx = c.tx;
+        let mut placed = None;
+        let (mut open, mut close) = (true, false);
+        let title = tx.t(self.gens[i].title_key());
+        egui::Window::new(title).id(egui::Id::unique(("gen", self.gens[i].key()))).open(&mut open).default_width(800.0).resizable(false).collapsible(false).show(ctx, |ui| {
+            if let Some(d) = self.gens[i].desc_key() {
+                ui.label(egui::RichText::new(tx.t(d)).color(theme::MUTED));
+                ui.add_space(6.0);
+            }
+            ui.horizontal_top(|ui| {
+                ui.vertical(|ui| {
+                    ui.set_width(330.0);
+                    egui::Grid::new(("gen-fields", i)).num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| self.gens[i].fields(ui, c));
+                });
+                ui.add_space(14.0);
+                let out = self.result(i, c);
+                ui.vertical(|ui| {
+                    let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width().max(240.0), 300.0), egui::Sense::hover());
+                    preview(ui.painter_at(rect), rect, &out.parts);
+                    for s in &out.info {
+                        ui.label(egui::RichText::new(s).color(theme::MUTED));
+                    }
+                    for s in &out.warn {
+                        ui.label(egui::RichText::new(s).color(theme::WARNING));
+                    }
+                });
+            });
+            ui.separator();
+            ui.horizontal(|ui| {
+                let out = self.result(i, c);
+                if ui.add_enabled(out.ok(), egui::Button::new(format!("✔ {}", tx.t(self.gens[i].place_key())))).clicked() {
+                    let shapes = place(&out, c.bed, layer, self.gens[i].key(), seed);
+                    placed = Some(Placed { shapes, done: out.done.clone() });
+                    close = true;
+                }
+                if ui.button(tx.t("dlg.cancel")).clicked() {
+                    close = true;
+                }
+                if ui.button(tx.t("eng.reset")).clicked() {
+                    self.gens[i].reset();
+                }
+            });
+        });
+        if placed.is_some() {
+            let g = &self.gens[i];
+            self.stored.retain(|(k, _)| *k != g.store_key());
+            self.stored.push((g.store_key(), g.save()));
+        }
+        if !open || close || ctx.input(|inp| inp.key_pressed(egui::Key::Escape)) {
+            self.open = None;
+        }
+        placed
+    }
+}
+
+/// Vorschau: alle Linien eingepasst, Y nach oben; Innenlinien heller als Außenlinien
+fn preview(p: egui::Painter, rect: Rect, parts: &[Part]) {
+    p.rect_filled(rect, 6, theme::BG_INPUT);
+    let all: Vec<Line> = parts.iter().flat_map(|x| x.lines.iter().cloned()).collect();
+    let Some(b) = bounds(&all) else { return };
+    let pad = 12.0;
+    let (w, h) = ((b[2] - b[0]).max(1e-6), (b[3] - b[1]).max(1e-6));
+    let s = ((rect.width() as f64 - 2.0 * pad) / w).min((rect.height() as f64 - 2.0 * pad) / h);
+    let ox = rect.center().x as f64 - (b[0] + w / 2.0) * s;
+    let oy = rect.center().y as f64 + (b[1] + h / 2.0) * s;
+    for l in &all {
+        let pts: Vec<egui::Pos2> = l.pts.iter().map(|q| egui::pos2((ox + q[0] * s) as f32, (oy - q[1] * s) as f32)).collect();
+        let col = match l.mode {
+            "outside" => Color32::from_rgb(0xd0, 0xd4, 0xdc),
+            "on-line" | "engrave" => theme::ACCENT_HOVER,
+            _ => Color32::from_rgb(0x8a, 0x8f, 0x9c),
+        };
+        let stroke = Stroke::new(1.2, col);
+        if l.closed && pts.len() > 2 {
+            p.add(egui::Shape::closed_line(pts, stroke));
+        } else if pts.len() > 1 {
+            p.add(egui::Shape::line(pts, stroke));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn out(layout: Layout) -> Out {
+        let sq = |x: f64| Line::closed(vec![[x, 0.0], [x + 10.0, 0.0], [x + 10.0, 10.0], [x, 10.0]], "outside");
+        Out { parts: vec![Part { lines: vec![sq(0.0)], label: "A".into() }, Part { lines: vec![sq(100.0)], label: "B".into() }], layout, ..Default::default() }
+    }
+
+    #[test]
+    fn row_puts_parts_side_by_side_in_the_middle() {
+        let mut seed = 7;
+        let s = place(&out(Layout::Row), [300.0, 200.0], Some("L1"), "t", &mut seed);
+        assert_eq!(s.len(), 2);
+        // zusammen 25 mm breit, Mitte 150 → erstes Teil ab 137,5 mm = 275 px
+        assert!((s[0]["x"].as_f64().unwrap() - 275.0).abs() < 1e-9);
+        assert!((s[1]["x"].as_f64().unwrap() - 305.0).abs() < 1e-9);
+        assert!((s[0]["y"].as_f64().unwrap() - 190.0).abs() < 1e-9);
+        assert_ne!(s[0]["groupId"], s[1]["groupId"]);
+        assert_eq!((s[0]["laserLayerId"].as_str(), s[1]["source"].as_str()), (Some("L1"), Some("B")));
+        assert_eq!(s[0]["points"].as_array().map(|a| a.len()), Some(4));
+    }
+
+    #[test]
+    fn keep_moves_everything_together() {
+        let mut seed = 7;
+        let s = place(&out(Layout::Keep), [300.0, 200.0], None, "t", &mut seed);
+        // 0..110 mm → Mitte 55 auf 150: +95 mm
+        assert!((s[0]["x"].as_f64().unwrap() - 190.0).abs() < 1e-9);
+        assert!((s[1]["x"].as_f64().unwrap() - 390.0).abs() < 1e-9);
+        assert!(s[0].get("laserLayerId").is_none());
+    }
+
+    #[test]
+    fn every_generator_has_its_texts_and_builds_with_defaults() {
+        let tx = Texts::new("de");
+        let c = Ctx { tx: &tx, bed: [300.0, 300.0], mode: "mill", tool_d: Some(3.0) };
+        for mut g in all() {
+            g.reset();
+            for k in [g.title_key(), g.place_key()].into_iter().chain(g.desc_key()) {
+                assert!(tx.has(k), "{} fehlt", k);
+            }
+            let o = g.build(&c);
+            assert!(o.ok(), "{} baut mit den Vorgaben nichts", g.key());
+            // gespeichert und wieder gelesen = gleich
+            let s = g.save();
+            g.load(&s);
+            assert_eq!(g.save(), s, "{}", g.key());
+        }
+    }
+}
