@@ -14,7 +14,7 @@ use crate::texts::{plain, Texts};
 use crate::theme::{self, W};
 use crate::theme::{ACCENT, BG_INPUT, BG_PANEL, BG_PANEL2, BORDER_SUBTLE, DANGER, DIM, MUTED, SUCCESS, TEXT, WARNING};
 use crate::App;
-use eframe::egui::{self, pos2, vec2, Color32, Rect, RichText, Sense, Stroke, StrokeKind, UiBuilder};
+use eframe::egui::{self, pos2, vec2, Color32, Rect, RichText, Sense, Stroke, StrokeKind, UiBuilder, Layout, Align};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -586,6 +586,7 @@ impl App {
         let pg = page(&w, tx);
         let mut nw = w.clone();
         ui.scope_builder(UiBuilder::new().max_rect(r), |ui| {
+            ui.set_clip_rect(r.expand(2.0));
             // Board, Eckdaten, Einsteiger/Profi
             ui.horizontal(|ui| {
                 ui.label(RichText::new(tx.t("wr.board")).color(MUTED));
@@ -598,15 +599,18 @@ impl App {
                         }
                     }
                 });
-                ui.label(RichText::new(&pg.facts).color(DIM).font(theme::font(9.8, W::Regular)));
-                ui.add_space(12.0);
-                for (lv, key) in [("beginner", "wr.level.beginner"), ("pro", "wr.level.pro")] {
-                    let on = w.level == lv;
-                    let b = egui::Button::new(RichText::new(tx.t(key)).color(if on { Color32::WHITE } else { MUTED })).fill(if on { ACCENT } else { BG_INPUT }).corner_radius(6);
-                    if ui.add(b).clicked() {
-                        nw.level = lv.into();
+                // Einsteiger/Profi rechts, die Eckdaten dazwischen gekürzt (…) – zu breit schob die Zeile die ganze Seite unter die rechte Leiste
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    for (lv, key) in [("pro", "wr.level.pro"), ("beginner", "wr.level.beginner")] {
+                        let on = w.level == lv;
+                        let b = egui::Button::new(RichText::new(tx.t(key)).color(if on { Color32::WHITE } else { MUTED })).fill(if on { ACCENT } else { BG_INPUT }).corner_radius(6);
+                        if ui.add(b).clicked() {
+                            nw.level = lv.into();
+                        }
                     }
-                }
+                    ui.add_space(12.0);
+                    ui.add(egui::Label::new(RichText::new(&pg.facts).color(DIM).font(theme::font(9.8, W::Regular))).truncate()).on_hover_text(&pg.facts);
+                });
             });
             ui.add_space(6.0);
             // Bauteile
@@ -634,8 +638,11 @@ impl App {
             let rest = ui.available_rect_before_wrap();
             ui.painter().rect_filled(rest, 10, BG_PANEL2);
             ui.painter().rect_stroke(rest, 10, Stroke::new(1.0, BORDER_SUBTLE), StrokeKind::Inside);
+            let side_w = rest.shrink(12.0).width();
             ui.scope_builder(UiBuilder::new().max_rect(rest.shrink(12.0)), |ui| {
-                egui::ScrollArea::vertical().id_salt("wr-side").auto_shrink([false, false]).show(ui, |ui| {
+                egui::ScrollArea::vertical().id_salt("wr-side").auto_shrink([false, false]).max_width(side_w).show(ui, |ui| {
+                    // feste Breite: sonst wächst der Inhalt über die rechte Leiste und lange Zeilen (auch Warnungen) werden abgeschnitten
+                    ui.set_max_width(side_w - 14.0);
                     side_ui(ui, tx, &pg, &w, &mut nw);
                     ui.add_space(10.0);
                     ui.label(RichText::new(&pg.foot).color(DIM).font(theme::font(9.4, W::Regular)));
@@ -817,7 +824,7 @@ fn side_ui(ui: &mut egui::Ui, tx: &Texts, pg: &Page, w: &Wiring, nw: &mut Wiring
                 h4(ui, &tx.t("wr.settings"));
                 ui.horizontal_wrapped(|ui| {
                     for s in settings {
-                        ui.label(RichText::new(s).monospace().background_color(BG_INPUT));
+                        ui.add(egui::Label::new(RichText::new(s).monospace().background_color(BG_INPUT)).wrap());
                     }
                 });
             }

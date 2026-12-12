@@ -1183,11 +1183,11 @@ fn entry_row(ui: &mut egui::Ui, icons: &mut crate::icons::Icons, on: bool, star:
     }
     let x0 = br.max.x + 8.0;
     let tw = (r.max.x - x0 - 30.0).max(20.0);
-    let ng = p.layout(name.to_string(), theme::font(10.4, W::Semi), TEXT, tw);
-    let ig = p.layout(info.to_string(), theme::font(9.0, W::Regular), MUTED, tw);
-    p.galley_with_override_text_color(pos2(x0, r.min.y + 5.0), ng.clone(), TEXT);
-    let _ = ig;
-    p.text(pos2(x0, r.min.y + 29.0), egui::Align2::LEFT_CENTER, clip(info, tw, ui), theme::font(9.0, W::Regular), MUTED);
+    // eine Zeile je Text: lange Namen gekürzt (…), ganzer Name als Hinweis – umgebrochen lag er über der Infozeile
+    let nf = theme::font(10.4, W::Semi);
+    p.text(pos2(x0, r.min.y + 14.0), egui::Align2::LEFT_CENTER, clip(name, tw, ui, &nf), nf.clone(), TEXT);
+    p.text(pos2(x0, r.min.y + 31.0), egui::Align2::LEFT_CENTER, clip(info, tw, ui, &theme::font(9.0, W::Regular)), theme::font(9.0, W::Regular), MUTED);
+    let resp = resp.on_hover_text(name);
     let mut out = if resp.clicked() { Row::Clicked } else { Row::None };
     if let Some(is_def) = star {
         let sr = Rect::from_min_size(pos2(r.max.x - 26.0, r.center().y - 11.0), vec2(22.0, 22.0));
@@ -1205,8 +1205,7 @@ fn entry_row(ui: &mut egui::Ui, icons: &mut crate::icons::Icons, on: bool, star:
     out
 }
 /// Text auf eine Breite kürzen (…)
-fn clip(s: &str, w: f32, ui: &egui::Ui) -> String {
-    let f = theme::font(9.0, W::Regular);
+fn clip(s: &str, w: f32, ui: &egui::Ui, f: &egui::FontId) -> String {
     if ui.painter().layout_no_wrap(s.to_string(), f.clone(), TEXT).size().x <= w {
         return s.to_string();
     }
