@@ -693,6 +693,20 @@ mod tests {
         }
     }
 
+    /// Der Einstieg aus dem Fenster (src-wasm "join_strips") gibt jede Aufgabe genau an ihre Rechnung weiter
+    #[test]
+    fn run_hands_each_op_to_its_calculation() {
+        let shapes = vec![rect("a", 50.0, 50.0, 80.0, 60.0)];
+        let s = json!({ "op": "strips", "shapes": shapes, "roles": ["outer"], "strip": 5.0, "cut": 6.0, "count": 2, "sheet": [0, 0, 400, 300] });
+        assert_eq!(run(&s).unwrap(), strips(&s).unwrap());
+        let n = json!({ "op": "snug", "shapes": shapes, "gap": 1.5, "margin": 5.0, "sheet": [0, 0, 400, 300], "to": [-1, 1] });
+        assert_eq!(run(&n).unwrap(), snug(&n).unwrap());
+        assert!(run(&n).unwrap()["moves"].is_array());
+        for bad in [json!({}), json!({ "op": "nope" }), json!({ "op": 3 })] {
+            assert!(run(&bad).is_err(), "{bad}");
+        }
+    }
+
     #[test]
     fn a_single_part_is_held_by_the_sheet() {
         let v = job(vec![rect("a", 50.0, 50.0, 80.0, 60.0)], &["outer"], 6.0, 2);

@@ -43,6 +43,7 @@ mod imgraster;
 mod pocket;
 mod arcfit;
 mod gcodefinish;
+#[allow(dead_code)] // KEY und fix_resume_pre braucht nur das Fenster (src-ui/spindlew.rs)
 mod spindlestart;
 #[allow(dead_code)]
 mod gcodelines;
@@ -134,6 +135,7 @@ mod solid;
 mod nodegraph;
 mod singleline;
 mod textwrap;
+#[allow(dead_code)] // field rechnet nur im Fenster (src-ui/calcfld.rs)
 mod calc;
 #[allow(dead_code)] // rechnet im Fenster (WebAssembly)
 mod parttpl;

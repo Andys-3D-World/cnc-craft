@@ -213,6 +213,7 @@ mod calcfld;
 #[allow(dead_code)]
 mod parttpl;
 mod ownw;
+#[allow(dead_code)] // stored/insert laufen im Hauptprogramm und in src-wasm, hier nur die Prüfung
 #[path = "../src-tauri/src/gcodelines.rs"]
 mod gcodelines;
 #[allow(dead_code)]
