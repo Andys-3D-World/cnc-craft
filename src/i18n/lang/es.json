@@ -8750,5 +8750,9 @@
   "nat.gc.refuse": "Sin G-code: la versión de prueba aún no puede hacer esto ({what}). Crea este G-code en la aplicación normal.",
   "nat.gc.settings": "Herramientas y ajustes de la aplicación normal: {p}",
   "nat.gc.noSettings": "No se encontraron ajustes de la aplicación normal – se usan los valores de fábrica.",
-  "nat.gc.badSettings": "No se pudieron leer los ajustes de la aplicación normal ({e}): {p} – se usan los valores de fábrica."
+  "nat.gc.badSettings": "No se pudieron leer los ajustes de la aplicación normal ({e}): {p} – se usan los valores de fábrica.",
+  "nat.date.months": "enero,febrero,marzo,abril,mayo,junio,julio,agosto,septiembre,octubre,noviembre,diciembre",
+  "nat.date.long": "{d} de {m} de {y}",
+  "nat.date.iso": "AAAA-MM-DD",
+  "nat.birth.noImages": "Las imágenes propias aún no funcionan en la versión de prueba: use la aplicación normal."
 }

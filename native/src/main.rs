@@ -126,6 +126,23 @@ mod birdhouse;
 #[path = "../../src-tauri/src/candyholder.rs"]
 #[allow(dead_code)]
 mod candyholder;
+// Text-Generatoren (Buchstaben-Stecker, Wortplättchen, Geburtsbuchstabe): Rechnungen aus der App
+#[path = "../../src-tauri/src/lettertopper.rs"]
+#[allow(dead_code)]
+mod lettertopper;
+#[path = "../../src-tauri/src/wordtiles.rs"]
+#[allow(dead_code)]
+mod wordtiles;
+#[path = "../../src-tauri/src/birthletter.rs"]
+#[allow(dead_code)]
+mod birthletter;
+// Namen-Generator: Symbole aus der Formen-Bibliothek und die eigenen Namen-Symbole der App
+#[path = "../../src-wasm/shapelib.rs"]
+#[allow(dead_code)]
+mod shapelib;
+#[path = "../../src-wasm/nameicons.rs"]
+#[allow(dead_code)]
+mod nameicons;
 #[path = "../../src-tauri/src/slotparts.rs"]
 #[allow(dead_code)]
 mod slotparts;

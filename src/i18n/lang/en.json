@@ -8750,5 +8750,9 @@
   "nat.gc.refuse": "No G-code: the trial version cannot do this yet ({what}). Please make this G-code in the normal app.",
   "nat.gc.settings": "Tools and settings from the normal app: {p}",
   "nat.gc.noSettings": "No settings of the normal app found – default values are used.",
-  "nat.gc.badSettings": "Settings of the normal app could not be read ({e}): {p} – default values are used."
+  "nat.gc.badSettings": "Settings of the normal app could not be read ({e}): {p} – default values are used.",
+  "nat.date.months": "January,February,March,April,May,June,July,August,September,October,November,December",
+  "nat.date.long": "{m} {d}, {y}",
+  "nat.date.iso": "YYYY-MM-DD",
+  "nat.birth.noImages": "Own pictures do not work in the trial version yet – use the normal app for them."
 }

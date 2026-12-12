@@ -11,6 +11,7 @@
 //! Formen entstehen wie `createPolyline` in src/shapeTransform.ts (Welt-Pixel = mm × 2, Y nach oben), jedes Teil als
 //! eigene Gruppe, auf Laser-Betten mit der stärksten Linien-Ebene, danach ausgewählt.
 pub mod birdhouse;
+pub mod birth_letter;
 pub mod boxgen;
 pub mod boxkit;
 pub mod candy_holder;
@@ -21,8 +22,10 @@ pub mod shape_box;
 pub mod shelf;
 pub mod hinge;
 pub mod joint;
+pub mod letter_topper;
 pub mod mandala;
 pub mod orn;
+pub mod name_gen;
 pub mod own;
 pub mod puzzle;
 pub mod qr;
@@ -31,6 +34,7 @@ pub mod shadow_box;
 pub mod slot_orn;
 pub mod smallpart;
 pub mod vent;
+pub mod word_tiles;
 
 use crate::edit::new_id;
 use crate::project::MM_TO_PX;
@@ -159,6 +163,10 @@ pub fn all() -> Vec<Box<dyn Generator>> {
         Box::new(slot_orn::SlotOrnament::default()),
         Box::new(shadow_box::ShadowBox::default()),
         Box::new(family::Family::default()),
+        Box::new(letter_topper::LetterTopper::default()),
+        Box::new(word_tiles::WordTiles::default()),
+        Box::new(birth_letter::BirthLetter::default()),
+        Box::new(name_gen::NameGen::default()),
     ]
 }
 
@@ -296,10 +304,12 @@ pub fn place(out: &Out, bed: XY, layer: Option<&str>, prefix: &str, seed: &mut u
                 continue;
             }
             // „engrave“ = Ritzlinie wie in der App: auf der Linie, flach (-0,3 mm), als Gravur-Linie markiert;
+            // „mark“ = feine Hilfslinie (-0,2 mm, sonst wie „engrave“; Plättchen-Ränder in wt_place);
             // „engraveArea“ = gravierte Fläche (Text): Tasche, -0,5 mm (engrave() in src-ui/gens4.rs)
-            let engrave = l.mode == "engrave";
+            let engrave = l.mode == "engrave" || l.mode == "mark";
             let (mode, depth) = match l.mode {
                 "engrave" => ("on-line", -0.3),
+                "mark" => ("on-line", -0.2),
                 "engraveArea" => ("pocket", -0.5),
                 m => (m, -2.0),
             };
@@ -444,7 +454,7 @@ fn preview(p: egui::Painter, rect: Rect, parts: &[Part]) {
         let pts: Vec<egui::Pos2> = l.pts.iter().map(|q| egui::pos2((ox + q[0] * s) as f32, (oy - q[1] * s) as f32)).collect();
         let col = match l.mode {
             "outside" => Color32::from_rgb(0xd0, 0xd4, 0xdc),
-            "on-line" | "engrave" => theme::ACCENT_HOVER,
+            "on-line" | "engrave" | "mark" => theme::ACCENT_HOVER,
             "engraveArea" | "pocket" => theme::WARNING,
             _ => Color32::from_rgb(0x8a, 0x8f, 0x9c),
         };

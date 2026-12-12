@@ -8750,5 +8750,9 @@
   "nat.gc.refuse": "Kein G-Code: Das kann das Probestück noch nicht ({what}). Bitte diesen G-Code in der normalen App machen.",
   "nat.gc.settings": "Werkzeuge und Einstellungen aus der normalen App: {p}",
   "nat.gc.noSettings": "Keine Einstellungen der normalen App gefunden – es gelten die Werte ab Werk.",
-  "nat.gc.badSettings": "Die Einstellungen der normalen App ließen sich nicht lesen ({e}): {p} – es gelten die Werte ab Werk."
+  "nat.gc.badSettings": "Die Einstellungen der normalen App ließen sich nicht lesen ({e}): {p} – es gelten die Werte ab Werk.",
+  "nat.date.months": "Januar,Februar,März,April,Mai,Juni,Juli,August,September,Oktober,November,Dezember",
+  "nat.date.long": "{d}. {m} {y}",
+  "nat.date.iso": "JJJJ-MM-TT",
+  "nat.birth.noImages": "Eigene Bilder gehen im Probestück noch nicht – dafür die normale App nehmen."
 }
