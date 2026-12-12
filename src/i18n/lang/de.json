@@ -8750,5 +8750,6 @@
   "nat.gc.refuse": "Kein G-Code: Das kann das Probestück noch nicht ({what}). Bitte diesen G-Code in der normalen App machen.",
   "nat.gc.settings": "Werkzeuge und Einstellungen aus der normalen App: {p}",
   "nat.gc.noSettings": "Keine Einstellungen der normalen App gefunden – es gelten die Werte ab Werk.",
-  "nat.gc.badSettings": "Die Einstellungen der normalen App ließen sich nicht lesen ({e}): {p} – es gelten die Werte ab Werk."
+  "nat.gc.badSettings": "Die Einstellungen der normalen App ließen sich nicht lesen ({e}): {p} – es gelten die Werte ab Werk.",
+  "nat.tileImages": "[Kacheln] Bilder kann das Probestück noch nicht in Kacheln teilen – nimm die Bilder aus der Auswahl oder teile in der normalen App."
 }

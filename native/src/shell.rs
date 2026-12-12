@@ -897,7 +897,9 @@ impl App {
             if let Some(pos) = resp.interact_pointer_pos() {
                 let a = world(self, pos);
                 if let Some(i) = edit::hit(&self.project, a[0], a[1], tol) {
-                    self.text_edit(i);
+                    if !self.text_edit(i) {
+                        self.text_on_path_edit(i);
+                    }
                 }
             }
         }
@@ -989,6 +991,7 @@ impl App {
                 }
             }
         }
+        self.edit2_overlay(&p, vr);
         match self.st.drag {
             Drag::Band(a, b) => {
                 let rr = Rect::from_two_pos(scr([a[0] as f32, a[1] as f32]), scr([b[0] as f32, b[1] as f32]));

@@ -15,7 +15,8 @@ use serde_json::Value;
 pub const WORKS: &[&str] = &[
     "boolUnion", "boolSubtract", "boolIntersect", "splitByLine", "weldScore", "joinLines", "explode", "simplify", "dedupe", "reverseDir",
     "cutStart", "distributeH", "distributeV", "selectOpen", "selectSameLayer", "selectSameSize", "offset", "fillet", "dogbone", "thickness",
-    "array", "copiesOnPath", "patternFill", "perforate", "shear", "scaleRef", "stretch", "splitParts", "centerFix",
+    "array", "copiesOnPath", "patternFill", "perforate", "shear", "scaleRef", "stretch", "splitParts", "centerFix", "heal", "stencilBridge",
+    "textOnPath", "tiles",
 ];
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -57,6 +58,8 @@ pub struct EdWin {
     cut: Vec<(Value, Option<String>, Option<f64>)>,
     cut_closed: String,
     cut_open: String,
+    /// Fenster aus editwin2.rs (Vektoren schließen, Stege, Text auf Pfad, Kacheln)
+    pub(crate) more: crate::editwin2::EdWin2,
 }
 
 impl EdWin {
@@ -100,7 +103,14 @@ impl EdWin {
             cut: Vec::new(),
             cut_closed: "auto".into(),
             cut_open: "auto".into(),
+            more: crate::editwin2::EdWin2::new(),
         }
+    }
+
+    /// eigenes Fenster und Klicken beenden (ein Fenster aus editwin2.rs geht auf)
+    pub(crate) fn open_none(&mut self) {
+        self.open = None;
+        self.pick = None;
     }
 }
 
@@ -137,7 +147,7 @@ fn mm_s(v: f64) -> String {
 
 impl App {
     /// Meldungen ins Protokoll
-    fn edit_log(&mut self, msgs: Vec<Msg>) {
+    pub(crate) fn edit_log(&mut self, msgs: Vec<Msg>) {
         for m in msgs {
             let s = self.tx.tv(&m.key, &m.vars);
             self.log(s);
@@ -145,7 +155,7 @@ impl App {
     }
 
     /// eine Änderung als ein Rückgängig-Schritt, danach neu zeichnen und melden
-    fn edit_run(&mut self, f: impl FnOnce(&mut Vec<Value>, &mut Sel, &mut u64) -> Vec<Msg>) {
+    pub(crate) fn edit_run(&mut self, f: impl FnOnce(&mut Vec<Value>, &mut Sel, &mut u64) -> Vec<Msg>) {
         let mut out = Vec::new();
         self.ed.change(&mut self.project, |s, sel, seed| out = f(s, sel, seed));
         self.refresh(false);
@@ -155,8 +165,13 @@ impl App {
     /// Befehl aus Leiste oder Liste; false = nicht von hier
     pub fn edit_command(&mut self, name: &str) -> bool {
         let Some(name) = WORKS.iter().copied().find(|n| *n == name) else { return false };
+        if crate::editwin2::WORKS2.contains(&name) {
+            self.edw.open_none();
+            return self.edit2_command(name);
+        }
         let ctx = ec::Ctx::of(&self.project);
         self.edw.pick = None;
+        self.edw.more.open = None;
         match name {
             "boolUnion" => self.edit_run(|s, sel, seed| ec::combine(s, sel, seed, "union")),
             "boolSubtract" => self.edit_run(|s, sel, seed| ec::combine(s, sel, seed, "subtract")),
@@ -241,6 +256,7 @@ impl App {
 
     /// das offene Fenster zeichnen und ausführen
     pub fn edit_windows(&mut self, ctx: &egui::Context) {
+        self.edit2_windows(ctx);
         let Some(name) = self.edw.open else { return };
         let ec_ctx = ec::Ctx::of(&self.project);
         let (run, close) = {

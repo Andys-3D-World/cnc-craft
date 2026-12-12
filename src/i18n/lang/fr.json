@@ -8750,5 +8750,6 @@
   "nat.gc.refuse": "Pas de G-code : la version d’essai ne sait pas encore le faire ({what}). Veuillez créer ce G-code dans l’application normale.",
   "nat.gc.settings": "Outils et réglages de l’application normale : {p}",
   "nat.gc.noSettings": "Aucun réglage de l’application normale trouvé – les valeurs par défaut sont utilisées.",
-  "nat.gc.badSettings": "Impossible de lire les réglages de l’application normale ({e}) : {p} – les valeurs par défaut sont utilisées."
+  "nat.gc.badSettings": "Impossible de lire les réglages de l’application normale ({e}) : {p} – les valeurs par défaut sont utilisées.",
+  "nat.tileImages": "[Tuiles] La version d’essai ne peut pas encore découper les images en tuiles – retirez les images de la sélection ou découpez dans l’application normale."
 }

@@ -27,10 +27,10 @@ impl Msg {
         Msg { key: key.to_string(), vars: Vec::new() }
     }
     /// Zahlen wie String(n) in JavaScript
-    fn nums(key: &str, vars: &[(&'static str, f64)]) -> Msg {
+    pub(crate) fn nums(key: &str, vars: &[(&'static str, f64)]) -> Msg {
         Msg { key: key.to_string(), vars: vars.iter().map(|(k, v)| (*k, jsmath::js_num(*v))).collect() }
     }
-    fn var(mut self, k: &'static str, v: String) -> Msg {
+    pub(crate) fn var(mut self, k: &'static str, v: String) -> Msg {
         self.vars.push((k, v));
         self
     }
@@ -65,7 +65,7 @@ impl Ctx {
 fn mm() -> f64 {
     MM_TO_PX
 }
-fn ty(s: &Value) -> &str {
+pub(crate) fn ty(s: &Value) -> &str {
     s.get("type").and_then(|t| t.as_str()).unwrap_or("")
 }
 fn truthy(v: Option<&Value>) -> bool {
@@ -75,19 +75,19 @@ fn str_of<'a>(s: &'a Value, k: &str) -> Option<&'a str> {
     s.get(k).and_then(|v| v.as_str()).filter(|v| !v.is_empty())
 }
 /// ausgewählte Formen in der Reihenfolge der Zeichnung
-fn picked(shapes: &[Value], sel: &Sel) -> Vec<Value> {
+pub(crate) fn picked(shapes: &[Value], sel: &Sel) -> Vec<Value> {
     sel.iter().filter_map(|&i| shapes.get(i).cloned()).collect()
 }
-fn select_ids(shapes: &[Value], sel: &mut Sel, ids: &[Value]) {
+pub(crate) fn select_ids(shapes: &[Value], sel: &mut Sel, ids: &[Value]) {
     *sel = shapes.iter().enumerate().filter(|(_, s)| ids.contains(&s["id"])).map(|(i, _)| i).collect();
 }
 fn ids_of(list: &[Value]) -> Vec<Value> {
     list.iter().map(|s| s["id"].clone()).collect()
 }
-fn first_path(s: &Value) -> Option<shapes::Path> {
+pub(crate) fn first_path(s: &Value) -> Option<shapes::Path> {
     shapes::shape_to_paths(s).into_iter().next()
 }
-fn tpts(pts: &[Pt]) -> Vec<trim::Pt> {
+pub(crate) fn tpts(pts: &[Pt]) -> Vec<trim::Pt> {
     pts.iter().map(|q| trim::Pt { x: q.x, y: q.y }).collect()
 }
 fn pts_value(pts: &[Pt]) -> Value {
@@ -129,7 +129,7 @@ fn bounds_of(shapes: &[Value], idx: &[usize]) -> Option<shapes::Bounds> {
 }
 
 /// createPolyline der App mit Zusatzfeldern (…extra hinten dran, vorhandene Felder an ihrer Stelle)
-fn create_polyline(seed: &mut u64, pts: &[Pt], closed: bool, mode: &str, extra: Map<String, Value>) -> Value {
+pub(crate) fn create_polyline(seed: &mut u64, pts: &[Pt], closed: bool, mode: &str, extra: Map<String, Value>) -> Value {
     let mut s = edit::polyline(seed, pts, closed, mode);
     if let Some(o) = s.as_object_mut() {
         o.extend(extra);

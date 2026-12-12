@@ -547,6 +547,104 @@ fn finish(m: Multi) -> Traced {
     t
 }
 
+// ------------------------------------------------------------------ Buchstaben einzeln (Text auf Pfad)
+
+/// Zeilenumbrüche samt Leerraum drumherum werden ein Leerzeichen (`text.replace(/\s*\n\s*/g, " ")`)
+pub fn one_line(text: &str) -> String {
+    let mut out = String::new();
+    let mut run = String::new();
+    let mut nl = false;
+    for c in text.chars() {
+        if c.is_whitespace() {
+            run.push(c);
+            nl |= c == '\n';
+            continue;
+        }
+        out.push_str(if nl { " " } else { &run });
+        run.clear();
+        nl = false;
+        out.push(c);
+    }
+    out.push_str(if nl { " " } else { &run });
+    out
+}
+
+/// Text als einzelne Buchstaben in einer Zeile (traceGlyphs der App: jedes Zeichen für sich, Vorschub ohne Unterschneidung,
+/// ohne Buchstabenabstand): je Zeichen seine Konturen in mm, Y nach oben, Grundlinie bei y = 0, dann alle zusammen so
+/// verschoben, dass die linke untere Ecke 0/0 ist. Zweiter Wert: Grundlinie danach (`-minY`). Leerzeichen geben leere Listen
+pub fn glyph_outlines(bytes: &[u8], p: &TextParams) -> Result<(Vec<Vec<Vec<[f64; 2]>>>, f64), String> {
+    check_font(bytes)?;
+    let mut face = Face::parse(bytes, 0).map_err(|e| e.to_string())?;
+    if p.bold {
+        let wght = Tag::from_bytes(b"wght");
+        if let Some(ax) = face.variation_axes().into_iter().find(|a| a.tag == wght) {
+            face.set_variation(wght, 700f32.clamp(ax.min_value, ax.max_value));
+        }
+    }
+    let upem = face.units_per_em() as f64;
+    let slant = if p.italic && !face.is_italic() && !face.is_oblique() { SLANT } else { 0.0 };
+    let cap = cap_height(&face);
+    let s = p.height_mm.max(0.5) / cap;
+    let space = face.glyph_index(' ').and_then(|g| face.glyph_hor_advance(g)).map(|a| a as f64).unwrap_or(upem / 4.0);
+    let kern = Kern::new(&face);
+    let font = Font { face, kern, space };
+    let line = one_line(&p.text);
+    if line.chars().count() > MAX_CHARS {
+        return Ok((Vec::new(), 0.0));
+    }
+    let tol = TOL_MM / s;
+    let mut x = 0.0;
+    let mut raw: Vec<Vec<Vec<[f64; 2]>>> = Vec::new();
+    for ch in line.chars() {
+        let g = font.glyph(ch);
+        let mut loops = Vec::new();
+        if let (false, Some(g)) = (ch.to_string().trim().is_empty(), g) {
+            let mut pen = Pen { tol, cur: Vec::new(), out: Vec::new() };
+            if font.face.outline_glyph(g, &mut pen).is_some() {
+                pen.flush();
+                let rings: Vec<Vec<[f64; 2]>> = pen.out.into_iter().map(|r| r.into_iter().map(|q| [(q[0] + slant * q[1] + x) * s, q[1] * s]).collect()).collect();
+                let polys = group_glyph(rings);
+                // überlappende Umrisse eines Zeichens wie beim Füllen vereinigen (das Bild der App kennt nur die Fläche)
+                let geoms: Vec<Multi> = polys.iter().map(|p| vec![p.clone()]).collect();
+                let merged = if geoms.len() > 1 { polyclip::run(Op::Union, &geoms).ok().filter(|m| !m.is_empty()) } else { None };
+                loops = finish_raw(merged.unwrap_or(polys));
+            }
+        }
+        raw.push(loops);
+        x += font.adv(g);
+    }
+    let (mut x0, mut y0) = (f64::INFINITY, f64::INFINITY);
+    for q in raw.iter().flatten().flatten() {
+        x0 = x0.min(q[0]);
+        y0 = y0.min(q[1]);
+    }
+    if !x0.is_finite() {
+        return Ok((raw.into_iter().map(|_| Vec::new()).collect(), 0.0));
+    }
+    for q in raw.iter_mut().flatten().flatten() {
+        q[0] -= x0;
+        q[1] -= y0;
+    }
+    Ok((raw, -y0))
+}
+
+/// Flächen eines Zeichens → Linien (ohne doppelten Endpunkt, mindestens 3 Punkte), Lage bleibt
+fn finish_raw(m: Multi) -> Vec<Vec<[f64; 2]>> {
+    let mut out = Vec::new();
+    for poly in m {
+        for ring in poly {
+            let mut r = ring;
+            while r.len() > 1 && r.first() == r.last() {
+                r.pop();
+            }
+            if r.len() >= 3 {
+                out.push(r);
+            }
+        }
+    }
+    out
+}
+
 // ------------------------------------------------------------------ Formen und Gravur
 
 /// Formen eines Textes, linke untere Ecke bei (x0, y0) in Welt-Pixeln (textShapes der App): eine Gruppe "text-…",

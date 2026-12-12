@@ -8750,5 +8750,6 @@
   "nat.gc.refuse": "Brak G-code: wersja próbna jeszcze tego nie potrafi ({what}). Utwórz ten G-code w zwykłej aplikacji.",
   "nat.gc.settings": "Narzędzia i ustawienia ze zwykłej aplikacji: {p}",
   "nat.gc.noSettings": "Nie znaleziono ustawień zwykłej aplikacji – używane są wartości fabryczne.",
-  "nat.gc.badSettings": "Nie udało się odczytać ustawień zwykłej aplikacji ({e}): {p} – używane są wartości fabryczne."
+  "nat.gc.badSettings": "Nie udało się odczytać ustawień zwykłej aplikacji ({e}): {p} – używane są wartości fabryczne.",
+  "nat.tileImages": "[Kafelki] Wersja próbna nie potrafi jeszcze dzielić obrazów na kafelki – usuń obrazy z zaznaczenia lub podziel w zwykłej aplikacji."
 }

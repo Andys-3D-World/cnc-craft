@@ -8750,5 +8750,6 @@
   "nat.gc.refuse": "Sin G-code: la versión de prueba aún no puede hacer esto ({what}). Crea este G-code en la aplicación normal.",
   "nat.gc.settings": "Herramientas y ajustes de la aplicación normal: {p}",
   "nat.gc.noSettings": "No se encontraron ajustes de la aplicación normal – se usan los valores de fábrica.",
-  "nat.gc.badSettings": "No se pudieron leer los ajustes de la aplicación normal ({e}): {p} – se usan los valores de fábrica."
+  "nat.gc.badSettings": "No se pudieron leer los ajustes de la aplicación normal ({e}): {p} – se usan los valores de fábrica.",
+  "nat.tileImages": "[Mosaicos] La versión de prueba aún no puede dividir imágenes en mosaicos: quita las imágenes de la selección o divide en la aplicación normal."
 }

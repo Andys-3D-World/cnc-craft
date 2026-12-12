@@ -8750,5 +8750,6 @@
   "nat.gc.refuse": "Geen G-code: de proefversie kan dit nog niet ({what}). Maak deze G-code in de normale app.",
   "nat.gc.settings": "Gereedschappen en instellingen uit de normale app: {p}",
   "nat.gc.noSettings": "Geen instellingen van de normale app gevonden – de fabriekswaarden worden gebruikt.",
-  "nat.gc.badSettings": "De instellingen van de normale app konden niet worden gelezen ({e}): {p} – de fabriekswaarden worden gebruikt."
+  "nat.gc.badSettings": "De instellingen van de normale app konden niet worden gelezen ({e}): {p} – de fabriekswaarden worden gebruikt.",
+  "nat.tileImages": "[Tegels] De proefversie kan afbeeldingen nog niet in tegels delen – haal de afbeeldingen uit de selectie of deel in de normale app."
 }
