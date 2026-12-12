@@ -18,6 +18,9 @@
 // boards.rs (Anschlusspläne) baut große json!-Werte – wie in src-ui/lib.rs
 #![recursion_limit = "512"]
 
+#[path = "../../src-tauri/src/earcut.rs"]
+#[allow(dead_code)]
+mod earcut;
 #[path = "../../src-tauri/src/gcodesim.rs"]
 #[allow(dead_code)]
 mod gcodesim;
@@ -389,6 +392,7 @@ mod jobtab;
 mod libdata;
 mod libtab;
 mod setuptab;
+mod wiredraw;
 mod natstore;
 mod project;
 mod run;

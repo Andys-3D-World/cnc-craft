@@ -8761,7 +8761,7 @@
   "nat.lib.resetTip": "Eigene Änderungen des Probestücks an dieser Bibliothek vergessen und wieder die Werte der normalen App zeigen",
   "nat.lib.saveErr": "Konnte die Datei des Probestücks nicht speichern: {e}",
   "nat.setup.hwTip": "Nicht im Probestück: schreibt in die Steuerung (Einstellungen bzw. Firmware) – dafür die normale App nehmen.",
-  "nat.setup.note": "Die Zeichnung des Boards zeigt nur die normale App. Die Wahl hier bleibt im Probestück.",
+  "nat.setup.note": "Die Wahl hier bleibt im Probestück.",
   "nat.img.tooBig": "Das Bild ist zu groß ({w} × {h} px). Das Probestück liest Bilder bis {max} Megapixel.",
   "nat.img.broken": "Die Datei ist kein lesbares Bild (PNG, JPG, BMP, GIF oder WebP)."
 }

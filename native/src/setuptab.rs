@@ -3,11 +3,12 @@
 //! in die Steuerung (GRBL-Einstellungen, Firmware) und bleiben der normalen App vorbehalten.
 //!
 //! Anschlüsse: Board wählen (nach Hersteller), Einsteiger/Profi, Bauteil wählen; daneben Übersicht bzw. Plan des Bauteils
-//! als Text: Hinweise, Sensor- und Mikroschritt-Wahl, Schritte, Pin-Tabelle, Profi-Hinweise, Einstellungen, Teileliste,
-//! Prüfen. Die Daten kommen unverändert aus src-ui/boards.rs; die Zeichnung des Boards zeigt das Probestück noch nicht
-//! (darum steht die Pin-Tabelle auch bei „Einsteiger“ da). Die Wahl wird wie in der App unter cnc_craft_wiring_* gemerkt –
-//! nur in der Datei des Probestücks (natstore.rs).
+//! links als Zeichnung (wiredraw.rs: Platine, Stecker, Pins, Bauteile, Kabel wie wiringpw.rs), rechts als Text: Hinweise,
+//! Sensor- und Mikroschritt-Wahl, Schritte (Einsteiger) bzw. Pin-Tabelle und Profi-Hinweise (Profi), Einstellungen,
+//! Teileliste, Prüfen. Die Daten kommen unverändert aus src-ui/boards.rs. Die Wahl wird wie in der App unter
+//! cnc_craft_wiring_* gemerkt – nur in der Datei des Probestücks (natstore.rs).
 use crate::boards;
+use crate::wiredraw;
 use crate::natstore::Store;
 use crate::settings::Settings;
 use crate::texts::{plain, Texts};
@@ -323,7 +324,7 @@ pub struct Page {
     pub comp: String,
 }
 
-fn fn_text(tx: &Texts, f: &str) -> String {
+pub(crate) fn fn_text(tx: &Texts, f: &str) -> String {
     match FN_KEYS.iter().find(|(k, _)| *k == f) {
         Some((_, key)) => tx.t(key),
         None => f.to_string(),
@@ -534,6 +535,22 @@ pub struct SetupTab {
     w: Option<Wiring>,
     own: Option<Store>,
     err: Option<String>,
+    /// Ausschnitt der Zeichnung (Zoomen/Verschieben)
+    zoom: wiredraw::Zoom,
+}
+
+/// Fläche unter den Bauteil-Knöpfen teilen: Zeichnung links (flex 62 %), Text rechts (flex 38 %, mind. 280),
+/// 14 Abstand; unter 640 Breite übereinander (Zeichnung oben, höchstens die Hälfte)
+pub fn split_body(r: Rect) -> (Rect, Rect) {
+    let gap = 14.0;
+    if r.width() >= 640.0 {
+        let side = ((r.width() - gap) * 0.38).max(280.0);
+        let dw = r.width() - gap - side;
+        (Rect::from_min_size(r.min, vec2(dw, r.height())), Rect::from_min_max(pos2(r.min.x + dw + gap, r.min.y), r.max))
+    } else {
+        let dh = (r.height() * 0.5).max(0.0);
+        (Rect::from_min_size(r.min, vec2(r.width(), dh)), Rect::from_min_max(pos2(r.min.x, (r.min.y + dh + gap).min(r.max.y)), r.max))
+    }
 }
 
 pub fn hex(c: &str) -> Color32 {
@@ -636,6 +653,13 @@ impl App {
             }
             ui.add_space(6.0);
             let rest = ui.available_rect_before_wrap();
+            // Zeichnung links (wr-draw, 62 %), Text rechts (wr-side, mind. 280); schmal: Zeichnung oben, Text darunter
+            let (draw_r, side_r) = split_body(rest);
+            let sc = wiredraw::scene(&w, tx);
+            if let Some(c) = wiredraw::draw_ui(ui, draw_r, &sc, &mut self.setup.zoom, tx) {
+                nw.comp = c;
+            }
+            let rest = side_r;
             ui.painter().rect_filled(rest, 10, BG_PANEL2);
             ui.painter().rect_stroke(rest, 10, Stroke::new(1.0, BORDER_SUBTLE), StrokeKind::Inside);
             let side_w = rest.shrink(12.0).width();
@@ -794,26 +818,26 @@ fn side_ui(ui: &mut egui::Ui, tx: &Texts, pg: &Page, w: &Wiring, nw: &mut Wiring
             if beginner {
                 h4(ui, &tx.t("wr.steps"));
                 list(ui, steps, true);
-            }
-            h4(ui, &tx.t("wr.pinTable"));
-            egui::Grid::new("wr-pins").striped(true).num_columns(4).spacing([14.0, 4.0]).show(ui, |ui| {
-                for c in ["wr.col.part", "wr.col.board", "wr.col.mcu", "wr.col.fn"] {
-                    ui.label(RichText::new(tx.t(c)).color(MUTED).strong());
-                }
-                ui.end_row();
-                for r in rows {
-                    ui.horizontal(|ui| {
-                        let (rr, _) = ui.allocate_exact_size(vec2(10.0, 10.0), Sense::hover());
-                        ui.painter().rect_filled(rr, 2, hex(&r.color));
-                        ui.label(&r.part);
-                    });
-                    ui.label(&r.board);
-                    ui.label(RichText::new(&r.mcu).monospace());
-                    ui.label(&r.func);
+            } else {
+                // Profi: Pin-Tabelle, Profi-Hinweise, Schritte zum Aufklappen (Einsteiger sehen nur die Schritte, wie die App)
+                h4(ui, &tx.t("wr.pinTable"));
+                egui::Grid::new("wr-pins").striped(true).num_columns(4).spacing([14.0, 4.0]).show(ui, |ui| {
+                    for c in ["wr.col.part", "wr.col.board", "wr.col.mcu", "wr.col.fn"] {
+                        ui.label(RichText::new(tx.t(c)).color(MUTED).strong());
+                    }
                     ui.end_row();
-                }
-            });
-            if !beginner {
+                    for r in rows {
+                        ui.horizontal(|ui| {
+                            let (rr, _) = ui.allocate_exact_size(vec2(10.0, 10.0), Sense::hover());
+                            ui.painter().rect_filled(rr, 2, hex(&r.color));
+                            ui.label(&r.part);
+                        });
+                        ui.label(&r.board);
+                        ui.label(RichText::new(&r.mcu).monospace());
+                        ui.label(&r.func);
+                        ui.end_row();
+                    }
+                });
                 if !pro.is_empty() {
                     h4(ui, &tx.t("wr.proNotes"));
                     list(ui, pro, false);
