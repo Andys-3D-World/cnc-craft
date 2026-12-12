@@ -1,0 +1,255 @@
+//! FÄCHER-EINSATZ (Teiler für Kisten und Schubladen) – Felder, Vorgaben und Grenzen wie src-ui/dv.rs + gens2.rs (div_def, div_load,
+//! div_insert), Rechnung `divider()` aus src-tauri/src/slotparts.rs. Teile in Reihen wie `layout_parts` (Abstand: der Fräser muss
+//! durchpassen). Ohne die Schaltfläche „Maße der letzten Box“ (das Probestück liest keine Einstellungen anderer Fenster).
+use super::boxkit::{area_lines, msg};
+use super::{num, pick, take_bool, take_enum, take_num, take_text, Ctx, Generator, Layout, Out, Part};
+use crate::jsmath::{js_num, to_fixed};
+use crate::polyclip::Multi;
+use crate::slotparts::{divider, layout_parts, DividerOptions};
+use eframe::egui;
+use serde_json::{json, Value};
+
+const OUTERS: [&str; 3] = ["none", "frame", "tray"];
+const RELIEFS: [&str; 3] = ["dogbone", "tbone", "none"];
+const BY: [&str; 2] = ["laser", "mill"];
+const SIZE_MODES: [&str; 2] = ["in", "out"];
+
+pub struct Divider {
+    o: DividerOptions,
+    /// Schneiden mit: None = wie das Bett (Fräse oder Laser)
+    by: Option<String>,
+    /// Fräser-Ø: None = der des Betts, sonst 6
+    tool: Option<f64>,
+}
+
+fn defaults() -> DividerOptions {
+    DividerOptions {
+        width: 200.0,
+        depth: 150.0,
+        height: 50.0,
+        outside: false,
+        wall: 3.0,
+        thickness: 3.0,
+        cols: 4.0,
+        rows: 3.0,
+        col_sizes: String::new(),
+        row_sizes: String::new(),
+        clearance: 0.2,
+        gap: 0.5,
+        kerf: 0.1,
+        tool: 0.0,
+        relief: "dogbone".into(),
+        divider_height: 0.0,
+        outer: "none".into(),
+    }
+}
+
+impl Default for Divider {
+    fn default() -> Self {
+        Divider { o: defaults(), by: None, tool: None }
+    }
+}
+
+impl Divider {
+    fn milling(&self, c: &Ctx) -> bool {
+        self.by.as_deref().map(|b| b == "mill").unwrap_or(c.mode == "mill")
+    }
+    fn tool_d(&self, c: &Ctx) -> f64 {
+        self.tool.unwrap_or_else(|| c.tool_d.filter(|d| *d > 0.0).unwrap_or(6.0))
+    }
+    /// Grenzen und Vorgaben wie read() in dv.rs
+    fn norm(&self, c: &Ctx) -> DividerOptions {
+        let n = |v: f64, lo: f64, hi: f64| if v.is_finite() { v.max(lo).min(hi) } else { 0.0f64.max(lo) };
+        let o = &self.o;
+        let milling = self.milling(c);
+        DividerOptions {
+            width: n(o.width, 0.0, 5000.0),
+            depth: n(o.depth, 0.0, 5000.0),
+            height: n(o.height, 0.0, 2000.0),
+            outside: o.outside,
+            wall: n(o.wall, 0.0, 200.0),
+            thickness: n(o.thickness, 0.0, 100.0),
+            cols: n(o.cols, 1.0, 100.0).round(),
+            rows: n(o.rows, 1.0, 100.0).round(),
+            col_sizes: o.col_sizes.clone(),
+            row_sizes: o.row_sizes.clone(),
+            clearance: n(o.clearance, 0.0, 5.0),
+            gap: n(o.gap, 0.0, 20.0),
+            kerf: if milling { 0.0 } else { n(o.kerf, 0.0, 5.0) },
+            tool: if milling { n(self.tool_d(c), 0.0, 50.0) } else { 0.0 },
+            relief: o.relief.clone(),
+            divider_height: n(o.divider_height, 0.0, 2000.0),
+            outer: o.outer.clone(),
+        }
+    }
+}
+
+impl Generator for Divider {
+    fn key(&self) -> &'static str {
+        "divider"
+    }
+    fn store_key(&self) -> &'static str {
+        "cnc_craft_divider"
+    }
+    fn title_key(&self) -> &'static str {
+        "div.title"
+    }
+    fn desc_key(&self) -> Option<&'static str> {
+        Some("div.desc")
+    }
+    fn place_key(&self) -> &'static str {
+        "div.place"
+    }
+    fn reset(&mut self) {
+        *self = Divider::default();
+    }
+    fn load(&mut self, saved: &str) {
+        let Ok(s) = serde_json::from_str::<Value>(saved) else { return };
+        let o = &mut self.o;
+        for (k, v) in [("width", &mut o.width), ("depth", &mut o.depth), ("height", &mut o.height), ("wall", &mut o.wall), ("thickness", &mut o.thickness), ("cols", &mut o.cols),
+            ("rows", &mut o.rows), ("clearance", &mut o.clearance), ("gap", &mut o.gap), ("kerf", &mut o.kerf), ("dividerHeight", &mut o.divider_height)] {
+            take_num(&s, k, v, 0.0, f64::MAX);
+        }
+        take_bool(&s, "outside", &mut o.outside);
+        take_text(&s, "colSizes", &mut o.col_sizes, 200);
+        take_text(&s, "rowSizes", &mut o.row_sizes, 200);
+        take_enum(&s, "relief", &mut o.relief, &RELIEFS);
+        take_enum(&s, "outer", &mut o.outer, &OUTERS);
+    }
+    fn save(&self) -> String {
+        let o = &self.o;
+        json!({
+            "width": o.width, "depth": o.depth, "height": o.height, "outside": o.outside, "wall": o.wall, "thickness": o.thickness, "cols": o.cols, "rows": o.rows,
+            "colSizes": o.col_sizes, "rowSizes": o.row_sizes, "clearance": o.clearance, "gap": o.gap, "kerf": o.kerf, "tool": self.tool,
+            "relief": o.relief, "dividerHeight": o.divider_height, "outer": o.outer, "by": self.by,
+        })
+        .to_string()
+    }
+    fn fields(&mut self, ui: &mut egui::Ui, c: &Ctx) {
+        let tx = c.tx;
+        let mut by = if self.milling(c) { "mill" } else { "laser" }.to_string();
+        let mut tool = self.tool_d(c);
+        let o = &mut self.o;
+        let mut size = if o.outside { "out" } else { "in" }.to_string();
+        let tr = |k: &str| tx.t(if k == "out" { "div.outside" } else { "div.inside" });
+        ui.label(tx.t("div.sizeMode"));
+        egui::ComboBox::from_id_salt("dv-size").selected_text(tr(&size)).width(180.0).show_ui(ui, |ui| {
+            for k in SIZE_MODES {
+                ui.selectable_value(&mut size, k.to_string(), tr(k));
+            }
+        });
+        ui.end_row();
+        o.outside = size == "out";
+        num(ui, tx.t("div.width"), &mut o.width, 1.0, 5000.0, 1.0, "mm");
+        num(ui, tx.t("div.depth"), &mut o.depth, 1.0, 5000.0, 1.0, "mm");
+        num(ui, tx.t("div.height"), &mut o.height, 1.0, 2000.0, 1.0, "mm");
+        if o.outside && o.outer == "none" {
+            num(ui, tx.t("div.wall"), &mut o.wall, 0.0, 200.0, 0.5, "mm");
+        }
+        num(ui, tx.t("div.thickness"), &mut o.thickness, 0.5, 100.0, 0.1, "mm");
+        // Spaltenbreiten angegeben: die Zahl der Spalten ergibt sich daraus (in der App ist das Feld dann gesperrt)
+        if o.col_sizes.trim().is_empty() {
+            num(ui, tx.t("div.cols"), &mut o.cols, 1.0, 100.0, 1.0, "");
+        }
+        super::text(ui, tx.t("div.colSizes"), &mut o.col_sizes, 200);
+        if o.row_sizes.trim().is_empty() {
+            num(ui, tx.t("div.rows"), &mut o.rows, 1.0, 100.0, 1.0, "");
+        }
+        super::text(ui, tx.t("div.rowSizes"), &mut o.row_sizes, 200);
+        num(ui, tx.t("div.dividerHeight"), &mut o.divider_height, 0.0, 2000.0, 1.0, "mm");
+        pick(ui, tx, "dv-outer", tx.t("div.outer"), &mut o.outer, &OUTERS, "div.outer.");
+        num(ui, tx.t("div.clearance"), &mut o.clearance, 0.0, 5.0, 0.05, "mm");
+        if o.outer == "none" {
+            num(ui, tx.t("div.gap"), &mut o.gap, 0.0, 20.0, 0.1, "mm");
+        }
+        pick(ui, tx, "dv-by", tx.t("div.cutBy"), &mut by, &BY, "div.cutBy.");
+        if by == "mill" {
+            if num(ui, tx.t("div.tool"), &mut tool, 0.1, 50.0, 0.1, "mm") {
+                self.tool = Some(tool);
+            }
+            pick(ui, tx, "dv-rel", tx.t("joint.relief"), &mut self.o.relief, &RELIEFS, "joint.relief.");
+        } else {
+            num(ui, tx.t("div.kerf"), &mut self.o.kerf, 0.0, 5.0, 0.01, "mm");
+        }
+        self.by = Some(by);
+    }
+    fn build(&self, c: &Ctx) -> Out {
+        let (tx, o) = (c.tx, self.norm(c));
+        let Ok(r) = divider(&o) else { return Out::default() };
+        let errors: Vec<Value> = r["errors"].as_array().cloned().unwrap_or_default();
+        if !errors.is_empty() {
+            return Out { warn: errors.iter().map(|e| msg(tx, e)).collect(), ..Default::default() };
+        }
+        let f = |v: &Value| v.as_f64().unwrap_or(f64::NAN);
+        let list = r["parts"].as_array().cloned().unwrap_or_default();
+        // Abstand der Teile: der Fräser muss zwischen ihnen durchpassen (gapFor)
+        let gap = (2.0 * o.tool + 1.0).max(6.0);
+        let sizes: Vec<(f64, f64)> = list.iter().map(|p| (f(&p["w"]), f(&p["h"]))).collect();
+        let (at, lw, lh) = layout_parts(&sizes, c.bed[0], gap);
+        let parts: Vec<Part> = list
+            .iter()
+            .zip(&at)
+            .map(|(p, d)| {
+                let area: Multi = serde_json::from_value(p["area"].clone()).unwrap_or_default();
+                Part { lines: area_lines(&area, *d), label: tx.t(&format!("div.part.{}", p["kind"].as_str().unwrap_or(""))) }
+            })
+            .collect();
+        let nums = |k: &str| -> Vec<f64> { r[k].as_array().map(|a| a.iter().map(f).collect()).unwrap_or_default() };
+        let (cols, rows) = (nums("colSizes"), nums("rowSizes"));
+        let uniform = o.col_sizes.trim().is_empty() && o.row_sizes.trim().is_empty();
+        let fx = |v: f64, d: usize| crate::jsmath::to_fixed(v, d).parse::<f64>().map(js_num).unwrap_or_default();
+        let cells = if uniform {
+            tx.tv("div.infoCell", &[("w", fx(cols.first().copied().unwrap_or(f64::NAN), 1)), ("d", fx(rows.first().copied().unwrap_or(f64::NAN), 1))])
+        } else {
+            tx.tv("div.infoCells", &[("n", js_num((cols.len() * rows.len()) as f64))])
+        };
+        let head = tx.tv("div.info", &[("n", js_num(list.len() as f64)), ("h", fx(f(&r["partH"]), 1)), ("s", fx(f(&r["slotDepth"]), 1)), ("w", fx(lw, 0)), ("d", fx(lh, 0))]);
+        let mut warn: Vec<String> = r["warnings"].as_array().into_iter().flatten().map(|m| msg(tx, m)).collect();
+        if lw > c.bed[0] + 1e-6 || lh > c.bed[1] + 1e-6 {
+            warn.push(tx.tv("div.warnBed", &[("w", to_fixed(c.bed[0], 0)), ("h", to_fixed(c.bed[1], 0))]));
+        }
+        Out { layout: Layout::Keep, info: vec![format!("{head} · {cells}"), tx.t("div.how")], warn, done: tx.tv("div.done", &[("n", list.len().to_string())]), parts }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::texts::Texts;
+
+    #[test]
+    fn default_divider_has_long_and_cross_parts() {
+        let tx = Texts::new("en");
+        let c = Ctx { tx: &tx, bed: [900.0, 900.0], mode: "laser", tool_d: None };
+        let g = Divider::default();
+        let o = g.build(&c);
+        assert!(o.ok() && o.warn.is_empty(), "{:?}", o.warn);
+        // 4 Spalten × 3 Reihen: 2 Teiler der einen und 3 der anderen Richtung = 5 Teile
+        assert_eq!(o.parts.len(), 5, "{:?}", o.parts.iter().map(|p| &p.label).collect::<Vec<_>>());
+        // Fach: (200 − 3 · 3 mm Wand) / 4 = 47.75 breit, (150 − 2 · 3) / 3 = 48 tief
+        assert!(o.info[0].contains("47.8") || o.info[0].contains("47.75"), "{}", o.info[0]);
+        assert!(o.info[0].contains("48"), "{}", o.info[0]);
+    }
+
+    #[test]
+    fn errors_stop_and_mill_changes_tool_and_gap() {
+        let tx = Texts::new("en");
+        let laser = Ctx { tx: &tx, bed: [900.0, 900.0], mode: "laser", tool_d: None };
+        let mill = Ctx { tx: &tx, bed: [900.0, 900.0], mode: "mill", tool_d: Some(3.0) };
+        let mut g = Divider::default();
+        assert_eq!(g.norm(&laser).tool, 0.0);
+        assert_eq!(g.norm(&mill).tool, 3.0);
+        assert_eq!(g.norm(&mill).kerf, 0.0);
+        g.by = Some("mill".into());
+        assert_eq!(g.norm(&laser).tool, 6.0);
+        g.o.width = 0.0;
+        g.o.thickness = 0.0;
+        let o = g.build(&laser);
+        assert!(!o.ok() && !o.warn.is_empty());
+        let keys: Vec<String> = ["div.sizeMode", "div.inside", "div.outside", "div.width", "div.depth", "div.height", "div.wall", "div.thickness", "div.cols", "div.colSizes",
+            "div.rows", "div.rowSizes", "div.dividerHeight", "div.outer", "div.outer.none", "div.outer.frame", "div.outer.tray", "div.clearance", "div.gap", "div.cutBy",
+            "div.cutBy.laser", "div.cutBy.mill", "div.kerf", "div.tool", "joint.relief", "joint.relief.dogbone", "joint.relief.tbone", "joint.relief.none", "div.infoCell",
+            "div.infoCells", "div.info", "div.how", "div.warnBed", "div.done", "div.part.long", "div.part.cross", "div.part.base", "div.part.wallLong", "div.part.wallCross"].map(String::from).to_vec();
+        assert!(crate::gens::boxkit::missing(&keys).is_empty(), "{:?}", crate::gens::boxkit::missing(&keys));
+    }
+}

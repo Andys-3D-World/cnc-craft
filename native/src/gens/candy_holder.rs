@@ -1,0 +1,359 @@
+//! PRALINEN-HALTER (Faltstreifen oder Schichten) – Felder, Vorgaben und Grenzen wie src-ui/ch.rs + gens4.rs (ch_load, ch_place),
+//! Rechnung `candy_holder()`, `candy_settings()`, `suggest_size()` aus src-tauri/src/candyholder.rs, Themen aus src-ui/themes.rs.
+//! Weggelassen (braucht die Schrift der App): Text, zweite Zeile, Schrift, Fett, Textgröße und „Innen“ – der Halter wird ohne
+//! Text gerechnet (`OrnamentText::default()`); die gespeicherten Text-Werte bleiben beim Speichern erhalten. Ohne die zwei Vorschauen
+//! (Streifen/Zelt, Schichten): die Teile werden flach gezeigt.
+use super::boxkit::{area_lines, hint, msg, rows};
+use super::{check, num, pick, Ctx, Generator, Layout, Line, Out, Part};
+use crate::candyholder::{candy_holder, candy_settings, suggest_size, CandyOptions};
+use crate::jsmath::{js_num, to_fixed};
+use crate::ornament::OrnamentText;
+use crate::polyclip::Multi;
+use crate::themes::{self, Key};
+use eframe::egui;
+use serde_json::{json, Value};
+
+const BUILDS: [&str; 2] = ["flex", "layers"];
+const FILLS: [&str; 2] = ["round", "rect"];
+const HANGERS: [&str; 3] = ["hole", "ring", "none"];
+
+#[derive(Clone, Debug, PartialEq)]
+struct Opts {
+    build: String,
+    band_len: f64,
+    theme: String,
+    shape: String,
+    points: f64,
+    topper: String,
+    deco: String,
+    size: f64,
+    thickness: f64,
+    fill: String,
+    diameter: f64,
+    fill_w: f64,
+    fill_h: f64,
+    depth: f64,
+    clearance: f64,
+    count: f64,
+    bar: bool,
+    bar_h: f64,
+    hanger: String,
+    hole_d: f64,
+}
+
+pub struct CandyHolder {
+    o: Opts,
+    /// Werte, die das Probestück nicht bearbeitet (Text, Schrift, Innen, Textgröße)
+    rest: Value,
+}
+
+fn from_settings(v: &Value) -> Opts {
+    let s = |k: &str| v[k].as_str().unwrap_or("").to_string();
+    let f = |k: &str| v[k].as_f64().unwrap_or(f64::NAN);
+    Opts {
+        build: s("build"),
+        band_len: f("bandLen"),
+        theme: s("theme"),
+        shape: s("shape"),
+        points: f("points"),
+        topper: s("topper"),
+        deco: s("deco"),
+        size: f("size"),
+        thickness: f("thickness"),
+        fill: s("fill"),
+        diameter: f("diameter"),
+        fill_w: f("fillW"),
+        fill_h: f("fillH"),
+        depth: f("depth"),
+        clearance: f("clearance"),
+        count: f("count"),
+        bar: v["bar"].as_bool().unwrap_or(false),
+        bar_h: f("barH"),
+        hanger: s("hanger"),
+        hole_d: f("holeD"),
+    }
+}
+
+fn rest_of(v: &Value) -> Value {
+    let mut r = json!({});
+    for k in ["text", "line2", "font", "bold", "inner", "textSize"] {
+        r[k] = v[k].clone();
+    }
+    r
+}
+
+fn defaults() -> (Opts, Value) {
+    let v = candy_settings(&Value::Null);
+    (from_settings(&v), rest_of(&v))
+}
+
+impl Default for CandyHolder {
+    fn default() -> Self {
+        let (o, rest) = defaults();
+        CandyHolder { o, rest }
+    }
+}
+
+impl Opts {
+    fn json(&self) -> Value {
+        json!({
+            "build": self.build, "bandLen": self.band_len, "theme": self.theme, "shape": self.shape, "points": self.points, "topper": self.topper, "deco": self.deco,
+            "size": self.size, "thickness": self.thickness, "fill": self.fill, "diameter": self.diameter, "fillW": self.fill_w, "fillH": self.fill_h,
+            "depth": self.depth, "clearance": self.clearance, "count": self.count, "bar": self.bar, "barH": self.bar_h, "hanger": self.hanger, "holeD": self.hole_d,
+        })
+    }
+}
+
+/// Liste mit „keine“ vorn (Aufsätze, Verzierungen)
+fn with_none(theme: &str, k: Key) -> Vec<&'static str> {
+    let mut l = vec!["none"];
+    l.extend(themes::list(theme, k));
+    l
+}
+
+impl Generator for CandyHolder {
+    fn key(&self) -> &'static str {
+        "candyHolder"
+    }
+    fn store_key(&self) -> &'static str {
+        "cnc_craft_candy_holder"
+    }
+    fn title_key(&self) -> &'static str {
+        "ch.title"
+    }
+    fn desc_key(&self) -> Option<&'static str> {
+        Some("ch.desc")
+    }
+    fn place_key(&self) -> &'static str {
+        "ch.place"
+    }
+    fn reset(&mut self) {
+        *self = CandyHolder::default();
+    }
+    fn load(&mut self, saved: &str) {
+        let Ok(raw) = serde_json::from_str::<Value>(saved) else { return };
+        // candySettings(): nur bekannte Schlüssel in ihrer Art, Zahlen in den Grenzen, Listenwerte aus den Listen
+        let v = candy_settings(&raw);
+        self.o = from_settings(&v);
+        self.rest = rest_of(&v);
+        // Aufsatz und Verzierung müssen zum Thema passen (sonst der erste Eintrag)
+        let o = &mut self.o;
+        o.topper = themes::keep(&with_none(&o.theme, Key::Toppers), &o.topper);
+        o.deco = themes::keep(&with_none(&o.theme, Key::Decos), &o.deco);
+    }
+    fn save(&self) -> String {
+        let mut v = candy_settings(&self.o.json());
+        if let (Some(m), Some(r)) = (v.as_object_mut(), self.rest.as_object()) {
+            for (k, x) in r {
+                m.insert(k.clone(), x.clone());
+            }
+        }
+        v.to_string()
+    }
+    fn fields(&mut self, ui: &mut egui::Ui, c: &Ctx) {
+        let (tx, o) = (c.tx, &mut self.o);
+        pick(ui, tx, "ch-build", tx.t("ch.build"), &mut o.build, &BUILDS, "ch.build.");
+        let theme_before = o.theme.clone();
+        pick(ui, tx, "ch-theme", tx.t("deco.theme"), &mut o.theme, &themes::THEMES, "deco.theme.");
+        // eine gespeicherte Form außerhalb des Themas bleibt wählbar (bis das Thema wechselt)
+        let extra = o.shape.clone();
+        let mut shapes: Vec<&str> = themes::list(&o.theme, Key::Shapes);
+        if o.theme == theme_before && !shapes.contains(&o.shape.as_str()) {
+            shapes.push(&extra);
+        }
+        if o.theme != theme_before {
+            o.shape = themes::keep(&themes::list(&o.theme, Key::Shapes), &o.shape);
+            o.topper = themes::keep(&with_none(&o.theme, Key::Toppers), &o.topper);
+            o.deco = themes::keep(&with_none(&o.theme, Key::Decos), &o.deco);
+            shapes = themes::list(&o.theme, Key::Shapes);
+        }
+        pick(ui, tx, "ch-shape", tx.t("orn.shape"), &mut o.shape, &shapes, "orn.shape.");
+        if o.shape == "star" {
+            num(ui, tx.t("orn.points"), &mut o.points, 5.0, 12.0, 1.0, "");
+        }
+        pick(ui, tx, "ch-topper", tx.t("orn.topper"), &mut o.topper, &with_none(&o.theme, Key::Toppers), "orn.topper.");
+        pick(ui, tx, "ch-deco", tx.t("orn.deco"), &mut o.deco, &with_none(&o.theme, Key::Decos), "orn.deco.");
+        num(ui, tx.t("orn.size"), &mut o.size, 20.0, 1000.0, 1.0, "mm");
+        num(ui, tx.t("box.t"), &mut o.thickness, 0.5, 30.0, 0.1, "mm");
+        pick(ui, tx, "ch-fill", tx.t("ch.fill"), &mut o.fill, &FILLS, "ch.fill.");
+        if o.fill == "round" {
+            num(ui, tx.t("ch.diameter"), &mut o.diameter, 3.0, 500.0, 0.5, "mm");
+        } else {
+            num(ui, tx.t("ch.fillW"), &mut o.fill_w, 3.0, 500.0, 0.5, "mm");
+            num(ui, tx.t("ch.fillH"), &mut o.fill_h, 3.0, 500.0, 0.5, "mm");
+        }
+        if o.build != "flex" || o.fill == "rect" {
+            num(ui, tx.t("ch.depth"), &mut o.depth, 0.5, 200.0, 0.5, "mm");
+        }
+        num(ui, tx.t("ch.clearance"), &mut o.clearance, 0.0, 5.0, 0.05, "mm");
+        num(ui, tx.t("ch.count"), &mut o.count, 1.0, 6.0, 1.0, "");
+        if o.build == "flex" {
+            num(ui, tx.t("ch.bandLen"), &mut o.band_len, 4.0, 100.0, 0.5, "mm");
+        }
+        check(ui, tx.t(if o.build == "flex" { "ch.barSide" } else { "ch.bar" }), &mut o.bar);
+        if o.bar {
+            num(ui, tx.t("ch.barH"), &mut o.bar_h, 1.0, 100.0, 0.5, "mm");
+        }
+        pick(ui, tx, "ch-hang", tx.t("orn.hanger"), &mut o.hanger, &HANGERS, "orn.hang.");
+        if o.hanger != "none" {
+            num(ui, tx.t("orn.holeD"), &mut o.hole_d, 1.0, 30.0, 0.5, "mm");
+        }
+        hint(ui, format!("⚠️ {}", tx.t("ch.food")));
+        hint(ui, tx.t("ch.testPiece"));
+    }
+    fn build(&self, c: &Ctx) -> Out {
+        let tx = c.tx;
+        // Grenzen von candySettings(), dann die Rechnung (Fräse: Innenecken brauchen den Fräser-Radius)
+        let settled = candy_settings(&self.o.json());
+        let mut j = settled.clone();
+        j["router"] = json!(c.mode == "mill");
+        let Ok(co) = serde_json::from_value::<CandyOptions>(j) else { return Out::default() };
+        let Ok(r) = candy_holder(&co, &OrnamentText::default()) else { return Out::default() };
+        let msgs: Vec<Value> = r["msgs"].as_array().cloned().unwrap_or_default();
+        let ok = r["ok"].as_bool() == Some(true);
+        let mut warn: Vec<String> = msgs.iter().filter(|m| m["level"] == "error").map(|m| msg(tx, m)).collect();
+        if !ok {
+            // Größen-Vorschlag nur, wenn die Größe hilft (Fehler außer „zu viele“)
+            let helps = msgs.iter().any(|m| m["level"] == "error" && m["key"] != "ch.msg.tooMany");
+            if let Some(sz) = helps.then(|| suggest_size(&co).ok().flatten()).flatten() {
+                warn.push(tx.tv("ch.msg.trySize", &[("s", js_num(sz))]));
+            }
+        }
+        warn.extend(msgs.iter().filter(|m| m["level"] == "warn").map(|m| msg(tx, m)));
+        if !ok {
+            return Out { warn, ..Default::default() };
+        }
+        let f = |v: &Value| v.as_f64().unwrap_or(f64::NAN);
+        let list = r["parts"].as_array().cloned().unwrap_or_default();
+        let multi = |v: &Value| -> Multi { serde_json::from_value(v.clone()).unwrap_or_default() };
+        let pts = |v: &Value| -> Vec<[f64; 2]> { serde_json::from_value(v.clone()).unwrap_or_default() };
+        let bounds = |m: &Multi| -> [f64; 4] {
+            let mut b = [f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
+            for q in m.iter().flatten().flatten() {
+                b = [b[0].min(q[0]), b[1].min(q[1]), b[2].max(q[0]), b[3].max(q[1])];
+            }
+            b
+        };
+        // Teile in einer Reihe ab (10, 10), bei Bedarf umbrechen (Abstand 8 mm, Rand rechts 5 mm)
+        let bs: Vec<[f64; 4]> = list.iter().map(|p| bounds(&multi(&p["cut"]))).collect();
+        let at = rows(&bs.iter().map(|b| (b[2] - b[0], b[3] - b[1])).collect::<Vec<_>>(), 8.0, c.bed[0] - 15.0);
+        let mut over = false;
+        let mut parts = Vec::new();
+        for ((p, b), a) in list.iter().zip(&bs).zip(&at) {
+            let d = [a[0] - b[0], a[1] - b[1]];
+            over |= a[1] + (b[3] - b[1]) > c.bed[1] - 10.0;
+            let mut lines = area_lines(&multi(&p["cut"]), d);
+            // Gravur als Fläche
+            lines.extend(area_lines(&multi(&p["engrave"]), d).into_iter().map(|l| Line { mode: "pocket", ..l }));
+            for l in p["lines"].as_array().into_iter().flatten() {
+                let ps: Vec<[f64; 2]> = pts(&l["pts"]).iter().map(|q| [q[0] + d[0], q[1] + d[1]]).collect();
+                lines.push(Line { pts: ps, closed: l["closed"].as_bool().unwrap_or(false), mode: "on-line" });
+            }
+            // Schnitte der Biegezonen: offene Linien auf der Schnitt-Ebene
+            for l in p["slits"].as_array().into_iter().flatten() {
+                lines.push(Line::open(pts(&l["pts"]).iter().map(|q| [q[0] + d[0], q[1] + d[1]]).collect(), "on-line"));
+            }
+            let i1 = p["index"].as_f64().map(|i| js_num(i + 1.0)).unwrap_or_default();
+            let kind = p["kind"].as_str().unwrap_or("");
+            let label = match kind {
+                "middle" => tx.tv("ch.part.middle", &[("i", i1), ("n", js_num(f(&r["middle"])))]),
+                "sideBar" => tx.tv("ch.part.sideBar", &[("i", i1)]),
+                k => tx.t(&format!("ch.part.{k}")),
+            };
+            parts.push(Part { lines, label });
+        }
+        // wirklich übers Bett (die App prüft die letzte Reihe: y + Zeilenhöhe > Bettbreite)
+        let top = at.iter().zip(&bs).map(|(a, b)| a[1] + (b[3] - b[1])).fold(0.0, f64::max);
+        if over || top > c.bed[1] - 10.0 {
+            warn.push(tx.t("sb.bigger"));
+        }
+        let n = list.len();
+        let (info, done) = if self.o.build == "flex" && !r["flex"].is_null() {
+            let fx = &r["flex"];
+            (
+                tx.tv("ch.flex.info", &[("n", n.to_string()), ("w", to_fixed(f(&fx["width"]), 0)), ("l", to_fixed(f(&fx["length"]), 0)), ("f", to_fixed(f(&fx["floor"]), 1)), ("h", to_fixed(f(&fx["height"]), 0))]),
+                tx.tv("ch.flex.done", &[("n", n.to_string()), ("l", to_fixed(f(&fx["length"]), 0))]),
+            )
+        } else {
+            let mm = to_fixed(f(&r["total"]), 1);
+            let mm = mm.strip_suffix(".0").map(str::to_string).unwrap_or(mm);
+            (
+                tx.tv("ch.info", &[("m", js_num(f(&r["middle"]))), ("n", n.to_string()), ("mm", mm.clone()), ("w", to_fixed(f(&r["w"]), 0)), ("h", to_fixed(f(&r["h"]), 0))]),
+                tx.tv("ch.done", &[("n", n.to_string()), ("mm", mm)]),
+            )
+        };
+        let how = tx.t(if self.o.build == "flex" { "ch.flex.how" } else { "ch.how" });
+        Out { parts, layout: Layout::Keep, info: vec![info, how], warn, done }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::texts::Texts;
+
+    fn ctx(tx: &Texts) -> Ctx<'_> {
+        Ctx { tx, bed: [600.0, 600.0], mode: "laser", tool_d: None }
+    }
+
+    #[test]
+    fn default_flex_holder_builds_a_strip() {
+        let tx = Texts::new("en");
+        let mut g = CandyHolder::default();
+        assert_eq!(g.o.build, "flex");
+        let o = g.build(&ctx(&tx));
+        assert!(o.ok() && o.warn.is_empty(), "{:?}", o.warn);
+        // Faltstreifen: ein Streifen (kind strip) und – ohne Seitensteg – nichts weiter; pro Pralinen-Stück also 1 Teil
+        assert_eq!(o.parts.len(), 1);
+        assert_eq!(o.parts[0].label, tx.t("ch.part.strip"));
+        assert!(o.parts[0].lines.iter().any(|l| l.mode == "outside"));
+        // Schichten: vorn, hinten und mindestens eine Mittelschicht (Tiefe 9 mm / Brett 3 mm)
+        g.o.build = "layers".into();
+        let l = g.build(&ctx(&tx));
+        assert!(l.ok(), "{:?}", l.warn);
+        assert!(l.parts.len() >= 3, "{}", l.parts.len());
+        assert_eq!(l.parts[0].label, tx.t("ch.part.front"));
+        assert_eq!(l.parts.last().unwrap().label, tx.t("ch.part.back"));
+        let middle = l.parts.iter().filter(|p| p.label.starts_with(&tx.t("ch.part.middle").split('{').next().unwrap().to_string())).count();
+        assert!(middle >= 1);
+    }
+
+    #[test]
+    fn too_small_gives_a_size_hint_and_theme_lists_apply() {
+        let tx = Texts::new("en");
+        let mut g = CandyHolder::default();
+        g.o.build = "layers".into();
+        g.o.size = 20.0;
+        g.o.diameter = 30.0;
+        let o = g.build(&ctx(&tx));
+        assert!(!o.ok() && !o.warn.is_empty());
+        g.load(r#"{"theme":"halloween","topper":"bow","text":"Hallo","size":9999}"#);
+        // Aufsatz „bow“ gehört nicht zu Halloween → erster Eintrag („none“); Größe in der Grenze
+        assert_eq!((g.o.topper.as_str(), g.o.size), ("none", 1000.0));
+        let s: Value = serde_json::from_str(&g.save()).unwrap();
+        assert_eq!(s["text"], "Hallo");
+        let mut keys: Vec<String> = ["ch.build", "deco.theme", "orn.shape", "orn.points", "orn.topper", "orn.deco", "orn.size", "box.t", "ch.fill", "ch.diameter", "ch.fillW", "ch.fillH",
+            "ch.depth", "ch.clearance", "ch.count", "ch.bandLen", "ch.barSide", "ch.bar", "ch.barH", "orn.hanger", "orn.holeD", "ch.food", "ch.testPiece", "ch.info", "ch.flex.info",
+            "ch.done", "ch.flex.done", "ch.how", "ch.flex.how", "ch.msg.trySize", "sb.bigger", "ch.part.front", "ch.part.middle", "ch.part.back", "ch.part.strip", "ch.part.sideBar"]
+            .map(String::from).to_vec();
+        for k in BUILDS {
+            keys.push(format!("ch.build.{k}"));
+        }
+        for k in FILLS {
+            keys.push(format!("ch.fill.{k}"));
+        }
+        for k in HANGERS {
+            keys.push(format!("orn.hang.{k}"));
+        }
+        for k in themes::THEMES {
+            keys.push(format!("deco.theme.{k}"));
+            keys.extend(themes::list(k, Key::Shapes).iter().map(|s| format!("orn.shape.{s}")));
+            keys.extend(themes::list(k, Key::Toppers).iter().map(|s| format!("orn.topper.{s}")));
+            keys.extend(themes::list(k, Key::Decos).iter().map(|s| format!("orn.deco.{s}")));
+        }
+        keys.extend(["none"].iter().flat_map(|k| [format!("orn.topper.{k}"), format!("orn.deco.{k}")]));
+        keys.sort();
+        keys.dedup();
+        assert!(crate::gens::boxkit::missing(&keys).is_empty(), "{:?}", crate::gens::boxkit::missing(&keys));
+    }
+}

@@ -1,0 +1,305 @@
+//! KISTEN-GENERATOR (Fingerzinken, 26 Arten) – Felder, Vorgaben und Grenzen wie src-ui/boxw.rs + gens3.rs (box_def, box_load,
+//! panels_to_bed), Rechnung `box_panels()` aus src-tauri/src/boxgen.rs. Ohne 3D-Ansicht (die App zeichnet sie im Fenster).
+use super::boxkit::{hint, panel_parts};
+use super::{check, num, pick, take_bool, take_enum, take_num, Ctx, Generator, Layout, Out};
+use crate::boxgen::{box_panels, dice_angle, dice_min_height, outer_size, BoxOptions, Panel};
+use crate::jsmath::{js_num, js_round, to_fixed};
+use eframe::egui;
+use serde_json::{json, Value};
+
+/// Arten in der Reihenfolge der Gruppen (BOX_GROUPS in box.ts: plain, lids, inside, round, special)
+const TYPES: [&str; 26] = [
+    "closed", "open", "handle", "planter", "scoop", "lidbox", "pulltop", "slide", "hingetop", "hingeduo", "tray", "traylid", "jewel", "drawer", "cabinet", "shelf",
+    "slidebook", "flex", "flexcup", "hex", "lantern", "coin", "tissue", "bird", "dice", "money",
+];
+/// Arten mit Deckel (`lid` im Ergebnis)
+const LIDDED: [&str; 5] = ["closed", "lantern", "coin", "tissue", "bird"];
+const MAX: f64 = 100000.0;
+
+#[derive(Clone, Debug, PartialEq)]
+struct Opts {
+    w: f64,
+    d: f64,
+    h: f64,
+    inner: bool,
+    t: f64,
+    finger: f64,
+    kerf: f64,
+    kind: String,
+    nx: f64,
+    ny: f64,
+    overhang: f64,
+    shelves: f64,
+    radius: f64,
+    sides: f64,
+    tool: f64,
+}
+
+fn defaults() -> Opts {
+    Opts { w: 100.0, d: 80.0, h: 50.0, inner: false, t: 3.0, finger: 9.0, kerf: 0.1, kind: "closed".into(), nx: 1.0, ny: 2.0, overhang: 5.0, shelves: 2.0, radius: 15.0, sides: 6.0, tool: 0.0 }
+}
+
+pub struct BoxGen {
+    o: Opts,
+}
+
+impl Default for BoxGen {
+    fn default() -> Self {
+        BoxGen { o: defaults() }
+    }
+}
+
+fn is_flex(ty: &str) -> bool {
+    ty == "flex" || ty == "flexcup"
+}
+
+impl Opts {
+    /// wie read() im Fenster: Zahlen ab 0, ganze Zahlen gerundet, Grenzen, Fräser nur wo er etwas tut
+    fn norm(&self) -> Opts {
+        let mut o = self.clone();
+        for v in [&mut o.w, &mut o.d, &mut o.h, &mut o.t, &mut o.finger, &mut o.kerf, &mut o.nx, &mut o.ny, &mut o.overhang, &mut o.shelves, &mut o.radius, &mut o.sides, &mut o.tool] {
+            if !(v.is_finite() && *v >= 0.0) {
+                *v = 0.0;
+            }
+        }
+        o.nx = js_round(o.nx);
+        o.ny = js_round(o.ny);
+        o.shelves = 20f64.min(js_round(o.shelves));
+        o.sides = 3f64.max(12f64.min(js_round(o.sides)));
+        if is_flex(&o.kind) || o.kind == "money" {
+            o.tool = 0.0;
+        }
+        o
+    }
+    fn calc(&self) -> BoxOptions {
+        BoxOptions {
+            w: self.w,
+            d: self.d,
+            h: self.h,
+            inner: self.inner,
+            t: self.t,
+            finger: self.finger,
+            lid: LIDDED.contains(&self.kind.as_str()),
+            kerf: self.kerf,
+            kind: Some(self.kind.clone()),
+            nx: Some(self.nx),
+            ny: Some(self.ny),
+            overhang: Some(self.overhang),
+            shelves: Some(self.shelves),
+            radius: Some(self.radius),
+            sides: Some(self.sides),
+            tool: Some(self.tool),
+        }
+    }
+}
+
+/// Prüfungen der Maße ohne Platten – validSizes in boxw.rs
+fn valid_sizes(b: &Opts) -> bool {
+    if !(b.t > 0.0) {
+        return false;
+    }
+    let ty = b.kind.as_str();
+    if ty == "money" {
+        return if !b.inner { b.w.min(b.h) > 12.0 * b.t.max(3.0) } else { b.w.min(b.h) > 20.0 };
+    }
+    if b.w.min(b.d).min(b.h) <= if b.inner { 0.0 } else { 3.0 * b.t } {
+        return false;
+    }
+    let (_, _, hh) = outer_size(&b.calc());
+    if b.tool > 0.67 * b.t {
+        return false;
+    }
+    if (ty == "hingetop" || ty == "hingeduo") && hh < 6.0 * b.t {
+        return false;
+    }
+    if ty == "jewel" && hh < 9.0 * b.t + 3.0 {
+        return false;
+    }
+    if ty == "slide" && hh < 6.0 * b.t + 2.0 {
+        return false;
+    }
+    if is_flex(ty) && hh < 6.0 * b.t.max(2.0) + 8.0 {
+        return false;
+    }
+    true
+}
+
+/// Prüfungen mit den fertigen Platten – validPanels in boxw.rs
+fn valid_panels(b: &Opts, ps: &[Panel]) -> bool {
+    let ty = b.kind.as_str();
+    let has = |n: &str| ps.iter().any(|p| p.name == n);
+    if (ty == "hingetop" || ty == "hingeduo" || ty == "jewel") && !has("hingeLid") {
+        return false;
+    }
+    if ty == "hex" && !ps.iter().any(|p| p.name == "hexWall" && p.w >= 3.0 * b.t && p.h > 3.0 * b.t) {
+        return false;
+    }
+    if ty == "dice" && ps.iter().filter(|p| p.name == "ramp").count() < 2 {
+        return false;
+    }
+    if (ty == "cabinet" || ty == "slidebook") && !has("drPlate") {
+        return false;
+    }
+    true
+}
+
+impl Generator for BoxGen {
+    fn key(&self) -> &'static str {
+        "boxgen"
+    }
+    fn store_key(&self) -> &'static str {
+        "cnc_craft_box"
+    }
+    fn title_key(&self) -> &'static str {
+        "box.title"
+    }
+    fn desc_key(&self) -> Option<&'static str> {
+        Some("box.desc")
+    }
+    fn place_key(&self) -> &'static str {
+        "box.create"
+    }
+    fn reset(&mut self) {
+        self.o = defaults();
+    }
+    fn load(&mut self, saved: &str) {
+        let Ok(s) = serde_json::from_str::<Value>(saved) else { return };
+        let o = &mut self.o;
+        // take_nums der App: endlich und ≥ 0
+        for (k, v) in [("w", &mut o.w), ("d", &mut o.d), ("h", &mut o.h), ("t", &mut o.t), ("finger", &mut o.finger), ("kerf", &mut o.kerf), ("nx", &mut o.nx), ("ny", &mut o.ny),
+            ("overhang", &mut o.overhang), ("shelves", &mut o.shelves), ("radius", &mut o.radius), ("sides", &mut o.sides), ("tool", &mut o.tool)] {
+            take_num(&s, k, v, 0.0, f64::MAX);
+        }
+        take_bool(&s, "inner", &mut o.inner);
+        // Art: gespeicherte, sonst nach dem alten „lid“-Haken
+        let mut lid = true;
+        take_bool(&s, "lid", &mut lid);
+        let mut kind = if lid { "closed" } else { "open" }.to_string();
+        take_enum(&s, "type", &mut kind, &TYPES);
+        o.kind = kind;
+    }
+    fn save(&self) -> String {
+        let o = self.o.norm();
+        json!({
+            "w": o.w, "d": o.d, "h": o.h, "inner": o.inner, "t": o.t, "finger": o.finger, "lid": LIDDED.contains(&o.kind.as_str()), "kerf": o.kerf,
+            "type": o.kind, "nx": o.nx, "ny": o.ny, "overhang": o.overhang, "shelves": o.shelves, "radius": o.radius, "sides": o.sides, "tool": o.tool,
+        })
+        .to_string()
+    }
+    fn fields(&mut self, ui: &mut egui::Ui, c: &Ctx) {
+        let (tx, o) = (c.tx, &mut self.o);
+        pick(ui, tx, "bx-type", tx.t("box.type"), &mut o.kind, &TYPES, "box.type.");
+        hint(ui, tx.t(&format!("box.tdesc.{}", o.kind)));
+        let k = o.kind.clone();
+        let is = |l: &[&str]| l.contains(&k.as_str());
+        num(ui, tx.t("box.w"), &mut o.w, 0.0, MAX, 1.0, "mm");
+        if !is(&["hex", "money"]) {
+            num(ui, tx.t("box.d"), &mut o.d, 0.0, MAX, 1.0, "mm");
+        }
+        num(ui, tx.t("box.h"), &mut o.h, 0.0, MAX, 1.0, "mm");
+        check(ui, tx.t("box.inner"), &mut o.inner);
+        num(ui, tx.t("box.t"), &mut o.t, 0.5, MAX, 0.1, "mm");
+        if k != "money" {
+            num(ui, tx.t("box.finger"), &mut o.finger, 1.0, MAX, 0.5, "mm");
+        }
+        if is(&["tray", "traylid", "jewel"]) {
+            num(ui, tx.t("box.nx"), &mut o.nx, 0.0, 1000.0, 1.0, "");
+            num(ui, tx.t("box.ny"), &mut o.ny, 0.0, 1000.0, 1.0, "");
+        }
+        if is(&["drawer", "slidebook"]) {
+            num(ui, tx.t("box.overhang"), &mut o.overhang, 0.0, MAX, 1.0, "mm");
+        }
+        if is(&["shelf", "cabinet"]) {
+            num(ui, tx.t("box.shelves"), &mut o.shelves, 0.0, 20.0, 1.0, "");
+        }
+        if is(&["flex", "flexcup"]) {
+            num(ui, tx.t("box.radius"), &mut o.radius, 2.0, MAX, 1.0, "mm");
+        }
+        if k == "hex" {
+            num(ui, tx.t("box.sides"), &mut o.sides, 3.0, 12.0, 1.0, "");
+        }
+        if !is(&["flex", "flexcup", "money"]) {
+            num(ui, tx.t("box.tool"), &mut o.tool, 0.0, MAX, 0.5, "mm");
+        }
+        num(ui, tx.t("box.kerf"), &mut o.kerf, 0.0, MAX, 0.01, "mm");
+    }
+    fn build(&self, c: &Ctx) -> Out {
+        let (tx, b) = (c.tx, self.o.norm());
+        let ps = if valid_sizes(&b) { Some(box_panels(&b.calc())).filter(|ps| valid_panels(&b, ps)) } else { None };
+        let Some(ps) = ps else {
+            // Würfelturm: meist fehlt nur Höhe – sagen, wie viel (bei Innenmaßen ohne den Boden)
+            let need = if b.kind == "dice" { dice_min_height(&b.calc()) - if b.inner { b.t } else { 0.0 } } else { 0.0 };
+            let m = if need > b.h {
+                tx.tv("box.dice.minH", &[("h", js_num(need))])
+            } else if b.tool > 0.67 * b.t {
+                tx.t("fbx.err.toolThick")
+            } else {
+                tx.t("box.tooSmall")
+            };
+            return Out { warn: vec![m], ..Default::default() };
+        };
+        let (ow, od, oh) = outer_size(&b.calc());
+        let mut info = tx.tv("box.info", &[("n", ps.len().to_string()), ("w", to_fixed(ow, 1)), ("d", to_fixed(od, 1)), ("h", to_fixed(oh, 1))]);
+        if b.kind == "dice" {
+            let ramps = ps.iter().filter(|p| p.name == "ramp").count();
+            info.push_str(" · ");
+            info.push_str(&tx.tv("box.dice.angle", &[("a", js_num(js_round(dice_angle(&b.calc())))), ("n", ramps.to_string())]));
+        }
+        Out {
+            parts: panel_parts(&ps, &tx.t("box.title"), c.bed[0]),
+            // die Platten bleiben, wie sie in Reihen gerechnet sind (die App legt sie ab (10, 10) hin, hier in die Bettmitte)
+            layout: Layout::Keep,
+            info: vec![info, tx.t("box.hint")],
+            warn: Vec::new(),
+            done: tx.tv("box.done", &[("n", ps.len().to_string())]),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::texts::Texts;
+
+    fn ctx(tx: &Texts) -> Ctx<'_> {
+        Ctx { tx, bed: [400.0, 400.0], mode: "laser", tool_d: None }
+    }
+
+    #[test]
+    fn default_closed_box_has_six_panels_and_outer_size() {
+        let tx = Texts::new("en");
+        let mut g = BoxGen::default();
+        g.reset();
+        let o = g.build(&ctx(&tx));
+        // geschlossene Kiste: 6 Platten; Außenmaß = Eingabe (Innenmaße aus), 100 × 80 × 50
+        assert_eq!(o.parts.len(), 6);
+        assert!(o.info[0].contains("100.0") && o.info[0].contains("80.0") && o.info[0].contains("50.0"), "{}", o.info[0]);
+        // jede Platte: ein Umriss, nach außen geschnitten
+        assert!(o.parts.iter().all(|p| p.lines[0].mode == "outside" && p.lines[0].closed));
+        assert!(o.warn.is_empty());
+    }
+
+    #[test]
+    fn open_type_has_five_panels_and_bad_sizes_warn() {
+        let tx = Texts::new("en");
+        let mut g = BoxGen::default();
+        g.load(r#"{"type":"open"}"#);
+        assert_eq!(g.build(&ctx(&tx)).parts.len(), 5);
+        g.load(r#"{"w":5,"d":5,"h":5}"#);
+        let o = g.build(&ctx(&tx));
+        assert!(o.parts.is_empty() && o.warn.len() == 1);
+    }
+
+    #[test]
+    fn old_lid_flag_picks_the_type_and_texts_exist() {
+        let mut g = BoxGen::default();
+        g.load(r#"{"lid":false}"#);
+        assert_eq!(g.o.kind, "open");
+        g.load(r#"{"lid":true,"type":"nonsense"}"#);
+        assert_eq!(g.o.kind, "closed");
+        let mut keys: Vec<String> = TYPES.iter().flat_map(|k| [format!("box.type.{k}"), format!("box.tdesc.{k}")]).collect();
+        keys.extend(["box.type", "box.w", "box.d", "box.h", "box.inner", "box.t", "box.finger", "box.nx", "box.ny", "box.overhang", "box.shelves", "box.radius", "box.sides",
+            "box.tool", "box.kerf", "box.info", "box.hint", "box.tooSmall", "box.done", "box.dice.minH", "box.dice.angle", "fbx.err.toolThick"].map(String::from));
+        assert!(crate::gens::boxkit::missing(&keys).is_empty(), "{:?}", crate::gens::boxkit::missing(&keys));
+    }
+}
