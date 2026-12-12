@@ -86,6 +86,9 @@ mod texttool;
 mod cornertool;
 mod genedit;
 mod histst;
+// Verlauf-Leiste unter der Zeichenfläche: Art je Rückgängig-Schritt (histkind) und die Leiste selbst (histbar)
+mod histkind;
+mod histbar;
 mod trimtool;
 mod linkedw;
 mod serialrun;

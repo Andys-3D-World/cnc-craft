@@ -1682,6 +1682,30 @@ body.panel-resizing-v, body.panel-resizing-v * { cursor: row-resize !important; 
 .bed-move { font-size: 0.76rem; padding: 2px 4px; max-width: 170px; }
 .bed-rename { width: 120px; font-size: 0.78rem; padding: 2px 6px; }
 
+/* ---- Verlauf-Leiste unter der Zeichenfläche (src-ui/histbar.rs): ein Zeichen je Rückgängig-Schritt ---- */
+.hist-bar { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 6px 0 8px; background: var(--bg-panel); border-top: 1px solid var(--border-color); flex-shrink: 0; font-size: 0.76rem; color: var(--text-muted); }
+.hist-ico { display: inline-flex; flex-shrink: 0; color: var(--text-dim); }
+.hist-steps { position: relative; flex: 1; min-width: 0; height: 100%; display: flex; align-items: center; gap: 2px; overflow-x: auto; overflow-y: hidden; scrollbar-width: thin; }
+.hist-steps::-webkit-scrollbar { height: 4px; }
+.hist-step, .hist-x, .hist-show { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; padding: 0; border: 1px solid transparent; border-radius: 5px; background: transparent; color: var(--text-muted); cursor: pointer; }
+.hist-svg { display: inline-flex; pointer-events: none; }
+.hist-step:hover, .hist-x:hover, .hist-show:hover { background: rgba(255, 255, 255, 0.07); color: var(--text-main); }
+.hist-step.k-add { color: var(--color-success); }
+.hist-step.k-del { color: var(--color-danger); }
+.hist-step.k-move { color: var(--color-info); }
+.hist-step.k-edit { color: var(--color-warning); }
+.hist-step.k-props { color: #a98bff; }
+.hist-step.cur { border-color: var(--accent-color); background: var(--accent-glow); box-shadow: 0 0 0 1px var(--accent-color) inset; }
+.hist-step.undone { opacity: 0.35; }
+.hist-step.undone:hover { opacity: 0.8; }
+.hist-empty { margin-left: 4px; white-space: nowrap; color: var(--text-dim); }
+/* ausgeblendet: nur ein kleiner Knopf unten links auf der Zeichenfläche, über der Statuszeile (22 px, ovdraw.rs) */
+.hist-bar.off { height: 0; padding: 0; border: 0; position: relative; overflow: visible; }
+.hist-show { position: absolute; left: 6px; bottom: 28px; z-index: 2; background: var(--bg-panel); border-color: var(--border-color); opacity: 0.7; }
+.hist-show:hover { opacity: 1; }
+:root[data-theme="light"] .hist-step:hover, :root[data-theme="light"] .hist-x:hover, :root[data-theme="light"] .hist-show:hover { background: rgba(0, 0, 0, 0.06); }
+:root[data-theme="light"] .hist-step.k-props { color: var(--accent-color); }
+
 /* ---- Bildgravur ---- */
 .eng-box { width: 980px; max-width: calc(100vw - 32px); }
 .eng-file { font-size: 0.75rem; font-weight: 400; color: var(--text-muted); font-family: var(--font-mono); margin-left: 8px; }

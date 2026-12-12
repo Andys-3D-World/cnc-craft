@@ -25,6 +25,8 @@ struct Hist {
     /// verknüpfte Kopien: nach einer Aktion abgleichen (true = Formen geändert), nach Rückgängig auffrischen
     link_sync: JsValue,
     link_refresh: JsValue,
+    /// Werkzeuge des Fensters aus hist_init (für die Verlauf-Leiste: offenen Schritt übernehmen)
+    host: JsValue,
 }
 thread_local! {
     static H: RefCell<Hist> = RefCell::new(Hist {
@@ -34,6 +36,7 @@ thread_local! {
         tag_hook: JsValue::NULL,
         link_sync: JsValue::NULL,
         link_refresh: JsValue::NULL,
+        host: JsValue::NULL,
     });
 }
 fn with<T>(f: impl FnOnce(&mut Hist) -> T) -> T {
@@ -56,6 +59,16 @@ fn step(s: JsValue, tag: Option<JsValue>) -> JsValue {
     match tag {
         Some(t) => obj(&[("s", s), ("tag", t)]),
         None => obj(&[("s", s)]),
+    }
+}
+/// Art und Anzahl (k, n) gehören zum Übergang, nicht zur Richtung: beim Wechsel zwischen Rückgängig und Wiederholen
+/// mitnehmen (histbar.rs rechnet sie sonst neu)
+fn keep_kind(from: &JsValue, to: &JsValue) {
+    for k in ["k", "n"] {
+        let v = get(from, k);
+        if !v.is_undefined() {
+            set(to, k, v);
+        }
     }
 }
 fn slen(s: &JsValue) -> f64 {
@@ -87,6 +100,7 @@ pub fn hist_set_link_hooks(sync: JsValue, refresh: JsValue) {
 
 #[wasm_bindgen]
 pub fn hist_init(host: JsValue) -> Result<(), JsValue> {
+    with(|h| h.host = host.clone());
     let g = G(host);
     set_committed(shapes_json(&g)?);
     let w = web_sys::window().ok_or_else(|| terr("no window"))?;
@@ -104,6 +118,7 @@ pub fn hist_init(host: JsValue) -> Result<(), JsValue> {
     for ev in ["mouseup", "keyup", "change", "click"] {
         w.add_event_listener_with_callback_and_bool(ev, later.unchecked_ref(), true)?;
     }
+    crate::histbar::init();
     Ok(())
 }
 
@@ -128,6 +143,7 @@ fn checkpoint(g: &G) -> R<()> {
     }
     with(|h| h.redo.set_length(0));
     set_committed(now);
+    crate::histbar::changed();
     g.c("markDirty", &[])?;
     Ok(())
 }
@@ -148,6 +164,7 @@ pub fn hist_checkpoint_tagged(host: JsValue, tag: JsValue) -> Result<(), JsValue
     }
     with(|h| h.redo.set_length(0));
     set_committed(now);
+    crate::histbar::changed();
     g.c("markDirty", &[])?;
     Ok(())
 }
@@ -179,7 +196,10 @@ fn go(g: &G, back: bool) -> R<bool> {
     }
     let st = from.pop();
     let tag = get(&st, "tag");
-    to.push(&step(c, Some(tag.clone())));
+    let moved = step(c, Some(tag.clone()));
+    keep_kind(&st, &moved);
+    to.push(&moved);
+    crate::histbar::changed();
     let s = get(&st, "s");
     set_committed(s.clone());
     if tag.is_truthy() {
@@ -219,6 +239,7 @@ pub fn hist_take(host: JsValue) -> Result<JsValue, JsValue> {
         h.redo.set_length(0);
         (h.committed.clone(), u, r)
     });
+    crate::histbar::changed();
     Ok(obj(&[("committed", c), ("undo", u.into()), ("redo", r.into())]))
 }
 /// Verlauf übernehmen – ohne (oder wenn er nicht mehr zum Stand passt) neu beginnen
@@ -241,5 +262,47 @@ pub fn hist_put(host: JsValue, h: JsValue) -> Result<(), JsValue> {
         });
     }
     set_committed(now);
+    crate::histbar::changed();
     Ok(())
+}
+
+// ------------------------------------------------------------------ für die Verlauf-Leiste (histbar.rs)
+
+/// Alle Schritte (älteste zuerst; Schritt j führt von Stand j zu Stand j + 1) und die Stände dazwischen.
+/// `cur` = Anzahl der getanen Schritte = Nummer des jetzigen Stands
+pub(crate) struct Line {
+    pub steps: Vec<JsValue>,
+    pub states: Vec<JsValue>,
+    pub cur: usize,
+}
+pub(crate) fn line() -> Line {
+    with(|h| {
+        let (k, m) = (h.undo.length(), h.redo.length());
+        let mut steps = Vec::with_capacity((k + m) as usize);
+        let mut states = Vec::with_capacity((k + m + 1) as usize);
+        for e in h.undo.iter() {
+            states.push(get(&e, "s"));
+            steps.push(e);
+        }
+        states.push(h.committed.clone());
+        // Wiederholen: der oberste (letzte) Eintrag ist der nächste Stand
+        for j in (0..m).rev() {
+            let e = h.redo.get(j);
+            states.push(get(&e, "s"));
+            steps.push(e);
+        }
+        Line { steps, states, cur: k as usize }
+    })
+}
+/// (getane, alle) Schritte
+pub(crate) fn counts() -> (usize, usize) {
+    with(|h| (h.undo.length() as usize, (h.undo.length() + h.redo.length()) as usize))
+}
+/// Eine noch nicht übernommene Änderung jetzt als Schritt übernehmen (wie vor jedem Rückgängig)
+pub(crate) fn commit_pending() -> Result<(), JsValue> {
+    let host = with(|h| h.host.clone());
+    if host.is_null() {
+        return Ok(());
+    }
+    checkpoint(&G(host))
 }
