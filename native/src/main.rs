@@ -350,6 +350,30 @@ mod imgextra;
 #[allow(dead_code)]
 mod imagetrace;
 
+// Bibliothek (libtab.rs): Bild des Fräsers, Belastung, Material-Vorlagen für Laser und Plasma – wie die App
+#[path = "../../src-wasm/toolprofile.rs"]
+#[allow(dead_code)]
+mod toolprofile;
+#[cfg(test)]
+#[path = "../../src-wasm/toolsvg.rs"]
+#[allow(dead_code)]
+mod toolsvg;
+#[path = "../../src-tauri/src/calcops.rs"]
+#[allow(dead_code)]
+mod calcops;
+#[path = "../../src-tauri/src/heightmap.rs"]
+#[allow(dead_code)]
+mod heightmap;
+#[path = "../../src-tauri/src/rules.rs"]
+#[allow(dead_code)]
+mod rules;
+#[path = "../../src-wasm/laserpresets.rs"]
+#[allow(dead_code)]
+mod laserpresets;
+#[path = "../../src-wasm/plasmapresets.rs"]
+#[allow(dead_code)]
+mod plasmapresets;
+
 #[path = "../../src-tauri/src/plotter.rs"]
 #[allow(dead_code)]
 mod plotter;
@@ -387,6 +411,7 @@ mod mach;
 mod machtab;
 mod jobtab;
 mod libdata;
+mod libpresets;
 mod libtab;
 mod setuptab;
 mod natstore;
@@ -400,6 +425,7 @@ mod simtab;
 mod texts;
 mod textshape;
 mod textwin;
+mod toolpic;
 mod theme;
 mod view2d;
 
