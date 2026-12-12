@@ -8711,7 +8711,7 @@
   "tpl.warn.anchorinfo": "Ankerdraaipunt {a} mm boven het midden van het ankerrad.",
   "tpl.warn.span": "Het anker omvat te veel tanden – er wordt met een kleinere hoek gerekend. Omvat minder tanden of geef het wiel meer tanden.",
   "nat.title": "Proefversie zonder webweergave (Rust, egui + wgpu)",
-  "nat.trial": "Proefversie: alleen bekijken, tandwielgenerator en opslaan. Alleen de gewone app kan een machine aansturen.",
+  "nat.trial": "Proefversie: nog niet alles uit de normale app is er. De machinebesturing (alleen GRBL) is niet op een echte machine getest.",
   "nat.open": "Openen …",
   "nat.saveAs": "Opslaan als …",
   "nat.fit": "Heel bed",

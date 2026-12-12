@@ -161,6 +161,7 @@ impl Link {
         }
         self.job = None;
         self.state.clear();
+        (self.mpos, self.wpos, self.feed, self.spindle, self.firmware, self.alarm) = (None, None, None, None, None, None);
     }
 
     /// beim Beenden des Programms: wie `close`, aber wartet, bis der Halt angekommen ist

@@ -8711,7 +8711,7 @@
   "tpl.warn.anchorinfo": "Oś kotwicy {a} mm nad środkiem koła wychwytowego.",
   "tpl.warn.span": "Kotwica obejmuje za dużo zębów – przyjęto mniejszy kąt. Obejmij mniej zębów albo daj kołu więcej zębów.",
   "nat.title": "Wersja próbna bez widoku WWW (Rust, egui + wgpu)",
-  "nat.trial": "Wersja próbna: tylko podgląd, generator kół zębatych i zapis. Maszyną steruje tylko zwykła aplikacja.",
+  "nat.trial": "Wersja próbna: nie ma jeszcze wszystkiego z normalnej aplikacji. Sterowanie maszyną (tylko GRBL) nie było testowane na prawdziwej maszynie.",
   "nat.open": "Otwórz …",
   "nat.saveAs": "Zapisz jako …",
   "nat.fit": "Cały stół",

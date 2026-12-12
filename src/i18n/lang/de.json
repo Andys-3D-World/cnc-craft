@@ -8711,7 +8711,7 @@
   "tpl.warn.anchorinfo": "Anker-Drehpunkt {a} mm über der Mitte des Ankerrads.",
   "tpl.warn.span": "Der Anker umfasst zu viele Zähne – gerechnet wird mit einem kleineren Winkel. Weniger Zähne umfassen oder mehr Zähne am Rad nehmen.",
   "nat.title": "Probestück ohne Web-Ansicht (Rust, egui + wgpu)",
-  "nat.trial": "Probestück: nur Ansehen, Zahnrad-Generator und Speichern. Maschine steuern kann nur die normale App.",
+  "nat.trial": "Probestück: Noch nicht alles aus der normalen App ist da. Die Maschinensteuerung (nur GRBL) ist an keiner echten Maschine getestet.",
   "nat.open": "Öffnen …",
   "nat.saveAs": "Speichern unter …",
   "nat.fit": "Ganzes Bett",

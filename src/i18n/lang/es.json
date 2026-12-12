@@ -8711,7 +8711,7 @@
   "tpl.warn.anchorinfo": "Eje del áncora {a} mm por encima del centro de la rueda de escape.",
   "tpl.warn.span": "El áncora abarca demasiados dientes: se usa un ángulo menor. Abarca menos dientes o pon más dientes a la rueda.",
   "nat.title": "Prueba sin vista web (Rust, egui + wgpu)",
-  "nat.trial": "Prueba: solo ver, generador de engranajes y guardar. Solo la aplicación normal puede controlar una máquina.",
+  "nat.trial": "Versión de prueba: aún no está todo lo de la aplicación normal. El control de la máquina (solo GRBL) no se ha probado en una máquina real.",
   "nat.open": "Abrir …",
   "nat.saveAs": "Guardar como …",
   "nat.fit": "Mesa completa",

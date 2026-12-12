@@ -8711,7 +8711,7 @@
   "tpl.warn.anchorinfo": "Perno dell'ancora {a} mm sopra il centro della ruota di scappamento.",
   "tpl.warn.span": "L'ancora abbraccia troppi denti: si usa un angolo minore. Abbraccia meno denti o metti più denti alla ruota.",
   "nat.title": "Prova senza vista web (Rust, egui + wgpu)",
-  "nat.trial": "Prova: solo visualizzazione, generatore di ingranaggi e salvataggio. Solo l'app normale può comandare una macchina.",
+  "nat.trial": "Versione di prova: non c'è ancora tutto dell'app normale. Il controllo della macchina (solo GRBL) non è stato provato su una macchina reale.",
   "nat.open": "Apri …",
   "nat.saveAs": "Salva con nome …",
   "nat.fit": "Piano intero",

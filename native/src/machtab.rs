@@ -259,7 +259,7 @@ impl App {
                     })
                     .response
                     .on_hover_text(self.tx.t("m.portTip"));
-                if ui.add_sized([30.0, 22.0], egui::Button::new("🔍")).on_hover_text(self.tx.t("m.scanTip")).clicked() {
+                if theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(30.0, 22.0)), Some("search"), "", true).on_hover_text(self.tx.t("m.scanTip")).clicked() {
                     self.mui.ports = Link::ports();
                 }
             });
@@ -281,8 +281,8 @@ impl App {
                         .response
                         .on_hover_text(self.tx.t("m.baudTip"));
                 }
-                let label = format!("🔌 {}", self.tx.t("rp.connect"));
-                if theme::text_button(ui, &mut self.icons, Btn::Primary, Slot::Flow(vec2(half, 24.0)), None, &label, true).clicked() {
+                let label = self.tx.t("rp.connect");
+                if theme::text_button(ui, &mut self.icons, Btn::Primary, Slot::Flow(vec2(half, 24.0)), Some("plug"), &label, true).clicked() {
                     self.connect(ui.ctx().clone());
                 }
             });
@@ -415,15 +415,16 @@ impl App {
         }
         let gw = (w - 8.0) / 3.0;
         let mut clicked: Option<&str> = None;
-        let rows: [[(&str, String, &str); 3]; 2] = [
-            [("unlock", format!("🔓 {}", self.tx.t("m.unlock")), "m.unlockTip"), ("home", format!("⌂ {}", self.tx.t("m.home")), "m.homeTip"), ("reset", format!("⟲ {}", self.tx.t("m.reset")), "m.resetTip")],
-            [("zeroXY", "◎ XY=0".into(), "m.zeroXYTip"), ("zeroZ", "⊥ Z=0".into(), "m.zeroZTip"), ("gotoZero", "➜ 0,0".into(), "m.gotoZeroTip")],
+        // (Kennung, Symbol, Text, Hinweis) – Symbole aus src-wasm/icons.rs statt der Emojis der App (die Schrift hat keine)
+        let rows: [[(&str, &str, String, &str); 3]; 2] = [
+            [("unlock", "unlock", self.tx.t("m.unlock"), "m.unlockTip"), ("home", "home", self.tx.t("m.home"), "m.homeTip"), ("reset", "refresh", self.tx.t("m.reset"), "m.resetTip")],
+            [("zeroXY", "target", "XY=0".into(), "m.zeroXYTip"), ("zeroZ", "triangleDown", "Z=0".into(), "m.zeroZTip"), ("gotoZero", "pin", "0,0".into(), "m.gotoZeroTip")],
         ];
         for row in rows {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
-                for (id, label, tip) in row {
-                    let r = theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(gw, 26.0)), None, &label, true);
+                for (id, icon, label, tip) in row {
+                    let r = theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(gw, 26.0)), Some(icon), &label, true);
                     if r.on_hover_text(self.tx.t(tip)).clicked() {
                         clicked = Some(id);
                     }
