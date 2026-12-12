@@ -818,7 +818,7 @@ impl App {
         let middle = ui.input(|i| i.pointer.middle_down());
         let origin = ui.input(|i| i.pointer.press_origin());
         let tol = 6.0 / self.view.scale.max(1e-6) as f64;
-        if !pan && !middle && !self.edit_pick(ui, &resp, vr, tol) {
+        if !pan && !middle && !self.seam_input(ui, &resp, vr) && !self.edit_pick(ui, &resp, vr, tol) {
             match self.ed.tool {
                 Tool::Select => self.select_input(&resp, vr, mods, origin, tol),
                 Tool::Line => self.line_input(ui, &resp, vr),
@@ -1000,6 +1000,7 @@ impl App {
                 }
             }
         }
+        self.seam_overlay(&p, vr);
         self.edit2_overlay(&p, vr);
         match self.st.drag {
             Drag::Band(a, b) => {

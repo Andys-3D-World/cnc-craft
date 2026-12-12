@@ -139,6 +139,37 @@ impl Project {
         self.beds.len() - 1
     }
 
+    /// Feld eines Bettes in der Bett-Liste setzen (None = entfernen); legt die Liste an, falls es sie noch nicht gibt
+    pub fn set_bed_field(&mut self, i: usize, key: &str, v: Option<Value>) {
+        if let Some(o) = self.bed_entry_mut(i) {
+            match v {
+                Some(v) => {
+                    o.insert(key.into(), v);
+                }
+                None => {
+                    o.shift_remove(key);
+                }
+            }
+        }
+    }
+
+    /// Bett samt Formen entfernen (nicht das letzte); das aktive bleibt dasselbe Bett
+    pub fn remove_bed(&mut self, i: usize) {
+        if i >= self.beds.len() || self.beds.len() < 2 {
+            return;
+        }
+        self.ensure_bed_list();
+        self.beds.remove(i);
+        if let Some(Value::Array(list)) = self.data.get_mut("beds") {
+            if i < list.len() {
+                list.remove(i);
+            }
+        }
+        if i < self.active || self.active >= self.beds.len() {
+            self.active = self.active.saturating_sub(1);
+        }
+    }
+
     /// Haken „Fertig“ am aktiven Bett umschalten
     pub fn toggle_done(&mut self) {
         let i = self.active;

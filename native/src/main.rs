@@ -358,6 +358,25 @@ mod imagetrace;
 #[path = "../../src-tauri/src/longboard.rs"]
 #[allow(dead_code)]
 mod longboard;
+// Großes Teil in Stücke teilen (seamcore.rs, seamwin.rs)
+#[path = "../../src-tauri/src/seamsplit.rs"]
+#[allow(dead_code)]
+mod seamsplit;
+#[path = "../../src-tauri/src/splitpieces.rs"]
+#[allow(dead_code)]
+mod splitpieces;
+#[path = "../../src-tauri/src/splitbeam.rs"]
+#[allow(dead_code)]
+mod splitbeam;
+#[path = "../../src-tauri/src/rules.rs"]
+#[allow(dead_code)]
+mod rules;
+#[path = "../../src-tauri/src/heightmap.rs"]
+#[allow(dead_code)]
+mod heightmap;
+#[path = "../../src-tauri/src/linkedcopies.rs"]
+#[allow(dead_code)]
+mod linkedcopies;
 #[path = "../../src-tauri/src/plotter.rs"]
 #[allow(dead_code)]
 mod plotter;
@@ -398,6 +417,8 @@ mod jobtab;
 mod libdata;
 mod libtab;
 mod longwin;
+mod seamcore;
+mod seamwin;
 mod setuptab;
 mod natstore;
 mod project;
