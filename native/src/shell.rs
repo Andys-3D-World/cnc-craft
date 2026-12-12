@@ -1177,6 +1177,7 @@ impl App {
                 ui.set_width(body.width() - 8.0);
                 match (tab, self.st.rp_sub[tab]) {
                     (0, 0) => self.object_tab(ui),
+                    (1, 0) => self.job_tab(ui),
                     _ => self.note_box(ui, &self.tx.t("nat.notYet")),
                 }
             });
@@ -1184,7 +1185,7 @@ impl App {
         self.console(ui, cr);
     }
 
-    fn note_box(&self, ui: &mut egui::Ui, text: &str) {
+    pub(crate) fn note_box(&self, ui: &mut egui::Ui, text: &str) {
         let w = ui.available_width();
         let g = ui.painter().layout(text.to_string(), theme::font(10.14, W::Regular), MUTED, w - 28.0);
         let (rect, _) = ui.allocate_exact_size(vec2(w, g.size().y + 26.0), Sense::hover());

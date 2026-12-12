@@ -92,7 +92,7 @@ impl Project {
         self.bed_entry(i).and_then(|b| b.get("mode")).and_then(|m| m.as_str()).filter(|m| MODES.contains(m)).unwrap_or_else(|| self.file_mode())
     }
 
-    fn bed_entry(&self, i: usize) -> Option<&Value> {
+    pub fn bed_entry(&self, i: usize) -> Option<&Value> {
         if !self.split {
             return None;
         }

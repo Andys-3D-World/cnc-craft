@@ -8737,5 +8737,9 @@
   "nat.errOpen": "Cannot read the file: {e}",
   "nat.errSave": "Saving failed: {e}",
   "nat.lang": "Language",
-  "nat.notYet": "Not in the trial version yet – available in the normal app."
+  "nat.notYet": "Not in the trial version yet – available in the normal app.",
+  "nat.gc.refuse": "No G-code: the trial version cannot do this yet ({what}). Please make this G-code in the normal app.",
+  "nat.gc.settings": "Tools and settings from the normal app: {p}",
+  "nat.gc.noSettings": "No settings of the normal app found – default values are used.",
+  "nat.gc.badSettings": "Settings of the normal app could not be read ({e}): {p} – default values are used."
 }

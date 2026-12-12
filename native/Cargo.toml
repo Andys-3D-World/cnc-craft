@@ -13,8 +13,10 @@ publish = false
 eframe = { version = "0.38", default-features = false, features = ["wgpu", "default_fonts", "persistence", "wayland", "x11", "accesskit"] }
 bytemuck = { version = "1", features = ["derive"] }
 serde = { version = "1", features = ["derive"] }
-# Reihenfolge der Felder wie in JavaScript (Projektdateien, Formen)
-serde_json = { version = "1", features = ["preserve_order"] }
+# Reihenfolge der Felder wie in JavaScript (Projektdateien, Formen); Kommazahlen genau wie in src-tauri (G-Code)
+serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
+# G-Code-Kommentare ohne Akzente (jobtext.rs, wie src-tauri)
+unicode-normalization = "0.1"
 rfd = "0.18"
 pollster = "1"
 # gleiche Winkel-Rechnung wie die App (jsmath.rs, geargen.rs)

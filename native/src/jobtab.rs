@@ -1,0 +1,127 @@
+//! REITER „AUFTRAG“ → „Ausgabe“ wie in der App (rp-cam in src-wasm/rightpanel.rs): was entsteht (Maschinen-Art, Formen),
+//! „G-Code speichern“ und die Hinweise des letzten Laufs. Den G-Code macht gcode.rs mit denselben Rechnungen wie die App;
+//! Speichern wie exportGcodeToFile in src/cam.ts (Hinweise in die Konsole, Dialog, Meldung gcw.saved).
+//! Simulation, Kosten, eigene Zeilen und G-Code laden sind sichtbar, aber noch grau.
+use crate::gcode::{self, Job};
+use crate::project::is_back;
+use crate::settings::{Settings, Source};
+use crate::texts::plain;
+use crate::theme::{self, Btn, Slot, W};
+use crate::theme::{MUTED, WARNING};
+use crate::App;
+use eframe::egui::{self, vec2, Sense};
+
+/// Was der Reiter vom letzten Lauf zeigt (in egui gemerkt, damit App unverändert bleibt)
+#[derive(Clone, Default)]
+struct Shown {
+    /// Hinweis, woher die Einstellungen kommen
+    source: String,
+    /// (Warnung?, Text)
+    lines: Vec<(bool, String)>,
+}
+
+fn source_line(app: &App, s: &Source) -> String {
+    match s {
+        Source::Read(p) => app.tx.tv("nat.gc.settings", &[("p", p.display().to_string())]),
+        Source::Missing(_) => app.tx.t("nat.gc.noSettings"),
+        Source::Broken(p, e) => app.tx.tv("nat.gc.badSettings", &[("p", p.display().to_string()), ("e", e.clone())]),
+    }
+}
+
+impl App {
+    pub fn job_tab(&mut self, ui: &mut egui::Ui) {
+        let id = egui::Id::unique("nat-job-tab");
+        let mode = self.project.bed_mode(self.project.active).to_string();
+        theme::section(ui, &self.tx.t("rp.gcode"));
+        if mode == "lathe" || mode == "plotter" {
+            self.note_box(ui, &self.tx.t("nat.notYet"));
+            return;
+        }
+        let mut shown: Shown = ui.ctx().data(|d| d.get_temp(id)).unwrap_or_default();
+        if shown.source.is_empty() {
+            shown.source = source_line(self, &Settings::load().source);
+        }
+        // was entsteht: Maschinen-Art und Formen des aktiven Bettes
+        let n = self.project.shapes().iter().filter(|s| !is_back(s)).count();
+        let what = format!("{} · {}", self.tx.t(&format!("mode.{mode}")), self.tx.tv("reimp.n.shapes", &[("n", n.to_string())]));
+        ui.label(egui::RichText::new(what).font(theme::font(10.2, W::Semi)));
+        ui.add_space(4.0);
+
+        let w = ui.available_width();
+        let row = |ui: &mut egui::Ui, icons: &mut crate::icons::Icons, icon: &str, text: &str, enabled: bool| {
+            let (r, _) = ui.allocate_exact_size(vec2(w, 28.0), Sense::hover());
+            theme::text_button(ui, icons, Btn::Secondary, Slot::At(r), Some(icon), text, enabled)
+        };
+        for (icon, key, tip) in [("play", "rp.simulate", "rp.simulateTip"), ("cost", "cost.button", "cost.tip")] {
+            let t = self.tx.t(key);
+            row(ui, &mut self.icons, icon, &t, false).on_hover_text(format!("{}\n\n{}", self.tx.t(tip), self.tx.t("nat.notYet")));
+            ui.add_space(4.0);
+        }
+        let t = self.tx.t("rp.saveGcode");
+        if row(ui, &mut self.icons, "save", &t, true).on_hover_text(self.tx.t("rp.saveGcodeTip")).clicked() {
+            shown = self.save_gcode();
+        }
+        ui.add_space(4.0);
+        for (icon, key, tip) in [("puzzle", "glines.btn", "glines.tip"), ("open", "rp.loadGcode", "rp.loadGcodeTip")] {
+            let t = self.tx.t(key);
+            row(ui, &mut self.icons, icon, &t, false).on_hover_text(format!("{}\n\n{}", self.tx.t(tip), self.tx.t("nat.notYet")));
+            ui.add_space(4.0);
+        }
+
+        // Hinweise des letzten Laufs
+        if !shown.lines.is_empty() {
+            ui.add_space(4.0);
+            for (warn, l) in &shown.lines {
+                ui.label(egui::RichText::new(l).font(theme::font(9.6, W::Regular)).color(if *warn { WARNING } else { MUTED }));
+            }
+        }
+        ui.add_space(6.0);
+        ui.label(egui::RichText::new(&shown.source).font(theme::font(9.1, W::Regular)).color(MUTED));
+        ui.ctx().data_mut(|d| d.insert_temp(id, shown));
+    }
+
+    /// „G-Code speichern“ (exportGcodeToFile): Einstellungen der App neu lesen, G-Code machen, Hinweise in die Konsole,
+    /// dann der Speichern-Dialog
+    fn save_gcode(&mut self) -> Shown {
+        let settings = Settings::load();
+        let mut shown = Shown { source: source_line(self, &settings.source), lines: vec![] };
+        let made = Job { project: &self.project, settings: &settings, tx: &self.tx }.make();
+        let made = match made {
+            Ok(m) => m,
+            Err(r) => {
+                let msg = self.tx.tv("nat.gc.refuse", &[("what", r.what(&self.tx))]);
+                shown.lines.push((true, msg.clone()));
+                self.log(msg);
+                return shown;
+            }
+        };
+        let Some(text) = made.gcode else {
+            let msg = plain(&made.none);
+            shown.lines.push((true, msg.clone()));
+            self.log(msg);
+            return shown;
+        };
+        for w in &made.warnings {
+            let l = format!("{} {}", self.tx.t("log.warning"), plain(w));
+            shown.lines.push((true, l.clone()));
+            self.log(l);
+        }
+        for n in &made.notes {
+            shown.lines.push((false, plain(n)));
+            self.log(plain(n));
+        }
+        let name = gcode::file_name(&self.project, &self.tx);
+        let mut d = rfd::FileDialog::new().set_title(self.tx.t("rp.saveGcode")).add_filter(self.tx.t("stream.dlgFilter"), &gcode::EXTENSIONS).set_file_name(&name);
+        if let Some(dir) = self.path.as_ref().and_then(|p| p.parent()) {
+            d = d.set_directory(dir);
+        }
+        let Some(p) = d.save_file() else { return shown };
+        let msg = match std::fs::write(&p, text.as_bytes()) {
+            Ok(()) => self.tx.tv("gcw.saved", &[("p", p.display().to_string())]),
+            Err(e) => self.tx.tv("gcw.saveError", &[("e", e.to_string())]),
+        };
+        shown.lines.push((false, msg.clone()));
+        self.log(msg);
+        shown
+    }
+}

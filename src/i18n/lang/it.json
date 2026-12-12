@@ -8737,5 +8737,9 @@
   "nat.errOpen": "Impossibile leggere il file: {e}",
   "nat.errSave": "Salvataggio non riuscito: {e}",
   "nat.lang": "Lingua",
-  "nat.notYet": "Non ancora nella versione di prova – disponibile nell’app normale."
+  "nat.notYet": "Non ancora nella versione di prova – disponibile nell’app normale.",
+  "nat.gc.refuse": "Nessun G-code: la versione di prova non sa ancora farlo ({what}). Crea questo G-code nell’app normale.",
+  "nat.gc.settings": "Utensili e impostazioni dell’app normale: {p}",
+  "nat.gc.noSettings": "Nessuna impostazione dell’app normale trovata – si usano i valori di fabbrica.",
+  "nat.gc.badSettings": "Impossibile leggere le impostazioni dell’app normale ({e}): {p} – si usano i valori di fabbrica."
 }

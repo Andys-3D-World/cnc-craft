@@ -1,0 +1,974 @@
+//! G-CODE IM PROBESTÜCK – derselbe Weg wie „G-Code speichern“ in der App (src/cam.ts: generateGcodeFull, gcodePrep,
+//! innerGen, dann exportGcodeToFile), nur ohne Fenster und ohne JavaScript:
+//! - Werkzeuge, Laser-Ebenen, Plasma-Schnitte und Einstellungen aus der settings.json der App (settings.rs), sonst die
+//!   Werte ab Werk; die Listen der Projektdatei werden übernommen wie beim Öffnen (mergeProjectTools & Co.),
+//! - den Auftrag bauen dieselben Rust-Module wie in der App (milljob.rs, laserjob.rs, plasmajob.rs), den G-Code
+//!   millgcode.rs, lasergcode.rs, plasmagcode.rs, die Schritte danach gcodefinish.rs (Arc Fitting, Rohteil, eigene Zeilen,
+//!   Umrichter über M8),
+//! - Hinweise und Meldungen mit den Texten der App.
+//! Zwischen den Schritten gehen die Daten in der App durch JSON (JavaScript): `js_roundtrip` macht dasselbe mit den
+//! Zahlen (2.0 wird 2, -0 wird 0), sonst lesen die Module manche Werte anders.
+//!
+//! Was das Probestück noch nicht genauso kann, gibt KEINEN G-Code (Refusal) – nie einen anderen als die App:
+//! Drehbank, Plotter, Sperrzonen, Drehachse, zweiseitig fräsen, Bildgravur, andere Steuerungen als GRBL, Zoll,
+//! eine Datei je Werkzeug. Vergleich mit der App: Test unten gegen tests/fixtures/gcode-twins.json (gcode-fixtures.ts).
+use crate::project::{is_back, Project, MM_TO_PX};
+use crate::settings::Settings;
+use crate::texts::Texts;
+use crate::{cutdata, gcodefinish, gcodelines, jobtext, jsmath, lasergcode, laserjob, layercuts, magazine, millgcode, milljob};
+use crate::{plasmagcode, plasmajob, shapes, stockgrid, twosided};
+use serde_json::{json, Map, Number, Value};
+use unicode_normalization::UnicodeNormalization;
+
+/// Was das Probestück (noch) nicht kann. Dann gibt es keinen G-Code statt eines anderen als in der App.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Refusal {
+    /// Drehbank, Plotter: eigene Programme (lathe.rs, plotter.rs) – noch nicht eingebaut
+    Mode(String),
+    /// Sperrzonen (Spannpratzen): Eilfahrten anheben, Treffer melden – noch nicht eingebaut
+    KeepOut,
+    /// Drehachse (rotarywrap.rs und ihre Hinweise)
+    Rotary,
+    /// zweiseitig fräsen (Kopf, Passstifte, Zwiebelhaut-Material)
+    TwoSided,
+    /// Bildgravur: die Bilder rastert die App im Fenster
+    Images,
+    /// andere Steuerung als GRBL oder Zoll (Post-Prozessor): Name
+    Post(String),
+    /// eine Datei je Werkzeug
+    Split,
+}
+
+impl Refusal {
+    /// Was fehlt, in der Sprache der Oberfläche
+    pub fn what(&self, tx: &Texts) -> String {
+        match self {
+            Refusal::Mode(m) => tx.t(&format!("mode.{m}")),
+            Refusal::KeepOut => tx.t("sheet.zones"),
+            Refusal::Rotary => tx.t("rot.title"),
+            Refusal::TwoSided => tx.t("two.title"),
+            Refusal::Images => tx.t("eng.title"),
+            Refusal::Post(name) => format!("{}: {name}", tx.t("post.label")),
+            Refusal::Split => tx.t("post.toolsFiles"),
+        }
+    }
+}
+
+/// Ergebnis wie GcodeResult in cam.ts
+#[derive(Debug, Clone, Default)]
+pub struct Made {
+    /// None = kein G-Code (dann sagt `none`, warum – noGcodeMessage)
+    pub gcode: Option<String>,
+    pub warnings: Vec<String>,
+    pub notes: Vec<String>,
+    pub none: String,
+    /// so viele Werkzeug-Abschnitte (Fräse)
+    pub sections: usize,
+}
+
+/// Steuerungen mit eigenem Format (src-wasm/posts.rs, rewrite: true) – nur GRBL schreibt den Text unverändert
+const REWRITE_POSTS: [(&str, &str); 3] = [("linuxcnc", "LinuxCNC"), ("mach3", "Mach3"), ("mach4", "Mach4")];
+
+// ------------------------------------------------------------------ Texte wie t()/tMm() der App
+
+/// t(key, params) / tMm(key, params) in Millimetern: Text wie gespeichert, Platzhalter der Reihe nach
+fn tp(tx: &Texts, key: &str, params: &[(&str, String)]) -> String {
+    jobtext::fill(&tx.raw(key), params)
+}
+fn num_s(v: f64) -> String {
+    jsmath::js_num(v)
+}
+
+// ------------------------------------------------------------------ JavaScript-Werte
+
+/// JSON.parse(JSON.stringify(v)): ganze Kommazahlen werden ganze Zahlen, -0 wird 0 (wie über die Brücke der App)
+pub fn js_roundtrip(v: Value) -> Value {
+    match v {
+        Value::Number(n) if n.is_f64() => {
+            let f = n.as_f64().unwrap_or(0.0);
+            if f == 0.0 {
+                json!(0)
+            } else if f.fract() == 0.0 && f.abs() < 9.0e18 {
+                if f < 0.0 { Value::Number(Number::from(f as i64)) } else { Value::Number(Number::from(f as u64)) }
+            } else {
+                Value::Number(n)
+            }
+        }
+        Value::Array(a) => Value::Array(a.into_iter().map(js_roundtrip).collect()),
+        Value::Object(o) => Value::Object(o.into_iter().map(|(k, v)| (k, js_roundtrip(v))).collect()),
+        other => other,
+    }
+}
+/// Wahrheitswert wie in JavaScript (`if (v)`)
+fn truthy(v: Option<&Value>) -> bool {
+    match v {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(b)) => *b,
+        Some(Value::Number(n)) => n.as_f64().is_some_and(|f| f != 0.0 && !f.is_nan()),
+        Some(Value::String(s)) => !s.is_empty(),
+        Some(_) => true,
+    }
+}
+fn str_of<'a>(v: &'a Value, k: &str) -> Option<&'a str> {
+    v.get(k).and_then(Value::as_str)
+}
+fn id_of(v: &Value) -> Option<&str> {
+    str_of(v, "id")
+}
+/// JSON.parse(localStorage.getItem(key)) – nur wenn es da und JSON ist
+fn stored(st: &Settings, key: &str) -> Option<Value> {
+    st.json(key).map(js_roundtrip)
+}
+
+// ------------------------------------------------------------------ Listen (Werkzeuge, Ebenen, Schnitte)
+
+fn cut_data(job: Value) -> Value {
+    serde_json::from_value::<cutdata::Job>(js_roundtrip(job)).map(|j| cutdata::run(&j)).unwrap_or(Value::Null)
+}
+fn layer_cuts(job: Value) -> Value {
+    serde_json::from_value::<layercuts::Job>(js_roundtrip(job)).map(|j| layercuts::run(&j)).unwrap_or(Value::Null)
+}
+fn list(v: Value) -> Vec<Value> {
+    match js_roundtrip(v) {
+        Value::Array(a) => a,
+        _ => vec![],
+    }
+}
+
+/// Eine Liste der App (Werkzeuge, Laser-Ebenen oder Plasma-Schnitte) mit der gewählten Einstellung
+struct Lib {
+    items: Vec<Value>,
+    /// Stelle des gewählten Eintrags (activeTool, activeLayer, activeCut)
+    active: Option<usize>,
+    /// fortlaufend für neue Kennungen (die App nimmt Zufall bzw. die Uhrzeit – im G-Code steht keine Kennung)
+    next: usize,
+    /// keine gespeicherte Liste: die App legt die Liste ab Werk an und speichert dabei auch ihre Einstellungen ab Werk
+    /// (save() in laserLayers.ts / plasmaCuts.ts, bevor die gespeicherten Einstellungen gelesen werden)
+    reset: bool,
+}
+
+impl Lib {
+    fn get(&self, id: Option<&str>) -> Option<&Value> {
+        let id = id.filter(|i| !i.is_empty())?;
+        self.items.iter().find(|x| id_of(x) == Some(id))
+    }
+    /// leere Kennung ("x?" aus Rust) → eine neue, wie cleanListInRust
+    fn clean(&mut self, l: Vec<Value>) -> Vec<Value> {
+        l.into_iter()
+            .map(|mut e| {
+                if id_of(&e) == Some("x?") {
+                    e["id"] = json!(self.fresh("x"));
+                }
+                e
+            })
+            .collect()
+    }
+    fn fresh(&mut self, prefix: &str) -> String {
+        loop {
+            self.next += 1;
+            let id = format!("{prefix}n{}", self.next);
+            if self.get(Some(&id)).is_none() {
+                return id;
+            }
+        }
+    }
+    /// Projekt öffnen (mergeProjectTools / mergeProjectLayers / mergeProjectCuts): fehlende Einträge übernehmen; gleiche
+    /// Kennung mit anderen Werten → neue Kennung, die Formen werden umgehängt
+    fn merge(&mut self, incoming: Vec<Value>, kind: &str, prefix: &str, shapes: &mut [Value], fields: &[&str]) {
+        if incoming.is_empty() {
+            return;
+        }
+        let at = list(layer_cuts(json!({ "op": "same", "kind": kind, "own": self.items, "inc": incoming })));
+        for (i, e) in incoming.into_iter().enumerate() {
+            let old = id_of(&e).unwrap_or("").to_string();
+            let same = at.get(i).and_then(Value::as_i64).filter(|&k| k >= 0).and_then(|k| self.items.get(k as usize));
+            let new_id = match same {
+                Some(s) => id_of(s).unwrap_or("").to_string(),
+                None => {
+                    let id = if self.get(Some(&old)).is_some() { self.fresh(prefix) } else { old.clone() };
+                    let mut e = e;
+                    e["id"] = json!(id);
+                    self.items.push(e);
+                    id
+                }
+            };
+            if new_id != old {
+                for s in shapes.iter_mut() {
+                    for f in fields {
+                        // "cutData.toolId": Schnittwerte der Form (millProfiles.ts)
+                        let slot = match f.split_once('.') {
+                            Some((a, b)) => s.get_mut(a).filter(|x| x.is_object()).and_then(|x| x.get_mut(b)),
+                            None => s.get_mut(*f),
+                        };
+                        if let Some(v) = slot.filter(|v| v.as_str() == Some(old.as_str())) {
+                            *v = json!(new_id);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Werkzeug-Bibliothek (initToolLibrary): gespeicherte Liste, sonst zwei Fräser ab Werk; gewählt = gespeicherte Kennung
+fn tool_lib(st: &Settings, tx: &Texts) -> Lib {
+    let mut lib = Lib { items: vec![], active: None, next: 0, reset: false };
+    if let Some(raw @ Value::Array(_)) = stored(st, "cnc_craft_tool_library") {
+        let l = list(cut_data(json!({ "op": "tools", "raw": raw })));
+        lib.items = lib.clean(l);
+    }
+    if lib.items.is_empty() {
+        lib.items = list(cut_data(json!({ "op": "defaultTools", "names": [tx.raw("lib.default1"), tx.raw("lib.default2")], "ramp": 3 })));
+    }
+    let want = st.get("cnc_craft_active_tool_id");
+    lib.active = want.and_then(|w| lib.items.iter().position(|x| id_of(x) == Some(w.as_str()))).or((!lib.items.is_empty()).then_some(0));
+    lib
+}
+fn tool_incoming(raw: Option<&Value>) -> Vec<Value> {
+    match raw {
+        Some(v @ Value::Array(_)) => list(cut_data(json!({ "op": "tools", "raw": v }))),
+        _ => vec![],
+    }
+}
+
+/// Laser-Ebenen (initLaserLayers): gespeicherte Liste, sonst drei ab Werk; gewählt = gespeichert, sonst L1, sonst die erste
+fn laser_lib(st: &Settings, tx: &Texts) -> Lib {
+    let mut lib = Lib { items: vec![], active: None, next: 0, reset: false };
+    if let Some(raw @ Value::Array(_)) = stored(st, "cnc_craft_laser_layers") {
+        let l = list(layer_cuts(json!({ "op": "laser", "raw": raw })));
+        lib.items = lib.clean(l);
+    }
+    if lib.items.is_empty() {
+        let names = [tx.raw("laser.defEngrave"), tx.raw("laser.defMark"), tx.raw("laser.defCut")];
+        lib.items = list(layer_cuts(json!({ "op": "laserDefaults", "names": names })));
+        lib.reset = true;
+    }
+    let want = st.get("cnc_craft_active_laser_layer");
+    let find = |id: &str| lib.items.iter().position(|x| id_of(x) == Some(id));
+    lib.active = want.as_deref().and_then(find).or_else(|| find("L1")).or((!lib.items.is_empty()).then_some(0));
+    lib
+}
+/// Plasma-Schnitte (initPlasmaCuts)
+fn plasma_lib(st: &Settings, tx: &Texts) -> Lib {
+    let mut lib = Lib { items: vec![], active: None, next: 0, reset: false };
+    if let Some(raw @ Value::Array(_)) = stored(st, "cnc_craft_plasma_cuts") {
+        let l = list(layer_cuts(json!({ "op": "plasma", "raw": raw })));
+        lib.items = lib.clean(l);
+    }
+    if lib.items.is_empty() {
+        let names = [tx.raw("plasma.def2"), tx.raw("plasma.def4"), tx.raw("plasma.def6")];
+        lib.items = list(layer_cuts(json!({ "op": "plasmaDefaults", "names": names })));
+        lib.reset = true;
+    }
+    let want = st.get("cnc_craft_active_plasma_cut");
+    lib.active = want.and_then(|w| lib.items.iter().position(|x| id_of(x) == Some(w.as_str()))).or((!lib.items.is_empty()).then_some(0));
+    lib
+}
+fn layer_incoming(raw: Option<&Value>, op: &str) -> Vec<Value> {
+    match raw {
+        Some(v @ Value::Array(_)) => list(layer_cuts(json!({ "op": op, "raw": v }))),
+        _ => vec![],
+    }
+}
+
+/// Object.assign(defaults, rust(op)) – Einstellungen von Laser/Plasma (nur die Felder, die Rust übernimmt)
+fn assign(mut base: Value, add: Value) -> Value {
+    if let (Some(b), Value::Object(a)) = (base.as_object_mut(), add) {
+        for (k, v) in a {
+            b.insert(k, v);
+        }
+    }
+    base
+}
+
+// ------------------------------------------------------------------ Material-Platte (stock.ts)
+
+struct Plate {
+    grid: stockgrid::Grid,
+    used: Vec<u8>,
+    w: f64,
+    h: f64,
+    thick: f64,
+    own: bool,
+}
+
+/// Gespeicherte Platte der Maschinen-Art und des Bettes (getStock); ohne = frei, kein Rohteil
+fn plate(st: &Settings, mode: &str, bed: usize) -> Option<Plate> {
+    let key = format!("cnc_craft_stock_{mode}{}", if bed > 0 { format!("_bed{bed}") } else { String::new() });
+    let d = stockgrid::plate_read(&st.get(&key)?, 20);
+    let n = |k: &str| d.get(k).and_then(Value::as_f64).unwrap_or(f64::NAN);
+    let (cols, rows) = (d.get("cols")?.as_u64()? as usize, d.get("rows")?.as_u64()? as usize);
+    let used = stockgrid::decode(d.get("used").and_then(Value::as_str).unwrap_or(""), cols * rows);
+    Some(Plate {
+        grid: stockgrid::Grid { cols, rows, cell: n("cell"), x: n("x"), y: n("y") },
+        used,
+        w: n("w"),
+        h: n("h"),
+        thick: n("thick"),
+        own: d.get("own") == Some(&Value::Bool(true)),
+    })
+}
+impl Plate {
+    fn has_used(&self) -> bool {
+        self.used.iter().any(|&u| u != 0)
+    }
+    /// Liegt die Form mit Rand R auf verbrauchter Fläche? (shapeOnUsedArea, Zellen aus stockgrid.rs)
+    fn on_used(&self, shape: &Value, big_r: f64) -> bool {
+        let plain = if str_of(shape, "type") == Some("image") {
+            let mut o = Map::new();
+            for k in ["id", "type", "x", "y", "w", "h"] {
+                if let Some(v) = shape.get(k) {
+                    o.insert(k.into(), v.clone());
+                }
+            }
+            Value::Object(o)
+        } else {
+            shape.clone()
+        };
+        let cells = stockgrid::footprint_flat(&js_roundtrip(plain), &self.grid, big_r);
+        let (cols, rows) = (self.grid.cols as i32, self.grid.rows as i32);
+        cells.chunks(2).any(|c| c[0] >= 0 && c[1] >= 0 && c[0] < cols && c[1] < rows && self.used[(c[1] * cols + c[0]) as usize] != 0)
+    }
+}
+
+/// +v.toFixed(2) als Text (fitWarnings)
+fn mm2(v: f64) -> String {
+    num_s(jsmath::to_fixed(v, 2).parse::<f64>().unwrap_or(f64::NAN))
+}
+
+// ------------------------------------------------------------------ der Auftrag
+
+/// Alles, was „G-Code speichern“ für das aktive Bett braucht
+pub struct Job<'a> {
+    pub project: &'a Project,
+    pub settings: &'a Settings,
+    pub tx: &'a Texts,
+}
+
+/// Meldung, wenn Rust einen Auftrag nicht rechnen kann (refusalText in src/gcodeRust.ts)
+fn refusal_text(why: &str, tx: &Texts) -> String {
+    if why.contains("image is not loaded") {
+        return tx.raw("gcw.imageLoading");
+    }
+    if why.contains("not a number") {
+        return tx.raw("gcw.notNumber");
+    }
+    let clean: String = why.chars().filter(|c| c.is_ascii_alphanumeric() || " _.:,=/()+-".contains(*c)).take(160).collect();
+    tp(tx, "gcw.rustNo", &[("why", clean)])
+}
+
+/// Hinweise aus Rust ({key, p}) in Sätze (tr in cam.ts)
+fn warn_texts(ws: Option<&Value>, tx: &Texts) -> Vec<String> {
+    ws.and_then(Value::as_array)
+        .map(|l| {
+            l.iter()
+                .map(|w| {
+                    let p: Vec<(String, String)> = w
+                        .get("p")
+                        .and_then(Value::as_array)
+                        .map(|ps| {
+                            ps.iter()
+                                .filter_map(|x| Some((x.get(0)?.as_str()?.to_string(), x.get(1).map(jobtext::js_string).unwrap_or_default())))
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    let refs: Vec<(&str, String)> = p.iter().map(|(k, v)| (k.as_str(), v.clone())).collect();
+                    tp(tx, str_of(w, "key").unwrap_or(""), &refs)
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Antwort des G-Code-Teils (RustInner in cam.ts)
+enum Inner {
+    /// G-Code (None = nichts zu tun), Hinweise, Werkzeug-Abschnitte
+    Ok(Option<String>, Vec<String>, usize),
+    /// Rust kann es nicht: der Grund
+    No(String),
+}
+
+/// Ist ein Text „etwas“ (someText in cam.ts)?
+fn some_text(v: &Value) -> bool {
+    v.as_str().is_some_and(|s| !s.trim().is_empty())
+}
+
+impl Job<'_> {
+    fn t(&self, key: &str) -> String {
+        self.tx.raw(key)
+    }
+
+    /// Den G-Code des aktiven Bettes machen, wie „G-Code speichern“ in der App. Err = das kann das Probestück noch nicht
+    pub fn make(&self) -> Result<Made, Refusal> {
+        let p = self.project;
+        let st = self.settings;
+        let mode = p.bed_mode(p.active).to_string();
+        let (mill, laser, plasma) = (mode == "mill", mode == "laser", mode == "plasma");
+        if !(mill || laser || plasma) {
+            return Err(Refusal::Mode(mode));
+        }
+        // Steuerung (post/postSetting.ts): nur Fräse; GRBL in mm schreibt den Text unverändert
+        let post = stored(st, "cnc_craft_post").filter(Value::is_object).unwrap_or(json!({}));
+        let split = mill && post.get("split") == Some(&Value::Bool(true));
+        if mill {
+            if let Some((_, name)) = REWRITE_POSTS.iter().find(|(id, _)| str_of(&post, "id") == Some(*id)) {
+                return Err(Refusal::Post(name.to_string()));
+            }
+            if post.get("inch") == Some(&Value::Bool(true)) {
+                return Err(Refusal::Post(self.t("post.unitInch")));
+            }
+        }
+        let rotary_on = stored(st, "cnc_craft_rotary").and_then(|r| r.get("on").cloned()) == Some(Value::Bool(true));
+        // zweiseitig: Bett-Einstellung, nur Fräse ohne Drehachse (activeSetup in twoSidedJob.ts)
+        let two = mill && !rotary_on && p.bed_entry(p.active).and_then(|b| b.get("twoSided")).and_then(twosided::clean_setup).is_some_and(|s| s.on);
+        if two {
+            return Err(Refusal::TwoSided);
+        }
+        if rotary_on && !plasma {
+            return Err(Refusal::Rotary);
+        }
+
+        // ---- die Formen: wie nach dem Öffnen (Listen übernehmen, Formen umhängen), nur die Vorderseite
+        let mut all: Vec<Value> = p.beds.iter().flatten().cloned().collect();
+        let mut tools = tool_lib(st, self.tx);
+        let mut layers = laser_lib(st, self.tx);
+        let mut cuts = plasma_lib(st, self.tx);
+        tools.merge(tool_incoming(p.data.get("tools")), "tools", "t", &mut all, &["toolId", "cutData.toolId"]);
+        layers.merge(layer_incoming(p.data.get("laserLayers"), "laser"), "laser", "L", &mut all, &["laserLayerId"]);
+        cuts.merge(layer_incoming(p.data.get("plasmaCuts"), "plasma"), "plasma", "P", &mut all, &["plasmaCutId"]);
+        let start: usize = p.beds[..p.active].iter().map(Vec::len).sum();
+        let view: Vec<Value> = all[start..start + p.beds[p.active].len()].iter().filter(|s| !is_back(s)).cloned().collect();
+
+        // Sperrzonen werden nie geschnitten; beim Fräsen heben sie Eilfahrten an – das fehlt hier noch
+        if mill && view.iter().any(|s| truthy(s.get("keepOut"))) {
+            return Err(Refusal::KeepOut);
+        }
+        let shapes: Vec<Value> = view.into_iter().filter(|s| !truthy(s.get("keepOut")) && !truthy(s.get("noMill"))).collect();
+
+        // ---- verbrauchte Fläche (Material-Platte)
+        let opts = stored(st, "cnc_craft_stock_options").filter(Value::is_object).unwrap_or(json!({}));
+        let margin = Some(jobtext::js_number(opts.get("margin"))).filter(|m| m.is_finite() && *m >= 0.0).unwrap_or(2.0);
+        let skip_used = opts.get("skipUsed").and_then(Value::as_bool).unwrap_or(true);
+        let plate = plate(st, &mode, p.active);
+        let used_area = plate.as_ref().is_some_and(Plate::has_used);
+        let radius = |s: &Value| -> f64 {
+            if laser {
+                0.15
+            } else if plasma {
+                let c = cuts.get(str_of(s, "plasmaCutId")).or_else(|| cuts.active.map(|i| &cuts.items[i]));
+                let k = c.map(|c| jobtext::js_number(c.get("kerf"))).filter(|k| *k != 0.0 && !k.is_nan()).unwrap_or(1.5);
+                k / 2.0
+            } else {
+                let tl = tools.get(str_of(s, "toolId")).or_else(|| tools.active.map(|i| &tools.items[i]));
+                let d = tl.map(|t| jobtext::js_number(t.get("diameter"))).filter(|d| *d != 0.0 && !d.is_nan()).unwrap_or(3.0);
+                d / 2.0
+            }
+        };
+        let on_used = |s: &Value| plate.as_ref().is_some_and(|pl| pl.on_used(s, 2.0 * radius(s) + margin));
+        let mut skipped = vec![false; shapes.len()];
+        if skip_used && used_area {
+            let mut groups: Vec<&str> = vec![];
+            for (i, s) in shapes.iter().enumerate() {
+                if on_used(s) {
+                    skipped[i] = true;
+                    if let Some(g) = str_of(s, "groupId").filter(|g| !g.is_empty()) {
+                        groups.push(g);
+                    }
+                }
+            }
+            for (i, s) in shapes.iter().enumerate() {
+                if str_of(s, "groupId").is_some_and(|g| !g.is_empty() && groups.contains(&g)) {
+                    skipped[i] = true;
+                }
+            }
+        }
+        let n_skipped = skipped.iter().filter(|&&x| x).count();
+        let all_skipped = n_skipped > 0 && n_skipped == shapes.len();
+        let used: Vec<Value> = shapes.iter().zip(&skipped).filter(|(_, &k)| !k).map(|(s, _)| s.clone()).collect();
+        if laser && used.iter().any(|s| str_of(s, "type") == Some("image")) {
+            return Err(Refusal::Images);
+        }
+
+        // ---- eigene Zeilen, Umrichter über M8
+        let notes = [format!("({})", jobtext::ascii(&self.t("gc.own"))), format!("({})", jobtext::ascii(&self.t("gc.ownEnd")))];
+        // Ok(None) = keine, Err = von Hand verändert und nicht brauchbar (own_lines in src-wasm/lib.rs)
+        let own: Option<Result<gcodelines::Own, ()>> = st.get("cnc_craft_gcode_lines").filter(|r| !r.is_empty()).and_then(|raw| match gcodelines::stored(&raw, &mode) {
+            Ok(None) => None,
+            Ok(Some(mut o)) => {
+                o.notes = notes.to_vec();
+                Some(Ok(o))
+            }
+            Err(()) => Some(Err(())),
+        });
+        let spindle = st
+            .get("cnc_craft_mill_spindle")
+            .filter(|r| mill && !r.is_empty())
+            .map(|raw| json!({ "raw": raw, "on": self.t("gc.vfdOn"), "off": self.t("gc.vfdOff"), "spinUp": self.t("gc.spinUp") }));
+
+        // ---- der G-Code der Formen
+        let inner = self.inner(&mode, &used, &tools, &layers, &cuts, own.as_ref().and_then(|o| o.as_ref().ok()));
+        let mut made = Made::default();
+        let (mut g, sections) = match inner {
+            Inner::No(why) if why == "only images" || why == "no shapes" => {
+                let images = used.iter().filter(|s| str_of(s, "type") == Some("image")).count();
+                let folds = if plasma { used.iter().filter(|s| str_of(s, "type") != Some("image") && truthy(s.get("foldLine"))).count() } else { 0 };
+                if images > 0 {
+                    made.warnings.push(tp(self.tx, "img.onlyLaser", &[("n", images.to_string())]));
+                }
+                if folds > 0 {
+                    made.warnings.push(tp(self.tx, "fold.plasmaSkipped", &[("n", folds.to_string())]));
+                }
+                (None, 0)
+            }
+            Inner::No(why) => {
+                // refuse() in cam.ts: eine Meldung, kein G-Code, keine Hinweise zur Platte
+                made.warnings = vec![refusal_text(&why, self.tx)];
+                made.none = made.warnings[0].clone();
+                return Ok(made);
+            }
+            Inner::Ok(gcode, warnings, sections) => {
+                made.warnings = warnings;
+                (gcode, sections)
+            }
+        };
+        made.sections = sections;
+
+        // ---- Schritte danach (gcodefinish.rs) und ihre Hinweise
+        let plate_own = plate.as_ref().filter(|pl| pl.own);
+        let fit = plate_own.map(|pl| {
+            let boxes: Vec<Value> = used
+                .iter()
+                .filter_map(|s| shapes::shape_bounds(s))
+                .map(|b| json!({ "x0": b.min_x / MM_TO_PX, "y0": b.min_y / MM_TO_PX, "x1": b.max_x / MM_TO_PX, "y1": b.max_y / MM_TO_PX }))
+                .collect();
+            json!({ "boxes": boxes, "stock": { "x": pl.grid.x, "y": pl.grid.y, "w": pl.w, "h": pl.h } })
+        });
+        if let Some(inner_g) = g.take() {
+            let arc = stored(st, "cnc_craft_arc_fit").filter(Value::is_object).unwrap_or(json!({}));
+            let arc_on = mill && arc.get("on") == Some(&Value::Bool(true));
+            let tol = Some(jobtext::js_number(arc.get("tol"))).filter(|t| t.is_finite() && *t > 0.0).map_or(0.01, |t| t.clamp(0.001, 0.1));
+            let own_ok = own.as_ref().and_then(|o| o.as_ref().ok());
+            let steps = json!({
+                "arc": if arc_on { json!({ "tol": tol }) } else { Value::Null },
+                "keep": null,
+                "rotary": null,
+                "fit": fit.clone().unwrap_or(Value::Null),
+                "own": own_ok.map(|o| json!(o)).unwrap_or(Value::Null),
+                "spindle": spindle.clone().unwrap_or(Value::Null),
+            });
+            let any = steps.as_object().is_some_and(|o| o.values().any(|v| !v.is_null()));
+            let r = if any {
+                match serde_json::from_value::<gcodefinish::Steps>(js_roundtrip(steps)) {
+                    Ok(parsed) => Some(js_roundtrip(gcodefinish::finish(inner_g.clone(), &parsed))),
+                    // ohne die Schritte kein G-Code (die App bricht dann ab)
+                    Err(e) => {
+                        made.warnings = vec![refusal_text(&format!("gcode_finish: {e}"), self.tx)];
+                        made.none = made.warnings[0].clone();
+                        made.notes.clear();
+                        return Ok(made);
+                    }
+                }
+            } else {
+                None
+            };
+            let mut out = Some(inner_g);
+            if let Some(r) = &r {
+                let a = &r["arc"];
+                if truthy(a.get("arcs")) {
+                    let (before, after) = (a["before"].as_f64().unwrap_or(0.0), a["after"].as_f64().unwrap_or(0.0));
+                    let pct = jsmath::js_round((1.0 - after / before) * 100.0);
+                    made.notes.push(tp(
+                        self.tx,
+                        "arc.result",
+                        &[("before", num_s(before)), ("after", num_s(after)), ("arcs", num_s(a["arcs"].as_f64().unwrap_or(0.0))), ("pct", num_s(pct))],
+                    ));
+                }
+                out = r["gcode"].as_str().map(String::from);
+            }
+            g = out;
+            // Hinweise zur Platte, zum Rohteil und zu den eigenen Zeilen (finish in gcodePrep)
+            if n_skipped > 0 && !all_skipped {
+                made.warnings.push(tp(self.tx, "stock.skipped", &[("n", n_skipped.to_string())]));
+            } else if g.is_some() && used_area {
+                let bad = shapes.iter().filter(|s| on_used(s)).count();
+                if bad > 0 {
+                    made.warnings.push(tp(self.tx, "stock.gcodeWarn", &[("n", bad.to_string())]));
+                }
+            }
+            if let (Some(_), Some(f), Some(pl)) = (&g, r.as_ref().map(|r| &r["fit"]).filter(|f| f.is_object()), plate_own) {
+                let outside = f["outside"].as_f64().unwrap_or(0.0);
+                if outside != 0.0 {
+                    made.warnings.push(tp(self.tx, "stock.outside", &[("n", num_s(outside)), ("w", mm2(pl.w)), ("h", mm2(pl.h))]));
+                }
+                let deep = -f["deepest"].as_f64().unwrap_or(0.0);
+                if mill && pl.thick > 0.0 && deep > pl.thick + 1.0 {
+                    made.warnings.push(tp(self.tx, "stock.tooDeep", &[("z", mm2(deep)), ("t", mm2(pl.thick)), ("d", mm2(deep - pl.thick))]));
+                }
+            }
+            if g.is_some() {
+                match &own {
+                    Some(Ok(_)) => made.notes.push(self.t("glines.in")),
+                    Some(Err(())) => made.warnings.push(self.t("glines.bad")),
+                    None => {}
+                }
+            }
+        } else if n_skipped > 0 && !all_skipped {
+            made.warnings.push(tp(self.tx, "stock.skipped", &[("n", n_skipped.to_string())]));
+        }
+        made.gcode = g;
+        if made.gcode.is_none() {
+            made.none = if all_skipped { self.t("stock.allSkipped") } else { made.warnings.first().cloned().unwrap_or_else(|| self.t("gcw.noObjects")) };
+        } else if split && made.sections > 1 {
+            return Err(Refusal::Split);
+        }
+        Ok(made)
+    }
+
+    /// Der G-Code der Formen (innerGen in cam.ts)
+    fn inner(&self, mode: &str, shapes: &[Value], tools: &Lib, layers: &Lib, cuts: &Lib, own: Option<&gcodelines::Own>) -> Inner {
+        if shapes.is_empty() {
+            return Inner::No("no shapes".into());
+        }
+        let p = self.project;
+        let bed = json!({ "w": p.bed[0], "h": p.bed[1] });
+        let tx = self.tx;
+        let map = |keys: &[&str], f: &dyn Fn(&str) -> String| -> Value { Value::Object(keys.iter().map(|k| (k.to_string(), json!(f(k)))).collect()) };
+        if mode == "laser" {
+            let st = self.settings;
+            let mut settings = json!({ "sMax": 1000, "dynamic": true, "avoidCut": false, "optimizeOrder": true, "shareCuts": false, "cornerPower": false,
+                "cornerAccel": 1000, "cornerMin": 20, "kerf": 0, "scanOffsets": [] });
+            if let Some(s) = stored(st, "cnc_craft_laser_settings").filter(|_| !layers.reset) {
+                settings = assign(settings, layer_cuts(json!({ "op": "laserSet", "s": s, "load": true })));
+            }
+            const TEXTS: [&str; 21] = ["gc.unitMm", "gc.absolute", "lgc.header", "lgc.m4", "lgc.m3", "lgc.zUp", "lgc.airOn", "lgc.pass", "lgc.fill", "gc.orderOpt",
+                "lgc.zDown", "lgc.leadIn", "gc.tab", "lgc.zBack", "lgc.airOff", "lgc.laserOff", "gc.park", "gc.end", "gc.avoid", "lgc.layer", "lgc.image"];
+            const WARN: [&str; 6] = ["lgw.openNoFill", "lgw.ringRest", "lgw.tooManyLines", "lgw.zStep", "cut.startInTab", "tcard.w.zJob"];
+            let modes = ["line", "fill", "fill+line"].map(|m| format!("laser.mode.{m}"));
+            let args = json!({
+                "shapes": shapes, "layers": layers.items, "active": layers.active.map(|i| layers.items[i].clone()), "settings": settings, "bed": bed,
+                "tmm": map(&TEXTS, &|k| tx.raw(k)),
+                "t": Value::Object(modes.iter().map(|k| (k.clone(), json!(tx.raw(k)))).collect()),
+                "warnTexts": map(&WARN, &|k| tx.raw(k)),
+                "record": false,
+            });
+            let r = match laserjob::run(&js_roundtrip(args)) {
+                Ok(r) => js_roundtrip(r),
+                Err(e) => return Inner::No(format!("job failed: Error: {e}")),
+            };
+            let Some(mut job) = r.get("job").filter(|j| j.is_object()).cloned() else {
+                return Inner::No(str_of(&r, "no").unwrap_or("no job").to_string());
+            };
+            if let Some(o) = own.filter(|o| !o.between.is_empty()) {
+                let between: Vec<String> = std::iter::once(o.notes[0].clone()).chain(o.between.iter().cloned()).chain(std::iter::once(o.notes[1].clone())).collect();
+                job["between"] = json!(between);
+            }
+            let out = serde_json::from_value::<lasergcode::Job>(js_roundtrip(job))
+                .map_err(|e| e.to_string())
+                .and_then(|j| lasergcode::generate(&j, &[]))
+                .and_then(|o| serde_json::to_value(o).map_err(|e| e.to_string()));
+            return match out {
+                Ok(o) if some_text(&o["gcode"]) => Inner::Ok(o["gcode"].as_str().map(String::from), warn_texts(o.get("warnings"), tx), 0),
+                Ok(_) => Inner::No("laser_generate: answer not usable".into()),
+                Err(e) => Inner::No(format!("laser_generate: {e}")),
+            };
+        }
+        // Bilder gibt es nur beim Laser – nur Bilder: das sagt die Meldung (img.onlyLaser)
+        let images = shapes.iter().filter(|s| str_of(s, "type") == Some("image")).count();
+        let rest: Vec<&Value> = shapes.iter().filter(|s| str_of(s, "type") != Some("image")).collect();
+        if rest.is_empty() {
+            return Inner::No("only images".into());
+        }
+        if mode == "plasma" {
+            let mut settings = json!({ "safeZ": 10, "useZ": true, "probe": false, "probeOffset": 0, "probeDist": 100, "overcut": 1, "thc": "none", "thcOut": "M8",
+                "antiDive": 5, "smallHole": 25, "holeSpeed": 60, "avoidCut": true, "optimizeOrder": true, "shareCuts": false, "spotMax": 0, "spotTime": 100,
+                "probeSkip": 0, "spread": false });
+            if let Some(s) = stored(self.settings, "cnc_craft_plasma_settings").filter(|_| !cuts.reset) {
+                settings = assign(settings, layer_cuts(json!({ "op": "plasmaSet", "s": s })));
+            }
+            const TEXTS: [&str; 33] = ["gc.unitMm", "gc.absolute", "pgc.torchOffStart", "pgc.thcOff", "pgc.thcHal", "pgc.header", "gc.safeZ", "gc.avoid",
+                "pgc.probeSkip", "pgc.probe", "pgc.probeSet", "pgc.thcOn", "pgc.spread", "gc.orderOpt", "pgc.spot", "pgc.pierceHeight", "pgc.torchOn",
+                "pgc.spotTime", "pgc.torchOff", "pgc.pierce", "pgc.smallHole", "gc.tab", "pgc.pierceDelay", "pgc.cutHeight", "pgc.antiDive",
+                "pgc.smallHoles", "pgc.spots", "pgc.probesSaved", "pgc.skipped", "pgc.probeClear", "gc.park", "gc.end", "pgc.cut"];
+            const WARN: [&str; 8] = ["fold.plasmaSkipped", "pgw.thcProbe", "pgw.probeSkipThc", "pgw.tooSmall", "pgw.leadShort", "cut.plasmaDir", "cut.startInTab", "pgw.skipped"];
+            let fallback = cuts.active.or((!cuts.items.is_empty()).then_some(0)).and_then(|i| id_of(&cuts.items[i])).map(String::from);
+            let args = json!({
+                "shapes": rest, "cuts": cuts.items, "fallback": fallback, "settings": settings, "bed": bed,
+                "tmm": map(&TEXTS, &|k| tx.raw(k)), "warnTexts": map(&WARN, &|k| tx.raw(k)), "record": false,
+            });
+            let r = match plasmajob::run(&js_roundtrip(args)) {
+                Ok(r) => js_roundtrip(r),
+                Err(e) => return Inner::No(format!("job failed: Error: {e}")),
+            };
+            let Some(job) = r.get("job").filter(|j| j.is_object()).cloned() else {
+                return Inner::No(str_of(&r, "no").unwrap_or("no job").to_string());
+            };
+            let out = serde_json::from_value::<plasmagcode::Job>(js_roundtrip(job))
+                .map_err(|e| e.to_string())
+                .and_then(|j| plasmagcode::generate(&j))
+                .and_then(|o| serde_json::to_value(o).map_err(|e| e.to_string()));
+            return match out {
+                Ok(o) if o["gcode"].is_null() || some_text(&o["gcode"]) => {
+                    let mut w = warn_texts(o.get("warnings"), tx);
+                    if images > 0 {
+                        w.insert(0, tp(tx, "img.onlyLaser", &[("n", images.to_string())]));
+                    }
+                    Inner::Ok(o["gcode"].as_str().map(String::from), w, 0)
+                }
+                Ok(_) => Inner::No("plasma_generate: answer not usable".into()),
+                Err(e) => Inner::No(format!("plasma_generate: {e}")),
+            };
+        }
+        // Fräse (millJob in src/camJob.ts)
+        self.mill(&rest, images, tools)
+    }
+
+    fn mill(&self, rest: &[&Value], images: usize, tools: &Lib) -> Inner {
+        let st = self.settings;
+        let tx = self.tx;
+        const TEXTS: [&str; 37] = ["gc.unitMm", "gc.absolute", "gc.safeZ", "gc.tool", "gc.spindleOn", "gc.spinUp", "gc.feed", "gc.shape", "gc.tab", "gc.ramp",
+            "gc.cutData", "gc.circleTooSmall", "gc.toolTooBig", "gc.spindleOff", "gc.park", "gc.end", "gc.toolList", "gc.toolListItem", "gc.toolChange", "gc.helix",
+            "gc.finish", "gc.face", "gc.drill", "gc.peck", "gc.chamfer", "gc.thread", "gc.vcarve", "gc.vplug", "gc.skin", "gc.skinCutAll", "gc.skinCut", "gc.flute",
+            "gc.trochoid", "gc.rest", "gc.restNone", "gc.toolLoad", "gc.start"];
+        const TEXTS_UI: [&str; 4] = ["gc.threadIn", "gc.threadOut", "gc.threadLeft", "gc.threadRight"];
+        const NO_CONTOUR: [&str; 7] = ["vbit", "drill", "spotdrill", "reamer", "countersink", "threadmill", "taper"];
+        // Einstellungen des Werkzeug-Rechners (toolSettings): Werte ab Werk, darüber das Gespeicherte
+        let mut tool_settings = json!({ "minRpm": 0, "maxRpm": 24000, "maxFeed": 3000, "spindleW": 0, "material": "softwood", "rigid": "normal", "router": "none", "dial": "" });
+        if let Some(Value::Object(o)) = stored(st, "cnc_craft_tool_settings") {
+            for (k, v) in o {
+                tool_settings[k] = v;
+            }
+        }
+        // Vorschub-Anpassung, Messen, Werkzeugwechsel (feedAdapt.ts, probe.ts, toolChange.ts)
+        let fa = stored(st, "cnc_craft_feed_adapt").filter(Value::is_object).unwrap_or(json!({}));
+        let fa_on = fa.get("on").and_then(Value::as_bool).unwrap_or(false);
+        let fa_min = Some(jobtext::js_number(fa.get("minPct"))).filter(|v| v.is_finite()).map_or(50.0, |v| jsmath::js_round(v).clamp(10.0, 100.0));
+        let probe = stored(st, "cnc_craft_probe").filter(Value::is_object).unwrap_or(json!({}));
+        let pn = |k: &str, d: f64| probe.get(k).map(|v| jobtext::js_number(Some(v))).filter(|v| v.is_finite()).unwrap_or(d);
+        let (dr_on, dr_min, tc_mode, tc_pos, tc_m6) = (pn("drOn", 0.0), pn("drMin", 60.0), pn("tcMode", 0.0), pn("tcPos", 0.0), pn("tcM6", 0.0));
+        // Werkzeugmagazin mit Wechsler: immer „M6 T<n>“ (magazineStore.ts, je gespeicherter Maschine)
+        let rack = magazine::clean_magazine(&self.magazine_raw()).kind == "rack";
+        let m6 = (tc_m6 != 0.0 && !tc_m6.is_nan()) || rack;
+        let change = |num: usize| if m6 && num > 0 { format!("M6 T{num} ") } else { "M0 ".into() };
+        let changes: Vec<String> = (0..=tools.items.len()).map(change).collect();
+        let inverted = st.get("cnc_craft_spindle_invert").as_deref() == Some("1");
+        let warn_keys: Vec<&str> = tx.en_keys().into_iter().filter(|k| k.starts_with("gcw.") || k.starts_with("cut.") || *k == "img.onlyLaser").collect();
+        let mut texts = Map::new();
+        for k in TEXTS {
+            texts.insert(k.into(), json!(jobtext::ascii(&tx.raw(k))));
+        }
+        for k in TEXTS_UI {
+            texts.insert(k.into(), json!(jobtext::ascii(&tx.raw(k))));
+        }
+        let args = json!({
+            "shapes": rest, "fallbackDepth": -2.0, "pocketStrategy": "linear", "images": images, "stockUnder": null,
+            "lib": tools.items, "libLen": tools.items.len(), "active": tools.active,
+            "toolSettings": tool_settings, "foreign": false, "toolTable": false,
+            "changes": changes,
+            "typeNames": Value::Object(NO_CONTOUR.iter().map(|k| (k.to_string(), json!(tx.raw(&format!("tl.type.{k}"))))).collect()),
+            "spindle": if inverted { "M4" } else { "M3" },
+            "texts": texts,
+            "warnTexts": Value::Object(warn_keys.iter().map(|k| (k.to_string(), json!(tx.raw(k)))).collect()),
+            "feedAdapt": { "on": fa_on, "minPct": fa_min },
+            "probe": { "drOn": dr_on, "drMin": dr_min, "tcMode": tc_mode, "tcPos": tc_pos != 0.0 && !tc_pos.is_nan() },
+            "dialText": tx.raw("gc.dial"), "pinText": tx.raw("two.gc.pin"), "remeasure": tx.raw("gc.remeasure"),
+        });
+        let r = match milljob::run(&js_roundtrip(args)) {
+            Ok(r) => js_roundtrip(r),
+            Err(e) => return Inner::No(format!("job failed: Error: {e}")),
+        };
+        let Some(job) = r.get("job").filter(|j| j.is_object()).cloned() else {
+            return Inner::No(str_of(&r, "no").unwrap_or("no job").to_string());
+        };
+        let full = serde_json::from_value::<millgcode::Job>(js_roundtrip(job)).map_err(|e| e.to_string()).and_then(|j| millgcode::generate_full(&j));
+        match full {
+            Ok(f) if !f.gcode.trim().is_empty() => {
+                let ws = js_roundtrip(serde_json::to_value(&f.warnings).unwrap_or(Value::Null));
+                Inner::Ok(Some(f.gcode), warn_texts(Some(&ws), tx), f.section_tools.len())
+            }
+            Ok(_) => Inner::No("millgcode_make: answer not usable".into()),
+            Err(e) => Inner::No(format!("millgcode_make: {e}")),
+        }
+    }
+
+    /// Gespeichertes Magazin der gewählten Maschine (magazine() in magazineStore.ts, machineKey in placesStore.ts)
+    fn magazine_raw(&self) -> Value {
+        let st = self.settings;
+        let mode = "mill";
+        let raw = st.get(&format!("cnc_craft_machine_profile_{mode}")).filter(|r| !r.is_empty()).or_else(|| {
+            let old = st.get("cnc_craft_machine_profile").filter(|r| !r.is_empty())?;
+            let d: Value = serde_json::from_str(&old).ok()?;
+            (d.get("kind").and_then(Value::as_str) == Some(mode)).then_some(old)
+        });
+        let key = raw
+            .and_then(|r| serde_json::from_str::<Value>(&r).ok())
+            .filter(|d| jobtext::js_number(d.get("w")) > 0.0 && jobtext::js_number(d.get("h")) > 0.0)
+            .map(|d| {
+                let s = |k: &str| d.get(k).filter(|v| truthy(Some(v))).map(jobtext::js_string).unwrap_or_default();
+                format!("{}|{}", s("id"), s("name"))
+            })
+            .unwrap_or_default();
+        stored(st, "cnc_craft_magazine").filter(Value::is_object).and_then(|all| all.get(&key).cloned()).unwrap_or(Value::Null)
+    }
+}
+
+/// Vorgeschlagener Dateiname (gcode_file_name in src-ui/bedst.rs): ein Bett „cnc-auftrag.gcode“, sonst mit dem Bett-Namen
+pub fn file_name(p: &Project, tx: &Texts) -> String {
+    if p.beds.len() < 2 {
+        return "cnc-auftrag.gcode".into();
+    }
+    let own = p.bed_entry(p.active).and_then(|b| b.get("name")).and_then(Value::as_str).filter(|n| !n.is_empty());
+    let name = own.map(|n| n.chars().take(40).collect::<String>()).unwrap_or_else(|| tp(tx, "bed.name", &[("n", (p.active + 1).to_string())]));
+    // NFKD, dann alles außer [A-Za-z0-9_-] zu „-“ (zusammengefasst), Striche am Rand weg
+    let mut s = String::new();
+    let mut dash = false;
+    for c in name.nfkd() {
+        if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
+            s.push(c);
+            dash = false;
+        } else if !dash {
+            s.push('-');
+            dash = true;
+        }
+    }
+    let s = s.trim_matches('-');
+    let n = if s.is_empty() { (p.active + 1).to_string() } else { s.to_string() };
+    format!("cnc-auftrag-{n}.gcode")
+}
+
+/// Endungen im Speichern-Dialog (postExtensions: GRBL)
+pub const EXTENSIONS: [&str; 4] = ["gcode", "nc", "tap", "ngc"];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashMap;
+
+    #[test]
+    fn numbers_cross_like_json_in_javascript() {
+        let v = js_roundtrip(json!({ "a": 2.0, "b": -0.0, "c": [1.5, -3.0], "d": "2.0", "e": 1e300 }));
+        assert_eq!(v.to_string(), r#"{"a":2,"b":0,"c":[1.5,-3],"d":"2.0","e":1e+300}"#);
+        assert!(v["a"].as_u64() == Some(2) && v["c"][1].as_i64() == Some(-3));
+    }
+
+    #[test]
+    fn file_names_like_the_app() {
+        let tx = Texts::new("de");
+        let one = Project::parse(r#"{"format":"cnc-craft-project","shapes":[]}"#).ok().unwrap();
+        assert_eq!(file_name(&one, &tx), "cnc-auftrag.gcode");
+        let two = Project::parse(
+            r#"{"format":"cnc-craft-project","shapes":[{"type":"circle","x":1,"y":1,"w":1,"h":1}],"beds":[{"name":"","n":0},{"name":" Türschild (groß) ","n":1}],"activeBed":1}"#,
+        )
+        .ok()
+        .unwrap();
+        // wie in der App: NFKD trennt das ü in u + Punkte, ß bleibt und wird wie Klammern und Leerzeichen zu „-“
+        assert_eq!(file_name(&two, &tx), "cnc-auftrag-Tu-rschild-gro.gcode");
+        let mut first = Project::parse(r#"{"format":"cnc-craft-project","shapes":[],"beds":[{"n":0},{"n":0}],"activeBed":0}"#).ok().unwrap();
+        assert_eq!(file_name(&first, &tx), "cnc-auftrag-Bett-1.gcode");
+        first.set_active(1);
+        assert_eq!(file_name(&first, &tx), "cnc-auftrag-Bett-2.gcode");
+    }
+
+    /// Ein Fall aus tests/fixtures/gcode-twins.json (geschrieben von native/tests/gcode-fixtures.ts mit der App selbst)
+    struct Twin {
+        name: String,
+        lang: String,
+        settings: HashMap<String, String>,
+        project: Value,
+        gcode: Option<String>,
+        warnings: Vec<String>,
+        notes: Vec<String>,
+        none: String,
+    }
+    fn twins() -> Vec<Twin> {
+        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/gcode-twins.json")).expect("gcode-twins.json – node native/tests/gcode-fixtures.ts");
+        let all: Vec<Value> = serde_json::from_str(&text).unwrap();
+        all.into_iter()
+            .map(|c| {
+                let strings = |k: &str| c[k].as_array().unwrap().iter().map(|x| x.as_str().unwrap().to_string()).collect::<Vec<_>>();
+                Twin {
+                    name: c["name"].as_str().unwrap().into(),
+                    lang: c["lang"].as_str().unwrap().into(),
+                    settings: c["settings"].as_object().unwrap().iter().map(|(k, v)| (k.clone(), v.as_str().unwrap().to_string())).collect(),
+                    project: c["project"].clone(),
+                    gcode: c["gcode"].as_str().map(String::from),
+                    warnings: strings("warnings"),
+                    notes: strings("notes"),
+                    none: c["none"].as_str().unwrap_or("").into(),
+                }
+            })
+            .collect()
+    }
+
+    /// ZWILLING: derselbe G-Code wie die App, Zeichen für Zeichen (und dieselben Hinweise)
+    #[test]
+    fn same_gcode_as_the_app() {
+        let cases = twins();
+        assert!(cases.len() >= 10, "{} cases", cases.len());
+        let mut bad = vec![];
+        for c in &cases {
+            let project = Project::parse(&c.project.to_string()).ok().unwrap();
+            let settings = Settings::from_map(c.settings.clone());
+            let tx = Texts::new(&c.lang);
+            let made = Job { project: &project, settings: &settings, tx: &tx }.make().unwrap_or_else(|r| panic!("{}: refused {r:?}", c.name));
+            if made.gcode != c.gcode {
+                let (a, b) = (made.gcode.clone().unwrap_or_default(), c.gcode.clone().unwrap_or_default());
+                let at = a.lines().zip(b.lines()).position(|(x, y)| x != y).unwrap_or(a.lines().count().min(b.lines().count()));
+                bad.push(format!(
+                    "{}: G-code differs at line {} (native {:?}, app {:?}; {} / {} lines)",
+                    c.name,
+                    at + 1,
+                    a.lines().nth(at),
+                    b.lines().nth(at),
+                    a.lines().count(),
+                    b.lines().count()
+                ));
+            }
+            if made.warnings != c.warnings || made.notes != c.notes {
+                bad.push(format!("{}: warnings {:?} / notes {:?}, app {:?} / {:?}", c.name, made.warnings, made.notes, c.warnings, c.notes));
+            }
+            if made.gcode.is_none() && made.none != c.none {
+                bad.push(format!("{}: message {:?}, app {:?}", c.name, made.none, c.none));
+            }
+        }
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
+    }
+
+    /// Was das Probestück nicht kann, gibt keinen G-Code
+    #[test]
+    fn refuses_what_it_cannot_do_yet() {
+        let tx = Texts::new("en");
+        let run = |project: &str, settings: &[(&str, &str)]| {
+            let p = Project::parse(project).ok().unwrap();
+            let st = Settings::from_map(settings.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect());
+            Job { project: &p, settings: &st, tx: &tx }.make().err()
+        };
+        let rect = r#"{"type":"polyline","points":[{"x":0,"y":0},{"x":40,"y":0},{"x":40,"y":40}],"closed":true,"x":0,"y":0,"w":40,"h":40,"millingMode":"outside","millingDepth":-1}"#;
+        let proj = |mode: &str, extra: &str| format!(r#"{{"format":"cnc-craft-project","machineMode":"{mode}","shapes":[{rect}{extra}]}}"#);
+        assert_eq!(run(&proj("mill", ""), &[]), None);
+        assert_eq!(run(&proj("lathe", ""), &[]), Some(Refusal::Mode("lathe".into())));
+        assert_eq!(run(&proj("plotter", ""), &[]), Some(Refusal::Mode("plotter".into())));
+        let zone = r#",{"type":"polyline","points":[{"x":100,"y":0},{"x":140,"y":0},{"x":140,"y":40}],"closed":true,"x":100,"y":0,"w":40,"h":40,"keepOut":true}"#;
+        assert_eq!(run(&proj("mill", zone), &[]), Some(Refusal::KeepOut));
+        // beim Laser wird die Sperrzone nur weggelassen, wie in der App
+        assert_eq!(run(&proj("laser", zone), &[]), None);
+        assert_eq!(run(&proj("mill", ""), &[("cnc_craft_rotary", r#"{"on":true}"#)]), Some(Refusal::Rotary));
+        assert_eq!(run(&proj("plasma", ""), &[("cnc_craft_rotary", r#"{"on":true}"#)]), None);
+        assert_eq!(run(&proj("mill", ""), &[("cnc_craft_post", r#"{"id":"linuxcnc"}"#)]), Some(Refusal::Post("LinuxCNC".into())));
+        assert!(matches!(run(&proj("mill", ""), &[("cnc_craft_post", r#"{"id":"grbl","inch":true}"#)]), Some(Refusal::Post(_))));
+        // Laser und Plasma schreiben immer GRBL in mm
+        assert_eq!(run(&proj("laser", ""), &[("cnc_craft_post", r#"{"id":"mach3","inch":true}"#)]), None);
+        let image = r#",{"type":"image","x":0,"y":0,"w":20,"h":20,"img":{}}"#;
+        assert_eq!(run(&proj("laser", image), &[]), Some(Refusal::Images));
+        // Fräse: Bilder werden weggelassen und gemeldet
+        assert_eq!(run(&proj("mill", image), &[]), None);
+        let two = format!(
+            r#"{{"format":"cnc-craft-project","machineMode":"mill","shapes":[{rect}],"beds":[{{"n":1,"mode":"mill","twoSided":{{"on":true}}}}],"activeBed":0}}"#
+        );
+        assert_eq!(run(&two, &[]), Some(Refusal::TwoSided));
+        let tools = r#"[{"id":"a","name":"A","type":"endmill","diameter":3},{"id":"b","name":"B","type":"endmill","diameter":2}]"#;
+        let both = format!(r#"{{"format":"cnc-craft-project","machineMode":"mill","shapes":[{rect},{}]}}"#, rect.replace("\"x\":0,", "\"x\":0,\"toolId\":\"b\","));
+        let split = [("cnc_craft_tool_library", tools), ("cnc_craft_post", r#"{"id":"grbl","split":true}"#)];
+        assert_eq!(run(&both, &split), Some(Refusal::Split));
+        assert_eq!(run(&both, &split[..1]), None);
+    }
+}

@@ -8737,5 +8737,9 @@
   "nat.errOpen": "Bestand kan niet worden gelezen: {e}",
   "nat.errSave": "Opslaan mislukt: {e}",
   "nat.lang": "Taal",
-  "nat.notYet": "Nog niet in de proefversie – beschikbaar in de normale app."
+  "nat.notYet": "Nog niet in de proefversie – beschikbaar in de normale app.",
+  "nat.gc.refuse": "Geen G-code: de proefversie kan dit nog niet ({what}). Maak deze G-code in de normale app.",
+  "nat.gc.settings": "Gereedschappen en instellingen uit de normale app: {p}",
+  "nat.gc.noSettings": "Geen instellingen van de normale app gevonden – de fabriekswaarden worden gebruikt.",
+  "nat.gc.badSettings": "De instellingen van de normale app konden niet worden gelezen ({e}): {p} – de fabriekswaarden worden gebruikt."
 }
