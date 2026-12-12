@@ -377,6 +377,10 @@ async fn frame(h: Host) -> Result<JsValue, JsValue> {
     ));
     let proto = h.protocol();
     if proto == JsValue::from_str("grbl") {
+        // Umrichter am Kühlmittel-Ausgang (Fräse, spindlestart.rs): auch M9, sonst läuft die Spindel weiter
+        if crate::spindlew::is_mill() && crate::spindlew::mill_spin().m8 {
+            h.send("M9", 4000.0).await?;
+        }
         h.send("M5", 4000.0).await?;
     }
     // Drehachse an eigener A-Achse: die Querachse gehört nicht zum Teil → nur entlang der Drehachse fahren

@@ -60,10 +60,18 @@ export function ownLines(mode: string, notes: string[]): OwnLines | null {
   const raw = typeof localStorage === "undefined" ? null : localStorage.getItem("cnc_craft_gcode_lines");
   return raw ? rustNowIfKnown<OwnLines | null>("own_lines", { raw, mode, notes }) : null;
 }
-/** … gleich in ein fertiges Programm einsetzen (Drehbank, 3D-Fräsen) */
-export function withOwnLines(gcode: string, mode: string, notes: string[]): { gcode: string; own: OwnLines | null } {
+/** Fräse: Umrichter über M8 und Wartezeit nach dem Spindelstart (spindlestart.rs, Fenster src-ui/spindlew.rs); null = nie
+ *  eingestellt. tx = Text in der Sprache des G-Codes (Rust macht daraus ASCII-Kommentare) */
+export interface MillSpindle { raw: string; on: string; off: string; spinUp: string }
+export function millSpindle(tx: (key: string) => string): MillSpindle | null {
+  const raw = typeof localStorage === "undefined" ? null : localStorage.getItem("cnc_craft_mill_spindle");
+  return raw ? { raw, on: tx("gc.vfdOn"), off: tx("gc.vfdOff"), spinUp: tx("gc.spinUp") } : null;
+}
+/** … gleich in ein fertiges Programm einsetzen (Drehbank, 3D-Fräsen); spindle nur beim Fräsen */
+export function withOwnLines(gcode: string, mode: string, notes: string[], spindle: MillSpindle | null = null): { gcode: string; own: OwnLines | null } {
   const own = ownLines(mode, notes);
-  const r = own && !own.bad ? rustNowIfKnown<{ gcode: string }>("gcode_finish", { gcode, steps: { own } }) : null;
+  const use = own && !own.bad ? own : null;
+  const r = use || spindle ? rustNowIfKnown<{ gcode: string }>("gcode_finish", { gcode, steps: { own: use, spindle } }) : null;
   return { gcode: r?.gcode ?? gcode, own };
 }
 

@@ -115,7 +115,7 @@ async fn update(c: Rc<Res>) -> R<()> {
         }
         let rest = pget(&p, "rest")?;
         let lines = Array::new();
-        for x in items(&pget(&p, "pre")?)?.iter() {
+        for x in items(&crate::spindlew::resume_pre(&pget(&p, "pre")?))?.iter() {
             lines.push(&x);
         }
         lines.push(&format!("→ {}", jstr(&at_or_undef(&rest, 0)?)).into());

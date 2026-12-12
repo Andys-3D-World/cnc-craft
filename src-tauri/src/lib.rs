@@ -43,6 +43,7 @@ mod imgraster;
 mod pocket;
 mod arcfit;
 mod gcodefinish;
+mod spindlestart;
 #[allow(dead_code)]
 mod gcodelines;
 mod milllead;

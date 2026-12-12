@@ -153,6 +153,7 @@ pub mod millmode;
 #[path = "../src-tauri/src/solid.rs"] pub mod solid;
 #[path = "../src-tauri/src/arcfit.rs"] pub mod arcfit;
 #[path = "../src-tauri/src/gcodefinish.rs"] pub mod gcodefinish;
+#[path = "../src-tauri/src/spindlestart.rs"] pub mod spindlestart;
 #[allow(dead_code)]
 #[path = "../src-tauri/src/gcodelines.rs"] pub mod gcodelines;
 #[path = "../src-tauri/src/vexport.rs"] pub mod vexport;

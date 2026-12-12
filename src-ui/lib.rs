@@ -216,6 +216,9 @@ mod ownw;
 #[path = "../src-tauri/src/gcodelines.rs"]
 mod gcodelines;
 #[allow(dead_code)]
+#[path = "../src-tauri/src/spindlestart.rs"]
+pub(crate) mod spindlestart;
+#[allow(dead_code)]
 #[path = "../src-tauri/src/twoside3d.rs"]
 mod twoside3d;
 #[path = "../src-tauri/src/facepick.rs"]

@@ -236,11 +236,20 @@ fn fs(x: f64) -> String {
 fn n(v: f64) -> String {
     fs(js_sys::Math::round(v * 10.0) / 10.0)
 }
+/// Math.max / Math.min (NaN gewinnt) – ohne Browser, damit die Anordnung auch in `cargo test` läuft
 fn jmax(a: f64, b: f64) -> f64 {
-    js_sys::Math::max(a, b)
+    if a.is_nan() || b.is_nan() {
+        f64::NAN
+    } else {
+        a.max(b)
+    }
 }
 fn jmin(a: f64, b: f64) -> f64 {
-    js_sys::Math::min(a, b)
+    if a.is_nan() || b.is_nan() {
+        f64::NAN
+    } else {
+        a.min(b)
+    }
 }
 /// Wahrheitswert eines (optionalen) Textes wie in JavaScript
 fn tr(o: &Option<String>) -> bool {
@@ -512,6 +521,8 @@ struct Placed {
     w: f64,
     h: f64,
     pins: PinMap,
+    /// zweite Reihe (weiter weg vom Board): Gerät, das nur an anderen Bauteilen hängt; Pins zeigen zum Board
+    row2: bool,
 }
 struct Bx {
     x0: f64,
@@ -537,6 +548,89 @@ fn outer_pins(p: &Part) -> Vec<String> {
     v.iter().map(|s| s.to_string()).collect()
 }
 
+/// Hat das Bauteil einen Draht direkt zum Board?
+fn has_board_wire(p: &Part) -> bool {
+    p.wires.iter().any(|w| !w.to.starts_with('@'))
+}
+/// Zweite Reihe (weiter weg vom Board): Gerät außen, das nur an anderen Bauteilen hängt – Umrichter, Drehbank-Regler,
+/// Plasmaschneider, Pumpe, Motor am externen Treiber … So laufen seine Drähte kurz und gerade zu Relais/Wandler davor,
+/// statt in Bögen außen herum über die anderen Bauteile
+fn in_row2(p: &Part) -> bool {
+    p.is_outer() && !has_board_wire(p)
+}
+const GAP2: f64 = 74.0; // Abstand erste <-> zweite Reihe
+
+fn part_size(p: &Part, vertical: bool) -> (f64, f64) {
+    let np = jmax(p.pins.len() as f64, outer_pins(p).len() as f64);
+    if vertical {
+        (150.0, jmax(58.0, np * 16.0 + 26.0))
+    } else {
+        (jmax(118.0, np * (if p.kind == "selsw" { 42.0 } else { 24.0 }) + 34.0), 62.0)
+    }
+}
+
+/// Eine Reihe ohne Überlappung verteilen: nach Ziel sortiert, Mitte möglichst beim Ziel; ragt sie hinten raus, nach vorne schieben.
+/// Rückgabe: Anfang je Bauteil
+fn spread(want: &[f64], len: &[f64], lo: f64, hi: f64) -> Vec<f64> {
+    let mut idx: Vec<usize> = (0..want.len()).collect();
+    idx.sort_by(|&a, &c| {
+        let d = want[a] - want[c];
+        d.partial_cmp(&0.0).unwrap_or(std::cmp::Ordering::Equal)
+    });
+    let gap = 10.0;
+    let mut pos = vec![0.0; want.len()];
+    let mut cur = lo;
+    for &i in &idx {
+        cur = jmax(cur, want[i] - len[i] / 2.0);
+        pos[i] = cur;
+        cur += len[i] + gap;
+    }
+    if cur - gap > hi {
+        for k in (0..idx.len()).rev() {
+            let i = idx[k];
+            let next = if k < idx.len() - 1 { pos[idx[k + 1]] - gap - len[i] } else { hi - len[i] };
+            pos[i] = jmax(lo, jmin(pos[i], next));
+        }
+    }
+    pos
+}
+
+/// Pins der zweiten Reihe entlang der Kante zum Board: möglichst genau gegenüber ihrem Ziel (gerade Drähte), sonst der Reihe nach,
+/// mindestens 22 auseinander. `t` = Ziel je Pin (None: keins), Rückgabe: Lage je Pin zwischen a und z
+fn row2_pin_spots(t: &[Option<f64>], a: f64, z: f64) -> Vec<f64> {
+    let m = t.len();
+    if m == 0 {
+        return Vec::new();
+    }
+    let (lo, hi) = (a + 18.0, z - 18.0);
+    let even = |k: usize| if m == 1 { (lo + hi) / 2.0 } else { lo + (hi - lo) * k as f64 / (m as f64 - 1.0) };
+    if (m as f64 - 1.0) * 22.0 > hi - lo {
+        return (0..m).map(even).collect();
+    }
+    // nach Ziel sortiert (ohne Ziel ans Ende), dann von links nach rechts mit Mindestabstand
+    let mut order: Vec<usize> = (0..m).collect();
+    order.sort_by(|&i, &k| {
+        let (x, y) = (t[i].unwrap_or(f64::INFINITY), t[k].unwrap_or(f64::INFINITY));
+        x.total_cmp(&y).then(i.cmp(&k))
+    });
+    let mut out = vec![0.0; m];
+    let mut prev = f64::NEG_INFINITY;
+    for &i in &order {
+        let want = t[i].unwrap_or(prev + 22.0);
+        let v = jmax(jmax(lo, jmin(hi, want)), prev + 22.0);
+        out[i] = v;
+        prev = v;
+    }
+    // hinten übergelaufen: von rechts zurückschieben
+    let mut next = f64::INFINITY;
+    for &i in order.iter().rev() {
+        let v = jmin(jmin(out[i], hi), next - 22.0);
+        out[i] = v;
+        next = v;
+    }
+    out
+}
+
 fn place_parts(b: &Board, parts: &[Part]) -> Vec<Placed> {
     let svg_w = BX + b.w + GAP + 174.0;
     let svg_h = BY + b.h + GAP + 76.0;
@@ -554,49 +648,19 @@ fn place_parts(b: &Board, parts: &[Part]) -> Vec<Placed> {
             continue;
         }
         let vertical = side == "left" || side == "right";
-        let sizes: Vec<(f64, f64)> = lst
-            .iter()
-            .map(|p| {
-                let np = jmax(p.pins.len() as f64, outer_pins(p).len() as f64);
-                if vertical {
-                    (150.0, jmax(58.0, np * 16.0 + 26.0))
-                } else {
-                    (jmax(118.0, np * (if p.kind == "selsw" { 42.0 } else { 24.0 }) + 34.0), 62.0)
-                }
-            })
-            .collect();
+        // erste Reihe: alles mit Draht zum Board (und Netzteile, Relais …); gibt es keine, bleibt alles in einer Reihe
+        let (mut row1, mut row2): (Vec<&Part>, Vec<&Part>) = lst.iter().partition(|p| !in_row2(p));
+        if row1.is_empty() {
+            row1 = std::mem::take(&mut row2);
+        }
+        let sizes: Vec<(f64, f64)> = row1.iter().map(|p| part_size(p, vertical)).collect();
         // nach Ziel sortiert, dann ohne Überlappung verteilen
-        let tg: Vec<(f64, f64)> = lst.iter().map(|p| target(p)).collect();
-        let mut idx: Vec<usize> = (0..lst.len()).collect();
-        idx.sort_by(|&a, &c| {
-            let d = if vertical { tg[a].1 - tg[c].1 } else { tg[a].0 - tg[c].0 };
-            d.partial_cmp(&0.0).unwrap_or(std::cmp::Ordering::Equal)
-        });
-        let gap = 10.0;
-        let lo = 12.0;
+        let tg: Vec<f64> = row1.iter().map(|p| if vertical { target(p).1 } else { target(p).0 }).collect();
+        let len: Vec<f64> = sizes.iter().map(|s| if vertical { s.1 } else { s.0 }).collect();
         let hi = if vertical { svg_h - 12.0 } else { svg_w - 12.0 };
-        let len = |i: usize| if vertical { sizes[i].1 } else { sizes[i].0 };
-        let mut pos = vec![0.0; lst.len()];
-        let mut cur = lo;
-        for &i in &idx {
-            let want = (if vertical { tg[i].1 } else { tg[i].0 }) - len(i) / 2.0;
-            cur = jmax(cur, want);
-            pos[i] = cur;
-            cur += len(i) + gap;
-        }
-        // ragt hinten raus -> nach vorne schieben
-        if cur - gap > hi {
-            for k in (0..idx.len()).rev() {
-                let i = idx[k];
-                let next = if k < idx.len() - 1 {
-                    pos[idx[k + 1]] - gap - len(i)
-                } else {
-                    hi - len(i)
-                };
-                pos[i] = jmax(lo, jmin(pos[i], next));
-            }
-        }
-        for (i, p) in lst.iter().enumerate() {
+        let pos = spread(&tg, &len, 12.0, hi);
+        let first = out.len();
+        for (i, p) in row1.iter().enumerate() {
             let (sw, sh) = sizes[i];
             let x = if side == "left" {
                 BX - GAP - sw
@@ -651,6 +715,108 @@ fn place_parts(b: &Board, parts: &[Part]) -> Vec<Placed> {
                 w: sw,
                 h: sh,
                 pins,
+                row2: false,
+            });
+        }
+        if row2.is_empty() {
+            continue;
+        }
+        // zweite Reihe: Ziel je Pin = Lage der Pins in der ersten Reihe, mit denen er verbunden ist (in beide Richtungen)
+        let along = |q: (f64, f64)| if vertical { q.1 } else { q.0 };
+        let r1 = &out[first..];
+        let pin_targets = |p: &Part| -> Vec<(String, Option<f64>)> {
+            let mut names: Vec<String> = p.pins.clone();
+            for o in outer_pins(p) {
+                if !names.contains(&o) {
+                    names.push(o);
+                }
+            }
+            names
+                .into_iter()
+                .map(|nm| {
+                    let mut v: Vec<f64> = Vec::new();
+                    for w in p.wires.iter().filter(|w| w.from == nm) {
+                        let mut it = w.to.trim_start_matches('@').split('.');
+                        let (pid, pn) = (it.next().unwrap_or(""), it.next().unwrap_or(""));
+                        if let Some(q) = r1.iter().rev().find(|q| q.part.id == pid).and_then(|q| q.pins.get(pn)) {
+                            v.push(along(q));
+                        }
+                    }
+                    for q in r1 {
+                        for w in &q.part.wires {
+                            if w.to == format!("@{}.{nm}", p.id) {
+                                if let Some(a) = q.pins.get(&w.from) {
+                                    v.push(along(a));
+                                }
+                            }
+                        }
+                    }
+                    let t = if v.is_empty() { None } else { Some(v.iter().sum::<f64>() / v.len() as f64) };
+                    (nm, t)
+                })
+                .collect()
+        };
+        let row1_mid = if r1.is_empty() {
+            if vertical { BY + b.h / 2.0 } else { BX + b.w / 2.0 }
+        } else {
+            r1.iter().map(|q| if vertical { q.y + q.h / 2.0 } else { q.x + q.w / 2.0 }).sum::<f64>() / r1.len() as f64
+        };
+        let pts: Vec<Vec<(String, Option<f64>)>> = row2.iter().map(|p| pin_targets(p)).collect();
+        let mut sizes2: Vec<(f64, f64)> = Vec::new();
+        let mut want2: Vec<f64> = Vec::new();
+        for (i, p) in row2.iter().enumerate() {
+            let (mut sw, mut sh) = part_size(p, vertical);
+            let ts: Vec<f64> = pts[i].iter().filter_map(|x| x.1).collect();
+            let (mn, mx) = ts.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |acc, v| (jmin(acc.0, *v), jmax(acc.1, *v)));
+            if ts.is_empty() {
+                want2.push(row1_mid);
+            } else {
+                // so breit, dass die Pins genau gegenüber ihren Zielen liegen können
+                let span = jmin(480.0, mx - mn + 36.0);
+                if vertical {
+                    sh = jmax(sh, span);
+                } else {
+                    sw = jmax(sw, span);
+                }
+                want2.push((mn + mx) / 2.0);
+            }
+            sizes2.push((sw, sh));
+        }
+        let len2: Vec<f64> = sizes2.iter().map(|s| if vertical { s.1 } else { s.0 }).collect();
+        let pos2 = spread(&want2, &len2, 12.0, hi);
+        for (i, p) in row2.iter().enumerate() {
+            let (sw, sh) = sizes2[i];
+            let x = match side {
+                "left" => BX - GAP - 150.0 - GAP2 - sw,
+                "right" => BX + b.w + GAP + 150.0 + GAP2,
+                _ => pos2[i],
+            };
+            let y = match side {
+                "top" => BY - GAP - 62.0 - GAP2 - sh,
+                "bottom" => BY + b.h + GAP + 62.0 + GAP2,
+                _ => pos2[i],
+            };
+            // Pins an der Kante zum Board
+            let t: Vec<Option<f64>> = pts[i].iter().map(|x| x.1).collect();
+            let spots = if vertical { row2_pin_spots(&t, y, y + sh) } else { row2_pin_spots(&t, x, x + sw) };
+            let mut pins = PinMap::default();
+            for (k, (nm, _)) in pts[i].iter().enumerate() {
+                let edge = match side {
+                    "top" => y + sh,
+                    "bottom" => y,
+                    "left" => x + sw,
+                    _ => x,
+                };
+                pins.put(nm, if vertical { (edge, spots[k]) } else { (spots[k], edge) });
+            }
+            out.push(Placed {
+                part: (*p).clone(),
+                x,
+                y,
+                w: sw,
+                h: sh,
+                pins,
+                row2: true,
             });
         }
     }
@@ -1407,8 +1573,8 @@ fn draw_hookup(hs: &Host, b: &Board, hk: &Hookup, bx: &mut Bx) -> String {
         bx.y0 = jmin(bx.y0, pl.y - 12.0);
         bx.x1 = jmax(bx.x1, pl.x + pl.w + 12.0);
         bx.y1 = jmax(bx.y1, pl.y + pl.h + 12.0);
-        // außen herum laufende Drähte brauchen Platz
-        if pl.part.is_outer() || !outer_pins(&pl.part).is_empty() {
+        // außen herum laufende Drähte brauchen Platz (zweite Reihe: Pins zeigen zum Board, Drähte laufen innen)
+        if !pl.row2 && (pl.part.is_outer() || !outer_pins(&pl.part).is_empty()) {
             match pl.part.side.as_str() {
                 "right" => bx.x1 = jmax(bx.x1, pl.x + pl.w + 56.0),
                 "left" => bx.x0 = jmin(bx.x0, pl.x - 56.0),
@@ -1501,6 +1667,48 @@ fn draw_hookup(hs: &Host, b: &Board, hk: &Hookup, bx: &mut Bx) -> String {
             let ends = format!("p:{}.{} {end_key}", pl.part.id, w.from);
             let tip = format!("{} · {}  →  {end_name}", hs.part_name(&pl.part), w.from);
             let explicit_outer = pl.part.outer_pins.as_ref().is_some_and(|o| o.contains(&w.from));
+            let other_row2 = at && by_id(w.to[1..].split('.').next().unwrap_or("")).is_some_and(|o| o.row2);
+            if at && (pl.row2 || other_row2) {
+                // zweite Reihe: gerade von Reihe zu Reihe; zwischen zwei Geräten der zweiten Reihe ein Bogen im Spalt davor
+                let side = pl.part.side.as_str();
+                let (sx, sy) = match side {
+                    "top" => (0.0, 1.0),
+                    "bottom" => (0.0, -1.0),
+                    "left" => (1.0, 0.0),
+                    _ => (-1.0, 0.0),
+                };
+                let d = if pl.row2 && other_row2 {
+                    let o = 30.0;
+                    format!(
+                        "M{},{} C{},{} {},{} {},{}",
+                        n(a.0),
+                        n(a.1),
+                        n(a.0 + sx * o),
+                        n(a.1 + sy * o),
+                        n(z.0 + sx * o),
+                        n(z.1 + sy * o),
+                        n(z.0),
+                        n(z.1)
+                    )
+                } else {
+                    // p = Pin der zweiten Reihe, q = Pin der ersten; Steuerpunkte senkrecht zur Reihe
+                    let (p, q) = if pl.row2 { (a, z) } else { (z, a) };
+                    let k = GAP2 * 0.55;
+                    format!(
+                        "M{},{} C{},{} {},{} {},{}",
+                        n(p.0),
+                        n(p.1),
+                        n(p.0 + sx * k),
+                        n(p.1 + sy * k),
+                        n(q.0 - sx * k),
+                        n(q.1 - sy * k),
+                        n(q.0),
+                        n(q.1)
+                    )
+                };
+                wires += &wire(&d, &w.color, &ends, &tip, "");
+                continue;
+            }
             if at && (pl.part.is_outer() || explicit_outer) {
                 // zwischen zwei Bauteilen außen herum (z. B. Plasmaschneider/Pumpe an den Relais-Kontakt)
                 let side = pl.part.side.as_str();
@@ -1566,7 +1774,8 @@ fn draw_hookup(hs: &Host, b: &Board, hk: &Hookup, bx: &mut Bx) -> String {
                 esc(&nm)
             );
             let side = pl.part.side.as_str();
-            let outer = ops.contains(&nm) || pl.part.is_outer();
+            // zweite Reihe: Pins an der Kante zum Board, Beschriftung innen im Kasten
+            let outer = !pl.row2 && (ops.contains(&nm) || pl.part.is_outer());
             let (tx, ty, anchor) = if side == "left" || side == "right" {
                 let towards_inside = (side == "left") != outer;
                 (
@@ -1574,7 +1783,7 @@ fn draw_hookup(hs: &Host, b: &Board, hk: &Hookup, bx: &mut Bx) -> String {
                     p.1 + 3.5,
                     if towards_inside { "end" } else { "start" },
                 )
-            } else if ops.contains(&nm) {
+            } else if !pl.row2 && ops.contains(&nm) {
                 // Außenklemmen (Netz, Röhre, Umrichter): Beschriftung außerhalb des Kastens, sonst liegt sie oben auf dem Namen
                 (p.0, if side == "top" { p.1 - 7.0 } else { p.1 + 14.0 }, "middle")
             } else {
@@ -1612,6 +1821,79 @@ struct Ctx {
     root: HtmlElement,
     st: RefCell<State>,
     hl: RefCell<String>,
+    zoom: RefCell<Zoom>,
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// Heranzoomen und Verschieben: nur der Ausschnitt (viewBox) ändert sich, die Zeichnung bleibt
+// ---------------------------------------------------------------------------------------------------------------------
+
+/// Ausschnitt x, y, Breite, Höhe
+type Vb = (f64, f64, f64, f64);
+const ZOOM_MAX: f64 = 8.0;
+
+#[derive(Clone, Copy, Default)]
+struct Zoom {
+    /// ganzer Plan
+    base: Vb,
+    /// gerade sichtbar
+    cur: Vb,
+    /// Ziehen: Bildschirmpunkt und Ausschnitt-Ecke beim Anfassen
+    drag: Option<(f64, f64, f64, f64)>,
+}
+
+/// Ausschnitt im ganzen Plan halten: höchstens ZOOM_MAX-fach, nie kleiner als der ganze Plan, gleiches Seitenverhältnis
+fn clamp_vb(v: Vb, base: Vb) -> Vb {
+    let w = jmax(base.2 / ZOOM_MAX, jmin(base.2, v.2));
+    let h = w * base.3 / base.2;
+    let x = jmax(base.0, jmin(base.0 + base.2 - w, v.0));
+    let y = jmax(base.1, jmin(base.1 + base.3 - h, v.1));
+    (x, y, w, h)
+}
+/// um den Faktor f zoomen (größer als 1: näher heran); der Punkt (px, py) bleibt, wo er ist
+fn zoom_at(cur: Vb, base: Vb, px: f64, py: f64, f: f64) -> Vb {
+    let k = 1.0 / f;
+    clamp_vb((px - (px - cur.0) * k, py - (py - cur.1) * k, cur.2 * k, cur.3 * k), base)
+}
+
+fn svg_el(cx: &Ctx) -> Option<Element> {
+    cx.root.query_selector(".wr-svg").ok().flatten()
+}
+/// Maßstab Bildschirm-Pixel je Plan-Einheit und linke obere Ecke des Plans auf dem Bildschirm (viewBox „meet“: mittig)
+fn screen_scale(svg: &Element, cur: Vb) -> Option<(f64, f64, f64)> {
+    let r = svg.get_bounding_client_rect();
+    let s = jmin(r.width() / cur.2, r.height() / cur.3);
+    if !(s > 0.0) || !s.is_finite() {
+        return None;
+    }
+    Some((s, r.left() + (r.width() - cur.2 * s) / 2.0, r.top() + (r.height() - cur.3 * s) / 2.0))
+}
+fn to_svg(cx: &Ctx, client_x: f64, client_y: f64) -> Option<(f64, f64)> {
+    let cur = cx.zoom.borrow().cur;
+    let (s, ox, oy) = screen_scale(&svg_el(cx)?, cur)?;
+    Some((cur.0 + (client_x - ox) / s, cur.1 + (client_y - oy) / s))
+}
+fn apply_zoom(cx: &Ctx) {
+    let z = *cx.zoom.borrow();
+    if let Some(svg) = svg_el(cx) {
+        let _ = svg.set_attribute("viewBox", &format!("{} {} {} {}", n(z.cur.0), n(z.cur.1), n(z.cur.2), n(z.cur.3)));
+        let _ = svg.class_list().toggle_with_force("wr-zoomed", z.cur.2 < z.base.2 - 1e-6);
+    }
+}
+fn zoom_by(cx: &Ctx, f: f64, at: Option<(f64, f64)>) {
+    {
+        let mut z = cx.zoom.borrow_mut();
+        let (px, py) = at.unwrap_or((z.cur.0 + z.cur.2 / 2.0, z.cur.1 + z.cur.3 / 2.0));
+        z.cur = zoom_at(z.cur, z.base, px, py, f);
+    }
+    apply_zoom(cx);
+}
+fn zoom_fit(cx: &Ctx) {
+    {
+        let mut z = cx.zoom.borrow_mut();
+        z.cur = z.base;
+    }
+    apply_zoom(cx);
 }
 
 fn sen_json(st: &State) -> String {
@@ -1773,9 +2055,24 @@ fn render(cx: &Ctx) {
         }
     }
     let vb = format!("{} {} {} {}", n(bx.x0), n(bx.y0), n(bx.x1 - bx.x0), n(bx.y1 - bx.y0));
+    let base: Vb = (bx.x0, bx.y0, bx.x1 - bx.x0, bx.y1 - bx.y0);
+    *cx.zoom.borrow_mut() = Zoom {
+        base,
+        cur: base,
+        drag: None,
+    };
     let light = b.pcb.as_ref().is_some_and(|p| p.light == Some(true));
+    // Knöpfe zum Zoomen (oben rechts) und kurzer Hinweis (unten links)
+    let zbtn = |z: &str, key: &str, sym: &str| {
+        let t = esc(&h.t(key));
+        format!(r#"<button type="button" class="wr-zbtn" data-zoom="{z}" title="{t}" aria-label="{t}">{sym}</button>"#)
+    };
     let svg = format!(
-        r#"<svg class="wr-svg{}" viewBox="{vb}" xmlns="http://www.w3.org/2000/svg">{svg_inner}</svg>"#,
+        r#"<div class="wr-zoom" role="group">{}{}{}</div><div class="wr-zoom-hint">{}</div><svg class="wr-svg{}" viewBox="{vb}" xmlns="http://www.w3.org/2000/svg">{svg_inner}</svg>"#,
+        zbtn("in", "wr.zoom.in", "+"),
+        zbtn("out", "wr.zoom.out", "−"),
+        zbtn("fit", "wr.zoom.fit", "⤢"),
+        esc(&h.t("wr.zoom.hint")),
         if light { " wr-light" } else { "" }
     );
 
@@ -2071,6 +2368,14 @@ fn on_change(cx: &Ctx, t: &JsValue) {
 }
 
 fn on_click(cx: &Ctx, el: &Element) {
+    if let Ok(Some(zb)) = el.closest("[data-zoom]") {
+        match zb.get_attribute("data-zoom").as_deref() {
+            Some("in") => zoom_by(cx, 1.5, None),
+            Some("out") => zoom_by(cx, 1.0 / 1.5, None),
+            _ => zoom_fit(cx),
+        }
+        return;
+    }
     if let Ok(Some(lv)) = el.closest("[data-level]") {
         let level = if lv.get_attribute("data-level").as_deref() == Some("pro") {
             "pro"
@@ -2154,6 +2459,7 @@ pub fn wiring_init(host: JsValue) {
             sen_volt,
         }),
         hl: RefCell::new(String::new()),
+        zoom: RefCell::new(Zoom::default()),
     });
 
     let c = cx.clone();
@@ -2176,9 +2482,187 @@ pub fn wiring_init(host: JsValue) {
     });
     let c = cx.clone();
     listen(&root, "mouseleave", move |_| clear_hl(&c));
+
+    // Zoomen: Strg/⌘ + Mausrad oder zwei Finger auf dem Trackpad (kommt als Mausrad mit Strg); ohne Taste scrollt die Seite wie immer
+    let c = cx.clone();
+    let wheel = Closure::<dyn FnMut(web_sys::Event)>::new(move |e: web_sys::Event| {
+        let Some(we) = e.dyn_ref::<web_sys::WheelEvent>() else {
+            return;
+        };
+        let in_svg = e.target().and_then(|t| t.dyn_into::<Element>().ok()).is_some_and(|el| el.closest(".wr-svg").ok().flatten().is_some());
+        if !in_svg || !(we.ctrl_key() || we.meta_key()) {
+            return;
+        }
+        e.prevent_default();
+        let dy = we.delta_y()
+            * match we.delta_mode() {
+                1 => 16.0,
+                2 => 400.0,
+                _ => 1.0,
+            };
+        let f = (-jmax(-50.0, jmin(50.0, dy)) * 0.01).exp();
+        let at = to_svg(&c, f64::from(we.client_x()), f64::from(we.client_y()));
+        zoom_by(&c, f, at);
+    });
+    let o = web_sys::AddEventListenerOptions::new();
+    o.set_passive(false);
+    let _ = root.add_event_listener_with_callback_and_add_event_listener_options("wheel", wheel.as_ref().unchecked_ref(), &o);
+    wheel.forget();
+    // Doppelklick: näher heran an der Stelle
+    let c = cx.clone();
+    listen(&root, "dblclick", move |e| {
+        let Some(me) = e.dyn_ref::<web_sys::MouseEvent>() else {
+            return;
+        };
+        let in_svg = e.target().and_then(|t| t.dyn_into::<Element>().ok()).is_some_and(|el| el.closest(".wr-svg").ok().flatten().is_some());
+        if in_svg {
+            e.prevent_default();
+            let at = to_svg(&c, f64::from(me.client_x()), f64::from(me.client_y()));
+            zoom_by(&c, 2.0, at);
+        }
+    });
+    // Ziehen verschiebt den Ausschnitt (nur wenn herangezoomt)
+    let c = cx.clone();
+    listen(&root, "pointerdown", move |e| {
+        let Some(pe) = e.dyn_ref::<web_sys::PointerEvent>() else {
+            return;
+        };
+        if pe.button() != 0 {
+            return;
+        }
+        let Some(svg) = e.target().and_then(|t| t.dyn_into::<Element>().ok()).and_then(|el| el.closest(".wr-svg").ok().flatten()) else {
+            return;
+        };
+        let mut z = c.zoom.borrow_mut();
+        if z.cur.2 >= z.base.2 - 1e-6 {
+            return;
+        }
+        z.drag = Some((f64::from(pe.client_x()), f64::from(pe.client_y()), z.cur.0, z.cur.1));
+        let _ = svg.set_pointer_capture(pe.pointer_id());
+        let _ = svg.class_list().add_1("wr-panning");
+        e.prevent_default();
+    });
+    let c = cx.clone();
+    listen(&root, "pointermove", move |e| {
+        let Some(pe) = e.dyn_ref::<web_sys::PointerEvent>() else {
+            return;
+        };
+        let z = *c.zoom.borrow();
+        let Some((sx, sy, x0, y0)) = z.drag else {
+            return;
+        };
+        let Some((s, _, _)) = svg_el(&c).and_then(|svg| screen_scale(&svg, z.cur)) else {
+            return;
+        };
+        c.zoom.borrow_mut().cur = clamp_vb((x0 - (f64::from(pe.client_x()) - sx) / s, y0 - (f64::from(pe.client_y()) - sy) / s, z.cur.2, z.cur.3), z.base);
+        apply_zoom(&c);
+    });
+    for ev in ["pointerup", "pointercancel"] {
+        let c = cx.clone();
+        listen(&root, ev, move |_| {
+            c.zoom.borrow_mut().drag = None;
+            if let Some(svg) = svg_el(&c) {
+                let _ = svg.class_list().remove_1("wr-panning");
+            }
+        });
+    }
     if let Some(w) = web_sys::window() {
         let c = cx.clone();
         listen(&w, "cnc-language-changed", move |_| render(&c));
     }
     render(&cx);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn placed(board: &str, comp: &str) -> Vec<Placed> {
+        let bv = boards::board(board);
+        let b: Board = parse(bv);
+        let hk: Hookup = parse(&bv["hookups"][comp]);
+        place_parts(&b, &hk.parts)
+    }
+    fn find<'a>(v: &'a [Placed], id: &str) -> &'a Placed {
+        v.iter().find(|p| p.part.id == id).unwrap()
+    }
+
+    #[test]
+    fn inverter_sits_in_a_second_row_with_straight_wires() {
+        let v = placed("6pack", "vevorSp");
+        let (at1, srel, iso) = (find(&v, "at1"), find(&v, "srel"), find(&v, "iso"));
+        assert!(at1.row2 && !srel.row2 && !iso.row2);
+        // oben: weiter weg vom Board als Relais und Wandler, Pins an der unteren Kante
+        assert!(at1.y + at1.h + GAP2 - 0.01 <= srel.y);
+        for pn in ["X4", "COM", "VL1"] {
+            assert_eq!(at1.pins.get(pn).unwrap().1, at1.y + at1.h);
+        }
+        // genau über ihren Zielen: X4 über Kontakt 14, VL1 über OUT+
+        assert_eq!(at1.pins.get("X4").unwrap().0, srel.pins.get("14").unwrap().0);
+        assert_eq!(at1.pins.get("VL1").unwrap().0, iso.pins.get("OUT+").unwrap().0);
+        // COM zwischen seinen beiden Zielen, und die Reihenfolge der Pins kreuzt keine Drähte
+        let com = at1.pins.get("COM").unwrap().0;
+        let (a, b) = (iso.pins.get("OUT−").unwrap().0, srel.pins.get("11").unwrap().0);
+        assert!(com >= a.min(b) - 0.01 && com <= a.max(b) + 0.01);
+        assert!(at1.pins.get("VL1").unwrap().0 < com && com < at1.pins.get("X4").unwrap().0);
+    }
+
+    #[test]
+    fn parts_with_a_board_wire_stay_in_the_first_row() {
+        // Netzteil, Relais, Wandler hängen am Board: erste Reihe wie bisher
+        for (board, comp) in [("6pack", "vevorSp"), ("6pack", "lathe"), ("cnc-shield-v3", "plasma"), ("cnc-shield-v3", "extdrv")] {
+            for p in placed(board, comp) {
+                assert_eq!(p.row2, in_row2(&p.part) && placed(board, comp).iter().any(|q| q.part.side == p.part.side && !in_row2(&q.part)), "{board} {comp} {}", p.part.id);
+                if has_board_wire(&p.part) {
+                    assert!(!p.row2);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn second_row_parts_never_overlap() {
+        for b in boards::boards() {
+            let id = b["id"].as_str().unwrap();
+            for comp in boards::COMPS {
+                if b["hookups"][comp].is_null() {
+                    continue;
+                }
+                let v = placed(id, comp);
+                for (i, p) in v.iter().enumerate() {
+                    for q in &v[i + 1..] {
+                        let apart = p.x + p.w <= q.x + 0.01 || q.x + q.w <= p.x + 0.01 || p.y + p.h <= q.y + 0.01 || q.y + q.h <= p.y + 0.01;
+                        assert!(apart || !(p.row2 || q.row2), "{id} {comp}: {} / {}", p.part.id, q.part.id);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn pin_spots_follow_targets_and_keep_apart() {
+        // genau gegenüber, wenn Platz ist
+        assert_eq!(row2_pin_spots(&[Some(100.0), Some(200.0)], 50.0, 300.0), vec![100.0, 200.0]);
+        // zu nah: 22 auseinander; Reihenfolge nach Ziel
+        let s = row2_pin_spots(&[Some(110.0), Some(100.0)], 50.0, 300.0);
+        assert!(s[1] < s[0] && (s[0] - s[1] - 22.0).abs() < 1e-9);
+        // außerhalb: an den Rand (18 innen), ohne Ziel ans Ende
+        let s = row2_pin_spots(&[None, Some(0.0)], 50.0, 300.0);
+        assert_eq!(s, vec![90.0, 68.0]);
+        // zu viele für den Platz: gleichmäßig verteilt
+        assert_eq!(row2_pin_spots(&[Some(1.0), Some(1.0), Some(1.0)], 0.0, 60.0), vec![18.0, 30.0, 42.0]);
+    }
+
+    #[test]
+    fn zoom_keeps_the_point_and_stays_inside_the_plan() {
+        let base: Vb = (0.0, 0.0, 800.0, 400.0);
+        let z = zoom_at(base, base, 200.0, 100.0, 2.0);
+        assert_eq!(z, (100.0, 50.0, 400.0, 200.0));
+        // nicht weiter weg als der ganze Plan, nicht näher als 8-fach
+        assert_eq!(zoom_at(z, base, 0.0, 0.0, 0.1), base);
+        let far = zoom_at(base, base, 400.0, 200.0, 100.0);
+        assert!((far.2 - 100.0).abs() < 1e-9 && (far.3 - 50.0).abs() < 1e-9);
+        // Verschieben bleibt im Plan
+        assert_eq!(clamp_vb((-50.0, 900.0, 400.0, 200.0), base), (0.0, 200.0, 400.0, 200.0));
+    }
 }

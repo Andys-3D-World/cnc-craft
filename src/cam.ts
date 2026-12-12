@@ -18,7 +18,7 @@ import { twoSidedJob } from "./twoSidedJob";
 import type { Side } from "./twoSided";
 import { withPost, postedText, postFileName, postExtensions } from "./post/postExport";
 import { millJob, jobTools, nonFinite } from "./camJob";
-import { askRust, askRustNow, buildJob as build, gcodeLog, ownLines, refusalText, type Asked, type RustWarn } from "./gcodeRust";
+import { askRust, askRustNow, buildJob as build, gcodeLog, millSpindle, ownLines, refusalText, type Asked, type RustWarn } from "./gcodeRust";
 import { laserJob, laserBody } from "./laserJob";
 import { plasmaJob } from "./plasmaJob";
 import { rustNow } from "./wasm/rustNow";
@@ -244,6 +244,8 @@ function gcodePrep(allShapes: any, opts: { flat?: boolean; side?: Side }): { don
   // Drehachse (Laser und Fräse); fest für diesen Auftrag, auch wenn sie während des Rechnens umgestellt wird
   const wraps = rotary.on && !opts.flat && !isPlasma();
   const own = ownNow();
+  // Fräse: Umrichter über M8 und Wartezeit nach dem Spindelstart (spindlestart.rs) – ohne Einstellung derselbe G-Code
+  const spindle = isMill() ? millSpindle(k => tMm(k)) : null;
   const steps = (): Record<string, unknown> | null => {
     const zones = isMill() && !rotary.on ? zonesFromShapes(two ? two.shapes : appState.shapes) : [];
     const s = {
@@ -255,6 +257,7 @@ function gcodePrep(allShapes: any, opts: { flat?: boolean; side?: Side }): { don
       rotary: wraps && !rotaryCheck().block ? rotaryStep() : null,
       fit: two ? null : stockBoxes(used),
       own: own && !own.bad ? own : null,
+      spindle,
     };
     return Object.values(s).some(Boolean) ? s : null;
   };

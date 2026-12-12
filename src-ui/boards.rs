@@ -3402,9 +3402,11 @@ fn relay_and_iso(o: &Value) -> Value {
 fn vevor_hookup(b: &Value) -> Value {
     let all = lathe_out();
     let o = &all[txt(b, "id")];
-    if o.is_null() || o["m8"] == true {
+    if o.is_null() {
         return json!({ "comp": "vevorSp", "parts": [], "steps": [], "notes": [], "pro": [], "settings": [], "unavailable": "wr.u.vevor" });
     }
+    // Shields und DLC32: Ein/Aus über den Kühlmittel-Ausgang, beim Fräsen mit der Einstellung „Umrichter über M8“ (spindlestart.rs)
+    let m8 = o["m8"] == true;
     let (s, sw, names) = (&o["side"], &o["sw"], &o["names"]);
     let mut parts = relay_and_iso(o);
     push(&mut parts, json!({ "id": "at1", "kind": "at1", "name": "", "side": s, "outer": true, "pins": [], "outerPins": ["X4", "COM", "VL1"],
@@ -3414,11 +3416,15 @@ fn vevor_hookup(b: &Value) -> Value {
     let set = list(items(&o["settings"]).iter().filter_map(Value::as_str).map(|x| json!(if x == "$30" { "$30=24000".to_string() } else { x.replace(" 2000=100%", " 24000=100%") })));
     json!({
         "comp": "vevorSp", "parts": parts,
-        "steps": [{ "k": "wr.s.vv.1" }, { "k": format!("wr.s.lat.sw.{}", txt(sw, "how")), "p": { "sw": names["sw"] } }, { "k": "wr.s.vv.contact" },
-            { "k": pwm, "p": { "sig": names["sig"], "gnd": names["gnd"] } }, { "k": "wr.s.vv.vl1" }, { "k": "wr.s.vv.wait" }, { "k": "wr.s.vv.stop" }, { "k": "wr.s.vv.test" }],
+        "steps": cat(vec![
+            json!([{ "k": "wr.s.vv.1" }, { "k": format!("wr.s.lat.sw.{}", txt(sw, "how")), "p": { "sw": names["sw"] } }, { "k": "wr.s.vv.contact" },
+                { "k": pwm, "p": { "sig": names["sig"], "gnd": names["gnd"] } }, { "k": "wr.s.vv.vl1" }]),
+            if m8 { json!([{ "k": "wr.s.vv.m8" }]) } else { json!([]) },
+            json!([{ "k": "wr.s.vv.wait" }, { "k": "wr.s.vv.stop" }, { "k": if m8 { "wr.s.vv.testM8" } else { "wr.s.vv.test" } }]),
+        ]),
         "notes": cat(vec![json!([{ "k": "wr.n.at1.hot" }, { "k": "wr.n.at1.air" }, { "k": "wr.n.at1.test" }]), keys(&o["notes"])]),
         "pro": [{ "k": "wr.p.at1" }],
-        "settings": cat(vec![set, json!(["P10=2", "P11=2"])])
+        "settings": cat(vec![set, if m8 { json!(["M8 / M9", "P10=2", "P11=2"]) } else { json!(["P10=2", "P11=2"]) }])
     })
 }
 
@@ -3961,7 +3967,7 @@ mod tests {
     }
 
     /// VEVOR-Umrichter: X4/COM nur am Relais-Kontakt, VL1/COM nur am Trennwandler – nie direkt am CNC-Board.
-    /// Ohne eigenen Ein/Aus-Ausgang (Shields, DLC32) kein Plan.
+    /// Ohne eigenen Ein/Aus-Ausgang (Shields, DLC32): Relais am Kühlmittel-Ausgang und der Schritt zur Einstellung „über M8“.
     #[test]
     fn vevor_vfd_never_touches_the_board() {
         let (mut full, mut none) = (Vec::new(), Vec::new());
@@ -3990,9 +3996,18 @@ mod tests {
             assert!(!set.iter().any(|x| x.contains(" 2000=100%") || *x == "$30"), "{id}: {set:?}");
             assert!(set.iter().any(|x| *x == "$30=24000" || x.contains(" 24000=100%")), "{id}: {set:?}");
         }
-        none.sort_unstable();
-        assert_eq!(none, ["cnc-shield-v3", "mks-dlc32-max", "mks-dlc32-v21", "nano-shield-v4"]);
-        assert_eq!(full.len(), 12);
+        assert!(none.is_empty(), "{none:?}");
+        assert_eq!(full.len(), 16);
+        let mut m8: Vec<String> = boards()
+            .iter()
+            .filter(|b| items(&b["hookups"]["vevorSp"]["steps"]).iter().any(|s| s["k"] == "wr.s.vv.m8"))
+            .map(|b| txt(b, "id").to_string())
+            .collect();
+        m8.sort_unstable();
+        assert_eq!(m8, ["cnc-shield-v3", "mks-dlc32-max", "mks-dlc32-v21", "nano-shield-v4"]);
+        // MAX: das Relais schaltet am +AIR−-Ausgang (Kühlung), die Drehzahl kommt vom Laser-TTL
+        let max = &board("mks-dlc32-max")["hookups"]["vevorSp"];
+        assert!(strs(&max["settings"]).contains(&"M8 / M9"));
         // Gerät selbst: Netz an L/N, Spindel 1/2/3 an U/V/W und 4 an GND, vom Board nur Relais-Kontakt und Trennwandler
         let d = board("vevor-at1-2200x");
         let keys: BTreeSet<&str> = d["hookups"].as_object().unwrap().keys().map(String::as_str).collect();

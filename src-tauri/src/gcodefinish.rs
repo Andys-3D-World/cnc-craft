@@ -2,7 +2,7 @@
 //! (rotarywrap.rs), eigene Zeilen (gcodelines.rs), danach „passt es ins Rohteil?“ (inputs.rs). Ein Schritt ohne Angaben fällt weg; der Text geht nur
 //! einmal hin und zurück. Die Sätze dazu macht das Fenster (src/cam.ts), hier stehen nur Zahlen.
 
-use crate::{arcfit, gcodelines, inputs, keepout, rotarywrap};
+use crate::{arcfit, gcodelines, inputs, keepout, rotarywrap, spindlestart};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -36,6 +36,9 @@ pub struct Steps {
     /// eigene G-Code-Zeilen (Anfang, zwischen, Ende)
     #[serde(default)]
     own: Option<gcodelines::Own>,
+    /// Fräse: Umrichter über M8 und Wartezeit nach dem Spindelstart (spindlestart.rs)
+    #[serde(default)]
+    spindle: Option<spindlestart::Step>,
 }
 
 /// { gcode (null = die Drehachse geht nicht), arc, keep, rotary (umgerechnet), rotaryError, fit } – nur für die Schritte, die es gab
@@ -69,6 +72,10 @@ pub fn finish(gcode: String, s: &Steps) -> Value {
     if let Some(f) = &s.fit {
         out["fit"] = json!({ "outside": inputs::count_outside(&f.boxes, f.stock, 0.05), "deepest": inputs::deepest_z(&g) });
     }
+    // vor den eigenen Zeilen: was dort steht, bleibt wie geschrieben
+    if let Some(sp) = &s.spindle {
+        g = sp.run(&g);
+    }
     // erst hier: eigene Fahrten sollen bei „passt es ins Rohteil?“ nicht mitzählen
     if let Some(o) = &s.own {
         g = gcodelines::insert(&g, o);
@@ -90,6 +97,8 @@ mod tests {
     fn no_step_leaves_the_text_alone() {
         assert_eq!(finish(G.into(), &steps(json!({}))), json!({ "gcode": G }));
         assert_eq!(finish(G.into(), &steps(json!({ "arc": null, "keep": null, "rotary": null, "fit": null }))), json!({ "gcode": G }));
+        // Spindel-Schritt mit Standard-Einstellung: derselbe Text
+        assert_eq!(finish(G.into(), &steps(json!({ "spindle": { "raw": r#"{"m8":false,"wait":2}"#, "on": "x", "off": "y", "spinUp": "z" } }))), json!({ "gcode": G }));
     }
 
     /// Der Reihe nach dasselbe wie jeder Schritt einzeln

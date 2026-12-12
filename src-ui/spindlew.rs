@@ -228,7 +228,45 @@ fn flood_on(h: &Host) -> bool {
     a.is_truthy() && jstr(&a).contains('F')
 }
 fn via_m8(h: &Host) -> bool {
-    h.call("isLathe", &[]).is_truthy() && jstr(&get(&get(&get(&h.0, "latheSettings"), "out"), "spindle")) == "m8"
+    if h.call("isLathe", &[]).is_truthy() {
+        return jstr(&get(&get(&get(&h.0, "latheSettings"), "out"), "spindle")) == "m8";
+    }
+    // Fräse mit Umrichter am Kühlmittel-Ausgang (Einstellung unten im Spindel-Feld)
+    is_mill() && mill_spin().m8
+}
+
+/// Fräse gewählt? (die Oberfläche setzt die Klasse am body, machineMode.ts)
+pub(crate) fn is_mill() -> bool {
+    doc().body().is_some_and(|b| b.class_list().contains("mode-mill"))
+}
+/// Fräse: Umrichter über M8 und Wartezeit nach dem Spindelstart (spindlestart.rs)
+pub(crate) fn mill_spin() -> crate::spindlestart::Setting {
+    let raw = store_get(crate::spindlestart::KEY);
+    crate::spindlestart::stored(if raw.is_empty() { None } else { Some(&raw) })
+}
+/// Vorspann zum Fortsetzen (Zeilen) für den Umrichter am Kühlmittel-Ausgang anpassen (spindlestart.rs); sonst derselbe
+pub(crate) fn resume_pre(pre: &JsValue) -> JsValue {
+    let s = mill_spin();
+    if !is_mill() || s.is_default() || !Array::is_array(pre) {
+        return pre.clone();
+    }
+    let lines: Vec<String> = Array::from(pre).iter().map(|v| v.as_string().unwrap_or_default()).collect();
+    crate::spindlestart::fix_resume_pre(&lines, &s).into_iter().map(JsValue::from).collect::<Array>().into()
+}
+/// Fräsprogramm, das zur Maschine geht: M8/M9 und Wartezeit einsetzen (spindlestart.rs; doppelt eingesetzt ändert nichts).
+/// None = nichts zu tun (keine Fräse, Standard-Einstellung oder schon drin). tr = Übersetzung der Kommentare
+pub(crate) fn mill_program(content: &str, tr: impl Fn(&str) -> String) -> Option<String> {
+    let s = mill_spin();
+    if !is_mill() || s.is_default() {
+        return None;
+    }
+    let g = crate::spindlestart::apply(content, &s, &tr("gc.vfdOn"), &tr("gc.vfdOff"), &tr("gc.spinUp"));
+    (g != content).then_some(g)
+}
+fn mill_spin_save(s: crate::spindlestart::Setting) {
+    if let Ok(t) = serde_json::to_string(&s) {
+        store_put(crate::spindlestart::KEY, &t);
+    }
 }
 fn paused_grbl(h: &Host) -> bool {
     h.job("active") && h.job("paused") && h.grbl()
@@ -712,6 +750,32 @@ fn init(h: Host) {
                 }
             });
         }
+    }
+    // Fräse: Umrichter über den Kühlmittel-Ausgang und Wartezeit nach dem Spindelstart
+    let ms = mill_spin();
+    if let Some(m8) = input("sp-m8") {
+        m8.set_checked(ms.m8);
+        let (s1, e) = (s.clone(), m8.clone());
+        listen(&m8, "change", move |_| {
+            let mut v = mill_spin();
+            v.m8 = e.checked();
+            mill_spin_save(v);
+            let h = host(&s1);
+            log(&s1, &h.t(if v.m8 { "sp.m8On" } else { "sp.m8Off" }));
+            update_state(&s1);
+        });
+    }
+    if let Some(w) = input("sp-wait") {
+        w.set_value(&nstr(ms.wait));
+        let (s1, e) = (s.clone(), w.clone());
+        listen(&w, "change", move |_| {
+            let mut v = mill_spin();
+            v.wait = crate::spindlestart::clean_wait(e.value().trim().replace(',', ".").parse::<f64>().unwrap_or(f64::NAN));
+            e.set_value(&nstr(v.wait));
+            mill_spin_save(v);
+            let h = host(&s1);
+            log(&s1, &h.tv("sp.waitSet", &[("s", v.wait.into())]));
+        });
     }
     if let Some(inv) = input("sp-invert") {
         inv.set_checked(h.call("spindleInverted", &[]).is_truthy());

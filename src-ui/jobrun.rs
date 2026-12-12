@@ -320,6 +320,15 @@ pub fn jr_load_text(content: JsValue, label: JsValue, append: Function, from_fil
         say(&append, &t("stream.alreadyRunning"));
         return false;
     }
+    // Fräse mit Umrichter am Kühlmittel-Ausgang: M8/M9 und Wartezeit auch in Programmen, die das noch nicht haben
+    // (Planfräsen, Foto, Dateien von anderen Programmen) – sonst stünde der Fräser beim Eintauchen still
+    let content = match content.as_string().and_then(|c| crate::spindlew::mill_program(&c, t)) {
+        Some(g) => {
+            say(&append, &t("sp.loadAdded"));
+            JsValue::from(g)
+        }
+        None => content,
+    };
     let parts = content.unchecked_ref::<JsString>().split_by_pattern(&RegExp::new("\\r?\\n", ""));
     set(&st, "loadedLines", h.call("jobLines", &[parts.into()]));
     set(&st, "totalLines", len(&get(&st, "loadedLines")).into());
@@ -656,7 +665,7 @@ async fn start(append: &Function, resume_from: f64, to: To) -> Result<(), JsValu
             // in der App baut Rust den Vorspann (jobresume.rs), sonst das Fenster
             let wcs = if grbl() { get(&machine(), "wcs") } else { "".into() };
             let plan = hcall("resumeInRust", &[src.clone(), from.into(), mode(), wcs]).await?;
-            let pre = arr(&get(&plan, "pre"));
+            let pre = arr(&crate::spindlew::resume_pre(&get(&plan, "pre")));
             let rest = arr(&get(&plan, "rest"));
             base = pre.iter().chain(rest.iter()).collect::<Array>().into();
             let mut bo: Vec<f64> = pre.iter().map(|_| from).chain((0..rest.len()).map(|i| from + i as f64)).collect();

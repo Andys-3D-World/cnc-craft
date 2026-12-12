@@ -9,7 +9,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { ascii, tMm } from "./i18n/i18n";
-import { withOwnLines } from "./gcodeRust";
+import { millSpindle, withOwnLines } from "./gcodeRust";
 import { spindleCode } from "./spindleDir";
 import { DEFAULT_PLUNGE, MillingTool, toolNumber, cutDiameter } from "./toolLibrary";
 import { toolChangeGcode } from "./toolChange";
@@ -176,7 +176,7 @@ export function stats3d(paths: Path3D[], job: Job3D): { rough: number; finish: n
 export function gcode3d(paths: Path3D[], job: Job3D, opts: Gcode3dOpts = {}): string {
   const buf = packGcode3d(paths, job, opts, false);
   const r = buf && rustNowBin("cam3d_gcode", buf);
-  if (r && typeof r.head?.n === "number" && r.body.byteLength === r.head.n) return withOwnLines(new TextDecoder().decode(r.body), "mill", [`(${ascii(tMm("gc.own"))})`, `(${ascii(tMm("gc.ownEnd"))})`]).gcode;
+  if (r && typeof r.head?.n === "number" && r.body.byteLength === r.head.n) return withOwnLines(new TextDecoder().decode(r.body), "mill", [`(${ascii(tMm("gc.own"))})`, `(${ascii(tMm("gc.ownEnd"))})`], millSpindle(k => tMm(k))).gcode;
   throw new Error("cam3d_gcode: no answer from Rust (WebAssembly)");
 }
 

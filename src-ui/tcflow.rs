@@ -418,6 +418,22 @@ async fn read_start() -> R<JsValue> {
     Ok(obj(&[("x", x.into()), ("y", y.into()), ("wz", wz.into()), ("gc", gc.into())]))
 }
 
+/// Fräse mit Umrichter am Kühlmittel-Ausgang (spindlestart.rs): vor M5 auch M9 – sonst bleibt der Umrichter auf „Lauf“
+async fn spindle_stop() -> R<()> {
+    if crate::spindlew::mill_spin().m8 {
+        must(step("M9").await?, "M9")?;
+    }
+    must(step("M5").await?, "M5")
+}
+/// Spindel wieder an wie vorher: M3/M4, mit Umrichter am Kühlmittel-Ausgang auch M8 (war es an), dann warten –
+/// mindestens `least` Sekunden, länger, wenn die Einstellung es verlangt
+async fn spindle_restart(sp: &str, gc: &str, least: f64) -> R<bool> {
+    let v = crate::spindlew::mill_spin();
+    let m8 = v.m8 && re_match("\\b(M8)\\b", gc, 1).is_some();
+    let wait = if v.wait > least { v.wait } else { least };
+    Ok(step(sp).await? && (!m8 || step("M8").await?) && step(&format!("G4 P{wait}")).await?)
+}
+
 /// „M3 S12000“ aus dem Programm-Zustand ("" = Spindel war aus)
 fn spindle_of(gc: &str) -> String {
     match re_match("\\b(M[34])\\b", gc, 1) {
@@ -646,7 +662,7 @@ async fn run(mode: &str, from: JsValue, slot: JsValue) -> R<()> {
     let gc = get(&start, "gc").as_string().unwrap_or_default();
     set(&tc(), "spindle", spindle_of(&gc).into());
     log(&tv("tc.log.start", &[("tool", host().call("toolLabel", &[]))]));
-    must(step("M5").await?, "M5")?;
+    spindle_stop().await?;
     if get(&tc(), "spindle").is_truthy() {
         sleep(3000.0).await?; // auslaufen lassen
     }
@@ -758,7 +774,7 @@ async fn run(mode: &str, from: JsValue, slot: JsValue) -> R<()> {
     if sp.is_truthy() {
         let sp = jstr(&sp);
         log(&tv("tc.log.spindle", &[("s", sp.clone().into())]));
-        let ok = step(&sp).await? && step("G4 P2").await?;
+        let ok = spindle_restart(&sp, &gc, 2.0).await?;
         must(ok, "spindle")?;
     }
     set_state("idle", "");
@@ -821,7 +837,7 @@ async fn run_drift(sensor: bool) -> R<()> {
     let start = read_start().await?;
     let gc = get(&start, "gc").as_string().unwrap_or_default();
     set(&c, "spindle", spindle_of(&gc).into());
-    must(step("M5").await?, "M5")?;
+    spindle_stop().await?;
     if get(&c, "spindle").is_truthy() {
         sleep(3000.0).await?; // auslaufen lassen
     }
@@ -894,7 +910,7 @@ async fn run_drift(sensor: bool) -> R<()> {
     }
     let sp = get(&c, "spindle");
     if sp.is_truthy() {
-        let ok = step(&jstr(&sp)).await? && step("G4 P3").await?;
+        let ok = spindle_restart(&jstr(&sp), &gc, 3.0).await?;
         must(ok, "spindle")?;
     }
     set_state("idle", "");
@@ -1172,7 +1188,7 @@ async fn atc_manual_run(what: &str, slot: &JsValue) -> R<()> {
     let h = host();
     let c = tc();
     let gc = get(&read_start().await?, "gc").as_string().unwrap_or_default();
-    must(step("M5").await?, "M5")?;
+    spindle_stop().await?;
     must(go_safe().await?, "safe")?;
     if what == "look" {
         let steps = planned_steps(&h.call("magazine", &[]), slot, "look")?;

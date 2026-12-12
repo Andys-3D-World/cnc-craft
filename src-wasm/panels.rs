@@ -385,6 +385,8 @@ const PANELS: &[(&str, &str)] = &[
             <label {tip:sp.ccwTip}><input type="radio" name="sp-dir" value="M4"> ↺ {T:sp.ccw}</label>
           </div>
           <label class="prop-row sp-invert" style="cursor:pointer;" {tip:sp.invertTip}><span>{T:sp.invert}</span><input type="checkbox" id="sp-invert" style="width:auto;"></label>
+          <label class="prop-row only-mill" style="cursor:pointer;" {tip:sp.m8Tip}><span>{T:sp.m8}</span><input type="checkbox" id="sp-m8" style="width:auto;"></label>
+          <div class="prop-row only-mill" {tip:sp.waitTip}>{T:sp.wait}<input type="number" id="sp-wait" min="0" max="60" step="0.5" class="prop-input"></div>
           <div class="sp-btns">
             <button id="sp-on" class="btn-primary" {tip:sp.onTip}>▶ {T:sp.on}</button>
             <button id="sp-off" class="btn-secondary sp-stop" {tip:sp.offTip}>■ {T:sp.offBtn}</button>
