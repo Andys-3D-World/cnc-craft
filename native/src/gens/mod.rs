@@ -28,6 +28,7 @@ pub mod qr;
 pub mod scale;
 pub mod smallpart;
 pub mod vent;
+pub mod word_tiles;
 
 use crate::edit::new_id;
 use crate::project::MM_TO_PX;
@@ -153,6 +154,7 @@ pub fn all() -> Vec<Box<dyn Generator>> {
         Box::new(smallpart::Small::new("keychain")),
         Box::new(smallpart::Small::new("frame")),
         Box::new(letter_topper::LetterTopper::default()),
+        Box::new(word_tiles::WordTiles::default()),
     ]
 }
 
@@ -290,10 +292,12 @@ pub fn place(out: &Out, bed: XY, layer: Option<&str>, prefix: &str, seed: &mut u
                 continue;
             }
             // „engrave“ = Ritzlinie wie in der App: auf der Linie, flach (-0,3 mm), als Gravur-Linie markiert;
+            // „mark“ = feine Hilfslinie (-0,2 mm, sonst wie „engrave“; Plättchen-Ränder in wt_place);
             // „engraveArea“ = gravierte Fläche (Text): Tasche, -0,5 mm (engrave() in src-ui/gens4.rs)
-            let engrave = l.mode == "engrave";
+            let engrave = l.mode == "engrave" || l.mode == "mark";
             let (mode, depth) = match l.mode {
                 "engrave" => ("on-line", -0.3),
+                "mark" => ("on-line", -0.2),
                 "engraveArea" => ("pocket", -0.5),
                 m => (m, -2.0),
             };
@@ -438,7 +442,7 @@ fn preview(p: egui::Painter, rect: Rect, parts: &[Part]) {
         let pts: Vec<egui::Pos2> = l.pts.iter().map(|q| egui::pos2((ox + q[0] * s) as f32, (oy - q[1] * s) as f32)).collect();
         let col = match l.mode {
             "outside" => Color32::from_rgb(0xd0, 0xd4, 0xdc),
-            "on-line" | "engrave" => theme::ACCENT_HOVER,
+            "on-line" | "engrave" | "mark" => theme::ACCENT_HOVER,
             "engraveArea" | "pocket" => theme::WARNING,
             _ => Color32::from_rgb(0x8a, 0x8f, 0x9c),
         };
