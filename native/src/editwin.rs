@@ -16,7 +16,7 @@ pub const WORKS: &[&str] = &[
     "boolUnion", "boolSubtract", "boolIntersect", "splitByLine", "weldScore", "joinLines", "explode", "simplify", "dedupe", "reverseDir",
     "cutStart", "distributeH", "distributeV", "selectOpen", "selectSameLayer", "selectSameSize", "offset", "fillet", "dogbone", "thickness",
     "array", "copiesOnPath", "patternFill", "perforate", "shear", "scaleRef", "stretch", "splitParts", "centerFix", "heal", "stencilBridge",
-    "textOnPath", "tiles", "keepOut",
+    "textOnPath", "tiles", "keepOut", "longBoard",
 ];
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -60,6 +60,8 @@ pub struct EdWin {
     cut_open: String,
     /// Fenster aus editwin2.rs (Vektoren schließen, Stege, Text auf Pfad, Kacheln)
     pub(crate) more: crate::editwin2::EdWin2,
+    /// Lange Platte (longwin.rs)
+    pub(crate) long: crate::longwin::LongWin,
 }
 
 impl EdWin {
@@ -104,6 +106,7 @@ impl EdWin {
             cut_closed: "auto".into(),
             cut_open: "auto".into(),
             more: crate::editwin2::EdWin2::new(),
+            long: Default::default(),
         }
     }
 
@@ -165,6 +168,10 @@ impl App {
     /// Befehl aus Leiste oder Liste; false = nicht von hier
     pub fn edit_command(&mut self, name: &str) -> bool {
         let Some(name) = WORKS.iter().copied().find(|n| *n == name) else { return false };
+        if name == "longBoard" {
+            self.long_open();
+            return true;
+        }
         if crate::editwin2::WORKS2.contains(&name) {
             self.edw.open_none();
             return self.edit2_command(name);
@@ -257,6 +264,7 @@ impl App {
     /// das offene Fenster zeichnen und ausführen
     pub fn edit_windows(&mut self, ctx: &egui::Context) {
         self.edit2_windows(ctx);
+        self.long_window(ctx);
         let Some(name) = self.edw.open else { return };
         let ec_ctx = ec::Ctx::of(&self.project);
         let (run, close) = {

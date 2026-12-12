@@ -152,7 +152,7 @@ impl ActivePost {
         let inch = router && set.inch;
         ActivePost { tool_table: has_table && set.tool_table && !set.split, plain: !rewrite && !inch, inch, def }
     }
-    fn rewrite(&self) -> bool {
+    pub(crate) fn rewrite(&self) -> bool {
         self.def.get("rewrite") == Some(&Value::Bool(true))
     }
     fn name(&self) -> String {
@@ -614,14 +614,45 @@ impl Job<'_> {
     /// Den G-Code des aktiven Bettes machen, wie für „Zur Maschine“ und die Simulation (ohne Post-Prozessor).
     /// Err = das kann das Probestück noch nicht
     pub fn make(&self) -> Result<Made, Refusal> {
-        self.make_with(false)
+        self.make_with(false, false)
+    }
+
+    /// Wie `make`, aber mit der Steuerung der Datei im Fräs-Auftrag (withPost um das sofortige generateGcode() – dort
+    /// erreicht postCtx den Auftrag): die lange Platte beim Speichern für eine andere Steuerung (longwin.rs)
+    pub(crate) fn make_in_post(&self) -> Result<Made, Refusal> {
+        self.make_with(false, true)
+    }
+
+    /// Werkzeug-Bibliothek wie nach dem Öffnen (getTools, mit den Werkzeugen der Projektdatei), Stelle des gewählten und
+    /// die Formen des aktiven Bettes mit umgehängten Werkzeugen
+    pub(crate) fn tool_library(&self) -> (Vec<Value>, Option<usize>, Vec<Value>) {
+        let p = self.project;
+        let mut all: Vec<Value> = p.beds.iter().flatten().cloned().collect();
+        let mut tools = tool_lib(self.settings, self.tx);
+        tools.merge(tool_incoming(p.data.get("tools")), "tools", "t", &mut all, &["toolId", "cutData.toolId"]);
+        let start: usize = p.beds[..p.active].iter().map(Vec::len).sum();
+        let bed = all[start..start + p.beds[p.active].len()].to_vec();
+        (tools.items, tools.active, bed)
+    }
+
+    /// toolChangeGcode (toolChange.ts): Datei mit Werkzeug-Tabelle immer „M6 T<n>“, sonst nur mit Wechsler (Einstellung
+    /// tcM6 oder Magazin, das nur in eigenen Programmen) und Nummer; sonst „M0“
+    pub(crate) fn tool_change_gcode(&self, num: usize, comment: &str, foreign: bool, table: bool) -> String {
+        let probe = stored(self.settings, "cnc_craft_probe").filter(Value::is_object).unwrap_or(json!({}));
+        let tc_m6 = probe.get("tcM6").map(|v| jobtext::js_number(Some(v))).filter(|v| v.is_finite()).unwrap_or(0.0);
+        let rack = magazine::clean_magazine(&self.magazine_raw()).kind == "rack";
+        if table || (tc_m6 != 0.0 || (rack && !foreign)) && num > 0 {
+            format!("M6 T{num} {comment}")
+        } else {
+            format!("M0 {comment}")
+        }
     }
 
     /// „G-Code speichern“ (exportGcodeToFile): G-Code für die gewählte Steuerung, Hinweise, Dateiname und Endungen.
     /// Gespeichert wird nur, wenn `text` da ist (sonst steht der Grund in `log`)
     pub fn file(&self, name: &str) -> Result<FileOut, Refusal> {
         let mill = self.project.bed_mode(self.project.active) == "mill";
-        let made = self.make_with(true)?;
+        let made = self.make_with(true, false)?;
         let ap = ActivePost::of(self.settings, mill);
         let mut out = FileOut { name: ap.file_name(name), exts: ap.extensions(), log: vec![], text: None, parts: None, made };
         let Some(neutral) = out.made.gcode.clone() else { return Ok(out) };
@@ -634,7 +665,7 @@ impl Job<'_> {
         Ok(out)
     }
 
-    fn make_with(&self, file: bool) -> Result<Made, Refusal> {
+    fn make_with(&self, file: bool, in_post: bool) -> Result<Made, Refusal> {
         let p = self.project;
         let st = self.settings;
         let mode = p.bed_mode(p.active).to_string();
@@ -646,7 +677,7 @@ impl Job<'_> {
         }
         // Steuerung (withPost in post/postExport.ts): nur für die Datei; dann lässt die Fräse weg, was nur der eigene
         // Sender kann (Nachmessen), und schreibt bei Werkzeug-Tabelle jedes Werkzeug mit Nummer – siehe POST_CTX_REACHES_JOB
-        let (foreign, table) = if file && POST_CTX_REACHES_JOB {
+        let (foreign, table) = if (file && POST_CTX_REACHES_JOB) || in_post {
             let ap = ActivePost::of(st, mill);
             (ap.rewrite(), ap.rewrite() && ap.tool_table)
         } else {

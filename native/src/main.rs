@@ -354,6 +354,10 @@ mod imgextra;
 #[allow(dead_code)]
 mod imagetrace;
 
+// Lange Platte: fertiges Fräsprogramm in Abschnitte mit Passstiften teilen (longwin.rs)
+#[path = "../../src-tauri/src/longboard.rs"]
+#[allow(dead_code)]
+mod longboard;
 #[path = "../../src-tauri/src/plotter.rs"]
 #[allow(dead_code)]
 mod plotter;
@@ -393,6 +397,7 @@ mod machtab;
 mod jobtab;
 mod libdata;
 mod libtab;
+mod longwin;
 mod setuptab;
 mod natstore;
 mod project;

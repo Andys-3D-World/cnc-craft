@@ -10,6 +10,7 @@ pub const MM_TO_PX: f64 = 2.0;
 /// Maschinen-Arten (Reihenfolge der Umschalter oben rechts)
 pub const MODES: [&str; 5] = ["mill", "laser", "plasma", "lathe", "plotter"];
 
+#[derive(Clone)]
 pub struct Project {
     /// Bett in mm
     pub bed: [f64; 2],

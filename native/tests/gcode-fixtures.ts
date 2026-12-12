@@ -17,7 +17,7 @@ import { deflateSync, inflateSync } from "node:zlib";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 type Settings = Record<string, string>;
-interface Case { name: string; lang: string; settings: Settings; project: Record<string, unknown> }
+export interface Case { name: string; lang: string; settings: Settings; project: Record<string, unknown> }
 
 // ------------------------------------------------------------------ the cases (small projects, world pixels = mm × 2)
 const P = 2;
@@ -283,7 +283,8 @@ const CASES: Case[] = [
 ];
 
 // ------------------------------------------------------------------ one case in this process
-async function runCase(c: Case) {
+/** The app's modules for one case, loaded and set up as after opening its project (used by other fixture scripts too) */
+export async function setupCase(c: Case) {
   const SRC = new URL("../../src/", import.meta.url).href;
   registerHooks({
     resolve(spec, ctx, next) {
@@ -381,6 +382,11 @@ hiddenShapes = () => __bedFix.back;
   (await import("../../src/lathe/latheJob.ts")).initLathe();
   const PJ = await import("../../src/plotterJob.ts");
   PJ.initPlotter();
+  return { shapes, mode, i18n, TL, PJ, withPost, cam, store };
+}
+
+async function runCase(c: Case) {
+  const { shapes, mode, i18n, TL, PJ, withPost, cam } = await setupCase(c);
   // plotter: the program comes from the Tauri command plotter_generate (src-tauri/src/plotter.rs), which node cannot run –
   // the twin is the job the window builds for it (plotterJob); plotter.rs itself is the same code in both
   if (mode === "plotter") {
@@ -422,8 +428,10 @@ hiddenShapes = () => __bedFix.back;
   };
 }
 
+// only when run itself (other fixture scripts import setupCase)
+const main = !!process.argv[1] && pathResolve(process.argv[1]) === fileURLToPath(import.meta.url);
 const at = process.argv.indexOf("--case");
-if (at >= 0) {
+if (!main) { /* imported */ } else if (at >= 0) {
   const c = CASES[Number(process.argv[at + 1])];
   process.stdout.write("\u0001" + JSON.stringify(await runCase(c)));
 } else {
