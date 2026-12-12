@@ -306,6 +306,9 @@ mod pathcheck;
 #[path = "../../src-wasm/posts.rs"]
 #[allow(dead_code)]
 mod posts;
+#[path = "../../src-tauri/src/toolsplit.rs"]
+#[allow(dead_code)]
+mod toolsplit;
 
 mod edit;
 mod editcmd;

@@ -152,6 +152,10 @@ impl App {
             shown.lines.push((warn, plain(l)));
             self.log(plain(l));
         }
+        if let Some(parts) = out.parts {
+            self.save_tool_files(parts, &mut shown);
+            return shown;
+        }
         let Some(text) = out.text else { return shown };
         let exts: Vec<&str> = out.exts.iter().map(String::as_str).collect();
         let mut d = rfd::FileDialog::new().set_title(self.tx.t("rp.saveGcode")).add_filter(self.tx.t("stream.dlgFilter"), &exts).set_file_name(&out.name);
@@ -166,5 +170,35 @@ impl App {
         shown.lines.push((false, msg.clone()));
         self.log(msg);
         shown
+    }
+
+    /// Eine Datei je Werkzeug (saveToolFiles in cam.ts): einen Ordner wählen, alle Teile hinein, Namen ins Protokoll.
+    /// Gleichnamige Dateien in dem Ordner werden ersetzt (wie in der App, post.note.files sagt es)
+    fn save_tool_files(&mut self, parts: Vec<(String, String)>, shown: &mut Shown) {
+        if parts.is_empty() {
+            return;
+        }
+        let n = parts.len().to_string();
+        let mut d = rfd::FileDialog::new().set_title(self.tx.tv("post.split.pick", &[("n", n.clone())]));
+        if let Some(dir) = self.path.as_ref().and_then(|p| p.parent()) {
+            d = d.set_directory(dir);
+        }
+        let Some(dir) = d.pick_folder() else { return };
+        // die Namen kommen aus toolsplit.rs und enthalten keine Ordner
+        for (file, text) in &parts {
+            if let Err(e) = std::fs::write(dir.join(file), text.as_bytes()) {
+                let msg = self.tx.tv("gcw.saveError", &[("e", e.to_string())]);
+                shown.lines.push((true, msg.clone()));
+                self.log(msg);
+                return;
+            }
+        }
+        let msg = self.tx.tv("post.split.saved", &[("n", n), ("p", dir.display().to_string())]);
+        shown.lines.push((false, msg.clone()));
+        self.log(msg);
+        for (file, _) in &parts {
+            shown.lines.push((false, format!("  {file}")));
+            self.log(format!("  {file}"));
+        }
     }
 }

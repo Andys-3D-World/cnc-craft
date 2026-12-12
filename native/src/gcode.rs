@@ -31,8 +31,6 @@ pub enum Refusal {
     TwoSided,
     /// Bildgravur: die Bilder rastert die App im Fenster
     Images,
-    /// eine Datei je Werkzeug
-    Split,
 }
 
 impl Refusal {
@@ -43,7 +41,6 @@ impl Refusal {
             Refusal::Rotary => tx.t("rot.title"),
             Refusal::TwoSided => tx.t("two.title"),
             Refusal::Images => tx.t("eng.title"),
-            Refusal::Split => tx.t("post.toolsFiles"),
         }
     }
 }
@@ -57,6 +54,34 @@ pub struct FileOut {
     pub log: Vec<String>,
     pub name: String,
     pub exts: Vec<String>,
+    /// eine Datei je Werkzeug: Some = in einen Ordner speichern (Name, Text); leer = nicht (Grund in `log`)
+    pub parts: Option<Vec<(String, String)>>,
+}
+
+/// Eine Datei je Werkzeug (saveToolFiles in cam.ts): toolsplit.rs teilt und prüft jedes Teil, jedes geht durch den
+/// Post-Prozessor. None = nichts speichern (Grund in `log`)
+fn tool_files(neutral: &str, tools: &[Option<(u32, String)>], name: &str, ap: &ActivePost, tx: &Texts, log: &mut Vec<String>) -> Option<Vec<(String, String)>> {
+    let infos: Vec<crate::toolsplit::ToolInfo> =
+        tools.iter().map(|t| t.clone().map_or(crate::toolsplit::ToolInfo { num: 0, name: "Standard".into() }, |(num, name)| crate::toolsplit::ToolInfo { num, name })).collect();
+    let parts = match crate::toolsplit::split(neutral, &infos, name) {
+        Ok(p) => p,
+        Err(why) => {
+            let w: Vec<&str> = why.split(':').collect();
+            let reason = if w[0] == "part" {
+                let inner = tx.raw(&format!("post.split.why.{}", w.get(2).copied().unwrap_or("")));
+                tp(tx, "post.split.why.part", &[("n", w.get(1).copied().unwrap_or("").to_string()), ("why", inner)])
+            } else {
+                tx.raw("post.split.why.structure")
+            };
+            log.push(tp(tx, "post.split.failed", &[("why", reason)]));
+            return None;
+        }
+    };
+    let mut out = vec![];
+    for p in parts {
+        out.push((p.file, posted_text(&p.gcode, ap, tx, log)?));
+    }
+    Some(out)
 }
 
 /// Ergebnis wie GcodeResult in cam.ts
@@ -67,8 +92,8 @@ pub struct Made {
     pub warnings: Vec<String>,
     pub notes: Vec<String>,
     pub none: String,
-    /// so viele Werkzeug-Abschnitte (Fräse)
-    pub sections: usize,
+    /// Werkzeug je Abschnitt (Fräse, lastSectionTools): Nummer in der Bibliothek (ab 1) und Name; None = ohne Werkzeug
+    pub section_tools: Vec<Option<(u32, String)>>,
 }
 
 /// Einstellung „Datei für Steuerung“ (loadPostSetting in post/postSetting.ts): gilt nur für die gespeicherte Datei
@@ -561,8 +586,8 @@ fn warn_texts(ws: Option<&Value>, tx: &Texts) -> Vec<String> {
 
 /// Antwort des G-Code-Teils (RustInner in cam.ts)
 enum Inner {
-    /// G-Code (None = nichts zu tun), Hinweise, Werkzeug-Abschnitte
-    Ok(Option<String>, Vec<String>, usize),
+    /// G-Code (None = nichts zu tun), Hinweise, Werkzeug je Abschnitt
+    Ok(Option<String>, Vec<String>, Vec<Option<(u32, String)>>),
     /// Rust kann es nicht: der Grund
     No(String),
 }
@@ -589,10 +614,12 @@ impl Job<'_> {
         let mill = self.project.bed_mode(self.project.active) == "mill";
         let made = self.make_with(true)?;
         let ap = ActivePost::of(self.settings, mill);
-        let mut out = FileOut { name: ap.file_name(name), exts: ap.extensions(), log: vec![], text: None, made };
+        let mut out = FileOut { name: ap.file_name(name), exts: ap.extensions(), log: vec![], text: None, parts: None, made };
         let Some(neutral) = out.made.gcode.clone() else { return Ok(out) };
-        if PostSetting::load(self.settings).split && out.made.sections > 1 {
-            return Err(Refusal::Split);
+        // eine Datei je Werkzeug und mehr als ein Werkzeug: ein Ordner mit einem ganzen Programm je Werkzeug (saveToolFiles)
+        if PostSetting::load(self.settings).split && out.made.section_tools.len() > 1 {
+            out.parts = Some(tool_files(&neutral, &out.made.section_tools, &out.name, &ap, self.tx, &mut out.log).unwrap_or_default());
+            return Ok(out);
         }
         out.text = posted_text(&neutral, &ap, self.tx, &mut out.log);
         Ok(out)
@@ -712,7 +739,7 @@ impl Job<'_> {
                 if folds > 0 {
                     made.warnings.push(tp(self.tx, "fold.plasmaSkipped", &[("n", folds.to_string())]));
                 }
-                (None, 0)
+                (None, vec![])
             }
             Inner::No(why) => {
                 // refuse() in cam.ts: eine Meldung, kein G-Code, keine Hinweise zur Platte
@@ -725,7 +752,7 @@ impl Job<'_> {
                 (gcode, sections)
             }
         };
-        made.sections = sections;
+        made.section_tools = sections;
 
         // ---- Schritte danach (gcodefinish.rs) und ihre Hinweise
         let plate_own = plate.as_ref().filter(|pl| pl.own);
@@ -879,7 +906,7 @@ impl Job<'_> {
                 .and_then(|j| lasergcode::generate(&j, &[]))
                 .and_then(|o| serde_json::to_value(o).map_err(|e| e.to_string()));
             return match out {
-                Ok(o) if some_text(&o["gcode"]) => Inner::Ok(o["gcode"].as_str().map(String::from), warn_texts(o.get("warnings"), tx), 0),
+                Ok(o) if some_text(&o["gcode"]) => Inner::Ok(o["gcode"].as_str().map(String::from), warn_texts(o.get("warnings"), tx), vec![]),
                 Ok(_) => Inner::No("laser_generate: answer not usable".into()),
                 Err(e) => Inner::No(format!("laser_generate: {e}")),
             };
@@ -924,7 +951,7 @@ impl Job<'_> {
                     if images > 0 {
                         w.insert(0, tp(tx, "img.onlyLaser", &[("n", images.to_string())]));
                     }
-                    Inner::Ok(o["gcode"].as_str().map(String::from), w, 0)
+                    Inner::Ok(o["gcode"].as_str().map(String::from), w, vec![])
                 }
                 Ok(_) => Inner::No("plasma_generate: answer not usable".into()),
                 Err(e) => Inner::No(format!("plasma_generate: {e}")),
@@ -1002,7 +1029,18 @@ impl Job<'_> {
         match full {
             Ok(f) if !f.gcode.trim().is_empty() => {
                 let ws = js_roundtrip(serde_json::to_value(&f.warnings).unwrap_or(Value::Null));
-                Inner::Ok(Some(f.gcode), warn_texts(Some(&ws), tx), f.section_tools.len())
+                // Werkzeug des Abschnitts: Stelle im Auftrag → Stelle in der Bibliothek (toolIdx, jobTools in camJob.ts)
+                let idx = r["toolIdx"].as_array().cloned().unwrap_or_default();
+                let sections = f
+                    .section_tools
+                    .iter()
+                    .map(|i| {
+                        let j = i.and_then(|i| idx.get(i)).and_then(Value::as_u64).map(|j| j as usize)?;
+                        let t = tools.items.get(j)?;
+                        Some((j as u32 + 1, str_of(t, "name").unwrap_or("").to_string()))
+                    })
+                    .collect();
+                Inner::Ok(Some(f.gcode), warn_texts(Some(&ws), tx), sections)
             }
             Ok(_) => Inner::No("millgcode_make: answer not usable".into()),
             Err(e) => Inner::No(format!("millgcode_make: {e}")),
@@ -1114,6 +1152,8 @@ mod tests {
         file_log: Vec<String>,
         file_name: String,
         exts: Vec<String>,
+        /// eine Datei je Werkzeug: (Name, Text)
+        parts: Option<Vec<(String, String)>>,
     }
     fn twins() -> Vec<Twin> {
         let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/gcode-twins.json")).expect("gcode-twins.json – node native/tests/gcode-fixtures.ts");
@@ -1135,6 +1175,7 @@ mod tests {
                     file_log: strings("fileLog"),
                     file_name: c["fileName"].as_str().unwrap().into(),
                     exts: strings("exts"),
+                    parts: c.get("parts").map(|p| serde_json::from_value(p.clone()).unwrap()),
                 }
             })
             .collect()
@@ -1155,6 +1196,10 @@ mod tests {
             let machine = job.make().unwrap_or_else(|r| panic!("{}: refused {r:?}", c.name));
             if machine.gcode != c.machine {
                 bad.push(format!("{}: G-code for the machine differs", c.name));
+            }
+            if file.parts != c.parts {
+                let names = |p: &Option<Vec<(String, String)>>| p.as_ref().map(|l| l.iter().map(|x| x.0.clone()).collect::<Vec<_>>());
+                bad.push(format!("{}: files per tool differ: {:?} / app {:?}", c.name, names(&file.parts), names(&c.parts)));
             }
             if (&file.text, &file.log, &file.name, &file.exts) != (&c.file, &c.file_log, &c.file_name, &c.exts) {
                 let (a, b) = (file.text.clone().unwrap_or_default(), c.file.clone().unwrap_or_default());
@@ -1241,7 +1286,7 @@ mod tests {
         let tools = r#"[{"id":"a","name":"A","type":"endmill","diameter":3},{"id":"b","name":"B","type":"endmill","diameter":2}]"#;
         let both = format!(r#"{{"format":"cnc-craft-project","machineMode":"mill","shapes":[{rect},{}]}}"#, rect.replace("\"x\":0,", "\"x\":0,\"toolId\":\"b\","));
         let split = [("cnc_craft_tool_library", tools), ("cnc_craft_post", r#"{"id":"grbl","split":true}"#)];
-        assert_eq!(run(&both, &split), Some(Refusal::Split));
-        assert_eq!(run(&both, &split[..1]), None);
+        // eine Datei je Werkzeug (Zwillinge mill-split-*)
+        assert_eq!(run(&both, &split), None);
     }
 }

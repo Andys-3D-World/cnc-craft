@@ -133,6 +133,14 @@ const CASES: Case[] = [
   { name: "mill-post-unknown-id", lang: "en", settings: { cnc_craft_post: JSON.stringify({ id: "nope", inch: "yes" }) }, project: project("mill", [rectOut]) },
   { name: "laser-post-ignored", lang: "en", settings: { cnc_craft_post: JSON.stringify({ id: "mach3", inch: true }) }, project: project("laser", [
     poly("p7", rectPts(10, 10, 40, 40), true, "outside", { laserLayerId: "L1" })]) },
+  // one file per tool (folder): GRBL, LinuxCNC with pause, and a single tool (stays one file)
+  { name: "mill-split-grbl-de", lang: "de", settings: { ...custom, cnc_craft_post: JSON.stringify({ id: "grbl", split: true }) },
+    project: project("mill", [rectOut, circle("s1", 130, 50, 8, "pocket", { toolId: "a2" }), circle("s2", 30, 100, 10, "outside"), circle("s3", 160, 120, 6, "inside", { toolId: "a3", millingMode: "vcarve" })]) },
+  { name: "mill-split-linuxcnc", lang: "en", settings: { cnc_craft_tool_library: ownTools, cnc_craft_active_tool_id: "a1", cnc_craft_post: JSON.stringify({ id: "linuxcnc", split: true }) },
+    project: project("mill", [rectOut, circle("s4", 130, 50, 8, "inside", { toolId: "a2" })]) },
+  { name: "mill-split-one-tool", lang: "en", settings: { cnc_craft_post: JSON.stringify({ id: "mach3", split: true }) }, project: project("mill", [rectOut]) },
+  { name: "mill-split-project-tool", lang: "en", settings: { cnc_craft_post: JSON.stringify({ split: true }) }, project: project("mill", [rectOut, circle("s5", 50, 50, 12, "outside", { toolId: "p9" })],
+    { tools: [{ id: "p9", name: "Project 4 mm", type: "endmill", diameter: 4, flutes: 2, stepZ: 1, feedrate: 900, rpm: 15000 }] }) },
 ];
 
 // ------------------------------------------------------------------ one case in this process
@@ -211,11 +219,32 @@ async function runCase(c: Case) {
   // the saved file (exportGcodeToFile): the text for the chosen controller and what it logs
   const PE = await import("../../src/post/postExport.ts");
   const fileLog: string[] = [];
-  const file = made.gcode ? await PE.postedText(made.gcode, s => fileLog.push(s)) : null;
+  const { postSetting } = await import("../../src/post/postSetting.ts");
+  const fileName = PE.postFileName("cnc-auftrag.gcode");
+  let file: string | null = null, parts: [string, string][] | undefined;
+  if (made.gcode && postSetting.split && made.sectionTools.length > 1) {
+    // one file per tool: saveToolFiles in cam.ts up to the folder dialog
+    const { rustNow } = await import("../../src/wasm/rustNow.ts");
+    const lib = TL.getTools();
+    const r = rustNow<{ ok: boolean; why?: string; parts?: { file: string; gcode: string }[] }>("gcode_split_tools", {
+      gcode: made.gcode, name: fileName, tools: made.sectionTools.map((tl: any) => ({ num: tl ? lib.indexOf(tl) + 1 : 0, name: tl ? tl.name : "Standard" })),
+    });
+    parts = [];
+    if (!r?.ok || !r.parts) {
+      const why = String(r?.why ?? "structure").split(":");
+      fileLog.push(i18n.t("post.split.failed", { why: why[0] === "part" ? i18n.t("post.split.why.part", { n: why[1], why: i18n.t("post.split.why." + why[2]) }) : i18n.t("post.split.why.structure") }));
+    } else {
+      for (const p of r.parts) {
+        const g = await PE.postedText(p.gcode, s => fileLog.push(s));
+        if (g === null) { parts = []; break; }
+        parts.push([p.file, g]);
+      }
+    }
+  } else if (made.gcode) file = await PE.postedText(made.gcode, s => fileLog.push(s));
   return {
     gcode: made.gcode, warnings: made.warnings, notes: made.notes, none: made.none, sections: made.sectionTools.length,
     ...(plain.gcode !== made.gcode ? { machine: plain.gcode } : {}), ...(file !== made.gcode ? { file } : {}), fileLog,
-    fileName: PE.postFileName("cnc-auftrag.gcode"), exts: PE.postExtensions(),
+    fileName, exts: PE.postExtensions(), ...(parts ? { parts } : {}),
   };
 }
 
