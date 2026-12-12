@@ -8759,5 +8759,7 @@
   "nat.lib.note": "Wijzigingen hier blijven in de proefversie: die leest de bibliotheken van de normale app, maar bewaart eigen wijzigingen in een apart bestand. De normale app ziet ze niet.",
   "nat.lib.reset": "Waarden van de app",
   "nat.lib.resetTip": "Eigen wijzigingen van de proefversie aan deze bibliotheek vergeten en weer de waarden van de normale app tonen",
-  "nat.lib.saveErr": "Kon het bestand van de proefversie niet opslaan: {e}"
+  "nat.lib.saveErr": "Kon het bestand van de proefversie niet opslaan: {e}",
+  "nat.setup.hwTip": "Niet in de proefversie: dit schrijft naar de besturing (instellingen of firmware) – gebruik daarvoor de normale app.",
+  "nat.setup.note": "Alleen de normale app toont de tekening van het board. Je keuze hier blijft in de proefversie."
 }

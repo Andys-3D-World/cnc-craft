@@ -8759,5 +8759,7 @@
   "nat.lib.note": "Les modifications faites ici restent dans la version d'essai : elle lit les bibliothèques de l'application normale, mais enregistre ses propres modifications dans un fichier séparé. L'application normale ne les voit pas.",
   "nat.lib.reset": "Valeurs de l'app",
   "nat.lib.resetTip": "Oublier les modifications de la version d'essai pour cette bibliothèque et afficher à nouveau les valeurs de l'application normale",
-  "nat.lib.saveErr": "Impossible d'enregistrer le fichier de la version d'essai : {e}"
+  "nat.lib.saveErr": "Impossible d'enregistrer le fichier de la version d'essai : {e}",
+  "nat.setup.hwTip": "Pas dans la version d'essai : cela écrit dans le contrôleur (réglages ou firmware) – utilisez l'application normale.",
+  "nat.setup.note": "Seule l'application normale affiche le dessin de la carte. Votre choix ici reste dans la version d'essai."
 }

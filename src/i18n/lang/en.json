@@ -8759,5 +8759,7 @@
   "nat.lib.note": "Changes here stay in the trial version: it reads the libraries of the normal app but keeps its own changes in a separate file. The normal app does not see them.",
   "nat.lib.reset": "App values",
   "nat.lib.resetTip": "Forget the trial version's own changes to this library and show the values of the normal app again",
-  "nat.lib.saveErr": "Could not save the trial version's file: {e}"
+  "nat.lib.saveErr": "Could not save the trial version's file: {e}",
+  "nat.setup.hwTip": "Not in the trial version: this writes to the controller (settings or firmware) – use the normal app for it.",
+  "nat.setup.note": "Only the normal app shows the drawing of the board. Your choice here stays in the trial version."
 }

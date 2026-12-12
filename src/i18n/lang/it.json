@@ -8759,5 +8759,7 @@
   "nat.lib.note": "Le modifiche fatte qui restano nella versione di prova: legge le librerie dell'app normale, ma salva le proprie modifiche in un file separato. L'app normale non le vede.",
   "nat.lib.reset": "Valori dell'app",
   "nat.lib.resetTip": "Dimentica le modifiche della versione di prova a questa libreria e mostra di nuovo i valori dell'app normale",
-  "nat.lib.saveErr": "Impossibile salvare il file della versione di prova: {e}"
+  "nat.lib.saveErr": "Impossibile salvare il file della versione di prova: {e}",
+  "nat.setup.hwTip": "Non nella versione di prova: scrive nel controller (impostazioni o firmware) – usa l'app normale.",
+  "nat.setup.note": "Solo l'app normale mostra il disegno della scheda. La scelta fatta qui resta nella versione di prova."
 }

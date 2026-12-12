@@ -87,6 +87,7 @@ pub enum Page {
     Design,
     Sim,
     Library,
+    Setup,
 }
 
 /// Zustand der Oberfläche (nicht in der Datei)
@@ -217,6 +218,8 @@ impl App {
             Page::Sim => self.sim_page(ui, Rect::from_min_max(pos2(o.x, top), pos2(x1, full.max.y))),
             // Bibliothek: ebenso links vom rechten Feld (libtab.rs)
             Page::Library => self.lib_page(ui, Rect::from_min_max(pos2(o.x, top), pos2(x1, full.max.y))),
+            // Einrichten: nur „Anschlüsse“ (setuptab.rs)
+            Page::Setup => self.setup_page(ui, Rect::from_min_max(pos2(o.x, top), pos2(x1, full.max.y))),
         }
         self.header(ui, Rect::from_min_max(o, pos2(full.max.x, top)));
         if page == Page::Design {
@@ -245,14 +248,14 @@ impl App {
         let y = r.center().y - g1.size().y / 2.0;
         p.galley(pos2(r.min.x + 41.0, y), g1, TEXT);
         p.galley(pos2(r.min.x + 41.0 + w1 + 3.0, y), p.layout_no_wrap("Craft".into(), f, ACCENT), ACCENT);
-        // Seiten-Reiter (im Probestück gibt es „Entwurf“ und „Simulation“)
+        // Seiten-Reiter: Entwurf, Simulation, Bibliothek, Einrichten (dort nur „Anschlüsse“)
         let tf = theme::font(11.05, W::Semi);
         let mut x = r.min.x + 145.0;
         for (i, (key, icon)) in [("nav.cam", "palette"), ("nav.sim", "clap"), ("nav.library", "books"), ("nav.setup", "gear")].into_iter().enumerate() {
             let text = self.tx.t(key);
             let w = 14.0 + 13.0 + 6.0 + text_w(ui, &text, tf.clone()) + 14.0;
             let tr = Rect::from_min_size(pos2(x, r.min.y), vec2(w, 45.0));
-            let page = [Some(Page::Design), Some(Page::Sim), Some(Page::Library), None][i];
+            let page = [Some(Page::Design), Some(Page::Sim), Some(Page::Library), Some(Page::Setup)][i];
             let resp = ui.allocate_rect(tr, if page.is_some() { Sense::click() } else { Sense::hover() });
             let on = page == Some(self.st.page);
             if resp.clicked() {
