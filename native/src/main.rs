@@ -246,8 +246,23 @@ mod twosided;
 #[path = "../../src-tauri/src/vcarve.rs"]
 #[allow(dead_code)]
 mod vcarve;
+// Bearbeiten-Befehle (editcmd.rs): dieselben Rechnungen wie die App
+#[path = "../../src-tauri/src/shapeops.rs"]
+#[allow(dead_code)]
+mod shapeops;
+#[path = "../../src-tauri/src/offsetopen.rs"]
+#[allow(dead_code)]
+mod offsetopen;
+#[path = "../../src-tauri/src/layoutops.rs"]
+#[allow(dead_code)]
+mod layoutops;
+#[path = "../../src-tauri/src/editops.rs"]
+#[allow(dead_code)]
+mod editops;
 
 mod edit;
+mod editcmd;
+mod editwin;
 mod gcode;
 mod gearwin;
 mod gens;
@@ -334,6 +349,8 @@ struct App {
     ed: edit::Editor,
     st: shell::UiState,
     sim: simtab::SimTab,
+    /// Fenster der Bearbeiten-Befehle (editwin.rs)
+    edw: editwin::EdWin,
 }
 
 impl App {
@@ -373,6 +390,7 @@ impl App {
             ed: edit::Editor::new(seed.rotate_left(17)),
             st: shell::UiState::new(),
             sim: simtab::SimTab::load(get(simtab::STORE_KEY)),
+            edw: editwin::EdWin::new(),
         };
         if let Some(n) = std::env::var("CNC_NATIVE_BENCH").ok().and_then(|v| v.parse::<usize>().ok()) {
             app.bench_fill(n);
@@ -641,6 +659,7 @@ impl eframe::App for App {
             self.refresh(false);
             self.log(p.done);
         }
+        self.edit_windows(&ctx);
         self.gpu_window(&ctx);
         self.bench_step(&ctx, frame);
     }

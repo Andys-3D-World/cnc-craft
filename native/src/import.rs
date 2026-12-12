@@ -263,7 +263,7 @@ fn depths(paths: &[(Vec<[f64; 2]>, bool)], circles: &[[f64; 3]]) -> std::collect
 }
 
 /// Jedes Teil (Außenkontur + Löcher) eine eigene Gruppe „part-…“ – wie `assignPartGroups` in der App (editmath::part_groups)
-fn assign_parts(list: &mut [Value], seed: &mut u64) -> usize {
+pub(crate) fn assign_parts(list: &mut [Value], seed: &mut u64) -> usize {
     let Ok(job) = serde_json::from_value::<editmath::Job>(json!({ "op": "partGroups", "shapes": list.to_vec() })) else { return 0 };
     let r = editmath::run(&job);
     let groups = r["groups"].as_array().cloned().unwrap_or_default();
