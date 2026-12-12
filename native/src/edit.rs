@@ -697,6 +697,24 @@ mod tests {
         assert_eq!(e.sel, [1].into());
     }
 
+    /// Rechteck als geschlossener Linienzug (wie aus der App gespeichert) mit einem Kreis darin: Klick auf den Rand
+    /// trifft das Rechteck, Klick auf den Kreis den Kreis, Klick ins Leere dazwischen nichts
+    #[test]
+    fn click_on_a_polyline_edge() {
+        let p = Project::parse(
+            r#"{"format":"cnc-craft-project","version":1,"bed":{"w":300,"h":200},"shapes":[
+            {"id":"r","type":"polyline","closed":true,"x":60,"y":60,"w":200,"h":120,
+             "points":[{"x":60,"y":60},{"x":260,"y":60},{"x":260,"y":180},{"x":60,"y":180}]},
+            {"id":"c","type":"circle","x":160,"y":120,"w":30,"h":30}]}"#,
+        )
+        .ok()
+        .unwrap();
+        assert_eq!(hit(&p, 61.5, 120.0, 3.0), Some(0), "linker Rand");
+        assert_eq!(hit(&p, 150.0, 58.0, 3.0), Some(0), "oberer Rand, knapp außen");
+        assert_eq!(hit(&p, 189.0, 120.0, 3.0), Some(1), "Kreis (x/y = Mitte, w = Halbmesser)");
+        assert_eq!(hit(&p, 100.0, 120.0, 3.0), None, "Fläche zwischen beiden");
+    }
+
     #[test]
     fn band_inside_and_touching() {
         let p = proj();
