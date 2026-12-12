@@ -2,9 +2,10 @@
 //! - „Bild einfügen“ (askw.rs imguse_open): gravieren oder nachzeichnen; Relief und V-Fräser gibt es hier noch nicht
 //! - Gravieren wie insert_engrave_image (src-ui/impmgr.rs): Breite min(100, max(20, Bett/2 − 10)) mm, unten links 10/10 mm,
 //!   Füll-Ebene, Meldung `img.inserted`; die Einstellungen stehen danach im Objekt-Reiter
-//! - Objekt-Reiter für ein Bild: dieselben Regler wie das Fenster „Bildgravur“ (src-ui/engw.rs) mit denselben Abläufen:
+//! - Bildgravur: dieselben Regler wie das Fenster „Bildgravur“ (src-ui/engw.rs) mit denselben Abläufen:
 //!   `fill` (Werte → Regler, wie ein HTML-Schieber sie rundet) und `read` (Regler → Werte) Zeile für Zeile übernommen.
-//!   Jede Änderung wirkt sofort auf die Form (die App: erst bei „Übernehmen“) – ein Schritt im Verlauf, wenn losgelassen
+//!   Die Regler stehen wie in der App im Fenster „Bildgravur“ (engwin.rs: Vorschau vorher/nachher, Übernehmen = ein
+//!   Schritt im Verlauf, Abbrechen ändert nichts); der Objekt-Reiter zeigt Art, Größe, Zeit und öffnet das Fenster
 //! - Nachzeichnen wie src-ui/tracew.rs: Graustufen 0…255 (höchstens 2000 Punkte), Schwelle nach Otsu, Rechnung
 //!   imagetrace.rs im Hintergrund, Ergebnis in mm wie ein Vektor-Import (import::from_trace)
 use crate::picture::{self, Fail};
@@ -261,10 +262,10 @@ pub fn burned_rows(b: &picture::Burn) -> f64 {
 // =====================================================================
 
 /// kleine Fassung des Quellbilds (für „automatisch“, Bewertung, Verteilung)
-struct Small {
-    g: Vec<f32>,
-    w: usize,
-    h: usize,
+pub struct Small {
+    pub g: Vec<f32>,
+    pub w: usize,
+    pub h: usize,
 }
 
 #[derive(Default)]
@@ -272,12 +273,8 @@ pub struct ImgWin {
     /// Bild-Datei, für die gefragt wird: gravieren oder nachzeichnen
     choose: Option<(String, Arc<Vec<u8>>)>,
     trace: Option<TraceWin>,
-    /// Formen vor der ersten Änderung an den Bild-Reglern (wird ein Schritt im Verlauf, wenn losgelassen)
-    before: Option<Vec<Value>>,
-    small: Option<(u64, Arc<Small>)>,
-    /// Bewertung und Verteilung zum Stand der Verbesserung
-    rating: Option<(String, Vec<(String, String, String, Option<bool>)>, Vec<f64>)>,
-    curve_drag: Option<usize>,
+    /// Fenster „Bildgravur“ (engwin.rs)
+    eng: Option<crate::engwin::EngWin>,
 }
 
 impl ImgWin {
@@ -390,15 +387,11 @@ impl App {
         self.iw.ask(name, bytes);
     }
 
-    /// Fenster „Bild einfügen“ und „Bild nachzeichnen“; Rückgängig-Schritt der Bild-Regler, wenn losgelassen
+    /// Fenster „Bild einfügen“, „Bild nachzeichnen“ und „Bildgravur“
     pub(crate) fn image_windows(&mut self, ctx: &egui::Context) {
         self.choose_window(ctx);
         self.trace_window(ctx);
-        if self.iw.before.is_some() && !ctx.input(|i| i.pointer.any_down()) && self.iw.curve_drag.is_none() {
-            if let Some(before) = self.iw.before.take() {
-                self.ed.record_since(&self.project, before);
-            }
-        }
+        self.eng_window(ctx);
     }
 
     fn choose_window(&mut self, ctx: &egui::Context) {
@@ -441,7 +434,7 @@ impl App {
         let Some(how) = pick else { return };
         self.iw.choose = None;
         match how {
-            "engrave" => self.insert_engrave_image(&name, &bytes),
+            "engrave" => self.insert_engrave_image(ctx, &name, &bytes),
             "trace" => match picture::decode(&bytes) {
                 Ok(img) => self.iw.trace = Some(TraceWin::new(name, &img)),
                 Err(f) => self.image_fail(&name, &f),
@@ -455,8 +448,9 @@ impl App {
         self.log(m);
     }
 
-    /// Bild als Gravur-Form einfügen (insert_engrave_image) und den Objekt-Reiter zeigen
-    fn insert_engrave_image(&mut self, name: &str, bytes: &[u8]) {
+    /// Bild als Gravur-Form einfügen (insert_engrave_image), den Objekt-Reiter zeigen und wie die App gleich das
+    /// Fenster „Bildgravur“ öffnen
+    fn insert_engrave_image(&mut self, ctx: &egui::Context, name: &str, bytes: &[u8]) {
         let w = 100f64.min(20f64.max(self.project.bed[0] / 2.0 - 10.0));
         let made = picture::load(bytes, picture::MAX_PX).and_then(|l| picture::create_shape(name, &l, w, 10.0, 10.0, &mut self.ed.seed));
         let (mut shape, src) = match made {
@@ -480,6 +474,10 @@ impl App {
         }
         self.st.rp_tab = 0;
         self.st.rp_sub[0] = 0;
+        let n = self.project.shapes().len();
+        if n > 0 {
+            self.open_engrave(ctx, n - 1);
+        }
     }
 
     fn trace_window(&mut self, ctx: &egui::Context) {
@@ -586,253 +584,306 @@ impl App {
         (it.next().is_none() && self.project.shapes().get(i).is_some_and(picture::is_image)).then_some(i)
     }
 
-    /// kleine Fassung des Quellbilds (einmal je Bild; `k` = src_key, `src` der Form wird nur zum ersten Lesen kopiert)
-    fn small_of(&mut self, ctx: &egui::Context, i: usize, k: u64) -> Option<Arc<Small>> {
-        if let Some((sk, s)) = &self.iw.small {
-            if *sk == k {
-                return Some(s.clone());
-            }
-        }
-        let source = match self.imgs.ready(k) {
-            Some(s) => s,
-            None => {
-                let src = self.project.shapes().get(i)?["img"].get("src").and_then(Value::as_str)?.to_string();
-                self.imgs.source(ctx, &src)?
-            }
-        };
-        let (g, w, h) = picture::small(&source);
-        let s = Arc::new(Small { g, w, h });
-        self.iw.small = Some((k, s.clone()));
-        self.iw.rating = None;
-        Some(s)
-    }
-
-    /// Einstellungen der Bildgravur im Objekt-Reiter (nur bei genau einem ausgewählten Bild)
+    /// Bildgravur im Objekt-Reiter (nur bei genau einem ausgewählten Bild): Art, Größe und Zeit, Knopf zum Fenster.
+    /// Eingestellt wird wie in der App im Fenster „Bildgravur“ (engwin.rs, auch per Doppelklick auf das Bild)
     pub(crate) fn image_section(&mut self, ui: &mut egui::Ui) {
         let Some(i) = self.selected_image() else { return };
-        let ctx = ui.ctx().clone();
-        // ohne `src` (das Bild selbst kann Megabytes groß sein; es wird nicht in jedem Bild kopiert)
-        let (shape, img, src_k) = {
-            let s = &self.project.shapes()[i];
-            let k = s["img"].get("src").and_then(Value::as_str).map(crate::imgview::src_key).unwrap_or(0);
-            let img: Map<String, Value> = s["img"].as_object().map(|o| o.iter().filter(|(k, _)| k.as_str() != "src").map(|(k, v)| (k.clone(), v.clone())).collect()).unwrap_or_default();
-            let lite = json!({ "id": s["id"].clone(), "points": s["points"].clone(), "laserLayerId": s.get("laserLayerId").cloned().unwrap_or(Value::Null) });
-            (lite, Value::Object(img), k)
-        };
+        let (shape, img) = lite_of(&self.project.shapes()[i]);
         theme::section(ui, &no_icons(&self.tx.t("eng.title")));
-        if let Some(f) = self.imgs.failed_key(src_k) {
-            let m = f.text(&self.tx);
-            ui.label(egui::RichText::new(m).color(WARNING));
-            return;
-        }
-        let Some(small) = self.small_of(&ctx, i, src_k) else {
-            ui.label(egui::RichText::new(no_icons(&self.tx.t("eng.loading"))).color(MUTED));
-            return;
-        };
         let tx = &self.tx;
-        let mut new: Option<Value> = None;
-        let c0 = fill(&img);
-        let mut c = c0.clone();
-        let preset = img.get("preset").and_then(Value::as_str).unwrap_or("").to_string();
-        // Gravurtyp
-        ui.label(egui::RichText::new(tx.t("eng.type")).color(MUTED));
-        let bw = (ui.available_width() - 8.0) / 3.0;
-        for row in picture::ENGRAVE_PRESETS.chunks(3) {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 4.0;
-                for &p in row {
-                    let on = preset == p;
-                    if ui.add(egui::Button::selectable(on, tx.t(&format!("eng.p.{p}"))).min_size(vec2(bw, 24.0))).clicked() {
-                        new = Some(apply_preset(&img, p, &small.g));
-                    }
-                }
-            });
-        }
-        let desc = if preset == "custom" { tx.t("eng.p.custom") } else { tx.t(&format!("eng.pd.{preset}")) };
-        ui.label(egui::RichText::new(desc).color(MUTED).size(10.0));
-        ui.label(egui::RichText::new(tx.t("eng.effects")).color(MUTED));
-        let fw = (ui.available_width() - 12.0) / 4.0;
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 4.0;
-            for (m, cell) in picture::FX {
-                let on = preset == "custom" && c.method == m;
-                if ui.add(egui::Button::selectable(on, tx.t(&format!("eng.m.{m}"))).min_size(vec2(fw, 24.0)).truncate()).on_hover_text(tx.t(&format!("eng.m.{m}"))).clicked() {
-                    new = Some(apply_fx(&img, m, cell));
-                }
-            }
-        });
-        // automatisch verbessern
-        ui.label(egui::RichText::new(no_icons(&tx.t("eng.auto"))).color(MUTED));
-        let mut log: Option<String> = None;
-        ui.horizontal(|ui| {
-            if ui.button(tx.t("eng.autoGentle")).on_hover_text(tx.t("eng.autoGentleTip")).clicked() {
-                new = Some(apply_auto(&img, &small.g, false));
-                log = Some(tx.t("eng.autoDone"));
-            }
-            if ui.button(tx.t("eng.autoStrong")).on_hover_text(tx.t("eng.autoStrongTip")).clicked() {
-                new = Some(apply_auto(&img, &small.g, true));
-                log = Some(tx.t("eng.autoDoneStrong"));
-            }
-            if ui.button(no_icons(&tx.t("eng.reset"))).clicked() {
-                new = Some(apply_reset(&img));
-            }
-        });
-        // Bewertung vorher → nachher (kleine Fassung)
-        let akey = serde_json::to_string(&adjust_full(&img)).unwrap_or_default();
-        if self.iw.rating.as_ref().is_none_or(|(k, _, _)| *k != akey) {
-            self.iw.rating = Some((akey.clone(), rating(tx, &small, &img), histogram(&small, &img)));
-        }
-        if let Some((_, rows, _)) = &self.iw.rating {
-            egui::Grid::new("eng-rating").num_columns(2).spacing([10.0, 2.0]).show(ui, |ui| {
-                ui.label(egui::RichText::new(tx.t("eng.rating")).color(MUTED).strong());
-                ui.end_row();
-                for (k, a, b, better) in rows {
-                    ui.label(egui::RichText::new(k).color(MUTED));
-                    let col = match better {
-                        Some(true) => SUCCESS,
-                        Some(false) => WARNING,
-                        None => TEXT,
-                    };
-                    ui.horizontal(|ui| {
-                        ui.label(format!("{a} →"));
-                        ui.label(egui::RichText::new(b).color(col).strong());
-                    });
-                    ui.end_row();
-                }
-            });
-        }
-        // Hintergrund, Maske
-        ui.checkbox(&mut c.bg, tx.t("eng.bg"));
-        if c.bg {
-            slider(ui, tx, "eng.bgTol", &mut c.bgt, 1.0, 100.0, 1.0, |v| crate::jsmath::js_num(v));
-        }
-        if picture::mask_of(&img).is_some() {
-            ui.horizontal(|ui| {
-                ui.label(tx.t("eng.maskOn"));
-                if ui.button(tx.t("eng.maskOff")).clicked() {
-                    let mut m = img.clone();
-                    if let Some(o) = m.as_object_mut() {
-                        o.shift_remove("mask");
-                    }
-                    new = Some(m);
-                }
-            });
-        }
-        // Bild verbessern
-        egui::CollapsingHeader::new(tx.t("eng.adjust")).id_salt("eng-adjust").default_open(true).show(ui, |ui| {
-            let n = |v: f64| crate::jsmath::js_num(v);
-            slider(ui, tx, "eng.brightness", &mut c.br, -100.0, 100.0, 1.0, n);
-            slider(ui, tx, "eng.contrast", &mut c.ct, -100.0, 100.0, 1.0, n);
-            slider(ui, tx, "eng.gamma", &mut c.ga, 0.3, 3.0, 0.05, |v| crate::jsmath::to_fixed(v, 2));
-            slider(ui, tx, "eng.sharpen", &mut c.sh, 0.0, 100.0, 1.0, n);
-            slider(ui, tx, "eng.local", &mut c.lc, 0.0, 100.0, 1.0, n);
-            slider(ui, tx, "eng.denoise", &mut c.dn, 0.0, 3.0, 1.0, n);
-            slider(ui, tx, "eng.black", &mut c.bk, 0.0, 100.0, 1.0, n);
-            slider(ui, tx, "eng.white", &mut c.wh, 0.0, 100.0, 1.0, n);
-            ui.checkbox(&mut c.inv, tx.t("eng.invert"));
-        });
-        // Bildkurve
-        let mut curve_new: Option<Option<Vec<(f64, f64)>>> = None;
-        egui::CollapsingHeader::new(tx.t("eng.curve")).id_salt("eng-curve").default_open(false).show(ui, |ui| {
-            let hist = self.iw.rating.as_ref().map(|r| r.2.clone()).unwrap_or_default();
-            curve_new = curve_editor(ui, &img, &hist, &mut self.iw.curve_drag);
-            ui.horizontal(|ui| {
-                if ui.button(tx.t("eng.curveS")).clicked() {
-                    curve_new = Some(Some(vec![(0.0, 0.0), (0.25, 0.18), (0.75, 0.84), (1.0, 1.0)]));
-                }
-                if ui.button(tx.t("eng.curveLight")).clicked() {
-                    curve_new = Some(Some(vec![(0.0, 0.0), (0.3, 0.42), (1.0, 1.0)]));
-                }
-                if ui.button(tx.t("eng.curveReset")).clicked() {
-                    curve_new = Some(None);
-                }
-            });
-            ui.label(egui::RichText::new(tx.t("eng.curveHint")).color(MUTED).size(10.0));
-        });
-        if let Some(cv) = curve_new {
-            new = Some(apply_curve(&img, cv.as_deref()));
-        }
-        // Rasterverfahren
-        egui::CollapsingHeader::new(tx.t("eng.expert")).id_salt("eng-expert").default_open(false).show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.label(tx.t("eng.method"));
-                egui::ComboBox::from_id_salt("eng-m").selected_text(tx.t(&format!("eng.m.{}", c.method))).show_ui(ui, |ui| {
-                    for m in picture::RASTER_METHODS {
-                        ui.selectable_value(&mut c.method, m.to_string(), tx.t(&format!("eng.m.{m}")));
-                    }
-                });
-            });
-            if picture::CELL_METHODS.contains(&c.method.as_str()) {
-                slider(ui, tx, "eng.cell", &mut c.cell, 2.0, 20.0, 1.0, |v| crate::jsmath::js_num(v));
-                slider(ui, tx, "eng.angle", &mut c.ang, 0.0, 90.0, 1.0, |v| format!("{}°", crate::jsmath::js_num(v)));
-            }
-            if c.method == "threshold" {
-                slider(ui, tx, "eng.threshold", &mut c.thr, 1.0, 99.0, 1.0, |v| format!("{} %", crate::jsmath::js_num(v)));
-            }
-        });
-        // Ausgabe
-        egui::CollapsingHeader::new(tx.t("eng.output")).id_salt("eng-output").default_open(true).show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.label(tx.t("eng.interval"));
-                ui.label(egui::RichText::new(format!("({} DPI)", crate::jsmath::js_num(crate::jsmath::js_round(25.4 / c0.int.clamp(0.03, 1.0))))).color(MUTED));
-                ui.add(egui::DragValue::new(&mut c.int).range(0.03..=1.0).speed(0.005).max_decimals(3).custom_parser(parse_num));
-            });
-            if c.method == "gray" {
-                ui.horizontal(|ui| {
-                    ui.label(tx.t("eng.minPower"));
-                    ui.add(egui::DragValue::new(&mut c.minp).range(0.0..=100.0).speed(1.0).custom_parser(parse_num));
-                });
-            }
-            ui.horizontal(|ui| {
-                ui.label(tx.t("eng.overscan"));
-                ui.add(egui::DragValue::new(&mut c.over).range(0.0..=20.0).speed(0.1).max_decimals(2).custom_parser(parse_num));
-            });
-        });
-        // Rastergröße, Maße, Zeit
-        if let Some((gw, gh, step)) = picture::grid(&shape, &img) {
-            let (w, h) = picture::size_mm(&shape).unwrap_or((0.0, 0.0));
-            let layer = layer_for(&self.project, &shape);
-            let speed = layer.as_ref().and_then(|l| l.get("speed")).and_then(Value::as_f64).filter(|v| *v != 0.0 && !v.is_nan()).unwrap_or(3000.0);
-            let passes = layer.as_ref().and_then(|l| l.get("passes")).and_then(Value::as_f64).filter(|v| *v != 0.0 && !v.is_nan()).unwrap_or(1.0);
-            let id = shape.get("id").and_then(Value::as_str).unwrap_or("");
-            let rows = self.imgs.shown_burn(id).filter(|b| b.gw == gw && b.gh == gh).map_or(gh as f64, |b| burned_rows(&b));
-            let interval = img.get("interval").and_then(Value::as_f64).unwrap_or(f64::NAN);
-            let overscan = img.get("overscan").and_then(Value::as_f64).unwrap_or(f64::NAN);
-            let mut s = tx.tv(
-                "eng.info",
-                &[
-                    ("gw", gw.to_string()),
-                    ("gh", gh.to_string()),
-                    ("w", crate::jsmath::to_fixed(w, 1)),
-                    ("h", crate::jsmath::to_fixed(h, 1)),
-                    ("time", time_text(rows, w, overscan, speed, passes)),
-                ],
-            );
-            if step > interval + 1e-9 {
-                s += &format!(" · {}", tx.tv("eng.coarser", &[("step", crate::jsmath::to_fixed(step, 3))]));
-            }
+        let preset = img.get("preset").and_then(Value::as_str).unwrap_or("");
+        let method = img.get("raster").and_then(|r| r.get("method")).and_then(Value::as_str).unwrap_or("");
+        let ty = if preset == "custom" { tx.t(&format!("eng.m.{method}")) } else { tx.t(&format!("eng.p.{preset}")) };
+        ui.label(egui::RichText::new(format!("{}: {ty}", tx.t("eng.type"))).color(TEXT));
+        let layer = layer_for(&self.project, &shape);
+        let id = shape.get("id").and_then(Value::as_str).unwrap_or("");
+        if let Some(s) = info_text(tx, &shape, &img, layer.as_ref(), self.imgs.shown_burn(id).as_deref()) {
             ui.label(egui::RichText::new(s).color(MUTED).size(10.0));
         }
-        if new.is_none() && c != c0 {
-            new = Some(read(&img, &c));
-        } else if let Some(n) = new.take() {
-            // wie im Fenster mit „Übernehmen“: Regler-Stand danach gelesen
-            new = Some(read(&n, &fill(&n)));
+        ui.add_space(4.0);
+        if ui.add(egui::Button::new(format!("{}…", no_icons(&tx.t("eng.title")))).min_size(vec2(ui.available_width(), 26.0))).clicked() {
+            let ctx = ui.ctx().clone();
+            self.open_engrave(&ctx, i);
         }
-        if let Some(l) = log {
+    }
+
+    /// Fenster „Bildgravur“ für die Form `i` öffnen (wie openEngraveDialog); false = kein Bild
+    pub(crate) fn open_engrave(&mut self, ctx: &egui::Context, i: usize) -> bool {
+        let Some(s) = self.project.shapes().get(i).filter(|s| picture::is_image(s)) else { return false };
+        let src = s["img"].get("src").and_then(Value::as_str).unwrap_or("").to_string();
+        let k = crate::imgview::src_key(&src);
+        let source = match self.imgs.ready(k) {
+            Some(x) => Some(x),
+            None => self.imgs.source(ctx, &src),
+        };
+        let Some(source) = source else {
+            let m = match self.imgs.failed_key(k) {
+                Some(f) => f.text(&self.tx),
+                None => self.tx.t("eng.loading"),
+            };
+            self.log(m);
+            return true;
+        };
+        let (shape, img) = lite_of(s);
+        let file = s.get("source").and_then(Value::as_str).unwrap_or("").to_string();
+        let layer = layer_for(&self.project, &shape);
+        self.iw.eng = Some(crate::engwin::EngWin::new(shape, img, file, layer, source, &src));
+        true
+    }
+
+    /// Fenster „Bildgravur“: Übernehmen = ein Schritt im Verlauf, Abbrechen = nichts geändert
+    fn eng_window(&mut self, ctx: &egui::Context) {
+        let Some(w) = self.iw.eng.as_mut() else { return };
+        let (act, logs) = crate::engwin::eng_ui(ctx, &self.tx, w);
+        for l in logs {
             self.log(l);
         }
-        if let Some(n) = new {
-            if n != img {
-                if self.iw.before.is_none() {
-                    self.iw.before = Some(self.project.shapes().to_vec());
-                }
-                if let Some(s) = self.project.shapes_mut().get_mut(i) {
-                    merge_img(&mut s["img"], n);
+        match act {
+            None => {}
+            Some(false) => self.iw.eng = None,
+            Some(true) => {
+                let Some(w) = self.iw.eng.take() else { return };
+                if apply_engrave(&mut self.project, &mut self.ed, &w.id, w.img.clone()) {
+                    self.refresh(false);
+                    let m = self.tx.tv("eng.applied", &[("type", type_name(&self.tx, &w.img))]);
+                    self.log(m);
                 }
             }
         }
     }
+}
+
+/// Form ohne das Bild selbst (`src` kann Megabytes groß sein): (id, Ecken, Ebene) und `img` ohne `src`
+pub fn lite_of(s: &Value) -> (Value, Value) {
+    let img: Map<String, Value> = s["img"].as_object().map(|o| o.iter().filter(|(k, _)| k.as_str() != "src").map(|(k, v)| (k.clone(), v.clone())).collect()).unwrap_or_default();
+    let lite = json!({ "id": s["id"].clone(), "points": s["points"].clone(), "laserLayerId": s.get("laserLayerId").cloned().unwrap_or(Value::Null) });
+    (lite, Value::Object(img))
+}
+
+/// Name der Gravur für die Meldung `eng.applied` (Vorgabe oder bei eigener Einstellung das Verfahren)
+pub fn type_name(tx: &Texts, img: &Value) -> String {
+    let preset = img.get("preset").and_then(Value::as_str).unwrap_or("");
+    if preset == "custom" {
+        let m = img.get("raster").and_then(|r| r.get("method")).and_then(Value::as_str).unwrap_or("");
+        tx.t(&format!("eng.m.{m}"))
+    } else {
+        tx.t(&format!("eng.p.{preset}"))
+    }
+}
+
+/// „Übernehmen“: neue Einstellungen in die Form mit der Kennung `id` (das Bild bleibt), ein Schritt im Verlauf.
+/// false = die Form gibt es nicht mehr oder sie ist kein Bild
+pub fn apply_engrave(project: &mut crate::project::Project, ed: &mut crate::edit::Editor, id: &str, img: Value) -> bool {
+    let Some(i) = project.shapes().iter().position(|s| picture::is_image(s) && s.get("id").and_then(Value::as_str) == Some(id)) else { return false };
+    let before = project.shapes().to_vec();
+    if let Some(s) = project.shapes_mut().get_mut(i) {
+        merge_img(&mut s["img"], img);
+    }
+    ed.record_since(project, before);
+    true
+}
+
+/// Rastergröße, Maße und Zeit (eng.info, mit Hinweis, wenn gröber gerechnet wird); `burn` = gezeigtes Ergebnis
+pub fn info_text(tx: &Texts, shape: &Value, img: &Value, layer: Option<&Value>, burn: Option<&picture::Burn>) -> Option<String> {
+    let (gw, gh, step) = picture::grid(shape, img)?;
+    let (w, h) = picture::size_mm(shape).unwrap_or((0.0, 0.0));
+    let speed = layer.and_then(|l| l.get("speed")).and_then(Value::as_f64).filter(|v| *v != 0.0 && !v.is_nan()).unwrap_or(3000.0);
+    let passes = layer.and_then(|l| l.get("passes")).and_then(Value::as_f64).filter(|v| *v != 0.0 && !v.is_nan()).unwrap_or(1.0);
+    let rows = burn.filter(|b| b.gw == gw && b.gh == gh).map_or(gh as f64, burned_rows);
+    let interval = img.get("interval").and_then(Value::as_f64).unwrap_or(f64::NAN);
+    let overscan = img.get("overscan").and_then(Value::as_f64).unwrap_or(f64::NAN);
+    let mut s = tx.tv(
+        "eng.info",
+        &[
+            ("gw", gw.to_string()),
+            ("gh", gh.to_string()),
+            ("w", crate::jsmath::to_fixed(w, 1)),
+            ("h", crate::jsmath::to_fixed(h, 1)),
+            ("time", time_text(rows, w, overscan, speed, passes)),
+        ],
+    );
+    if step > interval + 1e-9 {
+        s += &format!(" · {}", tx.tv("eng.coarser", &[("step", crate::jsmath::to_fixed(step, 3))]));
+    }
+    Some(s)
+}
+
+/// Zwischenstand der Regler-Spalte: Bewertung und Verteilung zum Stand der Verbesserung, gezogener Kurvenpunkt
+#[derive(Default)]
+pub struct CtlCache {
+    rating: Option<(String, Vec<(String, String, String, Option<bool>)>, Vec<f64>)>,
+    pub curve_drag: Option<usize>,
+}
+
+/// Regler-Spalte des Fensters „Bildgravur“ (rechte Seite in engw.rs): Gravurtyp, Effekte, automatisch, Bewertung,
+/// Hintergrund/Maske, Verbesserung, Kurve, Verfahren, Ausgabe. Gibt die neuen Werte (`img` ohne `src`, schon so gelesen,
+/// wie die Regler sie zeigen) und eine Meldung zurück
+pub fn controls(ui: &mut egui::Ui, tx: &Texts, img: &Value, small: &Small, cache: &mut CtlCache) -> (Option<Value>, Option<String>) {
+    let mut new: Option<Value> = None;
+    let c0 = fill(img);
+    let mut c = c0.clone();
+    let preset = img.get("preset").and_then(Value::as_str).unwrap_or("").to_string();
+    // Gravurtyp
+    ui.label(egui::RichText::new(tx.t("eng.type")).color(MUTED));
+    let bw = (ui.available_width() - 8.0) / 3.0;
+    for row in picture::ENGRAVE_PRESETS.chunks(3) {
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            for &p in row {
+                let on = preset == p;
+                if ui.add(egui::Button::selectable(on, tx.t(&format!("eng.p.{p}"))).min_size(vec2(bw, 24.0)).truncate()).clicked() {
+                    new = Some(apply_preset(img, p, &small.g));
+                }
+            }
+        });
+    }
+    let desc = if preset == "custom" { tx.t("eng.p.custom") } else { tx.t(&format!("eng.pd.{preset}")) };
+    ui.label(egui::RichText::new(desc).color(MUTED).size(10.0));
+    ui.label(egui::RichText::new(tx.t("eng.effects")).color(MUTED));
+    let fw = (ui.available_width() - 12.0) / 4.0;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        for (m, cell) in picture::FX {
+            let on = preset == "custom" && c.method == m;
+            if ui.add(egui::Button::selectable(on, tx.t(&format!("eng.m.{m}"))).min_size(vec2(fw, 24.0)).truncate()).on_hover_text(tx.t(&format!("eng.m.{m}"))).clicked() {
+                new = Some(apply_fx(img, m, cell));
+            }
+        }
+    });
+    // automatisch verbessern
+    ui.label(egui::RichText::new(no_icons(&tx.t("eng.auto"))).color(MUTED));
+    let mut log: Option<String> = None;
+    ui.horizontal(|ui| {
+        if ui.button(tx.t("eng.autoGentle")).on_hover_text(tx.t("eng.autoGentleTip")).clicked() {
+            new = Some(apply_auto(img, &small.g, false));
+            log = Some(tx.t("eng.autoDone"));
+        }
+        if ui.button(tx.t("eng.autoStrong")).on_hover_text(tx.t("eng.autoStrongTip")).clicked() {
+            new = Some(apply_auto(img, &small.g, true));
+            log = Some(tx.t("eng.autoDoneStrong"));
+        }
+        if ui.button(no_icons(&tx.t("eng.reset"))).clicked() {
+            new = Some(apply_reset(img));
+        }
+    });
+    // Bewertung vorher → nachher (kleine Fassung)
+    let akey = serde_json::to_string(&adjust_full(img)).unwrap_or_default();
+    if cache.rating.as_ref().is_none_or(|(k, _, _)| *k != akey) {
+        cache.rating = Some((akey.clone(), rating(tx, small, img), histogram(small, img)));
+    }
+    if let Some((_, rows, _)) = &cache.rating {
+        egui::Grid::new("eng-rating").num_columns(2).spacing([10.0, 2.0]).show(ui, |ui| {
+            ui.label(egui::RichText::new(tx.t("eng.rating")).color(MUTED).strong());
+            ui.end_row();
+            for (k, a, b, better) in rows {
+                ui.label(egui::RichText::new(k).color(MUTED));
+                let col = match better {
+                    Some(true) => SUCCESS,
+                    Some(false) => WARNING,
+                    None => TEXT,
+                };
+                ui.horizontal(|ui| {
+                    ui.label(format!("{a} →"));
+                    ui.label(egui::RichText::new(b).color(col).strong());
+                });
+                ui.end_row();
+            }
+        });
+    }
+    // Hintergrund, Maske
+    ui.checkbox(&mut c.bg, tx.t("eng.bg"));
+    if c.bg {
+        slider(ui, tx, "eng.bgTol", &mut c.bgt, 1.0, 100.0, 1.0, crate::jsmath::js_num);
+    }
+    if picture::mask_of(img).is_some() {
+        ui.horizontal(|ui| {
+            ui.label(tx.t("eng.maskOn"));
+            if ui.button(tx.t("eng.maskOff")).clicked() {
+                let mut m = img.clone();
+                if let Some(o) = m.as_object_mut() {
+                    o.shift_remove("mask");
+                }
+                new = Some(m);
+            }
+        });
+    }
+    // Bild verbessern
+    egui::CollapsingHeader::new(tx.t("eng.adjust")).id_salt("eng-adjust").default_open(true).show(ui, |ui| {
+        let n = crate::jsmath::js_num;
+        slider(ui, tx, "eng.brightness", &mut c.br, -100.0, 100.0, 1.0, n);
+        slider(ui, tx, "eng.contrast", &mut c.ct, -100.0, 100.0, 1.0, n);
+        slider(ui, tx, "eng.gamma", &mut c.ga, 0.3, 3.0, 0.05, |v| crate::jsmath::to_fixed(v, 2));
+        slider(ui, tx, "eng.sharpen", &mut c.sh, 0.0, 100.0, 1.0, n);
+        slider(ui, tx, "eng.local", &mut c.lc, 0.0, 100.0, 1.0, n);
+        slider(ui, tx, "eng.denoise", &mut c.dn, 0.0, 3.0, 1.0, n);
+        slider(ui, tx, "eng.black", &mut c.bk, 0.0, 100.0, 1.0, n);
+        slider(ui, tx, "eng.white", &mut c.wh, 0.0, 100.0, 1.0, n);
+        ui.checkbox(&mut c.inv, tx.t("eng.invert"));
+    });
+    // Bildkurve
+    let mut curve_new: Option<Option<Vec<(f64, f64)>>> = None;
+    egui::CollapsingHeader::new(tx.t("eng.curve")).id_salt("eng-curve").default_open(false).show(ui, |ui| {
+        let hist = cache.rating.as_ref().map(|r| r.2.clone()).unwrap_or_default();
+        curve_new = curve_editor(ui, img, &hist, &mut cache.curve_drag);
+        ui.horizontal_wrapped(|ui| {
+            if ui.button(tx.t("eng.curveS")).clicked() {
+                curve_new = Some(Some(vec![(0.0, 0.0), (0.25, 0.18), (0.75, 0.84), (1.0, 1.0)]));
+            }
+            if ui.button(tx.t("eng.curveLight")).clicked() {
+                curve_new = Some(Some(vec![(0.0, 0.0), (0.3, 0.42), (1.0, 1.0)]));
+            }
+            if ui.button(tx.t("eng.curveReset")).clicked() {
+                curve_new = Some(None);
+            }
+        });
+        ui.label(egui::RichText::new(tx.t("eng.curveHint")).color(MUTED).size(10.0));
+    });
+    if let Some(cv) = curve_new {
+        new = Some(apply_curve(img, cv.as_deref()));
+    }
+    // Rasterverfahren
+    egui::CollapsingHeader::new(tx.t("eng.expert")).id_salt("eng-expert").default_open(false).show(ui, |ui| {
+        ui.horizontal(|ui| {
+            ui.label(tx.t("eng.method"));
+            egui::ComboBox::from_id_salt("eng-m").selected_text(tx.t(&format!("eng.m.{}", c.method))).show_ui(ui, |ui| {
+                for m in picture::RASTER_METHODS {
+                    ui.selectable_value(&mut c.method, m.to_string(), tx.t(&format!("eng.m.{m}")));
+                }
+            });
+        });
+        if picture::CELL_METHODS.contains(&c.method.as_str()) {
+            slider(ui, tx, "eng.cell", &mut c.cell, 2.0, 20.0, 1.0, crate::jsmath::js_num);
+            slider(ui, tx, "eng.angle", &mut c.ang, 0.0, 90.0, 1.0, |v| format!("{}°", crate::jsmath::js_num(v)));
+        }
+        if c.method == "threshold" {
+            slider(ui, tx, "eng.threshold", &mut c.thr, 1.0, 99.0, 1.0, |v| format!("{} %", crate::jsmath::js_num(v)));
+        }
+    });
+    // Ausgabe
+    egui::CollapsingHeader::new(tx.t("eng.output")).id_salt("eng-output").default_open(true).show(ui, |ui| {
+        ui.horizontal(|ui| {
+            ui.label(tx.t("eng.interval"));
+            ui.label(egui::RichText::new(format!("({} DPI)", crate::jsmath::js_num(crate::jsmath::js_round(25.4 / c0.int.clamp(0.03, 1.0))))).color(MUTED));
+            ui.add(egui::DragValue::new(&mut c.int).range(0.03..=1.0).speed(0.005).max_decimals(3).custom_parser(parse_num));
+        });
+        if c.method == "gray" {
+            ui.horizontal(|ui| {
+                ui.label(tx.t("eng.minPower"));
+                ui.add(egui::DragValue::new(&mut c.minp).range(0.0..=100.0).speed(1.0).custom_parser(parse_num));
+            });
+        }
+        ui.horizontal(|ui| {
+            ui.label(tx.t("eng.overscan"));
+            ui.add(egui::DragValue::new(&mut c.over).range(0.0..=20.0).speed(0.1).max_decimals(2).custom_parser(parse_num));
+        });
+    });
+    if new.is_none() && c != c0 {
+        new = Some(read(img, &c));
+    } else if let Some(n) = new.take() {
+        // wie im Fenster: nach einem Knopf die Regler neu gefüllt und wieder gelesen
+        new = Some(read(&n, &fill(&n)));
+    }
+    (new.filter(|n| n != img), log)
 }
 
 /// neue Werte (ohne `src`) in `img` übernehmen: `src` bleibt an seiner Stelle, Felder in der bisherigen Reihenfolge,
