@@ -135,12 +135,10 @@ impl PostSetting {
     }
 }
 
-/// In der App erreicht die Einstellung der Steuerung den Fräs-Auftrag NICHT (Stand 12.12.2026): exportGcodeToFile ruft
-/// `withPost(() => generateGcodeFull(…))`, generateGcodeFull rechnet aber erst nach der Warteschlange (gcodeQueue.then), wenn
-/// withPost postCtx schon zurückgesetzt hat. Folge in der App: LinuxCNC/Mach mit Werkzeug-Tabelle speichert nichts
-/// („Werkzeug ohne Nummer“, post.err.noTool), mit Pause bleiben Magazin-M6 und Nachmess-Halte drin. Das Probestück macht
-/// dieselbe Datei wie die App (Zwillinge); wird die App repariert: auf true setzen und die Zwillinge neu schreiben.
-const POST_CTX_REACHES_JOB: bool = false;
+/// Die Einstellung der Steuerung erreicht den Fräs-Auftrag beim Speichern einer Datei. In der App bis 13.12.2026 nicht
+/// (generateGcodeFull rechnete erst nach der Warteschlange, als withPost postCtx schon zurückgesetzt hatte); seitdem hält
+/// generateGcodeFull die Werte für seinen Lauf fest (cam.ts, withRunSettings). Das Probestück macht dieselbe Datei (Zwillinge).
+const POST_CTX_REACHES_JOB: bool = true;
 
 /// Eintrag der Steuerung (postById): unbekannt = die erste (GRBL)
 fn post_by_id(id: &str) -> Value {

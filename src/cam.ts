@@ -19,6 +19,8 @@ import { twoSidedJob } from "./twoSidedJob";
 import type { Side } from "./twoSided";
 import { withPost, postedText, postFileName, postExtensions } from "./post/postExport";
 import { postSetting } from "./post/postSetting";
+import { postCtx } from "./post/postContext";
+import { probeSettings } from "./probe";
 import { millJob, jobTools, nonFinite } from "./camJob";
 import { askRust, askRustNow, buildJob as build, gcodeLog, millSpindle, ownLines, refusalText, type Asked, type RustWarn } from "./gcodeRust";
 import { laserJob, laserBody } from "./laserJob";
@@ -120,9 +122,25 @@ export interface GcodeResult {
  *  liegen in gemeinsamen Listen (lastGcodeWarnings …) – zwei gleichzeitige Rechnungen dürfen sich die nicht vermischen */
 let gcodeQueue: Promise<unknown> = Promise.resolve();
 export function generateGcodeFull(allShapes: any, opts: { flat?: boolean; side?: Side; preview?: boolean } = {}): Promise<GcodeResult> {
-  const run = gcodeQueue.then(() => generateGcodeFullNow(allShapes, opts));
+  // What the caller set for this program (withPost: other controller / tool table; long board: no re-measure points)
+  // is read now: the run itself starts later in the queue, when the caller has already put the values back.
+  const own: RunSettings = { foreign: postCtx.foreign, toolTable: postCtx.toolTable, drOn: probeSettings.drOn };
+  const run = gcodeQueue.then(() => withRunSettings(own, () => generateGcodeFullNow(allShapes, opts)));
   gcodeQueue = run.catch(() => {});
   return run;
+}
+
+type RunSettings = { foreign: boolean; toolTable: boolean; drOn: number };
+/** The caller's settings hold for the whole run (also after its waits); afterwards the values from before come back */
+async function withRunSettings<T>(own: RunSettings, fn: () => Promise<T>): Promise<T> {
+  const before: RunSettings = { foreign: postCtx.foreign, toolTable: postCtx.toolTable, drOn: probeSettings.drOn };
+  postCtx.foreign = own.foreign; postCtx.toolTable = own.toolTable; probeSettings.drOn = own.drOn;
+  try { return await fn(); } finally {
+    // back to the values from before – only where nobody changed them meanwhile (e.g. the re-measure setting)
+    if (postCtx.foreign === own.foreign) postCtx.foreign = before.foreign;
+    if (postCtx.toolTable === own.toolTable) postCtx.toolTable = before.toolTable;
+    if (probeSettings.drOn === own.drOn) probeSettings.drOn = before.drOn;
+  }
 }
 
 async function generateGcodeFullNow(allShapes: any, opts: { flat?: boolean; side?: Side; preview?: boolean } = {}): Promise<GcodeResult> {
@@ -423,8 +441,8 @@ const generateGcodeInner = (shapes: any, stockUnder: Map<string, number> | null)
  */
 export async function exportGcodeToFile(shapes: any, appendToConsole: (t: string) => void, fileName = "cnc-auftrag.gcode") {
   // Post-Prozessor (post/): nur die Datei. GRBL in mm liefert genau den Text von generateGcode()
-  // die Einstellungen des Post-Prozessors gelten nur, solange cam.ts rechnet und der Auftrag für Rust entsteht – beides
-  // geschieht sofort (vor dem ersten Warten); withPost setzt sie danach gleich zurück, die Antwort kommt später
+  // the post-processor settings are set by withPost while generateGcodeFull is called; generateGcodeFull keeps them for
+  // its own run (which starts later in the queue) – withPost puts them back right away
   const made = await withPost(() => generateGcodeFull(shapes)), neutral = made.gcode;
   if (!neutral) { appendToConsole(made.none); return; }
   made.warnings.forEach(w => appendToConsole(`${t("log.warning")} ${w}`));

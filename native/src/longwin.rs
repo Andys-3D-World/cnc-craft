@@ -188,9 +188,9 @@ impl Long {
         let mut probe = settings.json("cnc_craft_probe").filter(Value::is_object).unwrap_or(json!({}));
         probe["drOn"] = json!(0);
         st.set("cnc_craft_probe", probe.to_string());
-        // Wie die App: generateGcodeFull rechnet erst nach einem Warten (gcodeQueue), dann gilt drOn schon wieder –
-        // das ganze Programm entsteht mit der gespeicherten Einstellung; nur das neu gerechnete beim Speichern ohne
-        let made = match (Job { project: &nz, settings, tx, grbl: None }).make() {
+        // ganzes Programm ohne Nachmess-Punkte (gehören zum Bett, nicht zur Platte) – wie die App seit 13.12.2026
+        // (generateGcodeFull hält drOn für seinen Lauf fest, cam.ts withRunSettings)
+        let made = match (Job { project: &nz, settings: &st, tx, grbl: None }).make() {
             Ok(m) => m,
             Err(r) => return Err(tx.tv("nat.gc.refuse", &[("what", r.what(tx))])),
         };

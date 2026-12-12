@@ -1444,7 +1444,7 @@
    "minZ": -6
   },
   "okAll": true,
-  "warn": "⚠ Re-measuring with a hand probe needs a fixed measuring spot – set the tool change position in the tool change section, otherwise nothing is measured.",
+  "warn": "",
   "rows": [
    {
     "label": "Spoilboard",
