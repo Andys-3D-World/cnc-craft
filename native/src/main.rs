@@ -739,7 +739,11 @@ impl eframe::App for App {
         let gc = gens::Ctx { tx: &self.tx, bed: self.project.bed, mode: &mode, tool_d: None };
         let layer = self.project.cut_layer();
         self.gens.set_no_z(gens::test_card::no_z(self.link.connected(), self.link.settings.get("$132").map(String::as_str)));
+        self.gens.set_fill_layer(picture::fill_layer(&self.project));
         if let Some(p) = self.gens.ui(&ctx, &gc, layer.as_deref(), &mut self.seed) {
+            for (src, s) in p.sources {
+                self.imgs.prime(&src, s);
+            }
             // eigenes Einfügen (Testkarte): Ebenen anlegen, Formen mit ihren Werten
             let shapes = match &p.own {
                 Some(op) => gens::place_own(op, &mut self.project, &mut self.seed),

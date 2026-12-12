@@ -239,6 +239,7 @@ fn geo(a: Value) -> Option<Value> {
 }
 
 /// fertig eingelesenes Bild: Bildpunkte (schon verkleinert, auf Weiß) für die Form
+#[derive(Debug)]
 pub struct Loaded {
     pub img: Rgba,
 }
@@ -249,6 +250,32 @@ pub fn load(bytes: &[u8], max_px: f64) -> Result<Loaded, Fail> {
     let size = geo(json!({ "op": "load", "w": raw.w, "h": raw.h, "svg": false, "maxPx": max_px })).ok_or(Fail::Broken)?;
     let (pw, ph) = (size["pw"].as_f64().unwrap_or(1.0) as u32, size["ph"].as_f64().unwrap_or(1.0) as u32);
     Ok(Loaded { img: resize(&over_white(&raw), pw, ph) })
+}
+
+/// SVG-Bild (nur Geburtsbuchstabe, wie dort in der App): längste Seite 1600 Punkte (geo „load“ mit svg), auf Weiß
+/// gezeichnet mit resvg statt im Browser. Verweise auf fremde Dateien werden nicht geladen
+pub fn load_svg(bytes: &[u8]) -> Result<Loaded, Fail> {
+    let tree = resvg::usvg::Tree::from_data(bytes, &resvg::usvg::Options::default()).map_err(|_| Fail::Broken)?;
+    let (w, h) = (tree.size().width() as f64, tree.size().height() as f64);
+    if !(w > 0.0 && h > 0.0 && w.is_finite() && h.is_finite()) {
+        return Err(Fail::Broken);
+    }
+    let size = geo(json!({ "op": "load", "w": w, "h": h, "svg": true, "maxPx": MAX_PX })).ok_or(Fail::Broken)?;
+    let (pw, ph) = (size["pw"].as_f64().unwrap_or(1.0) as u32, size["ph"].as_f64().unwrap_or(1.0) as u32);
+    let mut pm = resvg::tiny_skia::Pixmap::new(pw, ph).ok_or(Fail::Broken)?;
+    pm.fill(resvg::tiny_skia::Color::WHITE);
+    resvg::render(&tree, resvg::tiny_skia::Transform::from_scale((pw as f64 / w) as f32, (ph as f64 / h) as f32), &mut pm.as_mut());
+    // auf deckendem Weiß ist alles deckend: vormultipliziert = gerade
+    Ok(Loaded { img: Rgba { w: pw, h: ph, px: pm.take() } })
+}
+
+/// Bild-Datei nach Endung: SVG über resvg, sonst `load`
+pub fn load_any(name: &str, bytes: &[u8]) -> Result<Loaded, Fail> {
+    if crate::import::ext_of(name) == "svg" {
+        load_svg(bytes)
+    } else {
+        load(bytes, MAX_PX)
+    }
 }
 
 /// createImageShape(name, bytes, widthMm, x0, y0): neue Bild-Form (Breite in mm, unten links bei x0/y0 mm).
@@ -577,6 +604,16 @@ mod tests {
         let img = json!({ "mask": [[{ "u": 0.1, "v": 0.2 }]] });
         assert_eq!(mask_of(&img), Some(vec![vec![[0.1, 0.2]]]));
         assert_eq!(mask_of(&json!({ "mask": [] })), None);
+    }
+
+    #[test]
+    fn svg_pictures_are_drawn_on_white_at_1600() {
+        let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><rect x="0" y="0" width="20" height="20" fill="black"/></svg>"#;
+        let l = load_any("a.SVG", svg).unwrap();
+        assert_eq!((l.img.w, l.img.h), (1600, 800));
+        let at = |x: usize, y: usize| &l.img.px[(y * 1600 + x) * 4..(y * 1600 + x) * 4 + 4];
+        assert_eq!((at(10, 10), at(1500, 700)), (&[0, 0, 0, 255][..], &[255, 255, 255, 255][..]));
+        assert!(matches!(load_any("b.svg", b"<svg"), Err(Fail::Broken)));
     }
 
     #[test]

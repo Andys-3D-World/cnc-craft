@@ -105,6 +105,18 @@ impl Out {
     }
 }
 
+/// ein Bild in einem Teil (Geburtsbuchstabe): mm im Teil wie die Linien, unten links bei `x`/`y`, Breite `w`
+#[derive(Clone, Debug)]
+pub struct ImgPlace {
+    /// Nummer des Teils in `Out::parts`
+    pub part: usize,
+    pub name: String,
+    pub pic: std::sync::Arc<crate::picture::Loaded>,
+    pub w: f64,
+    pub x: f64,
+    pub y: f64,
+}
+
 /// was der Generator von der Umgebung wissen darf
 pub struct Ctx<'a> {
     pub tx: &'a Texts,
@@ -146,6 +158,10 @@ pub trait Generator {
     /// eigenes Einfügen statt `place()`: Formen mit eigenen Ebenen und Werten (Testkarte). `None` = wie immer
     fn own_place(&self, _c: &Ctx) -> Option<OwnPlace> {
         None
+    }
+    /// Bilder der letzten Rechnung (Geburtsbuchstabe); sie kommen vor den Linien ihres Teils aufs Bett
+    fn images(&self) -> Vec<ImgPlace> {
+        Vec::new()
     }
 }
 
@@ -339,20 +355,28 @@ fn bounds(lines: &[Line]) -> Option<[f64; 4]> {
 }
 
 /// Teile als Formen (Welt-Pixel), in die Bettmitte. `prefix` = Anfang der Gruppen-Kennung (wie die App: "vent-…")
+#[allow(dead_code)]
 pub fn place(out: &Out, bed: XY, layer: Option<&str>, prefix: &str, seed: &mut u64) -> Vec<Value> {
+    place_all(out, &[], bed, layer, None, prefix, seed).0
+}
+
+/// wie `place`, dazu Bilder (createImageShape, Füll-Ebene `fill`, Gruppe und `source` ihres Teils) vor den Linien
+/// ihres Teils – wie bl_place. Zweiter Wert: Quellbilder der neuen Bild-Formen (`src`, Graustufen) für die Anzeige
+pub fn place_all(out: &Out, imgs: &[ImgPlace], bed: XY, layer: Option<&str>, fill: Option<&str>, prefix: &str, seed: &mut u64) -> (Vec<Value>, Vec<(String, crate::picture::Source)>) {
     let gap = 5.0;
-    let parts: Vec<(&Part, [f64; 4])> = out.parts.iter().filter_map(|p| bounds(&p.lines).map(|b| (p, b))).collect();
+    let mut sources = Vec::new();
+    let parts: Vec<(usize, &Part, [f64; 4])> = out.parts.iter().enumerate().filter_map(|(i, p)| bounds(&p.lines).map(|b| (i, p, b))).collect();
     if parts.is_empty() {
-        return Vec::new();
+        return (Vec::new(), sources);
     }
     // Verschiebung je Teil
     let shifts: Vec<XY> = match out.layout {
         Layout::Row => {
-            let total = parts.iter().map(|(_, b)| b[2] - b[0]).sum::<f64>() + gap * (parts.len() as f64 - 1.0);
+            let total = parts.iter().map(|(_, _, b)| b[2] - b[0]).sum::<f64>() + gap * (parts.len() as f64 - 1.0);
             let mut x = bed[0] / 2.0 - total / 2.0;
             parts
                 .iter()
-                .map(|(_, b)| {
+                .map(|(_, _, b)| {
                     let d = [x - b[0], bed[1] / 2.0 - (b[1] + b[3]) / 2.0];
                     x += b[2] - b[0] + gap;
                     d
@@ -360,7 +384,7 @@ pub fn place(out: &Out, bed: XY, layer: Option<&str>, prefix: &str, seed: &mut u
                 .collect()
         }
         Layout::Keep => {
-            let all: Vec<Line> = parts.iter().flat_map(|(p, _)| p.lines.iter().cloned()).collect();
+            let all: Vec<Line> = parts.iter().flat_map(|(_, p, _)| p.lines.iter().cloned()).collect();
             let b = bounds(&all).unwrap_or([0.0; 4]);
             let d = [bed[0] / 2.0 - (b[0] + b[2]) / 2.0, bed[1] / 2.0 - (b[1] + b[3]) / 2.0];
             vec![d; parts.len()]
@@ -368,8 +392,21 @@ pub fn place(out: &Out, bed: XY, layer: Option<&str>, prefix: &str, seed: &mut u
         Layout::Offset(d) => vec![d; parts.len()],
     };
     let mut made = Vec::new();
-    for ((p, _), d) in parts.iter().zip(shifts) {
+    for ((pi, p, _), d) in parts.iter().zip(shifts) {
         let gid = format!("{prefix}-{}", new_id(seed));
+        let source: String = p.label.chars().take(40).collect();
+        for im in imgs.iter().filter(|im| im.part == *pi) {
+            let Ok((mut s, src)) = crate::picture::create_shape(&im.name, &im.pic, im.w, im.x + d[0], im.y + d[1], seed) else { continue };
+            if let Some(f) = fill {
+                s["laserLayerId"] = f.into();
+            }
+            s["groupId"] = gid.clone().into();
+            s["source"] = source.clone().into();
+            if let Some(u) = s["img"]["src"].as_str() {
+                sources.push((u.to_string(), src));
+            }
+            made.push(s);
+        }
         for l in &p.lines {
             let mut pts: Vec<XY> = l.pts.iter().map(|q| [(q[0] + d[0]) * MM_TO_PX, (q[1] + d[1]) * MM_TO_PX]).collect();
             if l.closed && pts.len() > 1 && pts[0] == pts[pts.len() - 1] {
@@ -406,7 +443,7 @@ pub fn place(out: &Out, bed: XY, layer: Option<&str>, prefix: &str, seed: &mut u
             made.push(s);
         }
     }
-    made
+    (made, sources)
 }
 
 // ------------------------------------------------------------------ Fenster
@@ -414,6 +451,8 @@ pub fn place(out: &Out, bed: XY, layer: Option<&str>, prefix: &str, seed: &mut u
 /// Ergebnis von „Aufs Bett“
 pub struct Placed {
     pub shapes: Vec<Value>,
+    /// Quellbilder neuer Bild-Formen (`src`, Graustufen) – main.rs gibt sie der Bild-Anzeige
+    pub sources: Vec<(String, crate::picture::Source)>,
     pub done: String,
     /// eigenes Einfügen: `place_own` mit dem Projekt rufen (dann ist `shapes` leer)
     pub own: Option<OwnPlace>,
@@ -427,6 +466,10 @@ pub struct GenWin {
     pub stored: Vec<(&'static str, String)>,
     /// verbundenes Board ohne Z-Strecke (`set_no_z`)
     no_z: bool,
+    /// erste Füll-Ebene des Projekts (für Bilder, `set_fill_layer`)
+    fill: Option<String>,
+    /// Bilder der Vorschau als Textur (Zeiger des Bilds, Textur)
+    pic_tex: Vec<(usize, egui::TextureHandle)>,
 }
 
 impl GenWin {
@@ -438,12 +481,36 @@ impl GenWin {
                 g.load(&s);
             }
         }
-        GenWin { gens, open: None, cache: None, stored: Vec::new(), no_z: false }
+        GenWin { gens, open: None, cache: None, stored: Vec::new(), no_z: false, fill: None, pic_tex: Vec::new() }
     }
 
     /// Maschine ohne Z-Strecke? (main.rs vor jedem Bild, aus `$132` der Verbindung)
     pub fn set_no_z(&mut self, no_z: bool) {
         self.no_z = no_z;
+    }
+
+    /// erste Füll-Ebene des Projekts (main.rs vor jedem Bild)
+    pub fn set_fill_layer(&mut self, fill: Option<String>) {
+        self.fill = fill;
+    }
+
+    /// Texturen der Bilder in der Vorschau (einmal je Bild; nicht mehr gezeigte werden frei)
+    fn pic_textures(&mut self, ctx: &egui::Context, imgs: &[ImgPlace]) -> Vec<egui::TextureId> {
+        let keys: Vec<usize> = imgs.iter().map(|im| std::sync::Arc::as_ptr(&im.pic) as usize).collect();
+        self.pic_tex.retain(|(k, _)| keys.contains(k));
+        imgs.iter()
+            .zip(&keys)
+            .map(|(im, k)| match self.pic_tex.iter().find(|(x, _)| x == k) {
+                Some((_, t)) => t.id(),
+                None => {
+                    let (w, h) = (im.pic.img.w as usize, im.pic.img.h as usize);
+                    let t = ctx.load_texture(format!("gen-pic-{k}"), egui::ColorImage::from_rgba_unmultiplied([w, h], &im.pic.img.px), egui::TextureOptions::LINEAR);
+                    let id = t.id();
+                    self.pic_tex.push((*k, t));
+                    id
+                }
+            })
+            .collect()
     }
 
     pub fn has(&self, key: &str) -> bool {
@@ -489,9 +556,11 @@ impl GenWin {
                 });
                 ui.add_space(14.0);
                 let out = self.result(i, c);
+                let imgs = self.gens[i].images();
+                let tex = self.pic_textures(ctx, &imgs);
                 ui.vertical(|ui| {
                     let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width().max(240.0), 300.0), egui::Sense::hover());
-                    preview(ui.painter_at(rect), rect, &out.parts);
+                    preview(ui.painter_at(rect), rect, &out.parts, &imgs, &tex);
                     for s in &out.info {
                         ui.label(egui::RichText::new(s).color(theme::MUTED));
                     }
@@ -505,8 +574,11 @@ impl GenWin {
                 let out = self.result(i, c);
                 if ui.add_enabled(out.ok(), egui::Button::new(format!("✓ {}", tx.t(self.gens[i].place_key())))).clicked() {
                     placed = Some(match self.gens[i].own_place(c) {
-                        Some(op) => Placed { shapes: Vec::new(), done: op.done.clone(), own: Some(op) },
-                        None => Placed { shapes: place(&out, c.bed, layer, self.gens[i].key(), seed), done: out.done.clone(), own: None },
+                        Some(op) => Placed { shapes: Vec::new(), sources: Vec::new(), done: op.done.clone(), own: Some(op) },
+                        None => {
+                            let (shapes, sources) = place_all(&out, &self.gens[i].images(), c.bed, layer, self.fill.as_deref(), self.gens[i].key(), seed);
+                            Placed { shapes, sources, done: out.done.clone(), own: None }
+                        }
                     });
                     close = true;
                 }
@@ -530,8 +602,8 @@ impl GenWin {
     }
 }
 
-/// Vorschau: alle Linien eingepasst, Y nach oben; Innenlinien heller als Außenlinien
-fn preview(p: egui::Painter, rect: Rect, parts: &[Part]) {
+/// Vorschau: alle Linien eingepasst, Y nach oben; Innenlinien heller als Außenlinien; Bilder darunter
+fn preview(p: egui::Painter, rect: Rect, parts: &[Part], imgs: &[ImgPlace], tex: &[egui::TextureId]) {
     p.rect_filled(rect, 6, theme::BG_INPUT);
     let all: Vec<Line> = parts.iter().flat_map(|x| x.lines.iter().cloned()).collect();
     let Some(b) = bounds(&all) else { return };
@@ -540,6 +612,11 @@ fn preview(p: egui::Painter, rect: Rect, parts: &[Part]) {
     let s = ((rect.width() as f64 - 2.0 * pad) / w).min((rect.height() as f64 - 2.0 * pad) / h);
     let ox = rect.center().x as f64 - (b[0] + w / 2.0) * s;
     let oy = rect.center().y as f64 + (b[1] + h / 2.0) * s;
+    for (im, t) in imgs.iter().zip(tex) {
+        let ih = im.w * im.pic.img.h as f64 / im.pic.img.w.max(1) as f64;
+        let r = Rect::from_min_max(egui::pos2((ox + im.x * s) as f32, (oy - (im.y + ih) * s) as f32), egui::pos2((ox + (im.x + im.w) * s) as f32, (oy - im.y * s) as f32));
+        p.image(*t, r, Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::from_white_alpha(217));
+    }
     for l in &all {
         let pts: Vec<egui::Pos2> = l.pts.iter().map(|q| egui::pos2((ox + q[0] * s) as f32, (oy - q[1] * s) as f32)).collect();
         let col = match l.mode {
