@@ -259,6 +259,13 @@ mod layoutops;
 #[path = "../../src-tauri/src/editops.rs"]
 #[allow(dead_code)]
 mod editops;
+// Start im Probestück (run.rs): Bohrzyklen umwandeln, Maschinengrenzen prüfen
+#[path = "../../src-tauri/src/cycles.rs"]
+#[allow(dead_code)]
+mod cycles;
+#[path = "../../src-tauri/src/softlimits.rs"]
+#[allow(dead_code)]
+mod softlimits;
 
 mod edit;
 mod editcmd;
@@ -282,6 +289,8 @@ mod mach;
 mod machtab;
 mod jobtab;
 mod project;
+mod run;
+mod runui;
 mod settings;
 mod shell;
 mod sim3d;
@@ -306,6 +315,7 @@ pub const KEYS: &[&str] = &[
     "nat.saved", "nat.errOpen", "nat.errSave", "nat.lang", "nat.notYet", "nat.machUntested",
     "nat.gc.refuse", "nat.gc.settings", "nat.gc.noSettings",
     "nat.gc.badSettings",
+    "nat.run.reload", "nat.run.grblOnly", "nat.run.notIdle", "nat.run.toolChange", "nat.run.limitsApp",
 ];
 
 fn main() -> eframe::Result {
@@ -363,6 +373,8 @@ struct App {
     /// Fenster der Bearbeiten-Befehle (editwin.rs)
     edw: editwin::EdWin,
     text: textwin::TextWin,
+    /// geladener Job und ein Start, der gerade vorbereitet wird (run.rs)
+    runner: run::Runner,
 }
 
 impl App {
@@ -404,6 +416,7 @@ impl App {
             sim: simtab::SimTab::load(get(simtab::STORE_KEY)),
             edw: editwin::EdWin::new(),
             text: textwin::TextWin::default(),
+            runner: run::Runner::default(),
         };
         if let Some(n) = std::env::var("CNC_NATIVE_BENCH").ok().and_then(|v| v.parse::<usize>().ok()) {
             app.bench_fill(n);
@@ -675,6 +688,8 @@ impl eframe::App for App {
         self.edit_windows(&ctx);
         self.text_ui(&ctx);
         self.gpu_window(&ctx);
+        // Start in Vorbereitung: Antwort auf $$ abwarten, Checkliste zeigen (run.rs, runui.rs)
+        self.run_frame(&ctx);
         self.bench_step(&ctx, frame);
     }
 

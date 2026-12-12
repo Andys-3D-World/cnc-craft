@@ -309,12 +309,6 @@ pub fn expand(lines: &[String]) -> Result<Expanded, String> {
     Ok(out)
 }
 
-/// Für die Oberfläche: Zyklen vor dem Job-Start umwandeln. Fehler: "Zeilenindex:Grund"
-#[tauri::command]
-pub async fn gcode_expand_cycles(lines: Vec<String>) -> Result<Expanded, String> {
-    tauri::async_runtime::spawn_blocking(move || expand(&lines)).await.map_err(|e| e.to_string())?
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

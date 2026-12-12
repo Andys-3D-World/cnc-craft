@@ -548,7 +548,6 @@ impl App {
     /// G-Code von außen (z. B. aus dem Auftrag-Reiter) in die Simulation geben – nur anzeigen, nie zur Maschine.
     /// Die Seite zeigt man danach mit `self.st.page = shell::Page::Sim`.
     /// Noch ohne Aufrufer: der Auftrag-Reiter (G-Code aus der Zeichnung) kommt in einem eigenen Schritt.
-    #[allow(dead_code)]
     pub fn sim_load_text(&mut self, name: &str, text: String) {
         if text.len() as u64 > MAX_TEXT {
             self.sim_too_big(name);

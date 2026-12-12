@@ -294,6 +294,30 @@ mod tests {
 
     /// Zeichen, die Knöpfe und Hinweise als Symbol benutzen, müssen in einer der Schriften stehen – sonst zeigt egui ein
     /// leeres Kästchen (so war es mit „✔“). Geprüft gegen die Systemschrift und die eingebauten Ersatzschriften von egui.
+    /// Ein Klick wirkt genau einmal: erscheint eine neue Tabelle, rechnet egui das Bild ein zweites Mal – aber ohne die
+    /// Eingaben noch einmal zu liefern. Schützt Knöpfe, die etwas an die Maschine schicken
+    #[test]
+    fn a_click_counts_once_even_when_a_grid_appears() {
+        let ctx = egui::Context::default();
+        let mut hits = 0;
+        let mut frame = |events: Vec<egui::Event>| {
+            let input = egui::RawInput { events, screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, Vec2::splat(400.0))), ..Default::default() };
+            let _ = ctx.run_ui(input, |ui| {
+                if ui.put(Rect::from_min_size(egui::pos2(10.0, 10.0), Vec2::new(80.0, 30.0)), egui::Button::new("x")).clicked() {
+                    hits += 1;
+                    egui::Grid::new(("neu", hits)).show(ui, |ui| ui.label("a"));
+                }
+            });
+        };
+        let at = egui::pos2(40.0, 25.0);
+        frame(vec![egui::Event::PointerMoved(at)]);
+        let press = |pressed| egui::Event::PointerButton { pos: at, button: egui::PointerButton::Primary, pressed, modifiers: Default::default() };
+        frame(vec![press(true)]);
+        frame(vec![press(false)]);
+        frame(vec![]);
+        assert_eq!(hits, 1);
+    }
+
     #[test]
     fn ui_symbols_have_a_glyph() {
         let (data, ..) = system_fonts();

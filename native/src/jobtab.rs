@@ -1,7 +1,7 @@
 //! REITER „AUFTRAG“ → „Ausgabe“ wie in der App (rp-cam in src-wasm/rightpanel.rs): was entsteht (Maschinen-Art, Formen),
 //! „G-Code speichern“ und die Hinweise des letzten Laufs. Den G-Code macht gcode.rs mit denselben Rechnungen wie die App;
 //! Speichern wie exportGcodeToFile in src/cam.ts (Hinweise in die Konsole, Dialog, Meldung gcw.saved).
-//! Simulation, Kosten, eigene Zeilen und G-Code laden sind sichtbar, aber noch grau.
+//! „Simulation“ zeigt den G-Code auf der Simulations-Seite (schickt nichts). Kosten, eigene Zeilen und G-Code laden sind noch grau.
 use crate::gcode::{self, Job};
 use crate::project::is_back;
 use crate::settings::{Settings, Source};
@@ -52,11 +52,14 @@ impl App {
             let (r, _) = ui.allocate_exact_size(vec2(w, 28.0), Sense::hover());
             theme::text_button(ui, icons, Btn::Secondary, Slot::At(r), Some(icon), text, enabled)
         };
-        for (icon, key, tip) in [("play", "rp.simulate", "rp.simulateTip"), ("cost", "cost.button", "cost.tip")] {
-            let t = self.tx.t(key);
-            row(ui, &mut self.icons, icon, &t, false).on_hover_text(format!("{}\n\n{}", self.tx.t(tip), self.tx.t("nat.notYet")));
-            ui.add_space(4.0);
+        let t = self.tx.t("rp.simulate");
+        if row(ui, &mut self.icons, "play", &t, true).on_hover_text(self.tx.t("rp.simulateTip")).clicked() {
+            shown = self.simulate_gcode();
         }
+        ui.add_space(4.0);
+        let t = self.tx.t("cost.button");
+        row(ui, &mut self.icons, "cost", &t, false).on_hover_text(format!("{}\n\n{}", self.tx.t("cost.tip"), self.tx.t("nat.notYet")));
+        ui.add_space(4.0);
         let t = self.tx.t("rp.saveGcode");
         if row(ui, &mut self.icons, "save", &t, true).on_hover_text(self.tx.t("rp.saveGcodeTip")).clicked() {
             shown = self.save_gcode();
@@ -82,6 +85,37 @@ impl App {
 
     /// „G-Code speichern“ (exportGcodeToFile): Einstellungen der App neu lesen, G-Code machen, Hinweise in die Konsole,
     /// dann der Speichern-Dialog
+    /// „Simulation“: G-Code wie beim Speichern machen und auf der Simulations-Seite zeigen. Schickt nichts an die Maschine
+    /// und lädt keinen Job (wie rp.simulate in der App).
+    fn simulate_gcode(&mut self) -> Shown {
+        let settings = Settings::load();
+        let mut shown = Shown { source: source_line(self, &settings.source), lines: vec![] };
+        let made = match (Job { project: &self.project, settings: &settings, tx: &self.tx }.make()) {
+            Ok(m) => m,
+            Err(r) => {
+                let msg = self.tx.tv("nat.gc.refuse", &[("what", r.what(&self.tx))]);
+                shown.lines.push((true, msg.clone()));
+                self.log(msg);
+                return shown;
+            }
+        };
+        let Some(text) = made.gcode else {
+            let msg = plain(&made.none);
+            shown.lines.push((true, msg.clone()));
+            self.log(msg);
+            return shown;
+        };
+        for w in &made.warnings {
+            let l = format!("{} {}", self.tx.t("log.warning"), plain(w));
+            shown.lines.push((true, l.clone()));
+            self.log(l);
+        }
+        let name = self.tx.t("sim.currentDesign");
+        self.sim_load_text(&name, text);
+        self.st.page = crate::shell::Page::Sim;
+        shown
+    }
+
     fn save_gcode(&mut self) -> Shown {
         let settings = Settings::load();
         let mut shown = Shown { source: source_line(self, &settings.source), lines: vec![] };

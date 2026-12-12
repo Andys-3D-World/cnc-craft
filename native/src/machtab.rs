@@ -5,6 +5,7 @@
 //! Fahren nur, wenn die Maschine steht oder schon joggt, X/Y höchstens bis zum Bettrand (ohne eigenen Nullpunkt).
 //! Während eines Jobs gehen nur Pause und Stopp. Nichts davon ist an einer echten Maschine ausprobiert.
 use crate::mach::{self, Link};
+use crate::run;
 use crate::serial::PortEntry;
 use crate::theme::{self, Btn, Slot, W};
 use crate::theme::{ACCENT, BG_INPUT, BORDER, DANGER, MUTED, SUCCESS, TEXT, WARNING};
@@ -528,15 +529,12 @@ impl App {
 
     /// Fortschritt des Jobs für die Job-Leiste (0 … 1)
     pub fn job_progress(&self) -> Option<f32> {
-        self.link.job.as_ref().filter(|j| j.total > 0).map(|j| (j.acked as f32 / j.total as f32).clamp(0.0, 1.0))
+        run::progress_share(self.runner.numbers(&self.link))
     }
 
-    /// Zeile neben dem Schild in der Job-Leiste
+    /// Zeile neben dem Schild in der Job-Leiste: geladener, laufender oder zuletzt beendeter Job
     pub fn job_line(&self) -> String {
-        match &self.link.job {
-            Some(j) => format!("{} / {}", j.acked, j.total),
-            None => self.tx.t("rp.noJob"),
-        }
+        run::progress_text(self.runner.numbers(&self.link), &self.tx)
     }
 }
 
