@@ -8761,7 +8761,7 @@
   "nat.lib.resetTip": "Zapomnij własne zmiany wersji próbnej w tej bibliotece i pokaż znów wartości zwykłej aplikacji",
   "nat.lib.saveErr": "Nie udało się zapisać pliku wersji próbnej: {e}",
   "nat.setup.hwTip": "Nie w wersji próbnej: zapisuje do sterownika (ustawienia lub firmware) – użyj zwykłej aplikacji.",
-  "nat.setup.note": "Rysunek płytki pokazuje tylko zwykła aplikacja. Twój wybór tutaj zostaje w wersji próbnej.",
+  "nat.setup.note": "Twój wybór tutaj zostaje w wersji próbnej.",
   "nat.img.tooBig": "Obraz jest za duży ({w} × {h} px). Wersja próbna wczytuje obrazy do {max} megapikseli.",
   "nat.img.broken": "Plik nie jest czytelnym obrazem (PNG, JPG, BMP, GIF lub WebP)."
 }
