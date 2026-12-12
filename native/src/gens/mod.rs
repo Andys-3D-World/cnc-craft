@@ -23,6 +23,7 @@ pub mod hinge;
 pub mod joint;
 pub mod letter_topper;
 pub mod mandala;
+pub mod name_gen;
 pub mod own;
 pub mod puzzle;
 pub mod qr;
@@ -157,6 +158,7 @@ pub fn all() -> Vec<Box<dyn Generator>> {
         Box::new(letter_topper::LetterTopper::default()),
         Box::new(word_tiles::WordTiles::default()),
         Box::new(birth_letter::BirthLetter::default()),
+        Box::new(name_gen::NameGen::default()),
     ]
 }
 

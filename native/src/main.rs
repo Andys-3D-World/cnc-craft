@@ -136,6 +136,13 @@ mod wordtiles;
 #[path = "../../src-tauri/src/birthletter.rs"]
 #[allow(dead_code)]
 mod birthletter;
+// Namen-Generator: Symbole aus der Formen-Bibliothek und die eigenen Namen-Symbole der App
+#[path = "../../src-wasm/shapelib.rs"]
+#[allow(dead_code)]
+mod shapelib;
+#[path = "../../src-wasm/nameicons.rs"]
+#[allow(dead_code)]
+mod nameicons;
 #[path = "../../src-tauri/src/slotparts.rs"]
 #[allow(dead_code)]
 mod slotparts;

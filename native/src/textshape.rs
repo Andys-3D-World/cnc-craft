@@ -482,6 +482,74 @@ fn outline_text(bytes: &[u8], p: &TextParams) -> Result<Traced, String> {
     Ok(finish(merged.unwrap_or(polys)))
 }
 
+/// Jedes Zeichen einzeln als Fläche an seiner Stelle im Schriftzug (traceGlyphs der App, Namen-Generator): eine Zeile
+/// (Zeilenumbrüche werden Leerzeichen), Vorschub je Zeichen ohne Unterschneidung + Buchstabenabstand, Konturen eines
+/// Zeichens Gerade/Ungerade vereinigt (wie text_region); Leerzeichen = leere Fläche. Alles so verschoben, dass die
+/// linke untere Ecke aller Zeichen bei 0/0 liegt
+pub fn trace_glyphs(bytes: &[u8], p: &TextParams) -> Result<Vec<Multi>, String> {
+    let p = p.clone().clamped();
+    check_font(bytes)?;
+    let mut face = Face::parse(bytes, 0).map_err(|e| e.to_string())?;
+    if p.bold {
+        let wght = Tag::from_bytes(b"wght");
+        if let Some(ax) = face.variation_axes().into_iter().find(|a| a.tag == wght) {
+            face.set_variation(wght, 700f32.clamp(ax.min_value, ax.max_value));
+        }
+    }
+    let upem = face.units_per_em() as f64;
+    let slant = if p.italic && !face.is_italic() && !face.is_oblique() { SLANT } else { 0.0 };
+    let s = p.height_mm / cap_height(&face);
+    let space = face.glyph_index(' ').and_then(|g| face.glyph_hor_advance(g)).map(|a| a as f64).unwrap_or(upem / 4.0);
+    let font = Font { kern: Kern { lookups: Vec::new(), gpos: false }, face, space };
+    let ls = p.letter_spacing / s;
+    // wie replace(/\s*\n\s*/g, " ")
+    let mut line = String::new();
+    for (i, part) in p.text.split('\n').enumerate() {
+        if i > 0 {
+            line = line.trim_end().to_string();
+            line.push(' ');
+            line.push_str(part.trim_start());
+        } else {
+            line.push_str(part);
+        }
+    }
+    let tol = TOL_MM / s;
+    let mut out: Vec<Multi> = Vec::new();
+    let mut x = 0.0;
+    for ch in line.chars().take(MAX_CHARS) {
+        let g = font.glyph(ch);
+        let mut m: Multi = Vec::new();
+        if let (Some(g), false) = (g, ch.is_whitespace()) {
+            let mut pen = Pen { tol, cur: Vec::new(), out: Vec::new() };
+            if font.face.outline_glyph(g, &mut pen).is_some() {
+                pen.flush();
+                let rings: Vec<Multi> =
+                    pen.out.into_iter().map(|r| vec![vec![r.into_iter().map(|q| [(q[0] + slant * q[1] + x) * s, q[1] * s]).collect()]]).collect();
+                m = match rings.len() {
+                    0 => Vec::new(),
+                    1 => rings.into_iter().next().unwrap_or_default(),
+                    _ => polyclip::run(Op::Xor, &rings)?,
+                };
+            }
+        }
+        out.push(m);
+        x += font.adv(g) + ls;
+    }
+    let (mut x0, mut y0) = (f64::INFINITY, f64::INFINITY);
+    for q in out.iter().flatten().flatten().flatten() {
+        x0 = x0.min(q[0]);
+        y0 = y0.min(q[1]);
+    }
+    if !x0.is_finite() {
+        return Ok(out.into_iter().map(|_| Vec::new()).collect());
+    }
+    for q in out.iter_mut().flatten().flatten().flatten() {
+        q[0] -= x0;
+        q[1] -= y0;
+    }
+    Ok(out)
+}
+
 /// Konturen eines Zeichens zu Flächen: die Drehrichtung der größten Kontur ist „Fläche“, die andere „Loch“; jedes Loch
 /// gehört zur kleinsten Fläche, die es umschließt (ein Loch ohne solche Fläche zählt als Fläche)
 fn group_glyph(rings: Vec<Vec<[f64; 2]>>) -> Vec<Vec<Vec<[f64; 2]>>> {
