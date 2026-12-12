@@ -7,9 +7,9 @@
 //! - die 2D-Ansicht einer .cncc-Projektdatei auf der Grafikkarte (view2d.rs) mit Auswählen, Verschieben, Zeichnen,
 //!   Rückgängig, Kopieren, Drehen, Ausrichten (edit.rs),
 //! - ein Fenster der App nachgebaut: der Zahnrad-Generator (gearwin.rs),
-//! - „G-Code speichern“ im Reiter Auftrag (jobtab.rs, gcode.rs) für Fräse, Laser und Plasma: derselbe G-Code wie die App,
+//! - „G-Code speichern“ im Reiter Auftrag (jobtab.rs, gcode.rs) für Fräse, Laser, Plasma, Drehbank und Plotter: derselbe G-Code wie die App,
 //!   mit Werkzeugen und Einstellungen aus ihrer settings.json (settings.rs, nur gelesen). Was es noch nicht genauso kann
-//!   (Sperrzonen, Drehachse, zweiseitig, Bildgravur, andere Steuerungen, Drehbank, Plotter), gibt keinen G-Code.
+//!   (Bilder als JPEG oder mit Maske; Drehbank und Plotter nur als Datei, nie „Zur Maschine“), gibt keinen G-Code.
 //! Rechnungen und Texte kommen unverändert aus der App: src-tauri/src (hier mit #[path] eingebunden) und src/i18n/lang.
 //!
 //! Start: `npm run native` (oder `cd native && cargo run --release -- [Datei.cncc]`).
@@ -318,6 +318,26 @@ mod lathepresets;
 #[path = "../../src-ui/boards.rs"]
 #[allow(dead_code)]
 mod boards;
+// gespeicherte G-Code-Datei für andere Steuerungen (Post-Prozessor) und die Rückprüfung
+#[path = "../../src-tauri/src/postproc.rs"]
+#[allow(dead_code)]
+mod postproc;
+#[path = "../../src-tauri/src/pathcheck.rs"]
+#[allow(dead_code)]
+mod pathcheck;
+#[path = "../../src-wasm/posts.rs"]
+#[allow(dead_code)]
+mod posts;
+#[path = "../../src-tauri/src/toolsplit.rs"]
+#[allow(dead_code)]
+mod toolsplit;
+// Drehachse und zweiseitig fräsen im G-Code
+#[path = "../../src-tauri/src/rotarystock.rs"]
+#[allow(dead_code)]
+mod rotarystock;
+#[path = "../../src-tauri/src/twosidedjob.rs"]
+#[allow(dead_code)]
+mod twosidedjob;
 
 // Bilder (picture.rs): Gravur-Rechnung, Bild-Rechnungen des Fensters und Nachzeichnen wie die App
 #[path = "../../src-tauri/src/imgraster.rs"]
@@ -330,12 +350,22 @@ mod imgextra;
 #[allow(dead_code)]
 mod imagetrace;
 
+#[path = "../../src-tauri/src/plotter.rs"]
+#[allow(dead_code)]
+mod plotter;
+#[path = "../../src-wasm/plotset.rs"]
+#[allow(dead_code)]
+mod plotset;
+
 mod edit;
 mod editcmd;
 mod editcmd2;
 mod editwin;
 mod editwin2;
 mod gcode;
+mod gcodeimage;
+mod gcodeother;
+mod gcodesteps;
 // Text-Werkzeug: Systemschriften (nur gefundene Dateien) und die Tabelle der mitgelieferten Schriften
 #[path = "../../src-tauri/src/fonts.rs"]
 #[allow(dead_code)]

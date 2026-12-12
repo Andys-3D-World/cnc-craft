@@ -16,7 +16,7 @@ pub const WORKS: &[&str] = &[
     "boolUnion", "boolSubtract", "boolIntersect", "splitByLine", "weldScore", "joinLines", "explode", "simplify", "dedupe", "reverseDir",
     "cutStart", "distributeH", "distributeV", "selectOpen", "selectSameLayer", "selectSameSize", "offset", "fillet", "dogbone", "thickness",
     "array", "copiesOnPath", "patternFill", "perforate", "shear", "scaleRef", "stretch", "splitParts", "centerFix", "heal", "stencilBridge",
-    "textOnPath", "tiles",
+    "textOnPath", "tiles", "keepOut",
 ];
 
 #[derive(Clone, Copy, PartialEq, Debug)]
