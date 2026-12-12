@@ -8738,5 +8738,9 @@
   "nat.errSave": "Salvataggio non riuscito: {e}",
   "nat.lang": "Lingua",
   "nat.machUntested": "Versione di prova: il controllo della macchina non è ancora stato provato su una macchina reale. Prova prima senza pezzo, con la mano sull'arresto di emergenza. Il software non è un arresto di emergenza.",
-  "nat.notYet": "Non ancora nella versione di prova – disponibile nell’app normale."
+  "nat.notYet": "Non ancora nella versione di prova – disponibile nell’app normale.",
+  "nat.gc.refuse": "Nessun G-code: la versione di prova non sa ancora farlo ({what}). Crea questo G-code nell’app normale.",
+  "nat.gc.settings": "Utensili e impostazioni dell’app normale: {p}",
+  "nat.gc.noSettings": "Nessuna impostazione dell’app normale trovata – si usano i valori di fabbrica.",
+  "nat.gc.badSettings": "Impossibile leggere le impostazioni dell’app normale ({e}): {p} – si usano i valori di fabbrica."
 }

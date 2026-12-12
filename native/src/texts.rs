@@ -66,6 +66,16 @@ impl Texts {
         let raw = self.map.get(key).or_else(|| self.en.get(key)).and_then(|v| v.as_str()).unwrap_or(key);
         plain(raw)
     }
+    /// Text wie gespeichert (ohne `plain`), fehlt er: Englisch, sonst der Schlüssel – für G-Code-Kommentare und Aufträge
+    /// an die Rechnung, die den Text der App genau so brauchen (t/tMm in src/i18n/i18n.ts)
+    pub fn raw(&self, key: &str) -> String {
+        self.map.get(key).or_else(|| self.en.get(key)).and_then(|v| v.as_str()).unwrap_or(key).to_string()
+    }
+    /// alle Schlüssel der englischen Datei, in ihrer Reihenfolge (Object.keys(en) in der App)
+    pub fn en_keys(&self) -> Vec<&str> {
+        let en = if self.en.is_empty() { &self.map } else { &self.en };
+        en.keys().map(String::as_str).collect()
+    }
     /// gibt es den Schlüssel in dieser Sprache selbst (ohne Englisch als Ersatz)?
     #[cfg(test)]
     pub fn has(&self, key: &str) -> bool {
@@ -82,7 +92,7 @@ impl Texts {
 }
 
 /// `<br>` wird Zeilenumbruch, `<b>`/`</b>` fallen weg (mehr erlaubt safeText in der App nicht)
-fn plain(s: &str) -> String {
+pub fn plain(s: &str) -> String {
     s.replace("<br>", "\n").replace("<br/>", "\n").replace("<b>", "").replace("</b>", "")
 }
 

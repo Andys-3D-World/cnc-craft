@@ -6,7 +6,10 @@
 //!   links, Befehlsleiste, Betten, Verlauf, rechtes Feld; was noch fehlt, ist grau mit Hinweis,
 //! - die 2D-Ansicht einer .cncc-Projektdatei auf der Grafikkarte (view2d.rs) mit Auswählen, Verschieben, Zeichnen,
 //!   Rückgängig, Kopieren, Drehen, Ausrichten (edit.rs),
-//! - ein Fenster der App nachgebaut: der Zahnrad-Generator (gearwin.rs).
+//! - ein Fenster der App nachgebaut: der Zahnrad-Generator (gearwin.rs),
+//! - „G-Code speichern“ im Reiter Auftrag (jobtab.rs, gcode.rs) für Fräse, Laser und Plasma: derselbe G-Code wie die App,
+//!   mit Werkzeugen und Einstellungen aus ihrer settings.json (settings.rs, nur gelesen). Was es noch nicht genauso kann
+//!   (Sperrzonen, Drehachse, zweiseitig, Bildgravur, andere Steuerungen, Drehbank, Plotter), gibt keinen G-Code.
 //! Rechnungen und Texte kommen unverändert aus der App: src-tauri/src (hier mit #[path] eingebunden) und src/i18n/lang.
 //!
 //! Start: `npm run native` (oder `cd native && cargo run --release -- [Datei.cncc]`).
@@ -158,8 +161,94 @@ mod jobtext;
 #[path = "../../src-tauri/src/editmath.rs"]
 #[allow(dead_code)]
 mod editmath;
+// G-Code (Auftrag-Reiter, gcode.rs): dieselben Rechnungen wie die App – Auftrag bauen, G-Code, Schritte danach
+#[path = "../../src-tauri/src/arcfit.rs"]
+#[allow(dead_code)]
+mod arcfit;
+#[path = "../../src-tauri/src/cutdata.rs"]
+#[allow(dead_code)]
+mod cutdata;
+#[path = "../../src-tauri/src/cutorder.rs"]
+#[allow(dead_code)]
+mod cutorder;
+#[path = "../../src-tauri/src/cutplan.rs"]
+#[allow(dead_code)]
+mod cutplan;
+#[path = "../../src-tauri/src/feedadapt.rs"]
+#[allow(dead_code)]
+mod feedadapt;
+#[path = "../../src-tauri/src/gcodefinish.rs"]
+#[allow(dead_code)]
+mod gcodefinish;
+#[path = "../../src-tauri/src/gcodelines.rs"]
+#[allow(dead_code)]
+mod gcodelines;
+#[path = "../../src-tauri/src/inputs.rs"]
+#[allow(dead_code)]
+mod inputs;
+#[path = "../../src-tauri/src/keepout.rs"]
+#[allow(dead_code)]
+mod keepout;
+#[path = "../../src-tauri/src/lasergcode.rs"]
+#[allow(dead_code)]
+mod lasergcode;
+#[path = "../../src-tauri/src/laserjob.rs"]
+#[allow(dead_code)]
+mod laserjob;
+#[path = "../../src-tauri/src/layercuts.rs"]
+#[allow(dead_code)]
+mod layercuts;
+#[path = "../../src-tauri/src/magazine.rs"]
+#[allow(dead_code)]
+mod magazine;
+#[path = "../../src-tauri/src/millgcode.rs"]
+#[allow(dead_code)]
+mod millgcode;
+#[path = "../../src-tauri/src/milljob.rs"]
+#[allow(dead_code)]
+mod milljob;
+#[path = "../../src-tauri/src/milllead.rs"]
+#[allow(dead_code)]
+mod milllead;
+#[path = "../../src-tauri/src/onionskin.rs"]
+#[allow(dead_code)]
+mod onionskin;
+#[path = "../../src-tauri/src/pathops.rs"]
+#[allow(dead_code)]
+mod pathops;
+#[path = "../../src-tauri/src/plasmagcode.rs"]
+#[allow(dead_code)]
+mod plasmagcode;
+#[path = "../../src-tauri/src/plasmajob.rs"]
+#[allow(dead_code)]
+mod plasmajob;
+#[path = "../../src-tauri/src/plasmaspot.rs"]
+#[allow(dead_code)]
+mod plasmaspot;
+#[path = "../../src-tauri/src/pocket.rs"]
+#[allow(dead_code)]
+mod pocket;
+#[path = "../../src-tauri/src/rotarywrap.rs"]
+#[allow(dead_code)]
+mod rotarywrap;
+#[path = "../../src-tauri/src/spindlestart.rs"]
+#[allow(dead_code)]
+mod spindlestart;
+#[path = "../../src-tauri/src/startheight.rs"]
+#[allow(dead_code)]
+mod startheight;
+#[path = "../../src-tauri/src/stockgrid.rs"]
+#[allow(dead_code)]
+mod stockgrid;
+#[path = "../../src-tauri/src/twosided.rs"]
+#[allow(dead_code)]
+mod twosided;
+#[path = "../../src-tauri/src/vcarve.rs"]
+#[allow(dead_code)]
+mod vcarve;
 
 mod edit;
+mod gcode;
 mod gearwin;
 mod gens;
 mod gpu;
@@ -167,7 +256,9 @@ mod icons;
 mod import;
 mod mach;
 mod machtab;
+mod jobtab;
 mod project;
+mod settings;
 mod shell;
 mod texts;
 mod theme;
@@ -185,6 +276,8 @@ pub const KEYS: &[&str] = &[
     "nat.gpuSaved", "nat.gpuMac", "nat.gpuRestart", "nat.type.discrete", "nat.type.integrated", "nat.type.virtual",
     "nat.type.cpu", "nat.type.other", "nat.status", "nat.frame", "nat.cursor", "nat.empty", "nat.boxes", "nat.opened",
     "nat.saved", "nat.errOpen", "nat.errSave", "nat.lang", "nat.notYet", "nat.machUntested",
+    "nat.gc.refuse", "nat.gc.settings", "nat.gc.noSettings",
+    "nat.gc.badSettings",
 ];
 
 fn main() -> eframe::Result {

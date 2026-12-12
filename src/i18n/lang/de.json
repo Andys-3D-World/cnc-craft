@@ -8738,5 +8738,9 @@
   "nat.errSave": "Speichern fehlgeschlagen: {e}",
   "nat.lang": "Sprache",
   "nat.machUntested": "Probestück: Die Maschinensteuerung hier ist noch an keiner echten Maschine ausprobiert. Erst ohne Werkstück testen, die Hand am Not-Aus. Die Software ist kein Not-Aus.",
-  "nat.notYet": "Noch nicht im Probestück – in der normalen App vorhanden."
+  "nat.notYet": "Noch nicht im Probestück – in der normalen App vorhanden.",
+  "nat.gc.refuse": "Kein G-Code: Das kann das Probestück noch nicht ({what}). Bitte diesen G-Code in der normalen App machen.",
+  "nat.gc.settings": "Werkzeuge und Einstellungen aus der normalen App: {p}",
+  "nat.gc.noSettings": "Keine Einstellungen der normalen App gefunden – es gelten die Werte ab Werk.",
+  "nat.gc.badSettings": "Die Einstellungen der normalen App ließen sich nicht lesen ({e}): {p} – es gelten die Werte ab Werk."
 }

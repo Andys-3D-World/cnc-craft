@@ -13,8 +13,10 @@ publish = false
 eframe = { version = "0.38", default-features = false, features = ["wgpu", "default_fonts", "persistence", "wayland", "x11", "accesskit"] }
 bytemuck = { version = "1", features = ["derive"] }
 serde = { version = "1", features = ["derive"] }
-# Reihenfolge der Felder wie in JavaScript (Projektdateien, Formen)
-serde_json = { version = "1", features = ["preserve_order"] }
+# Reihenfolge der Felder wie in JavaScript (Projektdateien, Formen); Kommazahlen genau wie in src-tauri (G-Code)
+serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
+# G-Code-Kommentare ohne Akzente und Text-Vergleich (jobtext.rs, editmath.rs – wie src-tauri)
+unicode-normalization = "0.1"
 rfd = "0.18"
 pollster = "1"
 # gleiche Winkel-Rechnung wie die App (jsmath.rs, geargen.rs)
@@ -23,14 +25,8 @@ libm = "0.2"
 resvg = { version = "0.48", default-features = false }
 # PDF-Import: Streams entpacken (importpdf.rs aus src-tauri/src)
 flate2 = "1"
-# Text-Vergleich in jobtext.rs (editmath.rs braucht es)
-unicode-normalization = "0.1"
 # Maschine über USB (serial.rs der App)
 serialport = "4"
-
-[dev-dependencies]
-# für die mitbenutzten Tests aus src-tauri/src (Vergleichsdateien sind gepackt, Kommazahlen genau)
-serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
 
 [profile.release]
 opt-level = 3

@@ -8738,5 +8738,9 @@
   "nat.errSave": "Zapis nie powiódł się: {e}",
   "nat.lang": "Język",
   "nat.machUntested": "Wersja próbna: sterowanie maszyną nie było jeszcze sprawdzone na prawdziwej maszynie. Najpierw testuj bez materiału, z ręką na wyłączniku awaryjnym. Program nie jest wyłącznikiem awaryjnym.",
-  "nat.notYet": "Jeszcze nie w wersji próbnej – dostępne w zwykłej aplikacji."
+  "nat.notYet": "Jeszcze nie w wersji próbnej – dostępne w zwykłej aplikacji.",
+  "nat.gc.refuse": "Brak G-code: wersja próbna jeszcze tego nie potrafi ({what}). Utwórz ten G-code w zwykłej aplikacji.",
+  "nat.gc.settings": "Narzędzia i ustawienia ze zwykłej aplikacji: {p}",
+  "nat.gc.noSettings": "Nie znaleziono ustawień zwykłej aplikacji – używane są wartości fabryczne.",
+  "nat.gc.badSettings": "Nie udało się odczytać ustawień zwykłej aplikacji ({e}): {p} – używane są wartości fabryczne."
 }

@@ -8738,5 +8738,9 @@
   "nat.errSave": "Error al guardar: {e}",
   "nat.lang": "Idioma",
   "nat.machUntested": "Versión de prueba: el control de la máquina aún no se ha probado en una máquina real. Prueba primero sin pieza, con la mano en la parada de emergencia. El software no es una parada de emergencia.",
-  "nat.notYet": "Aún no está en la versión de prueba – disponible en la aplicación normal."
+  "nat.notYet": "Aún no está en la versión de prueba – disponible en la aplicación normal.",
+  "nat.gc.refuse": "Sin G-code: la versión de prueba aún no puede hacer esto ({what}). Crea este G-code en la aplicación normal.",
+  "nat.gc.settings": "Herramientas y ajustes de la aplicación normal: {p}",
+  "nat.gc.noSettings": "No se encontraron ajustes de la aplicación normal – se usan los valores de fábrica.",
+  "nat.gc.badSettings": "No se pudieron leer los ajustes de la aplicación normal ({e}): {p} – se usan los valores de fábrica."
 }
