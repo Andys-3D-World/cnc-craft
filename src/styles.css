@@ -1283,6 +1283,10 @@ body:not(.proto-marlin) .only-marlin { display: none !important; }
 .wr-warn { border-left: 3px solid #ff5757; background: rgba(255, 87, 87, 0.1); padding: 7px 10px; border-radius: 6px; }
 .wr-test { border-left: 3px solid #34d17b; background: rgba(52, 209, 123, 0.08); padding: 7px 10px; border-radius: 6px; font-size: 0.8rem; }
 .wr-settings { display: flex; gap: 5px; flex-wrap: wrap; }
+.wr-buy { margin: 0; padding-left: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; color: var(--text-main); }
+.wr-buy li { padding: 7px 9px; border: 1px solid var(--border-color); border-radius: 7px; font-size: 0.8rem; line-height: 1.4; }
+.wr-buy li b { display: block; margin-bottom: 2px; }
+.wr-buy .wr-eg { margin-top: 4px; font-size: 0.76rem; color: var(--accent-color); }
 .wr-settings code { background: rgba(255,255,255,0.06); border: 1px solid var(--border-color); padding: 2px 7px; border-radius: 5px; font-size: 0.78rem; }
 .wr-table { width: 100%; border-collapse: collapse; font-size: 0.76rem; }
 .wr-table th { text-align: left; color: var(--text-muted); font-weight: 600; padding: 4px 6px; border-bottom: 1px solid var(--border-color); }

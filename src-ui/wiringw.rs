@@ -72,6 +72,16 @@ struct Row {
     func: String,
 }
 
+/// Eine Zeile der Liste „Teile und Einkauf“
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct Buy {
+    n: usize,
+    name: String,
+    text: String,
+    eg: Vec<String>,
+}
+
 #[derive(Deserialize, Default)]
 #[serde(default)]
 struct Side {
@@ -99,6 +109,9 @@ struct Side {
     settings_t: String,
     settings: Vec<String>,
     test: Option<String>,
+    buy_t: String,
+    buy_intro: String,
+    buy: Vec<Buy>,
 }
 
 #[derive(Deserialize, Default)]
@@ -231,10 +244,21 @@ fn side_view(s: Side) -> AnyView {
                     .collect_view();
                 view! { <h4>{s.settings_t}</h4><div class="wr-settings">{c}</div> }
             });
+            let buy = (!s.buy.is_empty()).then(|| {
+                let li = s
+                    .buy
+                    .into_iter()
+                    .map(|x| {
+                        let eg = x.eg.into_iter().map(|e| view! { <div class="wr-eg">{e}</div> }).collect_view();
+                        view! { <li><b>{format!("{} × {}", x.n, x.name)}</b><div>{x.text}</div>{eg}</li> }
+                    })
+                    .collect_view();
+                view! { <h4>{format!("🛒 {}", s.buy_t)}</h4><p class="wr-p">{s.buy_intro}</p><ul class="wr-buy">{li}</ul> }
+            });
             let test = s
                 .test
                 .map(|x| view! { <div class="wr-test">{format!("✅ {x}")}</div> });
-            view! { <h3>{s.head}</h3>{s.sen.map(sen_panel)}{notes}{s.ms.map(ms_panel)}{body}{settings}{test} }.into_any()
+            view! { <h3>{s.head}</h3>{s.sen.map(sen_panel)}{notes}{s.ms.map(ms_panel)}{body}{settings}{buy}{test} }.into_any()
         }
     }
 }

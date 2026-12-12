@@ -3388,7 +3388,21 @@ fn relay_and_iso(o: &Value) -> Value {
         push(&mut rel["wires"], json!({ "from": "A2", "to": "@psu.-", "color": BLACK }));
     }
     push(&mut parts, rel);
-    push(&mut parts, json!({ "id": "iso", "kind": "iso", "name": "", "side": s, "pins": ["IN+", "IN−"], "outerPins": ["OUT+", "OUT−"], "wires": [{ "from": "IN+", "to": o["sig"], "color": VIO }, { "from": "IN−", "to": o["gnd"], "color": BLACK }] }));
+    if o["pwm"] == true {
+        // PWM-Boards: ein Trennverstärker mit verstärkter Isolierung nimmt nur 0–10 V (z. B. Phoenix MINI MCR-2-UI-UI) –
+        // davor auf der Board-Seite ein einfacher PWM-zu-0–10-V-Wandler (ohne Trennung), versorgt vom 24-V-Netzteil
+        if !items(&parts).iter().any(|p| p["id"] == "psu") {
+            push(&mut parts, json!({ "id": "psu", "kind": "psu", "name": "24 V", "side": s, "pins": ["+", "-"], "wires": [] }));
+        }
+        // Versorgung und PWM zeigen zum Board/Netzteil, der Ausgang nach außen; der Trennverstärker hat Ein- und Ausgang außen,
+        // so laufen die Drähte Wandler → Trennverstärker → Gerät kurz über den Teilen statt um sie herum (OUT− links: die beiden
+        // Bögen liegen ineinander statt sich zu kreuzen)
+        push(&mut parts, json!({ "id": "pwm", "kind": "vfd", "name": "", "side": s, "pins": ["PWM", "GND", "+24V", "0V"], "outerPins": ["OUT−", "OUT+"],
+            "wires": [{ "from": "PWM", "to": o["sig"], "color": VIO }, { "from": "GND", "to": o["gnd"], "color": BLACK }, { "from": "+24V", "to": "@psu.+", "color": RED }, { "from": "0V", "to": "@psu.-", "color": BLACK }] }));
+        push(&mut parts, json!({ "id": "iso", "kind": "iso", "name": "", "side": s, "pins": [], "outerPins": ["IN+", "IN−", "OUT+", "OUT−"], "wires": [{ "from": "IN+", "to": "@pwm.OUT+", "color": VIO }, { "from": "IN−", "to": "@pwm.OUT−", "color": BLACK }] }));
+    } else {
+        push(&mut parts, json!({ "id": "iso", "kind": "iso", "name": "", "side": s, "pins": ["IN+", "IN−"], "outerPins": ["OUT+", "OUT−"], "wires": [{ "from": "IN+", "to": o["sig"], "color": VIO }, { "from": "IN−", "to": o["gnd"], "color": BLACK }] }));
+    }
     parts
 }
 
@@ -3467,6 +3481,32 @@ fn at1_hookups() -> Value {
     "pro": [{ "k": "wr.p.at1" }],
     "settings": ["P00=220", "P01=400", "P02=110", "P03=200", "P06=400", "P07=333", "P10=2", "P11=2", "P21=3000", "P53=5", "P65=1"]
   } })
+}
+
+/// Text-Schlüssel „worauf beim Kauf achten“ für ein Bauteil im Plan (Liste „Teile und Einkauf“)
+pub fn buy_key(kind: &str, name: &str) -> String {
+    match kind {
+        "relay" if name == "SSR" => "wr.buy.relay.ssr".to_string(),
+        // Teile der Drehbank selbst
+        "yy" | "bldc" | "pot" | "rsw" | "tacho" => "wr.buy.have".to_string(),
+        _ => format!("wr.buy.{kind}"),
+    }
+}
+
+/// Kauf-Beispiele: nur Teile, deren Daten beim Hersteller nachgelesen sind (Stand 12.12.2026):
+/// - Phoenix Contact PLC-RSC- 24DC/21AU (2966265): „Sichere Trennung zwischen Spulen- und Kontaktseite“, Bemessungsisolationsspannung
+///   250 V, Stoßspannung 6 kV, Prüfspannung Wicklung/Kontakt 4 kV AC, Eingang 24 V DC mit Freilauf- und Verpolschutzdiode,
+///   Kontakt AgSnO hartvergoldet ab 1 mA (24 V) – für Steuereingänge. PLC-RSC- 24DC/21 (2966171): gleiche Trennung, ohne Gold – für Lasten (Ventil)
+/// - Phoenix Contact MINI MCR-2-UI-UI (2902037): 3-Wege-Trennung, verstärkte Isolierung, 300 Veff, Prüfspannung 3 kV AC, IEC/EN 61010-1,
+///   Ein-/Ausgang per DIP (u. a. 0–10 V, 0–5 V), Versorgung 24 V DC (9,6–30 V), Spannungseingang > 1000 kΩ, Spannungsausgang ≥ 10 kΩ Last
+/// - Mean Well LRS-350-24 (Katalog): 24 V, 0–14,6 A
+pub fn buy_examples(kind: &str, name: &str) -> &'static [&'static str] {
+    match kind {
+        "srel" => &["Phoenix Contact PLC-RSC- 24DC/21AU (2966265)", "Phoenix Contact PLC-RSC- 24DC/21 (2966171)"],
+        "iso" => &["Phoenix Contact MINI MCR-2-UI-UI (2902037)"],
+        "psu" if name.is_empty() || name.contains("24") => &["Mean Well LRS-350-24 (24 V, 14,6 A)"],
+        _ => &[],
+    }
 }
 
 /// Relaismodul 5 V an einem Logik-Ausgang (Versorgung vom Board oder eigenes 5-V-Netzteil)
@@ -4025,6 +4065,69 @@ mod tests {
         for p in ["P01=400", "P06=400", "P07=333", "P10=2", "P11=2", "P65=1"] {
             assert!(set.contains(&p), "{p}");
         }
+    }
+
+    /// Trennverstärker mit verstärkter Isolierung nehmen nur 0–10 V: bei PWM-Boards sitzt davor ein PWM-zu-0–10-V-Wandler
+    /// auf der Board-Seite (versorgt vom 24-V-Netzteil); der Trennverstärker selbst hat nie einen Draht zum Board
+    #[test]
+    fn pwm_boards_get_a_converter_before_the_isolator() {
+        let all = lathe_out();
+        let (mut pwm, mut v10) = (0, 0);
+        for b in boards().iter().filter(|b| !all[txt(b, "id")].is_null()) {
+            let id = txt(b, "id");
+            let o = &all[id];
+            for c in ["vevorSp", "lathe"] {
+                let h = &b["hookups"][c];
+                let iso = of(h, "iso");
+                assert_eq!(iso.len(), 1, "{id} {c}");
+                let w: Vec<String> = items(&iso[0]["wires"]).iter().map(|w| format!("{}>{}", txt(w, "from"), txt(w, "to"))).collect();
+                if o["pwm"] == true {
+                    assert_eq!(w, ["IN+>@pwm.OUT+", "IN−>@pwm.OUT−"], "{id} {c}");
+                    let conv: Vec<&Value> = items(&h["parts"]).iter().filter(|p| p["id"] == "pwm").collect();
+                    assert_eq!(conv.len(), 1, "{id} {c}");
+                    assert_eq!(conv[0]["kind"], "vfd");
+                    let cw: Vec<String> = items(&conv[0]["wires"]).iter().map(|w| format!("{}>{}", txt(w, "from"), txt(w, "to"))).collect();
+                    assert_eq!(cw, [format!("PWM>{}", txt(o, "sig")), format!("GND>{}", txt(o, "gnd")), "+24V>@psu.+".into(), "0V>@psu.-".into()], "{id} {c}");
+                    assert_eq!(items(&h["parts"]).iter().filter(|p| p["id"] == "psu").count(), 1, "{id} {c}");
+                    pwm += 1;
+                } else {
+                    assert_eq!(w, [format!("IN+>{}", txt(o, "sig")), format!("IN−>{}", txt(o, "gnd"))], "{id} {c}");
+                    assert!(!items(&h["parts"]).iter().any(|p| p["id"] == "pwm"), "{id} {c}");
+                    v10 += 1;
+                }
+            }
+        }
+        assert_eq!((pwm, v10), (2 * 11, 2 * 5));
+    }
+
+    /// Liste „Teile und Einkauf“: jedes Bauteil jedes Plans hat einen Kauf-Hinweis in allen Sprachen; Beispiele nur bei geprüften Teilen
+    #[test]
+    fn every_part_has_buying_hints() {
+        let d = dict();
+        let mut kinds = BTreeSet::new();
+        for b in boards() {
+            for (c, h) in variants(b) {
+                for p in items(&h["parts"]) {
+                    let key = buy_key(txt(p, "kind"), txt(p, "name"));
+                    kinds.insert(txt(p, "kind").to_string());
+                    for (l, m) in &d {
+                        assert!(m.get(&key).is_some_and(|s| !s.trim().is_empty()), "{l}: {key} ({} {c})", txt(b, "id"));
+                    }
+                }
+            }
+        }
+        assert!(kinds.len() >= 40, "{kinds:?}");
+        for (l, m) in &d {
+            for k in ["wr.buy", "wr.buy.intro", "wr.buy.eg"] {
+                assert!(m.contains_key(k), "{l}: {k}");
+            }
+            assert!(m["wr.buy.eg"].contains("{eg}"), "{l}");
+        }
+        assert_eq!(buy_examples("srel", "").len(), 2);
+        assert_eq!(buy_examples("psu", "5 V").len(), 0);
+        assert_eq!(buy_examples("psu", "24 V").len(), 1);
+        assert_eq!(buy_key("relay", "SSR"), "wr.buy.relay.ssr");
+        assert_eq!(buy_key("yy", ""), "wr.buy.have");
     }
 
     /// Drehbank-Achsen: jedes GRBL-Board hat X und Z mit Endschalter und Netzteil, nie Y

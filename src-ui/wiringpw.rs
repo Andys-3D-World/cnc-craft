@@ -548,6 +548,23 @@ fn outer_pins(p: &Part) -> Vec<String> {
     v.iter().map(|s| s.to_string()).collect()
 }
 
+/// Einkaufsliste: gleiche Bauteile zusammenfassen (Reihenfolge wie im Plan). Motoren, Endschalter, Treiber und Drehachsen
+/// heißen nach ihrer Achse und zählen zusammen; sonst unterscheidet der Name (Netzteil 24 V / 5 V, Relais SSR)
+fn buy_groups(parts: &[Part]) -> Vec<(Part, usize)> {
+    let mut out: Vec<(Part, usize)> = Vec::new();
+    for p in parts {
+        let mut q = p.clone();
+        if matches!(p.kind.as_str(), "motor" | "switch" | "extdrv" | "rotary") {
+            q.name.clear();
+        }
+        match out.iter_mut().find(|(o, _)| o.kind == q.kind && o.name == q.name) {
+            Some(e) => e.1 += 1,
+            None => out.push((q, 1)),
+        }
+    }
+    out
+}
+
 /// Hat das Bauteil einen Draht direkt zum Board?
 fn has_board_wire(p: &Part) -> bool {
     p.wires.iter().any(|w| !w.to.starts_with('@'))
@@ -634,8 +651,15 @@ fn row2_pin_spots(t: &[Option<f64>], a: f64, z: f64) -> Vec<f64> {
 fn place_parts(b: &Board, parts: &[Part]) -> Vec<Placed> {
     let svg_w = BX + b.w + GAP + 174.0;
     let svg_h = BY + b.h + GAP + 76.0;
+    let board_target = |p: &Part| p.wires.iter().find(|x| !x.to.starts_with('@')).and_then(|w| board_pin(b, &w.to));
     let target = |p: &Part| -> (f64, f64) {
-        let bp = p.wires.iter().find(|x| !x.to.starts_with('@')).and_then(|w| board_pin(b, &w.to));
+        // ohne eigenen Draht zum Board: neben das Bauteil, an dem es hängt (Trennverstärker neben seinen Wandler)
+        let bp = board_target(p).or_else(|| {
+            p.wires.iter().filter_map(|w| w.to.strip_prefix('@')).find_map(|t| {
+                let id = t.split('.').next().unwrap_or("");
+                parts.iter().find(|q| q.id == id).and_then(|q| board_target(q))
+            })
+        });
         match bp {
             Some((x, y, _, _)) => (x, y),
             None => (BX + b.w / 2.0, BY + b.h / 2.0),
@@ -2190,6 +2214,17 @@ fn render(cx: &Ctx) {
                 } else {
                     json!(h.t(if b.maker == "Ruida" { "wr.test.ruida" } else { "wr.test" }))
                 };
+                // Teile und Einkauf: jedes Bauteil des Plans einmal, mit Anzahl, Kauf-Hinweis und geprüften Beispielen
+                let buy: Vec<serde_json::Value> = buy_groups(&hk.parts)
+                    .into_iter()
+                    .map(|(p, n)| {
+                        let eg = boards::buy_examples(&p.kind, &p.name);
+                        json!({
+                            "n": n, "name": h.part_name(&p), "text": h.t(&boards::buy_key(&p.kind, &p.name)),
+                            "eg": eg.iter().map(|e| h.t("wr.buy.eg").replace("{eg}", e)).collect::<Vec<_>>(),
+                        })
+                    })
+                    .collect();
                 json!({
                     "kind": "full", "head": head, "sen": sen, "notes": h.steps(&hkv["notes"]),
                     "ms": if ms_view.is_some() { ms_data() } else { serde_json::Value::Null },
@@ -2199,6 +2234,7 @@ fn render(cx: &Ctx) {
                     "pro_t": h.t("wr.proNotes"), "pro": h.steps(&hkv["pro"]), "settings_t": h.t("wr.settings"),
                     "settings": hk.settings,
                     "test": test,
+                    "buy_t": h.t("wr.buy"), "buy_intro": h.t("wr.buy.intro"), "buy": buy,
                 })
             }
         }
