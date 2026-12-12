@@ -60,7 +60,10 @@ const EDIT: Board = &[
 /// Befehle, die das Probestück schon kann
 const WORKING: [&str; 16] =
     ["importFile", "openProject", "saveProject", "gear", "rotateLeft", "rotateRight", "mirrorH", "mirrorV", "alignLeft", "alignCenterH", "alignRight", "alignTop", "alignCenterV", "alignBottom", "line", "rect"];
-const WORKING_TOOLS: [&str; 5] = ["line", "rect", "circle", "ellipse", "text"];
+const WORKING_TOOLS: [&str; 20] = [
+    "line", "rect", "circle", "ellipse", "polygon", "star", "slot", "ring", "arc", "arcCenter", "text", "pen", "node", "trim", "extend", "corner", "measure", "dim",
+    "lineDim", "constrain",
+];
 
 /// Bahn-Arten im rechten Feld: Wert, Text, Hinweis, Zeichen
 const PATH_MODES: [(&str, &str, &str, &str); 7] = [
@@ -78,7 +81,6 @@ enum Drag {
     None,
     Band([f64; 2], [f64; 2]),
     Move([f64; 2]),
-    Shape([f64; 2], [f64; 2]),
 }
 
 /// Seite unter der Kopfleiste (Reiter oben)
@@ -98,8 +100,10 @@ pub struct UiState {
     pub rp_sub: [usize; 3],
     pub console_open: bool,
     pub log: Vec<String>,
-    /// zuletzt gewählte Form im Formen-Knopf links
+    /// zuletzt gewählte Form im Formen-Knopf links (und in den Knöpfen Kurven / Messen)
     pub shape_tool: Tool,
+    pub curve_tool: Tool,
+    pub measure_tool: Tool,
     pub lock_ratio: bool,
     pub snap_grid: bool,
     pub grid_step: f64,
@@ -118,6 +122,8 @@ impl UiState {
             console_open: false,
             log: Vec::new(),
             shape_tool: Tool::Rect,
+            curve_tool: Tool::Pen,
+            measure_tool: Tool::Measure,
             lock_ratio: true,
             snap_grid: false,
             grid_step: 1.0,
@@ -359,16 +365,21 @@ impl App {
         if resp.on_hover_text(self.tx.t("tip.tool.text")).clicked() {
             self.set_tool(Tool::Text);
         }
-        for (dy, icon, fly, items) in [
-            (189.0, "pen", "fly.curves", &["pen", "node", "trim", "extend", "corner"][..]),
-            (231.0, "measure", "fly.measure", &["measure", "dim", "lineDim", "constrain"][..]),
+        for (dy, cur, on, fly, items) in [
+            (189.0, self.st.curve_tool, tool.curves(), "fly.curves", &["pen", "node", "trim", "extend", "corner"][..]),
+            (231.0, self.st.measure_tool, tool.measures(), "fly.measure", &["measure", "dim", "lineDim", "constrain"][..]),
         ] {
-            let resp = theme::icon_button(ui, &mut self.icons, Look::Strip, at(dy), icon, 20.0, false, true, None);
+            let resp = theme::icon_button(ui, &mut self.icons, Look::Strip, at(dy), cur.name(), 20.0, on, true, None);
             theme::fly_tri(ui, resp.rect);
             let resp = resp.on_hover_text(self.tx.t(fly));
             egui::Popup::menu(&resp).align(RectAlign::RIGHT_START).gap(8.0).frame(fly_frame()).show(|ui| {
                 for name in items {
-                    self.fly_item(ui, name, &format!("tip.tool.{name}"), ACCENT, false, 230.0);
+                    let ok = WORKING_TOOLS.contains(name);
+                    if self.fly_item(ui, name, &format!("tip.tool.{name}"), ACCENT, ok, 230.0).clicked() {
+                        if let Some(t) = Tool::from_name(name) {
+                            self.set_tool(t);
+                        }
+                    }
                 }
             });
         }
@@ -393,6 +404,14 @@ impl App {
         if self.ed.tool != t {
             self.ed.line.clear();
             self.st.drag = Drag::None;
+            self.dt_cancel();
+        }
+        if t.draws() {
+            self.st.shape_tool = t;
+        } else if t.curves() {
+            self.st.curve_tool = t;
+        } else if t.measures() {
+            self.st.measure_tool = t;
         }
         self.ed.tool = t;
     }
@@ -667,17 +686,33 @@ impl App {
             resp.on_hover_text(tip_text).clicked()
         };
         check(self, ui, &mut x, false, Ok(("showTools", ICO_SHOW_TOOLS)), "tip.showTools", false);
-        check(self, ui, &mut x, false, Ok(("snapObj", ICO_SNAP_OBJ)), "tip.snapObjects", false);
-        check(self, ui, &mut x, false, Err("90°"), "tip.ortho", false);
+        let on = self.dt.opts.snap_objects;
+        if check(self, ui, &mut x, on, Ok(("snapObj", ICO_SNAP_OBJ)), "tip.snapObjects", true) {
+            self.dt.opts.snap_objects = !on;
+            self.dt_save();
+        }
+        let on = self.dt.opts.ortho;
+        if check(self, ui, &mut x, on, Err("90°"), "tip.ortho", true) {
+            self.dt.opts.ortho = !on;
+            self.dt_save();
+        }
         let on = self.st.snap_grid;
         if check(self, ui, &mut x, on, Ok(("snapGrid", ICO_SNAP_GRID)), "tip.snapGrid", true) {
             self.st.snap_grid = !on;
+            self.dt_save();
         }
         let nr = Rect::from_min_size(pos2(x - 8.0, y2), vec2(52.0, 24.0));
-        ui.scope_builder(UiBuilder::new().max_rect(nr), |ui| {
-            ui.spacing_mut().interact_size.y = 24.0;
-            ui.add(egui::DragValue::new(&mut self.st.grid_step).range(0.1..=500.0).speed(0.1).max_decimals(2)).on_hover_text(self.tx.t("tip.snapGrid"));
-        });
+        let grid_changed = ui
+            .scope_builder(UiBuilder::new().max_rect(nr), |ui| {
+                ui.spacing_mut().interact_size.y = 24.0;
+                ui.add(egui::DragValue::new(&mut self.st.grid_step).range(0.1..=500.0).speed(0.1).max_decimals(2)).on_hover_text(self.tx.t("tip.snapGrid"))
+            })
+            .inner
+            .drag_stopped();
+        if grid_changed {
+            self.dt_save();
+        }
+        self.dt_options_row(ui, nr.max.x + 14.0, y2);
         ui.set_clip_rect(clip);
     }
 
@@ -798,12 +833,9 @@ impl App {
 
     // ------------------------------------------------------------------ Zeichenfläche
 
+    /// Fang wie in der App (Objekte, Raster, Ortho, Shift beim Linienzeichnen): drawtools.rs
     fn snap(&self, w: [f64; 2]) -> [f64; 2] {
-        if !self.st.snap_grid {
-            return w;
-        }
-        let s = self.st.grid_step.max(0.01) * MM_TO_PX;
-        [(w[0] / s).round() * s, (w[1] / s).round() * s]
+        self.snap_full(w).0
     }
 
     fn canvas(&mut self, ui: &mut egui::Ui, r: Rect) {
@@ -818,11 +850,17 @@ impl App {
         let middle = ui.input(|i| i.pointer.middle_down());
         let origin = ui.input(|i| i.pointer.press_origin());
         let tol = 6.0 / self.view.scale.max(1e-6) as f64;
-        if !pan && !middle && !self.seam_input(ui, &resp, vr) && !self.edit_pick(ui, &resp, vr, tol) {
+        self.dt_frame(ui, &resp, vr);
+        let ms_tool = matches!(self.ed.tool, Tool::Select | Tool::Dim | Tool::LineDim | Tool::Constrain);
+        if !pan && !middle && !self.seam_input(ui, &resp, vr) && !self.edit_pick(ui, &resp, vr, tol) && !(ms_tool && self.ms_input(ui, &resp, vr)) {
             match self.ed.tool {
                 Tool::Select => self.select_input(&resp, vr, mods, origin, tol),
                 Tool::Line => self.line_input(ui, &resp, vr),
-                Tool::Rect | Tool::Circle | Tool::Ellipse => self.shape_input(&resp, vr, mods, origin),
+                Tool::Rect | Tool::Circle | Tool::Ellipse | Tool::Polygon | Tool::Star | Tool::Slot | Tool::Ring | Tool::Arc | Tool::ArcCenter | Tool::Measure => {
+                    self.dt_input(ui, &resp)
+                }
+                Tool::Pen | Tool::Node | Tool::Trim | Tool::Extend | Tool::Corner => self.cv_input(ui, &resp, vr),
+                Tool::Dim | Tool::LineDim | Tool::Constrain => {}
                 Tool::Text => {
                     if let (true, Some(pos)) = (resp.clicked(), resp.interact_pointer_pos()) {
                         let at = self.snap(self.view.to_world(vr, pos));
@@ -835,7 +873,7 @@ impl App {
         if resp.hovered() {
             let icon = if pan {
                 if resp.dragged() { egui::CursorIcon::Grabbing } else { egui::CursorIcon::Grab }
-            } else if self.ed.tool.draws() {
+            } else if self.ed.tool.draws() || self.ed.tool.curves() || self.ed.tool.measures() {
                 egui::CursorIcon::Crosshair
             } else if self.ed.tool == Tool::Text {
                 egui::CursorIcon::Text
@@ -844,7 +882,7 @@ impl App {
             };
             ui.ctx().set_cursor_icon(icon);
         }
-        self.canvas_overlay(ui, vr, mods);
+        self.canvas_overlay(ui, vr);
     }
 
     fn select_input(&mut self, resp: &Response, vr: Rect, mods: Modifiers, origin: Option<Pos2>, tol: f64) {
@@ -945,31 +983,8 @@ impl App {
         }
     }
 
-    fn shape_input(&mut self, resp: &Response, vr: Rect, mods: Modifiers, origin: Option<Pos2>) {
-        if resp.drag_started_by(egui::PointerButton::Primary) {
-            if let Some(o) = origin {
-                let a = self.snap(self.view.to_world(vr, o));
-                self.st.drag = Drag::Shape(a, a);
-            }
-        }
-        if resp.dragged_by(egui::PointerButton::Primary) {
-            if let (Drag::Shape(a, _), Some(pos)) = (self.st.drag, resp.interact_pointer_pos()) {
-                self.st.drag = Drag::Shape(a, self.snap(self.view.to_world(vr, pos)));
-            }
-        }
-        if resp.drag_stopped() {
-            if let Drag::Shape(a, b) = self.st.drag {
-                if let Some(s) = edit::shape_from_drag(&mut self.ed.seed, self.ed.tool, a, b, mods.shift, mods.command || mods.alt) {
-                    self.ed.add(&mut self.project, vec![s]);
-                    self.refresh(false);
-                }
-            }
-            self.st.drag = Drag::None;
-        }
-    }
-
     /// Auswahl, Rahmen, Vorschau beim Zeichnen und die Statuszeile über der Zeichenfläche
-    fn canvas_overlay(&mut self, ui: &egui::Ui, vr: Rect, mods: Modifiers) {
+    fn canvas_overlay(&mut self, ui: &egui::Ui, vr: Rect) {
         let p = ui.painter_at(vr);
         let v = &self.view;
         let scr = |w: [f32; 2]| v.to_screen(vr, w[0], w[1]);
@@ -1002,6 +1017,9 @@ impl App {
         }
         self.seam_overlay(&p, vr);
         self.edit2_overlay(&p, vr);
+        self.ms_overlay(&p, vr);
+        self.cv_overlay(&p, vr);
+        self.dt_overlay(&p, vr, ui.input(|i| i.pointer.hover_pos()));
         match self.st.drag {
             Drag::Band(a, b) => {
                 let rr = Rect::from_two_pos(scr([a[0] as f32, a[1] as f32]), scr([b[0] as f32, b[1] as f32]));
@@ -1013,14 +1031,6 @@ impl App {
                     for (q0, q1) in [(rr.left_top(), rr.right_top()), (rr.right_top(), rr.right_bottom()), (rr.right_bottom(), rr.left_bottom()), (rr.left_bottom(), rr.left_top())] {
                         p.extend(egui::Shape::dashed_line(&[q0, q1], Stroke::new(1.0, SUCCESS), 5.0, 4.0));
                     }
-                }
-            }
-            Drag::Shape(a, b) => {
-                let mut seed = 1;
-                if let Some(s) = edit::shape_from_drag(&mut seed, self.ed.tool, a, b, mods.shift, mods.command || mods.alt) {
-                    let mut segs = Vec::new();
-                    project::shape_segments(&s, [255; 4], &mut segs);
-                    draw_segs(&segs, ACCENT_GLOW.lerp_to_gamma(Color32::WHITE, 0.6), 1.4);
                 }
             }
             _ => {}
@@ -1528,7 +1538,28 @@ impl App {
             if i.consume_key(Modifiers::NONE, Key::Escape) {
                 todo.push("escape");
             }
-            for (k, t) in [(Key::V, "tool:select"), (Key::H, "tool:pan"), (Key::L, "tool:line"), (Key::R, "tool:rect"), (Key::C, "tool:circle"), (Key::E, "tool:ellipse"), (Key::T, "tool:text"), (Key::F, "zoomFit")] {
+            if i.key_pressed(Key::Enter) && i.modifiers.is_none() {
+                todo.push("enter");
+            }
+            if i.consume_key(Modifiers::NONE, Key::F8) {
+                todo.push("ortho");
+            }
+            for (k, t) in [
+                (Key::V, "tool:select"),
+                (Key::H, "tool:pan"),
+                (Key::L, "tool:line"),
+                (Key::R, "tool:rect"),
+                (Key::C, "tool:circle"),
+                (Key::E, "tool:ellipse"),
+                (Key::P, "tool:polygon"),
+                (Key::A, "tool:arc"),
+                (Key::T, "tool:text"),
+                (Key::M, "tool:measure"),
+                (Key::N, "tool:node"),
+                (Key::B, "tool:pen"),
+                (Key::D, "tool:dim"),
+                (Key::F, "zoomFit"),
+            ] {
                 if i.consume_key(Modifiers::NONE, k) {
                     todo.push(t);
                 }
@@ -1544,15 +1575,21 @@ impl App {
             todo.push("paste");
         }
         for t in todo {
+            if (t == "delete" || t == "enter") && (self.cv_key(t) || self.ms_key(t)) {
+                continue;
+            }
             if let Some(name) = t.strip_prefix("tool:") {
                 if let Some(tool) = Tool::from_name(name) {
-                    if tool.draws() {
-                        self.st.shape_tool = tool;
-                    }
                     self.set_tool(tool);
                 }
+            } else if t == "enter" {
+                // Enter beim Linienzeichnen: das macht line_input selbst
+            } else if t == "ortho" {
+                self.dt.opts.ortho = !self.dt.opts.ortho;
+                self.dt_save();
             } else if t == "escape" {
-                if !self.ed.line.is_empty() {
+                if self.dt_escape() {
+                } else if !self.ed.line.is_empty() {
                     self.ed.line.clear();
                 } else if !self.ed.sel.is_empty() {
                     self.ed.sel.clear();

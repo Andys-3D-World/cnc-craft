@@ -194,6 +194,13 @@ mod jobtext;
 #[path = "../../src-tauri/src/editmath.rs"]
 #[allow(dead_code)]
 mod editmath;
+// Zeichen-Werkzeuge: Fang (Schnitt, Lot, Tangente), Ecke/Verlängern, Bedingungen lösen
+#[path = "../../src-tauri/src/snapgeom.rs"]
+#[allow(dead_code)]
+mod snapgeom;
+#[path = "../../src-tauri/src/sketchsolve.rs"]
+#[allow(dead_code)]
+mod sketchsolve;
 // G-Code (Auftrag-Reiter, gcode.rs): dieselben Rechnungen wie die App – Auftrag bauen, G-Code, Schritte danach
 #[path = "../../src-tauri/src/arcfit.rs"]
 #[allow(dead_code)]
@@ -425,6 +432,8 @@ mod plotter;
 #[allow(dead_code)]
 mod plotset;
 
+mod curvetools;
+mod drawtools;
 mod edit;
 mod editcmd;
 mod editcmd2;
@@ -459,6 +468,7 @@ mod libdata;
 mod libpresets;
 mod libtab;
 mod longwin;
+mod measure;
 mod seamcore;
 mod seamwin;
 mod setuptab;
@@ -562,6 +572,10 @@ struct App {
     /// Bilder: Fenster (imgwin.rs) und gerasterte Bilder für die Zeichenfläche (imgview.rs)
     iw: imgwin::ImgWin,
     imgs: imgview::ImgCache,
+    /// Zeichen-Werkzeuge (drawtools.rs), Kurven (curvetools.rs), Bemaßung und Bedingungen (measure.rs)
+    dt: drawtools::DrawState,
+    cv: curvetools::CurveState,
+    ms: measure::MeasureState,
 }
 
 impl App {
@@ -608,7 +622,11 @@ impl App {
             setup: setuptab::SetupTab::default(),
             iw: imgwin::ImgWin::default(),
             imgs: imgview::ImgCache::default(),
+            dt: drawtools::DrawState::default(),
+            cv: curvetools::CurveState::default(),
+            ms: measure::MeasureState::default(),
         };
+        app.dt_init();
         if let Some(n) = std::env::var("CNC_NATIVE_BENCH").ok().and_then(|v| v.parse::<usize>().ok()) {
             app.bench_fill(n);
         } else if let Some(f) = file {
