@@ -16,7 +16,7 @@ use crate::project::{is_back, Project, MM_TO_PX};
 use crate::settings::Settings;
 use crate::texts::Texts;
 use crate::{cutdata, gcodefinish, gcodelines, jobtext, jsmath, keepout, lasergcode, laserjob, layercuts, magazine, millgcode, milljob};
-use crate::{plasmagcode, plasmajob, posts, shapes, stockgrid, twosided};
+use crate::{gcodesteps, plasmagcode, plasmajob, posts, shapes, stockgrid, twosided};
 use serde_json::{json, Map, Number, Value};
 use unicode_normalization::UnicodeNormalization;
 
@@ -25,10 +25,6 @@ use unicode_normalization::UnicodeNormalization;
 pub enum Refusal {
     /// Drehbank, Plotter: eigene Programme (lathe.rs, plotter.rs) – noch nicht eingebaut
     Mode(String),
-    /// Drehachse (rotarywrap.rs und ihre Hinweise)
-    Rotary,
-    /// zweiseitig fräsen (Kopf, Passstifte, Zwiebelhaut-Material)
-    TwoSided,
     /// Bildgravur: die Bilder rastert die App im Fenster
     Images,
 }
@@ -38,8 +34,6 @@ impl Refusal {
     pub fn what(&self, tx: &Texts) -> String {
         match self {
             Refusal::Mode(m) => tx.t(&format!("mode.{m}")),
-            Refusal::Rotary => tx.t("rot.title"),
-            Refusal::TwoSided => tx.t("two.title"),
             Refusal::Images => tx.t("eng.title"),
         }
     }
@@ -547,6 +541,8 @@ pub struct Job<'a> {
     pub project: &'a Project,
     pub settings: &'a Settings,
     pub tx: &'a Texts,
+    /// Einstellungen ($$) der verbundenen Maschine, None = keine verbunden (Drehachse: A-Achse da?)
+    pub grbl: Option<&'a std::collections::HashMap<String, String>>,
 }
 
 /// Meldung, wenn Rust einen Auftrag nicht rechnen kann (refusalText in src/gcodeRust.ts)
@@ -582,6 +578,14 @@ fn warn_texts(ws: Option<&Value>, tx: &Texts) -> Vec<String> {
                 .collect()
         })
         .unwrap_or_default()
+}
+
+/// Was der Fräs-Auftrag außer den Formen noch weiß (postCtx, MillExtra in camJob.ts)
+struct Extra {
+    foreign: bool,
+    table: bool,
+    /// zweiseitig: Material unter der Oberseite je Form-Kennung (Zwiebelhaut), sonst null
+    stock_under: Value,
 }
 
 /// Antwort des G-Code-Teils (RustInner in cam.ts)
@@ -641,15 +645,12 @@ impl Job<'_> {
         } else {
             (false, false)
         };
-        let rotary_on = stored(st, "cnc_craft_rotary").and_then(|r| r.get("on").cloned()) == Some(Value::Bool(true));
+        // Drehachse (rotary.ts): Laser und Fräse rechnen Y um, Plasma nicht
+        let rot = gcodesteps::Rotary::load(st);
+        let rotary_on = rot.on;
+        let wraps = rotary_on && !plasma;
         // zweiseitig: Bett-Einstellung, nur Fräse ohne Drehachse (activeSetup in twoSidedJob.ts)
-        let two = mill && !rotary_on && p.bed_entry(p.active).and_then(|b| b.get("twoSided")).and_then(twosided::clean_setup).is_some_and(|s| s.on);
-        if two {
-            return Err(Refusal::TwoSided);
-        }
-        if rotary_on && !plasma {
-            return Err(Refusal::Rotary);
-        }
+        let setup = if mill && !rotary_on { p.bed_entry(p.active).and_then(|b| b.get("twoSided")).and_then(twosided::clean_setup).filter(|s| s.on) } else { None };
 
         // ---- die Formen: wie nach dem Öffnen (Listen übernehmen, Formen umhängen), nur die Vorderseite
         let mut all: Vec<Value> = p.beds.iter().flatten().cloned().collect();
@@ -660,11 +661,28 @@ impl Job<'_> {
         layers.merge(layer_incoming(p.data.get("laserLayers"), "laser"), "laser", "L", &mut all, &["laserLayerId"]);
         cuts.merge(layer_incoming(p.data.get("plasmaCuts"), "plasma"), "plasma", "P", &mut all, &["plasmaCutId"]);
         let start: usize = p.beds[..p.active].iter().map(Vec::len).sum();
-        let view: Vec<Value> = all[start..start + p.beds[p.active].len()].iter().filter(|s| !is_back(s)).cloned().collect();
+        let bed_all = &all[start..start + p.beds[p.active].len()];
+        let view: Vec<Value> = bed_all.iter().filter(|s| !is_back(s)).cloned().collect();
+        // zweiseitig: das Programm der Vorderseite (die zeigt das Probestück), mit Passstiften und Zwiebelhaut-Material
+        let two = match &setup {
+            Some(s) => {
+                let raw = js_roundtrip(serde_json::to_value(s).unwrap_or(Value::Null));
+                match gcodesteps::two_sided(&raw, &view, &gcodesteps::back_shapes(bed_all), p.bed, &tools.items, tools.active, self.tx) {
+                    Ok(t) => Some(t),
+                    Err(e) => {
+                        let mut made = Made::default();
+                        made.warnings = vec![refusal_text(&format!("two-sided job: {e}"), self.tx)];
+                        made.none = made.warnings[0].clone();
+                        return Ok(made);
+                    }
+                }
+            }
+            None => None,
+        };
 
         // Sperrzonen werden nie geschnitten; beim Fräsen ohne Drehachse heben sie Eilfahrten an (zonesFromShapes)
         let zones: Vec<Value> = if mill && !rotary_on { keep_zones(&view) } else { vec![] };
-        let shapes: Vec<Value> = view.into_iter().filter(|s| !truthy(s.get("keepOut")) && !truthy(s.get("noMill"))).collect();
+        let shapes: Vec<Value> = view.iter().filter(|s| !truthy(s.get("keepOut")) && !truthy(s.get("noMill"))).cloned().collect();
 
         // ---- verbrauchte Fläche (Material-Platte)
         let opts = stored(st, "cnc_craft_stock_options").filter(Value::is_object).unwrap_or(json!({}));
@@ -687,7 +705,7 @@ impl Job<'_> {
         };
         let on_used = |s: &Value| plate.as_ref().is_some_and(|pl| pl.on_used(s, 2.0 * radius(s) + margin));
         let mut skipped = vec![false; shapes.len()];
-        if skip_used && used_area {
+        if skip_used && used_area && two.is_none() {
             let mut groups: Vec<&str> = vec![];
             for (i, s) in shapes.iter().enumerate() {
                 if on_used(s) {
@@ -727,12 +745,17 @@ impl Job<'_> {
             .map(|raw| json!({ "raw": raw, "on": self.t("gc.vfdOn"), "off": self.t("gc.vfdOff"), "spinUp": self.t("gc.spinUp") }));
 
         // ---- der G-Code der Formen
-        let inner = self.inner(&mode, &used, &tools, &layers, &cuts, own.as_ref().and_then(|o| o.as_ref().ok()), (foreign, table));
+        let for_inner: Vec<Value> = match &two {
+            Some(t) if !t.pins.is_empty() => used.iter().chain(&t.pins).cloned().collect(),
+            _ => used.clone(),
+        };
+        let extra = Extra { foreign, table, stock_under: two.as_ref().map_or(Value::Null, |t| t.stock_under.clone()) };
+        let inner = self.inner(&mode, &for_inner, &tools, &layers, &cuts, own.as_ref().and_then(|o| o.as_ref().ok()), &extra);
         let mut made = Made::default();
         let (mut g, sections) = match inner {
             Inner::No(why) if why == "only images" || why == "no shapes" => {
-                let images = used.iter().filter(|s| str_of(s, "type") == Some("image")).count();
-                let folds = if plasma { used.iter().filter(|s| str_of(s, "type") != Some("image") && truthy(s.get("foldLine"))).count() } else { 0 };
+                let images = for_inner.iter().filter(|s| str_of(s, "type") == Some("image")).count();
+                let folds = if plasma { for_inner.iter().filter(|s| str_of(s, "type") != Some("image") && truthy(s.get("foldLine"))).count() } else { 0 };
                 if images > 0 {
                     made.warnings.push(tp(self.tx, "img.onlyLaser", &[("n", images.to_string())]));
                 }
@@ -755,7 +778,8 @@ impl Job<'_> {
         made.section_tools = sections;
 
         // ---- Schritte danach (gcodefinish.rs) und ihre Hinweise
-        let plate_own = plate.as_ref().filter(|pl| pl.own);
+        // passt es ins Rohteil (stockBoxes): nicht zweiseitig, nicht mit Drehachse (außer Plasma)
+        let plate_own = plate.as_ref().filter(|pl| pl.own && two.is_none() && !wraps);
         let fit = plate_own.map(|pl| {
             let boxes: Vec<Value> = used
                 .iter()
@@ -766,7 +790,7 @@ impl Job<'_> {
         });
         if let Some(inner_g) = g.take() {
             let arc = stored(st, "cnc_craft_arc_fit").filter(Value::is_object).unwrap_or(json!({}));
-            let arc_on = mill && arc.get("on") == Some(&Value::Bool(true));
+            let arc_on = mill && !rotary_on && arc.get("on") == Some(&Value::Bool(true));
             let tol = Some(jobtext::js_number(arc.get("tol"))).filter(|t| t.is_finite() && *t > 0.0).map_or(0.01, |t| t.clamp(0.001, 0.1));
             let own_ok = own.as_ref().and_then(|o| o.as_ref().ok());
             let keep = if zones.is_empty() {
@@ -777,7 +801,7 @@ impl Job<'_> {
             let steps = json!({
                 "arc": if arc_on { json!({ "tol": tol }) } else { Value::Null },
                 "keep": keep,
-                "rotary": null,
+                "rotary": if wraps && rot.check(laser, self.grbl, self.tx).0.is_none() { rot.step(laser, self.tx) } else { Value::Null },
                 "fit": fit.clone().unwrap_or(Value::Null),
                 "own": own_ok.map(|o| json!(o)).unwrap_or(Value::Null),
                 "spindle": spindle.clone().unwrap_or(Value::Null),
@@ -798,6 +822,10 @@ impl Job<'_> {
                 None
             };
             let mut out = Some(inner_g);
+            // mit Drehachse gibt es keine feste Fläche → Sperrzonen nur als Hinweis
+            if mill && rotary_on && view.iter().any(|s| truthy(s.get("keepOut"))) {
+                made.warnings.push(self.t("ko.rotary"));
+            }
             if let Some(r) = &r {
                 let a = &r["arc"];
                 if truthy(a.get("arcs")) {
@@ -824,13 +852,18 @@ impl Job<'_> {
                     let zone = h["zone"].as_f64().unwrap_or(0.0) + 1.0;
                     made.warnings.push(tp(self.tx, key, &[("zone", num_s(zone)), ("form", label)]));
                 }
-                out = r["gcode"].as_str().map(String::from);
+                if !wraps {
+                    out = r["gcode"].as_str().map(String::from);
+                }
+            }
+            if wraps {
+                out = rot.notes(&used, laser, r.as_ref(), self.grbl, self.tx, &mut made.warnings);
             }
             g = out;
             // Hinweise zur Platte, zum Rohteil und zu den eigenen Zeilen (finish in gcodePrep)
             if n_skipped > 0 && !all_skipped {
                 made.warnings.push(tp(self.tx, "stock.skipped", &[("n", n_skipped.to_string())]));
-            } else if g.is_some() && used_area {
+            } else if g.is_some() && used_area && two.is_none() {
                 let bad = shapes.iter().filter(|s| on_used(s)).count();
                 if bad > 0 {
                     made.warnings.push(tp(self.tx, "stock.gcodeWarn", &[("n", bad.to_string())]));
@@ -853,6 +886,11 @@ impl Job<'_> {
                     None => {}
                 }
             }
+            // zweiseitig: Kopfzeilen über das Programm, Hinweise der beiden Seiten
+            if let (Some(code), Some(t)) = (g.as_mut(), &two) {
+                *code = format!("{}{code}", t.header);
+                made.warnings.extend(t.warnings.iter().cloned());
+            }
         } else if n_skipped > 0 && !all_skipped {
             made.warnings.push(tp(self.tx, "stock.skipped", &[("n", n_skipped.to_string())]));
         }
@@ -864,7 +902,7 @@ impl Job<'_> {
     }
 
     /// Der G-Code der Formen (innerGen in cam.ts)
-    fn inner(&self, mode: &str, shapes: &[Value], tools: &Lib, layers: &Lib, cuts: &Lib, own: Option<&gcodelines::Own>, post: (bool, bool)) -> Inner {
+    fn inner(&self, mode: &str, shapes: &[Value], tools: &Lib, layers: &Lib, cuts: &Lib, own: Option<&gcodelines::Own>, extra: &Extra) -> Inner {
         if shapes.is_empty() {
             return Inner::No("no shapes".into());
         }
@@ -958,11 +996,11 @@ impl Job<'_> {
             };
         }
         // Fräse (millJob in src/camJob.ts)
-        self.mill(&rest, images, tools, post)
+        self.mill(&rest, images, tools, extra)
     }
 
-    /// post = (foreign, toolTable) wie postCtx
-    fn mill(&self, rest: &[&Value], images: usize, tools: &Lib, (foreign, table): (bool, bool)) -> Inner {
+    fn mill(&self, rest: &[&Value], images: usize, tools: &Lib, extra: &Extra) -> Inner {
+        let (foreign, table) = (extra.foreign, extra.table);
         let st = self.settings;
         let tx = self.tx;
         const TEXTS: [&str; 37] = ["gc.unitMm", "gc.absolute", "gc.safeZ", "gc.tool", "gc.spindleOn", "gc.spinUp", "gc.feed", "gc.shape", "gc.tab", "gc.ramp",
@@ -1006,7 +1044,7 @@ impl Job<'_> {
             texts.insert(k.into(), json!(jobtext::ascii(&tx.raw(k))));
         }
         let args = json!({
-            "shapes": rest, "fallbackDepth": -2.0, "pocketStrategy": "linear", "images": images, "stockUnder": null,
+            "shapes": rest, "fallbackDepth": -2.0, "pocketStrategy": "linear", "images": images, "stockUnder": extra.stock_under,
             "lib": tools.items, "libLen": tools.items.len(), "active": tools.active,
             "toolSettings": tool_settings, "foreign": foreign, "toolTable": table,
             "changes": changes,
@@ -1191,7 +1229,7 @@ mod tests {
             let project = Project::parse(&c.project.to_string()).ok().unwrap();
             let settings = Settings::from_map(c.settings.clone());
             let tx = Texts::new(&c.lang);
-            let job = Job { project: &project, settings: &settings, tx: &tx };
+            let job = Job { project: &project, settings: &settings, tx: &tx, grbl: None };
             let file = job.file("cnc-auftrag.gcode").unwrap_or_else(|r| panic!("{}: refused {r:?}", c.name));
             let machine = job.make().unwrap_or_else(|r| panic!("{}: refused {r:?}", c.name));
             if machine.gcode != c.machine {
@@ -1259,7 +1297,7 @@ mod tests {
         let run = |project: &str, settings: &[(&str, &str)]| {
             let p = Project::parse(project).ok().unwrap();
             let st = Settings::from_map(settings.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect());
-            Job { project: &p, settings: &st, tx: &tx }.file("cnc-auftrag.gcode").err()
+            Job { project: &p, settings: &st, tx: &tx, grbl: None }.file("cnc-auftrag.gcode").err()
         };
         let rect = r#"{"type":"polyline","points":[{"x":0,"y":0},{"x":40,"y":0},{"x":40,"y":40}],"closed":true,"x":0,"y":0,"w":40,"h":40,"millingMode":"outside","millingDepth":-1}"#;
         let proj = |mode: &str, extra: &str| format!(r#"{{"format":"cnc-craft-project","machineMode":"{mode}","shapes":[{rect}{extra}]}}"#);
@@ -1271,7 +1309,8 @@ mod tests {
         assert_eq!(run(&proj("mill", zone), &[]), None);
         // beim Laser wird die Sperrzone nur weggelassen, wie in der App
         assert_eq!(run(&proj("laser", zone), &[]), None);
-        assert_eq!(run(&proj("mill", ""), &[("cnc_craft_rotary", r#"{"on":true}"#)]), Some(Refusal::Rotary));
+        // Drehachse und zweiseitig (Zwillinge *-rotary-*, mill-two-sided-*)
+        assert_eq!(run(&proj("mill", ""), &[("cnc_craft_rotary", r#"{"on":true}"#)]), None);
         assert_eq!(run(&proj("plasma", ""), &[("cnc_craft_rotary", r#"{"on":true}"#)]), None);
         // andere Steuerungen und Zoll: nur die Datei (Zwillinge mill-post-*)
         assert_eq!(run(&proj("mill", ""), &[("cnc_craft_post", r#"{"id":"linuxcnc"}"#)]), None);
@@ -1282,7 +1321,7 @@ mod tests {
         let two = format!(
             r#"{{"format":"cnc-craft-project","machineMode":"mill","shapes":[{rect}],"beds":[{{"n":1,"mode":"mill","twoSided":{{"on":true}}}}],"activeBed":0}}"#
         );
-        assert_eq!(run(&two, &[]), Some(Refusal::TwoSided));
+        assert_eq!(run(&two, &[]), None);
         let tools = r#"[{"id":"a","name":"A","type":"endmill","diameter":3},{"id":"b","name":"B","type":"endmill","diameter":2}]"#;
         let both = format!(r#"{{"format":"cnc-craft-project","machineMode":"mill","shapes":[{rect},{}]}}"#, rect.replace("\"x\":0,", "\"x\":0,\"toolId\":\"b\","));
         let split = [("cnc_craft_tool_library", tools), ("cnc_craft_post", r#"{"id":"grbl","split":true}"#)];

@@ -141,6 +141,28 @@ const CASES: Case[] = [
   { name: "mill-split-one-tool", lang: "en", settings: { cnc_craft_post: JSON.stringify({ id: "mach3", split: true }) }, project: project("mill", [rectOut]) },
   { name: "mill-split-project-tool", lang: "en", settings: { cnc_craft_post: JSON.stringify({ split: true }) }, project: project("mill", [rectOut, circle("s5", 50, 50, 12, "outside", { toolId: "p9" })],
     { tools: [{ id: "p9", name: "Project 4 mm", type: "endmill", diameter: 4, flutes: 2, stepZ: 1, feedrate: 900, rpm: 15000 }] }) },
+  // rotary axis (laser and router: Y wrapped onto the part; plasma unchanged)
+  { name: "laser-rotary-roller", lang: "en", settings: { cnc_craft_rotary: JSON.stringify({ on: true, diameter: 70, rollerDia: 25 }) }, project: project("laser", [
+    poly("r5", rectPts(10, 10, 60, 40), true, "outside", { laserLayerId: "L1" }), circle("r6", 35, 25, 6, "inside", { laserLayerId: "L1" }), circle("r7", 100, 250, 8, "outside", { laserLayerId: "L2" })]) },
+  { name: "mill-rotary-a-along-y-de", lang: "de", settings: { ...custom, cnc_craft_rotary: JSON.stringify({ on: true, axis: "a", kind: "roller", diameter: 40, along: "y", reverse: true }) },
+    project: project("mill", [poly("r8", rectPts(10, 10, 50, 40), true, "outside", { millingDepth: -25 }), circle("r9", 80, 30, 6, "pocket", { toolId: "a2" }),
+      poly("z5", rectPts(100, 0, 110, 20), true, "outside", { keepOut: { height: 10, margin: 2 } })]) },
+  { name: "laser-rotary-hexagon", lang: "en", settings: { cnc_craft_rotary: JSON.stringify({ on: true, axis: "a", kind: "chuck", shape: "poly", sides: 6, flats: 30 }) }, project: project("laser", [
+    poly("r10", rectPts(10, 2, 40, 12), true, "outside", { laserLayerId: "L1" }), poly("r11", rectPts(10, 15, 40, 25), true, "outside", { laserLayerId: "L1" })]) },
+  { name: "laser-rotary-rect-on-rollers", lang: "en", settings: { cnc_craft_rotary: JSON.stringify({ on: true, shape: "rect" }) }, project: project("laser", [
+    poly("r12", rectPts(10, 10, 40, 30), true, "outside", { laserLayerId: "L1" })]) },
+  { name: "mill-rotary-cone", lang: "en", settings: { cnc_craft_rotary: JSON.stringify({ on: true, axis: "a", shape: "cone", d0: 60, d1: 40, coneLen: 80 }) }, project: project("mill", [
+    poly("r13", rectPts(10, 60, 50, 90), true, "outside", { millingDepth: -1 }), poly("r14", rectPts(70, 60, 120, 90), true, "outside", { millingDepth: -1 })]) },
+  { name: "plasma-rotary-on", lang: "en", settings: { cnc_craft_rotary: JSON.stringify({ on: true }), cnc_craft_stock_plasma: stockPlate({ used: "" }) }, project: project("plasma", [
+    poly("r15", rectPts(20, 20, 120, 80), true, "outside", { plasmaCutId: "P1" })]) },
+  // two-sided milling: program of the front with pin holes; the back is only used for the checks and the onion skin
+  { name: "mill-two-sided-pins", lang: "en", settings: { cnc_craft_tool_library: ownTools, cnc_craft_active_tool_id: "a1" }, project: project("mill", [
+    poly("f1", rectPts(40, 40, 120, 100), true, "pocket", { millingDepth: -10 }), circle("f2", 160, 70, 15, "outside", { millingDepth: -12, skinH: 0.6 }),
+    poly("b1", rectPts(40, 40, 120, 100), true, "pocket", { millingDepth: -10, side: "back" }), circle("b2", 160, 70, 15, "outside", { millingDepth: -12, side: "back" })],
+    { beds: [{ name: "", done: false, n: 4, mode: "mill", twoSided: { on: true, flip: "lr", stock: { x: 20, y: 20, w: 200, h: 120 }, thickness: 18, pinsOn: true, pinDia: 6, pinDepth: 4, pins: [{ x: 120, y: 25 }, { x: 120, y: 135 }], pinsAuto: false, pinToolId: "a2" } }], activeBed: 0 }) },
+  { name: "mill-two-sided-top-de", lang: "de", settings: { ...custom }, project: project("mill", [
+    circle("f3", 100, 80, 20, "outside", { millingDepth: -6 }), circle("b3", 100, 80, 10, "pocket", { millingDepth: -15, side: "back" })],
+    { beds: [{ name: "Zweiseitig", done: false, n: 2, mode: "mill", twoSided: { on: true, flip: "fb", zRef: "top", stock: { x: 50, y: 30, w: 100, h: 100 }, thickness: 20, pinsOn: false } }], activeBed: 0 }) },
 ];
 
 // ------------------------------------------------------------------ one case in this process
@@ -162,6 +184,16 @@ async function runCase(c: Case) {
         let source = ts.transpileModule(readFileSync(fileURLToPath(url), "utf8"), { compilerOptions: { target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.ESNext } }).outputText;
         // the saved machine is loaded by the Rust window (src-ui/mwflow.rs), which does not run here: a setter for it
         if (url.endsWith("/src/ui/machineWizard.ts")) source += "\nexport function __setSaved(m) { saved = m; }\n";
+        // the beds live in the Rust window (src-ui/bedst.rs), which does not run here: two-sided setup and the two sides
+        // of the active bed as load_beds leaves them (view: front)
+        if (url.endsWith("/src/editor/beds.ts")) source += `
+export const __bedFix = { two: null, front: [], back: [] };
+twoSidedOn = () => !!(__bedFix.two && __bedFix.two.on === true);
+bedSetup = () => __bedFix.two;
+viewSide = () => "front";
+sideShapes = (side) => side === "front" ? __bedFix.front : __bedFix.back;
+hiddenShapes = () => __bedFix.back;
+`;
         return { format: "module", shortCircuit: true, source };
       }
       return next(url, ctx);
@@ -200,7 +232,14 @@ async function runCase(c: Case) {
   const beds = Array.isArray(data.beds) && data.beds.length && data.beds.reduce((n: number, b: any) => n + b.n, 0) === all.length ? data.beds : null;
   const active = beds ? data.activeBed ?? 0 : 0;
   const start = beds ? beds.slice(0, active).reduce((n: number, b: any) => n + b.n, 0) : 0;
-  const shapes = beds ? all.slice(start, start + beds[active].n) : all;
+  const bedShapes = beds ? all.slice(start, start + beds[active].n) : all;
+  // two-sided (load_beds): shapes with side "back" belong to the back (side removed), the window shows the front
+  const back = bedShapes.filter((s: any) => s.side === "back");
+  const shapes = back.length ? bedShapes.filter((s: any) => s.side !== "back") : bedShapes;
+  for (const s of back) delete s.side;
+  const { cleanSetup } = await import("../../src/twoSided.ts");
+  const BF = (await import("../../src/editor/beds.ts") as any).__bedFix;
+  Object.assign(BF, { two: beds ? cleanSetup(beds[active].twoSided) : null, front: shapes, back });
   const mode = beds?.[active]?.mode ?? data.machineMode ?? "mill";
   MM.setMachineMode(mode);
   // saved machine of this machine type, as load_r in src-ui/mwflow.rs (old single entry only when its kind matches)

@@ -309,6 +309,13 @@ mod posts;
 #[path = "../../src-tauri/src/toolsplit.rs"]
 #[allow(dead_code)]
 mod toolsplit;
+// Drehachse und zweiseitig fräsen im G-Code
+#[path = "../../src-tauri/src/rotarystock.rs"]
+#[allow(dead_code)]
+mod rotarystock;
+#[path = "../../src-tauri/src/twosidedjob.rs"]
+#[allow(dead_code)]
+mod twosidedjob;
 
 mod edit;
 mod editcmd;
@@ -316,6 +323,7 @@ mod editcmd2;
 mod editwin;
 mod editwin2;
 mod gcode;
+mod gcodesteps;
 // Text-Werkzeug: Systemschriften (nur gefundene Dateien) und die Tabelle der mitgelieferten Schriften
 #[path = "../../src-tauri/src/fonts.rs"]
 #[allow(dead_code)]

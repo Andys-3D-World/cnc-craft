@@ -125,6 +125,8 @@ pub struct LoadIn<'a> {
     pub s_max: f64,
     /// Umrichter über M8 (nur Fräse; Standard = nichts zu tun)
     pub spin: spindlestart::Setting,
+    /// Drehachse an: keine Prüfung des G-Codes (Z und Bahnen bedeuten dort etwas anderes, wie warn_if_suspicious)
+    pub rotary: bool,
 }
 
 /// Prüfung des fertigen G-Codes (warn_if_suspicious in src-ui/jobflow.rs): nur ein Hinweis, nie ein Start
@@ -548,7 +550,9 @@ impl Runner {
     /// G-Code als Job bereitlegen (jr_load_text). Schickt nichts an die Maschine. Some(Text) = geladen
     pub fn load(&mut self, link: &mut Link, inp: LoadIn, tx: &Texts) -> (Vec<String>, Option<String>) {
         let mut out = vec![];
-        out.extend(lint_warning(inp.text, inp.mode, inp.s_max, tx));
+        if !inp.rotary {
+            out.extend(lint_warning(inp.text, inp.mode, inp.s_max, tx));
+        }
         if link.has_job() || link.job.is_some() {
             out.push(tx.t("stream.alreadyRunning"));
             return (out, None);
@@ -941,7 +945,7 @@ mod tests {
         let tx = en();
         let mut link = Link::default();
         let mut r = Runner::default();
-        let inp = |t| LoadIn { text: t, name: "x", mode: "mill", print: "p".into(), s_max: 1000.0, spin: spindlestart::Setting::default() };
+        let inp = |t| LoadIn { text: t, name: "x", mode: "mill", print: "p".into(), s_max: 1000.0, spin: spindlestart::Setting::default(), rotary: false };
         let (out, text) = r.load(&mut link, inp("G21 G90\nG0 Z10\nG98 G81 X5 Y6 Z-3 R2 F100\nG80"), &tx);
         assert!(text.is_some() && r.job.is_some(), "{out:?}");
         // die Prüfung meldet den Zyklus (Eilfahrt ins Material) – nur ein Hinweis; geladen, Zyklus umgewandelt
@@ -1081,7 +1085,7 @@ mod tests {
         link.attach(rd, wr);
         let mut r = Runner::default();
         frames(&mut r, &mut link, &tx, &|_, l| l.state == "Idle" && l.firmware.is_some() && l.wpos.is_some());
-        let inp = LoadIn { text: JOB, name: "x", mode: "mill", print: "p".into(), s_max: 1000.0, spin: spindlestart::Setting::default() };
+        let inp = LoadIn { text: JOB, name: "x", mode: "mill", print: "p".into(), s_max: 1000.0, spin: spindlestart::Setting::default(), rotary: false };
         assert!(r.load(&mut link, inp, &tx).1.is_some());
         assert!(r.click(&mut link, "p", None, Instant::now(), &tx).is_empty());
         let out = frames(&mut r, &mut link, &tx, &|r, _| !r.busy());
@@ -1108,7 +1112,7 @@ mod tests {
         let job_sent = || got.lock().unwrap().iter().any(|l| l.starts_with("G0 X10"));
 
         // Laden schickt nichts
-        let inp = LoadIn { text: JOB, name: "x", mode: "mill", print: "p".into(), s_max: 1000.0, spin: spindlestart::Setting::default() };
+        let inp = LoadIn { text: JOB, name: "x", mode: "mill", print: "p".into(), s_max: 1000.0, spin: spindlestart::Setting::default(), rotary: false };
         let (out, text) = r.load(&mut link, inp, &tx);
         assert!(text.is_some(), "{out:?}");
         std::thread::sleep(Duration::from_millis(100));

@@ -90,7 +90,7 @@ impl App {
     fn simulate_gcode(&mut self) -> Shown {
         let settings = Settings::load();
         let mut shown = Shown { source: source_line(self, &settings.source), lines: vec![] };
-        let made = match (Job { project: &self.project, settings: &settings, tx: &self.tx }.make()) {
+        let made = match (Job { project: &self.project, settings: &settings, tx: &self.tx, grbl: self.link.connected().then_some(&self.link.settings) }.make()) {
             Ok(m) => m,
             Err(r) => {
                 let msg = self.tx.tv("nat.gc.refuse", &[("what", r.what(&self.tx))]);
@@ -120,7 +120,7 @@ impl App {
         let settings = Settings::load();
         let mut shown = Shown { source: source_line(self, &settings.source), lines: vec![] };
         let name = gcode::file_name(&self.project, &self.tx);
-        let out = Job { project: &self.project, settings: &settings, tx: &self.tx }.file(&name);
+        let out = Job { project: &self.project, settings: &settings, tx: &self.tx, grbl: self.link.connected().then_some(&self.link.settings) }.file(&name);
         let out = match out {
             Ok(m) => m,
             Err(r) => {
