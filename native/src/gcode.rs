@@ -9,23 +9,26 @@
 //! Zwischen den Schritten gehen die Daten in der App durch JSON (JavaScript): `js_roundtrip` macht dasselbe mit den
 //! Zahlen (2.0 wird 2, -0 wird 0), sonst lesen die Module manche Werte anders.
 //!
+//! Dazu Sperrzonen, andere Steuerungen und Zoll, eine Datei je Werkzeug, Drehachse und zweiseitig fräsen (gcodesteps.rs),
+//! Bildgravur (gcodeimage.rs), Drehbank und Plotter (gcodeother.rs, nur als Datei).
 //! Was das Probestück noch nicht genauso kann, gibt KEINEN G-Code (Refusal) – nie einen anderen als die App:
-//! Drehbank, Plotter, Drehachse, zweiseitig fräsen, Bildgravur, andere Steuerungen als GRBL, Zoll,
-//! eine Datei je Werkzeug. Vergleich mit der App: Test unten gegen tests/fixtures/gcode-twins.json (gcode-fixtures.ts).
+//! Bilder, die nur die Zeichenfläche des Browsers genau so liest (JPEG, durchsichtig, Farbprofil, Bildmaske), und
+//! Drehbank/Plotter für „Zur Maschine“ und die Simulation (make). Vergleich mit der App: Test unten gegen
+//! tests/fixtures/gcode-twins.json (gcode-fixtures.ts).
 use crate::project::{is_back, Project, MM_TO_PX};
 use crate::settings::Settings;
 use crate::texts::Texts;
 use crate::{cutdata, gcodefinish, gcodelines, jobtext, jsmath, keepout, lasergcode, laserjob, layercuts, magazine, millgcode, milljob};
-use crate::{gcodeimage, gcodesteps, plasmagcode, plasmajob, posts, shapes, stockgrid, twosided};
+use crate::{gcodeimage, gcodeother, gcodesteps, plasmagcode, plasmajob, posts, shapes, stockgrid, twosided};
 use serde_json::{json, Map, Number, Value};
 use unicode_normalization::UnicodeNormalization;
 
 /// Was das Probestück (noch) nicht kann. Dann gibt es keinen G-Code statt eines anderen als in der App.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Refusal {
-    /// Drehbank, Plotter: eigene Programme (lathe.rs, plotter.rs) – noch nicht eingebaut
+    /// Maschinen-Art ohne G-Code hier; Drehbank und Plotter nur als Datei (file), nicht für „Zur Maschine“ (make)
     Mode(String),
-    /// Bildgravur: die Bilder rastert die App im Fenster
+    /// Bildgravur mit einem Bild, das nur der Browser genau so liest (JPEG, durchsichtig, Farbprofil, Maske)
     Images,
 }
 
@@ -546,7 +549,7 @@ pub struct Job<'a> {
 }
 
 /// Meldung, wenn Rust einen Auftrag nicht rechnen kann (refusalText in src/gcodeRust.ts)
-fn refusal_text(why: &str, tx: &Texts) -> String {
+pub(crate) fn refusal_text(why: &str, tx: &Texts) -> String {
     if why.contains("image is not loaded") {
         return tx.raw("gcw.imageLoading");
     }
@@ -636,7 +639,9 @@ impl Job<'_> {
         let st = self.settings;
         let mode = p.bed_mode(p.active).to_string();
         let (mill, laser, plasma) = (mode == "mill", mode == "laser", mode == "plasma");
-        if !(mill || laser || plasma) {
+        // Drehbank und Plotter: nur als Datei (gcodeother.rs); „Zur Maschine“ und die Simulation lehnen sie weiter ab
+        let other = file && (mode == "lathe" || mode == "plotter");
+        if !(mill || laser || plasma || other) {
             return Err(Refusal::Mode(mode));
         }
         // Steuerung (withPost in post/postExport.ts): nur für die Datei; dann lässt die Fräse weg, was nur der eigene
@@ -665,6 +670,9 @@ impl Job<'_> {
         let start: usize = p.beds[..p.active].iter().map(Vec::len).sum();
         let bed_all = &all[start..start + p.beds[p.active].len()];
         let view: Vec<Value> = bed_all.iter().filter(|s| !is_back(s)).cloned().collect();
+        if other {
+            return Ok(if mode == "lathe" { gcodeother::lathe(&view, st, self.tx) } else { gcodeother::plotter_gcode(&view, p.bed, st, self.tx) });
+        }
         // zweiseitig: das Programm der Vorderseite (die zeigt das Probestück), mit Passstiften und Zwiebelhaut-Material
         let two = match &setup {
             Some(s) => {
@@ -1218,6 +1226,8 @@ mod tests {
         exts: Vec<String>,
         /// eine Datei je Werkzeug: (Name, Text)
         parts: Option<Vec<(String, String)>>,
+        /// Plotter: der Auftrag für plotter.rs und die Zahl weggelassener Bilder (plotterJob)
+        plot: Option<(Value, usize)>,
     }
     fn twins() -> Vec<Twin> {
         let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/gcode-twins.json")).expect("gcode-twins.json – node native/tests/gcode-fixtures.ts");
@@ -1240,6 +1250,7 @@ mod tests {
                     file_name: c["fileName"].as_str().unwrap().into(),
                     exts: strings("exts"),
                     parts: c.get("parts").map(|p| serde_json::from_value(p.clone()).unwrap()),
+                    plot: c.get("plot").map(|p| (p["job"].clone(), p["images"].as_u64().unwrap() as usize)),
                 }
             })
             .collect()
@@ -1256,9 +1267,30 @@ mod tests {
             let settings = Settings::from_map(c.settings.clone());
             let tx = Texts::new(&c.lang);
             let job = Job { project: &project, settings: &settings, tx: &tx, grbl: None };
+            let mode = project.bed_mode(project.active).to_string();
+            // Plotter: derselbe Auftrag für plotter.rs wie im Fenster; die Datei ist dann dessen Text (nur als G-Code-Format)
+            if let Some((want, images)) = &c.plot {
+                let view: Vec<Value> = project.shapes().iter().filter(|s| !is_back(s)).cloned().collect();
+                let (got, n) = gcodeother::plotter_job(&view, project.bed, &settings, &tx);
+                if (&got, n) != (want, *images) {
+                    bad.push(format!("{}: plotter job differs ({n} / app {images} images)", c.name));
+                }
+                let file = job.file("cnc-auftrag.gcode").unwrap_or_else(|r| panic!("{}: refused {r:?}", c.name)).made;
+                let out = gcodeother::plot(want, *images, &tx).unwrap();
+                if gcodeother::plotter_settings(&settings)["format"] == "gcode" {
+                    assert_eq!((&file.gcode, &file.warnings), (&out.text, &out.warnings), "{}", c.name);
+                } else {
+                    assert_eq!((file.gcode.as_ref(), file.none.as_str()), (None, tx.raw("plt.hpglHere").as_str()), "{}", c.name);
+                    assert!(out.text.is_some_and(|t| !t.is_empty()) && out.ext == "plt", "{}", c.name);
+                }
+                assert_eq!(job.make().err(), Some(Refusal::Mode(mode)), "{}: only as a file", c.name);
+                continue;
+            }
             let file = job.file("cnc-auftrag.gcode").unwrap_or_else(|r| panic!("{}: refused {r:?}", c.name));
-            let machine = job.make().unwrap_or_else(|r| panic!("{}: refused {r:?}", c.name));
-            if machine.gcode != c.machine {
+            // Drehbank: nur als Datei, „Zur Maschine“ und Simulation lehnen ab
+            if mode == "lathe" {
+                assert_eq!(job.make().err(), Some(Refusal::Mode(mode)), "{}: only as a file", c.name);
+            } else if job.make().unwrap_or_else(|r| panic!("{}: refused {r:?}", c.name)).gcode != c.machine {
                 bad.push(format!("{}: G-code for the machine differs", c.name));
             }
             if file.parts != c.parts {
@@ -1325,11 +1357,19 @@ mod tests {
             let st = Settings::from_map(settings.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect());
             Job { project: &p, settings: &st, tx: &tx, grbl: None }.file("cnc-auftrag.gcode").err()
         };
+        let start = |project: &str| {
+            let p = Project::parse(project).ok().unwrap();
+            let st = Settings::from_map(HashMap::new());
+            Job { project: &p, settings: &st, tx: &tx, grbl: None }.make().err()
+        };
         let rect = r#"{"type":"polyline","points":[{"x":0,"y":0},{"x":40,"y":0},{"x":40,"y":40}],"closed":true,"x":0,"y":0,"w":40,"h":40,"millingMode":"outside","millingDepth":-1}"#;
         let proj = |mode: &str, extra: &str| format!(r#"{{"format":"cnc-craft-project","machineMode":"{mode}","shapes":[{rect}{extra}]}}"#);
         assert_eq!(run(&proj("mill", ""), &[]), None);
-        assert_eq!(run(&proj("lathe", ""), &[]), Some(Refusal::Mode("lathe".into())));
-        assert_eq!(run(&proj("plotter", ""), &[]), Some(Refusal::Mode("plotter".into())));
+        // Drehbank und Plotter: nur die Datei (Zwillinge lathe-*, plotter-*); „Zur Maschine“ lehnt ab
+        assert_eq!(run(&proj("lathe", ""), &[]), None);
+        assert_eq!(run(&proj("plotter", ""), &[]), None);
+        assert_eq!(start(&proj("lathe", "")), Some(Refusal::Mode("lathe".into())));
+        assert_eq!(start(&proj("plotter", "")), Some(Refusal::Mode("plotter".into())));
         let zone = r#",{"type":"polyline","points":[{"x":100,"y":0},{"x":140,"y":0},{"x":140,"y":40}],"closed":true,"x":100,"y":0,"w":40,"h":40,"keepOut":true}"#;
         // Sperrzonen: Eilfahrten angehoben (Zwilling mill-keep-out*)
         assert_eq!(run(&proj("mill", zone), &[]), None);

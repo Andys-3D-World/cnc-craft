@@ -7,9 +7,9 @@
 //! - die 2D-Ansicht einer .cncc-Projektdatei auf der Grafikkarte (view2d.rs) mit Auswählen, Verschieben, Zeichnen,
 //!   Rückgängig, Kopieren, Drehen, Ausrichten (edit.rs),
 //! - ein Fenster der App nachgebaut: der Zahnrad-Generator (gearwin.rs),
-//! - „G-Code speichern“ im Reiter Auftrag (jobtab.rs, gcode.rs) für Fräse, Laser und Plasma: derselbe G-Code wie die App,
+//! - „G-Code speichern“ im Reiter Auftrag (jobtab.rs, gcode.rs) für Fräse, Laser, Plasma, Drehbank und Plotter: derselbe G-Code wie die App,
 //!   mit Werkzeugen und Einstellungen aus ihrer settings.json (settings.rs, nur gelesen). Was es noch nicht genauso kann
-//!   (Sperrzonen, Drehachse, zweiseitig, Bildgravur, andere Steuerungen, Drehbank, Plotter), gibt keinen G-Code.
+//!   (Bilder als JPEG oder mit Maske; Drehbank und Plotter nur als Datei, nie „Zur Maschine“), gibt keinen G-Code.
 //! Rechnungen und Texte kommen unverändert aus der App: src-tauri/src (hier mit #[path] eingebunden) und src/i18n/lang.
 //!
 //! Start: `npm run native` (oder `cd native && cargo run --release -- [Datei.cncc]`).
@@ -325,6 +325,20 @@ mod imgraster;
 #[allow(dead_code)]
 mod imgextra;
 
+// Drehbank und Plotter als Datei (gcodeother.rs)
+#[path = "../../src-tauri/src/lathe.rs"]
+#[allow(dead_code)]
+mod lathe;
+#[path = "../../src-wasm/latheset.rs"]
+#[allow(dead_code)]
+mod latheset;
+#[path = "../../src-tauri/src/plotter.rs"]
+#[allow(dead_code)]
+mod plotter;
+#[path = "../../src-wasm/plotset.rs"]
+#[allow(dead_code)]
+mod plotset;
+
 mod edit;
 mod editcmd;
 mod editcmd2;
@@ -332,6 +346,7 @@ mod editwin;
 mod editwin2;
 mod gcode;
 mod gcodeimage;
+mod gcodeother;
 mod gcodesteps;
 // Text-Werkzeug: Systemschriften (nur gefundene Dateien) und die Tabelle der mitgelieferten Schriften
 #[path = "../../src-tauri/src/fonts.rs"]

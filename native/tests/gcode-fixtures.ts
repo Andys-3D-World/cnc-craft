@@ -266,6 +266,20 @@ const CASES: Case[] = [
     picture("p5", logo, 40, 20, [[100, 40], [130, 57.32], [120, 74.64], [90, 57.32]], { raster: { method: "bayer", threshold: 0.5, cell: 6, angle: 0 }, overscan: 0 })]) },
   { name: "laser-image-halftone", lang: "en", settings: {}, project: project("laser", [
     picture("p6", face, 48, 32, box(20, 20, 48, 32), { raster: { method: "halftone", threshold: 0.5, cell: 4, angle: 0 }, interval: 0.25 })]) },
+  // lathe: the program from lathe.rs (file only – the trial app does not start it); half contour from the side, right = Z0
+  { name: "lathe-defaults", lang: "en", settings: { cnc_craft_gcode_lines: JSON.stringify({ lathe: { start: "G4 P0.5", end: "G4 P1" }, mill: { start: "M7" } }) }, project: project("lathe", [
+    poly("t1", [pt(0, 0), pt(0, 13), pt(10, 13), pt(10, 11), pt(26, 11), pt(30, 8), pt(40, 8), pt(40, 0)], false, "on-line")]) },
+  { name: "lathe-own-settings-de", lang: "de", settings: {
+    cnc_craft_lathe: JSON.stringify({ job: { stockD: 32, stockLen: 80, vc: 120, tailOn: false, stickOut: 70, ops: [{ kind: "face", on: true, tool: "l1" }, { kind: "rough", on: true, tool: "l1" }, { kind: "finish", on: true, tool: "l2" },
+      { kind: "groove", on: true, tool: "l3", z: -20, width: 2, d: 16 }, { kind: "part", on: false, tool: "l3" }] }, out: { xMode: "dia", xSign: -1, spindle: "hand", dir: "M3" }, material: "alu", axis: "bottom" }),
+    cnc_craft_gcode_lines: JSON.stringify({ lathe: { start: "M8", end: "M9" } }),
+  }, project: project("lathe", [poly("t2", [pt(0, 0), pt(0, 15), pt(20, 15), pt(20, 10), pt(50, 10), pt(50, 0)], false, "on-line")]) },
+  { name: "lathe-too-big", lang: "en", settings: {}, project: project("lathe", [poly("t3", [pt(0, 0), pt(0, 40), pt(30, 40), pt(30, 0)], false, "on-line")]) },
+  // plotter: G-code and HPGL (job only, see runCase)
+  { name: "plotter-gcode-pen", lang: "en", settings: { cnc_craft_plotter: JSON.stringify({ kind: "pen", format: "gcode" }) }, project: project("plotter", [
+    poly("q1", rectPts(10, 10, 60, 40), true, "on-line", { plotPen: 2 }), circle("q2", 90, 30, 12, "on-line"), image]) },
+  { name: "plotter-hpgl-cut-de", lang: "de", settings: { cnc_craft_plotter: JSON.stringify({ kind: "cut", format: "hpgl" }) }, project: project("plotter", [
+    poly("q3", rectPts(10, 10, 60, 40), true, "on-line"), poly("q4", [pt(70, 10), pt(100, 30)], false, "on-line", { foldLine: true }), circle("q5", 40, 25, 5, "on-line")]) },
 ];
 
 // ------------------------------------------------------------------ one case in this process
@@ -363,6 +377,16 @@ hiddenShapes = () => __bedFix.back;
   (await import("../../src/main.ts") as any).state.shapes = shapes;
   const { withPost } = await import("../../src/post/postExport.ts");
   const cam = await import("../../src/cam.ts");
+  // lathe and plotter settings (initLathe / initPlotter in main.ts)
+  (await import("../../src/lathe/latheJob.ts")).initLathe();
+  const PJ = await import("../../src/plotterJob.ts");
+  PJ.initPlotter();
+  // plotter: the program comes from the Tauri command plotter_generate (src-tauri/src/plotter.rs), which node cannot run –
+  // the twin is the job the window builds for it (plotterJob); plotter.rs itself is the same code in both
+  if (mode === "plotter") {
+    const { job, images } = PJ.plotterJob(shapes);
+    return { gcode: null, warnings: [], notes: [], none: "", sections: 0, fileLog: [], fileName: "", exts: [], plot: { job, images } };
+  }
   const made = await withPost(() => cam.generateGcodeFull(shapes));
   // "To machine" and the simulation: the same without the post-processor (recorded only when it differs)
   const plain = await cam.generateGcodeFull(shapes);
