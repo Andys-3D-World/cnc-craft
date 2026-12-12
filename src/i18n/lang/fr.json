@@ -8755,5 +8755,7 @@
   "nat.date.long": "{d} {m} {y}",
   "nat.date.iso": "AAAA-MM-JJ",
   "nat.birth.noImages": "Les images personnelles ne fonctionnent pas encore dans la version d’essai – utilisez l’application normale.",
-  "nat.tileImages": "[Tuiles] La version d’essai ne peut pas encore découper les images en tuiles – retirez les images de la sélection ou découpez dans l’application normale."
+  "nat.tileImages": "[Tuiles] La version d’essai ne peut pas encore découper les images en tuiles – retirez les images de la sélection ou découpez dans l’application normale.",
+  "nat.img.tooBig": "L’image est trop grande ({w} × {h} px). La version d’essai lit les images jusqu’à {max} mégapixels.",
+  "nat.img.broken": "Le fichier n’est pas une image lisible (PNG, JPG, BMP, GIF ou WebP)."
 }

@@ -8755,5 +8755,7 @@
   "nat.date.long": "{d} {m} {y}",
   "nat.date.iso": "AAAA-MM-GG",
   "nat.birth.noImages": "Le immagini proprie non funzionano ancora nella versione di prova: usa l’app normale.",
-  "nat.tileImages": "[Tessere] La versione di prova non può ancora dividere le immagini in tessere – togli le immagini dalla selezione o dividi nell’app normale."
+  "nat.tileImages": "[Tessere] La versione di prova non può ancora dividere le immagini in tessere – togli le immagini dalla selezione o dividi nell’app normale.",
+  "nat.img.tooBig": "L’immagine è troppo grande ({w} × {h} px). La versione di prova legge immagini fino a {max} megapixel.",
+  "nat.img.broken": "Il file non è un’immagine leggibile (PNG, JPG, BMP, GIF o WebP)."
 }

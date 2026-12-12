@@ -297,6 +297,17 @@ mod cycles;
 #[allow(dead_code)]
 mod softlimits;
 
+// Bilder (picture.rs): Gravur-Rechnung, Bild-Rechnungen des Fensters und Nachzeichnen wie die App
+#[path = "../../src-tauri/src/imgraster.rs"]
+#[allow(dead_code)]
+mod imgraster;
+#[path = "../../src-wasm/imgextra.rs"]
+#[allow(dead_code)]
+mod imgextra;
+#[path = "../../src-tauri/src/imagetrace.rs"]
+#[allow(dead_code)]
+mod imagetrace;
+
 mod edit;
 mod editcmd;
 mod editcmd2;
@@ -317,6 +328,9 @@ mod gens;
 mod gpu;
 mod icons;
 mod import;
+mod picture;
+mod imgview;
+mod imgwin;
 mod mach;
 mod machtab;
 mod jobtab;
@@ -348,6 +362,7 @@ pub const KEYS: &[&str] = &[
     "nat.gc.refuse", "nat.gc.settings", "nat.gc.noSettings",
     "nat.gc.badSettings",
     "nat.run.reload", "nat.run.grblOnly", "nat.run.notIdle", "nat.run.toolChange", "nat.run.limitsApp",
+    "nat.img.tooBig", "nat.img.broken",
 ];
 
 fn main() -> eframe::Result {
@@ -407,6 +422,9 @@ struct App {
     text: textwin::TextWin,
     /// geladener Job und ein Start, der gerade vorbereitet wird (run.rs)
     runner: run::Runner,
+    /// Bilder: Fenster (imgwin.rs) und gerasterte Bilder für die Zeichenfläche (imgview.rs)
+    iw: imgwin::ImgWin,
+    imgs: imgview::ImgCache,
 }
 
 impl App {
@@ -449,6 +467,8 @@ impl App {
             edw: editwin::EdWin::new(),
             text: textwin::TextWin::default(),
             runner: run::Runner::default(),
+            iw: imgwin::ImgWin::default(),
+            imgs: imgview::ImgCache::default(),
         };
         if let Some(n) = std::env::var("CNC_NATIVE_BENCH").ok().and_then(|v| v.parse::<usize>().ok()) {
             app.bench_fill(n);
@@ -496,7 +516,8 @@ impl App {
     fn import_dialog(&mut self) {
         let vector = import::dialog_exts(&import::VECTOR);
         let gcode = import::dialog_exts(&import::GCODE);
-        let all: Vec<String> = vector.iter().chain(&gcode).cloned().chain(import::dialog_exts(&["cncc"])).collect();
+        let image = import::dialog_exts(&import::IMAGE);
+        let all: Vec<String> = vector.iter().chain(&image).chain(&gcode).cloned().chain(import::dialog_exts(&["cncc"])).collect();
         fn list(v: &[String]) -> Vec<&str> {
             v.iter().map(String::as_str).collect()
         }
@@ -504,6 +525,7 @@ impl App {
             .set_title(self.tx.t("imp.dlgTitle"))
             .add_filter(self.tx.t("imp.fAll"), &list(&all))
             .add_filter(self.tx.t("imp.fVector"), &list(&vector))
+            .add_filter(self.tx.t("imp.fImage"), &list(&image))
             .add_filter(self.tx.t("rp.gcode"), &list(&gcode))
             .add_filter(self.tx.t("imp.fProject"), &["cncc", "CNCC"])
             .pick_files();
@@ -531,6 +553,10 @@ impl App {
             Ok(b) => b,
             Err(e) => return err(self, e.to_string()),
         };
+        // Bilder: erst fragen, was damit geschehen soll (gravieren oder nachzeichnen)
+        if import::is_image(&name) {
+            return self.import_image(name, bytes);
+        }
         match import::import(&self.tx, &name, &bytes, self.project.bed, &mut self.seed) {
             Ok(out) => {
                 if !out.shapes.is_empty() {
@@ -725,6 +751,7 @@ impl eframe::App for App {
         }
         self.edit_windows(&ctx);
         self.text_ui(&ctx);
+        self.image_windows(&ctx);
         self.gpu_window(&ctx);
         // Start in Vorbereitung: Antwort auf $$ abwarten, Checkliste zeigen (run.rs, runui.rs)
         self.run_frame(&ctx);

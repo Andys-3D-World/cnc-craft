@@ -8755,5 +8755,7 @@
   "nat.date.long": "{d} {m} {y}",
   "nat.date.iso": "RRRR-MM-DD",
   "nat.birth.noImages": "Własne obrazy nie działają jeszcze w wersji próbnej – użyj do tego zwykłej aplikacji.",
-  "nat.tileImages": "[Kafelki] Wersja próbna nie potrafi jeszcze dzielić obrazów na kafelki – usuń obrazy z zaznaczenia lub podziel w zwykłej aplikacji."
+  "nat.tileImages": "[Kafelki] Wersja próbna nie potrafi jeszcze dzielić obrazów na kafelki – usuń obrazy z zaznaczenia lub podziel w zwykłej aplikacji.",
+  "nat.img.tooBig": "Obraz jest za duży ({w} × {h} px). Wersja próbna wczytuje obrazy do {max} megapikseli.",
+  "nat.img.broken": "Plik nie jest czytelnym obrazem (PNG, JPG, BMP, GIF lub WebP)."
 }
