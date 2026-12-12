@@ -8736,5 +8736,6 @@
   "nat.saved": "{name} enregistré",
   "nat.errOpen": "Impossible de lire le fichier : {e}",
   "nat.errSave": "Échec de l'enregistrement : {e}",
-  "nat.lang": "Langue"
+  "nat.lang": "Langue",
+  "nat.notYet": "Pas encore dans la version d’essai – disponible dans l’application normale."
 }

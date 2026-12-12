@@ -60,6 +60,11 @@ impl Texts {
         let raw = self.map.get(key).or_else(|| self.en.get(key)).and_then(|v| v.as_str()).unwrap_or(key);
         plain(raw)
     }
+    /// gibt es den Schlüssel in dieser Sprache selbst (ohne Englisch als Ersatz)?
+    #[cfg(test)]
+    pub fn has(&self, key: &str) -> bool {
+        self.map.get(key).and_then(|v| v.as_str()).is_some_and(|s| !s.is_empty())
+    }
     /// mit Platzhaltern
     pub fn tv(&self, key: &str, vars: &[(&str, String)]) -> String {
         let mut s = self.t(key);

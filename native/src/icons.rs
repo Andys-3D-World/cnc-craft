@@ -1,0 +1,75 @@
+//! SYMBOLE DER APP (src-wasm/icons.rs, hier unverändert eingebunden): 24 × 24, Linien 1,7, runde Enden – wie `icon()` in
+//! src/ui/icons.ts. Jedes Symbol wird einmal je Größe in weiß gerastert (resvg) und beim Zeichnen eingefärbt.
+use crate::appicons::ICONS;
+use eframe::egui::{self, Color32, ColorImage, Pos2, Rect, TextureHandle, TextureOptions};
+use std::collections::HashMap;
+
+#[derive(Default)]
+pub struct Icons {
+    cache: HashMap<(usize, u32), Option<TextureHandle>>,
+    /// eigene Zeichen (Verlauf-Leiste, zweite Werkzeugzeile): Name, Größe
+    own: HashMap<(&'static str, u32), Option<TextureHandle>>,
+}
+
+/// Index eines Namens; unbekannt = „select“ (wie icon() in der App)
+pub fn index(name: &str) -> usize {
+    ICONS.iter().position(|(n, _)| *n == name).or_else(|| ICONS.iter().position(|(n, _)| *n == "select")).unwrap_or(0)
+}
+
+/// Das ganze SVG wie in der App, Farbe weiß (eingefärbt wird beim Zeichnen)
+pub fn svg(body: &str, width: f32) -> String {
+    format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="{width}" stroke-linecap="round" stroke-linejoin="round">{}</svg>"##,
+        body.replace("currentColor", "#ffffff")
+    )
+}
+
+/// Quadrat mit `px` Bildpunkten Kantenlänge
+pub fn raster(body: &str, px: u32) -> Option<ColorImage> {
+    raster_w(body, px, 1.7)
+}
+
+pub fn raster_w(body: &str, px: u32, width: f32) -> Option<ColorImage> {
+    let tree = resvg::usvg::Tree::from_str(&svg(body, width), &resvg::usvg::Options::default()).ok()?;
+    let mut pm = resvg::tiny_skia::Pixmap::new(px, px)?;
+    let s = px as f32 / 24.0;
+    resvg::render(&tree, resvg::tiny_skia::Transform::from_scale(s, s), &mut pm.as_mut());
+    Some(ColorImage::from_rgba_premultiplied([px as usize, px as usize], pm.data()))
+}
+
+impl Icons {
+    /// Symbol `name` in `rect` (quadratisch) in der Farbe `tint`
+    pub fn paint(&mut self, ctx: &egui::Context, p: &egui::Painter, name: &str, rect: Rect, tint: Color32) {
+        let i = index(name);
+        let px = (rect.width().max(rect.height()) * ctx.pixels_per_point()).round().clamp(8.0, 160.0) as u32;
+        let tex = self.cache.entry((i, px)).or_insert_with(|| raster(ICONS[i].1, px).map(|img| ctx.load_texture(format!("ico-{}-{px}", ICONS[i].0), img, TextureOptions::LINEAR)));
+        if let Some(t) = tex {
+            p.image(t.id(), rect, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), tint);
+        }
+    }
+
+    /// eigenes Zeichen (SVG-Inhalt in 24 × 24) mit Strichstärke `width`
+    #[allow(clippy::too_many_arguments)]
+    pub fn paint_own(&mut self, ctx: &egui::Context, p: &egui::Painter, name: &'static str, body: &'static str, width: f32, rect: Rect, tint: Color32) {
+        let px = (rect.width().max(rect.height()) * ctx.pixels_per_point()).round().clamp(8.0, 160.0) as u32;
+        let tex = self.own.entry((name, px)).or_insert_with(|| raster_w(body, px, width).map(|img| ctx.load_texture(format!("own-{name}-{px}"), img, TextureOptions::LINEAR)));
+        if let Some(t) = tex {
+            p.image(t.id(), rect, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), tint);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_app_icon_draws_something() {
+        for (name, body) in ICONS {
+            let img = raster(body, 24).unwrap_or_else(|| panic!("{name}: kein Bild"));
+            let ink = img.pixels().iter().filter(|c| c.a() > 0).count();
+            assert!(ink > 8, "{name}: leer");
+        }
+        assert_eq!(ICONS[index("gibt-es-nicht")].0, "select");
+    }
+}

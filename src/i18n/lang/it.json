@@ -8736,5 +8736,6 @@
   "nat.saved": "{name} salvato",
   "nat.errOpen": "Impossibile leggere il file: {e}",
   "nat.errSave": "Salvataggio non riuscito: {e}",
-  "nat.lang": "Lingua"
+  "nat.lang": "Lingua",
+  "nat.notYet": "Non ancora nella versione di prova – disponibile nell’app normale."
 }

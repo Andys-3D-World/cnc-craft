@@ -19,6 +19,8 @@ rfd = "0.18"
 pollster = "1"
 # gleiche Winkel-Rechnung wie die App (jsmath.rs, geargen.rs)
 libm = "0.2"
+# Symbole der App (src-wasm/icons.rs, SVG) als Bilder; ohne Text und Systemschriften
+resvg = { version = "0.48", default-features = false }
 
 [dev-dependencies]
 # für die mitbenutzten Tests aus src-tauri/src (Vergleichsdateien sind gepackt, Kommazahlen genau)

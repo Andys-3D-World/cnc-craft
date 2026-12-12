@@ -3,7 +3,8 @@
 //! weicher Kante – wie die WebGL2-Ansicht der App (View2d in src-ui/lib.rs: Welt-Pixel, Y nach oben, Bett-Höhe oben).
 //! Bett, Raster und Rahmen zeichnet egui selbst (wenige Linien).
 use crate::project::Seg;
-use eframe::egui::{self, Color32, Pos2, Rect, Sense, Stroke, Vec2};
+use crate::theme;
+use eframe::egui::{self, Pos2, Rect, Sense, Stroke, Vec2};
 use eframe::egui_wgpu::{self, wgpu};
 use std::sync::Arc;
 
@@ -197,11 +198,28 @@ pub struct View {
     bed: [f32; 2],
     /// Mauszeiger in mm (für die Statuszeile)
     pub cursor_mm: Option<[f32; 2]>,
+    /// Fläche des letzten Bilds
+    pub rect: Rect,
+}
+
+/// Raster-Abstände in mm (grid_steps in src-ui/lib.rs): fein ab 8 Punkten, grob ≥ 5 × fein und ≥ 50 Punkte
+pub fn grid_steps(px_per_mm: f64) -> (f64, f64) {
+    let steps = [0.1, 0.5, 1.0, 5.0, 10.0, 50.0, 100.0, 500.0];
+    let minor = steps.iter().copied().find(|s| s * px_per_mm >= 8.0).unwrap_or(steps[7]);
+    let major = steps.iter().copied().find(|&s| s >= minor * 5.0 && s * px_per_mm >= 50.0).unwrap_or(minor * 10.0);
+    (minor, major)
+}
+
+/// Zahl wie dlg::fix: höchstens `d` Nachkommastellen, ohne Nullen am Ende
+pub fn fix(v: f64, d: usize) -> String {
+    let s = format!("{v:.d$}");
+    let s = if s.contains('.') { s.trim_end_matches('0').trim_end_matches('.').to_string() } else { s };
+    if s == "-0" { "0".into() } else { s }
 }
 
 impl View {
     pub fn new() -> Self {
-        View { scale: 1.0, off: Vec2::ZERO, fit: true, lines: Arc::new(Vec::new()), version: 0, bed: [600.0, 600.0], cursor_mm: None }
+        View { scale: 1.0, off: Vec2::ZERO, fit: true, lines: Arc::new(Vec::new()), version: 0, bed: [600.0, 600.0], cursor_mm: None, rect: Rect::NOTHING }
     }
 
     /// neue Zeichnung (bed in mm)
@@ -216,30 +234,40 @@ impl View {
         self.lines.len()
     }
 
-    fn to_screen(&self, r: Rect, x: f32, y: f32) -> Pos2 {
+    /// Welt-Pixel → Bildschirm
+    pub fn to_screen(&self, r: Rect, x: f32, y: f32) -> Pos2 {
         Pos2::new(r.min.x + x * self.scale + self.off.x, r.min.y + (self.bed[1] - y) * self.scale + self.off.y)
     }
 
+    /// Bildschirm → Welt-Pixel
+    pub fn to_world(&self, r: Rect, p: Pos2) -> [f64; 2] {
+        let w = (p - r.min - self.off) / self.scale;
+        [w.x as f64, (self.bed[1] - w.y) as f64]
+    }
+
+    /// ganzes Bett zeigen; Platz lassen für die Lineal-Zahlen (links, unten) und die Statuszeile (unten)
     fn fit_to(&mut self, r: Rect) {
-        let s = (r.width() / self.bed[0]).min(r.height() / self.bed[1]) * 0.92;
+        let (left, right, top, bottom) = (46.0, 24.0, 22.0, 54.0);
+        let (w, h) = ((r.width() - left - right).max(40.0), (r.height() - top - bottom).max(40.0));
+        let s = (w / self.bed[0]).min(h / self.bed[1]);
         if s.is_finite() && s > 0.0 {
             self.scale = s;
-            self.off = Vec2::new((r.width() - self.bed[0] * s) / 2.0, (r.height() - self.bed[1] * s) / 2.0);
+            self.off = Vec2::new(left + (w - self.bed[0] * s) / 2.0, top + (h - self.bed[1] * s) / 2.0);
         }
     }
 
-    pub fn ui(&mut self, ui: &mut egui::Ui) {
+    /// Zeichenfläche: Mausrad/zwei Finger zoomen um den Mauszeiger; Ziehen verschiebt die Ansicht, wenn `pan`
+    /// (Hand-Werkzeug) oder mit der mittleren Taste. Gibt die Antwort für Auswählen und Zeichnen zurück.
+    pub fn ui(&mut self, ui: &mut egui::Ui, pan: bool) -> egui::Response {
         let (r, resp) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
+        self.rect = r;
         if self.fit {
             self.fit_to(r);
             self.fit = false;
         }
-        // Verschieben: ziehen (jede Maustaste); Zoomen: Mausrad oder zwei Finger, um den Mauszeiger
-        if resp.dragged() {
+        let middle = ui.input(|i| i.pointer.middle_down());
+        if resp.dragged() && (pan || middle) {
             self.off += resp.drag_delta();
-        }
-        if resp.double_clicked() {
-            self.fit_to(r);
         }
         let hover = resp.hover_pos();
         if let Some(c) = hover {
@@ -257,42 +285,55 @@ impl View {
                 self.off = rel - (rel - self.off) * k;
                 self.scale = new;
             }
-            let w = (c - r.min - self.off) / self.scale;
-            self.cursor_mm = Some([w.x / 2.0, (self.bed[1] - w.y) / 2.0]);
+            let w = self.to_world(r, c);
+            self.cursor_mm = Some([(w[0] / 2.0) as f32, (w[1] / 2.0) as f32]);
         } else {
             self.cursor_mm = None;
         }
 
         let p = ui.painter_at(r);
-        p.rect_filled(r, 0.0, Color32::from_rgb(0x14, 0x16, 0x1c));
+        p.rect_filled(r, 5, theme::CANVAS_BG);
         let b0 = self.to_screen(r, 0.0, self.bed[1]);
         let b1 = self.to_screen(r, self.bed[0], 0.0);
         let bed = Rect::from_min_max(b0, b1);
-        p.rect_filled(bed, 0.0, Color32::from_rgb(0x1b, 0x1e, 0x26));
-        // Raster: 10 mm, jede 5. Linie kräftiger; zu dicht (unter 6 Punkte) → nur die kräftigen bzw. keine
-        for (step_mm, col) in [(10.0f32, Color32::from_rgb(0x26, 0x2a, 0x34)), (50.0, Color32::from_rgb(0x33, 0x38, 0x45))] {
-            let step = step_mm * 2.0;
-            if step * self.scale < 6.0 {
-                continue;
+        p.rect_filled(bed.intersect(r), 0.0, theme::CANVAS_BED);
+        // Raster wie die App: Abstand passt sich dem Zoom an, nur im Bett
+        let px_per_mm = (self.scale * 2.0) as f64;
+        let (minor, major) = grid_steps(px_per_mm);
+        let (bw, bh) = (self.bed[0] as f64 / 2.0, self.bed[1] as f64 / 2.0);
+        let vis = |a: f32, b: f32, max: f64| -> (f64, f64) { ((a as f64).max(0.0), (b as f64).min(max)) };
+        let wx = vis(((r.min.x - bed.min.x) / px_per_mm as f32).max(0.0), (r.max.x - bed.min.x) / px_per_mm as f32, bw);
+        let wy = vis(((bed.max.y - r.max.y) / px_per_mm as f32).max(0.0), (bed.max.y - r.min.y) / px_per_mm as f32, bh);
+        let clip = p.with_clip_rect(bed.intersect(r));
+        for (step, col) in [(minor, theme::GRID_MINOR), (major, theme::GRID_MAJOR)] {
+            let mut mm = (wx.0 / step).ceil() * step;
+            while mm <= wx.1 + 1e-9 {
+                let sx = self.to_screen(r, (mm * 2.0) as f32, 0.0).x;
+                clip.line_segment([Pos2::new(sx, bed.min.y), Pos2::new(sx, bed.max.y)], Stroke::new(1.0, col));
+                mm += step;
             }
-            let mut x = 0.0;
-            while x <= self.bed[0] + 0.01 {
-                let sx = self.to_screen(r, x, 0.0).x;
-                if sx >= r.min.x && sx <= r.max.x {
-                    p.line_segment([Pos2::new(sx, bed.min.y), Pos2::new(sx, bed.max.y)], Stroke::new(1.0, col));
-                }
-                x += step;
-            }
-            let mut y = 0.0;
-            while y <= self.bed[1] + 0.01 {
-                let sy = self.to_screen(r, 0.0, y).y;
-                if sy >= r.min.y && sy <= r.max.y {
-                    p.line_segment([Pos2::new(bed.min.x, sy), Pos2::new(bed.max.x, sy)], Stroke::new(1.0, col));
-                }
-                y += step;
+            let mut mm = (wy.0 / step).ceil() * step;
+            while mm <= wy.1 + 1e-9 {
+                let sy = self.to_screen(r, 0.0, (mm * 2.0) as f32).y;
+                clip.line_segment([Pos2::new(bed.min.x, sy), Pos2::new(bed.max.x, sy)], Stroke::new(1.0, col));
+                mm += step;
             }
         }
-        p.rect_stroke(bed, 0.0, Stroke::new(1.5, Color32::from_rgb(0xd0, 0x40, 0x40)), egui::StrokeKind::Middle);
+        p.rect_stroke(bed, 0.0, Stroke::new(1.5, theme::BED_EDGE), egui::StrokeKind::Middle);
+        // Lineal-Zahlen unten und links am Bett (wie die App: mittig unter der Linie bzw. rechtsbündig daneben)
+        let f = theme::mono(9.5);
+        let mut mm = (wx.0 / major).ceil() * major;
+        while mm <= wx.1 + 1e-9 {
+            let sx = self.to_screen(r, (mm * 2.0) as f32, 0.0).x;
+            p.text(Pos2::new(sx, bed.max.y + 6.0), egui::Align2::CENTER_TOP, fix(mm, 1), f.clone(), theme::LABEL);
+            mm += major;
+        }
+        let mut mm = (wy.0 / major).ceil() * major;
+        while mm <= wy.1 + 1e-9 {
+            let sy = self.to_screen(r, 0.0, (mm * 2.0) as f32).y;
+            p.text(Pos2::new(bed.min.x - 6.0, sy), egui::Align2::RIGHT_CENTER, fix(mm, 1), f.clone(), theme::LABEL);
+            mm += major;
+        }
 
         // die Linien der Zeichnung: auf der Grafikkarte
         let ppp = ui.ctx().pixels_per_point();
@@ -305,6 +346,15 @@ impl View {
             _pad: 0.0,
         };
         p.add(egui_wgpu::Callback::new_paint_callback(r, Paint { lines: self.lines.clone(), version: self.version, u }));
+        // Nullpunkt-Marke
+        let o = self.to_screen(r, 0.0, 0.0);
+        if r.contains(o) {
+            let st = Stroke::new(1.5, theme::BED_EDGE);
+            p.circle_stroke(o, 5.0, st);
+            p.line_segment([o - Vec2::new(8.0, 0.0), o + Vec2::new(8.0, 0.0)], st);
+            p.line_segment([o - Vec2::new(0.0, 8.0), o + Vec2::new(0.0, 8.0)], st);
+        }
+        resp
     }
 }
 
@@ -320,17 +370,28 @@ mod tests {
     }
 
     #[test]
+    fn grid_and_labels_like_the_app() {
+        // 2 Punkte je mm: fein 5 mm (10 Punkte), grob 50 mm (100 Punkte)
+        assert_eq!(grid_steps(2.0), (5.0, 50.0));
+        assert_eq!(grid_steps(10.0), (1.0, 5.0));
+        assert_eq!((fix(50.0, 1), fix(2.5, 1), fix(-0.04, 1)), ("50".to_string(), "2.5".to_string(), "0".to_string()));
+    }
+
+    #[test]
     fn fit_shows_the_whole_bed_and_screen_matches_the_app() {
         let mut v = View::new();
         v.set(&[], [300.0, 200.0], true);
         let r = Rect::from_min_size(Pos2::new(10.0, 20.0), Vec2::new(700.0, 500.0));
         v.fit_to(r);
-        // Bett 600 × 400 Welt-Pixel, Platz 700 × 500 → durch die Breite begrenzt, 8 % Rand
-        assert!((v.scale - 700.0 / 600.0 * 0.92).abs() < 1e-5);
+        // Bett 600 × 400 Welt-Pixel, Platz 700 × 500 ohne Ränder (46 + 24, 22 + 54) = 630 × 424 → Breite begrenzt
+        assert!((v.scale - 630.0 / 600.0).abs() < 1e-5);
         let a = v.to_screen(r, 0.0, 0.0);
         let b = v.to_screen(r, 600.0, 400.0);
-        // Nullpunkt unten links, Mitte des Betts in der Mitte
+        // Nullpunkt unten links, ganzes Bett innerhalb der Ränder, unten Platz für Zahlen und Statuszeile
         assert!(a.y > b.y && a.x < b.x);
-        assert!((((a.x + b.x) / 2.0) - r.center().x).abs() < 1e-3 && (((a.y + b.y) / 2.0) - r.center().y).abs() < 1e-3);
+        assert!((a.x - (r.min.x + 46.0)).abs() < 1e-3 && (b.x - (r.max.x - 24.0)).abs() < 1e-3);
+        assert!(b.y >= r.min.y + 22.0 - 1e-3 && a.y <= r.max.y - 54.0 + 1e-3);
+        let w = v.to_world(r, b);
+        assert!((w[0] - 600.0).abs() < 1e-3 && (w[1] - 400.0).abs() < 1e-3);
     }
 }

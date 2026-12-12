@@ -8736,5 +8736,6 @@
   "nat.saved": "{name} saved",
   "nat.errOpen": "Cannot read the file: {e}",
   "nat.errSave": "Saving failed: {e}",
-  "nat.lang": "Language"
+  "nat.lang": "Language",
+  "nat.notYet": "Not in the trial version yet – available in the normal app."
 }

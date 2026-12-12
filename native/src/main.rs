@@ -2,7 +2,10 @@
 //! Grafikkarte nutzen). Läuft NEBEN der Tauri-App und wird nicht mit ausgeliefert. Zeigt, wie es ginge:
 //! - Fenster und Bedienung mit egui, gezeichnet über wgpu (Metal, DirectX 12, Vulkan) auf der stärksten Grafikkarte
 //!   oder einer gewählten (auch eGPU),
-//! - die 2D-Ansicht einer .cncc-Projektdatei auf der Grafikkarte (view2d.rs),
+//! - das Hauptfenster wie die App (shell.rs, Farben/Schrift/Symbole aus theme.rs und icons.rs): Kopfleiste, Werkzeuge
+//!   links, Befehlsleiste, Betten, Verlauf, rechtes Feld; was noch fehlt, ist grau mit Hinweis,
+//! - die 2D-Ansicht einer .cncc-Projektdatei auf der Grafikkarte (view2d.rs) mit Auswählen, Verschieben, Zeichnen,
+//!   Rückgängig, Kopieren, Drehen, Ausrichten (edit.rs),
 //! - ein Fenster der App nachgebaut: der Zahnrad-Generator (gearwin.rs).
 //! Rechnungen und Texte kommen unverändert aus der App: src-tauri/src (hier mit #[path] eingebunden) und src/i18n/lang.
 //!
@@ -25,14 +28,24 @@ mod polyclip;
 #[path = "../../src-tauri/src/geargen.rs"]
 #[allow(dead_code)]
 mod geargen;
+#[path = "../../src-wasm/icons.rs"]
+#[allow(dead_code)]
+mod appicons;
+#[path = "../../src-ui/histkind.rs"]
+#[allow(dead_code)]
+mod histkind;
 
+mod edit;
 mod gearwin;
 mod gpu;
+mod icons;
 mod project;
+mod shell;
 mod texts;
+mod theme;
 mod view2d;
 
-use eframe::egui::{self, Color32, RichText};
+use eframe::egui::{self, RichText};
 use eframe::egui_wgpu::{self, wgpu};
 use project::{LoadError, Project, Seg};
 use std::path::PathBuf;
@@ -43,13 +56,13 @@ pub const KEYS: &[&str] = &[
     "nat.title", "nat.trial", "nat.open", "nat.saveAs", "nat.fit", "nat.gpu", "nat.gpuNow", "nat.gpuList", "nat.gpuAuto",
     "nat.gpuSaved", "nat.gpuMac", "nat.gpuRestart", "nat.type.discrete", "nat.type.integrated", "nat.type.virtual",
     "nat.type.cpu", "nat.type.other", "nat.status", "nat.frame", "nat.cursor", "nat.empty", "nat.boxes", "nat.opened",
-    "nat.saved", "nat.errOpen", "nat.errSave", "nat.lang",
+    "nat.saved", "nat.errOpen", "nat.errSave", "nat.lang", "nat.notYet",
 ];
 
 fn main() -> eframe::Result {
     let wanted = gpu::load_choice();
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_title("CNC Craft").with_inner_size([1280.0, 820.0]).with_min_inner_size([720.0, 480.0]),
+        viewport: egui::ViewportBuilder::default().with_title("CNC Craft").with_inner_size([1440.0, 900.0]).with_min_inner_size([980.0, 600.0]),
         wgpu_options: egui_wgpu::WgpuConfiguration {
             wgpu_setup: egui_wgpu::WgpuSetup::CreateNew(egui_wgpu::WgpuSetupCreateNew {
                 power_preference: wgpu::PowerPreference::HighPerformance,
@@ -86,12 +99,14 @@ struct App {
     /// gespeicherte Wahl (gilt ab dem nächsten Start)
     gpu_choice: Option<String>,
     gpu_note: Option<String>,
-    status: String,
     frame_ms: f32,
     seed: u64,
     bench: Option<Bench>,
     /// Zahnrad-Werte zum Speichern (nach „Aufs Bett“, wie die App)
     gear_saved: Option<String>,
+    icons: icons::Icons,
+    ed: edit::Editor,
+    st: shell::UiState,
 }
 
 impl App {
@@ -104,7 +119,7 @@ impl App {
             gpu_now = Some(rs.adapter.get_info());
             instance = Some(rs.instance.clone());
         }
-        cc.egui_ctx.set_visuals(egui::Visuals::dark());
+        theme::apply(&cc.egui_ctx);
         let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(1) | 1;
         let mut app = App {
             tx: Texts::new(&lang),
@@ -119,11 +134,13 @@ impl App {
             instance,
             gpu_choice: wanted,
             gpu_note: None,
-            status: String::new(),
             frame_ms: 0.0,
             seed,
             bench: None,
             gear_saved: None,
+            icons: icons::Icons::default(),
+            ed: edit::Editor::new(seed.rotate_left(17)),
+            st: shell::UiState::new(),
         };
         if let Some(n) = std::env::var("CNC_NATIVE_BENCH").ok().and_then(|v| v.parse::<usize>().ok()) {
             app.bench_fill(n);
@@ -149,13 +166,15 @@ impl App {
                 Ok(pr) => {
                     self.project = pr;
                     self.path = Some(p);
+                    self.ed.reset();
                     self.refresh(true);
-                    self.status = self.tx.tv("nat.opened", &[("name", name)]);
+                    let m = self.tx.tv("nat.opened", &[("name", name)]);
+                    self.log(m);
                 }
-                Err(LoadError::Broken) => self.status = self.tx.t("proj.errBroken"),
-                Err(LoadError::Invalid) => self.status = self.tx.t("proj.errInvalid"),
+                Err(LoadError::Broken) => self.log(self.tx.t("proj.errBroken")),
+                Err(LoadError::Invalid) => self.log(self.tx.t("proj.errInvalid")),
             },
-            Err(e) => self.status = self.tx.tv("nat.errOpen", &[("e", e.to_string())]),
+            Err(e) => self.log(self.tx.tv("nat.errOpen", &[("e", e.to_string())])),
         }
     }
 
@@ -174,10 +193,11 @@ impl App {
         let Some(p) = d.save_file() else { return };
         match std::fs::write(&p, self.project.to_text()) {
             Ok(()) => {
-                self.status = self.tx.tv("nat.saved", &[("name", p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default())]);
+                let m = self.tx.tv("nat.saved", &[("name", p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default())]);
+                self.log(m);
                 self.path = Some(p);
             }
-            Err(e) => self.status = self.tx.tv("nat.errSave", &[("e", e.to_string())]),
+            Err(e) => self.log(self.tx.tv("nat.errSave", &[("e", e.to_string())])),
         }
     }
 
@@ -208,72 +228,6 @@ impl App {
         self.bench = Some(Bench { left: 300, cpu: Vec::new(), wall: Vec::new(), last: None });
     }
 
-    fn top_bar(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal(|ui| {
-            ui.label(RichText::new("CNC Craft").strong());
-            ui.label(RichText::new(self.tx.t("nat.title")).weak()).on_hover_text(self.tx.t("nat.trial"));
-            ui.separator();
-            if ui.button(self.tx.t("nat.open")).clicked() {
-                self.open_dialog();
-            }
-            if ui.button(self.tx.t("nat.saveAs")).clicked() {
-                self.save_as();
-            }
-            if ui.button(self.tx.t("nat.fit")).clicked() {
-                self.view.fit = true;
-            }
-            ui.separator();
-            if ui.button(self.tx.t("gear.title")).clicked() {
-                self.gear.open = true;
-            }
-            if ui.button(self.tx.t("nat.gpu")).clicked() {
-                self.gpu_open = true;
-                if let Some(i) = &self.instance {
-                    self.gpu_list = gpu::list(i);
-                }
-            }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let mut lang = self.tx.lang.clone();
-                let shown = texts::LANGS.iter().find(|l| l.0 == lang).map(|l| l.1).unwrap_or("English");
-                egui::ComboBox::from_id_salt("lang").selected_text(shown).show_ui(ui, |ui| {
-                    for (c, name) in texts::LANGS {
-                        ui.selectable_value(&mut lang, c.to_string(), name);
-                    }
-                });
-                ui.label(self.tx.t("nat.lang"));
-                if lang != self.tx.lang {
-                    self.tx = Texts::new(&lang);
-                }
-            });
-        });
-    }
-
-    fn status_bar(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal(|ui| {
-            let shapes = self.project.shapes().len();
-            ui.label(self.tx.tv("nat.status", &[("n", shapes.to_string()), ("segs", self.view.segments().to_string())]));
-            ui.separator();
-            ui.label(self.tx.tv("nat.frame", &[("ms", format!("{:.2}", self.frame_ms))]));
-            if let Some(c) = self.view.cursor_mm {
-                ui.separator();
-                ui.label(self.tx.tv("nat.cursor", &[("x", format!("{:.2}", c[0])), ("y", format!("{:.2}", c[1]))]));
-            }
-            if self.boxes > 0 {
-                ui.separator();
-                ui.label(RichText::new(self.tx.tv("nat.boxes", &[("n", self.boxes.to_string())])).weak());
-            }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if let Some(g) = &self.gpu_now {
-                    ui.label(RichText::new(g.name.as_str()).weak());
-                }
-                if !self.status.is_empty() {
-                    ui.label(&self.status);
-                    ui.separator();
-                }
-            });
-        });
-    }
-
     fn gpu_window(&mut self, ctx: &egui::Context) {
         if !self.gpu_open {
             return;
@@ -281,12 +235,22 @@ impl App {
         let mut open = true;
         let tx = &self.tx;
         let mut choice = self.gpu_choice.clone();
-        egui::Window::new(tx.t("nat.gpu")).open(&mut open).collapsible(false).resizable(false).default_width(520.0).show(ctx, |ui| {
+        let shapes = self.project.shapes().len();
+        let segs = self.view.segments();
+        let (frame_ms, boxes) = (self.frame_ms, self.boxes);
+        egui::Window::new(format!("CNC Craft – {}", tx.t("nat.title"))).open(&mut open).collapsible(false).resizable(false).default_width(520.0).show(ctx, |ui| {
+            ui.label(RichText::new(tx.t("nat.trial")).color(theme::MUTED));
+            ui.label(format!("{}  ·  {}", tx.tv("nat.status", &[("n", shapes.to_string()), ("segs", segs.to_string())]), tx.tv("nat.frame", &[("ms", format!("{frame_ms:.2}"))])));
+            if boxes > 0 {
+                ui.label(RichText::new(tx.tv("nat.boxes", &[("n", boxes.to_string())])).color(theme::MUTED));
+            }
+            ui.add_space(6.0);
+            ui.label(RichText::new(tx.t("nat.gpu")).font(theme::font(11.0, theme::W::Bold)));
             if let Some(g) = &self.gpu_now {
                 ui.label(tx.tv("nat.gpuNow", &[("name", g.name.clone()), ("type", tx.t(gpu::kind_key(g.device_type))), ("backend", g.backend.to_string())]));
             }
             ui.add_space(6.0);
-            ui.label(RichText::new(tx.t("nat.gpuList")).strong());
+            ui.label(RichText::new(tx.t("nat.gpuList")).font(theme::font(10.2, theme::W::Semi)));
             ui.radio_value(&mut choice, None, tx.t("nat.gpuAuto"));
             let mut seen = std::collections::BTreeSet::new();
             for a in &self.gpu_list {
@@ -297,10 +261,10 @@ impl App {
                 ui.radio_value(&mut choice, Some(a.name.clone()), text);
             }
             ui.add_space(6.0);
-            ui.label(RichText::new(tx.t("nat.gpuRestart")).weak());
-            ui.label(RichText::new(tx.t("nat.gpuMac")).weak());
+            ui.label(RichText::new(tx.t("nat.gpuRestart")).color(theme::MUTED));
+            ui.label(RichText::new(tx.t("nat.gpuMac")).color(theme::MUTED));
             if let Some(n) = &self.gpu_note {
-                ui.label(RichText::new(n).color(Color32::from_rgb(0x8f, 0xd1, 0x8f)));
+                ui.label(RichText::new(n).color(theme::SUCCESS));
             }
         });
         if choice != self.gpu_choice {
@@ -364,29 +328,19 @@ impl eframe::App for App {
         if let Some(p) = dropped {
             self.open_path(p);
         }
-        egui::Panel::top("top").show(ui, |ui| self.top_bar(ui));
-        egui::Panel::bottom("status").show(ui, |ui| self.status_bar(ui));
-        egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
-            let r = ui.max_rect();
-            self.view.ui(ui);
-            // Hinweis erst nach der Zeichenfläche, sonst liegt sie darüber
-            if self.project.shapes().is_empty() && self.bench.is_none() {
-                let p = ui.painter();
-                p.text(r.center_top() + egui::vec2(0.0, 40.0), egui::Align2::CENTER_CENTER, self.tx.t("nat.empty"), egui::FontId::proportional(14.0), Color32::from_gray(170));
-                p.text(r.center_top() + egui::vec2(0.0, 62.0), egui::Align2::CENTER_CENTER, self.tx.t("nat.trial"), egui::FontId::proportional(12.0), Color32::from_gray(130));
-            }
-        });
-        let mode = self.project.data.get("machineMode").and_then(|m| m.as_str()).unwrap_or("mill");
-        let gctx = gearwin::Ctx { mill: !matches!(mode, "laser" | "plasma" | "plotter"), tool: None };
+        egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| self.shell(ui));
+        let mode = self.project.bed_mode(self.project.active).to_string();
+        let gctx = gearwin::Ctx { mill: !matches!(mode.as_str(), "laser" | "plasma" | "plotter"), tool: None };
         if let Some(p) = self.gear.ui(&ctx, &self.tx, &gctx) {
             let names = gearwin::labels(&self.tx, &p.o, &p.r);
             let layer = self.project.cut_layer();
             let shapes = gearwin::place(&p.r, self.project.bed, &names, layer.as_deref(), &mut self.seed);
             let k = p.r["parts"].as_array().map_or(0, |a| a.len());
-            self.project.add(shapes);
+            self.ed.add(&mut self.project, shapes);
             self.refresh(false);
             let what = self.tx.t(&format!("gear.kind.{}", p.o.kind));
-            self.status = self.tx.tv("gear.placed", &[("n", k.to_string()), ("what", what)]);
+            let m = self.tx.tv("gear.placed", &[("n", k.to_string()), ("what", what)]);
+            self.log(m);
             self.gear_saved = Some(gearwin::GearWin::stored(&p.o));
         }
         self.gpu_window(&ctx);

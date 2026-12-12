@@ -1,0 +1,774 @@
+//! BEARBEITEN wie in der App: auswählen (Klick, Rahmen, Gruppen), verschieben, löschen, kopieren/einfügen, gruppieren,
+//! drehen/spiegeln, ausrichten, Maße und Bahn-Art ändern, neue Formen (Linie, Rechteck, Kreis, Ellipse) – mit Rückgängig.
+//! Die Rechnungen an den Formen kommen aus der App (src-tauri/src/shapes.rs), die Art eines Schritts für die
+//! Verlauf-Leiste aus src-ui/histkind.rs. Formen sind Welt-Pixel (mm × 2, Y nach oben) wie in der Datei.
+use crate::histkind::{self, Kind};
+use crate::project::{is_back, Project};
+use crate::shapes::{self, Bounds, Pt};
+use serde_json::{json, Value};
+use std::collections::BTreeSet;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Tool {
+    Select,
+    Pan,
+    Line,
+    Rect,
+    Circle,
+    Ellipse,
+}
+
+impl Tool {
+    pub fn name(self) -> &'static str {
+        match self {
+            Tool::Select => "select",
+            Tool::Pan => "pan",
+            Tool::Line => "line",
+            Tool::Rect => "rect",
+            Tool::Circle => "circle",
+            Tool::Ellipse => "ellipse",
+        }
+    }
+    pub fn from_name(n: &str) -> Option<Tool> {
+        [Tool::Select, Tool::Pan, Tool::Line, Tool::Rect, Tool::Circle, Tool::Ellipse].into_iter().find(|t| t.name() == n)
+    }
+    pub fn draws(self) -> bool {
+        matches!(self, Tool::Line | Tool::Rect | Tool::Circle | Tool::Ellipse)
+    }
+}
+
+/// Ein Schritt zum Rückgängigmachen: Formen des Betts vorher und nachher
+pub struct Step {
+    pub bed: usize,
+    before: Vec<Value>,
+    after: Vec<Value>,
+    pub kind: Kind,
+    pub n: usize,
+}
+
+/// höchstens so viele Schritte (die ältesten fallen weg)
+const MAX_STEPS: usize = 300;
+/// Einfügen: so weit neben dem Original (Welt-Pixel = 5 mm)
+const PASTE_OFF: f64 = 10.0;
+
+pub struct Editor {
+    pub tool: Tool,
+    /// ausgewählte Formen (Stellen im aktiven Bett)
+    pub sel: BTreeSet<usize>,
+    steps: Vec<Step>,
+    /// Anzahl der gültigen Schritte (dahinter: zurückgenommen)
+    pub pos: usize,
+    clip: Vec<Value>,
+    /// Punkte der Linie, die gerade gezeichnet wird
+    pub line: Vec<[f64; 2]>,
+    /// Verschieben: Formen vor dem Ziehen
+    moving: Option<Vec<Value>>,
+    pub seed: u64,
+}
+
+impl Editor {
+    pub fn new(seed: u64) -> Self {
+        Editor { tool: Tool::Select, sel: BTreeSet::new(), steps: Vec::new(), pos: 0, clip: Vec::new(), line: Vec::new(), moving: None, seed: seed | 1 }
+    }
+
+    /// neue Datei: Verlauf und Auswahl leeren
+    pub fn reset(&mut self) {
+        self.steps.clear();
+        self.pos = 0;
+        self.sel.clear();
+        self.line.clear();
+        self.moving = None;
+    }
+
+    pub fn steps(&self) -> &[Step] {
+        &self.steps
+    }
+
+    /// Kennung wie newId() der App: 9 Zeichen aus 0-9 a-z
+    pub fn new_id(&mut self) -> String {
+        new_id(&mut self.seed)
+    }
+
+    fn record(&mut self, p: &Project, before: Vec<Value>) {
+        if p.shapes() == before.as_slice() {
+            return;
+        }
+        let after = p.shapes().to_vec();
+        let text = |v: &[Value]| serde_json::to_string(v).unwrap_or_default();
+        let ch = histkind::classify(&histkind::snap(&text(&before)), &histkind::snap(&text(&after)));
+        self.steps.truncate(self.pos);
+        self.steps.push(Step { bed: p.active, before, after, kind: ch.kind, n: ch.n });
+        if self.steps.len() > MAX_STEPS {
+            self.steps.remove(0);
+        }
+        self.pos = self.steps.len();
+    }
+
+    /// eine Änderung an den Formen des aktiven Betts, als ein Schritt
+    fn change(&mut self, p: &mut Project, f: impl FnOnce(&mut Vec<Value>, &mut BTreeSet<usize>, &mut u64)) {
+        let before = p.shapes().to_vec();
+        f(p.shapes_mut(), &mut self.sel, &mut self.seed);
+        self.sel.retain(|&i| i < p.shapes().len());
+        self.record(p, before);
+    }
+
+    pub fn can_undo(&self) -> bool {
+        self.pos > 0
+    }
+    pub fn can_redo(&self) -> bool {
+        self.pos < self.steps.len()
+    }
+
+    pub fn undo(&mut self, p: &mut Project) -> bool {
+        if self.pos == 0 {
+            return false;
+        }
+        self.pos -= 1;
+        let s = &self.steps[self.pos];
+        p.set_active(s.bed);
+        *p.shapes_mut() = s.before.clone();
+        self.sel.clear();
+        true
+    }
+
+    pub fn redo(&mut self, p: &mut Project) -> bool {
+        let Some(s) = self.steps.get(self.pos) else { return false };
+        p.set_active(s.bed);
+        *p.shapes_mut() = s.after.clone();
+        self.pos += 1;
+        self.sel.clear();
+        true
+    }
+
+    /// Klick in der Verlauf-Leiste: bis zu diesem Stand vor- oder zurückgehen
+    pub fn jump(&mut self, p: &mut Project, to: usize) {
+        while self.pos > to && self.undo(p) {}
+        while self.pos < to.min(self.steps.len()) && self.redo(p) {}
+    }
+
+    // ------------------------------------------------------------------ Auswahl
+
+    /// Formen zu den Stellen samt ihren Gruppen (wie with_group_members in src-ui/selst.rs)
+    pub fn with_groups(p: &Project, set: &BTreeSet<usize>) -> BTreeSet<usize> {
+        let groups: BTreeSet<&str> = set.iter().filter_map(|&i| p.shapes().get(i)?.get("groupId")?.as_str()).filter(|g| !g.is_empty()).collect();
+        let mut out = set.clone();
+        if !groups.is_empty() {
+            for (i, s) in p.shapes().iter().enumerate() {
+                if s.get("groupId").and_then(|g| g.as_str()).is_some_and(|g| groups.contains(g)) && !is_back(s) {
+                    out.insert(i);
+                }
+            }
+        }
+        out
+    }
+
+    /// Klick mit dem Auswahl-Werkzeug (Shift = dazu/weg, Alt = nur dieses Teil einer Gruppe)
+    pub fn click(&mut self, p: &Project, hit: Option<usize>, shift: bool, alt: bool) {
+        let Some(i) = hit else {
+            if !shift {
+                self.sel.clear();
+            }
+            return;
+        };
+        let one: BTreeSet<usize> = [i].into();
+        let ids = if alt { one } else { Self::with_groups(p, &one) };
+        if shift {
+            if ids.iter().all(|j| self.sel.contains(j)) {
+                self.sel.retain(|j| !ids.contains(j));
+            } else {
+                self.sel.extend(ids);
+            }
+        } else if !self.sel.contains(&i) {
+            self.sel = ids;
+        }
+    }
+
+    /// Rahmen aufziehen: links → rechts = ganz drin, rechts → links = berührt
+    pub fn band(&mut self, p: &Project, a: [f64; 2], b: [f64; 2], shift: bool) {
+        let r = Bounds { min_x: a[0].min(b[0]), min_y: a[1].min(b[1]), max_x: a[0].max(b[0]), max_y: a[1].max(b[1]) };
+        let inside = b[0] >= a[0];
+        let mut got = BTreeSet::new();
+        for (i, s) in p.shapes().iter().enumerate() {
+            if is_back(s) {
+                continue;
+            }
+            let Some(sb) = shapes::shape_bounds(s) else { continue };
+            let hit = if inside {
+                sb.min_x >= r.min_x && sb.max_x <= r.max_x && sb.min_y >= r.min_y && sb.max_y <= r.max_y
+            } else {
+                sb.max_x >= r.min_x && sb.min_x <= r.max_x && sb.max_y >= r.min_y && sb.min_y <= r.max_y && touches(s, &r)
+            };
+            if hit {
+                got.insert(i);
+            }
+        }
+        let got = Self::with_groups(p, &got);
+        if !shift {
+            self.sel.clear();
+        }
+        self.sel.extend(got);
+    }
+
+    pub fn select_all(&mut self, p: &Project) {
+        self.sel = p.shapes().iter().enumerate().filter(|(_, s)| !is_back(s)).map(|(i, _)| i).collect();
+    }
+
+    pub fn selected<'a>(&self, p: &'a Project) -> Vec<&'a Value> {
+        self.sel.iter().filter_map(|&i| p.shapes().get(i)).collect()
+    }
+
+    pub fn bounds(&self, p: &Project) -> Option<Bounds> {
+        let list: Vec<Value> = self.selected(p).into_iter().cloned().collect();
+        shapes::group_bounds(&list)
+    }
+
+    // ------------------------------------------------------------------ Verschieben mit der Maus
+
+    pub fn begin_move(&mut self, p: &Project) {
+        self.moving = Some(p.shapes().to_vec());
+    }
+    /// um (dx, dy) Welt-Pixel gegenüber dem Anfang des Ziehens
+    pub fn move_by(&mut self, p: &mut Project, dx: f64, dy: f64) {
+        let Some(orig) = &self.moving else { return };
+        let sel = self.sel.clone();
+        let shapes = p.shapes_mut();
+        for i in sel {
+            if let (Some(o), Some(s)) = (orig.get(i), shapes.get_mut(i)) {
+                let mut n = o.clone();
+                shapes::translate_shape(&mut n, dx, dy);
+                *s = n;
+            }
+        }
+    }
+    pub fn end_move(&mut self, p: &Project) {
+        if let Some(before) = self.moving.take() {
+            self.record(p, before);
+        }
+    }
+
+    // ------------------------------------------------------------------ Befehle
+
+    pub fn delete(&mut self, p: &mut Project) {
+        if self.sel.is_empty() {
+            return;
+        }
+        self.change(p, |shapes, sel, _| {
+            for &i in sel.iter().rev() {
+                if i < shapes.len() {
+                    shapes.remove(i);
+                }
+            }
+            sel.clear();
+        });
+    }
+
+    pub fn copy(&mut self, p: &Project) -> usize {
+        self.clip = self.selected(p).into_iter().cloned().collect();
+        self.clip.len()
+    }
+
+    /// Kopien mit neuen Kennungen (Gruppen bleiben zusammen, bekommen aber eine neue Gruppe), etwas versetzt
+    pub fn paste(&mut self, p: &mut Project) -> usize {
+        if self.clip.is_empty() {
+            return 0;
+        }
+        let clip = self.clip.clone();
+        self.change(p, |shapes, sel, seed| {
+            let copies = copies_of(&clip, seed, PASTE_OFF, -PASTE_OFF);
+            let start = shapes.len();
+            shapes.extend(copies);
+            *sel = (start..shapes.len()).collect();
+        });
+        // nächstes Einfügen wieder ein Stück weiter
+        for s in self.clip.iter_mut() {
+            shapes::translate_shape(s, PASTE_OFF, -PASTE_OFF);
+        }
+        clip.len()
+    }
+
+    pub fn group(&mut self, p: &mut Project) {
+        if self.sel.len() < 2 {
+            return;
+        }
+        let gid = format!("grp-{}", self.new_id());
+        self.change(p, |shapes, sel, _| {
+            for &i in sel.iter() {
+                if let Some(o) = shapes.get_mut(i).and_then(|s| s.as_object_mut()) {
+                    o.insert("groupId".into(), gid.clone().into());
+                }
+            }
+        });
+    }
+
+    pub fn ungroup(&mut self, p: &mut Project) {
+        self.change(p, |shapes, sel, _| {
+            for &i in sel.iter() {
+                if let Some(o) = shapes.get_mut(i).and_then(|s| s.as_object_mut()) {
+                    o.remove("groupId");
+                }
+            }
+        });
+    }
+
+    /// Drehen/Spiegeln um die Mitte der Auswahl (transform_selection in src-ui/edcmd.rs)
+    pub fn transform(&mut self, p: &mut Project, name: &str) {
+        let Some(b) = self.bounds(p) else { return };
+        let (x, y) = ((b.min_x + b.max_x) / 2.0, (b.min_y + b.max_y) / 2.0);
+        let op = match name {
+            "mirrorH" => json!({ "kind": "scale", "ox": x, "oy": y, "sx": -1, "sy": 1 }),
+            "mirrorV" => json!({ "kind": "scale", "ox": x, "oy": y, "sx": 1, "sy": -1 }),
+            "rotateLeft" => json!({ "kind": "rotate", "cx": x, "cy": y, "angle": std::f64::consts::FRAC_PI_2 }),
+            "rotateRight" => json!({ "kind": "rotate", "cx": x, "cy": y, "angle": -std::f64::consts::FRAC_PI_2 }),
+            _ => return,
+        };
+        self.apply_op(p, &op);
+    }
+
+    /// Drehen um die Mitte der Auswahl, Grad (positiv = gegen den Uhrzeigersinn)
+    pub fn rotate_by(&mut self, p: &mut Project, deg: f64) {
+        let Some(b) = self.bounds(p) else { return };
+        if !deg.is_finite() || deg == 0.0 {
+            return;
+        }
+        let op = json!({ "kind": "rotate", "cx": (b.min_x + b.max_x) / 2.0, "cy": (b.min_y + b.max_y) / 2.0, "angle": deg.to_radians() });
+        self.apply_op(p, &op);
+    }
+
+    /// Mitte der Auswahl auf (x, y) in mm
+    pub fn set_center(&mut self, p: &mut Project, x_mm: Option<f64>, y_mm: Option<f64>) {
+        let Some(b) = self.bounds(p) else { return };
+        let k = crate::project::MM_TO_PX;
+        let dx = x_mm.map_or(0.0, |x| x * k - (b.min_x + b.max_x) / 2.0);
+        let dy = y_mm.map_or(0.0, |y| y * k - (b.min_y + b.max_y) / 2.0);
+        if dx.is_finite() && dy.is_finite() && (dx != 0.0 || dy != 0.0) {
+            self.apply_op(p, &json!({ "kind": "translate", "dx": dx, "dy": dy }));
+        }
+    }
+
+    /// Breite/Höhe der Auswahl in mm, von der linken unteren Ecke aus (bleibt auf dem Bett, wie propin.rs);
+    /// `keep` = Seitenverhältnis halten
+    pub fn set_size(&mut self, p: &mut Project, w_mm: Option<f64>, h_mm: Option<f64>, keep: bool) {
+        let Some(b) = self.bounds(p) else { return };
+        let k = crate::project::MM_TO_PX;
+        let (w, h) = (b.max_x - b.min_x, b.max_y - b.min_y);
+        if w_mm.is_some_and(|v| v <= 0.0) || h_mm.is_some_and(|v| v <= 0.0) {
+            return;
+        }
+        let mut sx = w_mm.filter(|_| w > 1e-9).map_or(1.0, |v| v * k / w);
+        let mut sy = h_mm.filter(|_| h > 1e-9).map_or(1.0, |v| v * k / h);
+        if keep {
+            if w_mm.is_some() {
+                sy = sx;
+            } else {
+                sx = sy;
+            }
+        }
+        if !(sx.is_finite() && sy.is_finite() && sx > 0.0 && sy > 0.0) || (sx == 1.0 && sy == 1.0) {
+            return;
+        }
+        let op = json!({ "kind": "scale", "ox": b.min_x, "oy": b.min_y, "sx": sx, "sy": sy });
+        self.apply_op(p, &op);
+    }
+
+    fn apply_op(&mut self, p: &mut Project, op: &Value) {
+        let idx: Vec<usize> = self.sel.iter().copied().collect();
+        let list: Vec<Value> = idx.iter().filter_map(|&i| p.shapes().get(i).cloned()).collect();
+        let Ok(out) = shapes::transform(&list, op) else { return };
+        if out.len() != idx.len() {
+            return;
+        }
+        self.change(p, |shapes, _, _| {
+            for (k, &i) in idx.iter().enumerate() {
+                shapes[i] = out[k].clone();
+            }
+        });
+    }
+
+    /// Ausrichten (align in src-ui/edcmd.rs): ein Teil am Bett, mehrere an der Auswahl; Gruppen zählen als ein Teil
+    pub fn align(&mut self, p: &mut Project, kind: &str) {
+        if self.sel.is_empty() {
+            return;
+        }
+        let units = units(p, &self.sel);
+        let k = crate::project::MM_TO_PX;
+        let (rx0, ry0, rx1, ry1) = if units.len() == 1 {
+            (0.0, 0.0, p.bed[0] * k, p.bed[1] * k)
+        } else {
+            let Some(b) = self.bounds(p) else { return };
+            (b.min_x, b.min_y, b.max_x, b.max_y)
+        };
+        let mut moves = Vec::new();
+        for members in units {
+            let list: Vec<Value> = members.iter().filter_map(|&i| p.shapes().get(i).cloned()).collect();
+            let Some(b) = shapes::group_bounds(&list) else { continue };
+            let (mut dx, mut dy) = (0.0, 0.0);
+            match kind {
+                "alignLeft" => dx = rx0 - b.min_x,
+                "alignRight" => dx = rx1 - b.max_x,
+                "alignCenterH" => dx = (rx0 + rx1) / 2.0 - (b.min_x + b.max_x) / 2.0,
+                "alignBottom" => dy = ry0 - b.min_y,
+                "alignTop" => dy = ry1 - b.max_y,
+                "alignCenterV" => dy = (ry0 + ry1) / 2.0 - (b.min_y + b.max_y) / 2.0,
+                _ => {}
+            }
+            if dx != 0.0 || dy != 0.0 {
+                moves.push((members, dx, dy));
+            }
+        }
+        if moves.is_empty() {
+            return;
+        }
+        self.change(p, |shapes, _, _| {
+            for (members, dx, dy) in moves {
+                for i in members {
+                    if let Some(s) = shapes.get_mut(i) {
+                        shapes::translate_shape(s, dx, dy);
+                    }
+                }
+            }
+        });
+    }
+
+    /// ein Feld aller ausgewählten Formen setzen (Bahn-Art, Frästiefe)
+    pub fn set_field(&mut self, p: &mut Project, key: &str, v: Value) {
+        self.change(p, |shapes, sel, _| {
+            for &i in sel.iter() {
+                if let Some(o) = shapes.get_mut(i).and_then(|s| s.as_object_mut()) {
+                    o.insert(key.to_string(), v.clone());
+                }
+            }
+        });
+    }
+
+    /// neue Formen ans Bett, danach ausgewählt
+    pub fn add(&mut self, p: &mut Project, new: Vec<Value>) {
+        if new.is_empty() {
+            return;
+        }
+        self.change(p, |shapes, sel, _| {
+            let start = shapes.len();
+            shapes.extend(new);
+            *sel = (start..shapes.len()).collect();
+        });
+    }
+}
+
+/// Teile der Auswahl: jede Gruppe ein Teil, sonst jede Form
+fn units(p: &Project, sel: &BTreeSet<usize>) -> Vec<Vec<usize>> {
+    let mut out: Vec<Vec<usize>> = Vec::new();
+    let mut by_group: Vec<(String, usize)> = Vec::new();
+    for &i in sel {
+        let g = p.shapes().get(i).and_then(|s| s.get("groupId")).and_then(|g| g.as_str()).filter(|g| !g.is_empty());
+        match g {
+            Some(g) => match by_group.iter().find(|(k, _)| k == g) {
+                Some((_, u)) => out[*u].push(i),
+                None => {
+                    by_group.push((g.to_string(), out.len()));
+                    out.push(vec![i]);
+                }
+            },
+            None => out.push(vec![i]),
+        }
+    }
+    out
+}
+
+/// berührt eine Form das Rechteck? (ein Punkt drin oder eine Kante schneidet den Rand)
+fn touches(s: &Value, r: &Bounds) -> bool {
+    let inside = |q: &Pt| q.x >= r.min_x && q.x <= r.max_x && q.y >= r.min_y && q.y <= r.max_y;
+    let edges = [
+        (Pt { x: r.min_x, y: r.min_y }, Pt { x: r.max_x, y: r.min_y }),
+        (Pt { x: r.max_x, y: r.min_y }, Pt { x: r.max_x, y: r.max_y }),
+        (Pt { x: r.max_x, y: r.max_y }, Pt { x: r.min_x, y: r.max_y }),
+        (Pt { x: r.min_x, y: r.max_y }, Pt { x: r.min_x, y: r.min_y }),
+    ];
+    let paths = shapes::shape_to_paths(s);
+    if paths.is_empty() {
+        return true; // Bild, Text: Rahmen genügt
+    }
+    for path in paths {
+        let n = path.pts.len();
+        if path.pts.iter().any(inside) {
+            return true;
+        }
+        let last = if path.closed { n } else { n.saturating_sub(1) };
+        for i in 0..last {
+            let (a, b) = (path.pts[i], path.pts[(i + 1) % n]);
+            if edges.iter().any(|(c, d)| crosses(a, b, *c, *d)) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn crosses(a: Pt, b: Pt, c: Pt, d: Pt) -> bool {
+    let o = |p: Pt, q: Pt, r: Pt| (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x);
+    let (d1, d2, d3, d4) = (o(c, d, a), o(c, d, b), o(a, b, c), o(a, b, d));
+    (d1 > 0.0) != (d2 > 0.0) && (d3 > 0.0) != (d4 > 0.0)
+}
+
+/// Kennung wie newId() der App: Math.random().toString(36).substring(2, 11)
+pub fn new_id(seed: &mut u64) -> String {
+    const DIGITS: &[u8] = b"0123456789abcdefghijklmnopqrstuvwxyz";
+    (0..9)
+        .map(|_| {
+            *seed ^= *seed << 13;
+            *seed ^= *seed >> 7;
+            *seed ^= *seed << 17;
+            DIGITS[(*seed % 36) as usize] as char
+        })
+        .collect()
+}
+
+/// Kopien mit neuen Kennungen; Formen einer Gruppe bekommen zusammen eine neue Gruppe
+fn copies_of(list: &[Value], seed: &mut u64, dx: f64, dy: f64) -> Vec<Value> {
+    let mut groups: Vec<(String, String)> = Vec::new();
+    list.iter()
+        .map(|s| {
+            let mut c = s.clone();
+            if let Some(o) = c.as_object_mut() {
+                o.insert("id".into(), new_id(seed).into());
+                if let Some(g) = o.get("groupId").and_then(|g| g.as_str()).map(String::from) {
+                    let ng = match groups.iter().find(|(k, _)| *k == g) {
+                        Some((_, v)) => v.clone(),
+                        None => {
+                            let v = format!("grp-{}", new_id(seed));
+                            groups.push((g, v.clone()));
+                            v
+                        }
+                    };
+                    o.insert("groupId".into(), ng.into());
+                }
+            }
+            shapes::translate_shape(&mut c, dx, dy);
+            c
+        })
+        .collect()
+}
+
+// ------------------------------------------------------------------ neue Formen (wie createPolyline/createCircle der App)
+
+fn pts_json(pts: &[Pt]) -> Value {
+    Value::Array(pts.iter().map(|q| json!({ "x": q.x, "y": q.y })).collect())
+}
+
+pub fn polyline(seed: &mut u64, pts: &[Pt], closed: bool, mode: &str) -> Value {
+    let mut s = json!({
+        "id": new_id(seed), "type": "polyline", "points": pts_json(pts), "closed": closed,
+        "x": 0, "y": 0, "w": 0, "h": 0, "rotation": 0, "millingMode": mode, "millingDepth": -2.0
+    });
+    shapes::update_polyline_bounds(&mut s);
+    s
+}
+
+pub fn circle(seed: &mut u64, cx: f64, cy: f64, r: f64) -> Value {
+    json!({ "id": new_id(seed), "type": "circle", "x": cx, "y": cy, "w": r, "h": r, "rotation": 0, "millingMode": "outside", "millingDepth": -2.0 })
+}
+
+/// Rechteck aus Anfang und Ende des Ziehens (Shift = Quadrat, `center` = vom Anfang als Mitte), wie drag_rect
+pub fn drag_rect(a: [f64; 2], b: [f64; 2], square: bool, center: bool) -> (f64, f64, f64, f64) {
+    let (mut dx, mut dy) = (b[0] - a[0], b[1] - a[1]);
+    if square {
+        let m = dx.abs().max(dy.abs());
+        let sign = |v: f64| if v < 0.0 { -1.0 } else { 1.0 };
+        dx = sign(dx) * m;
+        dy = sign(dy) * m;
+    }
+    if center {
+        (a[0] - dx, a[1] - dy, a[0] + dx, a[1] + dy)
+    } else {
+        (a[0], a[1], a[0] + dx, a[1] + dy)
+    }
+}
+
+/// fertige Form für Rechteck, Kreis oder Ellipse (None = zu klein)
+pub fn shape_from_drag(seed: &mut u64, tool: Tool, a: [f64; 2], b: [f64; 2], shift: bool, ctrl: bool) -> Option<Value> {
+    match tool {
+        Tool::Rect => {
+            let (x0, y0, x1, y1) = drag_rect(a, b, shift, ctrl);
+            ((x1 - x0).abs() > 0.0 && (y1 - y0).abs() > 0.0).then(|| polyline(seed, &shapes::make_rect_points(x0, y0, x1, y1, 0.0), true, "outside"))
+        }
+        Tool::Circle => {
+            let r = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt();
+            (r > 0.0).then(|| circle(seed, a[0], a[1], r))
+        }
+        Tool::Ellipse => {
+            // Ellipse: ab der Mitte, Strg/Alt = von der Ecke; Shift = Kreis
+            let (x0, y0, x1, y1) = drag_rect(a, b, shift, !ctrl);
+            let (cx, cy) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
+            let (rx, ry) = ((x1 - x0).abs() / 2.0, (y1 - y0).abs() / 2.0);
+            if rx <= 0.0 || ry <= 0.0 {
+                return None;
+            }
+            if (rx - ry).abs() < 1e-9 {
+                Some(circle(seed, cx, cy, rx))
+            } else {
+                Some(polyline(seed, &shapes::make_ellipse_points(cx, cy, rx, ry), true, "outside"))
+            }
+        }
+        _ => None,
+    }
+}
+
+/// Linie aus den geklickten Punkten (offen = Mitte der Linie fräsen, geschlossen = außen)
+pub fn line_shape(seed: &mut u64, pts: &[[f64; 2]], closed: bool) -> Option<Value> {
+    if pts.len() < 2 || (closed && pts.len() < 3) {
+        return None;
+    }
+    let p: Vec<Pt> = pts.iter().map(|q| Pt { x: q[0], y: q[1] }).collect();
+    Some(polyline(seed, &p, closed, if closed { "outside" } else { "on-line" }))
+}
+
+/// Form unter dem Mauszeiger (hit_test in src-ui/selst.rs: die zuletzt gezeichnete gewinnt)
+pub fn hit(p: &Project, x: f64, y: f64, tol: f64) -> Option<usize> {
+    let mut best = None;
+    let mut best_d = tol;
+    for (i, s) in p.shapes().iter().enumerate() {
+        if is_back(s) {
+            continue;
+        }
+        let Some(b) = shapes::shape_bounds(s) else { continue };
+        if x < b.min_x - tol || x > b.max_x + tol || y < b.min_y - tol || y > b.max_y + tol {
+            continue;
+        }
+        let d = shapes::distance_to_shape(x, y, s);
+        if d <= best_d {
+            best_d = d;
+            best = Some(i);
+        }
+    }
+    best
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn proj() -> Project {
+        Project::parse(
+            r#"{"format":"cnc-craft-project","version":1,"bed":{"w":300,"h":200},"shapes":[
+            {"id":"a","type":"circle","x":100,"y":100,"w":20,"h":20,"millingMode":"outside"},
+            {"id":"b","type":"circle","x":300,"y":100,"w":10,"h":10,"millingMode":"inside","groupId":"g1"},
+            {"id":"c","type":"circle","x":340,"y":100,"w":10,"h":10,"millingMode":"inside","groupId":"g1"},
+            {"id":"d","type":"circle","x":500,"y":300,"w":10,"h":10,"side":"back"}]}"#,
+        )
+        .ok()
+        .unwrap()
+    }
+
+    #[test]
+    fn click_picks_the_outline_and_whole_groups() {
+        let p = proj();
+        assert_eq!(hit(&p, 120.0, 100.0, 3.0), Some(0));
+        assert_eq!(hit(&p, 100.0, 100.0, 3.0), None, "Mitte eines Kreises ist nicht die Linie");
+        assert_eq!(hit(&p, 510.0, 300.0, 3.0), None, "Rückseite nicht wählbar");
+        let mut e = Editor::new(7);
+        e.click(&p, Some(1), false, false);
+        assert_eq!(e.sel, [1, 2].into());
+        e.click(&p, Some(1), false, true);
+        assert_eq!(e.sel, [1, 2].into(), "Klick auf schon Ausgewähltes lässt die Auswahl (zum Ziehen)");
+        e.click(&p, None, false, false);
+        e.click(&p, Some(1), false, true);
+        assert_eq!(e.sel, [1].into());
+        e.click(&p, Some(0), true, false);
+        assert_eq!(e.sel, [0, 1].into());
+        e.click(&p, Some(0), true, false);
+        assert_eq!(e.sel, [1].into());
+    }
+
+    #[test]
+    fn band_inside_and_touching() {
+        let p = proj();
+        let mut e = Editor::new(7);
+        // links → rechts: nur was ganz drin liegt (Kreis a: 80..120)
+        e.band(&p, [70.0, 70.0], [125.0, 130.0], false);
+        assert_eq!(e.sel, [0].into());
+        e.band(&p, [70.0, 70.0], [115.0, 130.0], false);
+        assert!(e.sel.is_empty());
+        // rechts → links: berührt genügt, Gruppe kommt ganz mit
+        e.band(&p, [315.0, 95.0], [305.0, 105.0], false);
+        assert_eq!(e.sel, [1, 2].into());
+    }
+
+    #[test]
+    fn delete_undo_redo_and_history_kinds() {
+        let mut p = proj();
+        let mut e = Editor::new(7);
+        e.sel = [0].into();
+        e.delete(&mut p);
+        assert_eq!(p.shapes().len(), 3);
+        assert_eq!((e.steps()[0].kind, e.steps()[0].n), (Kind::Del, 1));
+        assert!(e.undo(&mut p));
+        assert_eq!(p.shapes()[0]["id"], "a");
+        assert!(e.redo(&mut p));
+        assert_eq!(p.shapes()[0]["id"], "b");
+        e.jump(&mut p, 0);
+        assert_eq!(p.shapes().len(), 4);
+        // nach Rückgängig eine neue Änderung: die zurückgenommenen Schritte fallen weg
+        e.sel = [0].into();
+        e.set_center(&mut p, Some(10.0), None);
+        assert_eq!(e.steps().len(), 1);
+        assert_eq!(e.steps()[0].kind, Kind::Move);
+        assert_eq!(p.shapes()[0]["x"], 20.0);
+        e.set_field(&mut p, "millingMode", "pocket".into());
+        assert_eq!(e.steps()[1].kind, Kind::Props);
+    }
+
+    #[test]
+    fn paste_makes_new_ids_and_new_groups() {
+        let mut p = proj();
+        let mut e = Editor::new(7);
+        e.sel = [1, 2].into();
+        assert_eq!(e.copy(&p), 2);
+        assert_eq!(e.paste(&mut p), 2);
+        let s = p.shapes();
+        assert_eq!(s.len(), 6);
+        assert_ne!(s[4]["id"], "b");
+        assert_eq!(s[4]["groupId"], s[5]["groupId"]);
+        assert_ne!(s[4]["groupId"], "g1");
+        assert_eq!(s[4]["x"], 310.0);
+        assert_eq!(s[4]["y"], 90.0);
+        assert_eq!(e.sel, [4, 5].into());
+        assert_eq!(new_id(&mut 5).len(), 9);
+    }
+
+    #[test]
+    fn align_one_part_to_the_bed_and_mirror_keeps_the_box() {
+        let mut p = proj();
+        let mut e = Editor::new(7);
+        e.sel = [1, 2].into();
+        e.align(&mut p, "alignLeft");
+        // eine Gruppe = ein Teil → an den Bettrand (Kreis b: 290 → 0)
+        assert_eq!(p.shapes()[1]["x"], 10.0);
+        assert_eq!(p.shapes()[2]["x"], 50.0);
+        let before = e.bounds(&p).unwrap();
+        e.transform(&mut p, "mirrorH");
+        let after = e.bounds(&p).unwrap();
+        assert!((before.min_x - after.min_x).abs() < 1e-9 && (before.max_x - after.max_x).abs() < 1e-9);
+        assert_eq!(p.shapes()[1]["x"], 50.0);
+        e.set_size(&mut p, Some(40.0), None, true);
+        let b = e.bounds(&p).unwrap();
+        assert!(((b.max_x - b.min_x) - 80.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn new_shapes_like_the_app() {
+        let mut seed = 3;
+        let r = shape_from_drag(&mut seed, Tool::Rect, [0.0, 0.0], [20.0, -10.0], false, false).unwrap();
+        assert_eq!((r["type"].as_str(), r["closed"].as_bool(), r["millingMode"].as_str()), (Some("polyline"), Some(true), Some("outside")));
+        assert_eq!((r["x"].as_f64(), r["y"].as_f64(), r["w"].as_f64(), r["h"].as_f64()), (Some(0.0), Some(-10.0), Some(20.0), Some(10.0)));
+        let sq = shape_from_drag(&mut seed, Tool::Rect, [0.0, 0.0], [20.0, 5.0], true, false).unwrap();
+        assert_eq!(sq["h"].as_f64(), Some(20.0));
+        let c = shape_from_drag(&mut seed, Tool::Circle, [10.0, 10.0], [13.0, 14.0], false, false).unwrap();
+        assert_eq!((c["type"].as_str(), c["w"].as_f64()), (Some("circle"), Some(5.0)));
+        let el = shape_from_drag(&mut seed, Tool::Ellipse, [0.0, 0.0], [10.0, 5.0], false, false).unwrap();
+        // Ellipse = Vieleck aus der App (make_ellipse_points): Maße bis auf die Sehnenhöhe
+        assert_eq!(el["type"], "polyline");
+        assert!((el["w"].as_f64().unwrap() - 20.0).abs() < 0.05 && (el["h"].as_f64().unwrap() - 10.0).abs() < 0.05, "{el}");
+        assert!(shape_from_drag(&mut seed, Tool::Rect, [0.0, 0.0], [0.0, 5.0], false, false).is_none());
+        let l = line_shape(&mut seed, &[[0.0, 0.0], [10.0, 0.0]], false).unwrap();
+        assert_eq!((l["closed"].as_bool(), l["millingMode"].as_str()), (Some(false), Some("on-line")));
+        assert!(line_shape(&mut seed, &[[0.0, 0.0], [10.0, 0.0]], true).is_none());
+    }
+}

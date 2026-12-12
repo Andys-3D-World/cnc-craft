@@ -8736,5 +8736,6 @@
   "nat.saved": "Zapisano {name}",
   "nat.errOpen": "Nie można odczytać pliku: {e}",
   "nat.errSave": "Zapis nie powiódł się: {e}",
-  "nat.lang": "Język"
+  "nat.lang": "Język",
+  "nat.notYet": "Jeszcze nie w wersji próbnej – dostępne w zwykłej aplikacji."
 }

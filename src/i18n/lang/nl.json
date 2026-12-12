@@ -8736,5 +8736,6 @@
   "nat.saved": "{name} opgeslagen",
   "nat.errOpen": "Bestand kan niet worden gelezen: {e}",
   "nat.errSave": "Opslaan mislukt: {e}",
-  "nat.lang": "Taal"
+  "nat.lang": "Taal",
+  "nat.notYet": "Nog niet in de proefversie – beschikbaar in de normale app."
 }

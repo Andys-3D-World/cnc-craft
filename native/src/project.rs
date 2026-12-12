@@ -1,19 +1,25 @@
 //! PROJEKTDATEI (.cncc) – dasselbe Format wie die App (project_data / load_project_text in src-ui/impmgr.rs):
 //! `format: "cnc-craft-project"`, `bed {w, h}` in mm, `shapes` in Welt-Pixeln (mm × 2, Y nach oben), bei mehreren
-//! Betten `beds[i].n` Formen je Bett hintereinander und `activeBed`. Gezeigt wird das aktive Bett (Vorderseite).
-//! Beim Speichern bleibt alles, was das Probestück nicht kennt, unverändert in der Datei.
+//! Betten `beds[i] {name, done, n, mode}` (n Formen je Bett hintereinander) und `activeBed`. Gezeigt und bearbeitet wird das
+//! aktive Bett; Formen der Rückseite (`side: "back"`) bleiben, wo sie sind. Beim Speichern bleibt alles, was das
+//! Probestück nicht kennt, unverändert in der Datei.
 use crate::shapes::{shape_bounds, shape_to_paths};
 use serde_json::{json, Map, Value};
 
 pub const MM_TO_PX: f64 = 2.0;
+/// Maschinen-Arten (Reihenfolge der Umschalter oben rechts)
+pub const MODES: [&str; 5] = ["mill", "laser", "plasma", "lathe", "plotter"];
 
 pub struct Project {
     /// Bett in mm
     pub bed: [f64; 2],
-    /// die ganze Datei (für Speichern unter …)
+    /// die ganze Datei (shapes, beds und activeBed werden beim Speichern neu geschrieben)
     pub data: Map<String, Value>,
-    /// Bereich der gezeigten Formen in `data.shapes`
-    pub range: (usize, usize),
+    /// Formen je Bett
+    pub beds: Vec<Vec<Value>>,
+    pub active: usize,
+    /// die Datei hatte eine passende Bett-Liste: beim Speichern Anzahl und aktives Bett zurückschreiben
+    split: bool,
 }
 
 /// Ein Linienstück in Welt-Pixeln mit Farbe (RGBA)
@@ -29,6 +35,15 @@ pub enum LoadError {
     Invalid,
 }
 
+/// Was die Reiter über den Betten zeigen
+pub struct BedInfo {
+    /// eigener Name (leer = „Bett {n}“)
+    pub name: String,
+    pub n: usize,
+    pub mode: String,
+    pub done: bool,
+}
+
 impl Project {
     pub fn empty() -> Self {
         let mut data = Map::new();
@@ -36,7 +51,7 @@ impl Project {
         data.insert("version".into(), 1.into());
         data.insert("bed".into(), json!({ "w": 300, "h": 300 }));
         data.insert("shapes".into(), json!([]));
-        Project { bed: [300.0, 300.0], data, range: (0, 0) }
+        Project { bed: [300.0, 300.0], data, beds: vec![Vec::new()], active: 0, split: false }
     }
 
     pub fn parse(text: &str) -> Result<Self, LoadError> {
@@ -47,31 +62,53 @@ impl Project {
         }
         let dim = |k: &str| data.get("bed").and_then(|b| b.get(k)).and_then(|v| v.as_f64()).filter(|v| v.is_finite() && *v > 0.0).unwrap_or(300.0);
         let bed = [dim("w"), dim("h")];
-        let n = data["shapes"].as_array().map_or(0, |a| a.len());
-        let range = active_range(&data, n);
-        Ok(Project { bed, data, range })
+        let all = data["shapes"].as_array().cloned().unwrap_or_default();
+        let (beds, active, split) = split_beds(&data, all);
+        Ok(Project { bed, data, beds, active, split })
     }
 
     /// die Formen des aktiven Betts
     pub fn shapes(&self) -> &[Value] {
-        let all = self.data["shapes"].as_array().map(|a| a.as_slice()).unwrap_or(&[]);
-        &all[self.range.0.min(all.len())..self.range.1.min(all.len())]
+        &self.beds[self.active]
     }
 
-    /// neue Formen ans Ende des aktiven Betts (Zahnrad „Aufs Bett“)
-    pub fn add(&mut self, new: Vec<Value>) {
-        let k = new.len();
-        if let Some(Value::Array(all)) = self.data.get_mut("shapes") {
-            let at = self.range.1.min(all.len());
-            all.splice(at..at, new);
+    pub fn shapes_mut(&mut self) -> &mut Vec<Value> {
+        &mut self.beds[self.active]
+    }
+
+    pub fn set_active(&mut self, i: usize) {
+        if i < self.beds.len() {
+            self.active = i;
         }
-        self.range.1 += k;
-        // Anzahl im Bett mitzählen, sonst verteilt die App die Formen beim Öffnen falsch
-        let active = self.data.get("activeBed").and_then(|v| v.as_u64()).unwrap_or(0) as usize;
-        if let Some(b) = self.data.get_mut("beds").and_then(|b| b.as_array_mut()).and_then(|b| b.get_mut(active)) {
-            let n = b.get("n").and_then(|v| v.as_u64()).unwrap_or(0) as usize + k;
-            b["n"] = n.into();
+    }
+
+    /// Maschinen-Art der Datei (machineMode, sonst Fräse)
+    pub fn file_mode(&self) -> &str {
+        self.data.get("machineMode").and_then(|m| m.as_str()).filter(|m| MODES.contains(m)).unwrap_or("mill")
+    }
+
+    /// Maschinen-Art eines Betts (eigene, sonst die der Datei)
+    pub fn bed_mode(&self, i: usize) -> &str {
+        self.bed_entry(i).and_then(|b| b.get("mode")).and_then(|m| m.as_str()).filter(|m| MODES.contains(m)).unwrap_or_else(|| self.file_mode())
+    }
+
+    fn bed_entry(&self, i: usize) -> Option<&Value> {
+        if !self.split {
+            return None;
         }
+        self.data.get("beds")?.as_array()?.get(i)
+    }
+
+    pub fn infos(&self) -> Vec<BedInfo> {
+        (0..self.beds.len())
+            .map(|i| {
+                let e = self.bed_entry(i);
+                let name = e.and_then(|b| b.get("name")).and_then(|v| v.as_str()).unwrap_or("").chars().take(40).collect();
+                let n = self.beds[i].iter().filter(|s| !is_back(s)).count();
+                let done = e.and_then(|b| b.get("done")).and_then(|v| v.as_bool()) == Some(true);
+                BedInfo { name, n, mode: self.bed_mode(i).to_string(), done }
+            })
+            .collect()
     }
 
     /// stärkste Linien-Ebene der Datei (cut_layer in src-ui/gglue.rs: Modus „line“, höchste Leistung zuerst)
@@ -88,9 +125,21 @@ impl Project {
         best.and_then(|(l, _)| l.get("id")).and_then(|v| v.as_str()).map(String::from)
     }
 
-    /// Text für „Speichern unter …“
+    /// Text zum Speichern
     pub fn to_text(&self) -> String {
         let mut d = self.data.clone();
+        let all: Vec<Value> = self.beds.iter().flatten().cloned().collect();
+        d.insert("shapes".into(), Value::Array(all));
+        if self.split {
+            if let Some(Value::Array(list)) = d.get_mut("beds") {
+                for (i, b) in list.iter_mut().enumerate() {
+                    if let (Some(o), Some(shapes)) = (b.as_object_mut(), self.beds.get(i)) {
+                        o.insert("n".into(), shapes.len().into());
+                    }
+                }
+            }
+            d.insert("activeBed".into(), self.active.into());
+        }
         d.insert("saved".into(), Value::String(now_iso()));
         serde_json::to_string(&Value::Object(d)).unwrap_or_default()
     }
@@ -101,14 +150,23 @@ impl Project {
     }
 }
 
-/// Bereich der Formen des aktiven Betts (wie load_beds in src-ui/bedst.rs: passt die Liste nicht, ist alles ein Bett)
-fn active_range(data: &Map<String, Value>, n: usize) -> (usize, usize) {
-    let Some(beds) = data.get("beds").and_then(|b| b.as_array()).filter(|b| !b.is_empty()) else { return (0, n) };
-    let counts: Option<Vec<usize>> = beds.iter().map(|b| b.get("n").and_then(|v| v.as_u64()).map(|v| v as usize)).collect();
-    let Some(counts) = counts.filter(|c| c.iter().sum::<usize>() == n) else { return (0, n) };
+pub fn is_back(s: &Value) -> bool {
+    s.get("side").and_then(|v| v.as_str()) == Some("back")
+}
+
+/// Formen auf die Betten verteilen (wie load_beds in src-ui/bedst.rs: passt die Liste nicht, ist alles ein Bett)
+fn split_beds(data: &Map<String, Value>, all: Vec<Value>) -> (Vec<Vec<Value>>, usize, bool) {
+    let n = all.len();
+    let counts: Option<Vec<usize>> = data
+        .get("beds")
+        .and_then(|b| b.as_array())
+        .filter(|b| !b.is_empty())
+        .and_then(|beds| beds.iter().map(|b| b.get("n").and_then(|v| v.as_u64()).map(|v| v as usize)).collect());
+    let Some(counts) = counts.filter(|c| c.iter().sum::<usize>() == n) else { return (vec![all], 0, false) };
     let active = data.get("activeBed").and_then(|v| v.as_u64()).map(|v| v as usize).filter(|&a| a < counts.len()).unwrap_or(0);
-    let start: usize = counts[..active].iter().sum();
-    (start, start + counts[active])
+    let mut it = all.into_iter();
+    let beds = counts.iter().map(|&k| it.by_ref().take(k).collect()).collect();
+    (beds, active, true)
 }
 
 /// Farbe je Fräs-Modus (mode_color in src-ui/lib.rs, dunkle Ansicht)
@@ -127,35 +185,42 @@ pub fn mode_color(mode: &str) -> [u8; 4] {
     [(hex >> 16) as u8, (hex >> 8) as u8, hex as u8, 255]
 }
 
+/// Linienstücke einer Form (Punkte der Pfade; ohne Pfade: grauer Rahmen)
+pub fn shape_segments(s: &Value, rgba: [u8; 4], out: &mut Vec<Seg>) -> bool {
+    let paths = shape_to_paths(s);
+    if paths.is_empty() {
+        if let Some(b) = shape_bounds(s) {
+            let (x0, y0, x1, y1) = (b.min_x as f32, b.min_y as f32, b.max_x as f32, b.max_y as f32);
+            let g = [150, 150, 160, 255];
+            for (a, b) in [([x0, y0], [x1, y0]), ([x1, y0], [x1, y1]), ([x1, y1], [x0, y1]), ([x0, y1], [x0, y0])] {
+                out.push(Seg { a, b, rgba: g });
+            }
+            return true;
+        }
+        return false;
+    }
+    for p in paths {
+        let pts: Vec<[f32; 2]> = p.pts.iter().filter(|q| q.x.is_finite() && q.y.is_finite()).map(|q| [q.x as f32, q.y as f32]).collect();
+        for w in pts.windows(2) {
+            out.push(Seg { a: w[0], b: w[1], rgba });
+        }
+        if p.closed && pts.len() > 2 {
+            out.push(Seg { a: pts[pts.len() - 1], b: pts[0], rgba });
+        }
+    }
+    false
+}
+
 pub fn to_segments(shapes: &[Value]) -> (Vec<Seg>, usize) {
     let mut out = Vec::new();
     let mut boxes = 0;
     for s in shapes {
-        if s.get("side").and_then(|v| v.as_str()) == Some("back") {
+        if is_back(s) {
             continue;
         }
         let rgba = mode_color(s.get("millingMode").and_then(|m| m.as_str()).unwrap_or(""));
-        let paths = shape_to_paths(s);
-        if paths.is_empty() {
-            // Bild, Text, … – nur der Rahmen, grau
-            if let Some(b) = shape_bounds(s) {
-                let (x0, y0, x1, y1) = (b.min_x as f32, b.min_y as f32, b.max_x as f32, b.max_y as f32);
-                let g = [150, 150, 160, 255];
-                for (a, b) in [([x0, y0], [x1, y0]), ([x1, y0], [x1, y1]), ([x1, y1], [x0, y1]), ([x0, y1], [x0, y0])] {
-                    out.push(Seg { a, b, rgba: g });
-                }
-                boxes += 1;
-            }
-            continue;
-        }
-        for p in paths {
-            let pts: Vec<[f32; 2]> = p.pts.iter().filter(|q| q.x.is_finite() && q.y.is_finite()).map(|q| [q.x as f32, q.y as f32]).collect();
-            for w in pts.windows(2) {
-                out.push(Seg { a: w[0], b: w[1], rgba });
-            }
-            if p.closed && pts.len() > 2 {
-                out.push(Seg { a: pts[pts.len() - 1], b: pts[0], rgba });
-            }
+        if shape_segments(s, rgba, &mut out) {
+            boxes += 1;
         }
     }
     (out, boxes)
@@ -192,6 +257,10 @@ mod tests {
         )
     }
 
+    fn back(p: &Project) -> Value {
+        serde_json::from_str(&p.to_text()).unwrap()
+    }
+
     #[test]
     fn reads_a_project_and_turns_shapes_into_lines() {
         let p = Project::parse(&proj("")).ok().unwrap();
@@ -207,16 +276,23 @@ mod tests {
 
     #[test]
     fn shows_only_the_active_bed_and_counts_new_shapes_there() {
-        let mut p = Project::parse(&proj(r#","beds":[{"name":"A","n":1},{"name":"B","n":2}],"activeBed":1"#)).ok().unwrap();
-        assert_eq!(p.range, (1, 3));
+        let mut p = Project::parse(&proj(r#","beds":[{"name":"A","n":1,"mode":"laser"},{"name":"","n":2}],"activeBed":1,"machineMode":"mill""#)).ok().unwrap();
+        assert_eq!((p.beds.len(), p.active), (2, 1));
         assert_eq!(p.shapes()[0]["id"], "b");
-        p.add(vec![json!({"id":"new","type":"line","x":0,"y":0,"w":1,"h":1})]);
+        p.shapes_mut().push(json!({"id":"new","type":"line","x":0,"y":0,"w":1,"h":1}));
         assert_eq!(p.shapes().len(), 3);
-        assert_eq!(p.data["beds"][1]["n"], 3);
-        assert_eq!(p.data["shapes"][3]["id"], "new");
-        // Liste passt nicht zur Anzahl: alles ein Bett (wie die App)
+        let infos = p.infos();
+        assert_eq!((infos[0].name.as_str(), infos[0].n, infos[0].mode.as_str()), ("A", 1, "laser"));
+        assert_eq!((infos[1].name.as_str(), infos[1].n, infos[1].mode.as_str()), ("", 3, "mill"));
+        p.set_active(0);
+        let d = back(&p);
+        assert_eq!(d["beds"][1]["n"], 3);
+        assert_eq!(d["activeBed"], 0);
+        assert_eq!(d["shapes"][3]["id"], "new");
+        // Liste passt nicht zur Anzahl: alles ein Bett, Liste bleibt unangetastet (wie die App beim Öffnen)
         let p = Project::parse(&proj(r#","beds":[{"name":"A","n":7}],"activeBed":0"#)).ok().unwrap();
-        assert_eq!(p.range, (0, 3));
+        assert_eq!((p.beds.len(), p.shapes().len()), (1, 3));
+        assert_eq!(back(&p)["beds"][0]["n"], 7);
     }
 
     #[test]
@@ -224,13 +300,14 @@ mod tests {
         assert!(matches!(Project::parse("{"), Err(LoadError::Broken)));
         assert!(matches!(Project::parse(r#"{"format":"x","shapes":[]}"#), Err(LoadError::Invalid)));
         let p = Project::parse(&proj(r#","nodeGraph":{"keep":true},"machineMode":"laser""#)).ok().unwrap();
-        let back: Value = serde_json::from_str(&p.to_text()).unwrap();
-        assert_eq!(back["nodeGraph"]["keep"], true);
-        assert_eq!(back["machineMode"], "laser");
-        assert_eq!(back["shapes"].as_array().unwrap().len(), 3);
+        let d = back(&p);
+        assert_eq!(d["nodeGraph"]["keep"], true);
+        assert_eq!(d["machineMode"], "laser");
+        assert_eq!(d["shapes"].as_array().unwrap().len(), 3);
         // Felder in derselben Reihenfolge wie vorher, „saved“ am alten Platz oder hinten
-        let keys: Vec<&String> = back.as_object().unwrap().keys().collect();
+        let keys: Vec<&String> = d.as_object().unwrap().keys().collect();
         assert_eq!(keys[..4], ["format", "version", "bed", "shapes"]);
+        assert_eq!(p.file_mode(), "laser");
     }
 
     #[test]
