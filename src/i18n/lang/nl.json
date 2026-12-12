@@ -8763,5 +8763,8 @@
   "nat.setup.hwTip": "Niet in de proefversie: dit schrijft naar de besturing (instellingen of firmware) – gebruik daarvoor de normale app.",
   "nat.setup.note": "Alleen de normale app toont de tekening van het board. Je keuze hier blijft in de proefversie.",
   "nat.img.tooBig": "De afbeelding is te groot ({w} × {h} px). De proefversie leest afbeeldingen tot {max} megapixel.",
-  "nat.img.broken": "Het bestand is geen leesbare afbeelding (PNG, JPG, BMP, GIF of WebP)."
+  "nat.img.broken": "Het bestand is geen leesbare afbeelding (PNG, JPG, BMP, GIF of WebP).",
+  "nat.rlf.preview": "Voorbeeld van boven: licht = hoog.",
+  "nat.c3d.sim": "Simulatie",
+  "nat.c3d.simTip": "Toont de G-code in de simulatie. Er gaat niets naar de machine."
 }

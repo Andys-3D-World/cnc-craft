@@ -8763,5 +8763,8 @@
   "nat.setup.hwTip": "Nicht im Probestück: schreibt in die Steuerung (Einstellungen bzw. Firmware) – dafür die normale App nehmen.",
   "nat.setup.note": "Die Zeichnung des Boards zeigt nur die normale App. Die Wahl hier bleibt im Probestück.",
   "nat.img.tooBig": "Das Bild ist zu groß ({w} × {h} px). Das Probestück liest Bilder bis {max} Megapixel.",
-  "nat.img.broken": "Die Datei ist kein lesbares Bild (PNG, JPG, BMP, GIF oder WebP)."
+  "nat.img.broken": "Die Datei ist kein lesbares Bild (PNG, JPG, BMP, GIF oder WebP).",
+  "nat.rlf.preview": "Vorschau von oben: hell = hoch.",
+  "nat.c3d.sim": "Simulation",
+  "nat.c3d.simTip": "Zeigt den G-Code in der Simulation. Es geht nichts an die Maschine."
 }

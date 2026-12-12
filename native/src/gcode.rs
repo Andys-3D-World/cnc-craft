@@ -152,7 +152,7 @@ impl ActivePost {
         let inch = router && set.inch;
         ActivePost { tool_table: has_table && set.tool_table && !set.split, plain: !rewrite && !inch, inch, def }
     }
-    fn rewrite(&self) -> bool {
+    pub fn rewrite(&self) -> bool {
         self.def.get("rewrite") == Some(&Value::Bool(true))
     }
     fn name(&self) -> String {
@@ -1056,18 +1056,8 @@ impl Job<'_> {
         let fa_min = Some(jobtext::js_number(fa.get("minPct"))).filter(|v| v.is_finite()).map_or(50.0, |v| jsmath::js_round(v).clamp(10.0, 100.0));
         let probe = stored(st, "cnc_craft_probe").filter(Value::is_object).unwrap_or(json!({}));
         let pn = |k: &str, d: f64| probe.get(k).map(|v| jobtext::js_number(Some(v))).filter(|v| v.is_finite()).unwrap_or(d);
-        let (dr_on, dr_min, tc_mode, tc_pos, tc_m6) = (pn("drOn", 0.0), pn("drMin", 60.0), pn("tcMode", 0.0), pn("tcPos", 0.0), pn("tcM6", 0.0));
-        // Werkzeugmagazin mit Wechsler: immer „M6 T<n>“ (magazineStore.ts, je gespeicherter Maschine)
-        let rack = magazine::clean_magazine(&self.magazine_raw()).kind == "rack";
-        // toolChangeGcode: Datei mit Werkzeug-Tabelle immer mit Nummer; das Magazin nur in eigenen Programmen
-        let change = |num: usize| {
-            if table || ((tc_m6 != 0.0 && !tc_m6.is_nan()) || (rack && !foreign)) && num > 0 {
-                format!("M6 T{num} ")
-            } else {
-                "M0 ".into()
-            }
-        };
-        let changes: Vec<String> = (0..=tools.items.len()).map(change).collect();
+        let (dr_on, dr_min, tc_mode, tc_pos) = (pn("drOn", 0.0), pn("drMin", 60.0), pn("tcMode", 0.0), pn("tcPos", 0.0));
+        let changes: Vec<String> = (0..=tools.items.len()).map(|n| self.tool_change(n, table, foreign)).collect();
         let inverted = st.get("cnc_craft_spindle_invert").as_deref() == Some("1");
         let warn_keys: Vec<&str> = tx.en_keys().into_iter().filter(|k| k.starts_with("gcw.") || k.starts_with("cut.") || *k == "img.onlyLaser").collect();
         let mut texts = Map::new();
@@ -1117,6 +1107,29 @@ impl Job<'_> {
             Ok(_) => Inner::No("millgcode_make: answer not usable".into()),
             Err(e) => Inner::No(format!("millgcode_make: {e}")),
         }
+    }
+
+    /// Anfang der Wechsel-Zeile (toolChangeGcode(num, "") in toolChange.ts): Datei mit Werkzeug-Tabelle immer mit
+    /// Nummer; „M6 T<n>“ in den Einstellungen oder ein Werkzeugmagazin mit Wechsler (nur eigene Programme), sonst „M0 “
+    pub fn tool_change(&self, num: usize, table: bool, foreign: bool) -> String {
+        let probe = stored(self.settings, "cnc_craft_probe").filter(Value::is_object).unwrap_or(json!({}));
+        let tc_m6 = probe.get("tcM6").map(|v| jobtext::js_number(Some(v))).filter(|v| v.is_finite()).unwrap_or(0.0);
+        // Werkzeugmagazin mit Wechsler: immer „M6 T<n>“ (magazineStore.ts, je gespeicherter Maschine)
+        let rack = magazine::clean_magazine(&self.magazine_raw()).kind == "rack";
+        if table || ((tc_m6 != 0.0 && !tc_m6.is_nan()) || (rack && !foreign)) && num > 0 {
+            format!("M6 T{num} ")
+        } else {
+            "M0 ".into()
+        }
+    }
+
+    /// Die Werkzeuge wie getTools() der App nach dem Öffnen der Zeichnung: Bibliothek, dazu die Werkzeuge der
+    /// Projektdatei (mergeProjectTools). Nummer eines Werkzeugs = Stelle + 1 (toolNumber)
+    pub fn tools_now(&self) -> Vec<Value> {
+        let mut all: Vec<Value> = self.project.beds.iter().flatten().cloned().collect();
+        let mut tools = tool_lib(self.settings, self.tx);
+        tools.merge(tool_incoming(self.project.data.get("tools")), "tools", "t", &mut all, &["toolId", "cutData.toolId"]);
+        tools.items
     }
 
     /// Gespeichertes Magazin der gewählten Maschine (magazine() in magazineStore.ts, machineKey in placesStore.ts)
