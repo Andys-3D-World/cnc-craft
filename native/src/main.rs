@@ -317,12 +317,21 @@ mod rotarystock;
 #[allow(dead_code)]
 mod twosidedjob;
 
+// Bilder (picture.rs): Gravur-Rechnung, Bild-Rechnungen des Fensters und Nachzeichnen wie die App
+#[path = "../../src-tauri/src/imgraster.rs"]
+#[allow(dead_code)]
+mod imgraster;
+#[path = "../../src-wasm/imgextra.rs"]
+#[allow(dead_code)]
+mod imgextra;
+
 mod edit;
 mod editcmd;
 mod editcmd2;
 mod editwin;
 mod editwin2;
 mod gcode;
+mod gcodeimage;
 mod gcodesteps;
 // Text-Werkzeug: Systemschriften (nur gefundene Dateien) und die Tabelle der mitgelieferten Schriften
 #[path = "../../src-tauri/src/fonts.rs"]

@@ -16,7 +16,7 @@ use crate::project::{is_back, Project, MM_TO_PX};
 use crate::settings::Settings;
 use crate::texts::Texts;
 use crate::{cutdata, gcodefinish, gcodelines, jobtext, jsmath, keepout, lasergcode, laserjob, layercuts, magazine, millgcode, milljob};
-use crate::{gcodesteps, plasmagcode, plasmajob, posts, shapes, stockgrid, twosided};
+use crate::{gcodeimage, gcodesteps, plasmagcode, plasmajob, posts, shapes, stockgrid, twosided};
 use serde_json::{json, Map, Number, Value};
 use unicode_normalization::UnicodeNormalization;
 
@@ -258,7 +258,7 @@ pub fn js_roundtrip(v: Value) -> Value {
     }
 }
 /// Wahrheitswert wie in JavaScript (`if (v)`)
-fn truthy(v: Option<&Value>) -> bool {
+pub(crate) fn truthy(v: Option<&Value>) -> bool {
     match v {
         None | Some(Value::Null) => false,
         Some(Value::Bool(b)) => *b,
@@ -586,6 +586,8 @@ struct Extra {
     table: bool,
     /// zweiseitig: Material unter der Oberseite je Form-Kennung (Zwiebelhaut), sonst null
     stock_under: Value,
+    /// Laser: Quellbilder der Bild-Formen
+    sources: gcodeimage::Sources,
 }
 
 /// Antwort des G-Code-Teils (RustInner in cam.ts)
@@ -724,8 +726,14 @@ impl Job<'_> {
         let n_skipped = skipped.iter().filter(|&&x| x).count();
         let all_skipped = n_skipped > 0 && n_skipped == shapes.len();
         let used: Vec<Value> = shapes.iter().zip(&skipped).filter(|(_, &k)| !k).map(|(s, _)| s.clone()).collect();
-        if laser && used.iter().any(|s| str_of(s, "type") == Some("image")) {
-            return Err(Refusal::Images);
+        // Bildgravur: nur Bilder, deren Punkte genau wie im Fenster feststehen (gcodeimage.rs); Quellbild einmal je src
+        let mut sources = gcodeimage::Sources::new();
+        if laser {
+            for s in used.iter().filter(|s| str_of(s, "type") == Some("image")) {
+                if gcodeimage::check(s, &mut sources).is_err() {
+                    return Err(Refusal::Images);
+                }
+            }
         }
 
         // ---- eigene Zeilen, Umrichter über M8
@@ -749,7 +757,7 @@ impl Job<'_> {
             Some(t) if !t.pins.is_empty() => used.iter().chain(&t.pins).cloned().collect(),
             _ => used.clone(),
         };
-        let extra = Extra { foreign, table, stock_under: two.as_ref().map_or(Value::Null, |t| t.stock_under.clone()) };
+        let extra = Extra { foreign, table, stock_under: two.as_ref().map_or(Value::Null, |t| t.stock_under.clone()), sources };
         let inner = self.inner(&mode, &for_inner, &tools, &layers, &cuts, own.as_ref().and_then(|o| o.as_ref().ok()), &extra);
         let mut made = Made::default();
         let (mut g, sections) = match inner {
@@ -921,8 +929,25 @@ impl Job<'_> {
                 "lgc.zDown", "lgc.leadIn", "gc.tab", "lgc.zBack", "lgc.airOff", "lgc.laserOff", "gc.park", "gc.end", "gc.avoid", "lgc.layer", "lgc.image"];
             const WARN: [&str; 6] = ["lgw.openNoFill", "lgw.ringRest", "lgw.tooManyLines", "lgw.zStep", "cut.startInTab", "tcard.w.zJob"];
             let modes = ["line", "fill", "fill+line"].map(|m| format!("laser.mode.{m}"));
+            // Bilder: die gerasterten Punkte bleiben hier (Rohdaten für lasergcode), laser_job bekommt nur ihre Maße
+            let mut blobs: std::collections::HashMap<usize, Vec<u8>> = std::collections::HashMap::new();
+            let mut sent = Vec::with_capacity(shapes.len());
+            for (i, s) in shapes.iter().enumerate() {
+                if str_of(s, "type") != Some("image") {
+                    sent.push(s.clone());
+                    continue;
+                }
+                match gcodeimage::prepare(s, &extra.sources) {
+                    Ok(Some((small, blob))) => {
+                        blobs.insert(i, blob);
+                        sent.push(small);
+                    }
+                    Ok(None) => return Inner::No("an image is not loaded yet".into()),
+                    Err(e) => return Inner::No(e),
+                }
+            }
             let args = json!({
-                "shapes": shapes, "layers": layers.items, "active": layers.active.map(|i| layers.items[i].clone()), "settings": settings, "bed": bed,
+                "shapes": sent, "layers": layers.items, "active": layers.active.map(|i| layers.items[i].clone()), "settings": settings, "bed": bed,
                 "tmm": map(&TEXTS, &|k| tx.raw(k)),
                 "t": Value::Object(modes.iter().map(|k| (k.clone(), json!(tx.raw(k)))).collect()),
                 "warnTexts": map(&WARN, &|k| tx.raw(k)),
@@ -939,9 +964,10 @@ impl Job<'_> {
                 let between: Vec<String> = std::iter::once(o.notes[0].clone()).chain(o.between.iter().cloned()).chain(std::iter::once(o.notes[1].clone())).collect();
                 job["between"] = json!(between);
             }
+            let data: Vec<u8> = r["blobOrder"].as_array().map(Vec::as_slice).unwrap_or(&[]).iter().filter_map(|i| i.as_u64().and_then(|i| blobs.get(&(i as usize)))).flatten().copied().collect();
             let out = serde_json::from_value::<lasergcode::Job>(js_roundtrip(job))
                 .map_err(|e| e.to_string())
-                .and_then(|j| lasergcode::generate(&j, &[]))
+                .and_then(|j| lasergcode::generate(&j, &data))
                 .and_then(|o| serde_json::to_value(o).map_err(|e| e.to_string()));
             return match out {
                 Ok(o) if some_text(&o["gcode"]) => Inner::Ok(o["gcode"].as_str().map(String::from), warn_texts(o.get("warnings"), tx), vec![]),
@@ -1315,7 +1341,10 @@ mod tests {
         // andere Steuerungen und Zoll: nur die Datei (Zwillinge mill-post-*)
         assert_eq!(run(&proj("mill", ""), &[("cnc_craft_post", r#"{"id":"linuxcnc"}"#)]), None);
         let image = r#",{"type":"image","x":0,"y":0,"w":20,"h":20,"img":{}}"#;
+        // Bildgravur: nur PNG-Bilder wie aus der App (Zwillinge laser-image-*); ohne Bild, JPEG oder Maske weiter abgelehnt
         assert_eq!(run(&proj("laser", image), &[]), Some(Refusal::Images));
+        let jpeg = image.replace(r#""img":{}"#, r#""img":{"src":"data:image/jpeg;base64,/9j/","raster":{"method":"jarvis"}}"#);
+        assert_eq!(run(&proj("laser", &jpeg), &[]), Some(Refusal::Images));
         // Fräse: Bilder werden weggelassen und gemeldet
         assert_eq!(run(&proj("mill", image), &[]), None);
         let two = format!(

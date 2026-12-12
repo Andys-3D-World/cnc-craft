@@ -30,6 +30,11 @@ serialport = "4"
 # Text-Werkzeug: Umrisse der Buchstaben aus der Schrift (gleiche Version wie src-tauri, dort fonts.rs)
 ttf-parser = "0.25"
 
+# Bilder: Dateien lesen (PNG, JPG, BMP, GIF, WebP) und als Daten-URL speichern (picture.rs); Rechnung imgraster.rs wie die App
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp", "gif", "webp"] }
+base64 = "0.22"
+rayon = "1"
+
 [profile.release]
 opt-level = 3
 

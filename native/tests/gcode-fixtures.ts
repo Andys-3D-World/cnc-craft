@@ -13,6 +13,7 @@ import ts from "typescript";
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { dirname, resolve as pathResolve } from "node:path";
+import { deflateSync, inflateSync } from "node:zlib";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 type Settings = Record<string, string>;
@@ -73,6 +74,95 @@ const rack: Settings = {
   cnc_craft_magazine: JSON.stringify({ "m1|Router": { kind: "rack", slots: [] } }),
   cnc_craft_stock_mill: stockPlate(),
 };
+// ------------------------------------------------------------------ pictures for the image engraving (PNG like the app saves them)
+const crcTable = Array.from({ length: 256 }, (_, n) => { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; return c >>> 0; });
+const crc32 = (b: Uint8Array) => { let c = 0xffffffff; for (const x of b) c = crcTable[(c ^ x) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+/** a fixed picture (no randomness): color type 2 RGB, 6 RGBA (opaque) or 3 palette; rows use the five PNG filters in turn */
+function pngUrl(w: number, h: number, color: 2 | 3 | 6, pix: (x: number, y: number) => [number, number, number]): string {
+  const bpp = color === 6 ? 4 : color === 2 ? 3 : 1;
+  const palette: number[][] = [], index = new Map<string, number>();
+  const rows: Uint8Array[] = [];
+  for (let y = 0; y < h; y++) {
+    const row = new Uint8Array(w * bpp);
+    for (let x = 0; x < w; x++) {
+      const [r, g, b] = pix(x, y).map(v => Math.max(0, Math.min(255, Math.round(v))));
+      if (color === 3) {
+        const k = `${r},${g},${b}`;
+        if (!index.has(k)) { index.set(k, palette.length); palette.push([r, g, b]); }
+        row[x] = index.get(k)!;
+      } else row.set(color === 6 ? [r, g, b, 255] : [r, g, b], x * bpp);
+    }
+    rows.push(row);
+  }
+  const raw: number[] = [];
+  rows.forEach((row, y) => {
+    const f = y % 5, prev = rows[y - 1] ?? new Uint8Array(row.length);
+    raw.push(f);
+    for (let i = 0; i < row.length; i++) {
+      const a = i >= bpp ? row[i - bpp] : 0, b = prev[i], c = i >= bpp ? prev[i - bpp] : 0;
+      const p = a + b - c, pa = Math.abs(p - a), pb = Math.abs(p - b), pc = Math.abs(p - c);
+      const pred = f === 0 ? 0 : f === 1 ? a : f === 2 ? b : f === 3 ? (a + b) >> 1 : pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+      raw.push((row[i] - pred) & 255);
+    }
+  });
+  const out: number[] = [137, 80, 78, 71, 13, 10, 26, 10];
+  const chunk = (kind: string, data: Uint8Array | number[]) => {
+    const body = new Uint8Array([...Buffer.from(kind, "latin1"), ...data]);
+    out.push(...[24, 16, 8, 0].map(s => (data.length >>> s) & 255), ...body, ...[24, 16, 8, 0].map(s => (crc32(body) >>> s) & 255));
+  };
+  chunk("IHDR", [...[24, 16, 8, 0].map(s => (w >>> s) & 255), ...[24, 16, 8, 0].map(s => (h >>> s) & 255), 8, color, 0, 0, 0]);
+  chunk("sRGB", [0]); // like the app's PNGs (WebKit writes sRGB and an eXIf without a turn)
+  chunk("eXIf", [77, 77, 0, 42, 0, 0, 0, 8, 0, 1, 1, 18, 0, 3, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 0]);
+  if (color === 3) chunk("PLTE", palette.flat());
+  chunk("IDAT", deflateSync(Buffer.from(raw)));
+  chunk("IEND", []);
+  return "data:image/png;base64," + Buffer.from(out).toString("base64");
+}
+/** PNG (8 bit, not interlaced) → RGBA, as drawImage + getImageData give it for an opaque sRGB picture */
+function pngRgba(url: string): { rgba: Uint8ClampedArray; w: number; h: number } {
+  const b = Buffer.from(url.split(",")[1], "base64");
+  let i = 8, w = 0, h = 0, color = 0, plte: Buffer | null = null;
+  const idat: Buffer[] = [];
+  while (i < b.length) {
+    const n = b.readUInt32BE(i), kind = b.toString("latin1", i + 4, i + 8), d = b.subarray(i + 8, i + 8 + n);
+    if (kind === "IHDR") { w = d.readUInt32BE(0); h = d.readUInt32BE(4); color = d[9]; if (d[8] !== 8 || d[12] !== 0) throw new Error("png: only 8 bit, not interlaced"); }
+    if (kind === "PLTE") plte = d;
+    if (kind === "IDAT") idat.push(d);
+    i += 12 + n;
+  }
+  const bpp = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 }[color as 0 | 2 | 3 | 4 | 6]!, stride = w * bpp;
+  const raw = inflateSync(Buffer.concat(idat)), px = new Uint8Array(stride * h);
+  for (let y = 0; y < h; y++) {
+    const f = raw[y * (stride + 1)];
+    for (let x = 0; x < stride; x++) {
+      const a = x >= bpp ? px[y * stride + x - bpp] : 0, up = y ? px[(y - 1) * stride + x] : 0, c = x >= bpp && y ? px[(y - 1) * stride + x - bpp] : 0;
+      const p = a + up - c, pa = Math.abs(p - a), pb = Math.abs(p - up), pc = Math.abs(p - c);
+      const pred = f === 0 ? 0 : f === 1 ? a : f === 2 ? up : f === 3 ? (a + up) >> 1 : pa <= pb && pa <= pc ? a : pb <= pc ? up : c;
+      px[y * stride + x] = (raw[y * (stride + 1) + 1 + x] + pred) & 255;
+    }
+  }
+  const rgba = new Uint8ClampedArray(w * h * 4);
+  for (let k = 0; k < w * h; k++) {
+    const q = px.subarray(k * bpp, k * bpp + bpp);
+    const [r, g, bl, al] = color === 0 ? [q[0], q[0], q[0], 255] : color === 4 ? [q[0], q[0], q[0], q[1]] : color === 2 ? [q[0], q[1], q[2], 255]
+      : color === 6 ? [q[0], q[1], q[2], q[3]] : [plte![q[0] * 3], plte![q[0] * 3 + 1], plte![q[0] * 3 + 2], 255];
+    rgba.set([r, g, bl, al], k * 4);
+  }
+  return { rgba, w, h };
+}
+/** image shape (corners bottom left, bottom right, top right, top left in world pixels) */
+const picture = (id: string, src: string, pw: number, ph: number, corners: [number, number][], img: Record<string, unknown>, extra: Record<string, unknown> = {}) => {
+  const pts = corners.map(([x, y]) => pt(x, y)), xs = pts.map(p => p.x), ys = pts.map(p => p.y);
+  const x = Math.min(...xs), y = Math.min(...ys);
+  return { id, type: "image", points: pts, x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y, rotation: 0, millingMode: "on-line", millingDepth: -2, source: id + ".png",
+    img: { src, pw, ph, preset: "custom", raster: { method: "jarvis", threshold: 0.5, cell: 6, angle: 0 },
+      adjust: { black: 0, white: 1, gamma: 1, brightness: 0, contrast: 0, sharpen: 0, denoise: 0, invert: false }, interval: 0.2, minPower: 0, overscan: 2, ...img }, ...extra };
+};
+const face = pngUrl(48, 32, 2, (x, y) => { const d = Math.hypot(x - 24, y - 16); return [255 - d * 9, 200 - x * 3, 40 + y * 6]; });
+const stripes = pngUrl(30, 30, 6, (x, y) => (((x >> 2) + (y >> 3)) % 2 ? [20, 20, 20] : [235, 240, 230]));
+const logo = pngUrl(40, 20, 3, (x, y) => (Math.abs(x - 20) + Math.abs(y - 10) < 9 ? [0, 0, 0] : x < 4 ? [128, 128, 128] : [255, 255, 255]));
+const box = (x: number, y: number, w: number, h: number): [number, number][] => [[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
+
 const image = { id: "i1", type: "image", x: 200, y: 200, w: 40, h: 30, rotation: 0, img: { src: "", raster: { method: "dither" } } };
 const rectOut = poly("r1", rectPts(20, 20, 80, 60), true, "outside", { millingDepth: -3 });
 const CASES: Case[] = [
@@ -163,6 +253,19 @@ const CASES: Case[] = [
   { name: "mill-two-sided-top-de", lang: "de", settings: { ...custom }, project: project("mill", [
     circle("f3", 100, 80, 20, "outside", { millingDepth: -6 }), circle("b3", 100, 80, 10, "pocket", { millingDepth: -15, side: "back" })],
     { beds: [{ name: "Zweiseitig", done: false, n: 2, mode: "mill", twoSided: { on: true, flip: "fb", zRef: "top", stock: { x: 50, y: 30, w: 100, h: 100 }, thickness: 20, pinsOn: false } }], activeBed: 0 }) },
+  // laser image engraving: PNG sources as the app saves them (the browser decodes them exactly; JPEG and masks stay refused)
+  { name: "laser-image-jarvis", lang: "en", settings: {}, project: project("laser", [
+    poly("v1", rectPts(5, 5, 40, 30), true, "outside", { laserLayerId: "L1" }), picture("p1", face, 48, 32, box(50, 20, 24, 16), {})]) },
+  { name: "laser-image-gray-de", lang: "de", settings: custom, project: project("laser", [
+    picture("p2", face, 48, 32, box(30, 30, 36, 24), { raster: { method: "gray", threshold: 0.5, cell: 6, angle: 0 }, minPower: 12, overscan: 3, interval: 0.25,
+      adjust: { black: 0.1, white: 0.9, gamma: 1.4, brightness: 5, contrast: 10, sharpen: 20, denoise: 0, invert: false } })]) },
+  { name: "laser-image-threshold-bg", lang: "en", settings: {}, project: project("laser", [
+    picture("p3", stripes, 30, 30, box(10, 60, 30, 30), { raster: { method: "threshold", threshold: 0.4, cell: 6, angle: 0 }, bg: { on: true, tol: 25 }, interval: 0.3 }),
+    picture("p4", logo, 40, 20, box(80, 60, 40, 20), { raster: { method: "floyd", threshold: 0.5, cell: 6, angle: 0 }, adjust: { black: 0, white: 1, gamma: 1, brightness: 0, contrast: 0, sharpen: 0, denoise: 30, invert: true } })]) },
+  { name: "laser-image-turned-bayer", lang: "en", settings: {}, project: project("laser", [
+    picture("p5", logo, 40, 20, [[100, 40], [130, 57.32], [120, 74.64], [90, 57.32]], { raster: { method: "bayer", threshold: 0.5, cell: 6, angle: 0 }, overscan: 0 })]) },
+  { name: "laser-image-halftone", lang: "en", settings: {}, project: project("laser", [
+    picture("p6", face, 48, 32, box(20, 20, 48, 32), { raster: { method: "halftone", threshold: 0.5, cell: 4, angle: 0 }, interval: 0.25 })]) },
 ];
 
 // ------------------------------------------------------------------ one case in this process
@@ -184,6 +287,8 @@ async function runCase(c: Case) {
         let source = ts.transpileModule(readFileSync(fileURLToPath(url), "utf8"), { compilerOptions: { target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.ESNext } }).outputText;
         // the saved machine is loaded by the Rust window (src-ui/mwflow.rs), which does not run here: a setter for it
         if (url.endsWith("/src/ui/machineWizard.ts")) source += "\nexport function __setSaved(m) { saved = m; }\n";
+        // source pictures: the window decodes them with a canvas, here pngRgba (exact for opaque sRGB PNGs)
+        if (url.endsWith("/src/raster/imageShape.ts")) source += "\nexport const __sources = sources;\n";
         // the beds live in the Rust window (src-ui/bedst.rs), which does not run here: two-sided setup and the two sides
         // of the active bed as load_beds leaves them (view: front)
         if (url.endsWith("/src/editor/beds.ts")) source += `
@@ -249,6 +354,12 @@ hiddenShapes = () => __bedFix.back;
   const d = raw ? JSON.parse(raw) : null;
   if (d && Number(d.w) > 0 && Number(d.h) > 0) (await import("../../src/ui/machineWizard.ts") as any).__setSaved({ ...d, id: String(d.id || ""), name: String(d.name || "") });
   ST.setStockBed(active);
+  const { toGray } = await import("../../src/raster/dither.ts");
+  const PICS = (await import("../../src/raster/imageShape.ts") as any).__sources as Map<string, unknown>;
+  for (const s of all) if (s.type === "image" && typeof s.img?.src === "string" && s.img.src.startsWith("data:image/png")) {
+    const { rgba, w, h } = pngRgba(s.img.src);
+    PICS.set(s.img.src, { gray: toGray(rgba, w * h), w, h });
+  }
   (await import("../../src/main.ts") as any).state.shapes = shapes;
   const { withPost } = await import("../../src/post/postExport.ts");
   const cam = await import("../../src/cam.ts");
