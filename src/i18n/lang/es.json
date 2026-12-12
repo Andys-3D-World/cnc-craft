@@ -8755,5 +8755,9 @@
   "nat.date.long": "{d} de {m} de {y}",
   "nat.date.iso": "AAAA-MM-DD",
   "nat.birth.noImages": "Las imágenes propias aún no funcionan en la versión de prueba: use la aplicación normal.",
-  "nat.tileImages": "[Mosaicos] La versión de prueba aún no puede dividir imágenes en mosaicos: quita las imágenes de la selección o divide en la aplicación normal."
+  "nat.tileImages": "[Mosaicos] La versión de prueba aún no puede dividir imágenes en mosaicos: quita las imágenes de la selección o divide en la aplicación normal.",
+  "nat.lib.note": "Los cambios hechos aquí se quedan en la versión de prueba: lee las bibliotecas de la aplicación normal, pero guarda sus propios cambios en un archivo aparte. La aplicación normal no los ve.",
+  "nat.lib.reset": "Valores de la app",
+  "nat.lib.resetTip": "Olvidar los cambios de la versión de prueba en esta biblioteca y volver a mostrar los valores de la aplicación normal",
+  "nat.lib.saveErr": "No se pudo guardar el archivo de la versión de prueba: {e}"
 }

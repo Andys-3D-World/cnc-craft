@@ -8755,5 +8755,9 @@
   "nat.date.long": "{m} {d}, {y}",
   "nat.date.iso": "YYYY-MM-DD",
   "nat.birth.noImages": "Own pictures do not work in the trial version yet – use the normal app for them.",
-  "nat.tileImages": "[Tiles] The trial version cannot split images into tiles yet – take the images out of the selection or split in the normal app."
+  "nat.tileImages": "[Tiles] The trial version cannot split images into tiles yet – take the images out of the selection or split in the normal app.",
+  "nat.lib.note": "Changes here stay in the trial version: it reads the libraries of the normal app but keeps its own changes in a separate file. The normal app does not see them.",
+  "nat.lib.reset": "App values",
+  "nat.lib.resetTip": "Forget the trial version's own changes to this library and show the values of the normal app again",
+  "nat.lib.saveErr": "Could not save the trial version's file: {e}"
 }

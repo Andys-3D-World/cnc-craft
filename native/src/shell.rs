@@ -86,6 +86,7 @@ enum Drag {
 pub enum Page {
     Design,
     Sim,
+    Library,
 }
 
 /// Zustand der Oberfläche (nicht in der Datei)
@@ -214,6 +215,8 @@ impl App {
             }
             // Simulation: alles links vom rechten Feld (das bleibt, mit dem Stopp-Knopf)
             Page::Sim => self.sim_page(ui, Rect::from_min_max(pos2(o.x, top), pos2(x1, full.max.y))),
+            // Bibliothek: ebenso links vom rechten Feld (libtab.rs)
+            Page::Library => self.lib_page(ui, Rect::from_min_max(pos2(o.x, top), pos2(x1, full.max.y))),
         }
         self.header(ui, Rect::from_min_max(o, pos2(full.max.x, top)));
         if page == Page::Design {
@@ -249,7 +252,7 @@ impl App {
             let text = self.tx.t(key);
             let w = 14.0 + 13.0 + 6.0 + text_w(ui, &text, tf.clone()) + 14.0;
             let tr = Rect::from_min_size(pos2(x, r.min.y), vec2(w, 45.0));
-            let page = [Some(Page::Design), Some(Page::Sim), None, None][i];
+            let page = [Some(Page::Design), Some(Page::Sim), Some(Page::Library), None][i];
             let resp = ui.allocate_rect(tr, if page.is_some() { Sense::click() } else { Sense::hover() });
             let on = page == Some(self.st.page);
             if resp.clicked() {

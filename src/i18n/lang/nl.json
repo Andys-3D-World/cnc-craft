@@ -8755,5 +8755,9 @@
   "nat.date.long": "{d} {m} {y}",
   "nat.date.iso": "JJJJ-MM-DD",
   "nat.birth.noImages": "Eigen afbeeldingen werken nog niet in de proefversie – gebruik daarvoor de normale app.",
-  "nat.tileImages": "[Tegels] De proefversie kan afbeeldingen nog niet in tegels delen – haal de afbeeldingen uit de selectie of deel in de normale app."
+  "nat.tileImages": "[Tegels] De proefversie kan afbeeldingen nog niet in tegels delen – haal de afbeeldingen uit de selectie of deel in de normale app.",
+  "nat.lib.note": "Wijzigingen hier blijven in de proefversie: die leest de bibliotheken van de normale app, maar bewaart eigen wijzigingen in een apart bestand. De normale app ziet ze niet.",
+  "nat.lib.reset": "Waarden van de app",
+  "nat.lib.resetTip": "Eigen wijzigingen van de proefversie aan deze bibliotheek vergeten en weer de waarden van de normale app tonen",
+  "nat.lib.saveErr": "Kon het bestand van de proefversie niet opslaan: {e}"
 }
