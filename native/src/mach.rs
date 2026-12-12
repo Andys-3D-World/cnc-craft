@@ -5,13 +5,18 @@
 //! - Stopp tut immer etwas: mit Job `stop_job` (Vorschub-Halt, warten, Reset), ohne Job nach dem Zustand
 //!   (`stop_plan_for` wie rules.rs: Run → Halt + Reset, Hold/Home → Reset, Jog → Jog abbrechen).
 //! - Trennen und Schließen während eines Jobs halten vorher an (wie `close_slots` in lib.rs, bis 2,7 s).
-//! - Nichts startet von selbst: ein Job läuft nur nach `start_job`, das nur der Start-Knopf ruft.
+//! - Nichts startet von selbst: ein Job läuft nur nach `start_job`, das nur der Start-Ablauf (run.rs) ruft.
+//! - Ein gestoppter Ablauf bleibt gestoppt: jeder Stopp, Reset, jedes Trennen und Schließen zählt `stops` hoch
+//!   (stopSignal.ts der App); ein Start, der seitdem noch vorbereitet wurde, sendet nichts mehr.
 //! - Software ist kein Not-Aus.
 use crate::machine::{Emit, Machine, RT_HOLD, RT_JOG_CANCEL, RT_RESET, RT_RESUME};
 use crate::jsmath::{js_num, to_fixed};
 use crate::serial;
 use crate::texts::Texts;
 use serde_json::Value;
+use std::cell::Cell;
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -30,6 +35,32 @@ pub fn stop_plan_for(state: &str) -> &'static str {
 /// nach dem Vorschub-Halt: steht die Maschine (oder ist die Wartezeit um)? (hold_settled in rules.rs)
 pub fn hold_settled(state: &str, waited_ms: f64, max_ms: f64) -> bool {
     state == "Hold:0" || (!state.starts_with("Hold") && !state.starts_with("Run")) || waited_ms >= max_ms
+}
+
+/// Referenzfahrt wie `homeState` in src/machine.ts: nach einem Alarm ist die Lage unsicher, bis wieder referenziert ist
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Home {
+    #[default]
+    Unknown,
+    Pending,
+    Homed,
+    Lost,
+}
+
+/// nächster Stand nach einem Statusbericht (Kopf des Zustands, Firmware ohne Version)
+pub fn next_home(prev: Home, state: &str, firmware: &str) -> Home {
+    match state.split(':').next().unwrap_or("") {
+        "Alarm" => Home::Lost,
+        // FluidNC meldet „Home“: auch eine Fahrt, die nicht von hier kam, zählt – nach einem Alarm aber nicht
+        "Home" if prev == Home::Unknown && firmware == "FluidNC" => Home::Pending,
+        "Idle" if prev == Home::Pending => Home::Homed,
+        _ => prev,
+    }
+}
+
+/// `$H` (alle Achsen) geschickt? (noteHomeCommand in src/machine.ts: /^\s*\$H\s*$/i)
+fn is_home_command(line: &str) -> bool {
+    line.trim().eq_ignore_ascii_case("$H")
 }
 
 /// Zustand wie die App ihn zeigt: "Hold:0", "Idle" …
@@ -76,6 +107,17 @@ pub struct Link {
     pub alarm: Option<i64>,
     pub job: Option<JobState>,
     pub last_status: Option<Instant>,
+    /// Einstellungen der Steuerung ($$), wie gemeldet ("$130" → "300.000"); beim Verbinden leer
+    pub settings: HashMap<String, String>,
+    /// `$$` vom Start-Ablauf unterwegs: (Nummer der Zeile, Antwort da?). Solange kommen die Einstellungen nicht in die
+    /// Konsole (wie sendAndWait("$$", …, quiet) in der App)
+    read: Option<(u64, bool)>,
+    /// Referenzfahrt (für die Maschinengrenzen)
+    home: Cell<Home>,
+    /// so oft wurde gestoppt, zurückgesetzt, getrennt oder geschlossen
+    stops: AtomicU64,
+    /// zuletzt beendeter Job: (bestätigte Zeilen, alle) – für die Anzeige danach
+    pub last_done: Option<(usize, usize)>,
 }
 
 impl Default for Link {
@@ -96,6 +138,11 @@ impl Default for Link {
             alarm: None,
             job: None,
             last_status: None,
+            settings: HashMap::new(),
+            read: None,
+            home: Cell::new(Home::Unknown),
+            stops: AtomicU64::new(0),
+            last_done: None,
         }
     }
 }
@@ -113,6 +160,21 @@ impl Link {
         self.conn.as_ref().is_some_and(|m| m.has_job())
     }
 
+    /// Stand des Stopp-Zählers (stopCount in der App)
+    pub fn stops(&self) -> u64 {
+        self.stops.load(Ordering::SeqCst)
+    }
+
+    /// vor allem anderen in Stopp, Reset, Trennen, Schließen (noteStop in der App)
+    fn note_stop(&self) {
+        self.stops.fetch_add(1, Ordering::SeqCst);
+    }
+
+    /// Lage nach einem Alarm unsicher (homeState "lost")
+    pub fn home_lost(&self) -> bool {
+        self.home.get() == Home::Lost
+    }
+
     fn emitter(&self, repaint: Arc<dyn Fn() + Send + Sync>) -> Emit {
         let tx = self.tx.clone();
         let st = self.shared_state.clone();
@@ -128,15 +190,31 @@ impl Link {
         })
     }
 
-    /// verbinden: USB-Port oder "tcp://host:port" (WLAN/Netz). Eine alte Verbindung wird vorher sicher beendet.
-    pub fn connect(&mut self, target: &str, baud: u32, repaint: Arc<dyn Fn() + Send + Sync>) -> Result<(), String> {
+    /// alte Verbindung sicher beenden, alles Gemeldete vergessen
+    fn fresh(&mut self, repaint: Arc<dyn Fn() + Send + Sync>) -> Emit {
         self.close();
         // neuer Kanal: späte Nachrichten der alten Verbindung (z. B. „getrennt“) treffen die neue nicht
         let (tx, rx) = channel();
         (self.tx, self.rx) = (tx, rx);
         self.shared_state = Arc::new(Mutex::new(String::new()));
         (self.mpos, self.wpos, self.feed, self.spindle, self.firmware, self.alarm, self.last_status) = (None, None, None, None, None, None, None);
-        let emit = self.emitter(repaint);
+        (self.read, self.last_done) = (None, None);
+        self.settings.clear();
+        self.home.set(Home::Unknown);
+        self.emitter(repaint)
+    }
+
+    /// Für Tests: ein simuliertes Board statt eines Ports
+    #[cfg(test)]
+    pub fn attach(&mut self, reader: Box<dyn std::io::Read + Send>, writer: Box<dyn std::io::Write + Send>) {
+        let emit = self.fresh(Arc::new(|| {}));
+        self.conn = Some(Machine::start(reader, writer, emit));
+        self.target = "test".into();
+    }
+
+    /// verbinden: USB-Port oder "tcp://host:port" (WLAN/Netz). Eine alte Verbindung wird vorher sicher beendet.
+    pub fn connect(&mut self, target: &str, baud: u32, repaint: Arc<dyn Fn() + Send + Sync>) -> Result<(), String> {
+        let emit = self.fresh(repaint);
         let m = match target.strip_prefix("tcp://") {
             Some(addr) => serial::open_machine_tcp(addr, emit)?,
             None => serial::open_machine(target, baud, emit)?,
@@ -148,6 +226,7 @@ impl Link {
 
     /// Verbindung beenden; läuft ein Job, vorher anhalten (Vorschub-Halt, dann Reset) – das Warten läuft nebenher
     pub fn close(&mut self) {
+        self.note_stop();
         if let Some(m) = self.conn.take() {
             if m.is_alive() && m.has_job() {
                 let _ = m.stop_job();
@@ -162,10 +241,12 @@ impl Link {
         self.job = None;
         self.state.clear();
         (self.mpos, self.wpos, self.feed, self.spindle, self.firmware, self.alarm) = (None, None, None, None, None, None);
+        self.read = None;
     }
 
     /// beim Beenden des Programms: wie `close`, aber wartet, bis der Halt angekommen ist
     pub fn close_blocking(&mut self) {
+        self.note_stop();
         if let Some(m) = self.conn.take() {
             if m.is_alive() && m.has_job() {
                 let _ = m.stop_job();
@@ -196,16 +277,34 @@ impl Link {
                     if !self.state.starts_with("Alarm") {
                         self.alarm = None;
                     }
+                    let fw = self.firmware.as_deref().and_then(|f| f.split_whitespace().next()).unwrap_or("");
+                    self.home.set(next_home(self.home.get(), &self.state, fw));
                 }
                 "machine-welcome" => {
                     self.firmware = v["firmware"].as_str().map(|f| format!("{f} {}", v["version"].as_str().unwrap_or("")).trim().to_string());
                     out.push(v["raw"].as_str().unwrap_or("").to_string());
                 }
-                "machine-line" => match v["kind"].as_str() {
-                    Some("msg") | Some("text") | Some("setting") => out.push(v["text"].as_str().unwrap_or("").to_string()),
-                    Some("error") => out.push(tx.tv("m.error", &[("code", num(&v["code"])), ("text", err_text(&v["code"]))])),
-                    _ => {}
-                },
+                "machine-line" => {
+                    // Antwort auf das `$$` des Start-Ablaufs: alle Einstellungen davor sind schon da
+                    if let Some((id, done)) = self.read.as_mut() {
+                        if matches!(v["kind"].as_str(), Some("ok" | "error" | "timeout")) && v["id"].as_u64() == Some(*id) {
+                            *done = true;
+                        }
+                    }
+                    match v["kind"].as_str() {
+                        Some("setting") => {
+                            if let (Some(k), Some(val)) = (v["key"].as_str(), v["value"].as_str()) {
+                                self.settings.insert(k.chars().take(16).collect(), val.chars().take(200).collect());
+                            }
+                            if self.read.is_none() {
+                                out.push(v["text"].as_str().unwrap_or("").to_string());
+                            }
+                        }
+                        Some("msg") | Some("text") => out.push(v["text"].as_str().unwrap_or("").to_string()),
+                        Some("error") => out.push(tx.tv("m.error", &[("code", num(&v["code"])), ("text", err_text(&v["code"]))])),
+                        _ => {}
+                    }
+                }
                 "machine-alarm" => {
                     self.alarm = v["code"].as_i64();
                     let k = format!("grbl.alarm.{}", num(&v["code"]));
@@ -223,6 +322,8 @@ impl Link {
                 }
                 "machine-job-done" => {
                     self.job = None;
+                    let n = |k: &str| v[k].as_u64().unwrap_or(0) as usize;
+                    self.last_done = Some((n("acked"), n("total")));
                     if v["aborted"].as_bool() == Some(true) {
                         let r = format!("m.reason.{}", v["reason"].as_str().unwrap_or("stopped"));
                         let reason = if tx.has_key(&r) { tx.t(&r) } else { v["reason"].as_str().unwrap_or("").chars().take(40).collect() };
@@ -232,6 +333,8 @@ impl Link {
                     }
                 }
                 "machine-disconnected" => {
+                    self.note_stop();
+                    self.read = None;
                     self.conn = None;
                     self.job = None;
                     self.state.clear();
@@ -254,11 +357,39 @@ impl Link {
             return Err("job".into());
         }
         let l: String = line.chars().filter(|c| !c.is_control()).take(250).collect();
-        m.send_line(l.trim()).map(|_| ())
+        m.send_line(l.trim())?;
+        if is_home_command(&l) {
+            self.home.set(Home::Pending);
+        }
+        Ok(())
+    }
+
+    /// Einstellungen frisch lesen (`$$`) für den Start-Ablauf – kommt ohne Warten zurück; die Antwort sammelt `poll`
+    /// (`settings`, `settings_answered`). Die alten Werte gelten ab jetzt als unbekannt. Nicht während eines Jobs.
+    pub fn read_settings(&mut self) -> Result<u64, String> {
+        let m = self.m()?;
+        if m.has_job() {
+            return Err("job".into());
+        }
+        let id = m.send_line("$$")?;
+        self.settings.clear();
+        self.read = Some((id, false));
+        Ok(id)
+    }
+
+    /// Ist die Antwort ("ok"/"error") auf das `$$` mit dieser Nummer da?
+    pub fn settings_answered(&self, id: u64) -> bool {
+        self.read == Some((id, true))
+    }
+
+    /// Lesen vorbei (Antwort da, Zeit um oder abgebrochen): spätere Einstellungen gehen wieder in die Konsole
+    pub fn end_read(&mut self) {
+        self.read = None;
     }
 
     /// Stopp: tut immer etwas, was zum Zustand passt
     pub fn stop(&self) -> Result<(), String> {
+        self.note_stop();
         let m = self.m()?;
         if m.has_job() {
             return m.stop_job();
@@ -306,10 +437,11 @@ impl Link {
         }
     }
 
-    /// Job starten – NUR vom Start-Knopf (kommt mit dem Auftrag-Reiter)
-    #[allow(dead_code)]
-    pub fn start_job(&self, lines: Vec<String>) -> Result<usize, String> {
-        self.m()?.start_job(lines)
+    /// Job starten – NUR aus dem Start-Ablauf (run.rs, nach den Prüfungen und der Checkliste)
+    pub fn start_job(&mut self, lines: Vec<String>) -> Result<usize, String> {
+        let n = self.m()?.start_job(lines)?;
+        self.last_done = None;
+        Ok(n)
     }
 
     /// Joggen sofort abbrechen (0x85); im Job nichts (dort gilt Stopp)
@@ -323,6 +455,7 @@ impl Link {
 
     /// Reset (Strg-X): stoppt alles sofort, Spindel/Laser aus
     pub fn reset(&self) -> Result<(), String> {
+        self.note_stop();
         self.m()?.realtime(RT_RESET)
     }
 
@@ -333,6 +466,8 @@ impl Link {
         if m.has_job() {
             return Err("job".into());
         }
+        // der Reset darin beendet auch einen Start, der gerade vorbereitet wird
+        self.note_stop();
         m.realtime(RT_RESET)?;
         let m2 = m.clone();
         std::thread::spawn(move || {
@@ -444,6 +579,36 @@ mod tests {
         // ohne Bettgrenze (eigener Nullpunkt) bleibt der Schritt
         assert_eq!(clamp_jog([295.0, 10.0, 0.0], [10.0, 0.0, 0.0], 0.0, 0.0), ([10.0, 0.0, 0.0], vec![]));
         assert_eq!(clamp_jog([0.1234, 0.0, 0.0], [-1.0, 0.0, 0.0], w, h).0[0], -0.123);
+    }
+
+    #[test]
+    fn home_state_like_the_app() {
+        use Home::*;
+        assert_eq!(next_home(Unknown, "Idle", "GRBL"), Unknown);
+        assert_eq!(next_home(Pending, "Run", "GRBL"), Pending);
+        assert_eq!(next_home(Pending, "Idle", "GRBL"), Homed);
+        assert_eq!(next_home(Homed, "Alarm:1", "GRBL"), Lost);
+        assert_eq!(next_home(Lost, "Idle", "GRBL"), Lost);
+        assert_eq!(next_home(Lost, "Home", "FluidNC"), Lost);
+        assert_eq!(next_home(Unknown, "Home", "FluidNC"), Pending);
+        assert_eq!(next_home(Unknown, "Home", "GRBL"), Unknown);
+        assert!(is_home_command(" $h ") && !is_home_command("$HX") && !is_home_command("$H Y"));
+    }
+
+    /// jeder Stopp zählt – auch ohne Verbindung, und Trennen und Schließen ebenso (ein gestoppter Ablauf bleibt gestoppt)
+    #[test]
+    fn every_stop_counts() {
+        let mut l = Link::default();
+        let n = l.stops();
+        let _ = l.stop();
+        let _ = l.reset();
+        l.close();
+        l.close_blocking();
+        assert_eq!(l.stops(), n + 4);
+        let emit = l.emitter(Arc::new(|| {}));
+        emit("machine-disconnected", "{}".into());
+        let _ = l.poll(&Texts::new("en"));
+        assert_eq!(l.stops(), n + 5);
     }
 
     #[test]

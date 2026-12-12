@@ -1,0 +1,1161 @@
+//! „ZUR MASCHINE“ UND „START“ IM PROBESTÜCK – alle Entscheidungen ohne Fenster, damit sie prüfbar sind (wie
+//! `stop_plan_for` in mach.rs). Das Fenster (runui.rs) zeigt nur die Checkliste und schreibt die Zeilen in die Konsole.
+//!
+//! Laden wie die App (`build_job` in src-ui/jobflow.rs, `jr_load_text` in src-ui/jobrun.rs): Prüfung des G-Codes
+//! (gcodelint.rs, Meldung job.lintWarn), Umrichter über M8 (spindlestart.rs), nur Zeilen mit Befehl (src/jobLines.ts).
+//! Anders als die App wandelt das Probestück Bohrzyklen schon beim Laden um (cycles.rs); geht das nicht, ist nichts
+//! geladen. Laden schickt NIE etwas an die Maschine.
+//!
+//! Start in der Reihenfolge von `start` in src-ui/jobrun.rs, nur GRBL-Familie, ohne Fortsetzen, Höhenkarte und Magazin:
+//!  1. Job läuft schon → stream.alreadyRunning
+//!  2. nichts geladen → stream.noGcode
+//!  3. Zeichnung seit dem Laden geändert → job.staleText (okToStart der App; hier ohne „alte Fassung starten“)
+//!  4. nicht verbunden → conn.connectFirst (die App liefe dann als Vorführung; das Probestück nicht)
+//!  5. keine GRBL-Familie → nat.run.grblOnly (die Verbindung spricht nur GRBL)
+//!  6. Alarm → m.unlockFirst
+//!  7. nicht im Stillstand → nat.run.notIdle (nur im Probestück: so sind die Einstellungen immer frisch gelesen)
+//!     – hier wird `$$` geschickt; weiter geht es in späteren Bildern, sobald das „ok“ da ist (höchstens READ_WAIT) –
+//!  8. Laser-Modus ($32=1) an Fräse/Drehbank mit M3/M4 → stream.laserModeMill
+//!  9. A-Achse an einer Steuerung ohne A (Ruida/K40/Marlin; bei GRBL nie) → rot.aBlocked
+//! 10. Werkzeugwechsel oder Programmhalt (M6, M0, M1) → nat.run.toolChange (das Probestück kann keinen Wechsel)
+//! 11. Maschinengrenzen (softlimits.rs, Eingaben wie src-ui/startchkw.rs): drüber → ⛔ lim.blocked, kein „Trotzdem
+//!     starten“; nicht prüfbar → ⚠-Hinweise, Start erlaubt
+//! 12. Start-Checkliste (wie src-ui/startlist.rs; Einstellung cnc_craft_start_checklist = "0" → aus)
+//! 13. kurz vor dem Senden alles noch einmal, dazu: kein Stopp seit dem Klick, derselbe Job → `Link::start_job`
+//! Nichts davon ist an einer echten Maschine ausprobiert.
+use crate::gcodelint;
+use crate::grbl;
+use crate::importdxf::parse_float;
+use crate::jsmath::to_fixed;
+use crate::mach::Link;
+use crate::project::Project;
+use crate::softlimits::{self, LimitEnv, LimitOver, ScanStart};
+use crate::spindlestart;
+use crate::texts::Texts;
+use crate::cycles;
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::time::{Duration, Instant};
+
+/// so lange wartet der Start auf die Antwort auf `$$`; danach gelten fehlende Werte als unbekannt
+pub const READ_WAIT: Duration = Duration::from_secs(3);
+/// Einstellung der App: "0" = Start-Checkliste aus (src-ui/startlist.rs)
+pub const CHECKLIST_KEY: &str = "cnc_craft_start_checklist";
+/// Die Verbindung des Probestücks spricht nur GRBL (machine.rs); andere Protokolle hat es nicht
+const PROTOCOL: &str = "grbl";
+
+/// Was eine Entscheidung ergibt
+#[derive(Debug, Clone, PartialEq)]
+pub enum Verdict {
+    Go,
+    /// darf weiter, diese Hinweise vorher in die Konsole
+    Warn(Vec<String>),
+    /// darf nicht starten: diese Zeilen in die Konsole (die letzte sagt, warum)
+    Refuse(Vec<String>),
+}
+
+// ------------------------------------------------------------------ Laden
+
+/// Bleibt ohne Kommentare etwas zum Senden übrig? (hasCommand in src/jobLines.ts)
+pub fn has_command(line: &str) -> bool {
+    let l = line.trim();
+    if l.is_empty() || l.starts_with('%') || l.starts_with(';') {
+        return false;
+    }
+    if !l.starts_with('(') {
+        return true;
+    }
+    // /\([^)]*(?:\)|$)/g weg: eine nicht geschlossene Klammer nimmt den Rest der Zeile mit
+    let mut rest = String::new();
+    let mut inside = false;
+    for c in l.chars() {
+        match c {
+            ')' if inside => inside = false,
+            _ if inside => {}
+            '(' => inside = true,
+            c => rest.push(c),
+        }
+    }
+    let rest = rest.split(';').next().unwrap_or("");
+    !rest.replace('%', "").trim().is_empty()
+}
+
+/// Zeilen des Jobs: getrimmt, nur mit Befehl (jobLines in src/jobLines.ts; Text an /\r?\n/ geteilt)
+pub fn job_lines(text: &str) -> Vec<String> {
+    text.split('\n').map(|l| l.strip_suffix('\r').unwrap_or(l).trim().to_string()).filter(|l| has_command(l)).collect()
+}
+
+/// Fingerabdruck der Zeichnung für „passt der Job noch?“ (okToStart): aktives Bett, seine Formen, Bettgröße und die
+/// übrigen Angaben der Datei – ohne die Uhrzeit des Speicherns
+pub fn fingerprint(p: &Project) -> String {
+    let mut d = p.data.clone();
+    d.remove("saved");
+    d.insert("shapes".into(), Value::Array(p.shapes().to_vec()));
+    d.insert("activeBed".into(), p.active.into());
+    d.insert("bedNow".into(), json!(p.bed));
+    serde_json::to_string(&Value::Object(d)).unwrap_or_default()
+}
+
+/// Ein geladener Job
+#[derive(Debug, Clone)]
+pub struct Loaded {
+    /// Kennung dieses Ladens (jedes Laden eine neue)
+    pub id: u64,
+    /// Name wie in der App („aktuelle Zeichnung“); liest bisher nur, wer sich an `on_job_loaded` hängt
+    #[allow(dead_code)]
+    pub name: String,
+    /// Maschinen-Art, für die er gemacht ist (mill, laser, plasma)
+    pub mode: String,
+    /// Zeilen wie geladen (loadedLines der App)
+    pub lines: Vec<String>,
+    /// was gesendet wird: Bohrzyklen in G0/G1 umgewandelt (cycles.rs), sonst dieselben Zeilen
+    pub send: Vec<String>,
+    /// Zeichnung beim Laden (fingerprint)
+    pub print: String,
+}
+
+/// Was zum Laden gehört
+pub struct LoadIn<'a> {
+    /// der G-Code (aus gcode.rs, wie „G-Code speichern“)
+    pub text: &'a str,
+    pub name: &'a str,
+    pub mode: &'a str,
+    pub print: String,
+    /// laserSettings.sMax der App (Prüfung des G-Codes)
+    pub s_max: f64,
+    /// Umrichter über M8 (nur Fräse; Standard = nichts zu tun)
+    pub spin: spindlestart::Setting,
+}
+
+/// Prüfung des fertigen G-Codes (warn_if_suspicious in src-ui/jobflow.rs): nur ein Hinweis, nie ein Start
+pub fn lint_warning(text: &str, mode: &str, s_max: f64, tx: &Texts) -> Option<String> {
+    let o: gcodelint::LintOptions = serde_json::from_value(json!({ "kind": gcodelint::lint_kind_of(mode), "sMax": s_max })).ok()?;
+    let list = gcodelint::lint_gcode(text, &o);
+    let all = list.as_array()?;
+    let f = all.first()?;
+    let s = |k: &str| match &f[k] {
+        Value::String(s) => s.clone(),
+        v => v.to_string(),
+    };
+    Some(tx.tv("job.lintWarn", &[("n", all.len().to_string()), ("line", s("line")), ("text", s("text")), ("rule", s("rule"))]))
+}
+
+/// Bohrzyklen umwandeln (Start in src-ui/jobrun.rs): Ok(Zeilen zum Senden, Hinweise) oder Err(Meldung)
+pub fn expand_cycles(lines: &[String], tx: &Texts) -> Result<(Vec<String>, Vec<String>), String> {
+    match cycles::expand(lines) {
+        Ok(e) => {
+            let mut notes = vec![];
+            if e.changed && e.holes > 0 {
+                notes.push(tx.tv("cyc.expanded", &[("n", e.holes.to_string()), ("lines", e.lines.len().to_string())]));
+            }
+            if e.changed && e.taps > 0 {
+                notes.push(tx.tv("cyc.tapWarn", &[("n", e.taps.to_string())]));
+            }
+            Ok((if e.changed { e.lines } else { lines.to_vec() }, notes))
+        }
+        Err(es) => {
+            // "Zeilenindex:Grund"
+            let Some((i, why_raw)) = es.split_once(':').and_then(|(i, w)| Some((i.parse::<usize>().ok()?, w))) else {
+                return Err(tx.tv("cyc.refused", &[("n", "?".into()), ("line", String::new()), ("why", es.clone())]));
+            };
+            let why = if why_raw.starts_with("unsupported") {
+                tx.tv("cyc.err.unsupported", &[("code", why_raw.chars().skip(12).collect())])
+            } else {
+                tx.t(&format!("cyc.err.{why_raw}"))
+            };
+            let line = lines.get(i).cloned().unwrap_or_default();
+            Err(tx.tv("cyc.refused", &[("n", (i + 1).to_string()), ("line", line), ("why", why)]))
+        }
+    }
+}
+
+// ------------------------------------------------------------------ Prüfungen vor dem Start
+
+/// GRBL, grblHAL, FluidNC, Grbl_ESP32 (Name ohne Version). Ohne Startmeldung zählt ein Statusbericht `<…>` als GRBL –
+/// so macht es die App auch (src/machine.ts). Marlin, Smoothieware: nein.
+pub fn grbl_family(firmware: Option<&str>, status_seen: bool) -> bool {
+    match firmware.and_then(|f| f.split_whitespace().next()) {
+        Some(f) => matches!(f, "GRBL" | "grblHAL" | "FluidNC" | "Grbl_ESP32"),
+        None => status_seen,
+    }
+}
+
+fn word_char(c: char) -> bool {
+    c.is_ascii_alphanumeric() || c == '_'
+}
+
+/// /\bM0?[34]\b/i aus jobrun.rs – wie dort auch in Kommentaren
+pub fn has_m3_m4(line: &str) -> bool {
+    let c: Vec<char> = line.chars().collect();
+    let is = |k: usize, set: &[char]| c.get(k).is_some_and(|x| set.contains(x));
+    let end = |k: usize| c.get(k).is_none_or(|x| !word_char(*x));
+    (0..c.len()).any(|i| {
+        (c[i] == 'M' || c[i] == 'm')
+            && (i == 0 || !word_char(c[i - 1]))
+            && ((is(i + 1, &['0']) && is(i + 2, &['3', '4']) && end(i + 3)) || (is(i + 1, &['3', '4']) && end(i + 2)))
+    })
+}
+
+/// Laser-Modus an der Fräse: GRBL schaltet die Spindel bei jeder Eilfahrt ab (jobrun.rs: Fräse oder Drehbank, $32=1,
+/// ein M3/M4 im Programm)
+pub fn laser_mode_refused(mode: &str, s32: Option<&str>, lines: &[String]) -> bool {
+    (mode == "mill" || mode == "lathe") && s32 == Some("1") && lines.iter().any(|l| has_m3_m4(l))
+}
+
+/// Kommentare weg wie `l.replace(/\([^)]*\)/g, "").replace(/;.*$/, "")`
+fn without_comments(l: &str) -> String {
+    let c: Vec<char> = l.chars().collect();
+    let mut out = String::new();
+    let mut i = 0;
+    while i < c.len() {
+        if c[i] == '(' {
+            if let Some(p) = c[i + 1..].iter().position(|&x| x == ')') {
+                i += p + 2;
+                continue;
+            }
+        }
+        out.push(c[i]);
+        i += 1;
+    }
+    out.split(';').next().unwrap_or("").to_string()
+}
+
+/// G-Code mit A-Achse an eine Steuerung ohne A? (aAxisRefused in src/rotary.ts: nur Ruida, K40, Marlin) → Name
+pub fn a_axis_refused(protocol: &str, lines: &[String]) -> Option<&'static str> {
+    let fw = match protocol {
+        "ruida" => "Ruida",
+        "k40" => "K40",
+        "marlin" => "Marlin",
+        _ => return None,
+    };
+    // /\bA-?[\d.]/i
+    let hit = |l: &String| {
+        let c: Vec<char> = without_comments(l).chars().collect();
+        let num = |k: usize| c.get(k).is_some_and(|x| x.is_ascii_digit() || *x == '.');
+        (0..c.len()).any(|i| (c[i] == 'A' || c[i] == 'a') && (i == 0 || !word_char(c[i - 1])) && ((c.get(i + 1) == Some(&'-') && num(i + 2)) || num(i + 1)))
+    };
+    lines.iter().any(hit).then_some(fw)
+}
+
+/// Erste Zeile, an der machine.rs für einen Werkzeugwechsel anhalten würde (M6 irgendwo, M0/M1 allein; Kommentare
+/// zählen nicht – grbl::clean_line/is_tool_change). Die App fragt dort den Wechsel ab und lässt Z neu messen
+/// (src-ui/tcflow.rs); das Probestück kann das nicht, also startet es so ein Programm nicht.
+pub fn tool_change_at(lines: &[String]) -> Option<(usize, &str)> {
+    lines.iter().enumerate().find(|(_, l)| grbl::clean_line(l).is_some_and(|c| grbl::is_tool_change(&c))).map(|(i, l)| (i, l.as_str()))
+}
+
+/// Text zum Zustand („Hold:0“ → „Hold“ in der Sprache der Oberfläche)
+fn state_name(state: &str, tx: &Texts) -> String {
+    let h = state.split(':').next().unwrap_or("");
+    if h.is_empty() {
+        return "…".into();
+    }
+    let k = format!("m.state.{h}");
+    if tx.has_key(&k) {
+        tx.t(&k)
+    } else {
+        h.to_string()
+    }
+}
+
+/// Was die Prüfungen vor den Maschinengrenzen brauchen
+pub struct Facts<'a> {
+    /// an der Maschine läuft ein Job
+    pub running: bool,
+    pub job: Option<&'a Loaded>,
+    /// Zeichnung seit dem Laden geändert
+    pub stale: bool,
+    pub connected: bool,
+    /// Startmeldung der Steuerung ("GRBL 1.1h" …), None = keine
+    pub firmware: Option<&'a str>,
+    /// schon ein Statusbericht gekommen
+    pub status_seen: bool,
+    /// Zustand wie gemeldet ("Idle", "Hold:0" …)
+    pub state: &'a str,
+    pub alarm: bool,
+    /// frisch gelesene Einstellungen; None = noch nicht gelesen → Schritt 8 bis 10 kommen erst danach
+    pub settings: Option<&'a HashMap<String, String>>,
+}
+
+impl<'a> Facts<'a> {
+    pub fn of(link: &'a Link, job: Option<&'a Loaded>, stale: bool, settings: Option<&'a HashMap<String, String>>) -> Self {
+        Facts {
+            running: link.has_job() || link.job.is_some(),
+            job,
+            stale,
+            connected: link.connected(),
+            firmware: link.firmware.as_deref(),
+            status_seen: link.last_status.is_some(),
+            state: &link.state,
+            alarm: link.state.starts_with("Alarm") || link.alarm.is_some(),
+            settings,
+        }
+    }
+}
+
+/// Schritte 1–10 in der Reihenfolge der App (ohne Einstellungen nur 1–7)
+pub fn before_limits(f: &Facts, tx: &Texts) -> Verdict {
+    let no = |s: String| Verdict::Refuse(vec![s]);
+    if f.running {
+        return no(tx.t("stream.alreadyRunning"));
+    }
+    let Some(job) = f.job.filter(|j| !j.lines.is_empty()) else {
+        return no(tx.t("stream.noGcode"));
+    };
+    if f.stale {
+        return no(format!("{} {}", tx.t("job.staleText"), tx.t("nat.run.reload")));
+    }
+    if !f.connected {
+        return no(tx.t("conn.connectFirst"));
+    }
+    if !grbl_family(f.firmware, f.status_seen) {
+        return no(tx.tv("nat.run.grblOnly", &[("fw", f.firmware.unwrap_or("?").chars().take(40).collect())]));
+    }
+    if f.alarm {
+        return no(tx.t("m.unlockFirst"));
+    }
+    if f.state.split(':').next() != Some("Idle") {
+        return no(tx.tv("nat.run.notIdle", &[("s", state_name(f.state, tx))]));
+    }
+    let Some(settings) = f.settings else { return Verdict::Go };
+    if laser_mode_refused(&job.mode, settings.get("$32").map(String::as_str), &job.lines) {
+        return no(tx.t("stream.laserModeMill"));
+    }
+    if let Some(fw) = a_axis_refused(PROTOCOL, &job.lines) {
+        return no(tx.tv("rot.aBlocked", &[("fw", fw.to_string())]));
+    }
+    if let Some((i, line)) = tool_change_at(&job.send) {
+        return no(tx.tv("nat.run.toolChange", &[("n", (i + 1).to_string()), ("line", line.chars().take(80).collect())]));
+    }
+    Verdict::Go
+}
+
+// ------------------------------------------------------------------ Maschinengrenzen (startchkw.rs)
+
+/// Wo die Maschine steht und was sie über sich weiß
+pub struct Here<'a> {
+    pub settings: &'a HashMap<String, String>,
+    pub mpos: Option<[f64; 3]>,
+    pub wpos: Option<[f64; 3]>,
+    /// nach einem Alarm (homeState "lost")
+    pub home_lost: bool,
+}
+
+impl<'a> Here<'a> {
+    pub fn of(link: &'a Link) -> Self {
+        Here { settings: &link.settings, mpos: link.mpos, wpos: link.wpos, home_lost: link.home_lost() }
+    }
+}
+
+/// x | 0 (ToInt32) wie in JavaScript
+fn int32(x: f64) -> i32 {
+    if !x.is_finite() {
+        return 0;
+    }
+    let m = x.trunc().rem_euclid(4294967296.0);
+    (if m >= 2147483648.0 { m - 4294967296.0 } else { m }) as i32
+}
+
+/// Eingaben für softlimits.rs wie `inputs` in src-ui/startchkw.rs: parseFloat der Einstellungen (fehlt = NaN), WCO aus
+/// Maschinen- minus Werkstück-Lage, referenziert = $22 Bit 0 und kein Alarm seitdem. Aktives Koordinatensystem: unbekannt
+/// (das Probestück liest $G nicht) – ein G54…G59 im Job macht die Fahrten danach „nicht geprüft“. Keine Drehachse.
+pub fn limit_inputs(h: &Here) -> (ScanStart, LimitEnv) {
+    let snum = |k: &str| parse_float(h.settings.get(k).map_or("", String::as_str));
+    let three = |p: Option<[f64; 3]>| p.map_or(vec![f64::NAN; 3], |a| a.to_vec());
+    let (mpos, wpos) = (three(h.mpos), three(h.wpos));
+    let wco: Vec<f64> = (0..3).map(|i| mpos[i] - wpos[i]).collect();
+    let start = ScanStart { wpos: h.wpos.map(|w| w.to_vec()), wco: Some(wco), active_wcs: None };
+    let env = LimitEnv {
+        travel: vec![snum("$130"), snum("$131"), snum("$132")],
+        home_dir_mask: int32(snum("$23")) as i64,
+        pulloff: snum("$27"),
+        homed: (int32(snum("$22")) & 1) == 1 && !h.home_lost,
+        mpos,
+        wpos,
+        skip: Some(vec![]),
+    };
+    (start, env)
+}
+
+fn over_text(o: &LimitOver, tx: &Texts) -> String {
+    let by = to_fixed(o.by, 2);
+    if o.kind == "span" {
+        return tx.tv("lim.span", &[("axis", o.axis.clone()), ("by", by)]);
+    }
+    let dir = if o.kind == "+" { "+" } else { "−" };
+    tx.tv("lim.over", &[("axis", o.axis.clone()), ("by", by), ("dir", dir.into())])
+}
+
+/// Schritt 11 (limits_allow in startchkw.rs): genau die Zeilen, die gleich gesendet werden
+pub fn limits(lines: &[String], h: &Here, tx: &Texts) -> Verdict {
+    let (start, env) = limit_inputs(h);
+    let ext = softlimits::scan_job_extents(lines, &start);
+    let res = softlimits::check_limits(&ext, &env);
+    let mut out = vec![];
+    if res.not_homed {
+        out.push(format!("⚠ {}", tx.t("lim.notHomed")));
+    }
+    if !res.no_settings.is_empty() {
+        out.push(format!("⚠ {}", tx.tv("lim.noSettings", &[("axes", res.no_settings.join(", "))])));
+    }
+    if !res.unknown_axes.is_empty() {
+        out.push(format!("⚠ {}", tx.tv("lim.unknownPos", &[("axes", res.unknown_axes.join(", "))])));
+    }
+    for n in &ext.notes {
+        out.push(format!("⚠ {}", tx.t(&format!("lim.note.{n}"))));
+    }
+    let later: Vec<String> = res.z_later_over.iter().map(|o| over_text(o, tx)).collect();
+    if !later.is_empty() {
+        out.push(format!("⚠ {}", tx.tv("lim.zLater", &[("list", later.join(", "))])));
+    }
+    let over: Vec<String> = res.over.iter().map(|o| over_text(o, tx)).collect();
+    if over.is_empty() {
+        return if out.is_empty() { Verdict::Go } else { Verdict::Warn(out) };
+    }
+    // kein „Trotzdem starten“ im Probestück
+    out.push(format!("⛔ {}", tx.tv("lim.blocked", &[("list", over.join(", "))])));
+    out.push(tx.t("nat.run.limitsApp"));
+    Verdict::Refuse(out)
+}
+
+// ------------------------------------------------------------------ Start-Checkliste (startlist.rs)
+
+/// Punkte der Liste je Maschinenart (Schlüssel `scl.<art>.<punkt>`, wie `items` in src-ui/startlist.rs)
+pub fn checklist_items(kind: &str) -> &'static [&'static str] {
+    match kind {
+        "mill" => &["clamp", "zero", "tool", "clear", "dust"],
+        "laser" => &["focus", "air", "fume", "lid", "material"],
+        "plasma" => &["ground", "air", "fire"],
+        _ => &[],
+    }
+}
+
+/// Liste zeigen? Nur mit Punkten für diese Art und wenn die Einstellung nicht "0" ist (on_value in startlist.rs)
+pub fn checklist(kind: &str, setting: Option<&str>) -> Option<&'static [&'static str]> {
+    let items = checklist_items(kind);
+    (!items.is_empty() && setting != Some("0")).then_some(items)
+}
+
+// ------------------------------------------------------------------ der Ablauf
+
+/// Wo ein Start gerade steht
+#[derive(Debug, Clone, PartialEq)]
+pub enum Phase {
+    /// `$$` ist unterwegs (Nummer der Zeile); weiter, wenn die Antwort da ist oder die Zeit um ist
+    Reading { id: u64, until: Instant },
+    /// Start-Checkliste offen: ein Haken je Punkt
+    Checklist { kind: String, ticks: Vec<bool> },
+}
+
+/// Ein Start zwischen dem Klick und dem Senden
+#[derive(Debug, Clone, PartialEq)]
+pub struct Pending {
+    /// Stopp-Zähler beim Klick
+    pub epoch: u64,
+    /// welcher Job
+    pub job: u64,
+    /// Einstellung der App zur Checkliste (beim Klick gelesen)
+    pub checklist: Option<String>,
+    pub phase: Phase,
+}
+
+#[derive(Debug, PartialEq)]
+pub enum Next {
+    Wait,
+    /// Einstellungen da (oder Zeit um): weiter prüfen
+    Go,
+    /// gestoppt, getrennt oder anderer Job: nichts mehr senden
+    Cancel,
+}
+
+impl Pending {
+    pub fn tick(&self, now: Instant, stops: u64, job: Option<u64>, connected: bool, answered: bool) -> Next {
+        if stops != self.epoch || job != Some(self.job) || !connected {
+            return Next::Cancel;
+        }
+        match &self.phase {
+            Phase::Reading { until, .. } if answered || now >= *until => Next::Go,
+            _ => Next::Wait,
+        }
+    }
+}
+
+/// Text neben dem Schild in der Job-Leiste (update_display in src-ui/jobrun.rs): „12 / 340 (4%)“, pausiert mit „· Pause“
+pub fn progress_text(n: Option<(usize, usize, bool)>, tx: &Texts) -> String {
+    match n {
+        Some((cur, total, paused)) if total > 0 => {
+            let p = (cur as f64 / total as f64 * 100.0).round();
+            let pause = if paused { format!(" · {}", tx.t("rp.pause")) } else { String::new() };
+            format!("{cur} / {total} ({p}%){pause}")
+        }
+        _ => tx.t("rp.noJob"),
+    }
+}
+
+/// Anteil für den Balken (0…1)
+pub fn progress_share(n: Option<(usize, usize, bool)>) -> Option<f32> {
+    n.filter(|(_, t, _)| *t > 0).map(|(c, t, _)| (c as f32 / t as f32).clamp(0.0, 1.0))
+}
+
+/// Fehler von machine.rs in Worte (m.why.* der App)
+fn why(e: &str, tx: &Texts) -> String {
+    let k = format!("m.why.{e}");
+    if tx.has_key(&k) {
+        tx.t(&k)
+    } else {
+        e.to_string()
+    }
+}
+
+/// Der geladene Job und ein Start, der vorbereitet wird. Gibt jeweils die Zeilen für die Konsole zurück.
+#[derive(Default)]
+pub struct Runner {
+    pub job: Option<Loaded>,
+    pub pending: Option<Pending>,
+    /// Kennung des zuletzt gestarteten Jobs (Anzeige danach)
+    pub started: Option<u64>,
+    next: u64,
+}
+
+impl Runner {
+    /// Ein Start wird vorbereitet (die Liste ist offen oder `$$` unterwegs)
+    pub fn busy(&self) -> bool {
+        self.pending.is_some()
+    }
+
+    /// Vorbereiteten Start beenden – der Start-Klick zählt dann nicht mehr. true = es war einer da
+    fn drop_pending(&mut self, link: &mut Link) -> bool {
+        let had = self.pending.take();
+        if matches!(had, Some(Pending { phase: Phase::Reading { .. }, .. })) {
+            link.end_read();
+        }
+        had.is_some()
+    }
+
+    /// Nichts mehr geladen (z. B. wenn „Zur Maschine“ keinen G-Code ergab: dann soll Start nicht den alten nehmen)
+    pub fn unload(&mut self, link: &mut Link, tx: &Texts) -> Vec<String> {
+        let mut out = vec![];
+        if link.has_job() || link.job.is_some() {
+            return out; // der laufende Job bleibt der geladene
+        }
+        if self.drop_pending(link) {
+            out.push(tx.t("scl.cancelled"));
+        }
+        self.job = None;
+        out
+    }
+
+    /// G-Code als Job bereitlegen (jr_load_text). Schickt nichts an die Maschine. Some(Text) = geladen
+    pub fn load(&mut self, link: &mut Link, inp: LoadIn, tx: &Texts) -> (Vec<String>, Option<String>) {
+        let mut out = vec![];
+        out.extend(lint_warning(inp.text, inp.mode, inp.s_max, tx));
+        if link.has_job() || link.job.is_some() {
+            out.push(tx.t("stream.alreadyRunning"));
+            return (out, None);
+        }
+        if self.drop_pending(link) {
+            out.push(tx.t("scl.cancelled"));
+        }
+        // Fräse mit Umrichter am Kühlmittel-Ausgang: M8/M9 und Wartezeit auch hier (zweimal angewendet ändert nichts)
+        let mut text = inp.text.to_string();
+        if inp.mode == "mill" && !inp.spin.is_default() {
+            let g = spindlestart::apply(&text, &inp.spin, &tx.t("gc.vfdOn"), &tx.t("gc.vfdOff"), &tx.t("gc.spinUp"));
+            if g != text {
+                text = g;
+                out.push(tx.t("sp.loadAdded"));
+            }
+        }
+        let lines = job_lines(&text);
+        let (send, notes) = match expand_cycles(&lines, tx) {
+            Ok(x) => x,
+            Err(msg) => {
+                // nichts geladen – auch der alte Job nicht mehr (Start nähme sonst ihn)
+                self.job = None;
+                out.push(msg);
+                return (out, None);
+            }
+        };
+        self.next += 1;
+        out.push(tx.tv("stream.loaded", &[("n", lines.len().to_string())]));
+        out.extend(notes);
+        self.job = Some(Loaded { id: self.next, name: inp.name.to_string(), mode: inp.mode.to_string(), lines, send, print: inp.print });
+        (out, Some(text))
+    }
+
+    /// Klick auf Start: Schritte 1–7, dann `$$` schicken. Weiter geht es in `tick`.
+    pub fn click(&mut self, link: &mut Link, print: &str, checklist: Option<String>, now: Instant, tx: &Texts) -> Vec<String> {
+        if self.pending.is_some() {
+            return vec![];
+        }
+        let stale = self.job.as_ref().is_some_and(|j| j.print != print);
+        if let Verdict::Refuse(l) = before_limits(&Facts::of(link, self.job.as_ref(), stale, None), tx) {
+            return l;
+        }
+        let Some(job) = self.job.as_ref().map(|j| j.id) else { return vec![] };
+        let epoch = link.stops();
+        match link.read_settings() {
+            Ok(id) => {
+                self.pending = Some(Pending { epoch, job, checklist, phase: Phase::Reading { id, until: now + READ_WAIT } });
+                vec![]
+            }
+            Err(e) => vec![tx.tv("m.jobStartFailed", &[("e", why(&e, tx))])],
+        }
+    }
+
+    /// Jedes Bild: Antwort auf `$$` da? Stopp, Trennen, anderer Job? `print` nur, wenn es weitergeht.
+    pub fn tick(&mut self, link: &mut Link, print: &dyn Fn() -> String, now: Instant, tx: &Texts) -> Vec<String> {
+        let Some(p) = &self.pending else { return vec![] };
+        let answered = match p.phase {
+            Phase::Reading { id, .. } => link.settings_answered(id),
+            Phase::Checklist { .. } => false,
+        };
+        match p.tick(now, link.stops(), self.job.as_ref().map(|j| j.id), link.connected(), answered) {
+            Next::Wait => vec![],
+            Next::Cancel => {
+                // Stopp, Trennen und neues Laden sagen selbst etwas; nur eine offene Liste meldet, dass nichts ging
+                let open = matches!(p.phase, Phase::Checklist { .. });
+                self.drop_pending(link);
+                if open {
+                    vec![tx.t("scl.cancelled")]
+                } else {
+                    vec![]
+                }
+            }
+            Next::Go => {
+                link.end_read();
+                let Some(p) = self.pending.take() else { return vec![] };
+                self.after_read(link, p, &print(), tx)
+            }
+        }
+    }
+
+    /// Einstellungen gelesen: Schritte 1–11 mit den frischen Werten, dann die Liste oder gleich senden
+    fn after_read(&mut self, link: &mut Link, p: Pending, print: &str, tx: &Texts) -> Vec<String> {
+        let Some(job) = self.job.as_ref().filter(|j| j.id == p.job) else { return vec![] };
+        let stale = job.print != print;
+        if let Verdict::Refuse(l) = before_limits(&Facts::of(link, Some(job), stale, Some(&link.settings)), tx) {
+            return l;
+        }
+        let mut out = vec![];
+        match limits(&job.send, &Here::of(link), tx) {
+            Verdict::Refuse(l) => return l,
+            Verdict::Warn(l) => out.extend(l),
+            Verdict::Go => {}
+        }
+        match checklist(&job.mode, p.checklist.as_deref()) {
+            Some(items) => {
+                let phase = Phase::Checklist { kind: job.mode.clone(), ticks: vec![false; items.len()] };
+                self.pending = Some(Pending { phase, ..p });
+            }
+            None => out.extend(self.fire(link, p.epoch, p.job, print, tx)),
+        }
+        out
+    }
+
+    /// „Starten“ in der Checkliste – nur mit allen Haken
+    pub fn confirm(&mut self, link: &mut Link, print: &str, tx: &Texts) -> Vec<String> {
+        let all = matches!(&self.pending, Some(Pending { phase: Phase::Checklist { ticks, .. }, .. }) if ticks.iter().all(|t| *t));
+        if !all {
+            return vec![];
+        }
+        let Some(p) = self.pending.take() else { return vec![] };
+        self.fire(link, p.epoch, p.job, print, tx)
+    }
+
+    /// Abbrechen, Escape oder Fenster zu: nichts wird gesendet
+    pub fn cancel(&mut self, link: &mut Link, tx: &Texts) -> Vec<String> {
+        if self.drop_pending(link) {
+            vec![tx.t("scl.cancelled")]
+        } else {
+            vec![]
+        }
+    }
+
+    /// Unmittelbar vor dem Senden: alles noch einmal (die Liste ist kein Hindernis für Joggen oder Zeichnen), Grenzen mit
+    /// der Lage von jetzt, kein Stopp seit dem Klick, derselbe Job. Dann – und nur dann – `start_job`.
+    fn fire(&mut self, link: &mut Link, epoch: u64, job_id: u64, print: &str, tx: &Texts) -> Vec<String> {
+        let Some(job) = self.job.as_ref().filter(|j| j.id == job_id) else { return vec![tx.t("scl.cancelled")] };
+        if link.stops() != epoch {
+            return vec![tx.t("scl.cancelled")]; // inzwischen Stopp gedrückt: ein gestoppter Ablauf bleibt gestoppt
+        }
+        let stale = job.print != print;
+        if let Verdict::Refuse(l) = before_limits(&Facts::of(link, Some(job), stale, Some(&link.settings)), tx) {
+            return l;
+        }
+        if let Verdict::Refuse(l) = limits(&job.send, &Here::of(link), tx) {
+            return l;
+        }
+        let lines = job.send.clone();
+        match link.start_job(lines) {
+            Ok(n) => {
+                self.started = Some(job_id);
+                vec![tx.tv("m.jobStarted", &[("n", n.to_string())])]
+            }
+            Err(e) => vec![tx.tv("m.jobStartFailed", &[("e", why(&e, tx))])],
+        }
+    }
+
+    /// Fortschritt für die Job-Leiste: (fertig, alle, pausiert). Geladen und noch nicht gestartet: 0 von den geladenen
+    /// Zeilen (wie die App; beim Start zählen dann die gesendeten)
+    pub fn numbers(&self, link: &Link) -> Option<(usize, usize, bool)> {
+        if let Some(j) = &link.job {
+            return Some((j.acked, j.total, j.paused));
+        }
+        let job = self.job.as_ref()?;
+        if self.started == Some(job.id) {
+            if let Some((a, t)) = link.last_done {
+                return Some((a, t, false));
+            }
+        }
+        Some((0, job.lines.len(), false))
+    }
+
+    /// Warum Start gerade nicht geht (Text-Schlüssel), None = Start geht
+    pub fn start_blocked(&self, link: &Link) -> Option<&'static str> {
+        if !link.connected() {
+            Some("conn.connectFirst")
+        } else if self.job.is_none() {
+            Some("stream.noGcode")
+        } else if link.has_job() || link.job.is_some() {
+            Some("stream.alreadyRunning")
+        } else if link.state.starts_with("Alarm") || link.alarm.is_some() {
+            Some("m.unlockFirst")
+        } else if self.pending.is_some() {
+            Some("scl.hint") // die Liste ist offen (oder kommt gleich)
+        } else {
+            None
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::texts::LANGS;
+
+    fn en() -> Texts {
+        Texts::new("en")
+    }
+    fn lines(s: &str) -> Vec<String> {
+        s.lines().map(String::from).collect()
+    }
+    fn job(mode: &str, text: &str) -> Loaded {
+        let l = job_lines(text);
+        Loaded { id: 1, name: "x".into(), mode: mode.into(), send: l.clone(), lines: l, print: "p".into() }
+    }
+    fn settings(kv: &[(&str, &str)]) -> HashMap<String, String> {
+        kv.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
+    }
+    /// alles in Ordnung: verbunden, GRBL, Leerlauf
+    fn facts<'a>(j: &'a Loaded, s: Option<&'a HashMap<String, String>>) -> Facts<'a> {
+        Facts { running: false, job: Some(j), stale: false, connected: true, firmware: Some("GRBL 1.1h"), status_seen: true, state: "Idle", alarm: false, settings: s }
+    }
+    fn refused(v: Verdict) -> String {
+        match v {
+            Verdict::Refuse(l) => l.last().cloned().unwrap_or_default(),
+            other => panic!("not refused: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn job_lines_like_the_app() {
+        let t = "G21 (mm)\r\n\r\n(only a comment)\n; semi\n%\n  (hoch) G0 Z5  \n(open G1 X1\nG1 X2 (open\nM3 S1000";
+        assert_eq!(job_lines(t), vec!["G21 (mm)", "(hoch) G0 Z5", "G1 X2 (open", "M3 S1000"]);
+        assert!(!has_command("(a)(b) ; c"));
+        assert!(has_command("$H"));
+    }
+
+    #[test]
+    fn checks_in_the_app_order() {
+        let tx = en();
+        let s = settings(&[("$32", "0")]);
+        let j = job("mill", "G21\nG0 X1\nM3 S1000\nG1 X5 F100");
+        assert_eq!(before_limits(&facts(&j, Some(&s)), &tx), Verdict::Go);
+        // 1 läuft schon – vor allem anderen
+        let mut f = facts(&j, Some(&s));
+        (f.running, f.connected, f.alarm) = (true, false, true);
+        assert_eq!(refused(before_limits(&f, &tx)), tx.t("stream.alreadyRunning"));
+        // 2 nichts (oder nichts Sendbares) geladen
+        let empty = job("mill", "(nur Kommentar)");
+        assert_eq!(refused(before_limits(&Facts { job: None, ..facts(&j, None) }, &tx)), tx.t("stream.noGcode"));
+        assert_eq!(refused(before_limits(&facts(&empty, None), &tx)), tx.t("stream.noGcode"));
+        // 3 Zeichnung geändert
+        assert!(refused(before_limits(&Facts { stale: true, ..facts(&j, None) }, &tx)).starts_with(&tx.t("job.staleText")));
+        // 4 nicht verbunden: keine Vorführung im Probestück
+        assert_eq!(refused(before_limits(&Facts { connected: false, ..facts(&j, None) }, &tx)), tx.t("conn.connectFirst"));
+        // 5 nur GRBL-Familie
+        let m = refused(before_limits(&Facts { firmware: Some("Marlin "), ..facts(&j, None) }, &tx));
+        assert!(m.contains("Marlin"), "{m}");
+        assert!(matches!(before_limits(&Facts { firmware: Some("Smoothieware"), ..facts(&j, None) }, &tx), Verdict::Refuse(_)));
+        assert!(matches!(before_limits(&Facts { firmware: None, status_seen: false, ..facts(&j, None) }, &tx), Verdict::Refuse(_)));
+        for fw in ["grblHAL 1.1f", "FluidNC v3.7.8", "Grbl_ESP32 1.3a"] {
+            assert_eq!(before_limits(&Facts { firmware: Some(fw), ..facts(&j, None) }, &tx), Verdict::Go, "{fw}");
+        }
+        assert_eq!(before_limits(&Facts { firmware: None, status_seen: true, ..facts(&j, None) }, &tx), Verdict::Go);
+        // 6 Alarm
+        assert_eq!(refused(before_limits(&Facts { alarm: true, state: "Alarm", ..facts(&j, None) }, &tx)), tx.t("m.unlockFirst"));
+        // 7 nur im Stillstand
+        for st in ["Run", "Hold:0", "Jog", "Door:1", ""] {
+            assert!(matches!(before_limits(&Facts { state: st, ..facts(&j, None) }, &tx), Verdict::Refuse(_)), "{st}");
+        }
+        // ohne gelesene Einstellungen hört es nach Schritt 7 auf (der Laser-Modus kommt erst mit frischen Werten)
+        let laser_on = settings(&[("$32", "1")]);
+        assert_eq!(before_limits(&facts(&j, None), &tx), Verdict::Go);
+        // 8 Laser-Modus an der Fräse
+        assert_eq!(refused(before_limits(&facts(&j, Some(&laser_on)), &tx)), tx.t("stream.laserModeMill"));
+    }
+
+    #[test]
+    fn laser_mode_rule_only_for_router_and_lathe() {
+        let g = lines("G0 X1\nM03 S1000\nG1 X2");
+        assert!(laser_mode_refused("mill", Some("1"), &g));
+        assert!(laser_mode_refused("lathe", Some("1"), &g));
+        assert!(!laser_mode_refused("laser", Some("1"), &g));
+        assert!(!laser_mode_refused("plasma", Some("1"), &g));
+        assert!(!laser_mode_refused("mill", Some("0"), &g));
+        assert!(!laser_mode_refused("mill", None, &g));
+        assert!(!laser_mode_refused("mill", Some("1"), &lines("G0 X1\nM5\nM30\nM34")));
+        // /\bM0?[34]\b/i
+        for (l, want) in [("m4", true), ("M3S100", false), ("G0 M3", true), ("XM3", false), ("M30", false), ("M034", false), ("M04 S1", true), ("(M3 hier)", true), ("M 3", false)] {
+            assert_eq!(has_m3_m4(l), want, "{l}");
+        }
+    }
+
+    #[test]
+    fn a_axis_only_for_controllers_without_a() {
+        let g = lines("G1 X1 A-5\n");
+        assert_eq!(a_axis_refused("grbl", &g), None);
+        assert_eq!(a_axis_refused("marlin", &g), Some("Marlin"));
+        assert_eq!(a_axis_refused("ruida", &lines("G1 a.5")), Some("Ruida"));
+        assert_eq!(a_axis_refused("k40", &lines("G1 X1 (A5) ; A6")), None);
+        assert_eq!(a_axis_refused("marlin", &lines("G1 XA5")), None);
+        // GRBL (die Verbindung des Probestücks): nie
+        let tx = en();
+        let s = settings(&[]);
+        let j = job("laser", "G1 X1 A5");
+        assert_eq!(before_limits(&facts(&j, Some(&s)), &tx), Verdict::Go);
+    }
+
+    #[test]
+    fn tool_changes_are_refused_but_not_in_comments() {
+        let tx = en();
+        let s = settings(&[]);
+        let j = job("mill", "G21\nG0 Z5 (M6 T2 later)\n; M6\nG1 X1\nM6 T2\nG1 X2");
+        let m = refused(before_limits(&facts(&j, Some(&s)), &tx));
+        assert_eq!(m, tx.tv("nat.run.toolChange", &[("n", "4".into()), ("line", "M6 T2".into())]));
+        assert_eq!(tool_change_at(&lines("G0 X1 (M6)\nG1 X2 ; M0")), None);
+        assert_eq!(tool_change_at(&lines("G1 X1\nm06 t3")), Some((1, "m06 t3")));
+        // M0 mit Werkzeugwechsel-Kommentar (so schreibt die App einen Wechsel) und M1: machine.rs hielte dort an
+        assert_eq!(tool_change_at(&lines("G1 X1\nM0 (TOOL CHANGE 2: 3 mm)")), Some((1, "M0 (TOOL CHANGE 2: 3 mm)")));
+        assert_eq!(tool_change_at(&lines("M01")), Some((0, "M01")));
+        // M30 ist kein Halt für einen Wechsel
+        assert_eq!(tool_change_at(&lines("G1 X1\nM30")), None);
+    }
+
+    #[test]
+    fn drill_cycles_are_expanded_or_refused() {
+        let tx = en();
+        let (send, notes) = expand_cycles(&lines("G90 G21\nG0 Z10\nG98 G81 X5 Y6 Z-3 R2 F100\nX15\nG80"), &tx).unwrap();
+        assert!(send.contains(&"G1 Z-3 F100".to_string()) && !send.iter().any(|l| l.contains("G81")), "{send:?}");
+        assert_eq!(notes, vec![tx.tv("cyc.expanded", &[("n", "2".into()), ("lines", send.len().to_string())])]);
+        // ohne Zyklen unverändert, ohne Hinweis
+        let plain = lines("G0 X1\nG1 X2 F100");
+        assert_eq!(expand_cycles(&plain, &tx).unwrap(), (plain.clone(), vec![]));
+        // abgelehnt: Meldung mit Zeile und Grund
+        let e = expand_cycles(&lines("G0 Z10\nG91 G81 X1 Y1 Z-1 R1 F50"), &tx).unwrap_err();
+        assert!(e.contains("2") && e.contains(&tx.t("cyc.err.incremental")), "{e}");
+    }
+
+    #[test]
+    fn limits_over_refuses_unknown_warns() {
+        let tx = en();
+        let s = settings(&[("$22", "1"), ("$23", "0"), ("$27", "1.000"), ("$130", "300"), ("$131", "200"), ("$132", "50")]);
+        // referenziert, Maschine in -300…0; Werkstück-Null bei Maschine -290/-190/-20
+        let here = Here { settings: &s, mpos: Some([-280.0, -180.0, -5.0]), wpos: Some([10.0, 10.0, 15.0]), home_lost: false };
+        assert_eq!(limits(&lines("G0 X0 Y0\nG1 X100 Y100 F500"), &here, &tx), Verdict::Go);
+        // 300 mm nach +X: bis Maschine +10 → über der Grenze
+        let v = limits(&lines("G0 X0 Y0\nG1 X300 F500"), &here, &tx);
+        let Verdict::Refuse(l) = v else { panic!("{v:?}") };
+        assert!(l.iter().any(|x| x.starts_with("⛔") && x.contains("X")), "{l:?}");
+        assert_eq!(l.last().unwrap(), &tx.t("nat.run.limitsApp"));
+        // nach einem Alarm nicht referenziert: nur die Breite zählt, deutlicher Hinweis, Start erlaubt
+        let lost = Here { home_lost: true, ..here };
+        assert_eq!(limits(&lines("G1 X100 F500"), &lost, &tx), Verdict::Warn(vec![format!("⚠ {}", tx.t("lim.notHomed"))]));
+        // ohne $130–$132 (Zeit um, nichts gelesen): nicht prüfbar → Warnung, Start erlaubt
+        let none = settings(&[]);
+        let v = limits(&lines("G1 X100 Y5 Z-1 F500"), &Here { settings: &none, ..here }, &tx);
+        let Verdict::Warn(w) = v else { panic!("{v:?}") };
+        assert!(w.iter().any(|x| x.contains(&tx.tv("lim.noSettings", &[("axes", "X, Y, Z".into())]))), "{w:?}");
+        // ohne gemeldete Lage: Achsen unklar → Warnung
+        let v = limits(&lines("G1 X100 F500"), &Here { mpos: None, wpos: None, ..here }, &tx);
+        assert!(matches!(v, Verdict::Warn(_)), "{v:?}");
+        // ein Job breiter als der Weg: auch ohne Referenz gesperrt
+        let v = limits(&lines("G1 X0\nG1 X400"), &lost, &tx);
+        assert!(matches!(v, Verdict::Refuse(_)), "{v:?}");
+    }
+
+    #[test]
+    fn checklist_per_kind_and_the_off_setting() {
+        assert_eq!(checklist("mill", None).map(|l| l.len()), Some(5));
+        assert_eq!(checklist("laser", Some("1")).map(|l| l.len()), Some(5));
+        assert_eq!(checklist("plasma", Some("")).map(|l| l.len()), Some(3));
+        assert_eq!(checklist("mill", Some("0")), None);
+        assert_eq!(checklist("lathe", None), None);
+        assert_eq!(checklist("plotter", None), None);
+        for (lang, _) in LANGS {
+            let tx = Texts::new(lang);
+            for kind in ["mill", "laser", "plasma"] {
+                assert!(tx.has(&format!("scl.title.{kind}")), "{lang} {kind}");
+                for i in checklist_items(kind) {
+                    assert!(tx.has(&format!("scl.{kind}.{i}")), "{lang} scl.{kind}.{i}");
+                }
+            }
+            for k in ["scl.hint", "scl.start", "scl.cancelled", "stream.loaded", "stream.alreadyRunning", "stream.noGcode", "stream.laserModeMill", "m.unlockFirst", "m.jobStarted", "m.jobStartFailed", "job.staleText", "job.lintWarn", "lim.blocked", "lim.notHomed", "cyc.refused", "cyc.expanded", "rot.aBlocked", "sim.currentDesign"] {
+                assert!(tx.has(k), "{lang} {k}");
+            }
+        }
+    }
+
+    #[test]
+    fn pending_start_waits_goes_or_is_cancelled() {
+        let t0 = Instant::now();
+        let p = Pending { epoch: 4, job: 7, checklist: None, phase: Phase::Reading { id: 3, until: t0 + READ_WAIT } };
+        assert_eq!(p.tick(t0, 4, Some(7), true, false), Next::Wait);
+        assert_eq!(p.tick(t0, 4, Some(7), true, true), Next::Go);
+        // Zeit um: weiter, die fehlenden Werte gelten als unbekannt
+        assert_eq!(p.tick(t0 + READ_WAIT, 4, Some(7), true, false), Next::Go);
+        // Stopp seit dem Klick, getrennt, anderer Job: ein gestoppter Ablauf bleibt gestoppt
+        assert_eq!(p.tick(t0, 5, Some(7), true, true), Next::Cancel);
+        assert_eq!(p.tick(t0, 4, Some(7), false, true), Next::Cancel);
+        assert_eq!(p.tick(t0, 4, Some(8), true, true), Next::Cancel);
+        assert_eq!(p.tick(t0, 4, None, true, true), Next::Cancel);
+        // die offene Liste wartet nur auf den Klick
+        let c = Pending { phase: Phase::Checklist { kind: "mill".into(), ticks: vec![true; 5] }, ..p };
+        assert_eq!(c.tick(t0 + READ_WAIT * 10, 4, Some(7), true, true), Next::Wait);
+        assert_eq!(c.tick(t0, 5, Some(7), true, true), Next::Cancel);
+    }
+
+    /// ohne Verbindung: Laden schickt nichts, Start kommt nicht über Schritt 4 hinaus, Stopp beendet einen Start
+    #[test]
+    fn loading_never_starts_and_stop_cancels() {
+        let tx = en();
+        let mut link = Link::default();
+        let mut r = Runner::default();
+        let inp = |t| LoadIn { text: t, name: "x", mode: "mill", print: "p".into(), s_max: 1000.0, spin: spindlestart::Setting::default() };
+        let (out, text) = r.load(&mut link, inp("G21 G90\nG0 Z10\nG98 G81 X5 Y6 Z-3 R2 F100\nG80"), &tx);
+        assert!(text.is_some() && r.job.is_some(), "{out:?}");
+        // die Prüfung meldet den Zyklus (Eilfahrt ins Material) – nur ein Hinweis; geladen, Zyklus umgewandelt
+        assert!(out[0].starts_with("⚠") && out[0].contains("rapid-into-material"), "{out:?}");
+        assert_eq!(out[1], tx.tv("stream.loaded", &[("n", "4".into())]));
+        assert!(out[2].contains(&tx.tv("cyc.expanded", &[("n", "1".into()), ("lines", r.job.as_ref().unwrap().send.len().to_string())])), "{out:?}");
+        assert!(r.job.as_ref().unwrap().send.iter().all(|l| !l.contains("G81")));
+        assert!(!r.busy() && r.started.is_none() && link.job.is_none());
+        assert_eq!(r.numbers(&link), Some((0, 4, false)));
+        assert_eq!(r.start_blocked(&link), Some("conn.connectFirst"));
+        assert_eq!(r.click(&mut link, "p", None, Instant::now(), &tx), vec![tx.t("conn.connectFirst")]);
+        assert!(!r.busy());
+        // eine Liste, die offen ist, schließt ein Stopp: nichts wird gesendet
+        r.pending = Some(Pending { epoch: link.stops(), job: r.job.as_ref().unwrap().id, checklist: None, phase: Phase::Checklist { kind: "mill".into(), ticks: vec![true; 5] } });
+        let _ = link.stop();
+        assert_eq!(r.tick(&mut link, &|| "p".into(), Instant::now(), &tx), vec![tx.t("scl.cancelled")]);
+        assert!(!r.busy() && r.started.is_none());
+        // abgelehnter Zyklus: nichts geladen, auch der alte Job nicht mehr
+        let (out, text) = r.load(&mut link, inp("G91 G81 X1 Y1 Z-1 R1 F50"), &tx);
+        assert!(text.is_none() && r.job.is_none(), "{out:?}");
+    }
+
+    #[test]
+    fn lint_warns_but_never_blocks() {
+        let tx = en();
+        assert_eq!(lint_warning("G21\nG90\nG0 Z5\nM5\nM2", "mill", 1000.0, &tx), None);
+        // Laser ohne Abschalten am Ende → Hinweis
+        let w = lint_warning("G21\nG90\nM4 S500\nG1 X10 F1000", "laser", 1000.0, &tx);
+        if let Some(w) = w {
+            assert!(w.starts_with("⚠"), "{w}");
+        }
+    }
+
+    // ---- Ende zu Ende mit einem simulierten GRBL-Board (wie die Tests in machine.rs)
+
+    use std::io::{ErrorKind, Read, Write};
+    use std::sync::mpsc::{channel, Receiver, Sender};
+    use std::sync::{Arc, Mutex};
+
+    struct FakeReader(Receiver<u8>);
+    impl Read for FakeReader {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            match self.0.recv_timeout(Duration::from_millis(20)) {
+                Ok(b) => {
+                    buf[0] = b;
+                    let mut n = 1;
+                    while n < buf.len() {
+                        match self.0.try_recv() {
+                            Ok(b) => {
+                                buf[n] = b;
+                                n += 1;
+                            }
+                            Err(_) => break,
+                        }
+                    }
+                    Ok(n)
+                }
+                Err(_) => Err(std::io::Error::new(ErrorKind::TimedOut, "timeout")),
+            }
+        }
+    }
+    struct FakeWriter(Sender<u8>);
+    impl Write for FakeWriter {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            for &b in buf {
+                let _ = self.0.send(b);
+            }
+            Ok(buf.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    /// GRBL 1.1h im Leerlauf, referenziert, Werkstück-Null bei Maschine -290/-190/-20; merkt sich jede Zeile
+    fn board() -> (Box<dyn Read + Send>, Box<dyn Write + Send>, Arc<Mutex<Vec<String>>>) {
+        let (to_board, board_in) = channel::<u8>();
+        let (board_out, from_board) = channel::<u8>();
+        let got = Arc::new(Mutex::new(Vec::new()));
+        let seen = got.clone();
+        std::thread::spawn(move || {
+            let send = |s: &str| {
+                for b in s.bytes() {
+                    let _ = board_out.send(b);
+                }
+            };
+            send("Grbl 1.1h ['$' for help]\r\n");
+            let mut line = Vec::new();
+            loop {
+                match board_in.recv_timeout(Duration::from_millis(2)) {
+                    Ok(b'?') => send("<Idle|MPos:-280.000,-180.000,-5.000|FS:0,0|WCO:-290.000,-190.000,-20.000>\r\n"),
+                    Ok(b'\n') => {
+                        let l = String::from_utf8_lossy(&line).trim().to_string();
+                        line.clear();
+                        if l == "$$" {
+                            send("$22=1\r\n$23=0\r\n$27=1.000\r\n$32=0\r\n$130=300.000\r\n$131=200.000\r\n$132=50.000\r\n");
+                        }
+                        seen.lock().unwrap().push(l);
+                        send("ok\r\n");
+                    }
+                    Ok(b) if b >= 0x80 || b == b'!' || b == b'~' || b == 0x18 => {}
+                    Ok(b) => line.push(b),
+                    Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break,
+                    Err(_) => {}
+                }
+            }
+        });
+        (Box::new(FakeReader(from_board)), Box::new(FakeWriter(to_board)), got)
+    }
+
+    /// Bilder abspielen, bis `done` stimmt (höchstens 5 s); gibt die Konsole zurück
+    fn frames(r: &mut Runner, link: &mut Link, tx: &Texts, done: &dyn Fn(&Runner, &Link) -> bool) -> Vec<String> {
+        let mut out = vec![];
+        let t0 = Instant::now();
+        while !done(r, link) {
+            assert!(t0.elapsed() < Duration::from_secs(5), "timeout: {out:?}");
+            out.extend(link.poll(tx));
+            out.extend(r.tick(link, &|| "p".into(), Instant::now(), tx));
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        out
+    }
+
+    const JOB: &str = "G21 G90\nG0 Z5\nG0 X10 Y10\nM3 S10000\nG1 Z-1 F100\nG1 X20 F300\nG0 Z5\nM5\nM30";
+
+    #[test]
+    fn start_sends_the_job_only_after_the_checklist() {
+        let tx = en();
+        let mut link = Link::default();
+        let (rd, wr, got) = board();
+        link.attach(rd, wr);
+        let mut r = Runner::default();
+        frames(&mut r, &mut link, &tx, &|_, l| l.state == "Idle" && l.firmware.is_some() && l.wpos.is_some());
+        let job_sent = || got.lock().unwrap().iter().any(|l| l.starts_with("G0 X10"));
+
+        // Laden schickt nichts
+        let inp = LoadIn { text: JOB, name: "x", mode: "mill", print: "p".into(), s_max: 1000.0, spin: spindlestart::Setting::default() };
+        let (out, text) = r.load(&mut link, inp, &tx);
+        assert!(text.is_some(), "{out:?}");
+        std::thread::sleep(Duration::from_millis(100));
+        assert!(!job_sent());
+
+        // Start: erst $$ lesen (ohne zu warten), dann die Liste – noch immer nichts vom Job
+        let t0 = Instant::now();
+        assert_eq!(r.click(&mut link, "p", None, t0, &tx), Vec::<String>::new());
+        assert!(matches!(r.pending, Some(Pending { phase: Phase::Reading { .. }, .. })));
+        let out = frames(&mut r, &mut link, &tx, &|r, _| matches!(r.pending, Some(Pending { phase: Phase::Checklist { .. }, .. })));
+        // weiter ging es mit dem „ok“ auf $$, nicht erst nach der Frist
+        assert!(t0.elapsed() < READ_WAIT / 2, "{:?}", t0.elapsed());
+        assert!(got.lock().unwrap().iter().any(|l| l == "$$"));
+        assert_eq!(link.settings.get("$130").map(String::as_str), Some("300.000"));
+        assert!(!out.iter().any(|l| l.starts_with("$130")), "quiet read: {out:?}");
+        assert!(!out.iter().any(|l| l.starts_with("⛔")), "{out:?}");
+        for _ in 0..20 {
+            assert!(r.tick(&mut link, &|| "p".into(), Instant::now(), &tx).is_empty());
+            let _ = link.poll(&tx);
+        }
+        assert!(!job_sent() && link.job.is_none());
+        // nicht alles abgehakt: „Starten“ tut nichts
+        assert!(r.confirm(&mut link, "p", &tx).is_empty());
+        assert!(!job_sent() && r.busy());
+        if let Some(Pending { phase: Phase::Checklist { ticks, .. }, .. }) = r.pending.as_mut() {
+            ticks.iter_mut().for_each(|t| *t = true);
+        }
+        let out = r.confirm(&mut link, "p", &tx);
+        assert_eq!(out, vec![tx.tv("m.jobStarted", &[("n", "9".into())])]);
+        frames(&mut r, &mut link, &tx, &|_, l| l.last_done.is_some());
+        let lines = got.lock().unwrap().clone();
+        let at = lines.iter().position(|l| l == "G21 G90").expect("job sent");
+        assert_eq!(lines[at..at + 9].to_vec(), job_lines(JOB));
+        assert_eq!(r.numbers(&link), Some((9, 9, false)));
+
+        // ein Stopp, während $$ unterwegs ist, beendet den Start; ebenso bei offener Liste
+        let before = got.lock().unwrap().len();
+        assert!(r.click(&mut link, "p", None, Instant::now(), &tx).is_empty());
+        let _ = link.stop();
+        assert!(r.tick(&mut link, &|| "p".into(), Instant::now(), &tx).is_empty());
+        assert!(!r.busy());
+        let _ = r.click(&mut link, "p", None, Instant::now(), &tx);
+        frames(&mut r, &mut link, &tx, &|r, _| matches!(r.pending, Some(Pending { phase: Phase::Checklist { .. }, .. })));
+        if let Some(Pending { phase: Phase::Checklist { ticks, .. }, .. }) = r.pending.as_mut() {
+            ticks.iter_mut().for_each(|t| *t = true);
+        }
+        let _ = link.stop();
+        assert_eq!(r.confirm(&mut link, "p", &tx), vec![tx.t("scl.cancelled")]);
+        std::thread::sleep(Duration::from_millis(100));
+        let after: Vec<String> = got.lock().unwrap()[before..].to_vec();
+        assert!(after.iter().all(|l| l == "$$"), "{after:?}");
+
+        // Einstellung "0": keine Liste, gleich gesendet
+        let _ = r.click(&mut link, "p", Some("0".into()), Instant::now(), &tx);
+        let out = frames(&mut r, &mut link, &tx, &|r, _| !r.busy());
+        assert!(out.contains(&tx.tv("m.jobStarted", &[("n", "9".into())])), "{out:?}");
+        link.close_blocking();
+    }
+
+    #[test]
+    fn progress_like_the_app() {
+        let tx = en();
+        assert_eq!(progress_text(None, &tx), tx.t("rp.noJob"));
+        assert_eq!(progress_text(Some((0, 0, false)), &tx), tx.t("rp.noJob"));
+        assert_eq!(progress_text(Some((0, 340, false)), &tx), "0 / 340 (0%)");
+        assert_eq!(progress_text(Some((12, 340, true)), &tx), format!("12 / 340 (4%) · {}", tx.t("rp.pause")));
+        assert_eq!(progress_share(Some((5, 10, false))), Some(0.5));
+        assert_eq!(progress_share(Some((5, 0, false))), None);
+    }
+
+    #[test]
+    fn fingerprint_ignores_the_save_time_but_not_edits() {
+        let mut p = Project::parse(r#"{"format":"cnc-craft-project","shapes":[{"type":"circle","x":1,"y":1,"w":5,"h":5}],"saved":"a"}"#).ok().unwrap();
+        let a = fingerprint(&p);
+        p.data.insert("saved".into(), "b".into());
+        assert_eq!(fingerprint(&p), a);
+        p.shapes_mut()[0]["x"] = json!(2);
+        assert_ne!(fingerprint(&p), a);
+    }
+}

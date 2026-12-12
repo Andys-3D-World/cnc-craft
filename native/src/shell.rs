@@ -1139,17 +1139,27 @@ impl App {
             let br = Rect::from_min_size(pos2(x, y + 39.0), vec2(w, 24.0));
             x += w + 4.0;
             let t = if text.is_empty() { String::new() } else { self.tx.t(text) };
-            // Pause und Stopp: mit Verbindung; Start und „Zur Maschine“ brauchen den Auftrag-Reiter
-            let live = matches!(icon, "pause" | "stop") && self.link.connected();
+            // Pause und Stopp: mit Verbindung. „Zur Maschine“ lädt nur (schickt nichts); Start prüft erst und zeigt die
+            // Checkliste (run.rs) – grau ohne Verbindung, ohne Job, während eines Jobs und im Alarm
+            let blocked = if icon == "play" { self.start_blocked() } else { None };
+            let live = match icon {
+                "pause" | "stop" => self.link.connected(),
+                "rocket" => true,
+                "play" => blocked.is_none(),
+                _ => false,
+            };
             let resp = theme::text_button(ui, &mut self.icons, kind, Slot::At(br), Some(icon), &t, live);
             if live {
                 if resp.on_hover_text(self.tx.t(tip)).clicked() {
-                    if icon == "stop" {
-                        self.machine_stop();
-                    } else {
-                        self.machine_pause();
+                    match icon {
+                        "stop" => self.machine_stop(),
+                        "pause" => self.machine_pause(),
+                        "rocket" => self.to_machine(),
+                        _ => self.start_click(),
                     }
                 }
+            } else if let Some(why) = blocked {
+                resp.on_hover_text(why);
             } else {
                 resp.on_hover_text(self.not_yet(tip));
             }

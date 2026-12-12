@@ -811,6 +811,16 @@ impl Job<'_> {
     }
 }
 
+/// laserSettings.sMax der App – für die Prüfung des fertigen G-Codes (Laser-Leistung über dem Höchstwert).
+/// Dieselben Laser-Einstellungen wie beim Machen des Laser-G-Codes oben
+pub fn laser_s_max(st: &Settings, tx: &Texts) -> f64 {
+    let mut settings = json!({ "sMax": 1000 });
+    if let Some(s) = stored(st, "cnc_craft_laser_settings").filter(|_| !laser_lib(st, tx).reset) {
+        settings = assign(settings, layer_cuts(json!({ "op": "laserSet", "s": s, "load": true })));
+    }
+    settings["sMax"].as_f64().filter(|v| v.is_finite() && *v > 0.0).unwrap_or(1000.0)
+}
+
 /// Vorgeschlagener Dateiname (gcode_file_name in src-ui/bedst.rs): ein Bett „cnc-auftrag.gcode“, sonst mit dem Bett-Namen
 pub fn file_name(p: &Project, tx: &Texts) -> String {
     if p.beds.len() < 2 {

@@ -1753,6 +1753,13 @@ fn soft_limits(text: String, start: softlimits::ScanStart, env: softlimits::Limi
     serde_json::json!({ "ext": ext, "res": res })
 }
 
+/// BOHRZYKLEN (cycles.rs): vor dem Job-Start in G0/G1 umwandeln. Fehler: "Zeilenindex:Grund". Der Befehl steht hier,
+/// damit cycles.rs ohne Tauri auch im nativen Probestück läuft (native/)
+#[tauri::command]
+async fn gcode_expand_cycles(lines: Vec<String>) -> Result<cycles::Expanded, String> {
+    tauri::async_runtime::spawn_blocking(move || cycles::expand(&lines)).await.map_err(|e| e.to_string())?
+}
+
 /// QR-CODE (qrencode.rs): Text und Fehlerkorrektur. Der Dialog und die Seriennummern nehmen den Code aus Rust (qrTool.ts);
 /// null = Text zu lang.
 #[tauri::command(async)]
@@ -2914,7 +2921,7 @@ pub fn run() {
             watch_choose,
             watch_clear,
             watch_read,
-            cycles::gcode_expand_cycles,
+            gcode_expand_cycles,
             vfd::vfd_profiles,
             vfd::vfd_connect,
             vfd::vfd_disconnect,
