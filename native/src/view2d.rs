@@ -202,6 +202,16 @@ pub struct View {
     pub rect: Rect,
     /// Bilder unter den Linien (imgview.rs, vor jedem Bild gesetzt)
     pub images: Vec<crate::imgview::Draw>,
+    /// Sperrzonen (project::keep_zones, bei jeder neuen Zeichnung gesetzt): leicht rot gefüllt, rot gestrichelt
+    pub zones: Vec<crate::project::Zone>,
+}
+
+/// gestrichelter Umriss einer Sperrzone in Bildschirm-Punkten (Farbe, Breite, Striche wie Style::Keep der App)
+pub fn zone_dashes(pts: &[Pos2]) -> Vec<egui::Shape> {
+    let c = crate::project::KEEP_LINE;
+    let st = Stroke::new(crate::project::KEEP_LINE_W, egui::Color32::from_rgba_unmultiplied(c[0], c[1], c[2], c[3]));
+    let [on, off] = crate::project::KEEP_DASH;
+    egui::Shape::dashed_line(pts, st, on, off)
 }
 
 /// Raster-Abstände in mm (grid_steps in src-ui/lib.rs): fein ab 8 Punkten, grob ≥ 5 × fein und ≥ 50 Punkte
@@ -239,8 +249,23 @@ impl View {
         p.add(egui::Shape::mesh(m));
     }
 
+    /// Füllung einer Sperrzone (Dreiecke in Welt-Pixeln → Bildschirm)
+    fn paint_zone_fill(&self, p: &egui::Painter, r: Rect, z: &crate::project::Zone) {
+        if z.tris.is_empty() {
+            return;
+        }
+        let c = crate::project::KEEP_FILL;
+        let col = egui::Color32::from_rgba_unmultiplied(c[0], c[1], c[2], c[3]);
+        let mut m = egui::Mesh::default();
+        for (i, q) in z.tris.iter().enumerate() {
+            m.colored_vertex(self.to_screen(r, q[0], q[1]), col);
+            m.indices.push(i as u32);
+        }
+        p.add(egui::Shape::mesh(m));
+    }
+
     pub fn new() -> Self {
-        View { scale: 1.0, off: Vec2::ZERO, fit: true, lines: Arc::new(Vec::new()), version: 0, bed: [600.0, 600.0], cursor_mm: None, rect: Rect::NOTHING, images: Vec::new() }
+        View { scale: 1.0, off: Vec2::ZERO, fit: true, lines: Arc::new(Vec::new()), version: 0, bed: [600.0, 600.0], cursor_mm: None, rect: Rect::NOTHING, images: Vec::new(), zones: Vec::new() }
     }
 
     /// neue Zeichnung (bed in mm)
@@ -361,6 +386,10 @@ impl View {
         for d in &self.images {
             self.paint_image(&p, r, d, ppp);
         }
+        // Sperrzonen: Füllung unter den Linien (wie View2d: Style::Keep)
+        for z in &self.zones {
+            self.paint_zone_fill(&p, r, z);
+        }
         // die Linien der Zeichnung: auf der Grafikkarte
         let u = Uniforms {
             canvas: [r.width() * ppp, r.height() * ppp],
@@ -371,6 +400,13 @@ impl View {
             _pad: 0.0,
         };
         p.add(egui_wgpu::Callback::new_paint_callback(r, Paint { lines: self.lines.clone(), version: self.version, u }));
+        // Sperrzonen: gestrichelter Umriss darüber (Striche in Bildschirm-Punkten, wie die App)
+        for z in &self.zones {
+            for l in &z.lines {
+                let pts: Vec<Pos2> = l.iter().map(|q| self.to_screen(r, q[0], q[1])).collect();
+                p.extend(zone_dashes(&pts));
+            }
+        }
         // Nullpunkt-Marke
         let o = self.to_screen(r, 0.0, 0.0);
         if r.contains(o) {
@@ -392,6 +428,18 @@ mod tests {
         // a (2 × f32), b (2 × f32), Farbe (4 × u8) – so liest der Shader die Stücke
         assert_eq!(std::mem::size_of::<Inst>(), 20);
         assert_eq!(std::mem::size_of::<Uniforms>(), 32);
+    }
+
+    /// gestrichelter Umriss: rot #ff4d4d, 1,5 Punkte, 6 an / 4 aus (ein 30 Punkte langes Stück = 3 Striche)
+    #[test]
+    fn keep_out_dashes_like_the_app() {
+        let d = zone_dashes(&[Pos2::new(0.0, 0.0), Pos2::new(30.0, 0.0)]);
+        assert_eq!(d.len(), 3);
+        for (i, s) in d.iter().enumerate() {
+            let egui::Shape::LineSegment { points, stroke } = s else { panic!("{s:?}") };
+            assert_eq!((points[0].x, points[1].x), (i as f32 * 10.0, i as f32 * 10.0 + 6.0));
+            assert_eq!((stroke.width, stroke.color), (1.5, egui::Color32::from_rgb(0xff, 0x4d, 0x4d)));
+        }
     }
 
     #[test]

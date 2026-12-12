@@ -900,12 +900,13 @@ impl App {
                 self.ed.click(&self.project, hit, mods.shift, mods.alt);
             }
         }
-        // Doppelklick auf einen Text: im Text-Fenster bearbeiten
+        // Doppelklick auf einen Text: im Text-Fenster bearbeiten; auf ein Bild: Fenster „Bildgravur“ (wie die App)
         if resp.double_clicked() {
             if let Some(pos) = resp.interact_pointer_pos() {
                 let a = world(self, pos);
                 if let Some(i) = edit::hit(&self.project, a[0], a[1], tol) {
-                    if !self.text_edit(i) {
+                    if self.open_engrave(&resp.ctx, i) {
+                    } else if !self.text_edit(i) {
                         self.text_on_path_edit(i);
                     }
                 }

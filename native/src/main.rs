@@ -21,6 +21,10 @@
 #[path = "../../src-tauri/src/gcodesim.rs"]
 #[allow(dead_code)]
 mod gcodesim;
+// Flächen in Dreiecke (Füllung der Sperrzonen in view2d.rs)
+#[path = "../../src-tauri/src/earcut.rs"]
+#[allow(dead_code)]
+mod earcut;
 #[path = "../../src-tauri/src/jsmath.rs"]
 #[allow(dead_code)]
 mod jsmath;
@@ -381,6 +385,7 @@ mod gpu;
 mod icons;
 mod import;
 mod picture;
+mod engwin;
 mod imgview;
 mod imgwin;
 mod mach;
@@ -548,6 +553,7 @@ impl App {
         let (segs, boxes) = self.project.segments();
         self.boxes = boxes;
         self.view.set(&segs, self.project.bed, fit);
+        self.view.zones = project::keep_zones(self.project.shapes());
     }
 
     fn open_path(&mut self, p: PathBuf) {

@@ -342,12 +342,66 @@ pub fn to_segments(shapes: &[Value]) -> (Vec<Seg>, usize) {
         if is_back(s) {
             continue;
         }
+        // Sperrzonen zeichnet view2d.rs gestrichelt und leicht rot gefüllt (keep_zones), ohne die Farbe des Fräs-Modus
+        if is_keep_out(s) {
+            continue;
+        }
         let rgba = mode_color(s.get("millingMode").and_then(|m| m.as_str()).unwrap_or(""));
         if shape_segments(s, rgba, &mut out) {
             boxes += 1;
         }
     }
     (out, boxes)
+}
+
+/// Sperrzone? (isKeepOut in keepOut.ts)
+pub fn is_keep_out(s: &Value) -> bool {
+    crate::shapes::truthy(s.get("keepOut"))
+}
+
+/// Linie der Sperrzone wie View2d in src-ui/lib.rs (Style::Keep): #ff4d4d, 1,5 Punkte, gestrichelt 6 an / 4 aus
+pub const KEEP_LINE: [u8; 4] = [0xff, 0x4d, 0x4d, 255];
+pub const KEEP_LINE_W: f32 = 1.5;
+pub const KEEP_DASH: [f32; 2] = [6.0, 4.0];
+/// Füllung der Sperrzone: rgba(255,60,60,0.14) (Deckung 0,14 × 255 = 36)
+pub const KEEP_FILL: [u8; 4] = [255, 60, 60, 36];
+
+/// eine Sperrzone für die Ansicht (Welt-Pixel): Umriss-Linien und Dreiecke der Füllung (je drei Punkte)
+#[derive(Clone, Debug, PartialEq)]
+pub struct Zone {
+    pub lines: Vec<Vec<[f32; 2]>>,
+    pub tris: Vec<[f32; 2]>,
+}
+
+/// Sperrzonen der gezeigten Formen (nicht die Rückseite): Umriss wie die App ihn strichelt (alle Pfade, geschlossene mit
+/// dem Schlussstück) und die Füllung jedes Pfads mit mindestens drei Punkten (earcut wie im Fenster; jede Form hat
+/// einen Pfad, die Schablone der App mit Gerade/Ungerade gibt dann dieselbe Fläche)
+pub fn keep_zones(shapes: &[Value]) -> Vec<Zone> {
+    let mut out = Vec::new();
+    for s in shapes.iter().filter(|s| is_keep_out(s) && !is_back(s)) {
+        let (mut lines, mut tris) = (Vec::new(), Vec::new());
+        for p in shape_to_paths(s) {
+            let pts: Vec<[f64; 2]> = p.pts.iter().filter(|q| q.x.is_finite() && q.y.is_finite()).map(|q| [q.x, q.y]).collect();
+            if pts.len() < 2 {
+                continue;
+            }
+            let mut l: Vec<[f32; 2]> = pts.iter().map(|q| [q[0] as f32, q[1] as f32]).collect();
+            if p.closed && pts.len() > 2 {
+                l.push(l[0]);
+            }
+            lines.push(l);
+            if pts.len() >= 3 {
+                let data: Vec<f64> = pts.iter().flatten().copied().collect();
+                for i in crate::earcut::earcut(&data, &[], 2) {
+                    tris.push([data[2 * i] as f32, data[2 * i + 1] as f32]);
+                }
+            }
+        }
+        if !lines.is_empty() {
+            out.push(Zone { lines, tris });
+        }
+    }
+    out
 }
 
 /// Zeit wie Date.toISOString() (UTC, Millisekunden)
@@ -400,6 +454,33 @@ mod tests {
         let d: Value = serde_json::from_str(&p.to_text()).unwrap();
         assert_eq!((d["beds"][0]["n"].as_u64(), d["beds"][1]["n"].as_u64(), d["beds"][0]["done"].as_bool()), (Some((n0 - 2) as u64), Some(2), Some(true)));
         assert_eq!(p.move_to_bed(&[0], 0), 0);
+    }
+
+    /// Sperrzonen wie View2d der App: keine Linie in der Modus-Farbe, gestrichelter Umriss und Füllung in den Farben
+    /// von Style::Keep; Rückseite und normale Formen nicht
+    #[test]
+    fn keep_out_zones_are_drawn_like_the_app() {
+        let p = Project::parse(
+            r#"{"format":"cnc-craft-project","version":1,"bed":{"w":300,"h":200},"shapes":[
+            {"id":"a","type":"rect","x":0,"y":0,"w":40,"h":20,"millingMode":"outside","keepOut":{"height":15,"margin":5}},
+            {"id":"b","type":"rect","x":100,"y":0,"w":10,"h":10,"millingMode":"outside"},
+            {"id":"c","type":"rect","x":200,"y":0,"w":10,"h":10,"keepOut":true,"side":"back"},
+            {"id":"d","type":"polyline","x":0,"y":100,"w":100,"h":100,"closed":true,"keepOut":{"height":15,"margin":5},"points":[
+              {"x":0,"y":100},{"x":100,"y":100},{"x":100,"y":150},{"x":50,"y":150},{"x":50,"y":200},{"x":0,"y":200}]}]}"#,
+        )
+        .ok()
+        .unwrap();
+        let (segs, _) = p.segments();
+        assert_eq!(segs.len(), 4, "nur die normale Form als Linie");
+        assert!(segs.iter().all(|s| s.a[0] >= 100.0 && s.a[0] <= 110.0));
+        let z = keep_zones(p.shapes());
+        assert_eq!(z.len(), 2, "Rückseite und normale Form sind keine Zone");
+        assert_eq!(z[0].lines, vec![vec![[0.0, 0.0], [40.0, 0.0], [40.0, 20.0], [0.0, 20.0], [0.0, 0.0]]]);
+        let area = |t: &[[f32; 2]]| t.chunks(3).map(|c| ((c[1][0] - c[0][0]) * (c[2][1] - c[0][1]) - (c[2][0] - c[0][0]) * (c[1][1] - c[0][1])).abs() / 2.0).sum::<f32>();
+        assert_eq!((z[0].tris.len(), area(&z[0].tris)), (6, 800.0));
+        // L-Form (nicht konvex): 100 × 50 + 50 × 50, Umriss geschlossen
+        assert_eq!((z[1].tris.len(), area(&z[1].tris), z[1].lines[0].len()), (12, 7500.0, 7));
+        assert_eq!((KEEP_LINE, KEEP_FILL, KEEP_LINE_W, KEEP_DASH), ([0xff, 0x4d, 0x4d, 255], [255, 60, 60, 36], 1.5, [6.0, 4.0]));
     }
 
     #[test]
