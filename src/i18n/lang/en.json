@@ -8738,6 +8738,8 @@
   "nat.errSave": "Saving failed: {e}",
   "nat.lang": "Language",
   "nat.machUntested": "Trial: machine control here has not been tried on a real machine yet. Test without a workpiece first, with your hand on the emergency stop. The software is not an emergency stop.",
+  "nat.simOpenTip": "Load a G-code file and play it here. It is only shown and never sent to a machine.",
+  "nat.simTooBig": "{name} is larger than {mb} MB – too big for the simulation.",
   "nat.notYet": "Not in the trial version yet – available in the normal app.",
   "nat.gc.refuse": "No G-code: the trial version cannot do this yet ({what}). Please make this G-code in the normal app.",
   "nat.gc.settings": "Tools and settings from the normal app: {p}",

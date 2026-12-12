@@ -81,8 +81,17 @@ enum Drag {
     Shape([f64; 2], [f64; 2]),
 }
 
+/// Seite unter der Kopfleiste (Reiter oben)
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Page {
+    Design,
+    Sim,
+}
+
 /// Zustand der Oberfläche (nicht in der Datei)
 pub struct UiState {
+    /// offene Seite (Entwurf oder Simulation)
+    pub page: Page,
     pub rp_tab: usize,
     pub rp_sub: [usize; 3],
     pub console_open: bool,
@@ -101,6 +110,7 @@ pub struct UiState {
 impl UiState {
     pub fn new() -> Self {
         UiState {
+            page: Page::Design,
             rp_tab: 0,
             rp_sub: [0; 3],
             console_open: false,
@@ -196,14 +206,23 @@ impl App {
         let hist_h = if self.st.hist_shown { 28.0 } else { 0.0 };
         let hist = Rect::from_min_max(pos2(x0, full.max.y - hist_h), pos2(x1, full.max.y));
         let canvas = Rect::from_min_max(pos2(x0, o.y + 146.0), pos2(x1, hist.min.y));
-        self.keys(ui.ctx());
-        self.canvas(ui, canvas);
+        let page = self.st.page;
+        match page {
+            Page::Design => {
+                self.keys(ui.ctx());
+                self.canvas(ui, canvas);
+            }
+            // Simulation: alles links vom rechten Feld (das bleibt, mit dem Stopp-Knopf)
+            Page::Sim => self.sim_page(ui, Rect::from_min_max(pos2(o.x, top), pos2(x1, full.max.y))),
+        }
         self.header(ui, Rect::from_min_max(o, pos2(full.max.x, top)));
-        self.nav(ui, nav);
-        self.toolbar(ui, bar);
-        self.bed_bar(ui, beds);
-        if self.st.hist_shown {
-            self.hist_bar(ui, hist);
+        if page == Page::Design {
+            self.nav(ui, nav);
+            self.toolbar(ui, bar);
+            self.bed_bar(ui, beds);
+            if self.st.hist_shown {
+                self.hist_bar(ui, hist);
+            }
         }
         self.right_panel(ui, right);
     }
@@ -223,15 +242,21 @@ impl App {
         let y = r.center().y - g1.size().y / 2.0;
         p.galley(pos2(r.min.x + 41.0, y), g1, TEXT);
         p.galley(pos2(r.min.x + 41.0 + w1 + 3.0, y), p.layout_no_wrap("Craft".into(), f, ACCENT), ACCENT);
-        // Seiten-Reiter (nur „Entwurf“ gibt es im Probestück)
+        // Seiten-Reiter (im Probestück gibt es „Entwurf“ und „Simulation“)
         let tf = theme::font(11.05, W::Semi);
         let mut x = r.min.x + 145.0;
         for (i, (key, icon)) in [("nav.cam", "palette"), ("nav.sim", "clap"), ("nav.library", "books"), ("nav.setup", "gear")].into_iter().enumerate() {
             let text = self.tx.t(key);
             let w = 14.0 + 13.0 + 6.0 + text_w(ui, &text, tf.clone()) + 14.0;
             let tr = Rect::from_min_size(pos2(x, r.min.y), vec2(w, 45.0));
-            let resp = ui.allocate_rect(tr, Sense::hover());
-            let on = i == 0;
+            let page = [Some(Page::Design), Some(Page::Sim), None, None][i];
+            let resp = ui.allocate_rect(tr, if page.is_some() { Sense::click() } else { Sense::hover() });
+            let on = page == Some(self.st.page);
+            if resp.clicked() {
+                if let Some(pg) = page {
+                    self.st.page = pg;
+                }
+            }
             let col = if on || resp.hovered() { TEXT } else { MUTED };
             self.icons.paint(&ctx, &p, icon, Rect::from_min_size(pos2(x + 14.0, r.min.y + 16.0), Vec2::splat(13.0)), col);
             p.text(pos2(x + 14.0 + 13.0 + 6.0, tr.center().y), Align2::LEFT_CENTER, text, tf.clone(), col);
@@ -240,7 +265,7 @@ impl App {
                 let b = pos2(tr.max.x - 12.0, tr.max.y - 1.25);
                 p.line_segment([a, b], Stroke::new(6.0, ACCENT.gamma_multiply(0.18)));
                 p.line_segment([a, b], Stroke::new(2.5, ACCENT));
-            } else {
+            } else if page.is_none() {
                 resp.on_hover_text(self.not_yet(key));
             }
             x += w + 3.5;

@@ -8738,6 +8738,8 @@
   "nat.errSave": "Opslaan mislukt: {e}",
   "nat.lang": "Taal",
   "nat.machUntested": "Proefversie: de machinebesturing is nog niet op een echte machine geprobeerd. Test eerst zonder werkstuk, met je hand op de noodstop. De software is geen noodstop.",
+  "nat.simOpenTip": "G-code-bestand laden en hier afspelen. Het wordt alleen getoond en nooit naar een machine gestuurd.",
+  "nat.simTooBig": "{name} is groter dan {mb} MB – te groot voor de simulatie.",
   "nat.notYet": "Nog niet in de proefversie – beschikbaar in de normale app.",
   "nat.gc.refuse": "Geen G-code: de proefversie kan dit nog niet ({what}). Maak deze G-code in de normale app.",
   "nat.gc.settings": "Gereedschappen en instellingen uit de normale app: {p}",

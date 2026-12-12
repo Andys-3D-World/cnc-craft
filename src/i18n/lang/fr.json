@@ -8738,6 +8738,8 @@
   "nat.errSave": "Échec de l'enregistrement : {e}",
   "nat.lang": "Langue",
   "nat.machUntested": "Version d'essai : la commande de machine n'a encore été essayée sur aucune vraie machine. Testez d'abord sans pièce, la main sur l'arrêt d'urgence. Le logiciel n'est pas un arrêt d'urgence.",
+  "nat.simOpenTip": "Charger un fichier G-code et le lire ici. Il est seulement affiché et jamais envoyé à une machine.",
+  "nat.simTooBig": "{name} dépasse {mb} Mo – trop volumineux pour la simulation.",
   "nat.notYet": "Pas encore dans la version d’essai – disponible dans l’application normale.",
   "nat.gc.refuse": "Pas de G-code : la version d’essai ne sait pas encore le faire ({what}). Veuillez créer ce G-code dans l’application normale.",
   "nat.gc.settings": "Outils et réglages de l’application normale : {p}",

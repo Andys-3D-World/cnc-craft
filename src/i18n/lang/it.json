@@ -8738,6 +8738,8 @@
   "nat.errSave": "Salvataggio non riuscito: {e}",
   "nat.lang": "Lingua",
   "nat.machUntested": "Versione di prova: il controllo della macchina non è ancora stato provato su una macchina reale. Prova prima senza pezzo, con la mano sull'arresto di emergenza. Il software non è un arresto di emergenza.",
+  "nat.simOpenTip": "Carica un file G-code e riproducilo qui. Viene solo mostrato e mai inviato a una macchina.",
+  "nat.simTooBig": "{name} supera {mb} MB: troppo grande per la simulazione.",
   "nat.notYet": "Non ancora nella versione di prova – disponibile nell’app normale.",
   "nat.gc.refuse": "Nessun G-code: la versione di prova non sa ancora farlo ({what}). Crea questo G-code nell’app normale.",
   "nat.gc.settings": "Utensili e impostazioni dell’app normale: {p}",

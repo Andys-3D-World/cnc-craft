@@ -1,0 +1,1209 @@
+//! SIMULATIONS-SEITE IM PROBESTÜCK – wie der Simulations-Reiter der App (src-ui/simw.rs, src/sim/simulation.ts):
+//! G-Code als 3D-Bahnen (sim3d.rs) abspielen, Zeit-Regler, Tempo, Sprünge, G-Code-Liste (nur sichtbare Zeilen),
+//! Infos, Hinweise aus gcodesim.rs (was nicht nachgebildet wird) und die Warnung „über den Arbeitsraum hinaus“.
+//! Tasten, solange die Seite offen ist: Leertaste = Abspielen/Pause, Pos1/Ende = Anfang/Ende, Pfeil links/rechts =
+//! eine Bewegung zurück/vor. Bahn anklicken = ihre Zeile; Zeile anklicken = ihre Bahn.
+//!
+//! Die Simulation schickt nie etwas an eine Maschine und startet keinen Job. G-Code aus Dateien ist fremder Text: er wird
+//! nur angezeigt, Steuerzeichen fallen vorher weg. Gelesen wird in einem eigenen Faden, damit das Fenster bedienbar bleibt.
+use crate::gcodesim::{self, Program};
+use crate::sim3d::{self, Click, Preset, Scene, View3d};
+use crate::theme::{self, W};
+use crate::theme::{ACCENT, BG_INPUT, BG_PANEL, BG_PANEL2, BORDER, BORDER_SUBTLE, DIM, MUTED, TEXT, WARNING};
+use crate::{import, App};
+use eframe::egui::text::{LayoutJob, TextFormat};
+use eframe::egui::{self, pos2, vec2, Align, Align2, Color32, Key, Layout, Modifiers, Rect, Response, RichText, Sense, Stroke, StrokeKind, UiBuilder};
+use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
+use std::sync::{mpsc, Arc};
+
+pub const STORE_KEY: &str = "sim";
+/// Abspiel-Tempo wie in der App (SPEEDS in src-ui/simw.rs), ab Werk 10×
+pub const SPEEDS: [f64; 9] = [1.0, 2.0, 5.0, 10.0, 25.0, 50.0, 100.0, 250.0, 1000.0];
+const DEFAULT_SPEED: f64 = 10.0;
+/// größte G-Code-Datei für die Simulation
+pub const MAX_TEXT: u64 = 64 * 1024 * 1024;
+/// Endungen im Dateidialog und beim Hineinziehen auf diese Seite
+pub const EXTS: [&str; 7] = ["nc", "gcode", "gc", "ngc", "tap", "txt", "cnc"];
+const ROW_H: f32 = 17.0;
+/// so viele Zeichen einer Zeile werden gezeigt
+const LINE_MAX_CHARS: usize = 400;
+/// so nah an einer Stelle gilt sie als erreicht (simStops.ts)
+const EPS: f64 = 1e-5;
+/// Zeichen „eine Zeile zurück/vor“ (◂| und |▸ in der App)
+const ICO_STEP_BACK: &str = r#"<path d="M16 6l-6 6 6 6"/><path d="M7 6v12"/>"#;
+const ICO_STEP_FWD: &str = r#"<path d="M8 6l6 6-6 6"/><path d="M17 6v12"/>"#;
+const CUR_BG: Color32 = Color32::from_rgba_unmultiplied_const(109, 74, 255, 77);
+const DONE_TEXT: Color32 = Color32::from_rgb(0x6f, 0x73, 0x85);
+const HI_TEXT: Color32 = Color32::from_rgb(0xff, 0xe5, 0x8a);
+
+/// Woher das Programm kommt (Schild oben links)
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Source {
+    /// G-Code-Datei, hier geöffnet
+    File,
+    /// aus der Zeichnung erzeugt und übergeben (sim_load_text)
+    Design,
+}
+
+/// Fertig gelesenes Programm: Text, Anfang jeder Zeile, Bewegungen
+pub struct Loaded {
+    pub text: String,
+    pub starts: Vec<u32>,
+    pub prog: Arc<Program>,
+}
+
+struct Data {
+    name: String,
+    source: Source,
+    text: String,
+    starts: Vec<u32>,
+    prog: Arc<Program>,
+}
+
+struct Pending {
+    rx: mpsc::Receiver<Loaded>,
+    name: String,
+    source: Source,
+}
+
+/// Zustand der Seite (nur Ansicht, Tempo und Eilgänge werden gespeichert)
+pub struct SimTab {
+    pub view: View3d,
+    pub speed: f64,
+    data: Option<Data>,
+    pending: Option<Pending>,
+    /// Zeit in der Simulation (s)
+    time: f64,
+    playing: bool,
+    /// erst nach Abspielen/Springen gibt es ein Werkzeug und „gefahren“/„kommend“
+    started: bool,
+    hi_line: Option<u32>,
+    last_t: Option<f64>,
+    /// Zeile, der die Liste zuletzt gefolgt ist
+    followed: Option<u32>,
+    scroll_to: Option<usize>,
+    /// sichtbare Zeilen der Liste im letzten Bild
+    visible: (usize, usize),
+    ctx: Option<egui::Context>,
+}
+
+// ------------------------------------------------------------------ Rechnungen (ohne Oberfläche)
+
+/// Werte für die Laufzeit wie motionLimits.ts ohne gelesene Maschine (Standardwerte, „sim.timeBasis.default“)
+pub fn options() -> gcodesim::Options {
+    gcodesim::Options {
+        motion: Some(gcodesim::Limits { accel: vec![300.0, 300.0, 100.0], max_rate: vec![5000.0, 5000.0, 1500.0], junction_dev: 0.01, arc_tol: None, lookahead: 16.0 }),
+        ..Default::default()
+    }
+}
+
+/// G-Code lesen (läuft im eigenen Faden)
+pub fn build(text: String) -> Loaded {
+    let starts = line_starts(&text);
+    let prog = Arc::new(gcodesim::parse(&text, &options()));
+    Loaded { text, starts, prog }
+}
+
+/// Anfang jeder Zeile (getrennt mit \n wie gcodesim.rs; \r am Ende bleibt Teil der Zeile)
+pub fn line_starts(text: &str) -> Vec<u32> {
+    let mut v = Vec::with_capacity(text.len() / 24 + 1);
+    v.push(0);
+    for (i, b) in text.bytes().enumerate() {
+        if b == b'\n' {
+            v.push(i as u32 + 1);
+        }
+    }
+    v
+}
+
+/// Zeile i (0-basiert) ohne das \n
+pub fn line_of<'a>(text: &'a str, starts: &[u32], i: usize) -> &'a str {
+    let Some(&a) = starts.get(i) else { return "" };
+    let b = starts.get(i + 1).map_or(text.len(), |&b| b as usize - 1);
+    text.get(a as usize..b).unwrap_or("")
+}
+
+/// Fremden Text sicher zeigen: Steuer- und Richtungszeichen weg, Tab wird Leerzeichen, höchstens LINE_MAX_CHARS Zeichen
+pub fn clean_line(s: &str) -> String {
+    let mut out = String::with_capacity(s.len().min(LINE_MAX_CHARS + 4));
+    let mut n = 0;
+    for c in s.chars() {
+        let c = match c {
+            '\t' => ' ',
+            c if c.is_control() => continue,
+            '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}' => continue,
+            c => c,
+        };
+        if n == LINE_MAX_CHARS {
+            out.push('…');
+            break;
+        }
+        out.push(c);
+        n += 1;
+    }
+    out
+}
+
+/// Index der Bewegung, die zur Zeit t läuft (moveAtTime in gcodeParser.ts)
+pub fn move_at_time(p: &Program, t: f64) -> Option<usize> {
+    let n = p.t0.len();
+    if n == 0 {
+        return None;
+    }
+    if t <= 0.0 {
+        return Some(0);
+    }
+    if t >= p.total_time {
+        return Some(n - 1);
+    }
+    Some(p.t0.partition_point(|&s| s <= t).saturating_sub(1))
+}
+
+/// Erste Bewegung aus Zeile >= line (firstMoveOfLine)
+pub fn first_move_of_line(p: &Program, line: u32) -> usize {
+    p.line.partition_point(|&l| l < line)
+}
+
+/// Werkzeug zur Zeit t: (Bewegung, Anteil, Lage) – positionAt
+pub fn position_at(p: &Program, t: f64) -> Option<(usize, f64, [f32; 3])> {
+    let i = move_at_time(p, t)?;
+    let d = p.dur[i] as f64;
+    // am Ende genau auf dem letzten Punkt (die Dauer ist als f32 gespeichert und weicht dort minimal ab)
+    let frac = if d > 0.0 && t < p.total_time { ((t - p.t0[i]) / d).clamp(0.0, 1.0) } else { 1.0 };
+    let lerp = |a: f32, b: f32| (a as f64 + (b as f64 - a as f64) * frac) as f32;
+    Some((i, frac, [lerp(p.x0[i], p.x1[i]), lerp(p.y0[i], p.y1[i]), lerp(p.z0[i], p.z1[i])]))
+}
+
+/// Zeit kurz vor dem Ende von Bewegung i (liegt sicher noch in ihr, auch wenn die Dauer als f32 gerundet ist)
+pub fn move_end(p: &Program, i: usize) -> f64 {
+    let t0 = p.t0[i];
+    let mut end = t0 + p.dur[i] as f64 - 1e-6;
+    if let Some(&next) = p.t0.get(i + 1) {
+        end = end.min(next - (next.abs() * 4.0 * f64::EPSILON).max(1e-12));
+    }
+    end.max(t0)
+}
+
+/// Zeit am Ende der nächsten (dir > 0) oder vorigen Zeile mit Bewegung (stepLine in simStops.ts)
+pub fn step_line(p: &Program, now: f64, dir: i32) -> f64 {
+    let n = p.t0.len();
+    let Some(mut i) = move_at_time(p, now) else { return 0.0 };
+    if dir > 0 {
+        if now > EPS {
+            let cur = p.line[i];
+            while i < n && p.line[i] == cur {
+                i += 1;
+            }
+        }
+        if i >= n {
+            return p.total_time;
+        }
+        let l = p.line[i];
+        while i + 1 < n && p.line[i + 1] == l {
+            i += 1;
+        }
+        return move_end(p, i);
+    }
+    let first = first_move_of_line(p, p.line[i]);
+    if first > 0 {
+        (p.t0[first] - 1e-6).max(0.0)
+    } else {
+        0.0
+    }
+}
+
+/// Eine Bewegung vor/zurück (Pfeiltasten): Zeit am Ende der nächsten bzw. vorigen Bewegung. Bewegungen ohne Dauer
+/// werden übersprungen, damit jeder Druck wirklich weitergeht. Mitten in einer Bewegung geht „vor“ erst an ihr Ende.
+pub fn step_move(p: &Program, now: f64, dir: i32, started: bool) -> f64 {
+    let n = p.t0.len();
+    let Some(cur) = move_at_time(p, now) else { return 0.0 };
+    if dir > 0 && (!started || now + 1e-9 < move_end(p, cur)) {
+        return move_end(p, if started { cur } else { 0 });
+    }
+    let mut ni = cur as i64;
+    loop {
+        ni += if dir > 0 { 1 } else { -1 };
+        if ni < 0 {
+            return 0.0;
+        }
+        if ni >= n as i64 {
+            return move_end(p, n - 1);
+        }
+        let t = move_end(p, ni as usize);
+        if move_at_time(p, t) != Some(cur) {
+            return t;
+        }
+    }
+}
+
+/// Gehen die Bahnen über das Bett hinaus? (wie update_info in simw.rs; b = minX, minY, minZ, maxX, maxY, maxZ)
+pub fn out_of_bed(b: &[f64; 6], bed: [f64; 2]) -> bool {
+    b[0] < -0.01 || b[1] < -0.01 || b[3] > bed[0] + 0.01 || b[4] > bed[1] + 0.01
+}
+
+/// Zeit wie fmt_time in simw.rs: „m:ss“, ab einer Stunde „h:mm:ss“
+pub fn fmt_time(sec: f64) -> String {
+    let sec = if sec.is_finite() { (sec.max(0.0) + 0.5).floor() as u64 } else { 0 };
+    let (h, m, s) = (sec / 3600, sec % 3600 / 60, sec % 60);
+    if h > 0 {
+        format!("{h}:{m:02}:{s:02}")
+    } else {
+        format!("{m}:{s:02}")
+    }
+}
+
+/// Teile einer G-Code-Zeile für die Farben der Liste (tokenize in src/gcodeRef.ts)
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Tok {
+    G0,
+    G,
+    M,
+    Axis,
+    Arc,
+    Feed,
+    Tool,
+    Word,
+    Comment,
+    Text,
+}
+
+pub fn tokens(line: &str) -> Vec<(Tok, &str)> {
+    if line.is_empty() {
+        return Vec::new();
+    }
+    if line.starts_with('$') || line.starts_with('%') {
+        return vec![(Tok::Text, line)];
+    }
+    let b = line.as_bytes();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < b.len() {
+        let c = b[i];
+        if c == b'(' {
+            let end = line[i..].find(')').map_or(line.len(), |k| i + k + 1);
+            out.push((Tok::Comment, &line[i..end]));
+            i = end;
+            continue;
+        }
+        if c == b';' {
+            out.push((Tok::Comment, &line[i..]));
+            break;
+        }
+        if c.is_ascii_alphabetic() {
+            let mut j = i + 1;
+            while j < b.len() && (b[j] == b' ' || b[j] == b'\t') {
+                j += 1;
+            }
+            let num = j;
+            if j < b.len() && (b[j] == b'+' || b[j] == b'-') {
+                j += 1;
+            }
+            let d0 = j;
+            while j < b.len() && b[j].is_ascii_digit() {
+                j += 1;
+            }
+            let mut ok = j > d0;
+            if j < b.len() && b[j] == b'.' {
+                let mut k = j + 1;
+                while k < b.len() && b[k].is_ascii_digit() {
+                    k += 1;
+                }
+                if ok || k > j + 1 {
+                    j = k;
+                    ok = true;
+                }
+            }
+            if ok {
+                let kind = match c.to_ascii_uppercase() {
+                    b'G' => {
+                        if line[num..j].trim_start_matches('+').parse::<f64>().is_ok_and(|v| v == 0.0) {
+                            Tok::G0
+                        } else {
+                            Tok::G
+                        }
+                    }
+                    b'M' => Tok::M,
+                    b'X' | b'Y' | b'Z' | b'A' | b'B' | b'C' => Tok::Axis,
+                    b'I' | b'J' | b'K' | b'R' => Tok::Arc,
+                    b'F' | b'S' => Tok::Feed,
+                    b'T' => Tok::Tool,
+                    _ => Tok::Word,
+                };
+                out.push((kind, &line[i..j]));
+                i = j;
+            } else {
+                out.push((Tok::Text, &line[i..i + 1]));
+                i += 1;
+            }
+            continue;
+        }
+        let mut j = i;
+        while j < b.len() && !b[j].is_ascii_alphabetic() && b[j] != b'(' && b[j] != b';' {
+            j += 1;
+        }
+        out.push((Tok::Text, &line[i..j]));
+        i = j;
+    }
+    out
+}
+
+/// Farbe eines Teils (.gc-* in styles.css); None = Farbe der Zeile
+fn tok_color(t: Tok) -> Option<Color32> {
+    Some(match t {
+        Tok::G0 => sim3d::RAPID_COLOR,
+        Tok::G => Color32::from_rgb(0x6f, 0xb7, 0xff),
+        Tok::M => Color32::from_rgb(0xd5, 0x8b, 0xff),
+        Tok::Axis => TEXT,
+        Tok::Arc => Color32::from_rgb(0x7f, 0xd6, 0xc2),
+        Tok::Feed => Color32::from_rgb(0x8f, 0xd6, 0x6b),
+        Tok::Tool => sim3d::HILITE_COLOR,
+        Tok::Comment => DIM,
+        Tok::Word | Tok::Text => return None,
+    })
+}
+
+impl SimTab {
+    /// mit gespeicherten Werten (Ansicht, Eilgänge, Tempo); falsche Werte → ab Werk
+    pub fn load(raw: Option<String>) -> Self {
+        let v = raw.and_then(|s| serde_json::from_str::<Value>(&s).ok()).unwrap_or(Value::Null);
+        let preset = v["view"].as_str().and_then(Preset::from_key).unwrap_or(Preset::Iso);
+        let rapids = v["rapids"].as_bool().unwrap_or(true);
+        let speed = v["speed"].as_f64().filter(|s| SPEEDS.contains(s)).unwrap_or(DEFAULT_SPEED);
+        SimTab {
+            view: View3d::new(preset, rapids),
+            speed,
+            data: None,
+            pending: None,
+            time: 0.0,
+            playing: false,
+            started: false,
+            hi_line: None,
+            last_t: None,
+            followed: None,
+            scroll_to: None,
+            visible: (0, 0),
+            ctx: None,
+        }
+    }
+
+    pub fn prefs_json(&self) -> String {
+        json!({ "view": self.view.preset.key(), "rapids": self.view.show_rapids, "speed": self.speed }).to_string()
+    }
+
+    fn prog(&self) -> Option<&Program> {
+        self.data.as_ref().map(|d| &*d.prog).filter(|p| !p.t0.is_empty())
+    }
+
+    fn total(&self) -> f64 {
+        self.prog().map_or(0.0, |p| p.total_time)
+    }
+
+    fn seek(&mut self, t: f64) {
+        if self.prog().is_none() {
+            return;
+        }
+        self.started = true;
+        self.time = t.clamp(0.0, self.total());
+    }
+
+    fn toggle_play(&mut self) {
+        if self.prog().is_none() {
+            return;
+        }
+        if !self.playing && self.time >= self.total() - 1e-6 {
+            self.time = 0.0;
+        }
+        self.playing = !self.playing;
+        self.started = true;
+        self.last_t = None;
+    }
+
+    /// Zeile wählen und die Simulation an das Ende ihrer ersten Bewegung setzen
+    fn jump_to_line(&mut self, line: u32, scroll: bool) {
+        let Some(p) = self.prog() else { return };
+        let i = first_move_of_line(p, line);
+        let t = if i < p.t0.len() { move_end(p, i) } else { p.total_time };
+        self.hi_line = Some(line);
+        self.playing = false;
+        self.seek(t);
+        if scroll {
+            self.scroll_to = Some(line as usize);
+        }
+    }
+
+    /// aktuelle Bewegung und Lage des Werkzeugs (None = noch nicht gestartet)
+    fn now(&self) -> Option<(usize, [f32; 3])> {
+        if !self.started {
+            return None;
+        }
+        position_at(self.prog()?, self.time).map(|(i, _, at)| (i, at))
+    }
+
+    fn cur_line(&self) -> Option<u32> {
+        let (i, _) = self.now()?;
+        self.prog().map(|p| p.line[i])
+    }
+}
+
+/// Knopf der Simulation (.sim-btn): Rand, beim Überfahren Akzent; `on` = eingeschaltet, `accent` = Abspielen
+enum Face<'a> {
+    Icon(&'a str),
+    Own(&'static str, &'static str),
+    Text(&'a str),
+    IconText(&'a str, &'a str),
+}
+
+fn sim_btn(ui: &mut egui::Ui, icons: &mut crate::icons::Icons, face: Face, on: bool, accent: bool, enabled: bool) -> Response {
+    let f = theme::font(9.9, W::Semi);
+    let text_w = |t: &str| ui.painter().layout_no_wrap(t.to_string(), f.clone(), TEXT).size().x;
+    let w = match &face {
+        Face::Icon(_) | Face::Own(..) => 32.0,
+        Face::Text(t) => text_w(t) + 18.0,
+        Face::IconText(_, t) => 9.0 + 14.0 + 5.0 + text_w(t) + 10.0,
+    };
+    let (rect, resp) = ui.allocate_exact_size(vec2(w.max(32.0), 28.0), if enabled { Sense::click() } else { Sense::hover() });
+    let hover = enabled && resp.hovered();
+    let (fill, stroke, mut fg) = if on || accent { (ACCENT, ACCENT, Color32::WHITE) } else { (BG_PANEL2, if hover { ACCENT } else { BORDER }, TEXT) };
+    if !enabled {
+        fg = fg.gamma_multiply(0.4);
+    }
+    let p = ui.painter();
+    p.rect_filled(rect, 6, if enabled { fill } else { fill.gamma_multiply(0.4) });
+    p.rect_stroke(rect, 6, Stroke::new(1.0, if hover && (on || accent) { TEXT } else { stroke }), StrokeKind::Inside);
+    let c = rect.center();
+    match face {
+        Face::Icon(name) => icons.paint(ui.ctx(), p, name, Rect::from_center_size(c, egui::Vec2::splat(15.0)), fg),
+        Face::Own(name, body) => icons.paint_own(ui.ctx(), p, name, body, 2.0, Rect::from_center_size(c, egui::Vec2::splat(15.0)), fg),
+        Face::Text(t) => {
+            p.text(c, Align2::CENTER_CENTER, t, f, fg);
+        }
+        Face::IconText(name, t) => {
+            icons.paint(ui.ctx(), p, name, Rect::from_min_size(pos2(rect.min.x + 9.0, c.y - 7.0), egui::Vec2::splat(14.0)), fg);
+            p.text(pos2(rect.min.x + 28.0, c.y), Align2::LEFT_CENTER, t, f, fg);
+        }
+    }
+    resp
+}
+
+/// Tempo-Knopf (.btn-step wie im Maschinen-Reiter)
+fn chip(ui: &mut egui::Ui, text: &str, on: bool) -> Response {
+    let f = theme::font(9.4, W::Semi);
+    let w = ui.painter().layout_no_wrap(text.to_string(), f.clone(), TEXT).size().x + 14.0;
+    let (r, resp) = ui.allocate_exact_size(vec2(w.max(30.0), 22.0), Sense::click());
+    let p = ui.painter();
+    p.rect_filled(r, 6, if on { ACCENT } else if resp.hovered() { Color32::from_rgb(0x2e, 0x2e, 0x39) } else { BG_INPUT });
+    if !on {
+        p.rect_stroke(r, 6, Stroke::new(1.0, BORDER), StrokeKind::Inside);
+    }
+    p.text(r.center(), Align2::CENTER_CENTER, text, f, if on { Color32::WHITE } else { MUTED });
+    resp
+}
+
+/// Kasten der rechten Spalte (.sim-box) mit Überschrift und Wert rechts daneben
+fn sim_box<R>(ui: &mut egui::Ui, title: &str, right: &str, title_col: Color32, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    egui::Frame::new()
+        .fill(BG_INPUT)
+        .corner_radius(8)
+        .inner_margin(egui::Margin::symmetric(10, 8))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(title.to_uppercase()).font(theme::font(9.2, W::Bold)).color(title_col));
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    ui.add(egui::Label::new(RichText::new(right).font(theme::mono(9.4)).color(MUTED)).truncate());
+                });
+            });
+            ui.add_space(2.0);
+            add(ui)
+        })
+        .inner
+}
+
+fn info_row(ui: &mut egui::Ui, k: &str, v: &str) {
+    ui.horizontal(|ui| {
+        ui.label(RichText::new(k).font(theme::font(9.8, W::Regular)).color(MUTED));
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui.add(egui::Label::new(RichText::new(v).font(theme::mono(9.8)).color(TEXT)).truncate());
+        });
+    });
+}
+
+/// Zeile der G-Code-Liste mit den Farben der App
+fn row_job(line: &str, base: Color32, done: bool) -> LayoutJob {
+    let mut job = LayoutJob::default();
+    let font = theme::mono(10.2);
+    for (t, s) in tokens(line) {
+        let mut color = tok_color(t).unwrap_or(base);
+        if done && tok_color(t).is_some() {
+            color = color.gamma_multiply(0.55);
+        }
+        job.append(s, 0.0, TextFormat { font_id: font.clone(), color, italics: t == Tok::Comment, ..Default::default() });
+    }
+    job.wrap.max_width = f32::INFINITY;
+    job
+}
+
+impl App {
+    /// G-Code von außen (z. B. aus dem Auftrag-Reiter) in die Simulation geben – nur anzeigen, nie zur Maschine.
+    /// Die Seite zeigt man danach mit `self.st.page = shell::Page::Sim`.
+    /// Noch ohne Aufrufer: der Auftrag-Reiter (G-Code aus der Zeichnung) kommt in einem eigenen Schritt.
+    #[allow(dead_code)]
+    pub fn sim_load_text(&mut self, name: &str, text: String) {
+        if text.len() as u64 > MAX_TEXT {
+            self.sim_too_big(name);
+            return;
+        }
+        self.sim_start_load(name, text, Source::Design);
+    }
+
+    fn sim_too_big(&mut self, name: &str) {
+        let m = self.tx.tv("nat.simTooBig", &[("name", clean_line(name)), ("mb", (MAX_TEXT / (1024 * 1024)).to_string())]);
+        self.log(m);
+    }
+
+    /// Lesen im eigenen Faden; das Ergebnis holt sim_poll ab
+    fn sim_start_load(&mut self, name: &str, text: String, source: Source) {
+        let (tx, rx) = mpsc::channel();
+        let ctx = self.sim.ctx.clone();
+        let spawned = std::thread::Builder::new().name("sim-parse".into()).spawn(move || {
+            let _ = tx.send(build(text));
+            if let Some(c) = ctx {
+                c.request_repaint();
+            }
+        });
+        match spawned {
+            Ok(_) => {
+                self.sim.pending = Some(Pending { rx, name: clean_line(name), source });
+                self.sim.playing = false;
+            }
+            Err(e) => self.log(self.tx.tv("nat.errOpen", &[("e", e.to_string())])),
+        }
+    }
+
+    /// Ist eine Datei G-Code für die Simulation (nach der Endung)?
+    pub fn sim_is_gcode(p: &Path) -> bool {
+        let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        EXTS.contains(&import::ext_of(&name).as_str())
+    }
+
+    fn sim_open_dialog(&mut self) {
+        let exts = import::dialog_exts(&EXTS);
+        let list: Vec<&str> = exts.iter().map(String::as_str).collect();
+        let picked = rfd::FileDialog::new().set_title(self.tx.t("stream.dlgTitle")).add_filter(self.tx.t("sim.code"), &list).pick_file();
+        if let Some(p) = picked {
+            self.sim_open_path(p);
+        }
+    }
+
+    /// G-Code-Datei in die Simulation (Dialog oder ins Fenster gezogen, während die Seite offen ist)
+    pub fn sim_open_path(&mut self, p: PathBuf) {
+        let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        if std::fs::metadata(&p).map(|m| m.len()).unwrap_or(0) > MAX_TEXT {
+            self.sim_too_big(&name);
+            return;
+        }
+        match std::fs::read(&p) {
+            Ok(b) => self.sim_start_load(&name, import::decode_text(&b), Source::File),
+            Err(e) => self.log(self.tx.tv("nat.errOpen", &[("e", e.to_string())])),
+        }
+    }
+
+    /// fertig gelesenes Programm übernehmen
+    fn sim_poll(&mut self) {
+        let Some(pd) = &self.sim.pending else { return };
+        let got = match pd.rx.try_recv() {
+            Ok(l) => Some(l),
+            Err(mpsc::TryRecvError::Empty) => return,
+            Err(mpsc::TryRecvError::Disconnected) => None,
+        };
+        let Some(pd) = self.sim.pending.take() else { return };
+        let Some(l) = got else {
+            let m = format!("{} {}", self.tx.t("imp.error"), pd.name);
+            self.log(m);
+            return;
+        };
+        let first_note = l.prog.notes.first().map(|n| (n.line, self.note_text(n)));
+        let notes = l.prog.notes.len();
+        self.sim.view.set_program(Some(l.prog.clone()));
+        let s = &mut self.sim;
+        s.data = Some(Data { name: pd.name.clone(), source: pd.source, text: l.text, starts: l.starts, prog: l.prog });
+        (s.time, s.playing, s.started, s.hi_line, s.followed, s.scroll_to) = (0.0, false, false, None, None, Some(0));
+        if pd.source == Source::File {
+            self.log(self.tx.tv("nat.opened", &[("name", pd.name)]));
+        }
+        if let Some((line, text)) = first_note {
+            let m = self.tx.tv("sim.noteLog", &[("n", notes.to_string()), ("line", (line + 1).to_string()), ("text", text)]);
+            self.log(m);
+        }
+    }
+
+    /// Hinweis zu einem nicht nachgebildeten Befehl (note_text in simw.rs)
+    fn note_text(&self, n: &gcodesim::Note) -> String {
+        let mut s = self.tx.tv(&format!("sim.note.{}", n.kind), &[("c", clean_line(&n.code))]);
+        if n.count > 1 {
+            s += &format!(" ({}×)", n.count);
+        }
+        s
+    }
+
+    fn sim_keys(&mut self, ctx: &egui::Context) {
+        if ctx.egui_wants_keyboard_input() || egui::Popup::is_any_open(ctx) {
+            return;
+        }
+        let k = ctx.input_mut(|i| [Key::Space, Key::Home, Key::End, Key::ArrowLeft, Key::ArrowRight].map(|k| i.consume_key(Modifiers::NONE, k)));
+        let s = &mut self.sim;
+        let Some(p) = s.prog() else { return };
+        let total = p.total_time;
+        if k[0] {
+            s.toggle_play();
+        }
+        if k[1] {
+            s.seek(0.0);
+        }
+        if k[2] {
+            s.seek(total);
+        }
+        for (pressed, dir) in [(k[3], -1), (k[4], 1)] {
+            if pressed {
+                if let Some(p) = s.prog() {
+                    let t = step_move(p, s.time, dir, s.started);
+                    s.playing = false;
+                    s.seek(t);
+                }
+            }
+        }
+    }
+
+    /// Zeit weiter (Abspielen) und die Liste der aktuellen Zeile folgen lassen
+    fn sim_tick(&mut self, ctx: &egui::Context) {
+        let now = ctx.input(|i| i.time);
+        let s = &mut self.sim;
+        if s.playing {
+            let total = s.total();
+            let dt = s.last_t.map_or(0.0, |l| (now - l).clamp(0.0, 0.1));
+            s.time = (s.time + dt * s.speed).min(total);
+            if s.time >= total {
+                s.playing = false;
+            }
+            ctx.request_repaint();
+        }
+        s.last_t = Some(now);
+        if s.pending.is_some() {
+            ctx.request_repaint_after(std::time::Duration::from_millis(100));
+        }
+        let line = s.cur_line();
+        if line != s.followed {
+            s.followed = line;
+            if let Some(l) = line.map(|l| l as usize) {
+                if l < s.visible.0 + 2 || l + 3 > s.visible.1 {
+                    s.scroll_to = Some(l);
+                }
+            }
+        }
+    }
+
+    /// die ganze Seite (alles unter der Kopfleiste links vom rechten Feld)
+    pub fn sim_page(&mut self, ui: &mut egui::Ui, r: Rect) {
+        let ctx = ui.ctx().clone();
+        self.sim.ctx = Some(ctx.clone());
+        self.sim_poll();
+        self.sim_keys(&ctx);
+        self.sim_tick(&ctx);
+        self.sim.view.set_bed(self.project.bed);
+        let p = ui.painter().clone();
+        p.rect_filled(r, 0.0, BG_PANEL);
+        let side_w = (r.width() * 0.3).clamp(250.0, 340.0);
+        let side = Rect::from_min_max(pos2(r.max.x - side_w, r.min.y), r.max);
+        let main = Rect::from_min_max(r.min, pos2(side.min.x - 1.0, r.max.y));
+        p.line_segment([pos2(side.min.x - 0.5, r.min.y), pos2(side.min.x - 0.5, r.max.y)], Stroke::new(1.0, BORDER_SUBTLE));
+        let bar = Rect::from_min_size(main.min, vec2(main.width(), 40.0));
+        let ctl = Rect::from_min_max(pos2(main.min.x, main.max.y - 76.0), main.max);
+        let view_r = Rect::from_min_max(pos2(main.min.x, bar.max.y), pos2(main.max.x, ctl.min.y));
+        self.sim_toolbar(ui, bar);
+        self.sim_view(ui, view_r);
+        self.sim_controls(ui, ctl);
+        self.sim_side(ui, side);
+    }
+
+    fn sim_toolbar(&mut self, ui: &mut egui::Ui, r: Rect) {
+        let p = ui.painter();
+        p.rect_filled(r, 0.0, BG_PANEL);
+        p.line_segment([r.left_bottom(), r.right_bottom()], Stroke::new(1.0, BORDER));
+        let src = match &self.sim.data {
+            Some(d) => {
+                let k = if d.source == Source::File { "sim.code" } else { "sim.sourceDesign" };
+                format!("{}: {}", self.tx.t(k), d.name)
+            }
+            None => self.tx.t("sim.noProgram"),
+        };
+        let (mut open, mut preset, mut fit) = (false, None, false);
+        let mut rapids = self.sim.view.show_rapids;
+        let now = self.sim.view.preset;
+        let tx = &self.tx;
+        let icons = &mut self.icons;
+        ui.scope_builder(UiBuilder::new().max_rect(r.shrink2(vec2(10.0, 6.0))).layout(Layout::right_to_left(Align::Center)), |ui| {
+            ui.spacing_mut().item_spacing.x = 3.0;
+            ui.checkbox(&mut rapids, RichText::new(tx.t("sim.showRapids")).font(theme::font(9.8, W::Regular)).color(MUTED));
+            ui.add_space(10.0);
+            if sim_btn(ui, icons, Face::Icon("fullscreen"), false, false, true).on_hover_text(tx.t("sim.fitTip")).clicked() {
+                fit = true;
+            }
+            for (pr, key, tip) in [(Preset::Front, "sim.viewFront", "sim.viewFrontTip"), (Preset::Iso, "sim.view3d", "sim.view3dTip"), (Preset::Top, "sim.viewTop", "sim.viewTopTip")] {
+                if sim_btn(ui, icons, Face::Text(&tx.t(key)), now == pr, false, true).on_hover_text(tx.t(tip)).clicked() {
+                    preset = Some(pr);
+                }
+            }
+            ui.add_space(10.0);
+            if sim_btn(ui, icons, Face::IconText("open", &tx.t("stream.dlgTitle")), false, false, true).on_hover_text(tx.t("nat.simOpenTip")).clicked() {
+                open = true;
+            }
+            ui.add_space(10.0);
+            ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                ui.add(egui::Label::new(RichText::new(src).font(theme::font(10.4, W::Bold)).color(TEXT)).truncate());
+            });
+        });
+        self.sim.view.show_rapids = rapids;
+        if let Some(pr) = preset {
+            self.sim.view.set_preset(pr);
+        }
+        if fit {
+            self.sim.view.fit();
+        }
+        if open {
+            self.sim_open_dialog();
+        }
+    }
+
+    fn sim_view(&mut self, ui: &mut egui::Ui, r: Rect) {
+        let now = self.sim.now();
+        let sc = Scene { cur: now.map(|x| x.0), tool: now.map_or([0.0; 3], |x| x.1), hi_line: self.sim.hi_line };
+        let view = &mut self.sim.view;
+        let click = ui.scope_builder(UiBuilder::new().max_rect(r), |ui| view.ui(ui, &sc)).inner;
+        match click {
+            Click::Move(i) => {
+                if let Some(line) = self.sim.prog().map(|p| p.line[i]) {
+                    let t = self.sim.prog().map_or(0.0, |p| move_end(p, i));
+                    let s = &mut self.sim;
+                    s.hi_line = Some(line);
+                    s.playing = false;
+                    s.seek(t);
+                    s.scroll_to = Some(line as usize);
+                }
+            }
+            Click::Miss => self.sim.hi_line = None,
+            Click::None => {}
+        }
+        if self.sim.prog().is_some() {
+            sim3d::legend(ui, r, &self.tx.t("sim.legendCut"), &self.tx.t("sim.legendRapid"), &self.tx.t("sim.legendTravel"));
+        } else {
+            let k = if self.sim.pending.is_some() { "sim.preparing" } else if self.sim.data.is_some() { "sim.noProgram" } else { "sim.emptyHint" };
+            let g = ui.painter().layout(self.tx.t(k), theme::font(11.5, W::Regular), MUTED, (r.width() - 80.0).max(60.0));
+            let at = r.center() - g.size() / 2.0;
+            ui.painter_at(r).galley(at, g, MUTED);
+        }
+    }
+
+    fn sim_controls(&mut self, ui: &mut egui::Ui, r: Rect) {
+        let p = ui.painter();
+        p.rect_filled(r, 0.0, BG_PANEL);
+        p.line_segment([r.left_top(), r.right_top()], Stroke::new(1.0, BORDER));
+        let has = self.sim.prog().is_some();
+        let total = self.sim.total();
+        let time_s = format!("{} / {}", fmt_time(self.sim.time), fmt_time(total));
+        let (playing, speed) = (self.sim.playing, self.sim.speed);
+        let mut t = self.sim.time;
+        let tx = &self.tx;
+        let icons = &mut self.icons;
+        #[derive(Clone, Copy)]
+        enum Act {
+            Start,
+            Toggle,
+            End,
+            Seek(f64),
+            Line(i32),
+            Speed(f64),
+        }
+        let mut act = None;
+        let row1 = Rect::from_min_size(r.min + vec2(10.0, 6.0), vec2(r.width() - 20.0, 30.0));
+        ui.scope_builder(UiBuilder::new().max_rect(row1).layout(Layout::left_to_right(Align::Center)), |ui| {
+            ui.spacing_mut().item_spacing.x = 5.0;
+            if sim_btn(ui, icons, Face::Icon("prev"), false, false, has).on_hover_text(tx.t("sim.toStartTip")).clicked() {
+                act = Some(Act::Start);
+            }
+            let icon = if playing { "pause" } else { "play" };
+            if sim_btn(ui, icons, Face::Icon(icon), false, true, has).on_hover_text(tx.t("sim.playTip")).clicked() {
+                act = Some(Act::Toggle);
+            }
+            if sim_btn(ui, icons, Face::Icon("next"), false, false, has).on_hover_text(tx.t("sim.toEndTip")).clicked() {
+                act = Some(Act::End);
+            }
+            ui.add_space(6.0);
+            let tw = ui.painter().layout_no_wrap(time_s.clone(), theme::mono(10.4), TEXT).size().x;
+            ui.spacing_mut().slider_width = (ui.available_width() - tw - 16.0).max(40.0);
+            let slider = egui::Slider::new(&mut t, 0.0..=total.max(1e-9)).show_value(false).smart_aim(false);
+            if ui.add_enabled(has, slider).changed() {
+                act = Some(Act::Seek(t));
+            }
+            ui.label(RichText::new(time_s).font(theme::mono(10.4)).color(TEXT));
+        });
+        let row2 = Rect::from_min_size(pos2(r.min.x + 10.0, r.min.y + 42.0), vec2(r.width() - 20.0, 28.0));
+        ui.scope_builder(UiBuilder::new().max_rect(row2).layout(Layout::left_to_right(Align::Center)), |ui| {
+            ui.spacing_mut().item_spacing.x = 5.0;
+            for (name, body, tip, dir) in [("simStepBack", ICO_STEP_BACK, "sim.prevTip", -1), ("simStepFwd", ICO_STEP_FWD, "sim.nextTip", 1)] {
+                if sim_btn(ui, icons, Face::Own(name, body), false, false, has).on_hover_text(tx.t(tip)).clicked() {
+                    act = Some(Act::Line(dir));
+                }
+            }
+            ui.add_space(10.0);
+            ui.spacing_mut().item_spacing.x = 3.0;
+            for s in SPEEDS {
+                if chip(ui, &format!("{s}×"), speed == s).on_hover_text(tx.t("sim.speedTip")).clicked() {
+                    act = Some(Act::Speed(s));
+                }
+            }
+        });
+        let s = &mut self.sim;
+        match act {
+            Some(Act::Start) => s.seek(0.0),
+            Some(Act::Toggle) => s.toggle_play(),
+            Some(Act::End) => s.seek(total),
+            Some(Act::Seek(v)) => {
+                s.playing = false;
+                s.seek(v);
+            }
+            Some(Act::Line(dir)) => {
+                if let Some(t) = s.prog().map(|p| step_line(p, s.time, dir)) {
+                    s.playing = false;
+                    s.seek(t);
+                }
+            }
+            Some(Act::Speed(v)) => s.speed = v,
+            None => {}
+        }
+    }
+
+    fn sim_side(&mut self, ui: &mut egui::Ui, r: Rect) {
+        ui.scope_builder(UiBuilder::new().max_rect(r.shrink(8.0)).layout(Layout::top_down(Align::Min)), |ui| {
+            ui.spacing_mut().item_spacing.y = 8.0;
+            self.sim_info_box(ui);
+            self.sim_notes_box(ui);
+            self.sim_code_box(ui);
+        });
+    }
+
+    fn sim_info_box(&mut self, ui: &mut egui::Ui) {
+        let tx = &self.tx;
+        let bed = self.project.bed;
+        let lathe = self.project.bed_mode(self.project.active) == "lathe";
+        let pending = self.sim.pending.is_some();
+        let prog = self.sim.prog();
+        sim_box(ui, &tx.t("sim.info"), "", DIM, |ui| {
+            let Some(p) = prog else {
+                let k = if pending { "sim.preparing" } else { "sim.noProgram" };
+                ui.label(RichText::new(tx.t(k)).font(theme::font(9.4, W::Regular)).color(DIM));
+                return;
+            };
+            let b = p.bounds;
+            info_row(ui, &tx.t("sim.estTime"), &fmt_time(p.total_time));
+            // Grundlage der Zeit: langer Text, daher umbrochen statt in einer Zeile
+            let mut job = LayoutJob::default();
+            job.append(&tx.t("sim.timeBasis"), 0.0, TextFormat { font_id: theme::font(9.8, W::Regular), color: MUTED, ..Default::default() });
+            job.append(&tx.t("sim.timeBasis.default"), 5.0, TextFormat { font_id: theme::font(9.8, W::Regular), color: TEXT, ..Default::default() });
+            ui.add(egui::Label::new(job).wrap());
+            info_row(ui, &tx.t("sim.cutLength"), &format!("{:.2} m", p.cut_length / 1000.0));
+            info_row(ui, &tx.t("sim.rapidLength"), &format!("{:.2} m", p.rapid_length / 1000.0));
+            info_row(ui, "X", &format!("{:.1} … {:.1} mm", b[0], b[3]));
+            info_row(ui, "Y", &format!("{:.1} … {:.1} mm", b[1], b[4]));
+            info_row(ui, "Z", &format!("{:.2} … {:.2} mm", b[2], b[5]));
+            info_row(ui, &tx.t("sim.moves"), &p.t0.len().to_string());
+            ui.add(egui::Label::new(RichText::new(tx.t("sim.estNote")).font(theme::font(8.8, W::Regular)).color(DIM)).wrap());
+            // Drehen: X ist der Radius und Z läuft ins Minus – das Bett sagt dazu nichts
+            if !lathe && out_of_bed(&b, bed) {
+                ui.add(egui::Label::new(RichText::new(format!("⚠ {}", tx.t("sim.outOfBed"))).font(theme::font(9.6, W::Semi)).color(WARNING)).wrap());
+            }
+        });
+    }
+
+    fn sim_notes_box(&mut self, ui: &mut egui::Ui) {
+        let Some(p) = self.sim.prog() else { return };
+        if p.notes.is_empty() {
+            return;
+        }
+        let rows: Vec<(u32, String)> = p.notes.iter().map(|n| (n.line, self.note_text(n))).collect();
+        let tx = &self.tx;
+        let mut jump = None;
+        sim_box(ui, &format!("⚠ {}", tx.t("sim.noteTitle")), &rows.len().to_string(), WARNING, |ui| {
+            egui::ScrollArea::vertical().id_salt("sim-notes").max_height(130.0).auto_shrink([false, true]).show(ui, |ui| {
+                for (line, text) in &rows {
+                    let mut job = LayoutJob::default();
+                    let lf = TextFormat { font_id: theme::mono(9.4), color: WARNING, ..Default::default() };
+                    job.append(&tx.tv("sim.warnLine", &[("n", (line + 1).to_string())]), 0.0, lf);
+                    job.append(text, 6.0, TextFormat { font_id: theme::font(9.4, W::Regular), color: MUTED, ..Default::default() });
+                    let bg = ui.painter().add(egui::Shape::Noop);
+                    let resp = ui.add(egui::Label::new(job).wrap().sense(Sense::click()));
+                    if resp.hovered() {
+                        ui.painter().set(bg, egui::Shape::rect_filled(resp.rect.expand(2.0), 3.0, Color32::from_white_alpha(13)));
+                    }
+                    if resp.clicked() {
+                        jump = Some(*line);
+                    }
+                }
+            });
+        });
+        if let Some(l) = jump {
+            self.sim.jump_to_line(l, true);
+        }
+    }
+
+    fn sim_code_box(&mut self, ui: &mut egui::Ui) {
+        let tx = &self.tx;
+        let s = &mut self.sim;
+        let cur_line = s.cur_line().map(|l| l as usize);
+        let started = s.started;
+        let nlines = s.data.as_ref().filter(|_| s.prog().is_some()).map_or(0, |d| d.starts.len());
+        let info = match cur_line {
+            Some(l) if nlines > 0 => tx.tv("sim.lineOf", &[("n", (l + 1).to_string()), ("total", nlines.to_string())]),
+            _ if nlines > 0 => tx.tv("sim.lines", &[("n", nlines.to_string())]),
+            _ => String::new(),
+        };
+        let hi = s.hi_line.map(|l| l as usize);
+        let scroll_to = s.scroll_to.take();
+        let mut clicked = None;
+        let mut visible = s.visible;
+        let data = s.data.as_ref();
+        sim_box(ui, &tx.t("sim.code"), &info, DIM, |ui| {
+            let h = ui.available_height().max(60.0);
+            let Some(d) = data.filter(|_| nlines > 0) else {
+                ui.allocate_space(vec2(ui.available_width(), h));
+                return;
+            };
+            let mut sa = egui::ScrollArea::vertical().id_salt("sim-code").auto_shrink([false, false]).max_height(h);
+            if let Some(l) = scroll_to {
+                let rows = (h / ROW_H).floor();
+                sa = sa.vertical_scroll_offset((l as f32 - rows / 2.0).max(0.0) * ROW_H);
+            }
+            ui.spacing_mut().item_spacing.y = 0.0;
+            sa.show_rows(ui, ROW_H, nlines, |ui, range| {
+                visible = (range.start, range.end);
+                let w = ui.available_width();
+                for i in range {
+                    let (rect, resp) = ui.allocate_exact_size(vec2(w, ROW_H), Sense::click());
+                    let p = ui.painter();
+                    let is_cur = started && cur_line == Some(i);
+                    let done = started && cur_line.is_some_and(|c| i < c);
+                    let is_hi = hi == Some(i);
+                    if is_cur {
+                        p.rect_filled(rect, 0.0, CUR_BG);
+                    } else if resp.hovered() {
+                        p.rect_filled(rect, 0.0, Color32::from_white_alpha(10));
+                    }
+                    if is_hi {
+                        p.rect_filled(Rect::from_min_size(rect.min, vec2(3.0, ROW_H)), 0.0, sim3d::HILITE_COLOR);
+                    }
+                    p.text(pos2(rect.min.x + 46.0, rect.center().y), Align2::RIGHT_CENTER, (i + 1).to_string(), theme::mono(9.6), DIM);
+                    let base = if is_cur {
+                        Color32::WHITE
+                    } else if is_hi {
+                        HI_TEXT
+                    } else if done {
+                        DONE_TEXT
+                    } else {
+                        MUTED
+                    };
+                    let text = clean_line(line_of(&d.text, &d.starts, i));
+                    let g = p.layout_job(row_job(&text, base, done && !is_cur));
+                    p.with_clip_rect(rect.intersect(p.clip_rect())).galley(pos2(rect.min.x + 54.0, rect.center().y - g.size().y / 2.0), g, base);
+                    if resp.clicked() {
+                        clicked = Some(i);
+                    }
+                }
+            });
+        });
+        self.sim.visible = visible;
+        if let Some(i) = clicked {
+            self.sim.jump_to_line(i as u32, false);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::texts::{Texts, LANGS};
+
+    fn prog(text: &str) -> Program {
+        gcodesim::parse(text, &options())
+    }
+
+    const SQUARE: &str = "G21 G90\nG0 X0 Y0 Z5\nM3 S10000\nG1 Z-1 F300\nG1 X10 F600\nG1 Y10\n\n(Kommentar)\nG1 X0\nG1 Y0\nG0 Z5\nM5\n";
+
+    #[test]
+    fn time_to_move_and_position() {
+        let p = prog(SQUARE);
+        let n = p.t0.len();
+        assert!(n >= 6);
+        assert_eq!(move_at_time(&p, -1.0), Some(0));
+        assert_eq!(move_at_time(&p, p.total_time + 5.0), Some(n - 1));
+        // in der Mitte jeder Bewegung: genau diese Bewegung, Lage halb zwischen Anfang und Ende
+        for i in 0..n {
+            if p.dur[i] <= 0.0 {
+                continue;
+            }
+            let t = p.t0[i] + p.dur[i] as f64 / 2.0;
+            let (k, frac, at) = position_at(&p, t).unwrap();
+            assert_eq!(k, i);
+            assert!((frac - 0.5).abs() < 1e-3, "{frac}");
+            assert!((at[0] - (p.x0[i] + p.x1[i]) / 2.0).abs() < 1e-3 && (at[2] - (p.z0[i] + p.z1[i]) / 2.0).abs() < 1e-3);
+            // das Ende einer Bewegung liegt noch in ihr
+            assert_eq!(move_at_time(&p, move_end(&p, i)), Some(i));
+        }
+        // am Ende steht das Werkzeug auf dem letzten Punkt
+        let (_, frac, at) = position_at(&p, p.total_time).unwrap();
+        assert_eq!((frac, at[2]), (1.0, 5.0));
+        assert!(position_at(&prog(""), 1.0).is_none());
+    }
+
+    #[test]
+    fn stepping_moves_and_lines() {
+        let p = prog(SQUARE);
+        let n = p.t0.len();
+        // vor dem Start: „vor“ = Ende der ersten Bewegung
+        let t = step_move(&p, 0.0, 1, false);
+        assert_eq!(move_at_time(&p, t), Some(0));
+        // jeder Druck genau eine Bewegung weiter (Bewegungen ohne Dauer werden übersprungen)
+        let mut t = t;
+        let mut seen = vec![0usize];
+        for _ in 0..n + 2 {
+            t = step_move(&p, t, 1, true);
+            let i = move_at_time(&p, t).unwrap();
+            if *seen.last().unwrap() != i {
+                seen.push(i);
+            }
+        }
+        assert_eq!(*seen.last().unwrap(), n - 1);
+        assert!(seen.windows(2).all(|w| w[1] > w[0]));
+        // und zurück bis an den Anfang
+        for _ in 0..n + 2 {
+            t = step_move(&p, t, -1, true);
+        }
+        assert_eq!(t, 0.0);
+        // mitten in einer Bewegung: „vor“ geht erst an ihr Ende
+        let mid = p.t0[3] + p.dur[3] as f64 / 2.0;
+        assert_eq!(move_at_time(&p, step_move(&p, mid, 1, true)), Some(3));
+        // Zeilen: von Zeile zu Zeile mit Bewegung (Leerzeile und Kommentar zählen nicht)
+        let mut t = 0.0;
+        let mut lines = Vec::new();
+        for _ in 0..12 {
+            t = step_line(&p, t, 1);
+            lines.push(p.line[move_at_time(&p, t).unwrap()]);
+        }
+        lines.dedup();
+        assert!(!lines.contains(&6) && !lines.contains(&7), "{lines:?}");
+        assert_eq!(*lines.last().unwrap(), p.line[n - 1]);
+        let back = step_line(&p, t, -1);
+        assert!(p.line[move_at_time(&p, back).unwrap()] < p.line[n - 1]);
+        assert_eq!(step_line(&p, p.t0[0], -1), 0.0);
+    }
+
+    #[test]
+    fn line_to_move_mapping() {
+        let p = prog(SQUARE);
+        // Zeile 5 („G1 X10“, 0-basiert 4) hat eine Bewegung
+        let i = first_move_of_line(&p, 4);
+        assert_eq!(p.line[i], 4);
+        assert_eq!((p.x1[i], p.y1[i]), (10.0, 0.0));
+        // Kommentarzeile: die nächste Zeile mit Bewegung
+        let j = first_move_of_line(&p, 7);
+        assert_eq!(p.line[j], 8);
+        // hinter dem letzten Befehl: keine Bewegung mehr
+        assert_eq!(first_move_of_line(&p, 999), p.t0.len());
+        // Zeilen der Liste wie in gcodesim (getrennt mit \n, \r bleibt und wird beim Zeigen entfernt)
+        let text = "G0 X1\r\n(a)\r\n\nG1 Y2";
+        let st = line_starts(text);
+        assert_eq!(st.len(), 4);
+        assert_eq!((line_of(text, &st, 0), line_of(text, &st, 2), line_of(text, &st, 3), line_of(text, &st, 9)), ("G0 X1\r", "", "G1 Y2", ""));
+        assert_eq!(clean_line(line_of(text, &st, 1)), "(a)");
+    }
+
+    #[test]
+    fn foreign_text_is_cleaned() {
+        assert_eq!(clean_line("G1\tX1\u{1b}[31m\u{202e}Y2\u{0}"), "G1 X1[31mY2");
+        let long = "X".repeat(LINE_MAX_CHARS + 50);
+        assert_eq!(clean_line(&long).chars().count(), LINE_MAX_CHARS + 1);
+        assert!(clean_line(&long).ends_with('…'));
+    }
+
+    #[test]
+    fn colours_like_the_app() {
+        let t = tokens("G00 X1.5 Y-2 F600 (fast) ; Ende");
+        let kinds: Vec<Tok> = t.iter().map(|x| x.0).filter(|k| *k != Tok::Text).collect();
+        assert_eq!(kinds, vec![Tok::G0, Tok::Axis, Tok::Axis, Tok::Feed, Tok::Comment, Tok::Comment]);
+        assert_eq!(tokens("G1 Z-.5 T2 M3 I3 Q1")[2].0, Tok::Axis);
+        assert_eq!(tokens("G1 Z-.5 T2 M3 I3 Q1").iter().map(|x| x.0).filter(|k| *k != Tok::Text).collect::<Vec<_>>(), vec![Tok::G, Tok::Axis, Tok::Tool, Tok::M, Tok::Arc, Tok::Word]);
+        assert_eq!(tokens("$H"), vec![(Tok::Text, "$H")]);
+        // alle Teile zusammen = die Zeile (nichts geht verloren, auch nicht bei Umlauten)
+        for l in ["G1 X1 (Fräser ö)", "N10 G2 X1 Y1 R5", "x", "(offen", "G"] {
+            assert_eq!(tokens(l).iter().map(|x| x.1).collect::<String>(), l);
+        }
+    }
+
+    #[test]
+    fn bounds_check_and_time_text() {
+        let bed = [300.0, 200.0];
+        assert!(!out_of_bed(&[0.0, 0.0, -3.0, 300.0, 200.0, 5.0], bed));
+        assert!(out_of_bed(&[-0.5, 0.0, 0.0, 10.0, 10.0, 0.0], bed));
+        assert!(out_of_bed(&[0.0, 0.0, 0.0, 10.0, 200.02, 0.0], bed));
+        assert!(!out_of_bed(&prog(SQUARE).bounds, bed));
+        assert!(out_of_bed(&prog("G0 X400 Y10\n").bounds, bed));
+        assert_eq!((fmt_time(0.0), fmt_time(59.5), fmt_time(61.0), fmt_time(3725.0), fmt_time(f64::NAN)), ("0:00".into(), "1:00".into(), "1:01".into(), "1:02:05".into(), "0:00".into()));
+    }
+
+    #[test]
+    fn preferences_survive_and_bad_values_fall_back() {
+        let mut s = SimTab::load(None);
+        assert_eq!((s.view.preset, s.view.show_rapids, s.speed), (Preset::Iso, true, DEFAULT_SPEED));
+        s.view.set_preset(Preset::Front);
+        s.view.show_rapids = false;
+        s.speed = 250.0;
+        let back = SimTab::load(Some(s.prefs_json()));
+        assert_eq!((back.view.preset, back.view.show_rapids, back.speed), (Preset::Front, false, 250.0));
+        let bad = SimTab::load(Some(r#"{"view":"side","rapids":"ja","speed":7}"#.into()));
+        assert_eq!((bad.view.preset, bad.view.show_rapids, bad.speed), (Preset::Iso, true, DEFAULT_SPEED));
+        assert_eq!(SimTab::load(Some("kaputt".into())).speed, DEFAULT_SPEED);
+    }
+
+    #[test]
+    fn loading_builds_lines_and_moves_and_notes() {
+        let l = build("G0 X1\nG54.1 P2\n#1=5\nG1 X2 F100".into());
+        assert_eq!(l.starts.len(), 4);
+        assert!(!l.prog.t0.is_empty());
+        let kinds: Vec<&str> = l.prog.notes.iter().map(|n| n.kind.as_str()).collect();
+        assert!(kinds.contains(&"expr"), "{kinds:?}");
+        // mit Beschleunigung gerechnet (wie die App ohne gelesene Maschine)
+        let plain = gcodesim::parse("G1 X100 F6000", &Default::default());
+        let planned = build("G1 X100 F6000".into());
+        assert!(planned.prog.total_time > plain.total_time);
+        assert!(App::sim_is_gcode(Path::new("/x/teil.NC")) && App::sim_is_gcode(Path::new("a.gcode")) && !App::sim_is_gcode(Path::new("a.svg")));
+    }
+
+    #[test]
+    fn simulation_texts_exist_in_every_language() {
+        let mut keys = vec![
+            "nav.sim", "sim.noProgram", "sim.preparing", "sim.emptyHint", "sim.viewTop", "sim.viewTopTip", "sim.view3d", "sim.view3dTip", "sim.viewFront", "sim.viewFrontTip",
+            "sim.fitTip", "sim.showRapids", "sim.legendCut", "sim.legendRapid", "sim.legendTravel", "sim.toStartTip", "sim.playTip", "sim.toEndTip", "sim.speedTip",
+            "sim.prevTip", "sim.nextTip", "sim.info", "sim.estTime", "sim.timeBasis", "sim.timeBasis.default", "sim.cutLength", "sim.rapidLength", "sim.moves", "sim.estNote",
+            "sim.outOfBed", "sim.noteTitle", "sim.warnLine", "sim.noteLog", "sim.code", "sim.lineOf", "sim.lines", "sim.sourceDesign", "stream.dlgTitle", "nat.opened",
+            "nat.errOpen", "nat.simOpenTip", "nat.simTooBig", "imp.error",
+        ];
+        let notes = ["sim.note.code", "sim.note.move", "sim.note.wcs", "sim.note.expr", "sim.note.sub", "sim.note.time", "sim.note.axis"];
+        keys.extend(notes);
+        for (lang, _) in LANGS {
+            let tx = Texts::new(lang);
+            for k in &keys {
+                assert!(tx.has(k), "{lang}: {k} fehlt");
+            }
+            assert!(tx.t("nat.simTooBig").contains("{name}") && tx.t("nat.simTooBig").contains("{mb}"), "{lang}");
+        }
+    }
+}

@@ -260,6 +260,8 @@ mod jobtab;
 mod project;
 mod settings;
 mod shell;
+mod sim3d;
+mod simtab;
 mod texts;
 mod theme;
 mod view2d;
@@ -331,6 +333,7 @@ struct App {
     icons: icons::Icons,
     ed: edit::Editor,
     st: shell::UiState,
+    sim: simtab::SimTab,
 }
 
 impl App {
@@ -340,6 +343,7 @@ impl App {
         let (mut gpu_now, mut instance) = (None, None);
         if let Some(rs) = &cc.wgpu_render_state {
             view2d::init(rs);
+            sim3d::init(rs);
             gpu_now = Some(rs.adapter.get_info());
             instance = Some(rs.instance.clone());
         }
@@ -368,6 +372,7 @@ impl App {
             icons: icons::Icons::default(),
             ed: edit::Editor::new(seed.rotate_left(17)),
             st: shell::UiState::new(),
+            sim: simtab::SimTab::load(get(simtab::STORE_KEY)),
         };
         if let Some(n) = std::env::var("CNC_NATIVE_BENCH").ok().and_then(|v| v.parse::<usize>().ok()) {
             app.bench_fill(n);
@@ -607,7 +612,12 @@ impl eframe::App for App {
         // Datei ins Fenster gezogen
         let dropped: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());
         for p in dropped {
-            self.import_path(p);
+            // auf der Simulations-Seite: G-Code dorthin (nur anzeigen), alles andere wie immer in die Zeichnung
+            if self.st.page == shell::Page::Sim && App::sim_is_gcode(&p) {
+                self.sim_open_path(p);
+            } else {
+                self.import_path(p);
+            }
         }
         egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| self.shell(ui));
         let mode = self.project.bed_mode(self.project.active).to_string();
@@ -644,6 +654,7 @@ impl eframe::App for App {
             storage.set_string(k, v.clone());
         }
         storage.set_string(machtab::STORE_KEY, self.mui.to_json());
+        storage.set_string(simtab::STORE_KEY, self.sim.prefs_json());
     }
 
     /// Programm wird geschlossen: läuft ein Job, erst anhalten (Vorschub-Halt, Reset), dann trennen – wie close_all in lib.rs
