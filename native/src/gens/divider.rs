@@ -85,6 +85,16 @@ impl Divider {
 }
 
 impl Generator for Divider {
+    fn look(&self, c: &Ctx, out: &Out) -> super::look::Look {
+        // wie dv.rs der App: Längs-, Quer- und Bodenteile in eigenen Holztönen
+        use super::look::*;
+        let k = |s: &str| c.tx.t(&format!("div.part.{s}"));
+        let (long, cross, base) = (k("long"), k("cross"), k("base"));
+        Look::wood().with_parts(by_label(out, |l| {
+            let f = if l == long { WOOD } else if l == cross { WOOD_DARK } else if l == base { egui::Color32::from_rgb(0x7d, 0x6a, 0x4e) } else { egui::Color32::from_rgb(0xb5, 0x80, 0x3f) };
+            Paint::wood().fill(f, WOOD_EDGE)
+        }))
+    }
     fn key(&self) -> &'static str {
         "divider"
     }

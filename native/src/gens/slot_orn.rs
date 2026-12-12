@@ -82,6 +82,11 @@ pub fn placed(r: &Value, bed: XY, label: &str) -> Vec<Part> {
 }
 
 impl Generator for SlotOrnament {
+    fn look(&self, _c: &Ctx, _out: &Out) -> super::look::Look {
+        // wie slot.rs der App: Linien dunkel
+        use super::look::*;
+        Look::of(Paint::wood().lines(BURN, BURN))
+    }
     fn key(&self) -> &'static str {
         "slotOrnament"
     }

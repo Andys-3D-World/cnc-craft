@@ -29,6 +29,9 @@ impl Default for Mandala {
 }
 
 impl Generator for Mandala {
+    fn look(&self, _c: &Ctx, _out: &Out) -> super::look::Look {
+        super::look::Look::panel(false)
+    }
     fn key(&self) -> &'static str {
         "mandala"
     }

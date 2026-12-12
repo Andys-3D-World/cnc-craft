@@ -63,6 +63,11 @@ fn lines_of(m: &Value, d: XY) -> Vec<Line> {
 }
 
 impl Generator for Joint {
+    fn look(&self, _c: &Ctx, _out: &Out) -> super::look::Look {
+        // wie joint.rs der App: Teil A Holz, Teil B blau
+        use super::look::*;
+        Look::wood().with_parts(vec![Paint::wood(), Paint::wood().fill(BLUE, BLUE_EDGE)])
+    }
     fn key(&self) -> &'static str {
         "joint"
     }

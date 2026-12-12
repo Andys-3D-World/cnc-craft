@@ -144,6 +144,10 @@ fn valid_panels(b: &Opts, ps: &[Panel]) -> bool {
 }
 
 impl Generator for BoxGen {
+    fn look(&self, _c: &Ctx, _out: &Out) -> super::look::Look {
+        // wie boxw.rs der App: Platten mit Namen
+        super::look::Look::panel(true)
+    }
     fn key(&self) -> &'static str {
         "boxgen"
     }

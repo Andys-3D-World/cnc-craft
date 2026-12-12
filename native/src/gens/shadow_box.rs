@@ -140,6 +140,20 @@ pub fn placed(r: &Value, bed: XY, label: &str) -> (Vec<Part>, bool) {
 }
 
 impl Generator for ShadowBox {
+    fn look(&self, _c: &Ctx, out: &Out) -> super::look::Look {
+        // wie sb.rs der App: Schichten von hell (vorne) nach dunkel, Rückwand Nachthimmel mit gelber Gravur, Fuß Holz
+        use super::look::*;
+        let Some(back) = biggest(&out.parts) else { return Look::wood() };
+        let gold = egui::Color32::from_rgb(0xf2, 0xd9, 0x8a);
+        let parts = (0..out.parts.len())
+            .map(|i| match i.cmp(&back) {
+                std::cmp::Ordering::Less => Paint::wood().fill(layer_shade(i, back), BURN),
+                std::cmp::Ordering::Equal => Paint::wood().fill(egui::Color32::from_rgb(0x2c, 0x35, 0x50), egui::Color32::from_rgb(0x1a, 0x1f, 0x30)).area(gold).lines(gold, gold),
+                std::cmp::Ordering::Greater => Paint::wood().fill(WOOD, BURN),
+            })
+            .collect();
+        Look::wood().with_parts(parts)
+    }
     fn key(&self) -> &'static str {
         "shadowBox"
     }

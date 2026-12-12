@@ -530,6 +530,11 @@ impl BirthLetter {
 }
 
 impl Generator for BirthLetter {
+    fn look(&self, _c: &Ctx, _out: &Out) -> super::look::Look {
+        // wie birth.rs der App: helles Holz, Gravur dunkel
+        use super::look::*;
+        Look::of(Paint::wood().fill(egui::Color32::from_rgb(0xe6, 0xc9, 0xa0), WOOD_EDGE).lines(BURN, BURN))
+    }
     fn key(&self) -> &'static str {
         "birth"
     }

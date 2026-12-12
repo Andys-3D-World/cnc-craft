@@ -53,6 +53,12 @@ impl Shelf {
 }
 
 impl Generator for Shelf {
+    fn look(&self, c: &Ctx, out: &Out) -> super::look::Look {
+        // wie shelf.rs der App: Seiten dunkler als Böden
+        use super::look::*;
+        let side = c.tx.t("shelf.side");
+        Look::wood().with_parts(by_label(out, |l| Paint::wood().fill(if l == side { WOOD_DARK } else { WOOD }, WOOD_EDGE)))
+    }
     fn key(&self) -> &'static str {
         "shelf"
     }

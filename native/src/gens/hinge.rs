@@ -36,6 +36,11 @@ impl Default for Hinge {
 }
 
 impl Generator for Hinge {
+    fn look(&self, _c: &Ctx, _out: &Out) -> super::look::Look {
+        // wie hinge.rs der App: Schlitze dunkel
+        use super::look::*;
+        Look::of(Paint::wood().lines(INK, INK))
+    }
     fn key(&self) -> &'static str {
         "hinge"
     }

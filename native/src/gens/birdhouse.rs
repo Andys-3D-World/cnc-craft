@@ -187,6 +187,10 @@ impl Birdhouse {
 }
 
 impl Generator for Birdhouse {
+    fn look(&self, _c: &Ctx, _out: &Out) -> super::look::Look {
+        // wie bh.rs der App: Platten mit Namen
+        super::look::Look::panel(true)
+    }
     fn key(&self) -> &'static str {
         "birdhouse"
     }
