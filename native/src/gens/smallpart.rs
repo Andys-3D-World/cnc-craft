@@ -112,6 +112,11 @@ impl Small {
 }
 
 impl Generator for Small {
+    fn look(&self, _c: &Ctx, _out: &Out) -> super::look::Look {
+        // wie sp.rs der App: helles Holz, dunkle Kante, Gravur dunkel
+        use super::look::*;
+        Look::of(Paint::wood().fill(egui::Color32::from_rgb(0xd8, 0xa5, 0x6a), INK).lines(INK, BURN))
+    }
     fn key(&self) -> &'static str {
         self.kind
     }

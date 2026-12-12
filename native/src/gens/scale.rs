@@ -48,6 +48,11 @@ fn max_len(unit: &str) -> f64 {
 }
 
 impl Generator for Scale {
+    fn look(&self, _c: &Ctx, _out: &Out) -> super::look::Look {
+        // wie scale.rs der App: Striche dunkel
+        use super::look::*;
+        Look::of(Paint::wood().lines(INK, INK))
+    }
     fn key(&self) -> &'static str {
         "scale"
     }

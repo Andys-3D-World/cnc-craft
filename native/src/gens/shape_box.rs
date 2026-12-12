@@ -77,6 +77,9 @@ impl Opts {
 }
 
 impl Generator for ShapeBox {
+    fn look(&self, _c: &Ctx, _out: &Out) -> super::look::Look {
+        super::look::Look::panel(true)
+    }
     fn key(&self) -> &'static str {
         "shapeBox"
     }

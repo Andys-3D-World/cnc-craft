@@ -23,6 +23,7 @@ pub mod shelf;
 pub mod hinge;
 pub mod joint;
 pub mod letter_topper;
+pub mod look;
 pub mod mandala;
 pub mod orn;
 pub mod name_gen;
@@ -42,7 +43,7 @@ use crate::project::MM_TO_PX;
 use crate::shapes::update_polyline_bounds;
 use crate::texts::Texts;
 use crate::theme;
-use eframe::egui::{self, Color32, Rect, Stroke, Vec2};
+use eframe::egui::{self, Color32, Rect, Vec2};
 use serde_json::{json, Value};
 
 pub type XY = [f64; 2];
@@ -162,6 +163,10 @@ pub trait Generator {
     /// Bilder der letzten Rechnung (Geburtsbuchstabe); sie kommen vor den Linien ihres Teils aufs Bett
     fn images(&self) -> Vec<ImgPlace> {
         Vec::new()
+    }
+    /// Farben der Vorschau wie im Fenster der App (Standard: Holz)
+    fn look(&self, _c: &Ctx, _out: &Out) -> look::Look {
+        look::Look::wood()
     }
 }
 
@@ -462,6 +467,8 @@ pub struct GenWin {
     gens: Vec<Box<dyn Generator>>,
     open: Option<usize>,
     cache: Option<(usize, String, Out)>,
+    /// fertig gerechnete Vorschau zur Rechnung in `cache`
+    scene: Option<(usize, String, look::Scene)>,
     /// geänderte gespeicherte Werte (Schlüssel, Text) – main.rs schreibt sie beim Speichern
     pub stored: Vec<(&'static str, String)>,
     /// verbundenes Board ohne Z-Strecke (`set_no_z`)
@@ -481,7 +488,7 @@ impl GenWin {
                 g.load(&s);
             }
         }
-        GenWin { gens, open: None, cache: None, stored: Vec::new(), no_z: false, fill: None, pic_tex: Vec::new() }
+        GenWin { gens, open: None, cache: None, scene: None, stored: Vec::new(), no_z: false, fill: None, pic_tex: Vec::new() }
     }
 
     /// Maschine ohne Z-Strecke? (main.rs vor jedem Bild, aus `$132` der Verbindung)
@@ -534,6 +541,19 @@ impl GenWin {
         o
     }
 
+    /// Vorschau zur Rechnung (nur neu, wenn sich die Rechnung geändert hat)
+    fn scene(&mut self, i: usize, c: &Ctx, out: &Out) -> look::Scene {
+        let now = self.gens[i].cache_key();
+        if let Some((k, s, sc)) = &self.scene {
+            if *k == i && *s == now {
+                return sc.clone();
+            }
+        }
+        let sc = look::Scene::of(&out.parts, &self.gens[i].look(c, out));
+        self.scene = Some((i, now, sc.clone()));
+        sc
+    }
+
     pub fn ui(&mut self, ctx: &egui::Context, c: &Ctx, layer: Option<&str>, seed: &mut u64) -> Option<Placed> {
         let i = self.open?;
         self.gens[i].machine(self.no_z);
@@ -556,11 +576,12 @@ impl GenWin {
                 });
                 ui.add_space(14.0);
                 let out = self.result(i, c);
+                let scene = self.scene(i, c, &out);
                 let imgs = self.gens[i].images();
                 let tex = self.pic_textures(ctx, &imgs);
                 ui.vertical(|ui| {
                     let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width().max(240.0), 300.0), egui::Sense::hover());
-                    preview(ui.painter_at(rect), rect, &out.parts, &imgs, &tex);
+                    preview(&ui.painter_at(rect), rect, &scene, &imgs, &tex);
                     for s in &out.info {
                         ui.label(egui::RichText::new(s).color(theme::MUTED));
                     }
@@ -602,36 +623,16 @@ impl GenWin {
     }
 }
 
-/// Vorschau: alle Linien eingepasst, Y nach oben; Innenlinien heller als Außenlinien; Bilder darunter
-fn preview(p: egui::Painter, rect: Rect, parts: &[Part], imgs: &[ImgPlace], tex: &[egui::TextureId]) {
+/// Vorschau: das fertige Bild (`look::Scene`) eingepasst, Y nach oben; Bilder über den Flächen, unter den Linien
+fn preview(p: &egui::Painter, rect: Rect, scene: &look::Scene, imgs: &[ImgPlace], tex: &[egui::TextureId]) {
     p.rect_filled(rect, 6, theme::BG_INPUT);
-    let all: Vec<Line> = parts.iter().flat_map(|x| x.lines.iter().cloned()).collect();
-    let Some(b) = bounds(&all) else { return };
-    let pad = 12.0;
-    let (w, h) = ((b[2] - b[0]).max(1e-6), (b[3] - b[1]).max(1e-6));
-    let s = ((rect.width() as f64 - 2.0 * pad) / w).min((rect.height() as f64 - 2.0 * pad) / h);
-    let ox = rect.center().x as f64 - (b[0] + w / 2.0) * s;
-    let oy = rect.center().y as f64 + (b[1] + h / 2.0) * s;
-    for (im, t) in imgs.iter().zip(tex) {
-        let ih = im.w * im.pic.img.h as f64 / im.pic.img.w.max(1) as f64;
-        let r = Rect::from_min_max(egui::pos2((ox + im.x * s) as f32, (oy - (im.y + ih) * s) as f32), egui::pos2((ox + (im.x + im.w) * s) as f32, (oy - im.y * s) as f32));
-        p.image(*t, r, Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::from_white_alpha(217));
-    }
-    for l in &all {
-        let pts: Vec<egui::Pos2> = l.pts.iter().map(|q| egui::pos2((ox + q[0] * s) as f32, (oy - q[1] * s) as f32)).collect();
-        let col = match l.mode {
-            "outside" => Color32::from_rgb(0xd0, 0xd4, 0xdc),
-            "on-line" | "engrave" | "mark" => theme::ACCENT_HOVER,
-            "engraveArea" | "pocket" => theme::WARNING,
-            _ => Color32::from_rgb(0x8a, 0x8f, 0x9c),
-        };
-        let stroke = Stroke::new(1.2, col);
-        if l.closed && pts.len() > 2 {
-            p.add(egui::Shape::closed_line(pts, stroke));
-        } else if pts.len() > 1 {
-            p.add(egui::Shape::line(pts, stroke));
+    scene.paint(p, rect, |to| {
+        for (im, t) in imgs.iter().zip(tex) {
+            let ih = im.w * im.pic.img.h as f64 / im.pic.img.w.max(1) as f64;
+            let r = Rect::from_two_pos(to([im.x, im.y + ih]), to([im.x + im.w, im.y]));
+            p.image(*t, r, Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::from_white_alpha(217));
         }
-    }
+    });
 }
 
 #[cfg(test)]
@@ -665,6 +666,41 @@ mod tests {
         assert!((s[0]["x"].as_f64().unwrap() - 190.0).abs() < 1e-9);
         assert!((s[1]["x"].as_f64().unwrap() - 390.0).abs() < 1e-9);
         assert!(s[0].get("laserLayerId").is_none());
+    }
+
+    /// jedes Generator-Fenster ohne Bildschirm zeichnen: keine Panik, Vorschau mit Fläche oder Linie in den Farben der App
+    #[test]
+    fn every_generator_window_draws_its_preview() {
+        let tx = Texts::new("de");
+        let ctx = egui::Context::default();
+        let mut win = GenWin::new(|_| None);
+        let keys: Vec<&'static str> = win.gens.iter().map(|g| g.key()).collect();
+        for mode in ["laser", "mill"] {
+            let c = Ctx { tx: &tx, bed: [300.0, 300.0], mode, tool_d: Some(3.0) };
+            for k in &keys {
+                assert!(win.open(k));
+                let mut seed = 1;
+                for _ in 0..2 {
+                    let input = egui::RawInput { screen_rect: Some(Rect::from_min_size(egui::Pos2::ZERO, Vec2::new(1200.0, 900.0))), ..Default::default() };
+                    let out = ctx.run_ui(input, |ui| assert!(win.ui(ui.ctx(), &c, None, &mut seed).is_none()));
+                    assert!(!out.shapes.is_empty(), "{k}");
+                }
+                let (i, _, sc) = win.scene.as_ref().expect(k);
+                assert_eq!(keys[*i], *k);
+                assert!(sc.bounds.is_some(), "{k}");
+                let fills = sc.items.iter().filter(|it| matches!(it, look::Item::Fill(t, _) if !t.is_empty())).count();
+                let strokes = sc.items.iter().filter(|it| matches!(it, look::Item::Stroke { .. })).count();
+                assert!(fills + strokes > 0, "{k}");
+                // alles, was ein Schnitt-Teil hat, ist gefüllt (außer der Testkarte: dort Holz dahinter)
+                let out = win.cache.as_ref().unwrap().2.clone();
+                if *k != "testCard" && out.parts.iter().any(|p| p.lines.iter().any(|l| l.closed && l.mode == "outside")) {
+                    assert!(fills > 0, "{k}");
+                }
+                if *k == "boxgen" {
+                    assert!(sc.items.iter().any(|it| matches!(it, look::Item::Label { .. })));
+                }
+            }
+        }
     }
 
     #[test]

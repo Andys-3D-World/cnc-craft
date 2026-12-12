@@ -315,6 +315,15 @@ impl WordTiles {
 }
 
 impl Generator for WordTiles {
+    fn look(&self, _c: &Ctx, out: &Out) -> super::look::Look {
+        // wie wt.rs der App: Grundplatte dunkel mit hellen Plättchen-Feldern, Rahmen hell, Plättchen creme
+        use super::look::*;
+        let rgb = |c: u32| egui::Color32::from_rgb((c >> 16) as u8, (c >> 8) as u8, c as u8);
+        let board = Paint::wood().fill(rgb(0x6b4423), rgb(0x6b4423)).area(rgb(0x3b2a18)).lines(rgb(0xb89a6a), rgb(0xb89a6a));
+        let frame = Paint::wood().fill(rgb(0xd7b27f), rgb(0x8a6a40)).lines(BURN, BURN);
+        let tile = Paint::wood().fill(CREAM, rgb(0xb89a6a)).area(rgb(0x3b2a18)).lines(rgb(0x3b2a18), rgb(0x3b2a18));
+        Look::wood().with_parts((0..out.parts.len()).map(|i| [board, frame].get(i).copied().unwrap_or(tile)).collect())
+    }
     fn key(&self) -> &'static str {
         "wordTiles"
     }

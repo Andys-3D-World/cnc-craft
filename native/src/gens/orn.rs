@@ -236,6 +236,19 @@ fn arr_len(v: &Value) -> usize {
 }
 
 impl Generator for Ornament {
+    fn look(&self, _c: &Ctx, _out: &Out) -> super::look::Look {
+        // wie orn.rs der App: Anhänger Holz, Namens-Schicht hell, Grundplatte rot mit heller Gravur
+        use super::look::*;
+        let light = egui::Color32::from_rgb(0xc9, 0xa2, 0x7a);
+        let red = egui::Color32::from_rgb(0x7a, 0x2e, 0x2e);
+        let back = Paint::wood().fill(red, red).area(light).lines(light, light);
+        let mut parts = vec![Paint::wood()];
+        if self.o.inner == "layer" {
+            parts.push(Paint::wood().fill(CREAM, BURN));
+        }
+        parts.push(back);
+        Look::wood().with_parts(parts)
+    }
     fn key(&self) -> &'static str {
         "ornament"
     }

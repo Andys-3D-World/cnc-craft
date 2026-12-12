@@ -88,6 +88,13 @@ impl Opts {
 }
 
 impl Generator for FoldBox {
+    fn look(&self, c: &Ctx, _out: &Out) -> super::look::Look {
+        // wie fold.rs der App: Karton blass, Schnitt rot, Rillen blau gestrichelt (Perforation durchgehend)
+        use super::look::*;
+        let blue = egui::Color32::from_rgb(0x5a, 0xa9, 0xff);
+        let p = Paint::wood().fill(egui::Color32::from_rgba_unmultiplied(201, 138, 75, 56), egui::Color32::from_rgb(0xff, 0x6b, 0x5e)).lines(blue, blue);
+        Look { dash: !(c.mode == "laser" && self.o.fold_out == "perforate"), ..Look::of(p) }
+    }
     fn key(&self) -> &'static str {
         "foldBox"
     }

@@ -99,6 +99,10 @@ impl Own {
 }
 
 impl Generator for Own {
+    fn look(&self, _c: &Ctx, _out: &Out) -> super::look::Look {
+        // wie ownw.rs der App: grau, Gravur bernstein
+        super::look::Look::metal()
+    }
     fn key(&self) -> &'static str {
         "own"
     }

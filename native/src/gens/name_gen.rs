@@ -333,6 +333,11 @@ impl NameGen {
 }
 
 impl Generator for NameGen {
+    fn look(&self, _c: &Ctx, _out: &super::Out) -> super::look::Look {
+        // wie name.rs der App: Holz, obere Schicht creme
+        use super::look::*;
+        Look::wood().with_parts(vec![Paint::wood(), Paint::wood().fill(CREAM, BURN)])
+    }
     fn key(&self) -> &'static str {
         "nameGen"
     }

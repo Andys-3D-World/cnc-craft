@@ -237,6 +237,13 @@ fn section(ui: &mut egui::Ui, s: String) {
 }
 
 impl Generator for TestCard {
+    fn look(&self, _c: &Ctx, _out: &Out) -> super::look::Look {
+        // wie tc.rs der App: Karte Holz, Felder dunkel, Schnitt rot, Linien und Schrift dunkel
+        use super::look::*;
+        let dark = egui::Color32::from_rgb(0x2a, 0x1a, 0x0c);
+        let p = Paint { body: None, edge: egui::Color32::from_rgb(0xe0, 0x20, 0x20), area: egui::Color32::from_rgba_unmultiplied(0x2a, 0x1a, 0x0c, 160), line: dark, mark: dark };
+        Look { backdrop: Some((WOOD, 0.0)), ..Look::of(p) }
+    }
     fn key(&self) -> &'static str {
         "testCard"
     }

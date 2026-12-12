@@ -37,6 +37,10 @@ impl Default for Vent {
 }
 
 impl Generator for Vent {
+    fn look(&self, _c: &Ctx, _out: &Out) -> super::look::Look {
+        // wie vent.rs der App: Blech grau, Kante hell
+        super::look::Look::metal()
+    }
     fn key(&self) -> &'static str {
         "vent"
     }

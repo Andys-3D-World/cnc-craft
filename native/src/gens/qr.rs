@@ -28,6 +28,12 @@ impl Default for Qr {
 }
 
 impl Generator for Qr {
+    fn look(&self, _c: &Ctx, _out: &Out) -> super::look::Look {
+        // wie qrw.rs der App: schwarz auf weiß
+        use super::look::*;
+        let k = egui::Color32::BLACK;
+        Look { backdrop: Some((egui::Color32::WHITE, 0.06)), ..Look::of(Paint::wood().fill(k, k).lines(k, k)) }
+    }
     fn key(&self) -> &'static str {
         "qrCode"
     }

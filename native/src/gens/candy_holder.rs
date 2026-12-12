@@ -153,6 +153,11 @@ fn with_none(theme: &str, k: Key) -> Vec<&'static str> {
 }
 
 impl Generator for CandyHolder {
+    fn look(&self, _c: &Ctx, _out: &Out) -> super::look::Look {
+        // wie ch.rs der App: Holz mit dunkler Kante, Rillen grün
+        use super::look::*;
+        Look::of(Paint::wood().fill(WOOD, BURN))
+    }
     fn key(&self) -> &'static str {
         "candyHolder"
     }

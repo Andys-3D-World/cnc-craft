@@ -28,6 +28,13 @@ fn pts(v: &Value) -> Vec<XY> {
 }
 
 impl Generator for Puzzle {
+    fn look(&self, _c: &Ctx, _out: &Out) -> super::look::Look {
+        // wie pz.rs der App: Umriss als Platte, Teile dunkel
+        use super::look::*;
+        let mut l = Look::panel(false);
+        l.base = l.base.lines(BURN, BURN);
+        l
+    }
     fn key(&self) -> &'static str {
         "puzzle"
     }
