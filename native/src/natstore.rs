@@ -59,7 +59,6 @@ impl Store {
         format!("{}\n", serde_json::to_string_pretty(&json!({ "format": FORMAT, "version": 1, "data": data })).unwrap_or_default())
     }
 
-    #[cfg(test)]
     pub fn get(&self, key: &str) -> Option<&str> {
         self.data.get(key).map(String::as_str)
     }

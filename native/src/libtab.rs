@@ -3,7 +3,8 @@
 //! Punkt = Modus des aktiven Betts) und die Sicherungs-Leiste, links die Liste, rechts der Editor und die Einstellungen.
 //! Daten und Abläufe: libdata.rs. Geändert wird nur die Datei des Probestücks (natstore.rs) – nie die der App; ein
 //! Hinweis auf der Seite sagt das, „Werte der App übernehmen“ vergisst die eigenen Änderungen wieder.
-//! Bilder der Werkzeuge (Seitenansicht mit Maßen) zeigt das Probestück noch nicht.
+//! Bilder der Werkzeuge (Seitenansicht mit Maßen, Ansicht von unten, Art-Knöpfe) und die Belastung: toolpic.rs;
+//! Material-Vorlagen für Laser und Plasma: libpresets.rs. Werkstatt-Sync fehlt (gemeinsamer Ordner + Abgleich der App).
 use crate::libdata::{self, id_of, num, text, Kind, Libs, KINDS};
 use crate::natstore::Store;
 use crate::settings::Settings;
@@ -46,6 +47,8 @@ pub struct LibTab {
     scan_text: Option<String>,
     /// Einstellungen beim Laden (Drehbank-Werte für die Drehzahl-Anzeige)
     st: Option<Settings>,
+    /// Material-Vorlagen (Laser/Plasma)
+    presets: crate::libpresets::Presets,
 }
 
 /// Farbe aus "#rrggbb"
@@ -279,6 +282,30 @@ impl App {
         }
         self.lib_editor(ui, right, view);
         self.lib_dialogs(ui.ctx(), view);
+        self.lib_presets(ui.ctx());
+    }
+
+    /// Fenster „Material-Vorlagen“; ein neuer Eintrag wird gewählt und gespeichert
+    fn lib_presets(&mut self, ctx: &egui::Context) {
+        let Some(k) = self.lib.presets.open else { return };
+        let (Some(libs), Some(own), Some(st)) = (&mut self.lib.libs, &mut self.lib.own, &self.lib.st) else { return };
+        let (mut changed, mut own_changed) = (false, false);
+        let made = self.lib.presets.window(ctx, libs, own, st, &mut self.icons, &self.tx, &mut changed, &mut own_changed);
+        if let Some(id) = made {
+            let ki = KINDS.iter().position(|x| *x == k).unwrap_or(0);
+            self.lib.sel[ki] = Some(id);
+            self.lib.draft = None;
+            self.lib.bad = None;
+        }
+        if changed {
+            self.lib.keep(k, &self.tx);
+        } else if own_changed {
+            if let Some(own) = &mut self.lib.own {
+                if let Err(e) = own.save() {
+                    self.lib.msg = Some((self.tx.tv("nat.lib.saveErr", &[("e", e)]), true));
+                }
+            }
+        }
     }
 
     fn lib_switch(&mut self, ui: &mut egui::Ui, r: Rect, view: Kind, active: Kind, mode: &str) {
@@ -667,6 +694,14 @@ impl App {
                 .response
                 .on_hover_text(format!("{}\n\n{}", tx.t("latlib.preTip"), tx.t("latlib.preHint")));
             }
+            if k != Kind::Lathe {
+                // Material-Vorlagen (presets.rs der App)
+                ui.add_space(4.0);
+                let tip = tx.t(if k == Kind::Laser { "llib.pre.tip" } else { "ppre.tip" });
+                if theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(r.width(), 26.0)), Some("clipboard"), &tx.t("llib.pre.button"), true).on_hover_text(tip).clicked() {
+                    act = Some(("presets", String::new()));
+                }
+            }
             if k == Kind::Laser {
                 ui.label(RichText::new(tx.t("llib.orderHint")).font(theme::font(9.4, W::Regular)).color(DIM));
             }
@@ -739,6 +774,11 @@ impl App {
                     self.lib.sel[ki] = l.add(Kind::Lathe, &o);
                     self.lib.draft = None;
                     self.lib.keep(Kind::Lathe, &self.tx);
+                }
+            }
+            "presets" => {
+                if let (Some(own), Some(st)) = (&self.lib.own, &self.lib.st) {
+                    self.lib.presets.show(k, own, st);
                 }
             }
             "dup" => {
@@ -1300,6 +1340,47 @@ fn color_row(ui: &mut egui::Ui, label: &str, d: &mut Value) {
     ui.end_row();
 }
 
+/// Knopf einer Werkzeug-Art: kleines Bild mit den typischen Maßen der Art, darunter der Name
+fn type_button(ui: &mut egui::Ui, ty: &str, on: bool, defs: &Value, tx: &Texts) -> egui::Response {
+    let label = tx.t(&format!("tl.type.{ty}"));
+    let font = theme::font(8.8, W::Regular);
+    let lw = ui.painter().layout_no_wrap(label.clone(), font.clone(), TEXT).size().x;
+    let (r, resp) = ui.allocate_exact_size(vec2((lw + 10.0).max(50.0), 70.0), Sense::click());
+    let p = ui.painter();
+    let fill = if on { Color32::from_rgba_unmultiplied(124, 92, 255, 30) } else { BG_INPUT };
+    p.rect_filled(r, 8, fill);
+    p.rect_stroke(r, 8, Stroke::new(1.0, if on { ACCENT } else if resp.hovered() { MUTED } else { BORDER }), StrokeKind::Inside);
+    let mut g = defs.get(ty).cloned().unwrap_or(Value::Null);
+    if g.is_object() {
+        g["type"] = json!(ty);
+    }
+    let geo = crate::toolpic::side(&g, 30.0, 46.0, false, "");
+    crate::toolpic::paint_side(p, pos2(r.center().x - 15.0, r.min.y + 5.0), &geo, crate::toolpic::ACCENT, TEXT, MUTED);
+    p.text(pos2(r.center().x, r.max.y - 9.0), egui::Align2::CENTER_CENTER, label, font, if on || resp.hovered() { TEXT } else { MUTED });
+    resp
+}
+
+/// Bild des Werkzeugs (te-preview in tooled.rs): Seitenansicht 250 × 300 mit Maßen, darunter die Ansicht von unten (84)
+/// mit der Zahl der Schneiden
+fn tool_preview(ui: &mut egui::Ui, t: &Value, tx: &Texts) {
+    egui::Frame::new().fill(Color32::from_rgba_unmultiplied(0, 0, 0, 46)).stroke(Stroke::new(1.0, BORDER)).corner_radius(10).inner_margin(8).show(ui, |ui| {
+        ui.vertical_centered(|ui| {
+            ui.set_width(250.0);
+            let (r, _) = ui.allocate_exact_size(vec2(250.0, 300.0), Sense::hover());
+            let side = crate::toolpic::side(t, 250.0, 300.0, true, &tx.t("tl.g.shankShort"));
+            crate::toolpic::paint_side(ui.painter(), r.min, &side, crate::toolpic::ACCENT, TEXT, MUTED);
+            ui.add_space(8.0);
+            ui.horizontal(|ui| {
+                let n = ui.painter().layout_no_wrap(tx.tv("tl.flutesN", &[("n", vtext(&t["flutes"]))]), theme::font(10.0, W::Regular), MUTED).size().x;
+                ui.add_space(((250.0 - 84.0 - 8.0 - n) / 2.0).max(0.0));
+                let (r, _) = ui.allocate_exact_size(vec2(84.0, 84.0), Sense::hover());
+                crate::toolpic::paint_end(ui.painter(), r.min, &crate::toolpic::end(t, 84.0), crate::toolpic::ACCENT);
+                ui.label(RichText::new(tx.tv("tl.flutesN", &[("n", vtext(&t["flutes"]))])).font(theme::font(10.0, W::Regular)).color(MUTED));
+            });
+        });
+    });
+}
+
 /// Editor eines Fräsers (tooled.rs): Name, Art, Maße je Art, Schnittwerte mit Rechner, Notiz
 #[allow(clippy::too_many_arguments)]
 fn tool_form(ui: &mut egui::Ui, d: &mut Value, is_new: bool, last_auto: &mut Option<String>, calc_res: &mut String, libs: Option<&Libs>, tx: &Texts, _act: &mut Option<&str>) {
@@ -1307,20 +1388,26 @@ fn tool_form(ui: &mut egui::Ui, d: &mut Value, is_new: bool, last_auto: &mut Opt
     let head = if is_new { tx.t("tool.newTitle") } else { text(d, "name").to_string() };
     ui.label(RichText::new(head).font(theme::font(14.0, W::Bold)).color(TEXT));
     ui.add_space(6.0);
-    // Art
+    // Art: Knöpfe mit kleinem Bild (toolIconSvg 30 × 46 wie type_button_html in toolh.rs)
+    let defs = Libs::type_defaults();
     ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
+        ui.spacing_mut().item_spacing = vec2(5.0, 5.0);
         for t in libdata::TOOL_TYPES {
             let on = t == ty;
-            let b = egui::Button::new(RichText::new(tx.t(&format!("tl.type.{t}"))).font(theme::font(9.4, W::Regular)).color(if on { Color32::WHITE } else { MUTED })).fill(if on { ACCENT } else { BG_INPUT }).corner_radius(6);
-            if ui.add(b).on_hover_text(tx.t(&format!("tl.typeTip.{t}"))).clicked() && !on {
+            if type_button(ui, t, on, &defs, tx).on_hover_text(tx.t(&format!("tl.typeTip.{t}"))).clicked() && !on {
                 switch_type(d, t, is_new);
             }
         }
     });
-    ui.add_space(6.0);
+    ui.add_space(8.0);
     let cone = libdata::CONE_TYPES.contains(&ty.as_str());
     let single = ty == "threadmill" && d.get("threadSingle") == Some(&Value::Bool(true));
+    // Bild links neben den Feldern (te-preview), bei schmalem Fenster darüber
+    let mut snap = d.clone();
+    if let Some(m) = snap.as_object_mut() {
+        m.remove("_mat");
+    }
+    let mut fields = |ui: &mut egui::Ui| {
     egui::Grid::new("lib-tool").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
         text_row(ui, &tx.t("tool.name"), d, "name", &tx.t("lib.namePh"), false);
         theme::section(ui, &tx.t("tl.geometry"));
@@ -1432,9 +1519,45 @@ fn tool_form(ui: &mut egui::Ui, d: &mut Value, is_new: bool, last_auto: &mut Opt
                 ui.add(egui::Label::new(RichText::new(calc_res.clone()).color(MUTED)).wrap());
                 ui.end_row();
             }
+            // Belastung bei voller Nut (load_html in toolh.rs) für das Material des Rechners
+            let mut t = d.clone();
+            if let Some(o) = t.as_object_mut() {
+                o.remove("_mat");
+            }
+            let m = text(&mat, "m").to_string();
+            let st = &l.tools.settings;
+            let load = crate::toolpic::cut_load(&t, &m, &l.calc_cut(&t, &m), num(st, "spindleW"), num(st, "maxRpm"));
+            let lines = crate::toolpic::load_lines(&load, &l.material_name(&m, tx), tx);
+            if !lines.is_empty() {
+                ui.label("");
+                ui.vertical(|ui| {
+                    ui.spacing_mut().item_spacing.y = 1.0;
+                    for (s, kind) in lines {
+                        let col = match kind {
+                            2 => WARNING,
+                            1 => DIM,
+                            _ => MUTED,
+                        };
+                        ui.add(egui::Label::new(RichText::new(s).font(theme::font(9.4, W::Regular)).color(col)).wrap()).on_hover_text(tx.t("load.tip"));
+                    }
+                });
+                ui.end_row();
+            }
         }
         text_row(ui, &tx.t("tl.notes"), d, "notes", &tx.t("tl.notesPh"), true);
     });
+    };
+    if ui.available_width() >= 660.0 {
+        ui.horizontal_top(|ui| {
+            tool_preview(ui, &snap, tx);
+            ui.add_space(10.0);
+            ui.vertical(|ui| fields(ui));
+        });
+    } else {
+        tool_preview(ui, &snap, tx);
+        ui.add_space(8.0);
+        fields(ui);
+    }
     // Name folgt dem Vorschlag, solange er nicht von Hand geändert wurde
     let auto = libdata::auto_name(d, tx);
     if let Some(last) = last_auto.as_ref() {
