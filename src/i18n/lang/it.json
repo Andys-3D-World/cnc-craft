@@ -8763,5 +8763,8 @@
   "nat.setup.hwTip": "Non nella versione di prova: scrive nel controller (impostazioni o firmware) – usa l'app normale.",
   "nat.setup.note": "La scelta fatta qui resta nella versione di prova.",
   "nat.img.tooBig": "L’immagine è troppo grande ({w} × {h} px). La versione di prova legge immagini fino a {max} megapixel.",
-  "nat.img.broken": "Il file non è un’immagine leggibile (PNG, JPG, BMP, GIF o WebP)."
+  "nat.img.broken": "Il file non è un’immagine leggibile (PNG, JPG, BMP, GIF o WebP).",
+  "nat.rlf.preview": "Anteprima dall'alto: chiaro = alto.",
+  "nat.c3d.sim": "Simulazione",
+  "nat.c3d.simTip": "Mostra il G-code nella simulazione. Non viene inviato nulla alla macchina."
 }

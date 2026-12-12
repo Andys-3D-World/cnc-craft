@@ -16,7 +16,7 @@ pub const WORKS: &[&str] = &[
     "boolUnion", "boolSubtract", "boolIntersect", "splitByLine", "weldScore", "joinLines", "explode", "simplify", "dedupe", "reverseDir",
     "cutStart", "distributeH", "distributeV", "selectOpen", "selectSameLayer", "selectSameSize", "offset", "fillet", "dogbone", "thickness",
     "array", "copiesOnPath", "patternFill", "perforate", "shear", "scaleRef", "stretch", "splitParts", "centerFix", "heal", "stencilBridge",
-    "textOnPath", "tiles", "keepOut",
+    "textOnPath", "tiles", "keepOut", "relief",
 ];
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -188,6 +188,11 @@ impl App {
             "selectSameSize" => self.edit_run(|s, sel, _| ec::select_same_size(s, sel)),
             "splitParts" => self.edit_run(|s, sel, seed| ec::split_parts(s, sel, seed)),
             "centerFix" => self.edit_run(|s, sel, _| ec::center_fix(s, sel)),
+            // Relief aus den gewählten geschlossenen Formen (reliefwin.rs)
+            "relief" => {
+                self.edw.open = None;
+                self.relief_from_selection();
+            }
             "stretch" => {
                 self.edw.open = None;
                 self.edw.stretch.clear();

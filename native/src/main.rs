@@ -377,6 +377,29 @@ mod laserpresets;
 #[path = "../../src-wasm/plasmapresets.rs"]
 #[allow(dead_code)]
 mod plasmapresets;
+// Relief und 3D-Fräsen, Foto mit dem V-Stichel (reliefcam.rs, photocalc.rs): Rechnungen der App unverändert
+#[path = "../../src-tauri/src/relief.rs"]
+#[allow(dead_code)]
+mod relief;
+#[path = "../../src-tauri/src/cam3d.rs"]
+#[allow(dead_code)]
+mod cam3d;
+#[path = "../../src-tauri/src/twoside3d.rs"]
+#[allow(dead_code)]
+mod twoside3d;
+#[path = "../../src-wasm/gcode3d.rs"]
+#[allow(dead_code)]
+mod gcode3d;
+#[path = "../../src-tauri/src/photovcarve.rs"]
+#[allow(dead_code)]
+mod photovcarve;
+#[path = "../../src-wasm/facing.rs"]
+#[allow(dead_code)]
+mod facing;
+mod photocalc;
+mod photowin;
+mod reliefcam;
+mod reliefwin;
 
 #[path = "../../src-tauri/src/plotter.rs"]
 #[allow(dead_code)]
@@ -452,6 +475,7 @@ pub const KEYS: &[&str] = &[
     "nat.run.reload", "nat.run.grblOnly", "nat.run.notIdle", "nat.run.toolChange", "nat.run.limitsApp",
     "nat.lib.note", "nat.lib.reset", "nat.lib.resetTip", "nat.lib.saveErr", "nat.setup.hwTip", "nat.setup.note",
     "nat.img.tooBig", "nat.img.broken",
+    "nat.rlf.preview", "nat.c3d.sim", "nat.c3d.simTip",
 ];
 
 fn main() -> eframe::Result {

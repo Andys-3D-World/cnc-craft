@@ -1,5 +1,6 @@
 //! BILDER: Fenster und Bedienfelder im Probestück
-//! - „Bild einfügen“ (askw.rs imguse_open): gravieren oder nachzeichnen; Relief und V-Fräser gibt es hier noch nicht
+//! - „Bild einfügen“ (askw.rs imguse_open): gravieren, nachzeichnen, an der Fräse auch Relief und Foto mit dem V-Stichel
+//!   (reliefwin.rs, photowin.rs)
 //! - Gravieren wie insert_engrave_image (src-ui/impmgr.rs): Breite min(100, max(20, Bett/2 − 10)) mm, unten links 10/10 mm,
 //!   Füll-Ebene, Meldung `img.inserted`; die Einstellungen stehen danach im Objekt-Reiter
 //! - Bildgravur: dieselben Regler wie das Fenster „Bildgravur“ (src-ui/engw.rs) mit denselben Abläufen:
@@ -275,6 +276,10 @@ pub struct ImgWin {
     trace: Option<TraceWin>,
     /// Fenster „Bildgravur“ (engwin.rs)
     eng: Option<crate::engwin::EngWin>,
+    /// Relief, 3D-Fräsen für das Relief, Foto mit dem V-Stichel (reliefwin.rs, photowin.rs)
+    pub(crate) relief: Option<crate::reliefwin::ReliefWin>,
+    pub(crate) cam: Option<crate::reliefwin::CamWin>,
+    pub(crate) photo: Option<crate::photowin::PhotoWin>,
 }
 
 impl ImgWin {
@@ -392,6 +397,8 @@ impl App {
         self.choose_window(ctx);
         self.trace_window(ctx);
         self.eng_window(ctx);
+        self.relief_windows(ctx);
+        self.photo_window(ctx);
     }
 
     fn choose_window(&mut self, ctx: &egui::Context) {
@@ -420,8 +427,12 @@ impl App {
                 pick = Some("trace");
             }
             if mill {
-                big(ui, "relief", false);
-                big(ui, "vcarve", false);
+                if big(ui, "relief", true) {
+                    pick = Some("relief");
+                }
+                if big(ui, "vcarve", true) {
+                    pick = Some("vcarve");
+                }
             }
             ui.add_space(4.0);
             if ui.button(tx.t("dlg.cancel")).clicked() {
@@ -435,6 +446,11 @@ impl App {
         self.iw.choose = None;
         match how {
             "engrave" => self.insert_engrave_image(ctx, &name, &bytes),
+            "relief" => match picture::decode(&bytes) {
+                Ok(img) => self.iw.relief = Some(crate::reliefwin::ReliefWin::from_image(name, &img)),
+                Err(f) => self.image_fail(&name, &f),
+            },
+            "vcarve" => self.open_photo(name, &bytes),
             "trace" => match picture::decode(&bytes) {
                 Ok(img) => self.iw.trace = Some(TraceWin::new(name, &img)),
                 Err(f) => self.image_fail(&name, &f),
