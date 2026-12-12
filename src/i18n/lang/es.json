@@ -8761,5 +8761,7 @@
   "nat.lib.resetTip": "Olvidar los cambios de la versión de prueba en esta biblioteca y volver a mostrar los valores de la aplicación normal",
   "nat.lib.saveErr": "No se pudo guardar el archivo de la versión de prueba: {e}",
   "nat.setup.hwTip": "No en la versión de prueba: esto escribe en el controlador (ajustes o firmware) – usa la aplicación normal.",
-  "nat.setup.note": "Solo la aplicación normal muestra el dibujo de la placa. Tu elección aquí se queda en la versión de prueba."
+  "nat.setup.note": "Solo la aplicación normal muestra el dibujo de la placa. Tu elección aquí se queda en la versión de prueba.",
+  "nat.img.tooBig": "La imagen es demasiado grande ({w} × {h} px). La versión de prueba lee imágenes de hasta {max} megapíxeles.",
+  "nat.img.broken": "El archivo no es una imagen legible (PNG, JPG, BMP, GIF o WebP)."
 }

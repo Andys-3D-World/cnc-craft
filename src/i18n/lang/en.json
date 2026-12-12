@@ -8761,5 +8761,7 @@
   "nat.lib.resetTip": "Forget the trial version's own changes to this library and show the values of the normal app again",
   "nat.lib.saveErr": "Could not save the trial version's file: {e}",
   "nat.setup.hwTip": "Not in the trial version: this writes to the controller (settings or firmware) – use the normal app for it.",
-  "nat.setup.note": "Only the normal app shows the drawing of the board. Your choice here stays in the trial version."
+  "nat.setup.note": "Only the normal app shows the drawing of the board. Your choice here stays in the trial version.",
+  "nat.img.tooBig": "The image is too large ({w} × {h} px). The trial version reads images up to {max} megapixels.",
+  "nat.img.broken": "The file is not a readable image (PNG, JPG, BMP, GIF or WebP)."
 }

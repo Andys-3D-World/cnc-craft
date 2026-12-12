@@ -200,6 +200,8 @@ pub struct View {
     pub cursor_mm: Option<[f32; 2]>,
     /// Fläche des letzten Bilds
     pub rect: Rect,
+    /// Bilder unter den Linien (imgview.rs, vor jedem Bild gesetzt)
+    pub images: Vec<crate::imgview::Draw>,
 }
 
 /// Raster-Abstände in mm (grid_steps in src-ui/lib.rs): fein ab 8 Punkten, grob ≥ 5 × fein und ≥ 50 Punkte
@@ -218,8 +220,27 @@ pub fn fix(v: f64, d: usize) -> String {
 }
 
 impl View {
+    /// ein Bild als Viereck mit Textur (passende Stufe zur Größe auf dem Bildschirm); lädt es noch: helle Fläche
+    fn paint_image(&self, p: &egui::Painter, r: Rect, d: &crate::imgview::Draw, ppp: f32) {
+        let s = |c: [f32; 2]| self.to_screen(r, c[0], c[1]);
+        let (p0, p1, p3) = (s(d.corners[0]), s(d.corners[1]), s(d.corners[3]));
+        let (tl, tr, br, bl) = (p3, p3 + (p1 - p0), p1, p0);
+        if d.levels.is_empty() {
+            p.add(egui::Shape::convex_polygon(vec![tl, tr, br, bl], egui::Color32::from_rgba_unmultiplied(236, 222, 196, 64), Stroke::NONE));
+            return;
+        }
+        let widths: Vec<usize> = d.levels.iter().map(|l| l.1).collect();
+        let lv = crate::imgview::pick_level(&widths, (tr - tl).length() * ppp);
+        let mut m = egui::Mesh::with_texture(d.levels[lv].0);
+        for (pos, uv) in [(tl, [0.0, 0.0]), (tr, [1.0, 0.0]), (br, [1.0, 1.0]), (bl, [0.0, 1.0])] {
+            m.vertices.push(egui::epaint::Vertex { pos, uv: Pos2::new(uv[0], uv[1]), color: egui::Color32::WHITE });
+        }
+        m.indices.extend_from_slice(&[0, 1, 2, 0, 2, 3]);
+        p.add(egui::Shape::mesh(m));
+    }
+
     pub fn new() -> Self {
-        View { scale: 1.0, off: Vec2::ZERO, fit: true, lines: Arc::new(Vec::new()), version: 0, bed: [600.0, 600.0], cursor_mm: None, rect: Rect::NOTHING }
+        View { scale: 1.0, off: Vec2::ZERO, fit: true, lines: Arc::new(Vec::new()), version: 0, bed: [600.0, 600.0], cursor_mm: None, rect: Rect::NOTHING, images: Vec::new() }
     }
 
     /// neue Zeichnung (bed in mm)
@@ -335,8 +356,12 @@ impl View {
             mm += major;
         }
 
-        // die Linien der Zeichnung: auf der Grafikkarte
+        // Bilder unter den Linien (wie drawImageShape: Bildpunkt (u, v) liegt bei p0 + u·(p1 − p0) + v·(p3 − p0))
         let ppp = ui.ctx().pixels_per_point();
+        for d in &self.images {
+            self.paint_image(&p, r, d, ppp);
+        }
+        // die Linien der Zeichnung: auf der Grafikkarte
         let u = Uniforms {
             canvas: [r.width() * ppp, r.height() * ppp],
             off: [self.off.x * ppp, self.off.y * ppp],

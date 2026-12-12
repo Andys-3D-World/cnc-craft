@@ -3,7 +3,8 @@
 //! - Leser: DXF (importdxf.rs), SVG (svgdoc.rs), PDF/AI (importpdf.rs), HPGL/PLT und G-Code (importplt.rs) – unverändert aus der App
 //! - Linien zu Konturen verbinden (importjoin.rs, Toleranz 0,01 mm), Außen/Innen nach Verschachtelung (G-Code: „auf der Linie“),
 //!   jedes Teil eine Gruppe (editmath.rs, Teile erkennen), liegt etwas außerhalb des Betts: alles nach X10/Y10
-//! - Bilder, 3D-Modelle, Platinen und Schrift (DXF-Texte) gibt es im Probestück noch nicht: Meldung `nat.notYet`
+//! - Bilder liest picture.rs (Aufrufer prüft `is_image`); 3D-Modelle, Platinen und Schrift (DXF-Texte) gibt es im
+//!   Probestück noch nicht: Meldung `nat.notYet`
 //! Fremde Dateien: kein unwrap auf Leser-Ergebnissen, Punkte ohne Zahl fallen weg; Dateinamen stehen nur im Feld `source`
 //! und in Meldungen, nie in etwas Ausführbarem.
 use crate::edit::{circle, new_id, polyline};
@@ -21,7 +22,7 @@ pub const MAX_FILE: u64 = 256 * 1024 * 1024;
 
 pub const VECTOR: [&str; 7] = ["svg", "dxf", "pdf", "ai", "plt", "hpgl", "hpg"];
 pub const GCODE: [&str; 6] = ["nc", "gcode", "gc", "tap", "ngc", "cnc"];
-const IMAGE: [&str; 7] = ["png", "jpg", "jpeg", "bmp", "gif", "webp", "avif"];
+pub const IMAGE: [&str; 7] = ["png", "jpg", "jpeg", "bmp", "gif", "webp", "avif"];
 const MODEL: [&str; 5] = ["stl", "3mf", "obj", "step", "stp"];
 const PCB: [&str; 17] = ["gbr", "ger", "gtl", "gbl", "gko", "gm1", "gm3", "gml", "cmp", "sol", "pho", "drl", "xln", "exc", "drd", "zip", "txt"];
 
@@ -38,6 +39,16 @@ struct Res {
     texts: usize,
     warnings: Vec<String>,
     info: String,
+}
+
+/// Bild-Datei? (die liest picture.rs, nicht `import`)
+pub fn is_image(name: &str) -> bool {
+    IMAGE.contains(&ext_of(name).as_str())
+}
+
+/// Nachgezeichnete Linien (mm, Y nach oben) wie ein Vektor-Import einfügen: verbinden, Außen/Innen, aufs Bett
+pub fn from_trace(tx: &Texts, paths: Vec<(Vec<[f64; 2]>, bool)>, info: String, name: &str, bed: [f64; 2], seed: &mut u64) -> Out {
+    build(tx, Res { paths, circles: Vec::new(), texts: 0, warnings: Vec::new(), info }, name, true, bed, seed)
 }
 
 /// Endung klein, ohne Punkt (`name.split(".").pop().toLowerCase()`)
@@ -514,7 +525,8 @@ mod tests {
     fn unsupported() {
         let tx = Texts::new("en");
         let mut seed = 1;
-        assert_eq!(import(&tx, "a.png", b"x", BED, &mut seed).err(), Some(tx.t("nat.notYet")));
+        // Bilder liest picture.rs (der Aufrufer fragt vorher: gravieren oder nachzeichnen)
+        assert!(is_image("a.PNG") && is_image("b.webp") && !is_image("c.svg"));
         assert_eq!(import(&tx, "a.stl", b"x", BED, &mut seed).err(), Some(tx.t("nat.notYet")));
         assert_eq!(import(&tx, "a.dwg", b"x", BED, &mut seed).err(), Some(tx.t("imp.errDwg")));
         assert!(import(&tx, "a.xyz", b"x", BED, &mut seed).is_err());

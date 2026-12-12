@@ -319,6 +319,17 @@ mod lathepresets;
 #[allow(dead_code)]
 mod boards;
 
+// Bilder (picture.rs): Gravur-Rechnung, Bild-Rechnungen des Fensters und Nachzeichnen wie die App
+#[path = "../../src-tauri/src/imgraster.rs"]
+#[allow(dead_code)]
+mod imgraster;
+#[path = "../../src-wasm/imgextra.rs"]
+#[allow(dead_code)]
+mod imgextra;
+#[path = "../../src-tauri/src/imagetrace.rs"]
+#[allow(dead_code)]
+mod imagetrace;
+
 mod edit;
 mod editcmd;
 mod editcmd2;
@@ -339,6 +350,9 @@ mod gens;
 mod gpu;
 mod icons;
 mod import;
+mod picture;
+mod imgview;
+mod imgwin;
 mod mach;
 mod machtab;
 mod jobtab;
@@ -375,6 +389,7 @@ pub const KEYS: &[&str] = &[
     "nat.gc.badSettings",
     "nat.run.reload", "nat.run.grblOnly", "nat.run.notIdle", "nat.run.toolChange", "nat.run.limitsApp",
     "nat.lib.note", "nat.lib.reset", "nat.lib.resetTip", "nat.lib.saveErr", "nat.setup.hwTip", "nat.setup.note",
+    "nat.img.tooBig", "nat.img.broken",
 ];
 
 fn main() -> eframe::Result {
@@ -438,6 +453,9 @@ struct App {
     lib: libtab::LibTab,
     /// Seite „Einrichten“ (setuptab.rs)
     setup: setuptab::SetupTab,
+    /// Bilder: Fenster (imgwin.rs) und gerasterte Bilder für die Zeichenfläche (imgview.rs)
+    iw: imgwin::ImgWin,
+    imgs: imgview::ImgCache,
 }
 
 impl App {
@@ -482,6 +500,8 @@ impl App {
             runner: run::Runner::default(),
             lib: libtab::LibTab::default(),
             setup: setuptab::SetupTab::default(),
+            iw: imgwin::ImgWin::default(),
+            imgs: imgview::ImgCache::default(),
         };
         if let Some(n) = std::env::var("CNC_NATIVE_BENCH").ok().and_then(|v| v.parse::<usize>().ok()) {
             app.bench_fill(n);
@@ -529,7 +549,8 @@ impl App {
     fn import_dialog(&mut self) {
         let vector = import::dialog_exts(&import::VECTOR);
         let gcode = import::dialog_exts(&import::GCODE);
-        let all: Vec<String> = vector.iter().chain(&gcode).cloned().chain(import::dialog_exts(&["cncc"])).collect();
+        let image = import::dialog_exts(&import::IMAGE);
+        let all: Vec<String> = vector.iter().chain(&image).chain(&gcode).cloned().chain(import::dialog_exts(&["cncc"])).collect();
         fn list(v: &[String]) -> Vec<&str> {
             v.iter().map(String::as_str).collect()
         }
@@ -537,6 +558,7 @@ impl App {
             .set_title(self.tx.t("imp.dlgTitle"))
             .add_filter(self.tx.t("imp.fAll"), &list(&all))
             .add_filter(self.tx.t("imp.fVector"), &list(&vector))
+            .add_filter(self.tx.t("imp.fImage"), &list(&image))
             .add_filter(self.tx.t("rp.gcode"), &list(&gcode))
             .add_filter(self.tx.t("imp.fProject"), &["cncc", "CNCC"])
             .pick_files();
@@ -564,6 +586,10 @@ impl App {
             Ok(b) => b,
             Err(e) => return err(self, e.to_string()),
         };
+        // Bilder: erst fragen, was damit geschehen soll (gravieren oder nachzeichnen)
+        if import::is_image(&name) {
+            return self.import_image(name, bytes);
+        }
         match import::import(&self.tx, &name, &bytes, self.project.bed, &mut self.seed) {
             Ok(out) => {
                 if !out.shapes.is_empty() {
@@ -746,7 +772,11 @@ impl eframe::App for App {
         let gc = gens::Ctx { tx: &self.tx, bed: self.project.bed, mode: &mode, tool_d: None };
         let layer = self.project.cut_layer();
         self.gens.set_no_z(gens::test_card::no_z(self.link.connected(), self.link.settings.get("$132").map(String::as_str)));
+        self.gens.set_fill_layer(picture::fill_layer(&self.project));
         if let Some(p) = self.gens.ui(&ctx, &gc, layer.as_deref(), &mut self.seed) {
+            for (src, s) in p.sources {
+                self.imgs.prime(&src, s);
+            }
             // eigenes Einfügen (Testkarte): Ebenen anlegen, Formen mit ihren Werten
             let shapes = match &p.own {
                 Some(op) => gens::place_own(op, &mut self.project, &mut self.seed),
@@ -758,6 +788,7 @@ impl eframe::App for App {
         }
         self.edit_windows(&ctx);
         self.text_ui(&ctx);
+        self.image_windows(&ctx);
         self.gpu_window(&ctx);
         // Start in Vorbereitung: Antwort auf $$ abwarten, Checkliste zeigen (run.rs, runui.rs)
         self.run_frame(&ctx);

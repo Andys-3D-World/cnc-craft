@@ -91,6 +91,11 @@ impl Editor {
         new_id(&mut self.seed)
     }
 
+    /// ein Schritt im Verlauf für Änderungen, die schon gemacht sind (Regler beim Ziehen, ein Schritt beim Loslassen)
+    pub fn record_since(&mut self, p: &Project, before: Vec<Value>) {
+        self.record(p, before);
+    }
+
     fn record(&mut self, p: &Project, before: Vec<Value>) {
         if p.shapes() == before.as_slice() {
             return;

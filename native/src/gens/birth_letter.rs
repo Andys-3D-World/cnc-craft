@@ -5,11 +5,12 @@
 //! Schrift wie trace_area/trace_line der App (10 mm; Name und Buchstabe mittig 140 %, Daten als Einzellinie links 170 %),
 //! hier aus der Schriftdatei (fontlib.rs/textshape.rs) statt im Browser. Datum wie Intl.DateTimeFormat (Tag, langer
 //! Monatsname, Jahr) mit den Monatsnamen aus den Sprachdateien (nat.date.*).
-//! Noch ohne eigene Bilder (die App legt bis zu 3 Bilder in den Buchstaben): das Probestück kann noch keine Bilder laden.
-//! Aufs Bett wie bl_place: alles eine Gruppe in der Bettmitte; Name als Gravur-Fläche, Linien als Ritzlinien, Buchstabe
-//! als Schnitt.
+//! Bis zu 3 eigene Bilder wie in der App (PNG, JPG, BMP, GIF, WebP über picture.rs, SVG über resvg): Seitenverhältnis in
+//! die Aufteilung, jedes Bild mittig in sein Kästchen.
+//! Aufs Bett wie bl_place: alles eine Gruppe in der Bettmitte; zuerst die Bilder (Füll-Ebene), Name als Gravur-Fläche,
+//! Linien als Ritzlinien, Buchstabe als Schnitt.
 use super::boxkit::{area_lines, hint};
-use super::{check, num, take_bool, Ctx, Generator, Layout, Line as GLine, Out, Part, XY};
+use super::{check, num, take_bool, Ctx, Generator, ImgPlace, Layout, Line as GLine, Out, Part, XY};
 use crate::birthletter::{divider_lines, fit_lines, icon_lines, layout_birth, Bx, LayoutInput, Line, Size};
 use crate::fontlib::{self, Fail};
 use crate::gcodesim::{mn, mx};
@@ -22,6 +23,27 @@ use eframe::egui;
 use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::sync::Arc;
+
+/// höchstens so viele eigene Bilder (wie die App)
+pub const MAX_PICS: usize = 3;
+
+/// eigenes Bild: Name (höchstens 80 Zeichen), Seitenverhältnis Höhe/Breite, Bildpunkte für createImageShape
+#[derive(Clone, Debug)]
+pub struct Pic {
+    pub name: String,
+    pub ratio: f64,
+    pub pic: Arc<crate::picture::Loaded>,
+}
+
+impl Pic {
+    /// read_picture: Bild lesen (Fehler = None, die App meldet dann birth.imageFail)
+    pub fn read(name: &str, bytes: &[u8]) -> Option<Pic> {
+        let l = crate::picture::load_any(name, bytes).ok()?;
+        let ratio = l.img.h as f64 / l.img.w as f64;
+        Some(Pic { name: name.chars().take(80).collect(), ratio, pic: Arc::new(l) })
+    }
+}
 
 pub const MOTIF_KINDS: [&str; 5] = ["heart", "star", "leaf", "flower", "butterfly"];
 
@@ -165,6 +187,8 @@ pub struct Built {
     pub letter: Multi,
     pub name_area: Multi,
     pub lines: Vec<Line>,
+    /// (Nummer des Bilds, Kästchen)
+    pub images: Vec<(usize, Bx)>,
     pub warnings: Vec<String>,
     pub w: f64,
     pub h: f64,
@@ -254,8 +278,14 @@ pub fn needed(o: &Opts, date_text: &str) -> Vec<Need> {
     v
 }
 
-/// build() aus birth.rs (ohne eigene Bilder); None = kein Buchstabe (Einzellinien-Schrift oder leer)
+/// build() aus birth.rs ohne eigene Bilder
+#[cfg(test)]
 pub fn build(o: &Opts, date_text: &str, get_tr: &dyn Fn(&Need) -> Tr) -> Option<Built> {
+    build_pics(o, date_text, &[], get_tr)
+}
+
+/// build() aus birth.rs; `ratios` = Höhe/Breite der eigenen Bilder. None = kein Buchstabe (Einzellinien-Schrift oder leer)
+pub fn build_pics(o: &Opts, date_text: &str, ratios: &[f64], get_tr: &dyn Fn(&Need) -> Tr) -> Option<Built> {
     let need = needed(o, date_text);
     let get = |i: usize| get_tr(&need[i]);
     let l = get(0);
@@ -311,8 +341,7 @@ pub fn build(o: &Opts, date_text: &str, get_tr: &dyn Fn(&Need) -> Tr) -> Option<
         date_ratio: date.as_ref().map(|d| d.w / mx(1e-6, d.h)).unwrap_or(0.0),
         date_size: o.info_size * 1.1,
         infos: sizes.iter().map(|&(w, h)| Size { w, h }).collect(),
-        // eigene Bilder: noch nicht im Probestück
-        images: Vec::new(),
+        images: ratios.iter().map(|&r| Some(r)).collect(),
         image_max: 42.0,
         motifs: if o.motifs.is_empty() { 0.0 } else { o.motif_count },
         motif_size: o.motif_size,
@@ -352,6 +381,7 @@ pub fn build(o: &Opts, date_text: &str, get_tr: &dyn Fn(&Need) -> Tr) -> Option<
             }
         }
     }
+    let images: Vec<(usize, Bx)> = lay["images"].as_array().map(|a| a.iter().enumerate().filter_map(|(i, v)| bx(v).map(|b| (i, b))).collect()).unwrap_or_default();
     let warnings = lay["warnings"].as_array().map(|a| a.iter().filter_map(|w| w.as_str().map(String::from)).collect()).unwrap_or_default();
     let (mut x1, mut y1) = (f64::NEG_INFINITY, f64::NEG_INFINITY);
     for p in &letter {
@@ -360,7 +390,7 @@ pub fn build(o: &Opts, date_text: &str, get_tr: &dyn Fn(&Need) -> Tr) -> Option<
             y1 = mx(y1, y);
         }
     }
-    Some(Built { letter, name_area, lines, warnings, w: x1, h: y1 })
+    Some(Built { letter, name_area, lines, images, warnings, w: x1, h: y1 })
 }
 
 /// f() im alten Fenster: eine Nachkommastelle, ohne „.0“
@@ -368,7 +398,20 @@ fn f1(v: f64) -> String {
     js_num(to_fixed(v, 1).parse::<f64>().unwrap_or(f64::NAN))
 }
 
-/// Teil wie bl_place (ohne Bilder): Name als Gravur-Fläche, Linien (mind. 2 Punkte) als Ritzlinien, dann der Buchstabe
+/// Bilder wie bl_place: genau ins Kästchen, Seitenverhältnis bleibt (Breite = kleinere Seite passend), mittig
+pub fn image_places(b: &Built, pics: &[Pic]) -> Vec<ImgPlace> {
+    b.images
+        .iter()
+        .filter_map(|(i, bx)| pics.get(*i).map(|p| (p, bx)))
+        .map(|(p, bx)| {
+            let iw = mn(bx.w, bx.h / p.ratio);
+            let ih = iw * p.ratio;
+            ImgPlace { part: 0, name: p.name.clone(), pic: p.pic.clone(), w: iw, x: bx.x + (bx.w - iw) / 2.0, y: bx.y + (bx.h - ih) / 2.0 }
+        })
+        .collect()
+}
+
+/// Teil wie bl_place (Bilder kommen über `image_places` dazu): Name als Gravur-Fläche, Linien (mind. 2 Punkte) als Ritzlinien, dann der Buchstabe
 pub fn part_of(b: &Built, label: &str) -> Part {
     let mut lines: Vec<GLine> = area_lines(&b.name_area, [0.0, 0.0]).into_iter().map(|l| GLine { mode: "engraveArea", ..l }).collect();
     for l in b.lines.iter().filter(|l| l.pts.len() >= 2) {
@@ -402,15 +445,50 @@ pub struct BirthLetter {
     /// Datum beim ersten Zeigen auf heute setzen (bl_init), wenn keins gespeichert ist
     fresh: bool,
     cache: RefCell<HashMap<Need, (Tr, bool)>>,
+    /// eigene Bilder (werden wie in der App nicht gespeichert)
+    pub pics: Vec<Pic>,
+    /// zählt jede Änderung der Bilder (für die zwischengespeicherte Rechnung)
+    pic_rev: u64,
+    /// letztes Bild konnte nicht gelesen werden
+    pic_fail: bool,
+    /// Bilder der letzten Rechnung
+    placed: RefCell<Vec<ImgPlace>>,
 }
 
 impl Default for BirthLetter {
     fn default() -> Self {
-        BirthLetter { o: defaults(), fresh: true, cache: RefCell::new(HashMap::new()) }
+        BirthLetter { o: defaults(), fresh: true, cache: RefCell::new(HashMap::new()), pics: Vec::new(), pic_rev: 0, pic_fail: false, placed: RefCell::new(Vec::new()) }
     }
 }
 
 impl BirthLetter {
+    /// Bild an Platz `slot` (oder hinten dran) aus einer Datei; die Stelle zählt wie vorher vor dem Lesen
+    fn pick_picture(&mut self, slot: usize) {
+        let exts: Vec<String> = crate::import::dialog_exts(&["png", "jpg", "jpeg", "webp", "gif", "bmp", "svg"]);
+        let list: Vec<&str> = exts.iter().map(String::as_str).collect();
+        let Some(p) = rfd::FileDialog::new().add_filter("", &list).pick_file() else { return };
+        let i = slot.min(self.pics.len());
+        let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        let ok = std::fs::metadata(&p).map(|m| m.len() <= crate::import::MAX_FILE).unwrap_or(false);
+        match ok.then(|| std::fs::read(&p).ok()).flatten().and_then(|b| Pic::read(&name, &b)) {
+            Some(pic) => {
+                self.set_pic(i, pic);
+                self.pic_fail = false;
+            }
+            None => self.pic_fail = true,
+        }
+    }
+
+    /// Bild an Stelle `i` setzen (bis zu MAX_PICS; `i` = Anzahl hängt an)
+    pub fn set_pic(&mut self, i: usize, pic: Pic) {
+        if i < self.pics.len() {
+            self.pics[i] = pic;
+        } else if self.pics.len() < MAX_PICS {
+            self.pics.push(pic);
+        }
+        self.pic_rev += 1;
+    }
+
     fn traced(&self, n: &Need) -> Result<(Tr, bool), Fail> {
         if let Some(hit) = self.cache.borrow().get(n) {
             return Ok(hit.clone());
@@ -432,17 +510,19 @@ impl BirthLetter {
         let tx = c.tx;
         let o = self.o.read();
         let dt = date_text(tx, &o.date);
-        let hint = tx.t("nat.birth.noImages");
-        let Some(b) = build(&o, &dt, get) else {
+        let ratios: Vec<f64> = self.pics.iter().map(|p| p.ratio).collect();
+        self.placed.borrow_mut().clear();
+        let Some(b) = build_pics(&o, &dt, &ratios, get) else {
             warn.push(tx.t("birth.warnLetter"));
-            return Out { info: vec![hint], warn, ..Default::default() };
+            return Out { warn, ..Default::default() };
         };
+        *self.placed.borrow_mut() = image_places(&b, &self.pics);
         warn.extend(b.warnings.iter().map(|w| tx.t(w)));
         let label = if o.name.trim().is_empty() { tx.t("birth.title") } else { o.name.trim().to_string() };
         Out {
             parts: vec![part_of(&b, &label)],
             layout: Layout::Offset([c.bed[0] / 2.0 - b.w / 2.0, c.bed[1] / 2.0 - b.h / 2.0]),
-            info: vec![tx.tv("birth.info", &[("w", f1(b.w)), ("h", f1(b.h))]), hint],
+            info: vec![tx.tv("birth.info", &[("w", f1(b.w)), ("h", f1(b.h))])],
             warn,
             done: tx.tv("birth.done", &[("w", f1(b.w)), ("h", f1(b.h))]),
         }
@@ -502,6 +582,12 @@ impl Generator for BirthLetter {
     fn save(&self) -> String {
         self.o.read().json().to_string()
     }
+    fn cache_key(&self) -> String {
+        format!("{}|pics {}", self.save(), self.pic_rev)
+    }
+    fn images(&self) -> Vec<ImgPlace> {
+        self.placed.borrow().clone()
+    }
     fn fields(&mut self, ui: &mut egui::Ui, c: &Ctx) {
         if self.fresh {
             self.fresh = false;
@@ -534,6 +620,36 @@ impl Generator for BirthLetter {
         }
         check(ui, tx.t("birth.feet"), &mut o.feet);
         num(ui, tx.t("birth.infoSize"), &mut o.info_size, 1.0, 15.0, 0.5, "%");
+        // eigene Bilder: Knopf je Platz (der nächste freie erscheint), Name, ✕ zum Entfernen
+        ui.label(tx.t("birth.images"));
+        ui.end_row();
+        for i in 0..MAX_PICS.min(self.pics.len() + 1) {
+            let mut pick = false;
+            let mut drop = false;
+            ui.horizontal(|ui| {
+                pick = ui.button(tx.tv("birth.imageLoad", &[("n", (i + 1).to_string())])).clicked();
+                if self.pics.len() > i && ui.button("✕").clicked() {
+                    drop = true;
+                }
+            });
+            let name = self.pics.get(i).map(|p| crate::simtab::clean_line(&p.name)).unwrap_or_default();
+            ui.add(egui::Label::new(egui::RichText::new(name).color(crate::theme::MUTED).small()).truncate());
+            ui.end_row();
+            if pick {
+                self.pick_picture(i);
+            }
+            if drop {
+                self.pics.remove(i);
+                self.pic_rev += 1;
+            }
+        }
+        if self.pic_fail {
+            ui.label("");
+            ui.label(egui::RichText::new(tx.t("birth.imageFail")).color(crate::theme::WARNING));
+            ui.end_row();
+        }
+        hint(ui, tx.t("birth.imagesHint"));
+        let o = &mut self.o;
         ui.label(tx.t("birth.motifs"));
         ui.horizontal_wrapped(|ui| {
             ui.set_max_width(200.0);
@@ -550,7 +666,6 @@ impl Generator for BirthLetter {
         ui.end_row();
         num(ui, tx.t("birth.motifCount"), &mut o.motif_count, 0.0, 60.0, 1.0, "");
         num(ui, tx.t("birth.motifSize"), &mut o.motif_size, 3.0, 60.0, 0.5, "mm");
-        hint(ui, tx.t("nat.birth.noImages"));
     }
     fn build(&self, c: &Ctx) -> Out {
         let tx = c.tx;
@@ -719,6 +834,49 @@ mod tests {
         assert_eq!(out.done, tx.tv("birth.done", &[("w", "200".into()), ("h", "200".into())]));
     }
 
+    /// eigene Bilder wie bl_place: Seitenverhältnis in die Aufteilung, Bild genau ins Kästchen (mittig), aufs Bett
+    /// zuerst, Füll-Ebene, gleiche Gruppe und `source` wie der Buchstabe
+    #[test]
+    fn pictures_go_into_their_boxes_like_bl_place() {
+        let tx = Texts::new("en");
+        let mut g = BirthLetter::default();
+        g.o.bold = 0.0;
+        let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="20" height="40"><rect width="20" height="40" fill="black"/></svg>"#;
+        let p = Pic::read("tall.svg", svg).unwrap();
+        assert_eq!((p.ratio, p.pic.img.w, p.pic.img.h), (2.0, 800, 1600));
+        g.set_pic(5, p.clone());
+        g.set_pic(1, p.clone());
+        g.set_pic(0, Pic { name: "x".repeat(100), ..p.clone() });
+        assert_eq!((g.pics.len(), g.pics[0].name.chars().count(), g.pics[0].ratio), (2, 100, 2.0));
+        g.pics[0] = Pic::read(&format!("{}.svg", "x".repeat(100)), svg).unwrap();
+        assert_eq!(g.pics[0].name.chars().count(), 80);
+        let out = g.build_with(&ctx(&tx), &fixed, Vec::new());
+        let o = g.o.read();
+        let b = build_pics(&o, &date_text(&tx, &o.date), &[2.0, 2.0], &fixed).unwrap();
+        assert_eq!(b.images.len(), 2, "beide Bilder haben Platz");
+        let imgs = g.images();
+        for (im, (_, bx)) in imgs.iter().zip(&b.images) {
+            let iw = bx.w.min(bx.h / 2.0);
+            assert_eq!((im.w, im.x, im.y), (iw, bx.x + (bx.w - iw) / 2.0, bx.y + (bx.h - iw * 2.0) / 2.0));
+        }
+        let mut seed = 9;
+        let (shapes, sources) = super::super::place_all(&out, &imgs, [600.0, 500.0], Some("cut"), Some("fill"), "birth", &mut seed);
+        assert_eq!(sources.len(), 2);
+        assert_eq!((shapes[0]["type"].as_str(), shapes[1]["type"].as_str(), shapes[2]["type"].as_str()), (Some("image"), Some("image"), Some("polyline")));
+        let keys: Vec<&str> = shapes[0].as_object().unwrap().keys().map(String::as_str).collect();
+        assert_eq!(keys, ["id", "type", "points", "x", "y", "w", "h", "rotation", "millingMode", "millingDepth", "source", "img", "laserLayerId", "groupId"]);
+        assert_eq!((shapes[0]["laserLayerId"].as_str(), shapes[0]["source"].as_str()), (Some("fill"), Some("Milo")));
+        assert!(shapes.iter().all(|s| s["groupId"] == shapes[0]["groupId"]));
+        // Ecke unten links = Kästchen + Bettmitte-Verschiebung (Layout::Offset), Welt-Pixel
+        let Layout::Offset(d) = out.layout else { panic!() };
+        assert_eq!(shapes[0]["points"][0]["x"].as_f64(), Some((imgs[0].x + d[0]) * 2.0));
+        assert_eq!(shapes[0]["img"]["pw"], json!(800));
+        // ohne Bilder: keine
+        g.pics.clear();
+        g.build_with(&ctx(&tx), &fixed, Vec::new());
+        assert!(g.images().is_empty());
+    }
+
     #[test]
     fn default_builds_from_the_fonts_and_texts_exist() {
         let tx = Texts::new("en");
@@ -733,7 +891,7 @@ mod tests {
         let mut keys: Vec<String> = ["birth.title", "birth.desc", "birth.name", "birth.nameFont", "birth.nameSize", "birth.letter", "birth.letterAuto", "birth.letterFont",
             "birth.height", "birth.bold", "birth.margin", "birth.date", "birth.time", "birth.timePh", "birth.length", "birth.lengthPh", "birth.weight", "birth.weightPh",
             "birth.feet", "birth.infoSize", "birth.motifs", "birth.motifCount", "birth.motifSize", "birth.info", "birth.warnName", "birth.warnDate", "birth.warnImage",
-            "birth.warnInfo", "birth.warnLetter", "birth.place", "birth.done", "nat.date.months", "nat.date.long", "nat.date.iso", "nat.birth.noImages"]
+            "birth.warnInfo", "birth.warnLetter", "birth.place", "birth.done", "nat.date.months", "nat.date.long", "nat.date.iso", "birth.images", "birth.imageLoad", "birth.imageFail", "birth.imagesHint"]
             .map(String::from)
             .to_vec();
         keys.extend(MOTIF_KINDS.iter().map(|m| format!("birth.motif.{m}")));

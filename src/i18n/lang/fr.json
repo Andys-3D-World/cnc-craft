@@ -8761,5 +8761,7 @@
   "nat.lib.resetTip": "Oublier les modifications de la version d'essai pour cette bibliothèque et afficher à nouveau les valeurs de l'application normale",
   "nat.lib.saveErr": "Impossible d'enregistrer le fichier de la version d'essai : {e}",
   "nat.setup.hwTip": "Pas dans la version d'essai : cela écrit dans le contrôleur (réglages ou firmware) – utilisez l'application normale.",
-  "nat.setup.note": "Seule l'application normale affiche le dessin de la carte. Votre choix ici reste dans la version d'essai."
+  "nat.setup.note": "Seule l'application normale affiche le dessin de la carte. Votre choix ici reste dans la version d'essai.",
+  "nat.img.tooBig": "L’image est trop grande ({w} × {h} px). La version d’essai lit les images jusqu’à {max} mégapixels.",
+  "nat.img.broken": "Le fichier n’est pas une image lisible (PNG, JPG, BMP, GIF ou WebP)."
 }

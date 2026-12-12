@@ -810,6 +810,8 @@ impl App {
         let typing = ui.ctx().egui_wants_keyboard_input();
         let space = !typing && ui.input(|i| i.key_down(Key::Space));
         let pan = self.ed.tool == Tool::Pan || space;
+        // Bilder der gezeigten Formen (im Hintergrund gerastert, imgview.rs)
+        self.view.images = self.imgs.frame(ui.ctx(), self.project.shapes());
         let resp = ui.scope_builder(UiBuilder::new().max_rect(r), |ui| self.view.ui(ui, pan)).inner;
         let vr = self.view.rect;
         let mods = ui.input(|i| i.modifiers);
@@ -1358,6 +1360,11 @@ impl App {
                 _ => self.ed.rotate_by(&mut self.project, v),
             }
             self.refresh(false);
+        }
+        // ein Bild: Einstellungen der Bildgravur (imgwin.rs)
+        if self.image_selected() {
+            self.image_section(ui);
+            return;
         }
         if self.project.bed_mode(self.project.active) != "mill" {
             ui.add_space(8.0);

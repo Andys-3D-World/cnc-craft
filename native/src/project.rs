@@ -301,6 +301,16 @@ pub fn mode_color(mode: &str) -> [u8; 4] {
 
 /// Linienstücke einer Form (Punkte der Pfade; ohne Pfade: grauer Rahmen)
 pub fn shape_segments(s: &Value, rgba: [u8; 4], out: &mut Vec<Seg>) -> bool {
+    // Bild: feiner Rahmen um die vier Ecken (das Bild selbst zeichnet view2d.rs darunter)
+    if s.get("type").and_then(|t| t.as_str()) == Some("image") {
+        if let Some(c) = crate::imgview::corners(s) {
+            let g = [150, 150, 160, 160];
+            for i in 0..4 {
+                out.push(Seg { a: c[i], b: c[(i + 1) % 4], rgba: g });
+            }
+            return false;
+        }
+    }
     let paths = shape_to_paths(s);
     if paths.is_empty() {
         if let Some(b) = shape_bounds(s) {
