@@ -12,7 +12,8 @@
     "preview": "vite preview",
     "test": "node scripts/buildWasm.mjs --strict && node --test tests/",
     "test:rust": "cd src-tauri && cargo test --quiet && cd ../src-ui && cargo test --quiet && cd ../src-wasm && cargo test --quiet",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "native": "cd native && cargo run --release --"
   },
   "dependencies": {
     "@tauri-apps/api": "^2",

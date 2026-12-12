@@ -1,0 +1,33 @@
+[package]
+name = "cnc-craft-native"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+description = "CNC Craft without a web view: window and drawing in Rust (egui + wgpu) – trial piece"
+publish = false
+
+# Probestück (12.12.2026): läuft neben der Tauri-App, wird nicht mit ausgeliefert. Rechnungen kommen unverändert aus
+# src-tauri/src (#[path] in main.rs), Texte aus src/i18n/lang.
+
+[dependencies]
+eframe = { version = "0.38", default-features = false, features = ["wgpu", "default_fonts", "persistence", "wayland", "x11", "accesskit"] }
+bytemuck = { version = "1", features = ["derive"] }
+serde = { version = "1", features = ["derive"] }
+# Reihenfolge der Felder wie in JavaScript (Projektdateien, Formen)
+serde_json = { version = "1", features = ["preserve_order"] }
+rfd = "0.18"
+pollster = "1"
+# gleiche Winkel-Rechnung wie die App (jsmath.rs, geargen.rs)
+libm = "0.2"
+
+[dev-dependencies]
+# für die mitbenutzten Tests aus src-tauri/src (Vergleichsdateien sind gepackt, Kommazahlen genau)
+flate2 = "1"
+serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
+
+[profile.release]
+opt-level = 3
+
+# im Entwicklungs-Build die Grafik-Bausteine trotzdem schnell
+[profile.dev.package."*"]
+opt-level = 2

@@ -42,5 +42,6 @@ skills-lock.json
 src-wasm/target
 src-ui/target
 tools/ui-bindgen/target
+native/target
 src/uiGen/
 public/wasm/
