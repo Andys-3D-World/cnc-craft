@@ -586,15 +586,20 @@ impl App {
         (it.next().is_none() && self.project.shapes().get(i).is_some_and(picture::is_image)).then_some(i)
     }
 
-    /// kleine Fassung des Quellbilds (einmal je Bild)
-    fn small_of(&mut self, ctx: &egui::Context, src: &str) -> Option<Arc<Small>> {
-        let k = crate::imgview::src_key(src);
+    /// kleine Fassung des Quellbilds (einmal je Bild; `k` = src_key, `src` der Form wird nur zum ersten Lesen kopiert)
+    fn small_of(&mut self, ctx: &egui::Context, i: usize, k: u64) -> Option<Arc<Small>> {
         if let Some((sk, s)) = &self.iw.small {
             if *sk == k {
                 return Some(s.clone());
             }
         }
-        let source = self.imgs.source(ctx, src)?;
+        let source = match self.imgs.ready(k) {
+            Some(s) => s,
+            None => {
+                let src = self.project.shapes().get(i)?["img"].get("src").and_then(Value::as_str)?.to_string();
+                self.imgs.source(ctx, &src)?
+            }
+        };
         let (g, w, h) = picture::small(&source);
         let s = Arc::new(Small { g, w, h });
         self.iw.small = Some((k, s.clone()));
@@ -606,16 +611,21 @@ impl App {
     pub(crate) fn image_section(&mut self, ui: &mut egui::Ui) {
         let Some(i) = self.selected_image() else { return };
         let ctx = ui.ctx().clone();
-        let shape = self.project.shapes()[i].clone();
-        let img = shape["img"].clone();
-        let src = img.get("src").and_then(Value::as_str).unwrap_or("").to_string();
+        // ohne `src` (das Bild selbst kann Megabytes groß sein; es wird nicht in jedem Bild kopiert)
+        let (shape, img, src_k) = {
+            let s = &self.project.shapes()[i];
+            let k = s["img"].get("src").and_then(Value::as_str).map(crate::imgview::src_key).unwrap_or(0);
+            let img: Map<String, Value> = s["img"].as_object().map(|o| o.iter().filter(|(k, _)| k.as_str() != "src").map(|(k, v)| (k.clone(), v.clone())).collect()).unwrap_or_default();
+            let lite = json!({ "id": s["id"].clone(), "points": s["points"].clone(), "laserLayerId": s.get("laserLayerId").cloned().unwrap_or(Value::Null) });
+            (lite, Value::Object(img), k)
+        };
         theme::section(ui, &no_icons(&self.tx.t("eng.title")));
-        if let Some(f) = self.imgs.failed(&src) {
+        if let Some(f) = self.imgs.failed_key(src_k) {
             let m = f.text(&self.tx);
             ui.label(egui::RichText::new(m).color(WARNING));
             return;
         }
-        let Some(small) = self.small_of(&ctx, &src) else {
+        let Some(small) = self.small_of(&ctx, i, src_k) else {
             ui.label(egui::RichText::new(no_icons(&self.tx.t("eng.loading"))).color(MUTED));
             return;
         };
@@ -818,11 +828,30 @@ impl App {
                     self.iw.before = Some(self.project.shapes().to_vec());
                 }
                 if let Some(s) = self.project.shapes_mut().get_mut(i) {
-                    s["img"] = n;
+                    merge_img(&mut s["img"], n);
                 }
             }
         }
     }
+}
+
+/// neue Werte (ohne `src`) in `img` übernehmen: `src` bleibt an seiner Stelle, Felder in der bisherigen Reihenfolge,
+/// fehlende fallen weg (z. B. die Maske), neue kommen hinten dran – wie `Object.assign` auf das alte Objekt
+pub fn merge_img(old: &mut Value, n: Value) {
+    let Value::Object(mut n) = n else { return };
+    let prev = std::mem::take(old).as_object().cloned().unwrap_or_default();
+    let mut out = Map::new();
+    for (k, v) in prev {
+        if k == "src" {
+            out.insert(k, v);
+        } else if let Some(nv) = n.shift_remove(&k) {
+            out.insert(k, nv);
+        }
+    }
+    for (k, v) in n {
+        out.insert(k, v);
+    }
+    *old = Value::Object(out);
 }
 
 /// Laser-Ebene einer Form (layerForShape: eigene, sonst die erste)
@@ -968,6 +997,13 @@ fn curve_editor(ui: &mut egui::Ui, img: &Value, hist: &[f64], drag: &mut Option<
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn merge_keeps_the_picture_and_the_order() {
+        let mut old = json!({ "src": "data:x", "pw": 1, "mask": [], "interval": 0.1 });
+        merge_img(&mut old, json!({ "pw": 2, "interval": 0.2, "bg": { "on": true } }));
+        assert_eq!(serde_json::to_string(&old).unwrap(), r#"{"src":"data:x","pw":2,"interval":0.2,"bg":{"on":true}}"#);
+    }
 
     #[test]
     fn range_inputs_round_like_html() {

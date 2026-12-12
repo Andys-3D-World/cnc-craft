@@ -169,10 +169,18 @@ impl ImgCache {
         None
     }
 
-    /// Fehler beim Lesen des Quellbilds (für einen Hinweis im Objekt-Reiter)
-    pub fn failed(&self, src: &str) -> Option<&Fail> {
-        match self.sources.get(&src_key(src)) {
+    /// Fehler beim Lesen des Quellbilds (für einen Hinweis im Objekt-Reiter); `k` = src_key
+    pub fn failed_key(&self, k: u64) -> Option<&Fail> {
+        match self.sources.get(&k) {
             Some(Src::Failed(f)) => Some(f),
+            _ => None,
+        }
+    }
+
+    /// fertig gelesenes Quellbild zu `k` = src_key (sonst None, auch während es noch lädt)
+    pub fn ready(&self, k: u64) -> Option<Arc<Source>> {
+        match self.sources.get(&k) {
+            Some(Src::Ready(s)) => Some(s.clone()),
             _ => None,
         }
     }
@@ -222,8 +230,13 @@ impl ImgCache {
         let max_side = ctx.input(|i| i.max_texture_side).clamp(256, 8192);
         let mut out = Vec::new();
         let mut seen: Vec<&str> = Vec::new();
+        let mut srcs: Vec<u64> = Vec::new();
         for s in shapes {
-            if !picture::is_image(s) || crate::project::is_back(s) {
+            if !picture::is_image(s) {
+                continue;
+            }
+            srcs.push(s["img"].get("src").and_then(Value::as_str).map(src_key).unwrap_or(0));
+            if crate::project::is_back(s) {
                 continue;
             }
             let Some(corners) = corners(s) else { continue };
@@ -274,8 +287,9 @@ impl ImgCache {
             }
             out.push(Draw { corners, levels: old(self) });
         }
-        // Formen, die es nicht mehr gibt: Texturen freigeben
+        // Formen, die es nicht mehr gibt: Texturen und Quellbilder freigeben (kommt ein Bild zurück, wird es neu gelesen)
         self.shown.retain(|k, _| seen.contains(&k.as_str()));
+        self.sources.retain(|k, _| srcs.contains(k));
         out
     }
 }
