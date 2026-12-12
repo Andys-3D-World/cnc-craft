@@ -66,6 +66,28 @@ mod jobtext;
 #[path = "../../src-tauri/src/editmath.rs"]
 #[allow(dead_code)]
 mod editmath;
+// Bearbeiten-Befehle (editcmd.rs): dieselben Rechnungen wie die App
+#[path = "../../src-tauri/src/shapeops.rs"]
+#[allow(dead_code)]
+mod shapeops;
+#[path = "../../src-tauri/src/nameconnect.rs"]
+#[allow(dead_code)]
+mod nameconnect;
+#[path = "../../src-tauri/src/pathops.rs"]
+#[allow(dead_code)]
+mod pathops;
+#[path = "../../src-tauri/src/polyoffset.rs"]
+#[allow(dead_code)]
+mod polyoffset;
+#[path = "../../src-tauri/src/offsetopen.rs"]
+#[allow(dead_code)]
+mod offsetopen;
+#[path = "../../src-tauri/src/layoutops.rs"]
+#[allow(dead_code)]
+mod layoutops;
+#[path = "../../src-tauri/src/editops.rs"]
+#[allow(dead_code)]
+mod editops;
 /// nur für die Tests von editmath.rs (dort `crate::ornament::exact_diff`): dieselbe Zahlenprüfung wie in der App
 #[cfg(test)]
 mod ornament {
@@ -89,9 +111,28 @@ mod ornament {
             _ => (a != b).then(|| format!("{at}: {a} vs {b}")),
         }
     }
+    /// gleiche Felder an jeder Stelle (für die Tests von editops.rs), wie same_keys in der App
+    pub(crate) fn same_keys(a: &Value, b: &Value, at: &str) -> Option<String> {
+        match (a, b) {
+            (Value::Object(x), Value::Object(y)) => {
+                let (mut kx, mut ky): (Vec<&String>, Vec<&String>) = (x.keys().collect(), y.keys().collect());
+                kx.sort();
+                ky.sort();
+                if kx != ky {
+                    return Some(format!("{at}: fields {kx:?} vs {ky:?}"));
+                }
+                x.iter().find_map(|(k, v)| same_keys(v, &y[k], &format!("{at}.{k}")))
+            }
+            (Value::Array(x), Value::Array(y)) => x.iter().zip(y).enumerate().find_map(|(i, (p, q))| same_keys(p, q, &format!("{at}[{i}]"))),
+            (Value::Number(_), Value::Number(_)) | (Value::String(_), Value::String(_)) | (Value::Bool(_), Value::Bool(_)) | (Value::Null, Value::Null) => None,
+            _ => Some(format!("{at}: {a} vs {b}")),
+        }
+    }
 }
 
 mod edit;
+mod editcmd;
+mod editwin;
 mod gearwin;
 mod gens;
 mod gpu;
@@ -166,6 +207,8 @@ struct App {
     icons: icons::Icons,
     ed: edit::Editor,
     st: shell::UiState,
+    /// Fenster der Bearbeiten-Befehle (editwin.rs)
+    edw: editwin::EdWin,
 }
 
 impl App {
@@ -201,6 +244,7 @@ impl App {
             icons: icons::Icons::default(),
             ed: edit::Editor::new(seed.rotate_left(17)),
             st: shell::UiState::new(),
+            edw: editwin::EdWin::new(),
         };
         if let Some(n) = std::env::var("CNC_NATIVE_BENCH").ok().and_then(|v| v.parse::<usize>().ok()) {
             app.bench_fill(n);
@@ -463,6 +507,7 @@ impl eframe::App for App {
             self.refresh(false);
             self.log(p.done);
         }
+        self.edit_windows(&ctx);
         self.gpu_window(&ctx);
         self.bench_step(&ctx, frame);
     }

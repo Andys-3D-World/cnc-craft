@@ -105,7 +105,7 @@ impl Editor {
     }
 
     /// eine Änderung an den Formen des aktiven Betts, als ein Schritt
-    fn change(&mut self, p: &mut Project, f: impl FnOnce(&mut Vec<Value>, &mut BTreeSet<usize>, &mut u64)) {
+    pub(crate) fn change(&mut self, p: &mut Project, f: impl FnOnce(&mut Vec<Value>, &mut BTreeSet<usize>, &mut u64)) {
         let before = p.shapes().to_vec();
         f(p.shapes_mut(), &mut self.sel, &mut self.seed);
         self.sel.retain(|&i| i < p.shapes().len());

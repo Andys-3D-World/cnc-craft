@@ -424,11 +424,11 @@ impl App {
     /// Befehl aus einer Leiste oder Liste
     /// Befehl im Probestück schon bedienbar?
     fn works(&self, name: &str) -> bool {
-        WORKING.contains(&name) || self.gens.has(name)
+        WORKING.contains(&name) || self.gens.has(name) || crate::editwin::WORKS.contains(&name)
     }
 
     fn command(&mut self, name: &str) {
-        if self.gens.open(name) {
+        if self.gens.open(name) || self.edit_command(name) {
             return;
         }
         match name {
@@ -547,7 +547,9 @@ impl App {
         theme::fly_tri(ui, resp.rect);
         egui::Popup::menu(&resp).align(RectAlign::BOTTOM_START).gap(4.0).frame(fly_frame()).show(|ui| {
             for name in ["selectOpen", "selectSameLayer", "selectSameSize"] {
-                self.fly_item(ui, name, &format!("tip.cmd.{name}"), ACCENT, false, 250.0);
+                if self.fly_item(ui, name, &format!("tip.cmd.{name}"), ACCENT, self.works(name), 250.0).clicked() {
+                    self.command(name);
+                }
             }
         });
         sep(&p, &mut x);
@@ -780,7 +782,7 @@ impl App {
         let middle = ui.input(|i| i.pointer.middle_down());
         let origin = ui.input(|i| i.pointer.press_origin());
         let tol = 6.0 / self.view.scale.max(1e-6) as f64;
-        if !pan && !middle {
+        if !pan && !middle && !self.edit_pick(ui, &resp, vr, tol) {
             match self.ed.tool {
                 Tool::Select => self.select_input(&resp, vr, mods, origin, tol),
                 Tool::Line => self.line_input(ui, &resp, vr),
