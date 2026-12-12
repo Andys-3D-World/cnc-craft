@@ -7,7 +7,8 @@ import { DEFAULT_POST, postById, type PostDef } from "./posts.ts";
 
 const KEY = "cnc_craft_post";
 
-export const postSetting = { id: DEFAULT_POST, inch: false, toolTable: true };
+/** split: "one file per tool" when saving (src-tauri/src/toolsplit.rs) */
+export const postSetting = { id: DEFAULT_POST, inch: false, toolTable: true, split: false };
 
 export function loadPostSetting() {
   try {
@@ -15,6 +16,7 @@ export function loadPostSetting() {
     if (typeof o.id === "string") postSetting.id = postById(o.id).id;
     if (typeof o.inch === "boolean") postSetting.inch = o.inch;
     if (typeof o.toolTable === "boolean") postSetting.toolTable = o.toolTable;
+    if (typeof o.split === "boolean") postSetting.split = o.split;
   } catch { /* defaults */ }
 }
 
@@ -24,5 +26,6 @@ export interface ActivePost { def: PostDef; inch: boolean; toolTable: boolean; p
 export function activePost(router: boolean): ActivePost {
   const def = postById(router ? postSetting.id : DEFAULT_POST);
   const inch = router && postSetting.inch;
-  return { def, inch, toolTable: def.hasToolTable && postSetting.toolTable, plain: !def.rewrite && !inch };
+  // one file per tool: every file has a single tool, so no tool table
+  return { def, inch, toolTable: def.hasToolTable && postSetting.toolTable && !postSetting.split, plain: !def.rewrite && !inch };
 }

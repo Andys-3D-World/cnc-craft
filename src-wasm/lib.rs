@@ -154,6 +154,7 @@ pub mod millmode;
 #[path = "../src-tauri/src/arcfit.rs"] pub mod arcfit;
 #[path = "../src-tauri/src/gcodefinish.rs"] pub mod gcodefinish;
 #[path = "../src-tauri/src/spindlestart.rs"] pub mod spindlestart;
+#[path = "../src-tauri/src/toolsplit.rs"] pub mod toolsplit;
 #[allow(dead_code)]
 #[path = "../src-tauri/src/gcodelines.rs"] pub mod gcodelines;
 #[path = "../src-tauri/src/vexport.rs"] pub mod vexport;
@@ -987,6 +988,8 @@ fn dispatch(cmd: &str, a: &Value) -> Result<Value, String> {
         "node_graph_check" => nodegraph::evaluate(&parse(a, "job")?),
         "node_graph_place" => nodegraph::place(&parse(a, "job")?),
         "gcode_lint_check" => gcodelint::run(&parse(a, "job")?),
+        // Fräs-G-Code: eine Datei je Werkzeug (Post-Prozessor „Werkzeugwechsel: eine Datei je Werkzeug“, cam.ts)
+        "gcode_split_tools" => toolsplit::run(a),
         // Regeln je Maschinenart (lintKindOf in gcodeLint.ts)
         "gcode_lint_kind" => json!(gcodelint::lint_kind_of(&parse::<String>(a, "mode")?)),
         // Abbildungen der verknüpften Kopien einzeln (Tests)

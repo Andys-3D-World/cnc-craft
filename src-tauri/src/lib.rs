@@ -171,6 +171,9 @@ mod fwzip;
 mod gamepad;
 mod grbl;
 mod checkmode;
+// "one file per tool" when saving milling G-code: only the window calls it (WebAssembly, src-wasm) and the tests
+#[allow(dead_code)]
+mod toolsplit;
 mod k40;
 mod libsync;
 mod machine;

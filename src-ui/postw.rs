@@ -1,7 +1,8 @@
 //! POST-PROZESSOR-AUSWAHL ALS RUST-TEIL (Schalter „Rust“) – wie `initPostPanel` in `src/ui/postPanel.ts`:
-//! Zeilen unter „G-Code speichern“ (nur Fräse): Steuerung, Einheit, Werkzeugwechsel (nur wenn die Steuerung eine
-//! Werkzeugtabelle kennt) und die Hinweise daneben (was nicht an einer echten Maschine lief). Rust ändert die Einstellung
-//! (postSetting.ts) direkt und merkt sie (cnc_craft_post); das Speichern der Datei liest sie wie bisher.
+//! Zeilen unter „G-Code speichern“ (nur Fräse): Steuerung, Einheit, Werkzeugwechsel (Pause; Werkzeugtabelle nur wenn die
+//! Steuerung eine kennt; eine Datei je Werkzeug – toolsplit.rs) und die Hinweise daneben (was nicht an einer echten
+//! Maschine lief). Rust ändert die Einstellung (postSetting.ts) direkt und merkt sie (cnc_craft_post); das Speichern der
+//! Datei liest sie wie bisher.
 use js_sys::{Array, Function, Object, Reflect};
 use wasm_bindgen::prelude::*;
 use wasm_bindgen::JsCast;
@@ -26,7 +27,7 @@ struct Ctx {
     note: HtmlElement,
     /// POSTS aus posts.ts (Liste der Steuerungen)
     posts: Array,
-    /// postSetting aus postSetting.ts {id, inch, toolTable}
+    /// postSetting aus postSetting.ts {id, inch, toolTable, split}
     setting: JsValue,
     /// t(key, vars?) → Text
     t: Function,
@@ -62,14 +63,23 @@ impl Ctx {
         let def = self.by_id(&get(&self.setting, "id").as_string().unwrap_or_default());
         let rewrite = get(&def, "rewrite").is_truthy();
         let has_table = get(&def, "hasToolTable").is_truthy();
-        let (inch, table) = (self.flag("inch"), self.flag("toolTable"));
+        let (inch, table, split) = (self.flag("inch"), self.flag("toolTable"), self.flag("split"));
         self.id.set_value(&get(&def, "id").as_string().unwrap_or_default());
         self.unit.set_value(if inch { "inch" } else { "mm" });
-        self.tools.set_value(if table { "table" } else { "pause" });
-        let _ = self.tools_row.style().set_property("display", if has_table { "" } else { "none" });
+        // „Werkzeugtabelle“ nur bei Steuerungen, die eine kennen; „eine Datei je Werkzeug“ bei allen
+        // (Safari zeigt versteckte Einträge mitunter trotzdem – darum auch gesperrt)
+        if let Some(o) = self.tools.query_selector("option[value=table]").ok().flatten() {
+            o.unchecked_ref::<HtmlElement>().set_hidden(!has_table);
+            let _ = if has_table { o.remove_attribute("disabled") } else { o.set_attribute("disabled", "") };
+        }
+        self.tools.set_value(if split { "files" } else if table && has_table { "table" } else { "pause" });
+        let _ = self.tools_row.style().set_property("display", "");
         let mut lines: Vec<String> = Vec::new();
         if !rewrite && !inch {
             lines.push(self.tr("post.note.grbl", None));
+            if split {
+                lines.push(self.tr("post.note.files", None));
+            }
         } else {
             let vars = |k: &str, v: JsValue| {
                 let o = Object::new();
@@ -84,7 +94,9 @@ impl Ctx {
             if !rewrite {
                 lines.push(self.tr("post.note.grblInch", None));
             }
-            if has_table {
+            if split {
+                lines.push(self.tr("post.note.files", None));
+            } else if has_table {
                 lines.push(self.tr(if table { "post.note.table" } else { "post.note.pause" }, None));
             }
         }
@@ -152,7 +164,15 @@ pub fn post_panel_init(root: HtmlElement, host: JsValue) -> Result<(), JsValue> 
     {
         let c = ctx.clone();
         on(&ctx.tools, "change", move |_: web_sys::Event| {
-            let _ = Reflect::set(&c.setting, &"toolTable".into(), &JsValue::from_bool(c.tools.value() == "table"));
+            // Pause / Werkzeugtabelle / eine Datei je Werkzeug. Die Wahl Tabelle/Pause gilt nur bei Steuerungen mit
+            // Werkzeugtabelle (sonst bleibt sie, wie sie war); „eine Datei je Werkzeug“ schaltet die Tabelle in
+            // activePost (postSetting.ts) ab – jede Datei hat nur ein Werkzeug
+            let v = c.tools.value();
+            let has_table = get(&c.by_id(&get(&c.setting, "id").as_string().unwrap_or_default()), "hasToolTable").is_truthy();
+            if v == "table" || (v == "pause" && has_table) {
+                let _ = Reflect::set(&c.setting, &"toolTable".into(), &JsValue::from_bool(v == "table"));
+            }
+            let _ = Reflect::set(&c.setting, &"split".into(), &JsValue::from_bool(v == "files"));
             c.save();
             c.show();
         });

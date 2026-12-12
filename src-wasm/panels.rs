@@ -234,6 +234,7 @@ const PANELS: &[(&str, &str)] = &[
         <select id="post-tools" class="prop-input" style="width: 150px;">
           <option value="table" data-i18n="post.toolsTable">Tool table</option>
           <option value="pause" data-i18n="post.toolsPause">Pause</option>
+          <option value="files" data-i18n="post.toolsFiles">One file per tool</option>
         </select>
       </div>
       <div id="post-note" class="tool-info"></div>

@@ -1,4 +1,5 @@
-import { save } from "@tauri-apps/plugin-dialog";
+import { save, open } from "@tauri-apps/plugin-dialog";
+import { join } from "@tauri-apps/api/path";
 import { writeFile } from "@tauri-apps/plugin-fs";
 import { toolForShape, getTools, activeTool, MillingTool, cutDiameter } from "./toolLibrary";
 import { shapeBounds } from "./shapeTransform";
@@ -17,6 +18,7 @@ import { state as appState } from "./main";
 import { twoSidedJob } from "./twoSidedJob";
 import type { Side } from "./twoSided";
 import { withPost, postedText, postFileName, postExtensions } from "./post/postExport";
+import { postSetting } from "./post/postSetting";
 import { millJob, jobTools, nonFinite } from "./camJob";
 import { askRust, askRustNow, buildJob as build, gcodeLog, millSpindle, ownLines, refusalText, type Asked, type RustWarn } from "./gcodeRust";
 import { laserJob, laserBody } from "./laserJob";
@@ -427,6 +429,8 @@ export async function exportGcodeToFile(shapes: any, appendToConsole: (t: string
   if (!neutral) { appendToConsole(made.none); return; }
   made.warnings.forEach(w => appendToConsole(`${t("log.warning")} ${w}`));
   made.notes.forEach(n => appendToConsole(n));
+  // post setting "one file per tool" and more than one tool: a folder with one complete program per tool
+  if (postSetting.split && made.sectionTools.length > 1) return saveToolFiles(neutral, made.sectionTools, postFileName(fileName), appendToConsole);
   const gcode = await postedText(neutral, appendToConsole);
   if (gcode === null) return;
   fileName = postFileName(fileName);
@@ -447,6 +451,34 @@ export async function exportGcodeToFile(shapes: any, appendToConsole: (t: string
     }
   } catch (err) {
     appendToConsole(t("gcw.saveError", { e: String(err) }));
+  }
+}
+
+/**
+ * One file per tool: Rust splits the neutral program (src-tauri/src/toolsplit.rs, checks every part), each part goes
+ * through the post-processor, then all are written into ONE folder picked in the dialog. The dialog allows exactly the
+ * files directly in that folder (plugin-dialog scope); the names come from Rust and contain no folders.
+ */
+async function saveToolFiles(neutral: string, tools: (MillingTool | null)[], fileName: string, log: (t: string) => void) {
+  const lib = getTools();
+  const r = rustNow<{ ok: boolean; why?: string; parts?: { file: string; gcode: string }[] }>("gcode_split_tools", {
+    gcode: neutral, name: fileName, tools: tools.map(tl => ({ num: tl ? lib.indexOf(tl) + 1 : 0, name: tl ? tl.name : "Standard" })),
+  });
+  if (!r?.ok || !r.parts) {
+    const why = String(r?.why ?? "structure").split(":");
+    log(t("post.split.failed", { why: why[0] === "part" ? t("post.split.why.part", { n: why[1], why: t("post.split.why." + why[2]) }) : t("post.split.why.structure") }));
+    return;
+  }
+  const parts = r.parts, texts: string[] = [];
+  for (const p of parts) { const g = await postedText(p.gcode, log); if (g === null) return; texts.push(g); }
+  try {
+    const dir = await open({ directory: true, title: t("post.split.pick", { n: parts.length }) });
+    if (typeof dir !== "string") return;
+    for (let i = 0; i < parts.length; i++) await writeFile(await join(dir, parts[i].file), encoder.encode(texts[i]));
+    log(t("post.split.saved", { n: parts.length, p: dir }));
+    parts.forEach(p => log(`  ${p.file}`));
+  } catch (err) {
+    log(t("gcw.saveError", { e: String(err) }));
   }
 }
 
