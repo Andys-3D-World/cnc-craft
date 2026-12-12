@@ -74,6 +74,40 @@ mod seasonshapes;
 #[path = "../../src-tauri/src/landscape.rs"]
 #[allow(dead_code)]
 mod landscape;
+// Werkstatt & Technik (Scharnier, Verbindung, Maßstab, QR, Puzzle, eigene Teile): Rechnungen aus der App
+#[path = "../../src-tauri/src/puzzle.rs"]
+#[allow(dead_code)]
+mod puzzle;
+#[path = "../../src-tauri/src/qrencode.rs"]
+#[allow(dead_code)]
+mod qrencode;
+#[path = "../../src-tauri/src/barcode.rs"]
+#[allow(dead_code)]
+mod barcode;
+#[path = "../../src-tauri/src/parttpl.rs"]
+#[allow(dead_code)]
+mod parttpl;
+#[path = "../../src-tauri/src/calc.rs"]
+#[allow(dead_code)]
+mod calc;
+#[path = "../../src-tauri/src/singleline.rs"]
+#[allow(dead_code)]
+mod singleline;
+#[path = "../../src-tauri/src/gcodelint.rs"]
+#[allow(dead_code)]
+mod gcodelint;
+#[path = "../../src-tauri/src/textwrap.rs"]
+#[allow(dead_code)]
+mod textwrap;
+#[path = "../../src-tauri/src/importdxf.rs"]
+#[allow(dead_code)]
+mod importdxf;
+#[path = "../../src-tauri/src/importsvg.rs"]
+#[allow(dead_code)]
+mod importsvg;
+#[path = "../../src-tauri/src/importplt.rs"]
+#[allow(dead_code)]
+mod importplt;
 #[path = "../../src-tauri/src/ornament.rs"]
 #[allow(dead_code)]
 mod ornament;
@@ -95,6 +129,9 @@ mod slotparts;
 #[path = "../../src-ui/themes.rs"]
 #[allow(dead_code)]
 mod themes;
+#[path = "../../src-tauri/src/smallparts.rs"]
+#[allow(dead_code)]
+mod smallparts;
 #[path = "../../src-wasm/icons.rs"]
 #[allow(dead_code)]
 mod appicons;
@@ -102,15 +139,6 @@ mod appicons;
 #[allow(dead_code)]
 mod histkind;
 // Einlesen von Dateien (Import): dieselben Leser wie die App
-#[path = "../../src-tauri/src/importplt.rs"]
-#[allow(dead_code)]
-mod importplt;
-#[path = "../../src-tauri/src/importdxf.rs"]
-#[allow(dead_code)]
-mod importdxf;
-#[path = "../../src-tauri/src/importsvg.rs"]
-#[allow(dead_code)]
-mod importsvg;
 #[path = "../../src-tauri/src/importpdf.rs"]
 #[allow(dead_code)]
 mod importpdf;

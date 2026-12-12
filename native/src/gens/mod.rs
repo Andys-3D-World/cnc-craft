@@ -18,6 +18,14 @@ pub mod divider;
 pub mod fold_box;
 pub mod shape_box;
 pub mod shelf;
+pub mod hinge;
+pub mod joint;
+pub mod mandala;
+pub mod own;
+pub mod puzzle;
+pub mod qr;
+pub mod scale;
+pub mod smallpart;
 pub mod vent;
 
 use crate::edit::new_id;
@@ -65,6 +73,8 @@ pub enum Layout {
     /// Lage untereinander wie gerechnet, das Ganze in die Bettmitte
     #[allow(dead_code)]
     Keep,
+    /// alles um diesen festen Betrag (mm) verschieben, wie vom Generator gerechnet (Scharnier, Mandala, QR, Puzzle …)
+    Offset(XY),
 }
 
 #[derive(Clone, Debug, Default)]
@@ -131,6 +141,16 @@ pub fn all() -> Vec<Box<dyn Generator>> {
         Box::new(candy_holder::CandyHolder::default()),
         Box::new(shelf::Shelf::default()),
         Box::new(divider::Divider::default()),
+        Box::new(hinge::Hinge::default()),
+        Box::new(joint::Joint::default()),
+        Box::new(scale::Scale::default()),
+        Box::new(qr::Qr::default()),
+        Box::new(puzzle::Puzzle::default()),
+        Box::new(mandala::Mandala::default()),
+        Box::new(own::Own::default()),
+        Box::new(smallpart::Small::new("label")),
+        Box::new(smallpart::Small::new("keychain")),
+        Box::new(smallpart::Small::new("frame")),
     ]
 }
 
@@ -180,12 +200,26 @@ pub fn text(ui: &mut egui::Ui, label: String, v: &mut String, max: usize) -> boo
     r
 }
 
+/// neuer Zufallswert für „🎲“: `1 + floor(random * 99999)` wie in der App (Zeit als Quelle, kein Zufalls-Baustein nötig)
+pub fn random_seed() -> f64 {
+    let n = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos() as u64 ^ d.as_secs().wrapping_mul(0x9e37_79b9)).unwrap_or(1);
+    let h = n.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407) >> 33;
+    1.0 + (h % 99999) as f64
+}
+
 // ------------------------------------------------------------------ gespeicherte Werte lesen
 
 /// Zahl aus gespeicherten Werten, nur wenn sie stimmt (endlich und im Bereich)
 pub fn take_num(s: &Value, k: &str, v: &mut f64, min: f64, max: f64) {
     if let Some(x) = s.get(k).and_then(|x| x.as_f64()).filter(|x| x.is_finite() && *x >= min && *x <= max) {
         *v = x;
+    }
+}
+/// wie `take_nums` der App: nur endlich und `>= 0` (bei `positive` `> 0`) wird übernommen, danach klemmt das Fenster auf
+/// seine Grenzen (`num(…, min, max)`) – hier gleich beim Lesen
+pub fn take_num_clamped(s: &Value, k: &str, v: &mut f64, min: f64, max: f64, positive: bool) {
+    if let Some(x) = s.get(k).and_then(|x| x.as_f64()).filter(|x| x.is_finite() && if positive { *x > 0.0 } else { *x >= 0.0 }) {
+        *v = x.clamp(min, max);
     }
 }
 pub fn take_enum(s: &Value, k: &str, v: &mut String, list: &[&str]) {
@@ -242,6 +276,7 @@ pub fn place(out: &Out, bed: XY, layer: Option<&str>, prefix: &str, seed: &mut u
             let d = [bed[0] / 2.0 - (b[0] + b[2]) / 2.0, bed[1] / 2.0 - (b[1] + b[3]) / 2.0];
             vec![d; parts.len()]
         }
+        Layout::Offset(d) => vec![d; parts.len()],
     };
     let mut made = Vec::new();
     for ((p, _), d) in parts.iter().zip(shifts) {
@@ -254,12 +289,17 @@ pub fn place(out: &Out, bed: XY, layer: Option<&str>, prefix: &str, seed: &mut u
             if pts.len() < 2 || (l.closed && pts.len() < 3) {
                 continue;
             }
+            // „engrave“ = Ritzlinie wie in der App: auf der Linie, flach (-0,3 mm), als Gravur-Linie markiert
+            let engrave = l.mode == "engrave";
             let mut s = json!({
                 "id": new_id(seed), "type": "polyline",
                 "points": pts.iter().map(|q| json!({ "x": q[0], "y": q[1] })).collect::<Vec<_>>(),
                 "closed": l.closed, "x": 0, "y": 0, "w": 0, "h": 0, "rotation": 0,
-                "millingMode": l.mode, "millingDepth": -2.0,
+                "millingMode": if engrave { "on-line" } else { l.mode }, "millingDepth": if engrave { -0.3 } else { -2.0 },
             });
+            if engrave {
+                s["isScore"] = true.into();
+            }
             if let Some(l) = layer {
                 s["laserLayerId"] = l.into();
             }
