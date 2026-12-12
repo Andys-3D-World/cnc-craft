@@ -2296,7 +2296,11 @@ impl Gen<'_> {
         }
         let (i_val, j_val) = (center[0] - start[0], center[1] - start[1]);
         let cmd = if clockwise { "G2" } else { "G3" };
-        for z in self.passes.clone() {
+        for (i, z) in self.passes.clone().into_iter().enumerate() {
+            // zurück zum Anfang erst oben: gerade zurück liefe die Sehne quer durch ungefrästes Material (wie mill_path)
+            if i > 0 {
+                self.safe();
+            }
             self.g0(start);
             let line = format!("G1 Z{} F{}\nF{}\n{cmd} X{} Y{} I{} J{}\n", f2(z), js_num(self.plunge), js_num(self.feed_xy), f3(end[0]), f3(end[1]), f3(i_val), f3(j_val));
             self.push(&line);
@@ -3569,6 +3573,28 @@ mod tests {
         // Kreis Ø 20 mm bei (50, 30), Fräser 4 mm innen: Radius 8, Einstieg oben bei Y 38
         assert_eq!(g.matches("G2 X50.000 Y38.000 I0.000 J-8.000\n").count(), 2);
         assert!(g.contains("G0 X50.000 Y38.000\nG1 Z-1.50 F672\nF840\n"));
+    }
+
+    #[test]
+    fn open_arc_goes_back_to_its_start_only_above_the_material() {
+        // Bogen von (10, 10) nach (50, 10) mm über (30, 30) mm, auf der Linie, zwei Zustellungen (−1,5 und −3).
+        // Gerade zurück zum Anfang liefe die Sehne Y 10 entlang – dort ist nichts gefräst
+        let a = Shape { kind: "arc".into(), x: 20.0, y: 20.0, w: 80.0, h: 0.0, mid_x: 60.0, mid_y: 60.0, points: vec![], closed: false, mode: "on-line".into(), depth: -3.0, mill_dir: String::new(), cut: None, tab: None, parent_chain_id: None, tool: Some(0), ..Default::default() };
+        let g = generate(&job(vec![a])).unwrap();
+        assert!(g.contains("G0 X10.000 Y10.000\nG1 Z-1.50 F672\n"), "{g}");
+        assert!(g.contains(" X50.000 Y10.000 I20.000 J0.000\nG0 Z5.00\nG0 X10.000 Y10.000\nG1 Z-3.00 F672\n"), "{g}");
+        // kein Eilgang zur Seite unterhalb der Oberfläche
+        let mut z = 5.0;
+        for line in g.lines() {
+            if line.starts_with("G0 X") {
+                assert!(z >= 0.0, "rapid at Z{z}: {line}\n{g}");
+            }
+            if let Some(v) = line.split(" Z").nth(1).or(line.strip_prefix("G0 Z")).or(line.strip_prefix("G1 Z")) {
+                if let Some(v) = v.split(' ').next().and_then(|v| v.parse::<f64>().ok()) {
+                    z = v;
+                }
+            }
+        }
     }
 
     #[test]
