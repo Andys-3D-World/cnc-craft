@@ -18,16 +18,13 @@
 // boards.rs (Anschlusspläne) baut große json!-Werte – wie in src-ui/lib.rs
 #![recursion_limit = "512"]
 
+// Flächen in Dreiecke (Sperrzonen in view2d.rs, Shield-Umriss in wiredraw.rs)
 #[path = "../../src-tauri/src/earcut.rs"]
 #[allow(dead_code)]
 mod earcut;
 #[path = "../../src-tauri/src/gcodesim.rs"]
 #[allow(dead_code)]
 mod gcodesim;
-// Flächen in Dreiecke (Füllung der Sperrzonen in view2d.rs)
-#[path = "../../src-tauri/src/earcut.rs"]
-#[allow(dead_code)]
-mod earcut;
 #[path = "../../src-tauri/src/jsmath.rs"]
 #[allow(dead_code)]
 mod jsmath;
