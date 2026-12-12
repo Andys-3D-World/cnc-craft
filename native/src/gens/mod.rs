@@ -10,6 +10,14 @@
 //!
 //! Formen entstehen wie `createPolyline` in src/shapeTransform.ts (Welt-Pixel = mm × 2, Y nach oben), jedes Teil als
 //! eigene Gruppe, auf Laser-Betten mit der stärksten Linien-Ebene, danach ausgewählt.
+pub mod birdhouse;
+pub mod boxgen;
+pub mod boxkit;
+pub mod candy_holder;
+pub mod divider;
+pub mod fold_box;
+pub mod shape_box;
+pub mod shelf;
 pub mod vent;
 
 use crate::edit::new_id;
@@ -114,7 +122,16 @@ pub trait Generator {
 
 /// alle Generatoren des Probestücks
 pub fn all() -> Vec<Box<dyn Generator>> {
-    vec![Box::new(vent::Vent::default())]
+    vec![
+        Box::new(vent::Vent::default()),
+        Box::new(boxgen::BoxGen::default()),
+        Box::new(shape_box::ShapeBox::default()),
+        Box::new(fold_box::FoldBox::default()),
+        Box::new(birdhouse::Birdhouse::default()),
+        Box::new(candy_holder::CandyHolder::default()),
+        Box::new(shelf::Shelf::default()),
+        Box::new(divider::Divider::default()),
+    ]
 }
 
 // ------------------------------------------------------------------ Felder

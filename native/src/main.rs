@@ -56,6 +56,45 @@ mod generators;
 #[path = "../../src-tauri/src/geargen.rs"]
 #[allow(dead_code)]
 mod geargen;
+#[path = "../../src-tauri/src/polyoffset.rs"]
+#[allow(dead_code)]
+mod polyoffset;
+#[path = "../../src-tauri/src/boxgen.rs"]
+#[allow(dead_code)]
+mod boxgen;
+#[path = "../../src-tauri/src/joints.rs"]
+#[allow(dead_code)]
+mod joints;
+#[path = "../../src-tauri/src/nameconnect.rs"]
+#[allow(dead_code)]
+mod nameconnect;
+#[path = "../../src-tauri/src/seasonshapes.rs"]
+#[allow(dead_code)]
+mod seasonshapes;
+#[path = "../../src-tauri/src/landscape.rs"]
+#[allow(dead_code)]
+mod landscape;
+#[path = "../../src-tauri/src/ornament.rs"]
+#[allow(dead_code)]
+mod ornament;
+#[path = "../../src-tauri/src/shapebox.rs"]
+#[allow(dead_code)]
+mod shapebox;
+#[path = "../../src-tauri/src/foldbox.rs"]
+#[allow(dead_code)]
+mod foldbox;
+#[path = "../../src-tauri/src/birdhouse.rs"]
+#[allow(dead_code)]
+mod birdhouse;
+#[path = "../../src-tauri/src/candyholder.rs"]
+#[allow(dead_code)]
+mod candyholder;
+#[path = "../../src-tauri/src/slotparts.rs"]
+#[allow(dead_code)]
+mod slotparts;
+#[path = "../../src-ui/themes.rs"]
+#[allow(dead_code)]
+mod themes;
 #[path = "../../src-wasm/icons.rs"]
 #[allow(dead_code)]
 mod appicons;
