@@ -1,11 +1,12 @@
 //! PRALINEN-HALTER (Faltstreifen oder Schichten) – Felder, Vorgaben und Grenzen wie src-ui/ch.rs + gens4.rs (ch_load, ch_place),
 //! Rechnung `candy_holder()`, `candy_settings()`, `suggest_size()` aus src-tauri/src/candyholder.rs, Themen aus src-ui/themes.rs.
-//! Weggelassen (braucht die Schrift der App): Text, zweite Zeile, Schrift, Fett, Textgröße und „Innen“ – der Halter wird ohne
-//! Text gerechnet (`OrnamentText::default()`); die gespeicherten Text-Werte bleiben beim Speichern erhalten. Ohne die zwei Vorschauen
-//! (Streifen/Zelt, Schichten): die Teile werden flach gezeigt.
+//! Text (Name, zweite Zeile) wie trace_orn der App: 10 mm, mittig, Zeilenabstand 140 %, Schrift über fontlib.rs/textshape.rs
+//! (die App zeichnet ihn im Browser nach – die Linien weichen leicht ab); Gravur als Fläche (Tasche, -0,5 mm), Linien als
+//! Ritzlinien. Ohne die zwei Vorschauen (Streifen/Zelt, Schichten): die Teile werden flach gezeigt.
 use super::boxkit::{area_lines, hint, msg, rows};
-use super::{check, num, pick, Ctx, Generator, Layout, Line, Out, Part};
+use super::{check, num, pick, text, Ctx, Generator, Layout, Line, Out, Part};
 use crate::candyholder::{candy_holder, candy_settings, suggest_size, CandyOptions};
+use crate::fontlib::{self, Fail};
 use crate::jsmath::{js_num, to_fixed};
 use crate::ornament::OrnamentText;
 use crate::polyclip::Multi;
@@ -16,6 +17,7 @@ use serde_json::{json, Value};
 const BUILDS: [&str; 2] = ["flex", "layers"];
 const FILLS: [&str; 2] = ["round", "rect"];
 const HANGERS: [&str; 3] = ["hole", "ring", "none"];
+const INNERS: [&str; 2] = ["engrave", "score"];
 
 #[derive(Clone, Debug, PartialEq)]
 struct Opts {
@@ -41,10 +43,22 @@ struct Opts {
     hole_d: f64,
 }
 
+/// Text auf dem Halter (Felder text, line2, font, bold, inner, textSize der App)
+#[derive(Clone, Debug, PartialEq)]
+struct TextOpts {
+    text: String,
+    line2: String,
+    font: String,
+    bold: bool,
+    inner: String,
+    text_size: f64,
+}
+
 pub struct CandyHolder {
     o: Opts,
-    /// Werte, die das Probestück nicht bearbeitet (Text, Schrift, Innen, Textgröße)
-    rest: Value,
+    t: TextOpts,
+    /// noch nichts gespeichert: beim ersten Zeigen kommt der Vorgabe-Text der Sprache (ch.textDefault, wie ch_load)
+    fresh: bool,
 }
 
 fn from_settings(v: &Value) -> Opts {
@@ -74,23 +88,37 @@ fn from_settings(v: &Value) -> Opts {
     }
 }
 
-fn rest_of(v: &Value) -> Value {
-    let mut r = json!({});
-    for k in ["text", "line2", "font", "bold", "inner", "textSize"] {
-        r[k] = v[k].clone();
+fn text_of(v: &Value) -> TextOpts {
+    let s = |k: &str| v[k].as_str().unwrap_or("").to_string();
+    TextOpts {
+        text: s("text"),
+        line2: s("line2"),
+        font: s("font"),
+        bold: v["bold"].as_bool().unwrap_or(false),
+        inner: s("inner"),
+        text_size: v["textSize"].as_f64().unwrap_or(100.0),
     }
-    r
 }
 
-fn defaults() -> (Opts, Value) {
+impl TextOpts {
+    fn json(&self) -> Value {
+        json!({ "inner": self.inner, "textSize": self.text_size, "text": self.text, "line2": self.line2, "font": self.font, "bold": self.bold })
+    }
+    /// Zeilen wie trace_orn: beide getrimmt, leere weg
+    fn joined(&self) -> String {
+        [&self.text, &self.line2].iter().map(|s| s.trim()).filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n")
+    }
+}
+
+fn defaults() -> (Opts, TextOpts) {
     let v = candy_settings(&Value::Null);
-    (from_settings(&v), rest_of(&v))
+    (from_settings(&v), text_of(&v))
 }
 
 impl Default for CandyHolder {
     fn default() -> Self {
-        let (o, rest) = defaults();
-        CandyHolder { o, rest }
+        let (o, t) = defaults();
+        CandyHolder { o, t, fresh: true }
     }
 }
 
@@ -101,6 +129,19 @@ impl Opts {
             "size": self.size, "thickness": self.thickness, "fill": self.fill, "diameter": self.diameter, "fillW": self.fill_w, "fillH": self.fill_h,
             "depth": self.depth, "clearance": self.clearance, "count": self.count, "bar": self.bar, "barH": self.bar_h, "hanger": self.hanger, "holeD": self.hole_d,
         })
+    }
+}
+
+impl CandyHolder {
+    /// alle Werte (Form und Text) für candySettings()
+    fn merged(&self) -> Value {
+        let mut v = self.o.json();
+        if let (Some(m), Some(t)) = (v.as_object_mut(), self.t.json().as_object()) {
+            for (k, x) in t {
+                m.insert(k.clone(), x.clone());
+            }
+        }
+        v
     }
 }
 
@@ -135,22 +176,21 @@ impl Generator for CandyHolder {
         // candySettings(): nur bekannte Schlüssel in ihrer Art, Zahlen in den Grenzen, Listenwerte aus den Listen
         let v = candy_settings(&raw);
         self.o = from_settings(&v);
-        self.rest = rest_of(&v);
+        self.t = text_of(&v);
+        self.fresh = false;
         // Aufsatz und Verzierung müssen zum Thema passen (sonst der erste Eintrag)
         let o = &mut self.o;
         o.topper = themes::keep(&with_none(&o.theme, Key::Toppers), &o.topper);
         o.deco = themes::keep(&with_none(&o.theme, Key::Decos), &o.deco);
     }
     fn save(&self) -> String {
-        let mut v = candy_settings(&self.o.json());
-        if let (Some(m), Some(r)) = (v.as_object_mut(), self.rest.as_object()) {
-            for (k, x) in r {
-                m.insert(k.clone(), x.clone());
-            }
-        }
-        v.to_string()
+        candy_settings(&self.merged()).to_string()
     }
     fn fields(&mut self, ui: &mut egui::Ui, c: &Ctx) {
+        if self.fresh {
+            self.fresh = false;
+            self.t.text = c.tx.t("ch.textDefault");
+        }
         let (tx, o) = (c.tx, &mut self.o);
         pick(ui, tx, "ch-build", tx.t("ch.build"), &mut o.build, &BUILDS, "ch.build.");
         let theme_before = o.theme.clone();
@@ -198,20 +238,57 @@ impl Generator for CandyHolder {
         if o.hanger != "none" {
             num(ui, tx.t("orn.holeD"), &mut o.hole_d, 1.0, 30.0, 0.5, "mm");
         }
+        let t = &mut self.t;
+        text(ui, tx.t("ch.text"), &mut t.text, 40);
+        ui.label(tx.t("orn.line2"));
+        ui.add_sized([180.0, 20.0], egui::TextEdit::singleline(&mut t.line2).char_limit(40).hint_text(tx.t("orn.line2Ph")));
+        ui.end_row();
+        if !format!("{}{}", t.text, t.line2).trim().is_empty() {
+            ui.label(tx.t("text.font"));
+            crate::textwin::font_combo(ui, tx, "ch", &mut t.font);
+            ui.end_row();
+            check(ui, tx.t("text.bold"), &mut t.bold);
+            num(ui, tx.t("orn.textSize"), &mut t.text_size, 20.0, 100.0, 5.0, "%");
+            pick(ui, tx, "ch-inner", tx.t("ch.inner"), &mut t.inner, &INNERS, "orn.inner.");
+        }
         hint(ui, format!("⚠️ {}", tx.t("ch.food")));
         hint(ui, tx.t("ch.testPiece"));
     }
     fn build(&self, c: &Ctx) -> Out {
         let tx = c.tx;
         // Grenzen von candySettings(), dann die Rechnung (Fräse: Innenecken brauchen den Fräser-Radius)
-        let settled = candy_settings(&self.o.json());
+        let settled = candy_settings(&self.merged());
         let mut j = settled.clone();
         j["router"] = json!(c.mode == "mill");
         let Ok(co) = serde_json::from_value::<CandyOptions>(j) else { return Out::default() };
-        let Ok(r) = candy_holder(&co, &OrnamentText::default()) else { return Out::default() };
+        // Text nachzeichnen (leer = ohne Text)
+        let mut font_warn = Vec::new();
+        let t = text_of(&settled);
+        let joined = t.joined();
+        let txt = if joined.is_empty() {
+            OrnamentText::default()
+        } else {
+            match fontlib::plate_text(&joined, &t.font, t.bold, 140.0) {
+                Ok((v, missing)) => {
+                    if missing {
+                        font_warn.push(tx.tv("text.fontMissing", &[("font", t.font.clone()), ("fallback", crate::textshape::FALLBACK_FONT.into())]));
+                    }
+                    serde_json::from_value(v).unwrap_or_default()
+                }
+                Err(e) => {
+                    font_warn.push(match e {
+                        Fail::Load(e) => tx.tv("text.fontLoadError", &[("e", e)]),
+                        _ => tx.t("nat.fontsMissing"),
+                    });
+                    OrnamentText::default()
+                }
+            }
+        };
+        let Ok(r) = candy_holder(&co, &txt) else { return Out::default() };
         let msgs: Vec<Value> = r["msgs"].as_array().cloned().unwrap_or_default();
         let ok = r["ok"].as_bool() == Some(true);
         let mut warn: Vec<String> = msgs.iter().filter(|m| m["level"] == "error").map(|m| msg(tx, m)).collect();
+        warn.extend(font_warn);
         if !ok {
             // Größen-Vorschlag nur, wenn die Größe hilft (Fehler außer „zu viele“)
             let helps = msgs.iter().any(|m| m["level"] == "error" && m["key"] != "ch.msg.tooMany");
@@ -243,11 +320,11 @@ impl Generator for CandyHolder {
             let d = [a[0] - b[0], a[1] - b[1]];
             over |= a[1] + (b[3] - b[1]) > c.bed[1] - 10.0;
             let mut lines = area_lines(&multi(&p["cut"]), d);
-            // Gravur als Fläche
-            lines.extend(area_lines(&multi(&p["engrave"]), d).into_iter().map(|l| Line { mode: "pocket", ..l }));
+            // Gravur als Fläche (Tasche, -0,5 mm) und Ritzlinien (-0,3 mm) wie engrave()/score_lines() der App
+            lines.extend(area_lines(&multi(&p["engrave"]), d).into_iter().map(|l| Line { mode: "engraveArea", ..l }));
             for l in p["lines"].as_array().into_iter().flatten() {
                 let ps: Vec<[f64; 2]> = pts(&l["pts"]).iter().map(|q| [q[0] + d[0], q[1] + d[1]]).collect();
-                lines.push(Line { pts: ps, closed: l["closed"].as_bool().unwrap_or(false), mode: "on-line" });
+                lines.push(Line { pts: ps, closed: l["closed"].as_bool().unwrap_or(false), mode: "engrave" });
             }
             // Schnitte der Biegezonen: offene Linien auf der Schnitt-Ebene
             for l in p["slits"].as_array().into_iter().flatten() {
@@ -319,6 +396,31 @@ mod tests {
     }
 
     #[test]
+    fn name_is_engraved_on_the_front() {
+        let tx = Texts::new("en");
+        let mut g = CandyHolder::default();
+        g.o.build = "layers".into();
+        let plain = g.build(&ctx(&tx));
+        assert!(!plain.parts[0].lines.iter().any(|l| l.mode == "engraveArea"));
+        g.t.text = "Anna".into();
+        g.t.line2 = " 2026 ".into();
+        assert_eq!(g.t.joined(), "Anna\n2026");
+        let o = g.build(&ctx(&tx));
+        assert!(o.ok() && o.warn.is_empty(), "{:?}", o.warn);
+        assert!(o.parts[0].lines.iter().filter(|l| l.mode == "engraveArea").count() >= 6);
+        // als Ritzlinie: die Umrisse werden Ritzlinien statt Fläche
+        g.t.inner = "score".into();
+        let sc = g.build(&ctx(&tx));
+        assert!(sc.parts[0].lines.iter().any(|l| l.mode == "engrave") && !sc.parts[0].lines.iter().any(|l| l.mode == "engraveArea"));
+        // gespeichert mit Text und Schrift; geladen wieder gleich
+        let s: Value = serde_json::from_str(&g.save()).unwrap();
+        assert_eq!((s["text"].as_str(), s["line2"].as_str(), s["font"].as_str(), s["inner"].as_str()), (Some("Anna"), Some(" 2026 "), Some("Pacifico"), Some("score")));
+        let mut h = CandyHolder::default();
+        h.load(&g.save());
+        assert_eq!(h.t, g.t);
+    }
+
+    #[test]
     fn too_small_gives_a_size_hint_and_theme_lists_apply() {
         let tx = Texts::new("en");
         let mut g = CandyHolder::default();
@@ -352,6 +454,8 @@ mod tests {
             keys.extend(themes::list(k, Key::Decos).iter().map(|s| format!("orn.deco.{s}")));
         }
         keys.extend(["none"].iter().flat_map(|k| [format!("orn.topper.{k}"), format!("orn.deco.{k}")]));
+        keys.extend(["ch.text", "ch.textDefault", "orn.line2", "orn.line2Ph", "text.font", "text.bold", "orn.textSize", "ch.inner"].map(String::from));
+        keys.extend(INNERS.iter().map(|k| format!("orn.inner.{k}")));
         keys.sort();
         keys.dedup();
         assert!(crate::gens::boxkit::missing(&keys).is_empty(), "{:?}", crate::gens::boxkit::missing(&keys));

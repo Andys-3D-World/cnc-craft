@@ -8738,5 +8738,6 @@
   "nat.errSave": "Speichern fehlgeschlagen: {e}",
   "nat.lang": "Sprache",
   "nat.machUntested": "Probestück: Die Maschinensteuerung hier ist noch an keiner echten Maschine ausprobiert. Erst ohne Werkstück testen, die Hand am Not-Aus. Die Software ist kein Not-Aus.",
+  "nat.fontsMissing": "Mitgelieferte Schriften nicht gefunden (Ordner public/fonts). Das Probestück aus dem CNC-Craft-Ordner starten – Systemschriften gehen trotzdem.",
   "nat.notYet": "Noch nicht im Probestück – in der normalen App vorhanden."
 }

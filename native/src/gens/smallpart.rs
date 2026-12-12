@@ -1,9 +1,14 @@
 //! ETIKETT, SCHLÜSSELANHÄNGER, FOTORAHMEN – Felder und Vorgaben wie src-ui/sp.rs (FIELDS), Teile wie `build` aus
 //! src-tauri/src/smallparts.rs, Lage wie sp_place in src-ui/gens4.rs (`row_layout`: nebeneinander, mittig, bei zu wenig
-//! Platz in mehreren Reihen). Der Text zum Gravieren (Schrift) fehlt – dafür braucht die App ihre Schriftarten.
+//! Platz in mehreren Reihen). Text zum Gravieren (Etikett, Anhänger) wie sp.rs: 10 mm hoch, mittig, Zeilenabstand 140 %,
+//! nie fett (fontlib.rs/textshape.rs statt des Nachzeichnens der App), ins Textfeld jedes Teils eingepasst (ornament.rs
+//! fitText); geschlossene Umrisse als Fläche (Tasche, -0,5 mm), die Einzellinien-Schrift als Ritzlinien.
 use super::{Ctx, Generator, Layout, Line, Out, Part, XY};
+use crate::fontlib::{self, Fail};
 use crate::jsmath::to_fixed;
+use crate::polyclip::Multi;
 use crate::smallparts::{build, row_layout, Job};
+use crate::textshape::FALLBACK_FONT;
 use eframe::egui;
 use serde_json::{json, Map, Value};
 
@@ -61,6 +66,14 @@ pub struct Small {
     kind: &'static str,
     fields: Vec<Field>,
     vals: Vec<Val>,
+    /// Text zum Gravieren (nicht beim Fotorahmen) und seine Schrift
+    text: String,
+    font: String,
+}
+
+/// Vorgabe-Text (der Anhänger hat einen, damit man die Gravur gleich sieht)
+fn default_text(kind: &str) -> String {
+    if kind == "keychain" { "CNC Craft".into() } else { String::new() }
 }
 
 fn defaults(fields: &[Field]) -> Vec<Val> {
@@ -77,7 +90,10 @@ fn defaults(fields: &[Field]) -> Vec<Val> {
 impl Small {
     pub fn new(kind: &'static str) -> Self {
         let fields = fields_of(kind);
-        Small { kind, vals: defaults(&fields), fields }
+        Small { kind, vals: defaults(&fields), fields, text: default_text(kind), font: FALLBACK_FONT.into() }
+    }
+    fn has_text(&self) -> bool {
+        self.kind != "frame"
     }
     fn values(&self) -> Value {
         let mut m = Map::new();
@@ -125,6 +141,8 @@ impl Generator for Small {
     }
     fn reset(&mut self) {
         self.vals = defaults(&self.fields);
+        self.text = default_text(self.kind);
+        self.font = FALLBACK_FONT.into();
     }
     fn load(&mut self, saved: &str) {
         let Ok(s) = serde_json::from_str::<Value>(saved) else { return };
@@ -145,9 +163,21 @@ impl Generator for Small {
                 _ => {}
             }
         }
+        if self.has_text() {
+            super::take_text(&s, "text", &mut self.text, 40);
+            if let Some(f) = s.get("font").and_then(|f| f.as_str()).filter(|f| !f.trim().is_empty()) {
+                self.font = f.chars().take(60).collect();
+            }
+        }
     }
     fn save(&self) -> String {
-        self.values().to_string()
+        // wie sp_insert der App: Werte, beim Etikett und Anhänger dazu Text und Schrift
+        let mut v = self.values();
+        if self.has_text() {
+            v["text"] = self.text.clone().into();
+            v["font"] = self.font.clone().into();
+        }
+        v.to_string()
     }
     fn fields(&mut self, ui: &mut egui::Ui, c: &Ctx) {
         let tx = c.tx;
@@ -172,6 +202,12 @@ impl Generator for Small {
                 _ => {}
             }
         }
+        if self.has_text() {
+            super::text(ui, tx.t("part.text"), &mut self.text, 40);
+            ui.label(tx.t("text.font"));
+            crate::textwin::font_combo(ui, tx, &format!("sp-{}", self.kind), &mut self.font);
+            ui.end_row();
+        }
     }
     fn build(&self, c: &Ctx) -> Out {
         let tx = c.tx;
@@ -194,15 +230,38 @@ impl Generator for Small {
             .map(|m| m.iter().filter_map(|poly| poly.first()).flatten().fold([f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY], |b, q| [b[0].min(q[0]), b[1].min(q[1]), b[2].max(q[0]), b[3].max(q[1])]))
             .collect();
         let spots = row_layout(&boxes, c.bed[0], c.bed[1], 5.0, 5.0);
+        let mut warn: Vec<String> = Vec::new();
+        let txt = if self.has_text() && !self.text.trim().is_empty() {
+            match fontlib::plate_text(&self.text, &self.font, false, 140.0) {
+                Ok((t, missing)) => {
+                    if missing {
+                        warn.push(tx.tv("text.fontMissing", &[("font", self.font.clone()), ("fallback", FALLBACK_FONT.into())]));
+                    }
+                    Some(t)
+                }
+                Err(e) => {
+                    warn.push(match e {
+                        Fail::Load(e) => tx.tv("text.fontLoadError", &[("e", e)]),
+                        _ => tx.t("nat.fontsMissing"),
+                    });
+                    None
+                }
+            }
+        } else {
+            None
+        };
         let mut parts = Vec::new();
-        for ((m, b), s) in cuts.iter().zip(&boxes).zip(&spots) {
+        for (((m, b), s), p) in cuts.iter().zip(&boxes).zip(&spots).zip(r["parts"].as_array().into_iter().flatten()) {
             let (dx, dy) = (s[0] - b[0], s[1] - b[1]);
-            let lines: Vec<Line> = m
+            let mut lines: Vec<Line> = m
                 .iter()
                 .flat_map(|poly| {
                     poly.iter().enumerate().map(|(i, ring)| Line::closed(ring.iter().map(|q| [q[0] + dx, q[1] + dy]).collect(), if i == 0 { "outside" } else { "inside" }))
                 })
                 .collect();
+            if let (Some(t), false) = (&txt, p["textBox"].is_null()) {
+                lines.extend(engraving(t, &p["textBox"], [dx, dy]));
+            }
             parts.push(Part { lines, label: name.clone() });
         }
         let n = parts.len();
@@ -211,10 +270,22 @@ impl Generator for Small {
             parts,
             layout: Layout::Offset([0.0, 0.0]),
             info: vec![tx.tv("part.info", &[("n", n.to_string()), ("w", to_fixed(w, 1)), ("h", to_fixed(h, 1))])],
-            warn: r["warnings"].as_array().into_iter().flatten().filter_map(|k| k.as_str().map(|k| tx.t(k))).collect(),
+            warn: r["warnings"].as_array().into_iter().flatten().filter_map(|k| k.as_str().map(|k| tx.t(k))).chain(warn).collect(),
             done: tx.tv("part.done", &[("n", n.to_string())]),
         }
     }
+}
+
+/// Gravur eines Teils: Text ins Textfeld eingepasst (fitText wie sp.rs), Fläche als Tasche, Linien als Ritzlinien
+fn engraving(t: &Value, text_box: &Value, d: XY) -> Vec<Line> {
+    let Ok(fit) = crate::ornament::parts(&json!({ "op": "fitText", "text": t, "box": text_box, "pct": 100 })) else { return Vec::new() };
+    let area: Multi = serde_json::from_value(fit["area"].clone()).unwrap_or_default();
+    let mut out: Vec<Line> = area.iter().flatten().map(|ring| Line::closed(ring.iter().map(|q| [q[0] + d[0], q[1] + d[1]]).collect(), "engraveArea")).collect();
+    for l in fit["lines"].as_array().into_iter().flatten() {
+        let pts: Vec<XY> = serde_json::from_value::<Vec<XY>>(l["pts"].clone()).unwrap_or_default().iter().map(|q| [q[0] + d[0], q[1] + d[1]]).collect();
+        out.push(Line { pts, closed: l["closed"].as_bool().unwrap_or(false), mode: "engrave" });
+    }
+    out
 }
 
 #[cfg(test)]
@@ -246,10 +317,46 @@ mod tests {
         // vorn: Rahmen + Fenster, hinten: Rahmen + 2 Aufhängelöcher
         assert_eq!((o.parts[0].lines.len(), o.parts[2].lines.len()), (2, 3));
         let k = Small::new("keychain").build(&ctx(&tx));
-        assert_eq!((k.parts.len(), k.parts[0].lines.len()), (1, 2));
+        // Umriss + Öse (dazu die Gravur des Vorgabe-Texts)
+        assert_eq!((k.parts.len(), k.parts[0].lines.iter().filter(|l| l.mode != "engraveArea").count()), (1, 2));
         let mut g = Small::new("keychain");
         g.load(r#"{"shape":"round","width":5000,"ring":1}"#);
         assert_eq!(g.values()["width"], json!(300.0));
         assert_eq!(g.build(&ctx(&tx)).warn.len(), 1);
+    }
+
+    #[test]
+    fn text_is_engraved_inside_the_part_and_saved() {
+        let tx = Texts::new("en");
+        let mut g = Small::new("label");
+        // ohne Text: nur Umriss und Loch
+        assert_eq!(g.build(&ctx(&tx)).parts[0].lines.len(), 2);
+        g.load(r#"{"text":"OK","font":"Lobster","width":90}"#);
+        let o = g.build(&ctx(&tx));
+        assert!(o.warn.is_empty(), "{:?}", o.warn);
+        let lines = &o.parts[0].lines;
+        let eng: Vec<&Line> = lines.iter().filter(|l| l.mode == "engraveArea").collect();
+        // Lobster: „O“ und „K“ berühren sich, werden eine Fläche (die Schreibschrift-Form des O hat kein Loch)
+        assert!(eng.len() >= 2, "{}", eng.len());
+        // die Gravur liegt im Etikett
+        let bb = |ls: &[&Line]| ls.iter().flat_map(|l| l.pts.iter()).fold([f64::MAX, f64::MAX, f64::MIN, f64::MIN], |b, q| [b[0].min(q[0]), b[1].min(q[1]), b[2].max(q[0]), b[3].max(q[1])]);
+        let (outer, e) = (bb(&[&lines[0]]), bb(&eng));
+        assert!(e[0] > outer[0] && e[2] < outer[2] && e[1] > outer[1] && e[3] < outer[3], "{e:?} in {outer:?}");
+        let s: Value = serde_json::from_str(&g.save()).unwrap();
+        assert_eq!((s["text"].as_str(), s["font"].as_str(), s["width"].as_f64()), (Some("OK"), Some("Lobster"), Some(90.0)));
+        // Einzellinien-Schrift: Ritzlinien
+        g.font = crate::textshape::SINGLE_LINE_FONT.into();
+        let o = g.build(&ctx(&tx));
+        assert!(o.parts[0].lines.iter().any(|l| l.mode == "engrave") && !o.parts[0].lines.iter().any(|l| l.mode == "engraveArea"));
+        // unbekannte Schrift: Ersatzschrift mit Hinweis; Fotorahmen hat keinen Text
+        g.font = "No Such Font 4711".into();
+        let o = g.build(&ctx(&tx));
+        assert_eq!(o.warn.len(), 1);
+        assert!(o.parts[0].lines.iter().any(|l| l.mode == "engraveArea"));
+        let f = Small::new("frame");
+        assert!(serde_json::from_str::<Value>(&f.save()).unwrap().get("text").is_none());
+        // Anhänger: Vorgabe-Text, gleich mit Gravur
+        let k = Small::new("keychain").build(&ctx(&tx));
+        assert!(k.parts[0].lines.iter().any(|l| l.mode == "engraveArea"));
     }
 }

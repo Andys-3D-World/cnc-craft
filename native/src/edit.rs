@@ -16,6 +16,7 @@ pub enum Tool {
     Rect,
     Circle,
     Ellipse,
+    Text,
 }
 
 impl Tool {
@@ -27,10 +28,11 @@ impl Tool {
             Tool::Rect => "rect",
             Tool::Circle => "circle",
             Tool::Ellipse => "ellipse",
+            Tool::Text => "text",
         }
     }
     pub fn from_name(n: &str) -> Option<Tool> {
-        [Tool::Select, Tool::Pan, Tool::Line, Tool::Rect, Tool::Circle, Tool::Ellipse].into_iter().find(|t| t.name() == n)
+        [Tool::Select, Tool::Pan, Tool::Line, Tool::Rect, Tool::Circle, Tool::Ellipse, Tool::Text].into_iter().find(|t| t.name() == n)
     }
     pub fn draws(self) -> bool {
         matches!(self, Tool::Line | Tool::Rect | Tool::Circle | Tool::Ellipse)
@@ -446,6 +448,24 @@ impl Editor {
             return;
         }
         self.change(p, |shapes, sel, _| {
+            let start = shapes.len();
+            shapes.extend(new);
+            *sel = (start..shapes.len()).collect();
+        });
+    }
+
+    /// Formen `remove` (Stellen im aktiven Bett) durch `new` ersetzen, als ein Schritt; die neuen sind danach ausgewählt
+    /// (Text bearbeiten: alte Gruppe weg, neue hinten dran wie in der App)
+    pub fn replace(&mut self, p: &mut Project, remove: &BTreeSet<usize>, new: Vec<Value>) {
+        if remove.is_empty() && new.is_empty() {
+            return;
+        }
+        self.change(p, |shapes, sel, _| {
+            for &i in remove.iter().rev() {
+                if i < shapes.len() {
+                    shapes.remove(i);
+                }
+            }
             let start = shapes.len();
             shapes.extend(new);
             *sel = (start..shapes.len()).collect();

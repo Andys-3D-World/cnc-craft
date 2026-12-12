@@ -158,8 +158,16 @@ mod jobtext;
 #[path = "../../src-tauri/src/editmath.rs"]
 #[allow(dead_code)]
 mod editmath;
+// Text-Werkzeug: Systemschriften (nur gefundene Dateien) und die Tabelle der mitgelieferten Schriften
+#[path = "../../src-tauri/src/fonts.rs"]
+#[allow(dead_code)]
+mod fonts;
+#[path = "../../src-wasm/fonttable.rs"]
+#[allow(dead_code)]
+mod fonttable;
 
 mod edit;
+mod fontlib;
 mod gearwin;
 mod gens;
 mod gpu;
@@ -170,6 +178,8 @@ mod machtab;
 mod project;
 mod shell;
 mod texts;
+mod textshape;
+mod textwin;
 mod theme;
 mod view2d;
 
@@ -238,6 +248,7 @@ struct App {
     icons: icons::Icons,
     ed: edit::Editor,
     st: shell::UiState,
+    text: textwin::TextWin,
 }
 
 impl App {
@@ -275,6 +286,7 @@ impl App {
             icons: icons::Icons::default(),
             ed: edit::Editor::new(seed.rotate_left(17)),
             st: shell::UiState::new(),
+            text: textwin::TextWin::default(),
         };
         if let Some(n) = std::env::var("CNC_NATIVE_BENCH").ok().and_then(|v| v.parse::<usize>().ok()) {
             app.bench_fill(n);
@@ -538,6 +550,7 @@ impl eframe::App for App {
             self.refresh(false);
             self.log(p.done);
         }
+        self.text_ui(&ctx);
         self.gpu_window(&ctx);
         self.bench_step(&ctx, frame);
     }

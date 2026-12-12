@@ -27,6 +27,8 @@ flate2 = "1"
 unicode-normalization = "0.1"
 # Maschine über USB (serial.rs der App)
 serialport = "4"
+# Text-Werkzeug: Umrisse der Buchstaben aus der Schrift (gleiche Version wie src-tauri, dort fonts.rs)
+ttf-parser = "0.25"
 
 [dev-dependencies]
 # für die mitbenutzten Tests aus src-tauri/src (Vergleichsdateien sind gepackt, Kommazahlen genau)

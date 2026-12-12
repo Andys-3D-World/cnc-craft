@@ -192,7 +192,6 @@ pub fn check(ui: &mut egui::Ui, label: String, v: &mut bool) -> bool {
 }
 
 /// Textfeld
-#[allow(dead_code)]
 pub fn text(ui: &mut egui::Ui, label: String, v: &mut String, max: usize) -> bool {
     ui.label(label);
     let r = ui.add_sized([180.0, 20.0], egui::TextEdit::singleline(v).char_limit(max)).changed();
@@ -232,7 +231,6 @@ pub fn take_bool(s: &Value, k: &str, v: &mut bool) {
         *v = x;
     }
 }
-#[allow(dead_code)]
 pub fn take_text(s: &Value, k: &str, v: &mut String, max: usize) {
     if let Some(x) = s.get(k).and_then(|x| x.as_str()) {
         *v = x.chars().take(max).collect();
@@ -289,13 +287,19 @@ pub fn place(out: &Out, bed: XY, layer: Option<&str>, prefix: &str, seed: &mut u
             if pts.len() < 2 || (l.closed && pts.len() < 3) {
                 continue;
             }
-            // „engrave“ = Ritzlinie wie in der App: auf der Linie, flach (-0,3 mm), als Gravur-Linie markiert
+            // „engrave“ = Ritzlinie wie in der App: auf der Linie, flach (-0,3 mm), als Gravur-Linie markiert;
+            // „engraveArea“ = gravierte Fläche (Text): Tasche, -0,5 mm (engrave() in src-ui/gens4.rs)
             let engrave = l.mode == "engrave";
+            let (mode, depth) = match l.mode {
+                "engrave" => ("on-line", -0.3),
+                "engraveArea" => ("pocket", -0.5),
+                m => (m, -2.0),
+            };
             let mut s = json!({
                 "id": new_id(seed), "type": "polyline",
                 "points": pts.iter().map(|q| json!({ "x": q[0], "y": q[1] })).collect::<Vec<_>>(),
                 "closed": l.closed, "x": 0, "y": 0, "w": 0, "h": 0, "rotation": 0,
-                "millingMode": if engrave { "on-line" } else { l.mode }, "millingDepth": if engrave { -0.3 } else { -2.0 },
+                "millingMode": mode, "millingDepth": depth,
             });
             if engrave {
                 s["isScore"] = true.into();
@@ -433,6 +437,7 @@ fn preview(p: egui::Painter, rect: Rect, parts: &[Part]) {
         let col = match l.mode {
             "outside" => Color32::from_rgb(0xd0, 0xd4, 0xdc),
             "on-line" | "engrave" => theme::ACCENT_HOVER,
+            "engraveArea" | "pocket" => theme::WARNING,
             _ => Color32::from_rgb(0x8a, 0x8f, 0x9c),
         };
         let stroke = Stroke::new(1.2, col);
