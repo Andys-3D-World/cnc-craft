@@ -20,6 +20,7 @@ pub mod shape_box;
 pub mod shelf;
 pub mod hinge;
 pub mod joint;
+pub mod letter_topper;
 pub mod mandala;
 pub mod own;
 pub mod puzzle;
@@ -151,6 +152,7 @@ pub fn all() -> Vec<Box<dyn Generator>> {
         Box::new(smallpart::Small::new("label")),
         Box::new(smallpart::Small::new("keychain")),
         Box::new(smallpart::Small::new("frame")),
+        Box::new(letter_topper::LetterTopper::default()),
     ]
 }
 
