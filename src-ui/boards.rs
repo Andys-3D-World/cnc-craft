@@ -72,9 +72,9 @@ use serde_json::{json, Value};
 use std::sync::OnceLock;
 
 /// Alle Bauteile (Reihenfolge der Knöpfe)
-pub const COMPS: [&str; 20] = ["psu", "motors", "extdrv", "limits", "probe", "laser", "rotary", "spindle", "modbus", "plasma", "air", "estop", "door", "display", "io", "latheAxes", "lathe", "latheHand", "atc", "atcDiy"];
+pub const COMPS: [&str; 21] = ["psu", "motors", "extdrv", "limits", "probe", "laser", "rotary", "spindle", "vevorSp", "modbus", "plasma", "air", "estop", "door", "display", "io", "latheAxes", "lathe", "latheHand", "atc", "atcDiy"];
 /// "modbus" (Umrichter über RS485), "display" (Bildschirm), "io" (weitere Ein-/Ausgänge) … gibt es nur bei Boards, die es eintragen – sonst erscheint der Knopf nicht
-pub const OPTIONAL_COMPS: [&str; 8] = ["modbus", "display", "io", "latheAxes", "lathe", "latheHand", "atc", "atcDiy"];
+pub const OPTIONAL_COMPS: [&str; 9] = ["vevorSp", "modbus", "display", "io", "latheAxes", "lathe", "latheHand", "atc", "atcDiy"];
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Helfer für die Tabellen
@@ -136,7 +136,7 @@ fn keys(v: &Value) -> Value {
 // }
 //
 // /** Bauteil, das gezeichnet und verdrahtet wird */
-// export type PartKind = "psu" | "motor" | "switch" | "probe" | "wls" | "laser" | "relay" | "vfd" | "plasma" | "thc" | "pump" | "estop" | "door" | "extdrv" | "lpsu" | "flow" | "foot" | "button" | "lamp" | "inv" | "prox" | "opto" | "flame" | "buzzer" | "pbtn" | "rotary" | "lcd" | "router" | "srel" | "iso" | "yy" | "bldc" | "pot" | "rsw" | "tacho" | "nvr" | "selsw" | "valve" | "psw" | "vfr" | "clamp" | "runc";
+// export type PartKind = "psu" | "motor" | "switch" | "probe" | "wls" | "laser" | "relay" | "vfd" | "plasma" | "thc" | "pump" | "estop" | "door" | "extdrv" | "lpsu" | "flow" | "foot" | "button" | "lamp" | "inv" | "prox" | "opto" | "flame" | "buzzer" | "pbtn" | "rotary" | "lcd" | "router" | "srel" | "iso" | "yy" | "bldc" | "pot" | "rsw" | "tacho" | "nvr" | "selsw" | "valve" | "psw" | "vfr" | "clamp" | "runc" | "at1" | "spm";
 // export interface Wire { from: string; to: string; color: string }   // to = "conn.pin" oder "@teil.pin"
 // /** outer: Pins auf der vom Board abgewandten Seite (für Verbindungen zu anderen Bauteilen, z. B. Relais-Kontakt) */
 // export interface Part {
@@ -3349,6 +3349,28 @@ fn lathe_hookup(b: &Value) -> Value {
     }
     let (s, sw, names) = (&o["side"], &o["sw"], &o["names"]);
     let how = txt(sw, "how");
+    let mut parts = relay_and_iso(o);
+    push(&mut parts, json!({ "id": "yy", "kind": "yy", "name": "", "side": s, "outer": true, "pins": [], "outerPins": ["COM", "F", "SV", "0V"], "wires": [{ "from": "COM", "to": "@srel.11", "color": ORG }, { "from": "F", "to": "@srel.14", "color": ORG }, { "from": "SV", "to": "@iso.OUT+", "color": ORG }, { "from": "0V", "to": "@iso.OUT−", "color": ORG }] }));
+    let m8 = o["m8"] == true;
+    let pwm = if o["pwm"] == true { "wr.s.lat.pwm" } else { "wr.s.lat.v10" };
+    json!({
+        "comp": "lathe", "parts": parts,
+        "steps": cat(vec![
+            json!([{ "k": "wr.s.lat.1" }, { "k": format!("wr.s.lat.sw.{how}"), "p": { "sw": names["sw"] } }, { "k": "wr.s.lat.contact" }, { "k": pwm, "p": { "sig": names["sig"], "gnd": names["gnd"] } }, { "k": "wr.s.lat.sv" }]),
+            if m8 { json!([{ "k": "wr.s.lat.m8" }]) } else { json!([]) },
+            json!([{ "k": "wr.s.lat.stop" }, { "k": "wr.s.lat.test" }, { "k": "wr.s.lat.hand" }]),
+        ]),
+        "notes": cat(vec![json!([{ "k": "wr.n.yy.hot" }, { "k": "wr.n.yy.ver" }, { "k": "wr.n.yy.test" }]), keys(&o["notes"])]),
+        "pro": [{ "k": "wr.p.lat" }],
+        "settings": if m8 { cat(vec![o["settings"].clone(), json!(["M8 / M9"])]) } else { o["settings"].clone() }
+    })
+}
+
+/// Koppelrelais (Ein/Aus) und Trennwandler (Drehzahl) an den Ausgängen aus lathe_out(): die Klemmen des Geräts dahinter
+/// (Drehbank-Regler, Frequenzumrichter) hängen nur an Relais-Kontakt 11/14 und an OUT+/OUT− des Trennwandlers
+fn relay_and_iso(o: &Value) -> Value {
+    let (s, sw) = (&o["side"], &o["sw"]);
+    let how = txt(sw, "how");
     let mut parts = or_list(&o["extra"]);
     let mut rel = json!({ "id": "srel", "kind": "srel", "name": "", "side": s, "pins": ["A1", "A2"], "outerPins": ["11", "14"], "wires": [] });
     if how == "coil" {
@@ -3367,20 +3389,78 @@ fn lathe_hookup(b: &Value) -> Value {
     }
     push(&mut parts, rel);
     push(&mut parts, json!({ "id": "iso", "kind": "iso", "name": "", "side": s, "pins": ["IN+", "IN−"], "outerPins": ["OUT+", "OUT−"], "wires": [{ "from": "IN+", "to": o["sig"], "color": VIO }, { "from": "IN−", "to": o["gnd"], "color": BLACK }] }));
-    push(&mut parts, json!({ "id": "yy", "kind": "yy", "name": "", "side": s, "outer": true, "pins": [], "outerPins": ["COM", "F", "SV", "0V"], "wires": [{ "from": "COM", "to": "@srel.11", "color": ORG }, { "from": "F", "to": "@srel.14", "color": ORG }, { "from": "SV", "to": "@iso.OUT+", "color": ORG }, { "from": "0V", "to": "@iso.OUT−", "color": ORG }] }));
-    let m8 = o["m8"] == true;
-    let pwm = if o["pwm"] == true { "wr.s.lat.pwm" } else { "wr.s.lat.v10" };
+    parts
+}
+
+/* Frässpindel 2,2 kW (VEVOR, luftgekühlt, ER20) am Frequenzumrichter VEVOR AT1-2200X – an ein CNC-Board.
+ * Quellen: VEVOR-Handbuch AT1-2200X (Klemmen S. 4–7, Parameter S. 9–15) und VEVOR-Handbuch der Spindel
+ * (JST-JGF-…: Adern 1/2/3 = U/V/W, 4 = Erde; luftgekühlt 24000 U/min nie unter 20000 U/min = 333 Hz).
+ * Start nur über X4–COM (ab Werk „Vorwärts“, P53 = 5), Drehzahl über VL1 (0–5/10 V) gegen COM. Ob die Steuerklemmen
+ * vom Netz getrennt sind, steht nicht im Handbuch: deshalb wie beim Drehbank-Regler nur über Koppelrelais und Trennwandler.
+ * Boards ohne eigenen Ein/Aus-Ausgang (m8 in lathe_out) bekommen keinen Plan: beim Fräsen gibt es kein Ein/Aus über M8.
+ */
+fn vevor_hookup(b: &Value) -> Value {
+    let all = lathe_out();
+    let o = &all[txt(b, "id")];
+    if o.is_null() || o["m8"] == true {
+        return json!({ "comp": "vevorSp", "parts": [], "steps": [], "notes": [], "pro": [], "settings": [], "unavailable": "wr.u.vevor" });
+    }
+    let (s, sw, names) = (&o["side"], &o["sw"], &o["names"]);
+    let mut parts = relay_and_iso(o);
+    push(&mut parts, json!({ "id": "at1", "kind": "at1", "name": "", "side": s, "outer": true, "pins": [], "outerPins": ["X4", "COM", "VL1"],
+        "wires": [{ "from": "X4", "to": "@srel.14", "color": ORG }, { "from": "COM", "to": "@srel.11", "color": ORG }, { "from": "VL1", "to": "@iso.OUT+", "color": ORG }, { "from": "COM", "to": "@iso.OUT−", "color": ORG }] }));
+    let pwm = if o["pwm"] == true { "wr.s.vv.pwm" } else { "wr.s.vv.v10" };
+    // Drehzahlen der Spindel statt der Drehbank (2000 U/min) in den Einstellungen des Boards
+    let set = list(items(&o["settings"]).iter().filter_map(Value::as_str).map(|x| json!(if x == "$30" { "$30=24000".to_string() } else { x.replace(" 2000=100%", " 24000=100%") })));
     json!({
-        "comp": "lathe", "parts": parts,
-        "steps": cat(vec![
-            json!([{ "k": "wr.s.lat.1" }, { "k": format!("wr.s.lat.sw.{how}"), "p": { "sw": names["sw"] } }, { "k": "wr.s.lat.contact" }, { "k": pwm, "p": { "sig": names["sig"], "gnd": names["gnd"] } }, { "k": "wr.s.lat.sv" }]),
-            if m8 { json!([{ "k": "wr.s.lat.m8" }]) } else { json!([]) },
-            json!([{ "k": "wr.s.lat.stop" }, { "k": "wr.s.lat.test" }, { "k": "wr.s.lat.hand" }]),
-        ]),
-        "notes": cat(vec![json!([{ "k": "wr.n.yy.hot" }, { "k": "wr.n.yy.ver" }, { "k": "wr.n.yy.test" }]), keys(&o["notes"])]),
-        "pro": [{ "k": "wr.p.lat" }],
-        "settings": if m8 { cat(vec![o["settings"].clone(), json!(["M8 / M9"])]) } else { o["settings"].clone() }
+        "comp": "vevorSp", "parts": parts,
+        "steps": [{ "k": "wr.s.vv.1" }, { "k": format!("wr.s.lat.sw.{}", txt(sw, "how")), "p": { "sw": names["sw"] } }, { "k": "wr.s.vv.contact" },
+            { "k": pwm, "p": { "sig": names["sig"], "gnd": names["gnd"] } }, { "k": "wr.s.vv.vl1" }, { "k": "wr.s.vv.wait" }, { "k": "wr.s.vv.stop" }, { "k": "wr.s.vv.test" }],
+        "notes": cat(vec![json!([{ "k": "wr.n.at1.hot" }, { "k": "wr.n.at1.air" }, { "k": "wr.n.at1.test" }]), keys(&o["notes"])]),
+        "pro": [{ "k": "wr.p.at1" }],
+        "settings": cat(vec![set, json!(["P10=2", "P11=2"])])
     })
+}
+
+// =====================================================================
+// Frequenzumrichter VEVOR AT1-2200X (1 × 220–240 V rein, 3 × 220 V raus, 0–400 Hz) mit der VEVOR-Spindel 2,2 kW.
+// Klemmen nach dem VEVOR-Handbuch: Netz/Motor „GND L N W V U“ (Bild S. 4), Steuerklemmen in der Reihenfolge der Tabelle S. 5
+// (die echte Reihenfolge auf dem Gerät zeigt das Handbuch nicht). Nicht an einem echten Umrichter getestet.
+// =====================================================================
+fn at1() -> Value {
+    json!({
+  "id": "vevor-at1-2200x", "name": "VEVOR AT1-2200X (2,2 kW)", "maker": "VEVOR", "mcu": "VFD", "fw": "wr.fw.at1", "source": "wr.src.at1", "volt": "220–240 V AC", "w": 440, "h": 460, "inputs": "avr5", "only": true,
+  "pcb": { "fill": "#2a3440", "edge": "#161c23" },
+  "holes": [{ "x": 22, "y": 22, "r": 8 }, { "x": 418, "y": 22, "r": 8 }, { "x": 22, "y": 438, "r": 8 }, { "x": 418, "y": 438, "r": 8 }],
+  "conns": [
+    { "id": "main", "label": "AC IN · MOTOR", "x": 120, "y": 70, "dir": "h", "labelPos": "below", "pitch": 40, "style": "screw", "body": "#5aa02c",
+      "pins": [{ "k": "GND", "label": "GND" }, { "k": "L", "label": "L" }, { "k": "N", "label": "N" }, { "k": "W", "label": "W" }, { "k": "V", "label": "V" }, { "k": "U", "label": "U" }] },
+    { "id": "ctl", "label": "", "x": 51, "y": 405, "dir": "h", "labelPos": "above", "pitch": 26, "style": "screw", "body": "#5aa02c",
+      "pins": [{ "k": "15V", "label": "15V" }, { "k": "X6", "label": "X6" }, { "k": "X5", "label": "X5" }, { "k": "X4", "label": "X4" }, { "k": "X3", "label": "X3" }, { "k": "X2", "label": "X2" }, { "k": "X1", "label": "X1" },
+        { "k": "COM", "label": "COM" }, { "k": "VL1", "label": "VL1" }, { "k": "SP1", "label": "SP1" }, { "k": "5V", "label": "5V" }, { "k": "TC", "label": "TC" }, { "k": "TB", "label": "TB" }, { "k": "TA", "label": "TA" }] },
+  ],
+  "deco": [
+    { "kind": "chip", "x": 150, "y": 150, "w": 140, "h": 50, "label": "8.8.8.8" },
+    { "kind": "chip", "x": 150, "y": 225, "w": 140, "h": 90, "label": "PRG ▲ ▼ ◀ RUN STOP" },
+    { "kind": "text", "x": 135, "y": 120, "w": 170, "h": 20, "label": "VEVOR AT1-2200X", "size": 14 },
+  ],
+  "hookups": {}
+})
+}
+fn at1_hookups() -> Value {
+    json!({ "vevorSp": {
+    "comp": "vevorSp",
+    "parts": [
+      { "id": "nvr", "kind": "nvr", "name": "", "side": "left", "pins": ["1", "2"], "outerPins": ["L", "N"], "wires": [{ "from": "1", "to": "main.L", "color": BRN }, { "from": "2", "to": "main.N", "color": BLU }] },
+      { "id": "spm", "kind": "spm", "name": "", "side": "right", "pins": ["1", "2", "3", "4"], "wires": [{ "from": "1", "to": "main.U", "color": ORG }, { "from": "2", "to": "main.V", "color": ORG }, { "from": "3", "to": "main.W", "color": ORG }, { "from": "4", "to": "main.GND", "color": GRN }] },
+      { "id": "srel", "kind": "srel", "name": "", "side": "bottom", "pins": ["11", "14"], "outerPins": ["A1", "A2"], "wires": [{ "from": "11", "to": "ctl.COM", "color": ORG }, { "from": "14", "to": "ctl.X4", "color": ORG }] },
+      { "id": "iso", "kind": "iso", "name": "", "side": "bottom", "pins": ["OUT+", "OUT−"], "outerPins": ["IN+", "IN−"], "wires": [{ "from": "OUT+", "to": "ctl.VL1", "color": ORG }, { "from": "OUT−", "to": "ctl.COM", "color": ORG }] },
+    ],
+    "steps": list((1..=6).map(|i| json!({ "k": format!("wr.s.at1.{i}") }))),
+    "notes": [{ "k": "wr.n.at1.hot" }, { "k": "wr.n.at1.order" }, { "k": "wr.n.at1.air" }, { "k": "wr.n.at1.test" }],
+    "pro": [{ "k": "wr.p.at1" }],
+    "settings": ["P00=220", "P01=400", "P02=110", "P03=200", "P06=400", "P07=333", "P10=2", "P11=2", "P21=3000", "P53=5", "P65=1"]
+  } })
 }
 
 /// Relaismodul 5 V an einem Logik-Ausgang (Versorgung vom Board oder eigenes 5-V-Netzteil)
@@ -3519,14 +3599,15 @@ pub fn boards() -> &'static Vec<Value> {
     ALL.get_or_init(|| {
         let mut all = vec![
             shield(), shield_v4(), dlc21(), dlc_max(), pibot(), pibot_ultra(), ruida6445(), ruida6442(), six_pack(), six_pack_int(), jackpot(),
-            jackpot3(), ramps(), skt_pro(), rodent(), bb4x(), bbx32(), slb(), yy600(),
+            jackpot3(), ramps(), skt_pro(), rodent(), bb4x(), bbx32(), slb(), yy600(), at1(),
         ];
         for b in all.iter_mut() {
             let only = b["only"] == true;
-            let mut h = if only { yy_hookups() } else { hookups_for(b) };
+            let mut h = if !only { hookups_for(b) } else if b["id"] == "yy-600d" { yy_hookups() } else { at1_hookups() };
             if !only && b["maker"] != "Ruida" {
                 h["latheAxes"] = lathe_axes_hookup(b, &h);
                 h["lathe"] = lathe_hookup(b);
+                h["vevorSp"] = vevor_hookup(b);
                 h["atc"] = atc_hookup(b, false);
                 h["atcDiy"] = atc_hookup(b, true);
             }
@@ -3871,11 +3952,64 @@ mod tests {
         }
         assert_eq!(full, 16);
         let only: Vec<&Value> = boards().iter().filter(|b| b["only"] == true).collect();
-        assert_eq!(only.len(), 1);
+        assert_eq!(only.len(), 2);
         assert_eq!(only[0]["id"], "yy-600d");
+        assert_eq!(only[1]["id"], "vevor-at1-2200x");
         let keys: BTreeSet<&str> = only[0]["hookups"].as_object().unwrap().keys().map(String::as_str).collect();
         assert_eq!(keys, BTreeSet::from(["lathe", "latheHand"]));
         assert_eq!(only[0]["hookups"]["lathe"]["notes"][0]["k"], "wr.n.yy.hot");
+    }
+
+    /// VEVOR-Umrichter: X4/COM nur am Relais-Kontakt, VL1/COM nur am Trennwandler – nie direkt am CNC-Board.
+    /// Ohne eigenen Ein/Aus-Ausgang (Shields, DLC32) kein Plan.
+    #[test]
+    fn vevor_vfd_never_touches_the_board() {
+        let (mut full, mut none) = (Vec::new(), Vec::new());
+        for b in boards().iter().filter(|b| b["only"] != true && b["maker"] != "Ruida") {
+            let h = &b["hookups"]["vevorSp"];
+            let id = txt(b, "id");
+            if !h["unavailable"].is_null() {
+                assert_eq!(h["unavailable"], "wr.u.vevor", "{id}");
+                none.push(id);
+                continue;
+            }
+            full.push(id);
+            let mut to: Vec<String> = items(&of(h, "at1")[0]["wires"]).iter().map(|w| format!("{}>{}", txt(w, "from"), txt(w, "to"))).collect();
+            to.sort_unstable();
+            assert_eq!(to, ["COM>@iso.OUT−", "COM>@srel.11", "VL1>@iso.OUT+", "X4>@srel.14"], "{id}");
+            for p in items(&h["parts"]).iter().filter(|p| p["kind"] != "at1") {
+                for w in items(&p["wires"]) {
+                    let (from, to) = (txt(w, "from"), txt(w, "to"));
+                    let bad = ["@at1", "@srel.11", "@srel.14", "@iso.OUT"].iter().any(|x| to.starts_with(x));
+                    assert!(!["11", "14", "OUT+", "OUT−"].contains(&from) && !bad, "{id}: {from} -> {to}");
+                }
+            }
+            assert_eq!(h["notes"][0]["k"], "wr.n.at1.hot", "{id}");
+            let set = strs(&h["settings"]);
+            assert!(set.contains(&"P10=2") && set.contains(&"P11=2"), "{id}");
+            assert!(!set.iter().any(|x| x.contains(" 2000=100%") || *x == "$30"), "{id}: {set:?}");
+            assert!(set.iter().any(|x| *x == "$30=24000" || x.contains(" 24000=100%")), "{id}: {set:?}");
+        }
+        none.sort_unstable();
+        assert_eq!(none, ["cnc-shield-v3", "mks-dlc32-max", "mks-dlc32-v21", "nano-shield-v4"]);
+        assert_eq!(full.len(), 12);
+        // Gerät selbst: Netz an L/N, Spindel 1/2/3 an U/V/W und 4 an GND, vom Board nur Relais-Kontakt und Trennwandler
+        let d = board("vevor-at1-2200x");
+        let keys: BTreeSet<&str> = d["hookups"].as_object().unwrap().keys().map(String::as_str).collect();
+        assert_eq!(keys, BTreeSet::from(["vevorSp"]));
+        let h = &d["hookups"]["vevorSp"];
+        let mut all: Vec<String> = Vec::new();
+        for p in items(&h["parts"]) {
+            for w in items(&p["wires"]) {
+                all.push(format!("{}.{}>{}", txt(p, "id"), txt(w, "from"), txt(w, "to")));
+            }
+        }
+        all.sort_unstable();
+        assert_eq!(all, ["iso.OUT+>ctl.VL1", "iso.OUT−>ctl.COM", "nvr.1>main.L", "nvr.2>main.N", "spm.1>main.U", "spm.2>main.V", "spm.3>main.W", "spm.4>main.GND", "srel.11>ctl.COM", "srel.14>ctl.X4"]);
+        let set = strs(&h["settings"]);
+        for p in ["P01=400", "P06=400", "P07=333", "P10=2", "P11=2", "P65=1"] {
+            assert!(set.contains(&p), "{p}");
+        }
     }
 
     /// Drehbank-Achsen: jedes GRBL-Board hat X und Z mit Endschalter und Netzteil, nie Y
