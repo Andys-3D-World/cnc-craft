@@ -130,30 +130,6 @@ mod jobtext;
 #[path = "../../src-tauri/src/editmath.rs"]
 #[allow(dead_code)]
 mod editmath;
-/// nur für die Tests von editmath.rs (dort `crate::ornament::exact_diff`): dieselbe Zahlenprüfung wie in der App
-#[cfg(test)]
-mod ornament {
-    use serde_json::Value;
-    pub(crate) fn exact_diff(a: &Value, b: &Value, at: &str) -> Option<String> {
-        match (a, b) {
-            (Value::Number(x), Value::Number(y)) => {
-                let (x, y) = (x.as_f64().unwrap_or(f64::NAN), y.as_f64().unwrap_or(f64::NAN));
-                ((x - y).abs() > 1e-9 * (1.0 + x.abs())).then(|| format!("{at}: {x} vs {y}"))
-            }
-            (Value::Array(x), Value::Array(y)) => {
-                if x.len() != y.len() {
-                    return Some(format!("{at}: {} vs {} entries", x.len(), y.len()));
-                }
-                x.iter().zip(y).enumerate().find_map(|(k, (p, q))| exact_diff(p, q, &format!("{at}[{k}]")))
-            }
-            (Value::Object(x), Value::Object(y)) => x
-                .keys()
-                .chain(y.keys())
-                .find_map(|k| exact_diff(x.get(k).unwrap_or(&Value::Null), y.get(k).unwrap_or(&Value::Null), &format!("{at}.{k}"))),
-            _ => (a != b).then(|| format!("{at}: {a} vs {b}")),
-        }
-    }
-}
 
 mod edit;
 mod gearwin;
