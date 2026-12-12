@@ -5,6 +5,8 @@
 //! Laser-Ebenen, Plasma-Schnitte, Arc Fitting … liegen dort unter denselben Schlüsseln wie im localStorage
 //! (`cnc_craft_tool_library` …). Fehlt die Datei, gelten die Werte ab Werk (wie bei einer frischen App).
 //! Zum Ausprobieren eine andere Datei: Umgebungsvariable `CNC_CRAFT_SETTINGS=/pfad/settings.json`.
+//! Änderungen, die man im Probestück macht (Bibliothek, Einrichten), liegen in dessen eigener Datei (natstore.rs) und
+//! gelten über den Werten der App (`load`); `load_app` liest nur die App.
 use serde_json::Value;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -46,8 +48,22 @@ pub fn app_dir() -> Option<PathBuf> {
 }
 
 impl Settings {
-    /// Die Datei der App (oder CNC_CRAFT_SETTINGS); ohne Datei: Werte ab Werk
+    /// Werte der App mit den Änderungen des Probestücks darüber (natstore.rs)
     pub fn load() -> Self {
+        let mut s = Self::load_app();
+        s.overlay(&crate::natstore::Store::load());
+        s
+    }
+
+    /// Eigene Werte des Probestücks über die der App legen (gleiche Schlüssel)
+    pub fn overlay(&mut self, own: &crate::natstore::Store) {
+        for (k, v) in own.entries() {
+            self.data.insert(k.clone(), v.clone());
+        }
+    }
+
+    /// Nur die Datei der App (oder CNC_CRAFT_SETTINGS); ohne Datei: Werte ab Werk
+    pub fn load_app() -> Self {
         let path = std::env::var_os("CNC_CRAFT_SETTINGS").map(PathBuf::from).or_else(|| app_dir().map(|d| d.join(FILE)));
         match path {
             Some(p) => Self::read(p),
@@ -125,6 +141,19 @@ mod tests {
         assert!(matches!(broken.source, Source::Broken(..)));
         let other = Settings::read(tmp("other", r#"{"format":"x","data":{"a":"b"}}"#));
         assert!(matches!(other.source, Source::Broken(..)) && other.get("a").is_none());
+    }
+
+    #[test]
+    fn own_values_of_the_trial_piece_lie_over_the_app() {
+        let p = tmp("overlay", r#"{"format":"cnc-craft-settings","version":1,"saved":"x","data":{"a":"app","b":"app"}}"#);
+        let mut s = Settings::read(p.clone());
+        let mut own = crate::natstore::Store::at(p.with_file_name("own.json"));
+        own.set("b", "own".into());
+        own.set("c", "own".into());
+        s.overlay(&own);
+        assert_eq!((s.get("a").as_deref(), s.get("b").as_deref(), s.get("c").as_deref()), (Some("app"), Some("own"), Some("own")));
+        // die Datei der App bleibt, wie sie war
+        assert!(std::fs::read_to_string(&p).unwrap().contains(r#""b":"app""#));
     }
 
     #[test]

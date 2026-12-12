@@ -15,6 +15,8 @@
 //! Start: `npm run native` (oder `cd native && cargo run --release -- [Datei.cncc]`).
 //! Messen: `CNC_NATIVE_BENCH=400000 cargo run --release` legt 400 000 Linienstücke an, verschiebt die Ansicht 300 Bilder lang
 //! und schreibt die Zeiten in die Konsole.
+// boards.rs (Anschlusspläne) baut große json!-Werte – wie in src-ui/lib.rs
+#![recursion_limit = "512"]
 
 #[path = "../../src-tauri/src/gcodesim.rs"]
 #[allow(dead_code)]
@@ -296,6 +298,26 @@ mod cycles;
 #[path = "../../src-tauri/src/softlimits.rs"]
 #[allow(dead_code)]
 mod softlimits;
+// Bibliothek (libdata.rs): Drehmeißel, Fusion-360-Bibliotheken, ZIP – dieselben Rechnungen wie die App
+#[path = "../../src-tauri/src/lathe.rs"]
+#[allow(dead_code)]
+mod lathe;
+#[path = "../../src-wasm/latheset.rs"]
+#[allow(dead_code)]
+mod latheset;
+#[path = "../../src-tauri/src/fusiontools.rs"]
+#[allow(dead_code)]
+mod fusiontools;
+#[path = "../../src-wasm/zipread.rs"]
+#[allow(dead_code)]
+mod zipread;
+#[path = "../../src-wasm/lathepresets.rs"]
+#[allow(dead_code)]
+mod lathepresets;
+// Einrichten → Anschlüsse (setuptab.rs): Boards und Anschlusspläne der App
+#[path = "../../src-ui/boards.rs"]
+#[allow(dead_code)]
+mod boards;
 
 mod edit;
 mod editcmd;
@@ -320,6 +342,10 @@ mod import;
 mod mach;
 mod machtab;
 mod jobtab;
+mod libdata;
+mod libtab;
+mod setuptab;
+mod natstore;
 mod project;
 mod run;
 mod runui;
@@ -348,6 +374,7 @@ pub const KEYS: &[&str] = &[
     "nat.gc.refuse", "nat.gc.settings", "nat.gc.noSettings",
     "nat.gc.badSettings",
     "nat.run.reload", "nat.run.grblOnly", "nat.run.notIdle", "nat.run.toolChange", "nat.run.limitsApp",
+    "nat.lib.note", "nat.lib.reset", "nat.lib.resetTip", "nat.lib.saveErr", "nat.setup.hwTip", "nat.setup.note",
 ];
 
 fn main() -> eframe::Result {
@@ -407,6 +434,10 @@ struct App {
     text: textwin::TextWin,
     /// geladener Job und ein Start, der gerade vorbereitet wird (run.rs)
     runner: run::Runner,
+    /// Seite „Bibliothek“ (libtab.rs)
+    lib: libtab::LibTab,
+    /// Seite „Einrichten“ (setuptab.rs)
+    setup: setuptab::SetupTab,
 }
 
 impl App {
@@ -449,6 +480,8 @@ impl App {
             edw: editwin::EdWin::new(),
             text: textwin::TextWin::default(),
             runner: run::Runner::default(),
+            lib: libtab::LibTab::default(),
+            setup: setuptab::SetupTab::default(),
         };
         if let Some(n) = std::env::var("CNC_NATIVE_BENCH").ok().and_then(|v| v.parse::<usize>().ok()) {
             app.bench_fill(n);
