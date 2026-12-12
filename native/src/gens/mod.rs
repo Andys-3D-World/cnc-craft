@@ -15,16 +15,20 @@ pub mod boxgen;
 pub mod boxkit;
 pub mod candy_holder;
 pub mod divider;
+pub mod family;
 pub mod fold_box;
 pub mod shape_box;
 pub mod shelf;
 pub mod hinge;
 pub mod joint;
 pub mod mandala;
+pub mod orn;
 pub mod own;
 pub mod puzzle;
 pub mod qr;
 pub mod scale;
+pub mod shadow_box;
+pub mod slot_orn;
 pub mod smallpart;
 pub mod vent;
 
@@ -151,6 +155,10 @@ pub fn all() -> Vec<Box<dyn Generator>> {
         Box::new(smallpart::Small::new("label")),
         Box::new(smallpart::Small::new("keychain")),
         Box::new(smallpart::Small::new("frame")),
+        Box::new(orn::Ornament::default()),
+        Box::new(slot_orn::SlotOrnament::default()),
+        Box::new(shadow_box::ShadowBox::default()),
+        Box::new(family::Family::default()),
     ]
 }
 

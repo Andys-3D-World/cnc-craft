@@ -129,6 +129,13 @@ mod candyholder;
 #[path = "../../src-tauri/src/slotparts.rs"]
 #[allow(dead_code)]
 mod slotparts;
+// Deko (Schattenbox, Familien-Schmuck, Testkarte): Rechnungen aus der App
+#[path = "../../src-tauri/src/shadowbox.rs"]
+#[allow(dead_code)]
+mod shadowbox;
+#[path = "../../src-tauri/src/familydeco.rs"]
+#[allow(dead_code)]
+mod familydeco;
 #[path = "../../src-ui/themes.rs"]
 #[allow(dead_code)]
 mod themes;
