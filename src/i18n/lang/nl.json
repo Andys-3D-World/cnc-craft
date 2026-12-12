@@ -8750,5 +8750,9 @@
   "nat.gc.refuse": "Geen G-code: de proefversie kan dit nog niet ({what}). Maak deze G-code in de normale app.",
   "nat.gc.settings": "Gereedschappen en instellingen uit de normale app: {p}",
   "nat.gc.noSettings": "Geen instellingen van de normale app gevonden – de fabriekswaarden worden gebruikt.",
-  "nat.gc.badSettings": "De instellingen van de normale app konden niet worden gelezen ({e}): {p} – de fabriekswaarden worden gebruikt."
+  "nat.gc.badSettings": "De instellingen van de normale app konden niet worden gelezen ({e}): {p} – de fabriekswaarden worden gebruikt.",
+  "nat.date.months": "januari,februari,maart,april,mei,juni,juli,augustus,september,oktober,november,december",
+  "nat.date.long": "{d} {m} {y}",
+  "nat.date.iso": "JJJJ-MM-DD",
+  "nat.birth.noImages": "Eigen afbeeldingen werken nog niet in de proefversie – gebruik daarvoor de normale app."
 }

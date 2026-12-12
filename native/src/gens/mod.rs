@@ -11,6 +11,7 @@
 //! Formen entstehen wie `createPolyline` in src/shapeTransform.ts (Welt-Pixel = mm × 2, Y nach oben), jedes Teil als
 //! eigene Gruppe, auf Laser-Betten mit der stärksten Linien-Ebene, danach ausgewählt.
 pub mod birdhouse;
+pub mod birth_letter;
 pub mod boxgen;
 pub mod boxkit;
 pub mod candy_holder;
@@ -155,6 +156,7 @@ pub fn all() -> Vec<Box<dyn Generator>> {
         Box::new(smallpart::Small::new("frame")),
         Box::new(letter_topper::LetterTopper::default()),
         Box::new(word_tiles::WordTiles::default()),
+        Box::new(birth_letter::BirthLetter::default()),
     ]
 }
 
