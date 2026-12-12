@@ -183,6 +183,62 @@ impl Project {
         best.and_then(|(l, _)| l.get("id")).and_then(|v| v.as_str()).map(String::from)
     }
 
+    /// Laser-Ebene mit diesem Namen in der Datei holen und auf die Werte setzen, sonst anlegen (ensure_layer in
+    /// src-ui/mtinsert.rs mit updateLayer/addLayer aus src/laserLayers.ts). Gibt die Kennung. Neue Ebenen bekommen die erste
+    /// freie Farbe und eine Kennung „L“ + 6 Zeichen; ohne Zeitstempel/Gerät (das Probestück gleicht nicht ab).
+    pub fn ensure_layer(&mut self, name: &str, data: &Map<String, Value>, seed: &mut u64) -> String {
+        if !self.data.get("laserLayers").is_some_and(Value::is_array) {
+            self.data.insert("laserLayers".into(), Value::Array(Vec::new()));
+        }
+        let Some(Value::Array(list)) = self.data.get_mut("laserLayers") else { unreachable!() };
+        ensure_layer_in(list, name, data, seed)
+    }
+}
+
+/// Farben neuer Ebenen (LAYER_COLORS in src/laserLayers.ts)
+pub const LAYER_COLORS: [&str; 12] = ["#ff4040", "#3d8bff", "#2ecc71", "#ffb020", "#c06bff", "#00d0e0", "#ff6ec7", "#a0d911", "#ff8a3d", "#8a8fff", "#e0e0e0", "#b08960"];
+
+/// ensureLayer auf einer Ebenen-Liste: gleicher Name -> `{...alt, ...data, id}` geprüft (updateLayer), sonst
+/// `{name, ...data, color, id}` geprüft anhängen (addLayer)
+pub fn ensure_layer_in(list: &mut Vec<Value>, name: &str, data: &Map<String, Value>, seed: &mut u64) -> String {
+    let sanitize = |m: Map<String, Value>| crate::layercuts::laser_sanitize(&Value::Object(m));
+    if let Some(i) = list.iter().position(|l| l.get("name").and_then(Value::as_str) == Some(name)) {
+        let id = list[i].get("id").cloned().unwrap_or(Value::Null);
+        let mut m = list[i].as_object().cloned().unwrap_or_default();
+        for (k, v) in data {
+            m.insert(k.clone(), v.clone());
+        }
+        m.insert("id".into(), id);
+        list[i] = sanitize(m);
+        return list[i].get("id").and_then(Value::as_str).unwrap_or("").to_string();
+    }
+    let used = |c: &str| list.iter().any(|l| l.get("color").and_then(Value::as_str) == Some(c));
+    let color = data
+        .get("color")
+        .and_then(Value::as_str)
+        .filter(|c| !c.is_empty())
+        .map(String::from)
+        .or_else(|| LAYER_COLORS.iter().find(|c| !used(c)).map(|c| c.to_string()))
+        .unwrap_or_else(|| LAYER_COLORS[list.len() % LAYER_COLORS.len()].to_string());
+    let id = loop {
+        let id = format!("L{}", &crate::edit::new_id(seed)[..6]);
+        if !list.iter().any(|l| l.get("id").and_then(Value::as_str) == Some(id.as_str())) {
+            break id;
+        }
+    };
+    let mut m = Map::new();
+    m.insert("name".into(), name.into());
+    for (k, v) in data {
+        m.insert(k.clone(), v.clone());
+    }
+    m.insert("color".into(), color.into());
+    m.insert("id".into(), id.clone().into());
+    list.push(sanitize(m));
+    id
+}
+
+impl Project {
+
     /// Text zum Speichern
     pub fn to_text(&self) -> String {
         let mut d = self.data.clone();
@@ -397,5 +453,56 @@ mod tests {
         let s = now_iso();
         assert_eq!(s.len(), 24, "{s}");
         assert!(s.ends_with('Z') && s.as_bytes()[10] == b'T', "{s}");
+    }
+
+    fn data(v: Value) -> Map<String, Value> {
+        v.as_object().cloned().unwrap()
+    }
+
+    #[test]
+    fn ensure_layer_adds_a_checked_layer_with_the_first_free_colour() {
+        let mut p = Project::parse(&proj(r##","laserLayers":[{"id":"L1","name":"Engrave","color":"#ff4040","mode":"fill","power":30}]"##)).ok().unwrap();
+        let mut seed = 7;
+        let id = p.ensure_layer("Card text", &data(json!({ "mode": "line", "power": 20, "speed": 2000, "passes": 1 })), &mut seed);
+        assert!(id.starts_with('L') && id.len() == 7 && id != "L1", "{id}");
+        let list = p.data["laserLayers"].as_array().unwrap();
+        assert_eq!(list.len(), 2);
+        let l = &list[1];
+        assert_eq!((l["name"].as_str(), l["id"].as_str(), l["color"].as_str()), (Some("Card text"), Some(id.as_str()), Some("#3d8bff")));
+        assert_eq!((l["mode"].as_str(), l["power"].as_f64(), l["speed"].as_f64(), l["passes"].as_f64()), (Some("line"), Some(20.0), Some(2000.0), Some(1.0)));
+        // geprüft wie sanitize(): alle Felder da, Werte geklemmt
+        assert_eq!((l["interval"].as_f64(), l["air"].as_bool(), l["fillKind"].as_str()), (Some(0.1), Some(false), Some("lines")));
+        // gleiche Eingabe, gleiche Kennung (keine Zufallszahl)
+        let mut q = Project::parse(&proj(r##","laserLayers":[{"id":"L1","name":"Engrave","color":"#ff4040","mode":"fill","power":30}]"##)).ok().unwrap();
+        assert_eq!(q.ensure_layer("Card text", &data(json!({ "mode": "line" })), &mut 7), id);
+    }
+
+    #[test]
+    fn ensure_layer_updates_a_layer_of_the_same_name_and_keeps_its_id_and_colour() {
+        let mut p = Project::parse(&proj(r##","laserLayers":[{"id":"a","name":"Cut","color":"#00d0e0","mode":"fill","power":30,"speed":500,"notes":"mine"}]"##)).ok().unwrap();
+        let id = p.ensure_layer("Cut", &data(json!({ "mode": "line", "power": 150, "speed": 300, "passes": 1, "air": true })), &mut 1);
+        assert_eq!(id, "a");
+        let list = p.data["laserLayers"].as_array().unwrap();
+        assert_eq!(list.len(), 1);
+        let l = &list[0];
+        assert_eq!((l["mode"].as_str(), l["power"].as_f64(), l["speed"].as_f64(), l["air"].as_bool()), (Some("line"), Some(100.0), Some(300.0), Some(true)));
+        assert_eq!((l["color"].as_str(), l["notes"].as_str()), (Some("#00d0e0"), Some("mine")));
+    }
+
+    #[test]
+    fn ensure_layer_makes_the_list_and_cycles_colours_when_all_are_used() {
+        let mut p = Project::parse(&proj("")).ok().unwrap();
+        let mut seed = 3;
+        let ids: Vec<String> = (0..13).map(|i| p.ensure_layer(&format!("n{i}"), &Map::new(), &mut seed)).collect();
+        let list = p.data["laserLayers"].as_array().unwrap();
+        assert_eq!(list.len(), 13);
+        let colors: Vec<&str> = list.iter().map(|l| l["color"].as_str().unwrap()).collect();
+        assert_eq!(&colors[..12], &LAYER_COLORS[..]);
+        // alle zwölf vergeben: LAYER_COLORS[Anzahl % 12]
+        assert_eq!(colors[12], LAYER_COLORS[0]);
+        let mut u = ids.clone();
+        u.sort();
+        u.dedup();
+        assert_eq!(u.len(), 13, "ids must differ: {ids:?}");
     }
 }

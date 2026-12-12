@@ -33,7 +33,7 @@ fn motif_key(m: &str) -> String {
 }
 
 /// wie slice(0, n) im Fenster (UTF-16-Einheiten)
-fn cut16(s: &str, n: usize) -> String {
+pub fn cut16(s: &str, n: usize) -> String {
     let u: Vec<u16> = s.encode_utf16().take(n).collect();
     String::from_utf16_lossy(&u)
 }
