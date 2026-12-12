@@ -121,6 +121,18 @@ const CASES: Case[] = [
     circle("z2", 55, 30, 10, "outside", { keepOut: true }), poly("z3", rectPts(70, 20, 80, 40), true, "outside", { keepOut: { height: "x", margin: -1 } })]) },
   { name: "laser-keep-out", lang: "en", settings: {}, project: project("laser", [
     poly("k5", rectPts(10, 10, 40, 40), true, "outside", { laserLayerId: "L1" }), poly("z4", rectPts(50, 10, 60, 40), true, "outside", { keepOut: { height: 10, margin: 2 } })]) },
+  // post-processors (only the saved file; "To machine" stays GRBL in mm) and inches
+  { name: "mill-post-linuxcnc-table", lang: "en", settings: { ...custom, cnc_craft_post: JSON.stringify({ id: "linuxcnc", inch: false, toolTable: true }), cnc_craft_probe: JSON.stringify({ drOn: 1, drMin: 1 }) },
+    project: project("mill", [rectOut, circle("p1", 130, 50, 8, "pocket", { toolId: "a2" }), circle("p2", 30, 100, 10, "outside")]) },
+  { name: "mill-post-mach3-pause-de", lang: "de", settings: { cnc_craft_tool_library: ownTools, cnc_craft_active_tool_id: "a1", cnc_craft_post: JSON.stringify({ id: "mach3", toolTable: false }) },
+    project: project("mill", [rectOut, circle("p3", 130, 50, 8, "inside", { toolId: "a2" })]) },
+  { name: "mill-post-mach4-inch", lang: "en", settings: { ...rack, cnc_craft_post: JSON.stringify({ id: "mach4", inch: true, toolTable: true }) },
+    project: project("mill", [rectOut, circle("p4", 130, 50, 8, "pocket", { toolId: "a2" })]) },
+  { name: "mill-grbl-inch", lang: "en", settings: { cnc_craft_post: JSON.stringify({ id: "grbl", inch: true }), cnc_craft_arc_fit: JSON.stringify({ on: true, tol: 0.01 }) },
+    project: project("mill", [circle("p5", 60, 50, 20, "outside", { millingDepth: -3 }), poly("p6", [pt(5, 5), pt(60, 25), pt(90, 10)], false, "on-line", { millingDepth: -1 })]) },
+  { name: "mill-post-unknown-id", lang: "en", settings: { cnc_craft_post: JSON.stringify({ id: "nope", inch: "yes" }) }, project: project("mill", [rectOut]) },
+  { name: "laser-post-ignored", lang: "en", settings: { cnc_craft_post: JSON.stringify({ id: "mach3", inch: true }) }, project: project("laser", [
+    poly("p7", rectPts(10, 10, 40, 40), true, "outside", { laserLayerId: "L1" })]) },
 ];
 
 // ------------------------------------------------------------------ one case in this process
@@ -194,7 +206,17 @@ async function runCase(c: Case) {
   const { withPost } = await import("../../src/post/postExport.ts");
   const cam = await import("../../src/cam.ts");
   const made = await withPost(() => cam.generateGcodeFull(shapes));
-  return { gcode: made.gcode, warnings: made.warnings, notes: made.notes, none: made.none, sections: made.sectionTools.length };
+  // "To machine" and the simulation: the same without the post-processor (recorded only when it differs)
+  const plain = await cam.generateGcodeFull(shapes);
+  // the saved file (exportGcodeToFile): the text for the chosen controller and what it logs
+  const PE = await import("../../src/post/postExport.ts");
+  const fileLog: string[] = [];
+  const file = made.gcode ? await PE.postedText(made.gcode, s => fileLog.push(s)) : null;
+  return {
+    gcode: made.gcode, warnings: made.warnings, notes: made.notes, none: made.none, sections: made.sectionTools.length,
+    ...(plain.gcode !== made.gcode ? { machine: plain.gcode } : {}), ...(file !== made.gcode ? { file } : {}), fileLog,
+    fileName: PE.postFileName("cnc-auftrag.gcode"), exts: PE.postExtensions(),
+  };
 }
 
 const at = process.argv.indexOf("--case");

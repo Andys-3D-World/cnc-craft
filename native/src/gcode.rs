@@ -16,7 +16,7 @@ use crate::project::{is_back, Project, MM_TO_PX};
 use crate::settings::Settings;
 use crate::texts::Texts;
 use crate::{cutdata, gcodefinish, gcodelines, jobtext, jsmath, keepout, lasergcode, laserjob, layercuts, magazine, millgcode, milljob};
-use crate::{plasmagcode, plasmajob, shapes, stockgrid, twosided};
+use crate::{plasmagcode, plasmajob, posts, shapes, stockgrid, twosided};
 use serde_json::{json, Map, Number, Value};
 use unicode_normalization::UnicodeNormalization;
 
@@ -31,8 +31,6 @@ pub enum Refusal {
     TwoSided,
     /// Bildgravur: die Bilder rastert die App im Fenster
     Images,
-    /// andere Steuerung als GRBL oder Zoll (Post-Prozessor): Name
-    Post(String),
     /// eine Datei je Werkzeug
     Split,
 }
@@ -45,10 +43,20 @@ impl Refusal {
             Refusal::Rotary => tx.t("rot.title"),
             Refusal::TwoSided => tx.t("two.title"),
             Refusal::Images => tx.t("eng.title"),
-            Refusal::Post(name) => format!("{}: {name}", tx.t("post.label")),
             Refusal::Split => tx.t("post.toolsFiles"),
         }
     }
+}
+
+/// „G-Code speichern“: G-Code und Hinweise (made, neutral), Text für die Datei, Meldungen des Post-Prozessors,
+/// vorgeschlagener Name und Endungen
+#[derive(Debug, Clone)]
+pub struct FileOut {
+    pub made: Made,
+    pub text: Option<String>,
+    pub log: Vec<String>,
+    pub name: String,
+    pub exts: Vec<String>,
 }
 
 /// Ergebnis wie GcodeResult in cam.ts
@@ -63,8 +71,142 @@ pub struct Made {
     pub sections: usize,
 }
 
-/// Steuerungen mit eigenem Format (src-wasm/posts.rs, rewrite: true) – nur GRBL schreibt den Text unverändert
-const REWRITE_POSTS: [(&str, &str); 3] = [("linuxcnc", "LinuxCNC"), ("mach3", "Mach3"), ("mach4", "Mach4")];
+/// Einstellung „Datei für Steuerung“ (loadPostSetting in post/postSetting.ts): gilt nur für die gespeicherte Datei
+#[derive(Debug, Clone)]
+pub struct PostSetting {
+    pub id: String,
+    pub inch: bool,
+    pub tool_table: bool,
+    /// eine Datei je Werkzeug
+    pub split: bool,
+}
+
+impl PostSetting {
+    pub fn load(st: &Settings) -> PostSetting {
+        let mut p = PostSetting { id: posts::DEFAULT_POST.into(), inch: false, tool_table: true, split: false };
+        let Some(o) = st.get("cnc_craft_post").map(|r| if r.is_empty() { "{}".to_string() } else { r }).and_then(|r| serde_json::from_str::<Value>(&r).ok()) else {
+            return p;
+        };
+        if let Some(id) = o.get("id").and_then(Value::as_str) {
+            p.id = str_of(&post_by_id(id), "id").unwrap_or(posts::DEFAULT_POST).to_string();
+        }
+        let flag = |k: &str| o.get(k).and_then(Value::as_bool);
+        p.inch = flag("inch").unwrap_or(p.inch);
+        p.tool_table = flag("toolTable").unwrap_or(p.tool_table);
+        p.split = flag("split").unwrap_or(p.split);
+        p
+    }
+}
+
+/// In der App erreicht die Einstellung der Steuerung den Fräs-Auftrag NICHT (Stand 12.12.2026): exportGcodeToFile ruft
+/// `withPost(() => generateGcodeFull(…))`, generateGcodeFull rechnet aber erst nach der Warteschlange (gcodeQueue.then), wenn
+/// withPost postCtx schon zurückgesetzt hat. Folge in der App: LinuxCNC/Mach mit Werkzeug-Tabelle speichert nichts
+/// („Werkzeug ohne Nummer“, post.err.noTool), mit Pause bleiben Magazin-M6 und Nachmess-Halte drin. Das Probestück macht
+/// dieselbe Datei wie die App (Zwillinge); wird die App repariert: auf true setzen und die Zwillinge neu schreiben.
+const POST_CTX_REACHES_JOB: bool = false;
+
+/// Eintrag der Steuerung (postById): unbekannt = die erste (GRBL)
+fn post_by_id(id: &str) -> Value {
+    let all = posts::posts().ok().and_then(|v| v.as_array().cloned()).unwrap_or_default();
+    all.iter().find(|p| str_of(p, "id") == Some(id)).or(all.first()).cloned().unwrap_or(Value::Null)
+}
+
+/// Die gewählte Steuerung für diesen Auftrag (activePost): Laser und Plasma schreiben immer GRBL in mm
+#[derive(Debug, Clone)]
+pub struct ActivePost {
+    pub def: Value,
+    pub inch: bool,
+    pub tool_table: bool,
+    /// GRBL in mm: der Text bleibt, wie er ist
+    pub plain: bool,
+}
+
+impl ActivePost {
+    pub fn of(st: &Settings, router: bool) -> ActivePost {
+        let set = PostSetting::load(st);
+        let def = post_by_id(if router { &set.id } else { posts::DEFAULT_POST });
+        let has_table = def.get("hasToolTable") == Some(&Value::Bool(true));
+        let rewrite = def.get("rewrite") == Some(&Value::Bool(true));
+        let inch = router && set.inch;
+        ActivePost { tool_table: has_table && set.tool_table && !set.split, plain: !rewrite && !inch, inch, def }
+    }
+    fn rewrite(&self) -> bool {
+        self.def.get("rewrite") == Some(&Value::Bool(true))
+    }
+    fn name(&self) -> String {
+        str_of(&self.def, "name").unwrap_or("").to_string()
+    }
+    /// Endung der Datei ohne Punkt
+    pub fn ext(&self) -> String {
+        str_of(&self.def, "ext").unwrap_or("gcode").to_string()
+    }
+    /// Dateiname mit der Endung der Steuerung (postFileName)
+    pub fn file_name(&self, name: &str) -> String {
+        if self.plain {
+            return name.to_string();
+        }
+        // name.replace(/\.[^./\\]+$/, "")
+        let stem = match name.rfind('.') {
+            Some(i) if i + 1 < name.len() && !name[i + 1..].contains(['/', '\\']) => &name[..i],
+            _ => name,
+        };
+        format!("{stem}.{}", self.ext())
+    }
+    /// Endungen im Speichern-Dialog, die der Steuerung zuerst (postExtensions)
+    pub fn extensions(&self) -> Vec<String> {
+        let ext = self.ext();
+        std::iter::once(ext.clone()).chain(EXTENSIONS.iter().filter(|e| **e != ext).map(|e| e.to_string())).collect()
+    }
+}
+
+/// Text für die Datei (postedText in post/postExport.ts): Some = speichern, None = nicht (der Grund steht in `log`)
+pub fn posted_text(neutral: &str, p: &ActivePost, tx: &Texts, log: &mut Vec<String>) -> Option<String> {
+    if p.plain {
+        return Some(neutral.to_string());
+    }
+    let unit = if p.inch { "inch" } else { "mm" };
+    let name = p.name();
+    let note = |key: &str, v: &[(&str, String)]| jobtext::ascii(&tp(tx, key, v));
+    let mut info = vec![note("post.gc.head", &[("name", name.clone()), ("unit", unit.into())]), note("post.gc.untested", &[])];
+    if p.inch {
+        info.push(note("post.gc.commentsMm", &[]));
+    }
+    if p.rewrite() {
+        info.push(note(if p.tool_table { "post.gc.table" } else { "post.gc.pause" }, &[]));
+    }
+    for k in p.def.get("fileNotes").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]) {
+        info.push(note(k.as_str().unwrap_or(""), &[]));
+    }
+    let def: crate::postproc::PostDef = match serde_json::from_value(p.def.clone()) {
+        Ok(d) => d,
+        Err(_) => return None,
+    };
+    let o = crate::postproc::PostOptions { inch: p.inch, tool_table: p.tool_table, info: Some(info), inch_note: Some(note("post.gc.unitInch", &[])) };
+    let r = crate::postproc::post_process(neutral, &def, &o);
+    if let Some(e) = &r.error {
+        let msg = tp(tx, &format!("post.err.{}", e.code), &[("name", name), ("line", e.line.to_string()), ("text", e.text.clone())]);
+        log.push(format!("{} {msg}", tx.raw("log.error")));
+        return None;
+    }
+    let chk = crate::pathcheck::same_path(neutral, &r.gcode, p.inch, 0.02);
+    if !chk.ok {
+        let file = tx.raw(if chk.in_posted { "post.inPosted" } else { "post.inNeutral" });
+        let msg = tp(tx, "post.verifyFail", &[("name", name), ("why", chk.why.clone()), ("line", chk.line.to_string()), ("file", file)]);
+        log.push(format!("{} {msg}", tx.raw("log.error")));
+        return None;
+    }
+    if let Ok(o) = serde_json::from_value::<crate::gcodelint::LintOptions>(json!({ "kind": "mill" })) {
+        let issues = crate::gcodelint::lint_gcode(&r.gcode, &o);
+        if let Some(first) = issues.as_array().and_then(|a| a.first()) {
+            let n = issues.as_array().map_or(0, Vec::len);
+            let f = |k: &str| first.get(k).map(jobtext::js_string).unwrap_or_default();
+            log.push(tp(tx, "job.lintWarn", &[("n", n.to_string()), ("line", f("line")), ("text", f("text")), ("rule", f("rule"))]));
+        }
+    }
+    log.push(tp(tx, "post.done", &[("name", name.clone()), ("unit", unit.into()), ("dev", jsmath::to_fixed(chk.max_dev, 4))]));
+    log.push(format!("{} {}", tx.raw("log.warning"), tp(tx, if p.rewrite() { "post.warnUntested" } else { "post.warnInch" }, &[("name", name)])));
+    Some(r.gcode)
+}
 
 // ------------------------------------------------------------------ Texte wie t()/tMm() der App
 
@@ -435,8 +577,28 @@ impl Job<'_> {
         self.tx.raw(key)
     }
 
-    /// Den G-Code des aktiven Bettes machen, wie „G-Code speichern“ in der App. Err = das kann das Probestück noch nicht
+    /// Den G-Code des aktiven Bettes machen, wie für „Zur Maschine“ und die Simulation (ohne Post-Prozessor).
+    /// Err = das kann das Probestück noch nicht
     pub fn make(&self) -> Result<Made, Refusal> {
+        self.make_with(false)
+    }
+
+    /// „G-Code speichern“ (exportGcodeToFile): G-Code für die gewählte Steuerung, Hinweise, Dateiname und Endungen.
+    /// Gespeichert wird nur, wenn `text` da ist (sonst steht der Grund in `log`)
+    pub fn file(&self, name: &str) -> Result<FileOut, Refusal> {
+        let mill = self.project.bed_mode(self.project.active) == "mill";
+        let made = self.make_with(true)?;
+        let ap = ActivePost::of(self.settings, mill);
+        let mut out = FileOut { name: ap.file_name(name), exts: ap.extensions(), log: vec![], text: None, made };
+        let Some(neutral) = out.made.gcode.clone() else { return Ok(out) };
+        if PostSetting::load(self.settings).split && out.made.sections > 1 {
+            return Err(Refusal::Split);
+        }
+        out.text = posted_text(&neutral, &ap, self.tx, &mut out.log);
+        Ok(out)
+    }
+
+    fn make_with(&self, file: bool) -> Result<Made, Refusal> {
         let p = self.project;
         let st = self.settings;
         let mode = p.bed_mode(p.active).to_string();
@@ -444,17 +606,14 @@ impl Job<'_> {
         if !(mill || laser || plasma) {
             return Err(Refusal::Mode(mode));
         }
-        // Steuerung (post/postSetting.ts): nur Fräse; GRBL in mm schreibt den Text unverändert
-        let post = stored(st, "cnc_craft_post").filter(Value::is_object).unwrap_or(json!({}));
-        let split = mill && post.get("split") == Some(&Value::Bool(true));
-        if mill {
-            if let Some((_, name)) = REWRITE_POSTS.iter().find(|(id, _)| str_of(&post, "id") == Some(*id)) {
-                return Err(Refusal::Post(name.to_string()));
-            }
-            if post.get("inch") == Some(&Value::Bool(true)) {
-                return Err(Refusal::Post(self.t("post.unitInch")));
-            }
-        }
+        // Steuerung (withPost in post/postExport.ts): nur für die Datei; dann lässt die Fräse weg, was nur der eigene
+        // Sender kann (Nachmessen), und schreibt bei Werkzeug-Tabelle jedes Werkzeug mit Nummer – siehe POST_CTX_REACHES_JOB
+        let (foreign, table) = if file && POST_CTX_REACHES_JOB {
+            let ap = ActivePost::of(st, mill);
+            (ap.rewrite(), ap.rewrite() && ap.tool_table)
+        } else {
+            (false, false)
+        };
         let rotary_on = stored(st, "cnc_craft_rotary").and_then(|r| r.get("on").cloned()) == Some(Value::Bool(true));
         // zweiseitig: Bett-Einstellung, nur Fräse ohne Drehachse (activeSetup in twoSidedJob.ts)
         let two = mill && !rotary_on && p.bed_entry(p.active).and_then(|b| b.get("twoSided")).and_then(twosided::clean_setup).is_some_and(|s| s.on);
@@ -541,7 +700,7 @@ impl Job<'_> {
             .map(|raw| json!({ "raw": raw, "on": self.t("gc.vfdOn"), "off": self.t("gc.vfdOff"), "spinUp": self.t("gc.spinUp") }));
 
         // ---- der G-Code der Formen
-        let inner = self.inner(&mode, &used, &tools, &layers, &cuts, own.as_ref().and_then(|o| o.as_ref().ok()));
+        let inner = self.inner(&mode, &used, &tools, &layers, &cuts, own.as_ref().and_then(|o| o.as_ref().ok()), (foreign, table));
         let mut made = Made::default();
         let (mut g, sections) = match inner {
             Inner::No(why) if why == "only images" || why == "no shapes" => {
@@ -673,14 +832,12 @@ impl Job<'_> {
         made.gcode = g;
         if made.gcode.is_none() {
             made.none = if all_skipped { self.t("stock.allSkipped") } else { made.warnings.first().cloned().unwrap_or_else(|| self.t("gcw.noObjects")) };
-        } else if split && made.sections > 1 {
-            return Err(Refusal::Split);
         }
         Ok(made)
     }
 
     /// Der G-Code der Formen (innerGen in cam.ts)
-    fn inner(&self, mode: &str, shapes: &[Value], tools: &Lib, layers: &Lib, cuts: &Lib, own: Option<&gcodelines::Own>) -> Inner {
+    fn inner(&self, mode: &str, shapes: &[Value], tools: &Lib, layers: &Lib, cuts: &Lib, own: Option<&gcodelines::Own>, post: (bool, bool)) -> Inner {
         if shapes.is_empty() {
             return Inner::No("no shapes".into());
         }
@@ -774,10 +931,11 @@ impl Job<'_> {
             };
         }
         // Fräse (millJob in src/camJob.ts)
-        self.mill(&rest, images, tools)
+        self.mill(&rest, images, tools, post)
     }
 
-    fn mill(&self, rest: &[&Value], images: usize, tools: &Lib) -> Inner {
+    /// post = (foreign, toolTable) wie postCtx
+    fn mill(&self, rest: &[&Value], images: usize, tools: &Lib, (foreign, table): (bool, bool)) -> Inner {
         let st = self.settings;
         let tx = self.tx;
         const TEXTS: [&str; 37] = ["gc.unitMm", "gc.absolute", "gc.safeZ", "gc.tool", "gc.spindleOn", "gc.spinUp", "gc.feed", "gc.shape", "gc.tab", "gc.ramp",
@@ -802,8 +960,14 @@ impl Job<'_> {
         let (dr_on, dr_min, tc_mode, tc_pos, tc_m6) = (pn("drOn", 0.0), pn("drMin", 60.0), pn("tcMode", 0.0), pn("tcPos", 0.0), pn("tcM6", 0.0));
         // Werkzeugmagazin mit Wechsler: immer „M6 T<n>“ (magazineStore.ts, je gespeicherter Maschine)
         let rack = magazine::clean_magazine(&self.magazine_raw()).kind == "rack";
-        let m6 = (tc_m6 != 0.0 && !tc_m6.is_nan()) || rack;
-        let change = |num: usize| if m6 && num > 0 { format!("M6 T{num} ") } else { "M0 ".into() };
+        // toolChangeGcode: Datei mit Werkzeug-Tabelle immer mit Nummer; das Magazin nur in eigenen Programmen
+        let change = |num: usize| {
+            if table || ((tc_m6 != 0.0 && !tc_m6.is_nan()) || (rack && !foreign)) && num > 0 {
+                format!("M6 T{num} ")
+            } else {
+                "M0 ".into()
+            }
+        };
         let changes: Vec<String> = (0..=tools.items.len()).map(change).collect();
         let inverted = st.get("cnc_craft_spindle_invert").as_deref() == Some("1");
         let warn_keys: Vec<&str> = tx.en_keys().into_iter().filter(|k| k.starts_with("gcw.") || k.starts_with("cut.") || *k == "img.onlyLaser").collect();
@@ -817,7 +981,7 @@ impl Job<'_> {
         let args = json!({
             "shapes": rest, "fallbackDepth": -2.0, "pocketStrategy": "linear", "images": images, "stockUnder": null,
             "lib": tools.items, "libLen": tools.items.len(), "active": tools.active,
-            "toolSettings": tool_settings, "foreign": false, "toolTable": false,
+            "toolSettings": tool_settings, "foreign": foreign, "toolTable": table,
             "changes": changes,
             "typeNames": Value::Object(NO_CONTOUR.iter().map(|k| (k.to_string(), json!(tx.raw(&format!("tl.type.{k}"))))).collect()),
             "spindle": if inverted { "M4" } else { "M3" },
@@ -943,6 +1107,13 @@ mod tests {
         warnings: Vec<String>,
         notes: Vec<String>,
         none: String,
+        /// ohne Post-Prozessor („Zur Maschine“, Simulation), sonst wie gcode
+        machine: Option<String>,
+        /// Datei-Text: None = nicht gespeichert; fehlt im Fall = wie gcode
+        file: Option<String>,
+        file_log: Vec<String>,
+        file_name: String,
+        exts: Vec<String>,
     }
     fn twins() -> Vec<Twin> {
         let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/gcode-twins.json")).expect("gcode-twins.json – node native/tests/gcode-fixtures.ts");
@@ -959,6 +1130,11 @@ mod tests {
                     warnings: strings("warnings"),
                     notes: strings("notes"),
                     none: c["none"].as_str().unwrap_or("").into(),
+                    machine: c.get("machine").map_or(c["gcode"].as_str(), Value::as_str).map(String::from),
+                    file: c.get("file").map_or(c["gcode"].as_str(), Value::as_str).map(String::from),
+                    file_log: strings("fileLog"),
+                    file_name: c["fileName"].as_str().unwrap().into(),
+                    exts: strings("exts"),
                 }
             })
             .collect()
@@ -974,7 +1150,18 @@ mod tests {
             let project = Project::parse(&c.project.to_string()).ok().unwrap();
             let settings = Settings::from_map(c.settings.clone());
             let tx = Texts::new(&c.lang);
-            let made = Job { project: &project, settings: &settings, tx: &tx }.make().unwrap_or_else(|r| panic!("{}: refused {r:?}", c.name));
+            let job = Job { project: &project, settings: &settings, tx: &tx };
+            let file = job.file("cnc-auftrag.gcode").unwrap_or_else(|r| panic!("{}: refused {r:?}", c.name));
+            let machine = job.make().unwrap_or_else(|r| panic!("{}: refused {r:?}", c.name));
+            if machine.gcode != c.machine {
+                bad.push(format!("{}: G-code for the machine differs", c.name));
+            }
+            if (&file.text, &file.log, &file.name, &file.exts) != (&c.file, &c.file_log, &c.file_name, &c.exts) {
+                let (a, b) = (file.text.clone().unwrap_or_default(), c.file.clone().unwrap_or_default());
+                let at = a.lines().zip(b.lines()).position(|(x, y)| x != y);
+                bad.push(format!("{}: file differs (line {at:?}), log {:?} / app {:?}, {} {:?}", c.name, file.log, c.file_log, file.name, file.exts));
+            }
+            let made = file.made;
             if made.gcode != c.gcode {
                 let (a, b) = (made.gcode.clone().unwrap_or_default(), c.gcode.clone().unwrap_or_default());
                 let at = a.lines().zip(b.lines()).position(|(x, y)| x != y).unwrap_or(a.lines().count().min(b.lines().count()));
@@ -998,6 +1185,28 @@ mod tests {
         assert!(bad.is_empty(), "{}", bad.join("\n"));
     }
 
+    /// Dateiname und Endungen der Steuerung (postFileName, postExtensions)
+    #[test]
+    fn post_file_names_like_the_app() {
+        let st = |v: &str| Settings::from_map([("cnc_craft_post".to_string(), v.to_string())].into_iter().collect());
+        let lin = ActivePost::of(&st(r#"{"id":"linuxcnc"}"#), true);
+        assert_eq!(lin.file_name("cnc-auftrag-Bett-2.gcode"), "cnc-auftrag-Bett-2.ngc");
+        assert_eq!(lin.file_name("a.b/c"), "a.b/c.ngc");
+        assert_eq!(lin.file_name("noext"), "noext.ngc");
+        assert_eq!(lin.extensions(), ["ngc", "gcode", "nc", "tap"]);
+        // Laser/Plasma: immer GRBL in mm
+        let laser = ActivePost::of(&st(r#"{"id":"linuxcnc","inch":true}"#), false);
+        assert!(laser.plain && laser.file_name("x.gcode") == "x.gcode");
+        let inch = ActivePost::of(&st(r#"{"id":"grbl","inch":true}"#), true);
+        assert!(!inch.plain && inch.file_name("x.gcode") == "x.gcode");
+        // kaputte Einstellung: Werte ab Werk
+        let bad = PostSetting::load(&st("{nope"));
+        assert!(bad.id == "grbl" && !bad.inch && bad.tool_table && !bad.split);
+        let one = PostSetting::load(&st(r#"{"id":"mach4","toolTable":false,"split":true,"inch":1}"#));
+        assert!(one.id == "mach4" && !one.inch && !one.tool_table && one.split);
+        assert!(!ActivePost::of(&st(r#"{"id":"mach4","split":true}"#), true).tool_table);
+    }
+
     /// Was das Probestück nicht kann, gibt keinen G-Code
     #[test]
     fn refuses_what_it_cannot_do_yet() {
@@ -1005,7 +1214,7 @@ mod tests {
         let run = |project: &str, settings: &[(&str, &str)]| {
             let p = Project::parse(project).ok().unwrap();
             let st = Settings::from_map(settings.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect());
-            Job { project: &p, settings: &st, tx: &tx }.make().err()
+            Job { project: &p, settings: &st, tx: &tx }.file("cnc-auftrag.gcode").err()
         };
         let rect = r#"{"type":"polyline","points":[{"x":0,"y":0},{"x":40,"y":0},{"x":40,"y":40}],"closed":true,"x":0,"y":0,"w":40,"h":40,"millingMode":"outside","millingDepth":-1}"#;
         let proj = |mode: &str, extra: &str| format!(r#"{{"format":"cnc-craft-project","machineMode":"{mode}","shapes":[{rect}{extra}]}}"#);
@@ -1019,10 +1228,8 @@ mod tests {
         assert_eq!(run(&proj("laser", zone), &[]), None);
         assert_eq!(run(&proj("mill", ""), &[("cnc_craft_rotary", r#"{"on":true}"#)]), Some(Refusal::Rotary));
         assert_eq!(run(&proj("plasma", ""), &[("cnc_craft_rotary", r#"{"on":true}"#)]), None);
-        assert_eq!(run(&proj("mill", ""), &[("cnc_craft_post", r#"{"id":"linuxcnc"}"#)]), Some(Refusal::Post("LinuxCNC".into())));
-        assert!(matches!(run(&proj("mill", ""), &[("cnc_craft_post", r#"{"id":"grbl","inch":true}"#)]), Some(Refusal::Post(_))));
-        // Laser und Plasma schreiben immer GRBL in mm
-        assert_eq!(run(&proj("laser", ""), &[("cnc_craft_post", r#"{"id":"mach3","inch":true}"#)]), None);
+        // andere Steuerungen und Zoll: nur die Datei (Zwillinge mill-post-*)
+        assert_eq!(run(&proj("mill", ""), &[("cnc_craft_post", r#"{"id":"linuxcnc"}"#)]), None);
         let image = r#",{"type":"image","x":0,"y":0,"w":20,"h":20,"img":{}}"#;
         assert_eq!(run(&proj("laser", image), &[]), Some(Refusal::Images));
         // Fräse: Bilder werden weggelassen und gemeldet

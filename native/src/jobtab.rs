@@ -119,8 +119,9 @@ impl App {
     fn save_gcode(&mut self) -> Shown {
         let settings = Settings::load();
         let mut shown = Shown { source: source_line(self, &settings.source), lines: vec![] };
-        let made = Job { project: &self.project, settings: &settings, tx: &self.tx }.make();
-        let made = match made {
+        let name = gcode::file_name(&self.project, &self.tx);
+        let out = Job { project: &self.project, settings: &settings, tx: &self.tx }.file(&name);
+        let out = match out {
             Ok(m) => m,
             Err(r) => {
                 let msg = self.tx.tv("nat.gc.refuse", &[("what", r.what(&self.tx))]);
@@ -129,12 +130,13 @@ impl App {
                 return shown;
             }
         };
-        let Some(text) = made.gcode else {
+        let made = &out.made;
+        if made.gcode.is_none() {
             let msg = plain(&made.none);
             shown.lines.push((true, msg.clone()));
             self.log(msg);
             return shown;
-        };
+        }
         for w in &made.warnings {
             let l = format!("{} {}", self.tx.t("log.warning"), plain(w));
             shown.lines.push((true, l.clone()));
@@ -144,8 +146,15 @@ impl App {
             shown.lines.push((false, plain(n)));
             self.log(plain(n));
         }
-        let name = gcode::file_name(&self.project, &self.tx);
-        let mut d = rfd::FileDialog::new().set_title(self.tx.t("rp.saveGcode")).add_filter(self.tx.t("stream.dlgFilter"), &gcode::EXTENSIONS).set_file_name(&name);
+        // Post-Prozessor (andere Steuerung, Zoll): Rückprüfung und Hinweise; ohne Text wird nichts gespeichert
+        for l in &out.log {
+            let warn = l.starts_with(&self.tx.t("log.error")) || l.starts_with(&self.tx.t("log.warning"));
+            shown.lines.push((warn, plain(l)));
+            self.log(plain(l));
+        }
+        let Some(text) = out.text else { return shown };
+        let exts: Vec<&str> = out.exts.iter().map(String::as_str).collect();
+        let mut d = rfd::FileDialog::new().set_title(self.tx.t("rp.saveGcode")).add_filter(self.tx.t("stream.dlgFilter"), &exts).set_file_name(&out.name);
         if let Some(dir) = self.path.as_ref().and_then(|p| p.parent()) {
             d = d.set_directory(dir);
         }

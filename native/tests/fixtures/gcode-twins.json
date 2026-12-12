@@ -48,7 +48,15 @@
   "warnings": [],
   "notes": [],
   "none": "",
-  "sections": 1
+  "sections": 1,
+  "fileLog": [],
+  "fileName": "cnc-auftrag.gcode",
+  "exts": [
+   "gcode",
+   "nc",
+   "tap",
+   "ngc"
+  ]
  },
  {
   "name": "mill-rect-inside",
@@ -99,7 +107,15 @@
   "warnings": [],
   "notes": [],
   "none": "",
-  "sections": 1
+  "sections": 1,
+  "fileLog": [],
+  "fileName": "cnc-auftrag.gcode",
+  "exts": [
+   "gcode",
+   "nc",
+   "tap",
+   "ngc"
+  ]
  },
  {
   "name": "mill-rect-pocket",
@@ -150,7 +166,15 @@
   "warnings": [],
   "notes": [],
   "none": "",
-  "sections": 1
+  "sections": 1,
+  "fileLog": [],
+  "fileName": "cnc-auftrag.gcode",
+  "exts": [
+   "gcode",
+   "nc",
+   "tap",
+   "ngc"
+  ]
  },
  {
   "name": "mill-circle",
@@ -193,7 +217,15 @@
   "warnings": [],
   "notes": [],
   "none": "",
-  "sections": 1
+  "sections": 1,
+  "fileLog": [],
+  "fileName": "cnc-auftrag.gcode",
+  "exts": [
+   "gcode",
+   "nc",
+   "tap",
+   "ngc"
+  ]
  },
  {
   "name": "mill-line-online",
@@ -240,7 +272,15 @@
   "warnings": [],
   "notes": [],
   "none": "",
-  "sections": 1
+  "sections": 1,
+  "fileLog": [],
+  "fileName": "cnc-auftrag.gcode",
+  "exts": [
+   "gcode",
+   "nc",
+   "tap",
+   "ngc"
+  ]
  },
  {
   "name": "mill-two-tools-de",
@@ -303,7 +343,15 @@
   "warnings": [],
   "notes": [],
   "none": "",
-  "sections": 2
+  "sections": 2,
+  "fileLog": [],
+  "fileName": "cnc-auftrag.gcode",
+  "exts": [
+   "gcode",
+   "nc",
+   "tap",
+   "ngc"
+  ]
  },
  {
   "name": "mill-own-settings",
@@ -393,7 +441,15 @@
    "Eigene G-Code-Zeilen sind im Auftrag dabei."
   ],
   "none": "",
-  "sections": 2
+  "sections": 2,
+  "fileLog": [],
+  "fileName": "cnc-auftrag.gcode",
+  "exts": [
+   "gcode",
+   "nc",
+   "tap",
+   "ngc"
+  ]
  },
  {
   "name": "mill-project-tool",
@@ -438,7 +494,15 @@
   "warnings": [],
   "notes": [],
   "none": "",
-  "sections": 1
+  "sections": 1,
+  "fileLog": [],
+  "fileName": "cnc-auftrag.gcode",
+  "exts": [
+   "gcode",
+   "nc",
+   "tap",
+   "ngc"
+  ]
  },
  {
   "name": "laser-bed",
@@ -556,7 +620,15 @@
   "warnings": [],
   "notes": [],
   "none": "",
-  "sections": 0
+  "sections": 0,
+  "fileLog": [],
+  "fileName": "cnc-auftrag.gcode",
+  "exts": [
+   "gcode",
+   "nc",
+   "tap",
+   "ngc"
+  ]
  },
  {
   "name": "laser-own-settings",
@@ -635,7 +707,15 @@
    "Eigene G-Code-Zeilen sind im Auftrag dabei."
   ],
   "none": "",
-  "sections": 0
+  "sections": 0,
+  "fileLog": [],
+  "fileName": "cnc-auftrag.gcode",
+  "exts": [
+   "gcode",
+   "nc",
+   "tap",
+   "ngc"
+  ]
  },
  {
   "name": "plasma-bed",
@@ -699,7 +779,15 @@
   "warnings": [],
   "notes": [],
   "none": "",
-  "sections": 0
+  "sections": 0,
+  "fileLog": [],
+  "fileName": "cnc-auftrag.gcode",
+  "exts": [
+   "gcode",
+   "nc",
+   "tap",
+   "ngc"
+  ]
  },
  {
   "name": "plasma-own-settings",
@@ -774,7 +862,15 @@
   "warnings": [],
   "notes": [],
   "none": "",
-  "sections": 0
+  "sections": 0,
+  "fileLog": [],
+  "fileName": "cnc-auftrag.gcode",
+  "exts": [
+   "gcode",
+   "nc",
+   "tap",
+   "ngc"
+  ]
  },
  {
   "name": "two-beds-second-laser",
@@ -852,7 +948,15 @@
   "warnings": [],
   "notes": [],
   "none": "",
-  "sections": 0
+  "sections": 0,
+  "fileLog": [],
+  "fileName": "cnc-auftrag.gcode",
+  "exts": [
+   "gcode",
+   "nc",
+   "tap",
+   "ngc"
+  ]
  },
  {
   "name": "laser-own-layers",
@@ -964,7 +1068,15 @@
    "Own G-code lines are included in the job."
   ],
   "none": "",
-  "sections": 0
+  "sections": 0,
+  "fileLog": [],
+  "fileName": "cnc-auftrag.gcode",
+  "exts": [
+   "gcode",
+   "nc",
+   "tap",
+   "ngc"
+  ]
  },
  {
   "name": "plasma-own-cuts",
@@ -1054,7 +1166,15 @@
   "warnings": [],
   "notes": [],
   "none": "",
-  "sections": 0
+  "sections": 0,
+  "fileLog": [],
+  "fileName": "cnc-auftrag.gcode",
+  "exts": [
+   "gcode",
+   "nc",
+   "tap",
+   "ngc"
+  ]
  },
  {
   "name": "mill-stock-rack",
@@ -1138,7 +1258,15 @@
   ],
   "notes": [],
   "none": "",
-  "sections": 2
+  "sections": 2,
+  "fileLog": [],
+  "fileName": "cnc-auftrag.gcode",
+  "exts": [
+   "gcode",
+   "nc",
+   "tap",
+   "ngc"
+  ]
  },
  {
   "name": "mill-stock-no-skip",
@@ -1210,7 +1338,15 @@
   ],
   "notes": [],
   "none": "",
-  "sections": 1
+  "sections": 1,
+  "fileLog": [],
+  "fileName": "cnc-auftrag.gcode",
+  "exts": [
+   "gcode",
+   "nc",
+   "tap",
+   "ngc"
+  ]
  },
  {
   "name": "mill-all-on-used",
@@ -1267,7 +1403,15 @@
   "warnings": [],
   "notes": [],
   "none": "[System] All shapes lie on the used area (marked red) – nothing to cut. Move them with \"Move to free spot\" or choose \"New sheet\".",
-  "sections": 0
+  "sections": 0,
+  "fileLog": [],
+  "fileName": "cnc-auftrag.gcode",
+  "exts": [
+   "gcode",
+   "nc",
+   "tap",
+   "ngc"
+  ]
  },
  {
   "name": "mill-with-image",
@@ -1316,7 +1460,15 @@
   ],
   "notes": [],
   "none": "",
-  "sections": 1
+  "sections": 1,
+  "fileLog": [],
+  "fileName": "cnc-auftrag.gcode",
+  "exts": [
+   "gcode",
+   "nc",
+   "tap",
+   "ngc"
+  ]
  },
  {
   "name": "mill-only-image",
@@ -1354,7 +1506,15 @@
   ],
   "notes": [],
   "none": "1 image(s) skipped – image engraving only works with the laser.",
-  "sections": 0
+  "sections": 0,
+  "fileLog": [],
+  "fileName": "cnc-auftrag.gcode",
+  "exts": [
+   "gcode",
+   "nc",
+   "tap",
+   "ngc"
+  ]
  },
  {
   "name": "plasma-with-image",
@@ -1403,7 +1563,15 @@
   ],
   "notes": [],
   "none": "",
-  "sections": 0
+  "sections": 0,
+  "fileLog": [],
+  "fileName": "cnc-auftrag.gcode",
+  "exts": [
+   "gcode",
+   "nc",
+   "tap",
+   "ngc"
+  ]
  },
  {
   "name": "empty-bed",
@@ -1423,7 +1591,15 @@
   "warnings": [],
   "notes": [],
   "none": "[System] Nothing to cut. Draw or import something first!",
-  "sections": 0
+  "sections": 0,
+  "fileLog": [],
+  "fileName": "cnc-auftrag.gcode",
+  "exts": [
+   "gcode",
+   "nc",
+   "tap",
+   "ngc"
+  ]
  },
  {
   "name": "mill-keep-out",
@@ -1540,7 +1716,15 @@
    "Keep-out zones: 3 rapid moves go over the safe height."
   ],
   "none": "",
-  "sections": 1
+  "sections": 1,
+  "fileLog": [],
+  "fileName": "cnc-auftrag.gcode",
+  "exts": [
+   "gcode",
+   "nc",
+   "tap",
+   "ngc"
+  ]
  },
  {
   "name": "mill-keep-out-hits-de",
@@ -1668,7 +1852,15 @@
    "Eigene G-Code-Zeilen sind im Auftrag dabei."
   ],
   "none": "",
-  "sections": 2
+  "sections": 2,
+  "fileLog": [],
+  "fileName": "cnc-auftrag.gcode",
+  "exts": [
+   "gcode",
+   "nc",
+   "tap",
+   "ngc"
+  ]
  },
  {
   "name": "laser-keep-out",
@@ -1754,6 +1946,477 @@
   "warnings": [],
   "notes": [],
   "none": "",
-  "sections": 0
+  "sections": 0,
+  "fileLog": [],
+  "fileName": "cnc-auftrag.gcode",
+  "exts": [
+   "gcode",
+   "nc",
+   "tap",
+   "ngc"
+  ]
+ },
+ {
+  "name": "mill-post-linuxcnc-table",
+  "lang": "en",
+  "settings": {
+   "cnc_craft_tool_library": "[{\"id\":\"a1\",\"name\":\"Flat 6 mm\",\"type\":\"endmill\",\"diameter\":6,\"shankDia\":6,\"flutes\":2,\"stepZ\":2,\"feedrate\":1500,\"rpm\":16000,\"plungeFeed\":400,\"rampAngle\":3},{\"id\":\"a2\",\"name\":\"Flat 2 mm\",\"type\":\"endmill\",\"diameter\":2,\"shankDia\":3.175,\"flutes\":2,\"stepZ\":0.5,\"feedrate\":600,\"rpm\":20000,\"plungeFeed\":200},{\"id\":\"a3\",\"name\":\"V 90°\",\"type\":\"vbit\",\"diameter\":6,\"angle\":90,\"tipDia\":0.1,\"flutes\":1,\"stepZ\":1,\"feedrate\":800,\"rpm\":18000}]",
+   "cnc_craft_active_tool_id": "a1",
+   "cnc_craft_tool_settings": "{\"minRpm\":0,\"maxRpm\":18000,\"maxFeed\":3000,\"material\":\"alu\"}",
+   "cnc_craft_arc_fit": "{\"on\":true,\"tol\":0.02}",
+   "cnc_craft_feed_adapt": "{\"on\":true,\"minPct\":60}",
+   "cnc_craft_spindle_invert": "1",
+   "cnc_craft_mill_spindle": "{\"m8\":true,\"wait\":5}",
+   "cnc_craft_gcode_lines": "{\"mill\":{\"start\":\"M7\",\"end\":\"M9\"},\"laser\":{\"start\":\"M8\",\"between\":\"G4 P0.5\",\"end\":\"M9\"}}",
+   "cnc_craft_post": "{\"id\":\"linuxcnc\",\"inch\":false,\"toolTable\":true}",
+   "cnc_craft_laser_settings": "{\"sMax\":255,\"dynamic\":false,\"avoidCut\":true,\"optimizeOrder\":true,\"cornerPower\":true,\"cornerAccel\":800,\"cornerMin\":30,\"kerf\":0.1}",
+   "cnc_craft_plasma_settings": "{\"safeZ\":12,\"useZ\":true,\"probe\":true,\"probeOffset\":-2,\"probeDist\":50,\"overcut\":2,\"thc\":\"none\",\"antiDive\":5,\"smallHole\":30,\"holeSpeed\":50}",
+   "cnc_craft_active_plasma_cut": "P2",
+   "cnc_craft_probe": "{\"drOn\":1,\"drMin\":1}"
+  },
+  "project": {
+   "format": "cnc-craft-project",
+   "version": 1,
+   "bed": {
+    "w": 300,
+    "h": 200
+   },
+   "shapes": [
+    {
+     "id": "r1",
+     "type": "polyline",
+     "points": [
+      {
+       "x": 40,
+       "y": 40
+      },
+      {
+       "x": 160,
+       "y": 40
+      },
+      {
+       "x": 160,
+       "y": 120
+      },
+      {
+       "x": 40,
+       "y": 120
+      }
+     ],
+     "closed": true,
+     "x": 40,
+     "y": 40,
+     "w": 120,
+     "h": 80,
+     "rotation": 0,
+     "millingMode": "outside",
+     "millingDepth": -3
+    },
+    {
+     "id": "p1",
+     "type": "circle",
+     "x": 260,
+     "y": 100,
+     "w": 16,
+     "h": 16,
+     "rotation": 0,
+     "millingMode": "pocket",
+     "millingDepth": -2,
+     "toolId": "a2"
+    },
+    {
+     "id": "p2",
+     "type": "circle",
+     "x": 60,
+     "y": 200,
+     "w": 20,
+     "h": 20,
+     "rotation": 0,
+     "millingMode": "outside",
+     "millingDepth": -2
+    }
+   ],
+   "machineMode": "mill"
+  },
+  "gcode": "G21 (units mm)\nG90 (absolute positioning)\n(own lines)\nM7\n(end of own lines)\nG0 Z5.00 (safe height)\n(tools in this program: 2)\n(  1. Flat 2 mm, diameter 2.0 mm)\n(  2. Flat 6 mm, diameter 6.0 mm)\n\n(tool: Flat 2 mm, diameter 2.0 mm)\nM4 S20000 (spindle on, 20000 RPM)\nM8 (inverter on)\nG4 P5 (let the spindle spin up)\nF600 (feed 600 mm/min)\nM0 (Re-measure tool - thermal drift)\n\n(--- shape 1: CIRCLE pocket ---)\nG0 Z5.00\nG0 X129.826 Y43.003\nG1 Z-0.500 F200\nG1 F600\nG1 X129.826 Y43.003\nG1 X133.208 Y43.781 F360\nG1 X131.198 Y43.781\nG1 X128.819 Y43.781 F600\nG1 X126.809 Y43.781 F360\nG1 X125.613 Y44.558\nG1 X127.623 Y44.558\nG1 X132.388 Y44.558 F600\nG1 X134.398 Y44.558 F360\nG1 X135.208 Y45.336\nG1 X133.198 Y45.336\nG1 X126.799 Y45.336 F600\nG1 X124.789 Y45.336 F360\nG1 X124.190 Y46.113\nG1 X126.200 Y46.113\nG1 X133.807 Y46.113 F600\nG1 X135.817 Y46.113 F360\nG1 X136.261 Y46.890\nG1 X134.251 Y46.890\nG1 X125.744 Y46.890 F600\nG1 X123.734 Y46.890 F360\nG1 X123.404 Y47.668\nG1 X125.414 Y47.668\nG1 X134.580 Y47.668 F600\nG1 X136.590 Y47.668 F360\nG1 X136.817 Y48.445\nG1 X134.807 Y48.445\nG1 X125.193 Y48.445 F600\nG1 X123.183 Y48.445 F360\nG1 X123.053 Y49.223\nG1 X125.063 Y49.223\nG1 X134.942 Y49.223 F600\nG1 X136.952 Y49.223 F360\nG1 X136.999 Y50.000\nG1 X134.989 Y50.000\nG1 X125.020 Y50.000 F600\nG1 X123.010 Y50.000 F360\nG1 X123.053 Y50.777\nG1 X125.063 Y50.777\nG1 X134.942 Y50.777 F600\nG1 X136.952 Y50.777 F360\nG1 X136.817 Y51.555\nG1 X134.807 Y51.555\nG1 X125.193 Y51.555 F600\nG1 X123.183 Y51.555 F360\nG1 X123.404 Y52.332\nG1 X125.414 Y52.332\nG1 X134.580 Y52.332 F600\nG1 X136.590 Y52.332 F360\nG1 X136.261 Y53.110\nG1 X134.251 Y53.110\nG1 X125.744 Y53.110 F600\nG1 X123.734 Y53.110 F360\nG1 X124.190 Y53.887\nG1 X126.200 Y53.887\nG1 X133.807 Y53.887 F600\nG1 X135.817 Y53.887 F360\nG1 X135.208 Y54.664\nG1 X133.198 Y54.664\nG1 X126.799 Y54.664 F600\nG1 X124.789 Y54.664 F360\nG1 X125.613 Y55.442\nG1 X127.623 Y55.442\nG1 X132.388 Y55.442 F600\nG1 X134.398 Y55.442 F360\nG1 X133.208 Y56.219\nG1 X131.198 Y56.219\nG1 X128.819 Y56.219 F600\nG1 X126.809 Y56.219 F360\nG1 X129.826 Y56.997\nG1 X129.826 Y56.997 F600\nG0 Z5.00\nG0 X136.999 Y50.000\nG1 Z-0.500 F200\nG1 F600\nG3 X129.826 Y43.003 I-6.999 J0.000 F480\nG3 X136.999 Y50.000 I0.173 J6.998\nG0 Z5.00\nG0 X129.826 Y43.003\nG1 Z-1.000 F200\nG1 F600\nG1 X129.826 Y43.003\nG1 X133.208 Y43.781 F360\nG1 X131.198 Y43.781\nG1 X128.819 Y43.781 F600\nG1 X126.809 Y43.781 F360\nG1 X125.613 Y44.558\nG1 X127.623 Y44.558\nG1 X132.388 Y44.558 F600\nG1 X134.398 Y44.558 F360\nG1 X135.208 Y45.336\nG1 X133.198 Y45.336\nG1 X126.799 Y45.336 F600\nG1 X124.789 Y45.336 F360\nG1 X124.190 Y46.113\nG1 X126.200 Y46.113\nG1 X133.807 Y46.113 F600\nG1 X135.817 Y46.113 F360\nG1 X136.261 Y46.890\nG1 X134.251 Y46.890\nG1 X125.744 Y46.890 F600\nG1 X123.734 Y46.890 F360\nG1 X123.404 Y47.668\nG1 X125.414 Y47.668\nG1 X134.580 Y47.668 F600\nG1 X136.590 Y47.668 F360\nG1 X136.817 Y48.445\nG1 X134.807 Y48.445\nG1 X125.193 Y48.445 F600\nG1 X123.183 Y48.445 F360\nG1 X123.053 Y49.223\nG1 X125.063 Y49.223\nG1 X134.942 Y49.223 F600\nG1 X136.952 Y49.223 F360\nG1 X136.999 Y50.000\nG1 X134.989 Y50.000\nG1 X125.020 Y50.000 F600\nG1 X123.010 Y50.000 F360\nG1 X123.053 Y50.777\nG1 X125.063 Y50.777\nG1 X134.942 Y50.777 F600\nG1 X136.952 Y50.777 F360\nG1 X136.817 Y51.555\nG1 X134.807 Y51.555\nG1 X125.193 Y51.555 F600\nG1 X123.183 Y51.555 F360\nG1 X123.404 Y52.332\nG1 X125.414 Y52.332\nG1 X134.580 Y52.332 F600\nG1 X136.590 Y52.332 F360\nG1 X136.261 Y53.110\nG1 X134.251 Y53.110\nG1 X125.744 Y53.110 F600\nG1 X123.734 Y53.110 F360\nG1 X124.190 Y53.887\nG1 X126.200 Y53.887\nG1 X133.807 Y53.887 F600\nG1 X135.817 Y53.887 F360\nG1 X135.208 Y54.664\nG1 X133.198 Y54.664\nG1 X126.799 Y54.664 F600\nG1 X124.789 Y54.664 F360\nG1 X125.613 Y55.442\nG1 X127.623 Y55.442\nG1 X132.388 Y55.442 F600\nG1 X134.398 Y55.442 F360\nG1 X133.208 Y56.219\nG1 X131.198 Y56.219\nG1 X128.819 Y56.219 F600\nG1 X126.809 Y56.219 F360\nG1 X129.826 Y56.997\nG1 X129.826 Y56.997 F600\nG0 Z5.00\nG0 X136.999 Y50.000\nG1 Z-1.000 F200\nG1 F600\nG3 X129.826 Y43.003 I-6.999 J0.000 F480\nG3 X136.999 Y50.000 I0.173 J6.998\nG0 Z5.00\nG0 X129.826 Y43.003\nG1 Z-1.500 F200\nG1 F600\nG1 X129.826 Y43.003\nG1 X133.208 Y43.781 F360\nG1 X131.198 Y43.781\nG1 X128.819 Y43.781 F600\nG1 X126.809 Y43.781 F360\nG1 X125.613 Y44.558\nG1 X127.623 Y44.558\nG1 X132.388 Y44.558 F600\nG1 X134.398 Y44.558 F360\nG1 X135.208 Y45.336\nG1 X133.198 Y45.336\nG1 X126.799 Y45.336 F600\nG1 X124.789 Y45.336 F360\nG1 X124.190 Y46.113\nG1 X126.200 Y46.113\nG1 X133.807 Y46.113 F600\nG1 X135.817 Y46.113 F360\nG1 X136.261 Y46.890\nG1 X134.251 Y46.890\nG1 X125.744 Y46.890 F600\nG1 X123.734 Y46.890 F360\nG1 X123.404 Y47.668\nG1 X125.414 Y47.668\nG1 X134.580 Y47.668 F600\nG1 X136.590 Y47.668 F360\nG1 X136.817 Y48.445\nG1 X134.807 Y48.445\nG1 X125.193 Y48.445 F600\nG1 X123.183 Y48.445 F360\nG1 X123.053 Y49.223\nG1 X125.063 Y49.223\nG1 X134.942 Y49.223 F600\nG1 X136.952 Y49.223 F360\nG1 X136.999 Y50.000\nG1 X134.989 Y50.000\nG1 X125.020 Y50.000 F600\nG1 X123.010 Y50.000 F360\nG1 X123.053 Y50.777\nG1 X125.063 Y50.777\nG1 X134.942 Y50.777 F600\nG1 X136.952 Y50.777 F360\nG1 X136.817 Y51.555\nG1 X134.807 Y51.555\nG1 X125.193 Y51.555 F600\nG1 X123.183 Y51.555 F360\nG1 X123.404 Y52.332\nG1 X125.414 Y52.332\nG1 X134.580 Y52.332 F600\nG1 X136.590 Y52.332 F360\nG1 X136.261 Y53.110\nG1 X134.251 Y53.110\nG1 X125.744 Y53.110 F600\nG1 X123.734 Y53.110 F360\nG1 X124.190 Y53.887\nG1 X126.200 Y53.887\nG1 X133.807 Y53.887 F600\nG1 X135.817 Y53.887 F360\nG1 X135.208 Y54.664\nG1 X133.198 Y54.664\nG1 X126.799 Y54.664 F600\nG1 X124.789 Y54.664 F360\nG1 X125.613 Y55.442\nG1 X127.623 Y55.442\nG1 X132.388 Y55.442 F600\nG1 X134.398 Y55.442 F360\nG1 X133.208 Y56.219\nG1 X131.198 Y56.219\nG1 X128.819 Y56.219 F600\nG1 X126.809 Y56.219 F360\nG1 X129.826 Y56.997\nG1 X129.826 Y56.997 F600\nG0 Z5.00\nG0 X136.999 Y50.000\nG1 Z-1.500 F200\nG1 F600\nG3 X129.826 Y43.003 I-6.999 J0.000 F480\nG3 X136.999 Y50.000 I0.173 J6.998\nG0 Z5.00\nG0 X129.826 Y43.003\nG1 Z-2.000 F200\nG1 F600\nG1 X129.826 Y43.003\nG1 X133.208 Y43.781 F360\nG1 X131.198 Y43.781\nG1 X128.819 Y43.781 F600\nG1 X126.809 Y43.781 F360\nG1 X125.613 Y44.558\nG1 X127.623 Y44.558\nG1 X132.388 Y44.558 F600\nG1 X134.398 Y44.558 F360\nG1 X135.208 Y45.336\nG1 X133.198 Y45.336\nG1 X126.799 Y45.336 F600\nG1 X124.789 Y45.336 F360\nG1 X124.190 Y46.113\nG1 X126.200 Y46.113\nG1 X133.807 Y46.113 F600\nG1 X135.817 Y46.113 F360\nG1 X136.261 Y46.890\nG1 X134.251 Y46.890\nG1 X125.744 Y46.890 F600\nG1 X123.734 Y46.890 F360\nG1 X123.404 Y47.668\nG1 X125.414 Y47.668\nG1 X134.580 Y47.668 F600\nG1 X136.590 Y47.668 F360\nG1 X136.817 Y48.445\nG1 X134.807 Y48.445\nG1 X125.193 Y48.445 F600\nG1 X123.183 Y48.445 F360\nG1 X123.053 Y49.223\nG1 X125.063 Y49.223\nG1 X134.942 Y49.223 F600\nG1 X136.952 Y49.223 F360\nG1 X136.999 Y50.000\nG1 X134.989 Y50.000\nG1 X125.020 Y50.000 F600\nG1 X123.010 Y50.000 F360\nG1 X123.053 Y50.777\nG1 X125.063 Y50.777\nG1 X134.942 Y50.777 F600\nG1 X136.952 Y50.777 F360\nG1 X136.817 Y51.555\nG1 X134.807 Y51.555\nG1 X125.193 Y51.555 F600\nG1 X123.183 Y51.555 F360\nG1 X123.404 Y52.332\nG1 X125.414 Y52.332\nG1 X134.580 Y52.332 F600\nG1 X136.590 Y52.332 F360\nG1 X136.261 Y53.110\nG1 X134.251 Y53.110\nG1 X125.744 Y53.110 F600\nG1 X123.734 Y53.110 F360\nG1 X124.190 Y53.887\nG1 X126.200 Y53.887\nG1 X133.807 Y53.887 F600\nG1 X135.817 Y53.887 F360\nG1 X135.208 Y54.664\nG1 X133.198 Y54.664\nG1 X126.799 Y54.664 F600\nG1 X124.789 Y54.664 F360\nG1 X125.613 Y55.442\nG1 X127.623 Y55.442\nG1 X132.388 Y55.442 F600\nG1 X134.398 Y55.442 F360\nG1 X133.208 Y56.219\nG1 X131.198 Y56.219\nG1 X128.819 Y56.219 F600\nG1 X126.809 Y56.219 F360\nG1 X129.826 Y56.997\nG1 X129.826 Y56.997 F600\nG0 Z5.00\nG0 X136.999 Y50.000\nG1 Z-2.000 F200\nG1 F600\nG3 X129.826 Y43.003 I-6.999 J0.000 F480\nG3 X136.999 Y50.000 I0.173 J6.998\nG0 Z5.00\nF600\n\nG0 Z5.00\nM9 (inverter off)\nM5 (spindle off)\nM0 (TOOL CHANGE 2: insert Flat 6 mm, diameter 6.0 mm, re-zero Z)\n\n(tool: Flat 6 mm, diameter 6.0 mm)\nM4 S16000 (spindle on, 16000 RPM)\nM8 (inverter on)\nG4 P5 (let the spindle spin up)\nF1500 (feed 1500 mm/min)\nM0 (Re-measure tool - thermal drift)\n\n(--- shape 2: POLYLINE outside ---)\nG0 Z5.00\nG0 X17.000 Y20.000\nG1 Z0.000 F400 (Ramp entry)\nG1 X17.037 Y19.531 Z-0.025 F1500\nG1 X17.147 Y19.073 Z-0.049\nG1 X17.327 Y18.638 Z-0.074\nG1 X17.573 Y18.237 Z-0.099\nG1 X17.879 Y17.879 Z-0.123\nG1 X18.237 Y17.573 Z-0.148\nG1 X18.638 Y17.327 Z-0.173\nG1 X19.073 Y17.147 Z-0.197\nG1 X19.531 Y17.037 Z-0.222\nG1 X20.000 Y17.000 Z-0.247\nG1 X34.374 Y17.000 Z-1.000\nG1 X20.000 Y17.000 Z-1.753\nG1 X19.531 Y17.037 Z-1.778\nG1 X19.073 Y17.147 Z-1.803\nG1 X18.638 Y17.327 Z-1.827\nG1 X18.237 Y17.573 Z-1.852\nG1 X17.879 Y17.879 Z-1.877\nG1 X17.573 Y18.237 Z-1.901\nG1 X17.327 Y18.638 Z-1.926\nG1 X17.147 Y19.073 Z-1.951\nG1 X17.037 Y19.531 Z-1.975\nG1 X17.000 Y20.000 Z-2.000\nG3 X20.000 Y17.000 I3.001 J0.001 F900\nG1 X26.010 Y17.000\nG1 X73.990 Y17.000 F1500\nG1 X80.000 Y17.000 F900\nG3 X83.000 Y20.000 I-0.001 J3.001\nG1 X83.000 Y26.010\nG1 X83.000 Y53.990 F1500\nG1 X83.000 Y60.000 F900\nG3 X80.000 Y63.000 I-3.001 J-0.001\nG1 X73.990 Y63.000\nG1 X26.010 Y63.000 F1500\nG1 X20.000 Y63.000 F900\nG3 X17.000 Y60.000 I0.001 J-3.001\nG1 X17.000 Y53.990\nG1 X17.000 Y26.010 F1500\nG1 X17.000 Y20.000 F900\nG1 Z-2.000 F400 (Ramp entry)\nG1 X17.037 Y19.531 Z-2.025 F1500\nG1 X17.147 Y19.073 Z-2.049\nG1 X17.327 Y18.638 Z-2.074\nG1 X17.573 Y18.237 Z-2.099\nG1 X17.879 Y17.879 Z-2.123\nG1 X18.237 Y17.573 Z-2.148\nG1 X18.638 Y17.327 Z-2.173\nG1 X19.073 Y17.147 Z-2.197\nG1 X19.531 Y17.037 Z-2.222\nG1 X20.000 Y17.000 Z-2.247\nG1 X24.833 Y17.000 Z-2.500\nG1 X20.000 Y17.000 Z-2.753\nG1 X19.531 Y17.037 Z-2.778\nG1 X19.073 Y17.147 Z-2.803\nG1 X18.638 Y17.327 Z-2.827\nG1 X18.237 Y17.573 Z-2.852\nG1 X17.879 Y17.879 Z-2.877\nG1 X17.573 Y18.237 Z-2.901\nG1 X17.327 Y18.638 Z-2.926\nG1 X17.147 Y19.073 Z-2.951\nG1 X17.037 Y19.531 Z-2.975\nG1 X17.000 Y20.000 Z-3.000\nG3 X20.000 Y17.000 I3.001 J0.001 F900\nG1 X26.010 Y17.000\nG1 X73.990 Y17.000 F1500\nG1 X80.000 Y17.000 F900\nG3 X83.000 Y20.000 I-0.001 J3.001\nG1 X83.000 Y26.010\nG1 X83.000 Y53.990 F1500\nG1 X83.000 Y60.000 F900\nG3 X80.000 Y63.000 I-3.001 J-0.001\nG1 X73.990 Y63.000\nG1 X26.010 Y63.000 F1500\nG1 X20.000 Y63.000 F900\nG3 X17.000 Y60.000 I0.001 J-3.001\nG1 X17.000 Y53.990\nG1 X17.000 Y26.010 F1500\nG1 X17.000 Y20.000 F900\nG0 Z5.00\nF1500\n\n(--- shape 3: CIRCLE outside ---)\nG0 X30.000 Y113.000\nG1 Z0.000 F400 (Ramp entry)\nG1 F1500\nG2 X30.000 Y113.000 Z-2.000 I0.000 J-13.000\nG2 X30.000 Y113.000 I0.000 J-13.000 F1200\nG0 Z5.00\nF1500\n\nG0 Z5.00\nM9 (inverter off)\nM5 (spindle off)\nG0 X0 Y0 (park position)\n(own lines)\nM9\n(end of own lines)\nM30 (program end)\n",
+  "warnings": [
+   "Re-measuring with a hand probe needs a fixed measuring spot – set the tool change position in the tool change section, otherwise nothing is measured."
+  ],
+  "notes": [
+   "Arc fitting: 764 → 448 lines (41 % fewer), 16 arcs.",
+   "Own G-code lines are included in the job."
+  ],
+  "none": "",
+  "sections": 2,
+  "file": null,
+  "fileLog": [
+   "[Error] LinuxCNC: a tool in this job has no number (line 1: G21 (units mm)). With “Tool table” every tool needs its place in the tool library. Add the tool to the library, or set “Tool change” to “Pause”. Nothing was saved."
+  ],
+  "fileName": "cnc-auftrag.ngc",
+  "exts": [
+   "ngc",
+   "gcode",
+   "nc",
+   "tap"
+  ]
+ },
+ {
+  "name": "mill-post-mach3-pause-de",
+  "lang": "de",
+  "settings": {
+   "cnc_craft_tool_library": "[{\"id\":\"a1\",\"name\":\"Flat 6 mm\",\"type\":\"endmill\",\"diameter\":6,\"shankDia\":6,\"flutes\":2,\"stepZ\":2,\"feedrate\":1500,\"rpm\":16000,\"plungeFeed\":400,\"rampAngle\":3},{\"id\":\"a2\",\"name\":\"Flat 2 mm\",\"type\":\"endmill\",\"diameter\":2,\"shankDia\":3.175,\"flutes\":2,\"stepZ\":0.5,\"feedrate\":600,\"rpm\":20000,\"plungeFeed\":200},{\"id\":\"a3\",\"name\":\"V 90°\",\"type\":\"vbit\",\"diameter\":6,\"angle\":90,\"tipDia\":0.1,\"flutes\":1,\"stepZ\":1,\"feedrate\":800,\"rpm\":18000}]",
+   "cnc_craft_active_tool_id": "a1",
+   "cnc_craft_post": "{\"id\":\"mach3\",\"toolTable\":false}"
+  },
+  "project": {
+   "format": "cnc-craft-project",
+   "version": 1,
+   "bed": {
+    "w": 300,
+    "h": 200
+   },
+   "shapes": [
+    {
+     "id": "r1",
+     "type": "polyline",
+     "points": [
+      {
+       "x": 40,
+       "y": 40
+      },
+      {
+       "x": 160,
+       "y": 40
+      },
+      {
+       "x": 160,
+       "y": 120
+      },
+      {
+       "x": 40,
+       "y": 120
+      }
+     ],
+     "closed": true,
+     "x": 40,
+     "y": 40,
+     "w": 120,
+     "h": 80,
+     "rotation": 0,
+     "millingMode": "outside",
+     "millingDepth": -3
+    },
+    {
+     "id": "p3",
+     "type": "circle",
+     "x": 260,
+     "y": 100,
+     "w": 16,
+     "h": 16,
+     "rotation": 0,
+     "millingMode": "inside",
+     "millingDepth": -2,
+     "toolId": "a2"
+    }
+   ],
+   "machineMode": "mill"
+  },
+  "gcode": "G21 (Einheit mm)\nG90 (Absolute Positionierung)\nG0 Z5.00 (Sicherheitshoehe)\n(Werkzeuge in diesem Programm: 2)\n(  1. Flat 2 mm, Durchmesser 2.0 mm)\n(  2. Flat 6 mm, Durchmesser 6.0 mm)\n\n(Werkzeug: Flat 2 mm, Durchmesser 2.0 mm)\nM3 S20000 (Spindel an, 20000 U/min)\nF600 (Vorschub 600 mm/min)\n\n(--- Form 1: CIRCLE inside ---)\nG0 X130.000 Y57.000\nG1 Z-0.50 F200\nF600\nG2 X130.000 Y57.000 I0.000 J-7.000\nG0 X130.000 Y57.000\nG1 Z-1.00 F200\nF600\nG2 X130.000 Y57.000 I0.000 J-7.000\nG0 X130.000 Y57.000\nG1 Z-1.50 F200\nF600\nG2 X130.000 Y57.000 I0.000 J-7.000\nG0 X130.000 Y57.000\nG1 Z-2.00 F200\nF600\nG2 X130.000 Y57.000 I0.000 J-7.000\nG0 Z5.00\n\nG0 Z5.00\nM5 (Spindel aus)\nM0 (WERKZEUGWECHSEL 2: Flat 6 mm, Durchmesser 6.0 mm einsetzen, Z neu nullen)\n\n(Werkzeug: Flat 6 mm, Durchmesser 6.0 mm)\nM3 S16000 (Spindel an, 16000 U/min)\nG4 P2 (Spindel hochlaufen lassen)\nF1500 (Vorschub 1500 mm/min)\n\n(--- Form 2: POLYLINE outside ---)\nG0 Z5.00\nG0 X17.000 Y20.000\nG1 Z0.000 F400 (Rampe eintauchen)\nG1 X17.037 Y19.531 Z-0.025 F1500\nG1 X17.147 Y19.073 Z-0.049\nG1 X17.327 Y18.638 Z-0.074\nG1 X17.573 Y18.237 Z-0.099\nG1 X17.879 Y17.879 Z-0.123\nG1 X18.237 Y17.573 Z-0.148\nG1 X18.638 Y17.327 Z-0.173\nG1 X19.073 Y17.147 Z-0.197\nG1 X19.531 Y17.037 Z-0.222\nG1 X20.000 Y17.000 Z-0.247\nG1 X34.374 Y17.000 Z-1.000\nG1 X20.000 Y17.000 Z-1.753\nG1 X19.531 Y17.037 Z-1.778\nG1 X19.073 Y17.147 Z-1.803\nG1 X18.638 Y17.327 Z-1.827\nG1 X18.237 Y17.573 Z-1.852\nG1 X17.879 Y17.879 Z-1.877\nG1 X17.573 Y18.237 Z-1.901\nG1 X17.327 Y18.638 Z-1.926\nG1 X17.147 Y19.073 Z-1.951\nG1 X17.037 Y19.531 Z-1.975\nG1 X17.000 Y20.000 Z-2.000\nG1 X17.037 Y19.531\nG1 X17.147 Y19.073\nG1 X17.327 Y18.638\nG1 X17.573 Y18.237\nG1 X17.879 Y17.879\nG1 X18.237 Y17.573\nG1 X18.638 Y17.327\nG1 X19.073 Y17.147\nG1 X19.531 Y17.037\nG1 X20.000 Y17.000\nG1 X80.000 Y17.000\nG1 X80.469 Y17.037\nG1 X80.927 Y17.147\nG1 X81.362 Y17.327\nG1 X81.763 Y17.573\nG1 X82.121 Y17.879\nG1 X82.427 Y18.237\nG1 X82.673 Y18.638\nG1 X82.853 Y19.073\nG1 X82.963 Y19.531\nG1 X83.000 Y20.000\nG1 X83.000 Y60.000\nG1 X82.963 Y60.469\nG1 X82.853 Y60.927\nG1 X82.673 Y61.362\nG1 X82.427 Y61.763\nG1 X82.121 Y62.121\nG1 X81.763 Y62.427\nG1 X81.362 Y62.673\nG1 X80.927 Y62.853\nG1 X80.469 Y62.963\nG1 X80.000 Y63.000\nG1 X20.000 Y63.000\nG1 X19.531 Y62.963\nG1 X19.073 Y62.853\nG1 X18.638 Y62.673\nG1 X18.237 Y62.427\nG1 X17.879 Y62.121\nG1 X17.573 Y61.763\nG1 X17.327 Y61.362\nG1 X17.147 Y60.927\nG1 X17.037 Y60.469\nG1 X17.000 Y60.000\nG1 X17.000 Y20.000\nG1 Z-2.000 F400 (Rampe eintauchen)\nG1 X17.037 Y19.531 Z-2.025 F1500\nG1 X17.147 Y19.073 Z-2.049\nG1 X17.327 Y18.638 Z-2.074\nG1 X17.573 Y18.237 Z-2.099\nG1 X17.879 Y17.879 Z-2.123\nG1 X18.237 Y17.573 Z-2.148\nG1 X18.638 Y17.327 Z-2.173\nG1 X19.073 Y17.147 Z-2.197\nG1 X19.531 Y17.037 Z-2.222\nG1 X20.000 Y17.000 Z-2.247\nG1 X24.833 Y17.000 Z-2.500\nG1 X20.000 Y17.000 Z-2.753\nG1 X19.531 Y17.037 Z-2.778\nG1 X19.073 Y17.147 Z-2.803\nG1 X18.638 Y17.327 Z-2.827\nG1 X18.237 Y17.573 Z-2.852\nG1 X17.879 Y17.879 Z-2.877\nG1 X17.573 Y18.237 Z-2.901\nG1 X17.327 Y18.638 Z-2.926\nG1 X17.147 Y19.073 Z-2.951\nG1 X17.037 Y19.531 Z-2.975\nG1 X17.000 Y20.000 Z-3.000\nG1 X17.037 Y19.531\nG1 X17.147 Y19.073\nG1 X17.327 Y18.638\nG1 X17.573 Y18.237\nG1 X17.879 Y17.879\nG1 X18.237 Y17.573\nG1 X18.638 Y17.327\nG1 X19.073 Y17.147\nG1 X19.531 Y17.037\nG1 X20.000 Y17.000\nG1 X80.000 Y17.000\nG1 X80.469 Y17.037\nG1 X80.927 Y17.147\nG1 X81.362 Y17.327\nG1 X81.763 Y17.573\nG1 X82.121 Y17.879\nG1 X82.427 Y18.237\nG1 X82.673 Y18.638\nG1 X82.853 Y19.073\nG1 X82.963 Y19.531\nG1 X83.000 Y20.000\nG1 X83.000 Y60.000\nG1 X82.963 Y60.469\nG1 X82.853 Y60.927\nG1 X82.673 Y61.362\nG1 X82.427 Y61.763\nG1 X82.121 Y62.121\nG1 X81.763 Y62.427\nG1 X81.362 Y62.673\nG1 X80.927 Y62.853\nG1 X80.469 Y62.963\nG1 X80.000 Y63.000\nG1 X20.000 Y63.000\nG1 X19.531 Y62.963\nG1 X19.073 Y62.853\nG1 X18.638 Y62.673\nG1 X18.237 Y62.427\nG1 X17.879 Y62.121\nG1 X17.573 Y61.763\nG1 X17.327 Y61.362\nG1 X17.147 Y60.927\nG1 X17.037 Y60.469\nG1 X17.000 Y60.000\nG1 X17.000 Y20.000\nG0 Z5.00\n\nG0 Z5.00\nM5 (Spindel aus)\nG0 X0 Y0 (Parkposition)\nM30 (Programmende)\n",
+  "warnings": [],
+  "notes": [],
+  "none": "",
+  "sections": 2,
+  "file": "(CNC Craft Datei fuer Mach3, Einheit mm)\n(Diese Ausgabe ist noch auf keiner echten Maschine gelaufen. Erst ohne Werkstueck testen.)\n(Keine Werkzeuglaengen in dieser Datei. Werkzeugwechsel ist eine Pause M0: Z fuer das neue Werkzeug neu setzen)\n(G4 P ist in Sekunden: in Mach3 muss die Einstellung G04 Dwell in ms aus sein)\nG17 G21 G40 G54 G80 G90 G94\nG91.1\nG0 Z5.00 (Sicherheitshoehe)\n(Werkzeuge in diesem Programm: 2)\n(  1. Flat 2 mm, Durchmesser 2.0 mm)\n(  2. Flat 6 mm, Durchmesser 6.0 mm)\n\n(Werkzeug: Flat 2 mm, Durchmesser 2.0 mm)\nM3 S20000 (Spindel an, 20000 U/min)\nG4 P2\nF600 (Vorschub 600 mm/min)\n\n(--- Form 1: CIRCLE inside ---)\nG0 X130.000 Y57.000\nG1 Z-0.50 F200\nF600\nG2 X130.000 Y57.000 I0.0000 J-7.0000\nG0 X130.000 Y57.000\nG1 Z-1.00 F200\nF600\nG2 X130.000 Y57.000 I0.0000 J-7.0000\nG0 X130.000 Y57.000\nG1 Z-1.50 F200\nF600\nG2 X130.000 Y57.000 I0.0000 J-7.0000\nG0 X130.000 Y57.000\nG1 Z-2.00 F200\nF600\nG2 X130.000 Y57.000 I0.0000 J-7.0000\nG0 Z5.00\n\nG0 Z5.00\nM5 (Spindel aus)\nM0 (WERKZEUGWECHSEL 2: Flat 6 mm, Durchmesser 6.0 mm einsetzen, Z neu nullen)\n\n(Werkzeug: Flat 6 mm, Durchmesser 6.0 mm)\nM3 S16000 (Spindel an, 16000 U/min)\nG4 P2 (Spindel hochlaufen lassen)\nF1500 (Vorschub 1500 mm/min)\n\n(--- Form 2: POLYLINE outside ---)\nG0 Z5.00\nG0 X17.000 Y20.000\nG1 Z0.000 F400 (Rampe eintauchen)\nG1 X17.037 Y19.531 Z-0.025 F1500\nG1 X17.147 Y19.073 Z-0.049\nG1 X17.327 Y18.638 Z-0.074\nG1 X17.573 Y18.237 Z-0.099\nG1 X17.879 Y17.879 Z-0.123\nG1 X18.237 Y17.573 Z-0.148\nG1 X18.638 Y17.327 Z-0.173\nG1 X19.073 Y17.147 Z-0.197\nG1 X19.531 Y17.037 Z-0.222\nG1 X20.000 Y17.000 Z-0.247\nG1 X34.374 Y17.000 Z-1.000\nG1 X20.000 Y17.000 Z-1.753\nG1 X19.531 Y17.037 Z-1.778\nG1 X19.073 Y17.147 Z-1.803\nG1 X18.638 Y17.327 Z-1.827\nG1 X18.237 Y17.573 Z-1.852\nG1 X17.879 Y17.879 Z-1.877\nG1 X17.573 Y18.237 Z-1.901\nG1 X17.327 Y18.638 Z-1.926\nG1 X17.147 Y19.073 Z-1.951\nG1 X17.037 Y19.531 Z-1.975\nG1 X17.000 Y20.000 Z-2.000\nG1 X17.037 Y19.531\nG1 X17.147 Y19.073\nG1 X17.327 Y18.638\nG1 X17.573 Y18.237\nG1 X17.879 Y17.879\nG1 X18.237 Y17.573\nG1 X18.638 Y17.327\nG1 X19.073 Y17.147\nG1 X19.531 Y17.037\nG1 X20.000 Y17.000\nG1 X80.000 Y17.000\nG1 X80.469 Y17.037\nG1 X80.927 Y17.147\nG1 X81.362 Y17.327\nG1 X81.763 Y17.573\nG1 X82.121 Y17.879\nG1 X82.427 Y18.237\nG1 X82.673 Y18.638\nG1 X82.853 Y19.073\nG1 X82.963 Y19.531\nG1 X83.000 Y20.000\nG1 X83.000 Y60.000\nG1 X82.963 Y60.469\nG1 X82.853 Y60.927\nG1 X82.673 Y61.362\nG1 X82.427 Y61.763\nG1 X82.121 Y62.121\nG1 X81.763 Y62.427\nG1 X81.362 Y62.673\nG1 X80.927 Y62.853\nG1 X80.469 Y62.963\nG1 X80.000 Y63.000\nG1 X20.000 Y63.000\nG1 X19.531 Y62.963\nG1 X19.073 Y62.853\nG1 X18.638 Y62.673\nG1 X18.237 Y62.427\nG1 X17.879 Y62.121\nG1 X17.573 Y61.763\nG1 X17.327 Y61.362\nG1 X17.147 Y60.927\nG1 X17.037 Y60.469\nG1 X17.000 Y60.000\nG1 X17.000 Y20.000\nG1 Z-2.000 F400 (Rampe eintauchen)\nG1 X17.037 Y19.531 Z-2.025 F1500\nG1 X17.147 Y19.073 Z-2.049\nG1 X17.327 Y18.638 Z-2.074\nG1 X17.573 Y18.237 Z-2.099\nG1 X17.879 Y17.879 Z-2.123\nG1 X18.237 Y17.573 Z-2.148\nG1 X18.638 Y17.327 Z-2.173\nG1 X19.073 Y17.147 Z-2.197\nG1 X19.531 Y17.037 Z-2.222\nG1 X20.000 Y17.000 Z-2.247\nG1 X24.833 Y17.000 Z-2.500\nG1 X20.000 Y17.000 Z-2.753\nG1 X19.531 Y17.037 Z-2.778\nG1 X19.073 Y17.147 Z-2.803\nG1 X18.638 Y17.327 Z-2.827\nG1 X18.237 Y17.573 Z-2.852\nG1 X17.879 Y17.879 Z-2.877\nG1 X17.573 Y18.237 Z-2.901\nG1 X17.327 Y18.638 Z-2.926\nG1 X17.147 Y19.073 Z-2.951\nG1 X17.037 Y19.531 Z-2.975\nG1 X17.000 Y20.000 Z-3.000\nG1 X17.037 Y19.531\nG1 X17.147 Y19.073\nG1 X17.327 Y18.638\nG1 X17.573 Y18.237\nG1 X17.879 Y17.879\nG1 X18.237 Y17.573\nG1 X18.638 Y17.327\nG1 X19.073 Y17.147\nG1 X19.531 Y17.037\nG1 X20.000 Y17.000\nG1 X80.000 Y17.000\nG1 X80.469 Y17.037\nG1 X80.927 Y17.147\nG1 X81.362 Y17.327\nG1 X81.763 Y17.573\nG1 X82.121 Y17.879\nG1 X82.427 Y18.237\nG1 X82.673 Y18.638\nG1 X82.853 Y19.073\nG1 X82.963 Y19.531\nG1 X83.000 Y20.000\nG1 X83.000 Y60.000\nG1 X82.963 Y60.469\nG1 X82.853 Y60.927\nG1 X82.673 Y61.362\nG1 X82.427 Y61.763\nG1 X82.121 Y62.121\nG1 X81.763 Y62.427\nG1 X81.362 Y62.673\nG1 X80.927 Y62.853\nG1 X80.469 Y62.963\nG1 X80.000 Y63.000\nG1 X20.000 Y63.000\nG1 X19.531 Y62.963\nG1 X19.073 Y62.853\nG1 X18.638 Y62.673\nG1 X18.237 Y62.427\nG1 X17.879 Y62.121\nG1 X17.573 Y61.763\nG1 X17.327 Y61.362\nG1 X17.147 Y60.927\nG1 X17.037 Y60.469\nG1 X17.000 Y60.000\nG1 X17.000 Y20.000\nG0 Z5.00\n\nG0 Z5.00\nM5 (Spindel aus)\nG0 X0 Y0 (Parkposition)\nM30 (Programmende)\n",
+  "fileLog": [
+   "Datei für Mach3 (mm): wieder eingelesen und mit dem Programm verglichen – gleiche Bahn, größte Abweichung 0.0000 mm.",
+   "[Warnung] Dateien für Mach3 sind nach dem Handbuch geschrieben und noch auf keiner echten Maschine gelaufen. Den ersten Auftrag ohne Werkstück fahren, Hand am Stopp. Tester gesucht: bitte melden, wie es lief."
+  ],
+  "fileName": "cnc-auftrag.tap",
+  "exts": [
+   "tap",
+   "gcode",
+   "nc",
+   "ngc"
+  ]
+ },
+ {
+  "name": "mill-post-mach4-inch",
+  "lang": "en",
+  "settings": {
+   "cnc_craft_tool_library": "[{\"id\":\"a1\",\"name\":\"Flat 6 mm\",\"type\":\"endmill\",\"diameter\":6,\"shankDia\":6,\"flutes\":2,\"stepZ\":2,\"feedrate\":1500,\"rpm\":16000,\"plungeFeed\":400,\"rampAngle\":3},{\"id\":\"a2\",\"name\":\"Flat 2 mm\",\"type\":\"endmill\",\"diameter\":2,\"shankDia\":3.175,\"flutes\":2,\"stepZ\":0.5,\"feedrate\":600,\"rpm\":20000,\"plungeFeed\":200},{\"id\":\"a3\",\"name\":\"V 90°\",\"type\":\"vbit\",\"diameter\":6,\"angle\":90,\"tipDia\":0.1,\"flutes\":1,\"stepZ\":1,\"feedrate\":800,\"rpm\":18000}]",
+   "cnc_craft_active_tool_id": "a1",
+   "cnc_craft_machine_profile_mill": "{\"id\":\"m1\",\"name\":\"Router\",\"kind\":\"mill\",\"w\":400,\"h\":300}",
+   "cnc_craft_magazine": "{\"m1|Router\":{\"kind\":\"rack\",\"slots\":[]}}",
+   "cnc_craft_stock_mill": "{\"w\":100,\"h\":80,\"x\":0,\"y\":0,\"thick\":10,\"own\":true,\"cell\":0.5,\"used\":\"16000,8000\",\"jobs\":[],\"undo\":null,\"undos\":[]}",
+   "cnc_craft_post": "{\"id\":\"mach4\",\"inch\":true,\"toolTable\":true}"
+  },
+  "project": {
+   "format": "cnc-craft-project",
+   "version": 1,
+   "bed": {
+    "w": 300,
+    "h": 200
+   },
+   "shapes": [
+    {
+     "id": "r1",
+     "type": "polyline",
+     "points": [
+      {
+       "x": 40,
+       "y": 40
+      },
+      {
+       "x": 160,
+       "y": 40
+      },
+      {
+       "x": 160,
+       "y": 120
+      },
+      {
+       "x": 40,
+       "y": 120
+      }
+     ],
+     "closed": true,
+     "x": 40,
+     "y": 40,
+     "w": 120,
+     "h": 80,
+     "rotation": 0,
+     "millingMode": "outside",
+     "millingDepth": -3
+    },
+    {
+     "id": "p4",
+     "type": "circle",
+     "x": 260,
+     "y": 100,
+     "w": 16,
+     "h": 16,
+     "rotation": 0,
+     "millingMode": "pocket",
+     "millingDepth": -2,
+     "toolId": "a2"
+    }
+   ],
+   "machineMode": "mill"
+  },
+  "gcode": "G21 (units mm)\nG90 (absolute positioning)\nG0 Z5.00 (safe height)\n\n(tool: Flat 2 mm, diameter 2.0 mm)\nM3 S20000 (spindle on, 20000 RPM)\nF600 (feed 600 mm/min)\n\n(--- shape 1: CIRCLE pocket ---)\nG0 Z5.00\nG0 X129.826 Y43.003\nG1 Z-0.500 F200\nG1 F600\nG1 X129.826 Y43.003\nG1 X133.208 Y43.781\nG1 X126.809 Y43.781\nG1 X125.613 Y44.558\nG1 X134.398 Y44.558\nG1 X135.208 Y45.336\nG1 X124.789 Y45.336\nG1 X124.190 Y46.113\nG1 X135.817 Y46.113\nG1 X136.261 Y46.890\nG1 X123.734 Y46.890\nG1 X123.404 Y47.668\nG1 X136.590 Y47.668\nG1 X136.817 Y48.445\nG1 X123.183 Y48.445\nG1 X123.053 Y49.223\nG1 X136.952 Y49.223\nG1 X136.999 Y50.000\nG1 X123.010 Y50.000\nG1 X123.053 Y50.777\nG1 X136.952 Y50.777\nG1 X136.817 Y51.555\nG1 X123.183 Y51.555\nG1 X123.404 Y52.332\nG1 X136.590 Y52.332\nG1 X136.261 Y53.110\nG1 X123.734 Y53.110\nG1 X124.190 Y53.887\nG1 X135.817 Y53.887\nG1 X135.208 Y54.664\nG1 X124.789 Y54.664\nG1 X125.613 Y55.442\nG1 X134.398 Y55.442\nG1 X133.208 Y56.219\nG1 X126.809 Y56.219\nG1 X129.826 Y56.997\nG1 X129.826 Y56.997\nG0 Z5.00\nG0 X136.999 Y50.000\nG1 Z-0.500 F200\nG1 F600\nG1 X136.964 Y50.697\nG1 X136.860 Y51.387\nG1 X136.688 Y52.063\nG1 X136.449 Y52.719\nG1 X136.146 Y53.347\nG1 X135.783 Y53.943\nG1 X135.361 Y54.499\nG1 X134.887 Y55.010\nG1 X134.364 Y55.472\nG1 X133.797 Y55.879\nG1 X133.193 Y56.228\nG1 X132.557 Y56.515\nG1 X131.896 Y56.737\nG1 X131.215 Y56.892\nG1 X130.523 Y56.979\nG1 X129.826 Y56.997\nG1 X129.130 Y56.944\nG1 X128.443 Y56.823\nG1 X127.771 Y56.634\nG1 X127.122 Y56.379\nG1 X126.501 Y56.061\nG1 X125.915 Y55.683\nG1 X125.369 Y55.248\nG1 X124.870 Y54.760\nG1 X124.421 Y54.226\nG1 X124.028 Y53.649\nG1 X123.694 Y53.037\nG1 X123.423 Y52.394\nG1 X123.218 Y51.727\nG1 X123.079 Y51.043\nG1 X123.010 Y50.349\nG1 X123.010 Y49.651\nG1 X123.079 Y48.957\nG1 X123.218 Y48.273\nG1 X123.423 Y47.606\nG1 X123.694 Y46.963\nG1 X124.028 Y46.351\nG1 X124.421 Y45.774\nG1 X124.870 Y45.240\nG1 X125.369 Y44.752\nG1 X125.915 Y44.317\nG1 X126.501 Y43.939\nG1 X127.122 Y43.621\nG1 X127.771 Y43.366\nG1 X128.443 Y43.177\nG1 X129.130 Y43.056\nG1 X129.826 Y43.003\nG1 X130.523 Y43.021\nG1 X131.215 Y43.108\nG1 X131.896 Y43.263\nG1 X132.557 Y43.485\nG1 X133.193 Y43.772\nG1 X133.797 Y44.121\nG1 X134.364 Y44.528\nG1 X134.887 Y44.990\nG1 X135.361 Y45.501\nG1 X135.783 Y46.057\nG1 X136.146 Y46.653\nG1 X136.449 Y47.281\nG1 X136.688 Y47.937\nG1 X136.860 Y48.613\nG1 X136.964 Y49.303\nG1 X136.999 Y50.000\nG0 Z5.00\nG0 X129.826 Y43.003\nG1 Z-1.000 F200\nG1 F600\nG1 X129.826 Y43.003\nG1 X133.208 Y43.781\nG1 X126.809 Y43.781\nG1 X125.613 Y44.558\nG1 X134.398 Y44.558\nG1 X135.208 Y45.336\nG1 X124.789 Y45.336\nG1 X124.190 Y46.113\nG1 X135.817 Y46.113\nG1 X136.261 Y46.890\nG1 X123.734 Y46.890\nG1 X123.404 Y47.668\nG1 X136.590 Y47.668\nG1 X136.817 Y48.445\nG1 X123.183 Y48.445\nG1 X123.053 Y49.223\nG1 X136.952 Y49.223\nG1 X136.999 Y50.000\nG1 X123.010 Y50.000\nG1 X123.053 Y50.777\nG1 X136.952 Y50.777\nG1 X136.817 Y51.555\nG1 X123.183 Y51.555\nG1 X123.404 Y52.332\nG1 X136.590 Y52.332\nG1 X136.261 Y53.110\nG1 X123.734 Y53.110\nG1 X124.190 Y53.887\nG1 X135.817 Y53.887\nG1 X135.208 Y54.664\nG1 X124.789 Y54.664\nG1 X125.613 Y55.442\nG1 X134.398 Y55.442\nG1 X133.208 Y56.219\nG1 X126.809 Y56.219\nG1 X129.826 Y56.997\nG1 X129.826 Y56.997\nG0 Z5.00\nG0 X136.999 Y50.000\nG1 Z-1.000 F200\nG1 F600\nG1 X136.964 Y50.697\nG1 X136.860 Y51.387\nG1 X136.688 Y52.063\nG1 X136.449 Y52.719\nG1 X136.146 Y53.347\nG1 X135.783 Y53.943\nG1 X135.361 Y54.499\nG1 X134.887 Y55.010\nG1 X134.364 Y55.472\nG1 X133.797 Y55.879\nG1 X133.193 Y56.228\nG1 X132.557 Y56.515\nG1 X131.896 Y56.737\nG1 X131.215 Y56.892\nG1 X130.523 Y56.979\nG1 X129.826 Y56.997\nG1 X129.130 Y56.944\nG1 X128.443 Y56.823\nG1 X127.771 Y56.634\nG1 X127.122 Y56.379\nG1 X126.501 Y56.061\nG1 X125.915 Y55.683\nG1 X125.369 Y55.248\nG1 X124.870 Y54.760\nG1 X124.421 Y54.226\nG1 X124.028 Y53.649\nG1 X123.694 Y53.037\nG1 X123.423 Y52.394\nG1 X123.218 Y51.727\nG1 X123.079 Y51.043\nG1 X123.010 Y50.349\nG1 X123.010 Y49.651\nG1 X123.079 Y48.957\nG1 X123.218 Y48.273\nG1 X123.423 Y47.606\nG1 X123.694 Y46.963\nG1 X124.028 Y46.351\nG1 X124.421 Y45.774\nG1 X124.870 Y45.240\nG1 X125.369 Y44.752\nG1 X125.915 Y44.317\nG1 X126.501 Y43.939\nG1 X127.122 Y43.621\nG1 X127.771 Y43.366\nG1 X128.443 Y43.177\nG1 X129.130 Y43.056\nG1 X129.826 Y43.003\nG1 X130.523 Y43.021\nG1 X131.215 Y43.108\nG1 X131.896 Y43.263\nG1 X132.557 Y43.485\nG1 X133.193 Y43.772\nG1 X133.797 Y44.121\nG1 X134.364 Y44.528\nG1 X134.887 Y44.990\nG1 X135.361 Y45.501\nG1 X135.783 Y46.057\nG1 X136.146 Y46.653\nG1 X136.449 Y47.281\nG1 X136.688 Y47.937\nG1 X136.860 Y48.613\nG1 X136.964 Y49.303\nG1 X136.999 Y50.000\nG0 Z5.00\nG0 X129.826 Y43.003\nG1 Z-1.500 F200\nG1 F600\nG1 X129.826 Y43.003\nG1 X133.208 Y43.781\nG1 X126.809 Y43.781\nG1 X125.613 Y44.558\nG1 X134.398 Y44.558\nG1 X135.208 Y45.336\nG1 X124.789 Y45.336\nG1 X124.190 Y46.113\nG1 X135.817 Y46.113\nG1 X136.261 Y46.890\nG1 X123.734 Y46.890\nG1 X123.404 Y47.668\nG1 X136.590 Y47.668\nG1 X136.817 Y48.445\nG1 X123.183 Y48.445\nG1 X123.053 Y49.223\nG1 X136.952 Y49.223\nG1 X136.999 Y50.000\nG1 X123.010 Y50.000\nG1 X123.053 Y50.777\nG1 X136.952 Y50.777\nG1 X136.817 Y51.555\nG1 X123.183 Y51.555\nG1 X123.404 Y52.332\nG1 X136.590 Y52.332\nG1 X136.261 Y53.110\nG1 X123.734 Y53.110\nG1 X124.190 Y53.887\nG1 X135.817 Y53.887\nG1 X135.208 Y54.664\nG1 X124.789 Y54.664\nG1 X125.613 Y55.442\nG1 X134.398 Y55.442\nG1 X133.208 Y56.219\nG1 X126.809 Y56.219\nG1 X129.826 Y56.997\nG1 X129.826 Y56.997\nG0 Z5.00\nG0 X136.999 Y50.000\nG1 Z-1.500 F200\nG1 F600\nG1 X136.964 Y50.697\nG1 X136.860 Y51.387\nG1 X136.688 Y52.063\nG1 X136.449 Y52.719\nG1 X136.146 Y53.347\nG1 X135.783 Y53.943\nG1 X135.361 Y54.499\nG1 X134.887 Y55.010\nG1 X134.364 Y55.472\nG1 X133.797 Y55.879\nG1 X133.193 Y56.228\nG1 X132.557 Y56.515\nG1 X131.896 Y56.737\nG1 X131.215 Y56.892\nG1 X130.523 Y56.979\nG1 X129.826 Y56.997\nG1 X129.130 Y56.944\nG1 X128.443 Y56.823\nG1 X127.771 Y56.634\nG1 X127.122 Y56.379\nG1 X126.501 Y56.061\nG1 X125.915 Y55.683\nG1 X125.369 Y55.248\nG1 X124.870 Y54.760\nG1 X124.421 Y54.226\nG1 X124.028 Y53.649\nG1 X123.694 Y53.037\nG1 X123.423 Y52.394\nG1 X123.218 Y51.727\nG1 X123.079 Y51.043\nG1 X123.010 Y50.349\nG1 X123.010 Y49.651\nG1 X123.079 Y48.957\nG1 X123.218 Y48.273\nG1 X123.423 Y47.606\nG1 X123.694 Y46.963\nG1 X124.028 Y46.351\nG1 X124.421 Y45.774\nG1 X124.870 Y45.240\nG1 X125.369 Y44.752\nG1 X125.915 Y44.317\nG1 X126.501 Y43.939\nG1 X127.122 Y43.621\nG1 X127.771 Y43.366\nG1 X128.443 Y43.177\nG1 X129.130 Y43.056\nG1 X129.826 Y43.003\nG1 X130.523 Y43.021\nG1 X131.215 Y43.108\nG1 X131.896 Y43.263\nG1 X132.557 Y43.485\nG1 X133.193 Y43.772\nG1 X133.797 Y44.121\nG1 X134.364 Y44.528\nG1 X134.887 Y44.990\nG1 X135.361 Y45.501\nG1 X135.783 Y46.057\nG1 X136.146 Y46.653\nG1 X136.449 Y47.281\nG1 X136.688 Y47.937\nG1 X136.860 Y48.613\nG1 X136.964 Y49.303\nG1 X136.999 Y50.000\nG0 Z5.00\nG0 X129.826 Y43.003\nG1 Z-2.000 F200\nG1 F600\nG1 X129.826 Y43.003\nG1 X133.208 Y43.781\nG1 X126.809 Y43.781\nG1 X125.613 Y44.558\nG1 X134.398 Y44.558\nG1 X135.208 Y45.336\nG1 X124.789 Y45.336\nG1 X124.190 Y46.113\nG1 X135.817 Y46.113\nG1 X136.261 Y46.890\nG1 X123.734 Y46.890\nG1 X123.404 Y47.668\nG1 X136.590 Y47.668\nG1 X136.817 Y48.445\nG1 X123.183 Y48.445\nG1 X123.053 Y49.223\nG1 X136.952 Y49.223\nG1 X136.999 Y50.000\nG1 X123.010 Y50.000\nG1 X123.053 Y50.777\nG1 X136.952 Y50.777\nG1 X136.817 Y51.555\nG1 X123.183 Y51.555\nG1 X123.404 Y52.332\nG1 X136.590 Y52.332\nG1 X136.261 Y53.110\nG1 X123.734 Y53.110\nG1 X124.190 Y53.887\nG1 X135.817 Y53.887\nG1 X135.208 Y54.664\nG1 X124.789 Y54.664\nG1 X125.613 Y55.442\nG1 X134.398 Y55.442\nG1 X133.208 Y56.219\nG1 X126.809 Y56.219\nG1 X129.826 Y56.997\nG1 X129.826 Y56.997\nG0 Z5.00\nG0 X136.999 Y50.000\nG1 Z-2.000 F200\nG1 F600\nG1 X136.964 Y50.697\nG1 X136.860 Y51.387\nG1 X136.688 Y52.063\nG1 X136.449 Y52.719\nG1 X136.146 Y53.347\nG1 X135.783 Y53.943\nG1 X135.361 Y54.499\nG1 X134.887 Y55.010\nG1 X134.364 Y55.472\nG1 X133.797 Y55.879\nG1 X133.193 Y56.228\nG1 X132.557 Y56.515\nG1 X131.896 Y56.737\nG1 X131.215 Y56.892\nG1 X130.523 Y56.979\nG1 X129.826 Y56.997\nG1 X129.130 Y56.944\nG1 X128.443 Y56.823\nG1 X127.771 Y56.634\nG1 X127.122 Y56.379\nG1 X126.501 Y56.061\nG1 X125.915 Y55.683\nG1 X125.369 Y55.248\nG1 X124.870 Y54.760\nG1 X124.421 Y54.226\nG1 X124.028 Y53.649\nG1 X123.694 Y53.037\nG1 X123.423 Y52.394\nG1 X123.218 Y51.727\nG1 X123.079 Y51.043\nG1 X123.010 Y50.349\nG1 X123.010 Y49.651\nG1 X123.079 Y48.957\nG1 X123.218 Y48.273\nG1 X123.423 Y47.606\nG1 X123.694 Y46.963\nG1 X124.028 Y46.351\nG1 X124.421 Y45.774\nG1 X124.870 Y45.240\nG1 X125.369 Y44.752\nG1 X125.915 Y44.317\nG1 X126.501 Y43.939\nG1 X127.122 Y43.621\nG1 X127.771 Y43.366\nG1 X128.443 Y43.177\nG1 X129.130 Y43.056\nG1 X129.826 Y43.003\nG1 X130.523 Y43.021\nG1 X131.215 Y43.108\nG1 X131.896 Y43.263\nG1 X132.557 Y43.485\nG1 X133.193 Y43.772\nG1 X133.797 Y44.121\nG1 X134.364 Y44.528\nG1 X134.887 Y44.990\nG1 X135.361 Y45.501\nG1 X135.783 Y46.057\nG1 X136.146 Y46.653\nG1 X136.449 Y47.281\nG1 X136.688 Y47.937\nG1 X136.860 Y48.613\nG1 X136.964 Y49.303\nG1 X136.999 Y50.000\nG0 Z5.00\n\nG0 Z5.00\nM5 (spindle off)\nG0 X0 Y0 (park position)\nM30 (program end)\n",
+  "warnings": [
+   "1 shape(s) on the used area (marked red) were left out and will not be cut.",
+   "1 shape(s) reach beyond the material (100 × 80 mm). Check size and position under “Material (stock)”."
+  ],
+  "notes": [],
+  "none": "",
+  "sections": 1,
+  "file": null,
+  "fileLog": [
+   "[Error] Mach4: a tool in this job has no number (line 1: G21 (units mm)). With “Tool table” every tool needs its place in the tool library. Add the tool to the library, or set “Tool change” to “Pause”. Nothing was saved."
+  ],
+  "fileName": "cnc-auftrag.tap",
+  "exts": [
+   "tap",
+   "gcode",
+   "nc",
+   "ngc"
+  ]
+ },
+ {
+  "name": "mill-grbl-inch",
+  "lang": "en",
+  "settings": {
+   "cnc_craft_post": "{\"id\":\"grbl\",\"inch\":true}",
+   "cnc_craft_arc_fit": "{\"on\":true,\"tol\":0.01}"
+  },
+  "project": {
+   "format": "cnc-craft-project",
+   "version": 1,
+   "bed": {
+    "w": 300,
+    "h": 200
+   },
+   "shapes": [
+    {
+     "id": "p5",
+     "type": "circle",
+     "x": 120,
+     "y": 100,
+     "w": 40,
+     "h": 40,
+     "rotation": 0,
+     "millingMode": "outside",
+     "millingDepth": -3
+    },
+    {
+     "id": "p6",
+     "type": "polyline",
+     "points": [
+      {
+       "x": 10,
+       "y": 10
+      },
+      {
+       "x": 120,
+       "y": 50
+      },
+      {
+       "x": 180,
+       "y": 20
+      }
+     ],
+     "closed": false,
+     "x": 10,
+     "y": 10,
+     "w": 170,
+     "h": 40,
+     "rotation": 0,
+     "millingMode": "on-line",
+     "millingDepth": -1
+    }
+   ],
+   "machineMode": "mill"
+  },
+  "gcode": "G21 (units mm)\nG90 (absolute positioning)\nG0 Z5.00 (safe height)\n\n(tool: 3 mm general purpose end mill, diameter 3.0 mm)\nM3 S18000 (spindle on, 18000 RPM)\nF1200 (feed 1200 mm/min)\n\n(--- shape 1: POLYLINE on-line ---)\nG0 Z5.00\nG0 X5.000 Y5.000\nG1 Z0.000 F300 (Ramp entry)\nG1 X13.966 Y8.260 Z-0.500 F1200\nG1 X5.000 Y5.000 Z-1.000\nG1 X60.000 Y25.000\nG1 X90.000 Y10.000\nG0 Z5.00\n\n(--- shape 2: CIRCLE outside ---)\nG0 X60.000 Y71.500\nG1 Z0.000 F300 (Ramp entry)\nG1 F1200\nG2 X60.000 Y71.500 Z-1.500 I0.000 J-21.500\nG2 X60.000 Y71.500 I0.000 J-21.500\nG0 X60.000 Y71.500\nG1 Z-1.500 F300 (Ramp entry)\nG1 F1200\nG2 X60.000 Y71.500 Z-3.000 I0.000 J-21.500\nG2 X60.000 Y71.500 I0.000 J-21.500\nG0 Z5.00\n\nG0 Z5.00\nM5 (spindle off)\nG0 X0 Y0 (park position)\nM30 (program end)\n",
+  "warnings": [],
+  "notes": [],
+  "none": "",
+  "sections": 1,
+  "file": "(CNC Craft file for GRBL, unit inch)\n(This output has not run on a real machine yet. First run it without a workpiece.)\n(Sizes in the comments are millimetres)\nG20 (units inch)\nG90 (absolute positioning)\nG0 Z0.1969 (safe height)\n\n(tool: 3 mm general purpose end mill, diameter 3.0 mm)\nM3 S18000 (spindle on, 18000 RPM)\nF47.24 (feed 1200 mm/min)\n\n(--- shape 1: POLYLINE on-line ---)\nG0 Z0.1969\nG0 X0.1969 Y0.1969\nG1 Z0.0000 F11.81 (Ramp entry)\nG1 X0.5498 Y0.3252 Z-0.0197 F47.24\nG1 X0.1969 Y0.1969 Z-0.0394\nG1 X2.3622 Y0.9843\nG1 X3.5433 Y0.3937\nG0 Z0.1969\n\n(--- shape 2: CIRCLE outside ---)\nG0 X2.3622 Y2.8150\nG1 Z0.0000 F11.81 (Ramp entry)\nG1 F47.24\nG2 X2.3622 Y2.8150 Z-0.0591 I0.00000 J-0.84650\nG2 X2.3622 Y2.8150 I0.00000 J-0.84650\nG0 X2.3622 Y2.8150\nG1 Z-0.0591 F11.81 (Ramp entry)\nG1 F47.24\nG2 X2.3622 Y2.8150 Z-0.1181 I0.00000 J-0.84650\nG2 X2.3622 Y2.8150 I0.00000 J-0.84650\nG0 Z0.1969\n\nG0 Z0.1969\nM5 (spindle off)\nG0 X0.0000 Y0.0000 (park position)\nM30 (program end)\n",
+  "fileLog": [
+   "File for GRBL (inch): read back and compared with the program – same path, largest difference 0.0022 mm.",
+   "[Warning] Inch files have not run on a real machine yet. Run the first job without a workpiece."
+  ],
+  "fileName": "cnc-auftrag.gcode",
+  "exts": [
+   "gcode",
+   "nc",
+   "tap",
+   "ngc"
+  ]
+ },
+ {
+  "name": "mill-post-unknown-id",
+  "lang": "en",
+  "settings": {
+   "cnc_craft_post": "{\"id\":\"nope\",\"inch\":\"yes\"}"
+  },
+  "project": {
+   "format": "cnc-craft-project",
+   "version": 1,
+   "bed": {
+    "w": 300,
+    "h": 200
+   },
+   "shapes": [
+    {
+     "id": "r1",
+     "type": "polyline",
+     "points": [
+      {
+       "x": 40,
+       "y": 40
+      },
+      {
+       "x": 160,
+       "y": 40
+      },
+      {
+       "x": 160,
+       "y": 120
+      },
+      {
+       "x": 40,
+       "y": 120
+      }
+     ],
+     "closed": true,
+     "x": 40,
+     "y": 40,
+     "w": 120,
+     "h": 80,
+     "rotation": 0,
+     "millingMode": "outside",
+     "millingDepth": -3
+    }
+   ],
+   "machineMode": "mill"
+  },
+  "gcode": "G21 (units mm)\nG90 (absolute positioning)\nG0 Z5.00 (safe height)\n\n(tool: 3 mm general purpose end mill, diameter 3.0 mm)\nM3 S18000 (spindle on, 18000 RPM)\nF1200 (feed 1200 mm/min)\n\n(--- shape 1: POLYLINE outside ---)\nG0 Z5.00\nG0 X18.500 Y20.000\nG1 Z0.000 F300 (Ramp entry)\nG1 X18.538 Y19.666 Z-0.018 F1200\nG1 X18.649 Y19.349 Z-0.035\nG1 X18.827 Y19.065 Z-0.053\nG1 X19.065 Y18.827 Z-0.070\nG1 X19.349 Y18.649 Z-0.088\nG1 X19.666 Y18.538 Z-0.106\nG1 X20.000 Y18.500 Z-0.123\nG1 X31.960 Y18.500 Z-0.750\nG1 X20.000 Y18.500 Z-1.377\nG1 X19.666 Y18.538 Z-1.394\nG1 X19.349 Y18.649 Z-1.412\nG1 X19.065 Y18.827 Z-1.430\nG1 X18.827 Y19.065 Z-1.447\nG1 X18.649 Y19.349 Z-1.465\nG1 X18.538 Y19.666 Z-1.482\nG1 X18.500 Y20.000 Z-1.500\nG1 X18.538 Y19.666\nG1 X18.649 Y19.349\nG1 X18.827 Y19.065\nG1 X19.065 Y18.827\nG1 X19.349 Y18.649\nG1 X19.666 Y18.538\nG1 X20.000 Y18.500\nG1 X80.000 Y18.500\nG1 X80.334 Y18.538\nG1 X80.651 Y18.649\nG1 X80.935 Y18.827\nG1 X81.173 Y19.065\nG1 X81.351 Y19.349\nG1 X81.462 Y19.666\nG1 X81.500 Y20.000\nG1 X81.500 Y60.000\nG1 X81.462 Y60.334\nG1 X81.351 Y60.651\nG1 X81.173 Y60.935\nG1 X80.935 Y61.173\nG1 X80.651 Y61.351\nG1 X80.334 Y61.462\nG1 X80.000 Y61.500\nG1 X20.000 Y61.500\nG1 X19.666 Y61.462\nG1 X19.349 Y61.351\nG1 X19.065 Y61.173\nG1 X18.827 Y60.935\nG1 X18.649 Y60.651\nG1 X18.538 Y60.334\nG1 X18.500 Y60.000\nG1 X18.500 Y20.000\nG1 Z-1.500 F300 (Ramp entry)\nG1 X18.538 Y19.666 Z-1.518 F1200\nG1 X18.649 Y19.349 Z-1.535\nG1 X18.827 Y19.065 Z-1.553\nG1 X19.065 Y18.827 Z-1.570\nG1 X19.349 Y18.649 Z-1.588\nG1 X19.666 Y18.538 Z-1.606\nG1 X20.000 Y18.500 Z-1.623\nG1 X31.960 Y18.500 Z-2.250\nG1 X20.000 Y18.500 Z-2.877\nG1 X19.666 Y18.538 Z-2.894\nG1 X19.349 Y18.649 Z-2.912\nG1 X19.065 Y18.827 Z-2.930\nG1 X18.827 Y19.065 Z-2.947\nG1 X18.649 Y19.349 Z-2.965\nG1 X18.538 Y19.666 Z-2.982\nG1 X18.500 Y20.000 Z-3.000\nG1 X18.538 Y19.666\nG1 X18.649 Y19.349\nG1 X18.827 Y19.065\nG1 X19.065 Y18.827\nG1 X19.349 Y18.649\nG1 X19.666 Y18.538\nG1 X20.000 Y18.500\nG1 X80.000 Y18.500\nG1 X80.334 Y18.538\nG1 X80.651 Y18.649\nG1 X80.935 Y18.827\nG1 X81.173 Y19.065\nG1 X81.351 Y19.349\nG1 X81.462 Y19.666\nG1 X81.500 Y20.000\nG1 X81.500 Y60.000\nG1 X81.462 Y60.334\nG1 X81.351 Y60.651\nG1 X81.173 Y60.935\nG1 X80.935 Y61.173\nG1 X80.651 Y61.351\nG1 X80.334 Y61.462\nG1 X80.000 Y61.500\nG1 X20.000 Y61.500\nG1 X19.666 Y61.462\nG1 X19.349 Y61.351\nG1 X19.065 Y61.173\nG1 X18.827 Y60.935\nG1 X18.649 Y60.651\nG1 X18.538 Y60.334\nG1 X18.500 Y60.000\nG1 X18.500 Y20.000\nG0 Z5.00\n\nG0 Z5.00\nM5 (spindle off)\nG0 X0 Y0 (park position)\nM30 (program end)\n",
+  "warnings": [],
+  "notes": [],
+  "none": "",
+  "sections": 1,
+  "fileLog": [],
+  "fileName": "cnc-auftrag.gcode",
+  "exts": [
+   "gcode",
+   "nc",
+   "tap",
+   "ngc"
+  ]
+ },
+ {
+  "name": "laser-post-ignored",
+  "lang": "en",
+  "settings": {
+   "cnc_craft_post": "{\"id\":\"mach3\",\"inch\":true}"
+  },
+  "project": {
+   "format": "cnc-craft-project",
+   "version": 1,
+   "bed": {
+    "w": 300,
+    "h": 200
+   },
+   "shapes": [
+    {
+     "id": "p7",
+     "type": "polyline",
+     "points": [
+      {
+       "x": 20,
+       "y": 20
+      },
+      {
+       "x": 80,
+       "y": 20
+      },
+      {
+       "x": 80,
+       "y": 80
+      },
+      {
+       "x": 20,
+       "y": 80
+      }
+     ],
+     "closed": true,
+     "x": 20,
+     "y": 20,
+     "w": 60,
+     "h": 60,
+     "rotation": 0,
+     "millingMode": "outside",
+     "millingDepth": -2,
+     "laserLayerId": "L1"
+    }
+   ],
+   "machineMode": "laser"
+  },
+  "gcode": "G21 (units mm)\nG90 (absolute positioning)\n(laser program: 1 layers, S max 1000)\nM4 S0 (laser dynamic, still off)\n\n(--- layer 1: Cut - Line, 100 %, 300 mm/min, passes: 1 ---)\nM8 (air on)\nF300\nG0 X10 Y10 S0\nG1 X40 Y10 S1000\nG1 X40 Y40\nG1 X10 Y40\nG1 X10 Y10\nM9 (air off)\n\nS0\nM5 (laser off)\nG0 X0 Y0 S0 (park position)\nM30 (program end)\n",
+  "warnings": [],
+  "notes": [],
+  "none": "",
+  "sections": 0,
+  "fileLog": [],
+  "fileName": "cnc-auftrag.gcode",
+  "exts": [
+   "gcode",
+   "nc",
+   "tap",
+   "ngc"
+  ]
  }
 ]

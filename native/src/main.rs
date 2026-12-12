@@ -296,6 +296,16 @@ mod cycles;
 #[path = "../../src-tauri/src/softlimits.rs"]
 #[allow(dead_code)]
 mod softlimits;
+// gespeicherte G-Code-Datei für andere Steuerungen (Post-Prozessor) und die Rückprüfung
+#[path = "../../src-tauri/src/postproc.rs"]
+#[allow(dead_code)]
+mod postproc;
+#[path = "../../src-tauri/src/pathcheck.rs"]
+#[allow(dead_code)]
+mod pathcheck;
+#[path = "../../src-wasm/posts.rs"]
+#[allow(dead_code)]
+mod posts;
 
 mod edit;
 mod editcmd;
