@@ -111,7 +111,7 @@ fn window(ctx: &egui::Context, tx: &Texts, title: &str, run_key: &str, can_run: 
         body(ui);
         ui.separator();
         ui.horizontal(|ui| {
-            if ui.add_enabled(can_run, egui::Button::new(format!("✔ {}", tx.t(run_key)))).clicked() {
+            if ui.add_enabled(can_run, egui::Button::new(format!("✓ {}", tx.t(run_key)))).clicked() {
                 run = true;
             }
             if ui.button(tx.t("dlg.cancel")).clicked() {
@@ -739,7 +739,7 @@ fn win_scale(ctx: &egui::Context, tx: &Texts, w: &mut EdWin, shapes: &[Value], s
             ui.label(tx.t("cl.base"));
             let at = match w.scale_base {
                 Some(b) => format!("{} / {} mm", crate::jsmath::to_fixed(b.x / MM_TO_PX, 2), crate::jsmath::to_fixed(b.y / MM_TO_PX, 2)),
-                None => "⌖".to_string(),
+                None => "·".to_string(),
             };
             pick_base = ui.button(at).clicked();
             ui.end_row();

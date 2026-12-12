@@ -251,7 +251,7 @@ impl Generator for CandyHolder {
             num(ui, tx.t("orn.textSize"), &mut t.text_size, 20.0, 100.0, 5.0, "%");
             pick(ui, tx, "ch-inner", tx.t("ch.inner"), &mut t.inner, &INNERS, "orn.inner.");
         }
-        hint(ui, format!("⚠️ {}", tx.t("ch.food")));
+        hint(ui, format!("⚠ {}", tx.t("ch.food")));
         hint(ui, tx.t("ch.testPiece"));
     }
     fn build(&self, c: &Ctx) -> Out {

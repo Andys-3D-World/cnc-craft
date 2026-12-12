@@ -201,7 +201,7 @@ impl TextWin {
                 if ui.button(tx.t("dlg.cancel")).clicked() {
                     close = true;
                 }
-                if ui.add_enabled(ready, egui::Button::new(format!("✔ {}", tx.t("dlg.insert")))).clicked() {
+                if ui.add_enabled(ready, egui::Button::new(format!("✓ {}", tx.t("dlg.insert")))).clicked() {
                     ok = true;
                 }
             });

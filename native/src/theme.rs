@@ -287,3 +287,22 @@ pub fn section(ui: &mut egui::Ui, text: &str) {
     ui.label(egui::RichText::new(format!("·  {}  ·", text.to_uppercase())).font(font(9.4, W::Bold)).color(DIM));
     ui.add_space(2.0);
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Zeichen, die Knöpfe und Hinweise als Symbol benutzen, müssen in einer der Schriften stehen – sonst zeigt egui ein
+    /// leeres Kästchen (so war es mit „✔“). Geprüft gegen die Systemschrift und die eingebauten Ersatzschriften von egui.
+    #[test]
+    fn ui_symbols_have_a_glyph() {
+        let (data, ..) = system_fonts();
+        let mut all: Vec<Vec<u8>> = data.iter().map(|(_, d)| (*d.font).as_ref().to_vec()).collect();
+        all.extend(FontDefinitions::default().font_data.values().map(|d| (*d.font).as_ref().to_vec()));
+        let faces: Vec<ttf_parser::Face> = all.iter().filter_map(|b| ttf_parser::Face::parse(b, 0).ok()).collect();
+        assert!(!faces.is_empty());
+        for c in ['✓', '↖', '↗', '↙', '↘', '■', '−', '▾', '▴', '⚠', '·', '…', '→', '×'] {
+            assert!(faces.iter().any(|f| f.glyph_index(c).is_some()), "no glyph for {c:?} (U+{:04X})", c as u32);
+        }
+    }
+}

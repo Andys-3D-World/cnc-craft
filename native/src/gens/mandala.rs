@@ -82,7 +82,7 @@ impl Generator for Mandala {
         pick(ui, tx, "md-center", tx.t("mand.center"), &mut self.center, &CENTERS, "mand.center.");
         check(ui, tx.t("mand.engrave"), &mut self.engrave);
         ui.label("");
-        if ui.button(format!("🎲 {}", tx.t("mand.dice"))).clicked() {
+        if ui.button(tx.t("mand.dice")).clicked() {
             self.seed = random_seed();
         }
         ui.end_row();

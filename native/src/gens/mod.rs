@@ -397,7 +397,7 @@ impl GenWin {
             ui.separator();
             ui.horizontal(|ui| {
                 let out = self.result(i, c);
-                if ui.add_enabled(out.ok(), egui::Button::new(format!("✔ {}", tx.t(self.gens[i].place_key())))).clicked() {
+                if ui.add_enabled(out.ok(), egui::Button::new(format!("✓ {}", tx.t(self.gens[i].place_key())))).clicked() {
                     let shapes = place(&out, c.bed, layer, self.gens[i].key(), seed);
                     placed = Some(Placed { shapes, done: out.done.clone() });
                     close = true;

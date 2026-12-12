@@ -77,7 +77,7 @@ impl Generator for Puzzle {
         num(ui, tx.t("pz.tab"), &mut o.tab, 60.0, 140.0, 5.0, "");
         num(ui, tx.t("pz.jitter"), &mut o.jitter, 0.0, 100.0, 5.0, "");
         ui.label("");
-        if ui.button(format!("🎲 {}", tx.t("pz.dice"))).clicked() {
+        if ui.button(tx.t("pz.dice")).clicked() {
             o.seed = random_seed();
         }
         ui.end_row();
