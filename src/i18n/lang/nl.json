@@ -8754,5 +8754,6 @@
   "nat.date.months": "januari,februari,maart,april,mei,juni,juli,augustus,september,oktober,november,december",
   "nat.date.long": "{d} {m} {y}",
   "nat.date.iso": "JJJJ-MM-DD",
-  "nat.birth.noImages": "Eigen afbeeldingen werken nog niet in de proefversie – gebruik daarvoor de normale app."
+  "nat.birth.noImages": "Eigen afbeeldingen werken nog niet in de proefversie – gebruik daarvoor de normale app.",
+  "nat.tileImages": "[Tegels] De proefversie kan afbeeldingen nog niet in tegels delen – haal de afbeeldingen uit de selectie of deel in de normale app."
 }

@@ -8754,5 +8754,6 @@
   "nat.date.months": "Januar,Februar,März,April,Mai,Juni,Juli,August,September,Oktober,November,Dezember",
   "nat.date.long": "{d}. {m} {y}",
   "nat.date.iso": "JJJJ-MM-TT",
-  "nat.birth.noImages": "Eigene Bilder gehen im Probestück noch nicht – dafür die normale App nehmen."
+  "nat.birth.noImages": "Eigene Bilder gehen im Probestück noch nicht – dafür die normale App nehmen.",
+  "nat.tileImages": "[Kacheln] Bilder kann das Probestück noch nicht in Kacheln teilen – nimm die Bilder aus der Auswahl oder teile in der normalen App."
 }

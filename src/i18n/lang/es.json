@@ -8754,5 +8754,6 @@
   "nat.date.months": "enero,febrero,marzo,abril,mayo,junio,julio,agosto,septiembre,octubre,noviembre,diciembre",
   "nat.date.long": "{d} de {m} de {y}",
   "nat.date.iso": "AAAA-MM-DD",
-  "nat.birth.noImages": "Las imágenes propias aún no funcionan en la versión de prueba: use la aplicación normal."
+  "nat.birth.noImages": "Las imágenes propias aún no funcionan en la versión de prueba: use la aplicación normal.",
+  "nat.tileImages": "[Mosaicos] La versión de prueba aún no puede dividir imágenes en mosaicos: quita las imágenes de la selección o divide en la aplicación normal."
 }

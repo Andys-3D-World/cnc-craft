@@ -8754,5 +8754,6 @@
   "nat.date.months": "January,February,March,April,May,June,July,August,September,October,November,December",
   "nat.date.long": "{m} {d}, {y}",
   "nat.date.iso": "YYYY-MM-DD",
-  "nat.birth.noImages": "Own pictures do not work in the trial version yet – use the normal app for them."
+  "nat.birth.noImages": "Own pictures do not work in the trial version yet – use the normal app for them.",
+  "nat.tileImages": "[Tiles] The trial version cannot split images into tiles yet – take the images out of the selection or split in the normal app."
 }

@@ -283,6 +283,9 @@ mod layoutops;
 #[path = "../../src-tauri/src/editops.rs"]
 #[allow(dead_code)]
 mod editops;
+#[path = "../../src-tauri/src/stencilbridge.rs"]
+#[allow(dead_code)]
+mod stencilbridge;
 // Start im Probestück (run.rs): Bohrzyklen umwandeln, Maschinengrenzen prüfen
 #[path = "../../src-tauri/src/cycles.rs"]
 #[allow(dead_code)]
@@ -293,7 +296,9 @@ mod softlimits;
 
 mod edit;
 mod editcmd;
+mod editcmd2;
 mod editwin;
+mod editwin2;
 mod gcode;
 // Text-Werkzeug: Systemschriften (nur gefundene Dateien) und die Tabelle der mitgelieferten Schriften
 #[path = "../../src-tauri/src/fonts.rs"]

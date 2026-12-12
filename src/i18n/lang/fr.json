@@ -8754,5 +8754,6 @@
   "nat.date.months": "janvier,février,mars,avril,mai,juin,juillet,août,septembre,octobre,novembre,décembre",
   "nat.date.long": "{d} {m} {y}",
   "nat.date.iso": "AAAA-MM-JJ",
-  "nat.birth.noImages": "Les images personnelles ne fonctionnent pas encore dans la version d’essai – utilisez l’application normale."
+  "nat.birth.noImages": "Les images personnelles ne fonctionnent pas encore dans la version d’essai – utilisez l’application normale.",
+  "nat.tileImages": "[Tuiles] La version d’essai ne peut pas encore découper les images en tuiles – retirez les images de la sélection ou découpez dans l’application normale."
 }

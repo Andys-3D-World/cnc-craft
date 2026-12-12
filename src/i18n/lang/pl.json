@@ -8754,5 +8754,6 @@
   "nat.date.months": "stycznia,lutego,marca,kwietnia,maja,czerwca,lipca,sierpnia,września,października,listopada,grudnia",
   "nat.date.long": "{d} {m} {y}",
   "nat.date.iso": "RRRR-MM-DD",
-  "nat.birth.noImages": "Własne obrazy nie działają jeszcze w wersji próbnej – użyj do tego zwykłej aplikacji."
+  "nat.birth.noImages": "Własne obrazy nie działają jeszcze w wersji próbnej – użyj do tego zwykłej aplikacji.",
+  "nat.tileImages": "[Kafelki] Wersja próbna nie potrafi jeszcze dzielić obrazów na kafelki – usuń obrazy z zaznaczenia lub podziel w zwykłej aplikacji."
 }

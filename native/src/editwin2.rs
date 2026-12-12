@@ -1,0 +1,547 @@
+//! FENSTER DER BEARBEITEN-BEFEHLE, TEIL 2 (Probestück): Vektoren schließen (wie src-ui/heal.rs), Schablonen-Stege und Text
+//! auf Pfad (Werkzeug-Fenster aus src-ui/edtools2.rs), in Kacheln teilen (src-ui/cmdw.rs, tile_open). Gerechnet wird in
+//! editcmd2.rs. Jede Ausführung ist genau ein Rückgängig-Schritt; danach ist ausgewählt, was die App auswählt. Die Vorschau
+//! (Stege, gesetzte Buchstaben) zeichnet `edit2_overlay` in die Zeichenfläche, solange das Fenster offen ist.
+//! Werte bleiben bis zum Beenden (die App merkt sich Lücke, Stege und Kacheln im localStorage – das Probestück liest die
+//! Einstellungen der App nur).
+use crate::editcmd::{Ctx, Msg};
+use crate::editcmd2::{self as e2, StbOpts, StbSrc, TileOpts, TpFields, TpGlyphs, TpInit};
+use crate::fontlib::Fail;
+use crate::gens::{check, num, pick};
+use crate::shapes::Pt;
+use crate::texts::Texts;
+use crate::{theme, App};
+use eframe::egui::{self, Color32, RichText, Stroke};
+use serde_json::Value;
+
+/// Befehle aus diesem Teil (WORKS in editwin.rs nimmt sie mit)
+pub const WORKS2: &[&str] = &["heal", "stencilBridge", "textOnPath", "tiles"];
+
+/// Vektoren schließen
+struct HealWin {
+    ids: Vec<Value>,
+    from_sel: bool,
+    locked: bool,
+    result: String,
+}
+
+/// Schablonen-Stege
+struct StbWin {
+    src: StbSrc,
+    o: StbOpts,
+    /// zuletzt gerechnet: Einstellungen und Antwort von stencil_check
+    res: Option<(StbOpts, Value)>,
+}
+
+/// Text auf Pfad
+struct TpWin {
+    init: TpInit,
+    f: TpFields,
+    /// Buchstaben zur Eingabe (Text, Schrift, Höhe, Fett, Kursiv)
+    glyphs: Option<(Value, Result<TpGlyphs, Fail>)>,
+    /// gesetzte Buchstaben zu den Feldern
+    laid: Option<(TpFields, Value)>,
+    /// Meldung nach „Übernehmen“ ohne Ergebnis
+    err: Option<Msg>,
+}
+
+pub struct EdWin2 {
+    pub(crate) open: Option<&'static str>,
+    /// Bett, auf dem das Fenster aufging (anderes Bett oder anderes Projekt = Fenster zu)
+    bed: usize,
+    heal: Option<HealWin>,
+    heal_tol: f64,
+    stb: Option<StbWin>,
+    stb_o: StbOpts,
+    tp: Option<TpWin>,
+    tile: Option<TileOpts>,
+}
+
+impl EdWin2 {
+    pub fn new() -> Self {
+        EdWin2 { open: None, bed: 0, heal: None, heal_tol: e2::HEAL_TOL, stb: None, stb_o: StbOpts::default(), tp: None, tile: None }
+    }
+}
+
+fn muted(ui: &mut egui::Ui, s: String) {
+    ui.label(RichText::new(s).color(theme::MUTED));
+}
+fn info(ui: &mut egui::Ui, s: String, warn: bool) {
+    ui.label(RichText::new(s).color(if warn { theme::WARNING } else { theme::MUTED }));
+}
+fn grid(ui: &mut egui::Ui, id: &str, f: impl FnOnce(&mut egui::Ui)) {
+    egui::Grid::new(("edwin2-grid", id)).num_columns(2).spacing([12.0, 6.0]).show(ui, f);
+}
+fn msg(tx: &Texts, m: &Msg) -> String {
+    tx.tv(&m.key, &m.vars)
+}
+/// Fenster mit Inhalt und unten zwei Knöpfen (links `close_key`, rechts „✓ run_key“). Antwort: (ausführen, schließen)
+fn window(ctx: &egui::Context, title: String, id: &str, run: String, can_run: bool, close: String, body: impl FnOnce(&mut egui::Ui)) -> (bool, bool) {
+    let (mut open, mut go, mut shut) = (true, false, false);
+    egui::Window::new(title).id(egui::Id::unique(("edwin2", id))).open(&mut open).default_width(420.0).resizable(false).collapsible(false).show(ctx, |ui| {
+        body(ui);
+        ui.separator();
+        ui.horizontal(|ui| {
+            if ui.add_enabled(can_run, egui::Button::new(format!("✓ {run}"))).clicked() {
+                go = true;
+            }
+            if ui.button(close).clicked() {
+                shut = true;
+            }
+        });
+    });
+    let esc = ctx.input(|i| i.key_pressed(egui::Key::Escape)) && !ctx.egui_wants_keyboard_input();
+    (go, !open || shut || esc)
+}
+
+impl App {
+    /// Befehl aus diesem Teil; false = nicht von hier
+    pub(crate) fn edit2_command(&mut self, name: &str) -> bool {
+        let Some(name) = WORKS2.iter().copied().find(|n| *n == name) else { return false };
+        let shapes = self.project.shapes();
+        let sel = &self.ed.sel;
+        let w = &mut self.edw.more;
+        w.open = None;
+        match name {
+            "heal" => {
+                let (list, from_sel) = e2::heal_scope(shapes, sel);
+                let ids = list.iter().map(|&i| shapes[i]["id"].clone()).collect();
+                w.heal = Some(HealWin { ids, from_sel, locked: list.is_empty(), result: String::new() });
+            }
+            "stencilBridge" => match e2::stencil_source(shapes, sel) {
+                Some(src) => {
+                    let mut o = w.stb_o.clone();
+                    o.outer_is_part = e2::stencil_outer_guess(&src.loops);
+                    w.stb = Some(StbWin { src, o, res: None });
+                }
+                None => {
+                    self.log(self.tx.t("stb.needTwo"));
+                    return true;
+                }
+            },
+            "textOnPath" => match e2::tp_from_selection(shapes, sel) {
+                Ok(init) => w.tp = Some(TpWin { f: TpFields::of(&init), init, glyphs: None, laid: None, err: None }),
+                Err(m) => {
+                    let s = msg(&self.tx, &m);
+                    self.log(s);
+                    return true;
+                }
+            },
+            "tiles" => {
+                if sel.is_empty() {
+                    self.log(self.tx.t("tile.select"));
+                    return true;
+                }
+                let bed = self.project.bed;
+                if w.tile.is_none() {
+                    w.tile = Some(TileOpts { w: bed[0], h: bed[1], beds: true, marks: true });
+                }
+            }
+            _ => {}
+        }
+        w.open = Some(name);
+        w.bed = self.project.active;
+        true
+    }
+
+    /// Doppelklick auf einen Text auf Pfad: sein Fenster wieder öffnen. false = keiner
+    pub(crate) fn text_on_path_edit(&mut self, i: usize) -> bool {
+        let Some(init) = e2::tp_from_members(self.project.shapes(), i) else { return false };
+        self.edw.open_none();
+        let w = &mut self.edw.more;
+        w.tp = Some(TpWin { f: TpFields::of(&init), init, glyphs: None, laid: None, err: None });
+        w.open = Some("textOnPath");
+        w.bed = self.project.active;
+        true
+    }
+
+    /// das offene Fenster zeichnen und ausführen
+    pub(crate) fn edit2_windows(&mut self, ctx: &egui::Context) {
+        let Some(name) = self.edw.more.open else { return };
+        let gone = self.edw.more.bed != self.project.active || !self.edit2_source_there();
+        let close = gone
+            || match name {
+            "heal" => self.win_heal(ctx),
+            "stencilBridge" => self.win_stencil(ctx),
+            "textOnPath" => self.win_text_on_path(ctx),
+            "tiles" => self.win_tiles(ctx),
+            _ => true,
+        };
+        if close {
+            let w = &mut self.edw.more;
+            w.open = None;
+            w.heal = None;
+            w.stb = None;
+            w.tp = None;
+        }
+    }
+
+    /// Formen, die das offene Fenster ändern will, sind noch da (sonst wurde das Projekt gewechselt oder sie gelöscht)
+    fn edit2_source_there(&self) -> bool {
+        let shapes = self.project.shapes();
+        let has = |id: &Value| shapes.iter().any(|s| s["id"] == *id);
+        let w = &self.edw.more;
+        match w.open {
+            Some("stencilBridge") => w.stb.as_ref().is_some_and(|s| s.src.ids.iter().all(has)),
+            Some("textOnPath") => w.tp.as_ref().is_some_and(|t| t.init.old.iter().all(has) && t.init.curve.as_ref().is_none_or(has)),
+            Some("heal") => w.heal.as_ref().is_some_and(|h| h.locked || h.ids.iter().all(has)),
+            Some("tiles") => true,
+            _ => false,
+        }
+    }
+
+    fn win_heal(&mut self, ctx: &egui::Context) -> bool {
+        let w = &mut self.edw.more;
+        let Some(h) = w.heal.as_mut() else { return true };
+        let (run, close) = heal_ui(ctx, &self.tx, h, &mut w.heal_tol);
+        if run {
+            let tol = w.heal_tol;
+            if !(e2::HEAL_MIN..=e2::HEAL_MAX).contains(&tol) {
+                h.result = self.tx.tv("heal.badTol", &[("min", "0.001".into()), ("max", "5".into())]);
+                return close;
+            }
+            h.locked = true;
+            let ids = h.ids.clone();
+            let mut out = Vec::new();
+            self.ed.change(&mut self.project, |s, sel, seed| out = e2::heal(s, sel, seed, &ids, tol));
+            self.refresh(false);
+            let lines: Vec<String> = out.iter().map(|m| msg(&self.tx, m)).collect();
+            if let Some(h) = self.edw.more.heal.as_mut() {
+                h.result = lines.join("\n");
+            }
+            for l in lines {
+                self.log(l);
+            }
+        }
+        close
+    }
+
+    fn win_stencil(&mut self, ctx: &egui::Context) -> bool {
+        let Some(sw) = self.edw.more.stb.as_mut() else { return true };
+        let (run, close, res) = stencil_ui(ctx, &self.tx, sw);
+        if run {
+            if !res["cutouts"].as_array().is_some_and(|a| !a.is_empty()) {
+                return close; // nichts zu ändern: das Fenster bleibt offen
+            }
+            let ids = sw.src.ids.clone();
+            // gemerkt werden Breite, Zahl, „kürzester Weg“ und Richtung (die äußerste Kontur wird jedes Mal geschätzt)
+            self.edw.more.stb_o = sw.o.clone();
+            self.edit_run(|s, sel, seed| e2::stencil_apply(s, sel, seed, &ids, &res));
+            return true;
+        }
+        close
+    }
+
+    fn win_text_on_path(&mut self, ctx: &egui::Context) -> bool {
+        let Some(tw) = self.edw.more.tp.as_mut() else { return true };
+        let (run, close) = tp_ui(ctx, &self.tx, tw);
+        if run {
+            let laid = match (&tw.glyphs, &tw.laid) {
+                (Some((_, Ok(_))), Some((f, l))) if *f == tw.f => l.clone(),
+                _ => return close, // Buchstaben noch nicht fertig
+            };
+            let (init, f) = (tw.init.clone(), tw.f.clone());
+            let mut res = Ok(Vec::new());
+            self.ed.change(&mut self.project, |s, sel, seed| res = e2::tp_apply(s, sel, seed, &init, &f, &laid));
+            match res {
+                Ok(m) => {
+                    self.refresh(false);
+                    self.edit_log(m);
+                    return true;
+                }
+                Err(m) => {
+                    if let Some(tw) = self.edw.more.tp.as_mut() {
+                        tw.err = Some(m);
+                    }
+                    return close;
+                }
+            }
+        }
+        close
+    }
+
+    fn win_tiles(&mut self, ctx: &egui::Context) -> bool {
+        let bed = self.project.bed;
+        let size = e2::tile_source_size(self.project.shapes(), &self.ed.sel);
+        let Some(o) = self.edw.more.tile.as_mut() else { return true };
+        let (run, close) = tiles_ui(ctx, &self.tx, o, bed, size);
+        if run {
+            let o = o.clone();
+            let ctx_e = Ctx::of(&self.project);
+            let mut out = e2::TilesOut { msgs: Vec::new(), to_beds: Vec::new() };
+            self.ed.change(&mut self.project, |s, sel, seed| out = e2::tiles(s, sel, seed, &o, bed, &ctx_e));
+            let moved = tiles_to_beds(&mut self.project, &out.to_beds);
+            if moved {
+                // wie die App (moveToBed): der Verlauf des Betts beginnt danach neu
+                let tool = self.ed.tool;
+                self.ed.reset();
+                self.ed.tool = tool;
+            }
+            self.refresh(moved);
+            self.edit_log(out.msgs);
+            return true;
+        }
+        close
+    }
+
+    /// Vorschau in der Zeichenfläche: neue Konturen und Stege, Punkte auf losen Mittelstücken, gesetzte Buchstaben
+    pub(crate) fn edit2_overlay(&self, p: &egui::Painter, vr: egui::Rect) {
+        let w = &self.edw.more;
+        let scr = |q: &Pt| self.view.to_screen(vr, q.x as f32, q.y as f32);
+        let yellow = Color32::from_rgb(0xff, 0xd1, 0x66);
+        let ring = |pts: &[Pt], st: Stroke| {
+            let l: Vec<egui::Pos2> = pts.iter().map(scr).collect();
+            if l.len() > 2 {
+                p.add(egui::Shape::closed_line(l, st));
+            }
+        };
+        match w.open {
+            Some("stencilBridge") => {
+                let Some(sw) = &w.stb else { return };
+                let Some((_, res)) = &sw.res else { return };
+                let (rings, bridges, dots) = e2::stencil_preview(&sw.src.loops, &sw.o, res);
+                for r in &rings {
+                    ring(r, Stroke::new(1.5, yellow));
+                }
+                for b in &bridges {
+                    ring(b, Stroke::new(1.0, theme::MUTED));
+                }
+                for d in &dots {
+                    p.circle_filled(scr(d), 3.5, theme::WARNING);
+                }
+            }
+            Some("textOnPath") => {
+                let Some((_, laid)) = w.tp.as_ref().and_then(|t| t.laid.as_ref()) else { return };
+                for l in laid["loops"].as_array().map(|a| a.as_slice()).unwrap_or(&[]) {
+                    let pts: Vec<egui::Pos2> = l["pts"]
+                        .as_array()
+                        .map(|a| a.iter().map(|q| scr(&Pt { x: q["x"].as_f64().unwrap_or(0.0), y: q["y"].as_f64().unwrap_or(0.0) })).collect())
+                        .unwrap_or_default();
+                    let st = Stroke::new(1.4, yellow);
+                    if l["closed"].as_bool().unwrap_or(true) && pts.len() > 2 {
+                        p.add(egui::Shape::closed_line(pts, st));
+                    } else if pts.len() > 1 {
+                        p.add(egui::Shape::line(pts, st));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+// ------------------------------------------------------------------ die Fenster (Antwort: ausführen, schließen)
+
+fn heal_ui(ctx: &egui::Context, tx: &Texts, h: &mut HealWin, tol: &mut f64) -> (bool, bool) {
+    let scope = tx.tv(if h.from_sel { "heal.scopeSel" } else { "heal.scopeAll" }, &[("n", h.ids.len().to_string())]);
+    window(ctx, tx.t("heal.title"), "heal", tx.t("heal.run"), !h.locked, tx.t("heal.close"), |ui| {
+        muted(ui, scope);
+        grid(ui, "heal", |ui| {
+            num(ui, tx.t("heal.tol"), tol, e2::HEAL_MIN, e2::HEAL_MAX, 0.01, "mm");
+        });
+        muted(ui, tx.t("heal.hint"));
+        if !h.result.is_empty() {
+            ui.label(h.result.clone());
+        }
+    })
+}
+
+/// rechnet neu, wenn sich die Felder geändert haben; dritter Wert: die Antwort von stencil_check
+fn stencil_ui(ctx: &egui::Context, tx: &Texts, sw: &mut StbWin) -> (bool, bool, Value) {
+    if sw.res.as_ref().is_none_or(|(o, _)| *o != sw.o) {
+        sw.res = Some((sw.o.clone(), e2::stencil_calc(&sw.src.loops, &sw.o)));
+    }
+    let res = sw.res.as_ref().map(|r| r.1.clone()).unwrap_or(Value::Null);
+    let (m, warn) = e2::stencil_info(&sw.src.loops, &sw.o, &res);
+    let o = &mut sw.o;
+    let (run, close) = window(ctx, tx.t("stb.title"), "stencil", tx.t("stb.run"), true, tx.t("dlg.cancel"), |ui| {
+        muted(ui, tx.t("stb.hint"));
+        grid(ui, "stencil", |ui| {
+            ui.label(tx.t("stb.outer"));
+            let label = |part: bool| tx.t(if part { "stb.outer.part" } else { "stb.outer.cutout" });
+            egui::ComboBox::from_id_salt("stb-outer").selected_text(label(o.outer_is_part)).width(180.0).show_ui(ui, |ui| {
+                ui.selectable_value(&mut o.outer_is_part, true, label(true));
+                ui.selectable_value(&mut o.outer_is_part, false, label(false));
+            });
+            ui.end_row();
+            num(ui, tx.t("stb.width"), &mut o.width, 0.1, 1000.0, 0.5, "");
+            num(ui, tx.t("stb.count"), &mut o.count, 1.0, 4.0, 1.0, "");
+            check(ui, tx.t("stb.auto"), &mut o.auto);
+            ui.add_enabled_ui(!o.auto, |ui| {
+                ui.label(tx.t("stb.angle"));
+            });
+            ui.add_enabled(!o.auto, egui::DragValue::new(&mut o.angle).speed(15.0).max_decimals(2));
+            ui.end_row();
+        });
+        info(ui, msg(tx, &m), warn);
+    });
+    (run, close, res)
+}
+
+/// Buchstaben nur neu, wenn sich Text oder Schrift geändert haben (oder die Systemschriften noch fehlten); gesetzt wird
+/// bei jeder Änderung der Felder
+fn tp_ui(ctx: &egui::Context, tx: &Texts, tw: &mut TpWin) -> (bool, bool) {
+    let text = tw.f.text_value(&tw.init);
+    let key = serde_json::json!([text["text"], text["font"], text["heightMm"], text["bold"], text["italic"]]);
+    if tw.glyphs.as_ref().is_none_or(|(k, r)| *k != key || matches!(r, Err(Fail::Pending))) {
+        tw.glyphs = Some((key, e2::tp_glyphs(&text, false)));
+        tw.laid = None;
+    }
+    let glyphs = tw.glyphs.as_ref().map(|g| &g.1);
+    if let Some(Ok(g)) = glyphs {
+        if tw.laid.as_ref().is_none_or(|(f, _)| *f != tw.f) {
+            tw.laid = Some((tw.f.clone(), e2::tp_layout(g, &tw.f, &tw.init)));
+        }
+    }
+    let status: (String, bool) = match (&tw.err, glyphs) {
+        (Some(m), _) => (msg(tx, m), true),
+        (None, Some(Ok(g))) => {
+            let (m, warn) = e2::tp_info(tw.laid.as_ref().map(|l| &l.1).unwrap_or(&Value::Null), g.missing, text["font"].as_str().unwrap_or(""));
+            (msg(tx, &m), warn)
+        }
+        (None, Some(Err(Fail::NoFonts))) => (tx.t("nat.fontsMissing"), true),
+        (None, Some(Err(Fail::Load(e)))) => (tx.tv("text.fontLoadError", &[("e", e.clone())]), true),
+        _ => (tx.t("text.fontLoading"), false),
+    };
+    if matches!(glyphs, Some(Err(Fail::Pending))) {
+        ctx.request_repaint_after(std::time::Duration::from_millis(150));
+    }
+    let before = tw.f.clone();
+    let has_curve = tw.init.curve.is_some();
+    let f = &mut tw.f;
+    let r = window(ctx, tx.t("topath.title"), "textOnPath", tx.t("topath.run"), true, tx.t("dlg.cancel"), |ui| {
+        ui.add(egui::TextEdit::multiline(&mut f.text).hint_text(tx.t("text.placeholder")).desired_rows(2).desired_width(f32::INFINITY));
+        grid(ui, "topath", |ui| {
+            ui.label(tx.t("text.font"));
+            crate::textwin::font_combo(ui, tx, "topath", &mut f.font);
+            ui.end_row();
+            num(ui, tx.t("text.height"), &mut f.height, 0.5, 10000.0, 0.5, "");
+            ui.label("");
+            ui.horizontal(|ui| {
+                ui.checkbox(&mut f.bold, RichText::new(tx.t("text.bold")).strong());
+                ui.checkbox(&mut f.italic, RichText::new(tx.t("text.italic")).italics());
+            });
+            ui.end_row();
+            num(ui, tx.t("topath.offset"), &mut f.offset, -100000.0, 100000.0, 1.0, "");
+            num(ui, tx.t("topath.spacing"), &mut f.spacing, -1000.0, 1000.0, 0.1, "");
+            num(ui, tx.t("topath.distance"), &mut f.distance, -1000.0, 1000.0, 0.5, "");
+            pick(ui, tx, "tp-anchor", tx.t("topath.anchor"), &mut f.anchor, &["start", "center", "end"], "topath.anchor.");
+            pick(ui, tx, "tp-side", tx.t("topath.side"), &mut f.side, &["above", "below"], "topath.side.");
+            check(ui, tx.t("topath.flip"), &mut f.flip);
+            if has_curve {
+                check(ui, tx.t("topath.deleteCurve"), &mut f.del);
+            }
+        });
+        if !has_curve {
+            muted(ui, tx.t("topath.editHint"));
+        }
+        info(ui, status.0, status.1);
+    });
+    if tw.f != before {
+        tw.err = None;
+    }
+    r
+}
+
+/// `size` = Größe der Auswahl in mm (ohne Auswahl kein „Teilen“)
+fn tiles_ui(ctx: &egui::Context, tx: &Texts, o: &mut TileOpts, bed: [f64; 2], size: Option<(f64, f64)>) -> (bool, bool) {
+    let (sw, sh) = size.unwrap_or((0.0, 0.0));
+    let (w, h) = o.size(bed);
+    let (c, r) = e2::tile_grid(sw, sh, w, h);
+    let js = crate::jsmath::js_num;
+    let desc = tx.tv("tile.desc", &[("w", crate::jsmath::to_fixed(sw, 1)), ("h", crate::jsmath::to_fixed(sh, 1))]);
+    let count = tx.tv("tile.info", &[("c", js(c)), ("r", js(r)), ("n", js(c * r))]);
+    let use_bed = tx.tv("tile.useBed", &[("w", js(bed[0])), ("h", js(bed[1]))]);
+    window(ctx, tx.t("tile.title"), "tiles", tx.t("tile.run"), size.is_some(), tx.t("dlg.cancel"), |ui| {
+        muted(ui, desc);
+        grid(ui, "tiles", |ui| {
+            num(ui, tx.t("tile.w"), &mut o.w, 5.0, 100000.0, 1.0, "");
+            num(ui, tx.t("tile.h"), &mut o.h, 5.0, 100000.0, 1.0, "");
+        });
+        if ui.button(use_bed).clicked() {
+            o.w = bed[0];
+            o.h = bed[1];
+        }
+        grid(ui, "tiles2", |ui| {
+            check(ui, tx.t("tile.beds"), &mut o.beds);
+            check(ui, tx.t("tile.marks"), &mut o.marks);
+        });
+        ui.label(count);
+    })
+}
+
+/// Kacheln 2, 3 … (Kennungen) je auf ein neues Bett (moveToBed(ids, addBed()) der App); true = etwas verschoben
+pub(crate) fn tiles_to_beds(p: &mut crate::project::Project, to_beds: &[Vec<Value>]) -> bool {
+    for ids in to_beds {
+        let target = p.add_bed();
+        let idx: Vec<usize> = p.shapes().iter().enumerate().filter(|(_, s)| ids.contains(&s["id"])).map(|(i, _)| i).collect();
+        p.move_to_bed(&idx, target);
+    }
+    !to_beds.is_empty()
+}
+
+/// Texte, die diese Fenster und Befehle brauchen (Test: in jeder Sprache vorhanden)
+#[cfg(test)]
+pub const KEYS_USED2: &[&str] = &[
+    "heal.title", "heal.scopeSel", "heal.scopeAll", "heal.tol", "heal.hint", "heal.run", "heal.close", "heal.badTol", "heal.done", "heal.left",
+    "stb.title", "stb.run", "stb.hint", "stb.outer", "stb.outer.part", "stb.outer.cutout", "stb.width", "stb.count", "stb.auto", "stb.angle",
+    "stb.none", "stb.info", "stb.infoLoose", "stb.done", "stb.needTwo", "topath.title", "topath.select", "topath.offset", "topath.spacing",
+    "topath.distance", "topath.anchor", "topath.anchor.start", "topath.anchor.center", "topath.anchor.end", "topath.side",
+    "topath.side.above", "topath.side.below", "topath.flip", "topath.deleteCurve", "topath.editHint", "topath.run", "topath.info",
+    "topath.overflow", "topath.empty", "topath.done", "text.placeholder", "text.font", "text.height", "text.bold", "text.italic",
+    "text.fontMissing", "text.fontLoadError", "text.fontLoading", "nat.fontsMissing", "tile.title", "tile.desc", "tile.w", "tile.h",
+    "tile.useBed", "tile.beds", "tile.marks", "tile.info", "tile.run", "tile.select", "tile.tooMany", "tile.doneBeds", "tile.done",
+    "nat.tileImages", "ops.empty", "dlg.cancel",
+];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_language_has_the_texts_of_part_two() {
+        for (l, _) in crate::texts::LANGS {
+            let t = Texts::new(l);
+            let missing: Vec<&str> = KEYS_USED2.iter().copied().filter(|k| !t.has(k)).collect();
+            assert!(missing.is_empty(), "{l}: {missing:?}");
+            for n in WORKS2 {
+                assert!(t.has(&format!("tip.cmd.{n}")), "{l}: tip.cmd.{n}");
+            }
+        }
+    }
+
+    /// alle vier Fenster einmal ohne Bildschirm zeichnen: keine Panik, Werte bleiben, Vorschau steht bereit
+    #[test]
+    fn the_four_windows_draw() {
+        use serde_json::json;
+        let tx = Texts::new("de");
+        let ctx = egui::Context::default();
+        let frame = |f: &mut dyn FnMut(&egui::Context)| {
+            for _ in 0..2 {
+                let input = egui::RawInput { screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1200.0, 900.0))), ..Default::default() };
+                let _ = ctx.run_ui(input, |ui| f(ui.ctx()));
+            }
+        };
+        let mut h = HealWin { ids: vec![json!("a")], from_sel: false, locked: false, result: "x".into() };
+        let mut tol = 0.1;
+        frame(&mut |c| assert_eq!(heal_ui(c, &tx, &mut h, &mut tol), (false, false)));
+        let sq = |x: f64, a: f64| vec![[x, x], [x + a, x], [x + a, x + a], [x, x + a]];
+        let loops = vec![sq(0.0, 100.0), sq(20.0, 60.0), sq(40.0, 20.0)];
+        let mut sw = StbWin { src: StbSrc { ids: vec![], loops }, o: StbOpts::default(), res: None };
+        frame(&mut |c| {
+            stencil_ui(c, &tx, &mut sw);
+        });
+        assert_eq!(sw.res.as_ref().map(|r| r.1["cutouts"].as_array().map(|a| a.len())), Some(Some(1)));
+        let mut line = json!({ "id": "c", "type": "polyline", "points": [{ "x": 0, "y": 0 }, { "x": 200, "y": 0 }], "closed": false });
+        crate::shapes::update_polyline_bounds(&mut line);
+        let init = e2::tp_from_selection(&[line], &[0].into_iter().collect()).unwrap();
+        let mut f = TpFields::of(&init);
+        f.font = crate::singleline::SINGLE_LINE_FONT.into();
+        let mut tw = TpWin { f, init, glyphs: None, laid: None, err: None };
+        frame(&mut |c| assert_eq!(tp_ui(c, &tx, &mut tw), (false, false)));
+        assert!(tw.laid.as_ref().is_some_and(|l| !l.1["loops"].as_array().unwrap().is_empty()));
+        let mut o = TileOpts { w: 100.0, h: 100.0, beds: true, marks: true };
+        frame(&mut |c| assert_eq!(tiles_ui(c, &tx, &mut o, [300.0, 200.0], Some((150.0, 50.0))), (false, false)));
+        assert_eq!((o.w, o.h), (100.0, 100.0));
+    }
+}

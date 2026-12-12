@@ -8754,5 +8754,6 @@
   "nat.date.months": "gennaio,febbraio,marzo,aprile,maggio,giugno,luglio,agosto,settembre,ottobre,novembre,dicembre",
   "nat.date.long": "{d} {m} {y}",
   "nat.date.iso": "AAAA-MM-GG",
-  "nat.birth.noImages": "Le immagini proprie non funzionano ancora nella versione di prova: usa l’app normale."
+  "nat.birth.noImages": "Le immagini proprie non funzionano ancora nella versione di prova: usa l’app normale.",
+  "nat.tileImages": "[Tessere] La versione di prova non può ancora dividere le immagini in tessere – togli le immagini dalla selezione o dividi nell’app normale."
 }
