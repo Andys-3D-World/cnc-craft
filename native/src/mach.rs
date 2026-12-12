@@ -1,0 +1,467 @@
+//! MASCHINE (GRBL-Familie) IM PROBESTÜCK: dieselbe Verbindung wie die App (machine.rs, serial.rs aus src-tauri/src),
+//! nur der Teil von lib.rs, der dort an Tauri hängt, steht hier neu: Ereignisse kommen über einen Kanal statt `emit`.
+//!
+//! Sicherheitsregeln (wie in der App, siehe .claude/skills/machine-safety):
+//! - Stopp tut immer etwas: mit Job `stop_job` (Vorschub-Halt, warten, Reset), ohne Job nach dem Zustand
+//!   (`stop_plan_for` wie rules.rs: Run → Halt + Reset, Hold/Home → Reset, Jog → Jog abbrechen).
+//! - Trennen und Schließen während eines Jobs halten vorher an (wie `close_slots` in lib.rs, bis 2,7 s).
+//! - Nichts startet von selbst: ein Job läuft nur nach `start_job`, das nur der Start-Knopf ruft.
+//! - Software ist kein Not-Aus.
+use crate::machine::{Emit, Machine, RT_HOLD, RT_JOG_CANCEL, RT_RESET, RT_RESUME};
+use crate::jsmath::{js_num, to_fixed};
+use crate::serial;
+use crate::texts::Texts;
+use serde_json::Value;
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+/// was der Stopp-Knopf ohne Job schickt (stop_plan_for in src-tauri/src/rules.rs / src/stopPlan.ts)
+pub fn stop_plan_for(state: &str) -> &'static str {
+    match state.split(':').next().unwrap_or("") {
+        "Run" => "hold-reset",
+        "Hold" => "reset",
+        "Jog" => "jog-cancel",
+        "Home" => "reset",
+        _ => "none",
+    }
+}
+
+/// nach dem Vorschub-Halt: steht die Maschine (oder ist die Wartezeit um)? (hold_settled in rules.rs)
+pub fn hold_settled(state: &str, waited_ms: f64, max_ms: f64) -> bool {
+    state == "Hold:0" || (!state.starts_with("Hold") && !state.starts_with("Run")) || waited_ms >= max_ms
+}
+
+/// Zustand wie die App ihn zeigt: "Hold:0", "Idle" …
+fn state_text(v: &Value) -> String {
+    let s = v["state"].as_str().unwrap_or("");
+    match v["sub"].as_i64() {
+        Some(n) => format!("{s}:{n}"),
+        None => s.to_string(),
+    }
+}
+
+fn xyz(v: &Value) -> Option<[f64; 3]> {
+    let a = v.as_array()?;
+    Some([a.first()?.as_f64()?, a.get(1)?.as_f64()?, a.get(2)?.as_f64()?])
+}
+
+/// eine Nachricht der Steuerung
+pub struct Ev {
+    pub name: String,
+    pub v: Value,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct JobState {
+    pub acked: usize,
+    pub total: usize,
+    pub paused: bool,
+}
+
+/// die Verbindung und was zuletzt von ihr kam
+pub struct Link {
+    conn: Option<Machine>,
+    pub target: String,
+    tx: Sender<Ev>,
+    rx: Receiver<Ev>,
+    /// Zustand für den Stopp ohne Job (wird im Lese-Faden der Verbindung gesetzt)
+    shared_state: Arc<Mutex<String>>,
+    pub state: String,
+    pub mpos: Option<[f64; 3]>,
+    pub wpos: Option<[f64; 3]>,
+    pub feed: Option<f64>,
+    pub spindle: Option<f64>,
+    pub firmware: Option<String>,
+    pub alarm: Option<i64>,
+    pub job: Option<JobState>,
+    pub last_status: Option<Instant>,
+}
+
+impl Default for Link {
+    fn default() -> Self {
+        let (tx, rx) = channel();
+        Link {
+            conn: None,
+            target: String::new(),
+            tx,
+            rx,
+            shared_state: Arc::new(Mutex::new(String::new())),
+            state: String::new(),
+            mpos: None,
+            wpos: None,
+            feed: None,
+            spindle: None,
+            firmware: None,
+            alarm: None,
+            job: None,
+            last_status: None,
+        }
+    }
+}
+
+impl Link {
+    pub fn ports() -> Vec<serial::PortEntry> {
+        serial::list_ports()
+    }
+
+    pub fn connected(&self) -> bool {
+        self.conn.as_ref().is_some_and(|m| m.is_alive())
+    }
+
+    pub fn has_job(&self) -> bool {
+        self.conn.as_ref().is_some_and(|m| m.has_job())
+    }
+
+    fn emitter(&self, repaint: Arc<dyn Fn() + Send + Sync>) -> Emit {
+        let tx = self.tx.clone();
+        let st = self.shared_state.clone();
+        Arc::new(move |name: &str, json: String| {
+            let v: Value = serde_json::from_str(&json).unwrap_or(Value::Null);
+            if name == "machine-status" {
+                if let Ok(mut s) = st.lock() {
+                    *s = state_text(&v);
+                }
+            }
+            let _ = tx.send(Ev { name: name.to_string(), v });
+            repaint();
+        })
+    }
+
+    /// verbinden: USB-Port oder "tcp://host:port" (WLAN/Netz). Eine alte Verbindung wird vorher sicher beendet.
+    pub fn connect(&mut self, target: &str, baud: u32, repaint: Arc<dyn Fn() + Send + Sync>) -> Result<(), String> {
+        self.close();
+        // neuer Kanal: späte Nachrichten der alten Verbindung (z. B. „getrennt“) treffen die neue nicht
+        let (tx, rx) = channel();
+        (self.tx, self.rx) = (tx, rx);
+        self.shared_state = Arc::new(Mutex::new(String::new()));
+        (self.mpos, self.wpos, self.feed, self.spindle, self.firmware, self.alarm, self.last_status) = (None, None, None, None, None, None, None);
+        let emit = self.emitter(repaint);
+        let m = match target.strip_prefix("tcp://") {
+            Some(addr) => serial::open_machine_tcp(addr, emit)?,
+            None => serial::open_machine(target, baud, emit)?,
+        };
+        self.conn = Some(m);
+        self.target = target.to_string();
+        Ok(())
+    }
+
+    /// Verbindung beenden; läuft ein Job, vorher anhalten (Vorschub-Halt, dann Reset) – das Warten läuft nebenher
+    pub fn close(&mut self) {
+        if let Some(m) = self.conn.take() {
+            if m.is_alive() && m.has_job() {
+                let _ = m.stop_job();
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_millis(2700));
+                    m.shutdown();
+                });
+            } else {
+                m.shutdown();
+            }
+        }
+        self.job = None;
+        self.state.clear();
+    }
+
+    /// beim Beenden des Programms: wie `close`, aber wartet, bis der Halt angekommen ist
+    pub fn close_blocking(&mut self) {
+        if let Some(m) = self.conn.take() {
+            if m.is_alive() && m.has_job() {
+                let _ = m.stop_job();
+                std::thread::sleep(Duration::from_millis(2700));
+            }
+            m.shutdown();
+        }
+    }
+
+    /// Nachrichten abholen, Zustand nachführen; gibt Zeilen für die Konsole (Texte der App: m.*, grbl.*)
+    pub fn poll(&mut self, tx: &Texts) -> Vec<String> {
+        let mut out = Vec::new();
+        let num = |v: &Value| v.as_i64().map(|n| n.to_string()).unwrap_or_else(|| "?".into());
+        let err_text = |code: &Value| {
+            let k = format!("grbl.err.{}", num(code));
+            if tx.has_key(&k) { tx.t(&k) } else { tx.t("grbl.errUnknown") }
+        };
+        while let Ok(e) = self.rx.try_recv() {
+            let v = &e.v;
+            match e.name.as_str() {
+                "machine-status" => {
+                    self.state = state_text(v);
+                    self.mpos = xyz(&v["mpos"]).or(self.mpos);
+                    self.wpos = xyz(&v["wpos"]).or(self.wpos);
+                    self.feed = v["feed"].as_f64();
+                    self.spindle = v["spindle"].as_f64();
+                    self.last_status = Some(Instant::now());
+                    if !self.state.starts_with("Alarm") {
+                        self.alarm = None;
+                    }
+                }
+                "machine-welcome" => {
+                    self.firmware = v["firmware"].as_str().map(|f| format!("{f} {}", v["version"].as_str().unwrap_or("")).trim().to_string());
+                    out.push(v["raw"].as_str().unwrap_or("").to_string());
+                }
+                "machine-line" => match v["kind"].as_str() {
+                    Some("msg") | Some("text") | Some("setting") => out.push(v["text"].as_str().unwrap_or("").to_string()),
+                    Some("error") => out.push(tx.tv("m.error", &[("code", num(&v["code"])), ("text", err_text(&v["code"]))])),
+                    _ => {}
+                },
+                "machine-alarm" => {
+                    self.alarm = v["code"].as_i64();
+                    let k = format!("grbl.alarm.{}", num(&v["code"]));
+                    let text = if tx.has_key(&k) { tx.t(&k) } else { tx.t("grbl.alarmUnknown") };
+                    out.push(format!("[ALARM:{}] {text}", num(&v["code"])));
+                }
+                "machine-job-progress" => {
+                    let n = |k: &str| v[k].as_u64().unwrap_or(0) as usize;
+                    self.job = Some(JobState { acked: n("acked"), total: n("total"), paused: v["paused"].as_bool() == Some(true) });
+                }
+                "machine-job-error" => {
+                    let line: String = v["line"].as_str().unwrap_or("").chars().take(80).collect();
+                    let n = v["index"].as_u64().map(|i| (i + 1).to_string()).unwrap_or_else(|| "?".into());
+                    out.push(tx.tv("m.jobError", &[("n", n), ("line", line), ("code", num(&v["code"])), ("text", err_text(&v["code"]))]));
+                }
+                "machine-job-done" => {
+                    self.job = None;
+                    if v["aborted"].as_bool() == Some(true) {
+                        let r = format!("m.reason.{}", v["reason"].as_str().unwrap_or("stopped"));
+                        let reason = if tx.has_key(&r) { tx.t(&r) } else { v["reason"].as_str().unwrap_or("").chars().take(40).collect() };
+                        out.push(tx.tv("m.jobAborted", &[("reason", reason), ("n", num(&v["acked"])), ("total", num(&v["total"]))]));
+                    } else {
+                        out.push(tx.tv("m.jobDone", &[("total", num(&v["total"])), ("errors", num(&v["errors"]))]));
+                    }
+                }
+                "machine-disconnected" => {
+                    self.conn = None;
+                    self.job = None;
+                    self.state.clear();
+                    out.push(tx.tv("m.lost", &[("e", self.target.clone())]));
+                }
+                _ => {}
+            }
+        }
+        out
+    }
+
+    fn m(&self) -> Result<&Machine, String> {
+        self.conn.as_ref().filter(|m| m.is_alive()).ok_or_else(|| "not connected".to_string())
+    }
+
+    /// eine Zeile senden (Konsole, Knöpfe). Während eines Jobs nicht – dort gehen nur Pause und Stopp.
+    pub fn send(&self, line: &str) -> Result<(), String> {
+        let m = self.m()?;
+        if m.has_job() {
+            return Err("job".into());
+        }
+        let l: String = line.chars().filter(|c| !c.is_control()).take(250).collect();
+        m.send_line(l.trim()).map(|_| ())
+    }
+
+    /// Stopp: tut immer etwas, was zum Zustand passt
+    pub fn stop(&self) -> Result<(), String> {
+        let m = self.m()?;
+        if m.has_job() {
+            return m.stop_job();
+        }
+        let state = self.shared_state.lock().map(|s| s.clone()).unwrap_or_default();
+        match stop_plan_for(&state) {
+            "hold-reset" => {
+                m.realtime(RT_HOLD)?;
+                let (m2, st) = (m.clone(), self.shared_state.clone());
+                std::thread::spawn(move || {
+                    let t0 = Instant::now();
+                    loop {
+                        std::thread::sleep(Duration::from_millis(50));
+                        let s = st.lock().map(|s| s.clone()).unwrap_or_default();
+                        if hold_settled(&s, t0.elapsed().as_millis() as f64, 3000.0) {
+                            break;
+                        }
+                    }
+                    let _ = m2.realtime(RT_RESET);
+                });
+                Ok(())
+            }
+            "reset" => m.realtime(RT_RESET),
+            "jog-cancel" => m.realtime(RT_JOG_CANCEL),
+            // Leerlauf, Alarm, unbekannt: Jog-Abbruch schadet nie und hält eine Fahrt an, die noch nicht gemeldet ist
+            _ => m.realtime(RT_JOG_CANCEL),
+        }
+    }
+
+    pub fn pause(&self) -> Result<(), String> {
+        let m = self.m()?;
+        if m.has_job() {
+            m.pause_job()
+        } else {
+            m.realtime(RT_HOLD)
+        }
+    }
+
+    pub fn resume(&self) -> Result<(), String> {
+        let m = self.m()?;
+        if m.has_job() {
+            m.resume_job()
+        } else {
+            m.realtime(RT_RESUME)
+        }
+    }
+
+    /// Job starten – NUR vom Start-Knopf (kommt mit dem Auftrag-Reiter)
+    #[allow(dead_code)]
+    pub fn start_job(&self, lines: Vec<String>) -> Result<usize, String> {
+        self.m()?.start_job(lines)
+    }
+
+    /// Joggen sofort abbrechen (0x85); im Job nichts (dort gilt Stopp)
+    pub fn jog_cancel(&self) -> Result<(), String> {
+        let m = self.m()?;
+        if m.has_job() {
+            return Err("job".into());
+        }
+        m.realtime(RT_JOG_CANCEL)
+    }
+
+    /// Reset (Strg-X): stoppt alles sofort, Spindel/Laser aus
+    pub fn reset(&self) -> Result<(), String> {
+        self.m()?.realtime(RT_RESET)
+    }
+
+    /// Freigeben wie die App (src-ui/pinh.rs, ohne das Umgehen der harten Endschalter): Reset, kurz warten, dann $X.
+    /// $X bewegt nichts. Nicht während eines Jobs.
+    pub fn unlock(&self) -> Result<(), String> {
+        let m = self.m()?;
+        if m.has_job() {
+            return Err("job".into());
+        }
+        m.realtime(RT_RESET)?;
+        let m2 = m.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(1500));
+            if m2.is_alive() && !m2.has_job() {
+                let _ = m2.send_line("$X");
+            }
+        });
+        Ok(())
+    }
+}
+
+impl Drop for Link {
+    fn drop(&mut self) {
+        self.close_blocking();
+    }
+}
+
+/// jogBed (src-tauri/src/jogrules.rs): das Bett begrenzt X/Y nur ohne eigenen Nullpunkt (Maschinen- = Werkstück-Lage);
+/// mit eigenem Nullpunkt 0 = keine Grenze. Verfahrwege ($130–$132) nutzt das Probestück noch nicht.
+pub fn jog_bed(w: f64, h: f64, mpos: Option<[f64; 3]>, wpos: Option<[f64; 3]>) -> (f64, f64) {
+    let own = |i: usize| {
+        let off = mpos.map_or(0.0, |m| m[i]) - wpos.map_or(0.0, |p| p[i]);
+        !off.is_finite() || off.abs() > 0.001
+    };
+    (if own(0) { 0.0 } else { w }, if own(1) { 0.0 } else { h })
+}
+
+/// clampJog (src-tauri/src/cameraoffset.rs): X/Y-Schritt so kürzen, dass die Lage im Bett bleibt; steht sie schon
+/// draußen, geht es nur zurück. Gibt den Schritt und die gekürzten Achsen.
+pub fn clamp_jog(pos: [f64; 3], delta: [f64; 3], bed_w: f64, bed_h: f64) -> ([f64; 3], Vec<usize>) {
+    let mut out = delta;
+    let mut clamped = Vec::new();
+    let max = [bed_w, bed_h];
+    for i in 0..2 {
+        let d = delta[i];
+        if d == 0.0 || d.is_nan() || !(max[i] > 0.0) {
+            continue;
+        }
+        let p = pos[i];
+        let target = p + d;
+        let mut ok = target;
+        if d > 0.0 && target > max[i] {
+            ok = p.max(max[i]);
+        }
+        if d < 0.0 && target < 0.0 {
+            ok = p.min(0.0);
+        }
+        if ok != target {
+            out[i] = to_fixed(ok - p, 3).parse::<f64>().unwrap_or(f64::NAN);
+            clamped.push(i);
+        }
+    }
+    (out, clamped)
+}
+
+/// Jog-Zeile wie die Pfeil-Knöpfe der App (src-ui/connw.rs): nur Achsen mit Weg, je 3 Stellen; None ohne Weg
+pub fn jog_line(delta: [f64; 3], feed: f64) -> Option<String> {
+    let axes: Vec<String> = delta
+        .iter()
+        .zip(['X', 'Y', 'Z'])
+        .filter(|(d, _)| **d != 0.0 && !d.is_nan())
+        .map(|(d, a)| format!("{a}{}", to_fixed(*d, 3)))
+        .collect();
+    (!axes.is_empty()).then(|| format!("$J=G21 G91 {} F{}", axes.join(" "), js_num(feed)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stop_plan_like_the_app() {
+        // Fälle wie tests/stopPlan.test.ts / rules.rs
+        assert_eq!(stop_plan_for("Run"), "hold-reset");
+        assert_eq!(stop_plan_for("Hold:1"), "reset");
+        assert_eq!(stop_plan_for("Jog"), "jog-cancel");
+        assert_eq!(stop_plan_for("Home"), "reset");
+        assert_eq!(stop_plan_for("Idle"), "none");
+        assert_eq!(stop_plan_for("Alarm:1"), "none");
+        assert!(hold_settled("Hold:0", 0.0, 3000.0));
+        assert!(!hold_settled("Hold:1", 100.0, 3000.0));
+        assert!(!hold_settled("Run", 100.0, 3000.0));
+        assert!(hold_settled("Run", 3000.0, 3000.0));
+        assert!(hold_settled("Idle", 0.0, 3000.0));
+    }
+
+    #[test]
+    fn jog_lines() {
+        assert_eq!(jog_line([10.0, 0.0, 0.0], 1000.0).as_deref(), Some("$J=G21 G91 X10.000 F1000"));
+        assert_eq!(jog_line([-1.0, 1.0, 0.0], 200.0).as_deref(), Some("$J=G21 G91 X-1.000 Y1.000 F200"));
+        assert_eq!(jog_line([0.0, 0.0, -0.1], 3000.0).as_deref(), Some("$J=G21 G91 Z-0.100 F3000"));
+        assert_eq!(jog_line([0.0, 0.0, 0.0], 1000.0), None);
+    }
+
+    /// Fälle wie die Tests von jogrules.rs (jog_bed_only_without_own_zero) und cameraoffset.rs (clampJog)
+    #[test]
+    fn bed_limits_like_the_app() {
+        let (w, h) = (300.0, 200.0);
+        assert_eq!(jog_bed(w, h, Some([-300.0, -200.0, -5.0]), Some([-300.0, -200.0, -5.0])), (300.0, 200.0));
+        assert_eq!(jog_bed(w, h, Some([-300.0, -200.0, -5.0]), Some([-290.0, -200.0, 0.0])), (0.0, 200.0));
+        assert_eq!(jog_bed(w, h, Some([1.0, 2.0005, 0.0]), Some([1.0, 2.0, 0.0])), (300.0, 200.0));
+        assert_eq!(jog_bed(w, h, None, None), (300.0, 200.0));
+        // bis zum Rand gekürzt, am Rand nichts mehr, von draußen nur zurück
+        assert_eq!(clamp_jog([295.0, 10.0, 0.0], [10.0, -20.0, 5.0], w, h), ([5.0, -10.0, 5.0], vec![0, 1]));
+        assert_eq!(clamp_jog([300.0, 0.0, 0.0], [1.0, -1.0, 0.0], w, h), ([0.0, 0.0, 0.0], vec![0, 1]));
+        assert_eq!(clamp_jog([310.0, 50.0, 0.0], [-1.0, 1.0, 0.0], w, h), ([-1.0, 1.0, 0.0], vec![]));
+        assert_eq!(clamp_jog([310.0, 50.0, 0.0], [1.0, 0.0, 0.0], w, h), ([0.0, 0.0, 0.0], vec![0]));
+        // ohne Bettgrenze (eigener Nullpunkt) bleibt der Schritt
+        assert_eq!(clamp_jog([295.0, 10.0, 0.0], [10.0, 0.0, 0.0], 0.0, 0.0), ([10.0, 0.0, 0.0], vec![]));
+        assert_eq!(clamp_jog([0.1234, 0.0, 0.0], [-1.0, 0.0, 0.0], w, h).0[0], -0.123);
+    }
+
+    #[test]
+    fn events_update_the_state() {
+        let mut l = Link::default();
+        let emit = l.emitter(Arc::new(|| {}));
+        emit("machine-status", r#"{"state":"Hold","sub":0,"mpos":[1,2,3],"wpos":[0.5,1,2],"feed":100,"spindle":0}"#.into());
+        emit("machine-alarm", r#"{"code":2}"#.into());
+        emit("machine-job-progress", r#"{"acked":5,"total":10,"paused":true}"#.into());
+        let tx = Texts::new("de");
+        let notes = l.poll(&tx);
+        assert_eq!(l.state, "Hold:0");
+        assert_eq!(*l.shared_state.lock().unwrap(), "Hold:0");
+        assert_eq!((l.mpos, l.wpos), (Some([1.0, 2.0, 3.0]), Some([0.5, 1.0, 2.0])));
+        assert_eq!(l.alarm, Some(2));
+        assert_eq!(l.job, Some(JobState { acked: 5, total: 10, paused: true }));
+        assert_eq!(notes.len(), 1);
+        assert!(notes[0].starts_with("[ALARM:2] Software-Endschalter"), "{}", notes[0]);
+        // ohne Verbindung geht nichts raus
+        assert!(l.send("$X").is_err() && l.stop().is_err() && l.unlock().is_err() && l.jog_cancel().is_err());
+    }
+}

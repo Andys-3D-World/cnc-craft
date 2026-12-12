@@ -8737,5 +8737,6 @@
   "nat.errOpen": "Nie można odczytać pliku: {e}",
   "nat.errSave": "Zapis nie powiódł się: {e}",
   "nat.lang": "Język",
+  "nat.machUntested": "Wersja próbna: sterowanie maszyną nie było jeszcze sprawdzone na prawdziwej maszynie. Najpierw testuj bez materiału, z ręką na wyłączniku awaryjnym. Program nie jest wyłącznikiem awaryjnym.",
   "nat.notYet": "Jeszcze nie w wersji próbnej – dostępne w zwykłej aplikacji."
 }

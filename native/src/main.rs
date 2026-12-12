@@ -25,6 +25,31 @@ mod shapes;
 #[path = "../../src-tauri/src/polyclip.rs"]
 #[allow(dead_code)]
 mod polyclip;
+// Maschine (GRBL-Familie): Verbindung, Job, Stopp wie in der App
+#[path = "../../src-tauri/src/machine.rs"]
+#[allow(dead_code)]
+mod machine;
+#[path = "../../src-tauri/src/grbl.rs"]
+#[allow(dead_code)]
+mod grbl;
+#[path = "../../src-tauri/src/checkmode.rs"]
+#[allow(dead_code)]
+mod checkmode;
+#[path = "../../src-tauri/src/serial.rs"]
+#[allow(dead_code)]
+mod serial;
+#[path = "../../src-tauri/src/marlin.rs"]
+#[allow(dead_code)]
+mod marlin;
+#[path = "../../src-tauri/src/ruida.rs"]
+#[allow(dead_code)]
+mod ruida;
+#[path = "../../src-tauri/src/flash.rs"]
+#[allow(dead_code)]
+mod flash;
+#[path = "../../src-tauri/src/elfimg.rs"]
+#[allow(dead_code)]
+mod elfimg;
 #[path = "../../src-tauri/src/generators.rs"]
 #[allow(dead_code)]
 mod generators;
@@ -97,6 +122,8 @@ mod gens;
 mod gpu;
 mod icons;
 mod import;
+mod mach;
+mod machtab;
 mod project;
 mod shell;
 mod texts;
@@ -114,7 +141,7 @@ pub const KEYS: &[&str] = &[
     "nat.title", "nat.trial", "nat.open", "nat.saveAs", "nat.fit", "nat.gpu", "nat.gpuNow", "nat.gpuList", "nat.gpuAuto",
     "nat.gpuSaved", "nat.gpuMac", "nat.gpuRestart", "nat.type.discrete", "nat.type.integrated", "nat.type.virtual",
     "nat.type.cpu", "nat.type.other", "nat.status", "nat.frame", "nat.cursor", "nat.empty", "nat.boxes", "nat.opened",
-    "nat.saved", "nat.errOpen", "nat.errSave", "nat.lang", "nat.notYet",
+    "nat.saved", "nat.errOpen", "nat.errSave", "nat.lang", "nat.notYet", "nat.machUntested",
 ];
 
 fn main() -> eframe::Result {
@@ -150,6 +177,8 @@ struct App {
     boxes: usize,
     gear: gearwin::GearWin,
     gens: gens::GenWin,
+    link: mach::Link,
+    mui: machtab::MachUi,
     gpu_open: bool,
     /// Karte im Einsatz (Name, Art, Weg)
     gpu_now: Option<wgpu::AdapterInfo>,
@@ -188,6 +217,8 @@ impl App {
             boxes: 0,
             gear: gearwin::GearWin::new(get(gearwin::STORE_KEY)),
             gens: gens::GenWin::new(get),
+            link: mach::Link::default(),
+            mui: machtab::MachUi::load(get(machtab::STORE_KEY)),
             gpu_open: false,
             gpu_now,
             gpu_list: Vec::new(),
@@ -433,6 +464,7 @@ impl App {
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        self.machine_poll();
         if let Some(c) = frame.info().cpu_usage {
             self.frame_ms = self.frame_ms * 0.8 + c * 1000.0 * 0.2;
         }
@@ -475,5 +507,11 @@ impl eframe::App for App {
         for (k, v) in &self.gens.stored {
             storage.set_string(k, v.clone());
         }
+        storage.set_string(machtab::STORE_KEY, self.mui.to_json());
+    }
+
+    /// Programm wird geschlossen: läuft ein Job, erst anhalten (Vorschub-Halt, Reset), dann trennen – wie close_all in lib.rs
+    fn on_exit(&mut self) {
+        self.link.close_blocking();
     }
 }

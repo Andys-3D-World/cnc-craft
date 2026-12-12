@@ -25,6 +25,8 @@ resvg = { version = "0.48", default-features = false }
 flate2 = "1"
 # Text-Vergleich in jobtext.rs (editmath.rs braucht es)
 unicode-normalization = "0.1"
+# Maschine über USB (serial.rs der App)
+serialport = "4"
 
 [dev-dependencies]
 # für die mitbenutzten Tests aus src-tauri/src (Vergleichsdateien sind gepackt, Kommazahlen genau)

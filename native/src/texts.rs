@@ -55,6 +55,12 @@ impl Texts {
         let lang = if LANGS.iter().any(|(c, _)| *c == lang) { lang } else { "en" };
         Texts { lang: lang.into(), map: parse(lang), en: if lang == "en" { Map::new() } else { parse("en") } }
     }
+
+    /// gibt es den Schlüssel (in der Sprache oder auf Englisch)?
+    pub fn has_key(&self, key: &str) -> bool {
+        self.map.contains_key(key) || self.en.contains_key(key)
+    }
+
     /// Text zum Schlüssel (fehlt er: Englisch, sonst der Schlüssel selbst – wie t() in der App)
     pub fn t(&self, key: &str) -> String {
         let raw = self.map.get(key).or_else(|| self.en.get(key)).and_then(|v| v.as_str()).unwrap_or(key);

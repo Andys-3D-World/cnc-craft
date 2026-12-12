@@ -8737,5 +8737,6 @@
   "nat.errOpen": "Bestand kan niet worden gelezen: {e}",
   "nat.errSave": "Opslaan mislukt: {e}",
   "nat.lang": "Taal",
+  "nat.machUntested": "Proefversie: de machinebesturing is nog niet op een echte machine geprobeerd. Test eerst zonder werkstuk, met je hand op de noodstop. De software is geen noodstop.",
   "nat.notYet": "Nog niet in de proefversie – beschikbaar in de normale app."
 }

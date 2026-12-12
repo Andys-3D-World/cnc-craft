@@ -193,12 +193,16 @@ pub enum Look {
 #[derive(Clone, Copy)]
 pub enum Slot {
     At(Rect),
+    /// im Fluss der Seite (nächste freie Stelle), in dieser Größe
+    Flow(Vec2),
 }
 
 fn alloc(ui: &mut egui::Ui, slot: Slot, enabled: bool) -> (Rect, Response) {
     let sense = if enabled { Sense::click() } else { Sense::hover() };
-    let Slot::At(r) = slot;
-    (r, ui.allocate_rect(r, sense))
+    match slot {
+        Slot::At(r) => (r, ui.allocate_rect(r, sense)),
+        Slot::Flow(size) => ui.allocate_exact_size(size, sense),
+    }
 }
 
 /// Ein Symbol-Knopf; `on` = eingeschaltet (Akzent), `enabled` = sonst grau, Hinweis wie in der App

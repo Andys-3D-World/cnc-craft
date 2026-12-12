@@ -8737,5 +8737,6 @@
   "nat.errOpen": "Cannot read the file: {e}",
   "nat.errSave": "Saving failed: {e}",
   "nat.lang": "Language",
+  "nat.machUntested": "Trial: machine control here has not been tried on a real machine yet. Test without a workpiece first, with your hand on the emergency stop. The software is not an emergency stop.",
   "nat.notYet": "Not in the trial version yet – available in the normal app."
 }

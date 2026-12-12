@@ -8737,5 +8737,6 @@
   "nat.errOpen": "Impossible de lire le fichier : {e}",
   "nat.errSave": "Échec de l'enregistrement : {e}",
   "nat.lang": "Langue",
+  "nat.machUntested": "Version d'essai : la commande de machine n'a encore été essayée sur aucune vraie machine. Testez d'abord sans pièce, la main sur l'arrêt d'urgence. Le logiciel n'est pas un arrêt d'urgence.",
   "nat.notYet": "Pas encore dans la version d’essai – disponible dans l’application normale."
 }

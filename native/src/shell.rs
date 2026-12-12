@@ -8,7 +8,7 @@ use crate::project::{self, Seg, MM_TO_PX, MODES};
 use crate::theme::{self, Btn, Look, Slot, W};
 use crate::theme::{ACCENT, ACCENT_GLOW, BG_APP, BG_INPUT, BG_PANEL, BG_PANEL2, BORDER, BORDER_SUBTLE, DANGER, DIM, MUTED, SUCCESS, TEXT, WARNING};
 use crate::view2d::fix;
-use crate::{texts, App};
+use crate::{machtab, texts, App};
 use eframe::egui::{self, pos2, vec2, Align2, Color32, Key, Modifiers, Pos2, Rect, RectAlign, Response, Sense, Stroke, StrokeKind, UiBuilder, Vec2};
 
 /// Farbe „Info“ der App (--color-info) und der Eigenschafts-Schritte im Verlauf
@@ -1104,17 +1104,25 @@ impl App {
                 resp.on_hover_text(self.not_yet(&tip));
             }
         }
-        // Job-Leiste: ohne Verbindung ist alles aus
+        // Job-Leiste: Zustand der Maschine, Fortschritt; Pause und Stopp gehen, sobald verbunden (Stopp immer sichtbar)
         let y = r.min.y + 57.0;
-        let pill_t = self.tx.t("m.state.Offline");
-        let pf = theme::font(10.14, W::Bold);
-        let pw = text_w(ui, &pill_t, pf.clone()) + 20.0;
-        let pr = Rect::from_min_size(pos2(inner.min.x, y), vec2(pw, 20.0));
-        p.rect_filled(pr, 10, Color32::from_rgb(0x2a, 0x2a, 0x33));
-        p.text(pr.center(), Align2::CENTER_CENTER, pill_t, pf, MUTED);
-        p.text(pos2(pr.max.x + 8.0, pr.center().y), Align2::LEFT_CENTER, self.tx.t("rp.noJob"), theme::font(9.1, W::Regular), MUTED);
+        let pill_t = self.state_text();
+        let pr = if self.link.connected() {
+            machtab::pill(ui, pos2(inner.min.x, y), &pill_t, machtab::state_color(&self.link.state))
+        } else {
+            let pf = theme::font(10.14, W::Bold);
+            let pw = text_w(ui, &pill_t, pf.clone()) + 20.0;
+            let pr = Rect::from_min_size(pos2(inner.min.x, y), vec2(pw, 20.0));
+            p.rect_filled(pr, 10, Color32::from_rgb(0x2a, 0x2a, 0x33));
+            p.text(pr.center(), Align2::CENTER_CENTER, pill_t, pf, MUTED);
+            pr
+        };
+        p.text(pos2(pr.max.x + 8.0, pr.center().y), Align2::LEFT_CENTER, self.job_line(), theme::font(9.1, W::Regular), MUTED);
         let track = Rect::from_min_size(pos2(inner.min.x, y + 26.0), vec2(inner.width(), 5.0));
         p.rect_filled(track, 3, BG_INPUT);
+        if let Some(f) = self.job_progress() {
+            p.rect_filled(Rect::from_min_size(track.min, vec2(track.width() * f, track.height())), 3, ACCENT);
+        }
         p.rect_stroke(track, 3, Stroke::new(1.0, BORDER_SUBTLE), StrokeKind::Inside);
         let widths = [140.0, 77.0, 29.0, 82.0, 29.0];
         let k = (inner.width() - 16.0) / widths.iter().sum::<f32>();
@@ -1131,8 +1139,20 @@ impl App {
             let br = Rect::from_min_size(pos2(x, y + 39.0), vec2(w, 24.0));
             x += w + 4.0;
             let t = if text.is_empty() { String::new() } else { self.tx.t(text) };
-            let resp = theme::text_button(ui, &mut self.icons, kind, Slot::At(br), Some(icon), &t, false);
-            resp.on_hover_text(self.not_yet(tip));
+            // Pause und Stopp: mit Verbindung; Start und „Zur Maschine“ brauchen den Auftrag-Reiter
+            let live = matches!(icon, "pause" | "stop") && self.link.connected();
+            let resp = theme::text_button(ui, &mut self.icons, kind, Slot::At(br), Some(icon), &t, live);
+            if live {
+                if resp.on_hover_text(self.tx.t(tip)).clicked() {
+                    if icon == "stop" {
+                        self.machine_stop();
+                    } else {
+                        self.machine_pause();
+                    }
+                }
+            } else {
+                resp.on_hover_text(self.not_yet(tip));
+            }
         }
         // Reiter
         let ty = y + 73.0;
@@ -1178,6 +1198,8 @@ impl App {
                 ui.set_width(body.width() - 8.0);
                 match (tab, self.st.rp_sub[tab]) {
                     (0, 0) => self.object_tab(ui),
+                    (2, 0) => self.machine_connect_tab(ui),
+                    (2, 1) => self.machine_move_tab(ui),
                     _ => self.note_box(ui, &self.tx.t("nat.notYet")),
                 }
             });
