@@ -35,6 +35,8 @@ pub enum Mode {
     Rotate { base: Option<P2> },
     Stretch { c1: Option<P2>, c2: Option<P2>, base: Option<P2> },
     Scale { base: Option<P2>, step: Step, ref_a: Option<P2>, ref_len: f64 },
+    /// Werkzeug „Ecke“/„Fase“: wartet auf Klicks, getippte Länge = Radius bzw. Fasenlänge
+    Corner,
 }
 
 pub struct CmdLine {
@@ -88,13 +90,13 @@ pub fn draw_tool(cmd: &str) -> Option<(&'static str, Option<Tool>)> {
         "rect" => ("rect", Some(Tool::Rect)),
         "ellipse" => ("ellipse", Some(Tool::Ellipse)),
         "text" => ("text", Some(Tool::Text)),
-        "polygon" => ("polygon", None),
-        "star" => ("star", None),
-        "slot" => ("slot", None),
-        "ring" => ("ring", None),
-        "arc" => ("arc", None),
-        "arcCenter" => ("arcCenter", None),
-        "measure" => ("measure", None),
+        "polygon" => ("polygon", Some(Tool::Polygon)),
+        "star" => ("star", Some(Tool::Star)),
+        "slot" => ("slot", Some(Tool::Slot)),
+        "ring" => ("ring", Some(Tool::Ring)),
+        "arc" => ("arc", Some(Tool::Arc)),
+        "arcCenter" => ("arcCenter", Some(Tool::ArcCenter)),
+        "measure" => ("measure", Some(Tool::Measure)),
         _ => return None,
     })
 }
@@ -143,7 +145,7 @@ impl App {
 
     /// Wartet die Zeile gerade auf einen Klick in die Zeichenfläche? (dann bekommt sie den Klick, nicht das Werkzeug)
     pub(crate) fn cl_wants_click(&self) -> bool {
-        self.a2.cl.open && matches!(self.a2.cl.mode, Mode::Circle { .. } | Mode::Move { .. } | Mode::Rotate { .. } | Mode::Stretch { .. } | Mode::Scale { .. } | Mode::Draw { tool: Tool::Rect | Tool::Ellipse, .. })
+        self.a2.cl.open && matches!(self.a2.cl.mode, Mode::Circle { .. } | Mode::Move { .. } | Mode::Rotate { .. } | Mode::Stretch { .. } | Mode::Scale { .. } | Mode::Draw { tool: Tool::Rect | Tool::Ellipse | Tool::Polygon | Tool::Star | Tool::Slot | Tool::Ring | Tool::Arc | Tool::ArcCenter | Tool::Measure, .. })
     }
 
     /// Klick auf die Zeichenfläche, während die Zeile einen Punkt will
@@ -178,7 +180,7 @@ impl App {
 
     fn drawing(&self) -> bool {
         match &self.a2.cl.mode {
-            Mode::Draw { first, .. } => first.is_some() || !self.ed.line.is_empty(),
+            Mode::Draw { first, .. } => first.is_some() || !self.ed.line.is_empty() || !self.dt.pts.is_empty(),
             _ => !self.ed.line.is_empty(),
         }
     }
@@ -196,6 +198,11 @@ impl App {
         let pick = |me: &App, c: bool, a: &str, b: &str| me.tx.t(if c { a } else { b });
         match self.a2.cl.mode.clone() {
             Mode::Circle { c } => pick(self, c.is_some(), "cl.radius", "cl.center"),
+            Mode::Corner => {
+                let o = &self.dt.opts;
+                let k = if o.corner_chamfer { "cl.chamferLen" } else { "cl.cornerR" };
+                self.tx.tv(k, &[("r", crate::curvetools::fmt_len_u(o.corner_size))])
+            }
             Mode::Move { base, .. } => pick(self, base.is_some(), "cl.target", "cl.base"),
             Mode::Rotate { base } => pick(self, base.is_some(), "cl.angle", "cl.pivot"),
             Mode::Stretch { c1, c2, base } => t(self, if c1.is_none() {
@@ -220,7 +227,11 @@ impl App {
             }
             Mode::Draw { tool, first, .. } => match tool {
                 Tool::Line => pick(self, !self.ed.line.is_empty(), "cl.nextLine", "cl.start"),
-                Tool::Rect | Tool::Ellipse => pick(self, first.is_some(), "cl.corner2", "cl.corner1"),
+                Tool::Rect | Tool::Ellipse | Tool::Slot => pick(self, first.is_some(), "cl.corner2", "cl.corner1"),
+                Tool::Polygon | Tool::Star | Tool::Ring => pick(self, first.is_some(), "cl.edge", "cl.center"),
+                Tool::Arc => t(self, ["cl.start", "cl.arcEnd", "cl.arcMid"][self.dt.pts.len().min(2)]),
+                Tool::ArcCenter => t(self, ["cl.center", "cl.start", "cl.arcEnd"][self.dt.pts.len().min(2)]),
+                Tool::Measure => pick(self, first.is_some(), "cl.point2", "cl.point1"),
                 Tool::Text => t(self, "cl.textPos"),
                 _ => t(self, "cl.cmd"),
             },
@@ -230,6 +241,9 @@ impl App {
 
     /// Zeichnung fertig (auch per Maus) oder anderes Werkzeug gewählt: wieder „Befehl“
     fn cl_refresh(&mut self) {
+        if self.a2.cl.mode == Mode::Corner && self.ed.tool != Tool::Corner {
+            self.a2.cl.mode = Mode::None;
+        }
         if let Mode::Draw { tool, first, began } = self.a2.cl.mode.clone() {
             if self.ed.tool != tool {
                 self.a2.cl.mode = Mode::None;
@@ -251,6 +265,7 @@ impl App {
 
     fn cancel_current(&mut self) {
         self.ed.line.clear();
+        self.dt.pts.clear();
         if let Mode::Draw { tool, began, .. } = self.a2.cl.mode {
             self.a2.cl.mode = Mode::Draw { tool, first: None, began };
         }
@@ -305,6 +320,19 @@ impl App {
                 }
             }
             Mode::Draw { .. } => self.draw_input(v),
+            Mode::Corner => {
+                // Werkzeug „Ecke“ wartet nur auf Klicks: ein Befehlswort startet gleich den nächsten Befehl
+                if let Some(cmd) = inputs::parse_command(v) {
+                    if !inputs::typed_len(v, false).is_finite() {
+                        self.start_command(cmd);
+                        self.cl_refresh();
+                        return;
+                    }
+                }
+                if !self.mode_value(v) {
+                    self.say(self.tx.tv("cl.badNumber", &[("w", v.to_string())]));
+                }
+            }
             _ => {
                 if !self.mode_value(v) {
                     self.say(self.tx.tv("cl.badPoint", &[("w", v.to_string())]));
@@ -342,18 +370,45 @@ impl App {
         let Mode::Draw { tool, first, began } = self.a2.cl.mode.clone() else { return };
         match tool {
             Tool::Line => self.ed.line.push(p),
-            Tool::Rect | Tool::Ellipse => match first {
+            Tool::Rect | Tool::Ellipse | Tool::Polygon | Tool::Star | Tool::Slot | Tool::Ring => match first {
                 None => self.a2.cl.mode = Mode::Draw { tool, first: Some(p), began },
                 Some(a) => {
                     // wie zwei Klicks mit dem Werkzeug (die App gibt den Punkt an „place“ des Werkzeugs weiter)
                     let opts = self.dt.opts.clone();
-                    if let crate::drawtools::Made::Shapes(v) = crate::drawtools::finish_drag(&mut self.ed.seed, tool, &opts, a, p, false, false) {
-                        self.ed.add(&mut self.project, v);
-                        self.refresh(false);
+                    match crate::drawtools::finish_drag(&mut self.ed.seed, tool, &opts, a, p, false, false) {
+                        crate::drawtools::Made::Shapes(v) => {
+                            self.ed.add(&mut self.project, v);
+                            self.refresh(false);
+                        }
+                        crate::drawtools::Made::TooThick => {
+                            let m = self.tx.t("ring.tooThickLog");
+                            self.log(m);
+                        }
+                        crate::drawtools::Made::Nothing => {}
                     }
                     self.a2.cl.mode = Mode::Draw { tool, first: None, began: true };
                 }
             },
+            // Messen: zwei Punkte, das Ergebnis bleibt stehen
+            Tool::Measure => match first {
+                None => self.a2.cl.mode = Mode::Draw { tool, first: Some(p), began },
+                Some(a) => {
+                    self.dt.measure = Some((a, p));
+                    self.a2.cl.mode = Mode::Draw { tool, first: None, began: true };
+                }
+            },
+            // Bögen: wie die Klicks des Werkzeugs (Start, Ende, Wölbung bzw. Mitte, Start, Ende)
+            Tool::Arc | Tool::ArcCenter => {
+                self.dt.world = p;
+                let n = self.dt.pts.len();
+                if tool == Tool::Arc {
+                    self.arc_click();
+                } else {
+                    self.center_arc_click();
+                }
+                let began = began || n >= 2;
+                self.a2.cl.mode = Mode::Draw { tool, first: None, began };
+            }
             Tool::Text => self.text_click(p),
             _ => {}
         }
@@ -417,14 +472,27 @@ impl App {
                 self.a2.cl.mode = Mode::Scale { base: None, step: Step::Factor, ref_a: None, ref_len: 0.0 };
             }
             "stretch" => self.a2.cl.mode = Mode::Stretch { c1: None, c2: None, base: None },
-            // Werkzeuge Stutzen, Verlängern, Ecke und Fase hat das Probestück noch nicht
+            "trim" => {
+                self.set_tool(Tool::Trim);
+                self.say(String::new());
+                return;
+            }
+            "extend" => {
+                self.set_tool(Tool::Extend);
+                self.say(self.tx.t("hint.extend"));
+                return;
+            }
+            "corner" | "chamfer" => {
+                self.dt.opts.corner_chamfer = cmd == "chamfer";
+                self.dt_save();
+                self.set_tool(Tool::Corner);
+                self.a2.cl.mode = Mode::Corner;
+                self.say(self.tx.t("hint.corner"));
+                return;
+            }
             _ => {
                 self.a2.cl.last_cmd = None;
-                let tool = match cmd {
-                    "chamfer" => "corner",
-                    c => c,
-                };
-                self.say(format!("{} – {}", crate::cmdsearch::label_of(&self.tx.t(&format!("tip.tool.{tool}"))).0, self.tx.t("nat.notYet")));
+                self.say(format!("{} – {}", inputs::first_alias(cmd).unwrap_or_default(), self.tx.t("nat.notYet")));
                 return;
             }
         }
@@ -433,6 +501,16 @@ impl App {
 
     /// Getippter Wert in Kreis/Verschieben/Kopieren/Drehen/Skalieren; false = nicht lesbar
     fn mode_value(&mut self, v: &str) -> bool {
+        if self.a2.cl.mode == Mode::Corner {
+            let r = inputs::typed_len(v, false);
+            if !(r > 0.0) {
+                return false;
+            }
+            self.dt.opts.corner_size = r;
+            self.dt_save();
+            self.say(String::new());
+            return true;
+        }
         if let Mode::Scale { base: Some(base), step, ref_a, ref_len } = self.a2.cl.mode.clone() {
             if step == Step::Factor {
                 let low = v.to_lowercase();
@@ -536,7 +614,7 @@ impl App {
                 }
             }
             Mode::Draw { .. } => self.place(p),
-            Mode::None => {}
+            Mode::None | Mode::Corner => {}
         }
     }
 
@@ -749,7 +827,16 @@ mod tests {
         assert_eq!(read_line("hor", None, None)["con"], "h");
         assert_eq!(simple("erase"), Some("delete"));
         assert_eq!(draw_tool("rect").unwrap().1, Some(Tool::Rect));
-        assert_eq!(draw_tool("star").unwrap().1, None);
+        // alle Zeichenbefehle der App haben im Probestück ein Werkzeug
+        for (c, t) in [("polygon", Tool::Polygon), ("star", Tool::Star), ("slot", Tool::Slot), ("ring", Tool::Ring), ("arc", Tool::Arc), ("arcCenter", Tool::ArcCenter), ("measure", Tool::Measure), ("text", Tool::Text)] {
+            assert_eq!(draw_tool(c).unwrap().1, Some(t));
+        }
+        for l in ["de", "en", "fr", "es", "it", "nl", "pl"] {
+            let tx = crate::texts::Texts::new(l);
+            for k in ["cl.edge", "cl.center", "cl.arcEnd", "cl.arcMid", "cl.point1", "cl.point2", "cl.cornerR", "cl.chamferLen", "cl.badNumber", "hint.corner", "hint.extend", "ring.tooThickLog"] {
+                assert!(tx.has(k), "{l}: {k}");
+            }
+        }
         assert_eq!(rounded(1.23456789, 6), "1.234568");
         assert_eq!(rounded(90.0, 3), "90");
         assert_eq!(fmt_len(12.5), "12.50 mm");

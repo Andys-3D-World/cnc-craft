@@ -1275,7 +1275,7 @@ fn num_row(ui: &mut egui::Ui, label: &str, tip: &str, d: &mut Value, key: &str, 
         l.on_hover_text(plain(tip));
     }
     let mut v = d.get(key).and_then(Value::as_f64).unwrap_or(0.0);
-    let mut dv = egui::DragValue::new(&mut v).speed(step * 0.2).max_decimals(4);
+    let mut dv = crate::calcnum::dv(egui::DragValue::new(&mut v)).speed(step * 0.2).max_decimals(4);
     if !unit.is_empty() {
         dv = dv.suffix(format!(" {unit}"));
     }

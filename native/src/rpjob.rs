@@ -120,7 +120,7 @@ pub(crate) fn num_in(ui: &mut egui::Ui, name: &str, shown: String, enabled: bool
             *buf = if kind.is_some() { crate::unitfld::to_field(&shown) } else { shown.clone() };
         }
         let r = ui.add_enabled(enabled, egui::TextEdit::singleline(buf).id(id).desired_width(70.0).font(theme::font(10.0, W::Regular)).margin(vec2(5.0, 3.0)));
-        (r.lost_focus() && !ui.input(|i| i.key_pressed(egui::Key::Escape))).then(|| if kind.is_some() { crate::unitfld::from_field(buf, &shown) } else { buf.clone() })
+        (r.lost_focus() && !ui.input(|i| i.key_pressed(egui::Key::Escape))).then(|| { let v = crate::calcnum::resolve(buf); if kind.is_some() { crate::unitfld::from_field(&v, &shown) } else { v } })
     })
 }
 pub(crate) fn row<R>(ui: &mut egui::Ui, text: &str, tip: &str, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
@@ -167,7 +167,7 @@ pub(crate) fn js(v: &Value) -> String {
 
 impl App {
     /// Laser- bzw. Plasma-Einstellungen ändern (Rechnung der App) und in die Datei des Probestücks
-    fn rp_set_settings(&mut self, k: Kind, patch: Value) {
+    pub(crate) fn rp_set_settings(&mut self, k: Kind, patch: Value) {
         let st = Settings::load();
         let mut libs = Libs::load(&st, &self.tx);
         libs.set_settings(k, &patch);

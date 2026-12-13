@@ -575,8 +575,32 @@ mod joinstrips;
 #[path = "../../src-tauri/src/nest.rs"]
 #[allow(dead_code)]
 mod nest;
+#[path = "../../src-wasm/nestprep.rs"]
+#[allow(dead_code)]
+mod nestprep;
+#[path = "../../src-tauri/src/bedmode.rs"]
+#[allow(dead_code)]
+mod bedmode;
+mod nestwin;
+#[path = "../../src-tauri/src/carvesim.rs"]
+#[allow(dead_code)]
+mod carvesim;
+#[path = "../../src-tauri/src/deco.rs"]
+#[allow(dead_code)]
+mod deco;
+mod texwin;
 mod stripswin;
 mod nameswin;
+mod calcnum;
+// Extras → Seriennummern: Platzhalter und CSV aus der App (serialtext.rs braucht js_trim aus wifiplan.rs)
+#[path = "../../src-wasm/serialtext.rs"]
+#[allow(dead_code)]
+mod serialtext;
+#[path = "../../src-wasm/wifiplan.rs"]
+#[allow(dead_code)]
+mod wifiplan;
+mod serialwin;
+mod pcwin;
 mod facewin;
 mod shapelibwin;
 mod imgview;
@@ -609,10 +633,6 @@ mod rpstock;
 #[path = "../../src-tauri/src/remnants.rs"]
 #[allow(dead_code)]
 mod remnants;
-// Simulation: Materialabtrag, Drehachse, Fräser aus Kommentaren, Material-Aussehen (simmatview.rs)
-#[path = "../../src-tauri/src/carvesim.rs"]
-#[allow(dead_code)]
-mod carvesim;
 #[path = "../../src-tauri/src/simcarve.rs"]
 #[allow(dead_code)]
 mod simcarve;
@@ -622,9 +642,6 @@ mod rotarysim;
 #[path = "../../src-wasm/carvetools.rs"]
 #[allow(dead_code)]
 mod carvetools;
-#[path = "../../src-wasm/wifiplan.rs"]
-#[allow(dead_code)]
-mod wifiplan;
 #[path = "../../src-wasm/mattable.rs"]
 #[allow(dead_code)]
 mod mattable;
@@ -744,6 +761,7 @@ struct App {
     a9: a9::A9,
     /// Paket A9b: verknüpfte Kopien, mm/Zoll, Neu-Importieren (a9b.rs)
     a9b: a9b::A9b,
+    nest_win: Option<nestwin::NestWin>,
 }
 
 impl App {
@@ -801,6 +819,7 @@ impl App {
             mset: mwizwin::MachSet::default(),
             a9: a9::A9::default(),
             a9b: a9b::A9b::new(),
+            nest_win: None,
         };
         app.dt_init();
         app.prog_load();

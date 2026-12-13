@@ -421,7 +421,7 @@ fn stencil_ui(ctx: &egui::Context, tx: &Texts, sw: &mut StbWin) -> (bool, bool, 
             ui.add_enabled_ui(!o.auto, |ui| {
                 ui.label(tx.t("stb.angle"));
             });
-            ui.add_enabled(!o.auto, egui::DragValue::new(&mut o.angle).speed(15.0).max_decimals(2));
+            ui.add_enabled(!o.auto, crate::calcnum::dv(egui::DragValue::new(&mut o.angle)).speed(15.0).max_decimals(2));
             ui.end_row();
         });
         info(ui, msg(tx, &m), warn);

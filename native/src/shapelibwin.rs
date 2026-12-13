@@ -101,7 +101,7 @@ impl SlWin {
             ui.horizontal(|ui| {
                 ui.label(tx.t("sl.size"));
                 let mut v = self.size;
-                if ui.add(egui::DragValue::new(&mut v).range(1.0..=100000.0).speed(1.0)).changed() && v > 0.0 {
+                if ui.add(crate::calcnum::dv(egui::DragValue::new(&mut v)).range(1.0..=100000.0).speed(1.0)).changed() && v > 0.0 {
                     self.size = v;
                     keep = Some(v);
                 }

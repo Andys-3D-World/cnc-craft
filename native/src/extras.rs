@@ -1,11 +1,11 @@
 //! EXTRAS-TAFEL im Probestück (linke Leiste → Extras): welche Einträge schon gehen und ihre Fenster.
 //! Die Befehle heißen wie in der App (`data-cmd`, src-ui/edcmd.rs). Was es noch nicht gibt, bleibt grau.
 use crate::settings::Settings;
-use crate::{facewin, nameswin, shapelibwin, stripswin, App};
+use crate::{facewin, nameswin, pcwin, serialwin, shapelibwin, stripswin, App};
 use eframe::egui;
 
 /// Einträge der Extras-Tafel, die hier (nicht über `gens`) bedienbar sind
-pub const WORKS: &[&str] = &["shapeLib", "surface", "strips", "dimNames"];
+pub const WORKS: &[&str] = &["shapeLib", "surface", "strips", "dimNames", "serial", "printCut", "nest", "texture"];
 
 /// Zustand der Fenster
 #[derive(Default)]
@@ -14,6 +14,10 @@ pub struct ExWin {
     face: Option<facewin::FaceWin>,
     strips: Option<stripswin::StripsWin>,
     names: Option<nameswin::NamesWin>,
+    serial: Option<serialwin::SerialWin>,
+    pc: Option<pcwin::PcWin>,
+    pc_look: Option<pcwin::Look>,
+    tex: Option<crate::texwin::TexWin>,
 }
 
 impl App {
@@ -41,6 +45,49 @@ impl App {
                 let o = stripswin::options(&Settings::load(), &mode);
                 self.ex.strips = Some(stripswin::StripsWin::new(o, &mode, self.ed.sel.len()));
             }
+            // Seriennummern / CSV (ser_open in serialrun.rs): die Auswahl ist die Vorlage
+            "serial" => {
+                let sel: Vec<serde_json::Value> = self.ed.selected(&self.project).into_iter().cloned().collect();
+                match serialwin::SerialWin::new(&sel, Settings::load().get(serialwin::KEY).as_deref()) {
+                    Some(w) => self.ex.serial = Some(w),
+                    None => self.log(self.tx.t("ser.needTemplate")),
+                }
+            }
+            // Print & Cut (Laser) bzw. schiefe Platte (Plasma): nur rechnen und verschieben, nichts an die Maschine
+            "printCut" => {
+                let mode = self.project.bed_mode(self.project.active).to_string();
+                let sel: Vec<usize> = self.ed.sel.iter().copied().collect();
+                match pcwin::open(&mode, self.project.shapes(), &sel) {
+                    Ok(k) => self.ex.pc = Some(pcwin::PcWin::new(k)),
+                    Err(m) => self.log(self.tx.t(m)),
+                }
+            }
+            "nest" => self.nest_open(),
+            // Flächenmuster (open_texture in decoh.rs): die ausgewählten geschlossenen Formen füllen
+            "texture" => {
+                let sel: Vec<usize> = crate::edit::Editor::with_groups(&self.project, &self.ed.sel).into_iter().collect();
+                let loops = crate::texwin::loops(self.project.shapes(), &sel);
+                let mode = self.project.bed_mode(self.project.active).to_string();
+                if loops.is_empty() {
+                    self.log(self.tx.t("deco.needClosed"));
+                } else if mode == "plasma" {
+                    self.log(self.tx.t("deco.notPlasma"));
+                } else {
+                    let st = Settings::load();
+                    let mill = mode == "mill";
+                    let lib = crate::gcode::Job { project: &self.project, settings: &st, tx: &self.tx, grbl: None }.libraries();
+                    let (tl, first) = crate::texwin::usable_tools(&lib.tools);
+                    if mill && tl.is_empty() {
+                        self.log(self.tx.t("face.noTool"));
+                    } else {
+                        let mut o = crate::texwin::load(st.get(crate::texwin::KEY).as_deref(), &first);
+                        if mill && !tl.iter().any(|t| t["id"].as_str() == Some(o.tool.as_str())) {
+                            o.tool = first;
+                        }
+                        self.ex.tex = Some(crate::texwin::TexWin::new(o, loops, mill, tl));
+                    }
+                }
+            }
             "dimNames" => self.ex.names = Some(nameswin::NamesWin::new(Settings::load().get(nameswin::KEY).as_deref())),
             _ => return false,
         }
@@ -49,6 +96,10 @@ impl App {
 
     /// Fenster der Extras (jedes Bild)
     pub(crate) fn extras_windows(&mut self, ctx: &egui::Context) {
+        self.nest_window(ctx);
+        self.tex_window(ctx);
+        self.serial_window(ctx);
+        self.pc_window(ctx);
         self.face_window(ctx);
         self.strips_window(ctx);
         if let Some(w) = self.ex.names.as_mut() {
@@ -151,5 +202,138 @@ impl App {
         });
         self.refresh(false);
         self.edit_log(msgs);
+    }
+}
+
+impl App {
+    fn serial_window(&mut self, ctx: &egui::Context) {
+        let Some(mut w) = self.ex.serial.take() else { return };
+        match w.ui(ctx, &self.tx) {
+            serialwin::Act::None => self.ex.serial = Some(w),
+            serialwin::Act::Close => {}
+            serialwin::Act::Create(o, n) => {
+                let mut own = crate::natstore::Store::load();
+                own.set(serialwin::KEY, o.json());
+                if let Err(e) = own.save() {
+                    self.log(self.tx.tv("nat.lib.saveErr", &[("e", e)]));
+                }
+                let sel: Vec<serde_json::Value> = self.ed.selected(&self.project).into_iter().cloned().collect();
+                let tx = &self.tx;
+                let trace = |p: &crate::textshape::TextParams| {
+                    crate::fontlib::trace(p, true).map(|t| t.0).map_err(|e| match e {
+                        crate::fontlib::Fail::Load(e) => tx.tv("text.fontLoadError", &[("e", e)]),
+                        _ => tx.t("nat.fontsMissing"),
+                    })
+                };
+                let mut seed = self.ed.seed;
+                match serialwin::make_copies(&sel, &o, w.csv.as_ref(), n, &mut seed, &self.tx, &trace) {
+                    Ok(made) => {
+                        self.ed.seed = seed;
+                        let remove = self.ed.sel.clone();
+                        self.ed.replace(&mut self.project, &remove, made);
+                        self.refresh(false);
+                        self.log(self.tx.tv("ser.done", &[("n", crate::jsmath::js_num(n))]));
+                    }
+                    Err(e) => self.log(self.tx.tv("ser.error", &[("e", e)])),
+                }
+            }
+        }
+    }
+}
+
+impl App {
+    fn pc_window(&mut self, ctx: &egui::Context) {
+        let Some(mut w) = self.ex.pc.take() else {
+            self.ex.pc_look = None;
+            return;
+        };
+        let look = w.look(self.project.shapes(), &self.tx);
+        let act = w.ui(ctx, &self.tx, &look);
+        self.ex.pc_look = Some(look);
+        match act {
+            pcwin::Act::None => self.ex.pc = Some(w),
+            pcwin::Act::Close => self.ex.pc_look = None,
+            // „Position lesen“ liest nur, fährt nichts (bind_read_buttons in edtools.rs)
+            pcwin::Act::Read(k) => {
+                if !self.link.connected() {
+                    self.log(self.tx.t("conn.connectFirst"));
+                } else if self.link.job.is_some() || (!self.link.state.is_empty() && self.link.state != "Idle") {
+                    let s = self.link.state.clone();
+                    self.log(self.tx.tv("pc.notIdle", &[("s", s)]));
+                } else if let Some(p) = self.link.wpos {
+                    w.set_read(k, p);
+                }
+                self.ex.pc = Some(w);
+            }
+            pcwin::Act::Run => {
+                let bed = self.project.bed;
+                match w.run(self.project.shapes(), (bed[0], bed[1])) {
+                    Some((out, msgs)) => {
+                        self.ed.change(&mut self.project, |all, sel, _| {
+                            *all = out;
+                            sel.clear();
+                        });
+                        self.refresh(false);
+                        for (k, vars) in msgs {
+                            let m = self.tx.tv(&k, &vars.iter().map(|(a, b)| (*a, b.clone())).collect::<Vec<_>>());
+                            self.log(m);
+                        }
+                        self.ex.pc_look = None;
+                    }
+                    None => self.ex.pc = Some(w),
+                }
+            }
+        }
+    }
+
+    /// Vorschau der Extras auf der Zeichenfläche (Print & Cut: umgerechnete Formen und die Marken)
+    pub(crate) fn extras_overlay(&self, p: &egui::Painter, vr: egui::Rect) {
+        let Some(l) = self.ex.pc_look.as_ref() else { return };
+        let scr = |q: crate::shapes::Pt| self.view.to_screen(vr, q.x as f32, q.y as f32);
+        let yellow = egui::Color32::from_rgb(0xff, 0xd1, 0x66);
+        for path in &l.paths {
+            let mut pts: Vec<egui::Pos2> = path.pts.iter().map(|q| scr(*q)).collect();
+            if path.closed && pts.len() > 2 {
+                pts.push(pts[0]);
+            }
+            p.extend(egui::Shape::dashed_line(&pts, egui::Stroke::new(1.2, yellow), 6.0, 4.0));
+        }
+        for d in &l.dots {
+            p.circle_stroke(scr(*d), 6.0, egui::Stroke::new(2.0, crate::theme::ACCENT));
+        }
+    }
+}
+
+impl App {
+    fn tex_window(&mut self, ctx: &egui::Context) {
+        let Some(mut w) = self.ex.tex.take() else { return };
+        let act = w.ui(ctx, &self.tx);
+        // Werte merken wie das Fenster der App (bei jeder Änderung)
+        let txt = w.stored();
+        if w.saved != txt {
+            let mut own = crate::natstore::Store::load();
+            own.set(crate::texwin::KEY, txt.clone());
+            if let Err(e) = own.save() {
+                self.log(self.tx.tv("nat.lib.saveErr", &[("e", e)]));
+            }
+            w.saved = txt;
+        }
+        match act {
+            crate::texwin::Act::None => self.ex.tex = Some(w),
+            crate::texwin::Act::Close => {}
+            crate::texwin::Act::Insert => {
+                let tex = w.texture().clone();
+                let cnt = tex.lines.len() + tex.dots.len();
+                if tex.too_many || cnt == 0 {
+                    self.ex.tex = Some(w);
+                    return;
+                }
+                let made = crate::texwin::make_shapes(&tex, &w.o, w.tool(), w.mill, &mut self.seed);
+                let n = made.len();
+                self.ed.add(&mut self.project, made);
+                self.refresh(false);
+                self.log(self.tx.tv("deco.txDone", &[("n", n.to_string())]));
+            }
+        }
     }
 }

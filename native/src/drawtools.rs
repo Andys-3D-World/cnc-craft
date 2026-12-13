@@ -707,7 +707,7 @@ impl App {
         }
     }
 
-    fn arc_click(&mut self) {
+    pub(crate) fn arc_click(&mut self) {
         let p = self.dt.world;
         match self.dt.pts.len() {
             0 => self.dt.pts.push(p),
@@ -727,7 +727,7 @@ impl App {
         }
     }
 
-    fn center_arc_click(&mut self) {
+    pub(crate) fn center_arc_click(&mut self) {
         let p = self.dt.world;
         match self.dt.pts.len() {
             0 => self.dt.pts.push(p),
@@ -915,7 +915,7 @@ impl App {
             let resp = ui
                 .scope_builder(UiBuilder::new().max_rect(r), |ui| {
                     ui.spacing_mut().interact_size.y = 24.0;
-                    ui.add(egui::DragValue::new(&mut v).speed(step * 0.2).max_decimals(2))
+                    ui.add(crate::calcnum::dv(egui::DragValue::new(&mut v)).speed(step * 0.2).max_decimals(2))
                 })
                 .inner
                 .on_hover_text(me.tx.t(tip));

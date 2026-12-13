@@ -567,7 +567,8 @@ impl App {
                 self.ms.edit = Some((rf, text, true));
             }
             Some(ok) => {
-                let val: f64 = text.trim().replacen(',', ".", 1).parse().unwrap_or(f64::NAN);
+                // Rechnungen und Maßnamen wie in jedem Zahlenfeld der App (calcnum.rs)
+                let val: f64 = if ok { crate::calcnum::eval(&text).unwrap_or(f64::NAN) } else { f64::NAN };
                 if ok && val.is_finite() {
                     let mut crossed = false;
                     self.ms_change(|list| crossed = set_dim_value(list, &rf, val).1);

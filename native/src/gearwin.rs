@@ -405,7 +405,7 @@ impl GearWin {
         let list = |keys: &[&str], prefix: &str| keys.iter().map(|k| (k.to_string(), tx.t(&format!("{prefix}{k}")))).collect::<Vec<_>>();
         let num = |ui: &mut egui::Ui, label: String, v: &mut f64, lo: f64, hi: f64, step: f64, unit: &str, enabled: bool| {
             ui.label(label);
-            let mut d = egui::DragValue::new(v).range(lo..=hi).speed(step);
+            let mut d = crate::calcnum::dv(egui::DragValue::new(v)).range(lo..=hi).speed(step);
             if !unit.is_empty() {
                 d = d.suffix(format!(" {unit}"));
             }

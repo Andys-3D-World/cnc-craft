@@ -10,7 +10,6 @@
 //! - Nachzeichnen wie src-ui/tracew.rs: Graustufen 0…255 (höchstens 2000 Punkte), Schwelle nach Otsu, Rechnung
 //!   imagetrace.rs im Hintergrund, Ergebnis in mm wie ein Vektor-Import (import::from_trace)
 use crate::picture::{self, Fail};
-use crate::shell::parse_num;
 use crate::texts::Texts;
 use crate::theme::{self, MUTED, SUCCESS, TEXT, WARNING};
 use crate::{imagetrace, imgextra, imgraster, App};
@@ -548,7 +547,7 @@ impl App {
                 ui.checkbox(&mut tw.o.invert, tx.t("trace.invert"));
                 ui.checkbox(&mut tw.o.center, tx.t("trace.center")).on_hover_text(tx.t("trace.centerTip"));
                 ui.label(tx.t("trace.width"));
-                ui.add(egui::DragValue::new(&mut tw.o.width).range(1.0..=10000.0).speed(1.0).suffix(" mm"));
+                ui.add(crate::calcnum::dv(egui::DragValue::new(&mut tw.o.width)).range(1.0..=10000.0).speed(1.0).suffix(" mm"));
             });
             let n = shown.as_ref().map_or(0, |l| l.len());
             let wm = tw.o.width.max(1.0);
@@ -880,17 +879,17 @@ pub fn controls(ui: &mut egui::Ui, tx: &Texts, img: &Value, small: &Small, cache
         ui.horizontal(|ui| {
             ui.label(tx.t("eng.interval"));
             ui.label(egui::RichText::new(format!("({} DPI)", crate::jsmath::js_num(crate::jsmath::js_round(25.4 / c0.int.clamp(0.03, 1.0))))).color(MUTED));
-            ui.add(egui::DragValue::new(&mut c.int).range(0.03..=1.0).speed(0.005).max_decimals(3).custom_parser(parse_num));
+            ui.add(crate::calcnum::dv(egui::DragValue::new(&mut c.int)).range(0.03..=1.0).speed(0.005).max_decimals(3));
         });
         if c.method == "gray" {
             ui.horizontal(|ui| {
                 ui.label(tx.t("eng.minPower"));
-                ui.add(egui::DragValue::new(&mut c.minp).range(0.0..=100.0).speed(1.0).custom_parser(parse_num));
+                ui.add(crate::calcnum::dv(egui::DragValue::new(&mut c.minp)).range(0.0..=100.0).speed(1.0));
             });
         }
         ui.horizontal(|ui| {
             ui.label(tx.t("eng.overscan"));
-            ui.add(egui::DragValue::new(&mut c.over).range(0.0..=20.0).speed(0.1).max_decimals(2).custom_parser(parse_num));
+            ui.add(crate::calcnum::dv(egui::DragValue::new(&mut c.over)).range(0.0..=20.0).speed(0.1).max_decimals(2));
         });
     });
     if new.is_none() && c != c0 {

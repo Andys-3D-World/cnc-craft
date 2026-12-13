@@ -146,9 +146,9 @@ pub fn split_tip(tip: &str) -> (String, Option<String>) {
     (label, kbd)
 }
 
-/// Zahl aus einem Eingabefeld (Komma oder Punkt)
+/// Zahl aus einem Eingabefeld (Komma oder Punkt); Rechnungen und Maßnamen wie in der App (calcnum.rs)
 pub fn parse_num(s: &str) -> Option<f64> {
-    s.trim().replace(',', ".").parse::<f64>().ok().filter(|v| v.is_finite())
+    crate::calcnum::eval(s)
 }
 
 fn text_w(ui: &egui::Ui, s: &str, f: egui::FontId) -> f32 {
@@ -735,7 +735,7 @@ impl App {
         let grid_changed = ui
             .scope_builder(UiBuilder::new().max_rect(nr), |ui| {
                 ui.spacing_mut().interact_size.y = 24.0;
-                ui.add(egui::DragValue::new(&mut self.st.grid_step).range(0.1..=500.0).speed(0.1).max_decimals(2)).on_hover_text(self.tx.t("tip.snapGrid"))
+                ui.add(crate::calcnum::dv(egui::DragValue::new(&mut self.st.grid_step)).range(0.1..=500.0).speed(0.1).max_decimals(2)).on_hover_text(self.tx.t("tip.snapGrid"))
             })
             .inner
             .drag_stopped();
@@ -1065,6 +1065,7 @@ impl App {
         self.seam_overlay(&p, vr);
         self.plot_overlay(&p, vr);
         self.edit2_overlay(&p, vr);
+        self.extras_overlay(&p, vr);
         self.ms_overlay(&p, vr);
         self.cv_overlay(&p, vr);
         self.dt_overlay(&p, vr, ui.input(|i| i.pointer.hover_pos()));

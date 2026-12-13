@@ -282,7 +282,7 @@ pub fn num(ui: &mut egui::Ui, label: String, v: &mut f64, min: f64, max: f64, st
         return r;
     }
     let digits = if step >= 1.0 { 0 } else if step >= 0.1 { 1 } else { 2 };
-    let mut d = egui::DragValue::new(v).range(min..=max).speed(step).max_decimals(digits.max(2)).min_decimals(0);
+    let mut d = crate::calcnum::dv(egui::DragValue::new(v)).range(min..=max).speed(step).max_decimals(digits.max(2)).min_decimals(0);
     if !unit.is_empty() {
         d = d.suffix(format!(" {unit}"));
     }
