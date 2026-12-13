@@ -273,7 +273,14 @@ pub fn all() -> Vec<Box<dyn Generator>> {
 
 /// Zahlenfeld mit Beschriftung und Einheit
 pub fn num(ui: &mut egui::Ui, label: String, v: &mut f64, min: f64, max: f64, step: f64, unit: &str) -> bool {
-    ui.label(label);
+    ui.label(crate::unitfld::label(&label));
+    // Längen und Vorschübe: bei Zoll in Zoll (unitfld.rs), der Wert bleibt mm
+    if let Some(kind) = crate::unitfld::Kind::parse(unit).or_else(|| crate::unitfld::label_kind(&label)).filter(|_| crate::unitfld::inch()) {
+        let digits = if step >= 1.0 { 0 } else if step >= 0.1 { 1 } else { 2 };
+        let r = ui.add_sized([120.0, 20.0], |ui: &mut egui::Ui| crate::unitfld::drag_len(ui, v, min, max, step, digits.max(2), kind, !unit.is_empty())).changed();
+        ui.end_row();
+        return r;
+    }
     let digits = if step >= 1.0 { 0 } else if step >= 0.1 { 1 } else { 2 };
     let mut d = egui::DragValue::new(v).range(min..=max).speed(step).max_decimals(digits.max(2)).min_decimals(0);
     if !unit.is_empty() {

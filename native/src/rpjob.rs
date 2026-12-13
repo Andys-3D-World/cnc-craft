@@ -114,22 +114,28 @@ fn num_in(ui: &mut egui::Ui, name: &str, shown: String, enabled: bool) -> Option
     PAGE.with(|p| {
         let mut p = p.borrow_mut();
         let buf = p.text.entry(name.to_string()).or_default();
+        // Zeile mit Einheit: bei Zoll zeigt das Feld Zoll, zurück kommt mm (unitfld.rs)
+        let kind = crate::unitfld::row_kind().filter(|_| crate::unitfld::inch());
         if !focused {
-            *buf = shown;
+            *buf = if kind.is_some() { crate::unitfld::to_field(&shown) } else { shown.clone() };
         }
         let r = ui.add_enabled(enabled, egui::TextEdit::singleline(buf).id(id).desired_width(70.0).font(theme::font(10.0, W::Regular)).margin(vec2(5.0, 3.0)));
-        (r.lost_focus() && !ui.input(|i| i.key_pressed(egui::Key::Escape))).then(|| buf.clone())
+        (r.lost_focus() && !ui.input(|i| i.key_pressed(egui::Key::Escape))).then(|| if kind.is_some() { crate::unitfld::from_field(buf, &shown) } else { buf.clone() })
     })
 }
 fn row<R>(ui: &mut egui::Ui, text: &str, tip: &str, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
-    ui.horizontal(|ui| {
-        let r = ui.label(RichText::new(text).font(theme::font(9.8, W::Regular)).color(MUTED));
-        if !tip.is_empty() {
-            r.on_hover_text(plain(tip));
-        }
-        ui.with_layout(Layout::right_to_left(Align::Center), add).inner
-    })
-    .inner
+    let shown = crate::unitfld::row_begin(text);
+    let out = ui
+        .horizontal(|ui| {
+            let r = ui.label(RichText::new(shown).font(theme::font(9.8, W::Regular)).color(MUTED));
+            if !tip.is_empty() {
+                r.on_hover_text(plain(tip));
+            }
+            ui.with_layout(Layout::right_to_left(Align::Center), add).inner
+        })
+        .inner;
+    crate::unitfld::row_end();
+    out
 }
 fn check(ui: &mut egui::Ui, tx: &Texts, key: &str, tip: &str, on: bool, enabled: bool) -> Option<bool> {
     let mut v = on;

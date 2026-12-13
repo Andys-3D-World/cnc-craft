@@ -42,6 +42,8 @@ impl App {
         let units = units.len();
         let grouped = sel.iter().any(|s| s.get("groupId").and_then(Value::as_str).is_some());
         let kind = self.project.bed_mode(self.project.active).to_string();
+        let (copies, originals) = crate::linked::state(&self.project, &self.ed.sel);
+        let alt_d = if cfg!(target_os = "macos") { format!("⌥{}", ctrl("D")) } else { format!("Alt+{}", ctrl("D")) };
         let mut out = vec![
             self.it("cm.cut", "cut", Some(ctrl("X")), false),
             self.it("cm.copy", "copy", Some(ctrl("C")), false),
@@ -51,10 +53,10 @@ impl App {
             Entry::Sub(
                 self.tx.t("cm.linked"),
                 vec![
-                    self.it("cm.dupLinked", "duplicateLinked", None, false),
-                    self.it("cm.selectOriginal", "selectOriginal", None, false),
-                    self.it("cm.selectLinked", "selectLinked", None, false),
-                    self.it("cm.unlink", "unlink", None, false),
+                    self.it("cm.dupLinked", "duplicateLinked", Some(alt_d), false),
+                    self.it("cm.selectOriginal", "selectOriginal", None, copies == 0),
+                    self.it("cm.selectLinked", "selectLinked", None, copies == 0 && originals == 0),
+                    self.it("cm.unlink", "unlink", None, copies == 0),
                 ],
                 false,
             ),
@@ -69,9 +71,13 @@ impl App {
             self.it("cm.group", "group", Some(ctrl("G")), n < 2),
             self.it("cm.ungroup", "ungroup", Some(ctrl("U")), !grouped),
             Entry::Sep,
-            self.it("cm.reimport", "reimport", None, true),
+            self.it("cm.reimport", "reimport", None, false),
             self.it("cm.heal", "heal", None, false),
         ];
+        // neu einlesen nur, wenn eine gewählte Form aus einer Datei stammt (canReimport)
+        if !sel.iter().any(|s| crate::reimpwin::can_reimport(s)) {
+            out.retain(|e| !matches!(e, Entry::Item(_, "reimport", ..)));
+        }
         if kind == "mill" {
             out.push(self.it("cm.relief", "relief", None, false));
         }
@@ -144,7 +150,7 @@ impl App {
         vec![
             self.it("cm.paste", "paste", Some(ctrl("V")), !self.ed.has_clip()),
             self.it("cm.import", "importFile", Some(ctrl("I")), false),
-            self.it("cm.reimport", "reimport", None, true),
+            self.it("cm.reimport", "reimport", None, crate::reimpwin::known_sources(&self.project).is_empty()),
             Entry::Sep,
             self.it("cm.selectAll", "selectAll", Some(ctrl("A")), !any),
             self.it("cm.dedupe", "dedupe", None, !any),

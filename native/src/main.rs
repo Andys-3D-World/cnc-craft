@@ -494,6 +494,21 @@ mod camfetch;
 mod workshop;
 mod workshopwin;
 mod a9;
+mod a9b;
+mod linked;
+// mm/Zoll: Rechnen und Lesen getippter Längen wie die App (unitfld.rs)
+#[path = "../../src-tauri/src/units.rs"]
+#[allow(dead_code)]
+mod units;
+mod unitfld;
+// Zeichnung neu einlesen (reimpwin.rs): Plan und Ausführen wie die App
+#[path = "../../src-tauri/src/reimport.rs"]
+#[allow(dead_code)]
+mod reimport;
+#[path = "../../src-tauri/src/reimportapply.rs"]
+#[allow(dead_code)]
+mod reimportapply;
+mod reimpwin;
 
 mod edit;
 mod editcmd;
@@ -668,6 +683,8 @@ struct App {
     mset: mwizwin::MachSet,
     /// Paket A9: Platine, Bild-Helfer, Plätze, Werkstatt … (a9.rs)
     a9: a9::A9,
+    /// Paket A9b: verknüpfte Kopien, mm/Zoll, Neu-Importieren (a9b.rs)
+    a9b: a9b::A9b,
 }
 
 impl App {
@@ -724,6 +741,7 @@ impl App {
             ex: extras::ExWin::default(),
             mset: mwizwin::MachSet::default(),
             a9: a9::A9::default(),
+            a9b: a9b::A9b::new(),
         };
         app.dt_init();
         app.prog_load();
@@ -752,6 +770,7 @@ impl App {
             Ok(text) => match Project::parse(&text) {
                 Ok(pr) => {
                     self.project = pr;
+                    linked::clean_project(&mut self.project);
                     self.recent_note(&p);
                     self.path = Some(p);
                     self.ed.reset();
@@ -1024,6 +1043,7 @@ impl eframe::App for App {
         self.job_windows(&ctx);
         self.extras_windows(&ctx);
         self.a9_windows(&ctx);
+        self.a9b_windows(&ctx);
         self.gpu_window(&ctx);
         self.mw_window(&ctx);
         // Start in Vorbereitung: Antwort auf $$ abwarten, Checkliste zeigen (run.rs, runui.rs)

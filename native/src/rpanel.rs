@@ -700,12 +700,17 @@ fn label(ui: &mut egui::Ui, text: &str, tip: &str) {
     }
 }
 /// Zeile „Name ……… Feld“ wie .prop-row
+/// (Beschriftung und Feld werden bei Zoll zusammen umgestellt, wenn die Beschriftung genau eine Einheit nennt – unitfld.rs)
 fn row<R>(ui: &mut egui::Ui, text: &str, tip: &str, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
-    ui.horizontal(|ui| {
-        label(ui, text, tip);
-        ui.with_layout(Layout::right_to_left(Align::Center), add).inner
-    })
-    .inner
+    let shown = crate::unitfld::row_begin(text);
+    let r = ui
+        .horizontal(|ui| {
+            label(ui, &shown, tip);
+            ui.with_layout(Layout::right_to_left(Align::Center), add).inner
+        })
+        .inner;
+    crate::unitfld::row_end();
+    r
 }
 fn field_id(name: &str) -> egui::Id {
     egui::Id::unique(("rp-panel-field", name))
@@ -714,10 +719,10 @@ fn focused(ui: &egui::Ui, name: &str) -> bool {
     ui.memory(|m| m.has_focus(field_id(name)))
 }
 /// Textfeld; true = übernehmen (Enter oder Feld verlassen, nicht mit Escape)
+/// Steht das Feld in einer Zeile mit Einheit (oder ist es die Frästiefe), zeigt es bei Zoll Zoll; buf bleibt mm
 fn text_in(ui: &mut egui::Ui, name: &str, buf: &mut String, width: f32, enabled: bool, hint: &str) -> bool {
-    let te = egui::TextEdit::singleline(buf).id(field_id(name)).desired_width(width).font(theme::font(10.0, W::Regular)).margin(vec2(5.0, 3.0)).hint_text(hint);
-    let r = ui.add_enabled(enabled, te);
-    r.lost_focus() && !ui.input(|i| i.key_pressed(egui::Key::Escape))
+    let kind = if name == "depth" { Some(crate::unitfld::Kind::Mm) } else { crate::unitfld::row_kind() };
+    crate::unitfld::text_field(ui, field_id(name), buf, kind, |b| egui::TextEdit::singleline(b).desired_width(width).font(theme::font(10.0, W::Regular)).margin(vec2(5.0, 3.0)).hint_text(hint), enabled)
 }
 /// Auswahlliste; gibt den neuen Wert zurück
 fn combo(ui: &mut egui::Ui, name: &str, cur: &str, opts: &[(String, String)], width: f32, enabled: bool) -> Option<String> {

@@ -302,6 +302,14 @@ pub(crate) fn assign_parts(list: &mut [Value], seed: &mut u64) -> usize {
 }
 
 fn build(tx: &Texts, res: Res, name: &str, auto_modes: bool, bed: [f64; 2], seed: &mut u64) -> Out {
+    build_in(tx, res, name, auto_modes, bed, seed, None)
+}
+
+/// re = Some(Name der Formen): neu einlesen (reimpwin.rs) – Formen bleiben, wie die Datei sie hat (kein Verschieben)
+#[allow(clippy::too_many_arguments)]
+fn build_in(tx: &Texts, res: Res, name: &str, auto_modes: bool, bed: [f64; 2], seed: &mut u64, re: Option<&str>) -> Out {
+    // Herkunfts-Notiz (reimport.rs) nur für Formate, die sich neu einlesen lassen – wie `run` in src-ui/impmgr.rs
+    let run = VECTOR.contains(&ext_of(name).as_str()).then(|| new_id(seed));
     let mut lines = Vec::new();
     let note = |lines: &mut Vec<String>, res: &Res| {
         for w in &res.warnings {
@@ -335,7 +343,7 @@ fn build(tx: &Texts, res: Res, name: &str, auto_modes: bool, bed: [f64; 2], seed
 
     // Platzierung: liegt alles auf dem Bett, bleibt es, wo es ist; sonst nach X10/Y10
     let inside = min_x >= -1e-6 && min_y >= -1e-6 && max_x <= bed[0] + 1e-6 && max_y <= bed[1] + 1e-6;
-    let (dx, dy) = if inside { (0.0, 0.0) } else { (10.0 - min_x, 10.0 - min_y) };
+    let (dx, dy) = if inside || re.is_some() { (0.0, 0.0) } else { (10.0 - min_x, 10.0 - min_y) };
     let depth = depths(&paths, &circles);
     let mode_for = |circle: bool, idx: usize| -> &'static str {
         if !auto_modes {
@@ -343,7 +351,15 @@ fn build(tx: &Texts, res: Res, name: &str, auto_modes: bool, bed: [f64; 2], seed
         }
         if depth.get(&(circle, idx)).copied().unwrap_or(0.0) % 2.0 == 0.0 { "outside" } else { "inside" }
     };
-    let source: String = name.chars().take(120).collect();
+    let source: String = re.unwrap_or(name).chars().take(120).collect();
+    // wo die Form in der Datei liegt (Bett → Datei nur verschoben)
+    let to_file: Option<[f64; 6]> = (dx != 0.0 || dy != 0.0).then_some([1.0, 0.0, 0.0, 1.0, -dx * MM_TO_PX, -dy * MM_TO_PX]);
+    let meta = json!({ "f": run.clone().unwrap_or_default() });
+    let stamp = |s: &mut Value| {
+        if run.is_some() {
+            crate::reimport::stamp_import(s, to_file.as_ref(), &meta);
+        }
+    };
     let mut made: Vec<Value> = Vec::new();
     for (idx, (pts, closed)) in paths.iter().enumerate() {
         if pts.len() < 2 {
@@ -353,12 +369,14 @@ fn build(tx: &Texts, res: Res, name: &str, auto_modes: bool, bed: [f64; 2], seed
         let mode = if *closed { mode_for(false, idx) } else { "on-line" };
         let mut s = polyline(seed, &px, *closed, mode);
         s["source"] = source.clone().into();
+        stamp(&mut s);
         made.push(s);
     }
     for (idx, c) in circles.iter().enumerate() {
         let mut s = circle(seed, (c[0] + dx) * MM_TO_PX, (c[1] + dy) * MM_TO_PX, c[2] * MM_TO_PX);
         s["millingMode"] = mode_for(true, idx).into();
         s["source"] = source.clone().into();
+        stamp(&mut s);
         made.push(s);
     }
     let parts = assign_parts(&mut made, seed);
@@ -387,6 +405,25 @@ fn build(tx: &Texts, res: Res, name: &str, auto_modes: bool, bed: [f64; 2], seed
     }
     note(&mut lines, &res);
     Out { shapes: made, lines }
+}
+
+/// Neu einlesen: eine Vektor-Datei als Formen, wie die Datei sie hat (Welt-Pixel, nicht verschoben), Name `source`.
+/// Gibt Formen und Hinweise des Lesers zurück (build_shapes(…, "file") in src-ui/impmgr.rs)
+pub fn read_for_reimport(tx: &Texts, source: &str, name: &str, bytes: &[u8], seed: &mut u64) -> Result<(Vec<Value>, Vec<String>), String> {
+    let ext = ext_of(name);
+    let e = ext.as_str();
+    if !VECTOR.contains(&e) {
+        return Err(if MODEL.contains(&e) { tx.t("nat.notYet") } else { tx.tv("imp.errType", &[("ext", ext.clone())]) });
+    }
+    let res = match e {
+        "svg" => read_svg(tx, &decode_text(bytes))?,
+        "dxf" => read_dxf(tx, &decode_text(bytes))?,
+        "pdf" | "ai" => read_pdf(tx, bytes)?,
+        _ => read_plot(tx, &decode_text(bytes), false),
+    };
+    let warnings = res.warnings.clone();
+    let out = build_in(tx, res, name, true, [f64::INFINITY, f64::INFINITY], seed, Some(source));
+    Ok((out.shapes, warnings))
 }
 
 /// Eine Datei einlesen und als Formen für das Bett (Größe in mm) liefern. Fehler: fertiger Text (ohne Dateinamen).
