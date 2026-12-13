@@ -445,6 +445,29 @@ mod glineswin;
 mod jobwins;
 mod sheetwin;
 
+// Platine fräsen (pcbcore.rs, pcbwin.rs): Lesen, Platine, Isolationsbahnen – dieselben Rechnungen wie die App
+#[path = "../../src-tauri/src/pcbparse.rs"]
+#[allow(dead_code)]
+mod pcbparse;
+#[path = "../../src-tauri/src/pcbiso.rs"]
+#[allow(dead_code)]
+mod pcbiso;
+#[path = "../../src-tauri/src/pcbjob.rs"]
+#[allow(dead_code)]
+mod pcbjob;
+mod pcbcore;
+mod pcbwin;
+mod imgtools;
+// Werkstatt-Geräte mit dem Job schalten (workshopwin.rs) – Rechnung und Senden der App
+#[path = "../../src-tauri/src/camfetch.rs"]
+#[allow(dead_code)]
+mod camfetch;
+#[path = "../../src-tauri/src/workshop.rs"]
+#[allow(dead_code)]
+mod workshop;
+mod workshopwin;
+mod a9;
+
 mod edit;
 mod editcmd;
 mod editcmd2;
@@ -585,6 +608,8 @@ struct App {
     imgs: imgview::ImgCache,
     /// Fenster aus dem Reiter „Auftrag“ (jobwins.rs)
     jw: jobwins::JobWins,
+    /// Paket A9: Platine, Bild-Helfer, Plätze, Werkstatt … (a9.rs)
+    a9: a9::A9,
 }
 
 impl App {
@@ -632,6 +657,7 @@ impl App {
             iw: imgwin::ImgWin::default(),
             imgs: imgview::ImgCache::default(),
             jw: jobwins::JobWins::default(),
+            a9: a9::A9::default(),
         };
         if let Some(n) = std::env::var("CNC_NATIVE_BENCH").ok().and_then(|v| v.parse::<usize>().ok()) {
             app.bench_fill(n);
@@ -717,6 +743,10 @@ impl App {
             Ok(b) => b,
             Err(e) => return err(self, e.to_string()),
         };
+        // Platinen-Dateien (Gerber, Bohrdatei, ZIP) ins Platinen-Fenster (pcbwin.rs)
+        if self.pcb_import(&name, &bytes) {
+            return;
+        }
         // Bilder: erst fragen, was damit geschehen soll (gravieren oder nachzeichnen)
         if import::is_image(&name) {
             return self.import_image(name, bytes);
@@ -921,6 +951,7 @@ impl eframe::App for App {
         self.text_ui(&ctx);
         self.image_windows(&ctx);
         self.job_windows(&ctx);
+        self.a9_windows(&ctx);
         self.gpu_window(&ctx);
         // Start in Vorbereitung: Antwort auf $$ abwarten, Checkliste zeigen (run.rs, runui.rs)
         self.run_frame(&ctx);
