@@ -516,6 +516,11 @@ mod settings;
 mod shell;
 mod sim3d;
 mod simmatview;
+mod stockplate;
+mod rpstock;
+#[path = "../../src-tauri/src/remnants.rs"]
+#[allow(dead_code)]
+mod remnants;
 // Simulation: Materialabtrag, Drehachse, Fräser aus Kommentaren, Material-Aussehen (simmatview.rs)
 #[path = "../../src-tauri/src/carvesim.rs"]
 #[allow(dead_code)]
@@ -551,6 +556,7 @@ use texts::Texts;
 
 /// Texte, die nur das Probestück braucht (in allen 7 Sprachdateien; geprüft in texts.rs)
 pub const KEYS: &[&str] = &[
+    "nat.yes",
     "nat.rp.libPage", "nat.title", "nat.trial", "nat.open", "nat.saveAs", "nat.fit", "nat.gpu", "nat.gpuNow", "nat.gpuList", "nat.gpuAuto",
     "nat.gpuSaved", "nat.gpuMac", "nat.gpuRestart", "nat.type.discrete", "nat.type.integrated", "nat.type.virtual",
     "nat.type.cpu", "nat.type.other", "nat.status", "nat.frame", "nat.cursor", "nat.empty", "nat.boxes", "nat.opened",

@@ -6,8 +6,8 @@
 //!   Vorschub in Kurven und Bögen (src-ui/rpwire.rs, Schlüssel cnc_craft_feed_adapt / cnc_craft_arc_fit),
 //! - Arbeitsfläche (Größe des Betts der Projektdatei),
 //! - Material: Drehachse (src-ui/rotaryw.rs, rotary.ts `setRotary`, Schlüssel cnc_craft_rotary).
-//! Geschrieben wird nur in die Datei des Probestücks (natstore.rs). Rohteil, Maschinen-Positionen, zweiseitig, der
-//! Einstich-Zähler, „Größe vom Board lesen“ und die Einheit fehlen noch (Hinweis).
+//! Rohteil und Einstich-Zähler stehen in rpstock.rs. Geschrieben wird nur in die Datei des Probestücks (natstore.rs).
+//! Maschinen-Positionen, zweiseitig, „Größe vom Board lesen“ und die Einheit fehlen noch (Hinweis).
 use crate::gcodesteps::Rotary;
 use crate::libdata::{Kind, Libs};
 use crate::natstore::Store;
@@ -108,7 +108,7 @@ fn field_id(name: &str) -> egui::Id {
     egui::Id::unique(("rp-job-field", name))
 }
 /// Zahlenfeld einer Seite: zeigt `shown`, solange es nicht bearbeitet wird; Some(text) = übernehmen
-fn num_in(ui: &mut egui::Ui, name: &str, shown: String, enabled: bool) -> Option<String> {
+pub(crate) fn num_in(ui: &mut egui::Ui, name: &str, shown: String, enabled: bool) -> Option<String> {
     let id = field_id(name);
     let focused = ui.memory(|m| m.has_focus(id));
     PAGE.with(|p| {
@@ -121,7 +121,7 @@ fn num_in(ui: &mut egui::Ui, name: &str, shown: String, enabled: bool) -> Option
         (r.lost_focus() && !ui.input(|i| i.key_pressed(egui::Key::Escape))).then(|| buf.clone())
     })
 }
-fn row<R>(ui: &mut egui::Ui, text: &str, tip: &str, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+pub(crate) fn row<R>(ui: &mut egui::Ui, text: &str, tip: &str, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
     ui.horizontal(|ui| {
         let r = ui.label(RichText::new(text).font(theme::font(9.8, W::Regular)).color(MUTED));
         if !tip.is_empty() {
@@ -131,7 +131,7 @@ fn row<R>(ui: &mut egui::Ui, text: &str, tip: &str, add: impl FnOnce(&mut egui::
     })
     .inner
 }
-fn check(ui: &mut egui::Ui, tx: &Texts, key: &str, tip: &str, on: bool, enabled: bool) -> Option<bool> {
+pub(crate) fn check(ui: &mut egui::Ui, tx: &Texts, key: &str, tip: &str, on: bool, enabled: bool) -> Option<bool> {
     let mut v = on;
     let r = ui.add_enabled(enabled, egui::Checkbox::new(&mut v, tx.t(key)));
     let r = if tip.is_empty() { r } else { r.on_hover_text(plain(&tx.t(tip))) };
@@ -147,10 +147,10 @@ fn combo(ui: &mut egui::Ui, name: &str, cur: &str, opts: &[(&str, String)]) -> O
     });
     (v != cur).then_some(v)
 }
-fn hint(ui: &mut egui::Ui, s: &str) {
+pub(crate) fn hint(ui: &mut egui::Ui, s: &str) {
     ui.add(egui::Label::new(RichText::new(plain(s)).font(theme::font(9.2, W::Regular)).color(MUTED)).wrap());
 }
-fn js(v: &Value) -> String {
+pub(crate) fn js(v: &Value) -> String {
     match v {
         Value::Number(n) => jsmath::js_num(n.as_f64().unwrap_or(0.0)),
         Value::String(s) => s.clone(),
@@ -186,6 +186,7 @@ impl App {
             let k = if laser { Kind::Laser } else { Kind::Plasma };
             let s = Libs::load(&st, tx).lib(k).settings.clone();
             let mut patch = Map::new();
+            let mut pierce = crate::rpstock::PierceOut::default();
             if laser {
                 theme::section(ui, &tx.t("laser.settings"));
                 if let Some(v) = row(ui, &tx.t("laser.sMax"), &tx.t("laser.sMaxTip"), |ui| num_in(ui, "laser-smax", js(&s["sMax"]), true)) {
@@ -225,8 +226,8 @@ impl App {
                 }
                 num(ui, "spotMax", "pop.spotMax", "pop.spotMaxTip", true, &mut patch);
                 num(ui, "spotTime", "pop.spotTime", "pop.spotTimeTip", true, &mut patch);
-                // Einstich-Zähler: zählt gesendete Plasma-Aufträge der App
-                row(ui, &tx.t("pierce.label"), &tx.t("pierce.tip"), |ui| ui.label(RichText::new(tx.t("nat.notYet")).color(MUTED)));
+                // Einstich-Zähler (rpstock.rs); gezählt wird nach Plasma-Aufträgen an der Maschine (noch nicht im Probestück)
+                pierce = crate::rpstock::pierces_ui(ui, tx);
                 hint(ui, &tx.t("plasma.hint"));
                 theme::section(ui, &tx.t("thc.title"));
                 let thc = s["thc"].as_str().unwrap_or("none").to_string();
@@ -251,6 +252,7 @@ impl App {
             if !patch.is_empty() {
                 self.rp_set_settings(k, Value::Object(patch));
             }
+            self.rp_pierces_apply(ui, pierce);
         }
         if mode == "mill" {
             self.rp_mill_adv(ui, &st);
@@ -318,7 +320,10 @@ impl App {
 
     pub(crate) fn rp_job_material(&mut self, ui: &mut egui::Ui) {
         let mode = self.project.bed_mode(self.project.active).to_string();
-        // Rohteil, Positionen an der Maschine und zweiseitiges Fräsen fehlen noch
+        // Rohteil (rpstock.rs); Positionen an der Maschine und zweiseitiges Fräsen fehlen noch
+        if mode != "lathe" && mode != "plotter" {
+            self.rp_stock(ui, &mode);
+        }
         self.note_box(ui, &self.tx.t("nat.notYet"));
         if mode == "plasma" || mode == "lathe" || mode == "plotter" {
             return;

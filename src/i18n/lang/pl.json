@@ -8771,5 +8771,6 @@
   "nat.sheet.printTip": "Otwiera arkusz w przeglądarce internetowej – wydrukuj go stamtąd.",
   "nat.sheet.twoSided": "Arkusza ustawień dla frezowania dwustronnego nie ma jeszcze w wersji próbnej – otwórz go w CNC Craft.",
   "nat.sheet.browserErr": "Nie udało się otworzyć przeglądarki: {e}",
-  "nat.rp.libPage": "W wersji próbnej Edytuj i Nowy otwierają stronę „Biblioteka”."
+  "nat.rp.libPage": "W wersji próbnej Edytuj i Nowy otwierają stronę „Biblioteka”.",
+  "nat.yes": "Tak"
 }

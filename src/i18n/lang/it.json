@@ -8771,5 +8771,6 @@
   "nat.sheet.printTip": "Apre il foglio nel tuo browser web – stampalo da lì.",
   "nat.sheet.twoSided": "Il foglio di preparazione per la fresatura su due lati non c'è ancora nella versione di prova – aprilo in CNC Craft.",
   "nat.sheet.browserErr": "Impossibile aprire il browser: {e}",
-  "nat.rp.libPage": "Nell'app di prova, Modifica e Nuovo aprono la pagina «Libreria»."
+  "nat.rp.libPage": "Nell'app di prova, Modifica e Nuovo aprono la pagina «Libreria».",
+  "nat.yes": "Sì"
 }
