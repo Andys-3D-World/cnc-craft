@@ -312,6 +312,7 @@ impl App {
                 self.project.bed = [nw, nh];
                 self.project.data.insert("bed".into(), json!({ "w": jn(nw), "h": jn(nh) }));
                 self.refresh(true);
+                self.mw_bed_changed();
             }
         }
     }

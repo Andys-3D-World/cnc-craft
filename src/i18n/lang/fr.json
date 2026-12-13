@@ -8771,5 +8771,12 @@
   "nat.sheet.printTip": "Ouvre la fiche dans ton navigateur web – imprime-la depuis celui-ci.",
   "nat.sheet.twoSided": "La fiche de réglage pour le fraisage double face n'existe pas encore dans la version d'essai – ouvre-la dans CNC Craft.",
   "nat.sheet.browserErr": "Impossible d'ouvrir le navigateur : {e}",
-  "nat.rp.libPage": "Dans l'application d'essai, Modifier et Nouveau ouvrent la page « Bibliothèque »."
+  "nat.rp.libPage": "Dans l'application d'essai, Modifier et Nouveau ouvrent la page « Bibliothèque ».",
+  "nat.prog.tab": "Programme",
+  "nat.prog.app": "Réglages du programme",
+  "nat.prog.machine": "Machine",
+  "nat.prog.hist": "Afficher la barre d’historique",
+  "nat.prog.grid": "Aimanter à la grille",
+  "nat.prog.gridStep": "Pas de la grille",
+  "nat.prog.note": "Les modifications ici ne valent que pour la version d’essai (son propre fichier trial-settings.json) – les réglages de l’application normale restent inchangés."
 }

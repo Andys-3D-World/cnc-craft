@@ -1,0 +1,1753 @@
+{
+ "tables": {
+  "profiles": [
+   {
+    "id": "custom-laser",
+    "brand": "custom",
+    "modelKey": "mw.m.customLaser",
+    "kind": "laser",
+    "w": 400,
+    "h": 400,
+    "baud": 115200,
+    "sMax": 1000,
+    "dynamic": true,
+    "origin": "bottom-left",
+    "support": "ok",
+    "grbl": true,
+    "notes": [
+     "mw.note.custom"
+    ]
+   },
+   {
+    "id": "custom-mill",
+    "brand": "custom",
+    "modelKey": "mw.m.customMill",
+    "kind": "mill",
+    "w": 300,
+    "h": 300,
+    "z": 50,
+    "baud": 115200,
+    "sMax": 1000,
+    "dynamic": false,
+    "origin": "bottom-left",
+    "support": "ok",
+    "grbl": true,
+    "notes": [
+     "mw.note.custom"
+    ]
+   },
+   {
+    "id": "custom-plasma",
+    "brand": "custom",
+    "modelKey": "mw.m.customPlasma",
+    "kind": "plasma",
+    "w": 1250,
+    "h": 1250,
+    "z": 80,
+    "baud": 115200,
+    "sMax": 1000,
+    "dynamic": false,
+    "origin": "bottom-left",
+    "support": "ok",
+    "grbl": true,
+    "notes": [
+     "mw.note.plasma",
+     "mw.note.custom"
+    ]
+   },
+   {
+    "id": "custom-cutter",
+    "brand": "custom",
+    "modelKey": "mw.m.customCutter",
+    "kind": "plotter",
+    "w": 600,
+    "h": 1000,
+    "baud": 9600,
+    "sMax": 1000,
+    "dynamic": false,
+    "origin": "bottom-left",
+    "support": "check",
+    "grbl": false,
+    "notes": [
+     "mw.note.cutter",
+     "mw.note.custom"
+    ],
+    "plotter": {
+     "kind": "cut",
+     "format": "hpgl"
+    }
+   },
+   {
+    "id": "custom-penplotter",
+    "brand": "custom",
+    "modelKey": "mw.m.customPenPlotter",
+    "kind": "plotter",
+    "w": 300,
+    "h": 200,
+    "z": 10,
+    "baud": 115200,
+    "sMax": 1000,
+    "dynamic": false,
+    "origin": "bottom-left",
+    "support": "check",
+    "grbl": true,
+    "notes": [
+     "mw.note.penPlotter",
+     "mw.note.custom"
+    ],
+    "plotter": {
+     "kind": "pen",
+     "format": "gcode"
+    }
+   },
+   {
+    "id": "custom-lathe",
+    "brand": "custom",
+    "modelKey": "mw.m.customLathe",
+    "kind": "lathe",
+    "w": 300,
+    "h": 100,
+    "baud": 115200,
+    "sMax": 3000,
+    "dynamic": false,
+    "origin": "bottom-left",
+    "support": "ok",
+    "grbl": true,
+    "notes": [
+     "mw.note.lathe",
+     "mw.note.custom"
+    ]
+   },
+   {
+    "id": "mks-dlc32",
+    "brand": "custom",
+    "modelKey": "mw.m.dlc32",
+    "kind": "laser",
+    "w": 400,
+    "h": 400,
+    "baud": 115200,
+    "sMax": 1000,
+    "dynamic": true,
+    "origin": "bottom-left",
+    "support": "ok",
+    "grbl": true,
+    "notes": [
+     "mw.note.dlc32",
+     "mw.note.custom"
+    ]
+   },
+   {
+    "id": "btt-rodent",
+    "brand": "custom",
+    "modelKey": "mw.m.rodent",
+    "kind": "mill",
+    "w": 300,
+    "h": 300,
+    "z": 50,
+    "baud": 115200,
+    "sMax": 1000,
+    "dynamic": false,
+    "origin": "bottom-left",
+    "support": "check",
+    "grbl": false,
+    "notes": [
+     "mw.note.rodent"
+    ],
+    "src": "https://github.com/bigtreetech/Rodent"
+   },
+   {
+    "id": "nano-shield-v4",
+    "brand": "custom",
+    "modelKey": "mw.m.nanoV4",
+    "kind": "laser",
+    "w": 400,
+    "h": 400,
+    "baud": 115200,
+    "sMax": 1000,
+    "dynamic": true,
+    "origin": "bottom-left",
+    "support": "ok",
+    "grbl": true,
+    "action": "flash-grbl",
+    "notes": [
+     "mw.note.nanoV4",
+     "mw.note.custom"
+    ]
+   },
+   {
+    "id": "openbuilds-bbx32",
+    "brand": "custom",
+    "modelKey": "mw.m.bbx32",
+    "kind": "mill",
+    "w": 300,
+    "h": 300,
+    "z": 50,
+    "baud": 115200,
+    "sMax": 1000,
+    "dynamic": false,
+    "origin": "bottom-left",
+    "support": "check",
+    "grbl": true,
+    "notes": [
+     "mw.note.bbx32",
+     "mw.note.custom"
+    ],
+    "src": "https://github.com/OpenBuilds/OpenBuilds-CONTROL"
+   },
+   {
+    "id": "openbuilds-bb4x",
+    "brand": "custom",
+    "modelKey": "mw.m.bb4x",
+    "kind": "mill",
+    "w": 300,
+    "h": 300,
+    "z": 50,
+    "baud": 115200,
+    "sMax": 1000,
+    "dynamic": false,
+    "origin": "bottom-left",
+    "support": "check",
+    "grbl": true,
+    "notes": [
+     "mw.note.bb4x",
+     "mw.note.custom"
+    ],
+    "src": "https://github.com/OpenBuilds/OpenBuilds-CONTROL"
+   },
+   {
+    "id": "sienci-slb",
+    "brand": "custom",
+    "modelKey": "mw.m.slb",
+    "kind": "mill",
+    "w": 300,
+    "h": 300,
+    "z": 50,
+    "baud": 115200,
+    "sMax": 1000,
+    "dynamic": false,
+    "origin": "bottom-left",
+    "support": "check",
+    "grbl": true,
+    "notes": [
+     "mw.note.slb",
+     "mw.note.custom"
+    ],
+    "src": "https://resources.sienci.com/view/slb-manual/"
+   },
+   {
+    "id": "vevor-14",
+    "brand": "vevor",
+    "model": "14\" / 375 mm (KI-375A)",
+    "kind": "plotter",
+    "w": 285,
+    "h": 1000,
+    "baud": 9600,
+    "sMax": 1000,
+    "dynamic": false,
+    "origin": "bottom-left",
+    "support": "check",
+    "grbl": false,
+    "notes": [
+     "mw.note.vevorCut",
+     "mw.note.cutter"
+    ],
+    "plotter": {
+     "kind": "cut",
+     "format": "hpgl"
+    },
+    "src": "https://eur.vevor.com/vinyl-cutter-c_11151/vevor-14in-vinyl-cutter-machine-vinyl-plotter-lcd-display-with-signcut-software-p_010287667313"
+   },
+   {
+    "id": "vevor-28",
+    "brand": "vevor",
+    "model": "28\" / 720 mm",
+    "kind": "plotter",
+    "w": 630,
+    "h": 1000,
+    "baud": 9600,
+    "sMax": 1000,
+    "dynamic": false,
+    "origin": "bottom-left",
+    "support": "check",
+    "grbl": false,
+    "notes": [
+     "mw.note.vevorCut",
+     "mw.note.cutter"
+    ],
+    "plotter": {
+     "kind": "cut",
+     "format": "hpgl"
+    },
+    "src": "https://eur.vevor.com/vinyl-cutter-c_11151/vevor-28in-vinyl-cutter-machine-floor-stand-vinly-plotter-tool-kit-signmaster-p_010711768432"
+   },
+   {
+    "id": "vevor-34",
+    "brand": "vevor",
+    "model": "34\" / 870 mm",
+    "kind": "plotter",
+    "w": 780,
+    "h": 1000,
+    "baud": 9600,
+    "sMax": 1000,
+    "dynamic": false,
+    "origin": "bottom-left",
+    "support": "check",
+    "grbl": false,
+    "notes": [
+     "mw.note.vevorCut",
+     "mw.note.cutter"
+    ],
+    "plotter": {
+     "kind": "cut",
+     "format": "hpgl"
+    },
+    "src": "https://eur.vevor.com/vinyl-cutter-c_11151/vevor-34in-vinyl-cutter-machine-floor-stand-vinly-plotter-tool-kit-signmaster-p_010849694283"
+   },
+   {
+    "id": "vevor-53",
+    "brand": "vevor",
+    "model": "53\" / 1350 mm",
+    "kind": "plotter",
+    "w": 1260,
+    "h": 1000,
+    "baud": 9600,
+    "sMax": 1000,
+    "dynamic": false,
+    "origin": "bottom-left",
+    "support": "check",
+    "grbl": false,
+    "notes": [
+     "mw.note.vevorCut",
+     "mw.note.cutter"
+    ],
+    "plotter": {
+     "kind": "cut",
+     "format": "hpgl"
+    },
+    "src": "https://www.vevor.ca/vinyl-cutter-c_11151/vinyl-cutter-plotter-53-with-3-blades-and-signmaster-software-for-sign-making-p_010154197541"
+   },
+   {
+    "id": "uscutter-mh14",
+    "brand": "uscutter",
+    "model": "MH 14\"",
+    "kind": "plotter",
+    "w": 254,
+    "h": 1000,
+    "baud": 9600,
+    "sMax": 1000,
+    "dynamic": false,
+    "origin": "bottom-left",
+    "support": "check",
+    "grbl": false,
+    "notes": [
+     "mw.note.uscutterMh",
+     "mw.note.cutter"
+    ],
+    "plotter": {
+     "kind": "cut",
+     "format": "hpgl"
+    },
+    "src": "https://www.uscutter.com/14-inch-MH-Craft-Vinyl-Cutter"
+   },
+   {
+    "id": "uscutter-mh721",
+    "brand": "uscutter",
+    "model": "MH 721 (28\")",
+    "kind": "plotter",
+    "w": 610,
+    "h": 1000,
+    "baud": 9600,
+    "sMax": 1000,
+    "dynamic": false,
+    "origin": "bottom-left",
+    "support": "check",
+    "grbl": false,
+    "notes": [
+     "mw.note.uscutterMh",
+     "mw.note.cutter"
+    ],
+    "plotter": {
+     "kind": "cut",
+     "format": "hpgl"
+    },
+    "src": "https://www.uscutter.com/14-inch-MH-Craft-Vinyl-Cutter"
+   },
+   {
+    "id": "uscutter-mh871",
+    "brand": "uscutter",
+    "model": "MH 871 (34\")",
+    "kind": "plotter",
+    "w": 787,
+    "h": 1000,
+    "baud": 9600,
+    "sMax": 1000,
+    "dynamic": false,
+    "origin": "bottom-left",
+    "support": "check",
+    "grbl": false,
+    "notes": [
+     "mw.note.uscutterMh",
+     "mw.note.cutter"
+    ],
+    "plotter": {
+     "kind": "cut",
+     "format": "hpgl"
+    },
+    "src": "https://www.uscutter.com/14-inch-MH-Craft-Vinyl-Cutter"
+   },
+   {
+    "id": "uscutter-mh1351",
+    "brand": "uscutter",
+    "model": "MH 1351 (53\")",
+    "kind": "plotter",
+    "w": 1270,
+    "h": 1000,
+    "baud": 9600,
+    "sMax": 1000,
+    "dynamic": false,
+    "origin": "bottom-left",
+    "support": "check",
+    "grbl": false,
+    "notes": [
+     "mw.note.uscutterMh",
+     "mw.note.cutter"
+    ],
+    "plotter": {
+     "kind": "cut",
+     "format": "hpgl"
+    },
+    "src": "https://www.uscutter.com/14-inch-MH-Craft-Vinyl-Cutter"
+   },
+   {
+    "id": "graphtec-ce7000-40",
+    "brand": "graphtec",
+    "model": "CE7000-40",
+    "kind": "plotter",
+    "w": 381,
+    "h": 1000,
+    "baud": 9600,
+    "sMax": 1000,
+    "dynamic": false,
+    "origin": "bottom-left",
+    "support": "check",
+    "grbl": false,
+    "notes": [
+     "mw.note.graphtec",
+     "mw.note.cutter"
+    ],
+    "plotter": {
+     "kind": "cut",
+     "format": "hpgl"
+    },
+    "src": "https://cdn.shopify.com/s/files/1/2636/4748/files/CE7000-SpecSheet.pdf"
+   },
+   {
+    "id": "graphtec-ce7000-60",
+    "brand": "graphtec",
+    "model": "CE7000-60",
+    "kind": "plotter",
+    "w": 610,
+    "h": 1000,
+    "baud": 9600,
+    "sMax": 1000,
+    "dynamic": false,
+    "origin": "bottom-left",
+    "support": "check",
+    "grbl": false,
+    "notes": [
+     "mw.note.graphtec",
+     "mw.note.cutter"
+    ],
+    "plotter": {
+     "kind": "cut",
+     "format": "hpgl"
+    },
+    "src": "https://cdn.shopify.com/s/files/1/2636/4748/files/CE7000-SpecSheet.pdf"
+   },
+   {
+    "id": "graphtec-ce7000-130",
+    "brand": "graphtec",
+    "model": "CE7000-130",
+    "kind": "plotter",
+    "w": 1270,
+    "h": 1000,
+    "baud": 9600,
+    "sMax": 1000,
+    "dynamic": false,
+    "origin": "bottom-left",
+    "support": "check",
+    "grbl": false,
+    "notes": [
+     "mw.note.graphtec",
+     "mw.note.cutter"
+    ],
+    "plotter": {
+     "kind": "cut",
+     "format": "hpgl"
+    },
+    "src": "https://cdn.shopify.com/s/files/1/2636/4748/files/CE7000-SpecSheet.pdf"
+   },
+   {
+    "id": "xtool-d1",
+    "brand": "xtool",
+    "model": "D1 (5 W / 10 W)",
+    "kind": "laser",
+    "w": 432,
+    "h": 406,
+    "baud": 115200,
+    "sMax": 1000,
+    "dynamic": true,
+    "origin": "bottom-left",
+    "support": "check",
+    "grbl": false,
+    "notes": [
+     "mw.note.xtoolUsb"
+    ],
+    "src": "https://www.atomm.com/blog/2535-what-is-xtool-d1"
+   },
+   {
+    "id": "xtool-d1pro",
+    "brand": "xtool",
+    "model": "D1 Pro (5 / 10 / 20 / 40 W)",
+    "kind": "laser",
+    "w": 430,
+    "h": 400,
+    "baud": 115200,
+    "sMax": 1000,
+    "dynamic": true,
+    "origin": "bottom-left",
+    "support": "check",
+    "grbl": false,
+    "notes": [
+     "mw.note.xtoolUsb"
+    ],
+    "src": "https://www.atomm.com/blog/2535-what-is-xtool-d1"
+   },
+   {
+    "id": "xtool-s1-40",
+    "brand": "xtool",
+    "model": "S1 40 W",
+    "kind": "laser",
+    "w": 498,
+    "h": 319,
+    "baud": 115200,
+    "sMax": 1000,
+    "dynamic": true,
+    "origin": "bottom-left",
+    "support": "check",
+    "grbl": false,
+    "notes": [
+     "mw.note.xtoolS1",
+     "mw.note.xtoolUsb"
+    ],
+    "src": "https://uk.xtool.com/products/xtool-s1-laser-cutter"
+   },
+   {
+    "id": "xtool-s1",
+    "brand": "xtool",
+    "model": "S1 10 W / 20 W / 2 W IR",
+    "kind": "laser",
+    "w": 498,
+    "h": 330,
+    "baud": 115200,
+    "sMax": 1000,
+    "dynamic": true,
+    "origin": "bottom-left",
+    "support": "check",
+    "grbl": false,
+    "notes": [
+     "mw.note.xtoolS1",
+     "mw.note.xtoolUsb"
+    ],
+    "src": "https://uk.xtool.com/products/xtool-s1-laser-cutter"
+   },
+   {
+    "id": "xtool-f1",
+    "brand": "xtool",
+    "model": "F1 / F1 Lite / F1 Ultra (USB-Netzwerk)",
+    "kind": "laser",
+    "w": 115,
+    "h": 115,
+    "baud": 115200,
+    "sMax": 1000,
+    "dynamic": true,
+    "origin": "bottom-left",
+    "support": "check",
+    "grbl": false,
+    "net": "172.25.3.1:8780",
+    "notes": [
+     "mw.note.xtoolF1"
+    ],
+    "src": "https://forum.lightburnsoftware.com/t/xtool-f1-usb-connection-waiting-for-connection-port-8780-refused-detailed-diagnostics-included/189713"
+   },
+   {
+    "id": "xtool-net",
+    "brand": "xtool",
+    "modelKey": "mw.m.xtoolNet",
+    "kind": "laser",
+    "w": 400,
+    "h": 400,
+    "baud": 115200,
+    "sMax": 1000,
+    "dynamic": true,
+    "origin": "bottom-left",
+    "support": "no",
+    "grbl": false,
+    "notes": [
+     "mw.note.xtoolNet"
+    ]
+   },
+   {
+    "id": "sculpfun-s9",
+    "brand": "sculpfun",
+    "model": "S9",
+    "kind": "laser",
+    "w": 410,
+    "h": 420,
+    "baud": 115200,
+    "sMax": 1000,
+    "dynamic": true,
+    "origin": "bottom-left",
+    "support": "check",
+    "grbl": true
+   },
+   {
+    "id": "sculpfun-s10",
+    "brand": "sculpfun",
+    "model": "S10",
+    "kind": "laser",
+    "w": 410,
+    "h": 400,
+    "baud": 115200,
+    "sMax": 1000,
+    "dynamic": true,
+    "origin": "bottom-left",
+    "support": "check",
+    "grbl": true
+   },
+   {
+    "id": "sculpfun-s30",
+    "brand": "sculpfun",
+    "model": "S30 / S30 Pro / S30 Pro Max",
+    "kind": "laser",
+    "w": 410,
+    "h": 400,
+    "baud": 115200,
+    "sMax": 1000,
+    "dynamic": true,
+    "origin": "bottom-left",
+    "support": "check",
+    "grbl": true,
+    "src": "https://www.generation-nt.com/actualites/graveur-laser-ortur-master-3-creality-falcon2-22w-sculpfun-s30-pro-max-2036686/amp"
+   },
+   {
+    "id": "atomstack-a5pro",
+    "brand": "atomstack",
+    "model": "A5 Pro / X7 Pro",
+    "kind": "laser",
+    "w": 410,
+    "h": 400,
+    "baud": 115200,
+    "sMax": 1000,
+    "dynamic": true,
+    "origin": "bottom-left",
+    "support": "check",
+    "grbl": true
+   },
+   {
+    "id": "atomstack-a10pro-v2",
+    "brand": "atomstack",
+    "model": "A10 Pro V2",
+    "kind": "laser",
+    "w": 400,
+    "h": 365,
+    "baud": 115200,
+    "sMax": 1000,
+    "dynamic": true,
+    "origin": "bottom-left",
+    "support": "check",
+    "grbl": true,
+    "src": "https://atomstack.com/products/atomstack-a5-pro"
+   },
+   {
+    "id": "atomstack-x20pro",
+    "brand": "atomstack",
+    "model": "A20 Pro / X20 Pro / S20 Pro",
+    "kind": "laser",
+    "w": 400,
+    "h": 400,
+    "baud": 115200,
+    "sMax": 1000,
+    "dynamic": true,
+    "origin": "bottom-left",
+    "support": "check",
+    "grbl": true
+   },
+   {
+    "id": "ortur-lm2pro",
+    "brand": "ortur",
+    "model": "Laser Master 2 / 2 Pro (S2)",
+    "kind": "laser",
+    "w": 400,
+    "h": 430,
+    "baud": 115200,
+    "sMax": 1000,
+    "dynamic": true,
+    "origin": "bottom-left",
+    "support": "check",
+    "grbl": true
+   },
+   {
+    "id": "ortur-lm3",
+    "brand": "ortur",
+    "model": "Laser Master 3",
+    "kind": "laser",
+    "w": 400,
+    "h": 400,
+    "baud": 115200,
+    "sMax": 1000,
+    "dynamic": true,
+    "origin": "bottom-left",
+    "support": "check",
+    "grbl": true,
+    "src": "https://www.generation-nt.com/actualites/graveur-laser-ortur-master-3-creality-falcon2-22w-sculpfun-s30-pro-max-2036686/amp"
+   },
+   {
+    "id": "falcon",
+    "brand": "creality",
+    "model": "Falcon 5 W / 10 W",
+    "kind": "laser",
+    "w": 400,
+    "h": 415,
+    "baud": 115200,
+    "sMax": 1000,
+    "dynamic": true,
+    "origin": "bottom-left",
+    "support": "check",
+    "grbl": true
+   },
+   {
+    "id": "falcon2",
+    "brand": "creality",
+    "model": "Falcon2 12 / 22 / 40 W",
+    "kind": "laser",
+    "w": 400,
+    "h": 415,
+    "baud": 115200,
+    "sMax": 1000,
+    "dynamic": true,
+    "origin": "bottom-left",
+    "support": "check",
+    "grbl": true,
+    "src": "https://www.generation-nt.com/actualites/graveur-laser-ortur-master-3-creality-falcon2-22w-sculpfun-s30-pro-max-2036686/amp"
+   },
+   {
+    "id": "tts55",
+    "brand": "twotrees",
+    "model": "TTS-55 / TTS-10",
+    "kind": "laser",
+    "w": 300,
+    "h": 300,
+    "baud": 115200,
+    "sMax": 1000,
+    "dynamic": true,
+    "origin": "bottom-left",
+    "support": "check",
+    "grbl": true
+   },
+   {
+    "id": "k40-grbl",
+    "brand": "co2",
+    "modelKey": "mw.m.k40grbl",
+    "kind": "laser",
+    "w": 300,
+    "h": 200,
+    "baud": 115200,
+    "sMax": 1000,
+    "dynamic": true,
+    "origin": "bottom-left",
+    "support": "ok",
+    "grbl": true,
+    "notes": [
+     "mw.note.k40grbl"
+    ]
+   },
+   {
+    "id": "co2-ruida",
+    "brand": "co2",
+    "modelKey": "mw.m.ruida",
+    "kind": "laser",
+    "w": 600,
+    "h": 400,
+    "baud": 115200,
+    "sMax": 1000,
+    "dynamic": false,
+    "origin": "top-right",
+    "support": "check",
+    "grbl": false,
+    "protocol": "ruida",
+    "notes": [
+     "mw.note.ruida"
+    ]
+   },
+   {
+    "id": "co2-ruida-6040",
+    "brand": "co2",
+    "model": "6040 · Ruida",
+    "kind": "laser",
+    "w": 600,
+    "h": 400,
+    "baud": 115200,
+    "sMax": 1000,
+    "dynamic": false,
+    "origin": "top-right",
+    "support": "check",
+    "grbl": false,
+    "protocol": "ruida",
+    "notes": [
+     "mw.note.ruida"
+    ]
+   },
+   {
+    "id": "co2-ruida-9060",
+    "brand": "co2",
+    "model": "9060 · Ruida",
+    "kind": "laser",
+    "w": 900,
+    "h": 600,
+    "baud": 115200,
+    "sMax": 1000,
+    "dynamic": false,
+    "origin": "top-right",
+    "support": "check",
+    "grbl": false,
+    "protocol": "ruida",
+    "notes": [
+     "mw.note.ruida"
+    ]
+   },
+   {
+    "id": "co2-ruida-1390",
+    "brand": "co2",
+    "model": "1390 · Ruida",
+    "kind": "laser",
+    "w": 1300,
+    "h": 900,
+    "baud": 115200,
+    "sMax": 1000,
+    "dynamic": false,
+    "origin": "top-right",
+    "support": "check",
+    "grbl": false,
+    "protocol": "ruida",
+    "notes": [
+     "mw.note.ruida"
+    ]
+   },
+   {
+    "id": "k40-m2nano",
+    "brand": "co2",
+    "modelKey": "mw.m.k40",
+    "kind": "laser",
+    "w": 300,
+    "h": 200,
+    "baud": 115200,
+    "sMax": 1000,
+    "dynamic": false,
+    "origin": "top-left",
+    "support": "check",
+    "grbl": false,
+    "protocol": "k40",
+    "board": "M2",
+    "notes": [
+     "mw.note.k40",
+     "mw.note.k40driver"
+    ]
+   },
+   {
+    "id": "co2-trocen",
+    "brand": "co2",
+    "modelKey": "mw.m.trocen",
+    "kind": "laser",
+    "w": 600,
+    "h": 400,
+    "baud": 115200,
+    "sMax": 1000,
+    "dynamic": true,
+    "origin": "bottom-left",
+    "support": "no",
+    "grbl": false,
+    "notes": [
+     "mw.note.trocen"
+    ]
+   },
+   {
+    "id": "ender3",
+    "brand": "creality3d",
+    "model": "Ender-3 / Ender-3 Pro / V2",
+    "kind": "laser",
+    "w": 220,
+    "h": 220,
+    "baud": 115200,
+    "sMax": 255,
+    "dynamic": false,
+    "origin": "bottom-left",
+    "support": "check",
+    "grbl": false,
+    "protocol": "marlin",
+    "notes": [
+     "mw.note.marlinLaser",
+     "mw.note.marlin"
+    ]
+   },
+   {
+    "id": "ender3s1",
+    "brand": "creality3d",
+    "model": "Ender-3 S1 / S1 Pro",
+    "kind": "laser",
+    "w": 220,
+    "h": 220,
+    "baud": 115200,
+    "sMax": 255,
+    "dynamic": false,
+    "origin": "bottom-left",
+    "support": "check",
+    "grbl": false,
+    "protocol": "marlin",
+    "notes": [
+     "mw.note.marlinLaser",
+     "mw.note.marlin"
+    ]
+   },
+   {
+    "id": "ender5",
+    "brand": "creality3d",
+    "model": "Ender-5 / Ender-5 Pro",
+    "kind": "laser",
+    "w": 220,
+    "h": 220,
+    "baud": 115200,
+    "sMax": 255,
+    "dynamic": false,
+    "origin": "bottom-left",
+    "support": "check",
+    "grbl": false,
+    "protocol": "marlin",
+    "notes": [
+     "mw.note.marlinLaser",
+     "mw.note.marlin"
+    ]
+   },
+   {
+    "id": "cr10",
+    "brand": "creality3d",
+    "model": "CR-10 / CR-10 V2",
+    "kind": "laser",
+    "w": 300,
+    "h": 300,
+    "baud": 115200,
+    "sMax": 255,
+    "dynamic": false,
+    "origin": "bottom-left",
+    "support": "check",
+    "grbl": false,
+    "protocol": "marlin",
+    "notes": [
+     "mw.note.marlinLaser",
+     "mw.note.marlin"
+    ]
+   },
+   {
+    "id": "i3mega",
+    "brand": "anycubic",
+    "model": "i3 Mega / Mega S",
+    "kind": "laser",
+    "w": 210,
+    "h": 210,
+    "baud": 250000,
+    "sMax": 255,
+    "dynamic": false,
+    "origin": "bottom-left",
+    "support": "check",
+    "grbl": false,
+    "protocol": "marlin",
+    "notes": [
+     "mw.note.marlinLaser",
+     "mw.note.marlinBaud",
+     "mw.note.marlin"
+    ]
+   },
+   {
+    "id": "kobra",
+    "brand": "anycubic",
+    "model": "Kobra / Kobra Neo",
+    "kind": "laser",
+    "w": 220,
+    "h": 220,
+    "baud": 115200,
+    "sMax": 255,
+    "dynamic": false,
+    "origin": "bottom-left",
+    "support": "check",
+    "grbl": false,
+    "protocol": "marlin",
+    "notes": [
+     "mw.note.marlinLaser",
+     "mw.note.marlin"
+    ]
+   },
+   {
+    "id": "mpcnc",
+    "brand": "v1e",
+    "model": "MPCNC (Marlin)",
+    "kind": "mill",
+    "w": 600,
+    "h": 600,
+    "z": 80,
+    "baud": 250000,
+    "sMax": 255,
+    "dynamic": false,
+    "origin": "bottom-left",
+    "support": "check",
+    "grbl": false,
+    "protocol": "marlin",
+    "notes": [
+     "mw.note.v1e",
+     "mw.note.marlin"
+    ]
+   },
+   {
+    "id": "lowrider",
+    "brand": "v1e",
+    "model": "LowRider (Marlin)",
+    "kind": "mill",
+    "w": 1220,
+    "h": 2440,
+    "z": 80,
+    "baud": 250000,
+    "sMax": 255,
+    "dynamic": false,
+    "origin": "bottom-left",
+    "support": "check",
+    "grbl": false,
+    "protocol": "marlin",
+    "notes": [
+     "mw.note.v1e",
+     "mw.note.marlin"
+    ]
+   },
+   {
+    "id": "custom-marlin",
+    "brand": "custom",
+    "modelKey": "mw.m.customMarlin",
+    "kind": "laser",
+    "w": 220,
+    "h": 220,
+    "baud": 115200,
+    "sMax": 255,
+    "dynamic": false,
+    "origin": "bottom-left",
+    "support": "ok",
+    "grbl": false,
+    "protocol": "marlin",
+    "notes": [
+     "mw.note.marlin",
+     "mw.note.custom"
+    ]
+   },
+   {
+    "id": "estlcam-uno",
+    "brand": "estlcam",
+    "modelKey": "mw.m.estlcamUno",
+    "kind": "mill",
+    "w": 300,
+    "h": 300,
+    "z": 60,
+    "baud": 115200,
+    "sMax": 1000,
+    "dynamic": false,
+    "origin": "bottom-left",
+    "support": "ok",
+    "grbl": true,
+    "action": "flash-grbl",
+    "notes": [
+     "mw.note.estlcam",
+     "mw.note.estlcamPins"
+    ]
+   },
+   {
+    "id": "estlcam-nano",
+    "brand": "estlcam",
+    "modelKey": "mw.m.estlcamNano",
+    "kind": "mill",
+    "w": 300,
+    "h": 300,
+    "z": 60,
+    "baud": 115200,
+    "sMax": 1000,
+    "dynamic": false,
+    "origin": "bottom-left",
+    "support": "ok",
+    "grbl": true,
+    "action": "flash-grbl",
+    "notes": [
+     "mw.note.estlcam",
+     "mw.note.estlcamPins"
+    ]
+   },
+   {
+    "id": "estlcam-uno-laser",
+    "brand": "estlcam",
+    "modelKey": "mw.m.estlcamUno",
+    "kind": "laser",
+    "w": 300,
+    "h": 300,
+    "baud": 115200,
+    "sMax": 1000,
+    "dynamic": true,
+    "origin": "bottom-left",
+    "support": "ok",
+    "grbl": true,
+    "action": "flash-grbl",
+    "notes": [
+     "mw.note.estlcam",
+     "mw.note.estlcamPins"
+    ]
+   },
+   {
+    "id": "genmitsu-3018pro",
+    "brand": "genmitsu",
+    "model": "3018-PRO",
+    "kind": "mill",
+    "w": 300,
+    "h": 180,
+    "z": 45,
+    "baud": 115200,
+    "sMax": 1000,
+    "dynamic": false,
+    "origin": "bottom-left",
+    "support": "ok",
+    "grbl": true,
+    "notes": [
+     "mw.note.3018"
+    ]
+   },
+   {
+    "id": "genmitsu-3018prover",
+    "brand": "genmitsu",
+    "model": "3018-PROVer",
+    "kind": "mill",
+    "w": 300,
+    "h": 180,
+    "z": 45,
+    "baud": 115200,
+    "sMax": 1000,
+    "dynamic": false,
+    "origin": "bottom-left",
+    "support": "check",
+    "grbl": true,
+    "notes": [
+     "mw.note.3018"
+    ]
+   },
+   {
+    "id": "cnc3018",
+    "brand": "china",
+    "model": "CNC 3018",
+    "kind": "mill",
+    "w": 300,
+    "h": 180,
+    "z": 45,
+    "baud": 115200,
+    "sMax": 1000,
+    "dynamic": false,
+    "origin": "bottom-left",
+    "support": "check",
+    "grbl": true,
+    "notes": [
+     "mw.note.3018"
+    ]
+   },
+   {
+    "id": "cnc2418",
+    "brand": "china",
+    "model": "CNC 2418",
+    "kind": "mill",
+    "w": 240,
+    "h": 180,
+    "z": 45,
+    "baud": 115200,
+    "sMax": 1000,
+    "dynamic": false,
+    "origin": "bottom-left",
+    "support": "check",
+    "grbl": true,
+    "notes": [
+     "mw.note.3018"
+    ]
+   },
+   {
+    "id": "cnc1610",
+    "brand": "china",
+    "model": "CNC 1610",
+    "kind": "mill",
+    "w": 160,
+    "h": 100,
+    "z": 40,
+    "baud": 115200,
+    "sMax": 1000,
+    "dynamic": false,
+    "origin": "bottom-left",
+    "support": "check",
+    "grbl": true,
+    "notes": [
+     "mw.note.3018"
+    ]
+   },
+   {
+    "id": "proxxon-mf70",
+    "brand": "proxxon",
+    "modelKey": "mw.m.mf70",
+    "kind": "mill",
+    "w": 134,
+    "h": 46,
+    "z": 80,
+    "baud": 115200,
+    "sMax": 1000,
+    "dynamic": false,
+    "origin": "bottom-left",
+    "support": "ok",
+    "grbl": true,
+    "notes": [
+     "mw.note.proxxon"
+    ],
+    "src": "https://www.flume.de/en/craft-creative/tools-machines/proxxon/micro-milling-machine-mf-70-proxxon/335844"
+   },
+   {
+    "id": "proxxon-ff500",
+    "brand": "proxxon",
+    "modelKey": "mw.m.ff500",
+    "kind": "mill",
+    "w": 290,
+    "h": 100,
+    "z": 220,
+    "baud": 115200,
+    "sMax": 1000,
+    "dynamic": false,
+    "origin": "bottom-left",
+    "support": "check",
+    "grbl": true,
+    "notes": [
+     "mw.note.proxxon"
+    ]
+   }
+  ],
+  "brands": [
+   {
+    "id": "custom",
+    "nameKey": "mw.brand.custom",
+    "icon": "🧩"
+   },
+   {
+    "id": "xtool",
+    "name": "xTool",
+    "icon": "🔦"
+   },
+   {
+    "id": "sculpfun",
+    "name": "Sculpfun",
+    "icon": "🔦"
+   },
+   {
+    "id": "atomstack",
+    "name": "Atomstack",
+    "icon": "🔦"
+   },
+   {
+    "id": "ortur",
+    "name": "Ortur",
+    "icon": "🔦"
+   },
+   {
+    "id": "creality",
+    "name": "Creality Falcon",
+    "icon": "🔦"
+   },
+   {
+    "id": "twotrees",
+    "name": "Two Trees",
+    "icon": "🔦"
+   },
+   {
+    "id": "co2",
+    "nameKey": "mw.brand.co2",
+    "icon": "🔥"
+   },
+   {
+    "id": "creality3d",
+    "nameKey": "mw.brand.creality3d",
+    "icon": "🖨️"
+   },
+   {
+    "id": "anycubic",
+    "nameKey": "mw.brand.anycubic",
+    "icon": "🖨️"
+   },
+   {
+    "id": "v1e",
+    "name": "V1 Engineering (MPCNC / LowRider)",
+    "icon": "🛠️"
+   },
+   {
+    "id": "genmitsu",
+    "name": "Genmitsu (SainSmart)",
+    "icon": "🛠️"
+   },
+   {
+    "id": "china",
+    "nameKey": "mw.brand.china",
+    "icon": "🛠️"
+   },
+   {
+    "id": "proxxon",
+    "nameKey": "mw.brand.proxxon",
+    "icon": "🛠️"
+   },
+   {
+    "id": "estlcam",
+    "nameKey": "mw.brand.estlcam",
+    "icon": "🔁"
+   },
+   {
+    "id": "vevor",
+    "name": "VEVOR",
+    "icon": "✂️"
+   },
+   {
+    "id": "uscutter",
+    "name": "USCutter",
+    "icon": "✂️"
+   },
+   {
+    "id": "graphtec",
+    "name": "Graphtec",
+    "icon": "✂️"
+   }
+  ]
+ },
+ "cases": [
+  {
+   "name": "fresh-custom-laser",
+   "lang": "en",
+   "settings": {},
+   "profile": "custom-laser",
+   "after": {
+    "cnc_craft_laser_layers": "[{\"id\":\"L2\",\"name\":\"Engrave (fill)\",\"color\":\"#3d8bff\",\"mode\":\"fill\",\"power\":50,\"speed\":3000,\"fillPower\":50,\"fillSpeed\":3000,\"passes\":1,\"interval\":0.1,\"angle\":0,\"fillKind\":\"lines\",\"air\":false,\"leadIn\":0,\"overcut\":0,\"zStep\":0,\"material\":\"\",\"thickness\":0,\"notes\":\"\",\"updated\":0,\"device\":\"\"},{\"id\":\"L3\",\"name\":\"Score lines\",\"color\":\"#2ecc71\",\"mode\":\"line\",\"power\":30,\"speed\":1500,\"fillPower\":30,\"fillSpeed\":1500,\"passes\":1,\"interval\":0.1,\"angle\":0,\"fillKind\":\"lines\",\"air\":false,\"leadIn\":0,\"overcut\":0,\"zStep\":0,\"material\":\"\",\"thickness\":0,\"notes\":\"\",\"updated\":0,\"device\":\"\"},{\"id\":\"L1\",\"name\":\"Cut\",\"color\":\"#ff4040\",\"mode\":\"line\",\"power\":100,\"speed\":300,\"fillPower\":100,\"fillSpeed\":300,\"passes\":1,\"interval\":0.1,\"angle\":0,\"fillKind\":\"lines\",\"air\":true,\"leadIn\":0,\"overcut\":0,\"zStep\":0,\"material\":\"\",\"thickness\":0,\"notes\":\"\",\"updated\":0,\"device\":\"\"}]",
+    "cnc_craft_active_laser_layer": "L1",
+    "cnc_craft_laser_settings": "{\"sMax\":1000,\"dynamic\":true,\"avoidCut\":false,\"optimizeOrder\":true,\"shareCuts\":false,\"cornerPower\":false,\"cornerAccel\":1000,\"cornerMin\":20,\"kerf\":0,\"scanOffsets\":[]}"
+   },
+   "names": [
+    "Custom laser (GRBL)",
+    "Custom mill (GRBL)",
+    "Custom plasma table (GRBL)",
+    "Own cutting plotter (HPGL)",
+    "Own pen plotter (GRBL)",
+    "My own lathe",
+    "DIY build with MKS DLC32 / MAX",
+    "DIY router with BIGTREETECH Rodent (FluidNC)",
+    "DIY laser with Arduino Nano + CNC Shield V4 (GRBL)",
+    "DIY router with OpenBuilds BlackBox X32 (grblHAL)",
+    "DIY router with OpenBuilds BlackBox 4X (GRBL)",
+    "DIY router with Sienci SuperLongBoard (grblHAL)",
+    "VEVOR 14\" / 375 mm (KI-375A)",
+    "VEVOR 28\" / 720 mm",
+    "VEVOR 34\" / 870 mm",
+    "VEVOR 53\" / 1350 mm",
+    "USCutter MH 14\"",
+    "USCutter MH 721 (28\")",
+    "USCutter MH 871 (34\")",
+    "USCutter MH 1351 (53\")",
+    "Graphtec CE7000-40",
+    "Graphtec CE7000-60",
+    "Graphtec CE7000-130",
+    "xTool D1 (5 W / 10 W)",
+    "xTool D1 Pro (5 / 10 / 20 / 40 W)",
+    "xTool S1 40 W",
+    "xTool S1 10 W / 20 W / 2 W IR",
+    "xTool F1 / F1 Lite / F1 Ultra (USB-Netzwerk)",
+    "xTool P2 / P2S / M1 / F2 (Wi-Fi / network)",
+    "Sculpfun S9",
+    "Sculpfun S10",
+    "Sculpfun S30 / S30 Pro / S30 Pro Max",
+    "Atomstack A5 Pro / X7 Pro",
+    "Atomstack A10 Pro V2",
+    "Atomstack A20 Pro / X20 Pro / S20 Pro",
+    "Ortur Laser Master 2 / 2 Pro (S2)",
+    "Ortur Laser Master 3",
+    "Creality Falcon Falcon 5 W / 10 W",
+    "Creality Falcon Falcon2 12 / 22 / 40 W",
+    "Two Trees TTS-55 / TTS-10",
+    "CO₂ laser K40 with GRBL conversion (e.g. MKS DLC32)",
+    "CO₂ laser With Ruida display (Omtech, Monport, Thunder …)",
+    "CO₂ laser 6040 · Ruida",
+    "CO₂ laser 9060 · Ruida",
+    "CO₂ laser 1390 · Ruida",
+    "CO₂ laser K40 stock (M2Nano board)",
+    "CO₂ laser Trocen / TopWisdom / Leetro",
+    "Creality (3D printers) Ender-3 / Ender-3 Pro / V2",
+    "Creality (3D printers) Ender-3 S1 / S1 Pro",
+    "Creality (3D printers) Ender-5 / Ender-5 Pro",
+    "Creality (3D printers) CR-10 / CR-10 V2",
+    "Anycubic (3D printers) i3 Mega / Mega S",
+    "Anycubic (3D printers) Kobra / Kobra Neo",
+    "V1 Engineering (MPCNC / LowRider) MPCNC (Marlin)",
+    "V1 Engineering (MPCNC / LowRider) LowRider (Marlin)",
+    "Custom Marlin machine",
+    "Estlcam controller → GRBL Arduino UNO (e.g. CNC Shield V3)",
+    "Estlcam controller → GRBL Arduino Nano (e.g. CNC Shield V4)",
+    "Estlcam controller → GRBL Arduino UNO (e.g. CNC Shield V3)",
+    "Genmitsu (SainSmart) 3018-PRO",
+    "Genmitsu (SainSmart) 3018-PROVer",
+    "Chinese mills CNC 3018",
+    "Chinese mills CNC 2418",
+    "Chinese mills CNC 1610",
+    "Proxxon (conversion) MF 70 with stepper motors",
+    "Proxxon (conversion) FF 500 with stepper motors"
+   ]
+  },
+  {
+   "name": "marlin-over-own-values",
+   "lang": "de",
+   "profile": "ender3",
+   "settings": {
+    "cnc_craft_laser_layers": "[{\"id\":\"a\",\"name\":\"Gravur fein\",\"color\":\"#ff0000\",\"mode\":\"line\",\"power\":30,\"speed\":1500,\"passes\":1},{\"id\":\"b\",\"name\":\"Schnitt 3 mm\",\"color\":\"#0000ff\",\"mode\":\"line\",\"power\":100,\"speed\":300,\"passes\":2,\"airAssist\":true}]",
+    "cnc_craft_active_laser_layer": "b",
+    "cnc_craft_laser_settings": "{\"sMax\":1000,\"dynamic\":true,\"kerf\":0.15,\"cornerPower\":true,\"cornerMin\":35,\"shareCuts\":true}"
+   },
+   "after": {
+    "cnc_craft_laser_layers": "[{\"id\":\"a\",\"name\":\"Gravur fein\",\"color\":\"#ff0000\",\"mode\":\"line\",\"power\":30,\"speed\":1500,\"fillPower\":30,\"fillSpeed\":1500,\"passes\":1,\"interval\":0.1,\"angle\":0,\"fillKind\":\"lines\",\"air\":false,\"leadIn\":0,\"overcut\":0,\"zStep\":0,\"material\":\"\",\"thickness\":0,\"notes\":\"\",\"updated\":0,\"device\":\"\"},{\"id\":\"b\",\"name\":\"Schnitt 3 mm\",\"color\":\"#0000ff\",\"mode\":\"line\",\"power\":100,\"speed\":300,\"fillPower\":100,\"fillSpeed\":300,\"passes\":2,\"interval\":0.1,\"angle\":0,\"fillKind\":\"lines\",\"air\":false,\"leadIn\":0,\"overcut\":0,\"zStep\":0,\"material\":\"\",\"thickness\":0,\"notes\":\"\",\"updated\":0,\"device\":\"\"}]",
+    "cnc_craft_active_laser_layer": "b",
+    "cnc_craft_laser_settings": "{\"sMax\":255,\"dynamic\":false,\"avoidCut\":false,\"optimizeOrder\":true,\"shareCuts\":true,\"cornerPower\":true,\"cornerAccel\":1000,\"cornerMin\":35,\"kerf\":0.15,\"scanOffsets\":[]}"
+   },
+   "names": [
+    "Eigener Laser (GRBL)",
+    "Eigene Fräse (GRBL)",
+    "Eigener Plasma-Tisch (GRBL)",
+    "Eigener Schneideplotter (HPGL)",
+    "Eigener Stiftplotter (GRBL)",
+    "Eigene Drehbank",
+    "Eigenbau mit MKS DLC32 / MAX",
+    "Eigenbau-Fräse mit BIGTREETECH Rodent (FluidNC)",
+    "Eigenbau-Laser mit Arduino Nano + CNC Shield V4 (GRBL)",
+    "Eigenbau-Fräse mit OpenBuilds BlackBox X32 (grblHAL)",
+    "Eigenbau-Fräse mit OpenBuilds BlackBox 4X (GRBL)",
+    "Eigenbau-Fräse mit Sienci SuperLongBoard (grblHAL)",
+    "VEVOR 14\" / 375 mm (KI-375A)",
+    "VEVOR 28\" / 720 mm",
+    "VEVOR 34\" / 870 mm",
+    "VEVOR 53\" / 1350 mm",
+    "USCutter MH 14\"",
+    "USCutter MH 721 (28\")",
+    "USCutter MH 871 (34\")",
+    "USCutter MH 1351 (53\")",
+    "Graphtec CE7000-40",
+    "Graphtec CE7000-60",
+    "Graphtec CE7000-130",
+    "xTool D1 (5 W / 10 W)",
+    "xTool D1 Pro (5 / 10 / 20 / 40 W)",
+    "xTool S1 40 W",
+    "xTool S1 10 W / 20 W / 2 W IR",
+    "xTool F1 / F1 Lite / F1 Ultra (USB-Netzwerk)",
+    "xTool P2 / P2S / M1 / F2 (WLAN / Netzwerk)",
+    "Sculpfun S9",
+    "Sculpfun S10",
+    "Sculpfun S30 / S30 Pro / S30 Pro Max",
+    "Atomstack A5 Pro / X7 Pro",
+    "Atomstack A10 Pro V2",
+    "Atomstack A20 Pro / X20 Pro / S20 Pro",
+    "Ortur Laser Master 2 / 2 Pro (S2)",
+    "Ortur Laser Master 3",
+    "Creality Falcon Falcon 5 W / 10 W",
+    "Creality Falcon Falcon2 12 / 22 / 40 W",
+    "Two Trees TTS-55 / TTS-10",
+    "CO₂-Laser K40 mit GRBL-Umbau (z. B. MKS DLC32)",
+    "CO₂-Laser Mit Ruida-Display (Omtech, Monport, Thunder …)",
+    "CO₂-Laser 6040 · Ruida",
+    "CO₂-Laser 9060 · Ruida",
+    "CO₂-Laser 1390 · Ruida",
+    "CO₂-Laser K40 original (M2Nano-Board)",
+    "CO₂-Laser Trocen / TopWisdom / Leetro",
+    "Creality (3D-Drucker) Ender-3 / Ender-3 Pro / V2",
+    "Creality (3D-Drucker) Ender-3 S1 / S1 Pro",
+    "Creality (3D-Drucker) Ender-5 / Ender-5 Pro",
+    "Creality (3D-Drucker) CR-10 / CR-10 V2",
+    "Anycubic (3D-Drucker) i3 Mega / Mega S",
+    "Anycubic (3D-Drucker) Kobra / Kobra Neo",
+    "V1 Engineering (MPCNC / LowRider) MPCNC (Marlin)",
+    "V1 Engineering (MPCNC / LowRider) LowRider (Marlin)",
+    "Eigene Marlin-Maschine",
+    "Estlcam-Steuerung → GRBL Arduino UNO (z. B. CNC-Shield V3)",
+    "Estlcam-Steuerung → GRBL Arduino Nano (z. B. CNC-Shield V4)",
+    "Estlcam-Steuerung → GRBL Arduino UNO (z. B. CNC-Shield V3)",
+    "Genmitsu (SainSmart) 3018-PRO",
+    "Genmitsu (SainSmart) 3018-PROVer",
+    "China-Fräsen CNC 3018",
+    "China-Fräsen CNC 2418",
+    "China-Fräsen CNC 1610",
+    "Proxxon (Umbau) MF 70 mit Schrittmotoren",
+    "Proxxon (Umbau) FF 500 mit Schrittmotoren"
+   ]
+  },
+  {
+   "name": "ruida-typed-smax",
+   "lang": "fr",
+   "profile": "co2-ruida",
+   "sMax": 301,
+   "dynamic": false,
+   "settings": {
+    "cnc_craft_laser_layers": "[{\"id\":\"a\",\"name\":\"Gravur fein\",\"color\":\"#ff0000\",\"mode\":\"line\",\"power\":30,\"speed\":1500,\"passes\":1},{\"id\":\"b\",\"name\":\"Schnitt 3 mm\",\"color\":\"#0000ff\",\"mode\":\"line\",\"power\":100,\"speed\":300,\"passes\":2,\"airAssist\":true}]",
+    "cnc_craft_laser_settings": "{\"sMax\":255,\"dynamic\":false,\"optimizeOrder\":false}"
+   },
+   "after": {
+    "cnc_craft_laser_layers": "[{\"id\":\"a\",\"name\":\"Gravur fein\",\"color\":\"#ff0000\",\"mode\":\"line\",\"power\":30,\"speed\":1500,\"fillPower\":30,\"fillSpeed\":1500,\"passes\":1,\"interval\":0.1,\"angle\":0,\"fillKind\":\"lines\",\"air\":false,\"leadIn\":0,\"overcut\":0,\"zStep\":0,\"material\":\"\",\"thickness\":0,\"notes\":\"\",\"updated\":0,\"device\":\"\"},{\"id\":\"b\",\"name\":\"Schnitt 3 mm\",\"color\":\"#0000ff\",\"mode\":\"line\",\"power\":100,\"speed\":300,\"fillPower\":100,\"fillSpeed\":300,\"passes\":2,\"interval\":0.1,\"angle\":0,\"fillKind\":\"lines\",\"air\":false,\"leadIn\":0,\"overcut\":0,\"zStep\":0,\"material\":\"\",\"thickness\":0,\"notes\":\"\",\"updated\":0,\"device\":\"\"}]",
+    "cnc_craft_active_laser_layer": "a",
+    "cnc_craft_laser_settings": "{\"sMax\":301,\"dynamic\":false,\"avoidCut\":false,\"optimizeOrder\":false,\"shareCuts\":false,\"cornerPower\":false,\"cornerAccel\":1000,\"cornerMin\":20,\"kerf\":0,\"scanOffsets\":[]}"
+   },
+   "names": [
+    "Laser personnalisé (GRBL)",
+    "Fraiseuse personnalisée (GRBL)",
+    "Table plasma personnalisée (GRBL)",
+    "Traceur de découpe personnalisé (HPGL)",
+    "Traceur à stylo personnalisé (GRBL)",
+    "Tour personnalisé",
+    "Montage DIY avec MKS DLC32 / MAX",
+    "Fraiseuse maison avec BIGTREETECH Rodent (FluidNC)",
+    "Laser maison avec Arduino Nano + CNC Shield V4 (GRBL)",
+    "Fraiseuse maison avec OpenBuilds BlackBox X32 (grblHAL)",
+    "Fraiseuse DIY avec OpenBuilds BlackBox 4X (GRBL)",
+    "Fraiseuse DIY avec Sienci SuperLongBoard (grblHAL)",
+    "VEVOR 14\" / 375 mm (KI-375A)",
+    "VEVOR 28\" / 720 mm",
+    "VEVOR 34\" / 870 mm",
+    "VEVOR 53\" / 1350 mm",
+    "USCutter MH 14\"",
+    "USCutter MH 721 (28\")",
+    "USCutter MH 871 (34\")",
+    "USCutter MH 1351 (53\")",
+    "Graphtec CE7000-40",
+    "Graphtec CE7000-60",
+    "Graphtec CE7000-130",
+    "xTool D1 (5 W / 10 W)",
+    "xTool D1 Pro (5 / 10 / 20 / 40 W)",
+    "xTool S1 40 W",
+    "xTool S1 10 W / 20 W / 2 W IR",
+    "xTool F1 / F1 Lite / F1 Ultra (USB-Netzwerk)",
+    "xTool P2 / P2S / M1 / F2 (Wi-Fi / réseau)",
+    "Sculpfun S9",
+    "Sculpfun S10",
+    "Sculpfun S30 / S30 Pro / S30 Pro Max",
+    "Atomstack A5 Pro / X7 Pro",
+    "Atomstack A10 Pro V2",
+    "Atomstack A20 Pro / X20 Pro / S20 Pro",
+    "Ortur Laser Master 2 / 2 Pro (S2)",
+    "Ortur Laser Master 3",
+    "Creality Falcon Falcon 5 W / 10 W",
+    "Creality Falcon Falcon2 12 / 22 / 40 W",
+    "Two Trees TTS-55 / TTS-10",
+    "Laser CO₂ K40 converti GRBL (ex. MKS DLC32)",
+    "Laser CO₂ Avec écran Ruida (Omtech, Monport, Thunder …)",
+    "Laser CO₂ 6040 · Ruida",
+    "Laser CO₂ 9060 · Ruida",
+    "Laser CO₂ 1390 · Ruida",
+    "Laser CO₂ K40 d'origine (carte M2Nano)",
+    "Laser CO₂ Trocen / TopWisdom / Leetro",
+    "Creality (imprimantes 3D) Ender-3 / Ender-3 Pro / V2",
+    "Creality (imprimantes 3D) Ender-3 S1 / S1 Pro",
+    "Creality (imprimantes 3D) Ender-5 / Ender-5 Pro",
+    "Creality (imprimantes 3D) CR-10 / CR-10 V2",
+    "Anycubic (imprimantes 3D) i3 Mega / Mega S",
+    "Anycubic (imprimantes 3D) Kobra / Kobra Neo",
+    "V1 Engineering (MPCNC / LowRider) MPCNC (Marlin)",
+    "V1 Engineering (MPCNC / LowRider) LowRider (Marlin)",
+    "Machine Marlin personnalisée",
+    "Commande Estlcam → GRBL Arduino UNO (ex. CNC Shield V3)",
+    "Commande Estlcam → GRBL Arduino Nano (ex. CNC Shield V4)",
+    "Commande Estlcam → GRBL Arduino UNO (ex. CNC Shield V3)",
+    "Genmitsu (SainSmart) 3018-PRO",
+    "Genmitsu (SainSmart) 3018-PROVer",
+    "Fraiseuses chinoises CNC 3018",
+    "Fraiseuses chinoises CNC 2418",
+    "Fraiseuses chinoises CNC 1610",
+    "Proxxon (conversion) MF 70 avec moteurs pas à pas",
+    "Proxxon (conversion) FF 500 avec moteurs pas à pas"
+   ]
+  },
+  {
+   "name": "no-layers-reset",
+   "lang": "nl",
+   "profile": "xtool-d1",
+   "settings": {
+    "cnc_craft_laser_settings": "{\"sMax\":255,\"kerf\":0.2}",
+    "cnc_craft_active_laser_layer": "L3"
+   },
+   "after": {
+    "cnc_craft_laser_layers": "[{\"id\":\"L2\",\"name\":\"Graveren (vlak)\",\"color\":\"#3d8bff\",\"mode\":\"fill\",\"power\":50,\"speed\":3000,\"fillPower\":50,\"fillSpeed\":3000,\"passes\":1,\"interval\":0.1,\"angle\":0,\"fillKind\":\"lines\",\"air\":false,\"leadIn\":0,\"overcut\":0,\"zStep\":0,\"material\":\"\",\"thickness\":0,\"notes\":\"\",\"updated\":0,\"device\":\"\"},{\"id\":\"L3\",\"name\":\"Lijnen markeren\",\"color\":\"#2ecc71\",\"mode\":\"line\",\"power\":30,\"speed\":1500,\"fillPower\":30,\"fillSpeed\":1500,\"passes\":1,\"interval\":0.1,\"angle\":0,\"fillKind\":\"lines\",\"air\":false,\"leadIn\":0,\"overcut\":0,\"zStep\":0,\"material\":\"\",\"thickness\":0,\"notes\":\"\",\"updated\":0,\"device\":\"\"},{\"id\":\"L1\",\"name\":\"Snijden\",\"color\":\"#ff4040\",\"mode\":\"line\",\"power\":100,\"speed\":300,\"fillPower\":100,\"fillSpeed\":300,\"passes\":1,\"interval\":0.1,\"angle\":0,\"fillKind\":\"lines\",\"air\":true,\"leadIn\":0,\"overcut\":0,\"zStep\":0,\"material\":\"\",\"thickness\":0,\"notes\":\"\",\"updated\":0,\"device\":\"\"}]",
+    "cnc_craft_active_laser_layer": "L3",
+    "cnc_craft_laser_settings": "{\"sMax\":1000,\"dynamic\":true,\"avoidCut\":false,\"optimizeOrder\":true,\"shareCuts\":false,\"cornerPower\":false,\"cornerAccel\":1000,\"cornerMin\":20,\"kerf\":0,\"scanOffsets\":[]}"
+   },
+   "names": [
+    "Eigen laser (GRBL)",
+    "Eigen freesmachine (GRBL)",
+    "Eigen plasmatafel (GRBL)",
+    "Eigen snijplotter (HPGL)",
+    "Eigen penplotter (GRBL)",
+    "Eigen draaibank",
+    "Zelfbouw met MKS DLC32 / MAX",
+    "Zelfbouwfrees met BIGTREETECH Rodent (FluidNC)",
+    "Zelfbouwlaser met Arduino Nano + CNC Shield V4 (GRBL)",
+    "Zelfbouwfrees met OpenBuilds BlackBox X32 (grblHAL)",
+    "Zelfbouw-frees met OpenBuilds BlackBox 4X (GRBL)",
+    "Zelfbouw-frees met Sienci SuperLongBoard (grblHAL)",
+    "VEVOR 14\" / 375 mm (KI-375A)",
+    "VEVOR 28\" / 720 mm",
+    "VEVOR 34\" / 870 mm",
+    "VEVOR 53\" / 1350 mm",
+    "USCutter MH 14\"",
+    "USCutter MH 721 (28\")",
+    "USCutter MH 871 (34\")",
+    "USCutter MH 1351 (53\")",
+    "Graphtec CE7000-40",
+    "Graphtec CE7000-60",
+    "Graphtec CE7000-130",
+    "xTool D1 (5 W / 10 W)",
+    "xTool D1 Pro (5 / 10 / 20 / 40 W)",
+    "xTool S1 40 W",
+    "xTool S1 10 W / 20 W / 2 W IR",
+    "xTool F1 / F1 Lite / F1 Ultra (USB-Netzwerk)",
+    "xTool P2 / P2S / M1 / F2 (wifi / netwerk)",
+    "Sculpfun S9",
+    "Sculpfun S10",
+    "Sculpfun S30 / S30 Pro / S30 Pro Max",
+    "Atomstack A5 Pro / X7 Pro",
+    "Atomstack A10 Pro V2",
+    "Atomstack A20 Pro / X20 Pro / S20 Pro",
+    "Ortur Laser Master 2 / 2 Pro (S2)",
+    "Ortur Laser Master 3",
+    "Creality Falcon Falcon 5 W / 10 W",
+    "Creality Falcon Falcon2 12 / 22 / 40 W",
+    "Two Trees TTS-55 / TTS-10",
+    "CO₂-laser K40 met GRBL-ombouw (bijv. MKS DLC32)",
+    "CO₂-laser Met Ruida-display (Omtech, Monport, Thunder …)",
+    "CO₂-laser 6040 · Ruida",
+    "CO₂-laser 9060 · Ruida",
+    "CO₂-laser 1390 · Ruida",
+    "CO₂-laser K40 origineel (M2Nano-board)",
+    "CO₂-laser Trocen / TopWisdom / Leetro",
+    "Creality (3D-printers) Ender-3 / Ender-3 Pro / V2",
+    "Creality (3D-printers) Ender-3 S1 / S1 Pro",
+    "Creality (3D-printers) Ender-5 / Ender-5 Pro",
+    "Creality (3D-printers) CR-10 / CR-10 V2",
+    "Anycubic (3D-printers) i3 Mega / Mega S",
+    "Anycubic (3D-printers) Kobra / Kobra Neo",
+    "V1 Engineering (MPCNC / LowRider) MPCNC (Marlin)",
+    "V1 Engineering (MPCNC / LowRider) LowRider (Marlin)",
+    "Eigen Marlin-machine",
+    "Estlcam-besturing → GRBL Arduino UNO (bijv. CNC-shield V3)",
+    "Estlcam-besturing → GRBL Arduino Nano (bijv. CNC-shield V4)",
+    "Estlcam-besturing → GRBL Arduino UNO (bijv. CNC-shield V3)",
+    "Genmitsu (SainSmart) 3018-PRO",
+    "Genmitsu (SainSmart) 3018-PROVer",
+    "Chinese freesmachines CNC 3018",
+    "Chinese freesmachines CNC 2418",
+    "Chinese freesmachines CNC 1610",
+    "Proxxon (ombouw) MF 70 met stappenmotoren",
+    "Proxxon (ombouw) FF 500 met stappenmotoren"
+   ]
+  },
+  {
+   "name": "odd-stored-values",
+   "lang": "pl",
+   "profile": "k40-grbl",
+   "sMax": 1000,
+   "dynamic": true,
+   "settings": {
+    "cnc_craft_laser_layers": "[{\"id\":\"a\",\"name\":\"Gravur fein\",\"color\":\"#ff0000\",\"mode\":\"line\",\"power\":30,\"speed\":1500,\"passes\":1},{\"id\":\"b\",\"name\":\"Schnitt 3 mm\",\"color\":\"#0000ff\",\"mode\":\"line\",\"power\":100,\"speed\":300,\"passes\":2,\"airAssist\":true}]",
+    "cnc_craft_active_laser_layer": "zz",
+    "cnc_craft_laser_settings": "{\"sMax\":\"abc\",\"dynamic\":\"yes\",\"cornerAccel\":-5,\"kerf\":9}"
+   },
+   "after": {
+    "cnc_craft_laser_layers": "[{\"id\":\"a\",\"name\":\"Gravur fein\",\"color\":\"#ff0000\",\"mode\":\"line\",\"power\":30,\"speed\":1500,\"fillPower\":30,\"fillSpeed\":1500,\"passes\":1,\"interval\":0.1,\"angle\":0,\"fillKind\":\"lines\",\"air\":false,\"leadIn\":0,\"overcut\":0,\"zStep\":0,\"material\":\"\",\"thickness\":0,\"notes\":\"\",\"updated\":0,\"device\":\"\"},{\"id\":\"b\",\"name\":\"Schnitt 3 mm\",\"color\":\"#0000ff\",\"mode\":\"line\",\"power\":100,\"speed\":300,\"fillPower\":100,\"fillSpeed\":300,\"passes\":2,\"interval\":0.1,\"angle\":0,\"fillKind\":\"lines\",\"air\":false,\"leadIn\":0,\"overcut\":0,\"zStep\":0,\"material\":\"\",\"thickness\":0,\"notes\":\"\",\"updated\":0,\"device\":\"\"}]",
+    "cnc_craft_active_laser_layer": "a",
+    "cnc_craft_laser_settings": "{\"sMax\":1000,\"dynamic\":true,\"avoidCut\":false,\"optimizeOrder\":true,\"shareCuts\":false,\"cornerPower\":false,\"cornerAccel\":1000,\"cornerMin\":20,\"kerf\":2,\"scanOffsets\":[]}"
+   },
+   "names": [
+    "Własny laser (GRBL)",
+    "Własna frezarka (GRBL)",
+    "Własny stół plazmowy (GRBL)",
+    "Własny ploter tnący (HPGL)",
+    "Własny ploter pisakowy (GRBL)",
+    "Własna tokarka",
+    "Własna konstrukcja z MKS DLC32 / MAX",
+    "Własnoręcznie zbudowana frezarka z BIGTREETECH Rodent (FluidNC)",
+    "Laser własnej roboty z Arduino Nano + CNC Shield V4 (GRBL)",
+    "Frezarka własnej roboty z OpenBuilds BlackBox X32 (grblHAL)",
+    "Frezarka DIY z OpenBuilds BlackBox 4X (GRBL)",
+    "Frezarka DIY z Sienci SuperLongBoard (grblHAL)",
+    "VEVOR 14\" / 375 mm (KI-375A)",
+    "VEVOR 28\" / 720 mm",
+    "VEVOR 34\" / 870 mm",
+    "VEVOR 53\" / 1350 mm",
+    "USCutter MH 14\"",
+    "USCutter MH 721 (28\")",
+    "USCutter MH 871 (34\")",
+    "USCutter MH 1351 (53\")",
+    "Graphtec CE7000-40",
+    "Graphtec CE7000-60",
+    "Graphtec CE7000-130",
+    "xTool D1 (5 W / 10 W)",
+    "xTool D1 Pro (5 / 10 / 20 / 40 W)",
+    "xTool S1 40 W",
+    "xTool S1 10 W / 20 W / 2 W IR",
+    "xTool F1 / F1 Lite / F1 Ultra (USB-Netzwerk)",
+    "xTool P2 / P2S / M1 / F2 (Wi-Fi / sieć)",
+    "Sculpfun S9",
+    "Sculpfun S10",
+    "Sculpfun S30 / S30 Pro / S30 Pro Max",
+    "Atomstack A5 Pro / X7 Pro",
+    "Atomstack A10 Pro V2",
+    "Atomstack A20 Pro / X20 Pro / S20 Pro",
+    "Ortur Laser Master 2 / 2 Pro (S2)",
+    "Ortur Laser Master 3",
+    "Creality Falcon Falcon 5 W / 10 W",
+    "Creality Falcon Falcon2 12 / 22 / 40 W",
+    "Two Trees TTS-55 / TTS-10",
+    "Laser CO₂ K40 z przeróbką na GRBL (np. MKS DLC32)",
+    "Laser CO₂ Z wyświetlaczem Ruida (Omtech, Monport, Thunder …)",
+    "Laser CO₂ 6040 · Ruida",
+    "Laser CO₂ 9060 · Ruida",
+    "Laser CO₂ 1390 · Ruida",
+    "Laser CO₂ K40 oryginalny (płyta M2Nano)",
+    "Laser CO₂ Trocen / TopWisdom / Leetro",
+    "Creality (drukarki 3D) Ender-3 / Ender-3 Pro / V2",
+    "Creality (drukarki 3D) Ender-3 S1 / S1 Pro",
+    "Creality (drukarki 3D) Ender-5 / Ender-5 Pro",
+    "Creality (drukarki 3D) CR-10 / CR-10 V2",
+    "Anycubic (drukarki 3D) i3 Mega / Mega S",
+    "Anycubic (drukarki 3D) Kobra / Kobra Neo",
+    "V1 Engineering (MPCNC / LowRider) MPCNC (Marlin)",
+    "V1 Engineering (MPCNC / LowRider) LowRider (Marlin)",
+    "Własna maszyna Marlin",
+    "Sterownik Estlcam → GRBL Arduino UNO (np. CNC Shield V3)",
+    "Sterownik Estlcam → GRBL Arduino Nano (np. CNC Shield V4)",
+    "Sterownik Estlcam → GRBL Arduino UNO (np. CNC Shield V3)",
+    "Genmitsu (SainSmart) 3018-PRO",
+    "Genmitsu (SainSmart) 3018-PROVer",
+    "Frezarki z Chin CNC 3018",
+    "Frezarki z Chin CNC 2418",
+    "Frezarki z Chin CNC 1610",
+    "Proxxon (przeróbka) MF 70 z silnikami krokowymi",
+    "Proxxon (przeróbka) FF 500 z silnikami krokowymi"
+   ]
+  }
+ ]
+}

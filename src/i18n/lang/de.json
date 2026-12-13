@@ -8771,5 +8771,12 @@
   "nat.sheet.printTip": "Öffnet das Blatt in deinem Webbrowser – dort drucken.",
   "nat.sheet.twoSided": "Das Einrichteblatt für zweiseitiges Fräsen gibt es im Probestück noch nicht – bitte in CNC Craft öffnen.",
   "nat.sheet.browserErr": "Der Browser ließ sich nicht öffnen: {e}",
-  "nat.rp.libPage": "Bearbeiten und Neu öffnen im Probestück die Seite „Bibliothek“."
+  "nat.rp.libPage": "Bearbeiten und Neu öffnen im Probestück die Seite „Bibliothek“.",
+  "nat.prog.tab": "Programm",
+  "nat.prog.app": "Einstellungen des Programms",
+  "nat.prog.machine": "Maschine",
+  "nat.prog.hist": "Verlaufsleiste zeigen",
+  "nat.prog.grid": "Am Raster einrasten",
+  "nat.prog.gridStep": "Rasterabstand",
+  "nat.prog.note": "Änderungen hier gelten nur für das Probestück (eigene Datei trial-settings.json) – die Einstellungen der normalen App bleiben, wie sie sind."
 }

@@ -527,6 +527,8 @@ pub enum Sub {
     Flash,
     #[default]
     Wiring,
+    /// Einstellungen des Programms (progset.rs) – nur im Probestück eine eigene Seite
+    Program,
 }
 
 #[derive(Default)]
@@ -571,12 +573,12 @@ impl App {
         let inner = r.shrink2(vec2(22.0, 14.0));
         // Reiter: $$ und Flashen schreiben in die Steuerung – im Probestück nicht
         let mut x = inner.min.x;
-        for (sub, key) in [(Sub::Calibrate, "nav.calibrate"), (Sub::Flash, "nav.flash"), (Sub::Wiring, "nav.wiring")] {
+        for (sub, key) in [(Sub::Calibrate, "nav.calibrate"), (Sub::Flash, "nav.flash"), (Sub::Wiring, "nav.wiring"), (Sub::Program, "nat.prog.tab")] {
             let label = self.tx.t(key);
             let f = theme::font(11.0, W::Semi);
             let w = ui.painter().layout_no_wrap(label.clone(), f.clone(), TEXT).size().x + 28.0;
             let tr = Rect::from_min_size(pos2(x, inner.min.y), vec2(w, 32.0));
-            let enabled = sub == Sub::Wiring;
+            let enabled = matches!(sub, Sub::Wiring | Sub::Program);
             let resp = ui.allocate_rect(tr, if enabled { Sense::click() } else { Sense::hover() });
             let on = self.setup.sub == sub;
             let col = if !enabled { DIM } else if on || resp.hovered() { TEXT } else { MUTED };
@@ -594,7 +596,11 @@ impl App {
             x += w + 4.0;
         }
         let body = Rect::from_min_max(pos2(inner.min.x, inner.min.y + 42.0), inner.max);
-        self.wiring_view(ui, body);
+        if self.setup.sub == Sub::Program {
+            self.prog_page(ui, body);
+        } else {
+            self.wiring_view(ui, body);
+        }
     }
 
     fn wiring_view(&mut self, ui: &mut egui::Ui, r: Rect) {

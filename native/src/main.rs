@@ -324,6 +324,12 @@ mod lathepresets;
 #[path = "../../src-ui/boards.rs"]
 #[allow(dead_code)]
 mod boards;
+// Einrichten → Programm, Maschinen-Assistent (progset.rs, machprof.rs, mwizwin.rs): Maschinen-Profile der App
+#[path = "../../src-wasm/profiles.rs"]
+mod profiles;
+mod machprof;
+mod mwizwin;
+mod progset;
 // gespeicherte G-Code-Datei für andere Steuerungen (Post-Prozessor) und die Rückprüfung
 #[path = "../../src-tauri/src/postproc.rs"]
 #[allow(dead_code)]
@@ -517,6 +523,7 @@ pub const KEYS: &[&str] = &[
     "nat.img.tooBig", "nat.img.broken",
     "nat.rlf.preview", "nat.c3d.sim", "nat.c3d.simTip",
     "nat.exp.title", "nat.sheet.printTip", "nat.sheet.twoSided", "nat.sheet.browserErr",
+    "nat.prog.tab", "nat.prog.app", "nat.prog.machine", "nat.prog.hist", "nat.prog.grid", "nat.prog.gridStep", "nat.prog.note",
 ];
 
 fn main() -> eframe::Result {
@@ -585,12 +592,14 @@ struct App {
     imgs: imgview::ImgCache,
     /// Fenster aus dem Reiter „Auftrag“ (jobwins.rs)
     jw: jobwins::JobWins,
+    /// Maschinen-Assistent, gemerkte Maschine, Seite „Programm“ (mwizwin.rs, progset.rs)
+    ms: mwizwin::MachSet,
 }
 
 impl App {
     fn new(cc: &eframe::CreationContext<'_>, wanted: Option<String>, file: Option<PathBuf>) -> Self {
         let get = |k: &str| cc.storage.and_then(|s| s.get_string(k));
-        let lang = get("lang").unwrap_or_else(texts::system_lang);
+        let lang = progset::start_lang().or_else(|| get("lang")).unwrap_or_else(texts::system_lang);
         let (mut gpu_now, mut instance) = (None, None);
         if let Some(rs) = &cc.wgpu_render_state {
             view2d::init(rs);
@@ -632,7 +641,10 @@ impl App {
             iw: imgwin::ImgWin::default(),
             imgs: imgview::ImgCache::default(),
             jw: jobwins::JobWins::default(),
+            ms: mwizwin::MachSet::default(),
         };
+        app.prog_load();
+        app.mw_restore();
         if let Some(n) = std::env::var("CNC_NATIVE_BENCH").ok().and_then(|v| v.parse::<usize>().ok()) {
             app.bench_fill(n);
         } else if let Some(f) = file {
@@ -922,6 +934,7 @@ impl eframe::App for App {
         self.image_windows(&ctx);
         self.job_windows(&ctx);
         self.gpu_window(&ctx);
+        self.mw_window(&ctx);
         // Start in Vorbereitung: Antwort auf $$ abwarten, Checkliste zeigen (run.rs, runui.rs)
         self.run_frame(&ctx);
         self.bench_step(&ctx, frame);
