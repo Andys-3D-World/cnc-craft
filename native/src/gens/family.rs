@@ -112,6 +112,9 @@ pub fn placed(r: &Value, bed: XY, label: &str) -> Vec<Part> {
 }
 
 impl Generator for Family {
+    fn mark_rule(&self) -> super::MarkRule {
+        super::MarkRule::Asc
+    }
     fn key(&self) -> &'static str {
         "family"
     }

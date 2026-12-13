@@ -117,6 +117,12 @@ impl Generator for Small {
         use super::look::*;
         Look::of(Paint::wood().fill(egui::Color32::from_rgb(0xd8, 0xa5, 0x6a), INK).lines(INK, BURN))
     }
+    fn mark_rule(&self) -> super::MarkRule {
+        super::MarkRule::Last
+    }
+    fn group_prefix(&self, _part: usize) -> &'static str {
+        "part"
+    }
     fn key(&self) -> &'static str {
         self.kind
     }

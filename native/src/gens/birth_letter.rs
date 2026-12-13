@@ -535,6 +535,9 @@ impl Generator for BirthLetter {
         use super::look::*;
         Look::of(Paint::wood().fill(egui::Color32::from_rgb(0xe6, 0xc9, 0xa0), WOOD_EDGE).lines(BURN, BURN))
     }
+    fn mark_rule(&self) -> super::MarkRule {
+        super::MarkRule::Last
+    }
     fn key(&self) -> &'static str {
         "birth"
     }
@@ -865,7 +868,7 @@ mod tests {
             assert_eq!((im.w, im.x, im.y), (iw, bx.x + (bx.w - iw) / 2.0, bx.y + (bx.h - iw * 2.0) / 2.0));
         }
         let mut seed = 9;
-        let (shapes, sources) = super::super::place_all(&out, &imgs, [600.0, 500.0], Some("cut"), Some("fill"), "birth", &mut seed);
+        let (shapes, sources) = super::super::place_all(&out, &imgs, [600.0, 500.0], super::super::Lay { cut: Some("cut"), mark: Some("cut"), eng: Some("cut") }, Some("fill"), "birth", &mut seed);
         assert_eq!(sources.len(), 2);
         assert_eq!((shapes[0]["type"].as_str(), shapes[1]["type"].as_str(), shapes[2]["type"].as_str()), (Some("image"), Some("image"), Some("polyline")));
         let keys: Vec<&str> = shapes[0].as_object().unwrap().keys().map(String::as_str).collect();

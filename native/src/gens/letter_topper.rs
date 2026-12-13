@@ -187,6 +187,12 @@ impl LetterTopper {
 }
 
 impl Generator for LetterTopper {
+    fn mark_rule(&self) -> super::MarkRule {
+        super::MarkRule::Asc
+    }
+    fn group_prefix(&self, _part: usize) -> &'static str {
+        "topper"
+    }
     fn key(&self) -> &'static str {
         "letterTopper"
     }

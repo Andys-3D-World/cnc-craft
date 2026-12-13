@@ -170,6 +170,74 @@ pub trait Generator {
     fn look(&self, _c: &Ctx, _out: &Out) -> look::Look {
         look::Look::wood()
     }
+    /// Ebenen beim Einfügen (Standard: alles auf die Schnitt-Ebene)
+    fn mark_rule(&self) -> MarkRule {
+        MarkRule::Cut
+    }
+    /// Anfang der Gruppen-Kennung des Teils Nummer `part` wie in der App (Standard: der Befehls-Name)
+    fn group_prefix(&self, _part: usize) -> &'static str {
+        self.key()
+    }
+}
+
+/// Wohin Ritzlinien und gravierte Flächen kommen (Ebenen wie in den Fenstern der App, src-ui/gens4.rs lay_last / lay_asc)
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum MarkRule {
+    /// alles auf die Schnitt-Ebene
+    Cut,
+    /// Linien-Ebenen nach Leistung absteigend, Ritzlinien = letzte; Gravur-Flächen = erste Füll-Ebene
+    Last,
+    /// Ritzlinien = erste nach Leistung aufsteigend; Gravur-Flächen = erste Füll-Ebene
+    Asc,
+}
+
+/// Ebenen der Zeichnung für das Einfügen: Schnitt = stärkste Linien-Ebene, `last`/`asc` = schwächste nach den beiden
+/// Sortierungen der App (stabil, Gleichstand bleibt in Reihenfolge), `fill` = erste Füll-Ebene
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Layers {
+    pub cut: Option<String>,
+    pub last: Option<String>,
+    pub asc: Option<String>,
+    pub fill: Option<String>,
+}
+impl Layers {
+    pub fn of(list: &[Value]) -> Layers {
+        let id = |l: &Value| l.get("id").and_then(Value::as_str).map(String::from);
+        let power = |l: &Value| crate::jobtext::js_number(l.get("power"));
+        let lines: Vec<&Value> = list.iter().filter(|l| l.get("mode").and_then(Value::as_str) == Some("line")).collect();
+        // Array.sort mit (a, b) => Zahl: stabil, NaN zählt als „gleich“
+        let sorted = |desc: bool| {
+            let mut v = lines.clone();
+            v.sort_by(|a, b| {
+                let d = if desc { power(b) - power(a) } else { power(a) - power(b) };
+                d.partial_cmp(&0.0).unwrap_or(std::cmp::Ordering::Equal)
+            });
+            v
+        };
+        let (desc, asc) = (sorted(true), sorted(false));
+        Layers {
+            cut: desc.first().and_then(|l| id(l)),
+            last: desc.last().and_then(|l| id(l)),
+            asc: asc.first().and_then(|l| id(l)),
+            fill: list.iter().find(|l| l.get("mode").and_then(Value::as_str) == Some("fill")).and_then(id),
+        }
+    }
+    /// Ebenen für Schnitt, Ritzlinien und Gravur-Flächen nach der Regel des Generators
+    pub fn pick(&self, rule: MarkRule) -> Lay<'_> {
+        let cut = self.cut.as_deref();
+        match rule {
+            MarkRule::Cut => Lay { cut, mark: cut, eng: cut },
+            MarkRule::Last => Lay { cut, mark: self.last.as_deref(), eng: self.fill.as_deref() },
+            MarkRule::Asc => Lay { cut, mark: self.asc.as_deref(), eng: self.fill.as_deref() },
+        }
+    }
+}
+/// Ebenen-Kennungen beim Einfügen: Schnitte, Ritzlinien (engrave/mark), gravierte Flächen (engraveArea)
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Lay<'a> {
+    pub cut: Option<&'a str>,
+    pub mark: Option<&'a str>,
+    pub eng: Option<&'a str>,
 }
 
 /// eine Form für `place_own` (mm, Y nach oben) – wie `createPolyline(pts, closed, mode, extra)` der App
@@ -372,12 +440,17 @@ fn bounds(lines: &[Line]) -> Option<[f64; 4]> {
 /// Teile als Formen (Welt-Pixel), in die Bettmitte. `prefix` = Anfang der Gruppen-Kennung (wie die App: "vent-…")
 #[allow(dead_code)]
 pub fn place(out: &Out, bed: XY, layer: Option<&str>, prefix: &str, seed: &mut u64) -> Vec<Value> {
-    place_all(out, &[], bed, layer, None, prefix, seed).0
+    place_all(out, &[], bed, Lay { cut: layer, mark: layer, eng: layer }, None, prefix, seed).0
 }
 
 /// wie `place`, dazu Bilder (createImageShape, Füll-Ebene `fill`, Gruppe und `source` ihres Teils) vor den Linien
 /// ihres Teils – wie bl_place. Zweiter Wert: Quellbilder der neuen Bild-Formen (`src`, Graustufen) für die Anzeige
-pub fn place_all(out: &Out, imgs: &[ImgPlace], bed: XY, layer: Option<&str>, fill: Option<&str>, prefix: &str, seed: &mut u64) -> (Vec<Value>, Vec<(String, crate::picture::Source)>) {
+pub fn place_all(out: &Out, imgs: &[ImgPlace], bed: XY, lay: Lay, fill: Option<&str>, prefix: &str, seed: &mut u64) -> (Vec<Value>, Vec<(String, crate::picture::Source)>) {
+    place_all_by(out, imgs, bed, lay, fill, &|_| prefix, seed)
+}
+
+/// wie `place_all`, Anfang der Gruppen-Kennung je Teil (Nummer in `out.parts`)
+pub fn place_all_by<'p>(out: &Out, imgs: &[ImgPlace], bed: XY, lay: Lay, fill: Option<&str>, prefix: &dyn Fn(usize) -> &'p str, seed: &mut u64) -> (Vec<Value>, Vec<(String, crate::picture::Source)>) {
     let gap = 5.0;
     let mut sources = Vec::new();
     let parts: Vec<(usize, &Part, [f64; 4])> = out.parts.iter().enumerate().filter_map(|(i, p)| bounds(&p.lines).map(|b| (i, p, b))).collect();
@@ -408,7 +481,7 @@ pub fn place_all(out: &Out, imgs: &[ImgPlace], bed: XY, layer: Option<&str>, fil
     };
     let mut made = Vec::new();
     for ((pi, p, _), d) in parts.iter().zip(shifts) {
-        let gid = format!("{prefix}-{}", new_id(seed));
+        let gid = format!("{}-{}", prefix(*pi), new_id(seed));
         let source: String = p.label.chars().take(40).collect();
         for im in imgs.iter().filter(|im| im.part == *pi) {
             let Ok((mut s, src)) = crate::picture::create_shape(&im.name, &im.pic, im.w, im.x + d[0], im.y + d[1], seed) else { continue };
@@ -449,6 +522,12 @@ pub fn place_all(out: &Out, imgs: &[ImgPlace], bed: XY, layer: Option<&str>, fil
             if engrave {
                 s["isScore"] = true.into();
             }
+            // Ebene wie in der App: Ritzlinien auf die Ritz-Ebene, gravierte Flächen auf die Füll-Ebene, sonst Schnitt
+            let layer = match l.mode {
+                "engrave" | "mark" => lay.mark,
+                "engraveArea" => lay.eng,
+                _ => lay.cut,
+            };
             if let Some(l) = layer {
                 s["laserLayerId"] = l.into();
             }
@@ -471,6 +550,11 @@ pub struct Placed {
     pub done: String,
     /// eigenes Einfügen: `place_own` mit dem Projekt rufen (dann ist `shapes` leer)
     pub own: Option<OwnPlace>,
+    /// Befehls-Name des Generators und seine Werte bei OK (für das Kennzeichnen des Laufs, genedit.rs)
+    pub kind: &'static str,
+    pub settings: String,
+    /// das Fenster war zum Bearbeiten eines Laufs offen: die neuen Teile ersetzen die alten
+    pub edit: bool,
 }
 
 pub struct GenWin {
@@ -483,12 +567,15 @@ pub struct GenWin {
     pub stored: Vec<(&'static str, String)>,
     /// verbundenes Board ohne Z-Strecke (`set_no_z`)
     no_z: bool,
-    /// erste Füll-Ebene des Projekts (für Bilder, `set_fill_layer`)
+    /// erste Füll-Ebene des Projekts (für Bilder) und die übrigen Ebenen fürs Einfügen (`set_layers`)
     fill: Option<String>,
+    layers: Layers,
     /// Bilder der Vorschau als Textur (Zeiger des Bilds, Textur)
     pic_tex: Vec<(usize, egui::TextureHandle)>,
     /// Leiste „Vorlagen“ (presets.rs)
     presets: presets::Presets,
+    /// offen zum Bearbeiten eines Laufs: die Werte von vorher (Abbrechen stellt sie wieder her)
+    editing: Option<String>,
 }
 
 impl GenWin {
@@ -501,7 +588,7 @@ impl GenWin {
             }
         }
         let presets = presets::Presets::load(saved(presets::STORE_KEY));
-        GenWin { gens, open: None, cache: None, scene: None, stored: Vec::new(), no_z: false, fill: None, pic_tex: Vec::new(), presets }
+        GenWin { gens, open: None, cache: None, scene: None, stored: Vec::new(), no_z: false, fill: None, layers: Layers::default(), pic_tex: Vec::new(), presets, editing: None }
     }
 
     /// Maschine ohne Z-Strecke? (main.rs vor jedem Bild, aus `$132` der Verbindung)
@@ -510,8 +597,10 @@ impl GenWin {
     }
 
     /// erste Füll-Ebene des Projekts (main.rs vor jedem Bild)
-    pub fn set_fill_layer(&mut self, fill: Option<String>) {
-        self.fill = fill;
+    pub fn set_layers(&mut self, project: &crate::project::Project) {
+        let list = project.data.get("laserLayers").and_then(Value::as_array).cloned().unwrap_or_default();
+        self.layers = Layers::of(&list);
+        self.fill = self.layers.fill.clone();
     }
 
     /// Texturen der Bilder in der Vorschau (einmal je Bild; nicht mehr gezeigte werden frei)
@@ -538,8 +627,26 @@ impl GenWin {
     }
 
     pub fn open(&mut self, key: &str) -> bool {
+        self.close_edit();
         self.open = self.gens.iter().position(|g| g.key() == key);
         self.open.is_some()
+    }
+
+    /// Fenster mit den Werten eines Laufs öffnen (Bearbeiten, genedit.rs); false = kein solcher Generator
+    pub fn open_edit(&mut self, key: &str, settings: &str) -> bool {
+        self.close_edit();
+        let Some(i) = self.gens.iter().position(|g| g.key() == key) else { return false };
+        let prev = self.gens[i].save();
+        self.gens[i].load(settings);
+        self.editing = Some(prev);
+        self.open = Some(i);
+        true
+    }
+    /// Bearbeiten ohne OK zu Ende: die zuletzt benutzten Werte wieder herstellen (wie loadSettings der App)
+    fn close_edit(&mut self) {
+        if let (Some(prev), Some(i)) = (self.editing.take(), self.open) {
+            self.gens[i].load(&prev);
+        }
     }
 
     fn result(&mut self, i: usize, c: &Ctx) -> Out {
@@ -573,7 +680,12 @@ impl GenWin {
         let tx = c.tx;
         let mut placed = None;
         let (mut open, mut close) = (true, false);
-        let title = tx.t(self.gens[i].title_key());
+        let mut title = tx.t(self.gens[i].title_key());
+        if self.editing.is_some() {
+            title = format!("{title} – {}", tx.t("gen.editing"));
+        }
+        let ok_key = if self.editing.is_some() { "gen.okEdit" } else { self.gens[i].place_key() };
+        let edit = self.editing.is_some();
         egui::Window::new(title).id(egui::Id::unique(("gen", self.gens[i].key()))).open(&mut open).default_width(800.0).resizable(false).collapsible(false).show(ctx, |ui| {
             if let Some(d) = self.gens[i].desc_key() {
                 ui.label(egui::RichText::new(tx.t(d)).color(theme::MUTED));
@@ -618,12 +730,17 @@ impl GenWin {
                     ui.separator();
                 }
                 let out = self.result(i, c);
-                if ui.add_enabled(out.ok(), egui::Button::new(format!("✓ {}", tx.t(self.gens[i].place_key())))).clicked() {
+                if ui.add_enabled(out.ok(), egui::Button::new(format!("✓ {}", tx.t(ok_key)))).clicked() {
+                    let (kind, settings) = (self.gens[i].key(), self.gens[i].save());
                     placed = Some(match self.gens[i].own_place(c) {
-                        Some(op) => Placed { shapes: Vec::new(), sources: Vec::new(), done: op.done.clone(), own: Some(op) },
+                        Some(op) => Placed { shapes: Vec::new(), sources: Vec::new(), done: op.done.clone(), own: Some(op), kind, settings, edit },
                         None => {
-                            let (shapes, sources) = place_all(&out, &self.gens[i].images(), c.bed, layer, self.fill.as_deref(), self.gens[i].key(), seed);
-                            Placed { shapes, sources, done: out.done.clone(), own: None }
+                            let (shapes, sources) = {
+                                let rule = self.gens[i].mark_rule();
+                                let lay = if rule == MarkRule::Cut { Lay { cut: layer, mark: layer, eng: layer } } else { Lay { cut: layer, ..self.layers.pick(rule) } };
+                                place_all_by(&out, &self.gens[i].images(), c.bed, lay, self.fill.as_deref(), &|k| self.gens[i].group_prefix(k), seed)
+                            };
+                            Placed { shapes, sources, done: out.done.clone(), own: None, kind, settings, edit }
                         }
                     });
                     close = true;
@@ -637,11 +754,13 @@ impl GenWin {
             });
         });
         if placed.is_some() {
+            self.editing = None; // OK: die Werte des Laufs bleiben die zuletzt benutzten
             let g = &self.gens[i];
             self.stored.retain(|(k, _)| *k != g.store_key());
             self.stored.push((g.store_key(), g.save()));
         }
         if !open || close || ctx.input(|inp| inp.key_pressed(egui::Key::Escape)) {
+            self.close_edit();
             self.open = None;
         }
         placed
@@ -667,6 +786,31 @@ mod tests {
     fn out(layout: Layout) -> Out {
         let sq = |x: f64| Line::closed(vec![[x, 0.0], [x + 10.0, 0.0], [x + 10.0, 10.0], [x, 10.0]], "outside");
         Out { parts: vec![Part { lines: vec![sq(0.0)], label: "A".into() }, Part { lines: vec![sq(100.0)], label: "B".into() }], layout, ..Default::default() }
+    }
+
+    /// Ebenen wie lay_last / lay_asc in src-ui/gens4.rs: Linien-Ebenen nach Leistung (stabil), erste Füll-Ebene
+    #[test]
+    fn layers_like_the_text_generators_of_the_app() {
+        let l = |id: &str, mode: &str, power: f64| json!({ "id": id, "mode": mode, "power": power });
+        let list = vec![l("a", "line", 40.0), l("f1", "fill", 20.0), l("b", "line", 90.0), l("c", "line", 10.0), l("d", "line", 10.0), l("f2", "fill", 5.0), l("e", "line", 90.0)];
+        let ly = Layers::of(&list);
+        // absteigend b e a c d: Schnitt b, letzte d; aufsteigend c d a b e: erste c
+        assert_eq!((ly.cut.as_deref(), ly.last.as_deref(), ly.asc.as_deref(), ly.fill.as_deref()), (Some("b"), Some("d"), Some("c"), Some("f1")));
+        assert_eq!(ly.pick(MarkRule::Last), Lay { cut: Some("b"), mark: Some("d"), eng: Some("f1") });
+        assert_eq!(ly.pick(MarkRule::Asc), Lay { cut: Some("b"), mark: Some("c"), eng: Some("f1") });
+        assert_eq!(ly.pick(MarkRule::Cut), Lay { cut: Some("b"), mark: Some("b"), eng: Some("b") });
+        // ohne Füll-Ebene: gravierte Fläche ohne Ebene (layer_of(undefined))
+        assert_eq!(Layers::of(&list[..1]).pick(MarkRule::Asc), Lay { cut: Some("a"), mark: Some("a"), eng: None });
+        // Formen: Schnitt, Ritzlinie, Hilfslinie, Fläche je auf ihrer Ebene; Gruppe je Teil mit eigenem Anfang
+        let sq = |m: &'static str| Line::closed(vec![[0.0, 0.0], [10.0, 0.0], [10.0, 10.0]], m);
+        let o = Out { parts: vec![Part { lines: vec![sq("outside"), sq("engrave"), sq("mark"), sq("engraveArea")], label: "T".into() }, Part { lines: vec![sq("outside")], label: "U".into() }], ..Default::default() };
+        let mut seed = 7;
+        let (made, _) = place_all_by(&o, &[], [300.0, 200.0], ly.pick(MarkRule::Last), None, &|i| if i == 0 { "wtiles" } else { "wtile" }, &mut seed);
+        let f = |i: usize, k: &str| made[i][k].clone();
+        assert_eq!((0..5).map(|i| f(i, "laserLayerId")).collect::<Vec<_>>(), vec![json!("b"), json!("d"), json!("d"), json!("f1"), json!("b")]);
+        assert_eq!((0..5).map(|i| f(i, "millingDepth")).collect::<Vec<_>>(), vec![json!(-2.0), json!(-0.3), json!(-0.2), json!(-0.5), json!(-2.0)]);
+        assert!(f(0, "groupId").as_str().unwrap().starts_with("wtiles-") && f(4, "groupId").as_str().unwrap().starts_with("wtile-"));
+        assert_eq!(f(0, "groupId"), f(3, "groupId"));
     }
 
     #[test]

@@ -7,7 +7,7 @@
 //! - Unter-Reiter „Haltestege“: Anzahl/Länge/Höhe, automatisch oder selbst gesetzt, Zwiebelhaut (propin.rs).
 //! Werte an den Formen: dieselben Felder, Grenzen und Ersatzwerte wie die App (Reihenfolge wie dort), jede Änderung ist
 //! genau ein Rückgängig-Schritt. Das Standard-Werkzeug / die Standard-Ebene geht in die Datei des Probestücks (natstore.rs).
-//! Fehlt noch (grau mit Hinweis): Einlegearbeit, weitere Bearbeitungen (ops), Fräs-Profile, Stege mit der Maus setzen.
+//! Weitere Bearbeitungen und „Werkzeuge zuweisen“: opspanel.rs. Fehlt noch (grau mit Hinweis): Fräs-Profile.
 //! ✎/＋ an den Listen öffnen die Seite „Bibliothek“ (in der App ein eigenes Fenster). Nichts hier geht an die Maschine.
 use crate::edit::Editor;
 use crate::gcode::Job;
@@ -641,6 +641,14 @@ fn give(p: Panel) {
     PANEL.with(|x| *x.borrow_mut() = p);
 }
 
+/// Felder „Steglänge“ und „Steghöhe“ der Seite (dim-tab-w / dim-tab-h) für das Werkzeug „Stege setzen“
+pub(crate) fn tab_fields() -> (String, String) {
+    PANEL.with(|p| {
+        let p = p.borrow();
+        (p.f.tab_w.clone(), p.f.tab_h.clone())
+    })
+}
+
 /// Einstellungen der App neu lesen lassen (nach eigenen Änderungen)
 pub fn reload() {
     PANEL.with(|p| p.borrow_mut().cache = None);
@@ -660,7 +668,7 @@ pub(crate) fn store_keys(app: &mut App, pairs: &[(&str, String)]) {
 }
 
 /// Text des Werkzeugs für Listen: "T1 · Ø3 · Name" (toolLabel)
-fn tool_label(tools: &[Value], i: usize) -> String {
+pub(crate) fn tool_label(tools: &[Value], i: usize) -> String {
     let t = &tools[i];
     format!("T{} · Ø{} · {}", i + 1, libdata::fmt(libdata::num(t, "diameter")), libdata::text(t, "name"))
 }
@@ -701,7 +709,7 @@ fn label(ui: &mut egui::Ui, text: &str, tip: &str) {
 }
 /// Zeile „Name ……… Feld“ wie .prop-row
 /// (Beschriftung und Feld werden bei Zoll zusammen umgestellt, wenn die Beschriftung genau eine Einheit nennt – unitfld.rs)
-fn row<R>(ui: &mut egui::Ui, text: &str, tip: &str, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+pub(crate) fn row<R>(ui: &mut egui::Ui, text: &str, tip: &str, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
     let shown = crate::unitfld::row_begin(text);
     let r = ui
         .horizontal(|ui| {
@@ -715,17 +723,17 @@ fn row<R>(ui: &mut egui::Ui, text: &str, tip: &str, add: impl FnOnce(&mut egui::
 fn field_id(name: &str) -> egui::Id {
     egui::Id::unique(("rp-panel-field", name))
 }
-fn focused(ui: &egui::Ui, name: &str) -> bool {
+pub(crate) fn focused(ui: &egui::Ui, name: &str) -> bool {
     ui.memory(|m| m.has_focus(field_id(name)))
 }
 /// Textfeld; true = übernehmen (Enter oder Feld verlassen, nicht mit Escape)
 /// Steht das Feld in einer Zeile mit Einheit (oder ist es die Frästiefe), zeigt es bei Zoll Zoll; buf bleibt mm
-fn text_in(ui: &mut egui::Ui, name: &str, buf: &mut String, width: f32, enabled: bool, hint: &str) -> bool {
+pub(crate) fn text_in(ui: &mut egui::Ui, name: &str, buf: &mut String, width: f32, enabled: bool, hint: &str) -> bool {
     let kind = if name == "depth" { Some(crate::unitfld::Kind::Mm) } else { crate::unitfld::row_kind() };
     crate::unitfld::text_field(ui, field_id(name), buf, kind, |b| egui::TextEdit::singleline(b).desired_width(width).font(theme::font(10.0, W::Regular)).margin(vec2(5.0, 3.0)).hint_text(hint), enabled)
 }
 /// Auswahlliste; gibt den neuen Wert zurück
-fn combo(ui: &mut egui::Ui, name: &str, cur: &str, opts: &[(String, String)], width: f32, enabled: bool) -> Option<String> {
+pub(crate) fn combo(ui: &mut egui::Ui, name: &str, cur: &str, opts: &[(String, String)], width: f32, enabled: bool) -> Option<String> {
     let shown = opts.iter().find(|o| o.0 == cur).map(|o| o.1.clone()).unwrap_or_default();
     let mut v = cur.to_string();
     ui.add_enabled_ui(enabled, |ui| {
@@ -754,6 +762,20 @@ impl App {
         let l = Job { project: &self.project, settings: &settings, tx: &self.tx, grbl: None }.libraries();
         p.project_sig = sig;
         p.cache = Some(Cache { at: Instant::now(), tools: l.tools, tool: l.tool, layers: l.layers, layer: l.layer, cuts: l.cuts, cut: l.cut, settings });
+    }
+
+    /// Werkzeuge wie nach dem Öffnen (für opspanel.rs)
+    pub(crate) fn rp_tools(&self) -> Vec<Value> {
+        let mut p = take();
+        self.rp_cache(&mut p);
+        let t = p.cache.as_ref().map(|c| c.tools.clone()).unwrap_or_default();
+        give(p);
+        t
+    }
+    /// Werkzeug einer Form: eigenes, sonst das Standard-Werkzeug (toolForShape)
+    pub(crate) fn rp_tool_for(&self, s: &Value, tools: &[Value]) -> Option<usize> {
+        let own = s.get("toolId").and_then(Value::as_str).and_then(|id| tools.iter().position(|t| libdata::id_of(t) == id));
+        own.or_else(|| PANEL.with(|p| p.borrow().cache.as_ref().and_then(|c| c.tool)).filter(|&i| i < tools.len()))
     }
 
     /// Änderung an der Auswahl als ein Schritt, danach neu zeichnen
@@ -885,10 +907,11 @@ impl App {
         }
         let scope = if n_sel > 0 { self.tx.tv("tool.scopeSelection", &[("n", n_sel.to_string())]) } else { self.tx.t("tool.scopeDefault") };
         ui.add(egui::Label::new(RichText::new(scope).font(theme::font(9.2, W::Regular)).color(MUTED)).wrap());
-        // „Werkzeuge zuweisen“ (eigenes Fenster in der App) fehlt noch
+        // „Werkzeuge zuweisen“: Fenster in opspanel.rs
         let t = self.tx.t("ops.assignTitle");
-        theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(w, 24.0)), Some("wrench"), &t, false)
-            .on_disabled_hover_text(format!("{}\n\n{}", self.tx.t("ops.assignTip"), self.tx.t("nat.notYet")));
+        if theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(w, 24.0)), Some("wrench"), &t, true).on_hover_text(self.tx.t("ops.assignTip")).clicked() {
+            self.ops_assign_open();
+        }
         if let Some(v) = pick {
             if n_sel > 0 {
                 if v != MIXED {
@@ -916,7 +939,7 @@ impl App {
             .iter()
             .take(if mill { 7 } else { 4 })
             .map(|(v, k, t, i)| (*v, *k, *t, *i, true))
-            .chain(mill.then_some(("", "rp.inlay", "rp.inlayTip", "puzzle", false)))
+            .chain(mill.then_some(("inlay", "rp.inlay", "rp.inlayTip", "puzzle", true)))
             .collect();
         let cols = 4;
         let gap = 4.0;
@@ -942,6 +965,11 @@ impl App {
                 }
             });
             ui.add_space(gap);
+        }
+        // Inlay: eigenes Fenster (inlay.rs)
+        if set_mode.as_deref() == Some("inlay") {
+            self.inlay_open();
+            return;
         }
         if let Some(m) = set_mode {
             let mut log = vec![];
@@ -1210,9 +1238,8 @@ impl App {
         }
         let mill = mode == "mill";
         if mill {
-            // weitere Bearbeitungen (Fase, Gewinde … je Form) fehlen noch
-            theme::section(ui, &self.tx.t("ops.title"));
-            self.note_box(ui, &self.tx.t("nat.notYet"));
+            // weitere Bearbeitungen (Fase, Gewinde … je Form): opspanel.rs
+            self.ops_ui(ui);
         }
         let mut p = take();
         {
@@ -1236,8 +1263,13 @@ impl App {
         }
         let w = ui.available_width();
         let t = tx.t("rp.tabsTool");
-        // Stege mit der Maus auf die Kontur setzen (Werkzeug der Zeichenfläche) fehlt noch
-        theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(w, 24.0)), Some("pin"), &t, false).on_disabled_hover_text(format!("{}\n\n{}", tx.t("rp.tabsToolTip"), tx.t("nat.notYet")));
+        // Stege mit der Maus auf die Kontur setzen (Werkzeug der Zeichenfläche, tabtool.rs)
+        let tool_on = crate::tabtool::on();
+        let b = theme::text_button(ui, &mut self.icons, if tool_on { Btn::Primary } else { Btn::Secondary }, Slot::Flow(vec2(w, 24.0)), Some("pin"), &t, true).on_hover_text(tx.t("rp.tabsToolTip"));
+        if b.clicked() {
+            crate::tabtool::set_on(!tool_on);
+            self.ed.tool = crate::edit::Tool::Select;
+        }
         if row(ui, &tx.t("rp.tabsLen"), &tx.t("rp.tabsTip"), |ui| text_in(ui, "tab_w", &mut f.tab_w, 60.0, true, "")) {
             todo.push(Edit::TabW);
         }

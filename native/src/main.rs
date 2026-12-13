@@ -475,6 +475,12 @@ mod splitpieces;
 #[path = "../../src-tauri/src/splitbeam.rs"]
 #[allow(dead_code)]
 mod splitbeam;
+#[path = "../../src-tauri/src/genrun.rs"]
+#[allow(dead_code)]
+mod genrun;
+#[path = "../../src-tauri/src/genresult.rs"]
+#[allow(dead_code)]
+mod genresult;
 #[path = "../../src-tauri/src/linkedcopies.rs"]
 #[allow(dead_code)]
 mod linkedcopies;
@@ -653,6 +659,13 @@ mod sim3d;
 mod simmatview;
 mod stockplate;
 mod rpstock;
+// Paket A11b: weitere Bearbeitungen, Werkzeuge zuweisen, Inlay, Stege mit der Maus, Generatoren nochmal bearbeiten
+mod a11b;
+mod genedit;
+mod inlay;
+mod opspanel;
+mod stockview;
+mod tabtool;
 #[path = "../../src-tauri/src/remnants.rs"]
 #[allow(dead_code)]
 mod remnants;
@@ -1134,7 +1147,7 @@ impl eframe::App for App {
         let gc = gens::Ctx { tx: &self.tx, bed: self.project.bed, mode: &mode, tool_d: None };
         let layer = self.project.cut_layer();
         self.gens.set_no_z(gens::test_card::no_z(self.link.connected(), self.link.settings.get("$132").map(String::as_str)));
-        self.gens.set_fill_layer(picture::fill_layer(&self.project));
+        self.gens.set_layers(&self.project);
         if let Some(p) = self.gens.ui(&ctx, &gc, layer.as_deref(), &mut self.seed) {
             for (src, s) in p.sources {
                 self.imgs.prime(&src, s);
@@ -1144,9 +1157,7 @@ impl eframe::App for App {
                 Some(op) => gens::place_own(op, &mut self.project, &mut self.seed),
                 None => p.shapes,
             };
-            self.ed.add(&mut self.project, shapes);
-            self.refresh(false);
-            self.log(p.done);
+            self.gen_placed(shapes, p.kind, &p.settings, p.edit, p.done);
         }
         self.edit_windows(&ctx);
         self.text_ui(&ctx);
@@ -1156,6 +1167,7 @@ impl eframe::App for App {
         self.extras_windows(&ctx);
         self.a9_windows(&ctx);
         self.a9b_windows(&ctx);
+        self.a11b_windows(&ctx);
         self.gpu_window(&ctx);
         self.mw_window(&ctx);
         // Start in Vorbereitung: Antwort auf $$ abwarten, Checkliste zeigen (run.rs, runui.rs)
