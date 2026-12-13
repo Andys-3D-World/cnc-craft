@@ -646,6 +646,16 @@ mod tctab;
 mod toolnote;
 #[cfg(test)]
 mod fakegrbl;
+// Paket B3: Makros, Spindel/Laser-Test, Tastatur-Fahren und Achsen A–C (macros.rs, macrotab.rs, spindle.rs, jogkeys.rs)
+#[path = "../../src-ui/macrocalc.rs"]
+mod macrocalc;
+#[path = "../../src-wasm/laserfire.rs"]
+#[allow(dead_code)]
+mod laserfire;
+mod macros;
+mod macrotab;
+mod spindle;
+mod jogkeys;
 mod jobtab;
 mod lathewin;
 mod plotwin;
@@ -813,6 +823,8 @@ struct App {
     /// Paket A9b: verknüpfte Kopien, mm/Zoll, Neu-Importieren (a9b.rs)
     a9b: a9b::A9b,
     nest_win: Option<nestwin::NestWin>,
+    /// Paket B3: Makros, Spindel/Laser-Test, Tastatur-Fahren (macrotab.rs, spindle.rs, jogkeys.rs)
+    b3: macrotab::B3,
 }
 
 impl App {
@@ -873,6 +885,7 @@ impl App {
             a9: a9::A9::default(),
             a9b: a9b::A9b::new(),
             nest_win: None,
+            b3: Default::default(),
         };
         app.dt_init();
         app.prog_load();
@@ -1131,6 +1144,9 @@ impl eframe::App for App {
         self.machine_poll();
         self.probe_poll(&ctx);
         self.tc_poll(&ctx);
+        self.spindle_poll(&ctx);
+        self.keyjog_poll(&ctx);
+        self.macro_poll(&ctx);
         if let Some(c) = frame.info().cpu_usage {
             self.frame_ms = self.frame_ms * 0.8 + c * 1000.0 * 0.2;
         }

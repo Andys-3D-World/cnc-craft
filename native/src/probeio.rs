@@ -64,11 +64,14 @@ pub struct Snap {
     /// Zahl der Statusberichte bisher (frischer Bericht = Zahl ist gestiegen)
     pub reports: u64,
     pub alive: bool,
+    /// Achsen A–C (Maschine und Werkstück), leer bei drei Achsen
+    pub ext_mpos: Vec<f64>,
+    pub ext_wpos: Vec<f64>,
 }
 
 impl Default for Snap {
     fn default() -> Self {
-        Snap { state: String::new(), mpos: [f64::NAN; 3], wpos: [f64::NAN; 3], pins: String::new(), spindle: f64::NAN, acc: None, reports: 0, alive: true }
+        Snap { state: String::new(), mpos: [f64::NAN; 3], wpos: [f64::NAN; 3], pins: String::new(), spindle: f64::NAN, acc: None, reports: 0, alive: true, ext_mpos: vec![], ext_wpos: vec![] }
     }
 }
 
@@ -180,6 +183,8 @@ impl Watch {
                 i.snap.pins = v["pins"].as_str().unwrap_or("").to_string();
                 i.snap.spindle = v["spindle"].as_f64().unwrap_or(f64::NAN);
                 i.snap.acc = v["acc"].as_str().map(str::to_string);
+                let list = |k: &str| v["ext"][k].as_array().map(|a| a.iter().map(|x| x.as_f64().unwrap_or(f64::NAN)).collect()).unwrap_or_default();
+                (i.snap.ext_mpos, i.snap.ext_wpos) = (list("mpos"), list("wpos"));
                 i.snap.reports += 1;
                 guard_report(&mut i);
             }

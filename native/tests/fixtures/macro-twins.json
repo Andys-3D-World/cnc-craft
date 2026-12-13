@@ -1,0 +1,2283 @@
+{
+ "lines": [
+  {
+   "gcode": "G0 X10 Y10",
+   "lines": [
+    "G0 X10 Y10"
+   ],
+   "problem": {
+    "problem": "",
+    "line": ""
+   }
+  },
+  {
+   "gcode": "  G21 G90   (metric)  \r\nG0 X0 Y0 ; home\n\n\n",
+   "lines": [
+    "G21 G90",
+    "G0 X0 Y0"
+   ],
+   "problem": {
+    "problem": "",
+    "line": ""
+   }
+  },
+  {
+   "gcode": "(only a comment)\n; and another",
+   "lines": [],
+   "problem": {
+    "problem": "empty",
+    "line": ""
+   }
+  },
+  {
+   "gcode": "$H\n$J=G91 X1 F100 ; keeps the comment",
+   "lines": [
+    "$H",
+    "$J=G91 X1 F100 ; keeps the comment"
+   ],
+   "problem": {
+    "problem": "",
+    "line": ""
+   }
+  },
+  {
+   "gcode": "[ESP401]P=53 T=S V=a;b(c)",
+   "lines": [
+    "[ESP401]P=53 T=S V=a;b(c)"
+   ],
+   "problem": {
+    "problem": "",
+    "line": ""
+   }
+  },
+  {
+   "gcode": "G0 X1 (open comment\nG0 Y2)",
+   "lines": [
+    "G0 X1 (open comment",
+    "G0 Y2)"
+   ],
+   "problem": {
+    "problem": "",
+    "line": ""
+   }
+  },
+  {
+   "gcode": "G1 X1 (a) (b) F100",
+   "lines": [
+    "G1 X1 F100"
+   ],
+   "problem": {
+    "problem": "",
+    "line": ""
+   }
+  },
+  {
+   "gcode": "G0\tX1 Y2",
+   "lines": [
+    "G0 X1 Y2"
+   ],
+   "problem": {
+    "problem": "",
+    "line": ""
+   }
+  },
+  {
+   "gcode": "M3 S1000\nG4 P2\nM5",
+   "lines": [
+    "M3 S1000",
+    "G4 P2",
+    "M5"
+   ],
+   "problem": {
+    "problem": "",
+    "line": ""
+   }
+  },
+  {
+   "gcode": "G0 X1 ?",
+   "lines": [
+    "G0 X1 ?"
+   ],
+   "problem": {
+    "problem": "chars",
+    "line": "G0 X1 ?"
+   }
+  },
+  {
+   "gcode": "G0 X1!",
+   "lines": [
+    "G0 X1!"
+   ],
+   "problem": {
+    "problem": "chars",
+    "line": "G0 X1!"
+   }
+  },
+  {
+   "gcode": "M117 Grüße",
+   "lines": [
+    "M117 Grüße"
+   ],
+   "problem": {
+    "problem": "chars",
+    "line": "M117 Grüße"
+   }
+  },
+  {
+   "gcode": "G0 X11111111111111111111111111111111111111111111111111111111111111111111111111111111",
+   "lines": [
+    "G0 X11111111111111111111111111111111111111111111111111111111111111111111111111111111"
+   ],
+   "problem": {
+    "problem": "long",
+    "line": "G0 X11111111111111111111111111111111111111111111111111111111111111111111111111111111"
+   }
+  },
+  {
+   "gcode": "G0 X111111111111111111111111111111111111111111111111111111111111111111",
+   "lines": [
+    "G0 X111111111111111111111111111111111111111111111111111111111111111111"
+   ],
+   "problem": {
+    "problem": "",
+    "line": ""
+   }
+  },
+  {
+   "gcode": "G0 X1111111111111111111111111111111111111111111111111111111111111111111",
+   "lines": [
+    "G0 X1111111111111111111111111111111111111111111111111111111111111111111"
+   ],
+   "problem": {
+    "problem": "long",
+    "line": "G0 X1111111111111111111111111111111111111111111111111111111111111111111"
+   }
+  },
+  {
+   "gcode": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+   "lines": [
+    "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+   ],
+   "problem": {
+    "problem": "size",
+    "line": ""
+   }
+  },
+  {
+   "gcode": "",
+   "lines": [],
+   "problem": {
+    "problem": "empty",
+    "line": ""
+   }
+  },
+  {
+   "gcode": "   \n\t\n",
+   "lines": [],
+   "problem": {
+    "problem": "empty",
+    "line": ""
+   }
+  },
+  {
+   "gcode": "%wait\n%x0 = posx\nG0 X[x0 + 10]",
+   "lines": [
+    "%wait",
+    "%x0 = posx",
+    "G0 X[x0 + 10]"
+   ],
+   "problem": {
+    "problem": "",
+    "line": ""
+   }
+  },
+  {
+   "gcode": "G0 X1 ;a\rb",
+   "lines": [
+    "G0 X1 ;a b"
+   ],
+   "problem": {
+    "problem": "",
+    "line": ""
+   }
+  },
+  {
+   "gcode": "G0 X1; ",
+   "lines": [
+    "G0 X1"
+   ],
+   "problem": {
+    "problem": "",
+    "line": ""
+   }
+  },
+  {
+   "gcode": " G0 X1 ",
+   "lines": [
+    "G0 X1"
+   ],
+   "problem": {
+    "problem": "",
+    "line": ""
+   }
+  },
+  {
+   "gcode": "G0 X1 (x)(y)Y2",
+   "lines": [
+    "G0 X1 Y2"
+   ],
+   "problem": {
+    "problem": "",
+    "line": ""
+   }
+  }
+ ],
+ "block": [
+  {
+   "in": {
+    "connected": false,
+    "state": "",
+    "jobActive": false,
+    "busy": false
+   },
+   "out": "noConn"
+  },
+  {
+   "in": {
+    "connected": false,
+    "state": "Idle",
+    "jobActive": false,
+    "busy": false
+   },
+   "out": "noConn"
+  },
+  {
+   "in": {
+    "connected": false,
+    "state": "Run",
+    "jobActive": false,
+    "busy": false
+   },
+   "out": "noConn"
+  },
+  {
+   "in": {
+    "connected": false,
+    "state": "Alarm",
+    "jobActive": false,
+    "busy": false
+   },
+   "out": "noConn"
+  },
+  {
+   "in": {
+    "connected": false,
+    "state": "Hold",
+    "jobActive": false,
+    "busy": false
+   },
+   "out": "noConn"
+  },
+  {
+   "in": {
+    "connected": false,
+    "state": "Jog",
+    "jobActive": false,
+    "busy": false
+   },
+   "out": "noConn"
+  },
+  {
+   "in": {
+    "connected": false,
+    "state": "",
+    "jobActive": false,
+    "busy": true
+   },
+   "out": "noConn"
+  },
+  {
+   "in": {
+    "connected": false,
+    "state": "Idle",
+    "jobActive": false,
+    "busy": true
+   },
+   "out": "noConn"
+  },
+  {
+   "in": {
+    "connected": false,
+    "state": "Run",
+    "jobActive": false,
+    "busy": true
+   },
+   "out": "noConn"
+  },
+  {
+   "in": {
+    "connected": false,
+    "state": "Alarm",
+    "jobActive": false,
+    "busy": true
+   },
+   "out": "noConn"
+  },
+  {
+   "in": {
+    "connected": false,
+    "state": "Hold",
+    "jobActive": false,
+    "busy": true
+   },
+   "out": "noConn"
+  },
+  {
+   "in": {
+    "connected": false,
+    "state": "Jog",
+    "jobActive": false,
+    "busy": true
+   },
+   "out": "noConn"
+  },
+  {
+   "in": {
+    "connected": false,
+    "state": "",
+    "jobActive": true,
+    "busy": false
+   },
+   "out": "noConn"
+  },
+  {
+   "in": {
+    "connected": false,
+    "state": "Idle",
+    "jobActive": true,
+    "busy": false
+   },
+   "out": "noConn"
+  },
+  {
+   "in": {
+    "connected": false,
+    "state": "Run",
+    "jobActive": true,
+    "busy": false
+   },
+   "out": "noConn"
+  },
+  {
+   "in": {
+    "connected": false,
+    "state": "Alarm",
+    "jobActive": true,
+    "busy": false
+   },
+   "out": "noConn"
+  },
+  {
+   "in": {
+    "connected": false,
+    "state": "Hold",
+    "jobActive": true,
+    "busy": false
+   },
+   "out": "noConn"
+  },
+  {
+   "in": {
+    "connected": false,
+    "state": "Jog",
+    "jobActive": true,
+    "busy": false
+   },
+   "out": "noConn"
+  },
+  {
+   "in": {
+    "connected": false,
+    "state": "",
+    "jobActive": true,
+    "busy": true
+   },
+   "out": "noConn"
+  },
+  {
+   "in": {
+    "connected": false,
+    "state": "Idle",
+    "jobActive": true,
+    "busy": true
+   },
+   "out": "noConn"
+  },
+  {
+   "in": {
+    "connected": false,
+    "state": "Run",
+    "jobActive": true,
+    "busy": true
+   },
+   "out": "noConn"
+  },
+  {
+   "in": {
+    "connected": false,
+    "state": "Alarm",
+    "jobActive": true,
+    "busy": true
+   },
+   "out": "noConn"
+  },
+  {
+   "in": {
+    "connected": false,
+    "state": "Hold",
+    "jobActive": true,
+    "busy": true
+   },
+   "out": "noConn"
+  },
+  {
+   "in": {
+    "connected": false,
+    "state": "Jog",
+    "jobActive": true,
+    "busy": true
+   },
+   "out": "noConn"
+  },
+  {
+   "in": {
+    "connected": true,
+    "state": "",
+    "jobActive": false,
+    "busy": false
+   },
+   "out": ""
+  },
+  {
+   "in": {
+    "connected": true,
+    "state": "Idle",
+    "jobActive": false,
+    "busy": false
+   },
+   "out": ""
+  },
+  {
+   "in": {
+    "connected": true,
+    "state": "Run",
+    "jobActive": false,
+    "busy": false
+   },
+   "out": "state"
+  },
+  {
+   "in": {
+    "connected": true,
+    "state": "Alarm",
+    "jobActive": false,
+    "busy": false
+   },
+   "out": "alarm"
+  },
+  {
+   "in": {
+    "connected": true,
+    "state": "Hold",
+    "jobActive": false,
+    "busy": false
+   },
+   "out": "state"
+  },
+  {
+   "in": {
+    "connected": true,
+    "state": "Jog",
+    "jobActive": false,
+    "busy": false
+   },
+   "out": "state"
+  },
+  {
+   "in": {
+    "connected": true,
+    "state": "",
+    "jobActive": false,
+    "busy": true
+   },
+   "out": "busy"
+  },
+  {
+   "in": {
+    "connected": true,
+    "state": "Idle",
+    "jobActive": false,
+    "busy": true
+   },
+   "out": "busy"
+  },
+  {
+   "in": {
+    "connected": true,
+    "state": "Run",
+    "jobActive": false,
+    "busy": true
+   },
+   "out": "busy"
+  },
+  {
+   "in": {
+    "connected": true,
+    "state": "Alarm",
+    "jobActive": false,
+    "busy": true
+   },
+   "out": "alarm"
+  },
+  {
+   "in": {
+    "connected": true,
+    "state": "Hold",
+    "jobActive": false,
+    "busy": true
+   },
+   "out": "busy"
+  },
+  {
+   "in": {
+    "connected": true,
+    "state": "Jog",
+    "jobActive": false,
+    "busy": true
+   },
+   "out": "busy"
+  },
+  {
+   "in": {
+    "connected": true,
+    "state": "",
+    "jobActive": true,
+    "busy": false
+   },
+   "out": "job"
+  },
+  {
+   "in": {
+    "connected": true,
+    "state": "Idle",
+    "jobActive": true,
+    "busy": false
+   },
+   "out": "job"
+  },
+  {
+   "in": {
+    "connected": true,
+    "state": "Run",
+    "jobActive": true,
+    "busy": false
+   },
+   "out": "job"
+  },
+  {
+   "in": {
+    "connected": true,
+    "state": "Alarm",
+    "jobActive": true,
+    "busy": false
+   },
+   "out": "job"
+  },
+  {
+   "in": {
+    "connected": true,
+    "state": "Hold",
+    "jobActive": true,
+    "busy": false
+   },
+   "out": "job"
+  },
+  {
+   "in": {
+    "connected": true,
+    "state": "Jog",
+    "jobActive": true,
+    "busy": false
+   },
+   "out": "job"
+  },
+  {
+   "in": {
+    "connected": true,
+    "state": "",
+    "jobActive": true,
+    "busy": true
+   },
+   "out": "job"
+  },
+  {
+   "in": {
+    "connected": true,
+    "state": "Idle",
+    "jobActive": true,
+    "busy": true
+   },
+   "out": "job"
+  },
+  {
+   "in": {
+    "connected": true,
+    "state": "Run",
+    "jobActive": true,
+    "busy": true
+   },
+   "out": "job"
+  },
+  {
+   "in": {
+    "connected": true,
+    "state": "Alarm",
+    "jobActive": true,
+    "busy": true
+   },
+   "out": "job"
+  },
+  {
+   "in": {
+    "connected": true,
+    "state": "Hold",
+    "jobActive": true,
+    "busy": true
+   },
+   "out": "job"
+  },
+  {
+   "in": {
+    "connected": true,
+    "state": "Jog",
+    "jobActive": true,
+    "busy": true
+   },
+   "out": "job"
+  }
+ ],
+ "sanitize": [
+  {
+   "raw": [
+    {
+     "id": "a1",
+     "name": "Park",
+     "gcode": "G0 X0 Y0",
+     "confirmed": true
+    },
+    {
+     "id": "a1",
+     "name": "Twin id",
+     "gcode": "G0 X1"
+    }
+   ],
+   "fromFile": false,
+   "out": [
+    {
+     "id": "a1",
+     "name": "Park",
+     "gcode": "G0 X0 Y0",
+     "confirmed": true
+    },
+    {
+     "id": "n1",
+     "name": "Twin id",
+     "gcode": "G0 X1",
+     "confirmed": false
+    }
+   ]
+  },
+  {
+   "raw": [
+    {
+     "id": "a1",
+     "name": "Park",
+     "gcode": "G0 X0 Y0",
+     "confirmed": true
+    },
+    {
+     "id": "a1",
+     "name": "Twin id",
+     "gcode": "G0 X1"
+    }
+   ],
+   "fromFile": true,
+   "out": [
+    {
+     "id": "n1",
+     "name": "Park",
+     "gcode": "G0 X0 Y0",
+     "confirmed": false
+    },
+    {
+     "id": "n2",
+     "name": "Twin id",
+     "gcode": "G0 X1",
+     "confirmed": false
+    }
+   ]
+  },
+  {
+   "raw": [
+    {
+     "id": "bad id!",
+     "name": "  Spaces  ",
+     "gcode": "G0\r\nX1",
+     "confirmed": "yes"
+    }
+   ],
+   "fromFile": false,
+   "out": [
+    {
+     "id": "n1",
+     "name": "Spaces",
+     "gcode": "G0\nX1",
+     "confirmed": false
+    }
+   ]
+  },
+  {
+   "raw": [
+    {
+     "id": "bad id!",
+     "name": "  Spaces  ",
+     "gcode": "G0\r\nX1",
+     "confirmed": "yes"
+    }
+   ],
+   "fromFile": true,
+   "out": [
+    {
+     "id": "n1",
+     "name": "Spaces",
+     "gcode": "G0\nX1",
+     "confirmed": false
+    }
+   ]
+  },
+  {
+   "raw": [
+    {
+     "name": "",
+     "gcode": "G0"
+    },
+    {
+     "name": "x",
+     "gcode": "   "
+    },
+    null,
+    5,
+    "str",
+    [
+     1,
+     2
+    ],
+    {
+     "name": 12,
+     "gcode": "M5"
+    }
+   ],
+   "fromFile": false,
+   "out": [
+    {
+     "id": "n1",
+     "name": "12",
+     "gcode": "M5",
+     "confirmed": false
+    }
+   ]
+  },
+  {
+   "raw": [
+    {
+     "name": "",
+     "gcode": "G0"
+    },
+    {
+     "name": "x",
+     "gcode": "   "
+    },
+    null,
+    5,
+    "str",
+    [
+     1,
+     2
+    ],
+    {
+     "name": 12,
+     "gcode": "M5"
+    }
+   ],
+   "fromFile": true,
+   "out": [
+    {
+     "id": "n1",
+     "name": "12",
+     "gcode": "M5",
+     "confirmed": false
+    }
+   ]
+  },
+  {
+   "raw": [
+    {
+     "name": "Tab\tand\u0001ctl",
+     "gcode": "M5",
+     "id": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    }
+   ],
+   "fromFile": false,
+   "out": [
+    {
+     "id": "n1",
+     "name": "Tab and ctl",
+     "gcode": "M5",
+     "confirmed": false
+    }
+   ]
+  },
+  {
+   "raw": [
+    {
+     "name": "Tab\tand\u0001ctl",
+     "gcode": "M5",
+     "id": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+    }
+   ],
+   "fromFile": true,
+   "out": [
+    {
+     "id": "n1",
+     "name": "Tab and ctl",
+     "gcode": "M5",
+     "confirmed": false
+    }
+   ]
+  },
+  {
+   "raw": [
+    {
+     "name": "LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL",
+     "gcode": "G0 X99999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999",
+     "id": "ok_id-1"
+    }
+   ],
+   "fromFile": false,
+   "out": [
+    {
+     "id": "ok_id-1",
+     "name": "LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL",
+     "gcode": "G0 X999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999",
+     "confirmed": false
+    }
+   ]
+  },
+  {
+   "raw": [
+    {
+     "name": "LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL",
+     "gcode": "G0 X99999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999",
+     "id": "ok_id-1"
+    }
+   ],
+   "fromFile": true,
+   "out": [
+    {
+     "id": "n1",
+     "name": "LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL",
+     "gcode": "G0 X999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999",
+     "confirmed": false
+    }
+   ]
+  },
+  {
+   "raw": [
+    {
+     "name": true,
+     "gcode": "M9",
+     "id": "b",
+     "confirmed": true
+    },
+    {
+     "name": [
+      "a",
+      "b"
+     ],
+     "gcode": "M8"
+    },
+    {
+     "name": {
+      "x": 1
+     },
+     "gcode": "M7"
+    }
+   ],
+   "fromFile": false,
+   "out": [
+    {
+     "id": "b",
+     "name": "true",
+     "gcode": "M9",
+     "confirmed": true
+    },
+    {
+     "id": "n1",
+     "name": "a,b",
+     "gcode": "M8",
+     "confirmed": false
+    },
+    {
+     "id": "n2",
+     "name": "[object Object]",
+     "gcode": "M7",
+     "confirmed": false
+    }
+   ]
+  },
+  {
+   "raw": [
+    {
+     "name": true,
+     "gcode": "M9",
+     "id": "b",
+     "confirmed": true
+    },
+    {
+     "name": [
+      "a",
+      "b"
+     ],
+     "gcode": "M8"
+    },
+    {
+     "name": {
+      "x": 1
+     },
+     "gcode": "M7"
+    }
+   ],
+   "fromFile": true,
+   "out": [
+    {
+     "id": "n1",
+     "name": "true",
+     "gcode": "M9",
+     "confirmed": false
+    },
+    {
+     "id": "n2",
+     "name": "a,b",
+     "gcode": "M8",
+     "confirmed": false
+    },
+    {
+     "id": "n3",
+     "name": "[object Object]",
+     "gcode": "M7",
+     "confirmed": false
+    }
+   ]
+  },
+  {
+   "raw": [
+    {
+     "id": "m0",
+     "name": "M0",
+     "gcode": "G0 X0"
+    },
+    {
+     "id": "m1",
+     "name": "M1",
+     "gcode": "G0 X1"
+    },
+    {
+     "id": "m2",
+     "name": "M2",
+     "gcode": "G0 X2"
+    },
+    {
+     "id": "m3",
+     "name": "M3",
+     "gcode": "G0 X3"
+    },
+    {
+     "id": "m4",
+     "name": "M4",
+     "gcode": "G0 X4"
+    },
+    {
+     "id": "m5",
+     "name": "M5",
+     "gcode": "G0 X5"
+    },
+    {
+     "id": "m6",
+     "name": "M6",
+     "gcode": "G0 X6"
+    },
+    {
+     "id": "m7",
+     "name": "M7",
+     "gcode": "G0 X7"
+    },
+    {
+     "id": "m8",
+     "name": "M8",
+     "gcode": "G0 X8"
+    },
+    {
+     "id": "m9",
+     "name": "M9",
+     "gcode": "G0 X9"
+    },
+    {
+     "id": "m10",
+     "name": "M10",
+     "gcode": "G0 X10"
+    },
+    {
+     "id": "m11",
+     "name": "M11",
+     "gcode": "G0 X11"
+    },
+    {
+     "id": "m12",
+     "name": "M12",
+     "gcode": "G0 X12"
+    },
+    {
+     "id": "m13",
+     "name": "M13",
+     "gcode": "G0 X13"
+    },
+    {
+     "id": "m14",
+     "name": "M14",
+     "gcode": "G0 X14"
+    },
+    {
+     "id": "m15",
+     "name": "M15",
+     "gcode": "G0 X15"
+    },
+    {
+     "id": "m16",
+     "name": "M16",
+     "gcode": "G0 X16"
+    },
+    {
+     "id": "m17",
+     "name": "M17",
+     "gcode": "G0 X17"
+    },
+    {
+     "id": "m18",
+     "name": "M18",
+     "gcode": "G0 X18"
+    },
+    {
+     "id": "m19",
+     "name": "M19",
+     "gcode": "G0 X19"
+    },
+    {
+     "id": "m20",
+     "name": "M20",
+     "gcode": "G0 X20"
+    },
+    {
+     "id": "m21",
+     "name": "M21",
+     "gcode": "G0 X21"
+    },
+    {
+     "id": "m22",
+     "name": "M22",
+     "gcode": "G0 X22"
+    },
+    {
+     "id": "m23",
+     "name": "M23",
+     "gcode": "G0 X23"
+    },
+    {
+     "id": "m24",
+     "name": "M24",
+     "gcode": "G0 X24"
+    },
+    {
+     "id": "m25",
+     "name": "M25",
+     "gcode": "G0 X25"
+    },
+    {
+     "id": "m26",
+     "name": "M26",
+     "gcode": "G0 X26"
+    },
+    {
+     "id": "m27",
+     "name": "M27",
+     "gcode": "G0 X27"
+    },
+    {
+     "id": "m28",
+     "name": "M28",
+     "gcode": "G0 X28"
+    },
+    {
+     "id": "m29",
+     "name": "M29",
+     "gcode": "G0 X29"
+    },
+    {
+     "id": "m30",
+     "name": "M30",
+     "gcode": "G0 X30"
+    },
+    {
+     "id": "m31",
+     "name": "M31",
+     "gcode": "G0 X31"
+    },
+    {
+     "id": "m32",
+     "name": "M32",
+     "gcode": "G0 X32"
+    },
+    {
+     "id": "m33",
+     "name": "M33",
+     "gcode": "G0 X33"
+    },
+    {
+     "id": "m34",
+     "name": "M34",
+     "gcode": "G0 X34"
+    },
+    {
+     "id": "m35",
+     "name": "M35",
+     "gcode": "G0 X35"
+    },
+    {
+     "id": "m36",
+     "name": "M36",
+     "gcode": "G0 X36"
+    },
+    {
+     "id": "m37",
+     "name": "M37",
+     "gcode": "G0 X37"
+    },
+    {
+     "id": "m38",
+     "name": "M38",
+     "gcode": "G0 X38"
+    },
+    {
+     "id": "m39",
+     "name": "M39",
+     "gcode": "G0 X39"
+    },
+    {
+     "id": "m40",
+     "name": "M40",
+     "gcode": "G0 X40"
+    },
+    {
+     "id": "m41",
+     "name": "M41",
+     "gcode": "G0 X41"
+    },
+    {
+     "id": "m42",
+     "name": "M42",
+     "gcode": "G0 X42"
+    },
+    {
+     "id": "m43",
+     "name": "M43",
+     "gcode": "G0 X43"
+    },
+    {
+     "id": "m44",
+     "name": "M44",
+     "gcode": "G0 X44"
+    },
+    {
+     "id": "m45",
+     "name": "M45",
+     "gcode": "G0 X45"
+    },
+    {
+     "id": "m46",
+     "name": "M46",
+     "gcode": "G0 X46"
+    },
+    {
+     "id": "m47",
+     "name": "M47",
+     "gcode": "G0 X47"
+    },
+    {
+     "id": "m48",
+     "name": "M48",
+     "gcode": "G0 X48"
+    },
+    {
+     "id": "m49",
+     "name": "M49",
+     "gcode": "G0 X49"
+    },
+    {
+     "id": "m50",
+     "name": "M50",
+     "gcode": "G0 X50"
+    },
+    {
+     "id": "m51",
+     "name": "M51",
+     "gcode": "G0 X51"
+    },
+    {
+     "id": "m52",
+     "name": "M52",
+     "gcode": "G0 X52"
+    },
+    {
+     "id": "m53",
+     "name": "M53",
+     "gcode": "G0 X53"
+    },
+    {
+     "id": "m54",
+     "name": "M54",
+     "gcode": "G0 X54"
+    }
+   ],
+   "fromFile": false,
+   "out": [
+    {
+     "id": "m0",
+     "name": "M0",
+     "gcode": "G0 X0",
+     "confirmed": false
+    },
+    {
+     "id": "m1",
+     "name": "M1",
+     "gcode": "G0 X1",
+     "confirmed": false
+    },
+    {
+     "id": "m2",
+     "name": "M2",
+     "gcode": "G0 X2",
+     "confirmed": false
+    },
+    {
+     "id": "m3",
+     "name": "M3",
+     "gcode": "G0 X3",
+     "confirmed": false
+    },
+    {
+     "id": "m4",
+     "name": "M4",
+     "gcode": "G0 X4",
+     "confirmed": false
+    },
+    {
+     "id": "m5",
+     "name": "M5",
+     "gcode": "G0 X5",
+     "confirmed": false
+    },
+    {
+     "id": "m6",
+     "name": "M6",
+     "gcode": "G0 X6",
+     "confirmed": false
+    },
+    {
+     "id": "m7",
+     "name": "M7",
+     "gcode": "G0 X7",
+     "confirmed": false
+    },
+    {
+     "id": "m8",
+     "name": "M8",
+     "gcode": "G0 X8",
+     "confirmed": false
+    },
+    {
+     "id": "m9",
+     "name": "M9",
+     "gcode": "G0 X9",
+     "confirmed": false
+    },
+    {
+     "id": "m10",
+     "name": "M10",
+     "gcode": "G0 X10",
+     "confirmed": false
+    },
+    {
+     "id": "m11",
+     "name": "M11",
+     "gcode": "G0 X11",
+     "confirmed": false
+    },
+    {
+     "id": "m12",
+     "name": "M12",
+     "gcode": "G0 X12",
+     "confirmed": false
+    },
+    {
+     "id": "m13",
+     "name": "M13",
+     "gcode": "G0 X13",
+     "confirmed": false
+    },
+    {
+     "id": "m14",
+     "name": "M14",
+     "gcode": "G0 X14",
+     "confirmed": false
+    },
+    {
+     "id": "m15",
+     "name": "M15",
+     "gcode": "G0 X15",
+     "confirmed": false
+    },
+    {
+     "id": "m16",
+     "name": "M16",
+     "gcode": "G0 X16",
+     "confirmed": false
+    },
+    {
+     "id": "m17",
+     "name": "M17",
+     "gcode": "G0 X17",
+     "confirmed": false
+    },
+    {
+     "id": "m18",
+     "name": "M18",
+     "gcode": "G0 X18",
+     "confirmed": false
+    },
+    {
+     "id": "m19",
+     "name": "M19",
+     "gcode": "G0 X19",
+     "confirmed": false
+    },
+    {
+     "id": "m20",
+     "name": "M20",
+     "gcode": "G0 X20",
+     "confirmed": false
+    },
+    {
+     "id": "m21",
+     "name": "M21",
+     "gcode": "G0 X21",
+     "confirmed": false
+    },
+    {
+     "id": "m22",
+     "name": "M22",
+     "gcode": "G0 X22",
+     "confirmed": false
+    },
+    {
+     "id": "m23",
+     "name": "M23",
+     "gcode": "G0 X23",
+     "confirmed": false
+    },
+    {
+     "id": "m24",
+     "name": "M24",
+     "gcode": "G0 X24",
+     "confirmed": false
+    },
+    {
+     "id": "m25",
+     "name": "M25",
+     "gcode": "G0 X25",
+     "confirmed": false
+    },
+    {
+     "id": "m26",
+     "name": "M26",
+     "gcode": "G0 X26",
+     "confirmed": false
+    },
+    {
+     "id": "m27",
+     "name": "M27",
+     "gcode": "G0 X27",
+     "confirmed": false
+    },
+    {
+     "id": "m28",
+     "name": "M28",
+     "gcode": "G0 X28",
+     "confirmed": false
+    },
+    {
+     "id": "m29",
+     "name": "M29",
+     "gcode": "G0 X29",
+     "confirmed": false
+    },
+    {
+     "id": "m30",
+     "name": "M30",
+     "gcode": "G0 X30",
+     "confirmed": false
+    },
+    {
+     "id": "m31",
+     "name": "M31",
+     "gcode": "G0 X31",
+     "confirmed": false
+    },
+    {
+     "id": "m32",
+     "name": "M32",
+     "gcode": "G0 X32",
+     "confirmed": false
+    },
+    {
+     "id": "m33",
+     "name": "M33",
+     "gcode": "G0 X33",
+     "confirmed": false
+    },
+    {
+     "id": "m34",
+     "name": "M34",
+     "gcode": "G0 X34",
+     "confirmed": false
+    },
+    {
+     "id": "m35",
+     "name": "M35",
+     "gcode": "G0 X35",
+     "confirmed": false
+    },
+    {
+     "id": "m36",
+     "name": "M36",
+     "gcode": "G0 X36",
+     "confirmed": false
+    },
+    {
+     "id": "m37",
+     "name": "M37",
+     "gcode": "G0 X37",
+     "confirmed": false
+    },
+    {
+     "id": "m38",
+     "name": "M38",
+     "gcode": "G0 X38",
+     "confirmed": false
+    },
+    {
+     "id": "m39",
+     "name": "M39",
+     "gcode": "G0 X39",
+     "confirmed": false
+    },
+    {
+     "id": "m40",
+     "name": "M40",
+     "gcode": "G0 X40",
+     "confirmed": false
+    },
+    {
+     "id": "m41",
+     "name": "M41",
+     "gcode": "G0 X41",
+     "confirmed": false
+    },
+    {
+     "id": "m42",
+     "name": "M42",
+     "gcode": "G0 X42",
+     "confirmed": false
+    },
+    {
+     "id": "m43",
+     "name": "M43",
+     "gcode": "G0 X43",
+     "confirmed": false
+    },
+    {
+     "id": "m44",
+     "name": "M44",
+     "gcode": "G0 X44",
+     "confirmed": false
+    },
+    {
+     "id": "m45",
+     "name": "M45",
+     "gcode": "G0 X45",
+     "confirmed": false
+    },
+    {
+     "id": "m46",
+     "name": "M46",
+     "gcode": "G0 X46",
+     "confirmed": false
+    },
+    {
+     "id": "m47",
+     "name": "M47",
+     "gcode": "G0 X47",
+     "confirmed": false
+    },
+    {
+     "id": "m48",
+     "name": "M48",
+     "gcode": "G0 X48",
+     "confirmed": false
+    },
+    {
+     "id": "m49",
+     "name": "M49",
+     "gcode": "G0 X49",
+     "confirmed": false
+    }
+   ]
+  },
+  {
+   "raw": [
+    {
+     "id": "m0",
+     "name": "M0",
+     "gcode": "G0 X0"
+    },
+    {
+     "id": "m1",
+     "name": "M1",
+     "gcode": "G0 X1"
+    },
+    {
+     "id": "m2",
+     "name": "M2",
+     "gcode": "G0 X2"
+    },
+    {
+     "id": "m3",
+     "name": "M3",
+     "gcode": "G0 X3"
+    },
+    {
+     "id": "m4",
+     "name": "M4",
+     "gcode": "G0 X4"
+    },
+    {
+     "id": "m5",
+     "name": "M5",
+     "gcode": "G0 X5"
+    },
+    {
+     "id": "m6",
+     "name": "M6",
+     "gcode": "G0 X6"
+    },
+    {
+     "id": "m7",
+     "name": "M7",
+     "gcode": "G0 X7"
+    },
+    {
+     "id": "m8",
+     "name": "M8",
+     "gcode": "G0 X8"
+    },
+    {
+     "id": "m9",
+     "name": "M9",
+     "gcode": "G0 X9"
+    },
+    {
+     "id": "m10",
+     "name": "M10",
+     "gcode": "G0 X10"
+    },
+    {
+     "id": "m11",
+     "name": "M11",
+     "gcode": "G0 X11"
+    },
+    {
+     "id": "m12",
+     "name": "M12",
+     "gcode": "G0 X12"
+    },
+    {
+     "id": "m13",
+     "name": "M13",
+     "gcode": "G0 X13"
+    },
+    {
+     "id": "m14",
+     "name": "M14",
+     "gcode": "G0 X14"
+    },
+    {
+     "id": "m15",
+     "name": "M15",
+     "gcode": "G0 X15"
+    },
+    {
+     "id": "m16",
+     "name": "M16",
+     "gcode": "G0 X16"
+    },
+    {
+     "id": "m17",
+     "name": "M17",
+     "gcode": "G0 X17"
+    },
+    {
+     "id": "m18",
+     "name": "M18",
+     "gcode": "G0 X18"
+    },
+    {
+     "id": "m19",
+     "name": "M19",
+     "gcode": "G0 X19"
+    },
+    {
+     "id": "m20",
+     "name": "M20",
+     "gcode": "G0 X20"
+    },
+    {
+     "id": "m21",
+     "name": "M21",
+     "gcode": "G0 X21"
+    },
+    {
+     "id": "m22",
+     "name": "M22",
+     "gcode": "G0 X22"
+    },
+    {
+     "id": "m23",
+     "name": "M23",
+     "gcode": "G0 X23"
+    },
+    {
+     "id": "m24",
+     "name": "M24",
+     "gcode": "G0 X24"
+    },
+    {
+     "id": "m25",
+     "name": "M25",
+     "gcode": "G0 X25"
+    },
+    {
+     "id": "m26",
+     "name": "M26",
+     "gcode": "G0 X26"
+    },
+    {
+     "id": "m27",
+     "name": "M27",
+     "gcode": "G0 X27"
+    },
+    {
+     "id": "m28",
+     "name": "M28",
+     "gcode": "G0 X28"
+    },
+    {
+     "id": "m29",
+     "name": "M29",
+     "gcode": "G0 X29"
+    },
+    {
+     "id": "m30",
+     "name": "M30",
+     "gcode": "G0 X30"
+    },
+    {
+     "id": "m31",
+     "name": "M31",
+     "gcode": "G0 X31"
+    },
+    {
+     "id": "m32",
+     "name": "M32",
+     "gcode": "G0 X32"
+    },
+    {
+     "id": "m33",
+     "name": "M33",
+     "gcode": "G0 X33"
+    },
+    {
+     "id": "m34",
+     "name": "M34",
+     "gcode": "G0 X34"
+    },
+    {
+     "id": "m35",
+     "name": "M35",
+     "gcode": "G0 X35"
+    },
+    {
+     "id": "m36",
+     "name": "M36",
+     "gcode": "G0 X36"
+    },
+    {
+     "id": "m37",
+     "name": "M37",
+     "gcode": "G0 X37"
+    },
+    {
+     "id": "m38",
+     "name": "M38",
+     "gcode": "G0 X38"
+    },
+    {
+     "id": "m39",
+     "name": "M39",
+     "gcode": "G0 X39"
+    },
+    {
+     "id": "m40",
+     "name": "M40",
+     "gcode": "G0 X40"
+    },
+    {
+     "id": "m41",
+     "name": "M41",
+     "gcode": "G0 X41"
+    },
+    {
+     "id": "m42",
+     "name": "M42",
+     "gcode": "G0 X42"
+    },
+    {
+     "id": "m43",
+     "name": "M43",
+     "gcode": "G0 X43"
+    },
+    {
+     "id": "m44",
+     "name": "M44",
+     "gcode": "G0 X44"
+    },
+    {
+     "id": "m45",
+     "name": "M45",
+     "gcode": "G0 X45"
+    },
+    {
+     "id": "m46",
+     "name": "M46",
+     "gcode": "G0 X46"
+    },
+    {
+     "id": "m47",
+     "name": "M47",
+     "gcode": "G0 X47"
+    },
+    {
+     "id": "m48",
+     "name": "M48",
+     "gcode": "G0 X48"
+    },
+    {
+     "id": "m49",
+     "name": "M49",
+     "gcode": "G0 X49"
+    },
+    {
+     "id": "m50",
+     "name": "M50",
+     "gcode": "G0 X50"
+    },
+    {
+     "id": "m51",
+     "name": "M51",
+     "gcode": "G0 X51"
+    },
+    {
+     "id": "m52",
+     "name": "M52",
+     "gcode": "G0 X52"
+    },
+    {
+     "id": "m53",
+     "name": "M53",
+     "gcode": "G0 X53"
+    },
+    {
+     "id": "m54",
+     "name": "M54",
+     "gcode": "G0 X54"
+    }
+   ],
+   "fromFile": true,
+   "out": [
+    {
+     "id": "n1",
+     "name": "M0",
+     "gcode": "G0 X0",
+     "confirmed": false
+    },
+    {
+     "id": "n2",
+     "name": "M1",
+     "gcode": "G0 X1",
+     "confirmed": false
+    },
+    {
+     "id": "n3",
+     "name": "M2",
+     "gcode": "G0 X2",
+     "confirmed": false
+    },
+    {
+     "id": "n4",
+     "name": "M3",
+     "gcode": "G0 X3",
+     "confirmed": false
+    },
+    {
+     "id": "n5",
+     "name": "M4",
+     "gcode": "G0 X4",
+     "confirmed": false
+    },
+    {
+     "id": "n6",
+     "name": "M5",
+     "gcode": "G0 X5",
+     "confirmed": false
+    },
+    {
+     "id": "n7",
+     "name": "M6",
+     "gcode": "G0 X6",
+     "confirmed": false
+    },
+    {
+     "id": "n8",
+     "name": "M7",
+     "gcode": "G0 X7",
+     "confirmed": false
+    },
+    {
+     "id": "n9",
+     "name": "M8",
+     "gcode": "G0 X8",
+     "confirmed": false
+    },
+    {
+     "id": "n10",
+     "name": "M9",
+     "gcode": "G0 X9",
+     "confirmed": false
+    },
+    {
+     "id": "n11",
+     "name": "M10",
+     "gcode": "G0 X10",
+     "confirmed": false
+    },
+    {
+     "id": "n12",
+     "name": "M11",
+     "gcode": "G0 X11",
+     "confirmed": false
+    },
+    {
+     "id": "n13",
+     "name": "M12",
+     "gcode": "G0 X12",
+     "confirmed": false
+    },
+    {
+     "id": "n14",
+     "name": "M13",
+     "gcode": "G0 X13",
+     "confirmed": false
+    },
+    {
+     "id": "n15",
+     "name": "M14",
+     "gcode": "G0 X14",
+     "confirmed": false
+    },
+    {
+     "id": "n16",
+     "name": "M15",
+     "gcode": "G0 X15",
+     "confirmed": false
+    },
+    {
+     "id": "n17",
+     "name": "M16",
+     "gcode": "G0 X16",
+     "confirmed": false
+    },
+    {
+     "id": "n18",
+     "name": "M17",
+     "gcode": "G0 X17",
+     "confirmed": false
+    },
+    {
+     "id": "n19",
+     "name": "M18",
+     "gcode": "G0 X18",
+     "confirmed": false
+    },
+    {
+     "id": "n20",
+     "name": "M19",
+     "gcode": "G0 X19",
+     "confirmed": false
+    },
+    {
+     "id": "n21",
+     "name": "M20",
+     "gcode": "G0 X20",
+     "confirmed": false
+    },
+    {
+     "id": "n22",
+     "name": "M21",
+     "gcode": "G0 X21",
+     "confirmed": false
+    },
+    {
+     "id": "n23",
+     "name": "M22",
+     "gcode": "G0 X22",
+     "confirmed": false
+    },
+    {
+     "id": "n24",
+     "name": "M23",
+     "gcode": "G0 X23",
+     "confirmed": false
+    },
+    {
+     "id": "n25",
+     "name": "M24",
+     "gcode": "G0 X24",
+     "confirmed": false
+    },
+    {
+     "id": "n26",
+     "name": "M25",
+     "gcode": "G0 X25",
+     "confirmed": false
+    },
+    {
+     "id": "n27",
+     "name": "M26",
+     "gcode": "G0 X26",
+     "confirmed": false
+    },
+    {
+     "id": "n28",
+     "name": "M27",
+     "gcode": "G0 X27",
+     "confirmed": false
+    },
+    {
+     "id": "n29",
+     "name": "M28",
+     "gcode": "G0 X28",
+     "confirmed": false
+    },
+    {
+     "id": "n30",
+     "name": "M29",
+     "gcode": "G0 X29",
+     "confirmed": false
+    },
+    {
+     "id": "n31",
+     "name": "M30",
+     "gcode": "G0 X30",
+     "confirmed": false
+    },
+    {
+     "id": "n32",
+     "name": "M31",
+     "gcode": "G0 X31",
+     "confirmed": false
+    },
+    {
+     "id": "n33",
+     "name": "M32",
+     "gcode": "G0 X32",
+     "confirmed": false
+    },
+    {
+     "id": "n34",
+     "name": "M33",
+     "gcode": "G0 X33",
+     "confirmed": false
+    },
+    {
+     "id": "n35",
+     "name": "M34",
+     "gcode": "G0 X34",
+     "confirmed": false
+    },
+    {
+     "id": "n36",
+     "name": "M35",
+     "gcode": "G0 X35",
+     "confirmed": false
+    },
+    {
+     "id": "n37",
+     "name": "M36",
+     "gcode": "G0 X36",
+     "confirmed": false
+    },
+    {
+     "id": "n38",
+     "name": "M37",
+     "gcode": "G0 X37",
+     "confirmed": false
+    },
+    {
+     "id": "n39",
+     "name": "M38",
+     "gcode": "G0 X38",
+     "confirmed": false
+    },
+    {
+     "id": "n40",
+     "name": "M39",
+     "gcode": "G0 X39",
+     "confirmed": false
+    },
+    {
+     "id": "n41",
+     "name": "M40",
+     "gcode": "G0 X40",
+     "confirmed": false
+    },
+    {
+     "id": "n42",
+     "name": "M41",
+     "gcode": "G0 X41",
+     "confirmed": false
+    },
+    {
+     "id": "n43",
+     "name": "M42",
+     "gcode": "G0 X42",
+     "confirmed": false
+    },
+    {
+     "id": "n44",
+     "name": "M43",
+     "gcode": "G0 X43",
+     "confirmed": false
+    },
+    {
+     "id": "n45",
+     "name": "M44",
+     "gcode": "G0 X44",
+     "confirmed": false
+    },
+    {
+     "id": "n46",
+     "name": "M45",
+     "gcode": "G0 X45",
+     "confirmed": false
+    },
+    {
+     "id": "n47",
+     "name": "M46",
+     "gcode": "G0 X46",
+     "confirmed": false
+    },
+    {
+     "id": "n48",
+     "name": "M47",
+     "gcode": "G0 X47",
+     "confirmed": false
+    },
+    {
+     "id": "n49",
+     "name": "M48",
+     "gcode": "G0 X48",
+     "confirmed": false
+    },
+    {
+     "id": "n50",
+     "name": "M49",
+     "gcode": "G0 X49",
+     "confirmed": false
+    }
+   ]
+  },
+  {
+   "raw": {
+    "not": "a list"
+   },
+   "fromFile": false,
+   "out": []
+  },
+  {
+   "raw": {
+    "not": "a list"
+   },
+   "fromFile": true,
+   "out": []
+  },
+  {
+   "raw": [
+    {
+     "name": "Ünïcödé 😀",
+     "gcode": "G0 X1",
+     "id": "u"
+    }
+   ],
+   "fromFile": false,
+   "out": [
+    {
+     "id": "u",
+     "name": "Ünïcödé 😀",
+     "gcode": "G0 X1",
+     "confirmed": false
+    }
+   ]
+  },
+  {
+   "raw": [
+    {
+     "name": "Ünïcödé 😀",
+     "gcode": "G0 X1",
+     "id": "u"
+    }
+   ],
+   "fromFile": true,
+   "out": [
+    {
+     "id": "n1",
+     "name": "Ünïcödé 😀",
+     "gcode": "G0 X1",
+     "confirmed": false
+    }
+   ]
+  }
+ ],
+ "files": [
+  {
+   "list": [],
+   "file": "{\n  \"format\": \"cnc-craft-macros\",\n  \"version\": 1,\n  \"app\": \"CNC Craft\",\n  \"macros\": []\n}"
+  },
+  {
+   "list": [
+    {
+     "id": "a",
+     "name": "Park",
+     "gcode": "G0 X0 Y0\nM5",
+     "confirmed": true
+    },
+    {
+     "id": "b",
+     "name": "Grüße \"quoted\"",
+     "gcode": "$H"
+    }
+   ],
+   "file": "{\n  \"format\": \"cnc-craft-macros\",\n  \"version\": 1,\n  \"app\": \"CNC Craft\",\n  \"macros\": [\n    {\n      \"name\": \"Park\",\n      \"gcode\": \"G0 X0 Y0\\nM5\"\n    },\n    {\n      \"name\": \"Grüße \\\"quoted\\\"\",\n      \"gcode\": \"$H\"\n    }\n  ]\n}"
+  }
+ ],
+ "parse": [
+  {
+   "text": "{\n  \"format\": \"cnc-craft-macros\",\n  \"version\": 1,\n  \"app\": \"CNC Craft\",\n  \"macros\": [\n    {\n      \"name\": \"Park\",\n      \"gcode\": \"G0 X0 Y0\\nM5\"\n    },\n    {\n      \"name\": \"Grüße \\\"quoted\\\"\",\n      \"gcode\": \"$H\"\n    }\n  ]\n}",
+   "out": [
+    {
+     "id": "n1",
+     "name": "Park",
+     "gcode": "G0 X0 Y0\nM5",
+     "confirmed": false
+    },
+    {
+     "id": "n2",
+     "name": "Grüße \"quoted\"",
+     "gcode": "$H",
+     "confirmed": false
+    }
+   ]
+  },
+  {
+   "text": "not json",
+   "out": {
+    "error": "invalid"
+   }
+  },
+  {
+   "text": "null",
+   "out": {
+    "error": "invalid"
+   }
+  },
+  {
+   "text": "{\"format\":\"other\",\"macros\":[]}",
+   "out": {
+    "error": "invalid"
+   }
+  },
+  {
+   "text": "{\"format\":\"cnc-craft-macros\",\"macros\":{}}",
+   "out": {
+    "error": "invalid"
+   }
+  },
+  {
+   "text": "{\"format\":\"cnc-craft-macros\",\"version\":9,\"macros\":[{\"id\":\"keep?\",\"name\":\"A\",\"gcode\":\"M5\",\"confirmed\":true},{\"name\":\"\",\"gcode\":\"x\"}]}",
+   "out": [
+    {
+     "id": "n1",
+     "name": "A",
+     "gcode": "M5",
+     "confirmed": false
+    }
+   ]
+  }
+ ]
+}

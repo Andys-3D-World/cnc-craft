@@ -215,6 +215,7 @@ impl App {
             && !self.probe.busy()
             && !self.link.has_job()
             && self.runner_idle()
+            && !self.b3.mac.running()
             && self.link.watch.wcs().0.is_empty()
             && self.probe.wcs_failed < 2
             && self.probe.wcs_try.is_none_or(|t| t.elapsed() > Duration::from_secs(2))
@@ -241,7 +242,7 @@ impl App {
             self.log(self.tx.t("pr.grblOnly"));
             return false;
         }
-        if self.probe.busy() || self.link.has_job() || self.runner.busy() || self.tc.busy() {
+        if self.probe.busy() || self.link.has_job() || self.runner.busy() || self.tc.busy() || self.b3.mac.running() {
             self.log(self.tx.t("sp.jobRunning"));
             return false;
         }
