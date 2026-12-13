@@ -453,6 +453,8 @@ pub enum Phase {
     Reading { id: u64, until: Instant },
     /// Start-Checkliste offen: ein Haken je Punkt
     Checklist { kind: String, ticks: Vec<bool> },
+    /// Drehbank: die Sicherheitsfrage ist offen (latheStartOk der App) – erst nach „Ja“ wird `$$` gelesen
+    LatheAsk,
 }
 
 /// Ein Start zwischen dem Klick und dem Senden
@@ -601,8 +603,31 @@ impl Runner {
         if let Verdict::Refuse(l) = before_limits(&Facts::of(link, self.job.as_ref(), stale, None), tx) {
             return l;
         }
-        let Some(job) = self.job.as_ref().map(|j| j.id) else { return vec![] };
+        let Some((job, lathe)) = self.job.as_ref().map(|j| (j.id, j.mode == "lathe")) else { return vec![] };
         let epoch = link.stops();
+        if lathe {
+            // Drehbank: vor jedem Start fragen, ob Futter, Schlüssel und Stahl sicher sind (jobrun.rs der App)
+            self.pending = Some(Pending { epoch, job, checklist, phase: Phase::LatheAsk });
+            return vec![];
+        }
+        self.read_now(link, epoch, job, checklist, now, tx)
+    }
+
+    /// „Ja, starten“ in der Drehbank-Frage: Schritte 1–7 noch einmal, dann `$$` lesen wie bei jedem Start
+    pub fn lathe_ok(&mut self, link: &mut Link, print: &str, now: Instant, tx: &Texts) -> Vec<String> {
+        let Some(Pending { phase: Phase::LatheAsk, epoch, job, .. }) = self.pending.clone() else { return vec![] };
+        let checklist = self.pending.take().and_then(|p| p.checklist);
+        if link.stops() != epoch || self.job.as_ref().map(|j| j.id) != Some(job) || !link.connected() {
+            return vec![tx.t("scl.cancelled")];
+        }
+        let stale = self.job.as_ref().is_some_and(|j| j.print != print);
+        if let Verdict::Refuse(l) = before_limits(&Facts::of(link, self.job.as_ref(), stale, None), tx) {
+            return l;
+        }
+        self.read_now(link, epoch, job, checklist, now, tx)
+    }
+
+    fn read_now(&mut self, link: &mut Link, epoch: u64, job: u64, checklist: Option<String>, now: Instant, tx: &Texts) -> Vec<String> {
         match link.read_settings() {
             Ok(id) => {
                 self.pending = Some(Pending { epoch, job, checklist, phase: Phase::Reading { id, until: now + READ_WAIT } });
@@ -617,13 +642,13 @@ impl Runner {
         let Some(p) = &self.pending else { return vec![] };
         let answered = match p.phase {
             Phase::Reading { id, .. } => link.settings_answered(id),
-            Phase::Checklist { .. } => false,
+            Phase::Checklist { .. } | Phase::LatheAsk => false,
         };
         match p.tick(now, link.stops(), self.job.as_ref().map(|j| j.id), link.connected(), answered) {
             Next::Wait => vec![],
             Next::Cancel => {
                 // Stopp, Trennen und neues Laden sagen selbst etwas; nur eine offene Liste meldet, dass nichts ging
-                let open = matches!(p.phase, Phase::Checklist { .. });
+                let open = matches!(p.phase, Phase::Checklist { .. } | Phase::LatheAsk);
                 self.drop_pending(link);
                 if open {
                     vec![tx.t("scl.cancelled")]
@@ -1105,6 +1130,46 @@ mod tests {
         assert_eq!(sent.iter().filter(|l| *l == "$$").count(), 1, "{sent:?}");
         assert!(!sent.iter().any(|l| l.starts_with("G0")), "{sent:?}");
         link.close_blocking();
+    }
+
+    /// Drehbank: Start fragt erst (nichts gelesen, nichts gesendet); Abbrechen und Stopp beenden; erst „Ja“ liest `$$`
+    /// und sendet (Drehbank hat keine Checkliste). Nur gegen das Schein-Board
+    #[test]
+    fn lathe_start_asks_first() {
+        let tx = en();
+        let mut link = Link::default();
+        let (rd, wr, got) = board();
+        link.attach(rd, wr);
+        let mut r = Runner::default();
+        frames(&mut r, &mut link, &tx, &|_, l| l.state == "Idle" && l.firmware.is_some() && l.wpos.is_some());
+        let job_sent = || got.lock().unwrap().iter().any(|l| l.starts_with("G0 X10"));
+        let read = || got.lock().unwrap().iter().any(|l| l == "$$");
+        let inp = LoadIn { text: JOB, name: "x", mode: "lathe", print: "p".into(), s_max: 1000.0, spin: spindlestart::Setting::default(), rotary: false };
+        assert!(r.load(&mut link, inp, &tx).1.is_some());
+        // Klick: nur die Frage
+        assert!(r.click(&mut link, "p", None, Instant::now(), &tx).is_empty());
+        assert!(matches!(r.pending, Some(Pending { phase: Phase::LatheAsk, .. })));
+        for _ in 0..10 {
+            assert!(r.tick(&mut link, &|| "p".into(), Instant::now(), &tx).is_empty());
+            let _ = link.poll(&tx);
+        }
+        assert!(!read() && !job_sent());
+        // Abbrechen: nichts
+        assert_eq!(r.cancel(&mut link, &tx), vec![tx.t("scl.cancelled")]);
+        assert!(!r.busy() && !read());
+        // Stopp während der Frage: ein gestoppter Ablauf bleibt gestoppt
+        assert!(r.click(&mut link, "p", None, Instant::now(), &tx).is_empty());
+        let _ = link.stop();
+        assert_eq!(r.tick(&mut link, &|| "p".into(), Instant::now(), &tx), vec![tx.t("scl.cancelled")]);
+        assert!(r.lathe_ok(&mut link, "p", Instant::now(), &tx).is_empty());
+        assert!(!read() && !job_sent());
+        frames(&mut r, &mut link, &tx, &|_, l| l.state == "Idle");
+        // Ja: $$ lesen, dann senden
+        assert!(r.click(&mut link, "p", None, Instant::now(), &tx).is_empty());
+        assert!(r.lathe_ok(&mut link, "p", Instant::now(), &tx).is_empty());
+        assert!(matches!(r.pending, Some(Pending { phase: Phase::Reading { .. }, .. })));
+        let out = frames(&mut r, &mut link, &tx, &|r, l| !r.busy() && l.last_done.is_some());
+        assert!(read() && job_sent(), "{out:?}");
     }
 
     #[test]

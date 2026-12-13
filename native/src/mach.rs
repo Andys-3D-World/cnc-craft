@@ -214,6 +214,10 @@ impl Link {
 
     /// verbinden: USB-Port oder "tcp://host:port" (WLAN/Netz). Eine alte Verbindung wird vorher sicher beendet.
     pub fn connect(&mut self, target: &str, baud: u32, repaint: Arc<dyn Fn() + Send + Sync>) -> Result<(), String> {
+        // an diesem Anschluss sendet gerade der Plotter-Bereich (wie connect in src-tauri/src/lib.rs)
+        if crate::plotsend::busy_port().as_deref() == Some(target) {
+            return Err("already-connected".into());
+        }
         let emit = self.fresh(repaint);
         let m = match target.strip_prefix("tcp://") {
             Some(addr) => serial::open_machine_tcp(addr, emit)?,

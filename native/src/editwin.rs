@@ -277,6 +277,8 @@ impl App {
     pub fn edit_windows(&mut self, ctx: &egui::Context) {
         self.edit2_windows(ctx);
         self.long_window(ctx);
+        self.lathe_window(ctx);
+        self.plot_frame(ctx);
         self.seam_window(ctx);
         let Some(name) = self.edw.open else { return };
         let ec_ctx = ec::Ctx::of(&self.project);

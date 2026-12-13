@@ -122,11 +122,13 @@ pub fn plotter_job(shapes: &[Value], bed: [f64; 2], st: &Settings, tx: &Texts) -
 /// Was plotter.rs liefert, mit den Meldungen als Sätzen (plotterWarnTexts; Bilder zuerst)
 pub struct PlotOut {
     pub text: Option<String>,
-    /// "plt" oder "gcode"
+    /// "plt" oder "gcode" (gebraucht von den Zwillings-Tests; das Fenster rechnet selbst, plotwin.rs)
+    #[cfg_attr(not(test), allow(dead_code))]
     pub ext: String,
     /// Bilder weggelassen (zuerst), dann die Meldungen von plotter.rs
     pub warnings: Vec<String>,
     /// erste Meldung von plotter.rs selbst (ohne die Bilder) – die zeigt „Speichern“, wenn es keinen Text gibt
+    #[allow(dead_code)]
     pub first: Option<String>,
 }
 

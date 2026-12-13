@@ -705,8 +705,9 @@ impl Job<'_> {
         let st = self.settings;
         let mode = p.bed_mode(p.active).to_string();
         let (mill, laser, plasma) = (mode == "mill", mode == "laser", mode == "plasma");
-        // Drehbank und Plotter: nur als Datei (gcodeother.rs); „Zur Maschine“ und die Simulation lehnen sie weiter ab
-        let other = file && (mode == "lathe" || mode == "plotter");
+        // Drehbank und Plotter (gcodeother.rs): Datei, „Zur Maschine“ und Simulation wie in der App (generateGcodeFull);
+        // Plotter im Format HPGL gibt kein G-Code (plt.hpglHere) – die Datei schreibt dann der Plotter-Bereich (plotwin.rs)
+        let other = mode == "lathe" || mode == "plotter";
         if !(mill || laser || plasma || other) {
             return Err(Refusal::Mode(mode));
         }
@@ -1369,13 +1370,15 @@ mod tests {
                     assert_eq!((file.gcode.as_ref(), file.none.as_str()), (None, tx.raw("plt.hpglHere").as_str()), "{}", c.name);
                     assert!(out.text.is_some_and(|t| !t.is_empty()) && out.ext == "plt", "{}", c.name);
                 }
-                assert_eq!(job.make().err(), Some(Refusal::Mode(mode)), "{}: only as a file", c.name);
+                let m = job.make().unwrap_or_else(|r| panic!("{}: machine refused {r:?}", c.name));
+                assert_eq!((m.gcode, m.none), (file.gcode.clone(), file.none.clone()), "{}: same for the machine", c.name);
                 continue;
             }
             let file = job.file("cnc-auftrag.gcode").unwrap_or_else(|r| panic!("{}: refused {r:?}", c.name));
-            // Drehbank: nur als Datei, „Zur Maschine“ und Simulation lehnen ab
+            // Drehbank: „Zur Maschine“ und Simulation bekommen dasselbe wie die Datei (die App ebenso)
             if mode == "lathe" {
-                assert_eq!(job.make().err(), Some(Refusal::Mode(mode)), "{}: only as a file", c.name);
+                let m = job.make().unwrap_or_else(|r| panic!("{}: machine refused {r:?}", c.name));
+                assert_eq!(m.gcode, file.made.gcode, "{}: same for the machine", c.name);
             } else if job.make().unwrap_or_else(|r| panic!("{}: refused {r:?}", c.name)).gcode != c.machine {
                 bad.push(format!("{}: G-code for the machine differs", c.name));
             }
@@ -1451,11 +1454,11 @@ mod tests {
         let rect = r#"{"type":"polyline","points":[{"x":0,"y":0},{"x":40,"y":0},{"x":40,"y":40}],"closed":true,"x":0,"y":0,"w":40,"h":40,"millingMode":"outside","millingDepth":-1}"#;
         let proj = |mode: &str, extra: &str| format!(r#"{{"format":"cnc-craft-project","machineMode":"{mode}","shapes":[{rect}{extra}]}}"#);
         assert_eq!(run(&proj("mill", ""), &[]), None);
-        // Drehbank und Plotter: nur die Datei (Zwillinge lathe-*, plotter-*); „Zur Maschine“ lehnt ab
+        // Drehbank und Plotter: Datei und „Zur Maschine“ wie in der App (Zwillinge lathe-*, plotter-*)
         assert_eq!(run(&proj("lathe", ""), &[]), None);
         assert_eq!(run(&proj("plotter", ""), &[]), None);
-        assert_eq!(start(&proj("lathe", "")), Some(Refusal::Mode("lathe".into())));
-        assert_eq!(start(&proj("plotter", "")), Some(Refusal::Mode("plotter".into())));
+        assert_eq!(start(&proj("lathe", "")), None);
+        assert_eq!(start(&proj("plotter", "")), None);
         let zone = r#",{"type":"polyline","points":[{"x":100,"y":0},{"x":140,"y":0},{"x":140,"y":40}],"closed":true,"x":100,"y":0,"w":40,"h":40,"keepOut":true}"#;
         // Sperrzonen: Eilfahrten angehoben (Zwilling mill-keep-out*)
         assert_eq!(run(&proj("mill", zone), &[]), None);
