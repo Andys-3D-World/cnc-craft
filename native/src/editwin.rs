@@ -16,7 +16,7 @@ pub const WORKS: &[&str] = &[
     "boolUnion", "boolSubtract", "boolIntersect", "splitByLine", "weldScore", "joinLines", "explode", "simplify", "dedupe", "reverseDir",
     "cutStart", "distributeH", "distributeV", "selectOpen", "selectSameLayer", "selectSameSize", "offset", "fillet", "dogbone", "thickness",
     "array", "copiesOnPath", "patternFill", "perforate", "shear", "scaleRef", "stretch", "splitParts", "centerFix", "heal", "stencilBridge",
-    "textOnPath", "tiles", "keepOut", "relief", "longBoard", "seamSplit",
+    "textOnPath", "tiles", "keepOut", "relief", "longBoard", "seamSplit", "stlExport",
 ];
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -206,6 +206,11 @@ impl App {
             "relief" => {
                 self.edw.open = None;
                 self.relief_from_selection();
+            }
+            // STL für den 3D-Druck (stlexport.rs)
+            "stlExport" => {
+                self.edw.open = None;
+                self.stl_export_open();
             }
             "stretch" => {
                 self.edw.open = None;

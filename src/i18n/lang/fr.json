@@ -8779,5 +8779,6 @@
   "nat.prog.grid": "Aimanter à la grille",
   "nat.prog.gridStep": "Pas de la grille",
   "nat.prog.note": "Les modifications ici ne valent que pour la version d’essai (son propre fichier trial-settings.json) – les réglages de l’application normale restent inchangés.",
-  "nat.yes": "Oui"
+  "nat.yes": "Oui",
+  "nat.m3d.noStep": "L'application convertit les fichiers STEP avec OpenCascade dans sa vue web – la version d'essai n'en a pas. Enregistrez le modèle en STL ou 3MF, ou ouvrez-le dans CNC Craft."
 }

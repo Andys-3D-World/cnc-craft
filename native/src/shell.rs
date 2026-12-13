@@ -112,6 +112,8 @@ pub struct UiState {
     drag: Drag,
     /// Eingabefelder rechts: X-Mitte, Y-Mitte, Breite, Höhe, Drehen, Tiefe
     fields: [String; 6],
+    /// Fenster rund um 3D-Modelle (stlwin.rs)
+    pub models: crate::stlwin::ModelWins,
 }
 
 impl UiState {
@@ -131,6 +133,7 @@ impl UiState {
             hist_shown: true,
             drag: Drag::None,
             fields: Default::default(),
+            models: Default::default(),
         }
     }
 }

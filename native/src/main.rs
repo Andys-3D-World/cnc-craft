@@ -416,6 +416,38 @@ mod photowin;
 mod reliefcam;
 mod reliefwin;
 mod rpanel;
+// 3D-Modelle: STL/3MF/OBJ lesen, schneiden, erkennen (modelcore.rs, stlwin.rs) – Rechnungen der App unverändert
+#[path = "../../src-tauri/src/stlslice.rs"]
+#[allow(dead_code)]
+mod stlslice;
+#[path = "../../src-tauri/src/meshimport.rs"]
+#[allow(dead_code)]
+mod meshimport;
+#[path = "../../src-wasm/stlshade.rs"]
+#[allow(dead_code)]
+mod stlshade;
+mod modelcore;
+mod stlwin;
+#[path = "../../src-tauri/src/undercut.rs"]
+#[allow(dead_code)]
+mod undercut;
+mod modelcam;
+mod modelwin;
+// STL für den 3D-Druck (stlexport.rs): Körper und Datei rechnen die Module der App
+#[path = "../../src-tauri/src/body3d.rs"]
+#[allow(dead_code)]
+mod body3d;
+#[path = "../../src-tauri/src/solid.rs"]
+#[allow(dead_code)]
+mod solid;
+#[path = "../../src-wasm/shellout.rs"]
+#[allow(dead_code)]
+mod shellout;
+mod stlexport;
+#[path = "../../src-tauri/src/meshlayers.rs"]
+#[allow(dead_code)]
+mod meshlayers;
+mod stllay;
 mod rpjob;
 
 // Lange Platte: fertiges Fräsprogramm in Abschnitte mit Passstiften teilen (longwin.rs)
@@ -625,6 +657,7 @@ pub const KEYS: &[&str] = &[
     "nat.rlf.preview", "nat.c3d.sim", "nat.c3d.simTip",
     "nat.exp.title", "nat.sheet.printTip", "nat.sheet.twoSided", "nat.sheet.browserErr",
     "nat.prog.tab", "nat.prog.app", "nat.prog.machine", "nat.prog.hist", "nat.prog.grid", "nat.prog.gridStep", "nat.prog.note",
+    "nat.m3d.noStep",
 ];
 
 fn main() -> eframe::Result {
@@ -822,7 +855,8 @@ impl App {
         let vector = import::dialog_exts(&import::VECTOR);
         let gcode = import::dialog_exts(&import::GCODE);
         let image = import::dialog_exts(&import::IMAGE);
-        let all: Vec<String> = vector.iter().chain(&image).chain(&gcode).cloned().chain(import::dialog_exts(&["cncc"])).collect();
+        let model = import::dialog_exts(&modelcore::EXTS);
+        let all: Vec<String> = vector.iter().chain(&image).chain(&model).chain(&gcode).cloned().chain(import::dialog_exts(&["cncc"])).collect();
         fn list(v: &[String]) -> Vec<&str> {
             v.iter().map(String::as_str).collect()
         }
@@ -831,6 +865,7 @@ impl App {
             .add_filter(self.tx.t("imp.fAll"), &list(&all))
             .add_filter(self.tx.t("imp.fVector"), &list(&vector))
             .add_filter(self.tx.t("imp.fImage"), &list(&image))
+            .add_filter(self.tx.t("stl.dlgFilter"), &list(&model))
             .add_filter(self.tx.t("rp.gcode"), &list(&gcode))
             .add_filter(self.tx.t("imp.fProject"), &["cncc", "CNCC"])
             .pick_files();
@@ -865,6 +900,10 @@ impl App {
         // Bilder: erst fragen, was damit geschehen soll (gravieren oder nachzeichnen)
         if import::is_image(&name) {
             return self.import_image(name, bytes);
+        }
+        // 3D-Modelle: Fenster „3D-Modell in 2D umwandeln“ (stlwin.rs)
+        if modelcore::is_model(&name) {
+            return self.import_model(name, bytes);
         }
         match import::import(&self.tx, &name, &bytes, self.project.bed, &mut self.seed) {
             Ok(out) => {
@@ -1066,6 +1105,7 @@ impl eframe::App for App {
         self.edit_windows(&ctx);
         self.text_ui(&ctx);
         self.image_windows(&ctx);
+        self.model_windows(&ctx);
         self.job_windows(&ctx);
         self.extras_windows(&ctx);
         self.a9_windows(&ctx);

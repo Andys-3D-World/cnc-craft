@@ -41,7 +41,7 @@ pub(crate) fn num_row(ui: &mut egui::Ui, label: &str, tip: &str, v: f64, step: f
     out
 }
 
-fn warn_lines(ui: &mut egui::Ui, w: &[String]) {
+pub(crate) fn warn_lines(ui: &mut egui::Ui, w: &[String]) {
     for l in w {
         ui.label(egui::RichText::new(l).color(WARNING));
     }
@@ -123,10 +123,10 @@ enum Act {
 }
 
 /// Was im Fenster 3D-Fräsen gerade läuft
-struct Running {
-    cancel: Arc<AtomicBool>,
-    prog: Arc<Mutex<(f64, String)>>,
-    rx: mpsc::Receiver<Result<Vec<cam3d::Path>, String>>,
+pub(crate) struct Running {
+    pub(crate) cancel: Arc<AtomicBool>,
+    pub(crate) prog: Arc<Mutex<(f64, String)>>,
+    pub(crate) rx: mpsc::Receiver<Result<Vec<cam3d::Path>, String>>,
 }
 
 /// Fenster „3D-Fräsen“ für ein Relief
@@ -168,7 +168,7 @@ impl CamWin {
         s.set(rc::CAM_KEY, rc::cam_stored_text(&self.c, self.stored.as_ref()));
         let _ = s.save();
     }
-    fn tool_label(t: &Value) -> String {
+    pub(crate) fn tool_label(t: &Value) -> String {
         let name = t.get("name").map(crate::jobtext::js_string).unwrap_or_default();
         format!("{} · {} mm", crate::simtab::clean_line(&name), js_num(crate::jobtext::js_number(t.get("diameter"))))
     }
