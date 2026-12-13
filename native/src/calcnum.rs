@@ -80,6 +80,14 @@ pub fn live(buf: &mut String, r: &egui::Response) -> Option<String> {
     r.changed().then(|| buf.clone())
 }
 
+/// Textfeld, das erst später gelesen wird: beim Verlassen eine Rechnung ausrechnen (wie calcfld.rs in der App)
+pub fn leave(buf: &mut String, r: &egui::Response) -> egui::Response {
+    if r.lost_focus() {
+        *buf = resolve(buf);
+    }
+    r.clone()
+}
+
 /// Zahlenfeld (DragValue), in dem man rechnen kann; übernommen wird erst bei Enter oder beim Verlassen
 pub fn dv(d: egui::DragValue<'_>) -> egui::DragValue<'_> {
     d.custom_parser(eval).update_while_editing(false)

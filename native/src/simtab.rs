@@ -782,6 +782,7 @@ impl App {
                     ui.label(RichText::new("mm").font(theme::font(9.8, W::Regular)).color(MUTED));
                     let r = ui.add(egui::TextEdit::singleline(&mut thick).hint_text(auto_s.clone()).desired_width(46.0).font(theme::font(10.0, W::Regular)).margin(vec2(5.0, 3.0)));
                     if r.lost_focus() {
+                        thick = crate::calcnum::resolve(&thick);
                         thick_done = true;
                     }
                     ui.label(RichText::new(tx.t("sim.thick")).font(theme::font(9.8, W::Regular)).color(MUTED)).on_hover_text(tx.t("sim.thickTip"));

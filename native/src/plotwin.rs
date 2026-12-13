@@ -557,6 +557,7 @@ impl App {
                     *b = js_string(&s[key]);
                 }
                 let r = ui.add(egui::TextEdit::singleline(b).id(eid).desired_width(80.0));
+                crate::calcnum::leave(b, &r);
                 if r.lost_focus() && *b != js_string(&s[key]) {
                     sets.push((key, field_num(b)));
                 }

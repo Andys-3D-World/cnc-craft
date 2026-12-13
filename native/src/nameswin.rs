@@ -84,7 +84,8 @@ impl NamesWin {
                         let r = ui.add(egui::TextEdit::singleline(e).desired_width(110.0));
                         // wie „change“ am Zahlenfeld: beim Verlassen übernehmen, wenn es eine Zahl ist
                         if r.lost_focus() {
-                            if let Ok(v) = e.trim().parse::<f64>() {
+                            if let Some(v) = crate::calcnum::work(e, &self.list).filter(|w| w.0.is_none()).map(|w| w.1) {
+                                *e = crate::calc::field_text(v);
                                 if remember(&mut self.list, &k, v) {
                                     changed = true;
                                 }

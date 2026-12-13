@@ -444,7 +444,7 @@ impl SerialWin {
                     act = Act::Close;
                 }
                 let n = total(&o, self.csv.as_ref());
-                if ui.add_enabled(n >= 1.0, egui::Button::new(format!("✔ {}", tx.t("ser.create")))).clicked() {
+                if ui.add_enabled(n >= 1.0, egui::Button::new(format!("✓ {}", tx.t("ser.create")))).clicked() {
                     act = Act::Create(o, n);
                 }
             });

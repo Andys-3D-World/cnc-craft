@@ -299,7 +299,7 @@ impl App {
                                 }
                             });
                             let r = ui.add_enabled(g.kind != "skip", egui::TextEdit::singleline(&mut g.text).desired_width(64.0));
-                            if r.changed() {
+                            if crate::calcnum::live(&mut g.text, &r).is_some() {
                                 changed = true;
                             }
                             ui.label(egui::RichText::new("mm").color(MUTED));
