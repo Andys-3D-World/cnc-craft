@@ -8780,5 +8780,6 @@
   "nat.prog.gridStep": "Separación de la cuadrícula",
   "nat.prog.note": "Los cambios aquí solo valen para la versión de prueba (su propio archivo trial-settings.json): los ajustes de la aplicación normal no cambian.",
   "nat.yes": "Sí",
-  "nat.m3d.noStep": "La aplicación convierte los archivos STEP con OpenCascade dentro de su vista web; la versión de prueba no la tiene. Guarda el modelo como STL o 3MF, o ábrelo en CNC Craft."
+  "nat.m3d.noStep": "La aplicación convierte los archivos STEP con OpenCascade dentro de su vista web; la versión de prueba no la tiene. Guarda el modelo como STL o 3MF, o ábrelo en CNC Craft.",
+  "nat.two.noBack": "La aplicación de prueba muestra siempre la cara delantera. La trasera aparece tenue y reflejada debajo; las formas llegan allí con «Copiar» o «Mover»."
 }

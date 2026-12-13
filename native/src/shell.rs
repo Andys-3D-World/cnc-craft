@@ -496,11 +496,11 @@ impl App {
     /// Befehl aus einer Leiste oder Liste
     /// Befehl im Probestück schon bedienbar?
     pub(crate) fn works(&self, name: &str) -> bool {
-        WORKING.contains(&name) || self.gens.has(name) || crate::editwin::WORKS.contains(&name) || crate::extras::WORKS.contains(&name) || crate::a9::works(name) || crate::a9b::works(name)
+        WORKING.contains(&name) || self.gens.has(name) || crate::editwin::WORKS.contains(&name) || crate::extras::WORKS.contains(&name) || crate::a9::works(name) || crate::a9b::works(name) || crate::a6b::works(name)
     }
 
     pub(crate) fn command(&mut self, name: &str) {
-        if self.a2_own(name) || self.gens.open(name) || self.edit_command(name) || self.extras_command(name) || self.a9_command(name) || self.a9b_command(name) {
+        if self.a2_own(name) || self.gens.open(name) || self.edit_command(name) || self.extras_command(name) || self.a9_command(name) || self.a9b_command(name) || self.a6b_command(name) {
             return;
         }
         match name {
@@ -671,7 +671,9 @@ impl App {
         x += 30.0;
         ui.allocate_rect(r3, Sense::hover()).on_hover_text(self.not_yet("d3.tip"));
         p.text(r3.center(), Align2::CENTER_CENTER, "3D", theme::font(10.14, W::Bold), TEXT.gamma_multiply(0.35));
-        btn(self, ui, &mut x, "extrude3d", "tip.cmd.extrude", false, false);
+        if btn(self, ui, &mut x, "extrude3d", "tip.cmd.extrude", has_sel, false).clicked() {
+            self.command("extrude");
+        }
         if btn(self, ui, &mut x, "placeFree", "stock.placeTip", has_sel, false).clicked() {
             self.command("placeFree");
         }
@@ -1060,6 +1062,7 @@ impl App {
                 }
             }
         }
+        self.two_overlay(&p, vr);
         self.link_overlay(&p, vr);
         self.reimport_overlay(&p, vr);
         self.seam_overlay(&p, vr);

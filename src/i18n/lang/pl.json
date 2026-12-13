@@ -8780,5 +8780,6 @@
   "nat.prog.gridStep": "Odstęp siatki",
   "nat.prog.note": "Zmiany tutaj dotyczą tylko wersji próbnej (własny plik trial-settings.json) – ustawienia zwykłej aplikacji pozostają bez zmian.",
   "nat.yes": "Tak",
-  "nat.m3d.noStep": "Aplikacja przelicza pliki STEP za pomocą OpenCascade w widoku WWW – wersja próbna go nie ma. Zapisz model jako STL lub 3MF albo otwórz go w CNC Craft."
+  "nat.m3d.noStep": "Aplikacja przelicza pliki STEP za pomocą OpenCascade w widoku WWW – wersja próbna go nie ma. Zapisz model jako STL lub 3MF albo otwórz go w CNC Craft.",
+  "nat.two.noBack": "Wersja próbna zawsze pokazuje przód. Tył leży blado i w lustrzanym odbiciu pod spodem; kształty trafiają tam przez „Kopiuj” lub „Przenieś”."
 }

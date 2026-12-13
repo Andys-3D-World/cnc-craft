@@ -8780,5 +8780,6 @@
   "nat.prog.gridStep": "Rasterafstand",
   "nat.prog.note": "Wijzigingen hier gelden alleen voor de proefversie (eigen bestand trial-settings.json) – de instellingen van de normale app blijven zoals ze zijn.",
   "nat.yes": "Ja",
-  "nat.m3d.noStep": "De app zet STEP-bestanden om met OpenCascade in zijn webweergave – de proefversie heeft die niet. Sla het model op als STL of 3MF, of open het in CNC Craft."
+  "nat.m3d.noStep": "De app zet STEP-bestanden om met OpenCascade in zijn webweergave – de proefversie heeft die niet. Sla het model op als STL of 3MF, of open het in CNC Craft.",
+  "nat.two.noBack": "De proefversie toont altijd de voorkant. De achterkant ligt vaag en gespiegeld eronder; vormen komen daar met ‘Kopiëren’ of ‘Verplaatsen’."
 }

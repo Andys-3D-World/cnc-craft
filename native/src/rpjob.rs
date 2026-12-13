@@ -327,9 +327,12 @@ impl App {
 
     pub(crate) fn rp_job_material(&mut self, ui: &mut egui::Ui) {
         let mode = self.project.bed_mode(self.project.active).to_string();
-        // Rohteil (rpstock.rs); Positionen an der Maschine und zweiseitiges Fräsen fehlen noch
+        // Rohteil (rpstock.rs), zweiseitig fräsen (twowin.rs); Positionen an der Maschine fehlen noch
         if mode != "lathe" && mode != "plotter" {
             self.rp_stock(ui, &mode);
+        }
+        if mode == "mill" {
+            self.two_section(ui);
         }
         self.note_box(ui, &self.tx.t("nat.notYet"));
         if mode == "plasma" || mode == "lathe" || mode == "plotter" {
