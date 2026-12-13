@@ -8785,5 +8785,7 @@
   "nat.pr.mapApp": "De hoogtekaart (de plaat op veel punten aftasten) zit nog niet in de proefapp – gebruik daarvoor de normale app.",
   "nat.camz.noPicture": "Camerabeeld, dradenkruis en de meetassistent ontbreken nog in de proefapp. Vul hier de camera-offset in (of meet hem in de normale app) – dan kan het nulpunt worden gezet.",
   "nat.camz.unsafe": "Camera-nulpunt: niet verplaatst – het plan zou Z omlaag of Z zijwaarts hebben bewogen.",
-  "nat.two.noBack": "De proefversie toont altijd de voorkant. De achterkant ligt vaag en gespiegeld eronder; vormen komen daar met ‘Kopiëren’ of ‘Verplaatsen’."
+  "nat.two.noBack": "De proefversie toont altijd de voorkant. De achterkant ligt vaag en gespiegeld eronder; vormen komen daar met ‘Kopiëren’ of ‘Verplaatsen’.",
+  "nat.tc.rackOff": "[Job] Niet gestart: in de app is het gereedschapsmagazijn ingeschakeld en het programma wisselt in regel {n} van gereedschap ({line}). De proefversie bestuurt geen magazijn – start deze job in de normale app of schakel het magazijn daar uit.",
+  "nat.tc.noMagazine": "Gereedschapsmagazijn (M64/M65): alleen in de normale app. De proefversie begeleidt het wisselen met de hand, met vaste sensor en met tastplaat."
 }

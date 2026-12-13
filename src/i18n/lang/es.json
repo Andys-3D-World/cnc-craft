@@ -8785,5 +8785,7 @@
   "nat.pr.mapApp": "El mapa de alturas (palpar la placa en muchos puntos) aún no está en la aplicación de prueba – use la aplicación normal.",
   "nat.camz.noPicture": "La imagen de la cámara, la cruz y el asistente de medición aún no están en la aplicación de prueba. Introduzca aquí el desplazamiento de la cámara (o mídalo en la aplicación normal) – así se puede fijar el cero.",
   "nat.camz.unsafe": "Cero de cámara: no se ha movido – el plan habría bajado Z o movido Z de lado.",
-  "nat.two.noBack": "La aplicación de prueba muestra siempre la cara delantera. La trasera aparece tenue y reflejada debajo; las formas llegan allí con «Copiar» o «Mover»."
+  "nat.two.noBack": "La aplicación de prueba muestra siempre la cara delantera. La trasera aparece tenue y reflejada debajo; las formas llegan allí con «Copiar» o «Mover».",
+  "nat.tc.rackOff": "[Trabajo] No iniciado: el almacén de herramientas está activado en la aplicación y el programa cambia de herramienta en la línea {n} ({line}). La versión de prueba no maneja almacenes: inicie este trabajo en la aplicación normal o desactive allí el almacén.",
+  "nat.tc.noMagazine": "Almacén de herramientas (M64/M65): solo en la aplicación normal. La versión de prueba guía el cambio manual, con sensor fijo y con placa de palpado."
 }

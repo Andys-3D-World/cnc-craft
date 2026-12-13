@@ -67,6 +67,8 @@ pub struct Sim {
     pub settings: String,
     homing: Option<Instant>,
     out: Vec<String>,
+    /// Programm-Zustand für $G: Spindel ("M5", "M3", "M4"), Drehzahl, Kühlung an (M8)
+    spin: (&'static str, f64, bool),
 }
 
 impl Sim {
@@ -141,7 +143,9 @@ impl Sim {
             "$$" => return format!("{}ok\r\n", self.settings),
             "$G" => {
                 let d = if self.abs { "G90" } else { "G91" };
-                return format!("[GC:G0 G5{} G17 G21 {d} G94 M5 M9 T0 F0 S0]\r\nok\r\n", 4 + self.wcs);
+                let (m, sp, cool) = self.spin;
+                let c = if cool { "M8" } else { "M9" };
+                return format!("[GC:G0 G5{} G17 G21 {d} G94 {m} {c} T0 F0 S{sp}]\r\nok\r\n", 4 + self.wcs);
             }
             "$X" => {
                 if self.state == "Alarm" {
@@ -169,6 +173,21 @@ impl Sim {
             })
             .collect();
         let g = |n: f64| words.iter().any(|(a, v)| *a == 'G' && (*v - n).abs() < 1e-9);
+        let mw = |n: f64| words.iter().any(|(a, v)| *a == 'M' && (*v - n).abs() < 1e-9);
+        if let Some((_, v)) = words.iter().find(|(a, _)| *a == 'S') {
+            self.spin.1 = *v;
+        }
+        for (n, m) in [(3.0, "M3"), (4.0, "M4"), (5.0, "M5")] {
+            if mw(n) {
+                self.spin.0 = m;
+            }
+        }
+        if mw(8.0) {
+            self.spin.2 = true;
+        }
+        if mw(9.0) {
+            self.spin.2 = false;
+        }
         if let Some(w) = (54..=59).find(|n| g(*n as f64)) {
             self.wcs = w - 54;
         }
@@ -247,6 +266,7 @@ impl Board {
             settings: "$22=1\r\n$23=0\r\n$27=1.000\r\n$32=0\r\n$130=300.000\r\n$131=200.000\r\n$132=80.000\r\n".into(),
             homing: None,
             out: vec![],
+            spin: ("M5", 0.0, false),
         }));
         let (lg, sm) = (log.clone(), sim.clone());
         std::thread::spawn(move || {

@@ -73,6 +73,7 @@ impl App {
     pub fn start_click(&mut self) {
         let print = run::fingerprint(&self.project);
         let checklist = Settings::load().get(run::CHECKLIST_KEY);
+        self.runner.rack_on = self.rack_on_now();
         let out = self.runner.click(&mut self.link, &print, checklist, Instant::now(), &self.tx);
         self.log_all(out);
     }

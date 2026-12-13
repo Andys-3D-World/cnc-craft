@@ -217,7 +217,7 @@ fn zones_of(list: &[Value]) -> Vec<sheetpage::Zone> {
 /// Überschreitungen der Verfahrwege (limit_report): nur mit verbundener Maschine
 fn limit_report(lines: &[String], m: &Machine, tx: &Texts) -> Vec<String> {
     let Some(settings) = m.settings else { return vec![] };
-    let here = crate::run::Here { settings, mpos: m.mpos, wpos: m.wpos, home_lost: m.home_lost };
+    let here = crate::run::Here { settings, mpos: m.mpos, wpos: m.wpos, home_lost: m.home_lost, wcs: String::new() };
     let (start, env) = crate::run::limit_inputs(&here);
     let ext = softlimits::scan_job_extents(lines, &start);
     let res = softlimits::check_limits(&ext, &env);

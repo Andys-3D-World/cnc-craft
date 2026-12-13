@@ -8785,5 +8785,7 @@
   "nat.pr.mapApp": "Die Höhenkarte (Platte an vielen Punkten antasten) gibt es im Probestück noch nicht – dafür bitte die normale App nehmen.",
   "nat.camz.noPicture": "Kamerabild, Fadenkreuz und der Assistent zum Einmessen fehlen im Probestück noch. Den Kamera-Versatz hier eintragen (oder in der normalen App einmessen) – damit lässt sich der Nullpunkt setzen.",
   "nat.camz.unsafe": "Kamera-Nullpunkt: nicht gefahren – der Plan hätte Z gesenkt oder seitwärts Z bewegt.",
-  "nat.two.noBack": "Das Probestück zeigt immer die Vorderseite. Die Rückseite liegt blass und gespiegelt darunter; Formen kommen mit „Kopieren“ oder „Verschieben“ dorthin."
+  "nat.two.noBack": "Das Probestück zeigt immer die Vorderseite. Die Rückseite liegt blass und gespiegelt darunter; Formen kommen mit „Kopieren“ oder „Verschieben“ dorthin.",
+  "nat.tc.rackOff": "[Job] Nicht gestartet: In der App ist das Werkzeugmagazin eingeschaltet, und das Programm wechselt in Zeile {n} das Werkzeug ({line}). Das Probestück fährt kein Magazin – bitte den Job in der normalen App starten oder das Magazin dort ausschalten.",
+  "nat.tc.noMagazine": "Werkzeugmagazin (M64/M65): nur in der normalen App. Das Probestück führt durch den Wechsel von Hand, mit festem Sensor und mit Tastplatte."
 }

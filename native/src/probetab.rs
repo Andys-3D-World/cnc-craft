@@ -117,7 +117,7 @@ impl Default for ProbeUi {
 
 impl ProbeUi {
     /// Einstellungen der App lesen (einmal; Änderungen des Probestücks liegen darüber)
-    fn load(&mut self) {
+    pub(crate) fn load(&mut self) {
         if self.loaded {
             return;
         }
@@ -241,7 +241,7 @@ impl App {
             self.log(self.tx.t("pr.grblOnly"));
             return false;
         }
-        if self.probe.busy() || self.link.has_job() || self.runner.busy() {
+        if self.probe.busy() || self.link.has_job() || self.runner.busy() || self.tc.busy() {
             self.log(self.tx.t("sp.jobRunning"));
             return false;
         }
@@ -456,6 +456,8 @@ impl App {
         small(ui, self.tx.t("nat.pr.mapApp"), MUTED);
         ui.add_space(8.0);
         self.xy_section(ui);
+        ui.add_space(8.0);
+        self.tc_section(ui);
         ui.add_space(6.0);
         let w = ui.available_width();
         let g = ui.painter().layout(self.tx.t("nat.machUntested"), theme::font(9.8, W::Regular), WARNING, w - 20.0);
@@ -521,7 +523,7 @@ impl App {
         }
     }
 
-    fn probe_save(&mut self) {
+    pub(crate) fn probe_save(&mut self) {
         if let Err(e) = store(PROBE_KEY, self.probe.set.to_json()) {
             self.log(format!("{} {e}", self.tx.t("log.error")));
         }

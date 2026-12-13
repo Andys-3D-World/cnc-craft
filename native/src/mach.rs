@@ -130,6 +130,10 @@ pub struct Link {
     pub probing: Arc<AtomicBool>,
     /// zuletzt beendeter Job: (bestätigte Zeilen, alle) – für die Anzeige danach
     pub last_done: Option<(usize, usize)>,
+    /// der zuletzt beendete Job wurde abgebrochen (Fortsetzen schlägt dann die Zeile davor vor)
+    pub last_aborted: bool,
+    /// der Job steht an einem Werkzeugwechsel (M6/M0/M1; machine-job-toolchange): Hinweis, Werkzeug, M6? – tcio.rs holt ihn
+    pub tool_change: Option<(String, Option<u32>, bool)>,
 }
 
 impl Default for Link {
@@ -157,6 +161,8 @@ impl Default for Link {
             watch: Arc::new(Watch::default()),
             probing: Arc::new(AtomicBool::new(false)),
             last_done: None,
+            last_aborted: false,
+            tool_change: None,
         }
     }
 }
@@ -365,10 +371,21 @@ impl Link {
                     let n = v["index"].as_u64().map(|i| (i + 1).to_string()).unwrap_or_else(|| "?".into());
                     out.push(tx.tv("m.jobError", &[("n", n), ("line", line), ("code", num(&v["code"])), ("text", err_text(&v["code"]))]));
                 }
+                "machine-job-toolchange" => {
+                    if let Some(j) = self.job.as_mut() {
+                        j.paused = true;
+                    }
+                    let note: String = v["note"].as_str().unwrap_or("").chars().take(200).collect();
+                    out.push(tx.tv("stream.toolChange", &[("note", note.clone())]));
+                    let tool = v["tool"].as_u64().map(|t| t.min(9999) as u32);
+                    self.tool_change = Some((note, tool, v["m6"].as_bool() == Some(true)));
+                }
                 "machine-job-done" => {
                     self.job = None;
+                    self.tool_change = None;
                     let n = |k: &str| v[k].as_u64().unwrap_or(0) as usize;
                     self.last_done = Some((n("acked"), n("total")));
+                    self.last_aborted = v["aborted"].as_bool() == Some(true);
                     if v["aborted"].as_bool() == Some(true) {
                         let r = format!("m.reason.{}", v["reason"].as_str().unwrap_or("stopped"));
                         let reason = if tx.has_key(&r) { tx.t(&r) } else { v["reason"].as_str().unwrap_or("").chars().take(40).collect() };

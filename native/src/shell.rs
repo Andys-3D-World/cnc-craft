@@ -1280,6 +1280,8 @@ impl App {
                 "plotsend" => blocked.is_none(),
                 "rocket" => true,
                 "play" => blocked.is_none(),
+                // Fortsetzen ab einer Zeile: mit geladenem Job, solange keiner läuft (das Fenster prüft den Rest)
+                "next" => self.runner.job.is_some() && !self.runner.busy() && self.link.job.is_none() && !self.link.has_job(),
                 _ => false,
             };
             let shown_icon = if icon == "plotsend" { "play" } else { icon };
@@ -1297,6 +1299,7 @@ impl App {
                         "plotsend" => self.plot_send_click(),
                         "pause" => self.machine_pause(),
                         "rocket" => self.to_machine(),
+                        "next" => self.resume_click(),
                         _ => self.start_click(),
                     }
                 }

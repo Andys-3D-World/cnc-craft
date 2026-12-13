@@ -308,6 +308,10 @@ mod stencilbridge;
 #[path = "../../src-tauri/src/cycles.rs"]
 #[allow(dead_code)]
 mod cycles;
+// Job fortsetzen ab einer Zeile (run.rs, runui.rs): Vorspann und Sprungmarken
+#[path = "../../src-tauri/src/jobresume.rs"]
+#[allow(dead_code)]
+mod jobresume;
 #[path = "../../src-tauri/src/softlimits.rs"]
 #[allow(dead_code)]
 mod softlimits;
@@ -634,6 +638,12 @@ mod cameraoffset;
 mod zerohome;
 mod probeio;
 mod probetab;
+// Werkzeugwechsel während eines Jobs (tcio.rs Ablauf, tctab.rs Fenster und Einstellungen)
+mod tcio;
+mod tctab;
+#[path = "../../src-wasm/toolnote.rs"]
+#[allow(dead_code)]
+mod toolnote;
 #[cfg(test)]
 mod fakegrbl;
 mod jobtab;
@@ -653,6 +663,7 @@ mod natstore;
 mod project;
 mod run;
 mod runui;
+mod resumeui;
 mod settings;
 mod shell;
 mod sim3d;
@@ -704,7 +715,7 @@ pub const KEYS: &[&str] = &[
     "nat.saved", "nat.errOpen", "nat.errSave", "nat.lang", "nat.notYet", "nat.machUntested", "nat.pr.limits", "nat.pr.mapApp", "nat.camz.noPicture", "nat.camz.unsafe",
     "nat.gc.refuse", "nat.gc.settings", "nat.gc.noSettings",
     "nat.gc.badSettings",
-    "nat.run.reload", "nat.run.grblOnly", "nat.run.notIdle", "nat.run.toolChange", "nat.run.limitsApp",
+    "nat.run.reload", "nat.run.grblOnly", "nat.run.notIdle", "nat.run.toolChange", "nat.run.limitsApp", "nat.tc.rackOff", "nat.tc.noMagazine",
     "nat.lib.note", "nat.lib.reset", "nat.lib.resetTip", "nat.lib.saveErr", "nat.setup.hwTip", "nat.setup.note",
     "nat.img.tooBig", "nat.img.broken",
     "nat.rlf.preview", "nat.c3d.sim", "nat.c3d.simTip",
@@ -772,6 +783,8 @@ struct App {
     runner: run::Runner,
     /// Antasten, X/Y antasten, Nullpunkte (probetab.rs)
     probe: probetab::ProbeUi,
+    /// Werkzeugwechsel (tctab.rs)
+    tc: tctab::TcUi,
     /// Seite „Bibliothek“ (libtab.rs)
     lib: libtab::LibTab,
     /// Seite „Einrichten“ (setuptab.rs)
@@ -843,6 +856,7 @@ impl App {
             text: textwin::TextWin::default(),
             runner: run::Runner::default(),
             probe: probetab::ProbeUi::default(),
+            tc: tctab::TcUi::default(),
             lib: libtab::LibTab::default(),
             setup: setuptab::SetupTab::default(),
             iw: imgwin::ImgWin::default(),
@@ -1116,6 +1130,7 @@ impl eframe::App for App {
         let ctx = ui.ctx().clone();
         self.machine_poll();
         self.probe_poll(&ctx);
+        self.tc_poll(&ctx);
         if let Some(c) = frame.info().cpu_usage {
             self.frame_ms = self.frame_ms * 0.8 + c * 1000.0 * 0.2;
         }
@@ -1172,6 +1187,7 @@ impl eframe::App for App {
         self.mw_window(&ctx);
         // Start in Vorbereitung: Antwort auf $$ abwarten, Checkliste zeigen (run.rs, runui.rs)
         self.run_frame(&ctx);
+        self.resume_frame(&ctx);
         // zuletzt: helles Thema färbt alles Gemalte um (a2.rs, lighttheme.rs)
         self.a2_windows(&ctx);
         self.bench_step(&ctx, frame);

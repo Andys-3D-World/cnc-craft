@@ -15,9 +15,13 @@
 //!  6. Alarm → m.unlockFirst
 //!  7. nicht im Stillstand → nat.run.notIdle (nur im Probestück: so sind die Einstellungen immer frisch gelesen)
 //!     – hier wird `$$` geschickt; weiter geht es in späteren Bildern, sobald das „ok“ da ist (höchstens READ_WAIT) –
+//!  7b. Koordinatensystem frisch lesen ($G) und die Wahl des Nutzers wieder einstellen (ensureWcsForJob, wcssync.rs):
+//!      gewählt, aber nicht sicher eingestellt → wcs.notSure; anderes als G54 → Hinweis wcs.jobIn (eigener Faden,
+//!      wcs_sync in probeio.rs)
 //!  8. Laser-Modus ($32=1) an Fräse/Drehbank mit M3/M4 → stream.laserModeMill
 //!  9. A-Achse an einer Steuerung ohne A (Ruida/K40/Marlin; bei GRBL nie) → rot.aBlocked
-//! 10. Werkzeugwechsel oder Programmhalt (M6, M0, M1) → nat.run.toolChange (das Probestück kann keinen Wechsel)
+//! 10. Werkzeugwechsel (M6, M0/M1): der Job hält dort an, tcio.rs/tctab.rs führen durch den Wechsel (wie die App).
+//!     Nur ein Magazin (in der App eingeschaltet, M6 im Job) fährt das Probestück nicht → nat.tc.rackOff
 //! 11. Maschinengrenzen (softlimits.rs, Eingaben wie src-ui/startchkw.rs): drüber → ⛔ lim.blocked, kein „Trotzdem
 //!     starten“; nicht prüfbar → ⚠-Hinweise, Start erlaubt
 //! 12. Start-Checkliste (wie src-ui/startlist.rs; Einstellung cnc_craft_start_checklist = "0" → aus)
@@ -33,8 +37,11 @@ use crate::softlimits::{self, LimitEnv, LimitOver, ScanStart};
 use crate::spindlestart;
 use crate::texts::Texts;
 use crate::cycles;
+use crate::jobresume;
 use serde_json::{json, Value};
 use std::collections::HashMap;
+use std::sync::mpsc::{channel, Receiver};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 /// so lange wartet der Start auf die Antwort auf `$$`; danach gelten fehlende Werte als unbekannt
@@ -111,6 +118,12 @@ pub struct Loaded {
     pub send: Vec<String>,
     /// Zeichnung beim Laden (fingerprint); leer = aus einer Datei geladen (gehört zu keiner Zeichnung)
     pub print: String,
+    /// Umrichter über M8 (Fräse) – Fortsetzen passt den Vorspann daran an (spindlew::resume_pre)
+    pub spin: spindlestart::Setting,
+    /// Bohrzyklen umgewandelt: zu jeder gesendeten Zeile ihre Original-Zeile (cycles.rs `origin`), sonst None
+    pub origin: Option<Vec<usize>>,
+    /// Sprungmarken „(--- Name ---)“: (Zeile 0-basiert, Name) – nur Zeilen im Job (resume_marks, jr_load_text)
+    pub marks: Vec<(usize, String)>,
 }
 
 impl Loaded {
@@ -248,6 +261,7 @@ pub fn a_axis_refused(protocol: &str, lines: &[String]) -> Option<&'static str> 
 /// Erste Zeile, an der machine.rs für einen Werkzeugwechsel anhalten würde (M6 irgendwo, M0/M1 allein; Kommentare
 /// zählen nicht – grbl::clean_line/is_tool_change). Die App fragt dort den Wechsel ab und lässt Z neu messen
 /// (src-ui/tcflow.rs); das Probestück kann das nicht, also startet es so ein Programm nicht.
+#[cfg(test)]
 pub fn tool_change_at(lines: &[String]) -> Option<(usize, &str)> {
     lines.iter().enumerate().find(|(_, l)| grbl::clean_line(l).is_some_and(|c| grbl::is_tool_change(&c))).map(|(i, l)| (i, l.as_str()))
 }
@@ -332,9 +346,6 @@ pub fn before_limits(f: &Facts, tx: &Texts) -> Verdict {
     if let Some(fw) = a_axis_refused(PROTOCOL, &job.lines) {
         return no(tx.tv("rot.aBlocked", &[("fw", fw.to_string())]));
     }
-    if let Some((i, line)) = tool_change_at(&job.send) {
-        return no(tx.tv("nat.run.toolChange", &[("n", (i + 1).to_string()), ("line", line.chars().take(80).collect())]));
-    }
     Verdict::Go
 }
 
@@ -347,11 +358,13 @@ pub struct Here<'a> {
     pub wpos: Option<[f64; 3]>,
     /// nach einem Alarm (homeState "lost")
     pub home_lost: bool,
+    /// aktives Koordinatensystem laut $G ("" = unbekannt), wie machine.wcs in startchkw.rs
+    pub wcs: String,
 }
 
 impl<'a> Here<'a> {
     pub fn of(link: &'a Link) -> Self {
-        Here { settings: &link.settings, mpos: link.mpos, wpos: link.wpos, home_lost: link.home_lost() }
+        Here { settings: &link.settings, mpos: link.mpos, wpos: link.wpos, home_lost: link.home_lost(), wcs: link.watch.wcs().0 }
     }
 }
 
@@ -365,14 +378,14 @@ fn int32(x: f64) -> i32 {
 }
 
 /// Eingaben für softlimits.rs wie `inputs` in src-ui/startchkw.rs: parseFloat der Einstellungen (fehlt = NaN), WCO aus
-/// Maschinen- minus Werkstück-Lage, referenziert = $22 Bit 0 und kein Alarm seitdem. Aktives Koordinatensystem: unbekannt
-/// (das Probestück liest $G nicht) – ein G54…G59 im Job macht die Fahrten danach „nicht geprüft“. Keine Drehachse.
+/// Maschinen- minus Werkstück-Lage, referenziert = $22 Bit 0 und kein Alarm seitdem, aktives Koordinatensystem wie
+/// zuletzt mit $G gelesen ("" = unbekannt: ein G54…G59 im Job macht die Fahrten danach „nicht geprüft“). Keine Drehachse.
 pub fn limit_inputs(h: &Here) -> (ScanStart, LimitEnv) {
     let snum = |k: &str| parse_float(h.settings.get(k).map_or("", String::as_str));
     let three = |p: Option<[f64; 3]>| p.map_or(vec![f64::NAN; 3], |a| a.to_vec());
     let (mpos, wpos) = (three(h.mpos), three(h.wpos));
     let wco: Vec<f64> = (0..3).map(|i| mpos[i] - wpos[i]).collect();
-    let start = ScanStart { wpos: h.wpos.map(|w| w.to_vec()), wco: Some(wco), active_wcs: None };
+    let start = ScanStart { wpos: h.wpos.map(|w| w.to_vec()), wco: Some(wco), active_wcs: Some(h.wcs.clone()) };
     let env = LimitEnv {
         travel: vec![snum("$130"), snum("$131"), snum("$132")],
         home_dir_mask: int32(snum("$23")) as i64,
@@ -451,6 +464,8 @@ pub fn checklist(kind: &str, setting: Option<&str>) -> Option<&'static [&'static
 pub enum Phase {
     /// `$$` ist unterwegs (Nummer der Zeile); weiter, wenn die Antwort da ist oder die Zeit um ist
     Reading { id: u64, until: Instant },
+    /// Koordinatensystem wird gelesen (und, falls nötig, wieder eingestellt) – im eigenen Faden
+    Wcs,
     /// Start-Checkliste offen: ein Haken je Punkt
     Checklist { kind: String, ticks: Vec<bool> },
     /// Drehbank: die Sicherheitsfrage ist offen (latheStartOk der App) – erst nach „Ja“ wird `$$` gelesen
@@ -467,6 +482,8 @@ pub struct Pending {
     /// Einstellung der App zur Checkliste (beim Klick gelesen)
     pub checklist: Option<String>,
     pub phase: Phase,
+    /// Fortsetzen ab dieser Zeile (0-basiert, Zeilen wie geladen); 0 = von vorn
+    pub from: usize,
 }
 
 #[derive(Debug, PartialEq)]
@@ -485,6 +502,7 @@ impl Pending {
         }
         match &self.phase {
             Phase::Reading { until, .. } if answered || now >= *until => Next::Go,
+            Phase::Wcs if answered => Next::Go,
             _ => Next::Wait,
         }
     }
@@ -517,6 +535,21 @@ fn why(e: &str, tx: &Texts) -> String {
     }
 }
 
+/// Koordinatensystem-Abgleich vor dem Start (Faden mit wcs_sync)
+struct WcsRun {
+    rx: Receiver<String>,
+    h: JoinHandle<bool>,
+}
+
+/// Vor dem Start (wcs_ensure_for_job): true = System bekannt und passt (oder nie gewählt). (gelesen, gewählt) wie
+/// machine.wcs / machine.wcsWanted
+pub fn wcs_ensure(have: &str, want: &str, tx: &Texts) -> Result<Option<String>, String> {
+    if !want.is_empty() && have != want {
+        return Err(tx.tv("wcs.notSure", &[("w", want.to_string())]));
+    }
+    Ok((!have.is_empty() && have != "G54").then(|| tx.tv("wcs.jobIn", &[("w", have.to_string())])))
+}
+
 /// Der geladene Job und ein Start, der vorbereitet wird. Gibt jeweils die Zeilen für die Konsole zurück.
 #[derive(Default)]
 pub struct Runner {
@@ -525,6 +558,120 @@ pub struct Runner {
     /// Kennung des zuletzt gestarteten Jobs (Anzeige danach)
     pub started: Option<u64>,
     next: u64,
+    wcs: Option<WcsRun>,
+    /// zum laufenden/letzten Job: Original-Zeile jeder gesendeten Zeile (Fortsetzen, Bohrzyklen), sonst None
+    sent_origin: Option<Vec<usize>>,
+    /// Fenster „Job fortsetzen“ (offen = Some)
+    pub resume: Option<ResumeDlg>,
+    /// Werkzeugmagazin der App eingeschaltet (rackOn): Jobs mit M6 startet das Probestück dann nicht
+    pub rack_on: bool,
+}
+
+/// Erste Zeile mit M6 (Werkzeugwechsel fürs Magazin), wenn ein Magazin an ist und der Job eine Fräse ist
+pub fn rack_refused(job: &Loaded, rack_on: bool, tx: &Texts) -> Option<String> {
+    if !rack_on || job.mode != "mill" {
+        return None;
+    }
+    let (i, l) = job.send.iter().enumerate().find(|(_, l)| grbl::clean_line(l).is_some_and(|c| grbl::is_m6(&c)))?;
+    Some(tx.tv("nat.tc.rackOff", &[("n", (i + 1).to_string()), ("line", l.chars().take(80).collect())]))
+}
+
+// ------------------------------------------------------------------ Fenster „Job fortsetzen“ (src-ui/resh.rs)
+
+/// so viele Zeilen vor der zuletzt bestätigten Zeile beginnen (GRBL bestätigt schon, was im Puffer liegt)
+pub const RESUME_BACK: usize = 20;
+
+/// Zustand des Fensters „Job fortsetzen“
+#[derive(Debug, Clone, PartialEq)]
+pub struct ResumeDlg {
+    /// Startzeile, 0-basiert
+    pub line: usize,
+    /// Eingabefeld (1-basiert)
+    pub buf: String,
+    /// „kurz vor dem Abbruch“ (0-basiert)
+    pub near: Option<usize>,
+    /// abgebrochen an (wie abortLine)
+    pub abort: Option<usize>,
+    /// die Rückfrage res.confirm ist offen
+    pub ask: bool,
+    /// zuletzt berechnete Vorschau: (Zeile, Ergebnis)
+    pub preview: Option<(usize, Result<(String, Vec<String>), String>)>,
+}
+
+/// Zeile setzen wie set_line in resh.rs: gerundet, zwischen 1 und alle − 1
+pub fn resume_clamp(total: usize, n: f64) -> usize {
+    let n = if n.is_finite() { (n + 0.5).floor().max(1.0) } else { 1.0 };
+    (n as usize).min(total.saturating_sub(1))
+}
+
+/// Eingabe im Feld (1-basiert): leer, Unsinn oder 0 → Zeile 2 (wie parseFloat(v) || 2)
+pub fn resume_line_of(total: usize, raw: &str) -> usize {
+    let f = crate::importdxf::parse_float(raw.trim());
+    let n = if f.is_nan() || f == 0.0 { 2.0 } else { f };
+    resume_clamp(total, n - 1.0)
+}
+
+/// Vorschau wie update() in resh.rs: Vorspann, „→ erste Zeile“, zwei weitere, „…“ und die Warnungen (res.toolNote,
+/// res.noPos). Err = Grund (dann geht „Fortsetzen“ nicht)
+pub fn resume_preview(job: &Loaded, line: usize, wcs: &str, tx: &Texts) -> Result<(String, Vec<String>), String> {
+    let plan = jobresume::build_resume(&job.lines, line as f64, &job.mode, wcs).map_err(|(k, n)| match n {
+        Some(n) => tx.tv(k, &[("n", crate::jsmath::js_num(n))]),
+        None => tx.t(k),
+    })?;
+    let mut w = vec![];
+    if !plan.tool_note.is_empty() {
+        w.push(tx.tv("res.toolNote", &[("note", plan.tool_note.clone())]));
+    }
+    if plan.pos.0.is_none() || plan.pos.1.is_none() {
+        w.push(tx.t("res.noPos"));
+    }
+    let pre = if job.mode == "mill" && !job.spin.is_default() { spindlestart::fix_resume_pre(&plan.pre, &job.spin) } else { plan.pre };
+    let mut lines = pre;
+    lines.push(format!("→ {}", plan.rest.first().cloned().unwrap_or_default()));
+    lines.extend(plan.rest.iter().skip(1).take(2).cloned());
+    lines.push("…".into());
+    Ok((lines.join("\n"), w))
+}
+
+/// gesendete Zeilen bestätigt → fertige Original-Zeilen (orig_done in src-ui/jobrun.rs)
+fn orig_done(acked: usize, origin: &[usize], total: usize) -> usize {
+    origin.get(acked).copied().unwrap_or(total)
+}
+
+/// Was gesendet wird: der ganze Job, oder Vorspann + Rest ab `from`
+pub struct Resumed {
+    pub send: Vec<String>,
+    /// Original-Zeile jeder gesendeten Zeile
+    pub origin: Vec<usize>,
+    /// Zeilen des Vorspanns
+    pub pre: usize,
+}
+
+/// Fortsetzen wie start() in src-ui/jobrun.rs: bei umgewandelten Bohrzyklen ab der ersten neuen Zeile der gewählten
+/// Original-Zeile; Vorspann von jobresume.rs (aktives Koordinatensystem wie gelesen), bei Umrichter über M8 angepasst
+/// (spindlew::resume_pre → fix_resume_pre). Err = übersetzte Begründung
+pub fn resumed(job: &Loaded, from: usize, wcs: &str, tx: &Texts) -> Result<Resumed, String> {
+    let ident = |n: usize| -> Vec<usize> { (0..n).collect() };
+    let base_origin = job.origin.clone().unwrap_or_else(|| ident(job.send.len()));
+    if from == 0 {
+        return Ok(Resumed { send: job.send.clone(), origin: base_origin, pre: 0 });
+    }
+    let at = match &job.origin {
+        Some(o) => o.iter().position(|v| *v >= from).unwrap_or(0),
+        None => from,
+    };
+    let plan = jobresume::build_resume(&job.send, at as f64, &job.mode, wcs).map_err(|(k, n)| match n {
+        Some(n) => tx.tv(k, &[("n", crate::jsmath::js_num(n))]),
+        None => tx.t(k),
+    })?;
+    let pre = if job.mode == "mill" && !job.spin.is_default() { spindlestart::fix_resume_pre(&plan.pre, &job.spin) } else { plan.pre };
+    let mut idx: Vec<usize> = pre.iter().map(|_| at).collect();
+    idx.extend((0..plan.rest.len()).map(|i| at + i));
+    let origin = idx.iter().map(|i| base_origin.get(*i).copied().unwrap_or(job.lines.len())).collect();
+    let n = pre.len();
+    let mut send = pre;
+    send.extend(plan.rest);
+    Ok(Resumed { send, origin, pre: n })
 }
 
 impl Runner {
@@ -535,6 +682,7 @@ impl Runner {
 
     /// Vorbereiteten Start beenden – der Start-Klick zählt dann nicht mehr. true = es war einer da
     fn drop_pending(&mut self, link: &mut Link) -> bool {
+        self.wcs = None;
         let had = self.pending.take();
         if matches!(had, Some(Pending { phase: Phase::Reading { .. }, .. })) {
             link.end_read();
@@ -590,12 +738,35 @@ impl Runner {
         self.next += 1;
         out.push(tx.tv("stream.loaded", &[("n", lines.len().to_string())]));
         out.extend(notes);
-        self.job = Some(Loaded { id: self.next, name: inp.name.to_string(), mode: inp.mode.to_string(), lines, send, print: inp.print });
+        let origin = cycles::expand(&lines).ok().filter(|e| e.changed).map(|e| e.origin);
+        let marks = jobresume::resume_marks(&text)
+            .as_array()
+            .map(|a| {
+                a.iter()
+                    .filter_map(|m| Some((m["line"].as_u64()? as usize, m["label"].as_str()?.to_string())))
+                    .filter(|(l, _)| *l < lines.len())
+                    .collect()
+            })
+            .unwrap_or_default();
+        self.job = Some(Loaded { id: self.next, name: inp.name.to_string(), mode: inp.mode.to_string(), lines, send, print: inp.print, spin: inp.spin, origin, marks });
         (out, Some(text))
     }
 
     /// Klick auf Start: Schritte 1–7, dann `$$` schicken. Weiter geht es in `tick`.
     pub fn click(&mut self, link: &mut Link, print: &str, checklist: Option<String>, now: Instant, tx: &Texts) -> Vec<String> {
+        self.click_from(link, print, checklist, 0, now, tx)
+    }
+
+    /// „Fortsetzen“ (nach Klick und Rückfrage im Fenster): derselbe Start, ab Zeile `from` (0-basiert, ≥ 1) – mit
+    /// Vorspann aus jobresume.rs, ohne Checkliste (wie start() in src-ui/jobrun.rs). Drehbank: nie
+    pub fn resume_click(&mut self, link: &mut Link, print: &str, from: usize, now: Instant, tx: &Texts) -> Vec<String> {
+        if self.job.as_ref().is_some_and(|j| j.mode == "lathe") {
+            return vec![tx.t("lathe.noResume")];
+        }
+        self.click_from(link, print, None, from.max(1), now, tx)
+    }
+
+    fn click_from(&mut self, link: &mut Link, print: &str, checklist: Option<String>, from: usize, now: Instant, tx: &Texts) -> Vec<String> {
         if self.pending.is_some() {
             return vec![];
         }
@@ -603,14 +774,17 @@ impl Runner {
         if let Verdict::Refuse(l) = before_limits(&Facts::of(link, self.job.as_ref(), stale, None), tx) {
             return l;
         }
+        if let Some(m) = self.job.as_ref().and_then(|j| rack_refused(j, self.rack_on, tx)) {
+            return vec![m];
+        }
         let Some((job, lathe)) = self.job.as_ref().map(|j| (j.id, j.mode == "lathe")) else { return vec![] };
         let epoch = link.stops();
         if lathe {
             // Drehbank: vor jedem Start fragen, ob Futter, Schlüssel und Stahl sicher sind (jobrun.rs der App)
-            self.pending = Some(Pending { epoch, job, checklist, phase: Phase::LatheAsk });
+            self.pending = Some(Pending { epoch, job, checklist, phase: Phase::LatheAsk, from: 0 });
             return vec![];
         }
-        self.read_now(link, epoch, job, checklist, now, tx)
+        self.read_now(link, epoch, job, checklist, from, now, tx)
     }
 
     /// „Ja, starten“ in der Drehbank-Frage: Schritte 1–7 noch einmal, dann `$$` lesen wie bei jedem Start
@@ -624,13 +798,14 @@ impl Runner {
         if let Verdict::Refuse(l) = before_limits(&Facts::of(link, self.job.as_ref(), stale, None), tx) {
             return l;
         }
-        self.read_now(link, epoch, job, checklist, now, tx)
+        self.read_now(link, epoch, job, checklist, 0, now, tx)
     }
 
-    fn read_now(&mut self, link: &mut Link, epoch: u64, job: u64, checklist: Option<String>, now: Instant, tx: &Texts) -> Vec<String> {
+    #[allow(clippy::too_many_arguments)]
+    fn read_now(&mut self, link: &mut Link, epoch: u64, job: u64, checklist: Option<String>, from: usize, now: Instant, tx: &Texts) -> Vec<String> {
         match link.read_settings() {
             Ok(id) => {
-                self.pending = Some(Pending { epoch, job, checklist, phase: Phase::Reading { id, until: now + READ_WAIT } });
+                self.pending = Some(Pending { epoch, job, checklist, phase: Phase::Reading { id, until: now + READ_WAIT }, from });
                 vec![]
             }
             Err(e) => vec![tx.tv("m.jobStartFailed", &[("e", why(&e, tx))])],
@@ -642,6 +817,7 @@ impl Runner {
         let Some(p) = &self.pending else { return vec![] };
         let answered = match p.phase {
             Phase::Reading { id, .. } => link.settings_answered(id),
+            Phase::Wcs => self.wcs.as_ref().is_none_or(|w| w.h.is_finished()),
             Phase::Checklist { .. } | Phase::LatheAsk => false,
         };
         match p.tick(now, link.stops(), self.job.as_ref().map(|j| j.id), link.connected(), answered) {
@@ -657,11 +833,53 @@ impl Runner {
                 }
             }
             Next::Go => {
-                link.end_read();
                 let Some(p) = self.pending.take() else { return vec![] };
-                self.after_read(link, p, &print(), tx)
+                if let Phase::Reading { .. } = p.phase {
+                    link.end_read();
+                    return self.wcs_start(link, p, tx);
+                }
+                // Koordinatensystem gelesen: was der Abgleich meldete, dann prüfen
+                let mut out = vec![];
+                if let Some(w) = self.wcs.take() {
+                    let _ = w.h.join();
+                    out.extend(w.rx.try_iter());
+                }
+                if link.stops() != p.epoch || !link.connected() {
+                    return out;
+                }
+                let (have, want) = link.watch.wcs();
+                match wcs_ensure(&have, &want, tx) {
+                    Err(e) => {
+                        out.push(e);
+                        return out;
+                    }
+                    Ok(note) => out.extend(note),
+                }
+                out.extend(self.after_read(link, p, &print(), tx));
+                out
             }
         }
+    }
+
+    /// Einstellungen da: erst Schritte 1–7 noch einmal (kein $G im Alarm, nie während eines Jobs), dann im eigenen Faden
+    /// $G lesen und die Wahl wieder einstellen (wcs_sync – gesperrt, sobald die Maschine nicht steht oder ein Job läuft)
+    fn wcs_start(&mut self, link: &mut Link, p: Pending, tx: &Texts) -> Vec<String> {
+        let stale = false; // geprüft wird nach dem Lesen mit dem Fingerabdruck von dann
+        if let Verdict::Refuse(l) = before_limits(&Facts::of(link, self.job.as_ref().filter(|j| j.id == p.job), stale, None), tx) {
+            return l;
+        }
+        let Some(m) = link.handle() else { return vec![tx.t("conn.connectFirst")] };
+        let (otx, rx) = channel::<String>();
+        let io = crate::probeio::Pio::new(m, link.watch.clone(), link.stop_counter(), Texts::new(&tx.lang), Box::new(move |s| {
+            let _ = otx.send(s);
+        }));
+        let h = std::thread::spawn(move || {
+            let locked = || io.m.has_job() || io.state() != "Idle";
+            crate::probeio::wcs_sync(&io, &locked)
+        });
+        self.wcs = Some(WcsRun { rx, h });
+        self.pending = Some(Pending { phase: Phase::Wcs, ..p });
+        vec![]
     }
 
     /// Einstellungen gelesen: Schritte 1–11 mit den frischen Werten, dann die Liste oder gleich senden
@@ -672,17 +890,30 @@ impl Runner {
             return l;
         }
         let mut out = vec![];
-        match limits(&job.send, &Here::of(link), tx) {
-            Verdict::Refuse(l) => return l,
+        let send = match resumed(job, p.from, &link.watch.wcs().0, tx) {
+            Ok(r) => {
+                if p.from > 0 {
+                    out.push(tx.tv("res.started", &[("n", (p.from + 1).to_string()), ("pre", r.pre.to_string())]));
+                }
+                r.send
+            }
+            Err(e) => return vec![tx.tv("res.refused", &[("e", e)])],
+        };
+        match limits(&send, &Here::of(link), tx) {
+            Verdict::Refuse(l) => {
+                out.extend(l);
+                return out;
+            }
             Verdict::Warn(l) => out.extend(l),
             Verdict::Go => {}
         }
-        match checklist(&job.mode, p.checklist.as_deref()) {
+        // Checkliste nur beim Start von vorn (resume_from <= 0)
+        match checklist(&job.mode, p.checklist.as_deref()).filter(|_| p.from == 0) {
             Some(items) => {
                 let phase = Phase::Checklist { kind: job.mode.clone(), ticks: vec![false; items.len()] };
                 self.pending = Some(Pending { phase, ..p });
             }
-            None => out.extend(self.fire(link, p.epoch, p.job, print, tx)),
+            None => out.extend(self.fire(link, p.epoch, p.job, p.from, print, tx)),
         }
         out
     }
@@ -694,7 +925,7 @@ impl Runner {
             return vec![];
         }
         let Some(p) = self.pending.take() else { return vec![] };
-        self.fire(link, p.epoch, p.job, print, tx)
+        self.fire(link, p.epoch, p.job, p.from, print, tx)
     }
 
     /// Abbrechen, Escape oder Fenster zu: nichts wird gesendet
@@ -708,7 +939,7 @@ impl Runner {
 
     /// Unmittelbar vor dem Senden: alles noch einmal (die Liste ist kein Hindernis für Joggen oder Zeichnen), Grenzen mit
     /// der Lage von jetzt, kein Stopp seit dem Klick, derselbe Job. Dann – und nur dann – `start_job`.
-    fn fire(&mut self, link: &mut Link, epoch: u64, job_id: u64, print: &str, tx: &Texts) -> Vec<String> {
+    fn fire(&mut self, link: &mut Link, epoch: u64, job_id: u64, from: usize, print: &str, tx: &Texts) -> Vec<String> {
         let Some(job) = self.job.as_ref().filter(|j| j.id == job_id) else { return vec![tx.t("scl.cancelled")] };
         if link.stops() != epoch {
             return vec![tx.t("scl.cancelled")]; // inzwischen Stopp gedrückt: ein gestoppter Ablauf bleibt gestoppt
@@ -717,13 +948,21 @@ impl Runner {
         if let Verdict::Refuse(l) = before_limits(&Facts::of(link, Some(job), stale, Some(&link.settings)), tx) {
             return l;
         }
-        if let Verdict::Refuse(l) = limits(&job.send, &Here::of(link), tx) {
+        if let Some(m) = rack_refused(job, self.rack_on, tx) {
+            return vec![m];
+        }
+        let r = match resumed(job, from, &link.watch.wcs().0, tx) {
+            Ok(r) => r,
+            Err(e) => return vec![tx.tv("res.refused", &[("e", e)])],
+        };
+        if let Verdict::Refuse(l) = limits(&r.send, &Here::of(link), tx) {
             return l;
         }
-        let lines = job.send.clone();
-        match link.start_job(lines) {
+        let origin = (from > 0 || job.origin.is_some()).then(|| r.origin.clone());
+        match link.start_job(r.send) {
             Ok(n) => {
                 self.started = Some(job_id);
+                self.sent_origin = origin;
                 vec![tx.tv("m.jobStarted", &[("n", n.to_string())])]
             }
             Err(e) => vec![tx.tv("m.jobStartFailed", &[("e", why(&e, tx))])],
@@ -733,16 +972,48 @@ impl Runner {
     /// Fortschritt für die Job-Leiste: (fertig, alle, pausiert). Geladen und noch nicht gestartet: 0 von den geladenen
     /// Zeilen (wie die App; beim Start zählen dann die gesendeten)
     pub fn numbers(&self, link: &Link) -> Option<(usize, usize, bool)> {
+        let job = self.job.as_ref();
         if let Some(j) = &link.job {
-            return Some((j.acked, j.total, j.paused));
+            return Some(match (&self.sent_origin, job) {
+                (Some(o), Some(job)) if self.started == Some(job.id) => (orig_done(j.acked, o, job.lines.len()), job.lines.len(), j.paused),
+                _ => (j.acked, j.total, j.paused),
+            });
         }
-        let job = self.job.as_ref()?;
+        let job = job?;
         if self.started == Some(job.id) {
             if let Some((a, t)) = link.last_done {
-                return Some((a, t, false));
+                return Some(match &self.sent_origin {
+                    Some(o) => (orig_done(a, o, job.lines.len()), job.lines.len(), false),
+                    None => (a, t, false),
+                });
             }
         }
         Some((0, job.lines.len(), false))
+    }
+
+    /// Fenster „Job fortsetzen“ öffnen (resume_open in resh.rs): Err = Meldung für die Konsole
+    pub fn resume_open(&self, link: &Link, tx: &Texts) -> Result<ResumeDlg, String> {
+        let Some(job) = self.job.as_ref().filter(|j| !j.lines.is_empty()) else { return Err(tx.t("stream.noGcode")) };
+        if job.mode == "lathe" {
+            return Err(tx.t("lathe.noResume"));
+        }
+        if link.has_job() || link.job.is_some() {
+            return Err(tx.t("stream.alreadyRunning"));
+        }
+        let total = job.lines.len();
+        let abort = self.abort_line(link);
+        let near = abort.map(|a| a.saturating_sub(RESUME_BACK).max(1));
+        let line = resume_clamp(total, near.unwrap_or(1) as f64);
+        Ok(ResumeDlg { line, buf: (line + 1).to_string(), near, abort, ask: false, preview: None })
+    }
+
+    /// Abgebrochen an dieser Zeile (Zeilen wie geladen, 1-basiert wie „abortLine“ der App); None = nicht abgebrochen
+    pub fn abort_line(&self, link: &Link) -> Option<usize> {
+        let job = self.job.as_ref()?;
+        if self.started != Some(job.id) || !link.last_aborted || link.job.is_some() {
+            return None;
+        }
+        self.numbers(link).map(|n| n.0).filter(|n| *n > 0)
     }
 
     /// Warum Start gerade nicht geht (Text-Schlüssel), None = Start geht
@@ -776,7 +1047,7 @@ mod tests {
     }
     fn job(mode: &str, text: &str) -> Loaded {
         let l = job_lines(text);
-        Loaded { id: 1, name: "x".into(), mode: mode.into(), send: l.clone(), lines: l, print: "p".into() }
+        Loaded { id: 1, name: "x".into(), mode: mode.into(), send: l.clone(), lines: l, print: "p".into(), spin: Default::default(), origin: None, marks: vec![] }
     }
     fn settings(kv: &[(&str, &str)]) -> HashMap<String, String> {
         kv.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect()
@@ -872,12 +1143,15 @@ mod tests {
     }
 
     #[test]
-    fn tool_changes_are_refused_but_not_in_comments() {
+    fn tool_changes_start_unless_a_magazine_is_on() {
         let tx = en();
         let s = settings(&[]);
         let j = job("mill", "G21\nG0 Z5 (M6 T2 later)\n; M6\nG1 X1\nM6 T2\nG1 X2");
-        let m = refused(before_limits(&facts(&j, Some(&s)), &tx));
-        assert_eq!(m, tx.tv("nat.run.toolChange", &[("n", "4".into()), ("line", "M6 T2".into())]));
+        assert_eq!(before_limits(&facts(&j, Some(&s)), &tx), Verdict::Go);
+        assert_eq!(rack_refused(&j, false, &tx), None);
+        assert_eq!(rack_refused(&j, true, &tx), Some(tx.tv("nat.tc.rackOff", &[("n", "4".into()), ("line", "M6 T2".into())])));
+        assert_eq!(rack_refused(&job("mill", "G1 X1\nM0 (TOOL CHANGE 2: 3 mm)"), true, &tx), None);
+        assert_eq!(rack_refused(&job("laser", "M6 T2"), true, &tx), None);
         assert_eq!(tool_change_at(&lines("G0 X1 (M6)\nG1 X2 ; M0")), None);
         assert_eq!(tool_change_at(&lines("G1 X1\nm06 t3")), Some((1, "m06 t3")));
         // M0 mit Werkzeugwechsel-Kommentar (so schreibt die App einen Wechsel) und M1: machine.rs hielte dort an
@@ -906,7 +1180,7 @@ mod tests {
         let tx = en();
         let s = settings(&[("$22", "1"), ("$23", "0"), ("$27", "1.000"), ("$130", "300"), ("$131", "200"), ("$132", "50")]);
         // referenziert, Maschine in -300…0; Werkstück-Null bei Maschine -290/-190/-20
-        let here = Here { settings: &s, mpos: Some([-280.0, -180.0, -5.0]), wpos: Some([10.0, 10.0, 15.0]), home_lost: false };
+        let here = Here { settings: &s, mpos: Some([-280.0, -180.0, -5.0]), wpos: Some([10.0, 10.0, 15.0]), home_lost: false, wcs: String::new() };
         assert_eq!(limits(&lines("G0 X0 Y0\nG1 X100 Y100 F500"), &here, &tx), Verdict::Go);
         // 300 mm nach +X: bis Maschine +10 → über der Grenze
         let v = limits(&lines("G0 X0 Y0\nG1 X300 F500"), &here, &tx);
@@ -914,15 +1188,15 @@ mod tests {
         assert!(l.iter().any(|x| x.starts_with("⛔") && x.contains("X")), "{l:?}");
         assert_eq!(l.last().unwrap(), &tx.t("nat.run.limitsApp"));
         // nach einem Alarm nicht referenziert: nur die Breite zählt, deutlicher Hinweis, Start erlaubt
-        let lost = Here { home_lost: true, ..here };
+        let lost = Here { home_lost: true, wcs: String::new(), ..here };
         assert_eq!(limits(&lines("G1 X100 F500"), &lost, &tx), Verdict::Warn(vec![format!("⚠ {}", tx.t("lim.notHomed"))]));
         // ohne $130–$132 (Zeit um, nichts gelesen): nicht prüfbar → Warnung, Start erlaubt
         let none = settings(&[]);
-        let v = limits(&lines("G1 X100 Y5 Z-1 F500"), &Here { settings: &none, ..here }, &tx);
+        let v = limits(&lines("G1 X100 Y5 Z-1 F500"), &Here { settings: &none, wcs: String::new(), ..here }, &tx);
         let Verdict::Warn(w) = v else { panic!("{v:?}") };
         assert!(w.iter().any(|x| x.contains(&tx.tv("lim.noSettings", &[("axes", "X, Y, Z".into())]))), "{w:?}");
         // ohne gemeldete Lage: Achsen unklar → Warnung
-        let v = limits(&lines("G1 X100 F500"), &Here { mpos: None, wpos: None, ..here }, &tx);
+        let v = limits(&lines("G1 X100 F500"), &Here { mpos: None, wpos: None, wcs: String::new(), ..here }, &tx);
         assert!(matches!(v, Verdict::Warn(_)), "{v:?}");
         // ein Job breiter als der Weg: auch ohne Referenz gesperrt
         let v = limits(&lines("G1 X0\nG1 X400"), &lost, &tx);
@@ -954,7 +1228,7 @@ mod tests {
     #[test]
     fn pending_start_waits_goes_or_is_cancelled() {
         let t0 = Instant::now();
-        let p = Pending { epoch: 4, job: 7, checklist: None, phase: Phase::Reading { id: 3, until: t0 + READ_WAIT } };
+        let p = Pending { epoch: 4, job: 7, checklist: None, phase: Phase::Reading { id: 3, until: t0 + READ_WAIT }, from: 0 };
         assert_eq!(p.tick(t0, 4, Some(7), true, false), Next::Wait);
         assert_eq!(p.tick(t0, 4, Some(7), true, true), Next::Go);
         // Zeit um: weiter, die fehlenden Werte gelten als unbekannt
@@ -990,7 +1264,7 @@ mod tests {
         assert_eq!(r.click(&mut link, "p", None, Instant::now(), &tx), vec![tx.t("conn.connectFirst")]);
         assert!(!r.busy());
         // eine Liste, die offen ist, schließt ein Stopp: nichts wird gesendet
-        r.pending = Some(Pending { epoch: link.stops(), job: r.job.as_ref().unwrap().id, checklist: None, phase: Phase::Checklist { kind: "mill".into(), ticks: vec![true; 5] } });
+        r.pending = Some(Pending { epoch: link.stops(), job: r.job.as_ref().unwrap().id, checklist: None, phase: Phase::Checklist { kind: "mill".into(), ticks: vec![true; 5] }, from: 0 });
         let _ = link.stop();
         assert_eq!(r.tick(&mut link, &|| "p".into(), Instant::now(), &tx), vec![tx.t("scl.cancelled")]);
         assert!(!r.busy() && r.started.is_none());
@@ -1234,13 +1508,140 @@ mod tests {
         assert_eq!(r.confirm(&mut link, "p", &tx), vec![tx.t("scl.cancelled")]);
         std::thread::sleep(Duration::from_millis(100));
         let after: Vec<String> = got.lock().unwrap()[before..].to_vec();
-        assert!(after.iter().all(|l| l == "$$"), "{after:?}");
+        assert!(after.iter().all(|l| l == "$$" || l == "$G"), "{after:?}");
 
         // Einstellung "0": keine Liste, gleich gesendet
         let _ = r.click(&mut link, "p", Some("0".into()), Instant::now(), &tx);
         let out = frames(&mut r, &mut link, &tx, &|r, _| !r.busy());
         assert!(out.contains(&tx.tv("m.jobStarted", &[("n", "9".into())])), "{out:?}");
         link.close_blocking();
+    }
+
+    /// Koordinatensystem vor dem Start (wcs_ensure_for_job): gewählt, aber nicht eingestellt → kein Start; G55 → Hinweis
+    #[test]
+    fn wcs_ensure_like_the_app() {
+        let tx = en();
+        assert_eq!(wcs_ensure("", "", &tx), Ok(None));
+        assert_eq!(wcs_ensure("G54", "", &tx), Ok(None));
+        assert_eq!(wcs_ensure("G55", "G55", &tx), Ok(Some(tx.tv("wcs.jobIn", &[("w", "G55".into())]))));
+        assert_eq!(wcs_ensure("G56", "", &tx), Ok(Some(tx.tv("wcs.jobIn", &[("w", "G56".into())]))));
+        assert_eq!(wcs_ensure("G54", "G55", &tx), Err(tx.tv("wcs.notSure", &[("w", "G55".into())])));
+        assert_eq!(wcs_ensure("", "G55", &tx), Err(tx.tv("wcs.notSure", &[("w", "G55".into())])));
+    }
+
+    /// Nach einem Reset steht die Steuerung wieder auf G54, gewählt war G55: Start liest $$, dann $G, stellt G55 wieder
+    /// ein, liest nach – und erst dann kommt der Job (Schein-GRBL aus fakegrbl.rs)
+    #[test]
+    fn start_sets_the_chosen_wcs_again_first() {
+        use crate::fakegrbl::Board;
+        let tx = en();
+        let (b, rd, wr) = Board::start([-280.0, -180.0, -5.0], [-290.0, -190.0, -20.0], Box::new(|_| false));
+        let mut link = Link::default();
+        link.attach(rd, wr);
+        let mut r = Runner::default();
+        frames(&mut r, &mut link, &tx, &|_, l| l.state == "Idle" && l.firmware.is_some() && l.wpos.is_some());
+        link.watch.note_manual_line("G55");
+        let inp = LoadIn { text: JOB, name: "x", mode: "mill", print: "p".into(), s_max: 1000.0, spin: spindlestart::Setting::default(), rotary: false };
+        assert!(r.load(&mut link, inp, &tx).1.is_some());
+        assert!(r.click(&mut link, "p", Some("0".into()), Instant::now(), &tx).is_empty());
+        let out = frames(&mut r, &mut link, &tx, &|r, l| !r.busy() && l.last_done.is_some());
+        let lines = b.lines();
+        let mut want: Vec<String> = ["$$", "$G", "G55", "$G"].iter().map(|s| s.to_string()).collect();
+        want.extend(job_lines(JOB));
+        assert_eq!(lines, want, "{out:?}");
+        assert!(out.contains(&tx.tv("wcs.restored", &[("w", "G55".into()), ("from", "G54".into())])), "{out:?}");
+        assert!(out.contains(&tx.tv("wcs.jobIn", &[("w", "G55".into())])), "{out:?}");
+        link.close_blocking();
+    }
+
+    /// Zeile wählen wie resh.rs: gerundet, 1 … alle − 1; leeres/0-Feld = Zeile 2
+    #[test]
+    fn resume_line_like_the_app() {
+        assert_eq!(resume_clamp(10, 0.0), 1);
+        assert_eq!(resume_clamp(10, 4.5), 5);
+        assert_eq!(resume_clamp(10, 4.4), 4);
+        assert_eq!(resume_clamp(10, 99.0), 9);
+        assert_eq!(resume_clamp(1, 5.0), 0);
+        assert_eq!(resume_line_of(10, ""), 1);
+        assert_eq!(resume_line_of(10, "0"), 1);
+        assert_eq!(resume_line_of(10, "6"), 5);
+        assert_eq!(resume_line_of(10, "abc"), 1);
+    }
+
+    /// Bohrzyklen umgewandelt: Fortsetzen ab Original-Zeile 3 beginnt bei der ersten neuen Zeile dieser Zeile, und die
+    /// Herkunft jeder gesendeten Zeile zeigt auf die Original-Zeilen (Fortschritt und Abbruch-Zeile wie die App)
+    #[test]
+    fn resume_maps_expanded_cycles() {
+        let tx = en();
+        let text = "G90 G21\nG0 Z10\nG98 G81 X5 Y6 Z-3 R2 F100\nX15\nG80\nG0 X0 Y0";
+        let mut r = Runner::default();
+        let mut link = Link::default();
+        let inp = LoadIn { text, name: "x", mode: "mill", print: "p".into(), s_max: 1000.0, spin: spindlestart::Setting::default(), rotary: false };
+        assert!(r.load(&mut link, inp, &tx).1.is_some());
+        let job = r.job.clone().unwrap();
+        let o = job.origin.clone().expect("expanded");
+        let at = o.iter().position(|v| *v >= 3).unwrap();
+        let plan = jobresume::build_resume(&job.send, at as f64, "mill", "G54").ok().unwrap();
+        let res = resumed(&job, 3, "G54", &tx).ok().unwrap();
+        let mut want = plan.pre.clone();
+        want.extend(plan.rest.clone());
+        assert_eq!(res.send, want);
+        assert_eq!(res.pre, plan.pre.len());
+        assert!(res.origin[..res.pre].iter().all(|v| *v == 3));
+        assert_eq!(*res.origin.last().unwrap(), 5);
+        // von vorn: alles, ohne Vorspann
+        let all = resumed(&job, 0, "", &tx).ok().unwrap();
+        assert_eq!((all.send, all.pre), (job.send.clone(), 0));
+        // Fortsetzen nach einem Versatz: abgelehnt mit dem Text der App
+        let mut j2 = job.clone();
+        j2.lines = lines("G21 G90\nG92 X0\nG1 X5 F100\nG1 X6");
+        j2.send = j2.lines.clone();
+        j2.origin = None;
+        let e = resumed(&j2, 2, "", &tx).err().unwrap();
+        assert!(e.contains(&tx.tv("res.errOffset", &[("n", "2".into())])) || e == tx.tv("res.errOffset", &[("n", "2".into())]), "{e}");
+    }
+
+    /// Fortsetzen gegen das Schein-GRBL: Klick liest $$ und $G, sendet genau Vorspann + Rest von jobresume.rs (ohne
+    /// Checkliste), meldet res.started; ein Stopp vorher beendet alles; Drehbank nie
+    #[test]
+    fn resume_sends_the_plan_without_checklist() {
+        use crate::fakegrbl::Board;
+        let tx = en();
+        let (b, rd, wr) = Board::start([-280.0, -180.0, -5.0], [-290.0, -190.0, -20.0], Box::new(|_| false));
+        let mut link = Link::default();
+        link.attach(rd, wr);
+        let mut r = Runner::default();
+        frames(&mut r, &mut link, &tx, &|_, l| l.state == "Idle" && l.firmware.is_some() && l.wpos.is_some());
+        let inp = LoadIn { text: JOB, name: "x", mode: "mill", print: "p".into(), s_max: 1000.0, spin: spindlestart::Setting::default(), rotary: false };
+        assert!(r.load(&mut link, inp, &tx).1.is_some());
+        // Stopp direkt nach dem Klick: nichts vom Job
+        assert!(r.resume_click(&mut link, "p", 5, Instant::now(), &tx).is_empty());
+        let _ = link.stop();
+        frames(&mut r, &mut link, &tx, &|r, l| !r.busy() && l.state == "Idle");
+        assert!(b.lines().iter().all(|l| l == "$$" || l == "$G" || l.starts_with('<')), "{:?}", b.lines());
+        let before = b.lines().len();
+        // Checkliste an ("1"): beim Fortsetzen trotzdem keine
+        assert!(r.resume_click(&mut link, "p", 5, Instant::now(), &tx).is_empty());
+        if let Some(p) = r.pending.as_mut() {
+            p.checklist = Some("1".into());
+        }
+        let out = frames(&mut r, &mut link, &tx, &|r, l| !r.busy() && l.last_done.is_some());
+        let plan = jobresume::build_resume(&job_lines(JOB), 5.0, "mill", "G54").ok().unwrap();
+        let mut want: Vec<String> = vec!["$$".into(), "$G".into()];
+        want.extend(plan.pre.clone());
+        want.extend(plan.rest.clone());
+        assert_eq!(b.lines()[before..].to_vec(), want, "{out:?}");
+        assert!(out.contains(&tx.tv("res.started", &[("n", "6".into()), ("pre", plan.pre.len().to_string())])), "{out:?}");
+        // Fortschritt in Zeilen des geladenen Jobs
+        assert_eq!(r.numbers(&link), Some((9, 9, false)));
+        link.close_blocking();
+        // Drehbank: nie
+        let mut r = Runner::default();
+        let mut link = Link::default();
+        let inp = LoadIn { text: JOB, name: "x", mode: "lathe", print: "p".into(), s_max: 1000.0, spin: spindlestart::Setting::default(), rotary: false };
+        assert!(r.load(&mut link, inp, &tx).1.is_some());
+        assert_eq!(r.resume_click(&mut link, "p", 5, Instant::now(), &tx), vec![tx.t("lathe.noResume")]);
+        assert_eq!(r.resume_open(&link, &tx).err(), Some(tx.t("lathe.noResume")));
     }
 
     #[test]
