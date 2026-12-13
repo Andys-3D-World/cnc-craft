@@ -318,6 +318,17 @@ mod lathe;
 #[path = "../../src-wasm/latheset.rs"]
 #[allow(dead_code)]
 mod latheset;
+// Drehteil in 3D (lathe3d.rs): Materialstand und Netze (lathesim.rs), Futter/Reitstock/Meißel (lathemesh.rs der App)
+#[path = "../../src-tauri/src/lathesim.rs"]
+#[allow(dead_code)]
+mod lathesim;
+#[path = "../../src-tauri/src/toolmesh.rs"]
+#[allow(dead_code)]
+mod toolmesh;
+#[path = "../../src-ui/lathemesh.rs"]
+#[allow(dead_code)]
+mod lathemesh;
+mod lathe3d;
 #[path = "../../src-tauri/src/fusiontools.rs"]
 #[allow(dead_code)]
 mod fusiontools;
@@ -682,6 +693,17 @@ mod carvetools;
 #[path = "../../src-wasm/mattable.rs"]
 #[allow(dead_code)]
 mod mattable;
+// 3D-Ansicht (view3dwin.rs): Körper, rundes Teil und Fräsergebnis wie die App
+#[path = "../../src-wasm/partsmesh.rs"]
+#[allow(dead_code)]
+mod partsmesh;
+#[path = "../../src-wasm/carvemesh.rs"]
+#[allow(dead_code)]
+mod carvemesh;
+#[path = "../../src-wasm/carvescene.rs"]
+#[allow(dead_code)]
+mod carvescene;
+mod view3dwin;
 mod simtab;
 mod texts;
 mod textshape;

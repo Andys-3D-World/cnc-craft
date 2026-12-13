@@ -457,6 +457,55 @@ pub struct Scene {
     pub hi_line: Option<u32>,
     /// Material statt der Bahnen (simmatview.rs)
     pub material: Option<Arc<crate::simmatview::Mesh>>,
+    /// Drehachse mit Material: das Teil dreht sich mit (Spin)
+    pub spin: Option<Spin>,
+}
+
+/// Drehachse in der Materialansicht (simmat.rs): Bezugsradius, Lage und beim eckigen Teil der Winkel der Bewegung
+#[derive(Clone, Copy, Debug)]
+pub struct Spin {
+    pub r: f32,
+    pub along_y: bool,
+    /// eckiges Teil: Winkel (rad) an der aktuellen Stelle; rund = None (die Arbeitsstelle kommt nach oben)
+    pub theta: Option<f32>,
+}
+
+impl Spin {
+    /// Winkel, um den das Teil gedreht wird, damit die Arbeitsstelle (Werkzeug bei `tool`) oben liegt (simmat.rs)
+    pub fn angle(&self, tool: [f32; 3]) -> f32 {
+        match self.theta {
+            Some(t) => t,
+            None => {
+                let q = if self.along_y { -tool[0] } else { tool[1] };
+                q.atan2(tool[2] + self.r)
+            }
+        }
+    }
+
+    /// Punkt (Welt) um die Achse drehen wie das Teil: quer q, Höhe über der Achse zr → (q cos s − zr sin s, q sin s + zr cos s)
+    pub fn turn(&self, s: f32, p: [f32; 3]) -> [f32; 3] {
+        let q = if self.along_y { -p[0] } else { p[1] };
+        let zr = p[2] + self.r;
+        let (cs, sn) = (s.cos(), s.sin());
+        let (q2, z2) = (q * cs - zr * sn, q * sn + zr * cs);
+        if self.along_y {
+            [-q2, p[1], z2 - self.r]
+        } else {
+            [p[0], q2, z2 - self.r]
+        }
+    }
+
+    /// Richtung (ohne Achsen-Versatz) zurückdrehen: Blickrichtung im Teil
+    fn back(&self, s: f32, v: [f32; 3]) -> [f32; 3] {
+        let q = if self.along_y { -v[0] } else { v[1] };
+        let (cs, sn) = (s.cos(), s.sin());
+        let (q2, z2) = (q * cs + v[2] * sn, -q * sn + v[2] * cs);
+        if self.along_y {
+            [-q2, v[1], z2]
+        } else {
+            [v[0], q2, z2]
+        }
+    }
 }
 
 /// Klick in die Ansicht
@@ -570,6 +619,13 @@ impl View3d {
     fn paint(&self, ui: &egui::Ui, r: Rect, pr: &Proj, sc: &Scene) {
         let p = ui.painter_at(r);
         let at = |q: [f32; 3]| pr.at(q) + r.min.to_vec2();
+        // Drehachse mit Material: Teil, Bahn und Werkzeug drehen sich mit (Werkzeug bleibt über der Arbeitsstelle)
+        let spin = sc.spin.filter(|_| sc.material.is_some()).map(|sp| (sp, sp.angle(sc.tool)));
+        let xf = |q: [f32; 3]| match spin {
+            Some((sp, a)) => sp.turn(a, q),
+            None => q,
+        };
+        let at_m = |q: [f32; 3]| at(xf(q));
         p.rect_filled(r, 0.0, BG);
         // ---- unten: Bett mit Raster, Achsen am Nullpunkt ----
         let [bw, bh] = self.bed;
@@ -628,17 +684,20 @@ impl View3d {
             let (cy, sy, cp, sp) = (self.cam.yaw.cos(), self.cam.yaw.sin(), self.cam.pitch.cos(), self.cam.pitch.sin());
             let c = self.cam.center;
             let depth = |q: [f32; 3]| {
+                let q = xf(q);
                 let (dx, dy, dz) = (q[0] - c[0], q[1] - c[1], q[2] - c[2]);
                 dz * cp - (dx * sy + dy * cy) * sp
             };
-            m.paint(&p, &at, [-sp * sy, -sp * cy, cp], &depth, r);
+            let view = [-sp * sy, -sp * cy, cp];
+            let view = spin.map_or(view, |(s2, a)| s2.back(a, view));
+            m.paint(&p, &at_m, view, &depth, r);
         } else {
             p.add(egui_wgpu::Callback::new_paint_callback(r, Paint { prog: Some(prog.clone()), version: self.version, u, ranges }));
         }
         // ---- oben: halb gefahrene Bewegung, gewählte Zeile, Werkzeug ----
         if let Some(i) = sc.cur.filter(|&i| i < n) {
             let col = if prog.kind[i] == MOVE_CUT { Color32::WHITE } else { RAPID_COLOR };
-            p.line_segment([at([prog.x0[i], prog.y0[i], prog.z0[i]]), at(sc.tool)], Stroke::new(2.0, col));
+            p.line_segment([at_m([prog.x0[i], prog.y0[i], prog.z0[i]]), at_m(sc.tool)], Stroke::new(2.0, col));
         }
         if let Some(line) = sc.hi_line {
             let lo = prog.line.partition_point(|&l| l < line);
@@ -646,16 +705,16 @@ impl View3d {
                 let st = Stroke::new(4.0, HILITE_COLOR);
                 let mut i = lo;
                 while i < n && prog.line[i] == line && i - lo < HILITE_MAX {
-                    p.line_segment([at([prog.x0[i], prog.y0[i], prog.z0[i]]), at([prog.x1[i], prog.y1[i], prog.z1[i]])], st);
+                    p.line_segment([at_m([prog.x0[i], prog.y0[i], prog.z0[i]]), at_m([prog.x1[i], prog.y1[i], prog.z1[i]])], st);
                     i += 1;
                 }
-                p.circle_filled(at([prog.x0[lo], prog.y0[lo], prog.z0[lo]]), 3.5, HILITE_COLOR);
+                p.circle_filled(at_m([prog.x0[lo], prog.y0[lo], prog.z0[lo]]), 3.5, HILITE_COLOR);
             }
         }
         if sc.cur.is_some() {
-            let [tx, ty, tz] = sc.tool;
+            let [tx, ty, tz] = xf(sc.tool);
             let len = 8f32.max(25.0 / self.cam.scale.max(0.2));
-            let s = at(sc.tool);
+            let s = at([tx, ty, tz]);
             p.line_segment([s, at([tx, ty, tz + len])], Stroke::new(3.0, Color32::from_white_alpha(217)));
             p.circle_filled(s, 5.0, Color32::from_rgb(0xff, 0x4d, 0x4d));
             p.circle_stroke(s, 5.0, Stroke::new(1.5, BG));
@@ -709,6 +768,29 @@ pub fn legend(ui: &egui::Ui, r: Rect, cut: &str, rapid: &str, travel: &str) {
 mod tests {
     use super::*;
     use crate::gcodesim;
+
+    #[test]
+    fn rotary_part_turns_the_work_spot_to_the_top() {
+        // rund: das Werkzeug an der Seite des Teils (R 20, 3 mm tief) kommt nach oben, 3 mm unter die Oberkante
+        for along_y in [false, true] {
+            let sp = Spin { r: 20.0, along_y, theta: None };
+            let a = 0.6f32;
+            let (q, z) = (17.0 * a.sin(), 17.0 * a.cos() - 20.0);
+            let tool = if along_y { [-q, 30.0, z] } else { [30.0, q, z] };
+            let s = sp.angle(tool);
+            assert!((s - a).abs() < 1e-5);
+            let t = sp.turn(s, tool);
+            let lat = if along_y { t[0] } else { t[1] };
+            assert!(lat.abs() < 1e-4 && (t[2] + 3.0).abs() < 1e-4 && (if along_y { t[1] } else { t[0] } - 30.0).abs() < 1e-6);
+            // Blickrichtung zurückgedreht und wieder vorwärts = dieselbe
+            let v = [0.3, -0.4, 0.866];
+            let b = sp.back(s, v);
+            let f = sp.turn(s, [b[0], b[1], b[2] - 20.0]);
+            assert!((f[0] - v[0]).abs() < 1e-5 && (f[1] - v[1]).abs() < 1e-5 && (f[2] + 20.0 - v[2]).abs() < 1e-5);
+        }
+        // eckig: fester Winkel der Bewegung
+        assert_eq!(Spin { r: 10.0, along_y: false, theta: Some(1.25) }.angle([0.0, 5.0, 0.0]), 1.25);
+    }
 
     #[test]
     fn layouts_match_the_shader() {

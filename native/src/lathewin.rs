@@ -6,7 +6,8 @@
 //! lathe.rs material_state. „Als Auftrag laden“ legt das Programm nur als Job bereit (run.rs) – gestartet wird hier nichts;
 //! „Speichern“ schreibt es in eine Datei. Das Programm selbst macht gcodeother.rs (dieselbe Datei wie „G-Code speichern“).
 //! Einstellungen und Werkzeuge landen in der Datei des Probestücks (natstore.rs), nie in der der App.
-//! Nicht da: die 3D-Ansicht des Fensters und „Nullpunkt setzen“ (schickt einen Befehl an die Maschine).
+//! Bild 2D oder 3D (lathe3d.rs, gemerkt unter cnc_craft_lathe_3d wie in der App).
+//! Nicht da: „Nullpunkt setzen“ (schickt einen Befehl an die Maschine).
 use crate::gcode::js_roundtrip;
 use crate::jobtext::{ascii, fill, js_number, js_string};
 use crate::jsmath::{js_num, js_round, to_fixed};
@@ -633,13 +634,21 @@ pub struct LatheWin {
     playing: Option<Instant>,
     /// Drehbank-Frage vor dem Start (run.rs Phase::LatheAsk)
     pub ask_open: bool,
+    /// Bild in 3D (KEY3D), die Ansicht und der Plan, zu dem ihre Szene gehört
+    pub on3d: bool,
+    v3: Option<crate::lathe3d::LatheView>,
+    v3_plan: Option<Value>,
 }
+
+/// gemerkt: Bild in 3D („1“) oder 2D (KEY3D in lathh.rs)
+pub const KEY3D: &str = "cnc_craft_lathe_3d";
 
 /// Was das Fenster vom Programm will
 #[derive(Debug, PartialEq)]
 enum Act {
     Store,
     StoreTools,
+    Store3d,
     Load,
     Save,
 }
@@ -677,7 +686,7 @@ fn combo(ui: &mut egui::Ui, id: &str, cur: &str, opts: &[(String, String)], widt
 fn lathe_ui(ctx: &egui::Context, tx: &Texts, w: &mut LatheWin, shapes: &[Value]) -> (Vec<Act>, bool) {
     let mut acts = vec![];
     let (mut open, mut shut) = (true, false);
-    let LatheWin { lt, dirty, bufs, bad, playing, .. } = w;
+    let LatheWin { lt, dirty, bufs, bad, playing, on3d, v3, v3_plan, .. } = w;
     let Some(l) = lt.as_mut() else { return (acts, true) };
     let mut changed = false;
     let mut tools_changed = false;
@@ -791,15 +800,44 @@ fn lathe_ui(ctx: &egui::Context, tx: &Texts, w: &mut LatheWin, shapes: &[Value])
             });
             // ---------------- Bild, Regler, Meldungen, Listen
             ui.vertical(|ui| {
+                let total = l.total();
                 ui.horizontal(|ui| {
-                    ui.add_enabled(false, egui::Button::new("3D")).on_disabled_hover_text(t("nat.notYet"));
+                    if ui.selectable_label(!*on3d, "2D").clicked() && *on3d {
+                        *on3d = false;
+                        acts.push(Act::Store3d);
+                    }
+                    if ui.selectable_label(*on3d, "3D").clicked() && !*on3d {
+                        *on3d = true;
+                        acts.push(Act::Store3d);
+                    }
+                    if *on3d {
+                        if let Some(v) = v3.as_mut() {
+                            ui.checkbox(&mut v.cut, t("sim.latheCut"));
+                        }
+                    }
                 });
                 let wide = ui.available_width().clamp(300.0, 1100.0);
-                let (r, _) = ui.allocate_exact_size(vec2(wide, wide * 430.0 / 1100.0), egui::Sense::hover());
-                if l.fresh {
-                    draw(l, ui.painter(), r);
+                let size = vec2(wide, wide * 430.0 / 1100.0);
+                if *on3d {
+                    // Szene zum Plan (draw3d in lathh.rs): bei neuem Plan neu, Kamera bleibt
+                    let v = v3.get_or_insert_with(crate::lathe3d::LatheView::new);
+                    if v3_plan.as_ref() != Some(&l.plan) {
+                        let keep = v3_plan.is_some();
+                        *v3_plan = Some(l.plan.clone());
+                        let (moves, tools) = crate::lathe3d::plan_moves(&l.plan, &l.s, &l.tools);
+                        v.set_scene(Some(crate::lathe3d::Scene::new(&l.s, moves, tools)), keep);
+                    }
+                    let pos = l.pos as f64;
+                    let a = if l.pos >= total { -1 } else { (pos - 1.0).max(0.0) as i64 };
+                    let b = if l.pos >= total { 0.0 } else if l.pos != 0 { 1.0 } else { 0.0 };
+                    v.set_progress(a, b);
+                    v.ui(ui, size);
+                } else {
+                    let (r, _) = ui.allocate_exact_size(size, egui::Sense::hover());
+                    if l.fresh {
+                        draw(l, ui.painter(), r);
+                    }
                 }
-                let total = l.total();
                 ui.horizontal(|ui| {
                     // Abspielen/Anhalten: Zeichen der App-Symbole (play/pause), ⏸ hat in den Schriften keine Form
                     let (rr, resp) = ui.allocate_exact_size(vec2(26.0, 22.0), egui::Sense::click());
@@ -1106,6 +1144,9 @@ impl App {
         let shapes = self.lathe_shapes();
         lt.refresh(&shapes, &self.tx);
         self.lathe.lt = Some(lt);
+        self.lathe.on3d = Settings::load().get(KEY3D).as_deref() == Some("1");
+        self.lathe.v3 = None;
+        self.lathe.v3_plan = None;
         self.lathe.bufs.clear();
         self.lathe.bad.clear();
         self.lathe.dirty = None;
@@ -1136,6 +1177,10 @@ impl App {
                 Act::StoreTools => {
                     let s = self.lathe.lt.as_ref().map(Lt::stored_tools).unwrap_or_default();
                     self.lathe_store(KEY_TOOLS, s);
+                }
+                Act::Store3d => {
+                    let on = if self.lathe.on3d { "1" } else { "0" };
+                    self.lathe_store(KEY3D, on.into());
                 }
                 Act::Load => self.lathe_load(),
                 Act::Save => self.lathe_save(),
