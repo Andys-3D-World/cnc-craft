@@ -8771,5 +8771,6 @@
   "nat.sheet.printTip": "Öffnet das Blatt in deinem Webbrowser – dort drucken.",
   "nat.sheet.twoSided": "Das Einrichteblatt für zweiseitiges Fräsen gibt es im Probestück noch nicht – bitte in CNC Craft öffnen.",
   "nat.sheet.browserErr": "Der Browser ließ sich nicht öffnen: {e}",
-  "nat.rp.libPage": "Bearbeiten und Neu öffnen im Probestück die Seite „Bibliothek“."
+  "nat.rp.libPage": "Bearbeiten und Neu öffnen im Probestück die Seite „Bibliothek“.",
+  "nat.m3d.noStep": "STEP-Dateien rechnet die App mit OpenCascade im Web-Fenster – das gibt es im Probestück nicht. Bitte das Modell als STL oder 3MF speichern oder in CNC Craft öffnen."
 }

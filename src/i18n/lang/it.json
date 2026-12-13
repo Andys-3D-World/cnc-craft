@@ -8771,5 +8771,6 @@
   "nat.sheet.printTip": "Apre il foglio nel tuo browser web – stampalo da lì.",
   "nat.sheet.twoSided": "Il foglio di preparazione per la fresatura su due lati non c'è ancora nella versione di prova – aprilo in CNC Craft.",
   "nat.sheet.browserErr": "Impossibile aprire il browser: {e}",
-  "nat.rp.libPage": "Nell'app di prova, Modifica e Nuovo aprono la pagina «Libreria»."
+  "nat.rp.libPage": "Nell'app di prova, Modifica e Nuovo aprono la pagina «Libreria».",
+  "nat.m3d.noStep": "L'app converte i file STEP con OpenCascade nella sua vista web: la versione di prova non ce l'ha. Salva il modello come STL o 3MF oppure aprilo in CNC Craft."
 }

@@ -8771,5 +8771,6 @@
   "nat.sheet.printTip": "Opens the sheet in your web browser – print it from there.",
   "nat.sheet.twoSided": "The setup sheet for two-sided milling is not in the trial app yet – please open it in CNC Craft.",
   "nat.sheet.browserErr": "Could not open the browser: {e}",
-  "nat.rp.libPage": "In the trial app, Edit and New open the Library page."
+  "nat.rp.libPage": "In the trial app, Edit and New open the Library page.",
+  "nat.m3d.noStep": "The app converts STEP files with OpenCascade inside its web view – the trial app has none. Please save the model as STL or 3MF, or open it in CNC Craft."
 }
