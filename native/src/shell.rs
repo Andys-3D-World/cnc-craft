@@ -489,11 +489,11 @@ impl App {
     /// Befehl aus einer Leiste oder Liste
     /// Befehl im Probestück schon bedienbar?
     pub(crate) fn works(&self, name: &str) -> bool {
-        WORKING.contains(&name) || self.gens.has(name) || crate::editwin::WORKS.contains(&name) || crate::extras::WORKS.contains(&name)
+        WORKING.contains(&name) || self.gens.has(name) || crate::editwin::WORKS.contains(&name) || crate::extras::WORKS.contains(&name) || crate::a9::works(name)
     }
 
     pub(crate) fn command(&mut self, name: &str) {
-        if self.a2_own(name) || self.gens.open(name) || self.edit_command(name) || self.extras_command(name) {
+        if self.a2_own(name) || self.gens.open(name) || self.edit_command(name) || self.extras_command(name) || self.a9_command(name) {
             return;
         }
         match name {

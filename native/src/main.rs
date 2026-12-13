@@ -472,6 +472,29 @@ mod dupwin;
 mod lighttheme;
 mod startpage;
 mod toolview;
+// Platine fräsen (pcbcore.rs, pcbwin.rs): Lesen, Platine, Isolationsbahnen – dieselben Rechnungen wie die App
+#[path = "../../src-tauri/src/pcbparse.rs"]
+#[allow(dead_code)]
+mod pcbparse;
+#[path = "../../src-tauri/src/pcbiso.rs"]
+#[allow(dead_code)]
+mod pcbiso;
+#[path = "../../src-tauri/src/pcbjob.rs"]
+#[allow(dead_code)]
+mod pcbjob;
+mod pcbcore;
+mod pcbwin;
+mod imgtools;
+// Werkstatt-Geräte mit dem Job schalten (workshopwin.rs) – Rechnung und Senden der App
+#[path = "../../src-tauri/src/camfetch.rs"]
+#[allow(dead_code)]
+mod camfetch;
+#[path = "../../src-tauri/src/workshop.rs"]
+#[allow(dead_code)]
+mod workshop;
+mod workshopwin;
+mod a9;
+
 mod edit;
 mod editcmd;
 mod editcmd2;
@@ -643,6 +666,8 @@ struct App {
     ex: extras::ExWin,
     /// Maschinen-Assistent, gemerkte Maschine, Seite „Programm“ (mwizwin.rs, progset.rs)
     mset: mwizwin::MachSet,
+    /// Paket A9: Platine, Bild-Helfer, Plätze, Werkstatt … (a9.rs)
+    a9: a9::A9,
 }
 
 impl App {
@@ -698,6 +723,7 @@ impl App {
             a2: a2::A2::new(),
             ex: extras::ExWin::default(),
             mset: mwizwin::MachSet::default(),
+            a9: a9::A9::default(),
         };
         app.dt_init();
         app.prog_load();
@@ -787,6 +813,10 @@ impl App {
             Ok(b) => b,
             Err(e) => return err(self, e.to_string()),
         };
+        // Platinen-Dateien (Gerber, Bohrdatei, ZIP) ins Platinen-Fenster (pcbwin.rs)
+        if self.pcb_import(&name, &bytes) {
+            return;
+        }
         // Bilder: erst fragen, was damit geschehen soll (gravieren oder nachzeichnen)
         if import::is_image(&name) {
             return self.import_image(name, bytes);
@@ -993,6 +1023,7 @@ impl eframe::App for App {
         self.image_windows(&ctx);
         self.job_windows(&ctx);
         self.extras_windows(&ctx);
+        self.a9_windows(&ctx);
         self.gpu_window(&ctx);
         self.mw_window(&ctx);
         // Start in Vorbereitung: Antwort auf $$ abwarten, Checkliste zeigen (run.rs, runui.rs)

@@ -290,6 +290,7 @@ impl App {
         }
         ui.add_space(8.0);
         self.note_untested(ui);
+        self.workshop_section(ui);
     }
 
     fn note_untested(&self, ui: &mut egui::Ui) {
