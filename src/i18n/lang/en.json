@@ -8771,5 +8771,12 @@
   "nat.sheet.printTip": "Opens the sheet in your web browser – print it from there.",
   "nat.sheet.twoSided": "The setup sheet for two-sided milling is not in the trial app yet – please open it in CNC Craft.",
   "nat.sheet.browserErr": "Could not open the browser: {e}",
-  "nat.rp.libPage": "In the trial app, Edit and New open the Library page."
+  "nat.rp.libPage": "In the trial app, Edit and New open the Library page.",
+  "nat.prog.tab": "Program",
+  "nat.prog.app": "Program settings",
+  "nat.prog.machine": "Machine",
+  "nat.prog.hist": "Show the history bar",
+  "nat.prog.grid": "Snap to grid",
+  "nat.prog.gridStep": "Grid spacing",
+  "nat.prog.note": "Changes here only apply to the trial app (its own file trial-settings.json) – the settings of the normal app stay as they are."
 }

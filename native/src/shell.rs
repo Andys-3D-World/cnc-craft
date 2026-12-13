@@ -328,6 +328,7 @@ impl App {
                 .on_hover_text(self.tx.t("nat.lang"));
             if lang != self.tx.lang {
                 self.tx = crate::texts::Texts::new(&lang);
+                self.store_lang();
             }
         });
         // Verbindung: das Probestück verbindet sich nie
@@ -843,7 +844,11 @@ impl App {
         }
         if let Some(i) = switch_to {
             let added = i >= infos.len();
+            let before = self.cur_mode();
             self.project.set_active(i);
+            if self.cur_mode() != before {
+                self.mode_taken();
+            }
             self.ed.sel.clear();
             self.ed.line.clear();
             self.refresh(true);
@@ -1186,12 +1191,12 @@ impl App {
         p.rect_filled(r, 0.0, BG_PANEL);
         p.line_segment([pos2(r.min.x - 0.5, r.min.y), pos2(r.min.x - 0.5, r.max.y)], Stroke::new(1.0, BORDER));
         let inner = Rect::from_min_max(pos2(r.min.x + 10.0, r.min.y), pos2(r.max.x - 10.0, r.max.y));
-        // Maschinen-Umschalter (Art des aktiven Betts; wechseln geht im Probestück noch nicht)
+        // Maschinen-Umschalter (Art des aktiven Betts; wechseln stellt die dazu gemerkte Maschine ein – mwizwin.rs)
         let mode = self.project.bed_mode(self.project.active).to_string();
         let bw = (inner.width() - 16.0) / 5.0;
         for (i, m) in MODES.iter().enumerate() {
             let br = Rect::from_min_size(pos2(inner.min.x + i as f32 * (bw + 4.0), r.min.y + 10.0), vec2(bw, 37.0));
-            let resp = ui.allocate_rect(br, Sense::hover());
+            let resp = ui.allocate_rect(br, Sense::click());
             let on = *m == mode;
             let (fill, fg) = if on { (ACCENT, Color32::WHITE) } else { (BG_INPUT, MUTED) };
             p.rect_filled(br, 8, fill);
@@ -1202,10 +1207,8 @@ impl App {
             self.icons.paint(&ctx, &p, mode_icon(m), Rect::from_center_size(pos2(br.center().x, br.min.y + 12.0), Vec2::splat(12.0)), tint);
             p.text(pos2(br.center().x, br.min.y + 27.0), Align2::CENTER_CENTER, self.tx.t(&format!("mode.{m}")), theme::font(9.62, if on { W::Semi } else { W::Regular }), fg);
             let tip = format!("mode.{m}Tip");
-            if on {
-                resp.on_hover_text(self.tx.t(&tip));
-            } else {
-                resp.on_hover_text(self.not_yet(&tip));
+            if resp.on_hover_text(self.tx.t(&tip)).clicked() && !on {
+                self.set_machine_mode(m);
             }
         }
         // Job-Leiste: Zustand der Maschine, Fortschritt; Pause und Stopp gehen, sobald verbunden (Stopp immer sichtbar)

@@ -8771,5 +8771,12 @@
   "nat.sheet.printTip": "Abre la hoja en tu navegador web – imprímela desde allí.",
   "nat.sheet.twoSided": "La hoja de preparación para el fresado por dos caras aún no está en la versión de prueba – ábrela en CNC Craft.",
   "nat.sheet.browserErr": "No se pudo abrir el navegador: {e}",
-  "nat.rp.libPage": "En la aplicación de prueba, Editar y Nuevo abren la página «Biblioteca»."
+  "nat.rp.libPage": "En la aplicación de prueba, Editar y Nuevo abren la página «Biblioteca».",
+  "nat.prog.tab": "Programa",
+  "nat.prog.app": "Ajustes del programa",
+  "nat.prog.machine": "Máquina",
+  "nat.prog.hist": "Mostrar la barra de historial",
+  "nat.prog.grid": "Ajustar a la cuadrícula",
+  "nat.prog.gridStep": "Separación de la cuadrícula",
+  "nat.prog.note": "Los cambios aquí solo valen para la versión de prueba (su propio archivo trial-settings.json): los ajustes de la aplicación normal no cambian."
 }

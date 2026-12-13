@@ -8771,5 +8771,12 @@
   "nat.sheet.printTip": "Opent het blad in je webbrowser – druk het daar af.",
   "nat.sheet.twoSided": "Het instelblad voor tweezijdig frezen zit nog niet in de testversie – open het in CNC Craft.",
   "nat.sheet.browserErr": "De browser kon niet worden geopend: {e}",
-  "nat.rp.libPage": "In de proefapp openen Bewerken en Nieuw de pagina ‘Bibliotheek’."
+  "nat.rp.libPage": "In de proefapp openen Bewerken en Nieuw de pagina ‘Bibliotheek’.",
+  "nat.prog.tab": "Programma",
+  "nat.prog.app": "Programma-instellingen",
+  "nat.prog.machine": "Machine",
+  "nat.prog.hist": "Geschiedenisbalk tonen",
+  "nat.prog.grid": "Op raster vastklikken",
+  "nat.prog.gridStep": "Rasterafstand",
+  "nat.prog.note": "Wijzigingen hier gelden alleen voor de proefversie (eigen bestand trial-settings.json) – de instellingen van de normale app blijven zoals ze zijn."
 }
