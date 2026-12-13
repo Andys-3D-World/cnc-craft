@@ -50,6 +50,8 @@ pub struct RotInfo {
     pub a_max: f64,
     raster: Option<[Vec<f32>; 6]>,
     face: Option<Vec<i16>>,
+    /// eckiges Teil: Winkel des Teils je Bewegung (rad, spinNow in simCarve.ts); rund = None
+    pub theta: Option<Vec<f32>>,
 }
 
 /// Plan aus den gespeicherten Einstellungen (rotary.ts): R = Bezugsradius; Rollen-Drehachse beim Laser: aScale
@@ -109,6 +111,7 @@ pub fn wrap(p: Program, plan: Option<&RotPlan>) -> (Program, Option<RotInfo>) {
         a_min: w.a_min,
         a_max: w.a_max,
         face: w.raster.as_ref().and_then(|r| r.face.clone()),
+        theta: w.theta,
         raster: w.raster.map(|r| [r.x0, r.y0, r.z0, r.x1, r.y1, r.z1]),
     };
     let out = Program {

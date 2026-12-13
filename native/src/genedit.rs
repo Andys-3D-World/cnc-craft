@@ -144,6 +144,42 @@ pub fn warning(c: &Value, elsewhere: f64, tx: &Texts) -> String {
     all.join("\n")
 }
 
+/// Bild einer Form wieder als Datei-Inhalt (imageOfShape in src/editor/genRun.ts): nur ein sauberes eingebettetes PNG/JPEG
+/// mit Bildpunkt-Größe; Name = Quelle ohne Endung (höchstens 70 Zeichen) + .png/.jpg
+pub fn image_of_shape(s: &Value) -> Option<(String, Vec<u8>)> {
+    use base64::Engine;
+    let img = s.get("img")?;
+    let src = img.get("src")?.as_str()?;
+    let (kind, data) = src.strip_prefix("data:image/png;base64,").map(|d| ("png", d)).or_else(|| src.strip_prefix("data:image/jpeg;base64,").map(|d| ("jpg", d)))?;
+    if data.is_empty() || !data.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'=')) {
+        return None;
+    }
+    // Number(pw) > 0: Zahl oder Zahl als Text
+    let pos = |k: &str| match img.get(k) {
+        Some(Value::Number(n)) => n.as_f64().is_some_and(|v| v > 0.0),
+        Some(Value::String(t)) => t.trim().parse::<f64>().is_ok_and(|v| v > 0.0),
+        _ => false,
+    };
+    if !pos("pw") || !pos("ph") {
+        return None;
+    }
+    // atob verzeiht fehlendes Auffüllen; der strenge Leser hier nicht – dann ohne „=“ noch einmal
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(data)
+        .or_else(|_| base64::engine::general_purpose::STANDARD_NO_PAD.decode(data.trim_end_matches('=')))
+        .ok()?;
+    let source = match s.get("source") {
+        Some(Value::String(t)) if !t.is_empty() => t.clone(),
+        _ => "image".to_string(),
+    };
+    let base = match source.rfind('.') {
+        Some(p) if p + 1 < source.len() && source[p + 1..].bytes().all(|b| b.is_ascii_alphanumeric()) => &source[..p],
+        _ => source.as_str(),
+    };
+    let base = String::from_utf16_lossy(&base.encode_utf16().take(70).collect::<Vec<u16>>());
+    Some((format!("{base}.{kind}"), bytes))
+}
+
 /// OK beim Bearbeiten (editNow / Job::Edit): Einstellungen übertragen, ersetzen (gedreht um `angle`, an die Stelle der
 /// alten), neu kennzeichnen. Antwort: neue Liste des Betts und die Stellen der neuen Formen darin
 pub fn edit_now(all: &[Value], old: &[Value], made: &mut Vec<Value>, angle: f64, ty: &str, settings: &Value, id: &str) -> Result<(Vec<Value>, Vec<usize>), String> {
@@ -212,7 +248,10 @@ impl App {
     fn gen_edit_open(&mut self, g: &Value, angle: f64) {
         let ty = g["type"].as_str().unwrap_or("").to_string();
         let settings = crate::linkedcopies::js_json(&g["s"]);
-        if self.gens.open_edit(native_key(&ty), &settings) {
+        // Bilder des alten Laufs gehen mit ins Fenster (imageOfShape / withSettings der App)
+        let pics: Vec<(String, Vec<u8>)> =
+            self.project.shapes().iter().filter(|s| s.get("gen").and_then(|x| x.get("id")) == g.get("id") && s.get("type").and_then(Value::as_str) == Some("image")).filter_map(image_of_shape).collect();
+        if self.gens.open_edit(native_key(&ty), &settings, &pics) {
             EDIT.with(|e| e.borrow_mut().run = Some((g["id"].as_str().unwrap_or("").to_string(), ty, angle)));
         }
     }
@@ -255,7 +294,20 @@ impl App {
         if let (Some((_, ty, angle)), false, false) = (&run, made.is_empty(), old.is_empty()) {
             let all = self.project.shapes().to_vec();
             match edit_now(&all, &old, &mut made, *angle, ty, &settings, &id) {
-                Ok((list, at)) => {
+                Ok((mut list, at)) => {
+                    // verknüpfte Kopien zeigen die neuen Teile (relinkGenerated), auf allen Betten
+                    let a = self.project.active;
+                    let mut lists = self.project.beds.clone();
+                    lists[a] = list;
+                    let seed = &mut self.seed;
+                    if crate::linked::relink_generated(&mut lists, &old, &made, || crate::edit::new_id(seed)) {
+                        for (i, l) in lists.iter_mut().enumerate() {
+                            if i != a {
+                                self.project.beds[i] = std::mem::take(l);
+                            }
+                        }
+                    }
+                    list = std::mem::take(&mut lists[a]);
                     self.ed.change(&mut self.project, |shapes, sel, _| {
                         *shapes = list;
                         *sel = at.into_iter().collect();
@@ -316,6 +368,46 @@ mod tests {
         // Fräse: Richtwert 1,5; Ritzlinien zählen nicht als Schnitt
         let mut made = vec![poly(&[[0.0, 0.0], [10.0, 0.0], [10.0, 10.0]], "outside"), poly(&[[10.5, 0.0], [20.0, 0.0], [20.0, 10.0]], "on-line")];
         assert!(check_made(&mut made, [300.0, 300.0], "mill", &tx).is_empty());
+    }
+
+    #[test]
+    fn relink_copies_and_images_of_the_old_run() {
+        let sq = |id: &str, x: f64| {
+            let mut s = json!({ "id": id, "type": "polyline", "closed": true, "x": 0, "y": 0, "w": 0, "h": 0, "rotation": 0, "millingMode": "outside",
+                "points": [{ "x": x, "y": 0.0 }, { "x": x + 50.0, "y": 0.0 }, { "x": x + 50.0, "y": 50.0 }] });
+            crate::shapes::update_polyline_bounds(&mut s);
+            s
+        };
+        let settings = json!({ "w": 100 });
+        let mut old = vec![sq("a", 0.0)];
+        tag_run(&mut old, "vent", &settings, None, &json!("R1")).unwrap();
+        // verknüpfte Kopie von „a“ auf einem zweiten Bett, 200 px weiter rechts
+        let mut copy = vec![sq("k", 200.0)];
+        crate::linked::mark_linked(&old, &mut copy);
+        let mut lists = vec![old.clone(), copy];
+        let mut new = vec![sq("n", 0.0)];
+        new[0]["points"][2]["y"] = json!(80.0);
+        crate::shapes::update_polyline_bounds(&mut new[0]);
+        let (list, _) = edit_now(&lists[0], &old, &mut new, 0.0, "vent", &settings, "R2").unwrap();
+        lists[0] = list;
+        let mut k = 0;
+        assert!(crate::linked::relink_generated(&mut lists, &old, &new, || {
+            k += 1;
+            format!("id{k}")
+        }));
+        assert_eq!(lists[1][0]["link"]["of"], json!("n"), "{}", lists[1][0]);
+        assert_eq!(lists[1][0]["points"][2]["y"].as_f64().unwrap().round(), 80.0);
+        // ohne Verknüpfung: nichts
+        assert!(!crate::linked::relink_generated(&mut [vec![sq("z", 0.0)]], &old, &new, String::new));
+
+        // imageOfShape: nur eingebettetes PNG/JPEG mit Bildpunkt-Größe
+        let img = |src: &str, pw: Value, source: Value| json!({ "type": "image", "source": source, "img": { "src": src, "pw": pw, "ph": 2 } });
+        let (name, bytes) = image_of_shape(&img("data:image/png;base64,AAEC", json!(3), json!("Foto.Baby.JPEG"))).unwrap();
+        assert_eq!((name.as_str(), bytes), ("Foto.Baby.png", vec![0, 1, 2]));
+        assert_eq!(image_of_shape(&img("data:image/jpeg;base64,AAEC", json!("3"), Value::Null)).unwrap().0, "image.jpg");
+        assert!(image_of_shape(&img("data:image/webp;base64,AAEC", json!(3), Value::Null)).is_none());
+        assert!(image_of_shape(&img("data:image/png;base64,AAEC", json!(0), Value::Null)).is_none());
+        assert!(image_of_shape(&img("data:image/png;base64,AA EC", json!(3), Value::Null)).is_none());
     }
 
     #[test]

@@ -342,6 +342,7 @@ impl App {
         let tx = &self.tx;
         let laser = mode == "laser";
         let mut r = rotary_load(&st);
+        let mut open3d = false;
         theme::section(ui, &format!("⟳ {}", tx.t("rot.title")));
         let mut patch = Map::new();
         let on = r["on"] == json!(true);
@@ -411,7 +412,8 @@ impl App {
             }
             let wd = ui.available_width();
             let t = tx.t("rot.preview");
-            theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(wd, 24.0)), Some("view3d"), &t, false).on_disabled_hover_text(self.tx.t("nat.notYet"));
+            // 3D-Vorschau auf dem runden Teil (openRotaryPreview → view3dwin.rs)
+            open3d = theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(wd, 24.0)), Some("view3d"), &t, true).clicked();
             let tx = &self.tx;
             hint(ui, &tx.t(match (laser, along_y) {
                 (true, false) => "rot.hint",
@@ -428,6 +430,9 @@ impl App {
         if !patch.is_empty() {
             rotary_set(&mut r, &patch);
             store_keys(self, &[("cnc_craft_rotary", r.to_string())]);
+        }
+        if open3d {
+            self.v3d_open("cylinder");
         }
     }
 }

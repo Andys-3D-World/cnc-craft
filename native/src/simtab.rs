@@ -104,7 +104,13 @@ pub struct SimTab {
     /// eingetippte Dicke (leer = automatisch); gilt für die Sitzung
     thick_text: String,
     mat: Mat,
+    /// Drehbank-Programm: Drehteil in 3D statt Material (rebuild_lathe in simw.rs) und das Programm, zu dem es gehört
+    lathe: Option<crate::lathe3d::LatheView>,
+    lathe_prog: Option<Arc<Program>>,
 }
+
+/// so viele Bewegungen zeigt das Drehteil in 3D höchstens (LATHE_MAX in simw.rs)
+const LATHE_MAX: usize = 20000;
 
 // ------------------------------------------------------------------ Rechnungen (ohne Oberfläche)
 
@@ -406,6 +412,8 @@ impl SimTab {
             show_material,
             thick_text: String::new(),
             mat: Mat::default(),
+            lathe: None,
+            lathe_prog: None,
         }
     }
 
@@ -837,11 +845,62 @@ impl App {
         }
     }
 
+    /// Drehbank: Szene zum Programm (rebuild_lathe in simw.rs); false = keine Drehteil-Ansicht
+    fn sim_lathe_ready(&mut self) -> bool {
+        let lathe = self.project.bed_mode(self.project.active) == "lathe";
+        let Some(d) = self.sim.data.as_ref().filter(|d| lathe && !d.prog.x0.is_empty() && d.prog.x0.len() <= LATHE_MAX) else {
+            self.sim.lathe = None;
+            self.sim.lathe_prog = None;
+            return false;
+        };
+        if !self.sim.lathe_prog.as_ref().is_some_and(|p| Arc::ptr_eq(p, &d.prog)) {
+            let st = crate::settings::Settings::load();
+            let read = |k: &str| st.get(k).filter(|r| !r.is_empty()).and_then(|r| serde_json::from_str::<Value>(&r).ok()).unwrap_or(Value::Null);
+            let set = crate::latheset::clean(&read(crate::lathewin::KEY));
+            let tools = crate::latheset::clean_tools(&read(crate::lathewin::KEY_TOOLS));
+            let (moves, used) = crate::lathe3d::program_moves(&d.prog, &d.text, crate::lathe3d::x_factor(&set), &tools);
+            let keep = self.sim.lathe.is_some();
+            let v = self.sim.lathe.get_or_insert_with(crate::lathe3d::LatheView::new);
+            v.set_scene(Some(crate::lathe3d::Scene::new(&set, moves, used)), keep);
+            self.sim.lathe_prog = Some(d.prog.clone());
+        }
+        true
+    }
+
     fn sim_view(&mut self, ui: &mut egui::Ui, r: Rect) {
+        if self.sim.show_material && self.sim_lathe_ready() {
+            let target = match (self.sim.started, self.sim.prog()) {
+                (true, Some(p)) => position_at(p, self.sim.time).map_or((-1, 0.0), |(i, f, _)| (i as i64, f)),
+                _ => (-1, 0.0),
+            };
+            let playing = self.sim.playing;
+            let cut_label = self.tx.t("sim.latheCut");
+            let cut_tip = self.tx.t("sim.latheCutTip");
+            if let Some(v) = self.sim.lathe.as_mut() {
+                v.set_progress(target.0, target.1);
+                v.turn(playing);
+                ui.scope_builder(UiBuilder::new().max_rect(r), |ui| {
+                    v.ui(ui, r.size());
+                });
+                ui.scope_builder(UiBuilder::new().max_rect(Rect::from_min_size(r.min + vec2(10.0, 8.0), vec2(220.0, 22.0))), |ui| {
+                    ui.checkbox(&mut v.cut, cut_label).on_hover_text(cut_tip);
+                });
+                if playing {
+                    ui.ctx().request_repaint();
+                }
+            }
+            return;
+        }
         let now = self.sim.now();
         let material = if self.sim.show_material { self.sim.mat.mesh.clone() } else { None };
         let has_mat = material.is_some();
-        let sc = Scene { cur: now.map(|x| x.0), tool: now.map_or([0.0; 3], |x| x.1), hi_line: self.sim.hi_line, material };
+        // Drehachse: das Teil dreht sich in der Materialansicht mit (simmat.rs, spinNow in simCarve.ts)
+        let spin = self.sim.data.as_ref().and_then(|d| d.rot.as_ref()).map(|ri| {
+            let i = now.map_or(0, |x| x.0);
+            let theta = ri.theta.as_ref().filter(|t| !t.is_empty()).map(|t| t[i.min(t.len() - 1)]);
+            sim3d::Spin { r: ri.r as f32, along_y: ri.along_y, theta }
+        });
+        let sc = Scene { cur: now.map(|x| x.0), tool: now.map_or([0.0; 3], |x| x.1), hi_line: self.sim.hi_line, material, spin };
         let view = &mut self.sim.view;
         let click = ui.scope_builder(UiBuilder::new().max_rect(r), |ui| view.ui(ui, &sc)).inner;
         match click {

@@ -126,6 +126,26 @@ pub fn clean_project(p: &mut Project) {
     }
 }
 
+/// Generator neu gelaufen (lk_relink / relinkChecked): Kopien, die die alten Teile zeigten, zeigen jetzt die neuen – in
+/// allen Listen (Betten). Rust bekommt 2·n+16 neue Kennungen mit wie in linkRust.ts. false = nichts verknüpft
+pub fn relink_generated(lists: &mut [Vec<Value>], old: &[Value], made: &[Value], mut new_id: impl FnMut() -> String) -> bool {
+    if !lists.iter().any(|l| has_links(l)) {
+        return false;
+    }
+    let n = lists.iter().map(Vec::len).sum::<usize>() + made.len();
+    let ids: Vec<String> = (0..2 * n + 16).map(|_| new_id()).collect();
+    let mut h = Holder::default();
+    let mut packed: Vec<Vec<Value>> = lists.iter().map(|l| h.pack_list(l)).collect();
+    let (old, made) = (h.pack_list(old), h.pack_list(made));
+    if lc::relink_run(&mut packed, &old, &made, &ids).is_err() {
+        return false;
+    }
+    for (l, p) in lists.iter_mut().zip(packed) {
+        *l = p.into_iter().map(|s| h.unpack(s)).collect();
+    }
+    true
+}
+
 /// Frisch gemachte Kopien (clones von sources, gleiche Reihenfolge) als verknüpft markieren (linkClones)
 pub fn mark_linked(sources: &[Value], clones: &mut [Value]) {
     for (c, s) in clones.iter_mut().zip(sources) {

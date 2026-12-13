@@ -538,6 +538,12 @@ impl Generator for BirthLetter {
     fn mark_rule(&self) -> super::MarkRule {
         super::MarkRule::Last
     }
+    /// birth_letter_gen_open der App: pics = editImages().slice(0, 3) – beim Bearbeiten die Bilder des alten Laufs, sonst keine
+    fn edit_images(&mut self, pics: &[(String, Vec<u8>)]) {
+        self.pics = pics.iter().take(MAX_PICS).filter_map(|(n, b)| Pic::read(n, b)).collect();
+        self.pic_rev += 1;
+        self.pic_fail = false;
+    }
     fn key(&self) -> &'static str {
         "birth"
     }

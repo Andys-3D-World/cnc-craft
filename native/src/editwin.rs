@@ -16,7 +16,7 @@ pub const WORKS: &[&str] = &[
     "boolUnion", "boolSubtract", "boolIntersect", "splitByLine", "weldScore", "joinLines", "explode", "simplify", "dedupe", "reverseDir",
     "cutStart", "distributeH", "distributeV", "selectOpen", "selectSameLayer", "selectSameSize", "offset", "fillet", "dogbone", "thickness",
     "array", "copiesOnPath", "patternFill", "perforate", "shear", "scaleRef", "stretch", "splitParts", "centerFix", "heal", "stencilBridge",
-    "textOnPath", "tiles", "keepOut", "relief", "longBoard", "seamSplit", "stlExport",
+    "textOnPath", "tiles", "keepOut", "relief", "longBoard", "seamSplit", "stlExport", "view3d",
 ];
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -212,6 +212,8 @@ impl App {
                 self.edw.open = None;
                 self.stl_export_open();
             }
+            // 3D-Ansicht „So sieht es aus“ (view3dwin.rs)
+            "view3d" => self.v3d_open("auto"),
             "stretch" => {
                 self.edw.open = None;
                 self.edw.stretch.clear();
@@ -285,6 +287,7 @@ impl App {
         self.lathe_window(ctx);
         self.plot_frame(ctx);
         self.seam_window(ctx);
+        self.v3d_window(ctx);
         let Some(name) = self.edw.open else { return };
         let ec_ctx = ec::Ctx::of(&self.project);
         let (run, close) = {

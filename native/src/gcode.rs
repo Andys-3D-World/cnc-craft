@@ -701,6 +701,15 @@ impl Job<'_> {
     }
 
     fn make_with(&self, file: bool, in_post: bool) -> Result<Made, Refusal> {
+        self.make_full(file, in_post, false)
+    }
+
+    /// Wie `make`, aber die Drehachse nicht umrechnen (generateGcodeFull mit flat – 3D-Ansicht, view3dwin.rs)
+    pub(crate) fn make_flat(&self) -> Result<Made, Refusal> {
+        self.make_full(false, false, true)
+    }
+
+    fn make_full(&self, file: bool, in_post: bool, flat: bool) -> Result<Made, Refusal> {
         let p = self.project;
         let st = self.settings;
         let mode = p.bed_mode(p.active).to_string();
@@ -722,7 +731,7 @@ impl Job<'_> {
         // Drehachse (rotary.ts): Laser und Fräse rechnen Y um, Plasma nicht
         let rot = gcodesteps::Rotary::load(st);
         let rotary_on = rot.on;
-        let wraps = rotary_on && !plasma;
+        let wraps = rotary_on && !plasma && !flat;
         // zweiseitig: Bett-Einstellung, nur Fräse ohne Drehachse (activeSetup in twoSidedJob.ts)
         let setup = if mill && !rotary_on { p.bed_entry(p.active).and_then(|b| b.get("twoSided")).and_then(twosided::clean_setup).filter(|s| s.on) } else { None };
 

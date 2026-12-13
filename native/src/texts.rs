@@ -83,7 +83,8 @@ impl Texts {
     }
     /// mit Platzhaltern
     pub fn tv(&self, key: &str, vars: &[(&str, String)]) -> String {
-        let mut s = self.t(key);
+        // Zoll gewählt: "{w} × {h} mm" samt Einheit umstellen (wie t() der App, unittpl.rs); in mm passiert nichts
+        let mut s = crate::unittpl::unit_template(&self.t(key), vars, crate::unitfld::inch());
         for (k, v) in vars {
             s = s.replace(&format!("{{{k}}}"), v);
         }

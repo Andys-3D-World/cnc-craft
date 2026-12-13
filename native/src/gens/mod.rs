@@ -162,6 +162,8 @@ pub trait Generator {
     fn own_place(&self, _c: &Ctx) -> Option<OwnPlace> {
         None
     }
+    /// Bilder des alten Laufs beim Bearbeiten (editImages der App: Name, Datei-Inhalt); beim normalen Öffnen leer
+    fn edit_images(&mut self, _pics: &[(String, Vec<u8>)]) {}
     /// Bilder der letzten Rechnung (Geburtsbuchstabe); sie kommen vor den Linien ihres Teils aufs Bett
     fn images(&self) -> Vec<ImgPlace> {
         Vec::new()
@@ -629,15 +631,19 @@ impl GenWin {
     pub fn open(&mut self, key: &str) -> bool {
         self.close_edit();
         self.open = self.gens.iter().position(|g| g.key() == key);
+        if let Some(i) = self.open {
+            self.gens[i].edit_images(&[]);
+        }
         self.open.is_some()
     }
 
     /// Fenster mit den Werten eines Laufs öffnen (Bearbeiten, genedit.rs); false = kein solcher Generator
-    pub fn open_edit(&mut self, key: &str, settings: &str) -> bool {
+    pub fn open_edit(&mut self, key: &str, settings: &str, pics: &[(String, Vec<u8>)]) -> bool {
         self.close_edit();
         let Some(i) = self.gens.iter().position(|g| g.key() == key) else { return false };
         let prev = self.gens[i].save();
         self.gens[i].load(settings);
+        self.gens[i].edit_images(pics);
         self.editing = Some(prev);
         self.open = Some(i);
         true
