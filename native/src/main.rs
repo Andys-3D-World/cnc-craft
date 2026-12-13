@@ -470,6 +470,18 @@ mod icons;
 mod import;
 mod picture;
 mod engwin;
+mod extras;
+// Extras → Verbindungsstege: Stege und Zusammenschieben aus der App (joinstrips.rs braucht nest.rs)
+#[path = "../../src-tauri/src/joinstrips.rs"]
+#[allow(dead_code)]
+mod joinstrips;
+#[path = "../../src-tauri/src/nest.rs"]
+#[allow(dead_code)]
+mod nest;
+mod stripswin;
+mod nameswin;
+mod facewin;
+mod shapelibwin;
 mod imgview;
 mod imgwin;
 mod mach;
@@ -585,6 +597,8 @@ struct App {
     imgs: imgview::ImgCache,
     /// Fenster aus dem Reiter „Auftrag“ (jobwins.rs)
     jw: jobwins::JobWins,
+    /// Fenster der Extras-Tafel (extras.rs)
+    ex: extras::ExWin,
 }
 
 impl App {
@@ -632,6 +646,7 @@ impl App {
             iw: imgwin::ImgWin::default(),
             imgs: imgview::ImgCache::default(),
             jw: jobwins::JobWins::default(),
+            ex: extras::ExWin::default(),
         };
         if let Some(n) = std::env::var("CNC_NATIVE_BENCH").ok().and_then(|v| v.parse::<usize>().ok()) {
             app.bench_fill(n);
@@ -921,6 +936,7 @@ impl eframe::App for App {
         self.text_ui(&ctx);
         self.image_windows(&ctx);
         self.job_windows(&ctx);
+        self.extras_windows(&ctx);
         self.gpu_window(&ctx);
         // Start in Vorbereitung: Antwort auf $$ abwarten, Checkliste zeigen (run.rs, runui.rs)
         self.run_frame(&ctx);
