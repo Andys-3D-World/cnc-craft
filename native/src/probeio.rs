@@ -83,6 +83,11 @@ struct Inner {
     wcs_wanted: String,
     /// die nächste [GC:…]-Zeile nicht in die Konsole (muteNextParserReply)
     mute_gc: bool,
+    /// zuletzt gemeldeter Programm-Zustand ([GC:…] ohne Klammer) und wie viele bisher kamen (Werkzeugwechsel, tcio.rs)
+    gc: String,
+    gcs: u64,
+    /// Einstellungen ($n=…), wie gemeldet – der Werkzeugwechsel liest $22/$23/$27 im eigenen Faden
+    settings: HashMap<String, String>,
     guard: Guard,
     /// für den Wächter: Halt und Reset schicken
     m: Option<Machine>,
@@ -113,7 +118,7 @@ impl Watch {
     pub fn guard(&self) -> Guard {
         self.inner.lock().map(|i| i.guard.clone()).unwrap_or_default()
     }
-    fn with_guard(&self, f: impl FnOnce(&mut Guard)) {
+    pub(crate) fn with_guard(&self, f: impl FnOnce(&mut Guard)) {
         if let Ok(mut i) = self.inner.lock() {
             f(&mut i.guard);
         }
@@ -130,6 +135,18 @@ impl Watch {
         if let Ok(mut i) = self.inner.lock() {
             i.mute_gc = on;
         }
+    }
+    /// eine Einstellung der Steuerung, wie zuletzt gemeldet
+    pub fn setting(&self, k: &str) -> Option<String> {
+        self.inner.lock().ok().and_then(|i| i.settings.get(k).cloned())
+    }
+    /// so oft hat die Steuerung neu gestartet (Willkommensmeldung)
+    pub fn flushes(&self) -> u64 {
+        self.inner.lock().map(|i| i.flushes).unwrap_or(0)
+    }
+    /// zuletzt gemeldeter Programm-Zustand ($G) und Zahl der Meldungen bisher
+    pub fn last_gc(&self) -> (u64, String) {
+        self.inner.lock().map(|i| (i.gcs, i.gc.clone())).unwrap_or_default()
     }
     /// eine [GC:…]-Zeile kam: soll sie still bleiben? (einmal)
     pub fn take_gc_mute(&self) -> bool {
@@ -172,8 +189,20 @@ impl Watch {
                     (Some("ok"), Some(id)) => remember(&mut i.acks, id, Ack { ok: true, code: 0 }),
                     (Some("error"), Some(id)) => remember(&mut i.acks, id, Ack { ok: false, code: v["code"].as_i64().unwrap_or(0) }),
                     (Some("timeout"), Some(id)) => remember(&mut i.acks, id, Ack { ok: false, code: -3 }),
+                    (Some("setting"), _) => {
+                        if let (Some(k), Some(val)) = (v["key"].as_str(), v["value"].as_str()) {
+                            if i.settings.len() < 1000 || i.settings.contains_key(k) {
+                                i.settings.insert(k.chars().take(16).collect(), val.chars().take(200).collect());
+                            }
+                        }
+                    }
                     (Some("msg" | "text"), _) => {
-                        let w = crate::rules::parse_active_wcs(v["text"].as_str().unwrap_or(""));
+                        let text = v["text"].as_str().unwrap_or("");
+                        if let Some(g) = text.strip_prefix("[GC:").and_then(|t| t.strip_suffix(']')) {
+                            i.gc = g.chars().take(200).collect();
+                            i.gcs += 1;
+                        }
+                        let w = crate::rules::parse_active_wcs(text);
                         if !w.is_empty() {
                             i.wcs = w.to_string();
                         }

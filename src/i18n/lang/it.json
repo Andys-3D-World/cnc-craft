@@ -8784,5 +8784,7 @@
   "nat.pr.limits": "Nessun movimento – il percorso supera i limiti della macchina: {list}",
   "nat.pr.mapApp": "La mappa delle altezze (tastare la piastra in molti punti) non è ancora nell'app di prova – usa l'app normale.",
   "nat.camz.noPicture": "Immagine della telecamera, mirino e assistente di misura mancano ancora nell'app di prova. Inserisci qui l'offset della telecamera (o misuralo nell'app normale) – così si può impostare lo zero.",
-  "nat.camz.unsafe": "Zero telecamera: nessun movimento – il piano avrebbe abbassato Z o mosso Z di lato."
+  "nat.camz.unsafe": "Zero telecamera: nessun movimento – il piano avrebbe abbassato Z o mosso Z di lato.",
+  "nat.tc.rackOff": "[Lavoro] Non avviato: nell'app è attivo il magazzino utensili e il programma cambia utensile alla riga {n} ({line}). La versione di prova non gestisce il magazzino – avvia questo lavoro nell'app normale oppure disattiva lì il magazzino.",
+  "nat.tc.noMagazine": "Magazzino utensili (M64/M65): solo nell'app normale. La versione di prova guida il cambio manuale, con sensore fisso e con piastra di tastatura."
 }

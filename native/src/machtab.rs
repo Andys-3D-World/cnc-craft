@@ -176,6 +176,7 @@ impl App {
 
     /// Stopp (Job-Leiste): tut immer etwas, was zum Zustand passt
     pub fn machine_stop(&mut self) {
+        self.tc_on_stop();
         let job = self.link.has_job();
         match self.link.stop() {
             Ok(()) => {
@@ -189,6 +190,9 @@ impl App {
 
     /// Pause / Weiter (Job-Leiste)
     pub fn machine_pause(&mut self) {
+        if self.tc_blocks_pause() {
+            return;
+        }
         let paused = self.link.job.as_ref().is_some_and(|j| j.paused) || (self.link.job.is_none() && head(&self.link.state) == "Hold");
         let r = if paused { self.link.resume() } else { self.link.pause() };
         if let Err(e) = r {

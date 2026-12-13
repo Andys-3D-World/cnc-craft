@@ -8784,5 +8784,7 @@
   "nat.pr.limits": "Aucun déplacement – le trajet dépasse les limites de la machine : {list}",
   "nat.pr.mapApp": "La carte des hauteurs (palper la plaque en de nombreux points) n'existe pas encore dans l'application d'essai – utilisez l'application normale.",
   "nat.camz.noPicture": "L'image de la caméra, le réticule et l'assistant de mesure manquent encore dans l'application d'essai. Saisissez ici le décalage de la caméra (ou mesurez-le dans l'application normale) – le zéro peut alors être défini.",
-  "nat.camz.unsafe": "Zéro caméra : aucun déplacement – le plan aurait abaissé Z ou déplacé Z latéralement."
+  "nat.camz.unsafe": "Zéro caméra : aucun déplacement – le plan aurait abaissé Z ou déplacé Z latéralement.",
+  "nat.tc.rackOff": "[Job] Non démarré : le magasin d'outils est activé dans l'application et le programme change d'outil à la ligne {n} ({line}). La version d'essai ne pilote pas de magasin – lancez ce job dans l'application normale ou désactivez-y le magasin.",
+  "nat.tc.noMagazine": "Magasin d'outils (M64/M65) : uniquement dans l'application normale. La version d'essai guide le changement manuel, avec capteur fixe et avec plaque de palpage."
 }
