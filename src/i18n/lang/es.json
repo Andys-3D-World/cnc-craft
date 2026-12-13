@@ -8780,5 +8780,9 @@
   "nat.prog.gridStep": "Separación de la cuadrícula",
   "nat.prog.note": "Los cambios aquí solo valen para la versión de prueba (su propio archivo trial-settings.json): los ajustes de la aplicación normal no cambian.",
   "nat.yes": "Sí",
-  "nat.m3d.noStep": "La aplicación convierte los archivos STEP con OpenCascade dentro de su vista web; la versión de prueba no la tiene. Guarda el modelo como STL o 3MF, o ábrelo en CNC Craft."
+  "nat.m3d.noStep": "La aplicación convierte los archivos STEP con OpenCascade dentro de su vista web; la versión de prueba no la tiene. Guarda el modelo como STL o 3MF, o ábrelo en CNC Craft.",
+  "nat.pr.limits": "No se ha movido – el recorrido supera los límites de la máquina: {list}",
+  "nat.pr.mapApp": "El mapa de alturas (palpar la placa en muchos puntos) aún no está en la aplicación de prueba – use la aplicación normal.",
+  "nat.camz.noPicture": "La imagen de la cámara, la cruz y el asistente de medición aún no están en la aplicación de prueba. Introduzca aquí el desplazamiento de la cámara (o mídalo en la aplicación normal) – así se puede fijar el cero.",
+  "nat.camz.unsafe": "Cero de cámara: no se ha movido – el plan habría bajado Z o movido Z de lado."
 }

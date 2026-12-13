@@ -8780,5 +8780,9 @@
   "nat.prog.gridStep": "Odstęp siatki",
   "nat.prog.note": "Zmiany tutaj dotyczą tylko wersji próbnej (własny plik trial-settings.json) – ustawienia zwykłej aplikacji pozostają bez zmian.",
   "nat.yes": "Tak",
-  "nat.m3d.noStep": "Aplikacja przelicza pliki STEP za pomocą OpenCascade w widoku WWW – wersja próbna go nie ma. Zapisz model jako STL lub 3MF albo otwórz go w CNC Craft."
+  "nat.m3d.noStep": "Aplikacja przelicza pliki STEP za pomocą OpenCascade w widoku WWW – wersja próbna go nie ma. Zapisz model jako STL lub 3MF albo otwórz go w CNC Craft.",
+  "nat.pr.limits": "Bez ruchu – droga wychodzi poza granice maszyny: {list}",
+  "nat.pr.mapApp": "Mapy wysokości (sondowanie płyty w wielu punktach) nie ma jeszcze w aplikacji próbnej – użyj zwykłej aplikacji.",
+  "nat.camz.noPicture": "Obrazu kamery, krzyża celowniczego i asystenta pomiaru nie ma jeszcze w aplikacji próbnej. Wpisz tutaj przesunięcie kamery (lub zmierz je w zwykłej aplikacji) – wtedy można ustawić punkt zerowy.",
+  "nat.camz.unsafe": "Zero kamery: bez ruchu – plan obniżyłby Z albo przesunął Z w bok."
 }

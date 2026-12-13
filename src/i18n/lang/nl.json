@@ -8780,5 +8780,9 @@
   "nat.prog.gridStep": "Rasterafstand",
   "nat.prog.note": "Wijzigingen hier gelden alleen voor de proefversie (eigen bestand trial-settings.json) – de instellingen van de normale app blijven zoals ze zijn.",
   "nat.yes": "Ja",
-  "nat.m3d.noStep": "De app zet STEP-bestanden om met OpenCascade in zijn webweergave – de proefversie heeft die niet. Sla het model op als STL of 3MF, of open het in CNC Craft."
+  "nat.m3d.noStep": "De app zet STEP-bestanden om met OpenCascade in zijn webweergave – de proefversie heeft die niet. Sla het model op als STL of 3MF, of open het in CNC Craft.",
+  "nat.pr.limits": "Niet verplaatst – de weg gaat buiten de grenzen van de machine: {list}",
+  "nat.pr.mapApp": "De hoogtekaart (de plaat op veel punten aftasten) zit nog niet in de proefapp – gebruik daarvoor de normale app.",
+  "nat.camz.noPicture": "Camerabeeld, dradenkruis en de meetassistent ontbreken nog in de proefapp. Vul hier de camera-offset in (of meet hem in de normale app) – dan kan het nulpunt worden gezet.",
+  "nat.camz.unsafe": "Camera-nulpunt: niet verplaatst – het plan zou Z omlaag of Z zijwaarts hebben bewogen."
 }

@@ -8780,5 +8780,9 @@
   "nat.prog.gridStep": "Passo della griglia",
   "nat.prog.note": "Le modifiche qui valgono solo per la versione di prova (il suo file trial-settings.json) – le impostazioni dell’app normale restano invariate.",
   "nat.yes": "Sì",
-  "nat.m3d.noStep": "L'app converte i file STEP con OpenCascade nella sua vista web: la versione di prova non ce l'ha. Salva il modello come STL o 3MF oppure aprilo in CNC Craft."
+  "nat.m3d.noStep": "L'app converte i file STEP con OpenCascade nella sua vista web: la versione di prova non ce l'ha. Salva il modello come STL o 3MF oppure aprilo in CNC Craft.",
+  "nat.pr.limits": "Nessun movimento – il percorso supera i limiti della macchina: {list}",
+  "nat.pr.mapApp": "La mappa delle altezze (tastare la piastra in molti punti) non è ancora nell'app di prova – usa l'app normale.",
+  "nat.camz.noPicture": "Immagine della telecamera, mirino e assistente di misura mancano ancora nell'app di prova. Inserisci qui l'offset della telecamera (o misuralo nell'app normale) – così si può impostare lo zero.",
+  "nat.camz.unsafe": "Zero telecamera: nessun movimento – il piano avrebbe abbassato Z o mosso Z di lato."
 }
