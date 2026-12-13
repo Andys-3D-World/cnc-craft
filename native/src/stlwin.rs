@@ -403,13 +403,28 @@ impl App {
 #[derive(Default)]
 pub struct ModelWins {
     pub stl: Option<StlWin>,
+    pub cam: Option<crate::modelwin::ModelCamWin>,
+    pub stlx: Option<crate::stlexport::StlWin>,
+    pub lay: Option<crate::stllay::LayWin>,
 }
 
 impl App {
     /// weitere Fenster aus dem Import-Fenster (3D-Fräsen, Schichten, Reparieren)
-    fn model_more_windows(&mut self, _ctx: &egui::Context) {}
+    fn model_more_windows(&mut self, ctx: &egui::Context) {
+        self.model_cam_window(ctx);
+        self.stl_export_window(ctx);
+        self.layers_window(ctx);
+    }
 
-    fn model_next(&mut self, _n: Next) {
-        self.log(self.tx.t("nat.notYet"));
+    fn model_next(&mut self, n: Next) {
+        match n {
+            // wie cam3d in stlins.rs: Dreiecke in der gewählten Blickrichtung, Name = Datei
+            Next::Cam3d(m, view) => match mc::view_positions(&m.welded, &view) {
+                Ok(pos) => self.open_model_cam(m.name.clone(), pos),
+                Err(e) => self.log(self.tx.tv("stl.loadError", &[("e", e)])),
+            },
+            Next::Layers(m, view, scale) => self.open_layers(m, &view, scale),
+            _ => self.log(self.tx.t("nat.notYet")),
+        }
     }
 }

@@ -415,6 +415,26 @@ mod meshimport;
 mod stlshade;
 mod modelcore;
 mod stlwin;
+#[path = "../../src-tauri/src/undercut.rs"]
+#[allow(dead_code)]
+mod undercut;
+mod modelcam;
+mod modelwin;
+// STL für den 3D-Druck (stlexport.rs): Körper und Datei rechnen die Module der App
+#[path = "../../src-tauri/src/body3d.rs"]
+#[allow(dead_code)]
+mod body3d;
+#[path = "../../src-tauri/src/solid.rs"]
+#[allow(dead_code)]
+mod solid;
+#[path = "../../src-wasm/shellout.rs"]
+#[allow(dead_code)]
+mod shellout;
+mod stlexport;
+#[path = "../../src-tauri/src/meshlayers.rs"]
+#[allow(dead_code)]
+mod meshlayers;
+mod stllay;
 mod rpjob;
 
 // Lange Platte: fertiges Fräsprogramm in Abschnitte mit Passstiften teilen (longwin.rs)

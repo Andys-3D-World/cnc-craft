@@ -370,7 +370,6 @@ pub fn feature_info(tx: &Texts, f: &Value, pct: f64) -> (Option<String>, String)
 }
 
 /// Dreiecke in der gewählten Blickrichtung (cam3d in stlins.rs): an das 3D-Fräsen
-#[allow(dead_code)] // TEMP
 pub fn view_positions(m: &Welded, view: &str) -> Result<Vec<f32>, String> {
     let vc = stlslice::view_coords(m, view)?;
     let at = |a: &Vec<f64>, i: usize| a.get(i).copied().unwrap_or(f64::NAN) as f32;
