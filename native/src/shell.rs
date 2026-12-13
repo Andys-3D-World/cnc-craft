@@ -1001,6 +1001,7 @@ impl App {
             }
         }
         self.seam_overlay(&p, vr);
+        self.plot_overlay(&p, vr);
         self.edit2_overlay(&p, vr);
         match self.st.drag {
             Drag::Band(a, b) => {
@@ -1184,16 +1185,21 @@ impl App {
             p.rect_filled(Rect::from_min_size(track.min, vec2(track.width() * f, track.height())), 3, ACCENT);
         }
         p.rect_stroke(track, 3, Stroke::new(1.0, BORDER_SUBTLE), StrokeKind::Inside);
-        let widths = [140.0, 77.0, 29.0, 82.0, 29.0];
-        let k = (inner.width() - 16.0) / widths.iter().sum::<f32>();
+        // Schneideplotter (HPGL): „An Plotter senden“ statt Zur Maschine/Start/Pause/Fortsetzen (only-cut / not-cut der App)
+        let cut = self.plot_cut();
+        let widths: &[f32] = if cut { &[246.0, 82.0] } else { &[140.0, 77.0, 29.0, 82.0, 29.0] };
+        let k = (inner.width() - 4.0 * (widths.len() - 1) as f32) / widths.iter().sum::<f32>();
         let mut x = inner.min.x;
-        let jobs: [(Btn, &str, &str, &str); 5] = [
+        let all: [(Btn, &str, &str, &str); 5] = [
             (Btn::Primary, "rocket", "rp.toMachine", "rp.toMachineTip"),
             (Btn::Secondary, "play", "rp.start", "rp.start"),
             (Btn::Secondary, "pause", "", "m.pauseTip"),
             (Btn::Danger, "stop", "rp.stop", "rp.stopTip"),
             (Btn::Secondary, "next", "", "res.btnTip"),
         ];
+        let jobs: Vec<(Btn, &str, &str, &str)> =
+            if cut { vec![(Btn::Primary, "plotsend", "plt.send.button", "plt.send.tip"), all[3]] } else { all.to_vec() };
+        let sending = self.plot.sending();
         for (i, (kind, icon, text, tip)) in jobs.into_iter().enumerate() {
             let w = widths[i] * k;
             let br = Rect::from_min_size(pos2(x, y + 39.0), vec2(w, 24.0));
@@ -1201,18 +1207,33 @@ impl App {
             let t = if text.is_empty() { String::new() } else { self.tx.t(text) };
             // Pause und Stopp: mit Verbindung. „Zur Maschine“ lädt nur (schickt nichts); Start prüft erst und zeigt die
             // Checkliste (run.rs) – grau ohne Verbindung, ohne Job, während eines Jobs und im Alarm
-            let blocked = if icon == "play" { self.start_blocked() } else { None };
+            let blocked = match icon {
+                "play" => self.start_blocked(),
+                "plotsend" => self.plot_send_block().map(|k| self.tx.t(&k)),
+                _ => None,
+            };
             let live = match icon {
-                "pause" | "stop" => self.link.connected(),
+                "pause" => self.link.connected(),
+                // Stopp auch, solange an den Plotter gesendet wird
+                "stop" => self.link.connected() || sending,
+                "plotsend" => blocked.is_none(),
                 "rocket" => true,
                 "play" => blocked.is_none(),
                 _ => false,
             };
-            let resp = theme::text_button(ui, &mut self.icons, kind, Slot::At(br), Some(icon), &t, live);
+            let shown_icon = if icon == "plotsend" { "play" } else { icon };
+            let resp = theme::text_button(ui, &mut self.icons, kind, Slot::At(br), Some(shown_icon), &t, live);
             if live {
                 if resp.on_hover_text(self.tx.t(tip)).clicked() {
                     match icon {
-                        "stop" => self.machine_stop(),
+                        "stop" => {
+                            // wie die App: erst das Senden an den Plotter, dann die Maschine
+                            self.plot_stop();
+                            if self.link.connected() {
+                                self.machine_stop();
+                            }
+                        }
+                        "plotsend" => self.plot_send_click(),
                         "pause" => self.machine_pause(),
                         "rocket" => self.to_machine(),
                         _ => self.start_click(),
@@ -1311,6 +1332,7 @@ impl App {
     }
 
     fn object_tab(&mut self, ui: &mut egui::Ui) {
+        self.bed_panels(ui);
         if self.ed.sel.is_empty() {
             self.note_box(ui, &self.tx.t("rp.noSel"));
             if self.project.bed_mode(self.project.active) == "mill" {

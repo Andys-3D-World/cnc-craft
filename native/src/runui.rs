@@ -90,6 +90,7 @@ impl App {
             ctx.request_repaint_after(until.saturating_duration_since(Instant::now()) + Duration::from_millis(20));
         }
         self.checklist(ctx);
+        self.lathe_ask(ctx);
     }
 
     /// Start-Checkliste (src-ui/startlist.rs): jeder Punkt ein Haken, „Starten“ erst mit allen; Abbrechen, Escape oder

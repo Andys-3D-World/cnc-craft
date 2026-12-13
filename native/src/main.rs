@@ -424,6 +424,10 @@ mod plotter;
 #[path = "../../src-wasm/plotset.rs"]
 #[allow(dead_code)]
 mod plotset;
+// Senden an einen Schneideplotter (USB-Drucker oder serieller Port) – unverändert aus der App
+#[path = "../../src-tauri/src/plotsend.rs"]
+#[allow(dead_code)]
+mod plotsend;
 
 mod edit;
 mod editcmd;
@@ -455,6 +459,8 @@ mod imgwin;
 mod mach;
 mod machtab;
 mod jobtab;
+mod lathewin;
+mod plotwin;
 mod libdata;
 mod libpresets;
 mod libtab;
@@ -562,6 +568,10 @@ struct App {
     /// Bilder: Fenster (imgwin.rs) und gerasterte Bilder für die Zeichenfläche (imgview.rs)
     iw: imgwin::ImgWin,
     imgs: imgview::ImgCache,
+    /// Dreh-Fenster und Drehbank-Frage vor dem Start (lathewin.rs)
+    lathe: lathewin::LatheWin,
+    /// Plotter-Bereich, Vorschau und Senden (plotwin.rs)
+    plot: plotwin::PlotWin,
 }
 
 impl App {
@@ -608,6 +618,8 @@ impl App {
             setup: setuptab::SetupTab::default(),
             iw: imgwin::ImgWin::default(),
             imgs: imgview::ImgCache::default(),
+            lathe: lathewin::LatheWin::default(),
+            plot: plotwin::PlotWin::default(),
         };
         if let Some(n) = std::env::var("CNC_NATIVE_BENCH").ok().and_then(|v| v.parse::<usize>().ok()) {
             app.bench_fill(n);
@@ -916,6 +928,8 @@ impl eframe::App for App {
 
     /// Programm wird geschlossen: läuft ein Job, erst anhalten (Vorschub-Halt, Reset), dann trennen – wie close_all in lib.rs
     fn on_exit(&mut self) {
+        // ein laufendes Senden an den Plotter anhalten (danach `PU;`), wie beim Schließen der App
+        plotsend::stop_and_wait(std::time::Duration::from_secs(3));
         self.link.close_blocking();
     }
 }
