@@ -16,26 +16,70 @@ pub enum Tool {
     Rect,
     Circle,
     Ellipse,
+    Polygon,
+    Star,
+    Slot,
+    Ring,
+    Arc,
+    ArcCenter,
     Text,
+    // Kurven (curvetools.rs)
+    Pen,
+    Node,
+    Trim,
+    Extend,
+    Corner,
+    // Messen (measure.rs)
+    Measure,
+    Dim,
+    LineDim,
+    Constrain,
 }
+
+/// alle Werkzeuge mit ihrem Namen wie in der App (data-tool)
+const ALL: [(Tool, &str); 22] = [
+    (Tool::Select, "select"),
+    (Tool::Pan, "pan"),
+    (Tool::Line, "line"),
+    (Tool::Rect, "rect"),
+    (Tool::Circle, "circle"),
+    (Tool::Ellipse, "ellipse"),
+    (Tool::Polygon, "polygon"),
+    (Tool::Star, "star"),
+    (Tool::Slot, "slot"),
+    (Tool::Ring, "ring"),
+    (Tool::Arc, "arc"),
+    (Tool::ArcCenter, "arcCenter"),
+    (Tool::Text, "text"),
+    (Tool::Pen, "pen"),
+    (Tool::Node, "node"),
+    (Tool::Trim, "trim"),
+    (Tool::Extend, "extend"),
+    (Tool::Corner, "corner"),
+    (Tool::Measure, "measure"),
+    (Tool::Dim, "dim"),
+    (Tool::LineDim, "lineDim"),
+    (Tool::Constrain, "constrain"),
+];
 
 impl Tool {
     pub fn name(self) -> &'static str {
-        match self {
-            Tool::Select => "select",
-            Tool::Pan => "pan",
-            Tool::Line => "line",
-            Tool::Rect => "rect",
-            Tool::Circle => "circle",
-            Tool::Ellipse => "ellipse",
-            Tool::Text => "text",
-        }
+        ALL.iter().find(|(t, _)| *t == self).map_or("select", |(_, n)| n)
     }
     pub fn from_name(n: &str) -> Option<Tool> {
-        [Tool::Select, Tool::Pan, Tool::Line, Tool::Rect, Tool::Circle, Tool::Ellipse, Tool::Text].into_iter().find(|t| t.name() == n)
+        ALL.iter().find(|(_, k)| *k == n).map(|(t, _)| *t)
     }
+    /// Formen-Werkzeuge (Knopf „Formen“ links)
     pub fn draws(self) -> bool {
-        matches!(self, Tool::Line | Tool::Rect | Tool::Circle | Tool::Ellipse)
+        matches!(self, Tool::Line | Tool::Rect | Tool::Circle | Tool::Ellipse | Tool::Polygon | Tool::Star | Tool::Slot | Tool::Ring | Tool::Arc | Tool::ArcCenter)
+    }
+    /// Knopf „Kurven“ links
+    pub fn curves(self) -> bool {
+        matches!(self, Tool::Pen | Tool::Node | Tool::Trim | Tool::Extend | Tool::Corner)
+    }
+    /// Knopf „Messen“ links
+    pub fn measures(self) -> bool {
+        matches!(self, Tool::Measure | Tool::Dim | Tool::LineDim | Tool::Constrain)
     }
 }
 
@@ -591,51 +635,6 @@ pub fn circle(seed: &mut u64, cx: f64, cy: f64, r: f64) -> Value {
     json!({ "id": new_id(seed), "type": "circle", "x": cx, "y": cy, "w": r, "h": r, "rotation": 0, "millingMode": "outside", "millingDepth": -2.0 })
 }
 
-/// Rechteck aus Anfang und Ende des Ziehens (Shift = Quadrat, `center` = vom Anfang als Mitte), wie drag_rect
-pub fn drag_rect(a: [f64; 2], b: [f64; 2], square: bool, center: bool) -> (f64, f64, f64, f64) {
-    let (mut dx, mut dy) = (b[0] - a[0], b[1] - a[1]);
-    if square {
-        let m = dx.abs().max(dy.abs());
-        let sign = |v: f64| if v < 0.0 { -1.0 } else { 1.0 };
-        dx = sign(dx) * m;
-        dy = sign(dy) * m;
-    }
-    if center {
-        (a[0] - dx, a[1] - dy, a[0] + dx, a[1] + dy)
-    } else {
-        (a[0], a[1], a[0] + dx, a[1] + dy)
-    }
-}
-
-/// fertige Form für Rechteck, Kreis oder Ellipse (None = zu klein)
-pub fn shape_from_drag(seed: &mut u64, tool: Tool, a: [f64; 2], b: [f64; 2], shift: bool, ctrl: bool) -> Option<Value> {
-    match tool {
-        Tool::Rect => {
-            let (x0, y0, x1, y1) = drag_rect(a, b, shift, ctrl);
-            ((x1 - x0).abs() > 0.0 && (y1 - y0).abs() > 0.0).then(|| polyline(seed, &shapes::make_rect_points(x0, y0, x1, y1, 0.0), true, "outside"))
-        }
-        Tool::Circle => {
-            let r = ((b[0] - a[0]).powi(2) + (b[1] - a[1]).powi(2)).sqrt();
-            (r > 0.0).then(|| circle(seed, a[0], a[1], r))
-        }
-        Tool::Ellipse => {
-            // Ellipse: ab der Mitte, Strg/Alt = von der Ecke; Shift = Kreis
-            let (x0, y0, x1, y1) = drag_rect(a, b, shift, !ctrl);
-            let (cx, cy) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
-            let (rx, ry) = ((x1 - x0).abs() / 2.0, (y1 - y0).abs() / 2.0);
-            if rx <= 0.0 || ry <= 0.0 {
-                return None;
-            }
-            if (rx - ry).abs() < 1e-9 {
-                Some(circle(seed, cx, cy, rx))
-            } else {
-                Some(polyline(seed, &shapes::make_ellipse_points(cx, cy, rx, ry), true, "outside"))
-            }
-        }
-        _ => None,
-    }
-}
-
 /// Linie aus den geklickten Punkten (offen = Mitte der Linie fräsen, geschlossen = außen)
 pub fn line_shape(seed: &mut u64, pts: &[[f64; 2]], closed: bool) -> Option<Value> {
     if pts.len() < 2 || (closed && pts.len() < 3) {
@@ -797,19 +796,25 @@ mod tests {
 
     #[test]
     fn new_shapes_like_the_app() {
+        use crate::drawtools::{finish_drag, Made, Opts};
+        let o = Opts::default();
+        let one = |m: Made| match m {
+            Made::Shapes(mut v) if v.len() == 1 => Some(v.remove(0)),
+            _ => None,
+        };
         let mut seed = 3;
-        let r = shape_from_drag(&mut seed, Tool::Rect, [0.0, 0.0], [20.0, -10.0], false, false).unwrap();
+        let r = one(finish_drag(&mut seed, Tool::Rect, &o, [0.0, 0.0], [20.0, -10.0], false, false)).unwrap();
         assert_eq!((r["type"].as_str(), r["closed"].as_bool(), r["millingMode"].as_str()), (Some("polyline"), Some(true), Some("outside")));
         assert_eq!((r["x"].as_f64(), r["y"].as_f64(), r["w"].as_f64(), r["h"].as_f64()), (Some(0.0), Some(-10.0), Some(20.0), Some(10.0)));
-        let sq = shape_from_drag(&mut seed, Tool::Rect, [0.0, 0.0], [20.0, 5.0], true, false).unwrap();
+        let sq = one(finish_drag(&mut seed, Tool::Rect, &o, [0.0, 0.0], [20.0, 5.0], true, false)).unwrap();
         assert_eq!(sq["h"].as_f64(), Some(20.0));
-        let c = shape_from_drag(&mut seed, Tool::Circle, [10.0, 10.0], [13.0, 14.0], false, false).unwrap();
+        let c = one(finish_drag(&mut seed, Tool::Circle, &o, [10.0, 10.0], [13.0, 14.0], false, false)).unwrap();
         assert_eq!((c["type"].as_str(), c["w"].as_f64()), (Some("circle"), Some(5.0)));
-        let el = shape_from_drag(&mut seed, Tool::Ellipse, [0.0, 0.0], [10.0, 5.0], false, false).unwrap();
+        let el = one(finish_drag(&mut seed, Tool::Ellipse, &o, [0.0, 0.0], [10.0, 5.0], false, true)).unwrap();
         // Ellipse = Vieleck aus der App (make_ellipse_points): Maße bis auf die Sehnenhöhe
         assert_eq!(el["type"], "polyline");
-        assert!((el["w"].as_f64().unwrap() - 20.0).abs() < 0.05 && (el["h"].as_f64().unwrap() - 10.0).abs() < 0.05, "{el}");
-        assert!(shape_from_drag(&mut seed, Tool::Rect, [0.0, 0.0], [0.0, 5.0], false, false).is_none());
+        assert!((el["w"].as_f64().unwrap() - 10.0).abs() < 0.05 && (el["h"].as_f64().unwrap() - 5.0).abs() < 0.05, "{el}");
+        assert!(one(finish_drag(&mut seed, Tool::Rect, &o, [0.0, 0.0], [0.0, 5.0], false, false)).is_none());
         let l = line_shape(&mut seed, &[[0.0, 0.0], [10.0, 0.0]], false).unwrap();
         assert_eq!((l["closed"].as_bool(), l["millingMode"].as_str()), (Some(false), Some("on-line")));
         assert!(line_shape(&mut seed, &[[0.0, 0.0], [10.0, 0.0]], true).is_none());
