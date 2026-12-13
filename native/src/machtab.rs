@@ -87,7 +87,7 @@ impl MachUi {
         json!({ "port": self.port, "ip": self.ip, "baud": self.baud, "step": self.step, "level": self.level, "feeds": self.feeds }).to_string()
     }
 
-    fn feed(&self) -> f64 {
+    pub(crate) fn feed(&self) -> f64 {
         self.feeds[self.level.min(2)]
     }
 
@@ -165,7 +165,7 @@ impl App {
         }
     }
 
-    fn err_line(&mut self, e: String) {
+    pub(crate) fn err_line(&mut self, e: String) {
         let text = match e.as_str() {
             "not connected" => self.tx.t("conn.connectFirst"),
             "job" => self.tx.t("sp.jobRunning"),
@@ -335,6 +335,7 @@ impl App {
             }
         });
         ui.add_space(6.0);
+        self.keyjog_toggle(ui);
         // Pfeile (3 × 3) und Z
         let mut jog: Option<[f64; 3]> = None;
         let mut cancel = false;
@@ -389,6 +390,7 @@ impl App {
             self.jog(dir);
         }
         ui.add_space(4.0);
+        self.ext_axes(ui);
         // Tempo-Stufen und Regler
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
@@ -464,13 +466,17 @@ impl App {
     }
 
     /// ein Pfeil-Schritt: nur im Stand (oder beim Joggen), X/Y höchstens bis zum Bettrand
-    fn jog(&mut self, dir: [f64; 3]) {
+    pub(crate) fn jog(&mut self, dir: [f64; 3]) {
         if !self.link.connected() {
             self.log(self.tx.t("conn.connectFirst"));
             return;
         }
         if self.link.has_job() {
             self.log(self.tx.t("sp.jobRunning"));
+            return;
+        }
+        if self.b3.mac.running() {
+            self.log(self.tx.t("macro.block.busy"));
             return;
         }
         let st = head(&self.link.state).to_string();

@@ -71,6 +71,11 @@ impl App {
 
     /// Klick auf „Start“: prüfen, `$$` lesen – weiter geht es in `run_frame`
     pub fn start_click(&mut self) {
+        // ein Makro fährt gerade (jobrun.rs der App)
+        if self.b3.mac.running() {
+            self.log(self.tx.t("macro.block.busy"));
+            return;
+        }
         let print = run::fingerprint(&self.project);
         let checklist = Settings::load().get(run::CHECKLIST_KEY);
         let out = self.runner.click(&mut self.link, &print, checklist, Instant::now(), &self.tx);

@@ -130,6 +130,12 @@ pub struct Link {
     pub probing: Arc<AtomicBool>,
     /// zuletzt beendeter Job: (bestätigte Zeilen, alle) – für die Anzeige danach
     pub last_done: Option<(usize, usize)>,
+    /// Achsen A–C aus dem letzten Statusbericht ({"names","mpos","wpos"} oder null)
+    pub ext: Value,
+    /// so oft hat sich die Steuerung gemeldet (Willkommen nach Start oder Reset)
+    pub welcomes: u64,
+    /// so oft ist ein Job wirklich fertig geworden (nicht abgebrochen, kein Prüflauf) – für Makros nach dem Job
+    pub finished: u64,
 }
 
 impl Default for Link {
@@ -157,6 +163,9 @@ impl Default for Link {
             watch: Arc::new(Watch::default()),
             probing: Arc::new(AtomicBool::new(false)),
             last_done: None,
+            ext: Value::Null,
+            welcomes: 0,
+            finished: 0,
         }
     }
 }
@@ -199,6 +208,11 @@ impl Link {
         self.stops.fetch_add(1, Ordering::SeqCst);
     }
 
+    /// Stand der Referenzfahrt (homeState der App)
+    pub fn home_state(&self) -> Home {
+        self.home.get()
+    }
+
     /// Lage nach einem Alarm unsicher (homeState "lost")
     pub fn home_lost(&self) -> bool {
         self.home.get() == Home::Lost
@@ -230,7 +244,7 @@ impl Link {
         self.shared_state = Arc::new(Mutex::new(String::new()));
         self.watch = Arc::new(Watch::default());
         (self.mpos, self.wpos, self.feed, self.spindle, self.firmware, self.alarm, self.last_status) = (None, None, None, None, None, None, None);
-        (self.read, self.last_done) = (None, None);
+        (self.read, self.last_done, self.ext) = (None, None, Value::Null);
         self.settings.clear();
         self.home.set(Home::Unknown);
         self.emitter(repaint)
@@ -281,6 +295,7 @@ impl Link {
         self.state.clear();
         (self.mpos, self.wpos, self.feed, self.spindle, self.firmware, self.alarm) = (None, None, None, None, None, None);
         self.read = None;
+        self.ext = Value::Null;
     }
 
     /// beim Beenden des Programms: wie `close`, aber wartet, bis der Halt angekommen ist
@@ -313,6 +328,7 @@ impl Link {
                     self.feed = v["feed"].as_f64();
                     self.spindle = v["spindle"].as_f64();
                     self.last_status = Some(Instant::now());
+                    self.ext = v["ext"].clone();
                     if !self.state.starts_with("Alarm") {
                         self.alarm = None;
                     }
@@ -320,6 +336,7 @@ impl Link {
                     self.home.set(next_home(self.home.get(), &self.state, fw));
                 }
                 "machine-welcome" => {
+                    self.welcomes += 1;
                     self.firmware = v["firmware"].as_str().map(|f| format!("{f} {}", v["version"].as_str().unwrap_or("")).trim().to_string());
                     out.push(v["raw"].as_str().unwrap_or("").to_string());
                 }
@@ -369,6 +386,9 @@ impl Link {
                     self.job = None;
                     let n = |k: &str| v[k].as_u64().unwrap_or(0) as usize;
                     self.last_done = Some((n("acked"), n("total")));
+                    if v["aborted"].as_bool() != Some(true) && v["check"].as_bool() != Some(true) {
+                        self.finished += 1;
+                    }
                     if v["aborted"].as_bool() == Some(true) {
                         let r = format!("m.reason.{}", v["reason"].as_str().unwrap_or("stopped"));
                         let reason = if tx.has_key(&r) { tx.t(&r) } else { v["reason"].as_str().unwrap_or("").chars().take(40).collect() };
