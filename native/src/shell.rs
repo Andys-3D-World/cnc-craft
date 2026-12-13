@@ -63,7 +63,7 @@ const WORKING: [&str; 17] =
 const WORKING_TOOLS: [&str; 5] = ["line", "rect", "circle", "ellipse", "text"];
 
 /// Bahn-Arten im rechten Feld: Wert, Text, Hinweis, Zeichen
-const PATH_MODES: [(&str, &str, &str, &str); 7] = [
+pub(crate) const PATH_MODES: [(&str, &str, &str, &str); 7] = [
     ("outside", "rp.modeOutside", "rp.modeOutsideTip", "diamond"),
     ("inside", "rp.modeInside", "rp.modeInsideTip", "hole"),
     ("on-line", "rp.modeOnLine", "rp.modeOnLineTip", "pencil"),
@@ -1273,9 +1273,12 @@ impl App {
                 ui.set_width(body.width() - 8.0);
                 match (tab, self.st.rp_sub[tab]) {
                     (0, 0) => self.object_tab(ui),
+            (0, 1) => self.rp_tabs_tab(ui),
                     (2, 0) => self.machine_connect_tab(ui),
                     (2, 1) => self.machine_move_tab(ui),
                     (1, 0) => self.job_tab(ui),
+            (1, 1) => self.rp_job_material(ui),
+            (1, 2) => self.rp_job_settings(ui),
                     _ => self.note_box(ui, &self.tx.t("nat.notYet")),
                 }
             });
@@ -1316,18 +1319,12 @@ impl App {
     }
 
     fn object_tab(&mut self, ui: &mut egui::Ui) {
+        // Laser-Ebenen / Plasma-Schnitte (rpanel.rs)
+        self.rp_object_top(ui);
         if self.ed.sel.is_empty() {
             self.note_box(ui, &self.tx.t("rp.noSel"));
-            if self.project.bed_mode(self.project.active) == "mill" {
-                // wie die App: Werkzeug und Fräs-Werte stehen auch ohne Auswahl da (hier noch ohne Werkzeug-Liste)
-                theme::section(ui, &self.tx.t("tool.section"));
-                self.note_box(ui, &self.tx.t("nat.notYet"));
-                theme::section(ui, &self.tx.t("rp.millParams"));
-                ui.horizontal(|ui| {
-                    ui.label(egui::RichText::new(self.tx.t("rp.depth")).font(theme::font(10.2, W::Bold)).color(WARNING.gamma_multiply(0.6)));
-                    ui.add_enabled(false, egui::Button::new("-2,0")).on_disabled_hover_text(self.tx.t("rp.noSel"));
-                });
-            }
+            // wie die App: Werkzeug und Fräs-Werte stehen auch ohne Auswahl da
+            self.rp_object_nosel(ui);
             return;
         }
         let Some(b) = self.ed.bounds(&self.project) else { return };
@@ -1373,77 +1370,8 @@ impl App {
             self.image_section(ui);
             return;
         }
-        if self.project.bed_mode(self.project.active) != "mill" {
-            ui.add_space(8.0);
-            self.note_box(ui, &self.tx.t("nat.notYet"));
-            return;
-        }
-        // Bahn-Art
-        theme::section(ui, &self.tx.t("rp.pathMode"));
-        let modes: Vec<String> = self.ed.selected(&self.project).iter().map(|s| s.get("millingMode").and_then(|m| m.as_str()).unwrap_or("").to_string()).collect();
-        let same = modes.first().filter(|m| modes.iter().all(|x| x == *m)).cloned();
-        let cols = 4;
-        let gap = 4.0;
-        let bw = (ui.available_width() - gap * (cols as f32 - 1.0)) / cols as f32;
-        let mut set_mode = None;
-        let total = PATH_MODES.len() + 1;
-        for row in 0..total.div_ceil(cols) {
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = gap;
-                for c in 0..cols {
-                    let i = row * cols + c;
-                    if i >= total {
-                        break;
-                    }
-                    let (val, key, tip, icon, enabled) = match PATH_MODES.get(i) {
-                        Some((v, k, t, ic)) => (*v, *k, *t, *ic, true),
-                        None => ("", "rp.inlay", "rp.inlayTip", "puzzle", false),
-                    };
-                    let on = same.as_deref() == Some(val);
-                    let (rect, resp) = ui.allocate_exact_size(vec2(bw, 40.0), if enabled { Sense::click() } else { Sense::hover() });
-                    let p = ui.painter();
-                    let a = if enabled { 1.0 } else { 0.38 };
-                    p.rect_filled(rect, 7, if on { ACCENT_GLOW } else if resp.hovered() && enabled { BG_PANEL2 } else { BG_INPUT });
-                    p.rect_stroke(rect, 7, Stroke::new(1.0, if on { ACCENT } else { BORDER.gamma_multiply(a) }), StrokeKind::Inside);
-                    let fg = if on { TEXT } else { MUTED.gamma_multiply(a) };
-                    self.icons.paint(ui.ctx(), p, icon, Rect::from_center_size(pos2(rect.center().x, rect.min.y + 13.0), Vec2::splat(13.0)), fg);
-                    p.text(pos2(rect.center().x, rect.min.y + 29.0), Align2::CENTER_CENTER, self.tx.t(key), theme::font(9.3, W::Semi), fg);
-                    let t = if enabled { self.tx.t(tip) } else { self.not_yet(tip) };
-                    if resp.on_hover_text(t).clicked() {
-                        set_mode = Some(val);
-                    }
-                }
-            });
-            ui.add_space(gap);
-        }
-        if let Some(m) = set_mode {
-            let n = self.ed.sel.len();
-            self.ed.set_field(&mut self.project, "millingMode", m.into());
-            self.refresh(false);
-            let name_key = match m {
-                "outside" => "mode.part".to_string(),
-                "inside" => "mode.hole".to_string(),
-                "on-line" => "mode.engrave".to_string(),
-                other => format!("mode.{other}"),
-            };
-            let msg = self.tx.tv("mode.applied", &[("n", n.to_string()), ("mode", self.tx.t(&name_key))]);
-            self.log(msg);
-        }
-        // Fräs-Werte
-        theme::section(ui, &self.tx.t("rp.millParams"));
-        let depths: Vec<Option<f64>> = self.ed.selected(&self.project).iter().map(|s| s.get("millingDepth").and_then(|d| d.as_f64())).collect();
-        let depth = depths.first().copied().flatten().filter(|d| depths.iter().all(|x| *x == Some(*d)));
-        ui.horizontal(|ui| {
-            ui.label(egui::RichText::new(self.tx.t("rp.depth")).font(theme::font(10.2, W::Bold)).color(WARNING));
-            if let Some(v) = self.num_field(ui, 5, depth, 2, 70.0, true) {
-                self.ed.set_field(&mut self.project, "millingDepth", v.into());
-            }
-        });
-        ui.add_space(4.0);
-        ui.horizontal(|ui| {
-            ui.label(egui::RichText::new(self.tx.t("rp.startH")).color(MUTED));
-            ui.add_enabled(false, egui::Button::new(self.tx.t("rp.startH.top"))).on_disabled_hover_text(self.not_yet("rp.startHTip"));
-        });
+        // Werkzeug, Bahn-Korrektur und Fräs-Werte bzw. Plasma-Knöpfe (rpanel.rs)
+        self.rp_object_cam(ui);
     }
 
     fn console(&mut self, ui: &mut egui::Ui, r: Rect) {

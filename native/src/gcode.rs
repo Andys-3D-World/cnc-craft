@@ -1133,8 +1133,15 @@ impl Job<'_> {
         for k in TEXTS_UI {
             texts.insert(k.into(), json!(jobtext::ascii(&tx.raw(k))));
         }
+        // Ersatz-Tiefe und Taschen-Art liest die App aus den Feldern der Seite (cam.ts); hier aus der Sitzung (rpanel.rs)
+        let fallback_depth = st.get("dim-depth").map(|v| crate::rpanel::parse_float(&v)).filter(|d| d.is_finite()).unwrap_or(-2.0);
+        let pocket_strategy = match st.get("dim-pocket-strategy").as_deref() {
+            Some("spiral") => "spiral",
+            Some("adaptive") => "adaptive",
+            _ => "linear",
+        };
         let args = json!({
-            "shapes": rest, "fallbackDepth": -2.0, "pocketStrategy": "linear", "images": images, "stockUnder": extra.stock_under,
+            "shapes": rest, "fallbackDepth": fallback_depth, "pocketStrategy": pocket_strategy, "images": images, "stockUnder": extra.stock_under,
             "lib": tools.items, "libLen": tools.items.len(), "active": tools.active,
             "toolSettings": tool_settings, "foreign": foreign, "toolTable": table,
             "changes": changes,

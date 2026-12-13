@@ -8770,5 +8770,6 @@
   "nat.exp.title": "Tekening exporteren",
   "nat.sheet.printTip": "Opent het blad in je webbrowser – druk het daar af.",
   "nat.sheet.twoSided": "Het instelblad voor tweezijdig frezen zit nog niet in de testversie – open het in CNC Craft.",
-  "nat.sheet.browserErr": "De browser kon niet worden geopend: {e}"
+  "nat.sheet.browserErr": "De browser kon niet worden geopend: {e}",
+  "nat.rp.libPage": "In de proefapp openen Bewerken en Nieuw de pagina ‘Bibliotheek’."
 }

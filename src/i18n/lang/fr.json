@@ -8770,5 +8770,6 @@
   "nat.exp.title": "Exporter le dessin",
   "nat.sheet.printTip": "Ouvre la fiche dans ton navigateur web – imprime-la depuis celui-ci.",
   "nat.sheet.twoSided": "La fiche de réglage pour le fraisage double face n'existe pas encore dans la version d'essai – ouvre-la dans CNC Craft.",
-  "nat.sheet.browserErr": "Impossible d'ouvrir le navigateur : {e}"
+  "nat.sheet.browserErr": "Impossible d'ouvrir le navigateur : {e}",
+  "nat.rp.libPage": "Dans l'application d'essai, Modifier et Nouveau ouvrent la page « Bibliothèque »."
 }

@@ -28,6 +28,17 @@ pub enum Source {
     Broken(PathBuf, String),
 }
 
+/// Felder der Seite, die die App nicht speichert, sondern beim Rechnen aus dem Fenster liest (cam.ts: `dim-depth`,
+/// `dim-pocket-strategy`): gelten nur, solange das Probestück läuft, und liegen beim Laden über allem (rpanel.rs setzt sie)
+static SESSION: std::sync::Mutex<std::collections::BTreeMap<String, String>> = std::sync::Mutex::new(std::collections::BTreeMap::new());
+
+/// Wert eines Felds der Seite für diese Sitzung merken (nie gespeichert)
+pub fn set_session(key: &str, value: String) {
+    if let Ok(mut m) = SESSION.lock() {
+        m.insert(key.to_string(), value);
+    }
+}
+
 #[derive(Clone)]
 pub struct Settings {
     data: HashMap<String, String>,
@@ -53,6 +64,9 @@ impl Settings {
     pub fn load() -> Self {
         let mut s = Self::load_app();
         s.overlay(&crate::natstore::Store::load());
+        for (k, v) in SESSION.lock().map(|m| m.clone()).unwrap_or_default() {
+            s.data.insert(k, v);
+        }
         s
     }
 

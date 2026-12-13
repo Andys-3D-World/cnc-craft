@@ -8770,5 +8770,6 @@
   "nat.exp.title": "Exportar dibujo",
   "nat.sheet.printTip": "Abre la hoja en tu navegador web – imprímela desde allí.",
   "nat.sheet.twoSided": "La hoja de preparación para el fresado por dos caras aún no está en la versión de prueba – ábrela en CNC Craft.",
-  "nat.sheet.browserErr": "No se pudo abrir el navegador: {e}"
+  "nat.sheet.browserErr": "No se pudo abrir el navegador: {e}",
+  "nat.rp.libPage": "En la aplicación de prueba, Editar y Nuevo abren la página «Biblioteca»."
 }
