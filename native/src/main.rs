@@ -458,6 +458,14 @@ mod sheetwin;
 
 mod curvetools;
 mod drawtools;
+mod a2;
+mod cmdline;
+mod cmdsearch;
+mod ctxmenu;
+mod dupwin;
+mod lighttheme;
+mod startpage;
+mod toolview;
 mod edit;
 mod editcmd;
 mod editcmd2;
@@ -610,6 +618,8 @@ struct App {
     dt: drawtools::DrawState,
     cv: curvetools::CurveState,
     ms: measure::MeasureState,
+    /// Befehlssuche, Befehlszeile, Duplizieren, Rechtsklick, Startseite, Thema (a2.rs)
+    a2: a2::A2,
 }
 
 impl App {
@@ -662,6 +672,7 @@ impl App {
             dt: drawtools::DrawState::default(),
             cv: curvetools::CurveState::default(),
             ms: measure::MeasureState::default(),
+            a2: a2::A2::new(),
         };
         app.dt_init();
         if let Some(n) = std::env::var("CNC_NATIVE_BENCH").ok().and_then(|v| v.parse::<usize>().ok()) {
@@ -688,6 +699,7 @@ impl App {
             Ok(text) => match Project::parse(&text) {
                 Ok(pr) => {
                     self.project = pr;
+                    self.recent_note(&p);
                     self.path = Some(p);
                     self.ed.reset();
                     self.refresh(true);
@@ -777,6 +789,7 @@ impl App {
             Ok(()) => {
                 let m = self.tx.tv("nat.saved", &[("name", p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default())]);
                 self.log(m);
+                self.recent_note(&p);
                 self.path = Some(p);
             }
             Err(e) => self.log(self.tx.tv("nat.errSave", &[("e", e.to_string())])),
@@ -955,6 +968,8 @@ impl eframe::App for App {
         self.gpu_window(&ctx);
         // Start in Vorbereitung: Antwort auf $$ abwarten, Checkliste zeigen (run.rs, runui.rs)
         self.run_frame(&ctx);
+        // zuletzt: helles Thema färbt alles Gemalte um (a2.rs, lighttheme.rs)
+        self.a2_windows(&ctx);
         self.bench_step(&ctx, frame);
     }
 

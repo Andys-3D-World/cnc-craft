@@ -313,6 +313,11 @@ impl Editor {
         });
     }
 
+    /// liegt etwas in der Zwischenablage?
+    pub fn has_clip(&self) -> bool {
+        !self.clip.is_empty()
+    }
+
     pub fn copy(&mut self, p: &Project) -> usize {
         self.clip = self.selected(p).into_iter().cloned().collect();
         self.clip.len()
