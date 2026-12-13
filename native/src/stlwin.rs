@@ -17,7 +17,6 @@ use std::sync::Arc;
 const PIC: [f32; 2] = [330.0, 250.0];
 
 /// was das Fenster zum Schluss tun soll
-#[allow(dead_code)] // TEMP
 pub enum Next {
     Cam3d(Arc<Model>, String),
     Layers(Arc<Model>, String, f64),
@@ -406,6 +405,9 @@ pub struct ModelWins {
     pub cam: Option<crate::modelwin::ModelCamWin>,
     pub stlx: Option<crate::stlexport::StlWin>,
     pub lay: Option<crate::stllay::LayWin>,
+    pub mesh: Option<crate::meshedit::MeshEd>,
+    pub body: Option<crate::bodywin::BodyWin>,
+    pub two: Option<crate::twowin::TwoDlg>,
 }
 
 impl App {
@@ -414,6 +416,9 @@ impl App {
         self.model_cam_window(ctx);
         self.stl_export_window(ctx);
         self.layers_window(ctx);
+        self.mesh_edit_window(ctx);
+        self.body_window(ctx);
+        self.two_window(ctx);
     }
 
     fn model_next(&mut self, n: Next) {
@@ -424,7 +429,7 @@ impl App {
                 Err(e) => self.log(self.tx.tv("stl.loadError", &[("e", e)])),
             },
             Next::Layers(m, view, scale) => self.open_layers(m, &view, scale),
-            _ => self.log(self.tx.t("nat.notYet")),
+            Next::Edit(m) => self.mesh_edit_open(&m.name, &m.positions),
         }
     }
 }

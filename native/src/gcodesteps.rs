@@ -253,7 +253,7 @@ pub struct Two {
 }
 
 /// Text aus Rust ({ "$t": Schlüssel, "p": { … } } oder schon Text) in der Sprache der Oberfläche (say in twoSidedJob.ts)
-fn say(tx: &Texts, w: &Value) -> String {
+pub(crate) fn say(tx: &Texts, w: &Value) -> String {
     if let Some(s) = w.as_str() {
         return s.to_string();
     }

@@ -26,14 +26,11 @@ pub const VIEWS: [&str; 6] = ["top", "front", "left", "bottom", "back", "right"]
 pub const EXTS: [&str; 5] = ["stl", "3mf", "obj", "step", "stp"];
 
 /// gelesenes Modell
-#[allow(dead_code)] // TEMP: Dreiecke und Rand brauchen die nächsten Fenster
 pub struct Model {
     pub name: String,
     /// Dreiecke, 9 Zahlen je Dreieck (für 3D-Fräsen, Bearbeiten, Schichten)
     pub positions: Vec<f32>,
     pub welded: Welded,
-    pub min: [f64; 3],
-    pub max: [f64; 3],
     /// Größe X, Y, Z wie im Kopf des Fensters (`toFixed(1)`)
     pub size: [String; 3],
 }
@@ -116,11 +113,10 @@ pub fn read(tx: &Texts, name: &str, bytes: &[u8]) -> Result<(Model, Vec<String>)
         "stl.loaded",
         &[("n", n.to_string()), ("fmt", fmt), ("x", size[0].clone()), ("y", size[1].clone()), ("z", size[2].clone())],
     ));
-    Ok((Model { name: name.to_string(), positions: mesh.positions, welded, min, max, size }, lines))
+    Ok((Model { name: name.to_string(), positions: mesh.positions, welded, size }, lines))
 }
 
 /// Modell aus fertigen Dreiecken (nach „Reparieren und bearbeiten“, reopen in stlins.rs): Format „3D“
-#[allow(dead_code)] // TEMP
 pub fn from_positions(tx: &Texts, name: &str, pos: Vec<f32>) -> (Model, String) {
     let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
     for (i, v) in pos.iter().enumerate() {
@@ -134,7 +130,7 @@ pub fn from_positions(tx: &Texts, name: &str, pos: Vec<f32>) -> (Model, String) 
         "stl.loaded",
         &[("n", (mesh.positions.len() / 9).to_string()), ("fmt", "3D".into()), ("x", size[0].clone()), ("y", size[1].clone()), ("z", size[2].clone())],
     );
-    (Model { name: name.to_string(), positions: mesh.positions, welded, min: lo, max: hi, size }, line)
+    (Model { name: name.to_string(), positions: mesh.positions, welded, size }, line)
 }
 
 /// Ansichten eines Modells (je Blickrichtung einmal gerechnet, wie `with_vc` im Fenster)

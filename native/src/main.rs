@@ -448,6 +448,17 @@ mod stlexport;
 #[allow(dead_code)]
 mod meshlayers;
 mod stllay;
+// 3D-Modell reparieren und bearbeiten (meshedit.rs), kleiner 3D-Betrachter (meshview.rs) – Rechnung meshfix.rs der App
+#[path = "../../src-tauri/src/meshfix.rs"]
+#[allow(dead_code)]
+mod meshfix;
+mod meshview;
+mod meshedit;
+// 3D-Körper aus der Skizze (bodywin.rs), Befehle dieses Pakets (a6b.rs)
+mod bodywin;
+// zweiseitig fräsen: Einrichten, Rückseite, durchfräsen, prüfen (twowin.rs)
+mod twowin;
+mod a6b;
 mod rpjob;
 
 // Lange Platte: fertiges Fräsprogramm in Abschnitte mit Passstiften teilen (longwin.rs)
@@ -686,7 +697,7 @@ pub const KEYS: &[&str] = &[
     "nat.rlf.preview", "nat.c3d.sim", "nat.c3d.simTip",
     "nat.exp.title", "nat.sheet.printTip", "nat.sheet.twoSided", "nat.sheet.browserErr",
     "nat.prog.tab", "nat.prog.app", "nat.prog.machine", "nat.prog.hist", "nat.prog.grid", "nat.prog.gridStep", "nat.prog.note",
-    "nat.m3d.noStep",
+    "nat.m3d.noStep", "nat.two.noBack",
 ];
 
 fn main() -> eframe::Result {

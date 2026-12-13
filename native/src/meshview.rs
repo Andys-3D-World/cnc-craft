@@ -1,0 +1,166 @@
+//! KLEINER 3D-BETRACHTER für Dreiecksnetze im Probestück (wie Viewer3D / viewer3d.rs der App, nur Anzeige):
+//! Netze in eigener Farbe, beidseitig beleuchtet wie der Shader der App (0.42 + 0.62·|n·Licht|), dazu Linien (z. B. die
+//! Schnittebene). Kamera aus sim3d.rs (drehen um die Mitte, neigen, Zoom um den Mauszeiger, Verschieben mit rechts
+//! oder Umschalt), Doppelklick = wieder einpassen. Gezeichnet mit egui, von hinten nach vorn sortiert.
+use crate::sim3d::{Cam, Preset};
+use eframe::egui::{self, Color32, Rect, Sense, Stroke, Vec2};
+use std::f32::consts::PI;
+
+pub type V = [f64; 3];
+pub type T = [V; 3];
+
+/// Licht wie uLight im Betrachter der App (schräg von vorn oben)
+const LIGHT: [f64; 3] = [-0.35, -0.45, 0.82];
+/// so viele Dreiecke werden höchstens beidseitig gezeichnet (darüber nur die Vorderseiten)
+const BOTH_MAX: usize = 120_000;
+
+/// ein Netz: Dreiecke und Grundfarbe
+pub struct Item<'a> {
+    pub tris: &'a [T],
+    pub color: [f32; 3],
+}
+
+pub struct MeshView {
+    pub cam: Cam,
+    fit: bool,
+}
+
+impl Default for MeshView {
+    fn default() -> Self {
+        MeshView { cam: Cam::new(Preset::Iso), fit: true }
+    }
+}
+
+/// Rand aller Netze: x0 y0 z0 x1 y1 z1
+pub fn bounds_of(items: &[Item]) -> Option<[f64; 6]> {
+    let mut b = [f64::INFINITY, f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
+    for it in items {
+        for p in it.tris.iter().flatten() {
+            for k in 0..3 {
+                b[k] = b[k].min(p[k]);
+                b[k + 3] = b[k + 3].max(p[k]);
+            }
+        }
+    }
+    b[0].is_finite().then_some(b)
+}
+
+fn unit(v: V) -> V {
+    let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
+    if l > 1e-12 {
+        [v[0] / l, v[1] / l, v[2] / l]
+    } else {
+        [0.0, 0.0, 1.0]
+    }
+}
+
+fn normal(t: &T) -> V {
+    let u = [t[1][0] - t[0][0], t[1][1] - t[0][1], t[1][2] - t[0][2]];
+    let v = [t[2][0] - t[0][0], t[2][1] - t[0][1], t[2][2] - t[0][2]];
+    unit([u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]])
+}
+
+/// Farbe eines Dreiecks: beidseitig beleuchtet wie der Shader der App
+pub fn shade(c: [f32; 3], n: V) -> Color32 {
+    let l = unit(LIGHT);
+    let d = (n[0] * l[0] + n[1] * l[1] + n[2] * l[2]).abs() as f32;
+    let k = 0.42 + 0.62 * d;
+    let f = |x: f32| ((x * k).clamp(0.0, 1.0) * 255.0) as u8;
+    Color32::from_rgb(f(c[0]), f(c[1]), f(c[2]))
+}
+
+impl MeshView {
+    /// Fläche mit Bild; Linien = Paare von Punkten mit Farbe
+    pub fn ui(&mut self, ui: &mut egui::Ui, size: Vec2, items: &[Item], lines: &[(V, V, Color32)]) {
+        let (r, resp) = ui.allocate_exact_size(size, Sense::click_and_drag());
+        let b = bounds_of(items);
+        if resp.double_clicked() {
+            self.fit = true;
+        }
+        if self.fit {
+            self.cam.fit(r.size(), b, [0.0, 0.0]);
+            self.fit = false;
+        }
+        if resp.dragged() {
+            let d = resp.drag_delta();
+            let shift = ui.input(|i| i.modifiers.shift);
+            if shift || resp.dragged_by(egui::PointerButton::Secondary) || resp.dragged_by(egui::PointerButton::Middle) {
+                self.cam.pan += d;
+            } else {
+                self.cam.yaw -= d.x * 0.008;
+                self.cam.pitch = (self.cam.pitch - d.y * 0.008).clamp(0.0, PI);
+            }
+        }
+        if let Some(c) = resp.hover_pos() {
+            let (zoom, scroll) = ui.input(|i| (i.zoom_delta(), i.smooth_scroll_delta));
+            let mut f = zoom;
+            if zoom == 1.0 && scroll.y != 0.0 {
+                f = (scroll.y * 0.0025).exp();
+            }
+            if f != 1.0 {
+                let new = (self.cam.scale * f).clamp(1e-4, 1e5);
+                let k = new / self.cam.scale;
+                let rel = c - r.min - r.size() / 2.0 - self.cam.pan;
+                self.cam.pan -= rel * (k - 1.0);
+                self.cam.scale = new;
+            }
+        }
+        let p = ui.painter_at(r);
+        p.rect_filled(r, 10.0, crate::theme::BG_INPUT);
+        self.paint(&p, r, items, lines);
+    }
+
+    fn paint(&self, p: &egui::Painter, r: Rect, items: &[Item], lines: &[(V, V, Color32)]) {
+        let pr = self.cam.proj(r.size());
+        let at = |q: V| pr.at([q[0] as f32, q[1] as f32, q[2] as f32]) + r.min.to_vec2();
+        let (cy, sy, cp, sp) = (self.cam.yaw.cos() as f64, self.cam.yaw.sin() as f64, self.cam.pitch.cos() as f64, self.cam.pitch.sin() as f64);
+        let eye = [-sp * sy, -sp * cy, cp];
+        let n_all: usize = items.iter().map(|i| i.tris.len()).sum();
+        let both = n_all <= BOTH_MAX;
+        let mut list: Vec<(f64, [egui::Pos2; 3], Color32)> = Vec::with_capacity(n_all);
+        for it in items {
+            for t in it.tris {
+                let n = normal(t);
+                let facing = n[0] * eye[0] + n[1] * eye[1] + n[2] * eye[2];
+                if !both && facing < 0.0 {
+                    continue;
+                }
+                let d = (0..3).map(|k| t[k][0] * eye[0] + t[k][1] * eye[1] + t[k][2] * eye[2]).sum::<f64>() / 3.0;
+                list.push((d, [at(t[0]), at(t[1]), at(t[2])], shade(it.color, n)));
+            }
+        }
+        list.sort_by(|a, b| a.0.total_cmp(&b.0));
+        // egui-Netze mit höchstens 65535 Punkten je Stück
+        let mut mesh = egui::Mesh::default();
+        for (_, q, col) in list {
+            if mesh.vertices.len() + 3 > u16::MAX as usize {
+                p.add(egui::Shape::mesh(std::mem::take(&mut mesh)));
+            }
+            let i = mesh.vertices.len() as u32;
+            for v in q {
+                mesh.colored_vertex(v, col);
+            }
+            mesh.add_triangle(i, i + 1, i + 2);
+        }
+        if !mesh.is_empty() {
+            p.add(egui::Shape::mesh(mesh));
+        }
+        for (a, b, c) in lines {
+            p.line_segment([at(*a), at(*b)], Stroke::new(1.5, *c));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bounds_and_shade() {
+        let t: Vec<T> = vec![[[0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [0.0, 5.0, 2.0]]];
+        assert_eq!(bounds_of(&[Item { tris: &t, color: [1.0; 3] }]), Some([0.0, 0.0, 0.0, 10.0, 5.0, 2.0]));
+        assert_eq!(bounds_of(&[]), None);
+        // gleiche Farbe von beiden Seiten
+        assert_eq!(shade([0.5, 0.5, 0.5], [0.0, 0.0, 1.0]), shade([0.5, 0.5, 0.5], [0.0, 0.0, -1.0]));
+    }
+}

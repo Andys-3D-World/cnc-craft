@@ -8784,5 +8784,6 @@
   "nat.pr.limits": "Aucun déplacement – le trajet dépasse les limites de la machine : {list}",
   "nat.pr.mapApp": "La carte des hauteurs (palper la plaque en de nombreux points) n'existe pas encore dans l'application d'essai – utilisez l'application normale.",
   "nat.camz.noPicture": "L'image de la caméra, le réticule et l'assistant de mesure manquent encore dans l'application d'essai. Saisissez ici le décalage de la caméra (ou mesurez-le dans l'application normale) – le zéro peut alors être défini.",
-  "nat.camz.unsafe": "Zéro caméra : aucun déplacement – le plan aurait abaissé Z ou déplacé Z latéralement."
+  "nat.camz.unsafe": "Zéro caméra : aucun déplacement – le plan aurait abaissé Z ou déplacé Z latéralement.",
+  "nat.two.noBack": "L’application d’essai montre toujours la face avant. La face arrière apparaît en pâle et en miroir dessous ; les formes y vont avec « Copier » ou « Déplacer »."
 }
