@@ -883,7 +883,7 @@ impl App {
         let tol = 6.0 / self.view.scale.max(1e-6) as f64;
         self.dt_frame(ui, &resp, vr);
         let ms_tool = matches!(self.ed.tool, Tool::Select | Tool::Dim | Tool::LineDim | Tool::Constrain);
-        if !pan && !middle && !self.cl_canvas(&resp, vr) && !self.seam_input(ui, &resp, vr) && !self.edit_pick(ui, &resp, vr, tol) && !(ms_tool && self.ms_input(ui, &resp, vr)) {
+        if !pan && !middle && !self.cl_canvas(&resp, vr) && !self.seam_input(ui, &resp, vr) && !self.tab_input(ui, &resp, vr) && !self.edit_pick(ui, &resp, vr, tol) && !(ms_tool && self.ms_input(ui, &resp, vr)) {
             match self.ed.tool {
                 Tool::Select => self.select_input(&resp, vr, mods, origin, tol),
                 Tool::Line => self.line_input(ui, &resp, vr),
@@ -921,7 +921,9 @@ impl App {
             self.ctx_menu(&resp, hit, at);
         }
         let p = ui.painter_at(vr);
+        self.stock_overlay(ui.ctx(), &p, vr);
         self.tools_overlay(&p, vr);
+        self.tab_overlay(&p, vr);
         self.canvas_overlay(ui, vr);
         self.cl_overlay(&p, vr);
         self.cl_bar(ui, vr);

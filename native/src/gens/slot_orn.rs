@@ -87,6 +87,12 @@ impl Generator for SlotOrnament {
         use super::look::*;
         Look::of(Paint::wood().lines(BURN, BURN))
     }
+    fn mark_rule(&self) -> super::MarkRule {
+        super::MarkRule::Asc
+    }
+    fn group_prefix(&self, _part: usize) -> &'static str {
+        "slotorn"
+    }
     fn key(&self) -> &'static str {
         "slotOrnament"
     }

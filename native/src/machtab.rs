@@ -135,10 +135,15 @@ fn fmt_mm(v: f64) -> String {
 impl App {
     /// jedes Bild: Nachrichten der Maschine in die Konsole
     pub fn machine_poll(&mut self) {
+        let had_done = self.link.last_done.is_some();
         for l in self.link.poll(&self.tx) {
             if !l.is_empty() {
                 self.log(l);
             }
+        }
+        // Job zu Ende: Plasma-Einstiche zählen (a11b.rs)
+        if let (false, Some((acked, total))) = (had_done, self.link.last_done) {
+            self.pierces_after_job(acked, total);
         }
         if self.link.job.is_none() || !self.link.connected() {
             // nach dem Job (oder ohne Verbindung) gibt es keinen offenen Jog-Schritt mehr

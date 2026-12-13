@@ -154,6 +154,12 @@ impl Generator for ShadowBox {
             .collect();
         Look::wood().with_parts(parts)
     }
+    fn mark_rule(&self) -> super::MarkRule {
+        super::MarkRule::Asc
+    }
+    fn group_prefix(&self, _part: usize) -> &'static str {
+        "sbox"
+    }
     fn key(&self) -> &'static str {
         "shadowBox"
     }

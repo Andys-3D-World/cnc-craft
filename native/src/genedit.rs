@@ -1,0 +1,352 @@
+//! GENERATOR-LÄUFE WIE IN DER APP (src-ui/genedit.rs, src/editor/genRun.ts): nach „Aufs Bett“ werden die neuen Formen
+//! aufgeräumt und geprüft (Punkte fast aufeinander weg, Warnung über dem Bett `gen.warnBed`, zu dünne Stege `gen.warnWeb`)
+//! und als Lauf gekennzeichnet (`gen` an jeder Form: Kennung, Art, Einstellungen, Merkmale – genrun.rs tag_run).
+//! Rechtsklick „Mit Generator bearbeiten“ öffnet dasselbe Fenster mit den Werten des Laufs (vorher die Warnung, was von
+//! Hand geändert wurde, check_run); OK ersetzt die alten Teile durch die neuen an derselben Stelle (ein Rückgängig-Schritt,
+//! carry_settings + replace_run + tag_run wie editNow). Rechnungen aus src-tauri/src/genrun.rs und genresult.rs.
+use crate::genresult::{clean_points, min_web_for, outside_bed, thinnest_web};
+use crate::genrun::{carry_settings, check_run, read_gen, replace_run, role_of, tag_run};
+use crate::jsmath::{js_num, to_fixed};
+use crate::project::MM_TO_PX;
+use crate::texts::Texts;
+use crate::App;
+use eframe::egui;
+use serde_json::{json, Value};
+use std::cell::RefCell;
+
+/// Kennungen der Generatoren in Projektdateien (GENERATORS in src/editor/genEdit.ts – nicht umbenennen)
+const APP_TYPES: [&str; 28] = [
+    "box", "mandala", "birdhouse", "ornament", "gear", "hinge", "scale", "joint", "shelf", "divider", "vent", "own", "birth", "letterTopper", "puzzle", "wordTiles", "shadowBox",
+    "slotOrnament", "name", "materialTest", "foldBox", "candyHolder", "testCard", "shapeBox", "family", "label", "keychain", "frame",
+];
+
+/// Befehls-Name des Probestücks → Kennung der App (None = in der App nicht bearbeitbar, z. B. QR-Code)
+pub fn app_type(key: &str) -> Option<&'static str> {
+    let k = match key {
+        "boxgen" => "box",
+        "nameGen" => "name",
+        k => k,
+    };
+    APP_TYPES.iter().copied().find(|t| *t == k)
+}
+/// Kennung der App → Befehls-Name des Probestücks
+pub fn native_key(ty: &str) -> &str {
+    match ty {
+        "box" => "boxgen",
+        "name" => "nameGen",
+        t => t,
+    }
+}
+
+/// check_made: Punkte aufräumen, dann Warnungen (Texte für die Konsole). `bed` in mm, `mode` = Maschinen-Art
+pub fn check_made(made: &mut [Value], bed: [f64; 2], mode: &str, tx: &Texts) -> Vec<String> {
+    let k = MM_TO_PX;
+    for q in made.iter_mut() {
+        if q.get("type").and_then(Value::as_str) != Some("polyline") {
+            continue;
+        }
+        let Some(pts) = q.get("points").and_then(Value::as_array) else { continue };
+        let n = pts.len();
+        // Listen, die zu den Punkten gehören (z. B. Griffe von Kurven), müssen zusammenpassen: dann nicht anfassen
+        let same_len = q.as_object().is_some_and(|o| o.iter().any(|(key, v)| key != "points" && v.as_array().is_some_and(|a| a.len() == n)));
+        if same_len || n < 2 {
+            continue;
+        }
+        let xy: Vec<[f64; 2]> = pts.iter().map(|p| [num(p.get("x")), num(p.get("y"))]).collect();
+        let closed = q.get("closed") == Some(&Value::Bool(true));
+        let keep = clean_points(&xy, closed, 0.01 * k);
+        if keep.len() != n {
+            let kept: Vec<Value> = keep.iter().map(|&i| pts[i].clone()).collect();
+            q["points"] = Value::Array(kept);
+        }
+    }
+    let mut paths: Vec<(Vec<[f64; 2]>, bool, bool)> = Vec::new();
+    for q in made.iter() {
+        if q.get("type").and_then(Value::as_str) == Some("image") {
+            continue;
+        }
+        let cut = matches!(q.get("millingMode").and_then(Value::as_str), Some("outside" | "inside"));
+        for p in crate::shapes::shape_to_paths(q) {
+            paths.push((p.pts.iter().map(|c| [c.x / k, c.y / k]).collect(), p.closed, cut));
+        }
+    }
+    let mut out = Vec::new();
+    let all: Vec<(Vec<[f64; 2]>, bool)> = paths.iter().map(|(p, c, _)| (p.clone(), *c)).collect();
+    if let Some((w, h)) = outside_bed(&all, bed[0], bed[1], 0.01) {
+        out.push(tx.tv("gen.warnBed", &[("w", to_fixed(w, 0)), ("h", to_fixed(h, 0)), ("bw", js_num(bed[0])), ("bh", js_num(bed[1]))]));
+    }
+    let cuts: Vec<(Vec<[f64; 2]>, bool)> = paths.into_iter().filter(|(_, c, cut)| *c && *cut).map(|(p, c, _)| (p, c)).collect();
+    let limit = min_web_for(mode);
+    if cuts.len() <= 2000 {
+        if let Some(d) = thinnest_web(&cuts, limit).filter(|d| *d < limit) {
+            out.push(tx.tv("gen.warnWeb", &[("d", to_fixed(d, 1)), ("min", js_num(limit))]));
+        }
+    }
+    out
+}
+
+/// JavaScript-Wahrheit eines Werts (null, false, 0, "" = falsch)
+fn truthy(v: &Value) -> bool {
+    match v {
+        Value::Null => false,
+        Value::Bool(b) => *b,
+        Value::Number(n) => n.as_f64().is_some_and(|x| x != 0.0 && !x.is_nan()),
+        Value::String(s) => !s.is_empty(),
+        _ => true,
+    }
+}
+
+fn num(v: Option<&Value>) -> f64 {
+    v.and_then(Value::as_f64).unwrap_or(f64::NAN)
+}
+
+/// Der eine Lauf in dieser Auswahl (gen_run_in_selection) – None: keiner, mehrere oder unbekannter Generator
+pub fn run_in(sel: &[&Value]) -> Option<Value> {
+    let mut list: Vec<Value> = Vec::new();
+    for s in sel {
+        let Some(g) = read_gen(s) else { continue };
+        if g["type"].as_str().is_some_and(|t| APP_TYPES.contains(&t)) {
+            list.push(g);
+        }
+    }
+    let id0 = list.first()?["id"].clone();
+    list.iter().all(|g| g["id"] == id0).then(|| list[0].clone())
+}
+
+/// Warnung vor dem Bearbeiten (leer = nichts von Hand geändert); `elsewhere` = Formen des Laufs auf anderen Betten
+pub fn warning(c: &Value, elsewhere: f64, tx: &Texts) -> String {
+    let n = |k: &str| c.get(k).and_then(Value::as_f64).unwrap_or(0.0);
+    let mut lines = Vec::new();
+    let gone = n("missing") - elsewhere;
+    if gone > 0.0 {
+        lines.push(tx.tv("gen.warn.missing", &[("n", js_num(gone))]));
+    }
+    if elsewhere > 0.0 {
+        lines.push(tx.tv("gen.warn.otherBed", &[("n", js_num(elsewhere))]));
+    }
+    for (k, key) in [("extra", "gen.warn.extra"), ("edited", "gen.warn.edited")] {
+        if n(k) != 0.0 {
+            lines.push(tx.tv(key, &[("n", js_num(n(k)))]));
+        }
+    }
+    if c.get("moved") == Some(&Value::Bool(true)) {
+        lines.push(tx.t("gen.warn.moved"));
+    }
+    if n("ungrouped") != 0.0 {
+        lines.push(tx.tv("gen.warn.ungrouped", &[("n", js_num(n("ungrouped")))]));
+    }
+    if lines.is_empty() {
+        return String::new();
+    }
+    let mut all = vec![tx.t("gen.warn.head")];
+    all.extend(lines.iter().map(|l| format!("• {l}")));
+    all.push(tx.t("gen.warn.foot"));
+    all.join("\n")
+}
+
+/// OK beim Bearbeiten (editNow / Job::Edit): Einstellungen übertragen, ersetzen (gedreht um `angle`, an die Stelle der
+/// alten), neu kennzeichnen. Antwort: neue Liste des Betts und die Stellen der neuen Formen darin
+pub fn edit_now(all: &[Value], old: &[Value], made: &mut Vec<Value>, angle: f64, ty: &str, settings: &Value, id: &str) -> Result<(Vec<Value>, Vec<usize>), String> {
+    let roles: Vec<Value> = made.iter().map(|s| json!(role_of(s))).collect();
+    carry_settings(old, made);
+    let ids: Vec<Value> = old.iter().map(|s| s.get("id").cloned().unwrap_or(Value::Null)).collect();
+    let mut list = replace_run(all, &ids, made, angle);
+    if truthy(settings) {
+        tag_run(made, ty, settings, Some(&roles), &json!(id))?;
+    }
+    let made_ids: Vec<Value> = made.iter().map(|s| s.get("id").cloned().unwrap_or(Value::Null)).collect();
+    let mut at = Vec::new();
+    for (i, s) in list.iter_mut().enumerate() {
+        if let Some(k) = made_ids.iter().position(|id| s.get("id") == Some(id)) {
+            *s = made[k].clone();
+            at.push(i);
+        }
+    }
+    Ok((list, at))
+}
+
+/// Lauf, der gerade bearbeitet wird (Kennung, Art der App, Winkel aus check_run), und eine offene Warnung
+#[derive(Default)]
+struct Edit {
+    run: Option<(String, String, f64)>,
+    ask: Option<(String, Value, f64)>,
+}
+thread_local! {
+    static EDIT: RefCell<Edit> = RefCell::new(Edit::default());
+}
+
+impl App {
+    /// Rechtsklick-Menü: gibt es genau einen bearbeitbaren Lauf in der Auswahl?
+    pub(crate) fn gen_run_selected(&self) -> bool {
+        let sel = self.ed.selected(&self.project);
+        run_in(&sel).is_some_and(|g| self.gens.has(native_key(g["type"].as_str().unwrap_or(""))))
+    }
+
+    /// „Mit Generator bearbeiten“ (gen_edit): prüfen, warnen, Fenster mit den Werten des Laufs öffnen
+    pub(crate) fn gen_edit(&mut self) {
+        let sel = self.ed.selected(&self.project);
+        let Some(g) = run_in(&sel) else { return };
+        let id = g["id"].clone();
+        let parts: Vec<Value> = self.project.shapes().iter().filter(|s| s.get("gen").and_then(|x| x.get("id")) == Some(&id)).cloned().collect();
+        if parts.is_empty() || !self.gens.has(native_key(g["type"].as_str().unwrap_or(""))) {
+            return;
+        }
+        let Ok(check) = check_run(&parts) else { return };
+        let elsewhere = self
+            .project
+            .beds
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| *i != self.project.active)
+            .map(|(_, b)| b.iter().filter(|s| s.get("gen").and_then(|x| x.get("id")) == Some(&id)).count() as f64)
+            .sum::<f64>();
+        let warn = warning(&check, elsewhere.min(check["missing"].as_f64().unwrap_or(0.0)), &self.tx);
+        let angle = check["angle"].as_f64().unwrap_or(0.0);
+        if warn.is_empty() {
+            self.gen_edit_open(&g, angle);
+        } else {
+            EDIT.with(|e| e.borrow_mut().ask = Some((warn, g, angle)));
+        }
+    }
+
+    fn gen_edit_open(&mut self, g: &Value, angle: f64) {
+        let ty = g["type"].as_str().unwrap_or("").to_string();
+        let settings = crate::linkedcopies::js_json(&g["s"]);
+        if self.gens.open_edit(native_key(&ty), &settings) {
+            EDIT.with(|e| e.borrow_mut().run = Some((g["id"].as_str().unwrap_or("").to_string(), ty, angle)));
+        }
+    }
+
+    /// Frage „trotzdem bearbeiten?“ (window.confirm der App)
+    pub(crate) fn gen_edit_window(&mut self, ctx: &egui::Context) {
+        let Some((text, g, angle)) = EDIT.with(|e| e.borrow().ask.clone()) else { return };
+        let mut answer = None;
+        egui::Window::new(self.tx.t("gen.edit")).id(egui::Id::unique("nat-gen-edit-ask")).collapsible(false).resizable(false).show(ctx, |ui| {
+            ui.label(&text);
+            ui.horizontal(|ui| {
+                if ui.button(self.tx.t("nat.yes")).clicked() {
+                    answer = Some(true);
+                }
+                if ui.button(self.tx.t("dlg.cancel")).clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+                    answer = Some(false);
+                }
+            });
+        });
+        if let Some(yes) = answer {
+            EDIT.with(|e| e.borrow_mut().ask = None);
+            if yes {
+                self.gen_edit_open(&g, angle);
+            }
+        }
+    }
+
+    /// Formen eines Generators aufs Bett (main.rs): prüfen, kennzeichnen; beim Bearbeiten die alten ersetzen
+    pub(crate) fn gen_placed(&mut self, mut made: Vec<Value>, kind: &str, settings: &str, edit: bool, done: String) {
+        let mode = self.project.bed_mode(self.project.active).to_string();
+        let warns = check_made(&mut made, self.project.bed, &mode, &self.tx);
+        let settings: Value = serde_json::from_str(settings).unwrap_or(Value::Null);
+        let run = EDIT.with(|e| e.borrow_mut().run.take());
+        let id = crate::edit::new_id(&mut self.seed);
+        let old: Vec<Value> = match (&run, edit) {
+            (Some((rid, _, _)), true) => self.project.shapes().iter().filter(|s| s.get("gen").and_then(|x| x.get("id")).and_then(Value::as_str) == Some(rid)).cloned().collect(),
+            _ => Vec::new(),
+        };
+        let mut msg = None;
+        if let (Some((_, ty, angle)), false, false) = (&run, made.is_empty(), old.is_empty()) {
+            let all = self.project.shapes().to_vec();
+            match edit_now(&all, &old, &mut made, *angle, ty, &settings, &id) {
+                Ok((list, at)) => {
+                    self.ed.change(&mut self.project, |shapes, sel, _| {
+                        *shapes = list;
+                        *sel = at.into_iter().collect();
+                    });
+                    msg = Some(self.tx.tv("gen.replaced", &[("old", old.len().to_string()), ("n", made.len().to_string())]));
+                }
+                Err(_) => msg = Some(self.tx.t("edit.noRust")),
+            }
+        } else if !edit || run.is_none() {
+            if let Some(ty) = app_type(kind).filter(|_| truthy(&settings)) {
+                let _ = tag_run(&mut made, ty, &settings, None, &json!(id));
+            }
+            self.ed.add(&mut self.project, made);
+        }
+        self.refresh(false);
+        self.log(done);
+        for w in warns {
+            self.log(w);
+        }
+        if let Some(m) = msg {
+            self.log(m);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn types_like_the_app() {
+        let names: Vec<&str> = crate::gens::all().iter().map(|g| g.key()).collect();
+        // jeder Generator des Probestücks außer dem QR-Code hat eine Kennung der App, und zurück
+        for k in &names {
+            match app_type(k) {
+                Some(t) => assert_eq!(native_key(t), *k),
+                None => assert_eq!(*k, "qrCode"),
+            }
+        }
+        assert_eq!((app_type("boxgen"), app_type("nameGen"), app_type("label")), (Some("box"), Some("name"), Some("label")));
+    }
+
+    #[test]
+    fn warnings_and_cleaning_like_check_made() {
+        let tx = Texts::new("en");
+        let k = MM_TO_PX;
+        let poly = |pts: &[[f64; 2]], mode: &str| {
+            json!({ "id": "x", "type": "polyline", "closed": true, "millingMode": mode,
+                "points": pts.iter().map(|p| json!({ "x": p[0] * k, "y": p[1] * k })).collect::<Vec<_>>() })
+        };
+        // zwei Quadrate 0,5 mm auseinander (Laser: Richtwert 0,8), eines ragt über ein 30 × 30 Bett; ein doppelter Punkt
+        let mut made = vec![poly(&[[0.0, 0.0], [10.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]], "outside"), poly(&[[10.5, 0.0], [40.0, 0.0], [40.0, 10.0], [10.5, 10.0]], "outside")];
+        let w = check_made(&mut made, [30.0, 30.0], "laser", &tx);
+        assert_eq!(made[0]["points"].as_array().unwrap().len(), 4);
+        assert_eq!(w.len(), 2, "{w:?}");
+        assert_eq!(w[0], tx.tv("gen.warnBed", &[("w", "40".into()), ("h", "10".into()), ("bw", "30".into()), ("bh", "30".into())]));
+        assert_eq!(w[1], tx.tv("gen.warnWeb", &[("d", "0.5".into()), ("min", "0.8".into())]));
+        // Fräse: Richtwert 1,5; Ritzlinien zählen nicht als Schnitt
+        let mut made = vec![poly(&[[0.0, 0.0], [10.0, 0.0], [10.0, 10.0]], "outside"), poly(&[[10.5, 0.0], [20.0, 0.0], [20.0, 10.0]], "on-line")];
+        assert!(check_made(&mut made, [300.0, 300.0], "mill", &tx).is_empty());
+    }
+
+    #[test]
+    fn tag_check_and_replace_a_run() {
+        let tx = Texts::new("en");
+        let sq = |id: &str, x: f64| {
+            let mut s = json!({ "id": id, "type": "polyline", "closed": true, "x": 0, "y": 0, "w": 0, "h": 0, "rotation": 0, "millingMode": "outside", "groupId": "vent-1",
+                "points": [{ "x": x, "y": 0.0 }, { "x": x + 50.0, "y": 0.0 }, { "x": x + 50.0, "y": 50.0 }] });
+            crate::shapes::update_polyline_bounds(&mut s);
+            s
+        };
+        let settings = json!({ "w": 100, "kind": "round" });
+        let mut made = vec![sq("a", 0.0), sq("b", 100.0)];
+        assert_eq!(tag_run(&mut made, "vent", &settings, None, &json!("R1")).unwrap(), json!("R1"));
+        let other = json!({ "id": "o", "type": "rect", "x": 0, "y": 0, "w": 5, "h": 5 });
+        let all = vec![other.clone(), made[0].clone(), made[1].clone()];
+        let sel: Vec<&Value> = all.iter().collect();
+        let g = run_in(&sel).unwrap();
+        assert_eq!((g["id"].as_str(), g["type"].as_str(), &g["s"]), (Some("R1"), Some("vent"), &settings));
+        // unverändert: keine Warnung
+        let c = check_run(&all[1..]).unwrap();
+        assert_eq!(warning(&c, 0.0, &tx), "");
+        // eine Form gelöscht: Warnung „fehlt“
+        let c = check_run(&all[1..2]).unwrap();
+        assert!(warning(&c, 0.0, &tx).contains(&tx.tv("gen.warn.missing", &[("n", "1".into())])));
+        // ersetzen: neue Teile an der Stelle der alten, gekennzeichnet mit der neuen Kennung
+        let mut new = vec![sq("c", 500.0)];
+        let (list, at) = edit_now(&all, &all[1..], &mut new, 0.0, "vent", &settings, "R2").unwrap();
+        assert_eq!(list.iter().map(|s| s["id"].as_str().unwrap()).collect::<Vec<_>>(), vec!["o", "c"]);
+        assert_eq!(at, vec![1]);
+        assert_eq!(list[1]["points"][0]["x"], json!(0.0));
+        assert_eq!(list[1]["gen"]["id"], json!("R2"));
+    }
+}

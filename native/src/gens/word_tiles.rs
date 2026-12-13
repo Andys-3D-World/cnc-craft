@@ -324,6 +324,17 @@ impl Generator for WordTiles {
         let tile = Paint::wood().fill(CREAM, rgb(0xb89a6a)).area(rgb(0x3b2a18)).lines(rgb(0x3b2a18), rgb(0x3b2a18));
         Look::wood().with_parts((0..out.parts.len()).map(|i| [board, frame].get(i).copied().unwrap_or(tile)).collect())
     }
+    fn mark_rule(&self) -> super::MarkRule {
+        super::MarkRule::Asc
+    }
+    fn group_prefix(&self, part: usize) -> &'static str {
+        // Rückseite und Vorderseite eine Gruppe je Seite, jedes Plättchen eine eigene (wt_place)
+        if part < 2 {
+            "wtiles"
+        } else {
+            "wtile"
+        }
+    }
     fn key(&self) -> &'static str {
         "wordTiles"
     }

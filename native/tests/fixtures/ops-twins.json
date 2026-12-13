@@ -1,0 +1,773 @@
+[
+ {
+  "name": "ops-add-chamfer-pocket",
+  "lang": "en",
+  "settings": {
+   "cnc_craft_tool_library": "[{\"id\":\"a1\",\"name\":\"Flat 6 mm\",\"type\":\"endmill\",\"diameter\":6,\"shankDia\":6,\"flutes\":2,\"stepZ\":2,\"feedrate\":1500,\"rpm\":16000,\"plungeFeed\":400,\"rampAngle\":3},{\"id\":\"a2\",\"name\":\"Flat 2 mm\",\"type\":\"endmill\",\"diameter\":2,\"shankDia\":3.175,\"flutes\":2,\"stepZ\":0.5,\"feedrate\":600,\"rpm\":20000,\"plungeFeed\":200},{\"id\":\"a3\",\"name\":\"V 90°\",\"type\":\"vbit\",\"diameter\":6,\"angle\":90,\"tipDia\":0.1,\"flutes\":1,\"stepZ\":1,\"feedrate\":800,\"rpm\":18000},{\"id\":\"a4\",\"name\":\"Thread M6\",\"type\":\"threadmill\",\"diameter\":4,\"flutes\":3,\"stepZ\":1,\"feedrate\":300,\"rpm\":12000,\"pitch\":1}]",
+   "cnc_craft_active_tool_id": "a1"
+  },
+  "toolIds": [
+   "a1",
+   "a2",
+   "a3",
+   "a4"
+  ],
+  "project": {
+   "format": "cnc-craft-project",
+   "version": 1,
+   "bed": {
+    "w": 300,
+    "h": 200
+   },
+   "shapes": [
+    {
+     "id": "r1",
+     "type": "polyline",
+     "points": [
+      {
+       "x": 40,
+       "y": 40
+      },
+      {
+       "x": 180,
+       "y": 40
+      },
+      {
+       "x": 180,
+       "y": 140
+      },
+      {
+       "x": 40,
+       "y": 140
+      }
+     ],
+     "closed": true,
+     "x": 40,
+     "y": 40,
+     "w": 140,
+     "h": 100,
+     "rotation": 0,
+     "millingMode": "outside",
+     "millingDepth": -6
+    },
+    {
+     "id": "c1",
+     "type": "circle",
+     "x": 280,
+     "y": 100,
+     "w": 24,
+     "h": 24,
+     "rotation": 0,
+     "millingMode": "inside",
+     "millingDepth": -6
+    }
+   ],
+   "machineMode": "mill"
+  },
+  "steps": [
+   {
+    "sel": [
+     "r1"
+    ],
+    "act": "add"
+   },
+   {
+    "sel": [
+     "r1"
+    ],
+    "act": "change",
+    "row": 0,
+    "set": {
+     "cw": "1.5",
+     "tool": "a3",
+     "dir": "climb"
+    }
+   },
+   {
+    "sel": [
+     "r1"
+    ],
+    "act": "add"
+   },
+   {
+    "sel": [
+     "r1"
+    ],
+    "act": "change",
+    "row": 1,
+    "set": {
+     "kind": "pocket"
+    }
+   },
+   {
+    "sel": [
+     "r1"
+    ],
+    "act": "change",
+    "row": 1,
+    "set": {
+     "depth": "-1.2",
+     "tool": "a2",
+     "dir": "conventional"
+    }
+   },
+   {
+    "sel": [
+     "r1"
+    ],
+    "act": "change",
+    "row": 1,
+    "set": {
+     "depth": "3"
+    }
+   },
+   {
+    "sel": [
+     "r1",
+     "c1"
+    ],
+    "for": "inside",
+    "act": "add"
+   },
+   {
+    "sel": [
+     "r1",
+     "c1"
+    ],
+    "for": "inside",
+    "act": "change",
+    "row": 0,
+    "set": {
+     "cw": "abc",
+     "tool": "zz"
+    }
+   }
+  ],
+  "after": [
+   {
+    "id": "r1",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 40,
+      "y": 40
+     },
+     {
+      "x": 180,
+      "y": 40
+     },
+     {
+      "x": 180,
+      "y": 140
+     },
+     {
+      "x": 40,
+      "y": 140
+     }
+    ],
+    "closed": true,
+    "x": 40,
+    "y": 40,
+    "w": 140,
+    "h": 100,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -6,
+    "ops": [
+     {
+      "kind": "chamfer",
+      "toolId": "a3",
+      "depth": -6,
+      "chamferW": 1.5,
+      "millDir": "climb"
+     },
+     {
+      "kind": "pocket",
+      "toolId": "a2",
+      "depth": 0,
+      "chamferW": 1,
+      "millDir": "conventional"
+     }
+    ]
+   },
+   {
+    "id": "c1",
+    "type": "circle",
+    "x": 280,
+    "y": 100,
+    "w": 24,
+    "h": 24,
+    "rotation": 0,
+    "millingMode": "inside",
+    "millingDepth": -6,
+    "ops": [
+     {
+      "kind": "chamfer",
+      "toolId": "zz",
+      "depth": -6,
+      "chamferW": 1
+     }
+    ]
+   }
+  ],
+  "log": [],
+  "gcode": "G21 (units mm)\nG90 (absolute positioning)\nG0 Z5.00 (safe height)\n(tools in this program: 3)\n(  1. Flat 2 mm, diameter 2.0 mm)\n(  2. V 90deg, diameter 6.0 mm)\n(  3. Flat 6 mm, diameter 6.0 mm)\n\n(tool: Flat 2 mm, diameter 2.0 mm)\nM3 S20000 (spindle on, 20000 RPM)\nF600 (feed 600 mm/min)\n\n(--- shape 1: POLYLINE pocket ---)\nG0 Z5.00\nG0 X21.000 Y21.000\nG1 Z0.000 F200\nG1 F600\nG1 X89.000 Y21.000\nG0 Z5.00\nG0 X89.000 Y21.800\nG1 Z0.000 F200\nG1 F600\nG1 X21.000 Y21.800\nG1 X21.000 Y22.600\nG1 X89.000 Y22.600\nG0 Z5.00\nG0 X89.000 Y23.400\nG1 Z0.000 F200\nG1 F600\nG1 X21.000 Y23.400\nG1 X21.000 Y24.200\nG1 X89.000 Y24.200\nG0 Z5.00\nG0 X89.000 Y25.000\nG1 Z0.000 F200\nG1 F600\nG1 X21.000 Y25.000\nG1 X21.000 Y25.800\nG1 X89.000 Y25.800\nG0 Z5.00\nG0 X89.000 Y26.600\nG1 Z0.000 F200\nG1 F600\nG1 X21.000 Y26.600\nG1 X21.000 Y27.400\nG1 X89.000 Y27.400\nG0 Z5.00\nG0 X89.000 Y28.200\nG1 Z0.000 F200\nG1 F600\nG1 X21.000 Y28.200\nG1 X21.000 Y29.000\nG1 X89.000 Y29.000\nG0 Z5.00\nG0 X89.000 Y29.800\nG1 Z0.000 F200\nG1 F600\nG1 X21.000 Y29.800\nG1 X21.000 Y30.600\nG1 X89.000 Y30.600\nG0 Z5.00\nG0 X89.000 Y31.400\nG1 Z0.000 F200\nG1 F600\nG1 X21.000 Y31.400\nG1 X21.000 Y32.200\nG1 X89.000 Y32.200\nG0 Z5.00\nG0 X89.000 Y33.000\nG1 Z0.000 F200\nG1 F600\nG1 X21.000 Y33.000\nG1 X21.000 Y33.800\nG1 X89.000 Y33.800\nG0 Z5.00\nG0 X89.000 Y34.600\nG1 Z0.000 F200\nG1 F600\nG1 X21.000 Y34.600\nG1 X21.000 Y35.400\nG1 X89.000 Y35.400\nG0 Z5.00\nG0 X89.000 Y36.200\nG1 Z0.000 F200\nG1 F600\nG1 X21.000 Y36.200\nG1 X21.000 Y37.000\nG1 X89.000 Y37.000\nG0 Z5.00\nG0 X89.000 Y37.800\nG1 Z0.000 F200\nG1 F600\nG1 X21.000 Y37.800\nG1 X21.000 Y38.600\nG1 X89.000 Y38.600\nG0 Z5.00\nG0 X89.000 Y39.400\nG1 Z0.000 F200\nG1 F600\nG1 X21.000 Y39.400\nG1 X21.000 Y40.200\nG1 X89.000 Y40.200\nG0 Z5.00\nG0 X89.000 Y41.000\nG1 Z0.000 F200\nG1 F600\nG1 X21.000 Y41.000\nG1 X21.000 Y41.800\nG1 X89.000 Y41.800\nG0 Z5.00\nG0 X89.000 Y42.600\nG1 Z0.000 F200\nG1 F600\nG1 X21.000 Y42.600\nG1 X21.000 Y43.400\nG1 X89.000 Y43.400\nG0 Z5.00\nG0 X89.000 Y44.200\nG1 Z0.000 F200\nG1 F600\nG1 X21.000 Y44.200\nG1 X21.000 Y45.000\nG1 X89.000 Y45.000\nG0 Z5.00\nG0 X89.000 Y45.800\nG1 Z0.000 F200\nG1 F600\nG1 X21.000 Y45.800\nG1 X21.000 Y46.600\nG1 X89.000 Y46.600\nG0 Z5.00\nG0 X89.000 Y47.400\nG1 Z0.000 F200\nG1 F600\nG1 X21.000 Y47.400\nG1 X21.000 Y48.200\nG1 X89.000 Y48.200\nG0 Z5.00\nG0 X89.000 Y49.000\nG1 Z0.000 F200\nG1 F600\nG1 X21.000 Y49.000\nG1 X21.000 Y49.800\nG1 X89.000 Y49.800\nG0 Z5.00\nG0 X89.000 Y50.600\nG1 Z0.000 F200\nG1 F600\nG1 X21.000 Y50.600\nG1 X21.000 Y51.400\nG1 X89.000 Y51.400\nG0 Z5.00\nG0 X89.000 Y52.200\nG1 Z0.000 F200\nG1 F600\nG1 X21.000 Y52.200\nG1 X21.000 Y53.000\nG1 X89.000 Y53.000\nG0 Z5.00\nG0 X89.000 Y53.800\nG1 Z0.000 F200\nG1 F600\nG1 X21.000 Y53.800\nG1 X21.000 Y54.600\nG1 X89.000 Y54.600\nG0 Z5.00\nG0 X89.000 Y55.400\nG1 Z0.000 F200\nG1 F600\nG1 X21.000 Y55.400\nG1 X21.000 Y56.200\nG1 X89.000 Y56.200\nG0 Z5.00\nG0 X89.000 Y57.000\nG1 Z0.000 F200\nG1 F600\nG1 X21.000 Y57.000\nG1 X21.000 Y57.800\nG1 X89.000 Y57.800\nG0 Z5.00\nG0 X89.000 Y58.600\nG1 Z0.000 F200\nG1 F600\nG1 X21.000 Y58.600\nG1 X21.000 Y59.400\nG1 X89.000 Y59.400\nG0 Z5.00\nG0 X89.000 Y60.200\nG1 Z0.000 F200\nG1 F600\nG1 X21.000 Y60.200\nG1 X21.000 Y61.000\nG1 X89.000 Y61.000\nG0 Z5.00\nG0 X89.000 Y61.800\nG1 Z0.000 F200\nG1 F600\nG1 X21.000 Y61.800\nG1 X21.000 Y62.600\nG1 X89.000 Y62.600\nG0 Z5.00\nG0 X89.000 Y63.400\nG1 Z0.000 F200\nG1 F600\nG1 X21.000 Y63.400\nG1 X21.000 Y64.200\nG1 X89.000 Y64.200\nG0 Z5.00\nG0 X89.000 Y65.000\nG1 Z0.000 F200\nG1 F600\nG1 X21.000 Y65.000\nG1 X21.000 Y65.800\nG1 X89.000 Y65.800\nG0 Z5.00\nG0 X89.000 Y66.600\nG1 Z0.000 F200\nG1 F600\nG1 X21.000 Y66.600\nG1 X21.000 Y67.400\nG1 X89.000 Y67.400\nG0 Z5.00\nG0 X89.000 Y68.200\nG1 Z0.000 F200\nG1 F600\nG1 X21.000 Y68.200\nG1 X21.000 Y69.000\nG1 X89.000 Y69.000\nG0 Z5.00\nG0 X21.000 Y21.000\nG1 Z0.000 F200\nG1 F600\nG1 X21.000 Y69.000\nG1 X89.000 Y69.000\nG1 X89.000 Y21.000\nG1 X21.000 Y21.000\nG0 Z5.00\n\nG0 Z5.00\nM5 (spindle off)\nM0 (TOOL CHANGE 2: insert V 90deg, diameter 6.0 mm, re-zero Z)\n\n(tool: V 90deg, diameter 6.0 mm)\nM3 S18000 (spindle on, 18000 RPM)\nG4 P2 (let the spindle spin up)\nF800 (feed 800 mm/min)\n\n(Shape 2: chamfer 1.5 mm)\nG0 Z5.00\nG0 X19.950 Y20.000\nG1 Z-1.000 F300\nG1 F800\nG1 X19.950 Y70.000\nG1 X19.965 Y70.035\nG1 X20.000 Y70.050\nG1 X90.000 Y70.050\nG1 X90.035 Y70.035\nG1 X90.050 Y70.000\nG1 X90.050 Y20.000\nG1 X90.035 Y19.965\nG1 X90.000 Y19.950\nG1 X20.000 Y19.950\nG1 X19.965 Y19.965\nG1 X19.950 Y20.000\nG1 Z-1.500 F300\nG1 F800\nG1 X19.950 Y70.000\nG1 X19.965 Y70.035\nG1 X20.000 Y70.050\nG1 X90.000 Y70.050\nG1 X90.035 Y70.035\nG1 X90.050 Y70.000\nG1 X90.050 Y20.000\nG1 X90.035 Y19.965\nG1 X90.000 Y19.950\nG1 X20.000 Y19.950\nG1 X19.965 Y19.965\nG1 X19.950 Y20.000\nG0 Z5.00\n\nG0 Z5.00\nM5 (spindle off)\nM0 (TOOL CHANGE 3: insert Flat 6 mm, diameter 6.0 mm, re-zero Z)\n\n(tool: Flat 6 mm, diameter 6.0 mm)\nM3 S16000 (spindle on, 16000 RPM)\nG4 P2 (let the spindle spin up)\nF1500 (feed 1500 mm/min)\n\n(--- shape 3: CIRCLE inside ---)\nG0 X140.000 Y59.000\nG1 Z0.000 F400 (Ramp entry)\nG1 F1500\nG2 X140.000 Y59.000 Z-2.000 I0.000 J-9.000\nG2 X140.000 Y59.000 I0.000 J-9.000\nG0 X140.000 Y59.000\nG1 Z-2.000 F400 (Ramp entry)\nG1 F1500\nG2 X140.000 Y59.000 Z-4.000 I0.000 J-9.000\nG2 X140.000 Y59.000 I0.000 J-9.000\nG0 X140.000 Y59.000\nG1 Z-4.000 F400 (Ramp entry)\nG1 F1500\nG2 X140.000 Y59.000 Z-6.000 I0.000 J-9.000\nG2 X140.000 Y59.000 I0.000 J-9.000\nG0 Z5.00\n\n(Shape 4: chamfer 1 mm)\n\n(--- shape 5: POLYLINE outside ---)\nG0 Z5.00\nG0 X17.000 Y20.000\nG1 Z0.000 F400 (Ramp entry)\nG1 X17.037 Y19.531 Z-0.025 F1500\nG1 X17.147 Y19.073 Z-0.049\nG1 X17.327 Y18.638 Z-0.074\nG1 X17.573 Y18.237 Z-0.099\nG1 X17.879 Y17.879 Z-0.123\nG1 X18.237 Y17.573 Z-0.148\nG1 X18.638 Y17.327 Z-0.173\nG1 X19.073 Y17.147 Z-0.197\nG1 X19.531 Y17.037 Z-0.222\nG1 X20.000 Y17.000 Z-0.247\nG1 X34.374 Y17.000 Z-1.000\nG1 X20.000 Y17.000 Z-1.753\nG1 X19.531 Y17.037 Z-1.778\nG1 X19.073 Y17.147 Z-1.803\nG1 X18.638 Y17.327 Z-1.827\nG1 X18.237 Y17.573 Z-1.852\nG1 X17.879 Y17.879 Z-1.877\nG1 X17.573 Y18.237 Z-1.901\nG1 X17.327 Y18.638 Z-1.926\nG1 X17.147 Y19.073 Z-1.951\nG1 X17.037 Y19.531 Z-1.975\nG1 X17.000 Y20.000 Z-2.000\nG1 X17.037 Y19.531\nG1 X17.147 Y19.073\nG1 X17.327 Y18.638\nG1 X17.573 Y18.237\nG1 X17.879 Y17.879\nG1 X18.237 Y17.573\nG1 X18.638 Y17.327\nG1 X19.073 Y17.147\nG1 X19.531 Y17.037\nG1 X20.000 Y17.000\nG1 X90.000 Y17.000\nG1 X90.469 Y17.037\nG1 X90.927 Y17.147\nG1 X91.362 Y17.327\nG1 X91.763 Y17.573\nG1 X92.121 Y17.879\nG1 X92.427 Y18.237\nG1 X92.673 Y18.638\nG1 X92.853 Y19.073\nG1 X92.963 Y19.531\nG1 X93.000 Y20.000\nG1 X93.000 Y70.000\nG1 X92.963 Y70.469\nG1 X92.853 Y70.927\nG1 X92.673 Y71.362\nG1 X92.427 Y71.763\nG1 X92.121 Y72.121\nG1 X91.763 Y72.427\nG1 X91.362 Y72.673\nG1 X90.927 Y72.853\nG1 X90.469 Y72.963\nG1 X90.000 Y73.000\nG1 X20.000 Y73.000\nG1 X19.531 Y72.963\nG1 X19.073 Y72.853\nG1 X18.638 Y72.673\nG1 X18.237 Y72.427\nG1 X17.879 Y72.121\nG1 X17.573 Y71.763\nG1 X17.327 Y71.362\nG1 X17.147 Y70.927\nG1 X17.037 Y70.469\nG1 X17.000 Y70.000\nG1 X17.000 Y20.000\nG1 Z-2.000 F400 (Ramp entry)\nG1 X17.037 Y19.531 Z-2.025 F1500\nG1 X17.147 Y19.073 Z-2.049\nG1 X17.327 Y18.638 Z-2.074\nG1 X17.573 Y18.237 Z-2.099\nG1 X17.879 Y17.879 Z-2.123\nG1 X18.237 Y17.573 Z-2.148\nG1 X18.638 Y17.327 Z-2.173\nG1 X19.073 Y17.147 Z-2.197\nG1 X19.531 Y17.037 Z-2.222\nG1 X20.000 Y17.000 Z-2.247\nG1 X34.374 Y17.000 Z-3.000\nG1 X20.000 Y17.000 Z-3.753\nG1 X19.531 Y17.037 Z-3.778\nG1 X19.073 Y17.147 Z-3.803\nG1 X18.638 Y17.327 Z-3.827\nG1 X18.237 Y17.573 Z-3.852\nG1 X17.879 Y17.879 Z-3.877\nG1 X17.573 Y18.237 Z-3.901\nG1 X17.327 Y18.638 Z-3.926\nG1 X17.147 Y19.073 Z-3.951\nG1 X17.037 Y19.531 Z-3.975\nG1 X17.000 Y20.000 Z-4.000\nG1 X17.037 Y19.531\nG1 X17.147 Y19.073\nG1 X17.327 Y18.638\nG1 X17.573 Y18.237\nG1 X17.879 Y17.879\nG1 X18.237 Y17.573\nG1 X18.638 Y17.327\nG1 X19.073 Y17.147\nG1 X19.531 Y17.037\nG1 X20.000 Y17.000\nG1 X90.000 Y17.000\nG1 X90.469 Y17.037\nG1 X90.927 Y17.147\nG1 X91.362 Y17.327\nG1 X91.763 Y17.573\nG1 X92.121 Y17.879\nG1 X92.427 Y18.237\nG1 X92.673 Y18.638\nG1 X92.853 Y19.073\nG1 X92.963 Y19.531\nG1 X93.000 Y20.000\nG1 X93.000 Y70.000\nG1 X92.963 Y70.469\nG1 X92.853 Y70.927\nG1 X92.673 Y71.362\nG1 X92.427 Y71.763\nG1 X92.121 Y72.121\nG1 X91.763 Y72.427\nG1 X91.362 Y72.673\nG1 X90.927 Y72.853\nG1 X90.469 Y72.963\nG1 X90.000 Y73.000\nG1 X20.000 Y73.000\nG1 X19.531 Y72.963\nG1 X19.073 Y72.853\nG1 X18.638 Y72.673\nG1 X18.237 Y72.427\nG1 X17.879 Y72.121\nG1 X17.573 Y71.763\nG1 X17.327 Y71.362\nG1 X17.147 Y70.927\nG1 X17.037 Y70.469\nG1 X17.000 Y70.000\nG1 X17.000 Y20.000\nG1 Z-4.000 F400 (Ramp entry)\nG1 X17.037 Y19.531 Z-4.025 F1500\nG1 X17.147 Y19.073 Z-4.049\nG1 X17.327 Y18.638 Z-4.074\nG1 X17.573 Y18.237 Z-4.099\nG1 X17.879 Y17.879 Z-4.123\nG1 X18.237 Y17.573 Z-4.148\nG1 X18.638 Y17.327 Z-4.173\nG1 X19.073 Y17.147 Z-4.197\nG1 X19.531 Y17.037 Z-4.222\nG1 X20.000 Y17.000 Z-4.247\nG1 X34.374 Y17.000 Z-5.000\nG1 X20.000 Y17.000 Z-5.753\nG1 X19.531 Y17.037 Z-5.778\nG1 X19.073 Y17.147 Z-5.803\nG1 X18.638 Y17.327 Z-5.827\nG1 X18.237 Y17.573 Z-5.852\nG1 X17.879 Y17.879 Z-5.877\nG1 X17.573 Y18.237 Z-5.901\nG1 X17.327 Y18.638 Z-5.926\nG1 X17.147 Y19.073 Z-5.951\nG1 X17.037 Y19.531 Z-5.975\nG1 X17.000 Y20.000 Z-6.000\nG1 X17.037 Y19.531\nG1 X17.147 Y19.073\nG1 X17.327 Y18.638\nG1 X17.573 Y18.237\nG1 X17.879 Y17.879\nG1 X18.237 Y17.573\nG1 X18.638 Y17.327\nG1 X19.073 Y17.147\nG1 X19.531 Y17.037\nG1 X20.000 Y17.000\nG1 X90.000 Y17.000\nG1 X90.469 Y17.037\nG1 X90.927 Y17.147\nG1 X91.362 Y17.327\nG1 X91.763 Y17.573\nG1 X92.121 Y17.879\nG1 X92.427 Y18.237\nG1 X92.673 Y18.638\nG1 X92.853 Y19.073\nG1 X92.963 Y19.531\nG1 X93.000 Y20.000\nG1 X93.000 Y70.000\nG1 X92.963 Y70.469\nG1 X92.853 Y70.927\nG1 X92.673 Y71.362\nG1 X92.427 Y71.763\nG1 X92.121 Y72.121\nG1 X91.763 Y72.427\nG1 X91.362 Y72.673\nG1 X90.927 Y72.853\nG1 X90.469 Y72.963\nG1 X90.000 Y73.000\nG1 X20.000 Y73.000\nG1 X19.531 Y72.963\nG1 X19.073 Y72.853\nG1 X18.638 Y72.673\nG1 X18.237 Y72.427\nG1 X17.879 Y72.121\nG1 X17.573 Y71.763\nG1 X17.327 Y71.362\nG1 X17.147 Y70.927\nG1 X17.037 Y70.469\nG1 X17.000 Y70.000\nG1 X17.000 Y20.000\nG0 Z5.00\n\nG0 Z5.00\nM5 (spindle off)\nG0 X0 Y0 (park position)\nM30 (program end)\n"
+ },
+ {
+  "name": "ops-thread-cbore-del",
+  "lang": "de",
+  "settings": {
+   "cnc_craft_tool_library": "[{\"id\":\"a1\",\"name\":\"Flat 6 mm\",\"type\":\"endmill\",\"diameter\":6,\"shankDia\":6,\"flutes\":2,\"stepZ\":2,\"feedrate\":1500,\"rpm\":16000,\"plungeFeed\":400,\"rampAngle\":3},{\"id\":\"a2\",\"name\":\"Flat 2 mm\",\"type\":\"endmill\",\"diameter\":2,\"shankDia\":3.175,\"flutes\":2,\"stepZ\":0.5,\"feedrate\":600,\"rpm\":20000,\"plungeFeed\":200},{\"id\":\"a3\",\"name\":\"V 90°\",\"type\":\"vbit\",\"diameter\":6,\"angle\":90,\"tipDia\":0.1,\"flutes\":1,\"stepZ\":1,\"feedrate\":800,\"rpm\":18000},{\"id\":\"a4\",\"name\":\"Thread M6\",\"type\":\"threadmill\",\"diameter\":4,\"flutes\":3,\"stepZ\":1,\"feedrate\":300,\"rpm\":12000,\"pitch\":1}]",
+   "cnc_craft_active_tool_id": "a1"
+  },
+  "toolIds": [
+   "a1",
+   "a2",
+   "a3",
+   "a4"
+  ],
+  "project": {
+   "format": "cnc-craft-project",
+   "version": 1,
+   "bed": {
+    "w": 300,
+    "h": 200
+   },
+   "shapes": [
+    {
+     "id": "h1",
+     "type": "circle",
+     "x": 80,
+     "y": 80,
+     "w": 5,
+     "h": 5,
+     "rotation": 0,
+     "millingMode": "drill",
+     "millingDepth": -10
+    },
+    {
+     "id": "h2",
+     "type": "circle",
+     "x": 160,
+     "y": 80,
+     "w": 6,
+     "h": 6,
+     "rotation": 0,
+     "millingMode": "inside",
+     "millingDepth": -10
+    },
+    {
+     "id": "r1",
+     "type": "polyline",
+     "points": [
+      {
+       "x": 20,
+       "y": 20
+      },
+      {
+       "x": 240,
+       "y": 20
+      },
+      {
+       "x": 240,
+       "y": 160
+      },
+      {
+       "x": 20,
+       "y": 160
+      }
+     ],
+     "closed": true,
+     "x": 20,
+     "y": 20,
+     "w": 220,
+     "h": 140,
+     "rotation": 0,
+     "millingMode": "outside",
+     "millingDepth": -10
+    }
+   ],
+   "machineMode": "mill"
+  },
+  "steps": [
+   {
+    "sel": [
+     "h2"
+    ],
+    "act": "add"
+   },
+   {
+    "sel": [
+     "h2"
+    ],
+    "act": "change",
+    "row": 0,
+    "set": {
+     "kind": "thread"
+    }
+   },
+   {
+    "sel": [
+     "h2"
+    ],
+    "act": "change",
+    "row": 0,
+    "set": {
+     "td": "6",
+     "tp": "1",
+     "tn": "2.6",
+     "spring": true,
+     "left": true,
+     "tool": "a4",
+     "depth": "-8"
+    }
+   },
+   {
+    "sel": [
+     "h2"
+    ],
+    "act": "change",
+    "row": 0,
+    "set": {
+     "tn": "15"
+    }
+   },
+   {
+    "sel": [
+     "h1"
+    ],
+    "act": "add"
+   },
+   {
+    "sel": [
+     "h1"
+    ],
+    "act": "cbore",
+    "row": 0,
+    "set": {
+     "kind": "cbore"
+    }
+   },
+   {
+    "sel": [
+     "h1"
+    ],
+    "act": "screw",
+    "row": 0,
+    "screw": "M3"
+   },
+   {
+    "sel": [
+     "h1"
+    ],
+    "act": "change",
+    "row": 0,
+    "set": {
+     "cd": "7.2"
+    }
+   },
+   {
+    "sel": [
+     "h1"
+    ],
+    "act": "screw",
+    "row": 0,
+    "screw": ""
+   },
+   {
+    "sel": [
+     "h1"
+    ],
+    "act": "change",
+    "row": 0,
+    "set": {
+     "kind": "chamfer"
+    }
+   },
+   {
+    "sel": [
+     "h1"
+    ],
+    "act": "add"
+   },
+   {
+    "sel": [
+     "h1"
+    ],
+    "act": "del",
+    "row": 0
+   },
+   {
+    "sel": [
+     "h1"
+    ],
+    "act": "del",
+    "row": 0
+   }
+  ],
+  "after": [
+   {
+    "id": "h1",
+    "type": "circle",
+    "x": 80,
+    "y": 80,
+    "w": 5,
+    "h": 5,
+    "rotation": 0,
+    "millingMode": "drill",
+    "millingDepth": -10
+   },
+   {
+    "id": "h2",
+    "type": "circle",
+    "x": 160,
+    "y": 80,
+    "w": 6,
+    "h": 6,
+    "rotation": 0,
+    "millingMode": "inside",
+    "millingDepth": -10,
+    "ops": [
+     {
+      "kind": "thread",
+      "toolId": "a4",
+      "depth": -8,
+      "chamferW": 1,
+      "threadD": 6,
+      "threadLeft": true,
+      "threadPitch": 1,
+      "threadPasses": 10,
+      "threadSpring": true
+     }
+    ]
+   },
+   {
+    "id": "r1",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 20,
+      "y": 20
+     },
+     {
+      "x": 240,
+      "y": 20
+     },
+     {
+      "x": 240,
+      "y": 160
+     },
+     {
+      "x": 20,
+      "y": 160
+     }
+    ],
+    "closed": true,
+    "x": 20,
+    "y": 20,
+    "w": 220,
+    "h": 140,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -10
+   }
+  ],
+  "log": [],
+  "gcode": "G21 (Einheit mm)\nG90 (Absolute Positionierung)\nG0 Z5.00 (Sicherheitshoehe)\n(Werkzeuge in diesem Programm: 2)\n(  1. Flat 6 mm, Durchmesser 6.0 mm)\n(  2. Thread M6, Durchmesser 4.0 mm)\n\n(Werkzeug: Flat 6 mm, Durchmesser 6.0 mm)\nM3 S16000 (Spindel an, 16000 U/min)\nF1500 (Vorschub 1500 mm/min)\n\n(Form 1: Bohrung)\nG0 Z5.00\nG0 X40.000 Y40.000\nG0 Z0.50\nG1 Z-2.000 F400\nG0 Z0.50 (Spaene brechen)\nG0 Z-1.700\nG1 Z-4.000 F400\nG0 Z0.50 (Spaene brechen)\nG0 Z-3.700\nG1 Z-6.000 F400\nG0 Z0.50 (Spaene brechen)\nG0 Z-5.700\nG1 Z-8.000 F400\nG0 Z0.50 (Spaene brechen)\nG0 Z-7.700\nG1 Z-10.000 F400\nG0 Z5.00\n\n(--- Form 2: CIRCLE inside ---)\n(Kreis zu klein fuer Werkzeug - uebersprungen!)\n\n(--- Form 3: POLYLINE outside ---)\nG0 Z5.00\nG0 X7.000 Y10.000\nG1 Z0.000 F400 (Rampe eintauchen)\nG1 X7.037 Y9.531 Z-0.025 F1500\nG1 X7.147 Y9.073 Z-0.049\nG1 X7.327 Y8.638 Z-0.074\nG1 X7.573 Y8.237 Z-0.099\nG1 X7.879 Y7.879 Z-0.123\nG1 X8.237 Y7.573 Z-0.148\nG1 X8.638 Y7.327 Z-0.173\nG1 X9.073 Y7.147 Z-0.197\nG1 X9.531 Y7.037 Z-0.222\nG1 X10.000 Y7.000 Z-0.247\nG1 X24.374 Y7.000 Z-1.000\nG1 X10.000 Y7.000 Z-1.753\nG1 X9.531 Y7.037 Z-1.778\nG1 X9.073 Y7.147 Z-1.803\nG1 X8.638 Y7.327 Z-1.827\nG1 X8.237 Y7.573 Z-1.852\nG1 X7.879 Y7.879 Z-1.877\nG1 X7.573 Y8.237 Z-1.901\nG1 X7.327 Y8.638 Z-1.926\nG1 X7.147 Y9.073 Z-1.951\nG1 X7.037 Y9.531 Z-1.975\nG1 X7.000 Y10.000 Z-2.000\nG1 X7.037 Y9.531\nG1 X7.147 Y9.073\nG1 X7.327 Y8.638\nG1 X7.573 Y8.237\nG1 X7.879 Y7.879\nG1 X8.237 Y7.573\nG1 X8.638 Y7.327\nG1 X9.073 Y7.147\nG1 X9.531 Y7.037\nG1 X10.000 Y7.000\nG1 X120.000 Y7.000\nG1 X120.469 Y7.037\nG1 X120.927 Y7.147\nG1 X121.362 Y7.327\nG1 X121.763 Y7.573\nG1 X122.121 Y7.879\nG1 X122.427 Y8.237\nG1 X122.673 Y8.638\nG1 X122.853 Y9.073\nG1 X122.963 Y9.531\nG1 X123.000 Y10.000\nG1 X123.000 Y80.000\nG1 X122.963 Y80.469\nG1 X122.853 Y80.927\nG1 X122.673 Y81.362\nG1 X122.427 Y81.763\nG1 X122.121 Y82.121\nG1 X121.763 Y82.427\nG1 X121.362 Y82.673\nG1 X120.927 Y82.853\nG1 X120.469 Y82.963\nG1 X120.000 Y83.000\nG1 X10.000 Y83.000\nG1 X9.531 Y82.963\nG1 X9.073 Y82.853\nG1 X8.638 Y82.673\nG1 X8.237 Y82.427\nG1 X7.879 Y82.121\nG1 X7.573 Y81.763\nG1 X7.327 Y81.362\nG1 X7.147 Y80.927\nG1 X7.037 Y80.469\nG1 X7.000 Y80.000\nG1 X7.000 Y10.000\nG1 Z-2.000 F400 (Rampe eintauchen)\nG1 X7.037 Y9.531 Z-2.025 F1500\nG1 X7.147 Y9.073 Z-2.049\nG1 X7.327 Y8.638 Z-2.074\nG1 X7.573 Y8.237 Z-2.099\nG1 X7.879 Y7.879 Z-2.123\nG1 X8.237 Y7.573 Z-2.148\nG1 X8.638 Y7.327 Z-2.173\nG1 X9.073 Y7.147 Z-2.197\nG1 X9.531 Y7.037 Z-2.222\nG1 X10.000 Y7.000 Z-2.247\nG1 X24.374 Y7.000 Z-3.000\nG1 X10.000 Y7.000 Z-3.753\nG1 X9.531 Y7.037 Z-3.778\nG1 X9.073 Y7.147 Z-3.803\nG1 X8.638 Y7.327 Z-3.827\nG1 X8.237 Y7.573 Z-3.852\nG1 X7.879 Y7.879 Z-3.877\nG1 X7.573 Y8.237 Z-3.901\nG1 X7.327 Y8.638 Z-3.926\nG1 X7.147 Y9.073 Z-3.951\nG1 X7.037 Y9.531 Z-3.975\nG1 X7.000 Y10.000 Z-4.000\nG1 X7.037 Y9.531\nG1 X7.147 Y9.073\nG1 X7.327 Y8.638\nG1 X7.573 Y8.237\nG1 X7.879 Y7.879\nG1 X8.237 Y7.573\nG1 X8.638 Y7.327\nG1 X9.073 Y7.147\nG1 X9.531 Y7.037\nG1 X10.000 Y7.000\nG1 X120.000 Y7.000\nG1 X120.469 Y7.037\nG1 X120.927 Y7.147\nG1 X121.362 Y7.327\nG1 X121.763 Y7.573\nG1 X122.121 Y7.879\nG1 X122.427 Y8.237\nG1 X122.673 Y8.638\nG1 X122.853 Y9.073\nG1 X122.963 Y9.531\nG1 X123.000 Y10.000\nG1 X123.000 Y80.000\nG1 X122.963 Y80.469\nG1 X122.853 Y80.927\nG1 X122.673 Y81.362\nG1 X122.427 Y81.763\nG1 X122.121 Y82.121\nG1 X121.763 Y82.427\nG1 X121.362 Y82.673\nG1 X120.927 Y82.853\nG1 X120.469 Y82.963\nG1 X120.000 Y83.000\nG1 X10.000 Y83.000\nG1 X9.531 Y82.963\nG1 X9.073 Y82.853\nG1 X8.638 Y82.673\nG1 X8.237 Y82.427\nG1 X7.879 Y82.121\nG1 X7.573 Y81.763\nG1 X7.327 Y81.362\nG1 X7.147 Y80.927\nG1 X7.037 Y80.469\nG1 X7.000 Y80.000\nG1 X7.000 Y10.000\nG1 Z-4.000 F400 (Rampe eintauchen)\nG1 X7.037 Y9.531 Z-4.025 F1500\nG1 X7.147 Y9.073 Z-4.049\nG1 X7.327 Y8.638 Z-4.074\nG1 X7.573 Y8.237 Z-4.099\nG1 X7.879 Y7.879 Z-4.123\nG1 X8.237 Y7.573 Z-4.148\nG1 X8.638 Y7.327 Z-4.173\nG1 X9.073 Y7.147 Z-4.197\nG1 X9.531 Y7.037 Z-4.222\nG1 X10.000 Y7.000 Z-4.247\nG1 X24.374 Y7.000 Z-5.000\nG1 X10.000 Y7.000 Z-5.753\nG1 X9.531 Y7.037 Z-5.778\nG1 X9.073 Y7.147 Z-5.803\nG1 X8.638 Y7.327 Z-5.827\nG1 X8.237 Y7.573 Z-5.852\nG1 X7.879 Y7.879 Z-5.877\nG1 X7.573 Y8.237 Z-5.901\nG1 X7.327 Y8.638 Z-5.926\nG1 X7.147 Y9.073 Z-5.951\nG1 X7.037 Y9.531 Z-5.975\nG1 X7.000 Y10.000 Z-6.000\nG1 X7.037 Y9.531\nG1 X7.147 Y9.073\nG1 X7.327 Y8.638\nG1 X7.573 Y8.237\nG1 X7.879 Y7.879\nG1 X8.237 Y7.573\nG1 X8.638 Y7.327\nG1 X9.073 Y7.147\nG1 X9.531 Y7.037\nG1 X10.000 Y7.000\nG1 X120.000 Y7.000\nG1 X120.469 Y7.037\nG1 X120.927 Y7.147\nG1 X121.362 Y7.327\nG1 X121.763 Y7.573\nG1 X122.121 Y7.879\nG1 X122.427 Y8.237\nG1 X122.673 Y8.638\nG1 X122.853 Y9.073\nG1 X122.963 Y9.531\nG1 X123.000 Y10.000\nG1 X123.000 Y80.000\nG1 X122.963 Y80.469\nG1 X122.853 Y80.927\nG1 X122.673 Y81.362\nG1 X122.427 Y81.763\nG1 X122.121 Y82.121\nG1 X121.763 Y82.427\nG1 X121.362 Y82.673\nG1 X120.927 Y82.853\nG1 X120.469 Y82.963\nG1 X120.000 Y83.000\nG1 X10.000 Y83.000\nG1 X9.531 Y82.963\nG1 X9.073 Y82.853\nG1 X8.638 Y82.673\nG1 X8.237 Y82.427\nG1 X7.879 Y82.121\nG1 X7.573 Y81.763\nG1 X7.327 Y81.362\nG1 X7.147 Y80.927\nG1 X7.037 Y80.469\nG1 X7.000 Y80.000\nG1 X7.000 Y10.000\nG1 Z-6.000 F400 (Rampe eintauchen)\nG1 X7.037 Y9.531 Z-6.025 F1500\nG1 X7.147 Y9.073 Z-6.049\nG1 X7.327 Y8.638 Z-6.074\nG1 X7.573 Y8.237 Z-6.099\nG1 X7.879 Y7.879 Z-6.123\nG1 X8.237 Y7.573 Z-6.148\nG1 X8.638 Y7.327 Z-6.173\nG1 X9.073 Y7.147 Z-6.197\nG1 X9.531 Y7.037 Z-6.222\nG1 X10.000 Y7.000 Z-6.247\nG1 X24.374 Y7.000 Z-7.000\nG1 X10.000 Y7.000 Z-7.753\nG1 X9.531 Y7.037 Z-7.778\nG1 X9.073 Y7.147 Z-7.803\nG1 X8.638 Y7.327 Z-7.827\nG1 X8.237 Y7.573 Z-7.852\nG1 X7.879 Y7.879 Z-7.877\nG1 X7.573 Y8.237 Z-7.901\nG1 X7.327 Y8.638 Z-7.926\nG1 X7.147 Y9.073 Z-7.951\nG1 X7.037 Y9.531 Z-7.975\nG1 X7.000 Y10.000 Z-8.000\nG1 X7.037 Y9.531\nG1 X7.147 Y9.073\nG1 X7.327 Y8.638\nG1 X7.573 Y8.237\nG1 X7.879 Y7.879\nG1 X8.237 Y7.573\nG1 X8.638 Y7.327\nG1 X9.073 Y7.147\nG1 X9.531 Y7.037\nG1 X10.000 Y7.000\nG1 X120.000 Y7.000\nG1 X120.469 Y7.037\nG1 X120.927 Y7.147\nG1 X121.362 Y7.327\nG1 X121.763 Y7.573\nG1 X122.121 Y7.879\nG1 X122.427 Y8.237\nG1 X122.673 Y8.638\nG1 X122.853 Y9.073\nG1 X122.963 Y9.531\nG1 X123.000 Y10.000\nG1 X123.000 Y80.000\nG1 X122.963 Y80.469\nG1 X122.853 Y80.927\nG1 X122.673 Y81.362\nG1 X122.427 Y81.763\nG1 X122.121 Y82.121\nG1 X121.763 Y82.427\nG1 X121.362 Y82.673\nG1 X120.927 Y82.853\nG1 X120.469 Y82.963\nG1 X120.000 Y83.000\nG1 X10.000 Y83.000\nG1 X9.531 Y82.963\nG1 X9.073 Y82.853\nG1 X8.638 Y82.673\nG1 X8.237 Y82.427\nG1 X7.879 Y82.121\nG1 X7.573 Y81.763\nG1 X7.327 Y81.362\nG1 X7.147 Y80.927\nG1 X7.037 Y80.469\nG1 X7.000 Y80.000\nG1 X7.000 Y10.000\nG1 Z-8.000 F400 (Rampe eintauchen)\nG1 X7.037 Y9.531 Z-8.025 F1500\nG1 X7.147 Y9.073 Z-8.049\nG1 X7.327 Y8.638 Z-8.074\nG1 X7.573 Y8.237 Z-8.099\nG1 X7.879 Y7.879 Z-8.123\nG1 X8.237 Y7.573 Z-8.148\nG1 X8.638 Y7.327 Z-8.173\nG1 X9.073 Y7.147 Z-8.197\nG1 X9.531 Y7.037 Z-8.222\nG1 X10.000 Y7.000 Z-8.247\nG1 X24.374 Y7.000 Z-9.000\nG1 X10.000 Y7.000 Z-9.753\nG1 X9.531 Y7.037 Z-9.778\nG1 X9.073 Y7.147 Z-9.803\nG1 X8.638 Y7.327 Z-9.827\nG1 X8.237 Y7.573 Z-9.852\nG1 X7.879 Y7.879 Z-9.877\nG1 X7.573 Y8.237 Z-9.901\nG1 X7.327 Y8.638 Z-9.926\nG1 X7.147 Y9.073 Z-9.951\nG1 X7.037 Y9.531 Z-9.975\nG1 X7.000 Y10.000 Z-10.000\nG1 X7.037 Y9.531\nG1 X7.147 Y9.073\nG1 X7.327 Y8.638\nG1 X7.573 Y8.237\nG1 X7.879 Y7.879\nG1 X8.237 Y7.573\nG1 X8.638 Y7.327\nG1 X9.073 Y7.147\nG1 X9.531 Y7.037\nG1 X10.000 Y7.000\nG1 X120.000 Y7.000\nG1 X120.469 Y7.037\nG1 X120.927 Y7.147\nG1 X121.362 Y7.327\nG1 X121.763 Y7.573\nG1 X122.121 Y7.879\nG1 X122.427 Y8.237\nG1 X122.673 Y8.638\nG1 X122.853 Y9.073\nG1 X122.963 Y9.531\nG1 X123.000 Y10.000\nG1 X123.000 Y80.000\nG1 X122.963 Y80.469\nG1 X122.853 Y80.927\nG1 X122.673 Y81.362\nG1 X122.427 Y81.763\nG1 X122.121 Y82.121\nG1 X121.763 Y82.427\nG1 X121.362 Y82.673\nG1 X120.927 Y82.853\nG1 X120.469 Y82.963\nG1 X120.000 Y83.000\nG1 X10.000 Y83.000\nG1 X9.531 Y82.963\nG1 X9.073 Y82.853\nG1 X8.638 Y82.673\nG1 X8.237 Y82.427\nG1 X7.879 Y82.121\nG1 X7.573 Y81.763\nG1 X7.327 Y81.362\nG1 X7.147 Y80.927\nG1 X7.037 Y80.469\nG1 X7.000 Y80.000\nG1 X7.000 Y10.000\nG0 Z5.00\n\nG0 Z5.00\nM5 (Spindel aus)\nM0 (WERKZEUGWECHSEL 2: Thread M6, Durchmesser 4.0 mm einsetzen, Z neu nullen)\n\n(Werkzeug: Thread M6, Durchmesser 4.0 mm)\nM3 S12000 (Spindel an, 12000 U/min)\nG4 P2 (Spindel hochlaufen lassen)\nF300 (Vorschub 300 mm/min)\n\n(Form 4: Innengewinde M6 x 1, 8 mm tief, Linksgewinde)\nG0 Z5.000\nG0 X80.000 Y40.000\nG1 Z0.000 F300\nG3 X81.000 Y40.000 Z-0.500 I0.500 J0 F100\nG3 X81.000 Y40.000 Z-1.500 I-1.000 J0\nG3 X81.000 Y40.000 Z-2.500 I-1.000 J0\nG3 X81.000 Y40.000 Z-3.500 I-1.000 J0\nG3 X81.000 Y40.000 Z-4.500 I-1.000 J0\nG3 X81.000 Y40.000 Z-5.500 I-1.000 J0\nG3 X81.000 Y40.000 Z-6.500 I-1.000 J0\nG3 X81.000 Y40.000 Z-7.500 I-1.000 J0\nG3 X80.000 Y40.000 Z-8.000 I-0.500 J0\nG1 Z0.000 F300\nG3 X81.000 Y40.000 Z-0.500 I0.500 J0 F100\nG3 X81.000 Y40.000 Z-1.500 I-1.000 J0\nG3 X81.000 Y40.000 Z-2.500 I-1.000 J0\nG3 X81.000 Y40.000 Z-3.500 I-1.000 J0\nG3 X81.000 Y40.000 Z-4.500 I-1.000 J0\nG3 X81.000 Y40.000 Z-5.500 I-1.000 J0\nG3 X81.000 Y40.000 Z-6.500 I-1.000 J0\nG3 X81.000 Y40.000 Z-7.500 I-1.000 J0\nG3 X80.000 Y40.000 Z-8.000 I-0.500 J0\nG1 Z0.000 F300\nG3 X81.000 Y40.000 Z-0.500 I0.500 J0 F100\nG3 X81.000 Y40.000 Z-1.500 I-1.000 J0\nG3 X81.000 Y40.000 Z-2.500 I-1.000 J0\nG3 X81.000 Y40.000 Z-3.500 I-1.000 J0\nG3 X81.000 Y40.000 Z-4.500 I-1.000 J0\nG3 X81.000 Y40.000 Z-5.500 I-1.000 J0\nG3 X81.000 Y40.000 Z-6.500 I-1.000 J0\nG3 X81.000 Y40.000 Z-7.500 I-1.000 J0\nG3 X80.000 Y40.000 Z-8.000 I-0.500 J0\nG1 Z0.000 F300\nG3 X81.000 Y40.000 Z-0.500 I0.500 J0 F100\nG3 X81.000 Y40.000 Z-1.500 I-1.000 J0\nG3 X81.000 Y40.000 Z-2.500 I-1.000 J0\nG3 X81.000 Y40.000 Z-3.500 I-1.000 J0\nG3 X81.000 Y40.000 Z-4.500 I-1.000 J0\nG3 X81.000 Y40.000 Z-5.500 I-1.000 J0\nG3 X81.000 Y40.000 Z-6.500 I-1.000 J0\nG3 X81.000 Y40.000 Z-7.500 I-1.000 J0\nG3 X80.000 Y40.000 Z-8.000 I-0.500 J0\nG1 Z0.000 F300\nG3 X81.000 Y40.000 Z-0.500 I0.500 J0 F100\nG3 X81.000 Y40.000 Z-1.500 I-1.000 J0\nG3 X81.000 Y40.000 Z-2.500 I-1.000 J0\nG3 X81.000 Y40.000 Z-3.500 I-1.000 J0\nG3 X81.000 Y40.000 Z-4.500 I-1.000 J0\nG3 X81.000 Y40.000 Z-5.500 I-1.000 J0\nG3 X81.000 Y40.000 Z-6.500 I-1.000 J0\nG3 X81.000 Y40.000 Z-7.500 I-1.000 J0\nG3 X80.000 Y40.000 Z-8.000 I-0.500 J0\nG1 Z0.000 F300\nG3 X81.000 Y40.000 Z-0.500 I0.500 J0 F100\nG3 X81.000 Y40.000 Z-1.500 I-1.000 J0\nG3 X81.000 Y40.000 Z-2.500 I-1.000 J0\nG3 X81.000 Y40.000 Z-3.500 I-1.000 J0\nG3 X81.000 Y40.000 Z-4.500 I-1.000 J0\nG3 X81.000 Y40.000 Z-5.500 I-1.000 J0\nG3 X81.000 Y40.000 Z-6.500 I-1.000 J0\nG3 X81.000 Y40.000 Z-7.500 I-1.000 J0\nG3 X80.000 Y40.000 Z-8.000 I-0.500 J0\nG1 Z0.000 F300\nG3 X81.000 Y40.000 Z-0.500 I0.500 J0 F100\nG3 X81.000 Y40.000 Z-1.500 I-1.000 J0\nG3 X81.000 Y40.000 Z-2.500 I-1.000 J0\nG3 X81.000 Y40.000 Z-3.500 I-1.000 J0\nG3 X81.000 Y40.000 Z-4.500 I-1.000 J0\nG3 X81.000 Y40.000 Z-5.500 I-1.000 J0\nG3 X81.000 Y40.000 Z-6.500 I-1.000 J0\nG3 X81.000 Y40.000 Z-7.500 I-1.000 J0\nG3 X80.000 Y40.000 Z-8.000 I-0.500 J0\nG1 Z0.000 F300\nG3 X81.000 Y40.000 Z-0.500 I0.500 J0 F100\nG3 X81.000 Y40.000 Z-1.500 I-1.000 J0\nG3 X81.000 Y40.000 Z-2.500 I-1.000 J0\nG3 X81.000 Y40.000 Z-3.500 I-1.000 J0\nG3 X81.000 Y40.000 Z-4.500 I-1.000 J0\nG3 X81.000 Y40.000 Z-5.500 I-1.000 J0\nG3 X81.000 Y40.000 Z-6.500 I-1.000 J0\nG3 X81.000 Y40.000 Z-7.500 I-1.000 J0\nG3 X80.000 Y40.000 Z-8.000 I-0.500 J0\nG1 Z0.000 F300\nG3 X81.000 Y40.000 Z-0.500 I0.500 J0 F100\nG3 X81.000 Y40.000 Z-1.500 I-1.000 J0\nG3 X81.000 Y40.000 Z-2.500 I-1.000 J0\nG3 X81.000 Y40.000 Z-3.500 I-1.000 J0\nG3 X81.000 Y40.000 Z-4.500 I-1.000 J0\nG3 X81.000 Y40.000 Z-5.500 I-1.000 J0\nG3 X81.000 Y40.000 Z-6.500 I-1.000 J0\nG3 X81.000 Y40.000 Z-7.500 I-1.000 J0\nG3 X80.000 Y40.000 Z-8.000 I-0.500 J0\nG1 Z0.000 F300\nG3 X81.000 Y40.000 Z-0.500 I0.500 J0 F100\nG3 X81.000 Y40.000 Z-1.500 I-1.000 J0\nG3 X81.000 Y40.000 Z-2.500 I-1.000 J0\nG3 X81.000 Y40.000 Z-3.500 I-1.000 J0\nG3 X81.000 Y40.000 Z-4.500 I-1.000 J0\nG3 X81.000 Y40.000 Z-5.500 I-1.000 J0\nG3 X81.000 Y40.000 Z-6.500 I-1.000 J0\nG3 X81.000 Y40.000 Z-7.500 I-1.000 J0\nG3 X80.000 Y40.000 Z-8.000 I-0.500 J0\nG1 Z0.000 F300\nG3 X81.000 Y40.000 Z-0.500 I0.500 J0 F100\nG3 X81.000 Y40.000 Z-1.500 I-1.000 J0\nG3 X81.000 Y40.000 Z-2.500 I-1.000 J0\nG3 X81.000 Y40.000 Z-3.500 I-1.000 J0\nG3 X81.000 Y40.000 Z-4.500 I-1.000 J0\nG3 X81.000 Y40.000 Z-5.500 I-1.000 J0\nG3 X81.000 Y40.000 Z-6.500 I-1.000 J0\nG3 X81.000 Y40.000 Z-7.500 I-1.000 J0\nG3 X80.000 Y40.000 Z-8.000 I-0.500 J0\nG0 Z5.000\n\nG0 Z5.00\nM5 (Spindel aus)\nG0 X0 Y0 (Parkposition)\nM30 (Programmende)\n"
+ },
+ {
+  "name": "ops-assign-tools",
+  "lang": "en",
+  "settings": {
+   "cnc_craft_tool_library": "[{\"id\":\"a1\",\"name\":\"Flat 6 mm\",\"type\":\"endmill\",\"diameter\":6,\"shankDia\":6,\"flutes\":2,\"stepZ\":2,\"feedrate\":1500,\"rpm\":16000,\"plungeFeed\":400,\"rampAngle\":3},{\"id\":\"a2\",\"name\":\"Flat 2 mm\",\"type\":\"endmill\",\"diameter\":2,\"shankDia\":3.175,\"flutes\":2,\"stepZ\":0.5,\"feedrate\":600,\"rpm\":20000,\"plungeFeed\":200},{\"id\":\"a3\",\"name\":\"V 90°\",\"type\":\"vbit\",\"diameter\":6,\"angle\":90,\"tipDia\":0.1,\"flutes\":1,\"stepZ\":1,\"feedrate\":800,\"rpm\":18000},{\"id\":\"a4\",\"name\":\"Thread M6\",\"type\":\"threadmill\",\"diameter\":4,\"flutes\":3,\"stepZ\":1,\"feedrate\":300,\"rpm\":12000,\"pitch\":1}]",
+   "cnc_craft_active_tool_id": "a1"
+  },
+  "toolIds": [
+   "a1",
+   "a2",
+   "a3",
+   "a4"
+  ],
+  "project": {
+   "format": "cnc-craft-project",
+   "version": 1,
+   "bed": {
+    "w": 300,
+    "h": 200
+   },
+   "shapes": [
+    {
+     "id": "r1",
+     "type": "polyline",
+     "points": [
+      {
+       "x": 40,
+       "y": 40
+      },
+      {
+       "x": 180,
+       "y": 40
+      },
+      {
+       "x": 180,
+       "y": 140
+      },
+      {
+       "x": 40,
+       "y": 140
+      }
+     ],
+     "closed": true,
+     "x": 40,
+     "y": 40,
+     "w": 140,
+     "h": 100,
+     "rotation": 0,
+     "millingMode": "outside",
+     "millingDepth": -6,
+     "ops": [
+      {
+       "kind": "chamfer",
+       "depth": -6,
+       "chamferW": 1
+      }
+     ]
+    },
+    {
+     "id": "p1",
+     "type": "polyline",
+     "points": [
+      {
+       "x": 240,
+       "y": 40
+      },
+      {
+       "x": 340,
+       "y": 40
+      },
+      {
+       "x": 340,
+       "y": 120
+      },
+      {
+       "x": 240,
+       "y": 120
+      }
+     ],
+     "closed": true,
+     "x": 240,
+     "y": 40,
+     "w": 100,
+     "h": 80,
+     "rotation": 0,
+     "millingMode": "pocket",
+     "millingDepth": -3,
+     "toolId": "a1"
+    },
+    {
+     "id": "c1",
+     "type": "circle",
+     "x": 400,
+     "y": 100,
+     "w": 20,
+     "h": 20,
+     "rotation": 0,
+     "millingMode": "inside",
+     "millingDepth": -4,
+     "ops": [
+      {
+       "kind": "pocket",
+       "depth": -1,
+       "chamferW": 1
+      },
+      {
+       "kind": "chamfer",
+       "depth": -4,
+       "chamferW": 0.5,
+       "toolId": "a1"
+      }
+     ]
+    },
+    {
+     "id": "k1",
+     "type": "polyline",
+     "points": [
+      {
+       "x": 20,
+       "y": 200
+      },
+      {
+       "x": 80,
+       "y": 200
+      },
+      {
+       "x": 80,
+       "y": 260
+      },
+      {
+       "x": 20,
+       "y": 260
+      }
+     ],
+     "closed": true,
+     "x": 20,
+     "y": 200,
+     "w": 60,
+     "h": 60,
+     "rotation": 0,
+     "keepOut": true
+    }
+   ],
+   "machineMode": "mill"
+  },
+  "steps": [
+   {
+    "sel": [
+     "r1",
+     "c1"
+    ],
+    "assign": {
+     "chamfer": "a3",
+     "outside": "a2"
+    }
+   },
+   {
+    "sel": [],
+    "assign": {
+     "pocket": "a2",
+     "inside": "",
+     "chamfer": "nope"
+    }
+   }
+  ],
+  "after": [
+   {
+    "id": "r1",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 40,
+      "y": 40
+     },
+     {
+      "x": 180,
+      "y": 40
+     },
+     {
+      "x": 180,
+      "y": 140
+     },
+     {
+      "x": 40,
+      "y": 140
+     }
+    ],
+    "closed": true,
+    "x": 40,
+    "y": 40,
+    "w": 140,
+    "h": 100,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -6,
+    "ops": [
+     {
+      "kind": "chamfer",
+      "depth": -6,
+      "chamferW": 1
+     }
+    ],
+    "toolId": "a2"
+   },
+   {
+    "id": "p1",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 240,
+      "y": 40
+     },
+     {
+      "x": 340,
+      "y": 40
+     },
+     {
+      "x": 340,
+      "y": 120
+     },
+     {
+      "x": 240,
+      "y": 120
+     }
+    ],
+    "closed": true,
+    "x": 240,
+    "y": 40,
+    "w": 100,
+    "h": 80,
+    "rotation": 0,
+    "millingMode": "pocket",
+    "millingDepth": -3,
+    "toolId": "a2"
+   },
+   {
+    "id": "c1",
+    "type": "circle",
+    "x": 400,
+    "y": 100,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "inside",
+    "millingDepth": -4,
+    "ops": [
+     {
+      "kind": "pocket",
+      "depth": -1,
+      "chamferW": 1,
+      "toolId": "a2"
+     },
+     {
+      "kind": "chamfer",
+      "depth": -4,
+      "chamferW": 0.5
+     }
+    ]
+   },
+   {
+    "id": "k1",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 20,
+      "y": 200
+     },
+     {
+      "x": 80,
+      "y": 200
+     },
+     {
+      "x": 80,
+      "y": 260
+     },
+     {
+      "x": 20,
+      "y": 260
+     }
+    ],
+    "closed": true,
+    "x": 20,
+    "y": 200,
+    "w": 60,
+    "h": 60,
+    "rotation": 0,
+    "keepOut": true
+   }
+  ],
+  "log": [
+   "Tools assigned: 3 operation(s) changed.",
+   "Tools assigned: 5 operation(s) changed."
+  ],
+  "gcode": "G21 (units mm)\nG90 (absolute positioning)\nG0 Z5.00 (safe height)\n(tools in this program: 2)\n(  1. Flat 6 mm, diameter 6.0 mm)\n(  2. Flat 2 mm, diameter 2.0 mm)\n\n(tool: Flat 6 mm, diameter 6.0 mm)\nM3 S16000 (spindle on, 16000 RPM)\nF1500 (feed 1500 mm/min)\n\n(--- shape 1: CIRCLE inside ---)\nG0 Z20.000 (keep-out zone: Z lift)\nG0 X200.000 Y57.000\nG0 Z5.000 (keep-out zone: Z lift)\nG1 Z0.000 F400 (Ramp entry)\nG1 F1500\nG2 X200.000 Y57.000 Z-2.000 I0.000 J-7.000\nG2 X200.000 Y57.000 I0.000 J-7.000\nG0 X200.000 Y57.000\nG1 Z-2.000 F400 (Ramp entry)\nG1 F1500\nG2 X200.000 Y57.000 Z-4.000 I0.000 J-7.000\nG2 X200.000 Y57.000 I0.000 J-7.000\nG0 Z5.00\n\n(Shape 2: chamfer 0.5 mm)\n\n(Shape 3: chamfer 1 mm)\n\nG0 Z5.00\nM5 (spindle off)\nM0 (TOOL CHANGE 2: insert Flat 2 mm, diameter 2.0 mm, re-zero Z)\n\n(tool: Flat 2 mm, diameter 2.0 mm)\nM3 S20000 (spindle on, 20000 RPM)\nG4 P2 (let the spindle spin up)\nF600 (feed 600 mm/min)\n\n(--- shape 4: POLYLINE pocket ---)\nG0 Z5.00\nG0 Z20.000 (keep-out zone: Z lift)\nG0 X121.000 Y21.000\nG0 Z5.000 (keep-out zone: Z lift)\nG1 Z-0.500 F200\nG1 F600\nG1 X169.000 Y21.000\nG0 Z5.00\nG0 X169.000 Y21.792\nG1 Z-0.500 F200\nG1 F600\nG1 X121.000 Y21.792\nG1 X121.000 Y22.583\nG1 X169.000 Y22.583\nG0 Z5.00\nG0 X169.000 Y23.375\nG1 Z-0.500 F200\nG1 F600\nG1 X121.000 Y23.375\nG1 X121.000 Y24.167\nG1 X169.000 Y24.167\nG0 Z5.00\nG0 X169.000 Y24.958\nG1 Z-0.500 F200\nG1 F600\nG1 X121.000 Y24.958\nG1 X121.000 Y25.750\nG1 X169.000 Y25.750\nG0 Z5.00\nG0 X169.000 Y26.542\nG1 Z-0.500 F200\nG1 F600\nG1 X121.000 Y26.542\nG1 X121.000 Y27.333\nG1 X169.000 Y27.333\nG0 Z5.00\nG0 X169.000 Y28.125\nG1 Z-0.500 F200\nG1 F600\nG1 X121.000 Y28.125\nG1 X121.000 Y28.917\nG1 X169.000 Y28.917\nG0 Z5.00\nG0 X169.000 Y29.708\nG1 Z-0.500 F200\nG1 F600\nG1 X121.000 Y29.708\nG1 X121.000 Y30.500\nG1 X169.000 Y30.500\nG0 Z5.00\nG0 X169.000 Y31.292\nG1 Z-0.500 F200\nG1 F600\nG1 X121.000 Y31.292\nG1 X121.000 Y32.083\nG1 X169.000 Y32.083\nG0 Z5.00\nG0 X169.000 Y32.875\nG1 Z-0.500 F200\nG1 F600\nG1 X121.000 Y32.875\nG1 X121.000 Y33.667\nG1 X169.000 Y33.667\nG0 Z5.00\nG0 X169.000 Y34.458\nG1 Z-0.500 F200\nG1 F600\nG1 X121.000 Y34.458\nG1 X121.000 Y35.250\nG1 X169.000 Y35.250\nG0 Z5.00\nG0 X169.000 Y36.042\nG1 Z-0.500 F200\nG1 F600\nG1 X121.000 Y36.042\nG1 X121.000 Y36.833\nG1 X169.000 Y36.833\nG0 Z5.00\nG0 X169.000 Y37.625\nG1 Z-0.500 F200\nG1 F600\nG1 X121.000 Y37.625\nG1 X121.000 Y38.417\nG1 X169.000 Y38.417\nG0 Z5.00\nG0 X169.000 Y39.208\nG1 Z-0.500 F200\nG1 F600\nG1 X121.000 Y39.208\nG1 X121.000 Y40.000\nG1 X169.000 Y40.000\nG0 Z5.00\nG0 X169.000 Y40.792\nG1 Z-0.500 F200\nG1 F600\nG1 X121.000 Y40.792\nG1 X121.000 Y41.583\nG1 X169.000 Y41.583\nG0 Z5.00\nG0 X169.000 Y42.375\nG1 Z-0.500 F200\nG1 F600\nG1 X121.000 Y42.375\nG1 X121.000 Y43.167\nG1 X169.000 Y43.167\nG0 Z5.00\nG0 X169.000 Y43.958\nG1 Z-0.500 F200\nG1 F600\nG1 X121.000 Y43.958\nG1 X121.000 Y44.750\nG1 X169.000 Y44.750\nG0 Z5.00\nG0 X169.000 Y45.542\nG1 Z-0.500 F200\nG1 F600\nG1 X121.000 Y45.542\nG1 X121.000 Y46.333\nG1 X169.000 Y46.333\nG0 Z5.00\nG0 X169.000 Y47.125\nG1 Z-0.500 F200\nG1 F600\nG1 X121.000 Y47.125\nG1 X121.000 Y47.917\nG1 X169.000 Y47.917\nG0 Z5.00\nG0 X169.000 Y48.708\nG1 Z-0.500 F200\nG1 F600\nG1 X121.000 Y48.708\nG1 X121.000 Y49.500\nG1 X169.000 Y49.500\nG0 Z5.00\nG0 X169.000 Y50.292\nG1 Z-0.500 F200\nG1 F600\nG1 X121.000 Y50.292\nG1 X121.000 Y51.083\nG1 X169.000 Y51.083\nG0 Z5.00\nG0 X169.000 Y51.875\nG1 Z-0.500 F200\nG1 F600\nG1 X121.000 Y51.875\nG1 X121.000 Y52.667\nG1 X169.000 Y52.667\nG0 Z5.00\nG0 X169.000 Y53.458\nG1 Z-0.500 F200\nG1 F600\nG1 X121.000 Y53.458\nG1 X121.000 Y54.250\nG1 X169.000 Y54.250\nG0 Z5.00\nG0 X169.000 Y55.042\nG1 Z-0.500 F200\nG1 F600\nG1 X121.000 Y55.042\nG1 X121.000 Y55.833\nG1 X169.000 Y55.833\nG0 Z5.00\nG0 X169.000 Y56.625\nG1 Z-0.500 F200\nG1 F600\nG1 X121.000 Y56.625\nG1 X121.000 Y57.417\nG1 X169.000 Y57.417\nG0 Z5.00\nG0 X169.000 Y58.208\nG1 Z-0.500 F200\nG1 F600\nG1 X121.000 Y58.208\nG1 X121.000 Y59.000\nG1 X169.000 Y59.000\nG0 Z5.00\nG0 X121.000 Y21.000\nG1 Z-0.500 F200\nG1 F600\nG1 X169.000 Y21.000\nG1 X169.000 Y59.000\nG1 X121.000 Y59.000\nG1 X121.000 Y21.000\nG0 Z5.00\nG0 X121.000 Y21.000\nG1 Z-1.000 F200\nG1 F600\nG1 X169.000 Y21.000\nG0 Z5.00\nG0 X169.000 Y21.792\nG1 Z-1.000 F200\nG1 F600\nG1 X121.000 Y21.792\nG1 X121.000 Y22.583\nG1 X169.000 Y22.583\nG0 Z5.00\nG0 X169.000 Y23.375\nG1 Z-1.000 F200\nG1 F600\nG1 X121.000 Y23.375\nG1 X121.000 Y24.167\nG1 X169.000 Y24.167\nG0 Z5.00\nG0 X169.000 Y24.958\nG1 Z-1.000 F200\nG1 F600\nG1 X121.000 Y24.958\nG1 X121.000 Y25.750\nG1 X169.000 Y25.750\nG0 Z5.00\nG0 X169.000 Y26.542\nG1 Z-1.000 F200\nG1 F600\nG1 X121.000 Y26.542\nG1 X121.000 Y27.333\nG1 X169.000 Y27.333\nG0 Z5.00\nG0 X169.000 Y28.125\nG1 Z-1.000 F200\nG1 F600\nG1 X121.000 Y28.125\nG1 X121.000 Y28.917\nG1 X169.000 Y28.917\nG0 Z5.00\nG0 X169.000 Y29.708\nG1 Z-1.000 F200\nG1 F600\nG1 X121.000 Y29.708\nG1 X121.000 Y30.500\nG1 X169.000 Y30.500\nG0 Z5.00\nG0 X169.000 Y31.292\nG1 Z-1.000 F200\nG1 F600\nG1 X121.000 Y31.292\nG1 X121.000 Y32.083\nG1 X169.000 Y32.083\nG0 Z5.00\nG0 X169.000 Y32.875\nG1 Z-1.000 F200\nG1 F600\nG1 X121.000 Y32.875\nG1 X121.000 Y33.667\nG1 X169.000 Y33.667\nG0 Z5.00\nG0 X169.000 Y34.458\nG1 Z-1.000 F200\nG1 F600\nG1 X121.000 Y34.458\nG1 X121.000 Y35.250\nG1 X169.000 Y35.250\nG0 Z5.00\nG0 X169.000 Y36.042\nG1 Z-1.000 F200\nG1 F600\nG1 X121.000 Y36.042\nG1 X121.000 Y36.833\nG1 X169.000 Y36.833\nG0 Z5.00\nG0 X169.000 Y37.625\nG1 Z-1.000 F200\nG1 F600\nG1 X121.000 Y37.625\nG1 X121.000 Y38.417\nG1 X169.000 Y38.417\nG0 Z5.00\nG0 X169.000 Y39.208\nG1 Z-1.000 F200\nG1 F600\nG1 X121.000 Y39.208\nG1 X121.000 Y40.000\nG1 X169.000 Y40.000\nG0 Z5.00\nG0 X169.000 Y40.792\nG1 Z-1.000 F200\nG1 F600\nG1 X121.000 Y40.792\nG1 X121.000 Y41.583\nG1 X169.000 Y41.583\nG0 Z5.00\nG0 X169.000 Y42.375\nG1 Z-1.000 F200\nG1 F600\nG1 X121.000 Y42.375\nG1 X121.000 Y43.167\nG1 X169.000 Y43.167\nG0 Z5.00\nG0 X169.000 Y43.958\nG1 Z-1.000 F200\nG1 F600\nG1 X121.000 Y43.958\nG1 X121.000 Y44.750\nG1 X169.000 Y44.750\nG0 Z5.00\nG0 X169.000 Y45.542\nG1 Z-1.000 F200\nG1 F600\nG1 X121.000 Y45.542\nG1 X121.000 Y46.333\nG1 X169.000 Y46.333\nG0 Z5.00\nG0 X169.000 Y47.125\nG1 Z-1.000 F200\nG1 F600\nG1 X121.000 Y47.125\nG1 X121.000 Y47.917\nG1 X169.000 Y47.917\nG0 Z5.00\nG0 X169.000 Y48.708\nG1 Z-1.000 F200\nG1 F600\nG1 X121.000 Y48.708\nG1 X121.000 Y49.500\nG1 X169.000 Y49.500\nG0 Z5.00\nG0 X169.000 Y50.292\nG1 Z-1.000 F200\nG1 F600\nG1 X121.000 Y50.292\nG1 X121.000 Y51.083\nG1 X169.000 Y51.083\nG0 Z5.00\nG0 X169.000 Y51.875\nG1 Z-1.000 F200\nG1 F600\nG1 X121.000 Y51.875\nG1 X121.000 Y52.667\nG1 X169.000 Y52.667\nG0 Z5.00\nG0 X169.000 Y53.458\nG1 Z-1.000 F200\nG1 F600\nG1 X121.000 Y53.458\nG1 X121.000 Y54.250\nG1 X169.000 Y54.250\nG0 Z5.00\nG0 X169.000 Y55.042\nG1 Z-1.000 F200\nG1 F600\nG1 X121.000 Y55.042\nG1 X121.000 Y55.833\nG1 X169.000 Y55.833\nG0 Z5.00\nG0 X169.000 Y56.625\nG1 Z-1.000 F200\nG1 F600\nG1 X121.000 Y56.625\nG1 X121.000 Y57.417\nG1 X169.000 Y57.417\nG0 Z5.00\nG0 X169.000 Y58.208\nG1 Z-1.000 F200\nG1 F600\nG1 X121.000 Y58.208\nG1 X121.000 Y59.000\nG1 X169.000 Y59.000\nG0 Z5.00\nG0 X121.000 Y21.000\nG1 Z-1.000 F200\nG1 F600\nG1 X169.000 Y21.000\nG1 X169.000 Y59.000\nG1 X121.000 Y59.000\nG1 X121.000 Y21.000\nG0 Z5.00\nG0 X121.000 Y21.000\nG1 Z-1.500 F200\nG1 F600\nG1 X169.000 Y21.000\nG0 Z5.00\nG0 X169.000 Y21.792\nG1 Z-1.500 F200\nG1 F600\nG1 X121.000 Y21.792\nG1 X121.000 Y22.583\nG1 X169.000 Y22.583\nG0 Z5.00\nG0 X169.000 Y23.375\nG1 Z-1.500 F200\nG1 F600\nG1 X121.000 Y23.375\nG1 X121.000 Y24.167\nG1 X169.000 Y24.167\nG0 Z5.00\nG0 X169.000 Y24.958\nG1 Z-1.500 F200\nG1 F600\nG1 X121.000 Y24.958\nG1 X121.000 Y25.750\nG1 X169.000 Y25.750\nG0 Z5.00\nG0 X169.000 Y26.542\nG1 Z-1.500 F200\nG1 F600\nG1 X121.000 Y26.542\nG1 X121.000 Y27.333\nG1 X169.000 Y27.333\nG0 Z5.00\nG0 X169.000 Y28.125\nG1 Z-1.500 F200\nG1 F600\nG1 X121.000 Y28.125\nG1 X121.000 Y28.917\nG1 X169.000 Y28.917\nG0 Z5.00\nG0 X169.000 Y29.708\nG1 Z-1.500 F200\nG1 F600\nG1 X121.000 Y29.708\nG1 X121.000 Y30.500\nG1 X169.000 Y30.500\nG0 Z5.00\nG0 X169.000 Y31.292\nG1 Z-1.500 F200\nG1 F600\nG1 X121.000 Y31.292\nG1 X121.000 Y32.083\nG1 X169.000 Y32.083\nG0 Z5.00\nG0 X169.000 Y32.875\nG1 Z-1.500 F200\nG1 F600\nG1 X121.000 Y32.875\nG1 X121.000 Y33.667\nG1 X169.000 Y33.667\nG0 Z5.00\nG0 X169.000 Y34.458\nG1 Z-1.500 F200\nG1 F600\nG1 X121.000 Y34.458\nG1 X121.000 Y35.250\nG1 X169.000 Y35.250\nG0 Z5.00\nG0 X169.000 Y36.042\nG1 Z-1.500 F200\nG1 F600\nG1 X121.000 Y36.042\nG1 X121.000 Y36.833\nG1 X169.000 Y36.833\nG0 Z5.00\nG0 X169.000 Y37.625\nG1 Z-1.500 F200\nG1 F600\nG1 X121.000 Y37.625\nG1 X121.000 Y38.417\nG1 X169.000 Y38.417\nG0 Z5.00\nG0 X169.000 Y39.208\nG1 Z-1.500 F200\nG1 F600\nG1 X121.000 Y39.208\nG1 X121.000 Y40.000\nG1 X169.000 Y40.000\nG0 Z5.00\nG0 X169.000 Y40.792\nG1 Z-1.500 F200\nG1 F600\nG1 X121.000 Y40.792\nG1 X121.000 Y41.583\nG1 X169.000 Y41.583\nG0 Z5.00\nG0 X169.000 Y42.375\nG1 Z-1.500 F200\nG1 F600\nG1 X121.000 Y42.375\nG1 X121.000 Y43.167\nG1 X169.000 Y43.167\nG0 Z5.00\nG0 X169.000 Y43.958\nG1 Z-1.500 F200\nG1 F600\nG1 X121.000 Y43.958\nG1 X121.000 Y44.750\nG1 X169.000 Y44.750\nG0 Z5.00\nG0 X169.000 Y45.542\nG1 Z-1.500 F200\nG1 F600\nG1 X121.000 Y45.542\nG1 X121.000 Y46.333\nG1 X169.000 Y46.333\nG0 Z5.00\nG0 X169.000 Y47.125\nG1 Z-1.500 F200\nG1 F600\nG1 X121.000 Y47.125\nG1 X121.000 Y47.917\nG1 X169.000 Y47.917\nG0 Z5.00\nG0 X169.000 Y48.708\nG1 Z-1.500 F200\nG1 F600\nG1 X121.000 Y48.708\nG1 X121.000 Y49.500\nG1 X169.000 Y49.500\nG0 Z5.00\nG0 X169.000 Y50.292\nG1 Z-1.500 F200\nG1 F600\nG1 X121.000 Y50.292\nG1 X121.000 Y51.083\nG1 X169.000 Y51.083\nG0 Z5.00\nG0 X169.000 Y51.875\nG1 Z-1.500 F200\nG1 F600\nG1 X121.000 Y51.875\nG1 X121.000 Y52.667\nG1 X169.000 Y52.667\nG0 Z5.00\nG0 X169.000 Y53.458\nG1 Z-1.500 F200\nG1 F600\nG1 X121.000 Y53.458\nG1 X121.000 Y54.250\nG1 X169.000 Y54.250\nG0 Z5.00\nG0 X169.000 Y55.042\nG1 Z-1.500 F200\nG1 F600\nG1 X121.000 Y55.042\nG1 X121.000 Y55.833\nG1 X169.000 Y55.833\nG0 Z5.00\nG0 X169.000 Y56.625\nG1 Z-1.500 F200\nG1 F600\nG1 X121.000 Y56.625\nG1 X121.000 Y57.417\nG1 X169.000 Y57.417\nG0 Z5.00\nG0 X169.000 Y58.208\nG1 Z-1.500 F200\nG1 F600\nG1 X121.000 Y58.208\nG1 X121.000 Y59.000\nG1 X169.000 Y59.000\nG0 Z5.00\nG0 X121.000 Y21.000\nG1 Z-1.500 F200\nG1 F600\nG1 X169.000 Y21.000\nG1 X169.000 Y59.000\nG1 X121.000 Y59.000\nG1 X121.000 Y21.000\nG0 Z5.00\nG0 X121.000 Y21.000\nG1 Z-2.000 F200\nG1 F600\nG1 X169.000 Y21.000\nG0 Z5.00\nG0 X169.000 Y21.792\nG1 Z-2.000 F200\nG1 F600\nG1 X121.000 Y21.792\nG1 X121.000 Y22.583\nG1 X169.000 Y22.583\nG0 Z5.00\nG0 X169.000 Y23.375\nG1 Z-2.000 F200\nG1 F600\nG1 X121.000 Y23.375\nG1 X121.000 Y24.167\nG1 X169.000 Y24.167\nG0 Z5.00\nG0 X169.000 Y24.958\nG1 Z-2.000 F200\nG1 F600\nG1 X121.000 Y24.958\nG1 X121.000 Y25.750\nG1 X169.000 Y25.750\nG0 Z5.00\nG0 X169.000 Y26.542\nG1 Z-2.000 F200\nG1 F600\nG1 X121.000 Y26.542\nG1 X121.000 Y27.333\nG1 X169.000 Y27.333\nG0 Z5.00\nG0 X169.000 Y28.125\nG1 Z-2.000 F200\nG1 F600\nG1 X121.000 Y28.125\nG1 X121.000 Y28.917\nG1 X169.000 Y28.917\nG0 Z5.00\nG0 X169.000 Y29.708\nG1 Z-2.000 F200\nG1 F600\nG1 X121.000 Y29.708\nG1 X121.000 Y30.500\nG1 X169.000 Y30.500\nG0 Z5.00\nG0 X169.000 Y31.292\nG1 Z-2.000 F200\nG1 F600\nG1 X121.000 Y31.292\nG1 X121.000 Y32.083\nG1 X169.000 Y32.083\nG0 Z5.00\nG0 X169.000 Y32.875\nG1 Z-2.000 F200\nG1 F600\nG1 X121.000 Y32.875\nG1 X121.000 Y33.667\nG1 X169.000 Y33.667\nG0 Z5.00\nG0 X169.000 Y34.458\nG1 Z-2.000 F200\nG1 F600\nG1 X121.000 Y34.458\nG1 X121.000 Y35.250\nG1 X169.000 Y35.250\nG0 Z5.00\nG0 X169.000 Y36.042\nG1 Z-2.000 F200\nG1 F600\nG1 X121.000 Y36.042\nG1 X121.000 Y36.833\nG1 X169.000 Y36.833\nG0 Z5.00\nG0 X169.000 Y37.625\nG1 Z-2.000 F200\nG1 F600\nG1 X121.000 Y37.625\nG1 X121.000 Y38.417\nG1 X169.000 Y38.417\nG0 Z5.00\nG0 X169.000 Y39.208\nG1 Z-2.000 F200\nG1 F600\nG1 X121.000 Y39.208\nG1 X121.000 Y40.000\nG1 X169.000 Y40.000\nG0 Z5.00\nG0 X169.000 Y40.792\nG1 Z-2.000 F200\nG1 F600\nG1 X121.000 Y40.792\nG1 X121.000 Y41.583\nG1 X169.000 Y41.583\nG0 Z5.00\nG0 X169.000 Y42.375\nG1 Z-2.000 F200\nG1 F600\nG1 X121.000 Y42.375\nG1 X121.000 Y43.167\nG1 X169.000 Y43.167\nG0 Z5.00\nG0 X169.000 Y43.958\nG1 Z-2.000 F200\nG1 F600\nG1 X121.000 Y43.958\nG1 X121.000 Y44.750\nG1 X169.000 Y44.750\nG0 Z5.00\nG0 X169.000 Y45.542\nG1 Z-2.000 F200\nG1 F600\nG1 X121.000 Y45.542\nG1 X121.000 Y46.333\nG1 X169.000 Y46.333\nG0 Z5.00\nG0 X169.000 Y47.125\nG1 Z-2.000 F200\nG1 F600\nG1 X121.000 Y47.125\nG1 X121.000 Y47.917\nG1 X169.000 Y47.917\nG0 Z5.00\nG0 X169.000 Y48.708\nG1 Z-2.000 F200\nG1 F600\nG1 X121.000 Y48.708\nG1 X121.000 Y49.500\nG1 X169.000 Y49.500\nG0 Z5.00\nG0 X169.000 Y50.292\nG1 Z-2.000 F200\nG1 F600\nG1 X121.000 Y50.292\nG1 X121.000 Y51.083\nG1 X169.000 Y51.083\nG0 Z5.00\nG0 X169.000 Y51.875\nG1 Z-2.000 F200\nG1 F600\nG1 X121.000 Y51.875\nG1 X121.000 Y52.667\nG1 X169.000 Y52.667\nG0 Z5.00\nG0 X169.000 Y53.458\nG1 Z-2.000 F200\nG1 F600\nG1 X121.000 Y53.458\nG1 X121.000 Y54.250\nG1 X169.000 Y54.250\nG0 Z5.00\nG0 X169.000 Y55.042\nG1 Z-2.000 F200\nG1 F600\nG1 X121.000 Y55.042\nG1 X121.000 Y55.833\nG1 X169.000 Y55.833\nG0 Z5.00\nG0 X169.000 Y56.625\nG1 Z-2.000 F200\nG1 F600\nG1 X121.000 Y56.625\nG1 X121.000 Y57.417\nG1 X169.000 Y57.417\nG0 Z5.00\nG0 X169.000 Y58.208\nG1 Z-2.000 F200\nG1 F600\nG1 X121.000 Y58.208\nG1 X121.000 Y59.000\nG1 X169.000 Y59.000\nG0 Z5.00\nG0 X121.000 Y21.000\nG1 Z-2.000 F200\nG1 F600\nG1 X169.000 Y21.000\nG1 X169.000 Y59.000\nG1 X121.000 Y59.000\nG1 X121.000 Y21.000\nG0 Z5.00\nG0 X121.000 Y21.000\nG1 Z-2.500 F200\nG1 F600\nG1 X169.000 Y21.000\nG0 Z5.00\nG0 X169.000 Y21.792\nG1 Z-2.500 F200\nG1 F600\nG1 X121.000 Y21.792\nG1 X121.000 Y22.583\nG1 X169.000 Y22.583\nG0 Z5.00\nG0 X169.000 Y23.375\nG1 Z-2.500 F200\nG1 F600\nG1 X121.000 Y23.375\nG1 X121.000 Y24.167\nG1 X169.000 Y24.167\nG0 Z5.00\nG0 X169.000 Y24.958\nG1 Z-2.500 F200\nG1 F600\nG1 X121.000 Y24.958\nG1 X121.000 Y25.750\nG1 X169.000 Y25.750\nG0 Z5.00\nG0 X169.000 Y26.542\nG1 Z-2.500 F200\nG1 F600\nG1 X121.000 Y26.542\nG1 X121.000 Y27.333\nG1 X169.000 Y27.333\nG0 Z5.00\nG0 X169.000 Y28.125\nG1 Z-2.500 F200\nG1 F600\nG1 X121.000 Y28.125\nG1 X121.000 Y28.917\nG1 X169.000 Y28.917\nG0 Z5.00\nG0 X169.000 Y29.708\nG1 Z-2.500 F200\nG1 F600\nG1 X121.000 Y29.708\nG1 X121.000 Y30.500\nG1 X169.000 Y30.500\nG0 Z5.00\nG0 X169.000 Y31.292\nG1 Z-2.500 F200\nG1 F600\nG1 X121.000 Y31.292\nG1 X121.000 Y32.083\nG1 X169.000 Y32.083\nG0 Z5.00\nG0 X169.000 Y32.875\nG1 Z-2.500 F200\nG1 F600\nG1 X121.000 Y32.875\nG1 X121.000 Y33.667\nG1 X169.000 Y33.667\nG0 Z5.00\nG0 X169.000 Y34.458\nG1 Z-2.500 F200\nG1 F600\nG1 X121.000 Y34.458\nG1 X121.000 Y35.250\nG1 X169.000 Y35.250\nG0 Z5.00\nG0 X169.000 Y36.042\nG1 Z-2.500 F200\nG1 F600\nG1 X121.000 Y36.042\nG1 X121.000 Y36.833\nG1 X169.000 Y36.833\nG0 Z5.00\nG0 X169.000 Y37.625\nG1 Z-2.500 F200\nG1 F600\nG1 X121.000 Y37.625\nG1 X121.000 Y38.417\nG1 X169.000 Y38.417\nG0 Z5.00\nG0 X169.000 Y39.208\nG1 Z-2.500 F200\nG1 F600\nG1 X121.000 Y39.208\nG1 X121.000 Y40.000\nG1 X169.000 Y40.000\nG0 Z5.00\nG0 X169.000 Y40.792\nG1 Z-2.500 F200\nG1 F600\nG1 X121.000 Y40.792\nG1 X121.000 Y41.583\nG1 X169.000 Y41.583\nG0 Z5.00\nG0 X169.000 Y42.375\nG1 Z-2.500 F200\nG1 F600\nG1 X121.000 Y42.375\nG1 X121.000 Y43.167\nG1 X169.000 Y43.167\nG0 Z5.00\nG0 X169.000 Y43.958\nG1 Z-2.500 F200\nG1 F600\nG1 X121.000 Y43.958\nG1 X121.000 Y44.750\nG1 X169.000 Y44.750\nG0 Z5.00\nG0 X169.000 Y45.542\nG1 Z-2.500 F200\nG1 F600\nG1 X121.000 Y45.542\nG1 X121.000 Y46.333\nG1 X169.000 Y46.333\nG0 Z5.00\nG0 X169.000 Y47.125\nG1 Z-2.500 F200\nG1 F600\nG1 X121.000 Y47.125\nG1 X121.000 Y47.917\nG1 X169.000 Y47.917\nG0 Z5.00\nG0 X169.000 Y48.708\nG1 Z-2.500 F200\nG1 F600\nG1 X121.000 Y48.708\nG1 X121.000 Y49.500\nG1 X169.000 Y49.500\nG0 Z5.00\nG0 X169.000 Y50.292\nG1 Z-2.500 F200\nG1 F600\nG1 X121.000 Y50.292\nG1 X121.000 Y51.083\nG1 X169.000 Y51.083\nG0 Z5.00\nG0 X169.000 Y51.875\nG1 Z-2.500 F200\nG1 F600\nG1 X121.000 Y51.875\nG1 X121.000 Y52.667\nG1 X169.000 Y52.667\nG0 Z5.00\nG0 X169.000 Y53.458\nG1 Z-2.500 F200\nG1 F600\nG1 X121.000 Y53.458\nG1 X121.000 Y54.250\nG1 X169.000 Y54.250\nG0 Z5.00\nG0 X169.000 Y55.042\nG1 Z-2.500 F200\nG1 F600\nG1 X121.000 Y55.042\nG1 X121.000 Y55.833\nG1 X169.000 Y55.833\nG0 Z5.00\nG0 X169.000 Y56.625\nG1 Z-2.500 F200\nG1 F600\nG1 X121.000 Y56.625\nG1 X121.000 Y57.417\nG1 X169.000 Y57.417\nG0 Z5.00\nG0 X169.000 Y58.208\nG1 Z-2.500 F200\nG1 F600\nG1 X121.000 Y58.208\nG1 X121.000 Y59.000\nG1 X169.000 Y59.000\nG0 Z5.00\nG0 X121.000 Y21.000\nG1 Z-2.500 F200\nG1 F600\nG1 X169.000 Y21.000\nG1 X169.000 Y59.000\nG1 X121.000 Y59.000\nG1 X121.000 Y21.000\nG0 Z5.00\nG0 X121.000 Y21.000\nG1 Z-3.000 F200\nG1 F600\nG1 X169.000 Y21.000\nG0 Z5.00\nG0 X169.000 Y21.792\nG1 Z-3.000 F200\nG1 F600\nG1 X121.000 Y21.792\nG1 X121.000 Y22.583\nG1 X169.000 Y22.583\nG0 Z5.00\nG0 X169.000 Y23.375\nG1 Z-3.000 F200\nG1 F600\nG1 X121.000 Y23.375\nG1 X121.000 Y24.167\nG1 X169.000 Y24.167\nG0 Z5.00\nG0 X169.000 Y24.958\nG1 Z-3.000 F200\nG1 F600\nG1 X121.000 Y24.958\nG1 X121.000 Y25.750\nG1 X169.000 Y25.750\nG0 Z5.00\nG0 X169.000 Y26.542\nG1 Z-3.000 F200\nG1 F600\nG1 X121.000 Y26.542\nG1 X121.000 Y27.333\nG1 X169.000 Y27.333\nG0 Z5.00\nG0 X169.000 Y28.125\nG1 Z-3.000 F200\nG1 F600\nG1 X121.000 Y28.125\nG1 X121.000 Y28.917\nG1 X169.000 Y28.917\nG0 Z5.00\nG0 X169.000 Y29.708\nG1 Z-3.000 F200\nG1 F600\nG1 X121.000 Y29.708\nG1 X121.000 Y30.500\nG1 X169.000 Y30.500\nG0 Z5.00\nG0 X169.000 Y31.292\nG1 Z-3.000 F200\nG1 F600\nG1 X121.000 Y31.292\nG1 X121.000 Y32.083\nG1 X169.000 Y32.083\nG0 Z5.00\nG0 X169.000 Y32.875\nG1 Z-3.000 F200\nG1 F600\nG1 X121.000 Y32.875\nG1 X121.000 Y33.667\nG1 X169.000 Y33.667\nG0 Z5.00\nG0 X169.000 Y34.458\nG1 Z-3.000 F200\nG1 F600\nG1 X121.000 Y34.458\nG1 X121.000 Y35.250\nG1 X169.000 Y35.250\nG0 Z5.00\nG0 X169.000 Y36.042\nG1 Z-3.000 F200\nG1 F600\nG1 X121.000 Y36.042\nG1 X121.000 Y36.833\nG1 X169.000 Y36.833\nG0 Z5.00\nG0 X169.000 Y37.625\nG1 Z-3.000 F200\nG1 F600\nG1 X121.000 Y37.625\nG1 X121.000 Y38.417\nG1 X169.000 Y38.417\nG0 Z5.00\nG0 X169.000 Y39.208\nG1 Z-3.000 F200\nG1 F600\nG1 X121.000 Y39.208\nG1 X121.000 Y40.000\nG1 X169.000 Y40.000\nG0 Z5.00\nG0 X169.000 Y40.792\nG1 Z-3.000 F200\nG1 F600\nG1 X121.000 Y40.792\nG1 X121.000 Y41.583\nG1 X169.000 Y41.583\nG0 Z5.00\nG0 X169.000 Y42.375\nG1 Z-3.000 F200\nG1 F600\nG1 X121.000 Y42.375\nG1 X121.000 Y43.167\nG1 X169.000 Y43.167\nG0 Z5.00\nG0 X169.000 Y43.958\nG1 Z-3.000 F200\nG1 F600\nG1 X121.000 Y43.958\nG1 X121.000 Y44.750\nG1 X169.000 Y44.750\nG0 Z5.00\nG0 X169.000 Y45.542\nG1 Z-3.000 F200\nG1 F600\nG1 X121.000 Y45.542\nG1 X121.000 Y46.333\nG1 X169.000 Y46.333\nG0 Z5.00\nG0 X169.000 Y47.125\nG1 Z-3.000 F200\nG1 F600\nG1 X121.000 Y47.125\nG1 X121.000 Y47.917\nG1 X169.000 Y47.917\nG0 Z5.00\nG0 X169.000 Y48.708\nG1 Z-3.000 F200\nG1 F600\nG1 X121.000 Y48.708\nG1 X121.000 Y49.500\nG1 X169.000 Y49.500\nG0 Z5.00\nG0 X169.000 Y50.292\nG1 Z-3.000 F200\nG1 F600\nG1 X121.000 Y50.292\nG1 X121.000 Y51.083\nG1 X169.000 Y51.083\nG0 Z5.00\nG0 X169.000 Y51.875\nG1 Z-3.000 F200\nG1 F600\nG1 X121.000 Y51.875\nG1 X121.000 Y52.667\nG1 X169.000 Y52.667\nG0 Z5.00\nG0 X169.000 Y53.458\nG1 Z-3.000 F200\nG1 F600\nG1 X121.000 Y53.458\nG1 X121.000 Y54.250\nG1 X169.000 Y54.250\nG0 Z5.00\nG0 X169.000 Y55.042\nG1 Z-3.000 F200\nG1 F600\nG1 X121.000 Y55.042\nG1 X121.000 Y55.833\nG1 X169.000 Y55.833\nG0 Z5.00\nG0 X169.000 Y56.625\nG1 Z-3.000 F200\nG1 F600\nG1 X121.000 Y56.625\nG1 X121.000 Y57.417\nG1 X169.000 Y57.417\nG0 Z5.00\nG0 X169.000 Y58.208\nG1 Z-3.000 F200\nG1 F600\nG1 X121.000 Y58.208\nG1 X121.000 Y59.000\nG1 X169.000 Y59.000\nG0 Z5.00\nG0 X121.000 Y21.000\nG1 Z-3.000 F200\nG1 F600\nG1 X169.000 Y21.000\nG1 X169.000 Y59.000\nG1 X121.000 Y59.000\nG1 X121.000 Y21.000\nG0 Z5.00\n\n(--- shape 5: CIRCLE pocket ---)\nG0 Z5.00\nG0 X199.801 Y41.003\nG1 Z-0.500 F200\nG1 F600\nG1 X199.801 Y41.003\nG1 X203.675 Y41.786\nG1 X196.347 Y41.786\nG1 X194.942 Y42.568\nG1 X205.073 Y42.568\nG1 X206.051 Y43.350\nG1 X193.942 Y43.350\nG1 X193.188 Y44.133\nG1 X206.822 Y44.133\nG1 X207.417 Y44.915\nG1 X192.584 Y44.915\nG1 X192.101 Y45.697\nG1 X207.894 Y45.697\nG1 X208.272 Y46.480\nG1 X191.720 Y46.480\nG1 X191.428 Y47.262\nG1 X208.563 Y47.262\nG1 X208.775 Y48.044\nG1 X191.217 Y48.044\nG1 X191.079 Y48.827\nG1 X208.913 Y48.827\nG1 X208.982 Y49.609\nG1 X191.010 Y49.609\nG1 X191.010 Y50.391\nG1 X208.982 Y50.391\nG1 X208.913 Y51.173\nG1 X191.079 Y51.173\nG1 X191.217 Y51.956\nG1 X208.775 Y51.956\nG1 X208.563 Y52.738\nG1 X191.428 Y52.738\nG1 X191.720 Y53.520\nG1 X208.272 Y53.520\nG1 X207.894 Y54.303\nG1 X192.101 Y54.303\nG1 X192.584 Y55.085\nG1 X207.417 Y55.085\nG1 X206.822 Y55.867\nG1 X193.188 Y55.867\nG1 X193.942 Y56.650\nG1 X206.051 Y56.650\nG1 X205.073 Y57.432\nG1 X194.942 Y57.432\nG1 X196.347 Y58.214\nG1 X203.675 Y58.214\nG1 X199.801 Y58.997\nG1 X199.801 Y58.997\nG0 Z5.00\nG0 X208.999 Y50.000\nG1 Z-0.500 F200\nG1 F600\nG1 X208.964 Y50.795\nG1 X208.858 Y51.584\nG1 X208.684 Y52.361\nG1 X208.441 Y53.119\nG1 X208.132 Y53.853\nG1 X207.760 Y54.557\nG1 X207.327 Y55.225\nG1 X206.836 Y55.852\nG1 X206.292 Y56.433\nG1 X205.699 Y56.964\nG1 X205.061 Y57.441\nG1 X204.384 Y57.859\nG1 X203.672 Y58.216\nG1 X202.932 Y58.508\nG1 X202.168 Y58.734\nG1 X201.388 Y58.891\nG1 X200.597 Y58.979\nG1 X199.801 Y58.997\nG1 X199.007 Y58.944\nG1 X198.220 Y58.821\nG1 X197.447 Y58.629\nG1 X196.695 Y58.370\nG1 X195.968 Y58.045\nG1 X195.273 Y57.657\nG1 X194.614 Y57.210\nG1 X193.998 Y56.705\nG1 X193.429 Y56.149\nG1 X192.911 Y55.544\nG1 X192.449 Y54.896\nG1 X192.046 Y54.209\nG1 X191.705 Y53.490\nG1 X191.429 Y52.743\nG1 X191.220 Y51.975\nG1 X191.080 Y51.191\nG1 X191.010 Y50.398\nG1 X191.010 Y49.602\nG1 X191.080 Y48.809\nG1 X191.220 Y48.025\nG1 X191.429 Y47.257\nG1 X191.705 Y46.510\nG1 X192.046 Y45.791\nG1 X192.449 Y45.104\nG1 X192.911 Y44.456\nG1 X193.429 Y43.851\nG1 X193.998 Y43.295\nG1 X194.614 Y42.790\nG1 X195.273 Y42.343\nG1 X195.968 Y41.955\nG1 X196.695 Y41.630\nG1 X197.447 Y41.371\nG1 X198.220 Y41.179\nG1 X199.007 Y41.056\nG1 X199.801 Y41.003\nG1 X200.597 Y41.021\nG1 X201.388 Y41.109\nG1 X202.168 Y41.266\nG1 X202.932 Y41.492\nG1 X203.672 Y41.784\nG1 X204.384 Y42.141\nG1 X205.061 Y42.559\nG1 X205.699 Y43.036\nG1 X206.292 Y43.567\nG1 X206.836 Y44.148\nG1 X207.327 Y44.775\nG1 X207.760 Y45.443\nG1 X208.132 Y46.147\nG1 X208.441 Y46.881\nG1 X208.684 Y47.639\nG1 X208.858 Y48.416\nG1 X208.964 Y49.205\nG1 X208.999 Y50.000\nG0 Z5.00\nG0 X199.801 Y41.003\nG1 Z-1.000 F200\nG1 F600\nG1 X199.801 Y41.003\nG1 X203.675 Y41.786\nG1 X196.347 Y41.786\nG1 X194.942 Y42.568\nG1 X205.073 Y42.568\nG1 X206.051 Y43.350\nG1 X193.942 Y43.350\nG1 X193.188 Y44.133\nG1 X206.822 Y44.133\nG1 X207.417 Y44.915\nG1 X192.584 Y44.915\nG1 X192.101 Y45.697\nG1 X207.894 Y45.697\nG1 X208.272 Y46.480\nG1 X191.720 Y46.480\nG1 X191.428 Y47.262\nG1 X208.563 Y47.262\nG1 X208.775 Y48.044\nG1 X191.217 Y48.044\nG1 X191.079 Y48.827\nG1 X208.913 Y48.827\nG1 X208.982 Y49.609\nG1 X191.010 Y49.609\nG1 X191.010 Y50.391\nG1 X208.982 Y50.391\nG1 X208.913 Y51.173\nG1 X191.079 Y51.173\nG1 X191.217 Y51.956\nG1 X208.775 Y51.956\nG1 X208.563 Y52.738\nG1 X191.428 Y52.738\nG1 X191.720 Y53.520\nG1 X208.272 Y53.520\nG1 X207.894 Y54.303\nG1 X192.101 Y54.303\nG1 X192.584 Y55.085\nG1 X207.417 Y55.085\nG1 X206.822 Y55.867\nG1 X193.188 Y55.867\nG1 X193.942 Y56.650\nG1 X206.051 Y56.650\nG1 X205.073 Y57.432\nG1 X194.942 Y57.432\nG1 X196.347 Y58.214\nG1 X203.675 Y58.214\nG1 X199.801 Y58.997\nG1 X199.801 Y58.997\nG0 Z5.00\nG0 X208.999 Y50.000\nG1 Z-1.000 F200\nG1 F600\nG1 X208.964 Y50.795\nG1 X208.858 Y51.584\nG1 X208.684 Y52.361\nG1 X208.441 Y53.119\nG1 X208.132 Y53.853\nG1 X207.760 Y54.557\nG1 X207.327 Y55.225\nG1 X206.836 Y55.852\nG1 X206.292 Y56.433\nG1 X205.699 Y56.964\nG1 X205.061 Y57.441\nG1 X204.384 Y57.859\nG1 X203.672 Y58.216\nG1 X202.932 Y58.508\nG1 X202.168 Y58.734\nG1 X201.388 Y58.891\nG1 X200.597 Y58.979\nG1 X199.801 Y58.997\nG1 X199.007 Y58.944\nG1 X198.220 Y58.821\nG1 X197.447 Y58.629\nG1 X196.695 Y58.370\nG1 X195.968 Y58.045\nG1 X195.273 Y57.657\nG1 X194.614 Y57.210\nG1 X193.998 Y56.705\nG1 X193.429 Y56.149\nG1 X192.911 Y55.544\nG1 X192.449 Y54.896\nG1 X192.046 Y54.209\nG1 X191.705 Y53.490\nG1 X191.429 Y52.743\nG1 X191.220 Y51.975\nG1 X191.080 Y51.191\nG1 X191.010 Y50.398\nG1 X191.010 Y49.602\nG1 X191.080 Y48.809\nG1 X191.220 Y48.025\nG1 X191.429 Y47.257\nG1 X191.705 Y46.510\nG1 X192.046 Y45.791\nG1 X192.449 Y45.104\nG1 X192.911 Y44.456\nG1 X193.429 Y43.851\nG1 X193.998 Y43.295\nG1 X194.614 Y42.790\nG1 X195.273 Y42.343\nG1 X195.968 Y41.955\nG1 X196.695 Y41.630\nG1 X197.447 Y41.371\nG1 X198.220 Y41.179\nG1 X199.007 Y41.056\nG1 X199.801 Y41.003\nG1 X200.597 Y41.021\nG1 X201.388 Y41.109\nG1 X202.168 Y41.266\nG1 X202.932 Y41.492\nG1 X203.672 Y41.784\nG1 X204.384 Y42.141\nG1 X205.061 Y42.559\nG1 X205.699 Y43.036\nG1 X206.292 Y43.567\nG1 X206.836 Y44.148\nG1 X207.327 Y44.775\nG1 X207.760 Y45.443\nG1 X208.132 Y46.147\nG1 X208.441 Y46.881\nG1 X208.684 Y47.639\nG1 X208.858 Y48.416\nG1 X208.964 Y49.205\nG1 X208.999 Y50.000\nG0 Z5.00\n\n(--- shape 6: POLYLINE outside ---)\nG0 Z5.00\nG0 X19.000 Y20.000\nG1 Z-0.500 F200\nG1 F600\nG1 X19.034 Y19.741\nG1 X19.134 Y19.500\nG1 X19.293 Y19.293\nG1 X19.500 Y19.134\nG1 X19.741 Y19.034\nG1 X20.000 Y19.000\nG1 X90.000 Y19.000\nG1 X90.259 Y19.034\nG1 X90.500 Y19.134\nG1 X90.707 Y19.293\nG1 X90.866 Y19.500\nG1 X90.966 Y19.741\nG1 X91.000 Y20.000\nG1 X91.000 Y70.000\nG1 X90.966 Y70.259\nG1 X90.866 Y70.500\nG1 X90.707 Y70.707\nG1 X90.500 Y70.866\nG1 X90.259 Y70.966\nG1 X90.000 Y71.000\nG1 X20.000 Y71.000\nG1 X19.741 Y70.966\nG1 X19.500 Y70.866\nG1 X19.293 Y70.707\nG1 X19.134 Y70.500\nG1 X19.034 Y70.259\nG1 X19.000 Y70.000\nG1 X19.000 Y20.000\nG1 Z-1.000 F200\nG1 F600\nG1 X19.034 Y19.741\nG1 X19.134 Y19.500\nG1 X19.293 Y19.293\nG1 X19.500 Y19.134\nG1 X19.741 Y19.034\nG1 X20.000 Y19.000\nG1 X90.000 Y19.000\nG1 X90.259 Y19.034\nG1 X90.500 Y19.134\nG1 X90.707 Y19.293\nG1 X90.866 Y19.500\nG1 X90.966 Y19.741\nG1 X91.000 Y20.000\nG1 X91.000 Y70.000\nG1 X90.966 Y70.259\nG1 X90.866 Y70.500\nG1 X90.707 Y70.707\nG1 X90.500 Y70.866\nG1 X90.259 Y70.966\nG1 X90.000 Y71.000\nG1 X20.000 Y71.000\nG1 X19.741 Y70.966\nG1 X19.500 Y70.866\nG1 X19.293 Y70.707\nG1 X19.134 Y70.500\nG1 X19.034 Y70.259\nG1 X19.000 Y70.000\nG1 X19.000 Y20.000\nG1 Z-1.500 F200\nG1 F600\nG1 X19.034 Y19.741\nG1 X19.134 Y19.500\nG1 X19.293 Y19.293\nG1 X19.500 Y19.134\nG1 X19.741 Y19.034\nG1 X20.000 Y19.000\nG1 X90.000 Y19.000\nG1 X90.259 Y19.034\nG1 X90.500 Y19.134\nG1 X90.707 Y19.293\nG1 X90.866 Y19.500\nG1 X90.966 Y19.741\nG1 X91.000 Y20.000\nG1 X91.000 Y70.000\nG1 X90.966 Y70.259\nG1 X90.866 Y70.500\nG1 X90.707 Y70.707\nG1 X90.500 Y70.866\nG1 X90.259 Y70.966\nG1 X90.000 Y71.000\nG1 X20.000 Y71.000\nG1 X19.741 Y70.966\nG1 X19.500 Y70.866\nG1 X19.293 Y70.707\nG1 X19.134 Y70.500\nG1 X19.034 Y70.259\nG1 X19.000 Y70.000\nG1 X19.000 Y20.000\nG1 Z-2.000 F200\nG1 F600\nG1 X19.034 Y19.741\nG1 X19.134 Y19.500\nG1 X19.293 Y19.293\nG1 X19.500 Y19.134\nG1 X19.741 Y19.034\nG1 X20.000 Y19.000\nG1 X90.000 Y19.000\nG1 X90.259 Y19.034\nG1 X90.500 Y19.134\nG1 X90.707 Y19.293\nG1 X90.866 Y19.500\nG1 X90.966 Y19.741\nG1 X91.000 Y20.000\nG1 X91.000 Y70.000\nG1 X90.966 Y70.259\nG1 X90.866 Y70.500\nG1 X90.707 Y70.707\nG1 X90.500 Y70.866\nG1 X90.259 Y70.966\nG1 X90.000 Y71.000\nG1 X20.000 Y71.000\nG1 X19.741 Y70.966\nG1 X19.500 Y70.866\nG1 X19.293 Y70.707\nG1 X19.134 Y70.500\nG1 X19.034 Y70.259\nG1 X19.000 Y70.000\nG1 X19.000 Y20.000\nG1 Z-2.500 F200\nG1 F600\nG1 X19.034 Y19.741\nG1 X19.134 Y19.500\nG1 X19.293 Y19.293\nG1 X19.500 Y19.134\nG1 X19.741 Y19.034\nG1 X20.000 Y19.000\nG1 X90.000 Y19.000\nG1 X90.259 Y19.034\nG1 X90.500 Y19.134\nG1 X90.707 Y19.293\nG1 X90.866 Y19.500\nG1 X90.966 Y19.741\nG1 X91.000 Y20.000\nG1 X91.000 Y70.000\nG1 X90.966 Y70.259\nG1 X90.866 Y70.500\nG1 X90.707 Y70.707\nG1 X90.500 Y70.866\nG1 X90.259 Y70.966\nG1 X90.000 Y71.000\nG1 X20.000 Y71.000\nG1 X19.741 Y70.966\nG1 X19.500 Y70.866\nG1 X19.293 Y70.707\nG1 X19.134 Y70.500\nG1 X19.034 Y70.259\nG1 X19.000 Y70.000\nG1 X19.000 Y20.000\nG1 Z-3.000 F200\nG1 F600\nG1 X19.034 Y19.741\nG1 X19.134 Y19.500\nG1 X19.293 Y19.293\nG1 X19.500 Y19.134\nG1 X19.741 Y19.034\nG1 X20.000 Y19.000\nG1 X90.000 Y19.000\nG1 X90.259 Y19.034\nG1 X90.500 Y19.134\nG1 X90.707 Y19.293\nG1 X90.866 Y19.500\nG1 X90.966 Y19.741\nG1 X91.000 Y20.000\nG1 X91.000 Y70.000\nG1 X90.966 Y70.259\nG1 X90.866 Y70.500\nG1 X90.707 Y70.707\nG1 X90.500 Y70.866\nG1 X90.259 Y70.966\nG1 X90.000 Y71.000\nG1 X20.000 Y71.000\nG1 X19.741 Y70.966\nG1 X19.500 Y70.866\nG1 X19.293 Y70.707\nG1 X19.134 Y70.500\nG1 X19.034 Y70.259\nG1 X19.000 Y70.000\nG1 X19.000 Y20.000\nG1 Z-3.500 F200\nG1 F600\nG1 X19.034 Y19.741\nG1 X19.134 Y19.500\nG1 X19.293 Y19.293\nG1 X19.500 Y19.134\nG1 X19.741 Y19.034\nG1 X20.000 Y19.000\nG1 X90.000 Y19.000\nG1 X90.259 Y19.034\nG1 X90.500 Y19.134\nG1 X90.707 Y19.293\nG1 X90.866 Y19.500\nG1 X90.966 Y19.741\nG1 X91.000 Y20.000\nG1 X91.000 Y70.000\nG1 X90.966 Y70.259\nG1 X90.866 Y70.500\nG1 X90.707 Y70.707\nG1 X90.500 Y70.866\nG1 X90.259 Y70.966\nG1 X90.000 Y71.000\nG1 X20.000 Y71.000\nG1 X19.741 Y70.966\nG1 X19.500 Y70.866\nG1 X19.293 Y70.707\nG1 X19.134 Y70.500\nG1 X19.034 Y70.259\nG1 X19.000 Y70.000\nG1 X19.000 Y20.000\nG1 Z-4.000 F200\nG1 F600\nG1 X19.034 Y19.741\nG1 X19.134 Y19.500\nG1 X19.293 Y19.293\nG1 X19.500 Y19.134\nG1 X19.741 Y19.034\nG1 X20.000 Y19.000\nG1 X90.000 Y19.000\nG1 X90.259 Y19.034\nG1 X90.500 Y19.134\nG1 X90.707 Y19.293\nG1 X90.866 Y19.500\nG1 X90.966 Y19.741\nG1 X91.000 Y20.000\nG1 X91.000 Y70.000\nG1 X90.966 Y70.259\nG1 X90.866 Y70.500\nG1 X90.707 Y70.707\nG1 X90.500 Y70.866\nG1 X90.259 Y70.966\nG1 X90.000 Y71.000\nG1 X20.000 Y71.000\nG1 X19.741 Y70.966\nG1 X19.500 Y70.866\nG1 X19.293 Y70.707\nG1 X19.134 Y70.500\nG1 X19.034 Y70.259\nG1 X19.000 Y70.000\nG1 X19.000 Y20.000\nG1 Z-4.500 F200\nG1 F600\nG1 X19.034 Y19.741\nG1 X19.134 Y19.500\nG1 X19.293 Y19.293\nG1 X19.500 Y19.134\nG1 X19.741 Y19.034\nG1 X20.000 Y19.000\nG1 X90.000 Y19.000\nG1 X90.259 Y19.034\nG1 X90.500 Y19.134\nG1 X90.707 Y19.293\nG1 X90.866 Y19.500\nG1 X90.966 Y19.741\nG1 X91.000 Y20.000\nG1 X91.000 Y70.000\nG1 X90.966 Y70.259\nG1 X90.866 Y70.500\nG1 X90.707 Y70.707\nG1 X90.500 Y70.866\nG1 X90.259 Y70.966\nG1 X90.000 Y71.000\nG1 X20.000 Y71.000\nG1 X19.741 Y70.966\nG1 X19.500 Y70.866\nG1 X19.293 Y70.707\nG1 X19.134 Y70.500\nG1 X19.034 Y70.259\nG1 X19.000 Y70.000\nG1 X19.000 Y20.000\nG1 Z-5.000 F200\nG1 F600\nG1 X19.034 Y19.741\nG1 X19.134 Y19.500\nG1 X19.293 Y19.293\nG1 X19.500 Y19.134\nG1 X19.741 Y19.034\nG1 X20.000 Y19.000\nG1 X90.000 Y19.000\nG1 X90.259 Y19.034\nG1 X90.500 Y19.134\nG1 X90.707 Y19.293\nG1 X90.866 Y19.500\nG1 X90.966 Y19.741\nG1 X91.000 Y20.000\nG1 X91.000 Y70.000\nG1 X90.966 Y70.259\nG1 X90.866 Y70.500\nG1 X90.707 Y70.707\nG1 X90.500 Y70.866\nG1 X90.259 Y70.966\nG1 X90.000 Y71.000\nG1 X20.000 Y71.000\nG1 X19.741 Y70.966\nG1 X19.500 Y70.866\nG1 X19.293 Y70.707\nG1 X19.134 Y70.500\nG1 X19.034 Y70.259\nG1 X19.000 Y70.000\nG1 X19.000 Y20.000\nG1 Z-5.500 F200\nG1 F600\nG1 X19.034 Y19.741\nG1 X19.134 Y19.500\nG1 X19.293 Y19.293\nG1 X19.500 Y19.134\nG1 X19.741 Y19.034\nG1 X20.000 Y19.000\nG1 X90.000 Y19.000\nG1 X90.259 Y19.034\nG1 X90.500 Y19.134\nG1 X90.707 Y19.293\nG1 X90.866 Y19.500\nG1 X90.966 Y19.741\nG1 X91.000 Y20.000\nG1 X91.000 Y70.000\nG1 X90.966 Y70.259\nG1 X90.866 Y70.500\nG1 X90.707 Y70.707\nG1 X90.500 Y70.866\nG1 X90.259 Y70.966\nG1 X90.000 Y71.000\nG1 X20.000 Y71.000\nG1 X19.741 Y70.966\nG1 X19.500 Y70.866\nG1 X19.293 Y70.707\nG1 X19.134 Y70.500\nG1 X19.034 Y70.259\nG1 X19.000 Y70.000\nG1 X19.000 Y20.000\nG1 Z-6.000 F200\nG1 F600\nG1 X19.034 Y19.741\nG1 X19.134 Y19.500\nG1 X19.293 Y19.293\nG1 X19.500 Y19.134\nG1 X19.741 Y19.034\nG1 X20.000 Y19.000\nG1 X90.000 Y19.000\nG1 X90.259 Y19.034\nG1 X90.500 Y19.134\nG1 X90.707 Y19.293\nG1 X90.866 Y19.500\nG1 X90.966 Y19.741\nG1 X91.000 Y20.000\nG1 X91.000 Y70.000\nG1 X90.966 Y70.259\nG1 X90.866 Y70.500\nG1 X90.707 Y70.707\nG1 X90.500 Y70.866\nG1 X90.259 Y70.966\nG1 X90.000 Y71.000\nG1 X20.000 Y71.000\nG1 X19.741 Y70.966\nG1 X19.500 Y70.866\nG1 X19.293 Y70.707\nG1 X19.134 Y70.500\nG1 X19.034 Y70.259\nG1 X19.000 Y70.000\nG1 X19.000 Y20.000\nG0 Z5.00\n\nG0 Z5.00\nM5 (spindle off)\nG0 X0 Y0 (park position)\nM30 (program end)\n"
+ }
+]

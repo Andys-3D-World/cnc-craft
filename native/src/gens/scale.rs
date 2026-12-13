@@ -53,6 +53,9 @@ impl Generator for Scale {
         use super::look::*;
         Look::of(Paint::wood().lines(INK, INK))
     }
+    fn mark_rule(&self) -> super::MarkRule {
+        super::MarkRule::Last
+    }
     fn key(&self) -> &'static str {
         "scale"
     }

@@ -158,6 +158,12 @@ impl Generator for CandyHolder {
         use super::look::*;
         Look::of(Paint::wood().fill(WOOD, BURN))
     }
+    fn mark_rule(&self) -> super::MarkRule {
+        super::MarkRule::Last
+    }
+    fn group_prefix(&self, _part: usize) -> &'static str {
+        "candy"
+    }
     fn key(&self) -> &'static str {
         "candyHolder"
     }

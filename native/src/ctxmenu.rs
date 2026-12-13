@@ -74,6 +74,10 @@ impl App {
             self.it("cm.reimport", "reimport", None, false),
             self.it("cm.heal", "heal", None, false),
         ];
+        // Lauf eines Generators in der Auswahl: zuerst „Mit Generator bearbeiten“ (genedit.rs)
+        if self.gen_run_selected() {
+            out.splice(0..0, [self.it("gen.edit", "editGenerator", None, false), Entry::Sep]);
+        }
         // neu einlesen nur, wenn eine gewählte Form aus einer Datei stammt (canReimport)
         if !sel.iter().any(|s| crate::reimpwin::can_reimport(s)) {
             out.retain(|e| !matches!(e, Entry::Item(_, "reimport", ..)));

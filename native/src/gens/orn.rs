@@ -249,6 +249,9 @@ impl Generator for Ornament {
         parts.push(back);
         Look::wood().with_parts(parts)
     }
+    fn mark_rule(&self) -> super::MarkRule {
+        super::MarkRule::Asc
+    }
     fn key(&self) -> &'static str {
         "ornament"
     }
