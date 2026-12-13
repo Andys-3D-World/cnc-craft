@@ -8778,5 +8778,9 @@
   "nat.prog.hist": "Verlaufsleiste zeigen",
   "nat.prog.grid": "Am Raster einrasten",
   "nat.prog.gridStep": "Rasterabstand",
-  "nat.prog.note": "Änderungen hier gelten nur für das Probestück (eigene Datei trial-settings.json) – die Einstellungen der normalen App bleiben, wie sie sind."
+  "nat.prog.note": "Änderungen hier gelten nur für das Probestück (eigene Datei trial-settings.json) – die Einstellungen der normalen App bleiben, wie sie sind.",
+  "nat.pr.limits": "Nicht gefahren – der Weg geht über die Grenzen der Maschine hinaus: {list}",
+  "nat.pr.mapApp": "Die Höhenkarte (Platte an vielen Punkten antasten) gibt es im Probestück noch nicht – dafür bitte die normale App nehmen.",
+  "nat.camz.noPicture": "Kamerabild, Fadenkreuz und der Assistent zum Einmessen fehlen im Probestück noch. Den Kamera-Versatz hier eintragen (oder in der normalen App einmessen) – damit lässt sich der Nullpunkt setzen.",
+  "nat.camz.unsafe": "Kamera-Nullpunkt: nicht gefahren – der Plan hätte Z gesenkt oder seitwärts Z bewegt."
 }

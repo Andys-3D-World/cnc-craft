@@ -438,6 +438,7 @@ impl App {
             self.machine_button(id);
         }
         ui.add_space(4.0);
+        self.machine_zero_parts(ui);
         self.note_untested(ui);
     }
 

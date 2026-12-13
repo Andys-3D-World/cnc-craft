@@ -10,13 +10,14 @@
 //!   (stopSignal.ts der App); ein Start, der seitdem noch vorbereitet wurde, sendet nichts mehr.
 //! - Software ist kein Not-Aus.
 use crate::machine::{Emit, Machine, RT_HOLD, RT_JOG_CANCEL, RT_RESET, RT_RESUME};
+use crate::probeio::Watch;
 use crate::jsmath::{js_num, to_fixed};
 use crate::serial;
 use crate::texts::Texts;
 use serde_json::Value;
 use std::cell::Cell;
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -35,6 +36,13 @@ pub fn stop_plan_for(state: &str) -> &'static str {
 /// nach dem Vorschub-Halt: steht die Maschine (oder ist die Wartezeit um)? (hold_settled in rules.rs)
 pub fn hold_settled(state: &str, waited_ms: f64, max_ms: f64) -> bool {
     state == "Hold:0" || (!state.starts_with("Hold") && !state.starts_with("Run")) || waited_ms >= max_ms
+}
+
+/// Stopp beim Antasten: steht die Maschine (Leerlauf, Halt fertig, Alarm, Tür) oder ist die Wartezeit um? Anders als
+/// `hold_settled` zählt „Jog“ hier als „fährt noch“ (der Halt bricht einen Jog ab, die Achse bremst noch)
+pub fn probe_stop_settled(state: &str, waited_ms: f64, max_ms: f64) -> bool {
+    let head = state.split(':').next().unwrap_or("");
+    state == "Hold:0" || matches!(head, "Idle" | "Alarm" | "Door" | "Sleep") || waited_ms >= max_ms
 }
 
 /// Referenzfahrt wie `homeState` in src/machine.ts: nach einem Alarm ist die Lage unsicher, bis wieder referenziert ist
@@ -114,8 +122,12 @@ pub struct Link {
     read: Option<(u64, bool)>,
     /// Referenzfahrt (für die Maschinengrenzen)
     home: Cell<Home>,
-    /// so oft wurde gestoppt, zurückgesetzt, getrennt oder geschlossen
-    stops: AtomicU64,
+    /// so oft wurde gestoppt, zurückgesetzt, getrennt oder geschlossen (geteilt mit den Abläufen in probeio.rs)
+    stops: Arc<AtomicU64>,
+    /// was die Abläufe (Antasten, Nullpunkte) im eigenen Faden mitlesen: Status, Antworten, Wächter (probeio.rs)
+    pub watch: Arc<Watch>,
+    /// ein Antast-Ablauf läuft: Stopp hält dann immer an und setzt danach zurück (Halt, Jog-Abbruch, Reset)
+    pub probing: Arc<AtomicBool>,
     /// zuletzt beendeter Job: (bestätigte Zeilen, alle) – für die Anzeige danach
     pub last_done: Option<(usize, usize)>,
 }
@@ -141,7 +153,9 @@ impl Default for Link {
             settings: HashMap::new(),
             read: None,
             home: Cell::new(Home::Unknown),
-            stops: AtomicU64::new(0),
+            stops: Arc::new(AtomicU64::new(0)),
+            watch: Arc::new(Watch::default()),
+            probing: Arc::new(AtomicBool::new(false)),
             last_done: None,
         }
     }
@@ -165,6 +179,21 @@ impl Link {
         self.stops.load(Ordering::SeqCst)
     }
 
+    /// der Zähler selbst (für Abläufe im eigenen Faden: ein Stopp seit ihrem Anfang beendet sie)
+    pub fn stop_counter(&self) -> Arc<AtomicU64> {
+        self.stops.clone()
+    }
+
+    /// die Verbindung für einen Ablauf im eigenen Faden (probeio.rs); None ohne Verbindung
+    pub fn handle(&self) -> Option<Machine> {
+        self.conn.as_ref().filter(|m| m.is_alive()).cloned()
+    }
+
+    /// `$H` ging an der Konsole vorbei hinaus (Nullfahrt in probeio.rs): Referenzfahrt läuft
+    pub fn note_home(&self) {
+        self.home.set(Home::Pending);
+    }
+
     /// vor allem anderen in Stopp, Reset, Trennen, Schließen (noteStop in der App)
     fn note_stop(&self) {
         self.stops.fetch_add(1, Ordering::SeqCst);
@@ -178,8 +207,10 @@ impl Link {
     fn emitter(&self, repaint: Arc<dyn Fn() + Send + Sync>) -> Emit {
         let tx = self.tx.clone();
         let st = self.shared_state.clone();
+        let watch = self.watch.clone();
         Arc::new(move |name: &str, json: String| {
             let v: Value = serde_json::from_str(&json).unwrap_or(Value::Null);
+            watch.on_event(name, &v);
             if name == "machine-status" {
                 if let Ok(mut s) = st.lock() {
                     *s = state_text(&v);
@@ -197,6 +228,7 @@ impl Link {
         let (tx, rx) = channel();
         (self.tx, self.rx) = (tx, rx);
         self.shared_state = Arc::new(Mutex::new(String::new()));
+        self.watch = Arc::new(Watch::default());
         (self.mpos, self.wpos, self.feed, self.spindle, self.firmware, self.alarm, self.last_status) = (None, None, None, None, None, None, None);
         (self.read, self.last_done) = (None, None);
         self.settings.clear();
@@ -208,7 +240,9 @@ impl Link {
     #[cfg(test)]
     pub fn attach(&mut self, reader: Box<dyn std::io::Read + Send>, writer: Box<dyn std::io::Write + Send>) {
         let emit = self.fresh(Arc::new(|| {}));
-        self.conn = Some(Machine::start(reader, writer, emit));
+        let m = Machine::start(reader, writer, emit);
+        self.watch.attach(m.clone());
+        self.conn = Some(m);
         self.target = "test".into();
     }
 
@@ -223,6 +257,7 @@ impl Link {
             Some(addr) => serial::open_machine_tcp(addr, emit)?,
             None => serial::open_machine(target, baud, emit)?,
         };
+        self.watch.attach(m.clone());
         self.conn = Some(m);
         self.target = target.to_string();
         Ok(())
@@ -304,7 +339,13 @@ impl Link {
                                 out.push(v["text"].as_str().unwrap_or("").to_string());
                             }
                         }
-                        Some("msg") | Some("text") => out.push(v["text"].as_str().unwrap_or("").to_string()),
+                        Some("msg") | Some("text") => {
+                            let text = v["text"].as_str().unwrap_or("");
+                            // Antwort auf das stille `$G` des Koordinatensystem-Abgleichs (muteNextParserReply)
+                            if !(text.starts_with("[GC:") && self.watch.take_gc_mute()) {
+                                out.push(text.to_string());
+                            }
+                        }
                         Some("error") => out.push(tx.tv("m.error", &[("code", num(&v["code"])), ("text", err_text(&v["code"]))])),
                         _ => {}
                     }
@@ -365,6 +406,8 @@ impl Link {
         if is_home_command(&l) {
             self.home.set(Home::Pending);
         }
+        // eine Handzeile kann das Koordinatensystem wählen oder zurücksetzen (wcs_note_manual_line)
+        self.watch.note_manual_line(l.trim());
         Ok(())
     }
 
@@ -399,6 +442,25 @@ impl Link {
             return m.stop_job();
         }
         let state = self.shared_state.lock().map(|s| s.clone()).unwrap_or_default();
+        if self.probing.load(Ordering::SeqCst) {
+            // Antasten: anhalten (Halt, Jog-Abbruch), erst wenn sie steht zurücksetzen – der Ablauf selbst schickt nach dem
+            // Stopp nichts mehr (stops)
+            m.realtime(RT_HOLD)?;
+            m.realtime(RT_JOG_CANCEL)?;
+            let (m2, st) = (m.clone(), self.shared_state.clone());
+            std::thread::spawn(move || {
+                let t0 = Instant::now();
+                loop {
+                    std::thread::sleep(Duration::from_millis(50));
+                    let s = st.lock().map(|s| s.clone()).unwrap_or_default();
+                    if probe_stop_settled(&s, t0.elapsed().as_millis() as f64, 3000.0) {
+                        break;
+                    }
+                }
+                let _ = m2.realtime(RT_RESET);
+            });
+            return Ok(());
+        }
         match stop_plan_for(&state) {
             "hold-reset" => {
                 m.realtime(RT_HOLD)?;

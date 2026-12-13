@@ -551,6 +551,18 @@ mod imgview;
 mod imgwin;
 mod mach;
 mod machtab;
+// Antasten, X/Y antasten, Koordinatensysteme, Kamera-Nullpunkt, Nullfahrt (probeio.rs, probetab.rs) – Rechnungen der App
+#[path = "../../src-tauri/src/xyprobe.rs"]
+mod xyprobe;
+#[path = "../../src-tauri/src/cameraoffset.rs"]
+#[allow(dead_code)]
+mod cameraoffset;
+#[path = "../../src-ui/zerohome.rs"]
+mod zerohome;
+mod probeio;
+mod probetab;
+#[cfg(test)]
+mod fakegrbl;
 mod jobtab;
 mod lathewin;
 mod plotwin;
@@ -590,7 +602,7 @@ pub const KEYS: &[&str] = &[
     "nat.rp.libPage", "nat.title", "nat.trial", "nat.open", "nat.saveAs", "nat.fit", "nat.gpu", "nat.gpuNow", "nat.gpuList", "nat.gpuAuto",
     "nat.gpuSaved", "nat.gpuMac", "nat.gpuRestart", "nat.type.discrete", "nat.type.integrated", "nat.type.virtual",
     "nat.type.cpu", "nat.type.other", "nat.status", "nat.frame", "nat.cursor", "nat.empty", "nat.boxes", "nat.opened",
-    "nat.saved", "nat.errOpen", "nat.errSave", "nat.lang", "nat.notYet", "nat.machUntested",
+    "nat.saved", "nat.errOpen", "nat.errSave", "nat.lang", "nat.notYet", "nat.machUntested", "nat.pr.limits", "nat.pr.mapApp", "nat.camz.noPicture", "nat.camz.unsafe",
     "nat.gc.refuse", "nat.gc.settings", "nat.gc.noSettings",
     "nat.gc.badSettings",
     "nat.run.reload", "nat.run.grblOnly", "nat.run.notIdle", "nat.run.toolChange", "nat.run.limitsApp",
@@ -658,6 +670,8 @@ struct App {
     text: textwin::TextWin,
     /// geladener Job und ein Start, der gerade vorbereitet wird (run.rs)
     runner: run::Runner,
+    /// Antasten, X/Y antasten, Nullpunkte (probetab.rs)
+    probe: probetab::ProbeUi,
     /// Seite „Bibliothek“ (libtab.rs)
     lib: libtab::LibTab,
     /// Seite „Einrichten“ (setuptab.rs)
@@ -727,6 +741,7 @@ impl App {
             edw: editwin::EdWin::new(),
             text: textwin::TextWin::default(),
             runner: run::Runner::default(),
+            probe: probetab::ProbeUi::default(),
             lib: libtab::LibTab::default(),
             setup: setuptab::SetupTab::default(),
             iw: imgwin::ImgWin::default(),
@@ -992,6 +1007,7 @@ impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
         self.machine_poll();
+        self.probe_poll(&ctx);
         if let Some(c) = frame.info().cpu_usage {
             self.frame_ms = self.frame_ms * 0.8 + c * 1000.0 * 0.2;
         }
