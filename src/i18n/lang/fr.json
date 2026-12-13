@@ -8778,5 +8778,6 @@
   "nat.prog.hist": "Afficher la barre d’historique",
   "nat.prog.grid": "Aimanter à la grille",
   "nat.prog.gridStep": "Pas de la grille",
-  "nat.prog.note": "Les modifications ici ne valent que pour la version d’essai (son propre fichier trial-settings.json) – les réglages de l’application normale restent inchangés."
+  "nat.prog.note": "Les modifications ici ne valent que pour la version d’essai (son propre fichier trial-settings.json) – les réglages de l’application normale restent inchangés.",
+  "nat.yes": "Oui"
 }

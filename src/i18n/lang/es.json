@@ -8778,5 +8778,6 @@
   "nat.prog.hist": "Mostrar la barra de historial",
   "nat.prog.grid": "Ajustar a la cuadrícula",
   "nat.prog.gridStep": "Separación de la cuadrícula",
-  "nat.prog.note": "Los cambios aquí solo valen para la versión de prueba (su propio archivo trial-settings.json): los ajustes de la aplicación normal no cambian."
+  "nat.prog.note": "Los cambios aquí solo valen para la versión de prueba (su propio archivo trial-settings.json): los ajustes de la aplicación normal no cambian.",
+  "nat.yes": "Sí"
 }

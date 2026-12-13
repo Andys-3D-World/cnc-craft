@@ -10,7 +10,7 @@ use crate::gcodesim::{self, Program};
 use crate::sim3d::{self, Click, Preset, Scene, View3d};
 use crate::theme::{self, W};
 use crate::theme::{ACCENT, BG_INPUT, BG_PANEL, BG_PANEL2, BORDER, BORDER_SUBTLE, DIM, MUTED, TEXT, WARNING};
-use crate::{import, App};
+use crate::{import, simmatview, App};
 use eframe::egui::text::{LayoutJob, TextFormat};
 use eframe::egui::{self, pos2, vec2, Align, Align2, Color32, Key, Layout, Modifiers, Rect, Response, RichText, Sense, Stroke, StrokeKind, UiBuilder};
 use serde_json::{json, Value};
@@ -46,11 +46,12 @@ pub enum Source {
     Design,
 }
 
-/// Fertig gelesenes Programm: Text, Anfang jeder Zeile, Bewegungen
+/// Fertig gelesenes Programm: Text, Anfang jeder Zeile, Bewegungen (Drehachse: gewickelt)
 pub struct Loaded {
     pub text: String,
     pub starts: Vec<u32>,
     pub prog: Arc<Program>,
+    pub rot: Option<simmatview::RotInfo>,
 }
 
 struct Data {
@@ -59,6 +60,18 @@ struct Data {
     text: String,
     starts: Vec<u32>,
     prog: Arc<Program>,
+    rot: Option<simmatview::RotInfo>,
+}
+
+/// Material-Ansicht: Auftrag, Rechner im eigenen Faden, Netz des letzten Stands
+#[derive(Default)]
+struct Mat {
+    setup: Option<simmatview::Setup>,
+    carver: Option<simmatview::Carver>,
+    mesh: Option<Arc<simmatview::Mesh>>,
+    snap: Option<Arc<simmatview::Snap>>,
+    /// Dicke, mit der gerechnet wird
+    thick: f64,
 }
 
 struct Pending {
@@ -86,6 +99,11 @@ pub struct SimTab {
     /// sichtbare Zeilen der Liste im letzten Bild
     visible: (usize, usize),
     ctx: Option<egui::Context>,
+    /// Material zeigen (sonst nur Bahnen), wird gespeichert (cnc_craft_sim_material in der App)
+    pub show_material: bool,
+    /// eingetippte Dicke (leer = automatisch); gilt für die Sitzung
+    thick_text: String,
+    mat: Mat,
 }
 
 // ------------------------------------------------------------------ Rechnungen (ohne Oberfläche)
@@ -98,11 +116,11 @@ pub fn options() -> gcodesim::Options {
     }
 }
 
-/// G-Code lesen (läuft im eigenen Faden)
-pub fn build(text: String) -> Loaded {
+/// G-Code lesen (läuft im eigenen Faden); Drehachse: um das Teil wickeln (finishSim in simulation.ts)
+pub fn build(text: String, rot: Option<&simmatview::RotPlan>) -> Loaded {
     let starts = line_starts(&text);
-    let prog = Arc::new(gcodesim::parse(&text, &options()));
-    Loaded { text, starts, prog }
+    let (p, rot) = simmatview::wrap(gcodesim::parse(&text, &options()), rot);
+    Loaded { text, starts, prog: Arc::new(p), rot }
 }
 
 /// Anfang jeder Zeile (getrennt mit \n wie gcodesim.rs; \r am Ende bleibt Teil der Zeile)
@@ -370,6 +388,7 @@ impl SimTab {
         let preset = v["view"].as_str().and_then(Preset::from_key).unwrap_or(Preset::Iso);
         let rapids = v["rapids"].as_bool().unwrap_or(true);
         let speed = v["speed"].as_f64().filter(|s| SPEEDS.contains(s)).unwrap_or(DEFAULT_SPEED);
+        let show_material = v["material"].as_bool().unwrap_or(true);
         SimTab {
             view: View3d::new(preset, rapids),
             speed,
@@ -384,11 +403,14 @@ impl SimTab {
             scroll_to: None,
             visible: (0, 0),
             ctx: None,
+            show_material,
+            thick_text: String::new(),
+            mat: Mat::default(),
         }
     }
 
     pub fn prefs_json(&self) -> String {
-        json!({ "view": self.view.preset.key(), "rapids": self.view.show_rapids, "speed": self.speed }).to_string()
+        json!({ "view": self.view.preset.key(), "rapids": self.view.show_rapids, "speed": self.speed, "material": self.show_material }).to_string()
     }
 
     fn prog(&self) -> Option<&Program> {
@@ -565,8 +587,11 @@ impl App {
     fn sim_start_load(&mut self, name: &str, text: String, source: Source) {
         let (tx, rx) = mpsc::channel();
         let ctx = self.sim.ctx.clone();
+        let mode = self.project.bed_mode(self.project.active).to_string();
+        let rot = crate::rpjob::rotary_load(&crate::settings::Settings::load());
+        let plan = simmatview::rot_plan(&rot, &mode, source == Source::Design);
         let spawned = std::thread::Builder::new().name("sim-parse".into()).spawn(move || {
-            let _ = tx.send(build(text));
+            let _ = tx.send(build(text, plan.as_ref()));
             if let Some(c) = ctx {
                 c.request_repaint();
             }
@@ -626,8 +651,10 @@ impl App {
         let notes = l.prog.notes.len();
         self.sim.view.set_program(Some(l.prog.clone()));
         let s = &mut self.sim;
-        s.data = Some(Data { name: pd.name.clone(), source: pd.source, text: l.text, starts: l.starts, prog: l.prog });
+        s.data = Some(Data { name: pd.name.clone(), source: pd.source, text: l.text, starts: l.starts, prog: l.prog, rot: l.rot });
         (s.time, s.playing, s.started, s.hi_line, s.followed, s.scroll_to) = (0.0, false, false, None, None, Some(0));
+        s.thick_text.clear();
+        self.sim_rebuild_carve();
         if pd.source == Source::File {
             self.log(self.tx.tv("nat.opened", &[("name", pd.name)]));
         }
@@ -709,6 +736,7 @@ impl App {
         self.sim_poll();
         self.sim_keys(&ctx);
         self.sim_tick(&ctx);
+        self.sim_carve_tick();
         self.sim.view.set_bed(self.project.bed);
         let p = ui.painter().clone();
         p.rect_filled(r, 0.0, BG_PANEL);
@@ -739,10 +767,34 @@ impl App {
         let (mut open, mut preset, mut fit) = (false, None, false);
         let mut rapids = self.sim.view.show_rapids;
         let now = self.sim.view.preset;
+        let has_mat = self.sim.mat.carver.is_some();
+        let show_mat = self.sim.show_material;
+        let cyl_mill = self.sim.data.as_ref().is_some_and(|d| d.rot.is_some()) && self.sim.mat.setup.as_ref().is_some_and(|s| s.kind == "mill");
+        let auto_s = self.sim.mat.setup.as_ref().map_or(String::new(), |s| crate::jsmath::js_num(s.auto));
+        let mut thick = self.sim.thick_text.clone();
+        let (mut thick_done, mut set_mat) = (false, None);
         let tx = &self.tx;
         let icons = &mut self.icons;
         ui.scope_builder(UiBuilder::new().max_rect(r.shrink2(vec2(10.0, 6.0))).layout(Layout::right_to_left(Align::Center)), |ui| {
             ui.spacing_mut().item_spacing.x = 3.0;
+            if has_mat {
+                if show_mat && !cyl_mill {
+                    ui.label(RichText::new("mm").font(theme::font(9.8, W::Regular)).color(MUTED));
+                    let r = ui.add(egui::TextEdit::singleline(&mut thick).hint_text(auto_s.clone()).desired_width(46.0).font(theme::font(10.0, W::Regular)).margin(vec2(5.0, 3.0)));
+                    if r.lost_focus() {
+                        thick_done = true;
+                    }
+                    ui.label(RichText::new(tx.t("sim.thick")).font(theme::font(9.8, W::Regular)).color(MUTED)).on_hover_text(tx.t("sim.thickTip"));
+                    ui.add_space(8.0);
+                }
+                if sim_btn(ui, icons, Face::Text(&format!("〰 {}", tx.t("sim.pathsOnly"))), !show_mat, false, true).on_hover_text(tx.t("sim.pathsOnlyTip")).clicked() {
+                    set_mat = Some(false);
+                }
+                if sim_btn(ui, icons, Face::Text(&format!("🪵 {}", tx.t("sim.material"))), show_mat, false, true).on_hover_text(tx.t("sim.materialTip")).clicked() {
+                    set_mat = Some(true);
+                }
+                ui.add_space(10.0);
+            }
             ui.checkbox(&mut rapids, RichText::new(tx.t("sim.showRapids")).font(theme::font(9.8, W::Regular)).color(MUTED));
             ui.add_space(10.0);
             if sim_btn(ui, icons, Face::Icon("fullscreen"), false, false, true).on_hover_text(tx.t("sim.fitTip")).clicked() {
@@ -763,6 +815,17 @@ impl App {
             });
         });
         self.sim.view.show_rapids = rapids;
+        self.sim.thick_text = thick;
+        if thick_done {
+            let want = parse_thick(&self.sim.thick_text);
+            let cur = self.sim.mat.setup.as_ref().map(|s| want.unwrap_or(s.auto));
+            if cur.is_some_and(|c| c != self.sim.mat.thick) {
+                self.sim_rebuild_carve();
+            }
+        }
+        if let Some(m) = set_mat {
+            self.sim.show_material = m;
+        }
         if let Some(pr) = preset {
             self.sim.view.set_preset(pr);
         }
@@ -776,7 +839,9 @@ impl App {
 
     fn sim_view(&mut self, ui: &mut egui::Ui, r: Rect) {
         let now = self.sim.now();
-        let sc = Scene { cur: now.map(|x| x.0), tool: now.map_or([0.0; 3], |x| x.1), hi_line: self.sim.hi_line };
+        let material = if self.sim.show_material { self.sim.mat.mesh.clone() } else { None };
+        let has_mat = material.is_some();
+        let sc = Scene { cur: now.map(|x| x.0), tool: now.map_or([0.0; 3], |x| x.1), hi_line: self.sim.hi_line, material };
         let view = &mut self.sim.view;
         let click = ui.scope_builder(UiBuilder::new().max_rect(r), |ui| view.ui(ui, &sc)).inner;
         match click {
@@ -793,7 +858,9 @@ impl App {
             Click::Miss => self.sim.hi_line = None,
             Click::None => {}
         }
-        if self.sim.prog().is_some() {
+        if has_mat {
+            self.sim_mat_legend(ui, r);
+        } else if self.sim.prog().is_some() {
             sim3d::legend(ui, r, &self.tx.t("sim.legendCut"), &self.tx.t("sim.legendRapid"), &self.tx.t("sim.legendTravel"));
         } else {
             let k = if self.sim.pending.is_some() { "sim.preparing" } else if self.sim.data.is_some() { "sim.noProgram" } else { "sim.emptyHint" };
@@ -887,6 +954,7 @@ impl App {
             ui.spacing_mut().item_spacing.y = 8.0;
             self.sim_info_box(ui);
             self.sim_notes_box(ui);
+            self.sim_warn_box(ui);
             self.sim_code_box(ui);
         });
     }
@@ -897,13 +965,14 @@ impl App {
         let lathe = self.project.bed_mode(self.project.active) == "lathe";
         let pending = self.sim.pending.is_some();
         let prog = self.sim.prog();
+        let rot = self.sim.data.as_ref().and_then(|d| d.rot.as_ref());
         sim_box(ui, &tx.t("sim.info"), "", DIM, |ui| {
             let Some(p) = prog else {
                 let k = if pending { "sim.preparing" } else { "sim.noProgram" };
                 ui.label(RichText::new(tx.t(k)).font(theme::font(9.4, W::Regular)).color(DIM));
                 return;
             };
-            let b = p.bounds;
+            let b = rot.map_or(p.bounds, |r| r.flat);
             info_row(ui, &tx.t("sim.estTime"), &fmt_time(p.total_time));
             // Grundlage der Zeit: langer Text, daher umbrochen statt in einer Zeile
             let mut job = LayoutJob::default();
@@ -915,10 +984,15 @@ impl App {
             info_row(ui, "X", &format!("{:.1} … {:.1} mm", b[0], b[3]));
             info_row(ui, "Y", &format!("{:.1} … {:.1} mm", b[1], b[4]));
             info_row(ui, "Z", &format!("{:.2} … {:.2} mm", b[2], b[5]));
+            if let Some(r) = rot {
+                let d = if r.stock.shape == "round" { format!("Ø {:.1} mm", r.r * 2.0) } else { tx.t(&format!("rot.shape.{}", r.stock.shape)) };
+                let info = tx.tv("sim.rotaryInfo", &[("a0", crate::jsmath::js_num(crate::jsmath::js_round(r.a_min))), ("a1", crate::jsmath::js_num(crate::jsmath::js_round(r.a_max)))]);
+                info_row(ui, "⟳", &format!("{d} · {info}"));
+            }
             info_row(ui, &tx.t("sim.moves"), &p.t0.len().to_string());
             ui.add(egui::Label::new(RichText::new(tx.t("sim.estNote")).font(theme::font(8.8, W::Regular)).color(DIM)).wrap());
             // Drehen: X ist der Radius und Z läuft ins Minus – das Bett sagt dazu nichts
-            if !lathe && out_of_bed(&b, bed) {
+            if !lathe && rot.is_none() && out_of_bed(&b, bed) {
                 ui.add(egui::Label::new(RichText::new(format!("⚠ {}", tx.t("sim.outOfBed"))).font(theme::font(9.6, W::Semi)).color(WARNING)).wrap());
             }
         });
@@ -1024,6 +1098,167 @@ impl App {
             self.sim.jump_to_line(i as u32, false);
         }
     }
+}
+
+// ------------------------------------------------------------------ Material (rebuild_carve / update_carve_ui in simw.rs)
+
+impl App {
+    /// Materialabtrag für das aktuelle Programm neu aufsetzen (Fräse, Laser, Plasma – auch um die Drehachse)
+    pub(crate) fn sim_rebuild_carve(&mut self) {
+        self.sim.mat = Mat::default();
+        let Some(d) = self.sim.data.as_ref() else { return };
+        let mode = self.project.bed_mode(self.project.active).to_string();
+        let st = crate::settings::Settings::load();
+        let p = &*d.prog;
+        if p.x0.is_empty() {
+            return;
+        }
+        let lines: Vec<&str> = d.text.split('\n').map(|l| l.strip_suffix('\r').unwrap_or(l)).collect();
+        let job = crate::gcode::Job { project: &self.project, settings: &st, tx: &self.tx, grbl: None };
+        let lib = job.libraries();
+        let bed = self.project.active;
+        let raw_plate = st.get(&format!("cnc_craft_stock_{mode}{}", if bed > 0 { format!("_bed{bed}") } else { String::new() }));
+        let plate = match raw_plate.map(|r| crate::stockgrid::plate_read(&r, 20)) {
+            Some(v) if v.get("w").and_then(Value::as_f64).is_some() => {
+                let n = |k: &str| v.get(k).and_then(Value::as_f64).unwrap_or(0.0);
+                [n("x"), n("y"), n("w"), n("h"), n("thick")]
+            }
+            _ => [0.0, 0.0, self.project.bed[0], self.project.bed[1], 0.0],
+        };
+        let two = if mode == "mill" {
+            self.project.bed_entry(bed).and_then(|b| b.get("twoSided")).and_then(crate::twosided::clean_setup).filter(|s| s.on).map(|s| s.thickness)
+        } else {
+            None
+        };
+        let comments: Vec<Value> = lines.iter().filter(|l| l.starts_with('(')).map(|l| json!(l)).collect();
+        let skin = if comments.is_empty() {
+            None
+        } else {
+            let sk = crate::onionskin::skin_from_gcode(&comments, &all_texts(&self.tx, "gc.skin"), &all_texts(&self.tx, "gc.skinCut"));
+            sk.get("stock").and_then(Value::as_f64)
+        };
+        let tpls: Vec<String> = ["gc.tool", "gc.toolChange"].iter().flat_map(|k| all_builtin(k)).map(|s| crate::jobtext::ascii(&s).to_lowercase()).collect();
+        let num = |v: Option<&Value>| v.map(|v| crate::jobtext::js_number(Some(v)));
+        let layer = lib.layer.and_then(|i| lib.layers.get(i));
+        let cut = lib.cut.and_then(|i| lib.cuts.get(i));
+        let look = simmatview::look(st.get("cnc_craft_material_view").as_deref(), mode == "plasma");
+        let inp = simmatview::SetupIn {
+            mode: &mode,
+            lines: &lines,
+            tool_lib: &lib.tools,
+            tool_active: lib.tool,
+            tpls: &tpls,
+            plate,
+            two_sided: two,
+            skin_stock: skin,
+            layer_thick: num(layer.and_then(|l| l.get("thickness"))),
+            cut_thick: num(cut.and_then(|c| c.get("thickness"))),
+            cut_kerf: num(cut.and_then(|c| c.get("kerf"))),
+            s_max: num(lib.laser.get("sMax")),
+            look,
+        };
+        let Some(setup) = simmatview::setup(p, d.rot.as_ref(), &inp) else { return };
+        let over = parse_thick(&self.sim.thick_text);
+        let thick = over.unwrap_or(setup.auto);
+        let cp = Arc::new(simmatview::carve_prog(p, &d.text, d.rot.as_ref()));
+        let cyl = d.rot.as_ref().map(simmatview::cyl_of);
+        let carver = simmatview::Carver::start(cp, simmatview::opts(&setup, thick), cyl, self.sim.ctx.clone());
+        self.sim.mat = Mat { setup: Some(setup), carver, mesh: None, snap: None, thick };
+    }
+
+    /// jedes Bild: Ziel setzen (Stelle der Simulation; noch nicht gestartet = alles) und neuen Stand abholen
+    fn sim_carve_tick(&mut self) {
+        let target = match (self.sim.started, self.sim.prog()) {
+            (true, Some(p)) => position_at(p, self.sim.time).map(|(i, f, _)| (i, f)),
+            (false, Some(p)) => Some((p.x0.len(), 0.0)),
+            _ => None,
+        };
+        let show = self.sim.show_material;
+        let m = &mut self.sim.mat;
+        let Some(c) = m.carver.as_mut() else { return };
+        if !show {
+            return;
+        }
+        if let Some((i, u)) = target {
+            c.set_target(i, u);
+        }
+        if let Some(sn) = c.snap() {
+            if m.mesh.as_ref().is_none_or(|x| x.version() != sn.version) {
+                let lk = m.setup.as_ref().map(|s| s.look.clone()).unwrap_or_else(|| simmatview::look(None, false));
+                m.mesh = Some(Arc::new(simmatview::Mesh::build(&sn, &lk)));
+                m.snap = Some(sn);
+            }
+        }
+        if c.busy().0 {
+            if let Some(ctx) = &self.sim.ctx {
+                ctx.request_repaint_after(std::time::Duration::from_millis(60));
+            }
+        }
+    }
+
+    /// Legende unten links: Rohteil bzw. „Material wird berechnet … %“
+    fn sim_mat_legend(&self, ui: &egui::Ui, r: Rect) {
+        let Some(sn) = &self.sim.mat.snap else { return };
+        let mut text = simmatview::legend(sn, &self.tx);
+        if let Some(c) = &self.sim.mat.carver {
+            let (busy, prog) = c.busy();
+            if busy && prog < 0.995 {
+                text = format!("{text}   ·   {}", self.tx.tv("sim.carving", &[("p", crate::jsmath::js_num(crate::jsmath::js_round(prog * 100.0)))]));
+            }
+        }
+        let p = ui.painter_at(r);
+        let g = p.layout_no_wrap(text, theme::font(9.4, W::Regular), MUTED);
+        let box_r = Rect::from_min_size(pos2(r.min.x + 12.0, r.max.y - 32.0), g.size() + vec2(16.0, 10.0));
+        p.rect_filled(box_r, 6.0, Color32::from_rgba_unmultiplied(14, 14, 18, 204));
+        p.galley(box_r.min + vec2(8.0, 5.0), g, MUTED);
+    }
+
+    /// Kollisionen / Warnungen des Materials (Zeile anklicken = dorthin)
+    fn sim_warn_box(&mut self, ui: &mut egui::Ui) {
+        if !self.sim.show_material {
+            return;
+        }
+        let Some(sn) = self.sim.mat.snap.clone() else { return };
+        if sn.warnings.is_empty() {
+            return;
+        }
+        let tx = &self.tx;
+        let mut jump = None;
+        sim_box(ui, &format!("⚠ {}", tx.t("sim.warnTitle")), &sn.warnings.len().to_string(), WARNING, |ui| {
+            egui::ScrollArea::vertical().id_salt("sim-warns").max_height(120.0).auto_shrink([false, true]).show(ui, |ui| {
+                for (line, kind) in sn.warnings.iter().take(200) {
+                    let mut job = LayoutJob::default();
+                    job.append(&tx.tv("sim.warnLine", &[("n", crate::jsmath::js_num(line + 1.0))]), 0.0, TextFormat { font_id: theme::mono(9.4), color: WARNING, ..Default::default() });
+                    job.append(&tx.t(simmatview::warn_key(kind)), 6.0, TextFormat { font_id: theme::font(9.4, W::Regular), color: MUTED, ..Default::default() });
+                    if ui.add(egui::Label::new(job).wrap().sense(Sense::click())).clicked() {
+                        jump = Some(*line as u32);
+                    }
+                }
+                if sn.warnings.len() > 200 {
+                    ui.label(RichText::new(format!("… +{}", sn.warnings.len() - 200)).color(DIM));
+                }
+            });
+        });
+        if let Some(l) = jump {
+            self.sim.jump_to_line(l, true);
+        }
+    }
+}
+
+/// Dicke aus dem Feld (höchstens 160 mm, wie das Feld der App); leer, 0 oder falsch = automatisch
+fn parse_thick(s: &str) -> Option<f64> {
+    let v = crate::rpanel::parse_float(s.trim());
+    (v > 0.0).then(|| v.min(160.0))
+}
+
+/// Text in allen eingebauten Sprachen (allBuiltinTexts), ASCII
+fn all_texts(tx: &crate::texts::Texts, key: &str) -> Vec<String> {
+    let mut v = all_builtin(key);
+    v.push(tx.raw(key));
+    v.iter().map(|s| crate::jobtext::ascii(s)).collect()
+}
+fn all_builtin(key: &str) -> Vec<String> {
+    crate::texts::LANGS.iter().map(|(l, _)| crate::texts::Texts::new(l)).filter(|t| t.has_key(key)).map(|t| t.raw(key)).collect()
 }
 
 #[cfg(test)]
@@ -1174,14 +1409,14 @@ mod tests {
 
     #[test]
     fn loading_builds_lines_and_moves_and_notes() {
-        let l = build("G0 X1\nG54.1 P2\n#1=5\nG1 X2 F100".into());
+        let l = build("G0 X1\nG54.1 P2\n#1=5\nG1 X2 F100".into(), None);
         assert_eq!(l.starts.len(), 4);
         assert!(!l.prog.t0.is_empty());
         let kinds: Vec<&str> = l.prog.notes.iter().map(|n| n.kind.as_str()).collect();
         assert!(kinds.contains(&"expr"), "{kinds:?}");
         // mit Beschleunigung gerechnet (wie die App ohne gelesene Maschine)
         let plain = gcodesim::parse("G1 X100 F6000", &Default::default());
-        let planned = build("G1 X100 F6000".into());
+        let planned = build("G1 X100 F6000".into(), None);
         assert!(planned.prog.total_time > plain.total_time);
         assert!(App::sim_is_gcode(Path::new("/x/teil.NC")) && App::sim_is_gcode(Path::new("a.gcode")) && !App::sim_is_gcode(Path::new("a.svg")));
     }

@@ -8778,5 +8778,6 @@
   "nat.prog.hist": "Show the history bar",
   "nat.prog.grid": "Snap to grid",
   "nat.prog.gridStep": "Grid spacing",
-  "nat.prog.note": "Changes here only apply to the trial app (its own file trial-settings.json) – the settings of the normal app stay as they are."
+  "nat.prog.note": "Changes here only apply to the trial app (its own file trial-settings.json) – the settings of the normal app stay as they are.",
+  "nat.yes": "Yes"
 }

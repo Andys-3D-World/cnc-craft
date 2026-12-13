@@ -8778,5 +8778,6 @@
   "nat.prog.hist": "Mostra la barra della cronologia",
   "nat.prog.grid": "Aggancia alla griglia",
   "nat.prog.gridStep": "Passo della griglia",
-  "nat.prog.note": "Le modifiche qui valgono solo per la versione di prova (il suo file trial-settings.json) – le impostazioni dell’app normale restano invariate."
+  "nat.prog.note": "Le modifiche qui valgono solo per la versione di prova (il suo file trial-settings.json) – le impostazioni dell’app normale restano invariate.",
+  "nat.yes": "Sì"
 }
