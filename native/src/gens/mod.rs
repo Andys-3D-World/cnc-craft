@@ -25,6 +25,7 @@ pub mod joint;
 pub mod letter_topper;
 pub mod look;
 pub mod mandala;
+pub mod material_test;
 pub mod orn;
 pub mod presets;
 pub mod name_gen;
@@ -264,6 +265,7 @@ pub fn all() -> Vec<Box<dyn Generator>> {
         Box::new(birth_letter::BirthLetter::default()),
         Box::new(name_gen::NameGen::default()),
         Box::new(test_card::TestCard::default()),
+        Box::new(material_test::MatTestGen::default()),
     ]
 }
 

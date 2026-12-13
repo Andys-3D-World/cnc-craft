@@ -491,6 +491,18 @@ mod icons;
 mod import;
 mod picture;
 mod engwin;
+mod extras;
+// Extras → Verbindungsstege: Stege und Zusammenschieben aus der App (joinstrips.rs braucht nest.rs)
+#[path = "../../src-tauri/src/joinstrips.rs"]
+#[allow(dead_code)]
+mod joinstrips;
+#[path = "../../src-tauri/src/nest.rs"]
+#[allow(dead_code)]
+mod nest;
+mod stripswin;
+mod nameswin;
+mod facewin;
+mod shapelibwin;
 mod imgview;
 mod imgwin;
 mod mach;
@@ -620,6 +632,8 @@ struct App {
     ms: measure::MeasureState,
     /// Befehlssuche, Befehlszeile, Duplizieren, Rechtsklick, Startseite, Thema (a2.rs)
     a2: a2::A2,
+    /// Fenster der Extras-Tafel (extras.rs)
+    ex: extras::ExWin,
 }
 
 impl App {
@@ -673,6 +687,7 @@ impl App {
             cv: curvetools::CurveState::default(),
             ms: measure::MeasureState::default(),
             a2: a2::A2::new(),
+            ex: extras::ExWin::default(),
         };
         app.dt_init();
         if let Some(n) = std::env::var("CNC_NATIVE_BENCH").ok().and_then(|v| v.parse::<usize>().ok()) {
@@ -965,6 +980,7 @@ impl eframe::App for App {
         self.text_ui(&ctx);
         self.image_windows(&ctx);
         self.job_windows(&ctx);
+        self.extras_windows(&ctx);
         self.gpu_window(&ctx);
         // Start in Vorbereitung: Antwort auf $$ abwarten, Checkliste zeigen (run.rs, runui.rs)
         self.run_frame(&ctx);

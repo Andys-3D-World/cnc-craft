@@ -1,0 +1,873 @@
+[
+ {
+  "name": "defaults-no-library",
+  "lang": "en",
+  "settings": {},
+  "project": {
+   "format": "cnc-craft-project",
+   "version": 1,
+   "bed": {
+    "w": 300,
+    "h": 200
+   },
+   "shapes": [],
+   "machineMode": "mill"
+  },
+  "log": [],
+  "o": {
+   "x0": 0,
+   "y0": 0,
+   "w": 300,
+   "h": 200,
+   "depth": 0.5,
+   "stepZ": 0.5,
+   "over": 60,
+   "dir": "x",
+   "toolId": "t2",
+   "auto": true
+  },
+  "fieldTexts": [
+   "0",
+   "0",
+   "300",
+   "200",
+   "0.5",
+   "0.5",
+   "60"
+  ],
+  "toolLabels": [
+   "3 mm general purpose end mill · Ø3 · End mill",
+   "6 mm surfacing / slotting cutter · Ø6 · End mill"
+  ],
+  "title": "Surface the spoilboard",
+  "steps": [
+   "Set X/Y zero at the bottom left of the bed, zero Z on the top of the spoilboard.",
+   "Load the job and mill it – best with your largest face mill, dust extraction on.",
+   "Then vacuum and check: if some spots were missed, surface again with a small removal."
+  ],
+  "info": "1 depth(s), 57 rows, approx. 12 min.",
+  "warn": "",
+  "off": false,
+  "gcode": "(CNC Craft - facing stock: 0.5 mm per side, area 300 x 200 mm)\n(tool: 6 mm surfacing / slotting cutter, diameter 6.0 mm)\nG21 (units mm)\nG90 (absolute positioning)\nG17\nG0 Z5.00 (safe height)\nM3 S12000 (spindle on, 12000 RPM)\nG4 P3 (let the spindle spin up)\nG0 Z5\nG0 X0 Y0\nG1 Z-0.5 F400\nG1 X300 Y0 F1500\nG1 X300 Y3.571\nG1 X0 Y3.571\nG1 X0 Y7.143\nG1 X300 Y7.143\nG1 X300 Y10.714\nG1 X0 Y10.714\nG1 X0 Y14.286\nG1 X300 Y14.286\nG1 X300 Y17.857\nG1 X0 Y17.857\nG1 X0 Y21.429\nG1 X300 Y21.429\nG1 X300 Y25\nG1 X0 Y25\nG1 X0 Y28.571\nG1 X300 Y28.571\nG1 X300 Y32.143\nG1 X0 Y32.143\nG1 X0 Y35.714\nG1 X300 Y35.714\nG1 X300 Y39.286\nG1 X0 Y39.286\nG1 X0 Y42.857\nG1 X300 Y42.857\nG1 X300 Y46.429\nG1 X0 Y46.429\nG1 X0 Y50\nG1 X300 Y50\nG1 X300 Y53.571\nG1 X0 Y53.571\nG1 X0 Y57.143\nG1 X300 Y57.143\nG1 X300 Y60.714\nG1 X0 Y60.714\nG1 X0 Y64.286\nG1 X300 Y64.286\nG1 X300 Y67.857\nG1 X0 Y67.857\nG1 X0 Y71.429\nG1 X300 Y71.429\nG1 X300 Y75\nG1 X0 Y75\nG1 X0 Y78.571\nG1 X300 Y78.571\nG1 X300 Y82.143\nG1 X0 Y82.143\nG1 X0 Y85.714\nG1 X300 Y85.714\nG1 X300 Y89.286\nG1 X0 Y89.286\nG1 X0 Y92.857\nG1 X300 Y92.857\nG1 X300 Y96.429\nG1 X0 Y96.429\nG1 X0 Y100\nG1 X300 Y100\nG1 X300 Y103.571\nG1 X0 Y103.571\nG1 X0 Y107.143\nG1 X300 Y107.143\nG1 X300 Y110.714\nG1 X0 Y110.714\nG1 X0 Y114.286\nG1 X300 Y114.286\nG1 X300 Y117.857\nG1 X0 Y117.857\nG1 X0 Y121.429\nG1 X300 Y121.429\nG1 X300 Y125\nG1 X0 Y125\nG1 X0 Y128.571\nG1 X300 Y128.571\nG1 X300 Y132.143\nG1 X0 Y132.143\nG1 X0 Y135.714\nG1 X300 Y135.714\nG1 X300 Y139.286\nG1 X0 Y139.286\nG1 X0 Y142.857\nG1 X300 Y142.857\nG1 X300 Y146.429\nG1 X0 Y146.429\nG1 X0 Y150\nG1 X300 Y150\nG1 X300 Y153.571\nG1 X0 Y153.571\nG1 X0 Y157.143\nG1 X300 Y157.143\nG1 X300 Y160.714\nG1 X0 Y160.714\nG1 X0 Y164.286\nG1 X300 Y164.286\nG1 X300 Y167.857\nG1 X0 Y167.857\nG1 X0 Y171.429\nG1 X300 Y171.429\nG1 X300 Y175\nG1 X0 Y175\nG1 X0 Y178.571\nG1 X300 Y178.571\nG1 X300 Y182.143\nG1 X0 Y182.143\nG1 X0 Y185.714\nG1 X300 Y185.714\nG1 X300 Y189.286\nG1 X0 Y189.286\nG1 X0 Y192.857\nG1 X300 Y192.857\nG1 X300 Y196.429\nG1 X0 Y196.429\nG1 X0 Y200\nG1 X300 Y200\nG0 Z5\nM5 (spindle off)\nG0 X0 Y0 (park position)\nM30 (program end)\n",
+  "jobName": "Surface spoilboard 0.5 mm",
+  "loaded": "[Facing] Job loaded: surface spoilboard by 0.5 mm.",
+  "stored": "{\"depth\":0.5,\"over\":60,\"dir\":\"x\",\"toolId\":\"t2\"}"
+ },
+ {
+  "name": "face-mills",
+  "lang": "en",
+  "settings": {
+   "cnc_craft_tool_library": "[{\"id\":\"a1\",\"name\":\"Flat 6 mm\",\"type\":\"endmill\",\"diameter\":6,\"flutes\":2,\"stepZ\":2,\"feedrate\":1500,\"rpm\":16000,\"plungeFeed\":400},{\"id\":\"a2\",\"name\":\"Flat 3 mm\",\"type\":\"endmill\",\"diameter\":3,\"flutes\":2,\"stepZ\":0.75,\"feedrate\":900,\"rpm\":20000,\"plungeFeed\":200},{\"id\":\"f1\",\"name\":\"Face mill 25 – Ü\",\"type\":\"facemill\",\"diameter\":25,\"flutes\":3,\"stepZ\":0.3,\"feedrate\":2500,\"rpm\":18000,\"plungeFeed\":null},{\"id\":\"f2\",\"name\":\"Face mill 40\",\"type\":\"facemill\",\"diameter\":40,\"flutes\":4,\"feedrate\":3000,\"wearOffset\":0.5},{\"id\":\"b1\",\"name\":\"Bull 10\",\"type\":\"bullnose\",\"diameter\":10,\"stepZ\":1.5,\"feedrate\":1200,\"rpm\":0}]"
+  },
+  "project": {
+   "format": "cnc-craft-project",
+   "version": 1,
+   "bed": {
+    "w": 400,
+    "h": 300
+   },
+   "shapes": [],
+   "machineMode": "mill"
+  },
+  "log": [],
+  "o": {
+   "x0": 0,
+   "y0": 0,
+   "w": 400,
+   "h": 300,
+   "depth": 0.5,
+   "stepZ": 0.5,
+   "over": 60,
+   "dir": "x",
+   "toolId": "f2",
+   "auto": true
+  },
+  "fieldTexts": [
+   "0",
+   "0",
+   "400",
+   "300",
+   "0.5",
+   "0.5",
+   "60"
+  ],
+  "toolLabels": [
+   "Flat 6 mm · Ø6 · End mill",
+   "Flat 3 mm · Ø3 · End mill",
+   "Face mill 25 – Ü · Ø25 · Face mill",
+   "Face mill 40 · Ø40 · Face mill",
+   "Bull 10 · Ø10 · Bull nose"
+  ],
+  "title": "Surface the spoilboard",
+  "steps": [
+   "Set X/Y zero at the bottom left of the bed, zero Z on the top of the spoilboard.",
+   "Load the job and mill it – best with your largest face mill, dust extraction on.",
+   "Then vacuum and check: if some spots were missed, surface again with a small removal."
+  ],
+  "info": "1 depth(s), 14 rows, approx. 2 min.",
+  "warn": "",
+  "off": false,
+  "gcode": "(CNC Craft - facing stock: 0.5 mm per side, area 400 x 300 mm)\n(tool: Face mill 40, diameter 40.0 mm)\nG21 (units mm)\nG90 (absolute positioning)\nG17\nG0 Z5.00 (safe height)\nM3 S12000 (spindle on, 12000 RPM)\nG4 P3 (let the spindle spin up)\nG0 Z5\nG0 X0 Y0\nG1 Z-0.5 F300\nG1 X400 Y0 F3000\nG1 X400 Y23.077\nG1 X0 Y23.077\nG1 X0 Y46.154\nG1 X400 Y46.154\nG1 X400 Y69.231\nG1 X0 Y69.231\nG1 X0 Y92.308\nG1 X400 Y92.308\nG1 X400 Y115.385\nG1 X0 Y115.385\nG1 X0 Y138.462\nG1 X400 Y138.462\nG1 X400 Y161.538\nG1 X0 Y161.538\nG1 X0 Y184.615\nG1 X400 Y184.615\nG1 X400 Y207.692\nG1 X0 Y207.692\nG1 X0 Y230.769\nG1 X400 Y230.769\nG1 X400 Y253.846\nG1 X0 Y253.846\nG1 X0 Y276.923\nG1 X400 Y276.923\nG1 X400 Y300\nG1 X0 Y300\nG0 Z5\nM5 (spindle off)\nG0 X0 Y0 (park position)\nM30 (program end)\n",
+  "jobName": "Surface spoilboard 0.5 mm",
+  "loaded": "[Facing] Job loaded: surface spoilboard by 0.5 mm.",
+  "stored": "{\"depth\":0.5,\"over\":60,\"dir\":\"x\",\"toolId\":\"f2\"}"
+ },
+ {
+  "name": "endmills-only-de",
+  "lang": "de",
+  "settings": {
+   "cnc_craft_tool_library": "[{\"id\":\"a2\",\"name\":\"Flat 3 mm\",\"type\":\"endmill\",\"diameter\":3,\"flutes\":2,\"stepZ\":0.75,\"feedrate\":900,\"rpm\":20000,\"plungeFeed\":200},{\"id\":\"a1\",\"name\":\"Flat 6 mm\",\"type\":\"endmill\",\"diameter\":6,\"flutes\":2,\"stepZ\":2,\"feedrate\":1500,\"rpm\":16000,\"plungeFeed\":400},{\"id\":\"b1\",\"name\":\"Bull 10\",\"type\":\"bullnose\",\"diameter\":10,\"stepZ\":1.5,\"feedrate\":1200,\"rpm\":0}]"
+  },
+  "project": {
+   "format": "cnc-craft-project",
+   "version": 1,
+   "bed": {
+    "w": 300,
+    "h": 300
+   },
+   "shapes": [],
+   "machineMode": "mill"
+  },
+  "log": [],
+  "o": {
+   "x0": 0,
+   "y0": 0,
+   "w": 300,
+   "h": 300,
+   "depth": 0.5,
+   "stepZ": 0.5,
+   "over": 60,
+   "dir": "x",
+   "toolId": "b1",
+   "auto": true
+  },
+  "fieldTexts": [
+   "0",
+   "0",
+   "300",
+   "300",
+   "0.5",
+   "0.5",
+   "60"
+  ],
+  "toolLabels": [
+   "Flat 3 mm · Ø3 · Schaftfräser",
+   "Flat 6 mm · Ø6 · Schaftfräser",
+   "Bull 10 · Ø10 · Torusfräser"
+  ],
+  "title": "Opferplatte planen",
+  "steps": [
+   "Nullpunkt X/Y links unten aufs Bett setzen, Z auf der Oberkante der Opferplatte nullen.",
+   "Auftrag laden und fräsen – am besten mit dem größten Planfräser, Absaugung an.",
+   "Danach Staub absaugen und prüfen: Sind noch Stellen nicht erwischt, noch einmal mit wenig Abtrag planen."
+  ],
+  "info": "1 Tiefe(n), 51 Zeilen, ca. 13 min.",
+  "warn": "",
+  "off": false,
+  "gcode": "(CNC Craft - Rohteil planen: 0.5 mm je Seite, Flaeche 300 x 300 mm)\n(Werkzeug: Bull 10, Durchmesser 10.0 mm)\nG21 (Einheit mm)\nG90 (Absolute Positionierung)\nG17\nG0 Z5.00 (Sicherheitshoehe)\nM3 S12000 (Spindel an, 12000 U/min)\nG4 P3 (Spindel hochlaufen lassen)\nG0 Z5\nG0 X0 Y0\nG1 Z-0.5 F300\nG1 X300 Y0 F1200\nG1 X300 Y6\nG1 X0 Y6\nG1 X0 Y12\nG1 X300 Y12\nG1 X300 Y18\nG1 X0 Y18\nG1 X0 Y24\nG1 X300 Y24\nG1 X300 Y30\nG1 X0 Y30\nG1 X0 Y36\nG1 X300 Y36\nG1 X300 Y42\nG1 X0 Y42\nG1 X0 Y48\nG1 X300 Y48\nG1 X300 Y54\nG1 X0 Y54\nG1 X0 Y60\nG1 X300 Y60\nG1 X300 Y66\nG1 X0 Y66\nG1 X0 Y72\nG1 X300 Y72\nG1 X300 Y78\nG1 X0 Y78\nG1 X0 Y84\nG1 X300 Y84\nG1 X300 Y90\nG1 X0 Y90\nG1 X0 Y96\nG1 X300 Y96\nG1 X300 Y102\nG1 X0 Y102\nG1 X0 Y108\nG1 X300 Y108\nG1 X300 Y114\nG1 X0 Y114\nG1 X0 Y120\nG1 X300 Y120\nG1 X300 Y126\nG1 X0 Y126\nG1 X0 Y132\nG1 X300 Y132\nG1 X300 Y138\nG1 X0 Y138\nG1 X0 Y144\nG1 X300 Y144\nG1 X300 Y150\nG1 X0 Y150\nG1 X0 Y156\nG1 X300 Y156\nG1 X300 Y162\nG1 X0 Y162\nG1 X0 Y168\nG1 X300 Y168\nG1 X300 Y174\nG1 X0 Y174\nG1 X0 Y180\nG1 X300 Y180\nG1 X300 Y186\nG1 X0 Y186\nG1 X0 Y192\nG1 X300 Y192\nG1 X300 Y198\nG1 X0 Y198\nG1 X0 Y204\nG1 X300 Y204\nG1 X300 Y210\nG1 X0 Y210\nG1 X0 Y216\nG1 X300 Y216\nG1 X300 Y222\nG1 X0 Y222\nG1 X0 Y228\nG1 X300 Y228\nG1 X300 Y234\nG1 X0 Y234\nG1 X0 Y240\nG1 X300 Y240\nG1 X300 Y246\nG1 X0 Y246\nG1 X0 Y252\nG1 X300 Y252\nG1 X300 Y258\nG1 X0 Y258\nG1 X0 Y264\nG1 X300 Y264\nG1 X300 Y270\nG1 X0 Y270\nG1 X0 Y276\nG1 X300 Y276\nG1 X300 Y282\nG1 X0 Y282\nG1 X0 Y288\nG1 X300 Y288\nG1 X300 Y294\nG1 X0 Y294\nG1 X0 Y300\nG1 X300 Y300\nG0 Z5\nM5 (Spindel aus)\nG0 X0 Y0 (Parkposition)\nM30 (Programmende)\n",
+  "jobName": "Opferplatte planen 0.5 mm",
+  "loaded": "[Planen] Auftrag geladen: Opferplatte 0.5 mm planen.",
+  "stored": "{\"depth\":0.5,\"over\":60,\"dir\":\"x\",\"toolId\":\"b1\"}"
+ },
+ {
+  "name": "saved-choice",
+  "lang": "en",
+  "settings": {
+   "cnc_craft_tool_library": "[{\"id\":\"a1\",\"name\":\"Flat 6 mm\",\"type\":\"endmill\",\"diameter\":6,\"flutes\":2,\"stepZ\":2,\"feedrate\":1500,\"rpm\":16000,\"plungeFeed\":400},{\"id\":\"a2\",\"name\":\"Flat 3 mm\",\"type\":\"endmill\",\"diameter\":3,\"flutes\":2,\"stepZ\":0.75,\"feedrate\":900,\"rpm\":20000,\"plungeFeed\":200},{\"id\":\"f1\",\"name\":\"Face mill 25 – Ü\",\"type\":\"facemill\",\"diameter\":25,\"flutes\":3,\"stepZ\":0.3,\"feedrate\":2500,\"rpm\":18000,\"plungeFeed\":null},{\"id\":\"f2\",\"name\":\"Face mill 40\",\"type\":\"facemill\",\"diameter\":40,\"flutes\":4,\"feedrate\":3000,\"wearOffset\":0.5},{\"id\":\"b1\",\"name\":\"Bull 10\",\"type\":\"bullnose\",\"diameter\":10,\"stepZ\":1.5,\"feedrate\":1200,\"rpm\":0}]",
+   "cnc_craft_facing": "{\"depth\":0.8,\"over\":45,\"dir\":\"y\",\"toolId\":\"a1\"}"
+  },
+  "project": {
+   "format": "cnc-craft-project",
+   "version": 1,
+   "bed": {
+    "w": 300,
+    "h": 200
+   },
+   "shapes": [],
+   "machineMode": "mill"
+  },
+  "log": [],
+  "o": {
+   "x0": 0,
+   "y0": 0,
+   "w": 300,
+   "h": 200,
+   "depth": 0.8,
+   "stepZ": 0.8,
+   "over": 45,
+   "dir": "y",
+   "toolId": "a1",
+   "auto": true
+  },
+  "fieldTexts": [
+   "0",
+   "0",
+   "300",
+   "200",
+   "0.8",
+   "0.8",
+   "45"
+  ],
+  "toolLabels": [
+   "Flat 6 mm · Ø6 · End mill",
+   "Flat 3 mm · Ø3 · End mill",
+   "Face mill 25 – Ü · Ø25 · Face mill",
+   "Face mill 40 · Ø40 · Face mill",
+   "Bull 10 · Ø10 · Bull nose"
+  ],
+  "title": "Surface the spoilboard",
+  "steps": [
+   "Set X/Y zero at the bottom left of the bed, zero Z on the top of the spoilboard.",
+   "Load the job and mill it – best with your largest face mill, dust extraction on.",
+   "Then vacuum and check: if some spots were missed, surface again with a small removal."
+  ],
+  "info": "1 depth(s), 113 rows, approx. 15 min.",
+  "warn": "",
+  "off": false,
+  "gcode": "(CNC Craft - facing stock: 0.8 mm per side, area 300 x 200 mm)\n(tool: Flat 6 mm, diameter 6.0 mm)\nG21 (units mm)\nG90 (absolute positioning)\nG17\nG0 Z5.00 (safe height)\nM3 S16000 (spindle on, 16000 RPM)\nG4 P3 (let the spindle spin up)\nG0 Z5\nG0 X0 Y0\nG1 Z-0.8 F400\nG1 X0 Y200 F1500\nG1 X2.679 Y200\nG1 X2.679 Y0\nG1 X5.357 Y0\nG1 X5.357 Y200\nG1 X8.036 Y200\nG1 X8.036 Y0\nG1 X10.714 Y0\nG1 X10.714 Y200\nG1 X13.393 Y200\nG1 X13.393 Y0\nG1 X16.071 Y0\nG1 X16.071 Y200\nG1 X18.75 Y200\nG1 X18.75 Y0\nG1 X21.429 Y0\nG1 X21.429 Y200\nG1 X24.107 Y200\nG1 X24.107 Y0\nG1 X26.786 Y0\nG1 X26.786 Y200\nG1 X29.464 Y200\nG1 X29.464 Y0\nG1 X32.143 Y0\nG1 X32.143 Y200\nG1 X34.821 Y200\nG1 X34.821 Y0\nG1 X37.5 Y0\nG1 X37.5 Y200\nG1 X40.179 Y200\nG1 X40.179 Y0\nG1 X42.857 Y0\nG1 X42.857 Y200\nG1 X45.536 Y200\nG1 X45.536 Y0\nG1 X48.214 Y0\nG1 X48.214 Y200\nG1 X50.893 Y200\nG1 X50.893 Y0\nG1 X53.571 Y0\nG1 X53.571 Y200\nG1 X56.25 Y200\nG1 X56.25 Y0\nG1 X58.929 Y0\nG1 X58.929 Y200\nG1 X61.607 Y200\nG1 X61.607 Y0\nG1 X64.286 Y0\nG1 X64.286 Y200\nG1 X66.964 Y200\nG1 X66.964 Y0\nG1 X69.643 Y0\nG1 X69.643 Y200\nG1 X72.321 Y200\nG1 X72.321 Y0\nG1 X75 Y0\nG1 X75 Y200\nG1 X77.679 Y200\nG1 X77.679 Y0\nG1 X80.357 Y0\nG1 X80.357 Y200\nG1 X83.036 Y200\nG1 X83.036 Y0\nG1 X85.714 Y0\nG1 X85.714 Y200\nG1 X88.393 Y200\nG1 X88.393 Y0\nG1 X91.071 Y0\nG1 X91.071 Y200\nG1 X93.75 Y200\nG1 X93.75 Y0\nG1 X96.429 Y0\nG1 X96.429 Y200\nG1 X99.107 Y200\nG1 X99.107 Y0\nG1 X101.786 Y0\nG1 X101.786 Y200\nG1 X104.464 Y200\nG1 X104.464 Y0\nG1 X107.143 Y0\nG1 X107.143 Y200\nG1 X109.821 Y200\nG1 X109.821 Y0\nG1 X112.5 Y0\nG1 X112.5 Y200\nG1 X115.179 Y200\nG1 X115.179 Y0\nG1 X117.857 Y0\nG1 X117.857 Y200\nG1 X120.536 Y200\nG1 X120.536 Y0\nG1 X123.214 Y0\nG1 X123.214 Y200\nG1 X125.893 Y200\nG1 X125.893 Y0\nG1 X128.571 Y0\nG1 X128.571 Y200\nG1 X131.25 Y200\nG1 X131.25 Y0\nG1 X133.929 Y0\nG1 X133.929 Y200\nG1 X136.607 Y200\nG1 X136.607 Y0\nG1 X139.286 Y0\nG1 X139.286 Y200\nG1 X141.964 Y200\nG1 X141.964 Y0\nG1 X144.643 Y0\nG1 X144.643 Y200\nG1 X147.321 Y200\nG1 X147.321 Y0\nG1 X150 Y0\nG1 X150 Y200\nG1 X152.679 Y200\nG1 X152.679 Y0\nG1 X155.357 Y0\nG1 X155.357 Y200\nG1 X158.036 Y200\nG1 X158.036 Y0\nG1 X160.714 Y0\nG1 X160.714 Y200\nG1 X163.393 Y200\nG1 X163.393 Y0\nG1 X166.071 Y0\nG1 X166.071 Y200\nG1 X168.75 Y200\nG1 X168.75 Y0\nG1 X171.429 Y0\nG1 X171.429 Y200\nG1 X174.107 Y200\nG1 X174.107 Y0\nG1 X176.786 Y0\nG1 X176.786 Y200\nG1 X179.464 Y200\nG1 X179.464 Y0\nG1 X182.143 Y0\nG1 X182.143 Y200\nG1 X184.821 Y200\nG1 X184.821 Y0\nG1 X187.5 Y0\nG1 X187.5 Y200\nG1 X190.179 Y200\nG1 X190.179 Y0\nG1 X192.857 Y0\nG1 X192.857 Y200\nG1 X195.536 Y200\nG1 X195.536 Y0\nG1 X198.214 Y0\nG1 X198.214 Y200\nG1 X200.893 Y200\nG1 X200.893 Y0\nG1 X203.571 Y0\nG1 X203.571 Y200\nG1 X206.25 Y200\nG1 X206.25 Y0\nG1 X208.929 Y0\nG1 X208.929 Y200\nG1 X211.607 Y200\nG1 X211.607 Y0\nG1 X214.286 Y0\nG1 X214.286 Y200\nG1 X216.964 Y200\nG1 X216.964 Y0\nG1 X219.643 Y0\nG1 X219.643 Y200\nG1 X222.321 Y200\nG1 X222.321 Y0\nG1 X225 Y0\nG1 X225 Y200\nG1 X227.679 Y200\nG1 X227.679 Y0\nG1 X230.357 Y0\nG1 X230.357 Y200\nG1 X233.036 Y200\nG1 X233.036 Y0\nG1 X235.714 Y0\nG1 X235.714 Y200\nG1 X238.393 Y200\nG1 X238.393 Y0\nG1 X241.071 Y0\nG1 X241.071 Y200\nG1 X243.75 Y200\nG1 X243.75 Y0\nG1 X246.429 Y0\nG1 X246.429 Y200\nG1 X249.107 Y200\nG1 X249.107 Y0\nG1 X251.786 Y0\nG1 X251.786 Y200\nG1 X254.464 Y200\nG1 X254.464 Y0\nG1 X257.143 Y0\nG1 X257.143 Y200\nG1 X259.821 Y200\nG1 X259.821 Y0\nG1 X262.5 Y0\nG1 X262.5 Y200\nG1 X265.179 Y200\nG1 X265.179 Y0\nG1 X267.857 Y0\nG1 X267.857 Y200\nG1 X270.536 Y200\nG1 X270.536 Y0\nG1 X273.214 Y0\nG1 X273.214 Y200\nG1 X275.893 Y200\nG1 X275.893 Y0\nG1 X278.571 Y0\nG1 X278.571 Y200\nG1 X281.25 Y200\nG1 X281.25 Y0\nG1 X283.929 Y0\nG1 X283.929 Y200\nG1 X286.607 Y200\nG1 X286.607 Y0\nG1 X289.286 Y0\nG1 X289.286 Y200\nG1 X291.964 Y200\nG1 X291.964 Y0\nG1 X294.643 Y0\nG1 X294.643 Y200\nG1 X297.321 Y200\nG1 X297.321 Y0\nG1 X300 Y0\nG1 X300 Y200\nG0 Z5\nM5 (spindle off)\nG0 X0 Y0 (park position)\nM30 (program end)\n",
+  "jobName": "Surface spoilboard 0.8 mm",
+  "loaded": "[Facing] Job loaded: surface spoilboard by 0.8 mm.",
+  "stored": "{\"depth\":0.8,\"over\":45,\"dir\":\"y\",\"toolId\":\"a1\"}"
+ },
+ {
+  "name": "saved-bad",
+  "lang": "fr",
+  "settings": {
+   "cnc_craft_tool_library": "[{\"id\":\"a1\",\"name\":\"Flat 6 mm\",\"type\":\"endmill\",\"diameter\":6,\"flutes\":2,\"stepZ\":2,\"feedrate\":1500,\"rpm\":16000,\"plungeFeed\":400},{\"id\":\"a2\",\"name\":\"Flat 3 mm\",\"type\":\"endmill\",\"diameter\":3,\"flutes\":2,\"stepZ\":0.75,\"feedrate\":900,\"rpm\":20000,\"plungeFeed\":200},{\"id\":\"f1\",\"name\":\"Face mill 25 – Ü\",\"type\":\"facemill\",\"diameter\":25,\"flutes\":3,\"stepZ\":0.3,\"feedrate\":2500,\"rpm\":18000,\"plungeFeed\":null},{\"id\":\"f2\",\"name\":\"Face mill 40\",\"type\":\"facemill\",\"diameter\":40,\"flutes\":4,\"feedrate\":3000,\"wearOffset\":0.5},{\"id\":\"b1\",\"name\":\"Bull 10\",\"type\":\"bullnose\",\"diameter\":10,\"stepZ\":1.5,\"feedrate\":1200,\"rpm\":0}]",
+   "cnc_craft_facing": "{\"depth\":-1,\"over\":\"x\",\"dir\":\"z\",\"toolId\":\"nope\"}"
+  },
+  "project": {
+   "format": "cnc-craft-project",
+   "version": 1,
+   "bed": {
+    "w": 300,
+    "h": 200
+   },
+   "shapes": [],
+   "machineMode": "mill"
+  },
+  "log": [],
+  "o": {
+   "x0": 0,
+   "y0": 0,
+   "w": 300,
+   "h": 200,
+   "depth": 0.5,
+   "stepZ": 0.5,
+   "over": 60,
+   "dir": "x",
+   "toolId": "f2",
+   "auto": true
+  },
+  "fieldTexts": [
+   "0",
+   "0",
+   "300",
+   "200",
+   "0.5",
+   "0.5",
+   "60"
+  ],
+  "toolLabels": [
+   "Flat 6 mm · Ø6 · Fraise droite",
+   "Flat 3 mm · Ø3 · Fraise droite",
+   "Face mill 25 – Ü · Ø25 · Fraise à surfacer",
+   "Face mill 40 · Ø40 · Fraise à surfacer",
+   "Bull 10 · Ø10 · Fraise torique"
+  ],
+  "title": "Surfacer le martyr",
+  "steps": [
+   "Mettre le zéro X/Y en bas à gauche du plateau, le zéro Z sur le dessus du martyr.",
+   "Charger le job et usiner – idéalement avec la plus grande fraise à surfacer, aspiration en marche.",
+   "Ensuite aspirer et vérifier : s'il reste des endroits non touchés, surfacer encore avec peu d'enlèvement."
+  ],
+  "info": "1 profondeur(s), 10 lignes, env. 1 min.",
+  "warn": "",
+  "off": false,
+  "gcode": "(CNC Craft - surfacage du brut : 0.5 mm par face, surface 300 x 200 mm)\n(outil : Face mill 40, diametre 40.0 mm)\nG21 (unites mm)\nG90 (positionnement absolu)\nG17\nG0 Z5.00 (hauteur de securite)\nM3 S12000 (broche en marche, 12000 tr/min)\nG4 P3 (laisser la broche accelerer)\nG0 Z5\nG0 X0 Y0\nG1 Z-0.5 F300\nG1 X300 Y0 F3000\nG1 X300 Y22.222\nG1 X0 Y22.222\nG1 X0 Y44.444\nG1 X300 Y44.444\nG1 X300 Y66.667\nG1 X0 Y66.667\nG1 X0 Y88.889\nG1 X300 Y88.889\nG1 X300 Y111.111\nG1 X0 Y111.111\nG1 X0 Y133.333\nG1 X300 Y133.333\nG1 X300 Y155.556\nG1 X0 Y155.556\nG1 X0 Y177.778\nG1 X300 Y177.778\nG1 X300 Y200\nG1 X0 Y200\nG0 Z5\nM5 (broche arretee)\nG0 X0 Y0 (position de parking)\nM30 (fin du programme)\n",
+  "jobName": "Surfaçage martyr 0.5 mm",
+  "loaded": "[Surfaçage] Job chargé : surfacer le martyr de 0.5 mm.",
+  "stored": "{\"depth\":0.5,\"over\":60,\"dir\":\"x\",\"toolId\":\"f2\"}"
+ },
+ {
+  "name": "saved-broken",
+  "lang": "en",
+  "settings": {
+   "cnc_craft_tool_library": "[{\"id\":\"a1\",\"name\":\"Flat 6 mm\",\"type\":\"endmill\",\"diameter\":6,\"flutes\":2,\"stepZ\":2,\"feedrate\":1500,\"rpm\":16000,\"plungeFeed\":400},{\"id\":\"a2\",\"name\":\"Flat 3 mm\",\"type\":\"endmill\",\"diameter\":3,\"flutes\":2,\"stepZ\":0.75,\"feedrate\":900,\"rpm\":20000,\"plungeFeed\":200},{\"id\":\"f1\",\"name\":\"Face mill 25 – Ü\",\"type\":\"facemill\",\"diameter\":25,\"flutes\":3,\"stepZ\":0.3,\"feedrate\":2500,\"rpm\":18000,\"plungeFeed\":null},{\"id\":\"f2\",\"name\":\"Face mill 40\",\"type\":\"facemill\",\"diameter\":40,\"flutes\":4,\"feedrate\":3000,\"wearOffset\":0.5},{\"id\":\"b1\",\"name\":\"Bull 10\",\"type\":\"bullnose\",\"diameter\":10,\"stepZ\":1.5,\"feedrate\":1200,\"rpm\":0}]",
+   "cnc_craft_facing": "{oops"
+  },
+  "project": {
+   "format": "cnc-craft-project",
+   "version": 1,
+   "bed": {
+    "w": 300,
+    "h": 200
+   },
+   "shapes": [],
+   "machineMode": "mill"
+  },
+  "log": [],
+  "o": {
+   "x0": 0,
+   "y0": 0,
+   "w": 300,
+   "h": 200,
+   "depth": 0.5,
+   "stepZ": 0.5,
+   "over": 60,
+   "dir": "x",
+   "toolId": "f2",
+   "auto": true
+  },
+  "fieldTexts": [
+   "0",
+   "0",
+   "300",
+   "200",
+   "0.5",
+   "0.5",
+   "60"
+  ],
+  "toolLabels": [
+   "Flat 6 mm · Ø6 · End mill",
+   "Flat 3 mm · Ø3 · End mill",
+   "Face mill 25 – Ü · Ø25 · Face mill",
+   "Face mill 40 · Ø40 · Face mill",
+   "Bull 10 · Ø10 · Bull nose"
+  ],
+  "title": "Surface the spoilboard",
+  "steps": [
+   "Set X/Y zero at the bottom left of the bed, zero Z on the top of the spoilboard.",
+   "Load the job and mill it – best with your largest face mill, dust extraction on.",
+   "Then vacuum and check: if some spots were missed, surface again with a small removal."
+  ],
+  "info": "1 depth(s), 10 rows, approx. 1 min.",
+  "warn": "",
+  "off": false,
+  "gcode": "(CNC Craft - facing stock: 0.5 mm per side, area 300 x 200 mm)\n(tool: Face mill 40, diameter 40.0 mm)\nG21 (units mm)\nG90 (absolute positioning)\nG17\nG0 Z5.00 (safe height)\nM3 S12000 (spindle on, 12000 RPM)\nG4 P3 (let the spindle spin up)\nG0 Z5\nG0 X0 Y0\nG1 Z-0.5 F300\nG1 X300 Y0 F3000\nG1 X300 Y22.222\nG1 X0 Y22.222\nG1 X0 Y44.444\nG1 X300 Y44.444\nG1 X300 Y66.667\nG1 X0 Y66.667\nG1 X0 Y88.889\nG1 X300 Y88.889\nG1 X300 Y111.111\nG1 X0 Y111.111\nG1 X0 Y133.333\nG1 X300 Y133.333\nG1 X300 Y155.556\nG1 X0 Y155.556\nG1 X0 Y177.778\nG1 X300 Y177.778\nG1 X300 Y200\nG1 X0 Y200\nG0 Z5\nM5 (spindle off)\nG0 X0 Y0 (park position)\nM30 (program end)\n",
+  "jobName": "Surface spoilboard 0.5 mm",
+  "loaded": "[Facing] Job loaded: surface spoilboard by 0.5 mm.",
+  "stored": "{\"depth\":0.5,\"over\":60,\"dir\":\"x\",\"toolId\":\"f2\"}"
+ },
+ {
+  "name": "edits",
+  "lang": "en",
+  "settings": {
+   "cnc_craft_tool_library": "[{\"id\":\"a1\",\"name\":\"Flat 6 mm\",\"type\":\"endmill\",\"diameter\":6,\"flutes\":2,\"stepZ\":2,\"feedrate\":1500,\"rpm\":16000,\"plungeFeed\":400},{\"id\":\"a2\",\"name\":\"Flat 3 mm\",\"type\":\"endmill\",\"diameter\":3,\"flutes\":2,\"stepZ\":0.75,\"feedrate\":900,\"rpm\":20000,\"plungeFeed\":200},{\"id\":\"f1\",\"name\":\"Face mill 25 – Ü\",\"type\":\"facemill\",\"diameter\":25,\"flutes\":3,\"stepZ\":0.3,\"feedrate\":2500,\"rpm\":18000,\"plungeFeed\":null},{\"id\":\"f2\",\"name\":\"Face mill 40\",\"type\":\"facemill\",\"diameter\":40,\"flutes\":4,\"feedrate\":3000,\"wearOffset\":0.5},{\"id\":\"b1\",\"name\":\"Bull 10\",\"type\":\"bullnose\",\"diameter\":10,\"stepZ\":1.5,\"feedrate\":1200,\"rpm\":0}]"
+  },
+  "project": {
+   "format": "cnc-craft-project",
+   "version": 1,
+   "bed": {
+    "w": 500,
+    "h": 400
+   },
+   "shapes": [],
+   "machineMode": "mill"
+  },
+  "acts": [
+   [
+    "input",
+    "face-depth",
+    "0.2"
+   ],
+   [
+    "tool",
+    "a1"
+   ],
+   [
+    "input",
+    "face-over",
+    "70"
+   ],
+   [
+    "dir",
+    "y"
+   ],
+   [
+    "input",
+    "face-x0",
+    "-5"
+   ],
+   [
+    "input",
+    "face-w",
+    "120.5"
+   ]
+  ],
+  "log": [],
+  "o": {
+   "x0": -5,
+   "y0": 0,
+   "w": 120.5,
+   "h": 400,
+   "depth": 0.2,
+   "stepZ": 0.2,
+   "over": 70,
+   "dir": "y",
+   "toolId": "a1",
+   "auto": true
+  },
+  "fieldTexts": [
+   "-5",
+   "0",
+   "120.5",
+   "400",
+   "0.2",
+   "0.2",
+   "70"
+  ],
+  "toolLabels": [
+   "Flat 6 mm · Ø6 · End mill",
+   "Flat 3 mm · Ø3 · End mill",
+   "Face mill 25 – Ü · Ø25 · Face mill",
+   "Face mill 40 · Ø40 · Face mill",
+   "Bull 10 · Ø10 · Bull nose"
+  ],
+  "title": "Surface the spoilboard",
+  "steps": [
+   "Set X/Y zero at the bottom left of the bed, zero Z on the top of the spoilboard.",
+   "Load the job and mill it – best with your largest face mill, dust extraction on.",
+   "Then vacuum and check: if some spots were missed, surface again with a small removal."
+  ],
+  "info": "1 depth(s), 29 rows, approx. 8 min.",
+  "warn": "",
+  "off": false,
+  "gcode": "(CNC Craft - facing stock: 0.2 mm per side, area 120.5 x 400 mm)\n(tool: Flat 6 mm, diameter 6.0 mm)\nG21 (units mm)\nG90 (absolute positioning)\nG17\nG0 Z5.00 (safe height)\nM3 S16000 (spindle on, 16000 RPM)\nG4 P3 (let the spindle spin up)\nG0 Z5\nG0 X0 Y0\nG1 Z-0.2 F400\nG1 X0 Y400 F1500\nG1 X4.125 Y400\nG1 X4.125 Y0\nG1 X8.25 Y0\nG1 X8.25 Y400\nG1 X12.375 Y400\nG1 X12.375 Y0\nG1 X16.5 Y0\nG1 X16.5 Y400\nG1 X20.625 Y400\nG1 X20.625 Y0\nG1 X24.75 Y0\nG1 X24.75 Y400\nG1 X28.875 Y400\nG1 X28.875 Y0\nG1 X33 Y0\nG1 X33 Y400\nG1 X37.125 Y400\nG1 X37.125 Y0\nG1 X41.25 Y0\nG1 X41.25 Y400\nG1 X45.375 Y400\nG1 X45.375 Y0\nG1 X49.5 Y0\nG1 X49.5 Y400\nG1 X53.625 Y400\nG1 X53.625 Y0\nG1 X57.75 Y0\nG1 X57.75 Y400\nG1 X61.875 Y400\nG1 X61.875 Y0\nG1 X66 Y0\nG1 X66 Y400\nG1 X70.125 Y400\nG1 X70.125 Y0\nG1 X74.25 Y0\nG1 X74.25 Y400\nG1 X78.375 Y400\nG1 X78.375 Y0\nG1 X82.5 Y0\nG1 X82.5 Y400\nG1 X86.625 Y400\nG1 X86.625 Y0\nG1 X90.75 Y0\nG1 X90.75 Y400\nG1 X94.875 Y400\nG1 X94.875 Y0\nG1 X99 Y0\nG1 X99 Y400\nG1 X103.125 Y400\nG1 X103.125 Y0\nG1 X107.25 Y0\nG1 X107.25 Y400\nG1 X111.375 Y400\nG1 X111.375 Y0\nG1 X115.5 Y0\nG1 X115.5 Y400\nG0 Z5\nM5 (spindle off)\nG0 X0 Y0 (park position)\nM30 (program end)\n",
+  "jobName": "Surface spoilboard 0.2 mm",
+  "loaded": "[Facing] Job loaded: surface spoilboard by 0.2 mm.",
+  "stored": "{\"depth\":0.2,\"over\":70,\"dir\":\"y\",\"toolId\":\"a1\"}"
+ },
+ {
+  "name": "own-step-stays",
+  "lang": "en",
+  "settings": {
+   "cnc_craft_tool_library": "[{\"id\":\"a1\",\"name\":\"Flat 6 mm\",\"type\":\"endmill\",\"diameter\":6,\"flutes\":2,\"stepZ\":2,\"feedrate\":1500,\"rpm\":16000,\"plungeFeed\":400},{\"id\":\"a2\",\"name\":\"Flat 3 mm\",\"type\":\"endmill\",\"diameter\":3,\"flutes\":2,\"stepZ\":0.75,\"feedrate\":900,\"rpm\":20000,\"plungeFeed\":200},{\"id\":\"f1\",\"name\":\"Face mill 25 – Ü\",\"type\":\"facemill\",\"diameter\":25,\"flutes\":3,\"stepZ\":0.3,\"feedrate\":2500,\"rpm\":18000,\"plungeFeed\":null},{\"id\":\"f2\",\"name\":\"Face mill 40\",\"type\":\"facemill\",\"diameter\":40,\"flutes\":4,\"feedrate\":3000,\"wearOffset\":0.5},{\"id\":\"b1\",\"name\":\"Bull 10\",\"type\":\"bullnose\",\"diameter\":10,\"stepZ\":1.5,\"feedrate\":1200,\"rpm\":0}]"
+  },
+  "project": {
+   "format": "cnc-craft-project",
+   "version": 1,
+   "bed": {
+    "w": 300,
+    "h": 200
+   },
+   "shapes": [],
+   "machineMode": "mill"
+  },
+  "acts": [
+   [
+    "input",
+    "face-stepz",
+    "0.15"
+   ],
+   [
+    "tool",
+    "a2"
+   ],
+   [
+    "input",
+    "face-depth",
+    "1"
+   ]
+  ],
+  "log": [],
+  "o": {
+   "x0": 0,
+   "y0": 0,
+   "w": 300,
+   "h": 200,
+   "depth": 1,
+   "stepZ": 0.15,
+   "over": 60,
+   "dir": "x",
+   "toolId": "a2",
+   "auto": false
+  },
+  "fieldTexts": [
+   "0",
+   "0",
+   "300",
+   "200",
+   "1",
+   "0.15",
+   "60"
+  ],
+  "toolLabels": [
+   "Flat 6 mm · Ø6 · End mill",
+   "Flat 3 mm · Ø3 · End mill",
+   "Face mill 25 – Ü · Ø25 · Face mill",
+   "Face mill 40 · Ø40 · Face mill",
+   "Bull 10 · Ø10 · Bull nose"
+  ],
+  "title": "Surface the spoilboard",
+  "steps": [
+   "Set X/Y zero at the bottom left of the bed, zero Z on the top of the spoilboard.",
+   "Load the job and mill it – best with your largest face mill, dust extraction on.",
+   "Then vacuum and check: if some spots were missed, surface again with a small removal."
+  ],
+  "info": "7 depth(s), 113 rows, approx. 265 min.",
+  "warn": "",
+  "off": false,
+  "gcode": "(CNC Craft - facing stock: 1 mm per side, area 300 x 200 mm)\n(tool: Flat 3 mm, diameter 3.0 mm)\nG21 (units mm)\nG90 (absolute positioning)\nG17\nG0 Z5.00 (safe height)\nM3 S20000 (spindle on, 20000 RPM)\nG4 P3 (let the spindle spin up)\nG0 Z5\nG0 X0 Y0\nG1 Z-0.15 F200\nG1 X300 Y0 F900\nG1 X300 Y1.786\nG1 X0 Y1.786\nG1 X0 Y3.571\nG1 X300 Y3.571\nG1 X300 Y5.357\nG1 X0 Y5.357\nG1 X0 Y7.143\nG1 X300 Y7.143\nG1 X300 Y8.929\nG1 X0 Y8.929\nG1 X0 Y10.714\nG1 X300 Y10.714\nG1 X300 Y12.5\nG1 X0 Y12.5\nG1 X0 Y14.286\nG1 X300 Y14.286\nG1 X300 Y16.071\nG1 X0 Y16.071\nG1 X0 Y17.857\nG1 X300 Y17.857\nG1 X300 Y19.643\nG1 X0 Y19.643\nG1 X0 Y21.429\nG1 X300 Y21.429\nG1 X300 Y23.214\nG1 X0 Y23.214\nG1 X0 Y25\nG1 X300 Y25\nG1 X300 Y26.786\nG1 X0 Y26.786\nG1 X0 Y28.571\nG1 X300 Y28.571\nG1 X300 Y30.357\nG1 X0 Y30.357\nG1 X0 Y32.143\nG1 X300 Y32.143\nG1 X300 Y33.929\nG1 X0 Y33.929\nG1 X0 Y35.714\nG1 X300 Y35.714\nG1 X300 Y37.5\nG1 X0 Y37.5\nG1 X0 Y39.286\nG1 X300 Y39.286\nG1 X300 Y41.071\nG1 X0 Y41.071\nG1 X0 Y42.857\nG1 X300 Y42.857\nG1 X300 Y44.643\nG1 X0 Y44.643\nG1 X0 Y46.429\nG1 X300 Y46.429\nG1 X300 Y48.214\nG1 X0 Y48.214\nG1 X0 Y50\nG1 X300 Y50\nG1 X300 Y51.786\nG1 X0 Y51.786\nG1 X0 Y53.571\nG1 X300 Y53.571\nG1 X300 Y55.357\nG1 X0 Y55.357\nG1 X0 Y57.143\nG1 X300 Y57.143\nG1 X300 Y58.929\nG1 X0 Y58.929\nG1 X0 Y60.714\nG1 X300 Y60.714\nG1 X300 Y62.5\nG1 X0 Y62.5\nG1 X0 Y64.286\nG1 X300 Y64.286\nG1 X300 Y66.071\nG1 X0 Y66.071\nG1 X0 Y67.857\nG1 X300 Y67.857\nG1 X300 Y69.643\nG1 X0 Y69.643\nG1 X0 Y71.429\nG1 X300 Y71.429\nG1 X300 Y73.214\nG1 X0 Y73.214\nG1 X0 Y75\nG1 X300 Y75\nG1 X300 Y76.786\nG1 X0 Y76.786\nG1 X0 Y78.571\nG1 X300 Y78.571\nG1 X300 Y80.357\nG1 X0 Y80.357\nG1 X0 Y82.143\nG1 X300 Y82.143\nG1 X300 Y83.929\nG1 X0 Y83.929\nG1 X0 Y85.714\nG1 X300 Y85.714\nG1 X300 Y87.5\nG1 X0 Y87.5\nG1 X0 Y89.286\nG1 X300 Y89.286\nG1 X300 Y91.071\nG1 X0 Y91.071\nG1 X0 Y92.857\nG1 X300 Y92.857\nG1 X300 Y94.643\nG1 X0 Y94.643\nG1 X0 Y96.429\nG1 X300 Y96.429\nG1 X300 Y98.214\nG1 X0 Y98.214\nG1 X0 Y100\nG1 X300 Y100\nG1 X300 Y101.786\nG1 X0 Y101.786\nG1 X0 Y103.571\nG1 X300 Y103.571\nG1 X300 Y105.357\nG1 X0 Y105.357\nG1 X0 Y107.143\nG1 X300 Y107.143\nG1 X300 Y108.929\nG1 X0 Y108.929\nG1 X0 Y110.714\nG1 X300 Y110.714\nG1 X300 Y112.5\nG1 X0 Y112.5\nG1 X0 Y114.286\nG1 X300 Y114.286\nG1 X300 Y116.071\nG1 X0 Y116.071\nG1 X0 Y117.857\nG1 X300 Y117.857\nG1 X300 Y119.643\nG1 X0 Y119.643\nG1 X0 Y121.429\nG1 X300 Y121.429\nG1 X300 Y123.214\nG1 X0 Y123.214\nG1 X0 Y125\nG1 X300 Y125\nG1 X300 Y126.786\nG1 X0 Y126.786\nG1 X0 Y128.571\nG1 X300 Y128.571\nG1 X300 Y130.357\nG1 X0 Y130.357\nG1 X0 Y132.143\nG1 X300 Y132.143\nG1 X300 Y133.929\nG1 X0 Y133.929\nG1 X0 Y135.714\nG1 X300 Y135.714\nG1 X300 Y137.5\nG1 X0 Y137.5\nG1 X0 Y139.286\nG1 X300 Y139.286\nG1 X300 Y141.071\nG1 X0 Y141.071\nG1 X0 Y142.857\nG1 X300 Y142.857\nG1 X300 Y144.643\nG1 X0 Y144.643\nG1 X0 Y146.429\nG1 X300 Y146.429\nG1 X300 Y148.214\nG1 X0 Y148.214\nG1 X0 Y150\nG1 X300 Y150\nG1 X300 Y151.786\nG1 X0 Y151.786\nG1 X0 Y153.571\nG1 X300 Y153.571\nG1 X300 Y155.357\nG1 X0 Y155.357\nG1 X0 Y157.143\nG1 X300 Y157.143\nG1 X300 Y158.929\nG1 X0 Y158.929\nG1 X0 Y160.714\nG1 X300 Y160.714\nG1 X300 Y162.5\nG1 X0 Y162.5\nG1 X0 Y164.286\nG1 X300 Y164.286\nG1 X300 Y166.071\nG1 X0 Y166.071\nG1 X0 Y167.857\nG1 X300 Y167.857\nG1 X300 Y169.643\nG1 X0 Y169.643\nG1 X0 Y171.429\nG1 X300 Y171.429\nG1 X300 Y173.214\nG1 X0 Y173.214\nG1 X0 Y175\nG1 X300 Y175\nG1 X300 Y176.786\nG1 X0 Y176.786\nG1 X0 Y178.571\nG1 X300 Y178.571\nG1 X300 Y180.357\nG1 X0 Y180.357\nG1 X0 Y182.143\nG1 X300 Y182.143\nG1 X300 Y183.929\nG1 X0 Y183.929\nG1 X0 Y185.714\nG1 X300 Y185.714\nG1 X300 Y187.5\nG1 X0 Y187.5\nG1 X0 Y189.286\nG1 X300 Y189.286\nG1 X300 Y191.071\nG1 X0 Y191.071\nG1 X0 Y192.857\nG1 X300 Y192.857\nG1 X300 Y194.643\nG1 X0 Y194.643\nG1 X0 Y196.429\nG1 X300 Y196.429\nG1 X300 Y198.214\nG1 X0 Y198.214\nG1 X0 Y200\nG1 X300 Y200\nG0 Z5\nG0 X0 Y0\nG1 Z-0.3 F200\nG1 X300 Y0 F900\nG1 X300 Y1.786\nG1 X0 Y1.786\nG1 X0 Y3.571\nG1 X300 Y3.571\nG1 X300 Y5.357\nG1 X0 Y5.357\nG1 X0 Y7.143\nG1 X300 Y7.143\nG1 X300 Y8.929\nG1 X0 Y8.929\nG1 X0 Y10.714\nG1 X300 Y10.714\nG1 X300 Y12.5\nG1 X0 Y12.5\nG1 X0 Y14.286\nG1 X300 Y14.286\nG1 X300 Y16.071\nG1 X0 Y16.071\nG1 X0 Y17.857\nG1 X300 Y17.857\nG1 X300 Y19.643\nG1 X0 Y19.643\nG1 X0 Y21.429\nG1 X300 Y21.429\nG1 X300 Y23.214\nG1 X0 Y23.214\nG1 X0 Y25\nG1 X300 Y25\nG1 X300 Y26.786\nG1 X0 Y26.786\nG1 X0 Y28.571\nG1 X300 Y28.571\nG1 X300 Y30.357\nG1 X0 Y30.357\nG1 X0 Y32.143\nG1 X300 Y32.143\nG1 X300 Y33.929\nG1 X0 Y33.929\nG1 X0 Y35.714\nG1 X300 Y35.714\nG1 X300 Y37.5\nG1 X0 Y37.5\nG1 X0 Y39.286\nG1 X300 Y39.286\nG1 X300 Y41.071\nG1 X0 Y41.071\nG1 X0 Y42.857\nG1 X300 Y42.857\nG1 X300 Y44.643\nG1 X0 Y44.643\nG1 X0 Y46.429\nG1 X300 Y46.429\nG1 X300 Y48.214\nG1 X0 Y48.214\nG1 X0 Y50\nG1 X300 Y50\nG1 X300 Y51.786\nG1 X0 Y51.786\nG1 X0 Y53.571\nG1 X300 Y53.571\nG1 X300 Y55.357\nG1 X0 Y55.357\nG1 X0 Y57.143\nG1 X300 Y57.143\nG1 X300 Y58.929\nG1 X0 Y58.929\nG1 X0 Y60.714\nG1 X300 Y60.714\nG1 X300 Y62.5\nG1 X0 Y62.5\nG1 X0 Y64.286\nG1 X300 Y64.286\nG1 X300 Y66.071\nG1 X0 Y66.071\nG1 X0 Y67.857\nG1 X300 Y67.857\nG1 X300 Y69.643\nG1 X0 Y69.643\nG1 X0 Y71.429\nG1 X300 Y71.429\nG1 X300 Y73.214\nG1 X0 Y73.214\nG1 X0 Y75\nG1 X300 Y75\nG1 X300 Y76.786\nG1 X0 Y76.786\nG1 X0 Y78.571\nG1 X300 Y78.571\nG1 X300 Y80.357\nG1 X0 Y80.357\nG1 X0 Y82.143\nG1 X300 Y82.143\nG1 X300 Y83.929\nG1 X0 Y83.929\nG1 X0 Y85.714\nG1 X300 Y85.714\nG1 X300 Y87.5\nG1 X0 Y87.5\nG1 X0 Y89.286\nG1 X300 Y89.286\nG1 X300 Y91.071\nG1 X0 Y91.071\nG1 X0 Y92.857\nG1 X300 Y92.857\nG1 X300 Y94.643\nG1 X0 Y94.643\nG1 X0 Y96.429\nG1 X300 Y96.429\nG1 X300 Y98.214\nG1 X0 Y98.214\nG1 X0 Y100\nG1 X300 Y100\nG1 X300 Y101.786\nG1 X0 Y101.786\nG1 X0 Y103.571\nG1 X300 Y103.571\nG1 X300 Y105.357\nG1 X0 Y105.357\nG1 X0 Y107.143\nG1 X300 Y107.143\nG1 X300 Y108.929\nG1 X0 Y108.929\nG1 X0 Y110.714\nG1 X300 Y110.714\nG1 X300 Y112.5\nG1 X0 Y112.5\nG1 X0 Y114.286\nG1 X300 Y114.286\nG1 X300 Y116.071\nG1 X0 Y116.071\nG1 X0 Y117.857\nG1 X300 Y117.857\nG1 X300 Y119.643\nG1 X0 Y119.643\nG1 X0 Y121.429\nG1 X300 Y121.429\nG1 X300 Y123.214\nG1 X0 Y123.214\nG1 X0 Y125\nG1 X300 Y125\nG1 X300 Y126.786\nG1 X0 Y126.786\nG1 X0 Y128.571\nG1 X300 Y128.571\nG1 X300 Y130.357\nG1 X0 Y130.357\nG1 X0 Y132.143\nG1 X300 Y132.143\nG1 X300 Y133.929\nG1 X0 Y133.929\nG1 X0 Y135.714\nG1 X300 Y135.714\nG1 X300 Y137.5\nG1 X0 Y137.5\nG1 X0 Y139.286\nG1 X300 Y139.286\nG1 X300 Y141.071\nG1 X0 Y141.071\nG1 X0 Y142.857\nG1 X300 Y142.857\nG1 X300 Y144.643\nG1 X0 Y144.643\nG1 X0 Y146.429\nG1 X300 Y146.429\nG1 X300 Y148.214\nG1 X0 Y148.214\nG1 X0 Y150\nG1 X300 Y150\nG1 X300 Y151.786\nG1 X0 Y151.786\nG1 X0 Y153.571\nG1 X300 Y153.571\nG1 X300 Y155.357\nG1 X0 Y155.357\nG1 X0 Y157.143\nG1 X300 Y157.143\nG1 X300 Y158.929\nG1 X0 Y158.929\nG1 X0 Y160.714\nG1 X300 Y160.714\nG1 X300 Y162.5\nG1 X0 Y162.5\nG1 X0 Y164.286\nG1 X300 Y164.286\nG1 X300 Y166.071\nG1 X0 Y166.071\nG1 X0 Y167.857\nG1 X300 Y167.857\nG1 X300 Y169.643\nG1 X0 Y169.643\nG1 X0 Y171.429\nG1 X300 Y171.429\nG1 X300 Y173.214\nG1 X0 Y173.214\nG1 X0 Y175\nG1 X300 Y175\nG1 X300 Y176.786\nG1 X0 Y176.786\nG1 X0 Y178.571\nG1 X300 Y178.571\nG1 X300 Y180.357\nG1 X0 Y180.357\nG1 X0 Y182.143\nG1 X300 Y182.143\nG1 X300 Y183.929\nG1 X0 Y183.929\nG1 X0 Y185.714\nG1 X300 Y185.714\nG1 X300 Y187.5\nG1 X0 Y187.5\nG1 X0 Y189.286\nG1 X300 Y189.286\nG1 X300 Y191.071\nG1 X0 Y191.071\nG1 X0 Y192.857\nG1 X300 Y192.857\nG1 X300 Y194.643\nG1 X0 Y194.643\nG1 X0 Y196.429\nG1 X300 Y196.429\nG1 X300 Y198.214\nG1 X0 Y198.214\nG1 X0 Y200\nG1 X300 Y200\nG0 Z5\nG0 X0 Y0\nG1 Z-0.45 F200\nG1 X300 Y0 F900\nG1 X300 Y1.786\nG1 X0 Y1.786\nG1 X0 Y3.571\nG1 X300 Y3.571\nG1 X300 Y5.357\nG1 X0 Y5.357\nG1 X0 Y7.143\nG1 X300 Y7.143\nG1 X300 Y8.929\nG1 X0 Y8.929\nG1 X0 Y10.714\nG1 X300 Y10.714\nG1 X300 Y12.5\nG1 X0 Y12.5\nG1 X0 Y14.286\nG1 X300 Y14.286\nG1 X300 Y16.071\nG1 X0 Y16.071\nG1 X0 Y17.857\nG1 X300 Y17.857\nG1 X300 Y19.643\nG1 X0 Y19.643\nG1 X0 Y21.429\nG1 X300 Y21.429\nG1 X300 Y23.214\nG1 X0 Y23.214\nG1 X0 Y25\nG1 X300 Y25\nG1 X300 Y26.786\nG1 X0 Y26.786\nG1 X0 Y28.571\nG1 X300 Y28.571\nG1 X300 Y30.357\nG1 X0 Y30.357\nG1 X0 Y32.143\nG1 X300 Y32.143\nG1 X300 Y33.929\nG1 X0 Y33.929\nG1 X0 Y35.714\nG1 X300 Y35.714\nG1 X300 Y37.5\nG1 X0 Y37.5\nG1 X0 Y39.286\nG1 X300 Y39.286\nG1 X300 Y41.071\nG1 X0 Y41.071\nG1 X0 Y42.857\nG1 X300 Y42.857\nG1 X300 Y44.643\nG1 X0 Y44.643\nG1 X0 Y46.429\nG1 X300 Y46.429\nG1 X300 Y48.214\nG1 X0 Y48.214\nG1 X0 Y50\nG1 X300 Y50\nG1 X300 Y51.786\nG1 X0 Y51.786\nG1 X0 Y53.571\nG1 X300 Y53.571\nG1 X300 Y55.357\nG1 X0 Y55.357\nG1 X0 Y57.143\nG1 X300 Y57.143\nG1 X300 Y58.929\nG1 X0 Y58.929\nG1 X0 Y60.714\nG1 X300 Y60.714\nG1 X300 Y62.5\nG1 X0 Y62.5\nG1 X0 Y64.286\nG1 X300 Y64.286\nG1 X300 Y66.071\nG1 X0 Y66.071\nG1 X0 Y67.857\nG1 X300 Y67.857\nG1 X300 Y69.643\nG1 X0 Y69.643\nG1 X0 Y71.429\nG1 X300 Y71.429\nG1 X300 Y73.214\nG1 X0 Y73.214\nG1 X0 Y75\nG1 X300 Y75\nG1 X300 Y76.786\nG1 X0 Y76.786\nG1 X0 Y78.571\nG1 X300 Y78.571\nG1 X300 Y80.357\nG1 X0 Y80.357\nG1 X0 Y82.143\nG1 X300 Y82.143\nG1 X300 Y83.929\nG1 X0 Y83.929\nG1 X0 Y85.714\nG1 X300 Y85.714\nG1 X300 Y87.5\nG1 X0 Y87.5\nG1 X0 Y89.286\nG1 X300 Y89.286\nG1 X300 Y91.071\nG1 X0 Y91.071\nG1 X0 Y92.857\nG1 X300 Y92.857\nG1 X300 Y94.643\nG1 X0 Y94.643\nG1 X0 Y96.429\nG1 X300 Y96.429\nG1 X300 Y98.214\nG1 X0 Y98.214\nG1 X0 Y100\nG1 X300 Y100\nG1 X300 Y101.786\nG1 X0 Y101.786\nG1 X0 Y103.571\nG1 X300 Y103.571\nG1 X300 Y105.357\nG1 X0 Y105.357\nG1 X0 Y107.143\nG1 X300 Y107.143\nG1 X300 Y108.929\nG1 X0 Y108.929\nG1 X0 Y110.714\nG1 X300 Y110.714\nG1 X300 Y112.5\nG1 X0 Y112.5\nG1 X0 Y114.286\nG1 X300 Y114.286\nG1 X300 Y116.071\nG1 X0 Y116.071\nG1 X0 Y117.857\nG1 X300 Y117.857\nG1 X300 Y119.643\nG1 X0 Y119.643\nG1 X0 Y121.429\nG1 X300 Y121.429\nG1 X300 Y123.214\nG1 X0 Y123.214\nG1 X0 Y125\nG1 X300 Y125\nG1 X300 Y126.786\nG1 X0 Y126.786\nG1 X0 Y128.571\nG1 X300 Y128.571\nG1 X300 Y130.357\nG1 X0 Y130.357\nG1 X0 Y132.143\nG1 X300 Y132.143\nG1 X300 Y133.929\nG1 X0 Y133.929\nG1 X0 Y135.714\nG1 X300 Y135.714\nG1 X300 Y137.5\nG1 X0 Y137.5\nG1 X0 Y139.286\nG1 X300 Y139.286\nG1 X300 Y141.071\nG1 X0 Y141.071\nG1 X0 Y142.857\nG1 X300 Y142.857\nG1 X300 Y144.643\nG1 X0 Y144.643\nG1 X0 Y146.429\nG1 X300 Y146.429\nG1 X300 Y148.214\nG1 X0 Y148.214\nG1 X0 Y150\nG1 X300 Y150\nG1 X300 Y151.786\nG1 X0 Y151.786\nG1 X0 Y153.571\nG1 X300 Y153.571\nG1 X300 Y155.357\nG1 X0 Y155.357\nG1 X0 Y157.143\nG1 X300 Y157.143\nG1 X300 Y158.929\nG1 X0 Y158.929\nG1 X0 Y160.714\nG1 X300 Y160.714\nG1 X300 Y162.5\nG1 X0 Y162.5\nG1 X0 Y164.286\nG1 X300 Y164.286\nG1 X300 Y166.071\nG1 X0 Y166.071\nG1 X0 Y167.857\nG1 X300 Y167.857\nG1 X300 Y169.643\nG1 X0 Y169.643\nG1 X0 Y171.429\nG1 X300 Y171.429\nG1 X300 Y173.214\nG1 X0 Y173.214\nG1 X0 Y175\nG1 X300 Y175\nG1 X300 Y176.786\nG1 X0 Y176.786\nG1 X0 Y178.571\nG1 X300 Y178.571\nG1 X300 Y180.357\nG1 X0 Y180.357\nG1 X0 Y182.143\nG1 X300 Y182.143\nG1 X300 Y183.929\nG1 X0 Y183.929\nG1 X0 Y185.714\nG1 X300 Y185.714\nG1 X300 Y187.5\nG1 X0 Y187.5\nG1 X0 Y189.286\nG1 X300 Y189.286\nG1 X300 Y191.071\nG1 X0 Y191.071\nG1 X0 Y192.857\nG1 X300 Y192.857\nG1 X300 Y194.643\nG1 X0 Y194.643\nG1 X0 Y196.429\nG1 X300 Y196.429\nG1 X300 Y198.214\nG1 X0 Y198.214\nG1 X0 Y200\nG1 X300 Y200\nG0 Z5\nG0 X0 Y0\nG1 Z-0.6 F200\nG1 X300 Y0 F900\nG1 X300 Y1.786\nG1 X0 Y1.786\nG1 X0 Y3.571\nG1 X300 Y3.571\nG1 X300 Y5.357\nG1 X0 Y5.357\nG1 X0 Y7.143\nG1 X300 Y7.143\nG1 X300 Y8.929\nG1 X0 Y8.929\nG1 X0 Y10.714\nG1 X300 Y10.714\nG1 X300 Y12.5\nG1 X0 Y12.5\nG1 X0 Y14.286\nG1 X300 Y14.286\nG1 X300 Y16.071\nG1 X0 Y16.071\nG1 X0 Y17.857\nG1 X300 Y17.857\nG1 X300 Y19.643\nG1 X0 Y19.643\nG1 X0 Y21.429\nG1 X300 Y21.429\nG1 X300 Y23.214\nG1 X0 Y23.214\nG1 X0 Y25\nG1 X300 Y25\nG1 X300 Y26.786\nG1 X0 Y26.786\nG1 X0 Y28.571\nG1 X300 Y28.571\nG1 X300 Y30.357\nG1 X0 Y30.357\nG1 X0 Y32.143\nG1 X300 Y32.143\nG1 X300 Y33.929\nG1 X0 Y33.929\nG1 X0 Y35.714\nG1 X300 Y35.714\nG1 X300 Y37.5\nG1 X0 Y37.5\nG1 X0 Y39.286\nG1 X300 Y39.286\nG1 X300 Y41.071\nG1 X0 Y41.071\nG1 X0 Y42.857\nG1 X300 Y42.857\nG1 X300 Y44.643\nG1 X0 Y44.643\nG1 X0 Y46.429\nG1 X300 Y46.429\nG1 X300 Y48.214\nG1 X0 Y48.214\nG1 X0 Y50\nG1 X300 Y50\nG1 X300 Y51.786\nG1 X0 Y51.786\nG1 X0 Y53.571\nG1 X300 Y53.571\nG1 X300 Y55.357\nG1 X0 Y55.357\nG1 X0 Y57.143\nG1 X300 Y57.143\nG1 X300 Y58.929\nG1 X0 Y58.929\nG1 X0 Y60.714\nG1 X300 Y60.714\nG1 X300 Y62.5\nG1 X0 Y62.5\nG1 X0 Y64.286\nG1 X300 Y64.286\nG1 X300 Y66.071\nG1 X0 Y66.071\nG1 X0 Y67.857\nG1 X300 Y67.857\nG1 X300 Y69.643\nG1 X0 Y69.643\nG1 X0 Y71.429\nG1 X300 Y71.429\nG1 X300 Y73.214\nG1 X0 Y73.214\nG1 X0 Y75\nG1 X300 Y75\nG1 X300 Y76.786\nG1 X0 Y76.786\nG1 X0 Y78.571\nG1 X300 Y78.571\nG1 X300 Y80.357\nG1 X0 Y80.357\nG1 X0 Y82.143\nG1 X300 Y82.143\nG1 X300 Y83.929\nG1 X0 Y83.929\nG1 X0 Y85.714\nG1 X300 Y85.714\nG1 X300 Y87.5\nG1 X0 Y87.5\nG1 X0 Y89.286\nG1 X300 Y89.286\nG1 X300 Y91.071\nG1 X0 Y91.071\nG1 X0 Y92.857\nG1 X300 Y92.857\nG1 X300 Y94.643\nG1 X0 Y94.643\nG1 X0 Y96.429\nG1 X300 Y96.429\nG1 X300 Y98.214\nG1 X0 Y98.214\nG1 X0 Y100\nG1 X300 Y100\nG1 X300 Y101.786\nG1 X0 Y101.786\nG1 X0 Y103.571\nG1 X300 Y103.571\nG1 X300 Y105.357\nG1 X0 Y105.357\nG1 X0 Y107.143\nG1 X300 Y107.143\nG1 X300 Y108.929\nG1 X0 Y108.929\nG1 X0 Y110.714\nG1 X300 Y110.714\nG1 X300 Y112.5\nG1 X0 Y112.5\nG1 X0 Y114.286\nG1 X300 Y114.286\nG1 X300 Y116.071\nG1 X0 Y116.071\nG1 X0 Y117.857\nG1 X300 Y117.857\nG1 X300 Y119.643\nG1 X0 Y119.643\nG1 X0 Y121.429\nG1 X300 Y121.429\nG1 X300 Y123.214\nG1 X0 Y123.214\nG1 X0 Y125\nG1 X300 Y125\nG1 X300 Y126.786\nG1 X0 Y126.786\nG1 X0 Y128.571\nG1 X300 Y128.571\nG1 X300 Y130.357\nG1 X0 Y130.357\nG1 X0 Y132.143\nG1 X300 Y132.143\nG1 X300 Y133.929\nG1 X0 Y133.929\nG1 X0 Y135.714\nG1 X300 Y135.714\nG1 X300 Y137.5\nG1 X0 Y137.5\nG1 X0 Y139.286\nG1 X300 Y139.286\nG1 X300 Y141.071\nG1 X0 Y141.071\nG1 X0 Y142.857\nG1 X300 Y142.857\nG1 X300 Y144.643\nG1 X0 Y144.643\nG1 X0 Y146.429\nG1 X300 Y146.429\nG1 X300 Y148.214\nG1 X0 Y148.214\nG1 X0 Y150\nG1 X300 Y150\nG1 X300 Y151.786\nG1 X0 Y151.786\nG1 X0 Y153.571\nG1 X300 Y153.571\nG1 X300 Y155.357\nG1 X0 Y155.357\nG1 X0 Y157.143\nG1 X300 Y157.143\nG1 X300 Y158.929\nG1 X0 Y158.929\nG1 X0 Y160.714\nG1 X300 Y160.714\nG1 X300 Y162.5\nG1 X0 Y162.5\nG1 X0 Y164.286\nG1 X300 Y164.286\nG1 X300 Y166.071\nG1 X0 Y166.071\nG1 X0 Y167.857\nG1 X300 Y167.857\nG1 X300 Y169.643\nG1 X0 Y169.643\nG1 X0 Y171.429\nG1 X300 Y171.429\nG1 X300 Y173.214\nG1 X0 Y173.214\nG1 X0 Y175\nG1 X300 Y175\nG1 X300 Y176.786\nG1 X0 Y176.786\nG1 X0 Y178.571\nG1 X300 Y178.571\nG1 X300 Y180.357\nG1 X0 Y180.357\nG1 X0 Y182.143\nG1 X300 Y182.143\nG1 X300 Y183.929\nG1 X0 Y183.929\nG1 X0 Y185.714\nG1 X300 Y185.714\nG1 X300 Y187.5\nG1 X0 Y187.5\nG1 X0 Y189.286\nG1 X300 Y189.286\nG1 X300 Y191.071\nG1 X0 Y191.071\nG1 X0 Y192.857\nG1 X300 Y192.857\nG1 X300 Y194.643\nG1 X0 Y194.643\nG1 X0 Y196.429\nG1 X300 Y196.429\nG1 X300 Y198.214\nG1 X0 Y198.214\nG1 X0 Y200\nG1 X300 Y200\nG0 Z5\nG0 X0 Y0\nG1 Z-0.75 F200\nG1 X300 Y0 F900\nG1 X300 Y1.786\nG1 X0 Y1.786\nG1 X0 Y3.571\nG1 X300 Y3.571\nG1 X300 Y5.357\nG1 X0 Y5.357\nG1 X0 Y7.143\nG1 X300 Y7.143\nG1 X300 Y8.929\nG1 X0 Y8.929\nG1 X0 Y10.714\nG1 X300 Y10.714\nG1 X300 Y12.5\nG1 X0 Y12.5\nG1 X0 Y14.286\nG1 X300 Y14.286\nG1 X300 Y16.071\nG1 X0 Y16.071\nG1 X0 Y17.857\nG1 X300 Y17.857\nG1 X300 Y19.643\nG1 X0 Y19.643\nG1 X0 Y21.429\nG1 X300 Y21.429\nG1 X300 Y23.214\nG1 X0 Y23.214\nG1 X0 Y25\nG1 X300 Y25\nG1 X300 Y26.786\nG1 X0 Y26.786\nG1 X0 Y28.571\nG1 X300 Y28.571\nG1 X300 Y30.357\nG1 X0 Y30.357\nG1 X0 Y32.143\nG1 X300 Y32.143\nG1 X300 Y33.929\nG1 X0 Y33.929\nG1 X0 Y35.714\nG1 X300 Y35.714\nG1 X300 Y37.5\nG1 X0 Y37.5\nG1 X0 Y39.286\nG1 X300 Y39.286\nG1 X300 Y41.071\nG1 X0 Y41.071\nG1 X0 Y42.857\nG1 X300 Y42.857\nG1 X300 Y44.643\nG1 X0 Y44.643\nG1 X0 Y46.429\nG1 X300 Y46.429\nG1 X300 Y48.214\nG1 X0 Y48.214\nG1 X0 Y50\nG1 X300 Y50\nG1 X300 Y51.786\nG1 X0 Y51.786\nG1 X0 Y53.571\nG1 X300 Y53.571\nG1 X300 Y55.357\nG1 X0 Y55.357\nG1 X0 Y57.143\nG1 X300 Y57.143\nG1 X300 Y58.929\nG1 X0 Y58.929\nG1 X0 Y60.714\nG1 X300 Y60.714\nG1 X300 Y62.5\nG1 X0 Y62.5\nG1 X0 Y64.286\nG1 X300 Y64.286\nG1 X300 Y66.071\nG1 X0 Y66.071\nG1 X0 Y67.857\nG1 X300 Y67.857\nG1 X300 Y69.643\nG1 X0 Y69.643\nG1 X0 Y71.429\nG1 X300 Y71.429\nG1 X300 Y73.214\nG1 X0 Y73.214\nG1 X0 Y75\nG1 X300 Y75\nG1 X300 Y76.786\nG1 X0 Y76.786\nG1 X0 Y78.571\nG1 X300 Y78.571\nG1 X300 Y80.357\nG1 X0 Y80.357\nG1 X0 Y82.143\nG1 X300 Y82.143\nG1 X300 Y83.929\nG1 X0 Y83.929\nG1 X0 Y85.714\nG1 X300 Y85.714\nG1 X300 Y87.5\nG1 X0 Y87.5\nG1 X0 Y89.286\nG1 X300 Y89.286\nG1 X300 Y91.071\nG1 X0 Y91.071\nG1 X0 Y92.857\nG1 X300 Y92.857\nG1 X300 Y94.643\nG1 X0 Y94.643\nG1 X0 Y96.429\nG1 X300 Y96.429\nG1 X300 Y98.214\nG1 X0 Y98.214\nG1 X0 Y100\nG1 X300 Y100\nG1 X300 Y101.786\nG1 X0 Y101.786\nG1 X0 Y103.571\nG1 X300 Y103.571\nG1 X300 Y105.357\nG1 X0 Y105.357\nG1 X0 Y107.143\nG1 X300 Y107.143\nG1 X300 Y108.929\nG1 X0 Y108.929\nG1 X0 Y110.714\nG1 X300 Y110.714\nG1 X300 Y112.5\nG1 X0 Y112.5\nG1 X0 Y114.286\nG1 X300 Y114.286\nG1 X300 Y116.071\nG1 X0 Y116.071\nG1 X0 Y117.857\nG1 X300 Y117.857\nG1 X300 Y119.643\nG1 X0 Y119.643\nG1 X0 Y121.429\nG1 X300 Y121.429\nG1 X300 Y123.214\nG1 X0 Y123.214\nG1 X0 Y125\nG1 X300 Y125\nG1 X300 Y126.786\nG1 X0 Y126.786\nG1 X0 Y128.571\nG1 X300 Y128.571\nG1 X300 Y130.357\nG1 X0 Y130.357\nG1 X0 Y132.143\nG1 X300 Y132.143\nG1 X300 Y133.929\nG1 X0 Y133.929\nG1 X0 Y135.714\nG1 X300 Y135.714\nG1 X300 Y137.5\nG1 X0 Y137.5\nG1 X0 Y139.286\nG1 X300 Y139.286\nG1 X300 Y141.071\nG1 X0 Y141.071\nG1 X0 Y142.857\nG1 X300 Y142.857\nG1 X300 Y144.643\nG1 X0 Y144.643\nG1 X0 Y146.429\nG1 X300 Y146.429\nG1 X300 Y148.214\nG1 X0 Y148.214\nG1 X0 Y150\nG1 X300 Y150\nG1 X300 Y151.786\nG1 X0 Y151.786\nG1 X0 Y153.571\nG1 X300 Y153.571\nG1 X300 Y155.357\nG1 X0 Y155.357\nG1 X0 Y157.143\nG1 X300 Y157.143\nG1 X300 Y158.929\nG1 X0 Y158.929\nG1 X0 Y160.714\nG1 X300 Y160.714\nG1 X300 Y162.5\nG1 X0 Y162.5\nG1 X0 Y164.286\nG1 X300 Y164.286\nG1 X300 Y166.071\nG1 X0 Y166.071\nG1 X0 Y167.857\nG1 X300 Y167.857\nG1 X300 Y169.643\nG1 X0 Y169.643\nG1 X0 Y171.429\nG1 X300 Y171.429\nG1 X300 Y173.214\nG1 X0 Y173.214\nG1 X0 Y175\nG1 X300 Y175\nG1 X300 Y176.786\nG1 X0 Y176.786\nG1 X0 Y178.571\nG1 X300 Y178.571\nG1 X300 Y180.357\nG1 X0 Y180.357\nG1 X0 Y182.143\nG1 X300 Y182.143\nG1 X300 Y183.929\nG1 X0 Y183.929\nG1 X0 Y185.714\nG1 X300 Y185.714\nG1 X300 Y187.5\nG1 X0 Y187.5\nG1 X0 Y189.286\nG1 X300 Y189.286\nG1 X300 Y191.071\nG1 X0 Y191.071\nG1 X0 Y192.857\nG1 X300 Y192.857\nG1 X300 Y194.643\nG1 X0 Y194.643\nG1 X0 Y196.429\nG1 X300 Y196.429\nG1 X300 Y198.214\nG1 X0 Y198.214\nG1 X0 Y200\nG1 X300 Y200\nG0 Z5\nG0 X0 Y0\nG1 Z-0.9 F200\nG1 X300 Y0 F900\nG1 X300 Y1.786\nG1 X0 Y1.786\nG1 X0 Y3.571\nG1 X300 Y3.571\nG1 X300 Y5.357\nG1 X0 Y5.357\nG1 X0 Y7.143\nG1 X300 Y7.143\nG1 X300 Y8.929\nG1 X0 Y8.929\nG1 X0 Y10.714\nG1 X300 Y10.714\nG1 X300 Y12.5\nG1 X0 Y12.5\nG1 X0 Y14.286\nG1 X300 Y14.286\nG1 X300 Y16.071\nG1 X0 Y16.071\nG1 X0 Y17.857\nG1 X300 Y17.857\nG1 X300 Y19.643\nG1 X0 Y19.643\nG1 X0 Y21.429\nG1 X300 Y21.429\nG1 X300 Y23.214\nG1 X0 Y23.214\nG1 X0 Y25\nG1 X300 Y25\nG1 X300 Y26.786\nG1 X0 Y26.786\nG1 X0 Y28.571\nG1 X300 Y28.571\nG1 X300 Y30.357\nG1 X0 Y30.357\nG1 X0 Y32.143\nG1 X300 Y32.143\nG1 X300 Y33.929\nG1 X0 Y33.929\nG1 X0 Y35.714\nG1 X300 Y35.714\nG1 X300 Y37.5\nG1 X0 Y37.5\nG1 X0 Y39.286\nG1 X300 Y39.286\nG1 X300 Y41.071\nG1 X0 Y41.071\nG1 X0 Y42.857\nG1 X300 Y42.857\nG1 X300 Y44.643\nG1 X0 Y44.643\nG1 X0 Y46.429\nG1 X300 Y46.429\nG1 X300 Y48.214\nG1 X0 Y48.214\nG1 X0 Y50\nG1 X300 Y50\nG1 X300 Y51.786\nG1 X0 Y51.786\nG1 X0 Y53.571\nG1 X300 Y53.571\nG1 X300 Y55.357\nG1 X0 Y55.357\nG1 X0 Y57.143\nG1 X300 Y57.143\nG1 X300 Y58.929\nG1 X0 Y58.929\nG1 X0 Y60.714\nG1 X300 Y60.714\nG1 X300 Y62.5\nG1 X0 Y62.5\nG1 X0 Y64.286\nG1 X300 Y64.286\nG1 X300 Y66.071\nG1 X0 Y66.071\nG1 X0 Y67.857\nG1 X300 Y67.857\nG1 X300 Y69.643\nG1 X0 Y69.643\nG1 X0 Y71.429\nG1 X300 Y71.429\nG1 X300 Y73.214\nG1 X0 Y73.214\nG1 X0 Y75\nG1 X300 Y75\nG1 X300 Y76.786\nG1 X0 Y76.786\nG1 X0 Y78.571\nG1 X300 Y78.571\nG1 X300 Y80.357\nG1 X0 Y80.357\nG1 X0 Y82.143\nG1 X300 Y82.143\nG1 X300 Y83.929\nG1 X0 Y83.929\nG1 X0 Y85.714\nG1 X300 Y85.714\nG1 X300 Y87.5\nG1 X0 Y87.5\nG1 X0 Y89.286\nG1 X300 Y89.286\nG1 X300 Y91.071\nG1 X0 Y91.071\nG1 X0 Y92.857\nG1 X300 Y92.857\nG1 X300 Y94.643\nG1 X0 Y94.643\nG1 X0 Y96.429\nG1 X300 Y96.429\nG1 X300 Y98.214\nG1 X0 Y98.214\nG1 X0 Y100\nG1 X300 Y100\nG1 X300 Y101.786\nG1 X0 Y101.786\nG1 X0 Y103.571\nG1 X300 Y103.571\nG1 X300 Y105.357\nG1 X0 Y105.357\nG1 X0 Y107.143\nG1 X300 Y107.143\nG1 X300 Y108.929\nG1 X0 Y108.929\nG1 X0 Y110.714\nG1 X300 Y110.714\nG1 X300 Y112.5\nG1 X0 Y112.5\nG1 X0 Y114.286\nG1 X300 Y114.286\nG1 X300 Y116.071\nG1 X0 Y116.071\nG1 X0 Y117.857\nG1 X300 Y117.857\nG1 X300 Y119.643\nG1 X0 Y119.643\nG1 X0 Y121.429\nG1 X300 Y121.429\nG1 X300 Y123.214\nG1 X0 Y123.214\nG1 X0 Y125\nG1 X300 Y125\nG1 X300 Y126.786\nG1 X0 Y126.786\nG1 X0 Y128.571\nG1 X300 Y128.571\nG1 X300 Y130.357\nG1 X0 Y130.357\nG1 X0 Y132.143\nG1 X300 Y132.143\nG1 X300 Y133.929\nG1 X0 Y133.929\nG1 X0 Y135.714\nG1 X300 Y135.714\nG1 X300 Y137.5\nG1 X0 Y137.5\nG1 X0 Y139.286\nG1 X300 Y139.286\nG1 X300 Y141.071\nG1 X0 Y141.071\nG1 X0 Y142.857\nG1 X300 Y142.857\nG1 X300 Y144.643\nG1 X0 Y144.643\nG1 X0 Y146.429\nG1 X300 Y146.429\nG1 X300 Y148.214\nG1 X0 Y148.214\nG1 X0 Y150\nG1 X300 Y150\nG1 X300 Y151.786\nG1 X0 Y151.786\nG1 X0 Y153.571\nG1 X300 Y153.571\nG1 X300 Y155.357\nG1 X0 Y155.357\nG1 X0 Y157.143\nG1 X300 Y157.143\nG1 X300 Y158.929\nG1 X0 Y158.929\nG1 X0 Y160.714\nG1 X300 Y160.714\nG1 X300 Y162.5\nG1 X0 Y162.5\nG1 X0 Y164.286\nG1 X300 Y164.286\nG1 X300 Y166.071\nG1 X0 Y166.071\nG1 X0 Y167.857\nG1 X300 Y167.857\nG1 X300 Y169.643\nG1 X0 Y169.643\nG1 X0 Y171.429\nG1 X300 Y171.429\nG1 X300 Y173.214\nG1 X0 Y173.214\nG1 X0 Y175\nG1 X300 Y175\nG1 X300 Y176.786\nG1 X0 Y176.786\nG1 X0 Y178.571\nG1 X300 Y178.571\nG1 X300 Y180.357\nG1 X0 Y180.357\nG1 X0 Y182.143\nG1 X300 Y182.143\nG1 X300 Y183.929\nG1 X0 Y183.929\nG1 X0 Y185.714\nG1 X300 Y185.714\nG1 X300 Y187.5\nG1 X0 Y187.5\nG1 X0 Y189.286\nG1 X300 Y189.286\nG1 X300 Y191.071\nG1 X0 Y191.071\nG1 X0 Y192.857\nG1 X300 Y192.857\nG1 X300 Y194.643\nG1 X0 Y194.643\nG1 X0 Y196.429\nG1 X300 Y196.429\nG1 X300 Y198.214\nG1 X0 Y198.214\nG1 X0 Y200\nG1 X300 Y200\nG0 Z5\nG0 X0 Y0\nG1 Z-1 F200\nG1 X300 Y0 F900\nG1 X300 Y1.786\nG1 X0 Y1.786\nG1 X0 Y3.571\nG1 X300 Y3.571\nG1 X300 Y5.357\nG1 X0 Y5.357\nG1 X0 Y7.143\nG1 X300 Y7.143\nG1 X300 Y8.929\nG1 X0 Y8.929\nG1 X0 Y10.714\nG1 X300 Y10.714\nG1 X300 Y12.5\nG1 X0 Y12.5\nG1 X0 Y14.286\nG1 X300 Y14.286\nG1 X300 Y16.071\nG1 X0 Y16.071\nG1 X0 Y17.857\nG1 X300 Y17.857\nG1 X300 Y19.643\nG1 X0 Y19.643\nG1 X0 Y21.429\nG1 X300 Y21.429\nG1 X300 Y23.214\nG1 X0 Y23.214\nG1 X0 Y25\nG1 X300 Y25\nG1 X300 Y26.786\nG1 X0 Y26.786\nG1 X0 Y28.571\nG1 X300 Y28.571\nG1 X300 Y30.357\nG1 X0 Y30.357\nG1 X0 Y32.143\nG1 X300 Y32.143\nG1 X300 Y33.929\nG1 X0 Y33.929\nG1 X0 Y35.714\nG1 X300 Y35.714\nG1 X300 Y37.5\nG1 X0 Y37.5\nG1 X0 Y39.286\nG1 X300 Y39.286\nG1 X300 Y41.071\nG1 X0 Y41.071\nG1 X0 Y42.857\nG1 X300 Y42.857\nG1 X300 Y44.643\nG1 X0 Y44.643\nG1 X0 Y46.429\nG1 X300 Y46.429\nG1 X300 Y48.214\nG1 X0 Y48.214\nG1 X0 Y50\nG1 X300 Y50\nG1 X300 Y51.786\nG1 X0 Y51.786\nG1 X0 Y53.571\nG1 X300 Y53.571\nG1 X300 Y55.357\nG1 X0 Y55.357\nG1 X0 Y57.143\nG1 X300 Y57.143\nG1 X300 Y58.929\nG1 X0 Y58.929\nG1 X0 Y60.714\nG1 X300 Y60.714\nG1 X300 Y62.5\nG1 X0 Y62.5\nG1 X0 Y64.286\nG1 X300 Y64.286\nG1 X300 Y66.071\nG1 X0 Y66.071\nG1 X0 Y67.857\nG1 X300 Y67.857\nG1 X300 Y69.643\nG1 X0 Y69.643\nG1 X0 Y71.429\nG1 X300 Y71.429\nG1 X300 Y73.214\nG1 X0 Y73.214\nG1 X0 Y75\nG1 X300 Y75\nG1 X300 Y76.786\nG1 X0 Y76.786\nG1 X0 Y78.571\nG1 X300 Y78.571\nG1 X300 Y80.357\nG1 X0 Y80.357\nG1 X0 Y82.143\nG1 X300 Y82.143\nG1 X300 Y83.929\nG1 X0 Y83.929\nG1 X0 Y85.714\nG1 X300 Y85.714\nG1 X300 Y87.5\nG1 X0 Y87.5\nG1 X0 Y89.286\nG1 X300 Y89.286\nG1 X300 Y91.071\nG1 X0 Y91.071\nG1 X0 Y92.857\nG1 X300 Y92.857\nG1 X300 Y94.643\nG1 X0 Y94.643\nG1 X0 Y96.429\nG1 X300 Y96.429\nG1 X300 Y98.214\nG1 X0 Y98.214\nG1 X0 Y100\nG1 X300 Y100\nG1 X300 Y101.786\nG1 X0 Y101.786\nG1 X0 Y103.571\nG1 X300 Y103.571\nG1 X300 Y105.357\nG1 X0 Y105.357\nG1 X0 Y107.143\nG1 X300 Y107.143\nG1 X300 Y108.929\nG1 X0 Y108.929\nG1 X0 Y110.714\nG1 X300 Y110.714\nG1 X300 Y112.5\nG1 X0 Y112.5\nG1 X0 Y114.286\nG1 X300 Y114.286\nG1 X300 Y116.071\nG1 X0 Y116.071\nG1 X0 Y117.857\nG1 X300 Y117.857\nG1 X300 Y119.643\nG1 X0 Y119.643\nG1 X0 Y121.429\nG1 X300 Y121.429\nG1 X300 Y123.214\nG1 X0 Y123.214\nG1 X0 Y125\nG1 X300 Y125\nG1 X300 Y126.786\nG1 X0 Y126.786\nG1 X0 Y128.571\nG1 X300 Y128.571\nG1 X300 Y130.357\nG1 X0 Y130.357\nG1 X0 Y132.143\nG1 X300 Y132.143\nG1 X300 Y133.929\nG1 X0 Y133.929\nG1 X0 Y135.714\nG1 X300 Y135.714\nG1 X300 Y137.5\nG1 X0 Y137.5\nG1 X0 Y139.286\nG1 X300 Y139.286\nG1 X300 Y141.071\nG1 X0 Y141.071\nG1 X0 Y142.857\nG1 X300 Y142.857\nG1 X300 Y144.643\nG1 X0 Y144.643\nG1 X0 Y146.429\nG1 X300 Y146.429\nG1 X300 Y148.214\nG1 X0 Y148.214\nG1 X0 Y150\nG1 X300 Y150\nG1 X300 Y151.786\nG1 X0 Y151.786\nG1 X0 Y153.571\nG1 X300 Y153.571\nG1 X300 Y155.357\nG1 X0 Y155.357\nG1 X0 Y157.143\nG1 X300 Y157.143\nG1 X300 Y158.929\nG1 X0 Y158.929\nG1 X0 Y160.714\nG1 X300 Y160.714\nG1 X300 Y162.5\nG1 X0 Y162.5\nG1 X0 Y164.286\nG1 X300 Y164.286\nG1 X300 Y166.071\nG1 X0 Y166.071\nG1 X0 Y167.857\nG1 X300 Y167.857\nG1 X300 Y169.643\nG1 X0 Y169.643\nG1 X0 Y171.429\nG1 X300 Y171.429\nG1 X300 Y173.214\nG1 X0 Y173.214\nG1 X0 Y175\nG1 X300 Y175\nG1 X300 Y176.786\nG1 X0 Y176.786\nG1 X0 Y178.571\nG1 X300 Y178.571\nG1 X300 Y180.357\nG1 X0 Y180.357\nG1 X0 Y182.143\nG1 X300 Y182.143\nG1 X300 Y183.929\nG1 X0 Y183.929\nG1 X0 Y185.714\nG1 X300 Y185.714\nG1 X300 Y187.5\nG1 X0 Y187.5\nG1 X0 Y189.286\nG1 X300 Y189.286\nG1 X300 Y191.071\nG1 X0 Y191.071\nG1 X0 Y192.857\nG1 X300 Y192.857\nG1 X300 Y194.643\nG1 X0 Y194.643\nG1 X0 Y196.429\nG1 X300 Y196.429\nG1 X300 Y198.214\nG1 X0 Y198.214\nG1 X0 Y200\nG1 X300 Y200\nG0 Z5\nM5 (spindle off)\nG0 X0 Y0 (park position)\nM30 (program end)\n",
+  "jobName": "Surface spoilboard 1 mm",
+  "loaded": "[Facing] Job loaded: surface spoilboard by 1 mm.",
+  "stored": "{\"depth\":1,\"over\":60,\"dir\":\"x\",\"toolId\":\"a2\"}"
+ },
+ {
+  "name": "invalid",
+  "lang": "en",
+  "settings": {
+   "cnc_craft_tool_library": "[{\"id\":\"a1\",\"name\":\"Flat 6 mm\",\"type\":\"endmill\",\"diameter\":6,\"flutes\":2,\"stepZ\":2,\"feedrate\":1500,\"rpm\":16000,\"plungeFeed\":400},{\"id\":\"a2\",\"name\":\"Flat 3 mm\",\"type\":\"endmill\",\"diameter\":3,\"flutes\":2,\"stepZ\":0.75,\"feedrate\":900,\"rpm\":20000,\"plungeFeed\":200},{\"id\":\"f1\",\"name\":\"Face mill 25 – Ü\",\"type\":\"facemill\",\"diameter\":25,\"flutes\":3,\"stepZ\":0.3,\"feedrate\":2500,\"rpm\":18000,\"plungeFeed\":null},{\"id\":\"f2\",\"name\":\"Face mill 40\",\"type\":\"facemill\",\"diameter\":40,\"flutes\":4,\"feedrate\":3000,\"wearOffset\":0.5},{\"id\":\"b1\",\"name\":\"Bull 10\",\"type\":\"bullnose\",\"diameter\":10,\"stepZ\":1.5,\"feedrate\":1200,\"rpm\":0}]"
+  },
+  "project": {
+   "format": "cnc-craft-project",
+   "version": 1,
+   "bed": {
+    "w": 300,
+    "h": 200
+   },
+   "shapes": [],
+   "machineMode": "mill"
+  },
+  "acts": [
+   [
+    "input",
+    "face-w",
+    "0"
+   ]
+  ],
+  "log": [],
+  "o": {
+   "x0": 0,
+   "y0": 0,
+   "w": 0,
+   "h": 200,
+   "depth": 0.5,
+   "stepZ": 0.5,
+   "over": 60,
+   "dir": "x",
+   "toolId": "f2",
+   "auto": true
+  },
+  "fieldTexts": [
+   "0",
+   "0",
+   "0",
+   "200",
+   "0.5",
+   "0.5",
+   "60"
+  ],
+  "toolLabels": [
+   "Flat 6 mm · Ø6 · End mill",
+   "Flat 3 mm · Ø3 · End mill",
+   "Face mill 25 – Ü · Ø25 · Face mill",
+   "Face mill 40 · Ø40 · Face mill",
+   "Bull 10 · Ø10 · Bull nose"
+  ],
+  "title": "Surface the spoilboard",
+  "steps": [
+   "Set X/Y zero at the bottom left of the bed, zero Z on the top of the spoilboard.",
+   "Load the job and mill it – best with your largest face mill, dust extraction on.",
+   "Then vacuum and check: if some spots were missed, surface again with a small removal."
+  ],
+  "info": "Check the values – area, removal and step down must be greater than 0.",
+  "warn": "",
+  "off": true,
+  "gcode": null,
+  "jobName": "Surface spoilboard 0.5 mm",
+  "loaded": "[Facing] Job loaded: surface spoilboard by 0.5 mm.",
+  "stored": "{\"depth\":0.5,\"over\":60,\"dir\":\"x\",\"toolId\":\"f2\"}"
+ },
+ {
+  "name": "invalid-text",
+  "lang": "en",
+  "settings": {
+   "cnc_craft_tool_library": "[{\"id\":\"a1\",\"name\":\"Flat 6 mm\",\"type\":\"endmill\",\"diameter\":6,\"flutes\":2,\"stepZ\":2,\"feedrate\":1500,\"rpm\":16000,\"plungeFeed\":400},{\"id\":\"a2\",\"name\":\"Flat 3 mm\",\"type\":\"endmill\",\"diameter\":3,\"flutes\":2,\"stepZ\":0.75,\"feedrate\":900,\"rpm\":20000,\"plungeFeed\":200},{\"id\":\"f1\",\"name\":\"Face mill 25 – Ü\",\"type\":\"facemill\",\"diameter\":25,\"flutes\":3,\"stepZ\":0.3,\"feedrate\":2500,\"rpm\":18000,\"plungeFeed\":null},{\"id\":\"f2\",\"name\":\"Face mill 40\",\"type\":\"facemill\",\"diameter\":40,\"flutes\":4,\"feedrate\":3000,\"wearOffset\":0.5},{\"id\":\"b1\",\"name\":\"Bull 10\",\"type\":\"bullnose\",\"diameter\":10,\"stepZ\":1.5,\"feedrate\":1200,\"rpm\":0}]"
+  },
+  "project": {
+   "format": "cnc-craft-project",
+   "version": 1,
+   "bed": {
+    "w": 300,
+    "h": 200
+   },
+   "shapes": [],
+   "machineMode": "mill"
+  },
+  "acts": [
+   [
+    "input",
+    "face-depth",
+    "abc"
+   ],
+   [
+    "input",
+    "face-h",
+    "-3"
+   ]
+  ],
+  "log": [],
+  "o": {
+   "x0": 0,
+   "y0": 0,
+   "w": 300,
+   "h": 200,
+   "depth": 0.5,
+   "stepZ": 0.5,
+   "over": 60,
+   "dir": "x",
+   "toolId": "f2",
+   "auto": true
+  },
+  "fieldTexts": [
+   "0",
+   "0",
+   "300",
+   "200",
+   "0.5",
+   "0.5",
+   "60"
+  ],
+  "toolLabels": [
+   "Flat 6 mm · Ø6 · End mill",
+   "Flat 3 mm · Ø3 · End mill",
+   "Face mill 25 – Ü · Ø25 · Face mill",
+   "Face mill 40 · Ø40 · Face mill",
+   "Bull 10 · Ø10 · Bull nose"
+  ],
+  "title": "Surface the spoilboard",
+  "steps": [
+   "Set X/Y zero at the bottom left of the bed, zero Z on the top of the spoilboard.",
+   "Load the job and mill it – best with your largest face mill, dust extraction on.",
+   "Then vacuum and check: if some spots were missed, surface again with a small removal."
+  ],
+  "info": "1 depth(s), 10 rows, approx. 1 min.",
+  "warn": "",
+  "off": false,
+  "gcode": "(CNC Craft - facing stock: 0.5 mm per side, area 300 x 200 mm)\n(tool: Face mill 40, diameter 40.0 mm)\nG21 (units mm)\nG90 (absolute positioning)\nG17\nG0 Z5.00 (safe height)\nM3 S12000 (spindle on, 12000 RPM)\nG4 P3 (let the spindle spin up)\nG0 Z5\nG0 X0 Y0\nG1 Z-0.5 F300\nG1 X300 Y0 F3000\nG1 X300 Y22.222\nG1 X0 Y22.222\nG1 X0 Y44.444\nG1 X300 Y44.444\nG1 X300 Y66.667\nG1 X0 Y66.667\nG1 X0 Y88.889\nG1 X300 Y88.889\nG1 X300 Y111.111\nG1 X0 Y111.111\nG1 X0 Y133.333\nG1 X300 Y133.333\nG1 X300 Y155.556\nG1 X0 Y155.556\nG1 X0 Y177.778\nG1 X300 Y177.778\nG1 X300 Y200\nG1 X0 Y200\nG0 Z5\nM5 (spindle off)\nG0 X0 Y0 (park position)\nM30 (program end)\n",
+  "jobName": "Surface spoilboard 0.5 mm",
+  "loaded": "[Facing] Job loaded: surface spoilboard by 0.5 mm.",
+  "stored": "{\"depth\":0.5,\"over\":60,\"dir\":\"x\",\"toolId\":\"f2\"}"
+ },
+ {
+  "name": "bull-rpm-zero-inverted",
+  "lang": "it",
+  "settings": {
+   "cnc_craft_tool_library": "[{\"id\":\"b1\",\"name\":\"Bull 10\",\"type\":\"bullnose\",\"diameter\":10,\"stepZ\":1.5,\"feedrate\":1200,\"rpm\":0}]",
+   "cnc_craft_spindle_invert": "1"
+  },
+  "project": {
+   "format": "cnc-craft-project",
+   "version": 1,
+   "bed": {
+    "w": 250,
+    "h": 250
+   },
+   "shapes": [],
+   "machineMode": "mill"
+  },
+  "log": [],
+  "o": {
+   "x0": 0,
+   "y0": 0,
+   "w": 250,
+   "h": 250,
+   "depth": 0.5,
+   "stepZ": 0.5,
+   "over": 60,
+   "dir": "x",
+   "toolId": "b1",
+   "auto": true
+  },
+  "fieldTexts": [
+   "0",
+   "0",
+   "250",
+   "250",
+   "0.5",
+   "0.5",
+   "60"
+  ],
+  "toolLabels": [
+   "Bull 10 · Ø10 · Fresa torica"
+  ],
+  "title": "Spianare il piano di sacrificio",
+  "steps": [
+   "Imposta lo zero X/Y in basso a sinistra del piano, azzera Z sulla superficie del piano di sacrificio.",
+   "Carica il job e fresa – meglio con la fresa a spianare più grande, aspirazione accesa.",
+   "Poi aspira e controlla: se restano punti non toccati, spiana di nuovo con poca asportazione."
+  ],
+  "info": "1 profondità, 43 righe, circa 9 min.",
+  "warn": "",
+  "off": false,
+  "gcode": "(CNC Craft - spianatura grezzo: 0.5 mm per lato, area 250 x 250 mm)\n(utensile: Bull 10, diametro 10.0 mm)\nG21 (unita mm)\nG90 (posizionamento assoluto)\nG17\nG0 Z5.00 (altezza di sicurezza)\nM4 S12000 (mandrino acceso, 12000 giri/min)\nG4 P3 (lasciare accelerare il mandrino)\nG0 Z5\nG0 X0 Y0\nG1 Z-0.5 F300\nG1 X250 Y0 F1200\nG1 X250 Y5.952\nG1 X0 Y5.952\nG1 X0 Y11.905\nG1 X250 Y11.905\nG1 X250 Y17.857\nG1 X0 Y17.857\nG1 X0 Y23.81\nG1 X250 Y23.81\nG1 X250 Y29.762\nG1 X0 Y29.762\nG1 X0 Y35.714\nG1 X250 Y35.714\nG1 X250 Y41.667\nG1 X0 Y41.667\nG1 X0 Y47.619\nG1 X250 Y47.619\nG1 X250 Y53.571\nG1 X0 Y53.571\nG1 X0 Y59.524\nG1 X250 Y59.524\nG1 X250 Y65.476\nG1 X0 Y65.476\nG1 X0 Y71.429\nG1 X250 Y71.429\nG1 X250 Y77.381\nG1 X0 Y77.381\nG1 X0 Y83.333\nG1 X250 Y83.333\nG1 X250 Y89.286\nG1 X0 Y89.286\nG1 X0 Y95.238\nG1 X250 Y95.238\nG1 X250 Y101.19\nG1 X0 Y101.19\nG1 X0 Y107.143\nG1 X250 Y107.143\nG1 X250 Y113.095\nG1 X0 Y113.095\nG1 X0 Y119.048\nG1 X250 Y119.048\nG1 X250 Y125\nG1 X0 Y125\nG1 X0 Y130.952\nG1 X250 Y130.952\nG1 X250 Y136.905\nG1 X0 Y136.905\nG1 X0 Y142.857\nG1 X250 Y142.857\nG1 X250 Y148.81\nG1 X0 Y148.81\nG1 X0 Y154.762\nG1 X250 Y154.762\nG1 X250 Y160.714\nG1 X0 Y160.714\nG1 X0 Y166.667\nG1 X250 Y166.667\nG1 X250 Y172.619\nG1 X0 Y172.619\nG1 X0 Y178.571\nG1 X250 Y178.571\nG1 X250 Y184.524\nG1 X0 Y184.524\nG1 X0 Y190.476\nG1 X250 Y190.476\nG1 X250 Y196.429\nG1 X0 Y196.429\nG1 X0 Y202.381\nG1 X250 Y202.381\nG1 X250 Y208.333\nG1 X0 Y208.333\nG1 X0 Y214.286\nG1 X250 Y214.286\nG1 X250 Y220.238\nG1 X0 Y220.238\nG1 X0 Y226.19\nG1 X250 Y226.19\nG1 X250 Y232.143\nG1 X0 Y232.143\nG1 X0 Y238.095\nG1 X250 Y238.095\nG1 X250 Y244.048\nG1 X0 Y244.048\nG1 X0 Y250\nG1 X250 Y250\nG0 Z5\nM5 (mandrino spento)\nG0 X0 Y0 (posizione di parcheggio)\nM30 (fine programma)\n",
+  "jobName": "Spianatura piano 0.5 mm",
+  "loaded": "[Spianatura] Job caricato: spianare il piano di 0.5 mm.",
+  "stored": "{\"depth\":0.5,\"over\":60,\"dir\":\"x\",\"toolId\":\"b1\"}"
+ },
+ {
+  "name": "laser-refused",
+  "lang": "en",
+  "settings": {
+   "cnc_craft_tool_library": "[{\"id\":\"a1\",\"name\":\"Flat 6 mm\",\"type\":\"endmill\",\"diameter\":6,\"flutes\":2,\"stepZ\":2,\"feedrate\":1500,\"rpm\":16000,\"plungeFeed\":400},{\"id\":\"a2\",\"name\":\"Flat 3 mm\",\"type\":\"endmill\",\"diameter\":3,\"flutes\":2,\"stepZ\":0.75,\"feedrate\":900,\"rpm\":20000,\"plungeFeed\":200},{\"id\":\"f1\",\"name\":\"Face mill 25 – Ü\",\"type\":\"facemill\",\"diameter\":25,\"flutes\":3,\"stepZ\":0.3,\"feedrate\":2500,\"rpm\":18000,\"plungeFeed\":null},{\"id\":\"f2\",\"name\":\"Face mill 40\",\"type\":\"facemill\",\"diameter\":40,\"flutes\":4,\"feedrate\":3000,\"wearOffset\":0.5},{\"id\":\"b1\",\"name\":\"Bull 10\",\"type\":\"bullnose\",\"diameter\":10,\"stepZ\":1.5,\"feedrate\":1200,\"rpm\":0}]"
+  },
+  "project": {
+   "format": "cnc-craft-project",
+   "version": 1,
+   "bed": {
+    "w": 300,
+    "h": 200
+   },
+   "shapes": [],
+   "machineMode": "laser"
+  },
+  "log": [
+   "[Facing] Surfacing the spoilboard only works in router mode."
+  ]
+ },
+ {
+  "name": "both-sides",
+  "lang": "en",
+  "settings": {
+   "cnc_craft_tool_library": "[{\"id\":\"a1\",\"name\":\"Flat 6 mm\",\"type\":\"endmill\",\"diameter\":6,\"flutes\":2,\"stepZ\":2,\"feedrate\":1500,\"rpm\":16000,\"plungeFeed\":400},{\"id\":\"a2\",\"name\":\"Flat 3 mm\",\"type\":\"endmill\",\"diameter\":3,\"flutes\":2,\"stepZ\":0.75,\"feedrate\":900,\"rpm\":20000,\"plungeFeed\":200},{\"id\":\"f1\",\"name\":\"Face mill 25 – Ü\",\"type\":\"facemill\",\"diameter\":25,\"flutes\":3,\"stepZ\":0.3,\"feedrate\":2500,\"rpm\":18000,\"plungeFeed\":null},{\"id\":\"f2\",\"name\":\"Face mill 40\",\"type\":\"facemill\",\"diameter\":40,\"flutes\":4,\"feedrate\":3000,\"wearOffset\":0.5},{\"id\":\"b1\",\"name\":\"Bull 10\",\"type\":\"bullnose\",\"diameter\":10,\"stepZ\":1.5,\"feedrate\":1200,\"rpm\":0}]"
+  },
+  "project": {
+   "format": "cnc-craft-project",
+   "version": 1,
+   "bed": {
+    "w": 300,
+    "h": 200
+   },
+   "shapes": [],
+   "machineMode": "mill"
+  },
+  "start": {
+   "x0": 10,
+   "y0": 20,
+   "w": 150,
+   "h": 90,
+   "thick": 18,
+   "height": 17,
+   "spoil": false
+  },
+  "log": [],
+  "o": {
+   "x0": 10,
+   "y0": 20,
+   "w": 150,
+   "h": 90,
+   "depth": 0.5,
+   "stepZ": 0.5,
+   "over": 60,
+   "dir": "x",
+   "toolId": "f2",
+   "auto": true
+  },
+  "fieldTexts": [
+   "10",
+   "20",
+   "150",
+   "90",
+   "0.5",
+   "0.5",
+   "60"
+  ],
+  "toolLabels": [
+   "Flat 6 mm · Ø6 · End mill",
+   "Flat 3 mm · Ø3 · End mill",
+   "Face mill 25 – Ü · Ø25 · Face mill",
+   "Face mill 40 · Ø40 · Face mill",
+   "Bull 10 · Ø10 · Bull nose"
+  ],
+  "title": "Face stock on both sides",
+  "steps": [
+   "Load the job, zero Z on the top surface and mill side 1.",
+   "Flip the plate (same corner against the stop), clamp it, zero Z on the new top surface.",
+   "Mill the same job again – side 2.",
+   "Then load the 3D job again (Z on the top surface). The material thickness has already been adjusted."
+  ],
+  "info": "1 depth(s), 5 rows, approx. 1 min per side. Material afterwards: 17 mm (before 18 mm).",
+  "warn": "",
+  "off": false,
+  "gcode": "(CNC Craft - facing stock: 0.5 mm per side, area 150 x 90 mm)\n(tool: Face mill 40, diameter 40.0 mm)\nG21 (units mm)\nG90 (absolute positioning)\nG17\nG0 Z5.00 (safe height)\nM3 S12000 (spindle on, 12000 RPM)\nG4 P3 (let the spindle spin up)\nG0 Z5\nG0 X-10.75 Y20\nG1 Z-0.5 F300\nG1 X180.75 Y20 F3000\nG1 X180.75 Y42.5\nG1 X-10.75 Y42.5\nG1 X-10.75 Y65\nG1 X180.75 Y65\nG1 X180.75 Y87.5\nG1 X-10.75 Y87.5\nG1 X-10.75 Y110\nG1 X180.75 Y110\nG0 Z5\nM5 (spindle off)\nG0 X0 Y0 (park position)\nM30 (program end)\n",
+  "jobName": "Facing 0.5 mm (both sides)",
+  "loaded": "[Facing] Job loaded: 0.5 mm per side. Mill side 1, flip, zero Z again, start once more.",
+  "stored": "{\"depth\":0.5,\"over\":60,\"dir\":\"x\",\"toolId\":\"f2\"}"
+ },
+ {
+  "name": "both-sides-thin-pl",
+  "lang": "pl",
+  "settings": {
+   "cnc_craft_tool_library": "[{\"id\":\"a1\",\"name\":\"Flat 6 mm\",\"type\":\"endmill\",\"diameter\":6,\"flutes\":2,\"stepZ\":2,\"feedrate\":1500,\"rpm\":16000,\"plungeFeed\":400},{\"id\":\"a2\",\"name\":\"Flat 3 mm\",\"type\":\"endmill\",\"diameter\":3,\"flutes\":2,\"stepZ\":0.75,\"feedrate\":900,\"rpm\":20000,\"plungeFeed\":200},{\"id\":\"f1\",\"name\":\"Face mill 25 – Ü\",\"type\":\"facemill\",\"diameter\":25,\"flutes\":3,\"stepZ\":0.3,\"feedrate\":2500,\"rpm\":18000,\"plungeFeed\":null},{\"id\":\"f2\",\"name\":\"Face mill 40\",\"type\":\"facemill\",\"diameter\":40,\"flutes\":4,\"feedrate\":3000,\"wearOffset\":0.5},{\"id\":\"b1\",\"name\":\"Bull 10\",\"type\":\"bullnose\",\"diameter\":10,\"stepZ\":1.5,\"feedrate\":1200,\"rpm\":0}]"
+  },
+  "project": {
+   "format": "cnc-craft-project",
+   "version": 1,
+   "bed": {
+    "w": 300,
+    "h": 200
+   },
+   "shapes": [],
+   "machineMode": "mill"
+  },
+  "start": {
+   "x0": 0,
+   "y0": 0,
+   "w": 80,
+   "h": 60,
+   "thick": 12,
+   "height": 0
+  },
+  "acts": [
+   [
+    "input",
+    "face-depth",
+    "2"
+   ]
+  ],
+  "log": [],
+  "o": {
+   "x0": 0,
+   "y0": 0,
+   "w": 80,
+   "h": 60,
+   "depth": 2,
+   "stepZ": 1.5,
+   "over": 60,
+   "dir": "x",
+   "toolId": "f2",
+   "auto": true
+  },
+  "fieldTexts": [
+   "0",
+   "0",
+   "80",
+   "60",
+   "2",
+   "1.5",
+   "60"
+  ],
+  "toolLabels": [
+   "Flat 6 mm · Ø6 · Frez walcowy",
+   "Flat 3 mm · Ø3 · Frez walcowy",
+   "Face mill 25 – Ü · Ø25 · Frez do planowania",
+   "Face mill 40 · Ø40 · Frez do planowania",
+   "Bull 10 · Ø10 · Frez toroidalny"
+  ],
+  "title": "Planowanie materiału z obu stron",
+  "steps": [
+   "Załaduj zadanie, wyzeruj Z na górnej powierzchni i frezuj stronę 1.",
+   "Odwróć płytę (ten sam róg przy oporze), zamocuj, wyzeruj Z na nowej górnej powierzchni.",
+   "Frezuj to samo zadanie jeszcze raz – strona 2.",
+   "Potem załaduj ponownie zadanie 3D (Z na górnej powierzchni). Grubość materiału jest już dopasowana."
+  ],
+  "info": "2 głębokość(i), 4 rzędów, ok. 1 min na stronę. Materiał potem: 8 mm (wcześniej 12 mm).",
+  "warn": "",
+  "off": false,
+  "gcode": "(CNC Craft - planowanie materialu: 2 mm na strone, obszar 80 x 60 mm)\n(narzedzie: Face mill 40, srednica 40.0 mm)\nG21 (jednostki mm)\nG90 (pozycjonowanie absolutne)\nG17\nG0 Z5.00 (wysokosc bezpieczna)\nM3 S12000 (wrzeciono wlaczone, 12000 obr/min)\nG4 P3 (rozpedzenie wrzeciona)\nG0 Z5\nG0 X-20.75 Y0\nG1 Z-1.5 F300\nG1 X100.75 Y0 F3000\nG1 X100.75 Y20\nG1 X-20.75 Y20\nG1 X-20.75 Y40\nG1 X100.75 Y40\nG1 X100.75 Y60\nG1 X-20.75 Y60\nG0 Z5\nG0 X-20.75 Y0\nG1 Z-2 F300\nG1 X100.75 Y0 F3000\nG1 X100.75 Y20\nG1 X-20.75 Y20\nG1 X-20.75 Y40\nG1 X100.75 Y40\nG1 X100.75 Y60\nG1 X-20.75 Y60\nG0 Z5\nM5 (wrzeciono wylaczone)\nG0 X0 Y0 (pozycja parkowania)\nM30 (koniec programu)\n",
+  "jobName": "Planowanie 2 mm (obie strony)",
+  "loaded": "[Planowanie] Zadanie załadowane: 2 mm na stronę. Frezuj stronę 1, odwróć, wyzeruj Z ponownie, uruchom jeszcze raz.",
+  "stored": "{\"depth\":2,\"over\":60,\"dir\":\"x\",\"toolId\":\"f2\"}"
+ }
+]
