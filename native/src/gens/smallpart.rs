@@ -71,9 +71,9 @@ pub struct Small {
     font: String,
 }
 
-/// Vorgabe-Text (der Anhänger hat einen, damit man die Gravur gleich sieht)
+/// Vorgabe-Text wie sp.rs der App (der Anhänger hat einen, damit man die Gravur gleich sieht)
 fn default_text(kind: &str) -> String {
-    if kind == "keychain" { "CNC Craft".into() } else { String::new() }
+    if kind == "keychain" { "Andreas".into() } else { String::new() }
 }
 
 fn defaults(fields: &[Field]) -> Vec<Val> {
@@ -151,20 +151,24 @@ impl Generator for Small {
     }
     fn load(&mut self, saved: &str) {
         let Ok(s) = serde_json::from_str::<Value>(saved) else { return };
-        // nur Werte der passenden Art übernehmen (matchDefaults), Zahlen dann in die Grenzen des Fensters (read())
+        // wie open_part_dialog der App: Startwert = gespeicherter Wert (Zahl oder Text), dann read(): Zahl in die Grenzen
+        // des Fensters, keine Zahl = Vorgabe; Haken: gespeichert und nicht `true` = aus. Auswahl nur aus der Liste (die App
+        // zeigte einen fremden Wert als leere Auswahl)
         for (f, v) in self.fields.iter().zip(self.vals.iter_mut()) {
             match (f.2, s.get(f.0)) {
                 (Ty::Num(_, lo, hi, _), Some(x)) => {
-                    if let Some(x) = x.as_f64().filter(|x| x.is_finite()) {
+                    let n = x.as_f64().or_else(|| x.as_str().and_then(|t| t.trim().parse::<f64>().ok()));
+                    if let Some(x) = n.filter(|x| x.is_finite()) {
                         *v = Val::N(x.clamp(lo, hi));
                     }
                 }
                 (Ty::Sel(_, list, _), Some(x)) => {
-                    if let Some(x) = x.as_str().filter(|x| list.contains(x)) {
-                        *v = Val::S(x.to_string());
+                    let t = x.as_str().map(String::from).or_else(|| x.as_f64().map(crate::jsmath::js_num));
+                    if let Some(x) = t.filter(|x| list.contains(&x.as_str())) {
+                        *v = Val::S(x);
                     }
                 }
-                (Ty::Check(_), Some(Value::Bool(b))) => *v = Val::B(*b),
+                (Ty::Check(_), Some(x)) => *v = Val::B(x == &Value::Bool(true)),
                 _ => {}
             }
         }
@@ -297,6 +301,122 @@ fn engraving(t: &Value, text_box: &Value, d: XY) -> Vec<Line> {
 mod tests {
     use super::*;
     use crate::texts::Texts;
+    use std::io::Read;
+
+    /// Fälle der App (tests/fixtures/smallparts-cases.json.gz: Werte und das, was smallPartsGen.ts gerechnet hat)
+    fn cases() -> Vec<Value> {
+        let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/smallparts-cases.json.gz");
+        let mut s = String::new();
+        flate2::read::GzDecoder::new(std::fs::File::open(p).unwrap()).read_to_string(&mut s).unwrap();
+        serde_json::from_str(&s).unwrap()
+    }
+
+    /// Zwilling: Werte des Falls ins Fenster, aufs Bett wie sp_place der App (rowLayout, toShapes ohne doppelten
+    /// Schlusspunkt, erster Ring außen, die übrigen innen) – Punkt für Punkt gleich, auf zwei Betten (eine Reihe / umgebrochen)
+    #[test]
+    fn same_parts_and_places_as_the_app() {
+        let tx = Texts::new("en");
+        let mut n = 0;
+        for c in cases() {
+            let name = c["name"].as_str().unwrap();
+            let kind: &'static str = match c["job"]["kind"].as_str().unwrap() {
+                "label" => "label",
+                "keychain" => "keychain",
+                _ => "frame",
+            };
+            let v = &c["job"]["v"];
+            let mut g = Small::new(kind);
+            g.text.clear();
+            g.load(&v.to_string());
+            // Werte außerhalb des Fensters (Lochgröße 0, Rand 4 mm) klemmt das Fenster wie read() der App
+            let inside = g.fields.iter().all(|f| match f.2 {
+                Ty::Num(_, lo, hi, _) => v[f.0].as_f64().is_some_and(|x| x >= lo && x <= hi),
+                _ => true,
+            });
+            if !inside {
+                let mut want = v.clone();
+                for f in &g.fields {
+                    if let Ty::Num(_, lo, hi, _) = f.2 {
+                        want[f.0] = json!(v[f.0].as_f64().unwrap().clamp(lo, hi));
+                    }
+                }
+                assert_eq!(g.values(), want, "{name}");
+                continue;
+            }
+            for (k, x) in v.as_object().unwrap() {
+                let got = &g.values()[k];
+                assert!(got == x || got.as_f64().is_some_and(|g| Some(g) == x.as_f64()), "{name}: {k}");
+            }
+            let want = &c["want"];
+            // was die App heute rechnet: smallparts.rs (wasm) mit den Werten des Fensters – Punkt für Punkt.
+            // Die Aufnahme stammt noch aus smallParts.ts; Rust weicht davon höchstens um 1e-9 ab (LOOSE, wie
+            // same_small_parts_as_typescript in src-tauri/src/smallparts.rs)
+            let now = build(&Job { kind: kind.to_string(), v: g.values() }).unwrap();
+            let cuts: Vec<Multi> = now["parts"].as_array().unwrap().iter().map(|p| serde_json::from_value(p["cut"].clone()).unwrap()).collect();
+            let rec: Vec<Multi> = want["parts"].as_array().unwrap().iter().map(|p| serde_json::from_value(p["cut"].clone()).unwrap()).collect();
+            assert_eq!(cuts.len(), rec.len(), "{name}");
+            for (a, b) in cuts.iter().flatten().flatten().zip(rec.iter().flatten().flatten()) {
+                assert_eq!(a.len(), b.len(), "{name}");
+                for (p, q) in a.iter().zip(b) {
+                    assert!((0..2).all(|k| (p[k] - q[k]).abs() <= 1e-9 * (1.0 + p[k].abs())), "{name}: {p:?} {q:?}");
+                }
+            }
+            for bed in [[400.0, 300.0], [200.0, 150.0]] {
+                let o = g.build(&Ctx { tx: &tx, bed, mode: "laser", tool_d: None });
+                assert_eq!(o.warn, want["warnings"].as_array().unwrap().iter().map(|k| tx.t(k.as_str().unwrap())).collect::<Vec<_>>(), "{name}");
+                assert_eq!(o.parts.len(), cuts.len(), "{name}");
+                // rowLayout unabhängig nachgerechnet (5 mm Abstand, 5 mm Rand)
+                let boxes: Vec<[f64; 4]> = cuts.iter().map(|m| m.iter().flat_map(|p| p[0].iter()).fold([f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY], |b, q| [b[0].min(q[0]), b[1].min(q[1]), b[2].max(q[0]), b[3].max(q[1])])).collect();
+                let mut rows: Vec<(Vec<usize>, f64, f64)> = Vec::new();
+                for (i, b) in boxes.iter().enumerate() {
+                    let (w, h) = (b[2] - b[0], b[3] - b[1]);
+                    match rows.last_mut() {
+                        Some(r) if r.1 + 5.0 + w <= bed[0] - 10.0 => {
+                            r.0.push(i);
+                            r.1 += 5.0 + w;
+                            r.2 = r.2.max(h);
+                        }
+                        _ => rows.push((vec![i], w, h)),
+                    }
+                }
+                let total = rows.iter().map(|r| r.2).sum::<f64>() + 5.0 * (rows.len() as f64 - 1.0);
+                let mut top = if total <= bed[1] - 10.0 { (bed[1] + total) / 2.0 } else { 5.0 + total };
+                let mut d = vec![[0.0; 2]; boxes.len()];
+                for r in &rows {
+                    let mut x = f64::max(5.0, (bed[0] - r.1) / 2.0);
+                    for &i in &r.0 {
+                        let b = boxes[i];
+                        d[i] = [x - b[0], top - r.2 + (r.2 - (b[3] - b[1])) / 2.0 - b[1]];
+                        x += b[2] - b[0] + 5.0;
+                    }
+                    top -= r.2 + 5.0;
+                }
+                let mut seed = 3;
+                let shapes = crate::gens::place(&o, bed, Some("L"), "label", &mut seed);
+                let mut k = 0;
+                for (i, m) in cuts.iter().enumerate() {
+                    let gid = &shapes[k]["groupId"];
+                    for poly in m {
+                        for (j, ring) in poly.iter().enumerate() {
+                            let mut pts: Vec<XY> = ring.iter().map(|q| [(q[0] + d[i][0]) * crate::project::MM_TO_PX, (q[1] + d[i][1]) * crate::project::MM_TO_PX]).collect();
+                            if pts.len() > 1 && pts[0] == pts[pts.len() - 1] {
+                                pts.pop();
+                            }
+                            let s = &shapes[k];
+                            let got: Vec<XY> = s["points"].as_array().unwrap().iter().map(|q| [q["x"].as_f64().unwrap(), q["y"].as_f64().unwrap()]).collect();
+                            assert_eq!(got, pts, "{name} {bed:?} part {i} ring {j}");
+                            assert_eq!((s["millingMode"].as_str(), s["closed"].as_bool(), &s["groupId"]), (Some(if j == 0 { "outside" } else { "inside" }), Some(true), gid));
+                            assert_eq!(s["source"].as_str(), Some(tx.t(&format!("part.{kind}.title")).as_str()));
+                            k += 1;
+                        }
+                    }
+                }
+                assert_eq!(k, shapes.len(), "{name}");
+                n += 1;
+            }
+        }
+        assert_eq!(n, 52);
+    }
 
     fn ctx(tx: &Texts) -> Ctx<'_> {
         Ctx { tx, bed: [400.0, 300.0], mode: "laser", tool_d: None }

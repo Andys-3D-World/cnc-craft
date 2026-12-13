@@ -1,7 +1,7 @@
 //! TEILE UND EIGENE GENERATOREN – Fenster und „Aufs Bett“ wie src-ui/ownw.rs: die eingebauten Teile (Lochkreis,
 //! Riemenform … = `src-tauri/src/parts/*.txt`) und eigene Vorlagen laufen alle durch `parttpl::run`. Regler kommen aus der
 //! Vorlage. Eigene Vorlagen liegen hier im gespeicherten Wert des Generators (Anzahl und Länge begrenzt wie in der App).
-//! Nicht dabei: Vorlage aus einer Datei laden / in eine Datei sichern (.ccpart).
+//! „Aus Datei …“ / „Als Datei …“ wie openOwnDialog in src/editor/ventGen.ts (.ccpart, reiner Text).
 use super::{Ctx, Generator, Layout, Line, Out, Part};
 use crate::jsmath::to_fixed;
 use crate::parttpl::{self, Slider, PARTS};
@@ -57,7 +57,53 @@ fn label(tx: &Texts, s: &str) -> String {
     }
 }
 
+/// Vorschlag für den Dateinamen wie savePart in ventGen.ts: nur Buchstaben, Ziffern, Leerzeichen, „_“ und „-“
+fn file_name(name: &str) -> String {
+    let s: String = name.chars().filter(|c| c.is_alphanumeric() || matches!(c, ' ' | '_' | '-')).collect();
+    let s = s.trim();
+    format!("{}.ccpart", if s.is_empty() { "part" } else { s })
+}
+
+/// Vorlage aus einer Datei wie openPart in ventGen.ts: Name = Dateiname ohne Endung, Text als UTF-8.
+/// Zu lang (mehr als `MAX_TEXT` Bytes) = `Ok(None)` – dann gilt „tpl.tooLong“
+fn read_part(path: &std::path::Path) -> Result<Option<(String, String)>, String> {
+    let len = std::fs::metadata(path).map_err(|e| e.to_string())?.len();
+    if len > parttpl::MAX_TEXT as u64 {
+        return Ok(None);
+    }
+    let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+    if text.len() > parttpl::MAX_TEXT {
+        return Ok(None);
+    }
+    let file = path.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default();
+    let name = match file.rfind('.') {
+        Some(i) => file[..i].to_string(),
+        None => file,
+    };
+    Ok(Some((name, text)))
+}
+
 impl Own {
+    /// Vorlage aus der gewählten Datei übernehmen (neue, noch nicht gesicherte Vorlage)
+    fn from_file(&mut self, tx: &Texts, path: &std::path::Path) {
+        match read_part(path) {
+            Ok(Some((name, text))) => self.take(String::new(), text, short(&name)),
+            Ok(None) => self.msg = tx.t("tpl.tooLong"),
+            Err(e) => self.msg = tx.tv("tpl.fileBad", &[("e", e)]),
+        }
+    }
+    /// Vorlage als Datei schreiben
+    fn to_file(&mut self, tx: &Texts, path: &std::path::Path) {
+        self.msg = match std::fs::write(path, self.src.as_bytes()) {
+            Ok(()) => tx.tv("tpl.fileSaved", &[("f", path.display().to_string())]),
+            Err(e) => tx.tv("tpl.fileBad", &[("e", e.to_string())]),
+        };
+    }
+    /// Name für „Als Datei …“: eigener Name, sonst der Titel der Vorlage
+    fn file_suggestion(&self, tx: &Texts) -> String {
+        let n = short(&self.name);
+        file_name(&if n.is_empty() { label(tx, &self.run().title) } else { n })
+    }
     fn run(&self) -> parttpl::Out {
         parttpl::run(&self.src, &self.vals, &parttpl::line_font)
     }
@@ -219,6 +265,11 @@ impl Generator for Own {
                 self.take(String::new(), STARTER.to_string(), String::new());
                 self.edit = true;
             }
+            if ui.button(tx.t("tpl.fileOpen")).clicked() {
+                if let Some(p) = rfd::FileDialog::new().add_filter("CNC Craft", &["ccpart", "txt"]).pick_file() {
+                    self.from_file(tx, &p);
+                }
+            }
         });
         ui.end_row();
         if self.edit {
@@ -231,6 +282,11 @@ impl Generator for Own {
                 ui.add(egui::TextEdit::singleline(&mut self.name).hint_text(tx.t("tpl.name")).char_limit(MAX_NAME).desired_width(110.0));
                 if ui.button(tx.t("tpl.save")).clicked() {
                     self.save_own(tx);
+                }
+                if ui.button(tx.t("tpl.fileSave")).clicked() {
+                    if let Some(p) = rfd::FileDialog::new().add_filter("CNC Craft", &["ccpart", "txt"]).set_file_name(self.file_suggestion(tx)).save_file() {
+                        self.to_file(tx, &p);
+                    }
                 }
                 if self.sel.starts_with("o:") && ui.button(tx.t("tpl.delete")).clicked() {
                     if let Some(n) = self.sel.strip_prefix("o:").map(String::from) {
@@ -325,6 +381,37 @@ mod tests {
         let o = h.build(&ctx(&tx));
         let x = o.parts[0].lines.last().unwrap().pts.iter().map(|p| p[0]).fold([f64::MAX, f64::MIN], |b, x| [b[0].min(x), b[1].max(x)]);
         assert!((x[1] - x[0] - 120.0).abs() < 1e-9, "{x:?}");
+    }
+
+    #[test]
+    fn templates_go_to_a_file_and_come_back() {
+        let tx = Texts::new("en");
+        assert_eq!(file_name("Mein Teil: v2/a"), "Mein Teil v2a.ccpart");
+        assert_eq!(file_name(" ?! "), "part.ccpart");
+        assert_eq!(file_name("Größe_1-b"), "Größe_1-b.ccpart");
+        let dir = std::env::temp_dir().join(format!("cnc-native-own-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut g = Own::default();
+        g.take(String::new(), STARTER.to_string(), "Platte".into());
+        assert_eq!(g.file_suggestion(&tx), "Platte.ccpart");
+        let p = dir.join("Platte.v1.ccpart");
+        g.to_file(&tx, &p);
+        assert!(g.msg.starts_with("Saved: "), "{}", g.msg);
+        let mut h = Own::default();
+        h.from_file(&tx, &p);
+        assert_eq!((h.sel.as_str(), h.name.as_str(), h.src.as_str()), ("", "Platte.v1", STARTER));
+        assert!(h.build(&ctx(&tx)).ok());
+        // zu lang: Hinweis, nichts übernommen
+        let big = dir.join("big.ccpart");
+        std::fs::write(&big, "x".repeat(parttpl::MAX_TEXT + 1)).unwrap();
+        h.from_file(&tx, &big);
+        assert_eq!((h.msg.as_str(), h.name.as_str()), (tx.t("tpl.tooLong").as_str(), "Platte.v1"));
+        // fehlt: Fehlermeldung
+        h.from_file(&tx, &dir.join("gone.ccpart"));
+        assert!(h.msg.starts_with("The file didn't work"), "{}", h.msg);
+        // eingebautes Teil ohne Namen: Titel der Vorlage
+        assert!(Own::default().file_suggestion(&tx).ends_with(".ccpart"));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

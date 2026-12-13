@@ -26,6 +26,7 @@ pub mod letter_topper;
 pub mod look;
 pub mod mandala;
 pub mod orn;
+pub mod presets;
 pub mod name_gen;
 pub mod own;
 pub mod puzzle;
@@ -477,6 +478,8 @@ pub struct GenWin {
     fill: Option<String>,
     /// Bilder der Vorschau als Textur (Zeiger des Bilds, Textur)
     pic_tex: Vec<(usize, egui::TextureHandle)>,
+    /// Leiste „Vorlagen“ (presets.rs)
+    presets: presets::Presets,
 }
 
 impl GenWin {
@@ -488,7 +491,8 @@ impl GenWin {
                 g.load(&s);
             }
         }
-        GenWin { gens, open: None, cache: None, scene: None, stored: Vec::new(), no_z: false, fill: None, pic_tex: Vec::new() }
+        let presets = presets::Presets::load(saved(presets::STORE_KEY));
+        GenWin { gens, open: None, cache: None, scene: None, stored: Vec::new(), no_z: false, fill: None, pic_tex: Vec::new(), presets }
     }
 
     /// Maschine ohne Z-Strecke? (main.rs vor jedem Bild, aus `$132` der Verbindung)
@@ -592,6 +596,18 @@ impl GenWin {
             });
             ui.separator();
             ui.horizontal(|ui| {
+                // Vorlagen (nicht bei „Teile und eigene Generatoren“: dort sind Vorlagen die eigenen Generatoren)
+                if self.gens[i].key() != "own" {
+                    let (apply, changed) = self.presets.bar(ui, tx, self.gens[i].key(), &self.gens[i].save());
+                    if let Some(v) = apply {
+                        self.gens[i].load(&v);
+                    }
+                    if changed {
+                        self.stored.retain(|(k, _)| *k != presets::STORE_KEY);
+                        self.stored.push((presets::STORE_KEY, self.presets.to_text()));
+                    }
+                    ui.separator();
+                }
                 let out = self.result(i, c);
                 if ui.add_enabled(out.ok(), egui::Button::new(format!("✓ {}", tx.t(self.gens[i].place_key())))).clicked() {
                     placed = Some(match self.gens[i].own_place(c) {
