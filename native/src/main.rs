@@ -641,6 +641,11 @@ mod probetab;
 // Werkzeugwechsel während eines Jobs (tcio.rs Ablauf, tctab.rs Fenster und Einstellungen)
 mod tcio;
 mod tctab;
+// Paket B4: feste Spannplätze (places.rs der App, placeswin.rs)
+#[path = "../../src-tauri/src/places.rs"]
+#[allow(dead_code)]
+mod places;
+mod placeswin;
 #[path = "../../src-wasm/toolnote.rs"]
 #[allow(dead_code)]
 mod toolnote;
@@ -813,6 +818,8 @@ struct App {
     /// Paket A9b: verknüpfte Kopien, mm/Zoll, Neu-Importieren (a9b.rs)
     a9b: a9b::A9b,
     nest_win: Option<nestwin::NestWin>,
+    /// feste Spannplätze (placeswin.rs)
+    places: placeswin::PlacesUi,
 }
 
 impl App {
@@ -873,6 +880,7 @@ impl App {
             a9: a9::A9::default(),
             a9b: a9b::A9b::new(),
             nest_win: None,
+            places: placeswin::PlacesUi::default(),
         };
         app.dt_init();
         app.prog_load();
@@ -1183,6 +1191,7 @@ impl eframe::App for App {
         self.a9_windows(&ctx);
         self.a9b_windows(&ctx);
         self.a11b_windows(&ctx);
+        self.places_windows(&ctx);
         self.gpu_window(&ctx);
         self.mw_window(&ctx);
         // Start in Vorbereitung: Antwort auf $$ abwarten, Checkliste zeigen (run.rs, runui.rs)

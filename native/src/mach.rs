@@ -205,6 +205,11 @@ impl Link {
         self.stops.fetch_add(1, Ordering::SeqCst);
     }
 
+    /// Stand der Referenzfahrt (homeState der App)
+    pub fn home_state(&self) -> Home {
+        self.home.get()
+    }
+
     /// Lage nach einem Alarm unsicher (homeState "lost")
     pub fn home_lost(&self) -> bool {
         self.home.get() == Home::Lost
