@@ -58,8 +58,8 @@ const EDIT: Board = &[
     ("paths", ACCENT, &["joinLines", "explode", "textOnPath", "simplify", "perforate", "stencilBridge", "dedupe", "cutStart", "reverseDir"]),
 ];
 /// Befehle, die das Probestück schon kann
-const WORKING: [&str; 16] =
-    ["importFile", "openProject", "saveProject", "gear", "rotateLeft", "rotateRight", "mirrorH", "mirrorV", "alignLeft", "alignCenterH", "alignRight", "alignTop", "alignCenterV", "alignBottom", "line", "rect"];
+const WORKING: [&str; 17] =
+    ["importFile", "openProject", "saveProject", "exportVector", "gear", "rotateLeft", "rotateRight", "mirrorH", "mirrorV", "alignLeft", "alignCenterH", "alignRight", "alignTop", "alignCenterV", "alignBottom", "line", "rect"];
 const WORKING_TOOLS: [&str; 5] = ["line", "rect", "circle", "ellipse", "text"];
 
 /// Bahn-Arten im rechten Feld: Wert, Text, Hinweis, Zeichen
@@ -384,8 +384,12 @@ impl App {
             if h - dy < 370.0 {
                 continue; // Fenster zu niedrig: nicht über die oberen Knöpfe legen
             }
-            let resp = theme::icon_button(ui, &mut self.icons, Look::Strip, at(h - dy), icon, 20.0, false, false, None);
-            resp.on_hover_text(self.not_yet(tip));
+            // dieselben Abläufe wie die Knöpfe im Reiter „Auftrag“ (jobwins.rs)
+            let resp = theme::icon_button(ui, &mut self.icons, Look::Strip, at(h - dy), icon, 20.0, false, true, None);
+            if resp.on_hover_text(self.tx.t(tip)).clicked() {
+                let ctx = ui.ctx().clone();
+                self.strip_job(&ctx, icon);
+            }
         }
     }
 
@@ -469,6 +473,7 @@ impl App {
             "importFile" => self.import_dialog(),
             "openProject" => self.open_dialog(),
             "saveProject" => self.save_as(),
+            "exportVector" => self.jw.export = true,
             "gear" => self.gear.open = true,
             "undo" => {
                 if self.ed.undo(&mut self.project) {

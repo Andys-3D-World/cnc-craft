@@ -101,8 +101,7 @@ pub fn fingerprint(p: &Project) -> String {
 pub struct Loaded {
     /// Kennung dieses Ladens (jedes Laden eine neue)
     pub id: u64,
-    /// Name wie in der App („aktuelle Zeichnung“); liest bisher nur, wer sich an `on_job_loaded` hängt
-    #[allow(dead_code)]
+    /// Name wie in der App („aktuelle Zeichnung“ oder der Dateiname; das Einrichteblatt zeigt ihn)
     pub name: String,
     /// Maschinen-Art, für die er gemacht ist (mill, laser, plasma)
     pub mode: String,
@@ -110,8 +109,15 @@ pub struct Loaded {
     pub lines: Vec<String>,
     /// was gesendet wird: Bohrzyklen in G0/G1 umgewandelt (cycles.rs), sonst dieselben Zeilen
     pub send: Vec<String>,
-    /// Zeichnung beim Laden (fingerprint)
+    /// Zeichnung beim Laden (fingerprint); leer = aus einer Datei geladen (gehört zu keiner Zeichnung)
     pub print: String,
+}
+
+impl Loaded {
+    /// Zeichnung seit dem Laden geändert? Ein Job aus einer Datei ist es nie (okToStart der App prüft nur gebaute Jobs)
+    pub fn stale(&self, print: &str) -> bool {
+        !self.print.is_empty() && self.print != print
+    }
 }
 
 /// Was zum Laden gehört
@@ -591,7 +597,7 @@ impl Runner {
         if self.pending.is_some() {
             return vec![];
         }
-        let stale = self.job.as_ref().is_some_and(|j| j.print != print);
+        let stale = self.job.as_ref().is_some_and(|j| j.stale(print));
         if let Verdict::Refuse(l) = before_limits(&Facts::of(link, self.job.as_ref(), stale, None), tx) {
             return l;
         }
@@ -636,7 +642,7 @@ impl Runner {
     /// Einstellungen gelesen: Schritte 1–11 mit den frischen Werten, dann die Liste oder gleich senden
     fn after_read(&mut self, link: &mut Link, p: Pending, print: &str, tx: &Texts) -> Vec<String> {
         let Some(job) = self.job.as_ref().filter(|j| j.id == p.job) else { return vec![] };
-        let stale = job.print != print;
+        let stale = job.stale(print);
         if let Verdict::Refuse(l) = before_limits(&Facts::of(link, Some(job), stale, Some(&link.settings)), tx) {
             return l;
         }
@@ -682,7 +688,7 @@ impl Runner {
         if link.stops() != epoch {
             return vec![tx.t("scl.cancelled")]; // inzwischen Stopp gedrückt: ein gestoppter Ablauf bleibt gestoppt
         }
-        let stale = job.print != print;
+        let stale = job.stale(print);
         if let Verdict::Refuse(l) = before_limits(&Facts::of(link, Some(job), stale, Some(&link.settings)), tx) {
             return l;
         }

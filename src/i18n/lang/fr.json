@@ -8766,5 +8766,9 @@
   "nat.img.broken": "Le fichier n’est pas une image lisible (PNG, JPG, BMP, GIF ou WebP).",
   "nat.rlf.preview": "Aperçu vu de dessus : clair = haut.",
   "nat.c3d.sim": "Simulation",
-  "nat.c3d.simTip": "Affiche le G-code dans la simulation. Rien n'est envoyé à la machine."
+  "nat.c3d.simTip": "Affiche le G-code dans la simulation. Rien n'est envoyé à la machine.",
+  "nat.exp.title": "Exporter le dessin",
+  "nat.sheet.printTip": "Ouvre la fiche dans ton navigateur web – imprime-la depuis celui-ci.",
+  "nat.sheet.twoSided": "La fiche de réglage pour le fraisage double face n'existe pas encore dans la version d'essai – ouvre-la dans CNC Craft.",
+  "nat.sheet.browserErr": "Impossible d'ouvrir le navigateur : {e}"
 }
