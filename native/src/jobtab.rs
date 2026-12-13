@@ -1,7 +1,8 @@
 //! REITER „AUFTRAG“ → „Ausgabe“ wie in der App (rp-cam in src-wasm/rightpanel.rs): was entsteht (Maschinen-Art, Formen),
 //! „G-Code speichern“ und die Hinweise des letzten Laufs. Den G-Code macht gcode.rs mit denselben Rechnungen wie die App;
 //! Speichern wie exportGcodeToFile in src/cam.ts (Hinweise in die Konsole, Dialog, Meldung gcw.saved).
-//! „Simulation“ zeigt den G-Code auf der Simulations-Seite (schickt nichts). Kosten, eigene Zeilen und G-Code laden sind noch grau.
+//! „Simulation“ zeigt den G-Code auf der Simulations-Seite (schickt nichts). Kosten (costwin.rs), eigene Zeilen
+//! (glineswin.rs), G-Code laden und Einrichteblatt (jobwins.rs, sheetwin.rs) öffnen ihre Fenster bzw. Dialoge.
 use crate::gcode::{self, Job};
 use crate::gcodeother;
 use crate::project::is_back;
@@ -59,7 +60,9 @@ impl App {
         }
         ui.add_space(4.0);
         let t = self.tx.t("cost.button");
-        row(ui, &mut self.icons, "cost", &t, false).on_hover_text(format!("{}\n\n{}", self.tx.t("cost.tip"), self.tx.t("nat.notYet")));
+        if row(ui, &mut self.icons, "cost", &t, true).on_hover_text(self.tx.t("cost.tip")).clicked() {
+            self.cost_open();
+        }
         ui.add_space(4.0);
         let t = self.tx.t("rp.saveGcode");
         if row(ui, &mut self.icons, "save", &t, true).on_hover_text(self.tx.t("rp.saveGcodeTip")).clicked() {
@@ -75,9 +78,18 @@ impl App {
             }
             ui.add_space(4.0);
         }
-        for (icon, key, tip) in [("puzzle", "glines.btn", "glines.tip"), ("open", "rp.loadGcode", "rp.loadGcodeTip")] {
+        for (icon, key, tip) in [("puzzle", "glines.btn", "glines.tip"), ("open", "rp.loadGcode", "rp.loadGcodeTip"), ("clipboard", "sheet.btn", "sheet.tip")] {
+            if mode == "lathe" && key == "sheet.btn" {
+                continue;
+            }
             let t = self.tx.t(key);
-            row(ui, &mut self.icons, icon, &t, false).on_hover_text(format!("{}\n\n{}", self.tx.t(tip), self.tx.t("nat.notYet")));
+            if row(ui, &mut self.icons, icon, &t, true).on_hover_text(self.tx.t(tip)).clicked() {
+                match icon {
+                    "puzzle" => self.glines_open(),
+                    "open" => self.load_gcode_file(),
+                    _ => self.sheet_open(),
+                }
+            }
             ui.add_space(4.0);
         }
 
@@ -91,6 +103,16 @@ impl App {
         ui.add_space(6.0);
         ui.label(egui::RichText::new(&shown.source).font(theme::font(9.1, W::Regular)).color(MUTED));
         ui.ctx().data_mut(|d| d.insert_temp(id, shown));
+    }
+
+    /// Knopf der linken Leiste: „G-Code speichern“ bzw. „Simulation“ wie im Reiter, Hinweise erscheinen dort
+    pub(crate) fn job_act(&mut self, ctx: &egui::Context, icon: &str) {
+        let shown = match icon {
+            "gcodeSave" => self.save_gcode(),
+            "simulate" => self.simulate_gcode(),
+            _ => return,
+        };
+        ctx.data_mut(|d| d.insert_temp(egui::Id::unique("nat-job-tab"), shown));
     }
 
     /// „G-Code speichern“ (exportGcodeToFile): Einstellungen der App neu lesen, G-Code machen, Hinweise in die Konsole,

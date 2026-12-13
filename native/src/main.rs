@@ -425,6 +425,22 @@ mod plotter;
 #[allow(dead_code)]
 mod plotset;
 
+// Reiter „Auftrag“: Kosten, eigene Zeilen, Einrichteblatt, Export (costwin.rs, glineswin.rs, sheetwin.rs, exportwin.rs)
+#[path = "../../src-tauri/src/setupsheet.rs"]
+#[allow(dead_code)]
+mod setupsheet;
+#[path = "../../src-tauri/src/sheetpage.rs"]
+#[allow(dead_code)]
+mod sheetpage;
+#[path = "../../src-tauri/src/vexport.rs"]
+#[allow(dead_code)]
+mod vexport;
+mod costwin;
+mod exportwin;
+mod glineswin;
+mod jobwins;
+mod sheetwin;
+
 mod edit;
 mod editcmd;
 mod editcmd2;
@@ -496,6 +512,7 @@ pub const KEYS: &[&str] = &[
     "nat.lib.note", "nat.lib.reset", "nat.lib.resetTip", "nat.lib.saveErr", "nat.setup.hwTip", "nat.setup.note",
     "nat.img.tooBig", "nat.img.broken",
     "nat.rlf.preview", "nat.c3d.sim", "nat.c3d.simTip",
+    "nat.exp.title", "nat.sheet.printTip", "nat.sheet.twoSided", "nat.sheet.browserErr",
 ];
 
 fn main() -> eframe::Result {
@@ -562,6 +579,8 @@ struct App {
     /// Bilder: Fenster (imgwin.rs) und gerasterte Bilder für die Zeichenfläche (imgview.rs)
     iw: imgwin::ImgWin,
     imgs: imgview::ImgCache,
+    /// Fenster aus dem Reiter „Auftrag“ (jobwins.rs)
+    jw: jobwins::JobWins,
 }
 
 impl App {
@@ -608,6 +627,7 @@ impl App {
             setup: setuptab::SetupTab::default(),
             iw: imgwin::ImgWin::default(),
             imgs: imgview::ImgCache::default(),
+            jw: jobwins::JobWins::default(),
         };
         if let Some(n) = std::env::var("CNC_NATIVE_BENCH").ok().and_then(|v| v.parse::<usize>().ok()) {
             app.bench_fill(n);
@@ -896,6 +916,7 @@ impl eframe::App for App {
         self.edit_windows(&ctx);
         self.text_ui(&ctx);
         self.image_windows(&ctx);
+        self.job_windows(&ctx);
         self.gpu_window(&ctx);
         // Start in Vorbereitung: Antwort auf $$ abwarten, Checkliste zeigen (run.rs, runui.rs)
         self.run_frame(&ctx);

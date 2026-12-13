@@ -1,0 +1,3806 @@
+[
+ {
+  "name": "mill-de",
+  "lang": "de",
+  "settings": {
+   "cnc_craft_tool_library": "[{\"id\":\"a1\",\"name\":\"Flat 6 mm\",\"type\":\"endmill\",\"diameter\":6,\"shankDia\":6,\"flutes\":2,\"stepZ\":2,\"feedrate\":1500,\"rpm\":16000,\"plungeFeed\":400,\"length\":22},{\"id\":\"a2\",\"name\":\"Flat 2 mm\",\"type\":\"endmill\",\"diameter\":2,\"shankDia\":3.175,\"flutes\":2,\"stepZ\":0.5,\"feedrate\":600,\"rpm\":20000,\"plungeFeed\":200},{\"id\":\"v1\",\"name\":\"V 90°\",\"type\":\"vbit\",\"diameter\":6,\"angle\":90,\"tipDia\":0.1,\"flutes\":1,\"stepZ\":1,\"feedrate\":800,\"rpm\":18000}]",
+   "cnc_craft_active_tool_id": "a1"
+  },
+  "project": {
+   "format": "cnc-craft-project",
+   "version": 1,
+   "bed": {
+    "w": 300,
+    "h": 200
+   },
+   "shapes": [
+    {
+     "id": "o1",
+     "type": "polyline",
+     "points": [
+      {
+       "x": 40,
+       "y": 40
+      },
+      {
+       "x": 280,
+       "y": 40
+      },
+      {
+       "x": 280,
+       "y": 180
+      },
+      {
+       "x": 40,
+       "y": 180
+      }
+     ],
+     "closed": true,
+     "x": 40,
+     "y": 40,
+     "w": 240,
+     "h": 140,
+     "rotation": 0,
+     "millingMode": "outside",
+     "millingDepth": -6,
+     "toolId": "a1",
+     "ops": [
+      {
+       "kind": "chamfer",
+       "toolId": "v1",
+       "depth": -1,
+       "chamferW": 1
+      }
+     ]
+    },
+    {
+     "id": "p1",
+     "type": "circle",
+     "x": 120,
+     "y": 110,
+     "w": 30,
+     "h": 30,
+     "rotation": 0,
+     "millingMode": "pocket",
+     "millingDepth": -3,
+     "toolId": "a2"
+    },
+    {
+     "id": "d1",
+     "type": "circle",
+     "x": 220,
+     "y": 80,
+     "w": 4,
+     "h": 4,
+     "rotation": 0,
+     "millingMode": "drill",
+     "millingDepth": -6
+    },
+    {
+     "id": "l1",
+     "type": "polyline",
+     "points": [
+      {
+       "x": 60,
+       "y": 160
+      },
+      {
+       "x": 260,
+       "y": 160
+      }
+     ],
+     "closed": false,
+     "x": 60,
+     "y": 160,
+     "w": 200,
+     "h": 0,
+     "rotation": 0,
+     "millingMode": "on-line",
+     "millingDepth": -1,
+     "toolId": "v1",
+     "groupId": "g1"
+    },
+    {
+     "id": "a1",
+     "type": "arc",
+     "x": 180,
+     "y": 120,
+     "w": 60,
+     "h": 0,
+     "midX": 210,
+     "midY": 144,
+     "rotation": 0,
+     "millingMode": "on-line",
+     "millingDepth": -1
+    },
+    {
+     "id": "z1",
+     "type": "polyline",
+     "points": [
+      {
+       "x": 0,
+       "y": 0
+      },
+      {
+       "x": 30,
+       "y": 0
+      },
+      {
+       "x": 30,
+       "y": 20
+      },
+      {
+       "x": 0,
+       "y": 20
+      }
+     ],
+     "closed": true,
+     "x": 0,
+     "y": 0,
+     "w": 30,
+     "h": 20,
+     "rotation": 0,
+     "millingMode": "outside",
+     "millingDepth": -2,
+     "keepOut": {
+      "height": 18,
+      "margin": 4
+     }
+    }
+   ],
+   "machineMode": "mill"
+  },
+  "costVals": [
+   {
+    "co-mrate": "3",
+    "co-mprice": "15",
+    "co-area": "parts",
+    "co-waste": "15",
+    "co-setup": "10",
+    "co-piece": "5",
+    "co-lrate": "20",
+    "co-extra": "0",
+    "co-qty": "1",
+    "co-markup": "30",
+    "co-cur": "€",
+    "co-tq0": "10",
+    "co-tm0": "25",
+    "co-tq1": "50",
+    "co-tm1": "20",
+    "co-tq2": "100",
+    "co-tm2": "15",
+    "co-mat": "",
+    "co-tiers": false
+   },
+   {
+    "co-mrate": "2,5",
+    "co-mprice": "40",
+    "co-area": "sheet",
+    "co-waste": "",
+    "co-setup": "5",
+    "co-piece": "x",
+    "co-lrate": "25",
+    "co-extra": "3.75",
+    "co-qty": "12.4",
+    "co-markup": "25",
+    "co-cur": "  US-Dollar ",
+    "co-tq0": "10",
+    "co-tm0": "15",
+    "co-tq1": "",
+    "co-tm1": "",
+    "co-tq2": "100",
+    "co-tm2": "5",
+    "co-mat": "",
+    "co-tiers": true
+   }
+  ],
+  "sel": [
+   0,
+   3
+  ],
+  "cost": {
+   "timeS": 725.1855202693653,
+   "none": null,
+   "parts": 0.0104,
+   "guess": "",
+   "init": {
+    "machineRate": 3,
+    "matPrice": 15,
+    "matArea": "parts",
+    "waste": 15,
+    "setupMin": 10,
+    "pieceMin": 5,
+    "laborRate": 20,
+    "extra": 0,
+    "qty": 1,
+    "markup": 30,
+    "currency": "€",
+    "prices": [],
+    "matName": "",
+    "tiersOn": false,
+    "tiers": [
+     {
+      "qty": 10,
+      "markup": 25
+     },
+     {
+      "qty": 50,
+      "markup": 20
+     },
+     {
+      "qty": 100,
+      "markup": 15
+     }
+    ]
+   },
+   "stock": {
+    "w": 300,
+    "h": 200,
+    "thick": 0
+   },
+   "runs": [
+    {
+     "vals": {
+      "co-mrate": "3",
+      "co-mprice": "15",
+      "co-area": "parts",
+      "co-waste": "15",
+      "co-setup": "10",
+      "co-piece": "5",
+      "co-lrate": "20",
+      "co-extra": "0",
+      "co-qty": "1",
+      "co-markup": "30",
+      "co-cur": "€",
+      "co-tq0": "10",
+      "co-tm0": "25",
+      "co-tq1": "50",
+      "co-tm1": "20",
+      "co-tq2": "100",
+      "co-tm2": "15",
+      "co-mat": "",
+      "co-tiers": false
+     },
+     "o": {
+      "machineRate": 3,
+      "matPrice": 15,
+      "matArea": "parts",
+      "waste": 15,
+      "setupMin": 10,
+      "pieceMin": 5,
+      "laborRate": 20,
+      "extra": 0,
+      "qty": 1,
+      "markup": 30,
+      "currency": "€",
+      "prices": [],
+      "matName": "",
+      "tiersOn": false,
+      "tiers": [
+       {
+        "qty": 10,
+        "markup": 25
+       },
+       {
+        "qty": 50,
+        "markup": 20
+       },
+       {
+        "qty": 100,
+        "markup": 15
+       }
+      ]
+     },
+     "area": 0.0104,
+     "r": {
+      "timeS": 725.1855202693653,
+      "areaM2": 0.011959999999999998,
+      "machine": 0.6043212668911377,
+      "material": 0.17939999999999998,
+      "labor": 5,
+      "extras": 0,
+      "total": 5.7837212668911375,
+      "perPiece": 5.7837212668911375,
+      "pricePiece": 7.518837646958479,
+      "priceTotal": 7.518837646958479,
+      "markup": 30,
+      "tier": false
+     },
+     "result": {
+      "items": [
+       {
+        "t": "row",
+        "k": "Maschinenzeit",
+        "v": "12 min 05 s",
+        "s": false
+       },
+       {
+        "t": "row",
+        "k": "Materialfläche",
+        "v": "0,012 m²",
+        "s": false
+       },
+       {
+        "t": "hr"
+       },
+       {
+        "t": "row",
+        "k": "Maschine",
+        "v": "0,60 €",
+        "s": false
+       },
+       {
+        "t": "row",
+        "k": "Material",
+        "v": "0,18 €",
+        "s": false
+       },
+       {
+        "t": "row",
+        "k": "Arbeit",
+        "v": "5,00 €",
+        "s": false
+       },
+       {
+        "t": "hr"
+       },
+       {
+        "t": "row",
+        "k": "Selbstkosten",
+        "v": "5,78 €",
+        "s": true
+       },
+       {
+        "t": "hr"
+       },
+       {
+        "t": "row",
+        "k": "Aufschlag",
+        "v": "30,00 %",
+        "s": false
+       },
+       {
+        "t": "green",
+        "rows": [
+         {
+          "t": "row",
+          "k": "Verkaufspreis pro Stück",
+          "v": "7,52 €",
+          "s": true
+         }
+        ]
+       },
+       {
+        "t": "row",
+        "k": "Gewinn",
+        "v": "1,74 €",
+        "s": false
+       }
+      ],
+      "csvRows": [
+       [
+        "Stückzahl",
+        1,
+        "Stk."
+       ],
+       [
+        "Maschinenzeit",
+        12.09,
+        "min"
+       ],
+       [
+        "Materialfläche",
+        0.01196,
+        "m²"
+       ],
+       [
+        "Maschine",
+        0.6,
+        "€"
+       ],
+       [
+        "Material",
+        0.18,
+        "€"
+       ],
+       [
+        "Arbeit",
+        5,
+        "€"
+       ],
+       [
+        "Extras",
+        0,
+        "€"
+       ],
+       [
+        "Selbstkosten",
+        5.78,
+        "€"
+       ],
+       [
+        "Selbstkosten pro Stück",
+        5.78,
+        "€"
+       ],
+       [
+        "Aufschlag",
+        30,
+        "%"
+       ],
+       [
+        "Verkaufspreis pro Stück",
+        7.52,
+        "€"
+       ],
+       [
+        "Verkaufspreis für 1 Stück",
+        7.52,
+        "€"
+       ],
+       [
+        "Gewinn",
+        1.74,
+        "€"
+       ]
+      ],
+      "text": "Kostenrechner – 1 Stk.\nMaschinenzeit: 12 min 05 s\nMaschine: 0,60 €\nMaterial: 0,18 €\nArbeit: 5,00 €\nSelbstkosten: 5,78 €\nVerkaufspreis pro Stück: 7,52 €"
+     },
+     "csv": "﻿Posten;Wert;Einheit\r\nStückzahl;1;Stk.\r\nMaschinenzeit;\"12,09\";min\r\nMaterialfläche;\"0,01196\";m²\r\nMaschine;\"0,6\";€\r\nMaterial;\"0,18\";€\r\nArbeit;5;€\r\nExtras;0;€\r\nSelbstkosten;\"5,78\";€\r\nSelbstkosten pro Stück;\"5,78\";€\r\nAufschlag;30;%\r\nVerkaufspreis pro Stück;\"7,52\";€\r\nVerkaufspreis für 1 Stück;\"7,52\";€\r\nGewinn;\"1,74\";€\r\n"
+    },
+    {
+     "vals": {
+      "co-mrate": "2,5",
+      "co-mprice": "40",
+      "co-area": "sheet",
+      "co-waste": "",
+      "co-setup": "5",
+      "co-piece": "x",
+      "co-lrate": "25",
+      "co-extra": "3.75",
+      "co-qty": "12.4",
+      "co-markup": "25",
+      "co-cur": "  US-Dollar ",
+      "co-tq0": "10",
+      "co-tm0": "15",
+      "co-tq1": "",
+      "co-tm1": "",
+      "co-tq2": "100",
+      "co-tm2": "5",
+      "co-mat": "",
+      "co-tiers": true
+     },
+     "o": {
+      "machineRate": 2,
+      "matPrice": 40,
+      "matArea": "sheet",
+      "waste": 15,
+      "setupMin": 5,
+      "pieceMin": 5,
+      "laborRate": 25,
+      "extra": 3.75,
+      "qty": 12,
+      "markup": 25,
+      "currency": "US-D",
+      "prices": [],
+      "matName": "",
+      "tiersOn": true,
+      "tiers": [
+       {
+        "qty": 10,
+        "markup": 15
+       },
+       {
+        "qty": 0,
+        "markup": 0
+       },
+       {
+        "qty": 100,
+        "markup": 5
+       }
+      ]
+     },
+     "area": 0.06,
+     "r": {
+      "timeS": 725.1855202693653,
+      "areaM2": 0.06899999999999999,
+      "machine": 4.834570135129102,
+      "material": 33.12,
+      "labor": 27.083333333333332,
+      "extras": 45,
+      "total": 110.03790346846243,
+      "perPiece": 9.169825289038537,
+      "pricePiece": 10.545299082394315,
+      "priceTotal": 126.54358898873178,
+      "markup": 15,
+      "tier": true
+     },
+     "result": {
+      "items": [
+       {
+        "t": "row",
+        "k": "Maschinenzeit",
+        "v": "12 min 05 s × 12",
+        "s": false
+       },
+       {
+        "t": "row",
+        "k": "Materialfläche",
+        "v": "0,069 m² × 12",
+        "s": false
+       },
+       {
+        "t": "hr"
+       },
+       {
+        "t": "row",
+        "k": "Maschine",
+        "v": "4,83 US-D",
+        "s": false
+       },
+       {
+        "t": "row",
+        "k": "Material",
+        "v": "33,12 US-D",
+        "s": false
+       },
+       {
+        "t": "row",
+        "k": "Arbeit",
+        "v": "27,08 US-D",
+        "s": false
+       },
+       {
+        "t": "row",
+        "k": "Extras",
+        "v": "45,00 US-D",
+        "s": false
+       },
+       {
+        "t": "hr"
+       },
+       {
+        "t": "row",
+        "k": "Selbstkosten",
+        "v": "110,04 US-D",
+        "s": true
+       },
+       {
+        "t": "row",
+        "k": "Selbstkosten pro Stück",
+        "v": "9,17 US-D",
+        "s": false
+       },
+       {
+        "t": "hr"
+       },
+       {
+        "t": "row",
+        "k": "Aufschlag (Mengenrabatt)",
+        "v": "15,00 %",
+        "s": false
+       },
+       {
+        "t": "green",
+        "rows": [
+         {
+          "t": "row",
+          "k": "Verkaufspreis pro Stück",
+          "v": "10,55 US-D",
+          "s": true
+         },
+         {
+          "t": "row",
+          "k": "Verkaufspreis für 12 Stück",
+          "v": "126,54 US-D",
+          "s": true
+         }
+        ]
+       },
+       {
+        "t": "row",
+        "k": "Gewinn",
+        "v": "16,51 US-D",
+        "s": false
+       }
+      ],
+      "csvRows": [
+       [
+        "Stückzahl",
+        12,
+        "Stk."
+       ],
+       [
+        "Maschinenzeit",
+        12.09,
+        "min"
+       ],
+       [
+        "Materialfläche",
+        0.069,
+        "m²"
+       ],
+       [
+        "Maschine",
+        4.83,
+        "US-D"
+       ],
+       [
+        "Material",
+        33.12,
+        "US-D"
+       ],
+       [
+        "Arbeit",
+        27.08,
+        "US-D"
+       ],
+       [
+        "Extras",
+        45,
+        "US-D"
+       ],
+       [
+        "Selbstkosten",
+        110.04,
+        "US-D"
+       ],
+       [
+        "Selbstkosten pro Stück",
+        9.17,
+        "US-D"
+       ],
+       [
+        "Aufschlag",
+        15,
+        "%"
+       ],
+       [
+        "Verkaufspreis pro Stück",
+        10.55,
+        "US-D"
+       ],
+       [
+        "Verkaufspreis für 12 Stück",
+        126.54,
+        "US-D"
+       ],
+       [
+        "Gewinn",
+        16.51,
+        "US-D"
+       ]
+      ],
+      "text": "Kostenrechner – 12 Stk.\nMaschinenzeit: 12 min 05 s\nMaschine: 4,83 US-D\nMaterial: 33,12 US-D\nArbeit: 27,08 US-D\nExtras: 45,00 US-D\nSelbstkosten: 110,04 US-D\nVerkaufspreis pro Stück: 10,55 US-D\nVerkaufspreis für 12 Stück: 126,54 US-D"
+     },
+     "csv": "﻿Posten;Wert;Einheit\r\nStückzahl;12;Stk.\r\nMaschinenzeit;\"12,09\";min\r\nMaterialfläche;\"0,069\";m²\r\nMaschine;\"4,83\";US-D\r\nMaterial;\"33,12\";US-D\r\nArbeit;\"27,08\";US-D\r\nExtras;45;US-D\r\nSelbstkosten;\"110,04\";US-D\r\nSelbstkosten pro Stück;\"9,17\";US-D\r\nAufschlag;15;%\r\nVerkaufspreis pro Stück;\"10,55\";US-D\r\nVerkaufspreis für 12 Stück;\"126,54\";US-D\r\nGewinn;\"16,51\";US-D\r\n"
+    }
+   ]
+  },
+  "export": {
+   "items": [
+    {
+     "layer": "outside",
+     "color": "#1e90ff",
+     "kind": "path",
+     "closed": true,
+     "pts": [
+      {
+       "x": 20,
+       "y": 20
+      },
+      {
+       "x": 140,
+       "y": 20
+      },
+      {
+       "x": 140,
+       "y": 90
+      },
+      {
+       "x": 20,
+       "y": 90
+      }
+     ]
+    },
+    {
+     "layer": "pocket",
+     "color": "#ff4d4d",
+     "kind": "circle",
+     "cx": 60,
+     "cy": 55,
+     "r": 15
+    },
+    {
+     "layer": "drill",
+     "color": "#7CFC00",
+     "kind": "circle",
+     "cx": 110,
+     "cy": 40,
+     "r": 2
+    },
+    {
+     "layer": "on-line",
+     "color": "#00ffcc",
+     "group": "g1",
+     "kind": "path",
+     "closed": false,
+     "pts": [
+      {
+       "x": 30,
+       "y": 80
+      },
+      {
+       "x": 130,
+       "y": 80
+      }
+     ]
+    },
+    {
+     "layer": "on-line",
+     "color": "#00ffcc",
+     "kind": "arc",
+     "cx": 105,
+     "cy": 56.625,
+     "r": 15.374999999999998,
+     "start": 2.920278211242002,
+     "sweep": -2.6989637688942105
+    }
+   ],
+   "selItems": [
+    {
+     "layer": "outside",
+     "color": "#1e90ff",
+     "kind": "path",
+     "closed": true,
+     "pts": [
+      {
+       "x": 20,
+       "y": 20
+      },
+      {
+       "x": 140,
+       "y": 20
+      },
+      {
+       "x": 140,
+       "y": 90
+      },
+      {
+       "x": 20,
+       "y": 90
+      }
+     ]
+    },
+    {
+     "layer": "on-line",
+     "color": "#00ffcc",
+     "group": "g1",
+     "kind": "path",
+     "closed": false,
+     "pts": [
+      {
+       "x": 30,
+       "y": 80
+      },
+      {
+       "x": 130,
+       "y": 80
+      }
+     ]
+    }
+   ],
+   "files": {
+    "sel.svg": {
+     "text": "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?>\n<!-- Created with CNC Craft -->\n<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" xmlns:inkscape=\"http://www.inkscape.org/namespaces/inkscape\" width=\"120mm\" height=\"70mm\" viewBox=\"0 0 120 70\" version=\"1.1\">\n  <g id=\"layer1\" inkscape:groupmode=\"layer\" inkscape:label=\"outside\" fill=\"none\" stroke=\"#1e90ff\" stroke-width=\"0.1\" stroke-linejoin=\"round\" stroke-linecap=\"round\">\n    <path d=\"M0 70 L120 70 L120 0 L0 0 Z\"/>\n  </g>\n  <g id=\"layer2\" inkscape:groupmode=\"layer\" inkscape:label=\"on-line\" fill=\"none\" stroke=\"#00ffcc\" stroke-width=\"0.1\" stroke-linejoin=\"round\" stroke-linecap=\"round\">\n    <g id=\"on-line-g1\">\n      <path d=\"M10 10 L110 10\"/>\n    </g>\n  </g>\n</svg>\n",
+     "log": [
+      "dialog Als SVG exportieren cnc-craft.svg",
+      "2 Objekte exportiert: /out/cnc-craft.svg"
+     ]
+    },
+    "sel.dxf": {
+     "text": "999\r\nCreated with CNC Craft\r\n0\r\nSECTION\r\n2\r\nHEADER\r\n9\r\n$ACADVER\r\n1\r\nAC1009\r\n9\r\n$INSUNITS\r\n70\r\n4\r\n9\r\n$MEASUREMENT\r\n70\r\n1\r\n9\r\n$EXTMIN\r\n10\r\n20\r\n20\r\n20\r\n30\r\n0\r\n9\r\n$EXTMAX\r\n10\r\n140\r\n20\r\n90\r\n30\r\n0\r\n0\r\nENDSEC\r\n0\r\nSECTION\r\n2\r\nTABLES\r\n0\r\nTABLE\r\n2\r\nLTYPE\r\n70\r\n1\r\n0\r\nLTYPE\r\n2\r\nCONTINUOUS\r\n70\r\n0\r\n3\r\nSolid line\r\n72\r\n65\r\n73\r\n0\r\n40\r\n0\r\n0\r\nENDTAB\r\n0\r\nTABLE\r\n2\r\nLAYER\r\n70\r\n3\r\n0\r\nLAYER\r\n2\r\n0\r\n70\r\n0\r\n62\r\n7\r\n6\r\nCONTINUOUS\r\n0\r\nLAYER\r\n2\r\nOUTSIDE\r\n70\r\n0\r\n62\r\n140\r\n6\r\nCONTINUOUS\r\n0\r\nLAYER\r\n2\r\nON-LINE\r\n70\r\n0\r\n62\r\n4\r\n6\r\nCONTINUOUS\r\n0\r\nENDTAB\r\n0\r\nENDSEC\r\n0\r\nSECTION\r\n2\r\nENTITIES\r\n0\r\nPOLYLINE\r\n8\r\nOUTSIDE\r\n66\r\n1\r\n10\r\n0\r\n20\r\n0\r\n30\r\n0\r\n70\r\n1\r\n0\r\nVERTEX\r\n8\r\nOUTSIDE\r\n10\r\n20\r\n20\r\n20\r\n30\r\n0\r\n0\r\nVERTEX\r\n8\r\nOUTSIDE\r\n10\r\n140\r\n20\r\n20\r\n30\r\n0\r\n0\r\nVERTEX\r\n8\r\nOUTSIDE\r\n10\r\n140\r\n20\r\n90\r\n30\r\n0\r\n0\r\nVERTEX\r\n8\r\nOUTSIDE\r\n10\r\n20\r\n20\r\n90\r\n30\r\n0\r\n0\r\nSEQEND\r\n8\r\nOUTSIDE\r\n0\r\nLINE\r\n8\r\nON-LINE\r\n10\r\n30\r\n20\r\n80\r\n30\r\n0\r\n11\r\n130\r\n21\r\n80\r\n31\r\n0\r\n0\r\nENDSEC\r\n0\r\nEOF\r\n",
+     "log": [
+      "dialog Als DXF exportieren cnc-craft.dxf",
+      "2 Objekte exportiert: /out/cnc-craft.dxf"
+     ]
+    },
+    "sel.pdf": {
+     "text": "%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 340.157 198.425] /Contents 4 0 R /Resources << >> >>\nendobj\n4 0 obj\n<< /Length 130 >>\nstream\n0.283 w 1 J 1 j\n0.118 0.565 1 RG\n0 0 m 340.157 0 l 340.157 198.425 l 0 198.425 l s\n0 1 0.8 RG\n28.346 170.079 m 311.811 170.079 l S\nendstream\nendobj\n5 0 obj\n<< /Producer (CNC Craft) >>\nendobj\nxref\n0 6\n0000000000 65535 f \n0000000009 00000 n \n0000000058 00000 n \n0000000115 00000 n \n0000000227 00000 n \n0000000408 00000 n \ntrailer\n<< /Size 6 /Root 1 0 R /Info 5 0 R >>\nstartxref\n451\n%%EOF\n",
+     "log": [
+      "dialog Als PDF exportieren cnc-craft.pdf",
+      "2 Objekte exportiert: /out/cnc-craft.pdf"
+     ]
+    },
+    "sel.plt": {
+     "text": "IN;\nPA;\nSP1;\nPU0,0;\nPD4800,0,4800,2800,0,2800,0,0;\nSP2;\nPU400,2400;\nPD4400,2400;\nPU;\nSP0;\n",
+     "log": [
+      "dialog Als PLT / HPGL exportieren cnc-craft.plt",
+      "2 Objekte exportiert: /out/cnc-craft.plt"
+     ]
+    },
+    "all.svg": {
+     "text": "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?>\n<!-- Created with CNC Craft -->\n<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" xmlns:inkscape=\"http://www.inkscape.org/namespaces/inkscape\" width=\"120mm\" height=\"70mm\" viewBox=\"0 0 120 70\" version=\"1.1\">\n  <g id=\"layer1\" inkscape:groupmode=\"layer\" inkscape:label=\"outside\" fill=\"none\" stroke=\"#1e90ff\" stroke-width=\"0.1\" stroke-linejoin=\"round\" stroke-linecap=\"round\">\n    <path d=\"M0 70 L120 70 L120 0 L0 0 Z\"/>\n  </g>\n  <g id=\"layer2\" inkscape:groupmode=\"layer\" inkscape:label=\"pocket\" fill=\"none\" stroke=\"#ff4d4d\" stroke-width=\"0.1\" stroke-linejoin=\"round\" stroke-linecap=\"round\">\n    <circle cx=\"40\" cy=\"35\" r=\"15\"/>\n  </g>\n  <g id=\"layer3\" inkscape:groupmode=\"layer\" inkscape:label=\"drill\" fill=\"none\" stroke=\"#7CFC00\" stroke-width=\"0.1\" stroke-linejoin=\"round\" stroke-linecap=\"round\">\n    <circle cx=\"90\" cy=\"50\" r=\"2\"/>\n  </g>\n  <g id=\"layer4\" inkscape:groupmode=\"layer\" inkscape:label=\"on-line\" fill=\"none\" stroke=\"#00ffcc\" stroke-width=\"0.1\" stroke-linejoin=\"round\" stroke-linecap=\"round\">\n    <g id=\"on-line-g1\">\n      <path d=\"M10 10 L110 10\"/>\n    </g>\n    <path d=\"M70 30 A15.375 15.375 0 0 1 100 30\"/>\n  </g>\n</svg>\n",
+     "log": [
+      "dialog Als SVG exportieren cnc-craft.svg",
+      "6 Objekte exportiert: /out/cnc-craft.svg"
+     ]
+    },
+    "all.dxf": {
+     "text": "999\r\nCreated with CNC Craft\r\n0\r\nSECTION\r\n2\r\nHEADER\r\n9\r\n$ACADVER\r\n1\r\nAC1009\r\n9\r\n$INSUNITS\r\n70\r\n4\r\n9\r\n$MEASUREMENT\r\n70\r\n1\r\n9\r\n$EXTMIN\r\n10\r\n20\r\n20\r\n20\r\n30\r\n0\r\n9\r\n$EXTMAX\r\n10\r\n140\r\n20\r\n90\r\n30\r\n0\r\n0\r\nENDSEC\r\n0\r\nSECTION\r\n2\r\nTABLES\r\n0\r\nTABLE\r\n2\r\nLTYPE\r\n70\r\n1\r\n0\r\nLTYPE\r\n2\r\nCONTINUOUS\r\n70\r\n0\r\n3\r\nSolid line\r\n72\r\n65\r\n73\r\n0\r\n40\r\n0\r\n0\r\nENDTAB\r\n0\r\nTABLE\r\n2\r\nLAYER\r\n70\r\n5\r\n0\r\nLAYER\r\n2\r\n0\r\n70\r\n0\r\n62\r\n7\r\n6\r\nCONTINUOUS\r\n0\r\nLAYER\r\n2\r\nOUTSIDE\r\n70\r\n0\r\n62\r\n140\r\n6\r\nCONTINUOUS\r\n0\r\nLAYER\r\n2\r\nPOCKET\r\n70\r\n0\r\n62\r\n30\r\n6\r\nCONTINUOUS\r\n0\r\nLAYER\r\n2\r\nDRILL\r\n70\r\n0\r\n62\r\n3\r\n6\r\nCONTINUOUS\r\n0\r\nLAYER\r\n2\r\nON-LINE\r\n70\r\n0\r\n62\r\n4\r\n6\r\nCONTINUOUS\r\n0\r\nENDTAB\r\n0\r\nENDSEC\r\n0\r\nSECTION\r\n2\r\nENTITIES\r\n0\r\nPOLYLINE\r\n8\r\nOUTSIDE\r\n66\r\n1\r\n10\r\n0\r\n20\r\n0\r\n30\r\n0\r\n70\r\n1\r\n0\r\nVERTEX\r\n8\r\nOUTSIDE\r\n10\r\n20\r\n20\r\n20\r\n30\r\n0\r\n0\r\nVERTEX\r\n8\r\nOUTSIDE\r\n10\r\n140\r\n20\r\n20\r\n30\r\n0\r\n0\r\nVERTEX\r\n8\r\nOUTSIDE\r\n10\r\n140\r\n20\r\n90\r\n30\r\n0\r\n0\r\nVERTEX\r\n8\r\nOUTSIDE\r\n10\r\n20\r\n20\r\n90\r\n30\r\n0\r\n0\r\nSEQEND\r\n8\r\nOUTSIDE\r\n0\r\nCIRCLE\r\n8\r\nPOCKET\r\n10\r\n60\r\n20\r\n55\r\n30\r\n0\r\n40\r\n15\r\n0\r\nCIRCLE\r\n8\r\nDRILL\r\n10\r\n110\r\n20\r\n40\r\n30\r\n0\r\n40\r\n2\r\n0\r\nLINE\r\n8\r\nON-LINE\r\n10\r\n30\r\n20\r\n80\r\n30\r\n0\r\n11\r\n130\r\n21\r\n80\r\n31\r\n0\r\n0\r\nARC\r\n8\r\nON-LINE\r\n10\r\n105\r\n20\r\n56.625\r\n30\r\n0\r\n40\r\n15.375\r\n50\r\n12.680383\r\n51\r\n167.319617\r\n0\r\nENDSEC\r\n0\r\nEOF\r\n",
+     "log": [
+      "dialog Als DXF exportieren cnc-craft.dxf",
+      "6 Objekte exportiert: /out/cnc-craft.dxf"
+     ]
+    },
+    "all.pdf": {
+     "text": "%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 340.157 198.425] /Contents 4 0 R /Resources << >> >>\nendobj\n4 0 obj\n<< /Length 2880 >>\nstream\n0.283 w 1 J 1 j\n0.118 0.565 1 RG\n0 0 m 340.157 0 l 340.157 198.425 l 0 198.425 l s\n1 0.302 0.302 RG\n155.906 99.213 m 155.795 102.281 l 155.463 105.333 l 154.911 108.353 l 154.144 111.326 l 153.163 114.235 l 151.976 117.066 l 150.587 119.804 l 149.004 122.435 l 147.235 124.944 l 145.29 127.32 l 143.179 129.549 l 140.912 131.619 l 138.502 133.521 l 135.961 135.244 l 133.302 136.779 l 130.54 138.118 l 127.688 139.255 l 124.761 140.182 l 121.775 140.896 l 118.745 141.393 l 115.688 141.67 l 112.618 141.725 l 109.553 141.559 l 106.507 141.172 l 103.497 140.566 l 100.539 139.745 l 97.648 138.712 l 94.838 137.474 l 92.126 136.036 l 89.524 134.406 l 87.047 132.592 l 84.707 130.605 l 82.517 128.453 l 80.487 126.15 l 78.629 123.706 l 76.953 121.134 l 75.466 118.448 l 74.177 115.661 l 73.092 112.789 l 72.217 109.846 l 71.557 106.848 l 71.115 103.81 l 70.894 100.748 l 70.894 97.678 l 71.115 94.615 l 71.557 91.577 l 72.217 88.579 l 73.092 85.636 l 74.177 82.764 l 75.466 79.977 l 76.953 77.291 l 78.629 74.72 l 80.487 72.276 l 82.517 69.972 l 84.707 67.821 l 87.047 65.833 l 89.524 64.02 l 92.126 62.389 l 94.838 60.951 l 97.648 59.713 l 100.539 58.68 l 103.497 57.859 l 106.507 57.253 l 109.553 56.866 l 112.618 56.7 l 115.688 56.755 l 118.745 57.032 l 121.775 57.529 l 124.761 58.243 l 127.688 59.17 l 130.54 60.307 l 133.302 61.646 l 135.961 63.181 l 138.502 64.904 l 140.912 66.806 l 143.179 68.876 l 145.29 71.105 l 147.235 73.481 l 149.004 75.99 l 150.587 78.621 l 151.976 81.359 l 153.163 84.19 l 154.144 87.1 l 154.911 90.072 l 155.463 93.092 l 155.795 96.144 l s\n0.486 0.988 0 RG\n260.787 56.693 m 260.678 57.799 l 260.356 58.862 l 259.832 59.843 l 259.127 60.702 l 258.268 61.407 l 257.288 61.931 l 256.224 62.253 l 255.118 62.362 l 254.012 62.253 l 252.949 61.931 l 251.968 61.407 l 251.109 60.702 l 250.404 59.843 l 249.88 58.862 l 249.558 57.799 l 249.449 56.693 l 249.558 55.587 l 249.88 54.523 l 250.404 53.543 l 251.109 52.684 l 251.968 51.979 l 252.949 51.455 l 254.012 51.133 l 255.118 51.024 l 256.224 51.133 l 257.288 51.455 l 258.268 51.979 l 259.127 52.684 l 259.832 53.543 l 260.356 54.523 l 260.678 55.587 l s\n0 1 0.8 RG\n28.346 170.079 m 311.811 170.079 l S\n198.425 113.386 m 199.211 116.379 l 200.208 119.309 l 201.41 122.161 l 202.811 124.92 l 204.405 127.573 l 206.183 130.107 l 208.136 132.507 l 210.254 134.763 l 212.528 136.863 l 214.944 138.796 l 217.492 140.553 l 220.158 142.125 l 222.929 143.504 l 225.791 144.682 l 228.729 145.655 l 231.729 146.416 l 234.775 146.963 l 237.852 147.292 l 240.945 147.402 l 244.038 147.292 l 247.115 146.963 l 250.161 146.416 l 253.161 145.655 l 256.099 144.682 l 258.961 143.504 l 261.731 142.125 l 264.398 140.553 l 266.945 138.796 l 269.362 136.863 l 271.635 134.763 l 273.754 132.507 l 275.707 130.107 l 277.485 127.573 l 279.079 124.92 l 280.48 122.161 l 281.682 119.309 l 282.678 116.379 l 283.465 113.386 l S\nendstream\nendobj\n5 0 obj\n<< /Producer (CNC Craft) >>\nendobj\nxref\n0 6\n0000000000 65535 f \n0000000009 00000 n \n0000000058 00000 n \n0000000115 00000 n \n0000000227 00000 n \n0000003159 00000 n \ntrailer\n<< /Size 6 /Root 1 0 R /Info 5 0 R >>\nstartxref\n3202\n%%EOF\n",
+     "log": [
+      "dialog Als PDF exportieren cnc-craft.pdf",
+      "6 Objekte exportiert: /out/cnc-craft.pdf"
+     ]
+    },
+    "all.plt": {
+     "text": "IN;\nPA;\nSP1;\nPU0,0;\nPD4800,0,4800,2800,0,2800,0,0;\nSP2;\nPU2200,1400;\nPD2196,1468,2184,1536,2165,1602,2138,1665,2105,1724,2064,1780,2018,1830,1966,1875,1910,1914,1849,1946,1785,1971,1719,1988,1651,1998,1583,2000,1515,1994,1447,1980,1382,1959,1320,1931,1261,1895,1207,1853,1158,1806,1115,1753,1078,1695,1047,1634,1024,1569,1009,1502,1001,1434,1001,1366,1009,1298,1024,1231,1047,1166,1078,1105,1115,1047,1158,994,1207,947,1261,905,1320,869,1382,841,1447,820,1515,806,1583,800,1651,802,1719,812,1785,829,1849,854,1910,886,1966,925,2018,970,2064,1020,2105,1076,2138,1135,2165,1198,2184,1264,2196,1332,2200,1400;\nSP3;\nPU3680,800;\nPD3676,825,3665,847,3647,865,3625,876,3600,880,3575,876,3553,865,3535,847,3524,825,3520,800,3524,775,3535,753,3553,735,3575,724,3600,720,3625,724,3647,735,3665,753,3676,775,3680,800;\nSP4;\nPU400,2400;\nPD4400,2400;\nPU2800,1600;\nPD2819,1666,2845,1730,2879,1791,2918,1847,2964,1899,3016,1945,3072,1985,3133,2019,3196,2045,3263,2065,3331,2076,3400,2080,3469,2076,3537,2065,3604,2045,3667,2019,3728,1985,3784,1945,3836,1899,3882,1847,3921,1791,3955,1730,3981,1666,4000,1600;\nPU;\nSP0;\n",
+     "log": [
+      "dialog Als PLT / HPGL exportieren cnc-craft.plt",
+      "6 Objekte exportiert: /out/cnc-craft.plt"
+     ]
+    }
+   }
+  },
+  "sheet": {
+   "data": {
+    "title": "Einrichteblatt: aktuelle Zeichnung",
+    "date": "5.1.2026, 08:04:09",
+    "tools": [
+     {
+      "no": "T1",
+      "name": "Flat 6 mm",
+      "dia": "6 mm",
+      "type": "Schaftfräser",
+      "len": "22 mm"
+     },
+     {
+      "no": "T3",
+      "name": "V 90°",
+      "dia": "6 mm",
+      "type": "V-Stichel",
+      "len": "40 mm"
+     },
+     {
+      "no": "T2",
+      "name": "Flat 2 mm",
+      "dia": "2 mm",
+      "type": "Schaftfräser",
+      "len": "38 mm"
+     }
+    ],
+    "toolsNote": "Geladene G-Code-Datei: Werkzeuge stehen unter „Werkzeugwechsel“, sofern die Datei sie nennt.",
+    "stock": "300 × 200 mm, Dicke mindestens 6.00 mm",
+    "partSize": "126.0 × 76.0 mm",
+    "time": "~ 12 min",
+    "timeBasis": "Standardwerten (Maschine nicht gelesen)",
+    "zero": "Abseits des Teils: Teil beginnt bei X17.0 Y17.0",
+    "zeroZ": "Oberkante Material (Schnitte gehen nach unten)",
+    "wcs": "unbekannt (Maschine nicht verbunden)",
+    "ops": [
+     {
+      "label": "Form 1: CIRCLE pocket",
+      "depth": -3,
+      "feed": 600,
+      "line": 12
+     },
+     {
+      "label": "Form 2: POLYLINE on-line",
+      "depth": -6,
+      "feed": 800,
+      "line": 1058
+     },
+     {
+      "label": "Form 5: ARC on-line",
+      "depth": -1,
+      "feed": 1500,
+      "line": 1111
+     },
+     {
+      "label": "Form 6: POLYLINE outside",
+      "depth": -6,
+      "feed": 1500,
+      "line": 1118
+     }
+    ],
+    "changes": [
+     {
+      "line": 1051,
+      "code": "M0",
+      "note": "WERKZEUGWECHSEL 2: V 90deg, Durchmesser 6.0 mm einsetzen, Z neu nullen"
+     },
+     {
+      "line": 1089,
+      "code": "M0",
+      "note": "WERKZEUGWECHSEL 3: Flat 6 mm, Durchmesser 6.0 mm einsetzen, Z neu nullen"
+     }
+    ],
+    "warnings": [
+     "Form 4: Loch Ø 4.00 mm, das Werkzeug hat aber Ø 6 mm – das Loch wird so groß wie das Werkzeug.",
+     "Sperrzone 1: Fräser kommt bei „Form 6: POLYLINE outside“ in der Zone unter die Pratzenhöhe. Form oder Pratze verschieben.",
+     "Sperrzonen: 4 Eilfahrten fahren über die Sicherheitshöhe."
+    ],
+    "zones": [
+     "Zone 1: Pratzenhöhe 18 mm, Sicherheitshöhe Z 22.0 mm"
+    ],
+    "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"-4.29 -4.29 151.58 101.58\" role=\"img\"><polygon points=\"0,93 15,93 15,83 0,83\" fill=\"rgba(220,40,40,.15)\" stroke=\"#c22\" stroke-dasharray=\"2.38\" stroke-width=\"0.36\"/><path d=\"M59.75 52L59.75 52M59.75 52L64.67 51.2M64.67 51.2L55.36 51.2M55.36 51.2L53.52 50.4M53.52 50.4L66.5 50.4M66.5 50.4L67.82 49.6M67.82 49.6L52.16 49.6M52.16 49.6L51.1 48.8M51.1 48.8L68.9 48.8M68.9 48.8L69.8 48M69.8 48L50.21 48M50.21 48L49.46 47.2M49.46 47.2L70.55 47.2M70.55 47.2L71.2 46.4M71.2 46.4L48.81 46.4M48.81 46.4L48.25 45.6M48.25 45.6L71.76 45.6M72.24 44.8L72.24 44.8M72.24 44.8L47.77 44.8M47.77 44.8L47.36 44M47.36 44L72.64 44M72.64 44L72.99 43.2M72.99 43.2L47.01 43.2M47.01 43.2L46.71 42.4M46.71 42.4L73.28 42.4M73.28 42.4L73.52 41.6M73.52 41.6L46.47 41.6M46.47 41.6L46.29 40.8M46.29 40.8L73.71 40.8M73.71 40.8L73.86 40M73.86 40L46.15 40M46.15 40L46.06 39.2M46.06 39.2L73.94 39.2M73.94 39.2L73.99 38.4M73.99 38.4L46.01 38.4M46.01 38.4L46.01 37.6M46.01 37.6L73.99 37.6M73.99 37.6L73.94 36.8M73.94 36.8L46.06 36.8M46.06 36.8L46.15 36M46.15 36L73.86 36M73.86 36L73.71 35.2M73.71 35.2L46.29 35.2M46.29 35.2L46.47 34.4M46.47 34.4L73.52 34.4M73.52 34.4L73.28 33.6M73.28 33.6L46.71 33.6M46.71 33.6L47.01 32.8M47.01 32.8L72.99 32.8M72.99 32.8L72.64 32M72.64 32L47.36 32M47.36 32L47.77 31.2M47.77 31.2L72.24 31.2M71.76 30.4L71.76 30.4M71.76 30.4L48.25 30.4M48.25 30.4L48.81 29.6M48.81 29.6L71.2 29.6M71.2 29.6L70.55 28.8M70.55 28.8L49.46 28.8M49.46 28.8L50.21 28M50.21 28L69.8 28M69.8 28L68.9 27.2M68.9 27.2L51.1 27.2M51.1 27.2L52.16 26.4M52.16 26.4L67.82 26.4M67.82 26.4L66.5 25.6M66.5 25.6L53.52 25.6M53.52 25.6L55.36 24.8M55.36 24.8L64.67 24.8M64.67 24.8L59.75 24M74 38L74 38M74 38L73.96 36.99M73.96 36.99L73.85 35.99M73.85 35.99L73.67 34.99M73.67 34.99L73.42 34.01M73.42 34.01L73.1 33.05M73.1 33.05L72.71 32.12M72.71 32.12L72.25 31.22M72.25 31.22L71.73 30.35M71.73 30.35L71.14 29.53M71.14 29.53L70.5 28.75M70.5 28.75L69.81 28.01M69.81 28.01L69.06 27.33M69.06 27.33L68.27 26.7M68.27 26.7L67.43 26.14M67.43 26.14L66.56 25.63M66.56 25.63L65.65 25.19M65.65 25.19L64.71 24.82M64.71 24.82L63.74 24.51M63.74 24.51L62.76 24.28M62.76 24.28L61.76 24.11M61.76 24.11L60.76 24.02M60.76 24.02L59.75 24M59.75 24L58.74 24.06M58.74 24.06L57.74 24.18M57.74 24.18L56.74 24.39M56.74 24.39L55.77 24.65M55.77 24.65L54.82 25M54.82 25L53.89 25.4M53.89 25.4L53 25.88M53 25.88L52.14 26.41M52.14 26.41L51.33 27.01M51.33 27.01L50.56 27.66M50.56 27.66L49.84 28.37M49.84 28.37L49.17 29.13M49.17 29.13L48.56 29.94M48.56 29.94L48.01 30.78M48.01 30.78L47.51 31.67M47.51 31.67L47.09 32.58M47.09 32.58L46.73 33.53M46.73 33.53L46.45 34.5M46.45 34.5L46.23 35.49M46.23 35.49L46.08 36.49M46.08 36.49L46.01 37.49M46.01 37.49L46.01 38.51M46.01 38.51L46.08 39.51M46.08 39.51L46.23 40.51M46.23 40.51L46.45 41.5M46.45 41.5L46.73 42.47M46.73 42.47L47.09 43.42M47.09 43.42L47.51 44.33M47.51 44.33L48.01 45.22M48.01 45.22L48.56 46.06M48.56 46.06L49.17 46.87M49.17 46.87L49.84 47.63M49.84 47.63L50.56 48.34M50.56 48.34L51.33 48.99M51.33 48.99L52.14 49.59M52.14 49.59L53 50.12M53 50.12L53.89 50.6M53.89 50.6L54.82 51.01M54.82 51.01L55.77 51.35M55.77 51.35L56.74 51.62M56.74 51.62L57.74 51.81M57.74 51.81L58.74 51.94M58.74 51.94L59.75 52M59.75 52L60.76 51.98M60.76 51.98L61.76 51.89M61.76 51.89L62.76 51.72M62.76 51.72L63.74 51.49M63.74 51.49L64.71 51.18M64.71 51.18L65.65 50.81M65.65 50.81L66.56 50.37M66.56 50.37L67.43 49.86M67.43 49.86L68.27 49.3M68.27 49.3L69.06 48.67M69.06 48.67L69.81 47.99M69.81 47.99L70.5 47.25M70.5 47.25L71.14 46.47M71.14 46.47L71.73 45.65M71.73 45.65L72.25 44.78M72.25 44.78L72.71 43.88M72.71 43.88L73.1 42.95M73.1 42.95L73.42 41.99M73.42 41.99L73.67 41.01M73.67 41.01L73.85 40.01M73.85 40.01L73.96 39.01M73.96 39.01L74 38M59.75 52L59.75 52M59.75 52L64.67 51.2M64.67 51.2L55.36 51.2M55.36 51.2L53.52 50.4M53.52 50.4L66.5 50.4M66.5 50.4L67.82 49.6M67.82 49.6L52.16 49.6M52.16 49.6L51.1 48.8M51.1 48.8L68.9 48.8M68.9 48.8L69.8 48M69.8 48L50.21 48M50.21 48L49.46 47.2M49.46 47.2L70.55 47.2M70.55 47.2L71.2 46.4M71.2 46.4L48.81 46.4M48.81 46.4L48.25 45.6M48.25 45.6L71.76 45.6M72.24 44.8L72.24 44.8M72.24 44.8L47.77 44.8M47.77 44.8L47.36 44M47.36 44L72.64 44M72.64 44L72.99 43.2M72.99 43.2L47.01 43.2M47.01 43.2L46.71 42.4M46.71 42.4L73.28 42.4M73.28 42.4L73.52 41.6M73.52 41.6L46.47 41.6M46.47 41.6L46.29 40.8M46.29 40.8L73.71 40.8M73.71 40.8L73.86 40M73.86 40L46.15 40M46.15 40L46.06 39.2M46.06 39.2L73.94 39.2M73.94 39.2L73.99 38.4M73.99 38.4L46.01 38.4M46.01 38.4L46.01 37.6M46.01 37.6L73.99 37.6M73.99 37.6L73.94 36.8M73.94 36.8L46.06 36.8M46.06 36.8L46.15 36M46.15 36L73.86 36M73.86 36L73.71 35.2M73.71 35.2L46.29 35.2M46.29 35.2L46.47 34.4M46.47 34.4L73.52 34.4M73.52 34.4L73.28 33.6M73.28 33.6L46.71 33.6M46.71 33.6L47.01 32.8M47.01 32.8L72.99 32.8M72.99 32.8L72.64 32M72.64 32L47.36 32M47.36 32L47.77 31.2M47.77 31.2L72.24 31.2M71.76 30.4L71.76 30.4M71.76 30.4L48.25 30.4M48.25 30.4L48.81 29.6M48.81 29.6L71.2 29.6M71.2 29.6L70.55 28.8M70.55 28.8L49.46 28.8M49.46 28.8L50.21 28M50.21 28L69.8 28M69.8 28L68.9 27.2M68.9 27.2L51.1 27.2M51.1 27.2L52.16 26.4M52.16 26.4L67.82 26.4M67.82 26.4L66.5 25.6M66.5 25.6L53.52 25.6M53.52 25.6L55.36 24.8M55.36 24.8L64.67 24.8M64.67 24.8L59.75 24M74 38L74 38M74 38L73.96 36.99M73.96 36.99L73.85 35.99M73.85 35.99L73.67 34.99M73.67 34.99L73.42 34.01M73.42 34.01L73.1 33.05M73.1 33.05L72.71 32.12M72.71 32.12L72.25 31.22M72.25 31.22L71.73 30.35M71.73 30.35L71.14 29.53M71.14 29.53L70.5 28.75M70.5 28.75L69.81 28.01M69.81 28.01L69.06 27.33M69.06 27.33L68.27 26.7M68.27 26.7L67.43 26.14M67.43 26.14L66.56 25.63M66.56 25.63L65.65 25.19M65.65 25.19L64.71 24.82M64.71 24.82L63.74 24.51M63.74 24.51L62.76 24.28M62.76 24.28L61.76 24.11M61.76 24.11L60.76 24.02M60.76 24.02L59.75 24M59.75 24L58.74 24.06M58.74 24.06L57.74 24.18M57.74 24.18L56.74 24.39M56.74 24.39L55.77 24.65M55.77 24.65L54.82 25M54.82 25L53.89 25.4M53.89 25.4L53 25.88M53 25.88L52.14 26.41M52.14 26.41L51.33 27.01M51.33 27.01L50.56 27.66M50.56 27.66L49.84 28.37M49.84 28.37L49.17 29.13M49.17 29.13L48.56 29.94M48.56 29.94L48.01 30.78M48.01 30.78L47.51 31.67M47.51 31.67L47.09 32.58M47.09 32.58L46.73 33.53M46.73 33.53L46.45 34.5M46.45 34.5L46.23 35.49M46.23 35.49L46.08 36.49M46.08 36.49L46.01 37.49M46.01 37.49L46.01 38.51M46.01 38.51L46.08 39.51M46.08 39.51L46.23 40.51M46.23 40.51L46.45 41.5M46.45 41.5L46.73 42.47M46.73 42.47L47.09 43.42M47.09 43.42L47.51 44.33M47.51 44.33L48.01 45.22M48.01 45.22L48.56 46.06M48.56 46.06L49.17 46.87M49.17 46.87L49.84 47.63M49.84 47.63L50.56 48.34M50.56 48.34L51.33 48.99M51.33 48.99L52.14 49.59M52.14 49.59L53 50.12M53 50.12L53.89 50.6M53.89 50.6L54.82 51.01M54.82 51.01L55.77 51.35M55.77 51.35L56.74 51.62M56.74 51.62L57.74 51.81M57.74 51.81L58.74 51.94M58.74 51.94L59.75 52M59.75 52L60.76 51.98M60.76 51.98L61.76 51.89M61.76 51.89L62.76 51.72M62.76 51.72L63.74 51.49M63.74 51.49L64.71 51.18M64.71 51.18L65.65 50.81M65.65 50.81L66.56 50.37M66.56 50.37L67.43 49.86M67.43 49.86L68.27 49.3M68.27 49.3L69.06 48.67M69.06 48.67L69.81 47.99M69.81 47.99L70.5 47.25M70.5 47.25L71.14 46.47M71.14 46.47L71.73 45.65M71.73 45.65L72.25 44.78M72.25 44.78L72.71 43.88M72.71 43.88L73.1 42.95M73.1 42.95L73.42 41.99M73.42 41.99L73.67 41.01M73.67 41.01L73.85 40.01M73.85 40.01L73.96 39.01M73.96 39.01L74 38M59.75 52L59.75 52M59.75 52L64.67 51.2M64.67 51.2L55.36 51.2M55.36 51.2L53.52 50.4M53.52 50.4L66.5 50.4M66.5 50.4L67.82 49.6M67.82 49.6L52.16 49.6M52.16 49.6L51.1 48.8M51.1 48.8L68.9 48.8M68.9 48.8L69.8 48M69.8 48L50.21 48M50.21 48L49.46 47.2M49.46 47.2L70.55 47.2M70.55 47.2L71.2 46.4M71.2 46.4L48.81 46.4M48.81 46.4L48.25 45.6M48.25 45.6L71.76 45.6M72.24 44.8L72.24 44.8M72.24 44.8L47.77 44.8M47.77 44.8L47.36 44M47.36 44L72.64 44M72.64 44L72.99 43.2M72.99 43.2L47.01 43.2M47.01 43.2L46.71 42.4M46.71 42.4L73.28 42.4M73.28 42.4L73.52 41.6M73.52 41.6L46.47 41.6M46.47 41.6L46.29 40.8M46.29 40.8L73.71 40.8M73.71 40.8L73.86 40M73.86 40L46.15 40M46.15 40L46.06 39.2M46.06 39.2L73.94 39.2M73.94 39.2L73.99 38.4M73.99 38.4L46.01 38.4M46.01 38.4L46.01 37.6M46.01 37.6L73.99 37.6M73.99 37.6L73.94 36.8M73.94 36.8L46.06 36.8M46.06 36.8L46.15 36M46.15 36L73.86 36M73.86 36L73.71 35.2M73.71 35.2L46.29 35.2M46.29 35.2L46.47 34.4M46.47 34.4L73.52 34.4M73.52 34.4L73.28 33.6M73.28 33.6L46.71 33.6M46.71 33.6L47.01 32.8M47.01 32.8L72.99 32.8M72.99 32.8L72.64 32M72.64 32L47.36 32M47.36 32L47.77 31.2M47.77 31.2L72.24 31.2M71.76 30.4L71.76 30.4M71.76 30.4L48.25 30.4M48.25 30.4L48.81 29.6M48.81 29.6L71.2 29.6M71.2 29.6L70.55 28.8M70.55 28.8L49.46 28.8M49.46 28.8L50.21 28M50.21 28L69.8 28M69.8 28L68.9 27.2M68.9 27.2L51.1 27.2M51.1 27.2L52.16 26.4M52.16 26.4L67.82 26.4M67.82 26.4L66.5 25.6M66.5 25.6L53.52 25.6M53.52 25.6L55.36 24.8M55.36 24.8L64.67 24.8M64.67 24.8L59.75 24M74 38L74 38M74 38L73.96 36.99M73.96 36.99L73.85 35.99M73.85 35.99L73.67 34.99M73.67 34.99L73.42 34.01M73.42 34.01L73.1 33.05M73.1 33.05L72.71 32.12M72.71 32.12L72.25 31.22M72.25 31.22L71.73 30.35M71.73 30.35L71.14 29.53M71.14 29.53L70.5 28.75M70.5 28.75L69.81 28.01M69.81 28.01L69.06 27.33M69.06 27.33L68.27 26.7M68.27 26.7L67.43 26.14M67.43 26.14L66.56 25.63M66.56 25.63L65.65 25.19M65.65 25.19L64.71 24.82M64.71 24.82L63.74 24.51M63.74 24.51L62.76 24.28M62.76 24.28L61.76 24.11M61.76 24.11L60.76 24.02M60.76 24.02L59.75 24M59.75 24L58.74 24.06M58.74 24.06L57.74 24.18M57.74 24.18L56.74 24.39M56.74 24.39L55.77 24.65M55.77 24.65L54.82 25M54.82 25L53.89 25.4M53.89 25.4L53 25.88M53 25.88L52.14 26.41M52.14 26.41L51.33 27.01M51.33 27.01L50.56 27.66M50.56 27.66L49.84 28.37M49.84 28.37L49.17 29.13M49.17 29.13L48.56 29.94M48.56 29.94L48.01 30.78M48.01 30.78L47.51 31.67M47.51 31.67L47.09 32.58M47.09 32.58L46.73 33.53M46.73 33.53L46.45 34.5M46.45 34.5L46.23 35.49M46.23 35.49L46.08 36.49M46.08 36.49L46.01 37.49M46.01 37.49L46.01 38.51M46.01 38.51L46.08 39.51M46.08 39.51L46.23 40.51M46.23 40.51L46.45 41.5M46.45 41.5L46.73 42.47M46.73 42.47L47.09 43.42M47.09 43.42L47.51 44.33M47.51 44.33L48.01 45.22M48.01 45.22L48.56 46.06M48.56 46.06L49.17 46.87M49.17 46.87L49.84 47.63M49.84 47.63L50.56 48.34M50.56 48.34L51.33 48.99M51.33 48.99L52.14 49.59M52.14 49.59L53 50.12M53 50.12L53.89 50.6M53.89 50.6L54.82 51.01M54.82 51.01L55.77 51.35M55.77 51.35L56.74 51.62M56.74 51.62L57.74 51.81M57.74 51.81L58.74 51.94M58.74 51.94L59.75 52M59.75 52L60.76 51.98M60.76 51.98L61.76 51.89M61.76 51.89L62.76 51.72M62.76 51.72L63.74 51.49M63.74 51.49L64.71 51.18M64.71 51.18L65.65 50.81M65.65 50.81L66.56 50.37M66.56 50.37L67.43 49.86M67.43 49.86L68.27 49.3M68.27 49.3L69.06 48.67M69.06 48.67L69.81 47.99M69.81 47.99L70.5 47.25M70.5 47.25L71.14 46.47M71.14 46.47L71.73 45.65M71.73 45.65L72.25 44.78M72.25 44.78L72.71 43.88M72.71 43.88L73.1 42.95M73.1 42.95L73.42 41.99M73.42 41.99L73.67 41.01M73.67 41.01L73.85 40.01M73.85 40.01L73.96 39.01M73.96 39.01L74 38M59.75 52L59.75 52M59.75 52L64.67 51.2M64.67 51.2L55.36 51.2M55.36 51.2L53.52 50.4M53.52 50.4L66.5 50.4M66.5 50.4L67.82 49.6M67.82 49.6L52.16 49.6M52.16 49.6L51.1 48.8M51.1 48.8L68.9 48.8M68.9 48.8L69.8 48M69.8 48L50.21 48M50.21 48L49.46 47.2M49.46 47.2L70.55 47.2M70.55 47.2L71.2 46.4M71.2 46.4L48.81 46.4M48.81 46.4L48.25 45.6M48.25 45.6L71.76 45.6M72.24 44.8L72.24 44.8M72.24 44.8L47.77 44.8M47.77 44.8L47.36 44M47.36 44L72.64 44M72.64 44L72.99 43.2M72.99 43.2L47.01 43.2M47.01 43.2L46.71 42.4M46.71 42.4L73.28 42.4M73.28 42.4L73.52 41.6M73.52 41.6L46.47 41.6M46.47 41.6L46.29 40.8M46.29 40.8L73.71 40.8M73.71 40.8L73.86 40M73.86 40L46.15 40M46.15 40L46.06 39.2M46.06 39.2L73.94 39.2M73.94 39.2L73.99 38.4M73.99 38.4L46.01 38.4M46.01 38.4L46.01 37.6M46.01 37.6L73.99 37.6M73.99 37.6L73.94 36.8M73.94 36.8L46.06 36.8M46.06 36.8L46.15 36M46.15 36L73.86 36M73.86 36L73.71 35.2M73.71 35.2L46.29 35.2M46.29 35.2L46.47 34.4M46.47 34.4L73.52 34.4M73.52 34.4L73.28 33.6M73.28 33.6L46.71 33.6M46.71 33.6L47.01 32.8M47.01 32.8L72.99 32.8M72.99 32.8L72.64 32M72.64 32L47.36 32M47.36 32L47.77 31.2M47.77 31.2L72.24 31.2M71.76 30.4L71.76 30.4M71.76 30.4L48.25 30.4M48.25 30.4L48.81 29.6M48.81 29.6L71.2 29.6M71.2 29.6L70.55 28.8M70.55 28.8L49.46 28.8M49.46 28.8L50.21 28M50.21 28L69.8 28M69.8 28L68.9 27.2M68.9 27.2L51.1 27.2M51.1 27.2L52.16 26.4M52.16 26.4L67.82 26.4M67.82 26.4L66.5 25.6M66.5 25.6L53.52 25.6M53.52 25.6L55.36 24.8M55.36 24.8L64.67 24.8M64.67 24.8L59.75 24M74 38L74 38M74 38L73.96 36.99M73.96 36.99L73.85 35.99M73.85 35.99L73.67 34.99M73.67 34.99L73.42 34.01M73.42 34.01L73.1 33.05M73.1 33.05L72.71 32.12M72.71 32.12L72.25 31.22M72.25 31.22L71.73 30.35M71.73 30.35L71.14 29.53M71.14 29.53L70.5 28.75M70.5 28.75L69.81 28.01M69.81 28.01L69.06 27.33M69.06 27.33L68.27 26.7M68.27 26.7L67.43 26.14M67.43 26.14L66.56 25.63M66.56 25.63L65.65 25.19M65.65 25.19L64.71 24.82M64.71 24.82L63.74 24.51M63.74 24.51L62.76 24.28M62.76 24.28L61.76 24.11M61.76 24.11L60.76 24.02M60.76 24.02L59.75 24M59.75 24L58.74 24.06M58.74 24.06L57.74 24.18M57.74 24.18L56.74 24.39M56.74 24.39L55.77 24.65M55.77 24.65L54.82 25M54.82 25L53.89 25.4M53.89 25.4L53 25.88M53 25.88L52.14 26.41M52.14 26.41L51.33 27.01M51.33 27.01L50.56 27.66M50.56 27.66L49.84 28.37M49.84 28.37L49.17 29.13M49.17 29.13L48.56 29.94M48.56 29.94L48.01 30.78M48.01 30.78L47.51 31.67M47.51 31.67L47.09 32.58M47.09 32.58L46.73 33.53M46.73 33.53L46.45 34.5M46.45 34.5L46.23 35.49M46.23 35.49L46.08 36.49M46.08 36.49L46.01 37.49M46.01 37.49L46.01 38.51M46.01 38.51L46.08 39.51M46.08 39.51L46.23 40.51M46.23 40.51L46.45 41.5M46.45 41.5L46.73 42.47M46.73 42.47L47.09 43.42M47.09 43.42L47.51 44.33M47.51 44.33L48.01 45.22M48.01 45.22L48.56 46.06M48.56 46.06L49.17 46.87M49.17 46.87L49.84 47.63M49.84 47.63L50.56 48.34M50.56 48.34L51.33 48.99M51.33 48.99L52.14 49.59M52.14 49.59L53 50.12M53 50.12L53.89 50.6M53.89 50.6L54.82 51.01M54.82 51.01L55.77 51.35M55.77 51.35L56.74 51.62M56.74 51.62L57.74 51.81M57.74 51.81L58.74 51.94M58.74 51.94L59.75 52M59.75 52L60.76 51.98M60.76 51.98L61.76 51.89M61.76 51.89L62.76 51.72M62.76 51.72L63.74 51.49M63.74 51.49L64.71 51.18M64.71 51.18L65.65 50.81M65.65 50.81L66.56 50.37M66.56 50.37L67.43 49.86M67.43 49.86L68.27 49.3M68.27 49.3L69.06 48.67M69.06 48.67L69.81 47.99M69.81 47.99L70.5 47.25M70.5 47.25L71.14 46.47M71.14 46.47L71.73 45.65M71.73 45.65L72.25 44.78M72.25 44.78L72.71 43.88M72.71 43.88L73.1 42.95M73.1 42.95L73.42 41.99M73.42 41.99L73.67 41.01M73.67 41.01L73.85 40.01M73.85 40.01L73.96 39.01M73.96 39.01L74 38M59.75 52L59.75 52M59.75 52L64.67 51.2M64.67 51.2L55.36 51.2M55.36 51.2L53.52 50.4M53.52 50.4L66.5 50.4M66.5 50.4L67.82 49.6M67.82 49.6L52.16 49.6M52.16 49.6L51.1 48.8M51.1 48.8L68.9 48.8M68.9 48.8L69.8 48M69.8 48L50.21 48M50.21 48L49.46 47.2M49.46 47.2L70.55 47.2M70.55 47.2L71.2 46.4M71.2 46.4L48.81 46.4M48.81 46.4L48.25 45.6M48.25 45.6L71.76 45.6M72.24 44.8L72.24 44.8M72.24 44.8L47.77 44.8M47.77 44.8L47.36 44M47.36 44L72.64 44M72.64 44L72.99 43.2M72.99 43.2L47.01 43.2M47.01 43.2L46.71 42.4M46.71 42.4L73.28 42.4M73.28 42.4L73.52 41.6M73.52 41.6L46.47 41.6M46.47 41.6L46.29 40.8M46.29 40.8L73.71 40.8M73.71 40.8L73.86 40M73.86 40L46.15 40M46.15 40L46.06 39.2M46.06 39.2L73.94 39.2M73.94 39.2L73.99 38.4M73.99 38.4L46.01 38.4M46.01 38.4L46.01 37.6M46.01 37.6L73.99 37.6M73.99 37.6L73.94 36.8M73.94 36.8L46.06 36.8M46.06 36.8L46.15 36M46.15 36L73.86 36M73.86 36L73.71 35.2M73.71 35.2L46.29 35.2M46.29 35.2L46.47 34.4M46.47 34.4L73.52 34.4M73.52 34.4L73.28 33.6M73.28 33.6L46.71 33.6M46.71 33.6L47.01 32.8M47.01 32.8L72.99 32.8M72.99 32.8L72.64 32M72.64 32L47.36 32M47.36 32L47.77 31.2M47.77 31.2L72.24 31.2M71.76 30.4L71.76 30.4M71.76 30.4L48.25 30.4M48.25 30.4L48.81 29.6M48.81 29.6L71.2 29.6M71.2 29.6L70.55 28.8M70.55 28.8L49.46 28.8M49.46 28.8L50.21 28M50.21 28L69.8 28M69.8 28L68.9 27.2M68.9 27.2L51.1 27.2M51.1 27.2L52.16 26.4M52.16 26.4L67.82 26.4M67.82 26.4L66.5 25.6M66.5 25.6L53.52 25.6M53.52 25.6L55.36 24.8M55.36 24.8L64.67 24.8M64.67 24.8L59.75 24M74 38L74 38M74 38L73.96 36.99M73.96 36.99L73.85 35.99M73.85 35.99L73.67 34.99M73.67 34.99L73.42 34.01M73.42 34.01L73.1 33.05M73.1 33.05L72.71 32.12M72.71 32.12L72.25 31.22M72.25 31.22L71.73 30.35M71.73 30.35L71.14 29.53M71.14 29.53L70.5 28.75M70.5 28.75L69.81 28.01M69.81 28.01L69.06 27.33M69.06 27.33L68.27 26.7M68.27 26.7L67.43 26.14M67.43 26.14L66.56 25.63M66.56 25.63L65.65 25.19M65.65 25.19L64.71 24.82M64.71 24.82L63.74 24.51M63.74 24.51L62.76 24.28M62.76 24.28L61.76 24.11M61.76 24.11L60.76 24.02M60.76 24.02L59.75 24M59.75 24L58.74 24.06M58.74 24.06L57.74 24.18M57.74 24.18L56.74 24.39M56.74 24.39L55.77 24.65M55.77 24.65L54.82 25M54.82 25L53.89 25.4M53.89 25.4L53 25.88M53 25.88L52.14 26.41M52.14 26.41L51.33 27.01M51.33 27.01L50.56 27.66M50.56 27.66L49.84 28.37M49.84 28.37L49.17 29.13M49.17 29.13L48.56 29.94M48.56 29.94L48.01 30.78M48.01 30.78L47.51 31.67M47.51 31.67L47.09 32.58M47.09 32.58L46.73 33.53M46.73 33.53L46.45 34.5M46.45 34.5L46.23 35.49M46.23 35.49L46.08 36.49M46.08 36.49L46.01 37.49M46.01 37.49L46.01 38.51M46.01 38.51L46.08 39.51M46.08 39.51L46.23 40.51M46.23 40.51L46.45 41.5M46.45 41.5L46.73 42.47M46.73 42.47L47.09 43.42M47.09 43.42L47.51 44.33M47.51 44.33L48.01 45.22M48.01 45.22L48.56 46.06M48.56 46.06L49.17 46.87M49.17 46.87L49.84 47.63M49.84 47.63L50.56 48.34M50.56 48.34L51.33 48.99M51.33 48.99L52.14 49.59M52.14 49.59L53 50.12M53 50.12L53.89 50.6M53.89 50.6L54.82 51.01M54.82 51.01L55.77 51.35M55.77 51.35L56.74 51.62M56.74 51.62L57.74 51.81M57.74 51.81L58.74 51.94M58.74 51.94L59.75 52M59.75 52L60.76 51.98M60.76 51.98L61.76 51.89M61.76 51.89L62.76 51.72M62.76 51.72L63.74 51.49M63.74 51.49L64.71 51.18M64.71 51.18L65.65 50.81M65.65 50.81L66.56 50.37M66.56 50.37L67.43 49.86M67.43 49.86L68.27 49.3M68.27 49.3L69.06 48.67M69.06 48.67L69.81 47.99M69.81 47.99L70.5 47.25M70.5 47.25L71.14 46.47M71.14 46.47L71.73 45.65M71.73 45.65L72.25 44.78M72.25 44.78L72.71 43.88M72.71 43.88L73.1 42.95M73.1 42.95L73.42 41.99M73.42 41.99L73.67 41.01M73.67 41.01L73.85 40.01M73.85 40.01L73.96 39.01M73.96 39.01L74 38M59.75 52L59.75 52M59.75 52L64.67 51.2M64.67 51.2L55.36 51.2M55.36 51.2L53.52 50.4M53.52 50.4L66.5 50.4M66.5 50.4L67.82 49.6M67.82 49.6L52.16 49.6M52.16 49.6L51.1 48.8M51.1 48.8L68.9 48.8M68.9 48.8L69.8 48M69.8 48L50.21 48M50.21 48L49.46 47.2M49.46 47.2L70.55 47.2M70.55 47.2L71.2 46.4M71.2 46.4L48.81 46.4M48.81 46.4L48.25 45.6M48.25 45.6L71.76 45.6M72.24 44.8L72.24 44.8M72.24 44.8L47.77 44.8M47.77 44.8L47.36 44M47.36 44L72.64 44M72.64 44L72.99 43.2M72.99 43.2L47.01 43.2M47.01 43.2L46.71 42.4M46.71 42.4L73.28 42.4M73.28 42.4L73.52 41.6M73.52 41.6L46.47 41.6M46.47 41.6L46.29 40.8M46.29 40.8L73.71 40.8M73.71 40.8L73.86 40M73.86 40L46.15 40M46.15 40L46.06 39.2M46.06 39.2L73.94 39.2M73.94 39.2L73.99 38.4M73.99 38.4L46.01 38.4M46.01 38.4L46.01 37.6M46.01 37.6L73.99 37.6M73.99 37.6L73.94 36.8M73.94 36.8L46.06 36.8M46.06 36.8L46.15 36M46.15 36L73.86 36M73.86 36L73.71 35.2M73.71 35.2L46.29 35.2M46.29 35.2L46.47 34.4M46.47 34.4L73.52 34.4M73.52 34.4L73.28 33.6M73.28 33.6L46.71 33.6M46.71 33.6L47.01 32.8M47.01 32.8L72.99 32.8M72.99 32.8L72.64 32M72.64 32L47.36 32M47.36 32L47.77 31.2M47.77 31.2L72.24 31.2M71.76 30.4L71.76 30.4M71.76 30.4L48.25 30.4M48.25 30.4L48.81 29.6M48.81 29.6L71.2 29.6M71.2 29.6L70.55 28.8M70.55 28.8L49.46 28.8M49.46 28.8L50.21 28M50.21 28L69.8 28M69.8 28L68.9 27.2M68.9 27.2L51.1 27.2M51.1 27.2L52.16 26.4M52.16 26.4L67.82 26.4M67.82 26.4L66.5 25.6M66.5 25.6L53.52 25.6M53.52 25.6L55.36 24.8M55.36 24.8L64.67 24.8M64.67 24.8L59.75 24M74 38L74 38M74 38L73.96 36.99M73.96 36.99L73.85 35.99M73.85 35.99L73.67 34.99M73.67 34.99L73.42 34.01M73.42 34.01L73.1 33.05M73.1 33.05L72.71 32.12M72.71 32.12L72.25 31.22M72.25 31.22L71.73 30.35M71.73 30.35L71.14 29.53M71.14 29.53L70.5 28.75M70.5 28.75L69.81 28.01M69.81 28.01L69.06 27.33M69.06 27.33L68.27 26.7M68.27 26.7L67.43 26.14M67.43 26.14L66.56 25.63M66.56 25.63L65.65 25.19M65.65 25.19L64.71 24.82M64.71 24.82L63.74 24.51M63.74 24.51L62.76 24.28M62.76 24.28L61.76 24.11M61.76 24.11L60.76 24.02M60.76 24.02L59.75 24M59.75 24L58.74 24.06M58.74 24.06L57.74 24.18M57.74 24.18L56.74 24.39M56.74 24.39L55.77 24.65M55.77 24.65L54.82 25M54.82 25L53.89 25.4M53.89 25.4L53 25.88M53 25.88L52.14 26.41M52.14 26.41L51.33 27.01M51.33 27.01L50.56 27.66M50.56 27.66L49.84 28.37M49.84 28.37L49.17 29.13M49.17 29.13L48.56 29.94M48.56 29.94L48.01 30.78M48.01 30.78L47.51 31.67M47.51 31.67L47.09 32.58M47.09 32.58L46.73 33.53M46.73 33.53L46.45 34.5M46.45 34.5L46.23 35.49M46.23 35.49L46.08 36.49M46.08 36.49L46.01 37.49M46.01 37.49L46.01 38.51M46.01 38.51L46.08 39.51M46.08 39.51L46.23 40.51M46.23 40.51L46.45 41.5M46.45 41.5L46.73 42.47M46.73 42.47L47.09 43.42M47.09 43.42L47.51 44.33M47.51 44.33L48.01 45.22M48.01 45.22L48.56 46.06M48.56 46.06L49.17 46.87M49.17 46.87L49.84 47.63M49.84 47.63L50.56 48.34M50.56 48.34L51.33 48.99M51.33 48.99L52.14 49.59M52.14 49.59L53 50.12M53 50.12L53.89 50.6M53.89 50.6L54.82 51.01M54.82 51.01L55.77 51.35M55.77 51.35L56.74 51.62M56.74 51.62L57.74 51.81M57.74 51.81L58.74 51.94M58.74 51.94L59.75 52M59.75 52L60.76 51.98M60.76 51.98L61.76 51.89M61.76 51.89L62.76 51.72M62.76 51.72L63.74 51.49M63.74 51.49L64.71 51.18M64.71 51.18L65.65 50.81M65.65 50.81L66.56 50.37M66.56 50.37L67.43 49.86M67.43 49.86L68.27 49.3M68.27 49.3L69.06 48.67M69.06 48.67L69.81 47.99M69.81 47.99L70.5 47.25M70.5 47.25L71.14 46.47M71.14 46.47L71.73 45.65M71.73 45.65L72.25 44.78M72.25 44.78L72.71 43.88M72.71 43.88L73.1 42.95M73.1 42.95L73.42 41.99M73.42 41.99L73.67 41.01M73.67 41.01L73.85 40.01M73.85 40.01L73.96 39.01M73.96 39.01L74 38M30 13L30 13M30 13L130 13M19.95 73L19.95 73M19.95 73L19.97 73.03M19.97 73.03L20 73.05M20 73.05L140 73.05M140 73.05L140.04 73.03M140.04 73.03L140.05 73M140.05 73L140.05 3M140.05 3L140.04 2.96M140.04 2.96L140 2.95M140 2.95L20 2.95M20 2.95L19.97 2.96M19.97 2.96L19.95 3M19.95 3L19.95 73M110 53L110 53M110 53L110 53M110 53L110 53M90 33L90 33M90 33L90.41 31.52M90.41 31.52L90.97 30.09M90.97 30.09L91.67 28.72M91.67 28.72L92.5 27.43M92.5 27.43L93.45 26.22M93.45 26.22L94.52 25.12M94.52 25.12L95.7 24.13M95.7 24.13L96.97 23.27M96.97 23.27L98.31 22.53M98.31 22.53L99.73 21.93M99.73 21.93L101.2 21.48M101.2 21.48L102.7 21.17M102.7 21.17L104.23 21.02M104.23 21.02L105.77 21.02M105.77 21.02L107.3 21.17M107.3 21.17L108.8 21.48M108.8 21.48L110.27 21.93M110.27 21.93L111.69 22.53M111.69 22.53L113.03 23.27M113.03 23.27L114.3 24.13M114.3 24.13L115.48 25.12M115.48 25.12L116.55 26.22M116.55 26.22L117.5 27.43M117.5 27.43L118.33 28.72M118.33 28.72L119.03 30.09M119.03 30.09L119.59 31.52M119.59 31.52L120 33M17 73L17 73M17 73L17.04 73.47M17.04 73.47L17.15 73.93M17.15 73.93L17.33 74.36M17.33 74.36L17.57 74.76M17.57 74.76L17.88 75.12M17.88 75.12L18.24 75.43M18.24 75.43L18.64 75.67M18.64 75.67L19.07 75.85M19.07 75.85L19.53 75.96M19.53 75.96L20 76M20 76L140 76M140 76L140.47 75.96M140.47 75.96L140.93 75.85M140.93 75.85L141.36 75.67M141.36 75.67L141.76 75.43M141.76 75.43L142.12 75.12M142.12 75.12L142.43 74.76M142.43 74.76L142.67 74.36M142.67 74.36L142.85 73.93M142.85 73.93L142.96 73.47M142.96 73.47L143 73M143 73L143 3M143 3L142.96 2.53M142.96 2.53L142.85 2.07M142.85 2.07L142.67 1.64M142.67 1.64L142.43 1.24M142.43 1.24L142.12 0.88M142.12 0.88L141.76 0.57M141.76 0.57L141.36 0.33M141.36 0.33L140.93 0.15M140.93 0.15L140.47 0.04M140.47 0.04L140 0M140 0L20 0M20 0L19.53 0.04M19.53 0.04L19.07 0.15M19.07 0.15L18.64 0.33M18.64 0.33L18.24 0.57M18.24 0.57L17.88 0.88M17.88 0.88L17.57 1.24M17.57 1.24L17.33 1.64M17.33 1.64L17.15 2.07M17.15 2.07L17.04 2.53M17.04 2.53L17 3M17 3L17 73M17 73L17 73M17 73L17.04 73.47M17.04 73.47L17.15 73.93M17.15 73.93L17.33 74.36M17.33 74.36L17.57 74.76M17.57 74.76L17.88 75.12M17.88 75.12L18.24 75.43M18.24 75.43L18.64 75.67M18.64 75.67L19.07 75.85M19.07 75.85L19.53 75.96M19.53 75.96L20 76M20 76L140 76M140 76L140.47 75.96M140.47 75.96L140.93 75.85M140.93 75.85L141.36 75.67M141.36 75.67L141.76 75.43M141.76 75.43L142.12 75.12M142.12 75.12L142.43 74.76M142.43 74.76L142.67 74.36M142.67 74.36L142.85 73.93M142.85 73.93L142.96 73.47M142.96 73.47L143 73M143 73L143 3M143 3L142.96 2.53M142.96 2.53L142.85 2.07M142.85 2.07L142.67 1.64M142.67 1.64L142.43 1.24M142.43 1.24L142.12 0.88M142.12 0.88L141.76 0.57M141.76 0.57L141.36 0.33M141.36 0.33L140.93 0.15M140.93 0.15L140.47 0.04M140.47 0.04L140 0M140 0L20 0M20 0L19.53 0.04M19.53 0.04L19.07 0.15M19.07 0.15L18.64 0.33M18.64 0.33L18.24 0.57M18.24 0.57L17.88 0.88M17.88 0.88L17.57 1.24M17.57 1.24L17.33 1.64M17.33 1.64L17.15 2.07M17.15 2.07L17.04 2.53M17.04 2.53L17 3M17 3L17 73M17 73L17 73M17 73L17.04 73.47M17.04 73.47L17.15 73.93M17.15 73.93L17.33 74.36M17.33 74.36L17.57 74.76M17.57 74.76L17.88 75.12M17.88 75.12L18.24 75.43M18.24 75.43L18.64 75.67M18.64 75.67L19.07 75.85M19.07 75.85L19.53 75.96M19.53 75.96L20 76M20 76L140 76M140 76L140.47 75.96M140.47 75.96L140.93 75.85M140.93 75.85L141.36 75.67M141.36 75.67L141.76 75.43M141.76 75.43L142.12 75.12M142.12 75.12L142.43 74.76M142.43 74.76L142.67 74.36M142.67 74.36L142.85 73.93M142.85 73.93L142.96 73.47M142.96 73.47L143 73M143 73L143 3M143 3L142.96 2.53M142.96 2.53L142.85 2.07M142.85 2.07L142.67 1.64M142.67 1.64L142.43 1.24M142.43 1.24L142.12 0.88M142.12 0.88L141.76 0.57M141.76 0.57L141.36 0.33M141.36 0.33L140.93 0.15M140.93 0.15L140.47 0.04M140.47 0.04L140 0M140 0L20 0M20 0L19.53 0.04M19.53 0.04L19.07 0.15M19.07 0.15L18.64 0.33M18.64 0.33L18.24 0.57M18.24 0.57L17.88 0.88M17.88 0.88L17.57 1.24M17.57 1.24L17.33 1.64M17.33 1.64L17.15 2.07M17.15 2.07L17.04 2.53M17.04 2.53L17 3M17 3L17 73\" fill=\"none\" stroke=\"#111\" stroke-width=\"0.29\" stroke-linejoin=\"round\"/></svg>"
+   },
+   "log": []
+  }
+ },
+ {
+  "name": "mill-stock-it",
+  "lang": "it",
+  "settings": {
+   "cnc_craft_tool_library": "[{\"id\":\"a1\",\"name\":\"Flat 6 mm\",\"type\":\"endmill\",\"diameter\":6,\"shankDia\":6,\"flutes\":2,\"stepZ\":2,\"feedrate\":1500,\"rpm\":16000,\"plungeFeed\":400,\"length\":22},{\"id\":\"a2\",\"name\":\"Flat 2 mm\",\"type\":\"endmill\",\"diameter\":2,\"shankDia\":3.175,\"flutes\":2,\"stepZ\":0.5,\"feedrate\":600,\"rpm\":20000,\"plungeFeed\":200},{\"id\":\"v1\",\"name\":\"V 90°\",\"type\":\"vbit\",\"diameter\":6,\"angle\":90,\"tipDia\":0.1,\"flutes\":1,\"stepZ\":1,\"feedrate\":800,\"rpm\":18000}]",
+   "cnc_craft_active_tool_id": "a2",
+   "cnc_craft_cost": "{\"machineRate\":4.5,\"matPrice\":22,\"matArea\":\"parts\",\"waste\":10,\"setupMin\":12,\"pieceMin\":3,\"laborRate\":32.5,\"extra\":1.2,\"qty\":5,\"markup\":40,\"currency\":\"CHF\",\"prices\":[{\"name\":\"Pappel-Sperrholz 4 mm\",\"price\":18.5},{\"name\":\"MDF 6 mm\",\"price\":9},{\"name\":\"Alu\",\"price\":120}],\"matName\":\"MDF 6 mm\",\"tiersOn\":true,\"tiers\":[{\"qty\":10,\"markup\":30},{\"qty\":50,\"markup\":20},{\"qty\":0,\"markup\":0}]}",
+   "cnc_craft_stock_mill": "{\"w\":250,\"h\":120,\"thick\":8}"
+  },
+  "project": {
+   "format": "cnc-craft-project",
+   "version": 1,
+   "bed": {
+    "w": 300,
+    "h": 200
+   },
+   "shapes": [
+    {
+     "id": "o1",
+     "type": "polyline",
+     "points": [
+      {
+       "x": 40,
+       "y": 40
+      },
+      {
+       "x": 280,
+       "y": 40
+      },
+      {
+       "x": 280,
+       "y": 180
+      },
+      {
+       "x": 40,
+       "y": 180
+      }
+     ],
+     "closed": true,
+     "x": 40,
+     "y": 40,
+     "w": 240,
+     "h": 140,
+     "rotation": 0,
+     "millingMode": "outside",
+     "millingDepth": -6,
+     "toolId": "a1",
+     "ops": [
+      {
+       "kind": "chamfer",
+       "toolId": "v1",
+       "depth": -1,
+       "chamferW": 1
+      }
+     ]
+    },
+    {
+     "id": "p1",
+     "type": "circle",
+     "x": 120,
+     "y": 110,
+     "w": 30,
+     "h": 30,
+     "rotation": 0,
+     "millingMode": "pocket",
+     "millingDepth": -3,
+     "toolId": "a2"
+    },
+    {
+     "id": "d1",
+     "type": "circle",
+     "x": 220,
+     "y": 80,
+     "w": 4,
+     "h": 4,
+     "rotation": 0,
+     "millingMode": "drill",
+     "millingDepth": -6
+    }
+   ],
+   "machineMode": "mill"
+  },
+  "costVals": [
+   {
+    "co-mrate": "2,5",
+    "co-mprice": "40",
+    "co-area": "sheet",
+    "co-waste": "",
+    "co-setup": "5",
+    "co-piece": "x",
+    "co-lrate": "25",
+    "co-extra": "3.75",
+    "co-qty": "12.4",
+    "co-markup": "25",
+    "co-cur": "  US-Dollar ",
+    "co-tq0": "10",
+    "co-tm0": "15",
+    "co-tq1": "",
+    "co-tm1": "",
+    "co-tq2": "100",
+    "co-tm2": "5",
+    "co-mat": "",
+    "co-tiers": true
+   }
+  ],
+  "cost": {
+   "timeS": 710.8610545755804,
+   "none": null,
+   "parts": 0.0104,
+   "guess": "",
+   "init": {
+    "machineRate": 4.5,
+    "matPrice": 9,
+    "matArea": "parts",
+    "waste": 10,
+    "setupMin": 12,
+    "pieceMin": 3,
+    "laborRate": 32.5,
+    "extra": 1.2,
+    "qty": 5,
+    "markup": 40,
+    "currency": "CHF",
+    "prices": [
+     {
+      "name": "Pappel-Sperrholz 4 mm",
+      "price": 18.5
+     },
+     {
+      "name": "MDF 6 mm",
+      "price": 9
+     },
+     {
+      "name": "Alu",
+      "price": 120
+     }
+    ],
+    "matName": "MDF 6 mm",
+    "tiersOn": true,
+    "tiers": [
+     {
+      "qty": 10,
+      "markup": 30
+     },
+     {
+      "qty": 50,
+      "markup": 20
+     },
+     {
+      "qty": 0,
+      "markup": 0
+     }
+    ]
+   },
+   "stock": {
+    "w": 300,
+    "h": 200,
+    "thick": 0
+   },
+   "runs": [
+    {
+     "vals": {
+      "co-mrate": "2,5",
+      "co-mprice": "40",
+      "co-area": "sheet",
+      "co-waste": "",
+      "co-setup": "5",
+      "co-piece": "x",
+      "co-lrate": "25",
+      "co-extra": "3.75",
+      "co-qty": "12.4",
+      "co-markup": "25",
+      "co-cur": "  US-Dollar ",
+      "co-tq0": "10",
+      "co-tm0": "15",
+      "co-tq1": "",
+      "co-tm1": "",
+      "co-tq2": "100",
+      "co-tm2": "5",
+      "co-mat": "",
+      "co-tiers": true
+     },
+     "o": {
+      "machineRate": 2,
+      "matPrice": 40,
+      "matArea": "sheet",
+      "waste": 15,
+      "setupMin": 5,
+      "pieceMin": 5,
+      "laborRate": 25,
+      "extra": 3.75,
+      "qty": 12,
+      "markup": 25,
+      "currency": "US-D",
+      "prices": [
+       {
+        "name": "Pappel-Sperrholz 4 mm",
+        "price": 18.5
+       },
+       {
+        "name": "MDF 6 mm",
+        "price": 9
+       },
+       {
+        "name": "Alu",
+        "price": 120
+       }
+      ],
+      "matName": "",
+      "tiersOn": true,
+      "tiers": [
+       {
+        "qty": 10,
+        "markup": 15
+       },
+       {
+        "qty": 0,
+        "markup": 0
+       },
+       {
+        "qty": 100,
+        "markup": 5
+       }
+      ]
+     },
+     "area": 0.06,
+     "r": {
+      "timeS": 710.8610545755804,
+      "areaM2": 0.06899999999999999,
+      "machine": 4.739073697170536,
+      "material": 33.12,
+      "labor": 27.083333333333332,
+      "extras": 45,
+      "total": 109.94240703050386,
+      "perPiece": 9.161867252541988,
+      "pricePiece": 10.536147340423286,
+      "priceTotal": 126.43376808507944,
+      "markup": 15,
+      "tier": true
+     },
+     "result": {
+      "items": [
+       {
+        "t": "row",
+        "k": "Tempo macchina",
+        "v": "11 min 51 s × 12",
+        "s": false
+       },
+       {
+        "t": "row",
+        "k": "Superficie materiale",
+        "v": "0,069 m² × 12",
+        "s": false
+       },
+       {
+        "t": "hr"
+       },
+       {
+        "t": "row",
+        "k": "Macchina",
+        "v": "4,74 US-D",
+        "s": false
+       },
+       {
+        "t": "row",
+        "k": "Materiale",
+        "v": "33,12 US-D",
+        "s": false
+       },
+       {
+        "t": "row",
+        "k": "Lavoro",
+        "v": "27,08 US-D",
+        "s": false
+       },
+       {
+        "t": "row",
+        "k": "Extra",
+        "v": "45,00 US-D",
+        "s": false
+       },
+       {
+        "t": "hr"
+       },
+       {
+        "t": "row",
+        "k": "Costo",
+        "v": "109,94 US-D",
+        "s": true
+       },
+       {
+        "t": "row",
+        "k": "Costo per pezzo",
+        "v": "9,16 US-D",
+        "s": false
+       },
+       {
+        "t": "hr"
+       },
+       {
+        "t": "row",
+        "k": "Ricarico (sconto quantità)",
+        "v": "15,00 %",
+        "s": false
+       },
+       {
+        "t": "green",
+        "rows": [
+         {
+          "t": "row",
+          "k": "Prezzo di vendita per pezzo",
+          "v": "10,54 US-D",
+          "s": true
+         },
+         {
+          "t": "row",
+          "k": "Prezzo di vendita per 12 pezzi",
+          "v": "126,43 US-D",
+          "s": true
+         }
+        ]
+       },
+       {
+        "t": "row",
+        "k": "Guadagno",
+        "v": "16,49 US-D",
+        "s": false
+       }
+      ],
+      "csvRows": [
+       [
+        "Quantità",
+        12,
+        "pz"
+       ],
+       [
+        "Tempo macchina",
+        11.85,
+        "min"
+       ],
+       [
+        "Superficie materiale",
+        0.069,
+        "m²"
+       ],
+       [
+        "Macchina",
+        4.74,
+        "US-D"
+       ],
+       [
+        "Materiale",
+        33.12,
+        "US-D"
+       ],
+       [
+        "Lavoro",
+        27.08,
+        "US-D"
+       ],
+       [
+        "Extra",
+        45,
+        "US-D"
+       ],
+       [
+        "Costo",
+        109.94,
+        "US-D"
+       ],
+       [
+        "Costo per pezzo",
+        9.16,
+        "US-D"
+       ],
+       [
+        "Ricarico",
+        15,
+        "%"
+       ],
+       [
+        "Prezzo di vendita per pezzo",
+        10.54,
+        "US-D"
+       ],
+       [
+        "Prezzo di vendita per 12 pezzi",
+        126.43,
+        "US-D"
+       ],
+       [
+        "Guadagno",
+        16.49,
+        "US-D"
+       ]
+      ],
+      "text": "Calcolatore costi – 12 pz\nTempo macchina: 11 min 51 s\nMacchina: 4,74 US-D\nMateriale: 33,12 US-D\nLavoro: 27,08 US-D\nExtra: 45,00 US-D\nCosto: 109,94 US-D\nPrezzo di vendita per pezzo: 10,54 US-D\nPrezzo di vendita per 12 pezzi: 126,43 US-D"
+     },
+     "csv": "﻿Voce;Valore;Unità\r\nQuantità;12;pz\r\nTempo macchina;\"11,85\";min\r\nSuperficie materiale;\"0,069\";m²\r\nMacchina;\"4,74\";US-D\r\nMateriale;\"33,12\";US-D\r\nLavoro;\"27,08\";US-D\r\nExtra;45;US-D\r\nCosto;\"109,94\";US-D\r\nCosto per pezzo;\"9,16\";US-D\r\nRicarico;15;%\r\nPrezzo di vendita per pezzo;\"10,54\";US-D\r\nPrezzo di vendita per 12 pezzi;\"126,43\";US-D\r\nGuadagno;\"16,49\";US-D\r\n"
+    }
+   ]
+  },
+  "export": {
+   "items": [
+    {
+     "layer": "outside",
+     "color": "#1e90ff",
+     "kind": "path",
+     "closed": true,
+     "pts": [
+      {
+       "x": 20,
+       "y": 20
+      },
+      {
+       "x": 140,
+       "y": 20
+      },
+      {
+       "x": 140,
+       "y": 90
+      },
+      {
+       "x": 20,
+       "y": 90
+      }
+     ]
+    },
+    {
+     "layer": "pocket",
+     "color": "#ff4d4d",
+     "kind": "circle",
+     "cx": 60,
+     "cy": 55,
+     "r": 15
+    },
+    {
+     "layer": "drill",
+     "color": "#7CFC00",
+     "kind": "circle",
+     "cx": 110,
+     "cy": 40,
+     "r": 2
+    }
+   ],
+   "selItems": null,
+   "files": {
+    "all.svg": {
+     "text": "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?>\n<!-- Created with CNC Craft -->\n<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" xmlns:inkscape=\"http://www.inkscape.org/namespaces/inkscape\" width=\"120mm\" height=\"70mm\" viewBox=\"0 0 120 70\" version=\"1.1\">\n  <g id=\"layer1\" inkscape:groupmode=\"layer\" inkscape:label=\"outside\" fill=\"none\" stroke=\"#1e90ff\" stroke-width=\"0.1\" stroke-linejoin=\"round\" stroke-linecap=\"round\">\n    <path d=\"M0 70 L120 70 L120 0 L0 0 Z\"/>\n  </g>\n  <g id=\"layer2\" inkscape:groupmode=\"layer\" inkscape:label=\"pocket\" fill=\"none\" stroke=\"#ff4d4d\" stroke-width=\"0.1\" stroke-linejoin=\"round\" stroke-linecap=\"round\">\n    <circle cx=\"40\" cy=\"35\" r=\"15\"/>\n  </g>\n  <g id=\"layer3\" inkscape:groupmode=\"layer\" inkscape:label=\"drill\" fill=\"none\" stroke=\"#7CFC00\" stroke-width=\"0.1\" stroke-linejoin=\"round\" stroke-linecap=\"round\">\n    <circle cx=\"90\" cy=\"50\" r=\"2\"/>\n  </g>\n</svg>\n",
+     "log": [
+      "dialog Esporta come SVG cnc-craft.svg",
+      "3 oggetti esportati: /out/cnc-craft.svg"
+     ]
+    },
+    "all.dxf": {
+     "text": "999\r\nCreated with CNC Craft\r\n0\r\nSECTION\r\n2\r\nHEADER\r\n9\r\n$ACADVER\r\n1\r\nAC1009\r\n9\r\n$INSUNITS\r\n70\r\n4\r\n9\r\n$MEASUREMENT\r\n70\r\n1\r\n9\r\n$EXTMIN\r\n10\r\n20\r\n20\r\n20\r\n30\r\n0\r\n9\r\n$EXTMAX\r\n10\r\n140\r\n20\r\n90\r\n30\r\n0\r\n0\r\nENDSEC\r\n0\r\nSECTION\r\n2\r\nTABLES\r\n0\r\nTABLE\r\n2\r\nLTYPE\r\n70\r\n1\r\n0\r\nLTYPE\r\n2\r\nCONTINUOUS\r\n70\r\n0\r\n3\r\nSolid line\r\n72\r\n65\r\n73\r\n0\r\n40\r\n0\r\n0\r\nENDTAB\r\n0\r\nTABLE\r\n2\r\nLAYER\r\n70\r\n4\r\n0\r\nLAYER\r\n2\r\n0\r\n70\r\n0\r\n62\r\n7\r\n6\r\nCONTINUOUS\r\n0\r\nLAYER\r\n2\r\nOUTSIDE\r\n70\r\n0\r\n62\r\n140\r\n6\r\nCONTINUOUS\r\n0\r\nLAYER\r\n2\r\nPOCKET\r\n70\r\n0\r\n62\r\n30\r\n6\r\nCONTINUOUS\r\n0\r\nLAYER\r\n2\r\nDRILL\r\n70\r\n0\r\n62\r\n3\r\n6\r\nCONTINUOUS\r\n0\r\nENDTAB\r\n0\r\nENDSEC\r\n0\r\nSECTION\r\n2\r\nENTITIES\r\n0\r\nPOLYLINE\r\n8\r\nOUTSIDE\r\n66\r\n1\r\n10\r\n0\r\n20\r\n0\r\n30\r\n0\r\n70\r\n1\r\n0\r\nVERTEX\r\n8\r\nOUTSIDE\r\n10\r\n20\r\n20\r\n20\r\n30\r\n0\r\n0\r\nVERTEX\r\n8\r\nOUTSIDE\r\n10\r\n140\r\n20\r\n20\r\n30\r\n0\r\n0\r\nVERTEX\r\n8\r\nOUTSIDE\r\n10\r\n140\r\n20\r\n90\r\n30\r\n0\r\n0\r\nVERTEX\r\n8\r\nOUTSIDE\r\n10\r\n20\r\n20\r\n90\r\n30\r\n0\r\n0\r\nSEQEND\r\n8\r\nOUTSIDE\r\n0\r\nCIRCLE\r\n8\r\nPOCKET\r\n10\r\n60\r\n20\r\n55\r\n30\r\n0\r\n40\r\n15\r\n0\r\nCIRCLE\r\n8\r\nDRILL\r\n10\r\n110\r\n20\r\n40\r\n30\r\n0\r\n40\r\n2\r\n0\r\nENDSEC\r\n0\r\nEOF\r\n",
+     "log": [
+      "dialog Esporta come DXF cnc-craft.dxf",
+      "3 oggetti esportati: /out/cnc-craft.dxf"
+     ]
+    },
+    "all.pdf": {
+     "text": "%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 340.157 198.425] /Contents 4 0 R /Resources << >> >>\nendobj\n4 0 obj\n<< /Length 2132 >>\nstream\n0.283 w 1 J 1 j\n0.118 0.565 1 RG\n0 0 m 340.157 0 l 340.157 198.425 l 0 198.425 l s\n1 0.302 0.302 RG\n155.906 99.213 m 155.795 102.281 l 155.463 105.333 l 154.911 108.353 l 154.144 111.326 l 153.163 114.235 l 151.976 117.066 l 150.587 119.804 l 149.004 122.435 l 147.235 124.944 l 145.29 127.32 l 143.179 129.549 l 140.912 131.619 l 138.502 133.521 l 135.961 135.244 l 133.302 136.779 l 130.54 138.118 l 127.688 139.255 l 124.761 140.182 l 121.775 140.896 l 118.745 141.393 l 115.688 141.67 l 112.618 141.725 l 109.553 141.559 l 106.507 141.172 l 103.497 140.566 l 100.539 139.745 l 97.648 138.712 l 94.838 137.474 l 92.126 136.036 l 89.524 134.406 l 87.047 132.592 l 84.707 130.605 l 82.517 128.453 l 80.487 126.15 l 78.629 123.706 l 76.953 121.134 l 75.466 118.448 l 74.177 115.661 l 73.092 112.789 l 72.217 109.846 l 71.557 106.848 l 71.115 103.81 l 70.894 100.748 l 70.894 97.678 l 71.115 94.615 l 71.557 91.577 l 72.217 88.579 l 73.092 85.636 l 74.177 82.764 l 75.466 79.977 l 76.953 77.291 l 78.629 74.72 l 80.487 72.276 l 82.517 69.972 l 84.707 67.821 l 87.047 65.833 l 89.524 64.02 l 92.126 62.389 l 94.838 60.951 l 97.648 59.713 l 100.539 58.68 l 103.497 57.859 l 106.507 57.253 l 109.553 56.866 l 112.618 56.7 l 115.688 56.755 l 118.745 57.032 l 121.775 57.529 l 124.761 58.243 l 127.688 59.17 l 130.54 60.307 l 133.302 61.646 l 135.961 63.181 l 138.502 64.904 l 140.912 66.806 l 143.179 68.876 l 145.29 71.105 l 147.235 73.481 l 149.004 75.99 l 150.587 78.621 l 151.976 81.359 l 153.163 84.19 l 154.144 87.1 l 154.911 90.072 l 155.463 93.092 l 155.795 96.144 l s\n0.486 0.988 0 RG\n260.787 56.693 m 260.678 57.799 l 260.356 58.862 l 259.832 59.843 l 259.127 60.702 l 258.268 61.407 l 257.288 61.931 l 256.224 62.253 l 255.118 62.362 l 254.012 62.253 l 252.949 61.931 l 251.968 61.407 l 251.109 60.702 l 250.404 59.843 l 249.88 58.862 l 249.558 57.799 l 249.449 56.693 l 249.558 55.587 l 249.88 54.523 l 250.404 53.543 l 251.109 52.684 l 251.968 51.979 l 252.949 51.455 l 254.012 51.133 l 255.118 51.024 l 256.224 51.133 l 257.288 51.455 l 258.268 51.979 l 259.127 52.684 l 259.832 53.543 l 260.356 54.523 l 260.678 55.587 l s\nendstream\nendobj\n5 0 obj\n<< /Producer (CNC Craft) >>\nendobj\nxref\n0 6\n0000000000 65535 f \n0000000009 00000 n \n0000000058 00000 n \n0000000115 00000 n \n0000000227 00000 n \n0000002411 00000 n \ntrailer\n<< /Size 6 /Root 1 0 R /Info 5 0 R >>\nstartxref\n2454\n%%EOF\n",
+     "log": [
+      "dialog Esporta come PDF cnc-craft.pdf",
+      "3 oggetti esportati: /out/cnc-craft.pdf"
+     ]
+    },
+    "all.plt": {
+     "text": "IN;\nPA;\nSP1;\nPU0,0;\nPD4800,0,4800,2800,0,2800,0,0;\nSP2;\nPU2200,1400;\nPD2196,1468,2184,1536,2165,1602,2138,1665,2105,1724,2064,1780,2018,1830,1966,1875,1910,1914,1849,1946,1785,1971,1719,1988,1651,1998,1583,2000,1515,1994,1447,1980,1382,1959,1320,1931,1261,1895,1207,1853,1158,1806,1115,1753,1078,1695,1047,1634,1024,1569,1009,1502,1001,1434,1001,1366,1009,1298,1024,1231,1047,1166,1078,1105,1115,1047,1158,994,1207,947,1261,905,1320,869,1382,841,1447,820,1515,806,1583,800,1651,802,1719,812,1785,829,1849,854,1910,886,1966,925,2018,970,2064,1020,2105,1076,2138,1135,2165,1198,2184,1264,2196,1332,2200,1400;\nSP3;\nPU3680,800;\nPD3676,825,3665,847,3647,865,3625,876,3600,880,3575,876,3553,865,3535,847,3524,825,3520,800,3524,775,3535,753,3553,735,3575,724,3600,720,3625,724,3647,735,3665,753,3676,775,3680,800;\nPU;\nSP0;\n",
+     "log": [
+      "dialog Esporta come PLT / HPGL cnc-craft.plt",
+      "3 oggetti esportati: /out/cnc-craft.plt"
+     ]
+    }
+   }
+  },
+  "sheet": {
+   "data": {
+    "title": "Scheda di attrezzaggio: disegno attuale",
+    "date": "05/01/2026, 08:04:09",
+    "tools": [
+     {
+      "no": "T1",
+      "name": "Flat 6 mm",
+      "dia": "6 mm",
+      "type": "Fresa a candela",
+      "len": "22 mm"
+     },
+     {
+      "no": "T3",
+      "name": "V 90°",
+      "dia": "6 mm",
+      "type": "Fresa a V",
+      "len": "40 mm"
+     },
+     {
+      "no": "T2",
+      "name": "Flat 2 mm",
+      "dia": "2 mm",
+      "type": "Fresa a candela",
+      "len": "38 mm"
+     }
+    ],
+    "toolsNote": "File G-code caricato: gli utensili sono sotto «Cambi utensile» se il file li nomina.",
+    "stock": "300 × 200 mm, spessore almeno 6.00 mm",
+    "partSize": "126.0 × 76.0 mm",
+    "time": "~ 12 min",
+    "timeBasis": "valori predefiniti (macchina non letta)",
+    "zero": "Fuori dal pezzo: il pezzo inizia a X17.0 Y17.0",
+    "zeroZ": "Superficie del materiale (i tagli scendono)",
+    "wcs": "sconosciuto (macchina non connessa)",
+    "ops": [
+     {
+      "label": "",
+      "depth": -6,
+      "feed": null,
+      "line": 16
+     },
+     {
+      "label": "forma 2: CIRCLE pocket",
+      "depth": -3,
+      "feed": 800,
+      "line": 52
+     },
+     {
+      "label": "forma 4: POLYLINE outside",
+      "depth": -6,
+      "feed": 1500,
+      "line": 1124
+     }
+    ],
+    "changes": [
+     {
+      "line": 1089,
+      "code": "M0",
+      "note": "CAMBIO UTENSILE 2: montare V 90deg, diametro 6.0 mm, riazzerare Z"
+     },
+     {
+      "line": 1117,
+      "code": "M0",
+      "note": "CAMBIO UTENSILE 3: montare Flat 6 mm, diametro 6.0 mm, riazzerare Z"
+     }
+    ],
+    "warnings": [
+     "Forma 1: foro Ø 4.00 mm, ma l'utensile è Ø 2 mm – il foro sarà grande come l'utensile."
+    ],
+    "zones": [],
+    "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"13.22 -3.78 133.56 83.56\" role=\"img\"><path d=\"M110 53L110 53M110 53L110 53M110 53L110 53M110 53L110 53M110 53L110 53M110 53L110 53M110 53L110 53M110 53L110 53M110 53L110 53M110 53L110 53M110 53L110 53M110 53L110 53M59.75 52L59.75 52M59.75 52L64.67 51.2M64.67 51.2L55.36 51.2M55.36 51.2L53.52 50.4M53.52 50.4L66.5 50.4M66.5 50.4L67.82 49.6M67.82 49.6L52.16 49.6M52.16 49.6L51.1 48.8M51.1 48.8L68.9 48.8M68.9 48.8L69.8 48M69.8 48L50.21 48M50.21 48L49.46 47.2M49.46 47.2L70.55 47.2M70.55 47.2L71.2 46.4M71.2 46.4L48.81 46.4M48.81 46.4L48.25 45.6M48.25 45.6L71.76 45.6M72.24 44.8L72.24 44.8M72.24 44.8L47.77 44.8M47.77 44.8L47.36 44M47.36 44L72.64 44M72.64 44L72.99 43.2M72.99 43.2L47.01 43.2M47.01 43.2L46.71 42.4M46.71 42.4L73.28 42.4M73.28 42.4L73.52 41.6M73.52 41.6L46.47 41.6M46.47 41.6L46.29 40.8M46.29 40.8L73.71 40.8M73.71 40.8L73.86 40M73.86 40L46.15 40M46.15 40L46.06 39.2M46.06 39.2L73.94 39.2M73.94 39.2L73.99 38.4M73.99 38.4L46.01 38.4M46.01 38.4L46.01 37.6M46.01 37.6L73.99 37.6M73.99 37.6L73.94 36.8M73.94 36.8L46.06 36.8M46.06 36.8L46.15 36M46.15 36L73.86 36M73.86 36L73.71 35.2M73.71 35.2L46.29 35.2M46.29 35.2L46.47 34.4M46.47 34.4L73.52 34.4M73.52 34.4L73.28 33.6M73.28 33.6L46.71 33.6M46.71 33.6L47.01 32.8M47.01 32.8L72.99 32.8M72.99 32.8L72.64 32M72.64 32L47.36 32M47.36 32L47.77 31.2M47.77 31.2L72.24 31.2M71.76 30.4L71.76 30.4M71.76 30.4L48.25 30.4M48.25 30.4L48.81 29.6M48.81 29.6L71.2 29.6M71.2 29.6L70.55 28.8M70.55 28.8L49.46 28.8M49.46 28.8L50.21 28M50.21 28L69.8 28M69.8 28L68.9 27.2M68.9 27.2L51.1 27.2M51.1 27.2L52.16 26.4M52.16 26.4L67.82 26.4M67.82 26.4L66.5 25.6M66.5 25.6L53.52 25.6M53.52 25.6L55.36 24.8M55.36 24.8L64.67 24.8M64.67 24.8L59.75 24M74 38L74 38M74 38L73.96 36.99M73.96 36.99L73.85 35.99M73.85 35.99L73.67 34.99M73.67 34.99L73.42 34.01M73.42 34.01L73.1 33.05M73.1 33.05L72.71 32.12M72.71 32.12L72.25 31.22M72.25 31.22L71.73 30.35M71.73 30.35L71.14 29.53M71.14 29.53L70.5 28.75M70.5 28.75L69.81 28.01M69.81 28.01L69.06 27.33M69.06 27.33L68.27 26.7M68.27 26.7L67.43 26.14M67.43 26.14L66.56 25.63M66.56 25.63L65.65 25.19M65.65 25.19L64.71 24.82M64.71 24.82L63.74 24.51M63.74 24.51L62.76 24.28M62.76 24.28L61.76 24.11M61.76 24.11L60.76 24.02M60.76 24.02L59.75 24M59.75 24L58.74 24.06M58.74 24.06L57.74 24.18M57.74 24.18L56.74 24.39M56.74 24.39L55.77 24.65M55.77 24.65L54.82 25M54.82 25L53.89 25.4M53.89 25.4L53 25.88M53 25.88L52.14 26.41M52.14 26.41L51.33 27.01M51.33 27.01L50.56 27.66M50.56 27.66L49.84 28.37M49.84 28.37L49.17 29.13M49.17 29.13L48.56 29.94M48.56 29.94L48.01 30.78M48.01 30.78L47.51 31.67M47.51 31.67L47.09 32.58M47.09 32.58L46.73 33.53M46.73 33.53L46.45 34.5M46.45 34.5L46.23 35.49M46.23 35.49L46.08 36.49M46.08 36.49L46.01 37.49M46.01 37.49L46.01 38.51M46.01 38.51L46.08 39.51M46.08 39.51L46.23 40.51M46.23 40.51L46.45 41.5M46.45 41.5L46.73 42.47M46.73 42.47L47.09 43.42M47.09 43.42L47.51 44.33M47.51 44.33L48.01 45.22M48.01 45.22L48.56 46.06M48.56 46.06L49.17 46.87M49.17 46.87L49.84 47.63M49.84 47.63L50.56 48.34M50.56 48.34L51.33 48.99M51.33 48.99L52.14 49.59M52.14 49.59L53 50.12M53 50.12L53.89 50.6M53.89 50.6L54.82 51.01M54.82 51.01L55.77 51.35M55.77 51.35L56.74 51.62M56.74 51.62L57.74 51.81M57.74 51.81L58.74 51.94M58.74 51.94L59.75 52M59.75 52L60.76 51.98M60.76 51.98L61.76 51.89M61.76 51.89L62.76 51.72M62.76 51.72L63.74 51.49M63.74 51.49L64.71 51.18M64.71 51.18L65.65 50.81M65.65 50.81L66.56 50.37M66.56 50.37L67.43 49.86M67.43 49.86L68.27 49.3M68.27 49.3L69.06 48.67M69.06 48.67L69.81 47.99M69.81 47.99L70.5 47.25M70.5 47.25L71.14 46.47M71.14 46.47L71.73 45.65M71.73 45.65L72.25 44.78M72.25 44.78L72.71 43.88M72.71 43.88L73.1 42.95M73.1 42.95L73.42 41.99M73.42 41.99L73.67 41.01M73.67 41.01L73.85 40.01M73.85 40.01L73.96 39.01M73.96 39.01L74 38M59.75 52L59.75 52M59.75 52L64.67 51.2M64.67 51.2L55.36 51.2M55.36 51.2L53.52 50.4M53.52 50.4L66.5 50.4M66.5 50.4L67.82 49.6M67.82 49.6L52.16 49.6M52.16 49.6L51.1 48.8M51.1 48.8L68.9 48.8M68.9 48.8L69.8 48M69.8 48L50.21 48M50.21 48L49.46 47.2M49.46 47.2L70.55 47.2M70.55 47.2L71.2 46.4M71.2 46.4L48.81 46.4M48.81 46.4L48.25 45.6M48.25 45.6L71.76 45.6M72.24 44.8L72.24 44.8M72.24 44.8L47.77 44.8M47.77 44.8L47.36 44M47.36 44L72.64 44M72.64 44L72.99 43.2M72.99 43.2L47.01 43.2M47.01 43.2L46.71 42.4M46.71 42.4L73.28 42.4M73.28 42.4L73.52 41.6M73.52 41.6L46.47 41.6M46.47 41.6L46.29 40.8M46.29 40.8L73.71 40.8M73.71 40.8L73.86 40M73.86 40L46.15 40M46.15 40L46.06 39.2M46.06 39.2L73.94 39.2M73.94 39.2L73.99 38.4M73.99 38.4L46.01 38.4M46.01 38.4L46.01 37.6M46.01 37.6L73.99 37.6M73.99 37.6L73.94 36.8M73.94 36.8L46.06 36.8M46.06 36.8L46.15 36M46.15 36L73.86 36M73.86 36L73.71 35.2M73.71 35.2L46.29 35.2M46.29 35.2L46.47 34.4M46.47 34.4L73.52 34.4M73.52 34.4L73.28 33.6M73.28 33.6L46.71 33.6M46.71 33.6L47.01 32.8M47.01 32.8L72.99 32.8M72.99 32.8L72.64 32M72.64 32L47.36 32M47.36 32L47.77 31.2M47.77 31.2L72.24 31.2M71.76 30.4L71.76 30.4M71.76 30.4L48.25 30.4M48.25 30.4L48.81 29.6M48.81 29.6L71.2 29.6M71.2 29.6L70.55 28.8M70.55 28.8L49.46 28.8M49.46 28.8L50.21 28M50.21 28L69.8 28M69.8 28L68.9 27.2M68.9 27.2L51.1 27.2M51.1 27.2L52.16 26.4M52.16 26.4L67.82 26.4M67.82 26.4L66.5 25.6M66.5 25.6L53.52 25.6M53.52 25.6L55.36 24.8M55.36 24.8L64.67 24.8M64.67 24.8L59.75 24M74 38L74 38M74 38L73.96 36.99M73.96 36.99L73.85 35.99M73.85 35.99L73.67 34.99M73.67 34.99L73.42 34.01M73.42 34.01L73.1 33.05M73.1 33.05L72.71 32.12M72.71 32.12L72.25 31.22M72.25 31.22L71.73 30.35M71.73 30.35L71.14 29.53M71.14 29.53L70.5 28.75M70.5 28.75L69.81 28.01M69.81 28.01L69.06 27.33M69.06 27.33L68.27 26.7M68.27 26.7L67.43 26.14M67.43 26.14L66.56 25.63M66.56 25.63L65.65 25.19M65.65 25.19L64.71 24.82M64.71 24.82L63.74 24.51M63.74 24.51L62.76 24.28M62.76 24.28L61.76 24.11M61.76 24.11L60.76 24.02M60.76 24.02L59.75 24M59.75 24L58.74 24.06M58.74 24.06L57.74 24.18M57.74 24.18L56.74 24.39M56.74 24.39L55.77 24.65M55.77 24.65L54.82 25M54.82 25L53.89 25.4M53.89 25.4L53 25.88M53 25.88L52.14 26.41M52.14 26.41L51.33 27.01M51.33 27.01L50.56 27.66M50.56 27.66L49.84 28.37M49.84 28.37L49.17 29.13M49.17 29.13L48.56 29.94M48.56 29.94L48.01 30.78M48.01 30.78L47.51 31.67M47.51 31.67L47.09 32.58M47.09 32.58L46.73 33.53M46.73 33.53L46.45 34.5M46.45 34.5L46.23 35.49M46.23 35.49L46.08 36.49M46.08 36.49L46.01 37.49M46.01 37.49L46.01 38.51M46.01 38.51L46.08 39.51M46.08 39.51L46.23 40.51M46.23 40.51L46.45 41.5M46.45 41.5L46.73 42.47M46.73 42.47L47.09 43.42M47.09 43.42L47.51 44.33M47.51 44.33L48.01 45.22M48.01 45.22L48.56 46.06M48.56 46.06L49.17 46.87M49.17 46.87L49.84 47.63M49.84 47.63L50.56 48.34M50.56 48.34L51.33 48.99M51.33 48.99L52.14 49.59M52.14 49.59L53 50.12M53 50.12L53.89 50.6M53.89 50.6L54.82 51.01M54.82 51.01L55.77 51.35M55.77 51.35L56.74 51.62M56.74 51.62L57.74 51.81M57.74 51.81L58.74 51.94M58.74 51.94L59.75 52M59.75 52L60.76 51.98M60.76 51.98L61.76 51.89M61.76 51.89L62.76 51.72M62.76 51.72L63.74 51.49M63.74 51.49L64.71 51.18M64.71 51.18L65.65 50.81M65.65 50.81L66.56 50.37M66.56 50.37L67.43 49.86M67.43 49.86L68.27 49.3M68.27 49.3L69.06 48.67M69.06 48.67L69.81 47.99M69.81 47.99L70.5 47.25M70.5 47.25L71.14 46.47M71.14 46.47L71.73 45.65M71.73 45.65L72.25 44.78M72.25 44.78L72.71 43.88M72.71 43.88L73.1 42.95M73.1 42.95L73.42 41.99M73.42 41.99L73.67 41.01M73.67 41.01L73.85 40.01M73.85 40.01L73.96 39.01M73.96 39.01L74 38M59.75 52L59.75 52M59.75 52L64.67 51.2M64.67 51.2L55.36 51.2M55.36 51.2L53.52 50.4M53.52 50.4L66.5 50.4M66.5 50.4L67.82 49.6M67.82 49.6L52.16 49.6M52.16 49.6L51.1 48.8M51.1 48.8L68.9 48.8M68.9 48.8L69.8 48M69.8 48L50.21 48M50.21 48L49.46 47.2M49.46 47.2L70.55 47.2M70.55 47.2L71.2 46.4M71.2 46.4L48.81 46.4M48.81 46.4L48.25 45.6M48.25 45.6L71.76 45.6M72.24 44.8L72.24 44.8M72.24 44.8L47.77 44.8M47.77 44.8L47.36 44M47.36 44L72.64 44M72.64 44L72.99 43.2M72.99 43.2L47.01 43.2M47.01 43.2L46.71 42.4M46.71 42.4L73.28 42.4M73.28 42.4L73.52 41.6M73.52 41.6L46.47 41.6M46.47 41.6L46.29 40.8M46.29 40.8L73.71 40.8M73.71 40.8L73.86 40M73.86 40L46.15 40M46.15 40L46.06 39.2M46.06 39.2L73.94 39.2M73.94 39.2L73.99 38.4M73.99 38.4L46.01 38.4M46.01 38.4L46.01 37.6M46.01 37.6L73.99 37.6M73.99 37.6L73.94 36.8M73.94 36.8L46.06 36.8M46.06 36.8L46.15 36M46.15 36L73.86 36M73.86 36L73.71 35.2M73.71 35.2L46.29 35.2M46.29 35.2L46.47 34.4M46.47 34.4L73.52 34.4M73.52 34.4L73.28 33.6M73.28 33.6L46.71 33.6M46.71 33.6L47.01 32.8M47.01 32.8L72.99 32.8M72.99 32.8L72.64 32M72.64 32L47.36 32M47.36 32L47.77 31.2M47.77 31.2L72.24 31.2M71.76 30.4L71.76 30.4M71.76 30.4L48.25 30.4M48.25 30.4L48.81 29.6M48.81 29.6L71.2 29.6M71.2 29.6L70.55 28.8M70.55 28.8L49.46 28.8M49.46 28.8L50.21 28M50.21 28L69.8 28M69.8 28L68.9 27.2M68.9 27.2L51.1 27.2M51.1 27.2L52.16 26.4M52.16 26.4L67.82 26.4M67.82 26.4L66.5 25.6M66.5 25.6L53.52 25.6M53.52 25.6L55.36 24.8M55.36 24.8L64.67 24.8M64.67 24.8L59.75 24M74 38L74 38M74 38L73.96 36.99M73.96 36.99L73.85 35.99M73.85 35.99L73.67 34.99M73.67 34.99L73.42 34.01M73.42 34.01L73.1 33.05M73.1 33.05L72.71 32.12M72.71 32.12L72.25 31.22M72.25 31.22L71.73 30.35M71.73 30.35L71.14 29.53M71.14 29.53L70.5 28.75M70.5 28.75L69.81 28.01M69.81 28.01L69.06 27.33M69.06 27.33L68.27 26.7M68.27 26.7L67.43 26.14M67.43 26.14L66.56 25.63M66.56 25.63L65.65 25.19M65.65 25.19L64.71 24.82M64.71 24.82L63.74 24.51M63.74 24.51L62.76 24.28M62.76 24.28L61.76 24.11M61.76 24.11L60.76 24.02M60.76 24.02L59.75 24M59.75 24L58.74 24.06M58.74 24.06L57.74 24.18M57.74 24.18L56.74 24.39M56.74 24.39L55.77 24.65M55.77 24.65L54.82 25M54.82 25L53.89 25.4M53.89 25.4L53 25.88M53 25.88L52.14 26.41M52.14 26.41L51.33 27.01M51.33 27.01L50.56 27.66M50.56 27.66L49.84 28.37M49.84 28.37L49.17 29.13M49.17 29.13L48.56 29.94M48.56 29.94L48.01 30.78M48.01 30.78L47.51 31.67M47.51 31.67L47.09 32.58M47.09 32.58L46.73 33.53M46.73 33.53L46.45 34.5M46.45 34.5L46.23 35.49M46.23 35.49L46.08 36.49M46.08 36.49L46.01 37.49M46.01 37.49L46.01 38.51M46.01 38.51L46.08 39.51M46.08 39.51L46.23 40.51M46.23 40.51L46.45 41.5M46.45 41.5L46.73 42.47M46.73 42.47L47.09 43.42M47.09 43.42L47.51 44.33M47.51 44.33L48.01 45.22M48.01 45.22L48.56 46.06M48.56 46.06L49.17 46.87M49.17 46.87L49.84 47.63M49.84 47.63L50.56 48.34M50.56 48.34L51.33 48.99M51.33 48.99L52.14 49.59M52.14 49.59L53 50.12M53 50.12L53.89 50.6M53.89 50.6L54.82 51.01M54.82 51.01L55.77 51.35M55.77 51.35L56.74 51.62M56.74 51.62L57.74 51.81M57.74 51.81L58.74 51.94M58.74 51.94L59.75 52M59.75 52L60.76 51.98M60.76 51.98L61.76 51.89M61.76 51.89L62.76 51.72M62.76 51.72L63.74 51.49M63.74 51.49L64.71 51.18M64.71 51.18L65.65 50.81M65.65 50.81L66.56 50.37M66.56 50.37L67.43 49.86M67.43 49.86L68.27 49.3M68.27 49.3L69.06 48.67M69.06 48.67L69.81 47.99M69.81 47.99L70.5 47.25M70.5 47.25L71.14 46.47M71.14 46.47L71.73 45.65M71.73 45.65L72.25 44.78M72.25 44.78L72.71 43.88M72.71 43.88L73.1 42.95M73.1 42.95L73.42 41.99M73.42 41.99L73.67 41.01M73.67 41.01L73.85 40.01M73.85 40.01L73.96 39.01M73.96 39.01L74 38M59.75 52L59.75 52M59.75 52L64.67 51.2M64.67 51.2L55.36 51.2M55.36 51.2L53.52 50.4M53.52 50.4L66.5 50.4M66.5 50.4L67.82 49.6M67.82 49.6L52.16 49.6M52.16 49.6L51.1 48.8M51.1 48.8L68.9 48.8M68.9 48.8L69.8 48M69.8 48L50.21 48M50.21 48L49.46 47.2M49.46 47.2L70.55 47.2M70.55 47.2L71.2 46.4M71.2 46.4L48.81 46.4M48.81 46.4L48.25 45.6M48.25 45.6L71.76 45.6M72.24 44.8L72.24 44.8M72.24 44.8L47.77 44.8M47.77 44.8L47.36 44M47.36 44L72.64 44M72.64 44L72.99 43.2M72.99 43.2L47.01 43.2M47.01 43.2L46.71 42.4M46.71 42.4L73.28 42.4M73.28 42.4L73.52 41.6M73.52 41.6L46.47 41.6M46.47 41.6L46.29 40.8M46.29 40.8L73.71 40.8M73.71 40.8L73.86 40M73.86 40L46.15 40M46.15 40L46.06 39.2M46.06 39.2L73.94 39.2M73.94 39.2L73.99 38.4M73.99 38.4L46.01 38.4M46.01 38.4L46.01 37.6M46.01 37.6L73.99 37.6M73.99 37.6L73.94 36.8M73.94 36.8L46.06 36.8M46.06 36.8L46.15 36M46.15 36L73.86 36M73.86 36L73.71 35.2M73.71 35.2L46.29 35.2M46.29 35.2L46.47 34.4M46.47 34.4L73.52 34.4M73.52 34.4L73.28 33.6M73.28 33.6L46.71 33.6M46.71 33.6L47.01 32.8M47.01 32.8L72.99 32.8M72.99 32.8L72.64 32M72.64 32L47.36 32M47.36 32L47.77 31.2M47.77 31.2L72.24 31.2M71.76 30.4L71.76 30.4M71.76 30.4L48.25 30.4M48.25 30.4L48.81 29.6M48.81 29.6L71.2 29.6M71.2 29.6L70.55 28.8M70.55 28.8L49.46 28.8M49.46 28.8L50.21 28M50.21 28L69.8 28M69.8 28L68.9 27.2M68.9 27.2L51.1 27.2M51.1 27.2L52.16 26.4M52.16 26.4L67.82 26.4M67.82 26.4L66.5 25.6M66.5 25.6L53.52 25.6M53.52 25.6L55.36 24.8M55.36 24.8L64.67 24.8M64.67 24.8L59.75 24M74 38L74 38M74 38L73.96 36.99M73.96 36.99L73.85 35.99M73.85 35.99L73.67 34.99M73.67 34.99L73.42 34.01M73.42 34.01L73.1 33.05M73.1 33.05L72.71 32.12M72.71 32.12L72.25 31.22M72.25 31.22L71.73 30.35M71.73 30.35L71.14 29.53M71.14 29.53L70.5 28.75M70.5 28.75L69.81 28.01M69.81 28.01L69.06 27.33M69.06 27.33L68.27 26.7M68.27 26.7L67.43 26.14M67.43 26.14L66.56 25.63M66.56 25.63L65.65 25.19M65.65 25.19L64.71 24.82M64.71 24.82L63.74 24.51M63.74 24.51L62.76 24.28M62.76 24.28L61.76 24.11M61.76 24.11L60.76 24.02M60.76 24.02L59.75 24M59.75 24L58.74 24.06M58.74 24.06L57.74 24.18M57.74 24.18L56.74 24.39M56.74 24.39L55.77 24.65M55.77 24.65L54.82 25M54.82 25L53.89 25.4M53.89 25.4L53 25.88M53 25.88L52.14 26.41M52.14 26.41L51.33 27.01M51.33 27.01L50.56 27.66M50.56 27.66L49.84 28.37M49.84 28.37L49.17 29.13M49.17 29.13L48.56 29.94M48.56 29.94L48.01 30.78M48.01 30.78L47.51 31.67M47.51 31.67L47.09 32.58M47.09 32.58L46.73 33.53M46.73 33.53L46.45 34.5M46.45 34.5L46.23 35.49M46.23 35.49L46.08 36.49M46.08 36.49L46.01 37.49M46.01 37.49L46.01 38.51M46.01 38.51L46.08 39.51M46.08 39.51L46.23 40.51M46.23 40.51L46.45 41.5M46.45 41.5L46.73 42.47M46.73 42.47L47.09 43.42M47.09 43.42L47.51 44.33M47.51 44.33L48.01 45.22M48.01 45.22L48.56 46.06M48.56 46.06L49.17 46.87M49.17 46.87L49.84 47.63M49.84 47.63L50.56 48.34M50.56 48.34L51.33 48.99M51.33 48.99L52.14 49.59M52.14 49.59L53 50.12M53 50.12L53.89 50.6M53.89 50.6L54.82 51.01M54.82 51.01L55.77 51.35M55.77 51.35L56.74 51.62M56.74 51.62L57.74 51.81M57.74 51.81L58.74 51.94M58.74 51.94L59.75 52M59.75 52L60.76 51.98M60.76 51.98L61.76 51.89M61.76 51.89L62.76 51.72M62.76 51.72L63.74 51.49M63.74 51.49L64.71 51.18M64.71 51.18L65.65 50.81M65.65 50.81L66.56 50.37M66.56 50.37L67.43 49.86M67.43 49.86L68.27 49.3M68.27 49.3L69.06 48.67M69.06 48.67L69.81 47.99M69.81 47.99L70.5 47.25M70.5 47.25L71.14 46.47M71.14 46.47L71.73 45.65M71.73 45.65L72.25 44.78M72.25 44.78L72.71 43.88M72.71 43.88L73.1 42.95M73.1 42.95L73.42 41.99M73.42 41.99L73.67 41.01M73.67 41.01L73.85 40.01M73.85 40.01L73.96 39.01M73.96 39.01L74 38M59.75 52L59.75 52M59.75 52L64.67 51.2M64.67 51.2L55.36 51.2M55.36 51.2L53.52 50.4M53.52 50.4L66.5 50.4M66.5 50.4L67.82 49.6M67.82 49.6L52.16 49.6M52.16 49.6L51.1 48.8M51.1 48.8L68.9 48.8M68.9 48.8L69.8 48M69.8 48L50.21 48M50.21 48L49.46 47.2M49.46 47.2L70.55 47.2M70.55 47.2L71.2 46.4M71.2 46.4L48.81 46.4M48.81 46.4L48.25 45.6M48.25 45.6L71.76 45.6M72.24 44.8L72.24 44.8M72.24 44.8L47.77 44.8M47.77 44.8L47.36 44M47.36 44L72.64 44M72.64 44L72.99 43.2M72.99 43.2L47.01 43.2M47.01 43.2L46.71 42.4M46.71 42.4L73.28 42.4M73.28 42.4L73.52 41.6M73.52 41.6L46.47 41.6M46.47 41.6L46.29 40.8M46.29 40.8L73.71 40.8M73.71 40.8L73.86 40M73.86 40L46.15 40M46.15 40L46.06 39.2M46.06 39.2L73.94 39.2M73.94 39.2L73.99 38.4M73.99 38.4L46.01 38.4M46.01 38.4L46.01 37.6M46.01 37.6L73.99 37.6M73.99 37.6L73.94 36.8M73.94 36.8L46.06 36.8M46.06 36.8L46.15 36M46.15 36L73.86 36M73.86 36L73.71 35.2M73.71 35.2L46.29 35.2M46.29 35.2L46.47 34.4M46.47 34.4L73.52 34.4M73.52 34.4L73.28 33.6M73.28 33.6L46.71 33.6M46.71 33.6L47.01 32.8M47.01 32.8L72.99 32.8M72.99 32.8L72.64 32M72.64 32L47.36 32M47.36 32L47.77 31.2M47.77 31.2L72.24 31.2M71.76 30.4L71.76 30.4M71.76 30.4L48.25 30.4M48.25 30.4L48.81 29.6M48.81 29.6L71.2 29.6M71.2 29.6L70.55 28.8M70.55 28.8L49.46 28.8M49.46 28.8L50.21 28M50.21 28L69.8 28M69.8 28L68.9 27.2M68.9 27.2L51.1 27.2M51.1 27.2L52.16 26.4M52.16 26.4L67.82 26.4M67.82 26.4L66.5 25.6M66.5 25.6L53.52 25.6M53.52 25.6L55.36 24.8M55.36 24.8L64.67 24.8M64.67 24.8L59.75 24M74 38L74 38M74 38L73.96 36.99M73.96 36.99L73.85 35.99M73.85 35.99L73.67 34.99M73.67 34.99L73.42 34.01M73.42 34.01L73.1 33.05M73.1 33.05L72.71 32.12M72.71 32.12L72.25 31.22M72.25 31.22L71.73 30.35M71.73 30.35L71.14 29.53M71.14 29.53L70.5 28.75M70.5 28.75L69.81 28.01M69.81 28.01L69.06 27.33M69.06 27.33L68.27 26.7M68.27 26.7L67.43 26.14M67.43 26.14L66.56 25.63M66.56 25.63L65.65 25.19M65.65 25.19L64.71 24.82M64.71 24.82L63.74 24.51M63.74 24.51L62.76 24.28M62.76 24.28L61.76 24.11M61.76 24.11L60.76 24.02M60.76 24.02L59.75 24M59.75 24L58.74 24.06M58.74 24.06L57.74 24.18M57.74 24.18L56.74 24.39M56.74 24.39L55.77 24.65M55.77 24.65L54.82 25M54.82 25L53.89 25.4M53.89 25.4L53 25.88M53 25.88L52.14 26.41M52.14 26.41L51.33 27.01M51.33 27.01L50.56 27.66M50.56 27.66L49.84 28.37M49.84 28.37L49.17 29.13M49.17 29.13L48.56 29.94M48.56 29.94L48.01 30.78M48.01 30.78L47.51 31.67M47.51 31.67L47.09 32.58M47.09 32.58L46.73 33.53M46.73 33.53L46.45 34.5M46.45 34.5L46.23 35.49M46.23 35.49L46.08 36.49M46.08 36.49L46.01 37.49M46.01 37.49L46.01 38.51M46.01 38.51L46.08 39.51M46.08 39.51L46.23 40.51M46.23 40.51L46.45 41.5M46.45 41.5L46.73 42.47M46.73 42.47L47.09 43.42M47.09 43.42L47.51 44.33M47.51 44.33L48.01 45.22M48.01 45.22L48.56 46.06M48.56 46.06L49.17 46.87M49.17 46.87L49.84 47.63M49.84 47.63L50.56 48.34M50.56 48.34L51.33 48.99M51.33 48.99L52.14 49.59M52.14 49.59L53 50.12M53 50.12L53.89 50.6M53.89 50.6L54.82 51.01M54.82 51.01L55.77 51.35M55.77 51.35L56.74 51.62M56.74 51.62L57.74 51.81M57.74 51.81L58.74 51.94M58.74 51.94L59.75 52M59.75 52L60.76 51.98M60.76 51.98L61.76 51.89M61.76 51.89L62.76 51.72M62.76 51.72L63.74 51.49M63.74 51.49L64.71 51.18M64.71 51.18L65.65 50.81M65.65 50.81L66.56 50.37M66.56 50.37L67.43 49.86M67.43 49.86L68.27 49.3M68.27 49.3L69.06 48.67M69.06 48.67L69.81 47.99M69.81 47.99L70.5 47.25M70.5 47.25L71.14 46.47M71.14 46.47L71.73 45.65M71.73 45.65L72.25 44.78M72.25 44.78L72.71 43.88M72.71 43.88L73.1 42.95M73.1 42.95L73.42 41.99M73.42 41.99L73.67 41.01M73.67 41.01L73.85 40.01M73.85 40.01L73.96 39.01M73.96 39.01L74 38M59.75 52L59.75 52M59.75 52L64.67 51.2M64.67 51.2L55.36 51.2M55.36 51.2L53.52 50.4M53.52 50.4L66.5 50.4M66.5 50.4L67.82 49.6M67.82 49.6L52.16 49.6M52.16 49.6L51.1 48.8M51.1 48.8L68.9 48.8M68.9 48.8L69.8 48M69.8 48L50.21 48M50.21 48L49.46 47.2M49.46 47.2L70.55 47.2M70.55 47.2L71.2 46.4M71.2 46.4L48.81 46.4M48.81 46.4L48.25 45.6M48.25 45.6L71.76 45.6M72.24 44.8L72.24 44.8M72.24 44.8L47.77 44.8M47.77 44.8L47.36 44M47.36 44L72.64 44M72.64 44L72.99 43.2M72.99 43.2L47.01 43.2M47.01 43.2L46.71 42.4M46.71 42.4L73.28 42.4M73.28 42.4L73.52 41.6M73.52 41.6L46.47 41.6M46.47 41.6L46.29 40.8M46.29 40.8L73.71 40.8M73.71 40.8L73.86 40M73.86 40L46.15 40M46.15 40L46.06 39.2M46.06 39.2L73.94 39.2M73.94 39.2L73.99 38.4M73.99 38.4L46.01 38.4M46.01 38.4L46.01 37.6M46.01 37.6L73.99 37.6M73.99 37.6L73.94 36.8M73.94 36.8L46.06 36.8M46.06 36.8L46.15 36M46.15 36L73.86 36M73.86 36L73.71 35.2M73.71 35.2L46.29 35.2M46.29 35.2L46.47 34.4M46.47 34.4L73.52 34.4M73.52 34.4L73.28 33.6M73.28 33.6L46.71 33.6M46.71 33.6L47.01 32.8M47.01 32.8L72.99 32.8M72.99 32.8L72.64 32M72.64 32L47.36 32M47.36 32L47.77 31.2M47.77 31.2L72.24 31.2M71.76 30.4L71.76 30.4M71.76 30.4L48.25 30.4M48.25 30.4L48.81 29.6M48.81 29.6L71.2 29.6M71.2 29.6L70.55 28.8M70.55 28.8L49.46 28.8M49.46 28.8L50.21 28M50.21 28L69.8 28M69.8 28L68.9 27.2M68.9 27.2L51.1 27.2M51.1 27.2L52.16 26.4M52.16 26.4L67.82 26.4M67.82 26.4L66.5 25.6M66.5 25.6L53.52 25.6M53.52 25.6L55.36 24.8M55.36 24.8L64.67 24.8M64.67 24.8L59.75 24M74 38L74 38M74 38L73.96 36.99M73.96 36.99L73.85 35.99M73.85 35.99L73.67 34.99M73.67 34.99L73.42 34.01M73.42 34.01L73.1 33.05M73.1 33.05L72.71 32.12M72.71 32.12L72.25 31.22M72.25 31.22L71.73 30.35M71.73 30.35L71.14 29.53M71.14 29.53L70.5 28.75M70.5 28.75L69.81 28.01M69.81 28.01L69.06 27.33M69.06 27.33L68.27 26.7M68.27 26.7L67.43 26.14M67.43 26.14L66.56 25.63M66.56 25.63L65.65 25.19M65.65 25.19L64.71 24.82M64.71 24.82L63.74 24.51M63.74 24.51L62.76 24.28M62.76 24.28L61.76 24.11M61.76 24.11L60.76 24.02M60.76 24.02L59.75 24M59.75 24L58.74 24.06M58.74 24.06L57.74 24.18M57.74 24.18L56.74 24.39M56.74 24.39L55.77 24.65M55.77 24.65L54.82 25M54.82 25L53.89 25.4M53.89 25.4L53 25.88M53 25.88L52.14 26.41M52.14 26.41L51.33 27.01M51.33 27.01L50.56 27.66M50.56 27.66L49.84 28.37M49.84 28.37L49.17 29.13M49.17 29.13L48.56 29.94M48.56 29.94L48.01 30.78M48.01 30.78L47.51 31.67M47.51 31.67L47.09 32.58M47.09 32.58L46.73 33.53M46.73 33.53L46.45 34.5M46.45 34.5L46.23 35.49M46.23 35.49L46.08 36.49M46.08 36.49L46.01 37.49M46.01 37.49L46.01 38.51M46.01 38.51L46.08 39.51M46.08 39.51L46.23 40.51M46.23 40.51L46.45 41.5M46.45 41.5L46.73 42.47M46.73 42.47L47.09 43.42M47.09 43.42L47.51 44.33M47.51 44.33L48.01 45.22M48.01 45.22L48.56 46.06M48.56 46.06L49.17 46.87M49.17 46.87L49.84 47.63M49.84 47.63L50.56 48.34M50.56 48.34L51.33 48.99M51.33 48.99L52.14 49.59M52.14 49.59L53 50.12M53 50.12L53.89 50.6M53.89 50.6L54.82 51.01M54.82 51.01L55.77 51.35M55.77 51.35L56.74 51.62M56.74 51.62L57.74 51.81M57.74 51.81L58.74 51.94M58.74 51.94L59.75 52M59.75 52L60.76 51.98M60.76 51.98L61.76 51.89M61.76 51.89L62.76 51.72M62.76 51.72L63.74 51.49M63.74 51.49L64.71 51.18M64.71 51.18L65.65 50.81M65.65 50.81L66.56 50.37M66.56 50.37L67.43 49.86M67.43 49.86L68.27 49.3M68.27 49.3L69.06 48.67M69.06 48.67L69.81 47.99M69.81 47.99L70.5 47.25M70.5 47.25L71.14 46.47M71.14 46.47L71.73 45.65M71.73 45.65L72.25 44.78M72.25 44.78L72.71 43.88M72.71 43.88L73.1 42.95M73.1 42.95L73.42 41.99M73.42 41.99L73.67 41.01M73.67 41.01L73.85 40.01M73.85 40.01L73.96 39.01M73.96 39.01L74 38M19.95 73L19.95 73M19.95 73L19.97 73.03M19.97 73.03L20 73.05M20 73.05L140 73.05M140 73.05L140.04 73.03M140.04 73.03L140.05 73M140.05 73L140.05 3M140.05 3L140.04 2.96M140.04 2.96L140 2.95M140 2.95L20 2.95M20 2.95L19.97 2.96M19.97 2.96L19.95 3M19.95 3L19.95 73M17 73L17 73M17 73L17.04 73.47M17.04 73.47L17.15 73.93M17.15 73.93L17.33 74.36M17.33 74.36L17.57 74.76M17.57 74.76L17.88 75.12M17.88 75.12L18.24 75.43M18.24 75.43L18.64 75.67M18.64 75.67L19.07 75.85M19.07 75.85L19.53 75.96M19.53 75.96L20 76M20 76L140 76M140 76L140.47 75.96M140.47 75.96L140.93 75.85M140.93 75.85L141.36 75.67M141.36 75.67L141.76 75.43M141.76 75.43L142.12 75.12M142.12 75.12L142.43 74.76M142.43 74.76L142.67 74.36M142.67 74.36L142.85 73.93M142.85 73.93L142.96 73.47M142.96 73.47L143 73M143 73L143 3M143 3L142.96 2.53M142.96 2.53L142.85 2.07M142.85 2.07L142.67 1.64M142.67 1.64L142.43 1.24M142.43 1.24L142.12 0.88M142.12 0.88L141.76 0.57M141.76 0.57L141.36 0.33M141.36 0.33L140.93 0.15M140.93 0.15L140.47 0.04M140.47 0.04L140 0M140 0L20 0M20 0L19.53 0.04M19.53 0.04L19.07 0.15M19.07 0.15L18.64 0.33M18.64 0.33L18.24 0.57M18.24 0.57L17.88 0.88M17.88 0.88L17.57 1.24M17.57 1.24L17.33 1.64M17.33 1.64L17.15 2.07M17.15 2.07L17.04 2.53M17.04 2.53L17 3M17 3L17 73M17 73L17 73M17 73L17.04 73.47M17.04 73.47L17.15 73.93M17.15 73.93L17.33 74.36M17.33 74.36L17.57 74.76M17.57 74.76L17.88 75.12M17.88 75.12L18.24 75.43M18.24 75.43L18.64 75.67M18.64 75.67L19.07 75.85M19.07 75.85L19.53 75.96M19.53 75.96L20 76M20 76L140 76M140 76L140.47 75.96M140.47 75.96L140.93 75.85M140.93 75.85L141.36 75.67M141.36 75.67L141.76 75.43M141.76 75.43L142.12 75.12M142.12 75.12L142.43 74.76M142.43 74.76L142.67 74.36M142.67 74.36L142.85 73.93M142.85 73.93L142.96 73.47M142.96 73.47L143 73M143 73L143 3M143 3L142.96 2.53M142.96 2.53L142.85 2.07M142.85 2.07L142.67 1.64M142.67 1.64L142.43 1.24M142.43 1.24L142.12 0.88M142.12 0.88L141.76 0.57M141.76 0.57L141.36 0.33M141.36 0.33L140.93 0.15M140.93 0.15L140.47 0.04M140.47 0.04L140 0M140 0L20 0M20 0L19.53 0.04M19.53 0.04L19.07 0.15M19.07 0.15L18.64 0.33M18.64 0.33L18.24 0.57M18.24 0.57L17.88 0.88M17.88 0.88L17.57 1.24M17.57 1.24L17.33 1.64M17.33 1.64L17.15 2.07M17.15 2.07L17.04 2.53M17.04 2.53L17 3M17 3L17 73M17 73L17 73M17 73L17.04 73.47M17.04 73.47L17.15 73.93M17.15 73.93L17.33 74.36M17.33 74.36L17.57 74.76M17.57 74.76L17.88 75.12M17.88 75.12L18.24 75.43M18.24 75.43L18.64 75.67M18.64 75.67L19.07 75.85M19.07 75.85L19.53 75.96M19.53 75.96L20 76M20 76L140 76M140 76L140.47 75.96M140.47 75.96L140.93 75.85M140.93 75.85L141.36 75.67M141.36 75.67L141.76 75.43M141.76 75.43L142.12 75.12M142.12 75.12L142.43 74.76M142.43 74.76L142.67 74.36M142.67 74.36L142.85 73.93M142.85 73.93L142.96 73.47M142.96 73.47L143 73M143 73L143 3M143 3L142.96 2.53M142.96 2.53L142.85 2.07M142.85 2.07L142.67 1.64M142.67 1.64L142.43 1.24M142.43 1.24L142.12 0.88M142.12 0.88L141.76 0.57M141.76 0.57L141.36 0.33M141.36 0.33L140.93 0.15M140.93 0.15L140.47 0.04M140.47 0.04L140 0M140 0L20 0M20 0L19.53 0.04M19.53 0.04L19.07 0.15M19.07 0.15L18.64 0.33M18.64 0.33L18.24 0.57M18.24 0.57L17.88 0.88M17.88 0.88L17.57 1.24M17.57 1.24L17.33 1.64M17.33 1.64L17.15 2.07M17.15 2.07L17.04 2.53M17.04 2.53L17 3M17 3L17 73\" fill=\"none\" stroke=\"#111\" stroke-width=\"0.25\" stroke-linejoin=\"round\"/></svg>"
+   },
+   "log": []
+  }
+ },
+ {
+  "name": "laser-en",
+  "lang": "en",
+  "settings": {
+   "cnc_craft_laser_layers": "[{\"id\":\"L1\",\"name\":\"Schneiden\",\"color\":\"#ff4040\",\"mode\":\"line\",\"power\":80,\"speed\":400,\"passes\":2,\"air\":true,\"material\":\"Pappel-Sperrholz\",\"thickness\":4},{\"id\":\"L2\",\"name\":\"Gravur\",\"color\":\"#40a0ff\",\"mode\":\"fill\",\"power\":30,\"speed\":3000,\"passes\":1,\"material\":\"\",\"thickness\":0}]",
+   "cnc_craft_active_laser_layer": "L2",
+   "cnc_craft_cost": "{\"machineRate\":4.5,\"matPrice\":22,\"matArea\":\"parts\",\"waste\":10,\"setupMin\":12,\"pieceMin\":3,\"laborRate\":32.5,\"extra\":1.2,\"qty\":5,\"markup\":40,\"currency\":\"CHF\",\"prices\":[{\"name\":\"Pappel-Sperrholz 4 mm\",\"price\":18.5},{\"name\":\"MDF 6 mm\",\"price\":9},{\"name\":\"Alu\",\"price\":120}],\"matName\":\"MDF 6 mm\",\"tiersOn\":true,\"tiers\":[{\"qty\":10,\"markup\":30},{\"qty\":50,\"markup\":20},{\"qty\":0,\"markup\":0}]}"
+  },
+  "project": {
+   "format": "cnc-craft-project",
+   "version": 1,
+   "bed": {
+    "w": 300,
+    "h": 200
+   },
+   "shapes": [
+    {
+     "id": "q1",
+     "type": "polyline",
+     "points": [
+      {
+       "x": 20,
+       "y": 20
+      },
+      {
+       "x": 220,
+       "y": 20
+      },
+      {
+       "x": 220,
+       "y": 140
+      },
+      {
+       "x": 20,
+       "y": 140
+      }
+     ],
+     "closed": true,
+     "x": 20,
+     "y": 20,
+     "w": 200,
+     "h": 120,
+     "rotation": 0,
+     "millingMode": "outside",
+     "millingDepth": -2,
+     "laserLayerId": "L1"
+    },
+    {
+     "id": "q2",
+     "type": "polyline",
+     "points": [
+      {
+       "x": 60,
+       "y": 60
+      },
+      {
+       "x": 160,
+       "y": 60
+      },
+      {
+       "x": 160,
+       "y": 100
+      },
+      {
+       "x": 60,
+       "y": 100
+      }
+     ],
+     "closed": true,
+     "x": 60,
+     "y": 60,
+     "w": 100,
+     "h": 40,
+     "rotation": 0,
+     "millingMode": "fill",
+     "millingDepth": -2,
+     "laserLayerId": "L2"
+    },
+    {
+     "id": "q3",
+     "type": "circle",
+     "x": 190,
+     "y": 50,
+     "w": 12,
+     "h": 12,
+     "rotation": 0,
+     "millingMode": "outside",
+     "millingDepth": -2,
+     "laserLayerId": "L1",
+     "groupId": 7
+    },
+    {
+     "id": "t1",
+     "type": "text",
+     "text": "Hi",
+     "x": 40,
+     "y": 120,
+     "w": 30,
+     "h": 16,
+     "fontSize": 12,
+     "rotation": 0,
+     "millingMode": "on-line",
+     "laserLayerId": "L2"
+    }
+   ],
+   "machineMode": "laser"
+  },
+  "costVals": [
+   {
+    "co-mrate": "3",
+    "co-mprice": "15",
+    "co-area": "parts",
+    "co-waste": "15",
+    "co-setup": "10",
+    "co-piece": "5",
+    "co-lrate": "20",
+    "co-extra": "0",
+    "co-qty": "1",
+    "co-markup": "30",
+    "co-cur": "€",
+    "co-tq0": "10",
+    "co-tm0": "25",
+    "co-tq1": "50",
+    "co-tm1": "20",
+    "co-tq2": "100",
+    "co-tm2": "15",
+    "co-mat": "",
+    "co-tiers": false
+   }
+  ],
+  "cost": {
+   "timeS": 345.59505454513936,
+   "none": null,
+   "parts": 0.0077,
+   "guess": "Pappel-Sperrholz 4 mm",
+   "init": {
+    "machineRate": 4.5,
+    "matPrice": 18.5,
+    "matArea": "parts",
+    "waste": 10,
+    "setupMin": 12,
+    "pieceMin": 3,
+    "laborRate": 32.5,
+    "extra": 1.2,
+    "qty": 5,
+    "markup": 40,
+    "currency": "CHF",
+    "prices": [
+     {
+      "name": "Pappel-Sperrholz 4 mm",
+      "price": 18.5
+     },
+     {
+      "name": "MDF 6 mm",
+      "price": 9
+     },
+     {
+      "name": "Alu",
+      "price": 120
+     }
+    ],
+    "matName": "Pappel-Sperrholz 4 mm",
+    "tiersOn": true,
+    "tiers": [
+     {
+      "qty": 10,
+      "markup": 30
+     },
+     {
+      "qty": 50,
+      "markup": 20
+     },
+     {
+      "qty": 0,
+      "markup": 0
+     }
+    ]
+   },
+   "stock": {
+    "w": 300,
+    "h": 200,
+    "thick": 0
+   },
+   "runs": [
+    {
+     "vals": {
+      "co-mrate": "3",
+      "co-mprice": "15",
+      "co-area": "parts",
+      "co-waste": "15",
+      "co-setup": "10",
+      "co-piece": "5",
+      "co-lrate": "20",
+      "co-extra": "0",
+      "co-qty": "1",
+      "co-markup": "30",
+      "co-cur": "€",
+      "co-tq0": "10",
+      "co-tm0": "25",
+      "co-tq1": "50",
+      "co-tm1": "20",
+      "co-tq2": "100",
+      "co-tm2": "15",
+      "co-mat": "",
+      "co-tiers": false
+     },
+     "o": {
+      "machineRate": 3,
+      "matPrice": 15,
+      "matArea": "parts",
+      "waste": 15,
+      "setupMin": 10,
+      "pieceMin": 5,
+      "laborRate": 20,
+      "extra": 0,
+      "qty": 1,
+      "markup": 30,
+      "currency": "€",
+      "prices": [
+       {
+        "name": "Pappel-Sperrholz 4 mm",
+        "price": 18.5
+       },
+       {
+        "name": "MDF 6 mm",
+        "price": 9
+       },
+       {
+        "name": "Alu",
+        "price": 120
+       }
+      ],
+      "matName": "",
+      "tiersOn": false,
+      "tiers": [
+       {
+        "qty": 10,
+        "markup": 25
+       },
+       {
+        "qty": 50,
+        "markup": 20
+       },
+       {
+        "qty": 100,
+        "markup": 15
+       }
+      ]
+     },
+     "area": 0.0077,
+     "r": {
+      "timeS": 345.59505454513936,
+      "areaM2": 0.008855,
+      "machine": 0.2879958787876161,
+      "material": 0.132825,
+      "labor": 5,
+      "extras": 0,
+      "total": 5.420820878787616,
+      "perPiece": 5.420820878787616,
+      "pricePiece": 7.047067142423901,
+      "priceTotal": 7.047067142423901,
+      "markup": 30,
+      "tier": false
+     },
+     "result": {
+      "items": [
+       {
+        "t": "row",
+        "k": "Machine time",
+        "v": "5 min 46 s",
+        "s": false
+       },
+       {
+        "t": "row",
+        "k": "Material area",
+        "v": "0.00886 m²",
+        "s": false
+       },
+       {
+        "t": "hr"
+       },
+       {
+        "t": "row",
+        "k": "Machine",
+        "v": "0.29 €",
+        "s": false
+       },
+       {
+        "t": "row",
+        "k": "Material",
+        "v": "0.13 €",
+        "s": false
+       },
+       {
+        "t": "row",
+        "k": "Labour",
+        "v": "5.00 €",
+        "s": false
+       },
+       {
+        "t": "hr"
+       },
+       {
+        "t": "row",
+        "k": "Cost",
+        "v": "5.42 €",
+        "s": true
+       },
+       {
+        "t": "hr"
+       },
+       {
+        "t": "row",
+        "k": "Markup",
+        "v": "30.00 %",
+        "s": false
+       },
+       {
+        "t": "green",
+        "rows": [
+         {
+          "t": "row",
+          "k": "Sale price per piece",
+          "v": "7.05 €",
+          "s": true
+         }
+        ]
+       },
+       {
+        "t": "row",
+        "k": "Profit",
+        "v": "1.63 €",
+        "s": false
+       }
+      ],
+      "csvRows": [
+       [
+        "Quantity",
+        1,
+        "pcs"
+       ],
+       [
+        "Machine time",
+        5.76,
+        "min"
+       ],
+       [
+        "Material area",
+        0.00886,
+        "m²"
+       ],
+       [
+        "Machine",
+        0.29,
+        "€"
+       ],
+       [
+        "Material",
+        0.13,
+        "€"
+       ],
+       [
+        "Labour",
+        5,
+        "€"
+       ],
+       [
+        "Extras",
+        0,
+        "€"
+       ],
+       [
+        "Cost",
+        5.42,
+        "€"
+       ],
+       [
+        "Cost per piece",
+        5.42,
+        "€"
+       ],
+       [
+        "Markup",
+        30,
+        "%"
+       ],
+       [
+        "Sale price per piece",
+        7.05,
+        "€"
+       ],
+       [
+        "Sale price for 1 pieces",
+        7.05,
+        "€"
+       ],
+       [
+        "Profit",
+        1.63,
+        "€"
+       ]
+      ],
+      "text": "Cost calculator – 1 pcs\nMachine time: 5 min 46 s\nMachine: 0.29 €\nMaterial: 0.13 €\nLabour: 5.00 €\nCost: 5.42 €\nSale price per piece: 7.05 €"
+     },
+     "csv": "﻿Item,Value,Unit\r\nQuantity,1,pcs\r\nMachine time,5.76,min\r\nMaterial area,0.00886,m²\r\nMachine,0.29,€\r\nMaterial,0.13,€\r\nLabour,5,€\r\nExtras,0,€\r\nCost,5.42,€\r\nCost per piece,5.42,€\r\nMarkup,30,%\r\nSale price per piece,7.05,€\r\nSale price for 1 pieces,7.05,€\r\nProfit,1.63,€\r\n"
+    }
+   ]
+  },
+  "export": {
+   "items": [
+    {
+     "layer": "Schneiden",
+     "color": "#ff4040",
+     "kind": "path",
+     "closed": true,
+     "pts": [
+      {
+       "x": 10,
+       "y": 10
+      },
+      {
+       "x": 110,
+       "y": 10
+      },
+      {
+       "x": 110,
+       "y": 70
+      },
+      {
+       "x": 10,
+       "y": 70
+      }
+     ]
+    },
+    {
+     "layer": "Gravur",
+     "color": "#40a0ff",
+     "kind": "path",
+     "closed": true,
+     "pts": [
+      {
+       "x": 30,
+       "y": 30
+      },
+      {
+       "x": 80,
+       "y": 30
+      },
+      {
+       "x": 80,
+       "y": 50
+      },
+      {
+       "x": 30,
+       "y": 50
+      }
+     ]
+    },
+    {
+     "layer": "Schneiden",
+     "color": "#ff4040",
+     "group": "7",
+     "kind": "circle",
+     "cx": 95,
+     "cy": 25,
+     "r": 6
+    }
+   ],
+   "selItems": null,
+   "files": {
+    "all.svg": {
+     "text": "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?>\n<!-- Created with CNC Craft -->\n<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" xmlns:inkscape=\"http://www.inkscape.org/namespaces/inkscape\" width=\"100mm\" height=\"60mm\" viewBox=\"0 0 100 60\" version=\"1.1\">\n  <g id=\"layer1\" inkscape:groupmode=\"layer\" inkscape:label=\"Schneiden\" fill=\"none\" stroke=\"#ff4040\" stroke-width=\"0.1\" stroke-linejoin=\"round\" stroke-linecap=\"round\">\n    <path d=\"M0 60 L100 60 L100 0 L0 0 Z\"/>\n    <g id=\"Schneiden-7\">\n      <circle cx=\"85\" cy=\"45\" r=\"6\"/>\n    </g>\n  </g>\n  <g id=\"layer2\" inkscape:groupmode=\"layer\" inkscape:label=\"Gravur\" fill=\"none\" stroke=\"#40a0ff\" stroke-width=\"0.1\" stroke-linejoin=\"round\" stroke-linecap=\"round\">\n    <path d=\"M20 40 L70 40 L70 20 L20 20 Z\"/>\n  </g>\n</svg>\n",
+     "log": [
+      "dialog Export as SVG cnc-craft.svg",
+      "4 objects exported: /out/cnc-craft.svg"
+     ]
+    },
+    "all.dxf": {
+     "text": "999\r\nCreated with CNC Craft\r\n0\r\nSECTION\r\n2\r\nHEADER\r\n9\r\n$ACADVER\r\n1\r\nAC1009\r\n9\r\n$INSUNITS\r\n70\r\n4\r\n9\r\n$MEASUREMENT\r\n70\r\n1\r\n9\r\n$EXTMIN\r\n10\r\n10\r\n20\r\n10\r\n30\r\n0\r\n9\r\n$EXTMAX\r\n10\r\n110\r\n20\r\n70\r\n30\r\n0\r\n0\r\nENDSEC\r\n0\r\nSECTION\r\n2\r\nTABLES\r\n0\r\nTABLE\r\n2\r\nLTYPE\r\n70\r\n1\r\n0\r\nLTYPE\r\n2\r\nCONTINUOUS\r\n70\r\n0\r\n3\r\nSolid line\r\n72\r\n65\r\n73\r\n0\r\n40\r\n0\r\n0\r\nENDTAB\r\n0\r\nTABLE\r\n2\r\nLAYER\r\n70\r\n3\r\n0\r\nLAYER\r\n2\r\n0\r\n70\r\n0\r\n62\r\n7\r\n6\r\nCONTINUOUS\r\n0\r\nLAYER\r\n2\r\nSCHNEIDEN\r\n70\r\n0\r\n62\r\n30\r\n6\r\nCONTINUOUS\r\n0\r\nLAYER\r\n2\r\nGRAVUR\r\n70\r\n0\r\n62\r\n140\r\n6\r\nCONTINUOUS\r\n0\r\nENDTAB\r\n0\r\nENDSEC\r\n0\r\nSECTION\r\n2\r\nENTITIES\r\n0\r\nPOLYLINE\r\n8\r\nSCHNEIDEN\r\n66\r\n1\r\n10\r\n0\r\n20\r\n0\r\n30\r\n0\r\n70\r\n1\r\n0\r\nVERTEX\r\n8\r\nSCHNEIDEN\r\n10\r\n10\r\n20\r\n10\r\n30\r\n0\r\n0\r\nVERTEX\r\n8\r\nSCHNEIDEN\r\n10\r\n110\r\n20\r\n10\r\n30\r\n0\r\n0\r\nVERTEX\r\n8\r\nSCHNEIDEN\r\n10\r\n110\r\n20\r\n70\r\n30\r\n0\r\n0\r\nVERTEX\r\n8\r\nSCHNEIDEN\r\n10\r\n10\r\n20\r\n70\r\n30\r\n0\r\n0\r\nSEQEND\r\n8\r\nSCHNEIDEN\r\n0\r\nPOLYLINE\r\n8\r\nGRAVUR\r\n66\r\n1\r\n10\r\n0\r\n20\r\n0\r\n30\r\n0\r\n70\r\n1\r\n0\r\nVERTEX\r\n8\r\nGRAVUR\r\n10\r\n30\r\n20\r\n30\r\n30\r\n0\r\n0\r\nVERTEX\r\n8\r\nGRAVUR\r\n10\r\n80\r\n20\r\n30\r\n30\r\n0\r\n0\r\nVERTEX\r\n8\r\nGRAVUR\r\n10\r\n80\r\n20\r\n50\r\n30\r\n0\r\n0\r\nVERTEX\r\n8\r\nGRAVUR\r\n10\r\n30\r\n20\r\n50\r\n30\r\n0\r\n0\r\nSEQEND\r\n8\r\nGRAVUR\r\n0\r\nCIRCLE\r\n8\r\nSCHNEIDEN\r\n10\r\n95\r\n20\r\n25\r\n30\r\n0\r\n40\r\n6\r\n0\r\nENDSEC\r\n0\r\nEOF\r\n",
+     "log": [
+      "dialog Export as DXF cnc-craft.dxf",
+      "4 objects exported: /out/cnc-craft.dxf"
+     ]
+    },
+    "all.pdf": {
+     "text": "%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 283.465 170.079] /Contents 4 0 R /Resources << >> >>\nendobj\n4 0 obj\n<< /Length 1095 >>\nstream\n0.283 w 1 J 1 j\n1 0.251 0.251 RG\n0 0 m 283.465 0 l 283.465 170.079 l 0 170.079 l s\n257.953 42.52 m 257.842 44.458 l 257.511 46.372 l 256.964 48.235 l 256.208 50.024 l 255.253 51.715 l 254.111 53.286 l 252.798 54.717 l 251.331 55.988 l 249.728 57.084 l 248.01 57.991 l 246.201 58.695 l 244.322 59.189 l 242.4 59.465 l 240.459 59.521 l 238.524 59.354 l 236.621 58.969 l 234.774 58.369 l 233.008 57.562 l 231.345 56.559 l 229.807 55.373 l 228.414 54.02 l 227.185 52.517 l 226.135 50.883 l 225.279 49.14 l 224.626 47.311 l 224.186 45.42 l 223.965 43.491 l 223.965 41.549 l 224.186 39.619 l 224.626 37.728 l 225.279 35.899 l 226.135 34.156 l 227.185 32.523 l 228.414 31.019 l 229.807 29.666 l 231.345 28.48 l 233.008 27.477 l 234.774 26.671 l 236.621 26.071 l 238.524 25.685 l 240.459 25.519 l 242.4 25.574 l 244.322 25.851 l 246.201 26.344 l 248.01 27.049 l 249.728 27.955 l 251.331 29.051 l 252.798 30.323 l 254.111 31.753 l 255.253 33.325 l 256.208 35.015 l 256.964 36.804 l 257.511 38.667 l 257.842 40.581 l s\n0.251 0.627 1 RG\n56.693 56.693 m 198.425 56.693 l 198.425 113.386 l 56.693 113.386 l s\nendstream\nendobj\n5 0 obj\n<< /Producer (CNC Craft) >>\nendobj\nxref\n0 6\n0000000000 65535 f \n0000000009 00000 n \n0000000058 00000 n \n0000000115 00000 n \n0000000227 00000 n \n0000001374 00000 n \ntrailer\n<< /Size 6 /Root 1 0 R /Info 5 0 R >>\nstartxref\n1417\n%%EOF\n",
+     "log": [
+      "dialog Export as PDF cnc-craft.pdf",
+      "4 objects exported: /out/cnc-craft.pdf"
+     ]
+    },
+    "all.plt": {
+     "text": "IN;\nPA;\nSP1;\nPU0,0;\nPD4000,0,4000,2400,0,2400,0,0;\nPU3640,600;\nPD3636,643,3625,684,3606,723,3581,758,3550,788,3514,811,3474,828,3432,838,3389,840,3347,834,3306,821,3268,800,3234,773,3206,741,3184,704,3169,664,3161,622,3161,578,3169,536,3184,496,3206,459,3234,427,3268,400,3306,379,3347,366,3389,360,3432,362,3474,372,3514,389,3550,412,3581,442,3606,477,3625,516,3636,557,3640,600;\nSP2;\nPU800,800;\nPD2800,800,2800,1600,800,1600,800,800;\nPU;\nSP0;\n",
+     "log": [
+      "dialog Export as PLT / HPGL cnc-craft.plt",
+      "4 objects exported: /out/cnc-craft.plt"
+     ]
+    }
+   }
+  },
+  "sheet": {
+   "data": {
+    "title": "Setup sheet: current drawing",
+    "date": "1/5/2026, 8:04:09 AM",
+    "tools": [
+     {
+      "no": "1",
+      "name": "Schneiden",
+      "dia": "–",
+      "type": "Pappel-Sperrholz 4 mm",
+      "len": "–"
+     },
+     {
+      "no": "2",
+      "name": "Gravur",
+      "dia": "–",
+      "type": "",
+      "len": "–"
+     }
+    ],
+    "toolsNote": "Loaded G-code file: tools are listed under \"Tool changes\" if the file names them.",
+    "stock": "300 × 200 mm, thickness at least 0.00 mm",
+    "partSize": "100.0 × 60.0 mm",
+    "time": "~ 6 min",
+    "timeBasis": "default values (machine not read)",
+    "zero": "Away from the part: part starts at X10.0 Y10.0",
+    "zeroZ": "Top of the stock (cuts go downward)",
+    "wcs": "unknown (machine not connected)",
+    "ops": [
+     {
+      "label": "layer 1: Schneiden - Line, 80 %, 400 mm/min, passes: 2",
+      "depth": null,
+      "feed": 400,
+      "line": 5
+     },
+     {
+      "label": "layer 2: Gravur - Fill, 30 %, 3000 mm/min, passes: 1",
+      "depth": null,
+      "feed": 3000,
+      "line": 135
+     }
+    ],
+    "changes": [],
+    "warnings": [],
+    "zones": [],
+    "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"7 -3 106 66\" role=\"img\"><path d=\"M94.15 50.94L94.83 51M94.83 51L95.51 50.98M95.51 50.98L96.19 50.88M96.19 50.88L96.85 50.71M96.85 50.71L97.49 50.46M97.49 50.46L98.1 50.14M98.1 50.14L98.66 49.75M98.66 49.75L99.18 49.3M99.18 49.3L99.64 48.8M99.64 48.8L100.05 48.24M100.05 48.24L100.38 47.65M100.38 47.65L100.65 47.02M100.65 47.02L100.84 46.36M100.84 46.36L100.96 45.68M100.96 45.68L101 45M101 45L100.96 44.32M100.96 44.32L100.84 43.64M100.84 43.64L100.65 42.98M100.65 42.98L100.38 42.35M100.38 42.35L100.05 41.76M100.05 41.76L99.64 41.2M99.64 41.2L99.18 40.7M99.18 40.7L98.66 40.25M98.66 40.25L98.1 39.86M98.1 39.86L97.49 39.54M97.49 39.54L96.85 39.29M96.85 39.29L96.19 39.12M96.19 39.12L95.51 39.02M95.51 39.02L94.83 39M94.83 39L94.15 39.06M94.15 39.06L93.47 39.2M93.47 39.2L92.82 39.41M92.82 39.41L92.2 39.69M92.2 39.69L91.61 40.05M91.61 40.05L91.07 40.47M91.07 40.47L90.58 40.94M90.58 40.94L90.15 41.47M90.15 41.47L89.78 42.05M89.78 42.05L89.47 42.66M89.47 42.66L89.24 43.31M89.24 43.31L89.09 43.98M89.09 43.98L89.01 44.66M89.01 44.66L89.01 45.34M89.01 45.34L89.09 46.02M89.09 46.02L89.24 46.69M89.24 46.69L89.47 47.34M89.47 47.34L89.78 47.95M89.78 47.95L90.15 48.53M90.15 48.53L90.58 49.06M90.58 49.06L91.07 49.53M91.07 49.53L91.61 49.95M91.61 49.95L92.2 50.31M92.2 50.31L92.82 50.59M92.82 50.59L93.47 50.8M93.47 50.8L94.15 50.94M110 60L110 0M110 0L10 0M10 0L10 60M10 60L110 60M94.15 50.94L94.83 51M94.83 51L95.51 50.98M95.51 50.98L96.19 50.88M96.19 50.88L96.85 50.71M96.85 50.71L97.49 50.46M97.49 50.46L98.1 50.14M98.1 50.14L98.66 49.75M98.66 49.75L99.18 49.3M99.18 49.3L99.64 48.8M99.64 48.8L100.05 48.24M100.05 48.24L100.38 47.65M100.38 47.65L100.65 47.02M100.65 47.02L100.84 46.36M100.84 46.36L100.96 45.68M100.96 45.68L101 45M101 45L100.96 44.32M100.96 44.32L100.84 43.64M100.84 43.64L100.65 42.98M100.65 42.98L100.38 42.35M100.38 42.35L100.05 41.76M100.05 41.76L99.64 41.2M99.64 41.2L99.18 40.7M99.18 40.7L98.66 40.25M98.66 40.25L98.1 39.86M98.1 39.86L97.49 39.54M97.49 39.54L96.85 39.29M96.85 39.29L96.19 39.12M96.19 39.12L95.51 39.02M95.51 39.02L94.83 39M94.83 39L94.15 39.06M94.15 39.06L93.47 39.2M93.47 39.2L92.82 39.41M92.82 39.41L92.2 39.69M92.2 39.69L91.61 40.05M91.61 40.05L91.07 40.47M91.07 40.47L90.58 40.94M90.58 40.94L90.15 41.47M90.15 41.47L89.78 42.05M89.78 42.05L89.47 42.66M89.47 42.66L89.24 43.31M89.24 43.31L89.09 43.98M89.09 43.98L89.01 44.66M89.01 44.66L89.01 45.34M89.01 45.34L89.09 46.02M89.09 46.02L89.24 46.69M89.24 46.69L89.47 47.34M89.47 47.34L89.78 47.95M89.78 47.95L90.15 48.53M90.15 48.53L90.58 49.06M90.58 49.06L91.07 49.53M91.07 49.53L91.61 49.95M91.61 49.95L92.2 50.31M92.2 50.31L92.82 50.59M92.82 50.59L93.47 50.8M93.47 50.8L94.15 50.94M110 60L110 0M110 0L10 0M10 0L10 60M10 60L110 60M30 39.95L80 39.95M80 39.85L30 39.85M30 39.75L80 39.75M80 39.65L30 39.65M30 39.55L80 39.55M80 39.45L30 39.45M30 39.35L80 39.35M80 39.25L30 39.25M30 39.15L80 39.15M80 39.05L30 39.05M30 38.95L80 38.95M80 38.85L30 38.85M30 38.75L80 38.75M80 38.65L30 38.65M30 38.55L80 38.55M80 38.45L30 38.45M30 38.35L80 38.35M80 38.25L30 38.25M30 38.15L80 38.15M80 38.05L30 38.05M30 37.95L80 37.95M80 37.85L30 37.85M30 37.75L80 37.75M80 37.65L30 37.65M30 37.55L80 37.55M80 37.45L30 37.45M30 37.35L80 37.35M80 37.25L30 37.25M30 37.15L80 37.15M80 37.05L30 37.05M30 36.95L80 36.95M80 36.85L30 36.85M30 36.75L80 36.75M80 36.65L30 36.65M30 36.55L80 36.55M80 36.45L30 36.45M30 36.35L80 36.35M80 36.25L30 36.25M30 36.15L80 36.15M80 36.05L30 36.05M30 35.95L80 35.95M80 35.85L30 35.85M30 35.75L80 35.75M80 35.65L30 35.65M30 35.55L80 35.55M80 35.45L30 35.45M30 35.35L80 35.35M80 35.25L30 35.25M30 35.15L80 35.15M80 35.05L30 35.05M30 34.95L80 34.95M80 34.85L30 34.85M30 34.75L80 34.75M80 34.65L30 34.65M30 34.55L80 34.55M80 34.45L30 34.45M30 34.35L80 34.35M80 34.25L30 34.25M30 34.15L80 34.15M80 34.05L30 34.05M30 33.95L80 33.95M80 33.85L30 33.85M30 33.75L80 33.75M80 33.65L30 33.65M30 33.55L80 33.55M80 33.45L30 33.45M30 33.35L80 33.35M80 33.25L30 33.25M30 33.15L80 33.15M80 33.05L30 33.05M30 32.95L80 32.95M80 32.85L30 32.85M30 32.75L80 32.75M80 32.65L30 32.65M30 32.55L80 32.55M80 32.45L30 32.45M30 32.35L80 32.35M80 32.25L30 32.25M30 32.15L80 32.15M80 32.05L30 32.05M30 31.95L80 31.95M80 31.85L30 31.85M30 31.75L80 31.75M80 31.65L30 31.65M30 31.55L80 31.55M80 31.45L30 31.45M30 31.35L80 31.35M80 31.25L30 31.25M30 31.15L80 31.15M80 31.05L30 31.05M30 30.95L80 30.95M80 30.85L30 30.85M30 30.75L80 30.75M80 30.65L30 30.65M30 30.55L80 30.55M80 30.45L30 30.45M30 30.35L80 30.35M80 30.25L30 30.25M30 30.15L80 30.15M80 30.05L30 30.05M30 29.95L80 29.95M80 29.85L30 29.85M30 29.75L80 29.75M80 29.65L30 29.65M30 29.55L80 29.55M80 29.45L30 29.45M30 29.35L80 29.35M80 29.25L30 29.25M30 29.15L80 29.15M80 29.05L30 29.05M30 28.95L80 28.95M80 28.85L30 28.85M30 28.75L80 28.75M80 28.65L30 28.65M30 28.55L80 28.55M80 28.45L30 28.45M30 28.35L80 28.35M80 28.25L30 28.25M30 28.15L80 28.15M80 28.05L30 28.05M30 27.95L80 27.95M80 27.85L30 27.85M30 27.75L80 27.75M80 27.65L30 27.65M30 27.55L80 27.55M80 27.45L30 27.45M30 27.35L80 27.35M80 27.25L30 27.25M30 27.15L80 27.15M80 27.05L30 27.05M30 26.95L80 26.95M80 26.85L30 26.85M30 26.75L80 26.75M80 26.65L30 26.65M30 26.55L80 26.55M80 26.45L30 26.45M30 26.35L80 26.35M80 26.25L30 26.25M30 26.15L80 26.15M80 26.05L30 26.05M30 25.95L80 25.95M80 25.85L30 25.85M30 25.75L80 25.75M80 25.65L30 25.65M30 25.55L80 25.55M80 25.45L30 25.45M30 25.35L80 25.35M80 25.25L30 25.25M30 25.15L80 25.15M80 25.05L30 25.05M30 24.95L80 24.95M80 24.85L30 24.85M30 24.75L80 24.75M80 24.65L30 24.65M30 24.55L80 24.55M80 24.45L30 24.45M30 24.35L80 24.35M80 24.25L30 24.25M30 24.15L80 24.15M80 24.05L30 24.05M30 23.95L80 23.95M80 23.85L30 23.85M30 23.75L80 23.75M80 23.65L30 23.65M30 23.55L80 23.55M80 23.45L30 23.45M30 23.35L80 23.35M80 23.25L30 23.25M30 23.15L80 23.15M80 23.05L30 23.05M30 22.95L80 22.95M80 22.85L30 22.85M30 22.75L80 22.75M80 22.65L30 22.65M30 22.55L80 22.55M80 22.45L30 22.45M30 22.35L80 22.35M80 22.25L30 22.25M30 22.15L80 22.15M80 22.05L30 22.05M30 21.95L80 21.95M80 21.85L30 21.85M30 21.75L80 21.75M80 21.65L30 21.65M30 21.55L80 21.55M80 21.45L30 21.45M30 21.35L80 21.35M80 21.25L30 21.25M30 21.15L80 21.15M80 21.05L30 21.05M30 20.95L80 20.95M80 20.85L30 20.85M30 20.75L80 20.75M80 20.65L30 20.65M30 20.55L80 20.55M80 20.45L30 20.45M30 20.35L80 20.35M80 20.25L30 20.25M30 20.15L80 20.15M80 20.05L30 20.05\" fill=\"none\" stroke=\"#111\" stroke-width=\"0.2\" stroke-linejoin=\"round\"/></svg>"
+   },
+   "log": []
+  }
+ },
+ {
+  "name": "laser-pl",
+  "lang": "pl",
+  "settings": {
+   "cnc_craft_laser_layers": "[{\"id\":\"L1\",\"name\":\"Schneiden\",\"color\":\"#ff4040\",\"mode\":\"line\",\"power\":80,\"speed\":400,\"passes\":2,\"air\":true,\"material\":\"Pappel-Sperrholz\",\"thickness\":4},{\"id\":\"L2\",\"name\":\"Gravur\",\"color\":\"#40a0ff\",\"mode\":\"fill\",\"power\":30,\"speed\":3000,\"passes\":1,\"material\":\"\",\"thickness\":0}]"
+  },
+  "project": {
+   "format": "cnc-craft-project",
+   "version": 1,
+   "bed": {
+    "w": 300,
+    "h": 200
+   },
+   "shapes": [
+    {
+     "id": "q2",
+     "type": "polyline",
+     "points": [
+      {
+       "x": 60,
+       "y": 60
+      },
+      {
+       "x": 160,
+       "y": 60
+      },
+      {
+       "x": 160,
+       "y": 100
+      },
+      {
+       "x": 60,
+       "y": 100
+      }
+     ],
+     "closed": true,
+     "x": 60,
+     "y": 60,
+     "w": 100,
+     "h": 40,
+     "rotation": 0,
+     "millingMode": "fill",
+     "millingDepth": -2,
+     "laserLayerId": "L2"
+    },
+    {
+     "id": "q3",
+     "type": "circle",
+     "x": 190,
+     "y": 50,
+     "w": 12,
+     "h": 12,
+     "rotation": 0,
+     "millingMode": "outside",
+     "millingDepth": -2,
+     "laserLayerId": "L1",
+     "groupId": 7
+    },
+    {
+     "id": "t1",
+     "type": "text",
+     "text": "Hi",
+     "x": 40,
+     "y": 120,
+     "w": 30,
+     "h": 16,
+     "fontSize": 12,
+     "rotation": 0,
+     "millingMode": "on-line",
+     "laserLayerId": "L2"
+    }
+   ],
+   "machineMode": "laser"
+  },
+  "costVals": [
+   {
+    "co-mrate": "2,5",
+    "co-mprice": "40",
+    "co-area": "sheet",
+    "co-waste": "",
+    "co-setup": "5",
+    "co-piece": "x",
+    "co-lrate": "25",
+    "co-extra": "3.75",
+    "co-qty": "12.4",
+    "co-markup": "25",
+    "co-cur": "  US-Dollar ",
+    "co-tq0": "10",
+    "co-tm0": "15",
+    "co-tq1": "",
+    "co-tm1": "",
+    "co-tq2": "100",
+    "co-tm2": "5",
+    "co-mat": "",
+    "co-tiers": true
+   }
+  ],
+  "cost": {
+   "timeS": 248.19383979330843,
+   "none": null,
+   "parts": 0.003321,
+   "guess": "Pappel-Sperrholz 4 mm",
+   "init": {
+    "machineRate": 3,
+    "matPrice": 15,
+    "matArea": "parts",
+    "waste": 15,
+    "setupMin": 10,
+    "pieceMin": 5,
+    "laborRate": 20,
+    "extra": 0,
+    "qty": 1,
+    "markup": 30,
+    "currency": "€",
+    "prices": [],
+    "matName": "",
+    "tiersOn": false,
+    "tiers": [
+     {
+      "qty": 10,
+      "markup": 25
+     },
+     {
+      "qty": 50,
+      "markup": 20
+     },
+     {
+      "qty": 100,
+      "markup": 15
+     }
+    ]
+   },
+   "stock": {
+    "w": 300,
+    "h": 200,
+    "thick": 0
+   },
+   "runs": [
+    {
+     "vals": {
+      "co-mrate": "2,5",
+      "co-mprice": "40",
+      "co-area": "sheet",
+      "co-waste": "",
+      "co-setup": "5",
+      "co-piece": "x",
+      "co-lrate": "25",
+      "co-extra": "3.75",
+      "co-qty": "12.4",
+      "co-markup": "25",
+      "co-cur": "  US-Dollar ",
+      "co-tq0": "10",
+      "co-tm0": "15",
+      "co-tq1": "",
+      "co-tm1": "",
+      "co-tq2": "100",
+      "co-tm2": "5",
+      "co-mat": "",
+      "co-tiers": true
+     },
+     "o": {
+      "machineRate": 2,
+      "matPrice": 40,
+      "matArea": "sheet",
+      "waste": 15,
+      "setupMin": 5,
+      "pieceMin": 5,
+      "laborRate": 25,
+      "extra": 3.75,
+      "qty": 12,
+      "markup": 25,
+      "currency": "US-D",
+      "prices": [],
+      "matName": "",
+      "tiersOn": true,
+      "tiers": [
+       {
+        "qty": 10,
+        "markup": 15
+       },
+       {
+        "qty": 0,
+        "markup": 0
+       },
+       {
+        "qty": 100,
+        "markup": 5
+       }
+      ]
+     },
+     "area": 0.06,
+     "r": {
+      "timeS": 248.19383979330843,
+      "areaM2": 0.06899999999999999,
+      "machine": 1.6546255986220562,
+      "material": 33.12,
+      "labor": 27.083333333333332,
+      "extras": 45,
+      "total": 106.85795893195538,
+      "perPiece": 8.904829910996282,
+      "pricePiece": 10.240554397645724,
+      "priceTotal": 122.88665277174869,
+      "markup": 15,
+      "tier": true
+     },
+     "result": {
+      "items": [
+       {
+        "t": "row",
+        "k": "Czas maszyny",
+        "v": "4 min 08 s × 12",
+        "s": false
+       },
+       {
+        "t": "row",
+        "k": "Powierzchnia materiału",
+        "v": "0,069 m² × 12",
+        "s": false
+       },
+       {
+        "t": "hr"
+       },
+       {
+        "t": "row",
+        "k": "Maszyna",
+        "v": "1,65 US-D",
+        "s": false
+       },
+       {
+        "t": "row",
+        "k": "Materiał",
+        "v": "33,12 US-D",
+        "s": false
+       },
+       {
+        "t": "row",
+        "k": "Praca",
+        "v": "27,08 US-D",
+        "s": false
+       },
+       {
+        "t": "row",
+        "k": "Dodatki",
+        "v": "45,00 US-D",
+        "s": false
+       },
+       {
+        "t": "hr"
+       },
+       {
+        "t": "row",
+        "k": "Koszt własny",
+        "v": "106,86 US-D",
+        "s": true
+       },
+       {
+        "t": "row",
+        "k": "Koszt na sztukę",
+        "v": "8,90 US-D",
+        "s": false
+       },
+       {
+        "t": "hr"
+       },
+       {
+        "t": "row",
+        "k": "Marża (rabat ilościowy)",
+        "v": "15,00 %",
+        "s": false
+       },
+       {
+        "t": "green",
+        "rows": [
+         {
+          "t": "row",
+          "k": "Cena sprzedaży za sztukę",
+          "v": "10,24 US-D",
+          "s": true
+         },
+         {
+          "t": "row",
+          "k": "Cena sprzedaży za 12 szt.",
+          "v": "122,89 US-D",
+          "s": true
+         }
+        ]
+       },
+       {
+        "t": "row",
+        "k": "Zysk",
+        "v": "16,03 US-D",
+        "s": false
+       }
+      ],
+      "csvRows": [
+       [
+        "Ilość",
+        12,
+        "szt."
+       ],
+       [
+        "Czas maszyny",
+        4.14,
+        "min"
+       ],
+       [
+        "Powierzchnia materiału",
+        0.069,
+        "m²"
+       ],
+       [
+        "Maszyna",
+        1.65,
+        "US-D"
+       ],
+       [
+        "Materiał",
+        33.12,
+        "US-D"
+       ],
+       [
+        "Praca",
+        27.08,
+        "US-D"
+       ],
+       [
+        "Dodatki",
+        45,
+        "US-D"
+       ],
+       [
+        "Koszt własny",
+        106.86,
+        "US-D"
+       ],
+       [
+        "Koszt na sztukę",
+        8.9,
+        "US-D"
+       ],
+       [
+        "Marża",
+        15,
+        "%"
+       ],
+       [
+        "Cena sprzedaży za sztukę",
+        10.24,
+        "US-D"
+       ],
+       [
+        "Cena sprzedaży za 12 szt.",
+        122.89,
+        "US-D"
+       ],
+       [
+        "Zysk",
+        16.03,
+        "US-D"
+       ]
+      ],
+      "text": "Kalkulator kosztów – 12 szt.\nCzas maszyny: 4 min 08 s\nMaszyna: 1,65 US-D\nMateriał: 33,12 US-D\nPraca: 27,08 US-D\nDodatki: 45,00 US-D\nKoszt własny: 106,86 US-D\nCena sprzedaży za sztukę: 10,24 US-D\nCena sprzedaży za 12 szt.: 122,89 US-D"
+     },
+     "csv": "﻿Pozycja;Wartość;Jednostka\r\nIlość;12;szt.\r\nCzas maszyny;\"4,14\";min\r\nPowierzchnia materiału;\"0,069\";m²\r\nMaszyna;\"1,65\";US-D\r\nMateriał;\"33,12\";US-D\r\nPraca;\"27,08\";US-D\r\nDodatki;45;US-D\r\nKoszt własny;\"106,86\";US-D\r\nKoszt na sztukę;\"8,9\";US-D\r\nMarża;15;%\r\nCena sprzedaży za sztukę;\"10,24\";US-D\r\nCena sprzedaży za 12 szt.;\"122,89\";US-D\r\nZysk;\"16,03\";US-D\r\n"
+    }
+   ]
+  },
+  "export": {
+   "items": [
+    {
+     "layer": "Gravur",
+     "color": "#40a0ff",
+     "kind": "path",
+     "closed": true,
+     "pts": [
+      {
+       "x": 30,
+       "y": 30
+      },
+      {
+       "x": 80,
+       "y": 30
+      },
+      {
+       "x": 80,
+       "y": 50
+      },
+      {
+       "x": 30,
+       "y": 50
+      }
+     ]
+    },
+    {
+     "layer": "Schneiden",
+     "color": "#ff4040",
+     "group": "7",
+     "kind": "circle",
+     "cx": 95,
+     "cy": 25,
+     "r": 6
+    }
+   ],
+   "selItems": null,
+   "files": {
+    "all.svg": {
+     "text": "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?>\n<!-- Created with CNC Craft -->\n<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" xmlns:inkscape=\"http://www.inkscape.org/namespaces/inkscape\" width=\"71mm\" height=\"31mm\" viewBox=\"0 0 71 31\" version=\"1.1\">\n  <g id=\"layer1\" inkscape:groupmode=\"layer\" inkscape:label=\"Gravur\" fill=\"none\" stroke=\"#40a0ff\" stroke-width=\"0.1\" stroke-linejoin=\"round\" stroke-linecap=\"round\">\n    <path d=\"M0 20 L50 20 L50 0 L0 0 Z\"/>\n  </g>\n  <g id=\"layer2\" inkscape:groupmode=\"layer\" inkscape:label=\"Schneiden\" fill=\"none\" stroke=\"#ff4040\" stroke-width=\"0.1\" stroke-linejoin=\"round\" stroke-linecap=\"round\">\n    <g id=\"Schneiden-7\">\n      <circle cx=\"65\" cy=\"25\" r=\"6\"/>\n    </g>\n  </g>\n</svg>\n",
+     "log": [
+      "dialog Eksportuj jako SVG cnc-craft.svg",
+      "Wyeksportowano obiekty: 3 – /out/cnc-craft.svg"
+     ]
+    },
+    "all.dxf": {
+     "text": "999\r\nCreated with CNC Craft\r\n0\r\nSECTION\r\n2\r\nHEADER\r\n9\r\n$ACADVER\r\n1\r\nAC1009\r\n9\r\n$INSUNITS\r\n70\r\n4\r\n9\r\n$MEASUREMENT\r\n70\r\n1\r\n9\r\n$EXTMIN\r\n10\r\n30\r\n20\r\n19\r\n30\r\n0\r\n9\r\n$EXTMAX\r\n10\r\n101\r\n20\r\n50\r\n30\r\n0\r\n0\r\nENDSEC\r\n0\r\nSECTION\r\n2\r\nTABLES\r\n0\r\nTABLE\r\n2\r\nLTYPE\r\n70\r\n1\r\n0\r\nLTYPE\r\n2\r\nCONTINUOUS\r\n70\r\n0\r\n3\r\nSolid line\r\n72\r\n65\r\n73\r\n0\r\n40\r\n0\r\n0\r\nENDTAB\r\n0\r\nTABLE\r\n2\r\nLAYER\r\n70\r\n3\r\n0\r\nLAYER\r\n2\r\n0\r\n70\r\n0\r\n62\r\n7\r\n6\r\nCONTINUOUS\r\n0\r\nLAYER\r\n2\r\nGRAVUR\r\n70\r\n0\r\n62\r\n140\r\n6\r\nCONTINUOUS\r\n0\r\nLAYER\r\n2\r\nSCHNEIDEN\r\n70\r\n0\r\n62\r\n30\r\n6\r\nCONTINUOUS\r\n0\r\nENDTAB\r\n0\r\nENDSEC\r\n0\r\nSECTION\r\n2\r\nENTITIES\r\n0\r\nPOLYLINE\r\n8\r\nGRAVUR\r\n66\r\n1\r\n10\r\n0\r\n20\r\n0\r\n30\r\n0\r\n70\r\n1\r\n0\r\nVERTEX\r\n8\r\nGRAVUR\r\n10\r\n30\r\n20\r\n30\r\n30\r\n0\r\n0\r\nVERTEX\r\n8\r\nGRAVUR\r\n10\r\n80\r\n20\r\n30\r\n30\r\n0\r\n0\r\nVERTEX\r\n8\r\nGRAVUR\r\n10\r\n80\r\n20\r\n50\r\n30\r\n0\r\n0\r\nVERTEX\r\n8\r\nGRAVUR\r\n10\r\n30\r\n20\r\n50\r\n30\r\n0\r\n0\r\nSEQEND\r\n8\r\nGRAVUR\r\n0\r\nCIRCLE\r\n8\r\nSCHNEIDEN\r\n10\r\n95\r\n20\r\n25\r\n30\r\n0\r\n40\r\n6\r\n0\r\nENDSEC\r\n0\r\nEOF\r\n",
+     "log": [
+      "dialog Eksportuj jako DXF cnc-craft.dxf",
+      "Wyeksportowano obiekty: 3 – /out/cnc-craft.dxf"
+     ]
+    },
+    "all.pdf": {
+     "text": "%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 201.26 87.874] /Contents 4 0 R /Resources << >> >>\nendobj\n4 0 obj\n<< /Length 1015 >>\nstream\n0.283 w 1 J 1 j\n0.251 0.627 1 RG\n0 31.181 m 141.732 31.181 l 141.732 87.874 l 0 87.874 l s\n1 0.251 0.251 RG\n201.26 17.008 m 201.149 18.947 l 200.818 20.86 l 200.271 22.723 l 199.515 24.512 l 198.56 26.203 l 197.418 27.774 l 196.105 29.205 l 194.638 30.476 l 193.035 31.573 l 191.317 32.479 l 189.508 33.183 l 187.63 33.677 l 185.707 33.953 l 183.766 34.009 l 181.831 33.843 l 179.928 33.457 l 178.081 32.857 l 176.315 32.05 l 174.652 31.047 l 173.114 29.862 l 171.722 28.508 l 170.492 27.005 l 169.442 25.371 l 168.586 23.629 l 167.933 21.8 l 167.493 19.908 l 167.272 17.979 l 167.272 16.037 l 167.493 14.108 l 167.933 12.216 l 168.586 10.387 l 169.442 8.645 l 170.492 7.011 l 171.722 5.508 l 173.114 4.154 l 174.652 2.968 l 176.315 1.966 l 178.081 1.159 l 179.928 0.559 l 181.831 0.173 l 183.766 0.007 l 185.707 0.062 l 187.63 0.339 l 189.508 0.832 l 191.317 1.537 l 193.035 2.443 l 194.638 3.539 l 196.105 4.811 l 197.418 6.242 l 198.56 7.813 l 199.515 9.504 l 200.271 11.292 l 200.818 13.156 l 201.149 15.069 l s\nendstream\nendobj\n5 0 obj\n<< /Producer (CNC Craft) >>\nendobj\nxref\n0 6\n0000000000 65535 f \n0000000009 00000 n \n0000000058 00000 n \n0000000115 00000 n \n0000000225 00000 n \n0000001292 00000 n \ntrailer\n<< /Size 6 /Root 1 0 R /Info 5 0 R >>\nstartxref\n1335\n%%EOF\n",
+     "log": [
+      "dialog Eksportuj jako PDF cnc-craft.pdf",
+      "Wyeksportowano obiekty: 3 – /out/cnc-craft.pdf"
+     ]
+    },
+    "all.plt": {
+     "text": "IN;\nPA;\nSP1;\nPU0,440;\nPD2000,440,2000,1240,0,1240,0,440;\nSP2;\nPU2840,240;\nPD2836,283,2825,324,2806,363,2781,398,2750,428,2714,451,2674,468,2632,478,2589,480,2547,474,2506,461,2468,440,2434,413,2406,381,2384,344,2369,304,2361,262,2361,218,2369,176,2384,136,2406,99,2434,67,2468,40,2506,19,2547,6,2589,0,2632,2,2674,12,2714,29,2750,52,2781,82,2806,117,2825,156,2836,197,2840,240;\nPU;\nSP0;\n",
+     "log": [
+      "dialog Eksportuj jako PLT / HPGL cnc-craft.plt",
+      "Wyeksportowano obiekty: 3 – /out/cnc-craft.plt"
+     ]
+    }
+   }
+  },
+  "sheet": {
+   "data": {
+    "title": "Karta ustawień: bieżący rysunek",
+    "date": "5.01.2026, 08:04:09",
+    "tools": [
+     {
+      "no": "1",
+      "name": "Schneiden",
+      "dia": "–",
+      "type": "Pappel-Sperrholz 4 mm",
+      "len": "–"
+     },
+     {
+      "no": "2",
+      "name": "Gravur",
+      "dia": "–",
+      "type": "",
+      "len": "–"
+     }
+    ],
+    "toolsNote": "Wczytany plik G-code: narzędzia są w „Zmianach narzędzi”, jeśli plik je podaje.",
+    "stock": "300 × 200 mm, grubość co najmniej 0.00 mm",
+    "partSize": "71.0 × 30.9 mm",
+    "time": "~ 4 min",
+    "timeBasis": "wartości domyślne (maszyna nieodczytana)",
+    "zero": "Poza detalem: detal zaczyna się w X30.0 Y19.0",
+    "zeroZ": "Góra materiału (cięcia idą w dół)",
+    "wcs": "nieznany (maszyna niepołączona)",
+    "ops": [
+     {
+      "label": "warstwa 1: Schneiden - Linia, 80 %, 400 mm/min, przejscia: 2",
+      "depth": null,
+      "feed": 400,
+      "line": 5
+     },
+     {
+      "label": "warstwa 2: Gravur - Wypelnienie, 30 %, 3000 mm/min, przejscia: 1",
+      "depth": null,
+      "feed": 3000,
+      "line": 124
+     }
+    ],
+    "changes": [],
+    "warnings": [],
+    "zones": [],
+    "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"27.87 -2.13 75.26 35.21\" role=\"img\"><path d=\"M101 24.95L100.96 24.27M100.96 24.27L100.84 23.59M100.84 23.59L100.65 22.93M100.65 22.93L100.38 22.3M100.38 22.3L100.05 21.71M100.05 21.71L99.64 21.15M99.64 21.15L99.18 20.65M99.18 20.65L98.66 20.2M98.66 20.2L98.1 19.81M98.1 19.81L97.49 19.49M97.49 19.49L96.85 19.24M96.85 19.24L96.19 19.07M96.19 19.07L95.51 18.97M95.51 18.97L94.83 18.95M94.83 18.95L94.15 19.01M94.15 19.01L93.47 19.15M93.47 19.15L92.82 19.36M92.82 19.36L92.2 19.64M92.2 19.64L91.61 20M91.61 20L91.07 20.42M91.07 20.42L90.58 20.89M90.58 20.89L90.15 21.42M90.15 21.42L89.78 22M89.78 22L89.47 22.61M89.47 22.61L89.24 23.26M89.24 23.26L89.09 23.93M89.09 23.93L89.01 24.61M89.01 24.61L89.01 25.29M89.01 25.29L89.09 25.97M89.09 25.97L89.24 26.64M89.24 26.64L89.47 27.29M89.47 27.29L89.78 27.9M89.78 27.9L90.15 28.48M90.15 28.48L90.58 29.01M90.58 29.01L91.07 29.48M91.07 29.48L91.61 29.9M91.61 29.9L92.2 30.26M92.2 30.26L92.82 30.54M92.82 30.54L93.47 30.75M93.47 30.75L94.15 30.89M94.15 30.89L94.83 30.95M94.83 30.95L95.51 30.93M95.51 30.93L96.19 30.83M96.19 30.83L96.85 30.66M96.85 30.66L97.49 30.41M97.49 30.41L98.1 30.09M98.1 30.09L98.66 29.7M98.66 29.7L99.18 29.25M99.18 29.25L99.64 28.75M99.64 28.75L100.05 28.19M100.05 28.19L100.38 27.6M100.38 27.6L100.65 26.97M100.65 26.97L100.84 26.31M100.84 26.31L100.96 25.63M100.96 25.63L101 24.95M101 24.95L100.96 24.27M100.96 24.27L100.84 23.59M100.84 23.59L100.65 22.93M100.65 22.93L100.38 22.3M100.38 22.3L100.05 21.71M100.05 21.71L99.64 21.15M99.64 21.15L99.18 20.65M99.18 20.65L98.66 20.2M98.66 20.2L98.1 19.81M98.1 19.81L97.49 19.49M97.49 19.49L96.85 19.24M96.85 19.24L96.19 19.07M96.19 19.07L95.51 18.97M95.51 18.97L94.83 18.95M94.83 18.95L94.15 19.01M94.15 19.01L93.47 19.15M93.47 19.15L92.82 19.36M92.82 19.36L92.2 19.64M92.2 19.64L91.61 20M91.61 20L91.07 20.42M91.07 20.42L90.58 20.89M90.58 20.89L90.15 21.42M90.15 21.42L89.78 22M89.78 22L89.47 22.61M89.47 22.61L89.24 23.26M89.24 23.26L89.09 23.93M89.09 23.93L89.01 24.61M89.01 24.61L89.01 25.29M89.01 25.29L89.09 25.97M89.09 25.97L89.24 26.64M89.24 26.64L89.47 27.29M89.47 27.29L89.78 27.9M89.78 27.9L90.15 28.48M90.15 28.48L90.58 29.01M90.58 29.01L91.07 29.48M91.07 29.48L91.61 29.9M91.61 29.9L92.2 30.26M92.2 30.26L92.82 30.54M92.82 30.54L93.47 30.75M93.47 30.75L94.15 30.89M94.15 30.89L94.83 30.95M94.83 30.95L95.51 30.93M95.51 30.93L96.19 30.83M96.19 30.83L96.85 30.66M96.85 30.66L97.49 30.41M97.49 30.41L98.1 30.09M98.1 30.09L98.66 29.7M98.66 29.7L99.18 29.25M99.18 29.25L99.64 28.75M99.64 28.75L100.05 28.19M100.05 28.19L100.38 27.6M100.38 27.6L100.65 26.97M100.65 26.97L100.84 26.31M100.84 26.31L100.96 25.63M100.96 25.63L101 24.95M30 19.9L80 19.9M80 19.8L30 19.8M30 19.7L80 19.7M80 19.6L30 19.6M30 19.5L80 19.5M80 19.4L30 19.4M30 19.3L80 19.3M80 19.2L30 19.2M30 19.1L80 19.1M80 19L30 19M30 18.9L80 18.9M80 18.8L30 18.8M30 18.7L80 18.7M80 18.6L30 18.6M30 18.5L80 18.5M80 18.4L30 18.4M30 18.3L80 18.3M80 18.2L30 18.2M30 18.1L80 18.1M80 18L30 18M30 17.9L80 17.9M80 17.8L30 17.8M30 17.7L80 17.7M80 17.6L30 17.6M30 17.5L80 17.5M80 17.4L30 17.4M30 17.3L80 17.3M80 17.2L30 17.2M30 17.1L80 17.1M80 17L30 17M30 16.9L80 16.9M80 16.8L30 16.8M30 16.7L80 16.7M80 16.6L30 16.6M30 16.5L80 16.5M80 16.4L30 16.4M30 16.3L80 16.3M80 16.2L30 16.2M30 16.1L80 16.1M80 16L30 16M30 15.9L80 15.9M80 15.8L30 15.8M30 15.7L80 15.7M80 15.6L30 15.6M30 15.5L80 15.5M80 15.4L30 15.4M30 15.3L80 15.3M80 15.2L30 15.2M30 15.1L80 15.1M80 15L30 15M30 14.9L80 14.9M80 14.8L30 14.8M30 14.7L80 14.7M80 14.6L30 14.6M30 14.5L80 14.5M80 14.4L30 14.4M30 14.3L80 14.3M80 14.2L30 14.2M30 14.1L80 14.1M80 14L30 14M30 13.9L80 13.9M80 13.8L30 13.8M30 13.7L80 13.7M80 13.6L30 13.6M30 13.5L80 13.5M80 13.4L30 13.4M30 13.3L80 13.3M80 13.2L30 13.2M30 13.1L80 13.1M80 13L30 13M30 12.9L80 12.9M80 12.8L30 12.8M30 12.7L80 12.7M80 12.6L30 12.6M30 12.5L80 12.5M80 12.4L30 12.4M30 12.3L80 12.3M80 12.2L30 12.2M30 12.1L80 12.1M80 12L30 12M30 11.9L80 11.9M80 11.8L30 11.8M30 11.7L80 11.7M80 11.6L30 11.6M30 11.5L80 11.5M80 11.4L30 11.4M30 11.3L80 11.3M80 11.2L30 11.2M30 11.1L80 11.1M80 11L30 11M30 10.9L80 10.9M80 10.8L30 10.8M30 10.7L80 10.7M80 10.6L30 10.6M30 10.5L80 10.5M80 10.4L30 10.4M30 10.3L80 10.3M80 10.2L30 10.2M30 10.1L80 10.1M80 10L30 10M30 9.9L80 9.9M80 9.8L30 9.8M30 9.7L80 9.7M80 9.6L30 9.6M30 9.5L80 9.5M80 9.4L30 9.4M30 9.3L80 9.3M80 9.2L30 9.2M30 9.1L80 9.1M80 9L30 9M30 8.9L80 8.9M80 8.8L30 8.8M30 8.7L80 8.7M80 8.6L30 8.6M30 8.5L80 8.5M80 8.4L30 8.4M30 8.3L80 8.3M80 8.2L30 8.2M30 8.1L80 8.1M80 8L30 8M30 7.9L80 7.9M80 7.8L30 7.8M30 7.7L80 7.7M80 7.6L30 7.6M30 7.5L80 7.5M80 7.4L30 7.4M30 7.3L80 7.3M80 7.2L30 7.2M30 7.1L80 7.1M80 7L30 7M30 6.9L80 6.9M80 6.8L30 6.8M30 6.7L80 6.7M80 6.6L30 6.6M30 6.5L80 6.5M80 6.4L30 6.4M30 6.3L80 6.3M80 6.2L30 6.2M30 6.1L80 6.1M80 6L30 6M30 5.9L80 5.9M80 5.8L30 5.8M30 5.7L80 5.7M80 5.6L30 5.6M30 5.5L80 5.5M80 5.4L30 5.4M30 5.3L80 5.3M80 5.2L30 5.2M30 5.1L80 5.1M80 5L30 5M30 4.9L80 4.9M80 4.8L30 4.8M30 4.7L80 4.7M80 4.6L30 4.6M30 4.5L80 4.5M80 4.4L30 4.4M30 4.3L80 4.3M80 4.2L30 4.2M30 4.1L80 4.1M80 4L30 4M30 3.9L80 3.9M80 3.8L30 3.8M30 3.7L80 3.7M80 3.6L30 3.6M30 3.5L80 3.5M80 3.4L30 3.4M30 3.3L80 3.3M80 3.2L30 3.2M30 3.1L80 3.1M80 3L30 3M30 2.9L80 2.9M80 2.8L30 2.8M30 2.7L80 2.7M80 2.6L30 2.6M30 2.5L80 2.5M80 2.4L30 2.4M30 2.3L80 2.3M80 2.2L30 2.2M30 2.1L80 2.1M80 2L30 2M30 1.9L80 1.9M80 1.8L30 1.8M30 1.7L80 1.7M80 1.6L30 1.6M30 1.5L80 1.5M80 1.4L30 1.4M30 1.3L80 1.3M80 1.2L30 1.2M30 1.1L80 1.1M80 1L30 1M30 0.9L80 0.9M80 0.8L30 0.8M30 0.7L80 0.7M80 0.6L30 0.6M30 0.5L80 0.5M80 0.4L30 0.4M30 0.3L80 0.3M80 0.2L30 0.2M30 0.1L80 0.1M80 0L30 0\" fill=\"none\" stroke=\"#111\" stroke-width=\"0.14\" stroke-linejoin=\"round\"/></svg>"
+   },
+   "log": []
+  }
+ },
+ {
+  "name": "plasma-fr",
+  "lang": "fr",
+  "settings": {},
+  "project": {
+   "format": "cnc-craft-project",
+   "version": 1,
+   "bed": {
+    "w": 300,
+    "h": 200
+   },
+   "shapes": [
+    {
+     "id": "r1",
+     "type": "polyline",
+     "points": [
+      {
+       "x": 20,
+       "y": 20
+      },
+      {
+       "x": 320,
+       "y": 20
+      },
+      {
+       "x": 320,
+       "y": 220
+      },
+      {
+       "x": 20,
+       "y": 220
+      }
+     ],
+     "closed": true,
+     "x": 20,
+     "y": 20,
+     "w": 300,
+     "h": 200,
+     "rotation": 0,
+     "millingMode": "outside",
+     "millingDepth": -2
+    },
+    {
+     "id": "r2",
+     "type": "circle",
+     "x": 120,
+     "y": 120,
+     "w": 24,
+     "h": 24,
+     "rotation": 0,
+     "millingMode": "inside",
+     "millingDepth": -2
+    },
+    {
+     "id": "r3",
+     "type": "arc",
+     "x": 200,
+     "y": 60,
+     "w": 80,
+     "h": 40,
+     "midX": 250,
+     "midY": 64,
+     "rotation": 0,
+     "millingMode": "on-line",
+     "millingDepth": -1
+    }
+   ],
+   "machineMode": "plasma"
+  },
+  "costVals": [
+   {
+    "co-mrate": "3",
+    "co-mprice": "15",
+    "co-area": "parts",
+    "co-waste": "15",
+    "co-setup": "10",
+    "co-piece": "5",
+    "co-lrate": "20",
+    "co-extra": "0",
+    "co-qty": "1",
+    "co-markup": "30",
+    "co-cur": "€",
+    "co-tq0": "10",
+    "co-tm0": "25",
+    "co-tq1": "50",
+    "co-tm1": "20",
+    "co-tq2": "100",
+    "co-tm2": "15",
+    "co-mat": "",
+    "co-tiers": false
+   },
+   {
+    "co-mrate": "2,5",
+    "co-mprice": "40",
+    "co-area": "sheet",
+    "co-waste": "",
+    "co-setup": "5",
+    "co-piece": "x",
+    "co-lrate": "25",
+    "co-extra": "3.75",
+    "co-qty": "12.4",
+    "co-markup": "25",
+    "co-cur": "  US-Dollar ",
+    "co-tq0": "10",
+    "co-tm0": "15",
+    "co-tq1": "",
+    "co-tm1": "",
+    "co-tq2": "100",
+    "co-tm2": "5",
+    "co-mat": "",
+    "co-tiers": true
+   }
+  ],
+  "sel": [
+   2
+  ],
+  "cost": {
+   "timeS": 28.892050208115005,
+   "none": null,
+   "parts": 0.0176,
+   "guess": "",
+   "init": {
+    "machineRate": 3,
+    "matPrice": 15,
+    "matArea": "parts",
+    "waste": 15,
+    "setupMin": 10,
+    "pieceMin": 5,
+    "laborRate": 20,
+    "extra": 0,
+    "qty": 1,
+    "markup": 30,
+    "currency": "€",
+    "prices": [],
+    "matName": "",
+    "tiersOn": false,
+    "tiers": [
+     {
+      "qty": 10,
+      "markup": 25
+     },
+     {
+      "qty": 50,
+      "markup": 20
+     },
+     {
+      "qty": 100,
+      "markup": 15
+     }
+    ]
+   },
+   "stock": {
+    "w": 300,
+    "h": 200,
+    "thick": 0
+   },
+   "runs": [
+    {
+     "vals": {
+      "co-mrate": "3",
+      "co-mprice": "15",
+      "co-area": "parts",
+      "co-waste": "15",
+      "co-setup": "10",
+      "co-piece": "5",
+      "co-lrate": "20",
+      "co-extra": "0",
+      "co-qty": "1",
+      "co-markup": "30",
+      "co-cur": "€",
+      "co-tq0": "10",
+      "co-tm0": "25",
+      "co-tq1": "50",
+      "co-tm1": "20",
+      "co-tq2": "100",
+      "co-tm2": "15",
+      "co-mat": "",
+      "co-tiers": false
+     },
+     "o": {
+      "machineRate": 3,
+      "matPrice": 15,
+      "matArea": "parts",
+      "waste": 15,
+      "setupMin": 10,
+      "pieceMin": 5,
+      "laborRate": 20,
+      "extra": 0,
+      "qty": 1,
+      "markup": 30,
+      "currency": "€",
+      "prices": [],
+      "matName": "",
+      "tiersOn": false,
+      "tiers": [
+       {
+        "qty": 10,
+        "markup": 25
+       },
+       {
+        "qty": 50,
+        "markup": 20
+       },
+       {
+        "qty": 100,
+        "markup": 15
+       }
+      ]
+     },
+     "area": 0.0176,
+     "r": {
+      "timeS": 28.892050208115005,
+      "areaM2": 0.02024,
+      "machine": 0.024076708506762506,
+      "material": 0.30360000000000004,
+      "labor": 5,
+      "extras": 0,
+      "total": 5.327676708506763,
+      "perPiece": 5.327676708506763,
+      "pricePiece": 6.925979721058792,
+      "priceTotal": 6.925979721058792,
+      "markup": 30,
+      "tier": false
+     },
+     "result": {
+      "items": [
+       {
+        "t": "row",
+        "k": "Temps machine",
+        "v": "29 s",
+        "s": false
+       },
+       {
+        "t": "row",
+        "k": "Surface de matériau",
+        "v": "0,0202 m²",
+        "s": false
+       },
+       {
+        "t": "hr"
+       },
+       {
+        "t": "row",
+        "k": "Machine",
+        "v": "0,02 €",
+        "s": false
+       },
+       {
+        "t": "row",
+        "k": "Matériau",
+        "v": "0,30 €",
+        "s": false
+       },
+       {
+        "t": "row",
+        "k": "Travail",
+        "v": "5,00 €",
+        "s": false
+       },
+       {
+        "t": "hr"
+       },
+       {
+        "t": "row",
+        "k": "Prix de revient",
+        "v": "5,33 €",
+        "s": true
+       },
+       {
+        "t": "hr"
+       },
+       {
+        "t": "row",
+        "k": "Marge",
+        "v": "30,00 %",
+        "s": false
+       },
+       {
+        "t": "green",
+        "rows": [
+         {
+          "t": "row",
+          "k": "Prix de vente par pièce",
+          "v": "6,93 €",
+          "s": true
+         }
+        ]
+       },
+       {
+        "t": "row",
+        "k": "Bénéfice",
+        "v": "1,60 €",
+        "s": false
+       }
+      ],
+      "csvRows": [
+       [
+        "Quantité",
+        1,
+        "pcs"
+       ],
+       [
+        "Temps machine",
+        0.48,
+        "min"
+       ],
+       [
+        "Surface de matériau",
+        0.02024,
+        "m²"
+       ],
+       [
+        "Machine",
+        0.02,
+        "€"
+       ],
+       [
+        "Matériau",
+        0.3,
+        "€"
+       ],
+       [
+        "Travail",
+        5,
+        "€"
+       ],
+       [
+        "Extras",
+        0,
+        "€"
+       ],
+       [
+        "Prix de revient",
+        5.33,
+        "€"
+       ],
+       [
+        "Prix de revient par pièce",
+        5.33,
+        "€"
+       ],
+       [
+        "Marge",
+        30,
+        "%"
+       ],
+       [
+        "Prix de vente par pièce",
+        6.93,
+        "€"
+       ],
+       [
+        "Prix de vente pour 1 pièces",
+        6.93,
+        "€"
+       ],
+       [
+        "Bénéfice",
+        1.6,
+        "€"
+       ]
+      ],
+      "text": "Calculateur de coûts – 1 pcs\nTemps machine: 29 s\nMachine: 0,02 €\nMatériau: 0,30 €\nTravail: 5,00 €\nPrix de revient: 5,33 €\nPrix de vente par pièce: 6,93 €"
+     },
+     "csv": "﻿Poste;Valeur;Unité\r\nQuantité;1;pcs\r\nTemps machine;\"0,48\";min\r\nSurface de matériau;\"0,02024\";m²\r\nMachine;\"0,02\";€\r\nMatériau;\"0,3\";€\r\nTravail;5;€\r\nExtras;0;€\r\nPrix de revient;\"5,33\";€\r\nPrix de revient par pièce;\"5,33\";€\r\nMarge;30;%\r\nPrix de vente par pièce;\"6,93\";€\r\nPrix de vente pour 1 pièces;\"6,93\";€\r\nBénéfice;\"1,6\";€\r\n"
+    },
+    {
+     "vals": {
+      "co-mrate": "2,5",
+      "co-mprice": "40",
+      "co-area": "sheet",
+      "co-waste": "",
+      "co-setup": "5",
+      "co-piece": "x",
+      "co-lrate": "25",
+      "co-extra": "3.75",
+      "co-qty": "12.4",
+      "co-markup": "25",
+      "co-cur": "  US-Dollar ",
+      "co-tq0": "10",
+      "co-tm0": "15",
+      "co-tq1": "",
+      "co-tm1": "",
+      "co-tq2": "100",
+      "co-tm2": "5",
+      "co-mat": "",
+      "co-tiers": true
+     },
+     "o": {
+      "machineRate": 2,
+      "matPrice": 40,
+      "matArea": "sheet",
+      "waste": 15,
+      "setupMin": 5,
+      "pieceMin": 5,
+      "laborRate": 25,
+      "extra": 3.75,
+      "qty": 12,
+      "markup": 25,
+      "currency": "US-D",
+      "prices": [],
+      "matName": "",
+      "tiersOn": true,
+      "tiers": [
+       {
+        "qty": 10,
+        "markup": 15
+       },
+       {
+        "qty": 0,
+        "markup": 0
+       },
+       {
+        "qty": 100,
+        "markup": 5
+       }
+      ]
+     },
+     "area": 0.06,
+     "r": {
+      "timeS": 28.892050208115005,
+      "areaM2": 0.06899999999999999,
+      "machine": 0.19261366805410005,
+      "material": 33.12,
+      "labor": 27.083333333333332,
+      "extras": 45,
+      "total": 105.39594700138743,
+      "perPiece": 8.782995583448953,
+      "pricePiece": 10.100444920966295,
+      "priceTotal": 121.20533905159553,
+      "markup": 15,
+      "tier": true
+     },
+     "result": {
+      "items": [
+       {
+        "t": "row",
+        "k": "Temps machine",
+        "v": "29 s × 12",
+        "s": false
+       },
+       {
+        "t": "row",
+        "k": "Surface de matériau",
+        "v": "0,069 m² × 12",
+        "s": false
+       },
+       {
+        "t": "hr"
+       },
+       {
+        "t": "row",
+        "k": "Machine",
+        "v": "0,19 US-D",
+        "s": false
+       },
+       {
+        "t": "row",
+        "k": "Matériau",
+        "v": "33,12 US-D",
+        "s": false
+       },
+       {
+        "t": "row",
+        "k": "Travail",
+        "v": "27,08 US-D",
+        "s": false
+       },
+       {
+        "t": "row",
+        "k": "Extras",
+        "v": "45,00 US-D",
+        "s": false
+       },
+       {
+        "t": "hr"
+       },
+       {
+        "t": "row",
+        "k": "Prix de revient",
+        "v": "105,40 US-D",
+        "s": true
+       },
+       {
+        "t": "row",
+        "k": "Prix de revient par pièce",
+        "v": "8,78 US-D",
+        "s": false
+       },
+       {
+        "t": "hr"
+       },
+       {
+        "t": "row",
+        "k": "Marge (remise sur quantité)",
+        "v": "15,00 %",
+        "s": false
+       },
+       {
+        "t": "green",
+        "rows": [
+         {
+          "t": "row",
+          "k": "Prix de vente par pièce",
+          "v": "10,10 US-D",
+          "s": true
+         },
+         {
+          "t": "row",
+          "k": "Prix de vente pour 12 pièces",
+          "v": "121,21 US-D",
+          "s": true
+         }
+        ]
+       },
+       {
+        "t": "row",
+        "k": "Bénéfice",
+        "v": "15,81 US-D",
+        "s": false
+       }
+      ],
+      "csvRows": [
+       [
+        "Quantité",
+        12,
+        "pcs"
+       ],
+       [
+        "Temps machine",
+        0.48,
+        "min"
+       ],
+       [
+        "Surface de matériau",
+        0.069,
+        "m²"
+       ],
+       [
+        "Machine",
+        0.19,
+        "US-D"
+       ],
+       [
+        "Matériau",
+        33.12,
+        "US-D"
+       ],
+       [
+        "Travail",
+        27.08,
+        "US-D"
+       ],
+       [
+        "Extras",
+        45,
+        "US-D"
+       ],
+       [
+        "Prix de revient",
+        105.4,
+        "US-D"
+       ],
+       [
+        "Prix de revient par pièce",
+        8.78,
+        "US-D"
+       ],
+       [
+        "Marge",
+        15,
+        "%"
+       ],
+       [
+        "Prix de vente par pièce",
+        10.1,
+        "US-D"
+       ],
+       [
+        "Prix de vente pour 12 pièces",
+        121.21,
+        "US-D"
+       ],
+       [
+        "Bénéfice",
+        15.81,
+        "US-D"
+       ]
+      ],
+      "text": "Calculateur de coûts – 12 pcs\nTemps machine: 29 s\nMachine: 0,19 US-D\nMatériau: 33,12 US-D\nTravail: 27,08 US-D\nExtras: 45,00 US-D\nPrix de revient: 105,40 US-D\nPrix de vente par pièce: 10,10 US-D\nPrix de vente pour 12 pièces: 121,21 US-D"
+     },
+     "csv": "﻿Poste;Valeur;Unité\r\nQuantité;12;pcs\r\nTemps machine;\"0,48\";min\r\nSurface de matériau;\"0,069\";m²\r\nMachine;\"0,19\";US-D\r\nMatériau;\"33,12\";US-D\r\nTravail;\"27,08\";US-D\r\nExtras;45;US-D\r\nPrix de revient;\"105,4\";US-D\r\nPrix de revient par pièce;\"8,78\";US-D\r\nMarge;15;%\r\nPrix de vente par pièce;\"10,1\";US-D\r\nPrix de vente pour 12 pièces;\"121,21\";US-D\r\nBénéfice;\"15,81\";US-D\r\n"
+    }
+   ]
+  },
+  "export": {
+   "items": [
+    {
+     "layer": "plasma",
+     "color": "#ff4040",
+     "kind": "path",
+     "closed": true,
+     "pts": [
+      {
+       "x": 10,
+       "y": 10
+      },
+      {
+       "x": 160,
+       "y": 10
+      },
+      {
+       "x": 160,
+       "y": 110
+      },
+      {
+       "x": 10,
+       "y": 110
+      }
+     ]
+    },
+    {
+     "layer": "plasma",
+     "color": "#ff4040",
+     "kind": "circle",
+     "cx": 60,
+     "cy": 60,
+     "r": 12
+    },
+    {
+     "layer": "plasma",
+     "color": "#ff4040",
+     "kind": "arc",
+     "cx": 110.21428571428571,
+     "cy": 59.57142857142857,
+     "r": 31.285795825073127,
+     "start": -1.9033767826800465,
+     "sweep": 1.5924561297719122
+    }
+   ],
+   "selItems": [
+    {
+     "layer": "plasma",
+     "color": "#ff4040",
+     "kind": "arc",
+     "cx": 110.21428571428571,
+     "cy": 59.57142857142857,
+     "r": 31.285795825073127,
+     "start": -1.9033767826800465,
+     "sweep": 1.5924561297719122
+    }
+   ],
+   "files": {
+    "sel.svg": {
+     "text": "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?>\n<!-- Created with CNC Craft -->\n<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" xmlns:inkscape=\"http://www.inkscape.org/namespaces/inkscape\" width=\"40mm\" height=\"21.7113mm\" viewBox=\"0 0 40 21.7113\" version=\"1.1\">\n  <g id=\"layer1\" inkscape:groupmode=\"layer\" inkscape:label=\"plasma\" fill=\"none\" stroke=\"#ff4040\" stroke-width=\"0.1\" stroke-linejoin=\"round\" stroke-linecap=\"round\">\n    <path d=\"M0 20 A31.2858 31.2858 0 0 0 40 0\"/>\n  </g>\n</svg>\n",
+     "log": [
+      "dialog Exporter en SVG cnc-craft.svg",
+      "1 objets exportés : /out/cnc-craft.svg"
+     ]
+    },
+    "sel.dxf": {
+     "text": "999\r\nCreated with CNC Craft\r\n0\r\nSECTION\r\n2\r\nHEADER\r\n9\r\n$ACADVER\r\n1\r\nAC1009\r\n9\r\n$INSUNITS\r\n70\r\n4\r\n9\r\n$MEASUREMENT\r\n70\r\n1\r\n9\r\n$EXTMIN\r\n10\r\n100\r\n20\r\n28.288738\r\n30\r\n0\r\n9\r\n$EXTMAX\r\n10\r\n140\r\n20\r\n50\r\n30\r\n0\r\n0\r\nENDSEC\r\n0\r\nSECTION\r\n2\r\nTABLES\r\n0\r\nTABLE\r\n2\r\nLTYPE\r\n70\r\n1\r\n0\r\nLTYPE\r\n2\r\nCONTINUOUS\r\n70\r\n0\r\n3\r\nSolid line\r\n72\r\n65\r\n73\r\n0\r\n40\r\n0\r\n0\r\nENDTAB\r\n0\r\nTABLE\r\n2\r\nLAYER\r\n70\r\n2\r\n0\r\nLAYER\r\n2\r\n0\r\n70\r\n0\r\n62\r\n7\r\n6\r\nCONTINUOUS\r\n0\r\nLAYER\r\n2\r\nPLASMA\r\n70\r\n0\r\n62\r\n30\r\n6\r\nCONTINUOUS\r\n0\r\nENDTAB\r\n0\r\nENDSEC\r\n0\r\nSECTION\r\n2\r\nENTITIES\r\n0\r\nARC\r\n8\r\nPLASMA\r\n10\r\n110.214286\r\n20\r\n59.571429\r\n30\r\n0\r\n40\r\n31.285796\r\n50\r\n250.944544\r\n51\r\n342.185559\r\n0\r\nENDSEC\r\n0\r\nEOF\r\n",
+     "log": [
+      "dialog Exporter en DXF cnc-craft.dxf",
+      "1 objets exportés : /out/cnc-craft.dxf"
+     ]
+    },
+    "sel.pdf": {
+     "text": "%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 113.386 61.544] /Contents 4 0 R /Resources << >> >>\nendobj\n4 0 obj\n<< /Length 537 >>\nstream\n0.283 w 1 J 1 j\n1 0.251 0.251 RG\n0 4.851 m 4.206 3.514 l 8.472 2.389 l 12.79 1.477 l 17.148 0.781 l 21.534 0.302 l 25.94 0.042 l 30.352 0.002 l 34.762 0.182 l 39.156 0.58 l 43.526 1.197 l 47.859 2.03 l 52.146 3.077 l 56.375 4.337 l 60.537 5.806 l 64.62 7.479 l 68.615 9.354 l 72.511 11.425 l 76.3 13.687 l 79.972 16.135 l 83.517 18.763 l 86.927 21.564 l 90.194 24.53 l 93.309 27.656 l 96.264 30.933 l 99.053 34.353 l 101.669 37.907 l 104.104 41.587 l 106.353 45.383 l 108.411 49.287 l 110.272 53.288 l 111.932 57.377 l 113.386 61.544 l S\nendstream\nendobj\n5 0 obj\n<< /Producer (CNC Craft) >>\nendobj\nxref\n0 6\n0000000000 65535 f \n0000000009 00000 n \n0000000058 00000 n \n0000000115 00000 n \n0000000226 00000 n \n0000000814 00000 n \ntrailer\n<< /Size 6 /Root 1 0 R /Info 5 0 R >>\nstartxref\n857\n%%EOF\n",
+     "log": [
+      "dialog Exporter en PDF cnc-craft.pdf",
+      "1 objets exportés : /out/cnc-craft.pdf"
+     ]
+    },
+    "sel.plt": {
+     "text": "IN;\nPA;\nSP1;\nPU0,68;\nPD95,40,193,19,291,5,391,0,491,3,590,13,688,31,784,57,877,91,968,132,1055,180,1139,235,1217,296,1291,364,1358,436,1420,515,1476,597,1524,684,1566,775,1600,868;\nPU;\nSP0;\n",
+     "log": [
+      "dialog Exporter en PLT / HPGL cnc-craft.plt",
+      "1 objets exportés : /out/cnc-craft.plt"
+     ]
+    },
+    "all.svg": {
+     "text": "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?>\n<!-- Created with CNC Craft -->\n<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" xmlns:inkscape=\"http://www.inkscape.org/namespaces/inkscape\" width=\"150mm\" height=\"100mm\" viewBox=\"0 0 150 100\" version=\"1.1\">\n  <g id=\"layer1\" inkscape:groupmode=\"layer\" inkscape:label=\"plasma\" fill=\"none\" stroke=\"#ff4040\" stroke-width=\"0.1\" stroke-linejoin=\"round\" stroke-linecap=\"round\">\n    <path d=\"M0 100 L150 100 L150 0 L0 0 Z\"/>\n    <circle cx=\"50\" cy=\"50\" r=\"12\"/>\n    <path d=\"M90 80 A31.2858 31.2858 0 0 0 130 60\"/>\n  </g>\n</svg>\n",
+     "log": [
+      "dialog Exporter en SVG cnc-craft.svg",
+      "3 objets exportés : /out/cnc-craft.svg"
+     ]
+    },
+    "all.dxf": {
+     "text": "999\r\nCreated with CNC Craft\r\n0\r\nSECTION\r\n2\r\nHEADER\r\n9\r\n$ACADVER\r\n1\r\nAC1009\r\n9\r\n$INSUNITS\r\n70\r\n4\r\n9\r\n$MEASUREMENT\r\n70\r\n1\r\n9\r\n$EXTMIN\r\n10\r\n10\r\n20\r\n10\r\n30\r\n0\r\n9\r\n$EXTMAX\r\n10\r\n160\r\n20\r\n110\r\n30\r\n0\r\n0\r\nENDSEC\r\n0\r\nSECTION\r\n2\r\nTABLES\r\n0\r\nTABLE\r\n2\r\nLTYPE\r\n70\r\n1\r\n0\r\nLTYPE\r\n2\r\nCONTINUOUS\r\n70\r\n0\r\n3\r\nSolid line\r\n72\r\n65\r\n73\r\n0\r\n40\r\n0\r\n0\r\nENDTAB\r\n0\r\nTABLE\r\n2\r\nLAYER\r\n70\r\n2\r\n0\r\nLAYER\r\n2\r\n0\r\n70\r\n0\r\n62\r\n7\r\n6\r\nCONTINUOUS\r\n0\r\nLAYER\r\n2\r\nPLASMA\r\n70\r\n0\r\n62\r\n30\r\n6\r\nCONTINUOUS\r\n0\r\nENDTAB\r\n0\r\nENDSEC\r\n0\r\nSECTION\r\n2\r\nENTITIES\r\n0\r\nPOLYLINE\r\n8\r\nPLASMA\r\n66\r\n1\r\n10\r\n0\r\n20\r\n0\r\n30\r\n0\r\n70\r\n1\r\n0\r\nVERTEX\r\n8\r\nPLASMA\r\n10\r\n10\r\n20\r\n10\r\n30\r\n0\r\n0\r\nVERTEX\r\n8\r\nPLASMA\r\n10\r\n160\r\n20\r\n10\r\n30\r\n0\r\n0\r\nVERTEX\r\n8\r\nPLASMA\r\n10\r\n160\r\n20\r\n110\r\n30\r\n0\r\n0\r\nVERTEX\r\n8\r\nPLASMA\r\n10\r\n10\r\n20\r\n110\r\n30\r\n0\r\n0\r\nSEQEND\r\n8\r\nPLASMA\r\n0\r\nCIRCLE\r\n8\r\nPLASMA\r\n10\r\n60\r\n20\r\n60\r\n30\r\n0\r\n40\r\n12\r\n0\r\nARC\r\n8\r\nPLASMA\r\n10\r\n110.214286\r\n20\r\n59.571429\r\n30\r\n0\r\n40\r\n31.285796\r\n50\r\n250.944544\r\n51\r\n342.185559\r\n0\r\nENDSEC\r\n0\r\nEOF\r\n",
+     "log": [
+      "dialog Exporter en DXF cnc-craft.dxf",
+      "3 objets exportés : /out/cnc-craft.dxf"
+     ]
+    },
+    "all.pdf": {
+     "text": "%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 425.197 283.465] /Contents 4 0 R /Resources << >> >>\nendobj\n4 0 obj\n<< /Length 2013 >>\nstream\n0.283 w 1 J 1 j\n1 0.251 0.251 RG\n0 0 m 425.197 0 l 425.197 283.465 l 0 283.465 l s\n175.748 141.732 m 175.635 144.505 l 175.296 147.259 l 174.734 149.976 l 173.952 152.639 l 172.956 155.229 l 171.752 157.729 l 170.348 160.123 l 168.754 162.394 l 166.98 164.528 l 165.038 166.51 l 162.941 168.327 l 160.702 169.967 l 158.338 171.419 l 155.863 172.674 l 153.294 173.723 l 150.648 174.559 l 147.943 175.176 l 145.196 175.571 l 142.426 175.741 l 139.652 175.684 l 136.891 175.402 l 134.163 174.895 l 131.485 174.168 l 128.875 173.225 l 126.351 172.072 l 123.93 170.717 l 121.626 169.17 l 119.457 167.44 l 117.435 165.538 l 115.576 163.479 l 113.89 161.274 l 112.39 158.94 l 111.085 156.491 l 109.984 153.944 l 109.094 151.316 l 108.422 148.623 l 107.971 145.885 l 107.745 143.12 l 107.745 140.345 l 107.971 137.579 l 108.422 134.841 l 109.094 132.149 l 109.984 129.521 l 111.085 126.973 l 112.39 124.524 l 113.89 122.19 l 115.576 119.986 l 117.435 117.926 l 119.457 116.025 l 121.626 114.295 l 123.93 112.747 l 126.351 111.393 l 128.875 110.24 l 131.485 109.297 l 134.163 108.569 l 136.891 108.063 l 139.652 107.78 l 142.426 107.724 l 145.196 107.893 l 147.943 108.288 l 150.648 108.906 l 153.294 109.742 l 155.863 110.79 l 158.338 112.045 l 160.702 113.498 l 162.941 115.138 l 165.038 116.955 l 166.98 118.937 l 168.754 121.071 l 170.348 123.342 l 171.752 125.736 l 172.956 128.236 l 173.952 130.826 l 174.734 133.488 l 175.296 136.206 l 175.635 138.96 l s\n255.118 56.693 m 259.324 55.356 l 263.591 54.231 l 267.908 53.319 l 272.266 52.623 l 276.653 52.144 l 281.058 51.885 l 285.47 51.844 l 289.88 52.024 l 294.274 52.422 l 298.644 53.039 l 302.977 53.872 l 307.264 54.92 l 311.493 56.179 l 315.655 57.648 l 319.738 59.321 l 323.733 61.196 l 327.629 63.267 l 331.418 65.529 l 335.09 67.977 l 338.635 70.605 l 342.045 73.406 l 345.312 76.373 l 348.427 79.498 l 351.382 82.775 l 354.171 86.195 l 356.787 89.749 l 359.222 93.429 l 361.472 97.226 l 363.529 101.129 l 365.39 105.131 l 367.05 109.219 l 368.504 113.386 l S\nendstream\nendobj\n5 0 obj\n<< /Producer (CNC Craft) >>\nendobj\nxref\n0 6\n0000000000 65535 f \n0000000009 00000 n \n0000000058 00000 n \n0000000115 00000 n \n0000000227 00000 n \n0000002292 00000 n \ntrailer\n<< /Size 6 /Root 1 0 R /Info 5 0 R >>\nstartxref\n2335\n%%EOF\n",
+     "log": [
+      "dialog Exporter en PDF cnc-craft.pdf",
+      "3 objets exportés : /out/cnc-craft.pdf"
+     ]
+    },
+    "all.plt": {
+     "text": "IN;\nPA;\nSP1;\nPU0,0;\nPD6000,0,6000,4000,0,4000,0,0;\nPU2480,2000;\nPD2476,2061,2464,2122,2445,2180,2418,2236,2385,2287,2345,2334,2299,2375,2249,2410,2194,2439,2137,2460,2077,2474,2015,2480,1954,2478,1893,2468,1834,2450,1778,2426,1725,2394,1677,2355,1635,2311,1598,2262,1568,2208,1544,2151,1529,2092,1521,2031,1521,1969,1529,1908,1544,1849,1568,1792,1598,1738,1635,1689,1677,1645,1725,1606,1778,1574,1834,1550,1893,1532,1954,1522,2015,1520,2077,1526,2137,1540,2194,1561,2249,1590,2299,1625,2345,1666,2385,1713,2418,1764,2445,1820,2464,1878,2476,1939,2480,2000;\nPU3600,800;\nPD3695,771,3793,750,3891,737,3991,732,4091,734,4190,745,4288,763,4384,789,4477,823,4568,864,4655,912,4739,966,4817,1028,4891,1095,4958,1168,5020,1246,5076,1329,5124,1416,5166,1506,5200,1600;\nPU;\nSP0;\n",
+     "log": [
+      "dialog Exporter en PLT / HPGL cnc-craft.plt",
+      "3 objets exportés : /out/cnc-craft.plt"
+     ]
+    }
+   }
+  },
+  "sheet": {
+   "data": {
+    "title": "Fiche de réglage : dessin actuel",
+    "date": "05/01/2026 08:04:09",
+    "tools": [
+     {
+      "no": "1",
+      "name": "Acier 2 mm (40 A)",
+      "dia": "1.5 mm",
+      "type": "",
+      "len": "–"
+     }
+    ],
+    "toolsNote": "Fichier G-code chargé : les outils figurent sous « Changements d'outil » si le fichier les nomme.",
+    "stock": "300 × 200 mm, épaisseur au moins 0.00 mm",
+    "partSize": "153.4 × 103.4 mm",
+    "time": "~ 29 s",
+    "timeBasis": "valeurs par défaut (machine non lue)",
+    "zero": "Hors de la pièce : la pièce commence à X7.3 Y9.3",
+    "zeroZ": "Dessous de la matière ou table (coupes au-dessus de Z0)",
+    "wcs": "inconnu (machine non connectée)",
+    "ops": [
+     {
+      "label": "coupe 1 : Acier 2 mm 40 A - 2500 mm/min, saignee 1.5 mm",
+      "depth": 1.5,
+      "feed": 2500,
+      "line": 6
+     }
+    ],
+    "changes": [],
+    "warnings": [],
+    "zones": [],
+    "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"2.75 -4.6 162.61 112.61\" role=\"img\"><path d=\"M100 82.65L100 82.65M100 82.65L101.48 83.12M101.48 83.12L102.99 83.52M102.99 83.52L104.51 83.84M104.51 83.84L106.05 84.09M106.05 84.09L107.6 84.26M107.6 84.26L109.15 84.35M109.15 84.35L110.71 84.36M110.71 84.36L112.26 84.3M112.26 84.3L113.81 84.16M113.81 84.16L115.36 83.94M115.36 83.94L116.88 83.65M116.88 83.65L118.4 83.28M118.4 83.28L119.89 82.83M119.89 82.83L121.36 82.32M121.36 82.32L122.8 81.73M122.8 81.73L124.21 81.06M124.21 81.06L125.58 80.33M125.58 80.33L126.92 79.53M126.92 79.53L128.21 78.67M128.21 78.67L129.46 77.74M129.46 77.74L130.67 76.76M130.67 76.76L131.82 75.71M131.82 75.71L132.92 74.61M132.92 74.61L133.96 73.45M133.96 73.45L134.94 72.24M134.94 72.24L135.87 70.99M135.87 70.99L136.73 69.69M136.73 69.69L137.52 68.35M137.52 68.35L138.24 66.98M138.24 66.98L138.9 65.56M138.9 65.56L139.49 64.12M139.49 64.12L140 62.65M68.25 52.65L68.25 52.65M68.25 52.65L71.25 52.65M71.25 52.65L71.21 51.74M71.21 51.74L71.1 50.82M71.1 50.82L70.91 49.93M70.91 49.93L70.65 49.05M70.65 49.05L70.33 48.19M70.33 48.19L69.93 47.36M69.93 47.36L69.46 46.57M69.46 46.57L68.94 45.82M68.94 45.82L68.35 45.11M68.35 45.11L67.71 44.46M67.71 44.46L67.01 43.86M67.01 43.86L66.27 43.31M66.27 43.31L65.49 42.83M65.49 42.83L64.67 42.42M64.67 42.42L63.82 42.07M63.82 42.07L62.95 41.8M62.95 41.8L62.05 41.59M62.05 41.59L61.15 41.46M61.15 41.46L60.23 41.4M60.23 41.4L59.31 41.42M59.31 41.42L58.4 41.52M58.4 41.52L57.5 41.68M57.5 41.68L56.61 41.93M56.61 41.93L55.75 42.24M55.75 42.24L54.91 42.62M54.91 42.62L54.11 43.07M54.11 43.07L53.35 43.58M53.35 43.58L52.63 44.15M52.63 44.15L51.97 44.78M51.97 44.78L51.35 45.46M51.35 45.46L50.79 46.19M50.79 46.19L50.3 46.96M50.3 46.96L49.87 47.77M49.87 47.77L49.5 48.61M49.5 48.61L49.21 49.48M49.21 49.48L48.98 50.37M48.98 50.37L48.83 51.28M48.83 51.28L48.76 52.19M48.76 52.19L48.76 53.11M48.76 53.11L48.83 54.03M48.83 54.03L48.98 54.93M48.98 54.93L49.21 55.82M49.21 55.82L49.5 56.69M49.5 56.69L49.87 57.53M49.87 57.53L50.3 58.34M50.3 58.34L50.79 59.12M50.79 59.12L51.35 59.84M51.35 59.84L51.97 60.53M51.97 60.53L52.63 61.15M52.63 61.15L53.35 61.73M53.35 61.73L54.11 62.24M54.11 62.24L54.91 62.69M54.91 62.69L55.75 63.07M55.75 63.07L56.61 63.38M56.61 63.38L57.5 63.62M57.5 63.62L58.4 63.79M58.4 63.79L59.31 63.88M59.31 63.88L60.23 63.9M60.23 63.9L61.15 63.84M61.15 63.84L62.05 63.71M62.05 63.71L62.95 63.51M62.95 63.51L63.82 63.23M63.82 63.23L64.67 62.89M64.67 62.89L65.49 62.47M65.49 62.47L66.27 61.99M66.27 61.99L67.01 61.45M67.01 61.45L67.71 60.85M67.71 60.85L68.35 60.19M68.35 60.19L68.94 59.49M68.94 59.49L69.46 58.73M69.46 58.73L69.93 57.94M69.93 57.94L70.33 57.12M70.33 57.12L70.65 56.26M70.65 56.26L70.91 55.38M70.91 55.38L71.1 54.48M71.1 54.48L71.21 53.57M71.21 53.57L71.25 52.65M71.25 52.65L71.21 51.74M71.21 51.74L71.2 51.65M7.35 0L7.35 0M7.35 0L9.47 2.12M9.47 2.12L9.71 1.96M9.71 1.96L10 1.9M10 1.9L160 1.9M160 1.9L160.29 1.96M160.29 1.96L160.53 2.12M160.53 2.12L160.69 2.36M160.69 2.36L160.75 2.65M160.75 2.65L160.75 102.65M160.75 102.65L160.69 102.94M160.69 102.94L160.53 103.18M160.53 103.18L160.29 103.35M160.29 103.35L160 103.4M160 103.4L10 103.4M10 103.4L9.71 103.35M9.71 103.35L9.47 103.18M9.47 103.18L9.31 102.94M9.31 102.94L9.25 102.65M9.25 102.65L9.25 2.65M9.25 2.65L9.31 2.36M9.31 2.36L9.47 2.12M9.47 2.12L9.71 1.96M9.71 1.96L10 1.9M10 1.9L10.41 1.9\" fill=\"none\" stroke=\"#111\" stroke-width=\"0.31\" stroke-linejoin=\"round\"/></svg>"
+   },
+   "log": []
+  }
+ },
+ {
+  "name": "mill-es",
+  "lang": "es",
+  "settings": {},
+  "project": {
+   "format": "cnc-craft-project",
+   "version": 1,
+   "bed": {
+    "w": 300,
+    "h": 200
+   },
+   "shapes": [
+    {
+     "id": "b1",
+     "type": "polyline",
+     "points": [
+      {
+       "x": 10,
+       "y": 10
+      },
+      {
+       "x": 580,
+       "y": 10
+      },
+      {
+       "x": 580,
+       "y": 380
+      },
+      {
+       "x": 10,
+       "y": 380
+      }
+     ],
+     "closed": true,
+     "x": 10,
+     "y": 10,
+     "w": 570,
+     "h": 370,
+     "rotation": 0,
+     "millingMode": "outside",
+     "millingDepth": -12
+    }
+   ],
+   "machineMode": "mill"
+  },
+  "costVals": [
+   {
+    "co-mrate": "2,5",
+    "co-mprice": "40",
+    "co-area": "sheet",
+    "co-waste": "",
+    "co-setup": "5",
+    "co-piece": "x",
+    "co-lrate": "25",
+    "co-extra": "3.75",
+    "co-qty": "12.4",
+    "co-markup": "25",
+    "co-cur": "  US-Dollar ",
+    "co-tq0": "10",
+    "co-tm0": "15",
+    "co-tq1": "",
+    "co-tm1": "",
+    "co-tq2": "100",
+    "co-tm2": "5",
+    "co-mat": "",
+    "co-tiers": true
+   }
+  ],
+  "cost": {
+   "timeS": 395.19368477841755,
+   "none": null,
+   "parts": 0.057525,
+   "guess": "",
+   "init": {
+    "machineRate": 3,
+    "matPrice": 15,
+    "matArea": "parts",
+    "waste": 15,
+    "setupMin": 10,
+    "pieceMin": 5,
+    "laborRate": 20,
+    "extra": 0,
+    "qty": 1,
+    "markup": 30,
+    "currency": "€",
+    "prices": [],
+    "matName": "",
+    "tiersOn": false,
+    "tiers": [
+     {
+      "qty": 10,
+      "markup": 25
+     },
+     {
+      "qty": 50,
+      "markup": 20
+     },
+     {
+      "qty": 100,
+      "markup": 15
+     }
+    ]
+   },
+   "stock": {
+    "w": 300,
+    "h": 200,
+    "thick": 0
+   },
+   "runs": [
+    {
+     "vals": {
+      "co-mrate": "2,5",
+      "co-mprice": "40",
+      "co-area": "sheet",
+      "co-waste": "",
+      "co-setup": "5",
+      "co-piece": "x",
+      "co-lrate": "25",
+      "co-extra": "3.75",
+      "co-qty": "12.4",
+      "co-markup": "25",
+      "co-cur": "  US-Dollar ",
+      "co-tq0": "10",
+      "co-tm0": "15",
+      "co-tq1": "",
+      "co-tm1": "",
+      "co-tq2": "100",
+      "co-tm2": "5",
+      "co-mat": "",
+      "co-tiers": true
+     },
+     "o": {
+      "machineRate": 2,
+      "matPrice": 40,
+      "matArea": "sheet",
+      "waste": 15,
+      "setupMin": 5,
+      "pieceMin": 5,
+      "laborRate": 25,
+      "extra": 3.75,
+      "qty": 12,
+      "markup": 25,
+      "currency": "US-D",
+      "prices": [],
+      "matName": "",
+      "tiersOn": true,
+      "tiers": [
+       {
+        "qty": 10,
+        "markup": 15
+       },
+       {
+        "qty": 0,
+        "markup": 0
+       },
+       {
+        "qty": 100,
+        "markup": 5
+       }
+      ]
+     },
+     "area": 0.06,
+     "r": {
+      "timeS": 395.19368477841755,
+      "areaM2": 0.06899999999999999,
+      "machine": 2.6346245651894504,
+      "material": 33.12,
+      "labor": 27.083333333333332,
+      "extras": 45,
+      "total": 107.83795789852277,
+      "perPiece": 8.986496491543564,
+      "pricePiece": 10.334470965275099,
+      "priceTotal": 124.01365158330118,
+      "markup": 15,
+      "tier": true
+     },
+     "result": {
+      "items": [
+       {
+        "t": "row",
+        "k": "Tiempo de máquina",
+        "v": "6 min 35 s × 12",
+        "s": false
+       },
+       {
+        "t": "row",
+        "k": "Superficie de material",
+        "v": "0,069 m² × 12",
+        "s": false
+       },
+       {
+        "t": "hr"
+       },
+       {
+        "t": "row",
+        "k": "Máquina",
+        "v": "2,63 US-D",
+        "s": false
+       },
+       {
+        "t": "row",
+        "k": "Material",
+        "v": "33,12 US-D",
+        "s": false
+       },
+       {
+        "t": "row",
+        "k": "Trabajo",
+        "v": "27,08 US-D",
+        "s": false
+       },
+       {
+        "t": "row",
+        "k": "Extras",
+        "v": "45,00 US-D",
+        "s": false
+       },
+       {
+        "t": "hr"
+       },
+       {
+        "t": "row",
+        "k": "Coste",
+        "v": "107,84 US-D",
+        "s": true
+       },
+       {
+        "t": "row",
+        "k": "Coste por pieza",
+        "v": "8,99 US-D",
+        "s": false
+       },
+       {
+        "t": "hr"
+       },
+       {
+        "t": "row",
+        "k": "Margen (descuento por cantidad)",
+        "v": "15,00 %",
+        "s": false
+       },
+       {
+        "t": "green",
+        "rows": [
+         {
+          "t": "row",
+          "k": "Precio de venta por pieza",
+          "v": "10,33 US-D",
+          "s": true
+         },
+         {
+          "t": "row",
+          "k": "Precio de venta para 12 piezas",
+          "v": "124,01 US-D",
+          "s": true
+         }
+        ]
+       },
+       {
+        "t": "row",
+        "k": "Beneficio",
+        "v": "16,18 US-D",
+        "s": false
+       }
+      ],
+      "csvRows": [
+       [
+        "Cantidad",
+        12,
+        "uds."
+       ],
+       [
+        "Tiempo de máquina",
+        6.59,
+        "min"
+       ],
+       [
+        "Superficie de material",
+        0.069,
+        "m²"
+       ],
+       [
+        "Máquina",
+        2.63,
+        "US-D"
+       ],
+       [
+        "Material",
+        33.12,
+        "US-D"
+       ],
+       [
+        "Trabajo",
+        27.08,
+        "US-D"
+       ],
+       [
+        "Extras",
+        45,
+        "US-D"
+       ],
+       [
+        "Coste",
+        107.84,
+        "US-D"
+       ],
+       [
+        "Coste por pieza",
+        8.99,
+        "US-D"
+       ],
+       [
+        "Margen",
+        15,
+        "%"
+       ],
+       [
+        "Precio de venta por pieza",
+        10.33,
+        "US-D"
+       ],
+       [
+        "Precio de venta para 12 piezas",
+        124.01,
+        "US-D"
+       ],
+       [
+        "Beneficio",
+        16.18,
+        "US-D"
+       ]
+      ],
+      "text": "Calculadora de costes – 12 uds.\nTiempo de máquina: 6 min 35 s\nMáquina: 2,63 US-D\nMaterial: 33,12 US-D\nTrabajo: 27,08 US-D\nExtras: 45,00 US-D\nCoste: 107,84 US-D\nPrecio de venta por pieza: 10,33 US-D\nPrecio de venta para 12 piezas: 124,01 US-D"
+     },
+     "csv": "﻿Concepto;Valor;Unidad\r\nCantidad;12;uds.\r\nTiempo de máquina;\"6,59\";min\r\nSuperficie de material;\"0,069\";m²\r\nMáquina;\"2,63\";US-D\r\nMaterial;\"33,12\";US-D\r\nTrabajo;\"27,08\";US-D\r\nExtras;45;US-D\r\nCoste;\"107,84\";US-D\r\nCoste por pieza;\"8,99\";US-D\r\nMargen;15;%\r\nPrecio de venta por pieza;\"10,33\";US-D\r\nPrecio de venta para 12 piezas;\"124,01\";US-D\r\nBeneficio;\"16,18\";US-D\r\n"
+    }
+   ]
+  },
+  "export": {
+   "items": [
+    {
+     "layer": "outside",
+     "color": "#1e90ff",
+     "kind": "path",
+     "closed": true,
+     "pts": [
+      {
+       "x": 5,
+       "y": 5
+      },
+      {
+       "x": 290,
+       "y": 5
+      },
+      {
+       "x": 290,
+       "y": 190
+      },
+      {
+       "x": 5,
+       "y": 190
+      }
+     ]
+    }
+   ],
+   "selItems": null,
+   "files": {
+    "all.svg": {
+     "text": "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?>\n<!-- Created with CNC Craft -->\n<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" xmlns:inkscape=\"http://www.inkscape.org/namespaces/inkscape\" width=\"285mm\" height=\"185mm\" viewBox=\"0 0 285 185\" version=\"1.1\">\n  <g id=\"layer1\" inkscape:groupmode=\"layer\" inkscape:label=\"outside\" fill=\"none\" stroke=\"#1e90ff\" stroke-width=\"0.1\" stroke-linejoin=\"round\" stroke-linecap=\"round\">\n    <path d=\"M0 185 L285 185 L285 0 L0 0 Z\"/>\n  </g>\n</svg>\n",
+     "log": [
+      "dialog Exportar como SVG cnc-craft.svg",
+      "1 objetos exportados: /out/cnc-craft.svg"
+     ]
+    },
+    "all.dxf": {
+     "text": "999\r\nCreated with CNC Craft\r\n0\r\nSECTION\r\n2\r\nHEADER\r\n9\r\n$ACADVER\r\n1\r\nAC1009\r\n9\r\n$INSUNITS\r\n70\r\n4\r\n9\r\n$MEASUREMENT\r\n70\r\n1\r\n9\r\n$EXTMIN\r\n10\r\n5\r\n20\r\n5\r\n30\r\n0\r\n9\r\n$EXTMAX\r\n10\r\n290\r\n20\r\n190\r\n30\r\n0\r\n0\r\nENDSEC\r\n0\r\nSECTION\r\n2\r\nTABLES\r\n0\r\nTABLE\r\n2\r\nLTYPE\r\n70\r\n1\r\n0\r\nLTYPE\r\n2\r\nCONTINUOUS\r\n70\r\n0\r\n3\r\nSolid line\r\n72\r\n65\r\n73\r\n0\r\n40\r\n0\r\n0\r\nENDTAB\r\n0\r\nTABLE\r\n2\r\nLAYER\r\n70\r\n2\r\n0\r\nLAYER\r\n2\r\n0\r\n70\r\n0\r\n62\r\n7\r\n6\r\nCONTINUOUS\r\n0\r\nLAYER\r\n2\r\nOUTSIDE\r\n70\r\n0\r\n62\r\n140\r\n6\r\nCONTINUOUS\r\n0\r\nENDTAB\r\n0\r\nENDSEC\r\n0\r\nSECTION\r\n2\r\nENTITIES\r\n0\r\nPOLYLINE\r\n8\r\nOUTSIDE\r\n66\r\n1\r\n10\r\n0\r\n20\r\n0\r\n30\r\n0\r\n70\r\n1\r\n0\r\nVERTEX\r\n8\r\nOUTSIDE\r\n10\r\n5\r\n20\r\n5\r\n30\r\n0\r\n0\r\nVERTEX\r\n8\r\nOUTSIDE\r\n10\r\n290\r\n20\r\n5\r\n30\r\n0\r\n0\r\nVERTEX\r\n8\r\nOUTSIDE\r\n10\r\n290\r\n20\r\n190\r\n30\r\n0\r\n0\r\nVERTEX\r\n8\r\nOUTSIDE\r\n10\r\n5\r\n20\r\n190\r\n30\r\n0\r\n0\r\nSEQEND\r\n8\r\nOUTSIDE\r\n0\r\nENDSEC\r\n0\r\nEOF\r\n",
+     "log": [
+      "dialog Exportar como DXF cnc-craft.dxf",
+      "1 objetos exportados: /out/cnc-craft.dxf"
+     ]
+    },
+    "all.pdf": {
+     "text": "%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 807.874 524.409] /Contents 4 0 R /Resources << >> >>\nendobj\n4 0 obj\n<< /Length 82 >>\nstream\n0.283 w 1 J 1 j\n0.118 0.565 1 RG\n0 0 m 807.874 0 l 807.874 524.409 l 0 524.409 l s\nendstream\nendobj\n5 0 obj\n<< /Producer (CNC Craft) >>\nendobj\nxref\n0 6\n0000000000 65535 f \n0000000009 00000 n \n0000000058 00000 n \n0000000115 00000 n \n0000000227 00000 n \n0000000359 00000 n \ntrailer\n<< /Size 6 /Root 1 0 R /Info 5 0 R >>\nstartxref\n402\n%%EOF\n",
+     "log": [
+      "dialog Exportar como PDF cnc-craft.pdf",
+      "1 objetos exportados: /out/cnc-craft.pdf"
+     ]
+    },
+    "all.plt": {
+     "text": "IN;\nPA;\nSP1;\nPU0,0;\nPD11400,0,11400,7400,0,7400,0,0;\nPU;\nSP0;\n",
+     "log": [
+      "dialog Exportar como PLT / HPGL cnc-craft.plt",
+      "1 objetos exportados: /out/cnc-craft.plt"
+     ]
+    }
+   }
+  },
+  "sheet": {
+   "data": {
+    "title": "Hoja de preparación: dibujo actual",
+    "date": "5/1/2026, 8:04:09",
+    "tools": [
+     {
+      "no": "T1",
+      "name": "Fresa universal de 3 mm",
+      "dia": "3 mm",
+      "type": "Fresa plana",
+      "len": "38 mm"
+     }
+    ],
+    "toolsNote": "Archivo G-code cargado: las herramientas aparecen en «Cambios de herramienta» si el archivo las nombra.",
+    "stock": "300 × 200 mm, grosor mínimo 12.00 mm",
+    "partSize": "288.0 × 188.0 mm",
+    "time": "~ 7 min",
+    "timeBasis": "valores por defecto (máquina sin leer)",
+    "zero": "Fuera de la pieza: la pieza empieza en X3.5 Y3.5",
+    "zeroZ": "Parte superior del material (los cortes bajan)",
+    "wcs": "desconocido (máquina no conectada)",
+    "ops": [
+     {
+      "label": "forma 1: POLYLINE outside",
+      "depth": -12,
+      "feed": 1200,
+      "line": 8
+     }
+    ],
+    "changes": [],
+    "warnings": [],
+    "zones": [],
+    "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"-5.14 -8.64 305.28 205.28\" role=\"img\"><path d=\"M3.5 186.5L3.5 186.5M3.5 186.5L3.54 186.83M3.54 186.83L3.65 187.15M3.65 187.15L3.83 187.43M3.83 187.43L4.07 187.67M4.07 187.67L4.35 187.85M4.35 187.85L4.67 187.96M4.67 187.96L5 188M5 188L16.96 188M16.96 188L5 188M5 188L4.67 187.96M4.67 187.96L4.35 187.85M4.35 187.85L4.07 187.67M4.07 187.67L3.83 187.43M3.83 187.43L3.65 187.15M3.65 187.15L3.54 186.83M3.54 186.83L3.5 186.5M3.5 186.5L3.54 186.83M3.54 186.83L3.65 187.15M3.65 187.15L3.83 187.43M3.83 187.43L4.07 187.67M4.07 187.67L4.35 187.85M4.35 187.85L4.67 187.96M4.67 187.96L5 188M5 188L290 188M290 188L290.33 187.96M290.33 187.96L290.65 187.85M290.65 187.85L290.93 187.67M290.93 187.67L291.17 187.43M291.17 187.43L291.35 187.15M291.35 187.15L291.46 186.83M291.46 186.83L291.5 186.5M291.5 186.5L291.5 1.5M291.5 1.5L291.46 1.17M291.46 1.17L291.35 0.85M291.35 0.85L291.17 0.57M291.17 0.57L290.93 0.33M290.93 0.33L290.65 0.15M290.65 0.15L290.33 0.04M290.33 0.04L290 0M290 0L5 0M5 0L4.67 0.04M4.67 0.04L4.35 0.15M4.35 0.15L4.07 0.33M4.07 0.33L3.83 0.57M3.83 0.57L3.65 0.85M3.65 0.85L3.54 1.17M3.54 1.17L3.5 1.5M3.5 1.5L3.5 186.5M3.5 186.5L3.54 186.83M3.54 186.83L3.65 187.15M3.65 187.15L3.83 187.43M3.83 187.43L4.07 187.67M4.07 187.67L4.35 187.85M4.35 187.85L4.67 187.96M4.67 187.96L5 188M5 188L16.96 188M16.96 188L5 188M5 188L4.67 187.96M4.67 187.96L4.35 187.85M4.35 187.85L4.07 187.67M4.07 187.67L3.83 187.43M3.83 187.43L3.65 187.15M3.65 187.15L3.54 186.83M3.54 186.83L3.5 186.5M3.5 186.5L3.54 186.83M3.54 186.83L3.65 187.15M3.65 187.15L3.83 187.43M3.83 187.43L4.07 187.67M4.07 187.67L4.35 187.85M4.35 187.85L4.67 187.96M4.67 187.96L5 188M5 188L290 188M290 188L290.33 187.96M290.33 187.96L290.65 187.85M290.65 187.85L290.93 187.67M290.93 187.67L291.17 187.43M291.17 187.43L291.35 187.15M291.35 187.15L291.46 186.83M291.46 186.83L291.5 186.5M291.5 186.5L291.5 1.5M291.5 1.5L291.46 1.17M291.46 1.17L291.35 0.85M291.35 0.85L291.17 0.57M291.17 0.57L290.93 0.33M290.93 0.33L290.65 0.15M290.65 0.15L290.33 0.04M290.33 0.04L290 0M290 0L5 0M5 0L4.67 0.04M4.67 0.04L4.35 0.15M4.35 0.15L4.07 0.33M4.07 0.33L3.83 0.57M3.83 0.57L3.65 0.85M3.65 0.85L3.54 1.17M3.54 1.17L3.5 1.5M3.5 1.5L3.5 186.5M3.5 186.5L3.54 186.83M3.54 186.83L3.65 187.15M3.65 187.15L3.83 187.43M3.83 187.43L4.07 187.67M4.07 187.67L4.35 187.85M4.35 187.85L4.67 187.96M4.67 187.96L5 188M5 188L16.96 188M16.96 188L5 188M5 188L4.67 187.96M4.67 187.96L4.35 187.85M4.35 187.85L4.07 187.67M4.07 187.67L3.83 187.43M3.83 187.43L3.65 187.15M3.65 187.15L3.54 186.83M3.54 186.83L3.5 186.5M3.5 186.5L3.54 186.83M3.54 186.83L3.65 187.15M3.65 187.15L3.83 187.43M3.83 187.43L4.07 187.67M4.07 187.67L4.35 187.85M4.35 187.85L4.67 187.96M4.67 187.96L5 188M5 188L290 188M290 188L290.33 187.96M290.33 187.96L290.65 187.85M290.65 187.85L290.93 187.67M290.93 187.67L291.17 187.43M291.17 187.43L291.35 187.15M291.35 187.15L291.46 186.83M291.46 186.83L291.5 186.5M291.5 186.5L291.5 1.5M291.5 1.5L291.46 1.17M291.46 1.17L291.35 0.85M291.35 0.85L291.17 0.57M291.17 0.57L290.93 0.33M290.93 0.33L290.65 0.15M290.65 0.15L290.33 0.04M290.33 0.04L290 0M290 0L5 0M5 0L4.67 0.04M4.67 0.04L4.35 0.15M4.35 0.15L4.07 0.33M4.07 0.33L3.83 0.57M3.83 0.57L3.65 0.85M3.65 0.85L3.54 1.17M3.54 1.17L3.5 1.5M3.5 1.5L3.5 186.5M3.5 186.5L3.54 186.83M3.54 186.83L3.65 187.15M3.65 187.15L3.83 187.43M3.83 187.43L4.07 187.67M4.07 187.67L4.35 187.85M4.35 187.85L4.67 187.96M4.67 187.96L5 188M5 188L16.96 188M16.96 188L5 188M5 188L4.67 187.96M4.67 187.96L4.35 187.85M4.35 187.85L4.07 187.67M4.07 187.67L3.83 187.43M3.83 187.43L3.65 187.15M3.65 187.15L3.54 186.83M3.54 186.83L3.5 186.5M3.5 186.5L3.54 186.83M3.54 186.83L3.65 187.15M3.65 187.15L3.83 187.43M3.83 187.43L4.07 187.67M4.07 187.67L4.35 187.85M4.35 187.85L4.67 187.96M4.67 187.96L5 188M5 188L290 188M290 188L290.33 187.96M290.33 187.96L290.65 187.85M290.65 187.85L290.93 187.67M290.93 187.67L291.17 187.43M291.17 187.43L291.35 187.15M291.35 187.15L291.46 186.83M291.46 186.83L291.5 186.5M291.5 186.5L291.5 1.5M291.5 1.5L291.46 1.17M291.46 1.17L291.35 0.85M291.35 0.85L291.17 0.57M291.17 0.57L290.93 0.33M290.93 0.33L290.65 0.15M290.65 0.15L290.33 0.04M290.33 0.04L290 0M290 0L5 0M5 0L4.67 0.04M4.67 0.04L4.35 0.15M4.35 0.15L4.07 0.33M4.07 0.33L3.83 0.57M3.83 0.57L3.65 0.85M3.65 0.85L3.54 1.17M3.54 1.17L3.5 1.5M3.5 1.5L3.5 186.5M3.5 186.5L3.54 186.83M3.54 186.83L3.65 187.15M3.65 187.15L3.83 187.43M3.83 187.43L4.07 187.67M4.07 187.67L4.35 187.85M4.35 187.85L4.67 187.96M4.67 187.96L5 188M5 188L16.96 188M16.96 188L5 188M5 188L4.67 187.96M4.67 187.96L4.35 187.85M4.35 187.85L4.07 187.67M4.07 187.67L3.83 187.43M3.83 187.43L3.65 187.15M3.65 187.15L3.54 186.83M3.54 186.83L3.5 186.5M3.5 186.5L3.54 186.83M3.54 186.83L3.65 187.15M3.65 187.15L3.83 187.43M3.83 187.43L4.07 187.67M4.07 187.67L4.35 187.85M4.35 187.85L4.67 187.96M4.67 187.96L5 188M5 188L290 188M290 188L290.33 187.96M290.33 187.96L290.65 187.85M290.65 187.85L290.93 187.67M290.93 187.67L291.17 187.43M291.17 187.43L291.35 187.15M291.35 187.15L291.46 186.83M291.46 186.83L291.5 186.5M291.5 186.5L291.5 1.5M291.5 1.5L291.46 1.17M291.46 1.17L291.35 0.85M291.35 0.85L291.17 0.57M291.17 0.57L290.93 0.33M290.93 0.33L290.65 0.15M290.65 0.15L290.33 0.04M290.33 0.04L290 0M290 0L5 0M5 0L4.67 0.04M4.67 0.04L4.35 0.15M4.35 0.15L4.07 0.33M4.07 0.33L3.83 0.57M3.83 0.57L3.65 0.85M3.65 0.85L3.54 1.17M3.54 1.17L3.5 1.5M3.5 1.5L3.5 186.5M3.5 186.5L3.54 186.83M3.54 186.83L3.65 187.15M3.65 187.15L3.83 187.43M3.83 187.43L4.07 187.67M4.07 187.67L4.35 187.85M4.35 187.85L4.67 187.96M4.67 187.96L5 188M5 188L16.96 188M16.96 188L5 188M5 188L4.67 187.96M4.67 187.96L4.35 187.85M4.35 187.85L4.07 187.67M4.07 187.67L3.83 187.43M3.83 187.43L3.65 187.15M3.65 187.15L3.54 186.83M3.54 186.83L3.5 186.5M3.5 186.5L3.54 186.83M3.54 186.83L3.65 187.15M3.65 187.15L3.83 187.43M3.83 187.43L4.07 187.67M4.07 187.67L4.35 187.85M4.35 187.85L4.67 187.96M4.67 187.96L5 188M5 188L290 188M290 188L290.33 187.96M290.33 187.96L290.65 187.85M290.65 187.85L290.93 187.67M290.93 187.67L291.17 187.43M291.17 187.43L291.35 187.15M291.35 187.15L291.46 186.83M291.46 186.83L291.5 186.5M291.5 186.5L291.5 1.5M291.5 1.5L291.46 1.17M291.46 1.17L291.35 0.85M291.35 0.85L291.17 0.57M291.17 0.57L290.93 0.33M290.93 0.33L290.65 0.15M290.65 0.15L290.33 0.04M290.33 0.04L290 0M290 0L5 0M5 0L4.67 0.04M4.67 0.04L4.35 0.15M4.35 0.15L4.07 0.33M4.07 0.33L3.83 0.57M3.83 0.57L3.65 0.85M3.65 0.85L3.54 1.17M3.54 1.17L3.5 1.5M3.5 1.5L3.5 186.5M3.5 186.5L3.54 186.83M3.54 186.83L3.65 187.15M3.65 187.15L3.83 187.43M3.83 187.43L4.07 187.67M4.07 187.67L4.35 187.85M4.35 187.85L4.67 187.96M4.67 187.96L5 188M5 188L16.96 188M16.96 188L5 188M5 188L4.67 187.96M4.67 187.96L4.35 187.85M4.35 187.85L4.07 187.67M4.07 187.67L3.83 187.43M3.83 187.43L3.65 187.15M3.65 187.15L3.54 186.83M3.54 186.83L3.5 186.5M3.5 186.5L3.54 186.83M3.54 186.83L3.65 187.15M3.65 187.15L3.83 187.43M3.83 187.43L4.07 187.67M4.07 187.67L4.35 187.85M4.35 187.85L4.67 187.96M4.67 187.96L5 188M5 188L290 188M290 188L290.33 187.96M290.33 187.96L290.65 187.85M290.65 187.85L290.93 187.67M290.93 187.67L291.17 187.43M291.17 187.43L291.35 187.15M291.35 187.15L291.46 186.83M291.46 186.83L291.5 186.5M291.5 186.5L291.5 1.5M291.5 1.5L291.46 1.17M291.46 1.17L291.35 0.85M291.35 0.85L291.17 0.57M291.17 0.57L290.93 0.33M290.93 0.33L290.65 0.15M290.65 0.15L290.33 0.04M290.33 0.04L290 0M290 0L5 0M5 0L4.67 0.04M4.67 0.04L4.35 0.15M4.35 0.15L4.07 0.33M4.07 0.33L3.83 0.57M3.83 0.57L3.65 0.85M3.65 0.85L3.54 1.17M3.54 1.17L3.5 1.5M3.5 1.5L3.5 186.5M3.5 186.5L3.54 186.83M3.54 186.83L3.65 187.15M3.65 187.15L3.83 187.43M3.83 187.43L4.07 187.67M4.07 187.67L4.35 187.85M4.35 187.85L4.67 187.96M4.67 187.96L5 188M5 188L16.96 188M16.96 188L5 188M5 188L4.67 187.96M4.67 187.96L4.35 187.85M4.35 187.85L4.07 187.67M4.07 187.67L3.83 187.43M3.83 187.43L3.65 187.15M3.65 187.15L3.54 186.83M3.54 186.83L3.5 186.5M3.5 186.5L3.54 186.83M3.54 186.83L3.65 187.15M3.65 187.15L3.83 187.43M3.83 187.43L4.07 187.67M4.07 187.67L4.35 187.85M4.35 187.85L4.67 187.96M4.67 187.96L5 188M5 188L290 188M290 188L290.33 187.96M290.33 187.96L290.65 187.85M290.65 187.85L290.93 187.67M290.93 187.67L291.17 187.43M291.17 187.43L291.35 187.15M291.35 187.15L291.46 186.83M291.46 186.83L291.5 186.5M291.5 186.5L291.5 1.5M291.5 1.5L291.46 1.17M291.46 1.17L291.35 0.85M291.35 0.85L291.17 0.57M291.17 0.57L290.93 0.33M290.93 0.33L290.65 0.15M290.65 0.15L290.33 0.04M290.33 0.04L290 0M290 0L5 0M5 0L4.67 0.04M4.67 0.04L4.35 0.15M4.35 0.15L4.07 0.33M4.07 0.33L3.83 0.57M3.83 0.57L3.65 0.85M3.65 0.85L3.54 1.17M3.54 1.17L3.5 1.5M3.5 1.5L3.5 186.5\" fill=\"none\" stroke=\"#111\" stroke-width=\"0.58\" stroke-linejoin=\"round\"/></svg>"
+   },
+   "log": []
+  }
+ },
+ {
+  "name": "file-nl",
+  "lang": "nl",
+  "settings": {},
+  "project": {
+   "format": "cnc-craft-project",
+   "version": 1,
+   "bed": {
+    "w": 300,
+    "h": 200
+   },
+   "shapes": [
+    {
+     "id": "o1",
+     "type": "polyline",
+     "points": [
+      {
+       "x": 40,
+       "y": 40
+      },
+      {
+       "x": 280,
+       "y": 40
+      },
+      {
+       "x": 280,
+       "y": 180
+      },
+      {
+       "x": 40,
+       "y": 180
+      }
+     ],
+     "closed": true,
+     "x": 40,
+     "y": 40,
+     "w": 240,
+     "h": 140,
+     "rotation": 0,
+     "millingMode": "outside",
+     "millingDepth": -6,
+     "toolId": "a1",
+     "ops": [
+      {
+       "kind": "chamfer",
+       "toolId": "v1",
+       "depth": -1,
+       "chamferW": 1
+      }
+     ]
+    },
+    {
+     "id": "p1",
+     "type": "circle",
+     "x": 120,
+     "y": 110,
+     "w": 30,
+     "h": 30,
+     "rotation": 0,
+     "millingMode": "pocket",
+     "millingDepth": -3,
+     "toolId": "a2"
+    }
+   ],
+   "machineMode": "mill"
+  },
+  "file": {
+   "label": "part.nc",
+   "text": "(part.nc)\nG21\nG90\nM3 S12000\nG0 Z5\nG0 X10 Y10\nG1 Z-1.5 F300\nG1 X60 Y10 F900\nG1 X60 Y40\nG1 X10 Y40\nG1 X10 Y10\nG0 Z5\nM5\nM30"
+  },
+  "sheet": {
+   "data": {
+    "title": "Instelblad: part.nc",
+    "date": "5-1-2026, 08:04:09",
+    "tools": [],
+    "toolsNote": "Geladen G-code-bestand: gereedschap staat onder \"Gereedschapswissels\" als het bestand ze noemt.",
+    "stock": "300 × 200 mm, dikte minstens 1.50 mm",
+    "partSize": "50.0 × 30.0 mm",
+    "time": "~ 13 s",
+    "timeBasis": "standaardwaarden (machine niet gelezen)",
+    "zero": "Naast het werkstuk: werkstuk begint bij X10.0 Y10.0",
+    "zeroZ": "Bovenkant materiaal (sneden gaan omlaag)",
+    "wcs": "onbekend (machine niet verbonden)",
+    "ops": [
+     {
+      "label": "",
+      "depth": -1.5,
+      "feed": 900,
+      "line": 6
+     }
+    ],
+    "changes": [],
+    "warnings": [],
+    "zones": [],
+    "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"8.5 -1.5 53 33\" role=\"img\"><path d=\"M10 30L10 30M10 30L60 30M60 30L60 0M60 0L10 0M10 0L10 30\" fill=\"none\" stroke=\"#111\" stroke-width=\"0.1\" stroke-linejoin=\"round\"/></svg>"
+   },
+   "log": []
+  }
+ }
+]

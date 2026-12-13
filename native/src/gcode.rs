@@ -1199,7 +1199,7 @@ impl Job<'_> {
     }
 
     /// Gespeichertes Magazin der gewählten Maschine (magazine() in magazineStore.ts, machineKey in placesStore.ts)
-    fn magazine_raw(&self) -> Value {
+    pub(crate) fn magazine_raw(&self) -> Value {
         let st = self.settings;
         let mode = "mill";
         let raw = st.get(&format!("cnc_craft_machine_profile_{mode}")).filter(|r| !r.is_empty()).or_else(|| {

@@ -8766,5 +8766,9 @@
   "nat.img.broken": "Plik nie jest czytelnym obrazem (PNG, JPG, BMP, GIF lub WebP).",
   "nat.rlf.preview": "Podgląd z góry: jasne = wysoko.",
   "nat.c3d.sim": "Symulacja",
-  "nat.c3d.simTip": "Pokazuje G-code w symulacji. Nic nie jest wysyłane do maszyny."
+  "nat.c3d.simTip": "Pokazuje G-code w symulacji. Nic nie jest wysyłane do maszyny.",
+  "nat.exp.title": "Eksportuj rysunek",
+  "nat.sheet.printTip": "Otwiera arkusz w przeglądarce internetowej – wydrukuj go stamtąd.",
+  "nat.sheet.twoSided": "Arkusza ustawień dla frezowania dwustronnego nie ma jeszcze w wersji próbnej – otwórz go w CNC Craft.",
+  "nat.sheet.browserErr": "Nie udało się otworzyć przeglądarki: {e}"
 }
