@@ -1,0 +1,1859 @@
+[
+ {
+  "name": "mill-all",
+  "lang": "en",
+  "settings": {
+   "cnc_craft_tool_library": "[{\"id\":\"a1\",\"name\":\"Flat 6 mm\",\"type\":\"endmill\",\"diameter\":6,\"flutes\":2,\"stepZ\":2,\"feedrate\":1500,\"rpm\":16000},{\"id\":\"a2\",\"name\":\"Flat 3 mm\",\"type\":\"endmill\",\"diameter\":3,\"flutes\":2,\"stepZ\":1,\"feedrate\":900,\"rpm\":20000}]",
+   "cnc_craft_active_tool_id": "a1"
+  },
+  "project": {
+   "format": "cnc-craft-project",
+   "version": 1,
+   "bed": {
+    "w": 300,
+    "h": 200
+   },
+   "shapes": [
+    {
+     "id": "p1",
+     "type": "polyline",
+     "points": [
+      {
+       "x": 40,
+       "y": 40
+      },
+      {
+       "x": 160,
+       "y": 40
+      },
+      {
+       "x": 160,
+       "y": 120
+      },
+      {
+       "x": 40,
+       "y": 120
+      }
+     ],
+     "closed": true,
+     "x": 40,
+     "y": 40,
+     "w": 120,
+     "h": 80,
+     "rotation": 0,
+     "millingMode": "outside",
+     "millingDepth": -2
+    },
+    {
+     "id": "p2",
+     "type": "polyline",
+     "points": [
+      {
+       "x": 180,
+       "y": 40
+      },
+      {
+       "x": 300,
+       "y": 40
+      },
+      {
+       "x": 300,
+       "y": 120
+      },
+      {
+       "x": 180,
+       "y": 120
+      }
+     ],
+     "closed": true,
+     "x": 180,
+     "y": 40,
+     "w": 120,
+     "h": 80,
+     "rotation": 0,
+     "millingMode": "outside",
+     "millingDepth": -2
+    },
+    {
+     "id": "p3",
+     "type": "polyline",
+     "points": [
+      {
+       "x": 40,
+       "y": 140
+      },
+      {
+       "x": 160,
+       "y": 140
+      },
+      {
+       "x": 160,
+       "y": 220
+      },
+      {
+       "x": 40,
+       "y": 220
+      }
+     ],
+     "closed": true,
+     "x": 40,
+     "y": 140,
+     "w": 120,
+     "h": 80,
+     "rotation": 0,
+     "millingMode": "outside",
+     "millingDepth": -2
+    },
+    {
+     "id": "c1",
+     "type": "circle",
+     "x": 240,
+     "y": 180,
+     "w": 36,
+     "h": 36,
+     "rotation": 0,
+     "millingMode": "outside",
+     "millingDepth": -2
+    },
+    {
+     "id": "h1",
+     "type": "circle",
+     "x": 100,
+     "y": 80,
+     "w": 12,
+     "h": 12,
+     "rotation": 0,
+     "millingMode": "inside",
+     "millingDepth": -2
+    }
+   ],
+   "machineMode": "mill"
+  },
+  "sel": [],
+  "typed": {},
+  "opts": [
+   5,
+   1.5,
+   2
+  ],
+  "stored": "{\"width\":5,\"height\":1.5,\"count\":2}",
+  "log": [
+   "[Joining strips] 4 parts, 6 strips placed, 4 of them to the sheet."
+  ],
+  "tabs": [
+   {
+    "id": "p1",
+    "tabMode": "manual",
+    "tabPts": [
+     0.15,
+     0.65
+    ],
+    "tabLen": 5,
+    "tabH": 1.5
+   },
+   {
+    "id": "p2",
+    "tabMode": "manual",
+    "tabPts": [
+     0.15,
+     0.65
+    ],
+    "tabLen": 5,
+    "tabH": 1.5
+   },
+   {
+    "id": "p3",
+    "tabMode": "manual",
+    "tabPts": [
+     0.15,
+     0.65
+    ],
+    "tabLen": 5,
+    "tabH": 1.5
+   },
+   {
+    "id": "c1",
+    "tabMode": "manual",
+    "tabPts": [
+     0.01087,
+     0.750001
+    ],
+    "tabLen": 5,
+    "tabH": 1.5
+   },
+   {
+    "id": "h1"
+   }
+  ]
+ },
+ {
+  "name": "mill-sel-typed-de",
+  "lang": "de",
+  "settings": {
+   "cnc_craft_tool_library": "[{\"id\":\"a1\",\"name\":\"Flat 6 mm\",\"type\":\"endmill\",\"diameter\":6,\"flutes\":2,\"stepZ\":2,\"feedrate\":1500,\"rpm\":16000},{\"id\":\"a2\",\"name\":\"Flat 3 mm\",\"type\":\"endmill\",\"diameter\":3,\"flutes\":2,\"stepZ\":1,\"feedrate\":900,\"rpm\":20000}]"
+  },
+  "project": {
+   "format": "cnc-craft-project",
+   "version": 1,
+   "bed": {
+    "w": 300,
+    "h": 200
+   },
+   "shapes": [
+    {
+     "id": "p1",
+     "type": "polyline",
+     "points": [
+      {
+       "x": 40,
+       "y": 40
+      },
+      {
+       "x": 160,
+       "y": 40
+      },
+      {
+       "x": 160,
+       "y": 120
+      },
+      {
+       "x": 40,
+       "y": 120
+      }
+     ],
+     "closed": true,
+     "x": 40,
+     "y": 40,
+     "w": 120,
+     "h": 80,
+     "rotation": 0,
+     "millingMode": "outside",
+     "millingDepth": -2
+    },
+    {
+     "id": "p2",
+     "type": "polyline",
+     "points": [
+      {
+       "x": 180,
+       "y": 40
+      },
+      {
+       "x": 300,
+       "y": 40
+      },
+      {
+       "x": 300,
+       "y": 120
+      },
+      {
+       "x": 180,
+       "y": 120
+      }
+     ],
+     "closed": true,
+     "x": 180,
+     "y": 40,
+     "w": 120,
+     "h": 80,
+     "rotation": 0,
+     "millingMode": "outside",
+     "millingDepth": -2
+    },
+    {
+     "id": "p3",
+     "type": "polyline",
+     "points": [
+      {
+       "x": 40,
+       "y": 140
+      },
+      {
+       "x": 160,
+       "y": 140
+      },
+      {
+       "x": 160,
+       "y": 220
+      },
+      {
+       "x": 40,
+       "y": 220
+      }
+     ],
+     "closed": true,
+     "x": 40,
+     "y": 140,
+     "w": 120,
+     "h": 80,
+     "rotation": 0,
+     "millingMode": "outside",
+     "millingDepth": -2
+    },
+    {
+     "id": "c1",
+     "type": "circle",
+     "x": 240,
+     "y": 180,
+     "w": 36,
+     "h": 36,
+     "rotation": 0,
+     "millingMode": "outside",
+     "millingDepth": -2
+    },
+    {
+     "id": "h1",
+     "type": "circle",
+     "x": 100,
+     "y": 80,
+     "w": 12,
+     "h": 12,
+     "rotation": 0,
+     "millingMode": "inside",
+     "millingDepth": -2
+    }
+   ],
+   "machineMode": "mill"
+  },
+  "sel": [
+   "p1",
+   "p2",
+   "h1"
+  ],
+  "typed": {
+   "width": "4",
+   "height": "2.5",
+   "count": "3"
+  },
+  "opts": [
+   5,
+   1.5,
+   2
+  ],
+  "stored": "{\"width\":4,\"height\":2.5,\"count\":3}",
+  "log": [
+   "[Verbindungsstege] 2 Teile, 5 Stege gesetzt, davon 4 zur Platte."
+  ],
+  "tabs": [
+   {
+    "id": "p1",
+    "tabMode": "manual",
+    "tabPts": [
+     0.15,
+     0.485,
+     0.815
+    ],
+    "tabLen": 4,
+    "tabH": 2.5
+   },
+   {
+    "id": "p2",
+    "tabMode": "manual",
+    "tabPts": [
+     0.15,
+     0.485,
+     0.815
+    ],
+    "tabLen": 4,
+    "tabH": 2.5
+   },
+   {
+    "id": "p3"
+   },
+   {
+    "id": "c1"
+   },
+   {
+    "id": "h1"
+   }
+  ]
+ },
+ {
+  "name": "mill-tool-a2",
+  "lang": "en",
+  "settings": {
+   "cnc_craft_tool_library": "[{\"id\":\"a1\",\"name\":\"Flat 6 mm\",\"type\":\"endmill\",\"diameter\":6,\"flutes\":2,\"stepZ\":2,\"feedrate\":1500,\"rpm\":16000},{\"id\":\"a2\",\"name\":\"Flat 3 mm\",\"type\":\"endmill\",\"diameter\":3,\"flutes\":2,\"stepZ\":1,\"feedrate\":900,\"rpm\":20000}]"
+  },
+  "project": {
+   "format": "cnc-craft-project",
+   "version": 1,
+   "bed": {
+    "w": 300,
+    "h": 200
+   },
+   "shapes": [
+    {
+     "id": "p1",
+     "type": "polyline",
+     "points": [
+      {
+       "x": 40,
+       "y": 40
+      },
+      {
+       "x": 160,
+       "y": 40
+      },
+      {
+       "x": 160,
+       "y": 120
+      },
+      {
+       "x": 40,
+       "y": 120
+      }
+     ],
+     "closed": true,
+     "x": 40,
+     "y": 40,
+     "w": 120,
+     "h": 80,
+     "rotation": 0,
+     "millingMode": "outside",
+     "millingDepth": -2,
+     "toolId": "a2"
+    },
+    {
+     "id": "p2",
+     "type": "polyline",
+     "points": [
+      {
+       "x": 180,
+       "y": 40
+      },
+      {
+       "x": 300,
+       "y": 40
+      },
+      {
+       "x": 300,
+       "y": 120
+      },
+      {
+       "x": 180,
+       "y": 120
+      }
+     ],
+     "closed": true,
+     "x": 180,
+     "y": 40,
+     "w": 120,
+     "h": 80,
+     "rotation": 0,
+     "millingMode": "outside",
+     "millingDepth": -2,
+     "toolId": "a2"
+    },
+    {
+     "id": "p3",
+     "type": "polyline",
+     "points": [
+      {
+       "x": 40,
+       "y": 140
+      },
+      {
+       "x": 160,
+       "y": 140
+      },
+      {
+       "x": 160,
+       "y": 220
+      },
+      {
+       "x": 40,
+       "y": 220
+      }
+     ],
+     "closed": true,
+     "x": 40,
+     "y": 140,
+     "w": 120,
+     "h": 80,
+     "rotation": 0,
+     "millingMode": "outside",
+     "millingDepth": -2,
+     "toolId": "a2"
+    },
+    {
+     "id": "c1",
+     "type": "circle",
+     "x": 240,
+     "y": 180,
+     "w": 36,
+     "h": 36,
+     "rotation": 0,
+     "millingMode": "outside",
+     "millingDepth": -2,
+     "toolId": "a2"
+    },
+    {
+     "id": "h1",
+     "type": "circle",
+     "x": 100,
+     "y": 80,
+     "w": 12,
+     "h": 12,
+     "rotation": 0,
+     "millingMode": "inside",
+     "millingDepth": -2
+    }
+   ],
+   "machineMode": "mill"
+  },
+  "sel": [],
+  "typed": {
+   "count": "20",
+   "width": "0.1"
+  },
+  "opts": [
+   5,
+   1.5,
+   2
+  ],
+  "stored": "{\"width\":0.1,\"height\":1.5,\"count\":20}",
+  "log": [
+   "[Joining strips] 4 parts, 34 strips placed, 27 of them to the sheet."
+  ],
+  "tabs": [
+   {
+    "id": "p1",
+    "tabMode": "manual",
+    "tabPts": [
+     0.071875,
+     0.15,
+     0.221875,
+     0.296875,
+     0.4,
+     0.484375,
+     0.565625,
+     0.65,
+     0.734375,
+     0.815625,
+     0.9,
+     0.996875
+    ],
+    "tabLen": 0.2,
+    "tabH": 1.5
+   },
+   {
+    "id": "p2",
+    "tabMode": "manual",
+    "tabPts": [
+     0.065625,
+     0.15,
+     0.234375,
+     0.315625,
+     0.4,
+     0.478125,
+     0.559375,
+     0.65,
+     0.740625,
+     0.815625,
+     0.9
+    ],
+    "tabLen": 0.2,
+    "tabH": 1.5
+   },
+   {
+    "id": "p3",
+    "tabMode": "manual",
+    "tabPts": [
+     0.065625,
+     0.15,
+     0.234375,
+     0.309375,
+     0.4,
+     0.490625,
+     0.565625,
+     0.65,
+     0.734375,
+     0.815625,
+     0.9,
+     0.984375
+    ],
+    "tabLen": 0.2,
+    "tabH": 1.5
+   },
+   {
+    "id": "c1",
+    "tabMode": "manual",
+    "tabPts": [
+     0.005263,
+     0.247368,
+     0.373684,
+     0.5,
+     0.750001,
+     0.878947
+    ],
+    "tabLen": 0.2,
+    "tabH": 1.5
+   },
+   {
+    "id": "h1"
+   }
+  ]
+ },
+ {
+  "name": "mill-saved",
+  "lang": "en",
+  "settings": {
+   "cnc_craft_tool_library": "[{\"id\":\"a1\",\"name\":\"Flat 6 mm\",\"type\":\"endmill\",\"diameter\":6,\"flutes\":2,\"stepZ\":2,\"feedrate\":1500,\"rpm\":16000},{\"id\":\"a2\",\"name\":\"Flat 3 mm\",\"type\":\"endmill\",\"diameter\":3,\"flutes\":2,\"stepZ\":1,\"feedrate\":900,\"rpm\":20000}]",
+   "cnc_craft_strips_mill": "{\"width\":7,\"height\":99,\"count\":1}"
+  },
+  "project": {
+   "format": "cnc-craft-project",
+   "version": 1,
+   "bed": {
+    "w": 300,
+    "h": 200
+   },
+   "shapes": [
+    {
+     "id": "p1",
+     "type": "polyline",
+     "points": [
+      {
+       "x": 40,
+       "y": 40
+      },
+      {
+       "x": 160,
+       "y": 40
+      },
+      {
+       "x": 160,
+       "y": 120
+      },
+      {
+       "x": 40,
+       "y": 120
+      }
+     ],
+     "closed": true,
+     "x": 40,
+     "y": 40,
+     "w": 120,
+     "h": 80,
+     "rotation": 0,
+     "millingMode": "outside",
+     "millingDepth": -2
+    },
+    {
+     "id": "p2",
+     "type": "polyline",
+     "points": [
+      {
+       "x": 180,
+       "y": 40
+      },
+      {
+       "x": 300,
+       "y": 40
+      },
+      {
+       "x": 300,
+       "y": 120
+      },
+      {
+       "x": 180,
+       "y": 120
+      }
+     ],
+     "closed": true,
+     "x": 180,
+     "y": 40,
+     "w": 120,
+     "h": 80,
+     "rotation": 0,
+     "millingMode": "outside",
+     "millingDepth": -2
+    },
+    {
+     "id": "p3",
+     "type": "polyline",
+     "points": [
+      {
+       "x": 40,
+       "y": 140
+      },
+      {
+       "x": 160,
+       "y": 140
+      },
+      {
+       "x": 160,
+       "y": 220
+      },
+      {
+       "x": 40,
+       "y": 220
+      }
+     ],
+     "closed": true,
+     "x": 40,
+     "y": 140,
+     "w": 120,
+     "h": 80,
+     "rotation": 0,
+     "millingMode": "outside",
+     "millingDepth": -2
+    },
+    {
+     "id": "c1",
+     "type": "circle",
+     "x": 240,
+     "y": 180,
+     "w": 36,
+     "h": 36,
+     "rotation": 0,
+     "millingMode": "outside",
+     "millingDepth": -2
+    },
+    {
+     "id": "h1",
+     "type": "circle",
+     "x": 100,
+     "y": 80,
+     "w": 12,
+     "h": 12,
+     "rotation": 0,
+     "millingMode": "inside",
+     "millingDepth": -2
+    }
+   ],
+   "machineMode": "mill"
+  },
+  "sel": [],
+  "typed": {},
+  "opts": [
+   7,
+   50,
+   1
+  ],
+  "stored": "{\"width\":7,\"height\":50,\"count\":1}",
+  "log": [
+   "[Joining strips] 4 parts, 4 strips placed, 4 of them to the sheet."
+  ],
+  "tabs": [
+   {
+    "id": "p1",
+    "tabMode": "manual",
+    "tabPts": [
+     0.15
+    ],
+    "tabLen": 7,
+    "tabH": 50
+   },
+   {
+    "id": "p2",
+    "tabMode": "manual",
+    "tabPts": [
+     0.15
+    ],
+    "tabLen": 7,
+    "tabH": 50
+   },
+   {
+    "id": "p3",
+    "tabMode": "manual",
+    "tabPts": [
+     0.65
+    ],
+    "tabLen": 7,
+    "tabH": 50
+   },
+   {
+    "id": "c1",
+    "tabMode": "manual",
+    "tabPts": [
+     0.014706
+    ],
+    "tabLen": 7,
+    "tabH": 50
+   },
+   {
+    "id": "h1"
+   }
+  ]
+ },
+ {
+  "name": "mill-bad-text",
+  "lang": "en",
+  "settings": {},
+  "project": {
+   "format": "cnc-craft-project",
+   "version": 1,
+   "bed": {
+    "w": 300,
+    "h": 200
+   },
+   "shapes": [
+    {
+     "id": "p1",
+     "type": "polyline",
+     "points": [
+      {
+       "x": 40,
+       "y": 40
+      },
+      {
+       "x": 160,
+       "y": 40
+      },
+      {
+       "x": 160,
+       "y": 120
+      },
+      {
+       "x": 40,
+       "y": 120
+      }
+     ],
+     "closed": true,
+     "x": 40,
+     "y": 40,
+     "w": 120,
+     "h": 80,
+     "rotation": 0,
+     "millingMode": "outside",
+     "millingDepth": -2
+    },
+    {
+     "id": "p2",
+     "type": "polyline",
+     "points": [
+      {
+       "x": 180,
+       "y": 40
+      },
+      {
+       "x": 300,
+       "y": 40
+      },
+      {
+       "x": 300,
+       "y": 120
+      },
+      {
+       "x": 180,
+       "y": 120
+      }
+     ],
+     "closed": true,
+     "x": 180,
+     "y": 40,
+     "w": 120,
+     "h": 80,
+     "rotation": 0,
+     "millingMode": "outside",
+     "millingDepth": -2
+    },
+    {
+     "id": "p3",
+     "type": "polyline",
+     "points": [
+      {
+       "x": 40,
+       "y": 140
+      },
+      {
+       "x": 160,
+       "y": 140
+      },
+      {
+       "x": 160,
+       "y": 220
+      },
+      {
+       "x": 40,
+       "y": 220
+      }
+     ],
+     "closed": true,
+     "x": 40,
+     "y": 140,
+     "w": 120,
+     "h": 80,
+     "rotation": 0,
+     "millingMode": "outside",
+     "millingDepth": -2
+    },
+    {
+     "id": "c1",
+     "type": "circle",
+     "x": 240,
+     "y": 180,
+     "w": 36,
+     "h": 36,
+     "rotation": 0,
+     "millingMode": "outside",
+     "millingDepth": -2
+    },
+    {
+     "id": "h1",
+     "type": "circle",
+     "x": 100,
+     "y": 80,
+     "w": 12,
+     "h": 12,
+     "rotation": 0,
+     "millingMode": "inside",
+     "millingDepth": -2
+    }
+   ],
+   "machineMode": "mill"
+  },
+  "sel": [],
+  "typed": {
+   "width": "abc",
+   "count": "-2"
+  },
+  "opts": [
+   5,
+   1.5,
+   2
+  ],
+  "stored": "{\"width\":0,\"height\":1.5,\"count\":0}",
+  "log": [
+   "[Joining strips] 4 parts, 4 strips placed, 4 of them to the sheet."
+  ],
+  "tabs": [
+   {
+    "id": "p1",
+    "tabMode": "manual",
+    "tabPts": [
+     0.15
+    ],
+    "tabLen": 0.2,
+    "tabH": 1.5
+   },
+   {
+    "id": "p2",
+    "tabMode": "manual",
+    "tabPts": [
+     0.15
+    ],
+    "tabLen": 0.2,
+    "tabH": 1.5
+   },
+   {
+    "id": "p3",
+    "tabMode": "manual",
+    "tabPts": [
+     0.65
+    ],
+    "tabLen": 0.2,
+    "tabH": 1.5
+   },
+   {
+    "id": "c1",
+    "tabMode": "manual",
+    "tabPts": [
+     0.005263
+    ],
+    "tabLen": 0.2,
+    "tabH": 1.5
+   },
+   {
+    "id": "h1"
+   }
+  ]
+ },
+ {
+  "name": "laser",
+  "lang": "en",
+  "settings": {},
+  "project": {
+   "format": "cnc-craft-project",
+   "version": 1,
+   "bed": {
+    "w": 300,
+    "h": 200
+   },
+   "shapes": [
+    {
+     "id": "p1",
+     "type": "polyline",
+     "points": [
+      {
+       "x": 40,
+       "y": 40
+      },
+      {
+       "x": 160,
+       "y": 40
+      },
+      {
+       "x": 160,
+       "y": 120
+      },
+      {
+       "x": 40,
+       "y": 120
+      }
+     ],
+     "closed": true,
+     "x": 40,
+     "y": 40,
+     "w": 120,
+     "h": 80,
+     "rotation": 0,
+     "millingMode": "outside",
+     "millingDepth": -2
+    },
+    {
+     "id": "p2",
+     "type": "polyline",
+     "points": [
+      {
+       "x": 180,
+       "y": 40
+      },
+      {
+       "x": 300,
+       "y": 40
+      },
+      {
+       "x": 300,
+       "y": 120
+      },
+      {
+       "x": 180,
+       "y": 120
+      }
+     ],
+     "closed": true,
+     "x": 180,
+     "y": 40,
+     "w": 120,
+     "h": 80,
+     "rotation": 0,
+     "millingMode": "outside",
+     "millingDepth": -2
+    },
+    {
+     "id": "p3",
+     "type": "polyline",
+     "points": [
+      {
+       "x": 40,
+       "y": 140
+      },
+      {
+       "x": 160,
+       "y": 140
+      },
+      {
+       "x": 160,
+       "y": 220
+      },
+      {
+       "x": 40,
+       "y": 220
+      }
+     ],
+     "closed": true,
+     "x": 40,
+     "y": 140,
+     "w": 120,
+     "h": 80,
+     "rotation": 0,
+     "millingMode": "outside",
+     "millingDepth": -2
+    },
+    {
+     "id": "c1",
+     "type": "circle",
+     "x": 240,
+     "y": 180,
+     "w": 36,
+     "h": 36,
+     "rotation": 0,
+     "millingMode": "outside",
+     "millingDepth": -2
+    },
+    {
+     "id": "h1",
+     "type": "circle",
+     "x": 100,
+     "y": 80,
+     "w": 12,
+     "h": 12,
+     "rotation": 0,
+     "millingMode": "inside",
+     "millingDepth": -2
+    }
+   ],
+   "machineMode": "laser"
+  },
+  "sel": [],
+  "typed": {},
+  "opts": [
+   1,
+   1.5,
+   2
+  ],
+  "stored": "{\"width\":1,\"height\":1.5,\"count\":2}",
+  "log": [
+   "[Joining strips] 4 parts, 6 strips placed, 4 of them to the sheet."
+  ],
+  "tabs": [
+   {
+    "id": "p1",
+    "tabMode": "manual",
+    "tabPts": [
+     0.15,
+     0.65
+    ],
+    "tabLen": 1,
+    "tabH": 1.5
+   },
+   {
+    "id": "p2",
+    "tabMode": "manual",
+    "tabPts": [
+     0.15,
+     0.65
+    ],
+    "tabLen": 1,
+    "tabH": 1.5
+   },
+   {
+    "id": "p3",
+    "tabMode": "manual",
+    "tabPts": [
+     0.15,
+     0.65
+    ],
+    "tabLen": 1,
+    "tabH": 1.5
+   },
+   {
+    "id": "c1",
+    "tabMode": "manual",
+    "tabPts": [
+     0.005263,
+     0.750001
+    ],
+    "tabLen": 1,
+    "tabH": 1.5
+   },
+   {
+    "id": "h1"
+   }
+  ]
+ },
+ {
+  "name": "laser-fill-layer",
+  "lang": "fr",
+  "settings": {},
+  "project": {
+   "format": "cnc-craft-project",
+   "version": 1,
+   "bed": {
+    "w": 300,
+    "h": 200
+   },
+   "shapes": [
+    {
+     "id": "p1",
+     "type": "polyline",
+     "points": [
+      {
+       "x": 40,
+       "y": 40
+      },
+      {
+       "x": 160,
+       "y": 40
+      },
+      {
+       "x": 160,
+       "y": 120
+      },
+      {
+       "x": 40,
+       "y": 120
+      }
+     ],
+     "closed": true,
+     "x": 40,
+     "y": 40,
+     "w": 120,
+     "h": 80,
+     "rotation": 0,
+     "millingMode": "outside",
+     "millingDepth": -2,
+     "laserLayerId": "Lf"
+    },
+    {
+     "id": "p2",
+     "type": "polyline",
+     "points": [
+      {
+       "x": 180,
+       "y": 40
+      },
+      {
+       "x": 300,
+       "y": 40
+      },
+      {
+       "x": 300,
+       "y": 120
+      },
+      {
+       "x": 180,
+       "y": 120
+      }
+     ],
+     "closed": true,
+     "x": 180,
+     "y": 40,
+     "w": 120,
+     "h": 80,
+     "rotation": 0,
+     "millingMode": "outside",
+     "millingDepth": -2,
+     "laserLayerId": "Lf"
+    },
+    {
+     "id": "p3",
+     "type": "polyline",
+     "points": [
+      {
+       "x": 40,
+       "y": 140
+      },
+      {
+       "x": 160,
+       "y": 140
+      },
+      {
+       "x": 160,
+       "y": 220
+      },
+      {
+       "x": 40,
+       "y": 220
+      }
+     ],
+     "closed": true,
+     "x": 40,
+     "y": 140,
+     "w": 120,
+     "h": 80,
+     "rotation": 0,
+     "millingMode": "outside",
+     "millingDepth": -2,
+     "laserLayerId": "Lf"
+    },
+    {
+     "id": "c1",
+     "type": "circle",
+     "x": 240,
+     "y": 180,
+     "w": 36,
+     "h": 36,
+     "rotation": 0,
+     "millingMode": "outside",
+     "millingDepth": -2,
+     "laserLayerId": "Lf"
+    },
+    {
+     "id": "h1",
+     "type": "circle",
+     "x": 100,
+     "y": 80,
+     "w": 12,
+     "h": 12,
+     "rotation": 0,
+     "millingMode": "inside",
+     "millingDepth": -2
+    }
+   ],
+   "machineMode": "laser",
+   "laserLayers": [
+    {
+     "id": "Lf",
+     "name": "Fill",
+     "mode": "fill",
+     "power": 30,
+     "speed": 3000
+    }
+   ]
+  },
+  "sel": [],
+  "typed": {},
+  "opts": [
+   1,
+   1.5,
+   2
+  ],
+  "stored": "{\"width\":1,\"height\":1.5,\"count\":2}",
+  "log": [
+   "[Attaches] 1 pièces, 2 attaches placées, dont 2 vers la plaque."
+  ],
+  "tabs": [
+   {
+    "id": "p1"
+   },
+   {
+    "id": "p2"
+   },
+   {
+    "id": "p3"
+   },
+   {
+    "id": "c1"
+   },
+   {
+    "id": "h1",
+    "tabMode": "manual",
+    "tabPts": [
+     0.006579,
+     0.506579
+    ],
+    "tabLen": 1,
+    "tabH": 1.5
+   }
+  ]
+ },
+ {
+  "name": "plasma",
+  "lang": "en",
+  "settings": {},
+  "project": {
+   "format": "cnc-craft-project",
+   "version": 1,
+   "bed": {
+    "w": 400,
+    "h": 300
+   },
+   "shapes": [
+    {
+     "id": "p1",
+     "type": "polyline",
+     "points": [
+      {
+       "x": 40,
+       "y": 40
+      },
+      {
+       "x": 160,
+       "y": 40
+      },
+      {
+       "x": 160,
+       "y": 120
+      },
+      {
+       "x": 40,
+       "y": 120
+      }
+     ],
+     "closed": true,
+     "x": 40,
+     "y": 40,
+     "w": 120,
+     "h": 80,
+     "rotation": 0,
+     "millingMode": "outside",
+     "millingDepth": -2
+    },
+    {
+     "id": "p2",
+     "type": "polyline",
+     "points": [
+      {
+       "x": 180,
+       "y": 40
+      },
+      {
+       "x": 300,
+       "y": 40
+      },
+      {
+       "x": 300,
+       "y": 120
+      },
+      {
+       "x": 180,
+       "y": 120
+      }
+     ],
+     "closed": true,
+     "x": 180,
+     "y": 40,
+     "w": 120,
+     "h": 80,
+     "rotation": 0,
+     "millingMode": "outside",
+     "millingDepth": -2
+    },
+    {
+     "id": "p3",
+     "type": "polyline",
+     "points": [
+      {
+       "x": 40,
+       "y": 140
+      },
+      {
+       "x": 160,
+       "y": 140
+      },
+      {
+       "x": 160,
+       "y": 220
+      },
+      {
+       "x": 40,
+       "y": 220
+      }
+     ],
+     "closed": true,
+     "x": 40,
+     "y": 140,
+     "w": 120,
+     "h": 80,
+     "rotation": 0,
+     "millingMode": "outside",
+     "millingDepth": -2
+    },
+    {
+     "id": "c1",
+     "type": "circle",
+     "x": 240,
+     "y": 180,
+     "w": 36,
+     "h": 36,
+     "rotation": 0,
+     "millingMode": "outside",
+     "millingDepth": -2
+    },
+    {
+     "id": "h1",
+     "type": "circle",
+     "x": 100,
+     "y": 80,
+     "w": 12,
+     "h": 12,
+     "rotation": 0,
+     "millingMode": "inside",
+     "millingDepth": -2
+    }
+   ],
+   "machineMode": "plasma"
+  },
+  "sel": [],
+  "typed": {
+   "width": "6"
+  },
+  "opts": [
+   4,
+   1.5,
+   2
+  ],
+  "stored": "{\"width\":6,\"height\":1.5,\"count\":2}",
+  "log": [
+   "[Joining strips] 4 parts, 6 strips placed, 4 of them to the sheet."
+  ],
+  "tabs": [
+   {
+    "id": "p1",
+    "tabMode": "manual",
+    "tabPts": [
+     0.15,
+     0.65
+    ],
+    "tabLen": 6,
+    "tabH": 1.5
+   },
+   {
+    "id": "p2",
+    "tabMode": "manual",
+    "tabPts": [
+     0.15,
+     0.65
+    ],
+    "tabLen": 6,
+    "tabH": 1.5
+   },
+   {
+    "id": "p3",
+    "tabMode": "manual",
+    "tabPts": [
+     0.15,
+     0.65
+    ],
+    "tabLen": 6,
+    "tabH": 1.5
+   },
+   {
+    "id": "c1",
+    "tabMode": "manual",
+    "tabPts": [
+     0.013158,
+     0.750001
+    ],
+    "tabLen": 6,
+    "tabH": 1.5
+   },
+   {
+    "id": "h1"
+   }
+  ]
+ },
+ {
+  "name": "mill-stock",
+  "lang": "en",
+  "settings": {
+   "cnc_craft_stock_mill": "{\"w\":170,\"h\":130,\"x\":0,\"y\":0,\"thick\":18}"
+  },
+  "project": {
+   "format": "cnc-craft-project",
+   "version": 1,
+   "bed": {
+    "w": 300,
+    "h": 200
+   },
+   "shapes": [
+    {
+     "id": "p1",
+     "type": "polyline",
+     "points": [
+      {
+       "x": 40,
+       "y": 40
+      },
+      {
+       "x": 160,
+       "y": 40
+      },
+      {
+       "x": 160,
+       "y": 120
+      },
+      {
+       "x": 40,
+       "y": 120
+      }
+     ],
+     "closed": true,
+     "x": 40,
+     "y": 40,
+     "w": 120,
+     "h": 80,
+     "rotation": 0,
+     "millingMode": "outside",
+     "millingDepth": -2
+    },
+    {
+     "id": "p2",
+     "type": "polyline",
+     "points": [
+      {
+       "x": 180,
+       "y": 40
+      },
+      {
+       "x": 300,
+       "y": 40
+      },
+      {
+       "x": 300,
+       "y": 120
+      },
+      {
+       "x": 180,
+       "y": 120
+      }
+     ],
+     "closed": true,
+     "x": 180,
+     "y": 40,
+     "w": 120,
+     "h": 80,
+     "rotation": 0,
+     "millingMode": "outside",
+     "millingDepth": -2
+    },
+    {
+     "id": "p3",
+     "type": "polyline",
+     "points": [
+      {
+       "x": 40,
+       "y": 140
+      },
+      {
+       "x": 160,
+       "y": 140
+      },
+      {
+       "x": 160,
+       "y": 220
+      },
+      {
+       "x": 40,
+       "y": 220
+      }
+     ],
+     "closed": true,
+     "x": 40,
+     "y": 140,
+     "w": 120,
+     "h": 80,
+     "rotation": 0,
+     "millingMode": "outside",
+     "millingDepth": -2
+    },
+    {
+     "id": "c1",
+     "type": "circle",
+     "x": 240,
+     "y": 180,
+     "w": 36,
+     "h": 36,
+     "rotation": 0,
+     "millingMode": "outside",
+     "millingDepth": -2
+    },
+    {
+     "id": "h1",
+     "type": "circle",
+     "x": 100,
+     "y": 80,
+     "w": 12,
+     "h": 12,
+     "rotation": 0,
+     "millingMode": "inside",
+     "millingDepth": -2
+    }
+   ],
+   "machineMode": "mill"
+  },
+  "sel": [],
+  "typed": {},
+  "opts": [
+   5,
+   1.5,
+   2
+  ],
+  "stored": "{\"width\":5,\"height\":1.5,\"count\":2}",
+  "log": [
+   "[Joining strips] 4 parts, 6 strips placed, 4 of them to the sheet."
+  ],
+  "tabs": [
+   {
+    "id": "p1",
+    "tabMode": "manual",
+    "tabPts": [
+     0.15,
+     0.65
+    ],
+    "tabLen": 5,
+    "tabH": 1.5
+   },
+   {
+    "id": "p2",
+    "tabMode": "manual",
+    "tabPts": [
+     0.15,
+     0.65
+    ],
+    "tabLen": 5,
+    "tabH": 1.5
+   },
+   {
+    "id": "p3",
+    "tabMode": "manual",
+    "tabPts": [
+     0.15,
+     0.65
+    ],
+    "tabLen": 5,
+    "tabH": 1.5
+   },
+   {
+    "id": "c1",
+    "tabMode": "manual",
+    "tabPts": [
+     0.01087,
+     0.750001
+    ],
+    "tabLen": 5,
+    "tabH": 1.5
+   },
+   {
+    "id": "h1"
+   }
+  ]
+ },
+ {
+  "name": "mill-too-close",
+  "lang": "en",
+  "settings": {},
+  "project": {
+   "format": "cnc-craft-project",
+   "version": 1,
+   "bed": {
+    "w": 300,
+    "h": 200
+   },
+   "shapes": [
+    {
+     "id": "a",
+     "type": "polyline",
+     "points": [
+      {
+       "x": 40,
+       "y": 40
+      },
+      {
+       "x": 160,
+       "y": 40
+      },
+      {
+       "x": 160,
+       "y": 120
+      },
+      {
+       "x": 40,
+       "y": 120
+      }
+     ],
+     "closed": true,
+     "x": 40,
+     "y": 40,
+     "w": 120,
+     "h": 80,
+     "rotation": 0,
+     "millingMode": "outside",
+     "millingDepth": -2
+    },
+    {
+     "id": "b",
+     "type": "polyline",
+     "points": [
+      {
+       "x": 164,
+       "y": 40
+      },
+      {
+       "x": 280,
+       "y": 40
+      },
+      {
+       "x": 280,
+       "y": 120
+      },
+      {
+       "x": 164,
+       "y": 120
+      }
+     ],
+     "closed": true,
+     "x": 164,
+     "y": 40,
+     "w": 116,
+     "h": 80,
+     "rotation": 0,
+     "millingMode": "outside",
+     "millingDepth": -2
+    }
+   ],
+   "machineMode": "mill"
+  },
+  "sel": [],
+  "typed": {},
+  "opts": [
+   5,
+   1.5,
+   2
+  ],
+  "stored": "{\"width\":5,\"height\":1.5,\"count\":2}",
+  "log": [
+   "[Joining strips] 2 parts, 4 strips placed, 4 of them to the sheet.",
+   "[Joining strips] 2 part(s) lie closer than the tool is wide: the cut goes into the neighbour."
+  ],
+  "tabs": [
+   {
+    "id": "a",
+    "tabMode": "manual",
+    "tabPts": [
+     0.15,
+     0.65
+    ],
+    "tabLen": 5,
+    "tabH": 1.5
+   },
+   {
+    "id": "b",
+    "tabMode": "manual",
+    "tabPts": [
+     0.147959,
+     0.647959
+    ],
+    "tabLen": 5,
+    "tabH": 1.5
+   }
+  ]
+ },
+ {
+  "name": "mill-nothing",
+  "lang": "en",
+  "settings": {},
+  "project": {
+   "format": "cnc-craft-project",
+   "version": 1,
+   "bed": {
+    "w": 300,
+    "h": 200
+   },
+   "shapes": [
+    {
+     "id": "o",
+     "type": "polyline",
+     "points": [
+      {
+       "x": 20,
+       "y": 20
+      },
+      {
+       "x": 200,
+       "y": 100
+      }
+     ],
+     "closed": false,
+     "x": 20,
+     "y": 20,
+     "w": 180,
+     "h": 80,
+     "rotation": 0,
+     "millingMode": "on-line",
+     "millingDepth": -2
+    }
+   ],
+   "machineMode": "mill"
+  },
+  "sel": [],
+  "typed": {},
+  "opts": [
+   5,
+   1.5,
+   2
+  ],
+  "stored": "{\"width\":5,\"height\":1.5,\"count\":2}",
+  "log": [
+   "[Joining strips] No place found. This needs closed shapes that are cut outside, and some room between them."
+  ],
+  "tabs": [
+   {
+    "id": "o"
+   }
+  ]
+ }
+]
