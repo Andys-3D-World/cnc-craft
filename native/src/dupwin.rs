@@ -2,7 +2,8 @@
 //! src-ui/edcmd.rs) und die kleinen Befehle des Rechtsklick-Menüs, die nur Formen umstellen: Duplizieren (Strg+D),
 //! Ausschneiden, ganz nach vorn/hinten (reorder) und „Auf freie Stelle“ (stock_place in src-ui/stockh.rs, die Suche
 //! selbst in src-tauri/src/stockgrid.rs). Kopien macht make_copies aus editcmd.rs (wie makeCopies der App).
-//! Verschachteln und verknüpfte Kopien hat das Probestück noch nicht: die Haken sind grau.
+//! Verknüpfte Kopien wie die App (linked.rs, Haken gemerkt unter cnc_craft_dup_linked); Verschachteln hat das
+//! Probestück noch nicht: der Haken ist grau.
 use crate::editcmd::{self as ec, Msg, Sel};
 use crate::jsmath;
 use crate::project::MM_TO_PX;
@@ -65,25 +66,37 @@ pub fn copies(sel: &[Value], want: f64, seed: &mut u64) -> Vec<Value> {
     out
 }
 
-/// Ausführen wie duplicate_many (ohne Verschachteln, ohne Verknüpfen): Kopien hinten anhängen, Originale + Kopien auswählen
-pub fn duplicate_many(shapes_: &mut Vec<Value>, sel: &mut Sel, seed: &mut u64, fill: bool, count: f64, bed: [f64; 2], gap_mm: f64, margin_mm: f64) -> Vec<Msg> {
-    let src: Vec<Value> = sel.iter().filter_map(|&i| shapes_.get(i).cloned()).collect();
-    if src.is_empty() {
+/// Ausführen wie duplicate_many (ohne Verschachteln): Kopien hinten anhängen, Originale + Kopien auswählen.
+/// linked = verknüpfte Kopien (lose Formen der Auswahl werden vorher gruppiert, lk_prepare)
+#[allow(clippy::too_many_arguments)]
+pub fn duplicate_many(shapes_: &mut Vec<Value>, sel: &mut Sel, seed: &mut u64, fill: bool, count: f64, bed: [f64; 2], gap_mm: f64, margin_mm: f64, linked: bool) -> Vec<Msg> {
+    if sel.iter().all(|&i| i >= shapes_.len()) {
         return vec![Msg::new("dup.selectFirst")];
     }
+    let mut pre = Vec::new();
+    if linked {
+        let gid = format!("grp-{}", crate::edit::new_id(seed));
+        pre = crate::linked::prepare(shapes_, sel, gid);
+    }
+    let src: Vec<Value> = sel.iter().filter_map(|&i| shapes_.get(i).cloned()).collect();
     let want = if fill { fill_count(&src, bed, gap_mm, margin_mm) } else { count };
-    let made = copies(&src, want, seed);
+    let made = if linked { crate::linked::linked_copies(&src, want, seed) } else { copies(&src, want, seed) };
     let start = shapes_.len();
     shapes_.extend(made);
     sel.extend(start..shapes_.len());
     let n = |v: f64| jsmath::js_num(v);
-    if want == 0.0 || want.is_nan() {
-        vec![Msg::new("dup.none")]
+    let mut out = pre;
+    out.push(if want == 0.0 || want.is_nan() {
+        Msg::new("dup.none")
     } else if fill {
-        vec![Msg::new("dup.full").var("n", n(want))]
+        Msg::new("dup.full").var("n", n(want))
     } else {
-        vec![Msg::new("dup.done").var("n", n(want))]
+        Msg::new("dup.done").var("n", n(want))
+    });
+    if linked && want != 0.0 && !want.is_nan() {
+        out.push(Msg::new("link.made").var("n", n(want)));
     }
+    out
 }
 
 /// Strg+D: eine Kopie 5 mm daneben, die Kopie ausgewählt (insert_copies)
@@ -178,11 +191,15 @@ pub struct DupWin {
     gap: f64,
     margin: f64,
     n: usize,
+    linked: bool,
 }
+
+/// Haken „verknüpfte Kopien“ gemerkt wie in der App (DUP_LINKED_KEY in src-ui/cmdw.rs)
+const DUP_LINKED_KEY: &str = "cnc_craft_dup_linked";
 
 impl Default for DupWin {
     fn default() -> Self {
-        DupWin { open: false, count: 1.0, fill: false, gap: 3.0, margin: 3.0, n: 0 }
+        DupWin { open: false, count: 1.0, fill: false, gap: 3.0, margin: 3.0, n: 0, linked: false }
     }
 }
 
@@ -192,9 +209,11 @@ impl App {
             self.log(self.tx.t("dup.selectFirst"));
             return;
         }
-        let (gap, margin) = nest_gap_margin(&Settings::load());
+        let st = Settings::load();
+        let (gap, margin) = nest_gap_margin(&st);
+        let linked = st.get(DUP_LINKED_KEY).as_deref() == Some("1");
         let d = &mut self.a2.dup;
-        *d = DupWin { open: true, count: 1.0, fill: false, gap, margin, n: self.ed.sel.len() };
+        *d = DupWin { open: true, count: 1.0, fill: false, gap, margin, n: self.ed.sel.len(), linked };
     }
 
     pub(crate) fn dup_window(&mut self, ctx: &egui::Context) {
@@ -219,7 +238,7 @@ impl App {
             });
             ui.radio_value(&mut d.fill, true, tx.t("dup.fill"));
             let not_yet = |k: &str| format!("{}\n\n{}", tx.t(k), tx.t("nat.notYet"));
-            ui.add_enabled(false, egui::Checkbox::new(&mut false, tx.t("dup.linked"))).on_disabled_hover_text(not_yet("dup.linkedHint"));
+            ui.checkbox(&mut d.linked, tx.t("dup.linked")).on_hover_text(tx.t("dup.linkedHint"));
             ui.add_enabled(false, egui::Checkbox::new(&mut false, tx.t("dup.nest"))).on_disabled_hover_text(not_yet("dup.nestHint"));
             if d.fill {
                 // ohne Verschachteln zählen Abstand und Rand nur für die Schätzung „wie viele passen“
@@ -247,9 +266,10 @@ impl App {
         });
         if run {
             let d = &self.a2.dup;
-            let (fill, count, gap, margin) = (d.fill, d.count.round().clamp(1.0, 999.0), d.gap, d.margin);
+            let (fill, count, gap, margin, linked) = (d.fill, d.count.round().clamp(1.0, 999.0), d.gap, d.margin, d.linked);
+            crate::rpanel::store_keys(self, &[(DUP_LINKED_KEY, if linked { "1" } else { "0" }.into())]);
             let bed = self.project.bed;
-            self.edit_run(|s, sel, seed| duplicate_many(s, sel, seed, fill, count, bed, gap, margin));
+            self.edit_run(|s, sel, seed| duplicate_many(s, sel, seed, fill, count, bed, gap, margin, linked));
         }
         if !open || run || cancel || ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.a2.dup.open = false;
@@ -336,7 +356,7 @@ mod tests {
             }
             let mut sel = sel_idx.clone();
             let mut seed = 99;
-            let msgs = duplicate_many(&mut shapes_, &mut sel, &mut seed, fill, count, bed, gap, margin);
+            let msgs = duplicate_many(&mut shapes_, &mut sel, &mut seed, fill, count, bed, gap, margin, false);
             let want_all: Vec<Value> = c["after"].as_array().unwrap().clone();
             assert_eq!(norm(&shapes_), norm(&want_all), "{name}: shapes");
             let want_sel: Vec<usize> = c["selAfter"].as_array().unwrap().iter().map(|v| v.as_u64().unwrap() as usize).collect();

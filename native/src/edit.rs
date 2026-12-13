@@ -110,11 +110,13 @@ pub struct Editor {
     /// Verschieben: Formen vor dem Ziehen
     moving: Option<Vec<Value>>,
     pub seed: u64,
+    /// Meldungen der verknüpften Kopien beim letzten Schritt (linked.rs), die App gibt sie aus
+    pub notes: Vec<crate::editcmd::Msg>,
 }
 
 impl Editor {
     pub fn new(seed: u64) -> Self {
-        Editor { tool: Tool::Select, sel: BTreeSet::new(), steps: Vec::new(), pos: 0, clip: Vec::new(), line: Vec::new(), moving: None, seed: seed | 1 }
+        Editor { tool: Tool::Select, sel: BTreeSet::new(), steps: Vec::new(), pos: 0, clip: Vec::new(), line: Vec::new(), moving: None, seed: seed | 1, notes: Vec::new() }
     }
 
     /// neue Datei: Verlauf und Auswahl leeren
@@ -136,14 +138,16 @@ impl Editor {
     }
 
     /// ein Schritt im Verlauf für Änderungen, die schon gemacht sind (Regler beim Ziehen, ein Schritt beim Loslassen)
-    pub fn record_since(&mut self, p: &Project, before: Vec<Value>) {
+    pub fn record_since(&mut self, p: &mut Project, before: Vec<Value>) {
         self.record(p, before);
     }
 
-    fn record(&mut self, p: &Project, before: Vec<Value>) {
+    fn record(&mut self, p: &mut Project, before: Vec<Value>) {
         if p.shapes() == before.as_slice() {
             return;
         }
+        // verknüpfte Kopien nachziehen, bevor es ein Schritt wird (wie checkpoint in src-ui/histst.rs)
+        self.notes.extend(crate::linked::sync_after(p, &before));
         let after = p.shapes().to_vec();
         let text = |v: &[Value]| serde_json::to_string(v).unwrap_or_default();
         let ch = histkind::classify(&histkind::snap(&text(&before)), &histkind::snap(&text(&after)));
@@ -178,6 +182,7 @@ impl Editor {
         let s = &self.steps[self.pos];
         p.set_active(s.bed);
         *p.shapes_mut() = s.before.clone();
+        crate::linked::refresh_shown(p);
         self.sel.clear();
         true
     }
@@ -186,6 +191,7 @@ impl Editor {
         let Some(s) = self.steps.get(self.pos) else { return false };
         p.set_active(s.bed);
         *p.shapes_mut() = s.after.clone();
+        crate::linked::refresh_shown(p);
         self.pos += 1;
         self.sel.clear();
         true
@@ -291,7 +297,7 @@ impl Editor {
             }
         }
     }
-    pub fn end_move(&mut self, p: &Project) {
+    pub fn end_move(&mut self, p: &mut Project) {
         if let Some(before) = self.moving.take() {
             self.record(p, before);
         }

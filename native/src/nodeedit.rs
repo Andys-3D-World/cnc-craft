@@ -296,7 +296,7 @@ impl App {
     }
     fn ne_record(&mut self) {
         if let Some(before) = self.cv.node.before.take() {
-            self.ed.record_since(&self.project, before);
+            self.ed.record_since(&mut self.project, before);
         }
         self.refresh(false);
     }
@@ -395,7 +395,7 @@ impl App {
             }
         }
         // andere Form anklicken → wird bearbeitet
-        if let Some(i) = edit::hit(&self.project, w[0], w[1], self.screen_dist(6.0)) {
+        if let Some(i) = edit::hit(&self.project, w[0], w[1], self.screen_dist(6.0)).filter(|&i| !self.guard_linked(i)) {
             let mut s = self.project.shapes()[i].clone();
             if ensure_bez(&mut s) {
                 self.cv.node.target = s.get("id").and_then(Value::as_str).map(String::from);

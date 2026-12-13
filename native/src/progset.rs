@@ -5,8 +5,9 @@
 //! Rasterfang (Werkzeugleiste, `cnc_craft_editor_options`), Startseite, Updates, Verbinden (Bett lesen, Referenzfahrt),
 //! Nullpunkt und gewählte Maschine (rechte Seite, `cnc_craft_machine_profile_<art>`) stehen dort verstreut. Hier stehen
 //! sie zusammen, mit denselben Schlüsseln und Werten; gespeichert wird nur in der Datei des Probestücks (natstore.rs)
-//! und beim Start über Settings::load wieder gelesen. Was das Probestück noch nicht kann (Zoll, hell, Startseite,
-//! Updates, automatisches Bett-Lesen/Referenzfahren nach dem Verbinden), steht grau mit nat.notYet da.
+//! und beim Start über Settings::load wieder gelesen. Einheit (unitfld.rs), hell/dunkel (lighttheme.rs) und die
+//! Startseite (startpage.rs) gehen; was das Probestück noch nicht kann (Updates, automatisches Bett-Lesen/Referenzfahren
+//! nach dem Verbinden), steht grau mit nat.notYet da.
 //! Die $$-Werte der Steuerung gehören nicht hierher (Firmware der Maschine).
 use crate::machprof::{self, ORIGINS};
 use crate::rpanel::{jn, store_keys};
@@ -93,6 +94,10 @@ impl App {
         let mut open_wiz = false;
         let mut origin = None;
         let mut lang = None;
+        let mut unit = None;
+        let mut light = self.a2.light;
+        let mut at_start = Settings::load().get(crate::startpage::START_KEY).as_deref() != Some("0");
+        let start_was = at_start;
         ui.scope_builder(UiBuilder::new().max_rect(inner), |ui| {
             egui::ScrollArea::vertical().id_salt("prog-page").auto_shrink([false, false]).show(ui, |ui| {
                 ui.set_max_width(inner.width().min(720.0));
@@ -114,15 +119,20 @@ impl App {
                         lang = Some(l);
                     }
                 });
-                // Einheit, Hell/Dunkel: das Probestück zeigt nur mm und dunkel
+                // Einheit (nur Anzeige und Eingabe), hell/dunkel
                 row(ui, &tx.t("unit.select"), &tx.t("unit.selectTip"), lw, |ui| {
-                    ui.add_enabled_ui(false, |ui| {
-                        egui::ComboBox::from_id_salt("prog-unit").selected_text(tx.t("unit.mm")).width(170.0).show_ui(ui, |_| {});
-                    })
-                    .response
-                    .on_disabled_hover_text(tx.t("nat.notYet"));
+                    let mut inch = crate::unitfld::inch();
+                    egui::ComboBox::from_id_salt("prog-unit").selected_text(tx.t(if inch { "unit.in" } else { "unit.mm" })).width(170.0).show_ui(ui, |ui| {
+                        ui.selectable_value(&mut inch, false, tx.t("unit.mm"));
+                        ui.selectable_value(&mut inch, true, tx.t("unit.in"));
+                    });
+                    if inch != crate::unitfld::inch() {
+                        unit = Some(inch);
+                    }
                 });
-                greyed(ui, tx, &tx.t("theme.tip"), lw);
+                row(ui, &tx.t("theme.tip"), "", lw, |ui| {
+                    ui.checkbox(&mut light, "");
+                });
                 // Verlaufsleiste, Rasterfang
                 row(ui, &tx.t("nat.prog.hist"), &tx.t("hist.bar"), lw, |ui| {
                     ui.checkbox(&mut self.st.hist_shown, "");
@@ -131,9 +141,11 @@ impl App {
                     ui.checkbox(&mut self.st.snap_grid, "");
                 });
                 row(ui, &tx.t("nat.prog.gridStep"), &tx.t("tip.snapGrid"), lw, |ui| {
-                    ui.add(egui::DragValue::new(&mut self.st.grid_step).range(0.1..=500.0).speed(0.1).max_decimals(2).suffix(" mm"));
+                    crate::unitfld::drag_len(ui, &mut self.st.grid_step, 0.1, 500.0, 0.1, 2, crate::unitfld::Kind::Mm, true);
                 });
-                greyed(ui, tx, &tx.t("start.atStart"), lw);
+                row(ui, &tx.t("start.atStart"), "", lw, |ui| {
+                    ui.checkbox(&mut at_start, "");
+                });
                 greyed(ui, tx, &tx.t("upd.auto"), lw);
                 greyed(ui, tx, &tx.t("upd.betas"), lw);
                 greyed(ui, tx, &tx.t("conn.autoBed"), lw);
@@ -169,6 +181,15 @@ impl App {
         if let Some(l) = lang {
             self.tx = Texts::new(&l);
             self.store_lang();
+        }
+        if let Some(u) = unit {
+            self.unit_choose(u);
+        }
+        if light != self.a2.light {
+            self.toggle_theme();
+        }
+        if at_start != start_was {
+            store_keys(self, &[(crate::startpage::START_KEY, if at_start { "1" } else { "0" }.into())]);
         }
         if let Some(o) = origin {
             self.mw_set_origin(o);

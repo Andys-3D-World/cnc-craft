@@ -325,7 +325,7 @@ mod tests {
         all.extend(FontDefinitions::default().font_data.values().map(|d| (*d.font).as_ref().to_vec()));
         let faces: Vec<ttf_parser::Face> = all.iter().filter_map(|b| ttf_parser::Face::parse(b, 0).ok()).collect();
         assert!(!faces.is_empty());
-        for c in ['✓', '↖', '↗', '↙', '↘', '■', '−', '▾', '▴', '⚠', '·', '…', '→', '×', '•', 'Ø', 'κ', 'ε', '↻', '⊕'] {
+        for c in ['✓', '↖', '↗', '↙', '↘', '■', '−', '▾', '▴', '⚠', '·', '…', '→', '×', '•', 'Ø', 'κ', 'ε', '↻', '⊕', '÷', '–'] {
             assert!(faces.iter().any(|f| f.glyph_index(c).is_some()), "no glyph for {c:?} (U+{:04X})", c as u32);
         }
     }

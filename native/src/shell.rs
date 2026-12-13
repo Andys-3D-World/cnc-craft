@@ -218,6 +218,7 @@ impl App {
         let page = self.st.page;
         match page {
             Page::Design => {
+                self.a9b_keys(ui.ctx());
                 self.a2_keys(ui.ctx());
                 self.keys(ui.ctx());
                 self.canvas(ui, canvas);
@@ -305,10 +306,13 @@ impl App {
         }
         // Einheit (mm/Zoll): nur Anzeige
         let mm = right(311.0, 30.0);
-        let resp = ui.allocate_rect(mm, Sense::hover());
-        p.rect_stroke(mm, 13, Stroke::new(1.0, BORDER), StrokeKind::Inside);
-        p.text(mm.center(), Align2::CENTER_CENTER, "mm", theme::font(9.36, W::Bold), MUTED.gamma_multiply(0.6));
-        resp.on_hover_text(self.not_yet("unit.tipMm"));
+        let resp = ui.allocate_rect(mm, Sense::click());
+        p.rect_stroke(mm, 13, Stroke::new(1.0, if resp.hovered() { ACCENT } else { BORDER }), StrokeKind::Inside);
+        p.text(mm.center(), Align2::CENTER_CENTER, crate::unitfld::unit(), theme::font(9.36, W::Bold), MUTED);
+        let inch = crate::unitfld::inch();
+        if resp.on_hover_text(self.tx.t(if inch { "unit.tipIn" } else { "unit.tipMm" })).clicked() {
+            self.unit_choose(!inch);
+        }
         // Sprache
         self.icons.paint(&ctx, &p, "globe", Rect::from_min_size(pos2(r.max.x - 273.0, r.min.y + 15.0), Vec2::splat(16.0)), MUTED);
         let lr = right(253.0, 170.0);
@@ -489,11 +493,11 @@ impl App {
     /// Befehl aus einer Leiste oder Liste
     /// Befehl im Probestück schon bedienbar?
     pub(crate) fn works(&self, name: &str) -> bool {
-        WORKING.contains(&name) || self.gens.has(name) || crate::editwin::WORKS.contains(&name) || crate::extras::WORKS.contains(&name) || crate::a9::works(name)
+        WORKING.contains(&name) || self.gens.has(name) || crate::editwin::WORKS.contains(&name) || crate::extras::WORKS.contains(&name) || crate::a9::works(name) || crate::a9b::works(name)
     }
 
     pub(crate) fn command(&mut self, name: &str) {
-        if self.a2_own(name) || self.gens.open(name) || self.edit_command(name) || self.extras_command(name) || self.a9_command(name) {
+        if self.a2_own(name) || self.gens.open(name) || self.edit_command(name) || self.extras_command(name) || self.a9_command(name) || self.a9b_command(name) {
             return;
         }
         match name {
@@ -955,7 +959,7 @@ impl App {
         }
         if resp.drag_stopped() {
             match self.st.drag {
-                Drag::Move(_) => self.ed.end_move(&self.project),
+                Drag::Move(_) => self.ed.end_move(&mut self.project),
                 Drag::Band(a, b) => {
                     let band = (a[0] - b[0]).abs() + (a[1] - b[1]).abs() > 1e-9;
                     if band {
@@ -1053,6 +1057,8 @@ impl App {
                 }
             }
         }
+        self.link_overlay(&p, vr);
+        self.reimport_overlay(&p, vr);
         self.seam_overlay(&p, vr);
         self.plot_overlay(&p, vr);
         self.edit2_overlay(&p, vr);
@@ -1087,7 +1093,7 @@ impl App {
         // Statuszeile unten links: Mauszeiger in mm und Hinweis zum Werkzeug
         let hint = self.tx.t(&format!("hint.{}", self.ed.tool.name()));
         let pos = match self.view.cursor_mm {
-            Some(c) => format!("X {:.2}  Y {:.2} mm", c[0], c[1]),
+            Some(c) => format!("X {}  Y {} {}", crate::unitfld::fmt_len(c[0] as f64, 2.0), crate::unitfld::fmt_len(c[1] as f64, 2.0), crate::unitfld::unit()),
             None => String::new(),
         };
         let y = vr.max.y - 12.0;
@@ -1363,8 +1369,11 @@ impl App {
     fn num_field(&mut self, ui: &mut egui::Ui, k: usize, current: Option<f64>, digits: usize, width: f32, warn: bool) -> Option<f64> {
         let id = egui::Id::unique(("rp-field", k));
         let focused = ui.memory(|m| m.has_focus(id));
+        // Lage und Größe (Felder 0–3) sind Längen: bei Zoll in Zoll (unitfld.rs), gerechnet wird weiter in mm
+        let len = k < 4 && crate::unitfld::inch();
+        let mm_text = current.map_or(String::new(), |v| fix(v, digits));
         if !focused {
-            self.st.fields[k] = current.map_or(String::new(), |v| fix(v, digits));
+            self.st.fields[k] = if len { crate::unitfld::to_field(&mm_text) } else { mm_text.clone() };
         }
         let mut te = egui::TextEdit::singleline(&mut self.st.fields[k]).id(id).desired_width(width).font(theme::font(10.2, W::Regular)).margin(vec2(6.0, 4.0));
         if warn {
@@ -1375,6 +1384,9 @@ impl App {
             ui.painter().rect_stroke(resp.rect, 5, Stroke::new(1.0, WARNING), StrokeKind::Inside);
         }
         if resp.lost_focus() && !ui.input(|i| i.key_pressed(Key::Escape)) {
+            if len {
+                return parse_num(&crate::unitfld::from_field(&self.st.fields[k], &mm_text));
+            }
             return parse_num(&self.st.fields[k]);
         }
         None
@@ -1403,7 +1415,7 @@ impl App {
                 for (i, key, v) in row {
                     ui.vertical(|ui| {
                         ui.set_width(half);
-                        ui.label(egui::RichText::new(self.tx.t(key)).font(theme::font(9.1, W::Regular)).color(MUTED));
+                        ui.label(egui::RichText::new(crate::unitfld::label(&self.tx.t(key))).font(theme::font(9.1, W::Regular)).color(MUTED));
                         if let Some(n) = self.num_field(ui, i, Some(v), 2, half - 12.0, false) {
                             apply.push((i, n));
                         }
