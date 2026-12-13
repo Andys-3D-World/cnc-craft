@@ -656,7 +656,8 @@ fn num_edit(ui: &mut egui::Ui, bufs: &mut HashMap<String, String>, id: &str, val
         te = te.text_color(theme::WARNING);
     }
     let r = ui.add(te);
-    let changed = r.changed().then(|| b.clone());
+    // Rechnung („100/3“, „dicke*2“): erst beim Verlassen ausrechnen, bis dahin keine Änderung (wie calcfld.rs der App)
+    let changed = crate::calcnum::live(b, &r);
     (changed, r.lost_focus())
 }
 

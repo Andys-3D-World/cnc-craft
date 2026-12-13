@@ -130,16 +130,16 @@ impl TextWin {
                     egui::Grid::new("txt-grid").num_columns(2).spacing([10.0, 6.0]).show(ui, |ui| {
                         let p = &mut self.p;
                         ui.label(tx.t("text.height"));
-                        ui.add(egui::DragValue::new(&mut p.height_mm).range(0.5..=10000.0).speed(0.5).max_decimals(2));
+                        ui.add(crate::calcnum::dv(egui::DragValue::new(&mut p.height_mm)).range(0.5..=10000.0).speed(0.5).max_decimals(2));
                         ui.end_row();
                         ui.label(tx.t("text.lineSpacing"));
-                        ui.add(egui::DragValue::new(&mut p.line_spacing).range(50.0..=2000.0).speed(5.0).max_decimals(1));
+                        ui.add(crate::calcnum::dv(egui::DragValue::new(&mut p.line_spacing)).range(50.0..=2000.0).speed(5.0).max_decimals(1));
                         ui.end_row();
                         ui.label(tx.t("text.letterSpacing"));
-                        ui.add(egui::DragValue::new(&mut p.letter_spacing).range(-1000.0..=1000.0).speed(0.1).max_decimals(2));
+                        ui.add(crate::calcnum::dv(egui::DragValue::new(&mut p.letter_spacing)).range(-1000.0..=1000.0).speed(0.1).max_decimals(2));
                         ui.end_row();
                         ui.label(tx.t("text.width")).on_hover_text(tx.t("text.widthTip"));
-                        ui.add(egui::DragValue::new(&mut p.width_mm).range(0.0..=100000.0).speed(5.0).max_decimals(1)).on_hover_text(tx.t("text.widthTip"));
+                        ui.add(crate::calcnum::dv(egui::DragValue::new(&mut p.width_mm)).range(0.0..=100000.0).speed(5.0).max_decimals(1)).on_hover_text(tx.t("text.widthTip"));
                         ui.end_row();
                     });
                     ui.add_space(6.0);

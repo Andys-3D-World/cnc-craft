@@ -115,7 +115,7 @@ pub fn reorder(shapes_: &mut Vec<Value>, sel: &mut Sel, front: bool) {
 }
 
 /// Werkzeug-Radius einer Form für den Rand (shapeToolRadius in stock.ts): Laser 0,15; Plasma Fuge/2; Fräse Fräser/2
-fn tool_radius(st: &Settings, mode: &str, s: &Value) -> f64 {
+pub(crate) fn tool_radius(st: &Settings, mode: &str, s: &Value) -> f64 {
     let pick = |lib: &str, active: &str, field: &str| -> Option<f64> {
         let list = st.json(lib).and_then(|v| v.as_array().cloned()).unwrap_or_default();
         let id = s.get(field).and_then(Value::as_str);
@@ -212,7 +212,7 @@ impl App {
             ui.add_space(4.0);
             ui.horizontal(|ui| {
                 ui.radio_value(&mut d.fill, false, tx.t("dup.count"));
-                let r = ui.add(egui::DragValue::new(&mut d.count).range(1.0..=999.0).speed(0.2).max_decimals(0));
+                let r = ui.add(crate::calcnum::dv(egui::DragValue::new(&mut d.count)).range(1.0..=999.0).speed(0.2).max_decimals(0));
                 if r.gained_focus() || r.changed() {
                     d.fill = false;
                 }
@@ -225,11 +225,11 @@ impl App {
                 // ohne Verschachteln zählen Abstand und Rand nur für die Schätzung „wie viele passen“
                 ui.horizontal(|ui| {
                     ui.label(tx.t("nest.gap"));
-                    ui.add(egui::DragValue::new(&mut d.gap).range(0.0..=1000.0).speed(0.1));
+                    ui.add(crate::calcnum::dv(egui::DragValue::new(&mut d.gap)).range(0.0..=1000.0).speed(0.1));
                 });
                 ui.horizontal(|ui| {
                     ui.label(tx.t("nest.margin"));
-                    ui.add(egui::DragValue::new(&mut d.margin).range(0.0..=1000.0).speed(0.1));
+                    ui.add(crate::calcnum::dv(egui::DragValue::new(&mut d.margin)).range(0.0..=1000.0).speed(0.1));
                 });
             }
             ui.add_space(6.0);

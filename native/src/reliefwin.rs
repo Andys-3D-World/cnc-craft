@@ -33,7 +33,7 @@ pub(crate) fn num_row(ui: &mut egui::Ui, label: &str, tip: &str, v: f64, step: f
                 ui.label(egui::RichText::new(unit).color(MUTED));
             }
             let dec = crate::jsmath::js_num(step).split_once('.').map_or(0, |(_, d)| d.len()).max(2);
-            if ui.add(egui::DragValue::new(&mut x).speed(step).max_decimals(dec)).changed() && x != v {
+            if ui.add(crate::calcnum::dv(egui::DragValue::new(&mut x)).speed(step).max_decimals(dec)).changed() && x != v {
                 out = Some(x);
             }
         });

@@ -499,8 +499,32 @@ mod joinstrips;
 #[path = "../../src-tauri/src/nest.rs"]
 #[allow(dead_code)]
 mod nest;
+#[path = "../../src-wasm/nestprep.rs"]
+#[allow(dead_code)]
+mod nestprep;
+#[path = "../../src-tauri/src/bedmode.rs"]
+#[allow(dead_code)]
+mod bedmode;
+mod nestwin;
+#[path = "../../src-tauri/src/carvesim.rs"]
+#[allow(dead_code)]
+mod carvesim;
+#[path = "../../src-tauri/src/deco.rs"]
+#[allow(dead_code)]
+mod deco;
+mod texwin;
 mod stripswin;
 mod nameswin;
+mod calcnum;
+// Extras → Seriennummern: Platzhalter und CSV aus der App (serialtext.rs braucht js_trim aus wifiplan.rs)
+#[path = "../../src-wasm/serialtext.rs"]
+#[allow(dead_code)]
+mod serialtext;
+#[path = "../../src-wasm/wifiplan.rs"]
+#[allow(dead_code)]
+mod wifiplan;
+mod serialwin;
+mod pcwin;
 mod facewin;
 mod shapelibwin;
 mod imgview;
@@ -634,6 +658,7 @@ struct App {
     a2: a2::A2,
     /// Fenster der Extras-Tafel (extras.rs)
     ex: extras::ExWin,
+    nest_win: Option<nestwin::NestWin>,
 }
 
 impl App {
@@ -688,6 +713,7 @@ impl App {
             ms: measure::MeasureState::default(),
             a2: a2::A2::new(),
             ex: extras::ExWin::default(),
+            nest_win: None,
         };
         app.dt_init();
         if let Some(n) = std::env::var("CNC_NATIVE_BENCH").ok().and_then(|v| v.parse::<usize>().ok()) {

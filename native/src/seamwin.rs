@@ -471,9 +471,9 @@ pub fn seam_ui(ctx: &egui::Context, tx: &Texts, w: &SeamWin, p: &Project) -> (Ve
                 }
                 let (mut c, mut r) = (w.cols, w.rows);
                 let top = MAX_SEAMS as u32 + 1;
-                let a = ui.add(egui::DragValue::new(&mut c).range(1..=top)).on_hover_text(tx.t("seam.cols"));
+                let a = ui.add(crate::calcnum::dv(egui::DragValue::new(&mut c)).range(1..=top)).on_hover_text(tx.t("seam.cols"));
                 ui.label("×");
-                let b = ui.add(egui::DragValue::new(&mut r).range(1..=top)).on_hover_text(tx.t("seam.rows"));
+                let b = ui.add(crate::calcnum::dv(egui::DragValue::new(&mut r)).range(1..=top)).on_hover_text(tx.t("seam.rows"));
                 if a.changed() || b.changed() {
                     acts.push(Act::Field(json!({ "__grid": [c, r] })));
                 }
@@ -599,7 +599,7 @@ fn seam_fields(ui: &mut egui::Ui, tx: &Texts, s: &Value) -> Option<Value> {
     egui::Grid::new("native-seam-fields").num_columns(2).spacing([12.0, 6.0]).show(ui, |ui| {
         let row = |ui: &mut egui::Ui, key: &str, v: &mut f64, lo: f64, hi: f64, speed: f64| -> bool {
             ui.label(tx.t(key));
-            let c = ui.add(egui::DragValue::new(v).range(lo..=hi).speed(speed).max_decimals(3)).changed();
+            let c = ui.add(crate::calcnum::dv(egui::DragValue::new(v)).range(lo..=hi).speed(speed).max_decimals(3)).changed();
             ui.end_row();
             c
         };
