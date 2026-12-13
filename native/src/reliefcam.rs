@@ -65,7 +65,7 @@ pub fn is_ball_tip(t: &Value) -> bool {
     matches!(ty(t), "ball" | "taper")
 }
 /// Form des Fräsers für den Rechenkern (cutterShape)
-fn cutter_shape(t: &Value) -> Map<String, Value> {
+pub(crate) fn cutter_shape(t: &Value) -> Map<String, Value> {
     let taper = ty(t) == "taper" && num(t, "angle") > 0.0;
     let raw = |k: &str| if taper { t.get(k).cloned().unwrap_or(Value::Null) } else { json!(0) };
     let mut m = Map::new();

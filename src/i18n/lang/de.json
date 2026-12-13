@@ -8779,5 +8779,6 @@
   "nat.prog.grid": "Am Raster einrasten",
   "nat.prog.gridStep": "Rasterabstand",
   "nat.prog.note": "Änderungen hier gelten nur für das Probestück (eigene Datei trial-settings.json) – die Einstellungen der normalen App bleiben, wie sie sind.",
-  "nat.yes": "Ja"
+  "nat.yes": "Ja",
+  "nat.m3d.noStep": "STEP-Dateien rechnet die App mit OpenCascade im Web-Fenster – das gibt es im Probestück nicht. Bitte das Modell als STL oder 3MF speichern oder in CNC Craft öffnen."
 }

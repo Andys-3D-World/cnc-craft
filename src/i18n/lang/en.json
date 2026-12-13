@@ -8779,5 +8779,6 @@
   "nat.prog.grid": "Snap to grid",
   "nat.prog.gridStep": "Grid spacing",
   "nat.prog.note": "Changes here only apply to the trial app (its own file trial-settings.json) – the settings of the normal app stay as they are.",
-  "nat.yes": "Yes"
+  "nat.yes": "Yes",
+  "nat.m3d.noStep": "The app converts STEP files with OpenCascade inside its web view – the trial app has none. Please save the model as STL or 3MF, or open it in CNC Craft."
 }
