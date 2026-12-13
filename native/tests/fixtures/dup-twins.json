@@ -1,0 +1,5522 @@
+[
+ {
+  "name": "count-3-rect",
+  "shapes": [
+   {
+    "id": "a",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 20,
+      "y": 20
+     },
+     {
+      "x": 120,
+      "y": 20
+     },
+     {
+      "x": 120,
+      "y": 80
+     },
+     {
+      "x": 20,
+      "y": 80
+     }
+    ],
+    "closed": true,
+    "x": 20,
+    "y": 20,
+    "w": 100,
+    "h": 60,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "b",
+    "type": "circle",
+    "x": 300,
+    "y": 200,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   }
+  ],
+  "sel": [
+   0
+  ],
+  "bed": [
+   300,
+   200
+  ],
+  "fill": false,
+  "count": 3,
+  "gap": 3,
+  "margin": 3,
+  "want": 3,
+  "after": [
+   {
+    "id": "a",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 20,
+      "y": 20
+     },
+     {
+      "x": 120,
+      "y": 20
+     },
+     {
+      "x": 120,
+      "y": 80
+     },
+     {
+      "x": 20,
+      "y": 80
+     }
+    ],
+    "closed": true,
+    "x": 20,
+    "y": 20,
+    "w": 100,
+    "h": 60,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "b",
+    "type": "circle",
+    "x": 300,
+    "y": 200,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000001",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 30,
+      "y": 10
+     },
+     {
+      "x": 130,
+      "y": 10
+     },
+     {
+      "x": 130,
+      "y": 70
+     },
+     {
+      "x": 30,
+      "y": 70
+     }
+    ],
+    "closed": true,
+    "x": 30,
+    "y": 10,
+    "w": 100,
+    "h": 60,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000002",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 40,
+      "y": 0
+     },
+     {
+      "x": 140,
+      "y": 0
+     },
+     {
+      "x": 140,
+      "y": 60
+     },
+     {
+      "x": 40,
+      "y": 60
+     }
+    ],
+    "closed": true,
+    "x": 40,
+    "y": 0,
+    "w": 100,
+    "h": 60,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000003",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 50,
+      "y": -10
+     },
+     {
+      "x": 150,
+      "y": -10
+     },
+     {
+      "x": 150,
+      "y": 50
+     },
+     {
+      "x": 50,
+      "y": 50
+     }
+    ],
+    "closed": true,
+    "x": 50,
+    "y": -10,
+    "w": 100,
+    "h": 60,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   }
+  ],
+  "selAfter": [
+   0,
+   2,
+   3,
+   4
+  ],
+  "log": "[Duplicate] 3 copy/copies created."
+ },
+ {
+  "name": "count-2-group-gen",
+  "shapes": [
+   {
+    "id": "g1",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 40,
+      "y": 40
+     },
+     {
+      "x": 160,
+      "y": 40
+     },
+     {
+      "x": 160,
+      "y": 120
+     },
+     {
+      "x": 40,
+      "y": 120
+     }
+    ],
+    "closed": true,
+    "x": 40,
+    "y": 40,
+    "w": 120,
+    "h": 80,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2,
+    "groupId": "grp-x",
+    "gen": {
+     "id": "gen1",
+     "type": "boxgen"
+    }
+   },
+   {
+    "id": "g2",
+    "type": "circle",
+    "x": 100,
+    "y": 80,
+    "w": 16,
+    "h": 16,
+    "rotation": 0,
+    "millingMode": "inside",
+    "millingDepth": -2,
+    "groupId": "grp-x",
+    "gen": {
+     "id": "gen1",
+     "type": "boxgen"
+    }
+   },
+   {
+    "id": "c",
+    "type": "circle",
+    "x": 400,
+    "y": 300,
+    "w": 10,
+    "h": 10,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   }
+  ],
+  "sel": [
+   0,
+   1
+  ],
+  "bed": [
+   300,
+   200
+  ],
+  "fill": false,
+  "count": 2,
+  "gap": 3,
+  "margin": 3,
+  "want": 2,
+  "after": [
+   {
+    "id": "g1",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 40,
+      "y": 40
+     },
+     {
+      "x": 160,
+      "y": 40
+     },
+     {
+      "x": 160,
+      "y": 120
+     },
+     {
+      "x": 40,
+      "y": 120
+     }
+    ],
+    "closed": true,
+    "x": 40,
+    "y": 40,
+    "w": 120,
+    "h": 80,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2,
+    "groupId": "grp-x",
+    "gen": {
+     "id": "gen1",
+     "type": "boxgen"
+    }
+   },
+   {
+    "id": "g2",
+    "type": "circle",
+    "x": 100,
+    "y": 80,
+    "w": 16,
+    "h": 16,
+    "rotation": 0,
+    "millingMode": "inside",
+    "millingDepth": -2,
+    "groupId": "grp-x",
+    "gen": {
+     "id": "gen1",
+     "type": "boxgen"
+    }
+   },
+   {
+    "id": "c",
+    "type": "circle",
+    "x": 400,
+    "y": 300,
+    "w": 10,
+    "h": 10,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000004",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 50,
+      "y": 30
+     },
+     {
+      "x": 170,
+      "y": 30
+     },
+     {
+      "x": 170,
+      "y": 110
+     },
+     {
+      "x": 50,
+      "y": 110
+     }
+    ],
+    "closed": true,
+    "x": 50,
+    "y": 30,
+    "w": 120,
+    "h": 80,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2,
+    "groupId": "grp-n00000006",
+    "gen": {
+     "id": "n00000005",
+     "type": "boxgen"
+    }
+   },
+   {
+    "id": "n00000007",
+    "type": "circle",
+    "x": 110,
+    "y": 70,
+    "w": 16,
+    "h": 16,
+    "rotation": 0,
+    "millingMode": "inside",
+    "millingDepth": -2,
+    "groupId": "grp-n00000006",
+    "gen": {
+     "id": "n00000005",
+     "type": "boxgen"
+    }
+   },
+   {
+    "id": "n00000008",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 60,
+      "y": 20
+     },
+     {
+      "x": 180,
+      "y": 20
+     },
+     {
+      "x": 180,
+      "y": 100
+     },
+     {
+      "x": 60,
+      "y": 100
+     }
+    ],
+    "closed": true,
+    "x": 60,
+    "y": 20,
+    "w": 120,
+    "h": 80,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2,
+    "groupId": "grp-n0000000a",
+    "gen": {
+     "id": "n00000009",
+     "type": "boxgen"
+    }
+   },
+   {
+    "id": "n0000000b",
+    "type": "circle",
+    "x": 120,
+    "y": 60,
+    "w": 16,
+    "h": 16,
+    "rotation": 0,
+    "millingMode": "inside",
+    "millingDepth": -2,
+    "groupId": "grp-n0000000a",
+    "gen": {
+     "id": "n00000009",
+     "type": "boxgen"
+    }
+   }
+  ],
+  "selAfter": [
+   0,
+   1,
+   3,
+   4,
+   5,
+   6
+  ],
+  "log": "[Duplicate] 2 copy/copies created."
+ },
+ {
+  "name": "count-1-open-line",
+  "shapes": [
+   {
+    "id": "l",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 60,
+      "y": 80
+     },
+     {
+      "x": 180,
+      "y": 20
+     }
+    ],
+    "closed": false,
+    "x": 0,
+    "y": 0,
+    "w": 180,
+    "h": 80,
+    "rotation": 0,
+    "millingMode": "on-line",
+    "millingDepth": -2,
+    "ngOut": "x",
+    "linkFrame": [
+     1,
+     0,
+     0,
+     1,
+     0,
+     0
+    ]
+   }
+  ],
+  "sel": [
+   0
+  ],
+  "bed": [
+   300,
+   200
+  ],
+  "fill": false,
+  "count": 1,
+  "gap": 3,
+  "margin": 3,
+  "want": 1,
+  "after": [
+   {
+    "id": "l",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 60,
+      "y": 80
+     },
+     {
+      "x": 180,
+      "y": 20
+     }
+    ],
+    "closed": false,
+    "x": 0,
+    "y": 0,
+    "w": 180,
+    "h": 80,
+    "rotation": 0,
+    "millingMode": "on-line",
+    "millingDepth": -2,
+    "ngOut": "x",
+    "linkFrame": [
+     1,
+     0,
+     0,
+     1,
+     0,
+     0
+    ]
+   },
+   {
+    "id": "n0000000c",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 10,
+      "y": -10
+     },
+     {
+      "x": 70,
+      "y": 70
+     },
+     {
+      "x": 190,
+      "y": 10
+     }
+    ],
+    "closed": false,
+    "x": 10,
+    "y": -10,
+    "w": 180,
+    "h": 80,
+    "rotation": 0,
+    "millingMode": "on-line",
+    "millingDepth": -2
+   }
+  ],
+  "selAfter": [
+   0,
+   1
+  ],
+  "log": "[Duplicate] 1 copy/copies created."
+ },
+ {
+  "name": "fill-circle",
+  "shapes": [
+   {
+    "id": "f",
+    "type": "circle",
+    "x": 40,
+    "y": 40,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   }
+  ],
+  "sel": [
+   0
+  ],
+  "bed": [
+   300,
+   200
+  ],
+  "fill": true,
+  "count": 1,
+  "gap": 3,
+  "margin": 3,
+  "want": 158,
+  "after": [
+   {
+    "id": "f",
+    "type": "circle",
+    "x": 40,
+    "y": 40,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000000d",
+    "type": "circle",
+    "x": 50,
+    "y": 30,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000000e",
+    "type": "circle",
+    "x": 60,
+    "y": 20,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000000f",
+    "type": "circle",
+    "x": 70,
+    "y": 10,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000000g",
+    "type": "circle",
+    "x": 80,
+    "y": 0,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000000h",
+    "type": "circle",
+    "x": 90,
+    "y": -10,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000000i",
+    "type": "circle",
+    "x": 100,
+    "y": -20,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000000j",
+    "type": "circle",
+    "x": 110,
+    "y": -30,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000000k",
+    "type": "circle",
+    "x": 120,
+    "y": -40,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000000l",
+    "type": "circle",
+    "x": 130,
+    "y": -50,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000000m",
+    "type": "circle",
+    "x": 140,
+    "y": -60,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000000n",
+    "type": "circle",
+    "x": 150,
+    "y": -70,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000000o",
+    "type": "circle",
+    "x": 160,
+    "y": -80,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000000p",
+    "type": "circle",
+    "x": 170,
+    "y": -90,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000000q",
+    "type": "circle",
+    "x": 180,
+    "y": -100,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000000r",
+    "type": "circle",
+    "x": 190,
+    "y": -110,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000000s",
+    "type": "circle",
+    "x": 200,
+    "y": -120,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000000t",
+    "type": "circle",
+    "x": 210,
+    "y": -130,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000000u",
+    "type": "circle",
+    "x": 220,
+    "y": -140,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000000v",
+    "type": "circle",
+    "x": 230,
+    "y": -150,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000000w",
+    "type": "circle",
+    "x": 240,
+    "y": -160,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000000x",
+    "type": "circle",
+    "x": 250,
+    "y": -170,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000000y",
+    "type": "circle",
+    "x": 260,
+    "y": -180,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000000z",
+    "type": "circle",
+    "x": 270,
+    "y": -190,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000010",
+    "type": "circle",
+    "x": 280,
+    "y": -200,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000011",
+    "type": "circle",
+    "x": 290,
+    "y": -210,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000012",
+    "type": "circle",
+    "x": 300,
+    "y": -220,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000013",
+    "type": "circle",
+    "x": 310,
+    "y": -230,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000014",
+    "type": "circle",
+    "x": 320,
+    "y": -240,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000015",
+    "type": "circle",
+    "x": 330,
+    "y": -250,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000016",
+    "type": "circle",
+    "x": 340,
+    "y": -260,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000017",
+    "type": "circle",
+    "x": 350,
+    "y": -270,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000018",
+    "type": "circle",
+    "x": 360,
+    "y": -280,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000019",
+    "type": "circle",
+    "x": 370,
+    "y": -290,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000001a",
+    "type": "circle",
+    "x": 380,
+    "y": -300,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000001b",
+    "type": "circle",
+    "x": 390,
+    "y": -310,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000001c",
+    "type": "circle",
+    "x": 400,
+    "y": -320,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000001d",
+    "type": "circle",
+    "x": 410,
+    "y": -330,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000001e",
+    "type": "circle",
+    "x": 420,
+    "y": -340,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000001f",
+    "type": "circle",
+    "x": 430,
+    "y": -350,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000001g",
+    "type": "circle",
+    "x": 440,
+    "y": -360,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000001h",
+    "type": "circle",
+    "x": 450,
+    "y": -370,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000001i",
+    "type": "circle",
+    "x": 460,
+    "y": -380,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000001j",
+    "type": "circle",
+    "x": 470,
+    "y": -390,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000001k",
+    "type": "circle",
+    "x": 480,
+    "y": -400,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000001l",
+    "type": "circle",
+    "x": 490,
+    "y": -410,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000001m",
+    "type": "circle",
+    "x": 500,
+    "y": -420,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000001n",
+    "type": "circle",
+    "x": 510,
+    "y": -430,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000001o",
+    "type": "circle",
+    "x": 520,
+    "y": -440,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000001p",
+    "type": "circle",
+    "x": 530,
+    "y": -450,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000001q",
+    "type": "circle",
+    "x": 540,
+    "y": -460,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000001r",
+    "type": "circle",
+    "x": 550,
+    "y": -470,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000001s",
+    "type": "circle",
+    "x": 560,
+    "y": -480,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000001t",
+    "type": "circle",
+    "x": 570,
+    "y": -490,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000001u",
+    "type": "circle",
+    "x": 580,
+    "y": -500,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000001v",
+    "type": "circle",
+    "x": 590,
+    "y": -510,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000001w",
+    "type": "circle",
+    "x": 600,
+    "y": -520,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000001x",
+    "type": "circle",
+    "x": 610,
+    "y": -530,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000001y",
+    "type": "circle",
+    "x": 620,
+    "y": -540,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000001z",
+    "type": "circle",
+    "x": 630,
+    "y": -550,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000020",
+    "type": "circle",
+    "x": 640,
+    "y": -560,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000021",
+    "type": "circle",
+    "x": 650,
+    "y": -570,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000022",
+    "type": "circle",
+    "x": 660,
+    "y": -580,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000023",
+    "type": "circle",
+    "x": 670,
+    "y": -590,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000024",
+    "type": "circle",
+    "x": 680,
+    "y": -600,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000025",
+    "type": "circle",
+    "x": 690,
+    "y": -610,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000026",
+    "type": "circle",
+    "x": 700,
+    "y": -620,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000027",
+    "type": "circle",
+    "x": 710,
+    "y": -630,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000028",
+    "type": "circle",
+    "x": 720,
+    "y": -640,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000029",
+    "type": "circle",
+    "x": 730,
+    "y": -650,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000002a",
+    "type": "circle",
+    "x": 740,
+    "y": -660,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000002b",
+    "type": "circle",
+    "x": 750,
+    "y": -670,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000002c",
+    "type": "circle",
+    "x": 760,
+    "y": -680,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000002d",
+    "type": "circle",
+    "x": 770,
+    "y": -690,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000002e",
+    "type": "circle",
+    "x": 780,
+    "y": -700,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000002f",
+    "type": "circle",
+    "x": 790,
+    "y": -710,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000002g",
+    "type": "circle",
+    "x": 800,
+    "y": -720,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000002h",
+    "type": "circle",
+    "x": 810,
+    "y": -730,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000002i",
+    "type": "circle",
+    "x": 820,
+    "y": -740,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000002j",
+    "type": "circle",
+    "x": 830,
+    "y": -750,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000002k",
+    "type": "circle",
+    "x": 840,
+    "y": -760,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000002l",
+    "type": "circle",
+    "x": 850,
+    "y": -770,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000002m",
+    "type": "circle",
+    "x": 860,
+    "y": -780,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000002n",
+    "type": "circle",
+    "x": 870,
+    "y": -790,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000002o",
+    "type": "circle",
+    "x": 880,
+    "y": -800,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000002p",
+    "type": "circle",
+    "x": 890,
+    "y": -810,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000002q",
+    "type": "circle",
+    "x": 900,
+    "y": -820,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000002r",
+    "type": "circle",
+    "x": 910,
+    "y": -830,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000002s",
+    "type": "circle",
+    "x": 920,
+    "y": -840,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000002t",
+    "type": "circle",
+    "x": 930,
+    "y": -850,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000002u",
+    "type": "circle",
+    "x": 940,
+    "y": -860,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000002v",
+    "type": "circle",
+    "x": 950,
+    "y": -870,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000002w",
+    "type": "circle",
+    "x": 960,
+    "y": -880,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000002x",
+    "type": "circle",
+    "x": 970,
+    "y": -890,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000002y",
+    "type": "circle",
+    "x": 980,
+    "y": -900,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000002z",
+    "type": "circle",
+    "x": 990,
+    "y": -910,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000030",
+    "type": "circle",
+    "x": 1000,
+    "y": -920,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000031",
+    "type": "circle",
+    "x": 1010,
+    "y": -930,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000032",
+    "type": "circle",
+    "x": 1020,
+    "y": -940,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000033",
+    "type": "circle",
+    "x": 1030,
+    "y": -950,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000034",
+    "type": "circle",
+    "x": 1040,
+    "y": -960,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000035",
+    "type": "circle",
+    "x": 1050,
+    "y": -970,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000036",
+    "type": "circle",
+    "x": 1060,
+    "y": -980,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000037",
+    "type": "circle",
+    "x": 1070,
+    "y": -990,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000038",
+    "type": "circle",
+    "x": 1080,
+    "y": -1000,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000039",
+    "type": "circle",
+    "x": 1090,
+    "y": -1010,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000003a",
+    "type": "circle",
+    "x": 1100,
+    "y": -1020,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000003b",
+    "type": "circle",
+    "x": 1110,
+    "y": -1030,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000003c",
+    "type": "circle",
+    "x": 1120,
+    "y": -1040,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000003d",
+    "type": "circle",
+    "x": 1130,
+    "y": -1050,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000003e",
+    "type": "circle",
+    "x": 1140,
+    "y": -1060,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000003f",
+    "type": "circle",
+    "x": 1150,
+    "y": -1070,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000003g",
+    "type": "circle",
+    "x": 1160,
+    "y": -1080,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000003h",
+    "type": "circle",
+    "x": 1170,
+    "y": -1090,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000003i",
+    "type": "circle",
+    "x": 1180,
+    "y": -1100,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000003j",
+    "type": "circle",
+    "x": 1190,
+    "y": -1110,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000003k",
+    "type": "circle",
+    "x": 1200,
+    "y": -1120,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000003l",
+    "type": "circle",
+    "x": 1210,
+    "y": -1130,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000003m",
+    "type": "circle",
+    "x": 1220,
+    "y": -1140,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000003n",
+    "type": "circle",
+    "x": 1230,
+    "y": -1150,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000003o",
+    "type": "circle",
+    "x": 1240,
+    "y": -1160,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000003p",
+    "type": "circle",
+    "x": 1250,
+    "y": -1170,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000003q",
+    "type": "circle",
+    "x": 1260,
+    "y": -1180,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000003r",
+    "type": "circle",
+    "x": 1270,
+    "y": -1190,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000003s",
+    "type": "circle",
+    "x": 1280,
+    "y": -1200,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000003t",
+    "type": "circle",
+    "x": 1290,
+    "y": -1210,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000003u",
+    "type": "circle",
+    "x": 1300,
+    "y": -1220,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000003v",
+    "type": "circle",
+    "x": 1310,
+    "y": -1230,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000003w",
+    "type": "circle",
+    "x": 1320,
+    "y": -1240,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000003x",
+    "type": "circle",
+    "x": 1330,
+    "y": -1250,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000003y",
+    "type": "circle",
+    "x": 1340,
+    "y": -1260,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000003z",
+    "type": "circle",
+    "x": 1350,
+    "y": -1270,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000040",
+    "type": "circle",
+    "x": 1360,
+    "y": -1280,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000041",
+    "type": "circle",
+    "x": 1370,
+    "y": -1290,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000042",
+    "type": "circle",
+    "x": 1380,
+    "y": -1300,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000043",
+    "type": "circle",
+    "x": 1390,
+    "y": -1310,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000044",
+    "type": "circle",
+    "x": 1400,
+    "y": -1320,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000045",
+    "type": "circle",
+    "x": 1410,
+    "y": -1330,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000046",
+    "type": "circle",
+    "x": 1420,
+    "y": -1340,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000047",
+    "type": "circle",
+    "x": 1430,
+    "y": -1350,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000048",
+    "type": "circle",
+    "x": 1440,
+    "y": -1360,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000049",
+    "type": "circle",
+    "x": 1450,
+    "y": -1370,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000004a",
+    "type": "circle",
+    "x": 1460,
+    "y": -1380,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000004b",
+    "type": "circle",
+    "x": 1470,
+    "y": -1390,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000004c",
+    "type": "circle",
+    "x": 1480,
+    "y": -1400,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000004d",
+    "type": "circle",
+    "x": 1490,
+    "y": -1410,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000004e",
+    "type": "circle",
+    "x": 1500,
+    "y": -1420,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000004f",
+    "type": "circle",
+    "x": 1510,
+    "y": -1430,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000004g",
+    "type": "circle",
+    "x": 1520,
+    "y": -1440,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000004h",
+    "type": "circle",
+    "x": 1530,
+    "y": -1450,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000004i",
+    "type": "circle",
+    "x": 1540,
+    "y": -1460,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000004j",
+    "type": "circle",
+    "x": 1550,
+    "y": -1470,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000004k",
+    "type": "circle",
+    "x": 1560,
+    "y": -1480,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000004l",
+    "type": "circle",
+    "x": 1570,
+    "y": -1490,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000004m",
+    "type": "circle",
+    "x": 1580,
+    "y": -1500,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000004n",
+    "type": "circle",
+    "x": 1590,
+    "y": -1510,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000004o",
+    "type": "circle",
+    "x": 1600,
+    "y": -1520,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000004p",
+    "type": "circle",
+    "x": 1610,
+    "y": -1530,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000004q",
+    "type": "circle",
+    "x": 1620,
+    "y": -1540,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   }
+  ],
+  "selAfter": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9,
+   10,
+   11,
+   12,
+   13,
+   14,
+   15,
+   16,
+   17,
+   18,
+   19,
+   20,
+   21,
+   22,
+   23,
+   24,
+   25,
+   26,
+   27,
+   28,
+   29,
+   30,
+   31,
+   32,
+   33,
+   34,
+   35,
+   36,
+   37,
+   38,
+   39,
+   40,
+   41,
+   42,
+   43,
+   44,
+   45,
+   46,
+   47,
+   48,
+   49,
+   50,
+   51,
+   52,
+   53,
+   54,
+   55,
+   56,
+   57,
+   58,
+   59,
+   60,
+   61,
+   62,
+   63,
+   64,
+   65,
+   66,
+   67,
+   68,
+   69,
+   70,
+   71,
+   72,
+   73,
+   74,
+   75,
+   76,
+   77,
+   78,
+   79,
+   80,
+   81,
+   82,
+   83,
+   84,
+   85,
+   86,
+   87,
+   88,
+   89,
+   90,
+   91,
+   92,
+   93,
+   94,
+   95,
+   96,
+   97,
+   98,
+   99,
+   100,
+   101,
+   102,
+   103,
+   104,
+   105,
+   106,
+   107,
+   108,
+   109,
+   110,
+   111,
+   112,
+   113,
+   114,
+   115,
+   116,
+   117,
+   118,
+   119,
+   120,
+   121,
+   122,
+   123,
+   124,
+   125,
+   126,
+   127,
+   128,
+   129,
+   130,
+   131,
+   132,
+   133,
+   134,
+   135,
+   136,
+   137,
+   138,
+   139,
+   140,
+   141,
+   142,
+   143,
+   144,
+   145,
+   146,
+   147,
+   148,
+   149,
+   150,
+   151,
+   152,
+   153,
+   154,
+   155,
+   156,
+   157,
+   158
+  ],
+  "log": "[Duplicate] Bed full: 158 copy/copies added."
+ },
+ {
+  "name": "fill-ring-with-hole",
+  "shapes": [
+   {
+    "id": "o",
+    "type": "circle",
+    "x": 60,
+    "y": 60,
+    "w": 40,
+    "h": 40,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "i",
+    "type": "circle",
+    "x": 60,
+    "y": 60,
+    "w": 24,
+    "h": 24,
+    "rotation": 0,
+    "millingMode": "inside",
+    "millingDepth": -2
+   }
+  ],
+  "sel": [
+   0,
+   1
+  ],
+  "bed": [
+   200,
+   150
+  ],
+  "fill": true,
+  "count": 1,
+  "gap": 2,
+  "margin": 5,
+  "want": 29,
+  "after": [
+   {
+    "id": "o",
+    "type": "circle",
+    "x": 60,
+    "y": 60,
+    "w": 40,
+    "h": 40,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "i",
+    "type": "circle",
+    "x": 60,
+    "y": 60,
+    "w": 24,
+    "h": 24,
+    "rotation": 0,
+    "millingMode": "inside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000004r",
+    "type": "circle",
+    "x": 70,
+    "y": 50,
+    "w": 40,
+    "h": 40,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000004s",
+    "type": "circle",
+    "x": 70,
+    "y": 50,
+    "w": 24,
+    "h": 24,
+    "rotation": 0,
+    "millingMode": "inside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000004t",
+    "type": "circle",
+    "x": 80,
+    "y": 40,
+    "w": 40,
+    "h": 40,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000004u",
+    "type": "circle",
+    "x": 80,
+    "y": 40,
+    "w": 24,
+    "h": 24,
+    "rotation": 0,
+    "millingMode": "inside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000004v",
+    "type": "circle",
+    "x": 90,
+    "y": 30,
+    "w": 40,
+    "h": 40,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000004w",
+    "type": "circle",
+    "x": 90,
+    "y": 30,
+    "w": 24,
+    "h": 24,
+    "rotation": 0,
+    "millingMode": "inside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000004x",
+    "type": "circle",
+    "x": 100,
+    "y": 20,
+    "w": 40,
+    "h": 40,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000004y",
+    "type": "circle",
+    "x": 100,
+    "y": 20,
+    "w": 24,
+    "h": 24,
+    "rotation": 0,
+    "millingMode": "inside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000004z",
+    "type": "circle",
+    "x": 110,
+    "y": 10,
+    "w": 40,
+    "h": 40,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000050",
+    "type": "circle",
+    "x": 110,
+    "y": 10,
+    "w": 24,
+    "h": 24,
+    "rotation": 0,
+    "millingMode": "inside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000051",
+    "type": "circle",
+    "x": 120,
+    "y": 0,
+    "w": 40,
+    "h": 40,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000052",
+    "type": "circle",
+    "x": 120,
+    "y": 0,
+    "w": 24,
+    "h": 24,
+    "rotation": 0,
+    "millingMode": "inside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000053",
+    "type": "circle",
+    "x": 130,
+    "y": -10,
+    "w": 40,
+    "h": 40,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000054",
+    "type": "circle",
+    "x": 130,
+    "y": -10,
+    "w": 24,
+    "h": 24,
+    "rotation": 0,
+    "millingMode": "inside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000055",
+    "type": "circle",
+    "x": 140,
+    "y": -20,
+    "w": 40,
+    "h": 40,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000056",
+    "type": "circle",
+    "x": 140,
+    "y": -20,
+    "w": 24,
+    "h": 24,
+    "rotation": 0,
+    "millingMode": "inside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000057",
+    "type": "circle",
+    "x": 150,
+    "y": -30,
+    "w": 40,
+    "h": 40,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000058",
+    "type": "circle",
+    "x": 150,
+    "y": -30,
+    "w": 24,
+    "h": 24,
+    "rotation": 0,
+    "millingMode": "inside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000059",
+    "type": "circle",
+    "x": 160,
+    "y": -40,
+    "w": 40,
+    "h": 40,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000005a",
+    "type": "circle",
+    "x": 160,
+    "y": -40,
+    "w": 24,
+    "h": 24,
+    "rotation": 0,
+    "millingMode": "inside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000005b",
+    "type": "circle",
+    "x": 170,
+    "y": -50,
+    "w": 40,
+    "h": 40,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000005c",
+    "type": "circle",
+    "x": 170,
+    "y": -50,
+    "w": 24,
+    "h": 24,
+    "rotation": 0,
+    "millingMode": "inside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000005d",
+    "type": "circle",
+    "x": 180,
+    "y": -60,
+    "w": 40,
+    "h": 40,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000005e",
+    "type": "circle",
+    "x": 180,
+    "y": -60,
+    "w": 24,
+    "h": 24,
+    "rotation": 0,
+    "millingMode": "inside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000005f",
+    "type": "circle",
+    "x": 190,
+    "y": -70,
+    "w": 40,
+    "h": 40,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000005g",
+    "type": "circle",
+    "x": 190,
+    "y": -70,
+    "w": 24,
+    "h": 24,
+    "rotation": 0,
+    "millingMode": "inside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000005h",
+    "type": "circle",
+    "x": 200,
+    "y": -80,
+    "w": 40,
+    "h": 40,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000005i",
+    "type": "circle",
+    "x": 200,
+    "y": -80,
+    "w": 24,
+    "h": 24,
+    "rotation": 0,
+    "millingMode": "inside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000005j",
+    "type": "circle",
+    "x": 210,
+    "y": -90,
+    "w": 40,
+    "h": 40,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000005k",
+    "type": "circle",
+    "x": 210,
+    "y": -90,
+    "w": 24,
+    "h": 24,
+    "rotation": 0,
+    "millingMode": "inside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000005l",
+    "type": "circle",
+    "x": 220,
+    "y": -100,
+    "w": 40,
+    "h": 40,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000005m",
+    "type": "circle",
+    "x": 220,
+    "y": -100,
+    "w": 24,
+    "h": 24,
+    "rotation": 0,
+    "millingMode": "inside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000005n",
+    "type": "circle",
+    "x": 230,
+    "y": -110,
+    "w": 40,
+    "h": 40,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000005o",
+    "type": "circle",
+    "x": 230,
+    "y": -110,
+    "w": 24,
+    "h": 24,
+    "rotation": 0,
+    "millingMode": "inside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000005p",
+    "type": "circle",
+    "x": 240,
+    "y": -120,
+    "w": 40,
+    "h": 40,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000005q",
+    "type": "circle",
+    "x": 240,
+    "y": -120,
+    "w": 24,
+    "h": 24,
+    "rotation": 0,
+    "millingMode": "inside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000005r",
+    "type": "circle",
+    "x": 250,
+    "y": -130,
+    "w": 40,
+    "h": 40,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000005s",
+    "type": "circle",
+    "x": 250,
+    "y": -130,
+    "w": 24,
+    "h": 24,
+    "rotation": 0,
+    "millingMode": "inside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000005t",
+    "type": "circle",
+    "x": 260,
+    "y": -140,
+    "w": 40,
+    "h": 40,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000005u",
+    "type": "circle",
+    "x": 260,
+    "y": -140,
+    "w": 24,
+    "h": 24,
+    "rotation": 0,
+    "millingMode": "inside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000005v",
+    "type": "circle",
+    "x": 270,
+    "y": -150,
+    "w": 40,
+    "h": 40,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000005w",
+    "type": "circle",
+    "x": 270,
+    "y": -150,
+    "w": 24,
+    "h": 24,
+    "rotation": 0,
+    "millingMode": "inside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000005x",
+    "type": "circle",
+    "x": 280,
+    "y": -160,
+    "w": 40,
+    "h": 40,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000005y",
+    "type": "circle",
+    "x": 280,
+    "y": -160,
+    "w": 24,
+    "h": 24,
+    "rotation": 0,
+    "millingMode": "inside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000005z",
+    "type": "circle",
+    "x": 290,
+    "y": -170,
+    "w": 40,
+    "h": 40,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000060",
+    "type": "circle",
+    "x": 290,
+    "y": -170,
+    "w": 24,
+    "h": 24,
+    "rotation": 0,
+    "millingMode": "inside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000061",
+    "type": "circle",
+    "x": 300,
+    "y": -180,
+    "w": 40,
+    "h": 40,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000062",
+    "type": "circle",
+    "x": 300,
+    "y": -180,
+    "w": 24,
+    "h": 24,
+    "rotation": 0,
+    "millingMode": "inside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000063",
+    "type": "circle",
+    "x": 310,
+    "y": -190,
+    "w": 40,
+    "h": 40,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000064",
+    "type": "circle",
+    "x": 310,
+    "y": -190,
+    "w": 24,
+    "h": 24,
+    "rotation": 0,
+    "millingMode": "inside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000065",
+    "type": "circle",
+    "x": 320,
+    "y": -200,
+    "w": 40,
+    "h": 40,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000066",
+    "type": "circle",
+    "x": 320,
+    "y": -200,
+    "w": 24,
+    "h": 24,
+    "rotation": 0,
+    "millingMode": "inside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000067",
+    "type": "circle",
+    "x": 330,
+    "y": -210,
+    "w": 40,
+    "h": 40,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000068",
+    "type": "circle",
+    "x": 330,
+    "y": -210,
+    "w": 24,
+    "h": 24,
+    "rotation": 0,
+    "millingMode": "inside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000069",
+    "type": "circle",
+    "x": 340,
+    "y": -220,
+    "w": 40,
+    "h": 40,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000006a",
+    "type": "circle",
+    "x": 340,
+    "y": -220,
+    "w": 24,
+    "h": 24,
+    "rotation": 0,
+    "millingMode": "inside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000006b",
+    "type": "circle",
+    "x": 350,
+    "y": -230,
+    "w": 40,
+    "h": 40,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000006c",
+    "type": "circle",
+    "x": 350,
+    "y": -230,
+    "w": 24,
+    "h": 24,
+    "rotation": 0,
+    "millingMode": "inside",
+    "millingDepth": -2
+   }
+  ],
+  "selAfter": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9,
+   10,
+   11,
+   12,
+   13,
+   14,
+   15,
+   16,
+   17,
+   18,
+   19,
+   20,
+   21,
+   22,
+   23,
+   24,
+   25,
+   26,
+   27,
+   28,
+   29,
+   30,
+   31,
+   32,
+   33,
+   34,
+   35,
+   36,
+   37,
+   38,
+   39,
+   40,
+   41,
+   42,
+   43,
+   44,
+   45,
+   46,
+   47,
+   48,
+   49,
+   50,
+   51,
+   52,
+   53,
+   54,
+   55,
+   56,
+   57,
+   58,
+   59
+  ],
+  "log": "[Duplicate] Bed full: 29 copy/copies added."
+ },
+ {
+  "name": "fill-rect-big-gap",
+  "shapes": [
+   {
+    "id": "r",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 100,
+      "y": 0
+     },
+     {
+      "x": 100,
+      "y": 60
+     },
+     {
+      "x": 0,
+      "y": 60
+     }
+    ],
+    "closed": true,
+    "x": 0,
+    "y": 0,
+    "w": 100,
+    "h": 60,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "z",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 200,
+      "y": 200
+     },
+     {
+      "x": 240,
+      "y": 200
+     },
+     {
+      "x": 240,
+      "y": 240
+     },
+     {
+      "x": 200,
+      "y": 240
+     }
+    ],
+    "closed": true,
+    "x": 200,
+    "y": 200,
+    "w": 40,
+    "h": 40,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   }
+  ],
+  "sel": [
+   0
+  ],
+  "bed": [
+   400,
+   300
+  ],
+  "fill": true,
+  "count": 1,
+  "gap": 10,
+  "margin": 0,
+  "want": 65,
+  "after": [
+   {
+    "id": "r",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 100,
+      "y": 0
+     },
+     {
+      "x": 100,
+      "y": 60
+     },
+     {
+      "x": 0,
+      "y": 60
+     }
+    ],
+    "closed": true,
+    "x": 0,
+    "y": 0,
+    "w": 100,
+    "h": 60,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "z",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 200,
+      "y": 200
+     },
+     {
+      "x": 240,
+      "y": 200
+     },
+     {
+      "x": 240,
+      "y": 240
+     },
+     {
+      "x": 200,
+      "y": 240
+     }
+    ],
+    "closed": true,
+    "x": 200,
+    "y": 200,
+    "w": 40,
+    "h": 40,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000006d",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 10,
+      "y": -10
+     },
+     {
+      "x": 110,
+      "y": -10
+     },
+     {
+      "x": 110,
+      "y": 50
+     },
+     {
+      "x": 10,
+      "y": 50
+     }
+    ],
+    "closed": true,
+    "x": 10,
+    "y": -10,
+    "w": 100,
+    "h": 60,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000006e",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 20,
+      "y": -20
+     },
+     {
+      "x": 120,
+      "y": -20
+     },
+     {
+      "x": 120,
+      "y": 40
+     },
+     {
+      "x": 20,
+      "y": 40
+     }
+    ],
+    "closed": true,
+    "x": 20,
+    "y": -20,
+    "w": 100,
+    "h": 60,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000006f",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 30,
+      "y": -30
+     },
+     {
+      "x": 130,
+      "y": -30
+     },
+     {
+      "x": 130,
+      "y": 30
+     },
+     {
+      "x": 30,
+      "y": 30
+     }
+    ],
+    "closed": true,
+    "x": 30,
+    "y": -30,
+    "w": 100,
+    "h": 60,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000006g",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 40,
+      "y": -40
+     },
+     {
+      "x": 140,
+      "y": -40
+     },
+     {
+      "x": 140,
+      "y": 20
+     },
+     {
+      "x": 40,
+      "y": 20
+     }
+    ],
+    "closed": true,
+    "x": 40,
+    "y": -40,
+    "w": 100,
+    "h": 60,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000006h",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 50,
+      "y": -50
+     },
+     {
+      "x": 150,
+      "y": -50
+     },
+     {
+      "x": 150,
+      "y": 10
+     },
+     {
+      "x": 50,
+      "y": 10
+     }
+    ],
+    "closed": true,
+    "x": 50,
+    "y": -50,
+    "w": 100,
+    "h": 60,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000006i",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 60,
+      "y": -60
+     },
+     {
+      "x": 160,
+      "y": -60
+     },
+     {
+      "x": 160,
+      "y": 0
+     },
+     {
+      "x": 60,
+      "y": 0
+     }
+    ],
+    "closed": true,
+    "x": 60,
+    "y": -60,
+    "w": 100,
+    "h": 60,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000006j",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 70,
+      "y": -70
+     },
+     {
+      "x": 170,
+      "y": -70
+     },
+     {
+      "x": 170,
+      "y": -10
+     },
+     {
+      "x": 70,
+      "y": -10
+     }
+    ],
+    "closed": true,
+    "x": 70,
+    "y": -70,
+    "w": 100,
+    "h": 60,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000006k",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 80,
+      "y": -80
+     },
+     {
+      "x": 180,
+      "y": -80
+     },
+     {
+      "x": 180,
+      "y": -20
+     },
+     {
+      "x": 80,
+      "y": -20
+     }
+    ],
+    "closed": true,
+    "x": 80,
+    "y": -80,
+    "w": 100,
+    "h": 60,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000006l",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 90,
+      "y": -90
+     },
+     {
+      "x": 190,
+      "y": -90
+     },
+     {
+      "x": 190,
+      "y": -30
+     },
+     {
+      "x": 90,
+      "y": -30
+     }
+    ],
+    "closed": true,
+    "x": 90,
+    "y": -90,
+    "w": 100,
+    "h": 60,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000006m",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 100,
+      "y": -100
+     },
+     {
+      "x": 200,
+      "y": -100
+     },
+     {
+      "x": 200,
+      "y": -40
+     },
+     {
+      "x": 100,
+      "y": -40
+     }
+    ],
+    "closed": true,
+    "x": 100,
+    "y": -100,
+    "w": 100,
+    "h": 60,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000006n",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 110,
+      "y": -110
+     },
+     {
+      "x": 210,
+      "y": -110
+     },
+     {
+      "x": 210,
+      "y": -50
+     },
+     {
+      "x": 110,
+      "y": -50
+     }
+    ],
+    "closed": true,
+    "x": 110,
+    "y": -110,
+    "w": 100,
+    "h": 60,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000006o",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 120,
+      "y": -120
+     },
+     {
+      "x": 220,
+      "y": -120
+     },
+     {
+      "x": 220,
+      "y": -60
+     },
+     {
+      "x": 120,
+      "y": -60
+     }
+    ],
+    "closed": true,
+    "x": 120,
+    "y": -120,
+    "w": 100,
+    "h": 60,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000006p",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 130,
+      "y": -130
+     },
+     {
+      "x": 230,
+      "y": -130
+     },
+     {
+      "x": 230,
+      "y": -70
+     },
+     {
+      "x": 130,
+      "y": -70
+     }
+    ],
+    "closed": true,
+    "x": 130,
+    "y": -130,
+    "w": 100,
+    "h": 60,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000006q",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 140,
+      "y": -140
+     },
+     {
+      "x": 240,
+      "y": -140
+     },
+     {
+      "x": 240,
+      "y": -80
+     },
+     {
+      "x": 140,
+      "y": -80
+     }
+    ],
+    "closed": true,
+    "x": 140,
+    "y": -140,
+    "w": 100,
+    "h": 60,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000006r",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 150,
+      "y": -150
+     },
+     {
+      "x": 250,
+      "y": -150
+     },
+     {
+      "x": 250,
+      "y": -90
+     },
+     {
+      "x": 150,
+      "y": -90
+     }
+    ],
+    "closed": true,
+    "x": 150,
+    "y": -150,
+    "w": 100,
+    "h": 60,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000006s",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 160,
+      "y": -160
+     },
+     {
+      "x": 260,
+      "y": -160
+     },
+     {
+      "x": 260,
+      "y": -100
+     },
+     {
+      "x": 160,
+      "y": -100
+     }
+    ],
+    "closed": true,
+    "x": 160,
+    "y": -160,
+    "w": 100,
+    "h": 60,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000006t",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 170,
+      "y": -170
+     },
+     {
+      "x": 270,
+      "y": -170
+     },
+     {
+      "x": 270,
+      "y": -110
+     },
+     {
+      "x": 170,
+      "y": -110
+     }
+    ],
+    "closed": true,
+    "x": 170,
+    "y": -170,
+    "w": 100,
+    "h": 60,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000006u",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 180,
+      "y": -180
+     },
+     {
+      "x": 280,
+      "y": -180
+     },
+     {
+      "x": 280,
+      "y": -120
+     },
+     {
+      "x": 180,
+      "y": -120
+     }
+    ],
+    "closed": true,
+    "x": 180,
+    "y": -180,
+    "w": 100,
+    "h": 60,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000006v",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 190,
+      "y": -190
+     },
+     {
+      "x": 290,
+      "y": -190
+     },
+     {
+      "x": 290,
+      "y": -130
+     },
+     {
+      "x": 190,
+      "y": -130
+     }
+    ],
+    "closed": true,
+    "x": 190,
+    "y": -190,
+    "w": 100,
+    "h": 60,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000006w",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 200,
+      "y": -200
+     },
+     {
+      "x": 300,
+      "y": -200
+     },
+     {
+      "x": 300,
+      "y": -140
+     },
+     {
+      "x": 200,
+      "y": -140
+     }
+    ],
+    "closed": true,
+    "x": 200,
+    "y": -200,
+    "w": 100,
+    "h": 60,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000006x",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 210,
+      "y": -210
+     },
+     {
+      "x": 310,
+      "y": -210
+     },
+     {
+      "x": 310,
+      "y": -150
+     },
+     {
+      "x": 210,
+      "y": -150
+     }
+    ],
+    "closed": true,
+    "x": 210,
+    "y": -210,
+    "w": 100,
+    "h": 60,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000006y",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 220,
+      "y": -220
+     },
+     {
+      "x": 320,
+      "y": -220
+     },
+     {
+      "x": 320,
+      "y": -160
+     },
+     {
+      "x": 220,
+      "y": -160
+     }
+    ],
+    "closed": true,
+    "x": 220,
+    "y": -220,
+    "w": 100,
+    "h": 60,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000006z",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 230,
+      "y": -230
+     },
+     {
+      "x": 330,
+      "y": -230
+     },
+     {
+      "x": 330,
+      "y": -170
+     },
+     {
+      "x": 230,
+      "y": -170
+     }
+    ],
+    "closed": true,
+    "x": 230,
+    "y": -230,
+    "w": 100,
+    "h": 60,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000070",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 240,
+      "y": -240
+     },
+     {
+      "x": 340,
+      "y": -240
+     },
+     {
+      "x": 340,
+      "y": -180
+     },
+     {
+      "x": 240,
+      "y": -180
+     }
+    ],
+    "closed": true,
+    "x": 240,
+    "y": -240,
+    "w": 100,
+    "h": 60,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000071",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 250,
+      "y": -250
+     },
+     {
+      "x": 350,
+      "y": -250
+     },
+     {
+      "x": 350,
+      "y": -190
+     },
+     {
+      "x": 250,
+      "y": -190
+     }
+    ],
+    "closed": true,
+    "x": 250,
+    "y": -250,
+    "w": 100,
+    "h": 60,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000072",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 260,
+      "y": -260
+     },
+     {
+      "x": 360,
+      "y": -260
+     },
+     {
+      "x": 360,
+      "y": -200
+     },
+     {
+      "x": 260,
+      "y": -200
+     }
+    ],
+    "closed": true,
+    "x": 260,
+    "y": -260,
+    "w": 100,
+    "h": 60,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000073",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 270,
+      "y": -270
+     },
+     {
+      "x": 370,
+      "y": -270
+     },
+     {
+      "x": 370,
+      "y": -210
+     },
+     {
+      "x": 270,
+      "y": -210
+     }
+    ],
+    "closed": true,
+    "x": 270,
+    "y": -270,
+    "w": 100,
+    "h": 60,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000074",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 280,
+      "y": -280
+     },
+     {
+      "x": 380,
+      "y": -280
+     },
+     {
+      "x": 380,
+      "y": -220
+     },
+     {
+      "x": 280,
+      "y": -220
+     }
+    ],
+    "closed": true,
+    "x": 280,
+    "y": -280,
+    "w": 100,
+    "h": 60,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000075",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 290,
+      "y": -290
+     },
+     {
+      "x": 390,
+      "y": -290
+     },
+     {
+      "x": 390,
+      "y": -230
+     },
+     {
+      "x": 290,
+      "y": -230
+     }
+    ],
+    "closed": true,
+    "x": 290,
+    "y": -290,
+    "w": 100,
+    "h": 60,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000076",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 300,
+      "y": -300
+     },
+     {
+      "x": 400,
+      "y": -300
+     },
+     {
+      "x": 400,
+      "y": -240
+     },
+     {
+      "x": 300,
+      "y": -240
+     }
+    ],
+    "closed": true,
+    "x": 300,
+    "y": -300,
+    "w": 100,
+    "h": 60,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000077",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 310,
+      "y": -310
+     },
+     {
+      "x": 410,
+      "y": -310
+     },
+     {
+      "x": 410,
+      "y": -250
+     },
+     {
+      "x": 310,
+      "y": -250
+     }
+    ],
+    "closed": true,
+    "x": 310,
+    "y": -310,
+    "w": 100,
+    "h": 60,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000078",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 320,
+      "y": -320
+     },
+     {
+      "x": 420,
+      "y": -320
+     },
+     {
+      "x": 420,
+      "y": -260
+     },
+     {
+      "x": 320,
+      "y": -260
+     }
+    ],
+    "closed": true,
+    "x": 320,
+    "y": -320,
+    "w": 100,
+    "h": 60,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000079",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 330,
+      "y": -330
+     },
+     {
+      "x": 430,
+      "y": -330
+     },
+     {
+      "x": 430,
+      "y": -270
+     },
+     {
+      "x": 330,
+      "y": -270
+     }
+    ],
+    "closed": true,
+    "x": 330,
+    "y": -330,
+    "w": 100,
+    "h": 60,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000007a",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 340,
+      "y": -340
+     },
+     {
+      "x": 440,
+      "y": -340
+     },
+     {
+      "x": 440,
+      "y": -280
+     },
+     {
+      "x": 340,
+      "y": -280
+     }
+    ],
+    "closed": true,
+    "x": 340,
+    "y": -340,
+    "w": 100,
+    "h": 60,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000007b",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 350,
+      "y": -350
+     },
+     {
+      "x": 450,
+      "y": -350
+     },
+     {
+      "x": 450,
+      "y": -290
+     },
+     {
+      "x": 350,
+      "y": -290
+     }
+    ],
+    "closed": true,
+    "x": 350,
+    "y": -350,
+    "w": 100,
+    "h": 60,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000007c",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 360,
+      "y": -360
+     },
+     {
+      "x": 460,
+      "y": -360
+     },
+     {
+      "x": 460,
+      "y": -300
+     },
+     {
+      "x": 360,
+      "y": -300
+     }
+    ],
+    "closed": true,
+    "x": 360,
+    "y": -360,
+    "w": 100,
+    "h": 60,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000007d",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 370,
+      "y": -370
+     },
+     {
+      "x": 470,
+      "y": -370
+     },
+     {
+      "x": 470,
+      "y": -310
+     },
+     {
+      "x": 370,
+      "y": -310
+     }
+    ],
+    "closed": true,
+    "x": 370,
+    "y": -370,
+    "w": 100,
+    "h": 60,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000007e",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 380,
+      "y": -380
+     },
+     {
+      "x": 480,
+      "y": -380
+     },
+     {
+      "x": 480,
+      "y": -320
+     },
+     {
+      "x": 380,
+      "y": -320
+     }
+    ],
+    "closed": true,
+    "x": 380,
+    "y": -380,
+    "w": 100,
+    "h": 60,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000007f",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 390,
+      "y": -390
+     },
+     {
+      "x": 490,
+      "y": -390
+     },
+     {
+      "x": 490,
+      "y": -330
+     },
+     {
+      "x": 390,
+      "y": -330
+     }
+    ],
+    "closed": true,
+    "x": 390,
+    "y": -390,
+    "w": 100,
+    "h": 60,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000007g",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 400,
+      "y": -400
+     },
+     {
+      "x": 500,
+      "y": -400
+     },
+     {
+      "x": 500,
+      "y": -340
+     },
+     {
+      "x": 400,
+      "y": -340
+     }
+    ],
+    "closed": true,
+    "x": 400,
+    "y": -400,
+    "w": 100,
+    "h": 60,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000007h",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 410,
+      "y": -410
+     },
+     {
+      "x": 510,
+      "y": -410
+     },
+     {
+      "x": 510,
+      "y": -350
+     },
+     {
+      "x": 410,
+      "y": -350
+     }
+    ],
+    "closed": true,
+    "x": 410,
+    "y": -410,
+    "w": 100,
+    "h": 60,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000007i",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 420,
+      "y": -420
+     },
+     {
+      "x": 520,
+      "y": -420
+     },
+     {
+      "x": 520,
+      "y": -360
+     },
+     {
+      "x": 420,
+      "y": -360
+     }
+    ],
+    "closed": true,
+    "x": 420,
+    "y": -420,
+    "w": 100,
+    "h": 60,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000007j",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 430,
+      "y": -430
+     },
+     {
+      "x": 530,
+      "y": -430
+     },
+     {
+      "x": 530,
+      "y": -370
+     },
+     {
+      "x": 430,
+      "y": -370
+     }
+    ],
+    "closed": true,
+    "x": 430,
+    "y": -430,
+    "w": 100,
+    "h": 60,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000007k",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 440,
+      "y": -440
+     },
+     {
+      "x": 540,
+      "y": -440
+     },
+     {
+      "x": 540,
+      "y": -380
+     },
+     {
+      "x": 440,
+      "y": -380
+     }
+    ],
+    "closed": true,
+    "x": 440,
+    "y": -440,
+    "w": 100,
+    "h": 60,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000007l",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 450,
+      "y": -450
+     },
+     {
+      "x": 550,
+      "y": -450
+     },
+     {
+      "x": 550,
+      "y": -390
+     },
+     {
+      "x": 450,
+      "y": -390
+     }
+    ],
+    "closed": true,
+    "x": 450,
+    "y": -450,
+    "w": 100,
+    "h": 60,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000007m",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 460,
+      "y": -460
+     },
+     {
+      "x": 560,
+      "y": -460
+     },
+     {
+      "x": 560,
+      "y": -400
+     },
+     {
+      "x": 460,
+      "y": -400
+     }
+    ],
+    "closed": true,
+    "x": 460,
+    "y": -460,
+    "w": 100,
+    "h": 60,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000007n",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 470,
+      "y": -470
+     },
+     {
+      "x": 570,
+      "y": -470
+     },
+     {
+      "x": 570,
+      "y": -410
+     },
+     {
+      "x": 470,
+      "y": -410
+     }
+    ],
+    "closed": true,
+    "x": 470,
+    "y": -470,
+    "w": 100,
+    "h": 60,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000007o",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 480,
+      "y": -480
+     },
+     {
+      "x": 580,
+      "y": -480
+     },
+     {
+      "x": 580,
+      "y": -420
+     },
+     {
+      "x": 480,
+      "y": -420
+     }
+    ],
+    "closed": true,
+    "x": 480,
+    "y": -480,
+    "w": 100,
+    "h": 60,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000007p",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 490,
+      "y": -490
+     },
+     {
+      "x": 590,
+      "y": -490
+     },
+     {
+      "x": 590,
+      "y": -430
+     },
+     {
+      "x": 490,
+      "y": -430
+     }
+    ],
+    "closed": true,
+    "x": 490,
+    "y": -490,
+    "w": 100,
+    "h": 60,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000007q",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 500,
+      "y": -500
+     },
+     {
+      "x": 600,
+      "y": -500
+     },
+     {
+      "x": 600,
+      "y": -440
+     },
+     {
+      "x": 500,
+      "y": -440
+     }
+    ],
+    "closed": true,
+    "x": 500,
+    "y": -500,
+    "w": 100,
+    "h": 60,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000007r",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 510,
+      "y": -510
+     },
+     {
+      "x": 610,
+      "y": -510
+     },
+     {
+      "x": 610,
+      "y": -450
+     },
+     {
+      "x": 510,
+      "y": -450
+     }
+    ],
+    "closed": true,
+    "x": 510,
+    "y": -510,
+    "w": 100,
+    "h": 60,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000007s",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 520,
+      "y": -520
+     },
+     {
+      "x": 620,
+      "y": -520
+     },
+     {
+      "x": 620,
+      "y": -460
+     },
+     {
+      "x": 520,
+      "y": -460
+     }
+    ],
+    "closed": true,
+    "x": 520,
+    "y": -520,
+    "w": 100,
+    "h": 60,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000007t",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 530,
+      "y": -530
+     },
+     {
+      "x": 630,
+      "y": -530
+     },
+     {
+      "x": 630,
+      "y": -470
+     },
+     {
+      "x": 530,
+      "y": -470
+     }
+    ],
+    "closed": true,
+    "x": 530,
+    "y": -530,
+    "w": 100,
+    "h": 60,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000007u",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 540,
+      "y": -540
+     },
+     {
+      "x": 640,
+      "y": -540
+     },
+     {
+      "x": 640,
+      "y": -480
+     },
+     {
+      "x": 540,
+      "y": -480
+     }
+    ],
+    "closed": true,
+    "x": 540,
+    "y": -540,
+    "w": 100,
+    "h": 60,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000007v",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 550,
+      "y": -550
+     },
+     {
+      "x": 650,
+      "y": -550
+     },
+     {
+      "x": 650,
+      "y": -490
+     },
+     {
+      "x": 550,
+      "y": -490
+     }
+    ],
+    "closed": true,
+    "x": 550,
+    "y": -550,
+    "w": 100,
+    "h": 60,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000007w",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 560,
+      "y": -560
+     },
+     {
+      "x": 660,
+      "y": -560
+     },
+     {
+      "x": 660,
+      "y": -500
+     },
+     {
+      "x": 560,
+      "y": -500
+     }
+    ],
+    "closed": true,
+    "x": 560,
+    "y": -560,
+    "w": 100,
+    "h": 60,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000007x",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 570,
+      "y": -570
+     },
+     {
+      "x": 670,
+      "y": -570
+     },
+     {
+      "x": 670,
+      "y": -510
+     },
+     {
+      "x": 570,
+      "y": -510
+     }
+    ],
+    "closed": true,
+    "x": 570,
+    "y": -570,
+    "w": 100,
+    "h": 60,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000007y",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 580,
+      "y": -580
+     },
+     {
+      "x": 680,
+      "y": -580
+     },
+     {
+      "x": 680,
+      "y": -520
+     },
+     {
+      "x": 580,
+      "y": -520
+     }
+    ],
+    "closed": true,
+    "x": 580,
+    "y": -580,
+    "w": 100,
+    "h": 60,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n0000007z",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 590,
+      "y": -590
+     },
+     {
+      "x": 690,
+      "y": -590
+     },
+     {
+      "x": 690,
+      "y": -530
+     },
+     {
+      "x": 590,
+      "y": -530
+     }
+    ],
+    "closed": true,
+    "x": 590,
+    "y": -590,
+    "w": 100,
+    "h": 60,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000080",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 600,
+      "y": -600
+     },
+     {
+      "x": 700,
+      "y": -600
+     },
+     {
+      "x": 700,
+      "y": -540
+     },
+     {
+      "x": 600,
+      "y": -540
+     }
+    ],
+    "closed": true,
+    "x": 600,
+    "y": -600,
+    "w": 100,
+    "h": 60,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000081",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 610,
+      "y": -610
+     },
+     {
+      "x": 710,
+      "y": -610
+     },
+     {
+      "x": 710,
+      "y": -550
+     },
+     {
+      "x": 610,
+      "y": -550
+     }
+    ],
+    "closed": true,
+    "x": 610,
+    "y": -610,
+    "w": 100,
+    "h": 60,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000082",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 620,
+      "y": -620
+     },
+     {
+      "x": 720,
+      "y": -620
+     },
+     {
+      "x": 720,
+      "y": -560
+     },
+     {
+      "x": 620,
+      "y": -560
+     }
+    ],
+    "closed": true,
+    "x": 620,
+    "y": -620,
+    "w": 100,
+    "h": 60,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000083",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 630,
+      "y": -630
+     },
+     {
+      "x": 730,
+      "y": -630
+     },
+     {
+      "x": 730,
+      "y": -570
+     },
+     {
+      "x": 630,
+      "y": -570
+     }
+    ],
+    "closed": true,
+    "x": 630,
+    "y": -630,
+    "w": 100,
+    "h": 60,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000084",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 640,
+      "y": -640
+     },
+     {
+      "x": 740,
+      "y": -640
+     },
+     {
+      "x": 740,
+      "y": -580
+     },
+     {
+      "x": 640,
+      "y": -580
+     }
+    ],
+    "closed": true,
+    "x": 640,
+    "y": -640,
+    "w": 100,
+    "h": 60,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "n00000085",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 650,
+      "y": -650
+     },
+     {
+      "x": 750,
+      "y": -650
+     },
+     {
+      "x": 750,
+      "y": -590
+     },
+     {
+      "x": 650,
+      "y": -590
+     }
+    ],
+    "closed": true,
+    "x": 650,
+    "y": -650,
+    "w": 100,
+    "h": 60,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   }
+  ],
+  "selAfter": [
+   0,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9,
+   10,
+   11,
+   12,
+   13,
+   14,
+   15,
+   16,
+   17,
+   18,
+   19,
+   20,
+   21,
+   22,
+   23,
+   24,
+   25,
+   26,
+   27,
+   28,
+   29,
+   30,
+   31,
+   32,
+   33,
+   34,
+   35,
+   36,
+   37,
+   38,
+   39,
+   40,
+   41,
+   42,
+   43,
+   44,
+   45,
+   46,
+   47,
+   48,
+   49,
+   50,
+   51,
+   52,
+   53,
+   54,
+   55,
+   56,
+   57,
+   58,
+   59,
+   60,
+   61,
+   62,
+   63,
+   64,
+   65,
+   66
+  ],
+  "log": "[Duplicate] Bed full: 65 copy/copies added."
+ },
+ {
+  "name": "fill-nothing-fits",
+  "shapes": [
+   {
+    "id": "big",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 1000,
+      "y": 0
+     },
+     {
+      "x": 1000,
+      "y": 1000
+     },
+     {
+      "x": 0,
+      "y": 1000
+     }
+    ],
+    "closed": true,
+    "x": 0,
+    "y": 0,
+    "w": 1000,
+    "h": 1000,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   }
+  ],
+  "sel": [
+   0
+  ],
+  "bed": [
+   100,
+   100
+  ],
+  "fill": true,
+  "count": 1,
+  "gap": 3,
+  "margin": 3,
+  "want": 0,
+  "after": [
+   {
+    "id": "big",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 1000,
+      "y": 0
+     },
+     {
+      "x": 1000,
+      "y": 1000
+     },
+     {
+      "x": 0,
+      "y": 1000
+     }
+    ],
+    "closed": true,
+    "x": 0,
+    "y": 0,
+    "w": 1000,
+    "h": 1000,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   }
+  ],
+  "selAfter": [
+   0
+  ],
+  "log": "[Duplicate] No more copies fit on the bed."
+ }
+]

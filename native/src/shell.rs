@@ -211,6 +211,7 @@ impl App {
         let page = self.st.page;
         match page {
             Page::Design => {
+                self.a2_keys(ui.ctx());
                 self.keys(ui.ctx());
                 self.canvas(ui, canvas);
             }
@@ -280,15 +281,20 @@ impl App {
         let right = |dx: f32, w: f32| Rect::from_min_size(pos2(r.max.x - dx, r.min.y + 10.0), vec2(w, 26.0));
         let tips = [("heart", 447.0, "support.btnTip", Some(theme::HEART), 12.0), ("camera", 413.0, "cam.btnTip", None, 14.0), ("sun", 345.0, "theme.tip", None, 14.0)];
         for (icon, dx, tip, tint, size) in tips {
-            let resp = theme::icon_button(ui, &mut self.icons, Look::Round, Slot::At(right(dx, 26.0)), icon, size, false, false, tint);
-            resp.on_hover_text(self.not_yet(tip));
-        }
-        let info = theme::icon_button(ui, &mut self.icons, Look::Round, Slot::At(right(379.0, 26.0)), "info", 14.0, self.gpu_open, true, None);
-        if info.on_hover_text(self.tx.t("upd.aboutTip")).clicked() {
-            self.gpu_open = !self.gpu_open;
-            if let Some(i) = &self.instance {
-                self.gpu_list = crate::gpu::list(i);
+            // Herz (Unterstützen) und Sonne (hell/dunkel) gehen, die Kamera noch nicht (a2.rs)
+            let works = icon != "camera";
+            let on = (icon == "heart" && self.a2.support) || (icon == "sun" && self.a2.light);
+            let resp = theme::icon_button(ui, &mut self.icons, Look::Round, Slot::At(right(dx, 26.0)), icon, size, on, works, tint);
+            let resp = if works { resp.on_hover_text(self.tx.t(tip)) } else { resp.on_hover_text(self.not_yet(tip)) };
+            match icon {
+                "heart" => self.support_popup(&resp),
+                "sun" if resp.clicked() => self.toggle_theme(),
+                _ => {}
             }
+        }
+        let info = theme::icon_button(ui, &mut self.icons, Look::Round, Slot::At(right(379.0, 26.0)), "info", 14.0, self.a2.about, true, None);
+        if info.on_hover_text(self.tx.t("upd.aboutTip")).clicked() {
+            self.a2.about = !self.a2.about;
         }
         // Einheit (mm/Zoll): nur Anzeige
         let mm = right(311.0, 30.0);
@@ -389,7 +395,7 @@ impl App {
         }
     }
 
-    fn set_tool(&mut self, t: Tool) {
+    pub(crate) fn set_tool(&mut self, t: Tool) {
         if self.ed.tool != t {
             self.ed.line.clear();
             self.st.drag = Drag::None;
@@ -457,12 +463,12 @@ impl App {
 
     /// Befehl aus einer Leiste oder Liste
     /// Befehl im Probestück schon bedienbar?
-    fn works(&self, name: &str) -> bool {
+    pub(crate) fn works(&self, name: &str) -> bool {
         WORKING.contains(&name) || self.gens.has(name) || crate::editwin::WORKS.contains(&name)
     }
 
-    fn command(&mut self, name: &str) {
-        if self.gens.open(name) || self.edit_command(name) {
+    pub(crate) fn command(&mut self, name: &str) {
+        if self.a2_own(name) || self.gens.open(name) || self.edit_command(name) {
             return;
         }
         match name {
@@ -553,8 +559,12 @@ impl App {
             p.line_segment([pos2(*x, y + 5.0), pos2(*x, y + 25.0)], Stroke::new(1.0, BORDER));
             *x += 7.0;
         };
-        btn(self, ui, &mut x, "search", "tip.cmdSearch", false, false);
-        btn(self, ui, &mut x, "console", "tip.cmd.cmdLine", false, false);
+        if btn(self, ui, &mut x, "search", "tip.cmdSearch", true, self.a2.search.open).clicked() {
+            self.command("cmdSearch");
+        }
+        if btn(self, ui, &mut x, "console", "tip.cmd.cmdLine", true, self.a2.cl.open).clicked() {
+            self.command("cmdLine");
+        }
         sep(&p, &mut x);
         let (can_undo, can_redo, has_sel) = (self.ed.can_undo(), self.ed.can_redo(), !self.ed.sel.is_empty());
         if btn(self, ui, &mut x, "undo", "tip.cmd.undo", can_undo, false).clicked() {
@@ -570,7 +580,9 @@ impl App {
         if btn(self, ui, &mut x, "paste", "tip.cmd.paste", true, false).clicked() {
             self.command("paste");
         }
-        btn(self, ui, &mut x, "duplicate", "tip.cmd.duplicateDialog", false, false);
+        if btn(self, ui, &mut x, "duplicate", "tip.cmd.duplicateDialog", has_sel, false).clicked() {
+            self.command("duplicateDialog");
+        }
         if btn(self, ui, &mut x, "xmark", "tip.cmd.delete", has_sel, false).clicked() {
             self.command("delete");
         }
@@ -627,7 +639,9 @@ impl App {
         ui.allocate_rect(r3, Sense::hover()).on_hover_text(self.not_yet("d3.tip"));
         p.text(r3.center(), Align2::CENTER_CENTER, "3D", theme::font(10.14, W::Bold), TEXT.gamma_multiply(0.35));
         btn(self, ui, &mut x, "extrude3d", "tip.cmd.extrude", false, false);
-        btn(self, ui, &mut x, "placeFree", "stock.placeTip", false, false);
+        if btn(self, ui, &mut x, "placeFree", "stock.placeTip", has_sel, false).clicked() {
+            self.command("placeFree");
+        }
 
         // zweite Zeile: Ansicht und Fang
         let y2 = r.min.y + 39.0;
@@ -666,7 +680,9 @@ impl App {
             let tip_text = if enabled { me.tx.t(tip) } else { me.not_yet(tip) };
             resp.on_hover_text(tip_text).clicked()
         };
-        check(self, ui, &mut x, false, Ok(("showTools", ICO_SHOW_TOOLS)), "tip.showTools", false);
+        if check(self, ui, &mut x, self.a2.show_tools, Ok(("showTools", ICO_SHOW_TOOLS)), "tip.showTools", true) {
+            self.toggle_show_tools();
+        }
         check(self, ui, &mut x, false, Ok(("snapObj", ICO_SNAP_OBJ)), "tip.snapObjects", false);
         check(self, ui, &mut x, false, Err("90°"), "tip.ortho", false);
         let on = self.st.snap_grid;
@@ -798,7 +814,7 @@ impl App {
 
     // ------------------------------------------------------------------ Zeichenfläche
 
-    fn snap(&self, w: [f64; 2]) -> [f64; 2] {
+    pub(crate) fn snap(&self, w: [f64; 2]) -> [f64; 2] {
         if !self.st.snap_grid {
             return w;
         }
@@ -818,7 +834,7 @@ impl App {
         let middle = ui.input(|i| i.pointer.middle_down());
         let origin = ui.input(|i| i.pointer.press_origin());
         let tol = 6.0 / self.view.scale.max(1e-6) as f64;
-        if !pan && !middle && !self.seam_input(ui, &resp, vr) && !self.edit_pick(ui, &resp, vr, tol) {
+        if !pan && !middle && !self.cl_canvas(&resp, vr) && !self.seam_input(ui, &resp, vr) && !self.edit_pick(ui, &resp, vr, tol) {
             match self.ed.tool {
                 Tool::Select => self.select_input(&resp, vr, mods, origin, tol),
                 Tool::Line => self.line_input(ui, &resp, vr),
@@ -844,7 +860,17 @@ impl App {
             };
             ui.ctx().set_cursor_icon(icon);
         }
+        // Rechtsklick-Menü (ctxmenu.rs): Form unter der Maus zuerst auswählen
+        if resp.secondary_clicked() || self.a2.ctx_entries.is_some() {
+            let at = resp.interact_pointer_pos().or(resp.hover_pos()).map(|p| self.view.to_world(vr, p)).unwrap_or([f64::NAN; 2]);
+            let hit = if resp.secondary_clicked() { edit::hit(&self.project, at[0], at[1], tol) } else { None };
+            self.ctx_menu(&resp, hit, at);
+        }
+        let p = ui.painter_at(vr);
+        self.tools_overlay(&p, vr);
         self.canvas_overlay(ui, vr, mods);
+        self.cl_overlay(&p, vr);
+        self.cl_bar(ui, vr);
     }
 
     fn select_input(&mut self, resp: &Response, vr: Rect, mods: Modifiers, origin: Option<Pos2>, tol: f64) {
