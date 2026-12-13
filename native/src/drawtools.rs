@@ -559,7 +559,7 @@ impl App {
         }
     }
 
-    fn screen_dist(&self, px: f64) -> f64 {
+    pub(crate) fn screen_dist(&self, px: f64) -> f64 {
         px / self.view.scale.max(1e-6) as f64
     }
 
@@ -1074,7 +1074,7 @@ mod tests {
         vec![
             json!({"id":"r","type":"polyline","closed":true,"x":0,"y":0,"w":100,"h":50,"points":[{"x":0,"y":0},{"x":100,"y":0},{"x":100,"y":50},{"x":0,"y":50}]}),
             json!({"id":"c","type":"circle","x":200,"y":100,"w":20,"h":20}),
-            json!({"id":"l","type":"polyline","closed":false,"x":50,"y":-20,"w":0,"h":100,"points":[{"x":50,"y":-20},{"x":50,"y":80}]}),
+            json!({"id":"l","type":"polyline","closed":false,"x":30,"y":-20,"w":0,"h":100,"points":[{"x":30,"y":-20},{"x":30,"y":80}]}),
         ]
     }
 
@@ -1084,11 +1084,11 @@ mod tests {
         assert_eq!(snap_point(&s, 98.0, 2.0, 5.0, true, None, &[], &[], None), (100.0, 0.0, "point"));
         assert_eq!(snap_point(&s, 101.0, 26.0, 5.0, true, None, &[], &[], None), (100.0, 25.0, "mid"));
         assert_eq!(snap_point(&s, 218.0, 101.0, 5.0, true, None, &[], &[], None), (220.0, 100.0, "quad"));
-        // Linie l kreuzt die Unterkante des Rechtecks bei (50, 0) – das ist auch die Mitte der Unterkante: Mitte zuerst
-        assert_eq!(snap_point(&s, 51.0, 49.0, 5.0, true, None, &[], &[], None).2, "int");
-        // Lot von einem Punkt links auf die Linie l
-        let (x, y, k) = snap_point(&s, 49.0, 63.0, 5.0, true, None, &[], &[], Some([10.0, 63.0]));
-        assert_eq!((x, y, k), (50.0, 63.0, "perp"));
+        // Linie l kreuzt die Oberkante des Rechtecks bei (30, 50)
+        assert_eq!(snap_point(&s, 31.0, 49.0, 5.0, true, None, &[], &[], None), (30.0, 50.0, "int"));
+        // Lot von einem Punkt links auf die Linie l (nur beim Zeichnen von einem Punkt aus)
+        assert_eq!(snap_point(&s, 29.0, 63.0, 5.0, true, None, &[], &[], Some([10.0, 63.0])), (30.0, 63.0, "perp"));
+        assert_eq!(snap_point(&s, 29.0, 63.0, 5.0, true, None, &[], &[], None).2, "none");
         // ohne Objektfang: Raster (1 mm = 2 Welt-Pixel)
         assert_eq!(snap_point(&s, 98.6, 2.2, 5.0, false, Some(1.0), &[], &[], None), (98.0, 2.0, "grid"));
         assert_eq!(snap_point(&s, 98.6, 2.2, 5.0, false, None, &[], &[], None), (98.6, 2.2, "none"));
@@ -1107,5 +1107,115 @@ mod tests {
         let Made::Shapes(r) = finish_drag(&mut seed, Tool::Ring, &o, [0.0, 0.0], [30.0, 0.0], false, false) else { panic!() };
         assert_eq!((r[0]["w"].as_f64(), r[1]["w"].as_f64(), r[1]["millingMode"].as_str()), (Some(30.0), Some(20.0), Some("inside")));
         assert_eq!(r[0]["groupId"], r[1]["groupId"]);
+    }
+
+    /// Zahlen als f64 (JavaScript kennt nur eine Art Zahl); Reihenfolge der Felder bleibt
+    pub fn norm(v: &Value) -> Value {
+        match v {
+            Value::Number(n) => json!(n.as_f64().unwrap()),
+            Value::Array(a) => Value::Array(a.iter().map(norm).collect()),
+            Value::Object(m) => Value::Object(m.iter().map(|(k, v)| (k.clone(), norm(v))).collect()),
+            _ => v.clone(),
+        }
+    }
+
+    /// Kennungen der Reihe nach nummerieren (wie renumber in tests/drawtools-fixtures.ts)
+    pub fn renumber(v: &Value) -> Value {
+        fn walk(x: &Value, map: &mut Vec<String>) -> Value {
+            let id = |s: &str, map: &mut Vec<String>| {
+                let i = map.iter().position(|k| k == s).unwrap_or_else(|| {
+                    map.push(s.to_string());
+                    map.len() - 1
+                });
+                format!("id{}", i + 1)
+            };
+            match x {
+                Value::Array(a) => Value::Array(a.iter().map(|q| walk(q, map)).collect()),
+                Value::Object(m) => Value::Object(
+                    m.iter()
+                        .map(|(k, val)| {
+                            let s = val.as_str().unwrap_or("");
+                            let nv = match k.as_str() {
+                                "id" => json!(id(s, map)),
+                                "groupId" => json!(format!("grp-{}", id(&s[4..], map))),
+                                _ => walk(val, map),
+                            };
+                            (k.clone(), nv)
+                        })
+                        .collect(),
+                ),
+                _ => x.clone(),
+            }
+        }
+        walk(v, &mut Vec::new())
+    }
+
+    /// Zwilling: dieselben Klicks wie tests/drawtools-fixtures.ts (Rechnungen der App) → dieselben Formen, aufs Bit
+    #[test]
+    fn drawtools_twins_match_the_app() {
+        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/drawtools-twins.json")).unwrap();
+        let cases: Vec<Value> = serde_json::from_str(&text).unwrap();
+        assert!(cases.len() >= 20);
+        let p = |v: &Value| [v["x"].as_f64().unwrap(), v["y"].as_f64().unwrap()];
+        for c in &cases {
+            let name = c["name"].as_str().unwrap();
+            let tool = Tool::from_name(c["tool"].as_str().unwrap()).unwrap();
+            let (shift, ctrl) = (c["shift"].as_bool().unwrap_or(false), c["ctrl"].as_bool().unwrap_or(false));
+            let mut seed = 99;
+            let got = if c["kind"] == "drag" {
+                let o = Opts::parse(Some(&c["opts"]));
+                match finish_drag(&mut seed, tool, &o, p(&c["start"]), p(&c["end"]), shift, ctrl) {
+                    Made::Shapes(v) => Value::Array(v),
+                    Made::Nothing => json!([]),
+                    Made::TooThick => json!("tooThick"),
+                }
+            } else {
+                let q: Vec<[f64; 2]> = c["pts"].as_array().unwrap().iter().map(p).collect();
+                if tool == Tool::Arc {
+                    json!([arc(&mut seed, q[0], q[1], q[2])])
+                } else {
+                    match center_arc(q[0], q[1], q[2], ctrl, shift) {
+                        Some((s, e, m, _, _)) => json!([arc(&mut seed, s, e, m)]),
+                        None => json!([]),
+                    }
+                }
+            };
+            let (a, b) = (norm(&renumber(&got)), norm(&c["result"]));
+            if LOOSE.contains(&name) {
+                // gleiche Felder in gleicher Reihenfolge, Zahlen bis auf wenige letzte Stellen (Winkelfunktionen)
+                let mut worst = 0;
+                assert!(same_loose(&a, &b, &mut worst), "{name}\n{a}\n{b}");
+                assert!(worst <= MAX_ULPS, "{name}: {worst} ulps");
+            } else {
+                assert_eq!(a.to_string(), b.to_string(), "{name}");
+            }
+        }
+    }
+
+    /// LOOSE (gemessen 13.12.2026): Punkte aus Math.cos/sin rechnet die App mit node, das Probestück mit libm (jsmath.rs):
+    /// bei diesen drei Fällen weicht hier und da die letzte Stelle ab (gemessen höchstens 1 ulp); alle anderen sind gleich aufs Bit
+    const LOOSE: [&str; 3] = ["ellipse-center", "ellipse-corner", "polygon"];
+    const MAX_ULPS: u64 = 1;
+
+    fn ulps(a: f64, b: f64) -> u64 {
+        if a == b {
+            return 0;
+        }
+        if a.signum() != b.signum() {
+            return u64::MAX;
+        }
+        a.to_bits().abs_diff(b.to_bits())
+    }
+
+    fn same_loose(a: &Value, b: &Value, worst: &mut u64) -> bool {
+        match (a, b) {
+            (Value::Number(x), Value::Number(y)) => {
+                *worst = (*worst).max(ulps(x.as_f64().unwrap(), y.as_f64().unwrap()));
+                true
+            }
+            (Value::Array(x), Value::Array(y)) => x.len() == y.len() && x.iter().zip(y).all(|(p, q)| same_loose(p, q, worst)),
+            (Value::Object(x), Value::Object(y)) => x.keys().eq(y.keys()) && x.values().zip(y.values()).all(|(p, q)| same_loose(p, q, worst)),
+            _ => a == b,
+        }
     }
 }

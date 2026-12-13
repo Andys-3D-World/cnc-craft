@@ -469,6 +469,7 @@ mod libpresets;
 mod libtab;
 mod longwin;
 mod measure;
+mod nodeedit;
 mod seamcore;
 mod seamwin;
 mod setuptab;

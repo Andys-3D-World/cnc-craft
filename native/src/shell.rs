@@ -60,9 +60,10 @@ const EDIT: Board = &[
 /// Befehle, die das Probestück schon kann
 const WORKING: [&str; 16] =
     ["importFile", "openProject", "saveProject", "gear", "rotateLeft", "rotateRight", "mirrorH", "mirrorV", "alignLeft", "alignCenterH", "alignRight", "alignTop", "alignCenterV", "alignBottom", "line", "rect"];
-const WORKING_TOOLS: [&str; 20] = [
+/// „Bedingung“ (Skizze) fehlt noch: bleibt grau
+const WORKING_TOOLS: [&str; 19] = [
     "line", "rect", "circle", "ellipse", "polygon", "star", "slot", "ring", "arc", "arcCenter", "text", "pen", "node", "trim", "extend", "corner", "measure", "dim",
-    "lineDim", "constrain",
+    "lineDim",
 ];
 
 /// Bahn-Arten im rechten Feld: Wert, Text, Hinweis, Zeichen
