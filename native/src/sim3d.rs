@@ -455,6 +455,8 @@ pub struct Scene {
     pub tool: [f32; 3],
     /// hervorgehobene G-Code-Zeile (0-basiert)
     pub hi_line: Option<u32>,
+    /// Material statt der Bahnen (simmatview.rs)
+    pub material: Option<Arc<crate::simmatview::Mesh>>,
 }
 
 /// Klick in die Ansicht
@@ -621,7 +623,18 @@ impl View3d {
         };
         let n32 = n.min(u32::MAX as usize) as u32;
         let ranges = if sc.cur.is_some() { [(cur, n32), (0, cur)] } else { [(0, 0), (0, n32)] };
-        p.add(egui_wgpu::Callback::new_paint_callback(r, Paint { prog: Some(prog.clone()), version: self.version, u, ranges }));
+        if let Some(m) = &sc.material {
+            // Material statt der Bahnen: von hinten nach vorn (Tiefe wie project() in simmat.rs)
+            let (cy, sy, cp, sp) = (self.cam.yaw.cos(), self.cam.yaw.sin(), self.cam.pitch.cos(), self.cam.pitch.sin());
+            let c = self.cam.center;
+            let depth = |q: [f32; 3]| {
+                let (dx, dy, dz) = (q[0] - c[0], q[1] - c[1], q[2] - c[2]);
+                dz * cp - (dx * sy + dy * cy) * sp
+            };
+            m.paint(&p, &at, [-sp * sy, -sp * cy, cp], &depth, r);
+        } else {
+            p.add(egui_wgpu::Callback::new_paint_callback(r, Paint { prog: Some(prog.clone()), version: self.version, u, ranges }));
+        }
         // ---- oben: halb gefahrene Bewegung, gewählte Zeile, Werkzeug ----
         if let Some(i) = sc.cur.filter(|&i| i < n) {
             let col = if prog.kind[i] == MOVE_CUT { Color32::WHITE } else { RAPID_COLOR };

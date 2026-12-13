@@ -515,6 +515,26 @@ mod runui;
 mod settings;
 mod shell;
 mod sim3d;
+mod simmatview;
+// Simulation: Materialabtrag, Drehachse, Fräser aus Kommentaren, Material-Aussehen (simmatview.rs)
+#[path = "../../src-tauri/src/carvesim.rs"]
+#[allow(dead_code)]
+mod carvesim;
+#[path = "../../src-tauri/src/simcarve.rs"]
+#[allow(dead_code)]
+mod simcarve;
+#[path = "../../src-tauri/src/rotarysim.rs"]
+#[allow(dead_code)]
+mod rotarysim;
+#[path = "../../src-wasm/carvetools.rs"]
+#[allow(dead_code)]
+mod carvetools;
+#[path = "../../src-wasm/wifiplan.rs"]
+#[allow(dead_code)]
+mod wifiplan;
+#[path = "../../src-wasm/mattable.rs"]
+#[allow(dead_code)]
+mod mattable;
 mod simtab;
 mod texts;
 mod textshape;
