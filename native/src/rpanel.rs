@@ -1,0 +1,1543 @@
+//! RECHTES FELD, REITER „OBJEKT“ WIE IN DER APP (src-wasm/rightpanel.rs o-edit / o-more, src-wasm/panels.rs):
+//! - Fräse: Werkzeug der Auswahl bzw. Standard-Werkzeug mit Restmaterial-Werkzeug (src-ui/toolpkw.rs), Bahn-Korrektur
+//!   (src/offsetModes.ts mit src-wasm/millmode.rs, offene Linien werden vorher verbunden wie dort), Frästiefe, Starthöhe und
+//!   „Erweitert“ (Schlichtgang, Fräsrichtung, An-/Wegfahren, Trochoidal, Flöte – src-ui/propin.rs),
+//! - Laser: Liste der Laser-Ebenen (src-ui/laserw.rs, layerh.rs), Plasma: Schnitte, Bearbeitung (src-ui/plasmaw.rs) und
+//!   die vier Bahn-Knöpfe,
+//! - Unter-Reiter „Haltestege“: Anzahl/Länge/Höhe, automatisch oder selbst gesetzt, Zwiebelhaut (propin.rs).
+//! Werte an den Formen: dieselben Felder, Grenzen und Ersatzwerte wie die App (Reihenfolge wie dort), jede Änderung ist
+//! genau ein Rückgängig-Schritt. Das Standard-Werkzeug / die Standard-Ebene geht in die Datei des Probestücks (natstore.rs).
+//! Fehlt noch (grau mit Hinweis): Einlegearbeit, weitere Bearbeitungen (ops), Fräs-Profile, Stege mit der Maus setzen.
+//! ✎/＋ an den Listen öffnen die Seite „Bibliothek“ (in der App ein eigenes Fenster). Nichts hier geht an die Maschine.
+use crate::edit::Editor;
+use crate::gcode::Job;
+use crate::libdata::{self, Kind, Libs};
+use crate::natstore::Store;
+use crate::settings::{self, Settings};
+use crate::texts::Texts;
+use crate::theme::{self, Btn, Slot, W};
+use crate::theme::{ACCENT, ACCENT_GLOW, BG_INPUT, BG_PANEL2, BORDER, MUTED, TEXT, WARNING};
+use crate::{editcmd, editcmd2, jsmath, millmode, onionskin, pathops, shapes, App};
+use eframe::egui::{self, pos2, vec2, Align, Align2, Layout, Rect, RichText, Sense, Stroke, StrokeKind, Vec2};
+use serde_json::{json, Value};
+use std::cell::RefCell;
+use std::collections::BTreeSet;
+use std::time::{Duration, Instant};
+
+// ------------------------------------------------------------------ Grenzen der App (trochoid.ts, fluting.ts, millLead.ts, onionSkin.ts)
+
+const TRO_W: (f64, f64, f64) = (160.0, 120.0, 200.0);
+const TRO_STEP: (f64, f64, f64) = (10.0, 2.0, 40.0);
+const FLUTE_IN: f64 = 20.0;
+const FLUTE_OUT: f64 = 20.0;
+const FLUTE_MAX: f64 = 5000.0;
+const LEAD_DEFAULT_LEN: f64 = 3.0;
+const LEAD_MIN: f64 = 0.1;
+const LEAD_MAX: f64 = 50.0;
+const SKIN_DEFAULT: f64 = 0.3;
+const SKIN_MIN: f64 = 0.05;
+const SKIN_MAX: f64 = 3.0;
+const SKIN_FEED_MIN: f64 = 10.0;
+/// Enden gelten als verbunden bis 0,05 mm (JOIN_TOL in offsetModes.ts)
+const JOIN_TOL_MM: f64 = 0.05;
+/// Bearbeitung der Plasma-Formen (PLASMA_OPS)
+const PLASMA_OPS: [&str; 4] = ["auto", "cut", "spot", "skip"];
+/// Einstellungen der App höchstens so oft neu lesen (Bibliothek oder App können sie ändern)
+const RELOAD: Duration = Duration::from_millis(1500);
+/// Felder der Seite, die die App beim Rechnen liest (cam.ts)
+pub const DEPTH_FIELD: &str = "dim-depth";
+pub const POCKET_FIELD: &str = "dim-pocket-strategy";
+
+// ------------------------------------------------------------------ Zahlen wie in JavaScript
+
+/// `parseFloat(text)`: führende Zahl, sonst NaN
+pub fn parse_float(s: &str) -> f64 {
+    let t = s.trim_start();
+    let b = t.as_bytes();
+    let mut i = 0;
+    if i < b.len() && (b[i] == b'+' || b[i] == b'-') {
+        i += 1;
+    }
+    if t[i..].starts_with("Infinity") {
+        return if t.starts_with('-') { f64::NEG_INFINITY } else { f64::INFINITY };
+    }
+    let digits = |i: &mut usize| {
+        let s = *i;
+        while *i < b.len() && b[*i].is_ascii_digit() {
+            *i += 1;
+        }
+        *i > s
+    };
+    let mut any = digits(&mut i);
+    if i < b.len() && b[i] == b'.' {
+        let mut j = i + 1;
+        if digits(&mut j) || any {
+            any = true;
+            i = j;
+        }
+    }
+    if !any {
+        return f64::NAN;
+    }
+    if i < b.len() && (b[i] == b'e' || b[i] == b'E') {
+        let mut j = i + 1;
+        if j < b.len() && (b[j] == b'+' || b[j] == b'-') {
+            j += 1;
+        }
+        if digits(&mut j) {
+            i = j;
+        }
+    }
+    t[..i].parse().unwrap_or(f64::NAN)
+}
+
+/// Zahl wie in JSON aus JavaScript (2 statt 2.0, -0 wird 0)
+pub fn jn(v: f64) -> Value {
+    if v == 0.0 {
+        return json!(0);
+    }
+    if v.fract() == 0.0 && v.abs() < 9.0e15 {
+        return json!(v as i64);
+    }
+    json!(v)
+}
+fn clamp(lo: f64, hi: f64, v: f64) -> f64 {
+    lo.max(hi.min(v))
+}
+/// `Number.isFinite(v) ? clamp : d` (propin.rs `between`)
+fn between(v: f64, d: f64, lo: f64, hi: f64) -> Value {
+    jn(if v.is_finite() { clamp(lo, hi, v) } else { d })
+}
+/// `String(v)` einer Zahl
+fn js(v: f64) -> String {
+    jsmath::js_num(v)
+}
+fn num_of(v: Option<&Value>) -> Option<f64> {
+    v.and_then(Value::as_f64)
+}
+fn put(s: &mut Value, k: &str, v: Value) {
+    if let Some(o) = s.as_object_mut() {
+        o.insert(k.to_string(), v);
+    }
+}
+fn del(s: &mut Value, k: &str) {
+    if let Some(o) = s.as_object_mut() {
+        o.shift_remove(k);
+    }
+}
+fn sel_mut<'a, 'b>(shapes: &'a mut [Value], sel: &'b BTreeSet<usize>) -> impl Iterator<Item = &'a mut Value> + use<'a, 'b> {
+    shapes.iter_mut().enumerate().filter(|(i, _)| sel.contains(i)).map(|(_, s)| s)
+}
+
+// ------------------------------------------------------------------ Werte an die Formen (wie propin.rs, toolpkw.rs, laserw.rs, plasmaw.rs)
+
+/// Ein Feld der Seite als Text, wie das Fenster es hält
+#[derive(Clone, Debug, PartialEq)]
+pub struct Fields {
+    pub depth: String,
+    pub start_kind: String,
+    pub start_mm: String,
+    pub finish: String,
+    pub mill_dir: String,
+    pub lead_in: bool,
+    pub lead_out: bool,
+    pub lead_type: String,
+    pub lead_len: String,
+    pub tro: bool,
+    pub tro_w: String,
+    pub tro_step: String,
+    pub tro_down: String,
+    pub flute: bool,
+    pub flute_in: String,
+    pub flute_start: String,
+    pub flute_out: String,
+    pub flute_end: String,
+    pub flute_linear: bool,
+    pub tab_mode: String,
+    pub tab_n: String,
+    pub tab_w: String,
+    pub tab_h: String,
+    pub skin_on: bool,
+    pub skin_h: String,
+    pub skin_cut: bool,
+    pub skin_feed: String,
+}
+
+impl Default for Fields {
+    /// Startwerte der Felder in der Vorlage (rightpanel.rs)
+    fn default() -> Self {
+        Fields {
+            depth: "-2.0".into(),
+            start_kind: String::new(),
+            start_mm: "2".into(),
+            finish: "0".into(),
+            mill_dir: String::new(),
+            lead_in: false,
+            lead_out: false,
+            lead_type: "arc".into(),
+            lead_len: "3".into(),
+            tro: false,
+            tro_w: js(TRO_W.0),
+            tro_step: js(TRO_STEP.0),
+            tro_down: String::new(),
+            flute: false,
+            flute_in: js(FLUTE_IN),
+            flute_start: "0".into(),
+            flute_out: js(FLUTE_OUT),
+            flute_end: "0".into(),
+            flute_linear: false,
+            tab_mode: "auto".into(),
+            tab_n: "0".into(),
+            tab_w: "5".into(),
+            tab_h: "1.5".into(),
+            skin_on: false,
+            skin_h: js(SKIN_DEFAULT),
+            skin_cut: false,
+            skin_feed: String::new(),
+        }
+    }
+}
+
+/// Welches Feld übernommen wird (wie die ids in propin.rs)
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Edit {
+    Depth,
+    Start,
+    Finish,
+    MillDir,
+    Lead,
+    Tro,
+    Flute,
+    TabN,
+    TabW,
+    TabH,
+    TabMode,
+    Skin,
+    /// Dicke der Zwiebelhaut getippt (0 = keine Haut)
+    SkinH,
+}
+
+fn tro_fits(s: &Value) -> bool {
+    let m = s.get("millingMode").and_then(Value::as_str).filter(|m| !m.is_empty()).unwrap_or("outside");
+    let ty = s.get("type").and_then(Value::as_str).unwrap_or("");
+    (m == "outside" || m == "inside") && (ty == "circle" || (ty == "polyline" && s.get("closed") == Some(&Value::Bool(true))))
+}
+fn flute_fits(s: &Value) -> bool {
+    if s.get("millingMode").and_then(Value::as_str).filter(|m| !m.is_empty()).unwrap_or("outside") != "on-line" {
+        return false;
+    }
+    let ty = s.get("type").and_then(Value::as_str).unwrap_or("");
+    ty == "line" || ty == "arc" || (ty == "polyline" && !shapes::truthy(s.get("closed")) && s.get("points").and_then(Value::as_array).is_some_and(|p| p.len() >= 2))
+}
+/// Zahl im Bereich, sonst d (troSettings / fluteSettings: `typeof v === "number"`)
+fn cnum(v: Option<&Value>, d: f64, lo: f64, hi: f64) -> f64 {
+    num_of(v).filter(|x| x.is_finite()).map_or(d, |x| clamp(lo, hi, x))
+}
+
+/// Feld `e` an die ausgewählten Formen (Werte aus `f`), wie apply/start/lead/tro/flute/skin/tab_mode in propin.rs.
+/// false = nichts zu tun (z. B. keine Zahl)
+pub fn apply(shapes: &mut [Value], sel: &BTreeSet<usize>, f: &Fields, e: Edit) -> bool {
+    if sel.is_empty() {
+        return false;
+    }
+    let field = |t: &str| parse_float(t);
+    match e {
+        Edit::Depth => {
+            let v = field(&f.depth);
+            if !v.is_finite() {
+                return false;
+            }
+            for s in sel_mut(shapes, sel) {
+                put(s, "millingDepth", jn(v));
+            }
+        }
+        Edit::Finish => {
+            let v = field(&f.finish);
+            if !v.is_finite() {
+                return false;
+            }
+            let a = clamp(0.0, 5.0, v);
+            for s in sel_mut(shapes, sel) {
+                if a > 0.0 {
+                    put(s, "finishAllow", jn(a));
+                } else {
+                    del(s, "finishAllow");
+                }
+            }
+        }
+        Edit::Start => {
+            let mm = field(&f.start_mm);
+            let mm = if mm > 0.0 && mm.is_finite() { clamp(0.05, 500.0, mm) } else { 2.0 };
+            for s in sel_mut(shapes, sel) {
+                match f.start_kind.as_str() {
+                    "pocket" => put(s, "millStart", json!("pocket")),
+                    "own" => put(s, "millStart", jn(mm)),
+                    _ => del(s, "millStart"),
+                }
+            }
+        }
+        Edit::MillDir => {
+            let v = crate::inputs::clean_mill_dir(&json!(f.mill_dir));
+            for s in sel_mut(shapes, sel) {
+                if v.is_empty() {
+                    del(s, "millDir");
+                } else {
+                    put(s, "millDir", json!(v));
+                }
+            }
+        }
+        Edit::Lead => {
+            let ty = if f.lead_type == "line" { "line" } else { "arc" };
+            let n = field(&f.lead_len);
+            let l = if n.is_finite() && n > 0.0 { clamp(LEAD_MIN, LEAD_MAX, n) } else { LEAD_DEFAULT_LEN };
+            for s in sel_mut(shapes, sel) {
+                if f.lead_in {
+                    put(s, "leadIn", json!(true));
+                } else {
+                    del(s, "leadIn");
+                }
+                if f.lead_out {
+                    put(s, "leadOut", json!(true));
+                } else {
+                    del(s, "leadOut");
+                }
+                if shapes::truthy(s.get("leadIn")) || shapes::truthy(s.get("leadOut")) {
+                    put(s, "leadType", json!(ty));
+                    put(s, "leadLen", jn(l));
+                } else {
+                    del(s, "leadType");
+                    del(s, "leadLen");
+                }
+            }
+        }
+        Edit::Tro => {
+            let down = field(&f.tro_down);
+            for s in sel_mut(shapes, sel) {
+                for k in ["tro", "troW", "troStep", "troDown"] {
+                    del(s, k);
+                }
+                if !f.tro || !tro_fits(s) {
+                    continue;
+                }
+                put(s, "tro", json!(true));
+                put(s, "troW", between(field(&f.tro_w), TRO_W.0, TRO_W.1, TRO_W.2));
+                put(s, "troStep", between(field(&f.tro_step), TRO_STEP.0, TRO_STEP.1, TRO_STEP.2));
+                if down > 0.0 {
+                    put(s, "troDown", between(down, 1.0, 0.05, 200.0));
+                }
+            }
+        }
+        Edit::Flute => {
+            for s in sel_mut(shapes, sel) {
+                for k in ["flute", "fluteIn", "fluteOut", "fluteStart", "fluteEnd", "fluteEase"] {
+                    del(s, k);
+                }
+                if !f.flute || !flute_fits(s) {
+                    continue;
+                }
+                put(s, "flute", json!(true));
+                put(s, "fluteIn", between(field(&f.flute_in), FLUTE_IN, 0.0, FLUTE_MAX));
+                put(s, "fluteOut", between(field(&f.flute_out), FLUTE_OUT, 0.0, FLUTE_MAX));
+                put(s, "fluteStart", between(field(&f.flute_start), 0.0, 0.0, 100.0));
+                put(s, "fluteEnd", between(field(&f.flute_end), 0.0, 0.0, 100.0));
+                if f.flute_linear {
+                    put(s, "fluteEase", json!("linear"));
+                }
+            }
+        }
+        Edit::TabN | Edit::TabW | Edit::TabH => {
+            // das bearbeitete Feld muss eine Zahl sein (sonst nur die Anzeige neu)
+            let own = match e {
+                Edit::TabN => &f.tab_n,
+                Edit::TabW => &f.tab_w,
+                _ => &f.tab_h,
+            };
+            if !field(own).is_finite() {
+                return false;
+            }
+            let v = |t: &str, d: f64| {
+                let x = field(t);
+                if x.is_finite() && x >= 0.0 {
+                    x
+                } else {
+                    d
+                }
+            };
+            let (n, l, h) = (jsmath::js_round(v(&f.tab_n, 0.0)), v(&f.tab_w, 5.0), v(&f.tab_h, 1.5));
+            for s in sel_mut(shapes, sel) {
+                put(s, "tabLen", jn(l));
+                put(s, "tabH", jn(h));
+                // eine neue Anzahl heißt: wieder automatisch verteilen
+                if e == Edit::TabN {
+                    put(s, "tabN", jn(n));
+                    put(s, "tabMode", json!("auto"));
+                } else if s.get("tabMode") != Some(&json!("manual")) {
+                    put(s, "tabN", jn(n));
+                }
+            }
+        }
+        Edit::TabMode => {
+            for s in sel_mut(shapes, sel) {
+                if f.tab_mode == "manual" && s.get("tabMode") != Some(&json!("manual")) {
+                    // Math.round(Number(s.tabN) || 0), dann autoFractions(n) (tabs.ts)
+                    let v = crate::jobtext::js_number(s.get("tabN"));
+                    let n = jsmath::js_round(if v.is_nan() || v == 0.0 { 0.0 } else { v });
+                    let pts: Vec<Value> = if n > 0.0 && n.is_finite() { (0..n as usize).map(|k| jn((k as f64 + 0.5) / n)).collect() } else { vec![] };
+                    put(s, "tabPts", Value::Array(pts));
+                }
+                put(s, "tabMode", json!(f.tab_mode));
+                if !(crate::jobtext::js_number(s.get("tabLen")) > 0.0) {
+                    let v = field(&f.tab_w);
+                    put(s, "tabLen", jn(if v.is_nan() || v == 0.0 { 5.0 } else { v }));
+                }
+                if !(crate::jobtext::js_number(s.get("tabH")) > 0.0) {
+                    let v = field(&f.tab_h);
+                    put(s, "tabH", jn(if v.is_nan() || v == 0.0 { 1.5 } else { v }));
+                }
+            }
+        }
+        Edit::Skin | Edit::SkinH => {
+            let h = field(&f.skin_h);
+            let on = f.skin_on && (e != Edit::SkinH || h > 0.0);
+            let thick = if h > 0.0 { clamp(SKIN_MIN, SKIN_MAX, h) } else { SKIN_DEFAULT };
+            let feed = field(&f.skin_feed);
+            let list: Vec<Value> = sel.iter().filter_map(|&i| shapes.get(i).cloned()).collect();
+            let facts = onionskin::call(&[json!("facts"), Value::Array(list)]);
+            for (k, s) in sel_mut(shapes, sel).enumerate() {
+                let fits = facts.get(k).and_then(|x| x.get("fits")) == Some(&Value::Bool(true));
+                if !on || !fits {
+                    for key in ["skinH", "skinCut", "skinFeed"] {
+                        del(s, key);
+                    }
+                    continue;
+                }
+                put(s, "skinH", jn(thick));
+                if f.skin_cut {
+                    put(s, "skinCut", json!(true));
+                } else {
+                    del(s, "skinCut");
+                }
+                if shapes::truthy(s.get("skinCut")) && feed > 0.0 {
+                    put(s, "skinFeed", jn(SKIN_FEED_MIN.max(feed)));
+                } else {
+                    del(s, "skinFeed");
+                }
+            }
+        }
+    }
+    true
+}
+
+/// Felder nach der Auswahl (update in propin.rs): die erste ausgewählte Form zeigt ihre Werte; `focused` bleibt stehen
+pub fn update(f: &mut Fields, sel: &[&Value], focused: &dyn Fn(&str) -> bool) {
+    let Some(s0) = sel.first() else { return };
+    let set = |name: &str, slot: &mut String, v: String| {
+        if !focused(name) {
+            *slot = v;
+        }
+    };
+    if let Some(d) = num_of(s0.get("millingDepth")) {
+        set("depth", &mut f.depth, js(d));
+    }
+    let start = s0.get("millStart");
+    let own = num_of(start).filter(|n| *n > 0.0);
+    f.start_kind = if own.is_some() { "own".into() } else if start == Some(&json!("pocket")) { "pocket".into() } else { String::new() };
+    if let Some(n) = own {
+        set("start_mm", &mut f.start_mm, js(n));
+    }
+    let fin = num_of(s0.get("finishAllow")).filter(|v| *v > 0.0);
+    set("finish", &mut f.finish, fin.map_or("0".into(), js));
+    f.mill_dir = crate::inputs::clean_mill_dir(s0.get("millDir").filter(|v| v.is_string()).unwrap_or(&Value::Null)).to_string();
+    // leadOptions
+    let has = shapes::truthy(s0.get("leadIn")) && s0.get("leadIn") == Some(&json!(true)) || s0.get("leadOut") == Some(&json!(true));
+    f.lead_in = has && s0.get("leadIn") == Some(&json!(true));
+    f.lead_out = has && s0.get("leadOut") == Some(&json!(true));
+    if has {
+        f.lead_type = if s0.get("leadType") == Some(&json!("line")) { "line".into() } else { "arc".into() };
+        let n = crate::jobtext::js_number(s0.get("leadLen"));
+        set("lead_len", &mut f.lead_len, js(if n.is_finite() && n > 0.0 { clamp(LEAD_MIN, LEAD_MAX, n) } else { LEAD_DEFAULT_LEN }));
+    }
+    // Trochoidal und Flöte: die erste passende Form, die es an hat
+    let tro = sel.iter().find(|s| tro_fits(s) && s.get("tro") == Some(&json!(true)));
+    f.tro = tro.is_some();
+    if let Some(t) = tro {
+        set("tro_w", &mut f.tro_w, js(cnum(t.get("troW"), TRO_W.0, TRO_W.1, TRO_W.2)));
+        set("tro_step", &mut f.tro_step, js(cnum(t.get("troStep"), TRO_STEP.0, TRO_STEP.1, TRO_STEP.2)));
+        let d = cnum(t.get("troDown"), 0.0, 0.0, 200.0);
+        set("tro_down", &mut f.tro_down, if d > 0.0 { js(d) } else { String::new() });
+    }
+    let fl = sel.iter().find(|s| flute_fits(s) && s.get("flute") == Some(&json!(true)));
+    f.flute = fl.is_some();
+    if let Some(t) = fl {
+        set("flute_in", &mut f.flute_in, js(cnum(t.get("fluteIn"), FLUTE_IN, 0.0, FLUTE_MAX)));
+        set("flute_out", &mut f.flute_out, js(cnum(t.get("fluteOut"), FLUTE_OUT, 0.0, FLUTE_MAX)));
+        set("flute_start", &mut f.flute_start, js(cnum(t.get("fluteStart"), 0.0, 0.0, 100.0)));
+        set("flute_end", &mut f.flute_end, js(cnum(t.get("fluteEnd"), 0.0, 0.0, 100.0)));
+        f.flute_linear = t.get("fluteEase") == Some(&json!("linear"));
+    }
+    // Haltestege der ersten Form (ohne eigene Werte: keine Stege, Länge/Höhe bleiben stehen)
+    let manual = s0.get("tabMode") == Some(&json!("manual"));
+    let n = if manual { Some(s0.get("tabPts").and_then(Value::as_array).map_or(0, Vec::len) as f64) } else { Some(num_of(s0.get("tabN")).unwrap_or(0.0)).filter(|_| s0.get("tabN").is_none_or(|v| v.is_number() || v.is_null())) };
+    if let Some(n) = n {
+        set("tab_n", &mut f.tab_n, js(n));
+    }
+    if let Some(v) = num_of(s0.get("tabLen")) {
+        set("tab_w", &mut f.tab_w, js(v));
+    }
+    if let Some(v) = num_of(s0.get("tabH")) {
+        set("tab_h", &mut f.tab_h, js(v));
+    }
+    f.tab_mode = if manual { "manual".into() } else { "auto".into() };
+    // Zwiebelhaut: die erste Form der Auswahl, die eine hat
+    let list: Vec<Value> = sel.iter().map(|s| (*s).clone()).collect();
+    let facts = onionskin::call(&[json!("facts"), Value::Array(list)]);
+    let sk = facts.as_array().and_then(|a| a.iter().find(|x| x["fits"] == json!(true) && x["settings"].is_object())).map(|x| x["settings"].clone());
+    f.skin_on = sk.is_some();
+    if let Some(s) = &sk {
+        set("skin_h", &mut f.skin_h, js(s["h"].as_f64().unwrap_or(SKIN_DEFAULT)));
+    } else if !(parse_float(&f.skin_h) > 0.0) {
+        set("skin_h", &mut f.skin_h, js(SKIN_DEFAULT));
+    }
+    f.skin_cut = sk.as_ref().is_some_and(|s| s["cut"] == json!(true));
+    let feed = sk.as_ref().and_then(|s| s["feed"].as_f64()).unwrap_or(0.0);
+    set("skin_feed", &mut f.skin_feed, if f.skin_cut && feed > 0.0 { js(feed) } else { String::new() });
+}
+
+/// Passt die Zwiebelhaut an irgendeine Form der Auswahl? (sonst ist das Häkchen gesperrt)
+fn skin_fits_any(sel: &[&Value]) -> bool {
+    let list: Vec<Value> = sel.iter().map(|s| (*s).clone()).collect();
+    onionskin::call(&[json!("facts"), Value::Array(list)]).as_array().is_some_and(|a| a.iter().any(|x| x["fits"] == json!(true)))
+}
+
+/// Werkzeug (toolId), Restmaterial (restToolId), Ebene, Schnitt: `None` = Feld weg
+pub fn set_id(shapes: &mut [Value], sel: &BTreeSet<usize>, key: &str, v: Option<&str>) {
+    for s in sel_mut(shapes, sel) {
+        match v {
+            Some(id) => put(s, key, json!(id)),
+            None => del(s, key),
+        }
+    }
+}
+
+/// Bearbeitung der Plasma-Formen: „auto“ = keine Angabe
+pub fn set_plasma_op(shapes: &mut [Value], sel: &BTreeSet<usize>, v: &str) -> bool {
+    if sel.is_empty() || !PLASMA_OPS.contains(&v) {
+        return false;
+    }
+    set_id(shapes, sel, "plasmaOp", (v != "auto").then_some(v));
+    true
+}
+
+/// Bahn-Korrektur wie die Knöpfe in offsetModes.ts (mode: part, hole, engrave, pocket, vcarve, drill, face).
+/// Offene Linien, deren Enden sich treffen, werden vorher zu einer Kontur verbunden. Gibt die Meldungen zurück
+pub fn path_mode(shapes: &mut Vec<Value>, sel: &mut BTreeSet<usize>, seed: &mut u64, mode: &str, tx: &Texts) -> Vec<String> {
+    let mut log = vec![];
+    let mut list: Vec<Value> = sel.iter().filter_map(|&i| shapes.get(i).cloned()).collect();
+    if list.is_empty() {
+        log.push(tx.t("mode.selectFirst"));
+        return log;
+    }
+    let open: Vec<Value> = list.iter().filter(|s| !shapes::is_closed_shape(s)).cloned().collect();
+    if mode != "engrave" && mode != "drill" && mode != "face" && !open.is_empty() {
+        let items: Vec<Vec<crate::trim::Pt>> = open.iter().map(|s| editcmd::first_path(s).map(|p| editcmd::tpts(&p.pts)).unwrap_or_default()).collect();
+        let sum = pathops::join_chains(&items, JOIN_TOL_MM * crate::project::MM_TO_PX, false);
+        let pick = |e: &Value| -> Vec<Value> { e["from"].as_array().map(|a| a.iter().filter_map(Value::as_u64).filter_map(|i| open.get(i as usize).cloned()).collect()).unwrap_or_default() };
+        let joined: Vec<(Vec<shapes::Pt>, Vec<Value>)> = sum["closed"]
+            .as_array()
+            .map(|a| a.iter().map(|c| (c["pts"].as_array().map(|p| p.iter().map(|q| shapes::Pt { x: shapes::num(q, "x"), y: shapes::num(q, "y") }).collect()).unwrap_or_default(), pick(c))).collect())
+            .unwrap_or_default();
+        let left: Vec<Value> = sum["left"].as_array().map(|a| a.iter().flat_map(|l| pick(l)).collect()).unwrap_or_default();
+        if !joined.is_empty() {
+            let gone: Vec<Value> = joined.iter().flat_map(|(_, f)| f.iter().map(|s| s["id"].clone())).collect();
+            let made = editcmd2::replace_with_joined(shapes, seed, &joined);
+            list.retain(|s| !gone.contains(&s["id"]));
+            list.extend(made.iter().cloned());
+            let ids: Vec<Value> = list.iter().map(|s| s["id"].clone()).collect();
+            editcmd::select_ids(shapes, sel, &ids);
+            let distinct: BTreeSet<String> = gone.iter().map(|g| g.to_string()).collect();
+            log.push(tx.tv("mode.joined", &[("n", distinct.len().to_string()), ("k", made.len().to_string())]));
+        }
+        let on_line = left.iter().filter(|s| mode == "pocket" || mode == "vcarve" || s["type"] != "arc").count();
+        if on_line > 0 {
+            log.push(tx.tv("mode.openLeft", &[("n", on_line.to_string())]));
+        }
+    }
+    // welche Bahn jede Form bekommt, sagt millmode.rs (wie im Fenster)
+    // dem Fenster gehen nur diese Felder mit (offsetModes.ts)
+    let slim: Vec<Value> = list
+        .iter()
+        .map(|s| {
+            let mut o = serde_json::Map::new();
+            for k in ["type", "closed", "points", "x", "y", "w", "h", "midX", "midY"] {
+                if let Some(v) = s.get(k).filter(|v| !v.is_null()) {
+                    o.insert(k.into(), v.clone());
+                }
+            }
+            Value::Object(o)
+        })
+        .collect();
+    let modes = millmode::run(&json!({ "mode": mode, "shapes": slim })).unwrap_or(Value::Null);
+    let Some(modes) = modes.as_array().filter(|m| m.len() == list.len()) else { return log };
+    let ids: Vec<Value> = list.iter().map(|s| s["id"].clone()).collect();
+    for (id, m) in ids.iter().zip(modes) {
+        let Some(m) = m.as_str() else { continue };
+        if let Some(s) = shapes.iter_mut().find(|s| s["id"] == *id) {
+            put(s, "millingMode", json!(m));
+            if m == "vcarve" {
+                del(s, "vStart");
+            }
+        }
+    }
+    if mode == "drill" {
+        let n = list.iter().filter(|s| !shapes::is_closed_shape(s)).count();
+        if n > 0 {
+            log.push(tx.tv("mode.drillOpen", &[("n", n.to_string())]));
+        }
+    }
+    log.push(tx.tv("mode.applied", &[("n", list.len().to_string()), ("mode", tx.t(&format!("mode.{mode}")))]));
+    log
+}
+
+/// Bahn-Art an der Form → Name des Knopfs in der App
+fn button_of(mode: &str) -> &str {
+    match mode {
+        "outside" => "part",
+        "inside" => "hole",
+        "on-line" => "engrave",
+        m => m,
+    }
+}
+
+// ------------------------------------------------------------------ Zustand der Seite
+
+/// Listen wie nach dem Öffnen (mit denen der Projektdatei), gelesen höchstens alle RELOAD
+struct Cache {
+    at: Instant,
+    settings: Settings,
+    tools: Vec<Value>,
+    tool: Option<usize>,
+    layers: Vec<Value>,
+    layer: Option<usize>,
+    cuts: Vec<Value>,
+    cut: Option<usize>,
+}
+
+#[derive(Default)]
+struct Panel {
+    f: Fields,
+    cache: Option<Cache>,
+    /// Kennung des Projekt-Stands, für den die Listen gelten
+    project_sig: usize,
+}
+
+thread_local! {
+    static PANEL: RefCell<Panel> = RefCell::new(Panel::default());
+}
+
+fn take() -> Panel {
+    PANEL.with(|p| std::mem::take(&mut *p.borrow_mut()))
+}
+fn give(p: Panel) {
+    PANEL.with(|x| *x.borrow_mut() = p);
+}
+
+/// Einstellungen der App neu lesen lassen (nach eigenen Änderungen)
+pub fn reload() {
+    PANEL.with(|p| p.borrow_mut().cache = None);
+}
+
+/// Werte in die Datei des Probestücks (nie in die der App) und neu lesen
+pub(crate) fn store_keys(app: &mut App, pairs: &[(&str, String)]) {
+    let mut own = Store::load();
+    for (k, v) in pairs {
+        own.set(k, v.clone());
+    }
+    if let Err(e) = own.save() {
+        app.log(app.tx.tv("nat.lib.saveErr", &[("e", e)]));
+    }
+    reload();
+    app.lib.forget_cache();
+}
+
+/// Text des Werkzeugs für Listen: "T1 · Ø3 · Name" (toolLabel)
+fn tool_label(tools: &[Value], i: usize) -> String {
+    let t = &tools[i];
+    format!("T{} · Ø{} · {}", i + 1, libdata::fmt(libdata::num(t, "diameter")), libdata::text(t, "name"))
+}
+/// Farbe des Werkzeugs nach Nummer (toolColor)
+fn tool_color(i: usize) -> egui::Color32 {
+    const C: [&str; 8] = ["#ff9f43", "#c084fc", "#f472b6", "#a3e635", "#e2b882", "#94a3b8", "#818cf8", "#fda4af"];
+    crate::libtab::hex(C[i % C.len()])
+}
+/// toolInfo der App: „Art · n Schneiden[ · Winkel] · Ø d mm · z mm/Durchgang · F · S“
+fn tool_info(t: &Value, tx: &Texts) -> String {
+    let ty = libdata::text(t, "type");
+    let f = |k: &str| libdata::fmt(libdata::num(t, k));
+    let mut s = format!("{} · {}", tx.t(&format!("tl.type.{ty}")), tx.tv("tl.flutesN", &[("n", js(libdata::num(t, "flutes")))]));
+    if ["vbit", "chamfer", "countersink", "spotdrill", "taper"].contains(&ty) {
+        s.push_str(&format!(" · {}°", f("angle")));
+    }
+    if ty == "taper" {
+        s.push_str(&format!(" · R{}", libdata::fmt(libdata::num(t, "tipDia") / 2.0)));
+    }
+    if ty == "threadmill" {
+        if t.get("threadSingle") == Some(&json!(true)) {
+            s.push_str(&format!(" · {}", tx.t("tl.single")));
+        } else {
+            let p = libdata::num(t, "pitch");
+            s.push_str(&format!(" · P{}", libdata::fmt(if p != 0.0 { p } else { 1.0 })));
+        }
+    }
+    s + " · " + &tx.tv("tool.info", &[("d", f("diameter")), ("z", f("stepZ")), ("f", js(libdata::num(t, "feedrate"))), ("s", js(libdata::num(t, "rpm")))])
+}
+
+// ------------------------------------------------------------------ Bausteine
+
+fn label(ui: &mut egui::Ui, text: &str, tip: &str) {
+    let r = ui.label(RichText::new(text).font(theme::font(9.8, W::Regular)).color(MUTED));
+    if !tip.is_empty() {
+        r.on_hover_text(tip);
+    }
+}
+/// Zeile „Name ……… Feld“ wie .prop-row
+fn row<R>(ui: &mut egui::Ui, text: &str, tip: &str, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    ui.horizontal(|ui| {
+        label(ui, text, tip);
+        ui.with_layout(Layout::right_to_left(Align::Center), add).inner
+    })
+    .inner
+}
+fn field_id(name: &str) -> egui::Id {
+    egui::Id::unique(("rp-panel-field", name))
+}
+fn focused(ui: &egui::Ui, name: &str) -> bool {
+    ui.memory(|m| m.has_focus(field_id(name)))
+}
+/// Textfeld; true = übernehmen (Enter oder Feld verlassen, nicht mit Escape)
+fn text_in(ui: &mut egui::Ui, name: &str, buf: &mut String, width: f32, enabled: bool, hint: &str) -> bool {
+    let te = egui::TextEdit::singleline(buf).id(field_id(name)).desired_width(width).font(theme::font(10.0, W::Regular)).margin(vec2(5.0, 3.0)).hint_text(hint);
+    let r = ui.add_enabled(enabled, te);
+    r.lost_focus() && !ui.input(|i| i.key_pressed(egui::Key::Escape))
+}
+/// Auswahlliste; gibt den neuen Wert zurück
+fn combo(ui: &mut egui::Ui, name: &str, cur: &str, opts: &[(String, String)], width: f32, enabled: bool) -> Option<String> {
+    let shown = opts.iter().find(|o| o.0 == cur).map(|o| o.1.clone()).unwrap_or_default();
+    let mut v = cur.to_string();
+    ui.add_enabled_ui(enabled, |ui| {
+        egui::ComboBox::from_id_salt(("rp-panel-combo", name)).width(width).selected_text(shown).show_ui(ui, |ui| {
+            for (val, text) in opts {
+                ui.selectable_value(&mut v, val.clone(), text);
+            }
+        });
+    });
+    (v != cur).then_some(v)
+}
+
+impl App {
+    fn rp_selected(&self) -> Vec<&Value> {
+        self.ed.selected(&self.project)
+    }
+
+    /// Listen (Werkzeuge, Ebenen, Schnitte) wie nach dem Öffnen; neu gelesen nach RELOAD oder wenn sich das Projekt änderte
+    fn rp_cache(&self, p: &mut Panel) {
+        let sig = self.project.data.get("tools").map_or(0, |v| v.to_string().len()) ^ self.project.active ^ (self.ed.pos << 8);
+        let fresh = p.cache.as_ref().is_some_and(|c| c.at.elapsed() < RELOAD) && p.project_sig == sig;
+        if fresh {
+            return;
+        }
+        let settings = Settings::load();
+        let l = Job { project: &self.project, settings: &settings, tx: &self.tx, grbl: None }.libraries();
+        p.project_sig = sig;
+        p.cache = Some(Cache { at: Instant::now(), tools: l.tools, tool: l.tool, layers: l.layers, layer: l.layer, cuts: l.cuts, cut: l.cut, settings });
+    }
+
+    /// Änderung an der Auswahl als ein Schritt, danach neu zeichnen
+    fn rp_change(&mut self, f: impl FnOnce(&mut Vec<Value>, &mut BTreeSet<usize>, &mut u64)) {
+        Editor::change(&mut self.ed, &mut self.project, f);
+        self.refresh(false);
+    }
+
+    /// Oben im Reiter (vor den Eigenschaften): Laser-Ebenen bzw. Plasma-Schnitte
+    pub(crate) fn rp_object_top(&mut self, ui: &mut egui::Ui) {
+        let mode = self.project.bed_mode(self.project.active).to_string();
+        if mode != "laser" && mode != "plasma" {
+            return;
+        }
+        let mut p = take();
+        self.rp_cache(&mut p);
+        self.rp_list(ui, &mut p, if mode == "laser" { Kind::Laser } else { Kind::Plasma });
+        give(p);
+    }
+
+    /// Ohne Auswahl, Fräse: Werkzeug (Standard) und Frästiefe/Starthöhe wie in der App
+    pub(crate) fn rp_object_nosel(&mut self, ui: &mut egui::Ui) {
+        if self.project.bed_mode(self.project.active) != "mill" {
+            return;
+        }
+        let mut p = take();
+        self.rp_cache(&mut p);
+        self.rp_tool_picker(ui, &mut p);
+        self.rp_mill_params(ui, &mut p, false);
+        give(p);
+    }
+
+    /// Mit Auswahl (nach den Eigenschaften): Werkzeug, Bahn-Korrektur und Fräs-Werte bzw. die Plasma-Knöpfe
+    pub(crate) fn rp_object_cam(&mut self, ui: &mut egui::Ui) {
+        let mode = self.project.bed_mode(self.project.active).to_string();
+        if mode != "mill" && mode != "plasma" && mode != "laser" {
+            ui.add_space(8.0);
+            self.note_box(ui, &self.tx.t("nat.notYet"));
+            return;
+        }
+        let mut p = take();
+        self.rp_cache(&mut p);
+        if mode == "mill" {
+            self.rp_tool_picker(ui, &mut p);
+        }
+        if mode != "laser" {
+            self.rp_path_modes(ui, mode == "mill");
+        }
+        if mode == "plasma" {
+            self.rp_plasma_op(ui);
+        }
+        if mode == "mill" {
+            self.rp_mill_params(ui, &mut p, true);
+        }
+        give(p);
+    }
+
+    // -------------------------------------------------------------- Werkzeug (toolpkw.rs)
+
+    fn rp_tool_picker(&mut self, ui: &mut egui::Ui, p: &mut Panel) {
+        let Some(c) = &p.cache else { return };
+        theme::section(ui, &self.tx.t("tool.section"));
+        let tools = c.tools.clone();
+        let def = c.tool.filter(|&i| i < tools.len());
+        let sel = self.rp_selected();
+        let pos = |id: Option<&Value>| id.and_then(Value::as_str).and_then(|id| tools.iter().position(|t| libdata::id_of(t) == id));
+        const DEFAULT: &str = "__default__";
+        const MIXED: &str = "__mixed__";
+        let mut opts: Vec<(String, String)> = vec![];
+        let (value, shown) = if !sel.is_empty() {
+            let own: BTreeSet<Option<usize>> = sel.iter().map(|s| pos(s.get("toolId"))).collect();
+            let (v, sh) = if own.len() > 1 {
+                (MIXED.to_string(), None)
+            } else {
+                match own.into_iter().next().flatten() {
+                    Some(i) => (libdata::id_of(&tools[i]).to_string(), Some(i)),
+                    None => (DEFAULT.to_string(), def),
+                }
+            };
+            if v == MIXED {
+                opts.push((MIXED.into(), self.tx.t("tool.mixed")));
+            }
+            let name = def.map_or("–".to_string(), |i| tool_label(&tools, i));
+            opts.push((DEFAULT.into(), self.tx.tv("tool.useDefault", &[("name", name)])));
+            (v, sh)
+        } else {
+            (def.map(|i| libdata::id_of(&tools[i]).to_string()).unwrap_or_default(), def)
+        };
+        for i in 0..tools.len() {
+            opts.push((libdata::id_of(&tools[i]).to_string(), tool_label(&tools, i)));
+        }
+        let n_sel = sel.len();
+        let rest_value = (!sel.is_empty()).then(|| {
+            let ids: BTreeSet<Option<usize>> = sel.iter().map(|s| pos(s.get("restToolId"))).collect();
+            if ids.len() > 1 {
+                MIXED.to_string()
+            } else {
+                ids.into_iter().next().flatten().map(|i| libdata::id_of(&tools[i]).to_string()).unwrap_or_default()
+            }
+        });
+        let w = ui.available_width();
+        let mut pick = None;
+        ui.horizontal(|ui| {
+            let (r, _) = ui.allocate_exact_size(Vec2::splat(14.0), Sense::hover());
+            ui.painter().circle_filled(r.center(), 6.0, shown.map_or(MUTED, tool_color));
+            let cw = w - 70.0;
+            pick = combo(ui, "tool", &value, &opts, cw, true);
+            let edit = theme::icon_button(ui, &mut self.icons, theme::Look::Strip, Slot::Flow(Vec2::splat(24.0)), "pencil", 12.0, false, shown.is_some(), None);
+            let edit_clicked = edit.on_hover_text(self.tx.t("tool.editTip")).clicked();
+            let add = theme::icon_button(ui, &mut self.icons, theme::Look::Strip, Slot::Flow(Vec2::splat(24.0)), "plus", 12.0, false, true, None);
+            // Werkzeug bearbeiten / neu: in der App ein Fenster, hier die Seite „Bibliothek“
+            if add.on_hover_text(format!("{}\n\n{}", self.tx.t("tool.newTip"), self.tx.t("nat.rp.libPage"))).clicked() || edit_clicked {
+                self.st.page = crate::shell::Page::Library;
+            }
+        });
+        let info = shown.map_or_else(|| self.tx.t("tool.mixedInfo"), |i| tool_info(&tools[i], &self.tx));
+        ui.add(egui::Label::new(RichText::new(info).font(theme::font(9.4, W::Regular)).color(MUTED)).wrap());
+        let mut rest_pick = None;
+        if let Some(rv) = &rest_value {
+            let mut ropts = vec![];
+            if rv == MIXED {
+                ropts.push((MIXED.to_string(), self.tx.t("tool.mixed")));
+            }
+            ropts.push((String::new(), self.tx.t("tool.restNone")));
+            for i in 0..tools.len() {
+                ropts.push((libdata::id_of(&tools[i]).to_string(), tool_label(&tools, i)));
+            }
+            rest_pick = row(ui, &self.tx.t("tool.rest"), &self.tx.t("tool.restTip"), |ui| combo(ui, "rest", rv, &ropts, 140.0, true));
+        }
+        let scope = if n_sel > 0 { self.tx.tv("tool.scopeSelection", &[("n", n_sel.to_string())]) } else { self.tx.t("tool.scopeDefault") };
+        ui.add(egui::Label::new(RichText::new(scope).font(theme::font(9.2, W::Regular)).color(MUTED)).wrap());
+        // „Werkzeuge zuweisen“ (eigenes Fenster in der App) fehlt noch
+        let t = self.tx.t("ops.assignTitle");
+        theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(w, 24.0)), Some("wrench"), &t, false)
+            .on_disabled_hover_text(format!("{}\n\n{}", self.tx.t("ops.assignTip"), self.tx.t("nat.notYet")));
+        if let Some(v) = pick {
+            if n_sel > 0 {
+                if v != MIXED {
+                    let id = (v != DEFAULT).then_some(v.as_str());
+                    self.rp_change(|shapes, sel, _| set_id(shapes, sel, "toolId", id));
+                }
+            } else if v != DEFAULT && v != MIXED {
+                store_keys(self, &[("cnc_craft_active_tool_id", v)]);
+            }
+        }
+        if let Some(v) = rest_pick.filter(|v| v != MIXED) {
+            let id = (!v.is_empty()).then_some(v.as_str());
+            self.rp_change(|shapes, sel, _| set_id(shapes, sel, "restToolId", id));
+        }
+    }
+
+    // -------------------------------------------------------------- Bahn-Korrektur (offsetModes.ts)
+
+    fn rp_path_modes(&mut self, ui: &mut egui::Ui, mill: bool) {
+        theme::section(ui, &self.tx.t("rp.pathMode"));
+        let modes: Vec<String> = self.rp_selected().iter().map(|s| s.get("millingMode").and_then(Value::as_str).unwrap_or("").to_string()).collect();
+        let same = modes.first().filter(|m| modes.iter().all(|x| x == *m)).cloned();
+        // Plasma: nur außen, innen, Mitte, Tasche (only-mill in der App)
+        let list: Vec<(&str, &str, &str, &str, bool)> = crate::shell::PATH_MODES
+            .iter()
+            .take(if mill { 7 } else { 4 })
+            .map(|(v, k, t, i)| (*v, *k, *t, *i, true))
+            .chain(mill.then_some(("", "rp.inlay", "rp.inlayTip", "puzzle", false)))
+            .collect();
+        let cols = 4;
+        let gap = 4.0;
+        let bw = (ui.available_width() - gap * (cols as f32 - 1.0)) / cols as f32;
+        let mut set_mode = None;
+        for chunk in list.chunks(cols) {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = gap;
+                for (val, key, tip, icon, enabled) in chunk {
+                    let on = *enabled && same.as_deref() == Some(*val);
+                    let (rect, resp) = ui.allocate_exact_size(vec2(bw, 40.0), if *enabled { Sense::click() } else { Sense::hover() });
+                    let p = ui.painter();
+                    let a = if *enabled { 1.0 } else { 0.38 };
+                    p.rect_filled(rect, 7, if on { ACCENT_GLOW } else if resp.hovered() && *enabled { BG_PANEL2 } else { BG_INPUT });
+                    p.rect_stroke(rect, 7, Stroke::new(1.0, if on { ACCENT } else { BORDER.gamma_multiply(a) }), StrokeKind::Inside);
+                    let fg = if on { TEXT } else { MUTED.gamma_multiply(a) };
+                    self.icons.paint(ui.ctx(), p, icon, Rect::from_center_size(pos2(rect.center().x, rect.min.y + 13.0), Vec2::splat(13.0)), fg);
+                    p.text(pos2(rect.center().x, rect.min.y + 29.0), Align2::CENTER_CENTER, self.tx.t(key), theme::font(9.3, W::Semi), fg);
+                    let t = if *enabled { self.tx.t(tip) } else { format!("{}\n\n{}", self.tx.t(tip), self.tx.t("nat.notYet")) };
+                    if resp.on_hover_text(t).clicked() && *enabled {
+                        set_mode = Some(button_of(val).to_string());
+                    }
+                }
+            });
+            ui.add_space(gap);
+        }
+        if let Some(m) = set_mode {
+            let mut log = vec![];
+            let tx = &self.tx;
+            Editor::change(&mut self.ed, &mut self.project, |shapes, sel, seed| log = path_mode(shapes, sel, seed, &m, tx));
+            self.refresh(false);
+            for l in log {
+                self.log(l);
+            }
+        }
+    }
+
+    // -------------------------------------------------------------- Plasma: Bearbeitung der Auswahl (plasmaw.rs)
+
+    fn rp_plasma_op(&mut self, ui: &mut egui::Ui) {
+        let ops: BTreeSet<&str> = self.rp_selected().iter().map(|s| crate::plasmaspot::plasma_op_of(s)).collect();
+        let cur = if ops.len() == 1 { ops.into_iter().next().unwrap_or("").to_string() } else { String::new() };
+        let mut opts: Vec<(String, String)> = PLASMA_OPS.iter().map(|o| (o.to_string(), self.tx.t(&format!("pop.{o}")))).collect();
+        if cur.is_empty() {
+            opts.insert(0, (String::new(), self.tx.t("pop.mixed")));
+        }
+        ui.add_space(4.0);
+        if let Some(v) = row(ui, &self.tx.t("pop.label"), &self.tx.t("pop.tip"), |ui| combo(ui, "plasma-op", &cur, &opts, 130.0, true)) {
+            self.rp_change(|shapes, sel, _| {
+                set_plasma_op(shapes, sel, &v);
+            });
+        }
+    }
+
+    // -------------------------------------------------------------- Fräs-Werte (propin.rs)
+
+    fn rp_mill_params(&mut self, ui: &mut egui::Ui, p: &mut Panel, has_sel: bool) {
+        theme::section(ui, &self.tx.t("rp.millParams"));
+        {
+            let sel = self.rp_selected();
+            let foc = |n: &str| focused(ui, n);
+            update(&mut p.f, &sel, &foc);
+        }
+        let mut todo: Vec<Edit> = vec![];
+        let f = &mut p.f;
+        let tx = &self.tx;
+        // Frästiefe: ohne Auswahl gilt sie für Formen ohne eigene Tiefe (cam.ts liest das Feld)
+        ui.horizontal(|ui| {
+            ui.label(RichText::new(tx.t("rp.depth")).font(theme::font(10.2, W::Bold)).color(WARNING));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if text_in(ui, "depth", &mut f.depth, 70.0, true, "") {
+                    todo.push(Edit::Depth);
+                }
+            });
+        });
+        settings::set_session(DEPTH_FIELD, f.depth.clone());
+        let start_opts = vec![(String::new(), tx.t("rp.startH.top")), ("pocket".to_string(), tx.t("rp.startH.pocket")), ("own".to_string(), tx.t("rp.startH.own"))];
+        if let Some(v) = row(ui, &tx.t("rp.startH"), &tx.t("rp.startHTip"), |ui| combo(ui, "start", &f.start_kind, &start_opts, 110.0, true)) {
+            f.start_kind = v;
+            todo.push(Edit::Start);
+        }
+        if f.start_kind == "own" && row(ui, &tx.t("rp.startHMm"), &tx.t("rp.startHTip"), |ui| text_in(ui, "start_mm", &mut f.start_mm, 60.0, true, "")) {
+            todo.push(Edit::Start);
+        }
+        if has_sel {
+            egui::CollapsingHeader::new(RichText::new(tx.t("rp.advanced")).font(theme::font(9.8, W::Semi)).color(MUTED)).id_salt("rp-adv-mill").show(ui, |ui| {
+                Self::rp_advanced(ui, tx, f, &mut todo, &self.rp_selected());
+            });
+        }
+        for e in todo {
+            let f = p.f.clone();
+            if !has_sel {
+                continue;
+            }
+            self.rp_change(|shapes, sel, _| {
+                apply(shapes, sel, &f, e);
+            });
+        }
+    }
+
+    fn rp_advanced(ui: &mut egui::Ui, tx: &Texts, f: &mut Fields, todo: &mut Vec<Edit>, sel: &[&Value]) {
+        if row(ui, &tx.t("rp.finish"), &tx.t("rp.finishTip"), |ui| text_in(ui, "finish", &mut f.finish, 60.0, true, "")) {
+            todo.push(Edit::Finish);
+        }
+        let dir_opts = vec![(String::new(), tx.t("rp.millDir.default")), ("climb".into(), tx.t("rp.millDir.climb")), ("conventional".into(), tx.t("rp.millDir.conventional"))];
+        if let Some(v) = row(ui, &tx.t("rp.millDir"), &tx.t("rp.millDirTip"), |ui| combo(ui, "mill-dir", &f.mill_dir, &dir_opts, 110.0, true)) {
+            f.mill_dir = v;
+            todo.push(Edit::MillDir);
+        }
+        let lead_tip = tx.t("rp.leadTip");
+        if ui.checkbox(&mut f.lead_in, tx.t("rp.leadIn")).on_hover_text(&lead_tip).changed() {
+            todo.push(Edit::Lead);
+        }
+        if ui.checkbox(&mut f.lead_out, tx.t("rp.leadOut")).on_hover_text(&lead_tip).changed() {
+            todo.push(Edit::Lead);
+        }
+        let lead_opts = vec![("arc".to_string(), tx.t("rp.leadArc")), ("line".to_string(), tx.t("rp.leadLine"))];
+        row(ui, &tx.t("rp.leadSize"), &lead_tip, |ui| {
+            if text_in(ui, "lead_len", &mut f.lead_len, 54.0, true, "") {
+                todo.push(Edit::Lead);
+            }
+            if let Some(v) = combo(ui, "lead-type", &f.lead_type, &lead_opts, 74.0, true) {
+                f.lead_type = v;
+                todo.push(Edit::Lead);
+            }
+        });
+        // Trochoidal: nur geschlossene Formen außen/innen; passt keine, ist das Häkchen gesperrt
+        let tro_any = sel.iter().any(|s| tro_fits(s));
+        if ui.add_enabled(tro_any, egui::Checkbox::new(&mut f.tro, tx.t("rp.tro"))).on_hover_text(tx.t("rp.troTip")).changed() {
+            todo.push(Edit::Tro);
+        }
+        if f.tro {
+            for (name, key, tip, buf, hint) in [
+                ("tro_w", "rp.troW", "rp.troWTip", &mut f.tro_w, ""),
+                ("tro_step", "rp.troStep", "rp.troStepTip", &mut f.tro_step, ""),
+                ("tro_down", "rp.troDown", "rp.troDownTip", &mut f.tro_down, "rp.troDownPh"),
+            ] {
+                let hint = if hint.is_empty() { String::new() } else { tx.t(hint) };
+                if row(ui, &tx.t(key), &tx.t(tip), |ui| text_in(ui, name, buf, 60.0, true, &hint)) {
+                    todo.push(Edit::Tro);
+                }
+            }
+        }
+        // Flöte: nur offene Linien „auf Linie“
+        let flute_any = sel.iter().any(|s| flute_fits(s));
+        if ui.add_enabled(flute_any, egui::Checkbox::new(&mut f.flute, tx.t("rp.flute"))).on_hover_text(tx.t("rp.fluteTip")).changed() {
+            todo.push(Edit::Flute);
+        }
+        if f.flute {
+            for (name, key, tip, buf) in [
+                ("flute_in", "rp.fluteIn", "rp.fluteInTip", &mut f.flute_in),
+                ("flute_start", "rp.fluteStart", "rp.fluteStartTip", &mut f.flute_start),
+                ("flute_out", "rp.fluteOut", "rp.fluteOutTip", &mut f.flute_out),
+                ("flute_end", "rp.fluteEnd", "rp.fluteEndTip", &mut f.flute_end),
+            ] {
+                if row(ui, &tx.t(key), &tx.t(tip), |ui| text_in(ui, name, buf, 60.0, true, "")) {
+                    todo.push(Edit::Flute);
+                }
+            }
+            let ease = if f.flute_linear { "linear" } else { "smooth" };
+            let opts = vec![("smooth".to_string(), tx.t("rp.fluteSmooth")), ("linear".to_string(), tx.t("rp.fluteLinear"))];
+            if let Some(v) = row(ui, &tx.t("rp.fluteEase"), &tx.t("rp.fluteEaseTip"), |ui| combo(ui, "flute-ease", ease, &opts, 110.0, true)) {
+                f.flute_linear = v == "linear";
+                todo.push(Edit::Flute);
+            }
+        }
+    }
+
+    // -------------------------------------------------------------- Laser-Ebenen / Plasma-Schnitte (layerh.rs, laserw.rs, plasmaw.rs)
+
+    fn rp_list(&mut self, ui: &mut egui::Ui, p: &mut Panel, k: Kind) {
+        let Some(c) = &p.cache else { return };
+        let laser = k == Kind::Laser;
+        let (items, active) = if laser { (c.layers.clone(), c.layer) } else { (c.cuts.clone(), c.cut) };
+        let key = if laser { "laserLayerId" } else { "plasmaCutId" };
+        theme::section(ui, &self.tx.t(if laser { "laser.layers" } else { "plasma.cuts" }));
+        // Ebene einer Form: eigene, sonst Standard, sonst die erste (layerForShape / cutForShape)
+        let of = |s: &Value| -> Option<usize> { s.get(key).and_then(Value::as_str).and_then(|id| items.iter().position(|x| libdata::id_of(x) == id)).or(active).or((!items.is_empty()).then_some(0)) };
+        let sel_used: BTreeSet<Option<usize>> = self.rp_selected().iter().map(|s| of(s)).collect();
+        let mut counts = vec![0usize; items.len()];
+        for s in self.project.shapes() {
+            if let Some(i) = of(s) {
+                counts[i] += 1;
+            }
+        }
+        let n_sel = self.ed.sel.len();
+        let tip = self.tx.t(match (laser, n_sel > 0) {
+            (true, true) => "laser.rowTipAssign",
+            (true, false) => "laser.rowTipDefault",
+            (false, true) => "plasma.rowTipAssign",
+            (false, false) => "plasma.rowTipDefault",
+        });
+        let w = ui.available_width();
+        let mut act: Option<(&str, usize)> = None;
+        for (i, it) in items.iter().enumerate() {
+            let (r, resp) = ui.allocate_exact_size(vec2(w, 36.0), Sense::click());
+            let on = sel_used.contains(&Some(i));
+            let pnt = ui.painter();
+            pnt.rect_filled(r, 6, if on { ACCENT_GLOW } else if resp.hovered() { BG_PANEL2 } else { BG_INPUT });
+            pnt.rect_stroke(r, 6, Stroke::new(1.0, if on { ACCENT } else { BORDER }), StrokeKind::Inside);
+            pnt.circle_filled(pos2(r.min.x + 12.0, r.center().y), 5.0, crate::libtab::hex(libdata::text(it, "color")));
+            let mut name = libdata::text(it, "name").to_string();
+            if active == Some(i) {
+                name = format!("{name} · {}", self.tx.t("laser.default"));
+            }
+            pnt.text(pos2(r.min.x + 24.0, r.min.y + 11.0), Align2::LEFT_CENTER, name, theme::font(10.0, W::Semi), TEXT);
+            let info = if laser { libdata::layer_info(it, &self.tx) } else { libdata::cut_info(it, &self.tx) };
+            pnt.text(pos2(r.min.x + 24.0, r.min.y + 26.0), Align2::LEFT_CENTER, info, theme::font(8.8, W::Regular), MUTED);
+            if counts[i] > 0 {
+                pnt.text(pos2(r.max.x - 76.0, r.center().y), Align2::RIGHT_CENTER, counts[i].to_string(), theme::font(9.4, W::Bold), MUTED);
+            }
+            // ▲ ▼ ✎ rechts in der Zeile
+            let mut over_btn = false;
+            for (j, (icon, a, t)) in [("arrowUp", "up", "laser.upTip"), ("arrowDown", "down", "laser.downTip"), ("pencil", "edit", if laser { "laser.editTip" } else { "plasma.editTip" })].into_iter().enumerate() {
+                let br = Rect::from_center_size(pos2(r.max.x - 58.0 + j as f32 * 22.0, r.center().y), Vec2::splat(20.0));
+                let b = ui.interact(br, ui.scope_id().with(("rp-row-btn", k.id(), i, a)), Sense::click());
+                if b.hovered() {
+                    over_btn = true;
+                    ui.painter().rect_filled(br, 4, BG_PANEL2);
+                }
+                self.icons.paint(ui.ctx(), ui.painter(), icon, br.shrink(4.0), if b.hovered() { TEXT } else { MUTED });
+                if b.on_hover_text(self.tx.t(t)).clicked() {
+                    act = Some((a, i));
+                }
+            }
+            if !over_btn {
+                let resp = resp.on_hover_text(&tip);
+                if resp.double_clicked() {
+                    act = Some(("edit", i));
+                } else if resp.clicked() && act.is_none() {
+                    act = Some(("pick", i));
+                }
+            }
+            ui.add_space(3.0);
+        }
+        let t = self.tx.t(if laser { "laser.newLayer" } else { "plasma.newCut" });
+        let tipn = self.tx.t(if laser { "laser.newTip" } else { "plasma.newTip" });
+        if theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(w, 24.0)), Some("plus"), &t, true).on_hover_text(format!("{tipn}\n\n{}", self.tx.t("nat.rp.libPage"))).clicked() {
+            act = Some(("edit", usize::MAX));
+        }
+        let scope = if n_sel > 0 {
+            self.tx.tv(if laser { "laser.scopeSelection" } else { "plasma.scopeSelection" }, &[("n", n_sel.to_string())])
+        } else {
+            self.tx.t(if laser { "laser.scopeDefault" } else { "plasma.scopeDefault" })
+        };
+        ui.add(egui::Label::new(RichText::new(scope).font(theme::font(9.2, W::Regular)).color(MUTED)).wrap());
+        let Some((a, i)) = act else { return };
+        match a {
+            // bearbeiten / neu: die Seite „Bibliothek“ (in der App ein Fenster)
+            "edit" => self.st.page = crate::shell::Page::Library,
+            "pick" => {
+                let id = libdata::id_of(&items[i]).to_string();
+                if n_sel > 0 {
+                    self.ed.set_field(&mut self.project, key, json!(id));
+                    self.refresh(false);
+                } else {
+                    let (_, active_key, _) = k.keys();
+                    if let Some(ak) = active_key {
+                        store_keys(self, &[(ak, id)]);
+                    }
+                }
+            }
+            dir => {
+                // Reihenfolge = Reihenfolge beim Lasern/Schneiden: die Liste geht in die Datei des Probestücks
+                let id = libdata::id_of(&items[i]).to_string();
+                let Some(c) = &p.cache else { return };
+                let mut libs = Libs::load(&c.settings, &self.tx);
+                libs.shift(k, &id, if dir == "up" { -1 } else { 1 });
+                let mut own = Store::load();
+                libs.store(k, &mut own);
+                if let Err(e) = own.save() {
+                    self.log(self.tx.tv("nat.lib.saveErr", &[("e", e)]));
+                }
+                reload();
+                p.cache = None;
+                self.lib.forget_cache();
+            }
+        }
+    }
+
+    // -------------------------------------------------------------- Unter-Reiter „Haltestege“
+
+    pub(crate) fn rp_tabs_tab(&mut self, ui: &mut egui::Ui) {
+        if self.ed.sel.is_empty() {
+            self.note_box(ui, &self.tx.t("rp.noSel"));
+            return;
+        }
+        let mode = self.project.bed_mode(self.project.active).to_string();
+        if mode == "lathe" || mode == "plotter" {
+            return;
+        }
+        let mill = mode == "mill";
+        if mill {
+            // weitere Bearbeitungen (Fase, Gewinde … je Form) fehlen noch
+            theme::section(ui, &self.tx.t("ops.title"));
+            self.note_box(ui, &self.tx.t("nat.notYet"));
+        }
+        let mut p = take();
+        {
+            let sel = self.rp_selected();
+            let foc = |n: &str| focused(ui, n);
+            update(&mut p.f, &sel, &foc);
+        }
+        let sel_owned: Vec<Value> = self.rp_selected().into_iter().cloned().collect();
+        let sel: Vec<&Value> = sel_owned.iter().collect();
+        let mut todo: Vec<Edit> = vec![];
+        let tx = &self.tx;
+        let f = &mut p.f;
+        theme::section(ui, &tx.t("rp.tabsTitle"));
+        let tab_opts = vec![("auto".to_string(), tx.t("rp.tabsAuto")), ("manual".to_string(), tx.t("rp.tabsManual"))];
+        if let Some(v) = row(ui, &tx.t("rp.tabsMode"), &tx.t("rp.tabsModeTip"), |ui| combo(ui, "tab-mode", &f.tab_mode, &tab_opts, 110.0, true)) {
+            f.tab_mode = v;
+            todo.push(Edit::TabMode);
+        }
+        if row(ui, &tx.t("rp.tabsN"), &tx.t("rp.tabsTip"), |ui| text_in(ui, "tab_n", &mut f.tab_n, 60.0, true, "")) {
+            todo.push(Edit::TabN);
+        }
+        let w = ui.available_width();
+        let t = tx.t("rp.tabsTool");
+        // Stege mit der Maus auf die Kontur setzen (Werkzeug der Zeichenfläche) fehlt noch
+        theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(w, 24.0)), Some("pin"), &t, false).on_disabled_hover_text(format!("{}\n\n{}", tx.t("rp.tabsToolTip"), tx.t("nat.notYet")));
+        if row(ui, &tx.t("rp.tabsLen"), &tx.t("rp.tabsTip"), |ui| text_in(ui, "tab_w", &mut f.tab_w, 60.0, true, "")) {
+            todo.push(Edit::TabW);
+        }
+        if mill {
+            if row(ui, &tx.t("rp.tabsH"), &tx.t("rp.tabsTip"), |ui| text_in(ui, "tab_h", &mut f.tab_h, 60.0, true, "")) {
+                todo.push(Edit::TabH);
+            }
+            // Zwiebelhaut: nur geschlossene Formen außen/innen
+            let fits = skin_fits_any(&sel);
+            row(ui, &tx.t("rp.skin"), &tx.t("rp.skinTip"), |ui| {
+                if text_in(ui, "skin_h", &mut f.skin_h, 64.0, fits, "") {
+                    todo.push(Edit::SkinH);
+                }
+                if ui.add_enabled(fits, egui::Checkbox::without_text(&mut f.skin_on)).changed() {
+                    todo.push(Edit::Skin);
+                }
+            });
+            if f.skin_on {
+                if ui.checkbox(&mut f.skin_cut, tx.t("rp.skinCut")).on_hover_text(tx.t("rp.skinCutTip")).changed() {
+                    todo.push(Edit::Skin);
+                }
+                if f.skin_cut && row(ui, &tx.t("rp.skinFeed"), &tx.t("rp.skinFeedTip"), |ui| text_in(ui, "skin_feed", &mut f.skin_feed, 64.0, true, &tx.t("rp.skinAuto"))) {
+                    todo.push(Edit::Skin);
+                }
+            }
+        }
+        for e in todo {
+            let f = p.f.clone();
+            self.rp_change(|shapes, sel, _| {
+                apply(shapes, sel, &f, e);
+            });
+        }
+        give(p);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rect(id: &str, x0: f64, y0: f64, x1: f64, y1: f64, mode: &str) -> Value {
+        json!({ "id": id, "type": "polyline", "closed": true, "points": [{"x": x0, "y": y0}, {"x": x1, "y": y0}, {"x": x1, "y": y1}, {"x": x0, "y": y1}],
+            "x": x0, "y": y0, "w": x1 - x0, "h": y1 - y0, "rotation": 0, "millingMode": mode, "millingDepth": -2 })
+    }
+
+    #[test]
+    fn numbers_like_javascript() {
+        assert_eq!(parse_float(" 2,5"), 2.0);
+        assert_eq!(parse_float("-0.5mm"), -0.5);
+        assert_eq!(parse_float(".5"), 0.5);
+        assert_eq!(parse_float("1e2x"), 100.0);
+        assert!(parse_float("").is_nan() && parse_float("abc").is_nan() && parse_float("-").is_nan());
+        assert_eq!(jn(2.0).to_string(), "2");
+        assert_eq!(jn(-0.0).to_string(), "0");
+        assert_eq!(jn(0.25).to_string(), "0.25");
+    }
+
+    #[test]
+    fn fields_go_to_the_shapes_like_in_the_app() {
+        let mut shapes = vec![rect("a", 0.0, 0.0, 20.0, 20.0, "outside"), rect("b", 40.0, 0.0, 60.0, 20.0, "pocket")];
+        let all: BTreeSet<usize> = [0, 1].into();
+        let mut f = Fields { tab_n: "3.6".into(), tab_w: "x".into(), tab_h: "2".into(), ..Default::default() };
+        assert!(apply(&mut shapes, &all, &f, Edit::TabN));
+        assert_eq!((&shapes[0]["tabN"], &shapes[0]["tabLen"], &shapes[0]["tabH"], &shapes[0]["tabMode"]), (&json!(4), &json!(5), &json!(2), &json!("auto")));
+        f.tab_mode = "manual".into();
+        apply(&mut shapes, &all, &f, Edit::TabMode);
+        assert_eq!(shapes[1]["tabPts"], json!([0.125, 0.375, 0.625, 0.875]));
+        // selbst gesetzt: eine andere Länge ändert die Anzahl nicht mehr
+        f.tab_n = "9".into();
+        apply(&mut shapes, &all, &f, Edit::TabW);
+        assert_eq!(shapes[0]["tabN"], json!(4));
+        // Starthöhe
+        f.start_kind = "own".into();
+        f.start_mm = "900".into();
+        apply(&mut shapes, &all, &f, Edit::Start);
+        assert_eq!(shapes[0]["millStart"], json!(500));
+        f.start_kind = "pocket".into();
+        apply(&mut shapes, &all, &f, Edit::Start);
+        assert_eq!(shapes[1]["millStart"], json!("pocket"));
+        f.start_kind = String::new();
+        apply(&mut shapes, &all, &f, Edit::Start);
+        assert!(shapes[1].get("millStart").is_none());
+        // Trochoidal nur an der Form außen, Flöte an keiner
+        f.tro = true;
+        f.tro_w = "500".into();
+        apply(&mut shapes, &all, &f, Edit::Tro);
+        assert_eq!((&shapes[0]["tro"], &shapes[0]["troW"], &shapes[0]["troStep"]), (&json!(true), &json!(200), &json!(10)));
+        assert!(shapes[1].get("tro").is_none());
+        f.flute = true;
+        apply(&mut shapes, &all, &f, Edit::Flute);
+        assert!(shapes.iter().all(|s| s.get("flute").is_none()));
+        // An-/Wegfahren, Schlichten, Richtung
+        f.lead_in = true;
+        f.lead_len = "0".into();
+        apply(&mut shapes, &all, &f, Edit::Lead);
+        assert_eq!((&shapes[0]["leadType"], &shapes[0]["leadLen"]), (&json!("arc"), &json!(3)));
+        f.finish = "7".into();
+        apply(&mut shapes, &all, &f, Edit::Finish);
+        assert_eq!(shapes[0]["finishAllow"], json!(5));
+        f.mill_dir = "nonsense".into();
+        apply(&mut shapes, &all, &f, Edit::MillDir);
+        assert!(shapes[0].get("millDir").is_none());
+        // Zwiebelhaut nur, wo sie passt (Tasche: nein)
+        f.skin_on = true;
+        f.skin_h = "9".into();
+        f.skin_cut = true;
+        f.skin_feed = "4".into();
+        apply(&mut shapes, &all, &f, Edit::Skin);
+        assert_eq!((&shapes[0]["skinH"], &shapes[0]["skinCut"], &shapes[0]["skinFeed"]), (&json!(3), &json!(true), &json!(10)));
+        assert!(shapes[1].get("skinH").is_none());
+        // die Felder zeigen danach, was an der ersten Form steht
+        let mut shown = Fields::default();
+        update(&mut shown, &[&shapes[0], &shapes[1]], &|_| false);
+        assert_eq!((shown.tab_n.as_str(), shown.tab_mode.as_str(), shown.skin_h.as_str(), shown.finish.as_str(), shown.tro_w.as_str()), ("4", "manual", "3", "5", "200"));
+        assert!(shown.tro && shown.skin_on && shown.skin_cut && shown.lead_in && !shown.lead_out);
+    }
+
+    #[test]
+    fn path_modes_like_the_buttons() {
+        let tx = Texts::new("en");
+        // zwei offene Linien, die zusammen ein Dreieck sind, und ein Rechteck mit Loch
+        let line = |id: &str, pts: &[(f64, f64)]| {
+            json!({ "id": id, "type": "polyline", "closed": false, "points": pts.iter().map(|(x, y)| json!({"x": x, "y": y})).collect::<Vec<_>>(), "x": 0, "y": 0, "w": 10, "h": 10, "rotation": 0, "millingMode": "on-line", "millingDepth": -1, "toolId": "t2" })
+        };
+        let mut shapes = vec![line("l1", &[(0.0, 0.0), (40.0, 0.0), (20.0, 30.0)]), line("l2", &[(20.0, 30.0), (0.0, 0.0)]), rect("r1", 100.0, 0.0, 200.0, 100.0, "on-line"), rect("r2", 120.0, 20.0, 140.0, 40.0, "on-line")];
+        let mut sel: BTreeSet<usize> = (0..4).collect();
+        let mut seed = 7;
+        let log = path_mode(&mut shapes, &mut sel, &mut seed, "part", &tx);
+        assert_eq!(shapes.len(), 3);
+        assert_eq!(log[0], tx.tv("mode.joined", &[("n", "2".into()), ("k", "1".into())]));
+        let mode = |id: &str| shapes.iter().find(|s| s["id"] == id).map(|s| s["millingMode"].clone());
+        assert_eq!((mode("r1"), mode("r2")), (Some(json!("outside")), Some(json!("inside"))));
+        let made = shapes.iter().find(|s| s["id"] != "r1" && s["id"] != "r2").unwrap();
+        assert_eq!((&made["millingMode"], &made["toolId"], &made["closed"]), (&json!("outside"), &json!("t2"), &json!(true)));
+        assert_eq!(sel.len(), 3);
+        // Bohren: offene Linien bleiben, Meldung
+        let mut shapes = vec![line("l3", &[(0.0, 0.0), (5.0, 5.0)])];
+        let mut sel: BTreeSet<usize> = [0].into();
+        let log = path_mode(&mut shapes, &mut sel, &mut seed, "drill", &tx);
+        assert_eq!(shapes[0]["millingMode"], json!("on-line"));
+        assert_eq!(log, [tx.tv("mode.drillOpen", &[("n", "1".into())]), tx.tv("mode.applied", &[("n", "1".into()), ("mode", tx.t("mode.drill"))])]);
+        assert_eq!(path_mode(&mut shapes, &mut BTreeSet::new(), &mut seed, "face", &tx), [tx.t("mode.selectFirst")]);
+    }
+
+    #[test]
+    fn plasma_op_and_ids() {
+        let mut shapes = vec![rect("a", 0.0, 0.0, 1.0, 1.0, "outside")];
+        let all: BTreeSet<usize> = [0].into();
+        assert!(set_plasma_op(&mut shapes, &all, "spot"));
+        assert_eq!(shapes[0]["plasmaOp"], json!("spot"));
+        assert!(!set_plasma_op(&mut shapes, &all, "boom"));
+        set_plasma_op(&mut shapes, &all, "auto");
+        assert!(shapes[0].get("plasmaOp").is_none());
+        set_id(&mut shapes, &all, "toolId", Some("t9"));
+        assert_eq!(shapes[0]["toolId"], json!("t9"));
+        set_id(&mut shapes, &all, "toolId", None);
+        assert!(shapes[0].get("toolId").is_none());
+    }
+
+    /// Zahlen wie JSON aus JavaScript (3 statt 3.0), damit Formen vergleichbar sind
+    fn js_numbers(v: &Value) -> Value {
+        match v {
+            Value::Number(n) => jn(n.as_f64().unwrap_or(0.0)),
+            Value::Array(a) => Value::Array(a.iter().map(js_numbers).collect()),
+            Value::Object(o) => Value::Object(o.iter().map(|(k, v)| (k.clone(), js_numbers(v))).collect()),
+            x => x.clone(),
+        }
+    }
+
+    fn fields_of(f: &Value) -> Fields {
+        let mut out = Fields::default();
+        let Some(o) = f.as_object() else { return out };
+        for (k, v) in o {
+            let t = v.as_str().map(str::to_string);
+            let b = v.as_bool().unwrap_or(false);
+            match k.as_str() {
+                "depth" => out.depth = t.unwrap(),
+                "start_kind" => out.start_kind = t.unwrap(),
+                "start_mm" => out.start_mm = t.unwrap(),
+                "finish" => out.finish = t.unwrap(),
+                "mill_dir" => out.mill_dir = t.unwrap(),
+                "lead_in" => out.lead_in = b,
+                "lead_out" => out.lead_out = b,
+                "lead_type" => out.lead_type = t.unwrap(),
+                "lead_len" => out.lead_len = t.unwrap(),
+                "tro" => out.tro = b,
+                "tro_w" => out.tro_w = t.unwrap(),
+                "tro_step" => out.tro_step = t.unwrap(),
+                "tro_down" => out.tro_down = t.unwrap(),
+                "flute" => out.flute = b,
+                "flute_in" => out.flute_in = t.unwrap(),
+                "flute_start" => out.flute_start = t.unwrap(),
+                "flute_out" => out.flute_out = t.unwrap(),
+                "flute_end" => out.flute_end = t.unwrap(),
+                "flute_linear" => out.flute_linear = b,
+                "tab_mode" => out.tab_mode = t.unwrap(),
+                "tab_n" => out.tab_n = t.unwrap(),
+                "tab_w" => out.tab_w = t.unwrap(),
+                "tab_h" => out.tab_h = t.unwrap(),
+                "skin_on" => out.skin_on = b,
+                "skin_h" => out.skin_h = t.unwrap(),
+                "skin_cut" => out.skin_cut = b,
+                "skin_feed" => out.skin_feed = t.unwrap(),
+                other => panic!("field {other}"),
+            }
+        }
+        out
+    }
+
+    /// ZWILLING: dieselben Felder an den Formen und derselbe G-Code wie die rechte Seite der App
+    /// (tests/fixtures/rpanel-twins.json aus node native/tests/rpanel-fixtures.ts)
+    #[test]
+    fn same_fields_and_gcode_as_the_app_panel() {
+        use std::collections::HashMap;
+        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/rpanel-twins.json")).expect("rpanel-twins.json – node native/tests/rpanel-fixtures.ts");
+        let cases: Vec<Value> = serde_json::from_str(&text).unwrap();
+        assert!(cases.len() >= 8, "{} cases", cases.len());
+        let mut bad = vec![];
+        for c in &cases {
+            let name = c["name"].as_str().unwrap();
+            let tx = Texts::new(c["lang"].as_str().unwrap());
+            let mut project = crate::project::Project::parse(&c["project"].to_string()).ok().unwrap();
+            let known: BTreeSet<String> = project.shapes().iter().map(|s| s["id"].as_str().unwrap().to_string()).collect();
+            let mut shapes = project.shapes().to_vec();
+            let mut seed = 1;
+            let mut log = vec![];
+            for st in c["steps"].as_array().unwrap() {
+                let ids: Vec<&str> = st["sel"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
+                let mut sel: BTreeSet<usize> = shapes.iter().enumerate().filter(|(_, s)| ids.contains(&s["id"].as_str().unwrap_or(""))).map(|(i, _)| i).collect();
+                if let Some(m) = st["mode"].as_str() {
+                    log.extend(path_mode(&mut shapes, &mut sel, &mut seed, m, &tx));
+                } else if let Some(k) = st["set"].as_str() {
+                    set_id(&mut shapes, &sel, k, st["value"].as_str());
+                } else if let Some(op) = st["plasmaOp"].as_str() {
+                    set_plasma_op(&mut shapes, &sel, op);
+                } else {
+                    let e = match st["edit"].as_str().unwrap() {
+                        "depth" => Edit::Depth,
+                        "start" => Edit::Start,
+                        "finish" => Edit::Finish,
+                        "millDir" => Edit::MillDir,
+                        "lead" => Edit::Lead,
+                        "tro" => Edit::Tro,
+                        "flute" => Edit::Flute,
+                        "tabN" => Edit::TabN,
+                        "tabW" => Edit::TabW,
+                        "tabH" => Edit::TabH,
+                        "tabMode" => Edit::TabMode,
+                        "skin" => Edit::Skin,
+                        "skinH" => Edit::SkinH,
+                        x => panic!("edit {x}"),
+                    };
+                    apply(&mut shapes, &sel, &fields_of(&st["f"]), e);
+                }
+            }
+            *project.shapes_mut() = shapes.clone();
+            let mut k = 0;
+            let after: Vec<Value> = shapes
+                .iter()
+                .map(|s| {
+                    let mut s = js_numbers(s);
+                    if !known.contains(s["id"].as_str().unwrap_or("")) {
+                        k += 1;
+                        s["id"] = json!(format!("new-{k}"));
+                    }
+                    s
+                })
+                .collect();
+            let want: Vec<Value> = c["after"].as_array().unwrap().iter().map(js_numbers).collect();
+            if after != want {
+                let at = after.iter().zip(&want).position(|(a, b)| a != b);
+                bad.push(format!("{name}: shapes differ at {at:?}: native {:?} / app {:?}", at.map(|i| &after[i]), at.map(|i| &want[i])));
+            }
+            let want_log: Vec<String> = c["log"].as_array().unwrap().iter().map(|v| v.as_str().unwrap().to_string()).collect();
+            if log != want_log {
+                bad.push(format!("{name}: messages {log:?} / app {want_log:?}"));
+            }
+            let mut map: HashMap<String, String> = serde_json::from_value(c["settings"].clone()).unwrap();
+            if let Some(o) = c.get("inputs").and_then(Value::as_object) {
+                for (k, v) in o {
+                    map.insert(k.clone(), v.as_str().unwrap().to_string());
+                }
+            }
+            let settings = Settings::from_map(map);
+            let job = Job { project: &project, settings: &settings, tx: &tx, grbl: None };
+            let made = job.make();
+            let (gcode, warnings, notes) = match &made {
+                Ok(m) => (m.gcode.clone(), m.warnings.clone(), m.notes.clone()),
+                Err(r) => {
+                    bad.push(format!("{name}: refused {r:?}"));
+                    continue;
+                }
+            };
+            let want_g = c["gcode"].as_str().map(str::to_string);
+            if gcode != want_g {
+                let (a, b) = (gcode.unwrap_or_default(), want_g.unwrap_or_default());
+                let at = a.lines().zip(b.lines()).position(|(x, y)| x != y).unwrap_or(a.lines().count().min(b.lines().count()));
+                bad.push(format!("{name}: G-code differs at line {} (native {:?}, app {:?})", at + 1, a.lines().nth(at), b.lines().nth(at)));
+            }
+            let strings = |k: &str| c[k].as_array().unwrap().iter().map(|x| x.as_str().unwrap().to_string()).collect::<Vec<_>>();
+            if warnings != strings("warnings") || notes != strings("notes") {
+                bad.push(format!("{name}: warnings {warnings:?} / notes {notes:?}, app {:?} / {:?}", strings("warnings"), strings("notes")));
+            }
+        }
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
+    }
+
+}

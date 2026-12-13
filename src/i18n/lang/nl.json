@@ -8766,5 +8766,6 @@
   "nat.img.broken": "Het bestand is geen leesbare afbeelding (PNG, JPG, BMP, GIF of WebP).",
   "nat.rlf.preview": "Voorbeeld van boven: licht = hoog.",
   "nat.c3d.sim": "Simulatie",
-  "nat.c3d.simTip": "Toont de G-code in de simulatie. Er gaat niets naar de machine."
+  "nat.c3d.simTip": "Toont de G-code in de simulatie. Er gaat niets naar de machine.",
+  "nat.rp.libPage": "In de proefapp openen Bewerken en Nieuw de pagina ‘Bibliotheek’."
 }

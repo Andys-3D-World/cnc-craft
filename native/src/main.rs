@@ -243,6 +243,8 @@ mod milljob;
 #[path = "../../src-tauri/src/milllead.rs"]
 #[allow(dead_code)]
 mod milllead;
+#[path = "../../src-wasm/millmode.rs"]
+mod millmode;
 #[path = "../../src-tauri/src/onionskin.rs"]
 #[allow(dead_code)]
 mod onionskin;
@@ -400,6 +402,8 @@ mod photocalc;
 mod photowin;
 mod reliefcam;
 mod reliefwin;
+mod rpanel;
+mod rpjob;
 
 // Lange Platte: fertiges Fräsprogramm in Abschnitte mit Passstiften teilen (longwin.rs)
 #[path = "../../src-tauri/src/longboard.rs"]
@@ -486,7 +490,7 @@ use texts::Texts;
 
 /// Texte, die nur das Probestück braucht (in allen 7 Sprachdateien; geprüft in texts.rs)
 pub const KEYS: &[&str] = &[
-    "nat.title", "nat.trial", "nat.open", "nat.saveAs", "nat.fit", "nat.gpu", "nat.gpuNow", "nat.gpuList", "nat.gpuAuto",
+    "nat.rp.libPage", "nat.title", "nat.trial", "nat.open", "nat.saveAs", "nat.fit", "nat.gpu", "nat.gpuNow", "nat.gpuList", "nat.gpuAuto",
     "nat.gpuSaved", "nat.gpuMac", "nat.gpuRestart", "nat.type.discrete", "nat.type.integrated", "nat.type.virtual",
     "nat.type.cpu", "nat.type.other", "nat.status", "nat.frame", "nat.cursor", "nat.empty", "nat.boxes", "nat.opened",
     "nat.saved", "nat.errOpen", "nat.errSave", "nat.lang", "nat.notYet", "nat.machUntested",

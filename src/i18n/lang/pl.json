@@ -8766,5 +8766,6 @@
   "nat.img.broken": "Plik nie jest czytelnym obrazem (PNG, JPG, BMP, GIF lub WebP).",
   "nat.rlf.preview": "Podgląd z góry: jasne = wysoko.",
   "nat.c3d.sim": "Symulacja",
-  "nat.c3d.simTip": "Pokazuje G-code w symulacji. Nic nie jest wysyłane do maszyny."
+  "nat.c3d.simTip": "Pokazuje G-code w symulacji. Nic nie jest wysyłane do maszyny.",
+  "nat.rp.libPage": "W wersji próbnej Edytuj i Nowy otwierają stronę „Biblioteka”."
 }

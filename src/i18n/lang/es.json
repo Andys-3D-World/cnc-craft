@@ -8766,5 +8766,6 @@
   "nat.img.broken": "El archivo no es una imagen legible (PNG, JPG, BMP, GIF o WebP).",
   "nat.rlf.preview": "Vista previa desde arriba: claro = alto.",
   "nat.c3d.sim": "Simulación",
-  "nat.c3d.simTip": "Muestra el código G en la simulación. No se envía nada a la máquina."
+  "nat.c3d.simTip": "Muestra el código G en la simulación. No se envía nada a la máquina.",
+  "nat.rp.libPage": "En la aplicación de prueba, Editar y Nuevo abren la página «Biblioteca»."
 }

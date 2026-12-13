@@ -202,6 +202,12 @@ fn today() -> (String, String) {
 }
 
 impl LibTab {
+    /// Neu lesen beim nächsten Zeigen (das rechte Feld hat die Datei des Probestücks geändert)
+    pub(crate) fn forget_cache(&mut self) {
+        self.libs = None;
+        self.own = None;
+        self.st = None;
+    }
     fn ensure(&mut self, tx: &Texts) {
         if self.libs.is_none() {
             let own = Store::load();

@@ -55,7 +55,7 @@ pub fn heal_scope(shapes: &[Value], sel: &Sel) -> (Vec<usize>, bool) {
 
 /// replaceWithJoined (offsetModes.ts): je Kette ein geschlossener Linienzug „außen“ mit den Einstellungen der ersten Form,
 /// an der Stelle der ersten weggefallenen Form. Gibt die neuen Formen
-fn replace_with_joined(shapes: &mut Vec<Value>, seed: &mut u64, joined: &[(Vec<Pt>, Vec<Value>)]) -> Vec<Value> {
+pub(crate) fn replace_with_joined(shapes: &mut Vec<Value>, seed: &mut u64, joined: &[(Vec<Pt>, Vec<Value>)]) -> Vec<Value> {
     let gone: Vec<Value> = joined.iter().flat_map(|(_, from)| from.iter().map(|s| s["id"].clone())).collect();
     let made: Vec<Value> = joined
         .iter()
