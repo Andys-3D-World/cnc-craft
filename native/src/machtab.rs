@@ -1,10 +1,14 @@
-//! MASCHINE-REITER IM PROBESTÜCK: Verbinden (USB oder Netz), Fahren, Status & Position – GRBL-Familie.
-//! Aufbau wie in der App (src-wasm/rightpanel.rs, src-ui/connw.rs). Die Verbindung selbst ist mach.rs.
+//! MASCHINE-REITER IM PROBESTÜCK: Verbinden (USB oder Netz), Fahren, Status & Position – GRBL-Familie, Marlin, Ruida
+//! und K40 (welches, sagt die gewählte Maschine wie isRuidaMachine/isMarlinMachine/isK40Machine der App).
+//! Aufbau wie in der App (src-wasm/rightpanel.rs, src-ui/connw.rs). Die Verbindung selbst ist mach.rs, die Suchen
+//! (📡 Netzwerk, USB) connfind.rs.
 //!
 //! Sicherheit (.claude/skills/machine-safety): Stopp steht in der Job-Leiste über den Reitern und ist immer sichtbar.
 //! Fahren nur, wenn die Maschine steht oder schon joggt, X/Y höchstens bis zum Bettrand (ohne eigenen Nullpunkt).
 //! Während eines Jobs gehen nur Pause und Stopp. Nichts davon ist an einer echten Maschine ausprobiert.
+use crate::connfind::{self, NetDev, UsbEv, UsbScan};
 use crate::mach::{self, Link};
+use crate::protos::{self, ConnOpts};
 use crate::run;
 use crate::serial::PortEntry;
 use crate::theme::{self, Btn, Slot, W};
@@ -12,6 +16,8 @@ use crate::theme::{ACCENT, BG_INPUT, BORDER, DANGER, MUTED, SUCCESS, TEXT, WARNI
 use crate::App;
 use eframe::egui::{self, pos2, vec2, Align2, Color32, Rect, Sense, Stroke, StrokeKind};
 use serde_json::{json, Value};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::Receiver;
 use std::sync::Arc;
 
 /// Eintrag „Netzwerk (IP-Adresse)“ in der Port-Liste
@@ -38,11 +44,53 @@ pub struct MachUi {
     pub feeds: [f64; 3],
     /// Ziel des laufenden Jog-Schritts (die gemeldete Lage hinkt hinterher)
     jog_end: Option<[f64; 3]>,
+    /// IP-Adresse der Ruida-Steuerung (eigenes Feld wie KEY_RUIDA_IP der App)
+    pub ruida_ip: String,
+    /// K40: so viele Boards am USB (beim letzten Suchen), gewählt ist `k40_index`
+    pub k40_n: usize,
+    pub k40_index: usize,
+    /// für welches Protokoll die Port-Liste zuletzt gebaut wurde
+    list_for: &'static str,
+    /// zuletzt gefundene GRBL-Maschinen im Netz (KEY_NET_FOUND, höchstens 8)
+    pub found: Vec<NetDev>,
+    /// 📡-Suche läuft: Antwort und, bei der Neu-Suche nach einer nicht erreichbaren Adresse, die alte Adresse
+    net: Option<(Receiver<connfind::NetResult>, Option<String>)>,
+    /// Ergebnis der 📡-Suche zum Anzeigen (eigene Adresse, Geräte)
+    net_list: Option<(String, Vec<NetDev>)>,
+    /// USB-Suche: Fenster offen, Suche, Zeile darunter, Funde
+    usb_open: bool,
+    usb: Option<UsbScan>,
+    usb_status: String,
+    usb_hits: Vec<crate::portscan::Found>,
+    /// läuft ein Job? (fragt die USB-Suche vor jeder Baudrate)
+    usb_job: Arc<AtomicBool>,
 }
 
 impl Default for MachUi {
     fn default() -> Self {
-        MachUi { ports: Vec::new(), scanned: false, port: String::new(), ip: String::new(), baud: 115200, step: 1.0, level: 1, feeds: FEEDS, jog_end: None }
+        MachUi {
+            ports: Vec::new(),
+            scanned: false,
+            port: String::new(),
+            ip: String::new(),
+            baud: 115200,
+            step: 1.0,
+            level: 1,
+            feeds: FEEDS,
+            jog_end: None,
+            ruida_ip: String::new(),
+            k40_n: 0,
+            k40_index: 0,
+            list_for: "",
+            found: Vec::new(),
+            net: None,
+            net_list: None,
+            usb_open: false,
+            usb: None,
+            usb_status: String::new(),
+            usb_hits: Vec::new(),
+            usb_job: Arc::new(AtomicBool::new(false)),
+        }
     }
 }
 
@@ -80,11 +128,18 @@ impl MachUi {
                 }
             }
         }
+        if let Some(ip) = v["ruidaIp"].as_str() {
+            m.ruida_ip = ip.chars().take(200).collect();
+        }
+        if let Some(f) = v["found"].as_array() {
+            m.found = f.iter().filter_map(NetDev::from_json).take(8).collect();
+        }
         m
     }
 
     pub fn to_json(&self) -> String {
-        json!({ "port": self.port, "ip": self.ip, "baud": self.baud, "step": self.step, "level": self.level, "feeds": self.feeds }).to_string()
+        let found: Vec<Value> = self.found.iter().map(NetDev::to_json).collect();
+        json!({ "port": self.port, "ip": self.ip, "baud": self.baud, "step": self.step, "level": self.level, "feeds": self.feeds, "ruidaIp": self.ruida_ip, "found": found }).to_string()
     }
 
     pub(crate) fn feed(&self) -> f64 {
@@ -112,6 +167,18 @@ fn port_label(p: &PortEntry) -> String {
     }
 }
 
+/// K40-Board in der Liste (k40_opts in src-wasm/connlist.rs, ohne das Stecker-Zeichen): eines → „K40 USB“, mehrere
+/// nummeriert, keines → „K40 USB – nicht gefunden“
+fn k40_label(tx: &crate::texts::Texts, n: usize, i: usize) -> String {
+    if n == 0 {
+        format!("{} – {}", tx.t("m.k40Usb"), tx.t("m.k40NotFound"))
+    } else if n > 1 {
+        format!("{} {}", tx.t("m.k40Usb"), i + 1)
+    } else {
+        tx.t("m.k40Usb")
+    }
+}
+
 /// Kopf des Zustands („Hold:0“ → „Hold“)
 fn head(state: &str) -> &str {
     state.split(':').next().unwrap_or("")
@@ -134,7 +201,9 @@ fn fmt_mm(v: f64) -> String {
 
 impl App {
     /// jedes Bild: Nachrichten der Maschine in die Konsole
-    pub fn machine_poll(&mut self) {
+    pub fn machine_poll(&mut self, ctx: &egui::Context) {
+        self.net_poll(ctx);
+        self.usb_poll(ctx);
         let had_done = self.link.last_done.is_some();
         for l in self.link.poll(&self.tx) {
             if !l.is_empty() {
@@ -223,13 +292,53 @@ impl App {
         ui.add_space(4.0);
     }
 
+    /// Protokoll der gewählten Maschine (isRuidaMachine/isMarlinMachine/isK40Machine)
+    pub(crate) fn saved_proto(&self) -> &'static str {
+        protos::saved_protocol(self.mset.saved.as_ref())
+    }
+
+    /// Werte für Ruida/K40 wie jetzt eingestellt (ruidaOptions); None bei anderen Verbindungen
+    pub(crate) fn conn_opts_now(&self) -> Option<ConnOpts> {
+        let p = if self.link.connected() { self.link.protocol() } else { self.saved_proto() };
+        if p != "ruida" && p != "k40" {
+            return None;
+        }
+        let st = crate::settings::Settings::load();
+        Some(protos::conn_opts(self.project.bed, self.mset.saved.as_ref(), crate::gcode::laser_s_max(&st, &self.tx)))
+    }
+
+    /// Ports neu suchen (scan in connw.rs): K40 zählt USB-Boards, sonst serielle Ports; Ruida nimmt ohne Wahl den
+    /// FTDI-Port, sonst „Netzwerk“
+    fn scan_ports(&mut self) {
+        let proto = self.saved_proto();
+        self.mui.list_for = proto;
+        self.mui.scanned = true;
+        if proto == "k40" {
+            self.mui.k40_n = crate::usb_k40::count();
+            if self.mui.k40_index >= self.mui.k40_n.max(1) {
+                self.mui.k40_index = 0;
+            }
+            return;
+        }
+        self.mui.ports = Link::ports();
+        let has = |p: &str, ports: &[PortEntry]| ports.iter().any(|x| x.name == p);
+        match proto {
+            "ruida" if self.mui.port.is_empty() || (self.mui.port != NET && !has(&self.mui.port, &self.mui.ports)) => {
+                self.mui.port = self.mui.ports.iter().find(|p| p.chip == "FTDI").map(|p| p.name.clone()).unwrap_or_else(|| NET.to_string());
+            }
+            "marlin" if self.mui.port == NET => self.mui.port.clear(),
+            _ => {}
+        }
+    }
+
     /// Maschine → Verbinden
     pub fn machine_connect_tab(&mut self, ui: &mut egui::Ui) {
         self.dro(ui);
         theme::section(ui, &self.tx.t("rp.connection"));
         let w = ui.available_width();
+        let proto = self.saved_proto();
         if self.link.connected() {
-            let port = self.link.target.strip_prefix("tcp://").unwrap_or(&self.link.target).to_string();
+            let port = if self.link.protocol() == "k40" { "K40 USB".to_string() } else { self.link.target.strip_prefix("tcp://").unwrap_or(&self.link.target).to_string() };
             let info = match &self.link.firmware {
                 Some(fw) => {
                     let (name, v) = fw.split_once(' ').unwrap_or((fw.as_str(), ""));
@@ -239,46 +348,84 @@ impl App {
             };
             ui.label(egui::RichText::new(info).font(theme::font(10.0, W::Regular)).color(TEXT));
             ui.add_space(4.0);
-            if theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(w, 26.0)), None, &self.tx.t("m.disconnect"), true).clicked() {
+            if theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(w, 26.0)), Some("eject"), &self.tx.t("m.disconnect"), true).clicked() {
                 self.link.close();
                 self.log(self.tx.t("m.disconnected"));
             }
         } else {
-            if !self.mui.scanned {
-                self.mui.ports = Link::ports();
-                self.mui.scanned = true;
+            if !self.mui.scanned || self.mui.list_for != proto {
+                self.scan_ports();
             }
-            let selected = if self.mui.port == NET {
+            let busy = self.link.connecting();
+            let net_ok = proto == "grbl" || proto == "ruida";
+            let selected = if proto == "k40" {
+                k40_label(&self.tx, self.mui.k40_n, self.mui.k40_index)
+            } else if self.mui.port == NET && net_ok {
                 self.tx.t("m.ruidaNet")
-            } else if self.mui.port.is_empty() {
+            } else if self.mui.port.is_empty() || self.mui.port == NET {
                 self.tx.t(if self.mui.ports.is_empty() { "m.noPorts" } else { "rp.scanPorts" })
             } else {
                 self.mui.ports.iter().find(|p| p.name == self.mui.port).map(port_label).unwrap_or_else(|| self.mui.port.clone())
             };
+            let mut rescan = false;
+            let mut find = false;
+            let mut usb = false;
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
-                let cw = ui.available_width() - 34.0;
+                let extra = if proto == "grbl" { 3.0 } else { 1.0 };
+                let cw = ui.available_width() - 34.0 * extra;
                 egui::ComboBox::from_id_salt("m-port")
                     .selected_text(selected)
                     .width(cw)
                     .show_ui(ui, |ui| {
+                        if proto == "k40" {
+                            for i in 0..self.mui.k40_n.max(1) {
+                                ui.selectable_value(&mut self.mui.k40_index, i, k40_label(&self.tx, self.mui.k40_n, i));
+                            }
+                            return;
+                        }
                         for p in &self.mui.ports {
                             ui.selectable_value(&mut self.mui.port, p.name.clone(), port_label(p));
                         }
-                        ui.selectable_value(&mut self.mui.port, NET.to_string(), self.tx.t("m.ruidaNet"));
+                        if net_ok {
+                            ui.selectable_value(&mut self.mui.port, NET.to_string(), self.tx.t("m.ruidaNet"));
+                        }
                     })
                     .response
                     .on_hover_text(self.tx.t("m.portTip"));
-                if theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(30.0, 22.0)), Some("search"), "", true).on_hover_text(self.tx.t("m.scanTip")).clicked() {
-                    self.mui.ports = Link::ports();
+                if theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(30.0, 22.0)), Some("refresh"), "", !busy).on_hover_text(self.tx.t("m.scanTip")).clicked() {
+                    rescan = true;
+                }
+                if proto == "grbl" {
+                    let idle = self.mui.net.is_none() && !busy;
+                    if theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(30.0, 22.0)), Some("antenna"), "", idle).on_hover_text(self.tx.t("net.findTip")).clicked() {
+                        find = true;
+                    }
+                    if theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(30.0, 22.0)), Some("search"), "", !busy).on_hover_text(self.tx.t("usb.findTip")).clicked() {
+                        usb = true;
+                    }
                 }
             });
+            if rescan {
+                self.scan_ports();
+            }
+            if find {
+                self.net_find(None);
+            }
+            if usb {
+                self.usb_open();
+            }
             ui.add_space(4.0);
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
                 let half = (ui.available_width() - 4.0) / 2.0;
-                if self.mui.port == NET {
-                    ui.add(egui::TextEdit::singleline(&mut self.mui.ip).hint_text("192.168.1.100").desired_width(half - 8.0)).on_hover_text(self.tx.t("m.netIpTip"));
+                if proto == "k40" {
+                    ui.add_space(half);
+                } else if self.mui.port == NET && net_ok {
+                    let (field, hint, tip) = if proto == "ruida" { (&mut self.mui.ruida_ip, "192.168.1.100", "m.ruidaIpTip") } else { (&mut self.mui.ip, "192.168.4.1", "m.netIpTip") };
+                    ui.add(egui::TextEdit::singleline(field).hint_text(hint).desired_width(half - 8.0)).on_hover_text(self.tx.t(tip));
+                } else if proto == "ruida" {
+                    ui.add_space(half); // Ruida über USB: 115200 Baud fest (serial.rs)
                 } else {
                     egui::ComboBox::from_id_salt("m-baud")
                         .selected_text(format!("{} Baud", self.mui.baud))
@@ -292,11 +439,24 @@ impl App {
                         .on_hover_text(self.tx.t("m.baudTip"));
                 }
                 let label = self.tx.t("rp.connect");
-                if theme::text_button(ui, &mut self.icons, Btn::Primary, Slot::Flow(vec2(half, 24.0)), Some("plug"), &label, true).clicked() {
+                if theme::text_button(ui, &mut self.icons, Btn::Primary, Slot::Flow(vec2(half, 24.0)), Some("plug"), &label, !busy).clicked() {
                     self.connect(ui.ctx().clone());
                 }
             });
+            // Hinweis wie show_info der App
+            let hint = match proto {
+                "k40" => Some(self.tx.t("m.k40Hint")),
+                "ruida" => Some(self.tx.t(if self.mui.port == NET { "m.ruidaNetHint" } else { "m.ruidaUsbHint" })),
+                _ if self.mui.port == NET => Some(self.tx.t("m.netHint")),
+                _ => None,
+            };
+            if let Some(h) = hint {
+                ui.add_space(2.0);
+                ui.label(egui::RichText::new(h).font(theme::font(9.4, W::Regular)).color(MUTED));
+            }
+            self.net_list_ui(ui);
         }
+        self.usb_window(ui.ctx());
         ui.add_space(8.0);
         self.note_untested(ui);
         self.workshop_section(ui);
@@ -312,19 +472,307 @@ impl App {
         p.galley(pos2(r.min.x + 10.0, r.min.y + 8.0), g, WARNING);
     }
 
+    /// Verbinden wie connect_click der App, je nach Protokoll der gewählten Maschine
     fn connect(&mut self, ctx: egui::Context) {
-        let Some(target) = self.mui.target() else {
-            self.log(self.tx.t("m.choosePort"));
+        let c2 = ctx.clone();
+        let repaint: Arc<dyn Fn() + Send + Sync> = Arc::new(move || c2.request_repaint());
+        self.mui.jog_end = None;
+        let proto = self.saved_proto();
+        let fail = |app: &mut App, port: &str, e: String| {
+            let line = if e == "already-connected" { format!("[{}] {}.", app.tx.t("ms.title"), app.tx.t("m.why.already-connected")) } else { app.tx.tv("m.connectFailed", &[("port", port.to_string()), ("e", e)]) };
+            app.log(line);
+        };
+        match proto {
+            "k40" => {
+                self.log(self.tx.t("m.connectingK40"));
+                let o = self.conn_opts_now().unwrap_or_else(|| protos::conn_opts(self.project.bed, None, 1000.0));
+                if let Err(e) = self.link.connect_k40(self.mui.k40_index, &o, repaint) {
+                    fail(self, "K40 USB", e);
+                }
+            }
+            "ruida" => {
+                let net = self.mui.port == NET;
+                let target = if net { self.mui.ruida_ip.trim().to_string() } else { self.mui.port.clone() };
+                if target.is_empty() {
+                    self.log(self.tx.t(if net { "m.ruidaNoIp" } else { "m.choosePort" }));
+                    return;
+                }
+                self.log(self.tx.tv("m.connectingRuida", &[("target", target.clone())]));
+                let o = self.conn_opts_now().unwrap_or_else(|| protos::conn_opts(self.project.bed, None, 1000.0));
+                if let Err(e) = self.link.connect_ruida(&target, &o, repaint) {
+                    fail(self, &target, e);
+                    self.log(self.tx.t("m.ruidaConnectHelp"));
+                }
+            }
+            _ => {
+                let Some(target) = self.mui.target().filter(|t| proto == "grbl" || !t.starts_with("tcp://")) else {
+                    let k = if self.mui.port == NET && proto == "grbl" { "m.ruidaNoIp" } else { "m.choosePort" };
+                    self.log(self.tx.t(k));
+                    return;
+                };
+                self.log(self.tx.tv("m.connecting", &[("port", target.clone()), ("baud", self.mui.baud.to_string())]));
+                let r = if proto == "marlin" {
+                    let laser = self.mset.saved.as_ref().and_then(|s| s.get("kind")).and_then(Value::as_str) == Some("laser");
+                    self.link.connect_marlin(&target, self.mui.baud, laser, repaint)
+                } else {
+                    // Netz: kann einige Sekunden dauern (serial.rs probiert Port 23, dann 8080)
+                    self.link.connect(&target, self.mui.baud, repaint)
+                };
+                if let Err(e) = r {
+                    fail(self, &target, e);
+                    // Netzwerk-Maschine nicht erreichbar: oft hat der Router ihr eine neue Adresse gegeben → suchen
+                    if let Some(old) = target.strip_prefix("tcp://").filter(|_| proto == "grbl") {
+                        self.log(self.tx.t("net.autoSearch"));
+                        self.net_find(Some(old.to_string()));
+                    }
+                }
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ 📡 Netzwerk-Suche
+
+    /// Suche starten (find_devices in connw.rs); `auto` = alte Adresse bei der Neu-Suche nach „nicht erreichbar“
+    fn net_find(&mut self, auto: Option<String>) {
+        if self.mui.net.is_some() || self.link.connected() {
+            return;
+        }
+        if auto.is_none() {
+            self.mui.port = NET.to_string();
+            self.log(self.tx.t("net.searching"));
+        }
+        let last = self.mui.ip.clone();
+        let hints = connfind::hints(&self.mui.ip, &last, &self.mui.found);
+        let busy: Vec<String> = Some(self.link.target.clone()).filter(|t| self.link.connected() && t.starts_with("tcp://")).into_iter().collect();
+        self.mui.net_list = None;
+        self.mui.net = Some((connfind::start_net(hints, busy), auto));
+    }
+
+    /// Antwort der Suche abholen (jedes Bild)
+    fn net_poll(&mut self, ctx: &egui::Context) {
+        let Some((rx, auto)) = self.mui.net.as_ref() else { return };
+        let (own, devs) = match rx.try_recv() {
+            Ok(r) => r,
+            Err(std::sync::mpsc::TryRecvError::Empty) => {
+                ctx.request_repaint_after(std::time::Duration::from_millis(200));
+                return;
+            }
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
+                self.mui.net = None;
+                return;
+            }
+        };
+        let auto = auto.clone();
+        self.mui.net = None;
+        let before = self.mui.found.clone();
+        if let Some(m) = connfind::remember_found(&devs, &before) {
+            self.mui.found = m;
+        }
+        let grbl = connfind::grbl_of(&devs);
+        match auto {
+            Some(old) => match connfind::auto_pick(&devs, &old, &before) {
+                Ok(d) => {
+                    self.mui.ip = d.addr();
+                    self.log(self.tx.tv("net.autoFound", &[("addr", d.addr())]));
+                    if !self.link.connected() && !self.link.connecting() && self.saved_proto() == "grbl" {
+                        self.connect(ctx.clone());
+                    }
+                }
+                Err(k) => {
+                    self.log(self.tx.t(k));
+                    if !grbl.is_empty() {
+                        self.mui.net_list = Some((own, devs));
+                    }
+                }
+            },
+            None => {
+                self.log(self.tx.tv("net.log", &[("n", devs.len().to_string()), ("g", grbl.len().to_string())]));
+                // genau eine Maschine gefunden: gleich eintragen (Liste bleibt zum Nachsehen offen)
+                if grbl.len() == 1 {
+                    self.mui.ip = grbl[0].addr();
+                }
+                self.mui.net_list = Some((own, devs));
+            }
+        }
+    }
+
+    /// Liste der Funde (net_find in src-wasm/connlist.rs); „Nehmen“ trägt die Adresse ein
+    fn net_list_ui(&mut self, ui: &mut egui::Ui) {
+        if self.mui.net.is_some() {
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                ui.add(egui::Spinner::new().size(12.0));
+                ui.label(egui::RichText::new(self.tx.t("net.searching")).font(theme::font(9.4, W::Regular)).color(MUTED));
+            });
+            return;
+        }
+        let Some((own, devs)) = self.mui.net_list.clone() else { return };
+        ui.add_space(6.0);
+        let n = devs.len().to_string();
+        let head = if own.is_empty() { self.tx.tv("net.found", &[("n", n)]) } else { self.tx.tv("net.foundIn", &[("net", connfind::own_net(&own)), ("n", n)]) };
+        let mut close = false;
+        let mut pick: Option<String> = None;
+        ui.horizontal(|ui| {
+            ui.label(egui::RichText::new(head).font(theme::font(9.8, W::Semi)).color(TEXT));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(22.0, 20.0)), Some("xmark"), "", true).on_hover_text(self.tx.t("upd.close")).clicked() {
+                    close = true;
+                }
+            });
+        });
+        if devs.is_empty() {
+            ui.label(egui::RichText::new(self.tx.t("net.none")).font(theme::font(9.2, W::Regular)).color(MUTED));
+        }
+        let w = ui.available_width();
+        for d in &devs {
+            let busy = d.kind == "connected";
+            let label = connfind::dev_label(d).unwrap_or_else(|k| self.tx.t(k));
+            let hint = connfind::port_hint(d.port);
+            let own_name = !d.host.is_empty() && !crate::wifiplan::is_default_host(&d.host);
+            let addr = if own_name { format!("{} ({})", d.host, d.addr()) } else { d.addr() };
+            let sub = if hint.is_empty() { label } else { format!("{label} · {hint}") };
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                ui.vertical(|ui| {
+                    ui.set_width(w - 90.0);
+                    ui.label(egui::RichText::new(addr).font(theme::font(9.8, W::Bold)).color(if d.kind == "grbl" { SUCCESS } else { TEXT }));
+                    ui.label(egui::RichText::new(sub).font(theme::font(8.8, W::Regular)).color(MUTED));
+                });
+                let t = self.tx.t(if busy { "net.connectedShort" } else { "net.use" });
+                if theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(80.0, 22.0)), None, &t, !busy).clicked() {
+                    pick = Some(d.addr());
+                }
+            });
+        }
+        if let Some(a) = pick {
+            self.mui.port = NET.to_string();
+            self.mui.ip = a.clone();
+            self.mui.net_list = None;
+            self.log(self.tx.tv("net.picked", &[("addr", a)]));
+        }
+        if close {
+            self.mui.net_list = None;
+        }
+    }
+
+    // ------------------------------------------------------------------ USB-Suche (src-ui/port.rs, porth.rs)
+
+    fn usb_open(&mut self) {
+        if self.saved_proto() == "marlin" {
+            self.log(self.tx.t("usb.grblOnly"));
+            return;
+        }
+        if self.link.has_job() || self.link.job.is_some() {
+            self.log(self.tx.t("usb.jobRunning"));
+            return;
+        }
+        self.mui.usb_open = true;
+    }
+
+    /// Fenster der USB-Suche: Hinweis, Suchen/Abbrechen, Funde mit „Verbinden“
+    fn usb_window(&mut self, ctx: &egui::Context) {
+        if !self.mui.usb_open {
+            return;
+        }
+        let running = self.mui.usb.is_some();
+        let (mut open, mut start, mut cancel, mut use_hit) = (true, false, false, None);
+        egui::Window::new(self.tx.t("usb.title")).id(egui::Id::unique("usb-find")).collapsible(false).resizable(false).default_width(380.0).open(&mut open).show(ctx, |ui| {
+            ui.label(egui::RichText::new(self.tx.t("usb.warn")).font(theme::font(9.6, W::Regular)).color(WARNING));
+            ui.add_space(6.0);
+            for (i, h) in self.mui.usb_hits.iter().enumerate() {
+                let fw = if h.firmware.is_empty() { String::new() } else { format!(" · {}", h.firmware) };
+                ui.horizontal(|ui| {
+                    ui.label(egui::RichText::new(format!("{} · {} Baud{fw}", h.port, h.baud)).font(theme::font(9.8, W::Semi)).color(TEXT));
+                    let ok = !running && !self.link.connected();
+                    if theme::text_button(ui, &mut self.icons, Btn::Primary, Slot::Flow(vec2(90.0, 22.0)), None, &self.tx.t("usb.use"), ok).clicked() {
+                        use_hit = Some(i);
+                    }
+                });
+            }
+            if !self.mui.usb_status.is_empty() {
+                ui.label(egui::RichText::new(&self.mui.usb_status).font(theme::font(9.4, W::Regular)).color(MUTED));
+            }
+            ui.add_space(6.0);
+            ui.horizontal(|ui| {
+                if theme::text_button(ui, &mut self.icons, Btn::Primary, Slot::Flow(vec2(140.0, 24.0)), Some("search"), &self.tx.t("usb.start"), !running).clicked() {
+                    start = true;
+                }
+                let t = self.tx.t(if running { "usb.cancel" } else { "usb.close" });
+                if theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(100.0, 24.0)), None, &t, true).clicked() {
+                    cancel = true;
+                }
+            });
+        });
+        if start {
+            self.usb_start();
+        }
+        if cancel && running {
+            if let Some(s) = &self.mui.usb {
+                s.cancel.store(true, Ordering::SeqCst);
+            }
+        } else if cancel || !open {
+            // Schließen während der Suche bricht sie ab
+            if let Some(s) = self.mui.usb.take() {
+                s.cancel.store(true, Ordering::SeqCst);
+            }
+            self.mui.usb_open = false;
+        }
+        if let Some(i) = use_hit {
+            if let Some(h) = self.mui.usb_hits.get(i).cloned() {
+                self.mui.usb_open = false;
+                self.mui.port = h.port;
+                if BAUDS.contains(&h.baud) {
+                    self.mui.baud = h.baud;
+                }
+                self.connect(ctx.clone());
+            }
+        }
+    }
+
+    fn usb_start(&mut self) {
+        if self.link.has_job() || self.link.job.is_some() {
+            self.mui.usb_status = self.tx.t("usb.jobRunning");
+            return;
+        }
+        // lib.rs: läuft auf irgendeiner Verbindung ein Job – Ruida/K40 zählen immer so
+        self.mui.usb_job.store(matches!(self.link.protocol(), "ruida" | "k40"), Ordering::SeqCst);
+        let taken: Vec<String> = Some(self.link.target.clone()).filter(|_| self.link.connected()).into_iter().collect();
+        self.mui.usb_hits.clear();
+        self.mui.usb_status = self.tx.t("usb.searching");
+        self.mui.usb = Some(connfind::start_usb(connfind::RealPorts, BAUDS.to_vec(), taken, self.mui.usb_job.clone()));
+    }
+
+    /// Meldungen der USB-Suche abholen (jedes Bild)
+    fn usb_poll(&mut self, ctx: &egui::Context) {
+        let job = self.link.has_job() || self.link.job.is_some() || matches!(self.link.protocol(), "ruida" | "k40");
+        self.mui.usb_job.store(job, Ordering::SeqCst);
+        let Some(scan) = self.mui.usb.as_ref() else { return };
+        let mut done = None;
+        while let Ok(e) = scan.rx.try_recv() {
+            match e {
+                UsbEv::Trying { port, i, n, skipped } => {
+                    let k = if skipped { "usb.skip" } else { "usb.trying" };
+                    self.mui.usb_status = self.tx.tv(k, &[("port", port), ("i", (i + 1).to_string()), ("n", n.to_string())]);
+                }
+                UsbEv::Found(f) => self.mui.usb_hits.push(f),
+                UsbEv::Done(r) => done = Some(r),
+            }
+        }
+        let Some(r) = done else {
+            ctx.request_repaint_after(std::time::Duration::from_millis(200));
             return;
         };
-        let shown = target.strip_prefix("tcp://").unwrap_or(&target).to_string();
-        self.log(self.tx.tv("m.connecting", &[("port", shown), ("baud", self.mui.baud.to_string())]));
-        let repaint: Arc<dyn Fn() + Send + Sync> = Arc::new(move || ctx.request_repaint());
-        // Netz: kann einige Sekunden dauern (serial.rs probiert Port 23, dann 8080)
-        if let Err(e) = self.link.connect(&target, self.mui.baud, repaint) {
-            self.err_line(e);
-        }
-        self.mui.jog_end = None;
+        self.mui.usb = None;
+        let text = match r {
+            Ok(f) if !f.is_empty() => self.tx.tv("usb.foundN", &[("n", f.len().to_string())]),
+            Ok(_) => self.tx.t("usb.none"),
+            Err(e) => {
+                let k = format!("usb.err.{e}");
+                if self.tx.has_key(&k) { self.tx.t(&k) } else { self.tx.tv("usb.failed", &[("e", e)]) }
+            }
+        };
+        self.mui.usb_status = text.clone();
+        self.log(text);
     }
 
     /// Maschine → Fahren
@@ -596,6 +1044,11 @@ mod tests {
             "m.gotoZeroTip", "rel.start", "conn.homingStarted", "conn.connectFirst", "sp.jobRunning", "log.error", "jog.toEdge", "jog.atEdge", "m.stopping", "m.stopNoJob",
             "m.error", "m.jobError", "m.jobDone", "m.jobAborted", "m.lost", "grbl.errUnknown", "grbl.alarmUnknown", "m.reason.stopped", "m.reason.alarm", "m.reason.reset",
             "nat.machUntested", "m.state.Idle", "m.state.Run", "m.state.Hold", "m.state.Jog", "m.state.Alarm", "m.state.Home", "m.state.Door", "m.state.Check",
+            "m.k40Usb", "m.k40NotFound", "m.k40Hint", "m.ruidaNetHint", "m.ruidaUsbHint", "m.netHint", "m.ruidaIpTip", "m.connectingK40", "m.connectingRuida",
+            "m.ruidaNoIp", "m.ruidaConnectHelp", "m.connectFailed", "m.why.already-connected", "ms.title", "upd.close", "net.findTip", "net.searching", "net.log",
+            "net.found", "net.foundIn", "net.none", "net.use", "net.connectedShort", "net.picked", "net.autoSearch", "net.autoFound", "net.autoMany", "net.autoNone",
+            "usb.findTip", "usb.title", "usb.warn", "usb.use", "usb.start", "usb.cancel", "usb.close", "usb.searching", "usb.skip", "usb.trying", "usb.foundN",
+            "usb.none", "usb.failed", "usb.grblOnly", "usb.jobRunning", "usb.err.job-running", "usb.err.scan-busy", "net.grblUnknown", "net.openPort",
         ];
         for (lang, _) in LANGS {
             let tx = Texts::new(lang);

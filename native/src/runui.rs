@@ -79,6 +79,7 @@ impl App {
         let print = run::fingerprint(&self.project);
         let checklist = Settings::load().get(run::CHECKLIST_KEY);
         self.runner.rack_on = self.rack_on_now();
+        self.runner.conn_opts = self.conn_opts_now();
         let out = self.runner.click(&mut self.link, &print, checklist, Instant::now(), &self.tx);
         self.log_all(out);
     }
@@ -135,6 +136,7 @@ impl App {
             self.runner.cancel(&mut self.link, &self.tx)
         } else if go {
             let print = run::fingerprint(&self.project);
+            self.runner.conn_opts = self.conn_opts_now();
             self.runner.confirm(&mut self.link, &print, &self.tx)
         } else {
             return;

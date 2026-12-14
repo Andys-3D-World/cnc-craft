@@ -6,12 +6,16 @@
 //! Anders als die App wandelt das Probestück Bohrzyklen schon beim Laden um (cycles.rs); geht das nicht, ist nichts
 //! geladen. Laden schickt NIE etwas an die Maschine.
 //!
-//! Start in der Reihenfolge von `start` in src-ui/jobrun.rs, nur GRBL-Familie, ohne Fortsetzen, Höhenkarte und Magazin:
+//! Start in der Reihenfolge von `start` in src-ui/jobrun.rs, ohne Höhenkarte und Magazin.
+//! Marlin, Ruida, K40 (protocol ≠ "grbl", B5): wie die App ohne `$$`, ohne Koordinatensystem-Abgleich, ohne
+//! Laser-Modus-Regel und ohne Maschinengrenzen (limitsAllowStart gibt dort true; Ruida/K40 lehnen einen Job außerhalb
+//! des Betts selbst ab, „outside“); vor dem Senden bekommen Ruida/K40 Bett, Nullpunkt und S-Max (syncRuidaOptions).
+//! Ablauf für GRBL:
 //!  1. Job läuft schon → stream.alreadyRunning
 //!  2. nichts geladen → stream.noGcode
 //!  3. Zeichnung seit dem Laden geändert → job.staleText (okToStart der App; hier ohne „alte Fassung starten“)
 //!  4. nicht verbunden → conn.connectFirst (die App liefe dann als Vorführung; das Probestück nicht)
-//!  5. keine GRBL-Familie → nat.run.grblOnly (die Verbindung spricht nur GRBL)
+//!  5. GRBL-Verbindung, aber keine GRBL-Familie → nat.run.grblOnly
 //!  6. Alarm → m.unlockFirst
 //!  7. nicht im Stillstand → nat.run.notIdle (nur im Probestück: so sind die Einstellungen immer frisch gelesen)
 //!     – hier wird `$$` geschickt; weiter geht es in späteren Bildern, sobald das „ok“ da ist (höchstens READ_WAIT) –
@@ -48,8 +52,6 @@ use std::time::{Duration, Instant};
 pub const READ_WAIT: Duration = Duration::from_secs(3);
 /// Einstellung der App: "0" = Start-Checkliste aus (src-ui/startlist.rs)
 pub const CHECKLIST_KEY: &str = "cnc_craft_start_checklist";
-/// Die Verbindung des Probestücks spricht nur GRBL (machine.rs); andere Protokolle hat es nicht
-const PROTOCOL: &str = "grbl";
 
 /// Was eine Entscheidung ergibt
 #[derive(Debug, Clone, PartialEq)]
@@ -297,6 +299,8 @@ pub struct Facts<'a> {
     pub alarm: bool,
     /// frisch gelesene Einstellungen; None = noch nicht gelesen → Schritt 8 bis 10 kommen erst danach
     pub settings: Option<&'a HashMap<String, String>>,
+    /// "grbl", "marlin", "ruida", "k40" ("" ohne Verbindung)
+    pub protocol: &'a str,
 }
 
 impl<'a> Facts<'a> {
@@ -311,6 +315,7 @@ impl<'a> Facts<'a> {
             state: &link.state,
             alarm: link.state.starts_with("Alarm") || link.alarm.is_some(),
             settings,
+            protocol: link.protocol(),
         }
     }
 }
@@ -330,20 +335,28 @@ pub fn before_limits(f: &Facts, tx: &Texts) -> Verdict {
     if !f.connected {
         return no(tx.t("conn.connectFirst"));
     }
-    if !grbl_family(f.firmware, f.status_seen) {
+    let grbl = f.protocol == "grbl";
+    if grbl && !grbl_family(f.firmware, f.status_seen) {
         return no(tx.tv("nat.run.grblOnly", &[("fw", f.firmware.unwrap_or("?").chars().take(40).collect())]));
     }
     if f.alarm {
         return no(tx.t("m.unlockFirst"));
     }
-    if f.state.split(':').next() != Some("Idle") {
+    // nur GRBL: die Einstellungen werden im Stillstand frisch gelesen (die App fragt bei Marlin/Ruida/K40 nichts)
+    if grbl && f.state.split(':').next() != Some("Idle") {
         return no(tx.tv("nat.run.notIdle", &[("s", state_name(f.state, tx))]));
     }
-    let Some(settings) = f.settings else { return Verdict::Go };
-    if laser_mode_refused(&job.mode, settings.get("$32").map(String::as_str), &job.lines) {
+    // Marlin/Ruida/K40: nichts zu lesen – die Regeln danach gleich (ohne Einstellungen)
+    let empty = HashMap::new();
+    let settings = match f.settings {
+        Some(s) => s,
+        None if !grbl => &empty,
+        None => return Verdict::Go,
+    };
+    if grbl && laser_mode_refused(&job.mode, settings.get("$32").map(String::as_str), &job.lines) {
         return no(tx.t("stream.laserModeMill"));
     }
-    if let Some(fw) = a_axis_refused(PROTOCOL, &job.lines) {
+    if let Some(fw) = a_axis_refused(f.protocol, &job.lines) {
         return no(tx.tv("rot.aBlocked", &[("fw", fw.to_string())]));
     }
     Verdict::Go
@@ -565,6 +578,17 @@ pub struct Runner {
     pub resume: Option<ResumeDlg>,
     /// Werkzeugmagazin der App eingeschaltet (rackOn): Jobs mit M6 startet das Probestück dann nicht
     pub rack_on: bool,
+    /// Ruida/K40: Bett, Nullpunkt, S-Max – gehen unmittelbar vor dem Senden an die Verbindung (syncRuidaOptions)
+    pub conn_opts: Option<crate::protos::ConnOpts>,
+}
+
+/// Koordinatensystem für den Vorspann beim Fortsetzen: nur GRBL kennt eines (`grbl() ? machine.wcs : ""`)
+fn wcs_of(link: &Link) -> String {
+    if link.is_grbl() {
+        link.watch.wcs().0
+    } else {
+        String::new()
+    }
 }
 
 /// Erste Zeile mit M6 (Werkzeugwechsel fürs Magazin), wenn ein Magazin an ist und der Job eine Fräse ist
@@ -774,7 +798,7 @@ impl Runner {
         if let Verdict::Refuse(l) = before_limits(&Facts::of(link, self.job.as_ref(), stale, None), tx) {
             return l;
         }
-        if let Some(m) = self.job.as_ref().and_then(|j| rack_refused(j, self.rack_on, tx)) {
+        if let Some(m) = self.job.as_ref().and_then(|j| rack_refused(j, self.rack_on && link.is_grbl(), tx)) {
             return vec![m];
         }
         let Some((job, lathe)) = self.job.as_ref().map(|j| (j.id, j.mode == "lathe")) else { return vec![] };
@@ -784,7 +808,7 @@ impl Runner {
             self.pending = Some(Pending { epoch, job, checklist, phase: Phase::LatheAsk, from: 0 });
             return vec![];
         }
-        self.read_now(link, epoch, job, checklist, from, now, tx)
+        self.read_now(link, epoch, job, checklist, from, now, print, tx)
     }
 
     /// „Ja, starten“ in der Drehbank-Frage: Schritte 1–7 noch einmal, dann `$$` lesen wie bei jedem Start
@@ -798,11 +822,15 @@ impl Runner {
         if let Verdict::Refuse(l) = before_limits(&Facts::of(link, self.job.as_ref(), stale, None), tx) {
             return l;
         }
-        self.read_now(link, epoch, job, checklist, 0, now, tx)
+        self.read_now(link, epoch, job, checklist, 0, now, print, tx)
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn read_now(&mut self, link: &mut Link, epoch: u64, job: u64, checklist: Option<String>, from: usize, now: Instant, tx: &Texts) -> Vec<String> {
+    fn read_now(&mut self, link: &mut Link, epoch: u64, job: u64, checklist: Option<String>, from: usize, now: Instant, print: &str, tx: &Texts) -> Vec<String> {
+        if !link.is_grbl() {
+            // Marlin, Ruida, K40: nichts zu lesen, kein Koordinatensystem – gleich weiter (wie die App)
+            return self.after_read(link, Pending { epoch, job, checklist, phase: Phase::Wcs, from }, print, tx);
+        }
         match link.read_settings() {
             Ok(id) => {
                 self.pending = Some(Pending { epoch, job, checklist, phase: Phase::Reading { id, until: now + READ_WAIT }, from });
@@ -890,7 +918,7 @@ impl Runner {
             return l;
         }
         let mut out = vec![];
-        let send = match resumed(job, p.from, &link.watch.wcs().0, tx) {
+        let send = match resumed(job, p.from, &wcs_of(link), tx) {
             Ok(r) => {
                 if p.from > 0 {
                     out.push(tx.tv("res.started", &[("n", (p.from + 1).to_string()), ("pre", r.pre.to_string())]));
@@ -899,7 +927,8 @@ impl Runner {
             }
             Err(e) => return vec![tx.tv("res.refused", &[("e", e)])],
         };
-        match limits(&send, &Here::of(link), tx) {
+        // Maschinengrenzen nur bei GRBL (limitsAllowStart der App gibt sonst true)
+        match if link.is_grbl() { limits(&send, &Here::of(link), tx) } else { Verdict::Go } {
             Verdict::Refuse(l) => {
                 out.extend(l);
                 return out;
@@ -948,15 +977,21 @@ impl Runner {
         if let Verdict::Refuse(l) = before_limits(&Facts::of(link, Some(job), stale, Some(&link.settings)), tx) {
             return l;
         }
-        if let Some(m) = rack_refused(job, self.rack_on, tx) {
+        if let Some(m) = rack_refused(job, self.rack_on && link.is_grbl(), tx) {
             return vec![m];
         }
-        let r = match resumed(job, from, &link.watch.wcs().0, tx) {
+        let r = match resumed(job, from, &wcs_of(link), tx) {
             Ok(r) => r,
             Err(e) => return vec![tx.tv("res.refused", &[("e", e)])],
         };
-        if let Verdict::Refuse(l) = limits(&r.send, &Here::of(link), tx) {
-            return l;
+        if link.is_grbl() {
+            if let Verdict::Refuse(l) = limits(&r.send, &Here::of(link), tx) {
+                return l;
+            }
+        }
+        // Ruida/K40: Bett, Nullpunkt und S-Max wie gerade eingestellt (jobStart → syncRuidaOptions)
+        if let Some(o) = self.conn_opts.clone() {
+            link.sync_options(&o);
         }
         let origin = (from > 0 || job.origin.is_some()).then(|| r.origin.clone());
         match link.start_job(r.send) {
@@ -1054,7 +1089,7 @@ mod tests {
     }
     /// alles in Ordnung: verbunden, GRBL, Leerlauf
     fn facts<'a>(j: &'a Loaded, s: Option<&'a HashMap<String, String>>) -> Facts<'a> {
-        Facts { running: false, job: Some(j), stale: false, connected: true, firmware: Some("GRBL 1.1h"), status_seen: true, state: "Idle", alarm: false, settings: s }
+        Facts { protocol: "grbl", running: false, job: Some(j), stale: false, connected: true, firmware: Some("GRBL 1.1h"), status_seen: true, state: "Idle", alarm: false, settings: s }
     }
     fn refused(v: Verdict) -> String {
         match v {
