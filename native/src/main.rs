@@ -1096,6 +1096,19 @@ impl App {
             return;
         }
         // Bilder: erst fragen, was damit geschehen soll (gravieren oder nachzeichnen)
+        // dieselbe Zeichnung ist schon im Projekt: neu einlesen oder noch einmal einfügen? (reimpwin.rs)
+        if self.reimport_ask(&name, &bytes) {
+            return;
+        }
+        self.import_bytes(name, bytes);
+    }
+
+    /// Inhalt einer Datei einfügen (nach der Frage „schon im Projekt“)
+    pub(crate) fn import_bytes(&mut self, name: String, bytes: Vec<u8>) {
+        let err = |me: &mut App, e: String| {
+            let m = format!("{} {name}: {e}", me.tx.t("imp.error"));
+            me.log(m);
+        };
         if import::is_image(&name) {
             return self.import_image(name, bytes);
         }
