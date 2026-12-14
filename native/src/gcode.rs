@@ -91,6 +91,8 @@ pub struct Made {
     pub none: String,
     /// Werkzeug je Abschnitt (Fräse, lastSectionTools): Nummer in der Bibliothek (ab 1) und Name; None = ohne Werkzeug
     pub section_tools: Vec<Option<(u32, String)>>,
+    /// gefräste Gewinde (lastThreads) – die 3D-Ansicht zeichnet daraus die Gewindegänge
+    pub threads: Vec<crate::millgcode::ThreadInfo>,
 }
 
 /// Listen wie nach dem Öffnen (Job::libraries)
@@ -608,8 +610,8 @@ struct Extra {
 
 /// Antwort des G-Code-Teils (RustInner in cam.ts)
 enum Inner {
-    /// G-Code (None = nichts zu tun), Hinweise, Werkzeug je Abschnitt
-    Ok(Option<String>, Vec<String>, Vec<Option<(u32, String)>>),
+    /// G-Code (None = nichts zu tun), Hinweise, Werkzeug je Abschnitt, Gewinde
+    Ok(Option<String>, Vec<String>, Vec<Option<(u32, String)>>, Vec<crate::millgcode::ThreadInfo>),
     /// Rust kann es nicht: der Grund
     No(String),
 }
@@ -862,8 +864,9 @@ impl Job<'_> {
                 made.none = made.warnings[0].clone();
                 return Ok(made);
             }
-            Inner::Ok(gcode, warnings, sections) => {
+            Inner::Ok(gcode, warnings, sections, threads) => {
                 made.warnings = warnings;
+                made.threads = threads;
                 (gcode, sections)
             }
         };
@@ -1054,7 +1057,7 @@ impl Job<'_> {
                 .and_then(|j| lasergcode::generate(&j, &data))
                 .and_then(|o| serde_json::to_value(o).map_err(|e| e.to_string()));
             return match out {
-                Ok(o) if some_text(&o["gcode"]) => Inner::Ok(o["gcode"].as_str().map(String::from), warn_texts(o.get("warnings"), tx), vec![]),
+                Ok(o) if some_text(&o["gcode"]) => Inner::Ok(o["gcode"].as_str().map(String::from), warn_texts(o.get("warnings"), tx), vec![], vec![]),
                 Ok(_) => Inner::No("laser_generate: answer not usable".into()),
                 Err(e) => Inner::No(format!("laser_generate: {e}")),
             };
@@ -1099,7 +1102,7 @@ impl Job<'_> {
                     if images > 0 {
                         w.insert(0, tp(tx, "img.onlyLaser", &[("n", images.to_string())]));
                     }
-                    Inner::Ok(o["gcode"].as_str().map(String::from), w, vec![])
+                    Inner::Ok(o["gcode"].as_str().map(String::from), w, vec![], vec![])
                 }
                 Ok(_) => Inner::No("plasma_generate: answer not usable".into()),
                 Err(e) => Inner::No(format!("plasma_generate: {e}")),
@@ -1185,7 +1188,7 @@ impl Job<'_> {
                         Some((j as u32 + 1, str_of(t, "name").unwrap_or("").to_string()))
                     })
                     .collect();
-                Inner::Ok(Some(f.gcode), warn_texts(Some(&ws), tx), sections)
+                Inner::Ok(Some(f.gcode), warn_texts(Some(&ws), tx), sections, f.threads)
             }
             Ok(_) => Inner::No("millgcode_make: answer not usable".into()),
             Err(e) => Inner::No(format!("millgcode_make: {e}")),

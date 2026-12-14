@@ -9,7 +9,7 @@
 //! Info-Zeilen wie v3dh.rs. Geöffnet über den Befehl „view3d“ und den Knopf „3D-Vorschau“ der Drehachse (rpjob.rs).
 //!
 //! Anders als in der App: gezeichnet mit dem kleinen 3D-Betrachter (meshview.rs) statt WebGL – Farben des Materials statt
-//! Material-Bild, die Gravur als Linien auf der Oberfläche statt als Bild; Gewindegänge (threadMesh.ts) fehlen, und das
+//! Material-Bild, die Gravur als Linien auf der Oberfläche statt als Bild; Gewindegänge (threadMesh.ts) wie die App; das
 //! Fräsergebnis rechnet mit höchstens MAX_CELLS Zellen (App 5 Mio.), damit der Betrachter flüssig bleibt. Nur Anzeige.
 use crate::carvescene::{self, Carve};
 use crate::carvesim::{self, CarveResult};
@@ -31,7 +31,7 @@ pub const KEY: &str = "cnc_craft_view3d";
 /// höchstens so viele Zellen im Fräsergebnis (App: MAX_CELLS 5 000 000 in carveSim.ts)
 const MAX_CELLS: f64 = 1_200_000.0;
 
-type Rgb = [f32; 3];
+pub type Rgb = [f32; 3];
 
 fn mode_label(md: &str) -> &'static str {
     match md {
@@ -331,7 +331,20 @@ pub struct V3d {
     cache: Option<(String, Arc<CarveResult>)>,
     /// G-Code fürs Fräsergebnis (Text, Fräser je Abschnitt) – beim Öffnen gemacht
     gcode: Option<Result<(String, Vec<Option<carvesim::Tool>>), String>>,
+    /// gefräste Gewinde aus demselben G-Code (lastThreads): Gewindegänge als eigenes Netz (threadMesh.ts)
+    threads: Vec<partsmesh::Thread>,
     last: Option<Instant>,
+}
+
+/// Gewinde des G-Codes für die Flanken (thread_meshes in src-wasm/lib.rs)
+pub fn thread_list(list: &[crate::millgcode::ThreadInfo]) -> Vec<partsmesh::Thread> {
+    list.iter().map(|t| partsmesh::Thread { cx: t.cx, cy: t.cy, p: t.p, length: t.length, major_d: t.major_d, minor_d: t.minor_d, internal: t.internal, left: t.left }).collect()
+}
+
+/// Gewindeflanken und Ringe oben/unten als Netze in der Farbe base × 0,8 (threadMeshes, Aufruf in v3dh.rs)
+pub fn thread_meshes(threads: &[partsmesh::Thread], top: f64, base: [f64; 3]) -> Vec<(Vec<T>, Rgb)> {
+    let c = col(base, 0.8);
+    partsmesh::threads(threads, top).into_iter().flat_map(|(wall, _, caps)| [(tri_list(&wall, [0.0; 3]), c), (tri_list(&caps, [0.0; 3]), c)]).collect()
 }
 
 thread_local! {
@@ -399,6 +412,7 @@ impl App {
         };
         let (modes, first) = modes_for(mill, can_cyl, want);
         // G-Code wie für die Maschine, ohne Drehachse (generateGcodeFull flat/preview), Fräser je Abschnitt
+        let mut threads = vec![];
         let gcode = mill.then(|| match job.make_flat() {
             Ok(made) => match made.gcode {
                 Some(g) => {
@@ -407,6 +421,7 @@ impl App {
                         .iter()
                         .map(|t| t.as_ref().and_then(|(n, _)| lib.tools.get(*n as usize - 1)).and_then(|t| serde_json::from_value::<carvesim::Tool>(crate::gcode::js_roundtrip(t.clone())).ok()))
                         .collect();
+                    threads = thread_list(&made.threads);
                     Ok((g, tools))
                 }
                 None => Err(made.none),
@@ -435,6 +450,7 @@ impl App {
             running: None,
             cache: None,
             gcode,
+            threads,
             last: None,
         };
         w.thick = w.thick_text();
@@ -516,6 +532,8 @@ impl App {
         }
         let t = w.carve_t();
         w.built = carve_scene(r, &mat, t, None);
+        // Gewindegänge zeigt das Höhenraster nicht – als eigenes Netz dazu (threadMesh.ts)
+        w.built.meshes.extend(thread_meshes(&w.threads, t, mat_of(&mat).base));
         let mut s = carve_info(r, &self.tx);
         if -r.min_z > t + 1e-3 {
             s += &format!(" · {}", self.tx.tv("v3d.carveThrough", &[("t", js_num(t))]));
@@ -736,5 +754,27 @@ mod tests {
         assert!(!round.meshes[0].0.is_empty());
         let tx = crate::texts::Texts::new("en");
         assert!(carve_info(&r, &tx).contains("2.00"));
+    }
+
+    /// Gewindegänge wie threadMeshes: je Gewinde Flanken + Ringe aus partsmesh.rs (dieselbe Rechnung wie die App),
+    /// Farbe base × 0,8; ungültige Gewinde fallen weg
+    #[test]
+    fn thread_meshes_like_the_app() {
+        let info = crate::millgcode::ThreadInfo { cx: 10.0, cy: 20.0, d: 8.0, p: 1.25, internal: true, left: false, length: 6.0, major_d: 8.0, minor_d: 6.647 };
+        let list = thread_list(&[info.clone(), crate::millgcode::ThreadInfo { p: 0.0, ..info }]);
+        assert_eq!(list.len(), 2);
+        let raw = partsmesh::threads(&list, 6.0);
+        assert_eq!(raw.len(), 1, "the broken one is left out");
+        let m = thread_meshes(&list, 6.0, [200.0, 100.0, 50.0]);
+        assert_eq!(m.len(), 2);
+        assert_eq!((m[0].0.len() * 9, m[1].0.len() * 9), (raw[0].0.len(), raw[0].2.len()));
+        assert_eq!(m[0].1, [(200.0 / 255.0 * 0.8) as f32, (100.0 / 255.0 * 0.8) as f32, (50.0 / 255.0 * 0.8) as f32]);
+        // innen: alle Punkte zwischen Kern- und Nenn-Radius um die Achse, unter der Oberseite
+        for tri in &m[0].0 {
+            for q in tri {
+                let r = ((q[0] - 10.0).powi(2) + (q[1] - 20.0).powi(2)).sqrt();
+                assert!(r > 6.647 / 2.0 - 1e-3 && r < 4.0 + 1e-3 && q[2] <= 6.0 + 1e-6, "{q:?}");
+            }
+        }
     }
 }
