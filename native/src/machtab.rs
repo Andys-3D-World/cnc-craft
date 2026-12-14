@@ -42,6 +42,8 @@ pub struct MachUi {
     pub step: f64,
     pub level: usize,
     pub feeds: [f64; 3],
+    /// „Fahren, solange gedrückt“ (prefs.hold in connw.rs)
+    pub hold: bool,
     /// Ziel des laufenden Jog-Schritts (die gemeldete Lage hinkt hinterher)
     jog_end: Option<[f64; 3]>,
     /// IP-Adresse der Ruida-Steuerung (eigenes Feld wie KEY_RUIDA_IP der App)
@@ -77,6 +79,7 @@ impl Default for MachUi {
             step: 1.0,
             level: 1,
             feeds: FEEDS,
+            hold: false,
             jog_end: None,
             ruida_ip: String::new(),
             k40_n: 0,
@@ -128,6 +131,7 @@ impl MachUi {
                 }
             }
         }
+        m.hold = v["hold"].as_bool().unwrap_or(false);
         if let Some(ip) = v["ruidaIp"].as_str() {
             m.ruida_ip = ip.chars().take(200).collect();
         }
@@ -139,7 +143,7 @@ impl MachUi {
 
     pub fn to_json(&self) -> String {
         let found: Vec<Value> = self.found.iter().map(NetDev::to_json).collect();
-        json!({ "port": self.port, "ip": self.ip, "baud": self.baud, "step": self.step, "level": self.level, "feeds": self.feeds, "ruidaIp": self.ruida_ip, "found": found }).to_string()
+        json!({ "port": self.port, "ip": self.ip, "baud": self.baud, "step": self.step, "level": self.level, "feeds": self.feeds, "hold": self.hold, "ruidaIp": self.ruida_ip, "found": found }).to_string()
     }
 
     pub(crate) fn feed(&self) -> f64 {
@@ -781,21 +785,27 @@ impl App {
         self.dro(ui);
         theme::section(ui, &self.tx.t("rp.jog"));
         let w = ui.available_width();
-        // Schritte
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 4.0;
-            let bw = (w - 12.0) / 4.0;
-            for (v, label) in STEPS {
-                let on = self.mui.step == v;
-                if self.chip(ui, vec2(bw, 22.0), label, on).clicked() {
-                    self.mui.step = v;
+        // Schritte (im Haltemodus gilt keine Schrittweite – ausgeblendet wie in der App)
+        let hold = self.mui.hold;
+        if !hold {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
+                let bw = (w - 12.0) / 4.0;
+                for (v, label) in STEPS {
+                    let on = self.mui.step == v;
+                    if self.chip(ui, vec2(bw, 22.0), label, on).clicked() {
+                        self.mui.step = v;
+                    }
                 }
-            }
-        });
-        ui.add_space(6.0);
+            });
+            ui.add_space(6.0);
+        }
         self.keyjog_toggle(ui);
-        // Pfeile (3 × 3) und Z
+        self.hold_toggle(ui);
+        // Pfeile (3 × 3) und Z; im Haltemodus fährt ein Knopf, solange die Maus auf ihm gedrückt bleibt
         let mut jog: Option<[f64; 3]> = None;
+        let mut held: Option<[f64; 3]> = None;
+        let down = |r: &egui::Response| r.is_pointer_button_down_on() && r.contains_pointer();
         let mut cancel = false;
         ui.horizontal(|ui| {
             let pad = 140.0f32.min(w - 70.0);
@@ -817,8 +827,13 @@ impl App {
                                 if r.on_hover_text(self.tx.t("m.jogStopTip")).clicked() {
                                     cancel = true;
                                 }
-                            } else if self.jog_key(ui, vec2(cell, 34.0), label, false).clicked() {
-                                jog = Some(dir);
+                            } else {
+                                let r = self.jog_key(ui, vec2(cell, 34.0), label, false);
+                                if hold && down(&r) {
+                                    held = Some(dir);
+                                } else if !hold && r.clicked() {
+                                    jog = Some(dir);
+                                }
                             }
                         }
                     });
@@ -828,16 +843,22 @@ impl App {
             ui.add_space(14.0);
             ui.vertical(|ui| {
                 ui.add_space(8.0);
-                if self.jog_key(ui, vec2(50.0, 46.0), "Z+", false).clicked() {
-                    jog = Some([0.0, 0.0, 1.0]);
-                }
-                ui.add_space(8.0);
-                if self.jog_key(ui, vec2(50.0, 46.0), "Z−", false).clicked() {
-                    jog = Some([0.0, 0.0, -1.0]);
+                for (label, dir) in [("Z+", [0.0, 0.0, 1.0]), ("Z−", [0.0, 0.0, -1.0])] {
+                    let r = self.jog_key(ui, vec2(50.0, 46.0), label, false);
+                    if hold && down(&r) {
+                        held = Some(dir);
+                    } else if !hold && r.clicked() {
+                        jog = Some(dir);
+                    }
+                    if label == "Z+" {
+                        ui.add_space(8.0);
+                    }
                 }
             });
         });
+        self.hold_buttons(if hold { held } else { None }, ui.ctx());
         if cancel {
+            self.hold_release(ui.ctx());
             match self.link.jog_cancel() {
                 Ok(()) => self.log(self.tx.t("m.jogCancelled")),
                 Err(e) => self.err_line(e),

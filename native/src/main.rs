@@ -733,6 +733,7 @@ mod macrotab;
 mod spindle;
 mod jogkeys;
 mod ovpanel;
+mod holdjog;
 mod jobtab;
 mod lathewin;
 mod plotwin;
@@ -1261,6 +1262,7 @@ impl eframe::App for App {
         self.spindle_poll(&ctx);
         self.ov_poll(&ctx);
         self.keyjog_poll(&ctx);
+        self.holdjog_poll(&ctx);
         self.macro_poll(&ctx);
         self.sp_poll(&ctx);
         self.fl_poll(&ctx);

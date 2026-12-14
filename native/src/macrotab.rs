@@ -30,6 +30,7 @@ pub struct B3 {
     pub sp: SpUi,
     pub keys: KeyJog,
     pub ov: crate::ovpanel::OvUi,
+    pub hold: crate::holdjog::HoldUi,
 }
 
 struct Running {
