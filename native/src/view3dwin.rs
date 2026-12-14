@@ -85,13 +85,13 @@ pub fn modes_for(mill: bool, can_cyl: bool, want: &str) -> (Vec<&'static str>, &
 
 /// Material der Anzeige (mattable.rs): Grund, Brandspur, Kern (fehlt = Grund), Art
 #[derive(Clone)]
-struct Mat {
-    base: [f64; 3],
+pub(crate) struct Mat {
+    pub(crate) base: [f64; 3],
     burn: [f64; 3],
-    core: [f64; 3],
+    pub(crate) core: [f64; 3],
     kind: String,
 }
-fn mat_of(id: &str) -> Mat {
+pub(crate) fn mat_of(id: &str) -> Mat {
     let t = crate::mattable::table();
     let list = t.as_array().cloned().unwrap_or_default();
     let m = list.iter().find(|m| m["id"] == id).or(list.first()).cloned().unwrap_or(Value::Null);

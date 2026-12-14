@@ -17,7 +17,11 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 type Settings = Record<string, string>;
 interface Side { place: number[]; stockTop: number; floor: number; bounds: number[] }
-interface Case { name: string; lang: string; settings: Settings; file: string; o: Record<string, unknown>; side?: Side; paths: { kind: number; layer: number; top: number; pts: number[] }[] }
+interface Case {
+  name: string; lang: string; settings: Settings; file: string; o: Record<string, unknown>; side?: Side; paths: { kind: number; layer: number; top: number; pts: number[] }[];
+  /** picked triangles and lines to engrave (mm) – in the app from the 3D view and the drawing's selection */
+  faces?: number[]; lines?: number[][][];
+}
 
 const tools = JSON.stringify([
   { id: "a1", name: "Flat 6 mm", type: "endmill", diameter: 6, shankDia: 6, flutes: 2, stepZ: 2, feedrate: 1500, rpm: 16000, plungeFeed: 400, rampAngle: 3, fluteLen: 4 },
@@ -42,8 +46,11 @@ const o = (extra: Record<string, unknown> = {}) => ({
   x0: 10, y0: 10, sizeX: 30, sizeY: 20, height: 8, thick: 10, keep: true, margin: true, rough: true, roughTool: "a1", roughDown: 2, roughOver: 2.4,
   allow: 0.5, finish: true, finishTool: "b3", finishOver: 0.3, dir: "x", tol: 0.02, finishDown: 0.8, rmode: "flat", angle: 45, curved: false,
   flats: false, facesOn: false, two: false, side: "front", flip: "lr", under: 1, part: 5, tabs: "2", tabW: 8, tabH: 3, pinDia: 0, pinDepth: 8,
-  adaptive: false, roughRest: "", slopeMin: 0, slopeMax: 90, finishRest: "", engrave: false, ...extra,
+  adaptive: false, roughRest: "", slopeMin: 0, slopeMax: 90, finishRest: "", engrave: false, fang: 12, fmore: 0, engraveTool: "t1", engraveDepth: 0.5,
+  engraveDown: 0.25, ...extra,
 });
+const lines = [[[12, 12], [20, 15.5], [25, 12.25]], [[14, 14], [16, 14], [16, 16], [14, 16], [14, 14]]];
+const paths3e = [...paths3, zig(2, 0, 0, 14, 6, i => -0.25 - i * 0.03), zig(2, 1, 0, 14, 6, i => -0.5 - i * 0.03)];
 const CASES: Case[] = [
   { name: "model-plain-en", lang: "en", settings: lib, file: "part.stl", o: o(), paths: paths3 },
   { name: "model-rest-de", lang: "de", settings: lib, file: "Teil.3mf", paths: paths3,
@@ -53,6 +60,13 @@ const CASES: Case[] = [
     side: { place: [4, 10, 42, 20, 9.5], stockTop: 1, floor: -5.5, bounds: [10, 10, 40, 30] } },
   { name: "model-two-back-it", lang: "it", settings: { ...lib, cnc_craft_post: JSON.stringify({ id: "linuxcnc", inch: false, toolTable: true }) }, file: "box.stl", paths: paths3,
     o: o({ two: true, side: "back", flip: "fb", finishRest: "b3", finishTool: "b1" }), side: { place: [10, 2.25, 30, 35.5, 8.2], stockTop: 0.35, floor: -5.15, bounds: [10, 10, 40, 30] } },
+  { name: "model-faces-en", lang: "en", settings: lib, file: "part.stl", paths: paths3, o: o({ facesOn: true, fang: 20, fmore: 1.5, dir: "y" }), faces: [3, 4, 7, 11] },
+  { name: "model-engrave-de", lang: "de", settings: lib, file: "Schild.stl", paths: paths3e, lines, o: o({ engrave: true, engraveDepth: 0.4, engraveDown: 0.2 }) },
+  { name: "model-engrave-ball-nl", lang: "nl", settings: { ...lib, cnc_craft_spindle_invert: "1" }, file: "sign.stl", paths: paths3e, lines,
+    o: o({ rough: false, engrave: true, engraveTool: "b1", engraveDepth: 0.3, engraveDown: 0, finishDown: 1 }) },
+  // engraving is off from both sides
+  { name: "model-engrave-two-pl", lang: "pl", settings: lib, file: "box.stl", paths: paths3, lines, o: o({ two: true, engrave: true }),
+    side: { place: [4, 10, 42, 20, 9.5], stockTop: 1, floor: -5.5, bounds: [10, 10, 40, 30] } },
 ];
 
 async function runCase(c: Case) {
@@ -120,8 +134,17 @@ async function runCase(c: Case) {
     const tl = tool(v[id]);
     return v[on] && tl ? { tool: tl, stepDown: v[down], stepOver: v[over], allowance: allow, dir: v.dir, tolerance: v.tol, more } : null;
   };
+  // as in job() of c3dh.rs: picked faces, engraving the drawing's lines (flat, not from both sides)
+  const more: Record<string, unknown> = {};
+  if (v.facesOn) { more.faces = c.faces ?? []; more.facesMore = +v.fmore; }
+  let engrave: unknown = null;
+  const et = tool(v.engraveTool);
+  if (v.engrave && !two && et) {
+    more.engrave = { ...C3.cutterShape(et as any), depth: v.engraveDepth, stepDown: v.engraveDown, tolerance: v.tol, paths: c.lines ?? [] };
+    engrave = { tool: et, stepDown: v.engraveDown, stepOver: 0, allowance: v.engraveDepth, dir: "x", tolerance: v.tol, more: {} };
+  }
   const job = {
-    more: {}, engrave: null, place: { x0: v.x0, y0: v.y0, sizeX: v.sizeX, sizeY: v.sizeY, height: v.height }, margin: v.margin,
+    more, engrave, place: { x0: v.x0, y0: v.y0, sizeX: v.sizeX, sizeY: v.sizeY, height: v.height }, margin: v.margin,
     rough: op("rough", "roughTool", "roughDown", "roughOver", Math.max(0, v.allow)), finish: op("finish", "finishTool", "finishDown", "finishOver", 0), name: jobName,
   };
   // as in compute_inner of c3dh.rs: the side's place, stock and floor; afterwards heights down to the stock top
