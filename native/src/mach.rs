@@ -22,6 +22,25 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+/// Passwörter, die grblHAL als Nummer führt (WLAN, WebUI) – nie offen in die Konsole (SECRET_SETTINGS in machine.ts)
+pub const SECRET_SETTINGS: [&str; 4] = ["$75", "$77", "$330", "$331"];
+
+/// WLAN-Passwörter in Board-Antworten verdecken (maskSecrets in machine.ts):
+/// /^(\s*\$?[^=]*(?:PWD|Password|Passwort|Pass)\s*=\s*)(\S.*)$/i → erster Teil + „••••••••“
+pub fn mask_secrets(line: &str) -> String {
+    let Some(eq) = line.find('=') else { return line.to_string() };
+    let head = line[..eq].trim_end().to_lowercase();
+    if !["pwd", "password", "passwort", "pass"].iter().any(|w| head.ends_with(w)) {
+        return line.to_string();
+    }
+    let rest = &line[eq + 1..];
+    let lead = rest.len() - rest.trim_start().len();
+    if rest.trim_start().is_empty() || rest.contains(['\n', '\r', '\u{2028}', '\u{2029}']) {
+        return line.to_string();
+    }
+    format!("{}{}••••••••", &line[..=eq], &rest[..lead])
+}
+
 /// was der Stopp-Knopf ohne Job schickt (stop_plan_for in src-tauri/src/rules.rs / src/stopPlan.ts)
 pub fn stop_plan_for(state: &str) -> &'static str {
     match state.split(':').next().unwrap_or("") {
@@ -140,6 +159,8 @@ pub struct Link {
     pub welcomes: u64,
     /// so oft ist ein Job wirklich fertig geworden (nicht abgebrochen, kein Prüflauf) – für Makros nach dem Job
     pub finished: u64,
+    /// einzeln gefragte Einstellungen (`$32` an der Konsole): Antwort zeigen, 10 s lang, einmal (echoSettingReply)
+    asked: std::cell::RefCell<HashMap<String, Instant>>,
 }
 
 impl Default for Link {
@@ -172,6 +193,7 @@ impl Default for Link {
             ext: Value::Null,
             welcomes: 0,
             finished: 0,
+            asked: Default::default(),
         }
     }
 }
@@ -357,16 +379,18 @@ impl Link {
                         Some("setting") => {
                             if let (Some(k), Some(val)) = (v["key"].as_str(), v["value"].as_str()) {
                                 self.settings.insert(k.chars().take(16).collect(), val.chars().take(200).collect());
-                            }
-                            if self.read.is_none() {
-                                out.push(v["text"].as_str().unwrap_or("").to_string());
+                                // wie die App: Einstellungszeilen nur als Antwort auf ein einzeln gefragtes `$n` in die
+                                // Konsole (takeSettingEcho), Passwörter verdeckt – nie die ganze $$-Liste
+                                if let Some(echo) = self.take_setting_echo(k, val) {
+                                    out.push(format!("[{}] {echo}", tx.t("m.board")));
+                                }
                             }
                         }
                         Some("msg") | Some("text") => {
                             let text = v["text"].as_str().unwrap_or("");
                             // Antwort auf das stille `$G` des Koordinatensystem-Abgleichs (muteNextParserReply)
                             if !(text.starts_with("[GC:") && self.watch.take_gc_mute()) {
-                                out.push(text.to_string());
+                                out.push(mask_secrets(text));
                             }
                         }
                         Some("error") => out.push(tx.tv("m.error", &[("code", num(&v["code"])), ("text", err_text(&v["code"]))])),
@@ -428,6 +452,15 @@ impl Link {
         out
     }
 
+    /// takeSettingEcho (machine.ts): nur gefragt, nur 10 s, Passwörter verdeckt
+    fn take_setting_echo(&self, key: &str, value: &str) -> Option<String> {
+        let at = self.asked.borrow_mut().remove(&key.to_lowercase())?;
+        if at.elapsed() > Duration::from_secs(10) {
+            return None;
+        }
+        Some(if SECRET_SETTINGS.contains(&key.to_lowercase().as_str()) { format!("{key}=••••••••") } else { mask_secrets(&format!("{key}={value}")) })
+    }
+
     fn m(&self) -> Result<&Machine, String> {
         self.conn.as_ref().filter(|m| m.is_alive()).ok_or_else(|| "not connected".to_string())
     }
@@ -440,6 +473,11 @@ impl Link {
         }
         let l: String = line.chars().filter(|c| !c.is_control()).take(250).collect();
         m.send_line(l.trim())?;
+        // `$32` allein: die Antwort ($32=…) in die Konsole (echoSettingReply in connw.rs)
+        let t = l.trim();
+        if t.len() > 1 && t.starts_with('$') && t[1..].bytes().all(|b| b.is_ascii_digit()) {
+            self.asked.borrow_mut().insert(t.to_lowercase(), Instant::now());
+        }
         if is_home_command(&l) {
             self.home.set(Home::Pending);
         }

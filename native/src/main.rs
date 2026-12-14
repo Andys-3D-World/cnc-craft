@@ -680,6 +680,8 @@ mod nodeedit;
 mod seamcore;
 mod seamwin;
 mod setuptab;
+// Paket B6: Einstellungen ($$), Board flashen, WLAN (setpage.rs, flashpage.rs, wifipage.rs)
+mod setpage;
 mod wiredraw;
 mod natstore;
 mod project;
@@ -755,6 +757,7 @@ pub const KEYS: &[&str] = &[
     "nat.exp.title", "nat.sheet.printTip", "nat.sheet.twoSided", "nat.sheet.browserErr",
     "nat.prog.tab", "nat.prog.app", "nat.prog.machine", "nat.prog.hist", "nat.prog.grid", "nat.prog.gridStep", "nat.prog.note",
     "nat.m3d.noStep", "nat.two.noBack",
+    "nat.sp.halNo",
 ];
 
 fn main() -> eframe::Result {
@@ -848,6 +851,8 @@ struct App {
     nest_win: Option<nestwin::NestWin>,
     /// Paket B3: Makros, Spindel/Laser-Test, Tastatur-Fahren (macrotab.rs, spindle.rs, jogkeys.rs)
     b3: macrotab::B3,
+    /// Paket B6: Seite „Einstellungen ($$)“ (setpage.rs)
+    sp: setpage::SetPage,
 }
 
 impl App {
@@ -909,6 +914,7 @@ impl App {
             a9b: a9b::A9b::new(),
             nest_win: None,
             b3: Default::default(),
+            sp: Default::default(),
         };
         app.dt_init();
         app.prog_load();
@@ -1170,6 +1176,7 @@ impl eframe::App for App {
         self.spindle_poll(&ctx);
         self.keyjog_poll(&ctx);
         self.macro_poll(&ctx);
+        self.sp_poll(&ctx);
         if let Some(c) = frame.info().cpu_usage {
             self.frame_ms = self.frame_ms * 0.8 + c * 1000.0 * 0.2;
         }

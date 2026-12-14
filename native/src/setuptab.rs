@@ -1,6 +1,5 @@
 //! SEITE „EINRICHTEN“ WIE IN DER APP (index.html #tab-machine): drei Reiter „Einstellungen ($$)“, „Board flashen“ und
-//! „Anschlüsse“. Im Probestück gibt es nur „Anschlüsse“ (src-ui/wiringpw.rs + wiringw.rs) – die beiden anderen schreiben
-//! in die Steuerung (GRBL-Einstellungen, Firmware) und bleiben der normalen App vorbehalten.
+//! „Anschlüsse“ (src-ui/wiringpw.rs + wiringw.rs). Die $$-Seite steht in setpage.rs.
 //!
 //! Anschlüsse: Board wählen (nach Hersteller), Einsteiger/Profi, Bauteil wählen; daneben Übersicht bzw. Plan des Bauteils
 //! links als Zeichnung (wiredraw.rs: Platine, Stecker, Pins, Bauteile, Kabel wie wiringpw.rs), rechts als Text: Hinweise,
@@ -578,7 +577,7 @@ impl App {
             let f = theme::font(11.0, W::Semi);
             let w = ui.painter().layout_no_wrap(label.clone(), f.clone(), TEXT).size().x + 28.0;
             let tr = Rect::from_min_size(pos2(x, inner.min.y), vec2(w, 32.0));
-            let enabled = matches!(sub, Sub::Wiring | Sub::Program);
+            let enabled = matches!(sub, Sub::Calibrate | Sub::Wiring | Sub::Program);
             let resp = ui.allocate_rect(tr, if enabled { Sense::click() } else { Sense::hover() });
             let on = self.setup.sub == sub;
             let col = if !enabled { DIM } else if on || resp.hovered() { TEXT } else { MUTED };
@@ -598,6 +597,8 @@ impl App {
         let body = Rect::from_min_max(pos2(inner.min.x, inner.min.y + 42.0), inner.max);
         if self.setup.sub == Sub::Program {
             self.prog_page(ui, body);
+        } else if self.setup.sub == Sub::Calibrate {
+            self.settings_page(ui, body);
         } else {
             self.wiring_view(ui, body);
         }
