@@ -484,6 +484,8 @@ pub struct Pending {
     pub phase: Phase,
     /// Fortsetzen ab dieser Zeile (0-basiert, Zeilen wie geladen); 0 = von vorn
     pub from: usize,
+    /// wohin: an die Maschine oder auf die SD-Karte des Boards (sdcard.rs)
+    pub to: crate::sdcard::To,
 }
 
 #[derive(Debug, PartialEq)]
@@ -565,6 +567,8 @@ pub struct Runner {
     pub resume: Option<ResumeDlg>,
     /// Werkzeugmagazin der App eingeschaltet (rackOn): Jobs mit M6 startet das Probestück dann nicht
     pub rack_on: bool,
+    /// Schreiben auf die SD-Karte läuft (Meldung des Fadens, sdcard.rs)
+    pub card_rx: Option<Receiver<String>>,
 }
 
 /// Erste Zeile mit M6 (Werkzeugwechsel fürs Magazin), wenn ein Magazin an ist und der Job eine Fräse ist
@@ -754,7 +758,16 @@ impl Runner {
 
     /// Klick auf Start: Schritte 1–7, dann `$$` schicken. Weiter geht es in `tick`.
     pub fn click(&mut self, link: &mut Link, print: &str, checklist: Option<String>, now: Instant, tx: &Texts) -> Vec<String> {
-        self.click_from(link, print, checklist, 0, now, tx)
+        self.click_from(link, print, checklist, 0, crate::sdcard::To::Machine, now, tx)
+    }
+
+    /// SD-Karte (jr_card der App): derselbe Start, die Zeilen gehen am Ende auf die Karte bzw. von ihr los. Drehbank: nie
+    #[allow(clippy::too_many_arguments)]
+    pub fn card_click(&mut self, link: &mut Link, print: &str, checklist: Option<String>, to: crate::sdcard::To, now: Instant, tx: &Texts) -> Vec<String> {
+        if self.job.as_ref().is_some_and(|j| j.mode == "lathe") {
+            return vec![tx.t("card.noLathe")];
+        }
+        self.click_from(link, print, checklist, 0, to, now, tx)
     }
 
     /// „Fortsetzen“ (nach Klick und Rückfrage im Fenster): derselbe Start, ab Zeile `from` (0-basiert, ≥ 1) – mit
@@ -763,10 +776,11 @@ impl Runner {
         if self.job.as_ref().is_some_and(|j| j.mode == "lathe") {
             return vec![tx.t("lathe.noResume")];
         }
-        self.click_from(link, print, None, from.max(1), now, tx)
+        self.click_from(link, print, None, from.max(1), crate::sdcard::To::Machine, now, tx)
     }
 
-    fn click_from(&mut self, link: &mut Link, print: &str, checklist: Option<String>, from: usize, now: Instant, tx: &Texts) -> Vec<String> {
+    #[allow(clippy::too_many_arguments)]
+    fn click_from(&mut self, link: &mut Link, print: &str, checklist: Option<String>, from: usize, to: crate::sdcard::To, now: Instant, tx: &Texts) -> Vec<String> {
         if self.pending.is_some() {
             return vec![];
         }
@@ -781,10 +795,10 @@ impl Runner {
         let epoch = link.stops();
         if lathe {
             // Drehbank: vor jedem Start fragen, ob Futter, Schlüssel und Stahl sicher sind (jobrun.rs der App)
-            self.pending = Some(Pending { epoch, job, checklist, phase: Phase::LatheAsk, from: 0 });
+            self.pending = Some(Pending { epoch, job, checklist, phase: Phase::LatheAsk, from: 0, to: crate::sdcard::To::Machine });
             return vec![];
         }
-        self.read_now(link, epoch, job, checklist, from, now, tx)
+        self.read_now(link, epoch, job, checklist, from, to, now, tx)
     }
 
     /// „Ja, starten“ in der Drehbank-Frage: Schritte 1–7 noch einmal, dann `$$` lesen wie bei jedem Start
@@ -798,14 +812,14 @@ impl Runner {
         if let Verdict::Refuse(l) = before_limits(&Facts::of(link, self.job.as_ref(), stale, None), tx) {
             return l;
         }
-        self.read_now(link, epoch, job, checklist, 0, now, tx)
+        self.read_now(link, epoch, job, checklist, 0, crate::sdcard::To::Machine, now, tx)
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn read_now(&mut self, link: &mut Link, epoch: u64, job: u64, checklist: Option<String>, from: usize, now: Instant, tx: &Texts) -> Vec<String> {
+    fn read_now(&mut self, link: &mut Link, epoch: u64, job: u64, checklist: Option<String>, from: usize, to: crate::sdcard::To, now: Instant, tx: &Texts) -> Vec<String> {
         match link.read_settings() {
             Ok(id) => {
-                self.pending = Some(Pending { epoch, job, checklist, phase: Phase::Reading { id, until: now + READ_WAIT }, from });
+                self.pending = Some(Pending { epoch, job, checklist, phase: Phase::Reading { id, until: now + READ_WAIT }, from, to });
                 vec![]
             }
             Err(e) => vec![tx.tv("m.jobStartFailed", &[("e", why(&e, tx))])],
@@ -907,13 +921,13 @@ impl Runner {
             Verdict::Warn(l) => out.extend(l),
             Verdict::Go => {}
         }
-        // Checkliste nur beim Start von vorn (resume_from <= 0)
-        match checklist(&job.mode, p.checklist.as_deref()).filter(|_| p.from == 0) {
+        // Checkliste nur beim Start von vorn (resume_from <= 0); nicht beim Schreiben auf die Karte (es fährt nichts)
+        match checklist(&job.mode, p.checklist.as_deref()).filter(|_| p.from == 0 && p.to != crate::sdcard::To::CardWrite) {
             Some(items) => {
                 let phase = Phase::Checklist { kind: job.mode.clone(), ticks: vec![false; items.len()] };
                 self.pending = Some(Pending { phase, ..p });
             }
-            None => out.extend(self.fire(link, p.epoch, p.job, p.from, print, tx)),
+            None => out.extend(self.fire(link, p.epoch, p.job, p.from, p.to, print, tx)),
         }
         out
     }
@@ -925,7 +939,7 @@ impl Runner {
             return vec![];
         }
         let Some(p) = self.pending.take() else { return vec![] };
-        self.fire(link, p.epoch, p.job, p.from, print, tx)
+        self.fire(link, p.epoch, p.job, p.from, p.to, print, tx)
     }
 
     /// Abbrechen, Escape oder Fenster zu: nichts wird gesendet
@@ -939,7 +953,8 @@ impl Runner {
 
     /// Unmittelbar vor dem Senden: alles noch einmal (die Liste ist kein Hindernis für Joggen oder Zeichnen), Grenzen mit
     /// der Lage von jetzt, kein Stopp seit dem Klick, derselbe Job. Dann – und nur dann – `start_job`.
-    fn fire(&mut self, link: &mut Link, epoch: u64, job_id: u64, from: usize, print: &str, tx: &Texts) -> Vec<String> {
+    #[allow(clippy::too_many_arguments)]
+    fn fire(&mut self, link: &mut Link, epoch: u64, job_id: u64, from: usize, to: crate::sdcard::To, print: &str, tx: &Texts) -> Vec<String> {
         let Some(job) = self.job.as_ref().filter(|j| j.id == job_id) else { return vec![tx.t("scl.cancelled")] };
         if link.stops() != epoch {
             return vec![tx.t("scl.cancelled")]; // inzwischen Stopp gedrückt: ein gestoppter Ablauf bleibt gestoppt
@@ -957,6 +972,10 @@ impl Runner {
         };
         if let Verdict::Refuse(l) = limits(&r.send, &Here::of(link), tx) {
             return l;
+        }
+        // SD-Karte: dieselben Prüfungen bis hier, dann schreiben bzw. die geschriebene Datei starten (sdcard.rs)
+        if to != crate::sdcard::To::Machine {
+            return self.card_fire(link, to, job_id, &r.send, tx);
         }
         let origin = (from > 0 || job.origin.is_some()).then(|| r.origin.clone());
         match link.start_job(r.send) {
@@ -1228,7 +1247,7 @@ mod tests {
     #[test]
     fn pending_start_waits_goes_or_is_cancelled() {
         let t0 = Instant::now();
-        let p = Pending { epoch: 4, job: 7, checklist: None, phase: Phase::Reading { id: 3, until: t0 + READ_WAIT }, from: 0 };
+        let p = Pending { epoch: 4, job: 7, checklist: None, phase: Phase::Reading { id: 3, until: t0 + READ_WAIT }, from: 0, to: crate::sdcard::To::Machine };
         assert_eq!(p.tick(t0, 4, Some(7), true, false), Next::Wait);
         assert_eq!(p.tick(t0, 4, Some(7), true, true), Next::Go);
         // Zeit um: weiter, die fehlenden Werte gelten als unbekannt
@@ -1264,7 +1283,7 @@ mod tests {
         assert_eq!(r.click(&mut link, "p", None, Instant::now(), &tx), vec![tx.t("conn.connectFirst")]);
         assert!(!r.busy());
         // eine Liste, die offen ist, schließt ein Stopp: nichts wird gesendet
-        r.pending = Some(Pending { epoch: link.stops(), job: r.job.as_ref().unwrap().id, checklist: None, phase: Phase::Checklist { kind: "mill".into(), ticks: vec![true; 5] }, from: 0 });
+        r.pending = Some(Pending { epoch: link.stops(), job: r.job.as_ref().unwrap().id, checklist: None, phase: Phase::Checklist { kind: "mill".into(), ticks: vec![true; 5] }, from: 0, to: crate::sdcard::To::Machine });
         let _ = link.stop();
         assert_eq!(r.tick(&mut link, &|| "p".into(), Instant::now(), &tx), vec![tx.t("scl.cancelled")]);
         assert!(!r.busy() && r.started.is_none());

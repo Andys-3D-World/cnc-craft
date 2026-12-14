@@ -659,6 +659,10 @@ mod gpadwin;
 #[allow(dead_code)]
 mod watchdir;
 mod watchwin;
+// Paket B4: Job auf der SD-Karte des Boards (sdjob.rs der App, sdcard.rs)
+#[path = "../../src-tauri/src/sdjob.rs"]
+mod sdjob;
+mod sdcard;
 #[path = "../../src-wasm/toolnote.rs"]
 #[allow(dead_code)]
 mod toolnote;
@@ -1212,6 +1216,7 @@ impl eframe::App for App {
         self.a11b_windows(&ctx);
         self.places_windows(&ctx);
         self.gpad_frame(&ctx);
+        self.card_frame(&ctx);
         self.gpu_window(&ctx);
         self.mw_window(&ctx);
         // Start in Vorbereitung: Antwort auf $$ abwarten, Checkliste zeigen (run.rs, runui.rs)
