@@ -409,27 +409,22 @@ impl App {
         egui::Window::new(no_icons(&tx.t("img.choose"))).id(egui::Id::unique("img-choose")).open(&mut open).collapsible(false).resizable(false).default_width(420.0).show(ctx, |ui| {
             ui.label(egui::RichText::new(crate::simtab::clean_line(&name)).color(MUTED).monospace());
             ui.add_space(6.0);
-            let big = |ui: &mut egui::Ui, key: &str, enabled: bool| -> bool {
+            // dieselben Wahlen wie die App (imguse_open in src-ui/askw.rs): gravieren, nachzeichnen, bei der Fräse Relief und V-Stichel
+            let big = |ui: &mut egui::Ui, key: &str| -> bool {
                 let text = format!("{}\n{}", no_icons(&tx.t(&format!("img.{key}"))), tx.t(&format!("img.{key}D")));
-                let r = ui.add_enabled(enabled, egui::Button::new(text).min_size(vec2(400.0, 44.0)).wrap());
-                if enabled {
-                    r.clicked()
-                } else {
-                    r.on_disabled_hover_text(tx.t("nat.notYet"));
-                    false
-                }
+                ui.add(egui::Button::new(text).min_size(vec2(400.0, 44.0)).wrap()).clicked()
             };
-            if big(ui, "engrave", true) {
+            if big(ui, "engrave") {
                 pick = Some("engrave");
             }
-            if big(ui, "trace", true) {
+            if big(ui, "trace") {
                 pick = Some("trace");
             }
             if mill {
-                if big(ui, "relief", true) {
+                if big(ui, "relief") {
                     pick = Some("relief");
                 }
-                if big(ui, "vcarve", true) {
+                if big(ui, "vcarve") {
                     pick = Some("vcarve");
                 }
             }
