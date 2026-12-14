@@ -616,6 +616,11 @@ mod fonts;
 mod fonttable;
 
 mod fontlib;
+// eigene Schriften: Aufbewahren wie die App, im Ordner des Probestücks (userfonts.rs)
+#[path = "../../src-tauri/src/user_fonts.rs"]
+#[allow(dead_code)]
+mod user_fonts;
+mod userfonts;
 mod gearwin;
 mod gens;
 mod gpu;
@@ -1091,11 +1096,6 @@ impl App {
             Ok(b) => b,
             Err(e) => return err(self, e.to_string()),
         };
-        // Platinen-Dateien (Gerber, Bohrdatei, ZIP) ins Platinen-Fenster (pcbwin.rs)
-        if self.pcb_import(&name, &bytes) {
-            return;
-        }
-        // Bilder: erst fragen, was damit geschehen soll (gravieren oder nachzeichnen)
         // dieselbe Zeichnung ist schon im Projekt: neu einlesen oder noch einmal einfügen? (reimpwin.rs)
         if self.reimport_ask(&name, &bytes) {
             return;
@@ -1109,6 +1109,11 @@ impl App {
             let m = format!("{} {name}: {e}", me.tx.t("imp.error"));
             me.log(m);
         };
+        // Platinen-Dateien (Gerber, Bohrdatei, ZIP) ins Platinen-Fenster (pcbwin.rs)
+        if self.pcb_import(&name, &bytes) {
+            return;
+        }
+        // Bilder: erst fragen, was damit geschehen soll (gravieren oder nachzeichnen)
         if import::is_image(&name) {
             return self.import_image(name, bytes);
         }

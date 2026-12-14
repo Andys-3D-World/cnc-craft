@@ -122,6 +122,10 @@ impl App {
                     self.text.set_next_font(&f);
                     self.log(self.tx.tv("ft.picked", &[("font", f)]));
                 }
+                crate::fonttest::Act::Log(m) => {
+                    self.log(m);
+                    self.ex.font = Some(w);
+                }
             }
         }
         self.serial_window(ctx);
