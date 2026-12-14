@@ -698,6 +698,18 @@ mod xyprobe;
 #[path = "../../src-tauri/src/cameraoffset.rs"]
 #[allow(dead_code)]
 mod cameraoffset;
+// Kamera: Bild der IP-Kamera, Fadenkreuz, Ausrichten (camcore.rs Rechnung, camwin.rs Fenster) – Mathematik der App
+#[path = "../../src-tauri/src/cameramath.rs"]
+#[allow(dead_code)]
+mod cameramath;
+mod camcore;
+mod camwin;
+#[path = "../../src-wasm/tcread.rs"]
+#[allow(dead_code)]
+mod tcread;
+#[path = "../../src-wasm/camwin.rs"]
+#[allow(dead_code)]
+mod camcalc;
 #[path = "../../src-ui/zerohome.rs"]
 mod zerohome;
 mod probeio;
@@ -839,7 +851,7 @@ pub const KEYS: &[&str] = &[
     "nat.rp.libPage", "nat.title", "nat.trial", "nat.open", "nat.saveAs", "nat.fit", "nat.gpu", "nat.gpuNow", "nat.gpuList", "nat.gpuAuto",
     "nat.gpuSaved", "nat.gpuMac", "nat.gpuRestart", "nat.type.discrete", "nat.type.integrated", "nat.type.virtual",
     "nat.type.cpu", "nat.type.other", "nat.status", "nat.frame", "nat.cursor", "nat.empty", "nat.boxes", "nat.opened",
-    "nat.saved", "nat.errOpen", "nat.errSave", "nat.lang", "nat.notYet", "nat.machUntested", "nat.pr.limits", "nat.camz.noPicture", "nat.camz.unsafe",
+    "nat.saved", "nat.errOpen", "nat.errSave", "nat.lang", "nat.notYet", "nat.machUntested", "nat.pr.limits", "nat.camz.noPicture", "nat.camz.unsafe", "nat.camw.burnLoad", "nat.camw.burnLoaded",
     "nat.gc.refuse", "nat.gc.settings", "nat.gc.noSettings",
     "nat.gc.badSettings",
     "nat.run.reload", "nat.run.grblOnly", "nat.run.notIdle", "nat.run.toolChange", "nat.run.limitsApp", "nat.tc.rackOff", "nat.tc.noMagazine", "nat.mag.sureFirst",

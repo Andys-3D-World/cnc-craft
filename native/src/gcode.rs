@@ -1257,6 +1257,15 @@ pub fn laser_s_max(st: &Settings, tx: &Texts) -> f64 {
     settings["sMax"].as_f64().filter(|v| v.is_finite() && *v > 0.0).unwrap_or(1000.0)
 }
 
+/// laserSettings.dynamic der App (Kreuze zum Ausrichten der Kamera, camwin.rs); None = kein Wahrheitswert gespeichert
+pub fn laser_dynamic(st: &Settings, tx: &Texts) -> Option<bool> {
+    let mut settings = json!({ "dynamic": true });
+    if let Some(s) = stored(st, "cnc_craft_laser_settings").filter(|_| !laser_lib(st, tx).reset) {
+        settings = assign(settings, layer_cuts(json!({ "op": "laserSet", "s": s, "load": true })));
+    }
+    settings["dynamic"].as_bool()
+}
+
 /// Vorgeschlagener Dateiname (gcode_file_name in src-ui/bedst.rs): ein Bett „cnc-auftrag.gcode“, sonst mit dem Bett-Namen
 pub fn file_name(p: &Project, tx: &Texts) -> String {
     if p.beds.len() < 2 {

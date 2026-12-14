@@ -79,8 +79,10 @@ pub struct ProbeUi {
     pub sides: Sides,
     pub xy_result: String,
     /// Kamera-Einstellungen der App (cnc_craft_camera, ganz) und der Offset daraus
-    cam: Value,
-    off: (Option<f64>, Option<f64>),
+    pub(crate) cam: Value,
+    pub(crate) off: (Option<f64>, Option<f64>),
+    /// Bild der IP-Kamera, Fadenkreuz, Offset messen, Ausrichten (camwin.rs)
+    pub(crate) camv: crate::camwin::CamUi,
     bufs: HashMap<String, String>,
     confirm: Option<(String, Act)>,
     /// Kamera: Fenster „Nullpunkt setzen“ offen (mit der Lage beim Öffnen), Fahrt gewählt?
@@ -107,6 +109,7 @@ impl Default for ProbeUi {
             xy_result: String::new(),
             cam: json!({}),
             off: (None, None),
+            camv: Default::default(),
             bufs: HashMap::new(),
             confirm: None,
             cam_dialog: None,
@@ -158,6 +161,7 @@ impl App {
 
     /// Meldungen der Abläufe in die Konsole, Ende abholen, $$ abwarten, Koordinatensystem abgleichen
     pub fn probe_poll(&mut self, ctx: &egui::Context) {
+        self.cam_poll(ctx);
         // Meldungen
         if let Some(r) = &self.probe.running {
             let lines: Vec<String> = r.rx.try_iter().collect();
@@ -941,11 +945,11 @@ impl App {
         self.probe_spawn(Act::Lathe(axis, val), ctx);
     }
 
-    // ------------------------------------------------------------------ Kamera-Nullpunkt (ohne Bild)
+    // ------------------------------------------------------------------ Kamera-Nullpunkt (Bild: camwin.rs)
 
     fn cam_section(&mut self, ui: &mut egui::Ui) {
         theme::section(ui, &self.tx.t("camz.set"));
-        small(ui, self.tx.t("nat.camz.noPicture"), MUTED);
+        self.cam_picture(ui);
         let mut changed = false;
         ui.horizontal(|ui| {
             ui.label(RichText::new(self.tx.t("camz.offset")).font(theme::font(9.6, W::Regular)).color(MUTED)).on_hover_text(self.tx.t("camz.offTip"));
@@ -985,6 +989,7 @@ impl App {
         let driving = self.probe.running.as_ref().is_some_and(|r| r.act == Act::CamDrive);
         let label = self.tx.t(if driving { "camz.stop" } else { "camz.set" });
         let why = self.cam_block();
+        self.cam_measure(ui, why, driving);
         let r = theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::Flow(vec2(w, 26.0)), Some(if driving { "stop" } else { "camera" }), &label, driving || why.is_empty());
         let r = if why.is_empty() || driving { r.on_hover_text(self.tx.t("camz.setTip")) } else { r.on_disabled_hover_text(self.tx.t(&format!("camz.why.{why}"))) };
         if r.clicked() {
