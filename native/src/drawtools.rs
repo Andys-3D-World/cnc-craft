@@ -605,7 +605,7 @@ impl App {
     pub fn dt_escape(&mut self) -> bool {
         let busy = !self.dt.pts.is_empty() || self.dt.drag_start.is_some() || self.dt.measure.is_some();
         self.dt.measure = None;
-        let other = self.cv_escape() | self.ms_escape();
+        let other = self.cv_escape() | self.ms_escape() | self.con_escape();
         if busy {
             self.dt_cancel();
         }

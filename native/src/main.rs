@@ -764,6 +764,7 @@ mod libpresets;
 mod libtab;
 mod longwin;
 mod measure;
+mod contool;
 mod nodeedit;
 mod seamcore;
 mod seamwin;
@@ -930,6 +931,8 @@ struct App {
     dt: drawtools::DrawState,
     cv: curvetools::CurveState,
     ms: measure::MeasureState,
+    /// Werkzeug „Bedingung“ (contool.rs)
+    con: contool::ConState,
     /// Befehlssuche, Befehlszeile, Duplizieren, Rechtsklick, Startseite, Thema (a2.rs)
     a2: a2::A2,
     /// Fenster der Extras-Tafel (extras.rs)
@@ -1009,6 +1012,7 @@ impl App {
             dt: drawtools::DrawState::default(),
             cv: curvetools::CurveState::default(),
             ms: measure::MeasureState::default(),
+            con: contool::ConState::default(),
             a2: a2::A2::new(),
             ex: extras::ExWin::default(),
             mset: mwizwin::MachSet::default(),

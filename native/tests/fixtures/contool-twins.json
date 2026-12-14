@@ -1,0 +1,6052 @@
+[
+ {
+  "name": "h-line",
+  "shapes": [
+   {
+    "id": "a",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 100,
+      "y": 10
+     }
+    ],
+    "closed": false,
+    "x": 0,
+    "y": 0,
+    "w": 100,
+    "h": 10,
+    "rotation": 0,
+    "millingMode": "on-line",
+    "millingDepth": -2
+   }
+  ],
+  "steps": [
+   {
+    "act": {
+     "kind": "h",
+     "click": [
+      50,
+      5
+     ]
+    },
+    "res": {
+     "done": true
+    },
+    "log": [
+     {
+      "key": "con.added",
+      "vars": {
+       "k": "con.k.h"
+      }
+     }
+    ],
+    "shapes": [
+     {
+      "id": "a",
+      "type": "polyline",
+      "points": [
+       {
+        "x": 0,
+        "y": 5.000000003241977
+       },
+       {
+        "x": 100,
+        "y": 4.99999997011267
+       }
+      ],
+      "closed": false,
+      "x": 0,
+      "y": 4.99999997011267,
+      "w": 100,
+      "h": 3.3129307297485866e-8,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2,
+      "gcons": [
+       {
+        "k": "h",
+        "a": {
+         "id": "a",
+         "i": 0,
+         "j": 1
+        },
+        "ns": {
+         "a": 2
+        }
+       }
+      ]
+     }
+    ],
+    "picks": 0,
+    "free": [
+     {
+      "ids": [
+       "a"
+      ],
+      "free": 3
+     }
+    ],
+    "sat": [
+     true
+    ]
+   }
+  ]
+ },
+ {
+  "name": "v-line-miss",
+  "shapes": [
+   {
+    "id": "a",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 10,
+      "y": 100
+     }
+    ],
+    "closed": false,
+    "x": 0,
+    "y": 0,
+    "w": 10,
+    "h": 100,
+    "rotation": 0,
+    "millingMode": "on-line",
+    "millingDepth": -2
+   }
+  ],
+  "steps": [
+   {
+    "act": {
+     "kind": "v",
+     "click": [
+      200,
+      200
+     ]
+    },
+    "res": {
+     "note": true
+    },
+    "log": [
+     {
+      "key": "con.pickSeg"
+     }
+    ],
+    "shapes": [
+     {
+      "id": "a",
+      "type": "polyline",
+      "points": [
+       {
+        "x": 0,
+        "y": 0
+       },
+       {
+        "x": 10,
+        "y": 100
+       }
+      ],
+      "closed": false,
+      "x": 0,
+      "y": 0,
+      "w": 10,
+      "h": 100,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2
+     }
+    ],
+    "picks": 0,
+    "free": [],
+    "sat": []
+   },
+   {
+    "act": {
+     "kind": "v",
+     "click": [
+      5,
+      50
+     ]
+    },
+    "res": {
+     "done": true
+    },
+    "log": [
+     {
+      "key": "con.added",
+      "vars": {
+       "k": "con.k.v"
+      }
+     }
+    ],
+    "shapes": [
+     {
+      "id": "a",
+      "type": "polyline",
+      "points": [
+       {
+        "x": 5.000000003241977,
+        "y": 0
+       },
+       {
+        "x": 4.99999997011267,
+        "y": 100
+       }
+      ],
+      "closed": false,
+      "x": 4.99999997011267,
+      "y": 0,
+      "w": 3.3129307297485866e-8,
+      "h": 100,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2,
+      "gcons": [
+       {
+        "k": "v",
+        "a": {
+         "id": "a",
+         "i": 0,
+         "j": 1
+        },
+        "ns": {
+         "a": 2
+        }
+       }
+      ]
+     }
+    ],
+    "picks": 0,
+    "free": [
+     {
+      "ids": [
+       "a"
+      ],
+      "free": 3
+     }
+    ],
+    "sat": [
+     true
+    ]
+   }
+  ]
+ },
+ {
+  "name": "rect-len",
+  "shapes": [
+   {
+    "id": "r",
+    "type": "rect",
+    "x": 10,
+    "y": 20,
+    "w": 40,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   }
+  ],
+  "steps": [
+   {
+    "act": {
+     "kind": "len",
+     "click": [
+      30,
+      20
+     ]
+    },
+    "res": {
+     "ask": "20"
+    },
+    "log": [],
+    "shapes": [
+     {
+      "id": "r",
+      "type": "polyline",
+      "x": 10,
+      "y": 20,
+      "w": 40,
+      "h": 20,
+      "rotation": 0,
+      "millingMode": "outside",
+      "millingDepth": -2,
+      "points": [
+       {
+        "x": 10,
+        "y": 20
+       },
+       {
+        "x": 50,
+        "y": 20
+       },
+       {
+        "x": 50,
+        "y": 40
+       },
+       {
+        "x": 10,
+        "y": 40
+       }
+      ],
+      "closed": true
+     }
+    ],
+    "picks": 0,
+    "free": [],
+    "sat": []
+   },
+   {
+    "act": {
+     "answer": "30"
+    },
+    "res": {},
+    "log": [
+     {
+      "key": "con.added",
+      "vars": {
+       "k": "con.k.len"
+      }
+     }
+    ],
+    "shapes": [
+     {
+      "id": "r",
+      "type": "polyline",
+      "x": 4.174186329919394e-9,
+      "y": 20,
+      "w": 60.000000020073344,
+      "h": 20,
+      "rotation": 0,
+      "millingMode": "outside",
+      "millingDepth": -2,
+      "points": [
+       {
+        "x": 4.174186329919394e-9,
+        "y": 20
+       },
+       {
+        "x": 60.00000002424753,
+        "y": 20
+       },
+       {
+        "x": 50,
+        "y": 40
+       },
+       {
+        "x": 10,
+        "y": 40
+       }
+      ],
+      "closed": true,
+      "gcons": [
+       {
+        "k": "len",
+        "a": {
+         "id": "r",
+         "i": 0,
+         "j": 1
+        },
+        "v": 60,
+        "ns": {
+         "r": 4
+        }
+       }
+      ]
+     }
+    ],
+    "picks": 0,
+    "free": [
+     {
+      "ids": [
+       "r"
+      ],
+      "free": 7
+     }
+    ],
+    "sat": [
+     true
+    ]
+   },
+   {
+    "act": {
+     "edit": [
+      "r",
+      0
+     ]
+    },
+    "res": {
+     "ask": "30"
+    },
+    "log": [],
+    "shapes": [
+     {
+      "id": "r",
+      "type": "polyline",
+      "x": 4.174186329919394e-9,
+      "y": 20,
+      "w": 60.000000020073344,
+      "h": 20,
+      "rotation": 0,
+      "millingMode": "outside",
+      "millingDepth": -2,
+      "points": [
+       {
+        "x": 4.174186329919394e-9,
+        "y": 20
+       },
+       {
+        "x": 60.00000002424753,
+        "y": 20
+       },
+       {
+        "x": 50,
+        "y": 40
+       },
+       {
+        "x": 10,
+        "y": 40
+       }
+      ],
+      "closed": true,
+      "gcons": [
+       {
+        "k": "len",
+        "a": {
+         "id": "r",
+         "i": 0,
+         "j": 1
+        },
+        "v": 60,
+        "ns": {
+         "r": 4
+        }
+       }
+      ]
+     }
+    ],
+    "picks": 0,
+    "free": [
+     {
+      "ids": [
+       "r"
+      ],
+      "free": 7
+     }
+    ],
+    "sat": [
+     true
+    ]
+   },
+   {
+    "act": {
+     "answer": "Ø 25"
+    },
+    "res": {},
+    "log": [
+     {
+      "key": "con.lenSet",
+      "vars": {
+       "v": "25.00 mm"
+      }
+     }
+    ],
+    "shapes": [
+     {
+      "id": "r",
+      "type": "polyline",
+      "x": 4.999999956009274,
+      "y": 20,
+      "w": 49.99999999999999,
+      "h": 20,
+      "rotation": 0,
+      "millingMode": "outside",
+      "millingDepth": -2,
+      "points": [
+       {
+        "x": 4.999999956009274,
+        "y": 20
+       },
+       {
+        "x": 54.99999995600927,
+        "y": 20
+       },
+       {
+        "x": 50,
+        "y": 40
+       },
+       {
+        "x": 10,
+        "y": 40
+       }
+      ],
+      "closed": true,
+      "gcons": [
+       {
+        "k": "len",
+        "a": {
+         "id": "r",
+         "i": 0,
+         "j": 1
+        },
+        "v": 50,
+        "ns": {
+         "r": 4
+        }
+       }
+      ]
+     }
+    ],
+    "picks": 0,
+    "free": [
+     {
+      "ids": [
+       "r"
+      ],
+      "free": 7
+     }
+    ],
+    "sat": [
+     true
+    ]
+   },
+   {
+    "act": {
+     "del": [
+      "r",
+      0
+     ]
+    },
+    "res": {
+     "done": true
+    },
+    "log": [
+     {
+      "key": "con.deleted"
+     }
+    ],
+    "shapes": [
+     {
+      "id": "r",
+      "type": "polyline",
+      "x": 4.999999956009274,
+      "y": 20,
+      "w": 49.99999999999999,
+      "h": 20,
+      "rotation": 0,
+      "millingMode": "outside",
+      "millingDepth": -2,
+      "points": [
+       {
+        "x": 4.999999956009274,
+        "y": 20
+       },
+       {
+        "x": 54.99999995600927,
+        "y": 20
+       },
+       {
+        "x": 50,
+        "y": 40
+       },
+       {
+        "x": 10,
+        "y": 40
+       }
+      ],
+      "closed": true
+     }
+    ],
+    "picks": 0,
+    "free": [],
+    "sat": []
+   }
+  ]
+ },
+ {
+  "name": "rect-len-cancel",
+  "shapes": [
+   {
+    "id": "r",
+    "type": "rect",
+    "x": 10,
+    "y": 20,
+    "w": 40,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   }
+  ],
+  "steps": [
+   {
+    "act": {
+     "kind": "len",
+     "click": [
+      30,
+      20
+     ]
+    },
+    "res": {
+     "ask": "20"
+    },
+    "log": [],
+    "shapes": [
+     {
+      "id": "r",
+      "type": "polyline",
+      "x": 10,
+      "y": 20,
+      "w": 40,
+      "h": 20,
+      "rotation": 0,
+      "millingMode": "outside",
+      "millingDepth": -2,
+      "points": [
+       {
+        "x": 10,
+        "y": 20
+       },
+       {
+        "x": 50,
+        "y": 20
+       },
+       {
+        "x": 50,
+        "y": 40
+       },
+       {
+        "x": 10,
+        "y": 40
+       }
+      ],
+      "closed": true
+     }
+    ],
+    "picks": 0,
+    "free": [],
+    "sat": []
+   },
+   {
+    "act": {
+     "answer": null
+    },
+    "res": {},
+    "log": [],
+    "shapes": [
+     {
+      "id": "r",
+      "type": "polyline",
+      "x": 10,
+      "y": 20,
+      "w": 40,
+      "h": 20,
+      "rotation": 0,
+      "millingMode": "outside",
+      "millingDepth": -2,
+      "points": [
+       {
+        "x": 10,
+        "y": 20
+       },
+       {
+        "x": 50,
+        "y": 20
+       },
+       {
+        "x": 50,
+        "y": 40
+       },
+       {
+        "x": 10,
+        "y": 40
+       }
+      ],
+      "closed": true
+     }
+    ],
+    "picks": 0,
+    "free": [],
+    "sat": []
+   }
+  ]
+ },
+ {
+  "name": "par-perp",
+  "shapes": [
+   {
+    "id": "a",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 100,
+      "y": 0
+     }
+    ],
+    "closed": false,
+    "x": 0,
+    "y": 0,
+    "w": 100,
+    "h": 0,
+    "rotation": 0,
+    "millingMode": "on-line",
+    "millingDepth": -2
+   },
+   {
+    "id": "b",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 0,
+      "y": 30
+     },
+     {
+      "x": 100,
+      "y": 45
+     }
+    ],
+    "closed": false,
+    "x": 0,
+    "y": 30,
+    "w": 100,
+    "h": 15,
+    "rotation": 0,
+    "millingMode": "on-line",
+    "millingDepth": -2
+   },
+   {
+    "id": "c",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 120,
+      "y": 0
+     },
+     {
+      "x": 150,
+      "y": 60
+     }
+    ],
+    "closed": false,
+    "x": 120,
+    "y": 0,
+    "w": 30,
+    "h": 60,
+    "rotation": 0,
+    "millingMode": "on-line",
+    "millingDepth": -2
+   }
+  ],
+  "steps": [
+   {
+    "act": {
+     "kind": "par",
+     "click": [
+      50,
+      0
+     ]
+    },
+    "res": {
+     "nothing": true
+    },
+    "log": [],
+    "shapes": [
+     {
+      "id": "a",
+      "type": "polyline",
+      "points": [
+       {
+        "x": 0,
+        "y": 0
+       },
+       {
+        "x": 100,
+        "y": 0
+       }
+      ],
+      "closed": false,
+      "x": 0,
+      "y": 0,
+      "w": 100,
+      "h": 0,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2
+     },
+     {
+      "id": "b",
+      "type": "polyline",
+      "points": [
+       {
+        "x": 0,
+        "y": 30
+       },
+       {
+        "x": 100,
+        "y": 45
+       }
+      ],
+      "closed": false,
+      "x": 0,
+      "y": 30,
+      "w": 100,
+      "h": 15,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2
+     },
+     {
+      "id": "c",
+      "type": "polyline",
+      "points": [
+       {
+        "x": 120,
+        "y": 0
+       },
+       {
+        "x": 150,
+        "y": 60
+       }
+      ],
+      "closed": false,
+      "x": 120,
+      "y": 0,
+      "w": 30,
+      "h": 60,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2
+     }
+    ],
+    "picks": 1,
+    "free": [],
+    "sat": []
+   },
+   {
+    "act": {
+     "kind": "par",
+     "click": [
+      50,
+      37
+     ]
+    },
+    "res": {
+     "done": true
+    },
+    "log": [
+     {
+      "key": "con.added",
+      "vars": {
+       "k": "con.k.par"
+      }
+     }
+    ],
+    "shapes": [
+     {
+      "id": "a",
+      "type": "polyline",
+      "points": [
+       {
+        "x": -0.0000027701594313970667,
+        "y": -0.36440873448759475
+       },
+       {
+        "x": 100.00000276498916,
+        "y": 0.36440873448759475
+       }
+      ],
+      "closed": false,
+      "x": -0.0000027701594313970667,
+      "y": -0.36440873448759475,
+      "w": 100.00000553514859,
+      "h": 0.7288174689751895,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2,
+      "gcons": [
+       {
+        "k": "par",
+        "a": {
+         "id": "a",
+         "i": 0,
+         "j": 1
+        },
+        "b": {
+         "id": "b",
+         "i": 0,
+         "j": 1
+        },
+        "ns": {
+         "a": 2,
+         "b": 2
+        }
+       }
+      ]
+     },
+     {
+      "id": "b",
+      "type": "polyline",
+      "points": [
+       {
+        "x": -1.070228670432952,
+        "y": 37.127791268012665
+       },
+       {
+        "x": 101.07022883731388,
+        "y": 37.872208724024425
+       }
+      ],
+      "closed": false,
+      "x": -1.070228670432952,
+      "y": 37.127791268012665,
+      "w": 102.14045750774683,
+      "h": 0.7444174560117602,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2
+     },
+     {
+      "id": "c",
+      "type": "polyline",
+      "points": [
+       {
+        "x": 120,
+        "y": 0
+       },
+       {
+        "x": 150,
+        "y": 60
+       }
+      ],
+      "closed": false,
+      "x": 120,
+      "y": 0,
+      "w": 30,
+      "h": 60,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2
+     }
+    ],
+    "picks": 0,
+    "free": [
+     {
+      "ids": [
+       "a",
+       "b"
+      ],
+      "free": 7
+     }
+    ],
+    "sat": [
+     true
+    ]
+   },
+   {
+    "act": {
+     "kind": "perp",
+     "click": [
+      50,
+      0
+     ]
+    },
+    "res": {
+     "nothing": true
+    },
+    "log": [],
+    "shapes": [
+     {
+      "id": "a",
+      "type": "polyline",
+      "points": [
+       {
+        "x": -0.0000027701594313970667,
+        "y": -0.36440873448759475
+       },
+       {
+        "x": 100.00000276498916,
+        "y": 0.36440873448759475
+       }
+      ],
+      "closed": false,
+      "x": -0.0000027701594313970667,
+      "y": -0.36440873448759475,
+      "w": 100.00000553514859,
+      "h": 0.7288174689751895,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2,
+      "gcons": [
+       {
+        "k": "par",
+        "a": {
+         "id": "a",
+         "i": 0,
+         "j": 1
+        },
+        "b": {
+         "id": "b",
+         "i": 0,
+         "j": 1
+        },
+        "ns": {
+         "a": 2,
+         "b": 2
+        }
+       }
+      ]
+     },
+     {
+      "id": "b",
+      "type": "polyline",
+      "points": [
+       {
+        "x": -1.070228670432952,
+        "y": 37.127791268012665
+       },
+       {
+        "x": 101.07022883731388,
+        "y": 37.872208724024425
+       }
+      ],
+      "closed": false,
+      "x": -1.070228670432952,
+      "y": 37.127791268012665,
+      "w": 102.14045750774683,
+      "h": 0.7444174560117602,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2
+     },
+     {
+      "id": "c",
+      "type": "polyline",
+      "points": [
+       {
+        "x": 120,
+        "y": 0
+       },
+       {
+        "x": 150,
+        "y": 60
+       }
+      ],
+      "closed": false,
+      "x": 120,
+      "y": 0,
+      "w": 30,
+      "h": 60,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2
+     }
+    ],
+    "picks": 1,
+    "free": [
+     {
+      "ids": [
+       "a",
+       "b"
+      ],
+      "free": 7
+     }
+    ],
+    "sat": [
+     true
+    ]
+   },
+   {
+    "act": {
+     "kind": "perp",
+     "click": [
+      135,
+      30
+     ]
+    },
+    "res": {
+     "done": true
+    },
+    "log": [
+     {
+      "key": "con.added",
+      "vars": {
+       "k": "con.k.perp"
+      }
+     }
+    ],
+    "shapes": [
+     {
+      "id": "a",
+      "type": "polyline",
+      "points": [
+       {
+        "x": -0.0038965775850357044,
+        "y": 0.1657501318549909
+       },
+       {
+        "x": 100.00389655292783,
+        "y": -0.1657501318549909
+       }
+      ],
+      "closed": false,
+      "x": -0.0038965775850357044,
+      "y": -0.1657501318549909,
+      "w": 100.00779313051287,
+      "h": 0.3315002637099818,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2,
+      "gcons": [
+       {
+        "k": "par",
+        "a": {
+         "id": "a",
+         "i": 0,
+         "j": 1
+        },
+        "b": {
+         "id": "b",
+         "i": 0,
+         "j": 1
+        },
+        "ns": {
+         "a": 2,
+         "b": 2
+        }
+       },
+       {
+        "k": "perp",
+        "a": {
+         "id": "a",
+         "i": 0,
+         "j": 1
+        },
+        "b": {
+         "id": "c",
+         "i": 0,
+         "j": 1
+        },
+        "ns": {
+         "a": 2,
+         "c": 2
+        }
+       }
+      ]
+     },
+     {
+      "id": "b",
+      "type": "polyline",
+      "points": [
+       {
+        "x": -1.0742058036383924,
+        "y": 37.66929792976803
+       },
+       {
+        "x": 101.07420597019797,
+        "y": 37.33070206258004
+       }
+      ],
+      "closed": false,
+      "x": -1.0742058036383924,
+      "y": 37.33070206258004,
+      "w": 102.14841177383636,
+      "h": 0.3385958671879905,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2
+     },
+     {
+      "id": "c",
+      "type": "polyline",
+      "points": [
+       {
+        "x": 134.8757727749864,
+        "y": -7.4771684093203215
+       },
+       {
+        "x": 135.1242272366674,
+        "y": 67.47716836273919
+       }
+      ],
+      "closed": false,
+      "x": 134.8757727749864,
+      "y": -7.4771684093203215,
+      "w": 0.24845446168100693,
+      "h": 74.95433677205952,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2
+     }
+    ],
+    "picks": 0,
+    "free": [
+     {
+      "ids": [
+       "a",
+       "b",
+       "c"
+      ],
+      "free": 10
+     }
+    ],
+    "sat": [
+     true,
+     true
+    ]
+   }
+  ]
+ },
+ {
+  "name": "eq-segs-and-circles",
+  "shapes": [
+   {
+    "id": "a",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 100,
+      "y": 0
+     }
+    ],
+    "closed": false,
+    "x": 0,
+    "y": 0,
+    "w": 100,
+    "h": 0,
+    "rotation": 0,
+    "millingMode": "on-line",
+    "millingDepth": -2
+   },
+   {
+    "id": "b",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 0,
+      "y": 30
+     },
+     {
+      "x": 60,
+      "y": 30
+     }
+    ],
+    "closed": false,
+    "x": 0,
+    "y": 30,
+    "w": 60,
+    "h": 0,
+    "rotation": 0,
+    "millingMode": "on-line",
+    "millingDepth": -2
+   },
+   {
+    "id": "c1",
+    "type": "circle",
+    "x": 200,
+    "y": 0,
+    "w": 10,
+    "h": 10,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "c2",
+    "type": "circle",
+    "x": 260,
+    "y": 0,
+    "w": 25,
+    "h": 25,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   }
+  ],
+  "steps": [
+   {
+    "act": {
+     "kind": "eq",
+     "click": [
+      50,
+      0
+     ]
+    },
+    "res": {
+     "nothing": true
+    },
+    "log": [],
+    "shapes": [
+     {
+      "id": "a",
+      "type": "polyline",
+      "points": [
+       {
+        "x": 0,
+        "y": 0
+       },
+       {
+        "x": 100,
+        "y": 0
+       }
+      ],
+      "closed": false,
+      "x": 0,
+      "y": 0,
+      "w": 100,
+      "h": 0,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2
+     },
+     {
+      "id": "b",
+      "type": "polyline",
+      "points": [
+       {
+        "x": 0,
+        "y": 30
+       },
+       {
+        "x": 60,
+        "y": 30
+       }
+      ],
+      "closed": false,
+      "x": 0,
+      "y": 30,
+      "w": 60,
+      "h": 0,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2
+     },
+     {
+      "id": "c1",
+      "type": "circle",
+      "x": 200,
+      "y": 0,
+      "w": 10,
+      "h": 10,
+      "rotation": 0,
+      "millingMode": "outside",
+      "millingDepth": -2
+     },
+     {
+      "id": "c2",
+      "type": "circle",
+      "x": 260,
+      "y": 0,
+      "w": 25,
+      "h": 25,
+      "rotation": 0,
+      "millingMode": "outside",
+      "millingDepth": -2
+     }
+    ],
+    "picks": 1,
+    "free": [],
+    "sat": []
+   },
+   {
+    "act": {
+     "kind": "eq",
+     "click": [
+      30,
+      30
+     ]
+    },
+    "res": {
+     "done": true
+    },
+    "log": [
+     {
+      "key": "con.added",
+      "vars": {
+       "k": "con.k.eq"
+      }
+     }
+    ],
+    "shapes": [
+     {
+      "id": "a",
+      "type": "polyline",
+      "points": [
+       {
+        "x": 0.9523808919499105,
+        "y": 0
+       },
+       {
+        "x": 99.04761905120667,
+        "y": 0
+       }
+      ],
+      "closed": false,
+      "x": 0.9523808919499105,
+      "y": 0,
+      "w": 98.09523815925675,
+      "h": 0,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2,
+      "gcons": [
+       {
+        "k": "eq",
+        "a": {
+         "id": "a",
+         "i": 0,
+         "j": 1
+        },
+        "b": {
+         "id": "b",
+         "i": 0,
+         "j": 1
+        },
+        "ns": {
+         "a": 2,
+         "b": 2
+        }
+       }
+      ]
+     },
+     {
+      "id": "b",
+      "type": "polyline",
+      "points": [
+       {
+        "x": -19.047619192412935,
+        "y": 30
+       },
+       {
+        "x": 79.04761896684381,
+        "y": 30
+       }
+      ],
+      "closed": false,
+      "x": -19.047619192412935,
+      "y": 30,
+      "w": 98.09523815925675,
+      "h": 0,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2
+     },
+     {
+      "id": "c1",
+      "type": "circle",
+      "x": 200,
+      "y": 0,
+      "w": 10,
+      "h": 10,
+      "rotation": 0,
+      "millingMode": "outside",
+      "millingDepth": -2
+     },
+     {
+      "id": "c2",
+      "type": "circle",
+      "x": 260,
+      "y": 0,
+      "w": 25,
+      "h": 25,
+      "rotation": 0,
+      "millingMode": "outside",
+      "millingDepth": -2
+     }
+    ],
+    "picks": 0,
+    "free": [
+     {
+      "ids": [
+       "a",
+       "b"
+      ],
+      "free": 7
+     }
+    ],
+    "sat": [
+     true
+    ]
+   },
+   {
+    "act": {
+     "kind": "eq",
+     "click": [
+      210,
+      0
+     ]
+    },
+    "res": {
+     "nothing": true
+    },
+    "log": [],
+    "shapes": [
+     {
+      "id": "a",
+      "type": "polyline",
+      "points": [
+       {
+        "x": 0.9523808919499105,
+        "y": 0
+       },
+       {
+        "x": 99.04761905120667,
+        "y": 0
+       }
+      ],
+      "closed": false,
+      "x": 0.9523808919499105,
+      "y": 0,
+      "w": 98.09523815925675,
+      "h": 0,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2,
+      "gcons": [
+       {
+        "k": "eq",
+        "a": {
+         "id": "a",
+         "i": 0,
+         "j": 1
+        },
+        "b": {
+         "id": "b",
+         "i": 0,
+         "j": 1
+        },
+        "ns": {
+         "a": 2,
+         "b": 2
+        }
+       }
+      ]
+     },
+     {
+      "id": "b",
+      "type": "polyline",
+      "points": [
+       {
+        "x": -19.047619192412935,
+        "y": 30
+       },
+       {
+        "x": 79.04761896684381,
+        "y": 30
+       }
+      ],
+      "closed": false,
+      "x": -19.047619192412935,
+      "y": 30,
+      "w": 98.09523815925675,
+      "h": 0,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2
+     },
+     {
+      "id": "c1",
+      "type": "circle",
+      "x": 200,
+      "y": 0,
+      "w": 10,
+      "h": 10,
+      "rotation": 0,
+      "millingMode": "outside",
+      "millingDepth": -2
+     },
+     {
+      "id": "c2",
+      "type": "circle",
+      "x": 260,
+      "y": 0,
+      "w": 25,
+      "h": 25,
+      "rotation": 0,
+      "millingMode": "outside",
+      "millingDepth": -2
+     }
+    ],
+    "picks": 1,
+    "free": [
+     {
+      "ids": [
+       "a",
+       "b"
+      ],
+      "free": 7
+     }
+    ],
+    "sat": [
+     true
+    ]
+   },
+   {
+    "act": {
+     "kind": "eq",
+     "click": [
+      285,
+      0
+     ]
+    },
+    "res": {
+     "done": true
+    },
+    "log": [
+     {
+      "key": "con.added",
+      "vars": {
+       "k": "con.k.eq"
+      }
+     }
+    ],
+    "shapes": [
+     {
+      "id": "a",
+      "type": "polyline",
+      "points": [
+       {
+        "x": 0.9523808919499105,
+        "y": 0
+       },
+       {
+        "x": 99.04761905120667,
+        "y": 0
+       }
+      ],
+      "closed": false,
+      "x": 0.9523808919499105,
+      "y": 0,
+      "w": 98.09523815925675,
+      "h": 0,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2,
+      "gcons": [
+       {
+        "k": "eq",
+        "a": {
+         "id": "a",
+         "i": 0,
+         "j": 1
+        },
+        "b": {
+         "id": "b",
+         "i": 0,
+         "j": 1
+        },
+        "ns": {
+         "a": 2,
+         "b": 2
+        }
+       }
+      ]
+     },
+     {
+      "id": "b",
+      "type": "polyline",
+      "points": [
+       {
+        "x": -19.047619192412935,
+        "y": 30
+       },
+       {
+        "x": 79.04761896684381,
+        "y": 30
+       }
+      ],
+      "closed": false,
+      "x": -19.047619192412935,
+      "y": 30,
+      "w": 98.09523815925675,
+      "h": 0,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2
+     },
+     {
+      "id": "c1",
+      "type": "circle",
+      "x": 200,
+      "y": 0,
+      "w": 10.714285713230742,
+      "h": 10.714285713230742,
+      "rotation": 0,
+      "millingMode": "outside",
+      "millingDepth": -2,
+      "gcons": [
+       {
+        "k": "eqR",
+        "c": {
+         "id": "c1"
+        },
+        "d": {
+         "id": "c2"
+        },
+        "ns": {
+         "c1": -1,
+         "c2": -1
+        }
+       }
+      ]
+     },
+     {
+      "id": "c2",
+      "type": "circle",
+      "x": 260,
+      "y": 0,
+      "w": 10.714285720159221,
+      "h": 10.714285720159221,
+      "rotation": 0,
+      "millingMode": "outside",
+      "millingDepth": -2
+     }
+    ],
+    "picks": 0,
+    "free": [
+     {
+      "ids": [
+       "a",
+       "b"
+      ],
+      "free": 7
+     },
+     {
+      "ids": [
+       "c1",
+       "c2"
+      ],
+      "free": 5
+     }
+    ],
+    "sat": [
+     true,
+     true
+    ]
+   },
+   {
+    "act": {
+     "kind": "eq",
+     "click": [
+      50,
+      0
+     ]
+    },
+    "res": {
+     "nothing": true
+    },
+    "log": [],
+    "shapes": [
+     {
+      "id": "a",
+      "type": "polyline",
+      "points": [
+       {
+        "x": 0.9523808919499105,
+        "y": 0
+       },
+       {
+        "x": 99.04761905120667,
+        "y": 0
+       }
+      ],
+      "closed": false,
+      "x": 0.9523808919499105,
+      "y": 0,
+      "w": 98.09523815925675,
+      "h": 0,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2,
+      "gcons": [
+       {
+        "k": "eq",
+        "a": {
+         "id": "a",
+         "i": 0,
+         "j": 1
+        },
+        "b": {
+         "id": "b",
+         "i": 0,
+         "j": 1
+        },
+        "ns": {
+         "a": 2,
+         "b": 2
+        }
+       }
+      ]
+     },
+     {
+      "id": "b",
+      "type": "polyline",
+      "points": [
+       {
+        "x": -19.047619192412935,
+        "y": 30
+       },
+       {
+        "x": 79.04761896684381,
+        "y": 30
+       }
+      ],
+      "closed": false,
+      "x": -19.047619192412935,
+      "y": 30,
+      "w": 98.09523815925675,
+      "h": 0,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2
+     },
+     {
+      "id": "c1",
+      "type": "circle",
+      "x": 200,
+      "y": 0,
+      "w": 10.714285713230742,
+      "h": 10.714285713230742,
+      "rotation": 0,
+      "millingMode": "outside",
+      "millingDepth": -2,
+      "gcons": [
+       {
+        "k": "eqR",
+        "c": {
+         "id": "c1"
+        },
+        "d": {
+         "id": "c2"
+        },
+        "ns": {
+         "c1": -1,
+         "c2": -1
+        }
+       }
+      ]
+     },
+     {
+      "id": "c2",
+      "type": "circle",
+      "x": 260,
+      "y": 0,
+      "w": 10.714285720159221,
+      "h": 10.714285720159221,
+      "rotation": 0,
+      "millingMode": "outside",
+      "millingDepth": -2
+     }
+    ],
+    "picks": 1,
+    "free": [
+     {
+      "ids": [
+       "a",
+       "b"
+      ],
+      "free": 7
+     },
+     {
+      "ids": [
+       "c1",
+       "c2"
+      ],
+      "free": 5
+     }
+    ],
+    "sat": [
+     true,
+     true
+    ]
+   },
+   {
+    "act": {
+     "kind": "eq",
+     "click": [
+      200,
+      10
+     ]
+    },
+    "res": {
+     "note": true
+    },
+    "log": [
+     {
+      "key": "con.mixEq"
+     }
+    ],
+    "shapes": [
+     {
+      "id": "a",
+      "type": "polyline",
+      "points": [
+       {
+        "x": 0.9523808919499105,
+        "y": 0
+       },
+       {
+        "x": 99.04761905120667,
+        "y": 0
+       }
+      ],
+      "closed": false,
+      "x": 0.9523808919499105,
+      "y": 0,
+      "w": 98.09523815925675,
+      "h": 0,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2,
+      "gcons": [
+       {
+        "k": "eq",
+        "a": {
+         "id": "a",
+         "i": 0,
+         "j": 1
+        },
+        "b": {
+         "id": "b",
+         "i": 0,
+         "j": 1
+        },
+        "ns": {
+         "a": 2,
+         "b": 2
+        }
+       }
+      ]
+     },
+     {
+      "id": "b",
+      "type": "polyline",
+      "points": [
+       {
+        "x": -19.047619192412935,
+        "y": 30
+       },
+       {
+        "x": 79.04761896684381,
+        "y": 30
+       }
+      ],
+      "closed": false,
+      "x": -19.047619192412935,
+      "y": 30,
+      "w": 98.09523815925675,
+      "h": 0,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2
+     },
+     {
+      "id": "c1",
+      "type": "circle",
+      "x": 200,
+      "y": 0,
+      "w": 10.714285713230742,
+      "h": 10.714285713230742,
+      "rotation": 0,
+      "millingMode": "outside",
+      "millingDepth": -2,
+      "gcons": [
+       {
+        "k": "eqR",
+        "c": {
+         "id": "c1"
+        },
+        "d": {
+         "id": "c2"
+        },
+        "ns": {
+         "c1": -1,
+         "c2": -1
+        }
+       }
+      ]
+     },
+     {
+      "id": "c2",
+      "type": "circle",
+      "x": 260,
+      "y": 0,
+      "w": 10.714285720159221,
+      "h": 10.714285720159221,
+      "rotation": 0,
+      "millingMode": "outside",
+      "millingDepth": -2
+     }
+    ],
+    "picks": 0,
+    "free": [
+     {
+      "ids": [
+       "a",
+       "b"
+      ],
+      "free": 7
+     },
+     {
+      "ids": [
+       "c1",
+       "c2"
+      ],
+      "free": 5
+     }
+    ],
+    "sat": [
+     true,
+     true
+    ]
+   }
+  ]
+ },
+ {
+  "name": "coin-move-node",
+  "shapes": [
+   {
+    "id": "a",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 100,
+      "y": 0
+     }
+    ],
+    "closed": false,
+    "x": 0,
+    "y": 0,
+    "w": 100,
+    "h": 0,
+    "rotation": 0,
+    "millingMode": "on-line",
+    "millingDepth": -2
+   },
+   {
+    "id": "b",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 105,
+      "y": 3
+     },
+     {
+      "x": 105,
+      "y": 50
+     }
+    ],
+    "closed": false,
+    "x": 105,
+    "y": 3,
+    "w": 0,
+    "h": 47,
+    "rotation": 0,
+    "millingMode": "on-line",
+    "millingDepth": -2
+   }
+  ],
+  "steps": [
+   {
+    "act": {
+     "kind": "coin",
+     "click": [
+      100,
+      0
+     ]
+    },
+    "res": {
+     "nothing": true
+    },
+    "log": [],
+    "shapes": [
+     {
+      "id": "a",
+      "type": "polyline",
+      "points": [
+       {
+        "x": 0,
+        "y": 0
+       },
+       {
+        "x": 100,
+        "y": 0
+       }
+      ],
+      "closed": false,
+      "x": 0,
+      "y": 0,
+      "w": 100,
+      "h": 0,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2
+     },
+     {
+      "id": "b",
+      "type": "polyline",
+      "points": [
+       {
+        "x": 105,
+        "y": 3
+       },
+       {
+        "x": 105,
+        "y": 50
+       }
+      ],
+      "closed": false,
+      "x": 105,
+      "y": 3,
+      "w": 0,
+      "h": 47,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2
+     }
+    ],
+    "picks": 1,
+    "free": [],
+    "sat": []
+   },
+   {
+    "act": {
+     "kind": "coin",
+     "click": [
+      100,
+      0
+     ]
+    },
+    "res": {
+     "nothing": true
+    },
+    "log": [],
+    "shapes": [
+     {
+      "id": "a",
+      "type": "polyline",
+      "points": [
+       {
+        "x": 0,
+        "y": 0
+       },
+       {
+        "x": 100,
+        "y": 0
+       }
+      ],
+      "closed": false,
+      "x": 0,
+      "y": 0,
+      "w": 100,
+      "h": 0,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2
+     },
+     {
+      "id": "b",
+      "type": "polyline",
+      "points": [
+       {
+        "x": 105,
+        "y": 3
+       },
+       {
+        "x": 105,
+        "y": 50
+       }
+      ],
+      "closed": false,
+      "x": 105,
+      "y": 3,
+      "w": 0,
+      "h": 47,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2
+     }
+    ],
+    "picks": 1,
+    "free": [],
+    "sat": []
+   },
+   {
+    "act": {
+     "kind": "coin",
+     "click": [
+      105,
+      3
+     ]
+    },
+    "res": {
+     "done": true
+    },
+    "log": [
+     {
+      "key": "con.added",
+      "vars": {
+       "k": "con.k.coin"
+      }
+     }
+    ],
+    "shapes": [
+     {
+      "id": "a",
+      "type": "polyline",
+      "points": [
+       {
+        "x": 0,
+        "y": 0
+       },
+       {
+        "x": 100.23809523805723,
+        "y": 0.14285714267385075
+       }
+      ],
+      "closed": false,
+      "x": 0,
+      "y": 0,
+      "w": 100.23809523805723,
+      "h": 0.14285714267385075,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2,
+      "gcons": [
+       {
+        "k": "coin",
+        "p": {
+         "id": "a",
+         "i": 1
+        },
+        "q": {
+         "id": "b",
+         "i": 0
+        },
+        "ns": {
+         "a": 2,
+         "b": 2
+        }
+       }
+      ]
+     },
+     {
+      "id": "b",
+      "type": "polyline",
+      "points": [
+       {
+        "x": 100.23809523949987,
+        "y": 0.14285714229356383
+       },
+       {
+        "x": 105,
+        "y": 50
+       }
+      ],
+      "closed": false,
+      "x": 100.23809523949987,
+      "y": 0.14285714229356383,
+      "w": 4.76190476050013,
+      "h": 49.857142857706435,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2
+     }
+    ],
+    "picks": 0,
+    "free": [
+     {
+      "ids": [
+       "a",
+       "b"
+      ],
+      "free": 6
+     }
+    ],
+    "sat": [
+     true
+    ]
+   },
+   {
+    "act": {
+     "move": [
+      [
+       "a"
+      ],
+      0,
+      20
+     ]
+    },
+    "res": {},
+    "log": [],
+    "shapes": [
+     {
+      "id": "a",
+      "type": "polyline",
+      "points": [
+       {
+        "x": 0,
+        "y": 20
+       },
+       {
+        "x": 100.23809523805737,
+        "y": 20.14085734263994
+       }
+      ],
+      "closed": false,
+      "x": 0,
+      "y": 20,
+      "w": 100.23809523805737,
+      "h": 0.14085734263994,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2,
+      "gcons": [
+       {
+        "k": "coin",
+        "p": {
+         "id": "a",
+         "i": 1
+        },
+        "q": {
+         "id": "b",
+         "i": 0
+        },
+        "ns": {
+         "a": 2,
+         "b": 2
+        }
+       }
+      ]
+     },
+     {
+      "id": "b",
+      "type": "polyline",
+      "points": [
+       {
+        "x": 100.23809523805737,
+        "y": 20.14085734263994
+       },
+       {
+        "x": 105,
+        "y": 50
+       }
+      ],
+      "closed": false,
+      "x": 100.23809523805737,
+      "y": 20.14085734263994,
+      "w": 4.761904761942631,
+      "h": 29.85914265736006,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2
+     }
+    ],
+    "picks": 0,
+    "free": [
+     {
+      "ids": [
+       "a",
+       "b"
+      ],
+      "free": 6
+     }
+    ],
+    "sat": [
+     true
+    ]
+   },
+   {
+    "act": {
+     "node": [
+      "b",
+      1,
+      150,
+      80
+     ]
+    },
+    "res": {},
+    "log": [],
+    "shapes": [
+     {
+      "id": "a",
+      "type": "polyline",
+      "points": [
+       {
+        "x": 0,
+        "y": 20
+       },
+       {
+        "x": 100.23809523805737,
+        "y": 20.14085734263994
+       }
+      ],
+      "closed": false,
+      "x": 0,
+      "y": 20,
+      "w": 100.23809523805737,
+      "h": 0.14085734263994,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2,
+      "gcons": [
+       {
+        "k": "coin",
+        "p": {
+         "id": "a",
+         "i": 1
+        },
+        "q": {
+         "id": "b",
+         "i": 0
+        },
+        "ns": {
+         "a": 2,
+         "b": 2
+        }
+       }
+      ]
+     },
+     {
+      "id": "b",
+      "type": "polyline",
+      "points": [
+       {
+        "x": 100.23809523805737,
+        "y": 20.14085734263994
+       },
+       {
+        "x": 150,
+        "y": 80
+       }
+      ],
+      "closed": false,
+      "x": 100.23809523805737,
+      "y": 20.14085734263994,
+      "w": 49.76190476194263,
+      "h": 59.85914265736006,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2
+     }
+    ],
+    "picks": 0,
+    "free": [
+     {
+      "ids": [
+       "a",
+       "b"
+      ],
+      "free": 6
+     }
+    ],
+    "sat": [
+     true
+    ]
+   }
+  ]
+ },
+ {
+  "name": "coin-same-shape",
+  "shapes": [
+   {
+    "id": "a",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 100,
+      "y": 0
+     },
+     {
+      "x": 100,
+      "y": 50
+     }
+    ],
+    "closed": false,
+    "x": 0,
+    "y": 0,
+    "w": 100,
+    "h": 50,
+    "rotation": 0,
+    "millingMode": "on-line",
+    "millingDepth": -2
+   }
+  ],
+  "steps": [
+   {
+    "act": {
+     "kind": "coin",
+     "click": [
+      0,
+      0
+     ]
+    },
+    "res": {
+     "nothing": true
+    },
+    "log": [],
+    "shapes": [
+     {
+      "id": "a",
+      "type": "polyline",
+      "points": [
+       {
+        "x": 0,
+        "y": 0
+       },
+       {
+        "x": 100,
+        "y": 0
+       },
+       {
+        "x": 100,
+        "y": 50
+       }
+      ],
+      "closed": false,
+      "x": 0,
+      "y": 0,
+      "w": 100,
+      "h": 50,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2
+     }
+    ],
+    "picks": 1,
+    "free": [],
+    "sat": []
+   },
+   {
+    "act": {
+     "kind": "coin",
+     "click": [
+      100,
+      50
+     ]
+    },
+    "res": {
+     "note": true
+    },
+    "log": [
+     {
+      "key": "con.samePoint"
+     }
+    ],
+    "shapes": [
+     {
+      "id": "a",
+      "type": "polyline",
+      "points": [
+       {
+        "x": 0,
+        "y": 0
+       },
+       {
+        "x": 100,
+        "y": 0
+       },
+       {
+        "x": 100,
+        "y": 50
+       }
+      ],
+      "closed": false,
+      "x": 0,
+      "y": 0,
+      "w": 100,
+      "h": 50,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2
+     }
+    ],
+    "picks": 0,
+    "free": [],
+    "sat": []
+   }
+  ]
+ },
+ {
+  "name": "fix-and-h-node",
+  "shapes": [
+   {
+    "id": "a",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 100,
+      "y": 10
+     },
+     {
+      "x": 150,
+      "y": 60
+     }
+    ],
+    "closed": false,
+    "x": 0,
+    "y": 0,
+    "w": 150,
+    "h": 60,
+    "rotation": 0,
+    "millingMode": "on-line",
+    "millingDepth": -2
+   }
+  ],
+  "steps": [
+   {
+    "act": {
+     "kind": "fix",
+     "click": [
+      0,
+      0
+     ]
+    },
+    "res": {
+     "done": true
+    },
+    "log": [
+     {
+      "key": "con.added",
+      "vars": {
+       "k": "con.k.fix"
+      }
+     }
+    ],
+    "shapes": [
+     {
+      "id": "a",
+      "type": "polyline",
+      "points": [
+       {
+        "x": 0,
+        "y": 0
+       },
+       {
+        "x": 100,
+        "y": 10
+       },
+       {
+        "x": 150,
+        "y": 60
+       }
+      ],
+      "closed": false,
+      "x": 0,
+      "y": 0,
+      "w": 150,
+      "h": 60,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2,
+      "gcons": [
+       {
+        "k": "fix",
+        "p": {
+         "id": "a",
+         "i": 0
+        },
+        "at": {
+         "x": 0,
+         "y": 0
+        },
+        "ns": {
+         "a": 3
+        }
+       }
+      ]
+     }
+    ],
+    "picks": 0,
+    "free": [
+     {
+      "ids": [
+       "a"
+      ],
+      "free": 4
+     }
+    ],
+    "sat": [
+     true
+    ]
+   },
+   {
+    "act": {
+     "kind": "h",
+     "click": [
+      50,
+      5
+     ]
+    },
+    "res": {
+     "done": true
+    },
+    "log": [
+     {
+      "key": "con.added",
+      "vars": {
+       "k": "con.k.h"
+      }
+     }
+    ],
+    "shapes": [
+     {
+      "id": "a",
+      "type": "polyline",
+      "points": [
+       {
+        "x": 0,
+        "y": 1.3334329196368344e-9
+       },
+       {
+        "x": 100,
+        "y": -4.817138687940314e-9
+       },
+       {
+        "x": 150,
+        "y": 60
+       }
+      ],
+      "closed": false,
+      "x": 0,
+      "y": -4.817138687940314e-9,
+      "w": 150,
+      "h": 60.00000000481714,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2,
+      "gcons": [
+       {
+        "k": "fix",
+        "p": {
+         "id": "a",
+         "i": 0
+        },
+        "at": {
+         "x": 0,
+         "y": 0
+        },
+        "ns": {
+         "a": 3
+        }
+       },
+       {
+        "k": "h",
+        "a": {
+         "id": "a",
+         "i": 0,
+         "j": 1
+        },
+        "ns": {
+         "a": 3
+        }
+       }
+      ]
+     }
+    ],
+    "picks": 0,
+    "free": [
+     {
+      "ids": [
+       "a"
+      ],
+      "free": 3
+     }
+    ],
+    "sat": [
+     true,
+     true
+    ]
+   },
+   {
+    "act": {
+     "node": [
+      "a",
+      1,
+      120,
+      40
+     ]
+    },
+    "res": {},
+    "log": [],
+    "shapes": [
+     {
+      "id": "a",
+      "type": "polyline",
+      "points": [
+       {
+        "x": 0,
+        "y": 1.599516075145857e-10
+       },
+       {
+        "x": 120,
+        "y": 3.1990292101768267e-10
+       },
+       {
+        "x": 150,
+        "y": 60
+       }
+      ],
+      "closed": false,
+      "x": 0,
+      "y": 1.599516075145857e-10,
+      "w": 150,
+      "h": 59.99999999984005,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2,
+      "gcons": [
+       {
+        "k": "fix",
+        "p": {
+         "id": "a",
+         "i": 0
+        },
+        "at": {
+         "x": 0,
+         "y": 0
+        },
+        "ns": {
+         "a": 3
+        }
+       },
+       {
+        "k": "h",
+        "a": {
+         "id": "a",
+         "i": 0,
+         "j": 1
+        },
+        "ns": {
+         "a": 3
+        }
+       }
+      ]
+     }
+    ],
+    "picks": 0,
+    "free": [
+     {
+      "ids": [
+       "a"
+      ],
+      "free": 3
+     }
+    ],
+    "sat": [
+     true,
+     true
+    ]
+   },
+   {
+    "act": {
+     "node": [
+      "a",
+      0,
+      30,
+      30
+     ]
+    },
+    "res": {},
+    "log": [],
+    "shapes": [
+     {
+      "id": "a",
+      "type": "polyline",
+      "points": [
+       {
+        "x": 3.3351156115231026e-8,
+        "y": 3.335118946442249e-8
+       },
+       {
+        "x": 120,
+        "y": 3.335122281534868e-8
+       },
+       {
+        "x": 150,
+        "y": 60
+       }
+      ],
+      "closed": false,
+      "x": 3.3351156115231026e-8,
+      "y": 3.335118946442249e-8,
+      "w": 149.99999996664886,
+      "h": 59.99999996664881,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2,
+      "gcons": [
+       {
+        "k": "fix",
+        "p": {
+         "id": "a",
+         "i": 0
+        },
+        "at": {
+         "x": 0,
+         "y": 0
+        },
+        "ns": {
+         "a": 3
+        }
+       },
+       {
+        "k": "h",
+        "a": {
+         "id": "a",
+         "i": 0,
+         "j": 1
+        },
+        "ns": {
+         "a": 3
+        }
+       }
+      ]
+     }
+    ],
+    "picks": 0,
+    "free": [
+     {
+      "ids": [
+       "a"
+      ],
+      "free": 3
+     }
+    ],
+    "sat": [
+     true,
+     true
+    ]
+   }
+  ]
+ },
+ {
+  "name": "tan-circles",
+  "shapes": [
+   {
+    "id": "c1",
+    "type": "circle",
+    "x": 0,
+    "y": 0,
+    "w": 10,
+    "h": 10,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "c2",
+    "type": "circle",
+    "x": 30,
+    "y": 0,
+    "w": 5,
+    "h": 5,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "c3",
+    "type": "circle",
+    "x": 3,
+    "y": 1,
+    "w": 4,
+    "h": 4,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   }
+  ],
+  "steps": [
+   {
+    "act": {
+     "kind": "tan",
+     "click": [
+      10,
+      0
+     ]
+    },
+    "res": {
+     "nothing": true
+    },
+    "log": [],
+    "shapes": [
+     {
+      "id": "c1",
+      "type": "circle",
+      "x": 0,
+      "y": 0,
+      "w": 10,
+      "h": 10,
+      "rotation": 0,
+      "millingMode": "outside",
+      "millingDepth": -2
+     },
+     {
+      "id": "c2",
+      "type": "circle",
+      "x": 30,
+      "y": 0,
+      "w": 5,
+      "h": 5,
+      "rotation": 0,
+      "millingMode": "outside",
+      "millingDepth": -2
+     },
+     {
+      "id": "c3",
+      "type": "circle",
+      "x": 3,
+      "y": 1,
+      "w": 4,
+      "h": 4,
+      "rotation": 0,
+      "millingMode": "outside",
+      "millingDepth": -2
+     }
+    ],
+    "picks": 1,
+    "free": [],
+    "sat": []
+   },
+   {
+    "act": {
+     "kind": "tan",
+     "click": [
+      35,
+      0
+     ]
+    },
+    "res": {
+     "done": true
+    },
+    "log": [
+     {
+      "key": "con.added",
+      "vars": {
+       "k": "con.k.tan"
+      }
+     }
+    ],
+    "shapes": [
+     {
+      "id": "c1",
+      "type": "circle",
+      "x": 0.7142143005494986,
+      "y": 0,
+      "w": 10.000071421429167,
+      "h": 10.000071421429167,
+      "rotation": 0,
+      "millingMode": "outside",
+      "millingDepth": -2,
+      "gcons": [
+       {
+        "k": "tanC",
+        "c": {
+         "id": "c1"
+        },
+        "d": {
+         "id": "c2"
+        },
+        "inner": false,
+        "ns": {
+         "c1": -1,
+         "c2": -1
+        }
+       }
+      ]
+     },
+     {
+      "id": "c2",
+      "type": "circle",
+      "x": 15.715714158169954,
+      "y": 0,
+      "w": 5.0014284285808,
+      "h": 5.0014284285808,
+      "rotation": 0,
+      "millingMode": "outside",
+      "millingDepth": -2
+     },
+     {
+      "id": "c3",
+      "type": "circle",
+      "x": 3,
+      "y": 1,
+      "w": 4,
+      "h": 4,
+      "rotation": 0,
+      "millingMode": "outside",
+      "millingDepth": -2
+     }
+    ],
+    "picks": 0,
+    "free": [
+     {
+      "ids": [
+       "c1",
+       "c2"
+      ],
+      "free": 5
+     }
+    ],
+    "sat": [
+     true
+    ]
+   },
+   {
+    "act": {
+     "kind": "tan",
+     "click": [
+      3,
+      5
+     ]
+    },
+    "res": {
+     "nothing": true
+    },
+    "log": [],
+    "shapes": [
+     {
+      "id": "c1",
+      "type": "circle",
+      "x": 0.7142143005494986,
+      "y": 0,
+      "w": 10.000071421429167,
+      "h": 10.000071421429167,
+      "rotation": 0,
+      "millingMode": "outside",
+      "millingDepth": -2,
+      "gcons": [
+       {
+        "k": "tanC",
+        "c": {
+         "id": "c1"
+        },
+        "d": {
+         "id": "c2"
+        },
+        "inner": false,
+        "ns": {
+         "c1": -1,
+         "c2": -1
+        }
+       }
+      ]
+     },
+     {
+      "id": "c2",
+      "type": "circle",
+      "x": 15.715714158169954,
+      "y": 0,
+      "w": 5.0014284285808,
+      "h": 5.0014284285808,
+      "rotation": 0,
+      "millingMode": "outside",
+      "millingDepth": -2
+     },
+     {
+      "id": "c3",
+      "type": "circle",
+      "x": 3,
+      "y": 1,
+      "w": 4,
+      "h": 4,
+      "rotation": 0,
+      "millingMode": "outside",
+      "millingDepth": -2
+     }
+    ],
+    "picks": 1,
+    "free": [
+     {
+      "ids": [
+       "c1",
+       "c2"
+      ],
+      "free": 5
+     }
+    ],
+    "sat": [
+     true
+    ]
+   },
+   {
+    "act": {
+     "kind": "tan",
+     "click": [
+      0,
+      -10
+     ]
+    },
+    "res": {
+     "done": true
+    },
+    "log": [
+     {
+      "key": "con.added",
+      "vars": {
+       "k": "con.k.tan"
+      }
+     }
+    ],
+    "shapes": [
+     {
+      "id": "c1",
+      "type": "circle",
+      "x": -1.744382451636395,
+      "y": -2.207759569719052,
+      "w": 9.999779323876258,
+      "h": 9.999779323876258,
+      "rotation": 0,
+      "millingMode": "outside",
+      "millingDepth": -2,
+      "gcons": [
+       {
+        "k": "tanC",
+        "c": {
+         "id": "c1"
+        },
+        "d": {
+         "id": "c2"
+        },
+        "inner": false,
+        "ns": {
+         "c1": -1,
+         "c2": -1
+        }
+       }
+      ]
+     },
+     {
+      "id": "c2",
+      "type": "circle",
+      "x": 13.095355786424383,
+      "y": -0.010882866329109231,
+      "w": 5.001690544815294,
+      "h": 5.001690544815294,
+      "rotation": 0,
+      "millingMode": "outside",
+      "millingDepth": -2
+     },
+     {
+      "id": "c3",
+      "type": "circle",
+      "x": 3.2539477572093967,
+      "y": 1.1109321218721002,
+      "w": 4.000027710689362,
+      "h": 4.000027710689362,
+      "rotation": 0,
+      "millingMode": "outside",
+      "millingDepth": -2,
+      "gcons": [
+       {
+        "k": "tanC",
+        "c": {
+         "id": "c3"
+        },
+        "d": {
+         "id": "c1"
+        },
+        "inner": true,
+        "ns": {
+         "c3": -1,
+         "c1": -1
+        }
+       }
+      ]
+     }
+    ],
+    "picks": 0,
+    "free": [
+     {
+      "ids": [
+       "c1",
+       "c2",
+       "c3"
+      ],
+      "free": 7
+     }
+    ],
+    "sat": [
+     true,
+     true
+    ]
+   }
+  ]
+ },
+ {
+  "name": "tan-line-circle",
+  "shapes": [
+   {
+    "id": "a",
+    "type": "polyline",
+    "points": [
+     {
+      "x": -50,
+      "y": 20
+     },
+     {
+      "x": 50,
+      "y": 25
+     }
+    ],
+    "closed": false,
+    "x": -50,
+    "y": 20,
+    "w": 100,
+    "h": 5,
+    "rotation": 0,
+    "millingMode": "on-line",
+    "millingDepth": -2
+   },
+   {
+    "id": "c",
+    "type": "circle",
+    "x": 0,
+    "y": 0,
+    "w": 10,
+    "h": 10,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   }
+  ],
+  "steps": [
+   {
+    "act": {
+     "kind": "tan",
+     "click": [
+      10,
+      0
+     ]
+    },
+    "res": {
+     "nothing": true
+    },
+    "log": [],
+    "shapes": [
+     {
+      "id": "a",
+      "type": "polyline",
+      "points": [
+       {
+        "x": -50,
+        "y": 20
+       },
+       {
+        "x": 50,
+        "y": 25
+       }
+      ],
+      "closed": false,
+      "x": -50,
+      "y": 20,
+      "w": 100,
+      "h": 5,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2
+     },
+     {
+      "id": "c",
+      "type": "circle",
+      "x": 0,
+      "y": 0,
+      "w": 10,
+      "h": 10,
+      "rotation": 0,
+      "millingMode": "outside",
+      "millingDepth": -2
+     }
+    ],
+    "picks": 1,
+    "free": [],
+    "sat": []
+   },
+   {
+    "act": {
+     "kind": "tan",
+     "click": [
+      0,
+      22
+     ]
+    },
+    "res": {
+     "done": true
+    },
+    "log": [
+     {
+      "key": "con.added",
+      "vars": {
+       "k": "con.k.tan"
+      }
+     }
+    ],
+    "shapes": [
+     {
+      "id": "a",
+      "type": "polyline",
+      "points": [
+       {
+        "x": -49.42137064684127,
+        "y": 8.427400766561732
+       },
+       {
+        "x": 50.55322611621089,
+        "y": 13.935465896174607
+       }
+      ],
+      "closed": false,
+      "x": -49.42137064684127,
+      "y": 8.427400766561732,
+      "w": 99.97459676305215,
+      "h": 5.508065129612875,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2,
+      "gcons": [
+       {
+        "k": "tanL",
+        "a": {
+         "id": "a",
+         "i": 0,
+         "j": 1
+        },
+        "c": {
+         "id": "c"
+        },
+        "ns": {
+         "a": 2,
+         "c": -1
+        }
+       }
+      ]
+     },
+     {
+      "id": "c",
+      "type": "circle",
+      "x": -0.05659279561281761,
+      "y": 1.1318566825653662,
+      "w": 10.000113327060147,
+      "h": 10.000113327060147,
+      "rotation": 0,
+      "millingMode": "outside",
+      "millingDepth": -2
+     }
+    ],
+    "picks": 0,
+    "free": [
+     {
+      "ids": [
+       "a",
+       "c"
+      ],
+      "free": 6
+     }
+    ],
+    "sat": [
+     true
+    ]
+   },
+   {
+    "act": {
+     "kind": "tan",
+     "click": [
+      0,
+      22
+     ]
+    },
+    "res": {
+     "note": true
+    },
+    "log": [
+     {
+      "key": "con.pickSeg"
+     }
+    ],
+    "shapes": [
+     {
+      "id": "a",
+      "type": "polyline",
+      "points": [
+       {
+        "x": -49.42137064684127,
+        "y": 8.427400766561732
+       },
+       {
+        "x": 50.55322611621089,
+        "y": 13.935465896174607
+       }
+      ],
+      "closed": false,
+      "x": -49.42137064684127,
+      "y": 8.427400766561732,
+      "w": 99.97459676305215,
+      "h": 5.508065129612875,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2,
+      "gcons": [
+       {
+        "k": "tanL",
+        "a": {
+         "id": "a",
+         "i": 0,
+         "j": 1
+        },
+        "c": {
+         "id": "c"
+        },
+        "ns": {
+         "a": 2,
+         "c": -1
+        }
+       }
+      ]
+     },
+     {
+      "id": "c",
+      "type": "circle",
+      "x": -0.05659279561281761,
+      "y": 1.1318566825653662,
+      "w": 10.000113327060147,
+      "h": 10.000113327060147,
+      "rotation": 0,
+      "millingMode": "outside",
+      "millingDepth": -2
+     }
+    ],
+    "picks": 0,
+    "free": [
+     {
+      "ids": [
+       "a",
+       "c"
+      ],
+      "free": 6
+     }
+    ],
+    "sat": [
+     true
+    ]
+   },
+   {
+    "act": {
+     "kind": "tan",
+     "click": [
+      0,
+      22
+     ]
+    },
+    "res": {
+     "note": true
+    },
+    "log": [
+     {
+      "key": "con.pickSeg"
+     }
+    ],
+    "shapes": [
+     {
+      "id": "a",
+      "type": "polyline",
+      "points": [
+       {
+        "x": -49.42137064684127,
+        "y": 8.427400766561732
+       },
+       {
+        "x": 50.55322611621089,
+        "y": 13.935465896174607
+       }
+      ],
+      "closed": false,
+      "x": -49.42137064684127,
+      "y": 8.427400766561732,
+      "w": 99.97459676305215,
+      "h": 5.508065129612875,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2,
+      "gcons": [
+       {
+        "k": "tanL",
+        "a": {
+         "id": "a",
+         "i": 0,
+         "j": 1
+        },
+        "c": {
+         "id": "c"
+        },
+        "ns": {
+         "a": 2,
+         "c": -1
+        }
+       }
+      ]
+     },
+     {
+      "id": "c",
+      "type": "circle",
+      "x": -0.05659279561281761,
+      "y": 1.1318566825653662,
+      "w": 10.000113327060147,
+      "h": 10.000113327060147,
+      "rotation": 0,
+      "millingMode": "outside",
+      "millingDepth": -2
+     }
+    ],
+    "picks": 0,
+    "free": [
+     {
+      "ids": [
+       "a",
+       "c"
+      ],
+      "free": 6
+     }
+    ],
+    "sat": [
+     true
+    ]
+   }
+  ]
+ },
+ {
+  "name": "on-line-and-circle",
+  "shapes": [
+   {
+    "id": "a",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 100,
+      "y": 0
+     }
+    ],
+    "closed": false,
+    "x": 0,
+    "y": 0,
+    "w": 100,
+    "h": 0,
+    "rotation": 0,
+    "millingMode": "on-line",
+    "millingDepth": -2
+   },
+   {
+    "id": "b",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 40,
+      "y": 10
+     },
+     {
+      "x": 40,
+      "y": 60
+     }
+    ],
+    "closed": false,
+    "x": 40,
+    "y": 10,
+    "w": 0,
+    "h": 50,
+    "rotation": 0,
+    "millingMode": "on-line",
+    "millingDepth": -2
+   },
+   {
+    "id": "c",
+    "type": "circle",
+    "x": 200,
+    "y": 0,
+    "w": 30,
+    "h": 30,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "d",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 150,
+      "y": 50
+     },
+     {
+      "x": 160,
+      "y": 80
+     }
+    ],
+    "closed": false,
+    "x": 150,
+    "y": 50,
+    "w": 10,
+    "h": 30,
+    "rotation": 0,
+    "millingMode": "on-line",
+    "millingDepth": -2
+   }
+  ],
+  "steps": [
+   {
+    "act": {
+     "kind": "on",
+     "click": [
+      40,
+      10
+     ]
+    },
+    "res": {
+     "nothing": true
+    },
+    "log": [],
+    "shapes": [
+     {
+      "id": "a",
+      "type": "polyline",
+      "points": [
+       {
+        "x": 0,
+        "y": 0
+       },
+       {
+        "x": 100,
+        "y": 0
+       }
+      ],
+      "closed": false,
+      "x": 0,
+      "y": 0,
+      "w": 100,
+      "h": 0,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2
+     },
+     {
+      "id": "b",
+      "type": "polyline",
+      "points": [
+       {
+        "x": 40,
+        "y": 10
+       },
+       {
+        "x": 40,
+        "y": 60
+       }
+      ],
+      "closed": false,
+      "x": 40,
+      "y": 10,
+      "w": 0,
+      "h": 50,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2
+     },
+     {
+      "id": "c",
+      "type": "circle",
+      "x": 200,
+      "y": 0,
+      "w": 30,
+      "h": 30,
+      "rotation": 0,
+      "millingMode": "outside",
+      "millingDepth": -2
+     },
+     {
+      "id": "d",
+      "type": "polyline",
+      "points": [
+       {
+        "x": 150,
+        "y": 50
+       },
+       {
+        "x": 160,
+        "y": 80
+       }
+      ],
+      "closed": false,
+      "x": 150,
+      "y": 50,
+      "w": 10,
+      "h": 30,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2
+     }
+    ],
+    "picks": 1,
+    "free": [],
+    "sat": []
+   },
+   {
+    "act": {
+     "kind": "on",
+     "click": [
+      70,
+      0
+     ]
+    },
+    "res": {
+     "done": true
+    },
+    "log": [
+     {
+      "key": "con.added",
+      "vars": {
+       "k": "con.k.on"
+      }
+     }
+    ],
+    "shapes": [
+     {
+      "id": "a",
+      "type": "polyline",
+      "points": [
+       {
+        "x": 0,
+        "y": 10.526315842552934
+       },
+       {
+        "x": 100,
+        "y": 7.017543895035289
+       }
+      ],
+      "closed": false,
+      "x": 0,
+      "y": 7.017543895035289,
+      "w": 100,
+      "h": 3.508771947517645,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2
+     },
+     {
+      "id": "b",
+      "type": "polyline",
+      "points": [
+       {
+        "x": 40,
+        "y": 9.122807008445966
+       },
+       {
+        "x": 40,
+        "y": 60
+       }
+      ],
+      "closed": false,
+      "x": 40,
+      "y": 9.122807008445966,
+      "w": 0,
+      "h": 50.87719299155403,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2,
+      "gcons": [
+       {
+        "k": "onLine",
+        "p": {
+         "id": "b",
+         "i": 0
+        },
+        "a": {
+         "id": "a",
+         "i": 0,
+         "j": 1
+        },
+        "ns": {
+         "b": 2,
+         "a": 2
+        }
+       }
+      ]
+     },
+     {
+      "id": "c",
+      "type": "circle",
+      "x": 200,
+      "y": 0,
+      "w": 30,
+      "h": 30,
+      "rotation": 0,
+      "millingMode": "outside",
+      "millingDepth": -2
+     },
+     {
+      "id": "d",
+      "type": "polyline",
+      "points": [
+       {
+        "x": 150,
+        "y": 50
+       },
+       {
+        "x": 160,
+        "y": 80
+       }
+      ],
+      "closed": false,
+      "x": 150,
+      "y": 50,
+      "w": 10,
+      "h": 30,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2
+     }
+    ],
+    "picks": 0,
+    "free": [
+     {
+      "ids": [
+       "b",
+       "a"
+      ],
+      "free": 7
+     }
+    ],
+    "sat": [
+     true
+    ]
+   },
+   {
+    "act": {
+     "kind": "on",
+     "click": [
+      150,
+      50
+     ]
+    },
+    "res": {
+     "nothing": true
+    },
+    "log": [],
+    "shapes": [
+     {
+      "id": "a",
+      "type": "polyline",
+      "points": [
+       {
+        "x": 0,
+        "y": 10.526315842552934
+       },
+       {
+        "x": 100,
+        "y": 7.017543895035289
+       }
+      ],
+      "closed": false,
+      "x": 0,
+      "y": 7.017543895035289,
+      "w": 100,
+      "h": 3.508771947517645,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2
+     },
+     {
+      "id": "b",
+      "type": "polyline",
+      "points": [
+       {
+        "x": 40,
+        "y": 9.122807008445966
+       },
+       {
+        "x": 40,
+        "y": 60
+       }
+      ],
+      "closed": false,
+      "x": 40,
+      "y": 9.122807008445966,
+      "w": 0,
+      "h": 50.87719299155403,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2,
+      "gcons": [
+       {
+        "k": "onLine",
+        "p": {
+         "id": "b",
+         "i": 0
+        },
+        "a": {
+         "id": "a",
+         "i": 0,
+         "j": 1
+        },
+        "ns": {
+         "b": 2,
+         "a": 2
+        }
+       }
+      ]
+     },
+     {
+      "id": "c",
+      "type": "circle",
+      "x": 200,
+      "y": 0,
+      "w": 30,
+      "h": 30,
+      "rotation": 0,
+      "millingMode": "outside",
+      "millingDepth": -2
+     },
+     {
+      "id": "d",
+      "type": "polyline",
+      "points": [
+       {
+        "x": 150,
+        "y": 50
+       },
+       {
+        "x": 160,
+        "y": 80
+       }
+      ],
+      "closed": false,
+      "x": 150,
+      "y": 50,
+      "w": 10,
+      "h": 30,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2
+     }
+    ],
+    "picks": 1,
+    "free": [
+     {
+      "ids": [
+       "b",
+       "a"
+      ],
+      "free": 7
+     }
+    ],
+    "sat": [
+     true
+    ]
+   },
+   {
+    "act": {
+     "kind": "on",
+     "click": [
+      230,
+      0
+     ]
+    },
+    "res": {
+     "done": true
+    },
+    "log": [
+     {
+      "key": "con.added",
+      "vars": {
+       "k": "con.k.on"
+      }
+     }
+    ],
+    "shapes": [
+     {
+      "id": "a",
+      "type": "polyline",
+      "points": [
+       {
+        "x": 0,
+        "y": 10.526315842552934
+       },
+       {
+        "x": 100,
+        "y": 7.017543895035289
+       }
+      ],
+      "closed": false,
+      "x": 0,
+      "y": 7.017543895035289,
+      "w": 100,
+      "h": 3.508771947517645,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2
+     },
+     {
+      "id": "b",
+      "type": "polyline",
+      "points": [
+       {
+        "x": 40,
+        "y": 9.122807008445966
+       },
+       {
+        "x": 40,
+        "y": 60
+       }
+      ],
+      "closed": false,
+      "x": 40,
+      "y": 9.122807008445966,
+      "w": 0,
+      "h": 50.87719299155403,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2,
+      "gcons": [
+       {
+        "k": "onLine",
+        "p": {
+         "id": "b",
+         "i": 0
+        },
+        "a": {
+         "id": "a",
+         "i": 0,
+         "j": 1
+        },
+        "ns": {
+         "b": 2,
+         "a": 2
+        }
+       }
+      ]
+     },
+     {
+      "id": "c",
+      "type": "circle",
+      "x": 172.5866150674849,
+      "y": 27.413387026055865,
+      "w": 30.003876838074955,
+      "h": 30.003876838074955,
+      "rotation": 0,
+      "millingMode": "outside",
+      "millingDepth": -2
+     },
+     {
+      "id": "d",
+      "type": "polyline",
+      "points": [
+       {
+        "x": 151.37066924662574,
+        "y": 48.62933075337425
+       },
+       {
+        "x": 160,
+        "y": 80
+       }
+      ],
+      "closed": false,
+      "x": 151.37066924662574,
+      "y": 48.62933075337425,
+      "w": 8.629330753374262,
+      "h": 31.370669246625752,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2,
+      "gcons": [
+       {
+        "k": "onCirc",
+        "p": {
+         "id": "d",
+         "i": 0
+        },
+        "c": {
+         "id": "c"
+        },
+        "ns": {
+         "d": 2,
+         "c": -1
+        }
+       }
+      ]
+     }
+    ],
+    "picks": 0,
+    "free": [
+     {
+      "ids": [
+       "b",
+       "a"
+      ],
+      "free": 7
+     },
+     {
+      "ids": [
+       "d",
+       "c"
+      ],
+      "free": 6
+     }
+    ],
+    "sat": [
+     true,
+     true
+    ]
+   },
+   {
+    "act": {
+     "kind": "on",
+     "click": [
+      0,
+      0
+     ]
+    },
+    "res": {
+     "nothing": true
+    },
+    "log": [],
+    "shapes": [
+     {
+      "id": "a",
+      "type": "polyline",
+      "points": [
+       {
+        "x": 0,
+        "y": 10.526315842552934
+       },
+       {
+        "x": 100,
+        "y": 7.017543895035289
+       }
+      ],
+      "closed": false,
+      "x": 0,
+      "y": 7.017543895035289,
+      "w": 100,
+      "h": 3.508771947517645,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2
+     },
+     {
+      "id": "b",
+      "type": "polyline",
+      "points": [
+       {
+        "x": 40,
+        "y": 9.122807008445966
+       },
+       {
+        "x": 40,
+        "y": 60
+       }
+      ],
+      "closed": false,
+      "x": 40,
+      "y": 9.122807008445966,
+      "w": 0,
+      "h": 50.87719299155403,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2,
+      "gcons": [
+       {
+        "k": "onLine",
+        "p": {
+         "id": "b",
+         "i": 0
+        },
+        "a": {
+         "id": "a",
+         "i": 0,
+         "j": 1
+        },
+        "ns": {
+         "b": 2,
+         "a": 2
+        }
+       }
+      ]
+     },
+     {
+      "id": "c",
+      "type": "circle",
+      "x": 172.5866150674849,
+      "y": 27.413387026055865,
+      "w": 30.003876838074955,
+      "h": 30.003876838074955,
+      "rotation": 0,
+      "millingMode": "outside",
+      "millingDepth": -2
+     },
+     {
+      "id": "d",
+      "type": "polyline",
+      "points": [
+       {
+        "x": 151.37066924662574,
+        "y": 48.62933075337425
+       },
+       {
+        "x": 160,
+        "y": 80
+       }
+      ],
+      "closed": false,
+      "x": 151.37066924662574,
+      "y": 48.62933075337425,
+      "w": 8.629330753374262,
+      "h": 31.370669246625752,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2,
+      "gcons": [
+       {
+        "k": "onCirc",
+        "p": {
+         "id": "d",
+         "i": 0
+        },
+        "c": {
+         "id": "c"
+        },
+        "ns": {
+         "d": 2,
+         "c": -1
+        }
+       }
+      ]
+     }
+    ],
+    "picks": 1,
+    "free": [
+     {
+      "ids": [
+       "b",
+       "a"
+      ],
+      "free": 7
+     },
+     {
+      "ids": [
+       "d",
+       "c"
+      ],
+      "free": 6
+     }
+    ],
+    "sat": [
+     true,
+     true
+    ]
+   },
+   {
+    "act": {
+     "kind": "on",
+     "click": [
+      50,
+      0
+     ]
+    },
+    "res": {
+     "note": true
+    },
+    "log": [
+     {
+      "key": "con.sameShape"
+     }
+    ],
+    "shapes": [
+     {
+      "id": "a",
+      "type": "polyline",
+      "points": [
+       {
+        "x": 0,
+        "y": 10.526315842552934
+       },
+       {
+        "x": 100,
+        "y": 7.017543895035289
+       }
+      ],
+      "closed": false,
+      "x": 0,
+      "y": 7.017543895035289,
+      "w": 100,
+      "h": 3.508771947517645,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2
+     },
+     {
+      "id": "b",
+      "type": "polyline",
+      "points": [
+       {
+        "x": 40,
+        "y": 9.122807008445966
+       },
+       {
+        "x": 40,
+        "y": 60
+       }
+      ],
+      "closed": false,
+      "x": 40,
+      "y": 9.122807008445966,
+      "w": 0,
+      "h": 50.87719299155403,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2,
+      "gcons": [
+       {
+        "k": "onLine",
+        "p": {
+         "id": "b",
+         "i": 0
+        },
+        "a": {
+         "id": "a",
+         "i": 0,
+         "j": 1
+        },
+        "ns": {
+         "b": 2,
+         "a": 2
+        }
+       }
+      ]
+     },
+     {
+      "id": "c",
+      "type": "circle",
+      "x": 172.5866150674849,
+      "y": 27.413387026055865,
+      "w": 30.003876838074955,
+      "h": 30.003876838074955,
+      "rotation": 0,
+      "millingMode": "outside",
+      "millingDepth": -2
+     },
+     {
+      "id": "d",
+      "type": "polyline",
+      "points": [
+       {
+        "x": 151.37066924662574,
+        "y": 48.62933075337425
+       },
+       {
+        "x": 160,
+        "y": 80
+       }
+      ],
+      "closed": false,
+      "x": 151.37066924662574,
+      "y": 48.62933075337425,
+      "w": 8.629330753374262,
+      "h": 31.370669246625752,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2,
+      "gcons": [
+       {
+        "k": "onCirc",
+        "p": {
+         "id": "d",
+         "i": 0
+        },
+        "c": {
+         "id": "c"
+        },
+        "ns": {
+         "d": 2,
+         "c": -1
+        }
+       }
+      ]
+     }
+    ],
+    "picks": 0,
+    "free": [
+     {
+      "ids": [
+       "b",
+       "a"
+      ],
+      "free": 7
+     },
+     {
+      "ids": [
+       "d",
+       "c"
+      ],
+      "free": 6
+     }
+    ],
+    "sat": [
+     true,
+     true
+    ]
+   }
+  ]
+ },
+ {
+  "name": "conc-rad",
+  "shapes": [
+   {
+    "id": "c1",
+    "type": "circle",
+    "x": 0,
+    "y": 0,
+    "w": 10,
+    "h": 10,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   },
+   {
+    "id": "c2",
+    "type": "circle",
+    "x": 5,
+    "y": 3,
+    "w": 20,
+    "h": 20,
+    "rotation": 0,
+    "millingMode": "outside",
+    "millingDepth": -2
+   }
+  ],
+  "steps": [
+   {
+    "act": {
+     "kind": "conc",
+     "click": [
+      10,
+      0
+     ]
+    },
+    "res": {
+     "nothing": true
+    },
+    "log": [],
+    "shapes": [
+     {
+      "id": "c1",
+      "type": "circle",
+      "x": 0,
+      "y": 0,
+      "w": 10,
+      "h": 10,
+      "rotation": 0,
+      "millingMode": "outside",
+      "millingDepth": -2
+     },
+     {
+      "id": "c2",
+      "type": "circle",
+      "x": 5,
+      "y": 3,
+      "w": 20,
+      "h": 20,
+      "rotation": 0,
+      "millingMode": "outside",
+      "millingDepth": -2
+     }
+    ],
+    "picks": 1,
+    "free": [],
+    "sat": []
+   },
+   {
+    "act": {
+     "kind": "conc",
+     "click": [
+      25,
+      3
+     ]
+    },
+    "res": {
+     "done": true
+    },
+    "log": [
+     {
+      "key": "con.added",
+      "vars": {
+       "k": "con.k.conc"
+      }
+     }
+    ],
+    "shapes": [
+     {
+      "id": "c1",
+      "type": "circle",
+      "x": 0.23809523901494073,
+      "y": 0.14285714267385075,
+      "w": 10,
+      "h": 10,
+      "rotation": 0,
+      "millingMode": "outside",
+      "millingDepth": -2,
+      "gcons": [
+       {
+        "k": "conc",
+        "c": {
+         "id": "c1"
+        },
+        "d": {
+         "id": "c2"
+        },
+        "ns": {
+         "c1": -1,
+         "c2": -1
+        }
+       }
+      ]
+     },
+     {
+      "id": "c2",
+      "type": "circle",
+      "x": 0.23809523661886978,
+      "y": 0.14285714229356383,
+      "w": 20,
+      "h": 20,
+      "rotation": 0,
+      "millingMode": "outside",
+      "millingDepth": -2
+     }
+    ],
+    "picks": 0,
+    "free": [
+     {
+      "ids": [
+       "c1",
+       "c2"
+      ],
+      "free": 4
+     }
+    ],
+    "sat": [
+     true
+    ]
+   },
+   {
+    "act": {
+     "kind": "len",
+     "click": [
+      0,
+      10
+     ]
+    },
+    "res": {
+     "ask": "10"
+    },
+    "log": [],
+    "shapes": [
+     {
+      "id": "c1",
+      "type": "circle",
+      "x": 0.23809523901494073,
+      "y": 0.14285714267385075,
+      "w": 10,
+      "h": 10,
+      "rotation": 0,
+      "millingMode": "outside",
+      "millingDepth": -2,
+      "gcons": [
+       {
+        "k": "conc",
+        "c": {
+         "id": "c1"
+        },
+        "d": {
+         "id": "c2"
+        },
+        "ns": {
+         "c1": -1,
+         "c2": -1
+        }
+       }
+      ]
+     },
+     {
+      "id": "c2",
+      "type": "circle",
+      "x": 0.23809523661886978,
+      "y": 0.14285714229356383,
+      "w": 20,
+      "h": 20,
+      "rotation": 0,
+      "millingMode": "outside",
+      "millingDepth": -2
+     }
+    ],
+    "picks": 0,
+    "free": [
+     {
+      "ids": [
+       "c1",
+       "c2"
+      ],
+      "free": 4
+     }
+    ],
+    "sat": [
+     true
+    ]
+   },
+   {
+    "act": {
+     "answer": "ø12"
+    },
+    "res": {},
+    "log": [
+     {
+      "key": "con.added",
+      "vars": {
+       "k": "con.k.len"
+      }
+     }
+    ],
+    "shapes": [
+     {
+      "id": "c1",
+      "type": "circle",
+      "x": 0.23809523781690525,
+      "y": 0.1428571424837073,
+      "w": 11.999999999996446,
+      "h": 11.999999999996446,
+      "rotation": 0,
+      "millingMode": "outside",
+      "millingDepth": -2,
+      "gcons": [
+       {
+        "k": "conc",
+        "c": {
+         "id": "c1"
+        },
+        "d": {
+         "id": "c2"
+        },
+        "ns": {
+         "c1": -1,
+         "c2": -1
+        }
+       },
+       {
+        "k": "rad",
+        "c": {
+         "id": "c1"
+        },
+        "v": 12,
+        "ns": {
+         "c1": -1
+        }
+       }
+      ]
+     },
+     {
+      "id": "c2",
+      "type": "circle",
+      "x": 0.23809523781690525,
+      "y": 0.1428571424837073,
+      "w": 20,
+      "h": 20,
+      "rotation": 0,
+      "millingMode": "outside",
+      "millingDepth": -2
+     }
+    ],
+    "picks": 0,
+    "free": [
+     {
+      "ids": [
+       "c1",
+       "c2"
+      ],
+      "free": 3
+     }
+    ],
+    "sat": [
+     true,
+     true
+    ]
+   },
+   {
+    "act": {
+     "edit": [
+      "c1",
+      1
+     ]
+    },
+    "res": {
+     "ask": "12"
+    },
+    "log": [],
+    "shapes": [
+     {
+      "id": "c1",
+      "type": "circle",
+      "x": 0.23809523781690525,
+      "y": 0.1428571424837073,
+      "w": 11.999999999996446,
+      "h": 11.999999999996446,
+      "rotation": 0,
+      "millingMode": "outside",
+      "millingDepth": -2,
+      "gcons": [
+       {
+        "k": "conc",
+        "c": {
+         "id": "c1"
+        },
+        "d": {
+         "id": "c2"
+        },
+        "ns": {
+         "c1": -1,
+         "c2": -1
+        }
+       },
+       {
+        "k": "rad",
+        "c": {
+         "id": "c1"
+        },
+        "v": 12,
+        "ns": {
+         "c1": -1
+        }
+       }
+      ]
+     },
+     {
+      "id": "c2",
+      "type": "circle",
+      "x": 0.23809523781690525,
+      "y": 0.1428571424837073,
+      "w": 20,
+      "h": 20,
+      "rotation": 0,
+      "millingMode": "outside",
+      "millingDepth": -2
+     }
+    ],
+    "picks": 0,
+    "free": [
+     {
+      "ids": [
+       "c1",
+       "c2"
+      ],
+      "free": 3
+     }
+    ],
+    "sat": [
+     true,
+     true
+    ]
+   },
+   {
+    "act": {
+     "answer": "8"
+    },
+    "res": {},
+    "log": [
+     {
+      "key": "con.lenSet",
+      "vars": {
+       "v": "8.00 mm"
+      }
+     }
+    ],
+    "shapes": [
+     {
+      "id": "c1",
+      "type": "circle",
+      "x": 0.23809523781690525,
+      "y": 0.1428571424837073,
+      "w": 8.000000000007113,
+      "h": 8.000000000007113,
+      "rotation": 0,
+      "millingMode": "outside",
+      "millingDepth": -2,
+      "gcons": [
+       {
+        "k": "conc",
+        "c": {
+         "id": "c1"
+        },
+        "d": {
+         "id": "c2"
+        },
+        "ns": {
+         "c1": -1,
+         "c2": -1
+        }
+       },
+       {
+        "k": "rad",
+        "c": {
+         "id": "c1"
+        },
+        "v": 8,
+        "ns": {
+         "c1": -1
+        }
+       }
+      ]
+     },
+     {
+      "id": "c2",
+      "type": "circle",
+      "x": 0.23809523781690525,
+      "y": 0.1428571424837073,
+      "w": 20,
+      "h": 20,
+      "rotation": 0,
+      "millingMode": "outside",
+      "millingDepth": -2
+     }
+    ],
+    "picks": 0,
+    "free": [
+     {
+      "ids": [
+       "c1",
+       "c2"
+      ],
+      "free": 3
+     }
+    ],
+    "sat": [
+     true,
+     true
+    ]
+   }
+  ]
+ },
+ {
+  "name": "ang",
+  "shapes": [
+   {
+    "id": "a",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 100,
+      "y": 0
+     }
+    ],
+    "closed": false,
+    "x": 0,
+    "y": 0,
+    "w": 100,
+    "h": 0,
+    "rotation": 0,
+    "millingMode": "on-line",
+    "millingDepth": -2
+   },
+   {
+    "id": "b",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 0,
+      "y": 20
+     },
+     {
+      "x": 80,
+      "y": 60
+     }
+    ],
+    "closed": false,
+    "x": 0,
+    "y": 20,
+    "w": 80,
+    "h": 40,
+    "rotation": 0,
+    "millingMode": "on-line",
+    "millingDepth": -2
+   }
+  ],
+  "steps": [
+   {
+    "act": {
+     "kind": "ang",
+     "click": [
+      50,
+      0
+     ]
+    },
+    "res": {
+     "nothing": true
+    },
+    "log": [],
+    "shapes": [
+     {
+      "id": "a",
+      "type": "polyline",
+      "points": [
+       {
+        "x": 0,
+        "y": 0
+       },
+       {
+        "x": 100,
+        "y": 0
+       }
+      ],
+      "closed": false,
+      "x": 0,
+      "y": 0,
+      "w": 100,
+      "h": 0,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2
+     },
+     {
+      "id": "b",
+      "type": "polyline",
+      "points": [
+       {
+        "x": 0,
+        "y": 20
+       },
+       {
+        "x": 80,
+        "y": 60
+       }
+      ],
+      "closed": false,
+      "x": 0,
+      "y": 20,
+      "w": 80,
+      "h": 40,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2
+     }
+    ],
+    "picks": 1,
+    "free": [],
+    "sat": []
+   },
+   {
+    "act": {
+     "kind": "ang",
+     "click": [
+      40,
+      40
+     ]
+    },
+    "res": {
+     "ask": "26.57"
+    },
+    "log": [],
+    "shapes": [
+     {
+      "id": "a",
+      "type": "polyline",
+      "points": [
+       {
+        "x": 0,
+        "y": 0
+       },
+       {
+        "x": 100,
+        "y": 0
+       }
+      ],
+      "closed": false,
+      "x": 0,
+      "y": 0,
+      "w": 100,
+      "h": 0,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2
+     },
+     {
+      "id": "b",
+      "type": "polyline",
+      "points": [
+       {
+        "x": 0,
+        "y": 20
+       },
+       {
+        "x": 80,
+        "y": 60
+       }
+      ],
+      "closed": false,
+      "x": 0,
+      "y": 20,
+      "w": 80,
+      "h": 40,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2
+     }
+    ],
+    "picks": 0,
+    "free": [],
+    "sat": []
+   },
+   {
+    "act": {
+     "answer": "30"
+    },
+    "res": {},
+    "log": [
+     {
+      "key": "con.added",
+      "vars": {
+       "k": "con.k.ang"
+      }
+     }
+    ],
+    "shapes": [
+     {
+      "id": "a",
+      "type": "polyline",
+      "points": [
+       {
+        "x": -3.469388657493981e-8,
+        "y": 0.11541365539824466
+       },
+       {
+        "x": 100.000000035504,
+        "y": -0.11541365539824466
+       }
+      ],
+      "closed": false,
+      "x": -3.469388657493981e-8,
+      "y": -0.11541365539824466,
+      "w": 100.00000007019788,
+      "h": 0.23082731079648933,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2,
+      "gcons": [
+       {
+        "k": "ang",
+        "a": {
+         "id": "a",
+         "i": 0,
+         "j": 1
+        },
+        "b": {
+         "id": "b",
+         "i": 0,
+         "j": 1
+        },
+        "v": 30,
+        "ns": {
+         "a": 2,
+         "b": 2
+        }
+       }
+      ]
+     },
+     {
+      "id": "b",
+      "type": "polyline",
+      "points": [
+       {
+        "x": 1.1541193102591574,
+        "y": 17.691717088356512
+       },
+       {
+        "x": 78.8458806546268,
+        "y": 62.308282912444945
+       }
+      ],
+      "closed": false,
+      "x": 1.1541193102591574,
+      "y": 17.691717088356512,
+      "w": 77.69176134436763,
+      "h": 44.61656582408843,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2
+     }
+    ],
+    "picks": 0,
+    "free": [
+     {
+      "ids": [
+       "a",
+       "b"
+      ],
+      "free": 7
+     }
+    ],
+    "sat": [
+     true
+    ]
+   },
+   {
+    "act": {
+     "edit": [
+      "a",
+      0
+     ]
+    },
+    "res": {
+     "ask": "30"
+    },
+    "log": [],
+    "shapes": [
+     {
+      "id": "a",
+      "type": "polyline",
+      "points": [
+       {
+        "x": -3.469388657493981e-8,
+        "y": 0.11541365539824466
+       },
+       {
+        "x": 100.000000035504,
+        "y": -0.11541365539824466
+       }
+      ],
+      "closed": false,
+      "x": -3.469388657493981e-8,
+      "y": -0.11541365539824466,
+      "w": 100.00000007019788,
+      "h": 0.23082731079648933,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2,
+      "gcons": [
+       {
+        "k": "ang",
+        "a": {
+         "id": "a",
+         "i": 0,
+         "j": 1
+        },
+        "b": {
+         "id": "b",
+         "i": 0,
+         "j": 1
+        },
+        "v": 30,
+        "ns": {
+         "a": 2,
+         "b": 2
+        }
+       }
+      ]
+     },
+     {
+      "id": "b",
+      "type": "polyline",
+      "points": [
+       {
+        "x": 1.1541193102591574,
+        "y": 17.691717088356512
+       },
+       {
+        "x": 78.8458806546268,
+        "y": 62.308282912444945
+       }
+      ],
+      "closed": false,
+      "x": 1.1541193102591574,
+      "y": 17.691717088356512,
+      "w": 77.69176134436763,
+      "h": 44.61656582408843,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2
+     }
+    ],
+    "picks": 0,
+    "free": [
+     {
+      "ids": [
+       "a",
+       "b"
+      ],
+      "free": 7
+     }
+    ],
+    "sat": [
+     true
+    ]
+   },
+   {
+    "act": {
+     "answer": "45°"
+    },
+    "res": {},
+    "log": [
+     {
+      "key": "con.angSet",
+      "vars": {
+       "v": "45"
+      }
+     }
+    ],
+    "shapes": [
+     {
+      "id": "a",
+      "type": "polyline",
+      "points": [
+       {
+        "x": 0.001511093937156952,
+        "y": 5.980058001720355
+       },
+       {
+        "x": 99.99848855052635,
+        "y": -5.980058001720355
+       }
+      ],
+      "closed": false,
+      "x": 0.001511093937156952,
+      "y": -5.980058001720355,
+      "w": 99.99697745658919,
+      "h": 11.96011600344071,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2,
+      "gcons": [
+       {
+        "k": "ang",
+        "a": {
+         "id": "a",
+         "i": 0,
+         "j": 1
+        },
+        "b": {
+         "id": "b",
+         "i": 0,
+         "j": 1
+        },
+        "v": 45,
+        "ns": {
+         "a": 2,
+         "b": 2
+        }
+       }
+      ]
+     },
+     {
+      "id": "b",
+      "type": "polyline",
+      "points": [
+       {
+        "x": 4.400057129939318,
+        "y": 12.006175420209733
+       },
+       {
+        "x": 75.59994275860191,
+        "y": 67.99382455303056
+       }
+      ],
+      "closed": false,
+      "x": 4.400057129939318,
+      "y": 12.006175420209733,
+      "w": 71.1998856286626,
+      "h": 55.987649132820835,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2
+     }
+    ],
+    "picks": 0,
+    "free": [
+     {
+      "ids": [
+       "a",
+       "b"
+      ],
+      "free": 7
+     }
+    ],
+    "sat": [
+     true
+    ]
+   }
+  ]
+ },
+ {
+  "name": "arc-rad-tan",
+  "shapes": [
+   {
+    "id": "r",
+    "type": "arc",
+    "x": 0,
+    "y": 0,
+    "w": 100,
+    "h": 0,
+    "midX": 50,
+    "midY": 30,
+    "rotation": 0,
+    "millingMode": "on-line",
+    "millingDepth": -2
+   },
+   {
+    "id": "l",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 0,
+      "y": 60
+     },
+     {
+      "x": 100,
+      "y": 70
+     }
+    ],
+    "closed": false,
+    "x": 0,
+    "y": 60,
+    "w": 100,
+    "h": 10,
+    "rotation": 0,
+    "millingMode": "on-line",
+    "millingDepth": -2
+   }
+  ],
+  "steps": [
+   {
+    "act": {
+     "kind": "len",
+     "click": [
+      50,
+      30
+     ]
+    },
+    "res": {
+     "ask": "56.667"
+    },
+    "log": [],
+    "shapes": [
+     {
+      "id": "r",
+      "type": "arc",
+      "x": 0,
+      "y": 0,
+      "w": 100,
+      "h": 0,
+      "midX": 50,
+      "midY": 30,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2
+     },
+     {
+      "id": "l",
+      "type": "polyline",
+      "points": [
+       {
+        "x": 0,
+        "y": 60
+       },
+       {
+        "x": 100,
+        "y": 70
+       }
+      ],
+      "closed": false,
+      "x": 0,
+      "y": 60,
+      "w": 100,
+      "h": 10,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2
+     }
+    ],
+    "picks": 0,
+    "free": [],
+    "sat": []
+   },
+   {
+    "act": {
+     "answer": "60"
+    },
+    "res": {},
+    "log": [
+     {
+      "key": "con.added",
+      "vars": {
+       "k": "con.k.len"
+      }
+     }
+    ],
+    "shapes": [
+     {
+      "id": "r",
+      "type": "arc",
+      "x": -1.0083241178037519,
+      "y": 0.5311754412403782,
+      "w": 102.01664823747268,
+      "h": -2.383527907268146e-7,
+      "midX": 50.000000000111065,
+      "midY": 28.93764949515177,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2,
+      "gcons": [
+       {
+        "k": "rad",
+        "c": {
+         "id": "r",
+         "arc": true
+        },
+        "v": 60,
+        "ns": {
+         "r": -2
+        }
+       }
+      ]
+     },
+     {
+      "id": "l",
+      "type": "polyline",
+      "points": [
+       {
+        "x": 0,
+        "y": 60
+       },
+       {
+        "x": 100,
+        "y": 70
+       }
+      ],
+      "closed": false,
+      "x": 0,
+      "y": 60,
+      "w": 100,
+      "h": 10,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2
+     }
+    ],
+    "picks": 0,
+    "free": [
+     {
+      "ids": [
+       "r"
+      ],
+      "free": 5
+     }
+    ],
+    "sat": [
+     true
+    ]
+   },
+   {
+    "act": {
+     "kind": "tan",
+     "click": [
+      50,
+      65
+     ]
+    },
+    "res": {
+     "nothing": true
+    },
+    "log": [],
+    "shapes": [
+     {
+      "id": "r",
+      "type": "arc",
+      "x": -1.0083241178037519,
+      "y": 0.5311754412403782,
+      "w": 102.01664823747268,
+      "h": -2.383527907268146e-7,
+      "midX": 50.000000000111065,
+      "midY": 28.93764949515177,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2,
+      "gcons": [
+       {
+        "k": "rad",
+        "c": {
+         "id": "r",
+         "arc": true
+        },
+        "v": 60,
+        "ns": {
+         "r": -2
+        }
+       }
+      ]
+     },
+     {
+      "id": "l",
+      "type": "polyline",
+      "points": [
+       {
+        "x": 0,
+        "y": 60
+       },
+       {
+        "x": 100,
+        "y": 70
+       }
+      ],
+      "closed": false,
+      "x": 0,
+      "y": 60,
+      "w": 100,
+      "h": 10,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2
+     }
+    ],
+    "picks": 1,
+    "free": [
+     {
+      "ids": [
+       "r"
+      ],
+      "free": 5
+     }
+    ],
+    "sat": [
+     true
+    ]
+   },
+   {
+    "act": {
+     "kind": "tan",
+     "click": [
+      50,
+      30
+     ]
+    },
+    "res": {
+     "done": true
+    },
+    "log": [
+     {
+      "key": "con.added",
+      "vars": {
+       "k": "con.k.tan"
+      }
+     }
+    ],
+    "shapes": [
+     {
+      "id": "r",
+      "type": "arc",
+      "x": -12.241315548537981,
+      "y": 10.002910812279111,
+      "w": 119.47140679763113,
+      "h": -2.878470767463809,
+      "midX": 50.00520576680351,
+      "midY": 63.06883514828064,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2,
+      "gcons": [
+       {
+        "k": "rad",
+        "c": {
+         "id": "r",
+         "arc": true
+        },
+        "v": 60,
+        "ns": {
+         "r": -2
+        }
+       }
+      ]
+     },
+     {
+      "id": "l",
+      "type": "polyline",
+      "points": [
+       {
+        "x": 0.1488604177093415,
+        "y": 58.50730347589327
+       },
+       {
+        "x": 100.10144078127666,
+        "y": 68.98288777592735
+       }
+      ],
+      "closed": false,
+      "x": 0.1488604177093415,
+      "y": 58.50730347589327,
+      "w": 99.95258036356732,
+      "h": 10.475584300034079,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2,
+      "gcons": [
+       {
+        "k": "tanL",
+        "a": {
+         "id": "l",
+         "i": 0,
+         "j": 1
+        },
+        "c": {
+         "id": "r",
+         "arc": true
+        },
+        "ns": {
+         "l": 2,
+         "r": -2
+        }
+       }
+      ]
+     }
+    ],
+    "picks": 0,
+    "free": [
+     {
+      "ids": [
+       "r",
+       "l"
+      ],
+      "free": 8
+     }
+    ],
+    "sat": [
+     true,
+     true
+    ]
+   }
+  ]
+ },
+ {
+  "name": "conflict-and-restore",
+  "shapes": [
+   {
+    "id": "a",
+    "type": "polyline",
+    "points": [
+     {
+      "x": 0,
+      "y": 0
+     },
+     {
+      "x": 100,
+      "y": 5
+     }
+    ],
+    "closed": false,
+    "x": 0,
+    "y": 0,
+    "w": 100,
+    "h": 5,
+    "rotation": 0,
+    "millingMode": "on-line",
+    "millingDepth": -2
+   }
+  ],
+  "steps": [
+   {
+    "act": {
+     "kind": "h",
+     "click": [
+      50,
+      2
+     ]
+    },
+    "res": {
+     "done": true
+    },
+    "log": [
+     {
+      "key": "con.added",
+      "vars": {
+       "k": "con.k.h"
+      }
+     }
+    ],
+    "shapes": [
+     {
+      "id": "a",
+      "type": "polyline",
+      "points": [
+       {
+        "x": 0,
+        "y": 2.500000001620989
+       },
+       {
+        "x": 100,
+        "y": 2.500000007260795
+       }
+      ],
+      "closed": false,
+      "x": 0,
+      "y": 2.500000001620989,
+      "w": 100,
+      "h": 5.639805955581778e-9,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2,
+      "gcons": [
+       {
+        "k": "h",
+        "a": {
+         "id": "a",
+         "i": 0,
+         "j": 1
+        },
+        "ns": {
+         "a": 2
+        }
+       }
+      ]
+     }
+    ],
+    "picks": 0,
+    "free": [
+     {
+      "ids": [
+       "a"
+      ],
+      "free": 3
+     }
+    ],
+    "sat": [
+     true
+    ]
+   },
+   {
+    "act": {
+     "kind": "v",
+     "click": [
+      50,
+      0
+     ]
+    },
+    "res": {
+     "done": false
+    },
+    "log": [
+     {
+      "key": "con.conflict"
+     }
+    ],
+    "shapes": [
+     {
+      "id": "a",
+      "type": "polyline",
+      "points": [
+       {
+        "x": 0,
+        "y": 2.500000001620989
+       },
+       {
+        "x": 100,
+        "y": 2.500000007260795
+       }
+      ],
+      "closed": false,
+      "x": 0,
+      "y": 2.500000001620989,
+      "w": 100,
+      "h": 5.639805955581778e-9,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2,
+      "gcons": [
+       {
+        "k": "h",
+        "a": {
+         "id": "a",
+         "i": 0,
+         "j": 1
+        },
+        "ns": {
+         "a": 2
+        }
+       }
+      ]
+     }
+    ],
+    "picks": 0,
+    "free": [
+     {
+      "ids": [
+       "a"
+      ],
+      "free": 3
+     }
+    ],
+    "sat": [
+     true
+    ]
+   },
+   {
+    "act": {
+     "node": [
+      "a",
+      1,
+      100,
+      40
+     ]
+    },
+    "res": {},
+    "log": [],
+    "shapes": [
+     {
+      "id": "a",
+      "type": "polyline",
+      "points": [
+       {
+        "x": 0,
+        "y": 39.99996250003741
+       },
+       {
+        "x": 100,
+        "y": 39.99996250003741
+       }
+      ],
+      "closed": false,
+      "x": 0,
+      "y": 39.99996250003741,
+      "w": 100,
+      "h": 0,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2,
+      "gcons": [
+       {
+        "k": "h",
+        "a": {
+         "id": "a",
+         "i": 0,
+         "j": 1
+        },
+        "ns": {
+         "a": 2
+        }
+       }
+      ]
+     }
+    ],
+    "picks": 0,
+    "free": [
+     {
+      "ids": [
+       "a"
+      ],
+      "free": 3
+     }
+    ],
+    "sat": [
+     true
+    ]
+   },
+   {
+    "act": {
+     "edit": [
+      "a",
+      0
+     ]
+    },
+    "res": {
+     "done": true
+    },
+    "log": [
+     {
+      "key": "con.restored"
+     }
+    ],
+    "shapes": [
+     {
+      "id": "a",
+      "type": "polyline",
+      "points": [
+       {
+        "x": 0,
+        "y": 39.99996250003741
+       },
+       {
+        "x": 100,
+        "y": 39.99996250003741
+       }
+      ],
+      "closed": false,
+      "x": 0,
+      "y": 39.99996250003741,
+      "w": 100,
+      "h": 0,
+      "rotation": 0,
+      "millingMode": "on-line",
+      "millingDepth": -2,
+      "gcons": [
+       {
+        "k": "h",
+        "a": {
+         "id": "a",
+         "i": 0,
+         "j": 1
+        },
+        "ns": {
+         "a": 2
+        }
+       }
+      ]
+     }
+    ],
+    "picks": 0,
+    "free": [
+     {
+      "ids": [
+       "a"
+      ],
+      "free": 3
+     }
+    ],
+    "sat": [
+     true
+    ]
+   }
+  ]
+ }
+]

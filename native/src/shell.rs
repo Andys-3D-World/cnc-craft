@@ -61,9 +61,9 @@ const EDIT: Board = &[
 const WORKING: [&str; 17] =
     ["importFile", "openProject", "saveProject", "exportVector", "gear", "rotateLeft", "rotateRight", "mirrorH", "mirrorV", "alignLeft", "alignCenterH", "alignRight", "alignTop", "alignCenterV", "alignBottom", "line", "rect"];
 /// „Bedingung“ (Skizze) fehlt noch: bleibt grau
-const WORKING_TOOLS: [&str; 19] = [
+const WORKING_TOOLS: [&str; 20] = [
     "line", "rect", "circle", "ellipse", "polygon", "star", "slot", "ring", "arc", "arcCenter", "text", "pen", "node", "trim", "extend", "corner", "measure", "dim",
-    "lineDim",
+    "lineDim", "constrain",
 ];
 
 /// Bahn-Arten im rechten Feld: Wert, Text, Hinweis, Zeichen
@@ -436,6 +436,7 @@ impl App {
             self.st.measure_tool = t;
         }
         self.ed.tool = t;
+        self.con_tool_changed();
     }
 
     /// Eintrag einer Aufklapp-Liste: farbiges Kästchen mit Zeichen, Name, Taste
@@ -891,7 +892,7 @@ impl App {
         let tol = 6.0 / self.view.scale.max(1e-6) as f64;
         self.dt_frame(ui, &resp, vr);
         let ms_tool = matches!(self.ed.tool, Tool::Select | Tool::Dim | Tool::LineDim | Tool::Constrain);
-        if !pan && !middle && !self.cl_canvas(&resp, vr) && !self.seam_input(ui, &resp, vr) && !self.tab_input(ui, &resp, vr) && !self.edit_pick(ui, &resp, vr, tol) && !(ms_tool && self.ms_input(ui, &resp, vr)) {
+        if !pan && !middle && !self.cl_canvas(&resp, vr) && !self.seam_input(ui, &resp, vr) && !self.tab_input(ui, &resp, vr) && !self.edit_pick(ui, &resp, vr, tol) && !(ms_tool && self.ms_input(ui, &resp, vr)) && !self.con_input(ui, &resp, vr) {
             match self.ed.tool {
                 Tool::Select => self.select_input(&resp, vr, mods, origin, tol),
                 Tool::Line => self.line_input(ui, &resp, vr),
@@ -969,7 +970,11 @@ impl App {
         }
         if resp.drag_stopped() {
             match self.st.drag {
-                Drag::Move(_) => self.ed.end_move(&mut self.project),
+                Drag::Move(_) => {
+                    // verbundene Formen folgen (contool.rs), im selben Rückgängig-Schritt
+                    self.con_after_move_sel();
+                    self.ed.end_move(&mut self.project)
+                }
                 Drag::Band(a, b) => {
                     let band = (a[0] - b[0]).abs() + (a[1] - b[1]).abs() > 1e-9;
                     if band {
@@ -1075,6 +1080,7 @@ impl App {
         self.edit2_overlay(&p, vr);
         self.extras_overlay(&p, vr);
         self.ms_overlay(&p, vr);
+        self.con_overlay(&p, vr);
         self.cv_overlay(&p, vr);
         self.dt_overlay(&p, vr, ui.input(|i| i.pointer.hover_pos()));
         match self.st.drag {
@@ -1103,7 +1109,7 @@ impl App {
             p.circle_stroke(pts[0], 4.0, Stroke::new(1.2, ACCENT));
         }
         // Statuszeile unten links: Mauszeiger in mm und Hinweis zum Werkzeug
-        let hint = self.tx.t(&format!("hint.{}", self.ed.tool.name()));
+        let hint = if self.ed.tool == Tool::Constrain { self.con_hint() } else { self.tx.t(&format!("hint.{}", self.ed.tool.name())) };
         let pos = match self.view.cursor_mm {
             Some(c) => format!("X {}  Y {} {}", crate::unitfld::fmt_len(c[0] as f64, 2.0), crate::unitfld::fmt_len(c[1] as f64, 2.0), crate::unitfld::unit()),
             None => String::new(),
@@ -1594,7 +1600,7 @@ impl App {
             todo.push("paste");
         }
         for t in todo {
-            if (t == "delete" || t == "enter") && (self.cv_key(t) || self.ms_key(t)) {
+            if (t == "delete" || t == "enter") && (self.cv_key(t) || self.con_key(t) || self.ms_key(t)) {
                 continue;
             }
             if let Some(name) = t.strip_prefix("tool:") {

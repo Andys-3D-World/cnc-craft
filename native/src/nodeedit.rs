@@ -349,8 +349,14 @@ impl App {
         }
         if down && self.cv.node.grab.is_some() && resp.dragged() {
             if let (Some((i, mut nodes, _)), Some(g)) = (self.ne_nodes(), self.cv.node.grab.as_ref()) {
+                let node = if let Grab::Node(k) = g { Some(*k) } else { None };
+                let prev = node.and_then(|_| self.con_snapshot(i));
                 move_grab(&mut nodes, g, self.cv.node.down, raw, alt);
                 self.ne_store(i, nodes);
+                // Bedingungen (contool.rs): nachrechnen, der gezogene Punkt bleibt bei der Maus
+                if let (Some(k), Some(prev)) = (node, prev) {
+                    self.con_after_node(i, k, &prev);
+                }
                 self.refresh(false);
             }
         }
