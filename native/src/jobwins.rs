@@ -92,8 +92,14 @@ impl App {
             Ok(b) => b,
             Err(e) => return self.log(self.tx.tv("stream.loadError", &[("e", e.to_string())])),
         };
-        let text = crate::import::decode_text(&bytes);
         let name = p.file_name().map(|n| n.to_string_lossy().to_string()).filter(|n| !n.is_empty()).unwrap_or_else(|| "G-Code".into());
+        self.load_gcode_bytes(&name, &bytes);
+    }
+
+    /// G-Code-Text einer Datei als Job bereitlegen (auch aus dem überwachten Ordner, watchwin.rs); true = geladen. Startet nichts
+    pub(crate) fn load_gcode_bytes(&mut self, name: &str, bytes: &[u8]) -> bool {
+        let text = crate::import::decode_text(bytes);
+        let name = name.to_string();
         let st = Settings::load();
         let mode = self.project.bed_mode(self.project.active).to_string();
         let spin = if mode == "mill" { crate::spindlestart::stored(st.get(crate::spindlestart::KEY).as_deref()) } else { crate::spindlestart::Setting::default() };
@@ -105,7 +111,7 @@ impl App {
         for l in out {
             self.log(l);
         }
-        let Some(t) = loaded else { return };
+        let Some(t) = loaded else { return false };
         if let Some(job) = &self.runner.job {
             let issues = check_file_lines(&job.lines, &mode, s_max);
             if let Some(w) = file_warning(&issues, &self.tx) {
@@ -113,6 +119,7 @@ impl App {
             }
         }
         self.on_job_loaded(&name, &t);
+        true
     }
 
     /// Knöpfe der linken Leiste unten (die Fassungen aus dem Reiter „Auftrag“)

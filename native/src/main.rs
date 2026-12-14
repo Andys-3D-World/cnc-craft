@@ -688,6 +688,32 @@ mod probetab;
 // Werkzeugwechsel während eines Jobs (tcio.rs Ablauf, tctab.rs Fenster und Einstellungen)
 mod tcio;
 mod tctab;
+// Paket B4: feste Spannplätze (places.rs der App, placeswin.rs)
+#[path = "../../src-tauri/src/places.rs"]
+#[allow(dead_code)]
+mod places;
+mod placeswin;
+// Paket B4: Gamepad-Fahren (gamepad.rs + jogrules.rs der App, gpadio.rs Takt, gpadwin.rs Abschnitt)
+#[path = "../../src-tauri/src/gamepad.rs"]
+mod gamepad;
+#[path = "../../src-tauri/src/jogrules.rs"]
+#[allow(dead_code)]
+mod jogrules;
+mod gpadio;
+mod gpadwin;
+// Paket B4: überwachter Ordner (watchdir.rs der App, watchwin.rs) und Reiter Maschine → Extras
+#[path = "../../src-tauri/src/watchdir.rs"]
+#[allow(dead_code)]
+mod watchdir;
+mod watchwin;
+// Paket B4: Job auf der SD-Karte des Boards (sdjob.rs der App, sdcard.rs)
+#[path = "../../src-tauri/src/sdjob.rs"]
+mod sdjob;
+mod sdcard;
+#[path = "../../src-tauri/src/remote.rs"]
+#[allow(dead_code)]
+mod remote;
+mod phonewin;
 #[path = "../../src-wasm/toolnote.rs"]
 #[allow(dead_code)]
 mod toolnote;
@@ -883,6 +909,14 @@ struct App {
     nest_win: Option<nestwin::NestWin>,
     /// Paket B3: Makros, Spindel/Laser-Test, Tastatur-Fahren (macrotab.rs, spindle.rs, jogkeys.rs)
     b3: macrotab::B3,
+    /// feste Spannplätze (placeswin.rs)
+    places: placeswin::PlacesUi,
+    /// Gamepad-Fahren (gpadwin.rs / gpadio.rs)
+    gp: gpadwin::GpadUi,
+    /// überwachter Ordner (watchwin.rs)
+    watch: watchwin::WatchUi,
+    /// Handy-Ansicht (phonewin.rs), nach jedem Start aus
+    phone: phonewin::PhoneUi,
 }
 
 impl App {
@@ -944,6 +978,10 @@ impl App {
             a9b: a9b::A9b::new(),
             nest_win: None,
             b3: Default::default(),
+            places: placeswin::PlacesUi::default(),
+            gp: gpadwin::GpadUi::default(),
+            watch: watchwin::WatchUi::default(),
+            phone: phonewin::PhoneUi::default(),
         };
         app.dt_init();
         app.prog_load();
@@ -1257,6 +1295,10 @@ impl eframe::App for App {
         self.a9_windows(&ctx);
         self.a9b_windows(&ctx);
         self.a11b_windows(&ctx);
+        self.places_windows(&ctx);
+        self.gpad_frame(&ctx);
+        self.card_frame(&ctx);
+        self.phone_frame();
         self.gpu_window(&ctx);
         self.mw_window(&ctx);
         // Start in Vorbereitung: Antwort auf $$ abwarten, Checkliste zeigen (run.rs, runui.rs)

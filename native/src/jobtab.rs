@@ -96,6 +96,8 @@ impl App {
         ui.add_space(6.0);
         ui.label(egui::RichText::new(&shown.source).font(theme::font(9.1, W::Regular)).color(MUTED));
         ui.ctx().data_mut(|d| d.insert_temp(id, shown));
+        // SD-Karte des Boards (sdcard.rs): nur mit einer Maschine im WLAN
+        self.card_section(ui);
     }
 
     /// Knopf der linken Leiste: „G-Code speichern“ bzw. „Simulation“ wie im Reiter, Hinweise erscheinen dort

@@ -459,7 +459,8 @@ impl App {
         self.usb_window(ui.ctx());
         ui.add_space(8.0);
         self.note_untested(ui);
-        self.workshop_section(ui);
+        self.phone_section(ui);
+        self.gpad_section(ui);
     }
 
     fn note_untested(&self, ui: &mut egui::Ui) {

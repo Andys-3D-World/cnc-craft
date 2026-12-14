@@ -390,6 +390,8 @@ impl App {
                 }
             }
         }
+        // darunter Werkstatt-Geräte und überwachter Ordner (watchwin.rs)
+        self.machine_extra_rest(ui);
         ui.add_space(6.0);
         ui.add(egui::Label::new(RichText::new(self.tx.t("nat.machUntested")).font(theme::font(9.8, W::Regular)).color(WARNING)).wrap());
     }
