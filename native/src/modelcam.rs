@@ -3,8 +3,8 @@
 //! ihren Grenzen, Warnungen (zu dick, Schneidenlänge, Hinterschnitt, zwei Seiten), der Auftrag an `cam3d.rs` samt
 //! Restbearbeitung (rest) und – von beiden Seiten – die Seite aus `twoside3d.rs` mit Haltestegen und Passstift-Löchern.
 //! Der G-Code kommt wie beim Relief aus `src-wasm/gcode3d.rs` (reliefcam::gcode).
-//! Nicht nachgebaut (nur in der App): Drehachse (rundum, mehrere Seiten), Flächenwahl im 3D-Bild, Gravieren auf der Fläche,
-//! „Rohteil planen“ und die 3D-Ansicht des Fräsergebnisses (das Probestück zeigt es in der Simulation).
+//! Dazu wie in der App: nur gewählte Flächen (Dreiecks-Nummern aus dem 3D-Bild, facepick.rs), Gravieren der gewählten
+//! Formen der Zeichnung auf die geschlichtete Fläche (cam3dmore.rs) und die Drehachse (rundum / mehrere Seiten: modelrot.rs).
 //! Zwillings-Test: `tests/fixtures/model-cam-twins.json` (native/tests/model-cam-fixtures.ts).
 use crate::gcode::{js_roundtrip, truthy};
 use crate::gcodesim::mx;
@@ -17,7 +17,7 @@ use crate::{cam3d, gcode3d};
 use serde_json::{json, Map, Value};
 
 /// Zahlenfelder des Fensters: Schlüssel, Text, Schritt, Einheit (wie in cam3dw.rs)
-pub const NUMS: [(&str, &str, f64, &str); 21] = [
+pub const NUMS: [(&str, &str, f64, &str); 28] = [
     ("x0", "c3d.posX", 0.5, "mm"),
     ("y0", "c3d.posY", 0.5, "mm"),
     ("sizeX", "c3d.sizeX", 0.5, "mm"),
@@ -39,6 +39,13 @@ pub const NUMS: [(&str, &str, f64, &str); 21] = [
     ("pinDepth", "c3d.twoPinDepth", 0.5, "mm"),
     ("slopeMin", "c3d.slopeMin", 5.0, "°"),
     ("slopeMax", "c3d.slopeMax", 5.0, "°"),
+    ("rlen", "r3d.len", 0.1, "mm"),
+    ("rcore", "r3d.core", 0.1, "mm"),
+    ("rsides", "r3d.sides", 1.0, ""),
+    ("fang", "c3d.facesAngle", 1.0, "°"),
+    ("fmore", "c3d.facesMore", 0.5, "mm"),
+    ("engraveDepth", "c3d.engraveDepth", 0.05, "mm"),
+    ("engraveDown", "c3d.stepDown", 0.05, "mm"),
 ];
 
 /// `+v.toFixed(2)`
@@ -60,6 +67,8 @@ pub struct MCam {
     pub span: [f64; 3],
     /// verdeckte Dreiecke (einmal gesucht – die Fläche folgt der Größe)
     pub uc: Option<Vec<u32>>,
+    /// Drehachse eingeschaltet (cnc_craft_rotary „on“): nur dann zählt `rmode`
+    pub rot_on: bool,
 }
 
 impl MCam {
@@ -77,6 +86,17 @@ impl MCam {
     }
     pub fn set(&mut self, k: &str, v: Value) {
         self.o.insert(k.into(), v);
+    }
+    /// „Rundum“/„mehrere Seiten“ nur mit eingeschalteter Drehachse (rot in c3dh.rs)
+    pub fn rot(&self) -> String {
+        if self.rot_on {
+            self.s("rmode")
+        } else {
+            "flat".into()
+        }
+    }
+    pub fn flat(&self) -> bool {
+        self.rot() == "flat"
     }
     /// gemerkt wird das ganze Objekt (save_ in c3dh.rs)
     pub fn stored_text(&self) -> String {
@@ -215,7 +235,7 @@ pub fn defaults(pos: &[f32], tools: &[Value], stored: Option<&Value>) -> MCam {
             }
         }
     }
-    let mut m = MCam { o, pos: pos.iter().map(|v| *v as f64).collect(), lo, hi, span, uc: None };
+    let mut m = MCam { o, pos: pos.iter().map(|v| *v as f64).collect(), lo, hi, span, uc: None, rot_on: false };
     m.tool_defaults(tools, true);
     m.tool_defaults(tools, false);
     m.two_defaults();
@@ -223,7 +243,7 @@ pub fn defaults(pos: &[f32], tools: &[Value], stored: Option<&Value>) -> MCam {
 }
 
 /// Untergrenze eines Zahlenfelds (num in c3dh.rs)
-fn min_of(k: &str) -> f64 {
+pub fn min_of(k: &str) -> f64 {
     match k {
         "x0" | "y0" => -1e6,
         "angle" => -360.0,
@@ -235,7 +255,8 @@ fn min_of(k: &str) -> f64 {
 
 /// Eingabe in ein Zahlenfeld: true = übernommen; false = verworfen (das Feld zeigt den alten Wert)
 pub fn input(m: &mut MCam, k: &str, v: f64) -> bool {
-    if !v.is_finite() || v < min_of(k) || ((k == "slopeMin" || k == "slopeMax") && v > 90.0) {
+    let v = if k == "rsides" { crate::jsmath::js_round(v) } else { v };
+    if !v.is_finite() || v < min_of(k) || (k == "rsides" && v > 12.0) || ((k == "slopeMin" || k == "slopeMax") && v > 90.0) {
         return false;
     }
     let old = m.n(k);
@@ -255,7 +276,7 @@ pub fn input(m: &mut MCam, k: &str, v: f64) -> bool {
 
 /// von beiden Seiten eingestellt (flach, kein Relief)?
 pub fn two(m: &MCam, tools: &[Value]) -> Option<Two> {
-    if !m.b("two") {
+    if !m.b("two") || !m.flat() {
         return None;
     }
     let mut reach: f64 = 0.0;
@@ -325,8 +346,14 @@ pub fn side(m: &MCam, tools: &[Value]) -> Option<twoside3d::Side> {
     twoside3d::side(&m.pos, m.at(), &t).ok()
 }
 
-/// Warnungen (warnings in c3dh.rs, flach, ohne Relief)
-pub fn warnings(m: &mut MCam, tools: &[Value], tx: &Texts) -> Vec<String> {
+/// Warnungen (warnings in c3dh.rs, ohne Relief); mit Drehachse die aus modelrot.rs (`rot` = Einstellung und Modell auf der Achse)
+pub fn warnings(m: &mut MCam, tools: &[Value], tx: &Texts, rot: Option<(&crate::modelrot::RotSet, f64)>) -> Vec<String> {
+    if !m.flat() {
+        return match rot {
+            Some((rs, max_r)) => crate::modelrot::warnings(m, rs, max_r, tx),
+            None => vec![],
+        };
+    }
     let mut w = vec![];
     if m.n("height") > m.n("thick") + 1e-6 {
         w.push(tx.t("c3d.warnThick"));
@@ -365,20 +392,21 @@ pub fn warnings(m: &mut MCam, tools: &[Value], tx: &Texts) -> Vec<String> {
 }
 
 /// Arbeit (op in job() von c3dh.rs, flach) als Auftrag für den Rechenkern (op in computePaths3d). None = aus
-fn op(m: &MCam, tools: &[Value], rough: bool) -> Option<Map<String, Value>> {
+pub(crate) fn op(m: &MCam, tools: &[Value], rough: bool) -> Option<Map<String, Value>> {
     let (on, id, down, over) = if rough { ("rough", "roughTool", "roughDown", "roughOver") } else { ("finish", "finishTool", "finishDown", "finishOver") };
     let tl = m.tool(tools, id).filter(|_| m.b(on))?;
+    let flat = m.flat();
     let mut more = Map::new();
-    if rough && m.b("flats") {
+    if flat && rough && m.b("flats") {
         more.insert("flats".into(), json!(true));
     }
-    if rough && m.b("adaptive") {
+    if flat && rough && m.b("adaptive") {
         more.insert("adaptive".into(), json!(true));
     }
-    if let Some(r) = m.tool(tools, if rough { "roughRest" } else { "finishRest" }) {
+    if let Some(r) = m.tool(tools, if rough { "roughRest" } else { "finishRest" }).filter(|_| flat) {
         more.insert("rest".into(), Value::Object(rc::cutter_shape(r)));
     }
-    if !rough {
+    if flat && !rough {
         let (lo, hi) = (m.n("slopeMin"), m.n("slopeMax"));
         if lo > 0.0 || hi < 90.0 {
             more.insert("slopeMin".into(), jv(lo));
@@ -395,14 +423,75 @@ fn op(m: &MCam, tools: &[Value], rough: bool) -> Option<Map<String, Value>> {
     o.insert("stepDown".into(), m.v(down));
     o.insert("stepOver".into(), m.v(over));
     o.insert("allowance".into(), if rough { jv(mx(0.0, m.n("allow"))) } else { json!(0) });
-    o.insert("dir".into(), m.v("dir"));
+    // Winkel, Höhenlinien und die Arten aus cam3dmore.rs gibt es nur beim flachen Fräsen
+    let only_flat = ["angle", "z", "spiral", "radial", "scallop", "pencil"].contains(&m.s("dir").as_str());
+    o.insert("dir".into(), if !flat && only_flat { json!("x") } else { m.v("dir") });
     o.insert("tolerance".into(), m.v("tol"));
     o.extend(more);
     Some(o)
 }
 
+/// Gravieren eingeschaltet und hier möglich (flach, nicht von beiden Seiten)?
+pub fn engrave_on(m: &MCam, tools: &[Value]) -> bool {
+    m.b("engrave") && m.flat() && two(m, tools).is_none()
+}
+
+/// Linien zum Gravieren: gewählte Formen der Zeichnung in mm (Zeichnung: 2 Pixel je mm, Y wie auf dem Bett);
+/// geschlossene Formen wieder bis zum Anfang (engrave_lines in c3dh.rs)
+pub fn engrave_lines(shapes: &[&Value]) -> Vec<Vec<[f64; 2]>> {
+    let mut out = Vec::new();
+    for sh in shapes {
+        for p in crate::shapes::shape_to_paths(&js_roundtrip((*sh).clone())) {
+            let mut l: Vec<[f64; 2]> = p.pts.iter().filter(|q| q.x.is_finite() && q.y.is_finite()).map(|q| [q.x / 2.0, q.y / 2.0]).collect();
+            if p.closed && l.len() > 2 {
+                l.push(l[0]);
+            }
+            if l.len() >= 2 {
+                out.push(l);
+            }
+        }
+    }
+    out
+}
+
+/// Werte des Auftrags, die nicht im Fenster stehen: gewählte Flächen (Dreiecks-Nummern, sortiert) und Linien zum Gravieren
+#[derive(Default, Clone, Debug, PartialEq)]
+pub struct Picks {
+    pub faces: Vec<u32>,
+    pub lines: Vec<Vec<[f64; 2]>>,
+}
+
+/// `more` des Auftrags (job() in c3dh.rs): gewählte Flächen, Gravieren
+fn job_more(m: &MCam, tools: &[Value], pk: &Picks) -> Map<String, Value> {
+    let mut more = Map::new();
+    if m.flat() && m.b("facesOn") {
+        more.insert("faces".into(), json!(pk.faces));
+        more.insert("facesMore".into(), jv(m.n("fmore")));
+    }
+    if let Some(et) = m.tool(tools, "engraveTool").filter(|_| engrave_on(m, tools)) {
+        let mut e = rc::cutter_shape(et);
+        e.insert("depth".into(), m.v("engraveDepth"));
+        e.insert("stepDown".into(), m.v("engraveDown"));
+        e.insert("tolerance".into(), m.v("tol"));
+        e.insert("paths".into(), json!(pk.lines.iter().map(|l| l.iter().map(|p| json!([jv(p[0]), jv(p[1])])).collect::<Vec<_>>()).collect::<Vec<_>>()));
+        more.insert("engrave".into(), Value::Object(e));
+    }
+    more
+}
+
+/// Gravieren und Drehachse für den G-Code
+pub fn extra(m: &MCam, tools: &[Value], rotary: &'static str) -> rc::Extra {
+    let engrave = m.tool(tools, "engraveTool").filter(|_| engrave_on(m, tools)).map(|_| (m.v("engraveTool"), m.n("engraveDepth"), m.n("engraveDown")));
+    rc::Extra { engrave, rotary }
+}
+
 /// Auftrag an `cam3d.rs` wie computePaths3d ihn schickt; mit zwei Seiten die Werte der Seite
 pub fn cam_job(m: &MCam, tools: &[Value], side: Option<&twoside3d::Side>) -> Value {
+    cam_job_with(m, tools, side, &Picks::default())
+}
+
+/// dasselbe mit gewählten Flächen und Linien zum Gravieren
+pub fn cam_job_with(m: &MCam, tools: &[Value], side: Option<&twoside3d::Side>, pk: &Picks) -> Value {
     let opv = |r: bool| op(m, tools, r).map(Value::Object).unwrap_or(Value::Null);
     let (place, stock_top, floor, bounds) = match side {
         Some(s) => {
@@ -416,11 +505,20 @@ pub fn cam_job(m: &MCam, tools: &[Value], side: Option<&twoside3d::Side>) -> Val
             Value::Null,
         ),
     };
-    js_roundtrip(json!({ "place": place, "margin": m.v("margin"), "rough": opv(true), "finish": opv(false), "stockTop": stock_top, "floor": floor, "bounds": bounds }))
+    let mut j = json!({ "place": place, "margin": m.v("margin"), "rough": opv(true), "finish": opv(false), "stockTop": stock_top, "floor": floor, "bounds": bounds });
+    if let Some(o) = j.as_object_mut() {
+        o.extend(job_more(m, tools, pk));
+    }
+    js_roundtrip(j)
 }
 
-/// Prüfung vor dem Rechnen (compute in c3dh.rs, flach): Some(Text) = nicht rechnen; Some("") = nur die Warnungen zeigen
+/// Prüfung vor dem Rechnen (compute in c3dh.rs): Some(Text) = nicht rechnen; Some("") = nur die Warnungen zeigen.
+/// Mit Drehachse prüft das Fenster danach die Warnungen (modelrot::blocking)
+#[cfg(test)]
 pub fn refuse(m: &MCam, tools: &[Value], tx: &Texts) -> Option<String> {
+    refuse_with(m, tools, tx, &Picks::default())
+}
+pub fn refuse_with(m: &MCam, tools: &[Value], tx: &Texts, pk: &Picks) -> Option<String> {
     if tools.is_empty() {
         return Some(tx.t("c3d.noTools"));
     }
@@ -428,15 +526,31 @@ pub fn refuse(m: &MCam, tools: &[Value], tx: &Texts) -> Option<String> {
     if !rough && !finish {
         return Some(tx.t("c3d.noOp"));
     }
+    if !m.flat() {
+        return None;
+    }
     if two_error(m, tools, tx).is_some() {
         return Some(String::new());
     }
     if finish && m.s("dir") == "z" && !rough {
         return Some(tx.t("c3d.zRough"));
     }
+    if m.b("facesOn") && pk.faces.is_empty() {
+        return Some(tx.t("c3d.noFaces"));
+    }
     let (lo, hi) = (m.n("slopeMin"), m.n("slopeMax"));
     if finish && (lo > 0.0 || hi < 90.0) && lo >= hi {
         return Some(tx.t("c3d.slopeBad"));
+    }
+    if engrave_on(m, tools) {
+        if pk.lines.is_empty() {
+            return Some(tx.t("c3d.engraveNone"));
+        }
+        // Gravieren beginnt an der fertigen Fläche: Schlichten überall vorher
+        let full = finish && m.s("dir") != "pencil" && !m.b("curved") && !m.b("facesOn") && m.tool(tools, "finishRest").is_none() && !(lo > 0.0 || hi < 90.0);
+        if !full {
+            return Some(tx.t("c3d.engraveNeedsFinish"));
+        }
     }
     None
 }
@@ -460,13 +574,17 @@ pub fn file_name(m: &MCam, tools: &[Value], name: &str) -> String {
 }
 
 /// Was der Rechenkern bekommt: Dreiecke (bei zwei Seiten die Seite) und der Auftrag
+#[cfg(test)]
 pub fn compute_input(m: &MCam, tools: &[Value]) -> Result<(Vec<f32>, cam3d::Job, Option<twoside3d::Side>), String> {
+    compute_input_with(m, tools, &Picks::default())
+}
+pub fn compute_input_with(m: &MCam, tools: &[Value], pk: &Picks) -> Result<(Vec<f32>, cam3d::Job, Option<twoside3d::Side>), String> {
     let s = side(m, tools);
     let pos: Vec<f32> = match &s {
         Some(s) => s.tris.iter().flatten().flatten().map(|v| *v as f32).collect(),
         None => m.pos.iter().map(|v| *v as f32).collect(),
     };
-    let job: cam3d::Job = serde_json::from_value(cam_job(m, tools, s.as_ref())).map_err(|e| e.to_string())?;
+    let job: cam3d::Job = serde_json::from_value(cam_job_with(m, tools, s.as_ref(), pk)).map_err(|e| e.to_string())?;
     Ok((pos, job, s))
 }
 
@@ -557,7 +675,7 @@ mod tests {
         assert_eq!((m.n("roughDown"), m.n("roughOver"), m.n("finishOver"), m.n("finishDown")), (2.0, 2.4, 0.3, 0.8));
         assert_eq!((m.n("under"), m.n("part")), (1.0, 5.0));
         // Schneidenlänge 4 < Höhe 8
-        let w = warnings(&mut m, &t, &tx);
+        let w = warnings(&mut m, &t, &tx, None);
         assert!(w.iter().any(|l| l.contains("Flat 6 mm")), "{w:?}");
         assert!(refuse(&m, &t, &tx).is_none());
         // Höhe ändern: zwei Seiten neu vorgeschlagen, Seitenverhältnis bleibt
@@ -600,7 +718,7 @@ mod twins {
     fn model_cam_like_the_app() {
         let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/model-cam-twins.json")).expect("node native/tests/model-cam-fixtures.ts");
         let all: Vec<Value> = serde_json::from_str(&text).unwrap();
-        assert!(all.len() >= 5);
+        assert!(all.len() >= 9);
         let mut bad: Vec<String> = vec![];
         for c in &all {
             let name = c["name"].as_str().unwrap();
@@ -610,14 +728,22 @@ mod twins {
             let job = Job { project: &project, settings: &st, tx: &tx, grbl: None };
             let tools = job.tools_now();
             assert_eq!(js_roundtrip(json!(tools)), c["tools"], "{name}: tools");
-            let m = MCam { o: c["o"].as_object().unwrap().clone(), pos: vec![], lo: [0.0; 3], hi: [0.0; 3], span: [0.0; 3], uc: None };
+            let m = MCam { o: c["o"].as_object().unwrap().clone(), pos: vec![], lo: [0.0; 3], hi: [0.0; 3], span: [0.0; 3], uc: None, rot_on: false };
             let side = c.get("side").map(|s| {
                 let n = |v: &Value| v.as_f64().unwrap();
                 let a: Vec<f64> = s["place"].as_array().unwrap().iter().map(n).collect();
                 let b: Vec<f64> = s["bounds"].as_array().unwrap().iter().map(n).collect();
                 twoside3d::Side { tris: vec![], place: [a[0], a[1], a[2], a[3], a[4]], stock_top: n(&s["stockTop"]), floor: n(&s["floor"]), bounds: [b[0], b[1], b[2], b[3]], tabs: 0 }
             });
-            let cj = cam_job(&m, &tools, side.as_ref());
+            let pk = Picks {
+                faces: c.get("faces").and_then(Value::as_array).map(|a| a.iter().map(|v| v.as_u64().unwrap() as u32).collect()).unwrap_or_default(),
+                lines: c
+                    .get("lines")
+                    .and_then(Value::as_array)
+                    .map(|a| a.iter().map(|l| l.as_array().unwrap().iter().map(|p| [p[0].as_f64().unwrap(), p[1].as_f64().unwrap()]).collect()).collect())
+                    .unwrap_or_default(),
+            };
+            let cj = cam_job_with(&m, &tools, side.as_ref(), &pk);
             if cj != c["camJob"] {
                 bad.push(format!("{name}: job differs: {cj} / app {}", c["camJob"]));
             }
@@ -638,14 +764,16 @@ mod twins {
             let gp = finish_paths(&m, &tools, side.as_ref(), &paths);
             let file = c["file"].as_str().unwrap();
             let change = |n: usize, t: bool, f: bool| job.tool_change(n, t, f);
-            let g = rc::GcCtx { table: false, foreign: false, spindle: "M3", own: None, mill_spindle: None, change: &change };
+            let spindle = if st.get("cnc_craft_spindle_invert").as_deref() == Some("1") { "M4" } else { "M3" };
+            let g = rc::GcCtx { table: false, foreign: false, spindle, own: None, mill_spindle: None, change: &change };
             let cam = as_cam(&m);
-            let gc = rc::gcode(&gp, &cam, &tools, &job_name(&m, &tools, file, &tx), &g, &tx).unwrap();
+            let ex = extra(&m, &tools, "");
+            let gc = rc::gcode_ex(&gp, &cam, &tools, &job_name(&m, &tools, file, &tx), &g, &tx, &ex).unwrap();
             if gc != c["gcode"].as_str().unwrap() {
                 let at = gc.lines().zip(c["gcode"].as_str().unwrap().lines()).position(|(a, b)| a != b);
                 bad.push(format!("{name}: G-code differs at line {at:?}"));
             }
-            let s = rc::stats(&gp, &cam, &tools);
+            let s = rc::stats_ex(&gp, &cam, &tools, &ex);
             if js_roundtrip(json!(s)) != json!([c["stats"]["rough"], c["stats"]["finish"], c["stats"]["minutes"]]) {
                 bad.push(format!("{name}: stats {s:?} / app {}", c["stats"]));
             }

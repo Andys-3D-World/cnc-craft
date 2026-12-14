@@ -470,6 +470,15 @@ mod stlwin;
 #[allow(dead_code)]
 mod undercut;
 mod modelcam;
+// 3D-Fräsen eines Modells: Drehachse (rotary3d.rs), Flächen anklicken (facepick.rs) – Rechnungen der App unverändert
+#[path = "../../src-tauri/src/rotary3d.rs"]
+#[allow(dead_code)]
+mod rotary3d;
+#[path = "../../src-tauri/src/facepick.rs"]
+#[allow(dead_code)]
+mod facepick;
+mod modelrot;
+mod modelview;
 mod modelwin;
 // STL für den 3D-Druck (stlexport.rs): Körper und Datei rechnen die Module der App
 #[path = "../../src-tauri/src/body3d.rs"]

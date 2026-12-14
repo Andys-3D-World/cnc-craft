@@ -72,7 +72,17 @@ pub fn shade(c: [f32; 3], n: V) -> Color32 {
 impl MeshView {
     /// Fläche mit Bild; Linien = Paare von Punkten mit Farbe
     pub fn ui(&mut self, ui: &mut egui::Ui, size: Vec2, items: &[Item], lines: &[(V, V, Color32)]) {
+        self.ui_pick(ui, size, items, lines);
+    }
+
+    /// wie `ui`; ein Klick (ohne Ziehen) ins Bild gibt den Sehstrahl zurück: Anfang vor allem und Richtung in die Szene
+    pub fn ui_pick(&mut self, ui: &mut egui::Ui, size: Vec2, items: &[Item], lines: &[(V, V, Color32)]) -> Option<(V, V)> {
         let (r, resp) = ui.allocate_exact_size(size, Sense::click_and_drag());
+        let ray = if resp.clicked_by(egui::PointerButton::Primary) && !ui.input(|i| i.modifiers.shift) {
+            resp.interact_pointer_pos().map(|q| self.ray(r, q))
+        } else {
+            None
+        };
         let b = bounds_of(items);
         if resp.double_clicked() {
             self.fit = true;
@@ -108,6 +118,24 @@ impl MeshView {
         let p = ui.painter_at(r);
         p.rect_filled(r, 10.0, crate::theme::BG_INPUT);
         self.paint(&p, r, items, lines);
+        ray
+    }
+
+    /// Sehstrahl durch einen Punkt der Fläche (gerade Projektion wie `Proj::at`, umgekehrt)
+    pub fn ray(&self, r: Rect, q: egui::Pos2) -> (V, V) {
+        let size = r.size();
+        let (cy, sy, cp, sp) = (self.cam.yaw.cos() as f64, self.cam.yaw.sin() as f64, self.cam.pitch.cos() as f64, self.cam.pitch.sin() as f64);
+        let s = self.cam.scale as f64;
+        let x = (q.x - r.min.x - size.x / 2.0 - self.cam.pan.x) as f64 / s;
+        let y = (size.y / 2.0 + self.cam.pan.y - (q.y - r.min.y)) as f64 / s;
+        let c = self.cam.center.map(|v| v as f64);
+        let (ex, ey, e) = ([cy, -sy, 0.0], [sy * cp, cy * cp, sp], [-sp * sy, -sp * cy, cp]);
+        // Winkel kommen als f32: Richtung auf Länge 1 bringen, sonst wandert der Strahl weit draußen ab
+        let l = (e[0] * e[0] + e[1] * e[1] + e[2] * e[2]).sqrt();
+        let eye = e.map(|v| v / l);
+        let far = 1e4;
+        let o = std::array::from_fn(|k| c[k] + x * ex[k] + y * ey[k] + eye[k] * far);
+        (o, eye.map(|v| -v))
     }
 
     fn paint(&self, p: &egui::Painter, r: Rect, items: &[Item], lines: &[(V, V, Color32)]) {
@@ -162,5 +190,24 @@ mod tests {
         assert_eq!(bounds_of(&[]), None);
         // gleiche Farbe von beiden Seiten
         assert_eq!(shade([0.5, 0.5, 0.5], [0.0, 0.0, 1.0]), shade([0.5, 0.5, 0.5], [0.0, 0.0, -1.0]));
+    }
+
+    #[test]
+    fn ray_goes_back_through_the_drawn_point() {
+        let mut v = MeshView::default();
+        v.cam.yaw = 0.7;
+        v.cam.pitch = 0.9;
+        v.cam.scale = 3.0;
+        v.cam.pan = egui::vec2(12.0, -5.0);
+        v.cam.center = [10.0, 20.0, 1.0];
+        let r = Rect::from_min_size(egui::pos2(40.0, 30.0), egui::vec2(300.0, 200.0));
+        let p: V = [14.0, 18.0, 3.0];
+        let q = v.cam.proj(r.size()).at([14.0, 18.0, 3.0]) + r.min.to_vec2();
+        let (o, d) = v.ray(r, q);
+        // Abstand des Punkts vom Strahl ≈ 0
+        let w = [p[0] - o[0], p[1] - o[1], p[2] - o[2]];
+        let t = w[0] * d[0] + w[1] * d[1] + w[2] * d[2];
+        let miss = (0..3).map(|k| (w[k] - t * d[k]).powi(2)).sum::<f64>().sqrt();
+        assert!(t > 0.0 && miss < 1e-3, "{miss}");
     }
 }

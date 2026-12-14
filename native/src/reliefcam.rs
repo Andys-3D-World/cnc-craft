@@ -775,9 +775,16 @@ const GC3D_TEXTS: [&str; 20] = [
     "gc.spindleOn", "gc.spinUp", "gc.feed", "c3d.gcRough", "c3d.gcFinish", "c3d.gcEngrave", "c3d.gcLayer", "r3d.gcSide", "gc.park", "gc.end",
 ];
 
+/// Zusätze beim 3D-Fräsen eines Modells (modelcam.rs): Gravieren auf der Fläche (Werkzeug-Kennung, Tiefe, Zustellung)
+/// und die Art der Drehachse für den G-Code ("" = flach, "wrap" = rundum, "index" = mehrere Seiten)
+#[derive(Default, Clone)]
+pub struct Extra {
+    pub engrave: Option<(Value, f64, f64)>,
+    pub rotary: &'static str,
+}
+
 /// Werkzeug und Werte einer Arbeit für den G-Code (op in packGcode3d). Err = ein Wert, den JSON nicht tragen kann
-fn gc_op(c: &Cam, tools: &[Value], rough: bool, g: &GcCtx) -> Result<Option<gcode3d::Op>, ()> {
-    let (on, id, down, allow) = if rough { (c.rough, &c.rough_tool, c.rough_down, 0f64.max(c.allow)) } else { (c.finish, &c.finish_tool, c.finish_down, 0.0) };
+fn gc_op_of(tools: &[Value], on: bool, id: &Value, down: f64, allow: f64, g: &GcCtx) -> Result<Option<gcode3d::Op>, ()> {
     let Some((i, t)) = tools.iter().enumerate().find(|(_, x)| x.get("id").unwrap_or(&Value::Null) == id).filter(|_| on) else { return Ok(None) };
     let f = |k: &str| t.get(k).and_then(Value::as_f64);
     let opt = |k: &str| match t.get(k) {
@@ -804,25 +811,43 @@ fn gc_op(c: &Cam, tools: &[Value], rough: bool, g: &GcCtx) -> Result<Option<gcod
         step_down: down,
     }))
 }
+fn gc_op(c: &Cam, tools: &[Value], rough: bool, g: &GcCtx) -> Result<Option<gcode3d::Op>, ()> {
+    if rough {
+        gc_op_of(tools, c.rough, &c.rough_tool, c.rough_down, 0f64.max(c.allow), g)
+    } else {
+        gc_op_of(tools, c.finish, &c.finish_tool, c.finish_down, 0.0, g)
+    }
+}
+fn gc_engrave(tools: &[Value], ex: &Extra, g: &GcCtx) -> Result<Option<gcode3d::Op>, ()> {
+    match &ex.engrave {
+        Some((id, depth, down)) => gc_op_of(tools, true, id, *down, *depth, g),
+        None => Ok(None),
+    }
+}
 
-fn gc_job(c: &Cam, tools: &[Value], name: &str, g: &GcCtx, tx: &Texts) -> Result<gcode3d::Job, ()> {
+fn gc_job(c: &Cam, tools: &[Value], name: &str, g: &GcCtx, tx: &Texts, ex: &Extra) -> Result<gcode3d::Job, ()> {
     let texts: HashMap<String, String> = GC3D_TEXTS.iter().map(|k| (k.to_string(), jobtext::ascii(&tx.raw(k)))).collect();
     Ok(gcode3d::Job {
         name: jobtext::ascii(name),
         rough: gc_op(c, tools, true, g)?,
         finish: gc_op(c, tools, false, g)?,
-        engrave: None,
+        engrave: gc_engrave(tools, ex, g)?,
         texts,
         spindle: g.spindle.to_string(),
         tool_table: g.table,
         default_plunge: crate::photocalc::DEFAULT_PLUNGE,
-        rotary: String::new(),
+        rotary: ex.rotary.to_string(),
     })
 }
 
 /// Das Programm (gcode3d in cam3d.ts): G-Code aus Rust, dann eigene Zeilen und Umrichter über M8. Err = keine Antwort
 pub fn gcode(paths: &[gcode3d::Path], c: &Cam, tools: &[Value], name: &str, g: &GcCtx, tx: &Texts) -> Result<String, String> {
-    let job = gc_job(c, tools, name, g, tx).map_err(|_| "cam3d_gcode: no answer from Rust (WebAssembly)".to_string())?;
+    gcode_ex(paths, c, tools, name, g, tx, &Extra::default())
+}
+
+/// wie `gcode`, mit Gravieren und Drehachse (gcode3d(paths, job, { rotary }))
+pub fn gcode_ex(paths: &[gcode3d::Path], c: &Cam, tools: &[Value], name: &str, g: &GcCtx, tx: &Texts, ex: &Extra) -> Result<String, String> {
+    let job = gc_job(c, tools, name, g, tx, ex).map_err(|_| "cam3d_gcode: no answer from Rust (WebAssembly)".to_string())?;
     let text = gcode3d::gcode(paths, &job);
     // withOwnLines(…, "mill", notes, millSpindle): eigene Zeilen nur, wenn sie brauchbar sind
     let notes = [format!("({})", jobtext::ascii(&tx.raw("gc.own"))), format!("({})", jobtext::ascii(&tx.raw("gc.ownEnd")))];
@@ -846,12 +871,15 @@ pub fn gcode(paths: &[gcode3d::Path], c: &Cam, tools: &[Value], name: &str, g: &
 
 /// Länge je Art und grobe Laufzeit (stats3d); ohne brauchbare Werte alles 0
 pub fn stats(paths: &[gcode3d::Path], c: &Cam, tools: &[Value]) -> [f64; 3] {
+    stats_ex(paths, c, tools, &Extra::default())
+}
+pub fn stats_ex(paths: &[gcode3d::Path], c: &Cam, tools: &[Value], ex: &Extra) -> [f64; 3] {
     let none = |_: usize, _: bool, _: bool| String::new();
     let g = GcCtx { table: false, foreign: false, spindle: "M3", own: None, mill_spindle: None, change: &none };
-    match (gc_op(c, tools, true, &g), gc_op(c, tools, false, &g)) {
-        (Ok(r), Ok(f)) => {
+    match (gc_op(c, tools, true, &g), gc_op(c, tools, false, &g), gc_engrave(tools, ex, &g)) {
+        (Ok(r), Ok(f), Ok(e)) => {
             let feed = |o: &Option<gcode3d::Op>| o.as_ref().map_or(f64::NAN, |o| o.tool.feedrate);
-            gcode3d::stats(paths, feed(&r), feed(&f), f64::NAN)
+            gcode3d::stats(paths, feed(&r), feed(&f), feed(&e))
         }
         _ => [0.0; 3],
     }
