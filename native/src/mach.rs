@@ -168,6 +168,8 @@ pub struct Link {
     pub tool_change: Option<(String, Option<u32>, bool)>,
     /// Achsen A–C aus dem letzten Statusbericht ({"names","mpos","wpos"} oder null)
     pub ext: Value,
+    /// Overrides Vorschub, Eilgang, Spindel in % (machine.status.ov; beim Verbinden 100/100/100)
+    pub ov: [f64; 3],
     /// so oft hat sich die Steuerung gemeldet (Willkommen nach Start oder Reset)
     pub welcomes: u64,
     /// so oft ist ein Job wirklich fertig geworden (nicht abgebrochen, kein Prüflauf) – für Makros nach dem Job
@@ -207,6 +209,7 @@ impl Default for Link {
             last_aborted: false,
             tool_change: None,
             ext: Value::Null,
+            ov: [100.0; 3],
             welcomes: 0,
             finished: 0,
             asked: Default::default(),
@@ -312,6 +315,7 @@ impl Link {
         self.watch = Arc::new(Watch::default());
         (self.mpos, self.wpos, self.feed, self.spindle, self.firmware, self.alarm, self.last_status) = (None, None, None, None, None, None, None);
         (self.read, self.last_done, self.ext) = (None, None, Value::Null);
+        self.ov = [100.0; 3];
         self.settings.clear();
         self.home.set(Home::Unknown);
         self.ext_job.set(false);
@@ -515,6 +519,9 @@ impl Link {
                     self.spindle = v["spindle"].as_f64();
                     self.last_status = Some(Instant::now());
                     self.ext = v["ext"].clone();
+                    if let Some(o) = v["ov"].as_array().filter(|a| a.len() == 3) {
+                        self.ov = [0, 1, 2].map(|i| o[i].as_f64().unwrap_or(100.0));
+                    }
                     if !self.state.starts_with("Alarm") {
                         self.alarm = None;
                     }
@@ -784,6 +791,11 @@ impl Link {
             return Err("job".into());
         }
         c.ctl().realtime(RT_JOG_CANCEL)
+    }
+
+    /// Override-Byte (0x90–0x9D) – GRBL-Familie roh, Marlin nur Vorschub (marlin.rs macht M220 daraus), sonst nichts
+    pub fn override_byte(&self, b: u8) -> Result<(), String> {
+        crate::ovpanel::send_override(self.c()?, b)
     }
 
     /// Reset (Strg-X): stoppt alles sofort, Spindel/Laser aus (Marlin/Ruida/K40 übersetzen 0x18 in ihren Stopp)
