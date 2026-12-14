@@ -206,7 +206,7 @@ impl App {
             connected,
             grbl,
             rotary,
-            back: false,
+            back: self.two_back_blocks(),
             locked,
             homed: homed(&self.link.settings, self.link.home_state()),
             inches: inches(self.link.settings.get("$13")),

@@ -22,6 +22,10 @@ impl App {
 
     /// „Zur Maschine“: G-Code des aktiven Betts machen und als Job laden (build_job in src-ui/jobflow.rs)
     pub fn to_machine(&mut self) {
+        // Zweiseitig, Rückseite: erst fragen, ob das Rohteil gewendet ist (ohne Ja kein Job)
+        if self.two_ask_first() {
+            return;
+        }
         let st = Settings::load();
         let made = Job { project: &self.project, settings: &st, tx: &self.tx, grbl: self.link.connected().then_some(&self.link.settings) }.make();
         let made = match made {
@@ -49,11 +53,12 @@ impl App {
         }
         let mode = self.project.bed_mode(self.project.active).to_string();
         let spin = if mode == "mill" { spindlestart::stored(st.get(spindlestart::KEY).as_deref()) } else { spindlestart::Setting::default() };
-        let name = self.tx.t("sim.currentDesign");
+        let name = self.two_design_label();
         let inp = LoadIn { text: &text, name: &name, mode: &mode, print: run::fingerprint(&self.project), s_max: gcode::laser_s_max(&st, &self.tx), spin, rotary: crate::gcodesteps::Rotary::load(&st).on };
         let (out, loaded) = self.runner.load(&mut self.link, inp, &self.tx);
         self.log_all(out);
         if let Some(t) = loaded {
+            self.two_job_loaded();
             self.on_job_loaded(&name, &t);
         }
     }

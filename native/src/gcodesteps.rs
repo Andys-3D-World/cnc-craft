@@ -271,12 +271,12 @@ pub(crate) fn say(tx: &Texts, w: &Value) -> String {
 }
 
 /// Vorderseite (das Probestück zeigt immer sie): two_sided_job „job“ mit beiden Seiten und den Werkzeugen
-pub fn two_sided(setup: &Value, front: &[Value], back: &[Value], bed: [f64; 2], lib: &[Value], active: Option<usize>, tx: &Texts) -> Result<Two, String> {
+pub fn two_sided(setup: &Value, front: &[Value], back: &[Value], side: &str, bed: [f64; 2], lib: &[Value], active: Option<usize>, tx: &Texts) -> Result<Two, String> {
     // bedSizeMm: parseFloat(Feld) || 300 / 200
     let (w, h) = (if bed[0].is_finite() && bed[0] != 0.0 { bed[0] } else { 300.0 }, if bed[1].is_finite() && bed[1] != 0.0 { bed[1] } else { 200.0 });
     let a = crate::gcode::js_roundtrip(json!({
         "op": "job", "setup": setup, "front": front, "back": back, "bed": { "w": w, "h": h },
-        "lib": lib, "libLen": lib.len(), "active": active, "side": "front",
+        "lib": lib, "libLen": lib.len(), "active": active, "side": side,
     }));
     let r = crate::twosidedjob::run(&a)?;
     let header = r["header"].as_array().map(Vec::as_slice).unwrap_or(&[]).iter().map(|x| format!("({})\n", jobtext::ascii(&say(tx, x)))).collect();
@@ -294,7 +294,7 @@ pub fn two_sided(setup: &Value, front: &[Value], back: &[Value], bed: [f64; 2], 
     })
 }
 
-/// Formen der Rückseite des Bettes so, wie die App sie nach dem Öffnen hält (load_beds: „side“ entfernt)
+/// Formen der verdeckten Seite des Bettes so, wie die App sie hält (load_beds: „side“ entfernt); ohne Rückseiten-Ansicht die Rückseite
 pub fn back_shapes(all: &[Value]) -> Vec<Value> {
     all.iter()
         .filter(|s| crate::project::is_back(s))

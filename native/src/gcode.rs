@@ -749,11 +749,15 @@ impl Job<'_> {
         if other {
             return Ok(if mode == "lathe" { gcodeother::lathe(&view, st, self.tx) } else { gcodeother::plotter_gcode(&view, p.bed, st, self.tx) });
         }
-        // zweiseitig: das Programm der Vorderseite (die zeigt das Probestück), mit Passstiften und Zwiebelhaut-Material
+        // zweiseitig: das Programm der gezeigten Seite, vorn mit Passstiften, dazu das Zwiebelhaut-Material
         let two = match &setup {
             Some(s) => {
                 let raw = js_roundtrip(serde_json::to_value(s).unwrap_or(Value::Null));
-                match gcodesteps::two_sided(&raw, &view, &gcodesteps::back_shapes(bed_all), p.bed, &tools.items, tools.active, self.tx) {
+                // gezeigt wird die Vorder- oder die Rückseite (bedst.rs view_side): immer das Programm der gezeigten Seite
+                let hidden = gcodesteps::back_shapes(bed_all);
+                let back = p.back_shown(p.active);
+                let (front, rear, side) = if back { (&hidden, &view, "back") } else { (&view, &hidden, "front") };
+                match gcodesteps::two_sided(&raw, front, rear, side, p.bed, &tools.items, tools.active, self.tx) {
                     Ok(t) => Some(t),
                     Err(e) => {
                         let mut made = Made::default();

@@ -86,6 +86,8 @@ impl Tool {
 /// Ein Schritt zum Rückgängigmachen: Formen des Betts vorher und nachher
 pub struct Step {
     pub bed: usize,
+    /// Zweiseitig: die Formen gehören zur Ansicht der Rückseite (die verdeckte Seite trägt dann `side: "back"`)
+    back: bool,
     before: Vec<Value>,
     after: Vec<Value>,
     pub kind: Kind,
@@ -152,7 +154,7 @@ impl Editor {
         let text = |v: &[Value]| serde_json::to_string(v).unwrap_or_default();
         let ch = histkind::classify(&histkind::snap(&text(&before)), &histkind::snap(&text(&after)));
         self.steps.truncate(self.pos);
-        self.steps.push(Step { bed: p.active, before, after, kind: ch.kind, n: ch.n });
+        self.steps.push(Step { bed: p.active, back: p.back_shown(p.active), before, after, kind: ch.kind, n: ch.n });
         if self.steps.len() > MAX_STEPS {
             self.steps.remove(0);
         }
@@ -181,6 +183,7 @@ impl Editor {
         self.pos -= 1;
         let s = &self.steps[self.pos];
         p.set_active(s.bed);
+        p.set_back_flag(s.bed, s.back);
         *p.shapes_mut() = s.before.clone();
         crate::linked::refresh_shown(p);
         self.sel.clear();
@@ -190,6 +193,7 @@ impl Editor {
     pub fn redo(&mut self, p: &mut Project) -> bool {
         let Some(s) = self.steps.get(self.pos) else { return false };
         p.set_active(s.bed);
+        p.set_back_flag(s.bed, s.back);
         *p.shapes_mut() = s.after.clone();
         crate::linked::refresh_shown(p);
         self.pos += 1;

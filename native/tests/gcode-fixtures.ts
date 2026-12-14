@@ -307,12 +307,12 @@ export async function setupCase(c: Case) {
         // the beds live in the Rust window (src-ui/bedst.rs), which does not run here: two-sided setup and the two sides
         // of the active bed as load_beds leaves them (view: front)
         if (url.endsWith("/src/editor/beds.ts")) source += `
-export const __bedFix = { two: null, front: [], back: [] };
+export const __bedFix = { two: null, front: [], back: [], view: "front" };
 twoSidedOn = () => !!(__bedFix.two && __bedFix.two.on === true);
 bedSetup = () => __bedFix.two;
-viewSide = () => "front";
+viewSide = () => __bedFix.view;
 sideShapes = (side) => side === "front" ? __bedFix.front : __bedFix.back;
-hiddenShapes = () => __bedFix.back;
+hiddenShapes = () => __bedFix.view === "front" ? __bedFix.back : __bedFix.front;
 `;
         return { format: "module", shortCircuit: true, source };
       }

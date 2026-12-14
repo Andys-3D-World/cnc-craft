@@ -409,6 +409,8 @@ pub struct ModelWins {
     pub mesh: Option<crate::meshedit::MeshEd>,
     pub body: Option<crate::bodywin::BodyWin>,
     pub two: Option<crate::twowin::TwoDlg>,
+    /// Zweiseitig: Rückfrage vor der Rückseite, Seite des geladenen Jobs
+    pub twoj: crate::twowin::TwoJob,
 }
 
 impl App {
