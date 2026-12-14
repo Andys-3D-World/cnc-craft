@@ -8782,10 +8782,8 @@
   "nat.yes": "Tak",
   "nat.m3d.noStep": "Aplikacja przelicza pliki STEP za pomocą OpenCascade w widoku WWW – wersja próbna go nie ma. Zapisz model jako STL lub 3MF albo otwórz go w CNC Craft.",
   "nat.pr.limits": "Bez ruchu – droga wychodzi poza granice maszyny: {list}",
-  "nat.pr.mapApp": "Mapy wysokości (sondowanie płyty w wielu punktach) nie ma jeszcze w aplikacji próbnej – użyj zwykłej aplikacji.",
   "nat.camz.noPicture": "Obrazu kamery, krzyża celowniczego i asystenta pomiaru nie ma jeszcze w aplikacji próbnej. Wpisz tutaj przesunięcie kamery (lub zmierz je w zwykłej aplikacji) – wtedy można ustawić punkt zerowy.",
   "nat.camz.unsafe": "Zero kamery: bez ruchu – plan obniżyłby Z albo przesunął Z w bok.",
-  "nat.two.noBack": "Wersja próbna zawsze pokazuje przód. Tył leży blado i w lustrzanym odbiciu pod spodem; kształty trafiają tam przez „Kopiuj” lub „Przenieś”.",
   "nat.tc.rackOff": "[Zadanie] Nie uruchomiono: w aplikacji włączony jest magazyn narzędzi, a program zmienia narzędzie w wierszu {n} ({line}). Wersja próbna nie obsługuje magazynu – uruchom to zadanie w zwykłej aplikacji albo wyłącz tam magazyn.",
   "nat.tc.noMagazine": "Magazyn narzędzi (M64/M65): tylko w zwykłej aplikacji. Wersja próbna prowadzi przez ręczną zmianę, z czujnikiem stałym i z płytką pomiarową.",
   "nat.sp.halNo": "Wykryto grblHAL: opisy z płytki ($ES) wczytuje tylko zwykła aplikacja. Tutaj wartości grblHAL są w „Pozostałe ustawienia” – zmieniaj je tylko, jeśli wiesz, co robią."

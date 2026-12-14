@@ -688,6 +688,7 @@ mod cameraoffset;
 mod zerohome;
 mod probeio;
 mod probetab;
+mod hmap;
 // Werkzeugwechsel während eines Jobs (tcio.rs Ablauf, tctab.rs Fenster und Einstellungen)
 mod tcio;
 mod tctab;
@@ -815,7 +816,7 @@ pub const KEYS: &[&str] = &[
     "nat.rp.libPage", "nat.title", "nat.trial", "nat.open", "nat.saveAs", "nat.fit", "nat.gpu", "nat.gpuNow", "nat.gpuList", "nat.gpuAuto",
     "nat.gpuSaved", "nat.gpuMac", "nat.gpuRestart", "nat.type.discrete", "nat.type.integrated", "nat.type.virtual",
     "nat.type.cpu", "nat.type.other", "nat.status", "nat.frame", "nat.cursor", "nat.empty", "nat.boxes", "nat.opened",
-    "nat.saved", "nat.errOpen", "nat.errSave", "nat.lang", "nat.notYet", "nat.machUntested", "nat.pr.limits", "nat.pr.mapApp", "nat.camz.noPicture", "nat.camz.unsafe",
+    "nat.saved", "nat.errOpen", "nat.errSave", "nat.lang", "nat.notYet", "nat.machUntested", "nat.pr.limits", "nat.camz.noPicture", "nat.camz.unsafe",
     "nat.gc.refuse", "nat.gc.settings", "nat.gc.noSettings",
     "nat.gc.badSettings",
     "nat.run.reload", "nat.run.grblOnly", "nat.run.notIdle", "nat.run.toolChange", "nat.run.limitsApp", "nat.tc.rackOff", "nat.tc.noMagazine",
@@ -824,7 +825,7 @@ pub const KEYS: &[&str] = &[
     "nat.rlf.preview", "nat.c3d.sim", "nat.c3d.simTip",
     "nat.exp.title", "nat.sheet.printTip", "nat.sheet.twoSided", "nat.sheet.browserErr",
     "nat.prog.tab", "nat.prog.app", "nat.prog.machine", "nat.prog.hist", "nat.prog.grid", "nat.prog.gridStep", "nat.prog.note",
-    "nat.m3d.noStep", "nat.two.noBack",
+    "nat.m3d.noStep",
     "nat.sp.halNo",
 ];
 
