@@ -1,7 +1,6 @@
 //! BEMASSUNG WIE IN DER APP: Bemaßung (D) und Linie bemaßen (Maus-Teil, Lösen und Zeichnen wie src-ui/dimtool.rs;
 //! gerades Stück, neue Länge und Seite der Maßlinie mit editmath.rs der App). Messen steht in drawtools.rs.
-//! Das Werkzeug „Bedingung“ (Skizze, contool.rs der App) fehlt im Probestück noch: gespeicherte Skizzen-Bedingungen
-//! bleiben in der Datei unverändert, werden hier aber weder gezeigt noch gelöst.
+//! Das Werkzeug „Bedingung“ (Skizze, contool.rs der App) steht in contool.rs.
 //!
 //! Abstandsmaß hängt an der abhängigen Form als „cons“ { axis, ref, rk, ok, value, pos, lastRef, force, center },
 //! Größenmaß als „dims“ { axis, pos }, Linienmaß als „lineDims“ { i, j, moves, n, off } – gleiche Felder wie die App,
@@ -741,6 +740,7 @@ impl App {
     /// andere Art der Bedingung gewählt (Leiste)
     pub fn ms_kind_changed(&mut self) {
         self.ms_cancel();
+        self.con_reset();
     }
 }
 

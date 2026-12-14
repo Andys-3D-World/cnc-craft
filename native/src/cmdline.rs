@@ -310,9 +310,10 @@ impl App {
                 match sum.get("command").and_then(Value::as_str).map(str::to_string) {
                     Some(cmd) => self.start_command(&cmd),
                     None => {
-                        // Bedingungen (HOR, PAR …): Werkzeug „Bedingung“ hat das Probestück noch nicht
-                        if sum.get("con").and_then(Value::as_str).is_some() {
-                            self.say(format!("{} – {}", self.tx.t("tip.tool.constrain"), self.tx.t("nat.notYet")));
+                        // Bedingung (HOR, PAR …): Werkzeug mit dieser Art einschalten (contool.rs)
+                        if let Some(ck) = sum.get("con").and_then(Value::as_str) {
+                            let m = self.con_from_command(ck);
+                            self.say(m);
                         } else {
                             self.say(self.tx.tv("cl.unknown", &[("w", v.to_string())]));
                         }
