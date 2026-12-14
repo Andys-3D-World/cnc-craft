@@ -4,8 +4,9 @@
 //! K40-Board), Übernehmen. Übernehmen merkt die Maschine je Art (`cnc_craft_machine_profile_<art>`), stellt die Art des
 //! aktiven Betts, die Bettgröße, die Baudrate und beim Laser S-Max/M4 ein – gespeichert nur in der Datei des
 //! Probestücks (natstore.rs). „$$-Werte mitschreiben“ ($32/$30) geht wie in der App nur verbunden und erst nach
-//! „Übernehmen“ (setpage.rs, run_wizard; FluidNC: nichts schicken, nur sagen). GRBL aufspielen bleibt grau
-//! (nat.setup.hwTip): das macht die Seite „Board flashen“. Ebenso das Anpassen der Material-Platte (newPlate).
+//! „Übernehmen“ (setpage.rs, run_wizard; FluidNC: nichts schicken, nur sagen). „GRBL aufspielen“ übernimmt und öffnet
+//! die Seite „Board flashen“ mit der mitgelieferten GRBL (flashpage.rs) – geflasht wird erst dort nach Rückfrage.
+//! Das Anpassen der Material-Platte (newPlate) bleibt grau.
 //!
 //! Art wechseln (Umschalter rechts oben, Bett-Wechsel): wie setMachineMode + switch_to_mode – die zur Art gemerkte
 //! Maschine wird eingestellt (Bett, Baudrate, Laser-Werte). Es wird nie etwas an die Maschine geschickt.
@@ -57,6 +58,8 @@ enum Act {
     Model(String),
     Search(String),
     Apply,
+    /// übernehmen und zur Seite „Board flashen“ mit der mitgelieferten GRBL (wiz_flash)
+    Flash,
     Close,
 }
 
@@ -251,6 +254,12 @@ impl App {
         match act {
             Some(Act::Close) => {}
             Some(Act::Apply) => self.mw_apply(&w),
+            Some(Act::Flash) => {
+                let nano = w.current == "estlcam-nano" || w.current == "nano-shield-v4";
+                self.mw_apply(&w);
+                self.show_flash_page();
+                self.fl_bundled(Some(if nano { "arduino-nano" } else { "arduino-uno" }));
+            }
             Some(a) => {
                 let st = Settings::load();
                 match a {
@@ -396,9 +405,9 @@ fn wiz_ui(ctx: &egui::Context, tx: &crate::texts::Texts, w: &mut Wiz, connected:
                 });
             });
         }
-        // in die Steuerung schreiben: nur die normale App
-        if s(p, "action") == "flash-grbl" {
-            ui.add_enabled(false, egui::Button::new(tx.t("mw.flashGrbl"))).on_disabled_hover_text(tx.t("nat.setup.hwTip"));
+        // GRBL aufspielen: übernehmen, dann Seite „Board flashen“ mit der mitgelieferten GRBL (geflasht wird erst dort)
+        if s(p, "action") == "flash-grbl" && ui.button(tx.t("mw.flashGrbl")).clicked() {
+            act = Some(Act::Flash);
         }
         if crate::gcode::truthy(p.get("grbl")) {
             if !connected {

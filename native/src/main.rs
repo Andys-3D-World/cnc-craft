@@ -59,6 +59,9 @@ mod flash;
 #[path = "../../src-tauri/src/elfimg.rs"]
 #[allow(dead_code)]
 mod elfimg;
+#[path = "../../src-tauri/src/fwzip.rs"]
+#[allow(dead_code)]
+mod fwzip;
 #[path = "../../src-tauri/src/generators.rs"]
 #[allow(dead_code)]
 mod generators;
@@ -682,6 +685,8 @@ mod seamwin;
 mod setuptab;
 // Paket B6: Einstellungen ($$), Board flashen, WLAN (setpage.rs, flashpage.rs, wifipage.rs)
 mod setpage;
+// Seite „Board flashen“ (flashpw.rs/flashw.rs/flinsp.rs + Befehle flash_firmware/flash_zip aus lib.rs)
+mod flashpage;
 mod wiredraw;
 mod natstore;
 mod project;
@@ -853,6 +858,7 @@ struct App {
     b3: macrotab::B3,
     /// Paket B6: Seite „Einstellungen ($$)“ (setpage.rs)
     sp: setpage::SetPage,
+    fl: flashpage::FlashPage,
 }
 
 impl App {
@@ -915,6 +921,7 @@ impl App {
             nest_win: None,
             b3: Default::default(),
             sp: Default::default(),
+            fl: Default::default(),
         };
         app.dt_init();
         app.prog_load();
@@ -1177,6 +1184,7 @@ impl eframe::App for App {
         self.keyjog_poll(&ctx);
         self.macro_poll(&ctx);
         self.sp_poll(&ctx);
+        self.fl_poll(&ctx);
         if let Some(c) = frame.info().cpu_usage {
             self.frame_ms = self.frame_ms * 0.8 + c * 1000.0 * 0.2;
         }
