@@ -350,13 +350,22 @@ impl App {
             }
             x += w + 6.0;
         }
-        // „Maschine umschalten“ gibt es im Probestück noch nicht
+        // „Maschine umschalten“ wie die App (sync_note in src-ui/topw.rs → setMode): derselbe Weg wie der Umschalter oben
+        // rechts (set_machine_mode: Art des aktiven Betts, gemerkt nur in trial-settings.json über natstore)
         if view != active {
             let target = self.tx.t(&format!("mode.{}", view.mode()));
             let label = self.tx.tv("lib.sw.apply", &[("mode", target)]);
             let w = 24.0 + ui.painter().layout_no_wrap(label.clone(), theme::font(9.9, W::Regular), TEXT).size().x;
             let br = Rect::from_min_size(pos2(x + 10.0, r.min.y + 3.0), vec2(w, r.height() - 6.0));
-            theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::At(br), None, &label, false).on_disabled_hover_text(self.tx.t("nat.notYet"));
+            let icon = match view {
+                Kind::Tools => "endmill",
+                Kind::Laser => "laser",
+                Kind::Plasma => "flame",
+                Kind::Lathe => "screw",
+            };
+            if theme::text_button(ui, &mut self.icons, Btn::Secondary, Slot::At(br.with_max_x(br.max.x + 18.0)), Some(icon), &label, true).clicked() {
+                self.set_machine_mode(view.mode());
+            }
         }
         let _ = mode;
     }
