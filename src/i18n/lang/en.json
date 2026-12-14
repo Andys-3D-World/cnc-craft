@@ -8782,10 +8782,8 @@
   "nat.yes": "Yes",
   "nat.m3d.noStep": "The app converts STEP files with OpenCascade inside its web view – the trial app has none. Please save the model as STL or 3MF, or open it in CNC Craft.",
   "nat.pr.limits": "Not moved – the path goes beyond the machine's limits: {list}",
-  "nat.pr.mapApp": "The height map (probing the plate at many points) is not in the trial app yet – please use the normal app for it.",
   "nat.camz.noPicture": "Camera picture, crosshair and the measuring assistant are not in the trial app yet. Enter the camera offset here (or measure it in the normal app) – then the zero point can be set.",
   "nat.camz.unsafe": "Camera zero: not moved – the plan would have lowered Z or moved Z sideways.",
-  "nat.two.noBack": "The trial app always shows the front. The back lies faint and mirrored underneath; shapes get there with “Copy” or “Move”.",
   "nat.tc.rackOff": "[Job] Not started: the tool magazine is switched on in the app and the program changes tools in line {n} ({line}). The trial app does not drive a magazine – start this job in the normal app, or switch the magazine off there.",
   "nat.tc.noMagazine": "Tool magazine (M64/M65): only in the normal app. The trial app guides through manual changes, the fixed sensor and the touch plate.",
   "nat.sp.halNo": "grblHAL detected: only the normal app loads the descriptions from the board ($ES). Here the grblHAL values are listed under “Other settings” – only change them if you know what they do."

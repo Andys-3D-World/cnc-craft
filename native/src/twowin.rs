@@ -2,7 +2,8 @@
 //! src-ui/twow.rs (Inhalt des Fensters) und src-ui/twosidedw.rs (Knöpfe im Reiter Fräsen): Rohteil, Wenderichtung,
 //! Z-Nullpunkt, Passstifte mit Live-Vorschau; Auswahl gespiegelt auf die Rückseite kopieren oder verschieben, Tiefe
 //! „durchfräsen“, beide Seiten prüfen. Gerechnet wird mit twosided.rs / twosidedjob.rs der App (unverändert eingebunden).
-//! Das Probestück zeigt immer die Vorderseite; die Rückseite liegt blass und gespiegelt darunter (Formen mit `side: "back"`).
+//! Wie in der App wird die Vorder- oder die Rückseite gezeigt (Knöpfe „Vorderseite“/„Rückseite“, bedst.rs show_side); die andere
+//! liegt blass und gespiegelt darunter. Im Speicher trägt die verdeckte Seite `side: "back"` (project.rs show_side).
 //! Die Einstellung steht am Bett (`twoSided`), wie in der Projektdatei der App. Hier wird nichts an die Maschine geschickt.
 use crate::project::is_back;
 use crate::shapes::{self, Bounds};
@@ -87,7 +88,9 @@ pub fn apply_setup(p: &mut crate::project::Project, next: Option<&Setup>) {
     if let (Some(old), Some(next)) = (&old, next) {
         let (a, b) = (line_of(old), line_of(next));
         if a.0 != b.0 || (a.1 - b.1).abs() > 1e-9 {
-            for s in p.shapes_mut().iter_mut().filter(|s| is_back(s)) {
+            // die echte Rückseite: verdeckt, solange die Vorderseite gezeigt wird, sonst die gezeigten Formen
+            let back = p.back_shown(p.active);
+            for s in p.shapes_mut().iter_mut().filter(|s| is_back(s) != back) {
                 remap_back_shape(s, old, next);
             }
         }
@@ -103,17 +106,22 @@ pub struct Ask {
     bed: [f64; 2],
     lib: Vec<Value>,
     active: Option<usize>,
+    /// gezeigte Seite („front“/„back“) für „durchfräsen“
+    pub side: &'static str,
 }
 
 impl Ask {
     pub fn new(front: Vec<Value>, back: Vec<Value>, bed: [f64; 2], lib: Vec<Value>, active: Option<usize>) -> Self {
-        Ask { front, back, bed, lib, active }
+        Ask { front, back, bed, lib, active, side: "front" }
     }
     fn of(app: &App) -> Self {
         let st = crate::settings::Settings::load();
         let (lib, active, bed_all) = crate::gcode::Job { project: &app.project, settings: &st, tx: &app.tx, grbl: None }.tool_library();
-        let front = bed_all.iter().filter(|s| !is_back(s)).cloned().collect();
-        Ask::new(front, crate::gcodesteps::back_shapes(&bed_all), app.project.bed, lib, active)
+        let shown: Vec<Value> = bed_all.iter().filter(|s| !is_back(s)).cloned().collect();
+        let hidden = crate::gcodesteps::back_shapes(&bed_all);
+        let mut a = if app.project.back_shown(app.project.active) { Ask::new(hidden, shown, app.project.bed, lib, active) } else { Ask::new(shown, hidden, app.project.bed, lib, active) };
+        a.side = view_side(&app.project);
+        a
     }
     fn run(&self, op: &str, s: &Setup, extra: Value) -> Value {
         let (w, h) = (if self.bed[0].is_finite() && self.bed[0] != 0.0 { self.bed[0] } else { 300.0 }, if self.bed[1].is_finite() && self.bed[1] != 0.0 { self.bed[1] } else { 200.0 });
@@ -149,7 +157,7 @@ impl Ask {
     }
     /// Tiefe „durchfräsen“ je gewählter Form (null = nicht geändert)
     pub fn through(&self, s: &Setup, selected: &[Value]) -> Vec<Value> {
-        self.run("through", s, json!({ "selected": selected, "side": "front" })).as_array().cloned().unwrap_or_default()
+        self.run("through", s, json!({ "selected": selected, "side": self.side })).as_array().cloned().unwrap_or_default()
     }
 }
 
@@ -179,13 +187,14 @@ pub fn part_count(list: &[&Value]) -> usize {
     set.len()
 }
 
-/// Statuszeile im Reiter Fräsen (refresh in twoh.rs; das Probestück zeigt immer die Vorderseite)
-pub fn status(tx: &Texts, s: Option<&Setup>, shapes: &[Value]) -> String {
-    let front: Vec<&Value> = shapes.iter().filter(|s| !is_back(s)).collect();
-    let back: Vec<&Value> = shapes.iter().filter(|s| is_back(s)).collect();
+/// Statuszeile im Reiter Fräsen (refresh in twoh.rs); back = die Rückseite wird gezeigt
+pub fn status(tx: &Texts, s: Option<&Setup>, shapes: &[Value], back_shown: bool) -> String {
+    let shown: Vec<&Value> = shapes.iter().filter(|s| !is_back(s)).collect();
+    let hidden: Vec<&Value> = shapes.iter().filter(|s| is_back(s)).collect();
+    let (front, back) = if back_shown { (&hidden, &shown) } else { (&shown, &hidden) };
     match s.filter(|s| s.on) {
         None => {
-            let kept = part_count(&back);
+            let kept = part_count(&hidden);
             if kept != 0 {
                 tx.tv("two.statusOffKept", &[("n", kept.to_string())])
             } else {
@@ -207,18 +216,18 @@ pub fn status(tx: &Texts, s: Option<&Setup>, shapes: &[Value]) -> String {
                     ("u", crate::unitfld::unit().to_string()),
                     ("turn", turn_name(tx, s)),
                     ("pins", pins.to_string()),
-                    ("f", part_count(&front).to_string()),
-                    ("b", part_count(&back).to_string()),
-                    ("side", tx.t("two.front")),
+                    ("f", part_count(front).to_string()),
+                    ("b", part_count(back).to_string()),
+                    ("side", tx.t(if back_shown { "two.back" } else { "two.front" })),
                 ],
             )
         }
     }
 }
 
-/// Auswahl gespiegelt auf die Rückseite (to_other_side in twosidedw.rs). Gruppen bleiben zusammen, verknüpfte Kopien
-/// werden gelöst. Gibt die Meldung zurück
-pub fn to_back(list: &mut Vec<Value>, sel: &mut std::collections::BTreeSet<usize>, seed: &mut u64, s: &Setup, mv: bool, tx: &Texts) -> String {
+/// Auswahl gespiegelt auf die andere (verdeckte) Seite (to_other_side in twosidedw.rs). Gruppen bleiben zusammen, verknüpfte
+/// Kopien werden gelöst. other = Name der anderen Seite („front“/„back“). Gibt die Meldung zurück
+pub fn to_back(list: &mut Vec<Value>, sel: &mut std::collections::BTreeSet<usize>, seed: &mut u64, s: &Setup, mv: bool, other: &str, tx: &Texts) -> String {
     if sel.is_empty() {
         return tx.t("two.selectFirst");
     }
@@ -254,7 +263,16 @@ pub fn to_back(list: &mut Vec<Value>, sel: &mut std::collections::BTreeSet<usize
     }
     let n = part_count(&copies.iter().collect::<Vec<_>>());
     list.extend(copies);
-    tx.tv(if mv { "two.moved" } else { "two.copied" }, &[("n", n.to_string()), ("side", tx.t("two.back"))])
+    tx.tv(if mv { "two.moved" } else { "two.copied" }, &[("n", n.to_string()), ("side", tx.t(if other == "front" { "two.front" } else { "two.back" }))])
+}
+
+/// Gezeigte Seite des aktiven Bettes (viewSide)
+pub fn view_side(p: &crate::project::Project) -> &'static str {
+    if p.back_shown(p.active) {
+        "back"
+    } else {
+        "front"
+    }
 }
 
 /// „Durchfräsen“ (setThroughDepth): Tiefe = was die andere Seite übrig lässt, plus etwas Zugabe. Gibt die Anzahl zurück
@@ -273,6 +291,32 @@ pub fn set_through(ask: &Ask, s: &Setup, shapes: &mut [Value]) -> usize {
         }
     }
     n
+}
+
+/// Rückfrage vor dem Programm der Rückseite und Seite des geladenen Jobs (ok_to_build / BUILT_SIDE in src-ui/jobflow.rs)
+#[derive(Default)]
+pub struct TwoJob {
+    /// Rückfrage „Ist das Rohteil gewendet?“ ist offen (beim ersten Bild bekommt „Abbrechen“ den Fokus)
+    ask: Option<bool>,
+    /// mit Ja beantwortet: der nächste Aufruf von „Zur Maschine“ baut
+    ok: bool,
+    /// (Kennung des geladenen Jobs, Seite) – nur für Jobs aus der Zeichnung
+    pub loaded: Option<(u64, &'static str)>,
+}
+
+/// Text der Rückfrage (ok_to_build): fünf Schritte, Leerzeile, „Start bleibt ein eigener Klick“
+pub fn ask_text(tx: &Texts, s: &Setup) -> String {
+    let j = crate::jsmath::js_num;
+    let lines = [
+        tx.t("two.ask.step1"),
+        tx.tv("two.ask.step2", &[("turn", turn_name(tx, s))]),
+        tx.tv(if s.pins_on { "two.ask.step3" } else { "two.ask.step3NoPins" }, &[("n", s.pins.len().to_string()), ("d", j(s.pin_dia))]),
+        tx.t("two.ask.step4"),
+        tx.tv(if s.z_ref == "spoil" { "two.ask.zSpoil" } else { "two.ask.zTop" }, &[("t", j(s.thickness))]),
+        String::new(),
+        tx.t("two.ask.noStart"),
+    ];
+    lines.join("\n")
 }
 
 /// Fenster „Einrichten“ (Dlg in twoh.rs)
@@ -319,15 +363,19 @@ impl App {
         let tx = &self.tx;
         theme::section(ui, &tx.t("two.title"));
         let s = bed_setup(&self.project);
-        crate::rpjob::hint(ui, &status(tx, s.as_ref(), self.project.shapes()));
+        crate::rpjob::hint(ui, &status(tx, s.as_ref(), self.project.shapes(), self.project.back_shown(self.project.active)));
         let mut act = "";
         if ui.button(format!("⇄ {}", tx.t("two.setup"))).on_hover_text(tx.t("two.setupTip")).clicked() {
             act = "setup";
         }
+        let back = self.project.back_shown(self.project.active);
         if s.as_ref().is_some_and(|s| s.on) {
             ui.horizontal(|ui| {
-                let _ = ui.add(egui::Button::new(tx.t("two.front")).selected(true)).on_hover_text(tx.t("two.sideTip"));
-                ui.add_enabled(false, egui::Button::new(tx.t("two.back"))).on_disabled_hover_text(format!("{}\n\n{}", tx.t("two.sideTip"), tx.t("nat.two.noBack")));
+                for (k, here) in [("front", !back), ("back", back)] {
+                    if ui.add(egui::Button::new(tx.t(&format!("two.{k}"))).selected(here)).on_hover_text(tx.t("two.sideTip")).clicked() {
+                        act = k;
+                    }
+                }
             });
             for (k, tip, icon) in [("copy", "two.copyTip", "⧉"), ("move", "two.moveTip", "➜"), ("through", "two.throughTip", "⤓"), ("check", "two.checkTip", "✔")] {
                 if ui.button(format!("{icon} {}", tx.t(&format!("two.{k}")))).on_hover_text(tx.t(tip)).clicked() {
@@ -338,10 +386,126 @@ impl App {
         crate::rpjob::hint(ui, &tx.t("two.hint"));
         match act {
             "setup" => self.two_open(),
+            "front" | "back" => self.two_show(act == "back", true),
             "copy" | "move" => self.two_to_back(act == "move"),
             "through" => self.two_through(),
             "check" => self.two_check(),
             _ => {}
+        }
+    }
+
+    /// Seite zeigen (show_side + Meldung two.viewFront/two.viewBack). Ohne eingeschaltetes Zweiseitig-Fräsen nur zurück
+    /// zur Vorderseite (wie bedst.rs: ausgeschaltet zeigt das Bett immer die Vorderseite)
+    pub(crate) fn two_show(&mut self, back: bool, say: bool) {
+        let on = bed_setup(&self.project).is_some_and(|s| s.on);
+        if back && !on {
+            return;
+        }
+        if self.project.show_side(back) {
+            self.ed.sel.clear();
+            self.refresh(false);
+        }
+        if say {
+            self.log(self.tx.t(if back { "two.viewBack" } else { "two.viewFront" }));
+        }
+    }
+
+    /// ausgeschaltet zeigt das Bett die Vorderseite (bedst.rs: back ohne two.on → show_side("front", force))
+    fn two_front_if_off(&mut self) {
+        if self.project.back_shown(self.project.active) && !bed_setup(&self.project).is_some_and(|s| s.on) {
+            self.project.show_side(false);
+            self.ed.sel.clear();
+        }
+    }
+
+    /// Name des Programms aus der Zeichnung – bei „Zweiseitig fräsen“ mit der gezeigten Seite (design_label in jobflow.rs)
+    pub(crate) fn two_design_label(&self) -> String {
+        let cur = self.tx.t("sim.currentDesign");
+        match self.two_active() {
+            Some(_) => format!("{cur} – {}", self.tx.t(if view_side(&self.project) == "back" { "two.back" } else { "two.front" })),
+            None => cur,
+        }
+    }
+
+    /// Vor „Zur Maschine“: auf der Rückseite erst fragen, ob das Rohteil gewendet auf den Stiften liegt. true = jetzt nicht
+    /// bauen (die Frage ist offen). Ohne Ja kein Job; Ja baut nur – Start bleibt ein eigener Klick.
+    pub(crate) fn two_ask_first(&mut self) -> bool {
+        if std::mem::take(&mut self.st.models.twoj.ok) {
+            return false;
+        }
+        if self.two_active().is_none() || view_side(&self.project) != "back" {
+            return false;
+        }
+        self.st.models.twoj.ask = Some(true);
+        true
+    }
+
+    /// Nach dem Laden eines Jobs aus der Zeichnung: Seite merken und sagen, was als Nächstes kommt (two.builtFront/Back)
+    pub(crate) fn two_job_loaded(&mut self) {
+        let Some(s) = self.two_active() else {
+            self.st.models.twoj.loaded = None;
+            return;
+        };
+        let side = view_side(&self.project);
+        self.st.models.twoj.loaded = self.runner.job.as_ref().map(|j| (j.id, side));
+        let k = if side == "front" { "two.builtFront" } else { "two.builtBack" };
+        self.log(self.tx.tv(k, &[("turn", turn_name(&self.tx, &s))]));
+    }
+
+    /// Zweiseitig: Seite des geladenen Jobs, wenn er aus der Zeichnung gebaut wurde, sonst None (loadedJobSide)
+    pub(crate) fn two_loaded_side(&self) -> Option<&'static str> {
+        let (id, side) = self.st.models.twoj.loaded?;
+        (self.runner.job.as_ref().map(|j| j.id) == Some(id)).then_some(side)
+    }
+
+    /// Plätze: X/Y-Null darf auf der Rückseite nicht neu gesetzt werden (block_input in placesh.rs: Seite des geladenen
+    /// Jobs, sonst die gezeigte)
+    pub(crate) fn two_back_blocks(&self) -> bool {
+        if self.two_active().is_none() {
+            return false;
+        }
+        let side = if self.runner.job.is_some() { self.two_loaded_side() } else { Some(view_side(&self.project)) };
+        side == Some("back")
+    }
+
+    /// Rückfrage vor dem Programm der Rückseite (ok_to_build): Abbrechen hat den Fokus, Escape bricht ab
+    fn two_ask_window(&mut self, ctx: &egui::Context) {
+        let Some(first) = self.st.models.twoj.ask else { return };
+        let Some(s) = self.two_active().filter(|_| view_side(&self.project) == "back") else {
+            self.st.models.twoj.ask = None;
+            return;
+        };
+        self.st.models.twoj.ask = Some(false);
+        let text = ask_text(&self.tx, &s);
+        let (mut open, mut ok, mut cancel) = (true, false, false);
+        egui::Window::new(self.tx.t("two.ask.title"))
+            .id(egui::Id::unique("nat-two-ask"))
+            .open(&mut open)
+            .collapsible(false)
+            .resizable(false)
+            .default_width(460.0)
+            .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
+            .show(ctx, |ui| {
+                ui.label(crate::texts::plain(&text));
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    let c = ui.add(egui::Button::new(egui::RichText::new(self.tx.t("dlg.cancel")).strong()).fill(theme::ACCENT));
+                    if first {
+                        c.request_focus();
+                    }
+                    cancel = c.clicked();
+                    ok = ui.button(self.tx.t("two.ask.ok")).clicked();
+                });
+            });
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            cancel = true;
+        }
+        if cancel || !open {
+            self.st.models.twoj.ask = None;
+        } else if ok {
+            self.st.models.twoj.ask = None;
+            self.st.models.twoj.ok = true;
+            self.to_machine();
         }
     }
 
@@ -372,7 +536,8 @@ impl App {
     fn two_to_back(&mut self, mv: bool) {
         let Some(s) = self.two_active() else { return };
         let before = self.project.shapes().to_vec();
-        let msg = to_back(self.project.shapes_mut(), &mut self.ed.sel, &mut self.ed.seed, &s, mv, &self.tx);
+        let other = if view_side(&self.project) == "front" { "back" } else { "front" };
+        let msg = to_back(self.project.shapes_mut(), &mut self.ed.sel, &mut self.ed.seed, &s, mv, other, &self.tx);
         self.ed.record_since(&mut self.project, before);
         self.refresh(false);
         self.log(msg);
@@ -412,6 +577,7 @@ impl App {
     }
 
     pub(crate) fn two_window(&mut self, ctx: &egui::Context) {
+        self.two_ask_window(ctx);
         let Some(mut d) = self.st.models.two.take() else { return };
         let tx = &self.tx;
         let (mut line_before, dia_before) = (line_of(&d.cur), d.cur.pin_dia);
@@ -560,10 +726,12 @@ impl App {
             }
             on_change(&mut self.project, &mut d.cur, line_before, dia_before, ask);
             d.notes(ask, self.project.bed, &self.tx);
+            self.two_front_if_off();
             self.refresh(false);
         }
         if ok {
             apply_setup(&mut self.project, Some(&d.cur));
+            self.two_front_if_off();
             let c = &d.cur;
             let msg = if c.on {
                 let np = if c.pins_on { c.pins.len() } else { 0 };
@@ -578,6 +746,7 @@ impl App {
         if close || !open {
             // nicht übernommen: wie vorher
             apply_setup(&mut self.project, d.before.as_ref());
+            self.two_front_if_off();
             self.refresh(false);
             return;
         }
@@ -631,7 +800,7 @@ impl App {
             }
         }
         // welche Seite oben liegt
-        let label = self.tx.tv("two.canvasFront", &[("turn", turn_name(&self.tx, &s))]);
+        let label = self.tx.tv(if view_side(&self.project) == "back" { "two.canvasBack" } else { "two.canvasFront" }, &[("turn", turn_name(&self.tx, &s))]);
         let col = if light { Color32::from_rgb(0x5a, 0x4a, 0x2a) } else { Color32::from_rgb(0xe6, 0xc9, 0xa0) };
         p.text(scr(st.x, st.y) + egui::vec2(0.0, 16.0), egui::Align2::LEFT_BOTTOM, label, theme::font(12.0, theme::W::Semi), col);
     }
@@ -646,6 +815,101 @@ mod twins {
 
     fn norm(v: &[Value]) -> Value {
         js_roundtrip(Value::Array(v.to_vec()))
+    }
+
+    /// ZWILLING der Rückseiten-Ansicht: „Zur Maschine“ auf der Rückseite (G-Code mit Seite „back“), „durchfräsen“ dort und
+    /// die Statuszeile (tests/fixtures/two-back-twins.json aus native/tests/two-back-fixtures.ts)
+    #[test]
+    fn two_back_view_like_the_app() {
+        let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/two-back-twins.json")).expect("two-back-twins.json – node native/tests/two-back-fixtures.ts");
+        let cases: Vec<Value> = serde_json::from_str(&text).unwrap();
+        assert!(cases.len() >= 4);
+        for c in &cases {
+            let name = c["name"].as_str().unwrap();
+            let mut project = Project::parse(&c["project"].to_string()).ok().unwrap();
+            let file = project.to_text();
+            assert!(project.show_side(true), "{name}: shows the back");
+            let settings = Settings::from_map(c["settings"].as_object().unwrap().iter().map(|(k, v)| (k.clone(), v.as_str().unwrap().to_string())).collect());
+            crate::unitfld::load(&settings);
+            let tx = Texts::new(c["lang"].as_str().unwrap());
+            let made = crate::gcode::Job { project: &project, settings: &settings, tx: &tx, grbl: None }.make().unwrap_or_else(|_| panic!("{name}: refused"));
+            assert_eq!(made.gcode.as_deref(), c["gcode"].as_str(), "{name}: G-code of the back");
+            assert_eq!(json!(made.warnings), c["warnings"], "{name}: warnings");
+            if made.gcode.is_none() {
+                assert_eq!(made.none, c["none"].as_str().unwrap(), "{name}: no G-code");
+            }
+            let setup = bed_setup(&project).unwrap();
+            assert_eq!(status(&tx, Some(&setup), project.shapes(), true), c["status"].as_str().unwrap(), "{name}: status");
+            // durchfräsen auf der Rückseite (Ask wie Ask::of mit der gezeigten Rückseite)
+            let (lib, active, bed_all) = crate::gcode::Job { project: &project, settings: &settings, tx: &tx, grbl: None }.tool_library();
+            let shown: Vec<Value> = bed_all.iter().filter(|s| !is_back(s)).cloned().collect();
+            let mut ask = Ask::new(crate::gcodesteps::back_shapes(&bed_all), shown.clone(), project.bed, lib, active);
+            ask.side = "back";
+            let ids: Vec<&str> = c["through"].as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
+            let mut sel: Vec<Value> = shown.iter().filter(|x| ids.contains(&x["id"].as_str().unwrap_or(""))).cloned().collect();
+            let n = set_through(&ask, &setup, &mut sel);
+            assert_eq!(n as u64, c["thr"]["n"].as_u64().unwrap(), "{name}: through count");
+            let depths: Vec<Value> = sel.iter().map(|x| x["millingDepth"].clone()).collect();
+            assert_eq!(js_roundtrip(json!(depths)), c["thr"]["depths"], "{name}: through depths");
+            // gespeichert wird wie in der App, egal welche Seite gerade gezeigt wird
+            let strip = |t: &str| {
+                let mut v: Value = serde_json::from_str(t).unwrap();
+                v.as_object_mut().unwrap().remove("saved");
+                v
+            };
+            assert_eq!(strip(&project.to_text()), strip(&file), "{name}: saved like the app");
+            assert!(project.show_side(false));
+            assert_eq!(strip(&project.to_text()), strip(&file), "{name}: back to the front");
+        }
+    }
+
+    /// Rückseite zeigen, dort bearbeiten, umlegen, rückgängig: die Seiten bleiben richtig (Datei wie in der App)
+    #[test]
+    fn back_view_edits_undo_and_move_to_front() {
+        let file = json!({"format": "cnc-craft-project", "version": 1, "bed": {"w": 300, "h": 200}, "machineMode": "mill",
+            "shapes": [{"id": "f1", "type": "circle", "x": 100, "y": 100, "w": 10, "h": 10, "rotation": 0},
+                       {"id": "b1", "type": "circle", "x": 200, "y": 100, "w": 10, "h": 10, "rotation": 0, "side": "back"}],
+            "beds": [{"name": "", "done": false, "n": 2, "mode": "mill", "twoSided": {"on": true, "flip": "lr", "stock": {"x": 20, "y": 20, "w": 200, "h": 140},
+                "thickness": 18, "pinsOn": false, "pins": []}}], "activeBed": 0});
+        let mut p = Project::parse(&file.to_string()).ok().unwrap();
+        let mut ed = crate::edit::Editor::new(7);
+        assert!(p.show_side(true));
+        // gezeigt: b1 ohne „side“, f1 verdeckt
+        assert_eq!(p.shapes().iter().filter(|s| !is_back(s)).map(|s| s["id"].as_str().unwrap()).collect::<Vec<_>>(), vec!["b1"]);
+        assert_eq!(p.file_order(0)[0].get("side"), None);
+        assert_eq!(p.file_order(0)[1]["side"], "back");
+        // b1 auf der Rückseite verschieben (ein Schritt), dann auf die Vorderseite verschieben
+        ed.change(&mut p, |l, _, _| l[1]["x"] = json!(210));
+        let s = bed_setup(&p).unwrap();
+        let tx = Texts::new("en");
+        let mut sel: std::collections::BTreeSet<usize> = [1].into();
+        let mut seed = 3;
+        let before = p.shapes().to_vec();
+        let msg = to_back(p.shapes_mut(), &mut sel, &mut seed, &s, true, "front", &tx);
+        ed.record_since(&mut p, before);
+        assert_eq!(msg, tx.tv("two.moved", &[("n", "1".into()), ("side", tx.t("two.front"))]));
+        let saved: Value = serde_json::from_str(&p.to_text()).unwrap();
+        // beide Formen jetzt auf der Vorderseite, b1 gespiegelt an der Wendelinie (X = 120 mm → 240 px): 480 − 210
+        let list = saved["shapes"].as_array().unwrap();
+        assert!(list.iter().all(|x| x.get("side").is_none()), "{list:?}");
+        assert_eq!(list[1]["x"].as_f64(), Some(270.0));
+        assert!(saved["beds"][0].get("__nativeBackShown").is_none());
+        // zur Vorderseite: dort liegen jetzt beide
+        assert!(p.show_side(false));
+        assert_eq!(p.shapes().iter().filter(|s| !is_back(s)).count(), 2);
+        // Rückgängig bringt die Ansicht des Schritts mit (Rückseite) und die Formen von damals
+        assert!(ed.undo(&mut p));
+        assert!(p.back_shown(0));
+        let saved: Value = serde_json::from_str(&p.to_text()).unwrap();
+        assert_eq!(saved["shapes"][1]["side"], "back");
+        assert_eq!(saved["shapes"][1]["x"].as_f64(), Some(210.0));
+        assert!(ed.undo(&mut p));
+        let saved: Value = serde_json::from_str(&p.to_text()).unwrap();
+        assert_eq!(saved["shapes"][1]["x"].as_f64(), Some(200.0));
+        // neu geöffnet: immer die Vorderseite
+        let again = Project::parse(&p.to_text()).ok().unwrap();
+        assert!(!again.back_shown(0));
+        assert_eq!(again.shapes().iter().filter(|s| !is_back(s)).count(), 1);
     }
 
     /// ZWILLING: Einrichten, Statuszeile, Warnungen, Spiegeln, Umlegen, durchfräsen und Verschieben wie die App
@@ -668,7 +932,7 @@ mod twins {
             let first = first_setup(&front, project.bed, &ask);
             assert_eq!(js_roundtrip(serde_json::to_value(&first).unwrap()), c["first"], "{name}: first setup");
             let setup = bed_setup(&project);
-            assert_eq!(status(&tx, setup.as_ref(), project.shapes()), c["status"].as_str().unwrap(), "{name}: status");
+            assert_eq!(status(&tx, setup.as_ref(), project.shapes(), false), c["status"].as_str().unwrap(), "{name}: status");
             let on = setup.as_ref().filter(|s| s.on);
             let warn = on.map(|s| ask.warnings(s, &tx)).unwrap_or_default();
             // LOOSE (gemessen, nur dieser Fall): in Zoll stellt t() der App „{d} mm“ in Warnungen auf Zoll um (unitTemplate in
@@ -709,7 +973,7 @@ mod twins {
                     let mut sel: std::collections::BTreeSet<usize> = (0..list.len()).filter(|&i| !is_back(&list[i]) && mv.iter().any(|p| list[i]["id"] == json!(p))).collect();
                     let n_before = list.len();
                     let mut seed = 1;
-                    let log = to_back(&mut list, &mut sel, &mut seed, on, true, &tx);
+                    let log = to_back(&mut list, &mut sel, &mut seed, on, true, "back", &tx);
                     let want = &c["moved"];
                     assert_eq!(log, want["log"].as_str().unwrap(), "{name}: move message");
                     if want.get("front").is_some() {

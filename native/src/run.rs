@@ -941,6 +941,18 @@ impl Runner {
             }
             Err(e) => return vec![tx.tv("res.refused", &[("e", e)])],
         };
+        // Höhenkarte (hmap.rs): Z an die gemessene Oberfläche – geprüft wird, was gesendet wird
+        let send = match crate::hmap::for_start_now(&send, &job.mode, link.is_grbl(), tx) {
+            Ok(Some(c)) => {
+                out.extend(c.said);
+                c.lines
+            }
+            Ok(None) => send,
+            Err(e) => {
+                out.push(e);
+                return out;
+            }
+        };
         // Maschinengrenzen nur bei GRBL (limitsAllowStart der App gibt sonst true)
         match if link.is_grbl() { limits(&send, &Here::of(link), tx) } else { Verdict::Go } {
             Verdict::Refuse(l) => {
@@ -999,6 +1011,12 @@ impl Runner {
             Ok(r) => r,
             Err(e) => return vec![tx.tv("res.refused", &[("e", e)])],
         };
+        // Höhenkarte (hmap.rs): dasselbe wie vor der Liste; gesendet wird das Umgerechnete
+        let (r, compensated) = match crate::hmap::for_start_now(&r.send, &job.mode, link.is_grbl(), tx) {
+            Ok(Some(c)) => (Resumed { origin: c.origin.iter().map(|&i| r.origin.get(i).copied().unwrap_or(job.lines.len())).collect(), send: c.lines, pre: r.pre }, true),
+            Ok(None) => (r, false),
+            Err(e) => return vec![e],
+        };
         if link.is_grbl() {
             if let Verdict::Refuse(l) = limits(&r.send, &Here::of(link), tx) {
                 return l;
@@ -1012,7 +1030,7 @@ impl Runner {
         if to != crate::sdcard::To::Machine {
             return self.card_fire(link, to, job_id, &r.send, tx);
         }
-        let origin = (from > 0 || job.origin.is_some()).then(|| r.origin.clone());
+        let origin = (from > 0 || job.origin.is_some() || compensated).then(|| r.origin.clone());
         match link.start_job(r.send) {
             Ok(n) => {
                 self.started = Some(job_id);

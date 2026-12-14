@@ -65,6 +65,13 @@ impl Project {
         let bed = [dim("w"), dim("h")];
         let all = data["shapes"].as_array().cloned().unwrap_or_default();
         let (beds, active, split) = split_beds(&data, all);
+        let mut data = data;
+        // geöffnet wird immer mit Blick auf die Vorderseite (load_beds)
+        if let Some(Value::Array(list)) = data.get_mut("beds") {
+            for b in list.iter_mut().filter_map(Value::as_object_mut) {
+                b.shift_remove(BACK_SHOWN);
+            }
+        }
         Ok(Project { bed, data, beds, active, split })
     }
 
@@ -194,6 +201,11 @@ impl Project {
         }
         moved.reverse();
         let n = moved.len();
+        // Zweiseitig: die Teile bleiben auf ihrer Seite. Zeigt das Ziel die andere Seite, kommen sie in seine verdeckte Liste
+        let two_on = self.bed_entry(target).and_then(|b| b.get("twoSided")).and_then(|t| t.get("on")) == Some(&Value::Bool(true));
+        if two_on && self.back_shown(target) != self.back_shown(self.active) {
+            flip_sides(&mut moved);
+        }
         self.beds[target].extend(moved);
         if let Some(o) = self.bed_entry_mut(target) {
             o.insert("done".into(), false.into());
@@ -274,8 +286,14 @@ impl Project {
     /// Text zum Speichern
     pub fn to_text(&self) -> String {
         let mut d = self.data.clone();
-        let all: Vec<Value> = self.beds.iter().flatten().cloned().collect();
+        // Zweiseitig: ein Bett, das gerade die Rückseite zeigt, wird wie in der App gespeichert (Rückseite = side "back")
+        let all: Vec<Value> = (0..self.beds.len()).flat_map(|i| self.file_order(i)).collect();
         d.insert("shapes".into(), Value::Array(all));
+        if let Some(Value::Array(list)) = d.get_mut("beds") {
+            for b in list.iter_mut().filter_map(Value::as_object_mut) {
+                b.shift_remove(BACK_SHOWN);
+            }
+        }
         if self.split {
             if let Some(Value::Array(list)) = d.get_mut("beds") {
                 for (i, b) in list.iter_mut().enumerate() {
@@ -296,6 +314,58 @@ impl Project {
     }
 }
 
+/// Merker am Bett (nur im Speicher, nie in der Datei): das Bett zeigt gerade die Rückseite (bed.back in src-ui/bedst.rs)
+const BACK_SHOWN: &str = "__nativeBackShown";
+
+impl Project {
+    /// Zeigt das Bett gerade die Rückseite? (view_side in src-ui/bedst.rs; nur mit eingeschaltetem Zweiseitig-Fräsen)
+    pub fn back_shown(&self, i: usize) -> bool {
+        self.bed_entry(i).and_then(|b| b.get(BACK_SHOWN)) == Some(&Value::Bool(true))
+    }
+
+    /// Merker setzen, ohne die Formen anzufassen (Rückgängig: der Schritt bringt seine Formen mit)
+    pub fn set_back_flag(&mut self, i: usize, back: bool) {
+        if back != self.back_shown(i) {
+            self.set_bed_field(i, BACK_SHOWN, back.then_some(Value::Bool(true)));
+        }
+    }
+
+    /// Seite des aktiven Bettes zeigen (show_side): gezeigte und verdeckte Formen tauschen. Im Speicher trägt immer die
+    /// verdeckte Seite `side: "back"` – so arbeiten Zeichnen, Auswahl und G-Code stets mit der gezeigten Seite.
+    pub fn show_side(&mut self, back: bool) -> bool {
+        let i = self.active;
+        if back == self.back_shown(i) {
+            return false;
+        }
+        flip_sides(&mut self.beds[i]);
+        self.set_back_flag(i, back);
+        true
+    }
+
+    /// Formen eines Bettes in der Reihenfolge und Kennzeichnung der Datei (Rückseite = side "back")
+    pub fn file_order(&self, i: usize) -> Vec<Value> {
+        let mut l = self.beds[i].clone();
+        if self.back_shown(i) {
+            flip_sides(&mut l);
+        }
+        l
+    }
+}
+
+/// Gezeigte und verdeckte Seite tauschen: wer `side: "back"` trägt, verliert es, alle anderen bekommen es
+pub fn flip_sides(list: &mut [Value]) {
+    for s in list.iter_mut() {
+        if let Some(o) = s.as_object_mut() {
+            if o.get("side").and_then(Value::as_str) == Some("back") {
+                o.shift_remove("side");
+            } else {
+                o.insert("side".into(), "back".into());
+            }
+        }
+    }
+}
+
+/// Liegt die Form auf der verdeckten Seite? (ohne Rückseiten-Ansicht: auf der Rückseite)
 pub fn is_back(s: &Value) -> bool {
     s.get("side").and_then(|v| v.as_str()) == Some("back")
 }
@@ -437,7 +507,7 @@ pub fn keep_zones(shapes: &[Value]) -> Vec<Zone> {
 }
 
 /// Zeit wie Date.toISOString() (UTC, Millisekunden)
-fn now_iso() -> String {
+pub(crate) fn now_iso() -> String {
     let d = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
     let (secs, ms) = (d.as_secs() as i64, d.subsec_millis());
     let (days, rem) = (secs.div_euclid(86_400), secs.rem_euclid(86_400));
