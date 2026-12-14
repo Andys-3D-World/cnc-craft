@@ -808,12 +808,12 @@ impl App {
         give(p);
     }
 
-    /// Mit Auswahl (nach den Eigenschaften): Werkzeug, Bahn-Korrektur und Fräs-Werte bzw. die Plasma-Knöpfe
+    /// Mit Auswahl (nach den Eigenschaften): Werkzeug, Bahn-Korrektur und Fräs-Werte bzw. die Plasma-Knöpfe.
+    /// Drehbank und Schneideplotter: wie in der App nichts weiter (toolPicker/millParams nur Fräse, Bahn-Knöpfe nur
+    /// Fräse und Plasma) – ihr Bereich (Drehteil bzw. Stift der Auswahl) steht oben im Reiter (plotwin.rs bed_panels)
     pub(crate) fn rp_object_cam(&mut self, ui: &mut egui::Ui) {
         let mode = self.project.bed_mode(self.project.active).to_string();
         if mode != "mill" && mode != "plasma" && mode != "laser" {
-            ui.add_space(8.0);
-            self.note_box(ui, &self.tx.t("nat.notYet"));
             return;
         }
         let mut p = take();
@@ -935,11 +935,11 @@ impl App {
         let modes: Vec<String> = self.rp_selected().iter().map(|s| s.get("millingMode").and_then(Value::as_str).unwrap_or("").to_string()).collect();
         let same = modes.first().filter(|m| modes.iter().all(|x| x == *m)).cloned();
         // Plasma: nur außen, innen, Mitte, Tasche (only-mill in der App)
-        let list: Vec<(&str, &str, &str, &str, bool)> = crate::shell::PATH_MODES
+        let list: Vec<(&str, &str, &str, &str)> = crate::shell::PATH_MODES
             .iter()
             .take(if mill { 7 } else { 4 })
-            .map(|(v, k, t, i)| (*v, *k, *t, *i, true))
-            .chain(mill.then_some(("inlay", "rp.inlay", "rp.inlayTip", "puzzle", true)))
+            .copied()
+            .chain(mill.then_some(("inlay", "rp.inlay", "rp.inlayTip", "puzzle")))
             .collect();
         let cols = 4;
         let gap = 4.0;
@@ -948,18 +948,16 @@ impl App {
         for chunk in list.chunks(cols) {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = gap;
-                for (val, key, tip, icon, enabled) in chunk {
-                    let on = *enabled && same.as_deref() == Some(*val);
-                    let (rect, resp) = ui.allocate_exact_size(vec2(bw, 40.0), if *enabled { Sense::click() } else { Sense::hover() });
+                for (val, key, tip, icon) in chunk {
+                    let on = same.as_deref() == Some(*val);
+                    let (rect, resp) = ui.allocate_exact_size(vec2(bw, 40.0), Sense::click());
                     let p = ui.painter();
-                    let a = if *enabled { 1.0 } else { 0.38 };
-                    p.rect_filled(rect, 7, if on { ACCENT_GLOW } else if resp.hovered() && *enabled { BG_PANEL2 } else { BG_INPUT });
-                    p.rect_stroke(rect, 7, Stroke::new(1.0, if on { ACCENT } else { BORDER.gamma_multiply(a) }), StrokeKind::Inside);
-                    let fg = if on { TEXT } else { MUTED.gamma_multiply(a) };
+                    p.rect_filled(rect, 7, if on { ACCENT_GLOW } else if resp.hovered() { BG_PANEL2 } else { BG_INPUT });
+                    p.rect_stroke(rect, 7, Stroke::new(1.0, if on { ACCENT } else { BORDER }), StrokeKind::Inside);
+                    let fg = if on { TEXT } else { MUTED };
                     self.icons.paint(ui.ctx(), p, icon, Rect::from_center_size(pos2(rect.center().x, rect.min.y + 13.0), Vec2::splat(13.0)), fg);
                     p.text(pos2(rect.center().x, rect.min.y + 29.0), Align2::CENTER_CENTER, self.tx.t(key), theme::font(9.3, W::Semi), fg);
-                    let t = if *enabled { self.tx.t(tip) } else { format!("{}\n\n{}", self.tx.t(tip), self.tx.t("nat.notYet")) };
-                    if resp.on_hover_text(t).clicked() && *enabled {
+                    if resp.on_hover_text(self.tx.t(tip)).clicked() {
                         set_mode = Some(button_of(val).to_string());
                     }
                 }
