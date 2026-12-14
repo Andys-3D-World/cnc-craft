@@ -707,6 +707,10 @@ impl App {
                     if ui.add_enabled(connected && !busy, egui::Button::new(RichText::new(tx.t("sp.rst.btn")).color(DANGER))).on_hover_text(tx.t("sp.rst.tip")).clicked() {
                         act = Some("factory");
                     }
+                    // WLAN einrichten (in der App: 📶 im Verbinden-Bereich, connw.rs sync_wifi_btn)
+                    if ui.add_enabled(connected && !busy, egui::Button::new(tx.t("wifi.title"))).on_hover_text(tx.t("wifi.btnTip")).clicked() {
+                        act = Some("wifi");
+                    }
                 });
                 let fw_ver = format!("{fw} {ver}").trim().to_string();
                 let status = if connected {
@@ -844,6 +848,7 @@ impl App {
                 self.sp_backup();
             }
             Some("restore") => self.sp_restore(),
+            Some("wifi") => self.wifi_open(),
             Some("factory") => {
                 if !self.sp_free() {
                     self.log(self.tx.t("m.why.job running"));

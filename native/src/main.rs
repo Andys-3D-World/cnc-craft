@@ -687,6 +687,8 @@ mod setuptab;
 mod setpage;
 // Seite „Board flashen“ (flashpw.rs/flashw.rs/flinsp.rs + Befehle flash_firmware/flash_zip aus lib.rs)
 mod flashpage;
+// Fenster „WLAN einrichten“ (wifih.rs + wifiplan.rs)
+mod wifipage;
 mod wiredraw;
 mod natstore;
 mod project;
@@ -859,6 +861,7 @@ struct App {
     /// Paket B6: Seite „Einstellungen ($$)“ (setpage.rs)
     sp: setpage::SetPage,
     fl: flashpage::FlashPage,
+    wf: wifipage::WifiPage,
 }
 
 impl App {
@@ -922,6 +925,7 @@ impl App {
             b3: Default::default(),
             sp: Default::default(),
             fl: Default::default(),
+            wf: Default::default(),
         };
         app.dt_init();
         app.prog_load();
@@ -1185,6 +1189,8 @@ impl eframe::App for App {
         self.macro_poll(&ctx);
         self.sp_poll(&ctx);
         self.fl_poll(&ctx);
+        self.wf_poll(&ctx);
+        self.wifi_window(&ctx);
         if let Some(c) = frame.info().cpu_usage {
             self.frame_ms = self.frame_ms * 0.8 + c * 1000.0 * 0.2;
         }
