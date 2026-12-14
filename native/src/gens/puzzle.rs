@@ -1,6 +1,9 @@
 //! PUZZLE – Felder und Vorgaben wie src-ui/pz.rs + gens5.rs (pz_def, pz_load, pz_insert), Rechnung `puzzle()` aus
-//! src-tauri/src/puzzle.rs. Ohne Bild und ohne „über die Auswahl“ (beides braucht Bild-Import und Auswahl der App).
-use super::{num, pick, random_seed, take_enum, take_num_clamped, Ctx, Generator, Layout, Line, Out, Part, XY};
+//! src-tauri/src/puzzle.rs. Mit Bild wie die App: „Bild laden …“, Höhe nach dem Seitenverhältnis, Bild auf die Füll-Ebene,
+//! „Nur im Puzzle gravieren“ = Puzzle-Umriss als Maske (pz_insert in src-ui/gens5.rs); beim Bearbeiten kommt das Bild des
+//! alten Laufs wieder (editImages). Ohne „über die Auswahl“ (braucht die Auswahl beim Öffnen).
+use super::birth_letter::Pic;
+use super::{num, pick, random_seed, take_enum, take_num_clamped, Ctx, Generator, ImgPlace, Layout, Line, Out, Part, XY};
 use crate::jsmath::{js_num, to_fixed};
 use crate::puzzle::{puzzle, PuzzleOptions};
 use eframe::egui;
@@ -10,6 +13,13 @@ const SHAPES: [&str; 4] = ["rect", "rounded", "oval", "heart"];
 
 pub struct Puzzle {
     o: PuzzleOptions,
+    /// geladenes Bild (pz.load)
+    pic: Option<Pic>,
+    /// Bild nur im Puzzle gravieren (Maske)
+    clip: bool,
+    /// gespeichert wie die App, hier ohne Auswahl ohne Wirkung
+    over: bool,
+    pic_fail: bool,
 }
 
 /// Vorgaben wie pz_def
@@ -19,7 +29,7 @@ fn defaults() -> PuzzleOptions {
 
 impl Default for Puzzle {
     fn default() -> Self {
-        Puzzle { o: defaults() }
+        Puzzle { o: defaults(), pic: None, clip: true, over: true, pic_fail: false }
     }
 }
 
@@ -27,7 +37,48 @@ fn pts(v: &Value) -> Vec<XY> {
     v.as_array().into_iter().flatten().map(|q| [q[0].as_f64().unwrap_or(f64::NAN), q[1].as_f64().unwrap_or(f64::NAN)]).collect()
 }
 
+impl Puzzle {
+    /// Werte zum Rechnen: mit Bild Höhe genau nach dem Seitenverhältnis (place() in src-ui/pz.rs)
+    fn opts(&self) -> PuzzleOptions {
+        let mut p = self.o.clone();
+        if let Some(pic) = &self.pic {
+            p.h = p.w * pic.ratio;
+        }
+        p
+    }
+
+    fn pick_picture(&mut self) {
+        let exts: Vec<String> = crate::import::dialog_exts(&["png", "jpg", "jpeg", "bmp", "gif", "webp"]);
+        let list: Vec<&str> = exts.iter().map(String::as_str).collect();
+        let Some(p) = rfd::FileDialog::new().add_filter("", &list).pick_file() else { return };
+        let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+        let ok = std::fs::metadata(&p).map(|m| m.len() <= crate::import::MAX_FILE).unwrap_or(false);
+        match ok.then(|| std::fs::read(&p).ok()).flatten().and_then(|b| Pic::read(&name, &b)) {
+            Some(pic) => {
+                self.pic = Some(pic);
+                self.pic_fail = false;
+            }
+            None => self.pic_fail = true,
+        }
+    }
+}
+
 impl Generator for Puzzle {
+    /// puzzle_gen_open: das erste Bild des alten Laufs (editImages()[0])
+    fn edit_images(&mut self, pics: &[(String, Vec<u8>)]) {
+        self.pic = pics.first().and_then(|(n, b)| Pic::read(n, b));
+        self.pic_fail = false;
+    }
+    fn images(&self) -> Vec<ImgPlace> {
+        let Some(pic) = &self.pic else { return vec![] };
+        let p = self.opts();
+        let mask = self.clip.then(|| pts(&puzzle(&p)["outline"]));
+        vec![ImgPlace { part: 0, name: pic.name.clone(), pic: pic.pic.clone(), w: p.w, x: 0.0, y: 0.0, mask }]
+    }
+    fn mark_rule(&self) -> super::MarkRule {
+        // Linien auf die Schnitt-Ebene, das Bild auf die erste Füll-Ebene (fill_layer in gens5.rs)
+        super::MarkRule::Cut
+    }
     fn look(&self, _c: &Ctx, _out: &Out) -> super::look::Look {
         // wie pz.rs der App: Umriss als Platte, Teile dunkel
         use super::look::*;
@@ -52,6 +103,8 @@ impl Generator for Puzzle {
     }
     fn reset(&mut self) {
         self.o = defaults();
+        self.clip = true;
+        self.over = true;
     }
     fn load(&mut self, saved: &str) {
         let Ok(s) = serde_json::from_str::<Value>(saved) else { return };
@@ -67,15 +120,58 @@ impl Generator for Puzzle {
         take_num_clamped(&s, "jitter", &mut o.jitter, 0.0, 100.0, false);
         take_num_clamped(&s, "seed", &mut o.seed, 0.0, f64::MAX, false);
         take_enum(&s, "shape", &mut o.shape, &SHAPES);
+        if let Some(b) = s.get("over").and_then(Value::as_bool) {
+            self.over = b;
+        }
+        if let Some(b) = s.get("clip").and_then(Value::as_bool) {
+            self.clip = b;
+        }
     }
     fn save(&self) -> String {
         let o = &self.o;
-        json!({ "w": o.w, "h": o.h, "cols": o.cols, "rows": o.rows, "shape": o.shape, "tab": o.tab, "jitter": o.jitter, "seed": o.seed }).to_string()
+        let h = if self.pic.is_some() { self.opts().h } else { o.h };
+        json!({ "w": o.w, "h": h, "cols": o.cols, "rows": o.rows, "shape": o.shape, "tab": o.tab, "jitter": o.jitter, "seed": o.seed, "over": self.over, "clip": self.clip }).to_string()
+    }
+    fn cache_key(&self) -> String {
+        format!("{}|{}", self.save(), self.pic.as_ref().map_or(String::new(), |p| format!("{}:{}", p.name, p.ratio)))
     }
     fn fields(&mut self, ui: &mut egui::Ui, c: &Ctx) {
-        let (tx, o) = (c.tx, &mut self.o);
+        let tx = c.tx;
+        ui.label("");
+        if ui.button(tx.t("pz.load")).clicked() {
+            self.pick_picture();
+        }
+        ui.end_row();
+        if let Some(p) = &self.pic {
+            ui.label("");
+            ui.label(egui::RichText::new(&p.name).color(crate::theme::MUTED));
+            ui.end_row();
+        }
+        if self.pic_fail {
+            ui.label("");
+            ui.label(egui::RichText::new(tx.t("pz.loadFail")).color(crate::theme::WARNING));
+            ui.end_row();
+        }
+        if self.pic.is_some() {
+            ui.label(tx.t("pz.clip")).on_hover_text(tx.t("pz.clipTip"));
+            ui.checkbox(&mut self.clip, "");
+            ui.end_row();
+        }
+        let ratio = self.pic.as_ref().map(|p| p.ratio);
+        let o = &mut self.o;
         num(ui, tx.t("pz.w"), &mut o.w, 10.0, 5000.0, 1.0, "mm");
-        num(ui, tx.t("pz.h"), &mut o.h, 10.0, 5000.0, 1.0, "mm");
+        match ratio {
+            // Höhe folgt dem Bild (gerundet angezeigt wie das Feld der App)
+            Some(r) => {
+                o.h = (o.w * r * 10.0).round() / 10.0;
+                ui.label(tx.t("pz.h"));
+                ui.add_enabled(false, egui::DragValue::new(&mut o.h).suffix(" mm"));
+                ui.end_row();
+            }
+            None => {
+                num(ui, tx.t("pz.h"), &mut o.h, 10.0, 5000.0, 1.0, "mm");
+            }
+        }
         pick(ui, tx, "pz-shape", tx.t("pz.shape"), &mut o.shape, &SHAPES, "pz.shape.");
         num(ui, tx.t("pz.cols"), &mut o.cols, 1.0, 60.0, 1.0, "");
         num(ui, tx.t("pz.rows"), &mut o.rows, 1.0, 60.0, 1.0, "");
@@ -90,7 +186,9 @@ impl Generator for Puzzle {
         ui.end_row();
     }
     fn build(&self, c: &Ctx) -> Out {
-        let (tx, o) = (c.tx, &self.o);
+        let tx = c.tx;
+        let p = self.opts();
+        let o = &p;
         let r = puzzle(o);
         // erst der Umriss, dann die Schnittlinien, alle „auf der Linie“ (pz_insert)
         let mut lines = vec![Line::closed(pts(&r["outline"]), "on-line")];
@@ -106,7 +204,7 @@ impl Generator for Puzzle {
                 tx.t("pz.hint"),
             ],
             warn: Vec::new(),
-            done: tx.tv("pz.done", &[("n", n)]),
+            done: tx.tv(if self.pic.is_some() && self.clip { "pz.doneClip" } else { "pz.done" }, &[("n", n)]),
         }
     }
 }
@@ -140,5 +238,39 @@ mod tests {
         let mut g = Puzzle::default();
         g.load(r#"{"w":1,"cols":2.6,"tab":500,"shape":"star"}"#);
         assert_eq!((g.o.w, g.o.cols, g.o.tab, g.o.shape.as_str()), (10.0, 3.0, 140.0, "rect"));
+    }
+
+    /// Bild wie pz_insert: Höhe nach dem Seitenverhältnis, Bild zuerst auf die Füll-Ebene, Maske = Puzzle-Umriss in
+    /// Bild-Anteilen; ohne „Nur im Puzzle“ keine Maske; beim Bearbeiten kommt das Bild zurück
+    #[test]
+    fn picture_like_pz_insert() {
+        let tx = Texts::new("en");
+        let c = Ctx { tx: &tx, bed: [400.0, 300.0], mode: "laser", tool_d: None };
+        let svg = br#"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><rect width="40" height="20" fill="black"/></svg>"#;
+        let mut g = Puzzle::default();
+        g.edit_images(&[("foto.svg".into(), svg.to_vec())]);
+        assert_eq!(g.opts().h, 100.0);
+        let out = g.build(&c);
+        assert_eq!(out.layout, Layout::Offset([100.0, 100.0]));
+        assert!(out.done.contains("inside"), "{}", out.done);
+        let imgs = g.images();
+        let mut seed = 9;
+        let lay = super::super::Lay { cut: Some("cut"), mark: Some("cut"), eng: Some("cut") };
+        let (shapes, sources) = super::super::place_all(&out, &imgs, c.bed, lay, Some("fill"), "puzzle", &mut seed);
+        assert_eq!(sources.len(), 1);
+        assert_eq!((shapes[0]["type"].as_str(), shapes[0]["laserLayerId"].as_str()), (Some("image"), Some("fill")));
+        assert!(shapes[1..].iter().all(|s| s["laserLayerId"] == "cut" && s["millingMode"] == "on-line"));
+        let mask = shapes[0]["img"]["mask"][0].as_array().unwrap();
+        assert!(mask.len() > 3);
+        for q in mask {
+            let (u, v) = (q["u"].as_f64().unwrap(), q["v"].as_f64().unwrap());
+            assert!((-1e-6..=1.0 + 1e-6).contains(&u) && (-1e-6..=1.0 + 1e-6).contains(&v), "{q}");
+        }
+        g.clip = false;
+        let (shapes, _) = super::super::place_all(&g.build(&c), &g.images(), c.bed, lay, Some("fill"), "puzzle", &mut seed);
+        assert!(shapes[0]["img"].get("mask").is_none());
+        assert!(g.save().contains("\"clip\":false"));
+        g.edit_images(&[]);
+        assert!(g.images().is_empty());
     }
 }
