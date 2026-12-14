@@ -10,9 +10,8 @@
 //! ein Stopp, Reset oder Trennen beendet die Reihe (send_and_wait gibt dann -2 zurück, danach geht nichts mehr hinaus).
 //! WLAN-Passwörter ($52/$54, grblHAL $75/$77) stehen nur verdeckt im Feld; geschrieben werden sie wie in der App.
 //!
-//! Anders als die App: grblHAL-Beschreibungen ($EG/$ES/$ESG) und die Board-Info ($I) lädt das Probestück nicht – grblHAL-
-//! Werte stehen dann wie in der App vor dem Laden unter „Weitere Werte“ (Hinweis nat.sp.halNo). Schreiben geht nur ohne Job
-//! (die App erlaubt es auch bei pausiertem Job).
+//! grblHAL-Beschreibungen ($EG/$ES/$ESG) und die Karte „Board-Info“ ($I): sphal.rs. Anders als die App: Schreiben geht
+//! nur ohne Job (die App erlaubt es auch bei pausiertem Job).
 use crate::lathewin::parse_float;
 use crate::probeio::Pio;
 use crate::texts::Texts;
@@ -322,6 +321,8 @@ pub enum Done {
     Wizard { wrote: Vec<(String, String)> },
     /// Rechner-Fahrt geschickt
     Move,
+    /// grblHAL-Antworten auf $EG/$ES/$ESG
+    Hal(Vec<String>),
 }
 
 fn err_of(tx: &Texts, code: i64) -> String {
@@ -461,6 +462,9 @@ pub struct SetPage {
     auto_read: Option<Instant>,
     auto_read_at: Option<Instant>,
     was_connected: bool,
+    /// grblHAL-Beschreibungen (einmal je Verbindung geholt)
+    pub hal: Option<crate::sphal::HalData>,
+    hal_tried: bool,
 }
 impl Default for SetPage {
     fn default() -> Self {
@@ -477,6 +481,8 @@ impl Default for SetPage {
             auto_read: None,
             auto_read_at: None,
             was_connected: false,
+            hal: None,
+            hal_tried: false,
         }
     }
 }
@@ -487,7 +493,7 @@ impl SetPage {
 }
 
 /// ein gezeichnetes Feld meldet: (Art, Wert, Haken, Bit)
-struct Change(String, String, bool, u32);
+pub(crate) struct Change(pub(crate) String, pub(crate) String, pub(crate) bool, pub(crate) u32);
 
 impl App {
     /// Hand-Befehle erlaubt? Nur ohne Job und ohne anderen Ablauf
@@ -537,8 +543,16 @@ impl App {
             // getrennt: Änderungen gehörten zur alten Verbindung
             self.sp.edits.clear();
             self.sp.bufs.clear();
+            (self.sp.hal, self.sp.hal_tried) = (None, false);
         }
         self.sp.was_connected = connected;
+        // grblHAL ohne Beschreibungen: einmal selbst nachladen (auto_load_hal; nur Idle/Alarm, nicht bei der Referenzfahrt)
+        let state = self.link.watch.snap().state;
+        let ready = (state.is_empty() || state == "Idle" || state == "Alarm") && self.link.home_state() != crate::mach::Home::Pending;
+        if self.sp_fw().0 == "grblHAL" && !self.sp.hal_tried && self.sp.hal.is_none() && !self.link.settings.is_empty() && ready && self.sp_free() {
+            self.sp.hal_tried = true;
+            self.sp_spawn(|io, _, _| Done::Hal(crate::sphal::run_hal(io)));
+        }
         // neu gemeldet (Verbinden, Reset): nach 0,7 s lesen, höchstens alle 5 s (welcome in settingsh.rs)
         if self.link.welcomes != self.sp.welcomes {
             self.sp.welcomes = self.link.welcomes;
@@ -608,6 +622,14 @@ impl App {
                 }
             }
             Done::Move => {}
+            Done::Hal(lines) => {
+                let h = crate::sphal::HalData::from_lines(&lines);
+                let n = h.settings.len();
+                self.log(if n > 0 { self.tx.tv("sp.hal.loaded", &[("n", n.to_string())]) } else { self.tx.t("sp.hal.failed") });
+                if n > 0 {
+                    self.sp.hal = Some(h);
+                }
+            }
         }
     }
 
@@ -728,7 +750,11 @@ impl App {
                 }
                 let v = View { settings: &self.link.settings, edits: &self.sp.edits, fw: &fw };
                 if v.is_hal() && have {
-                    ui.label(RichText::new(tx.t("nat.sp.halNo")).color(WARNING));
+                    let loaded = self.sp.hal.as_ref().is_some_and(|h| h.loaded());
+                    ui.label(RichText::new(tx.t(if loaded { "sp.hal.note" } else { "sp.hal.notLoaded" })).color(if loaded { MUTED } else { WARNING }));
+                }
+                if connected {
+                    crate::sphal::board_card(ui, &tx, &self.link.info, &fw_ver);
                 }
                 ui.add_space(6.0);
                 if !have {
@@ -806,7 +832,9 @@ impl App {
                     });
                 }
                 let others = v.others();
-                if !others.is_empty() {
+                if let Some(h) = self.sp.hal.as_ref().filter(|h| v.is_hal() && h.loaded()) {
+                    changes.extend(crate::sphal::hal_sections(ui, &tx, &v, &mut self.sp.bufs, h, &others));
+                } else if !others.is_empty() {
                     let title = format!("{} ({})", tx.t("sp.group.other"), others.len());
                     card(ui, &title, |ui| {
                         ui.label(RichText::new(tx.tv("sp.otherDesc", &[("fw", if fw.is_empty() { "?".into() } else { fw.clone() })])).color(MUTED).font(theme::font(9.6, W::Regular)));
@@ -963,7 +991,7 @@ impl App {
     }
 }
 
-fn card(ui: &mut egui::Ui, title: &str, body: impl FnOnce(&mut egui::Ui)) {
+pub(crate) fn card(ui: &mut egui::Ui, title: &str, body: impl FnOnce(&mut egui::Ui)) {
     egui::Frame::NONE.fill(BG_PANEL2).stroke(Stroke::new(1.0, BORDER_SUBTLE)).corner_radius(10).inner_margin(10.0).show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.label(RichText::new(title).font(theme::font(12.0, W::Bold)).color(TEXT));
@@ -996,7 +1024,7 @@ fn row(ui: &mut egui::Ui, tx: &Texts, v: &View, bufs: &mut HashMap<String, Strin
 
 /// Eingabefeld (field_model + settingsw.rs field); meldet eine Änderung erst beim Verlassen des Feldes
 #[allow(clippy::too_many_arguments)]
-fn field(ui: &mut egui::Ui, tx: &Texts, v: &View, bufs: &mut HashMap<String, String>, key: &str, kind: &str, def: Option<&Def>, narrow: bool) -> Option<Change> {
+pub(crate) fn field(ui: &mut egui::Ui, tx: &Texts, v: &View, bufs: &mut HashMap<String, String>, key: &str, kind: &str, def: Option<&Def>, narrow: bool) -> Option<Change> {
     let cur = v.cur(key);
     if !v.settings.contains_key(key) && !v.edited(key) {
         ui.label(RichText::new("–").color(DIM));

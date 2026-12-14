@@ -692,6 +692,11 @@ mod probetab;
 mod tcio;
 mod tcmag;
 mod magwin;
+mod boardinfo;
+mod sphal;
+#[path = "../../src-tauri/src/halinfo.rs"]
+#[allow(dead_code)]
+mod halinfo;
 mod tctab;
 // Paket B4: feste Spannplätze (places.rs der App, placeswin.rs)
 #[path = "../../src-tauri/src/places.rs"]
@@ -1263,6 +1268,7 @@ impl eframe::App for App {
         self.tc_poll(&ctx);
         self.spindle_poll(&ctx);
         self.ov_poll(&ctx);
+        self.board_info_poll();
         self.keyjog_poll(&ctx);
         self.holdjog_poll(&ctx);
         self.macro_poll(&ctx);

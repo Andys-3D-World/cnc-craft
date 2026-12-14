@@ -75,6 +75,8 @@ pub struct Sim {
     /// Overrides Vorschub, Eilgang, Spindel (%); im Status erst nach dem ersten Override-Byte (Ov:…)
     pub ov: [i32; 3],
     ov_seen: bool,
+    /// feste Antworten auf ganze Befehle (z. B. grblHAL `$ES`), vor allem anderen geprüft
+    pub canned: Vec<(String, String)>,
 }
 
 impl Sim {
@@ -140,6 +142,9 @@ impl Sim {
     }
     fn line(&mut self, l: &str) -> String {
         let up = l.to_uppercase();
+        if let Some((_, r)) = self.canned.iter().find(|(k, _)| k.eq_ignore_ascii_case(l.trim())) {
+            return r.clone();
+        }
         if self.state == "Alarm" && !up.starts_with('$') {
             return "error:9\r\n".into();
         }
@@ -181,6 +186,7 @@ impl Sim {
         }
         match up.as_str() {
             "$$" => return format!("{}ok\r\n", self.settings),
+            "$I" => return "[VER:1.1h.20190825:]\r\n[OPT:VNMZL,15,128]\r\nok\r\n".into(),
             "$G" => {
                 let d = if self.abs { "G90" } else { "G91" };
                 let (m, sp, cool) = self.spin;
@@ -309,6 +315,7 @@ impl Board {
             spin: ("M5", 0.0, false),
             ov: [100; 3],
             ov_seen: false,
+            canned: vec![],
         }));
         let (lg, sm) = (log.clone(), sim.clone());
         std::thread::spawn(move || {

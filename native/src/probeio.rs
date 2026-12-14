@@ -98,6 +98,9 @@ struct Inner {
     m: Option<Machine>,
 }
 
+/// so viele Zeilen sammelt `tap` höchstens (grblHAL $ES/$ESG: einige hundert Einstellungen mit Beschreibungen)
+const TAP_MAX: usize = 8000;
+
 /// Was die Abläufe aus den Meldungen der Steuerung brauchen – gefüllt im Lese-Faden der Verbindung (Emitter in mach.rs)
 #[derive(Default)]
 pub struct Watch {
@@ -212,7 +215,7 @@ impl Watch {
                     (Some("timeout"), Some(id)) => remember(&mut i.acks, id, Ack { ok: false, code: -3 }),
                     (Some("setting"), _) => {
                         if let (Some(k), Some(val)) = (v["key"].as_str(), v["value"].as_str()) {
-                            if let Some(t) = i.tap.as_mut().filter(|t| t.len() < 200) {
+                            if let Some(t) = i.tap.as_mut().filter(|t| t.len() < TAP_MAX) {
                                 t.push(format!("{k}={val}"));
                             }
                             if i.settings.len() < 1000 || i.settings.contains_key(k) {
@@ -222,7 +225,7 @@ impl Watch {
                     }
                     (Some("msg" | "text"), _) => {
                         let text = v["text"].as_str().unwrap_or("");
-                        if let Some(t) = i.tap.as_mut().filter(|t| t.len() < 200) {
+                        if let Some(t) = i.tap.as_mut().filter(|t| t.len() < TAP_MAX) {
                             t.push(text.trim().chars().take(400).collect());
                         }
                         if let Some(g) = text.strip_prefix("[GC:").and_then(|t| t.strip_suffix(']')) {
