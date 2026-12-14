@@ -3,6 +3,9 @@
 //! 2D-Konturen mit Maßen (Blau = Außenkontur, Gelb = Loch, Rot = offene Linie), darunter Höhe, Maßstab, Löcher und
 //! „Automatisch zerlegen“. Weiter zu 3D-Fräsen (Fräse), In Schichten und Reparieren – je ein eigenes Fenster.
 //! Eingefügt wird nur in die Zeichnung, an die Maschine geht nichts.
+//! „Zeichnung neu einlesen“ (re): dasselbe Fenster, vorbelegt mit Ansicht, Höhe, Maßstab, Löchern und Erkennung vom
+//! letzten Mal (MeshCut im `imp` der Formen), ohne 3D-Fräsen/Schichten/Reparieren; „Vergleichen“ gibt die Konturen in
+//! Modell-Koordinaten an den Vergleich (reimpwin.rs), wie stl_open_bytes mit re in src-ui/stlins.rs.
 use crate::imgwin::no_icons;
 use crate::modelcore::{self as mc, Model, Views, VIEWS};
 use crate::stlslice::Slice;
@@ -35,13 +38,40 @@ pub struct StlWin {
     slice: Option<Slice>,
     /// schattiertes Bild je Ansicht: (Ansicht, Einpassung, Bild)
     pic: Option<(String, crate::stlshade::Fit, egui::TextureHandle)>,
+    /// Neu einlesen: (Zeichnung im Projekt, Inhalt der Datei)
+    pub re: Option<(String, Vec<u8>)>,
 }
 
 impl StlWin {
     pub fn new(model: Model) -> Self {
-        let mut w = StlWin { model: Arc::new(model), views: Views::default(), view: String::new(), slider: 500.0, scale: "100".into(), holes: true, feat: false, slice: None, pic: None };
+        let mut w = StlWin { model: Arc::new(model), views: Views::default(), view: String::new(), slider: 500.0, scale: "100".into(), holes: true, feat: false, slice: None, pic: None, re: None };
         // Start: Ansicht „Oben“ mit automatisch gesuchter Höhe
         w.apply_view("top");
+        w
+    }
+    /// Neu einlesen: Einstellungen vom letzten Mal übernehmen (stl_open mit start in src-ui/stlw.rs)
+    pub fn reimport(model: Model, source: String, bytes: Vec<u8>, start: Option<&Value>) -> Self {
+        let mut w = StlWin::new(model);
+        w.re = Some((source, bytes));
+        let Some(st) = start.filter(|v| v.is_object()) else { return w };
+        let v = st.get("v").and_then(Value::as_str).unwrap_or("");
+        w.scale = match st.get("p") {
+            Some(Value::Number(n)) => crate::jsmath::js_num(n.as_f64().unwrap_or(f64::NAN)),
+            Some(Value::String(t)) => t.clone(),
+            _ => String::new(),
+        };
+        w.holes = crate::shapes::truthy(st.get("holes"));
+        if VIEWS.contains(&v) {
+            w.apply_view(v);
+        }
+        if st.get("feat") == Some(&Value::Bool(true)) {
+            w.feat = true;
+        } else {
+            let (lo, hi) = w.range();
+            let h = st.get("h").and_then(Value::as_f64).unwrap_or(f64::NAN);
+            w.slider = mc::slider_of(lo + h, lo, hi);
+            w.update();
+        }
         w
     }
     fn pct(&self) -> f64 {
@@ -332,16 +362,19 @@ impl App {
                 if ui.button(tx.t("dlg.cancel")).clicked() {
                     act = Act::Close;
                 }
-                if mill && ui.button(no_icons(&tx.t("c3d.open"))).on_hover_text(tx.t("c3d.openTip")).clicked() {
+                // beim Neu-Einlesen nur vergleichen (wie html(…, re) in stlw.rs)
+                let re = w.re.is_some();
+                if mill && !re && ui.button(no_icons(&tx.t("c3d.open"))).on_hover_text(tx.t("c3d.openTip")).clicked() {
                     act = Act::Next(0);
                 }
-                if ui.button(no_icons(&tx.t("stl.lay.btn"))).on_hover_text(tx.t("stl.lay.openTip")).clicked() {
+                if !re && ui.button(no_icons(&tx.t("stl.lay.btn"))).on_hover_text(tx.t("stl.lay.openTip")).clicked() {
                     act = Act::Next(1);
                 }
-                if ui.button(no_icons(&tx.t("mesh.btn"))).on_hover_text(tx.t("mesh.btnTip")).clicked() {
+                if !re && ui.button(no_icons(&tx.t("mesh.btn"))).on_hover_text(tx.t("mesh.btnTip")).clicked() {
                     act = Act::Next(2);
                 }
-                if ui.add_enabled(can, egui::Button::new(egui::RichText::new(no_icons(&tx.t("stl.insert"))).strong())).clicked() {
+                let ok = tx.t(if re { "reimp.compare" } else { "stl.insert" });
+                if ui.add_enabled(can, egui::Button::new(egui::RichText::new(no_icons(&ok)).strong())).clicked() {
                     act = Act::Insert;
                 }
             });
@@ -376,21 +409,33 @@ impl App {
     fn stl_insert(&mut self, w: &mut StlWin) -> bool {
         let pct = w.pct();
         let file = w.model.name.clone();
+        // Import-Lauf (newId); beim Neu-Einlesen "file" und in Modell-Koordinaten
+        let (run, raw) = if w.re.is_some() { ("file".to_string(), true) } else { (crate::edit::new_id(&mut self.seed), false) };
         if w.feat {
             let f = w.features();
             if f.get("features").and_then(Value::as_array).is_none_or(|a| a.is_empty()) {
                 return false;
             }
-            let shapes = mc::feature_shapes(&f, pct / 100.0, &file, &mut self.seed);
+            let o = mc::Origin { run, cut: mc::cut_of(&w.view, 0.0, pct, true, true), raw };
+            let shapes = mc::feature_shapes(&f, pct / 100.0, &file, &mut self.seed, &o);
+            if let Some((source, bytes)) = w.re.take() {
+                self.reimport_take(&source, &file, shapes, bytes);
+                return true;
+            }
             let msg = mc::feat_inserted_text(&self.tx, &shapes);
             self.ed.add(&mut self.project, shapes);
             self.refresh(false);
             self.log(msg);
             return true;
         }
-        let Some(s) = w.slice.as_ref().filter(|s| !s.loops.is_empty()) else { return false };
-        let shapes = mc::slice_shapes(s, pct / 100.0, w.holes, &file, &mut self.seed);
         let (lo, _) = w.views.range(&w.model.welded, &w.view);
+        let Some(s) = w.slice.as_ref().filter(|s| !s.loops.is_empty()) else { return false };
+        let o = mc::Origin { run, cut: mc::cut_of(&w.view, s.height - lo, pct, w.holes, false), raw };
+        let shapes = mc::slice_shapes(s, pct / 100.0, w.holes, &file, &mut self.seed, &o);
+        if let Some((source, bytes)) = w.re.take() {
+            self.reimport_take(&source, &file, shapes, bytes);
+            return true;
+        }
         let msg = mc::inserted_text(&self.tx, &w.view, s, lo, pct, w.holes);
         self.ed.add(&mut self.project, shapes);
         self.refresh(false);

@@ -3,8 +3,8 @@
 //! - Leser: DXF (importdxf.rs), SVG (svgdoc.rs), PDF/AI (importpdf.rs), HPGL/PLT und G-Code (importplt.rs) – unverändert aus der App
 //! - Linien zu Konturen verbinden (importjoin.rs, Toleranz 0,01 mm), Außen/Innen nach Verschachtelung (G-Code: „auf der Linie“),
 //!   jedes Teil eine Gruppe (editmath.rs, Teile erkennen), liegt etwas außerhalb des Betts: alles nach X10/Y10
-//! - Bilder liest picture.rs (Aufrufer prüft `is_image`); 3D-Modelle, Platinen und Schrift (DXF-Texte) gibt es im
-//!   Probestück noch nicht: Meldung `nat.notYet`
+//! - Bilder liest picture.rs, 3D-Modelle stlwin.rs (auch beim Neu-Einlesen), Platinen pcbwin.rs – der Aufrufer leitet
+//!   sie vorher um; hier kommen sie an, gibt es `nat.notYet`. Schrift (DXF-Texte) fehlt noch: Hinweis `nat.notYet`
 //! Fremde Dateien: kein unwrap auf Leser-Ergebnissen, Punkte ohne Zahl fallen weg; Dateinamen stehen nur im Feld `source`
 //! und in Meldungen, nie in etwas Ausführbarem.
 use crate::edit::{circle, new_id, polyline};
@@ -413,7 +413,8 @@ pub fn read_for_reimport(tx: &Texts, source: &str, name: &str, bytes: &[u8], see
     let ext = ext_of(name);
     let e = ext.as_str();
     if !VECTOR.contains(&e) {
-        return Err(if MODEL.contains(&e) { tx.t("nat.notYet") } else { tx.tv("imp.errType", &[("ext", ext.clone())]) });
+        // 3D-Modelle gehen über das 3D-Fenster (reimpwin.rs reimport_bytes → stlwin.rs), nicht hierher
+        return Err(tx.tv("imp.errType", &[("ext", ext.clone())]));
     }
     let res = match e {
         "svg" => read_svg(tx, &decode_text(bytes))?,

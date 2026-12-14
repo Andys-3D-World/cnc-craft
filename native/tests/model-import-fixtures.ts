@@ -18,6 +18,8 @@ import { setupCase, type Case } from "./gcode-fixtures.ts";
 
 interface ModelCase extends Case {
   file: string; data: string; view: string; height: "auto" | number; pct: number; holes: boolean; feat: boolean;
+  /** "Re-import drawing": contours stay in model coordinates, run "file" (stlins.rs with re) */
+  re?: boolean;
 }
 
 // ------------------------------------------------------------------ meshes (triangles, 9 numbers each)
@@ -120,6 +122,8 @@ const CASES: ModelCase[] = [
   c("plate-obj", "nl", "plate.obj", obj(P)),
   c("plate-3mf-bottom", "pl", "plate.3mf", threeMf(P), { view: "bottom" }),
   c("open-box", "es", "open.stl", stlBinary(box(0, 0, 0, 20, 10, 5).slice(0, 10))),
+  c("plate-reimport", "en", "plate.stl", stlBinary(P), { re: true, pct: 50 }),
+  c("plate-reimport-features", "en", "plate.stl", stlBinary(P), { re: true, feat: true, pct: 80 }),
   c("small-stl", "en", "tiny.stl", Buffer.from("solid")),
   c("broken-obj", "en", "bad.obj", Buffer.from("v 1 2 3\nf 1 2 9\n")),
 ];
@@ -132,6 +136,9 @@ async function runCase(cs: ModelCase) {
   const { rustNow, rustNowRaw } = await import("../../src/wasm/rustNow.ts");
   const { createPolyline } = await import("../../src/shapeTransform.ts");
   const { assignPartGroups } = await import("../../src/editor/parts.ts");
+  const { stampImport } = await import("../../src/reimportMatch.ts");
+  // origin record as in stlins.rs: run = newId (fixed here; the native test uses the same), re-import: "file" and raw
+  const runId = cs.re ? "file" : "RUN";
   const bytes = new Uint8Array(Buffer.from(cs.data, "base64"));
   const log: string[] = [];
   // open_bytes / after_mesh in stlins.rs
@@ -164,7 +171,14 @@ async function runCase(cs: ModelCase) {
   const height = lo + (hi - lo) * (parseInt(String(slider), 10) / 1000);
   const p = cs.pct / 100;
   const MM = 2, MARGIN = 10;
-  const place = (pts: any[], minU: number, minV: number) => pts.map(q => ({ x: ((q.u - minU) * p + MARGIN) * MM, y: ((q.v - minV) * p + MARGIN) * MM }));
+  const fileFrame = (minU: number, minV: number) => [1, 0, 0, 1, (minU * p - MARGIN) * MM, (minV * p - MARGIN) * MM];
+  const place = (pts: any[], minU: number, minV: number) => {
+    const m = fileFrame(minU, minV);
+    return pts.map(q => {
+      const b = { x: ((q.u - minU) * p + MARGIN) * MM, y: ((q.v - minV) * p + MARGIN) * MM };
+      return cs.re ? { x: m[0] * b.x + m[2] * b.y + m[4], y: m[1] * b.x + m[3] * b.y + m[5] } : b;
+    });
+  };
   let shapes: any[] = [];
   if (cs.feat) {
     const f = run("features");
@@ -172,7 +186,12 @@ async function runCase(cs: ModelCase) {
     if (f.features.length) {
       const order: Record<string, number> = { pocket: 0, inside: 1, outside: 2 };
       const list = [...f.features].sort((a, b) => order[a.kind] - order[b.kind] || a.depth - b.depth);
-      for (const x of list) shapes.push(createPolyline(place(x.points, f.minU, f.minV), true, x.kind, { source: cs.file, millingDepth: -+(x.depth * p).toFixed(3) }));
+      const cut = { v: cs.view, h: 0, p: cs.pct, holes: true, feat: true };
+      for (const x of list) {
+        const s = createPolyline(place(x.points, f.minU, f.minV), true, x.kind, { source: cs.file, millingDepth: -+(x.depth * p).toFixed(3) });
+        stampImport(s, cs.re ? null : fileFrame(f.minU, f.minV) as any, { f: runId, m: cut, d: s.millingDepth });
+        shapes.push(s);
+      }
       assignPartGroups(shapes);
       const n = (k: string) => shapes.filter(s => s.millingMode === k).length;
       log.push(t("stl.featInserted", { o: n("outside"), h: n("inside"), p: n("pocket") }));
@@ -180,9 +199,12 @@ async function runCase(cs: ModelCase) {
   } else {
     const sl = run("slice", { height });
     if (sl.loops.length) {
+      const cut = { v: cs.view, h: sl.height - lo, p: cs.pct, holes: cs.holes, feat: false };
       for (const l of sl.loops) {
         if (l.isHole && !cs.holes) continue;
-        shapes.push(createPolyline(place(l.points, sl.minU, sl.minV), l.closed, !l.closed ? "on-line" : l.isHole ? "inside" : "outside", { source: cs.file }));
+        const s = createPolyline(place(l.points, sl.minU, sl.minV), l.closed, !l.closed ? "on-line" : l.isHole ? "inside" : "outside", { source: cs.file });
+        stampImport(s, cs.re ? null : fileFrame(sl.minU, sl.minV) as any, { f: runId, m: cut });
+        shapes.push(s);
       }
       assignPartGroups(shapes);
       let msg = t("stl.inserted", { view: t(`stl.view.${cs.view}`), h: (sl.height - lo).toFixed(2), pct: cs.pct, outer: sl.outerCount, holes: cs.holes ? sl.holeCount : 0 });
