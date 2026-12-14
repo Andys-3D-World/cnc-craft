@@ -646,6 +646,14 @@ mod tctab;
 #[allow(dead_code)]
 mod places;
 mod placeswin;
+// Paket B4: Gamepad-Fahren (gamepad.rs + jogrules.rs der App, gpadio.rs Takt, gpadwin.rs Abschnitt)
+#[path = "../../src-tauri/src/gamepad.rs"]
+mod gamepad;
+#[path = "../../src-tauri/src/jogrules.rs"]
+#[allow(dead_code)]
+mod jogrules;
+mod gpadio;
+mod gpadwin;
 #[path = "../../src-wasm/toolnote.rs"]
 #[allow(dead_code)]
 mod toolnote;
@@ -820,6 +828,8 @@ struct App {
     nest_win: Option<nestwin::NestWin>,
     /// feste Spannplätze (placeswin.rs)
     places: placeswin::PlacesUi,
+    /// Gamepad-Fahren (gpadwin.rs / gpadio.rs)
+    gp: gpadwin::GpadUi,
 }
 
 impl App {
@@ -881,6 +891,7 @@ impl App {
             a9b: a9b::A9b::new(),
             nest_win: None,
             places: placeswin::PlacesUi::default(),
+            gp: gpadwin::GpadUi::default(),
         };
         app.dt_init();
         app.prog_load();
@@ -1192,6 +1203,7 @@ impl eframe::App for App {
         self.a9b_windows(&ctx);
         self.a11b_windows(&ctx);
         self.places_windows(&ctx);
+        self.gpad_frame(&ctx);
         self.gpu_window(&ctx);
         self.mw_window(&ctx);
         // Start in Vorbereitung: Antwort auf $$ abwarten, Checkliste zeigen (run.rs, runui.rs)

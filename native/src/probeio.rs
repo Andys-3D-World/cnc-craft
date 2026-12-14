@@ -140,6 +140,10 @@ impl Watch {
     pub fn setting(&self, k: &str) -> Option<String> {
         self.inner.lock().ok().and_then(|i| i.settings.get(k).cloned())
     }
+    /// Antwort auf eine geschickte Zeile abholen, falls schon da (Gamepad-Takt, gpadio.rs)
+    pub fn take_ack(&self, id: u64) -> Option<Ack> {
+        self.inner.lock().ok().and_then(|mut i| i.acks.remove(&id))
+    }
     /// so oft hat die Steuerung neu gestartet (Willkommensmeldung)
     pub fn flushes(&self) -> u64 {
         self.inner.lock().map(|i| i.flushes).unwrap_or(0)
