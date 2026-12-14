@@ -148,6 +148,7 @@ impl App {
             self.runner.resume = None;
             let print = run::fingerprint(&self.project);
             self.runner.rack_on = self.rack_on_now();
+            self.runner.conn_opts = self.conn_opts_now();
             let out = self.runner.resume_click(&mut self.link, &print, from, Instant::now(), &self.tx);
             for l in out {
                 self.log(l);

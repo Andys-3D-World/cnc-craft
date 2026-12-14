@@ -73,7 +73,7 @@ impl App {
     }
 
     fn grbl_now(&self) -> bool {
-        crate::run::grbl_family(self.link.firmware.as_deref(), self.link.last_status.is_some())
+        self.link.is_grbl() && crate::run::grbl_family(self.link.firmware.as_deref(), self.link.last_status.is_some())
     }
 
     fn job_is_lathe(&self) -> bool {

@@ -9,7 +9,14 @@
 //! - Ein gestoppter Ablauf bleibt gestoppt: jeder Stopp, Reset, jedes Trennen und Schließen zählt `stops` hoch
 //!   (stopSignal.ts der App); ein Start, der seitdem noch vorbereitet wurde, sendet nichts mehr.
 //! - Software ist kein Not-Aus.
+//!
+//! Marlin, Ruida und K40 (B5): dieselben Verbindungen wie die App (marlin.rs, ruida.rs, k40.rs, usb_k40.rs über
+//! protos.rs). Sie melden dieselben Ereignisse; GRBL-Echtzeit-Bytes bekommen sie nie roh (ihre Module übersetzen).
+//! Stopp ohne Job: die App schickt dann an Marlin/Ruida/K40 nichts – das Probestück hält trotzdem an (Marlin M410 + M5,
+//! Ruida Stopp D8 01, K40 „I“), weil Stopp immer etwas tun muss (Fahrt, Referenzfahrt). Ruida/K40 verbinden im eigenen
+//! Faden (die Steuerung wird erst gefragt, ob sie antwortet); ein Stopp oder Trennen solange verwirft die Verbindung.
 use crate::machine::{Emit, Machine, RT_HOLD, RT_JOG_CANCEL, RT_RESET, RT_RESUME};
+use crate::protos::{self, Conn, ConnOpts};
 use crate::probeio::Watch;
 use crate::jsmath::{js_num, to_fixed};
 use crate::serial;
@@ -100,7 +107,13 @@ pub struct JobState {
 
 /// die Verbindung und was zuletzt von ihr kam
 pub struct Link {
-    conn: Option<Machine>,
+    conn: Option<Conn>,
+    /// Ruida/K40 werden im eigenen Faden verbunden: (Antwort, Ziel, Stopp-Zähler beim Anfang)
+    connecting: Option<(Receiver<Result<Conn, String>>, String, u64)>,
+    /// Ruida/K40 melden keinen Job-Zustand nach außen: seit `start_job` bis „Job fertig“ läuft einer
+    ext_job: Cell<bool>,
+    /// zuletzt an Ruida/K40 gegebene Werte (syncRuidaOptions)
+    opts: Option<ConnOpts>,
     pub target: String,
     tx: Sender<Ev>,
     rx: Receiver<Ev>,
@@ -147,6 +160,9 @@ impl Default for Link {
         let (tx, rx) = channel();
         Link {
             conn: None,
+            connecting: None,
+            ext_job: Cell::new(false),
+            opts: None,
             target: String::new(),
             tx,
             rx,
@@ -185,8 +201,26 @@ impl Link {
         self.conn.as_ref().is_some_and(|m| m.is_alive())
     }
 
+    /// Ruida/K40 werden gerade verbunden (die Steuerung wird gefragt)
+    pub fn connecting(&self) -> bool {
+        self.connecting.is_some()
+    }
+
+    /// Protokoll der Verbindung ("grbl", "marlin", "ruida", "k40"); "" ohne Verbindung
+    pub fn protocol(&self) -> &'static str {
+        self.conn.as_ref().filter(|c| c.is_alive()).map_or("", |c| c.protocol())
+    }
+
+    /// GRBL-Familie verbunden (Echtzeit-Bytes, `$$`, Antasten, Koordinatensysteme)
+    pub fn is_grbl(&self) -> bool {
+        self.protocol() == "grbl"
+    }
+
     pub fn has_job(&self) -> bool {
-        self.conn.as_ref().is_some_and(|m| m.has_job())
+        match self.conn.as_ref() {
+            Some(c) => c.own_job().unwrap_or_else(|| self.ext_job.get() || self.job.is_some()),
+            None => false,
+        }
     }
 
     /// Stand des Stopp-Zählers (stopCount in der App)
@@ -201,7 +235,10 @@ impl Link {
 
     /// die Verbindung für einen Ablauf im eigenen Faden (probeio.rs); None ohne Verbindung
     pub fn handle(&self) -> Option<Machine> {
-        self.conn.as_ref().filter(|m| m.is_alive()).cloned()
+        match self.conn.as_ref().filter(|m| m.is_alive()) {
+            Some(Conn::Grbl(m)) => Some(m.clone()),
+            _ => None,
+        }
     }
 
     /// `$H` ging an der Konsole vorbei hinaus (Nullfahrt in probeio.rs): Referenzfahrt läuft
@@ -253,6 +290,8 @@ impl Link {
         (self.read, self.last_done, self.ext) = (None, None, Value::Null);
         self.settings.clear();
         self.home.set(Home::Unknown);
+        self.ext_job.set(false);
+        self.opts = None;
         self.emitter(repaint)
     }
 
@@ -262,8 +301,23 @@ impl Link {
         let emit = self.fresh(Arc::new(|| {}));
         let m = Machine::start(reader, writer, emit);
         self.watch.attach(m.clone());
-        self.conn = Some(m);
+        self.conn = Some(Conn::Grbl(m));
         self.target = "test".into();
+    }
+
+    /// Für Tests: eine andere Steuerung (fakeproto.rs) – gebaut mit dem Emitter dieser Verbindung
+    #[cfg(test)]
+    pub fn attach_with(&mut self, make: impl FnOnce(Emit) -> Conn) {
+        let emit = self.fresh(Arc::new(|| {}));
+        self.conn = Some(make(emit));
+        self.target = "test".into();
+    }
+
+    /// Für Tests: Verbinden im eigenen Faden wie bei Ruida/K40 (`open` läuft dort)
+    #[cfg(test)]
+    pub fn attach_later(&mut self, open: impl FnOnce(Emit) -> Result<Conn, String> + Send + 'static) {
+        let emit = self.fresh(Arc::new(|| {}));
+        self.spawn_connect("test".into(), emit, open);
     }
 
     /// verbinden: USB-Port oder "tcp://host:port" (WLAN/Netz). Eine alte Verbindung wird vorher sicher beendet.
@@ -278,23 +332,102 @@ impl Link {
             None => serial::open_machine(target, baud, emit)?,
         };
         self.watch.attach(m.clone());
-        self.conn = Some(m);
+        self.conn = Some(Conn::Grbl(m));
         self.target = target.to_string();
         Ok(())
+    }
+
+    /// Marlin-Maschine verbinden (marlin_connect in lib.rs); laser = bei Pause Laser aus
+    pub fn connect_marlin(&mut self, port: &str, baud: u32, laser: bool, repaint: Arc<dyn Fn() + Send + Sync>) -> Result<(), String> {
+        if crate::plotsend::busy_port().as_deref() == Some(port) {
+            return Err("already-connected".into());
+        }
+        let emit = self.fresh(repaint);
+        let m = serial::open_marlin(port, baud, laser, emit)?;
+        self.conn = Some(Conn::Marlin(m));
+        self.target = port.to_string();
+        Ok(())
+    }
+
+    /// Ruida verbinden (ruida_connect in lib.rs): IP-Adresse (UDP) oder USB-Port. Läuft im eigenen Faden – `poll`
+    /// holt das Ergebnis. 150 ms warten, falls eine alte Verbindung den Port noch hält (wie lib.rs).
+    pub fn connect_ruida(&mut self, target: &str, o: &ConnOpts, repaint: Arc<dyn Fn() + Send + Sync>) -> Result<(), String> {
+        let key = target.trim().to_string();
+        if crate::plotsend::busy_port().as_deref() == Some(key.as_str()) {
+            return Err("already-connected".into());
+        }
+        let opt = protos::rd_options(o);
+        let emit = self.fresh(repaint);
+        self.opts = Some(o.clone());
+        let t = key.clone();
+        self.spawn_connect(key, emit, move |emit| {
+            std::thread::sleep(Duration::from_millis(150));
+            let link: Box<dyn crate::ruida::Link> = if protos::ruida_is_port(&t) {
+                Box::new(serial::open_ruida(t.trim())?)
+            } else {
+                Box::new(crate::ruida::UdpLink::open(t.trim())?)
+            };
+            crate::ruida::Ruida::start(link, opt, emit).map(Conn::Ruida)
+        });
+        Ok(())
+    }
+
+    /// K40 mit Original-Board verbinden (k40_connect in lib.rs; Ziel "k40:<Nummer>"). Läuft im eigenen Faden.
+    pub fn connect_k40(&mut self, index: usize, o: &ConnOpts, repaint: Arc<dyn Fn() + Send + Sync>) -> Result<(), String> {
+        let opt = protos::k40_options(o);
+        let emit = self.fresh(repaint);
+        self.opts = Some(o.clone());
+        self.spawn_connect(format!("k40:{index}"), emit, move |emit| {
+            std::thread::sleep(Duration::from_millis(150));
+            let usb = crate::usb_k40::open(index)?;
+            crate::k40::K40::start(Box::new(usb), opt, emit).map(Conn::K40)
+        });
+        Ok(())
+    }
+
+    /// Verbinden im eigenen Faden; kommt die Antwort erst, wenn niemand mehr wartet, wird die Verbindung beendet
+    fn spawn_connect(&mut self, target: String, emit: Emit, open: impl FnOnce(Emit) -> Result<Conn, String> + Send + 'static) {
+        let (tx, rx) = channel();
+        self.connecting = Some((rx, target, self.stops()));
+        std::thread::spawn(move || {
+            if let Err(std::sync::mpsc::SendError(Ok(c))) = tx.send(open(emit)) {
+                c.shutdown();
+            }
+        });
+    }
+
+    /// Ruida/K40: Bettgröße, Nullpunkt, S-Max an die Verbindung geben, wenn sie sich geändert haben (syncRuidaOptions
+    /// vor jedem Job-Start in der App)
+    pub fn sync_options(&mut self, o: &ConnOpts) {
+        if self.opts.as_ref() == Some(o) {
+            return;
+        }
+        match self.conn.as_ref().filter(|c| c.is_alive()) {
+            Some(Conn::Ruida(r)) => {
+                // ruida_set_options: der Schlüssel bleibt der, den die Steuerung beim Verbinden angenommen hat
+                r.set_options(protos::rd_options(&ConnOpts { magic: 0, ..o.clone() }));
+            }
+            Some(Conn::K40(k)) => k.set_options(protos::k40_options(o)),
+            _ => return,
+        }
+        self.opts = Some(o.clone());
     }
 
     /// Verbindung beenden; läuft ein Job, vorher anhalten (Vorschub-Halt, dann Reset) – das Warten läuft nebenher
     pub fn close(&mut self) {
         self.note_stop();
+        // ein Verbinden, das noch läuft, wird verworfen (spawn_connect beendet die Verbindung, wenn sie noch kommt)
+        self.connecting = None;
+        self.ext_job.set(false);
         if let Some(m) = self.conn.take() {
-            if m.is_alive() && m.has_job() {
-                let _ = m.stop_job();
+            let wait = if m.is_alive() { m.stop_for_close() } else { Duration::ZERO };
+            if wait.is_zero() {
+                m.shutdown();
+            } else {
                 std::thread::spawn(move || {
-                    std::thread::sleep(Duration::from_millis(2700));
+                    std::thread::sleep(wait);
                     m.shutdown();
                 });
-            } else {
-                m.shutdown();
             }
         }
         self.job = None;
@@ -307,11 +440,10 @@ impl Link {
     /// beim Beenden des Programms: wie `close`, aber wartet, bis der Halt angekommen ist
     pub fn close_blocking(&mut self) {
         self.note_stop();
+        self.connecting = None;
         if let Some(m) = self.conn.take() {
-            if m.is_alive() && m.has_job() {
-                let _ = m.stop_job();
-                std::thread::sleep(Duration::from_millis(2700));
-            }
+            let wait = if m.is_alive() { m.stop_for_close() } else { Duration::ZERO };
+            std::thread::sleep(wait);
             m.shutdown();
         }
     }
@@ -319,6 +451,30 @@ impl Link {
     /// Nachrichten abholen, Zustand nachführen; gibt Zeilen für die Konsole (Texte der App: m.*, grbl.*)
     pub fn poll(&mut self, tx: &Texts) -> Vec<String> {
         let mut out = Vec::new();
+        if let Some((rx, target, at)) = self.connecting.as_ref() {
+            match rx.try_recv() {
+                Ok(r) => {
+                    let (target, at) = (target.clone(), *at);
+                    self.connecting = None;
+                    match r {
+                        // inzwischen Stopp gedrückt: ein gestoppter Ablauf bleibt gestoppt – nicht verbinden
+                        Ok(c) if self.stops() != at => c.shutdown(),
+                        Ok(c) => {
+                            self.conn = Some(c);
+                            self.target = target;
+                        }
+                        Err(e) => {
+                            out.push(tx.tv("m.connectFailed", &[("port", target.clone()), ("e", e.chars().take(200).collect())]));
+                            if !target.starts_with("k40:") {
+                                out.push(tx.t("m.ruidaConnectHelp"));
+                            }
+                        }
+                    }
+                }
+                Err(std::sync::mpsc::TryRecvError::Disconnected) => self.connecting = None,
+                Err(std::sync::mpsc::TryRecvError::Empty) => {}
+            }
+        }
         let num = |v: &Value| v.as_i64().map(|n| n.to_string()).unwrap_or_else(|| "?".into());
         let err_text = |code: &Value| {
             let k = format!("grbl.err.{}", num(code));
@@ -398,6 +554,7 @@ impl Link {
                     self.tool_change = Some((note, tool, v["m6"].as_bool() == Some(true)));
                 }
                 "machine-job-done" => {
+                    self.ext_job.set(false);
                     self.job = None;
                     self.tool_change = None;
                     let n = |k: &str| v[k].as_u64().unwrap_or(0) as usize;
@@ -416,6 +573,7 @@ impl Link {
                 }
                 "machine-disconnected" => {
                     self.note_stop();
+                    self.ext_job.set(false);
                     self.read = None;
                     self.conn = None;
                     self.job = None;
@@ -428,28 +586,40 @@ impl Link {
         out
     }
 
-    fn m(&self) -> Result<&Machine, String> {
+    fn c(&self) -> Result<&Conn, String> {
         self.conn.as_ref().filter(|m| m.is_alive()).ok_or_else(|| "not connected".to_string())
     }
 
-    /// eine Zeile senden (Konsole, Knöpfe). Während eines Jobs nicht – dort gehen nur Pause und Stopp.
+    /// nur GRBL-Familie (Einstellungen lesen, Antasten …)
+    fn m(&self) -> Result<&Machine, String> {
+        match self.c()? {
+            Conn::Grbl(m) => Ok(m),
+            _ => Err("not-grbl".into()),
+        }
+    }
+
+    /// eine Zeile senden (Konsole, Knöpfe). Während eines Jobs nicht – dort gehen nur Pause und Stopp. Marlin, Ruida
+    /// und K40 übersetzen die GRBL-Zeile selbst (wie machine_send in der App)
     pub fn send(&self, line: &str) -> Result<(), String> {
-        let m = self.m()?;
-        if m.has_job() {
+        let c = self.c()?;
+        if self.has_job() {
             return Err("job".into());
         }
         let l: String = line.chars().filter(|c| !c.is_control()).take(250).collect();
-        m.send_line(l.trim())?;
-        if is_home_command(&l) {
+        c.ctl().send_line(l.trim())?;
+        if is_home_command(&l) && c.protocol() == "grbl" {
             self.home.set(Home::Pending);
         }
         // eine Handzeile kann das Koordinatensystem wählen oder zurücksetzen (wcs_note_manual_line)
-        self.watch.note_manual_line(l.trim());
+        if c.protocol() == "grbl" {
+            self.watch.note_manual_line(l.trim());
+        }
         Ok(())
     }
 
     /// Einstellungen frisch lesen (`$$`) für den Start-Ablauf – kommt ohne Warten zurück; die Antwort sammelt `poll`
     /// (`settings`, `settings_answered`). Die alten Werte gelten ab jetzt als unbekannt. Nicht während eines Jobs.
+    /// Nur GRBL-Familie.
     pub fn read_settings(&mut self) -> Result<u64, String> {
         let m = self.m()?;
         if m.has_job() {
@@ -474,7 +644,16 @@ impl Link {
     /// Stopp: tut immer etwas, was zum Zustand passt
     pub fn stop(&self) -> Result<(), String> {
         self.note_stop();
-        let m = self.m()?;
+        let c = self.c()?;
+        let m = match c {
+            Conn::Grbl(m) => m,
+            // Marlin: mit Job Warteschlange leeren, Job beenden, M410 + M5 (stop_job); ohne Job dasselbe ohne Job
+            // (0x18 → Schnellstopp in marlin.rs). Nie GRBL-Bytes auf die Leitung: marlin.rs übersetzt sie
+            Conn::Marlin(mm) => return if mm.has_job() { mm.stop_job() } else { mm.realtime(RT_RESET) },
+            // Ruida (D8 01) und K40 („I“): Stopp schadet im Leerlauf nicht (remote_halt in lib.rs)
+            Conn::Ruida(r) => return r.stop_job(),
+            Conn::K40(k) => return k.stop_job(),
+        };
         if m.has_job() {
             return m.stop_job();
         }
@@ -522,53 +701,68 @@ impl Link {
         }
     }
 
+    /// Pause: GRBL ohne Job = Vorschub-Halt; andere nur mit Job (die App pausiert dort nur einen Job)
     pub fn pause(&self) -> Result<(), String> {
-        let m = self.m()?;
-        if m.has_job() {
-            m.pause_job()
-        } else {
+        let c = self.c()?;
+        if self.has_job() {
+            c.ctl().pause_job()
+        } else if let Conn::Grbl(m) = c {
             m.realtime(RT_HOLD)
+        } else {
+            Ok(())
         }
     }
 
     pub fn resume(&self) -> Result<(), String> {
-        let m = self.m()?;
-        if m.has_job() {
-            m.resume_job()
-        } else {
+        let c = self.c()?;
+        if self.has_job() {
+            c.ctl().resume_job()
+        } else if let Conn::Grbl(m) = c {
             m.realtime(RT_RESUME)
+        } else {
+            Ok(())
         }
     }
 
     /// Job starten – NUR aus dem Start-Ablauf (run.rs, nach den Prüfungen und der Checkliste)
     pub fn start_job(&mut self, lines: Vec<String>) -> Result<usize, String> {
-        let n = self.m()?.start_job(lines)?;
+        let c = self.c()?;
+        let ext = c.own_job().is_none();
+        let n = c.ctl().start_job(lines)?;
+        if ext {
+            self.ext_job.set(true);
+        }
         self.last_done = None;
         Ok(n)
     }
 
-    /// Joggen sofort abbrechen (0x85); im Job nichts (dort gilt Stopp)
+    /// Joggen sofort abbrechen (0x85 bei GRBL; Marlin: M410 + M5, Ruida/K40: nichts – wie realtime(jogCancel) der App);
+    /// im Job nichts (dort gilt Stopp)
     pub fn jog_cancel(&self) -> Result<(), String> {
-        let m = self.m()?;
-        if m.has_job() {
+        let c = self.c()?;
+        if self.has_job() {
             return Err("job".into());
         }
-        m.realtime(RT_JOG_CANCEL)
+        c.ctl().realtime(RT_JOG_CANCEL)
     }
 
-    /// Reset (Strg-X): stoppt alles sofort, Spindel/Laser aus
+    /// Reset (Strg-X): stoppt alles sofort, Spindel/Laser aus (Marlin/Ruida/K40 übersetzen 0x18 in ihren Stopp)
     pub fn reset(&self) -> Result<(), String> {
         self.note_stop();
-        self.m()?.realtime(RT_RESET)
+        self.c()?.ctl().realtime(RT_RESET)
     }
 
     /// Freigeben wie die App (src-ui/pinh.rs, ohne das Umgehen der harten Endschalter): Reset, kurz warten, dann $X.
-    /// $X bewegt nichts. Nicht während eines Jobs.
+    /// $X bewegt nichts. Nicht während eines Jobs. Andere Steuerungen: nur `$X` (Marlin M999, K40 „IS2P“, Ruida nichts)
     pub fn unlock(&self) -> Result<(), String> {
-        let m = self.m()?;
-        if m.has_job() {
+        let c = self.c()?;
+        if self.has_job() {
             return Err("job".into());
         }
+        let Conn::Grbl(m) = c else {
+            c.ctl().send_line("$X")?;
+            return Ok(());
+        };
         // der Reset darin beendet auch einen Start, der gerade vorbereitet wird
         self.note_stop();
         m.realtime(RT_RESET)?;

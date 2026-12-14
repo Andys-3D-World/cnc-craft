@@ -53,6 +53,26 @@ mod marlin;
 #[path = "../../src-tauri/src/ruida.rs"]
 #[allow(dead_code)]
 mod ruida;
+// Marlin, Ruida, K40, 📡-Suche und USB-Suche: Verbindungen und Suchen unverändert aus der App (protos.rs, connfind.rs)
+#[path = "../../src-tauri/src/k40.rs"]
+#[allow(dead_code)]
+mod k40;
+#[path = "../../src-tauri/src/usb_k40.rs"]
+#[allow(dead_code)]
+mod usb_k40;
+#[path = "../../src-tauri/src/controller.rs"]
+#[allow(dead_code)]
+mod controller;
+#[path = "../../src-tauri/src/netscan.rs"]
+#[allow(dead_code)]
+mod netscan;
+#[path = "../../src-tauri/src/portscan.rs"]
+#[allow(dead_code)]
+mod portscan;
+mod protos;
+mod connfind;
+#[cfg(test)]
+mod fakeproto;
 #[path = "../../src-tauri/src/flash.rs"]
 #[allow(dead_code)]
 mod flash;
@@ -1179,7 +1199,7 @@ impl App {
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
-        self.machine_poll();
+        self.machine_poll(&ctx);
         self.probe_poll(&ctx);
         self.tc_poll(&ctx);
         self.spindle_poll(&ctx);
