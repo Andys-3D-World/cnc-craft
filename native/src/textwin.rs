@@ -57,6 +57,11 @@ impl TextWin {
 
     /// neuer Text an `at` (Welt-Pixel) mit den Einstellungen des letzten Textes
     /// (ist schon ein neuer Text offen, wandert nur die Stelle – das Getippte bleibt)
+    /// Schrift für den nächsten neuen Text (text_next_font in texttool.rs, aus dem Fenster „Schriften“)
+    pub fn set_next_font(&mut self, font: &str) {
+        self.last.font = font.to_string();
+    }
+
     pub fn open_new(&mut self, at: [f64; 2]) {
         if !matches!(self.target, Some(Target::New(_))) {
             self.p = self.last.clone();
