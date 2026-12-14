@@ -221,9 +221,12 @@ impl App {
         let page = self.st.page;
         match page {
             Page::Design => {
-                self.a9b_keys(ui.ctx());
-                self.a2_keys(ui.ctx());
-                self.keys(ui.ctx());
+                // Maus über dem Knoten-Editor: seine Tasten (Strg+Z/D/F) gehen nicht an die Zeichnung
+                if !self.ex.ng.as_ref().is_some_and(|w| w.hovered) {
+                    self.a9b_keys(ui.ctx());
+                    self.a2_keys(ui.ctx());
+                    self.keys(ui.ctx());
+                }
                 self.canvas(ui, canvas);
             }
             // Simulation: alles links vom rechten Feld (das bleibt, mit dem Stopp-Knopf)

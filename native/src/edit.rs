@@ -90,6 +90,9 @@ pub struct Step {
     after: Vec<Value>,
     pub kind: Kind,
     pub n: usize,
+    /// andere Betten, die derselbe Schritt geändert hat: (Bett, vorher, nachher) – wie die markierten Schritte von
+    /// replaceSheets/move_tagged in src-ui/bedst.rs
+    others: Vec<(usize, Vec<Value>, Vec<Value>)>,
 }
 
 /// höchstens so viele Schritte (die ältesten fallen weg)
@@ -112,11 +115,14 @@ pub struct Editor {
     pub seed: u64,
     /// Meldungen der verknüpften Kopien beim letzten Schritt (linked.rs), die App gibt sie aus
     pub notes: Vec<crate::editcmd::Msg>,
+    /// Betten, die ein Schritt über mehrere Betten nicht mitnehmen konnte (dort seitdem geändert); die App meldet
+    /// sie mit reimp.undoStuck
+    pub stuck: Vec<usize>,
 }
 
 impl Editor {
     pub fn new(seed: u64) -> Self {
-        Editor { tool: Tool::Select, sel: BTreeSet::new(), steps: Vec::new(), pos: 0, clip: Vec::new(), line: Vec::new(), moving: None, seed: seed | 1, notes: Vec::new() }
+        Editor { tool: Tool::Select, sel: BTreeSet::new(), steps: Vec::new(), pos: 0, clip: Vec::new(), line: Vec::new(), moving: None, seed: seed | 1, notes: Vec::new(), stuck: Vec::new() }
     }
 
     /// neue Datei: Verlauf und Auswahl leeren
@@ -152,11 +158,51 @@ impl Editor {
         let text = |v: &[Value]| serde_json::to_string(v).unwrap_or_default();
         let ch = histkind::classify(&histkind::snap(&text(&before)), &histkind::snap(&text(&after)));
         self.steps.truncate(self.pos);
-        self.steps.push(Step { bed: p.active, before, after, kind: ch.kind, n: ch.n });
+        self.steps.push(Step { bed: p.active, before, after, kind: ch.kind, n: ch.n, others: Vec::new() });
         if self.steps.len() > MAX_STEPS {
             self.steps.remove(0);
         }
         self.pos = self.steps.len();
+    }
+
+    /// Eine Änderung über mehrere Betten als EIN Schritt (`before` = alle Betten vorher; neu angelegte Betten waren leer).
+    /// Rückgängig nimmt die anderen Betten mit, wenn sie seitdem gleich blieben (move_tagged in src-ui/bedst.rs).
+    pub fn record_beds(&mut self, p: &mut Project, before: Vec<Vec<Value>>) {
+        let active = p.active;
+        let was = |k: usize| before.get(k).cloned().unwrap_or_default();
+        let others: Vec<(usize, Vec<Value>, Vec<Value>)> = (0..p.beds.len()).filter(|&k| k != active && p.beds[k] != was(k)).map(|k| (k, was(k), p.beds[k].clone())).collect();
+        if others.is_empty() {
+            self.record(p, was(active));
+            return;
+        }
+        let here = was(active);
+        self.notes.extend(crate::linked::sync_after(p, &here));
+        let text = |v: &[Value]| serde_json::to_string(v).unwrap_or_default();
+        let all_before: Vec<Value> = (0..p.beds.len()).flat_map(was).collect();
+        let all_after: Vec<Value> = p.beds.iter().flatten().cloned().collect();
+        let ch = histkind::classify(&histkind::snap(&text(&all_before)), &histkind::snap(&text(&all_after)));
+        self.steps.truncate(self.pos);
+        self.steps.push(Step { bed: active, before: here, after: p.shapes().to_vec(), kind: ch.kind, n: ch.n, others });
+        if self.steps.len() > MAX_STEPS {
+            self.steps.remove(0);
+        }
+        self.pos = self.steps.len();
+    }
+
+    /// die anderen Betten eines Schritts mitnehmen (nur, wo sie noch so sind wie danach bzw. davor)
+    fn move_others(&mut self, p: &mut Project, i: usize, back: bool) {
+        let s = &self.steps[i];
+        for (k, before, after) in &s.others {
+            let (from, to) = if back { (after, before) } else { (before, after) };
+            match p.beds.get_mut(*k) {
+                Some(b) if b == from => *b = to.clone(),
+                _ => {
+                    if !self.stuck.contains(k) {
+                        self.stuck.push(*k);
+                    }
+                }
+            }
+        }
     }
 
     /// eine Änderung an den Formen des aktiven Betts, als ein Schritt
@@ -179,6 +225,7 @@ impl Editor {
             return false;
         }
         self.pos -= 1;
+        self.move_others(p, self.pos, true);
         let s = &self.steps[self.pos];
         p.set_active(s.bed);
         *p.shapes_mut() = s.before.clone();
@@ -188,7 +235,11 @@ impl Editor {
     }
 
     pub fn redo(&mut self, p: &mut Project) -> bool {
-        let Some(s) = self.steps.get(self.pos) else { return false };
+        if self.pos >= self.steps.len() {
+            return false;
+        }
+        self.move_others(p, self.pos, false);
+        let s = &self.steps[self.pos];
         p.set_active(s.bed);
         *p.shapes_mut() = s.after.clone();
         crate::linked::refresh_shown(p);
@@ -829,5 +880,38 @@ mod tests {
         let l = line_shape(&mut seed, &[[0.0, 0.0], [10.0, 0.0]], false).unwrap();
         assert_eq!((l["closed"].as_bool(), l["millingMode"].as_str()), (Some(false), Some("on-line")));
         assert!(line_shape(&mut seed, &[[0.0, 0.0], [10.0, 0.0]], true).is_none());
+    }
+
+    #[test]
+    fn one_step_across_beds() {
+        let mut p = Project::empty();
+        let mut e = Editor::new(5);
+        p.beds[0] = vec![serde_json::json!({"id": "a", "type": "circle"})];
+        let k = p.add_bed();
+        p.beds[k] = vec![serde_json::json!({"id": "b", "type": "circle"})];
+        let before = p.beds.clone();
+        p.beds[0].push(serde_json::json!({"id": "c", "type": "circle"}));
+        p.beds[1].clear();
+        let n = p.add_bed();
+        p.beds[n] = vec![serde_json::json!({"id": "d", "type": "circle"})];
+        e.record_beds(&mut p, before.clone());
+        assert_eq!(e.steps().len(), 1);
+        let after = p.beds.clone();
+        assert!(e.undo(&mut p));
+        assert_eq!((p.beds[0].clone(), p.beds[1].clone(), p.beds[2].is_empty()), (before[0].clone(), before[1].clone(), true));
+        assert!(e.stuck.is_empty());
+        assert!(e.redo(&mut p));
+        assert_eq!(p.beds, after);
+        // auf Bett 2 seitdem geändert: bleibt, wird gemeldet
+        p.beds[1].push(serde_json::json!({"id": "x", "type": "circle"}));
+        assert!(e.undo(&mut p));
+        assert_eq!(p.beds[0], before[0]);
+        assert_eq!(p.beds[1].len(), 1);
+        assert_eq!(e.stuck, vec![1]);
+        // nichts geändert: kein Schritt
+        let mut e2 = Editor::new(5);
+        let same = p.beds.clone();
+        e2.record_beds(&mut p, same);
+        assert!(!e2.can_undo());
     }
 }
