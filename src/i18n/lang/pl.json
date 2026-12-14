@@ -8789,5 +8789,6 @@
   "nat.sp.halNo": "Wykryto grblHAL: opisy z płytki ($ES) wczytuje tylko zwykła aplikacja. Tutaj wartości grblHAL są w „Pozostałe ustawienia” – zmieniaj je tylko, jeśli wiesz, co robią.",
   "nat.mag.sureFirst": "Potwierdź w oknie „Magazyn narzędzi”, co jest we wrzecionie („Tak, zgadza się”), a potem uruchom ponownie.",
   "nat.camw.burnLoad": "Po „Wypal krzyżyki” G-code zostaje wczytany jako zadanie – rusza dopiero po naciśnięciu Start w zakładce „Maszyna”.",
-  "nat.camw.burnLoaded": "[Kamera] Krzyżyki wczytane jako zadanie – naciśnij Start, aby je wypalić, potem „Nowy obraz” w kreatorze."
+  "nat.camw.burnLoaded": "[Kamera] Krzyżyki wczytane jako zadanie – naciśnij Start, aby je wypalić, potem „Nowy obraz” w kreatorze.",
+  "nat.prog.noUpdates": "Celowo wyłączone: wersja próbna nigdy niczego nie instaluje. Aktualizacje dostaje tylko zwykła aplikacja."
 }

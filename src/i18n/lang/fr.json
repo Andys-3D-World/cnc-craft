@@ -8789,5 +8789,6 @@
   "nat.sp.halNo": "grblHAL détecté : seule l'application normale charge les descriptions de la carte ($ES). Ici, les valeurs grblHAL figurent sous « Autres réglages » – ne les modifiez que si vous savez ce qu'elles font.",
   "nat.mag.sureFirst": "Confirmez dans la fenêtre « Magasin d’outils » ce qui se trouve dans la broche (« Oui, c'est correct »), puis relancez.",
   "nat.camw.burnLoad": "Après « Graver les croix », le G-code est chargé comme tâche – il ne démarre qu’avec Démarrer dans l’onglet « Machine ».",
-  "nat.camw.burnLoaded": "[Caméra] Croix chargées comme tâche – appuyez sur Démarrer pour les graver, puis « Nouvelle image » dans l’assistant."
+  "nat.camw.burnLoaded": "[Caméra] Croix chargées comme tâche – appuyez sur Démarrer pour les graver, puis « Nouvelle image » dans l’assistant.",
+  "nat.prog.noUpdates": "Désactivé exprès : la version d’essai n’installe jamais rien. Seule l’application normale reçoit les mises à jour."
 }

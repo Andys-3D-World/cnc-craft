@@ -8789,5 +8789,6 @@
   "nat.sp.halNo": "grblHAL rilevato: solo l'app normale carica le descrizioni dalla scheda ($ES). Qui i valori grblHAL sono elencati in «Altre impostazioni» – modificali solo se sai cosa fanno.",
   "nat.mag.sureFirst": "Conferma nella finestra «Magazzino utensili» cosa c’è nel mandrino («Sì, è corretto»), poi avvia di nuovo.",
   "nat.camw.burnLoad": "Dopo «Incidi croci» il G-code viene caricato come lavoro – parte solo premendo Avvia nella scheda «Macchina».",
-  "nat.camw.burnLoaded": "[Fotocamera] Croci caricate come lavoro – premi Avvia per inciderle, poi «Nuova immagine» nella procedura guidata."
+  "nat.camw.burnLoaded": "[Fotocamera] Croci caricate come lavoro – premi Avvia per inciderle, poi «Nuova immagine» nella procedura guidata.",
+  "nat.prog.noUpdates": "Disattivato di proposito: la versione di prova non installa mai nulla. Solo l’app normale riceve gli aggiornamenti."
 }

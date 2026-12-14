@@ -3,7 +3,8 @@
 //! bleibt. Den Plan (gleich, geändert, neu, weg, unklar …) rechnet reimport.rs der App, das Ausführen reimportapply.rs –
 //! beide unverändert eingebunden; hier nur Auswahl der Zeichnung, Fenster, Häkchen, Farben auf der Zeichenfläche.
 //!
-//! Unterschiede zur App: das Probestück liest nur Vektor-Dateien (3D-Modelle noch nicht); Vorder- und Rückseite eines
+//! 3D-Modelle (STL/3MF/OBJ) wie die App: das Fenster „3D-Modell in 2D umwandeln“ öffnet sich vorbelegt (stlwin.rs, re),
+//! verglichen wird mit der Toleranz für Netze (MESH_TOL). Unterschiede zur App: Vorder- und Rückseite eines
 //! Bettes sind eine Liste; ändert das Aktualisieren mehrere Betten, ist es ein Rückgängig-Schritt über alle (record_beds).
 //! Datei- und Ebenennamen sind fremder Text: nur als Text gezeigt. Hier geht nichts an die Maschine.
 use crate::editcmd::Sel;
@@ -97,10 +98,13 @@ pub fn known_sources(p: &Project) -> Vec<Known> {
 // =====================================================================
 
 /// Plan gegen die neu gelesene Datei (makePlan): Listen = Betten
+#[cfg(test)]
 pub fn make_plan(lists: &[Vec<Value>], file: &[Value], source: &str, unit_file: bool) -> Value {
     make_plan_tol(lists, file, source, reimport::CURVE_TOL, unit_file)
 }
-/// tol: Bögen der Vektor-Dateien CURVE_TOL, 3D-Modelle MESH_TOL (0,1) – das Probestück liest nur Vektoren
+/// Toleranz für Konturen aus 3D-Modellen (MESH_TOL in src-ui/reimppw.rs)
+pub const MESH_TOL: f64 = 0.1;
+/// tol: Bögen der Vektor-Dateien CURVE_TOL, 3D-Modelle MESH_TOL (0,1)
 pub fn make_plan_tol(lists: &[Vec<Value>], file: &[Value], source: &str, tol: f64, unit_file: bool) -> Value {
     reimport::plan_reimport(lists, file, source, tol, unit_file)
 }
@@ -231,6 +235,8 @@ pub struct Win {
     /// Inhalt der Datei (für „Als neue Zeichnung einfügen“)
     bytes: Vec<u8>,
     warnings: Vec<String>,
+    /// Konturen aus einem 3D-Modell (Toleranz MESH_TOL statt CURVE_TOL)
+    mesh: bool,
     unit_file: bool,
     pub plan: Value,
     pub ch: Choices,
@@ -257,7 +263,7 @@ pub struct Reimp {
 /// Nur Vektor-Dateien – 3D-Modelle kann das Probestück noch nicht neu einlesen.
 pub fn ask_on_import(p: &Project, name: &str) -> bool {
     let e = ext_of(name);
-    REIMPORT_EXTENSIONS.contains(&e.as_str()) && crate::import::VECTOR.contains(&e.as_str()) && known_sources(p).iter().any(|k| k.name == name)
+    REIMPORT_EXTENSIONS.contains(&e.as_str()) && known_sources(p).iter().any(|k| k.name == name)
 }
 
 /// Namen der geteilten Betten (Stücke gemacht), deren Zeichnung sich durch den Plan ändert (bedSplit/pieceBeds)
@@ -283,7 +289,7 @@ fn sig_of(p: &Project) -> u64 {
 
 impl Win {
     fn new(source: String, name: String, file: Vec<Value>, bytes: Vec<u8>, warnings: Vec<String>) -> Win {
-        Win { source, name, file, bytes, warnings, unit_file: false, plan: Value::Null, ch: Choices::default(), sig: 0, at_pos: (0, 0), hot: -1, placed: HashMap::new(), cand_no: Vec::new(), ask_different: false }
+        Win { source, name, file, bytes, warnings, mesh: false, unit_file: false, plan: Value::Null, ch: Choices::default(), sig: 0, at_pos: (0, 0), hot: -1, placed: HashMap::new(), cand_no: Vec::new(), ask_different: false }
     }
 
     fn place(&mut self, cl: i64, nu: i64) -> Option<Value> {
@@ -301,7 +307,8 @@ impl Win {
 
     /// neu planen (compute); keep = Gewähltes behalten, soweit es das noch gibt
     fn compute(&mut self, p: &Project, ed_pos: (usize, usize), keep: bool) {
-        let fresh = make_plan(&p.beds, &self.file, &self.source, self.unit_file);
+        let tol = if self.mesh { MESH_TOL } else { reimport::CURVE_TOL };
+        let fresh = make_plan_tol(&p.beds, &self.file, &self.source, tol, self.unit_file);
         let old_plan = std::mem::replace(&mut self.plan, fresh);
         let old_ch = std::mem::take(&mut self.ch);
         self.ch = Choices::default_for(&self.plan);
@@ -513,6 +520,21 @@ impl App {
 
     /// Inhalt der geänderten Datei mit den Formen von `source` vergleichen; geändert wird erst nach „Aktualisieren“
     pub(crate) fn reimport_bytes(&mut self, source: &str, name: &str, bytes: &[u8]) {
+        if crate::modelcore::is_model(name) {
+            // 3D-Modell: wieder mit Ansicht und Schnitthöhe, vorbelegt mit denen vom letzten Mal (reimport_bytes in impmgr.rs)
+            let last = self.project.beds.iter().flatten().filter(|s| s.get("source").and_then(Value::as_str) == Some(source)).find_map(|s| reimport::clean_imp(s.get("imp")).and_then(|i| i.m));
+            self.log(self.tx.tv("stl.reading", &[("name", name.to_string())]));
+            match crate::modelcore::read(&self.tx, name, bytes) {
+                Ok((m, lines)) => {
+                    for l in lines {
+                        self.log(l);
+                    }
+                    self.st.models.stl = Some(crate::stlwin::StlWin::reimport(m, source.to_string(), bytes.to_vec(), last.as_ref()));
+                }
+                Err(e) => self.log(self.tx.tv("stl.loadError", &[("e", e)])),
+            }
+            return;
+        }
         let read = crate::import::read_for_reimport(&self.tx, source, name, bytes, &mut self.seed);
         let (file, warnings) = match read {
             Ok(r) => r,
@@ -526,6 +548,22 @@ impl App {
             return;
         }
         let mut w = Win::new(source.to_string(), name.to_string(), file, bytes.to_vec(), warnings);
+        w.compute(&self.project, (self.ed.pos, self.ed.steps().len()), false);
+        if !w.items().iter().any(|i| truthy(i.get("oldId"))) {
+            self.log(self.tx.t("reimp.none"));
+            return;
+        }
+        self.a9b.re.win = Some(w);
+    }
+
+    /// Konturen aus dem 3D-Fenster (Modell-Koordinaten) vergleichen – wie take → openReimportPanel mit mesh
+    pub(crate) fn reimport_take(&mut self, source: &str, name: &str, file: Vec<Value>, bytes: Vec<u8>) {
+        if file.is_empty() {
+            self.log(self.tx.tv("imp.noShapes", &[("name", name.to_string())]));
+            return;
+        }
+        let mut w = Win::new(source.to_string(), name.to_string(), file, bytes, Vec::new());
+        w.mesh = true;
         w.compute(&self.project, (self.ed.pos, self.ed.steps().len()), false);
         if !w.items().iter().any(|i| truthy(i.get("oldId"))) {
             self.log(self.tx.t("reimp.none"));
@@ -660,7 +698,11 @@ impl App {
             Some(Act::Show(id)) => self.reimport_show(&mut w, id),
             Some(Act::Cluster(c)) => self.reimport_show_cluster(&w, c),
             Some(Act::AsNew) => {
-                // ganz normal einfügen (die Datei hat nichts mehr mit der alten zu tun)
+                // ganz normal einfügen (die Datei hat nichts mehr mit der alten zu tun); 3D-Modell: das Fenster wie beim Import
+                if w.mesh {
+                    self.import_model(w.name.clone(), w.bytes.clone());
+                    return;
+                }
                 match crate::import::import(&self.tx, &w.name, &w.bytes, self.project.bed, &mut self.seed) {
                     Ok(out) => {
                         if !out.shapes.is_empty() {
@@ -1206,13 +1248,52 @@ mod tests {
         assert!(!ask_on_import(&p, "anderes.dxf"));
         assert!(!ask_on_import(&p, "teil.png"));
         p.shapes_mut()[0]["source"] = json!("teil.stl");
-        assert!(!ask_on_import(&p, "teil.stl"), "3D models cannot be re-imported here yet");
+        assert!(ask_on_import(&p, "teil.stl"), "3D models are re-imported like the app");
         assert!(split_beds(&p, [0]).is_empty());
         let k = p.add_bed();
         p.set_bed_field(0, "split", Some(json!({ "id": "s1", "seams": [] })));
         assert!(split_beds(&p, [0]).is_empty(), "no pieces made yet");
         p.set_bed_field(k, "piece", Some(json!({ "of": "s1", "name": "A1" })));
         assert_eq!(split_beds(&p, [0, 0, k]), vec![0]);
+    }
+
+    /// 3D-Modell neu einlesen (wie take → openReimportPanel mit mesh): Platte eingefügt, im Modell breiter gemacht →
+    /// „geändert“ mit MESH_TOL; die Einstellungen vom letzten Mal (MeshCut) kommen aus dem `imp` der Formen
+    #[test]
+    fn model_reimport_like_the_app() {
+        use crate::modelcore as mc;
+        let tx = Texts::new("en");
+        let stl = |w: f32| crate::modelcore::tests::stl_bytes(&crate::modelcore::tests::cube(0.0, 0.0, 0.0, w, 10.0, 5.0));
+        let mut seed = 5u64;
+        let cut_at = |m: &mc::Model| {
+            let mut v = mc::Views::default();
+            let (lo, hi) = v.range(&m.welded, "top");
+            let s = v.slice(&m.welded, "top", mc::height_of(500.0, lo, hi)).unwrap();
+            (s, lo)
+        };
+        let (m, _) = mc::read(&tx, "teil.stl", &stl(20.0)).unwrap();
+        let (s, lo) = cut_at(&m);
+        let o = mc::Origin { run: "r1".into(), cut: mc::cut_of("top", s.height - lo, 50.0, true, false), raw: false };
+        let mut p = Project::empty();
+        p.beds[0] = mc::slice_shapes(&s, 0.5, true, "teil.stl", &mut seed, &o);
+        p.beds[0][0]["millingDepth"] = json!(4.5);
+        // vorbelegt wie beim letzten Mal
+        let last = p.beds[0].iter().find_map(|s| reimport::clean_imp(s.get("imp")).and_then(|i| i.m)).unwrap();
+        assert_eq!((last["v"].as_str(), last["p"].as_f64(), last["holes"].as_bool(), last["feat"].as_bool()), (Some("top"), Some(50.0), Some(true), Some(false)));
+        let (m2, _) = mc::read(&tx, "teil.stl", &stl(30.0)).unwrap();
+        let w = crate::stlwin::StlWin::reimport(m2, "teil.stl".into(), vec![], Some(&last));
+        assert_eq!(w.re.as_ref().map(|r| r.0.as_str()), Some("teil.stl"));
+        let (s2, lo2) = cut_at(&w.model);
+        let o2 = mc::Origin { run: "file".into(), cut: mc::cut_of("top", s2.height - lo2, 50.0, true, false), raw: true };
+        let file = mc::slice_shapes(&s2, 0.5, true, "teil.stl", &mut seed, &o2);
+        let plan = make_plan_tol(&p.beds, &file, "teil.stl", MESH_TOL, false);
+        let kinds: Vec<&str> = plan["items"].as_array().unwrap().iter().map(kind).collect();
+        assert_eq!(kinds, ["changed"], "{plan}");
+        let r = apply(&p.beds, &plan, &Choices::default_for(&plan), "teil.stl", &mut seed);
+        let s = &r["lists"][0][0];
+        assert_eq!(s["millingDepth"], json!(4.5));
+        let b = shapes::shape_bounds(s).unwrap();
+        assert!(((b.max_x - b.min_x) / MM_TO_PX - 15.0).abs() < 0.2, "{s}");
     }
 
     /// Neu einlesen von Anfang an: Rechteck importieren, in der Datei breiter machen → „geändert“, nach dem Ausführen

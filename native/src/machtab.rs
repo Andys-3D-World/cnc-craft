@@ -214,6 +214,8 @@ impl App {
                 self.log(l);
             }
         }
+        // beim Verbinden: Bett lesen, Referenzfahrt nur nach Rückfrage (connauto.rs)
+        self.auto_conn_frame(ctx);
         // Job zu Ende: Plasma-Einstiche zählen (a11b.rs)
         if let (false, Some((acked, total))) = (had_done, self.link.last_done) {
             self.pierces_after_job(acked, total);

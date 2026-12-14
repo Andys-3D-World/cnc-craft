@@ -258,7 +258,13 @@ pub struct NestResult {
 
 /// `all` = Formen des Bettes, `only` = Stellen, die verschachtelt werden; container = Stelle der Umrandung
 pub fn nest_shapes(all: &mut [Value], only: &[usize], o: &Opts, gap: f64, container: Option<usize>, ignore_bed: bool, env: &Env) -> NestResult {
-    let list: Vec<Value> = only.iter().filter_map(|&i| all.get(i)).map(lean).collect();
+    nest_sets(all, &[only.to_vec()], o, gap, container, ignore_bed, env)
+}
+
+/// Wie nest_shapes, aber mit mehreren Sätzen (nestShapesAsync(opts, undefined, sets)): Teile werden je Satz gebildet
+/// (Original + Kopien beim Duplizieren, die noch übereinander liegen)
+pub fn nest_sets(all: &mut [Value], sets: &[Vec<usize>], o: &Opts, gap: f64, container: Option<usize>, ignore_bed: bool, env: &Env) -> NestResult {
+    let lists: Vec<Vec<Value>> = sets.iter().map(|l| l.iter().filter_map(|&i| all.get(i)).map(lean).collect()).collect();
     let (bw, bh) = (env.bed[0] * MM, env.bed[1] * MM);
     // Material-Platte: verbrauchte Fläche (Jobs, Kamera-Erkennung) und alles außerhalb der Platte meiden
     let stock = env.plate.as_ref().and_then(|p| {
@@ -270,7 +276,7 @@ pub fn nest_shapes(all: &mut [Value], only: &[usize], o: &Opts, gap: f64, contai
             .then(|| json!({ "x": x, "y": y, "w": w, "h": h, "cell": n("cell"), "cols": n("cols"), "rows": n("rows"), "used": used }))
     });
     let plan = crate::nestprep::run(&json!({
-        "sets": [list], "bed": env.bed, "gapMm": gap, "marginMm": o.margin, "rotate": o.rotate, "anchor": o.anchor, "dir": o.dir,
+        "sets": lists, "bed": env.bed, "gapMm": gap, "marginMm": o.margin, "rotate": o.rotate, "anchor": o.anchor, "dir": o.dir,
         "container": container.and_then(|c| all.get(c)).map(lean), "stock": stock,
     }));
     let Ok(plan) = plan else { return NestResult::default() };
@@ -280,7 +286,9 @@ pub fn nest_shapes(all: &mut [Value], only: &[usize], o: &Opts, gap: f64, contai
     }
     let members: Vec<Vec<usize>> = punits
         .iter()
-        .map(|u| u["at"].as_array().into_iter().flatten().filter_map(|a| a[1].as_u64()).filter_map(|i| only.get(i as usize).copied()).collect())
+        .map(|u| {
+            u["at"].as_array().into_iter().flatten().filter_map(|a| sets.get(a[0].as_u64()? as usize)?.get(a[1].as_u64()? as usize).copied()).collect()
+        })
         .collect();
     let rec = &plan["rec"];
     let f = |k: &str| rec[k].as_f64().unwrap_or(0.0);

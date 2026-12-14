@@ -832,6 +832,7 @@ mod carvemesh;
 mod carvescene;
 mod view3dwin;
 mod simtab;
+mod connauto;
 mod texts;
 mod textshape;
 mod textwin;
@@ -847,7 +848,7 @@ use texts::Texts;
 
 /// Texte, die nur das Probestück braucht (in allen 7 Sprachdateien; geprüft in texts.rs)
 pub const KEYS: &[&str] = &[
-    "nat.yes",
+    "nat.yes", "nat.prog.noUpdates",
     "nat.rp.libPage", "nat.title", "nat.trial", "nat.open", "nat.saveAs", "nat.fit", "nat.gpu", "nat.gpuNow", "nat.gpuList", "nat.gpuAuto",
     "nat.gpuSaved", "nat.gpuMac", "nat.gpuRestart", "nat.type.discrete", "nat.type.integrated", "nat.type.virtual",
     "nat.type.cpu", "nat.type.other", "nat.status", "nat.frame", "nat.cursor", "nat.empty", "nat.boxes", "nat.opened",

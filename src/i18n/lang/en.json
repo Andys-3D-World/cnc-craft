@@ -8789,5 +8789,6 @@
   "nat.sp.halNo": "grblHAL detected: only the normal app loads the descriptions from the board ($ES). Here the grblHAL values are listed under “Other settings” – only change them if you know what they do.",
   "nat.mag.sureFirst": "Confirm in the “Tool magazine” window what is in the spindle (“Yes, that is right”), then start again.",
   "nat.camw.burnLoad": "After “Burn crosses” the G-code is loaded as a job – it only starts when you press Start in the “Machine” tab.",
-  "nat.camw.burnLoaded": "[Camera] Crosses loaded as a job – press Start to burn them, then “New image” in the wizard."
+  "nat.camw.burnLoaded": "[Camera] Crosses loaded as a job – press Start to burn them, then “New image” in the wizard.",
+  "nat.prog.noUpdates": "Off on purpose: the trial app never installs anything. Only the normal app gets updates."
 }

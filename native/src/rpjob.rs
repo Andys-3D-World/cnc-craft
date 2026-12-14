@@ -21,6 +21,11 @@ use eframe::egui::{self, vec2, Align, Layout, RichText};
 use serde_json::{json, Map, Value};
 use std::cell::RefCell;
 
+/// „Größe von der Steuerung lesen“ wartet noch auf `$$` (connauto.rs liest danach weiter)
+pub(crate) fn rp_sync_busy() -> bool {
+    SYNC.with(|s| s.get().is_some())
+}
+
 thread_local! {
     /// „Größe von der Steuerung lesen“ wartet auf die Antwort auf `$$`: (Nummer der Zeile, seit)
     static SYNC: std::cell::Cell<Option<(u64, std::time::Instant)>> = const { std::cell::Cell::new(None) };
@@ -333,7 +338,7 @@ impl App {
     }
 
     /// „Größe von der Steuerung lesen“ (sync_bed in src-ui/connw.rs): $130/$131, fehlen sie, erst `$$` (höchstens 5 s)
-    fn rp_sync_bed(&mut self) {
+    pub(crate) fn rp_sync_bed(&mut self) {
         if !self.link.connected() {
             self.log(self.tx.t("conn.connectFirst"));
             return;

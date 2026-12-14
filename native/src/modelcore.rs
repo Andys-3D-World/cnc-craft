@@ -6,8 +6,8 @@
 //!   Web-Ansicht nicht; das Probestück sagt das (`nat.m3d.noStep`) statt still nichts zu tun
 //! - Ansicht, Schnitthöhe, „Automatisch“ (größter Umriss), „Automatisch zerlegen“ (Taschen mit Tiefe) und das Einfügen:
 //!   Teil 10 mm vom Nullpunkt, Maßstab, Löcher an/aus, jedes Teil eine Gruppe, dieselben Meldungen
-//! Nicht nachgebaut: der Herkunfts-Stempel für „Zeichnung neu einlesen“ (`imp`, reimport.rs) – das Probestück hat kein
-//! Neu-Einlesen. Zwillings-Test: `tests/fixtures/model-import-twins.json` (native/tests/model-import-fixtures.ts).
+//! Herkunfts-Stempel für „Zeichnung neu einlesen“ wie die App (`imp` mit Schnitt-Einstellungen `m`, reimport.rs);
+//! beim Neu-Einlesen bleiben die Konturen in Modell-Koordinaten (raw, Lauf "file"). Zwillings-Test: `tests/fixtures/model-import-twins.json` (native/tests/model-import-fixtures.ts).
 use crate::edit::polyline;
 use crate::jsmath::js_num;
 use crate::shapes;
@@ -205,8 +205,45 @@ fn place(pts: &[(f64, f64)], min_u: f64, min_v: f64, factor: f64) -> Vec<shapes:
         .collect()
 }
 
+/// Herkunft der eingefügten Formen (stampImport): run = Import-Lauf (newId; beim Neu-Einlesen "file"), cut = Ansicht,
+/// Höhe, Maßstab, Löcher, Erkennung (MeshCut), raw = in Modell-Koordinaten lassen (Neu-Einlesen)
+pub struct Origin {
+    pub run: String,
+    pub cut: Value,
+    pub raw: bool,
+}
+
+/// MeshCut {v, h, p, holes, feat} wie im Fenster der App
+pub fn cut_of(view: &str, h: f64, pct: f64, holes: bool, feat: bool) -> Value {
+    serde_json::json!({ "v": view, "h": crate::picture::jn(h), "p": crate::picture::jn(pct), "holes": holes, "feat": feat })
+}
+
+/// Bett → Modell (file_frame in stlins.rs): nur verschoben
+fn file_frame(min_u: f64, min_v: f64, factor: f64) -> [f64; 6] {
+    [1.0, 0.0, 0.0, 1.0, (min_u * factor - MARGIN_MM) * MM, (min_v * factor - MARGIN_MM) * MM]
+}
+
+/// Punkte aufs Bett, bei raw weiter in den Modell-Rahmen (on_model)
+fn place_for(pts: &[(f64, f64)], min_u: f64, min_v: f64, factor: f64, o: &Origin) -> Vec<shapes::Pt> {
+    let m = file_frame(min_u, min_v, factor);
+    place(pts, min_u, min_v, factor)
+        .into_iter()
+        .map(|q| if o.raw { shapes::Pt { x: m[0] * q.x + m[2] * q.y + m[4], y: m[1] * q.x + m[3] * q.y + m[5] } } else { q })
+        .collect()
+}
+
+/// stampImport mit to_file (beim Neu-Einlesen ohne: die Form liegt schon im Modell-Rahmen)
+fn stamp(sh: &mut Value, m: &[f64; 6], o: &Origin, depth: Option<Value>) {
+    let mut meta = serde_json::json!({ "f": o.run, "m": o.cut });
+    if let Some(d) = depth {
+        meta["d"] = d;
+    }
+    crate::reimport::stamp_import(sh, if o.raw { None } else { Some(m) }, &meta);
+}
+
 /// Schnitt → Formen (slice_to_shapes): Außenkontur „außen“, Loch „innen“, offene Linie „auf der Linie“
-pub fn slice_shapes(s: &Slice, factor: f64, holes: bool, file: &str, seed: &mut u64) -> Vec<Value> {
+pub fn slice_shapes(s: &Slice, factor: f64, holes: bool, file: &str, seed: &mut u64, o: &Origin) -> Vec<Value> {
+    let m = file_frame(s.min_u, s.min_v, factor);
     let mut out = Vec::new();
     for l in &s.loops {
         if l.is_hole && !holes {
@@ -220,8 +257,9 @@ pub fn slice_shapes(s: &Slice, factor: f64, holes: bool, file: &str, seed: &mut 
             "outside"
         };
         let pts: Vec<(f64, f64)> = l.points.iter().map(|p| (p.u, p.v)).collect();
-        let mut sh = polyline(seed, &place(&pts, s.min_u, s.min_v, factor), l.closed, mode);
+        let mut sh = polyline(seed, &place_for(&pts, s.min_u, s.min_v, factor, o), l.closed, mode);
         sh["source"] = file.into();
+        stamp(&mut sh, &m, o, None);
         out.push(sh);
     }
     crate::import::assign_parts(&mut out, seed);
@@ -229,8 +267,9 @@ pub fn slice_shapes(s: &Slice, factor: f64, holes: bool, file: &str, seed: &mut 
 }
 
 /// Erkannte Formen → Fräs-Formen mit Art und Tiefe (features_to_shapes): Taschen, Löcher, Umriss; je Art flach zuerst
-pub fn feature_shapes(f: &Value, factor: f64, file: &str, seed: &mut u64) -> Vec<Value> {
+pub fn feature_shapes(f: &Value, factor: f64, file: &str, seed: &mut u64, o: &Origin) -> Vec<Value> {
     let (min_u, min_v) = (num_or(f, "minU", f64::INFINITY), num_or(f, "minV", f64::INFINITY));
+    let m = file_frame(min_u, min_v, factor);
     let mut list: Vec<&Value> = f.get("features").and_then(Value::as_array).map(|a| a.iter().collect()).unwrap_or_default();
     let order = |x: &Value| match x.get("kind").and_then(Value::as_str) {
         Some("pocket") => 0.0,
@@ -252,11 +291,13 @@ pub fn feature_shapes(f: &Value, factor: f64, file: &str, seed: &mut u64) -> Vec
             .map(|a| a.iter().map(|p| (num_or(p, "u", f64::NAN), num_or(p, "v", f64::NAN))).collect())
             .unwrap_or_default();
         let kind = x.get("kind").and_then(Value::as_str).unwrap_or("");
-        let mut sh = polyline(seed, &place(&pts, min_u, min_v, factor), true, kind);
+        let mut sh = polyline(seed, &place_for(&pts, min_u, min_v, factor, o), true, kind);
         // -+(depth * factor).toFixed(3)
         let d: f64 = fixed(num_or(x, "depth", f64::NAN) * factor, 3).parse().unwrap_or(f64::NAN);
         sh["millingDepth"] = crate::picture::jn(-d);
         sh["source"] = file.into();
+        let md = sh["millingDepth"].clone();
+        stamp(&mut sh, &m, o, Some(md));
         out.push(sh);
     }
     crate::import::assign_parts(&mut out, seed);
@@ -414,7 +455,7 @@ pub(crate) mod tests {
         let s = v.slice(&m.welded, "top", 2.5).unwrap();
         assert_eq!(s.outer_count, 1);
         let mut seed = 7;
-        let sh = slice_shapes(&s, 0.5, true, "box.stl", &mut seed);
+        let sh = slice_shapes(&s, 0.5, true, "box.stl", &mut seed, &Origin { run: "r".into(), cut: Value::Null, raw: false });
         assert_eq!(sh.len(), 1);
         assert_eq!(sh[0]["millingMode"], "outside");
         assert_eq!(sh[0]["w"].as_f64(), Some(20.0));
@@ -501,10 +542,13 @@ pub(crate) mod tests {
             assert_eq!(slider, c["slider"].as_f64().unwrap(), "{name}");
             let pct = c["pct"].as_f64().unwrap();
             let holes = c["holes"].as_bool().unwrap();
+            let raw = c["re"].as_bool().unwrap_or(false);
+            let run = if raw { "file" } else { "RUN" }.to_string();
             let mut seed = 5;
             let mut shapes = if c["feat"].as_bool().unwrap() {
                 let f = v.features(&m.welded, view);
-                let sh = feature_shapes(&f, pct / 100.0, file, &mut seed);
+                let o = Origin { run, cut: cut_of(view, 0.0, pct, true, true), raw };
+                let sh = feature_shapes(&f, pct / 100.0, file, &mut seed, &o);
                 if !sh.is_empty() {
                     lines.push(feat_inserted_text(&tx, &sh));
                 }
@@ -516,7 +560,8 @@ pub(crate) mod tests {
                 if s.loops.is_empty() {
                     vec![]
                 } else {
-                    let sh = slice_shapes(&s, pct / 100.0, holes, file, &mut seed);
+                    let o = Origin { run, cut: cut_of(view, s.height - lo, pct, holes, false), raw };
+                    let sh = slice_shapes(&s, pct / 100.0, holes, file, &mut seed, &o);
                     lines.push(inserted_text(&tx, view, &s, lo, pct, holes));
                     sh
                 }

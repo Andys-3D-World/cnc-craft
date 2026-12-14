@@ -8789,5 +8789,6 @@
   "nat.sp.halNo": "grblHAL erkannt: Die Beschreibungen vom Board ($ES) lädt nur die normale App. Hier stehen die grblHAL-Werte unter „Weitere Einstellungen“ – nur ändern, wenn du weißt, was sie tun.",
   "nat.mag.sureFirst": "Bestätige im Fenster „Werkzeugmagazin“, was in der Spindel steckt („Ja, stimmt“), dann noch einmal starten.",
   "nat.camw.burnLoad": "Nach „Kreuze lasern“ liegt der G-Code als Job bereit – gestartet wird erst mit Start im Reiter „Maschine“.",
-  "nat.camw.burnLoaded": "[Kamera] Kreuze als Job geladen – mit Start lasern, danach im Assistenten „Neues Bild“."
+  "nat.camw.burnLoaded": "[Kamera] Kreuze als Job geladen – mit Start lasern, danach im Assistenten „Neues Bild“.",
+  "nat.prog.noUpdates": "Absichtlich aus: Das Probestück installiert nie etwas. Updates bekommt nur die normale App."
 }
