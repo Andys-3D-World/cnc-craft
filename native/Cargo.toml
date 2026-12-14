@@ -38,6 +38,8 @@ base64 = "0.22"
 rayon = "1"
 # Gamepad lesen (gamepad.rs der App, gleiche Version wie src-tauri)
 gilrs = "0.11"
+# Handy-Ansicht: Code und Sitzung (remote.rs der App, gleiche Version wie src-tauri)
+getrandom = "0.3"
 
 [profile.release]
 opt-level = 3

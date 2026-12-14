@@ -222,6 +222,8 @@ impl Link {
         Arc::new(move |name: &str, json: String| {
             let v: Value = serde_json::from_str(&json).unwrap_or(Value::Null);
             watch.on_event(name, &v);
+            // Handy-Ansicht (remote.rs): sieht jedes Ereignis, wie im emitter von lib.rs
+            crate::remote::note(crate::phonewin::ID, name, &v);
             if name == "machine-status" {
                 if let Ok(mut s) = st.lock() {
                     *s = state_text(&v);

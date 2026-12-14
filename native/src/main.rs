@@ -663,6 +663,14 @@ mod watchwin;
 #[path = "../../src-tauri/src/sdjob.rs"]
 mod sdjob;
 mod sdcard;
+// Paket B4: Handy-Ansicht (remote.rs + netscan.rs der App, phonewin.rs)
+#[path = "../../src-tauri/src/netscan.rs"]
+#[allow(dead_code)]
+mod netscan;
+#[path = "../../src-tauri/src/remote.rs"]
+#[allow(dead_code)]
+mod remote;
+mod phonewin;
 #[path = "../../src-wasm/toolnote.rs"]
 #[allow(dead_code)]
 mod toolnote;
@@ -841,6 +849,8 @@ struct App {
     gp: gpadwin::GpadUi,
     /// überwachter Ordner (watchwin.rs)
     watch: watchwin::WatchUi,
+    /// Handy-Ansicht (phonewin.rs), nach jedem Start aus
+    phone: phonewin::PhoneUi,
 }
 
 impl App {
@@ -904,6 +914,7 @@ impl App {
             places: placeswin::PlacesUi::default(),
             gp: gpadwin::GpadUi::default(),
             watch: watchwin::WatchUi::default(),
+            phone: phonewin::PhoneUi::default(),
         };
         app.dt_init();
         app.prog_load();
@@ -1217,6 +1228,7 @@ impl eframe::App for App {
         self.places_windows(&ctx);
         self.gpad_frame(&ctx);
         self.card_frame(&ctx);
+        self.phone_frame();
         self.gpu_window(&ctx);
         self.mw_window(&ctx);
         // Start in Vorbereitung: Antwort auf $$ abwarten, Checkliste zeigen (run.rs, runui.rs)
